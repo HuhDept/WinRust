@@ -2,7 +2,6 @@
 use crate::gui::*;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::{Graphics::Gdi::*, System::LibraryLoader::GetModuleHandleW};
-use winrust_common::style::pal;
 
 /// On Windows 10 and 11; Segoe Fluent Icons has the same code points.
 pub const ICONS: &str = "Segoe MDL2 Assets";
@@ -96,8 +95,7 @@ pub fn on(c: u32) -> u32 {
 
 /// A raised surface: a card on the window background.
 pub fn card() -> u32 {
-    let p = pal();
-    crate::anim::mix(p.bg, p.text, 0.06)
+    winrust_common::style::card()
 }
 
 /// WM_PAINT of a whole window through a back buffer; `f` draws in client coordinates.

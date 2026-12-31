@@ -5,7 +5,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 use std::{cell::RefCell, collections::HashMap, fs, path::{Path, PathBuf}, ptr, sync::{OnceLock, atomic::{AtomicBool, Ordering::Relaxed}}};
 use windows_sys::Win32::{Foundation::*, Graphics::{Gdi::{HDC, InvalidateRect}, GdiPlus::*}, System::LibraryLoader::*, UI::{Shell::SHDefExtractIconW, WindowsAndMessaging::*}};
-use winrust_common::t;
+use winrust_common::tr;
 use crate::{desk_icons, w};
 
 static SHOWN: AtomicBool = AtomicBool::new(true);
@@ -19,9 +19,8 @@ pub(crate) fn set_in(path: &Path, show: bool) -> bool {
     if show {
         fs::remove_file(path).map_or_else(|e| e.kind() == std::io::ErrorKind::NotFound, |()| true)
     } else {
-        if let Some(d) = path.parent() {
-            if fs::create_dir_all(d).is_err() { return false; }
-        }
+        if let Some(d) = path.parent()
+            && fs::create_dir_all(d).is_err() { return false; }
         fs::write(path, "1").is_ok()
     }
 }
@@ -81,7 +80,7 @@ pub(crate) fn flip(h: HWND) {
 }
 
 pub(crate) fn label() -> &'static str {
-    t!("Стрелки ярлыков", "Shortcut arrows", ar: "أسهم الاختصارات", ja: "ショートカットの矢印", pt: "Setas de atalho", zh: "快捷方式箭头", cs: "Šipky zástupců", es: "Flechas de acceso directo", de: "Verknüpfungspfeile", fr: "Flèches de raccourci", tr: "Kısayol okları", tw: "捷徑箭頭", ko: "바로 가기 화살표", uk: "Стрілки ярликів", pl: "Strzałki skrótów")
+    tr!("rust_explorer.shortcut_arrows")
 }
 
 struct CachedArrow { gp: *mut GpBitmap, _buf: Box<[u32]> }
@@ -272,18 +271,24 @@ mod tests {
             let (mut tok, mut inp): (usize, windows_sys::Win32::Graphics::GdiPlus::GdiplusStartupInput) = (0, std::mem::zeroed());
             inp.GdiplusVersion = 1;
             assert_eq!(windows_sys::Win32::Graphics::GdiPlus::GdiplusStartup(&mut tok, &inp, ptr::null_mut()), 0);
-            let _ = ensure(48);
-            let ok = ARROW.with_borrow(|m| {
-                let Some(c) = m.get(&48) else { return false; };
-                if c._buf.len() != 48 * 48 { return false; }
-                let (mut top, mut bottom_right, mut any) = (0usize, 0usize, 0usize);
-                for y in 0..48 { for x in 0..48 {
-                    if c._buf[y * 48 + x] >> 24 > 8 { any += 1; if y < 24 { top += 1; } else if x >= 24 { bottom_right += 1; } }
-                }}
-                any > 100 && top == 0 && bottom_right == 0
-            });
-            windows_sys::Win32::Graphics::GdiPlus::GdiplusShutdown(tok);
-            assert!(ok, "the arrow should be opaque only in the bottom-left quadrant");
+            // The active Shell Icons override can be blank or have entirely different bounds.
+            let stock = load_arrow(48).map(|(buf, gp)| { GdipDisposeImage(gp as *mut GpImage); buf });
+            let active = ensure(48);
+            let cached = !active.is_null() && get(48) == active;
+            // CachedArrow::drop needs GDI+ even when a later assertion fails.
+            ARROW.with_borrow_mut(|m| { m.remove(&48); });
+            GdiplusShutdown(tok);
+            assert!(cached, "the configured arrow or its fallback is cached");
+            let pixels = stock.expect("the stock arrow loads from imageres.dll");
+            assert_eq!(pixels.len(), 48 * 48);
+            let mut any = 0;
+            for (i, pixel) in pixels.iter().enumerate() {
+                if pixel >> 24 > 8 {
+                    any += 1;
+                    assert!(i % 48 < 24 && i / 48 >= 24, "stock arrow pixel {i} outside the bottom-left quadrant");
+                }
+            }
+            assert!(any > 100, "the stock arrow should be visible");
         }
     }
 }

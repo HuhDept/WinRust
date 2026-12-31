@@ -101,11 +101,10 @@ pub(super) fn reader() -> impl FnOnce() -> MixerSnapshot + Send + 'static {
 }
 
 pub(super) fn install(list: Snapshot) {
-    if let Some(id) = CONFIRM.get() {
-        if !list.rows.iter().any(|d| key(d) == id && d.default && d.state == EndpointState::Active) {
+    if let Some(id) = CONFIRM.get()
+        && !list.rows.iter().any(|d| key(d) == id && d.default && d.state == EndpointState::Active) {
             CONFIRM.set(None);
         }
-    }
     if let Some(i) = slot(PAGE.get()).filter(|_| !list.failed) { LAST.with_borrow_mut(|l| l[i].clone_from(&list.rows)); }
     LIST.set(list);
 }

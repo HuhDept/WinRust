@@ -41,8 +41,8 @@ pub struct Adapter {
 pub fn speed_text(bits_per_sec: u64) -> Option<String> {
     match bits_per_sec / 1_000_000 {
         0 => None,
-        m if m >= 1000 => Some(tf!("{} Гбит/с", "{} Gbps", ar: "{} Gbps", ja: "{} Gbps", pt: "{} Gbps", zh: "{} Gbps", es: "{} Gbps", de: "{} Gbit/s", fr: "{} Gbit/s", tw: "{} Gbps", uk: "{} Гбіт/с", pl: "{} Gb/s", m as f64 / 1000.0)),
-        m => Some(tf!("{} Мбит/с", "{} Mbps", ar: "{} Mbps", ja: "{} Mbps", pt: "{} Mbps", zh: "{} Mbps", es: "{} Mbps", de: "{} Mbit/s", fr: "{} Mbit/s", tw: "{} Mbps", uk: "{} Мбіт/с", pl: "{} Mb/s", m)),
+        m if m >= 1000 => Some(trf!("rust_settings.gbps", m as f64 / 1000.0)),
+        m => Some(trf!("rust_settings.mbps", m)),
     }
 }
 
@@ -62,39 +62,39 @@ impl Adapter {
     /// The short status on the right of the adapter's row.
     pub fn status(&self) -> String {
         if !self.up {
-            return t!("Не подключено", "Not connected", ar: "غير متصل", ja: "未接続", pt: "Não conectado", zh: "未连接", es: "No conectado", de: "Nicht verbunden", fr: "Non connecté", tr: "Bağlı değil", tw: "未連線", uk: "Не підключено", pl: "Nie połączono").into();
+            return tr!("rust_settings.not_connected_2").into();
         }
         match (self.internet, self.ipv4.first()) {
-            (Some(true), _) => t!("Интернет", "Internet", ar: "الإنترنت", ja: "インターネット", pt: "Internet", zh: "互联网", es: "Internet", tr: "İnternet", tw: "網際網路", uk: "Інтернет", fr: "Internet", de: "Internet", tr: "İnternet", pl: "Internet").into(),
-            (_, Some((ip, _))) if apipa(ip) && self.ipv6.is_empty() => t!("Нет адреса (DHCP)", "No address (DHCP)", ar: "لا عنوان (DHCP)", ja: "アドレスなし (DHCP)", pt: "Sem endereço (DHCP)", zh: "无地址 (DHCP)", es: "Sin dirección (DHCP)", de: "Keine Adresse (DHCP)", fr: "Aucune adresse (DHCP)", tr: "Adres yok (DHCP)", tw: "無位址 (DHCP)", uk: "Немає адреси (DHCP)", pl: "Brak adresu (DHCP)").into(),
-            (Some(false), _) => t!("Без интернета", "No internet", ar: "لا يوجد اتصال بالإنترنت", ja: "インターネットなし", pt: "Sem internet", zh: "无法访问互联网", es: "Sin internet", de: "Kein Internet", fr: "Pas d’accès à Internet", tr: "İnternet yok", tw: "無網際網路存取", uk: "Без інтернету", pl: "Brak internetu").into(),
-            _ => t!("Подключено", "Connected", ar: "متصل", ja: "接続済み", pt: "Conectado", zh: "已连接", cs: "Připojeno", es: "Conectado", de: "Verbunden", fr: "Connecté", tr: "Bağlı", tw: "已連線", ko: "연결됨", uk: "Підключено", pl: "Połączono").into(),
+            (Some(true), _) => tr!("rust_settings.internet").into(),
+            (_, Some((ip, _))) if apipa(ip) && self.ipv6.is_empty() => tr!("rust_settings.no_address_dhcp").into(),
+            (Some(false), _) => tr!("rust_settings.no_internet").into(),
+            _ => tr!("rust_settings.connected").into(),
         }
     }
 
     /// The line under the name: address and link speed.
     pub fn summary(&self) -> String {
         let ip = self.ipv4.iter().find(|(ip, _)| !apipa(ip)).map(|(ip, _)| ip.to_string()).or_else(|| self.ipv6.first().map(|ip| ip.to_string()));
-        let kind = if self.wifi { "Wi-Fi" } else { t!("Ethernet", "Ethernet", ar: "Ethernet", zh: "以太网", tw: "乙太網路", ja: "イーサネット", pt: "Ethernet", cs: "Ethernet", es: "Ethernet", de: "Ethernet", fr: "Ethernet", tr: "Ethernet", ko: "이더넷", uk: "Ethernet", pl: "Ethernet") };
+        let kind = if self.wifi { "Wi-Fi" } else { tr!("rust_settings.ethernet") };
         [Some(kind.to_string()), ip, if self.up { speed_text(self.speed) } else { None }].into_iter().flatten().collect::<Vec<_>>().join("  ·  ")
     }
 
     /// (label, value) rows of the expanded adapter.
     pub fn details(&self) -> Vec<(String, String)> {
         let join = |v: Vec<String>| if v.is_empty() { "—".to_string() } else { v.join(", ") };
-        let mut out = vec![(t!("Описание", "Description", ar: "الوصف", ja: "説明", pt: "Descrição", zh: "描述", es: "Descripción", de: "Beschreibung", tr: "Açıklama", tw: "描述", uk: "Опис", fr: "Description", de: "Beschreibung", tr: "Açıklama", pl: "Opis").to_string(), self.desc.clone())];
+        let mut out = vec![(tr!("rust_settings.description").to_string(), self.desc.clone())];
         if self.up {
             // an unplugged adapter keeps a link-local address and Windows' placeholder DNS: noise, not shown
             out.push(("IPv4".into(), join(self.ipv4.iter().map(|(ip, p)| format!("{ip}/{p}")).collect())));
             if !self.ipv6.is_empty() {
                 out.push(("IPv6".into(), join(self.ipv6.iter().map(|ip| ip.to_string()).collect())));
             }
-            out.push((t!("Шлюз", "Gateway", ar: "البوابة", ja: "ゲートウェイ", pt: "Gateway", zh: "网关", es: "Puerta de enlace", fr: "Passerelle", tr: "Ağ geçidi", tw: "閘道", uk: "Шлюз", de: "Gateway", pl: "Brama").into(), join(self.gateway.clone())));
+            out.push((tr!("rust_settings.gateway").into(), join(self.gateway.clone())));
             out.push(("DNS".into(), join(self.dns.clone())));
         }
-        out.push((t!("Адрес IP", "IP assignment", ar: "تعيين IP", ja: "IP の割り当て", pt: "Atribuição de IP", zh: "IP 分配", es: "Asignación de IP", de: "IP-Zuweisung", fr: "Attribution IP", tr: "IP ataması", tw: "IP 指派", uk: "Призначення IP", pl: "Przypisanie IP").into(), if self.dhcp { t!("Автоматически (DHCP)", "Automatic (DHCP)", ar: "تلقائي (DHCP)", ja: "自動 (DHCP)", pt: "Automática (DHCP)", zh: "自动 (DHCP)", es: "Automática (DHCP)", de: "Automatisch (DHCP)", fr: "Automatique (DHCP)", tr: "Otomatik (DHCP)", tw: "自動 (DHCP)", uk: "Автоматично (DHCP)", pl: "Automatycznie (DHCP)").into() } else { t!("Вручную", "Manual", ar: "يدوي", ja: "手動", pt: "Manual", zh: "手动", es: "Manual", de: "Manuell", fr: "Manuelle", tr: "Elle", tw: "手動", uk: "Вручну", pl: "Ręcznie").into() }));
+        out.push((tr!("rust_settings.ip_assignment").into(), if self.dhcp { tr!("rust_settings.automatic_dhcp_3").into() } else { tr!("rust_settings.manual_2").into() }));
         out.push(("MAC".into(), self.mac.clone()));
-        out.push((t!("Получено / отправлено", "Received / sent", ar: "المستلم / المرسل", ja: "受信 / 送信", pt: "Recebido / enviado", zh: "已接收 / 已发送", es: "Recibido / enviado", de: "Empfangen / gesendet", fr: "Reçu / envoyé", tr: "Alınan / gönderilen", tw: "已接收 / 已傳送", uk: "Отримано / надіслано", pl: "Odebrano / wysłano").into(), format!("{} / {}", bytes_text(self.traffic.0), bytes_text(self.traffic.1))));
+        out.push((tr!("rust_settings.received_sent").into(), format!("{} / {}", bytes_text(self.traffic.0), bytes_text(self.traffic.1))));
         out
     }
 }
@@ -144,13 +144,26 @@ fn hardware(a: &IP_ADAPTER_ADDRESSES_LH) -> Option<(u64, u64)> {
     unsafe { (GetIfEntry2(&mut row) == ERROR_SUCCESS && row.InterfaceAndOperStatusFlags._bitfield & 1 != 0).then_some((row.InOctets, row.OutOctets)) }
 }
 
-/// Internet per adapter GUID, as the Network List Manager (the source of Windows' own tray icon) reports it.
-fn internet() -> Vec<(windows::core::GUID, bool)> {
+/// A tunnel or filter (Cloudflare WARP, a VPN) can leave every real card without internet while the PC is online: Windows
+/// gives it to the virtual adapter. The connected cards with a gateway are the ones carrying it then.
+fn through_tunnel(cards: &mut [Adapter], online: bool) {
+    if !online || cards.iter().any(|a| a.up && a.internet == Some(true)) {
+        return;
+    }
+    for a in cards.iter_mut().filter(|a| a.up && !a.gateway.is_empty() && a.internet == Some(false)) {
+        a.internet = Some(true);
+    }
+}
+
+/// Internet per adapter GUID and for the PC as a whole, as the Network List Manager (the source of Windows' own tray
+/// icon) reports it.
+fn internet() -> (Vec<(windows::core::GUID, bool)>, bool) {
     use windows::Win32::{Networking::NetworkListManager::*, System::Com::*};
-    let mut out = vec![];
+    let (mut out, mut online) = (vec![], false);
     unsafe {
-        let Ok(nlm) = CoCreateInstance::<_, INetworkListManager>(&NetworkListManager, None, CLSCTX_ALL) else { return out };
-        let Ok(conns) = nlm.GetNetworkConnections() else { return out };
+        let Ok(nlm) = CoCreateInstance::<_, INetworkListManager>(&NetworkListManager, None, CLSCTX_ALL) else { return (out, online) };
+        online = nlm.IsConnectedToInternet().is_ok_and(|v| v.as_bool());
+        let Ok(conns) = nlm.GetNetworkConnections() else { return (out, online) };
         loop {
             let mut one = [None];
             let mut n = 0u32;
@@ -163,7 +176,7 @@ fn internet() -> Vec<(windows::core::GUID, bool)> {
             }
         }
     }
-    out
+    (out, online)
 }
 
 /// "{GUID}" as GetAdaptersAddresses names an adapter.
@@ -195,7 +208,7 @@ fn adapters_inner(with_internet: bool) -> Vec<Adapter> {
         if rc != ERROR_SUCCESS {
             break;
         }
-        let net = if with_internet { internet() } else { vec![] };
+        let (net, online) = if with_internet { internet() } else { (vec![], false) };
         let mut out: Vec<Adapter> = walk!(buf.as_ptr() as *const IP_ADAPTER_ADDRESSES_LH)
             .into_iter()
             .filter(|a| a.IfType == IF_ETHERNET || a.IfType == IF_WIFI)
@@ -241,6 +254,7 @@ fn adapters_inner(with_internet: bool) -> Vec<Adapter> {
                 }
             })
             .collect();
+        through_tunnel(&mut out, online);
         out.sort_by_key(|a| !a.up);
         return out;
     }
@@ -258,6 +272,23 @@ mod tests {
             ipv4: vec![(Ipv4Addr::from(ip), 24)], ipv6: vec![], gateway: vec![], dns: vec![], static_dns: vec![],
             mac: String::new(), traffic: (0, 0), dhcp: true, internet,
         }
+    }
+
+    #[test]
+    fn a_tunnel_does_not_leave_the_card_without_internet() {
+        let card = |internet, gateway: &str| {
+            let mut a = eth(true, [192, 168, 1, 15], Some(internet));
+            a.gateway = gateway.split_whitespace().map(String::from).collect();
+            a
+        };
+        let seen = |mut cards: Vec<Adapter>, online| {
+            through_tunnel(&mut cards, online);
+            cards.iter().map(|a| a.internet == Some(true)).collect::<Vec<_>>()
+        };
+        assert_eq!(seen(vec![card(false, "192.168.1.1")], true), [true]);
+        assert_eq!(seen(vec![card(false, "192.168.1.1")], false), [false]); // the PC is offline too
+        assert_eq!(seen(vec![card(false, "")], true), [false]); // a local link carries nothing
+        assert_eq!(seen(vec![card(true, "10.0.0.1"), card(false, "192.168.1.1")], true), [true, false]); // another card is the one online
     }
 
     #[test]

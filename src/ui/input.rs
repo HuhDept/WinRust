@@ -19,13 +19,11 @@ pub(crate) unsafe fn hit(hwnd: HWND, lp: isize) -> Option<usize> {
     if BUSY.load(Relaxed) {
         return None;
     }
-    if VIEW_MODE.get() == ViewMode::Desktop {
-        if let Some(pi) = INFO_OPEN.get() {
-            if let Some(h) = hit_popover(pi, inside) {
+    if VIEW_MODE.get() == ViewMode::Desktop
+        && let Some(pi) = INFO_OPEN.get()
+            && let Some(h) = hit_popover(pi, inside) {
                 return Some(h);
             }
-        }
-    }
     if inside(lang_box()) {
         return Some(ID_LANG);
     }
@@ -97,13 +95,11 @@ fn toggle_component(i: usize) {
     }
     MSG.lock().unwrap().0.clear();
     let on = if PLUGINS[i].name == "wintools" { wt_toggle_bundle() } else { !SELECTED[i].fetch_xor(true, Relaxed) };
-    if on {
-        if let Some(other) = exclusive_with(PLUGINS[i].name).and_then(|n| PLUGINS.iter().position(|p| p.name == n)) {
-            if SELECTED[other].swap(false, Relaxed) && DRAGGED.get().is_some_and(|(_, dragged, _)| dragged == other) {
+    if on
+        && let Some(other) = exclusive_with(PLUGINS[i].name).and_then(|n| PLUGINS.iter().position(|p| p.name == n))
+            && SELECTED[other].swap(false, Relaxed) && DRAGGED.get().is_some_and(|(_, dragged, _)| dragged == other) {
                 DRAGGED.set(None);
             }
-        }
-    }
     let link = linked(PLUGINS[i].name, on).and_then(|(other, v)| Some((PLUGINS.iter().position(|p| p.name == other)?, v)));
     let (set, memory) = drag(DRAGGED.get(), i, link, |o| SELECTED[o].load(Relaxed));
     if let Some((o, v)) = set {
@@ -159,7 +155,7 @@ pub(crate) unsafe fn click(hwnd: HWND, id: usize) {
         (0, ID_TRY) => {
             match env::current_exe().and_then(|e| Command::new(e).arg("try").spawn()) {
                 Ok(_) => { ShowWindow(hwnd, SW_MINIMIZE); }
-                Err(e) => *MSG.lock().unwrap() = (tf!("Ошибка: {e}", "Error: {e}", ar: "خطأ: {e}", ja: "エラー: {e}", pt: "Erro: {e}", zh: "错误：{e}", es: "Error: {e}", de: "Fehler: {e}", fr: "Erreur : {e}", tr: "Hata: {e}", tw: "錯誤：{e}", uk: "Помилка: {e}", pl: "Błąd: {e}"), false),
+                Err(e) => *MSG.lock().unwrap() = (trf!("installer.error_4", e = e), false),
             }
             repaint();
         }

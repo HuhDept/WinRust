@@ -1,13 +1,13 @@
 use std::ptr::null;
 use winapi::shared::windef::HWND;
-use super::*;
+use super::{*, form::form_column};
 
 /// Asks for the paint that found the state in use.
 pub const REPAINT_TIMER: usize = 78;
 pub const TOAST_TIMER: usize = 79;
 
 /// A button of the header without its label: only the icon, the label is its tooltip.
-pub const ICON_BTN_W: f64 = 36.0;
+pub const ICON_BTN_W: f64 = tok::nav::ICON_SLOT as f64;
 
 /// The header's buttons lose their labels from the left until together they fit in `room`, so that they never reach the search.
 fn fit_buttons(widths: &mut [i32], icon: i32, room: i32) {
@@ -26,39 +26,53 @@ impl App {
         let px = |v: f64| (v * s).round() as i32;
         let nav_w = px(if ui.nav_open { NAV_W_OPEN } else { NAV_W });
         let nav = R::new(0, 0, nav_w, h);
-        let nav_toggle = R::new(0, px(6.0), px(NAV_W), px(6.0 + 44.0));
-        let nav_items: Vec<R> = (0..NAV.len()).map(|i| R::new(0, px(56.0 + i as f64 * 44.0), nav_w, px(56.0 + i as f64 * 44.0 + 44.0))).collect();
-        let band = R::new(nav_w, 0, w, px(BAND_H));
-        let title = R::new(band.l + px(20.0), 0, band.l + px(320.0), band.b);
+        use tok::{space, nav};
+        let dp = |v| g.dp(v);
+        let nav_toggle = frame::toggle(g.dpi());
+        let nav_items = (0..NAV.len()).map(|i| {
+            let y = nav::TOP + i as i32 * nav::ITEM_STEP;
+            R::new(dp(space::CONTROL), dp(y), nav_w - dp(space::CONTROL), dp(y + nav::ITEM_H))
+        }).collect();
+        let band = R::new(nav_w + DIVIDER_PX, 0, w, px(BAND_H));
+        let body = R::new(band.l, band.b, w, h);
+        let inset = dp(space::PAGE);
+        let left = if matches!(ui.page, Page::Insights | Page::Settings | Page::Boost) { form_column(g, body).l } else { band.l + inset };
+        let bottom = band.b - dp(space::COMPACT);
+        let top = bottom - dp(tok::FIELD_H);
+        let gap = dp(space::CONTROL);
+        let btn_gap = dp(space::TIGHT);
         // кнопки справа налево
         let mut buttons = vec![];
-        let mut right = band.r - px(12.0);
+        let mut right = band.r - inset;
         // like Windows' own: with Explorer selected on "Processes" the button restarts it instead of taking the desktop away
         let restart = ui.page == Page::Processes && ui.sel.as_ref().and_then(|k| ui.rows.iter().find(|r| &r.key == k)).is_some_and(crate::restart::offered);
-        let mut all = page_buttons(ui.page);
+        let mut all = if ui.page == Page::Boost { vec![] } else { page_buttons(ui.page) };
         if let Some(b) = all.iter_mut().find(|b| restart && b.0 == Btn::EndTask) {
             *b = (Btn::Restart, crate::restart::label(), '\u{E72C}');
         }
         let mut widths: Vec<i32> = all.iter().map(|b| if b.1.is_empty() { px(ICON_BTN_W) } else { g.text_w(b.1, Font::Ui) + px(48.0) }).collect();
-        let search_l = title.l + (g.text_w(page_title(ui.page), Font::Title) + px(20.0)).max(px(190.0));
         let cue_w = g.text_w(search_placeholder(), Font::Ui);
-        let need_search = search_min_w(cue_w, s);
-        if ui.page_has_search() {
-            let room = right - search_l - need_search - px(12.0) - px(4.0) * all.len() as i32;
-            fit_buttons(&mut widths, px(ICON_BTN_W), room);
-        }
+        // Fit actions once, reserving room for the open field even while collapsed.
+        let title_w = g.text_w(page_title(ui.page), Font::Title) + dp(space::TIGHT);
+        let search_min = if ui.page_has_search() { px(SEARCH_MIN_LOGICAL) } else { 0 };
+        let room = right - left - title_w - search_min - gap - btn_gap * all.len() as i32;
+        fit_buttons(&mut widths, px(ICON_BTN_W), room);
         for ((btn, label, glyph), bw) in all.into_iter().zip(widths).rev() {
-            let r = R::new(right - bw, px(10.0), right, px(10.0 + 32.0));
+            let r = R::new(right - bw, top, right, bottom);
             buttons.push((r, btn, label, glyph));
-            right -= bw + px(4.0);
+            right -= bw + btn_gap;
         }
         buttons.reverse();
-        let btn_left = buttons.first().map_or(band.r, |b| b.0.l);
-        let sw = px(SEARCH_MAX_LOGICAL).max(need_search).min((btn_left - px(12.0) - search_l).max(px(SEARCH_MIN_LOGICAL)));
-        let sx = ((band.l + btn_left) / 2 - sw / 2 + px(60.0)).min(btn_left - px(12.0) - sw).max(search_l);
-        let search = R::new(sx, px(10.0), sx + sw, px(10.0 + 32.0));
-        let search_cue = search_cue_for_width(sw, cue_w, s, lang!());
-        let body = R::new(nav_w, band.b, w, h);
+        // The search icon is the first toolbar button. The close icon takes its
+        // place while the editor grows left, keeping the next action stationary.
+        let title_end = (left + title_w).min(right - search_min - gap);
+        let sw = if !ui.page_has_search() { 0 } else if ui.search_open {
+            let target = search_min_w(cue_w, s).max(dp(tok::text_entry::APPS_SEARCH_W)).min(px(SEARCH_MAX_LOGICAL));
+            target.min(right - title_end - gap)
+        } else { dp(tok::control::ICON_SLOT) };
+        let search = R::new(right - sw, top, right, bottom);
+        let title = R::new(left, top - dp(space::TIGHT), title_end, bottom + dp(space::TIGHT));
+        let search_cue = search_cue_for_width(search.w(), cue_w, s, lang!());
         let mut lay = Lay {
             client: R::new(0, 0, w, h),
             nav,
@@ -81,9 +95,10 @@ impl App {
             perf_list: R::new(0, 0, 0, 0),
             perf_items: vec![],
             perf_main: R::new(0, 0, 0, 0),
-            perf_content_h: 0.0,
+            content_h: 0.0,
             perf_last_bottom: 0,
-            setting_cards: vec![],
+            form_rows: vec![],
+            speed: vec![],
             run_panel: R::new(0, 0, 0, 0),
             run_label: R::new(0, 0, 0, 0),
             run_input: R::new(0, 0, 0, 0),
@@ -93,79 +108,87 @@ impl App {
         };
         if ui.has_table() {
             let cols = columns(ui.page);
-            let hh = px(if ui.page == Page::Processes { 56.0 } else { 36.0 });
+            let hh = dp(if ui.page == Page::Processes { tok::ROW_H + space::TIGHT } else { tok::PICK_ROW });
             lay.header = R::new(body.l, body.t, body.r, body.t + hh);
             lay.rows_area = R::new(body.l, body.t + hh, body.r, body.b);
             lay.cols = order::shown(&order::whole(d.cfg.cols.get(&(ui.page as usize)), cols.len()));
-            let fixed: f64 = lay.cols.iter().map(|&i| col_width(&d.cfg, ui.page, i, cols[i].w)).sum();
-            let rest = (body.w() as f64 - fixed * s).max(px(140.0) as f64) as i32;
+            // Keep the scrollbar strip out of the last cell and the last row.
+            // Resolve both directions together, since one bar can require the other.
+            let strip = dp(tok::scrollbar::HIT_WIDTH);
+            let height = ui.rows.len() as i32 * px(ROW_H);
+            let fixed: i32 = lay.cols.iter().map(|&i| px(col_width(&d.cfg, ui.page, i, cols[i].w))).sum();
+            let min_flex = px(140.0);
+            let min_w = fixed + if lay.cols.iter().any(|&i| cols[i].w == 0.0) { min_flex } else { 0 };
+            let needs_v = height > lay.rows_area.h() - if min_w > body.w() { strip } else { 0 };
+            let right = body.r - if needs_v { strip } else { 0 };
+            let rest = (right - body.l - fixed).max(min_flex);
             lay.col_w = lay.cols.iter().map(|&i| if cols[i].w == 0.0 { rest } else { px(col_width(&d.cfg, ui.page, i, cols[i].w)) }).collect();
-            (lay.col_x, lay.hmax) = hscroll::borders(body.l, body.r, &lay.col_w, ui.hscroll as i32);
+            (lay.col_x, lay.hmax) = hscroll::borders(body.l, right, &lay.col_w, ui.hscroll as i32);
             lay.pin = body.l + lay.col_w.first().copied().unwrap_or(0);
+            if lay.hmax > 0 { lay.rows_area.b -= strip; }
             lay.vbar = lay.rows_area;
+            lay.header.r = right;
+            lay.rows_area.r = right;
+            lay.content_h = height as f64;
         }
         match ui.page {
             Page::Performance => {
                 // «Сводка графиков»: список ресурсов убран, график занимает всю страницу
                 if d.cfg.summary {
                     lay.perf_list = R::new(body.l, body.t, body.l, body.b);
-                    lay.perf_main = R::new(body.l + px(16.0), body.t + px(8.0), body.r - px(16.0), body.b - px(8.0));
+                    lay.perf_main = R::new(body.l + inset, body.t + dp(tok::panel::CARD_GAP), body.r - inset, body.b - dp(space::COMPACT));
                 } else {
-                    let list_w = px(268.0).min((body.w() / 3).max(px(200.0)));
+                    let list_w = dp(tok::SIDE).min((body.w() / 3).max(px(200.0)));
                     lay.perf_list = R::new(body.l, body.t, body.l + list_w, body.b);
                     let n = perf_kinds(d).len().max(1) as i32;
-                    let item_h = px(76.0).min((body.h() - px(16.0)) / n); // при множестве устройств пункты сжимаются
-                    lay.perf_items = (0..n).map(|i| R::new(lay.perf_list.l + px(6.0), body.t + px(8.0) + i * item_h, lay.perf_list.r - px(6.0), body.t + px(8.0) + (i + 1) * item_h)).collect();
-                    lay.perf_main = R::new(lay.perf_list.r + px(24.0), body.t + px(16.0), body.r - px(24.0), body.b - px(12.0));
-                    lay.vbar = R::new(lay.perf_list.r + px(1.0), lay.perf_main.t, body.r, lay.perf_main.b);
+                    let item_h = px(76.0).min((body.h() - 2 * dp(tok::panel::CARD_GAP)) / n); // при множестве устройств пункты сжимаются
+                    lay.perf_items = (0..n).map(|i| R::new(lay.perf_list.l + gap, body.t + dp(tok::panel::CARD_GAP) + i * item_h, lay.perf_list.r - gap, body.t + dp(tok::panel::CARD_GAP) + (i + 1) * item_h)).collect();
+                    lay.perf_main = R::new(lay.perf_list.r + inset, body.t + dp(tok::panel::CARD_GAP), body.r - inset, body.b - gap);
+                    lay.vbar = R::new(lay.perf_list.r + DIVIDER_PX, lay.perf_main.t, body.r, lay.perf_main.b);
                     let pl = perf_layout(lay.perf_main, s, perf_metrics(d, ui.perf_sel));
-                    lay.perf_content_h = pl.content_h as f64;
+                    lay.content_h = pl.content_h as f64;
                     lay.perf_last_bottom = pl.last_bottom;
                 }
             }
-            Page::Settings => {
-                let ids = [SettingId::Theme, SettingId::Tray, SettingId::Autostart, SettingId::Etw, SettingId::GpuTemp, SettingId::AskEnd];
-                let cw = (body.w() - px(48.0)).min(px(900.0));
-                lay.setting_cards = ids.iter().enumerate().map(|(i, id)| (R::new(body.l + px(24.0), body.t + px(16.0) + i as i32 * px(76.0), body.l + px(24.0) + cw, body.t + px(16.0) + i as i32 * px(76.0) + px(66.0)), *id)).collect();
-            }
+            Page::Settings | Page::Insights => lay.form(g, ui.page, d),
+            Page::Boost => lay.speed_cards(g, ui),
             _ => {}
         }
         // окно «Запустить новую задачу» — по центру рабочей области
         if ui.run {
-            let w = px(560.0).min(body.w() - px(40.0));
-            let h = px(196.0);
+            let w = dp(tok::dialog::WIDTH).min(body.w() - 2 * inset);
+            let h = dp(196);
             let x = body.l + (body.w() - w) / 2;
-            let y = body.t + ((body.h() - h) / 2 - px(56.0)).max(px(16.0));
+            let y = body.t + (body.h() - h) / 2;
+            let right = x + w - inset;
+            let top = y + dp(tok::ROW_H + space::TIGHT);
+            let field = dp(tok::FIELD_H);
             lay.run_panel = R::new(x, y, x + w, y + h);
-            lay.run_label = R::new(x + px(24.0), y + px(56.0), x + px(24.0) + px(58.0), y + px(56.0) + px(30.0));
-            lay.run_input = R::new(x + px(24.0) + px(66.0), y + px(56.0), x + w - px(24.0), y + px(56.0) + px(30.0));
-            // кнопки справа налево: «Обзор…», «Отмена», «ОК» (как в «Выполнить»)
-            let bw = px(96.0);
-            let (bt, bb) = (y + h - px(26.0) - px(30.0), y + h - px(26.0));
-            lay.run_browse = R::new(x + w - px(24.0) - bw, bt, x + w - px(24.0), bb);
-            lay.run_cancel = R::new(lay.run_browse.l - px(12.0) - bw, bt, lay.run_browse.l - px(12.0), bb);
-            lay.run_ok = R::new(lay.run_cancel.l - px(12.0) - bw, bt, lay.run_cancel.l - px(12.0), bb);
+            lay.run_label = R::new(x + inset, top, x + inset + dp(72), top + field);
+            lay.run_input = R::new(lay.run_label.r + gap, top, right, top + field);
+            let bw = dp(tok::dialog::BUTTON);
+            let bb = y + h - inset;
+            let button = |r| R::new(r - bw, bb - field, r, bb);
+            lay.run_browse = button(right);
+            lay.run_cancel = button(lay.run_browse.l - gap);
+            lay.run_ok = button(lay.run_cancel.l - gap);
         }
         lay
     }
 
-    pub(super) fn scroll_area_h(&self, ui: &Ui, lay: &Lay) -> f64 {
+    pub(super) fn draw_page(&self, g: &G, ui: &Ui, d: &Data, lay: &Lay, zoomed: bool) {
         match ui.page {
-            Page::Performance => lay.perf_main.h() as f64,
-            _ if ui.has_table() => lay.rows_area.h() as f64,
-            _ => lay.body.h() as f64,
+            Page::Performance => self.draw_performance(g, ui, d, lay),
+            Page::Insights | Page::Settings => lay.draw_form(g, ui, d),
+            Page::Boost => lay.draw_speed(g, ui),
+            _ => self.draw_table(g, ui, d, lay),
         }
-    }
-
-    pub(super) fn content_height(&self, g: &G, ui: &Ui, lay: &Lay, d: &Data) -> f64 {
-        match ui.page {
-            Page::Performance => lay.perf_content_h,
-            Page::Insights => {
-                let w = (lay.body.w() - g.px(48.0)).min(g.px(900.0));
-                d.hints().iter().map(|h| (g.wrap_h(h, Font::Ui, w - g.px(32.0)) + g.px(34.0)) as f64).sum::<f64>() + g.px(32.0) as f64
-            }
-            _ => ui.rows.len() as f64 * g.px(ROW_H) as f64,
-        }
+        self.draw_band(g, ui, d, lay);
+        self.draw_nav(g, ui, lay);
+        g.fill(R::new(lay.nav.r, lay.nav.t, lay.body.l, lay.nav.b), g.th.divider);
+        frame::caption(g, lay, zoomed, self.win.handle.hwnd().unwrap_or(std::ptr::null_mut()).cast());
+        self.draw_overlay(g, ui, lay.client);
+        self.draw_run_dialog(g, ui, lay);
     }
 
     // ================= рисование =================
@@ -188,31 +211,27 @@ impl App {
                 let mem = winapi::um::wingdi::CreateCompatibleDC(hdc);
                 let bmp = winapi::um::wingdi::CreateCompatibleBitmap(hdc, w, h);
                 let old = winapi::um::wingdi::SelectObject(mem, bmp as *mut _);
-                let g = G { dc: mem, seen: hdc, s: self.scale, th: ui.th, fonts: &self.fonts };
-                let lay = self.compute_layout(&g, &ui, &d, w, h);
+                let g = G { dc: mem, seen: hdc, s: self.scale, th: ui.th, gdiplus: &self.gdiplus, fonts: &self.fonts.borrow() };
+                let mut lay = self.compute_layout(&g, &ui, &d, w, h);
                 // прокрутка не должна выходить за содержимое
-                let area_h = self.scroll_area_h(&ui, &lay);
-                let max_scroll = (self.content_height(&g, &ui, &lay, &d) - area_h).max(0.0);
+                let area_h = lay.vbar.h() as f64;
+                let max_scroll = (lay.content_h - area_h).max(0.0);
+                if ui.reveal_speed {
+                    lay.reveal_speed_card(&g, &mut ui);
+                    ui.reveal_speed = false;
+                }
                 ui.scroll = ui.scroll.clamp(0.0, max_scroll);
                 ui.hscroll = ui.hscroll.clamp(0.0, lay.hmax as f64);
+                lay.offset_form(ui.scroll as i32);
                 ui.lay = Some(lay);
                 // the wheel and the refresh move rows under a pointer that stands still
-                if ui.hover_list && ui.drag.is_none() && ui.hdrag.is_none() && ui.col_drag.is_none() && ui.head_drag.is_none() {
+                if (ui.hover_list || matches!(ui.page, Page::Settings | Page::Boost)) && ui.drag.is_none() && ui.hdrag.is_none() && ui.col_drag.is_none() && ui.head_drag.is_none() {
                     ui.hit = self.hit_test(&ui, ui.mouse.0, ui.mouse.1);
                 }
                 let ui = &*ui;
                 let Some(lay) = &ui.lay else { unreachable!() };
                 g.fill(R::new(ps.rcPaint.left, ps.rcPaint.top, ps.rcPaint.right, ps.rcPaint.bottom), ui.th.bg);
-                match ui.page {
-                    Page::Performance => self.draw_performance(&g, ui, &d, lay),
-                    Page::Insights => self.draw_insights(&g, ui, &d, lay),
-                    Page::Settings => self.draw_settings(&g, ui, &d, lay),
-                    _ => self.draw_table(&g, ui, &d, lay),
-                }
-                self.draw_band(&g, ui, &d, lay);
-                self.draw_nav(&g, ui, lay);
-                self.draw_overlay(&g, ui, lay.client);
-                self.draw_run_dialog(&g, ui, lay);
+                self.draw_page(&g, ui, &d, lay, IsZoomed(hwnd) != 0);
                 self.keep_looks(&g, ui, &d);
                 winapi::um::wingdi::BitBlt(hdc, 0, 0, w, h, mem, 0, 0, winapi::um::wingdi::SRCCOPY);
                 winapi::um::wingdi::SelectObject(mem, old);
@@ -234,7 +253,7 @@ impl App {
                             "perf_main={},{},{},{}\nperf_vbar={},{},{},{}\nperf_content_h={:.0}\nperf_scroll={:.0}\nperf_max_scroll={:.0}\nperf_last_bottom={}\n",
                             lay.perf_main.l, lay.perf_main.t, lay.perf_main.r, lay.perf_main.b,
                             lay.vbar.l, lay.vbar.t, lay.vbar.r, lay.vbar.b,
-                            lay.perf_content_h, ui.scroll, max_scroll, lay.perf_last_bottom
+                            lay.content_h, ui.scroll, max_scroll, lay.perf_last_bottom
                         );
                     }
                     let _ = std::fs::write(path, t);
@@ -251,14 +270,16 @@ impl App {
     pub fn place_search(&self) {
         let ui = self.ui.borrow();
         let Some(lay) = &ui.lay else { return };
-        let show = ui.page_has_search() && !ui.run; // окно «Запустить новую задачу» убирает поиск
+        let show = ui.page_has_search() && ui.search_open && !ui.run;
         let s = self.scale;
         let r = lay.search;
         if self.search_rect.get() != r || self.search.visible() != show {
             self.search_rect.set(r);
             let lg = |v: i32| (v as f64 / s).round() as i32;
             if let Some(h) = self.search.handle.hwnd() {
-                sys::place(h, s, (lg(r.l) + 10, lg(r.t) + 7), ((lg(r.w()) - 44).max(40), 20));
+                let pad = tok::control::TEXT_PAD;
+                sys::place(h, s, (lg(r.l) + pad, lg(r.t) + tok::space::SMALL),
+                    ((lg(r.w()) - pad - tok::control::ICON_SLOT).max(40), tok::FIELD_H - 2 * tok::space::SMALL));
             }
             self.search.set_visible(show);
         }
@@ -273,8 +294,6 @@ impl App {
             unsafe { InvalidateRect(h, null(), 0) };
         }
     }
-
-    // ================= окно «Запустить новую задачу» =================
 
 }
 

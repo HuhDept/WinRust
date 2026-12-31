@@ -54,7 +54,7 @@ pub(crate) static BIN_FULL: std::sync::atomic::AtomicU8 = std::sync::atomic::Ato
 thread_local! { pub(crate) static BIN_SHOWN: std::cell::Cell<u8> = const { std::cell::Cell::new(0) }; }
 pub(crate) const SIZE_UNKNOWN: u64 = u64::MAX; // a folder whose size the background walk has not found yet
 #[derive(Clone)]
-pub(crate) struct Row { pub(crate) avail: u8, pub(crate) display_date: Option<u64>, pub(crate) name: String, pub(crate) dir: bool, pub(crate) size: u64, pub(crate) time: u64, pub(crate) icon: i32, pub(crate) thumb: i32, pub(crate) hdr: bool, pub(crate) grp: i32 } // avail: availability of a cloud placeholder (availability.rs); size: SIZE_UNKNOWN = folder size not known yet; time: FILETIME ticks; thumb: -2 not asked, -1 asked, >=0 image-list index; grp: group number, -1 when not grouped (0..7 by date)
+pub(crate) struct Row { pub(crate) avail: u8, pub(crate) display_date: Option<u64>, pub(crate) name: String, pub(crate) dir: bool, pub(crate) size: u64, pub(crate) time: u64, pub(crate) created: u64, pub(crate) duration: Option<u64>, pub(crate) icon: i32, pub(crate) thumb: i32, pub(crate) hdr: bool, pub(crate) grp: i32 } // avail: availability of a cloud placeholder (availability.rs); size: SIZE_UNKNOWN = folder size not known yet; time: FILETIME ticks; thumb: -2 not asked, -1 asked, >=0 image-list index; grp: group number, -1 when not grouped (0..7 by date)
 
 impl Row {
     // The disk time remains the identity used by the folder size cache and rename handling.
@@ -103,7 +103,7 @@ pub(crate) struct State { pub(crate) list: HWND, pub(crate) main_list: HWND, pub
 thread_local! {
     pub(crate) static ST: RefCell<State> = const { RefCell::new(State { list: 0 as _, main_list: 0 as _, glist: 0 as _, grouped_icons: false, groups: vec![], collapsed: std::collections::BTreeSet::new(), hidden: vec![], tab: 0 as _, edit: 0 as _, dir: PathBuf::new(), rows: vec![], labels: vec![], thumbs: false, himl: 0, ghiml: 0, tabs: vec![], active: 0, hist: Hist { v: vec![], pos: 0 } }) };
 }
-pub(crate) static SORT_COL: AtomicUsize = AtomicUsize::new(0); // 0 name, 1 modified, 2 type, 3 size, 4 availability
+pub(crate) static SORT_COL: AtomicUsize = AtomicUsize::new(0); // 0 name, 1 modified, 2 type, 3 size, 4 availability, 5 created, 6 duration
 pub(crate) static SORT_ASC: AtomicBool = AtomicBool::new(true);
 pub(crate) static SHOW_HIDDEN: AtomicBool = AtomicBool::new(false); // Ctrl+H
 /// Present: folder windows show hidden files, as last picked (Ctrl+H or folder menu).
@@ -160,7 +160,7 @@ pub(crate) const TAB_MOVE_MAGIC: usize = 0x5258_544D; // WM_COPYDATA's dwData fo
 
 fn row_fields(name: String, m: Option<&fs::Metadata>, avail: u8) -> Row {
     let dir = m.is_some_and(|m| m.is_dir());
-    Row { avail, display_date: None, name, dir, size: if dir && !desk() { SIZE_UNKNOWN } else { m.map_or(0, |m| m.len()) }, time: m.map_or(0, |m| m.last_write_time()), icon: -1, thumb: -2, hdr: false, grp: -1 }
+    Row { avail, display_date: None, name, dir, size: if dir && !desk() { SIZE_UNKNOWN } else { m.map_or(0, |m| m.len()) }, time: m.map_or(0, |m| m.last_write_time()), created: m.map_or(0, |m| m.creation_time()), duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 }
 }
 
 #[cfg(test)]
@@ -211,6 +211,7 @@ pub(crate) const MENU_EDIT: u32 = 0x901D;
 pub(crate) const MENU_SHORTCUT: u32 = 0x901E;
 pub(crate) const MENU_SHORTCUT_DESKTOP: u32 = 0x9038;
 pub(crate) const MENU_BG_FULL: u32 = 0x9039;
+pub(crate) const MENU_NEW_FENCE: u32 = 0x903B;
 pub(crate) const MENU_CHECKSUM: u32 = 0x901F;
 pub(crate) const MENU_LABEL: u32 = 0x9020;
 pub(crate) const MENU_PS_RUN: u32 = 0x9021;
@@ -218,6 +219,18 @@ pub(crate) const MENU_LOCATION_WIN: u32 = 0x9022;
 pub(crate) const MENU_COLOR: u32 = 0x9030; // and the next seven: labels.rs
 pub(crate) const MENU_WALLPAPER_SCREEN: u32 = 0x9040; // + the screen's index, for up to WALLPAPER_SCREENS of them
 pub(crate) const WALLPAPER_SCREENS: usize = 8;
+pub(crate) const MENU_DESK_ICON_LARGE: u32 = 0x9050;
+pub(crate) const MENU_DESK_ICON_MED: u32 = 0x9051;
+pub(crate) const MENU_DESK_ICON_SMALL: u32 = 0x9052;
+pub(crate) const MENU_DESK_ARRANGE: u32 = 0x9053;
+pub(crate) const MENU_DESK_AUTOSORT: u32 = 0x9054;
+pub(crate) const MENU_DESK_TOGGLE_ICONS: u32 = 0x9055;
+pub(crate) const MENU_DESK_SORT_NAME: u32 = 0x9056;
+pub(crate) const MENU_DESK_SORT_SIZE: u32 = 0x9057;
+pub(crate) const MENU_DESK_SORT_TYPE: u32 = 0x9058;
+pub(crate) const MENU_DESK_SORT_DATE: u32 = 0x9059;
+pub(crate) const MENU_DESK_REFRESH: u32 = 0x905A;
+pub(crate) const MENU_DESK_PASTE: u32 = 0x905B;
 
 
 

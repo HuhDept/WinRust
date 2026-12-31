@@ -134,9 +134,8 @@ fn picture_dims(path: &Path) -> Option<(u32, u32)> {
     // reading an online-only (OneDrive) file downloads it: RECALL_ON_OPEN | RECALL_ON_DATA_ACCESS
     use std::os::windows::fs::MetadataExt;
     if std::fs::metadata(path).is_ok_and(|m| m.file_attributes() & 0x0044_0000 != 0) { return None; }
-    if path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("ico")) {
-        if let Some(d) = ico_file_dims(path) { return Some(d); }
-    }
+    if path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("ico"))
+        && let Some(d) = ico_file_dims(path) { return Some(d); }
     wic_dims(path)
 }
 
@@ -158,11 +157,9 @@ fn preview_worker() -> &'static mpsc::Sender<PreviewReq> {
                     Ok(mut done) => { if let Some(old) = done.replace(res) { drop_bitmap(old.bmp); } }
                     Err(_) => { drop_bitmap(res.bmp); continue; }
                 }
-                if unsafe { PostMessageW(req.hwnd as HWND, WM_PREVIEW, req.seq as usize, 0) } == 0 {
-                    if let Ok(mut done) = PREVIEW_DONE.lock() {
-                        if let Some(old) = done.take() { drop_bitmap(old.bmp); }
-                    }
-                }
+                if unsafe { PostMessageW(req.hwnd as HWND, WM_PREVIEW, req.seq as usize, 0) } == 0
+                    && let Ok(mut done) = PREVIEW_DONE.lock()
+                        && let Some(old) = done.take() { drop_bitmap(old.bmp); }
             }
         });
         tx

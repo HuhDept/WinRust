@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use windows::{core::*, Win32::{Foundation::*, System::{Com::*, Ole::*}, UI::Shell::*}};
 
 mod portable;
+mod portable_worker;
 #[allow(clippy::duplicate_mod)]
 mod fileop;
 mod copy_sink;
@@ -20,11 +21,12 @@ mod menu;
 mod ole_pump;
 mod bg_menu;
 mod drop_async;
+mod drop_menu;
 mod drop_util;
 mod drop;
 mod tab_drop;
 
-pub use portable::{PORTABLE, PortableDevice, is_portable, paste_target, portable_device_list, portable_properties, portable_rows, open_portable, PortablePidl, marshal_portable, enter_portable};
+pub use portable::{PORTABLE, PortableDevice, PortableScan, is_portable, paste_target, fetch_portable_devices, portable_properties, portable_rows, portable_rows_worker, open_portable, PortablePidl, marshal_portable, marshal_portable_dir, hydrate_portable_items, enter_portable};
 use portable::name_of;
 
 pub(crate) use fileop::{tracked_fileop, tracked_copy_as};
@@ -40,7 +42,7 @@ pub use menu_util::{menu_msg, MenuChoice};
 pub(crate) use menu_util::{top_windows, keep_on_screen};
 
 pub use menu::{show, is_busy};
-pub use bg_menu::show_folder_bg;
+pub use bg_menu::{ShellEntry, show_desktop_bg, show_folder_bg};
 #[cfg(test)]
 pub use menu::menu_dump;
 
@@ -133,13 +135,11 @@ impl IFileOperationProgressSink_Impl for DeleteSink_Impl {
     fn PreCopyItem(&self, _: u32, _: Ref<IShellItem>, _: Ref<IShellItem>, _: &PCWSTR) -> Result<()> { Ok(()) }
     fn PostCopyItem(&self, _: u32, _: Ref<IShellItem>, _: Ref<IShellItem>, _: &PCWSTR, _: HRESULT, _: Ref<IShellItem>) -> Result<()> { Ok(()) }
     fn PreDeleteItem(&self, _: u32, psiitem: Ref<IShellItem>) -> Result<()> {
-        if !self.top_level.is_empty() {
-            if let Some(p) = psiitem.ok().ok().and_then(|it| unsafe { name_of(it, SIGDN_DESKTOPABSOLUTEPARSING).map(PathBuf::from) }) {
-                if let Ok(mut s) = self.job.current.lock() {
+        if !self.top_level.is_empty()
+            && let Some(p) = psiitem.ok().ok().and_then(|it| unsafe { name_of(it, SIGDN_DESKTOPABSOLUTEPARSING).map(PathBuf::from) })
+                && let Ok(mut s) = self.job.current.lock() {
                     *s = p.file_name().map_or_else(|| p.to_string_lossy().into_owned(), |n| n.to_string_lossy().into_owned());
                 }
-            }
-        }
         self.wait()
     }
     fn PostDeleteItem(&self, _: u32, psiitem: Ref<IShellItem>, hrdelete: HRESULT, psinewlycreated: Ref<IShellItem>) -> Result<()> {

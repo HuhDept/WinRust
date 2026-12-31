@@ -53,6 +53,7 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
     if matches!(m, LVM_SETITEMCOUNT | WM_NCHITTEST) && ST.with(|c| c.try_borrow().is_ok_and(|s| s.main_list == h || s.glist == h)) {
         if m == LVM_SETITEMCOUNT {
             smooth_scroll::cancel(h);
+            clear_grid_rclick();
             reset_hover();
             reset_empty_click();
             invalidate_heading_cache();
@@ -81,6 +82,9 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
     }
     if m == WM_TIMER && wp == smooth_scroll::SMOOTH_TIMER { smooth_scroll::on_timer(h); return 0; }
     if matches!(m, WM_DESTROY | WM_VSCROLL | WM_KEYDOWN | WM_LBUTTONDOWN) { smooth_scroll::cancel(h); }
+    if m == WM_DESTROY { clear_grid_rclick(); }
+    if m == WM_RBUTTONDOWN && grid_hit::on_rbutton_down(h, lp) { return 0; }
+    if m == WM_RBUTTONUP && grid_hit::on_rbutton_up(h, lp) { return 0; }
     if m == WM_MOUSEWHEEL && marquee_active(h) { smooth_scroll::cancel(h); return wheel_in_drag(h, wp, lp); }
     if m == WM_MOUSEWHEEL && smooth_scroll::on_wheel(h, wp) { return 0; }
     if (m == WM_MOUSEMOVE || m == WM_LBUTTONUP || m == WM_CAPTURECHANGED) && marquee_active(h) {
@@ -109,12 +113,11 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
     if m == WM_LBUTTONDOWN || m == WM_LBUTTONDBLCLK || m == WM_LBUTTONUP {
         // grouped icon view: a date heading (chevron, name or the rest of its band) folds its group on one click
         let (x, y) = ((lp & 0xFFFF) as i16 as i32, ((lp >> 16) & 0xFFFF) as i16 as i32);
-        if ST.with(|c| c.try_borrow().is_ok_and(|st| st.grouped_icons && st.glist == h)) {
-            if let Some(b) = heading_at(h, x, y) {
+        if ST.with(|c| c.try_borrow().is_ok_and(|st| st.grouped_icons && st.glist == h))
+            && let Some(b) = heading_at(h, x, y) {
                 if m == WM_LBUTTONDOWN { SetFocus(h); toggle_icon_group(h, b); }
                 return 0; // the second press of a double click must not fold it back
             }
-        }
         // touch double-taps in margins/gaps can still reach SysListView32; ignore if outside every card (#1292)
         if m == WM_LBUTTONDBLCLK {
             let mut cr: RECT = std::mem::zeroed();
@@ -126,9 +129,7 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
             } else if grid_view(h) {
                 !point_on_grid(h, cr, pt)
             } else if grouped {
-                let mut ht: LVHITTESTINFO = std::mem::zeroed();
-                ht.pt = pt;
-                SendMessageW(h, LVM_HITTEST, 0, &mut ht as *mut _ as isize) < 0
+                grouped_icon_item_at(h, cr, pt).is_none()
             } else {
                 false
             };
@@ -210,7 +211,7 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
                     let drives = ST.with(|s| s.try_borrow().is_ok_and(|s| this_pc(&s.dir))) && !searching();
                     let sorted = !drives && SORT_COL.load(Relaxed) == i;
                     let arrow = if !sorted { "" } else if SORT_ASC.load(Relaxed) { "  \u{2191}" } else { "  \u{2193}" };
-                    let f = kept_font(13, if sorted { 600 } else { 400 }, ui_face()) as HFONT;
+                    let f = kept_font(text_size::dip(13), if sorted { 600 } else { 400 }, ui_face()) as HFONT;
                     let of = SelectObject(dc, f);
                     SetBkMode(dc, TRANSPARENT as i32);
                     let all = if i == 0 { checks::all_box(r) } else { None };
@@ -226,9 +227,10 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
     }
     if m == WM_LBUTTONDOWN {
         if let Some(res) = range_sel::on_lbutton_down(h, wp, lp) { return res; }
+        if grid_hit::on_lbutton_padding(h, m, lp) { return 0; }
     }
-    if m == WM_KEYDOWN {
-        if let Some(res) = range_sel::on_key_down(h, wp, lp) { return res; }
-    }
+    if m == WM_LBUTTONDBLCLK && grid_hit::on_lbutton_padding(h, m, lp) { return 0; }
+    if m == WM_KEYDOWN
+        && let Some(res) = range_sel::on_key_down(h, wp, lp) { return res; }
     DefSubclassProc(h, m, wp, lp)
 }

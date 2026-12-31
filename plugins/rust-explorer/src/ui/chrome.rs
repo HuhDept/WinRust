@@ -68,10 +68,10 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
                     TABDRAG.set(Some(d));
                     if d.outside {
                         if !d.target.is_null() {
-                            let hint = t!("Отпустите, чтобы перенести в это окно", "Release to move to this window", ar: "أفلت للنقل إلى هذه النافذة", ja: "離すとこのウィンドウに移動します", pt: "Solte para mover para esta janela", zh: "松开以移动到该窗口", es: "Suelta para mover a esta ventana", de: "Loslassen, um in dieses Fenster zu verschieben", fr: "Relâchez pour déplacer dans cette fenêtre", tr: "Bırakınca bu pencereye taşınır", tw: "放開即可移到此視窗", ko: "놓으면 이 창으로 이동합니다", uk: "Відпустіть, щоб перемістити в це вікно", pl: "Upuść, aby przenieść do tego okna");
+                            let hint = tr!("rust_explorer.release_to_move_to_this_window");
                             show_drag_hint(h, x, y, hint);
                         } else if l.tabs.len() > 1 {
-                            let hint = t!("Отпустите, чтобы открыть в новом окне", "Release to open in a new window", ar: "أفلت للفتح في نافذة جديدة", ja: "離すと新しいウィンドウで開きます", pt: "Solte para abrir em uma nova janela", zh: "松开以在新窗口中打开", es: "Suelta para abrir en una ventana nueva", de: "Loslassen, um in einem neuen Fenster zu öffnen", fr: "Relâchez pour ouvrir dans une nouvelle fenêtre", tr: "Bırakınca yeni bir pencerede açılır", tw: "放開即可在新視窗中開啟", ko: "놓으면 새 창에서 열립니다", uk: "Відпустіть, щоб відкрити в новому вікні", pl: "Upuść, aby otworzyć w nowym oknie");
+                            let hint = tr!("rust_explorer.release_to_open_in_a_new_window");
                             show_drag_hint(h, x, y, hint);
                         } else {
                             hide_tip(h);
@@ -84,7 +84,7 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
                 }
             }
             let l = layout_now();
-            let k = match hit(&l, x, y) { NONE => crumb_at(x, y).map_or(NONE, |i| CRUMB + i as i32), k => k };
+            let k = match hit(&l, x, y) { NONE => crumb_hit(x, y), k => k };
             let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
             TrackMouseEvent(&mut tme);
             if HOT.replace(k) != k {
@@ -103,6 +103,22 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
             let l = layout_now();
             let k = hit(&l, x, y);
             if k == NONE {
+                if crumb_overflow_at(x, y) {
+                    if m == WM_LBUTTONDOWN {
+                        crate::edits::close_if_inactive();
+                        PRESS.set((CRUMB_OVERFLOW, now()));
+                        open_overflow_menu(h);
+                    }
+                    return 0;
+                }
+                if let Some(ci) = crumb_chev_at(x, y) {
+                    if m == WM_LBUTTONDOWN {
+                        crate::edits::close_if_inactive();
+                        PRESS.set((CRUMB_CHEV + ci as i32, now()));
+                        open_chevron_menu(h, ci);
+                    }
+                    return 0;
+                }
                 if m == WM_LBUTTONDBLCLK && inside(&l.pill, x, y) {
                     if searching() && !recent() { crate::edits::search_focus(); } else { crate::edits::address_focus(); }
                     InvalidateRect(h, ptr::null(), 0);
@@ -188,12 +204,11 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
                     ClientToScreen(h, &mut sp);
                     let slot = send_tab_hover(d.target, sp);
                     let dir = ST.with_borrow(|st| st.tabs.get(d.from).map(|t| t.dir.clone()));
-                    if let (Some(slot), Some(dir)) = (slot, dir) {
-                        if send_tab_move(d.target, slot, &dir) {
+                    if let (Some(slot), Some(dir)) = (slot, dir)
+                        && send_tab_move(d.target, slot, &dir) {
                             PostMessageW(GetParent(h), WM_UI, 29, d.from as isize);
                             return 0;
                         }
-                    }
                     send_tab_leave(d.target);
                     return 0;
                 }

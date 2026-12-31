@@ -140,11 +140,10 @@ fn save_full(f: &std::path::Path, t: &Table) -> Result<(), String> {
     let text = format_table(t);
     if text.is_empty() {
         // a file another program holds open cannot go: saying "reset" then would bring the old keys back (#2613)
-        if let Err(e) = crate::user_fs::remove_file(f) {
-            if e.kind() != std::io::ErrorKind::NotFound {
+        if let Err(e) = crate::user_fs::remove_file(f)
+            && e.kind() != std::io::ErrorKind::NotFound {
                 return Err(format!("{}: {e}", f.display()));
             }
-        }
     } else {
         write_atomic(f, &text)?;
     }

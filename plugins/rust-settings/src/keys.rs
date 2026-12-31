@@ -15,7 +15,7 @@ fn acts(row: &Row) -> bool {
         Row::Cycle(_, _, op) => !matches!(op, Op::Nop),
         Row::Toggle { .. } | Row::Slider(..) | Row::Item(..) | Row::Adapter(..) | Row::Switch(..) | Row::Wifi(..) | Row::Menu(_) | Row::Optional(..) => true,
         Row::Detail(d) => matches!(d, menu::Detail::File { .. }),
-        Row::Info(..) | Row::Progress(..) | Row::Arrange(_) | Row::Header(_) | Row::State(..) | Row::Styles(_) | Row::Walls(..) | Row::Swatches(_) | Row::Preview(_) | Row::BarPreview(..) | Row::BarPosition(_) | Row::PowerOrder | Row::BarMenuItem(..) => false,
+        Row::Info(..) | Row::Progress(..) | Row::Arrange(_) | Row::Header(_) | Row::State(..) | Row::Styles(_) | Row::Walls(..) | Row::Swatches(_) | Row::Preview(_) | Row::BarPreview(..) | Row::BarPosition(_) | Row::PowerOrder | Row::BarMenuItem(..) | Row::CtxMenuItem(..) => false,
     }
 }
 
@@ -101,7 +101,7 @@ pub(super) unsafe fn press(hwnd: HWND, k: VIRTUAL_KEY) -> bool {
         match (k, dial, part) {
             (VK_LEFT | VK_RIGHT, Some(dial), _) => {
                 if let Some(v) = dial.level() {
-                    dial.set((v + if k == VK_LEFT { -0.05 } else { 0.05 }).clamp(0.0, 1.0));
+                    dial.set((v + if k == VK_LEFT { -0.05 } else { 0.05 }).clamp(0.0, 1.0), false);
                     stale();
                 }
             }

@@ -1,7 +1,7 @@
 use super::*;
 use crate::exact as fs;
 use std::{path::{Path, PathBuf}, sync::{Arc, atomic::{AtomicBool, Ordering::Relaxed}}};
-use winrust_common::{t};
+use winrust_common::{tr};
 use crate::undo::UndoAction;
 
 /// What a job posts back to the window as WM_JOB: the error (if any), an undo record for a finished file
@@ -21,7 +21,7 @@ impl From<String> for JobError {
 pub(super) fn begin(h: isize, what: String) -> Option<Arc<Progress>> {
     if RUNNING.swap(true, Relaxed) {
         // one job at a time; a confirmed delete or pack must not just vanish
-        crate::warn(h as _, t!("Дождитесь окончания текущей операции и повторите.", "Wait for the running operation to finish, then try again.", ar: "انتظر انتهاء العملية الجارية، ثم حاول مرة أخرى.", ja: "実行中の操作が終わってから、もう一度お試しください。", pt: "Aguarde o término da operação atual e tente novamente.", zh: "请等待当前操作完成后重试。", es: "Espera a que termine la operación en curso y vuelve a intentarlo.", de: "Warten Sie, bis der laufende Vorgang beendet ist, und versuchen Sie es erneut.", fr: "Attendez la fin de l’opération en cours, puis réessayez.", tr: "Süren işlemin bitmesini bekleyip tekrar deneyin.", tw: "請等目前的作業完成後再試一次。", uk: "Дочекайтеся завершення поточної операції та повторіть спробу.", pl: "Poczekaj na zakończenie trwającej operacji i spróbuj ponownie."));
+        crate::warn(h as _, tr!("rust_explorer.wait_for_the_running_operation_to_finish"));
         return None;
     }
     let p = Progress::new(what);
@@ -166,9 +166,8 @@ fn walk_known(
         }
     } else if !links && (is_dir_link || (md.file_type().is_symlink() && fs::metadata(src).is_ok_and(|m| m.is_dir()))) {
         // a directory link (including a broken or inaccessible junction): skipped on purpose
-        if let Some(slot) = skipped_link {
-            if slot.is_none() { *slot = Some(src.to_path_buf()); }
-        }
+        if let Some(slot) = skipped_link
+            && slot.is_none() { *slot = Some(src.to_path_buf()); }
     } else {
         // a delete removes a link itself, so count its own size (as symlink_metadata reports), not its target's
         let size = if links || listed { md.len() } else { fs::metadata(src).map_or(md.len(), |m| m.len()) };

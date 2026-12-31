@@ -117,7 +117,7 @@ fn store(h: HWND) -> Option<windows::Win32::UI::Shell::PropertiesSystem::IProper
 fn set_identity(h: HWND) {
     let id = ICON.load(std::sync::atomic::Ordering::Relaxed);
     let Some(&(tool, ru, en)) = TOOLS.get(id.wrapping_sub(1)) else { return };
-    let name = winrust_common::tables::extra(en, winrust_common::t!(ru, en));
+    let name = winrust_common::tables::pick_ru(ru, en);
     if let Some(s) = store(h) {
         unsafe {
             set_prop(&s, 5, &format!("WinRust.{tool}"));
@@ -257,9 +257,11 @@ pub fn popup(h: HWND, ids: &[usize], pt: POINT) -> usize {
 
 mod controls;
 mod dialogs;
+mod search;
 
 pub use controls::*;
 pub use dialogs::*;
+pub use search::*;
 
 pub const MAIN: u32 = WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN;
 

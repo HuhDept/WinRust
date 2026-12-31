@@ -144,9 +144,8 @@ pub(crate) fn pane_rows(rows: &[NavItem], height: i32, scroll: i32) -> impl Iter
         if let Some((_, pos)) = dock.filter(|&(first, _)| i == first) { y = pos; }
         let top = y;
         y += nav_h(it);
-        if let Some((first, pos)) = dock {
-            if (i < first && y > pos) || (i > first && top >= height - sc(8)) { return None; }
-        }
+        if let Some((first, pos)) = dock
+            && ((i < first && y > pos) || (i > first && top >= height - sc(8))) { return None; }
         (y > 0 && top < height).then_some((i, it, top))
     })
 }
@@ -182,7 +181,7 @@ mod tests {
     #[test]
     fn drives_keep_their_capacity_and_click_area_in_folders_and_this_pc() {
         let _guard = compact::TESTING.lock().unwrap_or_else(|e| e.into_inner());
-        let row = |p: &str, cap| NavItem { path: p.into(), title: String::new(), glyph: "", cap, sec: None };
+        let row = |p: &str, cap| NavItem { path: p.into(), title: String::new(), glyph: "", cap, sec: None, depth: 0 };
         let mut rows: Vec<_> = (0..13).map(|_| row("pin", None)).collect();
         rows.extend([row(THIS_PC, None), row("C:", Some((12, 100))), row("D:", Some((20, 200))),
             row("E:", Some((10, 10))), row(MAPDRIVE, None)]);

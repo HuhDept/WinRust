@@ -163,7 +163,7 @@ Windows 搜尋是可選項：在精簡過的 Windows 上（例如已移除 Windo
 
 沒有檔案總管時也會顯示通知；可隱藏搜尋、任務檢視和齒輪按鈕，另有寬搜尋框、文字大小設定和觸控鍵盤按鈕。新選項：圖示置中；每個顯示器的工作列只顯示該螢幕上的視窗；多個視窗按一下即可顯示預覽；PrtSc 擷取畫面區域；可停用 Alt+Tab 的滑鼠停留選取功能及商店橫幅。按一下通知可檢視全文，網路清單中有 VPN 按鈕。v0.8.7 起：拖曳視窗時預覽貼齊位置；沒有 Explorer 時也能用 Win+方向鍵；從任務檢視按鈕切換虛擬桌面；應用程式的跳躍清單；將檔案拖到應用程式按鈕上即可用該應用程式開啟；快速設定中的 VPN 磁貼和音量混音程式；按一下靈動島日期開啟日曆；鎖定、睡眠或關機前先確認；可選的資源回收筒按鈕和 GPU 小工具；通知區域圖示大小和間距。Win+Shift+S 開啟工具列：以截圖或影片方式擷取區域、視窗或全螢幕；Win+Shift+R 開始和結束錄製（含電腦音訊的 MP4，可另外加入麥克風，儲存在 `Videos\Screen Recordings`）。
 
-**對 Windows 的變更：** 隱藏 Windows 系統工作列。同時安裝 **reshell**（快速鍵：Win+Ctrl+1/2/3 和 Win+` 切換桌面（Win+1..9 開啟工作列上的應用程式按鈕）、Win+D 顯示桌面、Win+I 開啟設定、Win+E 開啟檔案管理員；工作列停止回應時，它會協助重新顯示 Windows 工作列）、**rs-du**，以及 PowerShell 設定檔中的一段設定（`zoxide`、`grep`=rg、`ll`=eza、`cat`=bat；未安裝時不執行任何動作）。同時安裝 **rust-settings** 時，**工作列設定** 會開啟 WinRust 設定中的 **Topbar** 頁面（8 卡片配置、即時預覽、原生工作列選單編輯器，以及時鐘與音量圖示顯示開關）。未安裝 **rust-settings** 時，齒輪（或工作列右鍵選單中的**工作列設定**）會開啟獨立設定視窗，左側為分類：主題與色彩（樣式、工作列與 WinRust 視窗的自訂色彩、工作列不透明度）、已儲存的外觀（儲存並切換自訂外觀）、位置與大小（底部／頂部／左側／右側、自動隱藏，以及工作列、圖示和文字的大小）、工作列按鈕（置中或如 Windows 10 般靠左、將開始按鈕放在最左側、選擇要顯示的按鈕）、視窗與通知（貼齊、平鋪、多螢幕工作列、Alt+Tab）、語言和重設；變更會立即生效，也可以用鍵盤操作（方向鍵、Enter、Tab、Esc）。應用程式按鈕可拖曳調整順序。另外：開始功能表會依其中的資料夾將應用程式分組（已釘選的應用程式在上方，其餘仍會列出）；啟用寬搜尋框後可直接輸入，結果會在其上方開啟；內建 CPU 和記憶體小工具；每個外接顯示器的工作列可以顯示各自選定的通知區域圖示；拖曳視窗時按一下滑鼠中鍵可將視窗移到下一個顯示器。也會安裝 [View Bar Spotify](plugins/view-bar-spotify/README.md)，在工作列上顯示正在播放的歌曲（`viewbar` 開啟，`viewbar off` 關閉）。
+**對 Windows 的變更：** 隱藏 Windows 系統工作列。同時安裝 **reshell**（快速鍵：Win+Ctrl+1/2/3 和 Win+` 切換桌面（Win+1..9,0 / Win+Shift+1..9,0 開啟工作列上的應用程式按鈕）、Win+D 顯示桌面、Win+I 開啟設定、Win+E 開啟檔案管理員；工作列停止回應時，它會協助重新顯示 Windows 工作列）、**rs-du**，以及 PowerShell 設定檔中的一段設定（`zoxide`、`grep`=rg、`ll`=eza、`cat`=bat；未安裝時不執行任何動作）。同時安裝 **rust-settings** 時，**工作列設定** 會開啟 WinRust 設定中的 **Topbar** 頁面（8 卡片配置、即時預覽、原生工作列選單編輯器，以及時鐘與音量圖示顯示開關）。未安裝 **rust-settings** 時，齒輪（或工作列右鍵選單中的**工作列設定**）會開啟獨立設定視窗，左側為分類：主題與色彩（樣式、工作列與 WinRust 視窗的自訂色彩、工作列不透明度）、已儲存的外觀（儲存並切換自訂外觀）、位置與大小（底部／頂部／左側／右側、自動隱藏，以及工作列、圖示和文字的大小）、工作列按鈕（置中或如 Windows 10 般靠左、將開始按鈕放在最左側、選擇要顯示的按鈕）、視窗與通知（貼齊、平鋪、多螢幕工作列、Alt+Tab）、語言和重設；變更會立即生效，也可以用鍵盤操作（方向鍵、Enter、Tab、Esc）。應用程式按鈕可拖曳調整順序。另外：開始功能表會依其中的資料夾將應用程式分組（已釘選的應用程式在上方，其餘仍會列出）；啟用寬搜尋框後可直接輸入，結果會在其上方開啟；內建 CPU 和記憶體小工具；每個外接顯示器的工作列可以顯示各自選定的通知區域圖示；拖曳視窗時按一下滑鼠中鍵可將視窗移到下一個顯示器。也會安裝 [View Bar Spotify](plugins/view-bar-spotify/README.md)，在工作列上顯示正在播放的歌曲（`viewbar` 開啟，`viewbar off` 關閉）。
 
 </details>
 
@@ -171,7 +171,7 @@ Windows 搜尋是可選項：在精簡過的 Windows 上（例如已移除 Windo
 <summary><b>rust-explorer</b> · 帶標籤頁的檔案管理員和桌面</summary>
 <br>
 
-左側窗格包含資源回收筒、WSL 和 OneDrive；可在終端機或 VS Code 中開啟；可選所有資料夾使用同一視窗；支援與手機互傳檔案。 F11 全螢幕、Ctrl+Y 重做、背景刪除到資源回收筒、`\\server` 共享清單、釘選網路資料夾、儲存與還原桌面圖示版面配置、滑鼠右鍵拖曳選單（拖至資源回收筒或可執行檔時會顯示確認），以及鎖定磁碟機的 BitLocker 解鎖提示。
+左側窗格包含資源回收筒、WSL 和 OneDrive；可在終端機或 VS Code 中開啟；可選所有資料夾使用同一視窗；支援與手機互傳檔案。 F11 全螢幕、Ctrl+Y 重做、背景刪除到資源回收筒、`\\server` 共享清單、釘選網路資料夾、儲存與還原桌面圖示版面配置、滑鼠右鍵拖曳選單（拖至資源回收筒或可執行檔時會顯示確認），以及鎖定磁碟機的 BitLocker 解鎖提示。桌面收納格把桌面圖示收進有索引標籤的面板：在桌面空白處按右鍵選 **新建收納格**，把圖示拖進去（拖入資料夾時會詢問複製或移動），也可以把它們再拖回桌面；為某個索引標籤指定資料夾，它就會即時顯示那個資料夾的內容。收納格自己的功能表可以切換**圖示 / 清單**、圖示大小與排序；選 **解散收納格** 後圖示會回到桌面。版面配置儲存在 `%APPDATA%\WinRust\fences.txt`，配色與不透明度跟著列的樣式；`rust-explorer --import-fences <檔案> --preview` 可以匯入現有的版面配置（[檔案格式](docs/fences-import.md)）。
 
 **對 Windows 的變更：** 資料夾和磁碟機在它裡面開啟；**檔案總管不再是外殼**（topbar 出問題時它會自己回來）。全新安裝時，會在能備份原值的前提下調整 InventorySvc 和 DoSvc 的啟動設定，以及 svchost 分組閾值。它內建的複製引擎（SSD 上同時複製多個檔案、大檔案用無緩衝方式、進度顯示在狀態行）和右鍵選單的**壓縮為 ZIP**（用滿所有核心）/ **解壓到這裡**（ZIP 和 7z），都是我們自己的 ZIP 引擎；`.zip` 像資料夾一樣開啟（瀏覽、往外複製、直接開啟裡面的檔案）。其他程式裡的「在資料夾中顯示」會選中該檔案（對於常見資料夾：下載、文件、桌面、圖片、音樂、影片以及已釘選的資料夾，即使沒有開啟視窗也可以）；滑鼠上的「上一頁／下一頁」按鈕也可使用；在桌面空白處按一下滑鼠右鍵可以隱藏桌面圖示、調整圖示和文字的大小，或開啟顯示設定和個人化；桌面和資料夾的選單還能在該資料夾以系統管理員身分開啟命令提示字元或 PowerShell；手機和相機會顯示在「可攜式裝置」下（可瀏覽並開啟檔案）。需要 topbar
 
@@ -229,7 +229,7 @@ Windows 搜尋是可選項：在精簡過的 Windows 上（例如已移除 Windo
 <summary><b>rust-shortcuts</b> · 快速鍵設定（開始功能表中的「WinRust Shortcuts」）</summary>
 <br>
 
-快速鍵設定（開始功能表中的「WinRust Shortcuts」）：統一檢視與調整登錄檔中 6 個 WinRust 工具（`rust-search`、`topbar`、`rust-explorer`、`rtaskmgr-win32`、`photoview`、`wiztree`）的全域快速鍵和視窗內快速鍵，支援按鍵錄製、衝突檢測、即時套用變更與一鍵還原預設。刻意不包含在 `%APPDATA%\WinRust\shortcuts.txt` 中的內容：標準 Windows/對話方塊/系統外殼快速鍵（`Ctrl+C`/`X`/`V`/`A`、`Esc`、`Shift+Delete`、`Alt+Tab`、`Win+1..9` 等）、`wintools`、`rust-settings` 以及 `rust-search` 模組快速鍵。
+快速鍵設定（開始功能表中的「WinRust Shortcuts」）：統一檢視與調整登錄檔中 6 個 WinRust 工具（`rust-search`、`topbar`、`rust-explorer`、`rtaskmgr-win32`、`photoview`、`wiztree`）的全域快速鍵和視窗內快速鍵，支援按鍵錄製、衝突檢測、即時套用變更與一鍵還原預設。刻意不包含在 `%APPDATA%\WinRust\shortcuts.txt` 中的內容：標準 Windows/對話方塊/系統外殼快速鍵（`Ctrl+C`/`X`/`V`/`A`、`Esc`、`Shift+Delete`、`Alt+Tab`、`Win+1..9,0 / Win+Shift+1..9,0` 等）、`wintools`、`rust-settings` 以及 `rust-search` 模組快速鍵。
 
 **對 Windows 的變更：** 除了一個檔案、一個捷徑和 `%APPDATA%\WinRust\shortcuts.txt`，什麼都不改。
 
@@ -363,6 +363,8 @@ Windows 搜尋是可選項：在精簡過的 Windows 上（例如已移除 Windo
   <a href="https://discord.gg/5H4r7kBsxP"><img src="https://img.shields.io/badge/Discord-WinRust%20community-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord" height="42"></a>
 </p>
 <p align="center">問題、想法或桌面設定：在 Discord 上用英文或俄文與其他使用者及開發者交流。</p>
+
+- **發現問題或想要新功能嗎？** [回報問題](https://github.com/HuhDept/WinRust/issues/new)。請說明 Windows 版本與已安裝的外掛；若問題與安裝程式有關，請附上 `%ProgramData%\plugin-launcher\install.log` 的結尾；若與 `rs-shell` 有關，請附上 `%LOCALAPPDATA%\rs-shell\log.txt` 的結尾。可用英文或俄文回報。
 
 ## Star 趨勢
 

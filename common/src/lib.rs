@@ -1,4 +1,4 @@
-//! Code shared by the WinRust programs: the language switch (`t!`, `tf!`, `lang!`, `en!`), the NTFS MFT reader, Win+D.
+//! Code shared by the WinRust programs: the language switch (`tr!`, `trf!`, `lang!`, `en!`), the NTFS MFT reader, Win+D.
 //! Use it with `#[macro_use] extern crate winrust_common;` at the crate root.
 //!
 //! The language of %ProgramData%\WinRust\lang.txt ("en", "ru", "ja", "pt", "zh", ..., "uk", written by the language list in the
@@ -7,7 +7,10 @@
 //! "style changed" message (`style::msg()`, which makes windows repaint and re-read it at once).
 use std::path::PathBuf;
 
+#[macro_use]
+pub mod locales;
 mod i18n;
+pub mod account;
 pub mod adaptive_brightness;
 #[cfg(feature = "audio")]
 pub mod audio;
@@ -16,6 +19,7 @@ pub mod assoc;
 pub mod backbuf;
 pub mod bar_displays;
 pub mod barmenu;
+pub mod contextmenu;
 pub mod brightness;
 pub mod bt;
 pub mod calm;
@@ -27,6 +31,8 @@ pub mod dialog;
 pub mod dpi;
 #[cfg(feature = "dwrite")]
 pub mod dwrite;
+#[cfg(feature = "ui")]
+pub mod ui;
 pub mod eco;
 pub mod edits;
 pub mod fg;
@@ -39,16 +45,17 @@ pub mod launch;
 pub mod live_wallpaper;
 pub mod mem;
 pub mod mft;
-pub(crate) mod mft_walk;
-pub mod mft_read;
-pub mod mft_runs;
+pub use mft::{read as mft_read, runs as mft_runs};
 pub mod mods;
 pub mod numbers;
 pub mod frames;
 pub mod hdr;
 pub mod motion;
 pub mod msg;
+pub mod night_light;
 pub mod place;
+pub mod plural;
+pub mod photo_order;
 pub mod window_memory;
 pub mod policy;
 pub mod portal;
@@ -59,6 +66,8 @@ pub mod proxy;
 pub mod quiet;
 #[cfg(feature = "radios")]
 pub mod radios;
+#[cfg(feature = "radios")]
+pub mod wifi;
 pub mod reg;
 pub mod content;
 pub mod extract;
@@ -80,6 +89,7 @@ pub mod usage;
 pub mod user_fs;
 pub mod utf16;
 pub mod svc;
+pub mod version;
 pub mod vulkan;
 pub mod wallpaper;
 pub mod window_list;
@@ -87,6 +97,7 @@ pub mod wintools;
 pub mod zip_temp;
 
 pub use i18n::{Lang, lang, oem_to_utf8, reload_lang, set_lang};
+pub use version::{build_ubr_at_least, win11, windows_build, windows_build_at_least, windows_version};
 #[cfg(test)]
 use i18n::file;
 
@@ -165,17 +176,6 @@ pub fn open_recycle_bin(address: &str) -> bool {
     is_recycle_bin_address(address) && replacement_file_manager().is_some_and(|exe| launch::executable_args(&exe, &[RECYCLE_BIN]))
 }
 
-/// The Windows build number (19045 = Windows 10 22H2, 22000 and up = Windows 11), read once. 0 if the registry will not say.
-pub fn windows_build() -> u32 {
-    static BUILD: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
-    *BUILD.get_or_init(|| reg::get_text(r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion", "CurrentBuildNumber").and_then(|s| s.trim().parse().ok()).unwrap_or(0))
-}
-
-/// Windows 11 or later: the taskbar moved its buttons to the middle there.
-pub fn win11() -> bool {
-    windows_build() >= 22000
-}
-
 /// `lang!()`: the current `Lang`. `cfg!(test)` is checked in the calling crate, so its unit tests keep their Russian expectations.
 #[macro_export]
 macro_rules! lang {
@@ -200,75 +200,20 @@ macro_rules! dot {
     };
 }
 
-/// `t!("русский", "english", ar: "العربية", ja: "日本語", pt: "português", ..)`: a text in the current language. The named arms are
-/// optional, in any order; a language without its arm shows the English text.
+/// `tr!("common.ok")`: compile-time checked lookup from `locales/*.toml` in the current language (ADR-0002).
 #[macro_export]
-macro_rules! t {
-    ($ru:expr, $en:expr $(, $k:ident : $v:expr)* $(,)?) => {{
-        let l = $crate::lang!();
-        #[allow(clippy::never_loop)]
-        'text: loop {
-            $( if l == $crate::__lang!($k) { break 'text $v; } )*
-            break 'text if l == $crate::Lang::Ru { $ru } else { $en };
-        }
-    }};
-}
-
-/// `tf!("русский {}", "english {}", ar: "العربية {}", ja: "日本語 {}", .., args...)`: format! in the current language (all templates are
-/// checked at compile time). A language without its arm uses the English one.
-#[macro_export]
-macro_rules! tf {
-    // collect the named arms one by one (a repetition cannot be followed by the format arguments)
-    (@arms $ru:literal $en:literal [$($acc:tt)*] , $k:ident : $v:literal $($rest:tt)*) => {
-        $crate::tf!(@arms $ru $en [$($acc)* ($k $v)] $($rest)*)
+macro_rules! tr {
+    ($key:literal) => {
+        $crate::locales::lookup($crate::lang!(), const { $crate::locales::key_or_panic($key) })
     };
-    (@arms $ru:literal $en:literal $arms:tt $($args:tt)*) => {
-        $crate::tf!(@pick $ru $en $arms [$($args)*])
-    };
-    // the arguments travel as one tree, so that each arm can repeat them
-    (@pick $ru:literal $en:literal [$(($k:ident $v:literal))*] $args:tt) => {{
-        let l = $crate::lang!();
-        #[allow(clippy::never_loop)]
-        'text: loop {
-            $( if l == $crate::__lang!($k) { break 'text $crate::tf!(@fmt $v $args); } )*
-            break 'text if l == $crate::Lang::Ru { $crate::tf!(@fmt $ru $args) } else { $crate::tf!(@fmt $en $args) };
-        }
-    }};
-    (@fmt $f:literal [$(, $a:expr)* $(,)?]) => {
-        format!($f $(, $a)*)
-    };
-    ($ru:literal, $en:literal $($rest:tt)*) => {
-        $crate::tf!(@arms $ru $en [] $($rest)*)
-    };
-}
-
-/// The language a `t!`/`tf!` arm is named after.
-#[doc(hidden)]
-#[macro_export]
-macro_rules! __lang {
-    (ja) => { $crate::Lang::Ja };
-    (pt) => { $crate::Lang::Pt };
-    (zh) => { $crate::Lang::Zh };
-    (cs) => { $crate::Lang::Cs };
-    (tw) => { $crate::Lang::ZhTw };
-    (ko) => { $crate::Lang::Ko };
-    (tr) => { $crate::Lang::Tr };
-    (fr) => { $crate::Lang::Fr };
-    (de) => { $crate::Lang::De };
-    (es) => { $crate::Lang::Es };
-    (uk) => { $crate::Lang::Uk };
-    (ar) => { $crate::Lang::Ar };
-    (pl) => { $crate::Lang::Pl };
 }
 
 #[cfg(test)]
 mod tests {
     #[test]
     fn tests_run_in_russian() {
-        assert_eq!(t!("да", "yes", ar: "نعم", pl: "tak"), "да");
-        assert_eq!(tf!("{} шт", "{} pcs", ar: "{} قطعة", pl: "{} szt.", 3), "3 шт");
-        assert_eq!(t!("да", "yes", ar: "نعم", ja: "はい", pt: "sim", zh: "是", uk: "так", pl: "tak"), "да");
-        assert_eq!(tf!("{} шт", "{} pcs", ar: "{} قطعة", ja: "{} 個", pt: "{} un.", zh: "{} 个", uk: "{} шт", pl: "{} szt.", 3), "3 шт");
+        assert_eq!(lang!(), super::Lang::Ru);
+        assert_eq!(tr!("common_lib.task_manager"), "Диспетчер задач");
     }
 
     #[test]
@@ -477,13 +422,6 @@ mod tests {
         for other in [super::THIS_PC, "shell:ControlPanelFolder", r"C:\$Recycle.Bin", ""] {
             assert!(!super::is_recycle_bin_address(other), "{other}");
         }
-    }
-
-    #[test]
-    fn the_build_number_is_read() {
-        // any Windows these programs run on is 10 or later; 0 would mean the registry read broke
-        assert!(super::windows_build() >= 10240, "{}", super::windows_build());
-        assert_eq!(super::win11(), super::windows_build() >= 22000);
     }
 
     #[test]

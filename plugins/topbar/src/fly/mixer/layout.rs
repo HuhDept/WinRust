@@ -141,11 +141,10 @@ pub(in crate::fly) fn mixer_rects() -> Vec<(RECT, Act)> {
                     }
                 }
                 if page.route() { continue; }
-                if let Some(change) = devices::toggle(d) {
-                    if let Some(rc) = clip_v(right - 92, top + 14, right, bottom - 14, vp_top, vp_bot) {
+                if let Some(change) = devices::toggle(d)
+                    && let Some(rc) = clip_v(right - 92, top + 14, right, bottom - 14, vp_top, vp_bot) {
                         v.push((rc, Act::Endpoint(id, change)));
                     }
-                }
             }
         });
         return v;
@@ -156,11 +155,10 @@ pub(in crate::fly) fn mixer_rects() -> Vec<(RECT, Act)> {
             if rb <= vp_top || rt >= vp_bot {
                 continue;
             }
-            if devices::routable(app) {
-                if let Some(rc) = clip_v(22, rt + 1, w - pad_r, rt + 26, vp_top, vp_bot) {
+            if devices::routable(app)
+                && let Some(rc) = clip_v(22, rt + 1, w - pad_r, rt + 26, vp_top, vp_bot) {
                     v.push((rc, Act::MixerPage(Page::Route(app.id))));
                 }
-            }
             let sy = rt + 26;
             if let Some(rc) = clip_v(22, sy + 2, 56, sy + 34, vp_top, vp_bot) {
                 v.push((rc, Act::AppMute(app.id)));

@@ -233,14 +233,13 @@ fn walk(pool: &Arc<Pool>, agg: &Arc<Agg>, mut dirs: Vec<Vec<u16>>, budget: &mut 
                 dirs.extend(subs);
                 if dirs.len() >= SPILL {
                     let mut pushed = false;
-                    if let Ok(mut q) = pool.q.lock() {
-                        if can_spill(dirs.len(), q.idle, q.chunks.len()) {
+                    if let Ok(mut q) = pool.q.lock()
+                        && can_spill(dirs.len(), q.idle, q.chunks.len()) {
                             let chunk: Vec<Vec<u16>> = dirs.drain(dirs.len() / 2..).collect();
                             agg.remaining.fetch_add(1, Relaxed);
                             q.chunks.push_back(Job::Chunk { agg: agg.clone(), dirs: chunk });
                             pushed = true;
                         }
-                    }
                     if pushed { pool.cv.notify_one(); }
                 }
             }

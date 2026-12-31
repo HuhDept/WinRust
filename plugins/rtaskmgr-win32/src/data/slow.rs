@@ -141,12 +141,11 @@ fn resolve_users_with(
     let mut prev = std::mem::take(cache);
     let mut resolved = HashMap::new();
     for (pid, start_time) in procs {
-        if let Some((prev_start, user)) = prev.remove(&pid) {
-            if prev_start == start_time {
+        if let Some((prev_start, user)) = prev.remove(&pid)
+            && prev_start == start_time {
                 cache.insert(pid, (prev_start, user));
                 continue;
             }
-        }
         let user = lookup(pid);
         resolved.insert(pid, user.clone());
         cache.insert(pid, (start_time, user));

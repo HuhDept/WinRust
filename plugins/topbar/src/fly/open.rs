@@ -87,6 +87,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
                 NET_READY.set(false);
                 // drop any stale radio refusal from before this panel opened
                 crate::quick::take_radio_denied();
+                WIFI_RESIZE_UNTIL.set(0);
                 crate::quick::refresh();
             }
             Kind::Bt => {
@@ -114,6 +115,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
                 crate::days::refresh();
             }
             Kind::Start => {
+                phone::refresh();
                 refresh_phys_kbd();
                 pinned_load(); // the search card (rs-launcher) can add to this list from another process
                 close_pin_group(null_mut(), false);
@@ -250,7 +252,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
             unfocused_watch();
         }
         crate::liquid::note("open: focused");
-        if matches!(k, Kind::Quick | Kind::Wifi | Kind::Bt | Kind::Mixer | Kind::Brightness | Kind::Cal) {
+        if matches!(k, Kind::Quick | Kind::Wifi | Kind::Bt | Kind::Night | Kind::Mixer | Kind::Brightness | Kind::Cal) {
             SetTimer(hw, 1, 1000, None);
         }
         if k == Kind::Cal && cal_reminders_on() { reset_caret_timer(hw); }

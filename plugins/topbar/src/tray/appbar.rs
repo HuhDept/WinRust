@@ -153,7 +153,7 @@ impl AppBarRegistry {
         let mut dirty = Vec::new();
         self.bars.retain(|b| {
             if alive(b.hwnd) { return true; }
-            if let Some(m) = b.pos.map(|p| p.monitor) { if !dirty.contains(&m) { dirty.push(m); } }
+            if let Some(m) = b.pos.map(|p| p.monitor) && !dirty.contains(&m) { dirty.push(m); }
             false
         });
         let notify = dirty.iter().flat_map(|&m| self.notify_on(m, 0, 0)).collect();

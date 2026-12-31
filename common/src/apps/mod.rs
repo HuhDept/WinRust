@@ -6,6 +6,9 @@
 //! The matching and merging below is plain Rust and tests on any host; reading the Apps folder and starting an app need
 //! the `apps` feature (COM through the `windows` crate).
 
+mod system_links;
+pub use system_links::{include_system_links, is_native_settings_alias, system_aliases, system_label};
+
 /// How a search row names an Apps folder item: `shell:AppsFolder\<app id>`, the address Windows itself uses.
 pub const ROW_PREFIX: &str = r"shell:AppsFolder\";
 
@@ -208,8 +211,12 @@ fn app_rows_in(found: &mut Vec<String>, apps: &[App], q: &str, menus: &[String],
         let p = found.remove(i);
         let file = p.rsplit('\\').next().unwrap_or(&p);
         let stem = file.get(..file.len().saturating_sub(4)).unwrap_or(file).to_lowercase();
-        let s = score_app(&stem, &initials(&stem)).unwrap_or(3); // the service matched it: at least "inside"
-        rows.push((rank_level(s), Reverse(uses(&stem)), s, stem.chars().count(), stem, p));
+        let display = system_label(&p, crate::lang()).map(str::to_lowercase);
+        let s = display.as_ref().and_then(|name| score_app(name, &initials(name)))
+            .or_else(|| score_app(&stem, &initials(&stem))).unwrap_or(3); // the service matched it: at least "inside"
+        let launches = uses(&stem);
+        let name = display.unwrap_or(stem);
+        rows.push((rank_level(s), Reverse(launches), s, name.chars().count(), name, p));
     }
     let mut extra: Vec<(u8, Reverse<u32>, u8, usize, String, String)> = apps
         .iter()

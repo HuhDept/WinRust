@@ -9,7 +9,7 @@ pub(super) unsafe fn on_mousemove(hwnd: HWND, lp: LPARAM) -> LRESULT {
         let mut rc: RECT = std::mem::zeroed();
         GetClientRect(hwnd, &mut rc);
         if let Some((dial, v)) = APP.with_borrow(|a| a.drag.as_ref().map(|d| (d.dial, slider_value(x, d.l, d.r)))) {
-            dial.set(v);
+            dial.set(v, true);
             stale();
             InvalidateRect(hwnd, null(), 0);
             return 0;
@@ -142,6 +142,7 @@ pub(super) unsafe fn on_lbuttondown(hwnd: HWND, lp: LPARAM) -> LRESULT {
             Some(Act::Nav(n)) => match n {
                 sidebar::Nav::Logo => {
                     mini::forget_back();
+                    if bt::picker_open() { bt::fold(); }
                     security::close_view();
                     topbar_opts::go_cards();
                     go_home(hwnd);
@@ -164,6 +165,7 @@ pub(super) unsafe fn on_lbuttondown(hwnd: HWND, lp: LPARAM) -> LRESULT {
             Some(Act::BarPos(x)) => { let dpi = APP.with_borrow(|a| a.dpi); let (l, r) = col(rc.right, dpi); topbar_opts::position_ui::pick_position(x, l, r, dpi); InvalidateRect(hwnd, null(), 0); }
             Some(Act::PowerPill(x)) => { let dpi = APP.with_borrow(|a| a.dpi); let (l, r) = col(rc.right, dpi); topbar_opts::position_ui::click_power_order(x, l, r, dpi); InvalidateRect(hwnd, null(), 0); }
             Some(Act::BarMenuChip(ci, first, x)) => { let dpi = APP.with_borrow(|a| a.dpi); if topbar_opts::barmenu_ui::click_row(x, col(rc.right, dpi).1, dpi, ci, first) { refresh_page(hwnd); } }
+            Some(Act::CtxMenuChip(idx, first, x)) => { let dpi = APP.with_borrow(|a| a.dpi); if menu::custom_ui::click_row(x, col(rc.right, dpi).1, dpi, idx, first) { refresh_page(hwnd); } }
             Some(Act::Arr(x, y)) => {
                 let started = APP.with_borrow_mut(|a| {
                     let bx = arr_box(a, rc.right)?;

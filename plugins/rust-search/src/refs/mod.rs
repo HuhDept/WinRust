@@ -18,21 +18,7 @@ const REFS_GATHER: Duration = Duration::from_millis(200);
 const OVERFLOW_SETTLE: Duration = Duration::from_secs(2);
 
 pub(crate) fn unsupported_fs_error(drive: char) -> String {
-    winrust_common::tf!(
-        "том {drive}: не поддерживается (требуется NTFS или ReFS)",
-        "volume {drive}: is not supported (requires NTFS or ReFS)",
-        zh: "不支持卷 {drive}:（需要 NTFS 或 ReFS）",
-        ja: "ボリューム {drive}: はサポートされていません（NTFS または ReFS が必要です）",
-        pt: "Volume {drive}: não suportado (requer NTFS ou ReFS)",
-        cs: "Svazek {drive}: není podporován (vyžaduje NTFS nebo ReFS)",
-        de: "Volume {drive}: wird nicht unterstützt (NTFS oder ReFS erforderlich)",
-        fr: "Le volume {drive}: n’est pas pris en charge (NTFS ou ReFS requis)",
-        tr: "{drive}: birimi desteklenmiyor (NTFS veya ReFS gerekli)",
-        ko: "{drive}: 볼륨은 지원되지 않습니다(NTFS 또는 ReFS 필요)",
-        tw: "不支援磁碟區 {drive}:（需要 NTFS 或 ReFS）",
-        uk: "том {drive}: не підтримується (потрібен NTFS або ReFS)",
-        es: "el volumen {drive}: no es compatible (se requiere NTFS o ReFS)", pl: "wolumin {drive}: nie jest obsługiwany (wymaga NTFS lub ReFS)"
-    )
+    winrust_common::trf!("rust_search.volume_is_not_supported_requires", drive = drive)
 }
 
 /// Loads a saved ReFS index snapshot if present and tagged with `REFS_JID`.
@@ -54,6 +40,7 @@ pub(crate) fn save(drive: char, sh: &Mutex<Shared>) {
 pub(crate) fn start_service(drive: char) -> Result<(Arc<Mutex<Shared>>, bool, usize), String> {
     let (idx, usn, loaded, watch) = match load_saved(drive) {
         Some((idx, usn)) => (idx, usn, true, None),
+        None if battery::paused() => (Index::new(), 0, false, None), // walked once the PC is plugged in
         None => {
             // Arm the directory watcher BEFORE scanning so changes during the walk are buffered.
             let watch = DirWatch::open_drive(drive).map_err(|e| format!("cannot watch {drive}:\\ (error {e})"))?;
@@ -63,9 +50,11 @@ pub(crate) fn start_service(drive: char) -> Result<(Arc<Mutex<Shared>>, bool, us
         }
     };
     let count = idx.len();
-    let sh = Arc::new(Mutex::new(Shared { idx, jid: REFS_JID, usn, saved: loaded.then_some(usn) }));
+    let later = watch.is_none();
+    let saved = if loaded { Some(usn) } else { later.then_some(i64::MAX) }; // the empty stand-in is never written
+    let sh = Arc::new(Mutex::new(Shared { idx, jid: REFS_JID, usn, saved }));
     let bg = sh.clone();
-    thread::spawn(move || maintain(drive, bg, watch, loaded));
+    thread::spawn(move || maintain(drive, bg, watch, later));
     let saver = sh.clone();
     thread::spawn(move || loop {
         save(drive, &saver);
@@ -75,6 +64,7 @@ pub(crate) fn start_service(drive: char) -> Result<(Arc<Mutex<Shared>>, bool, us
 }
 
 fn rescan_drive(drive: char, sh: &Mutex<Shared>) -> Result<(DirWatch, RefsTracker), String> {
+    battery::hold(sh);
     let watch = DirWatch::open_drive(drive).map_err(|e| format!("cannot watch {drive}:\\ (error {e})"))?;
     let mut idx = walk::scan_drive_bg(drive)?;
     idx.current = true;
@@ -92,6 +82,7 @@ fn follow_watch(sh: &Mutex<Shared>, watch: &mut DirWatch, tracker: &mut RefsTrac
     loop {
         match watch.recv(INFINITE) {
             WatchEvent::Changes(mut batch) => {
+                let held = battery::hold(sh); // what piles up meanwhile may overflow: the drive is then walked again
                 // Drain any already-queued batches before acquiring the index lock without dropping overflow/error.
                 let mut post = None;
                 while batch.len() < 16_384 {
@@ -109,6 +100,8 @@ fn follow_watch(sh: &Mutex<Shared>, watch: &mut DirWatch, tracker: &mut RefsTrac
                     let applied = tracker.apply(&mut g.idx, &batch);
                     g.usn = g.usn.saturating_add(applied as i64);
                     g.idx.current = true;
+                } else if held {
+                    lock(sh).idx.current = true;
                 }
                 match post {
                     Some(WatchEvent::Overflow) => return true,

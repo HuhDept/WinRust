@@ -116,6 +116,7 @@ unsafe fn paint_monitor(ddc: HDC, sdc: HDC, m: RECT, bw: i32, bh: i32, fit: Fit)
 /// or Span) over the desktop background colour. A monitor with a picture of its own shows that one on its own area.
 /// 0 = no wallpaper file.
 pub fn load(vx: i32, vy: i32, cw: i32, ch: i32, fit: Fit) -> isize {
+    if winrust_common::wallpaper::solid_color() { return 0; }
     let Ok(base) = std::env::var("LOCALAPPDATA") else { return 0 };
     let path: Vec<u16> = format!(r"{base}\rs-shell\wallpaper.bmp").encode_utf16().chain([0]).collect();
     let mut screens = own_pictures(vx, vy);
@@ -180,12 +181,11 @@ pub fn load(vx: i32, vy: i32, cw: i32, ch: i32, fit: Fit) -> isize {
         SelectObject(ddc, o2);
         // Flush queued GDI blits before writing DIB bits on the CPU, then pre-fill alpha once.
         GdiFlush();
-        if !bits.is_null() && cw > 0 && ch > 0 {
-            if let Some(len) = (cw as usize).checked_mul(ch as usize) {
+        if !bits.is_null() && cw > 0 && ch > 0
+            && let Some(len) = (cw as usize).checked_mul(ch as usize) {
                 let px = std::slice::from_raw_parts_mut(bits as *mut u32, len);
                 for p in px { *p |= 0xFF00_0000; }
             }
-        }
         DeleteDC(sdc); DeleteDC(ddc); ReleaseDC(std::ptr::null_mut(), screen);
         if !src.is_null() { DeleteObject(src); }
         dst as isize

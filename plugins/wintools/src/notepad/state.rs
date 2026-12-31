@@ -6,7 +6,7 @@ use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
 use windows_sys::Win32::Graphics::Gdi::*;
-use winrust_common::{Lang, lang, style::pal, tf};
+use winrust_common::{Lang, lang, style::pal, trf};
 
 #[derive(Clone)]
 pub(super) struct Doc {
@@ -238,7 +238,7 @@ pub(super) fn status_parts() -> Option<[String; 5]> {
     let (line, col) = place_of(e, sel.cpMax);
     let n = length(e);
     let (enc, eol) = format::names(d.enc, d.lf);
-    Some([tf!("Стр {}, стлб {}", "Ln {}, Col {}", ar: "Ln {}، Col {}", ja: "{} 行、{} 列", pt: "Ln {}, Col {}", ar: "Ln {}، Col {}", zh: "第 {} 行，第 {} 列", cs: "Ř {}, Sl {}", tw: "第 {} 行，第 {} 欄", ko: "줄 {}, 열 {}", uk: "Ряд {}, стп {}", es: "Lín {}, Col {}", fr: "Ln {}, Col {}", ar: "Ln {}، Col {}", de: "Zeile {}, Spalte {}", tr: "St {}, Stn {}", pl: "Wrsz {}, Kol {}", line + 1, col + 1), tf!("Символов: {n}", "{n} characters", ar: "{n} حرفًا", ja: "{n} 文字", pt: "{n} caracteres", zh: "{n} 个字符", cs: "{n} znaků", tw: "{n} 個字元", ko: "{n}자", uk: "Символів: {n}", es: "{n} caracteres", fr: "{n} caractères", de: "{n} Zeichen", tr: "{n} karakter", pl: "Znaki: {n}"), format!("{}%", ZOOM.get()), eol.into(), enc.into()])
+    Some([trf!("wintools.ln_col", line + 1, col + 1), trf!("wintools.characters", n = n), format!("{}%", ZOOM.get()), eol.into(), enc.into()])
 }
 
 pub(super) fn status_redraw() {

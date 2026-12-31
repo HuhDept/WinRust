@@ -9,7 +9,8 @@ pub(in crate::fly) unsafe fn finish_pin_drag(hw: HWND, d: PinDrag, x: i32, y: i3
     if d.active {
         ReleaseCapture();
     }
-    let (w, h) = size(Kind::Start);
+    let (fw, h) = size(Kind::Start);
+    let w = phone::content_w(fw);
     if !d.active {
         match d.src {
             PinDragSrc::Top(idx) => {
@@ -98,12 +99,11 @@ pub(in crate::fly) unsafe fn finish_pin_drag(hw: HWND, d: PinDrag, x: i32, y: i3
             if pt_in_rect(card, x, y) {
                 let mut to = None;
                 for j in 0..member_count {
-                    if let Some(mrc) = group_member_rect(card, j, scroll_row, vis_rows) {
-                        if pt_in_rect(mrc, x, y) {
+                    if let Some(mrc) = group_member_rect(card, j, scroll_row, vis_rows)
+                        && pt_in_rect(mrc, x, y) {
                             to = Some(crate::start_pins::reorder_index(member, j, x - mrc.left, mrc.right - mrc.left));
                             break;
                         }
-                    }
                 }
                 let to = to.unwrap_or(member_count - 1);
                 let mut layout = lock_pins();

@@ -24,10 +24,10 @@ pub(crate) use corner::{corner_hide, corner_place, covered, fit_app, floats};
 #[cfg(test)]
 pub(crate) use corner::corner_wanted;
 pub(crate) use draw::paint;
-pub(crate) use icons::{canvas, draw_icon, draw_icon_temp, draw_tray_icon, forget_icons, forget_tray_icons};
+pub(crate) use icons::{canvas, draw_icon, draw_icon_temp, draw_tray_icon, forget_icons, forget_tray_icon, forget_tray_icons};
 pub(crate) use labels::{app_name, clock_line, label, real_name};
 pub(crate) use shapes::{field, fill_round, hair, wash};
-pub(crate) use system::{dib, draw_avatar, power_with_update, radius, update_waits, user_name, welcome};
+pub(crate) use system::{dib, draw_avatar, power_with_update, radius, update_waits, welcome};
 
 use anim::hop;
 use labels::button_app;
@@ -105,10 +105,10 @@ pub(crate) struct Status {
 /// None without a battery.
 #[cfg(test)]
 pub(crate) fn status_layout(u: f32, vol_w: i32, pct_w: Option<i32>) -> Status {
-    status_layout_devs(u, vol_w, pct_w, &[], [true; 2])
+    status_layout_devs(u, vol_w, pct_w, [], [true; 2])
 }
 
-pub(crate) fn status_layout_devs(u: f32, vol_w: i32, pct_w: Option<i32>, dev_pct_ws: &[i32], [has_lang, has_net]: [bool; 2]) -> Status {
+pub(crate) fn status_layout_devs(u: f32, vol_w: i32, pct_w: Option<i32>, devices: impl IntoIterator<Item = (i32, bool)>, [has_lang, has_net]: [bool; 2]) -> Status {
     let r = |v: f32| (v * u).round() as i32;
     let (pad, gap) = (r(9.0), r(9.0));
     let (lang, size) = (if has_lang { r(36.0) } else { 0 }, r(13.5)); // as tall as the volume glyph's ink
@@ -131,10 +131,10 @@ pub(crate) fn status_layout_devs(u: f32, vol_w: i32, pct_w: Option<i32>, dev_pct
         }
     }
     let (dev_gw, dev_gap) = (r(16.0), r(3.5));
-    for (i, &dw) in dev_pct_ws.iter().take(MAX_DEVS).enumerate() {
+    for (i, (dw, charging)) in devices.into_iter().take(MAX_DEVS).enumerate() {
         let gx = end + if i > 0 || has_net || has_vol || pct_w.is_some() { gap } else { 0 };
         if i == 0 { st.dev_cut = gx - gap / 2; }
-        let px = gx + dev_gw + dev_gap;
+        let px = gx + dev_gw + dev_gap + if charging { r(10.0) } else { 0 };
         st.devs[i] = DevSlot { glyph: gx, glyph_w: dev_gw, pct: px };
         st.dev_n = i + 1;
         end = px + dw;
@@ -175,10 +175,10 @@ pub(crate) unsafe fn status() -> (Status, [i32; 4]) {
         [0, em, em / 8, em * 3 / 4]
     };
     let pw = (pct >= 0).then(|| if shown[3] { text_size(dc, f_small, &format!("{pct}%")).0 } else { 0 });
-    let dev_ws: Vec<i32> = devs.iter().take(MAX_DEVS).map(|d| text_size(dc, f_small, &format!("{}%", d.pct)).0).collect();
+    let dev_ws = devs.iter().map(|d| (text_size(dc, f_small, &format!("{}%", d.pct)).0, d.charging));
+    let st = status_layout_devs(u, if shown[2] { ink[1] } else { 0 }, pw, dev_ws, [shown[0], shown[1]]);
     SelectObject(dc, old);
     DeleteDC(dc);
-    let st = status_layout_devs(u, if shown[2] { ink[1] } else { 0 }, pw, &dev_ws, [shown[0], shown[1]]);
     STATUS.set((key, st, ink));
     (st, ink)
 }

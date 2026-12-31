@@ -46,13 +46,16 @@ pub(crate) fn run_loop(app: Rc<App>, show: bool) {
     let minimized = std::cell::Cell::new(false);
     let a = app.clone();
     let _raw = nwg::bind_raw_event_handler(&app.win.handle, 0x10000, move |hwnd, msg, w, l| -> Option<isize> {
+        if let Some(result) = unsafe { frame::message(hwnd, msg, w, l) } { return Some(result); }
         match msg {
             WM_PAINT => {
                 a.paint(hwnd);
                 Some(0)
             }
             WM_SETTINGCHANGE | WM_THEMECHANGED => {
-                a.refresh_system_theme();
+                winrust_common::ui::refresh_accessibility();
+                winrust_common::style::refresh_windows_look();
+                if a.data.try_borrow().is_ok() && a.ui.try_borrow_mut().is_ok() { a.apply_theme(); }
                 None
             }
             m if style_msg != 0 && m == style_msg => {
@@ -66,11 +69,6 @@ pub(crate) fn run_loop(app: Rc<App>, show: bool) {
                 None
             }
             WM_ERASEBKGND => Some(1),
-            WM_GETMINMAXINFO => unsafe {
-                let mmi = &mut *(l as *mut MINMAXINFO);
-                mmi.ptMinTrackSize = winapi::shared::windef::POINT { x: (860.0 * a.scale) as i32, y: (560.0 * a.scale) as i32 };
-                Some(0)
-            },
             WM_DISPLAYCHANGE => {
                 single::ensure_on_screen(hwnd);
                 a.update_tray_meter();
@@ -178,7 +176,7 @@ pub(crate) fn run_loop(app: Rc<App>, show: bool) {
                 let Ok(ui) = a.ui.try_borrow() else { return None };
                 let th = ui.th;
                 winapi::um::wingdi::SetTextColor(w as _, th.text.c());
-                winapi::um::wingdi::SetBkColor(w as _, th.panel.c());
+                winapi::um::wingdi::SetBkColor(w as _, th.field.c());
                 Some(a.edit_brush.get())
             },
             m if m == winrust_common::shortcuts::msg() => {
@@ -235,11 +233,10 @@ pub(crate) fn run_loop(app: Rc<App>, show: bool) {
             E::OnContextMenu if handle == a.tray.handle => {
                 let (x, y) = nwg::GlobalCursor::position();
                 let items = a.tray_menu();
-                if let Some(h) = a.win.handle.hwnd() {
-                    if let Some(act) = a.show_menu(h, &items, x, y) {
+                if let Some(h) = a.win.handle.hwnd()
+                    && let Some(act) = a.show_menu(h, &items, x, y) {
                         a.do_act(act);
                     }
-                }
             }
             _ => {}
         }
@@ -266,6 +263,7 @@ pub(crate) fn run_loop(app: Rc<App>, show: bool) {
     let _search_keys = nwg::bind_raw_event_handler(&app.search.handle, 0x10002, move |edit, msg, w, _| -> Option<isize> {
         match (msg, w) {
             (WM_GETDLGCODE, _) => Some(EDIT_KEYS),
+            (WM_SETFOCUS | WM_KILLFOCUS, _) => { a.invalidate(); None }
             (WM_CHAR, 9 | 13 | 27) => Some(0),
             (WM_CHAR, winrust_common::edits::CTRL_BACKSPACE) => {
                 if a.search.selection().end > 0 { // avoid EN_CHANGE and a list rebuild when there is nothing to delete
@@ -278,6 +276,7 @@ pub(crate) fn run_loop(app: Rc<App>, show: bool) {
         }
     })
     .unwrap();
+    frame::attach(hwnd, app.scale);
     if show {
         // Show only after theme and paint/GATHERED handlers are bound so the first frame paints immediately
         // while tick 1 runs in the background (#2298).

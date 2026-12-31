@@ -106,9 +106,8 @@ impl IDropTarget_Impl for FenceDrop_Impl {
         if let Some(old) = drop_choice::close_all() { invalidate_fence(old); }
         let names = self.desktop_names(o.ok()?);
         *self.sheet_items.borrow_mut() = names;
-        if let Some((folder, anchor, p)) = self.target_at(pt) {
-            if drop_choice::begin(self.fence(), folder, anchor, p, allowed) { drop_choice::show_window(self.fence()); return Ok(()); }
-        }
+        if let Some((folder, anchor, p)) = self.target_at(pt)
+            && drop_choice::begin(self.fence(), folder, anchor, p, allowed) { drop_choice::show_window(self.fence()); return Ok(()); }
         let accepted = !self.pending_names().is_empty();
         unsafe { *e = fence_drop_effect(allowed, accepted) };
         Ok(())
@@ -117,19 +116,16 @@ impl IDropTarget_Impl for FenceDrop_Impl {
         if let Some(menu) = drop_choice::state(self.fence()) {
             // Still over the fence (a menu row would be its own drop target): a sweep onto another folder
             // re-targets the floating menu at once. No effect until the pointer is on a menu row.
-            if let Some((folder, anchor, p)) = self.target_at(pt) {
-                if folder != menu.folder && drop_choice::begin(self.fence(), folder, anchor, p, menu.allowed) { drop_choice::show_window(self.fence()); }
-            }
-            if let Some(menu) = drop_choice::state(self.fence()) {
-                if menu.hot.is_some() && drop_choice::set_hot(self.fence(), None) { drop_choice::invalidate_window(); }
-            }
+            if let Some((folder, anchor, p)) = self.target_at(pt)
+                && folder != menu.folder && drop_choice::begin(self.fence(), folder, anchor, p, menu.allowed) { drop_choice::show_window(self.fence()); }
+            if let Some(menu) = drop_choice::state(self.fence())
+                && menu.hot.is_some() && drop_choice::set_hot(self.fence(), None) { drop_choice::invalidate_window(); }
             unsafe { *e = DROPEFFECT_NONE };
             return Ok(());
         }
         let allowed = unsafe { (*e).0 };
-        if let Some((folder, anchor, p)) = self.target_at(pt) {
-            if drop_choice::begin(self.fence(), folder, anchor, p, allowed) { drop_choice::show_window(self.fence()); unsafe { *e = DROPEFFECT_NONE }; return Ok(()); }
-        }
+        if let Some((folder, anchor, p)) = self.target_at(pt)
+            && drop_choice::begin(self.fence(), folder, anchor, p, allowed) { drop_choice::show_window(self.fence()); unsafe { *e = DROPEFFECT_NONE }; return Ok(()); }
         let accepted = !self.pending_names().is_empty();
         unsafe { *e = fence_drop_effect(allowed, accepted) };
         Ok(())
@@ -159,12 +155,11 @@ impl IDropTarget_Impl for FenceDrop_Impl {
         if names.is_empty() || allowed & DROPEFFECT_COPY.0 == 0 { self.sheet_items.borrow_mut().clear(); return Ok(()); }
         let mut took = false;
         let hwnd = FENCES.lock().ok().and_then(|f| f.get(self.fence()).map(|f| f.hwnd.get()));
-        if let Ok(mut f) = FENCES.lock() {
-            if let Some(s) = f.get_mut(self.fence()).and_then(|f| f.sheets.get_mut(f.active)).filter(|s| s.dir().is_none()) {
+        if let Ok(mut f) = FENCES.lock()
+            && let Some(s) = f.get_mut(self.fence()).and_then(|f| f.sheets.get_mut(f.active)).filter(|s| s.dir().is_none()) {
                 for n in names { if !s.items.contains(&n) { s.items.push(n); took = true; } }
                 if took { unsafe { *e = fence_drop_effect(allowed, true) }; }
             }
-        }
         self.sheet_items.borrow_mut().clear();
         if took {
             save();
@@ -247,22 +242,6 @@ impl IDropTarget_Impl for ChoiceDrop_Impl {
 pub(super) fn register_choice_drop(hwnd: HWND) {
     let t: IDropTarget = ChoiceDrop.into();
     unsafe { let _ = RegisterDragDrop(windows::Win32::Foundation::HWND(hwnd as *mut _), &t); }
-}
-
-/// Modern Windows folder picker (IFileOpenDialog with FOS_PICKFOLDERS). Unlike SHBrowseForFolder it supports the
-/// OneDrive / cloud sync-root namespace and returns the real filesystem path via SIGDN_FILESYSPATH. None = cancelled.
-pub(crate) fn pick_folder(owner: HWND) -> Option<String> {
-    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
-    use windows::Win32::UI::Shell::{FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog, SIGDN_FILESYSPATH};
-    unsafe {
-        let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
-        let options = dialog.GetOptions().ok()?;
-        dialog.SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST).ok()?;
-        dialog.Show(Some(windows::Win32::Foundation::HWND(owner as *mut _))).ok()?;
-        let item = dialog.GetResult().ok()?;
-        let raw = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
-        Some(crate::openwith::take(raw))
-    }
 }
 
 #[cfg(test)]

@@ -45,11 +45,10 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     }
     footer(&ui, &st, hover);
 
-    if VIEW_MODE.get() == ViewMode::Desktop {
-        if let Some(i) = INFO_OPEN.get() {
+    if VIEW_MODE.get() == ViewMode::Desktop
+        && let Some(i) = INFO_OPEN.get() {
             paint_popover(&ui, i, hover);
         }
-    }
 
     // confirmation dialog over the dimmed window
     let dialog = DIALOG.with_borrow(|d| d.as_ref().map(|d| (d.title.clone(), d.text.clone(), d.ok.clone(), d.danger)));
@@ -64,29 +63,31 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         }
         ui.text(&title, [tl, d[1] + 22.0, d[2] - 24.0, d[1] + 50.0], 16.0, 600, TEXT, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         ui.text(&text, [d[0] + 24.0, d[1] + 60.0, d[2] - 24.0, cancel[1] - 14.0], 12.5, 400, DIM, DT_LEFT | DT_WORDBREAK | DT_EDITCONTROL | DT_END_ELLIPSIS);
-        button(&ui, cancel, t!("Отмена", "Cancel", ar: "إلغاء الأمر", ja: "キャンセル", pt: "Cancelar", zh: "取消", es: "Cancelar", de: "Abbrechen", fr: "Annuler", tr: "İptal", tw: "取消", uk: "Скасувати", pl: "Anuluj"), 1, hot(ID_CANCEL));
+        button(&ui, cancel, tr!("installer.cancel"), 1, hot(ID_CANCEL));
         button(&ui, okb, &ok_label, if danger { 2 } else { 0 }, hot(ID_OK));
     }
 
-    // settings panel of a plugin (topbar: the OneDrive icon, rust-search: Windows' own search, wintools: app list)
+    // settings panel of a plugin (topbar: the OneDrive icon, rust-search: Windows' own search and indexing on battery, rust-explorer: logon shell, wintools: app list)
     if let Some(i) = SETTINGS.get() {
         ui.shape([0.0, 0.0, w, WIN_H + 1.0], 0.0, argb(0, 160));
         if PLUGINS[i].name == "wintools" {
             paint_wt_panel(&ui, w, i, hover);
+        } else if PLUGINS[i].name == RUST_EXPLORER {
+            paint_rx_panel(&ui, w, i, hover);
         } else {
-            let two_rows = PLUGINS[i].name == "topbar" && feeds_policy_supported();
+            let two_rows = two_switches(i);
             let (d, _, closeb) = settings_boxes_for(w, two_rows);
             ui.round(d, 4.0, PANEL, BORDER);
             ui.shape([d[0], d[1], d[2], d[1] + 3.0], 0.0, argb(ACCENT, 255));
-            ui.text(&tf!("Настройки: {}", "{} settings", ar: "إعدادات {}", ja: "{} の設定", pt: "Configurações de {}", zh: "{} 设置", es: "Configuración de {}", de: "{}-Einstellungen", fr: "Paramètres de {}", tr: "{} ayarları", tw: "{} 設定", uk: "Налаштування: {}", pl: "{} – ustawienia", PLUGINS[i].title.get()), [d[0] + 24.0, d[1] + 22.0, d[2] - 24.0, d[1] + 50.0], 16.0, 600, TEXT, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+            ui.text(&trf!("installer.settings_2", PLUGINS[i].title.get()), [d[0] + 24.0, d[1] + 22.0, d[2] - 24.0, d[1] + 50.0], 16.0, 600, TEXT, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
             let group = [d[0] + 24.0, d[1] + 72.0, d[2] - 24.0, d[1] + 72.0 + 64.0];
             let inner = rgb(56, 56, 56);
             ui.round(group, 3.0, inner, inner);
             let (sw, t) = (switch_box_row(w, two_rows, 0), group[1]);
             let (label, sub, on) = if PLUGINS[i].name == "rust-search" {
-                (t!("Оставить поиск Windows включённым", "Keep Windows Search on", ar: "إبقاء Windows Search مفعّلًا", ja: "Windows 検索を有効のままにする", pt: "Manter a pesquisa do Windows ativa", zh: "保持 Windows 搜索启用", es: "Mantener activa la búsqueda de Windows", de: "Windows-Suche eingeschaltet lassen", fr: "Garder la recherche Windows active", tr: "Windows aramasını açık tut", tw: "保持 Windows 搜尋啟用", ko: "Windows 검색을 켜 둔 채로 사용", uk: "Залишити пошук Windows увімкненим", pl: "Pozostaw Wyszukiwanie Windows włączone"), t!("Работает рядом с поиском WinRust, а не заменяется им", "It works next to WinRust's search instead of being replaced", ar: "يعمل بجانب بحث WinRust بدلًا من استبداله", ja: "置き換えずに、WinRust の検索と並べて使えます", pt: "Funciona ao lado da pesquisa da WinRust em vez de ser substituída", zh: "与 WinRust 搜索并存，而不是被取代", es: "Funciona junto a la búsqueda de WinRust en vez de ser reemplazada", de: "Sie läuft neben der WinRust-Suche, statt ersetzt zu werden", fr: "Elle fonctionne à côté de celle de WinRust au lieu d’être remplacée", tr: "WinRust aramasının yerine geçmesi yerine onunla birlikte çalışır", tw: "與 WinRust 搜尋並存，而不是被取代", ko: "WinRust 검색으로 바뀌지 않고 함께 작동합니다", uk: "Працює поруч із пошуком WinRust, а не замінюється ним", pl: "Działa obok wyszukiwarki WinRust, zamiast być zastąpione"), keep_windows_search())
+                (tr!("installer.keep_windows_search_on"), tr!("installer.it_works_next_to_winrust_s_search_instea"), keep_windows_search())
             } else {
-                (t!("Скрыть значок OneDrive", "Hide the OneDrive icon", ar: "إخفاء أيقونة OneDrive", ja: "OneDrive アイコンを隠す", pt: "Ocultar o ícone do OneDrive", zh: "隐藏 OneDrive 图标", es: "Ocultar el ícono de OneDrive", de: "OneDrive-Symbol ausblenden", fr: "Masquer l’icône OneDrive", tr: "OneDrive simgesini gizle", tw: "隱藏 OneDrive 圖示", uk: "Приховати значок OneDrive", pl: "Ukryj ikonę OneDrive"), t!("Синхронизация продолжает работать", "Sync keeps working", ar: "تستمر المزامنة في العمل", ja: "同期は引き続き動作します", pt: "A sincronização continua funcionando", zh: "同步功能仍可正常使用", es: "La sincronización sigue funcionando", de: "Die Synchronisierung läuft weiter", fr: "La synchronisation continue de fonctionner", tr: "Eşitleme çalışmaya devam eder", tw: "同步處理功能仍可正常運作", uk: "Синхронізація продовжує працювати", pl: "Synchronizacja nadal działa"), od_hidden())
+                (tr!("installer.hide_the_onedrive_icon"), tr!("installer.sync_keeps_working"), od_hidden())
             };
             ui.text(label, [group[0] + 16.0, t + 12.0, sw[0] - 12.0, t + 32.0], 14.0, 500, TEXT, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
             ui.text(sub, [group[0] + 16.0, t + 32.0, sw[0] - 12.0, t + 52.0], 12.0, 400, DIM, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
@@ -95,13 +96,18 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
                 let g2 = [d[0] + 24.0, d[1] + 72.0 + 74.0, d[2] - 24.0, d[1] + 72.0 + 74.0 + 64.0];
                 ui.round(g2, 3.0, inner, inner);
                 let (sw2, t2) = (switch_box_row(w, true, 1), g2[1]);
-                let l2 = t!("Отключить ленту и виджеты Windows", "Disable Windows Feeds / Widgets", es: "Desactivar Noticias y Widgets de Windows", de: "Windows-Feeds / Widgets deaktivieren", fr: "Désactiver les actualités et widgets Windows", ja: "Windows フィード / ウィジェットを無効化", pt: "Desativar Feeds / Widgets do Windows", zh: "禁用 Windows 资讯和小组件", tw: "停用 Windows 資訊和小工具", ko: "Windows 피드 / 위젯 비활성화", uk: "Вимкнути стрічку й віджети Windows", pl: "Wyłącz Wiadomości i widżety Windows", tr: "Windows Akış / Araç Takımlarını kapat", ar: "تعطيل موجز الأخبار والأدوات المصغّرة في Windows");
-                let s2 = t!("Записывает политику HKLM для системы; удаляется при удалении", "Writes a machine-wide HKLM policy; removed on uninstall", es: "Escribe una política HKLM del sistema; se elimina al desinstalar", de: "Schreibt eine systemweite HKLM-Richtlinie; wird bei Deinstallation entfernt", fr: "Écrit une stratégie HKLM système ; supprimée à la désinstallation", ja: "システム全体の HKLM ポリシーを書き込みます（アンインストール時に削除）", pt: "Grava uma política HKLM do sistema; removida na desinstalação", zh: "写入系统级 HKLM 策略；卸载时自动移除", tw: "寫入系統級 HKLM 原則；解除安裝時自動移除", ko: "시스템 전체 HKLM 정책을 기록합니다(제거 시 삭제됨)", uk: "Записує системну політику HKLM; видаляється під час видалення", pl: "Zapisuje systemową zasadę HKLM; usuwana przy odinstalowaniu", tr: "Sistem genelinde HKLM ilkesi yazar; kaldırılınca silinir", ar: "يكتب سياسة HKLM على مستوى النظام؛ تُزال عند إلغاء التثبيت");
+                let (l2, s2, on2) = if PLUGINS[i].name == "rust-search" {
+                    (tr!("installer.pause_indexing_on_battery"), tr!("installer.search_keeps_working_the_index_catches_u"), pause_on_battery())
+                } else {
+                    let l2 = tr!("installer.disable_windows_feeds_widgets");
+                    let s2 = tr!("installer.writes_a_machine_wide_hklm_policy_remove");
+                    (l2, s2, feeds_hidden())
+                };
                 ui.text(l2, [g2[0] + 16.0, t2 + 12.0, sw2[0] - 12.0, t2 + 32.0], 14.0, 500, TEXT, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
                 ui.text(s2, [g2[0] + 16.0, t2 + 32.0, sw2[0] - 12.0, t2 + 52.0], 12.0, 400, DIM, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
-                switch(&ui, sw2, feeds_hidden(), BUSY.load(Relaxed));
+                switch(&ui, sw2, on2, BUSY.load(Relaxed));
             }
-            button(&ui, closeb, t!("Готово", "Done", ar: "تم", ja: "完了", pt: "Concluído", zh: "完成", es: "Listo", de: "Fertig", fr: "Terminé", tr: "Tamamlandı", tw: "完成", uk: "Готово", pl: "Gotowe"), 0, hot(ID_CANCEL));
+            button(&ui, closeb, tr!("installer.done_2"), 0, hot(ID_CANCEL));
         }
     }
 
@@ -122,18 +128,18 @@ pub(crate) unsafe fn footer(ui: &Ui, s: &State, hover: Option<usize>) {
 
     ui.text(&format!("WinRust {}", update::current()), [PAD, UP_T, PAD + 130.0, UP_T + LINK_H], 12.0, 400, lerp(DIM, HEAD, 0.15), left);
     if let Some(v) = update::NEWER.lock().unwrap().clone() {
-        ui.text(&tf!("Новая версия {} ›", "New version {} ›", ar: "إصدار جديد {} ›", ja: "新しいバージョン {} ›", pt: "Nova versão {} ›", zh: "新版本 {} ›", es: "Nueva versión {} ›", de: "Neue Version {} ›", fr: "Nouvelle version {} ›", tr: "Yeni sürüm {} kapıda ›", tw: "新版本 {} ›", uk: "Нова версія {} ›", pl: "Nowa wersja {} ›", v), update_box(), 12.0, 600, link(ID_UPDATE), left);
+        ui.text(&trf!("installer.new_version", v), update_box(), 12.0, 600, link(ID_UPDATE), left);
     }
     match s.page {
         0 if s.upd => {}
         0 if rows().any(|i| INSTALLED[i].load(Relaxed)) => {
-            ui.text(t!("Удалить WinRust", "Remove WinRust", ar: "إزالة WinRust", ja: "WinRust を削除", pt: "Remover a WinRust", zh: "移除 WinRust", es: "Quitar WinRust", de: "WinRust entfernen", fr: "Désinstaller WinRust", tr: "WinRust'u kaldır", tw: "移除 WinRust", ko: "WinRust 제거", uk: "Видалити WinRust", pl: "Usuń WinRust"), rollback_box(), 13.0, 400, if hot(ID_ROLLBACK) { TEXT } else { rgb(255, 138, 128) }, left);
+            ui.text(tr!("installer.remove_winrust_2"), rollback_box(), 13.0, 400, if hot(ID_ROLLBACK) { TEXT } else { rgb(255, 138, 128) }, left);
             if winrust_common::shortcuts::tool_exe().is_some() {
-                ui.text(t!("Горячие клавиши…", "Shortcuts…", de: "Tastenkürzel…", ar: "الاختصارات…", ja: "ショートカット…", pt: "Atalhos…", zh: "快捷键设置…", es: "Atajos…", tw: "快速鍵…", uk: "Гарячі клавіші…", pl: "Skróty…"), shortcuts_box(), 13.0, 600, link(ID_SHORTCUTS), left);
+                ui.text(tr!("installer.shortcuts"), shortcuts_box(), 13.0, 600, link(ID_SHORTCUTS), left);
             }
         }
-        0 => ui.text(t!("Попробовать 15 минут без установки", "Try for 15 minutes without installing", ar: "التجربة لمدة 15 دقيقة دون تثبيت", ja: "インストールせずに 15 分間試す", pt: "Testar por 15 minutos sem instalar", zh: "免安装试用 15 分钟", es: "Probar 15 minutos sin instalar", de: "15 Minuten ohne Installation testen", fr: "Essayer pendant 15 minutes sans installer", tr: "Yüklemeden 15 dakika dene", tw: "免安裝試用 15 分鐘", ko: "설치 없이 15분 동안 사용해 보기", uk: "Спробувати 15 хвилин без встановлення", pl: "Wypróbuj przez 15 minut bez instalacji"), wide_link_box(), 13.0, 600, link(ID_TRY), left),
-        3 if show_default_link() => ui.text(t!("Сделать Блокнот WinRust программой по умолчанию…", "Make WinRust Notepad the default app…", ar: "جعل WinRust Notepad التطبيق الافتراضي…", ja: "WinRust メモ帳を既定のアプリにする…", pt: "Definir o Bloco de Notas WinRust como padrão…", zh: "将 WinRust 记事本设为默认应用…", es: "Hacer de WinRust Bloc de notas la app predeterminada…", de: "WinRust Editor als Standard-App festlegen…", fr: "Faire de WinRust Bloc-notes l’app par défaut…", tr: "WinRust Not Defteri'ni varsayılan uygulama yap…", tw: "將 WinRust 記事本設為預設應用程式…", uk: "Зробити Блокнот WinRust програмою за замовчуванням…", pl: "Ustaw Notatnik WinRust jako aplikację domyślną…"), wide_link_box(), 13.0, 600, link(ID_DEFAULT_APPS), left),
+        0 => ui.text(tr!("installer.try_for_15_minutes_without_installing"), wide_link_box(), 13.0, 600, link(ID_TRY), left),
+        3 if show_default_link() => ui.text(tr!("installer.make_winrust_notepad_the_default_app"), wide_link_box(), 13.0, 600, link(ID_DEFAULT_APPS), left),
         _ => {}
     }
 

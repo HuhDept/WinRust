@@ -159,11 +159,11 @@ fn update(st: &mut State, fresh: &[Row]) -> (Vec<usize>, bool) {
             avail_changed = true;
             return true;
         }
-        if (f.size, f.time, f.avail) == (r.size, r.time, r.avail) { return false; }
-        let media = (f.size, f.time) != (r.size, r.time);
+        if (f.size, f.time, f.created, f.avail) == (r.size, r.time, r.created, r.avail) { return false; }
+        let media = (f.size, f.time, f.created) != (r.size, r.time, r.created);
         if f.avail != r.avail { avail_changed = true; r.avail = f.avail; }
         if !media { return true; }
-        (r.size, r.time, r.display_date) = (f.size, f.time, f.display_date);
+        (r.size, r.time, r.created, r.display_date, r.duration) = (f.size, f.time, f.created, f.display_date, None);
         if r.thumb >= 0 { free.push(r.thumb); }
         r.thumb = -2; // another picture
         dirty_paths.push(crate::exact::row_path(&dir, &r.name));
@@ -187,6 +187,7 @@ unsafe fn take_in_place(h: HWND, fresh: &[Row]) { unsafe {
     for &i in &rows { put(list, LVM_REDRAWITEMS, i, i as isize); }
     if let Some(biggest) = biggest { ui::folder_size_fits(main, biggest); } // the Size column may need more room
     if avail_changed && SORT_COL.load(Relaxed) == 4 && !desk() && !ui::searching() { SetTimer(h, RESORT_TIMER, 120, None); }
+    if avail_changed { ui::measure_columns(main, true); } // the first cloud file brings the column, the last takes it away
     ui::status_dirty(h);
     details::refresh();
 }}
@@ -252,8 +253,8 @@ pub(super) unsafe fn changed(h: HWND, mut c: Changed) { unsafe {
 mod tests {
     use super::*;
 
-    fn row(name: &str, size: u64, thumb: i32) -> Row { Row { avail: 0, display_date: None, name: name.into(), dir: false, size, time: size, icon: -1, thumb, hdr: false, grp: -1 } }
-    fn folder(name: &str, time: u64, avail: u8) -> Row { Row { avail, display_date: None, name: name.into(), dir: true, size: SIZE_UNKNOWN, time, icon: -1, thumb: -2, hdr: false, grp: -1 } }
+    fn row(name: &str, size: u64, thumb: i32) -> Row { Row { avail: 0, display_date: None, name: name.into(), dir: false, size, time: size, created: 0, duration: None, icon: -1, thumb, hdr: false, grp: -1 } }
+    fn folder(name: &str, time: u64, avail: u8) -> Row { Row { avail, display_date: None, name: name.into(), dir: true, size: SIZE_UNKNOWN, time, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 } }
 
     #[test]
     fn a_file_written_in_place_changes_where_it_stands() {

@@ -72,10 +72,10 @@ pub(crate) fn run_winrust_apply(version: String) {
         *g = Some(WrCheck {
             busy: true,
             is_error: false,
-            prog_label: Some(tf!("Обновление WinRust до {version}…", "Updating WinRust to {version}…", ar: "جارٍ تحديث WinRust إلى {version}…", ja: "WinRust を {version} に更新中…", pt: "Atualizando o WinRust para {version}…", zh: "正在将 WinRust 更新到 {version}…", es: "Actualizando WinRust a {version}…", de: "WinRust wird auf {version} aktualisiert…", fr: "Mise à jour de WinRust vers {version}…", tr: "WinRust {version} sürümüne güncelleniyor…", tw: "正在將 WinRust 更新至 {version}…", ko: "WinRust를 {version}(으)로 업데이트 중…", uk: "Оновлення WinRust до {version}…", pl: "Aktualizowanie WinRust do {version}…")),
+            prog_label: Some(trf!("rust_settings.updating_winrust_to", version = version)),
             prog_pct: 5,
             latest: Some(version.clone()),
-            note: tf!("Обновление до {version}…", "Updating to {version}…", ar: "جارٍ التحديث إلى {version}…", ja: "{version} に更新中…", pt: "Atualizando para {version}…", zh: "正在更新到 {version}…", es: "Actualizando a {version}…", de: "Wird auf {version} aktualisiert…", fr: "Mise à jour vers {version}…", tr: "{version} sürümüne güncelleniyor…", tw: "正在更新至 {version}…", ko: "{version}(으)로 업데이트 중…", uk: "Оновлення до {version}…", pl: "Aktualizowanie do {version}…"),
+            note: trf!("rust_settings.updating_to", version = version),
         });
     }
     ping();
@@ -95,7 +95,7 @@ pub(crate) fn run_winrust_apply(version: String) {
             }
             if let Some(c) = g.as_mut() {
                 c.prog_pct = pct;
-                c.prog_label = Some(tf!("Обновление WinRust до {v_anim}…", "Updating WinRust to {v_anim}…", ar: "جارٍ تحديث WinRust إلى {v_anim}…", ja: "WinRust を {v_anim} に更新中…", pt: "Atualizando o WinRust para {v_anim}…", zh: "正在将 WinRust 更新到 {v_anim}…", es: "Actualizando WinRust a {v_anim}…", de: "WinRust wird auf {v_anim} aktualisiert…", fr: "Mise à jour de WinRust vers {v_anim}…", tr: "WinRust {v_anim} sürümüne güncelleniyor…", tw: "正在將 WinRust 更新至 {v_anim}…", ko: "WinRust를 {v_anim}(으)로 업데이트 중…", uk: "Оновлення WinRust до {v_anim}…", pl: "Aktualizowanie WinRust do {v_anim}…"));
+                c.prog_label = Some(trf!("rust_settings.updating_winrust_to_2", v_anim = v_anim));
             }
             drop(g);
             ping();
@@ -138,21 +138,9 @@ pub(crate) fn run_winrust_apply(version: String) {
         } else if !log_note.is_empty() && !winrust_common::install::is_up_to_date(&log_note) {
             winrust_common::install::friendly_update_error(&log_note)
         } else if used_legacy && !winrust_common::install::autoupdate_enabled() {
-            t!(
-                "Включите автообновление, чтобы обновиться с этой старой версии WinRust.",
-                "Enable Auto-update to apply this update from the older installed WinRust release.", ar: "فعّل التحديث التلقائي لتطبيق هذا التحديث من إصدار WinRust المثبّت الأقدم.",
-                ja: "旧バージョンの WinRust から更新するには自動更新を有効にしてください。",
-                pt: "Ative a atualização automática para atualizar a partir desta versão antiga.",
-                zh: "请启用自动更新以从此旧版 WinRust 完成更新。",
-                es: "Activa la actualización automática para actualizar desde esta versión anterior de WinRust.",
-                de: "Aktivieren Sie Auto-Update, um von dieser älteren WinRust-Version zu aktualisieren.",
-                fr: "Activez la mise à jour automatique pour mettre à jour depuis cette ancienne version de WinRust.",
-                tr: "Bu eski WinRust sürümünden güncellemek için Otomatik güncellemeyi etkinleştirin.",
-                tw: "請啟用自動更新以從此舊版 WinRust 完成更新。",
-                ko: "이전 WinRust 버전에서 업데이트하려면 자동 업데이트를 켜세요.", uk: "Увімкніть автооновлення, щоб оновитися з цієї старішої версії WinRust.", pl: "Włącz automatyczne aktualizacje, aby zainstalować tę aktualizację ze starszego wydania WinRust."
-            ).into()
+            tr!("rust_settings.enable_auto_update_to_apply_this_update").into()
         } else {
-            t!("Ошибка обновления. Попробуйте снова позже.", "Update failed. Please try again later.", ar: "فشل التحديث. حاول مرة أخرى لاحقًا.", ja: "更新に失敗しました。しばらくしてから再試行してください。", pt: "Falha na atualização. Tente novamente mais tarde.", zh: "更新失败，请稍后重试。", es: "Error al actualizar. Inténtalo más tarde.", de: "Update fehlgeschlagen. Bitte später erneut versuchen.", fr: "Échec de la mise à jour. Réessayez plus tard.", tr: "Güncelleme başarısız. Lütfen daha sonra tekrar deneyin.", tw: "更新失敗，請稍後再試。", ko: "업데이트에 실패했습니다. 잠시 후 다시 시도하세요.", uk: "Помилка оновлення. Спробуйте пізніше.", pl: "Aktualizacja nie powiodła się. Spróbuj ponownie później.").into()
+            tr!("rust_settings.update_failed_please_try_again_later").into()
         };
 
         let next = match code {
@@ -162,7 +150,7 @@ pub(crate) fn run_winrust_apply(version: String) {
                 prog_label: None,
                 prog_pct: 0,
                 latest: Some(version),
-                note: t!("Обновление отменено.", "Update canceled.", ar: "أُلغي التحديث.", ja: "更新がキャンセルされました。", pt: "Atualização cancelada.", zh: "已取消更新。", es: "Actualización cancelada.", de: "Update abgebrochen.", fr: "Mise à jour annulée.", tr: "Güncelleme iptal edildi.", tw: "已取消更新。", ko: "업데이트가 취소되었습니다.", uk: "Оновлення скасовано.", pl: "Anulowano aktualizację.").into(),
+                note: tr!("rust_settings.update_canceled").into(),
             },
             Err(ElevatedErr::Missing) => WrCheck {
                 busy: false,
@@ -170,7 +158,7 @@ pub(crate) fn run_winrust_apply(version: String) {
                 prog_label: None,
                 prog_pct: 0,
                 latest: Some(version),
-                note: t!("WinRust.exe не найден (возможно, удалён антивирусом).", "WinRust.exe not found (it may have been quarantined by antivirus).", ar: "لم يُعثر على WinRust.exe (ربما عزله برنامج مكافحة الفيروسات).", ja: "WinRust.exe が見つかりません (ウイルス対策に隔離された可能性があります)。", pt: "WinRust.exe não encontrado (pode ter sido removido pelo antivírus).", zh: "未找到 WinRust.exe（可能已被杀毒软件隔离）。", es: "No se encontró WinRust.exe (puede haber sido bloqueado por el antivirus).", de: "WinRust.exe nicht gefunden (möglicherweise vom Antivirenprogramm entfernt).", fr: "WinRust.exe introuvable (peut-être mis en quarantaine par l’antivirus).", tr: "WinRust.exe bulunamadı (antivirüs tarafından karantinaya alınmış olabilir).", tw: "找不到 WinRust.exe（可能已被防毒軟體隔離）。", ko: "WinRust.exe를 찾을 수 없습니다 (백신에 의해 격리되었을 수 있습니다).", uk: "WinRust.exe не знайдено (можливо, видалений антивірусом).", pl: "Nie znaleziono WinRust.exe (antywirus mógł przenieść go do kwarantanny).").into(),
+                note: tr!("rust_settings.winrust_exe_not_found_it_may_have_been_q").into(),
             },
             Err(ElevatedErr::Blocked) => WrCheck {
                 busy: false,
@@ -178,7 +166,7 @@ pub(crate) fn run_winrust_apply(version: String) {
                 prog_label: None,
                 prog_pct: 0,
                 latest: Some(version),
-                note: t!("Обновление заблокировано антивирусом.", "Update blocked by antivirus.", ar: "حظر برنامج مكافحة الفيروسات التحديث.", ja: "更新がウイルス対策ソフトによってブロックされました。", pt: "Atualização bloqueada pelo antivírus.", zh: "更新被杀毒软件阻止。", es: "Actualización bloqueada por el antivirus.", de: "Update vom Antivirenprogramm blockiert.", fr: "Mise à jour bloquée par l’antivirus.", tr: "Güncelleme antivirüs tarafından engellendi.", tw: "更新遭防毒軟體封鎖。", ko: "백신 프로그램에 의해 업데이트가 차단되었습니다.", uk: "Оновлення заблоковано антивірусом.", pl: "Aktualizacja zablokowana przez antywirusa.").into(),
+                note: tr!("rust_settings.update_blocked_by_antivirus").into(),
             },
             Ok(0) if reached_target => WrCheck {
                 busy: false,
@@ -186,7 +174,7 @@ pub(crate) fn run_winrust_apply(version: String) {
                 prog_label: None,
                 prog_pct: 100,
                 latest: None,
-                note: t!("Обновление завершено", "Update complete", ar: "اكتمل التحديث", ja: "更新が完了しました", pt: "Atualização concluída", zh: "更新完成", es: "Actualización completada", de: "Update abgeschlossen", fr: "Mise à jour terminée", tr: "Güncelleme tamamlandı", tw: "更新完成", ko: "업데이트 완료", uk: "Оновлення завершено", pl: "Aktualizacja ukończona").into(),
+                note: tr!("rust_settings.update_complete").into(),
             },
             Ok(_) | Err(ElevatedErr::Failed) => WrCheck {
                 busy: false,
@@ -210,7 +198,7 @@ pub(crate) fn run_winrust_restart(id: Option<&'static str>) {
         if g.as_ref().is_some_and(|c| c.busy) {
             return;
         }
-        let msg: String = t!("Перезапуск приложений…", "Restarting apps…", ar: "جارٍ إعادة تشغيل التطبيقات…", ja: "アプリを再起動中…", pt: "Reiniciando apps…", zh: "正在重启应用…", es: "Reiniciando aplicaciones…", de: "Apps werden neu gestartet…", fr: "Redémarrage des applications…", tr: "Uygulamalar yeniden başlatılıyor…", tw: "正在重新啟動應用程式…", ko: "앱 다시 시작 중…", uk: "Перезапуск програм…", pl: "Ponowne uruchamianie aplikacji…").into();
+        let msg: String = tr!("rust_settings.restarting_apps").into();
         *g = Some(WrCheck {
             busy: true,
             is_error: false,
@@ -230,11 +218,10 @@ pub(crate) fn run_winrust_restart(id: Option<&'static str>) {
         let primary = if self_exe.is_file() { self_exe.clone() } else { upd_exe.clone() };
         let mut code = run_elevated_hidden(&primary, &arg);
         // Legacy v0.8.6/v0.8.7/v0.8.8 WinRust.exe does not have `autoupdate restart` (or may be missing): use our own elevated helper.
-        if matches!(code, Ok(2) | Err(ElevatedErr::Missing)) {
-            if let Ok(me) = std::env::current_exe() {
+        if matches!(code, Ok(2) | Err(ElevatedErr::Missing))
+            && let Ok(me) = std::env::current_exe() {
                 code = run_elevated_hidden(&me, &format!("--restart-component {target}"));
             }
-        }
         std::thread::sleep(std::time::Duration::from_millis(300));
         let comps = winrust_common::install::installed_components();
         let still_stale = winrust_common::install::stale_components(&comps);
@@ -249,7 +236,7 @@ pub(crate) fn run_winrust_restart(id: Option<&'static str>) {
                 prog_label: None,
                 prog_pct: 0,
                 latest,
-                note: t!("Перезапуск отменён.", "Restart canceled.", ar: "أُلغيت إعادة التشغيل.", ja: "再起動がキャンセルされました。", pt: "Reinício cancelado.", zh: "已取消重启。", es: "Reinicio cancelado.", de: "Neustart abgebrochen.", fr: "Redémarrage annulé.", tr: "Yeniden başlatma iptal edildi.", tw: "已取消重新啟動。", ko: "다시 시작이 취소되었습니다.", uk: "Перезапуск скасовано.", pl: "Anulowano ponowne uruchamianie.").into(),
+                note: tr!("rust_settings.restart_canceled").into(),
             },
             Ok(0) if !target_still_stale => WrCheck {
                 busy: false,
@@ -257,7 +244,7 @@ pub(crate) fn run_winrust_restart(id: Option<&'static str>) {
                 prog_label: None,
                 prog_pct: 100,
                 latest,
-                note: t!("Готово — обновлённые приложения перезапущены.", "Done — updated apps restarted.", ar: "تم — أُعيد تشغيل التطبيقات المحدّثة.", ja: "完了 — 更新されたアプリを再起動しました。", pt: "Concluído — apps atualizados reiniciados.", zh: "完成 — 已重启更新后的应用。", es: "Listo — aplicaciones actualizadas reiniciadas.", de: "Fertig — aktualisierte Apps wurden neu gestartet.", fr: "Terminé — applications mises à jour redémarrées.", tr: "Tamamlandı — güncellenen uygulamalar yeniden başlatıldı.", tw: "完成 — 已重新啟動更新後的應用程式。", ko: "완료 — 업데이트된 앱을 다시 시작했습니다.", uk: "Готово — оновлені програми перезапущено.", pl: "Gotowe — zaktualizowane aplikacje uruchomiono ponownie.").into(),
+                note: tr!("rust_settings.done_updated_apps_restarted").into(),
             },
             _ => WrCheck {
                 busy: false,
@@ -265,7 +252,7 @@ pub(crate) fn run_winrust_restart(id: Option<&'static str>) {
                 prog_label: None,
                 prog_pct: 0,
                 latest,
-                note: t!("Не удалось перезапустить все приложения.", "Could not restart all apps.", ar: "تعذّرت إعادة تشغيل جميع التطبيقات.", ja: "一部のアプリを再起動できませんでした。", pt: "Não foi possível reiniciar todos os apps.", zh: "无法重启所有应用。", es: "No se pudieron reiniciar todas las aplicaciones.", de: "Nicht alle Apps konnten neu gestartet werden.", fr: "Impossible de redémarrer toutes les applications.", tr: "Tüm uygulamalar yeniden başlatılamadı.", tw: "無法重新啟動所有應用程式。", ko: "일부 앱을 다시 시작하지 못했습니다.", uk: "Не вдалося перезапустити всі програми.", pl: "Nie udało się ponownie uruchomić wszystkich aplikacji.").into(),
+                note: tr!("rust_settings.could_not_restart_all_apps").into(),
             },
         };
         *WR_CHECK.lock().unwrap() = Some(next);
@@ -283,9 +270,9 @@ pub(crate) fn run_winrust(args: &'static str) {
     std::thread::spawn(move || {
         let code = run_elevated_hidden(&exe, args);
         let notice = match code {
-            Err(_) => Some(t!("Команда не запущена или отменена.", "The command was canceled or could not start.", ar: "أُلغي الأمر أو تعذّر بدؤه.", tw: "已取消操作或無法啟動 WinRust。", uk: "Команду не запущено або скасовано.", es: "El comando se canceló o no pudo iniciarse.", fr: "La commande a été annulée ou n’a pas pu démarrer.", de: "Der Befehl wurde abgebrochen oder konnte nicht gestartet werden.", tr: "Komut iptal edildi veya başlatılamadı.", pl: "Polecenie anulowano lub nie udało się go uruchomić.")),
+            Err(_) => Some(tr!("rust_settings.the_command_was_canceled_or_could_not_st")),
             Ok(0) => None,
-            Ok(_) if toggle => Some(t!("Не удалось изменить все параметры обновления. Проверьте задачу WinRust-update.", "The update preference or scheduled task could not be changed. Check WinRust-update.", ar: "تعذّر تغيير تفضيل التحديث أو المهمة المجدولة. تحقق من WinRust-update.", tw: "更新設定或排程工作未能變更，請檢查 WinRust-update 排程。", uk: "Не вдалося змінити всі параметри оновлення. Перевірте завдання WinRust-update.", es: "No se pudo cambiar la preferencia de actualización ni la tarea programada. Comprueba WinRust-update.", fr: "Le réglage des mises à jour ou la tâche planifiée n’a pas pu être modifié. Vérifiez WinRust-update.", de: "Die Update-Einstellung oder die geplante Aufgabe konnte nicht geändert werden. Prüfen Sie WinRust-update.", tr: "Güncelleme tercihi veya zamanlanmış görev değiştirilemedi. WinRust-update görevini denetle.", pl: "Nie udało się zmienić ustawienia aktualizacji lub zaplanowanego zadania. Sprawdź WinRust-update.")),
+            Ok(_) if toggle => Some(tr!("rust_settings.the_update_preference_or_scheduled_task")),
             Ok(_) => None,
         };
         if let Some(msg) = notice {

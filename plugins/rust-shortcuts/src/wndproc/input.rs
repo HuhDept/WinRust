@@ -62,11 +62,10 @@ pub(super) unsafe fn on_lbutton_up(hwnd: HWND, lp: LPARAM) -> LRESULT {
                     stop_recording();
                     APP.with_borrow_mut(|a| {
                         a.show_all = !a.show_all;
-                        if let Some(tl) = a.nav {
-                            if !a.show_all && !a.installed[tool_idx(tl)] {
+                        if let Some(tl) = a.nav
+                            && !a.show_all && !a.installed[tool_idx(tl)] {
                                 a.nav = None;
                             }
-                        }
                         a.scroll = 0;
                         a.armed_reset = false; // it was armed for the page shown before
                     });
@@ -90,7 +89,7 @@ pub(super) unsafe fn on_lbutton_up(hwnd: HWND, lp: LPARAM) -> LRESULT {
                         APP.with_borrow_mut(|a| {
                             a.table = t;
                             a.status = Some(match res {
-                                Ok(()) => (t!("Горячие клавиши сброшены", "Shortcuts reset to defaults", ar: "أُعيد تعيين الاختصارات إلى الافتراضيات", ja: "ショートカットを既定に戻しました", pt: "Atalhos restaurados para o padrão", zh: "已恢复默认快捷键", es: "Atajos restablecidos a los valores predeterminados", tw: "已將快速鍵重設為預設值", uk: "Гарячі клавіші скинуто", fr: "Raccourcis par défaut rétablis", de: "Tastenkürzel zurückgesetzt", tr: "Kısayollar varsayılana döndürüldü", pl: "Przywrócono domyślne skróty").into(), false),
+                                Ok(()) => (tr!("rust_shortcuts.shortcuts_reset_to_defaults").into(), false),
                                 Err(e) => (e, true),
                             });
                         });

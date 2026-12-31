@@ -1,9 +1,11 @@
 //! Acha a barra, a bandeja, janelas em tela cheia e o espaco livre entre os icones.
+use std::{cell::RefCell, time::{Duration, Instant}};
 use windows::{Win32::{Foundation::*, Graphics::Gdi::*, System::Threading::*, UI::{HiDpi::GetDpiForWindow, WindowsAndMessaging::*}}, core::*};
 
-/// Barra em uso. usable = visivel, dentro da tela e sem programa em tela cheia no monitor dela.
+/// Barra em uso. usable = visivel, ao menos em parte na tela e sem programa em tela cheia no monitor dela.
+/// whole = also all of it on the screen, not sliding out or in.
 #[derive(Clone, Copy)]
-pub struct Bar { pub index: usize, pub hwnd: HWND, pub rect: RECT, pub tray: i32, pub scale: f64, pub top: bool, pub usable: bool }
+pub struct Bar { pub index: usize, pub hwnd: HWND, pub rect: RECT, pub mon: RECT, pub tray: i32, pub scale: f64, pub top: bool, pub usable: bool, pub whole: bool }
 
 fn find(class: PCWSTR) -> Option<HWND> { unsafe { FindWindowW(class, None).ok() } }
 fn rect(h: HWND) -> Option<RECT> { let mut r = RECT::default(); unsafe { GetWindowRect(h, &mut r).ok()? }; Some(r) }
@@ -13,12 +15,7 @@ pub fn winrust() -> bool { find(w!("topbar")).is_some() }
 
 /// True when the bar is the Oxid dock: a short, floating bar that does not span the monitor.
 pub fn oxid(bar: &Bar) -> bool {
-    if !winrust() { return false }
-    let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-    let m = unsafe { MonitorFromWindow(bar.hwnd, MONITOR_DEFAULTTONEAREST) };
-    unsafe { let _ = GetMonitorInfoW(m, &mut mi); }
-    let mon_w = mi.rcMonitor.right - mi.rcMonitor.left;
-    (bar.rect.right - bar.rect.left) < mon_w * 9 / 10
+    winrust() && (bar.rect.right - bar.rect.left) < (bar.mon.right - bar.mon.left) * 9 / 10
 }
 
 /// Barras dos outros monitores, da esquerda para a direita.
@@ -34,11 +31,49 @@ pub fn others() -> Vec<HWND> {
     all.into_iter().map(|b| b.2).collect()
 }
 
-fn monitor(h: HWND) -> (HMONITOR, RECT) {
+fn area(m: HMONITOR) -> Option<RECT> {
     let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    unsafe { GetMonitorInfoW(m, &mut mi) }.as_bool().then_some(mi.rcMonitor)
+}
+
+fn monitor(h: HWND) -> (HMONITOR, RECT) {
     let m = unsafe { MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST) };
-    unsafe { let _ = GetMonitorInfoW(m, &mut mi); }
-    (m, mi.rcMonitor)
+    (m, area(m).unwrap_or_default())
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Reach { On, Edge, Away }
+
+/// Where the bar `r` is, seen from the monitor `m`: at least partly on it, just past its upper or lower edge, or elsewhere.
+fn reach(r: RECT, m: RECT) -> Reach {
+    let x = (r.left + r.right) / 2;
+    if x < m.left || x >= m.right || r.top > m.bottom + 2 || r.bottom < m.top - 2 { Reach::Away }
+    else if r.top < m.bottom && r.bottom > m.top { Reach::On } else { Reach::Edge }
+}
+
+/// The monitor a bar belongs to. One that slides out goes over the monitor above or below, and Windows then names that one.
+fn home(h: HWND, r: RECT) -> (HMONITOR, RECT) {
+    thread_local!(static HOMES: RefCell<Vec<(HWND, HMONITOR, Option<Instant>)>> = const { RefCell::new(vec![]) }); // bar, monitor, past its edge since
+    HOMES.with_borrow_mut(|all| {
+        let seen = unsafe { IsWindowVisible(h) }.as_bool();
+        if let Some(i) = all.iter().position(|b| b.0 == h) {
+            let (_, mon, past) = &mut all[i];
+            if let Some(m) = area(*mon) {
+                // a slide is past the edge for a moment only: a bar that stays there has moved to the other monitor
+                let keep = match reach(r, m) {
+                    _ if !seen => { *past = None; true }
+                    Reach::On => { *past = None; true }
+                    Reach::Edge => past.get_or_insert_with(Instant::now).elapsed() < Duration::from_secs(1),
+                    Reach::Away => false,
+                };
+                if keep { return (*mon, m) }
+            }
+            all.remove(i);
+        }
+        let now = monitor(h);
+        if seen { all.push((h, now.0, None)) }
+        now
+    })
 }
 
 /// 0 = barra principal; 1, 2... = as dos outros monitores.
@@ -50,11 +85,13 @@ pub fn get(index: usize) -> Option<Bar> {
     let mut tray = r.right - (330.0 * scale) as i32;
     if let Some(t) = shell.and_then(|s| unsafe { FindWindowExW(Some(s), None, w!("TrayNotifyWnd"), None).ok() }).and_then(rect)
         && t.left > r.left && t.left < r.right { tray = t.left }
-    let (mon, m) = monitor(hwnd);
-    let inside = r.top >= m.top - 2 && r.bottom <= m.bottom + 2;
-    let usable = unsafe { IsWindowVisible(hwnd).as_bool() } && inside && r.right - r.left > r.bottom - r.top && !fullscreen(mon, m);
-    Some(Bar { index, hwnd, rect: r, tray, scale, top: r.top + r.bottom < m.top + m.bottom, usable })
+    let (mon, m) = home(hwnd, r);
+    let usable = unsafe { IsWindowVisible(hwnd).as_bool() } && on_screen(r, m, scale) && r.right - r.left > r.bottom - r.top && !fullscreen(mon, m);
+    Some(Bar { index, hwnd, rect: r, mon: m, tray, scale, top: r.top + r.bottom < m.top + m.bottom, usable, whole: usable && r.top >= m.top - 2 && r.bottom <= m.bottom + 2 })
 }
+
+/// Some of the bar `r` can be seen on the monitor `m`: a sliding one, not the thin line that Windows' hidden bar leaves.
+fn on_screen(r: RECT, m: RECT, scale: f64) -> bool { r.bottom.min(m.bottom) - r.top.max(m.top) > (4.0 * scale) as i32 }
 
 fn fullscreen(mon: HMONITOR, m: RECT) -> bool {
     unsafe {
@@ -210,6 +247,24 @@ pub fn single(name: PCWSTR) -> bool {
 mod tests {
     use super::*;
     mod fullscreen;
+
+    #[test]
+    fn a_sliding_bar_is_on_screen_until_only_its_edge_is_left() {
+        let (m, bar) = (RECT { left: 0, top: 0, right: 1920, bottom: 1080 }, |top| RECT { left: 0, top, right: 1920, bottom: top + 48 });
+        for top in [0, -30, 1032, 1060] { assert!(on_screen(bar(top), m, 1.0), "{top}") }
+        for top in [-46, -48, 1078, 1080] { assert!(!on_screen(bar(top), m, 1.0), "{top}") }
+    }
+
+    #[test]
+    fn a_bar_that_slides_over_the_next_monitor_still_reaches_its_own() {
+        let (upper, lower) = (RECT { left: 0, top: 0, right: 1920, bottom: 1080 }, RECT { left: -300, top: 1080, right: 2260, bottom: 2520 });
+        let bar = |top| RECT { left: 0, top, right: 1920, bottom: top + 48 };
+        for top in [1032, 1050, 1070] { assert_eq!(reach(bar(top), upper), Reach::On, "{top}") }
+        assert_eq!(reach(bar(1080), upper), Reach::Edge); // slid out, or at the top of the lower one
+        assert_eq!(reach(bar(1032), lower), Reach::Edge);
+        assert_eq!(reach(bar(2472), upper), Reach::Away);
+        assert_eq!(reach(RECT { left: 1920, right: 3840, ..bar(1032) }, upper), Reach::Away); // beside it
+    }
 
     #[test]
     fn finds_icons_and_ignores_gradient() {
