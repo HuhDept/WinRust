@@ -25,42 +25,70 @@ pub(super) fn touchpad_search_tap(mods: u32) -> bool {
     mods == sc::MOD_WIN | sc::MOD_CONTROL | sc::MOD_SHIFT
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum TouchpadGesture { Search, ShowDesktop, TaskView }
+/// Explorer owns the default Win+V when it is running. A remap is always the bar's.
+pub(super) fn matches_clipboard(clip: sc::Shortcut, mods: u32, vk: u32, explorer_up: bool) -> bool {
+    (!explorer_up || clip != Action::BarClip.default()) && clip.matches(mods, vk)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum InjectedAction { Pass, Swallow, Trigger(TouchpadGesture), MaskWinRelease }
+pub(super) enum InjectedChord { Search, ShowDesktop, TaskView, Clipboard { mods: u32 } }
 
-/// Matches synthetic Win chords Windows' Precision Touchpad driver injects for multi-finger gestures:
-/// 3/4-finger tap (`Win+Ctrl+Shift+F22`), swipe down (`Win+D`), and swipe up (`Win+Tab` when Explorer is absent).
-pub(super) fn match_touchpad_gesture(
+impl InjectedChord {
+    /// Touchpad gestures always involve Win. Remaps may need to suppress Alt's menu instead, or neither.
+    pub(super) fn mask_mods(self) -> u32 {
+        match self {
+            Self::Clipboard { mods } => mods & (sc::MOD_WIN | sc::MOD_ALT),
+            _ => sc::MOD_WIN,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum InjectedAction { Pass, Swallow, Trigger(InjectedChord), MaskWinRelease }
+
+/// A remote host can deliver Win+V as injected input. Recognize only the clipboard binding
+/// alongside the precision touchpad gestures, not the general shortcut dispatcher.
+pub(super) fn match_injected_chord(
     vk: u32,
     mods: u32,
     remote_fg: bool,
     explorer_up: bool,
-) -> Option<TouchpadGesture> {
-    if remote_fg {
+    own_probe: bool,
+    clip: sc::Shortcut,
+) -> Option<InjectedChord> {
+    if remote_fg || own_probe {
         return None;
     }
     if vk == VK_F22 as u32 && touchpad_search_tap(mods) {
-        Some(TouchpadGesture::Search)
+        Some(InjectedChord::Search)
     } else if vk == b'D' as u32 && mods == sc::MOD_WIN {
-        Some(TouchpadGesture::ShowDesktop)
+        Some(InjectedChord::ShowDesktop)
     } else if vk == VK_TAB as u32 && mods == sc::MOD_WIN && !explorer_up {
-        Some(TouchpadGesture::TaskView)
+        Some(InjectedChord::TaskView)
+    } else if !is_win_mask_vk(vk, true) && matches_clipboard(clip, mods, vk, explorer_up) {
+        Some(InjectedChord::Clipboard { mods })
     } else {
         None
     }
 }
 
-/// Tracks the held key and Win-release masking for injected Precision Touchpad gestures so repeats do not re-fire,
+// Keep the touchpad-only matcher name available to the existing hook tests; clipboard forwarding
+// is an additional case in `match_injected_chord` and is disabled by the default empty shortcut.
+#[cfg(test)]
+pub(super) type TouchpadGesture = InjectedChord;
+#[cfg(test)]
+pub(super) fn match_touchpad_gesture(vk: u32, mods: u32, remote_fg: bool, explorer_up: bool) -> Option<InjectedChord> {
+    match_injected_chord(vk, mods, remote_fg, explorer_up, false, sc::NONE)
+}
+
+/// Tracks the held key and Win-release masking for injected chords so repeats do not re-fire,
 /// matching key-ups are swallowed even if Win releases first, and the injected Win release does not open stock Start.
 pub(super) fn step_injected_gesture(
     swallowed: &AtomicU32,
     mask_win: &AtomicBool,
     vk: u32,
     down: bool,
-    gesture: Option<TouchpadGesture>,
+    gesture: Option<InjectedChord>,
 ) -> InjectedAction {
     let is_win = matches!(vk as u16, VK_LWIN | VK_RWIN);
     if !down {
@@ -68,7 +96,9 @@ pub(super) fn step_injected_gesture(
             return InjectedAction::MaskWinRelease;
         }
         let matched = vk != 0 && swallowed.compare_exchange(vk, 0, Relaxed, Relaxed).is_ok();
-        return if matched || gesture.is_some() { InjectedAction::Swallow } else { InjectedAction::Pass };
+        // An ordinary V can be down before Win. Leave its up alone if we didn't consume the down.
+        let touchpad = matches!(gesture, Some(InjectedChord::Search | InjectedChord::ShowDesktop | InjectedChord::TaskView));
+        return if matched || touchpad { InjectedAction::Swallow } else { InjectedAction::Pass };
     }
     if is_win {
         swallowed.store(0, Relaxed);
@@ -77,7 +107,9 @@ pub(super) fn step_injected_gesture(
     }
     match gesture {
         Some(g) if swallowed.swap(vk, Relaxed) != vk => {
-            mask_win.store(true, Relaxed);
+            if g.mask_mods() & sc::MOD_WIN != 0 {
+                mask_win.store(true, Relaxed);
+            }
             InjectedAction::Trigger(g)
         }
         Some(_) => InjectedAction::Swallow,

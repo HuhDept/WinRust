@@ -190,21 +190,25 @@ pub(super) unsafe fn suppress_start() {
     note_suppress(queued);
 }
 
-/// Runs an injected Precision Touchpad gesture and suppresses Start on the accompanying Win release.
-pub(super) unsafe fn dispatch_touchpad_gesture(g: super::hook_match::TouchpadGesture) {
+/// Suppress Start on Win release, but don't send a mask for a Ctrl-only clipboard remap.
+pub(super) unsafe fn dispatch_injected_chord(g: super::hook_match::InjectedChord) {
+    use super::hook_match::InjectedChord;
     WIN_ALONE.store(false, Relaxed);
-    note_suppress(queue_mask(0));
+    if g.mask_mods() != 0 {
+        note_suppress(queue_mask(0));
+    }
     match g {
-        super::hook_match::TouchpadGesture::Search => {
+        InjectedChord::Search => {
             let h = launcher_hwnd();
             if h.is_null() { PostMessageW(BAR.load(Relaxed) as HWND, WIN_START, 0, 0); } else { show_launcher(h, LAUNCHER_SEARCH); }
         }
-        super::hook_match::TouchpadGesture::ShowDesktop => { crate::shared::spawn(winrust_common::desktop::toggle_shortcut); }
-        super::hook_match::TouchpadGesture::TaskView => { PostMessageW(BAR.load(Relaxed) as HWND, WIN_TAB, 0, 0); }
+        InjectedChord::ShowDesktop => { crate::shared::spawn(winrust_common::desktop::toggle_shortcut); }
+        InjectedChord::TaskView => { PostMessageW(BAR.load(Relaxed) as HWND, WIN_TAB, 0, 0); }
+        InjectedChord::Clipboard { .. } => { PostMessageW(BAR.load(Relaxed) as HWND, WIN_V, 0, 0); }
     }
 }
 
-/// Replaces an injected Win release after a swallowed touchpad chord with `[0xE8, Win-up]` so a batched
+/// Replaces an injected Win release after a swallowed chord with `[0xE8, Win-up]` so a batched
 /// `SendInput` gesture cannot beat `queue_mask(0)` and pop open Windows' stock Start menu.
 pub(super) unsafe fn mask_injected_win_release(vk: u32) -> bool {
     WIN_DOWN.store(win_down_after(WIN_DOWN.load(Relaxed), vk, false), Relaxed);

@@ -22,9 +22,9 @@ fn touchpad_search_tap_is_win_ctrl_shift_only() {
 #[test]
 fn match_touchpad_gesture_classifies_injected_chords_and_guards() {
     use super::{VK_F22, VK_LEFT, VK_RIGHT, VK_TAB};
-    use super::hook_match::{TouchpadGesture, match_touchpad_gesture};
+    use super::hook_match::{InjectedChord as TouchpadGesture, match_injected_chord};
     use super::sc::{MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN};
-
+    let match_touchpad_gesture = |vk, mods, remote, up| match_injected_chord(vk, mods, remote, up, false, super::sc::NONE);
     // 3/4-finger tap: Win+Ctrl+Shift+F22 -> Search regardless of Explorer state
     let search_mods = MOD_WIN | MOD_CONTROL | MOD_SHIFT;
     assert_eq!(match_touchpad_gesture(VK_F22 as u32, search_mods, false, true), Some(TouchpadGesture::Search));
@@ -60,14 +60,14 @@ fn match_touchpad_gesture_classifies_injected_chords_and_guards() {
 #[test]
 fn injected_gesture_step_suppresses_repeats_and_handles_out_of_order_releases() {
     use super::VK_TAB;
-    use super::hook_match::{InjectedAction, TouchpadGesture, match_touchpad_gesture, step_injected_gesture};
+    use super::hook_match::{InjectedAction, InjectedChord as TouchpadGesture, match_injected_chord, step_injected_gesture};
     use super::sc::MOD_WIN;
     use std::sync::atomic::AtomicU32;
 
     let swallowed = AtomicU32::new(0);
     let mask_win = AtomicBool::new(false);
     let step = |vk: u32, down: bool, mods: u32, explorer_up: bool| {
-        let g = match_touchpad_gesture(vk, mods, false, explorer_up);
+        let g = match_injected_chord(vk, mods, false, explorer_up, false, super::sc::NONE);
         step_injected_gesture(&swallowed, &mask_win, vk, down, g)
     };
 
