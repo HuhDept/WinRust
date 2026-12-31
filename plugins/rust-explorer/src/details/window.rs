@@ -248,6 +248,8 @@ mod tests {
         assert_eq!(location_of(Path::new(r"C:\Users\me\notes.txt")), r"C:\Users\me");
         assert_eq!(location_of(Path::new(r"C:\Windows")), r"C:\");
         assert_eq!(location_of(Path::new(r"C:\")), "Этот компьютер"); // unit tests read Russian
+        for share in [r"\\nas\photos", r"\\nas\photos\"] { assert_eq!(location_of(Path::new(share)), r"\\nas"); }
+        assert_eq!(location_of(Path::new(r"\\nas\photos\2024")), r"\\nas\photos\");
     }
 
     #[test]

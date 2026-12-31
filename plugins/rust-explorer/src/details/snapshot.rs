@@ -1,6 +1,6 @@
 use super::*;
 use crate::ui::sc;
-use std::path::Path;
+use std::path::{Component, Path, Prefix};
 
 /// A text field of the pane: (caption, value).
 pub(super) struct Field { pub(super) cap: &'static str, pub(super) val: String }
@@ -33,7 +33,11 @@ fn selected_title(n: usize) -> String {
 }
 
 /// The folder that holds `path`, or "This PC" for a drive root (there is no parent folder above it).
+/// A network share is on its computer: `\\nas` for `\\nas\photos`.
 pub(super) fn location_of(path: &Path) -> String {
+    if let (None, Some(Component::Prefix(p))) = (path.parent(), path.components().next()) {
+        if let Prefix::UNC(server, _) = p.kind() { return format!(r"\\{}", server.to_string_lossy()); }
+    }
     path.parent().filter(|p| !p.as_os_str().is_empty()).map_or_else(|| pc_label().to_string(), |p| p.to_string_lossy().into_owned())
 }
 
