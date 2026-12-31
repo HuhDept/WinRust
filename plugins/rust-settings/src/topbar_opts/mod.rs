@@ -462,7 +462,7 @@ mod tests {
     #[test]
     fn combine_choice_offers_the_three_modes_and_the_old_toggle_is_gone() {
         let (labels, sel) = choices(35);
-        assert_eq!(labels, ["Выкл. (объединять)", "Заголовки", "Значки"]);
+        assert_eq!(labels, ["Объединить в одну кнопку", "Раздельно, с заголовками", "Раздельно, только значки"]);
         assert!(sel.is_some_and(|i| i < 3));
         // The old switch is retired: flag 11 stays free, the file belongs to choice 35 and the reset list.
         assert!(!FLAGS.iter().any(|&(_, f, _)| f == "topbar-never-combine.txt"));

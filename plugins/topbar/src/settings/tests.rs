@@ -269,9 +269,9 @@ fn start_logo_option_and_choices_stay_consistent() {
 fn combine_option_is_a_three_way_choice() {
     assert_eq!(crate::OPTS[Opt::NeverCombine as usize].1, "topbar-never-combine.txt");
     let page = unsafe { rows(3) };
-    let row = page.iter().find(|r| r.label == "Не группировать окна").expect("combine picker");
+    let row = page.iter().find(|r| r.label == "Кнопки панели задач").expect("combine picker");
     let Kind::Choice(values, selected) = &row.kind else { panic!("expected combine choices") };
-    assert_eq!(values, &["Выкл. (объединять)", "Заголовки", "Значки"]);
+    assert_eq!(values, &["Объединить в одну кнопку", "Раздельно, с заголовками", "Раздельно, только значки"]);
     assert!(selected.is_some_and(|i| i < values.len()));
 }
 
