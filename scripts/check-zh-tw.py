@@ -24,17 +24,16 @@ def check():
     if (not bar_rows or any('Win+Ctrl+1/2/3' not in value for value in bar_hints) or
             any(key.strip() != bar_hints[1] or 'Win+Ctrl+1/2/3' not in value for key, value in bar_rows)):
         yield 'The virtual desktop shortcut descriptions do not match the default Win+Ctrl+number.'
-    menus = (ROOT / 'common/src/barmenu.rs').read_text(encoding='utf-8')
-    if not any(m[2] == '"Remove Windows junk (irreversible)"' and
-               all(term in dict(ARM.findall(m[3])).get('tw', '') for term in ('應用程式', '無法復原'))
-               for m in CALL.finditer(menus)):
+    menus = (ROOT / 'locales/common/zh-tw.toml').read_text(encoding='utf-8')
+    purge = next((line for line in menus.splitlines() if 'common_lib.id_remove_windows_junk_irreversible' in line), '')
+    if not all(term in purge for term in ('應用程式', '無法復原')):
         yield 'The purge command must warn about irreversible app removal.'
     for key in ('Text file', 'Media file'):
         if f'"{key}"' not in keys:
             yield f'Missing file association label: {key}'
-    data = (ROOT / 'plugins/rtaskmgr-win32/src/data/hints.rs').read_text(encoding='utf-8')
-    disk = next(m for m in CALL.finditer(data) if 'The disk responds slowly' in m[2])
-    if '{:.0} ms' not in dict(ARM.findall(disk[3])).get('tw', '').split('%')[0]:
+    hints = (ROOT / 'locales/rtaskmgr-win32/zh-tw.toml').read_text(encoding='utf-8')
+    disk = next((line for line in hints.splitlines() if 'rtaskmgr.id_the_disk_responds_slowly' in line), '')
+    if '{0:.0} ms' not in disk.split('%')[0]:
         yield 'Disk response time must precede the busy percentage.'
     actions = (ROOT / 'common/src/shortcuts/catalog.rs').read_text(encoding='utf-8').split('actions! {', 1)[1].split('\n}', 1)[0]
     for row in actions.splitlines():
