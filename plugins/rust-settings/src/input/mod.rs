@@ -119,6 +119,7 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
         Op::Appearance(setting) => setting.apply(None),
         Op::WallpaperPalette => look::caelestia::toggle_wallpaper_palette(),
         Op::KeepOverrides => look::overrides_ui::toggle_keep_overrides(),
+        Op::OpaqueMaximized => look::switches::toggle_opaque_maximized(),
         Op::Mute => audio::set_mute(false, !audio::muted(false).unwrap_or(false)),
         Op::MicMute => audio::set_mute(true, !audio::muted(true).unwrap_or(false)),
         Op::Primary => drop(display::make_primary()),
