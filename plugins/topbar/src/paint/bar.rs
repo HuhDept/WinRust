@@ -123,7 +123,7 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
             let lifted = dragging.as_ref().is_some_and(|(d, _)| keys[i].as_ref() == Some(d));
             if lifted { winrust_common::dwrite::flush_text_frame(); }
             let x = if lifted {
-                let x = dragging.as_ref().map_or(0, |d| d.1).clamp(l.x0, (l.apps.0 - l.bw).max(l.x0));
+                let x = dragging.as_ref().map_or(0, |d| d.1).clamp(l.x0, (l.apps.0.min(l.wid.0) - l.bw).max(l.x0));
                 SLIDE.with_borrow_mut(|v| if let Some(e) = v.iter_mut().find(|(k, _)| Some(k) == keys[i].as_ref()) { e.1 = x as f32 }); // dropping glides from here
                 x
             } else if settled || i == 0 { l.btn_pos(i as i32) } else { slide_x(&keys[i], l.btn_pos(i as i32)) };
@@ -194,7 +194,8 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
 
     // a hairline between the app buttons and the tray side
     if crate::opt(Opt::NoTrayLine) == 0 {
-        fill(dc, RECT { left: l.apps.0 - sc(5), top: mid - sc(9), right: l.apps.0 - sc(5) + 1, bottom: mid + sc(9) }, pal().line, 0);
+        let divider = l.apps.0.min(l.wid.0) - sc(5);
+        fill(dc, RECT { left: divider, top: mid - sc(9), right: divider + 1, bottom: mid + sc(9) }, pal().line, 0);
     }
 
     if win98 { // the notification area is one sunken field

@@ -133,6 +133,19 @@ fn occupied_span(widest: i32, left: i32, right: i32, sys: i32) -> i32 {
     if left > 0 && right > left && right < sys { widest + (sys - right) } else { widest }
 }
 
+/// Use the space left by Explorer's tray only if the entire group fits. Centering gives both
+/// neighbours breathing room. The strip's changing digit count never enters this calculation.
+fn tray_in_gap(sys: i32, gap: i32, span: i32, pad: i32) -> Option<(i32, i32)> {
+    if span <= 0 || gap < span + 2 * pad { return None; }
+    let end = sys - (gap - span) / 2;
+    Some((end - span, end))
+}
+
+pub(crate) fn compact_tray(sys: i32, span: i32) -> Option<(i32, i32)> {
+    if width() == 0 || TRAY_KEY.get().0 != sys || HOME.get() == HOST.get() as isize { return None; }
+    tray_in_gap(sys, SPAN.get() - SLOT_W.get(), span, sc(4))
+}
+
 unsafe fn follow(hwnd: HWND, m: HWND) {
     let mut r: RECT = zeroed();
     if GetWindowRect(m, &mut r) == 0 || r.right <= r.left { return; }
@@ -178,6 +191,19 @@ pub(crate) unsafe fn release(hwnd: HWND) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_displaced_strip_can_share_its_gap_with_the_tray() {
+        let sys = 2235;
+        // At 175% two slots occupy 84 physical pixels. A third icon needs another 42.
+        assert_eq!(tray_in_gap(sys, 108, 84, 7), Some((2139, 2223)));
+        assert_eq!(tray_in_gap(sys, 150, 84, 7), Some((2118, 2202)));
+        assert_eq!(tray_in_gap(sys, 108, 126, 7), None);
+        assert_eq!(tray_in_gap(sys, 97, 84, 7), None);
+        assert_eq!(tray_in_gap(sys, 98, 84, 7), Some((2144, 2228)));
+        assert_eq!(tray_in_gap(sys, 0, 84, 7), None);
+        assert_eq!(tray_in_gap(sys, 108, 0, 7), None);
+    }
 
     #[test]
     fn reserve_the_actual_strip_without_latching_explorers_offset() {
