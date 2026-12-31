@@ -1544,7 +1544,7 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
             let mut pt = POINT { x: pos().0, y: pos().1 };
             ScreenToClient(h, &mut pt);
             let top = (pt.y as f32) < TITLE_H as f32 * ms(|s| s.scale);
-            if top && hit_at(pt.x, pt.y) != Some(Hit::Close) { HTCAPTION as isize } else { HTCLIENT as isize }
+            if top && !matches!(hit_at(pt.x, pt.y), Some(Hit::Close | Hit::UpdateBadge)) { HTCAPTION as isize } else { HTCLIENT as isize }
         }
         WM_MOUSEMOVE => {
             let hv = hit_at(pos().0, pos().1);
