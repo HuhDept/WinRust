@@ -329,6 +329,7 @@ pub(super) unsafe fn frame(hwnd: HWND) {
             RedrawWindow(hwnd, null(), null_mut(), RDW_ERASE | RDW_INVALIDATE | RDW_FRAME | RDW_ALLCHILDREN);
         }
     }
+    chrome::own_caption(hwnd, &t);
 }
 
 /// (Re)creates the fonts when the style's face (Segoe UI Variable / Consolas) differs from the one in use.
