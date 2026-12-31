@@ -3,8 +3,6 @@
 //! are owner-draw pure GDI with zero child HWNDs and zero disk I/O on list selection changes.
 
 #![allow(unsafe_op_in_unsafe_fn)]
-// Era painter entry points stay available for the chrome that is not painted yet.
-#![allow(dead_code)]
 
 use super::*;
 use winrust_common::ui_metrics::GeometrySpec;
