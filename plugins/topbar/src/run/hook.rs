@@ -10,7 +10,7 @@ use super::hook_match::{
 use super::hook_shortcuts::handle_shortcuts;
 use super::remote::{AltTabAction, alt_tab_action};
 use super::synth::{
-    dispatch_touchpad_gesture, mask_injected_win_release, note_suppress, queue_alt_up, queue_enter_switch, queue_mask,
+    dispatch_touchpad_gesture, mask_injected_win_release, note_suppress, queue_enter_switch, queue_mask,
     queue_release, remote_win, should_probe_win, track_alt_key, track_win_key,
 };
 
@@ -176,6 +176,8 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 return match alt_tab_action(switching, down, downstream) {
                     AltTabAction::PassDownstream(r) => r,
                     AltTabAction::StepSwitcher => {
+                        // Mask the swallowed Tab while Alt is still held, so release need not depend on SendInput (#5135).
+                        if !switching { queue_mask(0); }
                         SWITCHING.store(true, Relaxed);
                         PostMessageW(bar, ALT_TAB, (GetAsyncKeyState(VK_SHIFT as i32) < 0) as usize, 0);
                         1
@@ -206,10 +208,12 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                     }
                     return 1;
                 }
-                if matches!(k.vkCode as u16, VK_LMENU | VK_RMENU | VK_MENU) && !down {
+                if matches!(vk, VK_LMENU | VK_RMENU | VK_MENU) && !down {
                     SWITCHING.store(false, Relaxed);
-                    // Swallow the real Alt release only when kb-synth queues [0xE8, Alt-up] before ALT_UP (#2952).
-                    if queue_alt_up(k.vkCode as u16, bar) { return 1; }
+                    // Let downstream hooks see the physical release before requesting the foreground change (#2952).
+                    let result = CallNextHookEx(null_mut(), n, w, l);
+                    PostMessageW(bar, ALT_UP, 0, 0);
+                    return result;
                 }
             }
             if down && k.vkCode == VK_ESCAPE as u32 && held_mods(k) == 0 {

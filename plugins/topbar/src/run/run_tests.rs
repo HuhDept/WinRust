@@ -3,7 +3,7 @@ use super::hook_match::{
     alt_down_after, alt_recovery_mask, alt_release_targets, alt_system_bits, stuck_alt, touchpad_search_tap,
 };
 use super::synth::{
-    PostMsg, SynthKey, arm_suppress, dispatch_alt_up, is_remote_desktop_window, recover_alt_modifiers, remote_win,
+    PostMsg, SynthKey, arm_suppress, is_remote_desktop_window, recover_alt_modifiers, remote_win,
     run_synth_cmd, should_probe_win, should_release_stuck_alt, stuck_win, track_alt_state, win_down_after,
 };
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering::Relaxed};
@@ -195,30 +195,8 @@ fn win_down_clears_on_release_and_win_l() {
 }
 
 #[test]
-fn release_and_post_runs_masked_release_before_posting_alt_up() {
+fn enter_still_posts_alt_up_when_masking_fails() {
     let post = PostMsg { hwnd: 0x1234, msg: super::ALT_UP, wp: 0, lp: 0 };
-    let events = std::cell::RefCell::new(Vec::new());
-    let ok = run_synth_cmd(
-        SynthKey::ReleaseAndPost { vk: VK_LMENU, extended: false, post },
-        |_| unreachable!(),
-        |vk, ext| { events.borrow_mut().push(format!("release:{vk}:{ext}")); true },
-        |p| { assert_eq!(p, post); events.borrow_mut().push("post".into()); },
-    );
-    assert!(ok);
-    assert_eq!(events.into_inner(), [format!("release:{VK_LMENU}:false"), "post".into()]);
-
-    // Even when masked_release fails (e.g. anti-cheat blocks SendInput), ALT_UP must still be posted.
-    let failed_events = std::cell::RefCell::new(Vec::new());
-    let ok = run_synth_cmd(
-        SynthKey::ReleaseAndPost { vk: VK_RMENU, extended: true, post },
-        |_| unreachable!(),
-        |vk, ext| { failed_events.borrow_mut().push(format!("release:{vk}:{ext}")); false },
-        |p| { assert_eq!(p, post); failed_events.borrow_mut().push("post".into()); },
-    );
-    assert!(!ok);
-    assert_eq!(failed_events.into_inner(), [format!("release:{VK_RMENU}:true"), "post".into()]);
-
-    // MaskAndPost (Enter while switching) also masks before posting and still posts on failure.
     let mask_events = std::cell::RefCell::new(Vec::new());
     let ok = run_synth_cmd(
         SynthKey::MaskAndPost { tag: 0, post },
@@ -231,35 +209,25 @@ fn release_and_post_runs_masked_release_before_posting_alt_up() {
 }
 
 #[test]
-fn alt_up_falls_back_to_hardware_release_and_immediate_post_when_blocked_or_unavailable() {
-    let post = PostMsg { hwnd: 0x5678, msg: super::ALT_UP, wp: 0, lp: 0 };
-    let (tx, rx) = std::sync::mpsc::sync_channel(1);
-
-    // SENDINPUT_BLOCKED == true: do not swallow real Alt-up, post ALT_UP immediately, enqueue nothing.
-    let mut posted = Vec::new();
-    assert!(!dispatch_alt_up(Some(&tx), true, VK_LMENU, post, |p| posted.push(p)));
-    assert_eq!(posted, [post]);
-    assert!(rx.try_recv().is_err());
-
-    // Uninitialized worker: do not swallow real Alt-up, post ALT_UP immediately.
-    posted.clear();
-    assert!(!dispatch_alt_up(None, false, VK_LMENU, post, |p| posted.push(p)));
-    assert_eq!(posted, [post]);
-
-    // Normal unblocked worker: swallow real Alt-up, defer ALT_UP to kb-synth after masked_release.
-    posted.clear();
-    assert!(dispatch_alt_up(Some(&tx), false, VK_RMENU, post, |p| posted.push(p)));
-    assert!(posted.is_empty());
-    // Full channel: do not block or swallow; post ALT_UP immediately.
-    assert!(!dispatch_alt_up(Some(&tx), false, VK_LMENU, post, |p| posted.push(p)));
-    assert_eq!(posted, [post]);
-    assert_eq!(rx.recv().unwrap(), SynthKey::ReleaseAndPost { vk: VK_RMENU, extended: true, post });
-
-    // Disconnected worker: do not swallow real Alt-up, post ALT_UP immediately.
-    drop(rx);
-    posted.clear();
-    assert!(!dispatch_alt_up(Some(&tx), false, VK_LMENU, post, |p| posted.push(p)));
-    assert_eq!(posted, [post]);
+fn physical_alt_release_passes_through_with_and_without_the_switcher() {
+    use super::*;
+    let _guard = super::hook::HOOK_GLOBALS.lock().unwrap_or_else(|e| e.into_inner());
+    let key = |vk: u16, msg, flags| {
+        let k = KBDLLHOOKSTRUCT { vkCode: vk.into(), flags, ..Default::default() };
+        unsafe { kb_hook(0, msg as _, &k as *const _ as LPARAM) }
+    };
+    let blocked = SENDINPUT_BLOCKED.load(Relaxed);
+    for (down, up) in [(VK_LMENU, VK_LMENU), (VK_RMENU, VK_RMENU), (VK_LMENU, VK_MENU)] {
+        for (switching, block) in [(false, false), (true, false), (true, true)] {
+            SENDINPUT_BLOCKED.store(block, Relaxed);
+            assert_eq!(key(down, WM_SYSKEYDOWN, 0), 0);
+            SWITCHING.store(switching, Relaxed);
+            assert_eq!(key(up, WM_SYSKEYUP, LLKHF_UP | LLKHF_ALTDOWN), 0);
+            assert_eq!(ALT_DOWN.load(Relaxed), 0);
+            assert!(!SWITCHING.load(Relaxed));
+        }
+    }
+    SENDINPUT_BLOCKED.store(blocked, Relaxed);
 }
 
 #[test]
