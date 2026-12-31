@@ -244,7 +244,7 @@ unsafe fn on_ocr_ready(hw: HWND, token: u64) {
     let Some(outcome) = text::take_overlay(token) else { return };
     let (changed, report) = ST.with_borrow_mut(|slot| {
         let Some(s) = slot.as_mut() else { return (false, None) };
-        let was_loading = s.ocr.as_ref().is_some_and(|o| o.loading);
+        let was_loading = s.ocr.as_ref().is_some_and(ocr_ui::OcrState::is_loading);
         let report = ocr_view::apply_outcome(&mut s.ocr, outcome);
         (was_loading, report)
     });

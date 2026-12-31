@@ -233,7 +233,7 @@ pub(super) unsafe fn handle_sel_action(hw: HWND, act: SelAction) {
                 text_tool::commit(s);
                 let px = unsafe { selection_pixels(s) }?;
                 s.tool = None; s.tool_anim = None; s.close_upload();
-                s.ocr = Some(ocr_ui::OcrState { loading: true, ..Default::default() });
+                s.ocr = Some(ocr_ui::OcrState::loading());
                 Some(px)
             });
             if let Some((px, w, h)) = pixels {
