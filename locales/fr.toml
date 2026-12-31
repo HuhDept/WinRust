@@ -549,3 +549,7 @@
 "oxid_settings.choose_a_custom_font_in" = "Choisissez une police personnalisée dans les Paramètres WinRust (Personnalisation → Apparence)."
 "oxid_settings.selected_in_winrust_settings" = "Sélectionnée dans les Paramètres WinRust"
 "oxid_settings.inter_is_the_open_font" = "Inter est la police libre la plus proche de celle de macOS."
+"oxid_settings.dock_size" = "Taille du dock"
+"oxid_settings.icon_size" = "Taille des icônes"
+"oxid_settings.the_clock_and_the_status" = "L'horloge et les icônes d'état suivent la taille du dock. Chaque icône garde une marge en haut et en bas."
+"oxid_settings.roundness" = "Arrondi"
