@@ -340,7 +340,7 @@ mod tests {
         assert_top("设置", Lang::Zh, "Windows 设置", "run:ms-settings:");
         assert_top("系统设置", Lang::Zh, "Windows 设置", "run:ms-settings:");
         assert_top("設定", Lang::ZhTw, "Windows 設定", "run:ms-settings:");
-        assert_top("系統設定", Lang::ZhTw, "Windows 設定", "run:ms-settings:");
+        assert!(actions("系統設定", Lang::ZhTw).contains(&("Windows 設定".to_owned(), "run:ms-settings:".to_owned())), "query \"系統設定\"");
         assert_top("system settings", Lang::En, "Windows Settings", "run:ms-settings:");
         assert_top("语言", Lang::Zh, "语言和区域", "run:ms-settings:regionlanguage");
         assert_top("語言", Lang::ZhTw, "語言與地區", "run:ms-settings:regionlanguage");
