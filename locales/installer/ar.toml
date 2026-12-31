@@ -361,3 +361,4 @@
 "installer.updating_2" = "جارٍ التحديث: {label}  ({} / {total})"
 "installer.demo_complete_nothing_changed_on_disk" = "اكتمل العرض التجريبي ({version}) — لم يتغير شيء على القرص"
 "installer.update_complete" = "اكتمل التحديث"
+"installer.already_replaced_by_another_program_left" = "استُبدل بالفعل ببرنامج آخر، فتُرك كما هو"

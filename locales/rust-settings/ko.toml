@@ -1163,3 +1163,4 @@
 "rust_settings.updates_installed" = "업데이트가 설치되었습니다"
 "rust_settings.downloading_and_installing_updates" = "업데이트 다운로드 및 설치 중…"
 "rust_settings.could_not_install" = "설치할 수 없습니다: {}"
+"rust_settings.of_used" = "{} 사용 중(전체 {})"

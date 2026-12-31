@@ -515,3 +515,8 @@
 "rust_explorer.broken_local_header" = "broken local header"
 "rust_explorer.compression_method_is_not_supported" = "compression method {m} is not supported"
 "rust_explorer.the_data_is_damaged_checksum_or_size_dif" = "the data is damaged (checksum or size differs)"
+"rust_explorer.date_created" = "Date created"
+"rust_explorer.length" = "Length"
+"rust_explorer.of_files_2" = "{} of {} files"
+"rust_explorer.parent_folders" = "Parent folders"
+"rust_explorer.verifying_the_copy_before_removing_the_o" = "Verifying the copy before removing the original"

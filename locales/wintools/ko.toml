@@ -288,3 +288,4 @@
 "wintools.account" = "계정"
 "wintools.rights_read_full_or_remove_r_f" = "권한: 읽기, 모든 권한 또는 제거(r / f / -)"
 "wintools.change_what_may_do_with_this_key" = "이 키에 대한 ‘{user}’의 사용 권한을 변경하시겠습니까?\n{path}"
+"wintools.this_file_cannot_be_played_missing_codec" = "이 파일을 재생할 수 없습니다. 코덱이 없을 수 있습니다."

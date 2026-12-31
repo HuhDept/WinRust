@@ -1108,3 +1108,4 @@
 "rust_settings.the_update_s_own_installer_failed" = "فشل برنامج التثبيت الخاص بالتحديث"
 "rust_settings.no_internet_connection" = "لا يوجد اتصال بالإنترنت"
 "rust_settings.windows_gave_no_reason" = "لم يذكر Windows السبب"
+"rust_settings.of_used" = "{} من {} مستخدم"

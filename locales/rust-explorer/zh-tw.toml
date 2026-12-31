@@ -515,3 +515,8 @@
 "rust_explorer.broken_local_header" = "本機檔頭已損毀"
 "rust_explorer.compression_method_is_not_supported" = "不支援壓縮方法 {m}"
 "rust_explorer.the_data_is_damaged_checksum_or_size_dif" = "資料已損毀（總和檢查碼或大小不符）"
+"rust_explorer.date_created" = "建立日期"
+"rust_explorer.length" = "長度"
+"rust_explorer.of_files_2" = "第 {} 個檔案，共 {} 個"
+"rust_explorer.parent_folders" = "上層資料夾"
+"rust_explorer.verifying_the_copy_before_removing_the_o" = "刪除原始檔前正在驗證複本"
