@@ -49,6 +49,28 @@ fn fmt_hex6(c: u32) -> String {
     format!("{:02X}{:02X}{:02X}", c & 255, (c >> 8) & 255, (c >> 16) & 255)
 }
 
+/// The eight custom colours as one value: `RRGGBB` per slot, `-` for a slot the user left to the
+/// style (in the order of `palette::COLOR_NAMES`).
+fn parse_custom_colors(v: &str) -> Option<[u32; 8]> {
+    let mut out = [u32::MAX; 8];
+    let mut n = 0;
+    for part in v.split(',') {
+        let part = part.trim();
+        if part == "-" {
+            n += 1;
+            continue;
+        }
+        if n >= out.len() { return None; }
+        out[n] = parse_hex6(part)?;
+        n += 1;
+    }
+    (n == out.len() && out.iter().any(|&c| c != u32::MAX)).then_some(out)
+}
+
+fn custom_colors_text(c: &[u32; 8]) -> String {
+    c.iter().map(|&v| if v == u32::MAX { "-".to_string() } else { fmt_hex6(v) }).collect::<Vec<_>>().join(",")
+}
+
 fn parse_backdrop(v: &str) -> Option<BackdropKind> {
     match v {
         "none" => Some(BackdropKind::None),
@@ -102,6 +124,7 @@ pub fn parse_overrides(text: &str) -> UserOverrides {
             "on_accent" => o.on_accent = match v { "auto" => Some(OnAccentMode::Auto), "white" => Some(OnAccentMode::AlwaysWhite), "bg" => Some(OnAccentMode::AlwaysBg), _ => o.on_accent },
             "card_anchor" => o.card_anchor = match v { "white" => Some(CardAnchor::PureWhite), "mix" => Some(CardAnchor::MixBgText), _ => o.card_anchor },
             "derive_shades_on_custom" => o.derive_shades_on_custom = parse_bool(v).or(o.derive_shades_on_custom),
+            "custom_colors" => o.custom_colors = parse_custom_colors(v).or(o.custom_colors),
             "bar_surface" => o.bar_surface = match v { "frosted" => Some(BarSurfaceKind::Frosted), "solid" => Some(BarSurfaceKind::Solid), "win98" => Some(BarSurfaceKind::Win98Bevel), "win7_aero" => Some(BarSurfaceKind::Win7Aero), "win7_dark" => Some(BarSurfaceKind::Win7Dark), "liquid_glass" => Some(BarSurfaceKind::LiquidGlass), "caelestia" => Some(BarSurfaceKind::CaelestiaBar), _ => o.bar_surface },
             "window_chrome" => o.window_chrome = match v { "modern" => Some(ChromeKind::Modern), "win98" => Some(ChromeKind::Win98Bevel), "win7" => Some(ChromeKind::Win7Gloss), "glass" => Some(ChromeKind::Glass), _ => o.window_chrome },
             "backdrop" => o.backdrop = parse_backdrop(v).or(o.backdrop),
@@ -150,6 +173,9 @@ pub fn serialize_overrides(o: &UserOverrides) -> String {
     if let Some(v) = o.on_accent { kv(&mut s, "on_accent", match v { OnAccentMode::Auto => "auto", OnAccentMode::AlwaysWhite => "white", OnAccentMode::AlwaysBg => "bg" }); }
     if let Some(v) = o.card_anchor { kv(&mut s, "card_anchor", match v { CardAnchor::PureWhite => "white", CardAnchor::MixBgText => "mix" }); }
     kb(&mut s, "derive_shades_on_custom", o.derive_shades_on_custom);
+    if let Some(c) = &o.custom_colors {
+        if c.iter().any(|&v| v != u32::MAX) { kv(&mut s, "custom_colors", &custom_colors_text(c)); }
+    }
     if let Some(v) = o.bar_surface { kv(&mut s, "bar_surface", match v { BarSurfaceKind::Frosted => "frosted", BarSurfaceKind::Solid => "solid", BarSurfaceKind::Win98Bevel => "win98", BarSurfaceKind::Win7Aero => "win7_aero", BarSurfaceKind::Win7Dark => "win7_dark", BarSurfaceKind::LiquidGlass => "liquid_glass", BarSurfaceKind::CaelestiaBar => "caelestia" }); }
     if let Some(v) = o.window_chrome { kv(&mut s, "window_chrome", match v { ChromeKind::Modern => "modern", ChromeKind::Win98Bevel => "win98", ChromeKind::Win7Gloss => "win7", ChromeKind::Glass => "glass" }); }
     if let Some(v) = o.backdrop {
@@ -210,7 +236,13 @@ mod tests {
             keep_overrides_on_preset_switch: true,
             light: Some(true),
             palette_source: Some(PaletteSource::WallpaperDynamic),
-            custom_colors: None,
+            custom_colors: Some({
+                let mut c = [u32::MAX; 8];
+                c[0] = rgb(16, 32, 48);
+                c[4] = rgb(250, 128, 0);
+                c[7] = rgb(1, 2, 3);
+                c
+            }),
             on_accent: Some(OnAccentMode::AlwaysBg),
             card_anchor: Some(CardAnchor::PureWhite),
             derive_shades_on_custom: Some(false),
@@ -250,5 +282,19 @@ mod tests {
         let with_noise = format!("\u{FEFF}# comment\n\nfuture_key=xyz\nbar_opacity=150\n{text}unknown=1\n");
         assert_eq!(parse_overrides(&text), full);
         assert_eq!(parse_overrides(&with_noise), full);
+    }
+
+    #[test]
+    fn custom_colors_need_all_eight_slots_and_at_least_one_colour() {
+        let mut c = [u32::MAX; 8];
+        c[1] = rgb(1, 2, 3);
+        let text = serialize_overrides(&UserOverrides { custom_colors: Some(c), ..Default::default() });
+        assert_eq!(text, "custom_colors=-,010203,-,-,-,-,-,-\n");
+        assert_eq!(parse_overrides(&text).custom_colors, Some(c));
+        // nothing set: the key is left out, and a line of slots alone reads back as nothing
+        assert_eq!(serialize_overrides(&UserOverrides { custom_colors: Some([u32::MAX; 8]), ..Default::default() }), "");
+        for bad in ["custom_colors=-,-,-", "custom_colors=-,-,-,-,-,-,-,-", "custom_colors=1,2,3,4,5,6,7,8", "custom_colors=GGGGGG,-,-,-,-,-,-,-"] {
+            assert_eq!(parse_overrides(bad).custom_colors, None, "{bad}");
+        }
     }
 }
