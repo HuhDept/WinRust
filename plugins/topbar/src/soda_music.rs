@@ -13,8 +13,18 @@ struct Placed {
     y: i32,
 }
 
+// A player that stays at its own dock after we moved it.
+#[derive(Clone, Copy)]
+struct Stays {
+    window: HWND,
+    pid: u32,
+}
+
 thread_local! {
     static PLACED: Cell<Option<Placed>> = const { Cell::new(None) };
+    // Soda Music re-docks its player to the right corner on a 500 ms poll. Moving it before Search every tick
+    // made it jump back and forth; once it has done so, keep it there and reserve its corner instead.
+    static STAYS: Cell<Option<Stays>> = const { Cell::new(None) };
     static SLOT: Cell<(i32, i32)> = const { Cell::new((0, 0)) }; // bar width, reserved pixels
 }
 
@@ -97,6 +107,7 @@ pub(super) unsafe fn release() {
     if let Some(p) = PLACED.take() {
         if p.current().is_some() { move_x(p.window, p.home, p.y); }
     }
+    STAYS.set(None);
 }
 
 // Reuse the original right-hand position for the fallback, never the position we moved it to.
@@ -118,12 +129,33 @@ unsafe fn position(bar: RECT, window: HWND, r: RECT, home: i32) -> i32 {
     space
 }
 
+// The player left the spot we moved it to and sits over the right corner again: the app re-docked it itself.
+// It has to stay there, so reserve the corner for the tray inset instead of moving it back.
+unsafe fn reverted(bar: RECT, p: Placed) -> Option<i32> {
+    if tray::window_pid(p.window) != p.pid { return None; }
+    let r = player_rect(p.window)?;
+    let space = reservation(bar, r);
+    (space > 0 && visible(p.window)).then_some(space)
+}
+
 unsafe fn place_player(bar: RECT) -> i32 {
     if let Some(p) = PLACED.get() {
         if let Some(r) = p.current() {
             return position(bar, p.window, r, p.home);
         }
         PLACED.set(None);
+        if let Some(space) = reverted(bar, p) {
+            STAYS.set(Some(Stays { window: p.window, pid: p.pid }));
+            return space;
+        }
+    }
+    if let Some(f) = STAYS.get() {
+        if tray::window_pid(f.window) == f.pid
+            && let Some(r) = player_rect(f.window)
+        {
+            return if visible(f.window) { reservation(bar, r) } else { 0 };
+        }
+        STAYS.set(None);
     }
     let Some((window, r)) = find_player(bar) else { return 0 };
     position(bar, window, r, r.left)
@@ -210,6 +242,41 @@ mod tests {
             assert!(move_x(h, moved.left - 50, moved.top));
             release();
             assert_eq!(player_rect(h).unwrap().left, moved.left - 50);
+            EXE_CACHE.with_borrow_mut(|c| c.remove(&(h as usize)));
+            DestroyWindow(h);
+        }
+    }
+
+    #[test]
+    fn player_that_re_docks_keeps_its_corner_and_insets_the_tray() {
+        if vert() || at_top() || dock() { return; }
+        unsafe {
+            let flags = WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE;
+            let h = CreateWindowExW(flags, wide("STATIC").as_ptr(), null(), WS_POPUP | WS_VISIBLE,
+                -20400, -20044, 388, 64, null_mut(), null_mut(), GetModuleHandleW(null()), null());
+            assert!(!h.is_null());
+            EXE_CACHE.with_borrow_mut(|c| c.insert(h as usize, (tray::window_pid(h), r"c:\test\sodamusic.exe".into())));
+            let bar = RECT { left: -21920, top: -20048, right: -20000, bottom: -20000 };
+            let home = player_rect(h).unwrap();
+            let before = layout(1920);
+            assert_eq!(position(bar, h, home, home.left), 0);
+            assert_ne!(player_rect(h).unwrap().left, home.left);
+            // The app's own 500 ms poll re-docks its player to the corner.
+            assert!(move_x(h, home.left, home.top));
+            assert_eq!(place_player(bar), 400);
+            assert_eq!(player_rect(h).unwrap().left, home.left);
+            assert_eq!(place_player(bar), 400); // stays put: no tug of war
+            assert_eq!(player_rect(h).unwrap().left, home.left);
+            SLOT.set((1920, 400));
+            assert_eq!(layout(1920).clock.1, before.clock.1 - 400);
+            assert_eq!(layout(1920).sys.0, before.sys.0 - 400);
+            SLOT.set((1920, 0));
+            ShowWindow(h, SW_HIDE);
+            assert_eq!(place_player(bar), 0); // hidden: nothing to reserve
+            ShowWindow(h, SW_SHOWNOACTIVATE);
+            assert_eq!(place_player(bar), 400); // back at the corner without another move
+            assert_eq!(player_rect(h).unwrap().left, home.left);
+            release();
             EXE_CACHE.with_borrow_mut(|c| c.remove(&(h as usize)));
             DestroyWindow(h);
         }
