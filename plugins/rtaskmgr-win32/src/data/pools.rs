@@ -17,6 +17,8 @@ pub struct PoolState {
     pub rd: f64,
     pub wr: f64,
     pub ms: f32,
+    pub queue_len: f32,
+    pub split_io: f32,
     pub s_active: VecDeque<f32>,
     pub s_rd: VecDeque<f32>, // MB/s
     pub s_wr: VecDeque<f32>, // MB/s
@@ -43,12 +45,16 @@ pub struct PoolTick {
     pub rd: f64,
     pub wr: f64,
     pub ms: f32,
+    pub queue_len: f32,
+    pub split_io: f32,
 }
 
 /// Aggregates a pool's per-tick metrics from its already-collected member PDH `DiskSample`s (zero extra I/O):
 /// - `active`: max of member active percentages (busiest member)
 /// - `rd`, `wr`: sum of member read/write bytes/sec
 /// - `ms`: throughput-weighted average response time across active members (max when throughput is 0)
+/// - `queue_len`: max of member average queue lengths
+/// - `split_io`: sum of member split I/O per second
 pub fn aggregate_pool_sample(members: &[u32], samples: &[DiskSample]) -> PoolTick {
     let mut out = PoolTick::default();
     let (mut weight_sum, mut weighted_ms, mut max_ms) = (0.0f64, 0.0f64, 0.0f32);
@@ -57,6 +63,8 @@ pub fn aggregate_pool_sample(members: &[u32], samples: &[DiskSample]) -> PoolTic
         out.active = out.active.max(ds.active);
         out.rd += ds.rd;
         out.wr += ds.wr;
+        out.queue_len = out.queue_len.max(ds.queue_len);
+        out.split_io += ds.split_io;
         let w = ds.rd + ds.wr;
         if w > 0.0 {
             weight_sum += w;
@@ -95,7 +103,7 @@ pub(super) fn reconcile_pools(existing: &mut Vec<PoolState>, topo: &[PoolTopolog
 pub(super) fn update_pools(pools: &mut [PoolState], samples: &[DiskSample]) {
     for p in pools {
         let t = aggregate_pool_sample(&p.members, samples);
-        (p.active, p.rd, p.wr, p.ms) = (t.active, t.rd, t.wr, t.ms);
+        (p.active, p.rd, p.wr, p.ms, p.queue_len, p.split_io) = (t.active, t.rd, t.wr, t.ms, t.queue_len, t.split_io);
         push(&mut p.s_active, t.active);
         push(&mut p.s_rd, (t.rd / 1_048_576.0) as f32);
         push(&mut p.s_wr, (t.wr / 1_048_576.0) as f32);
@@ -106,21 +114,23 @@ pub(super) fn update_pools(pools: &mut [PoolState], samples: &[DiskSample]) {
 mod tests {
     use super::*;
 
-    fn sample(number: u32, active: f32, rd: f64, wr: f64, ms: f32) -> DiskSample {
-        DiskSample { number, letters: String::new(), active, rd, wr, ms }
+    fn sample(number: u32, active: f32, rd: f64, wr: f64, ms: f32, queue_len: f32, split_io: f32) -> DiskSample {
+        DiskSample { number, letters: String::new(), active, rd, wr, ms, queue_len, split_io }
     }
 
     #[test]
     fn pool_aggregation_uses_max_active_sum_throughput_and_weighted_latency() {
         let samples = vec![
-            sample(0, 20.0, 100.0, 0.0, 2.0),
-            sample(1, 85.0, 300.0, 0.0, 10.0),
-            sample(2, 99.0, 999.0, 999.0, 50.0), // non-member disk ignored
+            sample(0, 20.0, 100.0, 0.0, 2.0, 0.4, 1.5),
+            sample(1, 85.0, 300.0, 0.0, 10.0, 2.75, 4.0),
+            sample(2, 99.0, 999.0, 999.0, 50.0, 9.0, 99.0), // non-member disk ignored
         ];
         let agg = aggregate_pool_sample(&[0, 1], &samples);
         assert_eq!(agg.active, 85.0);
         assert_eq!(agg.rd, 400.0);
         assert_eq!(agg.wr, 0.0);
+        assert_eq!(agg.queue_len, 2.75);
+        assert_eq!(agg.split_io, 5.5);
         // (100*2 + 300*10) / 400 = 8.0 ms
         assert!((agg.ms - 8.0).abs() < 1e-4, "ms={}", agg.ms);
     }
@@ -128,7 +138,7 @@ mod tests {
     #[test]
     fn pool_aggregation_handles_empty_missing_and_zero_throughput_members() {
         assert_eq!(aggregate_pool_sample(&[], &[]), PoolTick::default());
-        let samples = vec![sample(0, 15.0, 0.0, 0.0, 4.5)];
+        let samples = vec![sample(0, 15.0, 0.0, 0.0, 4.5, 0.3, 0.5)];
         // Missing member 9 is ignored; zero-throughput member falls back to max latency.
         let agg = aggregate_pool_sample(&[0, 9], &samples);
         assert_eq!(agg.active, 15.0);

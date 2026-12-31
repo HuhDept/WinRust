@@ -108,6 +108,7 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
     GetClientRect(hw, &mut cr);
     if cr.right <= 0 || cr.bottom <= 0 { EndPaint(hw, &ps); return; }
     BUSY.set(false);
+    if k == Kind::Start { icons_new_paint(); }
     // Keep the many antialiased GDI+ writes in a CPU-accessible DIB.
     let glass = fly_glass(k);
     let needs_dib = matches!(k, Kind::Start | Kind::Menu | Kind::Quick | Kind::Volume | Kind::Mixer | Kind::Brightness) || glass;
@@ -215,7 +216,7 @@ pub(super) unsafe fn menu_heads(dc: HDC, f_small: HFONT, line: u32) {
     });
 }
 
-/// What the nine tiles show now: the Wi-Fi signal (-1: not connected), which are switched on, and of each its icon,
+/// What the tiles show now: the Wi-Fi signal (-1: not connected), which are switched on, and of each its icon,
 /// name and state line.
 unsafe fn tile_faces() -> (i32, [bool; TILES as usize], [(&'static str, String, String); TILES as usize]) {
     let (q, won) = (WIFI.get(), wifi_on());
@@ -238,7 +239,8 @@ unsafe fn tile_faces() -> (i32, [bool; TILES as usize], [(&'static str, String, 
         let connected: Vec<String> = BT_DEVS.with_borrow(|d| d.iter().filter(|x| x.connected).map(|x| x.name.clone()).collect());
         if bt == Some(true) && !connected.is_empty() { connected.join(", ") } else { onoff(bt) }
     };
-    let states = [won, bt == Some(true), air == Some(true), acc, eco, false, hot == Some(true), night == Some(true), false, vpn == Some(true), !light[0], crate::quiet::on()];
+    let rotation_lock = crate::quick::rotation_lock();
+    let states = [won, bt == Some(true), air == Some(true), acc, eco, false, hot == Some(true), night == Some(true), false, vpn == Some(true), !light[0], crate::quiet::on(), rotation_lock];
     let vpn_sub = if crate::quick::vpn_connecting() { t!("Подключение…", "Connecting…", ar: "جارٍ الاتصال…", ja: "接続中…", pt: "Conectando…", zh: "正在连接…", es: "Conectando…", de: "Verbindung wird hergestellt…", fr: "Connexion…", tr: "Bağlanıyor…", tw: "正在連線…", uk: "Підключення…", pl: "Łączenie…").to_string() } else { onoff(vpn) };
     let mode = match light {
         [true, true] => t!("Светлый", "Light", ar: "فاتح", zh: "浅色", tw: "淺色", ja: "ライト", pt: "Claro", cs: "Světlý", es: "Claro", de: "Hell", fr: "Clair", tr: "Açık", ko: "라이트", uk: "Світлий", pl: "Jasny"),
@@ -258,6 +260,7 @@ unsafe fn tile_faces() -> (i32, [bool; TILES as usize], [(&'static str, String, 
         ("\u{E705}", "VPN".to_string(), vpn_sub),
         ("\u{E793}", t!("Режим Windows", "Windows mode", ar: "وضع Windows", zh: "深浅色模式", tw: "深淺色模式", ja: "Windows のモード", pt: "Modo do Windows", cs: "Režim Windows", es: "Modo de Windows", de: "Windows-Modus", fr: "Mode Windows", tr: "Windows modu", ko: "Windows 모드", uk: "Режим Windows", pl: "Tryb Windows").to_string(), mode.to_string()),
         ("\u{E7ED}", t!("Не беспокоить", "Do not disturb", ar: "عدم الإزعاج", ja: "応答不可", pt: "Não incomodar", zh: "勿扰", cs: "Nerušit", es: "No molestar", de: "Nicht stören", fr: "Ne pas déranger", tr: "Rahatsız etmeyin", tw: "勿擾模式", ko: "방해 금지", uk: "Не турбувати", pl: "Nie przeszkadzać").to_string(), onoff(Some(crate::quiet::on()))),
+        ("\u{E755}", t!("Блокировка поворота", "Rotation lock", ar: "قفل التدوير", ja: "回転ロック", pt: "Bloqueio de rotação", zh: "旋转锁定", cs: "Uzamčení otáčení", es: "Bloqueo de rotación", de: "Drehsperre", fr: "Verrouillage de la rotation", tr: "Döndürme kilidi", tw: "旋轉鎖定", ko: "회전 잠금", uk: "Блокування повороту", pl: "Blokada obrotu").to_string(), onoff(Some(rotation_lock))),
     ];
     (q, states, tiles)
 }

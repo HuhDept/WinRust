@@ -17,7 +17,7 @@ enum DeleteOutcome {
     Cancelled,
     Failed(i32),
 }
-use winrust_common::{t, tf};
+use winrust_common::{tr, trf};
 
 pub(super) fn double_null(path: &Path) -> Option<Vec<u16>> {
     if !path.is_absolute() {
@@ -39,37 +39,9 @@ pub(super) fn double_null(path: &Path) -> Option<Vec<u16>> {
 pub(super) fn confirm_text(path: &Path) -> String {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     if is_video(path) {
-        tf!(
-            "Вы уверены, что хотите удалить это видео?\n\n{name}",
-            "Are you sure you want to delete this video?\n\n{name}",
-            ar: "هل أنت متأكد من أنك تريد حذف هذا الفيديو؟\n\n{name}",
-            ja: "この動画を削除してもよろしいですか？\n\n{name}",
-            pt: "Tem certeza de que deseja excluir este vídeo?\n\n{name}",
-            zh: "确定要删除此视频吗？\n\n{name}",
-            es: "¿Seguro que quieres eliminar este vídeo?\n\n{name}",
-            de: "Möchten Sie dieses Video wirklich löschen?\n\n{name}",
-            fr: "Voulez-vous vraiment supprimer cette vidéo ?\n\n{name}",
-            tr: "Bu videoyu silmek istediğinizden emin misiniz?\n\n{name}",
-            tw: "確定要刪除此影片嗎？\n\n{name}",
-            uk: "Ви впевнені, що хочете видалити це відео?\n\n{name}",
-            pl: "Czy na pewno chcesz usunąć ten film?\n\n{name}"
-        )
+        trf!("wintools.are_you_sure_you_want_to_delete_this_vid", name = name)
     } else {
-        tf!(
-            "Вы уверены, что хотите удалить этот файл?\n\n{name}",
-            "Are you sure you want to delete this file?\n\n{name}",
-            ar: "هل أنت متأكد من أنك تريد حذف هذا الملف؟\n\n{name}",
-            ja: "このファイルを削除してもよろしいですか？\n\n{name}",
-            pt: "Tem certeza de que deseja excluir este arquivo?\n\n{name}",
-            zh: "确定要删除此文件吗？\n\n{name}",
-            es: "¿Seguro que quieres eliminar este archivo?\n\n{name}",
-            de: "Möchten Sie diese Datei wirklich löschen?\n\n{name}",
-            fr: "Voulez-vous vraiment supprimer ce fichier ?\n\n{name}",
-            tr: "Bu dosyayı silmek istediğinizden emin misiniz?\n\n{name}",
-            tw: "確定要刪除此檔案嗎？\n\n{name}",
-            uk: "Ви впевнені, що хочете видалити цей файл?\n\n{name}",
-            pl: "Czy na pewno chcesz usunąć ten plik?\n\n{name}"
-        )
+        trf!("wintools.are_you_sure_you_want_to_delete_this_fil", name = name)
     }
 }
 
@@ -96,7 +68,7 @@ fn reset_empty(h: HWND) {
     if SCREEN_HWND.get() != 0 {
         unsafe { InvalidateRect(SCREEN_HWND.get() as HWND, std::ptr::null(), 0) };
     }
-    set_text(h, t!("Плеер", "Player", ar: "المشغّل", ja: "プレーヤー", pt: "Reprodutor", zh: "播放器", es: "Reproductor", de: "Player", fr: "Lecteur", tr: "Oynatıcı", tw: "媒體播放器", uk: "Плеєр", pl: "Odtwarzacz"));
+    set_text(h, tr!("wintools.player"));
     layout(h);
 }
 
@@ -152,44 +124,14 @@ pub(super) fn delete_current(h: HWND) {
     let path = match confirmed_target(|p| confirm(h, &confirm_text(p))) {
         Ok(Some(track)) => track.path,
         Ok(None) => return,
-        Err(()) => return info(h, t!(
-            "Не удалось проверить исходный файл. Ничего не удалено.",
-            "Could not verify the original file. Nothing was deleted.",
-            ar: "تعذّر التحقق من الملف الأصلي. لم يُحذف شيء.",
-            ja: "元のファイルを確認できませんでした。何も削除されていません。",
-            pt: "Não foi possível verificar o ficheiro original. Nada foi eliminado.",
-            zh: "无法验证原始文件。未删除任何内容。",
-            cs: "Původní soubor nelze ověřit. Nic nebylo odstraněno.",
-            ko: "원본 파일을 확인할 수 없습니다. 아무것도 삭제되지 않았습니다.",
-            es: "No se pudo verificar el archivo original. No se eliminó nada.",
-            de: "Die ursprüngliche Datei konnte nicht überprüft werden. Es wurde nichts gelöscht.",
-            fr: "Impossible de vérifier le fichier d’origine. Rien n’a été supprimé.",
-            tr: "Özgün dosya doğrulanamadı. Hiçbir şey silinmedi.",
-            tw: "無法驗證原始檔案。未刪除任何內容。",
-            uk: "Не вдалося перевірити початковий файл. Нічого не видалено.",
-            pl: "Nie można zweryfikować oryginalnego pliku. Nic nie usunięto."
-        )),
+        Err(()) => return info(h, tr!("wintools.could_not_verify_the_original_file_nothi")),
     };
     let cur = CURRENT.get();
     match move_to_recycle_bin(h, &path) {
         DeleteOutcome::Deleted => remove_and_advance(h, cur, &path),
         outcome => {
             if let DeleteOutcome::Failed(rc) = outcome {
-                let msg = tf!(
-                    "Не удалось переместить файл в корзину (код {rc})",
-                    "Could not move file to the Recycle Bin (code {rc})",
-                    ar: "تعذّر نقل الملف إلى سلة المحذوفات (الرمز {rc})",
-                    ja: "ファイルをごみ箱に移動できませんでした (コード {rc})",
-                    pt: "Não foi possível mover o arquivo para a Lixeira (código {rc})",
-                    zh: "无法将文件移至回收站（错误代码 {rc}）",
-                    es: "No se pudo mover el archivo a la Papelera de reciclaje (código {rc})",
-                    de: "Die Datei konnte nicht in den Papierkorb verschoben werden (Code {rc})",
-                    fr: "Impossible de déplacer le fichier vers la Corbeille (code {rc})",
-                    tr: "Dosya Geri Dönüşüm Kutusuna taşınamadı (kod {rc})",
-                    tw: "無法將檔案移至資源回收筒（代碼 {rc}）",
-                    uk: "Не вдалося перемістити файл до кошика (код {rc})",
-                    pl: "Nie udało się przenieść pliku do Kosza (kod {rc})"
-                );
+                let msg = trf!("wintools.could_not_move_file_to_the_recycle_bin_c", rc = rc);
                 info(h, &msg);
             }
             if !path.exists() {

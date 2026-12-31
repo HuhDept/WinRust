@@ -27,6 +27,16 @@ const CACHE_MAX: usize = 512;
 /// True when a manifest's `requestedExecutionLevel` asks for `uiAccess="true"`. Decodes UTF-8 and UTF-16 (BOM) XML;
 /// comments, text and other elements are ignored.
 pub fn manifest_wants_ui_access(manifest: &[u8]) -> bool {
+    execution_level_is(manifest, b"uiaccess", "true")
+}
+
+/// True when a manifest's `requestedExecutionLevel` is `highestAvailable` (mmc.exe, regedit.exe): the shell raises such a
+/// program for an administrator, while CreateProcessW starts it with the caller's rights.
+pub fn manifest_wants_highest(manifest: &[u8]) -> bool {
+    execution_level_is(manifest, b"level", "highestAvailable")
+}
+
+fn execution_level_is(manifest: &[u8], attr: &[u8], value: &str) -> bool {
     use quick_xml::{Reader, events::Event};
     let text = match manifest {
         [0xFF, 0xFE, rest @ ..] => {
@@ -45,8 +55,8 @@ pub fn manifest_wants_ui_access(manifest: &[u8]) -> bool {
             Ok(Event::Start(tag)) | Ok(Event::Empty(tag)) => {
                 if tag.local_name().as_ref().eq_ignore_ascii_case(b"requestedExecutionLevel")
                     && tag.attributes().flatten().any(|a| {
-                        a.key.local_name().as_ref().eq_ignore_ascii_case(b"uiaccess")
-                            && String::from_utf8_lossy(&a.value).trim().eq_ignore_ascii_case("true")
+                        a.key.local_name().as_ref().eq_ignore_ascii_case(attr)
+                            && String::from_utf8_lossy(&a.value).trim().eq_ignore_ascii_case(value)
                     })
                 {
                     return true;
@@ -72,16 +82,25 @@ pub fn ui_access_exe(exe: &Path) -> bool {
     if let Some(&found) = cache.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
         return found;
     }
-    let found = match embedded_wants_ui_access(exe) {
-        Some(wants) => wants,
-        None => std::fs::read(&manifest).is_ok_and(|m| manifest_wants_ui_access(&m)),
-    };
+    let found = exe_manifest_says(exe, &manifest, manifest_wants_ui_access);
     let mut map = cache.lock().unwrap_or_else(|e| e.into_inner());
     if map.len() >= CACHE_MAX {
         map.clear();
     }
     map.insert(key, found);
     found
+}
+
+/// Whether the executable's manifest asks for `highestAvailable`. Not cached: asked once per start.
+pub fn highest_available_exe(exe: &Path) -> bool {
+    exe_manifest_says(exe, &external_manifest_path(exe), manifest_wants_highest)
+}
+
+fn exe_manifest_says(exe: &Path, external: &Path, says: fn(&[u8]) -> bool) -> bool {
+    match embedded_manifest_says(exe, says) {
+        Some(wants) => wants,
+        None => std::fs::read(external).is_ok_and(|m| says(&m)),
+    }
 }
 
 fn external_manifest_path(exe: &Path) -> PathBuf {
@@ -97,7 +116,7 @@ fn stamp(path: &Path) -> Option<Stamp> {
 }
 
 /// `None` when the exe cannot be loaded or has no embedded manifest resource.
-fn embedded_wants_ui_access(exe: &Path) -> Option<bool> {
+fn embedded_manifest_says(exe: &Path, says: fn(&[u8]) -> bool) -> Option<bool> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Foundation::FreeLibrary;
     use windows_sys::Win32::System::LibraryLoader::{FindResourceW, LoadLibraryExW, LoadResource, LockResource, SizeofResource, LOAD_LIBRARY_AS_DATAFILE};
@@ -110,7 +129,7 @@ fn embedded_wants_ui_access(exe: &Path) -> Option<bool> {
         let wanted = if res.is_null() { None } else {
             let data = LockResource(LoadResource(module, res));
             let size = SizeofResource(module, res) as usize;
-            Some(!data.is_null() && size > 0 && manifest_wants_ui_access(std::slice::from_raw_parts(data as *const u8, size)))
+            Some(!data.is_null() && size > 0 && says(std::slice::from_raw_parts(data as *const u8, size)))
         };
         FreeLibrary(module);
         wanted
@@ -145,6 +164,17 @@ mod tests {
         assert!(!manifest_wants_ui_access(br#"<requestedExecutionLevel level="asInvoker"/><description>uiAccess="true"</description>"#));
         assert!(!manifest_wants_ui_access(br#"<other uiAccess="true"/>"#));
         assert!(!manifest_wants_ui_access(b""));
+    }
+
+    #[test]
+    fn mmc_asks_for_the_highest_available_rights_and_notepad_does_not() {
+        assert!(manifest_wants_highest(b"<requestedExecutionLevel\n\t\tlevel=\"highestAvailable\"\n\t\tuiAccess=\"false\"\n/>"));
+        assert!(!manifest_wants_highest(br#"<requestedExecutionLevel level="asInvoker"/>"#));
+        assert!(!manifest_wants_highest(br#"<requestedExecutionLevel level="requireAdministrator"/>"#));
+        let mmc = Path::new(r"C:\Windows\System32\mmc.exe");
+        let notepad = Path::new(r"C:\Windows\System32\notepad.exe");
+        if mmc.exists() { assert!(highest_available_exe(mmc), "mmc.exe asks for highestAvailable"); }
+        if notepad.exists() { assert!(!highest_available_exe(notepad), "notepad.exe does not"); }
     }
 
     #[test]

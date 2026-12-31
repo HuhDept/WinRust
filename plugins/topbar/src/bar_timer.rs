@@ -86,6 +86,11 @@ pub(crate) fn should_defer_for_slide(sliding: bool, overdue: bool) -> bool {
     sliding && !overdue
 }
 
+/// Low-frequency housekeeping cadence on the 1 s bar timer (every 5 s) so idle ticks avoid redundant disk/registry/window probes.
+pub(crate) fn should_run_housekeeping(tick: u32) -> bool {
+    tick.is_multiple_of(5)
+}
+
 pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
     match wp {
         _ if wp == DIM_TIMER => dim::tick(hwnd),
@@ -209,7 +214,7 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
             }
         }
         _ if wp == LANG_TIMER => {
-            if opt(Opt::NoLang) == 0 || mac_dock() {
+            if opt(Opt::NoLang) == 0 {
                 refresh_lang();
             }
             drop_target::poll(); // a drag held over a button of an elevated bar (no drop target there) brings its window forward
@@ -243,16 +248,20 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
             hide_taskbar_if_shown();
             refresh_windows();
             keep_in_place(hwnd); // content-fit sizing follows opened, closed, or retitled app buttons immediately
+            second::follow_content();
             repaint_if_changed(hwnd, false);
         }
         _ => {
+            let housekeeping = should_run_housekeeping(TICK.get());
             // Settings may have lower integrity than this bar. Reuse the main
-            // bar's one-second tick when its style broadcast cannot reach us.
-            if wp == 1 && BAR.load(Relaxed) == hwnd as isize && i18n::style::atmos::changed() {
+            // bar's periodic tick when its style broadcast cannot reach us.
+            if housekeeping && wp == 1 && BAR.load(Relaxed) == hwnd as isize && i18n::style::atmos::changed() {
                 PostMessageW(hwnd, i18n::style::msg(), 0, 0);
             }
-            poll_style_change(hwnd); // catches direct style.txt / glass.txt edits without broadcast
-            second::follow_hidden(); // a display taken off or put back on the list in rust-settings
+            if housekeeping {
+                poll_style_change(hwnd); // catches direct style.txt / glass.txt edits without broadcast
+                second::follow_hidden(); // a display taken off or put back on the list in rust-settings
+            }
             outside_click::sweep(); // expire a swallowed outside-click whose button-up was lost
             fly::sweep_ghost(); // destroy any closing flyout whose fade timer stalled
             if wp == 1 { taskbar::sweep_taskbar_if_shown(); } else { hide_taskbar_if_shown(); }
@@ -262,8 +271,18 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
                 }
                 bar_step(hwnd);
             }
-            desk_icons::ensure();
-            tray::appbar::prune_dead();
+            if housekeeping {
+                desk_icons::ensure();
+                tray::appbar::prune_dead();
+            }
+            if wp == 1 && !lang::fast_poll_active() {
+                if opt(Opt::NoLang) == 0 || mac_dock() {
+                    refresh_lang();
+                }
+                drop_target::poll();
+                popups::poll_brightness_osd();
+                lang::sync_poll_rate(hwnd);
+            }
             if work_area_drifted() { if may_fix_drift() { fix_work_area_drift(hwnd); } } else { note_work_area_healthy(); }
             if wp == 1 { keep_maximized_clear_of_bar(GetForegroundWindow()); }
             if !fly::any_open() { notify_ui::flush_pending(); }
@@ -282,8 +301,10 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
                 i18n::shortcuts::reload(); // a safety net for a missed broadcast, kept off the hook thread
                 quiet::reload(); // the same
             }
+            follow_moved_windows(hwnd);
             fs_update(hwnd); // style switches (auto-hide, dock) take effect without a window event
             keep_in_place(hwnd);
+            second::follow_content();
             repaint_if_changed(hwnd, true);
         }
     }
@@ -343,5 +364,14 @@ mod tests {
         assert!(!should_defer_for_slide(false, true));
         assert!(should_defer_for_slide(true, false));
         assert!(!should_defer_for_slide(true, true));
+    }
+
+    #[test]
+    fn housekeeping_runs_every_five_ticks() {
+        assert!(should_run_housekeeping(0));
+        assert!(!should_run_housekeeping(1));
+        assert!(!should_run_housekeeping(4));
+        assert!(should_run_housekeeping(5));
+        assert!(should_run_housekeeping(10));
     }
 }

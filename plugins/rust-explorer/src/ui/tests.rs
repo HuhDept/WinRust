@@ -29,7 +29,7 @@ mod nav_tests {
         let _spacing = crate::compact::TESTING.lock().unwrap_or_else(|e| e.into_inner());
         set_dpi(96);
         NAVSCROLL.set(0);
-        let item = |path: &str, glyph: &'static str| NavItem { title: path.into(), path: path.into(), glyph, cap: None, sec: None };
+        let item = |path: &str, glyph: &'static str| NavItem { title: path.into(), path: path.into(), glyph, cap: None, sec: None, depth: 0 };
         NAV.with_borrow_mut(|n| *n = vec![
             item("", ""), // 0: Quick access heading
             item(r"C:\Users\me", "\u{E80F}"), // 1: Home
@@ -63,7 +63,7 @@ mod nav_tests {
 
 #[cfg(test)]
 mod rename_tests {
-    use super::{has_invalid_name_chars, stem_utf16_len};
+    use super::{has_invalid_name_chars, rename_box, stem_utf16_len};
 
     #[test]
     fn selects_stem_for_files_and_full_name_for_dirs_and_dotfiles() {
@@ -74,6 +74,30 @@ mod rename_tests {
         assert_eq!(stem_utf16_len("v0.8.3", true), 6);
         assert_eq!(stem_utf16_len("新建文档.txt", false), 4);
         assert_eq!(stem_utf16_len(r"C:\v1.0\report.pdf", false), 6); // a search hit
+    }
+
+    #[test]
+    fn hidden_extensions_never_reach_the_rename_edit_or_its_commit() {
+        use crate::hide_ext::{ExtMode, force_for_test};
+        use crate::navigate::display_label;
+        let _h = force_for_test(ExtMode::Hide, false);
+        assert_eq!(display_label("report.txt", false, false, false), "report");
+        assert_eq!(display_label(r"C:\d\report.txt", false, true, false), "report");
+        for (row, is_dir, want_text, want_stem) in [
+            ("report.txt", false, "report.txt", 6),
+            (r"C:\Users\me\Documents\report.txt", false, "report.txt", 6),
+            ("照片 😀.txt", false, "照片 😀.txt", 5), // 😀 takes two UTF-16 code units
+            ("photos.2024", true, "photos.2024", 11),
+            (".gitignore", false, ".gitignore", 10),
+            ("Steam.lnk", false, "Steam.lnk", 5),
+        ] {
+            let (text, stem) = rename_box(row, is_dir);
+            assert_eq!((text.as_str(), stem), (want_text, want_stem), "{row:?}");
+            let dot = want_text.rfind('.').filter(|&i| i > 0);
+            let stem_text = if is_dir { want_text } else { dot.map_or(want_text, |i| &want_text[..i]) };
+            let selected: Vec<u16> = text.encode_utf16().take(stem).collect();
+            assert_eq!(selected, stem_text.encode_utf16().collect::<Vec<_>>(), "{row:?}");
+        }
     }
 
     #[test]
@@ -712,7 +736,7 @@ mod heading_tests {
         unsafe {
             init_scale();
             let inst = GetModuleHandleW(ptr::null());
-            let h = CreateWindowExW(0, w("STATIC").as_ptr(), ptr::null(), WS_POPUP, 0, 0, 900, 820, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
+            let h = CreateWindowExW(0, w("STATIC").as_ptr(), ptr::null(), WS_POPUP, 0, 0, 900, 1020, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
             let glist = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | LVS_ICON | LVS_SHAREIMAGELISTS, 0, 0, 820, 760, h, ptr::null_mut(), inst, ptr::null());
             let himl = ImageList_Create(32, 32, ILC_COLOR32, 4, 4);
             SendMessageW(glist, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, himl as isize);
@@ -730,13 +754,23 @@ mod heading_tests {
                 g.state = LVGS_COLLAPSIBLE | if i == 1 || i == 3 { LVGS_COLLAPSED } else { 0 };
                 SendMessageW(glist, LVM_INSERTGROUP, usize::MAX, &g as *const _ as isize);
             }
-            for i in 0..360usize {
+            // Extra content above group 0 leaves room to restore the seed's scroll position
+            // after folding, even when Windows clamps the list's scroll offset.
+            let mut prefix_title = w("Prefix");
+            let mut prefix: LVGROUP = std::mem::zeroed();
+            prefix.cbSize = size_of::<LVGROUP>() as u32;
+            prefix.mask = LVGF_HEADER | LVGF_GROUPID;
+            prefix.pszHeader = prefix_title.as_mut_ptr();
+            prefix.cchHeader = 6;
+            prefix.iGroupId = 6;
+            SendMessageW(glist, LVM_INSERTGROUP, 0, &prefix as *const _ as isize);
+            for i in 0..432usize {
                 let mut text = w(&format!("f{i}"));
                 let mut it: LVITEMW = std::mem::zeroed();
                 it.mask = LVIF_TEXT | LVIF_GROUPID | LVIF_IMAGE;
                 it.iItem = i as i32;
                 it.pszText = text.as_mut_ptr();
-                it.iGroupId = match i { 0..72 => 1, 72..144 => 2, 144..192 => 3, 192..252 => 4, _ => 5 };
+                it.iGroupId = match i { 0..72 => 1, 72..144 => 2, 144..192 => 3, 192..252 => 4, 252..360 => 5, _ => 6 };
                 it.iImage = I_IMAGENONE;
                 SendMessageW(glist, LVM_INSERTITEMW, 0, &it as *const _ as isize);
             }
@@ -749,12 +783,12 @@ mod heading_tests {
             assert_ne!(SendMessageW(glist, LVM_ISITEMVISIBLE, 170, 0), 0, "the seed must be visible");
             assert_ne!(SendMessageW(glist, LVM_ISITEMVISIBLE, 252, 0), 0, "group 4 head must be visible");
             let pitch = SendMessageW(glist, LVM_GETITEMSPACING, 1, 0) & 0xFFFF;
-            let mut st = sample_state(r"C:\Groups", &["f"; 360]).into_inner();
+            let mut st = sample_state(r"C:\Groups", &["f"; 432]).into_inner();
             st.list = glist;
             st.glist = glist;
             st.thumbs = true;
             st.grouped_icons = true;
-            st.groups = vec!["Group0".into(), "Group1".into(), "Group2".into(), "Group3".into(), "Group4".into()];
+            st.groups = vec!["Group0".into(), "Group1".into(), "Group2".into(), "Group3".into(), "Group4".into(), "Prefix".into()];
             st.collapsed.insert("Group1".into());
             st.collapsed.insert("Group3".into());
             for r in &mut st.rows { r.thumb = -2; }
@@ -788,7 +822,10 @@ mod heading_tests {
             // Fold group 0: its tail leaves the screen; scroll compensates by the seed item's own
             // displacement so the seed block lands back at the same range, and group 4 keeps the
             // screen split. Seed, (first, last), apart, and n unchanged — only the fold moves.
-            MoveWindow(glist, 0, 0, 820, 760, 1);
+            MoveWindow(glist, 0, 0, 820, 960, 1);
+            SendMessageW(glist, LVM_SCROLL, 0, (rect_of(71).top - 40) as isize);
+            assert_ne!(SendMessageW(glist, LVM_ISITEMVISIBLE, 71, 0), 0, "group 0 tail visible before folding");
+            assert_ne!(SendMessageW(glist, LVM_ISITEMVISIBLE, 252, 0), 0, "group 4 head visible before folding");
             handlers::look_at_row(h, 170);
             let snap3 = thumbq::THUMBS.view_snapshot().0;
             thumbq::THUMBS.prune_era(crate::wm::LISTING.bump());

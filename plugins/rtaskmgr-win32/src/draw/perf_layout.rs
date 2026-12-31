@@ -46,24 +46,29 @@ pub fn perf_layout(vp: R, scale: f64, m: PerfMetrics) -> PerfLayout {
     let comp_y = graph.b + px(30.0);
     let stats_y = if m.has_composition { comp_y + px(22.0) + px(28.0) + px(18.0) } else { comp_y };
     let stat_cols = m.stat_cols.max(1);
-    let col_gap = px(20.0);
-    let col_w = px(200.0).min(((vp.w() - (stat_cols as i32 - 1) * col_gap) / stat_cols as i32).max(px(110.0)));
+    let col_gap = px(tok::space::PANEL as f64);
+    // Share the width once two readable value columns and device facts fit.
+    let facts_min = px(320.0);
+    let side_gap = px(tok::space::PAGE as f64);
+    let gaps = (stat_cols as i32 - 1) * col_gap;
+    let side_by_side = vp.w() >= stat_cols as i32 * px(145.0) + gaps + side_gap + facts_min;
+    let available = vp.w() - if side_by_side { side_gap + facts_min } else { 0 };
+    let col_w = px(200.0).min(((available - gaps) / stat_cols as i32).max(1));
     let stat_rows = m.stats_count.div_ceil(stat_cols) as i32;
-    let stats_bottom = if stat_rows == 0 { stats_y } else { stats_y + (stat_rows - 1) * px(66.0) + px(48.0) };
+    let stats_bottom = if stat_rows == 0 { stats_y } else { stats_y + (stat_rows - 1) * px((tok::ROW_H + tok::panel::CARD_GAP) as f64) + px(48.0) };
     // the facts go right of the stats when there is room, otherwise below them: in a narrow window the value
     // column used to start past the right edge and showed nothing (#170)
-    let min_facts_x = vp.l + stat_cols as i32 * (col_w + col_gap) + px(40.0);
-    let side_by_side = vp.r - min_facts_x >= px(380.0);
+    let min_facts_x = vp.l + stat_cols as i32 * col_w + gaps + side_gap;
     let (facts_x, facts_y) = if side_by_side {
         (min_facts_x.max(vp.r - px(520.0)), stats_y)
     } else {
         (vp.l, if stat_rows == 0 { stats_y } else { stats_bottom + px(18.0) })
     };
-    let stats_r = if side_by_side { (facts_x - px(12.0)).max(vp.l) } else { vp.r };
+    let stats_r = if side_by_side { (facts_x - px(tok::space::CONTROL as f64)).max(vp.l) } else { vp.r };
     let key_w = px(230.0).min(((vp.r - facts_x) * 3 / 5).max(px(80.0)));
     let facts_bottom = facts_y + m.facts_count as i32 * px(22.0);
     let last_bottom = stats_bottom.max(facts_bottom);
-    let content_h = (last_bottom - vp.t + px(12.0)).max(0);
+    let content_h = (last_bottom - vp.t + px(tok::space::CONTROL as f64)).max(0);
     let max_scroll = (content_h - vp.h()).max(0);
     PerfLayout { graph, comp_y, stats_y, stats_r, stat_cols, col_w, col_gap, facts_x, facts_y, key_w, side_by_side, last_bottom, content_h, max_scroll }
 }
@@ -92,7 +97,7 @@ pub(super) fn mem_dimm_facts(mh: &crate::hw::MemHw) -> Option<(&'static str, Opt
 pub fn perf_metrics(d: &Data, kind: PerfKind) -> PerfMetrics {
     let kinds = perf_kinds(d);
     let active = if kinds.contains(&kind) { kind } else { PerfKind::Cpu };
-    let disk_stats = |i: usize| 4 + usize::from(d.disk_temps.contains_key(&d.disks[i].number)); // the temperature, if it has one
+    let disk_stats = |i: usize| 6 + usize::from(d.disk_temps.contains_key(&d.disks[i].number)); // the temperature, if it has one
     match active {
         PerfKind::Cpu => {
             let layout = if d.cfg.cpu_graph == 1 && !d.series.cores.is_empty() { GLayout::Tiles } else { GLayout::Single };
@@ -104,9 +109,9 @@ pub fn perf_metrics(d: &Data, kind: PerfKind) -> PerfMetrics {
             });
             PerfMetrics { layout: GLayout::Single, has_composition: true, stats_count: 6, stat_cols: 2, facts_count }
         }
-        PerfKind::Disk(i) => PerfMetrics { layout: GLayout::Stack, has_composition: false, stats_count: disk_stats(i), stat_cols: 2, facts_count: 5 },
-        PerfKind::Pool(p) => PerfMetrics { layout: GLayout::Stack, has_composition: false, stats_count: 4, stat_cols: 2, facts_count: 4 + usize::from(d.pools.get(p).is_none_or(|pool| pool.layout.is_none())) + super::perf_disk::pool_member_count(d, p) },
-        PerfKind::PoolMember(_, i) => PerfMetrics { layout: GLayout::Stack, has_composition: false, stats_count: disk_stats(i), stat_cols: 2, facts_count: 6 },
+        PerfKind::Disk(i) => PerfMetrics { layout: GLayout::Stack, has_composition: false, stats_count: disk_stats(i), stat_cols: 2, facts_count: 6 },
+        PerfKind::Pool(p) => PerfMetrics { layout: GLayout::Stack, has_composition: false, stats_count: 6, stat_cols: 2, facts_count: 5 + usize::from(d.pools.get(p).is_none_or(|pool| pool.layout.is_none())) + super::perf_disk::pool_member_count(d, p) },
+        PerfKind::PoolMember(_, i) => PerfMetrics { layout: GLayout::Stack, has_composition: false, stats_count: disk_stats(i), stat_cols: 2, facts_count: 7 },
         PerfKind::Nic(_) => PerfMetrics { layout: GLayout::Single, has_composition: false, stats_count: 2, stat_cols: 2, facts_count: 3 },
         PerfKind::Gpu(i) if d.gpus[i].adapter.npu => PerfMetrics { layout: GLayout::Stack, has_composition: false, stats_count: 2, stat_cols: 2, facts_count: 3 },
         PerfKind::Gpu(_) => PerfMetrics { layout: GLayout::Grid, has_composition: false, stats_count: 4, stat_cols: 2, facts_count: 5 },
@@ -118,9 +123,9 @@ pub fn perf_metrics(d: &Data, kind: PerfKind) -> PerfMetrics {
 pub fn graph_span(tick_ms: u32) -> String {
     let secs = (CAP as u64 * tick_ms as u64 / 1000) as u32;
     if secs >= 120 && secs.is_multiple_of(60) {
-        tf!("{} минуты", "{} minutes", ar: "{} دقيقة", ja: "{} 分", pt: "{} minutos", zh: "{} 分钟", es: "{} minutos", de: "{} Minuten", fr: "{} minutes", tr: "{} dakika", tw: "{} 分鐘", uk: "{} хвилин", pl: "{} min", secs / 60)
+        trf!("rtaskmgr.minutes", secs / 60)
     } else {
-        tf!("{} секунд", "{} seconds", ar: "{} ثانية", ja: "{} 秒", pt: "{} segundos", zh: "{} 秒", es: "{} segundos", de: "{} Sekunden", fr: "{} secondes", tr: "{} saniye", tw: "{} 秒", uk: "{} секунд", pl: "{} s", secs)
+        trf!("rtaskmgr.seconds", secs)
     }
 }
 

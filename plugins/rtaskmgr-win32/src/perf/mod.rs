@@ -20,11 +20,15 @@ pub struct Perf {
     disk_read_a: Option<Counter>,
     disk_write_a: Option<Counter>,
     disk_lat_a: Option<Counter>,
+    disk_queue_a: Option<Counter>,
+    disk_split_a: Option<Counter>,
+    disk_ioctl: disk_ioctl::DiskIoctlSampler,
     mem_mod: Option<Counter>,
     mem_sb_res: Option<Counter>,
     mem_sb_norm: Option<Counter>,
     mem_sb_core: Option<Counter>,
     mem_free: Option<Counter>,
+    mem_pages: Option<Counter>,
     gpu_eng: Option<Counter>,
     gpu_ded: Option<Counter>,
     gpu_shr: Option<Counter>,
@@ -60,6 +64,8 @@ pub struct DiskSample {
     pub rd: f64,
     pub wr: f64,
     pub ms: f32,
+    pub queue_len: f32,
+    pub split_io: f32,
 }
 
 #[derive(Clone, Default)]
@@ -70,6 +76,7 @@ pub struct Sample {
     pub mem_modified: u64,
     pub mem_standby: u64,
     pub mem_free: u64,
+    pub mem_pages_per_sec: f64,
     pub disk_active: f32, // % of the busiest disk
     pub disk_read: f64,   // байт/с
     pub disk_write: f64,
@@ -113,11 +120,15 @@ impl Perf {
                 disk_read_a: add(r"\PhysicalDisk(*)\Disk Read Bytes/sec"),
                 disk_write_a: add(r"\PhysicalDisk(*)\Disk Write Bytes/sec"),
                 disk_lat_a: add(r"\PhysicalDisk(*)\Avg. Disk sec/Transfer"),
+                disk_queue_a: add(r"\PhysicalDisk(*)\Avg. Disk Queue Length"),
+                disk_split_a: add(r"\PhysicalDisk(*)\Split IO/Sec"),
+                disk_ioctl: disk_ioctl::DiskIoctlSampler::default(),
                 mem_mod: add(r"\Memory\Modified Page List Bytes"),
                 mem_sb_res: add(r"\Memory\Standby Cache Reserve Bytes"),
                 mem_sb_norm: add(r"\Memory\Standby Cache Normal Priority Bytes"),
                 mem_sb_core: add(r"\Memory\Standby Cache Core Bytes"),
                 mem_free: add(r"\Memory\Free & Zero Page List Bytes"),
+                mem_pages: add(r"\Memory\Pages/sec"),
                 gpu_eng: add(r"\GPU Engine(*)\Utilization Percentage"),
                 gpu_ded: add(r"\GPU Adapter Memory(*)\Dedicated Usage"),
                 gpu_shr: add(r"\GPU Adapter Memory(*)\Shared Usage"),
@@ -186,12 +197,24 @@ impl Perf {
         // каждый массив GPU читается из PDH один раз: общая сводка и сводка по адаптерам берутся из одних данных
         gpu::fold(&Self::array(&self.gpu_eng), &Self::array(&self.gpu_ded), &Self::array(&self.gpu_shr), &mut s);
 
-        disk::fold(Self::array(&self.disk_idle_a), Self::array(&self.disk_read_a), Self::array(&self.disk_write_a), Self::array(&self.disk_lat_a), &mut s);
+        disk::fold(
+            disk::PdhDiskArrays {
+                idle: Self::array(&self.disk_idle_a),
+                rd: Self::array(&self.disk_read_a),
+                wr: Self::array(&self.disk_write_a),
+                lat: Self::array(&self.disk_lat_a),
+                queue: Self::array(&self.disk_queue_a),
+                split: Self::array(&self.disk_split_a),
+            },
+            &mut self.disk_ioctl,
+            &mut s,
+        );
 
         // состав памяти
         s.mem_modified = Self::value(&self.mem_mod) as u64;
         s.mem_standby = (Self::value(&self.mem_sb_res) + Self::value(&self.mem_sb_norm) + Self::value(&self.mem_sb_core)) as u64;
         s.mem_free = Self::value(&self.mem_free) as u64;
+        s.mem_pages_per_sec = Self::value(&self.mem_pages).max(0.0);
 
         let (rx, tx, bw) = (Self::array(&self.net_rx), Self::array(&self.net_tx), Self::array(&self.net_bw));
         let tx: HashMap<String, f64> = tx.into_iter().collect();
@@ -227,8 +250,10 @@ impl Drop for Perf {
 
 
 mod disk;
+mod disk_ioctl;
 mod gpu;
 mod sysinfo;
+pub use disk_ioctl::{DiskSaturation, classify_saturation};
 pub use sysinfo::{MemInfo, SysInfo, mem_info, static_info, uptime_secs};
 
 #[cfg(test)]
@@ -256,6 +281,12 @@ mod tests {
         assert!(uptime_secs() > 10);
         assert!(!s.disks.is_empty(), "PhysicalDisk(*) должен вернуть хотя бы один диск");
         assert!(s.disks.iter().any(|d| d.letters.contains("C:")), "{:?}", s.disks);
+        // Take a second sample so DiskIoctlSampler exercises its differential path too.
+        std::thread::sleep(std::time::Duration::from_millis(120));
+        let s2 = p.sample();
+        assert_eq!(s2.disks.len(), s.disks.len());
+        assert!((0.0..=100.0).contains(&s2.disk_active));
+        assert!(s2.disks.iter().all(|d| (0.0..=100.0).contains(&d.active) && d.queue_len >= 0.0 && d.split_io >= 0.0));
         assert!(s.mem_free > 0 && s.mem_standby > 0, "состав памяти: free={} standby={}", s.mem_free, s.mem_standby);
         eprintln!("disks={:?}\nnics={:?}\ngpus={:?}\nmem mod={}MB standby={}MB free={}MB", s.disks, s.nics.iter().map(|n| &n.name).collect::<Vec<_>>(), s.gpus, s.mem_modified >> 20, s.mem_standby >> 20, s.mem_free >> 20);
         eprintln!("base={}MHz perf={:.0}% sockets={} L1={}K L2={}K L3={}K virt={} gpu='{}'", i.base_mhz, s.cpu_perf, i.sockets, i.l1 / 1024, i.l2 / 1024, i.l3 / 1024, i.virt, i.gpu_name);

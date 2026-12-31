@@ -43,27 +43,40 @@ def block_end(lines, start):
     Skips line and nested block comments, strings (with escapes and r#"..."# raw strings) and char literals."""
     depth = 0
     started = False
+    comment = 0  # block comments and plain strings can span lines, so their state carries over
+    in_string = False
+    escaped = False
     i = start
     n = len(lines)
     while i < n:
         s = lines[i]
         j = 0
         while j < len(s):
+            if comment:
+                if s.startswith('/*', j):
+                    comment += 1
+                    j += 2
+                elif s.startswith('*/', j):
+                    comment -= 1
+                    j += 2
+                else:
+                    j += 1
+                continue
+            if in_string:
+                if escaped:
+                    escaped = False
+                elif s[j] == '\\':
+                    escaped = True
+                elif s[j] == '"':
+                    in_string = False
+                j += 1
+                continue
             ch = s[j]
             if s.startswith('//', j):
                 break
             if s.startswith('/*', j):
-                nested = 1
+                comment = 1
                 j += 2
-                while j < len(s) and nested > 0:
-                    if s.startswith('/*', j):
-                        nested += 1
-                        j += 2
-                    elif s.startswith('*/', j):
-                        nested -= 1
-                        j += 2
-                    else:
-                        j += 1
                 continue
             if ch == '"':
                 # raw string: r"..." / r#"..."# (the r may follow b or c)
@@ -83,14 +96,7 @@ def block_end(lines, start):
                         pos = s.find(end, 0)
                     j = pos + len(end)
                     continue
-                j += 1
-                while j < len(s):
-                    if s[j] == '\\':
-                        j += 2
-                        continue
-                    if s[j] == '"':
-                        break
-                    j += 1
+                in_string = True
                 j += 1
                 continue
             if ch == "'":
@@ -111,6 +117,7 @@ def block_end(lines, start):
                 if started and depth == 0:
                     return i
             j += 1
+        escaped = False  # a backslash at the end of a line continues the string; it escapes nothing on the next line
         i += 1
     return None
 

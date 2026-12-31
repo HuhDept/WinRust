@@ -766,8 +766,8 @@
             line: 0x0040_4040,
             dark: true,
         };
-        let active_multi = tab_fill_argb(&c, 96, true, true, false);
-        let inactive_multi = tab_fill_argb(&c, 96, false, true, false);
+        let active_multi = tab_fill_argb(&c, 96, None, true, true, false);
+        let inactive_multi = tab_fill_argb(&c, 96, None, false, true, false);
         assert!(
             (active_multi >> 24) > (inactive_multi >> 24),
             "active tab pill should have stronger opacity than inactive tabs in multi-sheet fences"
@@ -784,6 +784,28 @@
         assert!(tab_indicator_rect(tab, false, true, false).is_none());
         assert!(tab_indicator_rect(tab, true, false, false).is_none());
         assert!(tab_indicator_rect(tab, true, true, true).is_none());
+    }
+
+    #[test]
+    fn fence_zero_independent_removes_every_tab_tint_but_follow_keeps_the_lift() {
+        let c = Colors { body: 0x001E_1816, tab: 0x002B_2523, tab_active: 0x0052_4D4B, accent: 0x00FA_A560, text: 0x00FF_FFFF, dim: 0x0090_9090, line: 0x0040_4040, dark: true };
+        let alpha = |setting: Option<u8>, bar: u8, active: bool, picked: bool| -> u32 {
+            let body_a = fence_body_alpha(effective_fence_opacity_for(setting, bar));
+            tab_fill_argb(&c, body_a, setting, active, true, picked) >> 24
+        };
+        assert_eq!(alpha(None, 100, true, false), 235);
+        assert_eq!(alpha(None, 100, false, false), 170);
+        assert_eq!(alpha(None, 0, true, false), 140);
+        assert_eq!(alpha(None, 0, false, false), 0);
+        assert_eq!(alpha(Some(0), 100, true, false), 0);
+        assert_eq!(alpha(Some(0), 100, false, false), 0);
+        assert_eq!(alpha(Some(0), 0, true, false), 0);
+        assert_eq!(alpha(Some(0), 0, false, false), 0);
+        assert_eq!(alpha(Some(50), 100, true, false), 217);
+        assert_eq!(alpha(Some(50), 100, false, false), 84);
+        assert_eq!(alpha(Some(0), 100, true, true), fence_drag_alpha(0) as u32);
+        let tab = RECT { left: 10, top: 4, right: 90, bottom: 28 };
+        assert!(tab_indicator_rect(tab, true, true, false).is_some());
     }
 
     #[test]
@@ -814,4 +836,188 @@
         let mut tight = RECT { left: 100, top: 100, right: 222, bottom: 182 };
         snap_sizing_rect(&mut tight, WMSZ_BOTTOMRIGHT, &[215], &[175], 10, 120, 80);
         assert_eq!((tight.right, tight.bottom), (222, 182));
+    }
+
+    #[test]
+    fn fence_opacity_defaults_to_the_bar_and_overrides_it_independently() {
+        // absent, empty and "follow" all mean: the fence takes the bar's opacity, as before this setting existed
+        assert_eq!(parse_fence_opacity(""), None);
+        assert_eq!(parse_fence_opacity("follow\n"), None);
+        assert_eq!(parse_fence_opacity("junk"), None);
+        assert_eq!(effective_fence_opacity_for(None, 70), 70);
+        assert_eq!(effective_fence_opacity_for(None, 0), 0);
+        // an explicit value stands on its own whatever the bar does: 0% fences over a solid bar, and the reverse
+        assert_eq!(parse_fence_opacity("0\n"), Some(0));
+        assert_eq!(parse_fence_opacity("150"), Some(100));
+        assert_eq!(parse_fence_opacity("-5"), Some(0));
+        assert_eq!(effective_fence_opacity_for(Some(0), 100), 0);
+        assert_eq!(effective_fence_opacity_for(Some(100), 0), 100);
+        assert_eq!(effective_fence_opacity_for(Some(40), 90), 40);
+        assert_eq!(format_fence_opacity(None), "follow\n");
+        assert_eq!(format_fence_opacity(Some(0)), "0\n");
+        assert_eq!(format_fence_opacity(Some(250)), "100\n");
+        assert_eq!(FENCE_OPACITY_STEPS, [0, 25, 50, 75, 100]);
+        assert_eq!(fence_body_alpha(0), 0);
+        assert_eq!(fence_body_alpha(50), 127);
+        assert_eq!(fence_body_alpha(100), 255);
+        assert_eq!(fence_hit_alpha(0), 1); // a fully transparent body must still take the mouse
+        assert_eq!(fence_hit_alpha(9), 9);
+        assert!(fence_selection_alpha(0) > 0); // a selection stays visible on a transparent body
+        assert!(fence_active_cue(0) && !fence_active_cue(255));
+    }
+
+    #[test]
+    fn fence_opacity_persists_in_its_own_file_and_reports_write_errors() {
+        let dir = std::env::temp_dir().join(format!("winrust-fence-opacity-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let path = dir.join(FENCE_OPACITY_FILE);
+        assert_eq!(load_fence_opacity_in(&path), None); // a missing file is the follow-the-bar default
+        save_fence_opacity_in(&path, Some(0)).unwrap();
+        assert_eq!(load_fence_opacity_in(&path), Some(0));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "0\n");
+        save_fence_opacity_in(&path, None).unwrap();
+        assert_eq!(load_fence_opacity_in(&path), None);
+        assert_eq!(fs::read_to_string(&path).unwrap(), "follow\n");
+        // the atomic write renames its temp file over the target: nothing but the choice itself is left behind
+        let mut names: Vec<String> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        assert_eq!(names, vec![FENCE_OPACITY_FILE.to_string()]);
+        // a parent that is a plain file makes the write fail, and the caller hears about it instead of losing the choice silently
+        let blocked = dir.join("blocked");
+        fs::write(&blocked, b"x").unwrap();
+        assert!(save_fence_opacity_in(&blocked.join(FENCE_OPACITY_FILE), Some(25)).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fence_opacity_zero_shows_the_wallpaper_but_keeps_the_cues() {
+        ui::set_dpi(96);
+        let (body, tab, tab_active, accent, sel) = (0x0020_2020u32, 0x0030_3030u32, 0x0040_4040u32, 0x00E0_7000u32, 0x0050_5050u32);
+        let wallpaper = (200i32, 100i32, 50i32); // (r, g, b) behind the fence
+        let pct = effective_fence_opacity_for(Some(0), 100); // fence at 0% while the bar is solid: the reported case
+        assert_eq!(pct, 0);
+        let body_a = fence_body_alpha(pct);
+        let mut surf = Surface::new(80, 40);
+        surf.fill_round(RECT { left: 0, top: 0, right: 80, bottom: 40 }, desk_icons::argb(fence_hit_alpha(body_a), body), 0);
+        let inactive = RECT { left: 4, top: 4, right: 36, bottom: 20 };
+        let active = RECT { left: 40, top: 4, right: 72, bottom: 20 };
+        surf.fill_round(inactive, desk_icons::argb(body_a, tab), 4);
+        surf.fill_round(active, desk_icons::argb(body_a, tab_active), 4);
+        if fence_active_cue(body_a) {
+            let cue = RECT { left: active.left + 4, top: active.bottom - 2, right: active.right - 4, bottom: active.bottom };
+            surf.fill_round(cue, desk_icons::argb(255, accent), 0);
+        }
+        let selected = RECT { left: 4, top: 24, right: 36, bottom: 38 };
+        surf.fill_round(selected, desk_icons::argb(fence_selection_alpha(body_a), sel), 4);
+        surf.premultiply();
+        // what the compositor shows: the premultiplied pixel over the wallpaper
+        let over = |x: i32, y: i32| -> (i32, (i32, i32, i32)) {
+            let p = surf.px[(y * surf.w + x) as usize];
+            let a = ((p >> 24) & 255) as i32;
+            let ch = |c: u32, wp: i32| c as i32 + (wp * (255 - a) + 127) / 255;
+            (a, (ch(p & 255, wallpaper.0), ch((p >> 8) & 255, wallpaper.1), ch((p >> 16) & 255, wallpaper.2)))
+        };
+        let near_wallpaper = |rgb: (i32, i32, i32)| (rgb.0 - wallpaper.0).abs() <= 2 && (rgb.1 - wallpaper.1).abs() <= 2 && (rgb.2 - wallpaper.2).abs() <= 2;
+        let (a, rgb) = over(38, 10); // bare body between the tabs
+        assert_eq!(a, 1);
+        assert!(near_wallpaper(rgb), "the body shows the wallpaper, got {rgb:?}");
+        let (_, rgb) = over(20, 12); // an inactive tab: no tint either
+        assert!(near_wallpaper(rgb), "an inactive tab shows the wallpaper, got {rgb:?}");
+        let (_, rgb) = over(56, 10); // the active tab's own fill is transparent too
+        assert!(near_wallpaper(rgb), "the active tab's fill shows the wallpaper, got {rgb:?}");
+        let (_, rgb) = over(56, 19); // ...but its cue line marks it out
+        assert!(!near_wallpaper(rgb) && [(rgb.0 - wallpaper.0).abs(), (rgb.1 - wallpaper.1).abs(), (rgb.2 - wallpaper.2).abs()].iter().max().copied().unwrap_or(0) > 40, "the active tab cue stays visible, got {rgb:?}");
+        let (_, rgb) = over(20, 31); // and a selected item keeps its wash
+        assert!((rgb.0 - wallpaper.0).abs() > 10, "the selection stays visible, got {rgb:?}");
+        // the reverse independence: a solid fence over a transparent bar paints its own colour
+        let mut solid = Surface::new(4, 4);
+        solid.fill_round(RECT { left: 0, top: 0, right: 4, bottom: 4 }, desk_icons::argb(fence_hit_alpha(fence_body_alpha(effective_fence_opacity_for(Some(100), 0))), body), 0);
+        solid.premultiply();
+        let p = solid.px[0];
+        assert_eq!((p >> 24) & 255, 255);
+        assert_eq!((p & 255, (p >> 8) & 255, (p >> 16) & 255), (0x20, 0x20, 0x20));
+    }
+
+    #[test]
+    fn fence_blur_drag_and_shadow_decisions() {
+        // following the bar keeps the upstream blur rule exactly: on whenever the bar is under 100 %
+        assert!(fence_blur_enabled(None, 0));
+        assert!(fence_blur_enabled(None, 99));
+        assert!(!fence_blur_enabled(None, 100));
+        assert!(!fence_blur_enabled(None, 250));
+        // an independent fence: no blur fully transparent (the wallpaper itself, not a frosted copy) or solid
+        assert!(!fence_blur_enabled(Some(0), 0));
+        assert!(!fence_blur_enabled(Some(0), 100));
+        assert!(fence_blur_enabled(Some(25), 0));
+        assert!(fence_blur_enabled(Some(75), 100));
+        assert!(!fence_blur_enabled(Some(100), 0));
+        // the dragging cues keep a visible floor instead of quartering away to nothing at 0 %
+        assert_eq!(fence_drag_alpha(0), 48);
+        assert_eq!(fence_drag_alpha(128), 48);
+        assert_eq!(fence_drag_alpha(192), 48);
+        assert_eq!(fence_drag_alpha(200), 50);
+        assert_eq!(fence_drag_alpha(255), 63);
+        // the text halo is a translucent-body device only
+        assert!(fence_text_shadow(0) && fence_text_shadow(127) && !fence_text_shadow(128) && !fence_text_shadow(255));
+    }
+
+    #[test]
+    fn fence_drag_cues_stay_visible_on_a_transparent_body() {
+        ui::set_dpi(96);
+        let wallpaper = (200i32, 100i32, 50i32);
+        let body_a = fence_body_alpha(effective_fence_opacity_for(Some(0), 100));
+        assert_eq!(body_a, 0);
+        let mut surf = Surface::new(80, 40);
+        surf.fill_round(RECT { left: 0, top: 0, right: 80, bottom: 40 }, desk_icons::argb(fence_hit_alpha(body_a), 0x0020_2020), 0);
+        // the picked tab's placeholder and the selection being dragged, at their drag alphas
+        surf.fill_round(RECT { left: 4, top: 4, right: 36, bottom: 20 }, desk_icons::argb(fence_drag_alpha(body_a), 0x0040_4040), 4);
+        surf.fill_round(RECT { left: 4, top: 24, right: 36, bottom: 38 }, desk_icons::argb(fence_drag_alpha(body_a), 0x0050_5050), 4);
+        surf.premultiply();
+        let over = |x: i32, y: i32| -> (i32, i32, i32) {
+            let p = surf.px[(y * surf.w + x) as usize];
+            let a = ((p >> 24) & 255) as i32;
+            let ch = |c: u32, wp: i32| c as i32 + (wp * (255 - a) + 127) / 255;
+            (ch(p & 255, wallpaper.0), ch((p >> 8) & 255, wallpaper.1), ch((p >> 16) & 255, wallpaper.2))
+        };
+        for (x, y, what) in [(20, 12, "the picked tab placeholder"), (20, 31, "the dragged selection")] {
+            let rgb = over(x, y);
+            let diff = [(rgb.0 - wallpaper.0).abs(), (rgb.1 - wallpaper.1).abs(), (rgb.2 - wallpaper.2).abs()].iter().max().copied().unwrap_or(0);
+            assert!(diff > 8, "{what} stays visible at 0%, got {rgb:?}");
+        }
+    }
+
+    #[test]
+    fn fence_text_halo_contrasts_on_bright_and_dark_wallpaper() {
+        ui::set_dpi(96);
+        // the mask itself: coverage kept, colour flipped to the opposite shade, empty pixels stay empty
+        assert_eq!(text_shadow_pixels(&[0xFFFF_FFFF], true), vec![0xFF00_0000]);
+        assert_eq!(text_shadow_pixels(&[0xFF00_0000], false), vec![0xFFFF_FFFF]);
+        assert_eq!(text_shadow_pixels(&[0x0000_0000], true), vec![0]);
+        assert_eq!(text_shadow_pixels(&[0x8040_4040], true), vec![0x8000_0000]);
+        // a solid glyph block stamped the painter's way (halo one pixel to every side, glyph on top) over a
+        // transparent body: the outline pixel beside the glyph must read against either wallpaper shade, where
+        // the glyph's own colour matches it
+        let render = |wallpaper: (i32, i32, i32), text: u32| -> ((i32, i32, i32), (i32, i32, i32)) {
+            let mut glyph = vec![0u32; 40 * 40];
+            for y in 10..20 { for x in 10..20 { glyph[(y * 40 + x) as usize] = desk_icons::argb(255, text); } }
+            let shadow = text_shadow_pixels(&glyph, luminance(text) >= 0.5);
+            let mut surf = Surface::new(40, 40);
+            surf.fill_round(RECT { left: 0, top: 0, right: 40, bottom: 40 }, desk_icons::argb(fence_hit_alpha(0), 0x0020_2020), 0);
+            for (dx, dy) in [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)] { surf.over(&shadow, 40, 40, dx, dy); }
+            surf.over(&glyph, 40, 40, 0, 0);
+            surf.premultiply();
+            let over = |x: i32, y: i32| -> (i32, i32, i32) {
+                let p = surf.px[(y * surf.w + x) as usize];
+                let a = ((p >> 24) & 255) as i32;
+                let ch = |c: u32, wp: i32| c as i32 + (wp * (255 - a) + 127) / 255;
+                (ch(p & 255, wallpaper.0), ch((p >> 8) & 255, wallpaper.1), ch((p >> 16) & 255, wallpaper.2))
+            };
+            (over(15, 15), over(15, 9)) // inside the glyph, and the halo pixel just above it
+        };
+        let (inside, halo) = render((240, 240, 240), 0x00FF_FFFF); // light text on a bright wallpaper
+        assert!(inside.0 > 230 && inside.1 > 230, "the light glyph itself paints, got {inside:?}");
+        assert!(halo.0 < 80 && halo.1 < 80 && halo.2 < 80, "its black halo reads on the bright wallpaper, got {halo:?}");
+        let (inside, halo) = render((15, 15, 15), 0x0000_0000); // dark text on a dark wallpaper
+        assert!(inside.0 < 40 && inside.1 < 40, "the dark glyph itself paints, got {inside:?}");
+        assert!(halo.0 > 170 && halo.1 > 170 && halo.2 > 170, "its white halo reads on the dark wallpaper, got {halo:?}");
     }

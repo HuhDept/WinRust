@@ -22,6 +22,11 @@ fn resolution_label() -> &'static str { t!("Разрешение", "Resolution",
 pub(super) fn location_label() -> &'static str { t!("Расположение", "Location", ar: "الموقع", ja: "場所", pt: "Local", zh: "位置", es: "Ubicación", de: "Speicherort", fr: "Emplacement", tr: "Konum", tw: "位置", ko: "위치", uk: "Розташування", pl: "Lokalizacja") }
 fn modified_label() -> &'static str { t!("Дата изменения", "Date modified", ar: "تاريخ التعديل", ja: "更新日時", pt: "Data de modificação", zh: "修改日期", es: "Fecha de modificación", de: "Änderungsdatum", fr: "Date de modification", tr: "Değiştirilme tarihi", tw: "修改日期", ko: "수정한 날짜", uk: "Дата змінення", pl: "Data modyfikacji") }
 
+/// The displayed title of one selected item; its `path` still carries the real file name for Properties.
+fn title_of(name: &str, is_dir: bool) -> String {
+    shown_name(&crate::hide_ext::rename_label(name), false, is_dir)
+}
+
 /// "3 items selected" title when more than one row is selected.
 fn selected_title(n: usize) -> String {
     tf!("Выбрано: {}", "{} items selected", ar: "تم تحديد {} من العناصر", ja: "{} 個の項目を選択", pt: "{} itens selecionados", zh: "已选择 {} 项", es: "{} elementos seleccionados", de: "{} Elemente ausgewählt", fr: "{} éléments sélectionnés", tr: "{} öğe seçildi", tw: "已選取 {} 個項目", ko: "{}개 항목 선택됨", uk: "Вибрано елементів: {}", pl: "Zaznaczone elementy: {}", n)
@@ -100,8 +105,7 @@ pub(super) fn snapshot() -> Info {
             return Info { path: dir, name: selected_title(sel.count), fields, icon, can_props: false, pic: false, stamp: (0, 0) };
         }
         let path = dir.join(name);
-        let display = shown_name(name, false);
-        let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(display);
+        let display = title_of(name, *is_dir);
         // pictures and icons show their own image; never decode virtual (zip / portable) entries
         let pic = !icons_only::on() && !*is_dir && !in_zip() && !sh::is_portable(&dir) && is_picture(&path);
         let mut fields = vec![Field { cap: type_label(), val: type_text(name, *is_dir) }];
@@ -118,7 +122,7 @@ pub(super) fn snapshot() -> Info {
         if !date.is_empty() { fields.push(Field { cap: if ui::recent() { opened_label() } else { modified_label() }, val: date }); }
         return Info {
             path: path.clone(),
-            name: file,
+            name: display,
             fields,
             icon: if *icon >= 0 { *icon } else { info_icon(&path, *is_dir) },
             can_props: !is_special_row(name) && !in_zip() && !sh::is_portable(&dir),
@@ -201,6 +205,14 @@ pub(super) fn inside(r: &RECT, x: i32, y: i32) -> bool { x >= r.left && x < r.ri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_title_follows_the_display_filter_but_keeps_folder_dots() {
+        let _h = crate::hide_ext::force_for_test(crate::hide_ext::ExtMode::Hide, false);
+        assert_eq!(title_of("report.txt", false), "report");
+        assert_eq!(title_of(r"C:\d\report.txt", false), "report");
+        assert_eq!(title_of("photos.2024", true), "photos.2024");
+    }
 
     #[test]
     fn a_drive_tells_its_size_and_what_is_left() {

@@ -5,7 +5,7 @@ use super::HOT;
 use super::layout::*;
 
 pub(super) unsafe fn paint(hwnd: HWND) {
-    if crate::mac_dock() {
+    if use_dock(hwnd) {
         return dock::paint(hwnd);
     }
     let mut ps: PAINTSTRUCT = zeroed();
@@ -32,7 +32,9 @@ pub(super) unsafe fn paint(hwnd: HWND) {
     let [f_txt, f_small, f_glyph, f_bold] = bar_fonts();
     let of = SelectObject(dc, f_txt);
     let p = pal();
-    if crate::win7() {
+    if floats(hwnd) {
+        crate::paint::bar_background(dc, cr); // the main dock's own, frosted look included: seen through, a plain fill showed the difference
+    } else if crate::win7() {
         crate::paint::win7_layer(dc, cr); // the same Windows 7 pane as the main bar's, hairline included
     } else {
         if i18n::style::atmos::current().is_some() {
@@ -41,7 +43,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
             fill(dc, cr, p.bg, 0);
         }
         if crate::opt(crate::Opt::FlatBar) == 0 {
-            let line = match current_edge() {
+            let line = match edge_of(hwnd) {
                 workarea::Edge::Top => RECT { left: 0, top: cr.bottom - 1, right: cr.right, bottom: cr.bottom },
                 workarea::Edge::Bottom => RECT { left: 0, top: 0, right: cr.right, bottom: 1 },
                 workarea::Edge::Left => RECT { left: cr.right - 1, top: 0, right: cr.right, bottom: cr.bottom },
@@ -53,11 +55,13 @@ pub(super) unsafe fn paint(hwnd: HWND) {
     winrust_common::dwrite::begin_text_frame(dc, cr.right, cr.bottom);
     let bg = if per_pixel { take_background(bits, cr.right, cr.bottom) } else { Vec::new() };
 
-    fades::with(hwnd, || if vert() {
+    if floats(hwnd) {
+        dock::paint_row(hwnd, dc, cr, [f_txt, f_small, f_glyph, f_bold], alpha);
+    } else { fades::with(hwnd, || if edge_of(hwnd).is_vert() {
         vertical::paint_vert(hwnd, dc, cr, [f_txt, f_small, f_glyph, f_bold]);
     } else {
         paint_horiz(hwnd, dc, cr, [f_txt, f_small, f_glyph, f_bold], alpha);
-    });
+    }) }
 
     winrust_common::dwrite::finish_text_frame();
     if per_pixel {
@@ -66,6 +70,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
     } else {
         present(hwnd, wdc, dc, bits, &[], cr, alpha, per_pixel, crate::dim::amount(hwnd));
     }
+    dock_anim::note_painted(hwnd);
     SelectObject(dc, of);
     EndPaint(hwnd, &ps);
 }
@@ -80,14 +85,15 @@ unsafe fn paint_horiz(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u
     let fg = GetForegroundWindow();
     let list = shown(hwnd);
     let (side, kept) = right(hwnd);
-    let slots = slots(cr.right, &list, side.width());
+    let slots = slots_for(hwnd, cr.right, &list, side.width());
     let rad = bar_btn_rad();
+    let extra = is_extra(hwnd);
     BTNS.with_borrow(|btns| {
         for (slot, &i) in list.iter().enumerate() {
             let Some(b) = btns.get(i) else { continue };
             let (x, bw) = slots[slot];
             let r = RECT { left: x, top, right: x + bw, bottom: bot };
-            let away = crate::opt(crate::Opt::OwnMonitor) != 0 && b.mon == 0;
+            let away = crate::opt(crate::Opt::OwnMonitor) != 0 && if extra { b.mon != 0 } else { b.mon == 0 };
             let labeled = crate::bar_labels() && i > 0 && !away && !b.wins.is_empty() && bw > sc(60);
             let act = !away && b.wins.contains(&fg);
             let att = !act && flash_phase() && flashing_in(&b.wins);
@@ -143,7 +149,7 @@ unsafe fn paint_horiz(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u
             RECT { left, top, right: left + side.cell, bottom: bot }
         };
         glow(dc, CHEV, hot == CHEV, cell(0), pal().bg, tray::hover::color(), sc(8));
-        text(dc, if at_top() { "⌄" } else { "⌃" }, cell(0), pal().dim, DT_CENTER);
+        text(dc, if edge_of(hwnd) == workarea::Edge::Top { "⌄" } else { "⌃" }, cell(0), pal().dim, DT_CENTER);
         let size = sc(crate::tray::tray_px());
         TAPPS.with_borrow(|t| {
             for (k, &i) in kept.iter().enumerate() {

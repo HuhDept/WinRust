@@ -144,20 +144,22 @@ pub(super) unsafe fn run_act(a: Act, rect: RECT, x: i32) {
             }
         },
         Act::BtScan => {
-            BT_SCAN_SPIN.set(now_ms());
-            bt_devices_changed();
-            InvalidateRect(FH.get(), null(), 0);
+            close();
+            AllowSetForegroundWindow(u32::MAX);
+            if !crate::winrust_settings().is_some_and(|exe| winrust_common::launch::executable_args(&exe, &["bluetooth", "--find"])) {
+                winrust_common::settings::open_native("ms-settings:bluetooth");
+            }
         }
         Act::BtDev(i) => {
             let dev = BT_DEVS.with_borrow(|d| d.get(i).cloned());
-            if let Some(d) = dev.filter(|d| !d.connected) && BT_BUSY.with_borrow(|b| b.as_ref().is_none_or(|(id, _, _)| *id != d.id)) {
+            if let Some(d) = dev.filter(|d| bt_toggleable(d) && !d.connected) && BT_BUSY.with_borrow(|b| b.as_ref().is_none_or(|(id, _, _)| *id != d.id)) {
                 bt_toggle_conn(d, true);
                 InvalidateRect(FH.get(), null(), 0);
             }
         }
         Act::BtOff(i) => {
             let dev = BT_DEVS.with_borrow(|d| d.get(i).cloned());
-            if let Some(d) = dev.filter(|d| d.connected) && BT_BUSY.with_borrow(|b| b.as_ref().is_none_or(|(id, _, _)| *id != d.id)) {
+            if let Some(d) = dev.filter(|d| bt_toggleable(d) && d.connected) && BT_BUSY.with_borrow(|b| b.as_ref().is_none_or(|(id, _, _)| *id != d.id)) {
                 bt_toggle_conn(d, false);
                 InvalidateRect(FH.get(), null(), 0);
             }
@@ -244,6 +246,14 @@ pub(super) unsafe fn run_act(a: Act, rect: RECT, x: i32) {
                     }
                 }
             11 => crate::quiet::toggle(),
+            12 => {
+                if crate::quick::toggle_rotation_lock() {
+                    invalidate();
+                } else {
+                    open(&wide("ms-settings:display"));
+                    close();
+                }
+            }
             _ => {}
         },
         Act::VpnQuit => crate::quick::quit_vpn(),

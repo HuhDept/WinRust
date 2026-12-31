@@ -1,0 +1,10 @@
+# name: TVWell
+# author: sujirodev
+# github: https://github.com/sujirodev
+# description: Google TV and Android TV remote for the WinRust taskbar
+startup TVWell = "%LOCALAPPDATA%\tvwell\tvwell.exe" --quiet
+command TVWell: open the TV remote = "%LOCALAPPDATA%\tvwell\tvwell.exe"
+command TVWell: turn the TV on or off = "%LOCALAPPDATA%\tvwell\tvwell.exe" --do power
+command TVWell: play or pause the TV = "%LOCALAPPDATA%\tvwell\tvwell.exe" --do play
+command TVWell: mute or unmute the TV = "%LOCALAPPDATA%\tvwell\tvwell.exe" --do mute
+command TVWell: close = "%LOCALAPPDATA%\tvwell\tvwell.exe" --close

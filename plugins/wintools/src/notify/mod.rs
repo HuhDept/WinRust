@@ -10,11 +10,11 @@ use crate::gui::*;
 use history::{history, line, now, split_open};
 use std::io::Write;
 use toast::toast;
-use winrust_common::{quiet, t};
+use winrust_common::{quiet, tr};
 
 pub fn run(args: &[String]) {
     let Some(title) = args.first() else {
-        let h = window("wintools-notify", t!("Уведомления", "Notifications", ar: "الإشعارات", zh: "通知", tw: "通知", uk: "Сповіщення", es: "Notificaciones", fr: "Notifications", de: "Benachrichtigungen", tr: "Bildirimler", pl: "Powiadomienia"), 520, 660, centre_proc, MAIN, 0);
+        let h = window("wintools-notify", tr!("wintools.notifications"), 520, 660, centre_proc, MAIN, 0);
         return crate::gui::run(h, &[]);
     };
     let (body, open) = split_open(&args[1..]);

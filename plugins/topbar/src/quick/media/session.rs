@@ -1,9 +1,9 @@
 //! Reading one media session and ranking the system's sessions for the media card.
 
 use super::*;
+pub(super) use windows::Media::Control::GlobalSystemMediaTransportControlsSessionMediaProperties as Props;
 use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSession as Session, GlobalSystemMediaTransportControlsSessionManager as Manager,
-    GlobalSystemMediaTransportControlsSessionMediaProperties as Props,
     GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
 };
 

@@ -1,7 +1,7 @@
 use std::{cell::RefCell, collections::HashMap};
 use windows_sys::Win32::Foundation::{LPARAM, RECT};
 use winrust_common::mft::*;
-use winrust_common::t;
+use winrust_common::tr;
 
 pub(crate) const MAX_CELLS: usize = 300;
 
@@ -60,8 +60,7 @@ pub(crate) fn page(t: &Tree, dir: u32, offset: usize) -> Page {
 }
 
 pub(crate) fn other(count: usize) -> String {
-    let label = t!("Остальное", "Other", ar: "أخرى", ja: "その他", pt: "Outros", zh: "其他", cs: "Ostatní", es: "Otros",
-        de: "Sonstige", fr: "Autres", tr: "Diğer", tw: "其他", ko: "기타", uk: "Інше", pl: "Pozostałe");
+    let label = tr!("wiztree.other");
     format!("{label} ({count})")
 }
 

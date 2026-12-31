@@ -35,7 +35,8 @@ fn line_text(e: &find::Hit, list: &[Entry], pages: &[Page]) -> String {
     if e.name.is_empty() {
         title.clone()
     } else if list.iter().filter(|o| matches!(o, Entry::Item(h) if h.name == e.name)).count() > 1 {
-        format!("{} · {}", e.name, if e.section.is_empty() { title } else { &e.section })
+        let same = !e.card.is_empty() && !e.section.is_empty() && list.iter().filter(|o| matches!(o, Entry::Item(h) if h.name == e.name && h.section == e.section)).count() > 1;
+        if same { format!("{} · {} · {}", e.name, e.card, e.section) } else { format!("{} · {}", e.name, if !e.section.is_empty() { &e.section } else if !e.card.is_empty() { &e.card } else { title }) }
     } else {
         e.name.clone()
     }
@@ -102,7 +103,7 @@ pub(super) fn at(a: &App, x: i32, y: i32, ch: i32) -> Option<Nav> {
 /// Opens line `i` of the list; a row the search found is scrolled to and marked.
 pub(super) unsafe fn open(hwnd: HWND, i: usize) {
     let Some(Entry::Item(e)) = APP.with_borrow(|a| entries(&a.pages, &a.nav_query).into_iter().nth(i)) else { return };
-    unsafe { find::open(hwnd, e.page, e.section, e.name) };
+    unsafe { find::open(hwnd, e) };
 }
 
 /// Keys of the search field: Up and Down pick a line, Enter opens the picked one, or the first; Enter and Esc end the search.
@@ -168,10 +169,6 @@ pub(super) unsafe fn close_search(hwnd: HWND) {
     }
 }
 
-fn user_name() -> String {
-    std::env::var("USERNAME").unwrap_or_default()
-}
-
 pub(super) unsafe fn paint(mem: HDC, a: &App, t: &Theme, ch: i32, searching: bool, ink: &mut Ink) {
     let p = |v: i32| v * a.dpi / 96;
     let rd = |v: i32| if t.square { 0 } else { p(v) };
@@ -227,11 +224,11 @@ pub(super) unsafe fn paint(mem: HDC, a: &App, t: &Theme, ch: i32, searching: boo
             ink.body(13.5, search_placeholder_for(lang!()), search_placeholder_rect(a.dpi), t.dim, DT_LEFT);
             ink.body(12.0, "Ctrl+K", search_hint_rect(a.dpi), t.dim, DT_RIGHT);
         }
-        let user = user_name();
+        let user = winrust_common::account::display_name();
         let face = RECT { left: us.left + p(6), top: us.top + p(5), right: us.left + p(28), bottom: us.top + p(27) };
         glass::with_canvas(mem, |g| glass::fill_rounded_on(g, face, if t.square || t.themed { t.accent } else { rgb(132, 120, 226) }, 1.0, rd(22)));
         ink.bold(12.0, &user.chars().next().map_or(String::new(), |c| c.to_uppercase().to_string()), face, t.on_accent, DT_CENTER);
-        ink.body(13.5, &user, RECT { left: face.right + p(9), right: us.right - p(10), ..us }, t.fg, DT_LEFT);
+        ink.body(13.5, user, RECT { left: face.right + p(9), right: us.right - p(10), ..us }, t.fg, DT_LEFT);
 
         // the list, cut at its top and at the user's strip
         let whole = std::mem::replace(&mut ink.clip, RECT { left: 0, top: p(NAV_TOP - 4), right: p(SIDE), bottom: foot });
@@ -280,7 +277,7 @@ pub(super) unsafe fn paint(mem: HDC, a: &App, t: &Theme, ch: i32, searching: boo
             }
         }
         if list.is_empty() {
-            ink.body(13.5, t!("Ничего не найдено", "Nothing found", ar: "لم يتم العثور على شيء", ja: "見つかりませんでした", pt: "Nada encontrado", zh: "未找到结果", cs: "Nic nenalezeno", es: "Sin resultados", de: "Nichts gefunden", fr: "Aucun résultat", tr: "Sonuç yok", tw: "找不到結果", ko: "결과 없음", uk: "Нічого не знайдено", pl: "Nic nie znaleziono"), RECT { left: p(24), top: p(NAV_TOP), right: p(SIDE - 16), bottom: p(NAV_TOP + NAV_H) }, t.dim, DT_LEFT);
+            ink.body(13.5, tr!("rust_settings.nothing_found"), RECT { left: p(24), top: p(NAV_TOP), right: p(SIDE - 16), bottom: p(NAV_TOP + NAV_H) }, t.dim, DT_LEFT);
         }
         ink.clip = whole;
         RestoreDC(mem, saved);
@@ -336,7 +333,7 @@ mod tests {
 
     #[test]
     fn a_picked_line_is_scrolled_into_view_and_keys_skip_group_captions() {
-        let flat: Vec<Entry> = (0..20).map(|page| Entry::Item(find::Hit { page: page % PAGE_KEYS.len(), section: String::new(), name: String::new() })).collect();
+        let flat: Vec<Entry> = (0..20).map(|page| Entry::Item(find::Hit { page: page % PAGE_KEYS.len(), card: String::new(), section: String::new(), name: String::new() })).collect();
         assert_eq!((scroll_to(&flat, 2, 0, 700), scroll_to(&flat, 1, 500, 700)), (0, NAV_H));
         assert_eq!(scroll_to(&flat, 19, 0, 500), max_scroll(&flat, 500));
 

@@ -10,7 +10,7 @@ pub(crate) fn is_overlay_app(p: &str) -> bool {
 pub(crate) unsafe fn open(h: HWND, reveal: bool) {
     if st(|s| s.run) {
         let Some(line) = st(|s| s.results.get(s.sel).cloned()) else { return };
-        return run_selected(h, &line, reveal && GetKeyState(VK_SHIFT as i32) < 0); // Ctrl+Shift+Enter
+        return run_selected(h, &line, false);
     }
     let Some(p) = st(|s| if s.rename.is_some() { None } else { s.results.get(s.sel).cloned() }) else { return };
     AllowSetForegroundWindow(u32::MAX); // while we are still in front: what opens may come to the front (#272)
@@ -111,7 +111,11 @@ pub(crate) unsafe fn run_selected(h: HWND, line: &str, admin: bool) {
 }
 
 pub(crate) fn command_parts(line: &str) -> (String, String) {
-    run::split_cmd(&run::expand(line), |p| std::path::Path::new(p).exists())
+    let (mut file, args) = run::split_cmd(&run::expand(line), |p| std::path::Path::new(p).exists());
+    if args.is_empty() {
+        run::drive_root(&mut file);
+    }
+    (file, args)
 }
 
 /// Only interactive Run supplies a line to try as an app name if the shell cannot find the command.
@@ -165,7 +169,7 @@ pub(crate) unsafe fn start_cmd(file: String, args: String, admin: bool, line: Op
 }
 
 pub(crate) fn not_found(file: &str) {
-    note(&winrust_common::tf!("Не удалось найти «{}». Проверьте имя и попробуйте ещё раз.", "Windows cannot find '{}'. Make sure you typed the name correctly, and then try again.", ja: "Windows が '{}' を見つけられません。名前が正しいか確認して、もう一度お試しください。", pt: "O Windows não encontrou '{}'. Verifique se digitou o nome corretamente e tente novamente.", zh: "Windows 找不到“{}”。请检查名称拼写是否正确，然后重试。", es: "Windows no encuentra «{}». Asegúrate de que escribiste bien el nombre y vuelve a intentarlo.", de: "Windows kann „{}“ nicht finden. Stellen Sie sicher, dass Sie den Namen richtig eingegeben haben, und versuchen Sie es erneut.", fr: "Windows ne trouve pas « {} ». Vérifiez que le nom est correct, puis réessayez.", tr: "Windows '{}' öğesini bulamıyor. Adı doğru yazdığınızdan emin olup tekrar deneyin.", tw: "Windows 找不到「{}」。請確定您輸入的名稱正確，然後再試一次。", uk: "Не вдалося знайти «{}». Перевірте ім'я та спробуйте ще раз.", ar: "لا يستطيع Windows العثور على '{}'. تأكد من كتابة الاسم بصورة صحيحة، ثم حاول مرة أخرى.", pl: "System Windows nie może odnaleźć „{}”. Upewnij się, że nazwa została wpisana poprawnie, i spróbuj ponownie.", file), MB_ICONERROR);
+    note(&winrust_common::trf!("rust_search.windows_cannot_find_make_sure", file), MB_ICONERROR);
 }
 
 // What the moderator signed: file → SHA-256 of the checked copy (filled by store_catalog, read when installing).
@@ -173,6 +177,7 @@ pub(crate) fn not_found(file: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    mod drive_root;
 
     #[test]
     fn overlay_app_detects_xbox_game_bar_only() {

@@ -1,6 +1,6 @@
 use super::*;
 
-use super::capture::{window_shot};
+use super::capture::{screenshot_scope, window_shot};
 use super::notice::{notice, notice_as};
 
 /// What the last upload gave: the picture's address, or what went wrong.
@@ -117,7 +117,7 @@ pub(super) fn is_video(file: &std::path::Path) -> bool {
 
 /// PrtSc pressed (`window`: with Alt): take the screenshot, then say so above the bar for a moment.
 pub(crate) unsafe fn screenshot_notice(bar: HWND, window: bool) {
-    match if window { window_shot() } else { screenshot() } {
+    match if window { window_shot() } else { screenshot_scope(prtsc_primary()) } {
         Some(path) => notice(bar, &path, saved_text(&path)),
         None => say(bar, t!("Не удалось сделать скриншот", "Could not take a screenshot", ar: "تعذّر التقاط لقطة شاشة", ja: "スクリーンショットを撮影できませんでした", pt: "Não foi possível capturar a tela", zh: "无法截图", es: "No se pudo hacer la captura de pantalla", de: "Screenshot konnte nicht erstellt werden", fr: "Impossible de prendre une capture d’écran", tr: "Ekran görüntüsü alınamadı", tw: "無法擷取螢幕畫面", uk: "Не вдалося зробити знімок екрана", pl: "Nie udało się zrobić zrzutu ekranu").to_string()),
     }

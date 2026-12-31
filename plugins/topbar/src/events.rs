@@ -93,6 +93,7 @@ pub(super) unsafe extern "system" fn win_event(_: windows_sys::Win32::UI::Access
     }
     if matches!(ev, 0x8002 | 0x8018) { notify_ui::native::on_show(w); }
     center_open_with_once(ev, w);
+    if ev == 0x0017 { switcher::recent::restored(w); } // EVENT_SYSTEM_MINIMIZEEND
     if ev == 0x8001 || (ev == 0x8003 && IsWindowVisible(w) == 0) {
         snap_group::remove_window(w);
         switcher::recent::forget(w);
@@ -109,11 +110,15 @@ pub(super) unsafe extern "system" fn win_event(_: windows_sys::Win32::UI::Access
         0x0003 => {
             let mut pid = 0;
             GetWindowThreadProcessId(w, &mut pid);
-            if w == GetForegroundWindow() {
+            let fg = GetForegroundWindow();
+            if w == fg {
                 switcher::recent::foreground(w);
                 tray_foreground_changed(w, pid);
                 update_remote_fg(w);
                 drop_target::note_window(w, true); // the activation history a drag's bring picks from
+            } else if !fg.is_null() {
+                // Focus moved past `w` during a rapid launch chain (launcher -> splash -> game): keep REMOTE_FG / SENDINPUT_BLOCKED current.
+                update_remote_fg(fg);
             }
             if pid == windows_sys::Win32::System::Threading::GetCurrentProcessId() { return; }
             crate::menu_dismiss::note_foreground(w);
@@ -138,9 +143,10 @@ pub(super) unsafe extern "system" fn win_event(_: windows_sys::Win32::UI::Access
             clear_bar_reveal();
             fs_update(bar); // EVENT_SYSTEM_FOREGROUND: the active button and fullscreen may change
             paint::sync_opaque_maximized(bar);
-            if opt(Opt::NoLang) == 0 || mac_dock() {
+            if opt(Opt::NoLang) == 0 {
                 refresh_lang();
             }
+            lang::sync_poll_rate(bar);
             true
         }
         _ => {
@@ -188,7 +194,7 @@ pub(super) unsafe fn view_sig() -> u64 {
     (uncombine(), GetForegroundWindow() as usize, BAT.get(), (CHARGING.load(Relaxed), SAVER.load(Relaxed)), VOL.get(), WIFI.get(), INET.get(), EXPLORER_UP.load(Relaxed), clock_texts()).hash(&mut h);
     (style().name(), p.bg, p.text, p.accent, i18n::style::bar_opacity(), opt(Opt::OpaqueMaximized), opt(Opt::FlatBar), opt(Opt::NoTrayLine), i18n::style::glass_cfg(), i18n::style::icon_size(), i18n::style::custom_colors()).hash(&mut h);
     PINS.with_borrow(|pins| pins.iter().for_each(|p| (p.icon as usize, p.file_manager).hash(&mut h)));
-    TAPPS.with_borrow(|t| t.iter().for_each(|x| (x.hwnd as usize, x.uid, x.icon as usize, x.hidden, &x.tip).hash(&mut h)));
+    tray::drawn_sig(&mut h);
     h.finish()
 }
 
@@ -196,17 +202,20 @@ pub(super) unsafe fn view_sig() -> u64 {
 pub(super) fn build_chord_inputs(vks: &[u16]) -> Vec<INPUT> {
     let ext = |vk: u16| if matches!(vk, VK_LWIN | VK_RWIN | VK_RMENU | VK_RCONTROL | VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN) { KEYEVENTF_EXTENDEDKEY } else { 0 };
     let mut seq = Vec::with_capacity(vks.len() * 2);
-    for &v in vks { seq.push(key_input(v, ext(v), 0)); }
-    for &v in vks.iter().rev() { seq.push(key_input(v, KEYEVENTF_KEYUP | ext(v), 0)); }
+    for &v in vks { seq.push(key_input(v, ext(v), SYNTH_TAG)); }
+    for &v in vks.iter().rev() { seq.push(key_input(v, KEYEVENTF_KEYUP | ext(v), SYNTH_TAG)); }
     seq
 }
 
 /// Presses the keys in order, releases them in reverse (e.g. Win+A) in one atomic `SendInput` batch.
 pub(super) unsafe fn keys(vks: &[u16]) {
+    try_keys(vks);
+}
+
+/// Callers with a local fallback can tell if Windows refused the batch.
+pub(super) unsafe fn try_keys(vks: &[u16]) -> bool {
     let seq = build_chord_inputs(vks);
-    if !seq.is_empty() {
-        SendInput(seq.len() as u32, seq.as_ptr(), size_of::<INPUT>() as i32);
-    }
+    !seq.is_empty() && SendInput(seq.len() as u32, seq.as_ptr(), size_of::<INPUT>() as i32) == seq.len() as u32
 }
 
 #[cfg(test)]
@@ -279,12 +288,12 @@ mod tests {
     #[test]
     fn chord_inputs_batch_downs_and_reverse_ups_with_extended_flags() {
         let seq = build_chord_inputs(&[VK_LWIN, VK_TAB]);
-        let items: Vec<(u16, u32)> = seq.iter().map(|i| unsafe { (i.Anonymous.ki.wVk, i.Anonymous.ki.dwFlags) }).collect();
+        let items: Vec<(u16, u32, usize)> = seq.iter().map(|i| unsafe { (i.Anonymous.ki.wVk, i.Anonymous.ki.dwFlags, i.Anonymous.ki.dwExtraInfo) }).collect();
         assert_eq!(items, [
-            (VK_LWIN, KEYEVENTF_EXTENDEDKEY),
-            (VK_TAB, 0),
-            (VK_TAB, KEYEVENTF_KEYUP),
-            (VK_LWIN, KEYEVENTF_KEYUP | KEYEVENTF_EXTENDEDKEY),
+            (VK_LWIN, KEYEVENTF_EXTENDEDKEY, SYNTH_TAG),
+            (VK_TAB, 0, SYNTH_TAG),
+            (VK_TAB, KEYEVENTF_KEYUP, SYNTH_TAG),
+            (VK_LWIN, KEYEVENTF_KEYUP | KEYEVENTF_EXTENDEDKEY, SYNTH_TAG),
         ]);
         assert!(build_chord_inputs(&[]).is_empty());
     }

@@ -18,6 +18,7 @@ mod groups;
 mod columns;
 mod column_drag;
 mod marquee;
+mod grid_hit;
 mod range_sel;
 mod empty_click;
 mod list_proc;
@@ -28,6 +29,7 @@ mod status;
 mod tips;
 mod chrome;
 mod chrome_menu;
+mod breadcrumbs;
 mod nav_pins;
 mod drives;
 mod nav_sections;
@@ -35,6 +37,7 @@ pub(crate) mod drive_tiles;
 mod nav_bar;
 mod nav_layout;
 mod nav_paint;
+mod nav_tree;
 pub(crate) mod nav_icons;
 pub(crate) mod fitted;
 #[cfg(test)]
@@ -54,6 +57,7 @@ pub(crate) use columns::*;
 pub(crate) use column_drag::*;
 pub use marquee::{forward_margin_press, over_list_area};
 pub(crate) use marquee::*;
+pub(crate) use grid_hit::*;
 pub(crate) use range_sel::{finish_pending_shift, trim_pending_shift};
 pub(crate) use empty_click::*;
 pub use list_proc::{row_hot};
@@ -68,7 +72,7 @@ pub(crate) use status::margin_dirty;
 pub use status::{paint_status, status_dirty};
 pub use tips::{dismiss_tip};
 pub(crate) use tips::*;
-pub use nav_pins::{HOME_ROW, nav_at, nav_hot, nav_pin_hot, nav_pin_zone, nav_refresh, nav_refresh_pins, nav_window, onedrive, onedrive_hidden, pin_action, save_pin, save_pin_place, set_onedrive_hidden};
+pub use nav_pins::{HOME_ROW, nav_at, nav_hot, nav_pin_hot, nav_pin_zone, nav_refresh, nav_refresh_pins, nav_window, onedrive_roots, onedrive_hidden, is_automatic_onedrive_row, pin_action, save_pin, save_pin_place, set_onedrive_hidden};
 pub(crate) use nav_pins::*;
 pub use drives::{command_row, FAVORITES, MAPDRIVE, drive_rows, drive_text, nav_dirty, nav_path};
 pub(crate) use drives::*;
@@ -78,7 +82,10 @@ pub(crate) use drive_tiles::{free_text, usage_bar};
 pub use nav_layout::{layout_children};
 pub(crate) use nav_layout::*;
 pub(crate) use nav_paint::*;
+pub(crate) use nav_tree::*;
 pub(crate) use chrome::proc;
+pub use breadcrumbs::{crumb_at_client, crumb_path};
+pub(crate) use breadcrumbs::*;
 
 // The colours come from the WinRust style the topbar gear picks (normal, terminal, dock, tiling): the same palette as the bar.
 pub use winrust_common::style::{pal, ui_face};
@@ -115,11 +122,12 @@ pub(crate) const CMD_GLYPHS: [&str; 7] = ["\u{E8C6}", "\u{E8C8}", "\u{E77F}", "\
 pub(crate) const CMD_END: i32 = CMD + CMD_GLYPHS.len() as i32;
 pub(crate) const TAB: i32 = 10_000; // + index
 pub(crate) const CLOSE: i32 = 100_000; // + index
+pub(crate) const CRUMB_OVERFLOW: i32 = 199_999; // « dropdown of collapsed ancestor folders
 pub(crate) const CRUMB: i32 = 200_000; // + index: a part of the path in the address pill
+pub(crate) const CRUMB_CHEV: i32 = 250_000; // + index: > subfolder dropdown after a path part
 pub(crate) const TAB_ACTIVE: i32 = 300_000; // + index: active-tab easing key in HV
 
 thread_local! {
-    pub(crate) static CRUMBS: RefCell<Vec<(RECT, PathBuf)>> = const { RefCell::new(Vec::new()) }; // where each path part was painted
     pub(crate) static SEARCHING: RefCell<Option<String>> = const { RefCell::new(None) }; // the list shows hits for this query
 }
 
@@ -157,18 +165,6 @@ pub(crate) unsafe fn scope_chip_metrics(chrome: HWND, dir: &Path) -> Option<(Str
     Some((label, (tr.right + sc(18)).min(sc(150))))
 }
 
-/// Folder of the path part `i` of the address pill.
-pub fn crumb_path(i: usize) -> Option<PathBuf> { CRUMBS.with_borrow(|c| c.get(i).map(|x| x.1.clone())) }
-
-/// True when breadcrumb `i` represents the folder already open right now.
-pub(crate) fn crumb_is_current(i: usize) -> bool {
-    let cur = crate::cur_dir();
-    CRUMBS.with_borrow(|c| c.get(i).is_some_and(|(_, p)| p.to_string_lossy().trim_end_matches(['\\', '/']).eq_ignore_ascii_case(cur.to_string_lossy().trim_end_matches(['\\', '/']))))
-}
-
-pub fn crumb_at_client(x: i32, y: i32) -> Option<usize> { crumb_at(x, y) }
-pub(crate) fn crumb_at(x: i32, y: i32) -> Option<usize> { CRUMBS.with_borrow(|c| c.iter().position(|(r, _)| inside(r, x, y))) }
-
 /// Path parts with the folder each one opens: C:\Users\me -> [("C:", C:\), ("Users", C:\Users), ("me", C:\Users\me)].
 pub(crate) fn crumbs_of(dir: &Path) -> Vec<(String, PathBuf)> {
     if no_folder(dir) { return vec![(crate::label(dir), dir.to_path_buf())]; }
@@ -179,7 +175,7 @@ pub(crate) fn crumbs_of(dir: &Path) -> Vec<(String, PathBuf)> {
         match c {
             std::path::Component::RootDir => None, // folded into the drive part
             std::path::Component::Prefix(p) => { acc.push("\\"); Some((p.as_os_str().to_string_lossy().into_owned(), acc.clone())) }
-            _ => Some((c.as_os_str().to_string_lossy().into_owned(), acc.clone())),
+            _ => Some((crate::home_name(&acc).unwrap_or_else(|| c.as_os_str().to_string_lossy().into_owned()), acc.clone())),
         }
     }).collect()
 }

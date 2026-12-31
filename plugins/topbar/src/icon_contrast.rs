@@ -92,8 +92,14 @@ unsafe fn variant(icon: HICON, size: i32, bg: u32, text: u32, allow_badge: bool)
     Variant(result)
 }
 
-/// Drops every cached contrast variant: tray icons are replaced and their handles reused, so an old bitmap keyed by a
-/// stale handle would otherwise be drawn for a new icon.
+/// Drops what was drawn from one icon: tray icons are replaced and their handles reused, so an old bitmap keyed by a stale
+/// handle would otherwise be drawn for a new icon.
+pub(super) fn forget(icon: HICON) {
+    ICONS.with_borrow_mut(|c| c.retain(|k, _| k.0 != icon as usize));
+    unsafe { crate::mac::forget_tray_icon(icon) };
+}
+
+/// Drops every cached contrast variant: the look or the size of the icons changed.
 pub(super) fn clear_cache() {
     ICONS.with_borrow_mut(|c| c.clear());
     unsafe { crate::mac::forget_tray_icons() };
@@ -136,6 +142,35 @@ mod tests {
         let mut dark = [0xff000000, 0x80000000, 0, 0];
         assert!(adapt(&mut dark, 0x161616, 0xffffff, false));
         assert_eq!(dark[0], 0xffffffff);
+    }
+    #[test]
+    fn a_replaced_tray_icon_takes_only_its_own_drawing_along() {
+        unsafe {
+            let icon = |uid, id| TIcon {
+                hwnd: null_mut(), uid, guid: [0; 16], pid: 0, icon: CopyIcon(LoadIconW(null_mut(), id)), cb: 0, ver: 0, hidden: false,
+                standard_tip: false, tip: String::new(), key: "fixture".into(), overflow_key: uid.to_string(),
+            };
+            let apps = TAPPS.replace(vec![icon(7, IDI_APPLICATION), icon(8, IDI_WARNING)]);
+            let (meter, other) = TAPPS.with_borrow(|t| (t[0].icon, t[1].icon));
+            let dc = CreateCompatibleDC(null_mut());
+            for ic in [meter, other] { draw_tray(dc, 0, 0, ic, 16); }
+            let kept = |ic: HICON| ICONS.with_borrow(|c| c.keys().any(|k| k.0 == ic as usize));
+            assert!(kept(meter) && kept(other));
+
+            // Shell_NotifyIcon(NIM_MODIFY, NIF_ICON) of the first one
+            let mut d = vec![0u8; 964];
+            (d[4], d[16], d[20]) = (1, 7, 2);
+            d[28..32].copy_from_slice(&(LoadIconW(null_mut(), IDI_ERROR) as isize as i32).to_le_bytes());
+            let data = Cds { dw: 1, cb: d.len() as u32, p: d.as_ptr() };
+            assert_eq!(tray_proc(null_mut(), WM_COPYDATA, 0, &data as *const Cds as LPARAM), 1);
+            assert_ne!(TAPPS.with_borrow(|t| t[0].icon), meter);
+            assert!(!kept(meter), "its handle may come back for another icon");
+            assert!(kept(other), "the other icons did not change");
+
+            DeleteDC(dc);
+            ICONS.with_borrow_mut(|c| c.clear());
+            for x in TAPPS.replace(apps) { DestroyIcon(x.icon); }
+        }
     }
     #[test]
     fn logos_and_tiles_are_preserved() {

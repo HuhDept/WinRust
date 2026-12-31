@@ -66,7 +66,7 @@ fn content_for_row(row: usize) -> Option<TipContent> {
             return Some(TipContent { title, details: lines.join("\n") });
         }
         let full_paths = ui::searching() || is_home(&st.dir);
-        let title = display_label(&r.name, false, full_paths);
+        let title = display_label(&r.name, false, full_paths, r.dir);
         let kind = type_text(&r.name, r.dir);
         let size = (r.size != SIZE_UNKNOWN).then(|| size_text(r.size));
         let modified = date_text(r.shown_time());

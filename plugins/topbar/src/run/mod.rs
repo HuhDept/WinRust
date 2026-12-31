@@ -11,13 +11,13 @@ mod hook_shortcuts;
 mod remote;
 pub(crate) mod start_key;
 mod synth;
+pub(crate) use synth::fg_blocks_synth as uipi_blocked;
 #[cfg(test)]
 mod run_tests;
 
 pub(super) static WIN_ALONE: AtomicBool = AtomicBool::new(false);
 pub(super) static REMOTE_FG: AtomicBool = AtomicBool::new(false);
 
-const PROBE_TAG: usize = 0x5752_5442;
 static TILE_KEY_DOWN: AtomicBool = AtomicBool::new(false);
 static TILE_VK: AtomicU32 = AtomicU32::new(0);
 static WIN_DOWN: AtomicU8 = AtomicU8::new(0); // LWin 1, RWin 2, from every event the hook sees
@@ -38,7 +38,7 @@ thread_local! {
 }
 
 pub(crate) use desktops::run_box;
-pub(crate) use synth::{allow_fg, is_stock_start, launcher_hwnd, suppressing_stock_start, update_remote_fg};
+pub(crate) use synth::{allow_fg, init_synth, is_stock_start, launcher_hwnd, suppressing_stock_start, update_remote_fg};
 pub(crate) use desktops::{default_desktop_name, desktops_menu, index_in, step_desktops};
 pub(crate) use hook::kb_hook;
 

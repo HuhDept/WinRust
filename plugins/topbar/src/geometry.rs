@@ -75,8 +75,7 @@ pub(super) unsafe fn bar_x_w() -> (i32, i32) {
         let w = mac::width();
         (left + (cx - w) / 2, w)
     } else if dock() {
-        let default_w = (cx * 3 / 5).max(sc(720));
-        let w = fit::dock_width(cx, default_w, fit_content_w(), sc(720), sc(240));
+        let w = dock_w(cx);
         (left + fit::centered_x(cx, w), w)
     } else if let Some(w) = fit_content_w() {
         let w = fit::fitted_width(cx, w, sc(240));
@@ -84,6 +83,11 @@ pub(super) unsafe fn bar_x_w() -> (i32, i32) {
     } else {
         (left, cx)
     }
+}
+
+/// Width of the floating dock on a monitor `cx` wide, for the buttons in effect: three fifths of it, or its contents.
+pub(super) unsafe fn dock_w(cx: i32) -> i32 {
+    fit::dock_width(cx, (cx * 3 / 5).max(sc(720)), fit_content_w(), sc(720), sc(240))
 }
 
 /// Natural width needed by the current buttons and the controls to their right.
@@ -157,12 +161,17 @@ pub(super) fn icon_sc(v: i32) -> i32 {
     sc((v as f32 * i18n::style::icon_size() as f32 / 100.0).round() as i32).max(1)
 }
 
+/// Thickness of a panel on a vertical or horizontal edge at the current scale.
+pub(super) fn bar_h_for_vert(vertical: bool) -> i32 {
+    let d = [-6, 0, 8, -12][i18n::style::bar_size() as usize % 4]; // small / normal / large / very small
+    if vertical { sc(fit::side_width(d, opt(Opt::SideTitles) != 0 && !mac())) } else { sc(BAR_H + d) }
+}
+
 pub(super) fn bar_h() -> i32 {
     if mac_dock() {
         return mac::bar_height();
     }
-    let d = [-6, 0, 8, -12][i18n::style::bar_size() as usize % 4]; // small / normal / large / very small
-    if vert() { sc(fit::side_width(d, side_titles())) } else { sc(BAR_H + d) }
+    bar_h_for_vert(vert())
 }
 
 pub(super) fn lang_slot() -> i32 {
@@ -195,10 +204,7 @@ pub(super) fn dev_slot() -> i32 {
 
 /// The width of the right group: exactly what paint() draws at those offsets. A wider slot was a hole between the
 /// volume icon and the clock (and a click on empty space opened the battery panel).
-pub(super) fn sys_w() -> i32 {
-    if !tray_grid::active() {
-        return unsafe { mac::status().0.w }; // the Oxid dock lays the group out by its symbols' ink
-    }
+pub(super) fn sys_w_for_vert(vertical: bool) -> i32 {
     let g = tray_grid::metrics();
     if winrust_common::style::caelestia() {
         // the side bar's own equal slots
@@ -211,9 +217,16 @@ pub(super) fn sys_w() -> i32 {
         opt(Opt::NoSound) == 0,
         BAT.get().0 >= 0,
         devbat::list().len(),
-        vert(),
+        vertical,
     );
     sc(total)
+}
+
+pub(super) fn sys_w() -> i32 {
+    if !tray_grid::active() {
+        return unsafe { mac::status().0.w }; // the Oxid dock lays the group out by its symbols' ink
+    }
+    sys_w_for_vert(vert())
 }
 
 /// Width and height of `s` in the font `f` of `dc`.

@@ -74,7 +74,19 @@ pub(super) unsafe fn tip_text(h: i32) -> String {
         },
         CPU_METER => widgets::cpu_tip(),
         VOL_I => vol_tip(),
-        DEV_I => crate::devbat::list().iter().map(|d| format!("{} {}%", d.name, d.pct)).collect::<Vec<_>>().join("  ·  "),
+        DEV_I => {
+            let mut s = String::new();
+            for d in crate::devbat::list() {
+                use std::fmt::Write;
+                if !s.is_empty() { s.push_str("  ·  "); }
+                let _ = write!(s, "{} {}%", d.name, d.pct);
+                if d.charging {
+                    s.push_str(" · ");
+                    s.push_str(t!("Заряжается", "Charging", ar: "جارٍ الشحن", ja: "充電中", pt: "Carregando", zh: "正在充电", cs: "Nabíjení", es: "Cargando", de: "Wird geladen", fr: "En charge", tr: "Şarj oluyor", tw: "充電中", ko: "충전 중", uk: "Заряджається", pl: "Ładowanie"));
+                }
+            }
+            s
+        }
         BAT_I => match BAT.get() {
             (p, ac) if p >= 0 => tf!("Батарея {p}%{}", "Battery {p}%{}", ar: "البطارية {p}%{}", ja: "バッテリー {p}%{}", pt: "Bateria {p}%{}", zh: "电量 {p}%{}", de: "Akku {p} %{}", fr: "Batterie {p}\u{00A0}%{}", tr: "Pil %{p}{}", ko: "배터리 {p}%{}", tw: "電量 {p}%{}", uk: "Батарея {p}%{}", es: "Batería {p}%{}", pl: "Bateria {p}%{}", if ac { t!(" · от сети", " · plugged in", ar: " · موصول بالشاحن", ja: " · 電源接続", pt: " · na tomada", zh: " · 已接通电源", de: " · Netzbetrieb", fr: " · sur secteur", tr: " · fişe takılı", ko: " · 전원 연결됨", tw: " · 已接上電源", uk: " · від мережі", es: " · con corriente", pl: " · podłączono zasilacz") } else { "" }),
             _ => String::new(),
@@ -188,26 +200,40 @@ pub(super) unsafe fn show_tip_at(s: String, cx: i32, buttons: bool, anchor: Opti
     set_tip_transparent(tw, false);
     shot::forget_notice(); // whatever is said now takes a screenshot's notice's place
     thumb_drop();
-    let (dc, f) = (GetDC(tw), tip_font());
-    let of = SelectObject(dc, f);
-    let (tw_px, th_px) = winrust_common::dwrite::measure_text(dc, &s, sc(280), DT_NOPREFIX | DT_WORDBREAK);
-    SelectObject(dc, of);
-    DeleteObject(f);
-    ReleaseDC(tw, dc);
-    let (w, h) = (tw_px + sc(16), th_px + sc(10));
-    TIP.set(s);
-    TIP_BTNS.set(Vec::new());
-    if let Some(anchor) = anchor {
-        let pt = anchor.center();
+    let anchor = anchor.map(|a| {
         let mut mi: MONITORINFO = zeroed();
         mi.cbSize = size_of::<MONITORINFO>() as _;
-        GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mut mi);
-        let (x, y) = anchor.position(mi.rcMonitor, w, h);
+        GetMonitorInfoW(MonitorFromPoint(a.center(), MONITOR_DEFAULTTONEAREST), &mut mi);
+        (a, mi.rcMonitor)
+    });
+    let screen_h = anchor.as_ref().map_or_else(crate::barmon::height, |(_, m)| m.bottom - m.top);
+    let dc = GetDC(tw);
+    let (w, h) = tip_size(dc, &s, screen_h - bar_h() - sc(10));
+    ReleaseDC(tw, dc);
+    TIP.set(s);
+    TIP_BTNS.set(Vec::new());
+    if let Some((anchor, screen)) = anchor {
+        let (x, y) = anchor.position(screen, w, h);
         SetWindowRgn(tw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(8), rr(8)), 1);
         SetWindowPos(tw, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     } else { place_tip(tw, w, h, cx, 8); }
     InvalidateRect(tw, null(), 1);
     true
+}
+
+/// Lines of a tip: more than any tray tip needs (Windows gives those 127 characters). A longer text ends in an ellipsis.
+const TIP_LINES: usize = 12;
+
+/// The popup for the text `s`, no higher than `TIP_LINES` and than `room`.
+unsafe fn tip_size(dc: HDC, s: &str, room: i32) -> (i32, i32) {
+    let f = tip_font();
+    let of = SelectObject(dc, f);
+    let measure = |s: &str| winrust_common::dwrite::measure_text(dc, s, sc(280), DT_NOPREFIX | DT_WORDBREAK);
+    let (w, h) = measure(s);
+    let most = measure(&["X"; TIP_LINES].join("\n")).1;
+    SelectObject(dc, of);
+    DeleteObject(f);
+    (w + sc(16), (h.min(most) + sc(10)).min(room))
 }
 
 /// The notice's bar laid out and set in place over the bar, one horizontal line for what it shows now.
@@ -357,6 +383,20 @@ mod vol_osd_tests {
         }
         assert!(should_suppress_tip(false, false, true));
         assert!(should_suppress_tip(true, false, true));
+    }
+
+    #[test]
+    fn a_long_tip_stops_growing_and_a_short_one_keeps_its_size() {
+        use super::*;
+        unsafe {
+            let dc = CreateCompatibleDC(null_mut());
+            let lines = |n: usize| tip_size(dc, &vec!["word"; n].join("\n"), 4000);
+            assert!(lines(1).1 < lines(2).1 && lines(TIP_LINES - 1).1 < lines(TIP_LINES).1);
+            assert_eq!(lines(TIP_LINES + 1), lines(TIP_LINES));
+            assert_eq!(tip_size(dc, &"word ".repeat(2000), 4000).1, lines(TIP_LINES).1);
+            assert_eq!(tip_size(dc, &"word ".repeat(2000), 50).1, 50); // a screen with less room than that
+            DeleteDC(dc);
+        }
     }
 
     #[test]
