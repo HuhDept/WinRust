@@ -37,7 +37,7 @@ pub(super) fn run() {
     unsafe {
         // `topbar --activate <app id>`: the short-lived helper of an elevated bar (see activate_app); no bar, no hooks
         let argv: Vec<String> = winrust_common::launch::args().collect();
-        if crate::agent::command_line(&argv) || crate::quick::media_command_line(&argv) {
+        if crate::agent::command_line(&argv) || crate::quick::media_command_line(&argv) || crate::quick::npsm_command_line(&argv) {
             return;
         }
         if let Some(id) = activate_request(&argv) {
@@ -174,6 +174,7 @@ pub(super) fn run() {
         // our Shell_TrayWnd up before Explorer's kept a sign-in Explorer from becoming the shell (no Settings, no Win+I)
         winrust_common::settings::wait_for_explorer(std::time::Duration::from_secs(45));
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        crate::quick::npsm_ensure_started(); // Win10 only: unelevated NPSM host for SMTC when the shell broker never started
         ensure_hide_minimized();
         let (mut gtok, mut gin): (usize, GdiplusStartupInput) = (0, zeroed());
         gin.GdiplusVersion = 1;

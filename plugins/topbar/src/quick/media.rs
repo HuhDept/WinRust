@@ -29,9 +29,11 @@ use windows::Media::Control::GlobalSystemMediaTransportControlsSessionPlaybackSt
 mod art;
 mod bridge;
 mod fallback;
+mod npsm_host;
 mod session;
 pub(crate) use art::{ART, ART_DATA};
 pub(crate) use bridge::command_line;
+pub(crate) use npsm_host::{command_line as npsm_command_line, ensure_started as npsm_ensure_started};
 static BRIDGE_ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static LAST_BRIDGE_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 use session::{preferred_session, ranked_sessions, read_session, usable_session};
