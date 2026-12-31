@@ -224,6 +224,8 @@ pub(crate) enum Cmd {
     AdapterStatus(String, bool),
     /// Copies only the visible Windows edition, version and build from About.
     CopyWindowsInfo(String),
+    /// Copies only the displayed processor and memory from About.
+    CopyHardwareInfo(String),
 }
 pub(crate) struct Page {
     pub(crate) title: String,

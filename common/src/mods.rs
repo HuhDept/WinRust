@@ -10,6 +10,7 @@
 //! ```
 //!
 //! rs-launcher reads them (with the user's own rights, never elevated) each time the card opens.
+use crate::tr;
 use std::path::PathBuf;
 
 #[derive(Debug, PartialEq, Clone)]
@@ -106,8 +107,9 @@ pub fn safe_file(f: &str) -> bool {
 pub fn fetch(url: &str) -> Option<String> {
     use std::os::windows::process::CommandExt;
     let curl = PathBuf::from(std::env::var("SystemRoot").unwrap_or(r"C:\Windows".into())).join(r"System32\curl.exe");
+    // -q first: the user's .curlrc would be read with our rights, and it can name a file to write.
     // -g: no {a,b} / [1-9] globbing; no redirects: both would reach hosts a mod did not declare
-    let o = std::process::Command::new(curl).args(["-fsSLg", "--max-redirs", "0", "--max-time", "15", "--proto", "=https", url]).args(crate::proxy::curl_args()).creation_flags(0x0800_0000).output().ok()?;
+    let o = std::process::Command::new(curl).args(["-q", "-fsSLg", "--max-redirs", "0", "--max-time", "15", "--proto", "=https", url]).args(crate::proxy::curl_args()).creation_flags(0x0800_0000).output().ok()?;
     o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
 }
 
@@ -116,7 +118,8 @@ pub fn fetch(url: &str) -> Option<String> {
 pub fn fetch_bytes(url: &str) -> Option<Vec<u8>> {
     use std::os::windows::process::CommandExt;
     let curl = std::path::PathBuf::from(std::env::var("SystemRoot").unwrap_or(r"C:\Windows".into())).join(r"System32\curl.exe");
-    let o = std::process::Command::new(curl).args(["-fsSLg", "--max-redirs", "5", "--max-time", "120", "--proto", "=https", url]).args(crate::proxy::curl_args()).creation_flags(0x0800_0000).output().ok()?;
+    // -q as in `fetch`; --proto-redir states the redirect policy explicitly, as the updater does
+    let o = std::process::Command::new(curl).args(["-q", "-fsSLg", "--max-redirs", "5", "--max-time", "120", "--proto", "=https", "--proto-redir", "=https", url]).args(crate::proxy::curl_args()).creation_flags(0x0800_0000).output().ok()?;
     o.status.success().then_some(o.stdout)
 }
 
@@ -129,7 +132,7 @@ pub fn local_in(folder: &std::path::Path, known: &[Entry]) -> Vec<Entry> {
     let mut v: Vec<Entry> = std::fs::read_dir(folder).into_iter().flatten().flatten()
         .filter_map(|e| e.file_name().into_string().ok())
         .filter(|f| safe_file(f) && !known.iter().any(|k| k.file.eq_ignore_ascii_case(f)))
-        .map(|f| Entry { name: f.rsplit_once('.').map_or(f.clone(), |(n, _)| n.to_string()), desc: crate::t!("Локальный мод", "Local mod", ar: "تعديل محلي", tw: "本機模組", zh: "本地模组", es: "Mod local", uk: "Локальний мод", de: "Lokaler Mod", pl: "Mod lokalny").to_string(), author: String::new(), file: f })
+        .map(|f| Entry { name: f.rsplit_once('.').map_or(f.clone(), |(n, _)| n.to_string()), desc: tr!("common_lib.local_mod").to_string(), author: String::new(), file: f })
         .collect();
     v.sort_by(|a, b| a.file.cmp(&b.file));
     v

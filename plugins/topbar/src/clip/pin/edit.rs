@@ -5,7 +5,10 @@ use super::window::PinState;
 use crate::clip::draw::draw_stroke;
 use windows_sys::Win32::System::SystemServices::MK_SHIFT;
 
-const TOOLS: [Tool; 4] = [Tool::Pen, Tool::Rect, Tool::Arrow, Tool::Blur];
+const TOOLS: [Tool; 5] = [Tool::Pen, Tool::Rect, Tool::Arrow, Tool::Blur, Tool::Line];
+const UNDO: usize = TOOLS.len() + 1;
+const APPLY: usize = UNDO + 1;
+const DISCARD: usize = APPLY + 1;
 
 pub(super) struct Edit {
     preview: HBITMAP,
@@ -76,9 +79,9 @@ unsafe fn menu(h: HWND, tool: Tool, undo: bool) -> usize {
         AppendMenuW(m, if *t == tool { MF_CHECKED } else { MF_STRING }, i + 1, label.as_ptr());
     }
     AppendMenuW(m, MF_SEPARATOR, 0, null());
-    AppendMenuW(m, if undo { MF_STRING } else { MF_GRAYED }, 5, wide(tr!("topbar.undo_ctrl_z")).as_ptr());
-    AppendMenuW(m, MF_STRING, 6, wide(tr!("topbar.apply_annotations_enter")).as_ptr());
-    AppendMenuW(m, MF_STRING, 7, wide(tr!("topbar.discard_edits_esc")).as_ptr());
+    AppendMenuW(m, if undo { MF_STRING } else { MF_GRAYED }, UNDO, wide(tr!("topbar.undo_ctrl_z")).as_ptr());
+    AppendMenuW(m, MF_STRING, APPLY, wide(tr!("topbar.apply_annotations_enter")).as_ptr());
+    AppendMenuW(m, MF_STRING, DISCARD, wide(tr!("topbar.discard_edits_esc")).as_ptr());
     let mut p = POINT::default();
     GetCursorPos(&mut p);
     crate::i18n::style::menus();
@@ -131,23 +134,23 @@ pub(super) unsafe fn input(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<
                 menu(h, edit.tool, !edit.marks.is_empty())
             } else {
                 match wp as u16 {
-                    VK_ESCAPE => 7,
-                    VK_RETURN => 6,
-                    VK_Z if GetKeyState(VK_CONTROL as i32) < 0 => 5,
-                    VK_1..=VK_4 => wp - VK_1 as usize + 1,
-                    _ if first_space => 6,
+                    VK_ESCAPE => DISCARD,
+                    VK_RETURN => APPLY,
+                    VK_Z if GetKeyState(VK_CONTROL as i32) < 0 => UNDO,
+                    VK_1..=VK_5 => wp - VK_1 as usize + 1,
+                    _ if first_space => APPLY,
                     _ => return Some(0),
                 }
             };
             let ptr = GetWindowLongPtrW(h, GWLP_USERDATA) as *mut PinState;
             if ptr.is_null() { return Some(0); }
             let Some(edit) = (*ptr).edit.as_mut() else { return Some(0) };
-            if edit.pending.is_some() && id != 7 { return Some(0); }
+            if edit.pending.is_some() && id != DISCARD { return Some(0); }
             match id {
-                1..=4 => edit.tool = TOOLS[id - 1],
-                5 => { edit.marks.pop(); (*ptr).redraw(); }
-                6 | 7 => {
-                    (*ptr).finish(id == 6);
+                1..=5 => edit.tool = TOOLS[id - 1],
+                UNDO => { edit.marks.pop(); (*ptr).redraw(); }
+                APPLY | DISCARD => {
+                    (*ptr).finish(id == APPLY);
                     if GetCapture() == h { ReleaseCapture(); }
                     SetCursor(LoadCursorW(null_mut(), IDC_SIZEALL));
                 }

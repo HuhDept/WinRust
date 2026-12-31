@@ -40,5 +40,6 @@ pub(crate) fn label(dir: &Path) -> String {
     if is_home(dir) { return home_label().into(); }
     if is_network(dir) { return ui::network_label().into(); }
     if dir.as_os_str() == sh::PORTABLE { return ui::devices_label().into(); }
+    if let Some(n) = home_name(dir) { return n; }
     dir.file_name().map_or_else(|| dir.to_string_lossy().into_owned(), |n| n.to_string_lossy().into_owned())
 }

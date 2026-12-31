@@ -216,7 +216,7 @@ pub(super) unsafe fn menu_heads(dc: HDC, f_small: HFONT, line: u32) {
     });
 }
 
-/// What the nine tiles show now: the Wi-Fi signal (-1: not connected), which are switched on, and of each its icon,
+/// What the tiles show now: the Wi-Fi signal (-1: not connected), which are switched on, and of each its icon,
 /// name and state line.
 unsafe fn tile_faces() -> (i32, [bool; TILES as usize], [(&'static str, String, String); TILES as usize]) {
     let (q, won) = (WIFI.get(), wifi_on());
@@ -239,7 +239,8 @@ unsafe fn tile_faces() -> (i32, [bool; TILES as usize], [(&'static str, String, 
         let connected: Vec<String> = BT_DEVS.with_borrow(|d| d.iter().filter(|x| x.connected).map(|x| x.name.clone()).collect());
         if bt == Some(true) && !connected.is_empty() { connected.join(", ") } else { onoff(bt) }
     };
-    let states = [won, bt == Some(true), air == Some(true), acc, eco, false, hot == Some(true), night == Some(true), false, vpn == Some(true), !light[0], crate::quiet::on()];
+    let rotation_lock = crate::quick::rotation_lock();
+    let states = [won, bt == Some(true), air == Some(true), acc, eco, false, hot == Some(true), night == Some(true), false, vpn == Some(true), !light[0], crate::quiet::on(), rotation_lock];
     let vpn_sub = if crate::quick::vpn_connecting() { tr!("topbar.connecting").to_string() } else { onoff(vpn) };
     let mode = match light {
         [true, true] => tr!("topbar.light"),
@@ -259,6 +260,7 @@ unsafe fn tile_faces() -> (i32, [bool; TILES as usize], [(&'static str, String, 
         ("\u{E705}", "VPN".to_string(), vpn_sub),
         ("\u{E793}", tr!("topbar.windows_mode").to_string(), mode.to_string()),
         ("\u{E7ED}", tr!("topbar.do_not_disturb").to_string(), onoff(Some(crate::quiet::on()))),
+        ("\u{E755}", t!("Блокировка поворота", "Rotation lock", ar: "قفل التدوير", ja: "回転ロック", pt: "Bloqueio de rotação", zh: "旋转锁定", cs: "Uzamčení otáčení", es: "Bloqueo de rotación", de: "Drehsperre", fr: "Verrouillage de la rotation", tr: "Döndürme kilidi", tw: "旋轉鎖定", ko: "회전 잠금", uk: "Блокування повороту", pl: "Blokada obrotu").to_string(), onoff(Some(rotation_lock))),
     ];
     (q, states, tiles)
 }

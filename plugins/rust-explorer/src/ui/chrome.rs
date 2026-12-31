@@ -84,7 +84,7 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
                 }
             }
             let l = layout_now();
-            let k = match hit(&l, x, y) { NONE => crumb_at(x, y).map_or(NONE, |i| CRUMB + i as i32), k => k };
+            let k = match hit(&l, x, y) { NONE => crumb_hit(x, y), k => k };
             let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
             TrackMouseEvent(&mut tme);
             if HOT.replace(k) != k {
@@ -103,6 +103,22 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
             let l = layout_now();
             let k = hit(&l, x, y);
             if k == NONE {
+                if crumb_overflow_at(x, y) {
+                    if m == WM_LBUTTONDOWN {
+                        crate::edits::close_if_inactive();
+                        PRESS.set((CRUMB_OVERFLOW, now()));
+                        open_overflow_menu(h);
+                    }
+                    return 0;
+                }
+                if let Some(ci) = crumb_chev_at(x, y) {
+                    if m == WM_LBUTTONDOWN {
+                        crate::edits::close_if_inactive();
+                        PRESS.set((CRUMB_CHEV + ci as i32, now()));
+                        open_chevron_menu(h, ci);
+                    }
+                    return 0;
+                }
                 if m == WM_LBUTTONDBLCLK && inside(&l.pill, x, y) {
                     if searching() && !recent() { crate::edits::search_focus(); } else { crate::edits::address_focus(); }
                     InvalidateRect(h, ptr::null(), 0);

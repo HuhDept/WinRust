@@ -71,6 +71,8 @@ mod tests {
         assert_eq!(layout_short("00020418", "ROM"), "ROP");
         assert_eq!(layout_short("00010418", "ROM"), "ROS");
         assert_eq!(layout_short("00000410", "ITA"), "ITA");
+        // Ukrainian (Enhanced) ships KBDUR1.DLL: the digit is a variant number, keep the language tag
+        assert_eq!(layout_short("00020422", "UKR"), "UKR");
     }
 
     #[test]

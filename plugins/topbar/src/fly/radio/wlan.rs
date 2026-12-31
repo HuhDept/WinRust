@@ -103,8 +103,113 @@ unsafe fn read_one(h: HANDLE, g: &windows_sys::core::GUID) -> (Vec<Net>, bool) {
                 None => out.insert(0, Net { ssid: c.ssid.clone(), raw: c.raw.clone(), q: c.q, secure: c.auth != 1, profile: Some(c.ssid.clone()), connected: true, auth: c.auth, g: *g, adapter: String::new(), ways: vec![], conn: Some(c) }),
             }
         }
-        (out, err == ERROR_ACCESS_DENIED)
+        let denied = err == ERROR_ACCESS_DENIED;
+        if denied {
+            // No scan list without location permission (Windows 11 24H2): fall back to the connected
+            // network's name (NLM) and the saved profiles, which need no permission.
+            out = saved_profiles(h, g, current_profile_name(g));
+        }
+        (out, denied)
     }
+}
+
+/// The connected network's profile name for adapter `g`, from the Network List Manager (the source of
+/// `Get-NetConnectionProfile`): `WlanQueryInterface` answers ACCESS_DENIED for the current connection
+/// without location permission.
+fn current_profile_name(g: &windows_sys::core::GUID) -> Option<String> {
+    use windows::Win32::Networking::NetworkListManager::*;
+    use windows::Win32::System::Com::*;
+    let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+    unsafe {
+        let nlm: INetworkListManager = CoCreateInstance::<_, INetworkListManager>(&NetworkListManager, None, CLSCTX_ALL).ok()?;
+        let conns = nlm.GetNetworkConnections().ok()?;
+        loop {
+            let mut one = [None];
+            let mut n = 0u32;
+            if conns.Next(&mut one, Some(&mut n)).is_err() || n == 0 {
+                break;
+            }
+            let Some(c) = one[0].take() else { break };
+            let Ok(id) = c.GetAdapterId() else { continue };
+            let gid = windows_sys::core::GUID { data1: id.data1, data2: id.data2, data3: id.data3, data4: id.data4 };
+            if same_adapter(g, &gid) {
+                if let Ok(cn) = c.GetConnectivity() {
+                    if cn.0 != 0 {
+                        return c.GetNetwork().ok().and_then(|net| net.GetName().ok()).map(|b| b.to_string());
+                    }
+                }
+            }
+        }
+        None
+    }
+}
+
+/// A profile XML tag's text (first occurrence), or "".
+fn xml_tag<'a>(xml: &'a str, tag: &str) -> &'a str {
+    let open = format!("<{tag}>");
+    let close = format!("</{tag}>");
+    xml.find(&open).map_or("", |i| {
+        let rest = &xml[i + open.len()..];
+        &rest[..rest.find(&close).unwrap_or(rest.len())]
+    })
+}
+
+/// `(auth algorithm, secured)` from a profile XML; unknowns read as WPA2-Personal.
+fn auth_from_xml(xml: &str) -> (i32, bool) {
+    match xml_tag(xml, "authentication") {
+        "open" => (1, false),
+        "WPAPSK" => (4, true),
+        "WPA2PSK" => (7, true),
+        "WPA3SAE" => (9, true),
+        _ if xml_tag(xml, "encryption") == "none" => (1, false),
+        _ => (7, true),
+    }
+}
+
+/// `(auth algorithm, secured)` of a saved profile, from its XML; unknowns read as WPA2-Personal.
+unsafe fn profile_auth(h: HANDLE, g: &windows_sys::core::GUID, name: &str) -> (i32, bool) {
+    let w = wide(name);
+    let mut xml: windows_sys::core::PWSTR = null_mut();
+    if WlanGetProfile(h, g, w.as_ptr(), null(), &mut xml, null_mut(), null_mut()) != 0 || xml.is_null() {
+        return (7, true);
+    }
+    let mut len = 0usize;
+    while *xml.add(len) != 0 {
+        len += 1;
+    }
+    let s = String::from_utf16_lossy(core::slice::from_raw_parts(xml, len)).to_owned();
+    WlanFreeMemory(xml as *const _);
+    auth_from_xml(&s)
+}
+
+/// Saved profiles of one adapter as panel rows (the no-location fallback of `read_one`): the connected
+/// network first. Signal quality is unknown without a scan: 100 on the connected row (as `status::wifi`
+/// fakes it), -1 (unknown) elsewhere.
+unsafe fn saved_profiles(h: HANDLE, g: &windows_sys::core::GUID, current: Option<String>) -> Vec<Net> {
+    let mut out: Vec<Net> = vec![];
+    let mut list: *mut WLAN_PROFILE_INFO_LIST = null_mut();
+    if WlanGetProfileList(h, g, null(), &mut list) == 0 {
+        let l = &*list;
+        for i in 0..l.dwNumberOfItems as usize {
+            let p = &*l.ProfileInfo.as_ptr().add(i);
+            let end = p.strProfileName.iter().position(|&c| c == 0).unwrap_or(p.strProfileName.len());
+            let name = String::from_utf16_lossy(&p.strProfileName[..end]).to_owned();
+            if name.is_empty() {
+                continue;
+            }
+            let (auth, secure) = profile_auth(h, g, &name);
+            let connected = current.as_deref() == Some(name.as_str());
+            out.push(Net { ssid: name.clone(), raw: name.as_bytes().to_vec(), q: if connected { 100 } else { -1 }, secure, profile: Some(name), connected, auth, g: *g, adapter: String::new(), ways: vec![], conn: None });
+        }
+        WlanFreeMemory(list as *const _);
+    }
+    if let Some(name) = current {
+        if !out.iter().any(|n| n.ssid == name) {
+            out.insert(0, Net { ssid: name.clone(), raw: name.as_bytes().to_vec(), q: 100, secure: true, profile: Some(name), connected: true, auth: 7, g: *g, adapter: String::new(), ways: vec![], conn: None });
+        }
+    }
+    out.sort_by_key(|n| !n.connected);
+    out
 }
 
 pub(in crate::fly) unsafe fn read_nets(scan: bool) -> NetworkSnapshot {
@@ -294,6 +399,17 @@ mod auth_tests {
         assert!(wifi_is_on(false, 75, Some(false)));
         assert!(wifi_is_on(true, 80, Some(true)));
         assert!(wifi_is_on(false, 80, None));
+    }
+
+    #[test]
+    fn profile_xml_auth_is_read_from_the_first_tags() {
+        use super::auth_from_xml;
+        assert_eq!(auth_from_xml("<x><authentication>WPA2PSK</authentication><encryption>AES</encryption></x>"), (7, true));
+        assert_eq!(auth_from_xml("<authentication>open</authentication><encryption>none</encryption>"), (1, false));
+        assert_eq!(auth_from_xml("<authentication>WPA3SAE</authentication>"), (9, true));
+        assert_eq!(auth_from_xml("<authentication>WPAPSK</authentication>"), (4, true));
+        assert_eq!(auth_from_xml("<encryption>none</encryption>"), (1, false));
+        assert_eq!(auth_from_xml(""), (7, true));
     }
 
     #[test]

@@ -94,7 +94,7 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
             let typed = REM_TEXT.with_borrow(|t| t.clone());
             let inner = RECT { left: inp.left + sc(10), right: inp.right - sc(8), ..inp };
             if !ime::paint(dc, &typed, inner) {
-                text(dc, tr!("topbar.e_g_15_30_call_mum_then_enter"), inner, pal().dim, DT_LEFT);
+                text(dc, tr!("topbar.e_g_15_30_call_mum_then_enter"), inner, pal().dim, start);
             }
             let add_bg = mix(card, pal().text, 0.08);
             fill(dc, add, add_bg, sc(10)); // g() only paints while hovered, so the button itself is drawn first

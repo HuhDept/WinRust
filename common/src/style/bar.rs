@@ -185,6 +185,10 @@ fn tiling_top_of(style: Style, side: u8) -> bool {
     style == Style::Tiling && side == 0
 }
 
+pub fn click_through_label() -> &'static str {
+    crate::tr!("common_lib.click_through_bar_gaps")
+}
+
 static OPACITY: CachedU8 = CachedU8::new("bar-opacity.txt", 100);
 
 /// How opaque the topbar's background is, percent (0..=100; 0 = only the icons and texts show). Re-read once a second.

@@ -198,6 +198,7 @@ pub(in crate::clip) fn sel_item_meta(act: SelAction) -> (&'static str, &'static 
         SelAction::Tool(Tool::Rect) => ("\u{E739}", tr!("topbar.box")),
         SelAction::Tool(Tool::Ellipse) => ("\u{EA3A}", tr!("topbar.ellipse")),
         SelAction::Tool(Tool::Arrow) => ("\u{E72A}", tr!("topbar.arrow")),
+        SelAction::Tool(Tool::Line) => ("\u{E921}", t!("Линия", "Line", ar: "خط", tw: "直線", zh: "直线", es: "Línea", uk: "Лінія", ja: "直線", pt: "Linha", cs: "Čára", de: "Linie", fr: "Ligne", tr: "Çizgi", ko: "직선", pl: "Linia")),
         SelAction::Tool(Tool::Text) => ("\u{E8D2}", tr!("topbar.text")),
         SelAction::Tool(Tool::Blur) => ("\u{E80A}", tr!("topbar.blur")),
         SelAction::Tool(Tool::Redact) => ("\u{E72E}", tr!("topbar.redact")),

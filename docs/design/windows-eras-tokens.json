@@ -1,0 +1,642 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "schema_version": "1.1.0",
+  "reference_dpi": 96,
+  "color_format": "standard_hex_rgb_and_straight_alpha_0_to_1",
+  "eras": {
+    "win_xp_luna_blue": {
+      "meta": {
+        "display_name": "Windows XP (Classic) — Luna Blue",
+        "design_language": "Luna",
+        "variants": [
+          "NormalColor",
+          "Homestead",
+          "Metallic",
+          "Royale",
+          "RoyaleNoir",
+          "Embedded",
+          "Zune"
+        ],
+        "blend_color_space": "srgb",
+        "compositor_mode": "gdi_uxtheme_9slice"
+      },
+      "palette": {
+        "window_client_bg": { "hex": "#FFFFFF", "alpha": 1.0, "source": "verified" },
+        "dialog_surface_bg": { "hex": "#ECE9D8", "alpha": 1.0, "source": "verified" },
+        "elevated_pane_bg": { "hex": "#D6DFF5", "alpha": 1.0, "source": "verified" },
+        "taskbar_primary": { "hex": "#245DDA", "alpha": 1.0, "source": "community_extraction" },
+        "taskbar_systray": { "hex": "#14A5F4", "alpha": 1.0, "source": "verified" },
+        "start_button_bg": { "hex": "#31A431", "alpha": 1.0, "source": "verified" },
+        "titlebar_active_bg": { "hex": "#0062EA", "alpha": 1.0, "source": "verified" },
+        "titlebar_active_fg": { "hex": "#FFFFFF", "alpha": 1.0, "source": "verified" },
+        "titlebar_inactive_bg": { "hex": "#8EB6D9", "alpha": 1.0, "source": "approximate" },
+        "titlebar_inactive_fg": { "hex": "#D2ECFF", "alpha": 1.0, "source": "approximate" },
+        "text_primary": { "hex": "#000000", "alpha": 1.0, "source": "verified" },
+        "text_secondary": { "hex": "#0046D5", "alpha": 1.0, "source": "verified" },
+        "text_disabled": { "hex": "#A1A192", "alpha": 1.0, "source": "verified" },
+        "border_input": { "hex": "#7F9DB9", "alpha": 1.0, "source": "verified" },
+        "divider_default": { "hex": "#C7C5B2", "alpha": 1.0, "source": "verified" },
+        "accent_selection": { "hex": "#316AC5", "alpha": 1.0, "source": "verified" },
+        "hover_accent_ring": { "hex": "#E68B2C", "alpha": 1.0, "source": "verified" },
+        "close_button_bg": { "hex": "#DE5C2F", "alpha": 1.0, "source": "verified" },
+        "semantic_success": { "hex": "#22C020", "alpha": 1.0, "source": "verified" },
+        "semantic_warning": { "hex": "#FFCC00", "alpha": 1.0, "source": "verified" },
+        "semantic_error": { "hex": "#FF3300", "alpha": 1.0, "source": "verified" }
+      },
+      "materials": {
+        "window_chrome": {
+          "kind": "glossy_vertical_gradient",
+          "stops": ["#081BCB", "#0062EA", "#14A5F4", "#0046D5"],
+          "fallback_no_themes": {
+            "kind": "windows_classic_3d",
+            "face_hex": "#D4D0C8",
+            "caption_hex": "#0A246A"
+          }
+        },
+        "flyout_surface": { "kind": "solid", "hex": "#FFFFFF" },
+        "modal_scrim": { "kind": "none" },
+        "shadows": {
+          "window": null,
+          "icon_drop_shadow": {
+            "angle_deg": 135,
+            "distance_px": 2,
+            "blur_px": 2,
+            "color": "#000000",
+            "alpha": 0.75
+          }
+        }
+      },
+      "geometry": {
+        "base_grid_px": 1,
+        "taskbar": {
+          "height_normal_px": 30,
+          "height_compact_px": null,
+          "alignment": "left",
+          "show_start_button": true,
+          "app_button_width_range_px": [40, 160],
+          "show_desktop_width_px": 0
+        },
+        "window": {
+          "titlebar_height_px": 28,
+          "title_alignment": "left",
+          "border_visible_px": 3,
+          "corner_radius_top_px": 8,
+          "corner_radius_bottom_px": 0,
+          "corner_radius_maximized_px": 0
+        },
+        "controls": {
+          "caption_btn_std_px": [21, 21],
+          "caption_btn_close_px": [21, 21],
+          "push_btn_min_px": [75, 23],
+          "checkbox_px": 13,
+          "control_radius_px": 1,
+          "flyout_radius_px": 0,
+          "tooltip_radius_px": 0
+        },
+        "start_surface": {
+          "mode": "two_column_fixed_menu",
+          "resizable": false,
+          "live_tiles": false
+        }
+      },
+      "typography": {
+        "ui_family": "Tahoma",
+        "titlebar_family": "Trebuchet MS",
+        "palette_title_family": "Verdana",
+        "header_family": "Franklin Gothic",
+        "body_size_px": 10.67,
+        "title_size_px": 13.33,
+        "title_weight": 700,
+        "rendering": "gdi_standard_or_cleartype"
+      },
+      "motion": {
+        "control_state_transition_ms": 0,
+        "enter_curve": "step_end",
+        "enter_duration_ms": 0,
+        "exit_curve": "step_end",
+        "exit_duration_ms": 0,
+        "features": ["window_ghosting", "balloon_fade"]
+      }
+    },
+    "win_7_aero_glass": {
+      "meta": {
+        "display_name": "Windows 7 (Classic) — Aero Glass",
+        "design_language": "Windows Aero",
+        "variants": ["AeroGlass", "AeroOpaque", "AeroBasic"],
+        "blend_color_space": "srgb",
+        "compositor_mode": "dwm_gaussian_glass"
+      },
+      "palette": {
+        "window_client_bg": { "hex": "#FFFFFF", "alpha": 1.0, "source": "verified" },
+        "dialog_surface_bg": { "hex": "#F0F0F0", "alpha": 1.0, "source": "verified" },
+        "glass_colorization_default": { "hex": "#74B8FC", "alpha": 0.42, "source": "accent_derived" },
+        "glass_ref_7css_tint": { "hex": "#4580C4", "alpha": 1.0, "source": "community_7_css" },
+        "aero_basic_active_caption": { "hex": "#99B4D1", "alpha": 1.0, "source": "verified" },
+        "aero_basic_inactive_caption": { "hex": "#D7E4F2", "alpha": 1.0, "source": "verified" },
+        "text_primary": { "hex": "#000000", "alpha": 1.0, "source": "verified" },
+        "text_disabled": { "hex": "#6D6D6D", "alpha": 1.0, "source": "verified" },
+        "border_window_outer": { "hex": "#000000", "alpha": 0.702, "source": "community_7_css" },
+        "border_window_inner_rim": { "hex": "#FFFFFF", "alpha": 0.667, "source": "community_7_css" },
+        "divider_default": { "hex": "#CFCFCF", "alpha": 1.0, "source": "community_7_css" },
+        "accent_selection": { "hex": "#3399FF", "alpha": 1.0, "source": "verified" },
+        "caption_hover_glow": { "hex": "#5DC4F0", "alpha": 1.0, "source": "community_7_css" },
+        "close_default_bg": { "hex": "#D54F36", "alpha": 1.0, "source": "community_7_css" },
+        "close_hover_bg": { "hex": "#D42809", "alpha": 1.0, "source": "community_7_css" },
+        "close_hover_glow": { "hex": "#E68E75", "alpha": 1.0, "source": "community_7_css" },
+        "close_pressed_bg": { "hex": "#7D0D01", "alpha": 1.0, "source": "community_7_css" }
+      },
+      "materials": {
+        "window_chrome": {
+          "kind": "aero_glass",
+          "blur_sigma_px": 3.0,
+          "measured_sp1_blur_span_px": 8.84,
+          "openglass_slider_defaults": {
+            "color_balance": 0.10,
+            "afterglow_balance": 0.10,
+            "blur_balance": 0.50
+          },
+          "dwmblurglass_sky_test_ratios": {
+            "active_afterglow": 0.43,
+            "active_blur": 0.49,
+            "inactive_color_factor": 0.40,
+            "inactive_afterglow": 0.60,
+            "inactive_blur": 0.65
+          },
+          "reflection_parallax": true,
+          "reflection_angle_deg": 54,
+          "caption_text_glow_px": 15,
+          "fallback_no_transparency": {
+            "kind": "aero_opaque_blend",
+            "approx_base_gray_hex": "#EBEBEB"
+          },
+          "fallback_no_dwm": {
+            "kind": "aero_basic",
+            "active_hex": "#99B4D1",
+            "inactive_hex": "#D7E4F2"
+          }
+        },
+        "shadows": {
+          "window": {
+            "offset_x": 2,
+            "offset_y": 2,
+            "blur_px": 10,
+            "spread_px": 1,
+            "color": "#000000",
+            "alpha": 0.702
+          }
+        }
+      },
+      "geometry": {
+        "base_grid_px": 1,
+        "taskbar": {
+          "height_normal_px": 40,
+          "height_compact_px": 30,
+          "alignment": "left",
+          "show_start_button": true,
+          "start_orb_frame_px": [54, 54],
+          "app_button_width_px": 60,
+          "app_icon_px": 32,
+          "show_desktop_width_px": 15
+        },
+        "window": {
+          "titlebar_height_px": 30,
+          "title_alignment": "left",
+          "border_width_px": 1,
+          "padded_border_px": 4,
+          "corner_radius_top_px": 6,
+          "corner_radius_bottom_px": 6,
+          "corner_radius_maximized_px": 0
+        },
+        "controls": {
+          "caption_btn_std_px": [29, 20],
+          "caption_btn_close_px": [48, 20],
+          "caption_cluster_bottom_radius_px": 5,
+          "push_btn_min_px": [75, 23],
+          "checkbox_px": 13,
+          "control_radius_px": 3
+        },
+        "start_surface": {
+          "mode": "two_column_aero_search",
+          "default_mru_items": 10,
+          "live_tiles": false
+        }
+      },
+      "typography": {
+        "ui_family": "Segoe UI",
+        "titlebar_family": "Segoe UI",
+        "mono_family": "Consolas",
+        "free_fallback_family": "Selawik",
+        "body_size_px": 12,
+        "title_size_px": 12,
+        "title_weight": 400,
+        "rendering": "directwrite_cleartype"
+      },
+      "motion": {
+        "hover_delay_ms": 400,
+        "menu_show_delay_ms": 400,
+        "control_state_transition_ms": 150,
+        "features": [
+          "aero_peek",
+          "live_thumbnails",
+          "flip_2d",
+          "flip_3d",
+          "aero_snap",
+          "aero_shake",
+          "caption_button_glow_fade"
+        ]
+      }
+    },
+    "win_8_metro": {
+      "meta": {
+        "display_name": "Windows 8 (Classic) — Metro 1.0",
+        "design_language": "Metro / Modern UI",
+        "variants": ["MetroStart", "DesktopAero2", "AeroLite"],
+        "blend_color_space": "srgb",
+        "compositor_mode": "dwm_flat_alpha"
+      },
+      "palette": {
+        "window_client_bg": { "hex": "#FFFFFF", "alpha": 1.0, "source": "verified" },
+        "dialog_surface_bg": { "hex": "#F0F0F0", "alpha": 1.0, "source": "verified" },
+        "brand_accent": { "hex": "#00ADEF", "alpha": 1.0, "source": "verified" },
+        "titlebar_active_bg": { "hex": "#2672EC", "alpha": 1.0, "source": "accent_derived" },
+        "titlebar_inactive_bg": { "hex": "#EBEBEB", "alpha": 1.0, "source": "approximate" },
+        "border_active": { "hex": "#B4B4B4", "alpha": 1.0, "source": "verified" },
+        "close_default_bg": { "hex": "#C75050", "alpha": 1.0, "source": "community_extraction" },
+        "close_hover_bg": { "hex": "#E04343", "alpha": 1.0, "source": "community_extraction" },
+        "text_primary_desktop": { "hex": "#000000", "alpha": 1.0, "source": "verified" },
+        "text_primary_metro": { "hex": "#FFFFFF", "alpha": 1.0, "source": "verified" },
+        "metro_tiles_pairs": {
+          "teal": ["#008299", "#00A0B1"],
+          "blue": ["#2672EC", "#2E8DEF"],
+          "purple": ["#8C0095", "#A700AE"],
+          "dark_purple": ["#5133AB", "#643EBF"],
+          "red": ["#AC193D", "#BF1E4B"],
+          "orange": ["#D24726", "#DC572E"],
+          "green": ["#008A00", "#00A600"],
+          "sky_blue": ["#094AB2", "#0A5BC4"]
+        }
+      },
+      "materials": {
+        "window_chrome": { "kind": "solid_flat" },
+        "taskbar": { "kind": "flat_alpha_no_blur", "alpha": 0.85 },
+        "metro_tile": { "kind": "horizontal_gradient_2stop" },
+        "shadows": {
+          "metro": null,
+          "desktop_window": "minimal_flat_shadow"
+        }
+      },
+      "geometry": {
+        "base_grid_px": 20,
+        "taskbar": {
+          "height_normal_px": 40,
+          "height_compact_px": 30,
+          "alignment": "left",
+          "show_start_button": false
+        },
+        "window": {
+          "titlebar_height_px": 30,
+          "title_alignment": "center",
+          "border_width_px": 1,
+          "padded_border_px": 4,
+          "corner_radius_top_px": 0,
+          "corner_radius_bottom_px": 0,
+          "corner_radius_maximized_px": 0
+        },
+        "controls": {
+          "caption_btn_std_px": [26, 20],
+          "caption_btn_close_px": [45, 20],
+          "push_btn_min_px": [75, 23],
+          "control_radius_px": 0
+        },
+        "start_surface": {
+          "mode": "fullscreen_start_screen",
+          "boot_to_desktop_supported": false,
+          "live_tiles": true,
+          "tile_gap_px": 10,
+          "tile_sizes_px": {
+            "medium": [150, 150],
+            "wide": [310, 150]
+          },
+          "modern_snap_fixed_sidebar_px": 320,
+          "charms_bar_width_px": 86
+        }
+      },
+      "typography": {
+        "ui_family": "Segoe UI",
+        "metro_display_family": "Segoe UI Light",
+        "mono_family": "Consolas",
+        "icon_font": "Segoe UI Symbol",
+        "free_fallback_family": "Selawik",
+        "desktop_body_size_px": 12,
+        "metro_header_px": 56,
+        "metro_subheader_px": 26.67,
+        "rendering": "directwrite_cleartype"
+      },
+      "motion": {
+        "enter_curve": [0.1, 0.9, 0.2, 1.0],
+        "enter_duration_ms": 367,
+        "fade_curve": "linear",
+        "fade_duration_ms": 83,
+        "features": [
+          "hot_corners_all_4",
+          "charms_bar",
+          "semantic_zoom",
+          "live_tile_flip",
+          "start_parallax",
+          "app_bar_on_right_click"
+        ]
+      }
+    },
+    "win_8_1_update1": {
+      "meta": {
+        "display_name": "Windows 8.1 (Classic) — Update 1",
+        "design_language": "Modern UI 1.5",
+        "inherits": "win_8_metro",
+        "per_monitor_dpi_max_scale": 2.0
+      },
+      "geometry_overrides": {
+        "base_grid_px": 5,
+        "taskbar": {
+          "show_start_button": true,
+          "modern_apps_pinnable": true,
+          "accessible_in_modern_apps_on_bottom_hover": true
+        },
+        "start_surface": {
+          "boot_to_desktop_supported": true,
+          "show_power_and_search_buttons": true,
+          "right_click_mouse_context_menu": true,
+          "tile_sizes_px": {
+            "small": [70, 70],
+            "medium": [150, 150],
+            "wide": [310, 150],
+            "large": [310, 310]
+          },
+          "modern_snap_continuous_resize": true,
+          "modern_app_autohide_titlebar_min_close": true
+        }
+      },
+      "motion_overrides": {
+        "features": [
+          "hot_corners_disableable",
+          "charms_bar",
+          "semantic_zoom",
+          "live_tile_flip",
+          "modern_app_titlebar_slide",
+          "precision_touchpad"
+        ]
+      }
+    },
+    "win_10_fluent_dark": {
+      "meta": {
+        "display_name": "Windows 10 (Classic) — Fluent Wave 1",
+        "design_language": "MDL2 / Fluent Wave 1",
+        "variants": ["DarkInitial2015", "FluentDark1809", "LightShell1903"],
+        "blend_color_space": "linear",
+        "compositor_mode": "dcomp_acrylic_reveal"
+      },
+      "palette": {
+        "window_client_bg": { "hex": "#000000", "alpha": 1.0, "source": "verified" },
+        "explorer_main_bg": { "hex": "#202020", "alpha": 1.0, "source": "verified" },
+        "explorer_nav_bg": { "hex": "#191919", "alpha": 1.0, "source": "verified" },
+        "chrome_low": { "hex": "#171717", "alpha": 1.0, "source": "verified" },
+        "chrome_medium": { "hex": "#1F1F1F", "alpha": 1.0, "source": "verified" },
+        "chrome_medium_low": { "hex": "#2B2B2B", "alpha": 1.0, "source": "verified" },
+        "explorer_status_bg": { "hex": "#333333", "alpha": 1.0, "source": "verified" },
+        "text_primary": { "hex": "#FFFFFF", "alpha": 1.0, "source": "verified" },
+        "text_secondary": { "hex": "#FFFFFF", "alpha": 0.60, "source": "verified" },
+        "text_disabled": { "hex": "#666666", "alpha": 1.0, "source": "verified" },
+        "accent_default": { "hex": "#0078D7", "alpha": 1.0, "source": "accent_derived" },
+        "close_hover_bg": { "hex": "#E81123", "alpha": 1.0, "source": "verified" },
+        "semantic_success": { "hex": "#128B44", "alpha": 1.0, "source": "verified" },
+        "semantic_info": { "hex": "#2C71B9", "alpha": 1.0, "source": "verified" },
+        "semantic_warning": { "hex": "#FDC214", "alpha": 1.0, "source": "verified" },
+        "semantic_error": { "hex": "#D82429", "alpha": 1.0, "source": "verified" }
+      },
+      "materials": {
+        "window_chrome": { "kind": "solid_minimal_border" },
+        "shell_acrylic": {
+          "kind": "acrylic_5layer",
+          "blur_radius_px": 30,
+          "exclusion_blend": { "hex": "#FFFFFF", "alpha": 0.10 },
+          "tint_hex": "#1F1F1F",
+          "tint_opacity": 0.80,
+          "tint_luminosity_opacity": 0.50,
+          "noise_opacity": 0.04,
+          "fallback_no_transparency": { "kind": "solid", "hex": "#1F1F1F" }
+        },
+        "reveal_highlight": {
+          "enabled": true,
+          "border_thickness_px": 2,
+          "cursor_spotlight": true
+        }
+      },
+      "geometry": {
+        "base_grid_px": 4,
+        "taskbar": {
+          "height_normal_px": 40,
+          "height_compact_px": 30,
+          "alignment": "left",
+          "show_start_button": true
+        },
+        "window": {
+          "titlebar_height_px": 32,
+          "title_alignment": "left",
+          "border_visible_px": 1,
+          "corner_radius_top_px": 0,
+          "corner_radius_bottom_px": 0,
+          "corner_radius_maximized_px": 0
+        },
+        "controls": {
+          "caption_btn_std_px": [46, 32],
+          "caption_btn_close_px": [46, 32],
+          "control_min_height_px": 32,
+          "control_border_px": 2,
+          "control_radius_px": 0,
+          "slider_track_px": 2,
+          "progress_min_height_px": 4,
+          "splitview_compact_pane_px": 48
+        },
+        "start_surface": {
+          "mode": "resizable_hybrid_menu_3col",
+          "rail_width_px": 48,
+          "live_tiles": true,
+          "action_center_width_px": 396
+        }
+      },
+      "typography": {
+        "ui_family": "Segoe UI",
+        "mono_family": "Consolas",
+        "icon_font": "Segoe MDL2 Assets",
+        "free_fallback_family": "Selawik",
+        "body_size_px": 14,
+        "tooltip_size_px": 12,
+        "line_height_ratio": 1.25,
+        "rendering": "directwrite_grayscale_on_acrylic"
+      },
+      "motion": {
+        "features": [
+          "reveal_highlight",
+          "connected_animations",
+          "perspective_parallax",
+          "conscious_scrollbars",
+          "live_tile_flip"
+        ]
+      }
+    },
+    "win_11_fluent2": {
+      "meta": {
+        "display_name": "Windows 11 (Classic) — Fluent 2",
+        "design_language": "Fluent 2",
+        "variants": [
+          "Light",
+          "Dark",
+          "HighContrastAquatic",
+          "HighContrastDesert",
+          "HighContrastDusk",
+          "HighContrastNightSky"
+        ],
+        "blend_color_space": "linear",
+        "compositor_mode": "dcomp_mica_acrylic_smoke"
+      },
+      "palette_modes": {
+        "light": {
+          "solid_base": { "hex": "#F3F3F3", "alpha": 1.0 },
+          "solid_base_alt": { "hex": "#DADADA", "alpha": 1.0 },
+          "layer_default": { "hex": "#FFFFFF", "alpha": 0.502 },
+          "layer_on_mica_alt": { "hex": "#FFFFFF", "alpha": 0.702 },
+          "card_default": { "hex": "#FFFFFF", "alpha": 0.702 },
+          "control_rest": { "hex": "#FFFFFF", "alpha": 0.702 },
+          "control_hover": { "hex": "#F9F9F9", "alpha": 0.502 },
+          "control_pressed": { "hex": "#F9F9F9", "alpha": 0.302 },
+          "subtle_hover": { "hex": "#000000", "alpha": 0.035 },
+          "subtle_pressed": { "hex": "#000000", "alpha": 0.024 },
+          "text_primary": { "hex": "#000000", "alpha": 0.894 },
+          "text_secondary": { "hex": "#000000", "alpha": 0.620 },
+          "text_tertiary": { "hex": "#000000", "alpha": 0.447 },
+          "text_disabled": { "hex": "#000000", "alpha": 0.361 },
+          "control_stroke_default": { "hex": "#000000", "alpha": 0.059 },
+          "control_stroke_secondary": { "hex": "#000000", "alpha": 0.161 },
+          "divider_default": { "hex": "#000000", "alpha": 0.059 },
+          "accent_default": { "hex": "#0078D4", "alpha": 1.0 },
+          "semantic_success": { "hex": "#0F7B0F", "bg_hex": "#DFF6DD" },
+          "semantic_caution": { "hex": "#9D5D00", "bg_hex": "#FFF4CE" },
+          "semantic_critical": { "hex": "#C42B1C", "bg_hex": "#FDE7E9" },
+          "smoke_scrim": { "hex": "#000000", "alpha": 0.302 }
+        },
+        "dark": {
+          "solid_base": { "hex": "#202020", "alpha": 1.0 },
+          "solid_base_alt": { "hex": "#0A0A0A", "alpha": 1.0 },
+          "layer_default": { "hex": "#3A3A3A", "alpha": 0.298 },
+          "layer_on_mica_alt": { "hex": "#3A3A3A", "alpha": 0.451 },
+          "card_default": { "hex": "#FFFFFF", "alpha": 0.051 },
+          "control_rest": { "hex": "#FFFFFF", "alpha": 0.059 },
+          "control_hover": { "hex": "#FFFFFF", "alpha": 0.082 },
+          "control_pressed": { "hex": "#FFFFFF", "alpha": 0.031 },
+          "subtle_hover": { "hex": "#FFFFFF", "alpha": 0.059 },
+          "subtle_pressed": { "hex": "#FFFFFF", "alpha": 0.039 },
+          "text_primary": { "hex": "#FFFFFF", "alpha": 1.0 },
+          "text_secondary": { "hex": "#FFFFFF", "alpha": 0.773 },
+          "text_tertiary": { "hex": "#FFFFFF", "alpha": 0.529 },
+          "text_disabled": { "hex": "#FFFFFF", "alpha": 0.365 },
+          "control_stroke_default": { "hex": "#FFFFFF", "alpha": 0.071 },
+          "control_stroke_secondary": { "hex": "#FFFFFF", "alpha": 0.094 },
+          "divider_default": { "hex": "#FFFFFF", "alpha": 0.082 },
+          "accent_default": { "hex": "#60CDFF", "alpha": 1.0 },
+          "semantic_success": { "hex": "#6CCB5F", "bg_hex": "#393D1B" },
+          "semantic_caution": { "hex": "#FCE100", "bg_hex": "#433519" },
+          "semantic_critical": { "hex": "#FF99A4", "bg_hex": "#442726" },
+          "smoke_scrim": { "hex": "#000000", "alpha": 0.302 }
+        }
+      },
+      "materials": {
+        "window_base": {
+          "kind": "mica",
+          "samples_wallpaper_once": true,
+          "fallback_inactive_token": "solid_base"
+        },
+        "window_tabbed_base": {
+          "kind": "mica_alt",
+          "samples_wallpaper_once": true,
+          "fallback_inactive_token": "solid_base_alt"
+        },
+        "transient_flyout": {
+          "kind": "desktop_acrylic_5layer",
+          "fallback_inactive_token": "solid_base"
+        },
+        "modal_scrim": {
+          "kind": "smoke",
+          "hex": "#000000",
+          "alpha": 0.302
+        }
+      },
+      "geometry": {
+        "base_grid_px": 4,
+        "taskbar": {
+          "height_normal_px": 48,
+          "height_compact_reg_px": 32,
+          "height_large_reg_px": 72,
+          "alignment": "center",
+          "app_icon_px": 24,
+          "indicator_height_px": 3,
+          "indicator_radius_px": 1.5
+        },
+        "window": {
+          "titlebar_compact_px": 32,
+          "titlebar_expanded_px": 48,
+          "title_alignment": "left",
+          "border_visible_px": 1,
+          "corner_radius_top_px": 8,
+          "corner_radius_bottom_px": 8,
+          "corner_radius_maximized_px": 0
+        },
+        "controls": {
+          "caption_btn_std_px": [46, 32],
+          "caption_btn_close_px": [46, 32],
+          "control_radius_px": 4,
+          "overlay_radius_px": 8,
+          "tooltip_radius_px": 4,
+          "elevation_border_gradient_px": 3
+        },
+        "start_surface": {
+          "mode": "centered_floating_panel",
+          "live_tiles": false
+        }
+      },
+      "typography": {
+        "ui_family": "Segoe UI Variable",
+        "axes": {
+          "wght": [100, 700],
+          "opsz_pt": [8, 36]
+        },
+        "mono_family": "Consolas",
+        "icon_font": "Segoe Fluent Icons",
+        "free_fallback_family": "Selawik",
+        "free_icon_pack": "microsoft/fluentui-system-icons (MIT)",
+        "rendering": "directwrite_variable_opsz"
+      },
+      "motion": {
+        "direct_in": {
+          "bezier": [0, 0, 0, 1],
+          "durations_ms": [167, 250, 333]
+        },
+        "point_to_point": {
+          "bezier": [0.55, 0.55, 0, 1],
+          "durations_ms": [167, 250, 333]
+        },
+        "direct_out": {
+          "bezier": [0, 0, 0, 1],
+          "duration_ms": 167
+        },
+        "smooth_out": {
+          "bezier": [1, 0, 1, 1],
+          "duration_ms": 167
+        },
+        "fade_min": {
+          "bezier": "linear",
+          "duration_ms": 83
+        },
+        "strong_elastic_in_ms": 667
+      }
+    }
+  }
+}

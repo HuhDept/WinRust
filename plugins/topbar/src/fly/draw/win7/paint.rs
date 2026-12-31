@@ -241,7 +241,7 @@ unsafe fn draw_footer(dc: HDC, w: i32, h: i32, f_small: HFONT, over: Option<Act>
         if !note.is_empty() {
             note
         } else {
-            let user = std::env::var("USERNAME").unwrap_or_default();
+            let user = i18n::account::display_name().to_string();
             if user.is_empty() {
                 tr!("topbar.log_on_as").to_string()
             } else {

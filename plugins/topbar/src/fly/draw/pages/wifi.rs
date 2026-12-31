@@ -35,8 +35,6 @@ pub(in crate::fly::draw) unsafe fn paint_wifi(dc: HDC, k: Kind, w: i32, f_txt: H
             Some((note, pal().dim))
         } else if !NET_READY.get() {
             None
-        } else if NO_ACCESS.get() {
-            Some((tr!("topbar.turn_on_location_for_desktop_apps").into(), pal().dim))
         } else {
             match state {
                 Link::Wifi(_) => None,

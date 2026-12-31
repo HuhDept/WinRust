@@ -192,10 +192,16 @@ mod tests {
 
     #[test]
     fn arabic_weekday_initials_are_the_usual_narrow_ones() {
-        // Tests run in Russian and scripts/check-zh-tw.py needs literal arms, so read the source.
-        let body = include_str!("calendar.rs").split("fn weekday_initials").nth(1).unwrap();
-        let body = body.split("\n}").next().unwrap();
-        let ar: Vec<&str> = body.split("ar: \"").skip(1).filter_map(|s| s.split('"').next()).collect();
+        use winrust_common::locales::{Key, lookup};
+        let ar = [
+            lookup(i18n::Lang::Ar, Key::TopbarMo),
+            lookup(i18n::Lang::Ar, Key::TopbarTu),
+            lookup(i18n::Lang::Ar, Key::TopbarWe),
+            lookup(i18n::Lang::Ar, Key::TopbarTh),
+            lookup(i18n::Lang::Ar, Key::TopbarFr),
+            lookup(i18n::Lang::Ar, Key::TopbarSa),
+            lookup(i18n::Lang::Ar, Key::TopbarSu),
+        ];
         assert_eq!(ar, ["ن", "ث", "ر", "خ", "ج", "س", "ح"]);
     }
 

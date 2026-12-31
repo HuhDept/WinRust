@@ -56,16 +56,14 @@ pub(super) unsafe extern "system" fn find_launcher(h: HWND, lp: LPARAM) -> i32 {
 }
 
 /// Asks the running rs-launcher to show itself by sending the message its Alt+Space hotkey produces.
-/// Faking the key presses did not reliably reach it from this (elevated) process. false = it is not running.
+/// False if the launcher is absent or its window disappeared before the request could be posted.
 pub(super) unsafe fn open_launcher() -> bool {
-    let mut h: HWND = null_mut();
-    EnumWindows(Some(find_launcher), &mut h as *mut _ as LPARAM);
+    let h = FindWindowW(wide("rs_launcher").as_ptr(), null());
     if h.is_null() {
         return false;
     }
-    AllowSetForegroundWindow(u32::MAX); // else no focus, so no click-outside close (#292)
-    PostMessageW(h, WM_HOTKEY, 1, (MOD_ALT | MOD_NOREPEAT) as isize | ((VK_SPACE as isize) << 16));
-    true
+    crate::run::allow_fg(h); // else no focus, so no click-outside close (#292)
+    PostMessageW(h, WM_HOTKEY, LAUNCHER_SEARCH, (MOD_ALT | MOD_NOREPEAT) as isize | ((VK_SPACE as isize) << 16)) != 0
 }
 
 fn terminal_target() -> String {

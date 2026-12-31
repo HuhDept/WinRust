@@ -105,7 +105,7 @@ pub(super) fn default_group_name() -> &'static str {
 
 #[derive(Clone)]
 pub(super) enum StartNode {
-    SectionHeader { text: &'static str, top: i32, bottom: i32 },
+    SectionHeader { text: &'static str, top: i32, bottom: i32, hint: Option<(&'static str, i32)> },
     LetterHeader { label: String, top: i32, bottom: i32 },
     PinTile { idx: usize, left: i32, top: i32, right: i32, bottom: i32 },
     AppRow { idx: usize, left: i32, top: i32, right: i32, bottom: i32, tile: bool },

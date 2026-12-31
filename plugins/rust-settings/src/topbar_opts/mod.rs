@@ -57,6 +57,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (37, "topbar-menu-click.txt", true),
     (38, "topbar-wheel-window.txt", false),
     (39, "topbar-no-kill.txt", true),
+    (115, winrust_common::barmenu::SKIP_END_CONFIRM_FILE, true),
     (40, "topbar-big-alttab.txt", false),
     (41, "topbar-no-alttab-hover.txt", true),
     (43, "topbar-no-low-battery.txt", true),
@@ -86,6 +87,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (110, "topbar-no-tray-line.txt", false), // 1: no hairline between the app buttons and the tray side
     (111, "topbar-record-autocopy.txt", false),
     (112, winrust_common::startmenu::IGNORE_DOUBLE_WIN_FILE, false),
+    (114, "topbar-click-through-gaps.txt", false),
     (113, "topbar-prtsc-primary.txt", false), // 1: PrtSc captures the primary display only (#3813)
 ];
 fn appdata_dir() -> Option<PathBuf> {
@@ -710,6 +712,21 @@ mod tests {
         assert!(editors::extra_flag_state(109).is_none());
         let taskbar = sections::rows_for(cards::TopbarView::Taskbar);
         assert!(taskbar.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::BarFlag(109))))));
+    }
+
+    #[test]
+    fn click_through_gaps_is_opt_in_and_exposed_next_to_opacity() {
+        assert!(FLAGS.contains(&(114, "topbar-click-through-gaps.txt", false)));
+        assert!(editors::extra_flag_state(114).is_none());
+        let rows = sections::rows_for(cards::TopbarView::Taskbar);
+        assert!(rows.iter().any(|r| matches!(r, Row::Switch(_, _, Op::BarFlag(114)))));
+    }
+
+    #[test]
+    fn end_confirmation_defaults_on_in_windows_settings() {
+        assert!(FLAGS.contains(&(115, winrust_common::barmenu::SKIP_END_CONFIRM_FILE, true)));
+        let rows = sections::rows_for(cards::TopbarView::Windows);
+        assert!(rows.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::BarFlag(115))))));
     }
 
     #[test]

@@ -119,6 +119,8 @@ pub(super) unsafe fn windows_rows() -> Vec<Row> {
         (2, tr!("topbar.off_8").to_string()),
     ], crate::opt(Opt::DragCancel), |v| crate::set_opt(Opt::DragCancel, v)).hint(tr!("topbar.while_something_is_dragged_over_the_bar")),
     toggle(tr!("topbar.end_process_in_the_app_menu"), crate::opt(Opt::NoKill) == 0, || flip(Opt::NoKill)),
+    toggle(i18n::barmenu::end_confirm_label(), crate::opt(Opt::SkipEndConfirm) == 0, || flip(Opt::SkipEndConfirm))
+        .hint(i18n::barmenu::end_confirm_hint()),
     head("Alt+Tab"),
     toggle(tr!("topbar.large_alt_tab_cards"), crate::opt(Opt::BigAltTab) != 0, || flip(Opt::BigAltTab)),
     toggle(tr!("topbar.alt_tab_hovering_picks_a_window"), crate::opt(Opt::NoAltHover) == 0, || flip(Opt::NoAltHover)),

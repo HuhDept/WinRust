@@ -10,7 +10,7 @@ pub(super) fn mix(a: u32, b: u32, t: f32) -> u32 {
 }
 
 /// The colours of the shared WinRust style, derived once per paint.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) struct Theme {
     pub(crate) bg: u32,
     pub(crate) card: u32,
@@ -279,6 +279,7 @@ mod menu_ui;
 mod paint;
 mod popups;
 mod rows;
+mod same;
 mod values;
 mod video;
 
@@ -288,6 +289,7 @@ pub(super) use cache::scaled_wallpaper;
 pub(super) use ink::Ink;
 pub(super) use menu_ui::{menu_row, paint_detail, paint_item};
 pub(super) use paint::{invalidate_sidebar, invalidate_scroll, paint, prepare_large};
+pub(super) use same::page_unchanged;
 pub(super) use values::stale;
 
 #[cfg(test)]

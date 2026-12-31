@@ -126,7 +126,9 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         }
         menu::item(m, 4, "\u{E72C}", tr!("rust_explorer.refresh"), false);
         if disk.is_some() { menu::item(m, 6, "\u{EDA2}", tr!("rust_explorer.disk_usage_winrust_disk"), false); }
-        menu::item(m, 5, "\u{E946}", tr!("rust_explorer.properties"), false);
+        if has_property_sheet(&dir) {
+            menu::item(m, 5, "\u{E946}", tr!("rust_explorer.properties"), false);
+        }
         if real_dir { menu::item(m, MENU_MORE as usize, "\u{E712}", more_label(), false); }
     } else {
         let sort = CreatePopupMenu();

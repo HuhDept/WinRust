@@ -2,7 +2,7 @@
 
 use super::Adapter;
 use super::dns::{
-    DnsConfig, DnsPreset, active_adapter, detect_preset, encode_cli, format_dns_input,
+    DnsConfig, DnsPreset, active_adapter, detect_preset, dns_pair, encode_cli, format_dns_input,
     is_placeholder_dns, netsh_program, parse_cli, parse_dns_input, parse_registry_nameservers,
     plan_netsh_commands, preset_choice_labels, preset_config, preset_label,
 };
@@ -123,16 +123,16 @@ fn target_if_index(ad: &Adapter, config: &DnsConfig) -> Result<u32, &'static str
     }
 }
 
-fn already_matches(ad: &Adapter, config: &DnsConfig) -> bool {
+fn already_matches(servers: &[IpAddr], config: &DnsConfig) -> bool {
     match config {
-        DnsConfig::Dhcp => ad.static_dns.is_empty(),
+        DnsConfig::Dhcp => servers.is_empty(),
         DnsConfig::StaticV4 { primary, secondary } => {
             let want: Vec<IpAddr> = std::iter::once(IpAddr::V4(*primary)).chain(secondary.map(IpAddr::V4)).collect();
-            ad.static_dns == want
+            servers == want
         }
         DnsConfig::StaticV6 { primary, secondary } => {
             let want: Vec<IpAddr> = std::iter::once(IpAddr::V6(*primary)).chain(secondary.map(IpAddr::V6)).collect();
-            ad.static_dns == want
+            servers == want
         }
     }
 }
@@ -145,7 +145,7 @@ pub(crate) unsafe fn choose_preset(hwnd: HWND, i: usize) {
         return;
     };
     let Some(ad) = current_adapter() else { return };
-    if already_matches(&ad, &config) {
+    if already_matches(&ad.static_dns, &config) {
         return;
     }
     match target_if_index(&ad, &config) {
@@ -161,7 +161,8 @@ pub(crate) unsafe fn choose_preset(hwnd: HWND, i: usize) {
 pub(crate) fn submit_custom(input: &str) -> Result<Option<String>, String> {
     let config = parse_dns_input(input).map_err(|e| e.message().to_string())?;
     let ad = current_adapter().ok_or_else(|| tr!("rust_settings.no_network_adapter_available").to_string())?;
-    if already_matches(&ad, &config) {
+    // Compare just the displayed pair so Enter preserves any additional static servers.
+    if already_matches(&dns_pair(ad.static_dns.iter().copied()), &config) {
         return Ok(None);
     }
     let idx = target_if_index(&ad, &config).map_err(str::to_string)?;
@@ -267,4 +268,12 @@ pub(super) fn run_elevated_args(cli_args: &[String]) -> Option<bool> {
         CloseHandle(info.hProcess);
         Some(code == 0)
     }
+}
+
+#[test]
+fn unchanged_custom_pair_preserves_hidden_servers() {
+    let servers = ["127.0.0.1", "::1", "127.0.0.2", "127.0.0.3"].map(|ip| ip.parse().unwrap());
+    let pair = dns_pair(servers.into_iter());
+    assert!(already_matches(&pair, &parse_dns_input("127.0.0.1;127.0.0.2").unwrap()));
+    assert!(!already_matches(&pair, &parse_dns_input("127.0.0.1").unwrap()));
 }

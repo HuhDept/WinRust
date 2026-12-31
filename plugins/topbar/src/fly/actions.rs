@@ -246,6 +246,14 @@ pub(super) unsafe fn run_act(a: Act, rect: RECT, x: i32) {
                     }
                 }
             11 => crate::quiet::toggle(),
+            12 => {
+                if crate::quick::toggle_rotation_lock() {
+                    invalidate();
+                } else {
+                    open(&wide("ms-settings:display"));
+                    close();
+                }
+            }
             _ => {}
         },
         Act::VpnQuit => crate::quick::quit_vpn(),

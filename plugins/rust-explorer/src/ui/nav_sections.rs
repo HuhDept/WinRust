@@ -1,6 +1,6 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 //! The three sections of the left pane — Quick access, Drives and Network: each heading folds its rows on a click.
-//! The folded state lasts while the window is open (no file is written).
+//! Drives and Network remember their folded state across restarts; Quick access and Devices remain window-local.
 use super::*;
 use super::nav_pins::NAV;
 use std::cell::Cell;
@@ -13,7 +13,7 @@ pub(crate) use save::*;
 pub enum Section { Quick, Drives, Devices, Network }
 
 thread_local! {
-    static FOLDED: Cell<u8> = const { Cell::new(0) };
+    static FOLDED: Cell<u8> = Cell::new(fold_dir().map(|dir| read_saved_folds(&dir)).unwrap_or(0));
     static PORTABLE_SCAN: Cell<u32> = const { Cell::new(0) };
     static PORTABLE_IN_FLIGHT: Cell<bool> = const { Cell::new(false) };
     static PORTABLE_RESCAN: Cell<bool> = const { Cell::new(false) };
@@ -21,13 +21,49 @@ thread_local! {
 
 fn bit(s: Section) -> u8 { 1 << s as u8 }
 
+fn with_fold(mask: u8, s: Section, folded: bool) -> u8 {
+    if folded { mask | bit(s) } else { mask & !bit(s) }
+}
+
+fn fold_dir() -> Option<PathBuf> {
+    std::env::var_os("APPDATA").filter(|p| !p.is_empty()).map(|p| PathBuf::from(p).join("WinRust"))
+}
+
+fn fold_marker(dir: &std::path::Path, s: Section) -> Option<PathBuf> {
+    Some(dir.join(match s {
+        Section::Drives => "nav-drives-folded",
+        Section::Network => "nav-network-folded",
+        _ => return None,
+    }))
+}
+
+fn read_saved_folds(dir: &std::path::Path) -> u8 {
+    [Section::Drives, Section::Network].into_iter().fold(0, |mask, s| {
+        with_fold(mask, s, fold_marker(dir, s).is_some_and(|p| p.is_file()))
+    })
+}
+
+/// Separate markers preserve independent choices, even when two windows write different sections.
+fn write_saved_fold(dir: &std::path::Path, s: Section, folded: bool) -> std::io::Result<()> {
+    let Some(path) = fold_marker(dir, s) else { return Ok(()) };
+    if folded {
+        std::fs::create_dir_all(dir)?;
+        std::fs::write(path, "1")
+    } else {
+        match std::fs::remove_file(path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            result => result,
+        }
+    }
+}
+
 /// Whether this window shows section `s` folded.
 pub fn section_folded(s: Section) -> bool { FOLDED.get() & bit(s) != 0 }
 
 /// Folds or unfolds section `s`; the caller lays the pane out again (`nav_refresh`).
 pub fn set_section_folded(s: Section, folded: bool) {
-    let b = bit(s);
-    FOLDED.set(if folded { FOLDED.get() | b } else { FOLDED.get() & !b });
+    FOLDED.set(with_fold(FOLDED.get(), s, folded));
+    if let Some(dir) = fold_dir() { let _ = write_saved_fold(&dir, s, folded); }
 }
 
 fn drives_label() -> &'static str { tr!("rust_explorer.drives_2") }
@@ -184,24 +220,45 @@ pub(crate) fn on_portable_devices(
 
 #[cfg(test)]
 mod tests {
-    use super::{Section, section_folded, set_section_folded};
+    use super::{Section, bit, with_fold, read_saved_folds, write_saved_fold};
 
     #[test]
     fn sections_fold_independently() {
-        set_section_folded(Section::Drives, true);
-        assert!(section_folded(Section::Drives));
-        assert!(!section_folded(Section::Quick) && !section_folded(Section::Devices) && !section_folded(Section::Network));
-        set_section_folded(Section::Quick, true);
-        set_section_folded(Section::Drives, false);
-        assert!(section_folded(Section::Quick) && !section_folded(Section::Drives) && !section_folded(Section::Devices) && !section_folded(Section::Network));
-        set_section_folded(Section::Devices, true);
-        assert!(section_folded(Section::Devices) && !section_folded(Section::Network));
-        set_section_folded(Section::Network, true);
-        assert!(section_folded(Section::Quick) && section_folded(Section::Devices) && section_folded(Section::Network));
-        set_section_folded(Section::Quick, false);
-        set_section_folded(Section::Devices, false);
-        set_section_folded(Section::Network, false);
-        assert!(!section_folded(Section::Quick) && !section_folded(Section::Drives) && !section_folded(Section::Devices) && !section_folded(Section::Network));
+        let mut mask = 0;
+        let sections = [Section::Quick, Section::Drives, Section::Devices, Section::Network];
+        for s in sections {
+            mask = with_fold(mask, s, true);
+            assert_ne!(mask & bit(s), 0);
+        }
+        for s in sections {
+            assert_ne!(mask & bit(s), 0);
+            mask = with_fold(mask, s, false);
+            assert_eq!(mask & bit(s), 0);
+        }
+        assert_eq!(mask, 0);
+    }
+
+    #[test]
+    fn only_drives_and_network_round_trip_independently() {
+        use std::fs;
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let dir = std::env::temp_dir().join(format!("rx-nav-folds-{}-{stamp}", std::process::id()));
+        assert_eq!(read_saved_folds(&dir), 0);
+        write_saved_fold(&dir, Section::Quick, true).unwrap();
+        write_saved_fold(&dir, Section::Devices, true).unwrap();
+        assert!(!dir.exists());
+        write_saved_fold(&dir, Section::Drives, false).unwrap();
+        write_saved_fold(&dir, Section::Drives, true).unwrap();
+        assert_eq!(read_saved_folds(&dir), bit(Section::Drives));
+        write_saved_fold(&dir, Section::Network, true).unwrap();
+        assert_eq!(read_saved_folds(&dir), bit(Section::Drives) | bit(Section::Network));
+        write_saved_fold(&dir, Section::Drives, false).unwrap();
+        write_saved_fold(&dir, Section::Drives, false).unwrap();
+        assert_eq!(read_saved_folds(&dir), bit(Section::Network));
+        write_saved_fold(&dir, Section::Network, false).unwrap();
+        assert_eq!(read_saved_folds(&dir), 0);
+        fs::remove_dir(dir).unwrap();
     }
 
     #[test]

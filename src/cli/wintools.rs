@@ -48,37 +48,8 @@ fn parse_value(raw: &str) -> Result<WtSelection, WtArgError> {
 
 pub(crate) fn format_wintools_error(err: &WtArgError) -> String {
     match err {
-        WtArgError::MissingValue => winrust_common::tf!(
-            "укажите приложения после --wintools ({})",
-            "specify apps after --wintools ({})",
-            ja: "--wintools の後にアプリを指定してください ({})",
-            pt: "especifique os apps após --wintools ({})",
-            zh: "请在 --wintools 后指定应用（{}）",
-            cs: "zadejte aplikace za --wintools ({})",
-            es: "indica las aplicaciones después de --wintools ({})",
-            de: "Apps nach --wintools angeben ({})",
-            fr: "indiquez des applications après --wintools ({})",
-            tr: "--wintools sonrasında uygulamaları belirtin ({})",
-            tw: "請在 --wintools 後指定應用程式（{}）",
-            ko: "--wintools 뒤에 앱을 지정하세요 ({})",
-            uk: "вкажіть програми після --wintools ({})", pl: "podaj aplikacje po --wintools ({})",
-            VALID_WT_LIST
-        ),
-        WtArgError::InvalidTool(bad) => winrust_common::tf!(
-            "неизвестное приложение wintools: {bad} (доступны: {VALID_WT_LIST})",
-            "unknown wintools app: {bad} (available: {VALID_WT_LIST})",
-            ja: "不明な wintools アプリ: {bad} (利用可能: {VALID_WT_LIST})",
-            pt: "app wintools desconhecido: {bad} (disponíveis: {VALID_WT_LIST})",
-            zh: "未知的 wintools 应用：{bad}（可用：{VALID_WT_LIST}）",
-            cs: "neznámá aplikace wintools: {bad} (dostupné: {VALID_WT_LIST})",
-            es: "aplicación wintools desconocida: {bad} (disponibles: {VALID_WT_LIST})",
-            de: "unbekannte wintools-App: {bad} (verfügbar: {VALID_WT_LIST})",
-            fr: "application wintools inconnue : {bad} (disponibles : {VALID_WT_LIST})",
-            tr: "bilinmeyen wintools uygulaması: {bad} (kullanılabilir: {VALID_WT_LIST})",
-            tw: "未知的 wintools 應用程式：{bad}（可用：{VALID_WT_LIST}）",
-            ko: "알 수 없는 wintools 앱: {bad} (사용 가능: {VALID_WT_LIST})",
-            uk: "невідома програма wintools: {bad} (доступні: {VALID_WT_LIST})", pl: "nieznana aplikacja wintools: {bad} (dostępne: {VALID_WT_LIST})"
-        ),
+        WtArgError::MissingValue => winrust_common::trf!("installer.specify_apps_after_wintools", VALID_WT_LIST),
+        WtArgError::InvalidTool(bad) => winrust_common::trf!("installer.unknown_wintools_app_available", VALID_WT_LIST = VALID_WT_LIST, bad = bad),
     }
 }
 

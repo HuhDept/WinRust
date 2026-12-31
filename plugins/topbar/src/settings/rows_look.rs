@@ -62,6 +62,10 @@ pub(super) unsafe fn theme_rows() -> Vec<Row> {
         st::set_bar_opacity(v);
         relook(false);
     }));
+    v.push(toggle(st::click_through_label(), opt(Opt::ClickThroughGaps) != 0, || {
+        flip(Opt::ClickThroughGaps);
+        relook(false);
+    }));
     v.push(toggle(tr!("topbar.opaque_when_a_window_is_maximized"), opt(Opt::OpaqueMaximized) != 0, || {
         flip(Opt::OpaqueMaximized);
         relook(false);

@@ -7,7 +7,10 @@
 //! "style changed" message (`style::msg()`, which makes windows repaint and re-read it at once).
 use std::path::PathBuf;
 
+#[macro_use]
+pub mod locales;
 mod i18n;
+pub mod account;
 pub mod adaptive_brightness;
 #[cfg(feature = "audio")]
 pub mod audio;
@@ -39,7 +42,6 @@ pub mod ipv4_backup;
 pub mod journal;
 pub mod launch;
 pub mod live_wallpaper;
-pub mod locales;
 pub mod mem;
 pub mod mft;
 pub(crate) mod mft_io;

@@ -27,6 +27,16 @@ pub(super) fn needs_start_power_confirm(confirm_on: bool, mac: bool, armed: i32,
 
 pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
     match a {
+        Act::PhoneSend => {
+            let owner = crate::BAR.load(Relaxed) as HWND;
+            close_now();
+            phone::open_send_window();
+            let _ = owner;
+        }
+        Act::PhonePhotos => {
+            close_now();
+            phone::open_photos_window();
+        }
         Act::CalPrev | Act::CalNext => {
             let (mut y, mut m) = CAL.get();
             m += if a == Act::CalNext { 1 } else { -1 };
@@ -140,12 +150,12 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
         Act::App(i) => {
             _ = launch(i);
         }
-        Act::StartLetter(i) => start_bar::jump(FH.get(), &start_layout(size(Kind::Start).0), i),
+        Act::StartLetter(i) => start_bar::jump(FH.get(), &start_layout(phone::content_w(size(Kind::Start).0)), i),
         Act::LetterHeader(_) => {
             toggle_start_letters();
         }
         Act::JumpLetter(i) => {
-            jump_to_letter(size(Kind::Start).0, i);
+            jump_to_letter(phone::content_w(size(Kind::Start).0), i);
         }
         Act::Fav(ai) => {
             let Some(app) = APPS.lock().unwrap().get(ai).cloned() else { return };

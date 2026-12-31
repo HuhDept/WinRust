@@ -136,14 +136,26 @@ pub(crate) unsafe fn duplicate_bitmap(src: HBITMAP) -> Option<(HBITMAP, i32, i32
     Some((dst, w, h))
 }
 
-/// Clones `piece`, copies `piece` to the clipboard (taking ownership), and queues an actionable notification on the bar.
-pub(crate) unsafe fn finish(piece: HBITMAP) -> bool {
+/// Whether a completed capture must be written to the screenshots folder ("To a file" is on: the option is absent or 0).
+pub(crate) fn wants_file(no_file_opt: u32) -> bool {
+    no_file_opt == 0
+}
+
+/// Clones `piece`, saves it to the folder when "To a file" is on, copies `piece` to the clipboard (taking ownership),
+/// and queues an actionable notification on the bar. `app`: what %window stands for in the file name.
+pub(crate) unsafe fn finish(piece: HBITMAP, app: &str) -> bool {
     if piece.is_null() {
         return false;
     }
     let _guard = FINISH_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dup = duplicate_bitmap(piece);
     let (w, h) = dup.as_ref().map_or_else(|| bitmap_size(piece), |&(_, w, h)| (w, h));
+    if wants_file(opt(Opt::ShotNoFile)) {
+        if let Some((copy, _, _)) = duplicate_bitmap(piece) {
+            let _ = super::capture::save_file(copy, app);
+            DeleteObject(copy);
+        }
+    }
     let copied = super::capture::copy_bitmap(piece);
     let bar = BAR.load(Relaxed) as HWND;
     if bar.is_null() {
@@ -280,6 +292,13 @@ pub(crate) unsafe fn dismiss(bar: HWND) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn completion_saves_to_file_unless_no_file_option_is_set() {
+        assert!(wants_file(0), "absent topbar-shot-no-file.txt means To a file is on");
+        assert!(!wants_file(1), "topbar-shot-no-file.txt = 1 turns To a file off");
+        assert!(!wants_file(2));
+    }
 
     #[test]
     fn auto_copy_only_triggers_for_photos() {

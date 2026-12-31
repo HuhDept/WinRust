@@ -80,6 +80,39 @@ pub(crate) fn about_storage_rows() -> Vec<Row> {
     rows
 }
 
+/// Copy the displayed processor and memory, intentionally excluding the computer name.
+fn device_rows(computer_name: String, cpu: String, ram: String) -> Vec<Row> {
+    let mut rows = vec![
+        Row::Header(tr!("rust_settings.device").into()),
+        Row::Info(tr!("rust_settings.computer_name").into(), computer_name),
+        Row::Info(tr!("rust_settings.processor").into(), cpu),
+        Row::Info(tr!("rust_settings.memory").into(), ram),
+    ];
+    let text = rows[2..].iter().filter_map(|r| match r {
+        Row::Info(label, value) => Some(format!("{label}: {value}")),
+        _ => None,
+    }).collect::<Vec<_>>().join("\r\n");
+    rows.push(Row::Item(tr!("rust_settings.copy_processor_and_memory").into(), String::new(), Cmd::CopyHardwareInfo(text)));
+    rows
+}
+
+#[cfg(test)]
+mod device_rows_tests {
+    use super::*;
+
+    #[test]
+    fn copy_contains_exactly_processor_and_memory_without_device_name() {
+        let rows = device_rows("PRIVATE-HOST".into(), "Example CPU".into(), "16 GB".into());
+        let [Row::Header(_), Row::Info(_, name), Row::Info(cpu_label, cpu), Row::Info(ram_label, ram), Row::Item(_, _, Cmd::CopyHardwareInfo(text))] = rows.as_slice() else {
+            panic!("expected device rows and one hardware copy action");
+        };
+        assert_eq!(name, "PRIVATE-HOST");
+        assert_eq!(text, &format!("{cpu_label}: {cpu}\r\n{ram_label}: {ram}"));
+        assert_eq!(text.lines().count(), 2);
+        assert!(!text.contains(name));
+    }
+}
+
 /// Windows details are safe to share on their own; leave device name and hardware outside the copy.
 fn windows_rows(edition: String, version: String, build: String) -> Vec<Row> {
     let mut rows = vec![
@@ -163,12 +196,7 @@ pub(crate) fn pages_for(build: impl Fn(usize) -> bool) -> Vec<Page> {
         Page {
             title: tr!("rust_settings.about").into(),
             rows: rows(ABOUT_PAGE, &|| {
-                let mut rows = vec![
-                    head(tr!("rust_settings.device")),
-                    Row::Info(tr!("rust_settings.computer_name").into(), std::env::var("COMPUTERNAME").unwrap_or_default()),
-                    Row::Info(tr!("rust_settings.processor").into(), cpu.clone()),
-                    Row::Info(tr!("rust_settings.memory").into(), ram.clone()),
-                ];
+                let mut rows = device_rows(std::env::var("COMPUTERNAME").unwrap_or_default(), cpu.clone(), ram.clone());
                 rows.extend(about_storage_rows());
                 rows.extend([
                     head("Windows"),
