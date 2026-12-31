@@ -80,11 +80,16 @@ pub(crate) fn special_desktop_rows() -> Vec<Row> {
     rows
 }
 
+/// Where Windows keeps the name This PC was given with Rename; absent until then.
+const THIS_PC_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\CLSID\{20D04FE0-3AEA-1069-A2D8-08002B30309D}";
+
+fn this_pc_name(given: Option<String>) -> String { given.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| pc_label().into()) }
+
 /// Display text of a namespace row, and of the home folder: the account's full name, as on Windows' own desktop.
 /// `None`: the caller's own rules apply.
 pub(crate) fn display_name(name: &str) -> Option<String> {
     if let Some(n) = home_name(Path::new(name)) { return Some(n); }
-    if is_this_pc_address(name) { return Some(pc_label().into()); }
+    if is_this_pc_address(name) { return Some(this_pc_name(winrust_common::reg::get_text(THIS_PC_KEY, ""))); }
     if name == CONTROL_PANEL { return Some(tr!("rust_explorer.control_panel").into()); }
     if name == NETWORK { return Some(tr!("rust_explorer.network").into()); }
     None
@@ -181,6 +186,12 @@ mod tests {
         assert_eq!(shown_name(THIS_PC_NS, true, false), pc);
         assert_eq!(shown_name(CONTROL_PANEL, true, false), control);
         assert_eq!(shown_name(NETWORK, true, false), network);
+    }
+
+    #[test]
+    fn a_name_given_to_this_pc_wins_over_the_usual_one() {
+        assert_eq!(this_pc_name(Some("GAMING-PC".into())), "GAMING-PC");
+        for unnamed in [None, Some(String::new()), Some("  ".into())] { assert_eq!(this_pc_name(unnamed), pc_label()); }
     }
 
     #[test]
