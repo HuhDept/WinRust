@@ -5,6 +5,8 @@
 "common_lib.lock_the_taskbar" = "작업 표시줄 잠금"
 "common_lib.bar_settings" = "작업 표시줄 설정"
 "common_lib.personalization" = "개인 설정"
+"common_lib.end_confirm_label" = "관련 프로세스 종료 전 확인"
+"common_lib.end_confirm_hint" = "끄면 보조 프로세스도 경고 없이 종료됩니다. 저장하지 않은 작업이 손실될 수 있습니다."
 "common_lib.enable_developer_builds" = "개발자 빌드를 사용하시겠습니까?"
 "common_lib.developer_builds_include_the_latest_chan" = "개발자 빌드에는 공식 릴리스 전 main 브랜치의 최신 변경 사항이 포함됩니다."
 "common_lib.builds_may_be_unstable_or_contain_regres" = "빌드가 불안정하거나 회귀 버그를 포함할 수 있습니다."
