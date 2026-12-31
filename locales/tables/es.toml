@@ -164,3 +164,4 @@
 "tables.winrust_player" = "WinRust Reproductor multimedia"
 "tables.winrust_registry_editor" = "WinRust Editor del Registro"
 "tables.yellow" = "Amarillo"
+"tables.the_regular_explorer_will_be_disabled_after_inst_2" = "El Explorer habitual se DESACTIVARÁ: tras la instalación, topbar y rust-explorer proporcionan la barra de tareas, el escritorio y las ventanas de carpetas. Instala primero topbar; sin él no habrá barra. Para ahorrar RAM, el servicio InventorySvc también se desactiva, DoSvc se establece en manual y los servicios svchost se fusionan (totalmente tras reiniciar); desinstalar el plugin los restaura. Si algo sale mal: Ctrl+Alt+Supr, Administrador de tareas, Ejecutar nueva tarea, explorer.exe; luego desinstala el plugin."
