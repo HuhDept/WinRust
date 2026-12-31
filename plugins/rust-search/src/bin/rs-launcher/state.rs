@@ -1,7 +1,8 @@
 use crate::*;
 
 pub(crate) type Rgb = (u8, u8, u8);
-// Colours of the WinRust style the topbar gear picks (normal, terminal, dock, tiling): the same palette as the bar.
+// Colours of the WinRust style the topbar gear picks (normal, terminal, dock, tiling): used by the mod store, the app
+// store and the issue dialog. The search card itself follows Windows 11 (`native::n_*`).
 pub(crate) fn cr(c: u32) -> Rgb {
     (c as u8, (c >> 8) as u8, (c >> 16) as u8)
 }
@@ -33,18 +34,24 @@ pub(crate) fn c_faint() -> Rgb {
 pub(crate) fn c_menu_bg() -> Rgb {
     cr(mixc(pal().bg, pal().line, 0.5))
 }
-pub(crate) fn c_menu_hot() -> Rgb {
-    cr(pal().active)
-}
 
-// logical pixels; multiplied by the screen scale when used
+// logical pixels; multiplied by the screen scale when used.
+// Windows 11 Fluent metrics: 680 px card, 8 px radius, 40 px search box in a 56 px band (8 px margins),
+// 44 px two-line result rows (24 px icon, 14 px title over 12 px path), 32 px footer.
 pub(crate) const W: i32 = 680;
-pub(crate) const INPUT_H: i32 = 64;
-pub(crate) const ROW_H: i32 = 52;
-pub(crate) const PAD: i32 = 8;
-pub(crate) const FOOT_H: i32 = 34;
+pub(crate) const INPUT_H: i32 = 56;
+pub(crate) const ROW_H: i32 = 44;
+pub(crate) const PAD: i32 = 4;
+pub(crate) const FOOT_H: i32 = 32;
 pub(crate) const MAX_ROWS: usize = 7;
-pub(crate) const RADIUS: i32 = 14;
+pub(crate) const RADIUS: i32 = 8;
+pub(crate) const FIELD_X: i32 = 8;
+pub(crate) const FIELD_Y: i32 = 8;
+pub(crate) const FIELD_H: i32 = 40;
+pub(crate) const FIELD_RADIUS: i32 = 4;
+/// Left edge of the typed text inside the card: field inset 8 + glyph inset 12 + 16 glyph + 10 gap.
+pub(crate) const INPUT_TEXT_X: i32 = 46;
+pub(crate) const ROW_ICON: i32 = 24;
 
 pub(crate) const T_DEBOUNCE: usize = 1;
 pub(crate) const T_ANIM: usize = 2;
@@ -57,12 +64,13 @@ pub(crate) const F_NAME: usize = 1;
 pub(crate) const F_PATH: usize = 2;
 pub(crate) const F_ICON: usize = 3;
 pub(crate) const F_HINT: usize = 4;
+pub(crate) const F_STRONG: usize = 5;
 
 #[derive(Default)]
 pub(crate) struct St {
     pub(crate) scale: f32,
     pub(crate) round_with_region: bool, // DWM could not round the corners (Windows 10): clip with a region instead
-    pub(crate) fonts: [isize; 5],
+    pub(crate) fonts: [isize; 6],
     pub(crate) edit: editor::Edit,
     pub(crate) text: Vec<u16>,
     pub(crate) pending_input: Option<u16>,

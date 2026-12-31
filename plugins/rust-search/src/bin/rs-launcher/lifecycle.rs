@@ -85,6 +85,10 @@ pub(crate) unsafe fn drop_gone(h: HWND) {
 
 pub(crate) unsafe fn show(h: HWND, run: bool) {
     load_mods(h);
+    // Windows' app mode may have flipped while the card was hidden: fonts and frame follow before the first frame.
+    if native::refresh_from_system() {
+        apply_style(h);
+    }
     let (x, y) = {
         let mut pt: POINT = zeroed();
         GetCursorPos(&mut pt);

@@ -81,29 +81,39 @@ pub(crate) unsafe fn text_changed(h: HWND) {
     InvalidateRect(h, null(), 0);
 }
 
-/// Fonts and frame of the current WinRust style: at start, and again when the topbar broadcasts a style change.
+/// Fonts and frame in the Windows 11 look: at start, when the topbar broadcasts a style change, and when Windows'
+/// app mode (light / dark) flipped since the last open. Sizes are the Segoe UI Variable ramp of Windows 11.
 pub(crate) unsafe fn apply_style(main: HWND) {
+    native::refresh_from_system();
     let scale = st(|s| s.scale);
     let font = |px: i32, weight: i32, face: &str| {
         CreateFontW(-((px as f32 * scale).round() as i32), 0, 0, 0, weight, 0, 0, 0, DEFAULT_CHARSET as _, 0, 0, CLEARTYPE_QUALITY as _, 0, wide(face).as_ptr()) as isize
     };
-    let face = ui_face();
-    let fonts = [font(22, 400, face), font(16, 600, face), font(13, 400, face), font(20, 400, winrust_common::style::icon_face()), font(12, 400, face)];
+    // Segoe UI Variable Text on Windows 11 (the Windows message face otherwise), the real Fluent Icons face for glyphs.
+    let face = winrust_common::style::sans_face();
+    let fonts = [
+        font(18, 400, face),                              // F_INPUT  search box text
+        font(14, 400, face),                              // F_NAME   result title, purge body
+        font(12, 400, face),                              // F_PATH   path line, chips, menu items
+        font(16, 400, winrust_common::style::icon_face()), // F_ICON   Fluent glyphs
+        font(12, 400, face),                              // F_HINT   footer hints, tags
+        font(14, 600, face),                              // F_STRONG section and purge titles
+    ];
     for f in st(|s| std::mem::replace(&mut s.fonts, fonts)) {
         if f != 0 {
             DeleteObject(f as _);
         }
     }
-    // Windows 11: rounded corners (square in the terminal and tiling styles), dark frame, border colour. Windows 10 rejects the corner attribute.
-    let square = style().square();
-    let (round, dark, border) = (if square { 1i32 } else { 2i32 }, !style().light() as i32, rgb(c_border()) as i32);
+    // Windows 11: 8 px rounded corners, dark/light frame from the native palette, 1 px border colour. Windows 10
+    // rejects the corner attribute (the card then clips itself with a region, see `step`).
+    let round = 2i32;
+    let dark = !native::is_light() as i32;
+    let border = rgb(n_border()) as i32;
     let hr = DwmSetWindowAttribute(main, 33, &round as *const _ as _, 4);
     DwmSetWindowAttribute(main, 20, &dark as *const _ as _, 4);
     DwmSetWindowAttribute(main, 34, &border as *const _ as _, 4);
-    st(|s| s.round_with_region = hr != 0 && !square);
-    if square {
-        SetWindowRgn(main, null_mut(), 1);
-    }
+    st(|s| s.round_with_region = hr != 0);
+    SetWindowRgn(main, null_mut(), 1);
 }
 
 

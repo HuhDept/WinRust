@@ -46,13 +46,14 @@ pub(crate) unsafe fn place_ime(h: HWND) {
     let widths = editor::positions(dc, font, &text);
     ReleaseDC(h, dc);
     let left = st(|s| {
-        s.edit.offset = editor::scroll(s.edit.offset, widths[cursor], *widths.last().unwrap(), rc.right - p(86));
+        // text area: INPUT_TEXT_X from the left, 20 px (8 px field inset + 12 px padding) from the right
+        s.edit.offset = editor::scroll(s.edit.offset, widths[cursor], *widths.last().unwrap(), rc.right - p(INPUT_TEXT_X + 20));
         s.edit.offset
     });
-    let x = p(58) + (widths[start] - left).max(0) + p(2);
+    let x = p(INPUT_TEXT_X) + (widths[start] - left).max(0) + p(2);
     // the composition runs at the input row's baseline; the candidate list opens just under the whole input row, so neither
     // the card nor the typed text hides it (it used to start inside the input box, which read as "jumping to the top")
-    let (top, bottom) = (p(extra + INPUT_H / 2 - 12), p(extra + INPUT_H + 6));
+    let (top, bottom) = (p(extra + INPUT_H / 2 - 12), p(extra + FIELD_Y + FIELD_H + 6));
     let imc = ImmGetContext(h);
     if !imc.is_null() {
         let mut cf: COMPOSITIONFORM = zeroed();

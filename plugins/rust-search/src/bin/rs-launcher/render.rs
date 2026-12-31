@@ -6,6 +6,8 @@ pub(crate) unsafe fn paint(h: HWND) {
         scale: s.scale,
         fonts: s.fonts,
         text: s.text.clone(),
+        query: String::from_utf16_lossy(&s.text),
+        top: s.top,
         rows: s.results.iter().enumerate().skip(s.top).take(drives::rows(s)).map(|(i, p)| {
             let (a, mut b) = if s.run { run_labels(p, s.run_src.get(i).copied()) } else { labels(p) };
             if !s.run && winrust_common::search::is_pinned(&s.pins, p) {
@@ -46,6 +48,8 @@ pub(crate) unsafe fn paint(h: HWND) {
         EndPaint(h, &ps);
         return;
     }
+    // Native Windows 11 chrome text is drawn with grayscale antialiasing (as WinUI does), not subpixel ClearType.
+    let _gray = winrust_common::dwrite::grayscale_scope(true);
     draw(mem, w, hgt, &v);
     FRAME.with(|f| f.show(dc, &rc));
     EndPaint(h, &ps);
@@ -62,10 +66,10 @@ pub(crate) unsafe fn fill(dc: HDC, l: i32, t: i32, r: i32, b: i32, c: Rgb) {
 }
 
 pub(crate) unsafe fn round_rect(g: *mut GpGraphics, x: f32, y: f32, w: f32, h: f32, r: f32, c: Rgb) {
-    let r = if style().square() { 0.5 } else { r }; // a hair of a radius: zero-size arcs would drop the whole shape
+    let r = r.max(0.5); // a hair of a radius: zero-size arcs would drop the whole shape
     let mut path: *mut GpPath = null_mut();
     GdipCreatePath(FillModeAlternate, &mut path);
-    let d = r * 2.0;
+    let d = (r * 2.0).min(w).min(h);
     GdipAddPathArc(path, x, y, d, d, 180.0, 90.0);
     GdipAddPathArc(path, x + w - d, y, d, d, 270.0, 90.0);
     GdipAddPathArc(path, x + w - d, y + h - d, d, d, 0.0, 90.0);
@@ -94,68 +98,105 @@ pub(crate) unsafe fn text(dc: HDC, font: isize, c: Rgb, mut r: RECT, s: &str, fl
     SelectObject(dc, old);
 }
 
+/// Result title with the typed letters highlighted in the accent colour (as Windows search highlights matches).
+/// Each run is placed by character offsets measured with the same font (as the caret is). A title that does not fit
+/// the row keeps the plain ellipsised line (a hand-cut line would lose the ellipsis); `false` means nothing was drawn.
+unsafe fn draw_title(dc: HDC, v: &View, name: &str, area: RECT) -> bool {
+    let ranges = match_ranges(name, &v.query);
+    if ranges.is_empty() || area.right - area.left < 8 {
+        return false;
+    }
+    let units: Vec<u16> = name.encode_utf16().collect();
+    let widths = editor::positions(dc, v.fonts[F_NAME], &units);
+    if widths[units.len()] > area.right - area.left - 2 {
+        return false;
+    }
+    let run = |from: usize, to: usize, c: Rgb| {
+        if to <= from {
+            return;
+        }
+        let text_run = String::from_utf16_lossy(&units[from..to]);
+        let r = RECT { left: area.left + widths[from], right: area.left + widths[to] + 2, ..area };
+        text(dc, v.fonts[F_NAME], c, r, &text_run, DT_SINGLELINE | DT_NOCLIP);
+    };
+    let mut from = 0usize;
+    for (start, end) in ranges {
+        run(from, start, n_text());
+        run(start, end, n_accent());
+        from = end;
+    }
+    run(from, units.len(), n_text());
+    true
+}
+
 pub(crate) unsafe fn draw(dc: HDC, w: i32, hgt: i32, v: &View) {
     let s = v.scale;
     let p = |x: i32| (x as f32 * s).round() as i32;
     SetBkMode(dc, TRANSPARENT as i32);
-    fill(dc, 0, 0, w, hgt, c_bg());
+    fill(dc, 0, 0, w, hgt, n_bg());
 
     let top = if v.history.is_empty() { 0 } else { p(editor::HISTORY_H) };
     let (rows_top, row_h) = (top + p(INPUT_H + PAD), ROW_H as f32 * s);
     let nrows = v.rows.len();
+    let (fx, fy, fw, fh) = (p(FIELD_X), top + p(FIELD_Y), w - 2 * p(FIELD_X), p(FIELD_H));
 
-    // anti-aliased shapes first, then text on top
+    // Fluent shapes first, text on top: a 1 px frame around the rounded surface, history chips, the search box,
+    // the selected row pill with its accent indicator, the slim scrollbar and the drive notice.
     let mut g: *mut GpGraphics = null_mut();
     GdipCreateFromHDC(dc, &mut g);
     GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
-    let outline = cr(mixc(pal().bg, pal().text, if style().light() { 0.31 } else { 0.37 }));
-    round_rect(g, 0., 0., w as f32, hgt as f32, RADIUS as f32 * s, outline);
-    round_rect(g, 1., 1., (w - 2) as f32, (hgt - 2) as f32, (RADIUS as f32 * s - 1.).max(1.), c_bg());
+    round_rect(g, 0., 0., w as f32, hgt as f32, RADIUS as f32 * s, n_border());
+    round_rect(g, 1., 1., (w - 2) as f32, (hgt - 2) as f32, (RADIUS as f32 * s - 1.).max(1.), n_bg());
     for i in 0..v.history.len() {
         let rc = chip(i, v.history.len(), s);
-        round_rect(g, rc.left as f32, rc.top as f32, (rc.right - rc.left) as f32, (rc.bottom - rc.top) as f32, 12. * s, c_sel());
+        round_rect(g, rc.left as f32, rc.top as f32, (rc.right - rc.left) as f32, (rc.bottom - rc.top) as f32, 4.0 * s, n_chip());
+    }
+    round_rect(g, fx as f32, fy as f32, fw as f32, fh as f32, FIELD_RADIUS as f32 * s, n_field());
+    if v.purge.is_none() {
+        // WinUI TextBox focus: a 2 px accent rule along the bottom edge of the field (the card is always focused).
+        round_rect(g, (fx + p(1)) as f32, (fy + fh - p(2)) as f32, (fw - 2 * p(1)) as f32, p(2) as f32, 1.0 * s, n_field_line());
     }
     if nrows > 0 && v.purge.is_none() {
         let y = rows_top as f32 + v.sel_f * row_h;
-        round_rect(g, p(PAD) as f32, y + 2.0 * s, (w - 2 * p(PAD)) as f32, row_h - 4.0 * s, 10.0 * s, c_sel());
-        round_rect(g, p(PAD + 4) as f32, y + row_h / 2.0 - 10.0 * s, 3.0 * s, 20.0 * s, 1.5 * s, c_accent());
+        round_rect(g, p(PAD) as f32, y + 1.0 * s, (w - 2 * p(PAD)) as f32, row_h - 2.0 * s, 4.0 * s, n_sel());
+        round_rect(g, p(PAD + 2) as f32, y + row_h / 2.0 - 8.0 * s, 3.0 * s, 16.0 * s, 1.5 * s, n_accent());
+    }
+    if v.purge.is_none() && let Some((pos, len)) = scroll_thumb(v.top, nrows, v.total) {
+        let track_top = rows_top as f32 + 6.0 * s;
+        let track_h = nrows as f32 * row_h - 12.0 * s;
+        round_rect(g, (w - p(PAD + 5)) as f32, track_top + track_h * pos, 3.0 * s, (track_h * len).max(16.0 * s), 1.5 * s, n_scroll());
     }
     if let Some((r, _)) = &v.notice {
-        round_rect(g, r.left as f32, r.top as f32, (r.right - r.left) as f32, (r.bottom - r.top) as f32, 8.0 * s, c_sel());
+        round_rect(g, r.left as f32, r.top as f32, (r.right - r.left) as f32, (r.bottom - r.top) as f32, 4.0 * s, n_chip());
     }
     GdipDeleteGraphics(g);
     if let Some((r, label)) = &v.notice {
-        text(dc, v.fonts[F_PATH], c_text(), RECT { left: r.left + p(16), right: r.right - p(16), ..*r }, label, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+        text(dc, v.fonts[F_PATH], n_text(), RECT { left: r.left + p(16), right: r.right - p(16), ..*r }, label, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
     }
 
-    // input row
+    // history chips
     for (i, item) in v.history.iter().enumerate() {
         let mut rc = chip(i, v.history.len(), s);
         InflateRect(&mut rc, -p(8), 0);
-        text(dc, v.fonts[F_PATH], c_text(), rc, item, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+        text(dc, v.fonts[F_PATH], n_text(), rc, item, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
     }
-    let mid = top + p(INPUT_H) / 2;
-    let (glyph, gc) = if v.run { ("\u{E756}", c_accent()) } else { ("\u{E721}", c_dim()) }; // Run mode: a prompt, not a magnifier
-    text(dc, v.fonts[F_ICON], gc, RECT { left: p(22), top: mid - p(14), right: p(52), bottom: mid + p(14) }, glyph, DT_SINGLELINE | DT_VCENTER);
-    let area = RECT { left: p(58), top: mid - p(18), right: w - p(24), bottom: mid + p(18) };
+
+    // search box: glyph, then the text / placeholder, selection, caret inside the field
+    let mid = fy + fh / 2;
+    let (glyph, gc) = if v.run { ("\u{E756}", n_accent()) } else { ("\u{E721}", n_dim()) }; // Run mode: a prompt, not a magnifier
+    text(dc, v.fonts[F_ICON], gc, RECT { left: p(FIELD_X + 12), top: fy, right: p(FIELD_X + 12) + p(16), bottom: fy + fh }, glyph, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+    let area = RECT { left: p(INPUT_TEXT_X), top: fy, right: w - p(FIELD_X + 12), bottom: fy + fh };
     let shown = String::from_utf16_lossy(&v.text);
     if v.text.is_empty() {
         let hint = if v.run { winrust_common::tr!("rust_search.type_a_program_folder_document") } else { winrust_common::tr!("rust_search.files_apps_commands_mods_opens") };
-        text(dc, v.fonts[F_INPUT], c_faint(), area, hint, DT_SINGLELINE | DT_VCENTER);
+        text(dc, v.fonts[F_INPUT], n_dim(), area, hint, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
     } else {
         let widths = editor::positions(dc, v.fonts[F_INPUT], &v.text);
         let saved = SaveDC(dc);
         IntersectClipRect(dc, area.left, area.top, area.right, area.bottom);
         let origin = area.left - v.offset;
         if !v.range.is_empty() {
-            fill(
-                dc,
-                origin + widths[v.range.start],
-                mid - p(14),
-                origin + widths[v.range.end],
-                mid + p(14),
-                cr(mixc(pal().bg, pal().accent, 0.36)),
-            );
+            fill(dc, origin + widths[v.range.start], mid - p(12), origin + widths[v.range.end], mid + p(12), n_input_sel());
         }
         // BindDC does not reliably honour GDI IntersectClipRect, so clip to `area` explicitly
         // when the scrolled input starts left of the visible field.
@@ -165,61 +206,66 @@ pub(crate) unsafe fn draw(dc: HDC, w: i32, hgt: i32, v: &View) {
             &shown,
             RECT { left: origin, ..area },
             area,
-            rgb(c_text()),
+            rgb(n_text()),
             DT_SINGLELINE | DT_VCENTER | DT_NOCLIP | DT_NOPREFIX,
         );
         SelectObject(dc, old_font);
         if !v.run && !v.renaming {
             let count = completion(&shown);
             if count > 0 {
-                text(dc, v.fonts[F_INPUT], c_faint(), RECT { left: origin + widths[v.text.len()] + p(4), ..area }, &")".repeat(count), DT_SINGLELINE | DT_VCENTER);
+                text(dc, v.fonts[F_INPUT], n_faint(), RECT { left: origin + widths[v.text.len()] + p(4), ..area }, &")".repeat(count), DT_SINGLELINE | DT_VCENTER);
             }
         }
         if !v.composing.is_empty() {
-            fill(dc, origin + widths[v.composing.start], mid + p(14), origin + widths[v.composing.end], mid + p(15), c_text()); // underlined until confirmed
+            fill(dc, origin + widths[v.composing.start], mid + p(12), origin + widths[v.composing.end], mid + p(13), n_text()); // underlined until confirmed
         }
         let at = origin + widths[v.cursor];
         if v.caret && v.range.is_empty() {
-            fill(dc, at, mid - p(13), at + p(2), mid + p(13), c_accent());
+            fill(dc, at, mid - p(10), at + p(2), mid + p(10), n_accent());
         }
         RestoreDC(dc, saved);
     }
     if v.text.is_empty() && v.caret {
-        fill(dc, p(58), mid - p(13), p(58) + p(2), mid + p(13), c_accent());
+        fill(dc, p(INPUT_TEXT_X), mid - p(10), p(INPUT_TEXT_X) + p(2), mid + p(10), n_accent());
     }
 
-    if !v.text.is_empty() || v.purge.is_some() || nrows > 0 {
-        fill(dc, p(PAD + 6), top+p(INPUT_H) - 1, w - p(PAD + 6), top+p(INPUT_H), c_border()); // separator
-    }
     if let Some(pv) = &v.purge {
         return draw_purge(dc, w, v, pv);
     }
     if nrows == 0 {
         if !v.text.is_empty() {
-            text(dc, v.fonts[F_NAME], c_dim(), RECT { left: 0, top: rows_top, right: w, bottom: rows_top + row_h as i32 }, winrust_common::tr!("rust_search.no_results"), DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+            // Fluent empty state: a grey glyph above the message, centred in the first row slot.
+            let cy = rows_top + row_h as i32 / 2;
+            text(dc, v.fonts[F_ICON], n_faint(), RECT { left: p(PAD), top: cy - p(22), right: w - p(PAD), bottom: cy - p(1) }, "\u{E721}", DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+            text(dc, v.fonts[F_NAME], n_dim(), RECT { left: p(PAD), top: cy - p(1), right: w - p(PAD), bottom: cy + p(21) }, winrust_common::tr!("rust_search.no_results"), DT_SINGLELINE | DT_VCENTER | DT_CENTER);
         }
         return;
     }
 
     for (i, (name, sub, icon, glyph)) in v.rows.iter().enumerate() {
         let y0 = rows_top + (i as f32 * row_h) as i32;
-        let isz = p(28);
+        let isz = p(ROW_ICON);
+        let ix = p(PAD + 14);
         if !glyph.is_empty() {
-            text(dc, v.fonts[F_ICON], c_accent(), RECT { left: p(PAD + 16), top: y0, right: p(PAD + 16) + isz, bottom: y0 + row_h as i32 }, glyph, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+            text(dc, v.fonts[F_ICON], n_accent(), RECT { left: ix, top: y0, right: ix + isz, bottom: y0 + row_h as i32 }, glyph, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
         } else if *icon != 0 {
-            DrawIconEx(dc, p(PAD + 16), y0 + (row_h as i32 - isz) / 2, *icon as _, isz, isz, 0, null_mut(), DI_NORMAL);
+            DrawIconEx(dc, ix, y0 + (row_h as i32 - isz) / 2, *icon as _, isz, isz, 0, null_mut(), DI_NORMAL);
         }
-        let (left, right) = (p(PAD + 16 + 28 + 14), w - p(PAD + 14));
-        text(dc, v.fonts[F_NAME], c_text(), RECT { left, top: y0 + p(7), right, bottom: y0 + p(29) }, name, DT_SINGLELINE | DT_END_ELLIPSIS);
-        text(dc, v.fonts[F_PATH], c_dim(), RECT { left, top: y0 + p(29), right, bottom: y0 + p(47) }, sub, DT_SINGLELINE | DT_END_ELLIPSIS);
+        let (left, right) = (p(PAD + 14 + ROW_ICON + 12), w - p(PAD + 12));
+        let title = RECT { left, top: y0 + p(4), right, bottom: y0 + p(24) };
+        if !draw_title(dc, v, name, title) {
+            text(dc, v.fonts[F_NAME], n_text(), title, name, DT_SINGLELINE | DT_END_ELLIPSIS);
+        }
+        text(dc, v.fonts[F_PATH], n_dim(), RECT { left, top: y0 + p(23), right, bottom: y0 + p(41) }, sub, DT_SINGLELINE | DT_END_ELLIPSIS);
     }
     let foot_y = rows_top + (nrows as f32 * row_h) as i32;
+    fill(dc, p(PAD + 8), foot_y + 1, w - p(PAD + 8), foot_y + 2, n_divider());
     let more = if v.total > nrows { format!("   \u{2022}   {}", if v.recent { items_text(v.total) } else { results_text(v.total) }) } else { String::new() };
     text(
         dc,
         v.fonts[F_HINT],
-        c_faint(),
-        RECT { left: p(PAD + 16), top: foot_y + p(4), right: w - p(PAD + 14), bottom: foot_y + p(FOOT_H) },
+        n_faint(),
+        RECT { left: p(PAD + 12), top: foot_y + p(2), right: w - p(PAD + 12), bottom: foot_y + p(FOOT_H) },
         &if v.run {
             winrust_common::tr!("rust_search.run_ctrl_shift_as_administrator").to_string()
         } else if v.renaming {
@@ -247,14 +293,14 @@ pub(crate) unsafe fn draw(dc: HDC, w: i32, hgt: i32, v: &View) {
         // open: fade out of the card and rise a little into place; nothing extra is kept in memory for it
         let f = v.menu_f.clamp(0.0, 1.0);
         let t = t + ((1.0 - f) * 6.0 * s).round() as i32;
-        let fade = |c: Rgb| cr(mixc(rgb(c_bg()), rgb(c), f));
-        let (border, bg, hot_bg) = (fade(c_border()), fade(c_menu_bg()), fade(c_menu_hot()));
+        let fade = |c: Rgb| cr(mixc(rgb(n_bg()), rgb(c), f));
+        let (border, bg, hot_bg) = (fade(n_menu_border()), fade(n_menu_bg()), fade(n_menu_hot()));
         let mut g: *mut GpGraphics = null_mut();
         GdipCreateFromHDC(dc, &mut g);
         GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
-        round_rect(g, l as f32, t as f32, mw as f32, mh as f32, 10.0 * s, border);
-        round_rect(g, (l + 1) as f32, (t + 1) as f32, (mw - 2) as f32, (mh - 2) as f32, 9.0 * s, bg);
-        round_rect(g, (l + pad) as f32, (t + pad + hot as i32 * ih) as f32, (mw - 2 * pad) as f32, ih as f32, 7.0 * s, hot_bg);
+        round_rect(g, l as f32, t as f32, mw as f32, (mh.max(1)) as f32, 8.0 * s, border);
+        round_rect(g, (l + 1) as f32, (t + 1) as f32, (mw - 2) as f32, (mh - 2).max(1) as f32, 7.0 * s, bg);
+        round_rect(g, (l + pad) as f32, (t + pad + hot as i32 * ih) as f32, (mw - 2 * pad) as f32, ih as f32, 4.0 * s, hot_bg);
         GdipDeleteGraphics(g);
         for (i, &item) in v.menu_items.iter().enumerate().take(len) {
             let label = menu_labels()[item];
@@ -266,8 +312,8 @@ pub(crate) unsafe fn draw(dc: HDC, w: i32, hgt: i32, v: &View) {
                 label
             };
             let y0 = t + pad + i as i32 * ih;
-            let c = if !v.run && item == menu_labels().len() - 1 { fade(DANGER) } else { fade(c_text()) };
-            text(dc, v.fonts[F_PATH], c, RECT { left: l + pad + p(12), top: y0, right: l + mw - pad, bottom: y0 + ih }, label, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+            let c = if !v.run && item == menu_labels().len() - 1 { fade(n_danger()) } else { fade(n_text()) };
+            text(dc, v.fonts[F_NAME], c, RECT { left: l + pad + p(12), top: y0, right: l + mw - pad - p(8), bottom: y0 + ih }, label, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
         }
     }
 }
@@ -328,6 +374,6 @@ mod tests {
         assert!(hint.contains("F12"), "{hint}");
         assert!(hint.contains("12"), "{hint}");
         assert!(!hint.contains("Ctrl+K/Ctrl+J"), "the old defaults must not show after a remap: {hint}");
-        assert!(!hint.contains("Shift+Enter"), "{hint}");
+        assert!(!hint.contains("Shift+Enter"), "the old defaults must not show after a remap: {hint}");
     }
 }

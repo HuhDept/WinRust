@@ -60,10 +60,10 @@ pub(crate) fn start_toggle(p: &str) {
     };
     let _ = winrust_common::style::write_atomic_bytes(&start_file(), toggled(&list, p).as_bytes());
 }
-pub(crate) const MENU_W: i32 = 270;
+// Fluent flyout: 280 px wide, 32 px items, 4 px padding, 8 px radius (see `render::draw`).
+pub(crate) const MENU_W: i32 = 280;
 pub(crate) const MENU_ITEM_H: i32 = 32;
-pub(crate) const MENU_PAD: i32 = 6;
-pub(crate) const DANGER: Rgb = (248, 113, 113);
+pub(crate) const MENU_PAD: i32 = 4;
 
 pub(crate) struct MenuSt {
     pub(crate) len: usize,
