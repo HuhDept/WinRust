@@ -146,6 +146,15 @@ pub(super) unsafe fn picture(list: HWND, i: usize, cr: RECT) -> Option<RECT> {
     Some(r)
 }
 
+/// In the large-icon view LVIR_ICON covers the cell's padded icon area, not the bitmap.
+/// Center the actual image-list square in that area, as ComCtl32 does, before replacing it with a composited icon.
+fn centered_grid_icon(r: RECT, iw: i32, ih: i32) -> Option<RECT> {
+    let (w, h) = (r.right - r.left, r.bottom - r.top);
+    if iw <= 0 || ih <= 0 || iw != ih || w < iw || h < ih { return None; }
+    let (x, y) = (r.left + (w - iw) / 2, r.top + (h - ih) / 2);
+    Some(rc(x, y, x + iw, y + ih))
+}
+
 /// Where a details row's icon starts, from the row's left edge: after its check box, if there are any.
 pub(crate) fn icon_x() -> i32 { sc(if checks::on() { 38 } else { 16 }) }
 
@@ -153,8 +162,10 @@ pub(crate) fn icon_x() -> i32 { sc(if checks::on() { 38 } else { 16 }) }
 pub(crate) unsafe fn draw_link_arrows_for(list: HWND, dc: HDC, cr: RECT, clip: RECT, details: bool, items: &[usize]) {
     if items.is_empty() || !non_empty_rect(clip) { return; }
     let (mut iw, mut ih) = (0, 0);
-    if details {
-        let himl = SendMessageW(list, LVM_GETIMAGELIST, LVSIL_SMALL as usize, 0);
+    let icon_grid = !details && SendMessageW(list, LVM_GETVIEW, 0, 0) == LV_VIEW_ICON as isize;
+    if details || icon_grid {
+        let kind = if details { LVSIL_SMALL } else { LVSIL_NORMAL };
+        let himl = SendMessageW(list, LVM_GETIMAGELIST, kind as usize, 0);
         if himl != 0 { ImageList_GetIconSize(himl as _, &mut iw, &mut ih); }
         if iw <= 0 || ih <= 0 { return; }
     }
@@ -175,7 +186,12 @@ pub(crate) unsafe fn draw_link_arrows_for(list: HWND, dc: HDC, cr: RECT, clip: R
             } else {
                 None
             }
-        } else if let Some(r) = picture(list, i, cr) && rects_intersect(r, clip) {
+        } else if let Some(r) = picture(list, i, cr) {
+            let r = if icon_grid {
+                let Some(r) = centered_grid_icon(r, iw, ih) else { continue; };
+                r
+            } else { r };
+            if !rects_intersect(r, clip) { continue; }
             let px = (r.right - r.left).min(r.bottom - r.top);
             (px > 0).then_some((r.left, r.top, px))
         } else {
@@ -370,6 +386,23 @@ mod tests {
         assert!(take_painted_items(b, dc1).is_empty());
         assert_eq!(take_painted_items(a, dc1), [2, 5]);
         assert!(take_painted_items(a, dc1).is_empty());
+    }
+
+    #[test]
+    fn grid_overlay_matches_native_icon_in_padded_cell() {
+        // Measured LVIR_ICON and LVM_GETITEMPOSITION on native icon views at 48, 64, 96 and 256 px.
+        for (cell, size, pos) in [
+            (rc(84, 0, 168, 52), 48, (102, 2)),
+            (rc(94, 0, 188, 68), 64, (109, 2)),
+            (rc(126, 0, 252, 100), 96, (141, 2)),
+            (rc(286, 0, 572, 260), 256, (301, 2)),
+            (rc(94, -40, 188, 28), 64, (109, -38)),
+        ] {
+            let r = centered_grid_icon(cell, size, size).unwrap();
+            assert_eq!((r.left, r.top, r.right, r.bottom), (pos.0, pos.1, pos.0 + size, pos.1 + size));
+        }
+        assert!(centered_grid_icon(rc(0, 0, 64, 64), 0, 0).is_none());
+        assert!(centered_grid_icon(rc(0, 0, 32, 32), 64, 64).is_none());
     }
 
     #[test]
