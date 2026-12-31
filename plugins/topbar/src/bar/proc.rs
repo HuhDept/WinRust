@@ -1,7 +1,7 @@
 //! topbar: main bar window procedure.
 //! (split out of main.rs; shares its items through `super::*`).
-use super::*;
-pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+use crate::*;
+pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if let Some(result) = side_resize::input(hwnd, msg, lp) { return result; }
     if msg == SNIP && matches!(wp, 0 | 1 | 3 | 6) { clip::hint::dismiss(); }
     if matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONUP) { drop_target::bar_press(msg == WM_LBUTTONDOWN); } // a held click of our own is no file drag
@@ -46,7 +46,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
     // another program (Settings) changed the look: the bar moves, resizes and repaints at once
     if msg == i18n::style::msg() && BAR.load(Relaxed) == hwnd as isize {
         i18n::style::reload();
-        bar_timer::apply_style_change(hwnd);
+        super::timer::apply_style_change(hwnd);
     }
     if msg != 0 && msg == SH_MSG.get() {
         if wp == 5 && lp != 0 {
@@ -98,7 +98,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         }
         WM_PAINT => paint(hwnd),
         WM_ERASEBKGND => return 1,
-        WM_TIMER => bar_timer::on_timer(hwnd, wp),
+        WM_TIMER => super::timer::on_timer(hwnd, wp),
         EXPLORER_GONE => explorer_gone(hwnd),
         CLOSE_HOST => if wp == 0 { release_host(hwnd); } else { restore_host(); },
         ATTENTION_CHANGED => sync_attention(hwnd),
@@ -157,11 +157,11 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         VOLUME_READ => handle_volume_read(hwnd),
         BRIGHTNESS_READ => popups::brightness_osd_read(hwnd, wp, lp),
         DESKTOP_CHANGED => { fs_update(hwnd); popups::show_desktop_osd(hwnd); }
-        BRIGHTNESS_SET => bar_wheel::on_brightness_set(hwnd, wp as i32),
+        BRIGHTNESS_SET => super::wheel::on_brightness_set(hwnd, wp as i32),
         TOAST => {
             notify_ui::drain_and_show();
         }
-        crate::notif_activate::ACTIVATE_DONE => {
+        crate::notif::activate::ACTIVATE_DONE => {
             notify_ui::apply_activate_result(wp as u64, lp);
         }
         SNIP if wp == 13 => say(hwnd, clip::color_notice(lp)), SNIP if wp == 14 => shot::auto_copy::show_pending(hwnd),
@@ -194,7 +194,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         }
         WM_DROPFILES => on_drop(hwnd, wp as HDROP),
         WM_MOUSEMOVE | WM_MOUSELEAVE | WM_MOUSEWHEEL | WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_LBUTTONUP | WM_CAPTURECHANGED => {
-            bar_input::on_input(hwnd, msg, wp, lp);
+            super::input::on_input(hwnd, msg, wp, lp);
         }
         CALLBACK => {
             if wp == ABN_FULLSCREENAPP as usize {

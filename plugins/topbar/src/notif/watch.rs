@@ -2,7 +2,7 @@
 //! stat-only `HEARTBEAT_MS` `stamp()` fallback (catches open-handle NTFS WAL appends without waking `WpnUserService`),
 //! explicit trailing retry via `WAKE_EVT`, overflow handling, and metadata-only timing logs.
 
-use crate::notif_state::{PollOutcome, ReadStats, Stamp, stamp};
+use super::state::{PollOutcome, ReadStats, Stamp, stamp};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};

@@ -197,7 +197,7 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             let now = (hwnd, over());
             if HOT.replace(now) != now {
                 tray::hover::leave(hwnd);
-                SetTimer(hwnd, PREVIEW_TIMER, crate::bar_input::hover_ms(crate::opt(crate::Opt::PreviewDelay), false).0, None);
+                SetTimer(hwnd, PREVIEW_TIMER, crate::bar::input::hover_ms(crate::opt(crate::Opt::PreviewDelay), false).0, None);
                 // measured at this monitor's scale, as the bar is painted: the tip appears over the cell
                 if floats(hwnd) && (TAPP..TAPP + 64).contains(&now.1) {
                     // the dock's own slots: the chevron first, then the main bar's icons
@@ -256,23 +256,23 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             }
             let mut r: RECT = zeroed();
             GetWindowRect(hwnd, &mut r);
-            let target = crate::bar_wheel::wheel_target(x, y, r, edge_of(hwnd).is_vert(), split);
+            let target = crate::bar::wheel::wheel_target(x, y, r, edge_of(hwnd).is_vert(), split);
             let key = if !wins.is_empty() {
                 h
-            } else if target == crate::bar_wheel::WheelTarget::Brightness {
-                crate::bar_wheel::WHEEL_BRIGHT_KEY
+            } else if target == crate::bar::wheel::WheelTarget::Brightness {
+                crate::bar::wheel::WHEEL_BRIGHT_KEY
             } else {
                 NONE
             };
-            let steps = crate::bar_input::wheel_notches(key, wp);
+            let steps = crate::bar::input::wheel_notches(key, wp);
             if steps == 0 {
                 return 0;
             }
             if !wins.is_empty() {
                 crate::wheel_window(&wins, steps);
-            } else if target == crate::bar_wheel::WheelTarget::Brightness {
-                crate::bar_wheel::add_brightness(hwnd, steps);
-            } else if crate::bar_input::wheel_sets_volume(h, crate::opt(crate::Opt::WheelVolIcon) != 0) {
+            } else if target == crate::bar::wheel::WheelTarget::Brightness {
+                crate::bar::wheel::add_brightness(hwnd, steps);
+            } else if crate::bar::input::wheel_sets_volume(h, crate::opt(crate::Opt::WheelVolIcon) != 0) {
                 crate::status::add_volume(2 * steps);
                 crate::popups::show_vol_osd(BAR.load(Relaxed) as HWND);
             }
