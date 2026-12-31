@@ -81,7 +81,7 @@ fn short(s: &str) -> String {
         rest = &rest[i + n + 1..];
     }
     o += rest;
-    if let Some(i) = o.find(" - ") && year(&o[i + 3..].trim().to_lowercase()) { o.truncate(i) }
+    if let Some(i) = o.rfind(" - ") && year(&o[i + 3..].trim().to_lowercase()) { o.truncate(i) }
     o.trim().into()
 }
 
@@ -184,7 +184,7 @@ mod tests {
     use super::*;
     #[test]
     fn titles() {
-        for (a, b) in [("Song (feat. X)", "Song"), ("Song (Official Video) [4K]", "Song"), ("Song - 2011 Remastered", "Song"), ("Song (Live)", "Song (Live)"), ("Song (Remix feat. X)", "Song (Remix feat. X)"), ("Song (Part 2)", "Song (Part 2)"), ("Song (part. Fulano)", "Song"), ("Song (Party)", "Song (Party)"), ("Song - Live", "Song - Live")] { assert_eq!(short(a), b, "{a}") }
+        for (a, b) in [("Song (feat. X)", "Song"), ("Song (Official Video) [4K]", "Song"), ("Song - 2011 Remastered", "Song"), ("Song (Live)", "Song (Live)"), ("Song (Remix feat. X)", "Song (Remix feat. X)"), ("Song (Part 2)", "Song (Part 2)"), ("Song (part. Fulano)", "Song"), ("Song (Party)", "Song (Party)"), ("Song - Live", "Song - Live"), ("Song - Live - 2011 Remaster", "Song - Live")] { assert_eq!(short(a), b, "{a}") }
         assert_eq!(plain("Águas de Março!"), "aguas de marco");
     }
     #[test]
