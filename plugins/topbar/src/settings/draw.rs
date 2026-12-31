@@ -79,7 +79,7 @@ pub(super) unsafe fn paint(h: HWND) {
     SelectObject(dc, f_body);
     let tx = RECT { left: sb.left + sc(40), right: sb.right - sc(10), ..sb };
     if q.is_empty() {
-        text(dc, t!("Найти настройку", "Find a setting", ar: "البحث عن إعداد", ja: "設定を検索", pt: "Localizar uma configuração", zh: "查找设置", es: "Buscar una configuración", de: "Einstellung suchen", fr: "Rechercher un paramètre", tr: "Bir ayar bul", tw: "尋找設定", ko: "설정 검색", uk: "Знайти налаштування", pl: "Znajdź ustawienie"), tx, p.dim, DT_LEFT);
+        text(dc, tr!("topbar.find_a_setting"), tx, p.dim, DT_LEFT);
     } else if SEARCH_F.get() {
         Q.with_borrow_mut(|q| q.draw(dc, tx));
     } else {
@@ -93,10 +93,10 @@ pub(super) unsafe fn paint(h: HWND) {
         let (_, n, s) = secs[SEC.get().min(secs.len() - 1)];
         (n, s)
     } else {
-        (t!("Найдено в настройках", "Search results", ar: "نتائج البحث", ja: "検索結果", pt: "Resultados da busca", zh: "搜索结果", es: "Resultados de la búsqueda", de: "Suchergebnisse", fr: "Résultats de la recherche", tr: "Arama sonuçları", tw: "搜尋結果", ko: "검색 결과", uk: "Знайдено в налаштуваннях", pl: "Wyniki wyszukiwania"), t!("Клик по строке открывает настройку в её разделе", "A click opens the setting in its section", ar: "النقر يفتح الإعداد في قسمه", ja: "クリックでその設定のセクションを開きます", pt: "Um clique abre a configuração em sua seção", zh: "点击后在对应分区中打开该设置", es: "Un clic abre la configuración en su sección", de: "Ein Klick öffnet die Einstellung in ihrem Bereich", fr: "Un clic ouvre le réglage dans sa section", tr: "Tıklama, ayarı kendi bölümünde açar", tw: "按一下即可在對應分類中開啟設定", ko: "클릭하면 해당 설정의 섹션에서 엽니다", uk: "Клацання по рядку відкриває налаштування в його розділі", pl: "Kliknięcie otwiera ustawienie w jego sekcji"))
+        (tr!("topbar.search_results_2"), tr!("topbar.a_click_opens_the_setting_in_its_section"))
     };
     // the reset pill hugs its icon and word, with the same air on both sides and the same gap to the title
-    let reset_label = t!("Сброс", "Reset", ar: "إعادة تعيين", ja: "リセット", pt: "Restaurar", zh: "重置", es: "Restablecer", de: "Zurücksetzen", fr: "Réinitialiser", tr: "Sıfırla", tw: "重設", ko: "초기화", uk: "Скидання", pl: "Resetuj");
+    let reset_label = tr!("topbar.reset");
     let resets = q.is_empty() && SEC.get() != about::SECTION; // nothing to reset there
     let reset_pill = if resets { sc(32) + text_size(dc, f_small, reset_label).0 + sc(12) } else { 0 };
     let reset_w = if resets { reset_pill + sc(8) } else { 0 };
@@ -123,18 +123,19 @@ pub(super) unsafe fn paint(h: HWND) {
     let mut tops = TOPS.take();
     let mut widths = MEASURED.take();
     if tops.is_empty() {
-        let heights: Vec<_> = rs.iter().map(|r| match r.kind {
-            Kind::Note => ROW.max(wrapped_h(dc, &r.label, crt - cl - sc(8)) + 20),
-            Kind::MenuList => menu_preview_h(),
-            Kind::PosPicker => 104,
-            _ => ROW,
-        }).collect();
-        tops = row_tops(&heights);
         widths = rs.iter().map(|r| match &r.kind {
             Kind::Choice(opts, _) => (text_size(dc, f_body, &r.label).0,
                 opts.iter().map(|o| (text_size(dc, f_small, o).0 + sc(22)).max(sc(48))).collect()),
             _ => (0, Vec::new()),
         }).collect();
+        let heights: Vec<_> = rs.iter().enumerate().map(|(i, r)| match &r.kind {
+            Kind::Note => ROW.max(wrapped_h(dc, &r.label, crt - cl - sc(8)) + 20),
+            Kind::Choice(_, _) if choice_wraps(crt - cl - sc(32) - if r.swatch.is_some() { sc(30) } else { 0 }, widths[i].0, &widths[i].1) => ROW + 32,
+            Kind::MenuList => menu_preview_h(),
+            Kind::PosPicker => 104,
+            _ => ROW,
+        }).collect();
+        tops = row_tops(&heights);
     }
     let scroll = SCROLL.get().min(max_scroll(tops[rs.len()], (ch as f32 / SCALE.get()) as i32));
     SCROLL.set(scroll);
@@ -201,4 +202,10 @@ pub(super) unsafe fn paint(h: HWND) {
     SelectObject(dc, of);
     CANVAS.set(canvas);
     EndPaint(h, &ps);
+}
+
+/// True when a Choice row's label and chips do not fit cleanly on one line, so chips wrap below the label.
+pub(super) fn choice_wraps(row_w: i32, label_w: i32, natural: &[i32]) -> bool {
+    let min_chips: i32 = natural.iter().map(|&w| w.min(sc(56))).sum();
+    !natural.is_empty() && label_w + min_chips + sc(4) * natural.len() as i32 + sc(12) > row_w
 }

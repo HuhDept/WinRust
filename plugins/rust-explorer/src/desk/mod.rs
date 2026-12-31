@@ -301,9 +301,11 @@ fn layout_grid(list: HWND, persist_new: bool) {
 
 pub(crate) mod autosort;
 mod drag;
+pub(crate) mod explorer_import;
 mod grid;
 mod place;
 mod wallpaper;
+mod wallpaper_input;
 mod wallpaper_we;
 pub use drag::{drag_end, drag_icon, drag_preview_begin, drag_start, dragging, dropped_here, forget_if_cancelled};
 pub(crate) use drag::inserting;
@@ -312,7 +314,7 @@ use grid::{Area, Grid};
 pub(crate) use place::expect_new_at;
 pub use wallpaper::{check_live, check_work_area, context_key, context_menu, defview_proc, erase, list_offset, place_list, spawn_workerw, work_area_changed, workerw_proc};
 #[cfg(test)]
-use wallpaper::wallpaper_region;
+use wallpaper_input::wallpaper_region;
 
 #[cfg(test)]
 mod tests {

@@ -56,16 +56,14 @@ pub(super) unsafe extern "system" fn find_launcher(h: HWND, lp: LPARAM) -> i32 {
 }
 
 /// Asks the running rs-launcher to show itself by sending the message its Alt+Space hotkey produces.
-/// Faking the key presses did not reliably reach it from this (elevated) process. false = it is not running.
+/// False if the launcher is absent or its window disappeared before the request could be posted.
 pub(super) unsafe fn open_launcher() -> bool {
-    let mut h: HWND = null_mut();
-    EnumWindows(Some(find_launcher), &mut h as *mut _ as LPARAM);
+    let h = FindWindowW(wide("rs_launcher").as_ptr(), null());
     if h.is_null() {
         return false;
     }
-    AllowSetForegroundWindow(u32::MAX); // else no focus, so no click-outside close (#292)
-    PostMessageW(h, WM_HOTKEY, 1, (MOD_ALT | MOD_NOREPEAT) as isize | ((VK_SPACE as isize) << 16));
-    true
+    crate::run::allow_fg(h); // else no focus, so no click-outside close (#292)
+    PostMessageW(h, WM_HOTKEY, LAUNCHER_SEARCH, (MOD_ALT | MOD_NOREPEAT) as isize | ((VK_SPACE as isize) << 16)) != 0
 }
 
 fn terminal_target() -> String {
@@ -112,15 +110,15 @@ pub(super) unsafe fn start_menu(cx: i32) {
             continue; // switched off in Windows: the item would do nothing (#458)
         }
         let it = match *to {
-            "!restart" if update => fly::MItem::new(t!("Обновить и перезагрузить", "Update and restart", ar: "التحديث وإعادة التشغيل", tw: "更新並重新啟動", zh: "更新并重启", es: "Actualizar y reiniciar", uk: "Оновити та перезавантажити", fr: "Mettre à jour et redémarrer", de: "Aktualisieren und neu starten", tr: "Güncelle ve yeniden başlat", pl: "Zaktualizuj i uruchom ponownie")),
-            "!shutdown" if update => fly::MItem::new(t!("Обновить и выключить", "Update and shut down", ar: "التحديث وإيقاف التشغيل", tw: "更新並關機", zh: "更新并关机", es: "Actualizar y apagar", uk: "Оновити та завершити роботу", fr: "Mettre à jour et arrêter", de: "Aktualisieren und herunterfahren", tr: "Güncelle ve kapat", pl: "Zaktualizuj i zamknij system")),
+            "!restart" if update => fly::MItem::new(tr!("topbar.update_and_restart")),
+            "!shutdown" if update => fly::MItem::new(tr!("topbar.update_and_shut_down")),
             _ => fly::MItem::new(winrust_common::tables::extra(en, t!(*ru, *en, ja: *ja, pt: *pt, zh: *zh))),
         };
         items.push(if i == WINX_TOOLS.len() { it.sep() } else { it });
         targets.push(*to);
         letters.push(k);
     }
-    let head = (null_mut(), "\u{E700}", t!("Пуск", "Start", ar: "ابدأ", ja: "開始", pt: "Iniciar", zh: "启动", es: "Iniciar", fr: "Démarrer", tr: "Başlat", tw: "開始", uk: "Пуск", de: "Start", pl: "Start").to_string(), String::new());
+    let head = (null_mut(), "\u{E700}", tr!("topbar.start").to_string(), String::new());
     fly::menu(cx, Some(head), items, move |i| {
         let Some(&to) = targets.get(i) else { return };
         let quiet = |c: &mut Command| { let _ = c.creation_flags(NO_WINDOW).spawn(); };
@@ -129,7 +127,11 @@ pub(super) unsafe fn start_menu(cx: i32) {
             "!term_admin" => open_terminal_admin(),
             "!run" => run_box(),
             "!desktop" => winrust_common::desktop::toggle(),
-            "!taskview" => keys(&[VK_LWIN, VK_TAB]), // virtual desktops (#83)
+            "!taskview" => if EXPLORER_UP.load(Relaxed) {
+                keys(&[VK_LWIN, VK_TAB]); // virtual desktops (#83)
+            } else {
+                PostMessageW(BAR.load(Relaxed) as HWND, WIN_TAB, 0, 0);
+            },
             "!lock" => if ask_power(0) { quiet(Command::new("rundll32.exe").args(["user32.dll,LockWorkStation"])) },
             "!sleep" => if ask_power(1) { fly::sleep_now() },
             "!hibernate" => if ask_power(4) { let _ = winrust_common::power::shutdown_exe(&["/h"]); },
@@ -180,6 +182,18 @@ pub(crate) unsafe fn open_files_shortcut() {
         open_file_manager(&rx, false);
     } else {
         open(&wide(winrust_common::THIS_PC));
+    }
+}
+
+/// Keyboard volume key step (matches Windows' default 2% step and mouse-wheel volume scrolling, #4711).
+pub(super) const VOLKEY_STEP: i32 = 2;
+
+/// Maps `VOLKEY` `wParam` (0 = up, 1 = down, 2 = mute) to a volume delta, or `None` for mute/unknown.
+pub(super) fn volkey_delta(wp: usize) -> Option<i32> {
+    match wp {
+        0 => Some(VOLKEY_STEP),
+        1 => Some(-VOLKEY_STEP),
+        _ => None,
     }
 }
 
@@ -236,5 +250,13 @@ mod tests {
         assert_eq!(files_shortcut_replacement(None, true), None);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn volume_key_step_matches_windows_default() {
+        assert_eq!(volkey_delta(0), Some(2));
+        assert_eq!(volkey_delta(1), Some(-2));
+        assert_eq!(volkey_delta(2), None);
+        assert_eq!(volkey_delta(99), None);
     }
 }

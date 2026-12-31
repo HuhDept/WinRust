@@ -4,7 +4,7 @@
 use super::{folder_path, locked, refresh};
 use super::poll::View;
 use super::load::{load_read, show_folder, show_loading};
-use super::rows::rows_sorted_res;
+use super::rows::{rows_from_portable, rows_sorted_res};
 use crate::*;
 use std::cell::Cell;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
@@ -13,7 +13,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 const WAIT: std::time::Duration = std::time::Duration::from_millis(60);
 
 /// What the reader sends back in `WM_ROWS`.
-pub(crate) enum Answer { Opened(Opened), Again(Again), Changed(refresh::Changed), Gone(View), Recent(finding::Recent), Found(finding::Found) }
+pub(crate) enum Answer { Opened(Opened), Again(Again), Changed(refresh::Changed), Gone(View), Recent(finding::Recent), Found(finding::Found), Durations(sort_extra::FoundDurations) }
 
 /// Where the rows of a folder go: the tab on screen (`trail`: by Back or Forward), a closed tab that comes back, or tab `Tab`,
 /// which is shown once they are there. `Start`: the window's first folder, with the row to select; `Front`: the tab in front, whose
@@ -21,7 +21,9 @@ pub(crate) enum Answer { Opened(Opened), Again(Again), Changed(refresh::Changed)
 enum To { Here { trail: bool }, Reopen(Closed), Tab(usize), Start(Option<String>), Front }
 
 /// A folder that was read; `sort`: the order the rows are in. `gone`: there is no such folder any more.
-struct Read { dir: PathBuf, seen: Option<std::time::SystemTime>, sort: (usize, bool), rows: Result<Vec<Row>, Option<i32>>, gone: bool }
+type PortableHydrate = (Vec<(PathBuf, sh::PortablePidl)>, Option<Vec<sh::PortableDevice>>);
+
+struct Read { dir: PathBuf, seen: Option<std::time::SystemTime>, sort: (usize, bool), rows: Result<Vec<Row>, Option<i32>>, gone: bool, portable: Option<PortableHydrate> }
 
 /// The rows of a folder the user goes to.
 pub(crate) struct Opened { request: u32, to: To, read: Read }
@@ -41,17 +43,45 @@ thread_local! {
 pub(crate) fn loading() -> bool { LOADING.get().is_some() }
 /// The list shows a folder's rows now.
 pub(super) fn loaded() { LOADING.set(None); }
+#[cfg(test)]
+pub(super) fn set_loading_for_test(req: Option<u32>) { LOADING.set(req); }
 
-/// Reads `dir` in its own order; on a worker.
-fn read(dir: PathBuf) -> Read {
+/// Reads a folder after its inherited Windows settings are available.
+fn read_on_worker(dir: PathBuf, portable_pidl: Option<sh::PortablePidl>) -> Read {
+    if !no_folder(&dir) && !sh::is_portable(&dir) { shellbags::load_on_worker(); }
+    read(dir, portable_pidl)
+}
+
+/// Reads `dir` in its own order.
+fn read(dir: PathBuf, portable_pidl: Option<sh::PortablePidl>) -> Read {
+    if sh::is_portable(&dir) {
+        let sort = folders::for_dir(&dir).0;
+        return match sh::portable_rows_worker(&dir, portable_pidl) {
+            Some(listing) => Read {
+                dir,
+                seen: None,
+                sort,
+                rows: Ok(rows_from_portable(listing.rows, sort)),
+                gone: false,
+                portable: Some((listing.items, listing.devices)),
+            },
+            None => Read { dir, seen: None, sort, rows: Err(None), gone: true, portable: None },
+        };
+    }
     let (seen, sort) = (changed_at(&dir), folders::for_dir(&dir).0); // the time before the rows: a change in between is not missed
     let rows = rows_sorted_res(&dir, sort);
     let gone = rows.is_err() && refresh::gone(&dir);
-    Read { dir, seen, sort, rows, gone }
+    Read { dir, seen, sort, rows, gone, portable: None }
+}
+
+fn hydrate_portable(portable: Option<PortableHydrate>) {
+    if let Some((items, devices)) = portable {
+        sh::hydrate_portable_items(items, devices.as_deref());
+    }
 }
 
 /// These are read on the UI thread only.
-fn ui_only(dir: &PathBuf) -> bool { desk() || this_pc(dir) || unc_server(dir).is_some() || sh::is_portable(dir) }
+fn ui_only(dir: &PathBuf) -> bool { desk() || this_pc(dir) || unc_server(dir).is_some() }
 
 /// Hands `v` to the waiting `rx`, or to `late` when nobody waits any more. A channel without room: a value is never left in it.
 fn hand_over<T>(tx: SyncSender<T>, v: T, late: impl FnOnce(T)) {
@@ -84,6 +114,7 @@ pub(crate) fn go_then(h: HWND, dir: PathBuf, then: impl FnOnce() + 'static) {
     let dir = folder_path::normalize(dir);
     if is_network(&dir) { return front(h, dir, Box::new(then)); } // Windows looks for computers for seconds: the page says so meanwhile
     let here = |then: Box<dyn FnOnce()>| { load(h, dir.clone()); if cur_dir() == dir { then(); } };
+    if dir == cur_dir() && sh::is_portable(&dir) { return reload_then(h, then); }
     if ui_only(&dir) || dir == cur_dir() { return here(Box::new(then)); }
     if open(h, To::Here { trail: NAV.load(Relaxed) }, dir.clone(), Box::new(then)).is_err() { here(Box::new(|| ())); } // no thread to be had
 }
@@ -108,7 +139,7 @@ pub(crate) fn start(h: HWND) {
     let work = move || {
         let (dir, pick) = window_target();
         let dir = folder_path::normalize(dir);
-        let read = if ui_only(&dir) { Read { dir, seen: None, sort: (0, true), rows: Err(None), gone: false } } else { read(dir) };
+        let read = if ui_only(&dir) { Read { dir, seen: None, sort: (0, true), rows: Err(None), gone: false, portable: None } } else { read_on_worker(dir, None) };
         Opened { request, to: To::Start(pick), read }
     };
     match on_worker(h, work, Answer::Opened) {
@@ -138,15 +169,16 @@ pub(crate) fn front(h: HWND, dir: PathBuf, then: Box<dyn FnOnce()>) {
 /// Brings a closed tab back once its folder is read, in the same way.
 pub(crate) fn reopen(h: HWND, closed: Closed) {
     let dir = folder_path::normalize(closed.tab.dir.clone());
-    if ui_only(&dir) { return opened(h, Opened { request: wm::NETWORK_NAV.bump(), to: To::Reopen(closed), read: read(dir) }); }
+    if ui_only(&dir) { return opened(h, Opened { request: wm::NETWORK_NAV.bump(), to: To::Reopen(closed), read: read(dir, None) }); }
     let _ = open(h, To::Reopen(closed), dir, Box::new(|| ()));
 }
 
 /// Reads `dir` on a worker for `opened`: now (true) or as WM_ROWS. Err: no worker.
 fn open(h: HWND, to: To, dir: PathBuf, then: Box<dyn FnOnce()>) -> Result<bool, ()> {
     let request = wm::NETWORK_NAV.bump();
+    let portable_pidl = sh::marshal_portable_dir(&dir);
     OPENED.set(Some((request, then)));
-    if let Some(o) = on_worker(h, move || Opened { request, to, read: read(dir) }, Answer::Opened)? { opened(h, o); return Ok(true); }
+    if let Some(o) = on_worker(h, move || Opened { request, to, read: read_on_worker(dir, portable_pidl) }, Answer::Opened)? { opened(h, o); return Ok(true); }
     Ok(false)
 }
 
@@ -166,7 +198,8 @@ pub(crate) fn reload_then(h: HWND, then: impl FnOnce() + 'static) {
     let (request, search) = (RELOADS.get().wrapping_add(1), ui::searching());
     RELOADS.set(request);
     RELOADED.with_borrow_mut(|v| v.push((request, Box::new(then))));
-    match on_worker(h, { let dir = dir.clone(); move || Again { request, search, read: read(dir) } }, Answer::Again) {
+    let portable_pidl = sh::marshal_portable_dir(&dir);
+    match on_worker(h, { let dir = dir.clone(); move || Again { request, search, read: read_on_worker(dir, portable_pidl) } }, Answer::Again) {
         Ok(Some(a)) => again(h, a),
         Ok(None) => {}
         Err(()) => { load(h, dir); reloaded(); } // no thread to be had
@@ -179,8 +212,9 @@ fn reloaded() { for (_, then) in RELOADED.take() { then(); } }
 fn again(h: HWND, a: Again) {
     if a.request != RELOADS.get() { return; } // a newer one is on its way, it runs what follows this one too
     if a.read.dir != folder_path::normalize(cur_dir()) || a.search != ui::searching() { RELOADED.take(); return; }
-    let Read { dir, seen, sort, rows, .. } = a.read;
+    let Read { dir, seen, sort, rows, portable, .. } = a.read;
     if let Ok(rows) = rows {
+        hydrate_portable(portable);
         load_read(h, dir, seen, sort, rows);
     } else {
         super::pictures::reset_pending();
@@ -199,6 +233,7 @@ pub(crate) fn answered(h: HWND, a: Answer) {
         Answer::Gone(view) => unsafe { refresh::leave(h, view) },
         Answer::Recent(r) => finding::recent_answered(h, r),
         Answer::Found(f) => finding::drives_searched(h, f),
+        Answer::Durations(d) => sort_extra::apply_durations(h, d),
     }
 }
 
@@ -209,7 +244,8 @@ fn then_of(request: u32) -> Box<dyn FnOnce()> {
 
 fn opened(h: HWND, o: Opened) {
     let live = wm::NETWORK_NAV.is_live(o.request) || LOADING.get() == Some(o.request); // an empty list takes its rows in any case
-    let Read { dir, seen, sort, rows, gone } = o.read;
+    let Read { dir, seen, sort, rows, gone, portable } = o.read;
+    if live && rows.is_ok() { hydrate_portable(portable); }
     match (o.to, rows) {
         (To::Reopen(closed), Ok(rows)) if live => navigate::tab_put_back(closed, || show_folder(h, dir, seen, rows, sort)),
         (To::Reopen(closed), Ok(_)) => tab_insert(h, closed.at, dir, false), // the user went on meanwhile: the tab comes back behind
@@ -295,7 +331,7 @@ mod tests {
         let root = env::temp_dir().join(format!("rx-front-{}", std::process::id()));
         fs::create_dir_all(&root).unwrap();
         let h = ptr::null_mut();
-        let answer = |request, dir: &Path, rows| Opened { request, to: To::Front, read: Read { dir: dir.into(), seen: None, sort: (0, true), rows, gone: false } };
+        let answer = |request, dir: &Path, rows| Opened { request, to: To::Front, read: Read { dir: dir.into(), seen: None, sort: (0, true), rows, gone: false, portable: None } };
         ST.with_borrow_mut(|st| { st.tabs = vec![Tab::new(root.clone())]; st.active = 0; });
         let asked = wm::NETWORK_NAV.bump();
         show_loading(h, root.clone());
@@ -317,7 +353,7 @@ mod tests {
     fn failed_refresh_after_cache_clear_unstrands_pending_thumbnails_and_icons() {
         let _list_lock = wm::LISTING_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = PathBuf::from(r"C:\FailedRefresh");
-        let row = |name: &str, thumb: i32, icon: i32| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 1, time: 1, icon, thumb, hdr: false, grp: -1 };
+        let row = |name: &str, thumb: i32, icon: i32| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 1, time: 1, created: 0, duration: None, icon, thumb, hdr: false, grp: -1 };
         let prev = ST.with_borrow_mut(|st| {
             let old = (st.dir.clone(), std::mem::take(&mut st.rows), st.list);
             st.dir = dir.clone();
@@ -336,7 +372,7 @@ mod tests {
         again(ptr::null_mut(), Again {
             request: req,
             search: false,
-            read: Read { dir: folder_path::normalize(dir), seen: None, sort: (0, true), rows: Err(Some(5)), gone: false },
+            read: Read { dir: folder_path::normalize(dir), seen: None, sort: (0, true), rows: Err(Some(5)), gone: false, portable: None },
         });
         ST.with_borrow(|st| {
             assert_eq!(st.rows[0].thumb, -2, "pending row must not remain stranded at -1");

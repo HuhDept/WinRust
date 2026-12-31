@@ -98,8 +98,12 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         return 0;
     }
     if msg == windows_sys::Win32::UI::WindowsAndMessaging::WM_NCDESTROY {
+        if hw == FH.get() && FLY.get() == Some(Kind::Night) {
+            DRAG.set(0);
+            winrust_common::night_light::end_drag();
+        }
         if hw == FH.get() {
-            FH.set(null_mut()); RECLAIM_TRIES.set(0);
+            FH.set(null_mut()); RECLAIM_TRIES.set(0); WIFI_RESIZE_UNTIL.set(0);
             START_HW.store(0, Release); READ_TARGET.store(0, Relaxed);
             match FLY.replace(None) {
                 Some(k @ (Kind::Start | Kind::Menu)) => {
@@ -145,6 +149,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         }
         return DefWindowProcW(hw, msg, wp, lp);
     };
+    if k == Kind::Start && let Some(result) = search_caret::message(hw, msg, wp, lp) { return result; }
     if ((k == Kind::Start && GROUP_RENAME.with_borrow(|r| r.is_none())) || (k == Kind::Cal && cal_reminders_on()))
         && let Some(result) = ime::message(hw, msg, wp, lp)
     {
@@ -156,6 +161,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             winrust_common::fg::take_foreground(hw);
             return 0;
         }
+        NIGHT_CHANGED if matches!(k, Kind::Quick | Kind::Night) => quick_changed(),
         READS_READY => deliver_reads(hw, k),
         WIFI_CHANGED if matches!(k, Kind::Quick | Kind::Wifi) => {
             crate::read_wifi();
@@ -166,10 +172,11 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             displays::refresh_read();
             deliver_reads(hw, k);
         }
+        PHONE_STATUS_CHANGED if k == Kind::Start => { InvalidateRect(hw, null(), 0); }
         RADIOS_CHANGED if matches!(k, Kind::Quick | Kind::Bt | Kind::Wifi) => {
             if crate::quick::take_radio_denied() {
                 // the radio refused the switch, it was not lost: say so and show the page that holds the setting
-                NOTE.set(t!("Windows не разрешает приложениям управлять радио, открываю параметры", "Windows does not let apps control radios, opening Settings", ar: "لا يسمح Windows للتطبيقات بالتحكم في أجهزة الراديو، جارٍ فتح الإعدادات", ja: "Windows がアプリによる無線の操作を許可していません。設定を開きます", pt: "O Windows não permite que aplicativos controlem os rádios, abrindo as Configurações", zh: "Windows 不允许应用控制无线电，正在打开设置", es: "Windows no permite que las aplicaciones controlen las radios; abriendo Configuración", de: "Windows lässt Apps Funkverbindungen nicht steuern, Einstellungen werden geöffnet", fr: "Windows n’autorise pas les applications à contrôler les radios, ouverture des Paramètres", tr: "Windows uygulamaların telsizleri denetlemesine izin vermiyor, Ayarlar açılıyor", tw: "Windows 不允許應用程式控制無線電，正在開啟設定", uk: "Windows не дозволяє програмам керувати радіомодулями, відкриваю параметри", pl: "Windows nie pozwala aplikacjom sterować modułami radiowymi, otwieranie Ustawień").into());
+                NOTE.set(tr!("topbar.windows_does_not_let_apps_control_radios").into());
                 open(&wide("ms-settings:privacy-radios"));
                 close();
                 return 0;
@@ -197,6 +204,20 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             ICON_WAIT.set(false);
             if drain_ready_icons() {
                 InvalidateRect(hw, null(), 0);
+            }
+        }
+        WM_TIMER if wp == WIFI_RESIZE_TIMER => {
+            let now = now_ms();
+            let until = WIFI_RESIZE_UNTIL.get();
+            if wifi_resize_deferred(now, until) {
+                SetTimer(hw, WIFI_RESIZE_TIMER, (until - now) as u32, None); // a repeated toggle extended the quiet interval
+            } else {
+                KillTimer(hw, WIFI_RESIZE_TIMER);
+                WIFI_RESIZE_UNTIL.set(0);
+                if k == Kind::Wifi {
+                    resize_state_panel(hw, k);
+                    InvalidateRect(hw, null(), 0);
+                }
             }
         }
         WM_APP_APPS => {
@@ -270,21 +291,29 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 if changed { hover_calendar(hw); }
                 if !changed && !cal_clock_on() { return 0; }
             }
-            if k == Kind::Quick { QUICK_READ.with_borrow_mut(ReadSlot::request); }
+            if matches!(k, Kind::Quick | Kind::Night) { QUICK_READ.with_borrow_mut(ReadSlot::request); }
             if k == Kind::Wifi && PASS.with_borrow(|p| p.is_none()) { NET_READ.with_borrow_mut(ReadSlot::request); }
             if k == Kind::Bt { BT_READ.with_borrow_mut(ReadSlot::request); }
             if k == Kind::Mixer { mixer::request_read(); }
             if k == Kind::Brightness { displays::request_read(); }
-            if matches!(k, Kind::Quick | Kind::Wifi | Kind::Bt | Kind::Mixer | Kind::Brightness) { deliver_reads(hw, k); }
+            if matches!(k, Kind::Quick | Kind::Wifi | Kind::Bt | Kind::Night | Kind::Mixer | Kind::Brightness) { deliver_reads(hw, k); }
             InvalidateRect(hw, null(), 0);
         }
         WM_MOUSELEAVE if k == Kind::Start => start_bar::left(hw),
+        windows_sys::Win32::UI::WindowsAndMessaging::WM_KILLFOCUS |
+        windows_sys::Win32::UI::WindowsAndMessaging::WM_CANCELMODE if k == Kind::Night => {
+            DRAG.set(0);
+            winrust_common::night_light::end_drag();
+            if GetCapture() == hw { ReleaseCapture(); }
+            return DefWindowProcW(hw, msg, wp, lp);
+        }
         WM_CAPTURECHANGED => {
+            ime::mouse_up();
+            if DRAG.replace(0) == DRAG_NIGHT { winrust_common::night_light::end_drag(); }
             end_group_rename_drag();
             cancel_pin_drag(false);
             start_bar::forget();
             TILE_GRAB.set(None); // the button came up elsewhere: the tile must not stay stuck to the pointer
-            DRAG.set(0);
             mixer::cancel_drag();
             displays::cancel_drag();
             InvalidateRect(hw, null(), 0);

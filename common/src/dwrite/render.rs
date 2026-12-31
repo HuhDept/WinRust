@@ -32,10 +32,12 @@ struct TextFrame {
     dc: HDC, bounds: WRECT, premul: bool, labels: Vec<Label>,
 }
 
+mod caret;
 mod frame;
 mod runs;
+pub use caret::{caret_x, hit_test_x};
 pub use frame::{begin_text_frame, finish_text_frame, flush_text_frame};
-pub use runs::{Run, draw_runs, draw_text_batch};
+pub use runs::{Run, draw_layer, draw_runs, draw_text_batch};
 
 unsafe fn active_font(dc: HDC) -> Option<FontSpec> {
     let hfont = unsafe { GetCurrentObject(dc, OBJ_FONT as u32) };

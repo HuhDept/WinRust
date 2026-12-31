@@ -1,5 +1,21 @@
 use crate::*;
-use winrust_common::shortcuts::{Action, Table};
+use winrust_common::shortcuts::{Action, MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, Table};
+
+/// What Enter does with the selected row.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Enter {
+    Open,
+    Reveal,
+    Admin,
+}
+
+impl Enter {
+    /// Ctrl+Shift+Enter and Win+Shift+Enter run as administrator, Ctrl+Enter shows in folder.
+    pub(crate) fn of(mods: u32) -> Self {
+        if mods == MOD_CONTROL | MOD_SHIFT || mods == MOD_WIN | MOD_SHIFT { return Self::Admin; }
+        if mods & (MOD_CONTROL | MOD_ALT) == MOD_CONTROL { Self::Reveal } else { Self::Open }
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum NavKey {
@@ -48,6 +64,19 @@ mod tests {
         assert_eq!(nav_key(VK_RETURN as u32, 0, &t, true), None, "Enter keeps opening the row");
         assert_eq!(nav_key(VK_RETURN as u32, MOD_CONTROL, &t, true), None, "Ctrl+Enter keeps showing in folder");
         assert_eq!(nav_key(VK_RETURN as u32, MOD_CONTROL | MOD_SHIFT, &t, true), None, "Ctrl+Shift+Enter keeps running as admin");
+    }
+
+    #[test]
+    fn enter_chords() {
+        assert_eq!(Enter::of(0), Enter::Open);
+        assert_eq!(Enter::of(MOD_SHIFT), Enter::Open);
+        assert_eq!(Enter::of(MOD_WIN), Enter::Open);
+        assert_eq!(Enter::of(MOD_CONTROL), Enter::Reveal);
+        assert_eq!(Enter::of(MOD_CONTROL | MOD_SHIFT), Enter::Admin);
+        assert_eq!(Enter::of(MOD_WIN | MOD_SHIFT), Enter::Admin);
+        assert_eq!(Enter::of(MOD_CONTROL | MOD_ALT | MOD_SHIFT), Enter::Open, "AltGr");
+        assert_eq!(Enter::of(MOD_WIN | MOD_ALT | MOD_SHIFT), Enter::Open);
+        assert_eq!(nav_key(VK_RETURN as u32, MOD_WIN | MOD_SHIFT, &defaults(), true), None);
     }
 
     #[test]

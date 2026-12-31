@@ -9,7 +9,7 @@ use windows::{
     core::HSTRING,
 };
 
-#[derive(Default, Clone)]
+#[derive(Default, Clone, PartialEq)]
 pub struct State {
     pub on: Option<bool>, // None: no internet connection to share (or no Wi-Fi adapter that can host one)
     pub ssid: String,
@@ -31,7 +31,8 @@ fn manager() -> Option<NetworkOperatorTetheringManager> {
     NetworkOperatorTetheringManager::CreateFromConnectionProfile(&p).ok()
 }
 
-fn read(note: String) {
+/// Whether something is different now.
+fn read(note: String) -> bool {
     let m = manager();
     let on = m.as_ref().and_then(|m| m.TetheringOperationalState().ok()).and_then(|s| match s {
         TetheringOperationalState::On | TetheringOperationalState::InTransition => Some(true),
@@ -41,9 +42,8 @@ fn read(note: String) {
     let cfg = m.as_ref().and_then(|m| m.GetCurrentAccessPointConfiguration().ok());
     let get = |f: &dyn Fn() -> windows::core::Result<HSTRING>| f().map(|s| s.to_string()).unwrap_or_default();
     let (ssid, pass) = cfg.map_or_else(Default::default, |c| (get(&|| c.Ssid()), get(&|| c.Passphrase())));
-    if let Ok(mut s) = STATE.lock() {
-        *s = State { on, ssid, pass, note };
-    }
+    let new = State { on, ssid, pass, note };
+    STATE.lock().is_ok_and(|mut s| std::mem::replace(&mut *s, new.clone()) != new)
 }
 
 /// Reads the state again in a thread, then calls `done`.
@@ -60,9 +60,11 @@ pub fn poll(done: impl FnOnce() + Send + 'static) {
         return; // a change or another look is under way
     }
     std::thread::spawn(move || {
-        read(state().note);
+        let changed = read(state().note);
         BUSY.store(false, Relaxed);
-        done();
+        if changed {
+            done();
+        }
     });
 }
 
@@ -74,11 +76,11 @@ pub fn set(on: bool, done: impl FnOnce() + Send + 'static) {
                 let r = if on { m.StartTetheringAsync() } else { m.StopTetheringAsync() }.and_then(|a| a.join());
                 match r {
                     Ok(r) if r.Status().is_ok_and(|s| s == TetheringOperationStatus::Success) => String::new(),
-                    Ok(r) => r.AdditionalErrorMessage().map(|s| s.to_string()).ok().filter(|s| !s.is_empty()).unwrap_or_else(|| tf!("ошибка {}", "error {}", ar: "الخطأ {}", ja: "エラー {}", pt: "erro {}", zh: "错误 {}", es: "error {}", de: "Fehler {}", fr: "erreur {}", tr: "hata {}", tw: "錯誤 {}", uk: "помилка {}", pl: "błąd {}", r.Status().map_or(-1, |s| s.0))),
+                    Ok(r) => r.AdditionalErrorMessage().map(|s| s.to_string()).ok().filter(|s| !s.is_empty()).unwrap_or_else(|| trf!("rust_settings.error", r.Status().map_or(-1, |s| s.0))),
                     Err(e) => e.message(),
                 }
             }
-            None => t!("Нет подключения к интернету для раздачи", "No internet connection to share", ar: "لا يوجد اتصال إنترنت لمشاركته", ja: "共有できるインターネット接続がありません", pt: "Sem conexão com a internet para compartilhar", zh: "没有可共享的互联网连接", es: "No hay conexión a internet para compartir", de: "Keine Internetverbindung zum Teilen", fr: "Aucune connexion Internet à partager", tr: "Paylaşılacak internet bağlantısı yok", tw: "沒有可分享的網際網路連線", uk: "Немає підключення до інтернету для роздачі", pl: "Brak połączenia z internetem do udostępnienia").into(),
+            None => tr!("rust_settings.no_internet_connection_to_share").into(),
         };
         read(note);
         BUSY.store(false, Relaxed);
@@ -99,7 +101,7 @@ pub fn valid_pass(s: &str) -> bool {
 /// Saves a new name (`pass` None) or password (`ssid` None) of the shared network; Windows applies it the next time it starts.
 pub fn configure(ssid: Option<String>, pass: Option<String>, done: impl FnOnce() + Send + 'static) {
     std::thread::spawn(move || {
-        let r = manager().ok_or_else(|| t!("Нет подключения к интернету для раздачи", "No internet connection to share", ar: "لا يوجد اتصال إنترنت لمشاركته", ja: "共有できるインターネット接続がありません", pt: "Sem conexão com a internet para compartilhar", zh: "没有可共享的互联网连接", es: "No hay conexión a internet para compartir", de: "Keine Internetverbindung zum Teilen", fr: "Aucune connexion Internet à partager", tr: "Paylaşılacak internet bağlantısı yok", tw: "沒有可分享的網際網路連線", uk: "Немає підключення до інтернету для роздачі", pl: "Brak połączenia z internetem do udostępnienia").to_string()).and_then(|m| {
+        let r = manager().ok_or_else(|| tr!("rust_settings.no_internet_connection_to_share").to_string()).and_then(|m| {
             let c = m.GetCurrentAccessPointConfiguration().map_err(|e| e.message())?;
             if let Some(s) = &ssid {
                 c.SetSsid(&HSTRING::from(s)).map_err(|e| e.message())?;

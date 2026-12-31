@@ -59,7 +59,7 @@ pub(crate) fn autoupdate_watch() -> Result<String, String> {
     crate::install::purge_old_quarantine();
     if i18n::install::update_channel() == i18n::install::UpdateChannel::Developer {
         if !i18n::install::dev_autoupdate_enabled() {
-            return Ok(t!("автообновление отключено", "autoupdate: disabled", ar: "التحديث التلقائي: معطّل", ja: "自動更新: 無効", pt: "autoupdate: desativado", zh: "自动更新：已禁用", cs: "autoaktualizace: vypnuta", es: "autoupdate: desactivado", de: "autoupdate: deaktiviert", fr: "autoupdate : désactivé", tr: "autoupdate: devre dışı", tw: "自動更新：已停用", ko: "자동 업데이트: 사용 안 함", uk: "автооновлення: вимкнено", pl: "autoaktualizacja: wyłączona").into());
+            return Ok(tr!("installer.autoupdate_disabled_2").into());
         }
         if !internet_online() {
             return Ok("autoupdate watch: offline".into());
@@ -94,7 +94,7 @@ pub(crate) fn autoupdate_watch() -> Result<String, String> {
         return Ok(String::new());
     }
     if !autoupdate_enabled() {
-        return Ok(t!("автообновление отключено", "autoupdate: disabled", ar: "التحديث التلقائي: معطّل", ja: "自動更新: 無効", pt: "autoupdate: desativado", zh: "自动更新：已禁用", cs: "autoaktualizace: vypnuta", es: "autoupdate: desactivado", de: "autoupdate: deaktiviert", fr: "autoupdate : désactivé", tr: "autoupdate: devre dışı", tw: "自動更新：已停用", ko: "자동 업데이트: 사용 안 함", uk: "автооновлення: вимкнено", pl: "autoaktualizacja: wyłączona").into());
+        return Ok(tr!("installer.autoupdate_disabled_2").into());
     }
     if !internet_online() {
         return Ok("autoupdate watch: offline".into()); // the task only knows that some network is up

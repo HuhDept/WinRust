@@ -12,7 +12,7 @@ impl Surface {
             if let Some(t) = background {
                 let pixels = std::slice::from_raw_parts_mut(bits, w as usize * h as usize);
                 glass::write_backdrop_pixels(pixels, w as usize, h as usize, t.bg,
-                    if t.light { 0.45 } else { 1.0 }, winrust_common::style::style(), glass::aurora_enabled());
+                    if t.light { 0.45 } else { 1.0 }, winrust_common::style::style(), t.glass);
             }
             let dc = CreateCompatibleDC(dc);
             if dc.is_null() { DeleteObject(bitmap); return None; }

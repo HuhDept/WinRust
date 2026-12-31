@@ -57,6 +57,7 @@ mod lang;
 mod settings;
 mod shared; // the look files other programs may write
 mod second; // a bar on every other monitor
+mod panels; // extra panels on other edges of the main bar's monitor (#4243)
 mod drop_target; // files dropped on the bar as an OLE drop target: a file opens with the app under the button
 mod workarea; // the strip a monitor's bar reserves: pure geometry, testable on the host
 mod barmon; // which monitor hosts the main bar (topbar-bar-monitor.txt)

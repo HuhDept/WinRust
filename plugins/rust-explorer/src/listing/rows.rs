@@ -25,7 +25,7 @@ impl RangeAnchor {
 
 #[test]
 fn shift_anchor_stays_on_the_plain_click_even_when_focus_moves_and_a_header_has_the_same_name() {
-    let row = |name: &str, hdr| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -1, hdr, grp: -1 };
+    let row = |name: &str, hdr| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 0, time: 0, created: 0, duration: None, icon: -1, thumb: -1, hdr, grp: -1 };
     let anchor = RangeAnchor { focus: Some("last".into()), mark: Some("first".into()) };
     let rows = [row("first", true), row("last", false), row("middle", false), row("first", false)];
     assert_eq!(anchor.indices(&rows), (Some(1), Some(3)));
@@ -92,15 +92,16 @@ pub(crate) fn sort_column(h: HWND, list: HWND, c: usize, asc: bool) {
     if ST.with_borrow(|st| st.thumbs) && !viewmode::list() { unsafe { ui::thumb_spacing(list) }; } // rows moved: fit their labels again
     put(list, LVM_REDRAWITEMS, 0, n as isize - 1);
     if c == 3 && !desk() { calc_dir_folder_sizes(h, true, None); }
+    if c == sort_extra::DURATION_COL && !desk() { sort_extra::ensure_durations(h); }
     if !desk() { unsafe { ui::status_dirty(h) }; } // it names the sort order
 }
 
 /// Explorer's "Type" column in short form: "File folder", "TXT file", "File".
 pub(crate) fn type_text(name: &str, dir: bool) -> String {
-    if dir && name.starts_with(r"\\") && unc_server(Path::new(name)).is_some() { return t!("Компьютер", "Computer", ar: "كمبيوتر", ja: "コンピューター", pt: "Computador", zh: "计算机", cs: "Počítač", es: "Equipo", de: "Computer", fr: "Ordinateur", tr: "Bilgisayar", tw: "電腦", ko: "컴퓨터", uk: "Комп'ютер", pl: "Komputer").into(); }
-    if dir { return t!("Папка с файлами", "File folder", ar: "مجلد ملفات", ja: "ファイル フォルダー", pt: "Pasta de arquivos", zh: "文件夹", es: "Carpeta de archivos", de: "Dateiordner", fr: "Dossier", tr: "Dosya klasörü", tw: "檔案資料夾", uk: "Тека з файлами", pl: "Folder plików").into(); }
+    if dir && name.starts_with(r"\\") && unc_server(Path::new(name)).is_some() { return tr!("rust_explorer.computer").into(); }
+    if dir { return tr!("rust_explorer.file_folder").into(); }
     let file = name.rsplit('\\').next().unwrap_or(name);
-    match file.rsplit_once('.') { Some((stem, e)) if !stem.is_empty() && !e.is_empty() => tf!("Файл {}", "{} file", ar: "ملف {}", ja: "{} ファイル", pt: "Arquivo {}", zh: "{} 文件", es: "Archivo {}", de: "{}-Datei", fr: "{} fichier", tr: "{} dosyası", tw: "{} 檔案", uk: "Файл {}", pl: "Plik {}", e.to_uppercase()), _ => t!("Файл", "File", ar: "ملف", ja: "ファイル", pt: "Arquivo", zh: "文件", es: "Archivo", de: "Datei", fr: "Fichier", tr: "Dosya", tw: "檔案", uk: "Файл", pl: "Plik").into() }
+    match file.rsplit_once('.') { Some((stem, e)) if !stem.is_empty() && !e.is_empty() => trf!("rust_explorer.file", e.to_uppercase()), _ => tr!("rust_explorer.file_2").into() }
 }
 
 /// Explorer shows file sizes in KB; the bigger ones read better in MB / GB / TB.
@@ -143,28 +144,36 @@ pub(super) fn rows_sorted_complete(dir: &PathBuf, order: (usize, bool)) -> Optio
     read_sorted(dir, order, true).ok()
 }
 
+/// Converts portable (MTP) folder entries into sorted list rows.
+pub(super) fn rows_from_portable(items: Vec<(String, bool, Option<u64>)>, (col, asc): (usize, bool)) -> Vec<Row> {
+    let mut rows: Vec<Row> = items.into_iter().map(|(name, folder, size)| Row {
+        avail: 0, display_date: None, name, dir: folder, size: size.unwrap_or(SIZE_UNKNOWN),
+        time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1,
+    }).collect();
+    sort_rows(&mut rows, col, asc, None);
+    rows
+}
+
 fn read_sorted(dir: &PathBuf, (col, asc): (usize, bool), complete: bool) -> Result<Vec<Row>, Option<i32>> {
     if this_pc(dir) { return Ok(ui::drive_rows()); }
     if is_home(dir) { return Ok(home::rows()); }
     if is_network(dir) {
-        let mut rows: Vec<Row> = computers().ok_or(None)?.into_iter().map(|name| Row { avail: 0, display_date: None, name, dir: true, size: SIZE_UNKNOWN, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
+        let mut rows: Vec<Row> = computers().ok_or(None)?.into_iter().map(|name| Row { avail: 0, display_date: None, name, dir: true, size: SIZE_UNKNOWN, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
         sort_rows(&mut rows, col, asc, None);
         return Ok(rows);
     }
     if let Some(server) = unc_server(dir) { // bare \\server: its shares, like Explorer's network computer
-        let mut rows: Vec<Row> = shares_of_cached(&server).ok_or(None)?.into_iter().map(|name| Row { avail: 0, display_date: None, name, dir: true, size: SIZE_UNKNOWN, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
+        let mut rows: Vec<Row> = shares_of_cached(&server).ok_or(None)?.into_iter().map(|name| Row { avail: 0, display_date: None, name, dir: true, size: SIZE_UNKNOWN, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
         sort_rows(&mut rows, col, asc, None);
         return Ok(rows);
     }
     let by = group_by(dir);
     if sh::is_portable(dir) {
-        let mut rows: Vec<Row> = sh::portable_rows(dir).ok_or(None)?.into_iter().map(|(name, folder, size)| Row { avail: 0, display_date: None, name, dir: folder, size: size.unwrap_or(SIZE_UNKNOWN), time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
-        sort_rows(&mut rows, col, asc, None);
-        return Ok(rows);
+        return Ok(rows_from_portable(sh::portable_rows(dir).ok_or(None)?, (col, asc)));
     }
     if !desk() && !complete {
         if let Some((arc, inner)) = zipx::split_zip(dir) { // inside a .zip: its entries are the rows
-            let mut rows: Vec<Row> = zipx::list_dir(&arc, &inner).map_err(|_| None)?.into_iter().map(|i| Row { avail: 0, display_date: None, name: i.name, dir: i.dir, size: if i.dir { SIZE_UNKNOWN } else { i.size }, time: zipx::dos_to_filetime(i.time), icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
+            let mut rows: Vec<Row> = zipx::list_dir(&arc, &inner).map_err(|_| None)?.into_iter().map(|i| Row { avail: 0, display_date: None, name: i.name, dir: i.dir, size: if i.dir { SIZE_UNKNOWN } else { i.size }, time: zipx::dos_to_filetime(i.time), created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
             sort_rows(&mut rows, col, asc, by);
             return Ok(rows);
         }
@@ -203,6 +212,7 @@ fn read_sorted(dir: &PathBuf, (col, asc): (usize, bool), complete: bool) -> Resu
     if desk() { let fenced = fences::fenced_names(); rows.retain(|r| !fenced.contains(&r.name) && !Path::new(&r.name).file_name().is_some_and(|n| fenced.contains(&*n.to_string_lossy()))); } // a fence hides the names it holds (public-desktop rows carry their full path)
     if !desk() { folder_dates::apply(dir, &mut rows); }
     if !desk() { fill_known_sizes(dir, &mut rows); } // sizes found earlier this session: a tab opened again shows them at once
+    if !desk() && col == sort_extra::DURATION_COL { sort_extra::fill_cached(dir, &mut rows); }
     sort_rows(&mut rows, col, asc, by);
     if desk() { rows.splice(0..0, special_desktop_rows()); } // the pinned system rows (desk_sys.rs), whatever the sort
     Ok(rows)
@@ -216,7 +226,7 @@ pub(crate) fn changed_at(dir: &Path) -> Option<std::time::SystemTime> {
 }
 
 fn row_eq(a: &Row, b: &Row) -> bool {
-    a.name == b.name && a.dir == b.dir && a.size == b.size && a.time == b.time && a.avail == b.avail && a.display_date == b.display_date && a.grp == b.grp
+    a.name == b.name && a.dir == b.dir && a.size == b.size && a.time == b.time && a.created == b.created && a.duration == b.duration && a.avail == b.avail && a.display_date == b.display_date && a.grp == b.grp
 }
 
 #[cfg(test)]

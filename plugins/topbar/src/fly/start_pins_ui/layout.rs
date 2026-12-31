@@ -63,26 +63,11 @@ pub(in crate::fly) fn start_layout(w: i32) -> StartLayout {
     let mut sections: Vec<(String, i32)> = Vec::new();
     let mut y = 0;
 
-    if query_empty && pin_count > 0 {
-        nodes.push(StartNode::SectionHeader {
-            text: t!(
-                "Закреплённые",
-                "Pinned", ar: "المثبتة",
-                ja: "ピン留め済み",
-                pt: "Fixados",
-                zh: "已固定",
-                cs: "Připnuto",
-                es: "Anclados",
-                de: "Angeheftet",
-                fr: "Épinglés",
-                tr: "Sabitlenenler",
-                tw: "已釘選",
-                ko: "고정됨", uk: "Закріплені", pl: "Przypięte"
-            ),
-            top: y,
-            bottom: y + START_HEADER_H,
-        });
+    if let Some(header) = pin_header(crate::opt(crate::Opt::NoStartPins), query_empty, pin_count, app_count, content_w) {
+        nodes.push(header);
         y += START_HEADER_H;
+    }
+    if pin_count > 0 {
         let cw = (content_w - 24) / GRID_COLS as i32;
         for idx in 0..pin_count {
             let (c, row) = ((idx % GRID_COLS) as i32, (idx / GRID_COLS) as i32);
@@ -101,7 +86,8 @@ pub(in crate::fly) fn start_layout(w: i32) -> StartLayout {
 
     if recent_count > 0 {
         nodes.push(StartNode::SectionHeader {
-            text: t!("Недавние", "Recent", ar: "الأخيرة", zh: "最近使用", es: "Recientes", tw: "最近使用", uk: "Нещодавні", fr: "Récentes", de: "Zuletzt verwendet", tr: "Son kullanılanlar", pl: "Ostatnie"),
+            hint: None,
+            text: tr!("topbar.recent"),
             top: y,
             bottom: y + START_HEADER_H,
         });
@@ -126,20 +112,8 @@ pub(in crate::fly) fn start_layout(w: i32) -> StartLayout {
 
     if query_empty {
         nodes.push(StartNode::SectionHeader {
-            text: t!(
-                "Все",
-                "All", ar: "الكل",
-                ja: "すべて",
-                pt: "Todos",
-                zh: "全部",
-                cs: "Vše",
-                es: "Todo",
-                de: "Alle",
-                fr: "Tout",
-                tr: "Tümü",
-                tw: "全部",
-                ko: "모두", uk: "Усі", pl: "Wszystkie"
-            ),
+            hint: None,
+            text: tr!("topbar.all"),
             top: y,
             bottom: y + START_HEADER_H,
         });
@@ -241,6 +215,29 @@ pub(in crate::fly) fn start_layout(w: i32) -> StartLayout {
     StartLayout { nodes, filtered: f, content_h: y, pin_count, recent_count, horizontal_recent, app_count, all_grid: grid_all, grouped_grid, rail, all_cols }
 }
 
+/// The empty section gets one non-interactive header. An entirely empty catalog already has onboarding (#5022).
+fn pin_header(setting: u32, query_empty: bool, pins: usize, apps: usize, content_w: i32) -> Option<StartNode> {
+    if !query_empty || !crate::start_pins::pins_page_on(setting) || (pins == 0 && apps == 0) {
+        return None;
+    }
+    let text = t!(
+        "Закреплённые", "Pinned", ar: "المثبتة", ja: "ピン留め済み", pt: "Fixados", zh: "已固定", cs: "Připnuto",
+        es: "Anclados", de: "Angeheftet", fr: "Épinglés", tr: "Sabitlenenler", tw: "已釘選",
+        ko: "고정됨", uk: "Закріплені", pl: "Przypięte"
+    );
+    let hint = (pins == 0).then(|| (t!(
+        "Правый клик по приложению → Добавить в Пуск", "Right-click an app → Add to Start",
+        ar: "انقر بزر الماوس الأيمن على تطبيق ← الإضافة إلى ابدأ", ja: "アプリを右クリック → スタートに追加",
+        pt: "Clique com o botão direito no app → Adicionar ao Iniciar", zh: "右键单击应用 → 添加到开始菜单",
+        cs: "Klikněte pravým tlačítkem na aplikaci → Přidat na Start", es: "Clic derecho en una aplicación → Agregar a Inicio",
+        de: "Rechtsklick auf eine App → Zu Start hinzufügen", fr: "Clic droit sur une application → Ajouter à Démarrer",
+        tr: "Uygulamaya sağ tıkla → Başlat'a ekle", tw: "在應用程式上按右鍵 → 新增至「開始」",
+        ko: "앱을 마우스 오른쪽 단추로 클릭 → 시작 메뉴에 추가", uk: "Правий клік на програмі → Додати до Пуску",
+        pl: "Kliknij aplikację prawym przyciskiem → Dodaj do menu Start"
+    ), content_w - 24));
+    Some(StartNode::SectionHeader { text, top: 0, bottom: START_HEADER_H, hint })
+}
+
 pub(in crate::fly) fn start_node_rect(left: i32, top: i32, right: i32, bottom: i32, scroll_y: i32) -> RECT {
     let dy = list_y() - scroll_y;
     r(left, top + dy, right, bottom + dy)
@@ -265,6 +262,7 @@ pub(super) fn pin_tile_rect(w: i32, idx: usize) -> Option<RECT> {
 }
 
 pub(in crate::fly) fn clamp_start_scroll(w: i32) {
+    let w = phone::content_w(w);
     if crate::start_win7() {
         let (_, total) = win7_rows();
         SCROLL_Y.set(SCROLL_Y.get().clamp(0, win7_max_scroll()));
@@ -278,6 +276,28 @@ pub(in crate::fly) fn clamp_start_scroll(w: i32) {
     SEL.set(SEL.get().min(total.saturating_sub(1)));
 }
 
+
+#[cfg(test)]
+mod pin_header_tests {
+    use super::*;
+
+    #[test]
+    fn the_first_pin_replaces_the_hint_without_a_selectable_placeholder() {
+        let empty = pin_header(0, true, 0, 5, 500).unwrap();
+        assert!(matches!(empty, StartNode::SectionHeader { hint: Some((_, 476)), top: 0, bottom: START_HEADER_H, .. }));
+        assert!(all_list::nav_items(&[empty], 0).is_empty());
+        assert!(matches!(pin_header(0, true, 1, 0, 500), Some(StartNode::SectionHeader { hint: None, .. })));
+    }
+
+    #[test]
+    fn no_hint_when_hidden_searching_or_showing_the_empty_catalog() {
+        for pins in [0, 2] {
+            assert!(pin_header(1, true, pins, 5, 500).is_none());
+            assert!(pin_header(0, false, pins, 5, 500).is_none());
+        }
+        assert!(pin_header(0, true, 0, 0, 500).is_none());
+    }
+}
 
 #[cfg(test)]
 mod recent_tiles_tests {

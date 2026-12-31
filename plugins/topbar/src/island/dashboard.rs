@@ -180,7 +180,7 @@ pub(super) unsafe fn draw(dc: HDC, w: i32, m: Option<&crate::quick::Media>, hot:
     // user: picture, then what Caelestia lists beside it
     fill(at(w, 38, 34, 470, 128), card, 34);
     let avatar = at(w, 54, 45, 126, 117);
-    let name = crate::mac::user_name();
+    let name = i18n::account::display_name().to_string();
     if !crate::mac::draw_avatar(dc, avatar.left as f32, avatar.top as f32, (avatar.right - avatar.left) as f32) {
         fill(avatar, p.accent, 72);
         write(face(z(28), 700), &name.chars().take(1).collect::<String>().to_uppercase(), avatar, on_accent(), DT_CENTER);

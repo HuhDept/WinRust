@@ -21,7 +21,7 @@ pub(crate) fn index_in(ids: &[u8], cur: &[u8]) -> Option<(usize, usize)> {
 }
 
 pub(crate) fn default_desktop_name(index: usize) -> String {
-    tf!("Рабочий стол {}", "Desktop {}", ar: "سطح المكتب {}", ja: "デスクトップ {}", pt: "Área de trabalho {}", zh: "桌面 {}", es: "Escritorio {}", de: "Desktop {}", fr: "Bureau {}", tr: "Masaüstü {}", tw: "桌面 {}", ko: "데스크톱 {}", uk: "Робочий стіл {}", pl: "Pulpit {}", index + 1)
+    trf!("topbar.desktop_2", index + 1)
 }
 
 /// Switches to virtual desktop `target` using Win+Ctrl+Left/Right (if `with_win` is false, Win is already held by the user).
@@ -31,7 +31,7 @@ pub(super) fn switch_desktop(target: usize, with_win: bool) {
     if target == cur || target >= count { return }
     PREV_DESKTOP.store(cur, Relaxed);
     let key = if target > cur { VK_RIGHT } else { VK_LEFT };
-    let tap = |vk: u16, up: bool| key_input(vk, if up { KEYEVENTF_KEYUP } else { 0 }, 0);
+    let tap = |vk: u16, up: bool| key_input(vk, if up { KEYEVENTF_KEYUP } else { 0 }, SYNTH_TAG);
     for _ in 0..cur.abs_diff(target) {
         if with_win {
             let seq = [tap(VK_LWIN, false), tap(VK_CONTROL, false), tap(key, false), tap(key, true), tap(VK_CONTROL, true), tap(0xE8, false), tap(0xE8, true), tap(VK_LWIN, true)];
@@ -51,13 +51,13 @@ pub(crate) unsafe fn desktops_menu(x: i32) {
     let mut items: Vec<fly::MItem> = (0..count)
         .map(|i| fly::MItem::new(default_desktop_name(i)).on(i == cur))
         .collect();
-    items.push(fly::MItem::new(t!("Новый рабочий стол", "New desktop", ar: "سطح مكتب جديد", ja: "新しいデスクトップ", pt: "Nova área de trabalho", zh: "新建桌面", es: "Nuevo escritorio", de: "Neuer Desktop", fr: "Nouveau bureau", tr: "Yeni masaüstü", tw: "新增桌面", ko: "새 데스크톱", uk: "Новий робочий стіл", pl: "Nowy pulpit")).hint("Ctrl+Win+D").sep());
+    items.push(fly::MItem::new(tr!("topbar.new_desktop")).hint("Ctrl+Win+D").sep());
     if count > 1 {
-        items.push(fly::MItem::new(t!("Закрыть этот рабочий стол", "Close this desktop", ar: "إغلاق سطح المكتب هذا", ja: "このデスクトップを閉じる", pt: "Fechar esta área de trabalho", zh: "关闭此桌面", es: "Cerrar este escritorio", de: "Diesen Desktop schließen", fr: "Fermer ce bureau", tr: "Bu masaüstünü kapat", tw: "關閉此桌面", ko: "이 데스크톱 닫기", uk: "Закрити цей робочий стіл", pl: "Zamknij ten pulpit")).hint("Ctrl+Win+F4"));
+        items.push(fly::MItem::new(tr!("topbar.close_this_desktop")).hint("Ctrl+Win+F4"));
     }
-    items.push(fly::MItem::new(t!("Представление задач", "Task View", ar: "عرض المهام", ja: "タスク ビュー", pt: "Visão de Tarefas", zh: "任务视图", es: "Vista de tareas", de: "Aktive Anwendungen", fr: "Affichage des tâches", tr: "Görev Görünümü", tw: "工作檢視", ko: "작업 보기", uk: "Подання завдань", pl: "Widok zadań")).hint("Win+Tab").sep());
-    let title = t!("Рабочие столы", "Desktops", ar: "أسطح المكتب", ja: "デスクトップ", pt: "Áreas de trabalho", zh: "桌面", es: "Escritorios", de: "Desktops", fr: "Bureaux", tr: "Masaüstleri", tw: "桌面", ko: "데스크톱", uk: "Робочі столи", pl: "Pulpity");
-    let sub = t!("Колесо мыши на кнопке тоже переключает", "The mouse wheel on the button switches too", ar: "عجلة الماوس على الزر تبدّل أيضًا", ja: "ボタン上のホイールでも切り替え", pt: "A roda do mouse no botão também alterna", zh: "在按钮上滚动滚轮也可切换", es: "La rueda del ratón en el botón también cambia", de: "Auch per Mausrad auf der Schaltfläche wechseln", fr: "La molette sur le bouton change aussi de bureau", tr: "Düğme üzerinde fare tekerleği de geçiş yapar", tw: "在按鈕上捲動滾輪也可切換", ko: "버튼 위에서 마우스 휠로도 전환", uk: "Коліщатко миші на кнопці також перемикає", pl: "Kółko myszy na przycisku też przełącza");
+    items.push(fly::MItem::new(tr!("topbar.task_view_2")).hint("Win+Tab").sep());
+    let title = tr!("topbar.desktops");
+    let sub = tr!("topbar.the_mouse_wheel_on_the_button_switches_t");
     fly::menu(x, Some((null_mut(), "\u{E7C4}", title.to_string(), sub.to_string())), items, move |i| match i {
         i if i < count => step_desktops(i as isize - cur as isize),
         i if i == count => keys(&[VK_CONTROL, VK_LWIN, b'D' as u16]),

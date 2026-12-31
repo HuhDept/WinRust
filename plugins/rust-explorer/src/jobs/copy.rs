@@ -4,7 +4,7 @@ use super::under::Under;
 use super::walk::{Entry, free_name_beside, is_folder_link, path_inside, walk_in_with};
 use crate::exact as fs;
 use std::{path::{Path, PathBuf}, sync::{Mutex, atomic::{AtomicBool, AtomicU64, Ordering::Relaxed}}};
-use winrust_common::{t, tf};
+use winrust_common::{tr, trf};
 use windows_sys::Win32::Foundation::ERROR_REQUEST_ABORTED;
 
 /// Outcome of a copy that did not fail: finished, cancelled and rolled back (see `rollback`), or a
@@ -82,6 +82,11 @@ pub(super) fn remove_entry(p: &Path, dir: bool) -> std::io::Result<()> {
 /// A size or time mismatch can rule out a copy (allow 2 s for FAT rounding, #2571).
 /// Even identical timestamps can survive an edit, so compare bytes before deleting either file.
 pub(super) fn changed_since_copy(src: &Path, copy: &Path) -> bool {
+    changed_since_copy_counting(src, copy, |_| {})
+}
+
+/// `changed_since_copy` that reports every byte it reads back from the source (`seen`), for the dialog's progress.
+pub(super) fn changed_since_copy_counting(src: &Path, copy: &Path, seen: impl FnMut(u64)) -> bool {
     let a = match fs::metadata(src) {
         Ok(a) => a,
         Err(e) => return e.kind() != std::io::ErrorKind::NotFound,
@@ -91,39 +96,42 @@ pub(super) fn changed_since_copy(src: &Path, copy: &Path) -> bool {
     if let (Ok(x), Ok(y)) = (a.modified(), b.modified()) {
         if x.duration_since(y).unwrap_or_else(|e| e.duration()) > std::time::Duration::from_secs(2) { return true; }
     }
-    !same_bytes(src, copy, a.len()).unwrap_or(false) // unreadable: keep it
+    !same_bytes(src, copy, a.len(), seen).unwrap_or(false) // unreadable: keep it
 }
 
-fn same_bytes(a: &Path, b: &Path, len: u64) -> std::io::Result<bool> {
+fn same_bytes(a: &Path, b: &Path, len: u64, mut seen: impl FnMut(u64)) -> std::io::Result<bool> {
     use std::io::Read;
     let (mut a, mut b) = (fs::File::open(a)?, fs::File::open(b)?);
-    let chunk = len.clamp(1, 1 << 16) as usize;
+    let chunk = len.clamp(1, 1 << 20) as usize; // a big block per round trip: a share answers 64 KB reads slowly
     let (mut x, mut y) = (vec![0; chunk], vec![0; chunk]);
     loop {
         let n = a.read(&mut x)?;
         if n == 0 { return Ok(b.read(&mut y)? == 0); }
         b.read_exact(&mut y[..n])?;
+        seen(n as u64);
         if x[..n] != y[..n] { return Ok(false); }
     }
 }
 
 /// Removes from the source what was copied to `dst`; what could not be removed goes into `left`.
 /// Returns `true` when every walked entry under `root` was removed (or already gone).
-fn remove_copied(root: &Path, dst: &Path, under: &Under, entries: &[Entry], left: &mut Vec<(PathBuf, std::io::Error)>) -> bool {
+fn remove_copied(root: &Path, dst: &Path, under: &Under, entries: &[Entry], p: &Progress, left: &mut Vec<(PathBuf, std::io::Error)>) -> bool {
     let before = left.len();
     // A skipped descendant splits a top-level move into smaller complete subtrees.
     // Match source paths, including when the destination got a free name.
     for (src, _, size) in under.of(root).into_iter().map(|i| &entries[i]) {
         let Ok(relative) = src.strip_prefix(root) else { continue };
         let copy = if relative.as_os_str().is_empty() { dst.to_owned() } else { dst.join(relative) };
-        let r = if size.is_some() && changed_since_copy(src, &copy) {
-            Err(std::io::Error::other(t!("файл изменился во время копирования", "the file changed while it was being copied", ar: "تغيّر الملف أثناء نسخه", ja: "コピー中にファイルが変更されました", pt: "o arquivo mudou durante a cópia", zh: "文件在复制过程中发生了变化", es: "el archivo cambió durante la copia", de: "die Datei wurde während des Kopierens geändert", fr: "le fichier a changé pendant la copie", tr: "dosya kopyalanırken değişti", tw: "檔案在複製期間已變更", uk: "файл змінився під час копіювання", pl: "plik zmienił się podczas kopiowania")))
+        if size.is_some() { p.set_current(src); }
+        let r = if size.is_some() && changed_since_copy_counting(src, &copy, |n| _ = p.bytes.fetch_add(n, Relaxed)) {
+            Err(std::io::Error::other(tr!("rust_explorer.the_file_changed_while_it_was_being_copi")))
         } else {
             remove_entry(src, size.is_none())
         };
         if let Err(e) = r {
             if e.kind() != std::io::ErrorKind::NotFound { left.push((src.clone(), e)); }
         }
+        if size.is_some() { p.files.fetch_add(1, Relaxed); }
     }
     left.len() == before
 }
@@ -133,6 +141,7 @@ pub(super) fn finish_move_with(tops: &[(PathBuf, PathBuf)], entries: &[Entry], p
     let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
     let mut cancelled = false;
     let under = Under::new(entries, tops.len());
+    p.begin_verify();
     for (i, (src, dst)) in tops.iter().enumerate() {
         if !wait() {
             rollback(&tops[i..], entries);
@@ -140,12 +149,12 @@ pub(super) fn finish_move_with(tops: &[(PathBuf, PathBuf)], entries: &[Entry], p
             break;
         }
         p.set_current(src);
-        if remove_copied(src, dst, &under, entries, &mut left) {
+        if remove_copied(src, dst, &under, entries, p, &mut left) {
             moved.push((src.clone(), dst.clone()));
         }
     }
     if let Some((path, e)) = left.first() {
-        let message = tf!("Скопировано, но не удалось удалить {}: {}", "Copied, but {} could not be removed: {}", ar: "نُسخ، لكن تعذرت إزالة {}: {}", ja: "コピーしましたが、{} を削除できませんでした: {}", pt: "Copiado, mas não foi possível remover {}: {}", zh: "已复制，但无法删除 {}：{}", es: "Copiado, pero no se pudo eliminar {}: {}", de: "Kopiert, aber {} konnte nicht entfernt werden: {}", fr: "Copié, mais impossible de supprimer {} : {}", tr: "Kopyalandı, ancak {} kaldırılamadı: {}", tw: "已複製，但無法刪除 {}：{}", uk: "Скопійовано, але не вдалося видалити {}: {}", pl: "Skopiowano, ale nie udało się usunąć {}: {}", path.display(), e);
+        let message = trf!("rust_explorer.copied_but_could_not_be_removed", path.display(), e);
         return Err(MoveError { message, moved });
     }
     if cancelled {
@@ -175,7 +184,7 @@ pub(super) fn copy_now(from: &[PathBuf], to: &Path, then_delete: bool, p: &Progr
         for src in from {
             let src_c = fs::canonicalize(src).map_err(|e| format!("{}: {e}", src.display()))?;
             if path_inside(&to_c, &src_c) {
-                return Err(tf!("Нельзя переместить {} в себя или свою подпапку", "Cannot move {} into itself or its subfolder", ar: "لا يمكن نقل {} إلى نفسه أو إلى مجلده الفرعي", ja: "{} を自身またはサブフォルダーに移動できません", pt: "Não é possível mover {} para dentro de si mesmo ou de uma subpasta", zh: "无法将 {} 移动到其自身或其子文件夹中", es: "No se puede mover {} dentro de sí mismo o de una subcarpeta", de: "{} kann nicht in sich selbst oder einen Unterordner verschoben werden", fr: "Impossible de déplacer {} dans lui-même ou un sous-dossier", tr: "{} kendisinin veya alt klasörünün içine taşınamaz", tw: "無法將 {} 移動至其自身或其子資料夾中", uk: "Не можна перемістити {} до себе або у свою підтеку", pl: "Nie można przenieść {} do niego samego ani do jego podfolderu", src.display()).into());
+                return Err(trf!("rust_explorer.cannot_move_into_itself_or_its_subfolder", src.display()).into());
             }
         }
     }
@@ -258,16 +267,16 @@ pub(super) fn copy_now(from: &[PathBuf], to: &Path, then_delete: bool, p: &Progr
     if p.cancelled() { return cancel_copy(); }
     let errors = errors.into_inner().unwrap();
     if !errors.is_empty() {
-        let more = if errors.len() > 5 { tf!("\n… и ещё {}", "\n… and {} more", ar: "\n… و{} أخرى", ja: "\n… ほか {} 件", pt: "\n… e mais {}", zh: "\n… 还有 {} 个", es: "\n… y {} más", de: "\n… und {} weitere", fr: "\n… et {} de plus", tr: "\n… ve {} tane daha", tw: "\n… 還有 {} 個", uk: "\n… і ще {}", pl: "\n… i jeszcze {}", errors.len() - 5) } else { String::new() };
-        let kept = if then_delete { t!("\nИз источника ничего не удалено.", "\nNothing was deleted from the source.", ar: "\nلم يُحذف شيء من المصدر.", ja: "\nコピー元からは何も削除されていません。", pt: "\nNada foi excluído da origem.", zh: "\n源位置未删除任何内容。", es: "\nNo se eliminó nada del origen.", de: "\nAus der Quelle wurde nichts gelöscht.", fr: "\nRien n’a été supprimé de la source.", tr: "\nKaynaktan hiçbir şey silinmedi.", tw: "\n來源未刪除任何項目。", uk: "\nІз джерела нічого не видалено.", pl: "\nNic nie usunięto ze źródła.") } else { "" };
-        return Err(tf!("Не скопировано файлов: {}\n{}{}{}", "{} file(s) were not copied:\n{}{}{}", ar: "لم تُنسخ {} من الملفات:\n{}{}{}", ja: "{} 個のファイルをコピーできませんでした:\n{}{}{}", pt: "{} arquivo(s) não copiado(s):\n{}{}{}", zh: "{} 个文件未复制：\n{}{}{}", es: "{} archivo(s) sin copiar:\n{}{}{}", de: "{} Datei(en) nicht kopiert:\n{}{}{}", fr: "{} fichier(s) non copié(s) :\n{}{}{}", tr: "{} dosya kopyalanmadı:\n{}{}{}", tw: "{} 個檔案未複製：\n{}{}{}", uk: "Не скопійовано файлів: {}\n{}{}{}", pl: "Nieskopiowane pliki: {}:\n{}{}{}", errors.len(), errors[..errors.len().min(5)].join("\n"), more, kept).into());
+        let more = if errors.len() > 5 { trf!("rust_explorer.and_more_2", errors.len() - 5) } else { String::new() };
+        let kept = if then_delete { tr!("rust_explorer.nothing_was_deleted_from_the_source") } else { "" };
+        return Err(trf!("rust_explorer.file_s_were_not_copied", errors.len(), errors[..errors.len().min(5)].join("\n"), more, kept).into());
     }
     let skipped = skipped.into_inner().unwrap();
     tops.retain(|(src, _)| !skipped.contains(src));
     if then_delete {
         if !p.wait() { return cancel_copy(); }
         if let Some(l) = skipped_link.or_else(|| from.iter().find(|s| is_folder_link(s)).cloned()) {
-            return Err((tf!("Скопировано, но ссылки на папки не переносятся: {}", "Copied, but folder links are not moved: {}", ar: "نُسخ، لكن روابط المجلدات لا تُنقل: {}", ja: "コピーしましたが、フォルダー リンクは移動されません: {}", pt: "Copiado, mas links de pasta não são movidos: {}", zh: "已复制，但文件夹链接不会移动：{}", es: "Copiado, pero los vínculos a carpetas no se mueven: {}", de: "Kopiert, aber Ordnerverknüpfungen werden nicht verschoben: {}", fr: "Copié, mais les liens de dossier ne sont pas déplacés : {}", tr: "Kopyalandı, ancak klasör bağlantıları taşınmaz: {}", tw: "已複製，但資料夾連結不會移動：{}", uk: "Скопійовано, але посилання на теки не переносяться: {}", pl: "Skopiowano, ale łącza do folderów nie są przenoszone: {}", l.display()) + t!("\nИз источника ничего не удалено.", "\nNothing was deleted from the source.", ar: "\nلم يُحذف شيء من المصدر.", ja: "\nコピー元からは何も削除されていません。", pt: "\nNada foi excluído da origem.", zh: "\n源位置未删除任何内容。", es: "\nNo se eliminó nada del origen.", de: "\nAus der Quelle wurde nichts gelöscht.", fr: "\nRien n’a été supprimé de la source.", tr: "\nKaynaktan hiçbir şey silinmedi.", tw: "\n來源未刪除任何項目。", uk: "\nІз джерела нічого не видалено.", pl: "\nNic nie usunięto ze źródła.")).into());
+            return Err((trf!("rust_explorer.copied_but_folder_links_are_not_moved", l.display()) + tr!("rust_explorer.nothing_was_deleted_from_the_source")).into());
         }
     }
     // hidden / system / read-only marks of the folders (files keep theirs through CopyFileExW)

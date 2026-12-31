@@ -11,6 +11,7 @@ mod cal_keys;
 mod cal_wheel;
 mod mixer;
 pub(crate) use mixer::prefetch as read_mixer_ahead;
+mod phone;
 mod calendar;
 mod cal_clock;
 mod quick_time;
@@ -24,6 +25,7 @@ mod draw;
 pub(crate) use draw::win7;
 mod hover;
 mod ime;
+mod search_caret;
 mod reads;
 mod rem_rows;
 mod actions;
@@ -90,6 +92,7 @@ pub enum Kind {
     Volume,
     Wifi,
     Bt,
+    Night,
     Mixer,
     Brightness,
     Cal,
@@ -112,13 +115,18 @@ enum Act {
     BrightPanel, // the button after the general brightness slider: display brightness flyout
     BrightBack,
     DisplaySlide(isize),
+    PhoneSend,
+    PhonePhotos,
     Mute,
     WifiBack,
     WifiSwitch,
     WifiScan, // look for networks again
     Tile(u8),
     WifiMore,
-    NightMenu, // the night light tile's arrow: a menu of the filter's strengths
+    NightMore,
+    NightBack,
+    NightSwitch,
+    NightSlide,
     VpnApp,  // the VPN tile's corner button: Mullvad's window, else Windows' VPN page
     VpnQuit, // the VPN tile's cross: closes Mullvad and its service while the VPN is off
     BtMore,
@@ -169,17 +177,20 @@ enum Act {
     Tool(i32),  // Win7 tools dropdown: the bar key of the tool (SEARCH, TASKVIEW, TRASH, GEAR)
 }
 pub static PREVIEW: AtomicBool = AtomicBool::new(false); // `--preview`: stays open without focus
+const NIGHT_CHANGED: u32 = WM_APP + 6;
 const READS_READY: u32 = WM_APP + 1;
 const WIFI_CHANGED: u32 = WM_APP + 2;
 const BRIGHTNESS_CHANGED: u32 = WM_APP + 3;
 const RADIOS_CHANGED: u32 = WM_APP + 4;
 const BT_CHANGED: u32 = WM_APP + 5;
+const PHONE_STATUS_CHANGED: u32 = WM_APP + 6;
 static BT_NOTE: Mutex<Option<String>> = Mutex::new(None);
 static READ_TARGET: AtomicIsize = AtomicIsize::new(0);
 const ROWS: usize = 10;
 const WM_APP_ICON: u32 = WM_APP + 20;
 const ICON_TIMER: usize = 7; // icons that finished loading are shown together, not with a repaint each
 const RECLAIM_TIMER: usize = 8; // reclaims focus from stock Start when it briefly steals activation
+const WIFI_RESIZE_TIMER: usize = 10; // applies a Wi-Fi panel resize deferred after a switch press (#4473)
 const WM_APP_APPS: u32 = WM_APP + 21;
 /// Start's height below its app list: the gap and the power buttons.
 const START_FOOT: i32 = 112;

@@ -108,7 +108,7 @@ pub(super) unsafe fn paint_rows(
             fill(dc, RECT { left: lx + 1, top: cy - d + 1, right: lx + 2 * d - 1, bottom: cy + d - 1 }, c, 2 * d);
             lx += sc(30);
         }
-        let mut label_c = p.text;
+        let (mut label_c, mut label_rc) = (p.text, rc);
         match &r.kind {
             Kind::Radio(on) => {
                 let d = sc(9);
@@ -132,20 +132,19 @@ pub(super) unsafe fn paint_rows(
             Kind::Choice(opts, cur) => {
                 let (label_w, natural) = &widths[i];
                 SelectObject(dc, f_small);
-                let total: i32 = natural.iter().sum();
-                // a narrow window shrinks the chips (their text ends in "…") instead of pushing the row's label out;
-                // the reservation matches what the drawing below takes off `rx` (a gap after every chip, then 12 px)
-                let room = rx - lx - label_w - sc(4) * natural.len() as i32 - sc(12);
+                let (total, gaps) = (natural.iter().sum::<i32>(), sc(4) * (natural.len() as i32 - 1).max(0));
+                let stacked = super::draw::choice_wraps(rx - lx, *label_w, natural);
+                let room = if stacked { rx - lx - gaps } else { rx - lx - label_w - sc(4) * natural.len() as i32 - sc(12) };
                 let avail = room.max(sc(48) * natural.len() as i32);
                 let shrunk: Vec<i32>;
                 let ws = if total <= avail { natural } else {
                     shrunk = natural.iter().map(|&w| (w * avail / total.max(1)).max(sc(48))).collect();
                     &shrunk
                 };
-                let mut x = rx - ws.iter().sum::<i32>() - sc(4) * (ws.len() as i32 - 1).max(0);
-                let pill = sc(28);
+                let (pill, mut x) = (sc(28), if stacked { lx } else { rx - ws.iter().sum::<i32>() - gaps });
+                let top = if stacked { label_rc.bottom = rc.top + sc(36); rc.top + sc(38) } else { cy - pill / 2 };
                 for (k, o) in opts.iter().enumerate() {
-                    let pr = RECT { left: x, top: cy - pill / 2, right: x + ws[k], bottom: cy - pill / 2 + pill };
+                    let pr = RECT { left: x, top, right: x + ws[k], bottom: top + pill };
                     let on = *cur == Some(k);
                     let bg = if on { p.accent } else if over(&pr, hov) { mix(card, p.text, 0.12) } else { mix(card, p.text, 0.06) };
                     fill(dc, pr, bg, sc(14));
@@ -153,7 +152,7 @@ pub(super) unsafe fn paint_rows(
                     hits.push((pr, Hit::Chip(i, k)));
                     x += ws[k] + sc(4);
                 }
-                rx -= ws.iter().sum::<i32>() + sc(4) * opts.len() as i32 + sc(12);
+                if !stacked { rx -= ws.iter().sum::<i32>() + sc(4) * opts.len() as i32 + sc(12); }
             }
             Kind::Action => {
                 SelectObject(dc, f_glyph);
@@ -164,16 +163,16 @@ pub(super) unsafe fn paint_rows(
             Kind::Head | Kind::Note | Kind::Field => {}
             Kind::MenuList | Kind::PosPicker => {} // drawn with their own hit targets above
         }
-        let hint = if r.confirm && ARMED.get() { t!("Нажмите ещё раз, чтобы подтвердить", "Click again to confirm", ja: "もう一度クリックして確定", pt: "Clique de novo para confirmar", zh: "再次点击以确认", es: "Haz clic otra vez para confirmar", de: "Zum Bestätigen erneut klicken", fr: "Cliquez à nouveau pour confirmer", tr: "Onaylamak için tekrar tıklayın", tw: "再按一下以確認", ko: "한 번 더 눌러 확인", uk: "Натисніть ще раз, щоб підтвердити", ar: "انقر مرة أخرى للتأكيد", pl: "Kliknij ponownie, aby potwierdzić") } else { r.hint.as_str() };
+        let hint = if r.confirm && ARMED.get() { tr!("topbar.click_again_to_confirm") } else { r.hint.as_str() };
         let mut hint_w = 0;
         if !hint.is_empty() {
             SelectObject(dc, f_small);
             hint_w = text_size(dc, f_small, hint).0.min((rx - lx) / 2);
-            text(dc, hint, RECT { left: rx - hint_w, right: rx, ..rc }, if hint == "BETA" { rgb(255, 59, 48) } else if r.confirm { i18n::style::BAD } else { p.dim }, DT_RIGHT);
+            text(dc, hint, RECT { left: rx - hint_w, right: rx, ..label_rc }, if hint == "BETA" { rgb(255, 59, 48) } else if r.confirm { i18n::style::BAD } else { p.dim }, DT_RIGHT);
             hint_w += sc(12);
         }
         SelectObject(dc, f_body);
-        text(dc, &r.label, RECT { left: lx, right: rx - hint_w, ..rc }, label_c, DT_LEFT);
+        text(dc, &r.label, RECT { left: lx, right: rx - hint_w, ..label_rc }, label_c, DT_LEFT);
     }
 }
 
@@ -234,7 +233,7 @@ unsafe fn paint_menu_list(dc: HDC, rc: RECT, cl: i32, crt: i32, ml_i: usize, f_m
         }
         // the row's words: why the row is dimmed, at the right end, left of the chips. The menu's shortcut hints
         // (Win+D and friends) stay on the menu itself — beside these arrows they only stood in their way.
-        let hint = if shown_now { String::new() } else { t!("на этой панели его нет", "not on this bar", ar: "ليس على هذا الشريط", ja: "このバーには表示されない", pt: "não nesta barra", zh: "此任务栏不显示", es: "no en esta barra", de: "nicht auf dieser Leiste", fr: "pas sur cette barre", tr: "bu çubukta yok", tw: "此工作列不顯示", ko: "이 작업 표시줄에는 없음", uk: "на цій панелі цього немає", pl: "nie na tym pasku").to_string() };
+        let hint = if shown_now { String::new() } else { tr!("topbar.not_on_this_bar").to_string() };
         let mut right = chip_x0 - sc(8);
         if !hint.is_empty() {
             SelectObject(dc, f_small);

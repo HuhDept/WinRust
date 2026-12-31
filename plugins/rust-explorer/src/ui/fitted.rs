@@ -48,7 +48,7 @@ pub(crate) fn toggle() {
 }
 
 pub(crate) fn label() -> &'static str {
-    t!("Столбцы по ширине содержимого", "Size columns to fit", ja: "列のサイズを内容に合わせる", pt: "Dimensionar colunas para caber", zh: "将列调整为合适的大小", cs: "Přizpůsobit šířku sloupců obsahu", es: "Ajustar el tamaño de las columnas", de: "Spaltenbreite an Inhalt anpassen", fr: "Ajuster la taille des colonnes", tr: "Sütunları sığacak şekilde boyutlandır", tw: "將欄位調整為適當大小", ko: "열 크기를 내용에 맞추기", uk: "Стовпці за шириною вмісту", pl: "Dopasuj szerokość kolumn")
+    tr!("rust_explorer.size_columns_to_fit")
 }
 
 /// Name's width when `fits` px fit its names; `keep` leaves a width the user dragged alone.
@@ -72,7 +72,7 @@ pub(crate) unsafe fn measure(list: HWND, dc: HDC, drives: bool, keep: bool) {
     ImageList_GetIconSize(himl as _, &mut iw, &mut ih);
     let around = icon_x() + iw + sc(24);
     let names = ST.with_borrow(|st| {
-        longest(st.rows.iter().filter(|r| !r.hdr).take(2000).map(|r| row_title(&r.name, drives)), NAME.map(|w| sc(w) - around), sc(16), |s| label_width(dc, s))
+        longest(st.rows.iter().filter(|r| !r.hdr).take(2000).map(|r| row_title(&r.name, drives, r.dir)), NAME.map(|w| sc(w) - around), sc(16), |s| label_width(dc, s))
     });
     WIDTH.set(wanted(WIDTH.get(), around + names, keep));
 }

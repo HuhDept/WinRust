@@ -5,11 +5,14 @@ use super::{*, navigate::{Side, side_key}};
 
 impl App {
     /// `held`: the key repeats because it is held down.
-    pub fn on_key(&self, hwnd: HWND, vk: u32, held: bool) {
+    pub fn on_key(&self, _hwnd: HWND, vk: u32, held: bool) {
         use winrust_common::shortcuts::{current_mods, get, Action, MOD_ALT, MOD_CONTROL, MOD_WIN};
         let mods = current_mods();
         if self.window_key(vk, mods) {
             return;
+        }
+        if vk as i32 == VK_ESCAPE && self.ui.borrow().search_open {
+            return self.close_search();
         }
         let (page, n) = {
             let ui = self.ui.borrow();
@@ -23,10 +26,10 @@ impl App {
             return self.do_act(Act::CopyRow);
         }
         if get(Action::TaskmgrSearch).matches(mods, vk) && self.ui.borrow().page_has_search() {
-            unsafe { SetFocus(self.search.handle.hwnd().unwrap_or(hwnd)) };
+            self.open_search();
             return;
         }
-        if self.ui.borrow().has_table() && n > 0 {
+        if self.ui.borrow().has_rows() && n > 0 {
             if get(Action::TaskmgrEndTask).matches(mods, vk) {
                 if !held {
                     self.do_act(Act::EndTask);
@@ -50,16 +53,21 @@ impl App {
         if mods & (MOD_CONTROL | MOD_ALT | MOD_WIN) == 0 && self.ui.borrow().page_has_search() {
             if let Some(ch) = typeahead::key_char(vk, unsafe { GetKeyState(VK_SHIFT) } < 0).or_else(|| typeahead::layout_char(vk)) {
                 if let Some(text) = typeahead::typed(&self.search.text(), ch) {
+                    self.open_search();
                     self.search.set_text(&text);
+                    let end = text.encode_utf16().count() as u32;
+                    self.search.set_selection(end..end);
                     self.on_search_changed();
                     return;
                 }
             }
         }
-        if page == Page::Performance {
+        if page == Page::Boost { return self.speed_key(vk as i32, held); }
+        if page == Page::Settings && self.form_key(vk as i32, held) { return; }
+        if matches!(page, Page::Performance | Page::Insights | Page::Settings) {
             let step = (ROW_H * 2.0 * self.scale).round();
             let mut ui = self.ui.borrow_mut();
-            let (area, max_scroll) = ui.lay.as_ref().map_or((0.0, 0.0), |l| (l.perf_main.h() as f64, (l.perf_content_h - l.perf_main.h() as f64).max(0.0)));
+            let (area, max_scroll) = ui.lay.as_ref().map_or((0.0, 0.0), |l| (l.vbar.h() as f64, (l.content_h - l.vbar.h() as f64).max(0.0)));
             let page_step = (area * 0.85).max(step);
             let moved = match vk as i32 {
                 VK_DOWN => { ui.scroll = (ui.scroll + step).clamp(0.0, max_scroll); true }
@@ -72,6 +80,7 @@ impl App {
                 _ => false,
             };
             if moved {
+                ui.form_focus = None;
                 drop(ui);
                 self.invalidate();
             }
@@ -121,10 +130,15 @@ impl App {
                 return;
             }
             ui.page = p;
+            ui.form_focus = None;
+            ui.row_focus = false;
             ui.scroll = 0.0;
             ui.hscroll = 0.0;
             ui.sel = None;
             ui.search.clear();
+            ui.search_open = false;
+            ui.speed_action_focus = false;
+            ui.reveal_speed = false;
             ui.rows.clear();
             ui.lay = None; // the old page's columns: the mouse may cross the header before the new page is painted
             ui.hold = None;
@@ -145,7 +159,7 @@ impl App {
     pub fn rebuild(&self) {
         let d = self.data.borrow();
         let mut ui = self.ui.borrow_mut();
-        if !ui.has_table() {
+        if !ui.has_rows() {
             return;
         }
         let mut rows = {
@@ -203,8 +217,7 @@ impl App {
         {
             let ui = self.ui.borrow();
             let mut d = self.data.borrow_mut();
-            d.want_gpu_temp = ui.page == Page::Performance && matches!(ui.perf_sel, PerfKind::Gpu(_));
-            d.want_disk_temps = ui.page == Page::Performance && !self.hidden();
+            (d.want_gpu_temp, d.want_disk_temps) = page_temps(ui.page, &ui.perf_sel, self.hidden());
         }
         self.on_gathered(); // a result whose message got lost must not stop the ticks
         if !self.gathering.replace(true) {
@@ -256,7 +269,7 @@ impl App {
             let msg = notes.join("; ");
             self.toast(&msg);
             if let Ok(mut meter) = self.tray_meter.try_borrow_mut() {
-                meter.notify(&self.tray, t!("Диспетчер задач", "Task Manager", ar: "إدارة المهام", ja: "タスク マネージャー", pt: "Gerenciador de Tarefas", zh: "任务管理器", es: "Administrador de tareas", de: "Task-Manager", fr: "Gestionnaire des tâches", tr: "Görev Yöneticisi", tw: "工作管理員", uk: "Диспетчер завдань", pl: "Menedżer zadań"), &msg);
+                meter.notify(&self.tray, tr!("rtaskmgr.task_manager"), &msg);
             }
         }
         if self.hidden() {
@@ -283,19 +296,24 @@ impl App {
         }
         self.invalidate();
     }
+}
 
-    pub fn on_search_changed(&self) {
-        let t = self.search.text();
-        {
-            let mut ui = self.ui.borrow_mut();
-            ui.search = t;
-            ui.scroll = 0.0;
-            ui.hold = None;
-            ui.rows.clear();
-        }
-        self.rebuild();
-        self.invalidate();
+/// Whether the page on screen needs the temperatures of (the GPU, the disks). Reading a GPU can keep it awake, so a hidden
+/// window asks for neither (#4622); "Always read GPU temperature" is separate.
+fn page_temps(page: Page, sel: &PerfKind, hidden: bool) -> (bool, bool) {
+    let shown = page == Page::Performance && !hidden;
+    (shown && matches!(sel, PerfKind::Gpu(_)), shown)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_hidden_window_asks_for_no_temperatures() {
+        assert_eq!(page_temps(Page::Performance, &PerfKind::Gpu(0), false), (true, true));
+        assert_eq!(page_temps(Page::Performance, &PerfKind::Gpu(0), true), (false, false));
+        assert_eq!(page_temps(Page::Performance, &PerfKind::Cpu, false), (false, true));
+        assert_eq!(page_temps(Page::Processes, &PerfKind::Gpu(0), false), (false, false));
     }
-
-    // ================= кнопки, настройки =================
 }

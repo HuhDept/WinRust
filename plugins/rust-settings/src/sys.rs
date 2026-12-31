@@ -125,5 +125,5 @@ pub fn pick_color(owner: HWND, start: u32) -> Option<u32> {
 
 /// A folder on disk. None when cancelled.
 pub fn pick_folder(owner: HWND) -> Option<String> {
-    winrust_picker::choose_folder(owner).map(|p| p.to_string_lossy().into_owned())
+    winrust_picker::choose_folder(owner, None, None).map(|p| p.to_string_lossy().into_owned())
 }

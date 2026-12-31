@@ -37,11 +37,32 @@ pub(super) fn next_page(p: Page, back: bool) -> Page {
 }
 
 impl App {
+    pub(super) fn open_search(&self) {
+        self.ui.borrow_mut().search_open = true;
+        self.invalidate();
+        // Paint and position the real EDIT before handing it keyboard focus.
+        if let Some(h) = self.win.handle.hwnd() {
+            unsafe { UpdateWindow(h) };
+            self.search.set_focus();
+        }
+    }
+
+    pub(super) fn close_search(&self) {
+        self.ui.borrow_mut().search_open = false;
+        if !self.search.text().is_empty() {
+            self.search.set_text("");
+            self.on_search_changed();
+        }
+        if let Some(h) = self.win.handle.hwnd() { unsafe { SetFocus(h) }; }
+        self.invalidate();
+    }
+
     /// Selects row `t` and scrolls it into view.
     pub(super) fn select_row(&self, t: usize) {
         let mut ui = self.ui.borrow_mut();
         let Some(key) = ui.rows.get(t).map(|r| r.key.clone()) else { return };
         ui.sel = Some(key);
+        ui.row_focus = true;
         // держим выбранную строку в видимой области
         if let Some(h) = ui.lay.as_ref().map(|l| l.rows_area.h() as f64) {
             let rh = (ROW_H * self.scale).round();
@@ -79,9 +100,25 @@ impl App {
             self.go_page(page);
             self.invalidate();
         } else if mods & !MOD_SHIFT == 0 && self.ui.borrow().page_has_search() {
-            self.search.set_focus();
+            self.open_search();
+        } else if mods & !MOD_SHIFT == 0 && self.ui.borrow().page == Page::Boost {
+            self.speed_tab(mods & MOD_SHIFT != 0);
         }
         true
+    }
+
+    pub fn on_search_changed(&self) {
+        let text = self.search.text();
+        {
+            let mut ui = self.ui.borrow_mut();
+            ui.search = text;
+            ui.row_focus = false;
+            ui.scroll = 0.0;
+            ui.hold = None;
+            ui.rows.clear();
+        }
+        self.rebuild();
+        self.invalidate();
     }
 
     /// A key in the search box. True: not for the box itself.
@@ -93,14 +130,15 @@ impl App {
                 to_list(); // the next page may have no search box
                 self.window_key(vk, mods);
             }
-            VK_TAB => { to_list(); }
+            VK_TAB => { to_list(); if self.search.text().is_empty() { self.close_search(); } }
             VK_ESCAPE if !self.search.text().is_empty() => {
                 self.search.set_text("");
                 self.on_search_changed();
             }
-            VK_ESCAPE => { to_list(); }
+            VK_ESCAPE => self.close_search(),
             VK_RETURN | VK_DOWN => {
                 to_list();
+                if self.search.text().is_empty() { self.close_search(); }
                 let first = {
                     let ui = self.ui.borrow();
                     (ui.sel.is_none() && !ui.rows.is_empty()).then(|| skip_header(&ui.rows, 0, true))
@@ -125,6 +163,11 @@ impl App {
             }
             (ui.page == Page::Performance, ui.sel.as_ref().and_then(|k| ui.rows.iter().position(|r| &r.key == k)))
         };
+        if self.ui.borrow().page == Page::Boost {
+            let at = row.and_then(|i| self.ui.borrow().lay.as_ref()?.speed.get(i).map(|c| (c.rect.l, c.rect.t)));
+            if let Some((x, y)) = at { self.popup(hwnd, &self.row_menu(), x, y); }
+            return;
+        }
         if let Some(i) = row {
             self.select_row(i); // scrolled away: the menu must open next to its row
         }

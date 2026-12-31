@@ -55,7 +55,7 @@ pub(super) unsafe fn input(hwnd: HWND, msg: u32, lp: LPARAM) -> Option<LRESULT> 
             return Some(1);
         }
         let mut pt = POINT::default();
-        let valid = side_titles() && d.left == (i18n::style::side() == i18n::style::Side::Left)
+        let valid = second::bar_side_titles(hwnd) && d.left == (second::edge_of(hwnd) == workarea::Edge::Left)
             && matches!(msg, WM_MOUSEMOVE | WM_LBUTTONUP) && GetCursorPos(&mut pt) != 0;
         if valid && msg == WM_MOUSEMOVE {
             let (x, w) = d.bounds(d.logical(pt.x));
@@ -79,9 +79,9 @@ pub(super) unsafe fn input(hwnd: HWND, msg: u32, lp: LPARAM) -> Option<LRESULT> 
         }
         return None;
     }
-    if !matches!(msg, WM_SETCURSOR | WM_LBUTTONDOWN) || !side_titles() { return None; }
+    if !matches!(msg, WM_SETCURSOR | WM_LBUTTONDOWN) || !second::bar_side_titles(hwnd) { return None; }
     if msg == WM_SETCURSOR && lp as u16 != HTCLIENT as u16 { return None; }
-    let left = i18n::style::side() == i18n::style::Side::Left;
+    let left = second::edge_of(hwnd) == workarea::Edge::Left;
     let mut start = RECT::default();
     let mut pt = POINT::default();
     if GetWindowRect(hwnd, &mut start) == 0 { return None; }

@@ -36,7 +36,7 @@ impl Drop for FolderWatch {
 
 /// Generated title of a blank items sheet at 1-based tab position `n`, shared by "+", the New sheet menu item and
 /// conversion of a folder mirror back to an ordinary storage sheet.
-pub(crate) fn default_sheet_title(n: usize) -> String { format!("{} {}", t!("Вкладка", "Fence", de: "Fence", zh: "收纳格", es: "Valla", tw: "收納格", pl: "Zagroda"), n) }
+pub(crate) fn default_sheet_title(n: usize) -> String { format!("{} {}", tr!("rust_explorer.fence_2"), n) }
 
 /// Default tab title for a newly mapped folder: its own final path component (e.g. `示例资料`), so the mirror is
 /// recognizable without the user renaming the blank sheet first. Drive roots have no file name and keep the title.
@@ -156,7 +156,7 @@ pub(crate) fn sort_sheet_items(sheet: &mut Sheet, col: usize) -> bool {
         let size = if dir { SIZE_UNKNOWN } else { md.as_ref().map_or(0, |m| m.len()) };
         let time = md.as_ref().map_or(0, |m| m.last_write_time());
         let avail = crate::availability::state_at(&path, md.as_ref().map_or(0, |m| m.file_attributes()));
-        Row { avail, display_date: None, name: name.clone(), dir, size, time, icon: -1, thumb: -2, hdr: false, grp: -1 }
+        Row { avail, display_date: None, name: name.clone(), dir, size, time, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 }
     }).collect();
     crate::listing::sort_rows(&mut rows, col, true, None);
     sheet.items = rows.into_iter().map(|r| r.name).collect();
@@ -173,6 +173,44 @@ pub(crate) fn item_path(sheet: &Sheet, name: &str) -> PathBuf {
     let dirs = sh::desktop_dirs();
     for d in &dirs { let p = d.join(name); if p.exists() { return p; } }
     dirs.first().map_or_else(|| PathBuf::from(name), |d| d.join(name))
+}
+
+/// The real path and current directory flag of an item, from one metadata probe for desktop sheets (which merges the
+/// user's and public desktop folders) and one for mirrored folder sheets (whose direct children may be folders too).
+/// Not cached across paints: a same-path file ↔ folder replacement must not keep a stale display label.
+pub(crate) fn item_path_and_kind(sheet: &Sheet, name: &str) -> (PathBuf, bool) {
+    let probe = |p: PathBuf| fs::metadata(&p).ok().map(|md| (p, md.is_dir()));
+    if let Some(d) = sheet.dir() {
+        let p = d.join(name);
+        return probe(p.clone()).unwrap_or((p, false));
+    }
+    let dirs = sh::desktop_dirs();
+    for d in &dirs {
+        let p = d.join(name);
+        if let Some(found) = probe(p) { return found; }
+    }
+    let p = dirs.first().map_or_else(|| PathBuf::from(name), |d| d.join(name));
+    (p, false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn item_kind_follows_a_same_path_file_folder_replacement() {
+        let dir = env::temp_dir().join(format!("rx-fence-kind-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let sh = Sheet { title: "test".into(), items: vec!["photos.2024".into()], folder: Some(dir.clone()), watch: None, view: View::Icons, scale: 100 };
+        let item = dir.join("photos.2024");
+        fs::write(&item, "x").unwrap();
+        assert_eq!(item_path_and_kind(&sh, "photos.2024"), (item.clone(), false));
+        fs::remove_file(&item).unwrap();
+        fs::create_dir(&item).unwrap();
+        assert_eq!(item_path_and_kind(&sh, "photos.2024"), (item.clone(), true));
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
 
 #[cfg(test)]

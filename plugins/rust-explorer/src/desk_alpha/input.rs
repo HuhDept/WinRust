@@ -135,8 +135,17 @@ unsafe fn tile_lbutton_down(h: HWND, wp: WPARAM, pt: POINT, idx: usize) {
             nmlv.ptAction = pt;
             SendMessageW(parent, WM_NOTIFY, id_from, &mut nmlv as *mut _ as isize);
         }
-    } else if collapse_on_click {
-        apply_selection(h, &[idx], idx, Some(idx));
+    } else {
+        if collapse_on_click {
+            apply_selection(h, &[idx], idx, Some(idx));
+        }
+        // DragDetect returns 0 on release OR on ESC while still held; activate only on an actual unmodified release.
+        let released = GetKeyState(VK_LBUTTON as i32) >= 0;
+        let mods_clear = !ctrl && !shift && GetKeyState(VK_CONTROL as i32) >= 0 && GetKeyState(VK_SHIFT as i32) >= 0;
+        if released && mods_clear && crate::actions::single_click() {
+            let keys = if GetKeyState(VK_MENU as i32) < 0 { LVKF_ALT } else { 0 };
+            super::hit::send_activate(h, pt, idx as isize, keys);
+        }
     }
     if IsWindow(h) != 0 {
         request_render(h);

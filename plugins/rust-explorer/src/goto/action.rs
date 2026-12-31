@@ -13,7 +13,7 @@ use windows_sys::Win32::{
         WindowsAndMessaging::SW_SHOWNORMAL,
     },
 };
-use winrust_common::tf;
+use winrust_common::trf;
 use crate::{AfterTransfer, ST, desk, jobs, load, pins, start_fileop, tab_open, tab_select, w, warn};
 use super::{GotoAction, GotoEntry, config::{GotoItem, ItemKind, append_bookmark, open_config_file}};
 
@@ -52,7 +52,7 @@ fn open_item(h: HWND, item: &GotoItem) {
     let path = PathBuf::from(&item.target);
     if item.kind == ItemKind::Folder {
         if !path.is_dir() {
-            let msg = tf!("Папка не найдена: {}", "Folder not found: {}", ar: "المجلد غير موجود: {}", ja: "フォルダーが見つかりません: {}", pt: "Pasta não encontrada: {}", zh: "找不到文件夹：{}", cs: "Složka nebyla nalezena: {}", es: "Carpeta no encontrada: {}", de: "Ordner nicht gefunden: {}", fr: "Dossier introuvable : {}", tr: "Klasör bulunamadı: {}", tw: "找不到資料夾：{}", ko: "폴더를 찾을 수 없습니다: {}", uk: "Теку не знайдено: {}", pl: "Nie znaleziono folderu: {}", &item.target);
+            let msg = trf!("rust_explorer.folder_not_found", &item.target);
             warn(h, &msg);
             return;
         }
