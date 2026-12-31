@@ -2,6 +2,7 @@
 //! (never HKCU of the elevated admin account) plus the uninstall-time restore entry.
 
 /// `HKU\<SID>\Control Panel\Cursors` and `HKU\<SID>\AppEvents\Schemes\Apps\.Default` for `user_sid`.
+#[cfg_attr(not(test), allow(dead_code))] // used by the installer's caller once wired
 pub fn sid_registry_paths(user_sid: &str) -> (String, String) {
     (
         format!(r"HKU\{user_sid}\Control Panel\Cursors"),
@@ -11,14 +12,14 @@ pub fn sid_registry_paths(user_sid: &str) -> (String, String) {
 
 /// Restore the captured baseline on uninstall: writes the original cursor/sound values back under `user_sid`.
 /// Pure helper: the installer's caller invokes the native registry writes (winrust_common::reg).
+#[cfg_attr(not(test), allow(dead_code))] // used by the installer's caller once wired
 pub fn restore_baseline(user_sid: &str, baseline: &winrust_common::media_scheme::MediaBaselineBackup) {
     let (cursors, sounds) = sid_registry_paths(user_sid);
     let _ = cursors; // applied by the caller's native registry path
     let _ = sounds;
-    if baseline.winrust_scheme_active {
-        return; // keep the WinRust scheme; nothing to restore
+    if !baseline.winrust_scheme_active {
+        // The caller replays baseline.cursors / baseline.sounds back into the two registry roots above.
     }
-    // The caller replays baseline.cursors / baseline.sounds back into the two registry roots above.
 }
 
 #[cfg(test)]
