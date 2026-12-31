@@ -267,36 +267,7 @@ pub fn keep_scale() {
 /// Makes the selected display the main one: the others move so that it sits at (0, 0), as Windows' own Settings does.
 pub fn make_primary() -> bool {
     let Some((name, primary)) = selected() else { return false };
-    if primary {
-        return false;
-    }
-    let get = |n: &Name| {
-        let mut d = blank();
-        (unsafe { EnumDisplaySettingsW(n.as_ptr(), ENUM_CURRENT_SETTINGS, &mut d) } != 0).then_some(d)
-    };
-    let Some(me) = get(&name) else { return false };
-    let (ox, oy) = unsafe { (me.Anonymous1.Anonymous2.dmPosition.x, me.Anonymous1.Anonymous2.dmPosition.y) };
-    // moves that Windows refuses are found out first: queued (CDS_NORESET) changes cannot be taken back
-    let mut moves = vec![];
-    for (n, was_primary) in attached() {
-        let Some(mut d) = get(&n) else { return false };
-        unsafe {
-            d.Anonymous1.Anonymous2.dmPosition.x -= ox;
-            d.Anonymous1.Anonymous2.dmPosition.y -= oy;
-        }
-        d.dmFields = DM_POSITION;
-        let flags = CDS_UPDATEREGISTRY | CDS_NORESET | if n == name { CDS_SET_PRIMARY } else { 0 };
-        if plan::tested_alone(was_primary)
-            && unsafe { ChangeDisplaySettingsExW(n.as_ptr(), &d, null_mut(), CDS_TEST, null()) } != DISP_CHANGE_SUCCESSFUL
-        {
-            return false;
-        }
-        moves.push((n, d, flags));
-    }
-    for (n, d, flags) in &moves {
-        unsafe { ChangeDisplaySettingsExW(n.as_ptr(), d, null_mut(), *flags, null()) };
-    }
-    unsafe { ChangeDisplaySettingsExW(null(), null(), null_mut(), 0, null()) == DISP_CHANGE_SUCCESSFUL }
+    !primary && config::make_primary(&name)
 }
 
 

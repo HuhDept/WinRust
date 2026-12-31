@@ -1,13 +1,13 @@
 //! DisplayConfig queries and mutations: topology (Win+P), per-display DPI scaling, and HDR.
 
-use super::{Name, PREV_SCALE, PREV_TOPO, current_dm, name_text, refresh::path_refresh_rate, selected};
+use super::{Name, PREV_SCALE, PREV_TOPO, current_dm, name_text, plan, refresh::path_refresh_rate, selected};
 use std::ptr::{null, null_mut};
 
 // ---- scale and HDR of the selected display (DisplayConfig) ----
 // HDR is in winrust_common::hdr. The scale is not documented: types -3 / -4 of DisplayConfig(Get|Set)DeviceInfo are
 // what Windows' own Settings app uses (stable since Windows 10 1607); the values are steps relative to the recommended scale.
 use windows_sys::Win32::Devices::Display::*;
-use windows_sys::Win32::{Foundation::{ERROR_INSUFFICIENT_BUFFER, POINT}, Graphics::Gdi::{HMONITOR, MONITOR_DEFAULTTOPRIMARY, MonitorFromPoint}};
+use windows_sys::Win32::{Foundation::{ERROR_INSUFFICIENT_BUFFER, POINT, POINTL}, Graphics::Gdi::{HMONITOR, MONITOR_DEFAULTTOPRIMARY, MonitorFromPoint}};
 
 const SCALES: [u32; 12] = [100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500];
 
@@ -153,6 +153,29 @@ pub fn connected() -> usize {
 
 pub(super) fn set_topology(id: i32) -> bool {
     unsafe { SetDisplayConfig(0, null(), 0, null(), SDC_APPLY | id as u32) == 0 }
+}
+
+/// Makes GDI display `want` the main one: every active source moves by the same offset so that `want` sits at (0, 0),
+/// and the whole layout is validated, then applied and saved as one DisplayConfig change, as Windows' own Settings does.
+/// ChangeDisplaySettingsEx could not do it: CDS_TEST refuses the old main display's move on its own, and the staged
+/// CDS_SET_PRIMARY call can be refused as well (#4760).
+pub(super) fn make_primary(want: &Name) -> bool {
+    let Some((paths, mut modes, _)) = query_config(QDC_ONLY_ACTIVE_PATHS) else { return false };
+    let src = |p: &DISPLAYCONFIG_PATH_INFO| unsafe { p.sourceInfo.Anonymous.modeInfoIdx } as usize;
+    let Some(target) = paths.iter().find(|p| source_matches(p, want)).map(src) else { return false };
+    // the source modes, once each: the paths of a duplicated display share one
+    let mut idx: Vec<usize> = paths.iter().map(src).filter(|&i| modes.get(i).is_some_and(|m| m.infoType == DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE)).collect();
+    idx.sort_unstable();
+    idx.dedup();
+    let Some(t) = idx.iter().position(|&i| i == target) else { return false };
+    let at: Vec<(i32, i32)> = idx.iter().map(|&i| unsafe { modes[i].Anonymous.sourceMode.position }).map(|p| (p.x, p.y)).collect();
+    for (&i, (x, y)) in idx.iter().zip(plan::primary_layout(&at, t)) {
+        modes[i].Anonymous.sourceMode.position = POINTL { x, y };
+    }
+    let set = |flags| unsafe {
+        SetDisplayConfig(paths.len() as u32, paths.as_ptr(), modes.len() as u32, modes.as_ptr(), SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES | flags) == 0
+    };
+    set(SDC_VALIDATE) && set(SDC_APPLY | SDC_SAVE_TO_DATABASE)
 }
 
 /// Switches to screen mode `t`. The old mode is kept so that `revert()` can go back: the caller asks the user to confirm,

@@ -30,12 +30,11 @@ pub(super) fn target_name(sel: Option<(Name, bool)>) -> Option<Name> {
     sel.filter(|s| !s.1).map(|s| s.0)
 }
 
-/// Whether `make_primary` checks a display's move on its own with CDS_TEST before staging anything. The current main
-/// display cannot be: Windows refuses moving it off (0, 0) alone (DISP_CHANGE_FAILED) and accepts that move only in
-/// the same staged batch as the new main display's CDS_SET_PRIMARY, so testing it made every change of the main
-/// display fail without a word. Its mode does not change, only its position.
-pub(super) fn tested_alone(currently_primary: bool) -> bool {
-    !currently_primary
+/// The desktop positions after display `target` becomes the main one: all move by the same offset, so `target` lands on
+/// (0, 0) (the main display's place) and the arrangement around it stays as it was.
+pub(super) fn primary_layout(at: &[(i32, i32)], target: usize) -> Vec<(i32, i32)> {
+    let (ox, oy) = at[target];
+    at.iter().map(|&(x, y)| (x - ox, y - oy)).collect()
 }
 
 /// One display call of a mode change, in the order `run` makes them; the caller maps each step to its Win32 call.
@@ -52,7 +51,7 @@ pub(super) enum Step {
 /// Runs the calls of `p` through `call` (true = the call succeeded). A staged keep whose commit fails has already
 /// written the new mode to the registry, so the previous mode is staged and committed back before reporting
 /// failure — otherwise a later revert (a null call that reapplies the registry) would apply the new mode
-/// unexpectedly. Caveat, as in `make_primary`: queued (CDS_NORESET) changes cannot be taken back if the rollback
+/// unexpectedly. Caveat: queued (CDS_NORESET) changes cannot be taken back if the rollback
 /// staging itself is refused; then nothing more is tried.
 pub(super) fn run(p: Plan, mut call: impl FnMut(Step) -> bool) -> bool {
     if !call(Step::Test) {
@@ -106,10 +105,11 @@ mod tests {
     }
 
     #[test]
-    fn making_another_display_main_does_not_test_the_old_main_display_alone() {
-        // the old main display's move off (0, 0) is refused by CDS_TEST on its own, but applied with the batch
-        assert!(!tested_alone(true));
-        assert!(tested_alone(false)); // every other move is still checked before anything is queued
+    fn the_new_main_display_lands_on_the_origin_and_the_others_keep_their_places_around_it() {
+        // #4760: four displays in a row, the main one on the right; the second from the left becomes the main one
+        let at = [(-10240, 0), (-6400, 0), (-2560, 315), (0, 0)];
+        assert_eq!(primary_layout(&at, 1), vec![(-3840, 0), (0, 0), (3840, 315), (6400, 0)]);
+        assert_eq!(primary_layout(&at, 3), at.to_vec()); // the main one already: nothing moves
     }
 
     fn drive(p: Plan, results: &[bool]) -> (bool, Vec<Step>) {
