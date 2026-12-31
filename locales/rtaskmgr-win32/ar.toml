@@ -417,3 +417,6 @@
 "rtaskmgr.virtual_adapter" = "محول افتراضي"
 "rtaskmgr.disk" = "القرص {} ({})"
 "rtaskmgr.pool_2" = "المجموعة ({})"
+"rtaskmgr.pid_received_sent_processes_in_data" = "pid={me} received={rx} sent={tx} processes_in_data={}"
+"rtaskmgr.task_manager_rust_cpu" = "مدير المهام (Rust) - المعالج: {}%"
+"rtaskmgr.0_ghz" = "{:.0}%  {} جيجاهرتز"
