@@ -620,3 +620,6 @@
 "rusty_lyrics.artist_and_title_of_each" = "يُرسل اسم الفنان وعنوان كل أغنية إلى lrclib.net"
 "rusty_lyrics.open_the_file" = "فتح الملف"
 "rusty_lyrics.restore_defaults" = "استعادة الافتراضيات"
+"oxid_settings.google_chrome" = "Google Chrome"
+"oxid_settings.microsoft_edge" = "Microsoft Edge"
+"rs_du.yandex_browser" = "Yandex Browser"
