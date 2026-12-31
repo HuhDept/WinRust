@@ -13,6 +13,8 @@
 "common_lib.bar_opacity_next" = "Прозрачность панели: {} % (сменить)"
 "common_lib.oxid_settings" = "Настройки Oxid"
 "common_lib.close_the_bar" = "Закрыть панель"
+"common_lib.end_confirm_label" = "Запрашивать подтверждение при завершении связанных процессов"
+"common_lib.end_confirm_hint" = "Если отключить, команда «Завершить процесс» закроет и вспомогательные процессы без предупреждения. Несохранённые данные могут быть потеряны."
 "common_lib.enable_developer_builds" = "Включить сборки разработчика?"
 "common_lib.developer_builds_include_the_latest_chan" = "Сборки разработчика содержат последние изменения из ветки main до официального выпуска."
 "common_lib.builds_may_be_unstable_or_contain_regres" = "Сборки могут быть нестабильными или содержать регрессии."

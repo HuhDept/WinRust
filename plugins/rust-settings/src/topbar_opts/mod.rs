@@ -57,6 +57,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (37, "topbar-menu-click.txt", true),
     (38, "topbar-wheel-window.txt", false),
     (39, "topbar-no-kill.txt", true),
+    (115, winrust_common::barmenu::SKIP_END_CONFIRM_FILE, true),
     (40, "topbar-big-alttab.txt", false),
     (41, "topbar-no-alttab-hover.txt", true),
     (43, "topbar-no-low-battery.txt", true),
@@ -719,6 +720,13 @@ mod tests {
         assert!(editors::extra_flag_state(114).is_none());
         let rows = sections::rows_for(cards::TopbarView::Taskbar);
         assert!(rows.iter().any(|r| matches!(r, Row::Switch(_, _, Op::BarFlag(114)))));
+    }
+
+    #[test]
+    fn end_confirmation_defaults_on_in_windows_settings() {
+        assert!(FLAGS.contains(&(115, winrust_common::barmenu::SKIP_END_CONFIRM_FILE, true)));
+        let rows = sections::rows_for(cards::TopbarView::Windows);
+        assert!(rows.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::BarFlag(115))))));
     }
 
     #[test]

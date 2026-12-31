@@ -130,7 +130,7 @@ pub(crate) unsafe fn show(h: HWND, run: bool) {
     winrust_common::fg::force(h); // a plain SetForegroundWindow may be refused: the card shows, typing goes elsewhere (#72)
     place_ime(h); // before the first keystroke: an IME turned on inside the card must not fall back to (0, 0)
     KillTimer(h, T_DEACTIVATE); // a re-check left over from an earlier open must not close this card
-    SetTimer(h, T_CARET, 530, None);
+    caret::restart(h);
     start_anim(h);
     if !run { check_recent(h); drives::check(h, None); }
     if run { refresh_programs(h); } else if st(|s| !s.text.is_empty()) { refresh(h); }

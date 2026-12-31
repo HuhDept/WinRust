@@ -13,6 +13,8 @@
 "common_lib.bar_opacity_next" = "Прозорість панелі: {} % (змінити)"
 "common_lib.oxid_settings" = "Налаштування Oxid"
 "common_lib.close_the_bar" = "Закрити панель"
+"common_lib.end_confirm_label" = "Запитувати перед завершенням пов’язаних процесів"
+"common_lib.end_confirm_hint" = "Якщо вимкнути, допоміжні процеси також завершаться без попередження. Незбережені дані може бути втрачено."
 "common_lib.enable_developer_builds" = "Увімкнути збірки розробника?"
 "common_lib.developer_builds_include_the_latest_chan" = "Збірки розробника містять останні зміни з гілки main до офіційного випуску."
 "common_lib.builds_may_be_unstable_or_contain_regres" = "Збірки можуть бути нестабільними або містити регресії."

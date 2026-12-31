@@ -13,6 +13,8 @@
 "common_lib.bar_opacity_next" = "Opacidade da barra: {} % (próxima)"
 "common_lib.oxid_settings" = "Configurações do Oxid"
 "common_lib.close_the_bar" = "Fechar a barra"
+"common_lib.end_confirm_label" = "Perguntar antes de encerrar processos relacionados"
+"common_lib.end_confirm_hint" = "Se desativado, os processos auxiliares também serão encerrados sem aviso. Pode perder trabalho não guardado."
 "common_lib.enable_developer_builds" = "Ativar builds de desenvolvedor?"
 "common_lib.developer_builds_include_the_latest_chan" = "As builds de desenvolvedor incluem as alterações mais recentes da branch main antes do lançamento oficial."
 "common_lib.builds_may_be_unstable_or_contain_regres" = "As builds podem ser instáveis ou conter regressões."
