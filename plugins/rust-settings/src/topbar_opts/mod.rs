@@ -97,13 +97,24 @@ fn read_opt_in(dir: &std::path::Path, name: &str) -> Option<u32> {
     std::fs::read_to_string(dir.join(name)).ok().and_then(|s| s.trim().parse().ok())
 }
 
+pub(super) const BUTTON_MODE_FILE: &str = "topbar-never-combine.txt";
+const BUTTON_MODE_DEFAULT: u32 = 2; // separate icon-only buttons per window
+
 fn write_opt_in(dir: &std::path::Path, name: &str, v: u32) {
     let f = dir.join(name);
-    let _ = if v == 0 { std::fs::remove_file(f) } else { std::fs::write(f, v.to_string()) };
+    let _ = if v == 0 && name != BUTTON_MODE_FILE { std::fs::remove_file(f) } else { std::fs::write(f, v.to_string()) };
 }
 
 pub(super) fn read_opt(name: &str) -> u32 {
     appdata_dir().and_then(|d| read_opt_in(&d, name)).unwrap_or(0)
+}
+
+pub(super) fn button_mode_or(stored: Option<u32>) -> u32 {
+    stored.unwrap_or(BUTTON_MODE_DEFAULT)
+}
+
+pub(super) fn read_button_mode() -> u32 {
+    button_mode_or(appdata_dir().and_then(|d| read_opt_in(&d, BUTTON_MODE_FILE)))
 }
 
 pub(super) fn write_opt(name: &str, v: u32, hint: usize) {
@@ -457,6 +468,21 @@ mod tests {
         }
         assert!(editors::extra_choices(29).is_none());
         assert!(include_str!("editors.rs").contains("\"topbar-hide-slide.txt\""));
+    }
+
+    #[test]
+    fn button_mode_defaults_to_icons_and_persists_explicit_combine() {
+        let dir = std::env::temp_dir().join(format!("wr_button_mode_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(super::read_opt_in(&dir, super::BUTTON_MODE_FILE), None);
+        assert_eq!(super::button_mode_or(None), 2);
+        super::write_opt_in(&dir, super::BUTTON_MODE_FILE, 0);
+        assert_eq!(super::read_opt_in(&dir, super::BUTTON_MODE_FILE), Some(0));
+        assert_eq!(super::button_mode_or(Some(0)), 0);
+        super::write_opt_in(&dir, super::BUTTON_MODE_FILE, 1);
+        assert_eq!(super::read_opt_in(&dir, super::BUTTON_MODE_FILE), Some(1));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

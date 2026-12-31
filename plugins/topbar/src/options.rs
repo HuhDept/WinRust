@@ -21,6 +21,8 @@ const ISLAND_REST_PILL: u32 = 2;
 
 fn preview_glass_setting(stored: Option<u32>) -> u32 { stored.unwrap_or(1) }
 
+pub(crate) fn button_mode_setting(stored: Option<u32>) -> u32 { stored.unwrap_or(ButtonMode::Icons as u32) }
+
 /// Maps legacy Dynamic Island files onto `Opt::IslandRest` when `topbar-island-rest.txt` is absent.
 /// `set_opt` deletes files when set to 0, so on real upgrades legacy flags are absent or non-zero:
 /// `IslandSlim` (1) folded the island into a thin line at rest, while `IslandKeepOpen` (1) without
@@ -44,6 +46,8 @@ pub(super) fn opt_vals() -> &'static [std::sync::atomic::AtomicU32; OPTS.len()] 
         let mut vals = raw.map(|v| v.unwrap_or(0));
         // A missing setting uses the translucent Windows-style preview; retain explicit choices.
         vals[Opt::PreviewGlass as usize] = preview_glass_setting(raw[Opt::PreviewGlass as usize]);
+        // A missing taskbar button mode defaults to separate icon-only buttons per window.
+        vals[Opt::NeverCombine as usize] = button_mode_setting(raw[Opt::NeverCombine as usize]);
         vals[Opt::IslandRest as usize] = resolve_island_rest(
             raw[Opt::IslandRest as usize],
             raw[Opt::IslandSlim as usize],
@@ -122,6 +126,7 @@ pub(crate) fn prtsc_region_of(set: u32) -> bool {
 /// How the bar groups the windows of one app into taskbar buttons. `Combined` gives every app one icon-only
 /// button; `Titles` and `Icons` give every window its own button, with or without its title. The old
 /// never-combine toggle saved `Titles` as 1, so settings files written before the choice keep their meaning.
+/// An absent setting defaults to `Icons`; an explicit `Combined` choice is saved as 0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub(crate) enum ButtonMode {
@@ -133,9 +138,9 @@ pub(crate) enum ButtonMode {
 impl ButtonMode {
     fn from_opt(value: u32) -> Self {
         match value {
+            0 => Self::Combined,
             1 => Self::Titles,
-            2 => Self::Icons,
-            _ => Self::Combined, // an absent file or an unknown value combines, like the old default
+            _ => Self::Icons,
         }
     }
 }
@@ -195,7 +200,8 @@ pub(crate) fn set_opt(o: Opt, v: u32) {
         if !bar.is_null() { unsafe { PostMessageW(bar, DIM_CHANGED, 0, 0); } }
     }
     let f = appdata_file(OPTS[o as usize].1);
-    let _ = if v == 0 && !matches!(o, Opt::PreviewGlass) { winrust_common::user_fs::remove_file(f) } else { winrust_common::user_fs::write(f, v.to_string()) };
+    let keep_zero = matches!(o, Opt::PreviewGlass | Opt::NeverCombine);
+    let _ = if v == 0 && !keep_zero { winrust_common::user_fs::remove_file(f) } else { winrust_common::user_fs::write(f, v.to_string()) };
     sync_glass_opt(o, v);
     if matches!(o, Opt::NoDeviceBattery) { devbat::on_opt_change(v != 0); }
     if matches!(o, Opt::StartProgram) { start_program::forget(); }
@@ -311,6 +317,11 @@ mod tests {
     }
 
     #[test]
+    fn button_mode_defaults_to_icons_and_respects_explicit_choices() {
+        assert_eq!([None, Some(0), Some(1), Some(2)].map(button_mode_setting), [2, 0, 1, 2]);
+    }
+
+    #[test]
     fn screenshot_region_is_opt_in_and_style_independent() {
         assert!(!prtsc_region_of(0)); // the documented default is the whole screen for every style
         assert!(prtsc_region_of(1));
@@ -341,7 +352,7 @@ mod tests {
         assert_eq!(ButtonMode::from_opt(0), Combined);
         assert_eq!(ButtonMode::from_opt(1), Titles); // what the old toggle wrote
         assert_eq!(ButtonMode::from_opt(2), Icons);
-        assert_eq!(ButtonMode::from_opt(3), Combined);
+        assert_eq!(ButtonMode::from_opt(3), Icons); // unknown values fall back to the default
         assert_eq!([Combined as u32, Titles as u32, Icons as u32], [0, 1, 2]); // the choice rows save these
     }
 

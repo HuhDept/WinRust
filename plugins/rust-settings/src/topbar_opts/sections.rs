@@ -163,7 +163,7 @@ pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
             tr!("rust_settings.button_mode_combine").into(),
             tr!("rust_settings.button_mode_titles").into(),
             tr!("rust_settings.button_mode_icons").into(),
-        ], Some(read_opt("topbar-never-combine.txt").min(2) as usize)),
+        ], Some(super::read_button_mode().min(2) as usize)),
         34 => (vec![
             tr!("rust_settings.auto_4").into(),
             tr!("rust_settings.always_3").into(),
@@ -212,7 +212,7 @@ pub(super) fn choose(owner: HWND, id: u8, i: usize) {
         30 => if i == 3 { super::start_icon::pick_and_apply(owner); } else { write_opt("topbar-start-icon.txt", match i { 1 => 1, 2 => 2, _ => 0 }, 0); },
         32 => write_opt("topbar-notify-side.txt", i.min(1) as u32, 0),
         34 => write_opt(NO_TOASTS_FILE, toast_mode_value(i), 0),
-        35 => write_opt("topbar-never-combine.txt", i.min(2) as u32, 0),
+        35 => write_opt(super::BUTTON_MODE_FILE, i.min(2) as u32, 0),
         _ => { super::editors::extra_choose(id, i); }
     }
 }
