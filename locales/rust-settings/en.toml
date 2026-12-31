@@ -896,6 +896,7 @@
 "rust_settings.animation_speed" = "Animation speed"
 "rust_settings.hover_delay_to_open" = "Hover delay to open"
 "rust_settings.show_over_full_screen_apps" = "Show over full-screen apps"
+"rust_settings.show_over_maximized_windows" = "Show over maximized windows"
 "rust_settings.size_spacing" = "Size & spacing"
 "rust_settings.auto_hide_delay" = "Auto-hide delay"
 "rust_settings.slide_animation" = "Slide animation"

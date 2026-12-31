@@ -112,6 +112,7 @@
 "rust_settings.icon_size" = "아이콘 크기"
 "rust_settings.bar_opacity" = "작업 표시줄 불투명도"
 "rust_settings.opaque_when_a_window_is_maximized" = "창이 최대화되면 불투명하게"
+"rust_settings.show_over_maximized_windows" = "최대화된 창 위에도 표시"
 "rust_settings.turns_the_bar_fully_opaque_while_a_windo" = "해당 모니터에서 창이 최대화되어 있는 동안 작업 표시줄을 완전히 불투명하게 표시합니다"
 "rust_settings.hide_the_line_before_the_tray" = "트레이 앞의 선 숨기기"
 "rust_settings.removes_the_thin_line_between_the_app_bu" = "앱 버튼과 트레이 아이콘 사이의 가는 선을 없앱니다"

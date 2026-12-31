@@ -227,6 +227,10 @@ pub(super) unsafe fn island_rows() -> Vec<Row> {
             flip(Opt::IslandFullscreen);
             island::update();
         }),
+        toggle(tr!("topbar.show_over_maximized_windows"), crate::opt(Opt::IslandOverMaximized) != 0, || {
+            flip(Opt::IslandOverMaximized);
+            island::update();
+        }),
         Row::new(tr!("topbar.rest_the_pointer_on_the_top_edge_of_the"), Kind::Note, |_| {}),
     ]
 }

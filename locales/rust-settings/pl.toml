@@ -896,6 +896,7 @@
 "rust_settings.animation_speed" = "Szybkość animacji"
 "rust_settings.hover_delay_to_open" = "Opóźnienie otwarcia po najechaniu"
 "rust_settings.show_over_full_screen_apps" = "Pokazuj nad aplikacjami pełnoekranowymi"
+"rust_settings.show_over_maximized_windows" = "Pokazuj nad zmaksymalizowanymi oknami"
 "rust_settings.size_spacing" = "Rozmiar i odstępy"
 "rust_settings.auto_hide_delay" = "Opóźnienie autoukrywania"
 "rust_settings.slide_animation" = "Animacja wysuwania"

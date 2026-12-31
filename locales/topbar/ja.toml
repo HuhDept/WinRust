@@ -701,6 +701,7 @@
 "topbar.animation_speed" = "アニメーションの速度"
 "topbar.delay_before_it_opens" = "開くまでの待ち時間"
 "topbar.show_over_full_screen_apps_too" = "全画面アプリの上にも表示"
+"topbar.show_over_maximized_windows" = "最大化したウィンドウの上にも表示"
 "topbar.the_menu_as_a_right_click_shows_it" = "右クリックで表示されるメニュー"
 "topbar.remove_move_a_divider_over_the_row" = "✕ — 削除 · ↑↓ — 移動 · ─ — 行の上に区切り線"
 "topbar.not_in_the_menu" = "メニューにない項目"

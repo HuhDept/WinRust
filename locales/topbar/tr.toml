@@ -764,6 +764,7 @@
 "topbar.animation_speed" = "Animasyon hızı"
 "topbar.delay_before_it_opens" = "Açılmadan önceki gecikme"
 "topbar.show_over_full_screen_apps_too" = "Tam ekran uygulamaların üzerinde de göster"
+"topbar.show_over_maximized_windows" = "Ekranı kaplayan pencerelerin üstünde göster"
 "topbar.rest_the_pointer_on_the_top_edge_of_the" = "Açmak için işaretçiyi ekranın üst kenarında tutun; tıklamak on saniye açık tutar, sağ tık kapatır"
 "topbar.the_menu_as_a_right_click_shows_it" = "Sağ tıklamanın gösterdiği menü"
 "topbar.remove_move_a_divider_over_the_row" = "✕ — kaldır · ↑↓ — taşı · ─ — satırın üstüne ayraç"

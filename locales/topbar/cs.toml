@@ -280,6 +280,7 @@
 "topbar.animation_speed" = "Rychlost animace"
 "topbar.delay_before_it_opens" = "Prodleva před otevřením"
 "topbar.show_over_full_screen_apps_too" = "Zobrazit i nad aplikacemi na celé obrazovce"
+"topbar.show_over_maximized_windows" = "Zobrazit nad maximalizovanými okny"
 "topbar.opaque_when_a_window_is_maximized" = "Neprůhledná při maximalizovaném okně"
 "topbar.turns_the_bar_fully_opaque_while_a_windo" = "Při maximalizovaném okně na daném monitoru je panel zcela neprůhledný"
 "topbar.flat_bar" = "Plochý panel"

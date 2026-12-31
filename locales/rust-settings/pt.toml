@@ -850,6 +850,7 @@
 "rust_settings.animation_speed" = "Velocidade da animação"
 "rust_settings.hover_delay_to_open" = "Atraso ao passar o mouse"
 "rust_settings.show_over_full_screen_apps" = "Mostrar sobre apps em tela cheia"
+"rust_settings.show_over_maximized_windows" = "Mostrar sobre janelas maximizadas"
 "rust_settings.size_spacing" = "Tamanho e espaçamento"
 "rust_settings.auto_hide_delay" = "Atraso para ocultar"
 "rust_settings.slide_animation" = "Animação de deslize"

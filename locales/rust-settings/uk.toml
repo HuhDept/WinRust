@@ -862,6 +862,7 @@
 "rust_settings.animation_speed" = "Швидкість анімації"
 "rust_settings.hover_delay_to_open" = "Затримка під час наведення"
 "rust_settings.show_over_full_screen_apps" = "Показувати над повноекранними програмами"
+"rust_settings.show_over_maximized_windows" = "Показувати над розгорнутими вікнами"
 "rust_settings.size_spacing" = "Розмір і відступи"
 "rust_settings.auto_hide_delay" = "Затримка автоприховування"
 "rust_settings.slide_animation" = "Анімація висунення"

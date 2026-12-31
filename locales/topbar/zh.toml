@@ -786,6 +786,7 @@
 "topbar.animation_speed" = "动画速度"
 "topbar.delay_before_it_opens" = "展开前的延迟"
 "topbar.show_over_full_screen_apps_too" = "在全屏应用上也显示"
+"topbar.show_over_maximized_windows" = "在最大化窗口上显示"
 "topbar.rest_the_pointer_on_the_top_edge_of_the" = "将指针移到屏幕顶部边缘即可展开，单击可保持展开 10 秒，右键单击即可关闭。"
 "topbar.the_menu_as_a_right_click_shows_it" = "右键看到的菜单"
 "topbar.remove_move_a_divider_over_the_row" = "✕ — 移除 · ↑↓ — 移动 · ─ — 在该行上方加分隔线"

@@ -773,6 +773,7 @@
 "topbar.animation_speed" = "Vitesse d’animation"
 "topbar.delay_before_it_opens" = "Délai avant l’ouverture"
 "topbar.show_over_full_screen_apps_too" = "Afficher aussi par-dessus les applications en plein écran"
+"topbar.show_over_maximized_windows" = "Afficher par-dessus les fenêtres agrandies"
 "topbar.rest_the_pointer_on_the_top_edge_of_the" = "Laissez le pointeur sur le bord supérieur de l’écran pour l’ouvrir ; un clic la garde ouverte dix secondes, un clic droit la ferme"
 "topbar.the_menu_as_a_right_click_shows_it" = "Le menu tel qu'un clic droit l'affiche"
 "topbar.remove_move_a_divider_over_the_row" = "✕ — retire · ↑↓ — déplace · ─ — un séparateur au-dessus de la ligne"

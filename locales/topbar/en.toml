@@ -789,6 +789,7 @@
 "topbar.animation_speed" = "Animation speed"
 "topbar.delay_before_it_opens" = "Delay before it opens"
 "topbar.show_over_full_screen_apps_too" = "Show over full-screen apps too"
+"topbar.show_over_maximized_windows" = "Show over maximized windows"
 "topbar.rest_the_pointer_on_the_top_edge_of_the" = "Rest the pointer on the top edge of the screen to open it; a click keeps it open for ten seconds, a right click closes it"
 "topbar.the_menu_as_a_right_click_shows_it" = "The menu as a right click shows it"
 "topbar.remove_move_a_divider_over_the_row" = "✕ — remove · ↑↓ — move · ─ — a divider over the row"

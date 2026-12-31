@@ -718,6 +718,7 @@
 "topbar.animation_speed" = "Швидкість анімації"
 "topbar.delay_before_it_opens" = "Затримка перед розкриттям"
 "topbar.show_over_full_screen_apps_too" = "Показувати й над повноекранними програмами"
+"topbar.show_over_maximized_windows" = "Показувати над розгорнутими вікнами"
 "topbar.rest_the_pointer_on_the_top_edge_of_the" = "Затримайте вказівник біля верхнього краю екрана, щоб розкрити; клацання утримує панель на десять секунд, праве клацання закриває її"
 "topbar.the_menu_as_a_right_click_shows_it" = "Меню під час правого клацання"
 "topbar.remove_move_a_divider_over_the_row" = "✕ — прибрати · ↑↓ — пересунути · ─ — роздільник над рядком"
