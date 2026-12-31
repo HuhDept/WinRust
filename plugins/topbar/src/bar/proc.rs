@@ -199,7 +199,7 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         CALLBACK => {
             if wp == ABN_FULLSCREENAPP as usize {
                 fs_update(hwnd);
-            } else if wp == ABN_POSCHANGED as usize && work_area_drifted() && may_fix_drift() {
+            } else if wp == ABN_POSCHANGED as usize && (BAR_SCREEN.get() != barmon::rect() || work_area_drifted()) && may_fix_drift() {
                 fix_work_area_drift(hwnd);
             }
         }
