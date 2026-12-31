@@ -10,7 +10,6 @@ pub(super) unsafe fn step(sw: HWND, back: bool, by_row: bool) {
         } else if back { (old + n - 1) % n } else { (old + 1) % n };
         (old, *i)
     });
-    switcher_hover::cancel(sw);
     if old != new { invalidate_sw_cards(sw, &[Some(old), Some(new)]); }
 }
 

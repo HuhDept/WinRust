@@ -59,7 +59,6 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (39, "topbar-no-kill.txt", true),
     (115, winrust_common::barmenu::SKIP_END_CONFIRM_FILE, true),
     (40, "topbar-big-alttab.txt", false),
-    (41, "topbar-no-alttab-hover.txt", true),
     (43, "topbar-no-low-battery.txt", true),
     (44, "topbar-no-snip.txt", true),
     (45, "topbar-shot-lens.txt", false),
