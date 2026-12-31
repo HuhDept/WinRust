@@ -501,3 +501,8 @@
 "reshell.saver.hz60_unsupported" = "60 Hz non pris en charge sur cet écran"
 "reshell.saver.scheme_create_failed" = "impossible de créer le mode de gestion de l'alimentation"
 "reshell.usage" = "utilisation : reshell saver on|off | hotkeys (par défaut)"
+"rs_shell.disable.done" = "terminé : shell normal à la prochaine connexion"
+"rs_shell.enable.done" = "terminé : rs-shell remplacera explorer à la prochaine connexion.\nannuler : rs-shell --disable   (ou : reg delete \"{WINLOGON}\" /v Shell /f)"
+"rs_shell.enable.topbar_missing" = "refus : topbar.exe est introuvable à côté de {} (pas de barre = aucun moyen de lancer des applications)"
+"rs_shell.reg_add_failed" = "échec de reg add"
+"rs_shell.usage" = "utilisation : rs-shell [--enable | --disable | --dry-run]"
