@@ -985,3 +985,5 @@
 "topbar.volume_2" = "Hlasitost"
 
 "topbar.tray_overflow_hint" = "Zobrazit pokyny u skrytých ikon"
+"topbar.preset_custom" = "Vlastní"
+"topbar.preset_from_preset" = "Z předvolby"
