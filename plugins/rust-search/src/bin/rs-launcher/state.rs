@@ -15,8 +15,15 @@ pub(crate) fn c_bg() -> Rgb {
 pub(crate) fn c_border() -> Rgb {
     cr(pal().line)
 }
+pub(crate) fn card_outline_for(bg: u32, text: u32, light: bool) -> Rgb {
+    cr(mixc(bg, text, if light { 0.31 } else { 0.37 }))
+}
 pub(crate) fn card_outline_color() -> Rgb {
-    cr(mixc(pal().bg, pal().text, if style().light() { 0.31 } else { 0.37 }))
+    card_outline_for(pal().bg, pal().text, style().light())
+}
+/// Fall back to region clipping and a painted outline when DWM cannot round corners (Windows 10).
+pub(crate) fn use_region_fallback(dwm_hr: i32, square: bool) -> bool {
+    dwm_hr != 0 && !square
 }
 pub(crate) fn c_sel() -> Rgb {
     cr(pal().active)
@@ -325,5 +332,21 @@ mod tests {
     fn a_hidden_or_already_closing_card_is_left_alone() {
         assert!(!close_after_deactivate(false, 1.0, false));
         assert!(!close_after_deactivate(true, 0.0, false));
+    }
+
+    #[test]
+    fn card_outline_mixes_with_light_and_dark_contrast() {
+        assert_eq!(card_outline_for(0x0000_0000, 0x00ff_ffff, true), cr(mixc(0x0000_0000, 0x00ff_ffff, 0.31)));
+        assert_eq!(card_outline_for(0x0000_0000, 0x00ff_ffff, false), cr(mixc(0x0000_0000, 0x00ff_ffff, 0.37)));
+        assert_eq!(card_outline_for(0x0020_4060, 0x0020_4060, true), cr(0x0020_4060));
+        assert_eq!(card_outline_for(0x0020_4060, 0x0020_4060, false), cr(0x0020_4060));
+    }
+
+    #[test]
+    fn region_fallback_and_painted_outline_only_when_dwm_cannot_round() {
+        assert!(!use_region_fallback(0, false), "Win11 rounded: DWM owns corners and border");
+        assert!(!use_region_fallback(0, true), "Win11 square: DWM owns border");
+        assert!(use_region_fallback(-1, false), "Win10 rounded: fall back to region and painted outline");
+        assert!(!use_region_fallback(-1, true), "Win10 square: no region clip");
     }
 }
