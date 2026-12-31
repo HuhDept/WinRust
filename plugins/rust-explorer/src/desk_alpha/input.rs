@@ -236,8 +236,12 @@ pub(super) unsafe extern "system" fn desk_list_sub(h: HWND, m: u32, wp: WPARAM, 
         }
         WM_RBUTTONDOWN => {
             crate::fences::clear_selections(); let hit = hit_item(h, pt);
-            if right_down_drawn(h, pt, hit) { return 0; }
+            if right_down_drawn(h, pt, hit) {
+                if hit >= 0 { crate::listing::prefetch_menu_urgent(h); }
+                return 0;
+            }
             let r = DefSubclassProc(h, m, wp, if hit >= 0 { remap_tile_lp(h, lp, hit) } else { lp });
+            if hit >= 0 { crate::listing::prefetch_menu_urgent(h); }
             request_render(h);
             return r;
         }
@@ -249,14 +253,17 @@ pub(super) unsafe extern "system" fn desk_list_sub(h: HWND, m: u32, wp: WPARAM, 
                 return 0;
             }
             let i = hit_item(h, pt);
+            let mut hovered = false;
             let hover_d = STATE.with_borrow_mut(|s| {
                 let old = s.hot;
                 if old == i { return None; }
                 s.hot = i;
+                hovered = i >= 0;
                 let mut d = RECT { left: 0, top: 0, right: 0, bottom: 0 };
                 for t in [old, i] { if let Some(it) = s.items.iter().find(|it| it.idx as isize == t) { d = rect_union(d, rect_inflate(it.tile, 6)); } }
                 Some(d)
             });
+            if hovered { crate::listing::prefetch_hover(i as usize); } // warm the quick menu before a right click selects the tile
             if let Some(d) = hover_d {
                 let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
                 TrackMouseEvent(&mut tme);

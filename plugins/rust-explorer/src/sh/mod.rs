@@ -31,6 +31,7 @@ mod zip_drag;
 pub use zip_drag::try_zip_drag;
 mod drop;
 mod tab_drop;
+mod hoist;
 
 pub use portable::{PORTABLE, PortableDevice, PortableScan, is_portable, paste_target, fetch_portable_devices, portable_properties, portable_rows, portable_rows_worker, open_portable, PortablePidl, marshal_portable, marshal_portable_dir, hydrate_portable_items, enter_portable};
 use portable::name_of;
@@ -50,6 +51,7 @@ pub(crate) use menu_util::{top_windows, keep_on_screen};
 pub use menu::{show, is_busy};
 pub(crate) use quick_ext::{QuickExtensions, append_quick_extensions};
 pub use bg_menu::{ShellEntry, show_desktop_bg, show_folder_bg};
+pub(crate) use hoist::{hoisted, prefetch, prefetch_now, HoistRow};
 #[cfg(test)]
 pub use menu::menu_dump;
 

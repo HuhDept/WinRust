@@ -292,6 +292,12 @@ pub(crate) const MENU_PRINT: u32 = 0x9023;
 pub(crate) const MENU_ROTATE_LEFT: u32 = 0x9024;
 pub(crate) const MENU_ROTATE_RIGHT: u32 = 0x9025;
 pub(crate) const MENU_PASTE: u32 = 0x9026;
+// WinRAR / 7-Zip rows lifted from the shell menu into the quick menu. Must not overlap another
+// menu id range (share 0x9100..=0x91FF, custom terminals 0x9200..=0x92FF, custom quick-menu
+// entries 0x9400..=0x94FF, Send to 0x9600..=0x96FF, goto 0x9700..=0x98FF), or the earlier match
+// arms in context_menus/mod.rs swallow the pick before the hoist arm sees it.
+pub(crate) const MENU_HOIST_BASE: u32 = 0x9500;
+pub(crate) const MENU_HOIST_MAX: u32 = 0x95FF; // hoist rows take at most MAX_ROWS ids inside this window
 pub(crate) const MENU_COLOR: u32 = 0x9030; // and the next seven: labels.rs
 pub(crate) const MENU_WALLPAPER_SCREEN: u32 = 0x9040; // + the screen's index, for up to WALLPAPER_SCREENS of them
 pub(crate) const WALLPAPER_SCREENS: usize = 8;

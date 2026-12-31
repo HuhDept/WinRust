@@ -325,6 +325,8 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 actions::warn(h, &text);
                 0
             }
+            wm::WM_HOIST => { let text = wm::HOIST.take(wp); warn(h, &text); 0 }
+            wm::WM_HOIST_PREFETCH => { prefetch_menu_now(h); 0 }
             desk::SPAWN_WORKERW if desk() => { desk::spawn_workerw(h); 0 }
             WM_TIMER => events::on_timer(h, wp).unwrap_or_else(|| DefWindowProcW(h, m, wp, lp)),
             // Alt+F4 on the desktop or its icon list (Windows passes it up to us) ends up here. Like Explorer's desktop it

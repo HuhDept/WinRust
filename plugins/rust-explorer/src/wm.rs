@@ -63,6 +63,8 @@ pub(crate) const WM_NAV_TREE: u32 = WM_APP + 61; // background nav-tree child sc
 pub(crate) const WM_BIN_ICON: u32 = WM_APP + 62; // bin worker -> desktop: full/empty icon changed
 pub(crate) const WM_DRIVES: u32 = WM_APP + 63; // background drive + OneDrive scan -> UI: wp = Box<(u32, Vec<ui::Drive>, Vec<PathBuf>)>
 pub(crate) const WM_ROTATE: u32 = WM_APP + 64; // image rotate worker -> UI: wp = Box<Vec<(PathBuf, reason)>> failures
+pub(crate) const WM_HOIST: u32 = WM_APP + 65; // shell verb picked from the quick menu failed: wp = Box<String>
+pub(crate) const WM_HOIST_PREFETCH: u32 = WM_APP + 66; // listing or selection changed: warm the quick menu's archive rows
 
 /// Typed handle for a `WM_APP` message whose `WPARAM` carries an owned `Box<T>`.
 pub(crate) struct Msg<T> {
@@ -127,6 +129,7 @@ pub(crate) const PORTABLE_DEVICES: Msg<(u32, Option<crate::sh::PortableScan>)> =
 pub(crate) const NAV_TREE: Msg<(u32, String, Vec<PathBuf>)> = Msg::new(WM_NAV_TREE);
 pub(crate) const DRIVES: Msg<(u32, Vec<crate::ui::Drive>, Vec<PathBuf>)> = Msg::new(WM_DRIVES);
 pub(crate) const ROTATE: Msg<Vec<(PathBuf, String)>> = Msg::new(WM_ROTATE);
+pub(crate) const HOIST: Msg<String> = Msg::new(WM_HOIST);
 
 /// Wrapping generation counter shared between UI state and background workers.
 pub(crate) struct Epoch(AtomicU32);
@@ -336,8 +339,11 @@ mod tests {
             ("WM_SHELL_BADGES", WM_SHELL_BADGES),
             ("WM_PORTABLE_DEVICES", WM_PORTABLE_DEVICES),
             ("WM_NAV_TREE", WM_NAV_TREE),
+            ("WM_BIN_ICON", WM_BIN_ICON),
             ("WM_DRIVES", WM_DRIVES),
             ("WM_ROTATE", WM_ROTATE),
+            ("WM_HOIST", WM_HOIST),
+            ("WM_HOIST_PREFETCH", WM_HOIST_PREFETCH),
         ];
         let mut seen = HashSet::new();
         for &(name, id) in ids {

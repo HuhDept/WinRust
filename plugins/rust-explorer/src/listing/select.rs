@@ -68,6 +68,61 @@ pub(crate) fn selected() -> (HWND, PathBuf, Vec<PathBuf>) {
     })
 }
 
+static PREFETCH_POSTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Schedules warming of the quick menu's archive rows (WinRAR / 7-Zip) for the selection on screen,
+/// so the next right click can draw them without asking the shell then. Selection changes come in
+/// bursts (select all, reload): the work runs once on the next loop turn (`WM_HOIST_PREFETCH`).
+pub(crate) fn prefetch_menu(h: HWND) {
+    if h.is_null() { return; }
+    if PREFETCH_POSTED.swap(true, std::sync::atomic::Ordering::AcqRel) { return; }
+    if unsafe { PostMessageW(h, crate::wm::WM_HOIST_PREFETCH, 0, 0) } == 0 {
+        PREFETCH_POSTED.store(false, std::sync::atomic::Ordering::Release);
+    }
+}
+
+/// The scheduled half of `prefetch_menu`. Inside a zip nothing is queried.
+pub(crate) fn prefetch_menu_now(h: HWND) {
+    PREFETCH_POSTED.store(false, std::sync::atomic::Ordering::Release);
+    if h.is_null() { return; }
+    if in_zip() { crate::sh::prefetch(&[], desk()); return; }
+    let (_, _, paths) = selected();
+    crate::sh::prefetch(&paths, desk());
+}
+
+/// Immediate selection prefetch for a right-button press (or a menu that opened before the rows were ready):
+/// the click selects the item and opens the menu in one gesture, so waiting behind the selection debounce loses the race.
+pub(crate) fn prefetch_menu_urgent(h: HWND) {
+    if h.is_null() { return; }
+    if in_zip() { crate::sh::prefetch_now(&[], desk()); return; }
+    let (_, _, paths) = selected();
+    crate::sh::prefetch_now(&paths, desk());
+}
+
+/// The full path of the row at `index`, when that row is a real file (not a heading, a namespace row or a drive).
+fn row_path_at(index: usize) -> Option<PathBuf> {
+    if in_zip() { return None; }
+    ST.with_borrow(|st| {
+        if this_pc(&st.dir) && !ui::searching() { return None; }
+        let r = st.rows.get(index)?;
+        (!r.hdr && !is_special_row(&r.name)).then(|| crate::exact::row_path(&st.dir, &r.name))
+    })
+}
+
+/// Warms the quick menu for an icon the pointer rests on before it is selected: a right click on an unselected
+/// icon selects it and opens the menu at once, so prefetching on hover lets that very first menu carry the rows.
+/// Immediate and keyed by item: crossing other rows does not delay it or lose a cached selection's rows.
+pub(crate) fn prefetch_hover(index: usize) {
+    let Some(path) = row_path_at(index) else { return };
+    let (_, _, sel) = selected();
+    if sel.iter().any(|p| p == &path) {
+        // the selection's own rows (a multi-selection keeps its own key); cached entries make this a no-op
+        crate::sh::prefetch_now(&sel, desk());
+        return;
+    }
+    crate::sh::prefetch_now(std::slice::from_ref(&path), desk());
+}
+
 /// The paths of the selected rows, drives of This PC too.
 pub(crate) fn chosen() -> Vec<PathBuf> {
     if !showing_drives() { return selected().2; }
