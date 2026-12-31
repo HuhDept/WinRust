@@ -187,7 +187,11 @@ pub(crate) unsafe fn fs_update(hwnd: HWND) {
     EDGE.set((watch, delay));
     let desk = !revealed && step_primary_autohide(fs, hides, keep, now, delay);
     let changed = DESK_HIDE.swap(desk, Relaxed) != desk;
-    if changed || should_reveal_autohide(desk, fs, BAR_P.get(), IsWindowVisible(hwnd) != 0, bar_sliding()) {
+    let vis = IsWindowVisible(hwnd) != 0;
+    if changed
+        || should_reveal_autohide(desk, fs, BAR_P.get(), vis, bar_sliding())
+        || should_hide_autohide(desk, fs, BAR_P.get(), vis, bar_sliding())
+    {
         bar_anim(hwnd);
     }
     if FULLSCREEN.swap(fs, Relaxed) != fs {
@@ -235,19 +239,22 @@ pub(crate) unsafe fn fs_update(hwnd: HWND) {
 /// The dock is in the way of the window in front (one dragged down under it): it hides like over the
 /// desktop and comes back when the pointer touches the bottom edge.
 pub(super) unsafe fn dock_covered() -> bool {
-    if !dock() || mac_dock() {
+    if !dock() || mac_dock() || opt(Opt::DockSpace) != 0 {
         return false;
     }
     let fg = GetForegroundWindow();
     // a maximized window never hides the dock (it could stay gone until the window was restored)
-    if fg.is_null() || IsIconic(fg) != 0 || IsZoomed(fg) != 0 || fg == BAR.load(Relaxed) as HWND || fly::any_open() || tray_in_use() || thumbs::preview_open_on_primary() {
+    if fg.is_null() || IsWindowVisible(fg) == 0 || IsIconic(fg) != 0 || IsZoomed(fg) != 0 || fg == BAR.load(Relaxed) as HWND || fly::any_open() || tray_in_use() || thumbs::preview_open_on_primary() {
         return false;
     }
+    if MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST) != crate::barmon::hmon() {
+        return false;
+    }
+    let mut cls = [0u16; 64];
+    let n = GetClassNameW(fg, cls.as_mut_ptr(), 64).max(0) as usize;
     let mut r: RECT = zeroed();
     GetWindowRect(fg, &mut r);
-    let (x, w) = bar_x_w();
-    let top = crate::barmon::top() + crate::barmon::height() - bar_h() - dock_gap();
-    r.bottom > top && r.right > x && r.left < x + w
+    in_the_way(&String::from_utf16_lossy(&cls[..n]), false, [r.left, r.top, r.right, r.bottom], bar_area())
 }
 
 /// A bar that should be on screen but is hidden or off its edge (a late display change at boot) is put back (#287).

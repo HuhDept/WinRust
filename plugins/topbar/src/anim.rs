@@ -173,10 +173,14 @@ thread_local! {
 
 fn slide_durations() -> (f32, f32) { slide_durations_for(winrust_common::motion::enabled(), slide_speed(), mac_dock()) }
 
+fn bar_target_for(fullscreen: bool, autohide: bool, dock: bool, desk_hide: bool) -> f32 {
+    if fullscreen || ((autohide || dock) && desk_hide) { 0.0 } else { 1.0 }
+}
+
 pub(super) fn bar_target() -> f32 {
-    // hides for a fullscreen game or video, and with "auto-hide" on while the pointer is away (never otherwise: not over the desktop,
-    // not in any style) — and the macOS dock while it lies over an app that fills the screen (fs_update sets DESK_HIDE for mac::covered)
-    if FULLSCREEN.load(Relaxed) || ((i18n::style::autohide() || mac_dock()) && DESK_HIDE.load(Relaxed)) { 0.0 } else { 1.0 }
+    // hides for a fullscreen game or video, with "auto-hide" on while the pointer is away, and for a floating
+    // dock (Oxid or pill) while fs_update sets DESK_HIDE for mac::covered or dock_covered
+    bar_target_for(FULLSCREEN.load(Relaxed), i18n::style::autohide(), dock(), DESK_HIDE.load(Relaxed))
 }
 
 pub(super) fn bar_sliding() -> bool { BAR_SLIDE.get().is_some() }
@@ -231,6 +235,9 @@ pub(super) unsafe fn bar_anim(hwnd: HWND) {
                 let (px, py) = bar_pos();
                 SetWindowPos(hwnd, HWND_TOPMOST, px, py, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | if FULLSCREEN.load(Relaxed) { SWP_NOZORDER } else { 0 });
                 InvalidateRect(hwnd, null(), 0);
+            } else if target == 0.0 && IsWindowVisible(hwnd) != 0 {
+                ShowWindow(hwnd, SW_HIDE);
+                mac::corner_hide();
             }
         } else if bar_slide_overdue() { bar_step(hwnd); }
         return;
@@ -386,5 +393,14 @@ mod tests {
         // Sliding away or fullscreen never raises.
         assert!(!should_raise_on_step(false, 0.5, 0.0, true, false));
         assert!(!should_raise_on_step(true, 0.5, 1.0, true, true));
+    }
+
+    #[test]
+    fn bar_target_hides_floating_dock_and_autohide_without_affecting_plain_bars() {
+        assert_eq!(bar_target_for(true, false, false, false), 0.0);
+        assert_eq!(bar_target_for(false, true, false, true), 0.0);
+        assert_eq!(bar_target_for(false, false, true, true), 0.0);
+        assert_eq!(bar_target_for(false, false, true, false), 1.0);
+        assert_eq!(bar_target_for(false, false, false, true), 1.0);
     }
 }

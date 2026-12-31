@@ -100,6 +100,9 @@ pub(super) unsafe extern "system" fn win_event(_: windows_sys::Win32::UI::Access
         crate::menu_dismiss::forget_foreground(w);
         sw_remove_window(w); // EVENT_OBJECT_DESTROY / HIDE (including apps that close to the tray)
         drop_target::note_window(w, false); // gone or hidden: a drag can bring it no more
+        if ev == 0x8001 && FLASH.with_borrow_mut(|f| { let n = f.len(); f.retain(|&x| x != w); f.len() != n }) && !bar.is_null() {
+            sync_attention(bar);
+        }
     }
     if bar.is_null() {
         return;
@@ -141,6 +144,7 @@ pub(super) unsafe extern "system" fn win_event(_: windows_sys::Win32::UI::Access
             shelf::update(); // the dot under the app in front
             second::notches();
             clear_bar_reveal();
+            prune_stale_flash(bar);
             fs_update(bar); // EVENT_SYSTEM_FOREGROUND: the active button and fullscreen may change
             paint::sync_opaque_maximized(bar);
             if opt(Opt::NoLang) == 0 {

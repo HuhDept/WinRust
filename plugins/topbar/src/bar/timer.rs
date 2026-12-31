@@ -302,6 +302,8 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
                 quiet::reload(); // the same
             }
             follow_moved_windows(hwnd);
+            prune_stale_flash(hwnd);
+            super::input::clear_stale_drag(hwnd);
             fs_update(hwnd); // style switches (auto-hide, dock) take effect without a window event
             keep_in_place(hwnd);
             second::follow_content();

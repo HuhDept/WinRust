@@ -26,6 +26,11 @@ pub(crate) fn should_reveal_autohide(desk: bool, fullscreen: bool, bar_p: f32, v
     !desk && !fullscreen && (bar_p < 1.0 || !visible) && !sliding
 }
 
+/// True when the bar wants to hide (`desk && !fullscreen`) but is still visible or on-screen and not animating.
+pub(crate) fn should_hide_autohide(desk: bool, fullscreen: bool, bar_p: f32, visible: bool, sliding: bool) -> bool {
+    desk && !fullscreen && (bar_p > 0.0 || visible) && !sliding
+}
+
 /// Distance in pixels from `pt` to `edge` along its axis, paired with that axis's length (`None` on another monitor).
 pub(crate) fn edge_distance(edge: Edge, mon: [i32; 4], others: &[[i32; 4]], pt: (i32, i32)) -> Option<(i32, i32)> {
     if !on_monitor(pt, mon, others) {
@@ -70,7 +75,11 @@ pub(super) unsafe fn edge_watch(hwnd: HWND) {
     let keep = primary_keep_open(pt, over);
     let desk = !bar_revealed() && step_primary_autohide(false, true, keep, now, delay);
     let changed = DESK_HIDE.swap(desk, Relaxed) != desk;
-    if changed || should_reveal_autohide(desk, false, BAR_P.get(), IsWindowVisible(hwnd) != 0, bar_sliding()) {
+    let vis = IsWindowVisible(hwnd) != 0;
+    if changed
+        || should_reveal_autohide(desk, false, BAR_P.get(), vis, bar_sliding())
+        || should_hide_autohide(desk, false, BAR_P.get(), vis, bar_sliding())
+    {
         bar_anim(hwnd);
         bar_step(hwnd); // the first step now, not a timer tick later
     }
@@ -118,5 +127,12 @@ mod tests {
         assert!(!should_reveal_autohide(false, false, 0.5, true, true)); // already sliding
         assert!(!should_reveal_autohide(true, false, 0.0, false, false));
         assert!(!should_reveal_autohide(false, true, 0.0, false, false));
+        // Symmetric self-healing hide when DESK_HIDE is already true while the window is still visible or on-screen.
+        assert!(should_hide_autohide(true, false, 1.0, true, false));
+        assert!(should_hide_autohide(true, false, 0.0, true, false));
+        assert!(!should_hide_autohide(true, false, 0.0, false, false));
+        assert!(!should_hide_autohide(true, false, 0.5, true, true));
+        assert!(!should_hide_autohide(false, false, 1.0, true, false));
+        assert!(!should_hide_autohide(true, true, 1.0, true, false));
     }
 }
