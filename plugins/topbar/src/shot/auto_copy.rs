@@ -344,6 +344,20 @@ mod tests {
     }
 
     #[test]
+    fn auto_notice_matches_shot_hint_contract() {
+        assert_eq!(auto_notice(0, true), AutoNotice::PreviewCard);
+        assert_eq!(auto_notice(0, false), AutoNotice::PreviewCard);
+        assert_eq!(auto_notice(1, true), AutoNotice::Skip);
+        assert_eq!(auto_notice(1, false), AutoNotice::Skip);
+        assert_eq!(auto_notice(2, true), AutoNotice::BriefPill);
+        assert_eq!(auto_notice(2, false), AutoNotice::BriefError);
+        assert_eq!(auto_notice(3, true), AutoNotice::PreviewCard);
+        assert_eq!(auto_notice(3, false), AutoNotice::PreviewCard);
+        assert_eq!(auto_notice(u32::MAX, true), AutoNotice::PreviewCard);
+        assert_eq!(auto_notice(u32::MAX, false), AutoNotice::PreviewCard);
+    }
+
+    #[test]
     fn rapid_captures_queue_in_order_and_evict_oldest_past_cap() {
         let mut slot = PendingSlot::new();
         assert_eq!(slot.push("first"), (1, None));
