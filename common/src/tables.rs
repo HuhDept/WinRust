@@ -53,7 +53,7 @@ pub fn pick_es(
 /// Localize a WinRust Start menu shortcut without changing its path or pin identity.
 pub fn start_name(stem: &str) -> &str {
     // Only zh-TW and ar ship localized Start menu shortcut labels for WinRust tools.
-    if stem.starts_with("WinRust ") && matches!(crate::lang!(), Lang::ZhTw | Lang::Ar) {
+    if stem.starts_with("WinRust ") && matches!(crate::lang!(), Lang::ZhTw | Lang::Ar | Lang::Fa) {
         return text(crate::lang!(), stem).unwrap_or(stem);
     }
     stem
