@@ -221,12 +221,12 @@ fn pin_header(setting: u32, query_empty: bool, pins: usize, apps: usize, content
         return None;
     }
     let text = t!(
-        "Закреплённые", "Pinned", ar: "المثبتة", ja: "ピン留め済み", pt: "Fixados", zh: "已固定", cs: "Připnuto",
+        "Закреплённые", "Pinned", id: "Disematkan", ar: "المثبتة", ja: "ピン留め済み", pt: "Fixados", zh: "已固定", cs: "Připnuto",
         es: "Anclados", de: "Angeheftet", fr: "Épinglés", tr: "Sabitlenenler", tw: "已釘選",
         ko: "고정됨", uk: "Закріплені", pl: "Przypięte"
     );
     let hint = (pins == 0).then(|| (t!(
-        "Правый клик по приложению → Добавить в Пуск", "Right-click an app → Add to Start",
+        "Правый клик по приложению → Добавить в Пуск", "Right-click an app → Add to Start", id: "Klik kanan aplikasi → Tambahkan ke Mulai",
         ar: "انقر بزر الماوس الأيمن على تطبيق ← الإضافة إلى ابدأ", ja: "アプリを右クリック → スタートに追加",
         pt: "Clique com o botão direito no app → Adicionar ao Iniciar", zh: "右键单击应用 → 添加到开始菜单",
         cs: "Klikněte pravým tlačítkem na aplikaci → Přidat na Start", es: "Clic derecho en una aplicación → Agregar a Inicio",

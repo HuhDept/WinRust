@@ -22,7 +22,7 @@ impl Progress {
 }
 
 fn verify_title() -> String {
-    t!("Проверка копии перед удалением оригинала", "Verifying the copy before removing the original", ar: "التحقق من النسخة قبل حذف الأصل", ja: "元のファイルを削除する前にコピーを検証中", pt: "Verificando a cópia antes de remover o original", zh: "删除原文件前正在校验副本", es: "Verificando la copia antes de eliminar el original", de: "Kopie wird geprüft, bevor das Original entfernt wird", fr: "Vérification de la copie avant suppression de l’original", tr: "Orijinal silinmeden önce kopya doğrulanıyor", tw: "刪除原始檔前正在驗證複本", uk: "Перевірка копії перед видаленням оригіналу", pl: "Sprawdzanie kopii przed usunięciem oryginału").to_string()
+    t!("Проверка копии перед удалением оригинала", "Verifying the copy before removing the original", id: "Memverifikasi salinan sebelum menghapus aslinya", ar: "التحقق من النسخة قبل حذف الأصل", ja: "元のファイルを削除する前にコピーを検証中", pt: "Verificando a cópia antes de remover o original", zh: "删除原文件前正在校验副本", es: "Verificando la copia antes de eliminar el original", de: "Kopie wird geprüft, bevor das Original entfernt wird", fr: "Vérification de la copie avant suppression de l’original", tr: "Orijinal silinmeden önce kopya doğrulanıyor", tw: "刪除原始檔前正在驗證複本", uk: "Перевірка копії перед видаленням оригіналу", pl: "Sprawdzanie kopii przed usunięciem oryginału").to_string()
 }
 
 #[cfg(test)]

@@ -111,7 +111,7 @@ fn worker_loop(shared: Arc<(Mutex<Option<ScanJob>>, Condvar)>) {
 
 /// Localized label for the "Date created" sort option.
 pub(crate) fn created_label() -> &'static str {
-    t!("Дата создания", "Date created",
+    t!("Дата создания", "Date created", id: "Tanggal dibuat",
         ar: "تاريخ الإنشاء", ja: "作成日時", pt: "Data de criação", zh: "创建日期",
         cs: "Datum vytvoření", es: "Fecha de creación", de: "Erstellungsdatum",
         fr: "Date de création", tr: "Oluşturma tarihi", tw: "建立日期",
@@ -120,7 +120,7 @@ pub(crate) fn created_label() -> &'static str {
 
 /// Localized label for the "Length" (video/audio duration) sort option.
 pub(crate) fn duration_label() -> &'static str {
-    t!("Продолжительность", "Length",
+    t!("Продолжительность", "Length", id: "Durasi",
         ar: "المدة", ja: "長さ", pt: "Duração", zh: "时长",
         cs: "Délka", es: "Duración", de: "Länge",
         fr: "Durée", tr: "Uzunluk", tw: "長度",

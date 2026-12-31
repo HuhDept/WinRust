@@ -35,6 +35,7 @@ pub(crate) fn windows_ru(n: usize) -> String {
             (_, 2..=4, x) if !(12..=14).contains(&x) => "okna",
             _ => "okien",
         },
+        Lang::Id => "jendela",
         Lang::Ar => return windows_ar(n),
     };
     format!("{n} {w}")

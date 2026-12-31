@@ -115,7 +115,7 @@ pub fn status_text() -> Option<String> {
     let (b, tb, f, tf) = (p.bytes.load(Relaxed), p.total_bytes.load(Relaxed), p.files.load(Relaxed), p.total_files.load(Relaxed));
     let mut s = p.title();
     if tf > 0 {
-        let count = tf!("файлов: {} из {}", "{} of {} files", ar: "{} من {} من الملفات", ja: "{1} 個中 {0}", pt: "{} de {} arquivos", zh: "第 {} 个文件，共 {} 个", es: "{} de {} archivos", de: "{} von {} Dateien", fr: "{} sur {} fichiers", tr: "{} / {} dosya", tw: "第 {} 個檔案，共 {} 個", uk: "{} з {} файлів", pl: "Pliki: {} z {}", shown_files(f, tf), tf);
+        let count = tf!("файлов: {} из {}", "{} of {} files", id: "{} dari {} file", ar: "{} من {} من الملفات", ja: "{1} 個中 {0}", pt: "{} de {} arquivos", zh: "第 {} 个文件，共 {} 个", es: "{} de {} archivos", de: "{} von {} Dateien", fr: "{} sur {} fichiers", tr: "{} / {} dosya", tw: "第 {} 個檔案，共 {} 個", uk: "{} з {} файлів", pl: "Pliki: {} z {}", shown_files(f, tf), tf);
         s += &format!("  \u{00B7}  {count}");
     }
     if tb > 0 {

@@ -154,7 +154,7 @@ pub(crate) fn crumb_rect(k: i32) -> Option<RECT> {
 pub(crate) fn crumb_tip(k: i32) -> Option<String> {
     if k == CRUMB_OVERFLOW {
         return Some(t!(
-            "Предыдущие папки", "Parent folders",
+            "Предыдущие папки", "Parent folders", id: "Folder induk",
             ar: "المجلدات الأصلية", ja: "親フォルダー", pt: "Pastas anteriores",
             zh: "上级文件夹", cs: "Nadřazené složky", es: "Carpetas anteriores",
             de: "Übergeordnete Ordner", fr: "Dossiers parents", tr: "Üst klasörler",
