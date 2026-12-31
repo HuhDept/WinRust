@@ -25,7 +25,7 @@ pub(crate) use autohide::{AutoHideState, KeepOpen, classic_menu_on, keep_bar_awa
 pub(crate) use detect::{covers_own_monitor, desktop_class, fullscreen_now, fullscreen_monitors, bare, covers_monitor, is_desktop_class};
 pub(crate) use shrunk::was_fullscreen;
 #[allow(unused_imports)]
-pub(crate) use visibility::{BarVisibility, HideMethod, MonitorSnapshot, needs_self_heal, reconcile_monitor};
+pub(crate) use visibility::{BarVisibility, HideMethod, MonitorSnapshot, apply_hide_method, needs_self_heal, reconcile_monitor};
 pub(crate) use exclusive::{cached_exclusive_ownership, effective_quns, exclusive_fullscreen, exclusive_ownership, quns_exclusive_fullscreen, quns_fullscreen, quns_is_exclusive_fullscreen, sample_exclusive_on_fg, should_query_kernel_ownership};
 #[cfg(test)]
 pub(crate) use detect::keeps_fullscreen;

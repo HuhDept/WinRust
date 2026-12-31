@@ -126,6 +126,38 @@ pub(crate) fn needs_self_heal(
     }).force_show
 }
 
+
+/// Applies the chosen `HideMethod` to a bar window without taking focus.
+pub(crate) unsafe fn apply_hide_method(hwnd: super::HWND, method: HideMethod) {
+    match method {
+        HideMethod::HideWindow => {
+            super::ShowWindow(hwnd, super::SW_HIDE);
+        }
+        HideMethod::DemoteZOrder => {
+            super::SetWindowPos(
+                hwnd,
+                super::HWND_BOTTOM,
+                0,
+                0,
+                0,
+                0,
+                super::SWP_NOMOVE | super::SWP_NOSIZE | super::SWP_NOACTIVATE,
+            );
+        }
+        HideMethod::Topmost => {
+            super::SetWindowPos(
+                hwnd,
+                super::HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                super::SWP_NOMOVE | super::SWP_NOSIZE | super::SWP_NOACTIVATE | super::SWP_SHOWWINDOW,
+            );
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
