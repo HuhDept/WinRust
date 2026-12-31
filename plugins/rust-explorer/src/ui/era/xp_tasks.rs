@@ -113,6 +113,7 @@ pub(crate) fn xp_tasks_hits(area: RECT, tasks: &[XpTaskCard], scale: f32) -> Vec
         let card_h = sc(8) + row_h * card.rows.len() as i32 + sc(8);
         let mut ry = y + sc(8);
         for (_label, id) in &card.rows {
+            if ry + row_h > area.bottom { break; }
             hits.push((rc(area.left + pad + sc(4), ry, area.left + pad + sc(4) + inner_w(area, pad, 0), ry + row_h), *id));
             ry += row_h;
         }
