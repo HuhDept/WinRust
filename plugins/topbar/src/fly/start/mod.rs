@@ -130,6 +130,28 @@ pub fn touch_keyboard() {
     let _ = std::process::Command::new(exe).spawn();
 }
 
+/// Whether the touch keyboard is on the screen now. An error counts as no.
+unsafe fn touch_keyboard_open() -> bool {
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+    use windows::Win32::UI::Shell::{FrameworkInputPane, IFrameworkInputPane};
+    CoCreateInstance::<_, IFrameworkInputPane>(&FrameworkInputPane, None, CLSCTX_INPROC_SERVER)
+        .and_then(|p| p.Location())
+        .is_ok_and(|r| r.right > r.left && r.bottom > r.top)
+}
+
+/// A field that waits for typing was opened: without a physical keyboard, bring up the touch one (#4917).
+pub(in crate::fly) fn touch_keyboard_for_field() {
+    refresh_phys_kbd();
+    if field_needs_touch_keyboard(layout::phys_kbd(), || unsafe { touch_keyboard_open() }) {
+        touch_keyboard();
+    }
+}
+
+/// `touch_keyboard` is a switch, so an open keyboard must be left alone. `open` is asked only when it matters.
+fn field_needs_touch_keyboard(phys_kbd: bool, open: impl FnOnce() -> bool) -> bool {
+    !phys_kbd && !open()
+}
+
 mod catalog;
 mod favorites;
 mod filter;
