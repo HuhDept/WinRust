@@ -67,8 +67,49 @@ pub(super) fn corner_diameter(dpi: u32, square: bool) -> i32 {
     winrust_common::style::menu_metrics_for(dpi, square).corner_diameter
 }
 
+// The first popup can acquire a shadow before its first WM_DRAWITEM.
+// Observe only this UI thread, only while its native menu loop is running.
+pub(crate) fn with_popup_frame<T>(track: impl FnOnce() -> T) -> T {
+    use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+    struct Guard(HHOOK);
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            if !self.0.is_null() { unsafe { UnhookWindowsHookEx(self.0); } }
+        }
+    }
+    let _guard = Guard(unsafe {
+        SetWindowsHookExW(WH_CALLWNDPROC, Some(before_popup), ptr::null_mut(), GetCurrentThreadId())
+    });
+    track()
+}
+
+unsafe extern "system" fn before_popup(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if code >= 0 && lp != 0 {
+        let msg = &*(lp as *const CWPSTRUCT);
+        if msg.message == WM_CREATE || (msg.message == WM_SHOWWINDOW && msg.wParam != 0) {
+            let mut class = [0u16; 8];
+            if GetClassNameW(msg.hwnd, class.as_mut_ptr(), 8) == 6 && class[..6] == super::draw::MENU_CLASS {
+                disable_frame(msg.hwnd);
+            }
+        }
+    }
+    CallNextHookEx(ptr::null_mut(), code, wp, lp)
+}
+
+unsafe fn disable_frame(hwnd: HWND) {
+    // Disable the separate compositor frame on this popup only. On mixed
+    // monitor layouts it can appear displaced from the owner-drawn rows.
+    use windows_sys::Win32::Graphics::Dwm::{
+        DwmSetWindowAttribute, DWMWA_NCRENDERING_POLICY, DWMWA_TRANSITIONS_FORCEDISABLED, DWMNCRP_DISABLED,
+    };
+    let policy = DWMNCRP_DISABLED;
+    DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED as u32, &TRUE as *const _ as _, 4);
+    DwmSetWindowAttribute(hwnd, DWMWA_NCRENDERING_POLICY as u32, &policy as *const _ as _, 4);
+}
+
 /// Called after a popup has its final window size: trims the native light frame and rounds its corners when styled rounded.
 pub(super) unsafe fn trim(hwnd: HWND, w: i32, h: i32) {
+    disable_frame(hwnd); // fallback if early setup was unavailable
     let inset = frame_inset();
     let d = corner_diameter(super::popup_dpi(), winrust_common::style::style().square());
     let rgn = if d <= 0 {
@@ -76,7 +117,8 @@ pub(super) unsafe fn trim(hwnd: HWND, w: i32, h: i32) {
     } else {
         CreateRoundRectRgn(inset, inset, w - inset, h - inset, d, d)
     };
-    if !rgn.is_null() { SetWindowRgn(hwnd, rgn, TRUE); } // the window owns the region on success, so it is not deleted
+    // Already in WM_DRAWITEM. Avoid starting a second paint from inside it.
+    if !rgn.is_null() && SetWindowRgn(hwnd, rgn, FALSE) == 0 { DeleteObject(rgn); }
 }
 
 #[cfg(test)]

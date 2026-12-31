@@ -7,6 +7,7 @@ use windows_sys::Win32::{Foundation::*, Graphics::Gdi::*, UI::{Controls::*, Wind
 
 pub(crate) mod assets;
 mod chrome; // custom frame padding and rounded-region trim
+pub(crate) use chrome::with_popup_frame;
 
 mod draw;
 pub use draw::{invalidate, message};
@@ -142,7 +143,7 @@ pub unsafe fn track_at(h: HWND, m: HMENU, at: Option<POINT>) -> i32 {
     let scale = (!mon.is_null() && GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy) == 0 && dx != 0)
         .then_some(dx as f32 / 96.0);
     SetForegroundWindow(h); // the desktop is often in the background, and submenus of such a window drop behind other programs (#4442)
-    let id = with_popup_scale(scale, || TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, h, std::ptr::null()));
+    let id = with_popup_scale(scale, || with_popup_frame(|| TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NOANIMATION, pt.x, pt.y, 0, h, std::ptr::null())));
     PostMessageW(h, WM_NULL, 0, 0); // flush popup state before a chained Shell menu ("Show more options") opens
     DestroyMenu(m);
     DeleteObject(bg as _);

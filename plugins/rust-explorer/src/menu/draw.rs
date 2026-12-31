@@ -76,7 +76,7 @@ unsafe fn label_width(dc: HDC, chars: &[u16]) -> i32 {
     bounds.right
 }
 
-const MENU_CLASS: [u16; 6] = [0x23, 0x33, 0x32, 0x37, 0x36, 0x38]; // "#32768", the popup menu window class
+pub(super) const MENU_CLASS: [u16; 6] = [0x23, 0x33, 0x32, 0x37, 0x36, 0x38]; // "#32768", the popup menu window class
 
 #[derive(Clone, Copy)]
 struct Shaped {
@@ -128,13 +128,13 @@ unsafe fn shape() {
         let (w, h) = (r.right - r.left, r.bottom - r.top);
         if w < 8 || h < 8 { continue }
         if SHAPED.with(|c| c.get()).iter().any(|s| s.hwnd == hwnd as usize && s.w == w && s.h == h && s.square == square) { continue }
-        chrome::trim(hwnd, w, h); // clip the light theme frame and apply square or rounded corners
         SHAPED.with(|c| {
             let mut a = c.get();
             a.rotate_left(1);
             a[7] = Shaped { hwnd: hwnd as usize, w, h, square };
             c.set(a);
         });
+        chrome::trim(hwnd, w, h); // mark first in case frame changes reenter drawing
     }
 }
 
