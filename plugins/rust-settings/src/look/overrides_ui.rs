@@ -260,12 +260,11 @@ pub(crate) fn sync_reset_row() -> bool {
     crate::APP.with_borrow_mut(|a| {
         let Some(page) = a.pages.get_mut(crate::PERSONAL_PAGE) else { return false };
         for r in &mut page.rows {
-            if let Row::Item(_, val, Cmd::ResetToPreset) = r {
-                if *val != status {
+            if let Row::Item(_, val, Cmd::ResetToPreset) = r
+                && *val != status {
                     *val = status.into();
                     return true;
                 }
-            }
         }
         false
     })
