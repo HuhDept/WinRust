@@ -140,11 +140,7 @@ pub(crate) unsafe fn paint_start_xp(
     let ap_hot = all_programs_highlight(over == Some(Act::AllPrograms), is_open());
     if ap_hot { fill(dc, ap, sel_bg, sc(2)); }
     SelectObject(dc, f_semi);
-    let all_label = t!(
-        "Все программы", "All Programs",
-        es: "Todos los programas", de: "Alle Programme", fr: "Tous les programmes",
-        zh: "所有程序", tw: "所有程式", ja: "すべてのプログラム", uk: "Усі програми"
-    );
+    let all_label = tr!("topbar.all_programs");
     text(dc, all_label, RECT { left: ap.left + sc(10), top: ap.top, right: ap.right - sc(28), bottom: ap.bottom }, if ap_hot { sel_fg } else { left_fg }, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
     let badge = RECT { left: ap.right - sc(22), top: ap.top + sc(6), right: ap.right - sc(6), bottom: ap.bottom - sc(6) };
     fill(dc, badge, rgb(0x3B, 0xA8, 0x3A), sc(8));
@@ -175,8 +171,8 @@ pub(crate) unsafe fn paint_start_xp(
         text(dc, crate::power_cancel(), cancel, rgb(255, 255, 255), DT_CENTER | DT_VCENTER);
         text(dc, crate::power_verb(pv), go, rgb(255, 255, 255), DT_CENTER | DT_VCENTER);
     } else {
-        paint_footer_btn(dc, logoff_rect(w, h), rgb(0xE8, 0xB4, 0x20), "\u{E7E8}", t!("Выход", "Log Off", es: "Cerrar sesión", de: "Abmelden", fr: "Fermer la session", zh: "注销", tw: "登出", uk: "Вихід"), over == Some(Act::Power(5)), hdr_fg, f_small, f_glyph);
-        paint_footer_btn(dc, shutdown_rect(w, h), rgb(0xD6, 0x36, 0x29), "\u{E7E8}", t!("Выключение", "Turn Off", es: "Apagar equipo", de: "Ausschalten", fr: "Arrêter", zh: "关闭计算机", tw: "關閉電腦", uk: "Вимкнення"), over == Some(Act::Power(3)), hdr_fg, f_small, f_glyph);
+        paint_footer_btn(dc, logoff_rect(w, h), rgb(0xE8, 0xB4, 0x20), "\u{E7E8}", tr!("topbar.log_off"), over == Some(Act::Power(5)), hdr_fg, f_small, f_glyph);
+        paint_footer_btn(dc, shutdown_rect(w, h), rgb(0xD6, 0x36, 0x29), "\u{E7E8}", tr!("topbar.turn_off"), over == Some(Act::Power(3)), hdr_fg, f_small, f_glyph);
     }
 }
 
@@ -191,7 +187,7 @@ unsafe fn paint_xp_pin_row(dc: HDC, rc: RECT, item: &crate::start_pins::StartIte
             text(dc, &app_name_for_path(apps, path), label_rc, fg, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
         }
         crate::start_pins::StartItem::Group { name, .. } => {
-            let title = if name.trim().is_empty() { t!("Группа", "Group", es: "Grupo", zh: "组", tw: "群組", uk: "Група") } else { name.as_str() };
+            let title = if name.trim().is_empty() { tr!("topbar.group_3") } else { name.as_str() };
             text(dc, title, label_rc, fg, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
         }
     }

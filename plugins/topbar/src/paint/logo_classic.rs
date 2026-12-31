@@ -30,7 +30,7 @@ const FLAG_COLORS: [u32; 4] = [rgb(0xF2, 0x50, 0x22), rgb(0x7F, 0xBA, 0x00), rgb
 
 /// Localized "Start" label for `StartLogoKind::WinXpPill`.
 pub(crate) fn xp_start_label() -> &'static str {
-    t!("Пуск", "Start", ar: "ابدأ", ja: "スタート", pt: "Iniciar", zh: "开始", cs: "Start", es: "Inicio", de: "Start", fr: "Démarrer", tr: "Başlat", tw: "開始", ko: "시작", uk: "Пуск", pl: "Start")
+    tr!("topbar.start_4")
 }
 
 /// Logical width (DIP) reserved for `StartLogoKind::WinXpPill`.
