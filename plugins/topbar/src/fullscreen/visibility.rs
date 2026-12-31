@@ -106,6 +106,7 @@ pub(crate) fn reconcile_monitor(snap: MonitorSnapshot) -> ReconcileAction {
 }
 
 /// Returns whether a bar window whose slide target is visible needs immediate self-healing.
+#[cfg(test)]
 pub(crate) fn needs_self_heal(
     covered: bool,
     revealed: bool,
