@@ -17,7 +17,7 @@ pub fn srt(text: &str) -> Vec<Cue> {
             out.push_str(&rest[..at]);
             rest = &rest[at..];
             // "I <3 you" is text: a tag has its closing bracket, and no space after the opening one
-            let end = rest.find(if rest.starts_with('<') { '>' } else { '}' });
+            let end = rest.find(if rest.starts_with('<') { '>' } else { '}' }).filter(|_| !rest[1..].starts_with(char::is_whitespace));
             let keep = if end.is_some() { 0 } else { 1 };
             out.push_str(&rest[..keep]);
             rest = &rest[end.map_or(1, |e| e + 1)..];
