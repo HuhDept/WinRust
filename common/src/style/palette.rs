@@ -1,7 +1,7 @@
 //! Built-in style palettes, custom colour overrides, and colour mixing helpers.
 use super::{
-    Cached, CardAnchor, OnAccentMode, PaletteSource, broadcast, data_file, own, read_file,
-    try_set_bar_opacity, windows_looks, write_file,
+    Cached, CardAnchor, OnAccentMode, PaletteSource, broadcast, data_file, own, try_set_bar_opacity, windows_looks,
+    write_file,
 };
 use std::io;
 
@@ -107,12 +107,23 @@ pub const COLOR_NAMES: [&str; 8] = ["bg", "line", "hover", "active", "accent", "
 
 static COLORS: Cached<[u32; 8]> = Cached::new("colors.txt", [u32::MAX; 8]); // COLORREF, u32::MAX = the style's own
 
-pub(super) fn read_colors() -> [u32; 8] {
-    parse_colors(&read_file("colors.txt").unwrap_or_default())
-}
-
+/// The `colors.txt` mirror read back. Truth is `UserOverrides.custom_colors` (`overrides.txt`); this
+/// is only what an older WinRust program, or a saved look applied by one, left behind.
 pub(super) fn cached_file_colors() -> [u32; 8] {
     COLORS.get(|t| parse_colors(t.unwrap_or_default()))
+}
+
+/// The user's colours as one value: the overrides bag first, then the mirror.
+pub(super) fn effective_colors() -> [u32; 8] {
+    super::user_overrides().custom_colors.unwrap_or_else(cached_file_colors)
+}
+
+/// The colours after setting slot `i` (None = the style's own), None when nothing is left set.
+pub(super) fn with_color(cur: Option<[u32; 8]>, i: usize, c: Option<u32>) -> Option<[u32; 8]> {
+    let mut next = cur.unwrap_or([u32::MAX; 8]);
+    if i >= next.len() { return cur; }
+    next[i] = c.unwrap_or(u32::MAX);
+    next.iter().any(|&v| v != u32::MAX).then_some(next)
 }
 
 /// `bg=RRGGBB` pairs, one per line or separated by `;` (colors.txt and the templates); unknown names and junk are skipped.
@@ -140,7 +151,7 @@ pub fn custom_colors() -> Option<[u32; 8]> {
     if let Some(look) = windows_looks::active() {
         return look.colors.iter().any(|&v| v != u32::MAX).then_some(look.colors);
     }
-    let mut c = cached_file_colors();
+    let mut c = effective_colors();
     if super::overrides_io::effective_palette_source(super::bar_style(), false) == PaletteSource::WallpaperDynamic {
         // colours chosen in Settings win over the wallpaper's
         for (mine, wall) in c.iter_mut().zip(super::scheme::colors()) {
@@ -151,10 +162,16 @@ pub fn custom_colors() -> Option<[u32; 8]> {
 }
 
 /// Sets colour `i` (COLORREF; None = back to the style's own) and tells the other WinRust windows to repaint.
+/// The colour is one `UserOverrides` field; `colors.txt` follows as a mirror an older program reads.
 pub fn try_set_custom_color(i: usize, c: Option<u32>) -> io::Result<()> {
-    let mut cur = read_colors();
-    cur[i] = c.unwrap_or(u32::MAX);
-    save_colors(cur)
+    let cur = effective_colors();
+    let next = with_color(Some(cur), i, c);
+    super::try_update_overrides(|o| o.custom_colors = next)?;
+    windows_looks::clear();
+    let _ = mirror_colors(next.unwrap_or([u32::MAX; 8]));
+    COLORS.store(next.unwrap_or([u32::MAX; 8]));
+    broadcast();
+    Ok(())
 }
 
 pub fn set_custom_color(i: usize, c: Option<u32>) {
@@ -171,15 +188,25 @@ pub fn reset_custom() {
     let _ = try_reset_custom();
 }
 
+/// Stores the colours as the one `UserOverrides` field, with `colors.txt` written after it for the
+/// programs that still read the mirror.
 pub(super) fn save_colors(c: [u32; 8]) -> io::Result<()> {
+    let next = c.iter().any(|&v| v != u32::MAX).then_some(c);
+    super::try_update_overrides(|o| o.custom_colors = next)?;
+    windows_looks::clear();
+    let _ = mirror_colors(c);
+    COLORS.store(c);
+    broadcast();
+    Ok(())
+}
+
+/// The `colors.txt` mirror: written, never read back as truth.
+fn mirror_colors(c: [u32; 8]) -> io::Result<()> {
     let text = colors_text(&c, "\n");
     let f = data_file("colors.txt").ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "ProgramData"))?;
     if !text.is_empty() || f.exists() {
         write_file("colors.txt", &text)?;
     }
-    windows_looks::clear();
-    COLORS.store(c);
-    broadcast();
     Ok(())
 }
 
@@ -235,6 +262,18 @@ pub(super) fn invalidate_colors() {
 mod tests {
     use super::super::ALL;
     use super::*;
+
+    #[test]
+    fn setting_a_colour_keeps_the_other_slots_and_clears_the_field_when_none_is_left() {
+        let first = with_color(None, 0, Some(rgb(1, 2, 3))).unwrap();
+        assert_eq!(first, [rgb(1, 2, 3), u32::MAX, u32::MAX, u32::MAX, u32::MAX, u32::MAX, u32::MAX, u32::MAX]);
+        let second = with_color(Some(first), 4, Some(rgb(250, 128, 0))).unwrap();
+        assert_eq!((second[0], second[4]), (rgb(1, 2, 3), rgb(250, 128, 0)));
+        let back = with_color(Some(second), 0, None).unwrap();
+        assert_eq!(back[0], u32::MAX);
+        assert_eq!(with_color(Some(back), 4, None), None); // nothing left: the field goes back to the preset
+        assert_eq!(with_color(None, 9, Some(rgb(1, 2, 3))), None); // no such slot
+    }
 
     #[test]
     fn only_a_picked_accent_is_too_dark_for_dark_text() {
