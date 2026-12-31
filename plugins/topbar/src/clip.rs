@@ -2,7 +2,7 @@
 //! (Pen, Box, Arrow, Blur, conditional Undo), resizable floating Pin preview, external Edit, Save, Upload, and Copy.
 //! Switched to Video (or opened so by Win+Shift+R) the selection is recorded instead: `rec.rs` takes over from there.
 //! Runs on its own thread and message loop so a busy bar cannot stall it.
-mod ocr_ui; mod ocr_view; mod text;
+mod ocr_input; mod ocr_ui; mod ocr_view; mod text;
 mod text_tool;
 pub(crate) mod toolbar;
 mod ui;

@@ -18,9 +18,8 @@ pub(crate) fn names(ru: &'static str, en: &'static str) -> Vec<&'static str> {
     let mut names = vec![ru, en];
     let mut lang = Lang::En;
     loop {
-        if let Some(name) = tables::text(lang, en) {
-            if !names.contains(&name) { names.push(name); }
-        }
+        if let Some(name) = tables::text(lang, en)
+            && !names.contains(&name) { names.push(name); }
         lang = lang.next();
         if lang == Lang::En { break; }
     }

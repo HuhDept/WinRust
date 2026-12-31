@@ -144,9 +144,8 @@ pub(crate) fn pane_rows(rows: &[NavItem], height: i32, scroll: i32) -> impl Iter
         if let Some((_, pos)) = dock.filter(|&(first, _)| i == first) { y = pos; }
         let top = y;
         y += nav_h(it);
-        if let Some((first, pos)) = dock {
-            if (i < first && y > pos) || (i > first && top >= height - sc(8)) { return None; }
-        }
+        if let Some((first, pos)) = dock
+            && ((i < first && y > pos) || (i > first && top >= height - sc(8))) { return None; }
         (y > 0 && top < height).then_some((i, it, top))
     })
 }

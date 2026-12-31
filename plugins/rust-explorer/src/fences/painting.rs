@@ -39,14 +39,13 @@ pub(crate) unsafe fn paint(h: HWND, i: usize) {
         tab.left = tab.right + sc(TAB_GAP);
     }
     // while a sheet is dragged over a fence, an accent caret marks the gap where it will be inserted
-    if let Some(SheetDrop::Fence { fence, slot }) = drag.and_then(|d| d.target) {
-        if fence == i {
+    if let Some(SheetDrop::Fence { fence, slot }) = drag.and_then(|d| d.target)
+        && fence == i {
             let mw = sc(2).max(2);
             let x = tab_marker_x(slot);
             let marker = RECT { left: x - mw / 2, top: sc(4), right: x - mw / 2 + mw, bottom: title_h - sc(4) };
             surf.fill_round(marker, desk_icons::argb(255, c.accent), mw);
         }
-    }
     let line = RECT { left: 0, top: title_h - sc(1), right: wd, bottom: title_h };
     surf.fill_round(line, a_of(c.line), 0);
 
@@ -186,8 +185,8 @@ pub(crate) unsafe fn paint(h: HWND, i: usize) {
             // through GdipCreateBitmapFromHICON) dropped most of a shell-provided RGBA icon's pixels; Notepad--'s
             // blue document icon became only its thin outline. This is the same cached bitmap the desktop paints.
             let gp = desk_icons::ensure_cached(idx, ipx);
-            if !gp.is_null() {
-                if let Some(sc_) = Scratch::new(ipx, ipx) {
+            if !gp.is_null()
+                && let Some(sc_) = Scratch::new(ipx, ipx) {
                     draw_cached_icon_gp(sc_.dc, gp, ipx);
                     let px = sc_.pixels();
                     drop(sc_);
@@ -200,7 +199,6 @@ pub(crate) unsafe fn paint(h: HWND, i: usize) {
                     }
                     surf.over(&px, ipx, ipx, ix, iy);
                 }
-            }
         }
         let label = crate::shown_name(name, true, is_dir[k]);
         if big {

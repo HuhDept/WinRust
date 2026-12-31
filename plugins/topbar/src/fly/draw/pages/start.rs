@@ -178,11 +178,10 @@ pub(in crate::fly::draw) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32
         }
     }
 
-    if let Some((target, crate::start_pins::DropAction::StackOn(_), target_rc)) = drop_preview {
-        if active_drag.is_some_and(|d| d.src != PinDragSrc::Top(target)) {
+    if let Some((target, crate::start_pins::DropAction::StackOn(_), target_rc)) = drop_preview
+        && active_drag.is_some_and(|d| d.src != PinDragSrc::Top(target)) {
             draw_stack_on_outline(dc, target_rc);
         }
-    }
 
     RestoreDC(dc, saved);
     draw_start_letter_rail(dc, cw, &layout, sy, vp_top, vp_bot, card, f_txt, f_semi, f_small, over);
@@ -339,13 +338,11 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(25));
             }
             let timed_out = status.is_none();
-            if timed_out {
-                if let Err(err) = child.kill() {
-                    if child.try_wait().unwrap().is_none() {
+            if timed_out
+                && let Err(err) = child.kill()
+                    && child.try_wait().unwrap().is_none() {
                         panic!("failed to terminate timed-out child test: {err}");
                     }
-                }
-            }
             let status = status.unwrap_or_else(|| child.wait().unwrap());
             let stdout = String::from_utf8_lossy(&out_reader.join().unwrap()).into_owned();
             let stderr = String::from_utf8_lossy(&err_reader.join().unwrap()).into_owned();

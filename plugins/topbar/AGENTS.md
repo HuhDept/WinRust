@@ -16,8 +16,8 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `apps/` | programs, shortcuts, package ids and their icons. |
 | `bar/` | core main-bar state (`state.rs`), window procedure (`proc.rs`), timers (`timer.rs`), input (`input.rs`), wheel (`wheel.rs`), and click dispatch (`click.rs`, `click/search.rs`). |
 | `buttons/` | the window list, the buttons, their order, layout and hit testing. |
-| `clip.rs` + `clip/` | Win+Shift+S: interactive snip overlay (`actions.rs`, `capture.rs`, `draw.rs`, `input.rs`, `paint_view.rs`, `text_tool.rs`, `wnd.rs`), Region/Window/Full, inline annotations (Pen/Box/Ellipse/Arrow/Text/Blur/Redact), Pin, Edit, Save, OCR, Copy. Win+Shift+R opens it on Video: the selection is recorded by `rec.rs`. `topbar --clip [video]` opens it without a bar. |
-| `clip/ui.rs` | Pure layout, hit-testing, and geometry for the snip overlay (host-tested). |
+| `clip.rs` + `clip/` | Win+Shift+S: interactive snip overlay (`actions.rs`, `capture.rs`, `draw.rs`, `input.rs`, `ocr_input.rs`, `ocr_view.rs`, `paint_view.rs`, `text.rs`, `text_tool.rs`, `wnd.rs`), Region/Window/Full, inline annotations (Pen/Box/Ellipse/Arrow/Text/Blur/Redact), Pin, Edit, Save, interactive OCR selection/copy, Copy. Win+Shift+R opens it on Video: the selection is recorded by `rec.rs`. `topbar --clip [video]` opens it without a bar. |
+| `clip/ui.rs`, `clip/ocr_ui.rs` | Pure layout, hit-testing, OCR word selection/join, and geometry for the snip overlay (host-tested). |
 | `clock.rs` | clock texts, their settings, and the Discord badge. |
 | `days.rs` | Days off, moved working days and day names of the calendar flyout, from the user's `%APPDATA%\topbar-days.txt` (format: `docs/calendar-days.md`) |
 | `dim/` | optional idle taskbar dimming (`mod.rs`, `state.rs`): smoothstep fade after mouse leaves, reveal on hover/keys/flyouts/menus, paused under fullscreen |

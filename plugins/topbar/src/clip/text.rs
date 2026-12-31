@@ -61,7 +61,6 @@ struct Pending {
 
 /// How the last OCR went; `notice` says it above the taskbar.
 enum Done {
-    #[allow(dead_code)] // used by legacy direct-copy start()
     Copied,
     Empty,
     Unavailable,
@@ -157,6 +156,19 @@ pub(crate) fn start(bar: HWND, w: i32, h: i32, bgra: Vec<u8>) {
     });
 }
 
+fn post_done(bar: HWND, done: Done) {
+    if let Ok(mut d) = DONE.lock() {
+        *d = Some(done);
+    }
+    let _ = unsafe { PostMessageW(bar, crate::SNIP, 5, 0) };
+}
+
+/// Posts a `SNIP` 5 notice after copying text from the interactive OCR overlay.
+pub(crate) fn post_copied(bar: HWND, ok: bool) {
+    let done = if ok { Done::Copied } else { Done::Failed(tr!("topbar.could_not_copy_the_text").to_string()) };
+    post_done(bar, done);
+}
+
 /// Reports an overlay OCR status (empty, unavailable, or failed) through the bar's `SNIP` 5 notice.
 pub(crate) fn report(bar: HWND, outcome: OcrOutcome) {
     let done = match outcome {
@@ -165,10 +177,7 @@ pub(crate) fn report(bar: HWND, outcome: OcrOutcome) {
         OcrOutcome::Failed(e) => Done::Failed(e),
         OcrOutcome::Lines(_) => return,
     };
-    if let Ok(mut d) = DONE.lock() {
-        *d = Some(done);
-    }
-    let _ = unsafe { PostMessageW(bar, crate::SNIP, 5, 0) };
+    post_done(bar, done);
 }
 
 /// The OCR thread is done: the bar says above the taskbar how it went (the text is already on the clipboard).

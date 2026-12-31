@@ -50,9 +50,9 @@ impl App {
             }
         }
         // type-ahead: a letter typed over the list narrows the search, as in the Windows Task Manager (#563)
-        if mods & (MOD_CONTROL | MOD_ALT | MOD_WIN) == 0 && self.ui.borrow().page_has_search() {
-            if let Some(ch) = typeahead::key_char(vk, unsafe { GetKeyState(VK_SHIFT) } < 0).or_else(|| typeahead::layout_char(vk)) {
-                if let Some(text) = typeahead::typed(&self.search.text(), ch) {
+        if mods & (MOD_CONTROL | MOD_ALT | MOD_WIN) == 0 && self.ui.borrow().page_has_search()
+            && let Some(ch) = typeahead::key_char(vk, unsafe { GetKeyState(VK_SHIFT) } < 0).or_else(|| typeahead::layout_char(vk))
+                && let Some(text) = typeahead::typed(&self.search.text(), ch) {
                     self.open_search();
                     self.search.set_text(&text);
                     let end = text.encode_utf16().count() as u32;
@@ -60,8 +60,6 @@ impl App {
                     self.on_search_changed();
                     return;
                 }
-            }
-        }
         if page == Page::Boost { return self.speed_key(vk as i32, held); }
         if page == Page::Settings && self.form_key(vk as i32, held) { return; }
         if matches!(page, Page::Performance | Page::Insights | Page::Settings) {
@@ -175,11 +173,10 @@ impl App {
         } else {
             ui.hold = None;
         }
-        if let Some(k) = ui.sel.clone() {
-            if !rows.iter().any(|r| r.key == k) {
+        if let Some(k) = ui.sel.clone()
+            && !rows.iter().any(|r| r.key == k) {
                 ui.sel = None;
             }
-        }
         ui.rows = rows;
     }
 

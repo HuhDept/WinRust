@@ -139,12 +139,12 @@ fn lines_from_text(lines: Vec<text::OcrLine>) -> Vec<ocr_ui::OcrLine> {
 }
 
 pub(super) fn apply_outcome(slot: &mut Option<OcrState>, outcome: text::OcrOutcome) -> Option<text::OcrOutcome> {
-    if !slot.as_ref().is_some_and(|o| o.loading) {
+    if !slot.as_ref().is_some_and(OcrState::is_loading) {
         return None;
     }
     match outcome {
         text::OcrOutcome::Lines(lines) => {
-            *slot = Some(OcrState { loading: false, lines: lines_from_text(lines), ..Default::default() });
+            *slot = Some(OcrState::ready(lines_from_text(lines)));
             None
         }
         other => {
@@ -168,17 +168,17 @@ mod tests {
         assert!(apply_outcome(&mut closed, sample.clone()).is_none());
         assert!(closed.is_none());
 
-        let mut state = Some(OcrState { loading: true, ..Default::default() });
+        let mut state = Some(OcrState::loading());
         assert!(apply_outcome(&mut state, sample).is_none());
         let ocr = state.as_ref().expect("OCR state active");
-        assert!(!ocr.loading);
+        assert!(!ocr.is_loading());
         assert_eq!(ocr.lines[0].words[0].text, "Hello");
         assert_eq!(ocr.lines[0].words[0].rect, Rect { left: 1, top: 2, right: 12, bottom: 11 });
 
         assert!(apply_outcome(&mut state, text::OcrOutcome::Empty).is_none());
         assert!(state.is_some());
 
-        let mut failing = Some(OcrState { loading: true, ..Default::default() });
+        let mut failing = Some(OcrState::loading());
         assert_eq!(apply_outcome(&mut failing, text::OcrOutcome::Empty), Some(text::OcrOutcome::Empty));
         assert!(failing.is_none());
     }
