@@ -247,6 +247,7 @@ pub(super) fn insertion_mark(list: HWND, pointer: (i32, i32)) -> Option<(usize, 
     if !p.enabled { return None; }
     let names = names();
     let grid = Grid::of(list);
+    let pointer = grid.turn(pointer);
     p.pins_in_px(spacing(list));
     let queue = queue_from_layout(list, &names, &grid, &p.pins);
     if queue.len() < 2 { return None; }
@@ -268,7 +269,7 @@ pub(super) fn insertion_mark(list: HWND, pointer: (i32, i32)) -> Option<(usize, 
         let (Some(&a), Some(&b)) = (cells.get(queue[i - 1].as_str()), cells.get(queue[i].as_str())) else { continue; };
         if let Some((dy, line)) = gap_line(&grid, a, b, pointer).filter(|&(dy, _)| best.is_none_or(|(d, ..)| dy < d)) { best = Some((dy, i, line)); }
     }
-    best.map(|(_, boundary, line)| (boundary, line))
+    best.map(|(_, boundary, [l, t, r, b])| { let left = grid.turn_span(l, r - l); (boundary, [left, t, left + r - l, b]) })
 }
 
 /// Insert the chosen set (sorted among itself) at boundary, shifting the suffix; the queue becomes an ordinary sequence.

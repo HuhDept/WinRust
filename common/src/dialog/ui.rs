@@ -137,21 +137,25 @@ unsafe extern "system" fn dlg_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
             WM_PAINT => {
                 let mut ps: PAINTSTRUCT = zeroed();
                 let dc = BeginPaint(h, &mut ps);
+                crate::backbuf::keep_pictures(dc);
                 if let Some(lo) = &st.lo {
-                    paint_dialog_surface(dc, st.spec, lo, st.colors, st.dpi, false, 0, 0, st.backdrop.map(|b| b.0));
+                    crate::backbuf::through_dib(dc, lo.width, lo.height, |dc| paint_dialog_surface(dc, st.spec, lo, st.colors, st.dpi, false, 0, 0, st.backdrop.map(|b| b.0)));
                 }
                 EndPaint(h, &ps);
             }
             WM_DRAWITEM if lp != 0 => {
                 let d = &*(lp as *const DrawItemStruct);
                 let Some(btn) = st.spec.buttons.iter().find(|b| b.id as u32 == d.ctl_id) else { return 1 };
-                let mut g = null_mut::<GpGraphics>();
-                GdipCreateFromHDC(d.hdc, &mut g);
-                GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
+                crate::backbuf::keep_pictures(d.hdc);
                 let r = RectPx { l: d.rc_item.left, t: d.rc_item.top, r: d.rc_item.right, b: d.rc_item.bottom };
                 let bcrop = st.backdrop.zip(st.lo.as_ref().and_then(|lo| lo.buttons.iter().find(|(id, _)| *id == btn.id))).map(|(b, (_, br))| (b.0, br.l, br.t));
-                paint_button(d.hdc, g, btn, r, st.colors, st.dpi, d.item_state & ODS_FOCUS != 0, st.hover == btn.id, d.item_state & ODS_SELECTED != 0, bcrop);
-                GdipDeleteGraphics(g);
+                crate::backbuf::through_dib(d.hdc, r.r, r.b, |dc| {
+                    let mut g = null_mut::<GpGraphics>();
+                    GdipCreateFromHDC(dc, &mut g);
+                    GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
+                    paint_button(dc, g, btn, r, st.colors, st.dpi, d.item_state & ODS_FOCUS != 0, st.hover == btn.id, d.item_state & ODS_SELECTED != 0, bcrop);
+                    GdipDeleteGraphics(g);
+                });
             }
             WM_CLOSE => { EndDialog(h, BTN_CANCEL as isize); }
             WM_COMMAND if wp >> 16 == 0 => {
@@ -198,7 +202,7 @@ pub fn ask_with_theme(owner: HWND, spec: &DialogSpec, theme: Option<DialogTheme>
         let colors = theme.map_or_else(current_colors, colors_from_theme);
         let mut st = State { spec, colors, dpi, work, owner: live_owner, themed: theme.is_some(), lo: None, backdrop: None, hover: 0, prev_btn: None };
         let style = WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
-        let ex = if modal_owner.is_null() { WS_EX_TOPMOST } else { 0 };
+        let ex = if modal_owner.is_null() { WS_EX_TOPMOST } else { 0 } | crate::lang().window_layout();
         let tpl = [style, ex, 0, 0, 0, 0];
         let id = DialogBoxIndirectParamW(GetModuleHandleW(null()), tpl.as_ptr().cast(), modal_owner, Some(dlg_proc), (&raw mut st) as isize) as i32;
         if let Some(b) = st.backdrop.take() { free_backdrop(b); }

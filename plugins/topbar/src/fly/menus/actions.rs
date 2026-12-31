@@ -89,9 +89,9 @@ unsafe fn app_menu_path_inner(hw: HWND, path: &str, app_idx: Option<usize>, x: i
         }
     }
     let mut pt = POINT { x, y };
-    ClientToScreen(hw, &mut pt);
+    windows_sys::Win32::Graphics::Gdi::MapWindowPoints(hw, std::ptr::null_mut(), &mut pt, 1);
     i18n::style::menus();
-    let cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hw, null());
+    let cmd = TrackPopupMenu(m, winrust_common::popup_layout() | TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hw, null());
     DestroyMenu(m);
     match cmd {
         1 => {
@@ -154,7 +154,7 @@ pub(in crate::fly) unsafe fn output_menu_returning(back: Option<Kind>) {
     let devices = audio::devices(false);
     if devices.is_empty() {
         let msg = tr!("topbar.no_audio_outputs_available");
-        MessageBoxW(FH.get(), wide(msg).as_ptr(), wide(output_title()).as_ptr(), MB_OK | MB_ICONINFORMATION);
+        MessageBoxW(FH.get(), wide(msg).as_ptr(), wide(output_title()).as_ptr(), winrust_common::message_flags() | MB_OK | MB_ICONINFORMATION);
         return;
     }
     let bar = if back.is_some() { second_bar() } else { None };
@@ -168,7 +168,7 @@ pub(in crate::fly) unsafe fn output_menu_returning(back: Option<Kind>) {
         let current = audio::default_device(false).and_then(|d| audio::dev_id(&d));
         if current.as_ref() != Some(&dev.id) && !audio::set_default(&dev.id) {
             let msg = tr!("topbar.could_not_switch_audio_output");
-            MessageBoxW(null_mut(), wide(msg).as_ptr(), wide(output_title()).as_ptr(), MB_OK | MB_ICONWARNING);
+            MessageBoxW(null_mut(), wide(msg).as_ptr(), wide(output_title()).as_ptr(), winrust_common::message_flags() | MB_OK | MB_ICONWARNING);
         }
         match back {
             Some(Kind::Quick) => toggle_on(Kind::Quick, bar),

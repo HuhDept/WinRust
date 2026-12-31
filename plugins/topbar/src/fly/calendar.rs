@@ -109,7 +109,7 @@ pub(super) fn day_heading(picked: (i32, i32, i32), day: Option<&crate::days::Day
     let month = month_title(picked.0, picked.1);
     let date = match winrust_common::lang!() {
         winrust_common::Lang::Ja | winrust_common::Lang::Zh | winrust_common::Lang::ZhTw => format!("{month}{}日", picked.2),
-        winrust_common::Lang::Pl => format!("{}.{:02}.{}", picked.2, picked.1, picked.0), _ => format!("{} {month}", picked.2),
+        winrust_common::Lang::Pl => format!("{}.{:02}.{}", picked.2, picked.1, picked.0), winrust_common::Lang::He => format!("{} ב{month}", picked.2), _ => format!("{} {month}", picked.2),
     };
     let Some(day) = day else {
         return format!("{} · {date}", tr!("topbar.reminders"));
@@ -235,7 +235,7 @@ fn note_start(first: usize, total: usize, steps: i32) -> usize {
 /// The wheel message has screen coordinates. Only the reminders and the card viewport consume it.
 pub(super) unsafe fn wheel_notes(hw: HWND, mut pt: POINT, delta: i16) {
     let cm = cal_metrics();
-    if rem_rows::wheel(hw, pt, delta) || !cm.show_notifs || ScreenToClient(hw, &mut pt) == 0 || pt.x < 0 || pt.x >= sc(CAL_W)
+    if rem_rows::wheel(hw, pt, delta) || !cm.show_notifs || crate::rtl::screen_point_to_client(hw, &mut pt) == 0 || pt.x < 0 || pt.x >= sc(CAL_W)
         || pt.y < sc(cm.note_y + 40) || pt.y >= sc(cm.note_y + cm.note_h - 8) {
         return;
     }
@@ -303,7 +303,7 @@ pub(super) fn calendar_hit(x: i32, y: i32) -> Option<(RECT, Act)> {
 
 pub(super) unsafe fn hover_calendar(hw: HWND) {
     let mut pt = POINT::default();
-    if GetCursorPos(&mut pt) != 0 && ScreenToClient(hw, &mut pt) != 0 {
+    if GetCursorPos(&mut pt) != 0 && crate::rtl::screen_point_to_client(hw, &mut pt) != 0 {
         let item = calendar_hit(pt.x, pt.y).map(|hit| hit.1);
         if OVER.replace(item) != item {
             InvalidateRect(hw, null(), 0);

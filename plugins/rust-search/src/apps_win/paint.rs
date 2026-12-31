@@ -3,6 +3,7 @@ use super::*;
 pub(super) unsafe fn paint(h: HWND) {
     let mut ps: PAINTSTRUCT = zeroed();
     let dc0 = BeginPaint(h, &mut ps);
+    winrust_common::backbuf::keep_pictures(dc0);
     let mut rc: RECT = zeroed();
     GetClientRect(h, &mut rc);
     let dc = FRAME.with(|f| f.get(dc0, rc.right, rc.bottom));
@@ -91,7 +92,7 @@ fn draw_text(dc: HDC, s: &str, x: i32, y: i32, fg: Rgb, size: i32, weight: i32, 
         SetTextColor(dc, rgb(fg));
         SetBkMode(dc, 1);
         let mut r = RECT { left: x, top: y, right: x + 600, bottom: y + 40 };
-        DrawTextW(dc, wide(s).as_ptr(), -1, &mut r, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+        DrawTextW(dc, wide(s).as_ptr(), -1, &mut r, DT_LEFT | DT_SINGLELINE | DT_VCENTER | winrust_common::reading_order(dc, s));
         SelectObject(dc, of);
     }
 }
@@ -104,7 +105,7 @@ unsafe fn title_glyph(dc: HDC, s: &str, x: i32, sc: f32) {
     SetTextColor(dc, rgb(HEAD_TEXT));
     SetBkMode(dc, 1);
     let mut r = RECT { left: p(x), top: 0, right: p(x + 46), bottom: p(TITLE_H) };
-    DrawTextW(dc, wide(s).as_ptr(), -1, &mut r, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
+    DrawTextW(dc, wide(s).as_ptr(), -1, &mut r, DT_CENTER | DT_SINGLELINE | DT_VCENTER | winrust_common::reading_order(dc, s));
     SelectObject(dc, of);
     DeleteObject(f);
 }

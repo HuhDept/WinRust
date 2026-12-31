@@ -70,7 +70,7 @@ unsafe fn n_text(dc: HDC, text: &str, b: Box4, s: f32, size: f32, wt: i32, color
     SetTextColor(dc, color);
     SetBkMode(dc, TRANSPARENT as i32);
     let mut r = RECT { left: spx(s, b[0]), top: spx(s, b[1]), right: spx(s, b[2]), bottom: spx(s, b[3]) };
-    DrawTextW(dc, wide(text).as_ptr(), -1, &mut r, flags | DT_NOPREFIX);
+    DrawTextW(dc, wide(text).as_ptr(), -1, &mut r, flags | DT_NOPREFIX | winrust_common::reading_order(dc, text));
     SelectObject(dc, of);
     DeleteObject(f);
 }
@@ -78,6 +78,7 @@ unsafe fn n_text(dc: HDC, text: &str, b: Box4, s: f32, size: f32, wt: i32, color
 unsafe fn paint(hwnd: HWND) {
     let mut ps: PAINTSTRUCT = zeroed();
     let dc = BeginPaint(hwnd, &mut ps);
+    winrust_common::backbuf::keep_pictures(dc);
     let mut rc = RECT::default();
     GetClientRect(hwnd, &mut rc);
     let (cw, ch) = (rc.right, rc.bottom);
@@ -86,7 +87,7 @@ unsafe fn paint(hwnd: HWND) {
         return;
     }
     let mem = CreateCompatibleDC(dc);
-    let bmp = CreateCompatibleBitmap(dc, cw, ch);
+    let bmp = winrust_common::backbuf::bitmap(dc, cw, ch);
     let old = SelectObject(mem, bmp);
     let mut g = null_mut::<GpGraphics>();
     GdipCreateFromHDC(mem, &mut g);
@@ -185,7 +186,8 @@ pub(super) fn show_custom_popup(notice: &i18n::install::UpdateNotice) {
         let (w, h) = (spx(s, NW), spx(s, NH));
         let mut wa = RECT::default();
         SystemParametersInfoW(SPI_GETWORKAREA, 0, (&mut wa as *mut RECT).cast(), 0);
-        let x = wa.right - w - spx(s, 14.0);
+        // the corner notifications use: the left one in a right-to-left language
+        let x = if winrust_common::lang().is_rtl() { wa.left + spx(s, 14.0) } else { wa.right - w - spx(s, 14.0) };
         let mut y = wa.bottom - h - spx(s, 14.0);
         // Keep the popup clear of a bottom-docked bar/taskbar (e.g. floating topbar) if it sits inside the work area.
         let tray = FindWindowW(wide("Shell_TrayWnd").as_ptr(), null());
@@ -195,7 +197,7 @@ pub(super) fn show_custom_popup(notice: &i18n::install::UpdateNotice) {
                 y = tr.top - h - spx(s, 12.0);
             }
         }
-        let ex = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+        let ex = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | winrust_common::lang().window_layout();
         let hwnd = CreateWindowExW(ex, cls.as_ptr(), wide("WinRust Update").as_ptr(), WS_POPUP | WS_VISIBLE, x, y, w, h, null_mut(), null_mut(), hi, null());
         let corner: i32 = 2; // DWMWCP_ROUND on Win11 (harmlessly ignored on Win10)
         DwmSetWindowAttribute(hwnd, 33, (&corner as *const i32).cast(), 4);

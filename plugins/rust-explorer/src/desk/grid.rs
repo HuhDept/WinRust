@@ -43,7 +43,11 @@ impl Area {
 
 /// The icon grid: the monitors' areas, the primary one first, and the cells that lie wholly on one, in the order new
 /// icons take them. A cell is its top left corner in px from `o`, the origin(); `icon_w` is the width of the list's icons.
-pub(super) struct Grid { pub(super) o: (i32, i32), icon_w: i32, areas: Vec<Area>, pub(super) cells: Vec<(i32, i32)> }
+///
+/// In a right-to-left language the first column is at the right, as on Windows' own desktop. The cells are then counted from
+/// the right edge of the primary monitor's area, `mirror` px wide: everything here and the saved positions stay the same,
+/// and only what comes from the screen or goes to it is turned round (`cell_icon`, `icon_cell`, `turn`).
+pub(super) struct Grid { pub(super) o: (i32, i32), icon_w: i32, mirror: Option<i32>, areas: Vec<Area>, pub(super) cells: Vec<(i32, i32)> }
 
 /// Coordinates in the layout file are pixels. Only a single primary grid has an unambiguous
 /// origin for turning those pixels back into columns and rows across a live display switch.
@@ -95,15 +99,21 @@ impl Grid {
                 cells.extend(within(a.t, a.b, a.oy, a.cy).map(|y| (x, y)));
             }
         }
-        Grid { o, icon_w, areas, cells }
+        Grid { o, icon_w, mirror: None, areas, cells }
     }
+    /// The same grid counted from the right of an area `width` px wide; its areas are given that way round already.
+    pub(super) fn mirrored(self, width: i32) -> Grid { Grid { mirror: Some(width), ..self } }
+    /// A point on the screen as one of the grid, and back (relative to `o`).
+    pub(super) fn turn(&self, (x, y): (i32, i32)) -> (i32, i32) { (self.mirror.map_or(x, |w| w - 1 - x), y) }
+    /// The left edge on the screen of something `w` px wide that starts at `x` in the grid, and back.
+    pub(super) fn turn_span(&self, x: i32, w: i32) -> i32 { self.mirror.map_or(x, |all| all - x - w) }
     /// The area at a position, or the nearest one.
     pub(super) fn area(&self, p: (i32, i32)) -> &Area { self.areas.iter().min_by_key(|a| a.distance(p)).expect("the primary monitor") }
     /// Where the list has to put an icon for it to be in the middle of a cell (cell_inset), and the way back.
-    pub(super) fn cell_icon(&self, (x, y): (i32, i32)) -> (i32, i32) { (x + cell_inset(self.area((x, y)).cx, self.icon_w), y) }
-    pub(super) fn icon_cell(&self, (x, y): (i32, i32)) -> (i32, i32) { (x - cell_inset(self.icon_area((x, y)).cx, self.icon_w), y) }
+    pub(super) fn cell_icon(&self, (x, y): (i32, i32)) -> (i32, i32) { (self.turn_span(x + cell_inset(self.area((x, y)).cx, self.icon_w), self.icon_w), y) }
+    pub(super) fn icon_cell(&self, (x, y): (i32, i32)) -> (i32, i32) { (self.turn_span(x, self.icon_w) - cell_inset(self.icon_area((x, y)).cx, self.icon_w), y) }
     /// The monitor an icon is on, by the middle of the list's icon.
-    pub(super) fn icon_area(&self, (x, y): (i32, i32)) -> &Area { self.area((x + self.icon_w / 2, y)) }
+    pub(super) fn icon_area(&self, (x, y): (i32, i32)) -> &Area { self.area((self.turn_span(x, self.icon_w) + self.icon_w / 2, y)) }
     /// Nearest cell to a position; None if it is on no monitor (one was unplugged or got smaller).
     pub(super) fn cell(&self, p: (i32, i32)) -> Option<(i32, i32)> {
         let a = self.area(p);
@@ -153,9 +163,10 @@ impl Grid {
     /// Assign target cells in selection order. This one function drives both the live drag preview and the final drop,
     /// so the painted positions and the committed positions cannot diverge.
     pub(super) fn placed_targets(&self, cells: &[(i32, i32)], from: (i32, i32), at: (i32, i32), taken: &mut HashSet<(i32, i32)>) -> Vec<(i32, i32)> {
-        let pointer = (cells.len() == 1).then_some((at.0 - self.o.0, at.1 - self.o.1));
+        let pointer = (cells.len() == 1).then(|| self.turn((at.0 - self.o.0, at.1 - self.o.1)));
+        let dx = if self.mirror.is_some() { from.0 - at.0 } else { at.0 - from.0 };
         cells.iter().map(|&cell| {
-            let (area, want) = self.moved(cell, (at.0 - from.0, at.1 - from.1), pointer);
+            let (area, want) = self.moved(cell, (dx, at.1 - from.1), pointer);
             let c = Some(want).filter(|c| area.distance(*c) == 0 && self.cells.contains(c) && !taken.contains(c))
                 .unwrap_or_else(|| self.free(taken, Some((area, want))));
             taken.insert(c);
@@ -205,6 +216,26 @@ mod tests {
     /// Monitors at the window's scale with cells of any size: one cell size for all, as on main.
     fn single(cx: i32, cy: i32, areas: &[(i32, i32, i32, i32)]) -> Grid {
         Grid::new((0, 0), 48, areas.iter().map(|&a| Area::new(a, (cx, cy), 1.0, 8)).collect())
+    }
+
+    #[test]
+    fn a_mirrored_grid_fills_the_columns_from_the_right() {
+        let g = same_scale(&[(0, 0, 450, 270)]).mirrored(450);
+        let taken: HashSet<_> = g.cells[..3].iter().copied().collect();
+        assert_eq!(g.cell_icon(g.cells[0]), (450 - 100 + 26, 0), "the first icon is in the corner at the top right");
+        assert_eq!(g.cell_icon(g.free(&taken, None)), (450 - 200 + 26, 0), "the next column is to its left");
+        for &c in &g.cells { assert_eq!(g.icon_cell(g.cell_icon(c)), c); }
+        // an icon follows the pointer: from the first column 100 px to the left is the second one
+        assert_eq!(g.placed_targets(&[(0, 0)], (400, 40), (300, 40), &mut HashSet::new()), [(100, 0)]);
+    }
+
+    #[test]
+    fn a_monitor_beside_a_mirrored_primary_keeps_its_side() {
+        // the primary is 450 px wide; on the screen the other one is at its left, from -600 to 0: counted from the right, 450 to 1050
+        let g = same_scale(&[(0, 0, 450, 270), (450, 0, 1050, 270)]).mirrored(450);
+        let first = g.cells.iter().copied().find(|c| c.0 >= 450).unwrap();
+        let x = g.cell_icon(first).0;
+        assert!((-150..0).contains(&x), "its first column is at its right edge, not at {x}");
     }
 
     #[test]

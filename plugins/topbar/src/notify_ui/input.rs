@@ -72,6 +72,8 @@ pub(super) fn hit_test_card(
         return None;
     }
     let content_rect = content_rect_for_frame(frame.shape, anchor, target);
+    // a right-to-left card is drawn mirrored: the buttons are looked up on its other side
+    let sx = if winrust_common::lang().is_rtl() { content_rect[0] + content_rect[2] - 1 - sx } else { sx };
     let btn = card_button_rects(content_rect, btn_x, btn_widths, scale)
         .into_iter()
         .find(|(r, _)| sx >= r[0] && sx < r[2] && sy >= r[1] && sy < r[3])

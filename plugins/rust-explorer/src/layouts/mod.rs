@@ -136,7 +136,7 @@ impl Menu {
             Err(e) => report(h, e),
             Ok(()) if id == SAVE => unsafe {
                 MessageBoxW(h, w(tr!("rust_explorer.icon_layout_saved")).as_ptr(),
-                    w("WinRust Explorer").as_ptr(), MB_OK | MB_ICONINFORMATION);
+                    w("WinRust Explorer").as_ptr(), winrust_common::message_flags() | MB_OK | MB_ICONINFORMATION);
             },
             Ok(()) => {
                 desk::remember_grid(list);

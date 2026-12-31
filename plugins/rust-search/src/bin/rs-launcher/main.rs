@@ -154,10 +154,10 @@ fn main() {
             lpszClassName: cls.as_ptr(),
         });
         if !FindWindowW(cls.as_ptr(), null()).is_null() { return; } // already running
-        let main = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, cls.as_ptr(), wide(launcher_title()).as_ptr(), WS_POPUP, 0, 0, 10, 10, null_mut(), null_mut(), hi, null());
+        let main = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | winrust_common::lang().window_layout(), cls.as_ptr(), wide(launcher_title()).as_ptr(), WS_POPUP, 0, 0, 10, 10, null_mut(), null_mut(), hi, null());
         if main.is_null() {
             let msg = wide(&winrust_common::trf!("rust_search.cannot_create_window_error", GetLastError()));
-            MessageBoxW(null_mut(), msg.as_ptr(), wide(launcher_title()).as_ptr(), MB_ICONERROR);
+            MessageBoxW(null_mut(), msg.as_ptr(), wide(launcher_title()).as_ptr(), winrust_common::message_flags() | MB_ICONERROR);
             return;
         }
 

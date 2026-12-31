@@ -53,7 +53,12 @@ pub(crate) unsafe fn paint_item(mem: HDC, ink: &mut Ink, a: &App, t: &Theme, r: 
         // the program's icon on the left, as in Windows' list
         let sz = p(24);
         let ic = unsafe { program_icon(src, sz) };
-        unsafe { DrawIconEx(mem, inner.left, (inner.top + inner.bottom - sz) / 2, ic, sz, sz, 0, null_mut(), DI_NORMAL); }
+        let y = (inner.top + inner.bottom - sz) / 2;
+        unsafe {
+            crate::draw::rtl::upright(mem, ink, RECT { left: inner.left, top: y, right: inner.left + sz, bottom: y + sz }, |_, at| {
+                DrawIconEx(mem, at.left, at.top, ic, sz, sz, 0, null_mut(), DI_NORMAL);
+            });
+        }
         inner.left += sz + p(12);
     }
     let bt = if let Cmd::BtDevice(id) = cmd { Some(id.as_str()) } else { None };

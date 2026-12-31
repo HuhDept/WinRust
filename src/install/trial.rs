@@ -57,7 +57,7 @@ fn wait_for_end(text: &str, minutes: u64) {
     });
     let ask = |body: &str, buttons| {
         let shown = Instant::now();
-        let answer = unsafe { MessageBoxW(null_mut(), wide(body).as_ptr(), wide(title()).as_ptr(), buttons | MB_TOPMOST | MB_SETFOREGROUND) };
+        let answer = unsafe { MessageBoxW(null_mut(), wide(body).as_ptr(), wide(title()).as_ptr(), winrust_common::message_flags() | buttons | MB_TOPMOST | MB_SETFOREGROUND) };
         // for #943: what closed the box, and was the bar still there
         log(&format!("trial: box closed after {} s, answer {answer}, topbar running: {}", shown.elapsed().as_secs(), !winrust_common::proc::pids("topbar.exe").is_empty()));
         answer

@@ -106,6 +106,11 @@ pub(crate) fn action_bar_layout(sel: Rect, bounds: Rect, top_bar: Rect, scale: f
         *item = (act, r);
         x = r.right + gap;
     }
+    if winrust_common::lang().is_rtl() {
+        for (_, r) in &mut items {
+            *r = r.mirrored_in(bar);
+        }
+    }
     OcrBarLayout { bar, items }
 }
 

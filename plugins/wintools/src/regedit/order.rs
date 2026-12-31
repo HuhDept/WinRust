@@ -88,7 +88,7 @@ mod tests {
                 let mut it: LVITEMW = unsafe { std::mem::zeroed() };
                 (it.pszText, it.cchTextMax) = (b.as_mut_ptr(), 64);
                 send(list_h(), LVM_GETITEMTEXTW, i, &mut it as *mut _ as isize);
-                assert_eq!(from_w(&b), if name.is_empty() { "(по умолчанию)" } else { name }, "{by:?} row {i}");
+                assert_eq!(from_w(&b).replace('\u{200e}', ""), if name.is_empty() { "(по умолчанию)" } else { name }, "{by:?} row {i}");
                 select(list_h(), i);
                 // what they all do
                 let taken = selected(list_h()).and_then(|i| SHOWN.with_borrow(|v| v.get(i).cloned())).unwrap();

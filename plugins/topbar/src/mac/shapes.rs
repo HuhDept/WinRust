@@ -28,17 +28,14 @@ pub(crate) unsafe fn fill_round(dc: HDC, x: f32, y: f32, w: f32, h: f32, rad: f3
     if a <= 0.004 || w <= 0.0 || h <= 0.0 || liquid::fill(dc, x, y, w, h, rad, c, a) {
         return;
     }
-    let g = canvas(dc);
-    if g.is_null() {
-        return;
-    }
+    let Some(canvas) = canvas(dc) else { return };
+    let g = canvas.raw();
     let path = round_path(x, y, w, h, rad);
     let mut br: *mut GpSolidFill = null_mut();
     GdipCreateSolidFill(argb(c, a), &mut br);
     GdipFillPath(g, br as *mut GpBrush, path);
     GdipDeleteBrush(br as *mut GpBrush);
     GdipDeletePath(path);
-    GdipDeleteGraphics(g);
 }
 
 /// A soft rounded wash over the glass (hover, the app in front, the open panel's item) of strength `a`: a veil of
@@ -66,10 +63,8 @@ pub(super) unsafe fn start_mark(dc: HDC, cx: f32, cy: f32, s: f32, c: u32, a: f3
 
 /// Task View: a window with another behind it, in outline.
 pub(super) unsafe fn windows_mark(dc: HDC, cx: f32, cy: f32, s: f32, c: u32, a: f32) {
-    let g = canvas(dc);
-    if g.is_null() {
-        return;
-    }
+    let Some(canvas) = canvas(dc) else { return };
+    let g = canvas.raw();
     let mut pen: *mut GpPen = null_mut();
     let t = (s * 0.1).max(1.0);
     GdipCreatePen1(argb(c, a), t, UnitPixel, &mut pen);
@@ -87,15 +82,12 @@ pub(super) unsafe fn windows_mark(dc: HDC, cx: f32, cy: f32, s: f32, c: u32, a: 
     windows_sys::Win32::Graphics::GdiPlus::GdipDrawPath(g, pen, front);
     GdipDeletePath(front);
     GdipDeletePen(pen);
-    GdipDeleteGraphics(g);
 }
 
 /// A magnifier, drawn (the icon font is sized by the icon setting, a drawn one stays crisp at any size).
 pub(super) unsafe fn magnifier(dc: HDC, cx: f32, cy: f32, s: f32, c: u32, a: f32) {
-    let g = canvas(dc);
-    if g.is_null() {
-        return;
-    }
+    let Some(canvas) = canvas(dc) else { return };
+    let g = canvas.raw();
     let mut pen: *mut GpPen = null_mut();
     GdipCreatePen1(argb(c, a), (s * 0.13).max(1.0), UnitPixel, &mut pen);
     let d = s * 0.68;
@@ -103,7 +95,6 @@ pub(super) unsafe fn magnifier(dc: HDC, cx: f32, cy: f32, s: f32, c: u32, a: f32
     windows_sys::Win32::Graphics::GdiPlus::GdipDrawEllipse(g, pen, x, y, d, d);
     GdipDrawLine(g, pen, x + d * 0.86, y + d * 0.86, x + s, y + s);
     GdipDeletePen(pen);
-    GdipDeleteGraphics(g);
 }
 
 /// An upright hairline (a divider).

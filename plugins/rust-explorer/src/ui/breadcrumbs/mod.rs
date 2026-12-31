@@ -256,7 +256,7 @@ pub(crate) unsafe fn paint_breadcrumbs(
             }
             SelectObject(dc, f_small);
             let is_hot = chev_key.is_some_and(|ck| hot == ck);
-            text(dc, "\u{E76C}", cr, if is_hot { pal().text } else { mix(pal().dim, pill(), 0.3) }, DT_CENTER);
+            text(dc, winrust_common::pointing(dc, "\u{E76C}"), cr, if is_hot { pal().text } else { mix(pal().dim, pill(), 0.3) }, DT_CENTER);
             x = cr.right;
         }
     }

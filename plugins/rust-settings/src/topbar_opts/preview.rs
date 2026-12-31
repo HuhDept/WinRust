@@ -112,7 +112,9 @@ pub(crate) unsafe fn paint(dc: HDC, ink: &mut Ink, r: RECT, kind: u8, t: &Theme,
         glass::with_canvas(dc, |g| {
             glass::fill_rounded_on(g, box_r, bg, 0.85, rd(18));
         });
-        ink.body(11.5, frame_tag(), RECT { left: box_r.left + p(14), top: box_r.top + p(6), right: box_r.left + p(140), bottom: box_r.top + p(24) }, t.dim, DT_LEFT);
+        // the caption of the preview reads from the window's side; the preview itself is not mirrored
+        let (left, side) = if winrust_common::lang().is_rtl() { (box_r.right - p(140), DT_RIGHT) } else { (box_r.left + p(14), DT_LEFT) };
+        ink.body(11.5, frame_tag(), RECT { left, top: box_r.top + p(6), right: left + p(126), bottom: box_r.top + p(24) }, t.dim, side);
         match kind {
             0 => paint_clock(dc, ink, box_r, t, &p, &rd),
             1 => paint_island(dc, ink, box_r, t, &p, &rd),

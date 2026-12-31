@@ -85,7 +85,7 @@ fn main() {
             let mode = format!("{drive}:");
             if has("--elevated") {
                 let msg = tr!("wiztree.admin_required");
-                MessageBoxW(null_mut(), wide(msg).as_ptr(), wide("WinRust Disk").as_ptr(), MB_ICONWARNING);
+                MessageBoxW(null_mut(), wide(msg).as_ptr(), wide("WinRust Disk").as_ptr(), winrust_common::message_flags() | MB_ICONWARNING);
                 return;
             }
             if elevation() != 3 && !has("--via-shell") && explorer_is_shell() {
@@ -105,7 +105,7 @@ fn main() {
         let wc = WNDCLASSW { style: 0, lpfnWndProc: Some(proc), cbClsExtra: 0, cbWndExtra: 0, hInstance: inst, hIcon: LoadIconW(inst, 1 as _), hCursor: LoadCursorW(null_mut(), IDC_ARROW), hbrBackground: null_mut(), lpszMenuName: null(), lpszClassName: class.as_ptr() };
         RegisterClassW(&wc);
         let p = winrust_common::place::centered(1280, 800);
-        let hwnd = CreateWindowExW(0, class.as_ptr(), wide("WinRust Disk").as_ptr(), WS_OVERLAPPEDWINDOW, p.x, p.y, p.w, p.h, null_mut(), null_mut(), inst, null());
+        let hwnd = CreateWindowExW(winrust_common::lang().window_layout(), class.as_ptr(), wide("WinRust Disk").as_ptr(), WS_OVERLAPPEDWINDOW, p.x, p.y, p.w, p.h, null_mut(), null_mut(), inst, null());
         winrust_common::shortcuts::allow_broadcast(hwnd); // runs elevated, the settings program does not
         winrust_common::icons::apply(hwnd, 1);
         title_bar(hwnd);

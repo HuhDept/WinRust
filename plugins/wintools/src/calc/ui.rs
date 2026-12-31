@@ -163,15 +163,18 @@ pub(super) fn layout(h: HWND) {
     let columns = if mode == Mode::Standard { 4 } else { 7 };
     let area = cx - history - 2 * gap;
     let (kw, kh) = (area / columns, (cy - top - gap) / 7);
+    // a keypad keeps its order in every language: the mirrored window gets the columns counted the other way
+    let rtl = winrust_common::lang().is_rtl();
+    let column = |i: i32, of: i32| if rtl { of - 1 - i } else { i };
     for i in 0..4 {
-        place(item(KEY0 + BASE.len() + i as usize), gap + i * (area / 4), top, area / 4 - gap, kh - gap);
+        place(item(KEY0 + BASE.len() + i as usize), gap + column(i, 4) * (area / 4), top, area / 4 - gap, kh - gap);
     }
     let left = if columns == 4 { 0 } else { 3 };
     for i in 0..24 {
-        place(item(KEY0 + i as usize), gap + (left + i % 4) * kw, top + (i / 4 + 1) * kh, kw - gap, kh - gap);
+        place(item(KEY0 + i as usize), gap + (left + column(i % 4, 4)) * kw, top + (i / 4 + 1) * kh, kw - gap, kh - gap);
     }
     for i in 0..12 {
-        place(item(EXTRA0 + i as usize), gap + (i % 3) * kw, top + (i / 3 + 1) * kh, kw - gap, kh - gap);
+        place(item(EXTRA0 + i as usize), gap + column(i % 3, 3) * kw, top + (i / 3 + 1) * kh, kw - gap, kh - gap);
     }
     place(item(ANGLE), gap, top + 5 * kh, 3 * kw - gap, kh - gap);
     place(item(HISTORY), cx - history, top, history - gap, cy - top - gap);

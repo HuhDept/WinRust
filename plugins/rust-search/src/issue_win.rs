@@ -52,7 +52,7 @@ pub unsafe fn open(main: HWND) {
     } else { sc };
     let (w, h) = (((IW as f32 * sc) as i32).min(wa.right - wa.left), ((IH as f32 * sc) as i32).min(wa.bottom - wa.top));
     let title = wide(tr!("rust_search.report_an_issue_2"));
-    let hw = CreateWindowExW(WS_EX_APPWINDOW, cls.as_ptr(), title.as_ptr(), WS_POPUP | WS_MINIMIZEBOX | WS_SYSMENU,
+    let hw = CreateWindowExW(WS_EX_APPWINDOW | winrust_common::lang().window_layout(), cls.as_ptr(), title.as_ptr(), WS_POPUP | WS_MINIMIZEBOX | WS_SYSMENU,
         wa.left + (wa.right - wa.left - w) / 2, wa.top + (wa.bottom - wa.top - h) / 2, w, h,
         null_mut(), null_mut(), GetModuleHandleW(null()), null());
     if hw.is_null() { return; }
@@ -147,6 +147,7 @@ fn get_edit(hw: HWND) -> String {
 unsafe fn paint(h: HWND) {
     let mut ps: PAINTSTRUCT = zeroed();
     let dc0 = BeginPaint(h, &mut ps);
+    winrust_common::backbuf::keep_pictures(dc0);
     let mut rc: RECT = zeroed();
     GetClientRect(h, &mut rc);
     let dc = FRAME.with(|f| f.get(dc0, rc.right, rc.bottom));
@@ -192,7 +193,7 @@ unsafe fn draw_text(dc: HDC, s: &str, x: i32, y: i32, fg: Rgb, size: i32, weight
     SetTextColor(dc, rgb(fg));
     SetBkMode(dc, 1); // TRANSPARENT
     let mut r = RECT { left: x, top: y, right: x + (400.0 * sc) as i32, bottom: y + (20.0 * sc) as i32 };
-    DrawTextW(dc, wide(s).as_ptr(), -1, &mut r, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
+    DrawTextW(dc, wide(s).as_ptr(), -1, &mut r, DT_LEFT | DT_SINGLELINE | DT_VCENTER | winrust_common::reading_order(dc, s));
     SelectObject(dc, of);
     DeleteObject(f);
 }

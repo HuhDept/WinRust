@@ -167,7 +167,7 @@ pub(super) unsafe fn menu(h: HWND) {
     GetCursorPos(&mut p);
     SetForegroundWindow(h);
     crate::i18n::style::menus();
-    let id = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, p.x, p.y, 0, h, null()) as usize;
+    let id = TrackPopupMenu(menu, winrust_common::popup_layout() | TPM_RETURNCMD | TPM_RIGHTBUTTON, p.x, p.y, 0, h, null()) as usize;
     DestroyMenu(menu);
     command(h, id);
 }

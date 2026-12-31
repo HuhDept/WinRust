@@ -86,13 +86,11 @@ unsafe fn stroke_poly(g: *mut windows_sys::Win32::Graphics::GdiPlus::GpGraphics,
 /// Crisp 38x38 vector card icon on a 24x24 grid + concentric vector status badge and corner hint.
 pub(super) unsafe fn draw_card_art(dc: HDC, r: RECT, idx: usize, badge: Badge, is_ext: bool, dpi: i32, bg: u32, icon_color: u32, hint_color: u32) {
     use windows_sys::Win32::Graphics::GdiPlus::*;
-    let mut g = null_mut();
     unsafe {
         use winrust_common::style::atmos;
         let at = atmos::current();
-        if GdipCreateFromHDC(dc, &mut g) != Ok || g.is_null() {
-            return;
-        }
+        let Some(canvas) = winrust_common::style::Gdip::on(dc) else { return };
+        let g = canvas.raw();
         GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
         GdipSetPixelOffsetMode(g, PixelOffsetModeHalf);
 
@@ -229,10 +227,12 @@ pub(super) unsafe fn draw_card_art(dc: HDC, r: RECT, idx: usize, badge: Badge, i
                 fill_disc(g, cx, cy, badge_r, at.map_or(rgb(46, 176, 67), |p| p.good));
                 let wpen = make_round_pen(at.map_or(rgb(255, 255, 255), |p| p.pal.bg), 1.85 * s);
                 if !wpen.is_null() {
+                    // drawn backwards for a mirrored window, whose reflection turns it round again: a tick stays a tick
+                    let x = if winrust_common::lang().is_rtl() { -s } else { s };
                     stroke_poly(g, wpen, &[
-                        (cx - 3.1 * s, cy + 0.1 * s),
-                        (cx - 0.8 * s, cy + 2.4 * s),
-                        (cx + 3.3 * s, cy - 2.1 * s),
+                        (cx - 3.1 * x, cy + 0.1 * s),
+                        (cx - 0.8 * x, cy + 2.4 * s),
+                        (cx + 3.3 * x, cy - 2.1 * s),
                     ], false);
                     GdipDeletePen(wpen);
                 }
@@ -279,7 +279,7 @@ pub(super) unsafe fn draw_card_art(dc: HDC, r: RECT, idx: usize, badge: Badge, i
             GdipDeletePen(hpen);
         }
 
-        GdipDeleteGraphics(g);
+        drop(canvas);
     }
 }
 

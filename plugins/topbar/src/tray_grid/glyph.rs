@@ -171,13 +171,13 @@ unsafe fn draw_tinted_mask(dc: HDC, mask: &GlyphMask, dst: RECT, color: u32) -> 
     if GdipCreateBitmapFromScan0(mask.w, mask.h, mask.w * 4, 0x0026_200A, pixels.as_mut_ptr().cast(), &mut bitmap) != 0 {
         return false;
     }
-    let mut graphics = null_mut();
     let mut ok = false;
-    if GdipCreateFromHDC(dc, &mut graphics) == 0 && !graphics.is_null() {
+    if let Some(canvas) = winrust_common::style::Gdip::on(dc) {
+        canvas.upright((dst.left + dst.right) as f32 / 2.0);
+        let graphics = canvas.raw();
         GdipSetInterpolationMode(graphics, InterpolationModeHighQualityBicubic);
         GdipSetPixelOffsetMode(graphics, PixelOffsetModeHighQuality);
         ok = GdipDrawImageRectI(graphics, bitmap.cast(), dst.left, dst.top, dw, dh) == 0;
-        GdipDeleteGraphics(graphics);
     }
     GdipDisposeImage(bitmap.cast());
     ok

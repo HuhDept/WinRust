@@ -75,7 +75,7 @@ pub(super) unsafe fn pointer_target(hw: HWND) -> (bool, Option<Act>) {
     if GetCursorPos(&mut pt) == 0 || WindowFromPoint(pt) != hw {
         return (false, None);
     }
-    if ScreenToClient(hw, &mut pt) == 0 {
+    if crate::rtl::screen_point_to_client(hw, &mut pt) == 0 {
         return (false, None);
     }
     (true, act_at(Kind::Start, pt.x, pt.y).map(|(_, act)| act))

@@ -206,6 +206,7 @@ pub(super) unsafe fn place_at_bar(k: Kind, bar_hwnd: HWND, bar: RECT, top: bool)
     let start_left = crate::mac_dock() || i18n::style::align_left();
     let start_y = if k == Kind::Start && edge.is_vert() { crate::second::start_y(bar_hwnd) } else { None };
     let (x, y) = crate::second::panel_pos(k == Kind::Start, mon, br, w, h, start_left, start_y, sc(8), edge);
+    let x = crate::rtl::panel_x(x, w, mon.map_or((bar.left, bar.right), |m| (m[0], m[2])));
     FIN.set((x, y));
     FIN_TOP.set(top);
     settle(k, x, y, w, h);

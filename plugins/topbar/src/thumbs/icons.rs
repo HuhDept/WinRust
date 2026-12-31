@@ -156,7 +156,7 @@ unsafe fn register_card(host: HWND, w: HWND, r: &RECT) -> Option<Thumbnail> {
     };
     let p = DWM_THUMBNAIL_PROPERTIES {
         dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_SOURCECLIENTAREAONLY,
-        rcDestination: destination,
+        rcDestination: crate::rtl::thumbnail_rect(host, destination),
         rcSource: zeroed(),
         opacity: 255,
         fVisible: 1,

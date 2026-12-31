@@ -8,7 +8,10 @@ pub(super) unsafe fn paint_bar(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32) {
         let p = |v: i32| v * a.dpi / 96;
         let rd = |v: i32| if t.square { 0 } else { p(v) };
         let body = a.fonts[0];
-        let (r, e) = bar(cw, ch, a.dpi);
+        let (logical, e) = bar(cw, ch, a.dpi);
+        let rtl = winrust_common::lang().is_rtl();
+        let physical = |r| if rtl { super::rtl::reflect(r, cw) } else { r };
+        let r = physical(logical);
         let rad = rd(14) * 2;
         if a.pending > 0 {
             shape(mem, r, winrust_common::style::pal().accent, rad);
@@ -17,8 +20,8 @@ pub(super) unsafe fn paint_bar(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32) {
         } else if let Some(pr) = &a.prompt {
             shape(mem, r, t.sep, rad);
             shape(mem, inset(r, 1), t.card, rad);
-            shape(mem, inset(e, -p(2)), t.accent, rd(8) * 2);
-            shape(mem, e, t.bg, rd(6) * 2);
+            shape(mem, inset(physical(e), -p(2)), t.accent, rd(8) * 2);
+            shape(mem, physical(e), t.bg, rd(6) * 2);
             let ask = match pr {
                 Prompt::HotName => tr!("rust_settings.hotspot_network_name_up_to_32_bytes").into(),
                 Prompt::HotPass => tr!("rust_settings.new_hotspot_password_8_63_ascii_characte").into(),
@@ -33,7 +36,7 @@ pub(super) unsafe fn paint_bar(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32) {
                 Prompt::Key(n, true) => trf!("rust_settings.password_for_empty_open", n.ssid),
                 Prompt::Key(n, false) => trf!("rust_settings.password_for", n.ssid),
             };
-            let mut label = RECT { left: r.left + p(18), right: e.left - p(14), ..r };
+            let mut label = physical(RECT { left: logical.left + p(18), right: e.left - p(14), ..logical });
             if matches!(pr, Prompt::Ipv4(_)) || matches!((pr, &a.msg), (Prompt::Dns(_), Some(_))) {
                 use winrust_common::dwrite::{draw_text, measure_text};
                 label.top += p(4);
@@ -72,6 +75,8 @@ pub(super) unsafe fn paint_pick(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32) 
         let p = |v: i32| v * a.dpi / 96;
         let rd = |v: i32| if t.square { 0 } else { p(v) };
         if let (Some((pr, n, down)), Some(pk)) = (pick_geom(a, cw, ch), a.pick.as_ref()) {
+            let rtl = winrust_common::lang().is_rtl();
+            let pr = if rtl { super::rtl::reflect(pr, cw) } else { pr };
             let k = if winrust_common::motion::enabled() {
                 let k = (pk.t0.elapsed().as_secs_f32() / 0.18).min(1.0);
                 k * k * (3.0 - 2.0 * k)
@@ -115,6 +120,7 @@ pub(super) unsafe fn paint_pick(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32) 
                 shape(mem, RECT { left: r.right - p(6), top: a0, right: r.right - p(3), bottom: a1 }, mix(t.card, t.dim, 0.6 * k), rd(3) * 2);
             }
             RestoreDC(mem, saved);
+            if rtl { ink.reflect(r.left + r.right); }
             ink.flush(mem, r, a);
         }
     }

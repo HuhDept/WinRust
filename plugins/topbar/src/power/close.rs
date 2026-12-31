@@ -159,8 +159,7 @@ pub(crate) fn close_bar() {
     // when the user confirms a menu selection with a repeated Enter key.
     let prompt = tr!("topbar.close_the_winrust_bar_and_restore_the_wi");
     let answer = unsafe {
-        MessageBoxW(bar as HWND, wide(prompt).as_ptr(), wide("WinRust").as_ptr(),
-            MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_SETFOREGROUND)
+        MessageBoxW(bar as HWND, wide(prompt).as_ptr(), wide("WinRust").as_ptr(), winrust_common::message_flags() | MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_SETFOREGROUND)
     };
     if answer != IDYES || crate::fly::PREVIEW.load(Relaxed) {
         CLOSING.store(false, std::sync::atomic::Ordering::Release);

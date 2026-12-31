@@ -53,7 +53,7 @@ pub(crate) fn warn_key_taken() {
     let key = winrust_common::shortcuts::get(winrust_common::shortcuts::Action::SearchOpen).display();
     std::thread::spawn(move || {
         let text = winrust_common::trf!("rust_search.shortcut_is_already_in_use", key);
-        unsafe { MessageBoxW(null_mut(), wide(&text).as_ptr(), wide(launcher_title()).as_ptr(), MB_ICONERROR) };
+        unsafe { MessageBoxW(null_mut(), wide(&text).as_ptr(), wide(launcher_title()).as_ptr(), winrust_common::message_flags() | MB_ICONERROR) };
     });
 }
 

@@ -166,7 +166,7 @@ fn text(dc: HDC, s: &str, mut r: RECT, colour: u32, font: HFONT) {
         let old = SelectObject(dc, font as _);
         SetBkMode(dc, TRANSPARENT as _);
         SetTextColor(dc, colour);
-        DrawTextW(dc, wide(s).as_ptr(), -1, &mut r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        DrawTextW(dc, wide(winrust_common::pointing(dc, s)).as_ptr(), -1, &mut r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | winrust_common::reading_order(dc, s));
         SelectObject(dc, old);
     }
 }
@@ -176,7 +176,7 @@ fn panel(dc: HDC, r: RECT, radius: i32, f: impl FnOnce(HDC)) {
     let (w, h) = (r.right - r.left, r.bottom - r.top);
     unsafe {
         let mem = CreateCompatibleDC(dc);
-        let bmp = CreateCompatibleBitmap(dc, w, h);
+        let bmp = winrust_common::backbuf::bitmap(dc, w, h);
         let old = SelectObject(mem, bmp as _);
         BitBlt(mem, 0, 0, w, h, dc, r.left, r.top, SRCCOPY); // stays in the round corners
         SetViewportOrgEx(mem, -r.left, -r.top, null_mut());

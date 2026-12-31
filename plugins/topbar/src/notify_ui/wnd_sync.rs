@@ -92,7 +92,11 @@ pub(super) fn sync_anims(h: &mut Host, anchor: &AnchorInput, now: Instant, reduc
     let heights: Vec<i32> = h.queue.visible.iter().map(|c| {
         h.measures.get(&c.uid).map_or_else(|| estimate_card_height(c, w, anchor.scale), |(_, m)| m.height)
     }).collect();
-    let layout = stack_rects(anchor, &heights, h.queue.overflow_count());
+    let mut layout = stack_rects(anchor, &heights, h.queue.overflow_count());
+    if winrust_common::lang().is_rtl() {
+        // the chip is drawn mirrored: "clear all" is at its left end
+        layout.chip_clear = layout.chip.zip(layout.chip_clear).map(|(c, r)| [c[0] + c[2] - r[2], r[1], c[0] + c[2] - r[0], r[3]]);
+    }
     let floating = anchor.mode == PresentMode::Floating;
     for (c, slot) in h.queue.visible.iter().zip(layout.cards.iter()) {
         match h.anims.get_mut(&c.uid) {

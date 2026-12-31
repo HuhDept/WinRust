@@ -43,7 +43,7 @@ unsafe fn register_one_thumb(host: HWND, w: HWND, area: RECT) -> Option<Thumbnai
     };
     let p = DWM_THUMBNAIL_PROPERTIES {
         dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_SOURCECLIENTAREAONLY,
-        rcDestination: destination,
+        rcDestination: crate::rtl::thumbnail_rect(host, destination),
         rcSource: zeroed(),
         opacity: 255,
         fVisible: 1,
@@ -121,6 +121,7 @@ pub(super) unsafe fn draw_dimmed_icon(dc: HDC, x: i32, y: i32, icon: HICON, size
 pub(super) unsafe fn paint_pv(host: HWND, p: &PvState) {
     let mut ps: PAINTSTRUCT = zeroed();
     let dc = BeginPaint(host, &mut ps);
+    winrust_common::backbuf::keep_pictures(dc);
     let mut r: RECT = zeroed();
     GetClientRect(host, &mut r);
     let Some(frame) = preview_material::Frame::new(host, dc, r, ps.rcPaint, opt(Opt::PreviewGlass) != 0) else {

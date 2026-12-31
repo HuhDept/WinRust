@@ -145,7 +145,7 @@ impl App {
         let menu = build_menu(items, &mut acts);
         let id = unsafe {
             SetForegroundWindow(hwnd);
-            TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, x, y, hwnd, null_mut())
+            TrackPopupMenuEx(menu, winrust_common::popup_layout() | TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_NONOTIFY, x, y, hwnd, null_mut())
         };
         unsafe { DestroyMenu(menu) };
         (id > 0).then(|| acts[id as usize - 1])

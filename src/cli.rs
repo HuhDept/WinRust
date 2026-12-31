@@ -269,7 +269,7 @@ pub(crate) fn cli(args: &[String]) -> i32 {
             let r = manual_check(|new| {
                 let old = current();
                 let prompt = trf!("installer.install_winrust_over_this_replaces_local", new = new, old = old);
-                unsafe { MessageBoxW(std::ptr::null_mut(), wide(&prompt).as_ptr(), wide("WinRust").as_ptr(), MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) == IDYES }
+                unsafe { MessageBoxW(std::ptr::null_mut(), wide(&prompt).as_ptr(), wide("WinRust").as_ptr(), winrust_common::message_flags() | MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) == IDYES }
             });
             let text = match &r {
                 Ok(m) if m.is_empty() => tr!("installer.up_to_date").to_string(),
@@ -277,7 +277,7 @@ pub(crate) fn cli(args: &[String]) -> i32 {
             };
             let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
             let icon = if r.is_ok() { MB_ICONINFORMATION } else { MB_ICONWARNING };
-            unsafe { MessageBoxW(std::ptr::null_mut(), wide(&text).as_ptr(), wide("WinRust").as_ptr(), icon) };
+            unsafe { MessageBoxW(std::ptr::null_mut(), wide(&text).as_ptr(), wide("WinRust").as_ptr(), winrust_common::message_flags() | icon) };
             r
         }
         ["autoupdate", "on"] => set_autoupdate(true),

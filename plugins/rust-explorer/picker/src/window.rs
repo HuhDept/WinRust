@@ -111,7 +111,8 @@ pub(crate) unsafe fn controls(h: HWND,v:&View, filters:&[(&str,&str)]) -> bool {
         c
     };
     let button = WS_TABSTOP | BS_OWNERDRAW as u32;
-    add(BACK,"BUTTON","←",button);
+    // back is at the start of the row, which a mirrored window puts on the right
+    add(BACK,"BUTTON",if winrust_common::lang().is_rtl() { "→" } else { "←" },button);
     add(UP,"BUTTON","↑",button);
     let edit = WS_TABSTOP|WS_BORDER|ES_AUTOHSCROLL as u32;
     let search=tr!("rust_explorer.search");

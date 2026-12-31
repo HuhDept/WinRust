@@ -44,7 +44,7 @@ unsafe fn gdi_text_mask(lf: &LOGFONTW, text: &str, max_w: i32, lines: u8, pad: i
         if u.is_empty() { continue; }
         let top = pad + i as i32 * line_h;
         let mut dr = RECT { left: pad, top, right: pad + max_w, bottom: top + line_h };
-        DrawTextW(hdc, u.as_ptr(), u.len() as i32, &mut dr, DT_CENTER | DT_SINGLELINE | DT_NOPREFIX);
+        DrawTextW(hdc, u.as_ptr(), u.len() as i32, &mut dr, DT_CENTER | DT_SINGLELINE | DT_NOPREFIX | winrust_common::reading_order(hdc, line));
     }
     // White on black. ClearType writes each sub-pixel's coverage into the R, G and B channels of
     // edge pixels; averaging them recovers the pixel's perceived coverage. Taking the largest

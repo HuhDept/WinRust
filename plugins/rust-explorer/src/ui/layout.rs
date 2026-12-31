@@ -158,7 +158,7 @@ pub unsafe fn remote_tab_drag(h: HWND, sx: i32, sy: i32) -> Option<usize> {
         return None;
     }
     let mut p = POINT { x: sx, y: sy };
-    ScreenToClient(chrome, &mut p);
+    windows_sys::Win32::Graphics::Gdi::MapWindowPoints(std::ptr::null_mut(), chrome, &mut p, 1);
     let mut cr: RECT = std::mem::zeroed();
     GetClientRect(chrome, &mut cr);
     let slot = if p.y >= 0 && p.y < sc(40) { tab_gap(&layout(cr.right, n).tabs, p.x) } else { n };
@@ -185,17 +185,23 @@ pub(crate) fn hit(l: &Layout, x: i32, y: i32) -> i32 {
     NONE
 }
 
+/// The screen point just under (`x`, `bottom`) of the chrome, also when the window is mirrored.
+unsafe fn below(chrome: HWND, x: i32, bottom: i32) -> POINT {
+    let mut at = POINT { x, y: bottom };
+    windows_sys::Win32::Graphics::Gdi::MapWindowPoints(chrome, std::ptr::null_mut(), &mut at, 1);
+    at.y += sc(2);
+    at
+}
+
 /// Screen point under the New button: where its drop-down opens.
 pub fn new_menu_anchor() -> Option<POINT> {
     let (chrome, n) = ST.with_borrow(|st| (st.tab, st.tabs.len()));
     if chrome.is_null() { return None; }
     unsafe {
-        let mut wr: RECT = std::mem::zeroed();
         let mut cr: RECT = std::mem::zeroed();
-        GetWindowRect(chrome, &mut wr);
         GetClientRect(chrome, &mut cr);
         let l = layout(cr.right, n);
-        (l.new.right > l.new.left).then(|| POINT { x: wr.left + l.new.left, y: wr.bottom + sc(2) })
+        (l.new.right > l.new.left).then(|| below(chrome, l.new.left, cr.bottom))
     }
 }
 
@@ -204,11 +210,10 @@ pub fn view_menu_anchor() -> Option<POINT> {
     let (chrome, n) = ST.with_borrow(|st| (st.tab, st.tabs.len()));
     if chrome.is_null() { return None; }
     unsafe {
-        let (mut wr, mut cr): (RECT, RECT) = (std::mem::zeroed(), std::mem::zeroed());
-        GetWindowRect(chrome, &mut wr);
+        let mut cr: RECT = std::mem::zeroed();
         GetClientRect(chrome, &mut cr);
         let v = layout(cr.right, n).view;
-        (v.right > v.left).then(|| POINT { x: wr.left + v.left, y: wr.bottom + sc(2) })
+        (v.right > v.left).then(|| below(chrome, v.left, cr.bottom))
     }
 }
 

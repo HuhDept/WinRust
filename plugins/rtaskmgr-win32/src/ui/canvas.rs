@@ -89,9 +89,10 @@ impl<'a> G<'a> {
             let old = SelectObject(self.dc, self.fonts.get(f) as HGDIOBJ);
             SetBkMode(self.dc, TRANSPARENT as i32);
             SetTextColor(self.dc, c.c());
-            if !self.line(r, &w, f, flags) {
+            // a mirrored picture takes the reading order of each line, which only DrawTextW works out
+            if winrust_common::lang().is_rtl() || !self.line(r, &w, f, flags) {
                 let mut rc = r.rc();
-                DrawTextW(self.dc, w.as_ptr(), w.len() as i32, &mut rc, flags | DT_NOPREFIX);
+                DrawTextW(self.dc, w.as_ptr(), w.len() as i32, &mut rc, flags | DT_NOPREFIX | winrust_common::reading_order(self.dc as _, s));
             }
             SelectObject(self.dc, old);
         }

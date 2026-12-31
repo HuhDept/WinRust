@@ -15,6 +15,7 @@ pub(super) unsafe fn paint(h: HWND) {
         return;
     }
     let dc = canvas.dc;
+    SetLayout(dc, winrust_common::backbuf::layout_for(wdc));
     winrust_common::dwrite::begin_text_frame(dc, cw, ch);
     SetBkMode(dc, TRANSPARENT as i32);
     let p = pal();

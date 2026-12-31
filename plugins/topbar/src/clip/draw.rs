@@ -94,6 +94,16 @@ pub(super) fn press_width_scale(anim: Option<(f32, f32, Instant)>) -> f32 {
     }
 }
 
+/// `a..b` counted from where a row starts: its left edge, or its right edge in a right-to-left language.
+pub(super) fn span(r: Rect, a: i32, b: i32) -> (i32, i32) {
+    if winrust_common::lang().is_rtl() { (r.right - b, r.right - a) } else { (r.left + a, r.left + b) }
+}
+
+/// The `DrawTextW` alignment of a label that follows its icon.
+pub(super) fn start_align() -> u32 {
+    if winrust_common::lang().is_rtl() { DT_RIGHT } else { DT_LEFT }
+}
+
 pub(super) unsafe fn draw_btn(dc: HDC, r: Rect, glyph: &str, label: &str, f_ico: HFONT, f_ui: HFONT, st: BtnStyle, scale: f32) {
     if let Some(c) = st.bg {
         draw_rrect(dc, r, c, None, (10.0 * scale).round() as i32);
@@ -118,16 +128,19 @@ pub(super) unsafe fn draw_btn(dc: HDC, r: Rect, glyph: &str, label: &str, f_ico:
         SelectObject(dc, f_ui);
         GetTextExtentPoint32W(dc, wl.as_ptr(), (wl.len().saturating_sub(1)) as i32, &mut ls);
         let content_w = gs.cx + gap + ls.cx;
-        let start_x = r.left + ((r.w() - content_w) / 2).max(pad);
+        let start = ((r.w() - content_w) / 2).max(pad);
 
         SelectObject(dc, f_ico);
-        let mut ir = RECT { left: start_x, top: r.top, right: start_x + gs.cx, bottom: r.bottom };
+        let (left, right) = span(r, start, start + gs.cx);
+        let mut ir = RECT { left, top: r.top, right, bottom: r.bottom };
         DrawTextW(dc, wg.as_ptr(), -1, &mut ir, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-        let right = (r.right - pad).max(ir.right + gap);
-        if right > ir.right + gap {
+        let from = start + gs.cx + gap;
+        let to = (r.w() - pad).max(from);
+        if to > from {
             SelectObject(dc, f_ui);
-            let mut lr = RECT { left: ir.right + gap, top: r.top, right, bottom: r.bottom };
-            DrawTextW(dc, wl.as_ptr(), -1, &mut lr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            let (left, right) = span(r, from, to);
+            let mut lr = RECT { left, top: r.top, right, bottom: r.bottom };
+            DrawTextW(dc, wl.as_ptr(), -1, &mut lr, start_align() | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | winrust_common::reading_order(dc, label));
         }
         SelectObject(dc, old);
     }
@@ -285,6 +298,7 @@ pub(super) fn current_sel_bar(s: &St) -> Option<SelBarLayout> {
     }
     let (bounds, top_bar) = sel_bounds(s, sel);
     let sb = ui::selection_layout(sel, bounds, top_bar, s.video, !s.strokes.is_empty(), s.scale, &s.toolbar);
+    let sb = if winrust_common::lang().is_rtl() { sb.mirrored() } else { sb };
     let dy = s.sel_bar_at.map_or(0, |at| {
         ui::anim_offset(at.elapsed().as_secs_f32() * 1000.0, SEL_ANIM_MS, (10.0 * s.scale).round() as i32 * if sb.above { 1 } else { -1 })
     });

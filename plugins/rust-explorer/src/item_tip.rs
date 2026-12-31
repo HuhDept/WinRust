@@ -33,6 +33,9 @@ fn size_label() -> &'static str { tr!("rust_explorer.size_3") }
 fn modified_label() -> &'static str { tr!("rust_explorer.date_modified_3") }
 fn location_label() -> &'static str { tr!("rust_explorer.location") }
 
+/// Keeps "1 KB" in that order after a right-to-left label.
+fn ltr_mark() -> &'static str { if winrust_common::lang().is_rtl() { "\u{200E}" } else { "" } }
+
 pub(crate) fn format_item_tip(
     title: &str,
     kind: &str,
@@ -43,7 +46,7 @@ pub(crate) fn format_item_tip(
     if title.is_empty() { return None; }
     let mut lines = Vec::with_capacity(4);
     if !kind.is_empty() { lines.push(format!("{}: {kind}", type_label())); }
-    if let Some(s) = size.filter(|s| !s.is_empty()) { lines.push(format!("{}: {s}", size_label())); }
+    if let Some(s) = size.filter(|s| !s.is_empty()) { lines.push(format!("{}: {}{s}", size_label(), ltr_mark())); }
     if !modified.is_empty() { lines.push(format!("{}: {modified}", modified_label())); }
     if let Some(loc) = location.filter(|l| !l.is_empty()) { lines.push(format!("{}: {loc}", location_label())); }
     Some(TipContent { title: title.to_string(), details: lines.join("\n") })
@@ -60,8 +63,8 @@ fn content_for_row(row: usize) -> Option<TipContent> {
             let mut lines = Vec::new();
             if !kind.is_empty() { lines.push(format!("{}: {kind}", type_label())); }
             if let Some((free, total)) = cap {
-                lines.push(format!("{}: {}", ui::free_label(), size_text(free)));
-                lines.push(format!("{}: {}", size_label(), size_text(total)));
+                lines.push(format!("{}: {}{}", ui::free_label(), ltr_mark(), size_text(free)));
+                lines.push(format!("{}: {}{}", size_label(), ltr_mark(), size_text(total)));
             }
             return Some(TipContent { title, details: lines.join("\n") });
         }
@@ -93,7 +96,7 @@ unsafe fn ensure_window(list: HWND) -> HWND {
     let wc = WNDCLASSW { lpfnWndProc: Some(tip_proc), hInstance: inst, lpszClassName: class.as_ptr(), ..std::mem::zeroed() };
     RegisterClassW(&wc);
     let tw = CreateWindowExW(
-        WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
+        WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | winrust_common::lang().window_layout(),
         class.as_ptr(), ptr::null(), WS_POPUP, 0, 0, 1, 1,
         GetAncestor(list, GA_ROOT), ptr::null_mut(), inst, ptr::null(),
     );
@@ -150,6 +153,7 @@ unsafe extern "system" fn tip_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
     if m != WM_PAINT { return DefWindowProcW(h, m, wp, lp); }
     let mut ps: PAINTSTRUCT = std::mem::zeroed();
     let dc = BeginPaint(h, &mut ps);
+    winrust_common::backbuf::keep_pictures(dc);
     let mut r: RECT = std::mem::zeroed();
     GetClientRect(h, &mut r);
     fill(dc, r, pal().line, sc(8));

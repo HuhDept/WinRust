@@ -89,7 +89,7 @@ unsafe extern "system" fn dialog(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> i
 
 unsafe fn run(prompt: &Prompt<'_>, callback: DLGPROC) -> i32 {
     // The empty DWORD-aligned template and prompt live until the modal call returns.
-    let template = [STYLE, WS_EX_TOPMOST, 0, 0, 0, 0];
+    let template = [STYLE, WS_EX_TOPMOST | winrust_common::lang().window_layout(), 0, 0, 0, 0];
     let answer = DialogBoxIndirectParamW(GetModuleHandleW(null()), template.as_ptr().cast(), null_mut(),
         callback, prompt as *const Prompt as isize) as i32;
     if !prompt.font.get().is_null() { DeleteObject(prompt.font.get()); }

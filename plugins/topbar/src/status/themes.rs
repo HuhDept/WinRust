@@ -185,13 +185,13 @@ unsafe fn render(dc: HDC, cx: i32, cy: i32, side: i32, color: u32, alpha: &[u8])
     let n = SIDE as i32;
     // PixelFormat32bppARGB. pixels remains alive until the GDI+ image is disposed.
     if GdipCreateBitmapFromScan0(n, n, n * 4, 0x0026_200A, pixels.as_mut_ptr().cast(), &mut bitmap) != 0 { return false; }
-    let mut graphics = null_mut();
     let mut drawn = false;
-    if GdipCreateFromHDC(dc, &mut graphics) == 0 {
+    if let Some(canvas) = winrust_common::style::Gdip::on(dc) {
+        canvas.upright(cx as f32);
+        let graphics = canvas.raw();
         GdipSetInterpolationMode(graphics, InterpolationModeHighQualityBicubic);
         GdipSetPixelOffsetMode(graphics, PixelOffsetModeHighQuality);
         drawn = GdipDrawImageRectI(graphics, bitmap.cast(), cx - side/2, cy - side/2, side, side) == 0;
-        GdipDeleteGraphics(graphics);
     }
     GdipDisposeImage(bitmap.cast());
     drawn

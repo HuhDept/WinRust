@@ -98,15 +98,13 @@ pub(crate) unsafe fn forget_icons() {
 }
 
 /// A GDI+ canvas over `dc`, smoothing on.
-pub(crate) unsafe fn canvas(dc: HDC) -> *mut GpGraphics {
-    let mut g: *mut GpGraphics = null_mut();
-    if GdipCreateFromHDC(dc, &mut g) != 0 {
-        return null_mut();
-    }
+pub(crate) unsafe fn canvas(dc: HDC) -> Option<winrust_common::style::Gdip> {
+    let canvas = winrust_common::style::Gdip::on(dc)?;
+    let g = canvas.raw();
     GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
     GdipSetInterpolationMode(g, InterpolationModeHighQualityBicubic);
     GdipSetPixelOffsetMode(g, PixelOffsetModeHighQuality);
-    g
+    Some(canvas)
 }
 
 /// Draws bitmap `b` at (x, y) `s` px wide, smoothly scaled; `dark` 0..1 dims it (pressed).
@@ -114,10 +112,9 @@ unsafe fn draw_bitmap(dc: HDC, b: *mut GpBitmap, x: f32, y: f32, s: f32, dark: f
     if b.is_null() {
         return false;
     }
-    let g = canvas(dc);
-    if g.is_null() {
-        return false;
-    }
+    let Some(canvas) = canvas(dc) else { return false };
+    canvas.upright(x + s / 2.0);
+    let g = canvas.raw();
     let (mut bw, mut bh) = (0u32, 0u32);
     windows_sys::Win32::Graphics::GdiPlus::GdipGetImageWidth(b as *mut GpImage, &mut bw);
     windows_sys::Win32::Graphics::GdiPlus::GdipGetImageHeight(b as *mut GpImage, &mut bh);
@@ -141,7 +138,6 @@ unsafe fn draw_bitmap(dc: HDC, b: *mut GpBitmap, x: f32, y: f32, s: f32, dark: f
     if !attrs.is_null() {
         GdipDisposeImageAttributes(attrs);
     }
-    GdipDeleteGraphics(g);
     true
 }
 

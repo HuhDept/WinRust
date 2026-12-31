@@ -100,7 +100,7 @@ pub(super) unsafe fn button_cx(hwnd: HWND, i: i32) -> Option<i32> {
     let is_v = edge_of(hwnd).is_vert();
     let axis = if is_v { r.bottom } else { r.right };
     let (s0, slen) = *slots_for(hwnd, axis, &list, right(hwnd).0.width()).get(slot)?;
-    Some(if is_v { b.top } else { b.left } + s0 + slen / 2)
+    Some(if is_v { b.top + s0 + slen / 2 } else { b.left + crate::rtl::on_screen_of(hwnd, s0 + slen / 2, b.right - b.left) })
 }
 
 /// Right click on this bar: the primary bar's menus, opened next to this bar at the click. What the click hit is looked
@@ -112,9 +112,10 @@ unsafe fn right_click(hwnd: HWND, x: i32, y: i32) {
         let h = hit(hwnd, x, y);
         let mut b: RECT = zeroed();
         GetWindowRect(hwnd, &mut b);
-        let fallback = if v { b.top + y } else { b.left + x };
+        let at = |x: i32| b.left + crate::rtl::on_screen_of(hwnd, x, b.right - b.left);
+        let fallback = if v { b.top + y } else { at(x) };
         let cx = match h {
-            CLOCK => if v { b.bottom - right(hwnd).0.clock_w / 2 } else { b.right - clock_w() / 2 },
+            CLOCK => if v { b.bottom - right(hwnd).0.clock_w / 2 } else { at(b.right - b.left - clock_w() / 2) },
             0.. => button_cx(hwnd, h).unwrap_or(fallback),
             _ => fallback,
         };
@@ -255,7 +256,8 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             }
             let mut r: RECT = zeroed();
             GetWindowRect(hwnd, &mut r);
-            let target = crate::bar::wheel::wheel_target(x, y, r, edge_of(hwnd).is_vert(), split);
+            let along = r.left + crate::rtl::on_screen_of(hwnd, x - r.left, r.right - r.left); // WM_MOUSEWHEEL comes with a place on the screen
+            let target = crate::bar::wheel::wheel_target(along, y, r, edge_of(hwnd).is_vert(), split);
             let key = if !wins.is_empty() {
                 h
             } else if target == crate::bar::wheel::WheelTarget::Brightness {

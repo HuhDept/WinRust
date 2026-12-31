@@ -58,10 +58,8 @@ pub unsafe fn finish(dc: HDC, r: RECT, c: u32, rad: i32) {
             }
         } else if rad > 0 && rad < w.min(h) && w >= 12 * px && h >= 12 * px && h <= 56 * px {
             // glass: a lighter upper half and a thin bright rim; large panels stay plain
-            let mut g: *mut GpGraphics = std::ptr::null_mut();
-            if GdipCreateFromHDC(dc, &mut g) != 0 || g.is_null() {
-                return;
-            }
+            let Some(canvas) = super::Gdip::on(dc) else { return };
+            let g = canvas.raw();
             let white = |a: u32| a << 24 | 0x00FF_FFFF;
             let e = (rad / 2).clamp(px, w / 3);
             let mut br: *mut GpSolidFill = std::ptr::null_mut();
@@ -72,7 +70,6 @@ pub unsafe fn finish(dc: HDC, r: RECT, c: u32, rad: i32) {
                 GdipFillRectangleI(g, br as *mut GpBrush, x, y, cw, ch);
             }
             GdipDeleteBrush(br as *mut GpBrush);
-            GdipDeleteGraphics(g);
         }
     }
 }

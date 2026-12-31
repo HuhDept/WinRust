@@ -225,7 +225,7 @@ unsafe fn open_restart_menu(x: i32, on_bar: bool) {
         let ok = Command::new("shutdown.exe").args(args).creation_flags(NO_WINDOW).status().is_ok_and(|s| s.success());
         if !ok {
             let t = tr!("topbar.windows_refused_this_restart_it_needs_ue");
-            MessageBoxW(BAR.load(Relaxed) as HWND, wide(t).as_ptr(), wide("WinRust").as_ptr(), MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND);
+            MessageBoxW(BAR.load(Relaxed) as HWND, wide(t).as_ptr(), wide("WinRust").as_ptr(), winrust_common::message_flags() | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND);
         }
     });
 }

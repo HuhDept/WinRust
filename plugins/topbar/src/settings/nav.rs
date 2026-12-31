@@ -187,6 +187,7 @@ pub(super) unsafe fn activate(h: HWND, i: usize, opt: Option<usize>) {
 }
 
 pub(super) unsafe fn key(h: HWND, vk: u16) {
+    let vk = winrust_common::visual_arrow(h, vk); // the sidebar is on the other side in a mirrored window
     let rs = page();
     let live: Vec<bool> = rs.iter().map(Row::live).collect();
     let n = sections().len();

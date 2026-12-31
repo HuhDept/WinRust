@@ -301,7 +301,7 @@ fn main() -> Result<(), String> {
     if show_open_window() {
         return Ok(());
     }
-    let options = Options { title: TITLE.into(), size, min_size: (700.0, 540.0), title_bar_follows_theme: true, icon: logo().map(|(width, height, rgba)| rust_glass::WindowIcon { width, height, rgba }), ..Default::default() };
+    let options = Options { title: TITLE.into(), size, min_size: (700.0, 540.0), title_bar_follows_theme: true, mirrored: winrust_common::lang().is_rtl(), icon: logo().map(|(width, height, rgba)| rust_glass::WindowIcon { width, height, rgba }), ..Default::default() };
     run(options, app)
 }
 

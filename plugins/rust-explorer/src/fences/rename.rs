@@ -18,6 +18,7 @@ pub(crate) unsafe fn open_tab_edit(h: HWND, i: usize) {
     // with the same height, rounded corners and an accent focus ring; its native EDIT still owns typing and the IME.
     let mut origin = POINT { x: left, y: sc(4) };
     ClientToScreen(h, &mut origin);
+    if winrust_common::lang().is_rtl() { origin.x -= wd; } // the tab goes on to the left from there
     let c = colors();
     let style = WS_POPUP | ES_AUTOHSCROLL as u32 | ES_CENTER as u32;
     let edit = CreateWindowExW(WS_EX_TOOLWINDOW, w("EDIT").as_ptr(), w(&name).as_ptr(), style,

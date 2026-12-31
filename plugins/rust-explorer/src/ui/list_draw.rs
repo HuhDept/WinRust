@@ -76,6 +76,7 @@ pub(crate) fn items_text(k: usize) -> String {
             PluralForm::Many => format!("{k} عنصرًا"),
             PluralForm::Zero | PluralForm::Other => format!("{k} عنصر"),
         },
+        Lang::He => if k == 1 { "פריט אחד".to_string() } else { format!("{k} פריטים") },
         Lang::En | Lang::Cs => format!("{k} item{}", if k == 1 { "" } else { "s" }),
     }
 }

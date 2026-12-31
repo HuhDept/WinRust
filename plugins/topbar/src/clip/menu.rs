@@ -89,7 +89,8 @@ impl ToolMenu {
                 let pill_h = (16.0 * s.scale).min(r.h() as f32 - 6.0).max(8.0);
                 let pill_w = (3.0 * s.scale).max(2.0);
                 let py = (r.top + r.bottom) as f32 * 0.5 - pill_h * 0.5;
-                let px_l = r.left as f32 + (3.0 * s.scale).max(2.0);
+                let inset = (3.0 * s.scale).max(2.0);
+                let px_l = if winrust_common::lang().is_rtl() { r.right as f32 - inset - pill_w } else { r.left as f32 + inset };
                 draw_rrect_f(dc, RectF { left: px_l, top: py, right: px_l + pill_w, bottom: py + pill_h }, p.accent, None, pill_w);
             } else if hover {
                 draw_rrect(dc, r, p.hover, None, row_rad);
@@ -97,11 +98,13 @@ impl ToolMenu {
             let (glyph, label) = sel_item_meta(SelAction::Tool(tool));
             SetTextColor(dc, p.text);
             let old = SelectObject(dc, s.f_ico);
-            let mut ir = RECT { left: r.left + ico_x, top: r.top, right: r.left + ico_x + ico_w, bottom: r.bottom };
+            let (left, right) = draw::span(r, ico_x, ico_x + ico_w);
+            let mut ir = RECT { left, top: r.top, right, bottom: r.bottom };
             DrawTextW(dc, crate::wide(glyph).as_ptr(), -1, &mut ir, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
             SelectObject(dc, s.f_ui);
-            let mut lr = RECT { left: r.left + lbl_x, top: r.top, right: r.right - pad_r, bottom: r.bottom };
-            DrawTextW(dc, crate::wide(label).as_ptr(), -1, &mut lr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+            let (left, right) = draw::span(r, lbl_x, r.w() - pad_r);
+            let mut lr = RECT { left, top: r.top, right, bottom: r.bottom };
+            DrawTextW(dc, crate::wide(label).as_ptr(), -1, &mut lr, draw::start_align() | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | winrust_common::reading_order(dc, label));
             SelectObject(dc, old);
         }
     }

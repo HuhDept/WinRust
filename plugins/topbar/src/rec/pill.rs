@@ -89,7 +89,7 @@ pub(super) unsafe fn windows(r: Rt) -> (HWND, HWND) {
     let pause = RECT { left: stop.left - px(4 + 28), right: stop.left - px(4), ..stop };
     PILL.set(Pill { dpi, pause, stop, hot: Part::Rest, down: Part::Rest });
     let (x, y) = plan::pill_at(r, (work.left, work.top, work.right, work.bottom), w, h, px(12));
-    let pill = CreateWindowExW(ex, pill_cls.as_ptr(), null(), WS_POPUP, x, y, w, h, null_mut(), null_mut(), hi, null());
+    let pill = CreateWindowExW(ex | winrust_common::lang().window_layout(), pill_cls.as_ptr(), null(), WS_POPUP, x, y, w, h, null_mut(), null_mut(), hi, null());
     if !pill.is_null() {
         let round: i32 = if style().square() { 1 } else { 2 };
         DwmSetWindowAttribute(pill, 33, &round as *const _ as *const _, 4); // DWMWA_WINDOW_CORNER_PREFERENCE (Windows 11)
@@ -103,9 +103,10 @@ pub(super) unsafe fn windows(r: Rt) -> (HWND, HWND) {
 unsafe fn paint_pill(hw: HWND) {
     let mut ps: PAINTSTRUCT = zeroed();
     let wdc = BeginPaint(hw, &mut ps);
+    winrust_common::backbuf::keep_pictures(wdc);
     let mut c: RECT = zeroed();
     GetClientRect(hw, &mut c);
-    let (dc, bmp) = (CreateCompatibleDC(wdc), CreateCompatibleBitmap(wdc, c.right, c.bottom));
+    let (dc, bmp) = (CreateCompatibleDC(wdc), winrust_common::backbuf::bitmap(wdc, c.right, c.bottom));
     let old = SelectObject(dc, bmp);
     draw_pill(dc, c, PILL.get(), TIME.load(Relaxed), PAUSED.load(Relaxed), STOP.load(Relaxed));
     BitBlt(wdc, 0, 0, c.right, c.bottom, dc, 0, 0, SRCCOPY);
@@ -129,12 +130,13 @@ unsafe fn draw_pill(dc: HDC, c: RECT, pill: Pill, time: i64, paused: bool, savin
     if saving || time == 0 {
         let s = if !saving { tr!("topbar.starting") } else { tr!("topbar.saving") };
         let mut tr = c;
-        DrawTextW(dc, wide(s).as_ptr(), -1, &mut tr, one | DT_CENTER);
+        DrawTextW(dc, wide(s).as_ptr(), -1, &mut tr, one | DT_CENTER | winrust_common::reading_order(dc, s));
     } else {
         let d = px(10) as f32;
         mac::fill_round(dc, px(14) as f32, (c.bottom as f32 - d) / 2.0, d, d, d / 2.0, if paused { p.dim } else { BAD }, 1.0);
         let mut tr = RECT { left: px(14 + 10 + 8), top: 0, right: pill.pause.left - px(4), bottom: c.bottom };
-        DrawTextW(dc, wide(&plan::time_text((time / 10_000_000) as u64)).as_ptr(), -1, &mut tr, one);
+        let elapsed = plan::time_text((time / 10_000_000) as u64);
+        DrawTextW(dc, wide(&elapsed).as_ptr(), -1, &mut tr, one | winrust_common::reading_order(dc, &elapsed));
         let rad = if style().square() { 0 } else { px(6) };
         for (part, b) in [(Part::Pause, pill.pause), (Part::Stop, pill.stop)] {
             mac::fill_round(dc, b.left as f32, b.top as f32, (b.right - b.left) as f32, (b.bottom - b.top) as f32, rad as f32, if pill.hot == part { p.active } else { p.hover }, 1.0);
@@ -152,7 +154,7 @@ unsafe fn draw_pill(dc: HDC, c: RECT, pill: Pill, time: i64, paused: bool, savin
         FillRect(dc, &RECT { left: b.left + px(12), top, right: b.left + px(12) + q, bottom: top + q }, square);
         DeleteObject(square);
         let mut tr = RECT { left: b.left + px(12 + 8) + q, top: b.top, right: b.right, bottom: b.bottom };
-        DrawTextW(dc, wide(stop_text()).as_ptr(), -1, &mut tr, one);
+        DrawTextW(dc, wide(stop_text()).as_ptr(), -1, &mut tr, one | winrust_common::reading_order(dc, stop_text()));
     }
     SelectObject(dc, of);
     DeleteObject(f);
@@ -199,9 +201,10 @@ unsafe extern "system" fn pill_proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_MOUSEACTIVATE => return MA_NOACTIVATE as LRESULT,
         // the rest of the window moves it
         WM_NCHITTEST => {
-            let mut w: RECT = zeroed();
-            GetWindowRect(hw, &mut w);
-            return if part_at(lp, (w.left, w.top)) == Part::Rest { HTCAPTION as LRESULT } else { HTCLIENT as LRESULT };
+            // through ScreenToClient: a mirrored window counts x from its right edge
+            let mut at = POINT { x: (lp & 0xffff) as i16 as i32, y: (lp >> 16 & 0xffff) as i16 as i32 };
+            ScreenToClient(hw, &mut at);
+            return if part_at(((at.y as u16 as LPARAM) << 16) | at.x as u16 as LPARAM, (0, 0)) == Part::Rest { HTCAPTION as LRESULT } else { HTCLIENT as LRESULT };
         }
         WM_MOUSEMOVE => {
             set_hot(hw, part_at(lp, (0, 0)));

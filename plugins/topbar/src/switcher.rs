@@ -241,6 +241,7 @@ pub(super) unsafe fn alt_done(cancel: bool) {
 }
 
 pub(super) unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    crate::rtl::sync_popup(hwnd, msg);
     let (x, y) = ((lp & 0xffff) as i16 as i32, (lp >> 16) as i16 as i32);
     let at = || SW_CARDS.with_borrow(|(r, _)| thumbs::card_at(r, x, y));
     let close_at = |k| SW_CARDS.with_borrow(|(r, _)| {

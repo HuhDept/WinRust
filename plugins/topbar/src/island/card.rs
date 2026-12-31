@@ -33,7 +33,7 @@ pub(super) unsafe fn draw(dc: HDC, w: i32, h: i32, top: i32, hot: Option<Btn>, t
     text(dc, &card.ask.tool, row(28, 44), mix(c.accent, c.white, 0.35), DT_LEFT); // some accents are too dark on black
     let what = event::detail(&card.ask.input);
     let mut wide: Vec<u16> = what.chars().take(2000).collect::<String>().encode_utf16().collect();
-    let flags = DT_WORDBREAK | DT_EDITCONTROL | DT_NOPREFIX | DT_EXPANDTABS;
+    let flags = DT_WORDBREAK | DT_EDITCONTROL | DT_NOPREFIX | DT_EXPANDTABS | winrust_common::reading_order(dc, &what);
     let mut size = RECT { left: 0, top: 0, right: s(TEXT.0), bottom: 0 };
     if !wide.is_empty() {
         DrawTextW(dc, wide.as_ptr(), wide.len() as i32, &mut size, flags | DT_CALCRECT);

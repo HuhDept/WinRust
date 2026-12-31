@@ -8,6 +8,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
     if use_dock(hwnd) {
         return dock::paint(hwnd);
     }
+    crate::rtl::sync_bar(hwnd);
     let mut ps: PAINTSTRUCT = zeroed();
     let wdc = BeginPaint(hwnd, &mut ps);
     let mut cr: RECT = zeroed();

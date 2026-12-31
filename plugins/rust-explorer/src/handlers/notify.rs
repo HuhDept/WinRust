@@ -118,7 +118,7 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
             NM_RCLICK if nm.hwndFrom == list && !desk() => {
                 let a = &*(lp as *const NMITEMACTIVATE);
                 let mut at = a.ptAction;
-                windows_sys::Win32::Graphics::Gdi::ClientToScreen(list, &mut at);
+                windows_sys::Win32::Graphics::Gdi::MapWindowPoints(list, std::ptr::null_mut(), &mut at, 1);
                 list_menu(h, a.iItem as isize, at);
                 return 1; // else WM_CONTEXTMENU opens a second menu (#262)
             }
@@ -272,11 +272,10 @@ pub(crate) unsafe fn keyboard_menu(h: HWND, list: HWND) {
 
 /// The focused selected row and the screen point under its name; -1 and the list's corner when nothing is selected.
 pub(crate) unsafe fn under_selected(list: HWND) -> (isize, POINT) {
-    use windows_sys::Win32::Graphics::Gdi::ClientToScreen;
     let i = put(list, LVM_GETNEXTITEM, usize::MAX, (LVNI_FOCUSED | LVNI_SELECTED) as isize);
     let mut r = RECT { left: LVIR_LABEL as i32, ..std::mem::zeroed() };
     let mut at = if i >= 0 && put(list, LVM_GETITEMRECT, i as usize, &mut r as *mut _ as isize) != 0 { POINT { x: r.left, y: r.bottom } } else { POINT { x: ui::sc(8), y: ui::sc(8) } };
-    ClientToScreen(list, &mut at);
+    windows_sys::Win32::Graphics::Gdi::MapWindowPoints(list, std::ptr::null_mut(), &mut at, 1);
     (i, at)
 }
 

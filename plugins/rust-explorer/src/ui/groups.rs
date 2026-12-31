@@ -228,7 +228,7 @@ pub(crate) unsafe fn draw_group_heading(dc: HDC, area: RECT, title: &str, folded
     let x0 = area.left + sc(14);
     let glyph = kept_font(11, 400, winrust_common::style::icon_face()) as HFONT;
     let ofg = SelectObject(dc, glyph);
-    text(dc, if folded { "\u{E76C}" } else { "\u{E70D}" }, rc(x0, area.top + sc(7).min((h - sc(23)).max(0)), x0 + sc(18), area.bottom), pal().dim, DT_LEFT);
+    text(dc, winrust_common::pointing(dc, if folded { "\u{E76C}" } else { "\u{E70D}" }), rc(x0, area.top + sc(7).min((h - sc(23)).max(0)), x0 + sc(18), area.bottom), pal().dim, DT_LEFT);
     SelectObject(dc, ofg);
     let of = SelectObject(dc, list_fonts().0 as HFONT);
     text(dc, title, rc(x0 + sc(20), area.top + sc(8).min((h - sc(22)).max(0)), area.right, area.bottom), pal().accent, DT_LEFT);
@@ -336,7 +336,7 @@ pub(crate) unsafe fn grouped_icons_draw(lp: LPARAM) -> LRESULT {
 
 /// An image-list icon at about 45 % strength over what is already painted (the row's background).
 pub(crate) unsafe fn draw_dimmed(himl: isize, icon: i32, dc: HDC, x: i32, y: i32, w: i32, h: i32) {
-    let (mdc, bmp) = (CreateCompatibleDC(dc), CreateCompatibleBitmap(dc, w, h));
+    let (mdc, bmp) = (CreateCompatibleDC(dc), winrust_common::backbuf::bitmap(dc, w, h));
     let old = SelectObject(mdc, bmp);
     BitBlt(mdc, 0, 0, w, h, dc, x, y, SRCCOPY);
     ImageList_Draw(himl as _, icon, mdc, 0, 0, ILD_TRANSPARENT);

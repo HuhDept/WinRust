@@ -93,6 +93,9 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
     let bg_a = opacity_to_alpha(see);
     let interactive = ST.with_borrow(|s| !s.through);
     let eff_bg_a = if interactive { bg_a.max(1) } else { bg_a };
+    // the pill's outline above is symmetric; what goes into it reads from the right. The bits stay as drawn when the
+    // layout is taken back for UpdateLayeredWindow
+    winrust_common::backbuf::mirror_for_language(dc);
     let mut bg_snap = Vec::new();
     if bg_a < 255 {
         GdiFlush();
@@ -206,8 +209,10 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
                         let (cy, th) = ((r.top + r.bottom) / 2, scaled((3.0 + 2.0 * hk).round() as i32).max(2));
                         let bar = RECT { left: r.left, top: cy - th / 2, right: r.right, bottom: cy - th / 2 + th };
                         round_fill(dc, bar, wash(0.18), th as f32);
-                        let x = r.left + ((r.right - r.left) as i64 * pos_now(m) / m.len) as i32;
-                        round_fill(dc, RECT { right: x.max(r.left + th), ..bar }, mix(wash(0.85), accent, hk), th as f32);
+                        let done = (((r.right - r.left) as i64 * pos_now(m) / m.len) as i32).max(th);
+                        // a track's timeline runs from the left in every language
+                        let played = if winrust_common::lang().is_rtl() { RECT { left: r.right - done, ..bar } } else { RECT { right: r.left + done, ..bar } };
+                        round_fill(dc, played, mix(wash(0.85), accent, hk), th as f32);
                     }
                     Btn::Play => {
                         round_fill(dc, *r, mix(accent, white, 0.15 * hk), d);
@@ -298,6 +303,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
         }
     }
 
+    SetLayout(dc, 0);
     let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
     let (size, src) = (SIZE { cx: w, cy: h }, POINT { x: 0, y: 0 });
     screens::each(hwnd, |surface, area| {

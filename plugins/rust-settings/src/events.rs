@@ -22,7 +22,7 @@ pub(crate) unsafe fn on_wheel(hwnd: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
         let delta = (wp >> 16) as i16;
         let on_sidebar = {
             let mut pt = POINT { x: lp as i16 as i32, y: (lp >> 16) as i16 as i32 };
-            ScreenToClient(hwnd, &mut pt);
+            windows_sys::Win32::Graphics::Gdi::MapWindowPoints(std::ptr::null_mut(), hwnd, &mut pt, 1);
             let dpi = APP.with_borrow(|a| a.dpi.max(1));
             pt.x >= 0 && pt.x < SIDE * dpi / 96
         };

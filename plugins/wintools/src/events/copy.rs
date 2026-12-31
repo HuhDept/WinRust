@@ -17,7 +17,7 @@ fn cell(row: Option<usize>, col: usize) -> String {
             send(ctl_h(1), LVM_GETITEMTEXTW, row, &mut it as *mut _ as isize);
         }
     }
-    from_w(&b)
+    from_w(&b).replace('\u{200E}', "") // the marks of `winrust_common::ltr_value`
 }
 
 fn joined(log: &str, cells: &[(String, String)], text: &str) -> String {

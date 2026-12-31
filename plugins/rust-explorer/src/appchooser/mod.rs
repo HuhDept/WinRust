@@ -233,7 +233,7 @@ pub(super) unsafe fn choose(h: HWND, file: &Path) {
     let (ww, wh) = (r.right - r.left, r.bottom - r.top);
     let (x, y) = centred(owner, ww, wh);
     let title = w(tr!("rust_explorer.choose_an_app"));
-    let win = CreateWindowExW(ex, class.as_ptr(), title.as_ptr(), style, x, y, ww, wh, owner, ptr::null_mut(), inst, ptr::null());
+    let win = CreateWindowExW(ex | winrust_common::lang().window_layout(), class.as_ptr(), title.as_ptr(), style, x, y, ww, wh, owner, ptr::null_mut(), inst, ptr::null());
     if win.is_null() {
         CH.set(None);
         DeleteObject(pill as _);

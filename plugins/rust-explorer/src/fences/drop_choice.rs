@@ -178,7 +178,7 @@ unsafe fn ensure_window(owner: HWND) -> Option<HWND> {
     let class = w("RxFenceDropChoice");
     let wc = WNDCLASSW { lpfnWndProc: Some(choice_proc), hInstance: inst, hCursor: LoadCursorW(null_mut(), IDC_ARROW), lpszClassName: class.as_ptr(), ..std::mem::zeroed() };
     RegisterClassW(&wc);
-    let h = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, class.as_ptr(), ptr::null(), WS_POPUP, 0, 0, 1, 1, owner, ptr::null_mut(), inst, ptr::null());
+    let h = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE | winrust_common::lang().window_layout(), class.as_ptr(), ptr::null(), WS_POPUP, 0, 0, 1, 1, owner, ptr::null_mut(), inst, ptr::null());
     if h.is_null() { return None; }
     CHOICE_WINDOW.with(|c| c.set(h as isize));
     super::ole_drop::register_choice_drop(h);
@@ -216,7 +216,7 @@ pub(crate) fn show_window(fence: usize) {
     let mut b = POINT { x: s.anchor.right, y: s.anchor.bottom };
     let mut p = s.pointer;
     unsafe { ClientToScreen(owner, &mut a); ClientToScreen(owner, &mut b); ClientToScreen(owner, &mut p); }
-    let anchor = RECT { left: a.x, top: a.y, right: b.x, bottom: b.y };
+    let anchor = RECT { left: a.x.min(b.x), top: a.y, right: a.x.max(b.x), bottom: b.y }; // a mirrored fence swaps them
     let mut mi: MONITORINFO = unsafe { std::mem::zeroed() };
     mi.cbSize = size_of::<MONITORINFO>() as u32;
     let point = POINT { x: (anchor.left + anchor.right) / 2, y: (anchor.top + anchor.bottom) / 2 };
@@ -234,6 +234,7 @@ unsafe fn paint_window(h: HWND) {
     let (w, ht) = menu_size();
     let c = colors();
     let mut surf = Surface::new(w, ht);
+    surf.mirrored = winrust_common::lang().is_rtl();
     surf.fill_round(RECT { left: 0, top: 0, right: w, bottom: ht }, desk_icons::argb(255, c.body), sc(10));
     let text_at = |surf: &mut Surface, s: &str, r: RECT, colorref: u32, left: bool| {
         let (tw, th) = ((r.right - r.left).max(1), (r.bottom - r.top).max(1));
@@ -253,7 +254,7 @@ unsafe fn paint_window(h: HWND) {
     let pad = sc(MENU_PAD);
     let title = RECT { left: pad, top: pad, right: w - pad, bottom: pad + sc(MENU_TITLE_H) };
     let name = s.folder.file_name().map(|n| n.to_string_lossy().into_owned()).filter(|n| !n.is_empty()).unwrap_or_else(|| s.folder.display().to_string());
-    text_at(&mut surf, &format!("→ {name}"), title, c.text, false);
+    text_at(&mut surf, &format!("{} {name}", if winrust_common::lang().is_rtl() { "←" } else { "→" }), title, c.text, false);
     for (a, r) in choice_rects(w, ht) {
         let enabled = a.allowed(s.allowed);
         let hot = enabled && s.hot == Some(a);

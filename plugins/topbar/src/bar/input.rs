@@ -121,6 +121,7 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
             let mut bar_rect: RECT = zeroed();
             GetWindowRect(hwnd, &mut bar_rect);
             let (wx, wy) = ((lp & 0xffff) as i16 as i32, ((lp >> 16) & 0xffff) as i16 as i32);
+            let wx = crate::rtl::panel_x(wx, 1, (bar_rect.left, bar_rect.right)); // the volume is on the clock's half
             let target = super::wheel::wheel_target(wx, wy, bar_rect, vert(), HOT.get() != VOL_I && opt(Opt::WheelBright) != 0);
             let key = if desktops || !wins.is_empty() {
                 HOT.get()
@@ -194,7 +195,8 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
                 crate::menu_dismiss::dismiss_foreign_menu(hwnd);
             }
             if h == NONE && msg == WM_RBUTTONDOWN {
-                fly::context_menu(bar_click_axis(vert(), if vert() { crate::barmon::top() } else { bar_x_w().0 }, x, y)); // right click on an empty spot
+                let (bar, len) = bar_x_w();
+                fly::context_menu(bar_click_axis(vert(), if vert() { crate::barmon::top() } else { bar }, crate::rtl::on_screen(x, len), y)); // right click on an empty spot
             } else if h == NONE && msg == WM_LBUTTONDOWN {
                 if fly::any_open() { fly::close(); }
             } else if h >= 1 && msg == WM_RBUTTONDOWN {

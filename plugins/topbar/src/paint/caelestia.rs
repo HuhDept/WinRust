@@ -120,10 +120,9 @@ pub(crate) unsafe fn symbol(dc: HDC, cx: i32, cy: i32, size: i32, shape: &[(f32,
     let pts: Vec<gp::PointF> = shape.iter().map(|&(x, y, _)| gp::PointF { X: cx as f32 + (x - 0.5) * size as f32, Y: cy as f32 + (y - 0.5) * size as f32 }).collect();
     let types: Vec<u8> = shape.iter().map(|p| p.2).collect();
     let argb = 0xFF00_0000 | (col & 255) << 16 | (col & 0xFF00) | (col >> 16 & 255);
-    let mut gfx: *mut gp::GpGraphics = null_mut();
-    if gp::GdipCreateFromHDC(dc, &mut gfx) != 0 || gfx.is_null() {
-        return;
-    }
+    let Some(canvas) = winrust_common::style::Gdip::on(dc) else { return };
+    canvas.upright(cx as f32);
+    let gfx = canvas.raw();
     gp::GdipSetSmoothingMode(gfx, gp::SmoothingModeAntiAlias);
     let mut path: *mut gp::GpPath = null_mut();
     gp::GdipCreatePath2(pts.as_ptr(), types.as_ptr(), pts.len() as i32, gp::FillModeWinding, &mut path);
@@ -132,7 +131,6 @@ pub(crate) unsafe fn symbol(dc: HDC, cx: i32, cy: i32, size: i32, shape: &[(f32,
     gp::GdipFillPath(gfx, brush as *mut gp::GpBrush, path);
     gp::GdipDeleteBrush(brush as *mut gp::GpBrush);
     gp::GdipDeletePath(path);
-    gp::GdipDeleteGraphics(gfx);
 }
 
 /// The height of one status icon's slot on the side bar, in logical px.

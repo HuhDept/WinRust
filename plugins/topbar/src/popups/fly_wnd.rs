@@ -56,6 +56,7 @@ pub(crate) unsafe fn tray_foreground_changed(window: HWND, pid: u32) {
 }
 
 pub(crate) unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    crate::rtl::sync_popup(hwnd, msg);
     if msg == winrust_common::fg::WM_FORCE {
         winrust_common::fg::take_foreground(hwnd);
         return 0;
@@ -67,10 +68,11 @@ pub(crate) unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
         WM_PAINT => {
             let mut ps: PAINTSTRUCT = zeroed();
             let wdc = BeginPaint(hwnd, &mut ps);
+            winrust_common::backbuf::keep_pictures(wdc);
             let mut r: RECT = zeroed();
             GetClientRect(hwnd, &mut r);
             // drawn off screen first: painting every animation frame straight to the window flickered (#199)
-            let (dc, bmp) = (CreateCompatibleDC(wdc), CreateCompatibleBitmap(wdc, r.right, r.bottom));
+            let (dc, bmp) = (CreateCompatibleDC(wdc), winrust_common::backbuf::bitmap(wdc, r.right, r.bottom));
             let screen_bmp = SelectObject(dc, bmp);
             fill(dc, r, pal().line, fly_px(12));
             let inner = RECT { left: 1, top: 1, right: r.right - 1, bottom: r.bottom - 1 };

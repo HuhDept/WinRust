@@ -18,6 +18,21 @@ mod tests {
     }
 
     #[test]
+    fn mirrored_bars_start_on_the_right_and_still_hit_their_buttons() {
+        let screen = Rect { left: 0, top: 0, right: 1920, bottom: 1080 };
+        let tb = top_bar_layout(screen, 1.0);
+        let rtl = tb.mirrored();
+        assert_eq!((rtl.bar, rtl.items[0].1.right), (tb.bar, tb.bar.right - 6));
+        assert!(rtl.seps[0] < rtl.items[1].1.left && rtl.seps[0] > rtl.items[2].1.right);
+        let sel = Rect { left: 300, top: 300, right: 900, bottom: 600 };
+        let sb = selection_layout(sel, screen, tb.bar, false, false, 1.0, &[]).mirrored();
+        for &(act, r) in &sb.items {
+            assert_eq!(hit_sel_bar(&sb, (r.left + 1, r.top + 1)), Some(act));
+        }
+        assert!(sb.items[0].1.left > sb.items[1].1.right);
+    }
+
+    #[test]
     fn ellipse_keeps_its_anchor_when_dragged_up_and_left() {
         let mut stroke = Stroke::begin(Tool::Ellipse, (60, 40));
         stroke.extend((30, 20));

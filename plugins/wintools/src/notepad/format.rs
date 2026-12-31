@@ -56,7 +56,7 @@ pub(super) fn choose() {
         }
         theme::menu_bg(m);
         windows_sys::Win32::Graphics::Gdi::ClientToScreen(h, &mut at);
-        TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTALIGN | TPM_BOTTOMALIGN, at.x, at.y, 0, h, std::ptr::null()) as usize
+        TrackPopupMenu(m, winrust_common::popup_layout() | TPM_RETURNCMD | TPM_RIGHTALIGN | TPM_BOTTOMALIGN, at.x, at.y, 0, h, std::ptr::null()) as usize
     };
     let new = picked(cmd, now);
     if new != now {

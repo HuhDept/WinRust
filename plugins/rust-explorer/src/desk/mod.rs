@@ -220,13 +220,16 @@ impl Grid {
         // the primary monitor first, without the bar's strips; of the others their work area (topbar has a bar there too)
         let (l, r) = desk_sides();
         let primary = RECT { left: -vx, top: -vy, right: sw - vx, bottom: sh - vy };
-        let mut areas = vec![Area::new((0, 0, sw - l - r, sh - desk_top() - desk_bottom()), cell, monitor_scale(primary, (vx, vy)), 0)];
+        let (rtl, width) = (winrust_common::lang!().is_rtl(), sw - l - r);
+        let mut areas = vec![Area::new((0, 0, width, sh - desk_top() - desk_bottom()), cell, monitor_scale(primary, (vx, vy)), 0)];
         areas.extend(super::wall::monitors(vx, vy).iter().filter(|m| (m.left, m.top) != (-vx, -vy)).map(|m| {
             let w = work_area(*m, (vx, vy));
             let rect = (w.left - o.0 - list_offset().0, w.top - o.1 - list_offset().1, w.right - o.0 - list_offset().0, w.bottom - o.1 - list_offset().1);
+            let rect = if rtl { (width - rect.2, rect.1, width - rect.0, rect.3) } else { rect };
             Area::new(rect, cell, monitor_scale(*m, (vx, vy)), ui::sc(8))
         }));
-        Grid::new(o, icon_w(list), areas)
+        let grid = Grid::new(o, icon_w(list), areas);
+        if rtl { grid.mirrored(width) } else { grid }
     }
 }
 
@@ -260,7 +263,7 @@ fn layout_grid(list: HWND, persist_new: bool) {
     let g = Grid::of(list);
     let (mut old, source) = saved(&g);
     // just created here: a saved cell under its name is a deleted file's
-    let pending = place::take_pending_area_pt(list, &names);
+    let pending = place::take_pending_area_pt(list, &names).map(|(n, p)| (n, g.turn(p)));
     let stale = pending.as_ref().and_then(|(n, _)| names.iter().find(|name| name.eq_ignore_ascii_case(n))).filter(|n| old.remove(*n).is_some());
     let mut taken = HashSet::new();
     let mut later = vec![];

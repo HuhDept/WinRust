@@ -8,7 +8,7 @@ pub(super) unsafe fn paint(hw: HWND) {
     let wdc = BeginPaint(hw, &mut ps);
     let p = ps.rcPaint;
     let (pw, ph) = ((p.right - p.left).max(1), (p.bottom - p.top).max(1));
-    let (hdc, back) = (CreateCompatibleDC(wdc), CreateCompatibleBitmap(wdc, pw, ph));
+    let (hdc, back) = (CreateCompatibleDC(wdc), winrust_common::backbuf::bitmap(wdc, pw, ph));
     let old_back = SelectObject(hdc, back);
     SetWindowOrgEx(hdc, p.left, p.top, null_mut());
 
@@ -210,12 +210,15 @@ pub(super) unsafe fn paint(hw: HWND) {
                     draw_rrect(hdc, r, pal.hover, None, row_rad);
                 }
                 SelectObject(hdc, s.f_ico);
-                let mut ir = RECT { left: r.left + ico_x, top: r.top, right: r.left + ico_x + ico_w, bottom: r.bottom };
+                let (left, right) = draw::span(r, ico_x, ico_x + ico_w);
+                let mut ir = RECT { left, top: r.top, right, bottom: r.bottom };
                 DrawTextW(hdc, clock.as_ptr(), -1, &mut ir, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
                 SelectObject(hdc, s.f_ui);
-                let txt = crate::wide(expiry_label(e));
-                let mut lr = RECT { left: r.left + lbl_x, top: r.top, right: r.right - pad_r, bottom: r.bottom };
-                DrawTextW(hdc, txt.as_ptr(), -1, &mut lr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+                let label = expiry_label(e);
+                let txt = crate::wide(label);
+                let (left, right) = draw::span(r, lbl_x, r.w() - pad_r);
+                let mut lr = RECT { left, top: r.top, right, bottom: r.bottom };
+                DrawTextW(hdc, txt.as_ptr(), -1, &mut lr, draw::start_align() | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | winrust_common::reading_order(hdc, label));
             }
             SelectObject(hdc, old_f);
         }
@@ -229,7 +232,7 @@ pub(super) unsafe fn paint(hw: HWND) {
             let prev = SelectObject(hdc, s.f_ui);
             SetTextColor(hdc, pal.text);
             SetBkMode(hdc, TRANSPARENT as i32);
-            DrawTextW(hdc, crate::wide(message).as_ptr(), -1, &mut to_win_rect(r), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            DrawTextW(hdc, crate::wide(message).as_ptr(), -1, &mut to_win_rect(r), DT_CENTER | DT_VCENTER | DT_SINGLELINE | winrust_common::reading_order(hdc, message));
             SelectObject(hdc, prev);
         }
     });

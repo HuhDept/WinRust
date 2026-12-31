@@ -305,6 +305,8 @@ pub(crate) unsafe fn on_nav_keydown(h: HWND, vk: u16) -> bool {
         return false;
     }
     let cur = NAVHOT.get();
+    // in a mirrored pane the tree opens to the left
+    let vk = winrust_common::visual_arrow(h, vk);
     match vk {
         VK_DOWN | VK_UP => {
             let step: isize = if vk == VK_DOWN { 1 } else { -1 };

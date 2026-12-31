@@ -114,6 +114,7 @@ impl Pane {
         let px = |v: i32| v * dpi / 96;
         let (w, h) = self.size;
         let mut c = Canvas::new(w, h)?;
+        c.rtl = winrust_common::lang().is_rtl();
         let p = style::pal();
         c.frame(Area { x: 0, y: 0, w, h }, 0, p.line, p.bg, 1.0);
         let mut top = EDGE;
@@ -128,7 +129,7 @@ impl Pane {
             if r.on { c.round(Area { x: px(13), y: y + px((ROW - DOT) / 2), w: px(DOT), h: px(DOT) }, px(DOT) as f32 / 2.0, p.accent, 1.0); }
             c.put(text, px(TEXT) as f32, y as f32, p.text, |_, _| if r.dim { 0.7 } else { 1.0 });
             if !r.sub.is_empty() {
-                let arrow = Mask::line("\u{E76C}", &Font { face: style::icon_face(), px: px(9), weight: 400 }, px(ROW), px(ROW));
+                let arrow = Mask::line(if c.rtl { "\u{E76B}" } else { "\u{E76C}" }, &Font { face: style::icon_face(), px: px(9), weight: 400 }, px(ROW), px(ROW));
                 c.put(&arrow, (w - px(EDGE + 10) - arrow.w) as f32, y as f32, p.dim, |_, _| 1.0);
             }
         }
@@ -167,7 +168,15 @@ impl Menu {
         let px = |v: i32| v * self.dpi / 96;
         let (s, (w, h)) = (self.screen, second.size);
         let right = first.at.0 + first.size.0 - px(OVER);
-        let x = if right + w > s.x + s.w { first.at.0 - w + px(OVER) } else { right };
+        let left = first.at.0 - w + px(OVER);
+        // the second menu opens the way the text reads, and the other way without room there
+        let x = if winrust_common::lang().is_rtl() {
+            if left < s.x { right } else { left }
+        } else if right + w > s.x + s.w {
+            left
+        } else {
+            right
+        };
         let y = first.at.1 + px(first.rows[..i].iter().map(high).sum());
         second.show((x, y.min(s.y + s.h - h)), self.dpi);
     }
@@ -180,6 +189,12 @@ impl Menu {
     fn key(&mut self, key: u16) {
         let pane = usize::from(self.panes[1].hot.is_some());
         let hot = self.panes[pane].hot;
+        // in a right-to-left menu the left arrow goes into the second one
+        let key = match key {
+            VK_LEFT if winrust_common::lang().is_rtl() => VK_RIGHT,
+            VK_RIGHT if winrust_common::lang().is_rtl() => VK_LEFT,
+            key => key,
+        };
         match key {
             VK_ESCAPE => self.closed = true,
             VK_UP | VK_DOWN => self.go(pane, self.panes[pane].step(key == VK_DOWN)),
@@ -235,6 +250,8 @@ pub fn ask(rows: Vec<Row>, of: Area, dpi: i32, below: bool) -> Option<usize> {
         let on = rows.iter().position(|r| r.on).filter(|_| below);
         panes[0].fill(rows, dpi, if below { of.w } else { 0 });
         panes[0].hot = on;
+        // a right-to-left menu lines up with the right edge of what it belongs to
+        let of = if winrust_common::lang().is_rtl() { Area { x: of.x + of.w - panes[0].size.0, ..of } } else { of };
         let at = beside(of, panes[0].size, below, screen);
         panes[0].show(at, dpi);
         for b in [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON] { GetAsyncKeyState(b as i32); } // forget the click that opened it

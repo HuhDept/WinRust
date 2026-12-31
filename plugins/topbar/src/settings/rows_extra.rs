@@ -161,7 +161,12 @@ pub(super) unsafe fn windows_rows() -> Vec<Row> {
         .hint(tr!("topbar.auto_pauses_banners_while_explorer_or_wi")),
     ]);
     if crate::toast_enabled(crate::opt(Opt::NoToasts)) {
-        let sides = [(0u32, tr!("topbar.right_2").into()), (1u32, tr!("topbar.left_2").into())];
+        let mut sides = [(0u32, tr!("topbar.right_2").into()), (1u32, tr!("topbar.left_2").into())];
+        if winrust_common::lang().is_rtl() {
+            // the first choice is the side of the clock, on the left of a right-to-left bar
+            let [(_, a), (_, b)] = &mut sides;
+            std::mem::swap(a, b);
+        }
         v.push(choice(tr!("topbar.notification_position"), &sides, crate::opt(Opt::NotifySide).min(1), |val| { crate::set_opt(Opt::NotifySide, val); crate::notify_ui::on_theme_changed(); }));
     }
     if crate::toast_enabled(crate::opt(Opt::NoToasts)) && crate::BAT.get().0 >= 0 {

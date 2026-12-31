@@ -215,6 +215,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     unsafe {
         let mut ps: PAINTSTRUCT = std::mem::zeroed();
         let dc = BeginPaint(hwnd, &mut ps);
+        winrust_common::backbuf::keep_pictures(dc);
         let mut rc: RECT = std::mem::zeroed();
         GetClientRect(hwnd, &mut rc);
         let (cw, ch) = (rc.right, rc.bottom);
@@ -277,7 +278,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
                 SetTextColor(mem, 0x93_8e_8e);
                 let mut r = rc;
                 let t = wide(if a.files.is_empty() { winrust_common::tr!("photoview.empty_hint") } else { &a.note });
-                DrawTextW(mem, t.as_ptr(), -1, &mut r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+                DrawTextW(mem, t.as_ptr(), -1, &mut r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | winrust_common::reading_order(mem, &String::from_utf16_lossy(&t)));
                 SelectObject(mem, old); // the DC is kept, the font changes with the DPI
             }
         });

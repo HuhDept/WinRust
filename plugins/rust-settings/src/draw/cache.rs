@@ -150,6 +150,7 @@ fn free_bitmap(bmp: HBITMAP) {
 /// Releases cached backbuffer and preview/thumbnail GDI bitmaps on window teardown.
 pub(crate) fn clear_caches() {
     super::wheel::reset();
+    super::rtl::release();
     if let Some((bmp, ..)) = SURFACE.with(|c| c.take()) {
         free_bitmap(bmp);
     }
@@ -160,7 +161,7 @@ pub(crate) fn clear_caches() {
 pub(crate) unsafe fn scaled_wallpaper(dc: HDC, path: Option<&std::path::Path>, w: i32, h: i32) -> HBITMAP {
     use windows_sys::Win32::Graphics::GdiPlus::*;
     unsafe {
-        let (mem, bmp) = (CreateCompatibleDC(dc), CreateCompatibleBitmap(dc, w, h));
+        let (mem, bmp) = (CreateCompatibleDC(dc), winrust_common::backbuf::bitmap(dc, w, h));
         let old = SelectObject(mem, bmp);
         FillRect(mem, &RECT { left: 0, top: 0, right: w, bottom: h }, GetSysColorBrush(COLOR_DESKTOP));
         if let Some(path) = path.filter(|p| live::is_video(p)) {
@@ -236,7 +237,12 @@ unsafe fn draw_picture(dc: HDC, r: RECT, d: i32, slot: Slot, source: (Option<&st
         let saved = SaveDC(dc);
         let rgn = CreateRoundRectRgn(r.left, r.top, r.right + 1, r.bottom + 1, d, d);
         ExtSelectClipRgn(dc, rgn, RGN_AND);
-        BitBlt(dc, r.left, r.top, w, h, mem, 0, 0, SRCCOPY);
+        if winrust_common::lang().is_rtl() {
+            // pre-mirrored, so the reflected frame shows the picture the right way round
+            StretchBlt(dc, r.right, r.top, -w, h, mem, 0, 0, w, h, SRCCOPY);
+        } else {
+            BitBlt(dc, r.left, r.top, w, h, mem, 0, 0, SRCCOPY);
+        }
         RestoreDC(dc, saved);
         DeleteObject(rgn as _);
         SelectObject(mem, old);

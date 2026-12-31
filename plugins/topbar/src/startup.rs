@@ -130,6 +130,8 @@ pub(super) fn run() {
             }
             if p == "settings" {
                 settings::bar_settings();
+            } else if p == "bar" {
+                crate::rtl::preview_bar();
             } else if p == "bar-menu" {
                 fly::context_menu(barmon::width() / 2);
             } else if p == "menu" {

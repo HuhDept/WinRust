@@ -236,7 +236,7 @@ pub fn screen_choices() -> (Vec<String>, Option<usize>) {
     let main = tr!("rust_settings.main");
     let mut list: Vec<String> = shown.iter().enumerate().map(|(i, d)| {
         let (l, t, r, b) = d.rect;
-        format!("{word} {} — {} × {}{}", i + 1, r - l, b - t, if (l, t) == (0, 0) { format!(" ({main})") } else { String::new() })
+        format!("{word} {} — \u{200E}{} × {}{}", i + 1, r - l, b - t, if (l, t) == (0, 0) { format!(" ({main})") } else { String::new() })
     }).collect();
     list.push(tr!("rust_settings.all_displays").into());
     let cur = match SCREEN.get() {

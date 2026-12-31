@@ -91,8 +91,9 @@ pub(super) unsafe fn paint(h: HWND) {
     let mut ps: PAINTSTRUCT = std::mem::zeroed();
     let wdc = BeginPaint(h, &mut ps);
     let cr = client(h);
-    let (dc, bmp) = (CreateCompatibleDC(wdc), CreateCompatibleBitmap(wdc, cr.right, cr.bottom));
+    let (dc, bmp) = (CreateCompatibleDC(wdc), winrust_common::backbuf::bitmap(wdc, cr.right, cr.bottom));
     let old = SelectObject(dc, bmp);
+    SetLayout(dc, winrust_common::backbuf::layout_for(wdc));
     CH.with_borrow_mut(|c| if let Some(c) = c { draw(dc, cr, c); });
     BitBlt(wdc, 0, 0, cr.right, cr.bottom, dc, 0, 0, SRCCOPY);
     SelectObject(dc, old);

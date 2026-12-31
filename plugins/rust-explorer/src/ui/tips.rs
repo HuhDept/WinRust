@@ -71,6 +71,7 @@ unsafe extern "system" fn tip_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
     if m != WM_PAINT { return DefWindowProcW(h, m, wp, lp); }
     let mut ps: PAINTSTRUCT = std::mem::zeroed();
     let dc = BeginPaint(h, &mut ps);
+    winrust_common::backbuf::keep_pictures(dc);
     let mut r: RECT = std::mem::zeroed();
     GetClientRect(h, &mut r);
     fill(dc, r, pal().line, sc(8));
@@ -80,7 +81,7 @@ unsafe extern "system" fn tip_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
     SetBkMode(dc, TRANSPARENT as i32);
     SetTextColor(dc, pal().text); // the tip follows the current style, so its label stays readable in dark and light themes
     let mut tr = rc(sc(10), sc(5), r.right - sc(9), r.bottom - sc(5));
-    TIPTEXT.with_borrow(|s| { DrawTextW(dc, w(s).as_ptr(), -1, &mut tr, DT_LEFT | DT_NOPREFIX | DT_WORDBREAK); });
+    TIPTEXT.with_borrow(|s| { DrawTextW(dc, w(s).as_ptr(), -1, &mut tr, DT_LEFT | DT_NOPREFIX | DT_WORDBREAK | winrust_common::reading_order(dc, s)); });
     SelectObject(dc, of);
     DeleteObject(f);
     EndPaint(h, &ps);
@@ -107,7 +108,7 @@ pub(crate) unsafe fn show_tip(hwnd: HWND, k: i32) {
         let class = w("RxTip");
         let wc = WNDCLASSW { lpfnWndProc: Some(tip_proc), hInstance: inst, lpszClassName: class.as_ptr(), ..std::mem::zeroed() };
         RegisterClassW(&wc);
-        tw = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT, class.as_ptr(), ptr::null(), WS_POPUP, 0, 0, 1, 1, GetAncestor(hwnd, GA_ROOT), ptr::null_mut(), inst, ptr::null());
+        tw = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | winrust_common::lang().window_layout(), class.as_ptr(), ptr::null(), WS_POPUP, 0, 0, 1, 1, GetAncestor(hwnd, GA_ROOT), ptr::null_mut(), inst, ptr::null());
         TIPWND.set(tw as isize);
     }
     if tw.is_null() { return; }
@@ -121,13 +122,13 @@ pub(crate) unsafe fn show_tip(hwnd: HWND, k: i32) {
     DeleteObject(f);
     ReleaseDC(tw, dc);
     let (t_w, t_h) = (tr.right + sc(20), tr.bottom + sc(10));
-    let mut at = POINT { x: r.left, y: r.top };
-    ClientToScreen(hwnd, &mut at);
-    let bw = r.right - r.left;
-    let anchor = rc(at.x, at.y, at.x + bw, at.y + (r.bottom - r.top));
+    let mut anchor = rc(r.left, r.top, r.right, r.bottom);
+    // Mapped as a whole rectangle, so a mirrored window keeps its left and right.
+    windows_sys::Win32::Graphics::Gdi::MapWindowPoints(hwnd, std::ptr::null_mut(), (&raw mut anchor).cast(), 2);
+    let bw = anchor.right - anchor.left;
     let mut mi: MONITORINFO = std::mem::zeroed();
     mi.cbSize = size_of::<MONITORINFO>() as u32;
-    let area = if GetMonitorInfoW(MonitorFromPoint(POINT { x: at.x + bw / 2, y: at.y }, MONITOR_DEFAULTTONEAREST), &mut mi) != 0 {
+    let area = if GetMonitorInfoW(MonitorFromPoint(POINT { x: anchor.left + bw / 2, y: anchor.top }, MONITOR_DEFAULTTONEAREST), &mut mi) != 0 {
         mi.rcWork
     } else {
         rc(0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN))
@@ -147,7 +148,7 @@ pub(crate) unsafe fn show_drag_hint(hwnd: HWND, x: i32, y: i32, text: &str) {
         let class = w("RxTip");
         let wc = WNDCLASSW { lpfnWndProc: Some(tip_proc), hInstance: inst, lpszClassName: class.as_ptr(), ..std::mem::zeroed() };
         RegisterClassW(&wc);
-        tw = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT, class.as_ptr(), ptr::null(), WS_POPUP, 0, 0, 1, 1, GetAncestor(hwnd, GA_ROOT), ptr::null_mut(), inst, ptr::null());
+        tw = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | winrust_common::lang().window_layout(), class.as_ptr(), ptr::null(), WS_POPUP, 0, 0, 1, 1, GetAncestor(hwnd, GA_ROOT), ptr::null_mut(), inst, ptr::null());
         TIPWND.set(tw as isize);
     }
     if tw.is_null() { return; }
@@ -169,7 +170,7 @@ pub(crate) unsafe fn show_drag_hint(hwnd: HWND, x: i32, y: i32, text: &str) {
     }
     let (t_w, t_h) = TIPSIZE.get();
     let mut pt = POINT { x, y };
-    ClientToScreen(hwnd, &mut pt);
+    windows_sys::Win32::Graphics::Gdi::MapWindowPoints(hwnd, std::ptr::null_mut(), &mut pt, 1);
     let mut mi: MONITORINFO = std::mem::zeroed();
     mi.cbSize = size_of::<MONITORINFO>() as u32;
     let area = if GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mut mi) != 0 {

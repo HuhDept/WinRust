@@ -19,8 +19,7 @@ unsafe fn fill_flat(dc: HDC, r: RECT, c: u32, rad: i32) {
     if liquid::fill(dc, r.left as f32, r.top as f32, w, h, rad.max(0) as f32 / 2.0, c, 1.0) {
         return;
     }
-    let mut g: *mut GpGraphics = null_mut();
-    if rad <= 0 || GdipCreateFromHDC(dc, &mut g) != 0 || g.is_null() {
+    let Some(canvas) = (if rad <= 0 { None } else { winrust_common::style::Gdip::on(dc) }) else {
         let b = CreateSolidBrush(c);
         if rad <= 0 {
             FillRect(dc, &r, b);
@@ -32,7 +31,8 @@ unsafe fn fill_flat(dc: HDC, r: RECT, c: u32, rad: i32) {
         }
         DeleteObject(b);
         return;
-    }
+    };
+    let g = canvas.raw();
     GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
     GdipSetPixelOffsetMode(g, PixelOffsetModeHalf); // pixel i spans [i, i+1): straight edges stay crisp
     let (x, y, d) = (r.left as f32, r.top as f32, (rad as f32).min(w).min(h));
@@ -48,7 +48,6 @@ unsafe fn fill_flat(dc: HDC, r: RECT, c: u32, rad: i32) {
     GdipFillPath(g, br as *mut GpBrush, path);
     GdipDeleteBrush(br as *mut GpBrush);
     GdipDeletePath(path);
-    GdipDeleteGraphics(g);
 }
 
 pub(crate) static CHARGING: AtomicBool = AtomicBool::new(false); // BatteryFlag 8; plugged in alone is not charging
@@ -99,6 +98,7 @@ pub(crate) unsafe fn bolt(dc: HDC, r: RECT) {
 
 pub(crate) unsafe fn text(dc: HDC, s: &str, r: RECT, c: u32, flags: u32) {
     let c = atmosphere::signal(c);
+    let s = winrust_common::pointing(dc, s);
     winrust_common::dwrite::draw_text(dc, s, r, c, flags | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
 }
 

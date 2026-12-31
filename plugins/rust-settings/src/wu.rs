@@ -208,7 +208,7 @@ fn agrees(title: &str, terms: &str) -> bool {
     let text = trf!("rust_settings.accept_the_licence_terms_and_install", cut = cut);
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
     let flags = MB_YESNO | MB_DEFBUTTON2 | MB_SETFOREGROUND | MB_TOPMOST;
-    unsafe { MessageBoxW(std::ptr::null_mut(), wide(&text).as_ptr(), wide(title).as_ptr(), flags) == IDYES }
+    unsafe { MessageBoxW(std::ptr::null_mut(), wide(&text).as_ptr(), wide(title).as_ptr(), winrust_common::message_flags() | flags) == IDYES }
 }
 
 fn succeeded(c: OperationResultCode) -> bool {

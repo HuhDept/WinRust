@@ -49,7 +49,10 @@ pub(crate) unsafe fn place_ime(h: HWND) {
         s.edit.offset = editor::scroll(s.edit.offset, widths[cursor], *widths.last().unwrap(), rc.right - p(86));
         s.edit.offset
     });
-    let x = p(58) + (widths[start] - left).max(0) + p(2);
+    let x = match editor::ltr_start(&text, *widths.last().unwrap(), left, rc.right, scale) {
+        Some(from) => rc.right - from - widths[start] - p(2),
+        None => p(58) + (widths[start] - left).max(0) + p(2),
+    };
     // the composition runs at the input row's baseline; the candidate list opens just under the whole input row, so neither
     // the card nor the typed text hides it (it used to start inside the input box, which read as "jumping to the top")
     let (top, bottom) = (p(extra + INPUT_H / 2 - 12), p(extra + INPUT_H + 6));

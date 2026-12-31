@@ -129,7 +129,7 @@ pub(super) unsafe fn draw_drag_ghost(dc: HDC, d: PinDrag, pin_items: &[crate::st
     let Some(item) = dragged_item else { return };
     // Read live cursor position at paint time so the held icon tracks the pointer without queue lag.
     let mut cur = POINT { x: d.cur.0, y: d.cur.1 };
-    if GetCursorPos(&mut cur) == 0 || ScreenToClient(FH.get(), &mut cur) == 0 {
+    if GetCursorPos(&mut cur) == 0 || crate::rtl::screen_point_to_client(FH.get(), &mut cur) == 0 {
         cur = POINT { x: d.cur.0, y: d.cur.1 };
     }
     let (gw, gh) = (sc(86), sc(PIN_H));

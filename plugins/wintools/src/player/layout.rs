@@ -59,7 +59,9 @@ pub(super) fn layout(h: HWND) {
             for i in 0..g.menu.len() {
                 let tw = TITLES.with_borrow(|v| v.get(i).map(|s| draw::width(dc, s, &f)).unwrap_or(0));
                 let w = tw + px(24);
-                g.menu[i] = r(x, my, x + w, my + mh);
+                // the window keeps its controls where they are; only its menus start at the right
+                let left = if winrust_common::lang().is_rtl() { cx - x - w } else { x };
+                g.menu[i] = r(left, my, left + w, my + mh);
                 x += w + px(2);
             }
             ReleaseDC(h, dc);
@@ -108,7 +110,9 @@ pub(super) fn layout(h: HWND) {
         });
     }
     GEOM.with_borrow_mut(|x| *x = g);
-    place(screen, g.screen.left, g.screen.top, g.screen.right - g.screen.left, g.screen.bottom - g.screen.top);
+    // a child of a mirrored window is placed from the right
+    let screen_x = if winrust_common::lang().is_rtl() { cx - g.screen.right } else { g.screen.left };
+    place(screen, screen_x, g.screen.top, g.screen.right - g.screen.left, g.screen.bottom - g.screen.top);
     // rounded picture corners on the modern styles (the screen window itself is clipped to the region)
     let rad = if g.full || sq { 0 } else { px(16) };
     unsafe {
@@ -208,7 +212,10 @@ pub(super) fn make_menus() {
 pub(super) fn open_menu(h: HWND, i: usize) {
     let g = geom();
     let rc = g.menu[i];
-    let mut pt = POINT { x: rc.left, y: rc.bottom + px(2) };
+    // a right-to-left popup opens leftwards from the point given
+    // the menu's right end, which a mirrored window counts from its own right
+    let x = if winrust_common::lang().is_rtl() { client(h).0 - rc.right } else { rc.left };
+    let mut pt = POINT { x, y: rc.bottom + px(2) };
     unsafe { ClientToScreen(h, &mut pt) };
     let m = MENUS.with_borrow(|v| v.get(i).copied().unwrap_or(0)) as HMENU;
     if m.is_null() {
@@ -225,7 +232,7 @@ pub(super) fn open_menu(h: HWND, i: usize) {
         unsafe { CheckMenuItem(m, id as u32, MF_BYCOMMAND | mark) };
     }
     theme::menu_bg(m);
-    let cmd = unsafe { TrackPopupMenu(m, TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RETURNCMD, pt.x, pt.y, 0, h, std::ptr::null()) };
+    let cmd = unsafe { TrackPopupMenu(m, winrust_common::popup_layout() | TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RETURNCMD, pt.x, pt.y, 0, h, std::ptr::null()) };
     UI.with_borrow_mut(|u| u.open = None);
     redraw(h);
     if cmd != 0 {

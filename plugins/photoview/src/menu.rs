@@ -52,7 +52,7 @@ pub(crate) fn file(hwnd: HWND, act: KeyAction) {
     if act == KeyAction::Reveal {
         winrust_common::reveal(&path);
     } else if let Err(e) = background(&path) {
-        unsafe { MessageBoxW(hwnd, wide(&e.to_string()).as_ptr(), wide("WinRust").as_ptr(), MB_OK | MB_ICONWARNING) };
+        unsafe { MessageBoxW(hwnd, wide(&e.to_string()).as_ptr(), wide("WinRust").as_ptr(), winrust_common::message_flags() | MB_OK | MB_ICONWARNING) };
     }
 }
 
@@ -116,7 +116,7 @@ pub(crate) fn open(hwnd: HWND, lp: LPARAM) {
                 None => AppendMenuW(m, MF_SEPARATOR, 0, null()),
             };
         }
-        let cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd, null());
+        let cmd = TrackPopupMenu(m, winrust_common::popup_layout() | TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd, null());
         DestroyMenu(m);
         cmd as usize
     };

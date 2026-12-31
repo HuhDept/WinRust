@@ -103,6 +103,20 @@ pub fn paint(h: HWND, f: impl FnOnce(HDC, RECT)) {
     unsafe {
         let mut ps: PAINTSTRUCT = std::mem::zeroed();
         let dc = BeginPaint(h, &mut ps);
+        winrust_common::backbuf::keep_pictures(dc);
+        let mut r: RECT = std::mem::zeroed();
+        GetClientRect(h, &mut r);
+        buffered(dc, r, f);
+        EndPaint(h, &ps);
+    }
+}
+
+/// `paint` for a window that is mirrored for its caption alone: what is inside is drawn as laid out.
+pub fn paint_unmirrored(h: HWND, f: impl FnOnce(HDC, RECT)) {
+    unsafe {
+        let mut ps: PAINTSTRUCT = std::mem::zeroed();
+        let dc = BeginPaint(h, &mut ps);
+        SetLayout(dc, 0);
         let mut r: RECT = std::mem::zeroed();
         GetClientRect(h, &mut r);
         buffered(dc, r, f);
@@ -118,7 +132,7 @@ pub fn buffered(dc: HDC, r: RECT, f: impl FnOnce(HDC, RECT)) {
     }
     unsafe {
         let mem = CreateCompatibleDC(dc);
-        let bmp = CreateCompatibleBitmap(dc, cx, cy);
+        let bmp = winrust_common::backbuf::bitmap(dc, cx, cy);
         let old = SelectObject(mem, bmp);
         SetViewportOrgEx(mem, -r.left, -r.top, null_mut());
         f(mem, r);

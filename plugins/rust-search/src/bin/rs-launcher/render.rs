@@ -38,6 +38,7 @@ pub(crate) unsafe fn paint(h: HWND) {
     });
     let mut ps: PAINTSTRUCT = zeroed();
     let dc = BeginPaint(h, &mut ps);
+    winrust_common::backbuf::keep_pictures(dc);
     let mut rc: RECT = zeroed();
     GetClientRect(h, &mut rc);
     let (w, hgt) = (rc.right, rc.bottom);
@@ -89,7 +90,7 @@ pub(crate) unsafe fn text(dc: HDC, font: isize, c: Rgb, mut r: RECT, s: &str, fl
     } else {
         // DT_PATH_ELLIPSIS is a GDI-only flag: keep the original DrawTextW path for those lines.
         let w: Vec<u16> = s.encode_utf16().collect();
-        DrawTextW(dc, w.as_ptr(), w.len() as i32, &mut r, flags | DT_NOPREFIX);
+        DrawTextW(dc, w.as_ptr(), w.len() as i32, &mut r, flags | DT_NOPREFIX | winrust_common::reading_order(dc, s));
     }
     SelectObject(dc, old);
 }
@@ -146,13 +147,21 @@ pub(crate) unsafe fn draw(dc: HDC, w: i32, hgt: i32, v: &View) {
         let widths = editor::positions(dc, v.fonts[F_INPUT], &v.text);
         let saved = SaveDC(dc);
         IntersectClipRect(dc, area.left, area.top, area.right, area.bottom);
-        let origin = area.left - v.offset;
+        let total = widths[v.text.len()];
+        let ltr = editor::ltr_start(&v.text, total, v.offset, w, s);
+        // the x of a point `i` pixels into the text
+        let into = |i: i32| match ltr {
+            Some(start) => w - start - i,
+            None => area.left - v.offset + i,
+        };
+        let span = |a: i32, b: i32| (into(a).min(into(b)), into(a).max(into(b)));
         if !v.range.is_empty() {
+            let (l, r) = span(widths[v.range.start], widths[v.range.end]);
             fill(
                 dc,
-                origin + widths[v.range.start],
+                l,
                 mid - p(14),
-                origin + widths[v.range.end],
+                r,
                 mid + p(14),
                 cr(mixc(pal().bg, pal().accent, 0.36)),
             );
@@ -163,24 +172,32 @@ pub(crate) unsafe fn draw(dc: HDC, w: i32, hgt: i32, v: &View) {
         let _ = winrust_common::dwrite::draw_text_clipped(
             dc,
             &shown,
-            RECT { left: origin, ..area },
+            match ltr {
+                Some(_) => RECT { left: into(total + p(40)), right: into(0), ..area },
+                None => RECT { left: into(0), ..area },
+            },
             area,
             rgb(c_text()),
-            DT_SINGLELINE | DT_VCENTER | DT_NOCLIP | DT_NOPREFIX,
+            if ltr.is_some() { DT_RIGHT } else { 0 } | DT_SINGLELINE | DT_VCENTER | DT_NOCLIP | DT_NOPREFIX,
         );
         SelectObject(dc, old_font);
         if !v.run && !v.renaming {
             let count = completion(&shown);
             if count > 0 {
-                text(dc, v.fonts[F_INPUT], c_faint(), RECT { left: origin + widths[v.text.len()] + p(4), ..area }, &")".repeat(count), DT_SINGLELINE | DT_VCENTER);
+                let (at, align) = match ltr {
+                    Some(_) => (RECT { left: into(total + p(40)), right: into(total + p(4)), ..area }, DT_RIGHT),
+                    None => (RECT { left: into(total + p(4)), ..area }, 0),
+                };
+                text(dc, v.fonts[F_INPUT], c_faint(), at, &")".repeat(count), align | DT_SINGLELINE | DT_VCENTER);
             }
         }
         if !v.composing.is_empty() {
-            fill(dc, origin + widths[v.composing.start], mid + p(14), origin + widths[v.composing.end], mid + p(15), c_text()); // underlined until confirmed
+            let (l, r) = span(widths[v.composing.start], widths[v.composing.end]);
+            fill(dc, l, mid + p(14), r, mid + p(15), c_text()); // underlined until confirmed
         }
-        let at = origin + widths[v.cursor];
+        let (at, end) = span(widths[v.cursor], widths[v.cursor] + p(2));
         if v.caret && v.range.is_empty() {
-            fill(dc, at, mid - p(13), at + p(2), mid + p(13), c_accent());
+            fill(dc, at, mid - p(13), end, mid + p(13), c_accent());
         }
         RestoreDC(dc, saved);
     }

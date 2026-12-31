@@ -74,6 +74,7 @@ impl Item {
 impl Win {
     pub fn picture(&self, w: i32, h: i32) -> Option<Canvas> {
         let mut c = Canvas::new(w, h)?;
+        c.rtl = winrust_common::lang().is_rtl();
         let (p, round) = (style::pal(), if style::style().square() { 0 } else { self.px(ROUND) });
         let text = |s: &str, size: i32, weight: i32, a: Area| Mask::line(s, &Font { face: style::ui_face(), px: self.px(size), weight }, a.w.max(1), a.h);
         c.round(Area { x: 0, y: 0, w, h }, 0.0, p.bg, 1.0);

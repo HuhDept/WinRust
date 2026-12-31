@@ -27,7 +27,7 @@ pub(crate) unsafe fn bar_settings() {
     let a = mi.rcWork;
     let (ww, wh) = (sc(840).min(a.right - a.left), sc(600).min(a.bottom - a.top));
     SEC.set(0); FOCUS.set(None); IN_SIDE.set(true); SCROLL.set(0); ARMED.set(false); HOVER.set(None); POINTER.set(None);
-    let h = CreateWindowExW(0, class.as_ptr(), wide(title()).as_ptr(), WS_OVERLAPPEDWINDOW & !WS_MAXIMIZEBOX, a.left + (a.right - a.left - ww) / 2, a.top + (a.bottom - a.top - wh) / 2, ww, wh, null_mut(), null_mut(), hi, null());
+    let h = CreateWindowExW(winrust_common::lang().window_layout(), class.as_ptr(), wide(title()).as_ptr(), WS_OVERLAPPEDWINDOW & !WS_MAXIMIZEBOX, a.left + (a.right - a.left - ww) / 2, a.top + (a.bottom - a.top - wh) / 2, ww, wh, null_mut(), null_mut(), hi, null());
     if h.is_null() {
         return;
     }
@@ -176,7 +176,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
                 // zone's edge it crawls, further out it runs (about a screen of rows in a second and a half)
                 let mut pt: POINT = zeroed();
                 GetCursorPos(&mut pt);
-                _ = ScreenToClient(h, &mut pt);
+                _ = crate::rtl::screen_point_to_client(h, &mut pt);
                 let dy = ((pt.y - MIDS.get().1) as f32 / SCALE.get()) as i32;
                 let dead = sc(8);
                 MID_V.set(if dy.abs() <= dead { 0 } else { (dy - dead * dy.signum()) / 5 });
@@ -205,7 +205,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
             let d = (wp >> 16) as i16 as i32;
             wheel(h, d);
             let mut pt = POINT { x, y }; // wheel coordinates are screen pixels
-            if ScreenToClient(h, &mut pt) != 0 {
+            if crate::rtl::screen_point_to_client(h, &mut pt) != 0 {
                 track_pointer(h, pt.x, pt.y);
             }
             InvalidateRect(h, null(), 0);

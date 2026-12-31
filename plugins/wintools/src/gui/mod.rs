@@ -44,7 +44,8 @@ pub fn set_text(h: HWND, s: &str) {
 }
 
 pub fn msg_box(owner: HWND, s: &str, flags: u32) -> i32 {
-    unsafe { MessageBoxW(owner, w(s).as_ptr(), w("WinRust").as_ptr(), flags) }
+    let reading = if winrust_common::lang().is_rtl() { MB_RTLREADING | MB_RIGHT } else { 0 };
+    unsafe { MessageBoxW(owner, w(s).as_ptr(), w("WinRust").as_ptr(), winrust_common::message_flags() | flags | reading) }
 }
 
 pub fn info(owner: HWND, s: &str) {
@@ -70,6 +71,7 @@ pub fn window(class: &str, title: &str, width: i32, height: i32, proc: Proc, sty
     unsafe {
         let icc = INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_LISTVIEW_CLASSES | ICC_TREEVIEW_CLASSES | ICC_BAR_CLASSES };
         InitCommonControlsEx(&icc);
+        let title_class = class;
         let class = w(class);
         let wc = WNDCLASSW {
             lpfnWndProc: Some(proc),
@@ -82,7 +84,13 @@ pub fn window(class: &str, title: &str, width: i32, height: i32, proc: Proc, sty
         };
         RegisterClassW(&wc);
         let p = winrust_common::place::centered(px(width), px(height));
-        let h = CreateWindowExW(ex, class.as_ptr(), w(title).as_ptr(), style, p.x, p.y, p.w, p.h, null_mut(), null_mut(), wc.hInstance, null());
+        let mut layout = winrust_common::lang().window_layout();
+        // The player keeps the direction of its transport controls, as media players do in Hebrew: it is mirrored
+        // for its caption alone, and lays out, paints and reads the pointer left to right (`player::wndproc`).
+        if layout != 0 && title_class == "wintools-player" {
+            layout |= WS_EX_NOINHERITLAYOUT;
+        }
+        let h = CreateWindowExW(ex | layout, class.as_ptr(), w(title).as_ptr(), style, p.x, p.y, p.w, p.h, null_mut(), null_mut(), wc.hInstance, null());
         assert!(!h.is_null(), "window was not created");
         apply_icon(h);
         h
@@ -248,7 +256,7 @@ pub fn popup(h: HWND, ids: &[usize], pt: POINT) -> usize {
             AppendMenuW(m, MF_OWNERDRAW, id, it.dwItemData as *const u16);
         }
         theme::menu_bg(m);
-        let cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, h, null());
+        let cmd = TrackPopupMenu(m, winrust_common::popup_layout() | TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, h, null());
         DestroyMenu(m);
         cmd as usize
     }

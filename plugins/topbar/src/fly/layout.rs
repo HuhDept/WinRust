@@ -17,8 +17,11 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
             }
             let mc = media_card(w);
             let glass = crate::mac();
+            // Previous, play and next keep their order in a mirrored flyout, as media controls do everywhere.
+            let mirrored = winrust_common::lang().is_rtl() && !fly_glass(Kind::Quick);
             for j in 0..3u8 {
-                let x = mc.right - sc(if glass { 12 } else { 16 } + 40 * (3 - j as i32));
+                let slot = if mirrored { 2 - j } else { j };
+                let x = mc.right - sc(if glass { 12 } else { 16 } + 40 * (3 - slot as i32));
                 let inset = sc(if glass { 12 } else { 10 }); // round buttons on the glass
                 v.push((RECT { left: x, top: mc.top + inset, right: x + sc(36), bottom: mc.bottom - inset }, Act::Media(j)));
             }

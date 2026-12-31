@@ -144,6 +144,8 @@ pub struct Options {
     /// Title bar background for the light and the dark theme. Windows 11
     /// only; elsewhere the system draws the title bar.
     pub title_bar_colors: Option<[Color; 2]>,
+    /// Right to left: the layout is mirrored, text and icons stay the right way round.
+    pub mirrored: bool,
 }
 
 impl Default for Options {
@@ -158,6 +160,7 @@ impl Default for Options {
             icon: None,
             title_bar_follows_theme: true,
             title_bar_colors: None,
+            mirrored: false,
         }
     }
 }
@@ -314,7 +317,11 @@ pub fn run(options: Options, app: impl App + 'static) -> Result<(), String> {
     let el = EventLoop::<HostEvent>::with_user_event().build().map_err(|e| e.to_string())?;
     let mut host = Host {
         app,
-        ctx: Context::new(),
+        ctx: {
+            let mut ctx = Context::new();
+            ctx.set_mirrored(options.mirrored);
+            ctx
+        },
         options,
         live: None,
         proxy: el.create_proxy(),
@@ -420,6 +427,11 @@ impl<A: App> Host<A> {
         self.ctx.apply_stats(stats);
         let ppp = live.window.scale_factor() as f32;
         let size = vec2(width as f32, height as f32) / ppp;
+        // winit writes the extended style again when the window is first shown, so this is looked at every frame
+        if self.options.mirrored {
+            let on = mirror_caption(&live.window);
+            self.ctx.set_window_mirrored(on);
+        }
         let events = std::mem::take(&mut self.events);
         let time = (now - self.start).as_secs_f64();
         run_ui(&mut self.ctx, &mut self.app, &self.info, size, ppp, time, &events);
@@ -872,6 +884,39 @@ fn push_keyboard_events(
     {
         events.push(Event::Text(t.to_string()));
     }
+}
+
+/// Gives the window a right to left caption. The picture comes from the swap chain as it was drawn, so only the frame
+/// changes, but Windows now counts client x from the right. Says whether the window is mirrored.
+#[cfg(target_os = "windows")]
+fn mirror_caption(window: &Window) -> bool {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn GetWindowLongW(hwnd: isize, index: i32) -> i32;
+        fn SetWindowLongW(hwnd: isize, index: i32, value: i32) -> i32;
+        fn SetWindowPos(hwnd: isize, after: isize, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
+    }
+    const GWL_EXSTYLE: i32 = -20;
+    const WS_EX_LAYOUTRTL: i32 = 0x0040_0000;
+    // SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED
+    const REFRAME: u32 = 0x1 | 0x2 | 0x4 | 0x10 | 0x20;
+    let Ok(handle) = window.window_handle() else { return false };
+    let RawWindowHandle::Win32(h) = handle.as_raw() else { return false };
+    let hwnd = h.hwnd.get();
+    unsafe {
+        let ex = GetWindowLongW(hwnd, GWL_EXSTYLE);
+        if ex & WS_EX_LAYOUTRTL == 0 {
+            SetWindowLongW(hwnd, GWL_EXSTYLE, ex | WS_EX_LAYOUTRTL);
+            SetWindowPos(hwnd, 0, 0, 0, 0, 0, REFRAME);
+        }
+        GetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_LAYOUTRTL != 0
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn mirror_caption(_window: &Window) -> bool {
+    false
 }
 
 /// Captures or releases the mouse pointer on Windows so drags outside the window

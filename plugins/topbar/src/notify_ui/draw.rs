@@ -205,7 +205,9 @@ pub(crate) unsafe fn with_stack_rgba<R>(theme: &CardTheme, scale: f32, items: &[
                 let (more_fg, clr_fg) = (if lift { mix(theme.dim, theme.text, 0.78) } else { theme.dim }, if lift { mix(theme.accent, theme.text, 0.50) } else { theme.accent });
                 cdib.slice_mut().fill(0);
                 island_rrect_stroke(cdib.dc, 0.5, 0.5, cw as f32 - 1.0, ch as f32 - 1.0, chip_d, argb(chip_rim, 255), 1.0);
-                let clr_l = clear_r[0] - chip_r[0];
+                // "clear all" is at the far end of the chip; a right-to-left chip is drawn mirrored, its hit area already on the left
+                let clr_l = (clear_r[0] - chip_r[0]).max(chip_r[2] - clear_r[2]);
+                winrust_common::backbuf::mirror_for_language(cdib.dc);
                 island_rrect(cdib.dc, clr_l as f32, s(6, scale) as f32, 1.0, (ch - s(12, scale)).max(2) as f32, 0.5, argb(mix(chip_bg, chip_rim, 0.55), 255));
                 if clear_hot { island_rrect(cdib.dc, clr_l as f32 + 2.0, 2.0, (clear_r[2] - clear_r[0] - 4) as f32, (ch - 4) as f32, (chip_d - 2.0).max(0.5), argb(theme.hover, 230)); }
                 let _pm = winrust_common::dwrite::premultiplied_scope(true);

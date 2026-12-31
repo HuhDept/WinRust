@@ -16,6 +16,7 @@ pub(crate) unsafe fn paint(h: HWND, i: usize) {
     let body_a = fence_body_alpha(effective_fence_opacity_for(setting, style::bar_opacity()));
     let hit_a = fence_hit_alpha(body_a);
     let mut surf = Surface::new(wd, ht);
+    surf.mirrored = GetWindowLongW(h, GWL_EXSTYLE) as u32 & WS_EX_LAYOUTRTL != 0;
     let title_h = title_h();
     surf.fill_round(RECT { left: 0, top: 0, right: wd, bottom: ht }, desk_icons::argb(hit_a, c.body), sc(8));
     let a_of = |colorref: u32| desk_icons::argb(body_a, colorref);

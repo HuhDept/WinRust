@@ -107,6 +107,7 @@ pub(crate) unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
             if let Some(&l) = LANGS.get(i) {
                 if l != lang!() {
                     let written = winrust_common::set_lang(l);
+                    unsafe { crate::draw::rtl::sync(hwnd) };
                     // the titles and rows of this window are read again right away; the other programs follow the broadcast
                     let p = pages(); // outside the borrow, as in refresh_page
                     APP.with_borrow_mut(|a| a.pages = p);

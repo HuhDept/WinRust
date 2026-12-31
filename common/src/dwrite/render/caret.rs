@@ -1,6 +1,6 @@
 //! DirectWrite caret positioning and hit-testing on a single `IDWriteTextLayout`.
 
-use windows::Win32::Graphics::DirectWrite::DWRITE_HIT_TEST_METRICS;
+use windows::Win32::Graphics::DirectWrite::{DWRITE_HIT_TEST_METRICS, DWRITE_TEXT_METRICS, IDWriteTextLayout};
 use windows::core::BOOL;
 
 use super::*;
@@ -39,6 +39,13 @@ fn resolve_hit_test(text: &str, text_pos: u32, cluster_len: u32, is_trailing: bo
     utf16_to_char_offset(text, utf16)
 }
 
+/// Left edge and width of the laid out text: a right-to-left paragraph does not start at 0.
+fn extent(layout: &IDWriteTextLayout) -> Option<(f32, f32)> {
+    let mut m = DWRITE_TEXT_METRICS::default();
+    unsafe { layout.GetMetrics(&mut m) }.ok()?;
+    Some((m.left, m.widthIncludingTrailingWhitespace))
+}
+
 /// Returns the horizontal pixel offset of the caret at `char_idx` (`0..=text.chars().count()`)
 /// using the `HFONT` currently selected in `dc` via a single DirectWrite `IDWriteTextLayout`.
 /// Falls back to GDI `DrawTextW(DT_CALCRECT)` if DirectWrite is unavailable.
@@ -46,25 +53,29 @@ fn resolve_hit_test(text: &str, text_pos: u32, cluster_len: u32, is_trailing: bo
 /// # Safety
 /// `dc` must be a valid Win32 device context for the duration of the call.
 pub unsafe fn caret_x(dc: HDC, text: &str, char_idx: usize, flags: u32) -> i32 {
-    if text.is_empty() || char_idx == 0 {
+    // In a mirrored DC offsets grow to the left, so left-to-right text there begins at its far end.
+    let mirrored = unsafe { physical::axis(dc) }.is_some();
+    if text.is_empty() || (char_idx == 0 && !mirrored) {
         return 0;
     }
     let norm_flags = single_line_flags(flags);
     let parsed = parse_flags(norm_flags);
     let utf16_pos = char_to_utf16_offset(text, char_idx);
     let measured = unsafe { active_font(dc) }.and_then(|spec| {
-        let key = FormatKey::new(spec, parsed);
+        let key = FormatKey::new(spec, parsed, text);
         let utf16: Vec<u16> = text.encode_utf16().collect();
         with_engine(|slot| {
             let eng = slot.as_mut()?;
             let fmt = unsafe { eng.format(key) }?.clone();
             let layout = unsafe { eng.dw.CreateTextLayout(&utf16, &fmt, 100_000.0, 100_000.0) }.ok()?;
+            let (left, width) = extent(&layout)?;
             let pos = u32::try_from(utf16_pos).unwrap_or(u32::MAX);
             let mut px = 0.0f32;
             let mut py = 0.0f32;
             let mut htm = DWRITE_HIT_TEST_METRICS::default();
             unsafe { layout.HitTestTextPosition(pos, false, &mut px, &mut py, &mut htm) }.ok()?;
-            Some(px.round().max(0.0) as i32)
+            let x = px - left;
+            Some((if mirrored { width - x } else { x }).round().max(0.0) as i32)
         })
     });
     if let Some(x) = measured {
@@ -86,22 +97,25 @@ pub unsafe fn caret_x(dc: HDC, text: &str, char_idx: usize, flags: u32) -> i32 {
 /// # Safety
 /// `dc` must be a valid Win32 device context for the duration of the call.
 pub unsafe fn hit_test_x(dc: HDC, text: &str, x: i32, flags: u32) -> usize {
-    if text.is_empty() || x <= 0 {
+    let mirrored = unsafe { physical::axis(dc) }.is_some();
+    if text.is_empty() || (x <= 0 && !mirrored) {
         return 0;
     }
     let norm_flags = single_line_flags(flags);
     let parsed = parse_flags(norm_flags);
     let hit = unsafe { active_font(dc) }.and_then(|spec| {
-        let key = FormatKey::new(spec, parsed);
+        let key = FormatKey::new(spec, parsed, text);
         let utf16: Vec<u16> = text.encode_utf16().collect();
         with_engine(|slot| {
             let eng = slot.as_mut()?;
             let fmt = unsafe { eng.format(key) }?.clone();
             let layout = unsafe { eng.dw.CreateTextLayout(&utf16, &fmt, 100_000.0, 100_000.0) }.ok()?;
+            let (left, width) = extent(&layout)?;
+            let at = left + if mirrored { width - x as f32 } else { x as f32 };
             let mut is_trailing = BOOL(0);
             let mut is_inside = BOOL(0);
             let mut htm = DWRITE_HIT_TEST_METRICS::default();
-            unsafe { layout.HitTestPoint(x as f32, 0.0, &mut is_trailing, &mut is_inside, &mut htm) }.ok()?;
+            unsafe { layout.HitTestPoint(at, 0.0, &mut is_trailing, &mut is_inside, &mut htm) }.ok()?;
             Some(resolve_hit_test(text, htm.textPosition, htm.length, is_trailing.as_bool()))
         })
     });

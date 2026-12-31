@@ -133,6 +133,7 @@ pub(super) unsafe fn run_with_key(video: bool, key: u32) {
     let primary = Rect { left: -vx, top: -vy, right: -vx + GetSystemMetrics(SM_CXSCREEN), bottom: -vy + GetSystemMetrics(SM_CYSCREEN) }.clamp_to(bounds);
     let scale = scale_at(zeroed()); // the primary monitor holds the point 0, 0
     let top_bar = ui::top_bar_layout(primary, scale);
+    let top_bar = if winrust_common::lang().is_rtl() { top_bar.mirrored() } else { top_bar };
     let [f_ui, f_ico, f_dim] = fonts(scale);
 
     let initial = if video { Mode::Region } else { modes::load() };

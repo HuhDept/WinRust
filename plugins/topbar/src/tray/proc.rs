@@ -51,12 +51,13 @@ pub(super) unsafe fn client_bounds(window: HWND) -> Option<RECT> {
 }
 
 pub(super) unsafe fn screen_bounds(window: HWND, rect: RECT) -> Option<RECT> {
-    let mut origin = POINT::default();
-    let moved = ClientToScreen(window, &mut origin);
-    (moved != 0).then_some(RECT {
-        left: rect.left + origin.x, top: rect.top + origin.y,
-        right: rect.right + origin.x, bottom: rect.bottom + origin.y,
-    })
+    (IsWindow(window) != 0).then(|| client_to_screen(window, rect))
+}
+
+/// As it is seen, in a mirrored window too: both corners go through Windows, which then swaps the sides.
+pub(crate) unsafe fn client_to_screen(window: HWND, mut rect: RECT) -> RECT {
+    MapWindowPoints(window, null_mut(), (&raw mut rect).cast(), 2);
+    rect
 }
 
 unsafe fn drawn_icon_bounds(index: usize) -> Option<RECT> {

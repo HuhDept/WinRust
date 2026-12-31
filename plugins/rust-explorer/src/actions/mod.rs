@@ -196,7 +196,7 @@ pub(super) fn can_rename(dir: &Path) -> bool { (ui::searching() || !no_folder(di
 
 pub(super) fn warn(h: HWND, text: &str) {
     if text.trim().is_empty() { return; }
-    unsafe { MessageBoxW(h, w(text).as_ptr(), w("WinRust Explorer").as_ptr(), MB_ICONWARNING) };
+    unsafe { MessageBoxW(h, w(text).as_ptr(), w("WinRust Explorer").as_ptr(), winrust_common::message_flags() | MB_ICONWARNING) };
 }
 
 /// What to say when `path` did not open; `why`: Windows' own words, if there are any.

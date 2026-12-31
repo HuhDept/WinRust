@@ -19,6 +19,8 @@ mod tray_tests;
 pub(crate) use drawn::{drawn_sig, free_icon};
 pub(crate) use msg::window_pid;
 pub(crate) use proc::{tray_px, main_icon_bounds, slot_bounds, overflow_icon_bounds};
+#[cfg(test)]
+pub(crate) use proc::client_to_screen;
 pub(crate) use proc::tray_proc;
 pub(crate) use order::{tray_click, bar_idx, drag_shown, windows_promoted, chevron_shown, tray_count, tray_slot, drag_overflow, over_idx, reset_shown, toggle_shown};
 #[cfg(test)]
@@ -229,6 +231,7 @@ pub(crate) unsafe fn sync_host() {
             s
         }
     };
+    let span = if crate::rtl::bar_mirrored() { (bar_len - span.1, bar_len - span.0) } else { span }; // the host is not mirrored
     let n = notify_rect(span, c, is_vert);
     let n_rc = [n.left, n.top, n.right, n.bottom];
     if rect_changed(NOTIFY_RECT.get(), n_rc) {

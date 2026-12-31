@@ -42,7 +42,7 @@ unsafe fn draw_txt(dc: HDC, s: &str, b: Box4, size: f32, wt: i32, color: u32, fl
     SetTextColor(dc, color);
     SetBkMode(dc, TRANSPARENT as i32);
     let mut r = RECT { left: px(b[0]), top: px(b[1]), right: px(b[2]), bottom: px(b[3]) };
-    DrawTextW(dc, wide(s).as_ptr(), -1, &mut r, flags | DT_NOPREFIX);
+    DrawTextW(dc, wide(s).as_ptr(), -1, &mut r, flags | DT_NOPREFIX | winrust_common::reading_order(dc, s));
     SelectObject(dc, of);
     DeleteObject(f);
 }
@@ -59,6 +59,7 @@ unsafe fn draw_check(g: *mut GpGraphics, dc: HDC, b: Box4, checked: bool) {
 pub(super) unsafe fn paint(hwnd: HWND) {
     let mut ps: PAINTSTRUCT = zeroed();
     let dc = BeginPaint(hwnd, &mut ps);
+    winrust_common::backbuf::keep_pictures(dc);
     let mut rc = RECT::default();
     GetClientRect(hwnd, &mut rc);
     let (cw, ch) = (rc.right, rc.bottom);
@@ -67,7 +68,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
         return;
     }
     let mem = CreateCompatibleDC(dc);
-    let bmp = CreateCompatibleBitmap(dc, cw, ch);
+    let bmp = winrust_common::backbuf::bitmap(dc, cw, ch);
     let old = SelectObject(mem, bmp);
     let mut g = null_mut::<GpGraphics>();
     GdipCreateFromHDC(mem, &mut g);

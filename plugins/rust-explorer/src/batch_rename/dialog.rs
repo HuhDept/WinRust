@@ -62,8 +62,9 @@ unsafe fn on_paint(hw: HWND) {
     let mut rc: RECT = std::mem::zeroed();
     GetClientRect(hw, &mut rc);
     let dc = CreateCompatibleDC(wdc);
-    let bmp = CreateCompatibleBitmap(wdc, rc.right, rc.bottom);
+    let bmp = winrust_common::backbuf::bitmap(wdc, rc.right, rc.bottom);
     let old = SelectObject(dc, bmp as _);
+    SetLayout(dc, winrust_common::backbuf::layout_for(wdc));
     SetBkMode(dc, TRANSPARENT as i32);
     let focus = GetFocus() == hw;
     with(|d| draw(dc, rc, d, focus));
@@ -111,7 +112,7 @@ unsafe fn draw(dc: HDC, rc: RECT, d: &Dlg, focus: bool) {
         let top = l.preview.top + i as i32 * row;
         let part = |left, right| RECT { left, top, right, bottom: top + row };
         ui::text(dc, &name_of(from), part(l.preview.left, mid - ui::sc(14)), p.dim, DT_LEFT);
-        ui::text(dc, "→", part(mid - ui::sc(14), mid + ui::sc(14)), p.dim, DT_CENTER);
+        ui::text(dc, if winrust_common::lang().is_rtl() { "←" } else { "→" }, part(mid - ui::sc(14), mid + ui::sc(14)), p.dim, DT_CENTER);
         ui::text(dc, &name_of(to), part(mid + ui::sc(14), l.preview.right), p.text, DT_LEFT);
     }
     let below = pairs.len() - first - shown;
@@ -262,7 +263,7 @@ pub(super) unsafe fn ask(h: HWND, items: Vec<Item>, taken: HashSet<String>) -> O
     AdjustWindowRectEx(&mut r, style, 0, ex);
     let (ww, wh) = (r.right - r.left, r.bottom - r.top);
     let (x, y) = appchooser::centred(owner, ww, wh);
-    let win = CreateWindowExW(ex, class.as_ptr(), w(&title).as_ptr(), style, x, y, ww, wh, owner, ptr::null_mut(), inst, ptr::null());
+    let win = CreateWindowExW(ex | winrust_common::lang().window_layout(), class.as_ptr(), w(&title).as_ptr(), style, x, y, ww, wh, owner, ptr::null_mut(), inst, ptr::null());
     if win.is_null() { return None; }
     let brush = CreateSolidBrush(ui::pill());
     DLG.set(Some(Dlg { win, edits: [ptr::null_mut(); 2], replace: false, items, taken, plan: Plan::default(), first: 0, ok: false, done: false, hot: Hot::None, tracking: false, brush }));
