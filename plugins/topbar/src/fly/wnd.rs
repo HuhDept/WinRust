@@ -56,7 +56,10 @@ pub(super) unsafe fn unfocused_unwatch() {
 }
 
 unsafe fn defer_close_for_drag(hw: HWND, k: Kind) -> bool {
-    if k == Kind::Start && OPEN_PIN_GROUP.get().is_none() && GetAsyncKeyState(VK_LBUTTON as i32) < 0 {
+    if start_drag::active(hw) {
+        return true;
+    }
+    if k == Kind::Start && OPEN_PIN_GROUP.get().is_none() && start_drag::primary_button_held() {
         // Poll every 30ms so drag-onto-Start works while regular clicks dismiss right after mouse-up.
         SetTimer(hw, 6, 30, None);
         return true;
@@ -103,6 +106,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             winrust_common::night_light::end_drag();
         }
         if hw == FH.get() {
+            start_drag::forget();
             FH.set(null_mut()); RECLAIM_TRIES.set(0); WIFI_RESIZE_UNTIL.set(0);
             START_HW.store(0, Release); READ_TARGET.store(0, Relaxed);
             match FLY.replace(None) {
@@ -228,7 +232,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             }
             InvalidateRect(hw, null(), 0);
         }
-        FLY_DISMISS => close(),
+        FLY_DISMISS if !start_drag::active(hw) => close(),
         WM_ACTIVATE if wp & 0xffff != 0 && GetFocus() != hw && !PREVIEW.load(Relaxed) => {
             unfocused_unwatch();
             SetFocus(hw); // owner-drawn fields have no child edit control: activation may not focus them (#1744)
@@ -251,7 +255,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             }
         }
         WM_TIMER if wp == 6 => {
-            if GetAsyncKeyState(VK_LBUTTON as i32) >= 0 {
+            if !start_drag::active(hw) && !start_drag::primary_button_held() {
                 KillTimer(hw, 6);
                 if GetForegroundWindow() != hw {
                     close();
@@ -259,6 +263,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             }
         }
         WM_TIMER if wp == RECLAIM_TIMER => {
+            if start_drag::active(hw) { return 0; }
             if FLY.get() != Some(k) || FH.get() != hw {
                 KillTimer(hw, RECLAIM_TIMER);
                 RECLAIM_TRIES.set(0);
@@ -300,6 +305,10 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             InvalidateRect(hw, null(), 0);
         }
         WM_MOUSELEAVE if k == Kind::Start => start_bar::left(hw),
+        WM_CANCELMODE if k == Kind::Start => {
+            start_drag::cancel(hw);
+            return DefWindowProcW(hw, msg, wp, lp);
+        }
         windows_sys::Win32::UI::WindowsAndMessaging::WM_KILLFOCUS |
         windows_sys::Win32::UI::WindowsAndMessaging::WM_CANCELMODE if k == Kind::Night => {
             DRAG.set(0);
@@ -308,6 +317,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             return DefWindowProcW(hw, msg, wp, lp);
         }
         WM_CAPTURECHANGED => {
+            start_drag::forget();
             ime::mouse_up();
             if DRAG.replace(0) == DRAG_NIGHT { winrust_common::night_light::end_drag(); }
             end_group_rename_drag();

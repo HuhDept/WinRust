@@ -2,6 +2,7 @@
 // (+ brightness), calendar. One popup window; what it shows depends on `Kind`.
 mod appicons;
 mod start;
+mod start_drag;
 mod start_pins_ui;
 mod radio;
 mod bt;
