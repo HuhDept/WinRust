@@ -93,6 +93,9 @@ pub fn is_native_settings_alias(lower_q: &str, lang: Lang) -> bool {
 
 /// Computed once when building Start, never from the paint or keypress handler.
 pub fn system_aliases(path: &str) -> Option<String> {
+    if crate::settings::is_native_settings_app(path) {
+        return Some(NATIVE_SETTINGS_ALIASES.to_string());
+    }
     tool(path).map(|t| aliases(t, crate::lang()))
 }
 
