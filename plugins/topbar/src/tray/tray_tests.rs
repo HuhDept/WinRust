@@ -425,6 +425,285 @@ mod tray_cases {
     }
 
     #[test]
+    fn right_click_sets_tray_menu_grace_and_packs_v4_context_menu() {
+        unsafe {
+            popups::clear_tray_menu();
+            let owner = CreateWindowExW(WS_EX_NOACTIVATE, wide("STATIC").as_ptr(), null(),
+                WS_POPUP, -28000, -24850, 10, 10, null_mut(), null_mut(), GetModuleHandleW(null()), null());
+            assert!(!owner.is_null());
+            const CB: u32 = WM_APP + 32;
+            // Null window or zero callback message must not arm grace.
+            tray_click((null_mut(), 9, CB, 4), false);
+            assert_eq!(popups::tray_menu_state(), (0, 0));
+            tray_click((owner, 9, 0, 4), false);
+            assert_eq!(popups::tray_menu_state(), (0, 0));
+            // Version 4 right-click (shared by main bar and overflow paths) arms grace and posts WM_CONTEXTMENU.
+            tray_click((owner, 7, CB, 4), false);
+            let (grace_pid, grace_until) = popups::tray_menu_state();
+            assert_eq!(grace_pid, window_pid(owner));
+            assert!(grace_until > now_ms());
+            let mut seen = Vec::new();
+            let mut m = MSG::default();
+            while PeekMessageW(&mut m, owner, CB, CB, PM_REMOVE) != 0 {
+                seen.push(m.lParam);
+            }
+            assert_eq!(seen, [
+                (WM_RBUTTONDOWN | (7 << 16)) as isize,
+                (WM_RBUTTONUP | (7 << 16)) as isize,
+                (WM_CONTEXTMENU | (7 << 16)) as isize,
+            ]);
+            popups::clear_tray_menu();
+            assert_eq!(popups::tray_menu_state(), (0, 0));
+            DestroyWindow(owner);
+        }
+    }
+
+    #[test]
+    fn overflow_right_click_arms_tray_menu_grace_and_left_click_clears_it() {
+        let prior_all = TEST_SHOW_ALL.replace(Some(false));
+        let shown = SHOWN.replace(None);
+        let apps = TAPPS.take();
+        unsafe {
+            let fly = CreateWindowExW(WS_EX_NOACTIVATE, wide("STATIC").as_ptr(), null(), WS_POPUP | WS_VISIBLE,
+                -28000, -25200, 130, 96, null_mut(), null_mut(), GetModuleHandleW(null()), null());
+            let owner = CreateWindowExW(WS_EX_NOACTIVATE, wide("STATIC").as_ptr(), null(), WS_POPUP,
+                -28000, -25300, 10, 10, null_mut(), null_mut(), GetModuleHandleW(null()), null());
+            assert!(!fly.is_null() && !owner.is_null());
+            const CB: u32 = WM_APP + 33;
+            TAPPS.set(vec![TIcon {
+                hwnd: owner, uid: 5, guid: [0; 16], pid: window_pid(owner), icon: null_mut(), cb: CB, ver: 4,
+                hidden: false, standard_tip: false, tip: String::new(), key: "qtapp.exe".into(), overflow_key: "5:qtapp.exe".into(),
+            }]);
+            popups::clear_tray_menu();
+            let at = (fly_px(18) << 16 | fly_px(18)) as LPARAM;
+            let off = (fly_px(200) << 16 | fly_px(200)) as LPARAM;
+            // Pressing right button alone must not post WM_CONTEXTMENU, arm grace, or start hover/NIN_POPUPOPEN (#5127).
+            fly_proc(fly, WM_RBUTTONDOWN, 0, at);
+            fly_proc(fly, WM_MOUSEMOVE, 0, at);
+            assert_eq!(tray::hover::active_pid(fly), None);
+            assert_eq!(popups::tray_menu_state(), (0, 0));
+            assert_eq!(PeekMessageW(&mut MSG::default(), owner, CB, CB, PM_REMOVE), 0);
+            // Releasing off the icon cancels without posting or arming grace.
+            fly_proc(fly, WM_RBUTTONUP, 0, off);
+            assert_eq!(popups::tray_menu_state(), (0, 0));
+            assert_eq!(PeekMessageW(&mut MSG::default(), owner, CB, CB, PM_REMOVE), 0);
+            // Releasing on the same icon posts the full v4 sequence and arms grace.
+            fly_proc(fly, WM_RBUTTONDOWN, 0, at);
+            fly_proc(fly, WM_RBUTTONUP, 0, at);
+            let (grace_pid, grace_until) = popups::tray_menu_state();
+            assert_eq!(grace_pid, window_pid(owner));
+            assert!(grace_until > now_ms());
+            let mut events = Vec::new();
+            let mut m = MSG::default();
+            while PeekMessageW(&mut m, owner, CB, CB, PM_REMOVE) != 0 {
+                events.push((m.lParam as u32) & 0xffff);
+            }
+            assert_eq!(events, [WM_RBUTTONDOWN, WM_RBUTTONUP, WM_CONTEXTMENU]);
+            fly_proc(fly, WM_LBUTTONDOWN, 0, at);
+            assert_eq!(popups::tray_menu_state(), (0, 0));
+            fly_proc(fly, WM_CANCELMODE, 0, 0);
+            DestroyWindow(owner);
+            DestroyWindow(fly);
+        }
+        TAPPS.set(apps);
+        SHOWN.set(shown);
+        TEST_SHOW_ALL.set(prior_all);
+    }
+
+    #[test]
+    fn main_bar_wndproc_defers_qt_v4_right_click_until_rbuttonup_and_delivers_coords() {
+        const CB: u32 = WM_APP + 35;
+        const UID: u32 = 0x12;
+        thread_local! {
+            static RECEIVED: RefCell<Vec<(usize, isize)>> = const { RefCell::new(Vec::new()) };
+        }
+        unsafe extern "system" fn qt_owner_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+            if msg == CB {
+                RECEIVED.with_borrow_mut(|v| v.push((wp, lp)));
+                return 0;
+            }
+            DefWindowProcW(hwnd, msg, wp, lp)
+        }
+        let prior_all = TEST_SHOW_ALL.replace(Some(false));
+        let shown = SHOWN.replace(Some(vec!["qtbar.exe".into()]));
+        let apps = TAPPS.take();
+        let prior_bar = BAR.load(Relaxed);
+        RECEIVED.with_borrow_mut(|v| v.clear());
+        unsafe {
+            let hi = GetModuleHandleW(null());
+            let cls = wide("topbar_test_qt_tray_owner");
+            RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(qt_owner_proc), hInstance: hi, lpszClassName: cls.as_ptr(), ..zeroed() });
+            // Hidden top-level WS_OVERLAPPED window matching Qt's QTrayIconMessageWindow.
+            let qt_owner = CreateWindowExW(0, cls.as_ptr(), wide("QTrayIconMessageWindow").as_ptr(),
+                WS_OVERLAPPED, CW_USEDEFAULT, CW_USEDEFAULT, 0, 0, null_mut(), null_mut(), hi, null());
+            let bar = CreateWindowExW(WS_EX_NOACTIVATE, wide("STATIC").as_ptr(), null(),
+                WS_POPUP, -28000, -25500, 1000, 85, null_mut(), null_mut(), hi, null());
+            assert!(!qt_owner.is_null() && !bar.is_null());
+            assert_eq!(IsWindowVisible(qt_owner), 0);
+            assert!(super::super::click::is_top_level_window(qt_owner));
+            BAR.store(bar as isize, Relaxed);
+            TAPPS.set(vec![TIcon {
+                hwnd: qt_owner, uid: UID, guid: [0; 16], pid: window_pid(qt_owner), icon: null_mut(), cb: CB, ver: 4,
+                hidden: false, standard_tip: false, tip: String::new(), key: "qtbar.exe".into(), overflow_key: "18:qtbar.exe".into(),
+            }]);
+            let mut client = RECT::default();
+            assert_ne!(GetClientRect(bar, &mut client), 0);
+            let slot_rc = main_icon_bounds(client, client_layout(client).apps.0 + sc(24) * tray_slot(0, chevron_shown()) as i32);
+            let cx = (slot_rc.left + slot_rc.right) / 2;
+            let cy = (slot_rc.top + slot_rc.bottom) / 2;
+            let at = ((cy as u32 & 0xffff) << 16 | (cx as u32 & 0xffff)) as LPARAM;
+            let off = ((1u32 << 16) | 1u32) as LPARAM;
+
+            let drain = |target: HWND| {
+                let mut m = MSG::default();
+                while PeekMessageW(&mut m, target, CB, CB, PM_REMOVE) != 0 {
+                    DispatchMessageW(&m);
+                }
+            };
+            popups::clear_tray_menu();
+            // Right-button down alone must not fire or arm grace.
+            bar::proc::wndproc(bar, WM_RBUTTONDOWN, 0, at);
+            drain(qt_owner);
+            assert!(RECEIVED.with_borrow(|v| v.is_empty()));
+            assert_eq!(popups::tray_menu_state(), (0, 0));
+            // Dragging off before release cancels cleanly.
+            bar::proc::wndproc(bar, WM_RBUTTONUP, 0, off);
+            drain(qt_owner);
+            assert!(RECEIVED.with_borrow(|v| v.is_empty()));
+            assert_eq!(popups::tray_menu_state(), (0, 0));
+            // Capture loss before release cancels cleanly.
+            bar::proc::wndproc(bar, WM_RBUTTONDOWN, 0, at);
+            bar::proc::wndproc(bar, WM_CAPTURECHANGED, 0, 0);
+            bar::proc::wndproc(bar, WM_RBUTTONUP, 0, at);
+            drain(qt_owner);
+            assert!(RECEIVED.with_borrow(|v| v.is_empty()));
+            assert_eq!(popups::tray_menu_state(), (0, 0));
+            // Left-press while right-button is held cancels the right-press and releases capture cleanly.
+            bar::proc::wndproc(bar, WM_RBUTTONDOWN, 0, at);
+            bar::proc::wndproc(bar, WM_LBUTTONDOWN, 0, off);
+            assert_ne!(GetCapture(), bar);
+            bar::proc::wndproc(bar, WM_RBUTTONUP, 0, at);
+            drain(qt_owner);
+            assert!(RECEIVED.with_borrow(|v| v.is_empty()));
+            assert_eq!(popups::tray_menu_state(), (0, 0));
+            // Full down+up on the tray slot delivers v4 sequence in order and arms grace.
+            let mut cur_before = POINT::default();
+            GetCursorPos(&mut cur_before);
+            bar::proc::wndproc(bar, WM_RBUTTONDOWN, 0, at);
+            bar::proc::wndproc(bar, WM_RBUTTONUP, 0, at);
+            let mut cur_after = POINT::default();
+            GetCursorPos(&mut cur_after);
+            let (grace_pid, grace_until) = popups::tray_menu_state();
+            assert_eq!(grace_pid, window_pid(qt_owner));
+            assert!(grace_until > now_ms());
+            drain(qt_owner);
+            let got_all = RECEIVED.with_borrow(|v| v.clone());
+            assert_eq!(got_all.iter().map(|&(_, lp)| lp).collect::<Vec<_>>(), [
+                (WM_RBUTTONDOWN | (UID << 16)) as isize,
+                (WM_RBUTTONUP | (UID << 16)) as isize,
+                (WM_CONTEXTMENU | (UID << 16)) as isize,
+            ]);
+            assert_eq!(got_all[0].0, got_all[1].0);
+            assert_eq!(got_all[1].0, got_all[2].0);
+            let (gx, gy) = (got_all[0].0 as u16 as i16 as i32, (got_all[0].0 >> 16) as u16 as i16 as i32);
+            let (min_x, max_x) = (cur_before.x.min(cur_after.x), cur_before.x.max(cur_after.x));
+            let (min_y, max_y) = (cur_before.y.min(cur_after.y), cur_before.y.max(cur_after.y));
+            assert!((min_x - 32..=max_x + 32).contains(&gx) && (min_y - 32..=max_y + 32).contains(&gy));
+            // Verify negative monitor coordinate packing reaches the hidden owner intact.
+            RECEIVED.with_borrow_mut(|v| v.clear());
+            let neg = POINT { x: -320, y: -48 };
+            super::super::click::post_icon_at(qt_owner, UID, CB, 4, WM_CONTEXTMENU, neg);
+            drain(qt_owner);
+            let got = RECEIVED.with_borrow(|v| v[0]);
+            assert_eq!((got.0 as u16 as i16, (got.0 >> 16) as u16 as i16), (-320, -48));
+            assert_eq!(got.1, (WM_CONTEXTMENU | (UID << 16)) as isize);
+
+            popups::clear_tray_menu();
+            DestroyWindow(bar);
+            DestroyWindow(qt_owner);
+            UnregisterClassW(cls.as_ptr(), hi);
+        }
+        BAR.store(prior_bar, Relaxed);
+        TAPPS.set(apps);
+        SHOWN.set(shown);
+        TEST_SHOW_ALL.set(prior_all);
+    }
+
+    #[test]
+    fn tray_owner_distinguishes_guid_icons_sharing_hwnd_and_zero_uid() {
+        let prior_all = TEST_SHOW_ALL.replace(Some(false));
+        let shown = SHOWN.replace(Some(vec!["guidapp.exe".into()]));
+        let apps = TAPPS.take();
+        let owner = 0x1234usize as HWND;
+        let guid_a = [1u8; 16];
+        let guid_b = [2u8; 16];
+        TAPPS.set(vec![
+            TIcon { hwnd: owner, uid: 0, guid: guid_a, pid: 10, icon: null_mut(), cb: WM_APP + 1, ver: 4,
+                hidden: false, standard_tip: false, tip: String::new(), key: "guidapp.exe".into(), overflow_key: "a".into() },
+            TIcon { hwnd: owner, uid: 0, guid: guid_b, pid: 10, icon: null_mut(), cb: WM_APP + 1, ver: 4,
+                hidden: false, standard_tip: false, tip: String::new(), key: "guidapp.exe".into(), overflow_key: "b".into() },
+        ]);
+        let a = tray_owner(TAPP + 1);
+        let b = tray_owner(TAPP + 2);
+        assert_eq!(a, Some((owner as usize, 0, guid_a)));
+        assert_eq!(b, Some((owner as usize, 0, guid_b)));
+        assert_ne!(a, b);
+        assert_eq!(tray_owner(TAPP), None);
+        TAPPS.set(apps);
+        SHOWN.set(shown);
+        TEST_SHOW_ALL.set(prior_all);
+    }
+
+    #[test]
+    fn rapid_right_click_updates_grace_owner_and_clear_resets_stale_deadline() {
+        popups::clear_tray_menu();
+        popups::note_tray_menu(1001);
+        let (owner_a, until_a) = popups::tray_menu_state();
+        assert_eq!(owner_a, 1001);
+        assert!(until_a > 0);
+        popups::note_tray_menu(2002);
+        let (owner_b, until_b) = popups::tray_menu_state();
+        assert_eq!(owner_b, 2002);
+        assert!(until_b >= until_a);
+        // Opening overflow via fly_toggle calls clear_tray_menu(), preventing stale grace reuse.
+        popups::clear_tray_menu();
+        assert_eq!(popups::tray_menu_state(), (0, 0));
+    }
+
+    #[test]
+    fn main_bar_right_click_arms_tray_menu_grace_and_posts_context_menu() {
+        let prior_all = TEST_SHOW_ALL.replace(Some(false));
+        let shown = SHOWN.replace(Some(vec!["qtbar.exe".into()]));
+        let apps = TAPPS.take();
+        unsafe {
+            let owner = CreateWindowExW(WS_EX_NOACTIVATE, wide("STATIC").as_ptr(), null(), WS_POPUP,
+                -28000, -25400, 10, 10, null_mut(), null_mut(), GetModuleHandleW(null()), null());
+            assert!(!owner.is_null());
+            const CB: u32 = WM_APP + 34;
+            TAPPS.set(vec![TIcon {
+                hwnd: owner, uid: 3, guid: [0; 16], pid: window_pid(owner), icon: null_mut(), cb: CB, ver: 4,
+                hidden: false, standard_tip: false, tip: String::new(), key: "qtbar.exe".into(), overflow_key: "3:qtbar.exe".into(),
+            }]);
+            popups::clear_tray_menu();
+            bar::click::click(TAPP + 1, false, false);
+            let (grace_pid, grace_until) = popups::tray_menu_state();
+            assert_eq!(grace_pid, window_pid(owner));
+            assert!(grace_until > now_ms());
+            let mut events = Vec::new();
+            let mut m = MSG::default();
+            while PeekMessageW(&mut m, owner, CB, CB, PM_REMOVE) != 0 {
+                events.push((m.lParam as u32) & 0xffff);
+            }
+            assert_eq!(events, [WM_RBUTTONDOWN, WM_RBUTTONUP, WM_CONTEXTMENU]);
+            popups::clear_tray_menu();
+            DestroyWindow(owner);
+        }
+        TAPPS.set(apps);
+        SHOWN.set(shown);
+        TEST_SHOW_ALL.set(prior_all);
+    }
+
+    #[test]
     fn a_guid_icon_is_found_by_its_guid_alone() {
         unsafe {
             let make = || CreateWindowExW(WS_EX_NOACTIVATE, wide("STATIC").as_ptr(), null(),
