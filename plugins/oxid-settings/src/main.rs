@@ -22,6 +22,7 @@ mod accent;
 mod bg;
 mod preview;
 mod settings;
+mod theme_bridge;
 
 use accent::{accent_color, hex, logo, read_accent, swatches, wallpaper, write_accent};
 #[cfg(test)]
@@ -44,6 +45,9 @@ struct Glass {
     font: usize,
     icon: usize,
     accent: usize,
+    /// Read-only snapshot of the shared resolved theme (accent, light, corners, font); refreshed at startup and on
+    /// config reload. The drawing path below still uses its own dark/accent values.
+    bridge: theme_bridge::BridgeTheme,
     wall: Option<(u32, u32, Vec<u8>)>,
     wall_id: Option<ImageId>,
     logo_id: Option<ImageId>,
@@ -74,6 +78,7 @@ impl Glass {
             font: 0,
             icon: 0,
             accent: read_accent(),
+            bridge: theme_bridge::read(),
             cfg: st::GLASS_DEFAULT,
             wall: if sync_io { wallpaper() } else { None },
             wall_id: None,
@@ -100,6 +105,7 @@ impl Glass {
 
     /// Shows the settings `cfg` on the pages.
     fn read(&mut self, mut cfg: GlassCfg) {
+        self.bridge = theme_bridge::read(); // refresh point: startup and screen switches re-read the shared theme
         // sizes never set apart yet: shown as the nearest of the ones offered to what the dock has now
         let old = 22.0 + 16.0 * st::icon_size() as f32 / 100.0;
         let height = st::dock_sizes(cfg.icon, cfg.dock, old).1;
@@ -156,7 +162,7 @@ impl App for Glass {
             st::welcome_seen();
         }
         ctx.theme.dark = true;
-        ctx.theme.accent = accent_color(self.accent);
+        ctx.theme.accent = theme_bridge::drawing_accent(&self.bridge, accent_color(self.accent));
         ctx.theme.reduce_motion = !winrust_common::motion::enabled(); // Windows' animation effects (see rust-glass)
         if let Some((w, h, px)) = self.wall.take() {
             self.wall_size = (w as f32, h as f32);
@@ -175,8 +181,9 @@ impl App for Glass {
             self.wall_id = Some(ctx.add_image(w, h, px));
         }
         let screen = ctx.screen;
+        self.bridge = theme_bridge::read(); // refresh point: the shared theme may have changed while the window is open
         ctx.theme.dark = true;
-        ctx.theme.accent = accent_color(self.accent);
+        ctx.theme.accent = theme_bridge::drawing_accent(&self.bridge, accent_color(self.accent));
         ctx.theme.reduce_motion = !winrust_common::motion::enabled(); // Windows' animation effects (reread while open)
         // the wallpaper, cropped to fill the window
         match self.wall_id {
