@@ -205,10 +205,11 @@ pub fn list_for(paths: &[PathBuf]) -> Vec<Item> {
 }
 
 /// Where a restored item goes: its old place, or "name (2).ext", "name (3).ext"... when something is there now.
-pub fn free_name(p: &Path, taken: impl Fn(&Path) -> bool) -> PathBuf {
+/// A folder has no extension: "App v1.2" becomes "App v1.2 (2)".
+pub fn free_name(p: &Path, dir: bool, taken: impl Fn(&Path) -> bool) -> PathBuf {
     if !taken(p) { return p.to_path_buf(); }
-    let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    let ext = p.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    let stem = if dir { p.file_name() } else { p.file_stem() }.map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let ext = p.extension().filter(|_| !dir).map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
     (2..).map(|n| p.with_file_name(format!("{stem} ({n}){ext}"))).find(|c| !taken(c)).unwrap()
 }
 
@@ -229,7 +230,7 @@ pub(crate) fn gone(it: &Item) -> bool {
 /// Puts an item back where it was deleted from (the $R file is on the same drive: a rename).
 pub fn restore(it: &Item) -> io::Result<PathBuf> {
     fs::symlink_metadata(&it.data)?; // before its old folder is made again for nothing
-    let mut to = free_name(&it.orig, |p| fs::symlink_metadata(p).is_ok());
+    let mut to = free_name(&it.orig, it.dir, |p| fs::symlink_metadata(p).is_ok());
     for _ in 0..100 {
         if let Some(d) = to.parent() { fs::create_dir_all(d)?; }
         match move_no_replace(&it.data, &to) {
@@ -238,7 +239,7 @@ pub fn restore(it: &Item) -> io::Result<PathBuf> {
                 return Ok(to);
             }
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                to = free_name(&it.orig, |p| fs::symlink_metadata(p).is_ok());
+                to = free_name(&it.orig, it.dir, |p| fs::symlink_metadata(p).is_ok());
             }
             Err(e) => return Err(e),
         }
@@ -259,7 +260,8 @@ pub fn bin_item(data: &Path) -> Option<(PathBuf, std::ffi::OsString)> {
 pub fn restore_into(data: &Path, dir: &Path) -> io::Result<()> {
     let Some((info, name)) = bin_item(data) else { return Err(io::ErrorKind::InvalidInput.into()) };
     let orig = dir.join(name);
-    let mut to = free_name(&orig, |p| fs::symlink_metadata(p).is_ok());
+    let folder = data.is_dir();
+    let mut to = free_name(&orig, folder, |p| fs::symlink_metadata(p).is_ok());
     for _ in 0..100 {
         match move_no_replace(data, &to) {
             Ok(()) => {
@@ -267,7 +269,7 @@ pub fn restore_into(data: &Path, dir: &Path) -> io::Result<()> {
                 return Ok(());
             }
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                to = free_name(&orig, |p| fs::symlink_metadata(p).is_ok());
+                to = free_name(&orig, folder, |p| fs::symlink_metadata(p).is_ok());
             }
             Err(e) => return Err(e),
         }
