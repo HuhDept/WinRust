@@ -30,6 +30,8 @@ mod storage;
 mod themes;
 mod windows_looks;
 mod classic;
+#[cfg(test)]
+mod style_tests;
 pub use classic::finish;
 
 pub use aurora::{argb, argb_u8, aurora_pixels, colorref_to_rgb};
