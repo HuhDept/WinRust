@@ -106,10 +106,10 @@ pub(super) fn font_family_candidates(face: &str) -> Vec<String> {
     for s in [" Text", " Thin"].into_iter().chain(SUFFIXES) {
         let current = out.clone();
         for item in current {
-            if let Some(base) = item.strip_suffix(s).map(str::trim).filter(|b| !b.is_empty()) {
-                if !out.iter().any(|x| x.eq_ignore_ascii_case(base)) {
-                    out.push(base.to_string());
-                }
+            if let Some(base) = item.strip_suffix(s).map(str::trim).filter(|b| !b.is_empty())
+                && !out.iter().any(|x| x.eq_ignore_ascii_case(base))
+            {
+                out.push(base.to_string());
             }
         }
     }
