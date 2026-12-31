@@ -128,6 +128,8 @@ pub(crate) unsafe fn goto(hwnd: HWND, i: usize) {
             WALL_PAGE => wall::lock::refresh(ping),
             WINRUST_UPDATE_PAGE => maybe_auto_check_winrust(),
             2 => {
+                power_cache::refresh_power(ping_page);
+                power_cache::refresh_drives(ping_page);
                 ext::measure_temp(ping);
                 ext::measure_bin(ping);
             }

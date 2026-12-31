@@ -60,10 +60,6 @@ pub fn choosable() -> bool {
     matches!(state(), State::Mode(_))
 }
 
-pub fn text() -> String {
-    state_text(state())
-}
-
 /// The modes and the index of the one in force; no modes when none can be chosen.
 pub fn choices() -> (Vec<String>, Option<usize>) {
     let State::Mode(m) = state() else { return (vec![], None) };
