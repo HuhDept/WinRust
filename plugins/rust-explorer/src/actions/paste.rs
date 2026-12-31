@@ -47,11 +47,13 @@ struct Queued {
     clipboard: u32,
     after: AfterTransfer,
     async_drop: Option<u64>,
+    cleanup: Option<PathBuf>,
 }
 
 struct JobMeta {
     after: AfterTransfer,
     async_drop: Option<u64>,
+    cleanup: Option<PathBuf>,
 }
 
 thread_local! {
@@ -79,43 +81,46 @@ pub(crate) fn start_transfer(
     clipboard: u32,
     after: AfterTransfer,
     async_drop: Option<u64>,
+    cleanup: Option<PathBuf>,
 ) -> bool {
     let fast = direct_copy(&paths, &dir, cut);
     let seq = cut.then_some(clipboard);
     if fast && !jobs::busy() {
         if jobs::copy(h as isize, paths, dir, seq) {
-            ACTIVE_JOB.set(Some(JobMeta { after, async_drop }));
+            ACTIVE_JOB.set(Some(JobMeta { after, async_drop, cleanup }));
             if clipboard != 0 && cut { CUT_PENDING.set(clipboard); }
             true
         } else {
             sh::end_async_drop(async_drop, false);
+            super::cleanup_stage(cleanup);
             false
         }
     } else if fast {
         // One fast job runs at a time: hold this transfer until the running one finishes.
-        QUEUED.with_borrow_mut(|q| q.push(Queued { paths, dir, cut, clipboard, after, async_drop }));
+        QUEUED.with_borrow_mut(|q| q.push(Queued { paths, dir, cut, clipboard, after, async_drop, cleanup }));
         if clipboard != 0 && cut { CUT_PENDING.set(clipboard); }
         true
     } else {
-        shell_transfer::start_fileop(h, cut, paths, dir, if cut { clipboard } else { 0 }, after, async_drop)
+        shell_transfer::start_fileop(h, cut, paths, dir, if cut { clipboard } else { 0 }, after, async_drop, cleanup)
     }
 }
 
 /// Handles a deferred drag-and-drop transfer posted by `IDropTarget::Drop` (`WM_DROP_TRANSFER`).
 pub(crate) fn run_drop(h: HWND, drop: DropTransfer) {
     super::pasted::remember_selection();
-    start_transfer(h, drop.paths, drop.dir, drop.cut, 0, drop.after, drop.async_drop);
+    start_transfer(h, drop.paths, drop.dir, drop.cut, 0, drop.after, drop.async_drop, drop.cleanup);
 }
 
 /// Starts a non-blocking drop transfer directly from the UI thread (e.g. desktop icon dropped onto a folder icon).
 pub(crate) fn start_drop(h: HWND, paths: Vec<PathBuf>, dir: PathBuf, cut: bool, async_drop: Option<u64>, after: AfterTransfer) {
-    start_transfer(h, paths, dir, cut, 0, after, async_drop);
+    start_transfer(h, paths, dir, cut, 0, after, async_drop, None);
 }
 
 /// Completes drop/fence metadata attached to a `jobs::copy` when `WM_JOB` arrives.
 pub(crate) fn finish_job_transfer(h: HWND, ok: bool) {
     let Some(meta) = ACTIVE_JOB.take() else { return };
     sh::end_async_drop(meta.async_drop, ok);
+    super::cleanup_stage(meta.cleanup);
     if let AfterTransfer::Fence(fence_hwnd) = meta.after {
         fences::after_transfer(fence_hwnd as HWND);
     }
@@ -139,7 +144,7 @@ pub(crate) fn paste(h: HWND, dir: &PathBuf) -> bool {
         }
         return shell_transfer::start_paste_items(h, dir.clone());
     };
-    start_transfer(h, paths, dir.clone(), cut, clipboard, AfterTransfer::Paste, None)
+    start_transfer(h, paths, dir.clone(), cut, clipboard, AfterTransfer::Paste, None, None)
 }
 
 /// "Paste shortcut", as in Explorer: a `.lnk` in `dir` for each file or folder on the clipboard ("name - Shortcut",
@@ -205,9 +210,9 @@ pub(crate) fn cut_arrived(clipboard: u32) {
 /// Starts pastes held while another job was running (see `start_transfer`); called when a job finishes.
 pub(crate) fn drain_queued(h: HWND) {
     if jobs::busy() { return; }
-    while let Some(Queued { paths, dir, cut, clipboard, after, async_drop }) = QUEUED.with_borrow_mut(|q| (!q.is_empty()).then(|| q.remove(0))) {
+    while let Some(Queued { paths, dir, cut, clipboard, after, async_drop, cleanup }) = QUEUED.with_borrow_mut(|q| (!q.is_empty()).then(|| q.remove(0))) {
         // The disk may have changed while it waited (a name appeared, a source went away): judge it again as a fresh transfer.
-        let _ = start_transfer(h, paths, dir, cut, clipboard, after, async_drop);
+        let _ = start_transfer(h, paths, dir, cut, clipboard, after, async_drop, cleanup);
         if jobs::busy() { return; }
     }
 }

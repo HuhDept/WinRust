@@ -27,6 +27,8 @@ pub(crate) struct DropTransfer {
     pub(crate) cut: bool,
     pub(crate) async_drop: Option<u64>,
     pub(crate) after: AfterTransfer,
+    /// Staged drop marker (`%TEMP%\WinRust-drop\<pid>-<n>.done`) removed once the transfer ends.
+    pub(crate) cleanup: Option<PathBuf>,
 }
 
 /// Completion payload posted by a background Shell transfer worker via `wm::SHELL_TRANSFER`.
@@ -42,6 +44,7 @@ struct Pending {
     clipboard: u32,
     after: AfterTransfer,
     async_drop: Option<u64>,
+    cleanup: Option<PathBuf>,
 }
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
@@ -58,9 +61,9 @@ pub(crate) fn has_clipboard(seq: u32) -> bool {
     seq != 0 && PENDING.with_borrow(|m| m.values().any(|p| p.clipboard == seq))
 }
 
-fn register(clipboard: u32, after: AfterTransfer, async_drop: Option<u64>) -> u64 {
+fn register(clipboard: u32, after: AfterTransfer, async_drop: Option<u64>, cleanup: Option<PathBuf>) -> u64 {
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    PENDING.with_borrow_mut(|m| { m.insert(id, Pending { clipboard, after, async_drop }); });
+    PENDING.with_borrow_mut(|m| { m.insert(id, Pending { clipboard, after, async_drop, cleanup }); });
     id
 }
 
@@ -69,11 +72,14 @@ fn unregister(id: u64) -> Option<Pending> {
 }
 
 pub(crate) fn register_external(after: AfterTransfer, async_drop: Option<u64>) -> u64 {
-    register(0, after, async_drop)
+    register(0, after, async_drop, None)
 }
 
 pub(crate) fn cancel_external(id: u64) {
-    if let Some(p) = unregister(id) { sh::end_async_drop(p.async_drop, false); }
+    if let Some(p) = unregister(id) {
+        sh::end_async_drop(p.async_drop, false);
+        super::cleanup_stage(p.cleanup);
+    }
 }
 
 pub(crate) fn external_done(id: u64, done: bool, invalidate_undo: bool, error: Option<String>) -> ShellTransferDone {
@@ -91,6 +97,7 @@ pub(crate) fn start_fileop(
     clipboard: u32,
     after: AfterTransfer,
     async_drop: Option<u64>,
+    cleanup: Option<PathBuf>,
 ) -> bool {
     let clash = dir.starts_with(sh::PORTABLE) || jobs::clashes(&paths, &dir);
     let mut replace = Vec::new(); // the files the person has agreed to replace
@@ -101,8 +108,8 @@ pub(crate) fn start_fileop(
                     replace = keep.iter().filter(|&&i| taken[i]).map(|&i| paths[i].clone()).collect();
                     keep.into_iter().map(|i| paths[i].clone()).collect()
                 }
-                Ok(_) => { sh::end_async_drop(async_drop, false); return false; }
-                Err(e) => { warn(h, &e); sh::end_async_drop(async_drop, false); return false; }
+                Ok(_) => { sh::end_async_drop(async_drop, false); super::cleanup_stage(cleanup); return false; }
+                Err(e) => { warn(h, &e); sh::end_async_drop(async_drop, false); super::cleanup_stage(cleanup); return false; }
             }
         } else {
             paths // a mixed tree or unknown metadata: keep Windows' original conflict/recovery UI
@@ -112,7 +119,7 @@ pub(crate) fn start_fileop(
     };
     let plan = undo::paste_plan(&paths, &dir, clash);
     let pidls = sh::marshal_portable(&paths, &dir);
-    let id = register(clipboard, after, async_drop);
+    let id = register(clipboard, after, async_drop, cleanup);
     let hw = h as isize;
     let op = if cut { sh::Op::Move } else { sh::Op::Copy };
     let spawned = std::thread::Builder::new().name("shell-transfer".into()).spawn(move || {
@@ -120,7 +127,10 @@ pub(crate) fn start_fileop(
         let _ = wm::SHELL_TRANSFER.post(hw, done);
     });
     if let Err(e) = spawned {
-        if let Some(p) = unregister(id) { sh::end_async_drop(p.async_drop, false); }
+        if let Some(p) = unregister(id) {
+            sh::end_async_drop(p.async_drop, false);
+            super::cleanup_stage(p.cleanup);
+        }
         warn(h, &e.to_string());
         return false;
     }
@@ -168,7 +178,7 @@ fn run_fileop_worker(
 /// Runs `sh::paste_items` (portable MTP items or virtual RDP clipboard files) on a background STA worker.
 pub(crate) fn start_paste_items(h: HWND, dir: PathBuf) -> bool {
     let pidls = sh::marshal_portable(&[], &dir);
-    let id = register(0, AfterTransfer::Paste, None);
+    let id = register(0, AfterTransfer::Paste, None, None);
     let hw = h as isize;
     let spawned = std::thread::Builder::new().name("shell-paste-items".into()).spawn(move || {
         use windows::Win32::System::Ole::{OleInitialize, OleUninitialize};
@@ -201,6 +211,7 @@ pub(crate) fn start_paste_items(h: HWND, dir: PathBuf) -> bool {
 pub(crate) fn finish_shell_transfer(h: HWND, done: ShellTransferDone) {
     let Some(pending) = unregister(done.id) else { return };
     sh::end_async_drop(pending.async_drop, done.done);
+    super::cleanup_stage(pending.cleanup);
     if done.invalidate_undo { record_unsupported(); }
     if let Some(action) = done.undo {
         arrived(&action);
@@ -223,8 +234,8 @@ mod tests {
 
     #[test]
     fn pending_registry_tracks_multiple_concurrent_transfers_and_clipboard_dedup() {
-        let a = register(42, AfterTransfer::Paste, None);
-        let b = register(0, AfterTransfer::Refresh, None);
+        let a = register(42, AfterTransfer::Paste, None, None);
+        let b = register(0, AfterTransfer::Refresh, None, None);
         assert!(busy());
         assert!(has_clipboard(42));
         assert!(!has_clipboard(0));
@@ -265,7 +276,7 @@ mod tests {
         };
         assert!(!hwnd.is_null());
 
-        assert!(start_fileop(hwnd, false, vec![src.clone()], dst_dir.clone(), 0, AfterTransfer::Refresh, None));
+        assert!(start_fileop(hwnd, false, vec![src.clone()], dst_dir.clone(), 0, AfterTransfer::Refresh, None, None));
         assert!(busy(), "transfer must be tracked as active immediately upon return");
 
         let received: Arc<Mutex<Option<ShellTransferDone>>> = Arc::new(Mutex::new(None));

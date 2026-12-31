@@ -10,6 +10,7 @@ struct TabDrop {
     chrome: isize,
     dragged: RefCell<Vec<PathBuf>>,
     right: std::cell::Cell<bool>,
+    async_ok: std::cell::Cell<bool>,
     virtual_files: std::cell::Cell<bool>,
     helper: Option<IDropTargetHelper>,
     helper_active: std::cell::Cell<bool>,
@@ -84,7 +85,8 @@ impl TabDrop {
             link
         } else {
             let dragged = self.dragged.borrow();
-            let eff = transfer(k, allowed, &dragged, &to);
+            let ephemeral = super::drop_async::ephemeral_source(self.async_ok.get(), &dragged);
+            let eff = transfer(k, allowed, &dragged, &to, ephemeral);
             if eff != DROPEFFECT_NONE && !dragged.is_empty() && !self.right.get() && to_do(dragged.clone(), &to, eff == DROPEFFECT_COPY).is_empty() {
                 DROPEFFECT_NONE
             } else {
@@ -102,6 +104,7 @@ impl IDropTarget_Impl for TabDrop_Impl {
     fn DragEnter(&self, o: Ref<'_, IDataObject>, k: MODIFIERKEYS_FLAGS, pt: &POINTL, e: *mut DROPEFFECT) -> Result<()> {
         let has_hdrop = o.ok().is_ok_and(has_hdrop_format);
         let paths = if has_hdrop { o.ok().and_then(hdrop_paths).unwrap_or_default() } else { Vec::new() };
+        self.async_ok.set(o.ok().is_ok_and(super::drop_async::async_capable));
         self.virtual_files.set(paths.is_empty() && (has_hdrop || o.ok().is_ok_and(has_virtual_files)));
         *self.dragged.borrow_mut() = paths;
         self.right.set(k.contains(MK_RBUTTON));
@@ -179,21 +182,22 @@ impl IDropTarget_Impl for TabDrop_Impl {
             return Ok(());
         }
         // a folder never goes into itself
-        let eff = transfer(k, allowed, &paths, &to);
+        let ephemeral = super::drop_async::ephemeral_source(self.async_ok.get(), &paths);
+        let eff = transfer(k, allowed, &paths, &to, ephemeral);
         let copy = eff == DROPEFFECT_COPY;
         let paths: Vec<PathBuf> = to_do(paths, &to, copy).into_iter().filter(|p| !to.starts_with(p)).collect();
         if paths.is_empty() || eff == DROPEFFECT_NONE {
             return Ok(());
         }
         preview.finish(eff);
-        unsafe { *e = super::drop_async::dispatch_drop(self.main, o.ok().ok(), paths, to, !copy, eff, crate::actions::AfterTransfer::Refresh) };
+        unsafe { *e = super::drop_async::dispatch_drop(self.main, o.ok().ok(), paths, to, !copy, eff, crate::actions::AfterTransfer::Refresh, ephemeral) };
         Ok(())
     }
 }
 
 pub fn register_tab_drop(chrome: *mut c_void, main: isize) -> Result<()> {
     let helper = unsafe { CoCreateInstance::<_, IDropTargetHelper>(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER).ok() };
-    let t: IDropTarget = TabDrop { main, chrome: chrome as isize, dragged: Default::default(), right: Default::default(), virtual_files: Default::default(), helper, helper_active: Default::default() }.into();
+    let t: IDropTarget = TabDrop { main, chrome: chrome as isize, dragged: Default::default(), right: Default::default(), async_ok: Default::default(), virtual_files: Default::default(), helper, helper_active: Default::default() }.into();
     super::drop::lifetime::register(HWND(chrome), &t)
 }
 

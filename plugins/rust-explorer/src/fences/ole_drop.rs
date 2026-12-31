@@ -203,14 +203,17 @@ pub(crate) fn after_transfer(hwnd: HWND) {
 /// neither the drag source (`SHDoDragDrop`) nor the desktop UI blocks on file I/O.
 fn run_choice(o: &IDataObject, menu: &DropChoiceState, action: DropAction) -> DROPEFFECT {
     let Ok(paths) = dropped_paths(o) else { return DROPEFFECT_NONE };
-    let copy = action == DropAction::Copy;
+    // A source's temp extraction without async support is copied, never moved: its folder is gone when Drop returns.
+    let ephemeral = crate::sh::ephemeral_source(crate::sh::async_capable(o), &paths);
+    let copy = action == DropAction::Copy || ephemeral;
     let paths = operable_paths(&paths, &menu.folder, copy);
     if paths.is_empty() { return DROPEFFECT_NONE; }
     let hwnd = FENCES.lock().ok().and_then(|f| f.get(menu.fence).map(|f| f.hwnd.get())).unwrap_or(0);
     if hwnd == 0 { return DROPEFFECT_NONE; }
     let owner = unsafe { GetWindow(hwnd as HWND, GW_OWNER) };
     if owner.is_null() { return DROPEFFECT_NONE; }
-    crate::sh::dispatch_drop(owner as isize, Some(o), paths, menu.folder.clone(), !copy, action.effect(), crate::actions::AfterTransfer::Fence(hwnd))
+    let eff = if ephemeral { DROPEFFECT_COPY } else { action.effect() };
+    crate::sh::dispatch_drop(owner as isize, Some(o), paths, menu.folder.clone(), !copy, eff, crate::actions::AfterTransfer::Fence(hwnd), ephemeral)
 }
 
 impl IDropTarget_Impl for ChoiceDrop_Impl {

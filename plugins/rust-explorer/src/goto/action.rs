@@ -93,7 +93,7 @@ fn transfer_to(h: HWND, selection: &[PathBuf], dest: &Path, is_move: bool) {
     if fast && !jobs::busy() {
         jobs::copy(h as isize, selection.to_vec(), dest_buf, if is_move { Some(0) } else { None });
     } else {
-        start_fileop(h, is_move, selection.to_vec(), dest_buf, 0, AfterTransfer::Refresh, None);
+        start_fileop(h, is_move, selection.to_vec(), dest_buf, 0, AfterTransfer::Refresh, None, None);
     }
 }
 
