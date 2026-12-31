@@ -2,6 +2,7 @@
 //! (split out of main.rs; shares its items through `super::*`).
 
 use super::*;
+mod photo_order;
 
 /// Our own tools installed by the launcher (photoview): the exe in Program Files, None when not installed.
 pub(super) fn tool(name: &str) -> Option<PathBuf> {
@@ -17,11 +18,32 @@ pub(super) fn single_click() -> bool {
     f._bitfield & 0x20 == 0 // fDoubleClickInWebView, the 6th flag
 }
 
+/// Keeps LVS_EX_ONECLICKACTIVATE in sync with Windows' single-click folder option on ShellState changes (#4859).
+pub(crate) unsafe fn sync_single_click(lp: LPARAM) {
+    if lp != 0 {
+        let p = lp as *const u16;
+        let mut n = 0usize;
+        while n < 32 && unsafe { *p.add(n) } != 0 { n += 1; }
+        if !String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(p, n) }).eq_ignore_ascii_case("ShellState") { return; }
+    }
+    let val = if single_click() { LVS_EX_ONECLICKACTIVATE as isize } else { 0 };
+    let lists = ST.with_borrow(|st| [st.main_list, st.glist]);
+    for list in lists {
+        if !list.is_null() && unsafe { IsWindow(list) } != 0 {
+            put(list, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_ONECLICKACTIVATE as usize, val);
+        }
+    }
+}
+
 pub(super) fn is_pic(p: &std::path::Path) -> bool {
     p.extension().and_then(|e| e.to_str()).is_some_and(|e| ["jpg", "jpeg", "jfif", "png", "bmp", "gif", "tif", "tiff", "webp", "heic", "avif"].contains(&e.to_ascii_lowercase().as_str()))
 }
 
+/// Home lists links to real items; the virtual page itself has no property sheet.
+pub(super) fn has_property_sheet(path: &Path) -> bool { !is_home(path) }
+
 pub(super) fn properties(path: &PathBuf) {
+    if !has_property_sheet(path) { return; }
     if sh::is_portable(path) {
         let _ = sh::portable_properties(ptr::null_mut(), path);
         return;
@@ -228,7 +250,7 @@ pub(super) unsafe fn activate(h: HWND, p: PathBuf, is_dir: bool) {
     else if zip == Some(ZipOpen::Viewer) { load(h, p) } // a zip opens like a folder (on the desktop: in its own window, above, #738); "Extract here" is in its menu
     else if let Some(exe) = tool("photoview").filter(|_| is_pic(&p)) {
         winrust_common::files::add_to_recent(&p);
-        let _ = std::process::Command::new(exe).arg(&p).spawn();
+        photo_order::launch(&exe, &p);
     }
     else {
         if !is_dir && p.is_file() {
@@ -361,6 +383,14 @@ mod new_entry_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn home_itself_has_no_properties_but_real_items_keep_their_verb() {
+        assert!(!has_property_sheet(Path::new(HOME)));
+        for path in [r"C:\Work", r"C:\Work\paper.txt", r"\\server\share", sh::PORTABLE] {
+            assert!(has_property_sheet(Path::new(path)), "{path}");
+        }
+    }
 
     #[test]
     fn f2_renames_the_hits_of_a_search_from_a_page_without_files() {

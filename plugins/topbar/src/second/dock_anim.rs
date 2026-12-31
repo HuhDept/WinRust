@@ -1,4 +1,4 @@
-//! Smooth reveal/hide animation for secondary Oxid docks: matches the main dock's wall-clock timing, cubic ease-out
+//! Smooth reveal/hide animation for secondary docks (Oxid's and the other floating ones): matches the main dock's wall-clock timing, cubic ease-out
 //! slide, and in-place fold/unfold (`liquid::tilt`), with a first-frame `WS_EX_LAYERED` paint guard.
 
 use super::*;
@@ -225,9 +225,9 @@ pub(super) unsafe fn set_target(hwnd: HWND, monitor: [i32; 4], show: bool, fulls
     let now = crate::now_ms();
     let is_visible = IsWindowVisible(hwnd) != 0;
     let motion = winrust_common::motion::enabled();
-    let fallback = || dock::stands(hwnd);
+    let stands = dock::stands(hwnd); // asked before the loan below: it looks into ANIMS too (a bar that just became a dock is not there yet)
     let (start, canceled, notch) = ANIMS.with_borrow_mut(|m| {
-        let a = m.entry(hwnd as isize).or_insert_with(|| DockAnim::new(fallback(), monitor[3], is_visible));
+        let a = m.entry(hwnd as isize).or_insert_with(|| DockAnim::new(stands, monitor[3], is_visible));
         let (was_active, was_fullscreen) = (a.slide.is_some(), a.fullscreen);
         let start = a.set_target(show, fullscreen, is_visible, now, motion);
         (start, was_active && a.slide.is_none(), was_fullscreen != fullscreen)
@@ -301,6 +301,17 @@ mod tests {
 
     const HOME: [i32; 4] = [1960, 1028, 2960, 1076];
     const MON_BOTTOM: i32 = 1080;
+
+    #[test]
+    fn a_bar_that_just_became_a_dock_can_be_sent_away_before_it_is_placed() {
+        let bar = std::ptr::without_provenance_mut(0x7ff0); // no such window, and `sync_home` never saw it
+        unsafe {
+            set_target(bar, [1920, 0, 3840, 1080], true, false);
+            assert!(home_rect(bar).is_some());
+            forget(bar);
+        }
+        assert!(home_rect(bar).is_none());
+    }
 
     #[test]
     fn slide_tracks_wall_clock_and_cubic_ease_out() {

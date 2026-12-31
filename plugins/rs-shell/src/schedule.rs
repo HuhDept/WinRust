@@ -42,6 +42,26 @@ pub(crate) fn in_window(now: u32, from: u32, to: u32) -> bool {
     if from < to { now >= from && now < to } else { now >= from || now < to }
 }
 
+/// Milliseconds until the next schedule boundary (`from` or `to`), or `None` when the window is invalid.
+/// Always strictly positive (`>= 1000 ms`) so a boundary never triggers a zero-ms busy-loop.
+pub(crate) fn ms_until_next(now_min: u32, now_sec: u32, from: u32, to: u32) -> Option<u32> {
+    if from >= 1440 || to >= 1440 || from == to || now_min >= 1440 {
+        return None;
+    }
+    let now_s = now_min * 60 + now_sec.min(59);
+    let target_s = if in_window(now_min, from, to) { to } else { from } * 60;
+    let delta_s = if target_s > now_s { target_s - now_s } else { 86_400 - now_s + target_s };
+    Some(delta_s * 1_000)
+}
+
+/// Milliseconds until the next saved Night Light schedule boundary, or `None` when the schedule is off.
+pub(crate) fn ms_until_next_change() -> Option<u32> {
+    let (from, to) = window()?;
+    let mut t: SYSTEMTIME = unsafe { std::mem::zeroed() };
+    unsafe { GetLocalTime(&mut t) };
+    ms_until_next(minutes(u32::from(t.wHour), u32::from(t.wMinute)), u32::from(t.wSecond), from, to)
+}
+
 /// The Kelvin to switch to now: None when the schedule has nothing to change, Some(0) to turn the filter off,
 /// Some(k) to turn it on. `applied` is the state the schedule last set (None = never set).
 pub(crate) fn next_kelvin(now: u32, from: u32, to: u32, applied: Option<bool>, last: Option<u32>) -> Option<u32> {
@@ -162,5 +182,30 @@ mod tests {
         assert_eq!(minutes(22, 30), 1350);
         assert_eq!(minutes(23, 59), 1439);
         assert!(now_minutes() < 1440);
+    }
+
+    #[test]
+    fn ms_until_next_handles_daytime_overnight_boundaries_and_dst_jumps() {
+        let (day_from, day_to) = (minutes(9, 0), minutes(17, 30));
+        assert_eq!(ms_until_next(minutes(8, 59), 45, day_from, day_to), Some(15_000));
+        assert_eq!(ms_until_next(minutes(9, 0), 0, day_from, day_to), Some(510 * 60 * 1_000));
+        assert_eq!(ms_until_next(minutes(17, 30), 0, day_from, day_to), Some(930 * 60 * 1_000));
+
+        let (night_from, night_to) = (minutes(22, 0), minutes(7, 0));
+        assert_eq!(ms_until_next(minutes(21, 59), 30, night_from, night_to), Some(30_000));
+        assert_eq!(ms_until_next(minutes(23, 59), 59, night_from, night_to), Some((7 * 3600 + 1) * 1_000));
+        assert_eq!(ms_until_next(minutes(6, 59), 45, night_from, night_to), Some(15_000));
+
+        // Invalid or disabled windows never return a wait time.
+        assert_eq!(ms_until_next(minutes(12, 0), 0, 0, 0), None);
+        assert_eq!(ms_until_next(minutes(12, 0), 0, 1440, 100), None);
+        assert_eq!(ms_until_next(1440, 0, night_from, night_to), None);
+
+        // DST spring-forward (+1 h: 21:30 -> 22:30) and fall-back (-1 h: 22:30 -> 21:30):
+        // re-evaluating against local time immediately switches state and points to the new next boundary.
+        assert_eq!(ms_until_next(minutes(21, 30), 0, night_from, night_to), Some(30 * 60 * 1_000));
+        assert_eq!(next_kelvin(minutes(22, 30), night_from, night_to, Some(false), None), Some(DEFAULT_KELVIN));
+        assert_eq!(ms_until_next(minutes(22, 30), 0, night_from, night_to), Some((8 * 60 + 30) * 60 * 1_000));
+        assert_eq!(next_kelvin(minutes(21, 30), night_from, night_to, Some(true), None), Some(0));
     }
 }

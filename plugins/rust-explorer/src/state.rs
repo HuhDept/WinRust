@@ -211,6 +211,7 @@ pub(crate) const MENU_EDIT: u32 = 0x901D;
 pub(crate) const MENU_SHORTCUT: u32 = 0x901E;
 pub(crate) const MENU_SHORTCUT_DESKTOP: u32 = 0x9038;
 pub(crate) const MENU_BG_FULL: u32 = 0x9039;
+pub(crate) const MENU_NEW_FENCE: u32 = 0x903B;
 pub(crate) const MENU_CHECKSUM: u32 = 0x901F;
 pub(crate) const MENU_LABEL: u32 = 0x9020;
 pub(crate) const MENU_PS_RUN: u32 = 0x9021;
@@ -218,6 +219,18 @@ pub(crate) const MENU_LOCATION_WIN: u32 = 0x9022;
 pub(crate) const MENU_COLOR: u32 = 0x9030; // and the next seven: labels.rs
 pub(crate) const MENU_WALLPAPER_SCREEN: u32 = 0x9040; // + the screen's index, for up to WALLPAPER_SCREENS of them
 pub(crate) const WALLPAPER_SCREENS: usize = 8;
+pub(crate) const MENU_DESK_ICON_LARGE: u32 = 0x9050;
+pub(crate) const MENU_DESK_ICON_MED: u32 = 0x9051;
+pub(crate) const MENU_DESK_ICON_SMALL: u32 = 0x9052;
+pub(crate) const MENU_DESK_ARRANGE: u32 = 0x9053;
+pub(crate) const MENU_DESK_AUTOSORT: u32 = 0x9054;
+pub(crate) const MENU_DESK_TOGGLE_ICONS: u32 = 0x9055;
+pub(crate) const MENU_DESK_SORT_NAME: u32 = 0x9056;
+pub(crate) const MENU_DESK_SORT_SIZE: u32 = 0x9057;
+pub(crate) const MENU_DESK_SORT_TYPE: u32 = 0x9058;
+pub(crate) const MENU_DESK_SORT_DATE: u32 = 0x9059;
+pub(crate) const MENU_DESK_REFRESH: u32 = 0x905A;
+pub(crate) const MENU_DESK_PASTE: u32 = 0x905B;
 
 
 

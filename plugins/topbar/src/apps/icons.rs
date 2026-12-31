@@ -154,6 +154,10 @@ pub(crate) unsafe fn item_icon(path: &str, px: i32) -> HICON {
     if px <= 0 {
         return null_mut();
     }
+    let new = super::icon_watch::replaced_icon(path, px);
+    if !new.is_null() {
+        return new;
+    }
     let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(wide(path).as_ptr()), None) else { return null_mut() };
     let Ok(f) = item.cast::<IShellItemImageFactory>() else { return null_mut() };
     load_icon_at_size(px, |size| {

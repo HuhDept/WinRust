@@ -3,28 +3,46 @@ use windows::{core::*, Win32::{Foundation::*, System::{Com::*, DataExchange::Reg
 use super::clip::ui;
 use winrust_common::t;
 
+/// 桌面拖动不走 `SHDoDragDrop` 的默认拖拽图合成，避免在 Windows 11 上出现白底大图标覆盖桌面吸附预览。
+#[implement(IDropSource)]
+struct PlainDropSource;
+
+impl IDropSource_Impl for PlainDropSource_Impl {
+    fn QueryContinueDrag(&self, escape_pressed: BOOL, keys: MODIFIERKEYS_FLAGS) -> HRESULT {
+        if escape_pressed.as_bool() { DRAGDROP_S_CANCEL }
+        else if !keys.contains(MK_LBUTTON) && !keys.contains(MK_RBUTTON) { DRAGDROP_S_DROP }
+        else { S_OK }
+    }
+    fn GiveFeedback(&self, _: DROPEFFECT) -> HRESULT { DRAGDROP_S_USEDEFAULTCURSORS }
+}
+
 /// Starts an OLE drag of `paths`. A non-null `list` supplies the shell's default drag image; desktop icon drags
 /// pass null and draw their own live, snapped target preview.
 pub fn drag(h: *mut c_void, list: *mut c_void, paths: &[PathBuf]) -> Result<()> {
     unsafe {
         let hwnd = HWND(h);
         let data = drag_data(hwnd, paths)?;
-        if !list.is_null() {
-            if let Ok(helper) = CoCreateInstance::<_, IDragSourceHelper>(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER) {
-                let mut pt = POINT::default();
-                let ppt = if GetCursorPos(&mut pt).is_ok() {
-                    let mut c = windows_sys::Win32::Foundation::POINT { x: pt.x, y: pt.y };
-                    let _ = windows_sys::Win32::Graphics::Gdi::ScreenToClient(list, &mut c);
-                    pt.x = c.x;
-                    pt.y = c.y;
-                    Some(&pt as *const POINT)
-                } else {
-                    None
-                };
-                let _ = helper.InitializeFromWindow(Some(HWND(list)), ppt, &data);
-            }
+        let allowed = DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK;
+        if list.is_null() {
+            let src: IDropSource = PlainDropSource.into();
+            let mut eff = DROPEFFECT_NONE;
+            DoDragDrop(&data, &src, allowed, &mut eff).ok()?;
+            return Ok(());
         }
-        SHDoDragDrop(Some(hwnd), &data, None, DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK)?;
+        if let Ok(helper) = CoCreateInstance::<_, IDragSourceHelper>(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER) {
+            let mut pt = POINT::default();
+            let ppt = if GetCursorPos(&mut pt).is_ok() {
+                let mut c = windows_sys::Win32::Foundation::POINT { x: pt.x, y: pt.y };
+                let _ = windows_sys::Win32::Graphics::Gdi::ScreenToClient(list, &mut c);
+                pt.x = c.x;
+                pt.y = c.y;
+                Some(&pt as *const POINT)
+            } else {
+                None
+            };
+            let _ = helper.InitializeFromWindow(Some(HWND(list)), ppt, &data);
+        }
+        SHDoDragDrop(Some(hwnd), &data, None, allowed)?;
         Ok(())
     }
 }
@@ -497,5 +515,17 @@ mod tests {
         let _ = std::fs::remove_file(&p);
         unsafe { OleUninitialize() };
         assert_eq!(res, DROPEFFECT_NONE);
+    }
+
+    #[test]
+    fn plain_drop_source_continues_drops_and_cancels_correctly() {
+        let src: IDropSource = PlainDropSource.into();
+        unsafe {
+            assert_eq!(src.QueryContinueDrag(false, MK_LBUTTON), S_OK);
+            assert_eq!(src.QueryContinueDrag(false, MK_RBUTTON), S_OK);
+            assert_eq!(src.QueryContinueDrag(false, MODIFIERKEYS_FLAGS(0)), DRAGDROP_S_DROP);
+            assert_eq!(src.QueryContinueDrag(true, MK_LBUTTON), DRAGDROP_S_CANCEL);
+            assert_eq!(src.GiveFeedback(DROPEFFECT_MOVE), DRAGDROP_S_USEDEFAULTCURSORS);
+        }
     }
 }

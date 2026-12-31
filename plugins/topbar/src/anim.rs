@@ -253,6 +253,7 @@ pub(super) unsafe fn bar_step(hwnd: HWND) {
         let (show_ms, hide_ms) = slide_durations();
         slide = BarSlide { t0: now, p0: BAR_P.get(), target, show_ms, hide_ms, last_pos: None };
     }
+    let first_step = slide.last_pos.is_none();
     let p = slide.progress(now);
     BAR_P.set(p);
     if mac_dock() {
@@ -272,6 +273,11 @@ pub(super) unsafe fn bar_step(hwnd: HWND) {
         let raise = should_raise_on_step(shown, p, target, slide.last_pos.is_none(), FULLSCREEN.load(Relaxed));
         SetWindowPos(hwnd, HWND_TOPMOST, px, py, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | if raise { 0 } else { SWP_NOZORDER });
         slide.last_pos = Some((px, py));
+    }
+    // While sliding, the screen edge crosses the interior of the layered bitmap.
+    // Repaint once without holes until the final frame restores click-through.
+    if first_step && p != target && opt(Opt::ClickThroughGaps) != 0 && !dock() && !vert() {
+        InvalidateRect(hwnd, null(), 0);
     }
     if shown && mac_dock() {
         // It comes back over something else than it left: the glass looks at what is behind it now, while the dock can

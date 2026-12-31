@@ -20,6 +20,9 @@ thread_local! {
     pub(super) static SW_PT: Cell<Option<(i32, i32)>> = const { Cell::new(None) };
     // a game's cursor clip when the switcher opened, and its window: put back on close when we return to it
     pub(super) static SW_CLIP: Cell<Option<(RECT, HWND)>> = const { Cell::new(None) };
+    // force_fg takes the foreground by attaching and detaching its input queue, and that churn deactivates the window
+    // for a moment: it must not close the grid it has just shown (#4801)
+    static SW_ACTIVATING: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Keep windows on the listed foreground window's monitor, falling back to the pointer
@@ -79,9 +82,9 @@ pub(super) unsafe fn alt_tab(back: bool, by_row: bool) {
         }
         // Filtering preserves z-order within each tier. Only query topmost styles for
         // windows that made the grid, then move overlays behind normal windows (#549).
-        let with_topmost: Vec<_> = v.iter().map(|&w| (w, GetWindowLongW(w, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0)).collect();
-        v = recent::order(&with_topmost, front);
-        SW.set((v, if n == 1 { 0 } else if back { n - 1 } else { 1 }));
+        v = recent::live_order(&v, front);
+        let desktop = recent::apply_desktop(&mut v, front);
+        SW.set((v, if back { n - 1 } else { usize::from(n > 1 && !desktop) }));
         SW_MON.set(mon);
         // a game in mouse-look clips the pointer to a pixel at its center and re-clips it while it keeps the focus, so the
         // pointer snaps back the moment it leaves the cards. Take the focus (as the system switcher does) so the game lets
@@ -97,7 +100,9 @@ pub(super) unsafe fn alt_tab(back: bool, by_row: bool) {
         sw_layout(sw);
         outside_click::watch();
         // Own the foreground until the handoff, even when the cursor was not clipped.
+        SW_ACTIVATING.set(true);
         force_fg(sw);
+        SW_ACTIVATING.set(false);
         InvalidateRect(sw, null(), 0);
     } else {
         navigation::step(sw, back, by_row);
@@ -181,6 +186,12 @@ unsafe fn switch_to_card(w: HWND) {
     }
 }
 
+/// A `WM_ACTIVATE (WA_INACTIVE)` closes the grid only once it is open and has taken the foreground: the churn of
+/// `force_fg` while it does must not close the grid it has just shown (#4801).
+fn cancel_on_deactivate(switching: bool, activating: bool, visible: bool) -> bool {
+    switching && !activating && visible
+}
+
 fn handoff<T>(target: Option<T>, activate: impl FnOnce(T), hide: impl FnOnce()) {
     if let Some(w) = target { activate(w); }
     hide();
@@ -243,7 +254,16 @@ pub(super) unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
         thumbs::CARD_ICON_READY => thumbs::take_exe_icons(),
         load::SW_LOAD => load::card(hwnd, wp, lp),
         WM_MOUSEACTIVATE => return MA_NOACTIVATE as isize,
-        WM_ACTIVATE if (wp & 0xffff) == WA_INACTIVE as usize => if SWITCHING.swap(false, Relaxed) && IsWindowVisible(hwnd) != 0 { alt_done(true); },
+        // a window of ours takes the foreground from inside its own loop: the fallback of fg::force for a grid Windows
+        // refused to put in front, as the bar and the flyouts do. A hidden grid that took it stranded the focus on the
+        // bar (#4801).
+        msg if msg == winrust_common::fg::WM_FORCE => { winrust_common::fg::take_foreground(hwnd); return 0; }
+        WM_ACTIVATE if (wp & 0xffff) == WA_INACTIVE as usize => {
+            if cancel_on_deactivate(SWITCHING.load(Relaxed), SW_ACTIVATING.get(), IsWindowVisible(hwnd) != 0) {
+                SWITCHING.store(false, Relaxed);
+                alt_done(true);
+            }
+        }
         WM_MOUSEMOVE => {
             if SW_PT.get().is_some_and(|p| nudged(p, cursor(), sc(10))) {
                 return 0;
@@ -301,6 +321,14 @@ pub(super) unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
 #[cfg(test)]
 mod tests {
     use std::cell::{Cell, RefCell};
+
+    #[test]
+    fn a_deactivation_while_taking_the_foreground_keeps_the_grid() {
+        assert!(super::cancel_on_deactivate(true, false, true));
+        assert!(!super::cancel_on_deactivate(true, true, true), "force_fg's own churn closed the grid");
+        assert!(!super::cancel_on_deactivate(false, false, true));
+        assert!(!super::cancel_on_deactivate(true, false, false));
+    }
 
     #[test]
     fn switcher_hands_off_before_hiding() {

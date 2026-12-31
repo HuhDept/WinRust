@@ -172,7 +172,9 @@ pub(super) fn keyboard_tag(klid: &str) -> Option<String> {
     let stem = stem.strip_suffix(".dll").or_else(|| stem.strip_suffix(".DLL")).unwrap_or(stem);
     let body = stem.strip_prefix("KBD").or_else(|| stem.strip_prefix("kbd")).unwrap_or(stem);
     let tag: String = body.chars().take(3).collect::<String>().to_uppercase();
-    (tag.len() >= 2).then_some(tag)
+    // KBDUR1 (Ukrainian Enhanced) would tag "UR1"; a digit is a variant number, not a language tag,
+    // so callers fall back to the language abbreviation ("UKR").
+    (tag.len() >= 2 && tag.chars().all(|c| c.is_ascii_alphabetic())).then_some(tag)
 }
 
 pub(super) fn lang_short_of(lang: u32) -> String {

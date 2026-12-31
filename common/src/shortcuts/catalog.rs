@@ -1,6 +1,6 @@
 //! Tool and action catalog, default bindings, table parsing/formatting, and conflict checks.
 use super::{MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, Shortcut, sc};
-use crate::t;
+use crate::{t, tr};
 use std::path::PathBuf;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -43,12 +43,12 @@ impl Tool {
     }
     pub fn name(self) -> &'static str {
         match self {
-            Tool::Search => t!("Поиск (rust-search)", "Search (rust-search)", lo: "ຄົ້ນຫາ (rust-search)", ar: "البحث (rust-search)", ja: "検索 (rust-search)", pt: "Pesquisa (rust-search)", zh: "文件搜索 (rust-search)", es: "Búsqueda (rust-search)", tw: "檔案搜尋 (rust-search)", uk: "Пошук (rust-search)", fr: "Recherche (rust-search)", de: "Suche (rust-search)", tr: "Arama (rust-search)", pl: "Wyszukiwanie (rust-search)"),
-            Tool::Topbar => t!("Панель и рабочий стол (topbar)", "Bar and desktop (topbar)", lo: "ແຖບວຽກ ແລະ ເດັສທັອບ (topbar)", ar: "الشريط وسطح المكتب (topbar)", ja: "バーとデスクトップ (topbar)", pt: "Barra e área de trabalho (topbar)", zh: "任务栏与桌面 (topbar)", es: "Barra y escritorio (topbar)", tw: "工作列與桌面 (topbar)", uk: "Панель і робочий стіл (topbar)", fr: "Barre et bureau (topbar)", de: "Leiste und Desktop (topbar)", tr: "Çubuk ve masaüstü (topbar)", pl: "Pasek i pulpit (topbar)"),
-            Tool::Explorer => t!("Файловый менеджер (rust-explorer)", "File manager (rust-explorer)", lo: "ຕົວຈັດການໄຟລ໌ (rust-explorer)", ar: "مدير الملفات (rust-explorer)", ja: "ファイルマネージャー (rust-explorer)", pt: "Gerenciador de arquivos (rust-explorer)", zh: "文件管理器 (rust-explorer)", es: "Administrador de archivos (rust-explorer)", tw: "檔案管理員 (rust-explorer)", uk: "Файловий менеджер (rust-explorer)", fr: "Gestionnaire de fichiers (rust-explorer)", de: "Dateimanager (rust-explorer)", tr: "Dosya yöneticisi (rust-explorer)", pl: "Menedżer plików (rust-explorer)"),
-            Tool::TaskMgr => t!("Диспетчер задач (rtaskmgr)", "Task manager (rtaskmgr)", lo: "ຕົວຈັດການວຽກ (rtaskmgr)", ar: "إدارة المهام (rtaskmgr)", ja: "タスクマネージャー (rtaskmgr)", pt: "Gerenciador de tarefas (rtaskmgr)", zh: "任务管理器 (rtaskmgr)", es: "Administrador de tareas (rtaskmgr)", tw: "工作管理員 (rtaskmgr)", uk: "Диспетчер завдань (rtaskmgr)", fr: "Gestionnaire des tâches (rtaskmgr)", de: "Task-Manager (rtaskmgr)", tr: "Görev yöneticisi (rtaskmgr)", pl: "Menedżer zadań (rtaskmgr)"),
-            Tool::PhotoView => t!("Просмотр фото (photoview)", "Photo viewer (photoview)", lo: "ຕົວເບິ່ງຮູບ (photoview)", ar: "عارض الصور (photoview)", ja: "フォトビューアー (photoview)", pt: "Visualizador de fotos (photoview)", zh: "图片查看器 (photoview)", es: "Visor de fotos (photoview)", tw: "相片檢視器 (photoview)", uk: "Перегляд фото (photoview)", fr: "Visionneuse de photos (photoview)", de: "Fotoanzeige (photoview)", tr: "Fotoğraf görüntüleyici (photoview)", pl: "Przeglądarka zdjęć (photoview)"),
-            Tool::WizTree => t!("Анализ диска (wiztree)", "Disk analysis (wiztree)", lo: "ວິເຄາະດິສກ໌ (wiztree)", ar: "تحليل القرص (wiztree)", ja: "ディスク分析 (wiztree)", pt: "Análise de disco (wiztree)", zh: "磁盘分析 (wiztree)", es: "Análisis de disco (wiztree)", tw: "磁碟分析 (wiztree)", uk: "Аналіз диска (wiztree)", fr: "Analyse du disque (wiztree)", de: "Datenträgeranalyse (wiztree)", tr: "Disk analizi (wiztree)", pl: "Analiza dysku (wiztree)"),
+            Tool::Search => tr!("common_lib.search_rust_search"),
+            Tool::Topbar => tr!("common_lib.bar_and_desktop_topbar"),
+            Tool::Explorer => tr!("common_lib.file_manager_rust_explorer"),
+            Tool::TaskMgr => tr!("common_lib.task_manager_rtaskmgr"),
+            Tool::PhotoView => tr!("common_lib.photo_viewer_photoview"),
+            Tool::WizTree => tr!("common_lib.disk_analysis_wiztree"),
         }
     }
     pub fn glyph(self) -> &'static str {
@@ -165,6 +165,7 @@ actions! {
     TilerWider, "tiler.wider", Topbar, true, (W | A, 0xDD), ("Тайлер: главное окно шире", "Tiler: larger main window", "タイラー：メインを広げる", "Mosaico: aumentar a principal", "自动平铺：扩大主窗口", "自動並排：放大主視窗", "Тайлер: ширше головне вікно", "Mosaico: agrandar la principal", "Mosaïque : agrandir la principale", "Kacheln: Hauptfenster größer", "Döşeme: ana pencereyi büyüt", "التبليط: تكبير النافذة الرئيسية", "Kafelki: większe okno główne", "ຂະຫຍາຍກວ້າງຂຶ້ນ");
     TilerNarrower, "tiler.narrower", Topbar, true, (W | A, 0xDB), ("Тайлер: главное окно уже", "Tiler: smaller main window", "タイラー：メインを狭める", "Mosaico: reduzir a principal", "自动平铺：缩小主窗口", "自動並排：縮小主視窗", "Тайлер: вужче головне вікно", "Mosaico: reducir la principal", "Mosaïque : réduire la principale", "Kacheln: Hauptfenster kleiner", "Döşeme: ana pencereyi küçült", "التبليط: تصغير النافذة الرئيسية", "Kafelki: mniejsze okno główne", "ປັບໃຫ້ແຄບລົງ");
     ExplorerNewTab, "explorer.new_tab", Explorer, false, (C, 0x54), ("Новая вкладка", "New tab", "新しいタブ", "Nova aba", "新建标签页", "新增分頁", "Нова вкладка", "Nueva pestaña", "Nouvel onglet", "Neuer Tab", "Yeni sekme", "علامة تبويب جديدة", "Nowa karta", "ແທັບໃໝ່");
+    ExplorerNewWindow, "explorer.new_window", Explorer, false, (0, 0), ("Новое окно", "New window", "新しいウィンドウ", "Nova janela", "新建窗口", "新增視窗", "Нове вікно", "Nueva ventana", "Nouvelle fenêtre", "Neues Fenster", "Yeni pencere", "نافذة جديدة", "Nowe okno", "ໜ້າຕ່າງໃໝ່");
     ExplorerCloseTab, "explorer.close_tab", Explorer, false, (C, 0x57), ("Закрыть вкладку", "Close tab", "タブを閉じる", "Fechar aba", "关闭标签页", "關閉分頁", "Закрити вкладку", "Cerrar pestaña", "Fermer l’onglet", "Tab schließen", "Sekmeyi kapat", "إغلاق علامة التبويب", "Zamknij kartę", "ປິດແທັບ");
     ExplorerReopenTab, "explorer.reopen_tab", Explorer, false, (C | S, 0x54), ("Открыть закрытую вкладку", "Reopen closed tab", "閉じたタブを開く", "Reabrir aba fechada", "重新打开关闭的标签页", "重新開啟關閉的分頁", "Відкрити закриту вкладку", "Reabrir pestaña cerrada", "Rouvrir l’onglet fermé", "Geschlossenen Tab wieder öffnen", "Kapatılan sekmeyi yeniden aç", "إعادة فتح علامة التبويب المغلقة", "Otwórz ponownie zamkniętą kartę", "ເປີດແທັບທີ່ປິດໄປຄືນ");
     ExplorerNextTab, "explorer.next_tab", Explorer, false, (C, 0x09), ("Следующая вкладка", "Next tab", "次のタブ", "Próxima aba", "下一个标签页", "下一個分頁", "Наступна вкладка", "Pestaña siguiente", "Onglet suivant", "Nächster Tab", "Sonraki sekme", "علامة التبويب التالية", "Następna karta", "ແທັບຖັດໄປ");

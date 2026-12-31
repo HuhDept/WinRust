@@ -241,7 +241,7 @@ unsafe fn paint_summary_bar(ui: &Ui, s: &State) {
     } else if s.page == 0 && LTSC_NOTE.get() {
         (ltsc_notice().to_string(), rgb(242, 212, 152))
     } else if s.page == 0 && !winrust_common::proc::elevated() {
-        (t!("Нет прав администратора: запустите от имени администратора", "Not an administrator: run the installer as administrator", ar: "لست مسؤولًا: شغّل المثبّت كمسؤول", ja: "管理者ではありません: 管理者として実行してください", pt: "Sem direitos de administrador: execute como administrador", zh: "没有管理员权限：请以管理员身份运行", es: "Sin permisos de administrador: ejecuta el instalador como administrador", de: "Kein Administrator: Starten Sie das Setup als Administrator", fr: "Vous n’êtes pas administrateur : relancez l’installeur en tant qu’administrateur", tr: "Yönetici izni yok: kurucuyu yönetici olarak aç", tw: "沒有系統管理員權限：請以系統管理員身分執行安裝程式", ko: "관리자 권한이 없습니다. 설치 프로그램을 관리자 권한으로 실행하세요.", uk: "Немає прав адміністратора: запустіть від імені адміністратора", pl: "Brak uprawnień administratora: uruchom instalator jako administrator").into(), rgb(255, 166, 156))
+        (tr!("installer.not_an_administrator_run_the_installer_a").into(), rgb(255, 166, 156))
     } else {
         (String::new(), FLUENT_MUTED)
     };

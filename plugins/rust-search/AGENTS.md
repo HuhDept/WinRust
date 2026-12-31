@@ -9,7 +9,7 @@ Installing it **disables Windows Search** and blocks SearchHost. Do not run `rs 
 
 - `rs.exe` (`src/main.rs` + `src/{index,links,ntfs,search,install}.rs`): `rs <term>` searches file names. `rs --serve` keeps the index in memory, follows the USN journal and
   answers queries over one named pipe per NTFS drive. `rs --install` makes the server a SYSTEM scheduled task. Index slot = MFT record number.
-- `rs-launcher.exe` (`src/bin/rs-launcher/`): the Alt+Space search card, Run mode, the mod runtime and the mod store window, split into focused submodules (`main`, `state`, `lifecycle`, `launch`, `mods`, `hotkeys`, `input`, `wndproc`, `menu`, `purge`, `format`, `ime`, `render_purge`, `render`).
+- `rs-launcher.exe` (`src/bin/rs-launcher/`): the Alt+Space search card, Run mode, the mod runtime and the mod store window, split into focused submodules (`main`, `state`, `lifecycle`, `launch`, `admin`, `mods`, `hotkeys`, `input`, `wndproc`, `menu`, `purge`, `format`, `ime`, `render_purge`, `render`).
 
 The client side of the pipe is in `common/src/search/`; topbar uses it too. rust-explorer searches one folder with `\u{2}folder\u{2}\u{2}text`
 (`search/folder.rs`, answered by `search.rs::list_named`); the reply says whether it has all names. If not (an older
@@ -17,10 +17,12 @@ service, or the journal is not read up to its end), it walks the folder after th
 
 | File / folder under `src/` | What |
 |---|---|
-| `main.rs`, `index.rs` (`index/snapshot.rs`), `ntfs.rs`, `search.rs` (`search/folders.rs`: which folders a request may show), `install.rs` | `rs.exe` named-pipe server, compact MFT index, USN journal tailing, query engine, and scheduled-task install |
+| `main.rs`, `index.rs` (`index/snapshot.rs`), `ntfs.rs`, `search.rs` (`search/folders.rs`: which folders a request may show, `search/places.rs`: where each hit lies), `install.rs` | `rs.exe` named-pipe server, compact MFT index, USN journal tailing, query engine, and scheduled-task install |
 | `io_prio.rs` | best-effort `IoPriorityHintVeryLow` (`SetFileInformationByHandle` with 8-byte-aligned `FILE_IO_PRIORITY_HINT_INFO`) for background scan/tail/snapshot-write handles, and `FILE_FLAG_SEQUENTIAL_SCAN` snapshot read/atomic-write helpers; interactive CLI scans stay at normal priority |
 | `bin/rs-launcher/` | `rs-launcher.exe` UI, window procedure, input/IME, launch/mods/hotkeys, context menu, purge flow, and GDI/GDI+ rendering |
+| `place.rs` | the order of files in a search, shared by both programs: shortcuts, Word and Excel files, other documents, folders, then notes, mail, pictures and archives, `.exe` files, and last what programs keep for themselves |
 | `links.rs` | further names of hard linked files: read from the file table on the first scan (`common/src/mft_read.rs`), asked for again when the journal reports a change |
+| `battery.rs` | "Pause indexing on battery": holds the service's scans, journal tailing and snapshot writes while on battery; queries are still answered |
 | `watch.rs` | breaks off a pipe client that sends no request or does not read its answer |
 | `common.rs` | NTFS drive list and helpers shared by both programs |
 | `quick.rs` | instant rows above file results: calculator, Windows tools and settings by name |

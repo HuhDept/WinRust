@@ -140,6 +140,14 @@ pub(crate) fn button_mode() -> ButtonMode {
     ButtonMode::from_opt(opt(Opt::NeverCombine))
 }
 
+/// PrtSc captures Windows' primary display only (not the bar's monitor); unset captures the whole desktop (#3813).
+pub(crate) fn prtsc_primary() -> bool {
+    prtsc_primary_of(opt(Opt::PrtScPrimary))
+}
+pub(crate) fn prtsc_primary_of(set: u32) -> bool {
+    set != 0
+}
+
 pub(crate) fn uncombine() -> bool {
     button_mode() != ButtonMode::Combined || side_titles()
 }
@@ -299,6 +307,13 @@ mod tests {
         assert!(prtsc_region_of(1));
         assert!(!prtsc_region_of(2));
         assert!(!prtsc_region_of(u32::MAX));
+    }
+
+    #[test]
+    fn primary_display_capture_is_opt_in() {
+        assert!(!prtsc_primary_of(0)); // the default stays the whole desktop
+        assert!(prtsc_primary_of(1));
+        assert!(prtsc_primary_of(u32::MAX));
     }
 
     #[test]

@@ -198,7 +198,6 @@ pub(crate) fn item_at(pt: POINT, sh: &Sheet, w: i32, n: usize) -> Option<usize> 
     if pt.y < PAD + title_h() { return None; }
     let count = n.min(sh.items.len());
     for i in 0..count {
-        let label = crate::shown_name(&sh.items[i], true);
         match sh.view {
             View::Icons => {
                 let (x, y, cw, ch) = icon_slot(i, w, sh.scale);
@@ -210,6 +209,7 @@ pub(crate) fn item_at(pt: POINT, sh: &Sheet, w: i32, n: usize) -> Option<usize> 
                 if pt.x >= ix - pad && pt.x < ix + ipx + pad && pt.y >= iy - pad && pt.y < iy + ipx + pad {
                     return Some(i);
                 }
+                let label = crate::shown_name(&sh.items[i], true, item_path_and_kind(sh, &sh.items[i]).1);
                 let max_lw = desk_alpha::label_max_width(ipx, cw).max(ipx);
                 let est_w = approx_label_width(&label);
                 let lines = if est_w > max_lw { 2 } else { 1 };
@@ -228,6 +228,7 @@ pub(crate) fn item_at(pt: POINT, sh: &Sheet, w: i32, n: usize) -> Option<usize> 
                 let (ly, ch) = list_slot(i);
                 let (x, cw) = (PAD, w - PAD * 2);
                 if pt.y < ly || pt.y >= ly + ch { continue; }
+                let label = crate::shown_name(&sh.items[i], true, item_path_and_kind(sh, &sh.items[i]).1);
                 let hit_w = (sc(24) + approx_label_width(&label)).min(cw);
                 if pt.x >= x && pt.x < x + hit_w { return Some(i); }
             }

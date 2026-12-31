@@ -29,9 +29,10 @@ pub(crate) fn flashing_windows(wins: &[HWND]) -> Vec<bool> {
 }
 
 /// `flash` after `w` (pid `pid`) is activated: its own entry and the hidden flashing windows of its process are
-/// cleared (#632), every other process keeps its request.
-pub(super) fn remaining_flash(flash: &mut Vec<HWND>, w: HWND, pid: u32, pid_of: impl Fn(HWND) -> u32) {
-    flash.retain(|&x| x != w && !(pid != 0 && pid_of(x) == pid));
+/// cleared (#632), every other process keeps its request. A visible flashing window of the same process keeps
+/// its request too: a popup taking the foreground does not answer the main window's alert (#4962).
+pub(super) fn remaining_flash(flash: &mut Vec<HWND>, w: HWND, pid: u32, pid_of: impl Fn(HWND) -> u32, hidden: impl Fn(HWND) -> bool) {
+    flash.retain(|&x| x != w && !(pid != 0 && pid_of(x) == pid && hidden(x)));
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
@@ -112,9 +113,16 @@ mod tests {
 
     #[test]
     fn activating_one_window_keeps_another_processes_request() {
-        let pids = [(10 as HWND, 1u32), (11 as HWND, 1), (20 as HWND, 2)];
+        // 11 is the hidden flashing window of process 1 (#632), 12 its visible main window (#4962)
+        let pids = [(10 as HWND, 1u32), (11 as HWND, 1), (12 as HWND, 1), (20 as HWND, 2)];
         let mut flash: Vec<HWND> = pids.iter().map(|&(w, _)| w).collect();
-        remaining_flash(&mut flash, 10 as HWND, 1, |w| pids.iter().find(|&&(x, _)| x == w).map_or(0, |&(_, p)| p));
-        assert_eq!(flash, vec![20 as HWND]);
+        remaining_flash(
+            &mut flash,
+            10 as HWND,
+            1,
+            |w| pids.iter().find(|&&(x, _)| x == w).map_or(0, |&(_, p)| p),
+            |w| w == 11 as HWND,
+        );
+        assert_eq!(flash, vec![12 as HWND, 20 as HWND]);
     }
 }
