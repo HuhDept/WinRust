@@ -172,6 +172,18 @@ pub(super) unsafe fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Op
     }
 }
 
+/// The caption of the window is the page's own, in every look and after every look switch.
+///
+/// Windows measures a window that has `WS_CAPTION` with a caption of its own (the `WM_NCCALCSIZE`
+/// with wParam 0 that `calc_size` hands to `DefWindowProc`), and the compositor paints that caption
+/// in the system accent colour — magenta or purple under many themes — until the program hands it
+/// its own colours. Measuring the frame again runs `WM_NCCALCSIZE` through `calc_size`, which takes
+/// the caption's place for the page, so the one caption left is the one `paint_buttons` draws.
+pub(super) fn own_caption(hwnd: HWND, t: &Theme) {
+    winrust_common::style::claim_caption(hwnd, t.bg, t.fg);
+    if unsafe { IsWindowVisible(hwnd) != 0 } { winrust_common::style::recompute_frame(hwnd); }
+}
+
 pub(super) unsafe fn paint_buttons(mem: HDC, a: &App, _t: &Theme, cw: i32, ch: i32, zoomed: bool, ink: &mut Ink) {
     let r = style::resolved();
     if r.use_native_window_frame {
@@ -295,5 +307,51 @@ mod tests {
         assert_eq!((at(40, 40), at(SIDE - 8, 40), at(60, 105)), (HTCLIENT, HTCAPTION, HTCLIENT)); // the logo, beside it, the search
         let (_, zlayout) = cluster_for(1010, (HEAD * a.dpi / 96).max(64), a.dpi, true, &r);
         assert_eq!(hit_at(&a, cx(zlayout.maximize_rect), 1, 1010, true), HTMAXBUTTON); // maximized: the top edge belongs to the buttons
+    }
+
+    /// One caption only, the page's own. Windows measures a new window with a caption of its own
+    /// (`WM_NCCALCSIZE` with wParam 0, the form both chrome modules hand to `DefWindowProc`), so the
+    /// page reaches the top edge only once the frame is measured again — and it stays there over a
+    /// look switch, which is what keeps two title bars (the compositor's and ours) from stacking.
+    #[test]
+    fn a_look_switch_keeps_the_single_caption_the_page_draws() {
+        use windows_sys::Win32::UI::HiDpi::GetSystemMetricsForDpi;
+        unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+            unsafe {
+                if let Some(r) = message(h, m, w, l) { return r; }
+                DefWindowProcW(h, m, w, l)
+            }
+        }
+        unsafe {
+            let name = wide("rust-settings-caption-test");
+            let mut wc: WNDCLASSW = std::mem::zeroed();
+            wc.lpfnWndProc = Some(proc);
+            wc.lpszClassName = name.as_ptr();
+            assert_ne!(RegisterClassW(&wc), 0);
+            let h = CreateWindowExW(0, name.as_ptr(), wide("t").as_ptr(), WS_OVERLAPPEDWINDOW, 0, 0, 900, 600, null_mut(), null_mut(), null_mut(), null_mut());
+            assert!(!h.is_null());
+            // How much of the window lies outside the client area: the resize border below it, once
+            // the page takes the caption's place.
+            let outside = || {
+                let (mut w, mut c): (RECT, RECT) = (std::mem::zeroed(), std::mem::zeroed());
+                GetWindowRect(h, &mut w);
+                GetClientRect(h, &mut c);
+                (w.bottom - w.top) - (c.bottom - c.top)
+            };
+            let opened = outside();
+            winrust_common::style::recompute_frame(h);
+            let framed = outside();
+            assert!(framed < opened, "the page must take the caption's place: {opened} px outside it at first, {framed} after measuring");
+            let dpi = match GetDpiForWindow(h) as i32 { 0 => 96, d => d };
+            let border = GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi as u32) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi as u32);
+            assert!(framed <= border.max(8), "{framed} px outside the page: a caption strip is left for the compositor");
+            frame(h); // a look switch: the theme's attributes, then the measurement made of them
+            assert_eq!(outside(), framed);
+            ShowWindow(h, SW_SHOWNA);
+            frame(h); // and the switch on screen, where the frame is measured again at once
+            assert_eq!(outside(), framed);
+            DestroyWindow(h);
+            UnregisterClassW(name.as_ptr(), null_mut());
+        }
     }
 }

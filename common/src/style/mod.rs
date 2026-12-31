@@ -64,7 +64,7 @@ pub use color::{
 };
 pub use notify::{bar_settings_msg, broadcast, msg, reload};
 pub use corners::{CORNERS, Corners, corners, try_set_corners};
-pub use dwm::{dark_title_bar_attr, set_dark_title_bar};
+pub use dwm::{claim_caption, dark_title_bar_attr, recompute_frame, release_caption, set_dark_title_bar};
 pub use era_variants::{ClassicEra, ClassicEraProfile, EraVariant, profile_for_variant};
 pub use font_probe::{font_family_installed, icon_face_for};
 pub use fonts::{
