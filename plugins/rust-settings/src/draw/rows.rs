@@ -60,11 +60,11 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                 ink.bold(14.5, s, RECT { top: r.top + p(HEAD_GAP + 4), ..inner }, t.fg, DT_LEFT);
                 continue;
             }
-            if let Row::CtxMenuItem(_, sep, first_item, label, custom) = row {
-                if ctx_flash > 0.0 {
-                    top_ctx = Some((r, *sep, *first_item, label.as_str(), *custom, ctx_flash));
-                    continue;
-                }
+            if let Row::CtxMenuItem(_, sep, first_item, label, custom) = row
+                && ctx_flash > 0.0
+            {
+                top_ctx = Some((r, *sep, *first_item, label.as_str(), *custom, ctx_flash));
+                continue;
             }
             let first = i == 0 || heads[i - 1];
             glass::with_canvas(mem, |g| {
