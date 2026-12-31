@@ -172,7 +172,6 @@ fn windows_rows() -> Vec<Row> {
         head("Alt+Tab"),
         sw::<63>(tr!("rust_settings.alt_tab_shows_only_its_monitor_s_windows")),
         sw::<40>(tr!("rust_settings.large_alt_tab_cards")),
-        sw::<41>(tr!("rust_settings.hovering_picks_a_window_in_alt_tab")),
         head(tr!("rust_settings.notifications")),
         ch_h::<34>(tr!("rust_settings.winrust_notification_banners"),
             tr!("rust_settings.auto_pauses_banners_while_explorer_or_wi")),
