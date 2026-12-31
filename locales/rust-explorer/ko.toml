@@ -51,6 +51,8 @@
 "rust_explorer.file_already_exists" = "파일이 이미 있습니다"
 "rust_explorer.today_yesterday" = "오늘 / 어제"
 "rust_explorer.date_format" = "날짜 형식"
+"rust_explorer.transparency" = "투명도"
+"rust_explorer.transparency_off" = "끄기"
 "rust_explorer.shortcut_arrows" = "바로 가기 화살표"
 "rust_explorer.control_panel" = "제어판"
 "rust_explorer.network" = "네트워크"

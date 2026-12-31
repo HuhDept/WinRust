@@ -71,6 +71,8 @@
 "rust_explorer.file_already_exists" = "الملف موجود مسبقًا"
 "rust_explorer.today_yesterday" = "اليوم / أمس"
 "rust_explorer.date_format" = "تنسيق التاريخ"
+"rust_explorer.transparency" = "الشفافية"
+"rust_explorer.transparency_off" = "إيقاف"
 "rust_explorer.shortcut_arrows" = "أسهم الاختصارات"
 "rust_explorer.set_as_background_on_screen_only_main" = "تعيين كخلفية للشاشة {} فقط (الرئيسية)"
 "rust_explorer.set_as_background_on_screen_only" = "تعيين كخلفية للشاشة {} فقط"

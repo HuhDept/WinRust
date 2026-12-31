@@ -72,6 +72,8 @@
 "rust_explorer.file_already_exists" = "Bestand bestaat al"
 "rust_explorer.today_yesterday" = "Vandaag / Gisteren"
 "rust_explorer.date_format" = "Datumnotatie"
+"rust_explorer.transparency" = "Transparantie"
+"rust_explorer.transparency_off" = "Uit"
 "rust_explorer.shortcut_arrows" = "Snelkoppelingspijlen"
 "rust_explorer.control_panel" = "Configuratiescherm"
 "rust_explorer.network" = "Netwerk"

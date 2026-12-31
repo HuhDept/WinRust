@@ -72,6 +72,8 @@
 "rust_explorer.file_already_exists" = "File sudah ada"
 "rust_explorer.today_yesterday" = "Hari ini / Kemarin"
 "rust_explorer.date_format" = "Format tanggal"
+"rust_explorer.transparency" = "Transparansi"
+"rust_explorer.transparency_off" = "Nonaktif"
 "rust_explorer.shortcut_arrows" = "Panah pintasan"
 "rust_explorer.control_panel" = "Control Panel"
 "rust_explorer.network" = "Jaringan"

@@ -7,7 +7,7 @@ pub(super) const SMALL: i32 = 16;
 /// Saved size sentinel for "List" view (`l` in folders.txt): never collides with `THUMB_SIZES`.
 pub(super) const LIST_SIZE: i32 = 0;
 /// Menu ids: `FIRST + i` is `VIEWS[i]`, then List, Details and the View toggles (kept strictly below `ownstyle::FIRST`
-/// and disjoint from `desktop/menu.rs`'s 1..=99 ids; `FIRST..=date_format::LAST` covers the View commands).
+/// and disjoint from `desktop/menu.rs`'s 1..=99 ids; `FIRST..=glass::LAST` covers the View commands).
 pub(super) const FIRST: usize = 200;
 pub(super) const LIST: usize = FIRST + VIEWS.len();
 pub(super) const DETAILS: usize = LIST + 1;
@@ -97,6 +97,7 @@ pub(super) unsafe fn append(m: HMENU) {
         menu::item(m, SHORTCUT_ARROWS, "\u{E8A7}", desk_arrow::label(), desk_arrow::shown());
         if !desk() { menu::item(m, SHORT_TITLE, "\u{E8A7}", title_path::label(), title_path::short()); }
         date_format::append(m);
+        glass::append(m);
         ownstyle::append(m);
     }
 }
@@ -111,6 +112,7 @@ fn compact_label() -> &'static str { tr!("rust_explorer.decrease_space_between_i
 /// The view picked as menu id `id`.
 pub(super) fn pick(h: HWND, id: usize) {
     if (date_format::FIRST..=date_format::LAST).contains(&id) { return date_format::pick(h, id); }
+    if (glass::FIRST..=glass::LAST).contains(&id) { return glass::pick(h, id); }
     if id == APPLY_ALL {
         if can_apply_all() {
             navigate::zoom::discard_pending_save(h);

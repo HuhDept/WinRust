@@ -72,6 +72,8 @@
 "rust_explorer.file_already_exists" = "Datei ist bereits vorhanden"
 "rust_explorer.today_yesterday" = "Heute / Gestern"
 "rust_explorer.date_format" = "Datumsformat"
+"rust_explorer.transparency" = "Transparenz"
+"rust_explorer.transparency_off" = "Aus"
 "rust_explorer.shortcut_arrows" = "Verknüpfungspfeile"
 "rust_explorer.control_panel" = "Systemsteuerung"
 "rust_explorer.network" = "Netzwerk"

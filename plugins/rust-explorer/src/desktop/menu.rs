@@ -233,7 +233,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         45 => toggle_bin_hidden(), // the reload below adds or removes the Recycle Bin row (#1073)
         68 => toggle_sysicons(), // the reload below adds or removes the system rows
 56 => { fences::create(h, Some(at)); return; } // a new fence next to the pointer
-        _ if (viewmode::FIRST..=date_format::LAST).contains(&(id as usize)) => return viewmode::pick(h, id as usize),
+        _ if (viewmode::FIRST..=glass::LAST).contains(&(id as usize)) => return viewmode::pick(h, id as usize),
         _ if (selmenu::ALL..=selmenu::INVERT).contains(&(id as usize)) && !desk() => return selmenu::pick(id as usize),
         _ if (ownstyle::FIRST..=ownstyle::LAST).contains(&(id as usize)) => return ownstyle::pick(h, id as usize),
         _ if (start_dir::FIRST..=start_dir::LAST).contains(&(id as usize)) => return start_dir::pick(h, id as usize, &dir),
@@ -345,7 +345,7 @@ mod tests {
         ];
         let ranges = [
             ("folder selection", selmenu::ALL..=selmenu::INVERT),
-            ("viewmode", viewmode::FIRST..=date_format::LAST),
+            ("viewmode", viewmode::FIRST..=glass::LAST),
             ("ownstyle", ownstyle::FIRST..=ownstyle::LAST),
             ("desktop apps", super::super::app_menu::IDS),
             ("smart folders", 601..=607),
@@ -364,8 +364,8 @@ mod tests {
                 }
             }
         }
-        assert!((viewmode::FIRST..=date_format::LAST).contains(&viewmode::ICONS_ONLY));
-        assert!((viewmode::FIRST..=date_format::LAST).contains(&viewmode::SHORTCUT_ARROWS));
+        assert!((viewmode::FIRST..=glass::LAST).contains(&viewmode::ICONS_ONLY));
+        assert!((viewmode::FIRST..=glass::LAST).contains(&viewmode::SHORTCUT_ARROWS));
         assert!(!(ownstyle::FIRST..=ownstyle::LAST).contains(&viewmode::SHORTCUT_ARROWS));
         let all_menu_ids = [
             MENU_CMD_ADMIN, MENU_PS_ADMIN, MENU_HIDE_ONEDRIVE, MENU_SHOW_ONEDRIVE,
@@ -382,7 +382,7 @@ mod tests {
         assert!(!is_desktop_layout_cmd(MENU_MORE as i32), "MENU_MORE must not be captured by desktop layout arm");
         for id in [MENU_MORE, MENU_BG_FULL, MENU_NEW_FENCE] {
             assert!(id > 0x7FFF, "shell extra/more menu id {id:#x} must be outside QueryContextMenu 1..=0x7FFF");
-            assert!(!(viewmode::FIRST..=date_format::LAST).contains(&(id as usize)));
+            assert!(!(viewmode::FIRST..=glass::LAST).contains(&(id as usize)));
             assert!(!(ownstyle::FIRST..=ownstyle::LAST).contains(&(id as usize)));
         }
     }
