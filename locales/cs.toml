@@ -160,3 +160,7 @@
 "rust_search.whole_entry" = "(celý klíč)"
 "rust_search.retry" = "Zkusit znovu"
 "rust_search.issue_from_winrust_store" = "Problém z obchodu s mody WinRust"
+
+"rust_settings.rename_this_pc" = "Přejmenovat tento počítač…"
+"rust_settings.recovery_settings" = "Obnovení…"
+"rust_settings.remote_desktop_settings" = "Vzdálená plocha…"

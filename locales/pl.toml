@@ -608,3 +608,7 @@
 "rust_search.mods_installed" = "Mody: {}  ·  zainstalowane: {}"
 "rust_search.winrust_mod_store" = "Sklep z modami WinRust"
 "rust_search.issue_from_winrust_store" = "Zgłoszenie ze sklepu WinRust"
+
+"rust_settings.rename_this_pc" = "Zmień nazwę tego komputera…"
+"rust_settings.recovery_settings" = "Odzyskiwanie…"
+"rust_settings.remote_desktop_settings" = "Pulpit zdalny…"

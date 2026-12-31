@@ -499,3 +499,7 @@
 "rust_search.mods_installed" = "{} mod · {} yüklü"
 "rust_search.winrust_mod_store" = "WinRust mod mağazası"
 "rust_search.issue_from_winrust_store" = "WinRust mod mağazasından sorun"
+
+"rust_settings.rename_this_pc" = "Bu bilgisayarı yeniden adlandır…"
+"rust_settings.recovery_settings" = "Kurtarma…"
+"rust_settings.remote_desktop_settings" = "Uzak Masaüstü…"

@@ -505,3 +505,7 @@
 "rust_search.mods_installed" = "MOD {} 個  ·  インストール済み {} 個"
 "rust_search.winrust_mod_store" = "WinRust MOD ストア"
 "rust_search.issue_from_winrust_store" = "WinRust MOD ストアからの報告"
+
+"rust_settings.rename_this_pc" = "この PC の名前を変更…"
+"rust_settings.recovery_settings" = "回復…"
+"rust_settings.remote_desktop_settings" = "リモート デスクトップ…"

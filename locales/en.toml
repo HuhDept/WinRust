@@ -636,3 +636,7 @@
 "rust_search.mods_installed" = "{} mods  ·  {} installed"
 "rust_search.winrust_mod_store" = "WinRust mod store"
 "rust_search.issue_from_winrust_store" = "Issue from WinRust store"
+
+"rust_settings.rename_this_pc" = "Rename this PC…"
+"rust_settings.recovery_settings" = "Recovery…"
+"rust_settings.remote_desktop_settings" = "Remote Desktop…"

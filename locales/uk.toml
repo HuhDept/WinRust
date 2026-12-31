@@ -623,3 +623,7 @@
 "rust_search.mods_installed" = "Модів: {}  ·  встановлено: {}"
 "rust_search.winrust_mod_store" = "Магазин модів WinRust"
 "rust_search.issue_from_winrust_store" = "Проблема з магазину модів WinRust"
+
+"rust_settings.rename_this_pc" = "Перейменувати цей ПК…"
+"rust_settings.recovery_settings" = "Відновлення…"
+"rust_settings.remote_desktop_settings" = "Віддалений робочий стіл…"

@@ -601,3 +601,7 @@
 "rust_search.mods_installed" = "{} 个模组  ·  已安装 {} 个"
 "rust_search.winrust_mod_store" = "WinRust 模组商店"
 "rust_search.issue_from_winrust_store" = "来自 WinRust 模组商店的问题"
+
+"rust_settings.rename_this_pc" = "重命名此电脑…"
+"rust_settings.recovery_settings" = "恢复…"
+"rust_settings.remote_desktop_settings" = "远程桌面…"
