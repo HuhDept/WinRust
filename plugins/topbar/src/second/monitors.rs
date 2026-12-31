@@ -281,6 +281,7 @@ pub(crate) unsafe fn reserved_work_area(m: [i32; 4]) -> Option<[i32; 4]> {
 
 thread_local! {
     static KEPT: RefCell<HashMap<isize, crate::fullscreen::AutoHideState>> = RefCell::new(HashMap::new()); // per-bar auto-hide countdown state
+    static DEMOTED: RefCell<std::collections::HashSet<isize>> = RefCell::new(std::collections::HashSet::new()); // secondary bars dropped behind fullscreen
 }
 
 /// Resets a secondary bar's auto-hide countdown when a popup/preview opens or closes on it.
@@ -334,11 +335,24 @@ pub(crate) unsafe fn update(main: HWND) {
             let show = !fs && KEPT.with_borrow_mut(|k| k.entry(w as isize).or_default().should_show_secondary(!hides || keep.any() || revealed, shown, now, delay));
             if floats {
                 dock_anim::set_target(w, m, show, fs);
-            } else if show != shown {
-                if show {
-                    SetWindowPos(w, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-                } else {
-                    ShowWindow(w, SW_HIDE);
+            } else {
+                let key = w as isize;
+                let was_demoted = DEMOTED.with_borrow(|d| d.contains(&key));
+                let excl = fs && (crate::fullscreen::exclusive_fullscreen() || crate::fullscreen::quns_exclusive_fullscreen());
+                let act = crate::fullscreen::reconcile_monitor(crate::fullscreen::MonitorSnapshot {
+                    covered: fs,
+                    revealed,
+                    autohide_wants_hide: !fs && !show,
+                    exclusive_d3d: excl,
+                    bar_visible: shown && !was_demoted,
+                    bar_at_pos: shown && !was_demoted,
+                    bar_p: if shown && !was_demoted { 1.0 } else { 0.0 },
+                    sliding: false,
+                });
+                let demoting = act.method == crate::fullscreen::HideMethod::DemoteZOrder;
+                if show != shown || was_demoted != demoting {
+                    crate::fullscreen::apply_hide_method(w, act.method);
+                    DEMOTED.with_borrow_mut(|d| if demoting { d.insert(key); } else { d.remove(&key); });
                 }
             }
         }
@@ -362,7 +376,7 @@ pub(crate) unsafe fn release() {
     for (w, _) in list {
         all_managed &= crate::placement::explorer_appbar::remove(w);
         crate::drop_target::uninstall(w);
-        KEPT.with_borrow_mut(|k| k.remove(&(w as isize)));
+        KEPT.with_borrow_mut(|k| k.remove(&(w as isize))); DEMOTED.with_borrow_mut(|d| d.remove(&(w as isize)));
         dock::forget(w); fades::forget(w);
         DestroyWindow(w);
         if let Some(slot) = FRAMES.with_borrow_mut(|frames| frames.remove(&w)) {
