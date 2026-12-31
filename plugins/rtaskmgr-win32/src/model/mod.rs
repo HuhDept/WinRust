@@ -146,7 +146,7 @@ pub fn fmt_cpu(v: f32) -> String {
 
 pub fn fmt_mem_ru(b: u64) -> String {
     let mb = b as f64 / 1_048_576.0;
-    if mb >= 1000.0 { trf!("rtaskmgr.mb_2", { let g = group_thousands(mb as u64); if dot!() { g } else { g.replace(',', " ") } }) } else if mb >= 100.0 { trf!("rtaskmgr.mb_2", dec(mb, 0)) } else { trf!("rtaskmgr.mb_2", dec(mb, 1)) }
+    if mb >= 1000.0 { trf!("rtaskmgr.mb_2", { let g = group_thousands(mb.round() as u64); if dot!() { g } else { g.replace(',', " ") } }) } else if mb >= 100.0 { trf!("rtaskmgr.mb_2", dec(mb, 0)) } else { trf!("rtaskmgr.mb_2", dec(mb, 1)) }
 }
 
 pub fn fmt_disk_ru(bps: f64) -> String {
@@ -346,6 +346,7 @@ mod tests {
         assert_eq!(fmt_cpu(0.01), "0%");
         assert_eq!(fmt_mem_ru(3_746_000_000), "3 572 МБ");
         assert_eq!(fmt_mem_ru(73 * 1_048_576 + 100_000), "73,1 МБ");
+        assert_eq!(fmt_mem_ru(1500 * 1_048_576 + 600_000), "1 501 МБ"); // `shown_mem` sorts it as 1501
         assert_eq!(fmt_disk_ru(0.0), "0 МБ/с");
         assert_eq!(fmt_net_ru(1.0, false), "—");
     }
