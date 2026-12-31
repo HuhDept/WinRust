@@ -9,17 +9,18 @@ pub(crate) fn typed_path(raw: &str, dir: &Path) -> PathBuf {
     if raw.get(..6).is_some_and(|s| s.eq_ignore_ascii_case("shell:")) || raw.starts_with("::{") {
         return shell_folder(raw).unwrap_or_else(|| raw.into());
     }
-    below(raw, dir, |p| p.is_dir() || zipx::split_zip(p).is_some()).unwrap_or_else(|| address_path(raw))
+    let in_folder = raw.contains(['\\', '/']); // `my folder\a.txt`: a file that is there is no command with arguments
+    below(raw, dir, |p| p.is_dir() || in_folder && p.is_file() || zipx::split_zip(p).is_some()).unwrap_or_else(|| address_path(raw))
 }
 
-/// `raw` seen from `dir`. A single word is only taken for a folder that is there (`is_folder`), never for a file: it goes on
+/// `raw` seen from `dir`. A single word is only taken for a folder that is there (`is_there`), never for a file: it goes on
 /// as a command then.
-fn below(raw: &str, dir: &Path, is_folder: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+fn below(raw: &str, dir: &Path, is_there: impl Fn(&Path) -> bool) -> Option<PathBuf> {
     let network = raw.starts_with(r"\\") || raw.starts_with("//");
     if raw.is_empty() || network || raw.contains(':') || raw.starts_with('%') || !dir.is_absolute() { return None; }
     let path = std::path::absolute(dir.join(raw)).ok()?;
     let first = raw.split(char::is_whitespace).next().unwrap_or("");
-    (matches!(raw, "." | "..") || first.contains(['\\', '/']) || is_folder(&path)).then_some(path)
+    (matches!(raw, "." | "..") || first.contains(['\\', '/']) || is_there(&path)).then_some(path)
 }
 
 /// A name that is no command either: a missing folder of the one on screen, never one of the folder this process was started in.
@@ -59,6 +60,20 @@ mod tests {
             assert_eq!(at(raw), None, "{raw}");
         }
         assert_eq!(below("..", Path::new(THIS_PC), |_| true), None);
+    }
+
+    /// `my folder\a.txt` went to Windows as the command `my`, while `folder\a.txt` opened the file.
+    #[test]
+    fn a_file_in_a_folder_with_spaces_is_found() {
+        let dir = env::temp_dir().join(format!("rx-typed-{}", std::process::id()));
+        fs::create_dir_all(dir.join("my folder")).unwrap();
+        fs::write(dir.join(r"my folder\a.txt"), "").unwrap();
+        fs::write(dir.join("b c.txt"), "").unwrap();
+        let got = [r"my folder\a.txt", "my folder/a.txt", r"my folder\none.txt", "b c.txt"].map(|raw| typed_path(raw, &dir));
+        fs::remove_dir_all(&dir).unwrap();
+        let file = dir.join(r"my folder\a.txt");
+        // a name without a folder stays a command, and so does what is not there
+        assert_eq!(got, [file.clone(), file, r"my folder\none.txt".into(), "b c.txt".into()]);
     }
 
     #[test]
