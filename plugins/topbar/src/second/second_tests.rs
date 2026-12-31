@@ -332,13 +332,13 @@ fn secondary_clock_fits_both_lines_at_each_scale() {
     for scale in [1.0, 1.25, 1.5, 2.0] {
         SCALE.set(scale);
         unsafe {
-            let [_, small, _, bold] = bar_fonts();
+            let [_, small, _, _] = bar_fonts();
             let dc = CreateCompatibleDC(null_mut());
             let (texts, width) = loop {
                 let (texts, width) = (clock_texts(), clock_w());
                 if clock_texts() == texts { break (texts, width); } // else the clock ticked in between
             };
-            let required = clock_cell_w(text_size(dc, bold, &texts.0).0, text_size(dc, small, &texts.1).0);
+            let required = clock_cell_w(text_size(dc, small, &texts.0).0, text_size(dc, small, &texts.1).0);
             DeleteDC(dc);
             assert!(width - sc(6) >= required, "secondary clock at {scale}x");
             assert_eq!(width - sc(6), clock_width_for(false), "main and secondary share their reservation");

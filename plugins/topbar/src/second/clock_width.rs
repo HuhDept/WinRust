@@ -108,15 +108,15 @@ unsafe fn reserve_width(f_bold: HFONT, f_small: HFONT, c: WidthContext) -> i32 {
 /// non-ASCII numeric formatting that the digit samples may not bound.
 pub(crate) fn clock_cell() -> i32 {
     unsafe {
-        let [_, f_small, _, f_bold] = bar_fonts();
+        let [_, small, _, _] = bar_fonts();
         let context = crate::clock::width_context();
         let texts = clock_texts();
-        let (Some(bold), Some(small)) = (font_id(f_bold), font_id(f_small)) else {
-            return live_width(f_bold, f_small, &texts);
+        let Some(face) = font_id(small) else {
+            return live_width(small, small, &texts);
         };
-        let key = Key { scale: SCALE.get().to_bits(), fonts: [bold, small], context };
+        let key = Key { scale: SCALE.get().to_bits(), fonts: [face; 2], context };
         WIDTH.with_borrow_mut(|c| {
-            c.width(key, texts, |k| reserve_width(f_bold, f_small, k.context), |s| live_width(f_bold, f_small, s))
+            c.width(key, texts, |k| reserve_width(small, small, k.context), |s| live_width(small, small, s))
         })
     }
 }
@@ -157,15 +157,15 @@ mod tests {
             unsafe {
                 let face = wide("Segoe UI Variable Text");
                 let font = |px: i32, weight| CreateFontW(-sc(px).max(1), 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0, face.as_ptr());
-                let bold = font(13, 600);
+                let time_face = font(12, 400);
                 let small = font(12, 400);
                 let dc = CreateCompatibleDC(null_mut());
-                assert!(!bold.is_null() && !small.is_null() && !dc.is_null());
-                let previous = SelectObject(dc, bold);
+                assert!(!time_face.is_null() && !small.is_null() && !dc.is_null());
+                let previous = SelectObject(dc, time_face);
                 let mut t: SYSTEMTIME = zeroed();
                 (t.wYear, t.wMonth, t.wDay) = (2026, 12, 28);
                 let samples = (0..24).map(|h| { t.wHour = h; clock_texts_for(&t, 0x0409, false, true) }).collect::<Vec<_>>();
-                let (tw, dw) = natural_reserve(&samples, true, |s| text_size(dc, bold, s).0, |s| text_size(dc, small, s).0);
+                let (tw, dw) = natural_reserve(&samples, true, |s| text_size(dc, time_face, s).0, |s| text_size(dc, small, s).0);
                 let reserved = clock_cell_w(tw, dw);
                 let mut largest = 0;
                 let minutes: Vec<u16> = if scale == 1.0 { (0..60).collect() } else { vec![0, 8, 11, 44, 59] };
@@ -176,7 +176,7 @@ mod tests {
                         for second in 0..60 {
                             t.wSecond = second;
                             let (time, date) = clock_texts_for(&t, 0x0409, false, true);
-                            let actual = clock_cell_w(text_size(dc, bold, &time).0, text_size(dc, small, &date).0);
+                            let actual = clock_cell_w(text_size(dc, time_face, &time).0, text_size(dc, small, &date).0);
                             assert!(actual <= reserved, "{scale}x: {time} needs {actual}px, reserved {reserved}px");
                             largest = largest.max(actual);
                         }
@@ -185,7 +185,7 @@ mod tests {
                 assert!(reserved - largest <= sc(16), "reservation should remain natural at {scale}x");
                 SelectObject(dc, previous);
                 DeleteDC(dc);
-                DeleteObject(bold);
+                DeleteObject(time_face);
                 DeleteObject(small);
             }
         }

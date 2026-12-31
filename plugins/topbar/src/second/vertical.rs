@@ -190,11 +190,12 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
             let mid = y + bh / 2;
             let away = crate::opt(crate::Opt::OwnMonitor) != 0 && if extra { b.mon != 0 } else { b.mon == 0 };
             let act = !away && b.wins.contains(&fg);
+            let tp = press_t(i as i32);
             let att = !act && flash_phase() && flashing_in(&b.wins);
             if att {
                 fill(dc, r, mix(pal().bg, pal().accent, 0.4), rad);
             } else if act {
-                fill(dc, r, mix(pal().active, pal().accent, 0.12), rad);
+                fill(dc, r, mix(mix(pal().active, pal().accent, 0.12), pal().accent, 0.5 * tp), rad);
             } else {
                 let rest = crate::paint::side_button_bg(titles && i != 0 && !away && !b.wins.is_empty());
                 if rest != pal().bg {
@@ -217,7 +218,8 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
                 let want = bar_compact_icon();
                 let full = fit::side_compact_icon(want, bh, rgt - lft, fit::side_paint_air(want, bh, icon_air()), sc(12));
                 let (pl, gl) = bar_label_pad();
-                task_icon(dc, ic, lft + pl, mid - full / 2, full, att, &b.wins);
+                let isz = pressed_icon_size(full, tp);
+                task_icon(dc, ic, lft + pl + (full - isz) / 2, mid - isz / 2, isz, att, &b.wins);
                 if !away && !b.wins.is_empty() {
                     let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
                     let tc = if act || att { pal().text } else if min { mix(pal().dim, pal().text, 0.3) } else { mix(pal().text, pal().dim, 0.15) };
@@ -226,7 +228,8 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
                 }
             } else {
                 let want = bar_compact_icon();
-                let isz = fit::side_compact_icon(want, bh, rgt - lft, fit::side_paint_air(want, bh, icon_air()), sc(12));
+                let full = fit::side_compact_icon(want, bh, rgt - lft, fit::side_paint_air(want, bh, icon_air()), sc(12));
+                let isz = pressed_icon_size(full, tp);
                 task_icon(dc, ic, cx - isz / 2, mid - isz / 2, isz, att, &b.wins);
             }
             if !away && !b.wins.is_empty() {

@@ -155,7 +155,7 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
             };
             let ic = if ic.is_null() { b.wins.first().map_or(ic, |&w| icon_of(w)) } else { ic }; // a pin whose icon failed to load (#91)
             if labeled {
-                let isz = (icon_px().min(labeled_icon_cap()).min((bot - top - sc(8)).max(sc(12))) as f32 * (1.0 - 0.10 * tp)) as i32;
+                let isz = pressed_icon_size(icon_px().min(labeled_icon_cap()).min((bot - top - sc(8)).max(sc(12))), tp);
                 let (pl, gl) = bar_label_pad();
                 let ix = x + pl;
                 task_icon(dc, ic, ix, (top + bot - isz) / 2 - (sc(1) as f32 * th) as i32, isz, att, &b.wins);
@@ -169,7 +169,7 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
             } else {
                 // squeezes a little on click, lifts a pixel on hover; the size itself never changes
                 let want = bar_compact_icon();
-                let isz = (want.min(bw - sc(6)).min(bot - top - 2 * mark_gap) as f32 * (1.0 - 0.10 * tp)) as i32;
+                let isz = pressed_icon_size(want.min(bw - sc(6)).min(bot - top - 2 * mark_gap), tp);
                 task_icon(dc, ic, x + (bw - isz) / 2, (top + bot - isz) / 2 - (sc(1) as f32 * th) as i32, isz, att, &b.wins);
                 if !b.wins.is_empty() {
                     let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
@@ -234,13 +234,13 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
     paint_power(dc, &l, hot, f_glyph, |s, len| RECT { left: s, top, right: s + len, bottom: bot });
     tray_grid::paint_system_h(dc, &l, hot, top, bot, f_txt, f_bold);
 
-    // time (semibold) over the date (dimmed); the cell is as wide as the wider line, so both get the same air
+    // time over the date (dimmed); the cell is as wide as the wider line, so both get the same air
     if l.clock.1 > l.clock.0 {
         // Share the six-pixel edge margin on both sides, except next to Show Desktop or a center clock.
         let shift = if cr.right - l.clock.1 == sc(6) && !win7() && !winrust_common::style::caelestia() { sc(3) } else { 0 };
         let cb = cell(l.clock.0 + shift, l.clock.1 - l.clock.0);
         glow(dc, CLOCK, hot == CLOCK || fly::is_open(fly::Kind::Cal) && !fly::month_only(), cb, pal().bg, pal().hover, sc(8));
-        crate::clock::draw_horizontal(dc, cb, f_bold, f_small);
+        crate::clock::draw_horizontal(dc, cb, f_small);
     }
     // Windows 7: the show-desktop strip at the bar's right end — layout() reserves sc(showdesk_w()) right of the
     // clock, and hit() sends a click there to SHOWDESK (#87's sliver, now wide enough to aim at)

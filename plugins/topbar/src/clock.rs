@@ -12,11 +12,11 @@ thread_local! {
     pub(super) static CLOCK_CFG: Cell<(u64, (Option<i32>, Option<bool>))> = const { Cell::new((u64::MAX, (None, None))) };
 }
 
-/// Keep the two lines together. The digits sit low inside their font line boxes.
+/// Both lines use the taskbar's small regular face. Keep the date dimmer.
 /// Apply the optical correction to the text only, leaving the hover box unchanged.
-pub(super) unsafe fn draw_horizontal(dc: HDC, cell: RECT, bold: HFONT, small: HFONT) {
+pub(super) unsafe fn draw_horizontal(dc: HDC, cell: RECT, small: HFONT) {
     let (time, date) = clock_texts();
-    SelectObject(dc, bold);
+    SelectObject(dc, small);
     if date.is_empty() {
         text(dc, &time, cell, pal().text, DT_CENTER);
         return;
@@ -31,7 +31,6 @@ pub(super) unsafe fn draw_horizontal(dc: HDC, cell: RECT, bold: HFONT, small: HF
     // edge so centering compensates without reducing room for long dates.
     let lower = RECT { left: cell.left - sc(1), top: mid - sc(1) - tuck + sc(2), bottom: cell.bottom - lift - tuck + sc(2), ..cell };
     text(dc, &time, upper, pal().text, DT_CENTER);
-    SelectObject(dc, small);
     text(dc, &date, lower, mix(pal().dim, pal().text, 0.35), DT_CENTER);
 }
 

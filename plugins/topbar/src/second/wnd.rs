@@ -242,6 +242,8 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
         }
         WM_LBUTTONDOWN | WM_MBUTTONDOWN => {
             let h = over();
+            // Mouse capture can defer activation until release. Start the feedback now.
+            fades::press_app(hwnd, h);
             if msg == WM_LBUTTONDOWN && drag::begin(hwnd, h, x, y, wp) { return 0; }
             press_button(hwnd, h, msg, wp);
             InvalidateRect(hwnd, null(), 0);
