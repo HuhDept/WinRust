@@ -435,12 +435,26 @@ mod tests {
 
     #[test]
     fn resolved_arc_reuses_pointer_and_invalidates_on_generation_bump() {
-        let a1 = resolved_arc();
-        let a2 = resolved_arc();
+        // Other tests share the process-global cache and may invalidate it mid-check;
+        // retry until a quiescent window shows the reuse.
+        let mut a1 = resolved_arc();
+        let mut a2 = resolved_arc();
+        for _ in 0..100 {
+            if Arc::ptr_eq(&a1, &a2) { break; }
+            a1 = a2;
+            std::thread::yield_now();
+            a2 = resolved_arc();
+        }
         assert!(Arc::ptr_eq(&a1, &a2), "consecutive calls without changes must reuse Arc");
 
-        let b1 = resolved_bar_arc();
-        let b2 = resolved_bar_arc();
+        let mut b1 = resolved_bar_arc();
+        let mut b2 = resolved_bar_arc();
+        for _ in 0..100 {
+            if Arc::ptr_eq(&b1, &b2) { break; }
+            b1 = b2;
+            std::thread::yield_now();
+            b2 = resolved_bar_arc();
+        }
         assert!(Arc::ptr_eq(&b1, &b2), "consecutive bar calls without changes must reuse Arc");
 
         invalidate_overrides();
