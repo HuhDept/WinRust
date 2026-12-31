@@ -53,6 +53,7 @@ impl Data {
             g.temp = slow.temps.get(&g.adapter.luid).copied();
         }
         self.disk_temps = slow.disk_temps.unwrap_or_else(|| std::mem::take(&mut self.disk_temps));
+        self.disk_health = slow.disk_health.unwrap_or_else(|| std::mem::take(&mut self.disk_health));
         if let Some(topo) = slow.storage {
             self.disk_formatted = topo.formatted_by_disk;
             for d in &mut self.disks {
