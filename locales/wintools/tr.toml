@@ -286,3 +286,5 @@
 "wintools.account" = "Hesap"
 "wintools.rights_read_full_or_remove_r_f" = "Haklar: okuma, tam veya kaldır (r / f / -)"
 "wintools.change_what_may_do_with_this_key" = "\"{user}\" hesabının bu anahtarda yapabilecekleri değiştirilsin mi?\n{path}"
+"wintools.wintools_notepad_calc_regedit_events_dev" = "wintools notepad | calc | regedit | events | devices | disks | player | notify <title> <text>"
+"wintools.could_not_check_the_disk_version_of_retr" = "{} dosyasının diskteki sürümü denetlenemedi: {}. Kaydetmeyi yeniden deneyin veya Farklı Kaydet'i kullanın."
