@@ -11,6 +11,12 @@ struct DropT { main: isize, own: isize, dragged: std::cell::RefCell<Vec<PathBuf>
 /// 桌面图标拖回桌面列表时禁用 `IDropTargetHelper`，只保留桌面自绘的半透明吸附预览，避免叠加白底浮动图。
 fn should_use_drop_helper(desk_dragging: bool, on_desk_list: bool) -> bool { !(desk_dragging && on_desk_list) }
 
+/// The pane offers pinning while every dragged path can go into the Quick access list — files and folders alike.
+fn all_pinnable(paths: &[PathBuf]) -> bool { !paths.is_empty() && paths.iter().all(|p| crate::pins::pinnable(p)) }
+
+/// The effect a pin drop reports: a link when at least one path was really pinned, nothing otherwise.
+fn pin_drop_effect(pinned: usize) -> DROPEFFECT { if pinned > 0 { DROPEFFECT_LINK } else { DROPEFFECT_NONE } }
+
 pub(super) fn transfer(keys: MODIFIERKEYS_FLAGS, allowed: DROPEFFECT, paths: &[PathBuf], to: &std::path::Path) -> DROPEFFECT {
     DROPEFFECT(crate::drop_effect::choose(keys.0, allowed.0, paths, to))
 }
@@ -29,17 +35,25 @@ impl DropT {
         let nav = crate::ui::nav_window();
         if self.own == nav {
             unsafe { ScreenToClient(nav as _, &mut p) };
-            // a folder dropped on an empty part of the pane is pinned to Quick access, like Explorer
+            // the Quick access section wins over the row under the pointer: a file or folder dropped on its
+            // heading, a pinned row (a gap between pins hit-tests as one) or the empty pane pins there, like
+            // Explorer; every other row keeps its ordinary move/copy target
+            let pin = self.pin_ok.get() && crate::ui::nav_pin_zone(p.y);
+            if pin {
+                self.pin.set(true);
+                crate::ui::nav_hot(-1);
+                crate::ui::nav_pin_hot(true);
+                return None;
+            }
             if let Some(h) = crate::ui::nav_at(p.y).filter(|(_, path)| !crate::ui::command_row(path)) {
                 self.pin.set(false);
                 crate::ui::nav_pin_hot(false);
                 crate::ui::nav_hot(h.0 as i32);
                 return (!crate::no_folder(&h.1)).then_some(DropAt::Folder(h.1));
             }
-            let pin = self.pin_ok.get() && crate::ui::nav_pin_zone(p.y);
-            self.pin.set(pin);
+            self.pin.set(false);
             crate::ui::nav_hot(-1);
-            crate::ui::nav_pin_hot(pin);
+            crate::ui::nav_pin_hot(false);
             return None;
         }
         self.pin.set(false);
@@ -136,7 +150,7 @@ impl IDropTarget_Impl for DropT_Impl {
         *self.data.borrow_mut() = obj.cloned();
         *self.orig_desc.borrow_mut() = obj.and_then(super::drop_util::take_drop_description);
         self.desc_set.set(false);
-        self.pin_ok.set(!paths.is_empty() && paths.iter().all(|p| p.is_dir()));
+        self.pin_ok.set(all_pinnable(&paths));
         // Accept both virtual-file drags (FileGroupDescriptorW: RDP, Outlook, 7-Zip) and delayed/empty CF_HDROP
         // drags (Bandizip Fast Drag & Drop, delayed archive extractors) instead of rejecting them with DROPEFFECT_NONE.
         self.virtual_files.set(paths.is_empty() && (has_hdrop || o.ok().is_ok_and(has_virtual_files)));
@@ -185,14 +199,14 @@ impl IDropTarget_Impl for DropT_Impl {
         self.unlight();
         self.finish_input();
         if pin {
-            // dropped on the pane's empty part: pin the folders to Quick access, nothing is moved or copied
+            // dropped in the Quick access section: pin the files and folders there, nothing is moved or copied
             let paths = hdrop_paths(o.ok()?)?;
             let hwnd = self.main as *mut c_void;
-            for p in paths.iter().filter(|p| p.is_dir()) {
-                crate::context_menus::edit_pin(hwnd, p, crate::pins::Action::Pin);
-            }
-            unsafe { *e = DROPEFFECT_LINK };
-            self.notify_drop(&o, pt, DROPEFFECT_LINK);
+            let batch: Vec<PathBuf> = paths.iter().filter(|p| crate::pins::pinnable(p)).cloned().collect();
+            // one refresh for the whole batch; the source hears "link" only when a path was really pinned
+            let eff = pin_drop_effect(crate::context_menus::edit_pins(hwnd, &batch, crate::pins::Action::Pin));
+            unsafe { *e = eff };
+            self.notify_drop(&o, pt, eff);
             return Ok(());
         }
         if crate::desk::dragging() {
@@ -323,6 +337,155 @@ mod drop_helper_tests {
         assert!(should_use_drop_helper(true, false));
         assert!(should_use_drop_helper(false, true));
         assert!(should_use_drop_helper(false, false));
+    }
+}
+
+#[cfg(test)]
+mod pin_drop_tests {
+    use super::*;
+    use std::cell::{Cell, RefCell};
+
+    /// The pane as `build_nav` lays it out — the Quick access heading, Home, two pins, a favourite, the bin,
+    /// the drives heading and a drive — with the desktop window standing in for the pane so hit-testing has a height.
+    fn pane() -> isize {
+        let hwnd = unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetDesktopWindow() } as isize;
+        let row = |path: &str, sec: Option<crate::ui::Section>| crate::ui::NavItem {
+            title: String::new(), path: path.into(), glyph: "", cap: None, sec, depth: 0,
+        };
+        crate::ui::NAVWND.set(hwnd);
+        crate::ui::NAVSCROLL.set(0);
+        crate::ui::PIN_COUNT.set(2);
+        crate::ui::set_test_rows(vec![
+            row("", Some(crate::ui::Section::Quick)),
+            row(crate::HOME, None),
+            row(r"C:\pin-a", None),
+            row(r"C:\pin-b", None),
+            row(r"C:\fav", None),
+            row(crate::BIN, None),
+            row("", Some(crate::ui::Section::Drives)),
+            row(r"C:\", None),
+        ]);
+        hwnd
+    }
+
+    /// The height inside the pane row that opens `path`, as the pane's hit-testing sees it.
+    fn row_y(path: &str) -> i32 {
+        (0..60_000).find(|y| crate::ui::nav_at(*y).is_some_and(|(_, p)| p == Path::new(path)))
+            .unwrap_or_else(|| panic!("no pane row opens {path}"))
+    }
+
+    fn drop_t(own: isize) -> DropT {
+        DropT { main: 0, own, dragged: RefCell::new(Vec::new()), pin: Cell::new(false), pin_ok: Cell::new(false),
+            lit: Cell::new(-1), right: Cell::new(false), helper: None, helper_active: Cell::new(false),
+            virtual_files: Cell::new(false), data: RefCell::new(None), orig_desc: RefCell::new(None), desc_set: Cell::new(false) }
+    }
+
+    /// A height below every row but still inside the pane: its empty part.
+    fn blank_y(hwnd: isize) -> i32 {
+        let mut cr = windows_sys::Win32::Foundation::RECT::default();
+        unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetClientRect(hwnd as _, &mut cr) };
+        let y = cr.bottom - 1;
+        assert!(crate::ui::nav_at(y).is_none(), "the test rows must not fill the whole pane");
+        y
+    }
+
+    /// A height over the Quick access heading (its path is empty, so `nav_at` never names it).
+    fn heading_y() -> i32 {
+        (0..60_000).find(|y| crate::ui::nav_at(*y).is_none() && crate::ui::nav_row_at(*y) == Some(0))
+            .unwrap_or_else(|| panic!("no Quick access heading in the pane"))
+    }
+
+    /// A real folder with a real file in it: the pinning gate only offers paths that exist.
+    fn real_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("rx-pin-{}-{tag}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("note.txt"), b"pin me").unwrap();
+        dir
+    }
+
+    /// Where a drag of `paths` dropped at pane height `y` would go, and whether it pins instead.
+    fn over(hwnd: isize, paths: &[PathBuf], y: i32) -> (Option<DropAt>, bool) {
+        let t = drop_t(hwnd);
+        t.pin_ok.set(all_pinnable(paths)); // the same gate DragEnter sets
+        *t.dragged.borrow_mut() = paths.to_vec();
+        let to = t.target(&POINTL { x: 4, y });
+        (to, t.pin.get())
+    }
+
+    fn assert_pins(to: Option<DropAt>, pin: bool, what: &str) {
+        assert!(pin && to.is_none(), "{what} must pin, got pin={pin}, target={:?}", to.as_ref().map(|d| d.path()));
+    }
+
+    #[test]
+    fn a_folder_dropped_on_a_pinned_row_pins_instead_of_moving_into_it() {
+        let dir = real_dir("folder");
+        let hwnd = pane();
+        let (to, pin) = over(hwnd, std::slice::from_ref(&dir), row_y(r"C:\pin-a"));
+        assert_pins(to, pin, "a folder dropped on a pinned row");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_file_dropped_between_pins_pins_too() {
+        let dir = real_dir("file");
+        let hwnd = pane();
+        // a gap between two pins hit-tests as one of the pin rows
+        let (to, pin) = over(hwnd, &[dir.join("note.txt")], row_y(r"C:\pin-b"));
+        assert_pins(to, pin, "a file dropped between pins");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_mixed_batch_dropped_on_the_pins_pins_every_path() {
+        let dir = real_dir("mixed");
+        let hwnd = pane();
+        let (to, pin) = over(hwnd, &[dir.clone(), dir.join("note.txt")], row_y(r"C:\pin-a"));
+        assert_pins(to, pin, "a mixed file/folder batch dropped on the pins");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_heading_and_the_empty_pane_still_pin() {
+        let dir = real_dir("zone");
+        let hwnd = pane();
+        let (to, pin) = over(hwnd, std::slice::from_ref(&dir), heading_y());
+        assert_pins(to, pin, "a drop on the Quick access heading");
+        let (to, pin) = over(hwnd, std::slice::from_ref(&dir), blank_y(hwnd));
+        assert_pins(to, pin, "a drop on the empty pane");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn rows_outside_the_pins_keep_their_ordinary_drop_target() {
+        let dir = real_dir("elsewhere");
+        let hwnd = pane();
+        let (to, pin) = over(hwnd, std::slice::from_ref(&dir), row_y(crate::HOME));
+        assert!(!pin && to.is_none(), "Home is no folder: pin={pin}, target={:?}", to.as_ref().map(|d| d.path()));
+        let (to, pin) = over(hwnd, std::slice::from_ref(&dir), row_y(r"C:\fav"));
+        assert!(!pin && to.as_ref().is_some_and(|d| d.path() == Path::new(r"C:\fav")),
+            "a favourite row keeps its folder target: pin={pin}, target={:?}", to.as_ref().map(|d| d.path()));
+        let (to, pin) = over(hwnd, std::slice::from_ref(&dir), row_y(r"C:\"));
+        assert!(!pin && to.as_ref().is_some_and(|d| d.path() == Path::new(r"C:\")),
+            "a drive row keeps its folder target: pin={pin}, target={:?}", to.as_ref().map(|d| d.path()));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn only_a_batch_of_existing_nameable_paths_is_pinnable() {
+        let dir = real_dir("gate");
+        let file = dir.join("note.txt");
+        assert!(all_pinnable(&[dir.clone(), file.clone()])); // a mixed batch
+        assert!(!all_pinnable(&[dir.clone(), dir.join("gone.txt")])); // one bad path spoils the batch
+        assert!(!all_pinnable(&[])); // a virtual or delayed drag has no paths yet
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_pin_drop_reports_a_link_only_when_a_path_was_really_pinned() {
+        assert_eq!(pin_drop_effect(0), DROPEFFECT_NONE); // all filtered out or all failed
+        assert_eq!(pin_drop_effect(1), DROPEFFECT_LINK);
+        assert_eq!(pin_drop_effect(20), DROPEFFECT_LINK); // a big batch still reports one link
     }
 }
 

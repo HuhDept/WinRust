@@ -51,6 +51,9 @@ pub(crate) fn normalize(path: &Path) -> Option<PathBuf> {
     Some(std::path::absolute(path).ok()?.components().collect())
 }
 
+/// Whether `path` can be pinned to Quick access: files and folders alike, if the list can name it and it exists.
+pub(crate) fn pinnable(path: &Path) -> bool { normalize(path).is_some() && path.exists() }
+
 /// The server name of a bare `\\server` (or `//server`) path, if that is all the path is.
 fn unc_server_root(text: &str) -> Option<&str> {
     let rest = text.strip_prefix(r"\\").or_else(|| text.strip_prefix("//"))?;
@@ -263,6 +266,21 @@ mod tests {
         assert_eq!(paths, [PathBuf::from(r"\\server"), PathBuf::from(r"\\server\share\Sub"), PathBuf::from(r"\\server\share\")]);
         assert!(normalize(Path::new(r"\server")).is_none());
         assert!(normalize(Path::new(r"\\")).is_none());
+    }
+
+    #[test]
+    fn files_and_folders_are_pinnable_but_missing_or_unnameable_paths_are_not() {
+        let dir = std::env::temp_dir().join(format!("rx-pinnable-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("note.txt");
+        std::fs::write(&file, b"x").unwrap();
+        assert!(pinnable(&dir)); // a folder
+        assert!(pinnable(&file)); // a file
+        assert!(!pinnable(&dir.join("gone.txt"))); // missing
+        assert!(!pinnable(Path::new("relative"))); // the list stores absolute paths only
+        assert!(!pinnable(Path::new(""))); // unnamed
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

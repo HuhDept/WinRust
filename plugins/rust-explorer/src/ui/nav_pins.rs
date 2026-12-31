@@ -274,11 +274,12 @@ pub fn nav_window() -> isize { NAVWND.get() }
 /// The pane's item at height `y` and the folder it opens (for a drop onto it).
 pub fn nav_at(y: i32) -> Option<(usize, PathBuf)> { nav_hit(y).and_then(|i| nav_path(i).map(|p| (i, p))) }
 
-/// A folder dropped on an empty part of the pane (the Quick access heading, the space around the items) is pinned there.
+/// A file or folder dropped in the Quick access section pins there: on its heading, on a pinned row (a gap
+/// between pins hit-tests as one), or on the pane's empty part. Other rows keep their ordinary drop meaning.
 pub fn nav_pin_zone(y: i32) -> bool {
     y >= 0 && match nav_row_at(y) {
         None => true,
-        Some(i) => NAV.with_borrow(|n| n.get(i).is_some_and(|it| it.sec == Some(Section::Quick))),
+        Some(i) => NAV.with_borrow(|n| n.get(i).is_some_and(|it| it.sec == Some(Section::Quick) || is_pin(i))),
     }
 }
 
@@ -292,6 +293,9 @@ pub fn nav_hot(i: i32) {
     if NAVHOT.replace(i) != i { nav_dirty(); }
     nav_tree::update_hover_expand(i);
 }
+
+#[cfg(test)]
+pub(crate) fn set_test_rows(rows: Vec<NavItem>) { NAV.with_borrow_mut(|n| *n = rows); }
 
 #[cfg(test)]
 mod cloud_tests {
