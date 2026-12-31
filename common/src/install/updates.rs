@@ -82,14 +82,19 @@ pub fn is_up_to_date(note: &str) -> bool {
     })
 }
 
+/// Whether the number `n` stands in `text` by itself: 429 is not in "after 21429 ms".
+fn has_number(text: &str, n: &str) -> bool {
+    text.split(|c: char| !c.is_ascii_digit()).any(|w| w == n)
+}
+
 /// Turns raw curl / HTTP / network / updater errors into concise, user-friendly messages.
 pub fn friendly_update_error(raw: &str) -> String {
     let lower = raw.to_ascii_lowercase();
-    if lower.contains("429")
+    if has_number(&lower, "429")
         || lower.contains("rate limit")
         || lower.contains("too many requests")
         || lower.contains("secondary rate")
-        || (lower.contains("403") && lower.contains("github"))
+        || (has_number(&lower, "403") && lower.contains("github"))
         || lower.contains("returned error: 403")
     {
         return tr!("common_lib.update_failed_github_rate_limit_reached").into();
@@ -107,13 +112,13 @@ pub fn friendly_update_error(raw: &str) -> String {
     if lower.contains("curl: (7)") || lower.contains("failed to connect") || lower.contains("connection refused") {
         return tr!("common_lib.update_failed_could_not_connect_to_githu").into();
     }
-    if lower.contains("502") || lower.contains("503") || lower.contains("504") || lower.contains("bad gateway") || lower.contains("service unavailable") {
+    if ["502", "503", "504"].iter().any(|n| has_number(&lower, n)) || lower.contains("bad gateway") || lower.contains("service unavailable") {
         return tr!("common_lib.update_failed_github_servers_are_tempora").into();
     }
     if lower.contains("returned error: 404") || lower.contains("http 404") {
         return tr!("common_lib.update_failed_release_files_were_not_fou").into();
     }
-    if lower.contains("access is denied") || lower.contains("os error 5") {
+    if lower.contains("access is denied") || lower.contains("os error 5)") || lower.ends_with("os error 5") {
         return tr!("common_lib.update_failed_permission_denied_approve").into();
     }
     if lower.contains("hash") || lower.contains("signature") || lower.contains("invalid sig") {

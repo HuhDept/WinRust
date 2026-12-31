@@ -302,6 +302,10 @@ mod tests {
         assert!(friendly_update_error("curl: (28) Operation timed out").contains("ожидания"));
         assert!(friendly_update_error("curl: (7) Failed to connect").contains("подключиться"));
         assert!(friendly_update_error("HTTP 503 Service Unavailable").contains("недоступны"));
+        // the milliseconds of curl are no HTTP status
+        assert!(friendly_update_error("curl: (28) Failed to connect to github.com port 443 after 21429 ms: Timed out").contains("ожидания"));
+        assert!(friendly_update_error("curl: (35) Recv failure: Connection was reset after 15032 ms").contains("15032"));
+        assert!(!friendly_update_error("The network path was not found. (os error 53)").contains("прав"));
     }
 
     #[test]
