@@ -102,6 +102,8 @@ pub struct DiskState {
     pub rd: f64,
     pub wr: f64,
     pub ms: f32,
+    pub queue_len: f32,
+    pub split_io: f32,
     pub s_active: VecDeque<f32>,
     pub s_rd: VecDeque<f32>, // МБ/с
     pub s_wr: VecDeque<f32>,

@@ -1,14 +1,6 @@
 //! rust-explorer: user-configurable default opening folder (`%APPDATA%\rust-explorer\start-dir.txt`, #2903).
 use crate::*;
 use std::io;
-use windows::{
-    Win32::{
-        Foundation::HWND as WHWND,
-        System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
-        UI::Shell::{FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, FileOpenDialog, IFileOpenDialog, IShellItem, SHCreateItemFromParsingName, SIGDN_FILESYSPATH},
-    },
-    core::HSTRING,
-};
 
 pub(crate) const DEFAULT_DIR: &str = r"C:\";
 
@@ -135,19 +127,19 @@ fn can_use_current(dir: &Path) -> bool {
 }
 
 fn title() -> &'static str {
-    t!("Стартовая папка", "Start folder", ja: "起動フォルダー", pt: "Pasta inicial", zh: "启动文件夹", cs: "Výchozí složka", es: "Carpeta inicial", de: "Startordner", fr: "Dossier de démarrage", tr: "Başlangıç klasörü", tw: "啟動資料夾", ko: "시작 폴더", uk: "Стартова тека", pl: "Folder startowy")
+    tr!("rust_explorer.start_folder")
 }
 
 fn default_c_label() -> &'static str {
-    t!("C:\\ (по умолчанию)", "C:\\ (default)", ja: "C:\\ (既定)", pt: "C:\\ (padrão)", zh: "C:\\（默认）", cs: "C:\\ (výchozí)", es: "C:\\ (predeterminado)", de: "C:\\ (Standard)", fr: "C:\\ (par défaut)", tr: "C:\\ (varsayılan)", tw: "C:\\（預設）", ko: "C:\\ (기본값)", uk: "C:\\ (за замовчуванням)", pl: "C:\\ (domyślnie)")
+    tr!("rust_explorer.c_default")
 }
 
 fn current_label() -> &'static str {
-    t!("Использовать текущую папку", "Use current folder", ja: "現在のフォルダーを使う", pt: "Usar pasta atual", zh: "使用当前文件夹", cs: "Použít aktuální složku", es: "Usar la carpeta actual", de: "Aktuellen Ordner verwenden", fr: "Utiliser le dossier actuel", tr: "Geçerli klasörü kullan", tw: "使用目前資料夾", ko: "현재 폴더 사용", uk: "Використати поточну теку", pl: "Użyj bieżącego folderu")
+    tr!("rust_explorer.use_current_folder")
 }
 
 fn choose_label() -> &'static str {
-    t!("Выбрать папку…", "Choose folder…", ja: "フォルダーを選択…", pt: "Escolher pasta…", zh: "选择文件夹…", cs: "Vybrat složku…", es: "Elegir carpeta…", de: "Ordner auswählen …", fr: "Choisir un dossier…", tr: "Klasör seç…", tw: "選擇資料夾…", ko: "폴더 선택…", uk: "Обрати теку…", pl: "Wybierz folder…")
+    tr!("rust_explorer.choose_folder")
 }
 
 /// Adds the "Start folder" submenu to `parent`, ticking the active default opening path.
@@ -173,23 +165,6 @@ pub(crate) unsafe fn append(parent: HMENU, cur: &Path) {
     }
     menu::item(sub, CHOOSE, "\u{E838}", choose_label(), is_custom && !is_cur);
     menu::submenu(parent, "\u{E80F}", title(), sub);
-}
-
-#[allow(unsafe_op_in_unsafe_fn)]
-unsafe fn pick_folder(h: HWND, initial: &Path) -> Option<PathBuf> {
-    let dialog = CoCreateInstance::<_, IFileOpenDialog>(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
-    if let Ok(opts) = dialog.GetOptions() {
-        let _ = dialog.SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
-    }
-    let _ = dialog.SetTitle(&HSTRING::from(title()));
-    if !this_pc(initial) && initial.is_dir()
-        && let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(initial.as_os_str()), None)
-    {
-        let _ = dialog.SetFolder(&item);
-    }
-    dialog.Show(Some(WHWND(h))).ok()?;
-    let path = dialog.GetResult().and_then(|r| r.GetDisplayName(SIGDN_FILESYSPATH)).ok()?;
-    Some(PathBuf::from(openwith::take(path)))
 }
 
 fn save(h: HWND, value: Option<&str>) {
@@ -225,7 +200,7 @@ pub(crate) fn pick(h: HWND, id: usize, cur: &Path) {
             } else {
                 PathBuf::from(DEFAULT_DIR)
             };
-            if let Some(chosen) = unsafe { pick_folder(h, &initial) } {
+            if let Some(chosen) = winrust_picker::choose_folder(h, Some(title()), Some(&initial)) {
                 let norm = normalize_launch_path(&chosen.to_string_lossy());
                 save(h, Some(&norm.to_string_lossy()));
             }

@@ -2,7 +2,9 @@ use crate::autostart::{autostart, claim_autostart, launch};
 use crate::overlay::{start_app_runtime, start_shell_explorer};
 use crate::restarts::{Restarts, still_starting};
 use crate::{NO_WINDOW, quiet};
-use std::{os::windows::process::CommandExt, path::{Path, PathBuf}, ptr, thread, time::{Duration, Instant}};
+use std::{os::windows::process::CommandExt, path::{Path, PathBuf}, ptr, sync::atomic::{AtomicBool, Ordering::Relaxed}, thread, time::{Duration, Instant}};
+
+static PARK_HOOKS_ACTIVE: AtomicBool = AtomicBool::new(false);
 use windows_sys::{
     core::BOOL,
     Win32::{
@@ -41,7 +43,9 @@ pub(crate) fn find_explorer_exe() -> Option<PathBuf> {
     find_explorer(&dir(), &program_files())
 }
 
-pub(crate) fn bar_up() -> bool { unsafe { !FindWindowW(wide("topbar").as_ptr(), std::ptr::null()).is_null() } }
+pub(crate) fn bar_hwnd() -> HWND { unsafe { FindWindowW(wide("topbar").as_ptr(), std::ptr::null()) } }
+
+pub(crate) fn bar_up() -> bool { !bar_hwnd().is_null() }
 
 /// The bar's program runs in this session, with its window or before it: it holds this mutex from its start to its end.
 pub(crate) fn bar_running() -> bool { mutex_held(r"Local\topbar-single") }
@@ -83,39 +87,71 @@ unsafe fn keep_inside(h: HWND) {
 }
 
 /// Keeps stray dialogs on screen for sessions without Explorer. A WinEvent hook, not a poll: nothing runs until a window
-/// shows, and only that window is looked at. Installed on its own thread, which pumps the messages the hook needs.
-pub(crate) fn watch_stray_windows() {
-    use windows_sys::Win32::UI::Accessibility::SetWinEventHook;
+/// shows, and only that window is looked at. When `park_minimized` is true (shell mode), also parks minimized windows on
+/// `EVENT_SYSTEM_MINIMIZESTART` and on `EVENT_OBJECT_SHOW` (windows created already minimized). Installed on its own
+/// thread, which pumps the messages the hooks need and releases them via `UnhookWinEvent` on exit.
+pub(crate) fn watch_stray_windows(park_minimized: bool) {
+    use crate::watch::WinEventHook;
     unsafe extern "system" fn on_show(_hook: *mut std::ffi::c_void, _event: u32, h: HWND, id_object: i32, id_child: i32, _thread: u32, _time: u32) {
         if id_object == OBJID_WINDOW && id_child == CHILDID_SELF as i32 { unsafe { keep_inside(h) }; }
     }
-    thread::spawn(|| unsafe {
-        SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, ptr::null_mut(), Some(on_show), 0, 0, WINEVENT_OUTOFCONTEXT);
+    unsafe extern "system" fn on_show_shell(_hook: *mut std::ffi::c_void, _event: u32, h: HWND, id_object: i32, id_child: i32, _thread: u32, _time: u32) {
+        if id_object == OBJID_WINDOW && id_child == CHILDID_SELF as i32 {
+            unsafe {
+                keep_inside(h);
+                park_window(h);
+            }
+        }
+    }
+    unsafe extern "system" fn on_minimize(_hook: *mut std::ffi::c_void, _event: u32, h: HWND, id_object: i32, id_child: i32, _thread: u32, _time: u32) {
+        if id_object == OBJID_WINDOW && id_child == CHILDID_SELF as i32 { unsafe { park_window(h) }; }
+    }
+    thread::spawn(move || unsafe {
+        struct ActiveGuard(bool);
+        impl Drop for ActiveGuard {
+            fn drop(&mut self) {
+                if self.0 { PARK_HOOKS_ACTIVE.store(false, Relaxed); }
+            }
+        }
+        let show = WinEventHook::install(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, Some(if park_minimized { on_show_shell } else { on_show }));
+        let min = park_minimized.then(|| WinEventHook::install(EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZESTART, Some(on_minimize)));
+        let active = park_minimized && show.is_some() && min.as_ref().is_some_and(Option::is_some);
+        if park_minimized && !active {
+            log(&format!("shell: WinEventHook install incomplete (show={} min={}); using periodic park fallback", show.is_some(), min.as_ref().is_some_and(Option::is_some)));
+        }
+        if active { PARK_HOOKS_ACTIVE.store(true, Relaxed); }
+        let _guard = ActiveGuard(active);
+        if show.is_none() && !min.as_ref().is_some_and(Option::is_some) { return; }
         let mut m: MSG = std::mem::zeroed();
         while winrust_common::msg::next(&mut m) { TranslateMessage(&m); DispatchMessageW(&m); }
     });
 }
 
-/// A minimized window left on screen (or minimized before the hide setting was applied) shows as a caption stub on
-/// the desktop: park it where Windows itself parks hidden minimized windows.
-unsafe extern "system" fn park(h: HWND, _: LPARAM) -> BOOL {
+/// Parks one minimized window off-screen where Windows itself parks hidden minimized windows.
+unsafe fn park_window(h: HWND) {
     unsafe {
-        if IsWindowVisible(h) != 0 && IsIconic(h) != 0 {
+        if !h.is_null() && IsWindowVisible(h) != 0 && IsIconic(h) != 0 {
             let mut r: RECT = std::mem::zeroed();
             GetWindowRect(h, &mut r);
             if r.left > -30000 { SetWindowPos(h, ptr::null_mut(), -32000, -32000, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); }
         }
-        1
     }
+}
+
+/// A minimized window left on screen (or minimized before the hide setting was applied) shows as a caption stub on
+/// the desktop: park it where Windows itself parks hidden minimized windows.
+unsafe extern "system" fn park(h: HWND, _: LPARAM) -> BOOL {
+    unsafe { park_window(h) };
+    1
 }
 
 /// HKCU\Control Panel\Desktop\WallPaper through the registry API: `reg query` prints in the OEM code page, which garbled
 /// non-ASCII paths (a Cyrillic user name), and REG_EXPAND_SZ came back unexpanded.
-/// Shell mode only: without explorer's transcoder the system desktop paints only BMP. Next to Explorer (`--overlay`) the
-/// system wallpaper is never touched: Explorer shows the original itself.
+/// Shell mode only: without explorer's transcoder the system desktop paints only BMP (or clears it with "" in solid-color
+/// mode). Next to Explorer (`--overlay`) the system wallpaper is never touched: Explorer shows the original itself.
 pub(crate) fn set_wallpaper() {
-    let Some(path) = winrust_common::wallpaper::bmp(false) else { return };
-    unsafe { SystemParametersInfoW(0x14, 0, wide(&path.to_string_lossy()).as_ptr() as _, 0) }; // SPI_SETDESKWALLPAPER
+    let arg = winrust_common::wallpaper::bmp(false).map_or_else(String::new, |p| p.to_string_lossy().into_owned());
+    unsafe { SystemParametersInfoW(0x14, 0, wide(&arg).as_ptr() as _, 0) }; // SPI_SETDESKWALLPAPER
 }
 
 /// Appends a line to %LOCALAPPDATA%\rs-shell\log.txt: a shell has no console, so this is the only way to see what it did.
@@ -128,11 +164,50 @@ pub(crate) fn log(msg: &str) {
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("log.txt")) { let _ = writeln!(f, "[{t}] {msg}"); }
 }
 
+/// Winlogon shell-ready events signalled in real shell mode (never prefixed with `Local\`).
+pub(crate) const WINLOGON_SHELL_EVENTS: [&str; 2] = ["msgina: ShellReadyEvent", "ShellDesktopSwitchEvent"];
+
+pub(crate) fn is_safe_mode(clean_boot: i32) -> bool {
+    clean_boot != 0
+}
+
+fn safe_mode() -> bool {
+    is_safe_mode(unsafe { GetSystemMetrics(SM_CLEANBOOT) })
+}
+
+fn signal_events_with(names: &[&str], mut signal: impl FnMut(&str) -> bool) -> usize {
+    names.iter().filter(|name| signal(name)).count()
+}
+
+/// Signals Winlogon that the shell has finished starting so the logon screen / startup sequence does not wait.
+/// Called only in real shell mode (`run_shell`), never in `--overlay`.
+fn signal_winlogon_shell_ready() {
+    use windows_sys::Win32::{
+        Foundation::CloseHandle,
+        System::Threading::{EVENT_MODIFY_STATE, OpenEventW, SetEvent},
+    };
+    let n = signal_events_with(&WINLOGON_SHELL_EVENTS, |name| unsafe {
+        let h = OpenEventW(EVENT_MODIFY_STATE, 0, wide(name).as_ptr());
+        if h.is_null() {
+            return false;
+        }
+        let ok = SetEvent(h) != 0;
+        CloseHandle(h);
+        ok
+    });
+    log(&format!("winlogon shell events signalled: {n}/{}", WINLOGON_SHELL_EVENTS.len()));
+}
+
 pub(crate) fn run_shell() {
     winrust_common::launch::detach_console();
     log("start");
+    if safe_mode() {
+        log("safe mode: starting explorer.exe as shell and exiting");
+        start_shell_explorer();
+        std::process::exit(0);
+    }
     start_app_runtime();
-    watch_stray_windows(); // Explorer is gone here: keep its dialogs (the "open this file" chooser) on screen (#191)
+    watch_stray_windows(true); // Explorer is gone here: keep its dialogs on screen (#191) and park minimized stubs by event
     // without explorer a minimized window is drawn as a little caption stub on the desktop (apps started with
     // --minimized left grey rectangles over the icons): hide them, the bar lists the windows anyway
     let mut mm = MINIMIZEDMETRICS { cbSize: size_of::<MINIMIZEDMETRICS>() as u32, iWidth: 0, iHorzGap: 0, iVertGap: 0, iArrange: ARW_HIDE };
@@ -157,6 +232,12 @@ pub(crate) fn run_shell() {
     crate::overlay_boot::start_topbar_fast();
     let hotkeys = find_exe("reshell.exe"); // lives in topbar's folder, not ours
     if hotkeys.exists() { log(&format!("reshell spawn -> {:?}", quiet(&hotkeys).spawn().map(|_| ()))); }
+    // Wait briefly for topbar to come up before dismissing the Winlogon logon screen.
+    for _ in 0..30 {
+        if bar_up() { break; }
+        thread::sleep(Duration::from_millis(100));
+    }
+    signal_winlogon_shell_ready();
     // the supervisor runs on its own thread; this one owns the hotkeys (RegisterHotKey needs the thread's message loop)
     thread::spawn(supervise);
     hotkey_loop();
@@ -235,24 +316,59 @@ pub(crate) fn hotkey_loop() {
     }
 }
 
-/// Keeps topbar alive; if it will not stay up, hands the session to explorer.exe and ends the shell.
+/// Bounds the supervisor wait to 1 s when the minimized-window WinEvent hooks are not active so periodic `EnumWindows(park)` still runs.
+pub(crate) fn park_poll_wait_ms(base_ms: u32, hooks_active: bool) -> u32 {
+    if hooks_active { base_ms } else { base_ms.min(1_000) }
+}
+
+/// Keeps topbar alive via `WaitForMultipleObjects` on its process handle (0% CPU at rest and instant recovery when
+/// accessible; bounded 1 s fallback if `topbar.exe` is elevated and refuses `SYNCHRONIZE` under UIPI). If it will not
+/// stay up, hands the session to explorer.exe and ends the shell.
 pub(crate) fn supervise() {
-    let (mut bar, mut misses, mut missing) = (Restarts::new(Instant::now()), 0, None);
+    use crate::watch::{ProcHandle, StopEvent, plan::{BarAction, ShellWaitInput, WaitOutcome, shell_wait_ms, step_bar}, sync_window_handle, wait_handles};
+    let (mut bar, mut misses, mut missing) = (Restarts::new(Instant::now()), 0u32, None);
+    let stop = StopEvent::new();
+    let mut bar_h: Option<ProcHandle> = None;
+    unsafe { EnumWindows(Some(park), 0) };
     loop {
-        unsafe { EnumWindows(Some(park), 0) };
-        if bar_up() { (misses, missing) = (0, None); } else { misses += 1; }
-        if misses >= 6 && !still_starting(*missing.get_or_insert_with(Instant::now), Instant::now(), bar_running) { // ~6 s: the loop ticks every second now
-            if !bar.allow(Instant::now()) {
+        let bar_state = sync_window_handle(&mut bar_h, bar_hwnd());
+        let extra = bar_h.as_ref().map_or(ptr::null_mut(), ProcHandle::raw);
+        let hooks_active = PARK_HOOKS_ACTIVE.load(Relaxed);
+        let wait_ms = park_poll_wait_ms(shell_wait_ms(ShellWaitInput { bar: bar_state, misses }), hooks_active);
+        let outcome = wait_handles(stop.as_ref(), &[extra], wait_ms);
+        if !hooks_active || !PARK_HOOKS_ACTIVE.load(Relaxed) {
+            unsafe { EnumWindows(Some(park), 0) };
+        }
+        let handle_exited = matches!(outcome, WaitOutcome::Signaled(1));
+        if handle_exited { bar_h = None; }
+        let up_now = bar_up();
+        if up_now {
+            missing = None;
+        } else if !handle_exited {
+            let since = *missing.get_or_insert_with(Instant::now);
+            if still_starting(since, Instant::now(), bar_running) {
+                misses = misses.saturating_add(1).min(6);
+                continue;
+            }
+        }
+        match step_bar(up_now, handle_exited, &mut misses, 6, || bar.allow(Instant::now())) {
+            BarAction::Ok | BarAction::Wait => {}
+            BarAction::Respawn => {
+                missing = None;
+                crate::overlay_boot::start_topbar_fast();
+                unsafe { EnumWindows(Some(park), 0) };
+            }
+            BarAction::RestoreAndExit => {
                 log("shell: topbar keeps dying, system shell restored");
-                // topbar will not stay up: hand the session to explorer so the user is never left with nothing
+                // topbar will not stay up: hand the session to explorer, clear any custom Winlogon\Shell, and mark fallback
+                // per-user so the installer and settings toggle do not re-arm the failing shell on the next update.
                 let _ = quiet(find_exe("topbar.exe")).arg("--restore").creation_flags(NO_WINDOW).status();
-                start_shell_explorer(); // ends ShellAppRuntime first, or Explorer never takes the desktop
+                let _ = winrust_common::reg::set_dword(r"HKCU\Software\rs-shell", "ShellFallback", 1);
+                let r = winrust_common::proc::start_shell_explorer_fallback();
+                log(&format!("explorer fallback shell started -> {:?}", r.map(|_| ())));
                 std::process::exit(0);
             }
-            crate::overlay_boot::start_topbar_fast();
-            misses = 0;
         }
-        thread::sleep(Duration::from_secs(1));
     }
 }
 
@@ -260,6 +376,29 @@ pub(crate) fn supervise() {
 mod tests {
     use super::*;
     use winrust_common::shortcuts::{Action, NONE};
+
+    #[test]
+    fn safe_mode_detects_clean_boot_values() {
+        assert!(!is_safe_mode(0));
+        assert!(is_safe_mode(1)); // Fail-safe boot
+        assert!(is_safe_mode(2)); // Fail-safe with network boot
+    }
+
+    #[test]
+    fn winlogon_shell_events_have_no_local_prefix_and_signal_all() {
+        assert_eq!(WINLOGON_SHELL_EVENTS, ["msgina: ShellReadyEvent", "ShellDesktopSwitchEvent"]);
+        for name in WINLOGON_SHELL_EVENTS {
+            assert!(!name.starts_with(r"Local\"), "must not have Local\\ prefix: {name}");
+            assert!(!name.starts_with(r"Global\"), "must not have Global\\ prefix: {name}");
+        }
+        let mut seen = Vec::new();
+        let n = signal_events_with(&WINLOGON_SHELL_EVENTS, |name| {
+            seen.push(name.to_string());
+            true
+        });
+        assert_eq!(n, 2);
+        assert_eq!(seen, WINLOGON_SHELL_EVENTS);
+    }
 
     #[test]
     fn a_hotkey_explorer_still_holds_is_retried_until_it_takes() {
@@ -291,5 +430,13 @@ mod tests {
         // a shortcut another program now owns keeps its pending state instead of being dropped
         assert_eq!(hotkey_applied(win_e, win_d, false), win_e);
         assert!(wants_hotkey(hotkey_applied(win_e, win_d, false), win_d));
+    }
+
+    #[test]
+    fn park_poll_wait_only_caps_when_hooks_are_inactive() {
+        assert_eq!(park_poll_wait_ms(u32::MAX, true), u32::MAX);
+        assert_eq!(park_poll_wait_ms(3_000, true), 3_000);
+        assert_eq!(park_poll_wait_ms(u32::MAX, false), 1_000);
+        assert_eq!(park_poll_wait_ms(500, false), 500);
     }
 }

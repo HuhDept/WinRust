@@ -30,7 +30,8 @@ fn bar(content_h: Option<i32>) -> Option<(Bar, i32)> {
         (list_y(), start_h() - foot() - list_y(), (scroll_max() / st) as i32, (start_rows() / st) as i32, right)
     } else {
         let view = start_vp_bottom() - list_y();
-        (list_y(), view, max_scroll_y(content_h.unwrap_or_else(|| start_layout(w).content_h)), view, w)
+        let cw = phone::content_w(w);
+        (list_y(), view, max_scroll_y(content_h.unwrap_or_else(|| start_layout(cw).content_h)), view, cw)
     };
     let bar = Bar { top: sc(top + 2), len: sc(view - 4), page, max, min_thumb: sc(32) };
     bar.thumb(0).map(|_| (bar, right))

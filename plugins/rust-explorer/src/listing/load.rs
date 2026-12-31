@@ -113,11 +113,14 @@ fn show(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTime>, rows: Vec<Ro
 }
 
 pub(super) fn load_rows(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTime>, mut rows: Vec<Row>, network_refresh: bool) {
+    let was_loading = super::reader::loading();
     super::reader::loaded();
+    hide_ext::reload();
     ui::smooth_scroll::cancel_all();
     let from = cur_dir(); // going up from it selects the folder we were in (#879)
     sync_group_state(); // the icon list's own folds are about to be rebuilt or hidden
-    let (same, thumbs, prev_collapsed, old_active) = ST.with_borrow(|st| (st.dir == dir, st.thumbs, st.collapsed.clone(), st.list));
+    let (same_dir, thumbs, prev_collapsed, old_active) = ST.with_borrow(|st| (st.dir == dir, st.thumbs, st.collapsed.clone(), st.list));
+    let same = same_dir && !was_loading;
     if !same { navigate::zoom::cancel_pending(h); }
     let collapsed = if same { prev_collapsed } else { Default::default() };
     let home_page = is_home(&dir);
@@ -182,7 +185,12 @@ pub(super) fn load_rows(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTim
         }
     }
     unsafe { SetWindowTextW(edit, w(&address_text(&dir)).as_ptr()) };
-    if !desk() { list_view(list, this_pc(&dir)); if !thumbs { unsafe { ui::measure_columns(main_list, same) }; } ui::place_edit(tab); }
+    if !desk() {
+        let was_details = !main_list.is_null() && put(main_list, LVM_GETVIEW, 0, 0) == LV_VIEW_DETAILS as isize;
+        list_view(list, this_pc(&dir));
+        if !thumbs { unsafe { ui::measure_columns(main_list, same && was_details) }; }
+        ui::place_edit(tab);
+    }
     tab_text(tab, active, &label(&dir), false);
     ui::nav_follow();
     ui::nav_dirty(); // the pane highlights where we are
@@ -214,6 +222,7 @@ pub(super) fn load_rows(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTim
     }
     if !desk() {
         if !network_refresh { maybe_auto_calc_folder_sizes(h, &dir); }
+        if !network_refresh && SORT_COL.load(Relaxed) == sort_extra::DURATION_COL { sort_extra::ensure_durations(h); }
         details::refresh(); // a new folder or a new selection: the details pane follows
         unsafe { ui::status_dirty(h) }; // and so does the item count
     }
@@ -239,7 +248,7 @@ mod tests {
 
     #[test]
     fn identical_desktop_rows_do_not_need_a_reload() {
-        let row = |name: &str, time: u64| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 10, time, icon: -1, thumb: -2, hdr: false, grp: 0 };
+        let row = |name: &str, time: u64| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 10, time, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: 0 };
         let old = [row("one.txt", 5), row("two.txt", 6)];
         let same = [row("one.txt", 5), row("two.txt", 6)];
         let shown: Vec<&Row> = old.iter().collect();
@@ -252,7 +261,7 @@ mod tests {
     #[test]
     fn rows_changed_from_skips_unchanged_and_catches_dir_mismatch_or_size_change() {
         let dir = PathBuf::from(r"C:\__rx_test_dir__");
-        let row = |name: &str, size: u64, time: u64| Row { avail: 0, display_date: None, name: name.into(), dir: false, size, time, icon: -1, thumb: -2, hdr: false, grp: 0 };
+        let row = |name: &str, size: u64, time: u64| Row { avail: 0, display_date: None, name: name.into(), dir: false, size, time, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: 0 };
         let old = ST.with_borrow_mut(|st| {
             (std::mem::replace(&mut st.dir, dir.clone()), std::mem::replace(&mut st.rows, vec![row("a.txt", 10, 5)]))
         });
@@ -265,8 +274,8 @@ mod tests {
     #[test]
     fn rows_changed_from_includes_folded_group_rows() {
         let dir = PathBuf::from(r"C:\__rx_folded_dir__");
-        let file = |name: &str, grp: i32| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 10, time: 5, icon: -1, thumb: -2, hdr: false, grp };
-        let hdr = |grp: i32| Row { avail: 0, display_date: None, name: String::new(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: true, grp };
+        let file = |name: &str, grp: i32| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 10, time: 5, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp };
+        let hdr = |grp: i32| Row { avail: 0, display_date: None, name: String::new(), dir: false, size: 0, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: true, grp };
         let hidden = vec![vec![], vec![file("folded.txt", 1)]];
         let old = ST.with_borrow_mut(|st| (
             std::mem::replace(&mut st.dir, dir.clone()),
@@ -282,9 +291,9 @@ mod tests {
     fn folder_names_for_selects_only_matching_folders() {
         let dir = Path::new(r"C:\work");
         let rows = vec![
-            Row { avail: 0, display_date: None, name: "src".into(), dir: true, size: SIZE_UNKNOWN, time: 0, icon: -1, thumb: -2, hdr: false, grp: 0 },
-            Row { avail: 0, display_date: None, name: "readme.md".into(), dir: false, size: 42, time: 0, icon: -1, thumb: -2, hdr: false, grp: 0 },
-            Row { avail: 0, display_date: None, name: "target".into(), dir: true, size: 100, time: 0, icon: -1, thumb: -2, hdr: false, grp: 0 },
+            Row { avail: 0, display_date: None, name: "src".into(), dir: true, size: SIZE_UNKNOWN, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: 0 },
+            Row { avail: 0, display_date: None, name: "readme.md".into(), dir: false, size: 42, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: 0 },
+            Row { avail: 0, display_date: None, name: "target".into(), dir: true, size: 100, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: 0 },
         ];
         let picked = vec![PathBuf::from(r"C:\work\src"), PathBuf::from(r"C:\work\readme.md")];
         assert_eq!(folder_names_for(dir, &rows, &picked), vec![("src".to_string(), 0)]);
@@ -298,7 +307,7 @@ mod tests {
         let _lock = wm::LISTING_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let _nav_lock = wm::NAV_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let _exclusive = finding::SIZE_TEST.lock().unwrap_or_else(|e| e.into_inner());
-        let row = |name: &str| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 1, time: 1, icon: -1, thumb: -2, hdr: false, grp: -1 };
+        let row = |name: &str| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 1, time: 1, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 };
         let prev = ST.with_borrow_mut(|st| {
             let old = (st.dir.clone(), std::mem::take(&mut st.rows), std::mem::take(&mut st.labels), st.list, st.main_list, st.thumbs);
             st.dir = PathBuf::from(r"C:\OldDir");
@@ -331,7 +340,7 @@ mod tests {
         let slot = unsafe { ImageList_Add(himl as _, bmp as _, ptr::null_mut()) };
         unsafe { windows_sys::Win32::Graphics::Gdi::DeleteObject(bmp as _); }
         assert_eq!(slot, 0);
-        let mk = |name: &str, thumb: i32| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 1, time: 1, icon: -1, thumb, hdr: false, grp: -1 };
+        let mk = |name: &str, thumb: i32| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 1, time: 1, created: 0, duration: None, icon: -1, thumb, hdr: false, grp: -1 };
         let prev = ST.with_borrow_mut(|st| {
             let old = (st.dir.clone(), std::mem::take(&mut st.rows), std::mem::take(&mut st.hidden), st.himl, st.list, st.main_list, st.thumbs, st.grouped_icons);
             st.dir = dir.clone();
@@ -368,5 +377,55 @@ mod tests {
         assert!(notify_shell_if_needed(false, dir, || true), "returning to A after failed B must re-notify shell");
         assert!(notify_shell_if_needed(false, Path::new(r"C:\Other"), || true), "different dir publishes");
         SHELL_DIR.with_borrow_mut(|d| *d = None);
+    }
+
+    #[test]
+    fn loading_placeholder_and_icon_to_details_switch_remeasure_columns() {
+        let _list_lock = wm::LISTING_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _nav_lock = wm::NAV_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _exclusive = finding::SIZE_TEST.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = PathBuf::from(r"C:\ColumnRemeasureTest");
+        let row = Row { avail: 0, display_date: None, name: "folder".into(), dir: true, size: SIZE_UNKNOWN, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 };
+        unsafe {
+            InitCommonControlsEx(&INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_LISTVIEW_CLASSES });
+            let host = CreateWindowExW(0, w("STATIC").as_ptr(), ptr::null(), WS_POPUP, 0, 0, 900, 300, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null());
+            let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | LVS_REPORT | LVS_OWNERDATA, 0, 0, 880, 260, host, ptr::null_mut(), ptr::null_mut(), ptr::null());
+            for (i, title) in [(0, "Name"), (1, "Date"), (2, "Type"), (3, "Size"), (4, "Status")] {
+                crate::col(list, i, title, ui::sc(80));
+            }
+            let prev = ST.with_borrow_mut(|st| {
+                let old = (st.dir.clone(), std::mem::take(&mut st.rows), st.list, st.main_list, st.thumbs, st.grouped_icons, std::mem::take(&mut st.tabs));
+                st.dir = dir.clone();
+                st.list = list;
+                st.main_list = list;
+                st.thumbs = false;
+                st.grouped_icons = false;
+                st.tabs = vec![Tab::new(dir.clone())];
+                old
+            });
+            let old_col_w = ui::COL_W.get();
+            let old_col_min = ui::COL_MIN.get();
+
+            // 1. After show_loading (LOADING active), arriving real rows must NOT preserve stale dragged widths.
+            show_loading(host, dir.clone());
+            super::super::reader::set_loading_for_test(Some(99));
+            ui::COL_W.set([420, 350, 280, 260]);
+            load_rows(host, dir.clone(), None, vec![row.clone()], false);
+            assert!(ui::COL_W.get()[0] < 420, "real load after show_loading must reset stale column widths");
+
+            // 2. Switching from Icon view to Details view on the same folder must re-measure columns instead of keeping another folder's widths.
+            put(list, LVM_SETVIEW, LV_VIEW_ICON as usize, 0);
+            ui::COL_W.set([430, 360, 290, 270]);
+            load_rows(host, dir.clone(), None, vec![row], false);
+            assert!(ui::COL_W.get()[0] < 430, "Icons -> Details switch must re-measure columns");
+
+            ui::COL_W.set(old_col_w);
+            ui::COL_MIN.set(old_col_min);
+            ST.with_borrow_mut(|st| {
+                st.dir = prev.0; st.rows = prev.1; st.list = prev.2; st.main_list = prev.3;
+                st.thumbs = prev.4; st.grouped_icons = prev.5; st.tabs = prev.6;
+            });
+            DestroyWindow(host);
+        }
     }
 }

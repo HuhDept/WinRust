@@ -22,6 +22,21 @@ use crate::context::ImageUpload;
 use crate::paint::{Cmd, DrawData, GShapeInst, GlassInst, ImageId, MaskInst, ShapeInst};
 use crate::text::{ATLAS_SIZE, SPRITE_ATLAS_SIZE, TextEngine};
 
+mod buffers;
+mod damage;
+mod geom;
+mod plan;
+mod quality;
+
+use buffers::{Growable, Level, Targets};
+use damage::Damage;
+use geom::{Capture, Px, add_capture, first_level, glass_body, glass_reach, interior, shape_extent};
+use plan::{GlassUse, Grid, Item, Pass, Plan};
+use quality::AutoQuality;
+#[cfg(test)]
+use quality::AUTO_UNDER;
+pub use quality::Quality;
+
 const SCENE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgb10a2Unorm;
 const MIPS: u32 = 6;
 const PAD: u32 = 32;
@@ -54,6 +69,51 @@ pub fn one_card() {
     ONE_CARD.store(true, Ordering::Relaxed);
 }
 
+/// The switch of OBS Studio's Vulkan layer, from its obs-vulkan64.json.
+#[cfg(windows)]
+const OBS_OFF: &str = "DISABLE_VULKAN_OBS_CAPTURE";
+
+/// Holds [`OBS_OFF`] on and puts the variable back as it was when dropped.
+#[cfg(windows)]
+struct NoObsLayer {
+    before: Option<std::ffi::OsString>,
+    _one_at_a_time: std::sync::MutexGuard<'static, ()>,
+}
+
+#[cfg(windows)]
+impl NoObsLayer {
+    fn new() -> Self {
+        static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        let before = std::env::var_os(OBS_OFF);
+        // SAFETY: always safe on Windows, other threads or not
+        unsafe { std::env::set_var(OBS_OFF, "1") };
+        Self { before, _one_at_a_time: one }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for NoObsLayer {
+    fn drop(&mut self) {
+        // SAFETY: as in `new`
+        match self.before.take() {
+            Some(v) => unsafe { std::env::set_var(OBS_OFF, v) },
+            None => unsafe { std::env::remove_var(OBS_OFF) },
+        }
+    }
+}
+
+/// An instance without OBS Studio's game capture in it. OBS registers its Vulkan layer for every Vulkan program, whether
+/// OBS runs or not, and the loader then keeps graphics-hook64.dll open for as long as the program lives: with the bar
+/// running, the OBS installer stops with "files in use". The loader reads the layer's switch only while it makes the
+/// instance, so it is off again right after: a game started from here must not inherit it, OBS could not capture that
+/// game. Added for WinRust.
+fn new_instance(desc: wgpu::InstanceDescriptor) -> wgpu::Instance {
+    #[cfg(windows)]
+    let _no_obs = NoObsLayer::new();
+    wgpu::Instance::new(desc)
+}
+
 /// Device and queue, shared by all windows.
 pub struct Gpu {
     // Kept for as long as the device and its surfaces live.
@@ -76,7 +136,7 @@ impl Gpu {
         if cfg!(not(debug_assertions)) {
             desc.flags = wgpu::InstanceFlags::empty();
         }
-        wgpu::Instance::new(desc.with_env())
+        new_instance(desc.with_env())
     }
 
     /// The device for drawing without a window. Added for WinRust, see [`one_card`].
@@ -90,7 +150,7 @@ impl Gpu {
             }
             use wgpu::DeviceType::{DiscreteGpu, IntegratedGpu};
             // not a Vulkan that draws on the processor while DirectX 12 has the card
-            match Self::new(wgpu::Instance::new(desc), None, true) {
+            match Self::new(new_instance(desc), None, true) {
                 Ok(g) if matches!(g.adapter.get_info().device_type, DiscreteGpu | IntegratedGpu) => return Ok(g),
                 _ => {}
             }
@@ -154,93 +214,6 @@ struct Globals {
     pad: [f32; 3],
 }
 
-/// How far the renderer may simplify glass to keep up with the display.
-///
-/// Set it with [`Context::quality`](crate::Context::quality). The step in
-/// effect is in [`FrameStats::quality`].
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub enum Quality {
-    /// Full quality, a step lower while large frames take longer than
-    /// [`Quality::AUTO_BUDGET_MS`] on the GPU, and back up once there is room
-    /// again. The default for windows. It needs a GPU that can time frames;
-    /// elsewhere it stays at full quality.
-    #[default]
-    Auto,
-    /// Always full quality. [`Headless`](crate::headless::Headless) starts
-    /// with it, so renders are the same on every machine.
-    Full,
-    /// Glass casts no shadow, so it covers only its own body. This saves the
-    /// most: glass costs by the pixels it covers.
-    Reduced,
-    /// The least work: no shadow, no rainbow edges, no light spilled onto
-    /// edges, and blur read with plain filtering.
-    Low,
-}
-
-impl Quality {
-    /// GPU time per frame above which [`Quality::Auto`] steps down.
-    pub const AUTO_BUDGET_MS: f32 = 14.0;
-
-    fn step(self) -> u32 {
-        match self {
-            Quality::Auto | Quality::Full => 0,
-            Quality::Reduced => 1,
-            Quality::Low => 2,
-        }
-    }
-
-    fn from_step(step: u32) -> Self {
-        match step {
-            0 => Quality::Full,
-            1 => Quality::Reduced,
-            _ => Quality::Low,
-        }
-    }
-}
-
-/// Frames in a row over the budget before [`Quality::Auto`] steps down.
-const AUTO_OVER: u32 = 3;
-/// Frames in a row with room to spare before it steps back up.
-const AUTO_UNDER: u32 = 120;
-
-/// The automatic quality step: follows the GPU time of frames that redraw a
-/// large part of the window.
-#[derive(Default)]
-struct AutoQuality {
-    step: u32,
-    over: u32,
-    under: u32,
-}
-
-impl AutoQuality {
-    /// Takes the time of one frame. Returns true when the step changed.
-    fn feed(&mut self, ms: f32) -> bool {
-        let budget = Quality::AUTO_BUDGET_MS;
-        if ms > budget {
-            self.under = 0;
-            self.over += 1;
-            if self.over >= AUTO_OVER && self.step < 2 {
-                self.step += 1;
-                self.over = 0;
-                return true;
-            }
-        } else if ms * 1.8 < budget {
-            // A step up costs more than this frame did; only with room to spare.
-            self.over = 0;
-            self.under += 1;
-            if self.under >= AUTO_UNDER && self.step > 0 {
-                self.step -= 1;
-                self.under = 0;
-                return true;
-            }
-        } else {
-            self.over = 0;
-            self.under = 0;
-        }
-        false
-    }
-}
-
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct StatInfo {
@@ -248,459 +221,6 @@ struct StatInfo {
     size: [f32; 2],
     first: u32,
     pad: [u32; 3],
-}
-
-#[derive(Clone, Copy, Debug)]
-struct Px {
-    x0: f32,
-    y0: f32,
-    x1: f32,
-    y1: f32,
-}
-
-impl Px {
-    const NONE: Px = Px { x0: 1e9, y0: 1e9, x1: -1e9, y1: -1e9 };
-    fn new(a: [f32; 4]) -> Self {
-        Self { x0: a[0], y0: a[1], x1: a[2], y1: a[3] }
-    }
-    fn union(&self, o: &Px) -> Px {
-        if self.empty() {
-            return *o;
-        }
-        if o.empty() {
-            return *self;
-        }
-        Px { x0: self.x0.min(o.x0), y0: self.y0.min(o.y0), x1: self.x1.max(o.x1), y1: self.y1.max(o.y1) }
-    }
-    fn intersect(&self, o: &Px) -> Px {
-        if self.empty() || o.empty() {
-            return Px::NONE;
-        }
-        Px { x0: self.x0.max(o.x0), y0: self.y0.max(o.y0), x1: self.x1.min(o.x1), y1: self.y1.min(o.y1) }
-    }
-    fn grow(&self, v: f32) -> Px {
-        Px { x0: self.x0 - v, y0: self.y0 - v, x1: self.x1 + v, y1: self.y1 + v }
-    }
-    fn empty(&self) -> bool {
-        !(self.x1 > self.x0 && self.y1 > self.y0)
-    }
-    fn intersects(&self, o: &Px) -> bool {
-        !self.intersect(o).empty()
-    }
-    fn area(&self) -> f32 {
-        if self.empty() { 0.0 } else { (self.x1 - self.x0) * (self.y1 - self.y0) }
-    }
-    /// Grown outwards to multiples of `step`.
-    fn align(&self, step: f32) -> Px {
-        Px {
-            x0: (self.x0 / step).floor() * step,
-            y0: (self.y0 / step).floor() * step,
-            x1: (self.x1 / step).ceil() * step,
-            y1: (self.y1 / step).ceil() * step,
-        }
-    }
-}
-
-/// A rectangle of the scene captured for glass to read, and the first level
-/// of the blur chain its glass reads. A capture that starts at level 1 skips
-/// the full size copy: its first level is filtered from the scene directly.
-#[derive(Clone, Copy, Debug)]
-struct Capture {
-    rect: Px,
-    first: u32,
-}
-
-/// Adds `c` to a list of captures, merged with the ones it touches. Glass far
-/// apart gets separate captures, so two small controls in opposite corners do
-/// not copy the whole window between them.
-fn add_capture(list: &mut Vec<Capture>, c: Capture) {
-    let mut c = c;
-    while let Some(i) = list.iter().position(|o| o.rect.grow(PAD as f32).intersects(&c.rect)) {
-        let o = list.swap_remove(i);
-        c = Capture { rect: c.rect.union(&o.rect), first: c.first.min(o.first) };
-    }
-    list.push(c);
-}
-
-/// The first level of the blur chain a glass element reads: 1 for glass
-/// blurred by enough that the shader never reads the sharp backdrop, and 0
-/// for clear glass. `probe` is the rectangle its backdrop is measured in, if
-/// it is measured.
-fn first_level(g: &GlassInst, probe: Option<[f32; 4]>) -> u32 {
-    // Every lookup of the shader blurs by at least 0.45 of the radius, at the
-    // rim, and only a blur under 4 / 3 pixels reads the sharp level.
-    if g.blur * 0.45 < 1.5 {
-        return 0;
-    }
-    // The measurement reads the sharp level for rectangles under 16 pixels.
-    match probe {
-        Some(r) if (r[2] - r[0]).max(r[3] - r[1]) < 16.0 => 0,
-        _ => 1,
-    }
-}
-
-/// The mip level a glass element reads its blur from, and how far around its
-/// body it reads the backdrop.
-fn glass_reach(g: &GlassInst, b: &Px, probe: bool, ppp: f32) -> (u32, f32) {
-    let half = (b.x1 - b.x0).min(b.y1 - b.y0) * 0.5;
-    let mut r = g.blur;
-    if g.light_spill > 0.0 {
-        r = r.max(14.0 * ppp);
-    }
-    if g.shadow > 0.0 && g.shadow_tint > 0.0 {
-        r = r.max((half * 1.6).max(10.0 * ppp));
-    }
-    if g.dark_edge > 0.0 {
-        r = r.max((half * 0.85).max(6.0 * ppp));
-    }
-    let mut lod = (1.0 + r * 0.75).log2().ceil();
-    if probe {
-        lod = lod.max(((b.x1 - b.x0).max(b.y1 - b.y0) / 8.0).log2().ceil().min(4.0));
-    }
-    let lod = lod.clamp(0.0, (MIPS - 1) as f32) as u32;
-    // How far the lens moves a sample away from the pixel: the outward bend,
-    // the inner bend where its side flips, and the pinch, all spread by the
-    // rainbow of dispersion.
-    let bend = (g.outer_amount + g.inner_amount + 1.6 * g.pinch) * (1.0 + g.dispersion.abs());
-    // Four texels of the blur level: the blur chain reads a little past the
-    // edge of a capture, and glass must not see what lies beyond it.
-    let reach = 4.0 * (1u32 << lod) as f32 + g.inner_height * 0.8 + bend + 6.0 * ppp;
-    (lod, reach)
-}
-
-/// The inside of a glass element that can be drawn at half resolution, in
-/// whole pixels: the part of its body where nothing changes faster than the
-/// blur. The lens, rim, edge band and dark line all live in the margin left
-/// around it.
-fn interior(data: &DrawData, g: &GlassInst, ppp: f32) -> Option<Px> {
-    if g.shape_count != 1 || g.blur < HALF_BLUR || g.opacity <= 0.0 {
-        return None;
-    }
-    let s = data.gshapes.get(g.shape_start as usize)?;
-    let curve = g.inner_height.max(g.outer_height).max(g.pinch_width).max(2.0 * ppp);
-    let inset = curve + 8.0 * g.rim_width.max(0.9) + 4.0 * ppp + 0.3 * s.radius[0].max(s.radius[1]);
-    let r = Px {
-        x0: (s.center[0] - s.half[0] + inset).ceil(),
-        y0: (s.center[1] - s.half[1] + inset).ceil(),
-        x1: (s.center[0] + s.half[0] - inset).floor(),
-        y1: (s.center[1] + s.half[1] - inset).floor(),
-    };
-    (r.x1 - r.x0 >= HALF_MIN && r.y1 - r.y0 >= HALF_MIN).then_some(r)
-}
-
-/// The body of a glass element: the union of its shapes.
-fn glass_body(data: &DrawData, g: &GlassInst) -> Px {
-    let mut body = Px::NONE;
-    for s in &data.gshapes[g.shape_start as usize..(g.shape_start + g.shape_count) as usize] {
-        body = body.union(&Px {
-            x0: s.center[0] - s.half[0],
-            y0: s.center[1] - s.half[1],
-            x1: s.center[0] + s.half[0],
-            y1: s.center[1] + s.half[1],
-        });
-    }
-    body
-}
-
-/// Where a shape can draw, before its clip.
-fn shape_extent(s: &ShapeInst) -> Px {
-    let e = s.soft * 2.5 + s.stroke + 1.0;
-    Px {
-        x0: s.rect[0].min(s.rect[2]) - e,
-        y0: s.rect[1].min(s.rect[3]) - e,
-        x1: s.rect[0].max(s.rect[2]) + e,
-        y1: s.rect[1].max(s.rect[3]) + e,
-    }
-}
-
-/// FNV-1a over 32 bit words.
-fn hash_bytes(h: u64, bytes: &[u8]) -> u64 {
-    let mut h = h;
-    for w in bytes.chunks(4) {
-        let mut v = [0u8; 4];
-        v[..w.len()].copy_from_slice(w);
-        h = (h ^ u32::from_le_bytes(v) as u64).wrapping_mul(0x0100_0000_01b3);
-    }
-    h
-}
-
-const DAMAGE_TILE: f32 = 32.0;
-
-/// Finds the part of the window that changed since the last frame, and the
-/// glass that has to read its backdrop again.
-///
-/// Every tile of the window keeps a hash of what is drawn on it, in the order
-/// of the passes. A glass element sees only the passes before its own, so
-/// its input is the hash of the tiles it reads at that point. Glass whose
-/// input and look are the same as in the last frame keeps the backdrop it
-/// captured then, even when it is drawn again because something next to it
-/// changed.
-#[derive(Default)]
-struct Damage {
-    w: usize,
-    h: usize,
-    tiles: Vec<u64>,
-    prev: Vec<u64>,
-    masks: Vec<u64>,
-    globals: u64,
-    /// The scene texture holds the whole last frame, and the backdrops of
-    /// the passes hold what their glass read.
-    valid: bool,
-    /// Per glass in plan order: its look, its input and its pass.
-    inputs: Vec<(u64, u64, u32)>,
-    prev_inputs: Vec<(u64, u64, u32)>,
-    /// For each glass in plan order: it reads its backdrop again.
-    dirty: Vec<bool>,
-    looks: Vec<u64>,
-    moved: Vec<Px>,
-}
-
-/// The result of [`Damage::find`].
-struct Found {
-    /// The area to draw again, aligned to whole capture blocks.
-    area: Px,
-}
-
-impl Damage {
-    /// Tiles under `r`: first and last column and row, the last ones excluded.
-    fn span(&self, r: &Px) -> (usize, usize, usize, usize) {
-        if r.empty() {
-            return (0, 0, 0, 0);
-        }
-        let f = |v: f32, n: usize| ((v / DAMAGE_TILE).max(0.0) as usize).min(n);
-        let c = |v: f32, n: usize| ((v / DAMAGE_TILE).ceil().max(0.0) as usize).min(n);
-        let (x0, y0) = (f(r.x0, self.w), f(r.y0, self.h));
-        let (x1, y1) = (c(r.x1, self.w).max(x0), c(r.y1, self.h).max(y0));
-        (x0, y0, x1, y1)
-    }
-
-    fn mark(&mut self, r: &Px, item: u64) {
-        let (x0, y0, x1, y1) = self.span(r);
-        for y in y0..y1 {
-            for t in &mut self.tiles[y * self.w + x0..y * self.w + x1] {
-                *t = (t.rotate_left(7) ^ item).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-            }
-        }
-    }
-
-    /// Hash of the tiles under `r` as they are now.
-    fn read(&self, r: &Px) -> u64 {
-        let (x0, y0, x1, y1) = self.span(r);
-        let mut h = hash_bytes(0, bytemuck::bytes_of(&[x0 as u32, y0 as u32, x1 as u32, y1 as u32]));
-        for y in y0..y1 {
-            for t in &self.tiles[y * self.w + x0..y * self.w + x1] {
-                h = (h ^ t).wrapping_mul(0x0100_0000_01b3);
-            }
-        }
-        h
-    }
-
-    /// Returns what to draw again, or `None` when nothing changed. The first
-    /// frame, and any after [`Self::valid`] was cleared, is drawn in full.
-    fn find(&mut self, data: &DrawData, plan: &Plan, screen: Px) -> Option<Found> {
-        let (w, h) = ((screen.x1 / DAMAGE_TILE).ceil() as usize, (screen.y1 / DAMAGE_TILE).ceil() as usize);
-        if (w, h) != (self.w, self.h) {
-            (self.w, self.h) = (w, h);
-            self.valid = false;
-        }
-        let mut gh = hash_bytes(0, bytemuck::cast_slice(&data.clear));
-        gh = hash_bytes(gh, bytemuck::cast_slice(&data.light));
-        gh = hash_bytes(gh, bytemuck::bytes_of(&data.ppp));
-        if gh != self.globals {
-            self.globals = gh;
-            self.valid = false;
-        }
-        self.tiles.clear();
-        self.tiles.resize(w * h, 0);
-        self.masks.clear();
-        for m in &data.masks {
-            let parent = if m.parent == 0 { 0 } else { self.masks[m.parent as usize - 1] };
-            self.masks.push(hash_bytes(parent ^ 0xcbf2_9ce4_8422_2325, bytemuck::bytes_of(m)));
-        }
-        let mask =
-            |masks: &[u64], i: u32| if i == 0 { 0 } else { masks.get(i as usize - 1).copied().unwrap_or(1) };
-        self.inputs.clear();
-        let mut dirty = std::mem::take(&mut self.dirty);
-        let mut looks = std::mem::take(&mut self.looks);
-        // Glass that reads again may look different, which glass in later
-        // passes that reads over it must see.
-        let mut moved = std::mem::take(&mut self.moved);
-        dirty.clear();
-        moved.clear();
-        for (level, pass) in plan.passes.iter().enumerate() {
-            // What the glass of this pass reads: the passes before it.
-            looks.clear();
-            for u in &pass.glass {
-                let g = &data.glasses[u.index as usize];
-                let shapes = &data.gshapes[g.shape_start as usize..(g.shape_start + g.shape_count) as usize];
-                let look = hash_bytes(mask(&self.masks, g.mask), bytemuck::bytes_of(g));
-                let look = hash_bytes(look, bytemuck::cast_slice(shapes));
-                let key = (look, self.read(&u.reads), level as u32);
-                let i = self.inputs.len();
-                let again = !self.valid
-                    || self.prev_inputs.get(i) != Some(&key)
-                    || moved.iter().any(|m| m.intersects(&u.reads));
-                dirty.push(again);
-                self.inputs.push(key);
-                looks.push(look);
-            }
-            let first = dirty.len() - pass.glass.len();
-            for (k, u) in pass.glass.iter().enumerate() {
-                if dirty[first + k] {
-                    moved.push(u.drawn);
-                }
-            }
-            let mut k = 0;
-            for item in &pass.items {
-                match *item {
-                    Item::Shapes { start, end, image } => {
-                        for s in &plan.shapes[start as usize..end as usize] {
-                            let r = shape_extent(s).intersect(&Px::new(s.clip)).intersect(&screen);
-                            if !r.empty() {
-                                let item = hash_bytes(
-                                    mask(&self.masks, s.mask) ^ image.0 as u64,
-                                    bytemuck::bytes_of(s),
-                                );
-                                self.mark(&r, item);
-                            }
-                        }
-                    }
-                    Item::Glass(_) => {
-                        self.mark(&pass.glass[k].drawn, looks[k]);
-                        k += 1;
-                    }
-                }
-            }
-        }
-        std::mem::swap(&mut self.inputs, &mut self.prev_inputs);
-        std::mem::swap(&mut self.tiles, &mut self.prev);
-        self.looks = looks;
-        self.moved = moved;
-        if !self.valid {
-            self.valid = true;
-            self.dirty = dirty;
-            return Some(Found { area: screen });
-        }
-        let mut area = Px::NONE;
-        for y in 0..h {
-            for x in 0..w {
-                if self.tiles[y * w + x] != self.prev[y * w + x] {
-                    let (fx, fy) = (x as f32 * DAMAGE_TILE, y as f32 * DAMAGE_TILE);
-                    area = area.union(&Px { x0: fx, y0: fy, x1: fx + DAMAGE_TILE, y1: fy + DAMAGE_TILE });
-                }
-            }
-        }
-        // Glass that reads again needs everything it reads drawn this frame.
-        let mut i = 0;
-        for pass in &plan.passes {
-            for u in &pass.glass {
-                if dirty[i] {
-                    area = area.union(&u.reads).union(&u.drawn);
-                }
-                i += 1;
-            }
-        }
-        self.dirty = dirty;
-        if area.empty() {
-            return None;
-        }
-        Some(Found { area: area.align(PAD as f32).intersect(&screen) })
-    }
-}
-
-#[derive(Clone, Copy, Debug)]
-enum Item {
-    Shapes { start: u32, end: u32, image: ImageId },
-    Glass(u32),
-}
-
-/// A glass element in a pass.
-#[derive(Clone, Copy, Debug)]
-struct GlassUse {
-    index: u32,
-    /// Index into the probe list of the frame, or `u32::MAX`.
-    probe: u32,
-    /// What it draws over, its shadow included.
-    drawn: Px,
-    /// What it reads from the backdrop.
-    reads: Px,
-    lod: u32,
-    /// The first level of the blur chain it reads, see [`first_level`].
-    first: u32,
-}
-
-#[derive(Default)]
-struct Pass {
-    items: Vec<Item>,
-    /// The glass items of the pass, in the same order.
-    glass: Vec<GlassUse>,
-}
-
-#[derive(Default)]
-struct Plan {
-    passes: Vec<Pass>,
-    /// Shapes reordered by pass.
-    shapes: Vec<ShapeInst>,
-    /// The shapes of each pass while planning.
-    pass_shapes: Vec<Vec<ShapeInst>>,
-    /// Emptied passes of earlier frames, kept so planning allocates nothing.
-    spare: Vec<Pass>,
-}
-
-const TILE: f32 = 8.0;
-
-/// Highest pass that has drawn into each tile (plus one), and the pass whose
-/// shadow covers it.
-#[derive(Default)]
-struct Grid {
-    w: usize,
-    h: usize,
-    cells: Vec<[u8; 2]>,
-}
-
-impl Grid {
-    fn reset(&mut self, screen: Px) {
-        self.w = (screen.x1 / TILE).ceil() as usize;
-        self.h = (screen.y1 / TILE).ceil() as usize;
-        self.cells.clear();
-        self.cells.resize(self.w * self.h, [0; 2]);
-    }
-    fn span(&self, r: &Px) -> (usize, usize, usize, usize) {
-        if r.empty() {
-            return (0, 0, 0, 0);
-        }
-        let f = |v: f32, n: usize| ((v / TILE).max(0.0) as usize).min(n);
-        let c = |v: f32, n: usize| ((v / TILE).ceil().max(0.0) as usize).min(n);
-        let (x0, y0) = (f(r.x0, self.w), f(r.y0, self.h));
-        let (x1, y1) = (c(r.x1, self.w).max(x0), c(r.y1, self.h).max(y0));
-        (x0, y0, x1, y1)
-    }
-    fn query(&self, r: &Px) -> (u8, u8) {
-        let (x0, y0, x1, y1) = self.span(r);
-        let mut m = (0, 0);
-        for y in y0..y1 {
-            for c in &self.cells[y * self.w + x0..y * self.w + x1] {
-                m = (m.0.max(c[0]), m.1.max(c[1]));
-            }
-        }
-        m
-    }
-    fn mark(&mut self, r: &Px, v: u8) {
-        self.each(r, |c| c[0] = c[0].max(v));
-    }
-    fn shade(&mut self, r: &Px, v: u8) {
-        if !r.empty() {
-            self.each(r, |c| c[1] = c[1].max(v));
-        }
-    }
-    fn each(&mut self, r: &Px, f: impl Fn(&mut [u8; 2])) {
-        let (x0, y0, x1, y1) = self.span(r);
-        for y in y0..y1 {
-            for c in &mut self.cells[y * self.w + x0..y * self.w + x1] {
-                f(c);
-            }
-        }
-    }
 }
 
 /// What the renderer did in the last frame.
@@ -756,64 +276,6 @@ struct Timing {
     /// Whether the timed frame redrew enough of the window to judge the
     /// quality step by.
     large: bool,
-}
-
-struct Targets {
-    size: (u32, u32),
-    tex: (u32, u32),
-    scene: wgpu::Texture,
-    scene_view: wgpu::TextureView,
-    present_group: wgpu::BindGroup,
-    /// The inside of large blurred glass, at half resolution. Glass of one
-    /// pass never overlaps, and each pass draws its own before it is read, so
-    /// every pass shares it.
-    half_view: wgpu::TextureView,
-    /// `half_view` bound as an image of the shape pipeline.
-    half_group: wgpu::BindGroup,
-    /// The backdrop of each pass with glass, by pass.
-    levels: Vec<Option<Level>>,
-}
-
-/// What the glass of one pass reads: the scene up to that pass, blurred into
-/// a mip chain.
-struct Level {
-    backdrop: wgpu::Texture,
-    mip_views: Vec<wgpu::TextureView>,
-    mip_groups: Vec<wgpu::BindGroup>,
-    glass_group: wgpu::BindGroup,
-    stats_group: wgpu::BindGroup,
-}
-
-struct Growable {
-    buffer: wgpu::Buffer,
-    label: &'static str,
-}
-
-impl Growable {
-    fn new(device: &wgpu::Device, label: &'static str, size: u64) -> Self {
-        Self { buffer: Self::make(device, label, size), label }
-    }
-    fn make(device: &wgpu::Device, label: &str, size: u64) -> wgpu::Buffer {
-        device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some(label),
-            size,
-            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        })
-    }
-    /// Returns true when the buffer was reallocated.
-    fn write<T: Pod>(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, data: &[T]) -> bool {
-        if data.is_empty() {
-            return false;
-        }
-        let bytes: &[u8] = bytemuck::cast_slice(data);
-        let grown = bytes.len() as u64 > self.buffer.size();
-        if grown {
-            self.buffer = Self::make(device, self.label, (bytes.len() as u64).next_power_of_two());
-        }
-        queue.write_buffer(&self.buffer, 0, bytes);
-        grown
-    }
 }
 
 pub struct Renderer {
@@ -2171,6 +1633,28 @@ mod tests {
     }
 
     const SCREEN: Px = Px { x0: 0.0, y0: 0.0, x1: 400.0, y1: 400.0 };
+
+    #[cfg(windows)]
+    #[test]
+    fn obs_is_switched_off_only_while_an_instance_is_made() {
+        let var = || std::env::var_os(OBS_OFF);
+        let before = var();
+        for own in [None, Some("own")] {
+            match own {
+                Some(v) => unsafe { std::env::set_var(OBS_OFF, v) },
+                None => unsafe { std::env::remove_var(OBS_OFF) },
+            }
+            let off = NoObsLayer::new();
+            assert_eq!(var().as_deref(), Some("1".as_ref()));
+            drop(off);
+            assert_eq!(var().as_deref(), own.map(|v| v.as_ref()), "what a program started from here gets");
+        }
+        if let Some(v) = before {
+            unsafe { std::env::set_var(OBS_OFF, v) };
+        } else {
+            unsafe { std::env::remove_var(OBS_OFF) };
+        }
+    }
 
     #[test]
     fn only_large_blurred_glass_has_an_inside_at_half_resolution() {

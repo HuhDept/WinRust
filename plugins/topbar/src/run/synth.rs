@@ -2,7 +2,8 @@
 
 use super::*;
 mod stale;
-pub(super) use stale::{exec_recover_release, fg_blocks_synth, recover_stuck_modifiers, track_alt_key, track_win_key};
+pub(super) use stale::{exec_recover_release, recover_stuck_modifiers, track_alt_key, track_win_key};
+pub(crate) use stale::fg_blocks_synth;
 #[cfg(test)]
 pub(super) use stale::{recover_alt_modifiers, should_release_stuck_alt, track_alt_state};
 
@@ -36,9 +37,9 @@ pub(super) fn run_synth_cmd(
 static SYNTH: std::sync::OnceLock<Option<std::sync::mpsc::SyncSender<SynthKey>>> = std::sync::OnceLock::new();
 
 /// Spawns the dedicated worker thread that runs `SendInput` off the `WH_KEYBOARD_LL` thread.
-/// Called during startup via `update_remote_fg` before `SetWindowsHookExW` so `kb_hook` never spawns an OS thread
+/// Called during startup before `SetWindowsHookExW` (and in `update_remote_fg`) so `kb_hook` never spawns an OS thread
 /// or calls `SendInput` synchronously, which deadlocks upstream hooks blocked in `CallNextHookEx` until `LowLevelHooksTimeout` (#1069).
-fn init_synth() {
+pub(crate) fn init_synth() {
     SYNTH.get_or_init(|| {
         let (tx, rx) = std::sync::mpsc::sync_channel::<SynthKey>(16);
         std::thread::Builder::new().name("kb-synth".into()).spawn(move || {
@@ -146,8 +147,17 @@ pub(crate) unsafe fn suppressing_stock_start() -> bool {
     now_ms() <= SUPPRESS_STOCK_START_UNTIL.load(Relaxed)
 }
 
+/// True when `exe_path` belongs to Windows' native Start menu or Search host (Windows 10/11).
+pub(crate) fn is_stock_start_exe(exe_path: &str) -> bool {
+    let file = exe_path.rsplit('\\').next().unwrap_or(exe_path);
+    file.eq_ignore_ascii_case("startmenuexperiencehost.exe")
+        || file.eq_ignore_ascii_case("searchapp.exe")
+        || file.eq_ignore_ascii_case("searchui.exe")
+        || file.eq_ignore_ascii_case("searchhost.exe")
+}
+
 pub(crate) unsafe fn is_stock_start(w: HWND) -> bool {
-    !w.is_null() && exe_of(w).to_lowercase().ends_with("\\startmenuexperiencehost.exe")
+    !w.is_null() && is_stock_start_exe(&exe_of(w))
 }
 
 pub(crate) unsafe fn launcher_hwnd() -> HWND {
@@ -219,36 +229,8 @@ pub(super) fn win_down_after(seen: u8, vk: u32, down: bool) -> u8 {
     if down { seen | bit } else { seen & !bit }
 }
 
-/// True when the foreground window is a remote desktop or VM session that owns Win / Alt+Tab keys (#771).
-pub(super) fn is_remote_desktop_window(class: &str, exe_file: &str) -> bool {
-    if matches!(class, "#32770" | "#32768" | "tooltips_class32") {
-        return false; // standard dialogs, menus, tooltips (e.g. mstsc's connection dialog)
-    }
-    if matches!(class, "TscShellContainerClass" | "TSSHELLWND" | "VMUIFrame" | "VMPlayerFrame") {
-        return true;
-    }
-    let file = exe_file.to_ascii_lowercase();
-    matches!(
-        file.as_str(),
-        "sunloginclient.exe"
-            | "orayremote.exe"
-            | "todesk.exe"
-            | "anydesk.exe"
-            | "rustdesk.exe"
-            | "teamviewer.exe"
-            | "parsecd.exe"
-            | "moonlight.exe"
-            | "vncviewer.exe"
-            | "tvnviewer.exe"
-            | "vmware-vmrc.exe"
-            | "horizon-protocol.exe"
-            | "vmware-remotemks.exe"
-            | "remotemks.exe"
-            | "virtualboxvm.exe"
-            | "vmconnect.exe"
-            | "nxplayer.exe"
-    ) || file.starts_with("qemu-system-")
-}
+#[cfg(test)]
+pub(super) use super::remote::is_remote_desktop_window;
 
 /// A key while a remote desktop client is in front, once the client's own hook has seen it: (is Win still held alone, open
 /// Start now). `taken` = the client kept the key for the remote PC. One it leaves (Parsec outside immersive mode, a windowed
@@ -289,7 +271,7 @@ pub(crate) unsafe fn update_remote_fg(fg: HWND) {
     let exe = exe_of(fg);
     let file = exe.rsplit('\\').next().unwrap_or("");
     BLOCK_F1.store(block_help(file), Relaxed);
-    REMOTE_FG.store(is_remote_desktop_window(&class, file), Relaxed);
+    REMOTE_FG.store(super::remote::is_remote_fg_window(fg, pid, &class, file), Relaxed);
     recover_stuck_modifiers();
 }
 
@@ -312,5 +294,27 @@ mod tests {
         assert!(win_reset_if_stale(0, 0).is_none(), "nothing tracked, nothing stale");
         assert!(win_reset_if_stale(1, 1).is_none(), "Win really held: not a lost release");
         assert!(win_reset_if_stale(1, 2).is_none());
+    }
+
+    #[test]
+    fn stock_start_exe_matches_windows_10_and_11_start_and_search_hosts() {
+        for path in [
+            r"C:\Windows\SystemApps\Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy\StartMenuExperienceHost.exe",
+            r"C:\Windows\SystemApps\Microsoft.Windows.Search_cw5n1h2txyewy\SearchApp.exe",
+            r"C:\Windows\SystemApps\Microsoft.Windows.Cortana_cw5n1h2txyewy\SearchUI.exe",
+            r"C:\Windows\SystemApps\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\SearchHost.exe",
+            "searchapp.exe",
+        ] {
+            assert!(is_stock_start_exe(path), "expected match for {path}");
+        }
+        for other in [
+            "",
+            r"C:\Windows\explorer.exe",
+            r"C:\Program Files\WinRust\rs-launcher.exe",
+            r"C:\Users\me\mysearchapp.exe",
+            r"C:\Windows\System32\SearchIndexer.exe",
+        ] {
+            assert!(!is_stock_start_exe(other), "unexpected match for {other}");
+        }
     }
 }

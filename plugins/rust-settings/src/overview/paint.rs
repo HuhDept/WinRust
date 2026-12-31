@@ -5,15 +5,15 @@ use super::*;
 use std::sync::Arc;
 
 pub(crate) fn connected_text() -> &'static str {
-    t!("Подключено", "Connected", ar: "متصل", ja: "接続済み", pt: "Conectado", zh: "已连接", cs: "Připojeno", es: "Conectado", de: "Verbunden", fr: "Connecté", tr: "Bağlı", tw: "已連線", ko: "연결됨", uk: "Підключено", pl: "Połączono")
+    tr!("rust_settings.connected")
 }
 
 pub(crate) fn title() -> &'static str {
-    t!("Экран и система", "Display & System", ar: "العرض والنظام", ja: "ディスプレイとシステム", pt: "Tela e sistema", zh: "显示与系统", cs: "Displej a systém", es: "Pantalla y sistema", de: "Anzeige und System", fr: "Écran et système", tr: "Ekran ve sistem", tw: "顯示與系統", ko: "디스플레이 및 시스템", uk: "Екран і система", pl: "Ekran i system")
+    tr!("rust_settings.display_system")
 }
 
 pub(crate) fn subtitle() -> String {
-    let what = t!("Управление системой", "System controls", ar: "عناصر التحكم في النظام", ja: "システムの操作", pt: "Controles do sistema", zh: "系统控制", cs: "Ovládání systému", es: "Controles del sistema", de: "Systemfunktionen", fr: "Commandes du système", tr: "Sistem denetimleri", tw: "系統控制", ko: "시스템 제어", uk: "Керування системою", pl: "Sterowanie systemem");
+    let what = tr!("rust_settings.system_controls");
     DISP.with_borrow(|d| if d.name.is_empty() { what.into() } else { format!("{what} • {}", d.name) })
 }
 
@@ -30,10 +30,12 @@ pub(crate) unsafe fn paint(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32, scrol
     let (snap, d) = (SNAP.with_borrow(Arc::clone), DISP.with_borrow(Disp::clone));
     let (level, bt, wu) = (bright::level(), bt::state(), wu::state());
     let lit_k = fx::FX.with_borrow_mut(|f| f.row_hover(a.hover));
-    let night = fx::FX.with_borrow_mut(|f| f.knob(usize::MAX, d.night));
+    let night = d.night.map(|on| fx::FX.with_borrow_mut(|f| f.knob(usize::MAX, on)));
     let on = |r: &RECT| place(r, cw, a.dpi, scroll);
     let visible = |r: &RECT| r.bottom > p(HEAD) && r.top < ch;
-    let label = |page: usize, want: &dyn Fn(&Row) -> bool| a.pages[page].rows.iter().find(|r| want(r)).and_then(find::label).unwrap_or_default();
+    let label = |page: usize, want: &dyn Fn(&Row) -> bool| {
+        a.pages[page].rows.iter().find(|r| want(match r { Row::Hint(row, _) => row, _ => r })).and_then(find::label).unwrap_or_default()
+    };
     let above = |r: RECT, dy: i32| RECT { top: r.top - p(dy), bottom: r.top - p(dy) + p(20), ..r };
     let white = rgb(255, 255, 255);
     let icon = |page: usize| if t.themed { mix(t.fg, t.accent, 0.22) } else if t.square { t.accent } else if t.light { ICONS[page].1 } else { mix(ICONS[page].1, white, 0.35) };
@@ -53,7 +55,7 @@ pub(crate) unsafe fn paint(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32, scrol
                 match *part {
                     Part::Title(page) => {
                         let name = match page {
-                            NET_PAGE => t!("Сеть и устройства", "Network & devices", ar: "الشبكة والأجهزة", ja: "ネットワークとデバイス", pt: "Rede e dispositivos", zh: "网络和设备", cs: "Síť a zařízení", es: "Red y dispositivos", de: "Netzwerk und Geräte", fr: "Réseau et appareils", tr: "Ağ ve aygıtlar", tw: "網路與裝置", ko: "네트워크 및 장치", uk: "Мережа та пристрої", pl: "Sieć i urządzenia"),
+                            NET_PAGE => tr!("rust_settings.network_devices"),
                             _ => &a.pages[page].title,
                         };
                         ink.icon(16.0, ICONS[page].0, RECT { right: r.left + p(18), ..r }, icon(page), DT_LEFT);
@@ -104,15 +106,15 @@ pub(crate) unsafe fn paint(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32, scrol
                         if cur { ink.bold(13.5, &s, r, t.fg, DT_CENTER) } else { ink.body(13.5, &s, r, mix(t.dim, t.fg, 0.4), DT_CENTER) }
                     }
                     Part::Night => {
-                        ink.body(13.5, label(0, &|r| matches!(r, Row::Cycle(_, _, Op::Night))), r, t.fg, DT_LEFT);
-                        glass::switch(g, r.right, (r.top + r.bottom) / 2, Some(night), t, a.dpi, true);
+                        ink.body(13.5, label(0, &|r| matches!(r, Row::Switch(_, _, Op::Night))), r, t.fg, DT_LEFT);
+                        glass::switch(g, r.right, (r.top + r.bottom) / 2, night, t, a.dpi, true);
                         glass::fill_rounded_on(g, RECT { top: r.bottom + p(8), bottom: r.bottom + p(8) + 1, ..r }, t.fg, 0.12, 0);
                     }
                     Part::Res => {
                         glass::fill_rounded_on(g, r, t.fg, 0.07 * lit, rd(16));
                         let text = d.cur.map_or("?".into(), |c| {
                             let best = d.best == Some((c.w, c.h));
-                            format!("{} × {}{}", c.w, c.h, if best { t!(" (рекомендуется)", " (Recommended)", ar: " (موصى به)", ja: " (推奨)", pt: " (recomendada)", zh: "（推荐）", cs: " (doporučeno)", es: " (recomendada)", de: " (empfohlen)", fr: " (recommandée)", tr: " (önerilen)", tw: "（建議）", ko: " (권장)", uk: " (рекомендовано)", pl: " (zalecane)") } else { "" })
+                            format!("{} × {}{}", c.w, c.h, if best { tr!("rust_settings.recommended") } else { "" })
                         });
                         ink.body(13.5, &text, RECT { right: box_text.right - p(18), ..box_text }, t.fg, DT_LEFT);
                         ink.icon(11.0, "\u{E70D}", box_text, t.dim, DT_RIGHT);
@@ -136,12 +138,12 @@ pub(crate) unsafe fn paint(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32, scrol
                         let (glyph, text, dot) = if net {
                             match &snap.net {
                                 Some(n) => (if n.wifi { "\u{E701}" } else { "\u{E839}" }, format!("{}: {}", if n.wifi { "Wi-Fi" } else { "Ethernet" }, n.name), Some(if n.good { t.online.unwrap_or(t.good) } else { sidebar::warn(t) })),
-                                None => ("\u{E774}", t!("Не подключено", "Not connected", ar: "غير متصل", ja: "未接続", pt: "Não conectado", zh: "未连接", cs: "Nepřipojeno", es: "No conectado", de: "Nicht verbunden", fr: "Non connecté", tr: "Bağlı değil", tw: "未連線", ko: "연결 안 됨", uk: "Не підключено", pl: "Nie połączono").into(), Some(t.off)),
+                                None => ("\u{E774}", tr!("rust_settings.not_connected_3").into(), Some(t.off)),
                             }
                         } else {
                             let on: Vec<&str> = bt.paired.iter().filter(|d| d.connected).map(|d| d.name.as_str()).collect();
                             let s = match bt.bt {
-                                None => t!("нет адаптера", "no adapter", ar: "لا يوجد محوّل", ja: "アダプターなし", pt: "sem adaptador", zh: "无适配器", cs: "žádný adaptér", es: "sin adaptador", de: "kein Adapter", fr: "aucun adaptateur", tr: "bağdaştırıcı yok", tw: "無介面卡", ko: "어댑터 없음", uk: "немає адаптера", pl: "brak karty").into(),
+                                None => tr!("rust_settings.no_adapter").into(),
                                 Some(true) if !on.is_empty() => on.join(", "),
                                 Some(b) => security::on_label(b),
                             };
@@ -157,7 +159,7 @@ pub(crate) unsafe fn paint(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32, scrol
                     Part::Update => {
                         let none = wu.busy.is_none() && wu.found.as_ref().is_some_and(|f| wu::available(f) == 0);
                         let text = match (&wu.busy, &wu.found, &snap.checked) {
-                            (None, None, Some(day)) => tf!("Последняя проверка: {}", "Last checked: {}", ar: "آخر تحقق: {}", ja: "前回の確認: {}", pt: "Última verificação: {}", zh: "上次检查：{}", cs: "Poslední kontrola: {}", es: "Última comprobación: {}", de: "Letzte Prüfung: {}", fr: "Dernière vérification : {}", tr: "Son denetim: {}", tw: "上次檢查：{}", ko: "마지막 확인: {}", uk: "Остання перевірка: {}", pl: "Ostatnio sprawdzono: {}", day),
+                            (None, None, Some(day)) => trf!("rust_settings.last_checked", day),
                             _ => wu_status(&wu),
                         };
                         let r = RECT { right: (r.left + p(48) + text_width(mem, a.fonts[0], &text)).min(r.right), ..r };
@@ -166,7 +168,7 @@ pub(crate) unsafe fn paint(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32, scrol
                         ink.body(13.5, &text, RECT { left: r.left + p(36), right: r.right - p(4), ..r }, if none && t.themed { t.good } else { t.fg }, DT_LEFT);
                     }
                     Part::Check => {
-                        let s = t!("Проверить", "Check now", ar: "التحقق الآن", ja: "今すぐ確認", pt: "Verificar agora", zh: "立即检查", cs: "Zkontrolovat", es: "Comprobar", de: "Jetzt prüfen", fr: "Vérifier", tr: "Şimdi denetle", tw: "立即檢查", ko: "지금 확인", uk: "Перевірити", pl: "Sprawdź teraz");
+                        let s = tr!("rust_settings.check_now");
                         let r = RECT { left: (r.right - p(32) - text_width(mem, a.fonts[0], s)).max(r.left), ..r };
                         glass::field(g, r, t, rd(16), lit);
                         ink.body(13.5, s, r, if wu.busy.is_some() { t.dim } else { t.fg }, DT_CENTER);
@@ -175,9 +177,9 @@ pub(crate) unsafe fn paint(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32, scrol
                         let page = TILES[k];
                         glass::field(g, r, t, rd(18), lit);
                         let (sub, ok) = match page {
-                            SECURITY_PAGE if t.themed && snap.secure.is_none() => (Some(t!("Неизвестно", "Unknown", ar: "غير معروف", ja: "不明", pt: "Desconhecido", zh: "未知", cs: "Neznámé", es: "Desconocido", de: "Unbekannt", fr: "Inconnu", tr: "Bilinmiyor", tw: "未知", ko: "알 수 없음", uk: "Невідомо", pl: "Nieznane").into()), None),
-                            SECURITY_PAGE => (snap.secure.map(|ok| if ok { t!("Система защищена", "System protected", ar: "النظام محمي", ja: "システムは保護されています", pt: "Sistema protegido", zh: "系统受保护", cs: "Systém je chráněn", es: "Sistema protegido", de: "System geschützt", fr: "Système protégé", tr: "Sistem korunuyor", tw: "系統受保護", ko: "시스템이 보호됨", uk: "Систему захищено", pl: "System chroniony") } else { t!("Требует внимания", "Needs attention", ar: "يحتاج إلى انتباه", ja: "確認が必要です", pt: "Requer atenção", zh: "需要注意", cs: "Vyžaduje pozornost", es: "Requiere atención", de: "Aktion erforderlich", fr: "Attention requise", tr: "Dikkat gerekiyor", tw: "需要注意", ko: "주의 필요", uk: "Потребує уваги", pl: "Wymaga uwagi") }.to_string()), snap.secure),
-                            SHORTCUTS_PAGE if snap.shortcuts > 0 => (Some(tf!("Активно: {}", "{} active", ar: "{} نشط", ja: "有効: {}", pt: "{} ativos", zh: "已启用 {} 个", cs: "Aktivních: {}", es: "{} activos", de: "{} aktiv", fr: "{} actifs", tr: "{} etkin", tw: "已啟用 {} 個", ko: "{}개 사용 중", uk: "Активних: {}", pl: "Aktywne: {}", snap.shortcuts)), None),
+                            SECURITY_PAGE if t.themed && snap.secure.is_none() => (Some(tr!("rust_settings.unknown").into()), None),
+                            SECURITY_PAGE => (snap.secure.map(|ok| if ok { tr!("rust_settings.system_protected") } else { tr!("rust_settings.needs_attention") }.to_string()), snap.secure),
+                            SHORTCUTS_PAGE if snap.shortcuts > 0 => (Some(trf!("rust_settings.active", snap.shortcuts)), None),
                             _ => (None, None),
                         };
                         let color = match ok {
@@ -239,7 +241,7 @@ pub(crate) unsafe fn paint(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32, scrol
                 ink.bold(14.5, &whats_new::card_title(), RECT { left: hr.left + p(24), ..hr }, t.fg, DT_LEFT);
             }
             if let Some(c) = lay.cards.last().map(on).filter(visible) {
-                ink.bold(14.5, t!("Безопасность и настройки", "Security & settings", ar: "الأمان والإعدادات", ja: "セキュリティと設定", pt: "Segurança e ajustes", zh: "安全与设置", cs: "Zabezpečení a nastavení", es: "Seguridad y ajustes", de: "Sicherheit und Einstellungen", fr: "Sécurité et réglages", tr: "Güvenlik ve ayarlar", tw: "安全性與設定", ko: "보안 및 설정", uk: "Безпека та налаштування", pl: "Zabezpieczenia i ustawienia"), RECT { left: c.left + p(PAD), top: c.top + p(8), right: c.right - p(PAD), bottom: c.top + p(36) }, t.fg, DT_LEFT);
+                ink.bold(14.5, tr!("rust_settings.security_settings"), RECT { left: c.left + p(PAD), top: c.top + p(8), right: c.right - p(PAD), bottom: c.top + p(36) }, t.fg, DT_LEFT);
             }
         });
     }

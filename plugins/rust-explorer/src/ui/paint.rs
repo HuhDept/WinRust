@@ -15,6 +15,8 @@ pub fn set_drop_crumb(chrome: HWND, seg: Option<usize>) {
     }
 }
 
+pub(super) fn drop_crumb() -> Option<usize> { DROP_CRUMB.get() }
+
 /// GDI+ for anti-aliased rounded shapes (started once in main); fill() falls back to plain GDI without it.
 pub fn gdiplus_start() {
     use windows_sys::Win32::Graphics::GdiPlus::{GdiplusStartup, GdiplusStartupInput};
@@ -241,50 +243,19 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
         empty
     };
     // not being edited: the path as clickable parts, like Windows 11 Explorer ("C: > Users > me"); the edit box is hidden
-    let mut crumbs = vec![];
     if !edit_open {
-        let (x0, x1) = (l.pill.left + sc(40), if sr.right > sr.left { sr.left - sc(8) } else { l.pill.right - sc(12) });
+        let (x0, x1) = (l.pill.left + sc(40), if sr.right > sr.left { sr.left - sc(8) } else { l.pill.right - sc(24) });
         let (t, b) = (l.pill.top + sc(5), l.pill.bottom - sc(5));
         if let Some(q) = &searching {
+            clear_breadcrumbs();
             SelectObject(dc, f_txt);
-            text(dc, &if recent() { recent_label().to_string() } else { tf!("Результаты для «{q}»", "Results for \u{201C}{q}\u{201D}", ar: "نتائج “{q}”", ja: "「{q}」の検索結果", pt: "Resultados para \u{201C}{q}\u{201D}", zh: "“{q}”的搜索结果", es: "Resultados de «{q}»", de: "Ergebnisse für „{q}“", fr: "Résultats pour « {q} »", tr: "\u{201C}{q}\u{201D} için sonuçlar", tw: "「{q}」的搜尋結果", uk: "Результати для «{q}»", pl: "Wyniki dla „{q}”") }, rc(x0 + sc(6), l.pill.top, x1.max(x0 + sc(6)), l.pill.bottom), pal().accent, DT_LEFT);
+            text(dc, &if recent() { recent_label().to_string() } else { trf!("rust_explorer.results_for", q = q) }, rc(x0 + sc(6), l.pill.top, x1.max(x0 + sc(6)), l.pill.bottom), pal().accent, DT_LEFT);
         } else {
-            let parts = crumbs_of(&dir);
-            let width = |s: &str| { let mut r = rc(0, 0, 0, 0); DrawTextW(dc, w(s).as_ptr(), -1, &mut r, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX); r.right + sc(16) };
-            let chev = sc(18);
-            SelectObject(dc, f_txt);
-            let ws: Vec<i32> = parts.iter().map(|p| width(&p.0)).collect();
-            // too long: drop parts from the left; a "..." part then opens the last one dropped
-            let mut first = 0;
-            while first + 1 < parts.len() && ws[first..].iter().sum::<i32>() + chev * (parts.len() - first) as i32 + width("\u{2026}") > x1 - x0 { first += 1; }
-            let mut shown: Vec<(String, PathBuf, i32)> = vec![];
-            if first > 0 { shown.push(("\u{2026}".into(), parts[first - 1].1.clone(), width("\u{2026}"))); }
-            shown.extend(parts[first..].iter().zip(&ws[first..]).map(|(p, &wd)| (p.0.clone(), p.1.clone(), wd)));
-            let mut x = x0;
-            let last = shown.len().saturating_sub(1);
-            let drop_target = DROP_CRUMB.get();
-            for (i, (label, path, wd)) in shown.into_iter().enumerate() {
-                let r = rc(x, t, (x + wd).min(x1), b);
-                let is_drop = drop_target == Some(i);
-                if is_drop {
-                    fill(dc, r, pal().accent, sc(8));
-                    fill(dc, rc(r.left + 1, r.top + 1, (r.right - 1).max(r.left), (r.bottom - 1).max(r.top)), mix(pill(), pal().accent, 0.22), sc(7));
-                } else {
-                    glow(dc, CRUMB + i as i32, r, pill(), pal().hover, sc(8), hot == CRUMB + i as i32);
-                }
-                SelectObject(dc, f_txt);
-                text(dc, &label, r, if i == last || is_drop { pal().text } else { mix(pal().dim, pal().text, if hot == CRUMB + i as i32 { 1.0 } else { 0.35 }) }, DT_CENTER);
-                crumbs.push((r, path));
-                x = r.right;
-                if i < last {
-                    SelectObject(dc, f_small);
-                    text(dc, "\u{E76C}", rc(x, t, x + chev, b), mix(pal().dim, pill(), 0.3), DT_CENTER);
-                    x += chev;
-                }
-            }
+            paint_breadcrumbs(dc, &dir, x0, x1, t, b, hot, f_txt, f_small);
         }
+    } else {
+        clear_breadcrumbs();
     }
-    CRUMBS.set(crumbs);
 
     fill(dc, rc(0, cr.bottom - 1, cr.right, cr.bottom), pal().line, 0); // hairline under the chrome
     FRAME.with(|f| f.show(wdc, &cr));

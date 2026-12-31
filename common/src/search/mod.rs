@@ -186,10 +186,12 @@ pub fn sort_paths(paths: &mut [String], q: &str) {
     paths.sort_by_cached_key(|p| rank_key(p, &full_q, first));
 }
 
+mod battery;
 mod drives;
 mod folder;
 mod rules;
 mod wildcard;
+pub use battery::{BATTERY_KEY, BATTERY_SUBKEY, BATTERY_VAL, pause_on_battery};
 pub use drives::drive_replies;
 pub use folder::{NAMED, NAMED_ALL, NAMED_MAX, names_in};
 pub use rules::{

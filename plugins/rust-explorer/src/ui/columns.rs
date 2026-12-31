@@ -193,7 +193,7 @@ pub unsafe fn measure_columns(list: HWND, keep: bool) {
     let hdr = SendMessageW(list, LVM_GETHEADER, 0, 0) as HWND;
     if hdr.is_null() { return; }
     let dc = GetDC(list);
-    let (f_reg, f_bold) = (list_fonts().1 as HFONT, font(13, 600, ui_face()) as HFONT); // the detail font is cached
+    let (f_reg, f_bold) = (list_fonts().1 as HFONT, font(text_size::dip(13), 600, ui_face()) as HFONT); // the detail font is cached
     let search = searching();
     let drives = ST.with_borrow(|st| this_pc(&st.dir)) && !search;
     let sorted = if drives { 5 } else { SORT_COL.load(Relaxed).min(4) }; // This PC draws no sort arrow
@@ -212,7 +212,9 @@ pub unsafe fn measure_columns(list: HWND, keep: bool) {
         *m = cell_width(dc, &label, if i == 3 { size_inset() } else { sc(HEADER_RIGHT) });
         SelectObject(dc, old);
     }
-    if drives { min[3] = 0; } // no availability column on This PC
+    // no availability column on This PC, nor where no row would have anything in it
+    let cloud = !drives && ST.with_borrow(|st| crate::availability::any(st.rows.iter().map(|r| r.avail)));
+    if !cloud { min[3] = 0; }
     let old = SelectObject(dc, f_reg as HGDIOBJ);
     let mut fit = |k: usize, s: &str| {
         let width = cell_width(dc, s, if k == 2 { size_inset() } else { sc(CELL_RIGHT) });
@@ -225,12 +227,14 @@ pub unsafe fn measure_columns(list: HWND, keep: bool) {
         // from the format and the largest number, even after 2,000 subfolders.
         if !drives {
             for example in ["1024 KB", "1024.0 MB", "9999.99 GB"] { fit(2, example); }
-            for ex in [crate::availability::ONLINE, crate::availability::LOCAL, crate::availability::ALWAYS] { fit(3, crate::availability::text(ex)); }
+            if cloud { for ex in [crate::availability::ONLINE, crate::availability::LOCAL, crate::availability::ALWAYS] { fit(3, crate::availability::text(ex)); } }
             if let Some(size) = st.rows.iter().filter(|r| !r.hdr && r.size != SIZE_UNKNOWN).map(|r| r.size).max() {
                 fit(2, &size_text(size));
             }
         }
+        let mut has_rows = false;
         for r in st.rows.iter().filter(|r| !r.hdr).take(2000) {
+            has_rows = true;
             if drives {
                 let free = drive_text(&r.name, 1);
                 fit(0, &free);
@@ -242,6 +246,12 @@ pub unsafe fn measure_columns(list: HWND, keep: bool) {
                 fit(1, &type_text(&r.name, r.dir));
             }
         }
+        // Keep Date modified and Type at readable widths in empty folders and during the Loading placeholder.
+        if !drives && !has_rows {
+            let sample_time = windows_sys::Win32::Foundation::SYSTEMTIME { wYear: 2026, wMonth: 12, wDay: 28, wHour: 23, wMinute: 59, ..unsafe { std::mem::zeroed() } };
+            fit(0, &crate::date_format::current().display(&sample_time));
+            fit(1, &type_text("", true));
+        }
     });
     if fitted::of(list) {
         SelectObject(dc, list_fonts().0 as HGDIOBJ);
@@ -250,7 +260,8 @@ pub unsafe fn measure_columns(list: HWND, keep: bool) {
     SelectObject(dc, old);
     ReleaseDC(list, dc);
     DeleteObject(f_bold as HGDIOBJ);
-    let prev = COL_W.with(|c| c.get());
+    let mut prev = COL_W.with(|c| c.get());
+    if !cloud { prev[3] = 0; } // a width kept from before must not hold an empty column open
     COL_MIN.set(min);
     let want = [min[0].max(with_bar), min[1], min[2], min[3]];
     COL_W.set(if keep { [prev[0].max(want[0]), prev[1].max(want[1]), prev[2].max(want[2]), prev[3].max(want[3])] } else { want });
@@ -277,13 +288,13 @@ pub unsafe fn folder_size_fits(list: HWND, size: u64) {
     fit_browser_columns(list);
 }
 
-pub(crate) fn free_label() -> &'static str { t!("Свободно", "Free space", ja: "空き領域", pt: "Espaço livre", zh: "可用空间", es: "Espacio libre", tw: "可用空間", uk: "Вільно", fr: "Espace libre", de: "Freier Speicher", tr: "Boş alan", pl: "Wolne miejsce") }
+pub(crate) fn free_label() -> &'static str { tr!("rust_explorer.free_space") }
 
 /// This PC shows free and total space where a folder shows date and size.
 pub fn drive_columns(list: HWND, drives: bool) {
-    let date = t!("Дата изменения", "Date modified", ar: "تاريخ التعديل", ja: "更新日時", pt: "Data de modificação", zh: "修改日期", es: "Fecha de modificación", de: "Änderungsdatum", fr: "Date de modification", tr: "Değiştirilme tarihi", tw: "修改日期", uk: "Дата змінення", pl: "Data modyfikacji");
-    let size = t!("Размер", "Size", ar: "الحجم", ja: "サイズ", pt: "Tamanho", zh: "大小", es: "Tamaño", de: "Größe", fr: "Taille", tr: "Boyut", tw: "大小", ko: "크기", uk: "Розмір", pl: "Rozmiar");
-    let cap = t!("Ёмкость", "Capacity", ar: "السعة", ja: "容量", pt: "Capacidade", zh: "容量", es: "Capacidad", tw: "容量", uk: "Місткість", fr: "Capacité", de: "Kapazität", tr: "Kapasite", pl: "Pojemność");
+    let date = tr!("rust_explorer.date_modified_4");
+    let size = tr!("rust_explorer.size_3");
+    let cap = tr!("rust_explorer.capacity");
     for (i, txt) in [(1, if drives { free_label() } else if recent() { opened_label() } else { date }), (3, if drives { cap } else { size }), (4, crate::availability::header(drives))] {
         let mut text = w(txt);
         let col = LVCOLUMNW { mask: LVCF_TEXT, pszText: text.as_mut_ptr(), ..Default::default() };
@@ -344,6 +355,48 @@ mod tests {
             }
             DeleteDC(dc);
             set_dpi(96);
+        }
+    }
+
+    #[test]
+    fn empty_folder_keeps_readable_date_and_type_widths() {
+        let _list_lock = crate::wm::LISTING_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        unsafe {
+            InitCommonControlsEx(&INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_LISTVIEW_CLASSES });
+            set_dpi(96);
+            let host = CreateWindowExW(0, w("STATIC").as_ptr(), ptr::null(), WS_POPUP, 0, 0, 900, 300, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null());
+            let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | LVS_REPORT | LVS_OWNERDATA, 0, 0, 880, 260, host, ptr::null_mut(), ptr::null_mut(), ptr::null());
+            for (i, title) in [(0, "Name"), (1, "Date"), (2, "Type"), (3, "Size"), (4, "Status")] {
+                crate::col(list, i, title, sc(60));
+            }
+            let prev = ST.with_borrow_mut(|st| {
+                let old = (st.dir.clone(), std::mem::take(&mut st.rows), st.list, st.main_list, st.thumbs);
+                st.dir = PathBuf::from(r"C:\EmptyFolder");
+                st.list = list;
+                st.main_list = list;
+                st.thumbs = false;
+                old
+            });
+            let old_col_w = COL_W.get();
+            let old_col_min = COL_MIN.get();
+            measure_columns(list, false);
+            let dc = GetDC(list);
+            let f_reg = list_fonts().1 as HFONT;
+            let of = SelectObject(dc, f_reg as HGDIOBJ);
+            let sample_time = windows_sys::Win32::Foundation::SYSTEMTIME { wYear: 2026, wMonth: 12, wDay: 28, wHour: 23, wMinute: 59, ..std::mem::zeroed() };
+            let want_date = cell_width(dc, &crate::date_format::current().display(&sample_time), sc(CELL_RIGHT));
+            let want_type = cell_width(dc, &type_text("", true), sc(CELL_RIGHT));
+            SelectObject(dc, of);
+            ReleaseDC(list, dc);
+            let got = COL_W.get();
+            assert!(got[0] >= want_date, "empty Date modified width {} < sample {}", got[0], want_date);
+            assert!(got[1] >= want_type, "empty Type width {} < sample {}", got[1], want_type);
+            COL_W.set(old_col_w);
+            COL_MIN.set(old_col_min);
+            ST.with_borrow_mut(|st| {
+                st.dir = prev.0; st.rows = prev.1; st.list = prev.2; st.main_list = prev.3; st.thumbs = prev.4;
+            });
+            DestroyWindow(host);
         }
     }
 }

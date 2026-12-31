@@ -27,6 +27,16 @@ pub(super) fn needs_start_power_confirm(confirm_on: bool, mac: bool, armed: i32,
 
 pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
     match a {
+        Act::PhoneSend => {
+            let owner = crate::BAR.load(Relaxed) as HWND;
+            close_now();
+            phone::open_send_window();
+            let _ = owner;
+        }
+        Act::PhonePhotos => {
+            close_now();
+            phone::open_photos_window();
+        }
         Act::CalPrev | Act::CalNext => {
             let (mut y, mut m) = CAL.get();
             m += if a == Act::CalNext { 1 } else { -1 };
@@ -95,14 +105,14 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
                 with_iface(&g, |h, g| _ = WlanDisconnect(h, g, null()));
             }
             CONNECTING.set(None);
-            NOTE.set(t!("Отключено", "Disconnected", ar: "منقطع الاتصال", ja: "切断", pt: "Desconectado", zh: "已断开", es: "Desconectado", de: "Getrennt", fr: "Déconnecté", tr: "Bağlı değil", tw: "已中斷連線", uk: "Відключено", pl: "Rozłączono").into());
+            NOTE.set(tr!("topbar.disconnected").into());
             networks_changed();
         }
         Act::Portal => {
             if winrust_common::portal::open_current() {
                 close();
             } else {
-                NOTE.set(t!("Не удалось открыть страницу входа", "Could not open the login page", ar: "تعذّر فتح صفحة تسجيل الدخول", ja: "ログイン ページを開けませんでした", pt: "Não foi possível abrir a página de login", zh: "无法打开登录页面", cs: "Nepodařilo se otevřít přihlašovací stránku", es: "No se pudo abrir la página de inicio de sesión", de: "Anmeldeseite konnte nicht geöffnet werden", fr: "Impossible d’ouvrir la page de connexion", tr: "Giriş sayfası açılamadı", tw: "無法開啟登入頁面", ko: "로그인 페이지를 열 수 없습니다", uk: "Не вдалося відкрити сторінку входу", pl: "Nie udało się otworzyć strony logowania").into());
+                NOTE.set(tr!("topbar.could_not_open_the_login_page").into());
             }
         }
         Act::Ctx(j) => {
@@ -140,12 +150,12 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
         Act::App(i) => {
             _ = launch(i);
         }
-        Act::StartLetter(i) => start_bar::jump(FH.get(), &start_layout(size(Kind::Start).0), i),
+        Act::StartLetter(i) => start_bar::jump(FH.get(), &start_layout(phone::content_w(size(Kind::Start).0)), i),
         Act::LetterHeader(_) => {
             toggle_start_letters();
         }
         Act::JumpLetter(i) => {
-            jump_to_letter(size(Kind::Start).0, i);
+            jump_to_letter(phone::content_w(size(Kind::Start).0), i);
         }
         Act::Fav(ai) => {
             let Some(app) = APPS.lock().unwrap().get(ai).cloned() else { return };

@@ -98,6 +98,20 @@ pub(in crate::fly) fn start_kbd_rect(w: i32) -> RECT {
     }
 }
 
+/// The editable part of Start's owner-drawn search row, in physical pixels.
+pub(in crate::fly) fn start_search_rect(w: i32, h: i32) -> Option<RECT> {
+    if !show_start_search() { return None; }
+    if crate::start_win7() {
+        let sr = crate::fly::win7::search_rect(h);
+        return Some(RECT { left: sr.left + sc(52), top: sr.top, right: sr.right - sc(40), bottom: sr.bottom });
+    }
+    if crate::mac() {
+        let (_, field, _) = mac_search_rects(w, show_start_kbd());
+        return Some(r(field[0], field[1], field[2], field[3]));
+    }
+    Some(r(64, 20, if show_start_kbd() { w - 64 } else { w - 28 }, 56))
+}
+
 pub(in crate::fly) fn start_top() -> i32 { if show_start_search() { 66 } else { 14 } }
 
 pub(in crate::fly) fn store_on() -> bool {
@@ -111,7 +125,7 @@ fn fav_full() -> i32 { if fav_show() { FAV_H + FAV_ROW * (fav_rows() - 1) } else
 // The macOS style's Start: narrower, rows a little lower, the list led by the recent apps under a caption, and a
 // column of places and tools at its right while nothing is typed.
 /// Start's width in logical px.
-pub(in crate::fly) fn start_w() -> i32 { if crate::start_win7() { win7::WIN7_W } else if crate::mac() { 500 } else { 560 } }
+pub(in crate::fly) fn start_w() -> i32 { if crate::start_win7() { win7::WIN7_W } else if crate::mac() { 500 } else { 560 + phone::panel_w() } }
 /// One row of the list.
 pub(super) fn row_h() -> i32 { if crate::mac() { 36 } else { 40 } }
 /// Start's height below its app list.

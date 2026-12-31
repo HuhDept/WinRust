@@ -14,7 +14,7 @@ use layouts::{KlidHint, keyboard_tag, klid_hint, layout_short, splits_services};
 pub(crate) use menu::{lang_menu, own_foreground, next_lang, preview_picker};
 #[cfg(test)]
 use menu::{row_to_mark, switch_label};
-pub(crate) use worker::{lang_target, LangRetry, lang_retry, set_lang, init, stop, refresh_lang, lang_ready, sync_poll_rate, LANG_LABEL, SIG, LANG_IDLE_MS};
+pub(crate) use worker::{lang_target, LangRetry, lang_retry, set_lang, init, stop, refresh_lang, lang_ready, sync_poll_rate, fast_poll_active, LANG_LABEL, SIG};
 #[cfg(test)]
 use worker::LANG_FAST_MS;
 #[cfg(test)]
@@ -30,10 +30,9 @@ mod tests {
     fn ime_layouts_or_a_polled_drag_need_the_fast_tick() {
         let hkl = |id: usize| super::is_ime_layout(id as _);
         assert!(hkl(0x0804_0804) && hkl(0x0404_0404) && hkl(0x0000_0411) && !hkl(0x0409_0409));
-        assert_eq!(super::poll_ms(true, false), super::LANG_FAST_MS);
-        assert_eq!(super::poll_ms(false, true), super::LANG_FAST_MS);
-        assert_eq!(super::poll_ms(false, false), super::LANG_IDLE_MS);
-        assert!(super::poll_ms(false, false) > super::LANG_FAST_MS);
+        assert_eq!(super::poll_ms(true, false), Some(super::LANG_FAST_MS));
+        assert_eq!(super::poll_ms(false, true), Some(super::LANG_FAST_MS));
+        assert_eq!(super::poll_ms(false, false), None);
     }
 
     #[test]
@@ -42,8 +41,8 @@ mod tests {
         assert!(super::fast_poll_ime(jp, true));
         assert!(!super::fast_poll_ime(jp, false));
         assert!(!super::fast_poll_ime(0x0409_0409 as _, true));
-        assert_eq!(super::poll_ms(super::fast_poll_ime(jp, true), false), super::LANG_FAST_MS);
-        assert_eq!(super::poll_ms(super::fast_poll_ime(jp, false), false), super::LANG_IDLE_MS);
+        assert_eq!(super::poll_ms(super::fast_poll_ime(jp, true), false), Some(super::LANG_FAST_MS));
+        assert_eq!(super::poll_ms(super::fast_poll_ime(jp, false), false), None);
     }
 
     #[test]
@@ -72,6 +71,8 @@ mod tests {
         assert_eq!(layout_short("00020418", "ROM"), "ROP");
         assert_eq!(layout_short("00010418", "ROM"), "ROS");
         assert_eq!(layout_short("00000410", "ITA"), "ITA");
+        // Ukrainian (Enhanced) ships KBDUR1.DLL: the digit is a variant number, keep the language tag
+        assert_eq!(layout_short("00020422", "UKR"), "UKR");
     }
 
     #[test]

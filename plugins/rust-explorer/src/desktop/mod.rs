@@ -8,6 +8,7 @@ pub(super) use background::*;
 
 mod app_menu;
 mod menu;
+mod shell_bg;
 pub(crate) mod shadow;
 pub(super) use menu::bg_menu;
 

@@ -1,5 +1,7 @@
 use super::*;
 
+mod quality;
+
 static HAS_WLAN: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1); // -1 unread, 0 no Wi-Fi interface, 1 at least one
 static WLAN_RADIO: std::sync::atomic::AtomicI8 = std::sync::atomic::AtomicI8::new(-1); // -1 unread/none, 0 all off, 1 at least one on
 
@@ -124,6 +126,11 @@ fn set_probe_wanted(wanted: bool) {
     }
 }
 
+/// Nobody looks at the network now: the probe stops, and the next reading starts it again if it has to (#4630).
+pub(crate) fn rest_probe() {
+    set_probe_wanted(false);
+}
+
 /// The probe thread: blocks with zero wakeups while online; when the NCSI hint goes dark, probes after 2 s,
 /// then backs off to 15 s and 30 s until online again.
 fn start_probe() {
@@ -203,6 +210,17 @@ pub(crate) fn show_wifi() {
     }
 }
 
+unsafe fn signal_quality(h: HANDLE, guid: &windows_sys::core::GUID) -> Option<i32> {
+    let (opcode, offset) = quality::request(winrust_common::windows_build());
+    let (mut size, mut data) = (0u32, null_mut());
+    if WlanQueryInterface(h, guid, opcode, null(), &mut size, &mut data, null_mut()) != 0 || data.is_null() {
+        return None;
+    }
+    let quality = quality::decode(data.cast(), size as usize, offset);
+    WlanFreeMemory(data);
+    quality
+}
+
 unsafe fn ask_network() -> (i32, bool, bool) {
     let mut h: HANDLE = WLAN.load(Relaxed) as HANDLE;
     let mut q = -1;
@@ -229,16 +247,8 @@ unsafe fn ask_network() -> (i32, bool, bool) {
                 if let Some(on) = wlan_iface_radio_on(h, &ifc.InterfaceGuid) {
                     radio = Some(radio.unwrap_or(false) || on);
                 }
-                let (mut size, mut data) = (0u32, null_mut());
-                if ifc.isState != wlan_interface_state_connected {
-                    continue;
-                }
-                if WlanQueryInterface(h, &ifc.InterfaceGuid, wlan_intf_opcode_current_connection, null(), &mut size, &mut data, null_mut()) == 0 {
-                    q = (*(data as *const WLAN_CONNECTION_ATTRIBUTES)).wlanAssociationAttributes.wlanSignalQuality as i32;
-                    WlanFreeMemory(data);
-                } else {
-                    // the details need the location permission (Windows 11 24H2): still Wi-Fi, never "cable" (#174)
-                    q = q.max(100);
+                if ifc.isState == wlan_interface_state_connected {
+                    q = quality::connected(q, signal_quality(h, &ifc.InterfaceGuid));
                 }
             }
             set_wlan_radio(radio);

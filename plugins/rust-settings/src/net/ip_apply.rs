@@ -46,7 +46,7 @@ pub(crate) fn manual_prefill() -> String {
 
 fn target_if_index(ad: &Adapter) -> Result<u32, &'static str> {
     (ad.if_index > 0).then_some(ad.if_index).ok_or_else(|| {
-        t!("IPv4 отключён на этом адаптере", "IPv4 is disabled on this adapter", ar: "تم تعطيل IPv4 على هذا المحوّل", ja: "このアダプターでは IPv4 が無効です", pt: "O IPv4 está desativado neste adaptador", zh: "此适配器已禁用 IPv4", cs: "IPv4 je na tomto adaptéru zakázáno", es: "IPv4 está desactivado en este adaptador", de: "IPv4 ist für diesen Adapter deaktiviert", fr: "IPv4 est désactivé sur cette carte", tr: "Bu bağdaştırıcıda IPv4 devre dışı", tw: "此介面卡已停用 IPv4", ko: "이 어댑터에서 IPv4가 비활성화되어 있습니다", uk: "IPv4 вимкнено на цьому адаптері", pl: "IPv4 jest wyłączony na tej karcie")
+        tr!("rust_settings.ipv4_is_disabled_on_this_adapter")
     })
 }
 
@@ -88,7 +88,7 @@ pub(crate) unsafe fn choose_mode(hwnd: HWND, i: usize) {
 pub(crate) fn submit_manual(input: &str) -> Result<Option<String>, String> {
     let config = parse_ip_input(input).map_err(|e| e.message().to_string())?;
     let ad = current_adapter().ok_or_else(|| {
-        t!("Нет доступного сетевого адаптера", "No network adapter available", ar: "لا يوجد محوّل شبكة متاح", ja: "利用可能なネットワーク アダプターがありません", pt: "Nenhum adaptador de rede disponível", zh: "没有可用的网络适配器", cs: "Není dostupný žádný síťový adaptér", es: "No hay ningún adaptador de red disponible", de: "Kein Netzwerkadapter verfügbar", fr: "Aucune carte réseau disponible", tr: "Kullanılabilir ağ bağdaştırıcısı yok", tw: "沒有可用的網路介面卡", ko: "사용 가능한 네트워크 어댑터가 없습니다", uk: "Немає доступного мережевого адаптера", pl: "Brak dostępnej karty sieciowej").to_string()
+        tr!("rust_settings.no_network_adapter_available").to_string()
     })?;
     if already_matches(&ad, &config) {
         return Ok(None);
@@ -98,7 +98,7 @@ pub(crate) fn submit_manual(input: &str) -> Result<Option<String>, String> {
 }
 
 fn applying_msg() -> &'static str {
-    t!("Применение IPv4…", "Applying IPv4…", ar: "جارٍ تطبيق IPv4…", ja: "IPv4 を適用中…", pt: "Aplicando IPv4…", zh: "正在应用 IPv4…", cs: "Používání IPv4…", es: "Aplicando IPv4…", de: "IPv4 wird angewendet…", fr: "Application d’IPv4…", tr: "IPv4 uygulanıyor…", tw: "正在套用 IPv4…", ko: "IPv4 적용 중…", uk: "Застосування IPv4…", pl: "Stosowanie IPv4…")
+    tr!("rust_settings.applying_ipv4")
 }
 
 fn dispatch_apply(if_index: u32, adapter_name: String, config: Ipv4Config) -> bool {
@@ -114,13 +114,13 @@ fn dispatch_apply(if_index: u32, adapter_name: String, config: Ipv4Config) -> bo
         };
         match ok {
             Some(true) => {
-                note(tf!("IPv4 обновлён ({})", "IPv4 updated ({})", ar: "تم تحديث IPv4 ({})", ja: "IPv4 を更新しました ({})", pt: "IPv4 atualizado ({})", zh: "IPv4 已更新（{}）", cs: "IPv4 aktualizováno ({})", es: "IPv4 actualizado ({})", de: "IPv4 aktualisiert ({})", fr: "IPv4 mis à jour ({})", tr: "IPv4 güncellendi ({})", tw: "IPv4 已更新（{}）", ko: "IPv4가 업데이트되었습니다 ({})", uk: "IPv4 оновлено ({})", pl: "Zaktualizowano IPv4 ({})", adapter_name));
+                note(trf!("rust_settings.ipv4_updated", adapter_name));
                 netdata::read();
                 std::thread::sleep(Duration::from_millis(1500));
                 netdata::read(); // DHCP lease or new static IP settles shortly after netsh returns
             }
-            Some(false) => note(t!("Не удалось изменить IPv4", "Could not change IPv4", ar: "تعذّر تغيير IPv4", ja: "IPv4 を変更できませんでした", pt: "Não foi possível alterar o IPv4", zh: "无法更改 IPv4", cs: "IPv4 se nepodařilo změnit", es: "No se pudo cambiar IPv4", de: "IPv4 konnte nicht geändert werden", fr: "Impossible de modifier IPv4", tr: "IPv4 değiştirilemedi", tw: "無法變更 IPv4", ko: "IPv4를 변경할 수 없습니다", uk: "Не вдалося змінити IPv4", pl: "Nie udało się zmienić IPv4").into()),
-            None => note(t!("Отменено", "Cancelled", ar: "أُلغي", ja: "キャンセルされました", pt: "Cancelado", zh: "已取消", cs: "Zrušeno", es: "Cancelado", de: "Abgebrochen", fr: "Annulé", tr: "İptal edildi", tw: "已取消", ko: "취소됨", uk: "Скасовано", pl: "Anulowano").into()),
+            Some(false) => note(tr!("rust_settings.could_not_change_ipv4").into()),
+            None => note(tr!("rust_settings.cancelled").into()),
         }
     });
     true

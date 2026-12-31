@@ -8,12 +8,12 @@ impl Drop for Search {
 
 pub(super) fn local_search_note(q: &str, cut: bool, flipped: bool) -> String {
     let mut more = if flipped {
-        tf!(" для «{}»", " for \u{201C}{}\u{201D}", ar: " لـ“{}”", ja: "「{}」として", pt: " para \u{201C}{}\u{201D}", zh: "（按「{}」）", es: " para «{}»", de: " für „{}“", fr: " pour « {} »", tr: "  “{}” için", tw: "（依「{}」）", uk: " для «{}»", pl: " dla „{}”", flip_layout(q))
+        trf!("rust_explorer.for", flip_layout(q))
     } else {
         String::new()
     };
     if cut {
-        more += t!(", остановлено: уточните запрос", ", stopped early: narrow the search", ar: "، توقف مبكرًا: ضيّق البحث", ja: "、中断: 検索範囲を狭めてください", pt: ", interrompido: refine a pesquisa", zh: "，已提前停止：请缩小搜索范围", es: ", se detuvo antes: afina la búsqueda", de: ", vorzeitig beendet: Suche eingrenzen", fr: ", arrêtée prématurément : affinez la recherche", tr: " , erken durduruldu: aramayı daralt", tw: "，已提前停止：請縮小搜尋範圍", uk: ", зупинено: уточніть запит", pl: ", zatrzymano wcześniej: zawęź wyszukiwanie");
+        more += tr!("rust_explorer.stopped_early_narrow_the_search");
     }
     more
 }
@@ -183,8 +183,9 @@ pub(super) fn walk_local_search(
                 let make_row = || {
                     let size = if is_dir { SIZE_UNKNOWN } else { (u64::from(data.nFileSizeHigh) << 32) | u64::from(data.nFileSizeLow) };
                     let time = (u64::from(data.ftLastWriteTime.dwHighDateTime) << 32) | u64::from(data.ftLastWriteTime.dwLowDateTime);
+                    let created = (u64::from(data.ftCreationTime.dwHighDateTime) << 32) | u64::from(data.ftCreationTime.dwLowDateTime);
                     let path = d.join(<std::ffi::OsString as std::os::windows::ffi::OsStringExt>::from_wide(raw_name));
-                    Row { avail: crate::availability::state_at(&path, data.dwFileAttributes), display_date: None, name: crate::exact::show_name(path.as_os_str()), dir: is_dir, size, time, icon: -1, thumb: -2, hdr: false, grp: -1 }
+                    Row { avail: crate::availability::state_at(&path, data.dwFileAttributes), display_date: None, name: crate::exact::show_name(path.as_os_str()), dir: is_dir, size, time, created, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 }
                 };
                 if matched {
                     batch.push(make_row());

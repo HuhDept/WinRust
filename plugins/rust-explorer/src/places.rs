@@ -35,6 +35,16 @@ pub(super) fn reload_wall() {
     if old != 0 { unsafe { windows_sys::Win32::Graphics::Gdi::DeleteObject(old as _) }; }
 }
 
+/// Whether a WM_SETTINGCHANGE with wParam == 0 targets desktop wallpaper or background colors.
+pub(super) unsafe fn is_desktop_setting(lp: LPARAM) -> bool {
+    if lp == 0 { return false; }
+    let mut n = 0usize;
+    let p = lp as *const u16;
+    while n < 64 && unsafe { *p.add(n) } != 0 { n += 1; }
+    let s = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(p, n) });
+    s.eq_ignore_ascii_case(r"Control Panel\Desktop") || s.eq_ignore_ascii_case(r"Control Panel\Colors")
+}
+
 /// Repaints the desktop when the wallpaper was changed (#188). Without explorer a change is not always announced, so the
 /// desktop's 2 s timer asks too. The first call only remembers what is there. The picture is converted in the background:
 /// a slideshow changes it all day long, and a big one takes a second.
@@ -109,7 +119,7 @@ pub(super) fn save_nav_w(w: i32) {
 pub(super) fn parse_sort(s: &str) -> Option<(usize, bool)> {
     let (c, a) = s.trim().split_once(' ')?;
     let c: usize = c.parse().ok()?;
-    (c <= 4).then_some((c, a == "1"))
+    (c <= 6).then_some((c, a == "1"))
 }
 
 /// Converts a `WINDOWPLACEMENT::rcNormalPosition` (workspace coordinates) into screen coordinates

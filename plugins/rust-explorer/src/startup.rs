@@ -15,13 +15,18 @@ const FORWARDED: &str = "--wr-session-child";
 /// process, as it does for Windows' own Explorer.
 /// Return true whenever this process must stop, even if the handoff failed.
 pub(super) fn stop_for_forwarding() -> bool {
-    match forward_file_window_with(admin_membership(), winrust_common::launch::uac_disabled(), winrust_common::launch::args().skip(1), |args| {
+    match forward_file_window_with(
+        admin_membership(),
+        winrust_common::launch::uac_disabled() || winrust_common::launch::all_session_donors_elevated(),
+        winrust_common::launch::args().skip(1),
+        |args| {
         env::current_exe().is_ok_and(|exe| winrust_common::launch::executable_args(&exe, args))
-    }) {
+        },
+    ) {
         Forward::Continue => false,
         Forward::Launched => true,
         Forward::Failed => {
-            crate::actions::warn(ptr::null_mut(), t!("Не удалось открыть папку без повышения прав. Попробуйте открыть её из обычного сеанса рабочего стола.", "Could not open the folder without elevation. Try opening it from your normal desktop session.", ar: "تعذر فتح المجلد دون رفع الصلاحيات. حاول فتحه من جلسة سطح المكتب العادية.", ja: "管理者権限を使わずにフォルダーを開けませんでした。通常のデスクトップセッションから開いてください。", pt: "Não foi possível abrir a pasta sem elevar os privilégios. Tente abri-la na sessão normal da área de trabalho.", zh: "无法在不提升权限的情况下打开文件夹。请尝试从普通桌面会话打开。", cs: "Složku se nepodařilo otevřít bez zvýšení oprávnění. Zkuste ji otevřít z běžné relace plochy.", es: "No se pudo abrir la carpeta sin elevar privilegios. Intente abrirla desde su sesión de escritorio habitual.", de: "Der Ordner konnte nicht ohne erhöhte Rechte geöffnet werden. Versuchen Sie, ihn in Ihrer normalen Desktopsitzung zu öffnen.", fr: "Impossible d’ouvrir le dossier sans élévation de privilèges. Essayez de l’ouvrir depuis votre session de bureau habituelle.", tr: "Klasör yükseltilmiş yetkiler olmadan açılamadı. Normal masaüstü oturumunuzdan açmayı deneyin.", tw: "無法以一般使用者權限開啟資料夾。請嘗試從一般桌面工作階段開啟。", ko: "관리자 권한 없이 폴더를 열 수 없습니다. 일반 데스크톱 세션에서 열어 보세요.", uk: "Не вдалося відкрити папку без підвищення прав. Спробуйте відкрити її зі звичайного сеансу робочого столу.", pl: "Nie udało się otworzyć folderu bez uprawnień administratora. Spróbuj otworzyć go ze zwykłej sesji pulpitu."));
+            crate::actions::warn(ptr::null_mut(), tr!("rust_explorer.could_not_open_the_folder_without_elevat"));
             true
         }
     }
@@ -47,16 +52,17 @@ fn admin_membership() -> Option<bool> {
 #[derive(Debug, PartialEq, Eq)]
 enum Forward { Continue, Launched, Failed }
 
-fn forward_file_window_with(admin: Option<bool>, uac_off: bool, args: impl Iterator<Item = String>, launch: impl FnOnce(&[&str]) -> bool) -> Forward {
+fn forward_file_window_with(admin: Option<bool>, elevated_desktop: bool, args: impl Iterator<Item = String>, launch: impl FnOnce(&[&str]) -> bool) -> Forward {
     match admin {
         Some(false) => return Forward::Continue,
         None => return Forward::Failed,
         Some(true) => {}
     }
-    // UAC off: every administrator token is elevated and the forwarded child keeps admin rights (#3769), so it would
-    // stop at the mark below. Open the folder in this process, as Windows' Explorer does when UAC is off.
-    // With UAC on keep forwarding even when no normal token is found: the basic-user fallback still applies then.
-    if uac_off { return Forward::Continue; }
+    // UAC off, or an administrator account that is never filtered: every session token is elevated and the forwarded
+    // child keeps admin rights (#3769), so it would stop at the mark below. Open the folder in this process, as Windows'
+    // Explorer does there. With a non-elevated session donor keep forwarding even when the launch fails: the basic-user
+    // fallback still applies then.
+    if elevated_desktop { return Forward::Continue; }
     let args: Vec<_> = args.collect();
     // A marked child that still has admin rights must neither keep running nor retry the handoff.
     if args.last().is_some_and(|a| a == FORWARDED) { return Forward::Failed; }
@@ -285,8 +291,9 @@ mod forward_tests {
     }
 
     #[test]
-    fn uac_off_opens_the_folder_in_the_elevated_process() {
-        // No non-elevated token exists with UAC off (#3492): a forwarded child would be admin again and stop at the mark.
+    fn elevated_desktop_opens_the_folder_in_the_elevated_process() {
+        // No non-elevated token exists with UAC off (#3492) or under an unfiltered administrator account: a forwarded
+        // child would be admin again and stop at the mark.
         assert_eq!(forward_file_window_with(Some(true), true, std::iter::empty(), |_| panic!("unexpected relaunch")), Forward::Continue);
         assert_eq!(forward_file_window_with(Some(true), true, [FORWARDED.to_string()].into_iter(), |_| panic!("unexpected relaunch")), Forward::Continue);
     }

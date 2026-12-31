@@ -174,12 +174,12 @@ pub(in crate::clip) fn argb(c: u32, alpha: u8) -> u32 {
 
 pub(in crate::clip) fn top_item_meta(act: TopAction) -> (&'static str, &'static str) {
     match act {
-        TopAction::Video(false) => ("\u{E722}", t!("Снимок", "Photo", ar: "صورة", ja: "静止画", pt: "Foto", zh: "截图", cs: "Snímek", es: "Foto", de: "Foto", fr: "Photo", tr: "Fotoğraf", tw: "截圖", ko: "캡처", uk: "Знімок", pl: "Zdjęcie")),
+        TopAction::Video(false) => ("\u{E722}", tr!("topbar.photo")),
         TopAction::Video(true) if crate::rec::running() => ("\u{E71A}", crate::rec::stop_text()),
-        TopAction::Video(true) => ("\u{E714}", t!("Видео", "Video", ar: "الفيديو", ja: "動画", pt: "Vídeo", zh: "视频", cs: "Video", es: "Vídeo", de: "Video", fr: "Vidéo", tr: "Video", tw: "影片", ko: "동영상", uk: "Відео", pl: "Wideo")),
-        TopAction::Mode(Mode::Region) => ("\u{E7A8}", t!("Область", "Region", ar: "منطقة", tw: "區域", zh: "区域", es: "Región", uk: "Регіон", fr: "Zone", de: "Bereich", tr: "Bölge", pl: "Obszar")),
-        TopAction::Mode(Mode::Window) => ("\u{E737}", t!("Окно", "Window", ar: "نافذة", tw: "視窗", zh: "窗口", es: "Ventana", uk: "Вікно", fr: "Fenêtre", de: "Fenster", tr: "Pencere", pl: "Okno")),
-        TopAction::Mode(Mode::Full) => ("\u{E740}", t!("Весь", "Full", ar: "كامل", tw: "全螢幕", zh: "全屏", es: "Pantalla completa", uk: "Повний", fr: "Tout l’écran", de: "Vollbild", tr: "Tam ekran", pl: "Całość")),
+        TopAction::Video(true) => ("\u{E714}", tr!("topbar.video")),
+        TopAction::Mode(Mode::Region) => ("\u{E7A8}", tr!("topbar.region")),
+        TopAction::Mode(Mode::Window) => ("\u{E737}", tr!("topbar.window")),
+        TopAction::Mode(Mode::Full) => ("\u{E740}", tr!("topbar.full")),
         TopAction::Close => ("\u{E8BB}", ""),
     }
 }
@@ -194,27 +194,28 @@ pub(in crate::clip) fn sel_item_meta(act: SelAction) -> (&'static str, &'static 
     match act {
         SelAction::Group(ToolGroup::Shapes) => sel_item_meta(SelAction::Tool(Tool::Rect)),
         SelAction::Group(ToolGroup::Privacy) => sel_item_meta(SelAction::Tool(Tool::Blur)),
-        SelAction::Tool(Tool::Pen) => ("\u{E76D}", t!("Перо", "Pen", ar: "قلم", tw: "畫筆", zh: "画笔", es: "Lápiz", uk: "Перо", ja: "ペン", pt: "Caneta", cs: "Pero", de: "Stift", fr: "Stylo", tr: "Kalem", ko: "펜", pl: "Pióro")),
-        SelAction::Tool(Tool::Rect) => ("\u{E739}", t!("Рамка", "Box", ar: "مربع", tw: "方框", zh: "矩形框", es: "Rectángulo", uk: "Рамка", ja: "四角形", pt: "Retângulo", cs: "Obdélník", de: "Rechteck", fr: "Rectangle", tr: "Dikdörtgen", ko: "사각형", pl: "Ramka")),
-        SelAction::Tool(Tool::Ellipse) => ("\u{EA3A}", t!("Овал", "Ellipse", ar: "بيضاوي", zh: "椭圆", tw: "橢圓", ja: "楕円", pt: "Elipse", cs: "Elipsa", es: "Elipse", de: "Ellipse", fr: "Ellipse", tr: "Elips", ko: "타원", uk: "Овал", pl: "Elipsa")),
-        SelAction::Tool(Tool::Arrow) => ("\u{E72A}", t!("Стрелка", "Arrow", ar: "سهم", tw: "箭頭", zh: "箭头", es: "Flecha", uk: "Стрілка", ja: "矢印", pt: "Seta", cs: "Šipka", de: "Pfeil", fr: "Flèche", tr: "Ok", ko: "화살표", pl: "Strzałka")),
-        SelAction::Tool(Tool::Text) => ("\u{E8D2}", t!("Текст", "Text", ar: "النص", ja: "テキスト", pt: "Texto", zh: "文字", cs: "Text", es: "Texto", de: "Text", fr: "Texte", tr: "Metin", tw: "文字", ko: "텍스트", uk: "Текст", pl: "Tekst")),
-        SelAction::Tool(Tool::Blur) => ("\u{E80A}", t!("Размыть", "Blur", ar: "تمويه", tw: "模糊", zh: "模糊", es: "Desenfoque", uk: "Розмити", ja: "ぼかし", pt: "Desfoque", cs: "Rozmazání", de: "Weichzeichnen", fr: "Flou", tr: "Bulanıklaştır", ko: "흐림", pl: "Rozmyj")),
-        SelAction::Tool(Tool::Redact) => ("\u{E72E}", t!("Скрыть", "Redact", ar: "حجب", zh: "防破解马赛克", tw: "隨機遮蔽", ja: "墨消し", pt: "Ocultar", cs: "Začernit", es: "Censurar", de: "Schwärzen", fr: "Masquer", tr: "Maskele", ko: "가리기", uk: "Приховати", pl: "Zakryj")),
+        SelAction::Tool(Tool::Pen) => ("\u{E76D}", tr!("topbar.pen")),
+        SelAction::Tool(Tool::Rect) => ("\u{E739}", tr!("topbar.box")),
+        SelAction::Tool(Tool::Ellipse) => ("\u{EA3A}", tr!("topbar.ellipse")),
+        SelAction::Tool(Tool::Arrow) => ("\u{E72A}", tr!("topbar.arrow")),
+        SelAction::Tool(Tool::Line) => ("\u{E921}", t!("Линия", "Line", ar: "خط", tw: "直線", zh: "直线", es: "Línea", uk: "Лінія", ja: "直線", pt: "Linha", cs: "Čára", de: "Linie", fr: "Ligne", tr: "Çizgi", ko: "직선", pl: "Linia")),
+        SelAction::Tool(Tool::Text) => ("\u{E8D2}", tr!("topbar.text")),
+        SelAction::Tool(Tool::Blur) => ("\u{E80A}", tr!("topbar.blur")),
+        SelAction::Tool(Tool::Redact) => ("\u{E72E}", tr!("topbar.redact")),
         SelAction::Undo => ("\u{E7A7}", ""),
         SelAction::Scroll => ("\u{E74B}", scroll::label()),
-        SelAction::Pin => ("\u{E718}", t!("Закреп.", "Pin", ar: "تثبيت", tw: "釘選", zh: "贴图", es: "Fijar", uk: "Закріп.", fr: "Épingler", de: "Anheften", tr: "Sabitle", pl: "Przypnij")),
-        SelAction::Edit => ("\u{E790}", t!("Изм.", "Edit", ar: "تحرير", tw: "編輯", zh: "编辑", es: "Editar", uk: "Змін.", fr: "Modifier", de: "Bearbeiten", tr: "Düzenle", pl: "Edytuj")),
-        SelAction::Save => ("\u{E74E}", t!("Сохр.", "Save", ar: "حفظ", tw: "儲存", zh: "保存", es: "Guardar", uk: "Збер.", fr: "Enregistrer", de: "Speichern", tr: "Kaydet", pl: "Zapisz")),
-        SelAction::Upload => ("\u{E898}", t!("Загр.", "Upload", ar: "رفع", tw: "上傳", zh: "上传", es: "Subir", uk: "Завантаж.", fr: "Envoyer", de: "Hochladen", tr: "Yükle", pl: "Wyślij")),
+        SelAction::Pin => ("\u{E718}", tr!("topbar.pin")),
+        SelAction::Edit => ("\u{E790}", tr!("topbar.edit")),
+        SelAction::Save => ("\u{E74E}", tr!("topbar.save")),
+        SelAction::Upload => ("\u{E898}", tr!("topbar.upload")),
         SelAction::Ocr => ("\u{E8FE}", "OCR"),
-        SelAction::Copy => ("\u{E8C8}", t!("Копир.", "Copy", ar: "نسخ", tw: "複製", zh: "复制", es: "Copia", uk: "Копіюв.", fr: "Copier", de: "Kopieren", tr: "Kopyala", pl: "Kopiuj")),
+        SelAction::Copy => ("\u{E8C8}", tr!("topbar.copy")),
         SelAction::Clear => ("\u{E8BB}", ""),
-        SelAction::Sound if sound_on() => ("\u{E767}", t!("Со звуком", "Sound on", ar: "الصوت يعمل", ja: "音声あり", pt: "Com som", zh: "有声音", cs: "Se zvukem", es: "Con sonido", de: "Mit Ton", fr: "Avec son", tr: "Sesli", tw: "有聲音", ko: "소리 켬", uk: "Зі звуком", pl: "Dźwięk wł.")),
-        SelAction::Sound => ("\u{E74F}", t!("Без звука", "Sound off", ar: "الصوت متوقف", ja: "音声なし", pt: "Sem som", zh: "无声音", cs: "Bez zvuku", es: "Sin sonido", de: "Ohne Ton", fr: "Sans son", tr: "Sessiz", tw: "無聲音", ko: "소리 끔", uk: "Звук вимкнено", pl: "Dźwięk wył.")),
-        SelAction::Mic if mic_on() => ("\u{E720}", t!("С микрофоном", "Mic on", ar: "الميكروفون يعمل", ja: "マイクあり", pt: "Com microfone", zh: "麦克风开", cs: "S mikrofonem", es: "Con micrófono", de: "Mit Mikrofon", fr: "Avec micro", tr: "Mikrofonlu", tw: "麥克風開", ko: "마이크 켬", uk: "З мікрофоном", pl: "Mikr. wł.")),
-        SelAction::Mic => ("\u{EC54}", t!("Без микрофона", "Mic off", ar: "الميكروفون متوقف", ja: "マイクなし", pt: "Sem microfone", zh: "麦克风关", cs: "Bez mikrofonu", es: "Sin micrófono", de: "Ohne Mikrofon", fr: "Sans micro", tr: "Mikrofonsuz", tw: "麥克風關", ko: "마이크 끔", uk: "Без мікрофона", pl: "Mikr. wył.")),
-        SelAction::Record => ("\u{E7C8}", t!("Записать", "Record", ar: "تسجيل", ja: "録画", pt: "Gravar", zh: "录制", cs: "Nahrát", es: "Grabar", de: "Aufnehmen", fr: "Enregistrer", tr: "Kaydet", tw: "錄製", ko: "녹화", uk: "Записати", pl: "Nagraj")),
+        SelAction::Sound if sound_on() => ("\u{E767}", tr!("topbar.sound_on")),
+        SelAction::Sound => ("\u{E74F}", tr!("topbar.sound_off")),
+        SelAction::Mic if mic_on() => ("\u{E720}", tr!("topbar.mic_on")),
+        SelAction::Mic => ("\u{EC54}", tr!("topbar.mic_off")),
+        SelAction::Record => ("\u{E7C8}", tr!("topbar.record")),
     }
 }
 
@@ -271,10 +272,10 @@ impl St { pub(in crate::clip) fn close_upload(&mut self) { self.upload_menu = fa
 
 pub(in crate::clip) fn expiry_label(e: Expiry) -> &'static str {
     match e {
-        Expiry::H1 => t!("1 час", "1 hour", ar: "ساعة واحدة", zh: "1 小时", tw: "1 小時", de: "1 Stunde", pl: "1 godzina"),
-        Expiry::H12 => t!("12 часов", "12 hours", ar: "12 ساعة", zh: "12 小时", tw: "12 小時", de: "12 Stunden", pl: "12 godzin"),
-        Expiry::H24 => t!("24 часа", "24 hours", ar: "24 ساعة", zh: "24 小时", tw: "24 小時", de: "24 Stunden", pl: "24 godziny"),
-        Expiry::H72 => t!("72 часа", "72 hours", ar: "72 ساعة", zh: "72 小时", tw: "72 小時", de: "72 Stunden", pl: "72 godziny"),
+        Expiry::H1 => tr!("topbar.k_1_hour"),
+        Expiry::H12 => tr!("topbar.k_12_hours"),
+        Expiry::H24 => tr!("topbar.k_24_hours"),
+        Expiry::H72 => tr!("topbar.k_72_hours"),
     }
 }
 

@@ -150,9 +150,9 @@ unsafe fn apply_window(w: HWND, on: bool) -> bool {
 
 fn notice_text(on: bool) -> String {
     if on {
-        t!("Поверх всех окон: вкл", "Always on top: On", ar: "دائمًا في المقدمة: تشغيل", ja: "常に手前に表示: オン", pt: "Sempre no topo: ativado", zh: "窗口置顶：开", tw: "視窗置頂：開", ko: "항상 위: 켜짐", uk: "Поверх усіх вікон: увімк.", es: "Siempre visible: activado", fr: "Toujours au premier plan : activé", de: "Immer im Vordergrund: Ein", tr: "Her zaman üstte: Açık", pl: "Zawsze na wierzchu: wł.").into()
+        tr!("topbar.always_on_top_on").into()
     } else {
-        t!("Поверх всех окон: выкл", "Always on top: Off", ar: "دائمًا في المقدمة: إيقاف", ja: "常に手前に表示: オフ", pt: "Sempre no topo: desativado", zh: "窗口置顶：关", tw: "視窗置頂：關", ko: "항상 위: 꺼짐", uk: "Поверх усіх вікон: вимк.", es: "Siempre visible: desactivado", fr: "Toujours au premier plan : désactivé", de: "Immer im Vordergrund: Aus", tr: "Her zaman üstte: Kapalı", pl: "Zawsze na wierzchu: wył.").into()
+        tr!("topbar.always_on_top_off").into()
     }
 }
 

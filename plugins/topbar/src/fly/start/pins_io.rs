@@ -21,19 +21,28 @@ pub(in crate::fly) fn pinned_load() {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Default::default(),
         Err(_) => return, // unreadable: keep what we have rather than save an empty list over it
     };
-    let mut g = lock_pins();
-    if *g != next {
-        *g = next;
-        PINNED_GEN.set(PINNED_GEN.get().wrapping_add(1));
+    let changed = {
+        let mut g = lock_pins();
+        if *g != next {
+            *g = next;
+            PINNED_GEN.set(PINNED_GEN.get().wrapping_add(1));
+            true
+        } else {
+            false
+        }
+    };
+    if changed {
+        super::search_pins::request_search_pin_sync();
     }
 }
 
 pub(in crate::fly) fn save_pins(layout: &crate::start_pins::PinLayout) {
     PINNED_GEN.set(PINNED_GEN.get().wrapping_add(1));
     let _ = winrust_common::user_fs::write_atomic(pin_file(), layout.serialize().as_bytes()); // never half a list
+    super::search_pins::request_search_pin_sync();
 }
 
-fn resolved_pin_target(path: &str) -> String {
+pub(super) fn resolved_pin_target(path: &str) -> String {
     let trimmed = path.trim();
     if trimmed.to_ascii_lowercase().ends_with(".lnk") {
         let target = unsafe { crate::lnk_target(&wide(trimmed)) };
@@ -60,10 +69,11 @@ pub(super) fn pin_name_key(path: &str) -> String {
     }
 }
 
-/// Whether two Start paths show the same app. Windows' Start catalog keeps one row per name, so two shortcuts of the
-/// same app (for example an all-users shortcut and a per-user shortcut pointing at two install folders) collapse to
-/// one visible tile; pinning and unpinning must treat them as that one app or the remaining copy looks like a no-op.
-pub(super) fn same_start_app(a: &str, b: &str) -> bool {
+/// Whether two Start paths show the same app: two shortcuts of one app (all users, per user) collapse to one tile.
+pub(super) fn same_start_app(a: &str, b: &str) -> bool { same_start_app_by(a, b, &mut resolved_pin_target) }
+
+/// The same, with the caller's way to a path's target: finding it reads the shortcut, so a loop remembers it.
+pub(super) fn same_start_app_by(a: &str, b: &str, target: &mut dyn FnMut(&str) -> String) -> bool {
     let (a, b) = (a.trim(), b.trim());
     if a.is_empty() || b.is_empty() {
         return false;
@@ -71,7 +81,7 @@ pub(super) fn same_start_app(a: &str, b: &str) -> bool {
     if a.eq_ignore_ascii_case(b) {
         return true;
     }
-    let (ta, tb) = (resolved_pin_target(a), resolved_pin_target(b));
+    let (ta, tb) = (target(a), target(b));
     if !ta.is_empty() && ta.eq_ignore_ascii_case(&tb) {
         return true;
     }
@@ -104,9 +114,9 @@ pub(in crate::fly) unsafe fn on_files(hw: HWND, hd: HDROP) {
     }
     DragFinish(hd);
     note(&match added.len() {
-        0 => t!("Уже в Пуске", "Already in Start", ar: "موجود في قائمة ابدأ بالفعل", ja: "すでにスタートにあります", pt: "Já está no Iniciar", zh: "已在开始菜单中", es: "Ya está en Inicio", de: "Bereits im Startmenü", fr: "Déjà dans Démarrer", tr: "Zaten Başlat'ta", tw: "已在開始功能表中", uk: "Уже в «Пуску»", pl: "Już w menu Start").to_string(),
-        1 => winrust_common::tf!("Добавлено в «Пуск»: {}", "Added to Start: {}", ar: "أُضيف إلى قائمة ابدأ: {}", zh: "已添加到开始菜单：{}", es: "Agregado a Inicio: {}", tw: "已將「{}」釘選到「開始」", uk: "Додано до Пуску: {}", fr: "Ajouté à Démarrer : {}", de: "Zu Start hinzugefügt: {}", tr: "Başlat'a eklendi: {}", pl: "Dodano do menu Start: {}", added[0]),
-        n => winrust_common::tf!("Добавлено в «Пуск» элементов: {n}", "Added {n} items to Start", ar: "أُضيفت {n} عناصر إلى قائمة ابدأ", zh: "已将 {n} 项添加到开始菜单", es: "Se agregaron {n} elementos a Inicio", tw: "已將 {n} 個項目釘選到「開始」", uk: "Додано елементів до Пуску: {n}", fr: "{n} éléments ajoutés à Démarrer", de: "{n} Elemente zu Start hinzugefügt", tr: "Başlat'a {n} öğe eklendi", pl: "Elementy dodane do menu Start: {n}"),
+        0 => tr!("topbar.already_in_start").to_string(),
+        1 => winrust_common::trf!("topbar.added_to_start", added[0]),
+        n => winrust_common::trf!("topbar.added_items_to_start", n = n),
     });
     KillTimer(hw, 6);
     InvalidateRect(hw, null(), 0);
