@@ -421,4 +421,5 @@ mod tests {
 }
 
 #[cfg(test)]
+#[path = "compare_background.rs"]
 mod compare_background;
