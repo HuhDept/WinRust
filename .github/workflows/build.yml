@@ -29,6 +29,7 @@ permissions:
 
 jobs:
   build:
+    if: github.event_name != 'workflow_dispatch'
     name: ${{ matrix.name }}
     timeout-minutes: 45
     strategy:
@@ -85,10 +86,23 @@ jobs:
         with:
           name: ${{ matrix.artifact }}
           path: target/release/plugin-launcher.exe
-      - uses: actions/upload-artifact@v4
-        if: github.event_name == 'workflow_dispatch'
+
+  build-taskmgr:
+    name: Build task manager (x64)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
         with:
-          name: rtaskmgr-${{ matrix.artifact }}
+          workspaces: .
+          cache-all-crates: true
+      - name: Build rtaskmgr-win32
+        run: cargo build --release -p rtaskmgr-win32
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rtaskmgr-x64
           path: target/release/rtaskmgr-win32.exe
           if-no-files-found: error
 
