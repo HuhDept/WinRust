@@ -46,11 +46,11 @@ pub(super) fn sort_by<T, K: Ord>(v: &mut [T], asc: bool, key: impl Fn(&T) -> K) 
 }
 
 /// Key of the Type column, as Explorer orders it: the localized type name ("Папка с файлами", "Файл TXT"), then
-/// the extension (case-blind, so .txt and .TXT are one type), then the name in Windows' logical order.
+/// the extension (case-blind, so .txt and .TXT are one type; folders have none), then the name in Windows' logical order.
 pub(super) fn type_key(name: &str, dir: bool) -> (String, String, Vec<u8>) {
     let file = name.rsplit('\\').next().unwrap_or(name);
     let ext = match file.rsplit_once('.') {
-        Some((stem, e)) if !stem.is_empty() && !e.is_empty() => e.to_uppercase(),
+        Some((stem, e)) if !dir && !stem.is_empty() && !e.is_empty() => e.to_uppercase(),
         _ => String::new(),
     };
     (type_text(name, dir), ext, name_key(file))

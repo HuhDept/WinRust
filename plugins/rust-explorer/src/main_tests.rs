@@ -422,6 +422,8 @@ mod tests {
         assert_eq!(kind(".gitignore", false), ("Файл".into(), String::new()));
         assert_eq!(kind("Makefile", false), ("Файл".into(), String::new()));
         assert_eq!(kind("folder", true), ("Папка с файлами".into(), String::new()));
+        assert_eq!(kind("project-1.2", true), ("Папка с файлами".into(), String::new()), "a folder has no extension");
+        assert!(type_key("project-1.2", true) < type_key("src", true), "folders are one type: the name decides");
         assert!(type_key("a.png", false) < type_key("b.txt", false), "the type and its extension come before the name");
         assert!(type_key("a.txt", false) < type_key("b.txt", false), "same type: the name decides");
         assert!(type_key("file 2.txt", false) < type_key("file 10.txt", false), "names in Windows' logical order");
