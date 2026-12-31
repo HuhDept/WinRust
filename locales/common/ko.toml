@@ -150,3 +150,6 @@
 "common_lib.photo_viewer_photoview" = "사진 뷰어 (photoview)"
 "common_lib.disk_analysis_wiztree" = "디스크 분석 (wiztree)"
 "common_lib.disabled" = "비활성화됨"
+"common_lib.windows_7_dark" = "Windows 7 다크"
+"common_lib.windows_11_light" = "Windows 11 라이트"
+"common_lib.windows_11_dark" = "Windows 11 다크"
