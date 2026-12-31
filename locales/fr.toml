@@ -553,3 +553,8 @@
 "oxid_settings.icon_size" = "Taille des icônes"
 "oxid_settings.the_clock_and_the_status" = "L'horloge et les icônes d'état suivent la taille du dock. Chaque icône garde une marge en haut et en bas."
 "oxid_settings.roundness" = "Arrondi"
+"oxid_settings.maximized_apps" = "Applications agrandies"
+"oxid_settings.with_the_dock_below" = "Avec le dock en dessous"
+"oxid_settings.full_screen" = "Plein écran"
+"oxid_settings.maximized_apps_take_the_whole" = "Les applications agrandies occupent tout l'écran. Celles activées ci-dessous conservent le dock visible."
+"oxid_settings.maximized_apps_stop_above_the" = "Les applications agrandies s'arrêtent au-dessus du dock. Celles activées ci-dessous occupent tout l'écran."
