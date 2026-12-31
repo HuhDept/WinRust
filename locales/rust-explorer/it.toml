@@ -568,3 +568,7 @@
 "rust_explorer.lan_qr_reject" = "Rifiuta"
 "rust_explorer.lan_qr_copy" = "Copia"
 "rust_explorer.lan_qr_open" = "Apri"
+"rust_explorer.file_description" = "Descrizione file"
+"rust_explorer.company" = "Società"
+"rust_explorer.product_name" = "Nome prodotto"
+"rust_explorer.file_version" = "Versione file"

@@ -1,57 +1,69 @@
 //! Full-filename and metadata hover tooltip for file-list items (mirrors Windows Explorer InfoTips).
 //! Always shows the untruncated name even when thumbnail or column labels are ellipsized, and never
-//! obscures the hovered label with an image popup.
+//! obscures the hovered label with an image popup. PE version info for `.exe`/`.dll` files is read on
+//! a single latest-wins background worker and cached per `(lowercase path, size, mtime)`.
 #![allow(unsafe_op_in_unsafe_fn)]
-use std::{cell::{Cell, RefCell}, path::Path, ptr};
+mod format;
+mod pe_info;
+mod worker;
+
+use std::{cell::{Cell, RefCell}, path::{Path, PathBuf}, ptr};
 use windows_sys::Win32::{
     Foundation::*,
     Graphics::Gdi::*,
     System::LibraryLoader::GetModuleHandleW,
     UI::WindowsAndMessaging::*,
 };
-use crate::{SIZE_UNKNOWN, ST, date_text, display_label, is_home, size_text, this_pc, type_text, ui::{self, fill, font, pal, rc, sc}, w};
-use winrust_common::{style::ui_face, tr};
+use crate::{
+    SIZE_UNKNOWN, ST, date_text, display_label, is_home, size_text, this_pc, type_text,
+    ui::{self, fill, font, pal, rc, sc},
+    w,
+    wm::{ITEM_TIP, WM_ITEM_TIP},
+};
+use format::{BaseTip, format_base, size_label, type_label};
+pub(crate) use format::{TipContent, place_tip};
+use pe_info::PeVersionInfo;
+pub(crate) use worker::PeDone;
+use worker::TipKey;
+use winrust_common::style::ui_face;
 
 const MAX_W_DIP: i32 = 380;
 const PAD_X: i32 = 10;
 const PAD_Y: i32 = 6;
 const LINE_GAP: i32 = 3;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct TipContent {
-    pub(crate) title: String,
-    pub(crate) details: String,
+struct PendingTip {
+    seq: usize,
+    anchor: (i32, i32),
+    base: BaseTip,
+}
+
+enum RowTip {
+    Ready(TipContent),
+    File { base: BaseTip, pending_pe: Option<(PathBuf, TipKey)>, cached_pe: Option<PeVersionInfo> },
 }
 
 thread_local! {
     static WND: Cell<isize> = const { Cell::new(0) };
     static CONTENT: RefCell<TipContent> = const { RefCell::new(TipContent { title: String::new(), details: String::new() }) };
+    static PENDING: RefCell<Option<PendingTip>> = const { RefCell::new(None) };
 }
 
-fn type_label() -> &'static str { tr!("rust_explorer.type_4") }
-fn size_label() -> &'static str { tr!("rust_explorer.size_3") }
-fn modified_label() -> &'static str { tr!("rust_explorer.date_modified_3") }
-fn location_label() -> &'static str { tr!("rust_explorer.location") }
-
-pub(crate) fn format_item_tip(
-    title: &str,
-    kind: &str,
-    size: Option<String>,
-    modified: &str,
-    location: Option<&str>,
-) -> Option<TipContent> {
-    if title.is_empty() { return None; }
-    let mut lines = Vec::with_capacity(4);
-    if !kind.is_empty() { lines.push(format!("{}: {kind}", type_label())); }
-    if let Some(s) = size.filter(|s| !s.is_empty()) { lines.push(format!("{}: {s}", size_label())); }
-    if !modified.is_empty() { lines.push(format!("{}: {modified}", modified_label())); }
-    if let Some(loc) = location.filter(|l| !l.is_empty()) { lines.push(format!("{}: {loc}", location_label())); }
-    Some(TipContent { title: title.to_string(), details: lines.join("\n") })
-}
-
-fn content_for_row(row: usize) -> Option<TipContent> {
-    enum RowTip { Ready(TipContent), File { title: String, name: String, dir: bool, size: Option<String>, modified: String, loc: Option<String> } }
-    let tip = ST.with(|c| {
+fn row_tip(row: usize) -> Option<RowTip> {
+    enum RawRow {
+        Ready(TipContent),
+        File {
+            title: String,
+            name: String,
+            dir: bool,
+            size: Option<String>,
+            modified: String,
+            location: Option<String>,
+            pending_pe: Option<(PathBuf, TipKey)>,
+            cached_pe: Option<PeVersionInfo>,
+        },
+    }
+    let raw = ST.with(|c| {
         let st = c.try_borrow().ok()?;
         let r = st.rows.get(row)?;
         if r.hdr { return None; }
@@ -64,33 +76,41 @@ fn content_for_row(row: usize) -> Option<TipContent> {
                 lines.push(format!("{}: {}", ui::free_label(), size_text(free)));
                 lines.push(format!("{}: {}", size_label(), size_text(total)));
             }
-            return Some(RowTip::Ready(TipContent { title, details: lines.join("\n") }));
+            return Some(RawRow::Ready(TipContent { title, details: lines.join("\n") }));
         }
         let full_paths = ui::searching() || is_home(&st.dir);
         let title = display_label(&r.name, false, full_paths, r.dir);
         let size = (r.size != SIZE_UNKNOWN).then(|| size_text(r.size));
         let modified = date_text(r.shown_time());
-        let loc = full_paths.then(|| {
-            Path::new(&r.name).parent().map(|p| p.to_string_lossy().into_owned())
-        }).flatten();
-        Some(RowTip::File { title, name: r.name.clone(), dir: r.dir, size, modified, loc })
+        let location = full_paths
+            .then(|| Path::new(&r.name).parent().map(|p| p.to_string_lossy().into_owned()))
+            .flatten();
+        let path = crate::exact::row_path(&st.dir, &r.name);
+        let virtual_view = crate::is_bin(&st.dir) || (this_pc(&st.dir) && !ui::searching());
+        // Key uses `r.time` (disk mtime), never `shown_time()` (folder display override).
+        let pe_req = pe_info::is_pe_candidate(&path, r.dir, r.avail, crate::in_zip(), crate::sh::is_portable(&st.dir), virtual_view)
+            .then(|| {
+                let key = worker::make_key(&path, r.size, r.time);
+                (path, key)
+            });
+        let (pending_pe, cached_pe) = match pe_req.as_ref().and_then(|(_, k)| worker::cached(k)) {
+            Some(info) => (None, info),
+            None => (pe_req, None),
+        };
+        Some(RawRow::File { title, name: r.name.clone(), dir: r.dir, size, modified, location, pending_pe, cached_pe })
     })?;
-    match tip {
-        RowTip::Ready(content) => Some(content),
+    match raw {
+        RawRow::Ready(c) => Some(RowTip::Ready(c)),
         // Resolve type_text outside ST borrow so a cache miss cannot re-enter ST through SHGetFileInfoW.
-        RowTip::File { title, name, dir, size, modified, loc } => {
+        RawRow::File { title, name, dir, size, modified, location, pending_pe, cached_pe } => {
             let kind = type_text(&name, dir);
-            format_item_tip(&title, &kind, size, &modified, loc.as_deref())
+            Some(RowTip::File {
+                base: BaseTip { title, kind, size, modified, location },
+                pending_pe,
+                cached_pe,
+            })
         }
     }
-}
-
-/// Top-left of a `w x h` tooltip near pointer `(x, y)` inside monitor work area `a`,
-/// placed below-right by default so it does not cover the hovered filename line.
-pub(crate) fn place_tip((x, y): (i32, i32), (w, h): (i32, i32), a: RECT, (gx, gy): (i32, i32)) -> (i32, i32) {
-    let px = if x + gx + w <= a.right { x + gx } else { (x - gx - w).max(a.left) };
-    let py = if y + gy + h <= a.bottom { y + gy } else { (y - gy - h).max(a.top) };
-    (px.clamp(a.left, (a.right - w).max(a.left)), py.clamp(a.top, (a.bottom - h).max(a.top)))
 }
 
 unsafe fn ensure_window(list: HWND) -> HWND {
@@ -118,15 +138,7 @@ unsafe fn measure_box(dc: HDC, text: &str, f: HFONT, max_w: i32) -> (i32, i32) {
     (r.right.min(max_w), r.bottom)
 }
 
-pub(crate) unsafe fn hide() {
-    let tw = WND.get() as HWND;
-    if !tw.is_null() && IsWindowVisible(tw) != 0 { ShowWindow(tw, SW_HIDE); }
-}
-
-pub(crate) unsafe fn show_for_row(list: HWND, row: usize) {
-    let Some(content) = content_for_row(row) else { hide(); return; };
-    let tw = ensure_window(list);
-    if tw.is_null() { return; }
+unsafe fn render_tip(tw: HWND, content: TipContent, anchor: (i32, i32)) {
     let dc = GetDC(tw);
     let max_w = sc(MAX_W_DIP);
     let f_title = font(12, 600, ui_face()) as HFONT;
@@ -138,8 +150,7 @@ pub(crate) unsafe fn show_for_row(list: HWND, row: usize) {
     ReleaseDC(tw, dc);
     let bw = tw1.max(tw2) + sc(PAD_X * 2) + 2;
     let bh = th1 + (if th2 > 0 { sc(LINE_GAP) + th2 } else { 0 }) + sc(PAD_Y * 2) + 2;
-    let mut pt = POINT { x: 0, y: 0 };
-    GetCursorPos(&mut pt);
+    let pt = POINT { x: anchor.0, y: anchor.1 };
     let mut mi: MONITORINFO = std::mem::zeroed();
     mi.cbSize = size_of::<MONITORINFO>() as u32;
     let area = if GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mut mi) != 0 {
@@ -147,15 +158,69 @@ pub(crate) unsafe fn show_for_row(list: HWND, row: usize) {
     } else {
         rc(0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN))
     };
-    let (x, y) = place_tip((pt.x, pt.y), (bw, bh), area, (sc(14), sc(22)));
+    let (x, y) = place_tip(anchor, (bw, bh), area, (sc(14), sc(22)));
     CONTENT.replace(content);
     SetWindowRgn(tw, CreateRoundRectRgn(0, 0, bw + 1, bh + 1, sc(8), sc(8)), 1);
     SetWindowPos(tw, HWND_TOPMOST, x, y, bw, bh, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     InvalidateRect(tw, ptr::null(), 1);
 }
 
+pub(crate) unsafe fn hide() {
+    worker::next_seq();
+    PENDING.set(None);
+    let tw = WND.get() as HWND;
+    if !tw.is_null() && IsWindowVisible(tw) != 0 { ShowWindow(tw, SW_HIDE); }
+}
+
+pub(crate) unsafe fn show_for_row(list: HWND, row: usize) {
+    let Some(tip) = row_tip(row) else { hide(); return; };
+    let (content, pending_req) = match tip {
+        RowTip::Ready(c) => (c, None),
+        RowTip::File { base, pending_pe, cached_pe } => {
+            let Some(c) = format_base(&base, cached_pe.as_ref()) else { hide(); return; };
+            (c, pending_pe.map(|(path, key)| (base, path, key)))
+        }
+    };
+    let tw = ensure_window(list);
+    if tw.is_null() { return; }
+    let seq = worker::next_seq();
+    let mut pt = POINT { x: 0, y: 0 };
+    GetCursorPos(&mut pt);
+    let anchor = (pt.x, pt.y);
+    PENDING.set(pending_req.as_ref().map(|(base, _, _)| PendingTip { seq, anchor, base: base.clone() }));
+    render_tip(tw, content, anchor);
+    if let Some((_, path, key)) = pending_req {
+        worker::request(seq, tw as isize, path, key);
+    }
+}
+
 unsafe extern "system" fn tip_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    if m != WM_PAINT { return DefWindowProcW(h, m, wp, lp); }
+    match m {
+        WM_ITEM_TIP => {
+            let done = ITEM_TIP.take(wp);
+            let pe = done.info.clone();
+            worker::store_cached(done.key, done.info);
+            let pending_seq = PENDING.with_borrow(|p| p.as_ref().map(|p| p.seq));
+            if worker::should_apply_done(done.seq, worker::current_seq(), IsWindowVisible(h) != 0, pending_seq)
+                && let Some(p) = PENDING.take()
+                && let Some(ref info) = pe
+                && let Some(content) = format_base(&p.base, Some(info))
+            {
+                render_tip(h, content, p.anchor);
+            }
+            return 0;
+        }
+        WM_DESTROY => {
+            if WND.get() == h as isize {
+                worker::next_seq();
+                WND.set(0);
+                PENDING.set(None);
+            }
+            return 0;
+        }
+        WM_PAINT => {}
+        _ => return DefWindowProcW(h, m, wp, lp),
+    }
     let mut ps: PAINTSTRUCT = std::mem::zeroed();
     let dc = BeginPaint(h, &mut ps);
     let mut r: RECT = std::mem::zeroed();
@@ -187,34 +252,4 @@ unsafe extern "system" fn tip_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
     DeleteObject(f_body);
     EndPaint(h, &ps);
     0
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn format_item_tip_keeps_full_untruncated_name_and_skips_empty_fields() {
-        let long = "2020_06_14_02_05_IMG_0270_very_long_unbroken_filename.JPG";
-        let tip = format_item_tip(long, "JPG File", Some("2.34 MB".into()), "2020-06-14 02:05", None).unwrap();
-        assert_eq!(tip.title, long);
-        assert!(tip.details.contains("JPG File"));
-        assert!(tip.details.contains("2.34 MB"));
-        assert!(tip.details.contains("2020-06-14 02:05"));
-        assert_eq!(tip.details.lines().count(), 3);
-
-        let folder = format_item_tip("ArtoriaRelease", "File folder", None, "", Some(r"D:\BackUp")).unwrap();
-        assert_eq!(folder.title, "ArtoriaRelease");
-        assert_eq!(folder.details.lines().count(), 2);
-        assert!(folder.details.contains(r"D:\BackUp"));
-        assert_eq!(format_item_tip("", "JPG File", None, "", None), None);
-    }
-
-    #[test]
-    fn place_tip_keeps_popup_inside_monitor_work_area() {
-        let a = RECT { left: 0, top: 0, right: 1920, bottom: 1040 };
-        assert_eq!(place_tip((200, 300), (300, 90), a, (14, 22)), (214, 322));
-        assert_eq!(place_tip((1850, 1000), (300, 90), a, (14, 22)), (1536, 888));
-        assert_eq!(place_tip((5, 5), (2200, 1200), a, (14, 22)), (0, 0));
-    }
 }

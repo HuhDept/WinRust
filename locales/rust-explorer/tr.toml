@@ -568,3 +568,7 @@
 "rust_explorer.lan_qr_reject" = "Reddet"
 "rust_explorer.lan_qr_copy" = "Kopyala"
 "rust_explorer.lan_qr_open" = "Aç"
+"rust_explorer.file_description" = "Dosya açıklaması"
+"rust_explorer.company" = "Şirket"
+"rust_explorer.product_name" = "Ürün adı"
+"rust_explorer.file_version" = "Dosya sürümü"

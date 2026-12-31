@@ -568,3 +568,7 @@
 "rust_explorer.lan_qr_reject" = "拒否"
 "rust_explorer.lan_qr_copy" = "コピー"
 "rust_explorer.lan_qr_open" = "開く"
+"rust_explorer.file_description" = "ファイルの説明"
+"rust_explorer.company" = "会社名"
+"rust_explorer.product_name" = "製品名"
+"rust_explorer.file_version" = "ファイル バージョン"

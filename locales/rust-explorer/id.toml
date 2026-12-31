@@ -568,3 +568,7 @@
 "rust_explorer.lan_qr_reject" = "Tolak"
 "rust_explorer.lan_qr_copy" = "Salin"
 "rust_explorer.lan_qr_open" = "Buka"
+"rust_explorer.file_description" = "Deskripsi file"
+"rust_explorer.company" = "Perusahaan"
+"rust_explorer.product_name" = "Nama produk"
+"rust_explorer.file_version" = "Versi file"

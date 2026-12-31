@@ -568,3 +568,7 @@
 "rust_explorer.lan_qr_reject" = "Weigeren"
 "rust_explorer.lan_qr_copy" = "Kopiëren"
 "rust_explorer.lan_qr_open" = "Openen"
+"rust_explorer.file_description" = "Bestandsbeschrijving"
+"rust_explorer.company" = "Bedrijf"
+"rust_explorer.product_name" = "Productnaam"
+"rust_explorer.file_version" = "Bestandsversie"
