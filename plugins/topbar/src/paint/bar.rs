@@ -232,7 +232,7 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
     draw_widgets(dc, &l, top, bot, alpha);
     if !lent {
         argus::place_tray(l.sys.0, l.sys.1, top, bot); // the tray stand-in Argus measures its strip's place from
-        tray::note_notify_span(argus::tray_start(l.apps.0, l.sys.0), l.clock.1, cr.right, false);
+        tray::note_notify_span(argus::tray_start(l.apps.0, l.wid.0, l.sys.0), l.clock.1, cr.right, false);
     }
     // system group: language on its own, then one pill for wifi + volume + battery (like Windows 11: they open one panel)
     paint_power(dc, &l, hot, f_glyph, |s, len| RECT { left: s, top, right: s + len, bottom: bot });

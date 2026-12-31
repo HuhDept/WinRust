@@ -224,7 +224,7 @@ pub(crate) unsafe fn sync_host() {
         Some((apps0, clock1, len, v)) if len == bar_len && v == is_vert => (apps0, clock1),
         _ => {
             let l = layout(bar_len);
-            let s = (argus::tray_start(l.apps.0, l.sys.0), l.clock.1);
+            let s = (argus::tray_start(l.apps.0, l.wid.0, l.sys.0), l.clock.1);
             NOTIFY_SPAN.set(Some((s.0, s.1, bar_len, is_vert)));
             s
         }

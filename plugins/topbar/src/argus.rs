@@ -46,8 +46,17 @@ unsafe fn strip_under(home: HWND) -> Option<(HWND, HWND)> {
 
 /// The apps edge moves when the strip reserves space. Measuring from it would feed that
 /// movement back into Argus on each refresh. Only adjust the host Argus came from.
-pub(super) fn tray_start(apps: i32, sys: i32) -> i32 {
-    if ARGUS.get() != 0 && HOME.get() == HOST.get() as isize { sys } else { apps }
+pub(super) fn tray_start(apps: i32, widgets: i32, sys: i32) -> i32 {
+    if ARGUS.get() == 0 { return apps; }
+    if HOME.get() == HOST.get() as isize { return sys; }
+    if widgets >= apps || TRAY_KEY.get().0 != sys || width() == 0 { return apps; }
+    notify_edge(apps, widgets, sys - SPAN.get(), sc(6))
+}
+
+/// View Bar Spotify anchors to TrayNotifyWnd. With a compact tray the readings are to the left
+/// of the first icon. Exclude only the empty leading pad, never a widget that occupies that space.
+fn notify_edge(apps: i32, widgets: i32, strip: i32, pad: i32) -> i32 {
+    apps.min(if widgets == strip - pad { strip } else { widgets })
 }
 
 // An icon retry would make the strip's control window tear down a working monitor.
@@ -220,6 +229,17 @@ mod tests {
     }
 
     #[test]
+    fn music_widget_anchors_before_the_whole_group_without_reserving_the_player_window() {
+        // At 175% the widget ends 10 px before the published edge. Only the cover may be visible.
+        let start = notify_edge(2151, 1950, 1960, 10);
+        assert_eq!(start, 1960);
+        assert_eq!(start - 10, 1950);
+        assert_eq!(notify_edge(2151, 1860, 1960, 10), 1860); // an extra status widget
+        assert_eq!(notify_edge(1866, 1950, 1960, 10), 1866); // uncompressed tray
+        assert_eq!(notify_edge(2109, 1908, 1918, 10), 1918); // one more visible tray icon
+    }
+
+    #[test]
     fn reserve_the_actual_strip_without_latching_explorers_offset() {
         // Windows 10 at 175%: Argus occupies [1899, 2085), our system group starts at 2235.
         let span = occupied_span(186, 1899, 2085, 2235);
@@ -255,11 +275,11 @@ mod tests {
                 SetWindowPos(m, null_mut(), 0, 0, size, 20, SWP_NOZORDER | SWP_NOACTIVATE);
                 follow(home, m);
                 assert_eq!(SLOT_W.get(), reserved);
-                assert_eq!(tray_start(500 - reserved, 600), 600);
+                assert_eq!(tray_start(500 - reserved, 500, 600), 600);
             }
             release(home);
             assert_eq!(SLOT_W.get(), 0);
-            assert_eq!(tray_start(500, 600), 500);
+            assert_eq!(tray_start(500, 600, 600), 500);
             HOST.set(null_mut());
             AT_TRAY.set(false);
             DestroyWindow(home);
