@@ -141,7 +141,7 @@ pub(crate) fn run_action(hwnd: HWND, id: u8) -> Option<String> {
             None
         }
         1 => {
-            let Some(path) = cm::config_path() else { return None };
+            let path = cm::config_path()?;
             if !path.exists() {
                 if let Err(e) = cm::save(&cm::load()) { return Some(e.to_string()); }
             }
@@ -154,7 +154,7 @@ pub(crate) fn run_action(hwnd: HWND, id: u8) -> Option<String> {
             Err(e) => Some(e.to_string()),
         },
         id if id >= HIDDEN_ID_BASE => {
-            let Some(&item) = cm::CATALOG.get((id - HIDDEN_ID_BASE) as usize) else { return None };
+            let &item = cm::CATALOG.get((id - HIDDEN_ID_BASE) as usize)?;
             let mut entries = cm::load();
             if cm::restore(&mut entries, item) {
                 if let Err(e) = cm::save(&entries) { return Some(e.to_string()); }
