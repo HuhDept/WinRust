@@ -1160,3 +1160,7 @@
 "rust_settings.no_internet_connection" = "Pas de connexion Internet"
 "rust_settings.windows_gave_no_reason" = "Windows n’a pas indiqué de raison"
 "rust_settings.of_used" = "{} sur {} utilisés"
+"rust_settings.h" = "{} h"
+"rust_settings.min" = "{} min"
+"rust_settings.s" = "{} s"
+"rust_settings.could_not_save_the_start_menu_settings" = "Impossible d'enregistrer les paramètres du menu Démarrer."
