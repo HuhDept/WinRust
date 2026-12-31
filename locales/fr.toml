@@ -515,3 +515,8 @@
 "rs_shell.dry_run.runonce" = "runonce : {} = {}"
 "rs_shell.dry_run.topbar" = "topbar : {} ({})"
 "rs_shell.dry_run.wallpaper" = "fond d'écran : {:?}"
+"purge.onedrive" = "  OneDrive           {}"
+"purge.edge" = "  Edge               {}"
+"purge.this_removes_the_apps_above" = "\nCela SUPPRIME les applications ci-dessus DÉFINITIVEMENT, sans annulation possible. Tapez YES pour continuer : "
+"purge.press_enter_to_close" = "\nAppuyez sur Entrée pour fermer."
+"rusty_lyrics.1_minute" = "1 minute"
