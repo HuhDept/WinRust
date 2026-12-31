@@ -32,7 +32,7 @@ pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             let r = cell(y, l.bw);
             let mid = y + l.bw / 2;
             let act = b.wins.contains(&fg);
-            let att = !act && flash_phase() && flashing_in(&b.wins); // flashing: blinks until it is activated (#129)
+            let att = !act && crate::paint::win10::attention(&b.wins); // flashing: blinks until it is activated (#129)
             let (th, ta, tp) = (hv(i as i32, hot == i as i32), hv(2000 + i as i32, act), press_t(i as i32));
             let rest = side_button_bg(titles && i != 0 && !b.wins.is_empty());
             let classic = i != 0 && crate::paint::win10::enabled();

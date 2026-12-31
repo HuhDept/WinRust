@@ -96,7 +96,7 @@ unsafe fn paint_horiz(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u
             let away = crate::opt(crate::Opt::OwnMonitor) != 0 && if extra { b.mon != 0 } else { b.mon == 0 };
             let labeled = crate::bar_labels() && i > 0 && !away && !b.wins.is_empty() && bw > sc(60);
             let act = !away && b.wins.contains(&fg);
-            let att = !act && flash_phase() && flashing_in(&b.wins);
+            let att = !act && crate::paint::win10::attention(&b.wins);
             let classic = i != 0 && crate::paint::win10::enabled();
             if classic {
                 crate::paint::win10::draw(dc, r, cr, edge_of(hwnd), if away { &[] } else { &b.wins }, (hot == i as i32, act, att));

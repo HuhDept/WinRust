@@ -182,7 +182,7 @@ pub(crate) fn set_opt(o: Opt, v: u32) {
         return;
     }
     opt_vals()[o as usize].store(v, Relaxed);
-    if matches!(o, Opt::Attention) {
+    if matches!(o, Opt::Attention | Opt::Win10Buttons) {
         let bar = BAR.load(Relaxed) as HWND;
         if !bar.is_null() { unsafe { PostMessageW(bar, ATTENTION_CHANGED, 0, 0); } }
     }
