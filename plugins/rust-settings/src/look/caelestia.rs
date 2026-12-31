@@ -87,12 +87,11 @@ fn is_palette_toggle(r: &Row) -> bool {
 /// Adds or removes the Caelestia mode row to match `WallpaperDynamic`, right after the wallpaper-palette switch.
 fn set(rows: &mut Vec<Row>, on: bool) -> bool {
     let mut changed = false;
-    if !rows.iter().any(is_palette_toggle) {
-        if let Some(after) = rows.iter().position(|r| matches!(r, Row::Cycle(_, _, Op::Appearance(super::Appearance::Grain)))) {
+    if !rows.iter().any(is_palette_toggle)
+        && let Some(after) = rows.iter().position(|r| matches!(r, Row::Cycle(_, _, Op::Appearance(super::Appearance::Grain)))) {
             rows.insert(after + 1, palette_toggle_row());
             changed = true;
         }
-    }
     let at = rows.iter().position(ours);
     match (on, at) {
         (true, None) => {
