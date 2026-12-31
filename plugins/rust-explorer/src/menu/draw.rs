@@ -123,6 +123,7 @@ unsafe fn shape() {
     let mut f = Found { hwnds: [ptr::null_mut(); 8], n: 0 };
     EnumThreadWindows(GetCurrentThreadId(), Some(visit), &mut f as *mut Found as LPARAM);
     for hwnd in f.hwnds[..f.n].iter().copied() {
+        super::shadow::check_behind(hwnd);
         let mut r = RECT::default();
         GetWindowRect(hwnd, &mut r);
         let (w, h) = (r.right - r.left, r.bottom - r.top);

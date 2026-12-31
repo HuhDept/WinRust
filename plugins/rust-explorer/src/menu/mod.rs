@@ -10,6 +10,7 @@ mod chrome; // custom frame padding and rounded-region trim
 pub(crate) use chrome::with_popup_frame;
 
 mod draw;
+mod shadow;
 pub use draw::{invalidate, message};
 #[repr(C)]
 struct Entry {

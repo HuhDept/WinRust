@@ -77,6 +77,7 @@ pub(crate) fn with_popup_frame<T>(track: impl FnOnce() -> T) -> T {
             if !self.0.is_null() { unsafe { UnhookWindowsHookEx(self.0); } }
         }
     }
+    let _scope = super::shadow::Scope::enter();
     let _guard = Guard(unsafe {
         SetWindowsHookExW(WH_CALLWNDPROC, Some(before_popup), ptr::null_mut(), GetCurrentThreadId())
     });
@@ -86,6 +87,7 @@ pub(crate) fn with_popup_frame<T>(track: impl FnOnce() -> T) -> T {
 unsafe extern "system" fn before_popup(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if code >= 0 && lp != 0 {
         let msg = &*(lp as *const CWPSTRUCT);
+        super::shadow::on_message(msg);
         if msg.message == WM_CREATE || (msg.message == WM_SHOWWINDOW && msg.wParam != 0) {
             let mut class = [0u16; 8];
             if GetClassNameW(msg.hwnd, class.as_mut_ptr(), 8) == 6 && class[..6] == super::draw::MENU_CLASS {
