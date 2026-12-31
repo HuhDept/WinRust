@@ -114,6 +114,7 @@ fn show(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTime>, rows: Vec<Ro
 
 pub(super) fn load_rows(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTime>, mut rows: Vec<Row>, network_refresh: bool) {
     super::reader::loaded();
+    hide_ext::reload();
     ui::smooth_scroll::cancel_all();
     let from = cur_dir(); // going up from it selects the folder we were in (#879)
     sync_group_state(); // the icon list's own folds are about to be rebuilt or hidden

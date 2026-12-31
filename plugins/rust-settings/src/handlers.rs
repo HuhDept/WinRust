@@ -142,6 +142,7 @@ pub(super) unsafe fn on_lbuttondown(hwnd: HWND, lp: LPARAM) -> LRESULT {
             Some(Act::Nav(n)) => match n {
                 sidebar::Nav::Logo => {
                     mini::forget_back();
+                    if bt::picker_open() { bt::fold(); }
                     security::close_view();
                     topbar_opts::go_cards();
                     go_home(hwnd);

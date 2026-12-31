@@ -117,6 +117,8 @@ pub(super) unsafe fn explorer_gone(bar: HWND) {
     NOTIFY_RECT.set(None);
     appbar::clear();
     if !winrust_common::settings::explorer_comes() {
+        crate::startup::ensure_hide_minimized();
+        crate::startup::claim_taskman(bar);
         create_host();
         announce();
         return;
@@ -139,6 +141,10 @@ pub(super) unsafe fn host_back(bar: HWND) {
         return;
     }
     KillTimer(bar, HOST_TIMER);
+    if !ready {
+        crate::startup::ensure_hide_minimized();
+        crate::startup::claim_taskman(bar);
+    }
     create_host();
     announce();
 }

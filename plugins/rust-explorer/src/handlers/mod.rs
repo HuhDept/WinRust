@@ -45,6 +45,7 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
             desktop::shadow::init();
             // transparent background (the desktop paints it) and optional shadowed labels (ListviewShadow)
             put(list, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_TRANSPARENTBKGND as usize, LVS_EX_TRANSPARENTBKGND as isize);
+            if single_click() { put(list, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_ONECLICKACTIVATE as usize, LVS_EX_ONECLICKACTIVATE as isize); }
             desktop::shadow::apply_desktop_shadow_style(list);
             for msg in [LVM_SETBKCOLOR, LVM_SETTEXTBKCOLOR] { put(list, msg, 0, CLR_NONE); }
             put(list, LVM_SETTEXTCOLOR, 0, 0x00FF_FFFF);
@@ -135,7 +136,7 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
                     10 | 11 if !paths.is_empty() => copy_paths(h, &paths, wp == 10),
                     12 if !no_folder(&dir) => paste_here(h, &dir),
                     13 if can_rename(&dir) => batch_rename::start(h),
-                    14 if !paths.is_empty() && !in_zip() => if lp != 0 { delete_permanently(h, &paths); } else { delete_in_background(h, &paths); }
+                    14 if !paths.is_empty() && !in_zip() => if lp != 0 { delete_permanently(h, &paths, true); } else { delete_key(h, &paths); }
                     _ => {}
                 }
             }
@@ -232,7 +233,8 @@ pub(super) unsafe fn show_renamed((i, name): (usize, String)) {
     let (list, grouped) = ST.with_borrow(|st| (st.list, st.grouped_icons));
     if !ST.with_borrow(|st| st.rows.get(i).is_some_and(|r| r.name == name)) { return; }
     if grouped {
-        let name = shown_name(&name, false);
+        let is_dir = ST.with_borrow(|st| st.rows.get(i).is_some_and(|r| r.dir));
+        let name = shown_name(&name, false, is_dir);
         let mut text = w(&name);
         icon_group_label(i, name);
         let mut it: LVITEMW = std::mem::zeroed();

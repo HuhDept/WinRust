@@ -211,19 +211,20 @@ fn strip_link_ext(name: &str) -> &str {
 
 /// Display text of a row: shortcuts always hide their `.lnk` / `.url` / `.pif` extension (matching Explorer),
 /// and desktop rows also reduce public-desktop paths to the file name and localize the Recycle Bin.
-pub(super) fn shown_name(name: &str, desktop: bool) -> String {
+pub(super) fn shown_name(name: &str, desktop: bool, is_dir: bool) -> String {
     let full_paths = ui::searching() || ST.with(|c| c.try_borrow().is_ok_and(|st| is_home(&st.dir)));
-    display_label(name, desktop, full_paths)
+    display_label(name, desktop, full_paths, is_dir)
 }
 
 /// The text of a row: the file name alone on the desktop, Home, and for search results (their rows carry whole paths),
-/// the row's own name otherwise.
-pub(crate) fn display_label(name: &str, desktop: bool, search: bool) -> String {
+/// the row's own name otherwise. Follows Windows' `HideFileExt` (or the user's override) for files, never folders.
+pub(crate) fn display_label(name: &str, desktop: bool, search: bool, is_dir: bool) -> String {
     if desktop && name == BIN { return t!("Корзина", "Recycle Bin", ar: "سلة المحذوفات", ja: "ごみ箱", pt: "Lixeira", zh: "回收站", es: "Papelera de reciclaje", de: "Papierkorb", fr: "Corbeille", tr: "Geri Dönüşüm Kutusu", tw: "資源回收筒", ko: "휴지통", uk: "Кошик", pl: "Kosz").to_string(); }
     if desktop { if let Some(n) = crate::display_name(name) { return n; } } // the other namespace rows (desk_sys.rs)
     // the file name of a `&str` path is a part of it, so `to_str` cannot fail: one copy, made after the extension is cut
     let shown = if desktop || search { std::path::Path::new(name).file_name().and_then(|n| n.to_str()).unwrap_or(name) } else { name.strip_prefix(r"\\").unwrap_or(name) }; // a computer of the Network page
-    if desktop { strip_link_ext(shown) } else { shown }.to_string()
+    let shown = if desktop { strip_link_ext(shown) } else { shown };
+    hide_ext::visible(shown, is_dir).to_string()
 }
 
 /// Whether `name`, lowercased, begins with `lower` (already lowercase). Only as much of `name` is lowercased as `lower`
@@ -380,6 +381,7 @@ mod icon_reentrancy_tests {
 #[cfg(test)]
 mod name_tests {
     use super::{display_label, starts_with_lower};
+    use crate::hide_ext;
 
     #[test]
     fn prefix_match_agrees_with_lowercasing_the_whole_name() {
@@ -395,20 +397,36 @@ mod name_tests {
 
     #[test]
     fn only_desktop_labels_hide_the_shortcut_extension() {
-        assert_eq!(display_label(r"C:\Users\Public\Desktop\Steam.lnk", true, false), "Steam");
-        assert_eq!(display_label(r"C:\x\Steam.lnk", false, false), r"C:\x\Steam.lnk");
-        assert_eq!(display_label(r"C:\", true, false), r"C:\"); // no file name: the whole text
-        assert_eq!(display_label(r"C:\x\.lnk", true, false), ".lnk");
+        let _h = hide_ext::force_for_test(hide_ext::ExtMode::Show, false);
+        assert_eq!(display_label(r"C:\Users\Public\Desktop\Steam.lnk", true, false, false), "Steam");
+        assert_eq!(display_label(r"C:\x\Steam.lnk", false, false, false), r"C:\x\Steam.lnk");
+        assert_eq!(display_label(r"C:\", true, false, false), r"C:\"); // no file name: the whole text
+        assert_eq!(display_label(r"C:\x\.lnk", true, false, false), ".lnk");
     }
 
     #[test]
     fn search_results_show_the_file_name_not_the_whole_path() {
+        let _h = hide_ext::force_for_test(hide_ext::ExtMode::Show, false);
         // search rows carry absolute paths (finding.rs): the column shows the last part
-        assert_eq!(display_label(r"C:\Users\me\Documents\report.txt", false, true), "report.txt");
-        assert_eq!(display_label(r"C:\Users\me\Downloads\tool.lnk", false, true), "tool.lnk");
+        assert_eq!(display_label(r"C:\Users\me\Documents\report.txt", false, true, false), "report.txt");
+        assert_eq!(display_label(r"C:\Users\me\Downloads\tool.lnk", false, true, false), "tool.lnk");
         // a folder listing keeps its own row names
-        assert_eq!(display_label("report.txt", false, false), "report.txt");
+        assert_eq!(display_label("report.txt", false, false, false), "report.txt");
         // the desktop shortens too
-        assert_eq!(display_label("report.txt", true, false), "report.txt");
+        assert_eq!(display_label("report.txt", true, false, false), "report.txt");
+    }
+
+    #[test]
+    fn explicit_always_hide_applies_to_files_but_not_folders() {
+        let _h = hide_ext::force_for_test(hide_ext::ExtMode::Hide, false);
+        assert_eq!(display_label("report.txt", false, false, false), "report");
+        assert_eq!(display_label("data.xyz123", false, false, false), "data"); // unregistered too, by explicit choice
+        assert_eq!(display_label(r"C:\Users\me\Documents\report.txt", false, true, false), "report");
+        assert_eq!(display_label("Steam.lnk", false, false, false), "Steam");
+        assert_eq!(display_label(r"C:\Users\Public\Desktop\Steam.lnk", true, false, false), "Steam");
+        assert_eq!(display_label("Notes.txt", true, false, false), "Notes");
+        assert_eq!(display_label("version.1.2", false, false, true), "version.1.2");
+        assert_eq!(display_label(".gitignore", false, false, false), ".gitignore");
+        assert_eq!(display_label(super::super::BIN, true, false, false), "Корзина");
     }
 }

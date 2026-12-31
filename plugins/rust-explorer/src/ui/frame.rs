@@ -90,7 +90,7 @@ pub unsafe fn restyle(h: HWND) {
     // the window class was registered with the old background brush (shows while a pane resizes)
     let old = SetClassLongPtrW(h, GCLP_HBRBACKGROUND, CreateSolidBrush(pal().bg) as isize);
     DeleteObject(old as HGDIOBJ);
-    RedrawWindow(h, ptr::null(), ptr::null_mut(), RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME);
+    RedrawWindow(h, ptr::null(), ptr::null_mut(), RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_FRAME);
 }
 
 /// Dark list: themed scrollbars and header, own colours and font, taller rows.

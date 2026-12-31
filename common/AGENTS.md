@@ -12,6 +12,7 @@ Use it with `#[macro_use] extern crate winrust_common;` at the crate root.
 - Languages: en, ru, ja, pt, zh, cs, es, de, fr, tr, zh-TW (`tw:`), ko, uk, ar, pl. The list is `Lang` in `src/i18n.rs` (re-exported from `src/lib.rs`); the choice is in `%ProgramData%\WinRust\lang.txt`.
 - `lang!()` and `en!()` return Russian under `cfg!(test)`, so unit tests keep Russian expectations. Use them, not `lang()`, in code that has tests.
 - Static tables of texts go through `tables.rs` (keyed by the English text; exempt from ADR-0001 line limits as a lookup data table).
+- New UI strings can use `locales/*.toml` catalogs via `tr!("key")` and `trf!("key", args...)`, generated at build time by `common/build.rs` (`locales.rs`), with shared plural rules in `plural.rs` (ADR-0002).
 
 ## Modules
 
@@ -26,7 +27,7 @@ Use it with `#[macro_use] extern crate winrust_common;` at the crate root.
 | `install/`, `store/` | WinRust install/update/stale-copy/channel helpers (`install/{mod,channel,close,notify,stale,transition,updates}.rs`) and Store package index/install (`store/{mod,index,install}.rs`) |
 | `reg.rs`, `startup.rs`, `svc.rs`, `proc.rs` | registry, Run/StartupApproved helpers, services, processes without starting `reg.exe` / `sc.exe` / PowerShell |
 | `journal.rs` | format of the installer's change journal (old value first); pure, with tests |
-| `mft.rs`, `mft_walk.rs`, `mft_runs.rs` | NTFS MFT reader and data-run decoding, directory-walk fallback for ReFS/other file systems (rust-search, wiztree, rs-du) |
+| `mft.rs`, `mft_read.rs`, `mft_plan.rs`, `mft_io.rs`, `mft_walk.rs`, `mft_runs.rs` | NTFS MFT reader, data-run decoding, HDD LCN-sorted coalesced read planning (`mft_plan.rs`) and QD=2 `OVERLAPPED` + `FILE_FLAG_NO_BUFFERING` I/O (`mft_io.rs`), plus directory-walk fallback for ReFS/other file systems (rust-search, wiztree, rs-du) |
 | `storage/` | shared physical disk topology (`volume_physical_disks`, `probe_physical_disk`, `probe_volume`), media classification (`Nvme`/`Ssd`/`Hdd`/`UnknownConservative`), `recommended_workers`, path/cache helpers, and `disk_temperature` (`mod.rs`, `parse.rs`, `temperature.rs`, no admin) |
 | `search/`, `apps/`, `content/`, `extract.rs` | rust-search pipe client and exclusion/pin rules (`search/{mod,rules}.rs`; `folder.rs` = names inside one folder; `wildcard.rs` = `*` and `?` in a term; `battery.rs` = the "Pause indexing on battery" option), Start Menu / AppsFolder catalog (`apps/{mod,shell}.rs`, feature `apps`), search inside files (`content/{mod,stamp,cache}.rs`), text extraction |
 | `power_mode.rs` | Windows' power mode (efficiency / balanced / performance), the undocumented overlay calls |

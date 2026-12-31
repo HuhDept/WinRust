@@ -1,7 +1,7 @@
 // NTFS MFT reader shared by rs-du (console) and wiztree (GUI), with a directory-walk fallback for ReFS and other file systems.
 use std::{collections::{HashMap, HashSet}, ptr};
 use crate::mft_walk::scan_tree;
-use crate::{mft_read::{Table, file_name, text}, mft_runs, tf};
+use crate::{mft_read::{Table, file_name, text}, mft_runs};
 use windows_sys::Win32::{Foundation::*, Storage::FileSystem::*};
 
 pub const MASK: u64 = 0xFFFF_FFFF_FFFF;
@@ -22,12 +22,12 @@ pub struct ScanIssue { pub path: String, pub kind: IssueKind, pub code: u32 }
 impl ScanIssue {
     pub fn message(&self) -> String {
         match self.kind {
-            IssueKind::Open => tf!("не удалось открыть {0} (код {1}); пропущено", "Could not open {0} (error {1}); skipped", ar: "تعذر فتح {0} (الخطأ {1})؛ تم التخطي", ja: "{0} を開けませんでした (エラー {1})。スキップしました", pt: "Não foi possível abrir {0} (erro {1}); ignorado", zh: "无法打开 {0}（错误 {1}）；已跳过", cs: "Nepodařilo se otevřít {0} (chyba {1}); přeskočeno", es: "No se pudo abrir {0} (error {1}); omitido", de: "{0} konnte nicht geöffnet werden (Fehler {1}); übersprungen", fr: "Impossible d’ouvrir {0} (erreur {1}) ; ignoré", tr: "{0} açılamadı (hata {1}); atlandı", tw: "無法開啟 {0}（錯誤 {1}）；已略過", ko: "{0}을(를) 열 수 없습니다(오류 {1}). 건너뜁니다", uk: "не вдалося відкрити {0} (код {1}); пропущено", pl: "Nie można otworzyć {0} (błąd {1}); pominięto", self.path, self.code),
-            IssueKind::List => tf!("не удалось прочитать {0} (код {1}); пропущено", "Could not list {0} (error {1}); skipped", ar: "تعذر سرد {0} (الخطأ {1})؛ تم التخطي", ja: "{0} を列挙できませんでした (エラー {1})。スキップしました", pt: "Não foi possível listar {0} (erro {1}); ignorado", zh: "无法列出 {0}（错误 {1}）；已跳过", cs: "Nepodařilo se vypsat {0} (chyba {1}); přeskočeno", es: "No se pudo listar {0} (error {1}); omitido", de: "{0} konnte nicht aufgelistet werden (Fehler {1}); übersprungen", fr: "Impossible de lister {0} (erreur {1}) ; ignoré", tr: "{0} listelenemedi (hata {1}); atlandı", tw: "無法列出 {0}（錯誤 {1}）；已略過", ko: "{0}의 내용을 나열할 수 없습니다(오류 {1}). 건너뜁니다", uk: "не вдалося прочитати {0} (код {1}); пропущено", pl: "Nie można wyświetlić zawartości {0} (błąd {1}); pominięto", self.path, self.code),
-            IssueKind::PathTooLong => tf!("слишком длинный путь для обхода: {0} (код {1})", "Path too long to scan: {0} (error {1})", ar: "المسار طويل جدًا للفحص: {0} (الخطأ {1})", ja: "パスが長すぎるため走査できません: {0} (エラー {1})", pt: "Caminho muito longo para examinar: {0} (erro {1})", zh: "路径过长，无法扫描：{0}（错误 {1}）", cs: "Cesta je pro prohledávání příliš dlouhá: {0} (chyba {1})", es: "Ruta demasiado larga para analizar: {0} (error {1})", de: "Pfad zu lang zum Durchsuchen: {0} (Fehler {1})", fr: "Chemin trop long pour l’analyse : {0} (erreur {1})", tr: "Taranamayacak kadar uzun yol: {0} (hata {1})", tw: "路徑過長，無法掃描：{0}（錯誤 {1}）", ko: "스캔하기에 경로가 너무 깁니다: {0} (오류 {1})", uk: "занадто довгий шлях для обходу: {0} (код {1})", pl: "Ścieżka zbyt długa do przeskanowania: {0} (błąd {1})", self.path, self.code),
-            IssueKind::InvalidEntry => tf!("некорректная запись каталога в {0} (код {1}); остальные записи пропущены", "Invalid directory entry in {0} (error {1}); remaining entries skipped", ar: "إدخال دليل غير صالح في {0} (الخطأ {1})؛ تم تخطي الإدخالات المتبقية", ja: "{0} に不正なディレクトリ項目があります (エラー {1})。残りをスキップしました", pt: "Entrada de diretório inválida em {0} (erro {1}); restantes ignoradas", zh: "{0} 中存在无效的目录项（错误 {1}）；其余条目已跳过", cs: "Neplatná položka adresáře v {0} (chyba {1}); zbývající položky přeskočeny", es: "Entrada de directorio no válida en {0} (error {1}); se omitieron las restantes", de: "Ungültiger Verzeichniseintrag in {0} (Fehler {1}); restliche Einträge übersprungen", fr: "Entrée de répertoire non valide dans {0} (erreur {1}) ; les suivantes sont ignorées", tr: "{0} içinde geçersiz dizin girdisi (hata {1}); kalanlar atlandı", tw: "{0} 中有無效的目錄項目（錯誤 {1}）；其餘項目已略過", ko: "{0}에 잘못된 디렉터리 항목이 있습니다(오류 {1}). 나머지 항목은 건너뜁니다", uk: "некоректний запис каталогу в {0} (код {1}); решту записів пропущено", pl: "Nieprawidłowy wpis katalogu w {0} (błąd {1}); pominięto pozostałe wpisy", self.path, self.code),
-            IssueKind::WorkerStart => tf!("не удалось запустить поток сканирования (код {0}); продолжаем с меньшим числом потоков", "Could not start scan worker (error {0}); continuing with fewer workers", ar: "تعذر بدء عامل الفحص (الخطأ {0})؛ المتابعة بعدد أقل من العمال", ja: "スキャン ワーカーを開始できませんでした (エラー {0})。少ないワーカーで続行します", pt: "Não foi possível iniciar um worker de verificação (erro {0}); continuando com menos workers", zh: "无法启动扫描工作线程（错误 {0}）；将继续使用更少的工作线程", cs: "Nepodařilo se spustit pracovní vlákno skenování (chyba {0}); pokračuje se s menším počtem", es: "No se pudo iniciar un trabajador de análisis (error {0}); se continúa con menos trabajadores", de: "Scan-Worker konnte nicht gestartet werden (Fehler {0}); es geht mit weniger Workern weiter", fr: "Impossible de démarrer un worker d’analyse (erreur {0}) ; poursuite avec moins de workers", tr: "Tarama işçisi başlatılamadı (hata {0}); daha az işçiyle devam ediliyor", tw: "無法啟動掃描工作執行緒（錯誤 {0}）；將以較少執行緒繼續", ko: "스캔 작업 스레드를 시작할 수 없습니다(오류 {0}). 더 적은 작업 스레드로 계속합니다", uk: "не вдалося запустити потік сканування (код {0}); продовжуємо з меншою кількістю потоків", pl: "Nie można uruchomić wątku skanowania (błąd {0}); kontynuacja z mniejszą liczbą wątków", self.code),
-            IssueKind::DeviceQuery => tf!("не удалось определить характеристики носителя {0} (код {1}); используется число потоков по умолчанию", "Could not query the drive properties for {0} (error {1}); using the default worker count", ar: "تعذر الاستعلام عن خصائص محرك الأقراص {0} (الخطأ {1})؛ سيُستخدم عدد العمال الافتراضي", ja: "{0} のドライブ特性を取得できませんでした (エラー {1})。既定のワーカー数を使用します", pt: "Não foi possível consultar as propriedades da unidade {0} (erro {1}); usando a contagem de workers padrão", zh: "无法查询驱动器 {0} 的属性（错误 {1}）；将使用默认工作线程数", cs: "Nepodařilo se zjistit vlastnosti zařízení {0} (chyba {1}); použije se výchozí počet pracovních vláken", es: "No se pudieron consultar las propiedades de la unidad {0} (error {1}); se usará el número de trabajadores predeterminado", de: "Die Laufwerkseigenschaften für {0} konnten nicht abgefragt werden (Fehler {1}); es wird die Standard-Workeranzahl verwendet", fr: "Impossible d’interroger les propriétés du lecteur {0} (erreur {1}) ; le nombre de workers par défaut est utilisé", tr: "{0} sürücüsünün özellikleri sorgulanamadı (hata {1}); varsayılan işçi sayısı kullanılıyor", tw: "無法查詢磁碟機 {0} 的屬性（錯誤 {1}）；將使用預設工作執行緒數", ko: "{0} 드라이브 속성을 조회할 수 없습니다(오류 {1}). 기본 작업 스레드 수를 사용합니다", uk: "не вдалося визначити характеристики носія {0} (код {1}); використовується кількість потоків за замовчуванням", pl: "Nie można odczytać właściwości dysku {0} (błąd {1}); użyto domyślnej liczby wątków", self.path, self.code),
+            IssueKind::Open => trf!("common_lib.could_not_open_error_skipped", self.path, self.code),
+            IssueKind::List => trf!("common_lib.could_not_list_error_skipped", self.path, self.code),
+            IssueKind::PathTooLong => trf!("common_lib.path_too_long_to_scan_error", self.path, self.code),
+            IssueKind::InvalidEntry => trf!("common_lib.invalid_directory_entry_in_error_remaini", self.path, self.code),
+            IssueKind::WorkerStart => trf!("common_lib.could_not_start_scan_worker_error_contin", self.code),
+            IssueKind::DeviceQuery => trf!("common_lib.could_not_query_the_drive_properties_for", self.path, self.code),
         }
     }
 }
@@ -136,11 +136,15 @@ pub fn parse(b: &mut [u8]) -> Option<(u64, Rec)> {
 }
 
 pub fn merge(recs: &mut HashMap<u32, Rec>, id: u32, r: Rec) {
+    merge_record(recs, id, false, r);
+}
+
+fn merge_record(recs: &mut HashMap<u32, Rec>, id: u32, is_base: bool, r: Rec) {
     match recs.entry(id) {
         std::collections::hash_map::Entry::Vacant(v) => { v.insert(r); }
         std::collections::hash_map::Entry::Occupied(o) => {
             let e = o.into_mut();
-            if e.name.is_empty() { e.name = r.name; e.parent = r.parent; }
+            if (is_base && !r.name.is_empty()) || e.name.is_empty() { e.name = r.name; e.parent = r.parent; }
             e.dir |= r.dir;
             e.alloc = e.alloc.saturating_add(r.alloc);
             e.logical = e.logical.saturating_add(r.logical);
@@ -167,7 +171,7 @@ fn is_ntfs(drive: char) -> Option<bool> {
 fn scan_mft(drive: char) -> Result<HashMap<u32, Rec>, String> {
     let path: Vec<u16> = format!("\\\\.\\{drive}:").encode_utf16().chain([0]).collect();
     let h = unsafe { CreateFileW(path.as_ptr(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, ptr::null(), OPEN_EXISTING, 0, ptr::null_mut()) };
-    if h == INVALID_HANDLE_VALUE { return Err(tf!("не удалось открыть том {0}: (нужны права администратора), код {1}", "cannot open volume {0}: (run as administrator), error {1}", ar: "تعذر فتح وحدة التخزين {0}: (شغّل كمسؤول)، الخطأ {1}", ja: "ボリューム {0}: を開けません (管理者として実行してください)、エラー {1}", pt: "não foi possível abrir o volume {0}: (execute como administrador), erro {1}", zh: "无法打开卷 {0}:（请以管理员身份运行），错误 {1}", es: "no se puede abrir el volumen {0}: (ejecuta como administrador), error {1}", de: "Volume {0}: kann nicht geöffnet werden (als Administrator ausführen), Fehler {1}", tr: "{0} birimi açılamadı: (yönetici olarak aç), hata {1}", tw: "無法開啟磁碟區 {0}:（請以系統管理員身分執行），錯誤 {1}", uk: "не вдалося відкрити том {0}: (потрібні права адміністратора), код {1}", pl: "nie można otworzyć woluminu {0}: (uruchom jako administrator), błąd {1}", drive, unsafe { GetLastError() })); }
+    if h == INVALID_HANDLE_VALUE { return Err(trf!("common_lib.cannot_open_volume_run_as_administrator", drive, unsafe { GetLastError() })); }
     let h = Volume(h);
     let table = Table::open(h.0, drive)?;
     let mut recs = HashMap::with_capacity(table.records() / 2);
@@ -175,7 +179,9 @@ fn scan_mft(drive: char) -> Result<HashMap<u32, Rec>, String> {
     table.each(h.0, |idx, c| {
         seen += 1;
         magic += (&c[..4] == b"FILE") as u32;
-        if let Some((base, r)) = parse(c) { merge(&mut recs, if base == 0 { idx } else { base as u32 }, r); }
+        if let Some((base, r)) = parse(c) {
+            merge_record(&mut recs, if base == 0 { idx } else { base as u32 }, base == 0, r);
+        }
     })?;
     recs.retain(|_, r| !r.name.is_empty()); // no $FILE_NAME anywhere (e.g. attribute list in a record we never saw)
     eprintln!("mft: {seen} slots read, {magic} with FILE magic, {} named", recs.len());
@@ -290,6 +296,29 @@ mod tests {
         let used = (end + 8) as u32;
         rec[0x18..0x1C].copy_from_slice(&used.to_le_bytes());
         rec
+    }
+
+    #[test]
+    fn merge_record_lets_base_own_name_and_parent_regardless_of_order() {
+        use super::merge_record;
+        let mut recs = std::collections::HashMap::new();
+        // Extension record arrives first (e.g. lower LCN than its base record)
+        merge_record(&mut recs, 42, false, Rec { parent: 99, name: "ext_name".into(), dir: false, alloc: 4096, logical: 100 });
+        merge_record(&mut recs, 42, true, Rec { parent: 5, name: "base_name".into(), dir: true, alloc: 8192, logical: 200 });
+        let r = &recs[&42];
+        assert_eq!((r.name.as_str(), r.parent, r.dir, r.alloc, r.logical), ("base_name", 5, true, 12288, 300));
+
+        // Base record arrives first, extension arrives second
+        merge_record(&mut recs, 43, true, Rec { parent: 7, name: "owner".into(), dir: false, alloc: 1024, logical: 50 });
+        merge_record(&mut recs, 43, false, Rec { parent: 88, name: "later_ext".into(), dir: true, alloc: 2048, logical: 60 });
+        let r = &recs[&43];
+        assert_eq!((r.name.as_str(), r.parent, r.dir, r.alloc, r.logical), ("owner", 7, true, 3072, 110));
+
+        // Extension carries $FILE_NAME when the base record has no name
+        merge_record(&mut recs, 44, false, Rec { parent: 12, name: "from_ext".into(), dir: false, alloc: 512, logical: 10 });
+        merge_record(&mut recs, 44, true, Rec { parent: 0, name: String::new(), dir: true, alloc: 512, logical: 20 });
+        let r = &recs[&44];
+        assert_eq!((r.name.as_str(), r.parent, r.dir, r.alloc, r.logical), ("from_ext", 12, true, 1024, 30));
     }
 
     #[test]

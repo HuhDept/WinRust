@@ -7,6 +7,8 @@
 //! "style changed" message (`style::msg()`, which makes windows repaint and re-read it at once).
 use std::path::PathBuf;
 
+#[macro_use]
+pub mod locales;
 mod i18n;
 pub mod adaptive_brightness;
 #[cfg(feature = "audio")]
@@ -41,6 +43,8 @@ pub mod launch;
 pub mod live_wallpaper;
 pub mod mem;
 pub mod mft;
+pub(crate) mod mft_io;
+pub(crate) mod mft_plan;
 pub(crate) mod mft_walk;
 pub mod mft_read;
 pub mod mft_runs;
@@ -52,6 +56,8 @@ pub mod motion;
 pub mod msg;
 pub mod night_light;
 pub mod place;
+pub mod plural;
+pub mod photo_order;
 pub mod window_memory;
 pub mod policy;
 pub mod portal;
@@ -253,6 +259,14 @@ macro_rules! __lang {
     (uk) => { $crate::Lang::Uk };
     (ar) => { $crate::Lang::Ar };
     (pl) => { $crate::Lang::Pl };
+}
+
+/// `tr!("common.ok")`: compile-time checked lookup from `locales/*.toml` in the current language (ADR-0002).
+#[macro_export]
+macro_rules! tr {
+    ($key:literal) => {
+        $crate::locales::lookup($crate::lang!(), const { $crate::locales::key_or_panic($key) })
+    };
 }
 
 #[cfg(test)]

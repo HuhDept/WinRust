@@ -2,6 +2,7 @@
 //! (split out of main.rs; shares its items through `super::*`).
 
 use super::*;
+mod photo_order;
 
 /// Our own tools installed by the launcher (photoview): the exe in Program Files, None when not installed.
 pub(super) fn tool(name: &str) -> Option<PathBuf> {
@@ -15,6 +16,23 @@ pub(super) fn single_click() -> bool {
     let mut f: SHELLFLAGSTATE = unsafe { std::mem::zeroed() };
     unsafe { SHGetSettings(&mut f, SSF_DOUBLECLICKINWEBVIEW) };
     f._bitfield & 0x20 == 0 // fDoubleClickInWebView, the 6th flag
+}
+
+/// Keeps LVS_EX_ONECLICKACTIVATE in sync with Windows' single-click folder option on ShellState changes (#4859).
+pub(crate) unsafe fn sync_single_click(lp: LPARAM) {
+    if lp != 0 {
+        let p = lp as *const u16;
+        let mut n = 0usize;
+        while n < 32 && unsafe { *p.add(n) } != 0 { n += 1; }
+        if !String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(p, n) }).eq_ignore_ascii_case("ShellState") { return; }
+    }
+    let val = if single_click() { LVS_EX_ONECLICKACTIVATE as isize } else { 0 };
+    let lists = ST.with_borrow(|st| [st.main_list, st.glist]);
+    for list in lists {
+        if !list.is_null() && unsafe { IsWindow(list) } != 0 {
+            put(list, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_ONECLICKACTIVATE as usize, val);
+        }
+    }
 }
 
 pub(super) fn is_pic(p: &std::path::Path) -> bool {
@@ -228,7 +246,7 @@ pub(super) unsafe fn activate(h: HWND, p: PathBuf, is_dir: bool) {
     else if zip == Some(ZipOpen::Viewer) { load(h, p) } // a zip opens like a folder (on the desktop: in its own window, above, #738); "Extract here" is in its menu
     else if let Some(exe) = tool("photoview").filter(|_| is_pic(&p)) {
         winrust_common::files::add_to_recent(&p);
-        let _ = std::process::Command::new(exe).arg(&p).spawn();
+        photo_order::launch(&exe, &p);
     }
     else {
         if !is_dir && p.is_file() {

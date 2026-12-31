@@ -139,7 +139,7 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
             Action::ExplorerProperties => unsafe { PostMessageW(h, WM_NAV, 3, 0); },
             Action::ExplorerRename => if can_rename(&dir) { batch_rename::start(h); }
             Action::ExplorerDelete => if !paths.is_empty() && !in_zip() {
-                delete_in_background(h, &paths);
+                delete_key(h, &paths);
             }
             Action::ExplorerCopyPath => if !paths.is_empty() {
                 let _ = sh::clip_text(h, &path_text(&paths));
@@ -172,7 +172,7 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
         return true;
     }
     if mods == sc::MOD_SHIFT && vk == 0x2E && !paths.is_empty() && !in_zip() {
-        delete_permanently(h, &paths);
+        delete_permanently(h, &paths, true);
         return true;
     }
     if mods == 0 && vk == 0x5D && !desk() {

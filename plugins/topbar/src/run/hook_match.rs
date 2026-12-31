@@ -2,6 +2,24 @@
 
 use super::*;
 
+/// True when a `WH_KEYBOARD_LL` event was injected by `topbar` itself (`SendInput` / `keybd_event`).
+/// External injected keys (e.g. Sunshine / Apollo at same or lower IL, macros, Precision Touchpad) return `false` (#3816).
+pub(super) fn is_own_injected(flags: u32, extra_info: usize) -> bool {
+    flags & LLKHF_INJECTED != 0 && matches!(extra_info, SYNTH_TAG | PROBE_TAG)
+}
+
+/// True when a `WH_KEYBOARD_LL` event was injected by an external process (e.g. Sunshine / Apollo, same or lower IL).
+pub(super) fn is_external_injected(flags: u32, extra_info: usize) -> bool {
+    flags & LLKHF_INJECTED != 0 && !is_own_injected(flags, extra_info)
+}
+
+/// True when `kb_hook` should run its Win-key, Alt+Tab, and capture/record tracking pipeline:
+/// physical keys and external injected keys (Sunshine / Apollo), never `topbar`'s own synthetic input (#3816).
+/// Elevated launchers and other non-capture shortcuts remain gated to physical input in `hook.rs` / `hook_shortcuts.rs`.
+pub(super) fn should_handle_hook_event(flags: u32, extra_info: usize) -> bool {
+    !is_own_injected(flags, extra_info)
+}
+
 /// The modifiers Windows holds around the F22 it injects for a three-finger tap set to "Search": exactly Win+Ctrl+Shift.
 pub(super) fn touchpad_search_tap(mods: u32) -> bool {
     mods == sc::MOD_WIN | sc::MOD_CONTROL | sc::MOD_SHIFT
@@ -20,9 +38,8 @@ pub(super) fn match_touchpad_gesture(
     mods: u32,
     remote_fg: bool,
     explorer_up: bool,
-    own_probe: bool,
 ) -> Option<TouchpadGesture> {
-    if remote_fg || own_probe {
+    if remote_fg {
         return None;
     }
     if vk == VK_F22 as u32 && touchpad_search_tap(mods) {
@@ -170,9 +187,17 @@ pub(super) fn matches_win_q_fallback(table: &i18n::shortcuts::Table, cur: u32, v
         && !sc::ALL.iter().any(|&a| a.global() && table[a as usize].matches(sc::MOD_WIN, 0x51))
 }
 
-/// The app button (`WIN_NUM`'s wParam) that Win and a digit alone stand for; None leaves the key to other programs.
-pub(super) fn win_digit(mods: u32, vk: u32, disabled: bool) -> Option<usize> {
-    (!disabled && mods == sc::MOD_WIN && (0x31..=0x39).contains(&vk)).then(|| vk as usize - 0x31)
+/// The app button and whether to launch a new instance. Zero is the tenth button, as in Windows.
+pub(super) fn win_digit(mods: u32, vk: u32, disabled: bool, table: impl FnOnce() -> sc::Table) -> Option<(usize, bool)> {
+    if disabled || (mods != sc::MOD_WIN && mods != (sc::MOD_WIN | sc::MOD_SHIFT)) { return None; }
+    let n = match vk { 0x31..=0x39 => vk as usize - 0x31, 0x30 => 9, _ => return None };
+    let new_instance = mods & sc::MOD_SHIFT != 0;
+    // The new bindings must not steal a chord the user already configured for another global action.
+    if new_instance || n == 9 {
+        let table = table();
+        if sc::ALL.iter().any(|&a| a.global() && table[a as usize].matches(mods, vk)) { return None; }
+    }
+    Some((n, new_instance))
 }
 
 /// The volume step (`VOLKEY`'s wParam) of a key the bar takes for itself without Explorer; None leaves the key to other programs.

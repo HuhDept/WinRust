@@ -120,7 +120,7 @@ pub(super) fn tray_icon_bounds(client: RECT, side: &Side, slot: usize, size: i32
 pub(crate) unsafe fn tray_icon_rects(index: usize) -> Vec<(HWND, RECT)> {
     bars().into_iter().filter_map(|(window, _)| {
         if IsWindowVisible(window) == 0 { return None; }
-        if use_dock(window) { return dock::tray_rect(window, index).map(|r| (window, r)); }
+        if floats(window) { return dock::tray_rect(window, index).map(|r| (window, r)); }
         at_monitor(window, || {
             let (side, shown) = right(window); // a hidden tray shows no icon: no rectangle to light up or click
             let slot = shown.iter().position(|&i| i == index)?;
@@ -270,7 +270,7 @@ pub(super) fn classify(side: &Side, width: i32, x: i32, slots: &[(i32, i32)], li
 pub(super) unsafe fn hit(w: HWND, x: i32, y: i32) -> i32 {
     let is_v = edge_of(w).is_vert();
     let pos = if is_v { y } else { x };
-    if use_dock(w) {
+    if floats(w) {
         return dock::hit(w, pos);
     }
     let mut r: RECT = zeroed();

@@ -64,7 +64,7 @@ impl Data {
         for p in &self.procs {
             groups.entry(group_key(&p.name)).or_default().push(p);
         }
-        let disp = |g: &[&Proc]| if g.len() > 1 { tf!("{} ({} шт.)", "{} ({} pcs)", ar: "{} ({} قطعة)", ja: "{} ({} 個)", pt: "{} ({} un.)", zh: "{}（{} 个）", es: "{} ({} uds.)", de: "{} ({}×)", fr: "{} ({})", tr: "{} ({} adet)", tw: "{}（{} 個）", uk: "{} ({} шт.)", pl: "{} ({} szt.)", g[0].name, g.len()) } else { g[0].name.clone() };
+        let disp = |g: &[&Proc]| if g.len() > 1 { trf!("rtaskmgr.pcs", g[0].name, g.len()) } else { g[0].name.clone() };
         let avg = |g: &Vec<&Proc>| g.iter().map(|p| p.avg).sum::<f32>();
         let mut gs: Vec<&Vec<&Proc>> = groups.values().collect();
         gs.sort_by(|a, b| avg(b).total_cmp(&avg(a)));
@@ -75,7 +75,7 @@ impl Data {
                 if g[0].name.eq_ignore_ascii_case("svchost.exe") {
                     let top = g.iter().max_by(|x, y| x.avg.total_cmp(&y.avg)).unwrap();
                     if let Some(s) = self.svc_pids.get(&top.pid) {
-                        t += &tf!(" Самый занятый svchost (PID {}) держит службы: {}.", " The busiest svchost (PID {}) hosts services: {}.", ar: " يستضيف svchost الأكثر انشغالًا (PID {}) الخدمات: {}.", ja: " 最も負荷の高い svchost (PID {}) のサービス: {}。", pt: " O svchost mais ocupado (PID {}) hospeda os serviços: {}.", zh: " 最繁忙的 svchost（PID {}）承载了这些服务：{}。", es: " El svchost más ocupado (PID {}) aloja los servicios: {}.", de: " Der aktivste svchost (PID {}) hostet die Dienste: {}.", fr: " Le svchost le plus actif (PID {}) héberge les services : {}.", tr: " En yoğun svchost (PID {}) şu hizmetleri barındırıyor: {}.", tw: " 最忙碌的 svchost（PID {}）承載的服務：{}。", uk: " Найбільш завантажений svchost (PID {}) утримує служби: {}.", pl: " Najbardziej obciążony svchost (PID {}) obsługuje usługi: {}.", top.pid, s.iter().take(5).cloned().collect::<Vec<_>>().join(", "));
+                        t += &trf!("rtaskmgr.the_busiest_svchost_pid_hosts_services", top.pid, s.iter().take(5).cloned().collect::<Vec<_>>().join(", "));
                     }
                 }
                 out.push(t);
@@ -101,14 +101,14 @@ impl Data {
         }
         let high: Vec<String> = gs.iter().filter(|g| g.iter().any(|p| p.reasons.iter().any(|r| r.sev == 3))).map(|g| disp(g)).take(5).collect();
         if !high.is_empty() {
-            out.push(tf!("Подозрительные процессы (высокая степень): {}. Наведите курсор на метку в колонке «Подозрительное» — там причина.", "Suspicious processes (high severity): {}. Hover the label in the 'Suspicious' column to see the reason.", ar: "عمليات مشبوهة (خطورة عالية): {}. مرّر المؤشر فوق التسمية في عمود «مشبوه» لمعرفة السبب.", ja: "不審なプロセス (重要度: 高): {}。「不審」列のラベルにカーソルを合わせると理由が表示されます。", pt: "Processos suspeitos (gravidade alta): {}. Passe o mouse sobre o rótulo na coluna 'Suspeito' para ver o motivo.", zh: "可疑进程（高严重性）：{}。将鼠标悬停在「可疑」列的标记上可查看原因。", es: "Procesos sospechosos (gravedad alta): {}. Pasa el puntero por la etiqueta de la columna «Sospechoso» para ver el motivo.", de: "Verdächtige Prozesse (hoher Schweregrad): {}. Zeigen Sie in der Spalte „Verdächtig“ auf die Markierung, um den Grund zu sehen.", fr: "Processus suspects (gravité élevée) : {}. Survolez l’étiquette dans la colonne « Suspect » pour voir la raison.", tr: "Şüpheli işlemler (yüksek önem): {}. Nedeni görmek için 'Şüpheli' sütunundaki etiketin üzerine gel.", tw: "可疑處理程序（高風險）：{}。將滑鼠游標停在「可疑」欄的標籤上可檢視原因。", uk: "Підозрілі процеси (високий ступінь): {}. Наведіть курсор на мітку в колонці «Підозріле» — там причина.", pl: "Podejrzane procesy (wysoki poziom): {}. Najedź na etykietę w kolumnie „Podejrzane”, aby zobaczyć powód.", high.join(", ")));
+            out.push(trf!("rtaskmgr.suspicious_processes_high_severity_hover", high.join(", ")));
         }
         if self.cpu_total > 90.0 {
-            out.push(t!("ЦП почти полностью занят — отсортируйте процессы по ЦП, чтобы увидеть виновника.", "CPU is almost fully used - sort processes by CPU to see the culprit.", ar: "CPU مستخدم بالكامل تقريبًا - رتّب العمليات حسب CPU لمعرفة المتسبب.", ja: "CPU がほぼ使い切られています。CPU で並べ替えて原因を確認してください。", pt: "A CPU está quase toda em uso - ordene os processos por CPU para ver o culpado.", zh: "CPU 几乎满载——按 CPU 排序进程，找出占用最多的那个。", es: "La CPU está casi al máximo: ordena los procesos por CPU para ver al culpable.", de: "Die CPU ist fast vollständig ausgelastet - sortieren Sie die Prozesse nach CPU, um den Verursacher zu sehen.", fr: "Le processeur est presque entièrement utilisé : triez les processus par processeur pour trouver le responsable.", tr: "CPU neredeyse tamamen dolu; suçluyu bulmak için işlemleri CPU'ya göre sırala.", tw: "CPU 幾乎滿載——請依 CPU 排序處理程序以找出元兇。", uk: "ЦП майже повністю зайнятий — відсортуйте процеси за ЦП, щоб побачити винуватця.", pl: "Procesor jest prawie całkowicie obciążony – posortuj procesy według CPU, aby znaleźć winowajcę.").into());
+            out.push(tr!("rtaskmgr.cpu_is_almost_fully_used_sort_processes").into());
         }
         for (pid, title) in &self.hung {
             let name = self.procs.iter().find(|p| p.pid == *pid).map_or_else(|| format!("PID {pid}"), |p| p.name.clone());
-            out.push(tf!("Не отвечает: «{title}» ({name}). Окно зависло: подождите или снимите задачу на странице «Процессы».", "Not responding: '{title}' ({name}). The window hangs: wait or end the task on the 'Processes' page.", ar: "لا يستجيب: «{title}» ({name}). النافذة معلّقة: انتظر أو أنهِ المهمة في صفحة «العمليات».", ja: "応答なし: '{title}' ({name})。ウィンドウがハングしています。待つか、「プロセス」ページでタスクを終了してください。", pt: "Sem resposta: '{title}' ({name}). A janela travou: aguarde ou finalize a tarefa na página 'Processos'.", zh: "无响应：「{title}」（{name}）。窗口已挂起：请等待，或在「进程」页面结束该任务。", es: "No responde: «{title}» ({name}). La ventana está colgada: espera o finaliza la tarea en la página «Procesos».", de: "Reagiert nicht: „{title}“ ({name}). Das Fenster hängt: Warten Sie oder beenden Sie den Task auf der Seite „Prozesse“.", fr: "Ne répond pas : « {title} » ({name}). La fenêtre est bloquée : patientez ou terminez la tâche dans la page « Processus ».", tr: "Yanıt vermiyor: '{title}' ({name}). Pencere takıldı; bekle veya 'İşlemler' sayfasından görevi sonlandır.", tw: "沒有回應：「{title}」（{name}）。視窗已當掉：請稍候，或在「處理程序」頁面結束該工作。", uk: "Не відповідає: «{title}» ({name}). Вікно зависло: зачекайте або зніміть завдання на сторінці «Процеси».", pl: "Nie odpowiada: „{title}” ({name}). Okno się zawiesiło: poczekaj lub zakończ zadanie na stronie „Procesy”."));
+            out.push(trf!("rtaskmgr.not_responding_the_window_hangs_wait_or", name = name, title = title));
         }
         let drv = self.dpc_pct + self.intr_pct;
         if drv >= 5.0 {
@@ -117,12 +117,18 @@ impl Data {
         if self.sample.disk_ms > 50.0 && self.sample.disk_active > 50.0 {
             out.push(tf!("Диск отвечает медленно: {:.0} мс на запрос при загрузке {:.0}% (у SSD норма — единицы мс). Если это HDD, программы и игры с него будут грузиться долго; если SSD — проверьте его здоровье и свободное место.", "The disk responds slowly: {:.0} ms per request at {:.0}% busy (an SSD normally takes a few ms). On an HDD apps and games load slowly; on an SSD check its health and free space.", ar: "يستجيب القرص ببطء: {:.0} ms لكل طلب عند انشغال {:.0}% (يستغرق SSD عادةً بضع ms). على HDD تُحمّل التطبيقات والألعاب ببطء؛ وعلى SSD تحقق من صحته ومساحته الحرة.", ja: "ディスクの応答が遅い: 使用率 {1:.0}% で 1 要求あたり {0:.0} ms (SSD は通常数 ms)。HDD ではアプリやゲームの読み込みが遅くなります。SSD では健康状態と空き容量を確認してください。", pt: "O disco responde devagar: {:.0} ms por solicitação com {:.0}% de uso (um SSD normalmente leva poucos ms). Em um HDD, apps e jogos carregam devagar; em um SSD, verifique a saúde e o espaço livre.", zh: "磁盘响应缓慢：忙碌 {1:.0}% 时每次请求 {0:.0} ms（SSD 通常只需几毫秒）。在 HDD 上应用和游戏加载会变慢；在 SSD 上请检查其健康状态和可用空间。", es: "El disco responde lento: {:.0} ms por solicitud con un {:.0}% de ocupación (un SSD suele tardar unos pocos ms). En un HDD las apps y los juegos cargan lento; en un SSD revisa su estado y el espacio libre.", de: "Der Datenträger reagiert langsam: {:.0} ms pro Anforderung bei {:.0} % Auslastung (eine SSD braucht normalerweise wenige ms). Auf einer HDD laden Apps und Spiele langsam; bei einer SSD prüfen Sie deren Zustand und freien Speicher.", fr: "Le disque répond lentement : { :.0} ms par requête avec { :.0} % d’activité (un SSD met normalement quelques ms). Sur un HDD, les applications et les jeux se chargent lentement ; sur un SSD, vérifiez son état et l’espace libre.", tr: "Disk her isteğe {:.0} ms'de yanıt veriyor ve %{:.0} meşgul (SSD normalde birkaç ms sürer). HDD'de uygulamalar/oyunlar yavaş açılır; SSD'de sağlık ve boş alanı kontrol et.", tw: "磁碟回應緩慢，平均回應時間為 {:.0} ms，忙碌度為 {:.0}%（SSD 正常僅需數毫秒）。若為 HDD，應用程式與遊戲載入會較慢；若為 SSD，請檢查其健康狀況與可用空間。", uk: "Диск відповідає повільно: {:.0} мс на запит за навантаження {:.0}% (для SSD норма — кілька мс). Якщо це HDD, програми й ігри з нього завантажуватимуться довго; якщо SSD — перевірте його стан і вільне місце.", pl: "Dysk odpowiada powoli: {:.0} ms na żądanie przy obciążeniu {:.0}% (SSD zwykle potrzebuje kilku ms). Na HDD aplikacje i gry wczytują się powoli; w przypadku SSD sprawdź jego kondycję i wolne miejsce.", self.sample.disk_ms, self.sample.disk_active));
         }
+        if let Some(dk) = paging_thrash_disk(&self.sample.disks, self.sample.mem_pages_per_sec, self.mem_pct, |dk| {
+            crate::hw::has_page_file(&dk.letters)
+                || self.pools.iter().any(|p| p.members.contains(&dk.number) && crate::hw::has_page_file(&p.letters))
+        }) {
+            out.push(tf!("Подкачка ОЗУ↔диск (Диск {}): {:.0} стр./с при отклике {:.1} мс. Нехватка памяти перегружает диск — закройте лишние приложения.", "RAM↔Disk paging thrash (Disk {}): {:.0} pages/s at {:.1} ms latency. Memory pressure is saturating the disk - close memory-heavy apps.", ar: "ضغط التبديل بين الذاكرة والقرص (القرص {}): {:.0} صفحة/ث عند زمن استجابة {:.1} ms. نقص الذاكرة يرهق القرص — أغلق التطبيقات الزائدة.", ja: "RAM↔ディスクのページング過負荷 (ディスク {0}): 応答 {2:.1} ms で {1:.0} ページ/秒。メモリ不足がディスクを圧迫しています。不要なアプリを閉じてください。", pt: "Paginação intensa RAM↔disco (Disco {}): {:.0} pág./s com latência de {:.1} ms. Falta de memória está saturando o disco — feche apps pesados.", zh: "内存↔磁盘分页抖动（磁盘 {}）：{:.0} 页/秒，延迟 {:.1} ms。内存不足正在拖慢磁盘，请关闭多余程序。", cs: "Silné stránkování RAM↔disk (Disk {}): {:.0} str./s při odezvě {:.1} ms. Nedostatek paměti přetěžuje disk — zavřete náročné aplikace.", es: "Paginación intensa RAM↔disco (Disco {}): {:.0} pág./s con latencia de {:.1} ms. La falta de memoria satura el disco: cierra aplicaciones pesadas.", de: "RAM↔Datenträger-Auslagerung (Datenträger {}): {:.0} Seiten/s bei {:.1} ms Latenz. Speichermangel überlastet das Laufwerk – schließen Sie große Apps.", fr: "Pagination RAM↔disque intensive (Disque {}) : {:.0} pages/s à {:.1} ms de latence. Le manque de mémoire sature le disque — fermez les applications lourdes.", tr: "RAM↔disk sayfalama yoğunluğu (Disk {}): {:.0} sayfa/sn, {:.1} ms gecikme. Bellek yetersizliği diski dolduruyor — ağır uygulamaları kapatın.", tw: "記憶體↔磁碟分頁抖動（磁碟 {}）：{:.0} 頁/秒，延遲 {:.1} ms。記憶體不足正使磁碟飽和，請關閉佔用大量記憶體的程式。", ko: "RAM↔디스크 페이징 과부하 (디스크 {0}): 응답 {2:.1} ms에서 {1:.0} 페이지/초. 메모리 부족이 디스크를 포화시키고 있습니다. 불필요한 앱을 닫으세요.", uk: "Інтенсивна підкачка ОЗП↔диск (Диск {}): {:.0} стор./с при відгуку {:.1} мс. Брак пам'яті перевантажує диск — закрийте зайві програми.", pl: "Intensywne stronicowanie RAM↔dysk (Dysk {}): {:.0} str./s przy opóźnieniu {:.1} ms. Brak pamięci przeciąża dysk — zamknij zbędne aplikacje.", dk.number, self.sample.mem_pages_per_sec, dk.ms));
+        }
         let total = self.mem_total;
         if total > 0 && self.sample.mem_free < total / 20 && self.sample.mem_standby > 1 << 30 {
-            out.push(tf!("Свободной памяти почти нет ({}), а кэш (standby) занимает {}. В играх это даёт рывки: включите «Очистить кэш памяти» на странице «Ускорение».", "Almost no free memory ({}) while the standby cache holds {}. In games this shows as stutter: use 'Clear memory cache' on the 'Speed' page.", ar: "لا توجد ذاكرة حرة تقريبًا ({}) بينما تحتوي ذاكرة الاستعداد المؤقتة على {}. يظهر هذا في الألعاب على شكل تقطيع: استخدم «مسح ذاكرة التخزين المؤقت» في صفحة «السرعة».", ja: "空きメモリがほとんどありません ({})。スタンバイ キャッシュが {} を占めています。ゲームではカクつきとして現れます。「速度」ページの「メモリ キャッシュをクリア」を使ってください。", pt: "Quase sem memória livre ({}) enquanto o cache em espera ocupa {}. Em jogos isso aparece como engasgos: use 'Limpar o cache de memória' na página 'Velocidade'.", zh: "几乎没有可用内存（{}），而备用缓存占用了 {}。游戏中表现为卡顿：请到「速度」页面使用「清理内存缓存」。", es: "Casi no queda memoria libre ({}) mientras la caché en espera ocupa {}. En los juegos se nota en forma de tirones: usa «Vaciar la caché de memoria» en la página «Velocidad».", de: "Fast kein freier Speicher ({}), während der Standby-Cache {} belegt. In Spielen zeigt sich das als Ruckeln: Verwenden Sie „Arbeitsspeicher-Cache leeren“ auf der Seite „Beschleunigung“.", fr: "La mémoire libre est presque épuisée ({}) alors que le cache en attente contient {}. Dans les jeux, cela provoque des saccades : utilisez « Vider le cache mémoire » dans la page « Vitesse ».", tr: "Boş bellek neredeyse yok ({}), standby önbelleği ise {}. Oyunlarda takılma yapabilir: 'Hız' sayfasındaki 'Bellek önbelleğini temizle' seçeneğini kullan.", tw: "可用記憶體所剩無幾（{}），而待命快取佔用了 {}。這在遊戲中會表現為卡頓：請至「速度」頁面使用「清除記憶體快取」。", uk: "Вільної пам'яті майже немає ({}), а кеш (standby) займає {}. В іграх це спричиняє ривки: увімкніть «Очистити кеш пам'яті» на сторінці «Прискорення».", pl: "Prawie nie ma wolnej pamięci ({}), a pamięć podręczna rezerwowa zajmuje {}. W grach objawia się to przycięciami: użyj „Wyczyść pamięć podręczną RAM” na stronie „Przyspieszenie”.", crate::ui::fmt_mem(self.sample.mem_free), crate::ui::fmt_mem(self.sample.mem_standby)));
+            out.push(trf!("rtaskmgr.almost_no_free_memory_while_the_standby", crate::ui::fmt_mem(self.sample.mem_free), crate::ui::fmt_mem(self.sample.mem_standby)));
         }
         if out.is_empty() {
-            out.push(t!("Всё в порядке: ни один процесс не потребляет заметно больше обычного.", "All good: no process uses noticeably more than usual.", ar: "كل شيء على ما يرام: لا تستخدم أي عملية أكثر من المعتاد بشكل ملحوظ.", ja: "問題なし: 通常より大幅に多く使用しているプロセスはありません。", pt: "Tudo certo: nenhum processo usa visivelmente mais que o normal.", zh: "一切正常：没有进程的占用明显高于平时。", es: "Todo bien: ningún proceso usa bastante más de lo normal.", de: "Alles in Ordnung: Kein Prozess verbraucht spürbar mehr als üblich.", fr: "Tout va bien : aucun processus n’utilise sensiblement plus de ressources que d’habitude.", tr: "Her şey yolunda: hiçbir işlem normalden belirgin biçimde fazla kaynak kullanmıyor.", tw: "一切正常：沒有任何處理程序的資源佔用明顯高於平時。", uk: "Усе гаразд: жоден процес не споживає помітно більше звичайного.", pl: "Wszystko w porządku: żaden proces nie zużywa zauważalnie więcej niż zwykle.").into());
+            out.push(tr!("rtaskmgr.all_good_no_process_uses_noticeably_more").into());
         }
         if self.cpu_has_prev && drv < 5.0 {
             out.push(tf!("Драйверы в норме: DPC {:.1}%, прерывания {:.1}% времени ЦП.", "Drivers are fine: DPC {:.1}%, interrupts {:.1}% of CPU time.", ar: "برامج التشغيل سليمة: DPC {:.1}%، والمقاطعات {:.1}% من وقت CPU.", ja: "ドライバーは正常: DPC {:.1}%、割り込み {:.1}% (CPU 時間に対して)。", pt: "Drivers em ordem: DPC {:.1}%, interrupções {:.1}% do tempo da CPU.", zh: "驱动程序正常：DPC 占 {:.1}%，中断占 CPU 时间的 {:.1}%。", es: "Los controladores están bien: DPC {:.1}%, interrupciones {:.1}% del tiempo de CPU.", de: "Treiber sind in Ordnung: DPC {:.1} %, Interrupts {:.1} % der CPU-Zeit.", fr: "Les pilotes fonctionnent normalement : DPC { :.1} %, interruptions { :.1} % du temps processeur.", tr: "Sürücüler iyi durumda: DPC %{:.1}, kesmeler CPU süresinin %{:.1} kadarı.", tw: "驅動程式正常：DPC 佔 {:.1}%，中斷佔 CPU 時間的 {:.1}%。", uk: "Драйвери в нормі: DPC {:.1}%, переривання {:.1}% часу ЦП.", pl: "Sterowniki w porządku: DPC {:.1}%, przerwania {:.1}% czasu procesora.", self.dpc_pct, self.intr_pct));
@@ -134,18 +140,31 @@ impl Data {
     }
 }
 
+/// Picks the first disk experiencing RAM↔disk paging thrash, gated on disks that actually host a pagefile.
+pub(crate) fn paging_thrash_disk(
+    disks: &[crate::perf::DiskSample],
+    pages_per_sec: f64,
+    mem_pct: f32,
+    mut has_pagefile: impl FnMut(&crate::perf::DiskSample) -> bool,
+) -> Option<&crate::perf::DiskSample> {
+    disks.iter().find(|dk| {
+        crate::perf::classify_saturation(dk.active, dk.ms, dk.queue_len, pages_per_sec, mem_pct, has_pagefile(dk))
+            == crate::perf::DiskSaturation::PagingThrash
+    })
+}
+
 /// Последние загрузки Windows и что их замедлило (журнал Diagnostics-Performance).
 pub fn boot_hint(log: &crate::startup::BootLog) -> Option<String> {
     let s = |ms: u32| crate::model::dec(ms as f64 / 1000.0, 0);
     let first = log.boots.first()?;
     let times: Vec<String> = log.boots.iter().take(5).map(|b| s(b.1)).collect();
-    let mut t = tf!("Загрузка Windows: последняя {} с ({}), до рабочего стола {} с. Предыдущие: {} с.", "Windows boot: last {} s ({}), {} s to the desktop. Before that: {} s.", ar: "إقلاع Windows: الأخير {} ث ({})، {} ث إلى سطح المكتب. قبله: {} ث.", ja: "Windows の起動: 前回 {} 秒 ({})、デスクトップまで {} 秒。その前: {} 秒。", pt: "Inicialização do Windows: última {} s ({}), {} s até a área de trabalho. Antes disso: {} s.", zh: "Windows 启动：上次 {} 秒（{}），到桌面 {} 秒。此前为 {} 秒。", es: "Arranque de Windows: el último {} s ({}), {} s hasta el escritorio. El anterior: {} s.", de: "Windows-Start: zuletzt {} s ({}), {} s bis zum Desktop. Davor: {} s.", fr: "Démarrage de Windows : {} s au dernier démarrage ({}), {} s jusqu’au Bureau. Auparavant : {} s.", tr: "Windows açılışı: son {} sn ({}), masaüstüne ulaşma {} sn. Öncesi: {} sn.", tw: "Windows 開機：上次耗時 {} 秒（{}），{} 秒進入桌面。再前一次為 {} 秒。", uk: "Завантаження Windows: останнє {} с ({}), до робочого столу {} с. Попередні: {} с.", pl: "Uruchamianie Windows: ostatnio {} s ({}), {} s do pulpitu. Poprzednio: {} s.", s(first.1), first.0, s(first.2), times[1..].join(", "));
+    let mut t = trf!("rtaskmgr.windows_boot_last_s_s_to_the_desktop_bef", s(first.1), first.0, s(first.2), times[1..].join(", "));
     if times.len() == 1 {
-        t = tf!("Загрузка Windows: {} с ({}), до рабочего стола {} с.", "Windows boot: {} s ({}), {} s to the desktop.", ar: "إقلاع Windows: {} ث ({})، {} ث إلى سطح المكتب.", ja: "Windows の起動: {} 秒 ({})、デスクトップまで {} 秒。", pt: "Inicialização do Windows: {} s ({}), {} s até a área de trabalho.", zh: "Windows 启动：{} 秒（{}），到桌面 {} 秒。", es: "Arranque de Windows: {} s ({}), {} s hasta el escritorio.", de: "Windows-Start: {} s ({}), {} s bis zum Desktop.", fr: "Démarrage de Windows : {} s ({}), {} s jusqu’au Bureau.", tr: "Windows açılışı: {} sn ({}), masaüstüne ulaşma {} sn.", tw: "Windows 開機：{} 秒（{}），{} 秒進入桌面。", uk: "Завантаження Windows: {} с ({}), до робочого столу {} с.", pl: "Uruchamianie Windows: {} s ({}), {} s do pulpitu.", s(first.1), first.0, s(first.2));
+        t = trf!("rtaskmgr.windows_boot_s_s_to_the_desktop", s(first.1), first.0, s(first.2));
     }
-    let slow: Vec<String> = log.slow.iter().take(5).map(|x| tf!("{} (+{} с)", "{} (+{} s)", ar: "{} (+{} ث)", ja: "{} (+{} 秒)", zh: "{} (+{} 秒)", tw: "{} (+{} 秒)", de: "{} (+{} s)", pl: "{} (+{} s)", if x.1.is_empty() { &x.0 } else { &x.1 }, crate::model::dec(x.2 as f64 / 1000.0, 1))).collect();
+    let slow: Vec<String> = log.slow.iter().take(5).map(|x| trf!("rtaskmgr.s", if x.1.is_empty() { &x.0 } else { &x.1 }, crate::model::dec(x.2 as f64 / 1000.0, 1))).collect();
     if !slow.is_empty() {
-        t += &tf!(" Больше всего замедляли: {}. Отключить можно на странице «Автозагрузка» (колонка «Замедляет загрузку»).", " The worst slowdowns: {}. Disable them on the 'Startup' page ('Slows boot by' column).", ar: " أشد حالات البطء: {}. عطّلها في صفحة «بدء التشغيل» (عمود «يبطئ الإقلاع بمقدار»).", ja: " 特に遅くしているもの: {}。「スタートアップ」ページ (「起動を遅らせる時間」列) で無効にできます。", pt: " Maiores atrasos: {}. Desative-os na página 'Inicialização' (coluna 'Atrasa a inicialização em').", zh: " 拖慢最多的项目：{}。可在「启动项」页面（「拖慢启动」列）禁用。", es: " Lo que más lo ralentiza: {}. Deshabilítalos en la página «Inicio» (columna «Retrasa el arranque»).", de: " Die größten Bremsen: {}. Deaktivieren Sie sie auf der Seite „Autostart“ (Spalte „Verlangsamt den Start um“).", fr: " Les ralentissements les plus importants : {}. Désactivez-les dans la page « Démarrage » (colonne « Ralentit le démarrage de »).", tr: " En büyük gecikmeler: {}. 'Başlangıç' sayfasındaki 'Açılışı geciktirme' sütunundan devre dışı bırak.", tw: " 拖慢最多者：{}。可至「開機啟動」頁面（「拖慢開機」欄）將其停用。", uk: " Найбільше сповільнювали: {}. Вимкнути можна на сторінці «Автозавантаження» (стовпець «Сповільнює запуск»).", pl: " Najbardziej spowalniają: {}. Wyłącz je na stronie „Autostart” (kolumna „Spowalnia start o”).", slow.join(", "));
+        t += &trf!("rtaskmgr.the_worst_slowdowns_disable_them_on_the", slow.join(", "));
     }
     Some(t)
 }
@@ -178,6 +197,41 @@ mod boot_tests {
         let hs = d.hints();
         assert!(hs.iter().any(|h| h.contains("Драйверы заняли")));
         assert!(!hs.iter().any(|h| h.contains("Драйверы в норме")));
+    }
+
+    #[test]
+    fn data_hints_reports_paging_thrash_under_memory_pressure() {
+        let Some(pf_letter) = ["C:", "D:", "E:", "F:"].into_iter().find(|l| crate::hw::has_page_file(l)) else {
+            return;
+        };
+        let mut d = crate::data::Data::new(crate::store::Settings::default());
+        d.sample.mem_pages_per_sec = 40.0;
+        d.sample.disks = vec![crate::perf::DiskSample {
+            number: 0,
+            letters: pf_letter.into(),
+            active: 65.0,
+            rd: 0.0,
+            wr: 0.0,
+            ms: 28.0,
+            queue_len: 1.5,
+            split_io: 0.0,
+        }];
+        d.mem_pct = 55.0;
+        assert!(!d.hints().iter().any(|h| h.contains("Подкачка ОЗУ↔диск")));
+        d.mem_pct = 86.0;
+        assert!(d.hints().iter().any(|h| h.contains("Подкачка ОЗУ↔диск (Диск 0)")));
+    }
+
+    #[test]
+    fn paging_thrash_disk_skips_non_pagefile_drives_and_respects_mem_gate() {
+        let game_hdd = crate::perf::DiskSample { number: 0, letters: "D:".into(), active: 95.0, ms: 40.0, queue_len: 3.0, ..Default::default() };
+        let sys_hdd = crate::perf::DiskSample { number: 1, letters: "C:".into(), active: 85.0, ms: 30.0, queue_len: 2.0, ..Default::default() };
+        let disks = [game_hdd, sys_hdd];
+        // Even though Disk 0 (D:) comes first and is busy, only Disk 1 (C:) hosts the pagefile -> picks Disk 1.
+        let picked = super::paging_thrash_disk(&disks, 25.0, 90.0, |dk| dk.letters.contains("C:"));
+        assert_eq!(picked.map(|d| d.number), Some(1));
+        // Below 80% memory usage, no disk is attributed to paging thrash.
+        assert!(super::paging_thrash_disk(&disks, 25.0, 75.0, |dk| dk.letters.contains("C:")).is_none());
     }
 }
 

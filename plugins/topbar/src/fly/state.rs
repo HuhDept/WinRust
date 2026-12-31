@@ -65,7 +65,6 @@ thread_local! {
     pub(super) static BT_ON: Cell<Option<bool>> = const { Cell::new(None) };
     pub(super) static BT_READY: Cell<bool> = const { Cell::new(false) };
     pub(super) static BT_BUSY: RefCell<Option<(String, bool, u64)>> = const { RefCell::new(None) };
-    pub(super) static BT_SCAN_SPIN: Cell<u64> = const { Cell::new(0) };
     pub(super) static BT_READ: RefCell<ReadSlot<BtSnapshot>> = const { RefCell::new(ReadSlot::new()) };
 }
 

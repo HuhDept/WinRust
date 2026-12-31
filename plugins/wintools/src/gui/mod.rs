@@ -257,9 +257,11 @@ pub fn popup(h: HWND, ids: &[usize], pt: POINT) -> usize {
 
 mod controls;
 mod dialogs;
+mod search;
 
 pub use controls::*;
 pub use dialogs::*;
+pub use search::*;
 
 pub const MAIN: u32 = WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN;
 

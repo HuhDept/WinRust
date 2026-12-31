@@ -169,8 +169,8 @@ mod tests {
         let pc = if english { "This PC" } else { "Этот компьютер" };
         let control = if english { "Control Panel" } else { "Панель управления" };
         let network = if english { "Network" } else { "Сеть" };
-        assert_eq!(shown_name(THIS_PC_NS, true), pc);
-        assert_eq!(shown_name(CONTROL_PANEL, true), control);
-        assert_eq!(shown_name(NETWORK, true), network);
+        assert_eq!(shown_name(THIS_PC_NS, true, false), pc);
+        assert_eq!(shown_name(CONTROL_PANEL, true, false), control);
+        assert_eq!(shown_name(NETWORK, true, false), network);
     }
 }

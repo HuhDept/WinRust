@@ -97,9 +97,7 @@ pub(crate) unsafe fn goto(hwnd: HWND, i: usize) {
                 topbar_opts::go_cards();
             }
         });
-        if i != BT_PAGE {
-            bt::fold();
-        }
+        if bt::picker_open() { bt::fold(); }
         fill(i);
         // Reads below can pump messages: the first paint of the page must already know that it is new.
         fx::FX.with_borrow_mut(|f| f.enter());
@@ -136,11 +134,15 @@ pub(crate) unsafe fn start_drag(hwnd: HWND, dial: Dial, l: i32, r: i32, x: i32) 
     unsafe { SetCapture(hwnd) };
 }
 
-/// Closes a Security or Topbar sub-page back to its card grid.
+/// Returns to the parent page without leaving Settings.
 pub(crate) unsafe fn close_subview(hwnd: HWND) -> bool {
     let closed = APP.with_borrow(|a| {
         if a.home {
             return false;
+        }
+        if a.page == BT_PAGE && bt::picker_open() {
+            bt::fold();
+            return true;
         }
         if a.page == SECURITY_PAGE && !security::is_home() {
             security::close_view();
@@ -162,7 +164,7 @@ pub(crate) unsafe fn close_subview(hwnd: HWND) -> bool {
     closed
 }
 
-/// Back to the overview (or from a Security / Topbar sub-page to its cards).
+/// Back to the overview or the parent of a nested page.
 pub(crate) unsafe fn go_home(hwnd: HWND) {
     unsafe {
         cancel_night_drag(hwnd);

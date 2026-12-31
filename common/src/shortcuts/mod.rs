@@ -11,14 +11,14 @@
 //!   date-group folding; plain `Enter` and arrows stay unregistered fallbacks in rust-search, whereas `Shift+Enter` is
 //!   registered there as `search.menu`).
 //! - OS shell and multi-key preset families (lone `Win` Start, `Alt+Tab` switcher, `Win+Space`/`Win+Shift+Space` layout,
-//!   `Win+1..9` bar apps, `CapsLock`/volume OSD, `Alt+PrtSc`/`Win+PrtSc` companions when `BarScreenshot` is default `PrtSc`,
+//!   `Win+1..9,0` bar apps / `Win+Shift+1..9,0` new instance, `CapsLock`/volume OSD, `Alt+PrtSc`/`Win+PrtSc` companions when `BarScreenshot` is default `PrtSc`,
 //!   Explorer `Ctrl+Shift+1..4`/`6` view-size and desktop-scale presets).
 //! - Guarded secondary fallbacks (`Win+Q` for `SearchWinS` when `BarCloseWindow` frees or yields it, `Win+;` for `BarEmoji`,
 //!   Explorer `Ctrl+N`/`Ctrl+D`/`F3`/`F4`/`Alt+D`/`Alt+Up`, PhotoView `Space`/`PgDn`/`Backspace`/`PgUp`/`0`)
 //!   that yield when overridden or disabled.
 //! - Excluded tools: `wintools`, `rust-settings`, `rust-shortcuts`, `rust-search` user mod hotkeys/hotstrings,
 //!   and non-interactive utilities (`ReShell`, `debloat`, `purge`, `rs-du`, `rs-wallpaper`, `oxid-settings`).
-use crate::t;
+use crate::tr;
 
 mod catalog;
 mod store;
@@ -173,7 +173,7 @@ impl Shortcut {
         if self.is_none() { "none".into() } else { self.parts().join("+") }
     }
     pub fn display(self) -> String {
-        if self.is_none() { t!("Отключено", "Disabled", ar: "معطّل", ja: "無効", pt: "Desativado", zh: "已禁用", es: "Desactivado", tw: "已停用", uk: "Вимкнено", fr: "Désactivé", de: "Deaktiviert", tr: "Devre dışı", pl: "Wyłączone").to_string() } else { self.format() }
+        if self.is_none() { tr!("common_lib.disabled").to_string() } else { self.format() }
     }
 }
 

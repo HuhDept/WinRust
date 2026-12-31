@@ -58,24 +58,27 @@ pub(super) unsafe fn bg_layer(wdc: HDC, cr: RECT) -> HDC {
         bmp = replace_dc_bitmap(dc, bmp, next);
         BG.set((dc, bmp, key));
     }
+    bar_background(dc, cr);
+    dc
+}
+
+/// Paints the bar's background for this size, side and style over `cr`: what `bg_layer` keeps, and what a floating dock
+/// on another monitor stands on.
+pub(crate) unsafe fn bar_background(dc: HDC, cr: RECT) {
+    let h = cr.bottom;
     if style().glass() {
         // clear glass: DWM shows its blur where the bar is black, and draws the rim
         fill(dc, cr, 0, 0);
-        return dc;
-    }
-    if style() == i18n::style::Style::Win98 {
+    } else if style() == i18n::style::Style::Win98 {
         // flat button face with the white highlight on the side that faces the windows
-        fill(dc, cr, p.bg, 0);
+        fill(dc, cr, pal().bg, 0);
         let edge = if at_top() { h - sc(2) } else { sc(1) };
         if !vert() { fill(dc, RECT { left: 0, top: edge, right: cr.right, bottom: edge + sc(1) }, rgb(255, 255, 255), 0); }
-        return dc;
-    }
-    if win7() {
+    } else if win7() {
         win7::win7_layer(dc, cr);
-        return dc;
+    } else {
+        super::frosted::frosted_layer(dc, cr, crate::opt(Opt::FlatBar) != 0);
     }
-    super::frosted::frosted_layer(dc, cr, flat);
-    dc
 }
 
 pub(crate) fn bar_fonts_key(scale: f32, ui: &str, icon: &str, icon_size: u8) -> u64 {

@@ -1,6 +1,10 @@
 use crate::*;
 use super::{DRAG_FROM, WORKERW, work_area};
-use super::wallpaper_we::{WPE_ADOPTED, adopt_wpe_wall, ensure_wpe_pair, hide_wpe_host, layout_wpe_wall};
+use super::wallpaper_input::wallpaper_input;
+use super::wallpaper_we::{
+    WPE_ADOPTED, adopt_wpe_wall, ensure_wpe_pair, hide_wpe_host, layout_wpe_wall, request_wpe_anchor,
+    should_ensure_wpe_pair, wpe_anchor_requested, wpe_running_at_boot,
+};
 pub use super::wallpaper_we::defview_proc;
 use std::cell::Cell;
 use windows_sys::Win32::Graphics::Gdi::{BeginPaint, EndPaint, FillRect, HDC, PAINTSTRUCT, ScreenToClient};
@@ -9,6 +13,7 @@ use windows_sys::Win32::Graphics::Gdi::{BeginPaint, EndPaint, FillRect, HDC, PAI
 const WPE_FAST_POLLS: u8 = 120;
 
 pub unsafe fn spawn_workerw(h: HWND) {
+    request_wpe_anchor();
     ensure_wpe_pair();
     WPE_POLL_LEFT.set(WPE_FAST_POLLS);
     if WORKERW.get() != 0 && IsWindow(WORKERW.get() as HWND) != 0 { SetTimer(h, 9, 150, None); return; }
@@ -21,43 +26,6 @@ pub unsafe fn spawn_workerw(h: HWND) {
         WORKERW.set(ww as isize);
     }
     SetTimer(h, 9, 150, None);
-}
-
-/// A web wallpaper can consume right clicks when hiding the desktop list exposes WorkerW.
-/// Use our otherwise empty DefView as a nearly transparent hit surface, like the live icon list.
-/// Only cover wallpaper monitors, leaving smaller interactive widgets and uncovered screens alone.
-unsafe fn wallpaper_input(h: HWND, list: HWND, screens: &[RECT], widgets: &[RECT]) {
-    use windows_sys::Win32::Graphics::Gdi::{DeleteObject, SetWindowRgn};
-    let view = FindWindowExW(h, ptr::null_mut(), w("SHELLDLL_DefView").as_ptr(), ptr::null());
-    if view.is_null() { return; }
-    if screens.is_empty() || GetWindowLongW(list, GWL_STYLE) as u32 & WS_VISIBLE != 0 {
-        if IsWindowVisible(view) != 0 { ShowWindow(view, SW_HIDE); }
-        return;
-    }
-    let region = wallpaper_region(screens, widgets);
-    if region.is_null() { return; }
-    let mut rc = RECT::default();
-    GetClientRect(h, &mut rc);
-    if SetWindowRgn(view, region, 0) == 0 { DeleteObject(region); return; }
-    if SetLayeredWindowAttributes(view, 0, 1, LWA_ALPHA) != 0 {
-        SetWindowPos(view, HWND_TOP, 0, 0, rc.right, rc.bottom, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    }
-}
-
-pub(super) unsafe fn wallpaper_region(screens: &[RECT], widgets: &[RECT]) -> windows_sys::Win32::Graphics::Gdi::HRGN {
-    use windows_sys::Win32::Graphics::Gdi::{CombineRgn, CreateRectRgn, CreateRectRgnIndirect, DeleteObject, RGN_DIFF, RGN_OR};
-    let region = CreateRectRgn(0, 0, 0, 0);
-    if region.is_null() { return ptr::null_mut(); }
-    for (rects, op) in [(screens, RGN_OR), (widgets, RGN_DIFF)] {
-        for r in rects {
-            let part = CreateRectRgnIndirect(r);
-            if part.is_null() { DeleteObject(region); return ptr::null_mut(); }
-            let ok = CombineRgn(region, region, part, op);
-            DeleteObject(part);
-            if ok == 0 { DeleteObject(region); return ptr::null_mut(); }
-        }
-    }
-    region
 }
 
 unsafe fn web_wallpaper(child: HWND) -> bool {
@@ -100,22 +68,38 @@ pub unsafe fn check_live(h: HWND, list: HWND) {
     let mons = super::wall::monitors(vx, vy);
     let (mut live, mut cutouts, mut screens) = (false, vec![], vec![]);
 
-    // Wallpaper Engine (Win10): keep a top-level anchor pair ready for WE, and once WE has placed its
-    // wallpaper in w_wall, fold w_wall in under the icon list so WE's picture wins over our static image.
+    // Wallpaper Engine (Win10): create the top-level anchor pair lazily (only after 0x052C or when
+    // wallpaper32/64.exe is running), and once WE has placed its wallpaper in w_wall, fold w_wall in under
+    // the icon list so WE's picture wins over our static image.
     let adopted = WPE_ADOPTED.get() as HWND;
     // Container lifetime = the folded-in w_wall HWND still exists under rs-desktop. Do NOT tie it to has_wpe_content:
     // WE briefly hides its renderer child when switching wallpapers, and treating that as "adoption lost" spawned extra
     // top-level pairs and dropped the adopted wall tracking.
     let adopted_alive = !adopted.is_null() && IsWindow(adopted) != 0 && GetParent(adopted) == h;
-    if !adopted_alive {
-        if !adopted.is_null() { WPE_POLL_LEFT.set(WPE_FAST_POLLS); }
-        WPE_ADOPTED.set(0);
-        ensure_wpe_pair();
-    } else {
+    let wpe_active = if adopted_alive {
         hide_wpe_host();
+        true
+    } else {
+        if !adopted.is_null() {
+            request_wpe_anchor();
+            WPE_POLL_LEFT.set(WPE_FAST_POLLS);
+        }
+        WPE_ADOPTED.set(0);
+        let req = wpe_anchor_requested();
+        let need = should_ensure_wpe_pair(req, !req && wpe_running_at_boot());
+        if need {
+            if !req {
+                request_wpe_anchor();
+                WPE_POLL_LEFT.set(WPE_FAST_POLLS);
+            }
+            ensure_wpe_pair();
+        }
+        need
+    };
+    if wpe_active {
+        adopt_wpe_wall(h, list);
+        layout_wpe_wall(h, list);
     }
-    adopt_wpe_wall(h, list);
-    layout_wpe_wall(h, list);
 
     let ww = WORKERW.get() as HWND;
     scan_live_host(ww, h, &mons, &mut live, &mut cutouts, &mut screens);
@@ -131,7 +115,7 @@ pub unsafe fn check_live(h: HWND, list: HWND) {
     wallpaper_input(h, list, &screens, &cutouts);
     let (dx, dy) = list_offset();
     for r in &mut cutouts { r.left -= dx; r.right -= dx; r.top -= dy; r.bottom -= dy; }
-    desk_alpha::set_live(h, list, live, cutouts);
+    desk_alpha::set_live(list, live, cutouts);
 }
 
 /// The desktop's static picture background. false = none to paint.

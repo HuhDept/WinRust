@@ -32,7 +32,9 @@ pub(super) unsafe fn paint(hwnd: HWND) {
     let [f_txt, f_small, f_glyph, f_bold] = bar_fonts();
     let of = SelectObject(dc, f_txt);
     let p = pal();
-    if crate::win7() {
+    if floats(hwnd) {
+        crate::paint::bar_background(dc, cr); // the main dock's own, frosted look included: seen through, a plain fill showed the difference
+    } else if crate::win7() {
         crate::paint::win7_layer(dc, cr); // the same Windows 7 pane as the main bar's, hairline included
     } else {
         if i18n::style::atmos::current().is_some() {
@@ -53,11 +55,13 @@ pub(super) unsafe fn paint(hwnd: HWND) {
     winrust_common::dwrite::begin_text_frame(dc, cr.right, cr.bottom);
     let bg = if per_pixel { take_background(bits, cr.right, cr.bottom) } else { Vec::new() };
 
-    fades::with(hwnd, || if edge_of(hwnd).is_vert() {
+    if floats(hwnd) {
+        dock::paint_row(hwnd, dc, cr, [f_txt, f_small, f_glyph, f_bold], alpha);
+    } else { fades::with(hwnd, || if edge_of(hwnd).is_vert() {
         vertical::paint_vert(hwnd, dc, cr, [f_txt, f_small, f_glyph, f_bold]);
     } else {
         paint_horiz(hwnd, dc, cr, [f_txt, f_small, f_glyph, f_bold], alpha);
-    });
+    }) }
 
     winrust_common::dwrite::finish_text_frame();
     if per_pixel {
@@ -66,6 +70,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
     } else {
         present(hwnd, wdc, dc, bits, &[], cr, alpha, per_pixel, crate::dim::amount(hwnd));
     }
+    dock_anim::note_painted(hwnd);
     SelectObject(dc, of);
     EndPaint(hwnd, &ps);
 }

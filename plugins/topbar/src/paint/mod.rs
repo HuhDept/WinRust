@@ -33,7 +33,7 @@ thread_local! {
     static FRAME: Cell<surface::FrameBuf> = const { Cell::new(surface::FrameBuf::EMPTY) }; // reusable offscreen back buffer
 }
 
-pub(crate) use bar::paint;
+pub(crate) use bar::{paint, row as bar_row};
 pub(crate) use vertical::side_button_bg;
 pub(crate) use icons::{
     CHARGING, SAVER, app_mark, app_pill, battery_color, battery_level, battery_moves, bolt, clear_exe_icons, fill, icon_of, mark_colors, set_mark_color,
@@ -44,7 +44,7 @@ pub(crate) use side_clock::{NARROW_PAD_X, paint_vert_clock, side_clock_rect, ver
 pub(crate) use strip::{draw_widgets, invalidate_widgets};
 pub(crate) use atmosphere::sync_opaque_maximized;
 pub(crate) use surface::{
-    FrameBuf, back_buffer, bar_alpha, bar_alpha_for, bar_btn_inset, bar_btn_rad,
+    FrameBuf, back_buffer, bar_alpha, bar_alpha_for, bar_background, bar_btn_inset, bar_btn_rad,
     bar_compact_icon, bar_fonts, bar_label_pad, bar_mark_gap, composite_pixel, frame_buffer, key_of, layer, present, take_background,
 };
 pub(crate) use win7::win7_layer;
