@@ -53,7 +53,7 @@ impl Drop for TempCopy {
 pub(crate) fn winrt_file_path(p: &Path) -> String {
     let normalized = p.to_string_lossy().replace('/', "\\");
     if let Some(rest) = normalized.strip_prefix(r"\\?\") {
-        if rest.len() >= 4 && rest[..4].eq_ignore_ascii_case(r"UNC\") {
+        if rest.get(..4).is_some_and(|s| s.eq_ignore_ascii_case(r"UNC\")) {
             return format!(r"\\{}", &rest[4..]);
         }
         return rest.to_string();
@@ -280,6 +280,8 @@ mod tests {
         assert_eq!(winrt_file_path(Path::new(r"\\?\UNC\server\share\img.jpg")), r"\\server\share\img.jpg");
         assert_eq!(winrt_file_path(Path::new(r"\\?\unc\server\share\img.jpg")), r"\\server\share\img.jpg");
         assert_eq!(winrt_file_path(Path::new(r"\\server\share\img.jpg")), r"\\server\share\img.jpg");
+        assert_eq!(winrt_file_path(Path::new(r"\\?\D:\Обои\1.jpg")), r"D:\Обои\1.jpg");
+        assert_eq!(winrt_file_path(Path::new(r"\\?\D:\壁紙.png")), r"D:\壁紙.png");
     }
 
     #[test]
