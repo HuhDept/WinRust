@@ -290,3 +290,8 @@
 "installer.topbar_task_was_not_created_it_starts_vi" = "topbar 작업이 생성되지 않았습니다: 관리자 권한 없이 Run으로 시작됩니다"
 "installer.powershell_profile_was_not_written" = "PowerShell 프로필을 쓰지 못했습니다"
 "installer.uninstall_the_explorer_replacement_rust" = "먼저 탐색기 대체(rust-explorer)를 제거하세요: topbar와 탐색기가 모두 없으면 바가 표시되지 않습니다"
+"installer.winrust_trial" = "WinRust 체험"
+"installer.topbar_is_already_installed_no_trial_nee" = "topbar가 이미 설치되어 있어 체험이 필요하지 않습니다"
+"installer.could_not_start_topbar" = "topbar를 시작할 수 없습니다"
+"installer.winrust_is_running_as_a_trial_for_min_th" = "WinRust가 {minutes}분 동안 체험 모드로 실행 중입니다(바, 시작, 빠른 설정).\n\n미리 종료하려면 확인을 누르세요. 바가 닫히고 Windows 작업 표시줄이 돌아옵니다."
+"installer.trial_ended_everything_is_as_it_was" = "체험이 종료되었습니다. 모든 설정이 이전과 같습니다"
