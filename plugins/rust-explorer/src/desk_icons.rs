@@ -4,7 +4,6 @@
 use std::{cell::{Cell, RefCell}, collections::HashMap, mem::size_of, ptr, result::Result::Ok};
 use windows::Win32::UI::{Controls::IImageList, Shell::{SHGetImageList, SHIL_EXTRALARGE, SHIL_JUMBO, SHIL_LARGE}};
 use windows_sys::Win32::{Foundation::*, Graphics::{Gdi::*, GdiPlus::*}, UI::{Controls::*, Shell::*, WindowsAndMessaging::*}};
-use crate::w;
 
 pub(crate) const PX_ARGB: i32 = 0x0026_200A;
 pub(crate) const PX_PARGB: i32 = 0x000E_200B;
@@ -101,9 +100,7 @@ unsafe fn build_scaled(idx: i32, px: i32) -> Option<(Box<[u32]>, *mut GpBitmap)>
     let want = choose_shil(px);
     let mut hi = shil_icon(want, idx);
     if hi.is_null() {
-        let mut fi: SHFILEINFOW = std::mem::zeroed();
-        let src = SHGetFileInfoW(w("C:\\").as_ptr(), 0, &mut fi, size_of::<SHFILEINFOW>() as u32, SHGFI_SYSICONINDEX | SHGFI_LARGEICON);
-        hi = ImageList_GetIcon(src as _, idx, ILD_NORMAL);
+        hi = ImageList_GetIcon(crate::system_image_list(SHGFI_LARGEICON) as _, idx, ILD_NORMAL);
     }
     if hi.is_null() { return None; }
     let mut ext = extract_hicon(hi);

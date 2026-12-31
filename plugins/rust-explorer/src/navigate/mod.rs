@@ -130,6 +130,11 @@ pub(super) fn general_icon(name: &str, dir: bool) -> i32 {
     unsafe { SHGetFileInfoW(w(name).as_ptr(), attr, &mut fi, size_of::<SHFILEINFOW>() as u32, SHGFI_SYSICONINDEX | SHGFI_SMALLICON | SHGFI_USEFILEATTRIBUTES) };
     fi.iIcon
 }
+/// The system image list (`SHGFI_SMALLICON` or `SHGFI_LARGEICON`). Asked by a made-up folder name, so no drive has to exist (#4885).
+pub(crate) fn system_image_list(size: u32) -> isize {
+    let mut fi: SHFILEINFOW = unsafe { std::mem::zeroed() };
+    unsafe { SHGetFileInfoW(w("folder").as_ptr(), 0x10, &mut fi, size_of::<SHFILEINFOW>() as u32, SHGFI_SYSICONINDEX | SHGFI_USEFILEATTRIBUTES | size) as isize } // 0x10 = DIRECTORY
+}
 /// System image-list index. Extension-based (no disk access) except for files that carry their own icon.
 /// Can take long on a slow disk: the file list asks through rowicons.rs.
 pub(super) fn icon_of(p: &PathBuf, dir: bool) -> i32 {
@@ -375,6 +380,29 @@ mod icon_reentrancy_tests {
             9
         });
         assert_eq!(moved.borrow().rows[0].icon, -1, "different folder must not get stale icon");
+    }
+}
+
+#[cfg(test)]
+mod image_list_tests {
+    use super::*;
+
+    #[test]
+    fn system_image_list_needs_no_existing_path() {
+        // Windows can answer NULL while another test's thread makes the first icon request of the process: ask again for up to a second.
+        let ask = |list: &dyn Fn() -> isize| (0..100).map(|_| list()).find(|&il| {
+            if il == 0 { std::thread::sleep(std::time::Duration::from_millis(10)); }
+            il != 0
+        }).unwrap_or(0);
+        let dir = w(&std::env::temp_dir().to_string_lossy());
+        for size in [SHGFI_SMALLICON, SHGFI_LARGEICON] {
+            let real = ask(&|| {
+                let mut fi: SHFILEINFOW = unsafe { std::mem::zeroed() };
+                unsafe { SHGetFileInfoW(dir.as_ptr(), 0, &mut fi, size_of::<SHFILEINFOW>() as u32, SHGFI_SYSICONINDEX | size) as isize }
+            });
+            assert_ne!(real, 0, "size flag {size}");
+            assert_eq!(ask(&|| system_image_list(size)), real, "size flag {size}");
+        }
     }
 }
 

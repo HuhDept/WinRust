@@ -182,10 +182,7 @@ pub(crate) fn drive_icon(d: &Drive) -> i32 { d.sys }
 /// The system image list's small icons (the same list the file list draws from).
 pub(crate) fn small_icons() -> isize {
     thread_local! { static IL: Cell<isize> = const { Cell::new(0) }; }
-    if IL.get() == 0 {
-        let mut fi: SHFILEINFOW = unsafe { std::mem::zeroed() };
-        IL.set(unsafe { SHGetFileInfoW(w("C:\\").as_ptr(), 0, &mut fi, size_of::<SHFILEINFOW>() as u32, SHGFI_SYSICONINDEX | SHGFI_SMALLICON) } as isize);
-    }
+    if IL.get() == 0 { IL.set(crate::system_image_list(SHGFI_SMALLICON)); }
     IL.get()
 }
 
