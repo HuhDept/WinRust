@@ -1,0 +1,9 @@
+# Static table translations (pt)
+"tables.winrust_calculator" = "WinRust Calculadora"
+"tables.winrust_device_manager" = "WinRust Gerenciador de Dispositivos"
+"tables.winrust_disk_management" = "WinRust Gerenciamento de Disco"
+"tables.winrust_event_viewer" = "WinRust Visualizador de Eventos"
+"tables.winrust_notepad" = "WinRust Bloco de Notas"
+"tables.winrust_notifications" = "WinRust Notificações"
+"tables.winrust_player" = "WinRust Reprodutor de Mídia"
+"tables.winrust_registry_editor" = "WinRust Editor do Registro"

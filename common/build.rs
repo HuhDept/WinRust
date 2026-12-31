@@ -182,6 +182,7 @@ fn placeholders(s: &str, label: &str) -> (usize, BTreeSet<String>) {
     let bytes = s.as_bytes();
     let mut i = 0;
     let mut positional = 0usize;
+    let mut indexed_max = 0usize;
     let mut named = BTreeSet::new();
     while i < bytes.len() {
         match bytes[i] {
@@ -199,6 +200,9 @@ fn placeholders(s: &str, label: &str) -> (usize, BTreeSet<String>) {
                 let name = inner.split(':').next().unwrap_or("");
                 if name.is_empty() {
                     positional += 1;
+                } else if name.bytes().all(|b| b.is_ascii_digit()) {
+                    let idx: usize = name.parse().unwrap_or(0);
+                    indexed_max = indexed_max.max(idx + 1);
                 } else {
                     named.insert(name.to_string());
                 }
@@ -214,7 +218,7 @@ fn placeholders(s: &str, label: &str) -> (usize, BTreeSet<String>) {
             _ => i += 1,
         }
     }
-    (positional, named)
+    (positional.max(indexed_max), named)
 }
 
 fn validate_against_en(file: &str, en: &BTreeMap<String, String>, map: &BTreeMap<String, String>) {
@@ -314,6 +318,27 @@ fn emit_rust(en: &BTreeMap<String, String>, catalogs: &[(&str, BTreeMap<String, 
         let _ = writeln!(out, "    if str_eq(id, {k:?}) {{ return Key::{v}; }}");
     }
     out.push_str("    panic!(\"unknown locale key (not found in locales/en.toml)\");\n}\n\n");
+
+    out.push_str("pub fn lookup_table(lang: crate::Lang, en: &str) -> Option<&'static str> {\n    match lang {\n");
+    for (lang_var, map) in catalogs {
+        let mut rows: Vec<(&str, &str)> = Vec::new();
+        for (k, v) in map {
+            if k.starts_with("tables.") {
+                if let Some(en_val) = en.get(k) {
+                    rows.push((en_val.as_str(), v.as_str()));
+                }
+            }
+        }
+        if rows.is_empty() {
+            continue;
+        }
+        let _ = writeln!(out, "        crate::Lang::{lang_var} => match en {{");
+        for (en_val, val) in rows {
+            let _ = writeln!(out, "            {en_val:?} => Some({val:?}),");
+        }
+        out.push_str("            _ => None,\n        },\n");
+    }
+    out.push_str("        _ => None,\n    }\n}\n\n");
 
     out.push_str("/// `trf!(\"common.input_language\", lang_name)`: compile-time checked `format!` from `locales/*.toml` (ADR-0002).\n");
     out.push_str("#[macro_export]\nmacro_rules! trf {\n");
