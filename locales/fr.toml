@@ -619,3 +619,7 @@
 "oxid_settings.good_to_know" = "Bon à savoir"
 "oxid_settings.more_settings" = "Plus de paramètres"
 "oxid_settings.done" = "Terminé"
+"rs_du.rust_build_folders_target" = "Dossiers de compilation Rust (target)"
+"rs_du.they_are_rebuilt_on_the" = "Ils sont recréés lors de la prochaine compilation."
+"rs_du.node_modules_folders" = "Dossiers node_modules"
+"rs_du.projects_get_them_back_with" = "Les projets les restaurent avec npm install, mais les programmes portables qui en dépendent cessent de fonctionner."
