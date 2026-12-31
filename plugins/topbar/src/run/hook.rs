@@ -175,9 +175,9 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 let downstream = (!switching).then(|| CallNextHookEx(null_mut(), n, w, l));
                 return match alt_tab_action(switching, down, downstream) {
                     AltTabAction::PassDownstream(r) => r,
-                    AltTabAction::StepSwitcher => {
+                    AltTabAction::StepSwitcher { mask_alt } => {
                         // Mask the swallowed Tab while Alt is still held, so release need not depend on SendInput (#5135).
-                        if !switching { queue_mask(0); }
+                        if mask_alt { queue_mask(0); }
                         SWITCHING.store(true, Relaxed);
                         PostMessageW(bar, ALT_TAB, (GetAsyncKeyState(VK_SHIFT as i32) < 0) as usize, 0);
                         1

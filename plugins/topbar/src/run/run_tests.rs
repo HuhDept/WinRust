@@ -216,18 +216,37 @@ fn physical_alt_release_passes_through_with_and_without_the_switcher() {
         let k = KBDLLHOOKSTRUCT { vkCode: vk.into(), flags, ..Default::default() };
         unsafe { kb_hook(0, msg as _, &k as *const _ as LPARAM) }
     };
-    let blocked = SENDINPUT_BLOCKED.load(Relaxed);
-    for (down, up) in [(VK_LMENU, VK_LMENU), (VK_RMENU, VK_RMENU), (VK_LMENU, VK_MENU)] {
+    struct RestoreAltState {
+        blocked: bool,
+        down: u8,
+        switching: bool,
+        win_alone: bool,
+    }
+    impl Drop for RestoreAltState {
+        fn drop(&mut self) {
+            SENDINPUT_BLOCKED.store(self.blocked, Relaxed);
+            ALT_DOWN.store(self.down, Relaxed);
+            SWITCHING.store(self.switching, Relaxed);
+            WIN_ALONE.store(self.win_alone, Relaxed);
+        }
+    }
+    let _restore = RestoreAltState {
+        blocked: SENDINPUT_BLOCKED.load(Relaxed),
+        down: ALT_DOWN.swap(0, Relaxed),
+        switching: SWITCHING.swap(false, Relaxed),
+        win_alone: WIN_ALONE.load(Relaxed),
+    };
+    for (down, up, bit) in [(VK_LMENU, VK_LMENU, 1), (VK_RMENU, VK_RMENU, 2), (VK_LMENU, VK_MENU, 1)] {
         for (switching, block) in [(false, false), (true, false), (true, true)] {
             SENDINPUT_BLOCKED.store(block, Relaxed);
             assert_eq!(key(down, WM_SYSKEYDOWN, 0), 0);
+            assert_eq!(ALT_DOWN.load(Relaxed), bit);
             SWITCHING.store(switching, Relaxed);
             assert_eq!(key(up, WM_SYSKEYUP, LLKHF_UP | LLKHF_ALTDOWN), 0);
             assert_eq!(ALT_DOWN.load(Relaxed), 0);
             assert!(!SWITCHING.load(Relaxed));
         }
     }
-    SENDINPUT_BLOCKED.store(blocked, Relaxed);
 }
 
 #[test]
@@ -948,7 +967,7 @@ fn taskmgr_hook_matches_toggle_and_ctrl_shift_esc() {
 }
 
 #[test]
-fn alt_tab_delegates_to_downstream_hooks_before_opening_switcher() {
+fn alt_tab_delegates_to_downstream_hooks_and_masks_only_the_first_accepted_tab() {
     use super::remote::{AltTabAction, alt_tab_action};
 
     // Switcher closed: downstream grab hook consumes key-down -> pass through without opening switcher
@@ -957,9 +976,9 @@ fn alt_tab_delegates_to_downstream_hooks_before_opening_switcher() {
     assert_eq!(alt_tab_action(false, false, Some(1)), AltTabAction::PassDownstream(1));
     assert_eq!(alt_tab_action(false, false, Some(0)), AltTabAction::PassDownstream(0));
     // Switcher closed: no downstream hook consumed key-down -> open switcher
-    assert_eq!(alt_tab_action(false, true, Some(0)), AltTabAction::StepSwitcher);
+    assert_eq!(alt_tab_action(false, true, Some(0)), AltTabAction::StepSwitcher { mask_alt: true });
     // Switcher already open: keep owning Tab down/up without forwarding downstream
-    assert_eq!(alt_tab_action(true, true, None), AltTabAction::StepSwitcher);
+    assert_eq!(alt_tab_action(true, true, None), AltTabAction::StepSwitcher { mask_alt: false });
     assert_eq!(alt_tab_action(true, false, None), AltTabAction::Swallow);
 }
 
