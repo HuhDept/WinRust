@@ -256,10 +256,18 @@ unsafe fn fill_radial_ellipse(g: *mut GpGraphics, x: f32, y: f32, w: f32, h: f32
     GdipDeletePath(path);
 }
 
+/// Embedded 54×162 three-state orb atlas, with the procedural painter as a fallback.
+pub(crate) unsafe fn win7_orb_logo(dc: HDC, r: RECT, hover: f32, press: f32) {
+    if super::win7_orb_sprite::draw(dc, r, hover, press) {
+        return;
+    }
+    win7_orb_logo_vector(dc, r, hover, press);
+}
+
 /// Inscribed Aero Start orb (`38..=40 DIP`, never exceeding `bar_h`) with thin metallic border,
 /// `GdipCreatePathGradient` deep navy dome + lower radial cyan glow, curved upper specular dome,
 /// and centered waving 4-color Bezier flag.
-pub(crate) unsafe fn win7_orb_logo(dc: HDC, r: RECT, hover: f32, press: f32) {
+unsafe fn win7_orb_logo_vector(dc: HDC, r: RECT, hover: f32, press: f32) {
     let slot_w = (r.right - r.left).max(1);
     let slot_h = (r.bottom - r.top).max(1);
     let d = win7_orb_diameter(slot_w, slot_h, bar_h(), display_scale()) as f32;
