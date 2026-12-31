@@ -502,3 +502,8 @@
 "reshell.saver.hz60_unsupported" = "Bu ekran 60 Hz desteklemiyor"
 "reshell.saver.scheme_create_failed" = "güç planı oluşturulamadı"
 "reshell.usage" = "kullanım: reshell saver on|off | hotkeys (varsayılan)"
+"rs_shell.disable.done" = "tamam: bir sonraki oturum açılışında normal kabuk açılacak"
+"rs_shell.enable.done" = "tamam: bir sonraki oturum açılışında explorer yerine rs-shell açılacak.\ngeri al: rs-shell --disable   (veya: reg delete \"{WINLOGON}\" /v Shell /f)"
+"rs_shell.enable.topbar_missing" = "reddedildi: topbar.exe {} yanında değil (çubuk olmadan hiçbir şey başlatılamaz)"
+"rs_shell.reg_add_failed" = "reg add başarısız"
+"rs_shell.usage" = "kullanım: rs-shell [--enable | --disable | --dry-run]"
