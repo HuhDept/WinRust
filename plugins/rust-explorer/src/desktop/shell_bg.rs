@@ -33,10 +33,16 @@ fn desktop_top_entries() -> Vec<sh::ShellEntry> {
         Submenu { text: tr!("rust_explorer.sort_by").into(), items: sort_items },
         Item { id: MENU_DESK_REFRESH, text: tr!("rust_explorer.refresh").into(), checked: false },
     ];
-    if sh::can_paste() {
-        entries.push(Sep);
-        entries.push(Item { id: MENU_DESK_PASTE, text: tr!("rust_explorer.paste").into(), checked: false });
-    }
+    entries.extend(paste_entries(sh::can_paste(), sh::can_paste_link()));
+    entries
+}
+
+fn paste_entries(can_paste: bool, can_link: bool) -> Vec<sh::ShellEntry> {
+    use sh::ShellEntry::{Item, Sep};
+    let mut entries = Vec::new();
+    if can_paste || can_link { entries.push(Sep); }
+    if can_paste { entries.push(Item { id: MENU_DESK_PASTE, text: tr!("rust_explorer.paste").into(), checked: false }); }
+    if can_link { entries.push(Item { id: MENU_DESK_PASTE_SHORTCUT, text: paste_shortcut_label().into(), checked: false }); }
     entries
 }
 
@@ -83,6 +89,7 @@ unsafe fn handle_desktop_custom(h: HWND, dir: &Path, id: u32, at: Option<POINT>)
         MENU_DESK_SORT_TYPE => arrange_desktop(h, Some(12)),
         MENU_DESK_REFRESH => reload_kept(h),
         MENU_DESK_PASTE => paste_here(h, &dir.to_path_buf()),
+        MENU_DESK_PASTE_SHORTCUT => { paste_shortcuts(h, &dir.to_path_buf()); reload(h); }
         _ => {}
     }
 }
@@ -119,4 +126,18 @@ pub(super) unsafe fn try_shell_bg(h: HWND, dir: &Path, desktop: bool, at: Option
         Err(_) => return false,
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn desktop_paste_entries_follow_clipboard_capabilities() {
+        use sh::ShellEntry::{Item, Sep};
+        assert!(paste_entries(false, false).is_empty());
+        assert!(matches!(paste_entries(true, false).as_slice(), [Sep, Item { id: MENU_DESK_PASTE, .. }]));
+        assert!(matches!(paste_entries(false, true).as_slice(), [Sep, Item { id: MENU_DESK_PASTE_SHORTCUT, .. }]));
+        assert!(matches!(paste_entries(true, true).as_slice(), [Sep, Item { id: MENU_DESK_PASTE, .. }, Item { id: MENU_DESK_PASTE_SHORTCUT, .. }]));
+    }
 }
