@@ -291,6 +291,7 @@ mod layout;
 mod tray_prefs;
 mod monitors;
 mod search;
+pub(crate) use search::position_fallback as position_search_fallback;
 mod vertical;
 mod wnd;
 #[cfg(test)]
