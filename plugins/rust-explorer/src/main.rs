@@ -22,7 +22,7 @@
 //   drag-to-position / auto-arrange, items from the public desktop can't be renamed.
 #![windows_subsystem = "windows"]
 use std::{cell::RefCell, env, fs, os::windows::fs::MetadataExt, path::{Path, PathBuf}, ptr, sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed}};
-use winrust_common::{t, tf, THIS_PC, is_this_pc_address};
+use winrust_common::{tr, trf, THIS_PC, is_this_pc_address};
 use windows_sys::Win32::{Foundation::*, Graphics::Gdi::{ClientToScreen, GetStockObject, InvalidateRect, ScreenToClient}, System::LibraryLoader::GetModuleHandleW, UI::{Controls::*, HiDpi::GetDpiForWindow, Input::KeyboardAndMouse::{GetCapture, GetFocus, GetKeyState, IsWindowEnabled, ReleaseCapture, SetCapture, SetFocus}, Shell::*, WindowsAndMessaging::*}};
 mod everything;
 mod handlers;
@@ -37,6 +37,7 @@ mod menu; // the folder's own menu, painted in our colours
 mod item_tip; // full-filename and metadata hover tooltip for list items
 mod preview; // the picture next to the pointer over pictures and videos
 mod availability; // "Availability status" column of cloud files (Cloud Files API placeholders)
+mod sort_extra; // extra sort options: Date created and Length (#4993)
 mod copy_conflicts;
 mod task_dialog; mod checksum; // "SHA-256 checksum" of a file, compared with the one on the clipboard
 mod power; // the desktop's Alt+F4: shut down, restart, sleep, sign out
@@ -57,7 +58,7 @@ mod listing;
 mod date_format;
 mod actions; mod ask_delete; mod icons_only; mod hide_ext; mod batch_rename; // the question before the Recycle Bin (#1931); Rename: the name box on one item, a window for several
 mod undo; // Ctrl+Z / Ctrl+Y: undo and redo file operations made through this window
-mod menus;
+mod context_menus;
 mod openwith; // "Open with…": Windows' picker, else our own list of the file type's programs (#667)
 mod appchooser; // the "Choose an app" window of "Open with…": every app that can open the file, a search field, "Browse…" last
 mod drop_effect;
@@ -82,7 +83,7 @@ use desktop::*; use desk_sys::*;
 use listing::*;
 use actions::*;
 use undo::*;
-use menus::*;
+use context_menus::*;
 use startup::*;
 pub(crate) use navigate::*;
 use rowicons::*;

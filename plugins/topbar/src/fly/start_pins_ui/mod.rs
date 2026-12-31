@@ -100,25 +100,12 @@ pub(super) fn ease_out_cubic(t: f32) -> f32 {
 }
 
 pub(super) fn default_group_name() -> &'static str {
-    t!(
-        "Новая группа",
-        "New group", ar: "مجموعة جديدة",
-        ja: "新しいグループ",
-        pt: "Novo grupo",
-        zh: "新建分组",
-        cs: "Nová skupina",
-        es: "Nuevo grupo",
-        de: "Neue Gruppe",
-        fr: "Nouveau groupe",
-        tr: "Yeni grup",
-        tw: "新群組",
-        ko: "새 그룹", uk: "Нова група", pl: "Nowa grupa"
-    )
+    tr!("topbar.new_group")
 }
 
 #[derive(Clone)]
 pub(super) enum StartNode {
-    SectionHeader { text: &'static str, top: i32, bottom: i32 },
+    SectionHeader { text: &'static str, top: i32, bottom: i32, hint: Option<(&'static str, i32)> },
     LetterHeader { label: String, top: i32, bottom: i32 },
     PinTile { idx: usize, left: i32, top: i32, right: i32, bottom: i32 },
     AppRow { idx: usize, left: i32, top: i32, right: i32, bottom: i32, tile: bool },

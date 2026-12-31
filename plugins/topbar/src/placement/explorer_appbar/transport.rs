@@ -5,7 +5,7 @@ use std::sync::OnceLock;
 use windows_sys::Win32::Foundation::{ERROR_TIMEOUT, FreeLibrary, GetLastError, SetLastError};
 use windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows_sys::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
-use windows_sys::Win32::UI::WindowsAndMessaging::SMTO_BLOCK;
+use windows_sys::Win32::UI::WindowsAndMessaging::{SMTO_BLOCK, SMTO_ERRORONEXIT};
 
 type ShAllocShared = unsafe extern "system" fn(*const core::ffi::c_void, u32, u32) -> HANDLE;
 type ShLockShared = unsafe extern "system" fn(HANDLE, u32) -> *mut core::ffi::c_void;
@@ -205,7 +205,7 @@ unsafe fn send_raw(tray: HWND, hwnd: HWND, buf: &[u8]) -> SendOutcome {
     let cd = COPYDATASTRUCT { dwData: 0, cbData: buf.len() as u32, lpData: buf.as_ptr() as *mut _ };
     let mut res = 0usize;
     SetLastError(0);
-    if SendMessageTimeoutW(tray, WM_COPYDATA, hwnd as WPARAM, &cd as *const COPYDATASTRUCT as LPARAM, SMTO_ABORTIFHUNG | SMTO_BLOCK, TIMEOUT_MS, &mut res) != 0 {
+    if SendMessageTimeoutW(tray, WM_COPYDATA, hwnd as WPARAM, &cd as *const COPYDATASTRUCT as LPARAM, SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT, TIMEOUT_MS, &mut res) != 0 {
         if res != 0 { SendOutcome::Ok } else { SendOutcome::Failed }
     } else if GetLastError() == ERROR_TIMEOUT {
         SendOutcome::TimedOut
@@ -239,4 +239,10 @@ pub(super) unsafe fn live_tray() -> Option<(HWND, u32)> {
     if tray.is_null() || IsWindow(tray) == 0 { return None; }
     let pid = pid_of(tray);
     (pid != 0 && pid != std::process::id()).then_some((tray, pid))
+}
+
+#[test]
+fn shared_appbar_rejects_zero_target_pid() {
+    let buf = [0u8; APPBAR_DATA_V2_SIZE as usize];
+    assert!(unsafe { SharedAppBar::new(&buf, 0) }.is_none());
 }

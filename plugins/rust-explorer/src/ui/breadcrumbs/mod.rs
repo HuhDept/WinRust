@@ -5,6 +5,7 @@
 //! - full-name hover tooltips on truncated segments.
 #![allow(unsafe_op_in_unsafe_fn)]
 use super::*;
+use winrust_common::t;
 
 mod menu;
 pub(crate) use menu::{open_chevron_menu, open_overflow_menu};

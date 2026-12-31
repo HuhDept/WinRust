@@ -12,8 +12,8 @@ use crate::{THUMB_SIZES, listing::Group, viewmode};
 
 mod reg;
 use reg::{
-    enum_numeric_pidls, enum_subkeys, key_mtime, open_hkcu, open_subkey, pidl_to_path,
-    query_binary, query_dword, query_string,
+    enum_numeric_pidls, enum_subkeys, key_mtime, local_drive_mask, open_hkcu, open_subkey,
+    pidl_to_path, query_binary, query_dword, query_string, skip_pidl,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -159,7 +159,7 @@ fn read_active_bag(slot: u32) -> Option<(u64, BagView)> {
     candidates.into_iter().max_by_key(|(_, mt, _)| *mt).map(|(_, mt, bag)| (mt, bag))
 }
 
-fn walk_bagmru(key: HKEY, prefix_pidl: &[u8], out: &mut Vec<(String, u32, u64)>, depth: usize) {
+fn walk_bagmru(key: HKEY, prefix_pidl: &[u8], local_drives: u32, out: &mut Vec<(String, u32, u64)>, depth: usize) {
     if depth > 24 { return; }
     let mru_mt = key_mtime(key);
     if !prefix_pidl.is_empty() {
@@ -173,11 +173,12 @@ fn walk_bagmru(key: HKEY, prefix_pidl: &[u8], out: &mut Vec<(String, u32, u64)>,
     if children.is_empty() { return; }
     for sub in enum_subkeys(key) {
         let Some(item_pidl) = children.get(&sub) else { continue };
+        if skip_pidl(item_pidl, local_drives) { continue; }
         let Some(child_key) = open_subkey(key, &sub) else { continue };
         let mut next_pidl = Vec::with_capacity(prefix_pidl.len() + item_pidl.len());
         next_pidl.extend_from_slice(prefix_pidl);
         next_pidl.extend_from_slice(item_pidl);
-        walk_bagmru(child_key.0, &next_pidl, out, depth + 1);
+        walk_bagmru(child_key.0, &next_pidl, local_drives, out, depth + 1);
     }
 }
 
@@ -186,7 +187,8 @@ fn load_all() -> HashMap<String, BagView> {
     unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
     let Some(root) = open_hkcu(BAG_MRU_ROOT) else { return HashMap::new() };
     let mut entries = Vec::new();
-    walk_bagmru(root.0, &[], &mut entries, 0);
+    let local_drives = local_drive_mask();
+    walk_bagmru(root.0, &[], local_drives, &mut entries, 0);
     let mut slot_cache: HashMap<u32, Option<(u64, BagView)>> = HashMap::new();
     for (path, slot, mru_mt) in entries {
         let Some((bag_mt, bag)) = *slot_cache.entry(slot).or_insert_with(|| read_active_bag(slot)) else { continue };
@@ -211,8 +213,8 @@ pub(crate) fn warmup() {
     });
 }
 
-/// Waits for the inherited folder settings before reading rows on a worker.
-pub(crate) fn load_on_worker() {
+/// Loads inherited folder settings once on the warmup worker.
+fn load_on_worker() {
     if !cfg!(test) { let _ = BAGS.get_or_init(load_all); }
 }
 
@@ -294,5 +296,40 @@ mod tests {
         assert_eq!(map_group(Some(1), Some("System.ItemTypeText")), Some(Some(Group::Type)));
         assert_eq!(map_group(Some(1), Some("System.Null")), Some(None));
         assert_eq!(map_group(None, None), None);
+    }
+
+    fn shitem(body: &[u8]) -> Vec<u8> {
+        let cb = (body.len() + 2) as u16;
+        let mut out = Vec::with_capacity(cb as usize);
+        out.extend_from_slice(&cb.to_le_bytes());
+        out.extend_from_slice(body);
+        out
+    }
+
+    #[test]
+    fn skips_remote_offline_and_virtual_shellbag_pidls() {
+        let c_only = 1u32 << (b'C' - b'A');
+        // Volume roots (0x20..=0x2F, excluding 0x2E): mounted local C:\ allowed, unmounted/remote Z:\ skipped.
+        assert!(!skip_pidl(&shitem(b"\x2fC:\\"), c_only));
+        assert!(skip_pidl(&shitem(b"\x2fZ:\\"), c_only));
+        assert!(skip_pidl(&shitem(b"\x2aZ:\\"), c_only));
+        // Network server/share (0x42, 0x43), URI (0x61), and Control Panel sub-item (0x71) skipped.
+        assert!(skip_pidl(&shitem(&[0x42, 0x00, b'\\', b'\\']), c_only));
+        assert!(skip_pidl(&shitem(&[0x43, 0x00, 0x00]), c_only));
+        assert!(skip_pidl(&shitem(&[0x61, 0x00, 0x00]), c_only));
+        assert!(skip_pidl(&shitem(&[0x71, 0x00, 0x00]), c_only));
+        // Network root CLSID (0x1F) skipped; This PC root CLSID allowed.
+        let mut net_root = vec![0x1F, 0x58];
+        net_root.extend_from_slice(&reg::SKIPPED_ROOT_CLSIDS[0]);
+        assert!(skip_pidl(&shitem(&net_root), c_only));
+        let mut this_pc = vec![0x1F, 0x50];
+        this_pc.extend_from_slice(&[0xE0, 0x4F, 0xD0, 0x20, 0xEA, 0x3A, 0x69, 0x10, 0xA2, 0xD8, 0x08, 0x00, 0x2B, 0x30, 0x30, 0x9D]);
+        assert!(!skip_pidl(&shitem(&this_pc), c_only));
+        // Normal local folder item (0x31) allowed; trailing remote item in multi-item PIDL skipped.
+        let folder = shitem(&[0x31, 0x00, 0x00, 0x00]);
+        assert!(!skip_pidl(&folder, c_only));
+        let mut combined = folder;
+        combined.extend_from_slice(&shitem(b"\x2fZ:\\"));
+        assert!(skip_pidl(&combined, c_only));
     }
 }

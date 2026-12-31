@@ -11,7 +11,7 @@ pub(super) unsafe fn month_wheel(hw: HWND, mut pt: POINT, wp: WPARAM) -> bool {
         return false;
     }
     // a touchpad sends many small parts of a notch
-    let steps = crate::bar_input::wheel_notches(i32::MIN + 2, wp);
+    let steps = crate::bar::input::wheel_notches(i32::MIN + 2, wp);
     if steps != 0 && !quick_time::open() {
         for _ in 0..steps.abs() {
             run_panel_act(if steps > 0 { Act::CalPrev } else { Act::CalNext }, RECT::default(), 0);

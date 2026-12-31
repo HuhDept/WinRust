@@ -7,7 +7,7 @@
 //! the `apps` feature (COM through the `windows` crate).
 
 mod system_links;
-pub use system_links::{include_system_links, system_aliases, system_label};
+pub use system_links::{include_system_links, is_native_settings_alias, system_aliases, system_label};
 
 /// How a search row names an Apps folder item: `shell:AppsFolder\<app id>`, the address Windows itself uses.
 pub const ROW_PREFIX: &str = r"shell:AppsFolder\";

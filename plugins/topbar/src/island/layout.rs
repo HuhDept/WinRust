@@ -161,6 +161,7 @@ pub(super) fn foreground_switched(opened: isize, now: isize) -> bool {
 
 /// Which size the island wants now. Pure, so the rules have tests. `open`: the pointer opened it or a click keeps it
 /// open; `hud`: it has a change to show; `rest`: the setting (rest_mode); `covered`: a maximized window is under it.
+#[allow(clippy::if_same_then_else)] // separate branches document timer vs stats precedence
 pub(super) fn target(open: bool, hud: bool, rest: u32, timer: bool, covered: bool, stats: bool) -> Size {
     if open {
         Size::Expanded

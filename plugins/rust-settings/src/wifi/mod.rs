@@ -176,6 +176,29 @@ pub fn list() -> Vec<Net> {
         let mut nl: *mut WLAN_AVAILABLE_NETWORK_LIST = null_mut();
         let err = unsafe { WlanGetAvailableNetworkList(c.0, &guid, 0, null(), &mut nl) };
         denied = merge_denied(denied, err);
+        if err == ERROR_ACCESS_DENIED {
+            let current = winrust_common::wifi::current_profile_name(&guid);
+            out.extend(
+                unsafe { winrust_common::wifi::saved_profiles(c.0, &guid, current) }
+                    .into_iter()
+                    .map(|p| Net {
+                        ssid: p.name.clone(),
+                        raw: p.name.as_bytes().to_vec(),
+                        quality: if p.connected { 100 } else { 0 },
+                        connected: p.connected,
+                        profile: Some(p.name),
+                        sec: Some(match p.auth {
+                            DOT11_AUTH_ALGO_80211_OPEN => Sec::Open,
+                            DOT11_AUTH_ALGO_WPA_PSK => Sec::Wpa { tkip: false },
+                            DOT11_AUTH_ALGO_WPA3_SAE => Sec::Wpa3,
+                            _ => Sec::Wpa2 { tkip: false },
+                        }),
+                        eap: None,
+                        iface: guid,
+                    }),
+            );
+            continue;
+        }
         if err != 0 || nl.is_null() {
             continue;
         }

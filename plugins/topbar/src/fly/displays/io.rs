@@ -45,7 +45,7 @@ pub(super) fn read_displays() -> Vec<Display> {
             winrust_common::brightness::monitor(m.id).map(i32::from)?
         };
         let name = winrust_common::brightness::monitor_name(m.id).unwrap_or_else(|| if kind == Some(true) {
-            t!("Встроенный дисплей", "Built-in display", ar: "شاشة مدمجة", ja: "内蔵ディスプレイ", pt: "Tela integrada", zh: "内置显示器", cs: "Vestavěný displej", es: "Pantalla integrada", de: "Integriertes Display", fr: "Écran intégré", tr: "Dahili ekran", tw: "內建顯示器", ko: "내장 디스플레이", uk: "Вбудований дисплей", pl: "Wbudowany ekran").to_string()
+            tr!("topbar.built_in_display").to_string()
         } else {
             format!("Display {}", i + 1)
         });
