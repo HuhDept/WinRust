@@ -205,10 +205,13 @@ pub(super) fn build_chord_inputs(vks: &[u16]) -> Vec<INPUT> {
 
 /// Presses the keys in order, releases them in reverse (e.g. Win+A) in one atomic `SendInput` batch.
 pub(super) unsafe fn keys(vks: &[u16]) {
+    try_keys(vks);
+}
+
+/// Callers with a local fallback can tell if Windows refused the batch.
+pub(super) unsafe fn try_keys(vks: &[u16]) -> bool {
     let seq = build_chord_inputs(vks);
-    if !seq.is_empty() {
-        SendInput(seq.len() as u32, seq.as_ptr(), size_of::<INPUT>() as i32);
-    }
+    !seq.is_empty() && SendInput(seq.len() as u32, seq.as_ptr(), size_of::<INPUT>() as i32) == seq.len() as u32
 }
 
 #[cfg(test)]
