@@ -136,3 +136,7 @@
 "tables.remove_apps" = "앱 제거"
 "tables.shortcuts" = "단축키"
 "tables.turn_off_the_junk" = "불필요한 기능 끄기"
+"tables.no_autorestartshell_backup_the_value_was_left_in" = "AutoRestartShell 백업이 없어 값이 그대로 유지되었습니다"
+"tables.overlay_is_not_running_now_it_starts_at_the_next" = "오버레이가 현재 실행 중이 아닙니다. 다음 로그온 시 시작됩니다"
+"tables.rs_overlay_task_was_not_created_it_starts_via_ru" = "rs-overlay 작업이 생성되지 않았습니다. Windows 시작 지연 후 Run을 통해 시작됩니다"
+"tables.start_menu_shortcut_rust_explorer_was_not_create" = "시작 메뉴 바로 가기 'Rust Explorer'가 생성되지 않았습니다"
