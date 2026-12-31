@@ -4,6 +4,45 @@
 //! bits of the attribute word every listing already reads (`FILE_ATTRIBUTE_COMPRESSED`, `FILE_ATTRIBUTE_ENCRYPTED`),
 //! so filling them into a row costs no extra call. Only NTFS sets these bits: FAT, exFAT and shares that
 //! do not report them simply carry no mark and keep their usual colour.
+//!
+//! The properties dialog is the one place that changes the marks without touching the file's time or size,
+//! so the poll never catches it: the paths whose properties were asked are remembered in `WATCHED`, and when
+//! the window gets focus back `take_marks` reads exactly those rows again and repaints the ones that changed.
+
+use crate::*;
+use std::cell::RefCell;
+
+thread_local! {
+    static WATCHED: RefCell<Vec<PathBuf>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The properties of these paths were just asked: re-read their marks when the window gets focus back.
+pub(crate) fn watch(paths: &[PathBuf]) { WATCHED.set(paths.to_vec()); }
+
+/// Re-reads the marks of the watched rows where the window shows them and repaints the ones that changed.
+/// A small batch on the UI thread: the properties dialog leaves at most a screenful of paths behind.
+pub(crate) unsafe fn take_marks() { unsafe {
+    let paths = WATCHED.take();
+    let list = ST.with_borrow(|st| st.list);
+    if paths.is_empty() || list.is_null() || in_use(list) { return; } // not the moment to change rows
+    let changed = ST.with_borrow_mut(|st| {
+        let dir = st.dir.clone();
+        let watched = |p: &PathBuf| paths.iter().any(|w| pins::same_path(w, p));
+        for r in st.hidden.iter_mut().flatten() {
+            let p = exact::row_path(&dir, &r.name);
+            if watched(&p) { r.ntfs = state(exact::metadata(&p).map_or(0, |m| m.file_attributes())); }
+        }
+        let mut changed = Vec::new();
+        for (i, r) in st.rows.iter_mut().enumerate() {
+            let p = exact::row_path(&dir, &r.name);
+            if r.hdr || !watched(&p) { continue; }
+            let mark = state(exact::metadata(&p).map_or(0, |m| m.file_attributes()));
+            if r.ntfs != mark { r.ntfs = mark; changed.push(i); }
+        }
+        changed
+    });
+    for &i in &changed { put(list, LVM_REDRAWITEMS, i, i as isize); }
+}}
 
 /// `FILE_ATTRIBUTE_COMPRESSED` (0x800): the file or folder is compressed on disk.
 pub(crate) const ATTR_COMPRESSED: u32 = 0x0000_0800;
