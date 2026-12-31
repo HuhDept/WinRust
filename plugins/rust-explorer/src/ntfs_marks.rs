@@ -20,6 +20,17 @@ pub(crate) fn state(attrs: u32) -> u8 {
     if attrs & ATTR_ENCRYPTED != 0 { ENCRYPTED } else if attrs & ATTR_COMPRESSED != 0 { COMPRESSED } else { NONE }
 }
 
+/// The name colour of a marked row, as Explorer colours it: blue for compressed, green for encrypted,
+/// deep on light surfaces and bright on dark ones so every style stays readable. None: keep the usual colour.
+pub(crate) fn ink(st: u8, light: bool) -> Option<u32> {
+    use winrust_common::style::rgb;
+    Some(match st {
+        COMPRESSED => if light { rgb(0, 96, 176) } else { rgb(96, 165, 250) },
+        ENCRYPTED => if light { rgb(0, 112, 52) } else { rgb(96, 200, 128) },
+        _ => return None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -44,5 +55,16 @@ mod tests {
     #[test]
     fn encrypted_wins_when_an_item_is_both() {
         assert_eq!(state(ATTR_COMPRESSED | ATTR_ENCRYPTED), ENCRYPTED);
+    }
+
+    #[test]
+    fn the_inks_follow_the_mark_and_the_surface() {
+        use winrust_common::style::rgb;
+        assert_eq!(ink(COMPRESSED, true), Some(rgb(0, 96, 176)));
+        assert_eq!(ink(ENCRYPTED, true), Some(rgb(0, 112, 52)));
+        assert_eq!(ink(COMPRESSED, false), Some(rgb(96, 165, 250)));
+        assert_eq!(ink(ENCRYPTED, false), Some(rgb(96, 200, 128)));
+        assert_eq!(ink(NONE, true), None);
+        assert_eq!(ink(NONE, false), None);
     }
 }

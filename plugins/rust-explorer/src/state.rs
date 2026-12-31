@@ -54,7 +54,7 @@ pub(crate) static BIN_FULL: std::sync::atomic::AtomicU8 = std::sync::atomic::Ato
 thread_local! { pub(crate) static BIN_SHOWN: std::cell::Cell<u8> = const { std::cell::Cell::new(0) }; }
 pub(crate) const SIZE_UNKNOWN: u64 = u64::MAX; // a folder whose size the background walk has not found yet
 #[derive(Clone)]
-pub(crate) struct Row { pub(crate) avail: u8, #[allow(dead_code)] pub(crate) ntfs: u8, pub(crate) display_date: Option<u64>, pub(crate) name: String, pub(crate) dir: bool, pub(crate) size: u64, pub(crate) time: u64, pub(crate) created: u64, pub(crate) duration: Option<u64>, pub(crate) icon: i32, pub(crate) thumb: i32, pub(crate) hdr: bool, pub(crate) grp: i32 } // avail: availability of a cloud placeholder (availability.rs); ntfs: NTFS compressed / encrypted mark (ntfs_marks.rs); size: SIZE_UNKNOWN = folder size not known yet; time: FILETIME ticks; thumb: -2 not asked, -1 asked, >=0 image-list index; grp: group number, -1 when not grouped (0..7 by date)
+pub(crate) struct Row { pub(crate) avail: u8, pub(crate) ntfs: u8, pub(crate) display_date: Option<u64>, pub(crate) name: String, pub(crate) dir: bool, pub(crate) size: u64, pub(crate) time: u64, pub(crate) created: u64, pub(crate) duration: Option<u64>, pub(crate) icon: i32, pub(crate) thumb: i32, pub(crate) hdr: bool, pub(crate) grp: i32 } // avail: availability of a cloud placeholder (availability.rs); ntfs: NTFS compressed / encrypted mark (ntfs_marks.rs); size: SIZE_UNKNOWN = folder size not known yet; time: FILETIME ticks; thumb: -2 not asked, -1 asked, >=0 image-list index; grp: group number, -1 when not grouped (0..7 by date)
 
 impl Row {
     // The disk time remains the identity used by the folder size cache and rename handling.
