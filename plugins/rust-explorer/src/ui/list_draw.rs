@@ -287,8 +287,8 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             text(dc, &kind, rc(x[2] + sc(CELL_LEFT), pill.top, x[3] - sc(CELL_RIGHT), pill.bottom), dim, DT_LEFT | DT_PATH_ELLIPSIS);
             if cw[3] > 0 {
                 let value = if drives { Some(drive_text(&name, 3)) } else if size != SIZE_UNKNOWN {
-                    Some(size_text(size))
-                } else if is_dir { smart::preview(&name) } else { None };
+                    Some(size_format::details(size))
+                } else if is_dir { smart::preview_column(&name) } else { None };
                 if let Some(value) = value { text(dc, &value, size_cell(RECT { right: x[4].min(pill.right), ..pill }, cw[3]), dim, DT_RIGHT); }
             }
             if cw[4] > 0 {

@@ -432,6 +432,7 @@
 "rust_explorer.optical_drive" = "Оптический диск"
 "rust_explorer.ram_disk" = "RAM-диск"
 "rust_explorer.size_columns_to_fit" = "Столбцы по ширине содержимого"
+"rust_explorer.size_in_kb" = "Показывать размеры в КБ в режиме «Таблица»"
 "rust_explorer.today_2" = "Сегодня, {}"
 "rust_explorer.yesterday_2" = "Вчера, {}"
 "rust_explorer.loading_3" = "Загрузка…"

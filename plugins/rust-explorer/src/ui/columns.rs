@@ -226,10 +226,11 @@ pub unsafe fn measure_columns(list: HWND, keep: bool) {
         // The expensive date/type sampling is bounded. Size can be determined
         // from the format and the largest number, even after 2,000 subfolders.
         if !drives {
-            for example in ["1024 KB", "1024.0 MB", "9999.99 GB"] { fit(2, example); }
+            fit(2, "1024 KB");
+            if !size_format::on() { for example in ["1024.0 MB", "9999.99 GB"] { fit(2, example); } }
             if cloud { for ex in [crate::availability::ONLINE, crate::availability::LOCAL, crate::availability::ALWAYS] { fit(3, crate::availability::text(ex)); } }
             if let Some(size) = st.rows.iter().filter(|r| !r.hdr && r.size != SIZE_UNKNOWN).map(|r| r.size).max() {
-                fit(2, &size_text(size));
+                fit(2, &size_format::details(size));
             }
         }
         let mut has_rows = false;
@@ -275,7 +276,7 @@ pub unsafe fn folder_size_fits(list: HWND, size: u64) {
     let dc = GetDC(list);
     let f = list_fonts().1 as HFONT; // the cached detail font: one of these arrives per folder
     let old = SelectObject(dc, f as HGDIOBJ);
-    let width = cell_width(dc, &size_text(size), size_inset()).min(sc(280));
+    let width = cell_width(dc, &size_format::details(size), size_inset()).min(sc(280));
     SelectObject(dc, old);
     ReleaseDC(list, dc);
     let mut min = COL_MIN.with(|c| c.get());

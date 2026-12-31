@@ -432,6 +432,7 @@
 "rust_explorer.optical_drive" = "光碟機"
 "rust_explorer.ram_disk" = "RAM 磁碟"
 "rust_explorer.size_columns_to_fit" = "將欄位調整為適當大小"
+"rust_explorer.size_in_kb" = "在詳細資料檢視中以 KB 顯示大小"
 "rust_explorer.today_2" = "今天 {}"
 "rust_explorer.yesterday_2" = "昨天 {}"
 "rust_explorer.loading_3" = "載入中…"

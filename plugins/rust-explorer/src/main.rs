@@ -56,6 +56,7 @@ mod newfile; // "New" submenu: registry ShellNew file types with their icons, pl
 mod layouts; // desktop icon history, manual checkpoints and undo restore
 mod listing;
 mod date_format;
+mod size_format;
 mod actions; mod ask_delete; mod icons_only; mod hide_ext; mod batch_rename; // the question before the Recycle Bin (#1931); Rename: the name box on one item, a window for several
 mod undo; // Ctrl+Z / Ctrl+Y: undo and redo file operations made through this window
 mod context_menus;
@@ -152,7 +153,7 @@ fn main() {
     unsafe {
         // DPI awareness is declared in the manifest. The screen DPI is just the startup default.
         ui::init_scale();
-        ui::gdiplus_start(); ownstyle::load(); icons_only::reload(); hide_ext::reload(); desk_arrow::reload(); date_format::reload();
+        ui::gdiplus_start(); ownstyle::load(); icons_only::reload(); hide_ext::reload(); desk_arrow::reload(); date_format::reload(); size_format::reload();
         ui::dark_mode();
         InitCommonControlsEx(&INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_LISTVIEW_CLASSES });
         if bin { sh::init(); return recycle::run(); } // OLE: for dragging out

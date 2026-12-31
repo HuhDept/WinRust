@@ -407,6 +407,7 @@
 "rust_explorer.optical_drive" = "Оптичний дисковод"
 "rust_explorer.ram_disk" = "RAM-диск"
 "rust_explorer.size_columns_to_fit" = "Стовпці за шириною вмісту"
+"rust_explorer.size_in_kb" = "Показувати розміри в КБ у режимі «Докладно»"
 "rust_explorer.today_2" = "Сьогодні, {}"
 "rust_explorer.yesterday_2" = "Учора, {}"
 "rust_explorer.loading_3" = "Завантаження…"

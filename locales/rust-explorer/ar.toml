@@ -457,3 +457,4 @@
 "rust_explorer.broken_local_header" = "ترويسة محلية تالفة"
 "rust_explorer.compression_method_is_not_supported" = "طريقة الضغط {m} غير مدعومة"
 "rust_explorer.the_data_is_damaged_checksum_or_size_dif" = "البيانات تالفة (يختلف المجموع الاختباري أو الحجم)"
+"rust_explorer.size_in_kb" = "عرض الأحجام بالكيلوبايت في عرض التفاصيل"
