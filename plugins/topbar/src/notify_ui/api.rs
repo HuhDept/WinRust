@@ -22,26 +22,26 @@ pub(crate) fn prune_toast_meta(live_ids: &std::collections::HashSet<u32>) {
 }
 
 pub(crate) fn err_edit_shot() -> String {
-    t!("Не удалось открыть редактор", "Couldn't open editor", ar: "تعذر فتح المحرر", ja: "エディターを開けません", pt: "Não foi possível abrir o editor", zh: "无法打开编辑器", cs: "Editor nelze otevřít", es: "No se pudo abrir el editor", de: "Editor konnte nicht geöffnet werden", fr: "Impossible d’ouvrir l’éditeur", tr: "Düzenleyici açılamadı", tw: "無法開啟編輯器", ko: "편집기를 열 수 없음", uk: "Не вдалося відкрити редактор", pl: "Nie udało się otworzyć edytora").to_string()
+    tr!("topbar.couldn_t_open_editor").to_string()
 }
 
 pub(crate) fn err_copy_shot() -> String {
-    t!("Не удалось скопировать", "Couldn't copy screenshot", ar: "تعذر نسخ لقطة الشاشة", ja: "コピーできませんでした", pt: "Não foi possível copiar", zh: "无法复制截图", cs: "Nelze zkopírovat snímek", es: "No se pudo copiar", de: "Kopieren fehlgeschlagen", fr: "Copie impossible", tr: "Kopyalanamadı", tw: "無法複製截圖", ko: "복사할 수 없음", uk: "Не вдалося скопіювати", pl: "Nie udało się skopiować").to_string()
+    tr!("topbar.couldn_t_copy_screenshot").to_string()
 }
 
 pub(crate) fn err_missing_file() -> String {
-    t!("Файл не найден", "File not found", ar: "الملف غير موجود", ja: "ファイルが見つかりません", pt: "Arquivo não encontrado", zh: "找不到文件", cs: "Soubor nenalezen", es: "Archivo no encontrado", de: "Datei nicht gefunden", fr: "Fichier introuvable", tr: "Dosya bulunamadı", tw: "找不到檔案", ko: "파일을 찾을 수 없음", uk: "Файл не знайдено", pl: "Nie znaleziono pliku").to_string()
+    tr!("topbar.file_not_found").to_string()
 }
 
 pub(crate) fn err_open_folder() -> String {
-    t!("Не удалось открыть папку", "Couldn't open folder", ar: "تعذر فتح المجلد", ja: "フォルダーを開けません", pt: "Não foi possível abrir a pasta", zh: "无法打开文件夹", cs: "Složku nelze otevřít", es: "No se pudo abrir la carpeta", de: "Ordner konnte nicht geöffnet werden", fr: "Impossible d’ouvrir le dossier", tr: "Klasör açılamadı", tw: "無法開啟資料夾", ko: "폴더를 열 수 없음", uk: "Не вдалося відкрити теку", pl: "Nie udało się otworzyć folderu").to_string()
+    tr!("topbar.couldn_t_open_folder").to_string()
 }
 
 fn activation_err_text(code: isize) -> String {
     match code {
-        crate::notif_activate::ACT_BLOCKED => t!("Окно не вышло на передний план", "App stayed in background", ar: "بقي التطبيق في الخلفية", ja: "アプリが背面のままです", pt: "App permaneceu em segundo plano", zh: "应用未能切到前台", cs: "Aplikace zůstala na pozadí", es: "La app quedó en segundo plano", de: "App blieb im Hintergrund", fr: "L’app est restée en arrière-plan", tr: "Uygulama arka planda kaldı", tw: "應用程式未能切至前景", ko: "앱이 백그라운드에 남음", uk: "Програма залишилася у фоні", pl: "Aplikacja została w tle").to_string(),
-        crate::notif_activate::ACT_LAUNCH_FAILED => t!("Не удалось запустить приложение", "Couldn't open app", ar: "تعذر فتح التطبيق", ja: "アプリを開けません", pt: "Não foi possível abrir o app", zh: "无法打开应用", cs: "Aplikaci nelze otevřít", es: "No se pudo abrir la app", de: "App konnte nicht geöffnet werden", fr: "Impossible d’ouvrir l’app", tr: "Uygulama açılamadı", tw: "無法開啟應用程式", ko: "앱을 열 수 없음", uk: "Не вдалося відкрити програму", pl: "Nie udało się otworzyć aplikacji").to_string(),
-        _ => t!("Окно приложения не найдено", "App window not found", ar: "لم يتم العثور على نافذة التطبيق", ja: "アプリのウィンドウが見つかりません", pt: "Janela do app não encontrada", zh: "找不到应用窗口", cs: "Okno aplikace nenalezeno", es: "Ventana de la app no encontrada", de: "App-Fenster nicht gefunden", fr: "Fenêtre de l’app introuvable", tr: "Uygulama penceresi bulunamadı", tw: "找不到應用程式視窗", ko: "앱 창을 찾을 수 없음", uk: "Вікно програми не знайдено", pl: "Nie znaleziono okna aplikacji").to_string(),
+        crate::notif_activate::ACT_BLOCKED => tr!("topbar.app_stayed_in_background").to_string(),
+        crate::notif_activate::ACT_LAUNCH_FAILED => tr!("topbar.couldn_t_open_app").to_string(),
+        _ => tr!("topbar.app_window_not_found").to_string(),
     }
 }
 
@@ -146,12 +146,12 @@ pub(crate) unsafe fn push_app(id: u32, aumid: String, app: String, title: String
 }
 
 pub(crate) unsafe fn push_shot_auto(capture_id: u64, copied: bool, w: i32, h: i32, has_bmp: bool, title: String, body: String, time: String) {
-    let app = t!("Снимок экрана", "Screenshot", ar: "لقطة الشاشة", ja: "スクリーンショット", pt: "Captura de tela", zh: "截图", es: "Captura de pantalla", de: "Bildschirmfoto", fr: "Capture d’écran", tr: "Ekran görüntüsü", tw: "截圖", uk: "Знімок екрана", pl: "Zrzut ekranu").to_string();
+    let app = tr!("topbar.screenshot_2").to_string();
     present_card(ToastCard::new(ToastSource::ScreenshotAuto { capture_id, copied, w, h, has_bmp }, app, title, body, time, SHOT_TIMEOUT_MS));
 }
 
 pub(crate) unsafe fn push_shot_saved(path: PathBuf, size: String, video: bool, title: String, body: String, time: String) {
-    let app = t!("Снимок экрана", "Screenshot", ar: "لقطة الشاشة", ja: "スクリーンショット", pt: "Captura de tela", zh: "截图", es: "Captura de pantalla", de: "Bildschirmfoto", fr: "Capture d’écran", tr: "Ekran görüntüsü", tw: "截圖", uk: "Знімок екрана", pl: "Zrzut ekranu").to_string();
+    let app = tr!("topbar.screenshot_2").to_string();
     present_card(ToastCard::new(ToastSource::ScreenshotSaved { path, size, video }, app, title, body, time, SHOT_TIMEOUT_MS));
 }
 
