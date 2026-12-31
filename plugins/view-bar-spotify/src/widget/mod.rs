@@ -1,5 +1,5 @@
 //! O widget de uma barra: estado, animacoes, desenho e mouse. As medidas sao em DIP (1 = um pixel a 100%).
-use crate::{app::App, backdrop, bars, design::*, gfx::*, media::{self, Do, Repeat}, settings, t, theme::Rgb};
+use crate::{app::App, bars, design::*, gfx::*, media::{self, Do, Repeat}, settings, t, theme::Rgb};
 use std::time::{Duration, Instant};
 use windows::Win32::{Foundation::*, Graphics::Direct2D::ID2D1Bitmap, UI::WindowsAndMessaging::*};
 use windows_numerics::Matrix3x2;
@@ -9,7 +9,7 @@ mod menu;
 use anim::slide;
 pub use anim::Anim;
 pub use card::Card;
-pub use menu::{Act, Menu, Pane, Row, SCENERIES, TITLES};
+pub use menu::{Act, Menu, SCENERIES, TITLES};
 
 pub const WIDE: f64 = 220.0; // largura da janela; a pilula se ajusta ao titulo
 

@@ -10,7 +10,7 @@ const BUTTONS: [(Hit, f64, f64); 5] = [(Hit::Shuffle, 4.0, 62.0), (Hit::Prev, 91
 pub(super) struct Panel { shadow: Sprite, back: Sprite, glass: Sprite, text: Sprite, seek: Sprite, bar: Sprite, cube: Target }
 
 impl Scene {
-    fn make_panel(&self, gpu: &Gpu) -> Result<Panel> {
+    pub(super) fn make_panel(&self, gpu: &Gpu) -> Result<Panel> {
         let s = |w: f64, h: f64| gpu.sprite(w + 2.0 * PAD, h + 2.0 * PAD, self.p * 1.25, false);
         let side = (480.0 * self.p).ceil() as u32;
         let p = Panel { shadow: gpu.sprite(PW + 80.0, PH + 60.0, 0.25, false)?, back: s(PW, PH)?, glass: s(PW, PH)?, text: s(440.0, 134.0)?, seek: s(440.0, 62.0)?, bar: s(440.0, 88.0)?, cube: gpu.target(side, side, true)? };
@@ -18,7 +18,7 @@ impl Scene {
         Ok(p)
     }
 
-    fn paint_glass(&self, gpu: &Gpu, p: &Panel) {
+    pub(super) fn paint_glass(&self, gpu: &Gpu, p: &Panel) {
         let (c, solid) = (self.c, self.o().panel_solid as f64 / 100.0);
         let (r, a, low) = (rc(PAD, PAD, PW, PH), pt(PAD, PAD), pt(PAD, PAD + PH));
         // cantos opostos do retangulo, como no degrade de 0,0 a 1,1 de uma caixa
@@ -33,7 +33,7 @@ impl Scene {
         });
     }
 
-    fn paint_text(&self, gpu: &Gpu, p: &Panel) {
+    pub(super) fn paint_text(&self, gpu: &Gpu, p: &Panel) {
         gpu.paint(&p.text, |g| {
             let state = g.words(&self.state, &self.face, 21.0, 400, None, 418.0, 1.0);
             let title = g.words(&self.m.title, &self.face, 44.0, 600, None, 440.0, 1.0);
@@ -47,7 +47,7 @@ impl Scene {
         });
     }
 
-    fn paint_seek(&self, gpu: &Gpu, p: &Panel) {
+    pub(super) fn paint_seek(&self, gpu: &Gpu, p: &Panel) {
         gpu.paint(&p.seek, |g| {
             let bar = |w: f64, a: f64| g.rect(rc(PAD, PAD + 18.0, w, 6.0), 3.0, WHITE, a);
             bar(440.0, LINE);
@@ -63,7 +63,7 @@ impl Scene {
         });
     }
 
-    fn paint_bar(&self, gpu: &Gpu, p: &Panel) {
+    pub(super) fn paint_bar(&self, gpu: &Gpu, p: &Panel) {
         let (m, a) = (&self.m, self.c.a);
         gpu.paint(&p.bar, |g| for (hit, x, size) in BUTTONS {
             let i = &self.shapes.icons;
@@ -95,7 +95,7 @@ impl Scene {
         });
     }
 
-    fn rect(&self, x: f64, y: f64, w: f64, h: f64, uv: [f32; 2]) -> [V; 6] {
+    pub(super) fn rect(&self, x: f64, y: f64, w: f64, h: f64, uv: [f32; 2]) -> [V; 6] {
         let p = |x: f64, y: f64| [(x / self.w * 2.0 - 1.0) as f32, (1.0 - y / self.h * 2.0) as f32, 0.0, 1.0];
         quad([p(x, y), p(x + w, y), p(x + w, y + h), p(x, y + h)], uv)
     }
@@ -115,7 +115,7 @@ impl Scene {
         quad([p(x, y), p(x + w, y), p(x + w, y + h), p(x, y + h)], [1.0, 1.0])
     }
 
-    fn draw_panel(&self, gpu: &Gpu, p: &Panel, all: &Const) {
+    pub(super) fn draw_panel(&self, gpu: &Gpu, p: &Panel, all: &Const) {
         // o bloco da capa primeiro, a parte, para as bordas sairem lisas
         let m = |q: P3| { let q = rot_y(rot_x(q, 3.0), self.turn); self.lean([q[0] * 0.86 - 244.0, q[1] * 0.86 + self.lift.0, q[2] * 0.86 + 60.0 + self.lift.1]) };
         let side = p.cube.tex.w as f64;
