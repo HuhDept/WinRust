@@ -12,6 +12,29 @@ thread_local! {
     pub(super) static CLOCK_CFG: Cell<(u64, (Option<i32>, Option<bool>))> = const { Cell::new((u64::MAX, (None, None))) };
 }
 
+/// Keep the two lines together. The digits sit low inside their font line boxes.
+/// Apply the optical correction to the text only, leaving the hover box unchanged.
+pub(super) unsafe fn draw_horizontal(dc: HDC, cell: RECT, bold: HFONT, small: HFONT) {
+    let (time, date) = clock_texts();
+    SelectObject(dc, bold);
+    if date.is_empty() {
+        text(dc, &time, cell, pal().text, DT_CENTER);
+        return;
+    }
+    let cell = RECT { left: cell.left + sc(1), right: cell.right + sc(1), ..cell };
+    let tuck = sc(2).min(((cell.bottom - cell.top - sc(28)) / 4).max(0));
+    let lift = sc(1).min(cell.top);
+    let down = sc(1).min(tuck);
+    let mid = (cell.top + cell.bottom) / 2 - lift;
+    let upper = RECT { top: cell.top - lift + tuck + down, bottom: mid + sc(1) + tuck + down, ..cell };
+    // The lighter date face reads half a DIP to the right. Extend only the left
+    // edge so centering compensates without reducing room for long dates.
+    let lower = RECT { left: cell.left - sc(1), top: mid - sc(1) - tuck + sc(2), bottom: cell.bottom - lift - tuck + sc(2), ..cell };
+    text(dc, &time, upper, pal().text, DT_CENTER);
+    SelectObject(dc, small);
+    text(dc, &date, lower, mix(pal().dim, pal().text, 0.35), DT_CENTER);
+}
+
 pub(super) unsafe fn clock_texts() -> (String, String) {
     clock_texts_on(false)
 }

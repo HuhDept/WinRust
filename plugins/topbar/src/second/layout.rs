@@ -78,7 +78,7 @@ impl Side {
 
 pub(super) fn clock_w() -> i32 {
     // Reserve under at_monitor's scale (shared with the primary clock). The paint rectangle also leaves
-    // a 6 px outer inset.
+    // a 3 px inset on either side.
     super::clock_width::clock_cell() + sc(6)
 }
 

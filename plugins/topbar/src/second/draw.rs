@@ -79,7 +79,6 @@ unsafe fn paint_horiz(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u
     let [_, f_small, f_glyph, f_bold] = fonts;
 
     let (top, bot) = (bar_btn_inset(), cr.bottom - bar_btn_inset());
-    let mid = (top + bot) / 2;
     let pv = crate::thumbs::pv_hot_on(hwnd);
     let hot = if pv != NONE { pv } else if HOT.get().0 == hwnd { HOT.get().1 } else { NONE };
     let fg = GetForegroundWindow();
@@ -122,16 +121,16 @@ unsafe fn paint_horiz(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u
                 let isz = icon_px().min(labeled_icon_cap()).min((bot - top - sc(8)).max(sc(12)));
                 let (pl, gl) = bar_label_pad();
                 let ix = x + pl;
-                task_icon(dc, ic, ix, mid - isz / 2 - sc(1), isz, att, &b.wins);
+                task_icon(dc, ic, ix, (top + bot - isz) / 2, isz, att, &b.wins);
                 let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
                 let tc = if act || att { pal().text } else if min { mix(pal().dim, pal().text, 0.3) } else { mix(pal().text, pal().dim, 0.15) };
-                text(dc, &b.title, RECT { left: ix + isz + gl, top, right: x + bw - pl, bottom: bot - sc(2) }, tc, DT_LEFT);
+                text(dc, &b.title, RECT { left: ix + isz + gl, top, right: x + bw - pl, bottom: bot }, tc, DT_LEFT);
                 let pw = if act { sc(24) } else { sc(8) };
                 let col = if act || att { pal().accent } else if min { mix(pal().dim, pal().bg, 0.45) } else { pal().dim };
                 app_mark(dc, RECT { left: x + (bw - pw) / 2, top: bot - bar_mark_gap(), right: x + (bw + pw) / 2, bottom: bot - sc(1) }, bw, &b.wins, col, act || att, false);
             } else {
-                let isz = bar_compact_icon().min(bw - sc(6));
-                task_icon(dc, ic, x + (bw - isz) / 2, mid - isz / 2 - sc(2), isz, att, &b.wins);
+                let isz = bar_compact_icon().min(bw - sc(6)).min(bot - top - 2 * bar_mark_gap());
+                task_icon(dc, ic, x + (bw - isz) / 2, (top + bot - isz) / 2, isz, att, &b.wins);
                 if !away && !b.wins.is_empty() {
                     let pw = if act { sc(18) } else { sc(6) };
                     app_pill(dc, RECT { left: x + (bw - pw) / 2, top: bot - bar_mark_gap(), right: x + (bw + pw) / 2, bottom: bot - sc(1) }, bw, &b.wins, if act || att { pal().accent } else { pal().dim }, act || att);
@@ -165,13 +164,9 @@ unsafe fn paint_horiz(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u
     }
 
     if side.clock {
-        let cb = RECT { left: cr.right - side.clock_w, top, right: cr.right - sc(6), bottom: bot };
+        let cb = RECT { left: cr.right - side.clock_w + sc(3), top, right: cr.right - sc(3), bottom: bot };
         glow(dc, CLOCK, hot == CLOCK, cb, pal().bg, tray::hover::color(), sc(8));
-        let (tm, dt) = clock_texts();
-        SelectObject(dc, f_bold);
-        text(dc, &tm, RECT { bottom: if dt.is_empty() { cb.bottom } else { mid + sc(1) }, ..cb }, pal().text, DT_CENTER);
-        SelectObject(dc, f_small);
-        text(dc, &dt, RECT { top: mid - sc(1), ..cb }, mix(pal().dim, pal().text, 0.35), DT_CENTER);
+        crate::clock::draw_horizontal(dc, cb, f_bold, f_small);
     }
 
     if side.widgets_w > 0 {
