@@ -2,8 +2,6 @@
 
 use super::*;
 
-use crate::fly::tiles_engine::TileSize;
-
 /// Logical rectangle before DPI scaling.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct LRect {

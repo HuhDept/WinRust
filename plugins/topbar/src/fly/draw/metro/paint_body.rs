@@ -30,7 +30,6 @@ pub(super) unsafe fn paint_tiles_body(
         text(dc, tr!("topbar.nothing_here_yet_4"), r(m, vp_top + 12, w - m, vp_top + 48), mp.dim, DT_LEFT);
         return;
     }
-    let m = side_margin(w);
     let (tiles, _) = tile_rects(w, count, is_pin);
     let px = sc(36);
     let white = METRO_TEXT;

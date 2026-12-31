@@ -1,8 +1,6 @@
 //! Action Center notification grouping and dismissal helpers.
 //! Pure, host-testable logic.
 
-use super::*;
-
 /// A single notification entry.
 pub struct NotifEntry {
     pub id: u64,

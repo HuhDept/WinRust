@@ -11,5 +11,4 @@ mod wnd;
 
 pub use actions::*;
 pub use clock_toast::*;
-pub use gesture::{CornerKind, CornerSample, GestureStep, HotCornerState};
-pub use wnd::{hide, is_open, on_hot_corner_timer, show, show_toast, toggle};
+pub use wnd::toggle;

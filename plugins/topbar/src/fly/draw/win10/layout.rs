@@ -1,7 +1,6 @@
 //! Windows 10 Start three-column layout geometry (logical DIPs): left rail, A-Z app list,
 //! right Live Tiles panel reusing `pack_tiles` with `FlowAxis::VerticalColumns`.
 
-use super::*;
 use crate::fly::tiles_engine::{FlowAxis, pack_tiles};
 
 /// Windows 10 Start panel layout in logical DIPs.
@@ -64,11 +63,10 @@ pub fn compute_win10_layout(
 /// with groups of 6 sub-cells of width (`max_cross_cells = 6`) and vertical scroll.
 pub fn place_tiles(
     items: &[crate::fly::tiles_engine::TileItem],
-    tiles_rect: (i32, i32, i32, i32),
+    _tiles_rect: (i32, i32, i32, i32),
     scroll_y: i32,
 ) -> Vec<(crate::fly::tiles_engine::PlacedTile, i32)> {
-    let (_, _, ty, bh) = tiles_rect;
-    let (mut placed, cw, _ch) = pack_tiles(items, FlowAxis::VerticalColumns, MAX_CROSS_CELLS);
+    let (placed, cw, _ch) = pack_tiles(items, FlowAxis::VerticalColumns, MAX_CROSS_CELLS);
     let mut out = Vec::with_capacity(placed.len());
     for t in placed {
         let ty_rel = t.y - scroll_y;
