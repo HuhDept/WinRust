@@ -37,14 +37,13 @@ pub(super) fn r(l: i32, t: i32, rr: i32, b: i32) -> RECT {
     RECT { left: sc(l), top: sc(t), right: sc(rr), bottom: sc(b) }
 }
 
-/// The tile's corner button: Wi-Fi's network list, the settings pages of Bluetooth and the hotspot, the night light's
-/// strengths (WinRust Settings' own filter only: Windows' night light has one).
+/// The tile's corner button.
 pub(super) fn more(tile: u8) -> Option<Act> {
     match tile {
         0 => Some(Act::WifiMore),
         1 => Some(Act::BtMore),
         6 => Some(Act::Settings("ms-settings:network-mobilehotspot")),
-        7 if crate::quick::night_strengths() => Some(Act::NightMenu),
+        7 => Some(Act::NightMore),
         9 => Some(Act::VpnApp),
         _ => None,
     }
@@ -82,6 +81,7 @@ pub fn menu(cx: i32, head: Option<(HICON, &'static str, String, String)>, items:
 }
 
 pub(super) mod desktop;
+mod eject;
 
 fn show_menu(cx: i32, head: Option<(HICON, &'static str, String, String)>, items: Vec<MItem>, desktop: Option<desktop::Look>, pick: impl FnOnce(usize) + 'static) {
     MENU_ADD.set((0, MENU_ADD.get().0));
@@ -268,8 +268,7 @@ pub fn context_menu(x: i32) {
             Some(B::WinSettings) => crate::activate::open_settings_shortcut("ms-settings:"),
             Some(B::Personalization) => open(&wide("ms-settings:personalization")),
             Some(B::DiskCleaner) => open_cleaner(),
-            // Explorer's tray icon is gone with its taskbar; this is the dialog behind it (#303)
-            Some(B::Hardware) => _ = Command::new("rundll32.exe").args(["shell32.dll,Control_RunDLL", "hotplug.dll"]).spawn(),
+            Some(B::Hardware) => eject::open_menu(x),
             Some(B::Opacity) => {
                 let steps = i18n::style::OPACITIES;
                 let next = steps.iter().position(|&v| v == op).map_or(0, |k| (k + 1) % steps.len());

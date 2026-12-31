@@ -1,7 +1,7 @@
 mod messages;
 mod window;
 use messages::wnd;
-use window::create;
+use window::{create, layout};
 
 use crate::{
     catalog::{self, Model},
@@ -210,49 +210,6 @@ unsafe extern "system" {
     fn GetDlgItem(hwnd: Handle, id: i32) -> Handle;
 }
 
-const LAYOUT: &[(usize, i32, i32, i32, i32)] = &[
-    (UI_LANGUAGE, 500, 35, 176, 220),
-    (MODEL, 44, 158, 405, 260),
-    (LANGUAGE, 467, 158, 209, 220),
-    (DETAIL, 44, 199, 632, 40),
-    (PROVIDER, 44, 316, 632, 220),
-    (MIRROR, 54, 373, 612, 25),
-    (ALT_MIRROR, 54, 428, 612, 25),
-    (STATUS, 67, 486, 609, 44),
-    (DOWNLOAD, 24, 551, 142, 38),
-    (USE, 176, 551, 154, 38),
-    (HF, 340, 551, 140, 38),
-    (CLOSE, 490, 551, 94, 38),
-    (EXIT, 596, 551, 100, 38),
-];
-fn layout(hwnd: Handle) {
-    let d = theme::dpi(hwnd);
-    let f = theme::resources(d);
-    for &(id, x, y, w, h) in LAYOUT {
-        let child = unsafe { GetDlgItem(hwnd, id as i32) };
-        if child == 0 {
-            continue;
-        }
-        let s = |n| theme::scale(d, n);
-        unsafe {
-            SetWindowPos(child, 0, s(x), s(y), s(w), s(h), 0x0014);
-            SendMessageW(
-                child,
-                0x0030,
-                if id == DETAIL || id == STATUS {
-                    f.small
-                } else {
-                    f.normal
-                } as usize,
-                1,
-            );
-            if [MODEL, LANGUAGE, PROVIDER, UI_LANGUAGE].contains(&id) {
-                SendMessageW(child, 0x0153, 0, s(29) as isize);
-                SendMessageW(child, 0x0153, usize::MAX, s(29) as isize);
-            }
-        }
-    }
-}
 unsafe fn control(parent: Handle, class: &str, title: &str, style: u32, id: usize) -> Handle {
     unsafe {
         CreateWindowExW(

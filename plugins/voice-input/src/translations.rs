@@ -13,6 +13,18 @@ pub fn lookup(lang: Lang, key: &str) -> Option<&'static str> {
     data::ROWS.iter().find(|(en, _)| *en == key).map(|(_, values)| values[index])
 }
 
+// The plugin may override WinRust's global language. Keep this dispatch shared
+// by t! and tf! so both use the same catalog and Chinese variants.
+pub fn select(lang: Lang, ru: &'static str, en: &'static str, tw: &'static str, zh: Option<&'static str>) -> &'static str {
+    match lang {
+        Lang::Ru => ru,
+        Lang::En => en,
+        Lang::ZhTw => tw,
+        Lang::Zh => zh.or_else(|| lookup(lang, en)).unwrap_or(en),
+        _ => lookup(lang, en).unwrap_or(en),
+    }
+}
+
 pub fn interpolate(template: &str, values: &[String]) -> String {
     let mut parts = template.split("{}");
     let mut result = parts.next().unwrap_or_default().to_owned();
@@ -55,6 +67,18 @@ mod tests {
             }
         }
         visit(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"));
+    }
+
+    #[test]
+    fn selection_uses_the_plugin_catalog_and_distinguishes_chinese_variants() {
+        let key = "Interface language";
+        assert_eq!(select(Lang::Ru, "ru", key, "tw", None), "ru");
+        assert_eq!(select(Lang::En, "ru", key, "tw", None), key);
+        assert_eq!(select(Lang::ZhTw, "ru", key, "tw", None), "tw");
+        assert_eq!(select(Lang::Zh, "ru", key, "tw", Some("zh")), "zh");
+        for &lang in LANGS {
+            assert_eq!(select(lang, "ru", key, "tw", None), lookup(lang, key).unwrap());
+        }
     }
 
     #[test]

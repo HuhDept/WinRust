@@ -86,7 +86,7 @@ pub(crate) fn toggle_button() {
         PREF.set(next);
         APP.with_borrow_mut(|a| a.nav_hover = None);
     } else {
-        note(t!("Не удалось сохранить вид настроек.", "Could not save the Settings view.", ar: "تعذّر حفظ طريقة عرض الإعدادات.", ja: "設定の表示を保存できませんでした。", pt: "Não foi possível salvar a exibição das Configurações.", zh: "无法保存设置视图。", es: "No se pudo guardar la vista de Configuración.", de: "Die Einstellungsansicht konnte nicht gespeichert werden.", fr: "Impossible d’enregistrer la vue des paramètres.", tr: "Ayarlar görünümü kaydedilemedi.", tw: "無法儲存設定檢視。", ko: "설정 보기를 저장하지 못했습니다.", uk: "Не вдалося зберегти вигляд налаштувань.", pl: "Nie udało się zapisać widoku Ustawień.").into());
+        note(tr!("rust_settings.could_not_save_the_settings_view").into());
     }
 }
 
@@ -115,7 +115,7 @@ pub(crate) unsafe fn register(hwnd: HWND) {
 
 /// A second launch only focuses the window and restarts the pulse. Page links
 /// carry an index, never an address in another process.
-pub(crate) unsafe fn reuse(old: HWND, page: Option<usize>, app_query: Option<&str>) -> bool {
+pub(crate) unsafe fn reuse(old: HWND, page: Option<usize>, app_query: Option<&str>, find_bt: bool) -> bool {
     unsafe {
         let ours = !GetPropW(old,wide(PROP).as_ptr()).is_null();
         if !ours && page.is_some() { return false; }
@@ -137,7 +137,7 @@ pub(crate) unsafe fn reuse(old: HWND, page: Option<usize>, app_query: Option<&st
                     }
                 }
             }
-            PostMessageW(old,REOPEN,page.map_or(0, |p| p+1),0);
+            PostMessageW(old, REOPEN, page.map_or(0, |p| p + 1), find_bt as LPARAM);
         }
         true
     }
@@ -167,9 +167,13 @@ pub(crate) unsafe fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Op
                 if wp > 0 && wp <= PAGE_KEYS.len() && window::can_switch(hwnd) {
                     if active() {
                         window::expand(hwnd, Some(wp-1));
-                    } else if APP.with_borrow(|a| a.home || a.page != wp-1) {
+                    } else if APP.with_borrow(|a| a.home || a.page != wp-1) || (wp == BT_PAGE + 1 && lp == 0 && bt::picker_open()) {
                         sidebar::close_search(hwnd);
-                        goto(hwnd,wp-1);
+                        goto(hwnd, wp - 1);
+                    }
+                    if wp == BT_PAGE + 1 && lp == 1 && !active() {
+                        sidebar::close_search(hwnd);
+                        find_bluetooth();
                     }
                 }
                 if IsIconic(hwnd)==0 && IsWindowVisible(hwnd)!=0 { motion::pulse(hwnd); }

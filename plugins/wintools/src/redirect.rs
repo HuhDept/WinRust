@@ -7,6 +7,8 @@ use windows_sys::Win32::{
 };
 use winrust_common::{assoc::WT_REPLACES, launch, wintools::{WtSelection, WtTool}};
 
+mod highest;
+
 #[derive(PartialEq, Debug)]
 pub enum To {
     Tool(&'static str, Option<String>),
@@ -268,7 +270,8 @@ fn spawn_unredirected(exe: &str, cmd_line: &str) -> Result<u32, u32> {
 
 fn pass_through_cmd(program: &str, cmd_line: &str) {
     let Some(resolved) = full_path(program) else { std::process::exit(ERROR_ACCESS_DENIED as i32) };
-    let mut error = match spawn_unredirected(&resolved, cmd_line) {
+    let started = if highest::wants_elevation(&resolved) { Err(ERROR_ELEVATION_REQUIRED) } else { spawn_unredirected(&resolved, cmd_line) };
+    let mut error = match started {
         Ok(code) => std::process::exit(code as i32),
         Err(e) => e,
     };

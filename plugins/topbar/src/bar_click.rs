@@ -2,6 +2,8 @@
 //! (split out of main.rs; shares its items through `super::*`).
 
 use super::*;
+mod search;
+pub(crate) use search::search_click;
 
 pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
     liquid::note(&format!("click {h} left {left}"));
@@ -9,32 +11,7 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
         clear_toggle();
     }
     match h {
-        // the wide pill is a search field itself: typing goes into it, the results open over it (#228)
-        SEARCH if left && lead_keys().iter().filter(|&&k| k == SEARCH).count() > 1 => {
-            fly::toggle_click(fly::Kind::Start);
-            let bar = BAR.load(Relaxed) as HWND;
-            let (mut r, mut c): (RECT, RECT) = (zeroed(), zeroed());
-            GetWindowRect(bar, &mut r);
-            GetClientRect(bar, &mut c);
-            if fly::is_open(fly::Kind::Start) {
-                if let Some(x) = layout(c.right).lead_pos(SEARCH) {
-                    fly::move_over_pill(r.left + x);
-                }
-            }
-        }
-        SEARCH if left => {
-            // our search (rs-launcher listens for Alt+Space); without it the Start panel's own search
-            let exe = std::env::var_os("ProgramFiles").map(|p| PathBuf::from(p).join(r"rs-search\rs-launcher.exe")).filter(|p| p.is_file());
-            if let Some(exe) = exe {
-                if !open_launcher() {
-                    // killed: restart it; faked Alt+Space opens the window menu (#291)
-                    let _ = i18n::launch::program(&exe.to_string_lossy());
-                    fly::toggle_click(fly::Kind::Start);
-                }
-            } else {
-                fly::toggle_click(fly::Kind::Start);
-            }
-        }
+        SEARCH if left => search_click(BAR.load(Relaxed) as HWND),
         // virtual desktops (#83). Task View lives in explorer's shell: without it Win+Tab does nothing (#120), so the button
         // opens our window grid instead (the Alt+Tab one: click a card, arrows + Enter, Esc or the button again closes)
         TASKVIEW if left && !find_other("Shell_TrayWnd").is_null() => keys(&[VK_LWIN, VK_TAB]),
@@ -71,7 +48,8 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
         CLOCK => clock_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), CLOCK)), // right click: date and time and notifications (#126)
         SHOWDESK if left => winrust_common::desktop::toggle(),
         POW_R | POW_S | POW_H if left => power_click(h),
-        POW_R => restart_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), POW_R)),
+        POW_R if !mid => bar_restart_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), POW_R)),
+        POW_S | POW_H if !mid => power_hide_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), h)),
         KEYB if left => fly::touch_keyboard(),
         TRASH if left => { open(&wide("shell:RecycleBinFolder")); }
         TRASH => {

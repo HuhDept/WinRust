@@ -44,21 +44,46 @@ pub(in crate::run) fn should_release_stuck_alt(vk: u16, async_down: bool, tracke
     async_down && !tracked_down && !(ctrl_down && matches!(vk, VK_RMENU | VK_MENU))
 }
 
-/// Runs a `RecoverRelease` on `kb-synth`: skips `SendInput` if the key already cleared or was re-pressed, and trips
-/// `SENDINPUT_BLOCKED` after consecutive silent drops so UIPI/anti-cheat filters never cause a swallow loop.
+/// Whether `RecoverRelease` should inject `[0xE8, vk-up]`: never when `SendInput` is blocked, over a remote
+/// desktop, or when the current foreground process sits above our UIPI boundary (otherwise a blocked/stripped
+/// `0xE8` or partial release can trigger Windows' native Start menu over a game or elevated app).
+pub(in crate::run) fn should_run_recover_release(
+    vk: u16, async_down: bool, tracked_down: bool, ctrl_down: bool,
+    sendinput_blocked: bool, remote_fg: bool, fg_blocked: bool,
+) -> bool {
+    !sendinput_blocked && !remote_fg && !fg_blocked && should_release_stuck_alt(vk, async_down, tracked_down, ctrl_down)
+}
+
+/// Runs a `RecoverRelease` on `kb-synth`: skips `SendInput` if the key already cleared or was re-pressed, or if
+/// the foreground window blocks `SendInput` / is a remote desktop, and trips `SENDINPUT_BLOCKED` after consecutive
+/// silent drops so UIPI/anti-cheat filters never cause a swallow loop.
 pub(in crate::run) unsafe fn exec_recover_release(vk: u16, ext: bool) -> bool {
-    let still_down = should_release_stuck_alt(
-        vk,
-        GetAsyncKeyState(vk as i32) < 0,
-        modifier_tracked_down(vk),
-        GetAsyncKeyState(VK_CONTROL as i32) < 0,
-    );
+    let async_down = GetAsyncKeyState(vk as i32) < 0;
+    let tracked_down = modifier_tracked_down(vk);
+    let ctrl_down = GetAsyncKeyState(VK_CONTROL as i32) < 0;
+    let still_down = should_release_stuck_alt(vk, async_down, tracked_down, ctrl_down);
     if !still_down {
         STUCK_DROP_STREAK.store(0, Relaxed);
         return true;
     }
+    let blocked = SENDINPUT_BLOCKED.load(Relaxed);
+    let remote = REMOTE_FG.load(Relaxed);
+    let fg_blocked = if !blocked && !remote {
+        let fg = GetForegroundWindow();
+        let mut pid = 0u32;
+        if !fg.is_null() { GetWindowThreadProcessId(fg, &mut pid); }
+        let b = fg_blocks_synth(pid);
+        if b { SENDINPUT_BLOCKED.store(true, Relaxed); }
+        b
+    } else {
+        false
+    };
+    if !should_run_recover_release(vk, async_down, tracked_down, ctrl_down, blocked, remote, fg_blocked) {
+        return false;
+    }
     if !masked_release(vk, ext) {
         SENDINPUT_BLOCKED.store(true, Relaxed);
+        if matches!(vk, VK_LWIN | VK_RWIN) { note_suppress(false); }
         return false;
     }
     let still_stuck = should_release_stuck_alt(
@@ -86,8 +111,9 @@ fn note_swallowed_key(vk: u32) {
 }
 
 /// Tracks `WIN_DOWN` and recovers a stuck Win release (or stale `WIN_DOWN`) on real non-Win key-downs.
+/// `own_synth` is true only for topbar's own tagged synthetic events, not external injected input.
 /// Returns `((prev_win, next_win), swallowed)`.
-pub(in crate::run) unsafe fn track_win_key(vk: u32, down: bool, injected: bool) -> ((u8, u8), bool) {
+pub(in crate::run) unsafe fn track_win_key(vk: u32, down: bool, own_synth: bool) -> ((u8, u8), bool) {
     let prev = WIN_DOWN.load(Relaxed);
     let next = win_down_after(prev, vk, down);
     if next != prev {
@@ -97,7 +123,7 @@ pub(in crate::run) unsafe fn track_win_key(vk: u32, down: bool, injected: bool) 
         }
         return ((prev, next), false);
     }
-    if matches!(vk as u16, VK_LWIN | VK_RWIN) || !down || injected {
+    if matches!(vk as u16, VK_LWIN | VK_RWIN) || !down || own_synth {
         return ((prev, next), false);
     }
     // a lost release leaves Win held: typing G then opened the Game Bar (#308). Win+V's panel steals the keyboard
@@ -134,9 +160,10 @@ pub(in crate::run) unsafe fn track_win_key(vk: u32, down: bool, injected: bool) 
 }
 
 /// Pure Alt key transition used by `track_alt_key`: updates tracked state, clears stale L/R bits when both physical
-/// keys are up, then queues recovery. Returns whether the key-down must be swallowed.
+/// keys are up, then queues recovery. `own_synth` is true only for topbar's own tagged synthetic events, not external
+/// injected input. Returns whether the key-down must be swallowed.
 pub(in crate::run) fn track_alt_state(
-    alt_down: &AtomicU8, vk: u32, down: bool, injected: bool, sys_alt: u8, ctrl_down: bool, remote_fg: bool,
+    alt_down: &AtomicU8, vk: u32, down: bool, own_synth: bool, sys_alt: u8, ctrl_down: bool, remote_fg: bool,
     switching: bool, mut queue: impl FnMut(u16, bool) -> bool, mut swallow: impl FnMut(u32),
 ) -> bool {
     let prev = alt_down.load(Relaxed);
@@ -145,7 +172,7 @@ pub(in crate::run) fn track_alt_state(
         alt_down.store(next, Relaxed);
         return false;
     }
-    if matches!(vk as u16, VK_LMENU | VK_RMENU | VK_MENU) || !down || injected || switching {
+    if matches!(vk as u16, VK_LMENU | VK_RMENU | VK_MENU) || !down || own_synth || switching {
         return false;
     }
     let mut seen = next;
@@ -171,14 +198,15 @@ pub(in crate::run) fn track_alt_state(
 }
 
 /// Tracks `ALT_DOWN` and recovers a stuck Alt release (or stale `ALT_DOWN`) on real non-Alt key-downs.
-pub(in crate::run) unsafe fn track_alt_key(vk: u32, down: bool, injected: bool) -> bool {
+/// `own_synth` is true only for topbar's own tagged synthetic events, not external injected input.
+pub(in crate::run) unsafe fn track_alt_key(vk: u32, down: bool, own_synth: bool) -> bool {
     let sys = alt_system_bits(
         GetAsyncKeyState(VK_LMENU as i32) < 0,
         GetAsyncKeyState(VK_RMENU as i32) < 0,
         GetAsyncKeyState(VK_MENU as i32) < 0,
     );
     track_alt_state(
-        &ALT_DOWN, vk, down, injected, sys, GetAsyncKeyState(VK_CONTROL as i32) < 0, REMOTE_FG.load(Relaxed),
+        &ALT_DOWN, vk, down, own_synth, sys, GetAsyncKeyState(VK_CONTROL as i32) < 0, REMOTE_FG.load(Relaxed),
         SWITCHING.load(Relaxed), queue_recover_release, note_swallowed_key,
     )
 }
@@ -265,9 +293,9 @@ fn own_uipi() -> Option<(u32, bool)> {
     })
 }
 
-/// True when the foreground process rejects our `TOKEN_QUERY` or sits above our UIPI boundary (higher integrity
-/// level or UIAccess at the same integrity level), meaning `SendInput` from this process will be blocked.
-pub(in crate::run) unsafe fn fg_blocks_synth(pid: u32) -> bool {
+/// True when the target process rejects our `TOKEN_QUERY` or sits above our UIPI boundary (higher integrity
+/// level or UIAccess at the same integrity level), meaning cross-process input or window placement will be blocked.
+pub(crate) unsafe fn fg_blocks_synth(pid: u32) -> bool {
     use windows_sys::Win32::{
         Foundation::{ERROR_ACCESS_DENIED, GetLastError},
         Security::TOKEN_QUERY,
@@ -303,5 +331,21 @@ mod tests {
     fn our_own_token_is_read() {
         let (level, _) = super::own_uipi().expect("our own token");
         assert!(level >= 0x1000, "{level:#x}"); // SECURITY_MANDATORY_LOW_RID, the least a test can run with
+    }
+
+    #[test]
+    fn recover_release_skips_when_blocked_remote_or_uipi_foreground() {
+        use super::{VK_LMENU, VK_LWIN, VK_RMENU, VK_RWIN, should_run_recover_release};
+        assert!(should_run_recover_release(VK_LWIN, true, false, false, false, false, false));
+        assert!(should_run_recover_release(VK_RWIN, true, false, false, false, false, false));
+        // Any SendInput block, remote desktop, or elevated/UIPI foreground prevents injecting [0xE8, Win-up].
+        assert!(!should_run_recover_release(VK_LWIN, true, false, false, true, false, false));
+        assert!(!should_run_recover_release(VK_LWIN, true, false, false, false, true, false));
+        assert!(!should_run_recover_release(VK_LWIN, true, false, false, false, false, true));
+        assert!(!should_run_recover_release(VK_LMENU, true, false, false, false, false, true));
+        // Key already cleared, re-pressed, or AltGr stays skipped as before.
+        assert!(!should_run_recover_release(VK_LWIN, false, false, false, false, false, false));
+        assert!(!should_run_recover_release(VK_LWIN, true, true, false, false, false, false));
+        assert!(!should_run_recover_release(VK_RMENU, true, false, true, false, false, false));
     }
 }

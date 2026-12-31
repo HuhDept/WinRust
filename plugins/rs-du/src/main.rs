@@ -93,19 +93,31 @@ fn depth_of(recs: &HashMap<u32, Rec>, mut id: u32, cap: usize) -> usize {
 fn scan_args<'a>(args: impl IntoIterator<Item = &'a str>) -> Option<(Option<char>, usize, usize)> {
     let mut args = args.into_iter();
     let (mut drive, mut top, mut depth) = (None, None, None);
+    let (mut command, mut mode, mut scope) = (None, None, None);
     while let Some(arg) = args.next() {
-        match arg {
+        let group = match arg {
             "--top" | "--depth" => {
                 let value = args.next()?.parse().ok()?;
                 (if arg == "--top" { &mut top } else { &mut depth }).get_or_insert(value);
+                continue;
             }
-            "--logical" | "--json" | "--clean" | "--apply" | "--ask" | "--all" | "--safe" | "--restore" | "--purge" | "--purge-old" => {}
+            "--logical" | "--json" => continue,
+            "--clean" | "--restore" | "--purge" | "--purge-old" => &mut command,
+            "--apply" | "--ask" => &mut mode,
+            "--all" | "--safe" => &mut scope,
             _ => match arg.as_bytes() {
-                [c, b':'] | [c, b':', b'\\' | b'/'] if c.is_ascii_alphabetic() && drive.is_none() => drive = Some(c.to_ascii_uppercase() as char),
+                [c, b':'] | [c, b':', b'\\' | b'/'] if c.is_ascii_alphabetic() && drive.is_none() => {
+                    drive = Some(c.to_ascii_uppercase() as char);
+                    continue;
+                }
                 _ => return None,
             },
-        }
+        };
+        if *group.get_or_insert(arg) != arg { return None; }
     }
+    if (mode.is_some() || scope.is_some()) && command != Some("--clean") { return None; }
+    // Enter in the interactive prompt always means the green and yellow items.
+    if mode == Some("--ask") && scope.is_some() { return None; }
     Some((drive, top.unwrap_or(20), depth.unwrap_or(2)))
 }
 
@@ -114,7 +126,7 @@ fn main() {
     let a: Vec<String> = winrust_common::launch::args().skip(1).collect();
     let flag = |f: &str| a.iter().any(|x| x == f);
     let Some((drive, top, depth)) = scan_args(a.iter().map(String::as_str)) else {
-        eprintln!("rs-du [X:] [--top N] [--depth N] [--logical] [--json] [--clean [--apply | --ask] [--all | --safe] | --restore | --purge | --purge-old]");
+        eprintln!("rs-du [X:] [--top N] [--depth N] [--logical] [--json] [--clean [--ask | [--apply] [--all | --safe]] | --restore | --purge | --purge-old]");
         std::process::exit(2);
     };
     let (logical, json) = (flag("--logical"), flag("--json"));
@@ -147,10 +159,10 @@ fn main() {
         let j = |v: &[(String, u64)]| v.iter().map(|(p, s)| format!("{{\"path\":\"{}\",\"bytes\":{s}}}", json_escape(p))).collect::<Vec<_>>().join(",");
         println!("{{\"drive\":\"{drive}\",\"folders\":[{}],\"files\":[{}]}}", j(&d), j(&f));
     } else {
-        println!("{}", tf!("{drive}: записей {0}, всего {1} ({2}), {3:.2} с", "{drive}: {0} records, {1} total ({2}), {3:.2}s", ar: "{drive}: {0} سجل، {1} إجمالًا ({2})، {3:.2}s", ja: "{drive}: {0} レコード、合計 {1} ({2})、{3:.2} 秒", pt: "{drive}: {0} registros, {1} no total ({2}), {3:.2}s", zh: "{drive}: {0} 条记录，共 {1}（{2}），{3:.2} 秒", es: "{drive}: {0} registros, {1} en total ({2}), {3:.2}s", de: "{drive}: {0} Einträge, {1} gesamt ({2}), {3:.2} s", fr: "{drive} : {0} enregistrements, {1} au total ({2}), {3 :.2}s", tr: "{drive}: {0} kayıt, toplam {1} ({2}), {3:.2} sn", tw: "{drive}: {0} 筆記錄，總計 {1}（{2}），{3:.2} 秒", uk: "{drive}: записів {0}, усього {1} ({2}), {3:.2} с", pl: "{drive}: rekordów: {0}, łącznie: {1} ({2}), {3:.2} s", recs.len(), human(tot.get(&ROOT).copied().unwrap_or(0)), if logical { t!("логический", "logical", ar: "منطقي", ja: "論理", pt: "lógico", zh: "逻辑大小", es: "lógico", de: "logisch", fr: "logique", tr: "mantıksal", tw: "邏輯大小", uk: "логічний", pl: "logiczny") } else { t!("на диске", "on disk", ar: "على القرص", ja: "ディスク上", pt: "no disco", zh: "占用空间", es: "en disco", de: "auf dem Datenträger", fr: "sur le disque", tr: "diskte", tw: "磁碟佔用", uk: "на диску", pl: "na dysku") }, t.elapsed().as_secs_f32()));
-        println!("{}", tf!("\nПапки (глубина <= {depth}):", "\nFolders (depth <= {depth}):", ar: "\nالمجلدات (العمق <= {depth}):", ja: "\nフォルダー (深さ <= {depth}):", pt: "\nPastas (profundidade <= {depth}):", zh: "\n文件夹（深度 <= {depth}）：", es: "\nCarpetas (profundidad <= {depth}):", de: "\nOrdner (Tiefe <= {depth}):", fr: "\nDossiers (profondeur <= {depth}) :", tr: "\nKlasörler (derinlik <= {depth}):", tw: "\n資料夾（深度 <= {depth}）：", uk: "\nТеки (глибина <= {depth}):", pl: "\nFoldery (głębokość <= {depth}):"));
+        println!("{}", trf!("rs_du.records_total_s", recs.len(), human(tot.get(&ROOT).copied().unwrap_or(0)), if logical { tr!("rs_du.logical") } else { tr!("rs_du.on_disk") }, t.elapsed().as_secs_f32(), drive = drive));
+        println!("{}", trf!("rs_du.folders_depth", depth = depth));
         for (p, s) in &d { println!("{:>10}  {p}", human(*s)); }
-        println!("{}", t!("\nФайлы:", "\nFiles:", ar: "\nالملفات:", ja: "\nファイル:", pt: "\nArquivos:", zh: "\n文件：", es: "\nArchivos:", de: "\nDateien:", fr: "\nFichiers :", tr: "\nDosyalar:", tw: "\n檔案：", uk: "\nФайли:", pl: "\nPliki:"));
+        println!("{}", tr!("rs_du.files"));
         for (p, s) in &f { println!("{:>10}  {p}", human(*s)); }
     }
 }
@@ -173,6 +185,37 @@ mod tests {
         }
         assert_eq!(scan_args(["C:", "D:"]), None);
         assert_eq!(scan_args(["--depth", r"D:\"]), None);
+    }
+
+    #[test]
+    fn documented_cleanup_modes_accept_reordered_and_repeated_flags() {
+        for args in [
+            "--clean", "--clean --all", "--clean --safe", "--clean --ask", "--clean --apply", "--clean --apply --all",
+            "--safe --apply --clean", "--clean --ask --ask", "--clean --apply --all --all",
+            "--restore", "--purge", "--purge-old --purge-old",
+        ] {
+            assert_eq!(scan_args(args.split_whitespace()), Some((None, 20, 2)), "{args}");
+        }
+        assert_eq!(scan_args(["--logical", "--json", "d:", "--depth", "3"]), Some((Some('D'), 20, 3)));
+    }
+
+    #[test]
+    fn conflicting_cleanup_flags_are_rejected_before_dispatch() {
+        assert_eq!(scan_args(["--clean", "--apply", "--all", "--safe"]), None);
+        for args in [
+            ["--clean", "--ask", "--all"],
+            ["--clean", "--ask", "--safe"],
+            ["--clean", "--ask", "--apply"],
+            ["--clean", "--safe", "--all"],
+            ["--purge", "--ask", "D:"],
+            ["--apply", "--safe", "D:"],
+            ["--clean", "--purge", "D:"],
+            ["--purge-old", "--purge", "D:"],
+            ["--restore", "--purge", "D:"],
+        ] {
+            assert_eq!(scan_args(args), None, "{args:?}");
+            assert_eq!(scan_args(args.into_iter().rev()), None, "{args:?} reversed");
+        }
     }
 
     #[test]

@@ -174,13 +174,12 @@ pub(crate) unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wp: WPARAM,
         if c.dw == 1 && c.cb as usize >= TRAY_DATA && !c.p.is_null() {
             let (ok, changed) = tray_msg(std::slice::from_raw_parts(c.p, c.cb as usize));
             if changed {
-                second::invalidate(); // the icons kept on the other monitors' bars
-                crate::icon_contrast::clear_cache(); // replaced or removed icons may free handles the next icon reuses
                 let bar = BAR.load(Relaxed) as HWND;
+                if !bar.is_null() {
+                    super::repaint_if_changed(bar, false); // and the other monitors' bars: only for an icon that one of them shows
+                }
                 if IsWindowVisible(TRAYFLY.get()) != 0 {
                     fly_refresh(); // startup apps can add another row while the overflow is open
-                } else if !bar.is_null() {
-                    super::repaint_if_changed(bar, false);
                 }
             }
             return ok as LRESULT;

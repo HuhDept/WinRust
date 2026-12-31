@@ -50,14 +50,10 @@ pub fn lang() -> Lang {
 }
 
 macro_rules! t {
+    (@zh) => { None };
+    (@zh $zh:literal) => { Some($zh) };
     ($ru:literal, $en:literal, tw: $tw:literal $(, zh: $zh:literal)? $(,)?) => {{
-        match crate::ui_language::lang() {
-            winrust_common::Lang::Ru => $ru,
-            winrust_common::Lang::ZhTw => $tw,
-            winrust_common::Lang::En => $en,
-            $(winrust_common::Lang::Zh => $zh,)?
-            lang => crate::translations::lookup(lang, $en).unwrap_or($en),
-        }
+        crate::translations::select(crate::ui_language::lang(), $ru, $en, $tw, t!(@zh $($zh)?))
     }};
 }
 

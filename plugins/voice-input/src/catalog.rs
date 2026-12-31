@@ -269,6 +269,15 @@ mod tests {
     }
 
     #[test]
+    fn every_catalog_language_has_a_display_name() {
+        for code in MODELS.iter().map(|m| m.languages).chain(WHISPER_LANGUAGES.iter().copied()) {
+            let name = language_name(code);
+            assert_ne!(name, code, "missing display name for {code}");
+            assert!(!name.is_empty());
+        }
+    }
+
+    #[test]
     fn model_languages_follow_the_engine() {
         let whisper = find("whisper-tiny").unwrap();
         assert!(whisper.supports("auto") && whisper.supports("ru") && whisper.supports("en"));

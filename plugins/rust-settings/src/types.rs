@@ -50,6 +50,7 @@ pub(crate) enum Row {
 pub(crate) enum Dial {
     Sound(audio::Src),
     Bright,
+    Night,
 }
 
 impl Dial {
@@ -57,12 +58,14 @@ impl Dial {
         match self {
             Dial::Sound(src) => audio::volume(src),
             Dial::Bright => bright::level(),
+            Dial::Night => winrust_common::night_light::level(),
         }
     }
-    pub(crate) fn set(self, v: f32) {
+    pub(crate) fn set(self, v: f32, dragging: bool) {
         match self {
             Dial::Sound(src) => audio::set_volume(src, v),
             Dial::Bright => bright::set(v),
+            Dial::Night => { winrust_common::night_light::set_level((v * 100.0).round() as u32, dragging); }
         }
         if self == Dial::Sound(audio::Src::Out) {
             overview::set_volume(v);
@@ -109,7 +112,7 @@ pub(crate) enum Op {
     OutDev, // playback device
     InDev,  // recording device
     AppOut(u32), // the playback device of one app (its process)
-    Night,  // night-light strength
+    Night,  // night-light switch
     NightSchedule, // the times Night Light turns on and off
     Proxy,  // asks for the proxy address
     Pac,    // asks for the proxy script address
@@ -127,6 +130,7 @@ pub(crate) enum Op {
     Gallery, // show or hide the standard WinRust styles below this row
     BarOpt(u8), // a %APPDATA% choice of topbar, see topbar_opts
     BarFlag(u8), StartList, StartGroups, // topbar flag; Start list and letter groups
+    ExplorerOpt(u8), ExplorerFlag(u8), // rust-explorer options, see explorer_opts
     WinRustAutoUpdate, // turns WinRust's scheduled auto-update on/off
     WinRustNotifyOnly, // switch between silent auto-install and notify-before-install
     WinRustDevChannel, // opt-in Developer update channel toggle
@@ -167,7 +171,8 @@ pub(crate) enum Cmd {
     BtPair(String),
     BtDevice(String), // a paired device: click connects or disconnects, right click offers both and to remove it
     BtRemove(String), // its trash button: removes after a second click
-    BtScan(bool), // whether the list of nearby devices is unfolded
+    BtScan,
+    BtStop,
     Portal,
     DisconnectWifi(wifi::Net), // drops the active WLAN connection of the network's adapter
     AppsSort,
@@ -217,6 +222,10 @@ pub(crate) enum Cmd {
     NativeSettings(&'static str),
     /// Opens the Windows Network Connection Status (when `up`) or Properties dialog for an adapter GUID.
     AdapterStatus(String, bool),
+    /// Copies only the visible Windows edition, version and build from About.
+    CopyWindowsInfo(String),
+    /// Copies only the displayed processor and memory from About.
+    CopyHardwareInfo(String),
 }
 pub(crate) struct Page {
     pub(crate) title: String,

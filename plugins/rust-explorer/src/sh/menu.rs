@@ -1,32 +1,41 @@
 use super::ole_pump::pump_ole_messages;
 use std::{ffi::c_void, path::{Path, PathBuf}};
 use windows::{core::*, Win32::{Foundation::*, System::Ole::*, UI::{Shell::*, WindowsAndMessaging::*}}};
-use super::{is_portable, bg_menu::{BgSiteGuard, folder_bg_context_menu}, clip::selection_ui, menu_util::{CMIC_MASK_ASYNCOK, CMIC_MASK_NOASYNC, QUERY_TIMEOUT_MS, MenuMessages, SHELL_MENU_BUSY, MENU_HOST_REG, MenuMessagesGuard, prepare_shell_menu, MenuChoice, command_verb, shell_verb_is_read_only, invoke_shell_verb, menu_host_proc, query_shell_menu}};
+use super::{is_portable, bg_menu::{BgSiteGuard, ContextMenus, ShellEntry, desktop_combined_context_menus, entry_contains_id, folder_bg_context_menu, insert_top_entries}, clip::selection_ui, menu_util::{CMIC_MASK_ASYNCOK, CMIC_MASK_NOASYNC, QUERY_TIMEOUT_MS, SHELL_MENU_BUSY, MENU_HOST_REG, MenuMessagesGuard, MenuChoice, command_verb_offset, shell_verb_is_read_only, invoke_shell_verb_offset, menu_host_proc}};
 #[cfg(test)]
-use super::{clip::ui, menu_util::{is_plain_command, query_populated}};
+use super::{clip::ui, menu_util::{command_verb, is_plain_command, query_populated}};
 
 pub(super) enum MenuTarget {
     Selection(Vec<PathBuf>),
     FolderBg(PathBuf),
+    DesktopBg { dir: PathBuf, top: Vec<ShellEntry>, force_shift: bool },
 }
 
 impl MenuTarget {
     fn is_portable(&self) -> bool {
         matches!(self, Self::Selection(paths) if paths.iter().any(is_portable))
     }
-    unsafe fn context_menu(&self, hwnd: HWND, desktop: bool) -> Result<(IContextMenu, BgSiteGuard)> {
+    fn top_entries(&self) -> &[ShellEntry] {
+        match self { Self::DesktopBg { top, .. } => top, _ => &[] }
+    }
+    unsafe fn context_menus(&self, hwnd: HWND, desktop: bool) -> Result<ContextMenus> {
         match self {
-            Self::Selection(paths) => selection_ui(hwnd, paths, desktop).map(|cm| (cm, BgSiteGuard::none())),
-            Self::FolderBg(dir) => unsafe { folder_bg_context_menu(hwnd, dir) },
+            Self::Selection(paths) => selection_ui(hwnd, paths, desktop).map(|cm| ContextMenus::single(cm, BgSiteGuard::none())),
+            Self::FolderBg(dir) => unsafe { folder_bg_context_menu(hwnd, dir).map(|(cm, site)| ContextMenus::single(cm, site)) },
+            Self::DesktopBg { dir, .. } => unsafe { desktop_combined_context_menus(hwnd, dir) },
         }
     }
     fn query_flags(&self, shift: bool) -> u32 {
-        let base = match self { Self::Selection(_) => CMF_NORMAL, Self::FolderBg(_) => CMF_NORMAL | CMF_EXPLORE };
-        if shift { base | CMF_EXTENDEDVERBS } else { base }
+        let (base, ext) = match self {
+            Self::Selection(_) => (CMF_NORMAL, shift),
+            Self::FolderBg(_) => (CMF_NORMAL | CMF_EXPLORE, shift),
+            Self::DesktopBg { force_shift, .. } => (CMF_NORMAL | CMF_EXPLORE | CMF_NODEFAULT, shift || *force_shift),
+        };
+        if ext { base | CMF_EXTENDEDVERBS } else { base }
     }
-    fn extra_at_bottom(&self) -> bool { matches!(self, Self::FolderBg(_)) }
+    fn extra_at_bottom(&self) -> bool { matches!(self, Self::FolderBg(_) | Self::DesktopBg { .. }) }
     fn intercept_properties(&self) -> bool {
-        match self { Self::Selection(paths) => !paths.is_empty(), Self::FolderBg(_) => true }
+        match self { Self::Selection(paths) => !paths.is_empty(), Self::FolderBg(_) | Self::DesktopBg { .. } => true }
     }
     fn intercept_open_with(&self) -> bool {
         matches!(self, Self::Selection(paths) if paths.len() == 1 && paths[0].is_file())
@@ -52,7 +61,7 @@ impl MenuTarget {
     fn invoke_dir(&self) -> Option<&Path> {
         match self {
             Self::Selection(paths) => paths.first().filter(|p| p.is_absolute() && !is_portable(p)).and_then(|p| p.parent()),
-            Self::FolderBg(dir) => Some(dir.as_path()),
+            Self::FolderBg(dir) | Self::DesktopBg { dir, .. } => Some(dir.as_path()),
         }
     }
 }
@@ -60,27 +69,27 @@ impl MenuTarget {
 /// Runs the shell menu synchronously on the current thread (used for MTP portable items whose IShellItem lives in main TLS, or fallback).
 unsafe fn show_inline(hwnd: HWND, target: &MenuTarget, extra: &[(u32, &str)], pt: POINT, shift: bool, desktop: bool, themed: bool, undoable: bool) -> Result<MenuChoice> {
     unsafe {
-        let (cm, _site) = target.context_menu(hwnd, desktop)?;
+        let cms = target.context_menus(hwnd, desktop)?;
         let menu = CreatePopupMenu()?;
         let mut popup = crate::menu::Popup::new(menu.0);
-        query_shell_menu(&cm, menu, target.query_flags(shift))?;
-        prepare_shell_menu(&cm, menu, extra, target.extra_at_bottom());
+        cms.populate(menu, target.query_flags(shift))?;
+        insert_top_entries(menu, target.top_entries());
+        cms.prepare(menu, extra, target.extra_at_bottom());
         if themed { popup.apply_shell_theme(); }
-        let msg = if crate::menu::themed_shell_active() { cm.cast::<IContextMenu3>().ok().map(MenuMessages::Themed) } else { None };
-        let _guard = MenuMessagesGuard::set(msg.or_else(|| cm.cast::<IContextMenu2>().ok().map(MenuMessages::Native)));
+        let _guard = MenuMessagesGuard::set(cms.messages(crate::menu::themed_shell_active()));
         let _ = SetForegroundWindow(hwnd);
         let id = TrackPopupMenuEx(menu, TPM_RETURNCMD.0 | TPM_RIGHTBUTTON.0, pt.x, pt.y, hwnd, None).0;
         let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0));
         drop(_guard);
-        if id == 0 || extra.iter().any(|e| e.0 as i32 == id) {
+        if id == 0 || extra.iter().any(|e| e.0 as i32 == id) || (id > 0 && entry_contains_id(target.top_entries(), id as u32)) {
             return Ok(if id == 0 { MenuChoice::Dismissed } else { MenuChoice::Custom(id as u32) });
         }
-        if id > 0 {
-            let verb = command_verb(&cm, id);
+        if let Some((cm, offset)) = cms.resolve(id) {
+            let verb = command_verb_offset(cm, offset);
             if let Some(choice) = target.intercept_verb(verb.as_deref(), undoable, winrust_common::settings::explorer_ready()) {
                 return Ok(choice);
             }
-            invoke_shell_verb(&cm, hwnd, id, pt, CMIC_MASK_ASYNCOK, target.invoke_dir())?;
+            invoke_shell_verb_offset(cm, hwnd, offset, pt, CMIC_MASK_ASYNCOK, target.invoke_dir())?;
             let mutates = undoable && !verb.as_deref().is_some_and(shell_verb_is_read_only);
             return Ok(MenuChoice::Shell { mutates });
         }
@@ -178,6 +187,7 @@ pub(super) fn show_target(h: *mut c_void, target: MenuTarget, extra: &[(u32, &st
         let target_fallback = match &target {
             MenuTarget::Selection(p) => MenuTarget::Selection(p.clone()),
             MenuTarget::FolderBg(d) => MenuTarget::FolderBg(d.clone()),
+            MenuTarget::DesktopBg { dir, top, force_shift } => MenuTarget::DesktopBg { dir: dir.clone(), top: top.clone(), force_shift: *force_shift },
         };
 
         let spawned = std::thread::Builder::new().name("rx-shell-menu".into()).spawn(move || {
@@ -210,24 +220,24 @@ pub(super) fn show_target(h: *mut c_void, target: MenuTarget, extra: &[(u32, &st
                 ev_w.set();
             };
 
-            let built = (|| -> Result<(IContextMenu, BgSiteGuard, crate::menu::Popup, HMENU)> {
-                let (cm, site) = target.context_menu(host, desktop)?;
+            let built = (|| -> Result<(ContextMenus, crate::menu::Popup, HMENU)> {
+                let cms = target.context_menus(host, desktop)?;
                 let menu = CreatePopupMenu()?;
                 let popup = crate::menu::Popup::new(menu.0);
-                query_shell_menu(&cm, menu, target.query_flags(shift))?;
-                Ok((cm, site, popup, menu))
+                cms.populate(menu, target.query_flags(shift))?;
+                Ok((cms, popup, menu))
             })();
 
-            let (cm, _site, mut popup, menu) = match built {
+            let (cms, mut popup, menu) = match built {
                 Ok(v) => v,
                 Err(e) => { signal(Err(e)); return; }
             };
             if cancel_w.load(Relaxed) { return; }
 
-            prepare_shell_menu(&cm, menu, &extra_owned, target.extra_at_bottom());
+            insert_top_entries(menu, target.top_entries());
+            cms.prepare(menu, &extra_owned, target.extra_at_bottom());
             if themed { popup.apply_shell_theme(); }
-            let msg = if crate::menu::themed_shell_active() { cm.cast::<IContextMenu3>().ok().map(MenuMessages::Themed) } else { None };
-            let _guard = MenuMessagesGuard::set(msg.or_else(|| cm.cast::<IContextMenu2>().ok().map(MenuMessages::Native)));
+            let _guard = MenuMessagesGuard::set(cms.messages(crate::menu::themed_shell_active()));
 
             ready_w.store(true, Relaxed);
             let _ = SetForegroundWindow(host);
@@ -235,14 +245,15 @@ pub(super) fn show_target(h: *mut c_void, target: MenuTarget, extra: &[(u32, &st
             let _ = PostMessageW(Some(host), WM_NULL, WPARAM(0), LPARAM(0));
             drop(_guard);
 
-            if id == 0 || extra_owned.iter().any(|e| e.0 as i32 == id) {
+            if id == 0 || extra_owned.iter().any(|e| e.0 as i32 == id) || (id > 0 && entry_contains_id(target.top_entries(), id as u32)) {
                 if !desktop && GetForegroundWindow() == host {
                     let _ = SetForegroundWindow(HWND(main_raw as *mut c_void));
                 }
                 signal(Ok(if id == 0 { MenuChoice::Dismissed } else { MenuChoice::Custom(id as u32) }));
                 return;
             }
-            let verb = command_verb(&cm, id);
+            let Some((cm, offset)) = cms.resolve(id) else { signal(Ok(MenuChoice::Dismissed)); return; };
+            let verb = command_verb_offset(cm, offset);
             if let Some(choice) = target.intercept_verb(verb.as_deref(), undoable, winrust_common::settings::explorer_ready()) {
                 if !desktop && GetForegroundWindow() == host {
                     let _ = SetForegroundWindow(HWND(main_raw as *mut c_void));
@@ -253,7 +264,7 @@ pub(super) fn show_target(h: *mut c_void, target: MenuTarget, extra: &[(u32, &st
             let mutates = undoable && !verb.as_deref().is_some_and(shell_verb_is_read_only);
             // Release the main UI thread immediately while InvokeCommand runs off-thread.
             signal(Ok(MenuChoice::Shell { mutates }));
-            let _ = invoke_shell_verb(&cm, HWND(main_raw as *mut c_void), id, pt, CMIC_MASK_NOASYNC, target.invoke_dir());
+            let _ = invoke_shell_verb_offset(cm, HWND(main_raw as *mut c_void), offset, pt, CMIC_MASK_NOASYNC, target.invoke_dir());
             // Preserve any clipboard data (e.g. Copy / Cut / Copy as path) before OleUninitialize.
             let _ = OleFlushClipboard();
             let _ = PostMessageW(Some(HWND(main_raw as *mut c_void)), crate::WM_APP, WPARAM(0), LPARAM(0));
@@ -373,6 +384,7 @@ mod menu_hang_tests {
         assert!(MenuTarget::Selection(vec![dir.clone()]).intercept_verb(Some("openas"), true, false).is_none());
         assert!(MenuTarget::Selection(vec![]).intercept_verb(Some("openas"), true, false).is_none());
         assert!(MenuTarget::FolderBg(dir.clone()).intercept_verb(Some("openas"), true, false).is_none());
+        assert!(MenuTarget::DesktopBg { dir: dir.clone(), top: vec![], force_shift: false }.intercept_verb(Some("openas"), true, false).is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -398,12 +410,13 @@ mod menu_hang_tests {
         std::fs::write(&bat, "@cd > \"%~dp0out.txt\"\r\n").unwrap();
         let target = MenuTarget::Selection(vec![bat]);
         unsafe {
-            let (cm, _site) = target.context_menu(HWND::default(), false).unwrap();
+            let cms = target.context_menus(HWND::default(), false).unwrap();
             let menu = CreatePopupMenu().unwrap();
-            query_shell_menu(&cm, menu, CMF_NORMAL).unwrap();
-            let id = (0..GetMenuItemCount(Some(menu))).map(|i| GetMenuItemID(menu, i) as i32)
-                .find(|&id| (1..=0x7FFF).contains(&id) && command_verb(&cm, id).as_deref() == Some("open")).unwrap();
-            invoke_shell_verb(&cm, HWND::default(), id, POINT::default(), CMIC_MASK_NOASYNC, target.invoke_dir()).unwrap();
+            cms.populate(menu, CMF_NORMAL).unwrap();
+            let (cm, offset) = (0..GetMenuItemCount(Some(menu))).map(|i| GetMenuItemID(menu, i) as i32)
+                .filter_map(|id| cms.resolve(id))
+                .find(|&(cm, offset)| command_verb_offset(cm, offset).as_deref() == Some("open")).unwrap();
+            invoke_shell_verb_offset(cm, HWND::default(), offset, POINT::default(), CMIC_MASK_NOASYNC, target.invoke_dir()).unwrap();
             let _ = DestroyMenu(menu);
         }
         let seen = (0..50).find_map(|_| {
@@ -412,6 +425,22 @@ mod menu_hang_tests {
         });
         let _ = std::fs::remove_dir_all(&d);
         assert_eq!(seen.unwrap().trim().to_lowercase(), d.to_string_lossy().to_lowercase());
+    }
+
+    #[test]
+    fn desktop_bg_target_uses_explore_flags_bottom_extra_and_safe_verb_interception() {
+        let dir = PathBuf::from(r"C:\Users\Public\Desktop");
+        let target = MenuTarget::DesktopBg { dir: dir.clone(), top: vec![], force_shift: false };
+        assert_eq!(target.query_flags(false), CMF_NORMAL | CMF_EXPLORE | CMF_NODEFAULT);
+        assert_eq!(target.query_flags(true), CMF_NORMAL | CMF_EXPLORE | CMF_NODEFAULT | CMF_EXTENDEDVERBS);
+        assert!(target.extra_at_bottom());
+        assert!(target.intercept_properties());
+        assert_eq!(target.invoke_dir(), Some(dir.as_path()));
+        assert!(matches!(target.intercept_verb(Some("properties"), true, false), Some(MenuChoice::Custom(id)) if id == crate::MENU_PROPERTIES));
+        assert!(matches!(target.intercept_verb(Some("paste"), true, false), Some(MenuChoice::Paste)));
+        assert!(target.intercept_verb(Some("display"), true, false).is_none());
+        assert!(target.intercept_verb(Some("personalize"), true, false).is_none());
+        assert!(target.intercept_verb(Some("openas"), true, false).is_none());
     }
 
     /// The handler of "Send to" finds the chosen row by its position (#4086).

@@ -159,7 +159,7 @@ pub(crate) unsafe fn click(hwnd: HWND, id: usize) {
         (0, ID_TRY) => {
             match env::current_exe().and_then(|e| Command::new(e).arg("try").spawn()) {
                 Ok(_) => { ShowWindow(hwnd, SW_MINIMIZE); }
-                Err(e) => *MSG.lock().unwrap() = (tf!("Ошибка: {e}", "Error: {e}", ar: "خطأ: {e}", ja: "エラー: {e}", pt: "Erro: {e}", zh: "错误：{e}", es: "Error: {e}", de: "Fehler: {e}", fr: "Erreur : {e}", tr: "Hata: {e}", tw: "錯誤：{e}", uk: "Помилка: {e}", pl: "Błąd: {e}"), false),
+                Err(e) => *MSG.lock().unwrap() = (trf!("installer.error_4", e = e), false),
             }
             repaint();
         }

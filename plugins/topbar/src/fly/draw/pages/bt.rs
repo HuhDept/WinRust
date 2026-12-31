@@ -20,7 +20,7 @@ pub(in crate::fly::draw) unsafe fn paint_bt(dc: HDC, k: Kind, w: i32, f_txt: HFO
     } else {
         None
     };
-    let hdr = detail_header::detail_header_rects(w, detail_header::bt_back(), sub.is_some(), on);
+    let hdr = detail_header::detail_header_rects(w, detail_header::bt_back(), sub.is_some(), BT_ON.get().is_some());
     if let Some([l, t, ri, b]) = hdr.back {
         let br = r(l, t, ri, b);
         g(Act::BtBack, br, card, mix(card, pal().text, 0.1), sc(32));
@@ -36,23 +36,11 @@ pub(in crate::fly::draw) unsafe fn paint_bt(dc: HDC, k: Kind, w: i32, f_txt: HFO
     if let Some([l, t, ri, b]) = hdr.scan {
         let b = r(l, t, ri, b);
         g(Act::BtScan, b, card, mix(card, pal().text, 0.1), sc(32));
-        let since = now_ms().saturating_sub(BT_SCAN_SPIN.get());
-        if since < 1500 {
-            spinner(dc, b, pal().accent, (since % 900) as f32 * 0.4);
-            BUSY.set(true);
-        } else {
-            SelectObject(dc, f_glyph);
-            text(dc, "\u{E72C}", b, icon_ink(), DT_CENTER);
-        }
+        SelectObject(dc, f_glyph);
+        text(dc, "\u{E710}", b, icon_ink(), DT_CENTER);
     }
     let sw = r(hdr.switch[0], hdr.switch[1], hdr.switch[2], hdr.switch[3]);
-    let ts = ease(hv(1_500_001, on));
-    let swh = sw.bottom - sw.top;
-    fill(dc, sw, mix(mix(card, pal().text, 0.18), pal().accent, ts), swh);
-    let kr = swh / 2 - sc(2);
-    let kx = sw.left + swh / 2 + ((sw.right - sw.left - swh) as f32 * ts) as i32;
-    let ky = (sw.top + sw.bottom) / 2;
-    fill(dc, RECT { left: kx - kr, top: ky - kr, right: kx + kr, bottom: ky + kr }, rgb(255, 255, 255), 2 * kr);
+    detail_switch(dc, sw, card, on, 1_500_001);
 
     let rs = rects(k);
     let (rows, label, _) = bt_rows();
@@ -124,7 +112,7 @@ pub(in crate::fly::draw) unsafe fn paint_bt(dc: HDC, k: Kind, w: i32, f_txt: HFO
                 fill(dc, RECT { left: l, top: rc.bottom - sc(5), right: rr, bottom: rc.bottom - sc(3) }, mix(card, pal().accent, 0.18), sc(2));
                 fill(dc, RECT { left: a.max(l), top: rc.bottom - sc(5), right: b.min(rr), bottom: rc.bottom - sc(3) }, pal().accent, sc(2));
             }
-            if d.connected {
+            if d.connected && d.audio {
                 if open && dev_busy.is_none() {
                     if let Some(&(ob, _)) = rs.iter().find(|(_, a)| *a == Act::BtOff(i)) {
                         g(Act::BtOff(i), ob, card, mix(card, BAD, 0.14), ob.bottom - ob.top);
@@ -135,7 +123,7 @@ pub(in crate::fly::draw) unsafe fn paint_bt(dc: HDC, k: Kind, w: i32, f_txt: HFO
                     SelectObject(dc, f_glyph);
                     text(dc, "\u{E73E}", RECT { left: rc.right - sc(44), right: rc.right - sc(14), ..rc }, ink(pal().accent), DT_CENTER);
                 }
-            } else if open && dev_busy.is_none() {
+            } else if bt_connect_hint(d, open, dev_busy.is_some()) {
                 SelectObject(dc, f_semi);
                 text(dc, t!("Подключить", "Connect", ar: "اتصال", ja: "接続", pt: "Conectar", zh: "连接", es: "Conectar", de: "Verbinden", fr: "Connecter", tr: "Bağlan", tw: "連線", uk: "Підключити", pl: "Połącz"), RECT { left: rc.right - sc(130), right: rc.right - sc(16), ..rc }, pal().accent, DT_RIGHT);
             }

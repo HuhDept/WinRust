@@ -45,7 +45,7 @@ pub fn looks(ui: &Ui, d: &Data, scale: f64) -> Option<Vec<Look>> {
             out.push((R::new(area.l, y, area.r, y + row_h), number(&row.cells)));
             continue;
         }
-        let base = (ui.sel.as_deref() == Some(row.key.as_str()), matches!(ui.hit, Hit::Row(j) | Hit::Chevron(j) if j == i), row.sev);
+        let base = (ui.sel.as_deref() == Some(row.key.as_str()), ui.row_focus, matches!(ui.hit, Hit::Row(j) | Hit::Chevron(j) if j == i), row.sev);
         for (n, &c) in lay.cols.iter().enumerate() {
             let hot = row.heat.get(c).copied().flatten().map(|(v, scale)| (heat(th, v, scale).c(), v < 0.05));
             // none, not there yet, or this one

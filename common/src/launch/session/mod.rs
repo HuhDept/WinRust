@@ -1,11 +1,17 @@
 //! Borrowing the session user's token for starting programs (see mod.rs).
 //!
-//! A program started from the desktop runs with the token of sihost.exe (or Explorer when it is missing), which is
-//! never elevated: an elevated bar or installer must not hand admin rights to the apps it opens. With UAC turned off
-//! every process of an administrator is elevated, so then a program gets the elevated token, as from Explorer.
+//! A program started from the desktop runs with the token of sihost.exe (or Explorer when it is missing): a non-elevated
+//! one whenever the session has one, so an elevated bar or installer does not hand admin rights to the apps it opens.
+//! When every session donor is elevated — UAC turned off (`EnableLUA = 0`), or an administrator account that is never
+//! filtered (the built-in Administrator with Admin Approval Mode off) — the desktop runs programs elevated too, so then
+//! a program gets the elevated token, as from Explorer.
 
 use std::path::Path;
 use windows_sys::Win32::Foundation::CloseHandle;
+
+mod donor;
+pub(super) use donor::{donor_elevations, elevated_donor_allowed};
+use donor::{donor_token_choice, DonorToken};
 
 /// Processes in this session whose token a program started from the desktop gets: sihost.exe first, Explorer after it.
 pub(super) fn session_donors() -> Vec<u32> {
@@ -78,6 +84,13 @@ pub fn has_session_user_token() -> bool {
         CloseHandle(tok);
         elevation == Some(false)
     })
+}
+
+/// True when this process is elevated and every session donor is elevated, so the desktop itself runs programs elevated:
+/// UAC off (`EnableLUA = 0`), or an administrator account that is never filtered (the built-in Administrator with Admin
+/// Approval Mode off). Unknown donors, an empty donor list, or an unelevated caller return false.
+pub fn all_session_donors_elevated() -> bool {
+    elevated_donor_allowed(super::elevated(), &donor_elevations(&session_donors()))
 }
 
 #[link(name = "userenv")]
@@ -158,10 +171,10 @@ fn spawn_for_donor(leave: bool, mut via_parent: impl FnMut() -> bool, mut via_to
 }
 
 /// Starts cmdline with the token of the session's own shell host (sihost.exe, or Explorer when it is missing): the
-/// token a program started from the desktop gets. Only a token that is not elevated is borrowed while UAC is on. With
-/// UAC off (`EnableLUA = 0`) every process of an administrator is elevated, so after the non-elevated donors it starts
-/// the program under an elevated one (#3662). Also outside a closed job, where the bar is after `leave_job`: `runas
-/// /trustlevel` would take the admin rights away, and nothing could ask for them back (#3492).
+/// token a program started from the desktop gets. A non-elevated donor is used whenever the session has one; an
+/// elevated caller uses an elevated donor only when every session donor is elevated — UAC off (`EnableLUA = 0`), or
+/// the built-in Administrator with Admin Approval Mode off (#3662) — also outside a closed job, where the bar is after
+/// `leave_job`: `runas /trustlevel` would take the admin rights away, and nothing could ask for them back (#3492).
 /// Needs an elevated caller. Prefers the local CreateProcessAsUserW call over CreateProcessWithTokenW
 /// (which makes a Secondary Logon service RPC that adds hundreds of milliseconds on a loaded machine), falls back to
 /// parent-process spawning under the donor when token spawning fails (#3907), and passes the target user's own
@@ -187,11 +200,24 @@ pub(super) fn as_session_user_wait(cmdline: &str, cwd: Option<&Path>, wait_ms: O
         enable_privilege("SeImpersonatePrivilege");
     });
     let leave = super::job::closed();
-    let uac_off = super::job::uac_disabled();
-    let mut elevated_donors = Vec::new();
+    let donor_pids = session_donors();
+    let elevations = donor_elevations(&donor_pids);
+    let choice = donor_token_choice(&elevations, super::elevated());
+    if choice == DonorToken::None {
+        return false;
+    }
     let explicit_dir = cwd_wide(cwd);
     unsafe {
-        for pid in session_donors() {
+        for (&pid, &elevation) in donor_pids.iter().zip(&elevations) {
+            if choice == DonorToken::Elevated {
+                if elevation == Some(true) && super::job::start_outside(pid, cmdline, true, cwd, true) {
+                    return true;
+                }
+                continue;
+            }
+            if elevation != Some(false) {
+                continue;
+            }
             let mut p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | READ_CONTROL, 0, pid);
             if p.is_null() {
                 p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
@@ -210,22 +236,10 @@ pub(super) fn as_session_user_wait(cmdline: &str, cwd: Option<&Path>, wait_ms: O
                 }
                 continue;
             }
-            match token_elevation(tok) {
-                Some(false) => {}
-                Some(true) => {
-                    CloseHandle(tok);
-                    CloseHandle(p);
-                    if uac_off {
-                        elevated_donors.push(pid);
-                    }
-                    continue;
-                }
-                None => {
-                    // Fail closed when elevation cannot be determined.
-                    CloseHandle(tok);
-                    CloseHandle(p);
-                    continue;
-                }
+            if token_elevation(tok) != Some(false) {
+                CloseHandle(tok);
+                CloseHandle(p);
+                continue;
             }
             let started = spawn_for_donor(
                 leave,
@@ -255,7 +269,7 @@ pub(super) fn as_session_user_wait(cmdline: &str, cwd: Option<&Path>, wait_ms: O
                 return true;
             }
         }
-        elevated_donors.into_iter().any(|pid| super::job::start_outside(pid, cmdline, true, cwd, true))
+        false
     }
 }
 
