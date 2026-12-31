@@ -105,12 +105,16 @@ mod tests {
 
     #[test]
     fn layout_fits_and_hit_table_agrees() {
-        let mut bar = Win7CommandBar { buttons: Win7CommandBar::default_commands() };
+        let mut bar = Win7CommandBar { buttons: Win7CommandBar::default_commands(), ..Default::default() };
         let area = rc(0, 0, 700, 31);
         let rects = bar.layout(area, 1.0);
         assert_eq!(rects.len(), bar.buttons.len());
         for r in &rects {
-            assert!(r.left >= area.left && r.right <= area.right, "a button escaped the bar: {:?}", r);
+            assert!(
+                r.left >= area.left && r.right <= area.right,
+                "a button escaped the bar: {}..{} outside {}..{}",
+                r.left, r.right, area.left, area.right
+            );
             assert!(r.bottom <= area.bottom && r.top >= area.top);
         }
         for (r, b) in rects.iter().zip(&bar.buttons) {
@@ -122,7 +126,7 @@ mod tests {
 
     #[test]
     fn narrow_bar_never_clips_buttons() {
-        let mut bar = Win7CommandBar { buttons: Win7CommandBar::default_commands() };
+        let mut bar = Win7CommandBar { buttons: Win7CommandBar::default_commands(), ..Default::default() };
         let area = rc(0, 0, 160, 31); // room for only one button
         let rects = bar.layout(area, 1.0);
         assert!(rects.len() < bar.buttons.len(), "narrow bar should drop the rest");
@@ -131,7 +135,7 @@ mod tests {
 
     #[test]
     fn disabled_buttons_never_hit() {
-        let mut bar = Win7CommandBar { buttons: Win7CommandBar::default_commands() };
+        let mut bar = Win7CommandBar { buttons: Win7CommandBar::default_commands(), ..Default::default() };
         let area = rc(0, 0, 700, 31);
         let rects = bar.layout(area, 1.0);
         bar.buttons[0].enabled = false;
