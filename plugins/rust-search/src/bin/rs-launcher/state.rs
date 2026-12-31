@@ -178,7 +178,7 @@ pub(crate) fn labels(path: &str) -> (String, String) {
     if let Some(id) = apps::id_of(path) {
         return (apps::name_of(path).unwrap_or_else(|| id.to_string()), application());
     }
-    let (dir, file) = path.rsplit_once('\\').unwrap_or(("", path));
+    let (dir, file) = path.trim_end_matches(['\\', '/']).rsplit_once(['\\', '/']).unwrap_or(("", path));
     if is_app(path) {
         let stem = file.trim_end_matches(".lnk").trim_end_matches(".LNK");
         (apps::system_label(path, winrust_common::lang()).unwrap_or_else(|| winrust_common::tables::start_name(stem)).to_owned(), application())
@@ -321,5 +321,17 @@ mod tests {
     fn a_hidden_or_already_closing_card_is_left_alone() {
         assert!(!close_after_deactivate(false, 1.0, false));
         assert!(!close_after_deactivate(true, 0.0, false));
+    }
+
+    #[test]
+    fn a_trailing_separator_never_blanks_the_row_title() {
+        // Only the label split trims trailing separators; the row keeps the path it opens (#5154).
+        assert_eq!(labels(r"C:\"), (r"C:\".into(), String::new()));
+        assert_eq!(labels(r"C:\Windows\"), (r"Windows".into(), r"C:".into()));
+        assert_eq!(labels(r"\\server\share\"), (r"share".into(), r"\\server".into()));
+        assert_eq!(labels(r"C:\Windows"), (r"Windows".into(), r"C:".into()), "no trailing separator: unchanged");
+        assert_eq!(labels("C:/Windows"), (r"Windows".into(), r"C:".into()), "forward slashes split too");
+        assert_eq!(labels("C:/"), ("C:/".into(), String::new()));
+        assert_eq!(labels("file.txt"), ("file.txt".into(), String::new()), "a bare name is unchanged");
     }
 }

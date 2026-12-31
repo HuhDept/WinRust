@@ -20,6 +20,28 @@ pub fn split(r: &str) -> Option<(&str, &str, &str, &str)> {
     Some((it.next()?, it.next()?, it.next()?, it.next()?))
 }
 
+/// A pasted path is an instant answer of its own: the whole line when it names a file or folder that
+/// exists, parsed the way the Run box parses a typed line (a quoted path, spaces, a bare drive). Returned
+/// as a plain path, so the card gives it the file's icon and Enter opens it like any file result (a folder
+/// in the file manager, a file with its default application). Only absolute paths become rows: relative
+/// input never becomes a row, even when it exists relative to the process's current directory; the card
+/// has no folder on screen (#5154). exists is injected: the query worker probes the disk, tests do not.
+pub fn pasted_path(line: &str, exists: impl Fn(&str) -> bool) -> Option<String> {
+    let line = line.trim();
+    if !crate::run::has_path(line) {
+        return None; // a bare name is a search, never a command
+    }
+    let (mut file, args) = crate::run::split_cmd(line, &exists);
+    if !args.is_empty() {
+        return None; // a command line with arguments is Run's job, not a pasted path
+    }
+    crate::run::drive_root(&mut file);
+    if !std::path::Path::new(&file).is_absolute() || !exists(&file) {
+        return None; // relative input never becomes a row; a missing path falls through
+    }
+    Some(file)
+}
+
 pub fn answers(q: &str, mods: &[Mod], procs: impl FnOnce() -> Vec<(u32, String)>) -> Vec<String> {
     answers_for_language(q, mods, procs, winrust_common::lang!())
 }
@@ -39,6 +61,11 @@ fn answers_for_language(q: &str, mods: &[Mod], procs: impl FnOnce() -> Vec<(u32,
 
 fn answers_direct<F: FnOnce() -> Vec<(u32, String)>>(q: &str, mods: &[Mod], procs: &mut Option<F>, lang: winrust_common::Lang) -> Vec<String> {
     let q = q.trim();
+    // A pasted path is an answer of its own, above the file results: Enter opens it like any file row.
+    // shortcut: an offline UNC exists() can stall this query worker until the SMB timeout (stale answers are dropped, threads are not cancelled), revisit only if a paste ever hangs.
+    if let Some(p) = pasted_path(q, |p| std::path::Path::new(p).exists()) {
+        return vec![p];
+    }
     let ql = q.to_lowercase();
     let mut v = vec![];
     // the mod store: "mods", "мод", "store", "магазин"
@@ -384,5 +411,53 @@ mod tests {
         assert_eq!(acts("ьщвы").first().map(String::as_str), Some("store"));
         assert_eq!(acts("лшдд ашкуа"), vec!["kill:42".to_string()]);
         assert!(acts("сфдс").contains(&"run:calc".to_string()));
+    }
+
+    #[test]
+    fn a_pasted_path_is_an_instant_row() {
+        // The card offers a pasted path that exists as a plain row of its own, above the file results:
+        // Enter opens it like any file result (a folder in the file manager, a file with its default app).
+        for q in [env!("CARGO_MANIFEST_DIR").to_string(), format!(r"{}\Cargo.toml", env!("CARGO_MANIFEST_DIR"))] {
+            let rows = answers(&q, &[], Vec::new);
+            assert_eq!(rows.first().map(String::as_str), Some(q.as_str()), "a pasted existing path must be the top row, got {rows:?}");
+            assert!(rows.iter().all(|r| split(r).is_none()), "the row is a plain path, not a quick action");
+        }
+    }
+
+    #[test]
+    fn pasted_paths_are_parsed_the_run_way() {
+        let exists = |p: &str| [r"C:\Users\ame", r"C:\App\x.exe", r"C:\Program Files\App\x.exe", r"\\server\share"].contains(&p);
+        // a directory, a file, a UNC share: taken whole
+        assert_eq!(pasted_path(r"C:\Users\ame", exists), Some(r"C:\Users\ame".into()));
+        assert_eq!(pasted_path(r"C:\App\x.exe", exists), Some(r"C:\App\x.exe".into()));
+        assert_eq!(pasted_path(r"\\server\share", exists), Some(r"\\server\share".into()));
+        assert_eq!(pasted_path("C:/Windows", |p| p == "C:/Windows"), Some("C:/Windows".into()), "forward slashes are accepted too");
+        // spaces do not split a pasted path, quoted or not (Explorer's Copy as path quotes it)
+        assert_eq!(pasted_path(r"C:\Program Files\App\x.exe", exists), Some(r"C:\Program Files\App\x.exe".into()));
+        assert_eq!(pasted_path(r#""C:\Program Files\App\x.exe""#, exists), Some(r"C:\Program Files\App\x.exe".into()));
+        // a bare drive opens its root, as in the Run box
+        assert_eq!(pasted_path("C:", |p| p == r"C:\"), Some(r"C:\".into()), "exists is checked on the normalized root that gets opened");
+        // a path that is not there falls through to the ordinary search
+        assert_eq!(pasted_path(r"C:\Users\ame\Missing", exists), None);
+        // a command line with arguments is not a pasted path: the search card must not run it
+        assert_eq!(pasted_path(r"C:\App\x.exe -y", exists), None);
+        assert_eq!(pasted_path(r#""C:\App\x.exe" -y"#, exists), None);
+    }
+
+    #[test]
+    fn relative_paths_and_ordinary_text_stay_a_search() {
+        // Relative input never becomes a row, even when something of that name exists relative to the
+        // process's current directory: the card has no folder on screen to resolve it against.
+        for line in [r"sub\dir", r"..\Windows", r"\Windows", r"C:relative", r".\file.txt"] {
+            assert_eq!(pasted_path(line, |_| true), None, "{line}");
+        }
+        // Ordinary search text is never a path, even when a file of that name exists.
+        for line in ["notepad", "report 2024", "2+2", "kill note"] {
+            assert_eq!(pasted_path(line, |_| true), None, "{line}");
+        }
+        // Schemes and URLs are not absolute paths either.
+        for line in ["ms-settings:display", "shell:downloads", "12:30", "https://example.com"] {
+            assert_eq!(pasted_path(line, |_| true), None, "{line}");
+        }
     }
 }
