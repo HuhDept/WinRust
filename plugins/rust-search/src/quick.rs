@@ -111,7 +111,9 @@ fn answers_direct<F: FnOnce() -> Vec<(u32, String)>>(q: &str, mods: &[Mod], proc
         .chain(crate::run::KNOWN.iter().chain(SETTINGS).filter(|k| settings_home.is_none_or(|home| k.0 != home.0)))
         .filter(|k| !(ours && replaced(k.0) && !k.0.starts_with(&ql))).filter(|k| {
         let d = description(k).to_lowercase();
-        d.contains(&ql) || (!short_ideographs && (k.2.to_lowercase().contains(&ql) || k.0.to_lowercase().starts_with(&ql)))
+        d.contains(&ql)
+            || (k.0 == "ms-settings:" && winrust_common::apps::is_native_settings_alias(&ql, lang))
+            || (!short_ideographs && (k.2.to_lowercase().contains(&ql) || k.0.to_lowercase().starts_with(&ql)))
     });
     for k in known.take(3) {
         v.push(row(description(k), k.0, "\u{E756}", &format!("run:{}", k.0)));
@@ -336,7 +338,10 @@ mod tests {
             assert_eq!(actions(q, lang).first(), Some(&(title.to_owned(), action.to_owned())), "query {q:?}");
         };
         assert_top("设置", Lang::Zh, "Windows 设置", "run:ms-settings:");
+        assert_top("系统设置", Lang::Zh, "Windows 设置", "run:ms-settings:");
         assert_top("設定", Lang::ZhTw, "Windows 設定", "run:ms-settings:");
+        assert!(actions("系統設定", Lang::ZhTw).contains(&("Windows 設定".to_owned(), "run:ms-settings:".to_owned())), "query \"系統設定\"");
+        assert_top("system settings", Lang::En, "Windows Settings", "run:ms-settings:");
         assert_top("语言", Lang::Zh, "语言和区域", "run:ms-settings:regionlanguage");
         assert_top("語言", Lang::ZhTw, "語言與地區", "run:ms-settings:regionlanguage");
         assert_top("时区", Lang::Zh, "日期和时间、时区", "run:ms-settings:dateandtime");
@@ -346,6 +351,8 @@ mod tests {
         assert_top("電卓", Lang::Ja, "電卓", "run:calc");
         assert_top("time zone", Lang::En, "Date and time, time zone", "run:ms-settings:dateandtime");
         assert!(actions(simplified, Lang::En).is_empty(), "match labels in the active locale only");
+        assert!(actions("系统设置", Lang::En).is_empty(), "reject non-active-locale Settings alias");
+        assert!(actions("系", Lang::Zh).is_empty(), "reject single-ideograph Settings fragment");
         assert!(actions("시각", Lang::En).is_empty(), "this is not a general short-query expansion");
         assert!(actions("Ter", Lang::Zh).iter().any(|(_, action)| action == "run:wt"));
         assert!(actions("te", Lang::En).is_empty(), "do not expand short Latin queries");

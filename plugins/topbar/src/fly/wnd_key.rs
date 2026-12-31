@@ -100,9 +100,7 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                 reset_start_wheel();
                 SEL.set(0);
                 CHOSEN.set(false);
-            } else if k == Kind::Mixer && mixer::on_escape() {
-                return 0;
-            } else if k == Kind::Brightness && displays::on_escape() {
+            } else if (k == Kind::Mixer && mixer::on_escape()) || (k == Kind::Brightness && displays::on_escape()) {
                 return 0;
             } else if k == Kind::Menu && MBACK.with_borrow(|a| a.is_some()) {
                 run_menu_back();
