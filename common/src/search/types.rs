@@ -6,7 +6,9 @@ pub fn types_of(term: &str) -> Option<&str> {
     term.strip_prefix("ext:")
 }
 
-/// Whether `name` has one of `types`, written with or without their dot. When none is asked for, every name does.
+/// Whether `name` has one of `types`, written with or without their dot. When none is asked for, every name does. It goes by the
+/// name alone: `Invoice.xlsx.lnk` is a shortcut (`pin_first` lets a pinned one be both), and a folder called `Reports.pdf` counts
+/// as a PDF file, because the index does not say which of its names are folders.
 pub fn has_type(name: &str, types: &str) -> bool {
     let ends_in = |t: &str| {
         let (n, t) = (name.as_bytes(), t.trim_start_matches('.').as_bytes());
@@ -51,5 +53,16 @@ mod tests {
         let mut paths = vec![r"D:\report.xlsx".to_string(), r"D:\my report.xlsx".to_string()];
         assert_eq!(pin_first(&mut paths, "report ext:xls,xlsx", &pins, |_| true), 1);
         assert_eq!(paths, [r"D:\my report.xlsx", r"D:\report.xlsx"]);
+    }
+
+    #[test]
+    fn a_pinned_shortcut_to_a_document_has_the_type_of_both() {
+        let pins = [r"D:\Report.xlsx.LNK".to_string(), r"D:\report.lnk".to_string()];
+        for (q, want) in [("report ext:xls,xlsx", &pins[..1]), ("report ext:lnk", &pins[..]), ("report ext:pdf", &[])] {
+            let mut paths = vec![];
+            pin_first(&mut paths, q, &pins, |_| true);
+            paths.sort();
+            assert_eq!(paths, want, "{q}");
+        }
     }
 }
