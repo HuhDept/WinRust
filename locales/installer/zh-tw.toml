@@ -378,3 +378,4 @@
 "installer.updating_2" = "正在更新：{label} ({} / {total})"
 "installer.demo_complete_nothing_changed_on_disk" = "示範完成 ({version}) — 磁碟未變更"
 "installer.update_complete" = "更新完成"
+"installer.already_replaced_by_another_program_left" = "已由其他程式取代，保持不變"

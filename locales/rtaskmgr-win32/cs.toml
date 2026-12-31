@@ -31,3 +31,4 @@
 "rtaskmgr.loading" = "Načítání…"
 "rtaskmgr.store_app" = "Aplikace ze Storu"
 "rtaskmgr.task_manager_rust_cpu" = "Správce úloh (Rust) — CPU: {}%"
+"rtaskmgr.ram_disk_paging_thrash_disk_0_pages_s_at" = "Silné stránkování RAM↔disk (Disk {}): {:.0} str./s při odezvě {:.1} ms. Nedostatek paměti přetěžuje disk — zavřete náročné aplikace."

@@ -12,7 +12,7 @@ use windows::{
     core::{GUID, PCWSTR},
 };
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
-use winrust_common::{tf, tr};
+use winrust_common::tr;
 pub(super) type MFPCreateMediaPlayerFn = unsafe extern "system" fn(
     windows::core::PCWSTR,
     windows::core::BOOL,
@@ -245,7 +245,7 @@ pub(super) fn tick(h: HWND) {
             WAIT.set(WAIT.get() + 1);
             if WAIT.get() > 20 {
                 WAIT.set(0);
-                info(h, &tf!("Не получается воспроизвести этот файл (нет кодека?)", "This file cannot be played (missing codec?)", ar: "لا يمكن تشغيل هذا الملف (برنامج ترميز مفقود؟)", zh: "无法播放此文件 (是否缺少编解码器？)", tw: "無法播放此檔案 (是否缺少轉碼器？)", uk: "Не вдається відтворити цей файл (бракує кодека?)", es: "Este archivo no se puede reproducir (¿falta un códec?)", fr: "Impossible de lire ce fichier (codec manquant ?)", de: "Diese Datei kann nicht wiedergegeben werden (fehlt der Codec?)", tr: "Bu dosya oynatılamıyor (codec eksik olabilir)", pl: "Nie można odtworzyć tego pliku (brak kodeka?)"));
+                info(h, tr!("wintools.this_file_cannot_be_played_missing_codec"));
             }
         }
     } else if st == MFP_MEDIAPLAYER_STATE_STOPPED && PLAYED.take() {

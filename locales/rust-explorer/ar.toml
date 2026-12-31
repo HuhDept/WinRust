@@ -457,3 +457,8 @@
 "rust_explorer.broken_local_header" = "ترويسة محلية تالفة"
 "rust_explorer.compression_method_is_not_supported" = "طريقة الضغط {m} غير مدعومة"
 "rust_explorer.the_data_is_damaged_checksum_or_size_dif" = "البيانات تالفة (يختلف المجموع الاختباري أو الحجم)"
+"rust_explorer.date_created" = "تاريخ الإنشاء"
+"rust_explorer.length" = "المدة"
+"rust_explorer.of_files_2" = "{} من {} من الملفات"
+"rust_explorer.parent_folders" = "المجلدات الأصلية"
+"rust_explorer.verifying_the_copy_before_removing_the_o" = "التحقق من النسخة قبل حذف الأصل"

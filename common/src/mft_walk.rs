@@ -1,6 +1,6 @@
 // Directory-walk fallback for ReFS, FAT, exFAT and other file systems without an MFT.
 use std::{collections::HashMap, ptr, sync::{Condvar, Mutex, atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering}}, thread};
-use crate::{mft::{fits_extended_path, path_string, IssueKind, Rec, ScanIssue, ScanResult, Volume, ROOT}, storage::{self, MediaKind}, tf};
+use crate::{mft::{fits_extended_path, path_string, IssueKind, Rec, ScanIssue, ScanResult, Volume, ROOT}, storage::{self, MediaKind}, tr};
 use windows_sys::Win32::{Foundation::*, Storage::FileSystem::*};
 
 // 64 KiB is 16 pages: enough for ordinary directories to come back in one call, yet small enough to stay in L2 with the
@@ -230,7 +230,7 @@ pub(crate) fn walk_dir(root_path: Vec<u16>, label: &str, buf_size: usize, thread
     });
     if let Some(e) = jobs.error.lock().unwrap_or_else(|e| e.into_inner()).take() { return Err(e); }
     if let Some(code) = spawn_error { issues.push(ScanIssue { path: String::new(), kind: IssueKind::WorkerStart, code }); }
-    if worker_failed { return Err(tf!("поток сканирования неожиданно остановился", "scan worker stopped unexpectedly", ar: "توقف عامل الفحص بشكل غير متوقع", ja: "スキャン ワーカーが予期せず停止しました", pt: "um worker de verificação parou inesperadamente", zh: "扫描工作线程意外停止", cs: "pracovní vlákno skenování se neočekávaně zastavilo", es: "un trabajador de análisis se detuvo inesperadamente", de: "Ein Scan-Worker wurde unerwartet beendet", fr: "un worker d’analyse s’est arrêté de façon inattendue", tr: "bir tarama işçisi beklenmedik şekilde durdu", tw: "掃描工作執行緒意外停止", ko: "스캔 작업 스레드가 예기치 않게 중지되었습니다", uk: "потік сканування несподівано зупинився", pl: "wątek skanowania nieoczekiwanie zakończył działanie").to_string()); }
+    if worker_failed { return Err(tr!("common_lib.scan_worker_stopped_unexpectedly").to_string()); }
     let mut recs = HashMap::with_capacity(all.len() + 1);
     recs.insert(ROOT, Rec { parent: 0, name: String::new(), dir: true, alloc: 0, logical: 0 });
     recs.extend(all);
