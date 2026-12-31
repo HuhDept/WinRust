@@ -36,18 +36,25 @@ pub(super) fn verify_active_shell(sid: &str, sh: &Path, mode: LaunchMode) -> Res
     verify_active_shell_kind(sid, sh, mode).map_err(|i| shell_issue_msg(i, sh))
 }
 
-pub(super) fn overlay_process_running(sh: &Path) -> bool {
-    let want = sh.to_string_lossy();
+pub(super) fn overlay_process_running(sid: &str, sh: &Path) -> bool {
+    let target_session = current_session_id();
     winrust_common::proc::pids("rs-shell.exe").into_iter().any(|pid| {
-        if !winrust_common::proc::exe_path(pid).is_some_and(|p| p.eq_ignore_ascii_case(&want)) {
-            return false;
-        }
-        // Cross-account elevation can deny VM_READ for cmdline(); require --overlay whenever readable.
-        match winrust_common::proc::cmdline(pid) {
-            Some(c) => winrust_common::proc::split_exe(&c)
-                .is_some_and(|(_, rest)| rest.split_whitespace().any(|a| a.eq_ignore_ascii_case("--overlay"))),
-            None => true,
-        }
+        let exe = winrust_common::proc::exe_path(pid);
+        let cmd = winrust_common::proc::cmdline(pid);
+        let sess = process_session_id(pid);
+        let user = process_sid(pid);
+        matches_overlay_process(
+            OverlayProcess {
+                exe_path: exe.as_deref(),
+                cmdline: cmd.as_deref(),
+                session_id: sess,
+                user_sid: user.as_deref(),
+            },
+            sh,
+            target_session,
+            sid,
+            winrust_common::proc::split_exe,
+        )
     })
 }
 
@@ -67,19 +74,26 @@ pub(super) fn confirm_overlay_started(
     mode: LaunchMode,
     launch_dispatched: bool,
     max_polls: usize,
-) -> Result<(), String> {
+) -> Result<StartupOutcome, String> {
     let outcome = wait_for_overlay_start(
         launch_dispatched,
         max_polls,
         2,
-        || overlay_process_running(sh),
+        || overlay_process_running(sid, sh),
         || verify_active_shell_kind(sid, sh, mode),
         || std::thread::sleep(std::time::Duration::from_millis(150)),
     ).map_err(|i| shell_issue_msg(i, sh))?;
     if outcome == StartupOutcome::DelayedPending {
         WARN.lock().unwrap().push(trf!("installer.overlay_start_delayed", path = sh.display()));
     }
-    Ok(())
+    Ok(outcome)
+}
+
+pub(super) fn ensure_explorer_fallback() {
+    winrust_common::settings::ensure_explorer_shell();
+    if !winrust_common::settings::explorer_ready() {
+        log("rust-explorer: Windows Explorer fallback was not confirmed ready after recovery");
+    }
 }
 
 pub(super) fn remove_file_if_present(path: &Path) -> Result<(), String> {

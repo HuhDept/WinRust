@@ -55,8 +55,9 @@ pub(crate) use folder_bindings::rx_folders_bak;
 pub(crate) use lifecycle::{rx_install, rx_uninstall};
 pub(crate) use shell_overlay::{rx_disable_shell_overlay, rx_folder_only_warn, rx_shell_replaced, rx_will_replace_shell};
 use shell_check::{
-    confirm_overlay_started, dispatch_overlay, kill_and_confirm, remove_file_if_present, rollback_fresh,
-    shell_issue_msg, verify_active_exe, verify_active_shell, verify_overlay_task,
+    confirm_overlay_started, dispatch_overlay, ensure_explorer_fallback, kill_and_confirm,
+    remove_file_if_present, rollback_fresh, shell_issue_msg, verify_active_exe,
+    verify_active_shell, verify_overlay_task,
 };
 use folder_bindings::{any_our_winlogon_shell, clear_all_our_winlogon_shells, clear_remaining_our_bindings, clear_user_our_winlogon_shell, clear_user_switches, ensure_user_hive_loaded, export_folder_binding, export_sids, folder_verb_exists, our_folder_binding, our_winlogon_shell, restore_folder_bindings};
 use service_trim::{
@@ -68,9 +69,9 @@ use shell_opt_in::{
     expanded_shell_path, should_apply_shell_opt_in, should_skip_uninstall,
 };
 use shell_verify::{
-    InstallKind, LaunchMode, MissingShell, RecoveryOutcome, StartupOutcome, join_errors,
-    matches_overlay_run_value, recovery_plan, run_recovery, should_recover, verify_shell_install,
-    wait_for_overlay_start,
+    InstallKind, LaunchMode, MissingShell, OverlayProcess, RecoveryOutcome, StartupOutcome,
+    finalize_recovery, join_errors, matches_overlay_process, matches_overlay_run_value,
+    recovery_plan, run_recovery, should_recover, verify_shell_install, wait_for_overlay_start,
 };
 use upgrade_backup::PriorShell;
 

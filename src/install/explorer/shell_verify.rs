@@ -38,6 +38,7 @@ pub(crate) enum RecoveryPlan {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum RecoveryOutcome {
     PreviousShellRestored,
+    PreviousShellDelayed,
     ExplorerRestored,
     ExplorerRestoredAfterUpgradeFailure(String),
 }
@@ -47,6 +48,14 @@ pub(crate) enum RecoveryOutcome {
 pub(crate) enum StartupOutcome {
     Running,
     DelayedPending,
+}
+
+/// Observed metadata for a running `rs-shell.exe` candidate process.
+pub(crate) struct OverlayProcess<'a> {
+    pub(crate) exe_path: Option<&'a str>,
+    pub(crate) cmdline: Option<&'a str>,
+    pub(crate) session_id: Option<u32>,
+    pub(crate) user_sid: Option<&'a str>,
 }
 
 /// Checks that `rs-shell.exe` exists and the selected logon binding points to it.
@@ -62,6 +71,32 @@ pub(crate) fn verify_shell_install(exe_exists: bool, mode: LaunchMode, binding_o
         });
     }
     Ok(())
+}
+
+/// Confirms a running `rs-shell.exe --overlay` process belongs to the intended interactive session and user SID.
+/// Any inaccessible process metadata (`None`) or session 0 is treated as unconfirmed (`false`).
+pub(crate) fn matches_overlay_process(
+    proc_info: OverlayProcess<'_>,
+    expected_exe: &Path,
+    expected_session: Option<u32>,
+    expected_sid: &str,
+    split_exe: impl FnOnce(&str) -> Option<(&str, &str)>,
+) -> bool {
+    let Some(want_session) = expected_session.filter(|&s| s != 0) else { return false };
+    if expected_sid.trim().is_empty() {
+        return false;
+    }
+    let Some(exe) = proc_info.exe_path else { return false };
+    let Some(cmd) = proc_info.cmdline else { return false };
+    let Some(session) = proc_info.session_id else { return false };
+    let Some(sid) = proc_info.user_sid else { return false };
+    if session != want_session || !sid.eq_ignore_ascii_case(expected_sid) {
+        return false;
+    }
+    if !exe.eq_ignore_ascii_case(&expected_exe.to_string_lossy()) {
+        return false;
+    }
+    split_exe(cmd).is_some_and(|(_, rest)| rest.split_whitespace().any(|a| a.eq_ignore_ascii_case("--overlay")))
 }
 
 /// Matches the fallback `HKCU\...\Run\rs-overlay` value written by the installer.
@@ -93,22 +128,52 @@ pub(crate) fn should_recover(
     }
 }
 
-/// Runs upgrade recovery first when applicable, falling back to full Explorer rollback only if restoring the
-/// previous working shell fails. Never returns `Ok` if cleanup/rollback reported any error.
+/// Runs upgrade recovery first when applicable, preserving the distinction between confirmed startup,
+/// delayed/unconfirmed startup, and failure. Falls back to full Explorer rollback when upgrade restore fails.
 pub(crate) fn run_recovery(
     plan: RecoveryPlan,
-    restore_upgrade: impl FnOnce() -> Result<(), String>,
+    restore_upgrade: impl FnOnce() -> Result<StartupOutcome, String>,
     rollback_fresh: impl FnOnce() -> Result<(), String>,
 ) -> Result<RecoveryOutcome, String> {
     match plan {
         RecoveryPlan::RollbackFresh => rollback_fresh().map(|()| RecoveryOutcome::ExplorerRestored),
         RecoveryPlan::RestoreUpgrade | RecoveryPlan::RestoreUpgradeElseRollback => match restore_upgrade() {
-            Ok(()) => Ok(RecoveryOutcome::PreviousShellRestored),
+            Ok(StartupOutcome::Running) => Ok(RecoveryOutcome::PreviousShellRestored),
+            Ok(StartupOutcome::DelayedPending) => Ok(RecoveryOutcome::PreviousShellDelayed),
             Err(up_err) => match rollback_fresh() {
                 Ok(()) => Ok(RecoveryOutcome::ExplorerRestoredAfterUpgradeFailure(up_err)),
                 Err(rb_err) => Err(format!("{up_err}; {rb_err}")),
             },
         },
+    }
+}
+
+/// Retry backups stay on disk whenever recovery is incomplete or restored startup is still unconfirmed.
+pub(crate) fn should_cleanup_backups(outcome: &Result<RecoveryOutcome, String>) -> bool {
+    matches!(
+        outcome,
+        Ok(RecoveryOutcome::PreviousShellRestored)
+            | Ok(RecoveryOutcome::ExplorerRestored)
+            | Ok(RecoveryOutcome::ExplorerRestoredAfterUpgradeFailure(_))
+    )
+}
+
+/// Ensures stock Windows Explorer fallback runs whenever recovery is incomplete or startup is unconfirmed.
+pub(crate) fn needs_explorer_fallback(outcome: &Result<RecoveryOutcome, String>) -> bool {
+    matches!(outcome, Ok(RecoveryOutcome::PreviousShellDelayed) | Err(_))
+}
+
+/// Applies post-recovery Explorer fallback and retry-backup retention consistently.
+pub(crate) fn finalize_recovery(
+    outcome: &Result<RecoveryOutcome, String>,
+    mut cleanup_backups: impl FnMut(),
+    mut ensure_explorer: impl FnMut(),
+) {
+    if needs_explorer_fallback(outcome) {
+        ensure_explorer();
+    }
+    if should_cleanup_backups(outcome) {
+        cleanup_backups();
     }
 }
 
@@ -162,6 +227,15 @@ mod tests {
     use super::*;
     use std::cell::RefCell;
 
+    fn split_test_exe(c: &str) -> Option<(&str, &str)> {
+        let c = c.trim();
+        if let Some(s) = c.strip_prefix('"') {
+            s.find('"').map(|i| (&s[..i], s[i + 1..].trim()))
+        } else {
+            Some(c.split_once(char::is_whitespace).map_or((c, ""), |(a, b)| (a, b.trim())))
+        }
+    }
+
     #[test]
     fn missing_rs_shell_fails_before_any_launch_binding_check() {
         for mode in [LaunchMode::DirectShell, LaunchMode::OverlayTask, LaunchMode::OverlayRun] {
@@ -191,7 +265,39 @@ mod tests {
     }
 
     #[test]
-    fn recovery_distinguishes_fresh_install_from_upgrade_and_partial_rollback() {
+    fn overlay_process_must_match_session_user_exe_args_and_have_accessible_metadata() {
+        let exe = Path::new(r"C:\Program Files\rust-explorer\rs-shell.exe");
+        let exe_s = r"c:\program files\rust-explorer\RS-SHELL.EXE";
+        let cmd = r#""C:\Program Files\rust-explorer\rs-shell.exe" --overlay"#;
+        let sid = "S-1-5-21-1001";
+        let ok = || OverlayProcess { exe_path: Some(exe_s), cmdline: Some(cmd), session_id: Some(1), user_sid: Some(sid) };
+
+        assert!(matches_overlay_process(ok(), exe, Some(1), sid, split_test_exe));
+        assert!(matches_overlay_process(ok(), exe, Some(1), "s-1-5-21-1001", split_test_exe));
+
+        // Different session or session 0 must never confirm startup.
+        assert!(!matches_overlay_process(OverlayProcess { session_id: Some(2), ..ok() }, exe, Some(1), sid, split_test_exe));
+        assert!(!matches_overlay_process(OverlayProcess { session_id: Some(0), ..ok() }, exe, Some(0), sid, split_test_exe));
+        assert!(!matches_overlay_process(ok(), exe, None, sid, split_test_exe));
+
+        // Different user SID or empty expected SID must never confirm startup.
+        assert!(!matches_overlay_process(OverlayProcess { user_sid: Some("S-1-5-21-9999"), ..ok() }, exe, Some(1), sid, split_test_exe));
+        assert!(!matches_overlay_process(ok(), exe, Some(1), "", split_test_exe));
+
+        // Any inaccessible process metadata is treated as unconfirmed (false).
+        assert!(!matches_overlay_process(OverlayProcess { exe_path: None, ..ok() }, exe, Some(1), sid, split_test_exe));
+        assert!(!matches_overlay_process(OverlayProcess { cmdline: None, ..ok() }, exe, Some(1), sid, split_test_exe));
+        assert!(!matches_overlay_process(OverlayProcess { session_id: None, ..ok() }, exe, Some(1), sid, split_test_exe));
+        assert!(!matches_overlay_process(OverlayProcess { user_sid: None, ..ok() }, exe, Some(1), sid, split_test_exe));
+
+        // Wrong exe or missing/wrong --overlay flag must fail.
+        assert!(!matches_overlay_process(OverlayProcess { exe_path: Some(r"C:\Other\rs-shell.exe"), ..ok() }, exe, Some(1), sid, split_test_exe));
+        assert!(!matches_overlay_process(OverlayProcess { cmdline: Some(r#""C:\Program Files\rust-explorer\rs-shell.exe""#), ..ok() }, exe, Some(1), sid, split_test_exe));
+        assert!(!matches_overlay_process(OverlayProcess { cmdline: Some(r#""C:\Program Files\rust-explorer\rs-shell.exe" --overlay-extra"#), ..ok() }, exe, Some(1), sid, split_test_exe));
+    }
+
+    #[test]
+    fn recovery_distinguishes_confirmed_delayed_failed_and_retains_retry_state_with_explorer_fallback() {
         assert_eq!(recovery_plan(InstallKind::Fresh, false), RecoveryPlan::RollbackFresh);
         assert_eq!(recovery_plan(InstallKind::Fresh, true), RecoveryPlan::RollbackFresh);
         assert_eq!(recovery_plan(InstallKind::Upgrade, true), RecoveryPlan::RestoreUpgrade);
@@ -204,21 +310,38 @@ mod tests {
         assert!(should_recover(InstallKind::Upgrade, false, true, true, true));
         assert!(should_recover(InstallKind::Upgrade, false, false, false, true));
 
-        // Fresh rollback skips upgrade restore.
+        // Fresh rollback skips upgrade restore and cleans backups once Explorer is restored.
         let out = run_recovery(
             RecoveryPlan::RollbackFresh,
             || panic!("fresh install must not run upgrade restore"),
             || Ok(()),
         );
         assert_eq!(out, Ok(RecoveryOutcome::ExplorerRestored));
+        let (mut cleaned, mut fallback) = (false, false);
+        finalize_recovery(&out, || cleaned = true, || fallback = true);
+        assert!(cleaned && !fallback);
 
-        // Successful upgrade recovery preserves previous shell without running Explorer rollback.
+        // Confirmed upgrade startup reports PreviousShellRestored and cleans backups.
         let out = run_recovery(
             RecoveryPlan::RestoreUpgrade,
-            || Ok(()),
-            || panic!("successful upgrade restore must not delete prior registrations"),
+            || Ok(StartupOutcome::Running),
+            || panic!("confirmed upgrade restore must not delete prior registrations"),
         );
         assert_eq!(out, Ok(RecoveryOutcome::PreviousShellRestored));
+        let (mut cleaned, mut fallback) = (false, false);
+        finalize_recovery(&out, || cleaned = true, || fallback = true);
+        assert!(cleaned && !fallback);
+
+        // Delayed upgrade startup never reports PreviousShellRestored, retains retry state, and runs Explorer fallback.
+        let out = run_recovery(
+            RecoveryPlan::RestoreUpgrade,
+            || Ok(StartupOutcome::DelayedPending),
+            || panic!("delayed upgrade restore must preserve prior registrations"),
+        );
+        assert_eq!(out, Ok(RecoveryOutcome::PreviousShellDelayed));
+        let (mut cleaned, mut fallback) = (false, false);
+        finalize_recovery(&out, || cleaned = true, || fallback = true);
+        assert!(!cleaned && fallback);
 
         // Failed upgrade restore falls back to Explorer rollback and retains the failure reason.
         let out = run_recovery(
@@ -227,14 +350,20 @@ mod tests {
             || Ok(()),
         );
         assert_eq!(out, Ok(RecoveryOutcome::ExplorerRestoredAfterUpgradeFailure("prev exe missing".into())));
+        let (mut cleaned, mut fallback) = (false, false);
+        finalize_recovery(&out, || cleaned = true, || fallback = true);
+        assert!(cleaned && !fallback);
 
-        // Partial rollback never reports success.
+        // Incomplete recovery never reports success, retains retry state, and runs Explorer fallback.
         let out = run_recovery(
             RecoveryPlan::RestoreUpgrade,
             || Err("prev exe missing".into()),
             || Err("task delete denied".into()),
         );
         assert_eq!(out, Err("prev exe missing; task delete denied".into()));
+        let (mut cleaned, mut fallback) = (false, false);
+        finalize_recovery(&out, || cleaned = true, || fallback = true);
+        assert!(!cleaned && fallback);
 
         assert_eq!(join_errors(vec![]), Ok(()));
         assert_eq!(join_errors(vec!["stop denied".into(), "reg denied".into()]), Err("stop denied; reg denied".into()));

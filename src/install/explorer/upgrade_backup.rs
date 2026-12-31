@@ -97,7 +97,7 @@ impl PriorShell {
     }
 
     /// Restores the captured prior executables and registrations without deleting existing working shell state.
-    pub(super) fn restore(&self, auto_restart_written: bool) -> Result<(), String> {
+    pub(super) fn restore(&self, auto_restart_written: bool) -> Result<StartupOutcome, String> {
         let mut errs = Vec::new();
         for n in ["rs-shell.exe", "rust-explorer.exe"] {
             if let Err(e) = kill_and_confirm(&rx_dir().join(n)) {

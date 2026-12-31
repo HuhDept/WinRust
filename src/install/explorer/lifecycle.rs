@@ -78,9 +78,11 @@ pub(crate) fn rx_install() -> Result<(), String> {
                 service_trimmed = true;
             }
             let dispatched = launch_installed_overlay(&sh, mode == LaunchMode::OverlayTask);
-            // Verify exe, registration, and live process startup independently (#4999, #4996).
-            confirm_overlay_started(sid, &sh, mode, dispatched, 20)?;
-            if first_shell_setup {
+            // Verify exe, registration, and live process startup in the target session and user (#4999, #4996).
+            let startup = confirm_overlay_started(sid, &sh, mode, dispatched, 20)?;
+            if startup == StartupOutcome::DelayedPending {
+                ensure_explorer_fallback();
+            } else if first_shell_setup {
                 remove_dword(RX_SETUP_PENDING)?;
             }
         }
@@ -99,17 +101,22 @@ pub(crate) fn rx_install() -> Result<(), String> {
                 || prior.restore(auto_restart_written),
                 || rollback_fresh(sid, first_shell_setup, auto_restart_written, service_trimmed, has_snapshot),
             );
+            finalize_recovery(
+                &rb,
+                || soft("upgrade backup", prior.cleanup_backups()),
+                ensure_explorer_fallback,
+            );
             match rb {
                 Ok(RecoveryOutcome::PreviousShellRestored) => {
-                    soft("upgrade backup", prior.cleanup_backups());
                     Err(format!("{err} {}", tr!("installer.upgrade_previous_shell_restored")))
                 }
+                Ok(RecoveryOutcome::PreviousShellDelayed) => {
+                    Err(format!("{err} {}", tr!("installer.upgrade_previous_shell_delayed")))
+                }
                 Ok(RecoveryOutcome::ExplorerRestored) => {
-                    soft("upgrade backup", prior.cleanup_backups());
                     Err(format!("{err} {}", tr!("installer.shell_config_restored")))
                 }
                 Ok(RecoveryOutcome::ExplorerRestoredAfterUpgradeFailure(up_err)) => {
-                    soft("upgrade backup", prior.cleanup_backups());
                     Err(format!("{err} {}", trf!("installer.upgrade_previous_shell_restore_failed", error = up_err)))
                 }
                 Err(re) => Err(format!("{err} {}", trf!("installer.shell_config_restore_failed", error = re))),
@@ -119,7 +126,6 @@ pub(crate) fn rx_install() -> Result<(), String> {
             if let Some(prior) = prior { soft("upgrade backup", prior.cleanup_backups()); }
             Err(err)
         }
-    }
     }
 }
 

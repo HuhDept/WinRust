@@ -392,3 +392,4 @@
 "installer.overlay_start_delayed" = "{path} kaydedildi ancak başlatma gecikti; hâlâ başlatılıyor olabilir veya bir sonraki oturum açılışında başlatılacaktır."
 "installer.upgrade_previous_shell_restored" = "Önceki çalışan WinRust kabuk yapılandırması geri yüklendi."
 "installer.upgrade_previous_shell_restore_failed" = "Önceki WinRust kabuk yapılandırması geri yüklenemedi ({error}); Windows Gezgini geri yükleme işlemine geçiliyor."
+"installer.upgrade_previous_shell_delayed" = "Önceki WinRust kabuk dosyaları ve kayıtları geri yüklendi ancak başlatma henüz doğrulanamadı. Yeniden deneme için yedekler korundu ve Windows Gezgini yedeği kontrol edildi."

@@ -392,3 +392,4 @@
 "installer.overlay_start_delayed" = "{path} зареєстровано, але запуск затримується; він ще може запускатися або запуститься під час наступного входу в систему."
 "installer.upgrade_previous_shell_restored" = "Попередню робочу конфігурацію оболонки WinRust відновлено."
 "installer.upgrade_previous_shell_restore_failed" = "Не вдалося відновити попередню конфігурацію оболонки WinRust ({error}); виконується відновлення Провідника Windows."
+"installer.upgrade_previous_shell_delayed" = "Попередні файли та реєстрації оболонки WinRust відновлено, але запуск поки не підтверджено. Резервні копії збережено для повтору, і перевірено резервний запуск Провідника Windows."

@@ -392,3 +392,4 @@
 "installer.overlay_start_delayed" = "تم تسجيل {path}، لكن بدء التشغيل متأخر؛ قد يكون لا يزال قيد البدء أو سيبدأ عند تسجيل الدخول التالي."
 "installer.upgrade_previous_shell_restored" = "تمت استعادة إعدادات غلاف WinRust السابقة التي كانت تعمل."
 "installer.upgrade_previous_shell_restore_failed" = "تعذر استعادة إعدادات غلاف WinRust السابقة ({error})؛ يتم الرجوع إلى استعادة Windows Explorer."
+"installer.upgrade_previous_shell_delayed" = "تمت استعادة ملفات وإعدادات غلاف WinRust السابقة، لكن تعذر تأكيد بدء التشغيل بعد. تم الاحتفاظ بملفات النسخ الاحتياطي لإعادة المحاولة والتحقق من تشغيل Windows Explorer كبديل."

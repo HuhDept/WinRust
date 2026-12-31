@@ -25,7 +25,7 @@ pub(crate) struct Session {
 static SESSION: OnceLock<Result<Session, String>> = OnceLock::new();
 
 /// The SID of a process's user (PROCESS_QUERY_LIMITED_INFORMATION + TOKEN_QUERY are enough, no admin needed).
-fn process_sid(pid: u32) -> Option<String> {
+pub(crate) fn process_sid(pid: u32) -> Option<String> {
     unsafe {
         let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         if h.is_null() {
@@ -50,6 +50,17 @@ fn process_sid(pid: u32) -> Option<String> {
         let off = (user.User.Sid as usize).saturating_sub(buf.as_ptr() as usize);
         Some(sid_text(std::slice::from_raw_parts(user.User.Sid as *const u8, (need as usize).saturating_sub(off))))
     }
+}
+
+/// The Windows session ID of `pid`, or `None` when inaccessible.
+pub(crate) fn process_session_id(pid: u32) -> Option<u32> {
+    let mut session = 0u32;
+    (unsafe { ProcessIdToSessionId(pid, &mut session) } != 0).then_some(session)
+}
+
+/// The Windows session ID of the installer process, or `None` when unavailable.
+pub(crate) fn current_session_id() -> Option<u32> {
+    process_session_id(unsafe { GetCurrentProcessId() })
 }
 
 /// "DOMAIN\user" of a session, straight from the terminal-services session table: no process list, no WMI, and it

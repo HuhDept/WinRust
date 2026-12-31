@@ -392,3 +392,4 @@
 "installer.overlay_start_delayed" = "{path} は登録されましたが、起動が遅延しています。まだ起動中であるか、次回のサインイン時に起動します。"
 "installer.upgrade_previous_shell_restored" = "以前正常に動作していた WinRust シェル構成を復元しました。"
 "installer.upgrade_previous_shell_restore_failed" = "以前の WinRust シェル構成を復元できませんでした ({error})。Windows エクスプローラーの復元へフォールバックします。"
+"installer.upgrade_previous_shell_delayed" = "以前の WinRust シェルファイルと登録を復元しましたが、起動はまだ確認できていません。再試行のためバックアップを保持し、Windows エクスプローラーのフォールバックを確認しました。"

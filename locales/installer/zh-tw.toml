@@ -392,3 +392,4 @@
 "installer.overlay_start_delayed" = "{path} 已註冊，但啟動有所延遲；它可能仍在啟動中，或將在下次登入時啟動。"
 "installer.upgrade_previous_shell_restored" = "已還原上一個運作正常的 WinRust 外殼設定。"
 "installer.upgrade_previous_shell_restore_failed" = "無法還原上一個 WinRust 外殼設定（{error}）；正在回復並還原 Windows 檔案總管。"
+"installer.upgrade_previous_shell_delayed" = "已還原上一個 WinRust 外殼檔案與註冊項目，但尚未能確認啟動。已保留備份檔案以便重試，並已檢查 Windows 檔案總管備援。"

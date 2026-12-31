@@ -392,3 +392,4 @@
 "installer.overlay_start_delayed" = "{path} byl zaregistrován, ale spuštění se zpožďuje; může se ještě spouštět nebo se spustí při příštím přihlášení."
 "installer.upgrade_previous_shell_restored" = "Předchozí funkční konfigurace prostředí WinRust byla obnovena."
 "installer.upgrade_previous_shell_restore_failed" = "Nepodařilo se obnovit předchozí konfiguraci prostředí WinRust ({error}); vrací se k obnovení Průzkumníka Windows."
+"installer.upgrade_previous_shell_delayed" = "Předchozí soubory a registrace prostředí WinRust byly obnoveny, ale spuštění se zatím nepodařilo potvrdit. Zálohy byly ponechány pro opakování a byl zkontrolován záložní Průzkumník Windows."

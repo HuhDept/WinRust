@@ -392,3 +392,4 @@
 "installer.overlay_start_delayed" = "{path} a été enregistré, mais le démarrage est retardé ; il peut encore être en cours de démarrage ou démarrera à la prochaine ouverture de session."
 "installer.upgrade_previous_shell_restored" = "La précédente configuration fonctionnelle du shell WinRust a été restaurée."
 "installer.upgrade_previous_shell_restore_failed" = "Impossible de restaurer la précédente configuration du shell WinRust ({error}) ; retour à la restauration de l’Explorateur Windows."
+"installer.upgrade_previous_shell_delayed" = "Les précédents fichiers et enregistrements du shell WinRust ont été restaurés, mais le démarrage n’a pas encore pu être confirmé. Les sauvegardes ont été conservées pour réessayer et le secours de l’Explorateur Windows a été vérifié."
