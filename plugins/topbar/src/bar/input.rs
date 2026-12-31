@@ -20,7 +20,7 @@ fn wheel_steps(rest: &mut (i32, i32), target: i32, delta: i32) -> i32 {
 }
 
 /// `wheel_steps` of a WM_MOUSEWHEEL, for the bars on the other monitors too.
-pub(super) fn wheel_notches(target: i32, wp: WPARAM) -> i32 {
+pub(crate) fn wheel_notches(target: i32, wp: WPARAM) -> i32 {
     let mut rest = WHEEL_REST.get();
     let steps = wheel_steps(&mut rest, target, (wp >> 16) as i16 as i32);
     WHEEL_REST.set(rest);
@@ -28,7 +28,7 @@ pub(super) fn wheel_notches(target: i32, wp: WPARAM) -> i32 {
 }
 
 /// Whether the wheel over `hot` changes the volume: anywhere the wheel has no other use, or over the sound icon only (#3244).
-pub(super) fn wheel_sets_volume(hot: i32, icon_only: bool) -> bool {
+pub(crate) fn wheel_sets_volume(hot: i32, icon_only: bool) -> bool {
     !icon_only || hot == VOL_I
 }
 
@@ -44,7 +44,7 @@ fn the_wheel_can_be_kept_to_the_sound_icon() {
 
 /// How long the pointer rests on a button, in ms: until its previews or its tip, and in the Mac dock, where that is the
 /// app's name, from the name to the previews. By PreviewDelay: 0 normal, 1 short, 2 long.
-pub(super) fn hover_ms(delay: u32, dock: bool) -> (u32, u32) {
+pub(crate) fn hover_ms(delay: u32, dock: bool) -> (u32, u32) {
     match (delay, dock) {
         (1, false) => (200, 0),
         (1, true) => (200, 200),
