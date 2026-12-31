@@ -212,10 +212,9 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                     })
                     .collect()
             } else {
-                let cw = phone::content_w(w);
-                let layout = start_layout(cw);
+                let layout = start_layout(w);
                 content_h = Some(layout.content_h);
-                let mut nodes_v = start_content_rects(cw, &layout);
+                let mut nodes_v = start_content_rects(w, &layout);
                 if !start_letters_active() {
                     nodes_v.extend(layout.rail.iter().enumerate().filter_map(|(i, t)| Some((clip_to_vp(r(t.left, t.top, t.right, t.bottom))?, Act::StartLetter(i)))));
                 }
@@ -223,21 +222,20 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
             };
             v.extend(start_bar::strip(content_h).map(|rc| (rc, Act::StartScroll))); // over the rows, under an open card or menu
             if !crate::start_win7() {
-                let cw = if crate::mac() { w } else { phone::content_w(w) };
                 if store_on() {
-                    v.push((r(20, start_top(), cw - 20, start_top() + 52), Act::Store));
+                    v.push((r(20, start_top(), w - 20, start_top() + 52), Act::Store));
                 }
                 if crate::mac() {
-                    v.push((r(12, h - 54, (cw - 16 - power_order().len() as i32 * 44 - 12).min(12 + 220), h - 10), Act::Settings("ms-settings:yourinfo"))); // who is signed in
+                    v.push((r(12, h - 54, (w - 16 - power_order().len() as i32 * 44 - 12).min(12 + 220), h - 10), Act::Settings("ms-settings:yourinfo"))); // who is signed in
                 }
                 if links_on() {
                     let top = fav_y() + fav_h() + LINK_PAD;
-                    v.extend(links().into_iter().enumerate().map(|(j, i)| (r(cw - SIDE_W, top + LINK_H * j as i32, cw - 12, top + LINK_H * (j as i32 + 1)), Act::Link(i as u8))));
+                    v.extend(links().into_iter().enumerate().map(|(j, i)| (r(w - SIDE_W, top + LINK_H * j as i32, w - 12, top + LINK_H * (j as i32 + 1)), Act::Link(i as u8))));
                 }
-                v.extend(power_rects(cw, h));
-                if show_start_kbd() { v.push((start_kbd_rect(cw), Act::Keyboard)); } // inside the search field, at its right end
+                v.extend(power_rects(w, h));
+                if show_start_kbd() { v.push((start_kbd_rect(w), Act::Keyboard)); } // inside the search field, at its right end
                 if fav_on() {
-                    let tw = (cw - 32) / FAV_N as i32;
+                    let tw = (w - 32) / FAV_N as i32;
                     v.extend(favorites().into_iter().enumerate().map(|(j, ai)| {
                         let (c, top) = ((j % FAV_N) as i32, fav_y() + FAV_ROW * (j / FAV_N) as i32);
                         (r(16 + tw * c, top + 2, 16 + tw * (c + 1), top + FAV_H - 8), Act::Fav(ai))
@@ -246,8 +244,8 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                 if !crate::mac() && QUERY.with_borrow(|q| q.is_empty()) {
                     if let Some((og, _, members)) = open_group_snapshot() {
                         let vis_rows = group_visible_rows(h, members.len());
-                        let card = group_card_rect(cw, h, members.len());
-                        v.push((r(0, 0, cw, h), Act::PinGroupBackdrop));
+                        let card = group_card_rect(w, h, members.len());
+                        v.push((r(0, 0, w, h), Act::PinGroupBackdrop));
                         v.push((card, Act::PinGroupCard));
                         v.push((group_title_rect(card), Act::PinGroupTitle));
                         for j in 0..members.len() {
@@ -257,10 +255,6 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                         }
                     }
                 }
-            }
-            if phone::panel_on() {
-                v.push((phone::send_rect(w, h), Act::PhoneSend));
-                v.push((phone::photos_rect(w, h), Act::PhonePhotos));
             }
             // Win7: the open group card lies over the two columns, so its hit rects come last (act_at searches backwards).
             if crate::start_win7() && QUERY.with_borrow(|q| q.is_empty()) {

@@ -61,7 +61,7 @@ unsafe fn read_one(h: HANDLE, g: &windows_sys::core::GUID) -> (Vec<Net>, bool) {
                 if ssid.is_empty() {
                     continue;
                 }
-                let pn = winrust_common::wifi::utf16_z(&n.strProfileName);
+                let pn = String::from_utf16_lossy(&n.strProfileName[..n.strProfileName.iter().position(|&c| c == 0).unwrap_or(0)]);
                 let mut net = Net { ssid, raw, q: n.wlanSignalQuality as i32, secure: n.bSecurityEnabled != 0, profile: (n.dwFlags & 2 != 0 && !pn.is_empty()).then_some(pn), connected: n.dwFlags & 1 != 0, auth: n.dot11DefaultAuthAlgorithm as i32, g: *g, adapter: String::new(), ways: vec![], conn: None };
                 match out.iter_mut().find(|o| o.ssid == net.ssid) {
                     // a stronger entry of the same name may come without the saved profile: it still belongs to the network
@@ -103,36 +103,8 @@ unsafe fn read_one(h: HANDLE, g: &windows_sys::core::GUID) -> (Vec<Net>, bool) {
                 None => out.insert(0, Net { ssid: c.ssid.clone(), raw: c.raw.clone(), q: c.q, secure: c.auth != 1, profile: Some(c.ssid.clone()), connected: true, auth: c.auth, g: *g, adapter: String::new(), ways: vec![], conn: Some(c) }),
             }
         }
-        let denied = err == ERROR_ACCESS_DENIED;
-        if denied {
-            // No scan list without location permission (Windows 11 24H2/25H2): fall back to the connected
-            // network's name (NLM) and the saved profiles, which need no permission.
-            out = saved_profiles(h, g, winrust_common::wifi::current_profile_name(g));
-        }
-        (out, denied)
+        (out, err == ERROR_ACCESS_DENIED)
     }
-}
-
-/// Saved profiles of one adapter as panel rows (the no-location fallback of `read_one`): the connected
-/// network first. Signal quality is unknown without a scan: 100 on the connected row (as `status::wifi`
-/// fakes it), -1 (unknown) elsewhere.
-unsafe fn saved_profiles(h: HANDLE, g: &windows_sys::core::GUID, current: Option<String>) -> Vec<Net> {
-    winrust_common::wifi::saved_profiles(h, g, current)
-        .into_iter()
-        .map(|p| Net {
-            ssid: p.name.clone(),
-            raw: p.name.as_bytes().to_vec(),
-            q: if p.connected { 100 } else { -1 },
-            secure: p.secure,
-            profile: Some(p.name),
-            connected: p.connected,
-            auth: p.auth,
-            g: *g,
-            adapter: String::new(),
-            ways: vec![],
-            conn: None,
-        })
-        .collect()
 }
 
 pub(in crate::fly) unsafe fn read_nets(scan: bool) -> NetworkSnapshot {
@@ -166,7 +138,7 @@ pub(in crate::fly) unsafe fn apply_networks(n: NetworkSnapshot) {
             NOTE.set(String::new());
         } else if now_ms().saturating_sub(t0) > 25_000 {
             CONNECTING.set(None);
-            NOTE.set(trf!("topbar.could_not_connect_to", ssid = ssid));
+            NOTE.set(tf!("Не удалось подключиться к «{ssid}»", "Could not connect to “{ssid}”", ar: "تعذّر الاتصال بـ“{ssid}”", ja: "「{ssid}」に接続できませんでした", pt: "Não foi possível conectar a “{ssid}”", zh: "无法连接到“{ssid}”", es: "No se pudo conectar a «{ssid}»", de: "Verbindung mit „{ssid}“ nicht möglich", fr: "Impossible de se connecter à « {ssid} »", tr: "\"{ssid}\" ağına bağlanılamadı", tw: "無法連線至「{ssid}」", uk: "Не вдалося підключитися до «{ssid}»", pl: "Nie udało się połączyć z „{ssid}”"));
         }
     }
 }
@@ -183,7 +155,7 @@ pub(in crate::fly) unsafe fn forget(ssid: &str) {
     let w = wide(&p);
     let mut ok = false;
     for_each_wlan(|h, g| ok |= WlanDeleteProfile(h, g, w.as_ptr(), null()) == 0);
-    NOTE.set(if ok { trf!("topbar.forgot", ssid = ssid) } else { trf!("topbar.could_not_forget", ssid = ssid) });
+    NOTE.set(if ok { tf!("Сеть «{ssid}» забыта", "Forgot “{ssid}”", ar: "تم نسيان “{ssid}”", ja: "「{ssid}」を削除しました", pt: "“{ssid}” esquecida", zh: "已忘记“{ssid}”", es: "Se olvidó «{ssid}»", de: "„{ssid}“ vergessen", fr: "Réseau « {ssid} » oublié", tr: "\"{ssid}\" unutuldu", tw: "已忘記「{ssid}」", uk: "Мережу «{ssid}» забуто", pl: "Zapomniano sieć „{ssid}”") } else { tf!("Не удалось забыть «{ssid}»", "Could not forget “{ssid}”", ar: "تعذّر نسيان “{ssid}”", ja: "「{ssid}」を削除できませんでした", pt: "Não foi possível esquecer “{ssid}”", zh: "无法忘记“{ssid}”", es: "No se pudo olvidar «{ssid}»", de: "„{ssid}“ konnte nicht vergessen werden", fr: "Impossible d’oublier le réseau « {ssid} »", tr: "\"{ssid}\" unutulamadı", tw: "無法忘記「{ssid}」", uk: "Не вдалося забути «{ssid}»", pl: "Nie udało się zapomnieć sieci „{ssid}”") });
     networks_changed();
 }
 
@@ -233,7 +205,7 @@ pub(in crate::fly) unsafe fn wifi_join(n: &Net, pass: &str, g: &windows_sys::cor
         wifi_connect(&n.ssid, g);
         start_connecting(&n.ssid, g);
     } else {
-        NOTE.set(tr!("topbar.could_not_save_the_network_wrong_passwor").into());
+        NOTE.set(t!("Не удалось сохранить сеть (неверный формат пароля?)", "Could not save the network (wrong password format?)", ar: "تعذّر حفظ الشبكة (تنسيق كلمة المرور غير صحيح؟)", ja: "ネットワークを保存できませんでした (パスワードの形式が違いませんか?)", pt: "Não foi possível salvar a rede (formato de senha errado?)", zh: "无法保存网络（密码格式有误？）", es: "No se pudo guardar la red (¿formato de contraseña incorrecto?)", de: "Das Netzwerk konnte nicht gespeichert werden (falsches Kennwortformat?)", fr: "Impossible d’enregistrer le réseau (format de mot de passe incorrect ?)", tr: "Ağ kaydedilemedi (parola biçimi yanlış olabilir mi?)", tw: "無法儲存網路（密碼格式錯誤？）", uk: "Не вдалося зберегти мережу (неправильний формат пароля?)", pl: "Nie udało się zapisać sieci (nieprawidłowy format hasła?)").into());
     }
 }
 

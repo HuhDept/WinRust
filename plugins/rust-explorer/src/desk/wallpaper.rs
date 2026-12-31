@@ -2,9 +2,8 @@ use crate::*;
 use super::{DRAG_FROM, WORKERW, work_area};
 use super::wallpaper_input::wallpaper_input;
 use super::wallpaper_we::{
-    WPE_ADOPTED, adopt_wpe_wall, enforce_wpe_anchor_exstyle, ensure_wpe_pair, hide_wpe_host, layout_wpe_wall,
-    repair_wpe_anchor_if_needed, request_wpe_anchor, should_ensure_wpe_pair, wpe_anchor_requested, wpe_running_at_boot,
-    wpe_toggling_layered,
+    WPE_ADOPTED, adopt_wpe_wall, ensure_wpe_pair, hide_wpe_host, layout_wpe_wall, request_wpe_anchor,
+    should_ensure_wpe_pair, wpe_anchor_requested, wpe_running_at_boot,
 };
 pub use super::wallpaper_we::defview_proc;
 use std::cell::Cell;
@@ -198,40 +197,6 @@ pub unsafe fn context_menu(h: HWND, list: HWND, lp: LPARAM) {
 
 /// WorkerW without a wallpaper in it shows the picture wallpaper, like the desktop behind it.
 pub unsafe extern "system" fn workerw_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        HTTRANSPARENT, MA_NOACTIVATEANDEAT, STYLESTRUCT, WINDOWPOS, WM_MOUSEACTIVATE, WM_NCHITTEST,
-        WM_STYLECHANGED, WM_STYLECHANGING, WM_WINDOWPOSCHANGING,
-    };
-    let top_anchor = GetParent(h).is_null();
-    if top_anchor {
-        match m {
-            WM_NCHITTEST => return HTTRANSPARENT as LRESULT,
-            WM_MOUSEACTIVATE => return MA_NOACTIVATEANDEAT as LRESULT,
-            WM_STYLECHANGING if wp == GWL_EXSTYLE as WPARAM && lp != 0 && !wpe_toggling_layered() => {
-                let ss = &mut *(lp as *mut STYLESTRUCT);
-                ss.styleNew = enforce_wpe_anchor_exstyle(ss.styleNew);
-            }
-            WM_STYLECHANGED if wp == GWL_EXSTYLE as WPARAM && !wpe_toggling_layered() => {
-                repair_wpe_anchor_if_needed(h);
-            }
-            WM_WINDOWPOSCHANGING if lp != 0 => {
-                let pos = &mut *(lp as *mut WINDOWPOS);
-                pos.flags |= SWP_NOACTIVATE;
-                if pos.flags & SWP_NOZORDER == 0 {
-                    pos.hwndInsertAfter = HWND_BOTTOM;
-                }
-            }
-            WM_ERASEBKGND => return 1,
-            WM_PAINT => {
-                // Validate without painting: DefWindowProc must never fill a top-level anchor's redirection surface with a solid brush.
-                let mut ps: PAINTSTRUCT = std::mem::zeroed();
-                BeginPaint(h, &mut ps);
-                EndPaint(h, &ps);
-                return 0;
-            }
-            _ => {}
-        }
-    }
     // the arrow over the desktop: neither this window nor a live wallpaper's window in it (Wallpaper Engine's) has a
     // cursor of its own, so the one left from the logon (the hourglass) stayed there for good
     if m == WM_SETCURSOR && (lp & 0xffff) as u32 == HTCLIENT {
@@ -239,9 +204,19 @@ pub unsafe extern "system" fn workerw_proc(h: HWND, m: u32, wp: WPARAM, lp: LPAR
         return 1;
     }
     if m == WM_ERASEBKGND {
+        // Top-level anchor WorkerWs (rs-wpe-host / rs-wpe-wall) are layered alpha-0 stand-ins for WE only:
+        // never paint the static wallpaper onto them. Only the child WorkerW under rs-desktop paints WALL.
+        if GetParent(h).is_null() { return 1; }
         let (bmp, cw, ch) = WALL.get();
         if bmp != 0 { wall::paint(wp as _, bmp, cw, ch); } else { let mut r: RECT = std::mem::zeroed(); GetClientRect(h, &mut r); FillRect(wp as _, &r, windows_sys::Win32::Graphics::Gdi::GetSysColorBrush(1) as _); }
         return 1;
+    }
+    if m == WM_PAINT && GetParent(h).is_null() {
+        // Validate without painting: DefWindowProc must never fill a top-level anchor's redirection surface with a solid brush.
+        let mut ps: PAINTSTRUCT = std::mem::zeroed();
+        BeginPaint(h, &mut ps);
+        EndPaint(h, &ps);
+        return 0;
     }
     DefWindowProcW(h, m, wp, lp)
 }

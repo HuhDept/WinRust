@@ -6,7 +6,7 @@ use windows_sys::Win32::{
     System::Time::{FileTimeToSystemTime, SystemTimeToFileTime},
     UI::Shell::ShellExecuteW,
 };
-use winrust_common::tr;
+use winrust_common::t;
 
 pub(super) fn history() -> Option<PathBuf> {
     Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join(r"WinRust\notifications.tsv"))
@@ -57,6 +57,7 @@ pub(super) fn open_target(h: HWND, target: &str) {
 
 // ---------------------------------------------------------------- the card in the corner
 
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Entry {
     Day(String),
@@ -66,10 +67,10 @@ pub enum Entry {
 /// "2026-12-14" -> Today / Yesterday / 14.12.2026.
 pub fn date_label(date: &str, today: &str, yesterday: &str) -> String {
     if date == today {
-        return tr!("wintools.today").into();
+        return t!("Сегодня", "Today", ar: "اليوم", zh: "今天", tw: "今天", uk: "Сьогодні", es: "Hoy", fr: "Aujourd’hui", de: "Heute", tr: "Bugün", pl: "Dzisiaj").into();
     }
     if date == yesterday {
-        return tr!("wintools.yesterday").into();
+        return t!("Вчера", "Yesterday", ar: "أمس", zh: "昨天", tw: "昨天", uk: "Учора", es: "Ayer", fr: "Hier", de: "Gestern", tr: "Dün", pl: "Wczoraj").into();
     }
     let mut f = date.split('-');
     match (f.next(), f.next(), f.next()) {

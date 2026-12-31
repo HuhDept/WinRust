@@ -66,7 +66,7 @@ Targets: Windows 10 1809 LTSC (17763) / 21H2 LTSC (19044) / 22H2 (19045) and Win
   `TaskbarCreated` (`topbar/src/tray/mod.rs`); strict `cbData` checks and GUID ownership by PID (`tray/proc.rs`, `tray/msg.rs`);
   `SendMessageTimeoutW(SMTO_ABORTIFHUNG)` toward Explorer and for `WM_GETICON` (`paint/icons.rs:110`).
 - Explorer restarts: `TaskbarCreated` handling, and topbar drops its own `Shell_TrayWnd` while Explorer is gone so the new Explorer
-  sets up virtual desktops (`bar/proc.rs`, `tray/mod.rs`).
+  sets up virtual desktops (`bar_proc.rs`, `tray/mod.rs`).
 - Tiler: 7 px invisible border through `DWMWA_EXTENDED_FRAME_BOUNDS` (`tiler/windows.rs`, `snap/mod.rs`), saved `WINDOWPLACEMENT`
   restored on close (`tiler/mod.rs`), PMv2 measurement under `SetThreadDpiAwarenessContext` with RAII (`tiler/windows.rs:9-20`).
 - Keyboard hook in topbar: drops `LLKHF_INJECTED` (with the touchpad-gesture exception) and sends input from a worker thread
@@ -284,8 +284,8 @@ links (`links.rs`); it gains from the same reader.
 `rust-search/src/index/snapshot.rs` (`RSIDX002`) already stores the journal ID and USN it matches, so a start replays only what
 changed. Missing: compression of the file and a full check before replay. Use `zstd` (about level 3) when the index lives on an HDD
 (fewer bytes beat CPU) and `lz4` on SSD/NVMe (decoding speed). Trust the snapshot only if `(VolumeSerialNumber, UsnJournalID)`
-match `FSCTL_QUERY_USN_JOURNAL` and the saved USN is not past `NextUsn`; otherwise rescan. One before `FirstUsn` still answers while
-the drive is scanned again (`good_to_start` in `ntfs.rs`). Neither crate is a dependency yet; adding one is a decision for that PR.
+match `FSCTL_QUERY_USN_JOURNAL` and the saved USN lies within `[FirstUsn, NextUsn]`; otherwise rescan. Neither crate is a
+dependency yet; adding one is a decision for that PR.
 
 ### Folders and thumbnails in `rust-explorer`
 

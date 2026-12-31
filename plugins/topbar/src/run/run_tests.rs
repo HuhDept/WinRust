@@ -778,8 +778,8 @@ fn synth_cmd_dispatches_chord_mask_and_recover_release() {
 #[test]
 fn win_ctrl_t_and_third_party_win_chords_pass_through_without_explorer() {
     use super::hook_match::{
-        WinUpAction, ctrl_esc_start, is_win_mask_vk, lone_win_up_action, match_shell_hook, match_window_mgmt_hook,
-        matches_emoji_hook, panel_key, should_swallow_win_down, win_digit,
+        ctrl_esc_start, is_win_mask_vk, match_shell_hook, match_window_mgmt_hook, matches_emoji_hook, panel_key,
+        should_open_start_on_win_up, should_swallow_win_down, win_digit,
     };
     use crate::i18n::shortcuts::{defaults, MOD_CONTROL, MOD_WIN};
 
@@ -803,10 +803,10 @@ fn win_ctrl_t_and_third_party_win_chords_pass_through_without_explorer() {
     assert!(!should_probe_win(true, true, false, false));
 
     // Lone Win release still opens our Start without Explorer even if SendInput is blocked (no stock Start can double-open).
-    assert_eq!(lone_win_up_action(false, true, true, false, false), WinUpAction::OpenAndSwallow);
-    assert_eq!(lone_win_up_action(false, false, true, true, false), WinUpAction::Pass);
-    assert_eq!(lone_win_up_action(false, true, false, false, false), WinUpAction::OpenAndSwallow);
-    assert_eq!(lone_win_up_action(false, false, false, false, false), WinUpAction::OpenAndPass);
+    assert!(should_open_start_on_win_up(true, true));
+    assert!(!should_open_start_on_win_up(false, true));
+    assert!(should_open_start_on_win_up(true, false));
+    assert!(should_open_start_on_win_up(false, false));
 
     // Both Windows/WinRust's 0xE8 key-down and PowerToys/AHK's injected 0xFF key-up/down mark Win as used by a chord.
     assert!(is_win_mask_vk(0xE8, true));

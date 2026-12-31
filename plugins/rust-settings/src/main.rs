@@ -48,7 +48,6 @@ mod net;
 mod netdata;
 mod overview;
 mod power;
-mod power_cache;
 mod power_mode;
 mod sys;
 mod wall;

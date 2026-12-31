@@ -6,7 +6,7 @@ use std::cell::{Cell, RefCell};
 use std::ptr::null_mut;
 use windows_sys::Win32::Devices::DeviceAndDriverInstallation::*;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus;
-use winrust_common::tr;
+use winrust_common::t;
 
 mod change;
 mod details;
@@ -87,7 +87,7 @@ fn create(h: HWND) {
     CTL.set([rows::create(h) as isize, search as isize, bad as isize, absent as isize]);
     details::create(h);
     let items: Vec<Item> = [1, 2, 0, 6, 7, 8, 10, 11, 0, 9, 3, 4, 5].map(|id| (id, text::label(id))).to_vec();
-    menu(h, &[(tr!("wintools.action"), &items)]);
+    menu(h, &[(t!("Действие", "Action", ar: "الإجراء", zh: "操作", tw: "動作", uk: "Дія", es: "Acción", fr: "Action", de: "Aktion", tr: "Eylem", pl: "Akcja"), &items)]);
     list::load();
 }
 
@@ -176,7 +176,7 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRE
 }
 
 pub fn run() {
-    let h = window("wintools-devices", tr!("wintools.device_manager"), 980, 680, proc, MAIN, 0);
+    let h = window("wintools-devices", t!("Диспетчер устройств", "Device Manager", ar: "إدارة الأجهزة", zh: "设备管理器", tw: "裝置管理員", uk: "Диспетчер пристроїв", es: "Administrador de dispositivos", fr: "Gestionnaire de périphériques", de: "Geräte-Manager", tr: "Aygıt Yöneticisi", pl: "Menedżer urządzeń"), 980, 680, proc, MAIN, 0);
     keep_focus(h);
     unsafe { SetFocus(ctl_h(0)) };
     crate::gui::run(h, &[(false, VK_F5, 4), (true, b'F' as u16, 13), (false, VK_ESCAPE, 14)]);

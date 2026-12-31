@@ -223,23 +223,22 @@ pub fn active_adapter<'a>(adapters: &'a [Adapter], selected_guid: Option<&str>) 
         .or_else(|| adapters.first())
 }
 
-/// The prompt edits one IP family at a time, even when the adapter lists both.
-pub(super) fn dns_pair(mut servers: impl Iterator<Item = IpAddr>) -> Vec<IpAddr> {
-    let Some(first) = servers.next() else { return Vec::new() };
-    let second = servers.find(|ip| ip.is_ipv4() == first.is_ipv4() && *ip != first);
-    std::iter::once(first).chain(second).collect()
-}
-
+/// Formats the current DNS addresses of `adapter` to pre-fill the Custom DNS prompt.
 pub fn format_dns_input(adapter: &Adapter) -> String {
-    let pair = if !adapter.static_dns.is_empty() {
-        dns_pair(adapter.static_dns.iter().copied())
-    } else if adapter.up {
-        let servers = adapter.dns.iter().filter_map(|s| s.parse().ok());
-        dns_pair(servers.filter(|&ip| valid_dns_ip(ip) && !is_placeholder_dns(ip)))
-    } else {
-        return String::new();
-    };
-    pair.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")
+    if !adapter.static_dns.is_empty() {
+        return adapter.static_dns.iter().take(2).map(ToString::to_string).collect::<Vec<_>>().join(", ");
+    }
+    if adapter.up {
+        return adapter
+            .dns
+            .iter()
+            .filter(|s| IpAddr::from_str(s).is_ok_and(|ip| !is_placeholder_dns(ip)))
+            .take(2)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(", ");
+    }
+    String::new()
 }
 
 /// Short label shown in the `DNS server` row's picker pill.
@@ -423,14 +422,6 @@ mod tests {
         assert_eq!(format_dns_input(&placeholder), "192.168.8.1");
         assert!(preset_hint(&placeholder, true).starts_with("Wi-Fi · Интернет · "));
         assert!(preset_hint(&placeholder, false).starts_with("Интернет · "));
-    }
-
-    #[test]
-    fn custom_dns_prefill_keeps_the_first_family() {
-        let mut ad = mk_adapter("Ethernet", "{1}", true, None, &["::1", "127.0.0.1", "::2"], &["127.0.0.1", "::1"]);
-        assert_eq!(format_dns_input(&ad), "127.0.0.1");
-        ad.static_dns.clear();
-        assert_eq!(format_dns_input(&ad), "::1, ::2");
     }
 
     #[test]

@@ -41,14 +41,6 @@ pub struct Run<'a> {
 /// # Safety
 /// `dc` must be a valid Win32 device context for the duration of the call.
 pub unsafe fn draw_runs(dc: HDC, bounds: RECT, runs: &[Run]) -> bool {
-    unsafe { draw_layer(dc, bounds, runs, false) }
-}
-
-/// Draws a batch onto either an opaque or a premultiplied BGRA surface.
-///
-/// # Safety
-/// `dc` must be a valid Win32 device context for the duration of the call, and its pixel format must match `alpha`.
-pub unsafe fn draw_layer(dc: HDC, bounds: RECT, runs: &[Run], alpha: bool) -> bool {
     if runs.is_empty() {
         return true;
     }
@@ -72,19 +64,11 @@ pub unsafe fn draw_layer(dc: HDC, bounds: RECT, runs: &[Run], alpha: bool) -> bo
                 None => return false,
             }
         }
-        let (rt, brush) = if alpha {
-            let (Some(rt), Some(brush)) = (&eng.rt_alpha, &eng.brush_alpha) else {
-                return false;
-            };
-            (rt, brush)
-        } else {
-            (&eng.rt_opaque, &eng.brush_opaque)
-        };
-        if unsafe { rt.BindDC(WHDC(dc as _), &wrc) }.is_err() {
+        if unsafe { eng.rt_opaque.BindDC(WHDC(dc as _), &wrc) }.is_err() {
             *slot = None;
             return false;
         }
-        unsafe { rt.BeginDraw() };
+        unsafe { eng.rt_opaque.BeginDraw() };
         for (run, fmt) in runs.iter().zip(fmts.iter()) {
             let (r, g, b) = colorref_to_rgb(run.color);
             let utf16: Vec<u16> = run.text.encode_utf16().collect();
@@ -92,17 +76,17 @@ pub unsafe fn draw_layer(dc: HDC, bounds: RECT, runs: &[Run], alpha: bool) -> bo
             let cut = rect.left < clip.left || rect.top < clip.top || rect.right > clip.right || rect.bottom > clip.bottom;
             unsafe {
                 if cut {
-                    rt.PushAxisAlignedClip(&local(clip), D2D1_ANTIALIAS_MODE_ALIASED);
+                    eng.rt_opaque.PushAxisAlignedClip(&local(clip), D2D1_ANTIALIAS_MODE_ALIASED);
                 }
-                brush.SetColor(&D2D1_COLOR_F { r, g, b, a: run.alpha });
+                eng.brush_opaque.SetColor(&D2D1_COLOR_F { r, g, b, a: run.alpha });
                 let opts = draw_options(parse_flags(run.flags).no_clip);
-                rt.DrawText(&utf16, fmt, &local(rect), brush, opts, DWRITE_MEASURING_MODE_NATURAL);
+                eng.rt_opaque.DrawText(&utf16, fmt, &local(rect), &eng.brush_opaque, opts, DWRITE_MEASURING_MODE_NATURAL);
                 if cut {
-                    rt.PopAxisAlignedClip();
+                    eng.rt_opaque.PopAxisAlignedClip();
                 }
             }
         }
-        if unsafe { rt.EndDraw(None, None) }.is_err() {
+        if unsafe { eng.rt_opaque.EndDraw(None, None) }.is_err() {
             *slot = None;
             return false;
         }

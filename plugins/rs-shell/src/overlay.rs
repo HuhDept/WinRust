@@ -196,9 +196,7 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
                 record_running(&mut seen_procs, &processes);
                 store::observe(&mut pending, &processes);
                 let missing_cmds = fallback_commands(std::mem::take(&mut list), &seen_procs, markers);
-                // A pre-handoff attempt can fail and leave the retry timer running. Check again before
-                // replay for capture clients too, unless Settings has borrowed Explorer and no Store task needs it.
-                if !pending.is_empty() || !winrust_common::settings::explorer_lent() {
+                if !pending.is_empty() {
                     start_app_runtime();
                     runtime_check = Some(Instant::now());
                 }

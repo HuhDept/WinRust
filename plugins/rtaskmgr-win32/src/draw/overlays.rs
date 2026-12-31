@@ -10,16 +10,16 @@ impl App {
         // затемняем рабочую область: окно читается как модальное
         g.fill(lay.body, th.bg.lerp(Rgb(0, 0, 0), if th.dark { 0.45 } else { 0.10 }));
         g.round(p, g.dp(tok::diameter::GROUP), th.banner, th.contrast.then_some(th.text));
-        g.text(R::new(p.l + g.dp(tok::space::PAGE), p.t + g.dp(tok::space::PANEL), p.r - g.dp(tok::space::PAGE), p.t + g.px(42.0)), tr!("rtaskmgr.run_new_task"), Font::Section, th.text);
-        g.text_right(lay.run_label, tr!("rtaskmgr.open"), Font::Ui, th.text);
+        g.text(R::new(p.l + g.dp(tok::space::PAGE), p.t + g.dp(tok::space::PANEL), p.r - g.dp(tok::space::PAGE), p.t + g.px(42.0)), t!("Запустить новую задачу", "Run new task", ar: "تشغيل مهمة جديدة", ja: "新しいタスクの実行", pt: "Executar nova tarefa", zh: "运行新任务", es: "Ejecutar nueva tarea", de: "Neuen Task ausführen", fr: "Exécuter une nouvelle tâche", tr: "Yeni görev çalıştır", tw: "執行新工作", uk: "Запустити нове завдання", pl: "Uruchom nowe zadanie"), Font::Section, th.text);
+        g.text_right(lay.run_label, t!("Открыть:", "Open:", ar: "فتح:", ja: "開く:", pt: "Abrir:", zh: "打开:", es: "Abrir:", tw: "開啟：", uk: "Відкрити:", fr: "Ouvrir :", de: "Öffnen:", tr: "Aç:", pl: "Otwórz:"), Font::Ui, th.text);
         // рамка поля ввода: сам контрол лежит поверх неё (place_run_input)
         g.round(lay.run_input, g.dp(tok::diameter::CONTROL), th.field, th.contrast.then_some(th.text));
         let hint = R::new(lay.run_input.l, lay.run_input.b + g.px(6.0), p.r - g.dp(tok::space::PAGE), lay.run_ok.t - g.dp(tok::space::TIGHT));
-        g.text_wrapped(hint, tr!("rtaskmgr.a_program_folder_document_or_web_address"), Font::Small, th.dim);
+        g.text_wrapped(hint, t!("Имя программы, папки, документа или веб-адреса", "A program, folder, document or web address", ar: "برنامج أو مجلد أو مستند أو عنوان ويب", ja: "プログラム、フォルダー、ドキュメント、または Web アドレス", pt: "Um programa, pasta, documento ou endereço web", zh: "程序、文件夹、文档或网址", es: "Un programa, carpeta, documento o dirección web", tw: "程式、資料夾、檔案或網址", uk: "Ім'я програми, теки, документа або вебадреси", fr: "Un programme, un dossier, un document ou une adresse web", de: "Ein Programm, Ordner, Dokument oder eine Webadresse", tr: "Program, klasör, belge veya web adresi", pl: "Program, folder, dokument lub adres internetowy"), Font::Small, th.dim);
         let buttons = [
-            (lay.run_ok, tr!("rtaskmgr.ok"), Hit::RunOk, true),
+            (lay.run_ok, t!("ОК", "OK", ar: "موافق", ja: "OK", pt: "OK", zh: "确定", es: "Aceptar", tw: "確定", uk: "ОК", de: "OK", pl: "OK"), Hit::RunOk, true),
             (lay.run_cancel, prompts::cancel(), Hit::RunCancel, false),
-            (lay.run_browse, tr!("rtaskmgr.browse"), Hit::RunBrowse, false),
+            (lay.run_browse, t!("Обзор…", "Browse…", ar: "استعراض…", ja: "参照…", pt: "Procurar…", zh: "浏览…", es: "Examinar…", tw: "瀏覽…", uk: "Огляд…", fr: "Parcourir…", de: "Durchsuchen…", tr: "Gözat…", pl: "Przeglądaj…"), Hit::RunBrowse, false),
         ];
         for (r, label, hit, primary) in buttons {
             let hov = ui.hit == hit;

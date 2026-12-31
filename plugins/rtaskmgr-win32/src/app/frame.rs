@@ -69,7 +69,7 @@ pub(crate) fn caption(g: &G, lay: &Lay, zoomed: bool, hwnd: HWND) {
 }
 
 pub(crate) fn title_text() -> &'static str {
-    tr!("rtaskmgr.task_manager")
+    t!("Диспетчер задач", "Task Manager", ar: "إدارة المهام", ja: "タスク マネージャー", pt: "Gerenciador de Tarefas", zh: "任务管理器", es: "Administrador de tareas", de: "Task-Manager", fr: "Gestionnaire des tâches", tr: "Görev Yöneticisi", tw: "工作管理員", uk: "Диспетчер завдань", pl: "Menedżer zadań")
 }
 
 #[cfg(test)]

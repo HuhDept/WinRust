@@ -122,32 +122,27 @@ pub(crate) fn folder(c: &shotcfg::Cfg) -> PathBuf {
     if c.folder.is_empty() { user_folder(&FOLDERID_Pictures, "Pictures").join("Screenshots") } else { PathBuf::from(&c.folder) }
 }
 
-/// Writes `bmp` to the screenshots folder using the configured name template and format; keeps `bmp` alive.
-/// Returns the file's path when it was written. `app`: what %window stands for.
-pub(crate) unsafe fn save_file(bmp: HBITMAP, app: &str) -> Option<String> {
-    let mut t: SYSTEMTIME = zeroed();
-    GetLocalTime(&mut t);
-    let c = cfg();
-    let ext = ["png", "jpg", "webp"][opt(Opt::ShotFormat).min(2) as usize];
-    let dir = folder(&c);
-    let _ = winrust_common::user_fs::create_dir_all(&dir);
-    let stem = shotcfg::file_name(&c.name, [t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond], app);
-    let path = unique_path(&dir, &stem, ext);
-    if encode(bmp, &path, ext) {
-        winrust_common::files::add_to_recent(&path);
-        Some(path.to_string_lossy().into_owned())
-    } else {
-        None
-    }
-}
-
 /// Saves a screen bitmap to the folder and puts it on the clipboard (which then owns it), each as the settings say.
 /// Returns the file's path ("": none wanted) when anything worked; None also when a wanted file was not written: the bar is
 /// told that itself. `app`: what %window stands for. `file`: the user asked for one, whatever the settings say.
 pub(crate) unsafe fn save_bitmap(bmp: HBITMAP, app: &str, file: bool) -> Option<String> {
     use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, SetClipboardData};
+    let mut t: SYSTEMTIME = zeroed();
+    GetLocalTime(&mut t);
+    let c = cfg();
+    let ext = ["png", "jpg", "webp"][opt(Opt::ShotFormat).min(2) as usize];
     let disk = file || opt(Opt::ShotNoFile) == 0;
-    let saved = if disk { save_file(bmp, app).unwrap_or_default() } else { String::new() };
+    let mut saved = String::new();
+    if disk {
+        let dir = folder(&c);
+        let _ = winrust_common::user_fs::create_dir_all(&dir);
+        let stem = shotcfg::file_name(&c.name, [t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond], app);
+        let path = unique_path(&dir, &stem, ext);
+        if encode(bmp, &path, ext) {
+            winrust_common::files::add_to_recent(&path);
+            saved = path.to_string_lossy().into_owned();
+        }
+    }
     let mut clip = false;
     if (opt(Opt::ShotNoClip) == 0 || !disk) && crate::hist::open_clipboard(BAR.load(Relaxed) as HWND) {
         EmptyClipboard();
@@ -192,7 +187,7 @@ pub(crate) unsafe fn upload_bitmap(bmp: HBITMAP, app: &str, expiry: shotup::Expi
         }
         None => {
             if let Ok(mut u) = super::upload::UPLOADED.lock() {
-                *u = Some(Err(tr!("topbar.could_not_prepare_the_screenshot").to_string()));
+                *u = Some(Err(t!("Не удалось подготовить скриншот", "Could not prepare the screenshot", ar: "تعذّر تجهيز لقطة الشاشة", tw: "無法準備截圖", de: "Bildschirmfoto konnte nicht vorbereitet werden", pl: "Nie udało się przygotować zrzutu ekranu").to_string()));
             }
             if BAR.load(Relaxed) != 0 {
                 PostMessageW(BAR.load(Relaxed) as HWND, SNIP, 4, 0);

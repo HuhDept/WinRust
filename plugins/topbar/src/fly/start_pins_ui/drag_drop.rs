@@ -9,8 +9,7 @@ pub(in crate::fly) unsafe fn finish_pin_drag(hw: HWND, d: PinDrag, x: i32, y: i3
     if d.active {
         ReleaseCapture();
     }
-    let (fw, h) = size(Kind::Start);
-    let w = phone::content_w(fw);
+    let (w, h) = size(Kind::Start);
     if !d.active {
         match d.src {
             PinDragSrc::Top(idx) => {

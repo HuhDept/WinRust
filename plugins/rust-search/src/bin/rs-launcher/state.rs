@@ -75,7 +75,7 @@ pub(crate) struct St {
     pub(crate) top: usize, // first visible result
     pub(crate) sel: usize,
     pub(crate) stale: bool, // the text changed, `results` still belong to the old one
-    pub(crate) enter: Option<(Enter, Instant)>, // Enter pressed while they were stale, waiting for the new ones
+    pub(crate) enter: Option<(bool, Instant)>, // Enter (with Ctrl?) pressed while they were stale, waiting for the new ones
     pub(crate) sel_f: f32, // animated selection row, relative to `top`
     pub(crate) height: f32,
     pub(crate) th: f32, // target height
@@ -115,16 +115,16 @@ impl St {
     }
 
     /// Enter on the selected row: Some = open it now, None = wait, the rows are not those of the typed text yet.
-    pub(crate) fn press_enter(&mut self, how: Enter, now: Instant) -> Option<Enter> {
+    pub(crate) fn press_enter(&mut self, ctrl: bool, now: Instant) -> Option<bool> {
         if self.ta == 0.0 {
             return None; // the card is fading out: a second or a held Enter must not open the row again
         }
-        self.enter = self.stale.then_some((how, now));
-        (!self.stale).then_some(how)
+        self.enter = self.stale.then_some((ctrl, now));
+        (!self.stale).then_some(ctrl)
     }
     /// The Enter that waited for the rows which have just come.
-    pub(crate) fn waiting_enter(&mut self, now: Instant) -> Option<Enter> {
-        self.enter.take().filter(|(_, at)| now.duration_since(*at) < ENTER_WAIT).map(|(how, _)| how)
+    pub(crate) fn waiting_enter(&mut self, now: Instant) -> Option<bool> {
+        self.enter.take().filter(|(_, at)| now.duration_since(*at) < ENTER_WAIT).map(|(ctrl, _)| ctrl)
     }
     pub(crate) fn set_stale(&mut self, stale: bool) {
         (self.stale, self.enter) = (stale, None);
@@ -189,9 +189,9 @@ pub(crate) fn labels(path: &str) -> (String, String) {
 
 /// (title, subtitle) for a Run mode row.
 pub(crate) fn run_labels(line: &str, src: Option<run::Src>) -> (String, String) {
-    use winrust_common::tr;
+    use winrust_common::{t, tr};
     let desc = |i: usize| {
-        winrust_common::tables::pick_es(run::KNOWN[i].1, run::KNOWN[i].2, run::KNOWN[i].3, run::KNOWN[i].4, run::KNOWN[i].5, run::KNOWN[i].6)
+        winrust_common::tables::extra(run::KNOWN[i].2, t!(run::KNOWN[i].1, run::KNOWN[i].2, ja: run::KNOWN[i].3, pt: run::KNOWN[i].4, zh: run::KNOWN[i].5, es: run::KNOWN[i].6))
     };
     let known = run::describe(line).map(desc); // a typed or recent command we know gets its description too
     match src {
@@ -277,20 +277,20 @@ mod tests {
     fn enter_waits_for_the_rows_of_the_typed_text() {
         let now = Instant::now();
         let after = |ms| now + Duration::from_millis(ms);
-        for how in [Enter::Open, Enter::Reveal, Enter::Admin] {
+        for ctrl in [false, true] {
             let mut s = typed();
-            assert_eq!(s.press_enter(how, now), None, "the rows are of the old text");
-            assert_eq!(s.waiting_enter(after(200)), Some(how));
+            assert_eq!(s.press_enter(ctrl, now), None, "the rows are of the old text");
+            assert_eq!(s.waiting_enter(after(200)), Some(ctrl));
             s.set_stale(false);
             assert_eq!(s.waiting_enter(after(200)), None, "once");
-            assert_eq!(s.press_enter(how, after(300)), Some(how), "the rows are there");
+            assert_eq!(s.press_enter(ctrl, after(300)), Some(ctrl), "the rows are there");
             s.ta = 0.0; // as `hide` leaves it
-            assert_eq!(s.press_enter(how, after(400)), None, "the card is closing");
+            assert_eq!(s.press_enter(ctrl, after(400)), None, "the card is closing");
         }
         let mut s = typed();
-        s.press_enter(Enter::Open, now);
+        s.press_enter(false, now);
         assert_eq!(s.waiting_enter(after(5000)), None, "a late answer only shows its rows");
-        s.press_enter(Enter::Open, now);
+        s.press_enter(false, now);
         s.set_stale(true);
         assert_eq!(s.waiting_enter(after(200)), None, "typed on after Enter");
     }
@@ -300,10 +300,10 @@ mod tests {
         let now = Instant::now();
         st(|s| *s = typed());
         move_sel(-1);
-        assert_eq!(st(|s| s.press_enter(Enter::Open, now)), None, "already on the first row: nothing picked");
+        assert_eq!(st(|s| s.press_enter(false, now)), None, "already on the first row: nothing picked");
         move_sel(1);
         assert_eq!(st(|s| s.waiting_enter(now)), None, "the arrow after Enter takes over");
-        assert_eq!(st(|s| (s.sel, s.press_enter(Enter::Open, now))), (1, Some(Enter::Open)));
+        assert_eq!(st(|s| (s.sel, s.press_enter(false, now))), (1, Some(false)));
         st(|s| *s = St::default());
     }
 

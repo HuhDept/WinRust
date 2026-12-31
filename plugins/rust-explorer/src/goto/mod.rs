@@ -11,7 +11,7 @@ use windows_sys::Win32::{
     Storage::FileSystem::GetLogicalDrives,
     UI::WindowsAndMessaging::{CreatePopupMenu, HMENU},
 };
-use winrust_common::tr;
+use winrust_common::t;
 use crate::{menu, pins, sh};
 
 pub const MENU_GOTO_BASE: u32 = 0x9200;
@@ -83,9 +83,9 @@ fn favorite_folders(custom: &[GotoItem], qa: &[(String, &'static str, PathBuf)])
 
 fn add_here_label(is_cur_dir: bool) -> &'static str {
     if is_cur_dir {
-        tr!("rust_explorer.add_folder")
+        t!("Добавить папку", "Add folder", ar: "إضافة المجلد", ja: "このフォルダーを追加", pt: "Adicionar pasta", zh: "添加当前目录", cs: "Přidat složku", es: "Añadir carpeta", de: "Ordner hinzufügen", fr: "Ajouter ce dossier", tr: "Klasörü ekle", tw: "新增目前資料夾", ko: "현재 폴더 추가", uk: "Додати теку", pl: "Dodaj folder")
     } else {
-        tr!("rust_explorer.add_here")
+        t!("Добавить сюда", "Add here", ar: "إضافة هنا", ja: "ここに追加", pt: "Adicionar aqui", zh: "添加到此", cs: "Přidat sem", es: "Añadir aquí", de: "Hier hinzufügen", fr: "Ajouter ici", tr: "Buraya ekle", tw: "新增至此", ko: "여기에 추가", uk: "Додати сюди", pl: "Dodaj tutaj")
     }
 }
 
@@ -99,7 +99,7 @@ unsafe fn append_transfer_submenus(sub: HMENU, alloc: &mut MenuAlloc, selection:
         for (lbl, dir) in copy_targets {
             if let Some(id) = alloc.alloc(GotoAction::CopyTo(dir.clone())) { unsafe { menu::item(csub, id, "\u{E8B7}", lbl, false) }; }
         }
-        let lbl = tr!("rust_explorer.copy_to");
+        let lbl = t!("Копировать в", "Copy to", ar: "نسخ إلى", ja: "コピー先", pt: "Copiar para", zh: "复制到", cs: "Kopírovat do", es: "Copiar a", de: "Kopieren nach", fr: "Copier vers", tr: "Kopyala", tw: "複製到", ko: "복사 위치", uk: "Копіювати до", pl: "Kopiuj do");
         unsafe { menu::submenu(sub, "\u{E8C8}", lbl, csub) };
     }
     if !move_targets.is_empty() {
@@ -107,7 +107,7 @@ unsafe fn append_transfer_submenus(sub: HMENU, alloc: &mut MenuAlloc, selection:
         for (lbl, dir) in move_targets {
             if let Some(id) = alloc.alloc(GotoAction::MoveTo(dir.clone())) { unsafe { menu::item(msub, id, "\u{E8B7}", lbl, false) }; }
         }
-        let lbl = tr!("rust_explorer.move_to");
+        let lbl = t!("Переместить в", "Move to", ar: "نقل إلى", ja: "移動先", pt: "Mover para", zh: "移动到", cs: "Přesunout do", es: "Mover a", de: "Verschieben nach", fr: "Déplacer vers", tr: "Taşı", tw: "移動到", ko: "이동 위치", uk: "Перемістити до", pl: "Przenieś do");
         unsafe { menu::submenu(sub, "\u{E8DE}", lbl, msub) };
     }
     unsafe { menu::sep(sub) };
@@ -132,7 +132,7 @@ unsafe fn append_group_submenu(parent: HMENU, alloc: &mut MenuAlloc, node: &Grou
             unsafe { menu::item(gsub, id, "\u{E710}", add_here_label(*is_cur_dir), false) };
         }
     } else if !has_content {
-        let empty_lbl = tr!("rust_explorer.empty");
+        let empty_lbl = t!("(Пусто)", "(Empty)", ar: "(فارغ)", ja: "(空)", pt: "(Vazio)", zh: "(空)", cs: "(Prázdné)", es: "(Vacío)", de: "(Leer)", fr: "(Vide)", tr: "(Boş)", tw: "(空)", ko: "(비어 있음)", uk: "(Порожньо)", pl: "(Pusto)");
         unsafe { menu::item_off(gsub, 0, "", empty_lbl) };
     }
     unsafe { menu::submenu(parent, "\u{E838}", &node.name, gsub) };
@@ -160,7 +160,7 @@ unsafe fn append_quick_access(sub: HMENU, alloc: &mut MenuAlloc, qa: &[(String, 
         let item = GotoItem { group: Vec::new(), label: lbl.clone(), target: p.to_string_lossy().into_owned(), args: String::new(), admin: false, kind: ItemKind::Folder };
         if let Some(id) = alloc.alloc(GotoAction::Open(item)) { unsafe { menu::item(menu_qa, id, glyph, lbl, false) }; }
     }
-    let lbl = tr!("rust_explorer.quick_access");
+    let lbl = t!("Быстрый доступ", "Quick access", ar: "الوصول السريع", ja: "クイック アクセス", pt: "Acesso rápido", zh: "快速访问", cs: "Rychlý přístup", es: "Acceso rápido", de: "Schnellzugriff", fr: "Accès rapide", tr: "Hızlı erişim", tw: "快速存取", ko: "빠른 액세스", uk: "Швидкий доступ", pl: "Szybki dostęp");
     unsafe { menu::submenu(sub, "\u{E718}", lbl, menu_qa) };
 }
 
@@ -173,7 +173,7 @@ unsafe fn append_drives(sub: HMENU, alloc: &mut MenuAlloc) {
         let item = GotoItem { group: Vec::new(), label: lbl.clone(), target: lbl.clone(), args: String::new(), admin: false, kind: ItemKind::Folder };
         if let Some(id) = alloc.alloc(GotoAction::Open(item)) { unsafe { menu::item(dsub, id, "\u{EDA2}", &lbl, false) }; }
     }
-    let lbl = tr!("rust_explorer.drives");
+    let lbl = t!("Диски", "Drives", ar: "محركات الأقراص", ja: "ドライブ", pt: "Unidades", zh: "本地磁盘", cs: "Jednotky", es: "Unidades", de: "Laufwerke", fr: "Lecteurs", tr: "Sürücüler", tw: "本機磁碟", ko: "드라이브", uk: "Диски", pl: "Dyski");
     unsafe { menu::submenu(sub, "\u{EDA2}", lbl, dsub) };
 }
 
@@ -184,13 +184,13 @@ unsafe fn append_footer(sub: HMENU, alloc: &mut MenuAlloc, add_target: Option<(P
             let lbl = if is_cur_dir {
                 add_here_label(true)
             } else {
-                tr!("rust_explorer.add")
+                t!("Добавить", "Add", ar: "إضافة", ja: "追加", pt: "Adicionar", zh: "添加", cs: "Přidat", es: "Añadir", de: "Hinzufügen", fr: "Ajouter", tr: "Ekle", tw: "新增", ko: "추가", uk: "Додати", pl: "Dodaj")
             };
             unsafe { menu::item(sub, id, "\u{E710}", lbl, false) };
         }
     }
     if let Some(id) = alloc.alloc(GotoAction::OpenConfig) {
-        let lbl = tr!("rust_explorer.edit");
+        let lbl = t!("Изменить…", "Edit…", ar: "تحرير…", ja: "編集…", pt: "Editar…", zh: "编辑…", cs: "Upravit…", es: "Editar…", de: "Bearbeiten…", fr: "Modifier…", tr: "Düzenle…", tw: "編輯…", ko: "편집…", uk: "Змінити…", pl: "Edytuj…");
         unsafe { menu::item(sub, id, "\u{E70F}", lbl, false) };
     }
 }
@@ -213,7 +213,7 @@ pub unsafe fn append_submenu(parent_menu: HMENU, selection: &[PathBuf], cur_dir:
         append_quick_access(sub, &mut alloc, &qa);
         append_drives(sub, &mut alloc);
         append_footer(sub, &mut alloc, add_target);
-        let title = tr!("rust_explorer.goto");
+        let title = t!("Перейти", "Goto", ar: "الانتقال إلى", ja: "移動", pt: "Ir para", zh: "前往", cs: "Přejít na", es: "Ir a", de: "Gehe zu", fr: "Aller à", tr: "Git", tw: "前往", ko: "이동", uk: "Перейти", pl: "Przejdź do");
         menu::submenu(parent_menu, "\u{E72A}", title, sub);
     }
     alloc.entries

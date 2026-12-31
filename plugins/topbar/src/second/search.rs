@@ -54,13 +54,9 @@ pub(super) unsafe fn tip(hwnd: HWND) {
     at_monitor(hwnd, || if let Some(r) = bounds(hwnd) { tray::hover::start(hwnd, None, SEARCH, r) });
 }
 
-/// Keep the originating bar for the built-in fallback, including after a cold launcher start.
+/// The primary bar's click. The search card opens on the monitor of the pointer by itself; Start is brought to this bar.
 pub(super) unsafe fn open(hwnd: HWND) {
-    crate::clear_toggle();
-    crate::search_click(hwnd);
-}
-
-pub(crate) unsafe fn position_fallback(hwnd: HWND) {
+    click(SEARCH, true, false);
     let field = if search_slots() > 1 { at_monitor(hwnd, || {
         let mut b: RECT = zeroed();
         GetWindowRect(hwnd, &mut b);

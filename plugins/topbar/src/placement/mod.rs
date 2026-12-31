@@ -100,7 +100,7 @@ pub(crate) unsafe fn round_dock(hwnd: HWND, w: i32, h: i32) {
     dock_region(hwnd, w, h, dwm);
 }
 
-/// Legacy `SHAppBarMessage` positioning (used when Explorer is absent or rejects direct registration).
+/// Legacy `SHAppBarMessage` positioning (used when WinSnap is off or Explorer rejects direct registration).
 unsafe fn legacy_appbar(hwnd: HWND, mon: [i32; 4], edge: workarea::Edge, strip: i32) -> [i32; 4] {
     let r = explorer_appbar::edge_rect(mon, edge, strip);
     let mut ab = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: hwnd, uEdge: explorer_appbar::edge_code(edge), rc: RECT { left: r[0], top: r[1], right: r[2], bottom: r[3] }, ..zeroed() };

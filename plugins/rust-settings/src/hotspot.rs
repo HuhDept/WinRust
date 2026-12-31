@@ -9,7 +9,7 @@ use windows::{
     core::HSTRING,
 };
 
-#[derive(Default, Clone, PartialEq)]
+#[derive(Default, Clone)]
 pub struct State {
     pub on: Option<bool>, // None: no internet connection to share (or no Wi-Fi adapter that can host one)
     pub ssid: String,
@@ -31,8 +31,7 @@ fn manager() -> Option<NetworkOperatorTetheringManager> {
     NetworkOperatorTetheringManager::CreateFromConnectionProfile(&p).ok()
 }
 
-/// Whether something is different now.
-fn read(note: String) -> bool {
+fn read(note: String) {
     let m = manager();
     let on = m.as_ref().and_then(|m| m.TetheringOperationalState().ok()).and_then(|s| match s {
         TetheringOperationalState::On | TetheringOperationalState::InTransition => Some(true),
@@ -42,8 +41,9 @@ fn read(note: String) -> bool {
     let cfg = m.as_ref().and_then(|m| m.GetCurrentAccessPointConfiguration().ok());
     let get = |f: &dyn Fn() -> windows::core::Result<HSTRING>| f().map(|s| s.to_string()).unwrap_or_default();
     let (ssid, pass) = cfg.map_or_else(Default::default, |c| (get(&|| c.Ssid()), get(&|| c.Passphrase())));
-    let new = State { on, ssid, pass, note };
-    STATE.lock().is_ok_and(|mut s| std::mem::replace(&mut *s, new.clone()) != new)
+    if let Ok(mut s) = STATE.lock() {
+        *s = State { on, ssid, pass, note };
+    }
 }
 
 /// Reads the state again in a thread, then calls `done`.
@@ -60,11 +60,9 @@ pub fn poll(done: impl FnOnce() + Send + 'static) {
         return; // a change or another look is under way
     }
     std::thread::spawn(move || {
-        let changed = read(state().note);
+        read(state().note);
         BUSY.store(false, Relaxed);
-        if changed {
-            done();
-        }
+        done();
     });
 }
 

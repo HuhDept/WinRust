@@ -35,13 +35,14 @@ pub(crate) unsafe fn on_wheel(hwnd: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 a.nav_scroll = (a.nav_scroll + step).clamp(0, max);
                 a.nav_hover = None;
             });
-            draw::invalidate_sidebar(hwnd, rc);
         } else {
             let by = fx::FX.with_borrow_mut(|f| f.wheel(delta));
             APP.with_borrow_mut(|a| a.hover = None);
             clamp_scroll(hwnd, by);
             draw::invalidate_scroll(hwnd);
+            return 0;
         }
+        InvalidateRect(hwnd, null(), 0);
         0
     }
 }
@@ -118,9 +119,7 @@ pub(crate) unsafe fn on_refresh_timer(hwnd: HWND) -> LRESULT {
         }
         // not in the middle of a scroll: reading the rows would stall a frame
         if page != APPS_PAGE && !home && !fx::FX.with_borrow(|f| f.moving()) {
-            poll_page(hwnd); // the pages whose values change by themselves
-        } else {
-            stale();
+            refresh_page(hwnd); // the pages whose values change by themselves
         }
         SetTimer(hwnd, 2, 4000, None);
         0

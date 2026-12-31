@@ -121,8 +121,7 @@ pub(in crate::fly) fn sync_start_after_pin_change(empty_now: bool) {
 }
 
 pub(in crate::fly) unsafe fn live_pin_drag(d: &mut PinDrag) {
-    let (fw, h) = size(Kind::Start);
-    let w = phone::content_w(fw);
+    let (w, h) = size(Kind::Start);
     match d.src {
         PinDragSrc::Top(from) => {
             let mut layout = lock_pins();

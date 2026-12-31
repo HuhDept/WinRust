@@ -133,17 +133,14 @@ pub(crate) fn menu_hit(x: i32, y: i32) -> Option<Option<usize>> {
 }
 
 pub(crate) unsafe fn open_menu(h: HWND, row: usize, x: i32, y: i32) {
-    let mut unknown = None;
     st(|s| {
         if let Some(path) = s.results.get(row).cloned() {
             s.sel = row;
             s.enter = None; // the user went on with the mouse
             let items: Vec<usize> = if s.run {
                 (0..run::menu_len(&path)).collect()
-            } else if let Some(id) = winrust_common::apps::id_of(&path) {
-                let admin = known_admin(id);
-                if admin.is_none() { unknown = Some(id.to_string()); }
-                app_menu(admin == Some(true))
+            } else if winrust_common::apps::id_of(&path).is_some() {
+                vec![0, 4, 5] // open, add to Start, pin in search
             } else {
                 (0..menu_labels().len()).collect()
             };
@@ -151,7 +148,6 @@ pub(crate) unsafe fn open_menu(h: HWND, row: usize, x: i32, y: i32) {
             s.th = target_height(s); // room for the menu even under a single result
         }
     });
-    if let Some(id) = unknown { probe_first(h, &id); }
     start_anim(h);
 }
 
@@ -173,7 +169,13 @@ pub(crate) unsafe fn run_menu(h: HWND, i: usize) {
     }
     match item {
         0 => open(h, false),
-        1 => open_admin(h, &p),
+        1 => {
+            hide(h);
+            if quick::split(&p).is_none() {
+                recent::remember(&p);
+            }
+            ShellExecuteW(null_mut(), wide("runas").as_ptr(), wide(&p).as_ptr(), null(), null(), SW_SHOWNORMAL);
+        }
         2 => open(h, true),
         3 => set_clip(&format!("\"{p}\"")), // quoted, as Explorer writes it (#847)
         4 => start_toggle(&p),

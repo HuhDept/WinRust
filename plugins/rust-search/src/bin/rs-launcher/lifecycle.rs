@@ -129,7 +129,7 @@ pub(crate) unsafe fn show(h: HWND, run: bool) {
     winrust_common::fg::force(h); // a plain SetForegroundWindow may be refused: the card shows, typing goes elsewhere (#72)
     place_ime(h); // before the first keystroke: an IME turned on inside the card must not fall back to (0, 0)
     KillTimer(h, T_DEACTIVATE); // a re-check left over from an earlier open must not close this card
-    caret::restart(h);
+    SetTimer(h, T_CARET, 530, None);
     start_anim(h);
     if !run { check_recent(h); drives::check(h, None); }
     if run { refresh_programs(h); } else if st(|s| !s.text.is_empty()) { refresh(h); }
@@ -235,7 +235,7 @@ pub(crate) unsafe fn refresh(h: HWND) {
         res.extend(apps);
         res.extend(quick::answers(&q, &mods, winrust_common::proc::list));
         res.extend(mods_rt::search_rows(&q, &scripts));
-        res.extend(place::ordered(found));
+        res.extend(found);
         if QUERY_SEQ.load(SeqCst) == seq {
             *ANSWER.lock().unwrap() = Some((seq, res));
             unsafe { PostMessageW(hw as HWND, WM_RESULTS, 0, 0) };
@@ -282,7 +282,6 @@ pub(crate) unsafe fn apply_results(h: HWND, res: Vec<String>) {
         }
         s.th = target_height(s);
     });
-    probe_results(h);
     start_anim(h);
 }
 

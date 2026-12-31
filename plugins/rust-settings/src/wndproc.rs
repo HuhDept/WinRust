@@ -42,11 +42,10 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
 }
 
 // A read-only probe between the wheel and WM_PAINT must not evict the rows or the retained frame.
-// The refresh timer and WM_NET compare the page with that frame and drop it themselves (`show_page`).
 fn quiet(msg: u32, wp: WPARAM) -> bool {
     matches!(msg, WM_NULL | WM_GETTEXT | WM_GETTEXTLENGTH | WM_GETICON | WM_PRINT | WM_PRINTCLIENT |
         WM_PAINT | WM_ERASEBKGND | WM_MOUSEMOVE | WM_MOUSELEAVE | WM_MOUSEWHEEL | WM_SETCURSOR |
-        WM_CTLCOLOREDIT | frame::WM_ANIM_TICK | netdata::WM_NET) || (msg == WM_TIMER && (wp == 2 || wp == 4 || wp == FILL_TIMER))
+        WM_CTLCOLOREDIT | frame::WM_ANIM_TICK) || (msg == WM_TIMER && (wp == 4 || wp == FILL_TIMER))
 }
 
 unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -311,11 +310,10 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
 #[test]
 fn probes_preserve_the_frame_but_data_and_layout_changes_do_not() {
     for msg in [WM_MOUSEWHEEL, WM_GETTEXT, WM_GETTEXTLENGTH, WM_NULL, WM_GETICON,
-                WM_PRINT, WM_PRINTCLIENT, WM_PAINT, frame::WM_ANIM_TICK, netdata::WM_NET] {
+                WM_PRINT, WM_PRINTCLIENT, WM_PAINT, frame::WM_ANIM_TICK] {
         assert!(quiet(msg, 0));
     }
-    assert!(quiet(WM_TIMER, 2), "the refresh compares the page itself");
     for msg in [WM_COMMAND, WM_SIZE, WM_SETTINGCHANGE, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_TIMER] {
-        assert!(!quiet(msg, 1));
+        assert!(!quiet(msg, 2));
     }
 }

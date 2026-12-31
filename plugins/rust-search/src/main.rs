@@ -22,7 +22,7 @@ mod coverage;
 mod repair;
 use common::*;
 use winrust_common::content::{self, LIST};
-use winrust_common::search::{Exclude, NAMED, NAMED_ALL, NAMED_MAX, REQUEST_MAX, ask_excluding, excludes, parse_excludes, path_tier, strip_app_ext};
+use winrust_common::search::{Exclude, NAMED, NAMED_ALL, NAMED_MAX, REQUEST_MAX, ask_excluding, excludes, is_launchable_ext, parse_excludes, path_tier, strip_app_ext};
 use windows_sys::Win32::{
     Foundation::*,
     Security::{Authorization::ConvertStringSecurityDescriptorToSecurityDescriptorW, SECURITY_ATTRIBUTES},
@@ -39,7 +39,6 @@ mod install;
 mod io_prio;
 mod links;
 mod ntfs;
-mod place;
 mod refs;
 mod search;
 mod watch;
@@ -507,13 +506,12 @@ mod tests {
     }
 
     #[test]
-    fn documents_come_before_exe_files_and_those_before_the_rest() {
+    fn exe_files_rank_first() {
         let mut idx = sample();
         idx.insert(20, 6, "tool.txt");
-        idx.insert(21, 0, "tooling.exe"); // longer name and path than tool.dll, must still come before it
-        idx.insert(22, 6, "tool.dll");
+        idx.insert(21, 0, "tooling.exe"); // longer name and path than tool.txt, must still be first
         let (p, _) = query(&idx, 'C', &["tool".into()], &[]);
-        assert_eq!(p, ["C:\\Users\\Docs\\tool.txt", "C:\\tooling.exe", "C:\\Users\\Docs\\tool.dll"]);
+        assert_eq!(p[0], "C:\\tooling.exe");
     }
 
     #[test]

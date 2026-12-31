@@ -22,11 +22,6 @@ pub(crate) fn stale() {
     CARDS.set(None);
 }
 
-/// Reads the cards again: whether they are still what was painted.
-pub(crate) fn cards_hold() -> bool {
-    CARDS.with_borrow(Clone::clone).is_some_and(|old| *old == cards())
-}
-
 pub(super) fn shown_cards() -> Rc<Vec<CardInfo>> {
     if let Some(c) = CARDS.with_borrow(Clone::clone) {
         return c;

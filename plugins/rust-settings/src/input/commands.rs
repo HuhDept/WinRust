@@ -277,13 +277,6 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                         }
                     }
                     Cmd::NativeSettings(uri) => winrust_common::settings::open_native(uri),
-                    Cmd::CopyHardwareInfo(text) => {
-                        say(if copy_text(hwnd, &text) {
-                            tr!("rust_settings.processor_and_memory_copied")
-                        } else {
-                            tr!("rust_settings.could_not_copy_processor_and_memory")
-                        }.into());
-                    }
                     Cmd::CopyWindowsInfo(text) => {
                         say(if copy_text(hwnd, &text) {
                             tr!("rust_settings.windows_details_copied")

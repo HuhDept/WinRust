@@ -110,15 +110,11 @@ pub(super) unsafe extern "system" fn win_event(_: windows_sys::Win32::UI::Access
         0x0003 => {
             let mut pid = 0;
             GetWindowThreadProcessId(w, &mut pid);
-            let fg = GetForegroundWindow();
-            if w == fg {
+            if w == GetForegroundWindow() {
                 switcher::recent::foreground(w);
                 tray_foreground_changed(w, pid);
                 update_remote_fg(w);
                 drop_target::note_window(w, true); // the activation history a drag's bring picks from
-            } else if !fg.is_null() {
-                // Focus moved past `w` during a rapid launch chain (launcher -> splash -> game): keep REMOTE_FG / SENDINPUT_BLOCKED current.
-                update_remote_fg(fg);
             }
             if pid == windows_sys::Win32::System::Threading::GetCurrentProcessId() { return; }
             crate::menu_dismiss::note_foreground(w);
@@ -194,7 +190,7 @@ pub(super) unsafe fn view_sig() -> u64 {
     (uncombine(), GetForegroundWindow() as usize, BAT.get(), (CHARGING.load(Relaxed), SAVER.load(Relaxed)), VOL.get(), WIFI.get(), INET.get(), EXPLORER_UP.load(Relaxed), clock_texts()).hash(&mut h);
     (style().name(), p.bg, p.text, p.accent, i18n::style::bar_opacity(), opt(Opt::OpaqueMaximized), opt(Opt::FlatBar), opt(Opt::NoTrayLine), i18n::style::glass_cfg(), i18n::style::icon_size(), i18n::style::custom_colors()).hash(&mut h);
     PINS.with_borrow(|pins| pins.iter().for_each(|p| (p.icon as usize, p.file_manager).hash(&mut h)));
-    tray::drawn_sig(&mut h);
+    TAPPS.with_borrow(|t| t.iter().for_each(|x| (x.hwnd as usize, x.uid, x.icon as usize, x.hidden, &x.tip).hash(&mut h)));
     h.finish()
 }
 
@@ -209,13 +205,10 @@ pub(super) fn build_chord_inputs(vks: &[u16]) -> Vec<INPUT> {
 
 /// Presses the keys in order, releases them in reverse (e.g. Win+A) in one atomic `SendInput` batch.
 pub(super) unsafe fn keys(vks: &[u16]) {
-    try_keys(vks);
-}
-
-/// Callers with a local fallback can tell if Windows refused the batch.
-pub(super) unsafe fn try_keys(vks: &[u16]) -> bool {
     let seq = build_chord_inputs(vks);
-    !seq.is_empty() && SendInput(seq.len() as u32, seq.as_ptr(), size_of::<INPUT>() as i32) == seq.len() as u32
+    if !seq.is_empty() {
+        SendInput(seq.len() as u32, seq.as_ptr(), size_of::<INPUT>() as i32);
+    }
 }
 
 #[cfg(test)]

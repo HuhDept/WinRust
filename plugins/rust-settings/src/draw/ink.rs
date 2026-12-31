@@ -69,12 +69,7 @@ impl Ink {
             };
             dwrite::Run { text: &w.s, face, weight, px: px(w.px), flags: how(w), rect: w.r, clip: w.clip, color: w.color, alpha: w.alpha }
         }).collect();
-        let alpha = super::wheel::transparent(dc);
-        if unsafe { dwrite::draw_layer(dc, bounds, &runs, alpha) } {
-            return;
-        }
-        if alpha {
-            super::wheel::failed();
+        if unsafe { dwrite::draw_runs(dc, bounds, &runs) } {
             return;
         }
         for w in &words {

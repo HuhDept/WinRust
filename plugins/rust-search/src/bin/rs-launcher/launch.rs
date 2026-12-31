@@ -10,7 +10,7 @@ pub(crate) fn is_overlay_app(p: &str) -> bool {
 pub(crate) unsafe fn open(h: HWND, reveal: bool) {
     if st(|s| s.run) {
         let Some(line) = st(|s| s.results.get(s.sel).cloned()) else { return };
-        return run_selected(h, &line, false);
+        return run_selected(h, &line, reveal && GetKeyState(VK_SHIFT as i32) < 0); // Ctrl+Shift+Enter
     }
     let Some(p) = st(|s| if s.rename.is_some() { None } else { s.results.get(s.sel).cloned() }) else { return };
     AllowSetForegroundWindow(u32::MAX); // while we are still in front: what opens may come to the front (#272)
@@ -122,11 +122,6 @@ pub(crate) fn command_parts(line: &str) -> (String, String) {
 pub(crate) unsafe fn start_cmd(file: String, args: String, admin: bool, line: Option<&str>) -> bool {
     use windows_sys::Win32::UI::Shell::{SEE_MASK_FLAG_NO_UI, SHELLEXECUTEINFOW, ShellExecuteExW};
     if !admin && args.is_empty() && winrust_common::open_this_pc(&file) {
-        return true;
-    }
-    let trimmed = file.trim();
-    if !admin && args.is_empty() && trimmed.to_ascii_lowercase().starts_with("ms-settings:") && !trimmed.chars().any(|c| c.is_control() || c.is_whitespace() || c == '"') {
-        winrust_common::settings::open_native(trimmed);
         return true;
     }
     let (file, args) = run::control_applet(file, args);

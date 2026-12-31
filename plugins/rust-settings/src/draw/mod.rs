@@ -10,7 +10,7 @@ pub(super) fn mix(a: u32, b: u32, t: f32) -> u32 {
 }
 
 /// The colours of the shared WinRust style, derived once per paint.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy)]
 pub(crate) struct Theme {
     pub(crate) bg: u32,
     pub(crate) card: u32,
@@ -75,7 +75,7 @@ pub(super) fn theme() -> Theme {
 /// a GDI+ graphics per call keeps the order with the GDI text in between and follows the DC's clip.
 pub(super) unsafe fn shape(dc: HDC, r: RECT, color: u32, d: i32) {
     unsafe {
-        if d <= 0 && !wheel::transparent(dc) {
+        if d <= 0 {
             let b = CreateSolidBrush(color);
             FillRect(dc, &r, b);
             DeleteObject(b as _);
@@ -127,7 +127,6 @@ pub(super) fn col(cw: i32, dpi: i32) -> (i32, i32) {
 /// The rows include a margin for antialiasing. The damage also covers both positions of the thumb.
 #[derive(Clone, Copy)]
 struct ScrollArea {
-    client: (i32, i32),
     rows: RECT,
     damage: RECT,
 }
@@ -138,7 +137,7 @@ impl ScrollArea {
         let (left, right) = col(cw, dpi);
         if left <= p(SIDE + 8) || right > cw - p(16) || ch <= p(HEAD) { return None; }
         let rows = RECT { left: left - p(8), top: p(HEAD), right: right + p(8), bottom: ch };
-        Some(Self { client: (cw, ch), rows, damage: RECT { right: cw, ..rows } })
+        Some(Self { rows, damage: RECT { right: cw, ..rows } })
     }
 
     unsafe fn clip(self, mem: HDC) -> bool {
@@ -280,10 +279,8 @@ mod menu_ui;
 mod paint;
 mod popups;
 mod rows;
-mod same;
 mod values;
 mod video;
-pub(super) mod wheel;
 
 pub(super) use cache::clear_caches;
 #[cfg(test)]
@@ -291,7 +288,6 @@ pub(super) use cache::scaled_wallpaper;
 pub(super) use ink::Ink;
 pub(super) use menu_ui::{menu_row, paint_detail, paint_item};
 pub(super) use paint::{invalidate_sidebar, invalidate_scroll, paint, prepare_large};
-pub(super) use same::page_unchanged;
 pub(super) use values::stale;
 
 #[cfg(test)]

@@ -301,7 +301,6 @@ fn layout_grid(list: HWND, persist_new: bool) {
 
 pub(crate) mod autosort;
 mod drag;
-pub(crate) mod explorer_import;
 mod grid;
 mod place;
 mod wallpaper;

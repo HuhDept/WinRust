@@ -8,15 +8,7 @@ pub(crate) unsafe fn refresh_page(hwnd: HWND) {
     if APP.with_borrow(|a| a.page == NET_PAGE) {
         netdata::read(); // `net_arrived` shows what it found
     }
-    unsafe { show_page(hwnd, true) }
-}
-
-/// The same for the timer: the window is painted only when something on it is different.
-pub(crate) unsafe fn poll_page(hwnd: HWND) {
-    if APP.with_borrow(|a| a.page == NET_PAGE) {
-        netdata::read();
-    }
-    unsafe { show_page(hwnd, false) }
+    unsafe { show_page(hwnd) }
 }
 
 /// Builds the rows of a page that does not have them yet (the start skips what is not on screen).
@@ -49,18 +41,17 @@ pub(crate) unsafe fn net_arrived(hwnd: HWND) {
     if APP.with_borrow(|a| a.page == NET_PAGE && !a.home) {
         let offline = data.is_some_and(|d| wifi_offline(&d.adapters, &d.networks));
         winrust_common::portal::update(offline);
-        unsafe { show_page(hwnd, false) }
+        unsafe { show_page(hwnd) }
     } else {
         let rows = network_rows();
         APP.with_borrow_mut(|a| if let Some(p) = a.pages.get_mut(NET_PAGE) { p.rows = rows });
     }
 }
 
-unsafe fn show_page(hwnd: HWND, repaint: bool) {
+unsafe fn show_page(hwnd: HWND) {
     unsafe {
         let (page, busy, mut apps) = APP.with_borrow_mut(|a| (a.page, a.pick.is_some() || a.drag.is_some() || a.arr.is_some(), a.apps.take()));
         let (rows, layout) = if busy { (None, None) } else { (dynamic(page, &mut apps), (page == 0).then(display::layout)) };
-        let same = !repaint && !busy && draw::page_unchanged(rows.as_deref(), layout.as_deref());
         APP.with_borrow_mut(|a| {
             a.apps = apps;
             if let Some(l) = layout {
@@ -75,10 +66,6 @@ unsafe fn show_page(hwnd: HWND, repaint: bool) {
                 a.hover = a.hover.filter(|&i| cards || a.pages.get(a.page).is_some_and(|p| i < p.rows.len()));
             }
         });
-        if same {
-            return;
-        }
-        stale();
         clamp_scroll(hwnd, 0);
         InvalidateRect(hwnd, null(), 0);
     }
@@ -128,8 +115,6 @@ pub(crate) unsafe fn goto(hwnd: HWND, i: usize) {
             WALL_PAGE => wall::lock::refresh(ping),
             WINRUST_UPDATE_PAGE => maybe_auto_check_winrust(),
             2 => {
-                power_cache::refresh_power(ping_page);
-                power_cache::refresh_drives(ping_page);
                 ext::measure_temp(ping);
                 ext::measure_bin(ping);
             }

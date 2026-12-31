@@ -8,10 +8,6 @@ use windows::Win32::UI::Shell::{
 };
 use windows::core::{Interface, PCWSTR};
 
-#[path = "admin.rs"]
-mod admin;
-pub use admin::{can_run_as_admin, run_as_admin};
-
 // Shell objects belong to the thread that made them; the apartment is left on every return.
 struct Apartment(bool);
 impl Apartment {

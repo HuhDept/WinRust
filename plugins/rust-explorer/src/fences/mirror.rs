@@ -36,7 +36,7 @@ impl Drop for FolderWatch {
 
 /// Generated title of a blank items sheet at 1-based tab position `n`, shared by "+", the New sheet menu item and
 /// conversion of a folder mirror back to an ordinary storage sheet.
-pub(crate) fn default_sheet_title(n: usize) -> String { format!("{} {}", tr!("rust_explorer.fence_2"), n) }
+pub(crate) fn default_sheet_title(n: usize) -> String { format!("{} {}", t!("Вкладка", "Fence", de: "Fence", zh: "收纳格", es: "Valla", tw: "收納格", pl: "Zagroda"), n) }
 
 /// Default tab title for a newly mapped folder: its own final path component (e.g. `示例资料`), so the mirror is
 /// recognizable without the user renaming the blank sheet first. Drive roots have no file name and keep the title.
@@ -156,7 +156,7 @@ pub(crate) fn sort_sheet_items(sheet: &mut Sheet, col: usize) -> bool {
         let size = if dir { SIZE_UNKNOWN } else { md.as_ref().map_or(0, |m| m.len()) };
         let time = md.as_ref().map_or(0, |m| m.last_write_time());
         let avail = crate::availability::state_at(&path, md.as_ref().map_or(0, |m| m.file_attributes()));
-        Row { avail, display_date: None, name: name.clone(), dir, size, time, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 }
+        Row { avail, display_date: None, name: name.clone(), dir, size, time, icon: -1, thumb: -2, hdr: false, grp: -1 }
     }).collect();
     crate::listing::sort_rows(&mut rows, col, true, None);
     sheet.items = rows.into_iter().map(|r| r.name).collect();

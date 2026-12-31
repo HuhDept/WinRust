@@ -168,7 +168,6 @@ fn windows_rows() -> Vec<Row> {
         ch_h::<19>(tr!("rust_settings.cancel_a_drag"),
             tr!("rust_settings.while_dragging_an_item_over_the_taskbar")),
         sw::<39>(tr!("rust_settings.end_process_in_the_app_menu")),
-        sw_h::<115>(winrust_common::barmenu::end_confirm_label(), winrust_common::barmenu::end_confirm_hint()),
         head("Alt+Tab"),
         sw::<63>(tr!("rust_settings.alt_tab_shows_only_its_monitor_s_windows")),
         sw::<40>(tr!("rust_settings.large_alt_tab_cards")),

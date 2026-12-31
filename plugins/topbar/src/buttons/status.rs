@@ -161,7 +161,7 @@ pub(crate) fn refresh_status() {
         let mac_bell = mac_dock() && i18n::style::glass_cfg().bell;
         notif::set_pop_allowed(pop);
         if should_poll_notifs(pop, mac_bell) {
-            crate::notif::watch::ensure_started();
+            notif_watch::ensure_started();
             if n % 4 == 1 {
                 notif::poll(pop);
             }
@@ -186,7 +186,7 @@ pub(crate) fn refresh_status() {
             t.retain(|x| {
                 let alive = IsWindow(x.hwnd) != 0;
                 if !alive {
-                    tray::free_icon(x.icon);
+                    DestroyIcon(x.icon);
                 }
                 alive
             });
@@ -278,7 +278,7 @@ pub(crate) fn prune_eject_icons() {
             let n = t.len();
             t.retain(|x| {
                 if is_hotplug_window(x.hwnd) {
-                    tray::free_icon(x.icon);
+                    DestroyIcon(x.icon);
                     false
                 } else {
                     true

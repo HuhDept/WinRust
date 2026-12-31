@@ -48,7 +48,6 @@ library! {
     fn archive_entry_hardlink_w(Entry) -> *const u16;
     fn archive_entry_filetype(Entry) -> u16;
     fn archive_entry_mtime(Entry) -> i64;
-    fn archive_entry_size(Entry) -> i64;
 }
 
 fn lib() -> Option<&'static Lib> {
@@ -57,22 +56,12 @@ fn lib() -> Option<&'static Lib> {
 }
 
 /// The name without the archive's ending ("a" for "a.tar.gz"), for an archive that can be unpacked here.
-pub(crate) fn stem(p: &Path) -> Option<String> {
+pub(super) fn stem(p: &Path) -> Option<String> {
     let name = p.file_name()?.to_string_lossy().into_owned();
     let low = name.to_ascii_lowercase();
     let end = ENDINGS.iter().find(|e| low.len() > e.len() && low.ends_with(*e))?;
     lib()?;
     Some(name[..name.len() - end.len()].to_string())
-}
-
-/// True for stream-compressed TAR archives where even header inspection must decompress the stream.
-pub(crate) fn is_stream_compressed(p: &Path) -> bool {
-    let Some(name) = p.file_name().map(|n| n.to_string_lossy().to_ascii_lowercase()) else { return false };
-    ENDINGS[2..].iter().any(|e| name.len() > e.len() && name.ends_with(*e))
-}
-
-fn unix_to_filetime(secs: i64) -> u64 {
-    u64::try_from(secs).ok().filter(|&s| s > 0).map_or(0, |s| s.saturating_mul(10_000_000).saturating_add(116_444_736_000_000_000))
 }
 
 struct Reader(&'static Lib, Archive);
@@ -132,7 +121,7 @@ pub(super) fn extract(archive: &Path, out: &Path, p: &Progress) -> Result<(), St
     let mut shown = 0;
     if unpack(archive, out, p, true, &mut shown)? { return Ok(()); }
     let _ = fs::remove_dir_all(out); // made just now; its names were not UTF-8: once more, in the system's code page
-    if unpack(archive, out, p, false, &mut shown)? { Ok(()) } else { Err(tr!("rust_explorer.bad_name").into()) }
+    if unpack(archive, out, p, false, &mut shown)? { Ok(()) } else { Err(t!("Неверное имя", "bad name", ar: "اسم غير صالح", ja: "ファイル名が無効です", pt: "Nome inválido", zh: "文件名无效", cs: "Neplatný název", es: "Nombre no válido", de: "Ungültiger Name", fr: "Nom invalide", tr: "Geçersiz ad", tw: "檔名無效", ko: "잘못된 이름", uk: "Хибне ім’я", pl: "nieprawidłowa nazwa").into()) }
 }
 
 /// Ok(false): a name could not be read. `shown`: how much of the archive the progress has counted already.
@@ -186,93 +175,7 @@ fn unpack(archive: &Path, out: &Path, p: &Progress, utf8: bool, shown: &mut i64)
 }
 
 fn links_left_out(n: u32) -> String {
-    trf!("rust_explorer.symbolic_links_were_left_out_everything", n = n)
-}
-
-/// Visits every regular file and folder entry in a TAR or RAR archive: `(name, is_dir, size, filetime)`.
-pub(crate) fn list_entries(archive: &Path, mut visit: impl FnMut(&str, bool, u64, u64)) -> Result<(), String> {
-    if list_pass(archive, true, &mut visit)? { return Ok(()); }
-    if list_pass(archive, false, &mut visit)? { Ok(()) } else { Err(tr!("rust_explorer.bad_name").into()) }
-}
-
-fn list_pass(archive: &Path, utf8: bool, visit: &mut impl FnMut(&str, bool, u64, u64)) -> Result<bool, String> {
-    let r = Reader::open(archive, utf8)?;
-    while let Some(e) = r.next()? {
-        let Some(name) = (unsafe { text((r.0.archive_entry_pathname_w)(e)) }) else { return Ok(false) };
-        let ft = unsafe { (r.0.archive_entry_filetype)(e) } & 0xF000;
-        let is_dir = match ft {
-            0x4000 => true,
-            0x8000 | 0 => false,
-            _ => continue,
-        };
-        let size = u64::try_from(unsafe { (r.0.archive_entry_size)(e) }).unwrap_or(0);
-        let time = unix_to_filetime(unsafe { (r.0.archive_entry_mtime)(e) });
-        visit(&name, is_dir, size, time);
-    }
-    Ok(true)
-}
-
-/// Extracts only the entries selected by `names` (files or folders, '/' separated) into `out`.
-pub(crate) fn extract_some(archive: &Path, names: &[String], out: &Path, total: impl FnOnce(u64), mut step: impl FnMut(u64) -> bool) -> Result<(), String> {
-    total(fs::metadata(archive).map_or(0, |m| m.len()));
-    let (mut made, mut shown) = (crate::zipx::Made::default(), 0i64);
-    let r = match extract_some_pass(archive, names, out, true, &mut shown, &mut step, &mut made) {
-        Ok(true) => Ok(()),
-        Ok(false) => {
-            made.remove();
-            made = crate::zipx::Made::default();
-            if extract_some_pass(archive, names, out, false, &mut shown, &mut step, &mut made)? { Ok(()) } else { Err(tr!("rust_explorer.bad_name").into()) }
-        }
-        Err(e) => Err(e),
-    };
-    if r.as_ref().is_err_and(|e| e == "cancelled") { made.remove(); }
-    r
-}
-
-fn extract_some_pass(archive: &Path, names: &[String], out: &Path, utf8: bool, shown: &mut i64, step: &mut impl FnMut(u64) -> bool, made: &mut crate::zipx::Made) -> Result<bool, String> {
-    let r = Reader::open(archive, utf8)?;
-    let chosen: std::collections::HashSet<&str> = names.iter().map(|s| s.trim_matches('/')).collect();
-    made.add(out);
-    fs::create_dir_all(out).map_err(|e| e.to_string())?;
-    let (mut dirs, mut buf, zone) = (Vec::<(PathBuf, SystemTime)>::new(), vec![0u8; 1 << 18], mark::of(archive));
-    while let Some(e) = r.next()? {
-        let Some(name) = (unsafe { text((r.0.archive_entry_pathname_w)(e)) }) else { return Ok(false) };
-        let Some(rel) = crate::zipx::pick_rel(&name, &chosen) else { continue };
-        let Some(path) = safe_path(out, &rel)? else { continue };
-        let ctx = |x: std::io::Error| format!("{name}: {x}");
-        let time = u64::try_from(unsafe { (r.0.archive_entry_mtime)(e) }).ok().filter(|&s| s > 0).and_then(|s| UNIX_EPOCH.checked_add(Duration::from_secs(s)));
-        let hard = unsafe { text((r.0.archive_entry_hardlink_w)(e)) };
-        match unsafe { (r.0.archive_entry_filetype)(e) } & 0xF000 {
-            0x4000 => { made.add(&path); fs::create_dir_all(&path).map_err(ctx)?; dirs.extend(time.map(|t| (path, t))); continue; }
-            0x8000 | 0 => {}
-            _ => continue,
-        }
-        let path = unused(path);
-        made.add(&path);
-        if let Some(d) = path.parent() { fs::create_dir_all(d).map_err(ctx)?; }
-        let mut f = fs::File::create_new(&path).map_err(ctx)?;
-        if let Some(m) = &zone { mark::put(&path, m); }
-        if let Some(from) = hard {
-            let Some(from_rel) = crate::zipx::pick_rel(&from, &chosen) else { continue };
-            let from = safe_path(out, &from_rel)?.ok_or_else(|| name.clone())?;
-            std::io::copy(&mut fs::File::open(from).map_err(ctx)?, &mut f).map_err(ctx)?;
-            if let Some(t) = time { let _ = f.set_modified(t); }
-            continue;
-        }
-        loop {
-            let n = unsafe { (r.0.archive_read_data)(r.1, buf.as_mut_ptr().cast(), buf.len()) };
-            if n == RETRY as isize { continue; }
-            if n < 0 { return Err(format!("{name}: {}", r.error())); }
-            if n == 0 { break; }
-            f.write_all(&buf[..n as usize]).map_err(ctx)?;
-            let read = unsafe { (r.0.archive_filter_bytes)(r.1, -1) };
-            let delta = if read > *shown { let d = (read - *shown) as u64; *shown = read; d } else { 0 };
-            if !step(delta) { return Err("cancelled".into()); }
-        }
-        if let Some(t) = time { let _ = f.set_modified(t); }
-    }
-    for (d, t) in dirs.into_iter().rev() { set_mtime(&d, t); }
-    Ok(true)
+    tf!("Символические ссылки не распакованы: {n}. Остальное распаковано.", "Symbolic links were left out: {n}. Everything else was unpacked.", ar: "تُركت الروابط الرمزية: {n}. فُكّ ضغط كل شيء آخر.", ja: "シンボリック リンクは展開されませんでした: {n}。それ以外は展開されました。", pt: "Links simbólicos não extraídos: {n}. Todo o resto foi extraído.", zh: "未解压符号链接：{n}。其余内容已解压。", cs: "Symbolické odkazy nebyly rozbaleny: {n}. Vše ostatní bylo rozbaleno.", es: "Enlaces simbólicos no extraídos: {n}. Todo lo demás se extrajo.", de: "Symbolische Links nicht entpackt: {n}. Alles andere wurde entpackt.", fr: "Liens symboliques non extraits : {n}. Tout le reste a été extrait.", tr: "Sembolik bağlantılar çıkarılmadı: {n}. Geri kalan her şey çıkarıldı.", tw: "未解壓縮符號連結：{n}。其餘內容已解壓縮。", ko: "기호화된 링크는 풀지 않았습니다: {n}. 나머지는 모두 풀었습니다.", uk: "Символічні посилання не розпаковано: {n}. Решту розпаковано.", pl: "Pominięto łącza symboliczne: {n}. Wszystko inne wypakowano.")
 }
 
 #[cfg(test)]

@@ -149,7 +149,6 @@ fn free_bitmap(bmp: HBITMAP) {
 
 /// Releases cached backbuffer and preview/thumbnail GDI bitmaps on window teardown.
 pub(crate) fn clear_caches() {
-    super::wheel::reset();
     if let Some((bmp, ..)) = SURFACE.with(|c| c.take()) {
         free_bitmap(bmp);
     }
