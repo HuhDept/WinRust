@@ -125,7 +125,7 @@ pub(crate) fn date_text(ft: u64) -> String {
     }
 }
 
-/// Rows of `dir`, folders first. Desktop mode merges the public desktop (absolute names) and hides hidden files.
+/// Rows of `dir`, folders first. Desktop mode merges the public desktop (absolute names) and follows the same hidden-file settings.
 /// None = `dir` itself is unreadable. The rows carry their group; headings are added by the caller.
 pub(crate) fn rows_of(dir: &PathBuf) -> Option<Vec<Row>> { rows_sorted(dir, (SORT_COL.load(Relaxed), SORT_ASC.load(Relaxed))) }
 
@@ -197,7 +197,7 @@ fn read_sorted(dir: &PathBuf, (col, asc): (usize, bool), complete: bool) -> Resu
             };
             let m = e.metadata().ok();
             // a link's own marks count, not its target's: "Documents and Settings" is hidden, Users is not
-            let shown = !desk() && SHOW_HIDDEN.load(Relaxed);
+            let shown = SHOW_HIDDEN.load(Relaxed);
             if m.as_ref().is_some_and(|m| concealed(m.file_attributes(), shown, SHOW_SYSTEM.load(Relaxed))) { continue; }
             let m = if m.as_ref().is_none_or(|m| m.is_symlink() || (m.file_attributes() & 0x400 != 0)) {
                 fs::metadata(e.path()).ok().or(m)

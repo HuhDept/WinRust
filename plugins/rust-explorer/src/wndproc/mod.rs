@@ -27,6 +27,11 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             if wp != h as usize && desk_arrow::reload() { desk_arrow::apply(h); }
             return 0;
         }
+        if desk() && m != WM_NULL && m == show_hidden_changed_msg() {
+            load_show_hidden();
+            SetTimer(h, 8, 300, None);
+            return 0;
+        }
         if m == WM_SETTINGCHANGE && icons_only::reload() { icons_only::apply(h); }
         if m == WM_SETTINGCHANGE {
             // Unicode Win32: lParam, when non-null, is a NUL-terminated LPCWSTR.

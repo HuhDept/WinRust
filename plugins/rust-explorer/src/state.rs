@@ -106,7 +106,7 @@ thread_local! {
 pub(crate) static SORT_COL: AtomicUsize = AtomicUsize::new(0); // 0 name, 1 modified, 2 type, 3 size, 4 availability, 5 created, 6 duration
 pub(crate) static SORT_ASC: AtomicBool = AtomicBool::new(true);
 pub(crate) static SHOW_HIDDEN: AtomicBool = AtomicBool::new(false); // Ctrl+H
-/// Present: folder windows show hidden files, as last picked (Ctrl+H or folder menu).
+/// Present: folder windows and the desktop show hidden files, as last picked (Ctrl+H or folder menu).
 pub(crate) fn show_hidden_marker() -> PathBuf { mixed_marker().with_file_name("show-hidden") }
 
 pub(crate) fn write_show_hidden_marker(path: &Path, on: bool) {
@@ -135,8 +135,19 @@ pub(crate) fn load_show_hidden() {
     load_show_hidden_from(&SHOW_SYSTEM, &show_system_marker());
 }
 
+pub(crate) fn show_hidden_changed_msg() -> u32 {
+    static MSG: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *MSG.get_or_init(|| unsafe { RegisterWindowMessageW(w("WinRustShowHiddenChanged").as_ptr()) })
+}
+
+fn broadcast_show_hidden_changed() {
+    let m = show_hidden_changed_msg();
+    if m != WM_NULL { unsafe { PostMessageW(HWND_BROADCAST, m, 0, 0); } }
+}
+
 pub(crate) fn toggle_show_hidden() {
     toggle_show_hidden_at(&SHOW_HIDDEN, &show_hidden_marker());
+    broadcast_show_hidden_changed();
 }
 
 /// Among the hidden files also Windows' own protected ones (pagefile.sys, $RECYCLE.BIN, #2580).
@@ -146,6 +157,7 @@ fn show_system_marker() -> PathBuf { mixed_marker().with_file_name("show-system"
 
 pub(crate) fn toggle_show_system() {
     toggle_show_hidden_at(&SHOW_SYSTEM, &show_system_marker());
+    broadcast_show_hidden_changed();
 }
 
 /// Is an entry with these attributes left out? "Hidden" and "system" together mark a protected file, as in Explorer;
@@ -154,6 +166,25 @@ pub(crate) fn concealed(attributes: u32, show_hidden: bool, show_system: bool) -
     let (hidden, system) = (attributes & 2 != 0, attributes & 4 != 0); // FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_SYSTEM
     hidden && !(show_hidden && (show_system || !system))
 }
+
+#[cfg(test)]
+#[test]
+fn reloading_both_markers_updates_hidden_and_protected_visibility() {
+    let dir = env::temp_dir().join(format!("rx-reload-hidden-{}", std::process::id()));
+    let (hidden_marker, system_marker) = (dir.join("show-hidden"), dir.join("show-system"));
+    let (hidden, system) = (AtomicBool::new(false), AtomicBool::new(false));
+    for (show_hidden, show_system) in [(true, false), (true, true), (false, true), (false, false)] {
+        write_show_hidden_marker(&hidden_marker, show_hidden);
+        write_show_hidden_marker(&system_marker, show_system);
+        load_show_hidden_from(&hidden, &hidden_marker);
+        load_show_hidden_from(&system, &system_marker);
+        let (hidden, system) = (hidden.load(Relaxed), system.load(Relaxed));
+        assert_eq!(concealed(0x2, hidden, system), !show_hidden);
+        assert_eq!(concealed(0x6, hidden, system), !(show_hidden && show_system));
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
 pub(crate) static NAV: AtomicBool = AtomicBool::new(false); // loading from the back / forward trail: do not record it again
 pub(crate) const TAB_MAGIC: usize = 0x5258_5441; // WM_COPYDATA's dwData for it
 pub(crate) const TAB_MOVE_MAGIC: usize = 0x5258_544D; // WM_COPYDATA's dwData for the folder of a moved tab: "slot\0folder"
