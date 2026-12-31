@@ -58,6 +58,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (38, "topbar-wheel-window.txt", false),
     (39, "topbar-no-kill.txt", true),
     (115, winrust_common::barmenu::SKIP_END_CONFIRM_FILE, true),
+    (116, "topbar-alttab-pointer.txt", false), // 1: per-monitor Alt+Tab takes the mouse pointer's monitor (#4336)
     (40, "topbar-big-alttab.txt", false),
     (41, "topbar-no-alttab-hover.txt", true),
     (43, "topbar-no-low-battery.txt", true),
@@ -720,6 +721,19 @@ mod tests {
         assert!(editors::extra_flag_state(114).is_none());
         let rows = sections::rows_for(cards::TopbarView::Taskbar);
         assert!(rows.iter().any(|r| matches!(r, Row::Switch(_, _, Op::BarFlag(114)))));
+    }
+
+    #[test]
+    fn alt_tab_on_the_pointers_monitor_is_offered_with_one_monitor_only() {
+        assert!(FLAGS.contains(&(116, "topbar-alttab-pointer.txt", false)));
+        assert_eq!(FLAGS.iter().filter(|f| f.0 == 116).count(), 1);
+        assert!(editors::extra_flag_state(116).is_none());
+        let ids = |per_monitor| sections_more::alt_tab_rows(per_monitor).iter().filter_map(|r| match r {
+            Row::Switch(_, _, Op::BarFlag(id)) => Some(*id),
+            _ => None,
+        }).collect::<Vec<_>>();
+        assert_eq!(ids(true), [63, 116, 40, 41]);
+        assert_eq!(ids(false), [63, 40, 41]);
     }
 
     #[test]
