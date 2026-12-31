@@ -215,9 +215,9 @@ pub(crate) unsafe fn fs_update(hwnd: HWND) {
         match fullscreen_bar_fix(true, BAR_P.get(), bar_sliding(), IsWindowVisible(hwnd) != 0) {
             FullscreenBarFix::Slide => bar_anim(hwnd),
             FullscreenBarFix::Hide => {
-                let excl = exclusive_fullscreen() || quns_exclusive_fullscreen();
+                let excl = is_exclusive_fs();
                 let act = reconcile_monitor(MonitorSnapshot { covered: true, revealed, autohide_wants_hide: false, exclusive_d3d: excl, bar_visible: true, bar_at_pos: false, bar_p: 0.0, sliding: false });
-                apply_hide_method(hwnd, act.method);
+                apply_primary_method(hwnd, act.method);
                 mac::corner_hide();
             }
             FullscreenBarFix::None => {}
@@ -264,37 +264,30 @@ pub(crate) unsafe fn keep_in_place(hwnd: HWND) {
     let vis = IsWindowVisible(hwnd) != 0;
     let at_pos = (r.left, r.top) == bar_pos();
     let covered = if fs_flag { fs_settled(fullscreen_now(hwnd)) } else { false };
+    let eff_vis = vis && !primary_demoted();
     let act = reconcile_monitor(MonitorSnapshot {
-        covered, revealed: bar_revealed(), autohide_wants_hide: DESK_HIDE.load(Relaxed),
-        exclusive_d3d: false, bar_visible: vis, bar_at_pos: at_pos, bar_p: BAR_P.get(), sliding: bar_sliding(),
+        covered,
+        revealed: bar_revealed(),
+        autohide_wants_hide: DESK_HIDE.load(Relaxed),
+        exclusive_d3d: false,
+        bar_visible: eff_vis,
+        bar_at_pos: at_pos,
+        bar_p: BAR_P.get(),
+        sliding: bar_sliding(),
     });
-    if fs_flag && !covered { FULLSCREEN.store(false, Relaxed); reset_drift_gate(); }
+    if fs_flag && !covered {
+        FULLSCREEN.store(false, Relaxed);
+        reset_drift_gate();
+    }
     if act.force_show {
-        BAR_P.set(1.0); ShowWindow(hwnd, SW_SHOWNOACTIVATE); place(hwnd);
-        let (px, py) = bar_pos();
-        SetWindowPos(hwnd, HWND_TOPMOST, px, py, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
-        InvalidateRect(hwnd, null(), 0);
-    } else if act.force_place { place(hwnd); } else if act.state == BarVisibility::Visible && BAR_P.get() < 1.0 { bar_anim(hwnd); }
+        restore_primary_bar(hwnd);
+    } else if act.force_place {
+        place(hwnd);
+    } else if act.state == BarVisibility::Visible && BAR_P.get() < 1.0 {
+        bar_anim(hwnd);
+    }
 }
 
 #[cfg(test)]
-#[test]
-fn bar_reveal_overrides_fullscreen_until_cleared() {
-    clear_bar_reveal();
-    assert!(!bar_revealed());
-    assert!(hide_for_fullscreen(true, bar_revealed()));
-    BAR_REVEAL.set(true);
-    assert!(bar_revealed());
-    assert!(!hide_for_fullscreen(true, bar_revealed()));
-    assert!(!hide_for_fullscreen(false, bar_revealed()));
-    clear_bar_reveal();
-    assert!(!bar_revealed());
-    assert!(hide_for_fullscreen(true, bar_revealed()));
-    assert_eq!(fullscreen_bar_fix(false, 1.0, false, true), FullscreenBarFix::None);
-    assert_eq!(fullscreen_bar_fix(true, 0.95, true, true), FullscreenBarFix::Slide);
-    assert_eq!(fullscreen_bar_fix(true, 1.0, false, true), FullscreenBarFix::Slide);
-    assert_eq!(fullscreen_bar_fix(true, 0.0, false, true), FullscreenBarFix::Hide);
-    assert_eq!(fullscreen_bar_fix(true, 0.0, true, true), FullscreenBarFix::None);
-    assert_eq!(fullscreen_bar_fix(true, 0.0, false, false), FullscreenBarFix::None);
-}
-
+#[path = "dock_tests.rs"]
+mod tests;

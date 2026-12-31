@@ -295,23 +295,21 @@ pub(super) unsafe fn bar_step(hwnd: HWND) {
         InvalidateRect(hwnd, null(), 0); // a bar first painted off screen got no WM_PAINT: per-pixel it would stay blank
         if p == 0.0 {
             let fs = FULLSCREEN.load(Relaxed);
-            let excl = fs && (exclusive_fullscreen() || quns_exclusive_fullscreen());
+            let excl = fs && fullscreen::is_exclusive_fs();
             let act = fullscreen::reconcile_monitor(fullscreen::MonitorSnapshot {
                 covered: fs,
                 revealed: fullscreen::bar_revealed(),
                 autohide_wants_hide: !fs && (i18n::style::autohide() || mac_dock()) && DESK_HIDE.load(Relaxed),
                 exclusive_d3d: excl,
-                bar_visible: IsWindowVisible(hwnd) != 0,
+                bar_visible: IsWindowVisible(hwnd) != 0 && !fullscreen::primary_demoted(),
                 bar_at_pos: false,
                 bar_p: 0.0,
                 sliding: false,
             });
-            fullscreen::apply_hide_method(hwnd, act.method);
+            fullscreen::apply_primary_method(hwnd, act.method);
             mac::corner_hide();
-        } else if IsWindowVisible(hwnd) == 0 {
-            ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-            let (px, py) = bar_pos();
-            SetWindowPos(hwnd, HWND_TOPMOST, px, py, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE);
+        } else if IsWindowVisible(hwnd) == 0 || fullscreen::primary_demoted() {
+            fullscreen::apply_primary_method(hwnd, fullscreen::HideMethod::Topmost);
         }
     } else {
         BAR_SLIDE.set(Some(slide));
