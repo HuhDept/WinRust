@@ -39,6 +39,34 @@ fn resolve_hit_test(text: &str, text_pos: u32, cluster_len: u32, is_trailing: bo
     utf16_to_char_offset(text, utf16)
 }
 
+/// Measures the leading edge of each UTF-16 position using a single text layout.
+/// Returns None when DirectWrite is unavailable or the positions run right to left.
+///
+/// # Safety
+/// `dc` must be a valid Win32 device context for the duration of the call.
+pub unsafe fn caret_stops(dc: HDC, text: &[u16], positions: &[usize], flags: u32) -> Option<Vec<i32>> {
+    let spec = unsafe { active_font(dc) }?;
+    let key = FormatKey::new(spec, parse_flags(single_line_flags(flags)));
+    with_engine(|slot| {
+        let eng = slot.as_mut()?;
+        let fmt = unsafe { eng.format(key) }?.clone();
+        let layout = unsafe { eng.dw.CreateTextLayout(text, &fmt, 100_000.0, 100_000.0) }.ok()?;
+        let mut stops = Vec::with_capacity(positions.len());
+        for &position in positions {
+            let trailing = position == text.len() && position != 0;
+            let pos = u32::try_from(position - usize::from(trailing)).ok()?;
+            let mut x = 0.0;
+            let mut y = 0.0;
+            let mut metrics = DWRITE_HIT_TEST_METRICS::default();
+            unsafe { layout.HitTestTextPosition(pos, trailing, &mut x, &mut y, &mut metrics) }.ok()?;
+            let x = x.round().max(0.0) as i32;
+            if stops.last().is_some_and(|&last| last > x) { return None; }
+            stops.push(x);
+        }
+        Some(stops)
+    })
+}
+
 /// Returns the horizontal pixel offset of the caret at `char_idx` (`0..=text.chars().count()`)
 /// using the `HFONT` currently selected in `dc` via a single DirectWrite `IDWriteTextLayout`.
 /// Falls back to GDI `DrawTextW(DT_CALCRECT)` if DirectWrite is unavailable.
