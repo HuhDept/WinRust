@@ -168,7 +168,7 @@ pub(super) unsafe fn paint_pv(host: HWND, p: &PvState) {
                 let dot_d = sc(8).max(6);
                 let wants = attn.get(k).copied().unwrap_or(false);
                 let dot = RECT { left: x.left - sc(4) - dot_d, top: c.top + (t - dot_d) / 2, right: x.left - sc(4), bottom: c.top + (t - dot_d) / 2 + dot_d };
-                text_clipped(mem, &win_title(*w), RECT { left: c.left + sc(30), top: c.top, right: dot.left - sc(4), bottom: c.top + t }, paint, pal().text, 0);
+                text_clipped(mem, &file_manager::display_title(*w), RECT { left: c.left + sc(30), top: c.top, right: dot.left - sc(4), bottom: c.top + t }, paint, pal().text, 0);
                 if wants && crate::flash_phase() {
                     fill(mem, dot, BAD, dot_d);
                 }

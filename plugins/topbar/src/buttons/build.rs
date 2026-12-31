@@ -46,7 +46,7 @@ unsafe fn win7_label(pin: Option<usize>, w: HWND) -> String {
     if !name.is_empty() {
         name
     } else {
-        win_title(w)
+        file_manager::display_title(w)
     }
 }
 
@@ -69,7 +69,7 @@ fn split_pin_button(btns: &mut Vec<Btn>, anchors: &mut Vec<(DragButton, DragButt
     let meta_icon = unsafe { win_meta(w).1 };
     let pin_icon = PINS.with_borrow(|p| p.get(i).map_or(null_mut(), |x| x.icon));
     let icon = if meta_icon.is_null() { pin_icon } else { meta_icon };
-    btns.push(Btn { pin: None, wins: vec![w], icon, mon: 0, title: unsafe { win_title(w) } });
+    btns.push(Btn { pin: None, wins: vec![w], icon, mon: 0, title: unsafe { file_manager::display_title(w) } });
     PINS.with_borrow(|p| {
         if let Some(p) = p.get(i) {
             anchors.push((DragButton::Window(w as isize), DragButton::Pin(p.lnk.clone())));
@@ -102,7 +102,7 @@ pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
                     split_pin_button(&mut btns, &mut anchors, i, w);
                 } else {
                     btns[1 + i].wins.push(w);
-                    if split { btns[1 + i].title = unsafe { win_title(w) }; }
+                    if split { btns[1 + i].title = unsafe { file_manager::display_title(w) }; }
                     else if win7() { btns[1 + i].title = unsafe { win7_label(btns[1 + i].pin, w) }; }
                 }
             } else { loose.push(w); }
@@ -127,7 +127,7 @@ pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
                 if win7() && !split {
                     btns[1 + i].title = unsafe { win7_label(btns[1 + i].pin, w) }; // the app's name, not one window's title
                 } else if split {
-                    btns[1 + i].title = unsafe { win_title(w) };
+                    btns[1 + i].title = unsafe { file_manager::display_title(w) };
                 }
             }
             Some(i) => split_pin_button(&mut btns, &mut anchors, i, w),
@@ -136,7 +136,7 @@ pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
     }
     if split {
         for w in loose {
-            btns.push(Btn { pin: None, wins: vec![w], icon: unsafe { win_meta(w).1 }, mon: 0, title: unsafe { win_title(w) } });
+            btns.push(Btn { pin: None, wins: vec![w], icon: unsafe { win_meta(w).1 }, mon: 0, title: unsafe { file_manager::display_title(w) } });
         }
     } else {
         // EnumWindows lists by z-order, so clicking a window would jump its button to the front: keep the order they first appeared in

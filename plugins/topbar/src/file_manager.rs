@@ -72,9 +72,175 @@ pub(super) unsafe fn window(w: HWND, exe: &str) -> bool {
     String::from_utf16_lossy(&class[..n]) == "RustExplorer"
 }
 
+fn is_sep(c: char) -> bool { c == '\\' || c == '/' }
+fn is_sep_byte(b: u8) -> bool { b == b'\\' || b == b'/' }
+
+fn last_or_root(full: &str, root_end: usize, min_segments: usize) -> &str {
+    let rest = full[root_end..].trim_end_matches(is_sep);
+    if rest.is_empty() {
+        return &full[..root_end];
+    }
+    if min_segments > 0 && rest.split(is_sep).filter(|s| !s.is_empty()).count() <= min_segments {
+        return &full[..root_end + rest.len()];
+    }
+    rest.rsplit(is_sep).next().unwrap_or(full)
+}
+
+/// Shortens a `rust-explorer` folder path title to its final segment for taskbar buttons and hover previews,
+/// leaving roots (`C:\`, `\\server\share`), non-path labels (`This PC`, `Recycle Bin`), and search titles intact.
+pub(crate) fn folder_label(title: &str) -> &str {
+    const PORTABLE: &str = "Portable devices";
+    let b = title.as_bytes();
+    if let Some(rest) = title.get(4..).filter(|_| b.len() >= 4 && is_sep_byte(b[0]) && is_sep_byte(b[1]) && b[2] == b'?' && is_sep_byte(b[3])) {
+        let rb = rest.as_bytes();
+        if rb.len() >= 4 && rb[..3].eq_ignore_ascii_case(b"UNC") && is_sep_byte(rb[3]) {
+            return last_or_root(title, 8, 2);
+        }
+        if rb.len() >= 2 && rb[0].is_ascii_alphabetic() && rb[1] == b':' {
+            return if rb.len() == 2 { title } else if is_sep_byte(rb[2]) { last_or_root(title, 7, 0) } else { title };
+        }
+        return title;
+    }
+    if b.len() >= 2 && is_sep_byte(b[0]) && is_sep_byte(b[1]) {
+        if b.get(2).is_some_and(|&c| c == b'?' || c == b'.') {
+            return title;
+        }
+        return last_or_root(title, 2, 2);
+    }
+    if b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
+        return if b.len() == 2 { title } else if is_sep_byte(b[2]) { last_or_root(title, 3, 0) } else { title };
+    }
+    if let Some(after) = title.strip_prefix(PORTABLE)
+        && after.as_bytes().first().is_some_and(|&c| is_sep_byte(c))
+    {
+        return last_or_root(title, PORTABLE.len(), 0);
+    }
+    title
+}
+
+/// Applies [`folder_label`] only to `rust-explorer` main windows (`RustExplorer`).
+pub(crate) fn window_label(is_explorer: bool, title: &str) -> &str {
+    if is_explorer { folder_label(title) } else { title }
+}
+
+/// Title for taskbar buttons and hover thumbnail previews. `rust-explorer` main windows read the full title
+/// (avoiding `win_title`'s 255-char buffer on deep paths) and show only the active folder name (#5126).
+pub(crate) unsafe fn display_title(w: HWND) -> String {
+    let exe = exe_of(w);
+    if window(w, &exe) {
+        let len = GetWindowTextLengthW(w);
+        if len > 0 {
+            let cap = (len as usize).saturating_add(1).min(32_768);
+            let mut buf = vec![0u16; cap];
+            let n = GetWindowTextW(w, buf.as_mut_ptr(), cap as i32).max(0) as usize;
+            let raw = String::from_utf16_lossy(&buf[..n.min(buf.len())]);
+            if !raw.trim().is_empty() {
+                return window_label(true, &raw).to_string();
+            }
+        }
+    }
+    win_title(w)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn folder_label_handles_folders_roots_unc_archives_and_non_paths() {
+        let cases = [
+            // Normal folders, trailing slashes, forward slashes, unicode, dots in folder names.
+            (r"Z:\Games\foo\mods", "mods"),
+            (r"Z:\Games\mods\", "mods"),
+            (r"Z:\Games\mods\\\", "mods"),
+            ("Z:/Games/foo/mods/", "mods"),
+            (r"C:\single", "single"),
+            (r"C:\my.folder", "my.folder"),
+            (r"Z:\Games\日本語", "日本語"),
+            // Drive roots stay intact.
+            (r"C:\", r"C:\"),
+            (r"C:\\\", r"C:\"),
+            ("C:", "C:"),
+            // UNC server, share root, and subfolders.
+            (r"\\server", r"\\server"),
+            (r"\\server\", r"\\server"),
+            (r"\\server\share", r"\\server\share"),
+            (r"\\server\share\", r"\\server\share"),
+            (r"\\server\share\dir\sub", "sub"),
+            (r"\\server\share\dir\sub\", "sub"),
+            ("//server/share/dir/sub/", "sub"),
+            // Verbatim drive and UNC prefixes.
+            (r"\\?\C:\Games\mods", "mods"),
+            (r"\\?\C:\", r"\\?\C:\"),
+            (r"\\?\C:", r"\\?\C:"),
+            (r"\\?\UNC\server\share", r"\\?\UNC\server\share"),
+            (r"\\?\UNC\server\share\", r"\\?\UNC\server\share"),
+            (r"\\?\UNC\server\share\dir\sub\", "sub"),
+            (r"\\?\日本語", r"\\?\日本語"),
+            (r"\\.\pipe\winrust", r"\\.\pipe\winrust"),
+            (r"\\", r"\\"),
+            // Archive paths and portable devices match rust-explorer's final segment.
+            (r"C:\Games\pack.zip", "pack.zip"),
+            (r"C:\Games\pack.zip\sub\textures", "textures"),
+            (r"C:\Games\pack.zip\sub\", "sub"),
+            (r"Portable devices", "Portable devices"),
+            (r"Portable devices\", "Portable devices"),
+            (r"Portable devices\Pixel 8\Internal storage", "Internal storage"),
+            // Non-path labels, search titles, and non-Windows paths pass through unchanged.
+            ("This PC", "This PC"),
+            ("Home", "Home"),
+            ("Network", "Network"),
+            ("Recycle Bin", "Recycle Bin"),
+            ("Fixture Alpha", "Fixture Alpha"),
+            (r"search: mods - 12 hits in Z:\Games\mods", r"search: mods - 12 hits in Z:\Games\mods"),
+            ("search: a/b - 3 hits", "search: a/b - 3 hits"),
+            ("http://example.com/a/b", "http://example.com/a/b"),
+            ("C:relative", "C:relative"),
+            ("", ""),
+        ];
+        for (input, want) in cases {
+            assert_eq!(folder_label(input), want, "input: {input:?}");
+        }
+        assert_eq!(window_label(true, r"Z:\Games\foo\mods"), "mods");
+        assert_eq!(window_label(false, r"Z:\Games\foo\mods"), r"Z:\Games\foo\mods");
+    }
+
+    #[test]
+    fn display_title_shortens_only_rust_explorer_main_windows_even_past_255_chars() {
+        unsafe {
+            let hi = GetModuleHandleW(null());
+            let rx_real = wide("RustExplorer");
+            // Reuse the registered class if present; clean up windows and cache entries.
+            let registered = RegisterClassW(&WNDCLASSW {
+                lpfnWndProc: Some(DefWindowProcW), hInstance: hi, lpszClassName: rx_real.as_ptr(), ..zeroed()
+            }) != 0;
+            let deep = format!(r"Z:\{}\mods", "nested".repeat(50));
+            assert!(deep.len() > 260);
+            let rx = CreateWindowExW(0, rx_real.as_ptr(), wide(&deep).as_ptr(), WS_OVERLAPPEDWINDOW, 0, 0, 100, 100, null_mut(), null_mut(), hi, null());
+            let bin = CreateWindowExW(0, wide("STATIC").as_ptr(), wide(r"Z:\Games\foo\mods").as_ptr(), WS_POPUP, 0, 0, 100, 100, null_mut(), null_mut(), hi, null());
+            let other = CreateWindowExW(0, rx_real.as_ptr(), wide(r"Z:\Games\foo\mods").as_ptr(), WS_OVERLAPPEDWINDOW, 0, 0, 100, 100, null_mut(), null_mut(), hi, null());
+            assert!(!rx.is_null() && !bin.is_null() && !other.is_null());
+            let mut pid = 0;
+            GetWindowThreadProcessId(rx, &mut pid);
+            EXE_CACHE.with_borrow_mut(|c| {
+                c.insert(rx as usize, (pid, r"c:\bin\rust-explorer.exe".into()));
+                c.insert(bin as usize, (pid, r"c:\bin\rust-explorer.exe".into()));
+                c.insert(other as usize, (pid, r"c:\windows\notepad.exe".into()));
+            });
+            assert_eq!(display_title(rx), "mods");
+            assert_eq!(display_title(bin), r"Z:\Games\foo\mods", "non-RustExplorer class under rust-explorer.exe stays untouched");
+            assert_eq!(display_title(other), r"Z:\Games\foo\mods", "non-rust-explorer exe stays untouched");
+            EXE_CACHE.with_borrow_mut(|c| {
+                c.remove(&(rx as usize));
+                c.remove(&(bin as usize));
+                c.remove(&(other as usize));
+            });
+            DestroyWindow(other);
+            DestroyWindow(bin);
+            DestroyWindow(rx);
+            if registered { UnregisterClassW(rx_real.as_ptr(), hi); }
+        }
+    }
 
     unsafe fn shortcut(dir: &std::path::Path, name: &str, target: &str, args: &str) -> PathBuf {
         let file = dir.join(name);
