@@ -81,7 +81,7 @@ impl Metrics {
 }
 
 #[derive(Clone)]
-struct ItemLayout { idx: usize, name: String, sys_idx: i32, link: bool, badge: Option<crate::shell_badges::BadgeRef>, thumb_path: Option<PathBuf>, cx: i32, iy: i32, lbl_top: i32, max_lbl_w: i32, tile: RECT, sel: bool, drop_lit: bool, clip: u8, m: Metrics }
+struct ItemLayout { idx: usize, name: String, sys_idx: i32, old: Option<PathBuf>, link: bool, badge: Option<crate::shell_badges::BadgeRef>, thumb_path: Option<PathBuf>, cx: i32, iy: i32, lbl_top: i32, max_lbl_w: i32, tile: RECT, sel: bool, drop_lit: bool, clip: u8, m: Metrics }
 
 impl ItemLayout {
     /// Selects or deselects the item: the tile follows the label, which shows the whole name while selected. Returns what to repaint.
@@ -398,7 +398,7 @@ mod tests {
     #[test]
     fn render_snapshot_shares_items_until_they_are_edited() {
         let item = |idx: usize| ItemLayout {
-            idx, name: format!("Item {idx}"), sys_idx: 0, link: false, badge: None, thumb_path: Some(PathBuf::from(format!(r"C:\Users\Public\Desktop\Item {idx}.png"))),
+            idx, name: format!("Item {idx}"), sys_idx: 0, old: None, link: false, badge: None, thumb_path: Some(PathBuf::from(format!(r"C:\Users\Public\Desktop\Item {idx}.png"))),
             cx: 0, iy: 0, lbl_top: 0, max_lbl_w: 0, tile: RECT { left: 0, top: 0, right: 10, bottom: 10 }, sel: false, drop_lit: false, clip: 0,
             m: Metrics { icon_px: 48, dpi: 96, cell_w: 76, pad_top: 6, gap: 5, pad_bot: 6, pad_x: 4, rim: 10 },
         };
@@ -540,7 +540,7 @@ mod tests {
             assert_eq!(m.label_w(), 66); // as on a 100 % desktop (label_max_width)
             let items: Vec<_> = [12, 12 + 98].into_iter().enumerate().map(|(idx, iy)| {
                 let (tile, _, lbl_top) = m.tile(39, iy, 16, 400, 300);
-                ItemLayout { idx, name: "App".into(), sys_idx: 0, link: false, badge: None, thumb_path: None, cx: 39, iy, lbl_top, max_lbl_w: 60, tile, sel: false, drop_lit: false, clip: 0, m }
+                ItemLayout { idx, name: "App".into(), sys_idx: 0, old: None, link: false, badge: None, thumb_path: None, cx: 39, iy, lbl_top, max_lbl_w: 60, tile, sel: false, drop_lit: false, clip: 0, m }
             }).collect();
             let (tile, next) = (items[0].tile, items[1].tile);
             STATE.with_borrow_mut(|s| { s.items = Rc::new(items); s.icon_px = 72; s.scaled = true; s.cw = 400; s.ch = 300; });
@@ -622,7 +622,7 @@ mod tests {
                 assert_eq!((m.icon_px, m.dpi, m.cell_w), (48, 96, 78));
                 let items: Vec<_> = cells.into_iter().enumerate().map(|(idx, x)| {
                     let (tile, _, lbl_top) = m.tile(x + 39, 12, text_h, 400, 300);
-                    ItemLayout { idx, name: "App".into(), sys_idx: 0, link: false, badge: None, thumb_path: None, cx: x + 39, iy: 12, lbl_top, max_lbl_w: 60, tile, sel: false, drop_lit: false, clip: 0, m }
+                    ItemLayout { idx, name: "App".into(), sys_idx: 0, old: None, link: false, badge: None, thumb_path: None, cx: x + 39, iy: 12, lbl_top, max_lbl_w: 60, tile, sel: false, drop_lit: false, clip: 0, m }
                 }).collect();
                 let tiles = (items[0].tile, items[1].tile);
                 STATE.with_borrow_mut(|s| { s.items = Rc::new(items); s.icon_px = 72; s.scaled = true; s.cw = 400; s.ch = 300; });
@@ -698,7 +698,7 @@ mod tests {
             let (mut token, input) = (0usize, GdiplusStartupInput { GdiplusVersion: 1, ..std::mem::zeroed() });
             assert_eq!(GdiplusStartup(&mut token, &input, ptr::null_mut()), 0);
             let m = Metrics { icon_px: 48, dpi: 96, cell_w: 78, pad_top: 6, gap: 5, pad_bot: 6, pad_x: 4, rim: 10 };
-            let mut it = ItemLayout { idx: 0, name: "word".into(), sys_idx: 0, link: false, badge: None, thumb_path: None, cx: 60, iy: 20, lbl_top: 73, max_lbl_w: 60,
+            let mut it = ItemLayout { idx: 0, name: "word".into(), sys_idx: 0, old: None, link: false, badge: None, thumb_path: None, cx: 60, iy: 20, lbl_top: 73, max_lbl_w: 60,
                 tile: RECT { left: 0, top: 0, right: 0, bottom: 0 }, sel: false, drop_lit: false, clip: 0, m };
             // the name gets one more word until it needs a fourth line, whatever the label font is
             let font_px = font::label_font_px_for_dpi(m.dpi);
@@ -824,7 +824,7 @@ mod tests {
             STATE.with_borrow_mut(|s| {
                 s.icon_px = 48;
                 s.items = Rc::new(vec![ItemLayout {
-                    idx: 0, name: "App".into(), sys_idx: 0, link: false, badge: None, thumb_path: None, cx, iy, lbl_top: iy + 53, max_lbl_w: 68,
+                    idx: 0, name: "App".into(), sys_idx: 0, old: None, link: false, badge: None, thumb_path: None, cx, iy, lbl_top: iy + 53, max_lbl_w: 68,
                     tile, sel: false, drop_lit: false, clip: 0, m: Metrics { icon_px: 48, dpi: 96, cell_w: 76, pad_top: 6, gap: 5, pad_bot: 6, pad_x: 4, rim: 10 },
                 }]);
             });

@@ -67,11 +67,7 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                 if let Some((cached, is_dir, fetch, i, thumb_list)) = need_icon {
                     let sys = match fetch {
                         Some((dir, name, is_dir)) if !desk() => icon_soon(h, &dir, i, &name, is_dir),
-                        Some((dir, name, is_dir)) => {
-                            let idx = icon_of(&dir.join(&name), is_dir);
-                            store_row_icon(&dir, i, &name, is_dir, idx);
-                            idx
-                        }
+                        Some(_) => -1, // the desktop draws its icons itself (desk_pics)
                         None => cached,
                     };
                     it.iImage = match thumb_list {

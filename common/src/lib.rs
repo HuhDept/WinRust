@@ -52,6 +52,7 @@ pub mod hdr;
 pub mod motion;
 pub mod msg;
 pub mod night_light;
+pub mod pictures;
 pub mod place;
 pub mod plural;
 pub mod photo_order;
