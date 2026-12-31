@@ -1,6 +1,7 @@
 //! The check that follows a move to another volume: before a source is deleted its copy is read back and compared byte
 //! for byte. Over a network share that reads every byte again, so the dialog says so and counts it as a phase of its own.
 use super::*;
+use winrust_common::t;
 
 impl Progress {
     /// Starts the check phase: the counters begin again from zero, so the bar and the speed describe the check.

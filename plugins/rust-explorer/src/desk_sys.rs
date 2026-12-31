@@ -4,7 +4,7 @@
 //! WinRust release cannot scatter conflicts across them.
 
 use super::*;
-use winrust_common::{deskicons, is_this_pc_address};
+use winrust_common::{deskicons, is_this_pc_address, tr};
 
 /// This PC, Control Panel and Network: the desktop's namespace rows next to the Recycle Bin. This PC uses the
 /// namespace form (`shell:MyComputerFolder` does not resolve for icons and shell menus); opening maps it to [`THIS_PC`].
@@ -69,14 +69,14 @@ pub(crate) fn special_desktop_rows() -> Vec<Row> {
     let mut rows = vec![];
     if !deskicons::hidden(deskicons::USERS_FILES) {
         if let Some(home) = home_row().filter(|p| Path::new(p).is_dir()) {
-            rows.push(Row { avail: 0, display_date: None, name: home, dir: true, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 });
+            rows.push(Row { avail: 0, display_date: None, name: home, dir: true, size: 0, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 });
         }
     }
     for (name, clsid) in [(THIS_PC_NS, deskicons::THIS_PC), (NETWORK, deskicons::NETWORK)] {
-        if !deskicons::hidden(clsid) { rows.push(Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }); }
+        if !deskicons::hidden(clsid) { rows.push(Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 0, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 }); }
     }
-    if bin_shown() { rows.push(Row { avail: 0, display_date: None, name: BIN.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }); }
-    if !deskicons::hidden(deskicons::CONTROL_PANEL) { rows.push(Row { avail: 0, display_date: None, name: CONTROL_PANEL.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }); }
+    if bin_shown() { rows.push(Row { avail: 0, display_date: None, name: BIN.into(), dir: false, size: 0, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 }); }
+    if !deskicons::hidden(deskicons::CONTROL_PANEL) { rows.push(Row { avail: 0, display_date: None, name: CONTROL_PANEL.into(), dir: false, size: 0, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 }); }
     rows
 }
 
@@ -85,8 +85,8 @@ pub(crate) fn special_desktop_rows() -> Vec<Row> {
 pub(crate) fn display_name(name: &str) -> Option<String> {
     if let Some(n) = home_name(Path::new(name)) { return Some(n); }
     if is_this_pc_address(name) { return Some(pc_label().into()); }
-    if name == CONTROL_PANEL { return Some(t!("Панель управления", "Control Panel", ja: "コントロール パネル", pt: "Painel de Controle", zh: "控制面板", es: "Panel de control", de: "Systemsteuerung", fr: "Panneau de configuration", tr: "Denetim Masası", tw: "控制台", ko: "제어판", uk: "Панель керування", pl: "Panel sterowania").into()); }
-    if name == NETWORK { return Some(t!("Сеть", "Network", lo: "ເຄືອຂ່າຍ", ja: "ネットワーク", pt: "Rede", zh: "网络", es: "Red", de: "Netzwerk", fr: "Réseau", tr: "Ağ", tw: "網路", ko: "네트워크", uk: "Мережа", pl: "Sieć").into()); }
+    if name == CONTROL_PANEL { return Some(tr!("rust_explorer.control_panel").into()); }
+    if name == NETWORK { return Some(tr!("rust_explorer.network").into()); }
     None
 }
 

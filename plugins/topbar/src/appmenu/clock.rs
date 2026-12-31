@@ -11,7 +11,6 @@ pub(crate) fn windows_ru(n: usize) -> String {
     use i18n::Lang;
     let w = match lang!() {
         Lang::En | Lang::Cs => if n == 1 { "window" } else { "windows" },
-        Lang::Lo => "ໜ້າຕ່າງ",
         Lang::Pt => if n == 1 { "janela" } else { "janelas" },
         Lang::Ja => "ウィンドウ",
         Lang::Zh => "个窗口",
@@ -36,6 +35,7 @@ pub(crate) fn windows_ru(n: usize) -> String {
             (_, 2..=4, x) if !(12..=14).contains(&x) => "okna",
             _ => "okien",
         },
+        Lang::Lo => "ໜ້າຕ່າງ",
         Lang::Ar => return windows_ar(n),
     };
     format!("{n} {w}")
@@ -56,11 +56,11 @@ fn windows_ar(n: usize) -> String {
 /// Right-click menu of the clock: the date and time and the notification settings (#126), opening at screen x `cx`.
 pub(crate) unsafe fn clock_menu(cx: i32) {
     let mut items = vec![
-        fly::MItem::new(t!("Настройка даты и времени", "Adjust date and time", lo: "ປັບວັນທີ ແລະ ເວລາ", ar: "ضبط التاريخ والوقت", ja: "日付と時刻を調整する", pt: "Ajustar data e hora", es: "Ajustar fecha y hora", de: "Datum und Uhrzeit anpassen", fr: "Régler la date et l’heure", tr: "Tarih ve saati ayarla", tw: "調整日期和時間", zh: "调整日期和时间", uk: "Налаштування дати й часу", pl: "Dostosuj datę i godzinę")),
-        fly::MItem::new(t!("Параметры уведомлений", "Notification settings", lo: "ຕັ້ງຄ່າການແຈ້ງເຕືອນ", ar: "إعدادات الإشعارات", ja: "通知の設定", pt: "Configurações de notificação", es: "Configuración de notificaciones", de: "Benachrichtigungseinstellungen", fr: "Paramètres des notifications", tr: "Bildirim ayarları", tw: "通知設定", zh: "通知设置", uk: "Параметри сповіщень", pl: "Ustawienia powiadomień")),
+        fly::MItem::new(tr!("topbar.adjust_date_and_time")),
+        fly::MItem::new(tr!("topbar.notification_settings")),
     ];
     if !mac() {
-        items.push(fly::MItem::new(t!("Показывать секунды", "Show seconds", lo: "ສະແດງວິນາທີ", ar: "إظهار الثواني", ja: "秒を表示", pt: "Mostrar segundos", zh: "显示秒数", es: "Mostrar segundos", de: "Sekunden anzeigen", fr: "Afficher les secondes", tr: "Saniyeleri göster", tw: "顯示秒數", ko: "초 표시", uk: "Показувати секунди", pl: "Pokaż sekundy")).on(settings::clock_format::seconds()));
+        items.push(fly::MItem::new(tr!("topbar.show_seconds")).on(settings::clock_format::seconds()));
     }
     fly::menu(cx, None, items, |i| {
         if i == 0 {

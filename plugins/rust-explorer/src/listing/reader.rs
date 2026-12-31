@@ -13,7 +13,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 const WAIT: std::time::Duration = std::time::Duration::from_millis(60);
 
 /// What the reader sends back in `WM_ROWS`.
-pub(crate) enum Answer { Opened(Opened), Again(Again), Changed(refresh::Changed), Gone(View), Recent(finding::Recent), Found(finding::Found) }
+pub(crate) enum Answer { Opened(Opened), Again(Again), Changed(refresh::Changed), Gone(View), Recent(finding::Recent), Found(finding::Found), Durations(sort_extra::FoundDurations) }
 
 /// Where the rows of a folder go: the tab on screen (`trail`: by Back or Forward), a closed tab that comes back, or tab `Tab`,
 /// which is shown once they are there. `Start`: the window's first folder, with the row to select; `Front`: the tab in front, whose
@@ -233,6 +233,7 @@ pub(crate) fn answered(h: HWND, a: Answer) {
         Answer::Gone(view) => unsafe { refresh::leave(h, view) },
         Answer::Recent(r) => finding::recent_answered(h, r),
         Answer::Found(f) => finding::drives_searched(h, f),
+        Answer::Durations(d) => sort_extra::apply_durations(h, d),
     }
 }
 
@@ -352,7 +353,7 @@ mod tests {
     fn failed_refresh_after_cache_clear_unstrands_pending_thumbnails_and_icons() {
         let _list_lock = wm::LISTING_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = PathBuf::from(r"C:\FailedRefresh");
-        let row = |name: &str, thumb: i32, icon: i32| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 1, time: 1, icon, thumb, hdr: false, grp: -1 };
+        let row = |name: &str, thumb: i32, icon: i32| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 1, time: 1, created: 0, duration: None, icon, thumb, hdr: false, grp: -1 };
         let prev = ST.with_borrow_mut(|st| {
             let old = (st.dir.clone(), std::mem::take(&mut st.rows), st.list);
             st.dir = dir.clone();

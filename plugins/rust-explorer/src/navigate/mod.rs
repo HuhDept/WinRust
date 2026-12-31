@@ -219,7 +219,7 @@ pub(super) fn shown_name(name: &str, desktop: bool, is_dir: bool) -> String {
 /// The text of a row: the file name alone on the desktop, Home, and for search results (their rows carry whole paths),
 /// the row's own name otherwise. Follows Windows' `HideFileExt` (or the user's override) for files, never folders.
 pub(crate) fn display_label(name: &str, desktop: bool, search: bool, is_dir: bool) -> String {
-    if desktop && name == BIN { return t!("Корзина", "Recycle Bin", lo: "ຖັງຂີ້ເຫຍື້ອ", ar: "سلة المحذوفات", ja: "ごみ箱", pt: "Lixeira", zh: "回收站", es: "Papelera de reciclaje", de: "Papierkorb", fr: "Corbeille", tr: "Geri Dönüşüm Kutusu", tw: "資源回收筒", ko: "휴지통", uk: "Кошик", pl: "Kosz").to_string(); }
+    if desktop && name == BIN { return tr!("rust_explorer.recycle_bin").to_string(); }
     if desktop { if let Some(n) = crate::display_name(name) { return n; } } // the other namespace rows (desk_sys.rs)
     // the file name of a `&str` path is a part of it, so `to_str` cannot fail: one copy, made after the extension is cut
     let shown = if desktop || search { std::path::Path::new(name).file_name().and_then(|n| n.to_str()).unwrap_or(name) } else { name.strip_prefix(r"\\").unwrap_or(name) }; // a computer of the Network page
@@ -275,7 +275,7 @@ pub(super) fn sample_state(dir: &str, names: &[&str]) -> RefCell<State> {
     RefCell::new(State {
         list: ptr::null_mut(), main_list: ptr::null_mut(), glist: ptr::null_mut(), grouped_icons: false, groups: vec![], collapsed: Default::default(), hidden: vec![], ghiml: 0, tab: ptr::null_mut(), edit: ptr::null_mut(),
         dir: PathBuf::from(dir), labels: vec![],
-        rows: names.iter().map(|&n| Row { avail: 0, display_date: None, name: n.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect(),
+        rows: names.iter().map(|&n| Row { avail: 0, display_date: None, name: n.into(), dir: false, size: 0, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect(),
         thumbs: false, himl: 0, tabs: vec![], active: 0, hist: Hist::default(),
     })
 }

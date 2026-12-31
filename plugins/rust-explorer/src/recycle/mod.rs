@@ -10,7 +10,7 @@ mod window;
 
 pub use ui::{empty_from_menu, run};
 use super::w;
-use winrust_common::t;
+use winrust_common::tr;
 use std::{cell::{Cell, RefCell}, collections::HashMap, fs, io, path::{Path, PathBuf}, ptr, sync::atomic::{AtomicU8, AtomicUsize, Ordering::Relaxed}};
 use windows_sys::Win32::{Foundation::*, UI::WindowsAndMessaging::WM_APP};
 

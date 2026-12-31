@@ -100,20 +100,7 @@ pub(super) fn ease_out_cubic(t: f32) -> f32 {
 }
 
 pub(super) fn default_group_name() -> &'static str {
-    t!(
-        "Новая группа",
-        "New group", lo: "ກຸ່ມໃໝ່", ar: "مجموعة جديدة",
-        ja: "新しいグループ",
-        pt: "Novo grupo",
-        zh: "新建分组",
-        cs: "Nová skupina",
-        es: "Nuevo grupo",
-        de: "Neue Gruppe",
-        fr: "Nouveau groupe",
-        tr: "Yeni grup",
-        tw: "新群組",
-        ko: "새 그룹", uk: "Нова група", pl: "Nowa grupa"
-    )
+    tr!("topbar.new_group")
 }
 
 #[derive(Clone)]

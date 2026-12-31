@@ -2,7 +2,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 use std::{ptr, sync::{OnceLock, atomic::{AtomicBool, Ordering::Relaxed}}};
 use windows_sys::Win32::{Foundation::*, Graphics::Gdi::InvalidateRect, UI::{Controls::*, WindowsAndMessaging::*}};
-use winrust_common::t;
+use winrust_common::tr;
 use crate::{desk_alpha, put};
 
 const EXPLORER_ADV_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
@@ -43,21 +43,7 @@ pub(crate) fn changed_msg() -> u32 {
 }
 
 pub(crate) fn label() -> &'static str {
-    t!(
-        "Тени подписей значков",
-        "Icon label drop shadows",
-        ja: "アイコン名のドロップ シャドウ",
-        pt: "Sombras nos rótulos dos ícones",
-        zh: "图标标签阴影",
-        cs: "Stíny popisků ikon",
-        es: "Sombras en las etiquetas de los iconos",
-        de: "Schatten für Symbolbeschriftungen",
-        fr: "Ombres pour le nom des icônes",
-        tr: "Simge etiketi gölgeleri",
-        tw: "圖示標籤陰影",
-        ko: "아이콘 레이블 그림자",
-        uk: "Тіні підписів значків", pl: "Cienie podpisów ikon"
-    )
+    tr!("rust_explorer.icon_label_drop_shadows")
 }
 
 /// Applies `LVS_EX_TRANSPARENTSHADOWTEXT` according to the cached setting and invalidates `list`.
