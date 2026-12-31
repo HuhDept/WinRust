@@ -309,21 +309,23 @@ mod tests {
     #[test]
     fn skips_remote_offline_and_virtual_shellbag_pidls() {
         let c_only = 1u32 << (b'C' - b'A');
-        // Local drive C:\ allowed, unmounted or remote drive Z:\ skipped.
+        // Volume roots (0x20..=0x2F, excluding 0x2E): mounted local C:\ allowed, unmounted/remote Z:\ skipped.
         assert!(!skip_pidl(&shitem(b"\x2fC:\\"), c_only));
         assert!(skip_pidl(&shitem(b"\x2fZ:\\"), c_only));
-        // Network share and URI items skipped.
+        assert!(skip_pidl(&shitem(b"\x2aZ:\\"), c_only));
+        // Network server/share (0x42, 0x43), URI (0x61), and Control Panel sub-item (0x71) skipped.
         assert!(skip_pidl(&shitem(&[0x42, 0x00, b'\\', b'\\']), c_only));
         assert!(skip_pidl(&shitem(&[0x43, 0x00, 0x00]), c_only));
         assert!(skip_pidl(&shitem(&[0x61, 0x00, 0x00]), c_only));
-        // Network root CLSID skipped; This PC root CLSID allowed.
+        assert!(skip_pidl(&shitem(&[0x71, 0x00, 0x00]), c_only));
+        // Network root CLSID (0x1F) skipped; This PC root CLSID allowed.
         let mut net_root = vec![0x1F, 0x58];
-        net_root.extend_from_slice(&[0x0D, 0x1A, 0x2C, 0xF0, 0x21, 0xBE, 0x50, 0x43, 0x88, 0xB0, 0x73, 0x67, 0xFC, 0x96, 0xEF, 0x3C]);
+        net_root.extend_from_slice(&reg::SKIPPED_ROOT_CLSIDS[0]);
         assert!(skip_pidl(&shitem(&net_root), c_only));
         let mut this_pc = vec![0x1F, 0x50];
         this_pc.extend_from_slice(&[0xE0, 0x4F, 0xD0, 0x20, 0xEA, 0x3A, 0x69, 0x10, 0xA2, 0xD8, 0x08, 0x00, 0x2B, 0x30, 0x30, 0x9D]);
         assert!(!skip_pidl(&shitem(&this_pc), c_only));
-        // Normal local folder item allowed; trailing remote item in multi-item PIDL skipped.
+        // Normal local folder item (0x31) allowed; trailing remote item in multi-item PIDL skipped.
         let folder = shitem(&[0x31, 0x00, 0x00, 0x00]);
         assert!(!skip_pidl(&folder, c_only));
         let mut combined = folder;
