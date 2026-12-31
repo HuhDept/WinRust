@@ -16,6 +16,7 @@ mod calendar;
 mod cal_clock;
 mod quick_time;
 mod tiles;
+mod fold;
 pub(crate) mod menus; // the bar's right-click menu; its labels are shown in the settings' Bar menu page too
 mod admin;
 mod uninstall;
@@ -122,6 +123,7 @@ enum Act {
     WifiSwitch,
     WifiScan, // look for networks again
     Tile(u8),
+    ExpandQuick,
     WifiMore,
     NightMore,
     NightBack,

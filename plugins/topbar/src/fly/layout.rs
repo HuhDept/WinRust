@@ -22,6 +22,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                 let inset = sc(if glass { 12 } else { 10 }); // round buttons on the glass
                 v.push((RECT { left: x, top: mc.top + inset, right: x + sc(36), bottom: mc.bottom - inset }, Act::Media(j)));
             }
+            if fold::more() { v.push((fold::dots(), Act::ExpandQuick)); }
             let mut y = sl_top();
             if BRIGHT.get() >= 0 {
                 v.push((quick_slider_rect(w, y, glass, Act::BrightSlide), Act::BrightSlide));

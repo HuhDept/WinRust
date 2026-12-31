@@ -15,6 +15,7 @@ pub fn init(hi: HINSTANCE) {
 pub fn close() { close_with(crate::mac(), winrust_common::motion::enabled()); }
 
 fn detach_active() -> HWND {
+    fold::reset();
     unsafe { unfocused_unwatch() };
     let h = FH.replace(null_mut());
     reset_start_wheel();
