@@ -30,10 +30,7 @@ TABLES = {
 
 # Files already over LIMIT when the check was added: the count they had then. They may shrink, not grow.
 # Remove an entry once the file is at or below LIMIT.
-GRANDFATHERED = {
-    'plugins/view-bar-spotify/src/scene.rs': 708,
-    'plugins/view-bar-spotify/src/widget.rs': 733,
-}
+GRANDFATHERED = {}
 
 MOD_OPEN = re.compile(r'\s*mod\s+\w+\s*\{')
 
