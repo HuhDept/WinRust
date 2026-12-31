@@ -25,6 +25,7 @@ thread_local! {
     static TRAY_KEY: Cell<(i32, i32, i32, i32)> = const { Cell::new((0, 0, 0, 0)) }; // the rect it was placed at
     static SLOT_W: Cell<i32> = const { Cell::new(0) }; // the strip's width, latched at its widest so far
     static AT_TRAY: Cell<bool> = const { Cell::new(false) }; // the strip sits beside the system group (Argus 'Next to tray'), not at the left end
+    static SPAN: Cell<i32> = const { Cell::new(0) }; // space up to the system icons, including a displaced strip
 }
 
 /// The class name of a window ("" when it has none).
@@ -122,35 +123,31 @@ pub(crate) fn width() -> i32 {
     if vert() || ARGUS.get() == 0 || second::lent() || !AT_TRAY.get() { // the one readings strip stands on the main bar, beside the tray
         return 0;
     }
-    SLOT_W.get() + sc(6)
+    SPAN.get() + sc(6)
 }
 
-/// The strip's width, as it is now (never smaller than what it has already taken this run). Only a strip placed
-/// beside the system group (Argus 'Next to tray') needs room in the layout: one Argus puts at the taskbar's left
-/// end (Argus 'Left side') sits away from the system group, and reserving its width beside the tray would push
-/// the tray and the hidden-icons chevron left into the app buttons.
+/// Some Argus builds keep anchoring to Explorer's hidden tray after a restart (#5028).
+/// Only latch the width, never the offset. When the strip returns to our anchor, give the space back.
+fn occupied_span(widest: i32, left: i32, right: i32, sys: i32) -> i32 {
+    // Its right edge is fixed while digits come and go on the left.
+    if left > 0 && right > left && right < sys { widest + (sys - right) } else { widest }
+}
+
 unsafe fn follow(hwnd: HWND, m: HWND) {
     let mut r: RECT = zeroed();
-    if GetWindowRect(m, &mut r) == 0 || r.right <= r.left {
-        return;
-    }
+    if GetWindowRect(m, &mut r) == 0 || r.right <= r.left { return; }
+    let widest = SLOT_W.get().max(r.right - r.left);
+    SLOT_W.set(widest);
+    let mut origin = POINT { x: r.left, y: r.top };
     let mut bar: RECT = zeroed();
-    let b = BAR.load(Relaxed) as HWND;
-    let at_tray = if !b.is_null() && GetWindowRect(b, &mut bar) != 0 {
-        r.left >= bar.left + (bar.right - bar.left) / 2
-    } else {
-        false
-    };
-    let mut moved = false;
-    if at_tray != AT_TRAY.get() {
-        AT_TRAY.set(at_tray);
-        moved = true;
-    }
-    if r.right - r.left > SLOT_W.get() {
-        SLOT_W.set(r.right - r.left);
-        moved = true;
-    }
-    if moved {
+    if ScreenToClient(hwnd, &mut origin) == 0 || GetClientRect(hwnd, &mut bar) == 0 { return; }
+    // Argus's Left side strip needs no room beside the tray (#5489).
+    let at_tray = bar.right > 0 && origin.x >= bar.right / 2;
+    let moved = AT_TRAY.replace(at_tray) != at_tray;
+    let span = if at_tray {
+        occupied_span(widest, origin.x, origin.x + (r.right - r.left), TRAY_KEY.get().0)
+    } else { widest };
+    if SPAN.replace(span) != span || moved {
         InvalidateRect(hwnd, null(), 0);
     }
 }
@@ -162,6 +159,7 @@ pub(crate) unsafe fn release(hwnd: HWND) {
     let home = HOME.replace(0) as HWND;
     SLOT_W.set(0);
     AT_TRAY.set(false);
+    SPAN.set(0);
     // Argus may already have reattached to a new taskbar. Leave its new parent alone.
     if GetParent(m) == hwnd && class_of(m) == MONITOR_CLASS && class_of(home) == "Shell_TrayWnd" {
         SetParent(m, home);
@@ -180,6 +178,21 @@ pub(crate) unsafe fn release(hwnd: HWND) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reserve_the_actual_strip_without_latching_explorers_offset() {
+        // Windows 10 at 175%: Argus occupies [1899, 2085), our system group starts at 2235.
+        let span = occupied_span(186, 1899, 2085, 2235);
+        assert_eq!(span, 336);
+        assert_eq!(occupied_span(198, 1887, 2085, 2235), 348);
+        assert_eq!(occupied_span(198, 1899, 2085, 2235), 348);
+        assert!(2235 - span - 11 < 1899);
+        assert_eq!(occupied_span(186, 2049, 2235, 2235), 186);
+        assert_eq!(occupied_span(186, 2070, 2256, 2235), 186);
+        for (left, sys) in [(0, 2235), (-100, 2235), (2300, 2235), (1899, 0)] {
+            assert_eq!(occupied_span(186, left, left + 186, sys), 186);
+        }
+    }
 
     #[test]
     fn finds_a_child_strip_and_keeps_the_tray_anchor_stable_as_it_grows() {
