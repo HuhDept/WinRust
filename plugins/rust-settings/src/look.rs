@@ -209,7 +209,7 @@ pub(super) fn pick_style(x: i32, left: i32, right: i32, slot: u8) {
 /// A click on a colour circle: Windows' colour dialog, starting at the colour shown.
 pub(super) unsafe fn pick_color(hwnd: HWND, x: i32, left: i32, right: i32) {
     let Some(i) = column(x, left, right, SWATCHES) else { return };
-    if !st::is_writable("colors.txt") {
+    if !st::is_writable("overrides.txt") {
         write_denied_note();
         return;
     }

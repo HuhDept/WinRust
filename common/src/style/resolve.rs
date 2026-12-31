@@ -306,16 +306,19 @@ mod tests {
             corners: Some(CornerMode::Square),
             side: Some(Side::Right),
             start_mode: Some(StartMenuKind::Win7),
+            custom_colors: Some([rgb(16, 32, 48), u32::MAX, u32::MAX, u32::MAX, rgb(250, 128, 0), u32::MAX, u32::MAX, u32::MAX]),
             ..Default::default()
         };
         let cleared = switch_preset_overrides(&custom);
         assert_eq!(cleared, UserOverrides::default());
         assert!(!cleared.keep_overrides_on_preset_switch);
+        assert_eq!(cleared.custom_colors, None);
 
         let kept_in = UserOverrides { keep_overrides_on_preset_switch: true, ..custom };
         let kept_out = switch_preset_overrides(&kept_in);
         assert_eq!(kept_out, kept_in);
         assert!(kept_out.keep_overrides_on_preset_switch);
+        assert_eq!(kept_out.custom_colors, kept_in.custom_colors);
     }
 
     #[test]

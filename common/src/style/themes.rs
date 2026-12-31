@@ -1,6 +1,6 @@
 //! Saved look templates (themes.txt), shareable look codes, and bar settings reset.
 use super::{
-    AutoHide, Corners, Style, bar_opacity, broadcast, clear_tray_all, colors_text, parse_colors, read_colors, read_file,
+    AutoHide, Corners, Style, bar_opacity, broadcast, clear_tray_all, colors_text, parse_colors, read_file,
     save_colors, set_align_left, set_alttab_per_monitor, set_autohide_mode, set_bar_opacity, style, windows_looks,
     set_bar_size, set_floating, set_icon_size, reset_side, set_start_left, set_style, try_set_corners, write_file,
 };
@@ -28,7 +28,7 @@ impl Theme {
     }
     /// What is on screen now.
     pub fn current(name: &str) -> Theme {
-        let colors = windows_looks::active().map_or_else(read_colors, |look| look.colors);
+        let colors = windows_looks::active().map_or_else(super::palette::effective_colors, |look| look.colors);
         Theme { name: name.into(), style: style(), colors, opacity: bar_opacity() }
     }
     /// Switches every WinRust window to this look.
