@@ -498,3 +498,6 @@
 "rust_search.mods_installed" = "{} mods  ·  {} installés"
 "rust_search.winrust_mod_store" = "Boutique de mods WinRust"
 "rust_search.issue_from_winrust_store" = "Problème depuis la boutique de mods WinRust"
+"reshell.saver.hz60_unsupported" = "60 Hz non pris en charge sur cet écran"
+"reshell.saver.scheme_create_failed" = "impossible de créer le mode de gestion de l'alimentation"
+"reshell.usage" = "utilisation : reshell saver on|off | hotkeys (par défaut)"
