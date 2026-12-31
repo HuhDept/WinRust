@@ -50,21 +50,20 @@ pub(super) fn tray_start(apps: i32, widgets: i32, sys: i32) -> i32 {
     if ARGUS.get() == 0 { return apps; }
     if HOME.get() == HOST.get() as isize { return sys; }
     if widgets >= apps || TRAY_KEY.get().0 != sys || width() == 0 { return apps; }
-    notify_edge(apps, widgets, sys - SPAN.get(), sc(6))
+    notify_edge(apps, widgets, sys - SPAN.get(), opt(Opt::NoTrayLine) == 0)
 }
 
-/// View Bar Spotify anchors to TrayNotifyWnd. With a compact tray the readings are to the left
-/// of the first icon. Exclude only the empty leading pad, never a widget that occupies that space.
-fn notify_edge(apps: i32, widgets: i32, strip: i32, pad: i32) -> i32 {
-    apps.min(if widgets == strip - pad { strip } else { widgets })
+/// Keep the divider in its normal position, whether or not the music widget is visible.
+pub(super) fn tray_divider(apps: i32, widgets: i32) -> i32 {
+    apps.min(widgets) - sc(5)
 }
 
-/// In a compact layout the leading pad belongs to Argus. Drawing the line before that pad puts
-/// it inside the music player's hover background. Split the existing gap without widening it.
-pub(super) fn tray_divider(apps: i32, widgets: i32, sys: i32) -> i32 {
-    let start = apps.min(widgets);
-    let edge = notify_edge(apps, widgets, sys - SPAN.get(), sc(6));
-    if edge > start { start + (edge - start) / 2 } else { start - sc(5) }
+/// View Bar Spotify ends 6 DIP before TrayNotifyWnd. With only the Argus pad ahead of the strip,
+/// leave 4 DIP between the hover background and the divider. The playback controls have their own
+/// right padding. Without the divider the player can use the entire pad as before.
+fn notify_edge(apps: i32, widgets: i32, strip: i32, divider: bool) -> i32 {
+    if apps <= widgets || widgets != strip - sc(6) { return apps.min(widgets); }
+    if divider { tray_divider(apps, widgets) + sc(6) - sc(4) } else { strip }
 }
 
 // An icon retry would make the strip's control window tear down a working monitor.
@@ -237,34 +236,32 @@ mod tests {
     }
 
     #[test]
-    fn music_widget_anchors_before_the_whole_group_without_reserving_the_player_window() {
-        // At 175% the widget ends 10 px before the published edge. Only the cover may be visible.
-        let start = notify_edge(2151, 1950, 1960, 10);
-        assert_eq!(start, 1960);
-        assert_eq!(start - 10, 1950);
-        assert_eq!(notify_edge(2151, 1860, 1960, 10), 1860); // an extra status widget
-        assert_eq!(notify_edge(1866, 1950, 1960, 10), 1866); // uncompressed tray
-        assert_eq!(notify_edge(2109, 1908, 1918, 10), 1918); // one more visible tray icon
+    fn balance_visible_music_controls_and_readings_without_moving_the_divider() {
+        let old = SCALE.replace(1.75);
+        let divider = tray_divider(2151, 1950);
+        let player_end = notify_edge(2151, 1950, 1960, true) - sc(6);
+        assert_eq!((player_end, divider), (1935, 1942));
+        // Measured at 175%: Next ends 14 px inside the player. CPU begins 4 px inside Argus.
+        assert_eq!(divider - (player_end - 14), 21);
+        assert_eq!((1960 + 4) - (divider + 1), 21);
+        assert_eq!(notify_edge(2151, 1950, 1960, false), 1960);
+        assert_eq!(notify_edge(2109, 1908, 1918, true), 1903); // one more tray icon
+        SCALE.set(old);
     }
 
     #[test]
-    fn divider_clears_the_full_player_hover_background_at_fractional_scales() {
-        let old_span = SPAN.replace(275);
-        let old_scale = SCALE.get();
+    fn music_hover_clears_the_divider_at_fractional_scales() {
+        let old = SCALE.get();
         for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
             SCALE.set(scale);
-            let pad = sc(6);
-            let player_end = 1960 - pad;
-            let divider = tray_divider(2151, player_end, 2235);
-            assert!(player_end < divider && divider + 1 < 1960);
-            assert!(((divider - player_end) - (1960 - divider - 1)).abs() <= 1);
-            assert_eq!(tray_divider(1866, player_end, 2235), 1866 - sc(5)); // standard tray
-            assert_eq!(tray_divider(2151, 1860, 2235), 1860 - sc(5)); // leading widget
+            let widgets = 1960 - sc(6);
+            let player_end = notify_edge(2151, widgets, 1960, true) - sc(6);
+            assert_eq!(tray_divider(2151, widgets) - player_end, sc(4));
+            assert_eq!(notify_edge(2151, widgets, 1960, false), 1960);
+            assert_eq!(notify_edge(1866, widgets, 1960, true), 1866); // standard tray
+            assert_eq!(notify_edge(2151, 1860, 1960, true), 1860); // leading widget
         }
-        SCALE.set(1.75);
-        assert_eq!(tray_divider(2151, 1950, 2235), 1955);
-        SPAN.set(old_span);
-        SCALE.set(old_scale);
+        SCALE.set(old);
     }
 
     #[test]
