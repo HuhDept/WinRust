@@ -24,7 +24,7 @@ pub(super) unsafe fn open_prompt(hwnd: HWND, pr: Prompt) {
         let key = matches!(pr, Prompt::Key(..) | Prompt::EapPass(..) | Prompt::HotPass);
         let limit = match pr {
             Prompt::Ssid => 32,
-            Prompt::Proxy(_) => 300,
+            Prompt::Proxy(_) | Prompt::CtxCustom => 300,
             Prompt::EapUser(_) => 64,
             Prompt::HotName => 32,
             Prompt::HotPass => 63,
@@ -165,6 +165,7 @@ pub(super) unsafe fn submit_prompt(hwnd: HWND) {
                 }
             }
             Some(Prompt::NightSchedule) => match ext::submit_schedule(&s) { Ok(()) => { close_prompt(hwnd); refresh_page(hwnd); } Err(m) => APP.with_borrow_mut(|a| (a.prompt, a.msg) = (Some(Prompt::NightSchedule), Some(m))) },
+            Some(Prompt::CtxCustom) => match menu::custom_ui::submit_custom(&s) { Ok(m) => { close_prompt(hwnd); APP.with_borrow_mut(|a| a.msg = Some(m)); refresh_page(hwnd); } Err(m) => APP.with_borrow_mut(|a| (a.prompt, a.msg) = (Some(Prompt::CtxCustom), Some(m))) },
             Some(Prompt::Dns(prefill)) => match net::dns::submit_custom(&s) {
                 Ok(msg) => {
                     close_prompt(hwnd);

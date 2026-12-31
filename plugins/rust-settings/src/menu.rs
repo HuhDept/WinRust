@@ -6,6 +6,7 @@
 mod detail;
 mod installed;
 mod known;
+pub(crate) mod custom_ui;
 mod ui;
 
 use crate::sys;
