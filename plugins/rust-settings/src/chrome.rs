@@ -344,7 +344,8 @@ mod tests {
             assert!(framed < opened, "the page must take the caption's place: {opened} px outside it at first, {framed} after measuring");
             let dpi = match GetDpiForWindow(h) as i32 { 0 => 96, d => d };
             let border = GetSystemMetricsForDpi(SM_CYSIZEFRAME, dpi as u32) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi as u32);
-            assert!(framed <= border.max(8), "{framed} px outside the page: a caption strip is left for the compositor");
+            let top_border = winrust_common::chrome::nc_frame::win10_top_border_px(winrust_common::windows_build());
+            assert!(framed <= border.max(8) + top_border, "{framed} px outside the page: a caption strip is left for the compositor");
             frame(h); // a look switch: the theme's attributes, then the measurement made of them
             assert_eq!(outside(), framed);
             ShowWindow(h, SW_SHOWNA);
