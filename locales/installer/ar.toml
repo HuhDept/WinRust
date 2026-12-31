@@ -393,3 +393,5 @@
 "installer.upgrade_previous_shell_restored" = "تمت استعادة إعدادات غلاف WinRust السابقة التي كانت تعمل."
 "installer.upgrade_previous_shell_restore_failed" = "تعذر استعادة إعدادات غلاف WinRust السابقة ({error})؛ يتم الرجوع إلى استعادة Windows Explorer."
 "installer.upgrade_previous_shell_delayed" = "تمت استعادة ملفات وإعدادات غلاف WinRust السابقة، لكن تعذر تأكيد بدء التشغيل بعد. تم الاحتفاظ بملفات النسخ الاحتياطي لإعادة المحاولة والتحقق من تشغيل Windows Explorer كبديل."
+"installer.upgrade_start_delayed_pending" = "تمت كتابة ملفات وإعدادات الترقية، لكن تعذر تأكيد بدء تشغيل الواجهة المتراكبة بعد. تم الاحتفاظ بالنسخ الاحتياطية السابقة لإعادة المحاولة والتحقق من تشغيل Windows Explorer كبديل."
+"installer.install_start_delayed_pending" = "تمت كتابة ملفات وإعدادات الغلاف، لكن تعذر تأكيد بدء تشغيل الواجهة المتراكبة بعد. تم الاحتفاظ بالحالة المعلقة لإعادة المحاولة والتحقق من تشغيل Windows Explorer كبديل."

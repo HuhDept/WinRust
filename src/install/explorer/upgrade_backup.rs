@@ -1,16 +1,11 @@
-//! Snapshot and recovery for `rust-explorer` upgrades so failed updates preserve the previous working shell.
+//! Snapshot and recovery for `rust-explorer` upgrades so failed or delayed updates preserve the prior working shell.
 use super::*;
 
 pub(super) struct PriorShell {
     kind: InstallKind,
-    sid: String,
+    reused: bool,
+    state: PersistedUpgrade,
     exe_backups: Vec<(PathBuf, PathBuf)>,
-    shell_val: Option<(String, String)>,
-    task_xml: Option<String>,
-    run_val: Option<(String, String)>,
-    replace_explorer: Option<(String, String)>,
-    auto_restart: Option<u32>,
-    mode: Option<LaunchMode>,
 }
 
 fn restore_if_changed<T: PartialEq>(
@@ -27,73 +22,89 @@ fn restore_if_changed<T: PartialEq>(
 }
 
 impl PriorShell {
-    /// Captures the currently installed executables and launch registrations before stopping or replacing files.
-    pub(super) fn capture(sid: &str, kind: InstallKind) -> Result<Self, String> {
-        if kind == InstallKind::Fresh {
-            return Ok(Self {
+    /// Captures the prior working shell into `upgrade-prev` before replacing files, or reuses an existing
+    /// persisted backup across installer restarts without overwriting it.
+    pub(super) fn capture_or_reuse(sid: &str, kind: InstallKind, upgrade_pending: bool) -> Result<Self, String> {
+        let rx = rx_dir();
+        let bdir = upgrade_backup_dir(&rx);
+        let state_exists = bdir.join(UPGRADE_STATE_FILE).is_file();
+        let any_bak_exists = bdir.join("rust-explorer.exe").is_file() || bdir.join("rs-shell.exe").is_file();
+        match backup_action(kind, upgrade_pending, state_exists, any_bak_exists) {
+            BackupAction::SkipFresh => Ok(Self {
                 kind,
-                sid: sid.to_string(),
+                reused: false,
+                state: PersistedUpgrade {
+                    sid: sid.to_string(),
+                    shell_val: None,
+                    task_xml: None,
+                    run_val: None,
+                    replace_explorer: None,
+                    auto_restart: None,
+                    mode: None,
+                    has_rust_explorer_bak: false,
+                    has_rs_shell_bak: false,
+                },
                 exe_backups: Vec::new(),
-                shell_val: None,
-                task_xml: None,
-                run_val: None,
-                replace_explorer: None,
-                auto_restart: None,
-                mode: None,
-            });
-        }
-        let wl_key = i18n::reg::for_user(HKCU_WINLOGON, sid);
-        let run_key = i18n::reg::for_user(RUN_KEY, sid);
-        let switch_key = i18n::reg::for_user(RX_SWITCH, sid);
-        let shell_val = reg_get(&wl_key, "Shell")?;
-        let task_xml = crate::task::task_xml("rs-overlay")?;
-        let run_val = reg_get(&run_key, "rs-overlay")?;
-        let replace_explorer = reg_get(&switch_key, "ReplaceExplorer")?;
-        let auto_restart = trim_read(AUTO_RESTART_SHELL.target)?;
-        let sh = rx_dir().join("rs-shell.exe");
-        let sh_str = sh.to_string_lossy();
-        let mode = if !sh.is_file() {
-            None
-        } else if shell_val.as_ref().is_some_and(|(_, v)| folder_backup::is_our_shell_value(v, &sh_str)) {
-            Some(LaunchMode::DirectShell)
-        } else if verify_overlay_task(sid, &sh) {
-            Some(LaunchMode::OverlayTask)
-        } else if run_val.as_ref().is_some_and(|(_, v)| matches_overlay_run_value(v, &sh)) {
-            Some(LaunchMode::OverlayRun)
-        } else {
-            None
-        };
-        let mut exe_backups = Vec::new();
-        for n in ["rust-explorer.exe", "rs-shell.exe"] {
-            let live = rx_dir().join(n);
-            if live.is_file() {
-                let bak = rx_dir().join(format!("{n}.prev-{}", std::process::id()));
-                if let Err(e) = fs::copy(&live, &bak) {
-                    for (_, p) in &exe_backups {
-                        let _ = fs::remove_file(p);
-                    }
-                    return Err(format!("{}: {e}", bak.display()));
-                }
-                exe_backups.push((live, bak));
+            }),
+            BackupAction::ReuseExisting => {
+                let (state, exe_backups) = load_upgrade_backup(&rx, sid)?;
+                Ok(Self { kind, reused: true, state, exe_backups })
+            }
+            BackupAction::CorruptPending => Err(format!(
+                "{}: UpgradePending is set but upgrade backup state.txt is missing; existing backup files were preserved",
+                bdir.display()
+            )),
+            BackupAction::CaptureNew | BackupAction::CompletePartial => {
+                let complete = !state_exists && any_bak_exists;
+                let wl_key = i18n::reg::for_user(HKCU_WINLOGON, sid);
+                let run_key = i18n::reg::for_user(RUN_KEY, sid);
+                let switch_key = i18n::reg::for_user(RX_SWITCH, sid);
+                let shell_val = reg_get(&wl_key, "Shell")?;
+                let task_xml = crate::task::task_xml("rs-overlay")?;
+                let run_val = reg_get(&run_key, "rs-overlay")?;
+                let replace_explorer = reg_get(&switch_key, "ReplaceExplorer")?;
+                let auto_restart = trim_read(AUTO_RESTART_SHELL.target)?;
+                let sh = rx.join("rs-shell.exe");
+                let sh_str = sh.to_string_lossy();
+                let mode = if !sh.is_file() {
+                    None
+                } else if shell_val.as_ref().is_some_and(|(_, v)| folder_backup::is_our_shell_value(v, &sh_str)) {
+                    Some(LaunchMode::DirectShell)
+                } else if verify_overlay_task(sid, &sh) {
+                    Some(LaunchMode::OverlayTask)
+                } else if run_val.as_ref().is_some_and(|(_, v)| matches_overlay_run_value(v, &sh)) {
+                    Some(LaunchMode::OverlayRun)
+                } else {
+                    None
+                };
+                let state = PersistedUpgrade {
+                    sid: sid.to_string(),
+                    shell_val,
+                    task_xml,
+                    run_val,
+                    replace_explorer,
+                    auto_restart,
+                    mode,
+                    has_rust_explorer_bak: rx.join("rust-explorer.exe").is_file(),
+                    has_rs_shell_bak: sh.is_file(),
+                };
+                let (state, exe_backups) = if complete {
+                    complete_partial_backup(&rx, state)?
+                } else {
+                    let pairs = save_upgrade_backup(&rx, &state)?;
+                    (state, pairs)
+                };
+                Ok(Self { kind, reused: complete, state, exe_backups })
             }
         }
-        Ok(Self {
-            kind,
-            sid: sid.to_string(),
-            exe_backups,
-            shell_val,
-            task_xml,
-            run_val,
-            replace_explorer,
-            auto_restart,
-            mode,
-        })
+    }
+
+    pub(super) fn is_reused(&self) -> bool {
+        self.reused
     }
 
     pub(super) fn has_prior_shell(&self) -> bool {
-        self.kind == InstallKind::Upgrade
-            && self.mode.is_some()
-            && self.exe_backups.iter().any(|(live, _)| live.file_name().is_some_and(|n| n == "rs-shell.exe"))
+        self.kind == InstallKind::Upgrade && self.state.mode.is_some() && self.state.has_rs_shell_bak
     }
 
     /// Restores the captured prior executables and registrations without deleting existing working shell state.
@@ -109,46 +120,62 @@ impl PriorShell {
                 errs.push(e);
             }
         }
-        let wl_key = i18n::reg::for_user(HKCU_WINLOGON, &self.sid);
-        restore_if_changed(reg_get(&wl_key, "Shell"), &self.shell_val, &mut errs, || match &self.shell_val {
+        let sid = &self.state.sid;
+        let wl_key = i18n::reg::for_user(HKCU_WINLOGON, sid);
+        restore_if_changed(reg_get(&wl_key, "Shell"), &self.state.shell_val, &mut errs, || match &self.state.shell_val {
             Some((ty, data)) => reg_add_typed(&wl_key, "Shell", ty, data),
-            None => clear_user_our_winlogon_shell(&self.sid),
+            None => clear_user_our_winlogon_shell(sid),
         });
-        restore_if_changed(crate::task::task_xml("rs-overlay"), &self.task_xml, &mut errs, || match &self.task_xml {
-            Some(xml) => crate::task::register_xml("rs-overlay", xml, Some(&self.sid)),
+        restore_if_changed(crate::task::task_xml("rs-overlay"), &self.state.task_xml, &mut errs, || match &self.state.task_xml {
+            Some(xml) => crate::task::register_xml("rs-overlay", xml, Some(sid)),
             None => crate::task::stop_if_present("rs-overlay")
                 .and_then(|()| crate::task::delete_if_present("rs-overlay")),
         });
-        let run_key = i18n::reg::for_user(RUN_KEY, &self.sid);
-        restore_if_changed(reg_get(&run_key, "rs-overlay"), &self.run_val, &mut errs, || match &self.run_val {
+        let run_key = i18n::reg::for_user(RUN_KEY, sid);
+        restore_if_changed(reg_get(&run_key, "rs-overlay"), &self.state.run_val, &mut errs, || match &self.state.run_val {
             Some((ty, data)) => reg_add_typed(&run_key, "rs-overlay", ty, data),
             None => reg_del_val(&run_key, "rs-overlay"),
         });
-        let switch_key = i18n::reg::for_user(RX_SWITCH, &self.sid);
-        restore_if_changed(reg_get(&switch_key, "ReplaceExplorer"), &self.replace_explorer, &mut errs, || match &self.replace_explorer {
+        let switch_key = i18n::reg::for_user(RX_SWITCH, sid);
+        restore_if_changed(reg_get(&switch_key, "ReplaceExplorer"), &self.state.replace_explorer, &mut errs, || match &self.state.replace_explorer {
             Some((ty, data)) => reg_add_typed(&switch_key, "ReplaceExplorer", ty, data),
             None => reg_del_val(&switch_key, "ReplaceExplorer"),
         });
-        if auto_restart_written {
-            restore_if_changed(trim_read(AUTO_RESTART_SHELL.target), &self.auto_restart, &mut errs, || match self.auto_restart {
+        if auto_restart_written || self.reused {
+            restore_if_changed(trim_read(AUTO_RESTART_SHELL.target), &self.state.auto_restart, &mut errs, || match self.state.auto_restart {
                 Some(val) => trim_write(AUTO_RESTART_SHELL.target, val),
                 None => remove_dword(AUTO_RESTART_SHELL.target),
             });
         }
         join_errors(errs)?;
-        let mode = self.mode.ok_or_else(|| "no prior working WinRust shell registration to restore".to_string())?;
+        let mode = self.state.mode.ok_or_else(|| "no prior working WinRust shell registration to restore".to_string())?;
         let sh = rx_dir().join("rs-shell.exe");
-        verify_active_shell(&self.sid, &sh, mode)?;
+        if mode == LaunchMode::DirectShell {
+            // `rs-shell.exe --overlay` exits immediately if HKCU\...\Winlogon\Shell already names rs-shell.exe.
+            clear_user_our_winlogon_shell(sid)?;
+            let dispatched = dispatch_overlay(&sh, false);
+            let outcome = confirm_overlay_started(sid, &sh, mode, false, dispatched, 15)?;
+            if outcome == StartupOutcome::Running {
+                if let Some((ty, data)) = &self.state.shell_val {
+                    reg_add_typed(&wl_key, "Shell", ty, data)?;
+                }
+                verify_active_shell(sid, &sh, mode)?;
+            }
+            return Ok(outcome);
+        }
+        verify_active_shell(sid, &sh, mode)?;
         let dispatched = dispatch_overlay(&sh, mode == LaunchMode::OverlayTask);
-        confirm_overlay_started(&self.sid, &sh, mode, dispatched, 10)
+        confirm_overlay_started(sid, &sh, mode, true, dispatched, 15)
     }
 
-    pub(super) fn cleanup_backups(&self) -> Result<(), String> {
+    /// Removes the persisted upgrade backup directory and clears `RX_UPGRADE_PENDING`.
+    pub(super) fn clear_retry_state(&self) -> Result<(), String> {
         let mut errs = Vec::new();
-        for (_, bak) in &self.exe_backups {
-            if let Err(e) = remove_file_if_present(bak) {
-                errs.push(e);
-            }
+        if let Err(e) = remove_upgrade_backup(&rx_dir()) {
+            errs.push(e);
+        }
+        if let Err(e) = remove_dword(RX_UPGRADE_PENDING) {
+            errs.push(e);
         }
         join_errors(errs)
     }

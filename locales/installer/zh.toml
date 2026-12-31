@@ -393,3 +393,5 @@
 "installer.upgrade_previous_shell_restored" = "已恢复上一个正常工作的 WinRust 外壳配置。"
 "installer.upgrade_previous_shell_restore_failed" = "无法恢复上一个 WinRust 外壳配置（{error}）；正在回退到恢复 Windows 资源管理器。"
 "installer.upgrade_previous_shell_delayed" = "已恢复上一个 WinRust 外壳文件和注册项，但尚未能确认启动。已保留备份文件以便重试，并已检查 Windows 资源管理器回退。"
+"installer.upgrade_start_delayed_pending" = "已写入升级文件和注册项，但尚未能确认叠加层启动。已保留之前的备份以便重试，并已检查 Windows 资源管理器回退。"
+"installer.install_start_delayed_pending" = "已写入外壳文件和注册项，但尚未能确认叠加层启动。已保留待定状态以便重试，并已检查 Windows 资源管理器回退。"

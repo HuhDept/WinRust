@@ -1,6 +1,9 @@
 //! Pure verification and recovery rules for `rust-explorer`'s shell replacement setup (also a test target).
 use std::path::Path;
 
+#[path = "upgrade_state.rs"]
+pub(crate) mod upgrade_state;
+
 /// How the installer configured `rs-shell.exe` to start at logon.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum LaunchMode {
@@ -96,7 +99,13 @@ pub(crate) fn matches_overlay_process(
     if !exe.eq_ignore_ascii_case(&expected_exe.to_string_lossy()) {
         return false;
     }
-    split_exe(cmd).is_some_and(|(_, rest)| rest.split_whitespace().any(|a| a.eq_ignore_ascii_case("--overlay")))
+    split_exe(cmd).is_some_and(|(_, rest)| {
+        rest.split_whitespace().any(|a| {
+            // session_user_args() quotes every argument (e.g. `"--overlay"`).
+            let tok = a.strip_prefix('"').and_then(|s| s.strip_suffix('"')).unwrap_or(a);
+            tok.eq_ignore_ascii_case("--overlay")
+        })
+    })
 }
 
 /// Matches the fallback `HKCU\...\Run\rs-overlay` value written by the installer.
@@ -146,6 +155,18 @@ pub(crate) fn run_recovery(
             },
         },
     }
+}
+
+/// Outer `install_plugin()` must skip calling `uninst()` when updating or when `rx_install()` already handled
+/// recovery or preserved `DelayedPending` retry state (Run 1 regression).
+pub(crate) fn should_skip_outer_rollback(was_installed: bool, rx_self_handled: bool) -> bool {
+    was_installed || rx_self_handled
+}
+
+/// For `DirectShell`, `rs-shell.exe --overlay` exits immediately if `Winlogon\Shell` already names `rs-shell.exe`.
+/// Launch and confirm `--overlay` before committing `Winlogon\Shell` (Run 1 regression).
+pub(crate) fn should_commit_direct_shell(mode: LaunchMode, startup: StartupOutcome) -> bool {
+    mode == LaunchMode::DirectShell && startup == StartupOutcome::Running
 }
 
 /// Retry backups stay on disk whenever recovery is incomplete or restored startup is still unconfirmed.
@@ -274,6 +295,15 @@ mod tests {
 
         assert!(matches_overlay_process(ok(), exe, Some(1), sid, split_test_exe));
         assert!(matches_overlay_process(ok(), exe, Some(1), "s-1-5-21-1001", split_test_exe));
+        // session_user_args() quotes every argument in the live Windows command line.
+        assert!(matches_overlay_process(
+            OverlayProcess { cmdline: Some(r#""C:\Program Files\rust-explorer\rs-shell.exe" "--overlay""#), ..ok() },
+            exe, Some(1), sid, split_test_exe
+        ));
+        assert!(!matches_overlay_process(
+            OverlayProcess { cmdline: Some(r#""C:\Program Files\rust-explorer\rs-shell.exe" "--overlay"#), ..ok() },
+            exe, Some(1), sid, split_test_exe
+        ));
 
         // Different session or session 0 must never confirm startup.
         assert!(!matches_overlay_process(OverlayProcess { session_id: Some(2), ..ok() }, exe, Some(1), sid, split_test_exe));
@@ -294,6 +324,21 @@ mod tests {
         assert!(!matches_overlay_process(OverlayProcess { exe_path: Some(r"C:\Other\rs-shell.exe"), ..ok() }, exe, Some(1), sid, split_test_exe));
         assert!(!matches_overlay_process(OverlayProcess { cmdline: Some(r#""C:\Program Files\rust-explorer\rs-shell.exe""#), ..ok() }, exe, Some(1), sid, split_test_exe));
         assert!(!matches_overlay_process(OverlayProcess { cmdline: Some(r#""C:\Program Files\rust-explorer\rs-shell.exe" --overlay-extra"#), ..ok() }, exe, Some(1), sid, split_test_exe));
+        assert!(!matches_overlay_process(OverlayProcess { cmdline: Some(r#""C:\Program Files\rust-explorer\rs-shell.exe" "--overlay-extra""#), ..ok() }, exe, Some(1), sid, split_test_exe));
+    }
+
+    #[test]
+    fn direct_shell_commits_only_after_confirmed_start_and_outer_rollback_preserves_pending_state() {
+        assert!(should_commit_direct_shell(LaunchMode::DirectShell, StartupOutcome::Running));
+        assert!(!should_commit_direct_shell(LaunchMode::DirectShell, StartupOutcome::DelayedPending));
+        assert!(!should_commit_direct_shell(LaunchMode::OverlayTask, StartupOutcome::Running));
+        assert!(!should_commit_direct_shell(LaunchMode::OverlayRun, StartupOutcome::Running));
+
+        // Fresh install hitting DelayedPending or self-handled recovery sets rx_self_handled=true so outer install_plugin() skips uninst().
+        assert!(!should_skip_outer_rollback(false, false));
+        assert!(should_skip_outer_rollback(false, true));
+        assert!(should_skip_outer_rollback(true, false));
+        assert!(should_skip_outer_rollback(true, true));
     }
 
     #[test]

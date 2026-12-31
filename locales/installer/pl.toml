@@ -393,3 +393,5 @@
 "installer.upgrade_previous_shell_restored" = "Przywrócono poprzednią działającą konfigurację powłoki WinRust."
 "installer.upgrade_previous_shell_restore_failed" = "Nie udało się przywrócić poprzedniej konfiguracji powłoki WinRust ({error}); następuje powrót do przywrócenia Eksploratora Windows."
 "installer.upgrade_previous_shell_delayed" = "Przywrócono poprzednie pliki i rejestracje powłoki WinRust, ale uruchomienia nie udało się jeszcze potwierdzić. Kopie zapasowe zachowano do ponownej próby i sprawdzono tryb awaryjny Eksploratora Windows."
+"installer.upgrade_start_delayed_pending" = "Zapisano pliki i rejestracje aktualizacji, ale uruchomienia nakładki nie udało się jeszcze potwierdzić. Poprzednie kopie zapasowe zachowano do ponownej próby i sprawdzono tryb awaryjny Eksploratora Windows."
+"installer.install_start_delayed_pending" = "Zapisano pliki i rejestracje powłoki, ale uruchomienia nakładki nie udało się jeszcze potwierdzić. Stan oczekiwania zachowano do ponownej próby i sprawdzono tryb awaryjny Eksploratora Windows."

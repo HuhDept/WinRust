@@ -393,3 +393,5 @@
 "installer.upgrade_previous_shell_restored" = "The previous working WinRust shell configuration was restored."
 "installer.upgrade_previous_shell_restore_failed" = "Could not restore the previous WinRust shell configuration ({error}); falling back to restoring Windows Explorer."
 "installer.upgrade_previous_shell_delayed" = "The previous WinRust shell files and registrations were restored, but startup could not be confirmed yet. Backup files were kept for retry and Windows Explorer fallback was checked."
+"installer.upgrade_start_delayed_pending" = "The upgrade files and registrations were written, but overlay startup could not be confirmed yet. Previous backups were kept for retry and Windows Explorer fallback was checked."
+"installer.install_start_delayed_pending" = "The shell files and registrations were written, but overlay startup could not be confirmed yet. Pending state was kept for retry and Windows Explorer fallback was checked."

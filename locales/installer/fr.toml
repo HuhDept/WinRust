@@ -393,3 +393,5 @@
 "installer.upgrade_previous_shell_restored" = "La précédente configuration fonctionnelle du shell WinRust a été restaurée."
 "installer.upgrade_previous_shell_restore_failed" = "Impossible de restaurer la précédente configuration du shell WinRust ({error}) ; retour à la restauration de l’Explorateur Windows."
 "installer.upgrade_previous_shell_delayed" = "Les précédents fichiers et enregistrements du shell WinRust ont été restaurés, mais le démarrage n’a pas encore pu être confirmé. Les sauvegardes ont été conservées pour réessayer et le secours de l’Explorateur Windows a été vérifié."
+"installer.upgrade_start_delayed_pending" = "Les fichiers et enregistrements de la mise à niveau ont été écrits, mais le démarrage de la superposition n’a pas encore pu être confirmé. Les sauvegardes précédentes ont été conservées pour réessayer et le secours de l’Explorateur Windows a été vérifié."
+"installer.install_start_delayed_pending" = "Les fichiers et enregistrements du shell ont été écrits, mais le démarrage de la superposition n’a pas encore pu être confirmé. L’état en attente a été conservé pour réessayer et le secours de l’Explorateur Windows a été vérifié."

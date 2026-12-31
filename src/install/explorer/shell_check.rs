@@ -72,6 +72,7 @@ pub(super) fn confirm_overlay_started(
     sid: &str,
     sh: &Path,
     mode: LaunchMode,
+    binding_written: bool,
     launch_dispatched: bool,
     max_polls: usize,
 ) -> Result<StartupOutcome, String> {
@@ -80,7 +81,11 @@ pub(super) fn confirm_overlay_started(
         max_polls,
         2,
         || overlay_process_running(sid, sh),
-        || verify_active_shell_kind(sid, sh, mode),
+        || if binding_written {
+            verify_active_shell_kind(sid, sh, mode)
+        } else {
+            verify_shell_install(sh.is_file(), mode, true)
+        },
         || std::thread::sleep(std::time::Duration::from_millis(150)),
     ).map_err(|i| shell_issue_msg(i, sh))?;
     if outcome == StartupOutcome::DelayedPending {
@@ -177,4 +182,29 @@ pub(super) fn rollback_fresh(
         push(&mut errs, j.finish_checked(!rx_dir().join("rs-shell.exe").is_file()));
     }
     join_errors(errs)
+}
+
+pub(super) fn restore_folders(backup_probe: Result<bool, String>, mut skip_sids: Vec<String>, target_sid: Option<&str>) -> Result<(), String> {
+    match backup_probe {
+        Err(e) => Err(e),
+        Ok(has_backup) if target_sid.is_none() && skip_sids.is_empty() && has_backup => {
+            // Unparseable or legacy HKCU backups exist without a known user SID; keep bindings and backups intact.
+            Err(init().err().unwrap_or_else(mismatched_exports_msg))
+        }
+        Ok(_) => {
+            let mut errs = Vec::new();
+            if let Some(sid) = target_sid {
+                skip_sids.push(sid.to_string());
+                if let Err(e) = restore_folder_bindings(sid) {
+                    errs.push(e);
+                }
+            } else if !skip_sids.is_empty() {
+                errs.push(mismatched_exports_msg());
+            }
+            if let Err(e) = clear_remaining_our_bindings(&skip_sids) {
+                errs.push(e);
+            }
+            join_errors(errs)
+        }
+    }
 }
