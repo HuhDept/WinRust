@@ -133,7 +133,6 @@ pub(crate) unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
         (Op::Plan, _) => {
             power::set_plan(i);
             power_cache::changed(ping_page);
-            unsafe { refresh_page(hwnd) }; // the plan decides whether a power mode can be chosen
         }
         (Op::PowerMode, _) => {
             if power_mode::choose(i) {

@@ -1,7 +1,7 @@
 //! Background snapshots for the Power & storage page: keeps Win32 power and drive queries off the UI thread.
 use std::sync::{
     Mutex,
-    atomic::{AtomicBool, AtomicU64, Ordering::{AcqRel, Acquire}},
+    atomic::{AtomicBool, AtomicU64, Ordering::{Acquire, SeqCst}},
 };
 use crate::{disk, power, power_mode};
 
@@ -32,12 +32,12 @@ struct BusyGuard(&'static AtomicBool);
 
 impl Drop for BusyGuard {
     fn drop(&mut self) {
-        self.0.store(false, AcqRel);
+        self.0.store(false, SeqCst);
     }
 }
 
 fn try_begin(flag: &'static AtomicBool) -> Option<BusyGuard> {
-    if flag.swap(true, AcqRel) {
+    if flag.swap(true, SeqCst) {
         return None;
     }
     Some(BusyGuard(flag))
@@ -75,7 +75,7 @@ fn read_drives() -> Vec<DriveEntry> {
 fn bump_gen(slot: &Mutex<Option<PowerSnap>>, power_gen: &AtomicU64) -> u64 {
     // Hold the cache lock while advancing generation so a racing commit cannot land after invalidation returns.
     let _guard = slot.lock().unwrap_or_else(|e| e.into_inner());
-    power_gen.fetch_add(1, AcqRel) + 1
+    power_gen.fetch_add(1, SeqCst) + 1
 }
 
 fn commit_power(slot: &Mutex<Option<PowerSnap>>, power_gen: &AtomicU64, read_gen: u64, snap: PowerSnap) -> bool {
@@ -90,19 +90,25 @@ fn commit_power(slot: &Mutex<Option<PowerSnap>>, power_gen: &AtomicU64, read_gen
 fn run_power_loop(
     slot: &Mutex<Option<PowerSnap>>,
     power_gen: &AtomicU64,
+    guard: &mut Option<BusyGuard>,
+    busy: &'static AtomicBool,
     mut read: impl FnMut() -> PowerSnap,
-    done: impl FnOnce(),
+    done: impl Fn(),
 ) {
     loop {
-        let read_gen = power_gen.load(Acquire);
+        let read_gen = power_gen.load(SeqCst);
         let snap = read();
         if commit_power(slot, power_gen, read_gen, snap) {
             done();
-            break;
-        }
-        // A setting changed while reading: retry with the newer generation so the change is reflected.
-        if power_gen.load(Acquire) == read_gen {
-            break;
+            // Drop the guard before re-checking so a returning worker cannot clear another worker's flag.
+            drop(guard.take());
+            if power_gen.load(SeqCst) == read_gen {
+                return;
+            }
+            let Some(next) = try_begin(busy) else {
+                return;
+            };
+            *guard = Some(next);
         }
     }
 }
@@ -111,8 +117,8 @@ fn run_power_loop(
 pub(crate) fn refresh_power(done: impl Fn() + Send + 'static) {
     let Some(guard) = try_begin(&POWER_BUSY) else { return };
     if std::thread::Builder::new().name("power-refresh".into()).spawn(move || {
-        let _guard = guard;
-        run_power_loop(&POWER_SNAP, &POWER_GEN, read_power, done);
+        let mut guard = Some(guard);
+        run_power_loop(&POWER_SNAP, &POWER_GEN, &mut guard, &POWER_BUSY, read_power, done);
     }).is_err() {
         // Guard drops on error and clears POWER_BUSY.
     }
@@ -149,12 +155,13 @@ fn loading_text() -> String {
     tr!("rust_settings.measuring").into()
 }
 
+fn field_from(snap: Option<&PowerSnap>, fallback: impl FnOnce() -> String, get: impl FnOnce(&PowerSnap) -> &str) -> String {
+    snap.map_or_else(fallback, |s| get(s).to_string())
+}
+
 fn field(get: impl FnOnce(&PowerSnap) -> &str) -> String {
-    POWER_SNAP
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .as_ref()
-        .map_or_else(loading_text, |s| get(s).to_string())
+    let guard = POWER_SNAP.lock().unwrap_or_else(|e| e.into_inner());
+    field_from(guard.as_ref(), loading_text, get)
 }
 
 pub(crate) fn battery_text() -> String {
@@ -192,7 +199,7 @@ pub(crate) fn lid_ac_text() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::{Arc, Barrier, atomic::{AtomicUsize, Ordering::Relaxed}};
+    use std::sync::{Arc, Barrier, atomic::{AtomicUsize, Ordering::AcqRel}};
 
     fn fake_snap(plan: &str) -> PowerSnap {
         PowerSnap {
@@ -217,30 +224,36 @@ mod tests {
         assert!(first.is_some());
         assert!(try_begin(&FLAG).is_none());
         drop(first);
-        assert!(!FLAG.load(Relaxed));
+        assert!(!FLAG.load(SeqCst));
         assert!(try_begin(&FLAG).is_some());
     }
 
     #[test]
     fn stale_power_read_is_discarded_and_refreshed_when_gen_changes_mid_read() {
+        static BUSY: AtomicBool = AtomicBool::new(false);
         let slot = Arc::new(Mutex::new(Some(fake_snap("Initial"))));
         let power_gen = Arc::new(AtomicU64::new(0));
         let entered = Arc::new(Barrier::new(2));
         let release = Arc::new(Barrier::new(2));
         let calls = Arc::new(AtomicUsize::new(0));
+        let notified = Arc::new(AtomicUsize::new(0));
 
-        let (s, g, e, r, c) = (
+        let (s, g, e, r, c, n_done) = (
             Arc::clone(&slot),
             Arc::clone(&power_gen),
             Arc::clone(&entered),
             Arc::clone(&release),
             Arc::clone(&calls),
+            Arc::clone(&notified),
         );
+        let mut guard = try_begin(&BUSY);
+        assert!(guard.is_some());
         let worker = std::thread::spawn(move || {
-            let mut notified = false;
             run_power_loop(
                 &s,
                 &g,
+                &mut guard,
+                &BUSY,
                 || {
                     let n = c.fetch_add(1, AcqRel);
                     if n == 0 {
@@ -251,18 +264,19 @@ mod tests {
                         fake_snap("Fresh")
                     }
                 },
-                || notified = true,
+                || { n_done.fetch_add(1, AcqRel); },
             );
-            notified
         });
 
         entered.wait();
         bump_gen(&slot, &power_gen);
         release.wait();
 
-        assert!(worker.join().unwrap());
+        worker.join().unwrap();
+        assert_eq!(notified.load(Acquire), 1);
         assert_eq!(calls.load(Acquire), 2);
         assert_eq!(slot.lock().unwrap().as_ref().unwrap().plan, "Fresh");
+        assert!(!BUSY.load(SeqCst));
     }
 
     #[test]
@@ -273,5 +287,12 @@ mod tests {
         assert_eq!(slot.lock().unwrap().as_ref().unwrap().plan, "Current");
         assert!(commit_power(&slot, &power_gen, 3, fake_snap("New")));
         assert_eq!(slot.lock().unwrap().as_ref().unwrap().plan, "New");
+    }
+
+    #[test]
+    fn field_from_returns_fallback_when_cache_is_empty() {
+        assert_eq!(field_from(None, || "Loading".into(), |s| &s.plan), "Loading");
+        let snap = fake_snap("Balanced");
+        assert_eq!(field_from(Some(&snap), || "Loading".into(), |s| &s.plan), "Balanced");
     }
 }
