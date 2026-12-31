@@ -90,9 +90,8 @@ fn four_digit_year_span(s: &str) -> Option<(usize, usize)> {
     for (i, c) in s.char_indices() {
         if c.is_ascii_digit() {
             run = Some(match run { Some((a, _)) => (a, i + 1), None => (i, i + 1) });
-        } else if let Some((a, b)) = run.take() {
-            if b - a == 4 { return Some((a, b)); }
-        }
+        } else if let Some((a, b)) = run.take()
+            && b - a == 4 { return Some((a, b)); }
     }
     run.filter(|&(a, b)| b - a == 4)
 }
@@ -136,7 +135,7 @@ pub(crate) fn tighten_time_meridiem(s: &str) -> Option<String> {
 pub(crate) fn compact_fallbacks(s: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut push = |cand: Option<String>| {
-        if let Some(c) = cand { if !c.is_empty() && c != s && !out.contains(&c) { out.push(c); } }
+        if let Some(c) = cand && !c.is_empty() && c != s && !out.contains(&c) { out.push(c); }
     };
     let collapsed = collapse_date_spaces(s);
     push(collapsed.clone());

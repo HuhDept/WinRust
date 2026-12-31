@@ -67,24 +67,22 @@ pub(super) unsafe fn deliver_reads(hw: HWND, k: Kind) {
     let network = NET_READ.with_borrow_mut(|slot| slot.take(generation));
     let bt_snap = BT_READ.with_borrow_mut(|slot| slot.take(generation));
     let mut redraw = false;
-    if matches!(k, Kind::Quick | Kind::Night) {
-        if let Some(s) = quick {
+    if matches!(k, Kind::Quick | Kind::Night)
+        && let Some(s) = quick {
             QUICK_CACHE.set(s);
             redraw = true;
         }
-    }
     if matches!(k, Kind::Quick | Kind::Brightness) && displays::deliver(generation) {
         redraw = true;
     }
     if matches!(k, Kind::Quick | Kind::Wifi) {
         crate::show_wifi();
     }
-    if matches!(k, Kind::Quick | Kind::Wifi) && PASS.with_borrow(|p| p.is_none()) {
-        if let Some(n) = network {
+    if matches!(k, Kind::Quick | Kind::Wifi) && PASS.with_borrow(|p| p.is_none())
+        && let Some(n) = network {
             apply_networks(n);
             redraw = true;
         }
-    }
     if k == Kind::Wifi && winrust_common::portal::update(matches!(net(), Link::NoInternet(_))) {
         redraw = true;
     }

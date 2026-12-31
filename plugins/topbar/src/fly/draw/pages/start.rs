@@ -178,11 +178,10 @@ pub(in crate::fly::draw) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32
         }
     }
 
-    if let Some((target, crate::start_pins::DropAction::StackOn(_), target_rc)) = drop_preview {
-        if active_drag.is_some_and(|d| d.src != PinDragSrc::Top(target)) {
+    if let Some((target, crate::start_pins::DropAction::StackOn(_), target_rc)) = drop_preview
+        && active_drag.is_some_and(|d| d.src != PinDragSrc::Top(target)) {
             draw_stack_on_outline(dc, target_rc);
         }
-    }
 
     RestoreDC(dc, saved);
     draw_start_letter_rail(dc, cw, &layout, sy, vp_top, vp_bot, card, f_txt, f_semi, f_small, over);

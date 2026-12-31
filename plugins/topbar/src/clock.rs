@@ -264,9 +264,8 @@ pub(super) unsafe fn refresh_discord() {
         BTNS.with_borrow(|b| for &w in b.iter().flat_map(|b| &b.wins) {
             if discord::is_discord(&exe_of(w)) {
                 let title = win_title(w);
-                if title.starts_with('(') {
-                    if let Some(n) = discord::title_count(&title).filter(|&n| n > 0) { now.push((w, n)); }
-                }
+                if title.starts_with('(')
+                    && let Some(n) = discord::title_count(&title).filter(|&n| n > 0) { now.push((w, n)); }
             }
         });
     }

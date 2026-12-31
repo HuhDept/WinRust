@@ -74,9 +74,8 @@ unsafe fn find_player(bar: RECT) -> Option<(HWND, RECT)> {
     loop {
         h = FindWindowExW(null_mut(), h, class.as_ptr(), null());
         if h.is_null() { return None; }
-        if let Some(r) = player_rect(h) {
-            if reservation(bar, r) > 0 && visible(h) { return Some((h, r)); }
-        }
+        if let Some(r) = player_rect(h)
+            && reservation(bar, r) > 0 && visible(h) { return Some((h, r)); }
     }
 }
 
@@ -94,9 +93,8 @@ impl Placed {
 }
 
 pub(super) unsafe fn release() {
-    if let Some(p) = PLACED.take() {
-        if p.current().is_some() { move_x(p.window, p.home, p.y); }
-    }
+    if let Some(p) = PLACED.take()
+        && p.current().is_some() { move_x(p.window, p.home, p.y); }
 }
 
 // Reuse the original right-hand position for the fallback, never the position we moved it to.

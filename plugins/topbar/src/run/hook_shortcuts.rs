@@ -226,8 +226,8 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool, lower_il
         .enumerate()
         .find_map(|(i, a)| is(a).then_some(i))
         .or_else(|| is(Action::DesktopPrev).then_some(usize::MAX));
-    if let Some(id) = desktop_id {
-        if !sc::is_modifier_vk(k.vkCode) {
+    if let Some(id) = desktop_id
+        && !sc::is_modifier_vk(k.vkCode) {
             if down0 && WIN_HELD.swap(k.vkCode, Relaxed) != k.vkCode {
                 eat_win();
                 let need_win = cur & sc::MOD_WIN == 0;
@@ -235,7 +235,6 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool, lower_il
             }
             return true;
         }
-    }
     // Win+Space / Win+Shift+Space: without explorer nobody switches the keyboard layout (Alt+Shift still works, the
     // system handles that one itself). Our own Start in front: the system switcher's request never reaches the elevated
     // bar (UIPI drops it), so it is done here too (#105). Next to explorer its switcher is only the fallback (timer 7):
@@ -245,8 +244,8 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool, lower_il
     }
     // Open files / Show desktop / Open settings / Open terminal: handled in this elevated hook
     // (default Win+E / Win+D / Win+I / Win+T)
-    if let Some(act) = match_shell_hook(&sc::cached_table(), cur, k.vkCode) {
-        if !sc::is_modifier_vk(k.vkCode) {
+    if let Some(act) = match_shell_hook(&sc::cached_table(), cur, k.vkCode)
+        && !sc::is_modifier_vk(k.vkCode) {
             let files_default = sc::cached(Action::ShellOpenFiles) == Action::ShellOpenFiles.default();
             if owns_shell_hook(act, files_default, file_manager::replacement().is_some()) {
                 if down0 && WIN_HELD.swap(k.vkCode, Relaxed) != k.vkCode {
@@ -265,7 +264,6 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool, lower_il
                 return true;
             }
         }
-    }
     // Win+R: always our Run box, also while Explorer runs (lent to Settings, or not replaced): its own box is the plain one
     if is(Action::SearchRun) {
         if first_press(&WIN_HELD, k.vkCode, down0) {
