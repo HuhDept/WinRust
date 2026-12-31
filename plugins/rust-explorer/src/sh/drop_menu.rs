@@ -1,7 +1,7 @@
 //! Right-button drop menus, non-folder drop actions, shortcuts, and drag DropDescription helpers.
 use std::{ffi::c_void, os::windows::ffi::OsStrExt, path::{Path, PathBuf}};
 use windows::{core::*, Win32::{Foundation::*, System::{Com::*, DataExchange::RegisterClipboardFormatW, Memory::{GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE}, Ole::*, SystemServices::{MK_RBUTTON, MODIFIERKEYS_FLAGS}}, UI::{Shell::*, WindowsAndMessaging::*}}};
-use winrust_common::t;
+use winrust_common::tr;
 
 struct MenuGuard(windows_sys::Win32::UI::WindowsAndMessaging::HMENU);
 impl Drop for MenuGuard {

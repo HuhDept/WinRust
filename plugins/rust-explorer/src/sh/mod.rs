@@ -22,7 +22,6 @@ mod ole_pump;
 mod bg_menu;
 mod drop_async;
 mod drop_menu;
-mod drop_menu;
 mod drop_util;
 mod drop;
 mod tab_drop;

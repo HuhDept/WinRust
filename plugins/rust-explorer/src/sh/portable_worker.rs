@@ -139,7 +139,7 @@ pub fn portable_rows_worker(dir: &PathBuf, pidl: Option<PortablePidl>) -> Option
 }
 
 /// Apartment-agnostic shell item identifier for marshaling cached portable (MTP) items to a background STA worker.
-pub struct PortablePidl(*mut ITEMIDLIST);
+pub struct PortablePidl(pub(super) *mut ITEMIDLIST);
 unsafe impl Send for PortablePidl {}
 impl Drop for PortablePidl {
     fn drop(&mut self) {

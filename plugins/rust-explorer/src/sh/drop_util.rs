@@ -197,7 +197,7 @@ fn drag_data(hwnd: HWND, paths: &[PathBuf]) -> Result<IDataObject> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use winrust_common::t;
+    use winrust_common::tr;
     use super::super::{clip::preferred_drop_effect, fileop::{drop_onto_folder, item}};
 
     #[test]
