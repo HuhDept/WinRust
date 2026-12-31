@@ -69,10 +69,27 @@ enum UpdateStatus {
     Checking,
     UpToDate,
     Available(String),
+    Updating,
     Offline,
 }
 
 static UPDATE_STATUS: std::sync::Mutex<(String, UpdateStatus)> = std::sync::Mutex::new((String::new(), UpdateStatus::Checking));
+
+pub(crate) fn byteon_update_available() -> Option<String> {
+    match UPDATE_STATUS.lock().ok()?.1.clone() {
+        UpdateStatus::Available(v) => Some(v),
+        _ => None,
+    }
+}
+
+pub(crate) fn refresh_update_status_async(hw: isize) {
+    let cur_ver = winrust_common::mods::dir()
+        .and_then(|d| fs::read_to_string(d.join("byteon-stats.rhai")).ok())
+        .and_then(|s| script::header(&s, "version").map(|v| v.trim().trim_start_matches('v').trim_start_matches('V').to_string()))
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "2.4.0".to_string());
+    spawn_update_check(hw, cur_ver);
+}
 
 fn parse_semver(s: &str) -> Option<(u32, u32, u32)> {
     let clean = s.trim().trim_start_matches('v').trim_start_matches('V');
@@ -138,31 +155,54 @@ fn spawn_update_check(hw: isize, current_ver: String) {
     });
 }
 
-fn launch_byteon_updater() {
+pub(crate) fn launch_byteon_updater() {
     launch_byteon_updater_mode(false);
 }
 
 fn launch_byteon_updater_mode(silent: bool) {
-    let candidates = [
-        std::env::var_os("LOCALAPPDATA").map(|p| PathBuf::from(p).join("ByteOn-WinRust").join("Update.ps1")),
-        Some(PathBuf::from(r"D:\Projects\ByteOn-WinRust\scripts\update.ps1")),
-    ];
-    for c in candidates.into_iter().flatten() {
-        if c.is_file() {
-            let extra = if silent { " -Silent" } else { "" };
-            let args = format!("-NoProfile -ExecutionPolicy Bypass -File \"{}\"{}", c.display(), extra);
-            let show = if silent { SW_SHOWMINNOACTIVE } else { SW_SHOWNORMAL };
-            unsafe {
-                ShellExecuteW(null_mut(), wide("open").as_ptr(), wide("powershell.exe").as_ptr(), wide(&args).as_ptr(), null(), show);
-            }
-            return;
-        }
-    }
     if !silent {
-        unsafe {
-            ShellExecuteW(null_mut(), wide("open").as_ptr(), wide("https://github.com/alimul-avro/ByteOn-WinRust/releases/latest").as_ptr(), null(), null(), SW_SHOWNORMAL);
+        if let Ok(mut st) = UPDATE_STATUS.lock() {
+            st.1 = UpdateStatus::Updating;
         }
+        island_flash_update("net", 0x0A84FF, "Downloading ByteOn update…");
     }
+    std::thread::spawn(move || {
+        // Always try to refresh Update.ps1 from ByteOn-WinRust main so older PCs never run a stale updater
+        let local_updater = std::env::var_os("LOCALAPPDATA")
+            .map(|p| PathBuf::from(p).join("ByteOn-WinRust").join("Update.ps1"));
+        if let Some(ref dst) = local_updater {
+            if let Some(fresh) = winrust_common::mods::fetch(
+                "https://raw.githubusercontent.com/alimul-avro/ByteOn-WinRust/main/scripts/update.ps1",
+            ) {
+                if fresh.contains("ByteOn-WinRust") {
+                    if let Some(parent) = dst.parent() {
+                        let _ = fs::create_dir_all(parent);
+                    }
+                    let _ = fs::write(dst, fresh);
+                }
+            }
+        }
+        let candidates = [
+            local_updater,
+            Some(PathBuf::from(r"D:\Projects\ByteOn-WinRust\scripts\update.ps1")),
+        ];
+        for c in candidates.into_iter().flatten() {
+            if c.is_file() {
+                let extra = if silent { " -Silent" } else { "" };
+                let args = format!("-NoProfile -ExecutionPolicy Bypass -File \"{}\"{}", c.display(), extra);
+                let show = if silent { SW_SHOWMINNOACTIVE } else { SW_SHOWNORMAL };
+                unsafe {
+                    ShellExecuteW(null_mut(), wide("open").as_ptr(), wide("powershell.exe").as_ptr(), wide(&args).as_ptr(), null(), show);
+                }
+                return;
+            }
+        }
+        if !silent {
+            unsafe {
+                ShellExecuteW(null_mut(), wide("open").as_ptr(), wide("https://github.com/alimul-avro/ByteOn-WinRust/releases/latest").as_ptr(), null(), null(), SW_SHOWNORMAL);
+            }
+        }
+    });
 }
 
 fn island_flash_update(icon: &str, accent_rgb: u32, text: &str) {
@@ -1173,6 +1213,11 @@ unsafe fn draw(dc: HDC, w: i32, hgt: i32) {
             if hover == Some(Hit::UpdateBadge) { mix((10, 132, 255), txt, 0.18) } else { (10, 132, 255) },
             (255, 255, 255),
         ),
+        UpdateStatus::Updating => (
+            format!("v{cur_ver} · Updating…"),
+            (10, 132, 255),
+            (255, 255, 255),
+        ),
         UpdateStatus::Offline => (
             format!("v{cur_ver} · Check update"),
             if hover == Some(Hit::UpdateBadge) { mix(card_bg, txt, 0.14) } else { card_bg },
@@ -1235,7 +1280,8 @@ unsafe fn handle_click(h: HWND, hit: Option<Hit>, right: bool) {
             let status = UPDATE_STATUS.lock().ok().map(|s| s.1.clone()).unwrap_or(UpdateStatus::Offline);
             if matches!(status, UpdateStatus::Available(_)) {
                 launch_byteon_updater();
-            } else {
+                InvalidateRect(h, null(), 0);
+            } else if !matches!(status, UpdateStatus::Updating) {
                 let ver = ms(|s| s.version.clone());
                 spawn_update_check(h as isize, ver);
                 InvalidateRect(h, null(), 0);

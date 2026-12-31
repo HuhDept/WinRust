@@ -58,6 +58,7 @@ unsafe fn load(h: HWND) {
     let Some(result) = ss(|s| s.start_load()) else { return };
     InvalidateRect(h, null(), 0);
     let hw = h as isize;
+    mod_settings_win::refresh_update_status_async(hw);
     std::thread::spawn(move || {
         let l = store_catalog();
         *result.lock().unwrap() = Some(l);
@@ -202,6 +203,9 @@ unsafe fn click(h: HWND, hit: Option<Hit>) {
             if let Some(c) = shown().get(k).copied().and_then(tools_of) {
                 mod_settings_win::open(main, &c);
             }
+        }
+        Some(Hit::Update(_)) => {
+            mod_settings_win::launch_byteon_updater();
         }
         Some(Hit::NewMod) => new_mod(),
         Some(Hit::Folder) => quick_act(main, "mods"),

@@ -131,20 +131,44 @@ unsafe fn draw(dc: HDC, w: i32, hgt: i32) {
         text(dc, fonts[F_SMALL], dim, rect((r.0 + 86, r.1 + 46, r.2 - 18, r.1 + 68)), &by, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
         text(dc, fonts[F_BODY], mix(dim, txt, 0.25), rect((r.0 + 18, r.1 + 82, r.2 - 18, b.1 - 6)), &e.desc, DT_WORDBREAK | DT_EDITCONTROL | DT_END_ELLIPSIS);
         let tools = if inst { tools_of(*row) } else { None };
+        let byteon_upd = tools
+            .as_ref()
+            .filter(|c| c.name.eq_ignore_ascii_case("byteon-stats"))
+            .and_then(|_| mod_settings_win::byteon_update_available());
         let mut free = b.0 - 10;
         if let Some(c) = &tools {
-            for (n, (glyph, hit, show)) in [("\u{E9D9}", Hit::Logs(k), true), ("\u{E713}", Hit::Settings(k), c.settings_file().exists())].into_iter().enumerate() {
+            for (n, (glyph, hit, show, accent_btn)) in [
+                ("\u{E9D9}", Hit::Logs(k), true, false),
+                ("\u{E713}", Hit::Settings(k), c.settings_file().exists(), false),
+                ("\u{E895}", Hit::Update(k), byteon_upd.is_some(), true),
+            ]
+            .into_iter()
+            .enumerate()
+            {
                 if !show {
                     continue;
                 }
                 let tr = tool_rect(r, n as i32);
-                rr(g, tr, 17, if hover == Some(hit) { mix(card_bg, txt, 0.18) } else { mix(card_bg, txt, 0.08) });
-                text(dc, fonts[F_GLYPH], txt, rect(tr), glyph, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+                let fill_tr = if accent_btn {
+                    if hover == Some(hit) { mix((10, 132, 255), txt, 0.2) } else { (10, 132, 255) }
+                } else if hover == Some(hit) {
+                    mix(card_bg, txt, 0.18)
+                } else {
+                    mix(card_bg, txt, 0.08)
+                };
+                let fg_tr = if accent_btn { (255, 255, 255) } else { txt };
+                rr(g, tr, 17, fill_tr);
+                text(dc, fonts[F_GLYPH], fg_tr, rect(tr), glyph, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
                 free = tr.0 - 10;
             }
         }
         if inst {
-            text(dc, fonts[F_SMALL], acc, rect((r.0 + 18, b.1, free, b.3)), &format!("\u{25CF}  {}", t!("Установлен", "Installed", ar: "المثبتة", ja: "インストール済み", pt: "Instalado", zh: "已安装", es: "Instalado", de: "Installiert", fr: "Installé", tr: "Yüklü", tw: "已安裝", uk: "Установлено", pl: "Zainstalowany")), DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+            let (st_col, st_txt) = if let Some(ref ver) = byteon_upd {
+                ((10, 132, 255), format!("\u{25CF}  Update v{ver}"))
+            } else {
+                (acc, format!("\u{25CF}  {}", t!("Установлен", "Installed", ar: "المثبتة", ja: "インストール済み", pt: "Instalado", zh: "已安装", es: "Instalado", de: "Installiert", fr: "Installé", tr: "Yüklü", tw: "已安裝", uk: "Установлено", pl: "Zainstalowany")))
+            };
+            text(dc, fonts[F_SMALL], st_col, rect((r.0 + 18, b.1, free, b.3)), &st_txt, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
         }
     }
     // scrollbar

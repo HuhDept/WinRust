@@ -42,6 +42,7 @@ pub enum Hit {
     Button(usize), // its Install / Remove button
     Logs(usize),     // an installed script mod's log
     Settings(usize), // its settings file (once the mod has made one)
+    Update(usize),   // standalone ByteOn-WinRust update button when newer release is available
     Folder,
     Howto,
     NewMod,
@@ -264,6 +265,9 @@ fn hits() -> Vec<((i32, i32, i32, i32), Hit)> {
             v.push((tool_rect(r, 0), Hit::Logs(k)));
             if c.settings_file().exists() {
                 v.push((tool_rect(r, 1), Hit::Settings(k)));
+            }
+            if c.name.eq_ignore_ascii_case("byteon-stats") && mod_settings_win::byteon_update_available().is_some() {
+                v.push((tool_rect(r, 2), Hit::Update(k)));
             }
         }
     }

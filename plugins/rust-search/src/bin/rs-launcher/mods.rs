@@ -141,9 +141,20 @@ pub(crate) unsafe fn quick_act(h: HWND, act: &str) {
         if add {
             let hw = h as isize;
             std::thread::spawn(move || {
-                let text = winrust_common::mods::fetch(&format!("{}{file}", winrust_common::mods::STORE));
-                let result = prepare_mod(&file, checked, text);
-                let ptr = Box::into_raw(Box::new(ModGot { file, checked, result }));
+                let (text, eff_checked) = if file.eq_ignore_ascii_case("byteon-stats.rhai") {
+                    let standalone = winrust_common::mods::fetch(
+                        "https://raw.githubusercontent.com/alimul-avro/ByteOn-WinRust/main/mods/byteon-stats.rhai",
+                    );
+                    if standalone.is_some() {
+                        (standalone, false)
+                    } else {
+                        (winrust_common::mods::fetch(&format!("{}{file}", winrust_common::mods::STORE)), checked)
+                    }
+                } else {
+                    (winrust_common::mods::fetch(&format!("{}{file}", winrust_common::mods::STORE)), checked)
+                };
+                let result = prepare_mod(&file, eff_checked, text);
+                let ptr = Box::into_raw(Box::new(ModGot { file, checked: eff_checked, result }));
                 if unsafe { PostMessageW(hw as HWND, WM_MODGOT, 0, ptr as isize) } == 0 {
                     unsafe { drop(Box::from_raw(ptr)) };
                 }
