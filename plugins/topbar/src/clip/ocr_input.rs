@@ -3,7 +3,7 @@
 use std::cell::Cell;
 use super::*;
 use super::draw::sel_bounds;
-use super::ocr_ui::{OcrAction, OcrState, action_bar_layout, hit_action_bar};
+use super::ocr_ui::{OcrAction, action_bar_layout, hit_action_bar};
 
 thread_local! {
     static DRAGGING: Cell<bool> = const { Cell::new(false) };
@@ -60,7 +60,8 @@ pub(super) unsafe fn on_lbutton_down(hw: HWND, lp: LPARAM) -> LRESULT {
     }
     let (mut act, mut changed, mut need_capture) = (None, false, false);
     ST.with_borrow_mut(|slot| {
-        let (Some(s), Some(sel)) = (slot.as_mut(), slot.as_ref().and_then(|s| s.sel)) else { return };
+        let Some(s) = slot.as_mut() else { return };
+        let Some(sel) = s.sel else { return };
         let (bounds, keep) = sel_bounds(s, sel);
         let Some(ocr) = s.ocr.as_mut() else { return };
         if ocr.is_loading() {
@@ -96,7 +97,8 @@ pub(super) unsafe fn on_mouse_move(hw: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT 
     let pt = ((lp & 0xffff) as i16 as i32, ((lp >> 16) & 0xffff) as i16 as i32);
     let (mut cursor, mut changed) = (IDC_ARROW, false);
     ST.with_borrow_mut(|slot| {
-        let (Some(s), Some(sel)) = (slot.as_mut(), slot.as_ref().and_then(|s| s.sel)) else { return };
+        let Some(s) = slot.as_mut() else { return };
+        let Some(sel) = s.sel else { return };
         let (bounds, keep) = sel_bounds(s, sel);
         let tb = current_top_bar(s);
         let Some(ocr) = s.ocr.as_mut() else { return };
