@@ -32,7 +32,20 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
         let (start, end) = if cal_rtl() { (DT_RIGHT, DT_LEFT) } else { (DT_LEFT, DT_RIGHT) };
         // the month is laid out for CAL_W and zoomed by rm()/mz(): larger in the island's month alone
         text(dc, &month_title(y, m), head_rect(16, cy + 10, CAL_W - 100, cy + 42), pal().text, start);
-        if let Some(tw) = lunar_ui() {
+        if jalali_primary() && jalali_secondary() {
+            let (jy, jm) = jalali_month();
+            SelectObject(dc, f_small);
+            text(dc, &jalali_header_secondary(jy, jm), head_rect(120, cy + 12, CAL_W - 88, cy + 42), pal().dim, end);
+            SelectObject(dc, f_title);
+        } else if !jalali_primary() && jalali_secondary() {
+            let n = cal_today();
+            if (n.0, n.1) == (y, m) {
+                let j = winrust_common::jalali::from_gregorian(n.0, n.1 as u32, n.2 as u32);
+                SelectObject(dc, f_small);
+                text(dc, &winrust_common::jalali::format_long(j, winrust_common::jalali::persian_digits()), head_rect(120, cy + 12, CAL_W - 88, cy + 42), pal().dim, end);
+                SelectObject(dc, f_title);
+            }
+        } else if let Some(tw) = lunar_ui() {
             if let Some(lt) = lunar_today(y, m, tw) {
                 SelectObject(dc, f_small);
                 text(dc, &lt, head_rect(120, cy + 12, CAL_W - 88, cy + 42), pal().dim, end);
@@ -49,7 +62,7 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
                 text(dc, &label, rm(18, cy + 37, CAL_W - 18, cy + 55), pal().accent, start);
             }
         }
-        for (i, d) in crate::fly::cal_wheel::glide::header(week_rule().first_day).iter().enumerate() {
+        for (i, d) in crate::fly::cal_wheel::glide::header(effective_first_day()).iter().enumerate() {
             text(dc, d, rm(col_left(i as i32, cal_rtl()), cy + 54, col_left(i as i32, cal_rtl()) + 42, cy + 78), pal().dim, DT_CENTER);
         }
         SelectObject(dc, f_txt);

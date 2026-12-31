@@ -42,6 +42,13 @@ impl Format {
 
     pub(crate) fn display(self, t: &SYSTEMTIME) -> String {
         let (y, m, d, h, min) = (t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute);
+        if winrust_common::jalali::use_jalali_explorer() {
+            let j = winrust_common::jalali::from_gregorian(y as i32, m as u32, d as u32);
+            let persian = winrust_common::jalali::persian_digits();
+            let date = winrust_common::jalali::format_ordered(j, self.index(), persian);
+            let time = winrust_common::jalali::digits(&format!("{h:02}:{min:02}"), persian);
+            return format!("{date} {time}");
+        }
         match self.index() {
             1 => format!("{d:02}.{m:02}.{y:04} {h:02}:{min:02}"),
             2 => format!("{m:02}/{d:02}/{y:04} {h:02}:{min:02}"),
