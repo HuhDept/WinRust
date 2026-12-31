@@ -6,7 +6,8 @@ use super::nav_pins::NAV;
 pub(crate) unsafe fn layout_nav_and_list(cw: i32, ch: i32) {
     let (active_list, main_list, glist) = ST.with(|c| c.try_borrow().map_or((ptr::null_mut(), ptr::null_mut(), ptr::null_mut()), |s| (s.list, s.main_list, s.glist)));
     let nav = NAVWND.get() as HWND;
-    let (top, status) = (chrome_height(cw), sc(STATUS_H));
+    let theme = super::theme_bridge::resolve_theme();
+    let (top, status) = (chrome_height(cw), sc(super::theme_bridge::status_h_dip(&theme)));
     let (mut nc_w, mut rest, mut old_client_w) = (0, 0, 0);
     let main_details = !main_list.is_null() && SendMessageW(main_list, LVM_GETVIEW, 0, 0) == LV_VIEW_DETAILS as isize;
     if !main_list.is_null() {
