@@ -330,6 +330,7 @@ pub(super) unsafe fn frame(hwnd: HWND) {
             SetWindowLongW(hwnd, GWL_EXSTYLE, opaque as i32);
         }
     }
+    chrome::own_caption(hwnd, &t);
 }
 
 /// (Re)creates the fonts when the style's face (Segoe UI Variable / Consolas) differs from the one in use.
