@@ -15,7 +15,7 @@ use windows_sys::Win32::{
         WindowsAndMessaging::{HMENU, SW_SHOWNORMAL},
     },
 };
-use winrust_common::t;
+use winrust_common::tr;
 use crate::{menu, w, warn};
 
 pub(crate) const MENU_CUSTOM_TERM_BASE: u32 = 0x9200;
@@ -76,7 +76,7 @@ pub(crate) fn is_custom_term_id(id: u32) -> bool {
 }
 
 pub(crate) fn edit_label() -> &'static str {
-    t!("Изменить…", "Edit…", ar: "تحرير…", ja: "編集…", pt: "Editar…", zh: "编辑…", es: "Editar…", de: "Bearbeiten…", fr: "Modifier…", tr: "Düzenle…", tw: "編輯…", ko: "편집…", uk: "Змінити…", pl: "Edytuj…")
+    tr!("rust_explorer.edit_3")
 }
 
 /// Appends configured custom terminals and an "Edit…" item to the background `Terminal` submenu.

@@ -7,7 +7,7 @@
 use super::*;
 use crate::ui::{sc, ui_face};
 use std::sync::Mutex;
-use winrust_common::{style, t};
+use winrust_common::{style, tr, trf};
 use windows_sys::Win32::Graphics::Gdi::*;
 
 /// The title bar height: the label font plus its padding, so the tab text never clips (a fixed 30 DIP cut taller UI fonts).

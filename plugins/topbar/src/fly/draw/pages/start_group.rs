@@ -1,7 +1,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 use super::*;
-use super::start_tiles::{lerp_rect, tile_inset, accent_argb, draw_pin_tile};
+use super::start_tiles::{lerp_rect, tile_inset, draw_pin_tile};
 
 #[allow(clippy::too_many_arguments)]
 pub(in crate::fly::draw) unsafe fn paint_open_group(dc: HDC, w: i32, h: i32, apps: &[AppEntry], card: u32, f_small: HFONT, f_txt: HFONT, f_title: HFONT, px: i32, active_drag: Option<PinDrag>) {
@@ -43,11 +43,9 @@ pub(in crate::fly::draw) unsafe fn paint_open_group(dc: HDC, w: i32, h: i32, app
         let tx = group_rename_text_x(inner, full_w, caret_off, sc(2));
         let (lo, hi) = ren.sel_range();
         if lo < hi {
-            let x0 = (tx + winrust_common::dwrite::caret_x(dc, &ren.buf, lo, DT_SINGLELINE | DT_NOPREFIX)).max(inner.left);
-            let x1 = (tx + winrust_common::dwrite::caret_x(dc, &ren.buf, hi, DT_SINGLELINE | DT_NOPREFIX)).min(inner.right);
-            if x0 < x1 {
-                fill_alpha(dc, RECT { left: x0 - sc(1), top: title_rc.top + sc(4), right: x1 + sc(1), bottom: title_rc.bottom - sc(5) }, accent_argb(0x48), sc(4));
-            }
+            let x0 = tx + winrust_common::dwrite::caret_x(dc, &ren.buf, lo, DT_SINGLELINE | DT_NOPREFIX);
+            let x1 = tx + winrust_common::dwrite::caret_x(dc, &ren.buf, hi, DT_SINGLELINE | DT_NOPREFIX);
+            fill_selection(dc, RECT { left: x0 - sc(1), top: title_rc.top + sc(4), right: x1 + sc(1), bottom: title_rc.bottom - sc(5) }, inner);
         }
         let text_rc = RECT { left: tx, right: (tx + full_w).max(inner.right), ..title_rc };
         winrust_common::dwrite::draw_text_clipped(dc, &ren.buf, text_rc, inner, pal().text, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);

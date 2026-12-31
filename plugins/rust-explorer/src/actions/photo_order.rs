@@ -45,7 +45,7 @@ mod tests {
 
     #[test]
     fn current_order_includes_folded_groups_skips_headers_folders_and_non_pictures() {
-        let row = |name: &str, dir, hdr, grp| Row { name: name.into(), dir, hdr, grp, size: 0, time: 0, display_date: None, avail: 0, icon: -1, thumb: -2 };
+        let row = |name: &str, dir, hdr, grp| Row { name: name.into(), dir, hdr, grp, size: 0, time: 0, display_date: None, avail: 0, created: 0, duration: None, icon: -1, thumb: -2 };
         let rows = [row("Later", false, true, 0), row("10.jpg", false, false, 0),
             row("two.png", true, false, 0), row("Folded", false, true, 1),
             row("Older", false, true, 2), row("1.jpg", false, false, 2),
