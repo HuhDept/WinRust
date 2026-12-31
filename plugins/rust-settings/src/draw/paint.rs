@@ -191,7 +191,8 @@ unsafe fn render(hwnd: HWND, dc: HDC, rc: RECT, zoomed: bool, present: bool, ban
             let p = |v: i32| v * a.dpi / 96;
             let band = band.filter(|b| b.clip(mem));
             let view = RECT { left: p(SIDE) + 1, top: p(HEAD), right: cw, bottom: ch };
-            let target = a.scroll.min(view_max(a, cw, ch));
+            let max = view_max(a, cw, ch);
+            let target = a.scroll.min(max);
             let (scroll, come) = fx::FX.with_borrow_mut(|f| (f.scroll(p(target)), fx::ease_out(f.appear())));
             // the view comes in a little from below; no highlight while the rows move under the pointer
             let hover = a.hover.filter(|_| scroll == p(target));
@@ -227,7 +228,8 @@ unsafe fn render(hwnd: HWND, dc: HDC, rc: RECT, zoomed: bool, present: bool, ban
                 paint_header(mem, a, &t, cw, app_search, &mut ink);
                 sidebar::paint(mem, a, &t, ch, searching, &mut ink);
             }
-            if let Some(r) = chrome::thumb_rect(a, cw, ch) {
+            let shown = if scroll == p(target) || a.thumb.is_some() { target } else { (scroll.max(0) as i64 * 96 / a.dpi.max(1) as i64) as i32 };
+            if let Some(r) = chrome::thumb(shown, max, cw, ch, a.dpi) {
                 let k = if a.thumb.is_some() { 0.5 } else { 0.25 };
                 glass::with_canvas(mem, |g| glass::fill_rounded_on(g, r, t.fg, k, if t.square { 0 } else { r.right - r.left }));
             }
