@@ -13,6 +13,8 @@
 "common_lib.bar_opacity_next" = "Krycie paska: {} % (następne)"
 "common_lib.oxid_settings" = "Ustawienia Oxid"
 "common_lib.close_the_bar" = "Zamknij pasek"
+"common_lib.end_confirm_label" = "Pytaj przed zakończeniem powiązanych procesów"
+"common_lib.end_confirm_hint" = "Po wyłączeniu procesy pomocnicze też zostaną zakończone bez ostrzeżenia. Możesz utracić niezapisaną pracę."
 "common_lib.enable_developer_builds" = "Włączyć kompilacje deweloperskie?"
 "common_lib.developer_builds_include_the_latest_chan" = "Kompilacje deweloperskie zawierają najnowsze zmiany z gałęzi main przed oficjalnym wydaniem."
 "common_lib.builds_may_be_unstable_or_contain_regres" = "Kompilacje mogą być niestabilne lub zawierać regresje."
