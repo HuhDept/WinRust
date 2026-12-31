@@ -249,3 +249,5 @@
 "common_lib.shortcut_wiztree_up" = "Bir düzey yukarı"
 "common_lib.remove_windows_junk_irreversible" = "Windows kalıntılarını sil (geri alınamaz)"
 "common_lib.scan_worker_stopped_unexpectedly" = "bir tarama işçisi beklenmedik şekilde durdu"
+"common_lib.the_mft_record_size_is_zero" = "MFT kayıt boyutu sıfır"
+"common_lib.the_mft_valid_data_length_is_zero" = "MFT geçerli veri uzunluğu sıfır"
