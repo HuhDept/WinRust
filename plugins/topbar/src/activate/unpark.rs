@@ -13,14 +13,15 @@ pub(crate) unsafe fn parked(w: HWND) -> bool {
 pub(crate) unsafe fn needs_restore(w: HWND) -> bool { IsIconic(w) != 0 || parked(w) }
 
 /// Keeps a parked or disconnected-monitor window's normal rectangle inside the nearest monitor's work area.
-pub(super) unsafe fn clamp_placement(r: &mut RECT) {
+pub(super) unsafe fn clamp_placement(r: &mut RECT) -> bool {
     if r.right > r.left && r.bottom > r.top {
         let mut mi: MONITORINFO = zeroed();
         mi.cbSize = size_of::<MONITORINFO>() as u32;
         if GetMonitorInfoW(MonitorFromRect(r, MONITOR_DEFAULTTONEAREST), &mut mi) != 0 {
-            clamp_rect(r, workspace(mi.rcWork, mi.rcMonitor));
+            return clamp_rect(r, workspace(mi.rcWork, mi.rcMonitor));
         }
     }
+    false
 }
 
 /// What placing a window back on screen entails (#4134): (call SetWindowPlacement, clamp the normal rect).
