@@ -27,8 +27,14 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
             for (from, end) in groups(&heads) {
                 let r = RECT { left: cl, top: row_y(from) + if heads[from] { p(HEAD_GAP) } else { 0 }, right: cr, bottom: row_y(end) };
                 if r.bottom > view.top && r.top < view.bottom {
-                    // a list of hundreds of rows: only its part near the window is a shape
-                    glass::card(g, RECT { top: r.top.max(view.top - p(60)), bottom: r.bottom.min(view.bottom + p(60)), ..r }, &t, rd(28));
+                    // Keep normal cards unclipped so corners and gradients stay consistent across scroll tiles.
+                    const FULL_CARD_MAX_H: i32 = 8192;
+                    let card = if r.bottom - r.top <= FULL_CARD_MAX_H {
+                        r
+                    } else {
+                        RECT { top: r.top.max(view.top - p(60)), bottom: r.bottom.min(view.bottom + p(60)), ..r }
+                    };
+                    glass::card(g, card, &t, rd(28));
                 }
             }
         });

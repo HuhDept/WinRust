@@ -286,3 +286,4 @@
 "wintools.account" = "Compte"
 "wintools.rights_read_full_or_remove_r_f" = "Droits : lecture, total ou retirer (r / f / -)"
 "wintools.change_what_may_do_with_this_key" = "Modifier ce que « {user} » peut faire avec cette clé ?\n{path}"
+"wintools.this_file_cannot_be_played_missing_codec" = "Impossible de lire ce fichier (codec manquant ?)"

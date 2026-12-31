@@ -162,6 +162,7 @@ fn enable_privilege(name: &str) {
 /// the job; outside a closed job, direct token spawning runs first and falls back to parent-process spawning when
 /// token duplication or process creation fails, avoiding `runas /trustlevel:0x20000` (which strips admin rights
 /// permanently so UAC cannot elevate tools like `sysdm.cpl`, #3907).
+#[allow(clippy::if_same_then_else)] // branches differ in short-circuit call order
 fn spawn_for_donor(leave: bool, mut via_parent: impl FnMut() -> bool, mut via_token: impl FnMut() -> bool) -> bool {
     if leave {
         via_parent() || via_token()

@@ -62,7 +62,7 @@ impl WtTool {
     /// Localized app name for the current UI language (without the `"WinRust"` brand prefix/suffix).
     pub fn label(self) -> &'static str {
         let (ru, en) = self.ru_en();
-        strip_brand(crate::tables::extra(en, crate::t!(ru, en)))
+        strip_brand(crate::tables::pick_ru(ru, en))
     }
 
     /// Localized app name for an explicit language (useful for tests across all languages).

@@ -58,7 +58,7 @@ mod listing;
 mod date_format;
 mod actions; mod ask_delete; mod icons_only; mod hide_ext; mod batch_rename; // the question before the Recycle Bin (#1931); Rename: the name box on one item, a window for several
 mod undo; // Ctrl+Z / Ctrl+Y: undo and redo file operations made through this window
-mod menus;
+mod context_menus;
 mod openwith; // "Open with…": Windows' picker, else our own list of the file type's programs (#667)
 mod appchooser; // the "Choose an app" window of "Open with…": every app that can open the file, a search field, "Browse…" last
 mod drop_effect;
@@ -83,7 +83,7 @@ use desktop::*; use desk_sys::*;
 use listing::*;
 use actions::*;
 use undo::*;
-use menus::*;
+use context_menus::*;
 use startup::*;
 pub(crate) use navigate::*;
 use rowicons::*;

@@ -1,7 +1,7 @@
 //! topbar: mouse, wheel, button drag, and capture handlers for the main bar window.
 //! (split out of main.rs; shares its items through `super::*`).
 
-use super::*;
+use crate::*;
 
 thread_local! {
     static WHEEL_REST: Cell<(i32, i32)> = const { Cell::new((NONE, 0)) }; // see wheel_steps
@@ -20,7 +20,7 @@ fn wheel_steps(rest: &mut (i32, i32), target: i32, delta: i32) -> i32 {
 }
 
 /// `wheel_steps` of a WM_MOUSEWHEEL, for the bars on the other monitors too.
-pub(super) fn wheel_notches(target: i32, wp: WPARAM) -> i32 {
+pub(crate) fn wheel_notches(target: i32, wp: WPARAM) -> i32 {
     let mut rest = WHEEL_REST.get();
     let steps = wheel_steps(&mut rest, target, (wp >> 16) as i16 as i32);
     WHEEL_REST.set(rest);
@@ -28,7 +28,7 @@ pub(super) fn wheel_notches(target: i32, wp: WPARAM) -> i32 {
 }
 
 /// Whether the wheel over `hot` changes the volume: anywhere the wheel has no other use, or over the sound icon only (#3244).
-pub(super) fn wheel_sets_volume(hot: i32, icon_only: bool) -> bool {
+pub(crate) fn wheel_sets_volume(hot: i32, icon_only: bool) -> bool {
     !icon_only || hot == VOL_I
 }
 
@@ -44,7 +44,7 @@ fn the_wheel_can_be_kept_to_the_sound_icon() {
 
 /// How long the pointer rests on a button, in ms: until its previews or its tip, and in the Mac dock, where that is the
 /// app's name, from the name to the previews. By PreviewDelay: 0 normal, 1 short, 2 long.
-pub(super) fn hover_ms(delay: u32, dock: bool) -> (u32, u32) {
+pub(crate) fn hover_ms(delay: u32, dock: bool) -> (u32, u32) {
     match (delay, dock) {
         (1, false) => (200, 0),
         (1, true) => (200, 200),
@@ -121,11 +121,11 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
             let mut bar_rect: RECT = zeroed();
             GetWindowRect(hwnd, &mut bar_rect);
             let (wx, wy) = ((lp & 0xffff) as i16 as i32, ((lp >> 16) & 0xffff) as i16 as i32);
-            let target = bar_wheel::wheel_target(wx, wy, bar_rect, vert(), HOT.get() != VOL_I && opt(Opt::WheelBright) != 0);
+            let target = super::wheel::wheel_target(wx, wy, bar_rect, vert(), HOT.get() != VOL_I && opt(Opt::WheelBright) != 0);
             let key = if desktops || !wins.is_empty() {
                 HOT.get()
-            } else if target == bar_wheel::WheelTarget::Brightness {
-                bar_wheel::WHEEL_BRIGHT_KEY
+            } else if target == super::wheel::WheelTarget::Brightness {
+                super::wheel::WHEEL_BRIGHT_KEY
             } else {
                 NONE
             };
@@ -141,9 +141,9 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
                 thumbs::hide_preview();
                 return wheel_window(&wins, steps);
             }
-            if target == bar_wheel::WheelTarget::Brightness {
+            if target == super::wheel::WheelTarget::Brightness {
                 KillTimer(hwnd, 2);
-                bar_wheel::add_brightness(hwnd, steps);
+                super::wheel::add_brightness(hwnd, steps);
                 return;
             }
             if !wheel_sets_volume(HOT.get(), opt(Opt::WheelVolIcon) != 0) { return; }
@@ -254,8 +254,8 @@ mod wheel_tests {
         assert_eq!(steps(&[(NONE, 100), (TASKVIEW, 100)]), 0); // over to the Task View button
         assert_eq!(steps(&[(1, 100), (2, 100), (2, 20)]), 1); // from one app's button to the next
         // crossing between the brightness half and the volume half drops leftover touchpad remainder (#3271)
-        assert_eq!(steps(&[(super::bar_wheel::WHEEL_BRIGHT_KEY, 100), (NONE, 100)]), 0);
-        assert_eq!(steps(&[(NONE, 100), (super::bar_wheel::WHEEL_BRIGHT_KEY, 100)]), 0);
-        assert_eq!(steps(&[(NONE, 100), (super::bar_wheel::WHEEL_BRIGHT_KEY, 60), (super::bar_wheel::WHEEL_BRIGHT_KEY, 60)]), 1);
+        assert_eq!(steps(&[(crate::bar::wheel::WHEEL_BRIGHT_KEY, 100), (NONE, 100)]), 0);
+        assert_eq!(steps(&[(NONE, 100), (crate::bar::wheel::WHEEL_BRIGHT_KEY, 100)]), 0);
+        assert_eq!(steps(&[(NONE, 100), (crate::bar::wheel::WHEEL_BRIGHT_KEY, 60), (crate::bar::wheel::WHEEL_BRIGHT_KEY, 60)]), 1);
     }
 }

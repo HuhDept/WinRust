@@ -98,7 +98,7 @@ pub(in crate::fly::draw) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn 
             SelectObject(dc, f_link);
             text(dc, glyph, RECT { left: rc.left + sc(6), right: rc.left + sc(28), ..rc }, if hot(*a) { icon_ink() } else { mix(icon_ink(), pal().dim, 0.6) }, DT_CENTER);
             SelectObject(dc, f_small);
-            text(dc, winrust_common::tables::extra(en, t!(ru, en, ja: ja, pt: pt, zh: zh)), RECT { left: rc.left + sc(34), right: rc.right - sc(4), ..rc }, if hot(*a) { pal().text } else { mix(pal().text, pal().dim, 0.25) }, DT_LEFT | DT_END_ELLIPSIS);
+            text(dc, winrust_common::tables::pick(ru, en, ja, pt, zh), RECT { left: rc.left + sc(34), right: rc.right - sc(4), ..rc }, if hot(*a) { pal().text } else { mix(pal().text, pal().dim, 0.25) }, DT_LEFT | DT_END_ELLIPSIS);
         }
         SelectObject(dc, f_txt);
         DeleteObject(f_link);

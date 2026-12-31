@@ -66,7 +66,7 @@ Targets: Windows 10 1809 LTSC (17763) / 21H2 LTSC (19044) / 22H2 (19045) and Win
   `TaskbarCreated` (`topbar/src/tray/mod.rs`); strict `cbData` checks and GUID ownership by PID (`tray/proc.rs`, `tray/msg.rs`);
   `SendMessageTimeoutW(SMTO_ABORTIFHUNG)` toward Explorer and for `WM_GETICON` (`paint/icons.rs:110`).
 - Explorer restarts: `TaskbarCreated` handling, and topbar drops its own `Shell_TrayWnd` while Explorer is gone so the new Explorer
-  sets up virtual desktops (`bar_proc.rs`, `tray/mod.rs`).
+  sets up virtual desktops (`bar/proc.rs`, `tray/mod.rs`).
 - Tiler: 7 px invisible border through `DWMWA_EXTENDED_FRAME_BOUNDS` (`tiler/windows.rs`, `snap/mod.rs`), saved `WINDOWPLACEMENT`
   restored on close (`tiler/mod.rs`), PMv2 measurement under `SetThreadDpiAwarenessContext` with RAII (`tiler/windows.rs:9-20`).
 - Keyboard hook in topbar: drops `LLKHF_INJECTED` (with the touchpad-gesture exception) and sends input from a worker thread

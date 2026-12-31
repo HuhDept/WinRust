@@ -76,8 +76,25 @@ fn aliases(t: &Tool, lang: Lang) -> String {
     terms.to_lowercase()
 }
 
+/// Extra search names for Windows Settings (an AppsFolder app, not a Start menu `.lnk`).
+const NATIVE_SETTINGS_ALIASES: &str = "settings\nsystem settings\nwindows settings\n设置\n系统设置\nwindows 设置\n設定\n系統設定";
+
+/// Whether a lower-case query exactly matches a Windows Settings alias for `lang`.
+pub fn is_native_settings_alias(lower_q: &str, lang: Lang) -> bool {
+    let aliases: &[&str] = match lang {
+        Lang::En => &["settings", "system settings", "windows settings"],
+        Lang::Zh => &["设置", "系统设置", "windows 设置"],
+        Lang::ZhTw => &["設定", "系統設定", "windows 設定"],
+        _ => &[],
+    };
+    aliases.contains(&lower_q)
+}
+
 /// Computed once when building Start, never from the paint or keypress handler.
 pub fn system_aliases(path: &str) -> Option<String> {
+    if crate::settings::is_native_settings_app(path) {
+        return Some(NATIVE_SETTINGS_ALIASES.to_string());
+    }
     tool(path).map(|t| aliases(t, crate::lang()))
 }
 
@@ -127,6 +144,24 @@ mod tests {
                 lang = lang.next();
             }
             assert_eq!(lang, Lang::En);
+        }
+    }
+
+    #[test]
+    fn native_settings_aliases_match_system_settings_queries() {
+        let path = format!(r"shell:AppsFolder\{}", crate::settings::NATIVE_SETTINGS_AUMID);
+        let names = system_aliases(&path).expect("native settings aliases");
+        for q in ["settings", "system settings", "windows settings", "设置", "系统设置", "windows 设置", "設定", "系統設定"] {
+            assert!(score_query(&names, "", &Query::new(q)).is_some(), "{q}");
+        }
+        assert!(is_native_settings_alias("system settings", Lang::En));
+        assert!(is_native_settings_alias("系统设置", Lang::Zh));
+        assert!(is_native_settings_alias("系統設定", Lang::ZhTw));
+        assert!(!is_native_settings_alias("系统设置", Lang::En));
+        assert!(!is_native_settings_alias("system settings", Lang::Zh));
+        for bad in ["", " ", "s", "dow", "系", "统", "Settings", "calculator"] {
+            assert!(!is_native_settings_alias(bad, Lang::En), "{bad:?}");
+            assert!(!is_native_settings_alias(bad, Lang::Zh), "{bad:?}");
         }
     }
 }

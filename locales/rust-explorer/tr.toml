@@ -495,3 +495,8 @@
 "rust_explorer.broken_local_header" = "Yerel başlık bozuk"
 "rust_explorer.compression_method_is_not_supported" = "{m} sıkıştırma yöntemi desteklenmiyor"
 "rust_explorer.the_data_is_damaged_checksum_or_size_dif" = "Veri bozuk (sağlama toplamı veya boyut farklı)"
+"rust_explorer.date_created" = "Oluşturma tarihi"
+"rust_explorer.length" = "Uzunluk"
+"rust_explorer.of_files_2" = "{} / {} dosya"
+"rust_explorer.parent_folders" = "Üst klasörler"
+"rust_explorer.verifying_the_copy_before_removing_the_o" = "Orijinal silinmeden önce kopya doğrulanıyor"

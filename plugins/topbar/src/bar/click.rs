@@ -1,7 +1,7 @@
 //! topbar: primary bar click dispatch.
 //! (split out of main.rs; shares its items through `super::*`).
 
-use super::*;
+use crate::*;
 mod search;
 pub(crate) use search::search_click;
 

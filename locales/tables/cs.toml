@@ -1,0 +1,9 @@
+# Static table translations (cs)
+"tables.winrust_calculator" = "WinRust Kalkulačka"
+"tables.winrust_device_manager" = "WinRust Správce zařízení"
+"tables.winrust_disk_management" = "WinRust Správa disků"
+"tables.winrust_event_viewer" = "WinRust Prohlížeč událostí"
+"tables.winrust_notepad" = "WinRust Poznámkový blok"
+"tables.winrust_notifications" = "WinRust Oznámení"
+"tables.winrust_player" = "WinRust Přehrávač médií"
+"tables.winrust_registry_editor" = "WinRust Editor registru"
