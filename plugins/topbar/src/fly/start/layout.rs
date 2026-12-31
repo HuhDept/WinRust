@@ -125,7 +125,7 @@ fn fav_full() -> i32 { if fav_show() { FAV_H + FAV_ROW * (fav_rows() - 1) } else
 // The macOS style's Start: narrower, rows a little lower, the list led by the recent apps under a caption, and a
 // column of places and tools at its right while nothing is typed.
 /// Start's width in logical px.
-pub(in crate::fly) fn start_w() -> i32 { if crate::start_win7() { win7::WIN7_W } else if crate::mac() { 500 } else { 560 } }
+pub(in crate::fly) fn start_w() -> i32 { if crate::start_win7() { win7::WIN7_W } else if crate::mac() { 500 } else { 560 + phone::panel_w() } }
 /// One row of the list.
 pub(super) fn row_h() -> i32 { if crate::mac() { 36 } else { 40 } }
 /// Start's height below its app list.

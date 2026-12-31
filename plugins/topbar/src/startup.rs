@@ -44,6 +44,7 @@ pub(super) fn run() {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             std::process::exit(if activate_here(id) { 0 } else { 1 }); // the exit code tells whether the app started
         }
+        if let Some(uri) = open_uri_request(&argv) { std::process::exit(if open_uri_here(uri) { 0 } else { 1 }); }
         if winrust_common::launch::args().any(|a| a == "--restore") {
             init_dpi_awareness(); // monitor, bar and work-area rectangles in real pixels here too
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);

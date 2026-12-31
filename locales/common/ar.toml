@@ -13,6 +13,8 @@
 "common_lib.bar_opacity_next" = "شفافية الشريط: {} % (التالي)"
 "common_lib.oxid_settings" = "إعدادات Oxid"
 "common_lib.close_the_bar" = "إغلاق الشريط"
+"common_lib.end_confirm_label" = "السؤال قبل إنهاء العمليات المرتبطة"
+"common_lib.end_confirm_hint" = "عند التعطيل، تُنهى العمليات المساعدة أيضًا دون تنبيه. قد تفقد العمل غير المحفوظ."
 "common_lib.enable_developer_builds" = "تفعيل إصدارات المطورين؟"
 "common_lib.developer_builds_include_the_latest_chan" = "تتضمن إصدارات المطورين أحدث التغييرات من فرع main قبل الإصدار الرسمي."
 "common_lib.builds_may_be_unstable_or_contain_regres" = "قد تكون الإصدارات غير مستقرة أو تحتوي على أخطاء."

@@ -3,6 +3,16 @@
 
 use crate::{t, tr};
 
+pub const SKIP_END_CONFIRM_FILE: &str = "topbar-skip-end-confirm.txt";
+
+pub fn end_confirm_label() -> &'static str {
+    tr!("common_lib.end_confirm_label")
+}
+
+pub fn end_confirm_hint() -> &'static str {
+    tr!("common_lib.end_confirm_hint")
+}
+
 /// One item of the bar's right-click menu.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Item {

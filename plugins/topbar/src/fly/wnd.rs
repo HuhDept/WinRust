@@ -149,6 +149,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         }
         return DefWindowProcW(hw, msg, wp, lp);
     };
+    if k == Kind::Start && let Some(result) = search_caret::message(hw, msg, wp, lp) { return result; }
     if ((k == Kind::Start && GROUP_RENAME.with_borrow(|r| r.is_none())) || (k == Kind::Cal && cal_reminders_on()))
         && let Some(result) = ime::message(hw, msg, wp, lp)
     {
@@ -171,6 +172,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             displays::refresh_read();
             deliver_reads(hw, k);
         }
+        PHONE_STATUS_CHANGED if k == Kind::Start => { InvalidateRect(hw, null(), 0); }
         RADIOS_CHANGED if matches!(k, Kind::Quick | Kind::Bt | Kind::Wifi) => {
             if crate::quick::take_radio_denied() {
                 // the radio refused the switch, it was not lost: say so and show the page that holds the setting
