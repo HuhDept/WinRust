@@ -620,3 +620,8 @@
 "oxid_settings.good_to_know" = "Bilmekte fayda var"
 "oxid_settings.more_settings" = "Diğer ayarlar"
 "oxid_settings.done" = "Bitti"
+"rs_du.yandex_browser" = "Yandex Browser"
+"rs_du.rust_build_folders_target" = "Rust derleme klasörleri (target)"
+"rs_du.they_are_rebuilt_on_the" = "Bir sonraki derlemede yeniden oluşturulurlar."
+"rs_du.node_modules_folders" = "node_modules klasörleri"
+"rs_du.projects_get_them_back_with" = "Projeler bunları npm install ile geri alır, ancak bu klasörleri taşıyan taşınabilir programlar çalışmayı durdurur."
