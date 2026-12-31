@@ -40,10 +40,22 @@ pub(super) unsafe fn watch(t: u64) {
         let plugged = pct >= 0 && s.ac.is_some_and(|a| a != ac);
         if plugged && !open {
             let what = if ac { t!("Заряжается", "Charging", ar: "جارٍ الشحن", tw: "充電中", zh: "正在充电", es: "Cargando", uk: "Заряджається", fr: "En charge", de: "Wird geladen", tr: "Şarj oluyor", pl: "Ładowanie") } else { t!("От батареи", "On battery", ar: "على البطارية", tw: "使用電池", zh: "使用电池", es: "Con batería", uk: "Від батареї", fr: "Sur batterie", de: "Akkubetrieb", tr: "Pilde", pl: "Na baterii") };
-            s.flash(if ac { "\u{E83E}" } else { "\u{E83F}" }, format!("{what} {pct}%"), -1, 2400);
+            let col = if ac { rgb(52, 199, 89) } else { rgb(100, 210, 255) };
+            s.flash_styled(if ac { "\u{E83E}" } else { "\u{E83F}" }, format!("{what} {pct}%"), pct, 2800, Some(col));
         }
         if pct >= 0 {
             s.ac = Some(ac);
+        }
+        if let Some(alert) = poll_mod_alert() {
+            if !open {
+                let (glyph, def_col) = mod_alert_style(&alert.icon);
+                let col = if alert.accent_rgb != 0 {
+                    rgb(((alert.accent_rgb >> 16) & 255) as u8, ((alert.accent_rgb >> 8) & 255) as u8, (alert.accent_rgb & 255) as u8)
+                } else {
+                    def_col
+                };
+                s.flash_styled(glyph, alert.text, alert.level, alert.ms, Some(col));
+            }
         }
         if let Some(b) = bright {
             s.last_bright = t;
@@ -117,7 +129,15 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
         let wide = playing && !timer;
         let mods = (size == Size::Expanded && !has_media && mod_expanded())
             || (size == Size::Compact && !wide && !timer && mc);
-        let (tw, th) = dims(size, wide, has_media, mods);
+        let (tw, th) = if size == Size::Hud {
+            if let Some(h) = s.hud.as_ref() {
+                hud_dims(&h.text, h.level, alert_scale(), notch())
+            } else {
+                dims(size, wide, has_media, mods)
+            }
+        } else {
+            dims(size, wide, has_media, mods)
+        };
         // real elapsed time: a late WM_TIMER must not slow the animation down (clamped after a rest)
         // Instant, not the tick count: that one only moves every 16 ms, and frames come closer than that
         let at = std::time::Instant::now();
@@ -246,6 +266,47 @@ pub(crate) unsafe fn volume_changed() {
     if !h.is_null() {
         winrust_common::frames::next(h, TIMER);
     }
+}
+
+/// Maps a semantic mod alert icon tag to a Segoe Fluent/MDL2 glyph and Apple-style accent COLORREF.
+fn mod_alert_style(icon: &str) -> (&'static str, u32) {
+    match icon {
+        "charging" => ("\u{E83E}", rgb(52, 199, 89)),      // Apple green
+        "battery" => ("\u{E83F}", rgb(100, 210, 255)),     // Apple sky blue
+        "battery_low" => ("\u{E851}", rgb(255, 159, 10)),  // Apple orange
+        "battery_crit" => ("\u{EBA0}", rgb(255, 69, 58)),  // Apple red
+        "cpu" => ("\u{E950}", rgb(255, 159, 10)),          // Diagnostics / CPU orange
+        "gpu" => ("\u{E7F4}", rgb(191, 90, 242)),          // Display / GPU purple
+        "net" => ("\u{E896}", rgb(10, 132, 255)),          // Download / Net blue
+        _ => (G_BELL, rgb(100, 210, 255)),
+    }
+}
+
+/// Polls `%LOCALAPPDATA%\WinRust\island-alert.txt` cheaply (mtime-gated) for fresh mod alerts.
+fn poll_mod_alert() -> Option<winrust_common::mods::IslandAlert> {
+    use std::sync::Mutex;
+    use std::time::{SystemTime, UNIX_EPOCH};
+    static STATE: Mutex<(Option<SystemTime>, u64)> = Mutex::new((None, 0));
+
+    let path = winrust_common::mods::island_alert_file()?;
+    let mtime = std::fs::metadata(&path).ok()?.modified().ok()?;
+    let mut st = STATE.lock().ok()?;
+    if st.0 == Some(mtime) {
+        return None;
+    }
+    st.0 = Some(mtime);
+    let raw = std::fs::read_to_string(&path).ok()?;
+    let alert = winrust_common::mods::parse_island_alert(&raw)?;
+    if alert.seq <= st.1 {
+        return None;
+    }
+    st.1 = alert.seq;
+    // Ignore stale alerts (> 12s old) so restarting topbar never replays an old notification
+    let now_ms = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+    if now_ms > 0 && now_ms.saturating_sub(alert.seq) > 12_000 {
+        return None;
+    }
+    Some(alert)
 }
 
 #[cfg(test)]

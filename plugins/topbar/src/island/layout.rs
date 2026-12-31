@@ -9,7 +9,10 @@ impl State {
         self.hud = None;
     }
     pub(super) fn flash(&mut self, glyph: &'static str, text: String, level: i32, ms: u64) {
-        self.hud = Some(Hud { glyph, text, level, until: now() + ms, paused: None, key: false });
+        self.flash_styled(glyph, text, level, ms, None);
+    }
+    pub(super) fn flash_styled(&mut self, glyph: &'static str, text: String, level: i32, ms: u64, accent: Option<u32>) {
+        self.hud = Some(Hud { glyph, text, level, until: now() + ms, paused: None, key: false, accent });
         self.dirty = true;
     }
     /// The answer to a key the user just pressed (the volume, the brightness, a lock key). Unlike what happens by
@@ -71,6 +74,17 @@ pub(crate) unsafe fn preview_size(value: u32) {
 
 pub(super) fn alert_dims(zoom: f32, notched: bool) -> (f32, f32) {
     (HUD.0 * zoom, (HUD.1 + if notched { NOTCH_EXTRA } else { 0.0 }) * zoom)
+}
+/// MacBook-style Dynamic Island HUD dimensions: expands smoothly to fit alert text + optional progress bar.
+pub(super) fn hud_dims(text: &str, level: i32, zoom: f32, notched: bool) -> (f32, f32) {
+    if text.is_empty() {
+        return alert_dims(zoom, notched);
+    }
+    let chars = text.chars().count() as f32;
+    let bar_extra = if level >= 0 { 72.0 } else { 0.0 };
+    let w = (54.0 + chars * 7.2 + bar_extra).clamp(HUD.0, 360.0);
+    let h = 30.0 + if notched { NOTCH_EXTRA } else { 0.0 };
+    (w * zoom, h * zoom)
 }
 pub(super) fn media() -> Option<crate::quick::Media> {
     crate::quick::MEDIA.lock().ok().and_then(|m| m.clone())

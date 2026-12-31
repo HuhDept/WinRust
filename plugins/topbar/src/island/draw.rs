@@ -53,7 +53,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
     let dash = winrust_common::style::caelestia() && lh > (COMPACT.1 + EXPANDED_IDLE.1) / 2.0;
     let zoom = if alert { alert_scale() } else if dash { 1.0 } else { island_scale() };
     let scaled = |px: i32| isc(px, zoom);
-    let hud = ST.with_borrow(|s| s.hud.as_ref().map(|h| (h.glyph, h.text.clone(), h.level)));
+    let hud = ST.with_borrow(|s| s.hud.as_ref().map(|h| (h.glyph, h.text.clone(), h.level, h.accent)));
     let (w, h) = (sc(lw.round() as i32).max(2), sc(lh.round() as i32).max(2));
     let gap = top_y() - crate::barmon::top();
 
@@ -256,18 +256,33 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
         }
         }
     } else if h > scaled(16) {
-        if let Some((glyph, line1, level)) = hud {
+        if let Some((glyph, line1, level, hud_accent)) = hud {
+            let icon_c = hud_accent.unwrap_or(white);
+            let bar_c = hud_accent.unwrap_or(white);
             SelectObject(dc, fonts.glyph);
-            text(dc, glyph, RECT { left: scaled(9), top: top_pad, right: scaled(33), bottom: h }, white, DT_CENTER);
-            if level >= 0 {
+            text(dc, glyph, RECT { left: scaled(9), top: top_pad, right: scaled(33), bottom: h }, icon_c, DT_CENTER);
+            if level >= 0 && line1.is_empty() {
                 let (x0, x1, th) = (scaled(38), w - scaled(48), scaled(4).max(2));
                 let bar = RECT { left: x0, top: mid - th / 2, right: x1, bottom: mid - th / 2 + th };
                 round_fill(dc, bar, wash(0.2), th as f32);
                 if level > 0 {
-                    round_fill(dc, RECT { right: (x0 + (x1 - x0) * level.min(100) / 100).max(x0 + th), ..bar }, white, th as f32);
+                    round_fill(dc, RECT { right: (x0 + (x1 - x0) * level.min(100) / 100).max(x0 + th), ..bar }, bar_c, th as f32);
                 }
                 SelectObject(dc, fonts.small);
                 text(dc, &format!("{level}%"), RECT { left: w - scaled(46), top: top_pad, right: w - scaled(12), bottom: h }, dim, DT_RIGHT);
+            } else if level >= 0 {
+                // MacBook-style animated alert pill: colored icon + crisp text + capsule level bar on the right
+                let bar_w = scaled(54).max(24);
+                let th = scaled(5).max(3);
+                let bx1 = w - scaled(14);
+                let bx0 = (bx1 - bar_w).max(scaled(40));
+                SelectObject(dc, fonts.semi);
+                text(dc, &line1, RECT { left: scaled(36), top: top_pad, right: bx0 - scaled(8), bottom: h }, white, DT_LEFT);
+                let bar = RECT { left: bx0, top: mid - th / 2, right: bx1, bottom: mid - th / 2 + th };
+                round_fill(dc, bar, wash(0.22), th as f32);
+                if level > 0 {
+                    round_fill(dc, RECT { right: (bx0 + (bx1 - bx0) * level.min(100) / 100).max(bx0 + th), ..bar }, bar_c, th as f32);
+                }
             } else {
                 SelectObject(dc, fonts.semi);
                 text(dc, &line1, RECT { left: scaled(38), top: top_pad, right: w - scaled(14), bottom: h }, white, DT_LEFT);

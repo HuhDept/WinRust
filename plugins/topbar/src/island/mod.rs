@@ -134,6 +134,7 @@ struct Hud {
     until: u64,
     paused: Option<u64>,
     key: bool, // the answer to a key the user just pressed: shown over a fullscreen app as well (stays_away)
+    accent: Option<u32>, // optional Win32 COLORREF for the icon & progress bar
 }
 
 /// Who has the screen, as far as the island cares.
