@@ -34,23 +34,42 @@ const MAX_CACHED_FORMATS: usize = 128;
 /// antialiasing; opaque text here should follow that, because ClearType's RGB-stripe
 /// assumption leaves colour fringes on panels with other subpixel layouts (QD-OLED).
 fn windows_cleartype() -> bool {
-    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+    use windows_sys::Win32::System::Registry::{
+        HKEY_CURRENT_USER, REG_DWORD, REG_SZ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW,
+    };
+    // FontSmoothing is a string ("2") on Windows; FontSmoothingType is a DWORD.
     let value = |name: &str| -> Option<u32> {
         let subkey: Vec<u16> = "Control Panel\\Desktop".encode_utf16().chain([0]).collect();
         let name: Vec<u16> = name.encode_utf16().chain([0]).collect();
-        let (mut v, mut n) = (0u32, 4u32);
+        let mut buf = [0u8; 64];
+        let mut n = buf.len() as u32;
+        let mut kind = 0u32;
         let ok = unsafe {
             RegGetValueW(
                 HKEY_CURRENT_USER,
                 subkey.as_ptr(),
                 name.as_ptr(),
-                RRF_RT_REG_DWORD,
-                std::ptr::null_mut(),
-                &mut v as *mut u32 as _,
+                RRF_RT_REG_DWORD | RRF_RT_REG_SZ,
+                &mut kind,
+                buf.as_mut_ptr() as _,
                 &mut n,
             )
         } == 0;
-        ok.then_some(v)
+        if !ok {
+            return None;
+        }
+        if kind == REG_DWORD && n >= 4 {
+            Some(u32::from_le_bytes(buf[..4].try_into().unwrap()))
+        } else if kind == REG_SZ {
+            let words: Vec<u16> = buf[..n as usize]
+                .chunks_exact(2)
+                .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                .take_while(|&c| c != 0)
+                .collect();
+            String::from_utf16(&words).ok()?.trim().parse().ok()
+        } else {
+            None
+        }
     };
     cleartype_from(value("FontSmoothing"), value("FontSmoothingType"))
 }
