@@ -77,6 +77,7 @@ fn strip_intact_detects_lost_edge_and_allows_third_party_appbars() {
 }
 
 #[test]
-fn direct_explorer_appbar_is_enabled_by_default() {
-    assert!(enabled());
+fn shared_appbar_rejects_zero_target_pid() {
+    let buf = [0u8; APPBAR_DATA_V2_SIZE as usize];
+    assert!(unsafe { SharedAppBar::new(&buf, 0) }.is_none());
 }
