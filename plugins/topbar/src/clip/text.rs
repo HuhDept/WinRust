@@ -16,7 +16,6 @@ use windows_sys::Win32::{
 };
 
 /// Posted to the overlay window when `start_overlay` finishes; `wParam` is the generation token.
-#[allow(dead_code)] // wired up by the overlay OCR UI
 pub(crate) const OCR_READY: u32 = WM_APP + 33;
 
 /// Selection-local bounding box for a recognized OCR word (pixels of the cropped bitmap).
@@ -62,6 +61,7 @@ struct Pending {
 
 /// How the last OCR went; `notice` says it above the taskbar.
 enum Done {
+    #[allow(dead_code)] // used by legacy direct-copy start()
     Copied,
     Empty,
     Unavailable,
@@ -101,7 +101,6 @@ fn clear_pending(token: u64) {
 }
 
 /// Cancels any in-flight overlay OCR run and drops a buffered result so closing the overlay discards stale output.
-#[allow(dead_code)]
 pub(crate) fn cancel_overlay() {
     GEN.fetch_add(1, Ordering::Relaxed);
     if let Ok(mut slot) = PENDING.lock() {
@@ -110,7 +109,6 @@ pub(crate) fn cancel_overlay() {
 }
 
 /// Takes the buffered overlay OCR result if it matches `token` and has not been superseded.
-#[allow(dead_code)]
 pub(crate) fn take_overlay(token: u64) -> Option<OcrOutcome> {
     let mut slot = PENDING.lock().ok()?;
     if GEN.load(Ordering::Relaxed) != token {
@@ -122,7 +120,6 @@ pub(crate) fn take_overlay(token: u64) -> Option<OcrOutcome> {
 
 /// Starts OCR on `bgra` (top-down rows of `w × h` 32-bit pixels from `GetDIBits`) for the live overlay.
 /// Returns a generation token posted back in `OCR_READY`'s `wParam`; call `cancel_overlay()` when closing.
-#[allow(dead_code)]
 pub(crate) fn start_overlay(overlay: HWND, w: i32, h: i32, bgra: Vec<u8>) -> u64 {
     let token = GEN.fetch_add(1, Ordering::Relaxed) + 1;
     let overlay_raw = overlay as isize;
@@ -144,6 +141,7 @@ pub(crate) fn start_overlay(overlay: HWND, w: i32, h: i32, bgra: Vec<u8>) -> u64
 
 /// Starts OCR on `bgra` (top-down rows of `w × h` 32-bit pixels from `GetDIBits`). On its own thread: the text goes to
 /// the clipboard and `bar` is told (`SNIP` 5) how it went.
+#[allow(dead_code)] // kept until OCR action bar copy replaces direct copy
 pub(crate) fn start(bar: HWND, w: i32, h: i32, bgra: Vec<u8>) {
     let bar_raw = bar as isize; // an HWND is a raw pointer: it crosses the thread as a number
     crate::shared::spawn(move || {
@@ -159,6 +157,20 @@ pub(crate) fn start(bar: HWND, w: i32, h: i32, bgra: Vec<u8>) {
     });
 }
 
+/// Reports an overlay OCR status (empty, unavailable, or failed) through the bar's `SNIP` 5 notice.
+pub(crate) fn report(bar: HWND, outcome: OcrOutcome) {
+    let done = match outcome {
+        OcrOutcome::Empty => Done::Empty,
+        OcrOutcome::Unavailable => Done::Unavailable,
+        OcrOutcome::Failed(e) => Done::Failed(e),
+        OcrOutcome::Lines(_) => return,
+    };
+    if let Ok(mut d) = DONE.lock() {
+        *d = Some(done);
+    }
+    let _ = unsafe { PostMessageW(bar, crate::SNIP, 5, 0) };
+}
+
 /// The OCR thread is done: the bar says above the taskbar how it went (the text is already on the clipboard).
 pub(crate) unsafe fn notice(bar: HWND) {
     let Some(done) = DONE.lock().ok().and_then(|mut d| d.take()) else { return };
@@ -172,6 +184,7 @@ pub(crate) unsafe fn notice(bar: HWND) {
     crate::shot::say(bar, msg);
 }
 
+#[allow(dead_code)]
 unsafe fn run(bar: HWND, w: i32, h: i32, bgra: &[u8]) -> Done {
     match recognize(w, h, bgra) {
         OcrOutcome::Lines(lines) => match lines_text(&lines) {
