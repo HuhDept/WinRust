@@ -117,9 +117,13 @@ pub(crate) fn user_folder(id: &windows::core::GUID, name: &str) -> PathBuf {
     moved.map_or_else(|| PathBuf::from(std::env::var_os("USERPROFILE").unwrap_or_default()).join(name), PathBuf::from)
 }
 
-/// The folder screenshots go to.
-pub(crate) fn folder(c: &shotcfg::Cfg) -> PathBuf {
-    if c.folder.is_empty() { user_folder(&FOLDERID_Pictures, "Pictures").join("Screenshots") } else { PathBuf::from(&c.folder) }
+/// The folder screenshots go to at `t`; date placeholders in `folder` are expanded.
+pub(crate) fn folder(c: &shotcfg::Cfg, t: [u16; 6]) -> PathBuf {
+    if c.folder.is_empty() {
+        user_folder(&FOLDERID_Pictures, "Pictures").join("Screenshots")
+    } else {
+        PathBuf::from(shotcfg::folder(&c.folder, t))
+    }
 }
 
 /// File extension for `Opt::ShotFormat` (0 = png, 1 = jpg, 2 = webp).
@@ -158,9 +162,10 @@ pub(crate) unsafe fn save_file(bmp: HBITMAP, app: &str) -> Option<String> {
     GetLocalTime(&mut t);
     let c = cfg();
     let ext = configured_ext();
-    let dir = folder(&c);
+    let date = [t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond];
+    let dir = folder(&c, date);
     let _ = winrust_common::user_fs::create_dir_all(&dir);
-    let stem = shotcfg::file_name(&c.name, [t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond], app);
+    let stem = shotcfg::file_name(&c.name, date, app);
     let path = unique_path(&dir, &stem, ext);
     if encode(bmp, &path, ext) {
         winrust_common::files::add_to_recent(&path);
@@ -202,9 +207,10 @@ pub(crate) unsafe fn save_bitmap_as(bmp: HBITMAP, app: &str) -> Option<String> {
     GetLocalTime(&mut t);
     let c = cfg();
     let ext = configured_ext();
-    let dir = folder(&c);
+    let date = [t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond];
+    let dir = folder(&c, date);
     let _ = winrust_common::user_fs::create_dir_all(&dir);
-    let stem = shotcfg::file_name(&c.name, [t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond], app);
+    let stem = shotcfg::file_name(&c.name, date, app);
     let default = unique_path(&dir, &stem, ext);
     let default = default.file_name().unwrap_or_default().to_string_lossy().into_owned();
     let (filter, _, _) = save_dialog_spec(opt(Opt::ShotFormat));
