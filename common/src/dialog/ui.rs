@@ -8,7 +8,7 @@ use super::paint::{
 use crate::{
     chrome::lite::{ChromeLiteAttrs, DWMWCP_DONOTROUND, DWMWCP_ROUND, apply_chrome_lite, apply_chrome_lite_attrs},
     materials::backdrop_os::{apply_os_backdrop, select_os_backdrop},
-    style::{color::ColorRef, effective_tier, mix, resolved, system_theme_context},
+    style::{color::ColorRef, effective_tier, mix, resolved, system_theme_context, user_overrides},
 };
 use std::{mem::zeroed, ptr::{null, null_mut}};
 use windows_sys::Win32::{
@@ -110,7 +110,8 @@ unsafe extern "system" fn dlg_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
             } else {
                 apply_chrome_lite(h as isize, &r);
             }
-            let tier = effective_tier(&system_theme_context(), r.material_tier, false, false);
+            let allow_hc_override = user_overrides().a11y_media.as_ref().and_then(|a| a.hc_override_system).unwrap_or(false);
+            let tier = effective_tier(&system_theme_context(), r.material_tier, false, allow_hc_override);
             if should_apply_os_backdrop(st.colors, tier, !lo.buttons.is_empty()) {
                 let act = select_os_backdrop(crate::windows_build(), st.colors.backdrop_request, tier, false, false, ColorRef::from_raw(st.colors.bg));
                 let _ = apply_os_backdrop(h as isize, act);
