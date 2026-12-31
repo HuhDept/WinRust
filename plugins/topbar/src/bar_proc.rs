@@ -60,6 +60,13 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         match wp {
             0x8006 => {
                 FLASH.with_borrow_mut(|f| if !f.contains(&w) { f.push(w) }); // HSHELL_FLASH
+                message_icon::refresh(w);
+            }
+            6 if FLASH.with_borrow(|f| f.contains(&w)) => {
+                // HSHELL_REDRAW: the window icon can change after the first flash.
+                message_icon::refresh(w);
+                redraw_attention(hwnd);
+                return 0;
             }
             4 | 0x8004 => {
                 // HSHELL_WINDOWACTIVATED / RUDEAPPACTIVATED: clear the flash of this window AND of hidden windows
@@ -70,6 +77,7 @@ pub(super) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             2 => FLASH.with_borrow_mut(|f| f.retain(|&x| x != w)), // destroyed
             _ => return 0,
         }
+        message_icon::prune();
         sync_attention(hwnd);
         // A flash reveals an auto-hidden bar at once, not on the 250 ms poll: the popup that asked for
         // attention can take the foreground and clear its flash before the poll ever sees it (#4962).

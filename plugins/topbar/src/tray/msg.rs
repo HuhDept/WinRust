@@ -171,6 +171,7 @@ pub(super) unsafe fn tray_msg(d: &[u8]) -> (bool, bool) {
                         tray_icon::IconFrame::Keep => {}
                     }
                 }
+                if flags & 2 != 0 { crate::message_icon::tray_frame(x, op == 0); }
                 if op == 0 || flags & (4 | 0x80) != 0 {
                     x.standard_tip = flags & 0x80 != 0; // NIF_SHOWTIP survives icon-only updates
                 }
