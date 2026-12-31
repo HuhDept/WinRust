@@ -96,13 +96,18 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
             second::invalidate();
             relook(false);
         }).hint(t!("Меняются только одноцветные значки", "Only single-colour icons are adjusted", ar: "تُضبط الأيقونات أحادية اللون فقط", ja: "単色のアイコンのみ調整します", pt: "Somente ícones de uma cor são ajustados", zh: "仅调整单色图标", es: "Solo se ajustan los iconos de un solo color", tw: "僅調整單色圖示", uk: "Змінюються лише одноколірні значки", fr: "Seules les icônes d’une seule couleur sont ajustées", de: "Nur einfarbige Symbole werden angepasst", tr: "Yalnızca tek renkli simgeler ayarlanır", pl: "Dostosowywane są tylko ikony jednokolorowe")),
+        toggle(t!("Кнопки приложений Windows 10", "Windows 10 app buttons", ar: "أزرار تطبيقات Windows 10", ja: "Windows 10 風アプリボタン", pt: "Botões de aplicativos do Windows 10", zh: "Windows 10 风格应用按钮", es: "Botones de aplicaciones de Windows 10", de: "App-Schaltflächen im Stil von Windows 10", fr: "Boutons d’applications Windows 10", tr: "Windows 10 uygulama düğmeleri", tw: "Windows 10 風格應用程式按鈕", ko: "Windows 10 스타일 앱 단추", uk: "Кнопки програм Windows 10", pl: "Przyciski aplikacji Windows 10"), crate::opt(Opt::Win10Buttons) != 0, || {
+            flip(Opt::Win10Buttons);
+            second::invalidate();
+            relook(false);
+        }),
         choice(t!("Уведомления приложений", "App attention", ar: "تنبيه التطبيق", ja: "アプリの通知表示", pt: "Alertas de aplicativos", zh: "消息提醒", es: "Avisos de aplicaciones", tw: "訊息提醒", uk: "Сповіщення програм", fr: "Alertes des applications", de: "Hinweise der Apps", tr: "Uygulama uyarıları", pl: "Aplikacje wymagające uwagi"), &[
             (0, t!("Постоянная подсветка", "Steady", ar: "ثابت", ja: "点灯", pt: "Destaque fixo", zh: "持续亮起", es: "Fijo", tw: "持續亮起", uk: "Постійне підсвічування", fr: "Fixe", de: "Dauerhaft", tr: "Sabit", pl: "Stałe").to_string()),
             (1, t!("Мигание", "Blink", ar: "الوميض", ja: "点滅", pt: "Piscar", zh: "闪烁提醒", es: "Parpadeo", tw: "閃爍提醒", uk: "Блимання", fr: "Clignotant", de: "Blinkend", tr: "Yanıp sönen", pl: "Miganie").to_string()),
             (2, t!("Выкл.", "Off", ar: "إيقاف", ja: "オフ", pt: "Desativado", zh: "完全关闭", es: "Desactivado", tw: "完全關閉", uk: "Вимк.", fr: "Désactivé", de: "Aus", tr: "Kapalı", pl: "Wył.").to_string()),
         ], crate::opt(Opt::Attention), |v| crate::set_opt(Opt::Attention, v)),
         choice(t!("Метка запущенной программы", "Running app mark", ar: "علامة التطبيق قيد التشغيل", ja: "実行中のアプリの印", pt: "Marca de app em execução", zh: "运行中应用的标记", es: "Marca de aplicación en ejecución", tw: "執行中應用程式的標記", uk: "Позначка запущеної програми", fr: "Repère des applications ouvertes", de: "Markierung geöffneter Apps", tr: "Açık uygulama işareti", pl: "Znacznik uruchomionej aplikacji"), &[
-            (0, t!("Полоска", "Pill", ar: "كبسولة", ja: "ピル", pt: "Pílula", zh: "短条", es: "Cápsula", tw: "短條", uk: "Смужка", fr: "Pastille", de: "Streifen", tr: "Hap", pl: "Pigułka").to_string()),
+            (0, if crate::paint::win10::enabled() { "Windows 10".to_string() } else { t!("Полоска", "Pill", ar: "كبسولة", ja: "ピル", pt: "Pílula", zh: "短条", es: "Cápsula", tw: "短條", uk: "Смужка", fr: "Pastille", de: "Streifen", tr: "Hap", pl: "Pigułka").to_string() }),
             (1, t!("Точка", "Dot", ar: "نقطة", ja: "ドット", pt: "Ponto", zh: "圆点", es: "Punto", tw: "圓點", uk: "Крапка", fr: "Point", de: "Punkt", tr: "Nokta", pl: "Kropka").to_string()),
             (2, t!("Широкая", "Wide", ar: "واسع", ja: "ワイド", pt: "Larga", zh: "长条", es: "Amplio", tw: "寬條", uk: "Широка", fr: "Large", de: "Breit", tr: "Geniş", pl: "Szeroki").to_string()),
             (3, t!("Нет", "None", ar: "لا شيء", ja: "なし", pt: "Nenhuma", zh: "无", es: "No hay", tw: "無", uk: "Немає", fr: "Aucun", de: "Keine", tr: "Yok", pl: "Brak").to_string()),

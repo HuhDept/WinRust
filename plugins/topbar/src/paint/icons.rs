@@ -187,7 +187,7 @@ pub(crate) unsafe fn task_icon(dc: HDC, icon: HICON, x: i32, y: i32, size: i32, 
         DrawIconEx(dc, x + size - d, y + size - d, badge, d, d, 0, null_mut(), DI_NORMAL);
     } else if let Some(n) = discord_for(wins) {
         count_badge(dc, x, y, size, &discord::label(n));
-    } else if attention {
+    } else if attention && !super::win10::enabled() {
         attention_dot(dc, x, y, size);
     }
     progress::paint(dc, x, y, size, wins, false); // over the overlay icon, whose lower corner it shares
@@ -239,7 +239,7 @@ pub(crate) fn set_mark_color(exe: &str, c: Option<u32>) {
 /// length along the bar. Returns false when nothing was drawn or the mark is not the pill (no second pill next to it).
 pub(crate) unsafe fn app_mark(dc: HDC, mut r: RECT, along: i32, wins: &[HWND], col: u32, active: bool, vertical: bool) -> bool {
     let style = opt(Opt::IndicatorStyle);
-    if style >= 3 || wins.is_empty() {
+    if style >= 3 || wins.is_empty() || (style == 0 && super::win10::enabled()) {
         return false;
     }
     let col = mark_color(wins).map_or(col, |c| if active { c } else { mix(pal().bg, c, 0.65) });

@@ -24,6 +24,7 @@ mod strip;
 mod surface;
 mod vertical;
 mod win7;
+pub(crate) mod win10;
 #[cfg(test)]
 mod paint_tests;
 
