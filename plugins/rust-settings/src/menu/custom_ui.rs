@@ -2,8 +2,9 @@
 //! sharing `winrust_common::contextmenu` directly with `rust-explorer` (zero duplicated catalog or parser code).
 
 use crate::*;
-use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use winrust_common::{contextmenu as cm, style as st, tr};
+
+const HIDDEN_ID_BASE: u8 = 10;
 
 pub(crate) fn rows() -> Vec<Row> {
     let entries = cm::load();
@@ -32,7 +33,7 @@ pub(crate) fn rows() -> Vec<Row> {
         v.push(Row::Header(tr!("rust_settings.hidden_items").into()));
         let show = tr!("rust_settings.show");
         for (ci, item) in hidden {
-            v.push(Row::Item(item.label().into(), show.into(), Cmd::CtxMenuAction(10 + ci as u8)));
+            v.push(Row::Item(item.label().into(), show.into(), Cmd::CtxMenuAction(HIDDEN_ID_BASE + ci as u8)));
         }
     }
     v.push(Row::Item(tr!("rust_settings.ctx_reset_defaults").into(), String::new(), Cmd::CtxMenuAction(2)));
@@ -67,10 +68,7 @@ pub(crate) fn click_row(x: i32, right: i32, dpi: i32, entry_idx: usize, is_first
         2 => cm::toggle_sep(&mut entries, entry_idx),
         _ => cm::remove(&mut entries, entry_idx),
     };
-    if changed {
-        let _ = cm::save(&entries);
-    }
-    changed
+    changed && cm::save(&entries).is_ok()
 }
 
 pub(crate) unsafe fn paint_row(
@@ -86,6 +84,7 @@ pub(crate) unsafe fn paint_row(
 ) {
     let p = |v: i32| v * dpi / 96;
     let rd = |v: i32| if t.square { 0 } else { p(v) };
+    let b = p(1).max(1);
     let inner = RECT { left: r.left + p(18), right: r.right - p(18), ..r };
     let first_chip = chip_rect(0, inner.right, r, dpi);
     let pill_bg = if t.light { mix(t.card, t.fg, 0.08) } else { mix(t.card, t.fg, 0.13) };
@@ -105,7 +104,7 @@ pub(crate) unsafe fn paint_row(
                 glass::fill_rounded_on(g, cr, bd, if off { 0.22 } else if active { 0.9 } else { 0.55 }, rd(12));
                 glass::fill_rounded_on(
                     g,
-                    RECT { left: cr.left + 1, top: cr.top + 1, right: cr.right - 1, bottom: cr.bottom - 1 },
+                    RECT { left: cr.left + b, top: cr.top + b, right: cr.right - b, bottom: cr.bottom - b },
                     bg,
                     if off { 0.45 } else { 0.96 },
                     rd(10),
@@ -144,21 +143,21 @@ pub(crate) fn run_action(hwnd: HWND, id: u8) -> Option<String> {
         1 => {
             let Some(path) = cm::config_path() else { return None };
             if !path.exists() {
-                let _ = cm::save(&cm::load());
+                if let Err(e) = cm::save(&cm::load()) { return Some(e.to_string()); }
             }
-            let (open_w, path_w) = (wide("open"), wide(&path.to_string_lossy()));
-            unsafe { ShellExecuteW(hwnd, open_w.as_ptr(), path_w.as_ptr(), null(), null(), SW_SHOWNORMAL) };
+            let notepad = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_default()).join(r"System32\notepad.exe");
+            let _ = winrust_common::launch::executable_args(&notepad, &[&path.to_string_lossy()]);
             None
         }
         2 => match cm::reset() {
             Ok(()) => Some(tr!("rust_settings.ctx_reset_done").into()),
             Err(e) => Some(e.to_string()),
         },
-        10..=60 => {
-            let Some(&item) = cm::CATALOG.get((id - 10) as usize) else { return None };
+        id if id >= HIDDEN_ID_BASE => {
+            let Some(&item) = cm::CATALOG.get((id - HIDDEN_ID_BASE) as usize) else { return None };
             let mut entries = cm::load();
             if cm::restore(&mut entries, item) {
-                let _ = cm::save(&entries);
+                if let Err(e) = cm::save(&entries) { return Some(e.to_string()); }
             }
             None
         }

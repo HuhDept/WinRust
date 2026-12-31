@@ -17,20 +17,49 @@ pub(crate) fn is_custom_id(id: u32) -> bool {
     (MENU_CUSTOM_CTX_BASE..=MENU_CUSTOM_CTX_MAX).contains(&id)
 }
 
+/// Resolves bare executable names against System32, Windows, and PATH so `current_dir(work_dir)`
+/// cannot hijack execution with a same-named binary inside an untrusted folder (such as Downloads).
+fn resolve_exe(exe: &str) -> PathBuf {
+    if exe.contains('\\') || exe.contains('/') || exe.contains(':') {
+        return PathBuf::from(exe);
+    }
+    let mut dirs = Vec::new();
+    if let Some(root) = std::env::var_os("SystemRoot") {
+        let root = PathBuf::from(root);
+        dirs.push(root.join("System32"));
+        dirs.push(root);
+    }
+    if let Some(path) = std::env::var_os("PATH") {
+        dirs.extend(std::env::split_paths(&path).filter(|d| !d.as_os_str().is_empty() && d != Path::new(".")));
+    }
+    let has_ext = Path::new(exe).extension().is_some();
+    for dir in dirs {
+        let cand = dir.join(exe);
+        if cand.is_file() { return cand; }
+        if !has_ext {
+            let cand_exe = dir.join(format!("{exe}.exe"));
+            if cand_exe.is_file() { return cand_exe; }
+        }
+    }
+    PathBuf::from(exe)
+}
+
 /// Runs a user-defined context menu entry against the selected paths without shell interpolation.
 pub(crate) fn execute(h: HWND, id: u32, choices: &[CustomChoice], paths: &[PathBuf], fallback_dir: &Path) {
     let Some(choice) = choices.iter().find(|c| c.id == id) else { return };
     let per_item = choice.item.args.trim().is_empty()
         || choice.item.args.contains("{path}")
-        || choice.item.args.contains("{name}");
+        || choice.item.args.contains("{name}")
+        || (choice.item.args.contains("{dir}") && paths.iter().any(|p| p.is_dir()));
     let targets: &[PathBuf] = if per_item { &paths[..paths.len().min(MOST)] } else { &paths[..paths.len().min(1)] };
+    let exe = resolve_exe(&choice.item.exe);
     for p in targets {
         let work_dir = if p.is_dir() { p.as_path() } else { p.parent().unwrap_or(fallback_dir) };
         let path_s = p.to_string_lossy();
         let dir_s = work_dir.to_string_lossy();
         let name_s = p.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
         let args = cm::expand_args(&choice.item.args, &path_s, &dir_s, &name_s);
-        let mut cmd = Command::new(&choice.item.exe);
+        let mut cmd = Command::new(&exe);
         cmd.args(&args).current_dir(work_dir);
         if let Err(e) = cmd.spawn() {
             warn(h, &e.to_string());
@@ -102,7 +131,8 @@ pub(super) fn run_quick_menu(
     let mut goto_entries = Vec::new();
     let mut custom_choices = Vec::new();
     let mut next_custom_id = MENU_CUSTOM_CTX_BASE;
-    let mut _spots = None;
+    let mut spots = Vec::new();
+    let mut pending_sep = false;
 
     unsafe {
         let m = CreatePopupMenu();
@@ -111,15 +141,15 @@ pub(super) fn run_quick_menu(
             if let Some(&(_, label)) = extra.iter().find(|e| e.0 == id) { add(id, glyph, label); }
         };
         for (idx, sep_above) in &visible {
-            if *sep_above { menu::sep(m); }
+            if *sep_above { pending_sep = true; }
+            if matches!(entries[*idx], cm::Entry::Custom(_)) && next_custom_id > MENU_CUSTOM_CTX_MAX { continue; }
+            if pending_sep { menu::sep(m); pending_sep = false; }
             match &entries[*idx] {
                 cm::Entry::Sep => {}
                 cm::Entry::Custom(c) => {
-                    if next_custom_id <= MENU_CUSTOM_CTX_MAX {
-                        add(next_custom_id, "\u{E737}", &c.label);
-                        custom_choices.push(CustomChoice { id: next_custom_id, item: c.clone() });
-                        next_custom_id += 1;
-                    }
+                    add(next_custom_id, "\u{E737}", &c.label);
+                    custom_choices.push(CustomChoice { id: next_custom_id, item: c.clone() });
+                    next_custom_id += 1;
                 }
                 cm::Entry::Builtin(item) => match item {
                     cm::Item::Open => add(MENU_OPEN, "\u{E8E5}", open_label()),
@@ -154,7 +184,7 @@ pub(super) fn run_quick_menu(
                     cm::Item::Code => reuse(MENU_CODE, "\u{E943}"),
                     cm::Item::Pin => reuse(MENU_PIN, "\u{E718}"),
                     cm::Item::StartPin => reuse(MENU_START_PIN, "\u{E718}"),
-                    cm::Item::Label => _spots = Some(labels::append(m, &paths[0])),
+                    cm::Item::Label => spots.push(labels::append(m, &paths[0])),
                     cm::Item::CalcSize => reuse(MENU_CALC_SIZE, "\u{E9D9}"),
                     cm::Item::Checksum => reuse(MENU_CHECKSUM, "\u{E928}"),
                     cm::Item::Properties => add(MENU_PROPERTIES, "\u{E946}", properties_label()),
@@ -162,6 +192,8 @@ pub(super) fn run_quick_menu(
             }
         }
         add(MENU_MORE, "\u{E712}", more_label());
-        (menu::track_at(h, m, at) as u32, share_entries, goto_entries, custom_choices)
+        let picked = menu::track_at(h, m, at) as u32;
+        drop(spots);
+        (picked, share_entries, goto_entries, custom_choices)
     }
 }

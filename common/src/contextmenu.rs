@@ -1,6 +1,7 @@
 //! Shared Explorer quick context menu order and custom actions (`%APPDATA%\WinRust\context-menu.txt`).
 //! Used by both `rust-explorer` (rendering/running the right-click menu) and `rust-settings` (customizing it).
 
+use crate::{tr, user_fs};
 use std::{collections::HashSet, path::PathBuf};
 
 /// Every built-in action in rust-explorer's quick right-click menu.
@@ -118,21 +119,26 @@ pub fn parse_custom_line(spec: &str) -> Option<CustomItem> {
     Some(CustomItem { label, exe, args, scope })
 }
 
-/// Parses `%APPDATA%\WinRust\context-menu.txt`. Empty text falls back to `default_order()`.
-/// Unmentioned built-ins are appended unless explicitly hidden with `-key`.
+/// Parses `%APPDATA%\WinRust\context-menu.txt`. Empty or unrecognized-only text falls back to `default_order()`.
+/// Unmentioned built-ins are appended unless explicitly hidden with `-key` (last line wins on conflicts).
 pub fn parse(text: &str) -> Vec<Entry> {
     let (mut out, mut seen, mut hidden, mut any) = (Vec::new(), HashSet::new(), HashSet::new(), false);
     for raw in text.lines() {
         let line = raw.trim();
         if line.is_empty() || line.starts_with('#') { continue; }
-        any = true;
         if line == "---" {
             out.push(Entry::Sep);
         } else if let Some(rest) = line.strip_prefix('-') {
-            if let Some(item) = Item::from_key(rest.trim()) { hidden.insert(item); }
+            if let Some(item) = Item::from_key(rest.trim()) {
+                any = true;
+                if seen.remove(&item) { out.retain(|e| !matches!(e, Entry::Builtin(x) if *x == item)); }
+                hidden.insert(item);
+            }
         } else if let Some(rest) = line.strip_prefix("custom").and_then(|s| s.trim_start().strip_prefix('=')) {
-            if let Some(custom) = parse_custom_line(rest) { out.push(Entry::Custom(custom)); }
+            if let Some(custom) = parse_custom_line(rest) { any = true; out.push(Entry::Custom(custom)); }
         } else if let Some(item) = Item::from_key(line) {
+            any = true;
+            hidden.remove(&item);
             if seen.insert(item) { out.push(Entry::Builtin(item)); }
         }
     }
@@ -251,20 +257,32 @@ pub fn add_custom(entries: &mut Vec<Entry>, item: CustomItem) -> bool {
     true
 }
 
-/// Splits `args` honoring double quotes and expands `{path}`, `{dir}`, and `{name}` per argument.
+fn replace_placeholders(token: &str, path: &str, dir: &str, name: &str) -> String {
+    let (mut out, mut rest) = (String::with_capacity(token.len()), token);
+    while let Some(i) = rest.find('{') {
+        out.push_str(&rest[..i]);
+        rest = &rest[i..];
+        if let Some(a) = rest.strip_prefix("{path}") { out.push_str(path); rest = a; }
+        else if let Some(a) = rest.strip_prefix("{dir}") { out.push_str(dir); rest = a; }
+        else if let Some(a) = rest.strip_prefix("{name}") { out.push_str(name); rest = a; }
+        else { out.push('{'); rest = &rest[1..]; }
+    }
+    out.push_str(rest); out
+}
+
+/// Splits `args` honoring double quotes and expands `{path}`, `{dir}`, and `{name}` in one pass per argument.
 /// When `args` is empty, passes `[path]` directly.
 pub fn expand_args(args: &str, path: &str, dir: &str, name: &str) -> Vec<String> {
     if args.trim().is_empty() { return vec![path.to_string()]; }
     let (mut out, mut cur, mut in_quotes, mut had) = (Vec::new(), String::new(), false, false);
-    let rep = |s: &str| s.replace("{path}", path).replace("{dir}", dir).replace("{name}", name);
     for ch in args.chars() {
         match ch {
             '"' => { in_quotes = !in_quotes; had = true; }
-            c if c.is_whitespace() && !in_quotes => if had { out.push(rep(&cur)); cur.clear(); had = false; },
+            c if c.is_whitespace() && !in_quotes => if had { out.push(replace_placeholders(&cur, path, dir, name)); cur.clear(); had = false; },
             c => { cur.push(c); had = true; }
         }
     }
-    if had { out.push(rep(&cur)); }
+    if had { out.push(replace_placeholders(&cur, path, dir, name)); }
     out
 }
 
@@ -276,17 +294,17 @@ pub fn config_path() -> Option<PathBuf> {
 /// Loads the user's context-menu configuration (or defaults when absent).
 pub fn load() -> Vec<Entry> { parse(&config_path().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default()) }
 
-/// Writes the context-menu configuration to `%APPDATA%\WinRust\context-menu.txt`.
+/// Atomically writes the context-menu configuration to `%APPDATA%\WinRust\context-menu.txt` with user rights.
 pub fn save(entries: &[Entry]) -> std::io::Result<()> {
     let Some(path) = config_path() else { return Err(std::io::Error::new(std::io::ErrorKind::NotFound, "APPDATA is not set")); };
-    if let Some(parent) = path.parent() { std::fs::create_dir_all(parent)?; }
-    std::fs::write(path, serialize(entries))
+    if let Some(parent) = path.parent() { user_fs::create_dir_all(parent)?; }
+    user_fs::write_atomic(path, serialize(entries))
 }
 
-/// Restores default context-menu configuration by removing `%APPDATA%\WinRust\context-menu.txt`.
+/// Restores default context-menu configuration by removing `%APPDATA%\WinRust\context-menu.txt` with user rights.
 pub fn reset() -> std::io::Result<()> {
     let Some(path) = config_path() else { return Ok(()) };
-    match std::fs::remove_file(path) { Ok(()) => Ok(()), Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()), Err(e) => Err(e) }
+    match user_fs::remove_file(path) { Ok(()) => Ok(()), Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()), Err(e) => Err(e) }
 }
 
 #[cfg(test)]
@@ -294,9 +312,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn empty_or_comments_uses_default_order() {
+    fn empty_or_invalid_only_uses_default_order() {
         assert_eq!(parse(""), default_order());
         assert_eq!(parse("# comment\n\n"), default_order());
+        assert_eq!(parse("not_a_key\n---\ncustom = broken\n"), default_order());
     }
 
     #[test]
@@ -317,11 +336,13 @@ mod tests {
     }
 
     #[test]
-    fn unmentioned_builtins_append_unless_hidden() {
-        let entries = parse("copy\n-delete\n");
-        assert!(entries.iter().any(|e| matches!(e, Entry::Builtin(Item::Copy))));
+    fn unmentioned_builtins_append_and_last_line_wins_on_conflict() {
+        let entries = parse("copy\n-delete\n-copy\n");
+        assert!(!entries.iter().any(|e| matches!(e, Entry::Builtin(Item::Copy))));
         assert!(entries.iter().any(|e| matches!(e, Entry::Builtin(Item::Rename))));
         assert!(!entries.iter().any(|e| matches!(e, Entry::Builtin(Item::Delete))));
+        let re_enabled = parse("-copy\ncopy\n");
+        assert!(re_enabled.iter().any(|e| matches!(e, Entry::Builtin(Item::Copy))));
     }
 
     #[test]
@@ -356,11 +377,15 @@ mod tests {
     }
 
     #[test]
-    fn expand_args_handles_quotes_spaces_and_defaults() {
+    fn expand_args_handles_quotes_spaces_and_single_pass_placeholders() {
         assert_eq!(expand_args("", r"C:\My Docs\a.txt", r"C:\My Docs", "a.txt"), vec![r"C:\My Docs\a.txt"]);
         assert_eq!(
             expand_args(r#"--open "{path}" --dir {dir} --name "{name}""#, r"C:\My Docs\a.txt", r"C:\My Docs", "a.txt"),
             vec!["--open", r"C:\My Docs\a.txt", "--dir", r"C:\My Docs", "--name", "a.txt"]
+        );
+        assert_eq!(
+            expand_args("{path}", r"C:\{dir}\{name}.txt", r"C:\other", "other.txt"),
+            vec![r"C:\{dir}\{name}.txt"]
         );
     }
 
