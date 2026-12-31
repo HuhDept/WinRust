@@ -106,6 +106,10 @@ pub(super) unsafe fn launch(i: usize) -> bool {
 pub(super) unsafe fn run_act(a: Act, rect: RECT, x: i32) {
 
     match a {
+        Act::EditTiles => tile_editor::set_edit(!tile_editor::editing()),
+        Act::RemoveTile(id) => tile_editor::hide(FH.get(), id),
+        Act::Tile(_) if tile_editor::editing() => {}
+        Act::AddTiles => tile_editor::show(FH.get(), POINT { x: rect.left, y: rect.top }, None),
         Act::NightMore => toggle_on(Kind::Night, second_bar()),
         Act::NightBack => toggle_on(Kind::Quick, second_bar()),
         Act::NightSlide => {

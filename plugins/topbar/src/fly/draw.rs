@@ -127,6 +127,9 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
     } else {
         paint_panel(hw, k, &mut canvas, cr, glass);
     }
+    if k == Kind::Quick && tile_editor::editing() {
+        tile_editor::overlay(dc, bits, cr);
+    }
     panel_keys::ring(dc, k);
     if glass {
         crate::liquid::present(hw, dc, bits, cr.right, cr.bottom);
@@ -218,7 +221,7 @@ pub(super) unsafe fn menu_heads(dc: HDC, f_small: HFONT, line: u32) {
 
 /// What the tiles show now: the Wi-Fi signal (-1: not connected), which are switched on, and of each its icon,
 /// name and state line.
-unsafe fn tile_faces() -> (i32, [bool; TILES as usize], [(&'static str, String, String); TILES as usize]) {
+pub(super) unsafe fn tile_faces() -> (i32, [bool; TILES as usize], [(&'static str, String, String); TILES as usize]) {
     let (q, won) = (WIFI.get(), wifi_on());
     let ssid = NETS.with_borrow(|n| n.iter().find(|n| n.connected).map(|n| n.ssid.clone()));
     let wsub = match (q >= 0, ssid) {

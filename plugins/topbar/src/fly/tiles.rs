@@ -57,11 +57,11 @@ pub(super) fn visible_order(order: [u8; TILES as usize], caps: TileCaps) -> Vec<
 }
 
 pub(super) fn visible_tiles() -> Vec<u8> {
-    visible_order(order(), tile_caps())
+    tile_editor::shown(order(), tile_caps())
 }
 
 pub(super) fn tile_rows_for(visible_count: usize) -> i32 {
-    visible_count.div_ceil(3).max(1) as i32
+    visible_count.div_ceil(3) as i32
 }
 
 /// Three quarters of a ring, starting at `angle` degrees, in the middle of `b`.
@@ -109,12 +109,33 @@ pub(super) fn out_row(w: i32, y: i32) -> RECT {
 
 /// Rows of round buttons on the glass panel.
 pub(super) fn round_rows(visible_count: usize) -> i32 {
-    visible_count.saturating_sub(4).div_ceil(5).max(1) as i32
+    visible_count.saturating_sub(4).div_ceil(5) as i32
 }
 
 /// The first slider's row.
 pub(super) fn sl_top() -> i32 {
-    if crate::mac() { Q_ROUND_Y + Q_ROUND.1 * round_rows(visible_tiles().len()) + 6 } else { 16 + TILE_DY * tile_rows_for(visible_tiles().len()) + 4 }
+    slider_top_for(visible_tiles().len(), crate::mac())
+}
+
+fn slider_top_for(n: usize, glass: bool) -> i32 {
+    if glass {
+        QM + n.min(4).div_ceil(2) as i32 * (Q_WIDE.1 + 8) + 2 + Q_ROUND.1 * round_rows(n) + 6
+    } else {
+        16 + TILE_DY * tile_rows_for(n) + 4
+    }
+}
+
+#[test]
+fn compact_panel_reclaims_whole_rows() {
+    assert_eq!(slider_top_for(0, false), 20);
+    assert_eq!(slider_top_for(1, false), slider_top_for(3, false));
+    for n in [1, 4, 7, 10, 13] {
+        assert_eq!(slider_top_for(n, false) - slider_top_for(n - 1, false), TILE_DY);
+    }
+    assert_eq!(slider_top_for(0, true), QM + 8);
+    assert_eq!(slider_top_for(3, true) - slider_top_for(2, true), 68);
+    assert_eq!(slider_top_for(5, true) - slider_top_for(4, true), 80);
+    assert_eq!(slider_top_for(10, true), Q_ROUND_Y + 166);
 }
 
 /// Width and height of the tile in grid place `p`, unscaled.
@@ -258,7 +279,7 @@ pub(super) unsafe fn tiles_drawn() -> [(i32, i32); TILES as usize] {
         Some((t, _, (x, y))) => tile_under(x, y).map_or(order(), |u| moved(order(), t, u)),
         None => order(),
     };
-    let vis = visible_order(o, caps);
+    let vis = tile_editor::shown(o, caps);
     let mut pos = TILE_POS.get();
     for (id, p) in pos.iter_mut().enumerate() {
         let Some(vis_pos) = vis.iter().position(|&x| x as usize == id) else {
