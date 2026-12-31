@@ -109,7 +109,7 @@ unsafe fn paint_action_bar(hdc: HDC, s: &St, sel: Rect, paint_r: Rect, ocr: &Ocr
 
 pub(super) unsafe fn paint(hdc: HDC, s: &St, sel: Rect, paint_r: Rect, ocr: &OcrState) {
     let (bounds, keep) = sel_bounds(s, sel);
-    if ocr.loading {
+    if ocr.is_loading() {
         paint_loading(hdc, s, sel, paint_r, bounds);
         return;
     }
