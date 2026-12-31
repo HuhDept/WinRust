@@ -229,6 +229,9 @@ pub fn set_radio(on: bool) {
         if winrust_common::radios::switch(&wifi, state) == Some(false) {
             crate::note(crate::bt::denied_note());
         }
+        if !on {
+            crate::bt::wifi_off_alone();
+        }
     });
 }
 
