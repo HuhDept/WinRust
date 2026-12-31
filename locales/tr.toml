@@ -523,3 +523,8 @@
 "wiztree.hint.right_click_up" = "Sağ tık: yukarı"
 "purge.this_removes_the_apps_above" = "\nBu işlem yukarıdaki uygulamaları KALICI olarak kaldırır, geri alınamaz. Devam etmek için YES yazın: "
 "purge.press_enter_to_close" = "\nKapatmak için Enter tuşuna basın."
+"oxid_settings.liquid_glass_for_winrust" = "WinRust için Liquid Glass"
+"oxid_settings.appearance" = "Görünüm"
+"oxid_settings.dock" = "Dock"
+"oxid_settings.start_clock" = "Başlat ve Saat"
+"oxid_settings.welcome_page" = "Karşılama sayfası"
