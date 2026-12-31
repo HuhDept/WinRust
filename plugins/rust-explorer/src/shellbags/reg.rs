@@ -176,3 +176,57 @@ pub(super) fn pidl_to_path(pidl_bytes: &[u8]) -> Option<String> {
         path
     }
 }
+
+// Non-filesystem and network root CLSIDs whose ShellItem resolution can stall or never yield a local path.
+const SKIPPED_ROOT_CLSIDS: &[[u8; 16]] = &[
+    [0x0D, 0x1A, 0x2C, 0xF0, 0x21, 0xBE, 0x50, 0x43, 0x88, 0xB0, 0x73, 0x67, 0xFC, 0x96, 0xEF, 0x3C], // Network
+    [0x60, 0x2C, 0x8D, 0x20, 0xEA, 0x3A, 0x69, 0x10, 0xA2, 0xD7, 0x08, 0x00, 0x2B, 0x30, 0x30, 0x9D], // My Network Places
+    [0x40, 0xF0, 0x5F, 0x64, 0x81, 0x50, 0x1B, 0x10, 0x9F, 0x08, 0x00, 0xAA, 0x00, 0x2F, 0x95, 0x4E], // Recycle Bin
+    [0x68, 0x06, 0xEE, 0x26, 0x0A, 0xA0, 0xD7, 0x44, 0x93, 0x71, 0xBE, 0xB0, 0x64, 0xC9, 0x86, 0x83], // Control Panel
+    [0x20, 0x20, 0xEC, 0x21, 0xEA, 0x3A, 0x69, 0x10, 0xA2, 0xDD, 0x08, 0x00, 0x2B, 0x30, 0x30, 0x9D], // Control Panel (legacy)
+    [0x94, 0xE6, 0x99, 0x53, 0xE5, 0x6C, 0x6C, 0x4D, 0x8F, 0xCE, 0x1D, 0x88, 0x70, 0xFD, 0xCB, 0xA0], // All Control Panel Items
+    [0x80, 0xA2, 0x27, 0x22, 0xEA, 0x3A, 0x69, 0x10, 0xA2, 0xDE, 0x08, 0x00, 0x2B, 0x30, 0x30, 0x9D], // Printers
+    [0x80, 0xB3, 0x84, 0xBD, 0xA2, 0x8C, 0x69, 0x10, 0xAB, 0x1D, 0x08, 0x00, 0x09, 0x48, 0xF5, 0x34], // Fonts
+];
+
+/// Bitmask of mounted local fixed (3) and removable (2) drive letters, skipping remote, optical, and missing drives.
+pub(super) fn local_drive_mask() -> u32 {
+    use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
+    let mounted = unsafe { GetLogicalDrives() };
+    let mut local = 0u32;
+    for i in 0..26u8 {
+        if mounted & (1 << i) == 0 { continue; }
+        let root = [(b'A' + i) as u16, b':' as u16, b'\\' as u16, 0];
+        if matches!(unsafe { GetDriveTypeW(root.as_ptr()) }, 2 | 3) {
+            local |= 1 << i;
+        }
+    }
+    local
+}
+
+/// Returns true when a SHITEMID sequence contains a network, URI, virtual-root, or non-local/unmounted drive entry.
+pub(super) fn skip_pidl(pidl: &[u8], local_drives: u32) -> bool {
+    let mut pos = 0usize;
+    while pos + 2 <= pidl.len() {
+        let cb = u16::from_le_bytes([pidl[pos], pidl[pos + 1]]) as usize;
+        if cb == 0 { break; }
+        if cb < 3 || pos + cb > pidl.len() { return true; }
+        let item = &pidl[pos..pos + cb];
+        match item[2] {
+            0x40..=0x4F | 0x61 => return true, // Network shares/servers/domains and URI/FTP/HTTP items
+            0x1F if item.len() >= 20 => {
+                let clsid = &item[4..20];
+                if SKIPPED_ROOT_CLSIDS.iter().any(|g| g.as_slice() == clsid) {
+                    return true;
+                }
+            }
+            0x23 | 0x25 | 0x29 | 0x2F if item.len() >= 5 && item[3].is_ascii_alphabetic() && item[4] == b':' => {
+                let bit = 1u32 << (item[3].to_ascii_uppercase() - b'A');
+                if local_drives & bit == 0 { return true; }
+            }
+            _ => {}
+        }
+        pos += cb;
+    }
+    false
+}
