@@ -27,6 +27,7 @@ pub(crate) struct View {
     pub(crate) recent: bool, // rows are the search history (empty query)
     pub(crate) files: Option<RECT>, // the title of the files opened before
     pub(crate) clear: Option<RECT>, // the button that forgets the history
+    pub(crate) folder: bool, // the selected row can be shown in its folder
 }
 
 /// What the purge panel shows, snapshotted for one paint.

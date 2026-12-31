@@ -8,6 +8,8 @@ thread_local! {
     static CURSOR: Cell<usize> = const { Cell::new(0) }; // UTF-16 units
     static QUERY_CARET: Cell<Option<usize>> = const { Cell::new(None) }; // UTF-8 byte offset, None at the end
     static QUERY_ANCHOR: Cell<Option<usize>> = const { Cell::new(None) }; // fixed end of a Shift selection
+    static QUERY_STOPS: RefCell<Vec<(usize, i32)>> = const { RefCell::new(Vec::new()) }; // painted UTF-8 boundaries and x positions
+    static QUERY_MOUSE_DRAG: Cell<bool> = const { Cell::new(false) };
     static ANCHOR: Cell<Option<(i32, i32, i32)>> = const { Cell::new(None) };
 }
 
@@ -43,6 +45,37 @@ unsafe fn position(hw: HWND) {
 pub(super) fn reset_query_caret() {
     QUERY_CARET.set(None);
     QUERY_ANCHOR.set(None);
+    QUERY_MOUSE_DRAG.set(false);
+    QUERY_STOPS.with_borrow_mut(Vec::clear);
+}
+
+/// Begin a mouse edit in the owner-drawn search field. `paint` supplies the exact
+/// character positions, so this remains accurate for proportional fonts and DPI.
+pub(super) fn mouse_down(x: i32) {
+    let i = mouse_index(x);
+    SELALL.set(false);
+    QUERY_ANCHOR.set(Some(i));
+    QUERY_CARET.set((i < QUERY.with_borrow(|q| q.len())).then_some(i));
+    QUERY_MOUSE_DRAG.set(true);
+}
+
+pub(super) fn mouse_move(x: i32) {
+    if !QUERY_MOUSE_DRAG.get() { return; }
+    let i = mouse_index(x);
+    QUERY_CARET.set((i < QUERY.with_borrow(|q| q.len())).then_some(i));
+}
+
+pub(super) fn mouse_up() { QUERY_MOUSE_DRAG.set(false); }
+pub(super) fn mouse_dragging() -> bool { QUERY_MOUSE_DRAG.get() }
+
+fn mouse_index(x: i32) -> usize {
+    QUERY_STOPS.with_borrow(|stops| {
+        stops.windows(2).find_map(|pair| {
+            let [(a, ax), (b, bx)] = pair else { return None };
+            (x < (*ax + *bx) / 2).then_some(*a)
+                .or_else(|| (*b == stops.last().map_or(*b, |last| last.0) && x <= *bx).then_some(*b))
+        }).or_else(|| stops.last().map(|(i, _)| *i)).unwrap_or(0)
+    })
 }
 
 fn query_caret(query: &str) -> usize {
@@ -229,10 +262,11 @@ pub(super) unsafe fn paint(dc: HDC, query: &str, field: RECT) -> bool {
     line.extend(query[end..].encode_utf16());
     let len = line.len();
     let full_str = String::from_utf16_lossy(&line);
+    let measure = |s: &str| winrust_common::dwrite::measure_text(dc, s, 0, DT_SINGLELINE | DT_NOPREFIX).0;
     let width = |n: usize| {
         if n == 0 { return 0 }
         let sub = String::from_utf16_lossy(&line[..n]);
-        winrust_common::dwrite::measure_text(dc, &sub, 0, DT_SINGLELINE | DT_NOPREFIX).0
+        measure(&sub)
     };
     let caret = width(cursor);
     let x = field.left.min(field.right - caret - sc(2));
@@ -267,6 +301,21 @@ pub(super) unsafe fn paint(dc: HDC, query: &str, field: RECT) -> bool {
     if FLY.get() != Some(Kind::Cal) || CARET_ON.get() { fill(dc, RECT { left: cx, top, right: cx + sc(if crate::start_mac() { 2 } else { 1 }).max(1), bottom }, pal().accent, 0); }
     let anchor = (cx, top, bottom);
     if ANCHOR.replace(Some(anchor)) != Some(anchor) { position(FH.get()); }
+    QUERY_STOPS.with_borrow_mut(|stops| {
+        stops.clear();
+        for (i, _) in query.char_indices() {
+            let rendered = if preedit.is_empty() || i <= at {
+                width(query[..i].encode_utf16().count())
+            } else {
+                width(query[..at].encode_utf16().count())
+                    + measure(&preedit)
+                    + measure(&query[at..i])
+            };
+            stops.push((i, x + rendered));
+        }
+        let rendered = if preedit.is_empty() { width(query.encode_utf16().count()) } else { width(query[..at].encode_utf16().count()) + measure(&preedit) + measure(&query[at..]) };
+        stops.push((query.len(), x + rendered));
+    });
     len != 0
 }
 
@@ -325,6 +374,19 @@ mod tests {
         query_key(VK_LEFT, true);
         assert!(query_char(8));
         assert_eq!(QUERY.with_borrow(Clone::clone), "\u{4e2d}Z");
+    }
+
+    #[test]
+    fn mouse_click_and_drag_use_painted_utf8_boundaries() {
+        reset();
+        QUERY.set("A中😀Z".into());
+        QUERY_STOPS.with_borrow_mut(|s| *s = vec![(0, 10), (1, 20), (4, 35), (8, 60), (9, 70)]);
+        mouse_down(24);
+        assert_eq!(QUERY_CARET.get(), Some(1));
+        mouse_move(62);
+        assert_eq!(selection("A中😀Z"), Some((1, 8)));
+        mouse_up();
+        assert!(!mouse_dragging());
     }
 
     #[test]

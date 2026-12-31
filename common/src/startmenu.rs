@@ -4,6 +4,7 @@
 //! is the new source of truth; when it is absent its layout is migrated from that legacy value. `broadcast()` tells a
 //! running topbar to reload immediately, while a modified-time check on the reader side is the fallback.
 
+use crate::tr;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
@@ -11,23 +12,11 @@ use std::sync::OnceLock;
 pub const IGNORE_DOUBLE_WIN_FILE: &str = "topbar-ignore-double-win.txt";
 
 pub fn ignore_double_win_label() -> &'static str {
-    crate::t!("Игнорировать двойное нажатие Win", "Ignore double taps of the Windows key",
-        ar: "تجاهل الضغط المزدوج على مفتاح Windows", ja: "Windows キーの 2 回押しを無視",
-        pt: "Ignorar dois toques na tecla Windows", zh: "忽略 Windows 键双击", cs: "Ignorovat dvojí stisk klávesy Windows",
-        es: "Ignorar la doble pulsación de la tecla Windows", de: "Doppeltes Drücken der Windows-Taste ignorieren",
-        fr: "Ignorer le double appui sur la touche Windows", tr: "Windows tuşuna çift basmayı yok say",
-        tw: "忽略連按兩次 Windows 鍵", ko: "Windows 키 두 번 누르기 무시",
-        uk: "Ігнорувати подвійне натискання Win", pl: "Ignoruj podwójne naciśnięcie klawisza Windows")
+    tr!("common_lib.ignore_double_taps_of_the_windows_key")
 }
 
 pub fn ignore_double_win_hint() -> &'static str {
-    crate::t!("Одиночное нажатие открывает Пуск через 300 мс.", "A single tap opens Start after 300 ms.",
-        ar: "ضغطة واحدة تفتح قائمة ابدأ بعد 300 مللي ثانية.", ja: "1 回押すと 300 ミリ秒後にスタートが開きます。",
-        pt: "Um toque abre o Iniciar após 300 ms.", zh: "单击将在 300 毫秒后打开“开始”菜单。", cs: "Jedno stisknutí otevře Start po 300 ms.",
-        es: "Una pulsación abre Inicio tras 300 ms.", de: "Einmaliges Drücken öffnet Start nach 300 ms.",
-        fr: "Un seul appui ouvre Démarrer après 300 ms.", tr: "Tek basış 300 ms sonra Başlat menüsünü açar.",
-        tw: "按一下會在 300 毫秒後開啟「開始」功能表。", ko: "한 번 누르면 300ms 후에 시작 메뉴가 열립니다.",
-        uk: "Одне натискання відкриває «Пуск» через 300 мс.", pl: "Jedno naciśnięcie otwiera menu Start po 300 ms.")
+    tr!("common_lib.a_single_tap_opens_start_after_300_ms")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

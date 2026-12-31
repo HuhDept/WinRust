@@ -3,6 +3,7 @@ use super::*;
 
 pub(crate) mod appbar;
 mod delivery;
+mod drawn;
 pub(super) mod hover;
 mod msg;
 mod proc;
@@ -15,6 +16,7 @@ mod appbar_tests;
 #[cfg(test)]
 mod tray_tests;
 
+pub(crate) use drawn::{drawn_sig, free_icon};
 pub(crate) use msg::window_pid;
 pub(crate) use proc::{tray_px, main_icon_bounds, slot_bounds, overflow_icon_bounds};
 pub(crate) use proc::tray_proc;
@@ -117,6 +119,8 @@ pub(super) unsafe fn explorer_gone(bar: HWND) {
     NOTIFY_RECT.set(None);
     appbar::clear();
     if !winrust_common::settings::explorer_comes() {
+        crate::startup::ensure_hide_minimized();
+        crate::startup::claim_taskman(bar);
         create_host();
         announce();
         return;
@@ -139,6 +143,10 @@ pub(super) unsafe fn host_back(bar: HWND) {
         return;
     }
     KillTimer(bar, HOST_TIMER);
+    if !ready {
+        crate::startup::ensure_hide_minimized();
+        crate::startup::claim_taskman(bar);
+    }
     create_host();
     announce();
 }

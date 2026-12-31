@@ -140,8 +140,7 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
                 match wp as u16 {
                     VK_ESCAPE => close_menu(h),
                     VK_RETURN if lp & (1 << 30) == 0 => {
-                        let admin = st(|s| s.run) && GetKeyState(VK_CONTROL as i32) < 0 && GetKeyState(VK_SHIFT as i32) < 0;
-                        run_menu(h, if admin { 1 } else { st(|s| s.menu.as_ref().map_or(0, |m| m.hot)) });
+                        if Enter::of(mods) == Enter::Admin { menu_admin(h) } else { run_menu(h, st(|s| s.menu.as_ref().map_or(0, |m| m.hot))) }
                     }
                     _ if nav.is_some_and(|k| k.dir() != 0) => {
                         let delta = nav.unwrap().dir();
@@ -166,7 +165,8 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
                     return 0;
                 }
                 VK_RETURN => {
-                    if st(|s| s.rename.is_some()) { finish_rename(h) } else if let Some(ctrl) = st(|s| s.press_enter(ctrl, Instant::now())) { open(h, ctrl) }
+                    let how = Enter::of(mods);
+                    if st(|s| s.rename.is_some()) { finish_rename(h) } else if (how != Enter::Admin || lp & (1 << 30) == 0) && let Some(how) = st(|s| s.press_enter(how, Instant::now())) { enter_selected(h, how) }
                 }
                 _ if nav == Some(NavKey::Down) => move_sel(1),
                 _ if nav == Some(NavKey::Up) => move_sel(-1),
@@ -233,6 +233,7 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
         }
         WM_FOLDER => { folder_read(h); 0 }
         WM_GONE => { drop_gone(h); 0 }
+        WM_ADMIN => { admin_probed(h); 0 }
         WM_RESULTS => {
             let a = ANSWER.lock().unwrap().take();
             // drop answers to queries the user has typed past, or that arrive after the card closed
@@ -240,7 +241,7 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
                 if seq == QUERY_SEQ.load(std::sync::atomic::Ordering::SeqCst) && st(|s| s.ta > 0.0 && s.rename.is_none()) {
                     let enter = st(|s| s.waiting_enter(Instant::now()));
                     apply_results(h, res);
-                    if let Some(ctrl) = enter { open(h, ctrl) }
+                    if let Some(how) = enter { enter_selected(h, how) }
                 }
             }
             0

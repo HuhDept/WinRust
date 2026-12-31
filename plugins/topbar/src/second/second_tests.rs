@@ -39,12 +39,12 @@ fn buttons_centered_and_shrinking() {
 #[test]
 fn a_portrait_monitor_keeps_full_size_buttons() {
     // a 1440 px wide portrait monitor at 125 % next to a 150 % primary: 1728 px in the bar's 150 % space, 23 buttons,
-    // BTN_W 36 -> 54, gap 2 -> 3, the clock 144 + the chevron 42 on the right. Keeping clock + 8 tray icons free at
-    // both ends left 768 px for the row, so every button was 30 px.
-    let (x0, bw) = row(1728, 23, 3, 24, 54, 144 + 42, false);
-    assert_eq!(bw, 54);
-    assert!(x0 >= 3 && x0 + 23 * (bw + 3) - 3 <= 1728 - 186 - 3);
-    assert_eq!(row(1728, 60, 3, 24, 54, 144 + 42, false).1, 24); // a row that cannot fit stops at the smallest width
+    // 24 px icons, 8 px padding per side and a 4 px gap at 150 %, with a clock and chevron on the right.
+    let pitch = crate::fit::compact_width(36, 12);
+    let (x0, bw) = row(1728, 23, 6, 24, pitch, 144 + 42, false);
+    assert_eq!(bw, 60);
+    assert!(x0 >= 6 && x0 + 23 * (bw + 6) - 6 <= 1728 - 186 - 6);
+    assert_eq!(row(1728, 60, 6, 24, pitch, 144 + 42, false).1, 24); // a row that cannot fit stops at the smallest width
 }
 
 // two other monitors as `mon_id` names them, and one with no window on it

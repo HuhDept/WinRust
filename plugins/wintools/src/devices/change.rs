@@ -8,7 +8,7 @@ use super::{
 use crate::gui::*;
 use std::{cell::Cell, ptr::null};
 use windows_sys::Win32::Devices::DeviceAndDriverInstallation::*;
-use winrust_common::{t, tf};
+use winrust_common::{tr, trf};
 
 thread_local!(static BUSY: Cell<bool> = const { Cell::new(false) });
 
@@ -37,9 +37,9 @@ pub(super) fn change(h: HWND, enable: bool) {
     let Some(d) = selected_dev() else { return };
     if !enable {
         if PROTECTED.contains(&d.class.to_lowercase().as_str()) {
-            return info(h, t!("Это устройство нужно самой системе, отключать его здесь нельзя", "Windows needs this device; it cannot be disabled here", ar: "يحتاج Windows إلى هذا الجهاز؛ لا يمكن تعطيله هنا", zh: "Windows 需要此设备，无法在此处禁用", tw: "Windows 需要此裝置，無法在此停用", uk: "Цей пристрій потрібен самій системі, вимикати його тут не можна", es: "Windows necesita este dispositivo; no se puede deshabilitar aquí", fr: "Windows a besoin de ce périphérique ; il ne peut pas être désactivé ici", de: "Windows braucht dieses Gerät; es kann hier nicht deaktiviert werden", tr: "Windows'un bu aygıta ihtiyacı var; burada devre dışı bırakılamaz", pl: "Windows potrzebuje tego urządzenia; nie można go tu wyłączyć"));
+            return info(h, tr!("wintools.windows_needs_this_device_it_cannot_be_d"));
         }
-        if !confirm(h, &tf!("Отключить «{}»?", "Disable '{}'?", ar: "تعطيل '{}'؟", zh: "要禁用“{}”吗？", tw: "要停用「{}」嗎？", uk: "Вимкнути «{}»?", es: "¿Deshabilitar «{}»?", fr: "Désactiver « {} » ?", de: "„{}“ deaktivieren?", tr: "\"{}\" devre dışı bırakılsın mı?", pl: "Wyłączyć „{}”?", d.name)) {
+        if !confirm(h, &trf!("wintools.disable", d.name)) {
             return;
         }
     }
@@ -54,7 +54,7 @@ pub(super) fn change(h: HWND, enable: bool) {
         load();
     } else {
         let code = std::io::Error::last_os_error();
-        info(h, &format!("{code}\n\n{}", t!("Нужны права администратора: меню «Действие».", "Administrator rights are needed: see the Action menu.", zh: "需要管理员权限：请使用“操作”菜单。", tw: "需要系統管理員權限：請見「動作」選單。", uk: "Потрібні права адміністратора: меню «Дія».", ar: "حقوق المسؤول مطلوبة: راجع قائمة الإجراء.", es: "Se necesitan derechos de administrador: consulte el menú Acción.", fr: "Il faut les droits d’administrateur : voir le menu Action.", de: "Administratorrechte sind erforderlich: siehe Menü „Aktion“.", tr: "Yönetici hakları gerekiyor: Eylem menüsüne bakın.", pl: "Wymagane są uprawnienia administratora: zobacz menu Akcja.")));
+        info(h, &format!("{code}\n\n{}", tr!("wintools.administrator_rights_are_needed_see_the")));
     }
 }
 
@@ -71,17 +71,17 @@ pub(super) fn driver(h: HWND, what: Driver) {
     let Some(d) = selected_dev() else { return };
     let guard = if what == Driver::Uninstall { removal(&d.class, d.absent) } else { Guard::Free };
     if guard == Guard::Refuse {
-        return info(h, t!("Это устройство нужно самой системе, удалять его здесь нельзя", "Windows needs this device; it cannot be removed here", ar: "يحتاج Windows إلى هذا الجهاز؛ لا يمكن إزالته هنا", zh: "Windows 需要此设备，无法在此处卸载", tw: "Windows 需要此裝置，無法在此移除", uk: "Цей пристрій потрібен самій системі, видаляти його тут не можна", es: "Windows necesita este dispositivo; no se puede quitar aquí", fr: "Windows a besoin de ce périphérique ; il ne peut pas être supprimé ici", de: "Windows braucht dieses Gerät; es kann hier nicht entfernt werden", tr: "Windows'un bu aygıta ihtiyacı var; buradan kaldırılamaz", pl: "Windows potrzebuje tego urządzenia; nie można go tu usunąć"));
+        return info(h, tr!("wintools.windows_needs_this_device_it_cannot_be_r"));
     }
     let ask = match what {
         Driver::Update => None,
-        Driver::Rollback => Some(tf!("Откатить драйвер «{}» к предыдущему?", "Roll '{}' back to its previous driver?", ar: "استرجاع '{}' إلى برنامج تشغيله السابق؟", zh: "要将“{}”回退到以前的驱动程序吗？", tw: "要將「{}」回復至先前的驅動程式嗎？", uk: "Відкотити драйвер «{}» до попередньої версії?", es: "¿Volver «{}» a su controlador anterior?", fr: "Restaurer le pilote précédent de « {} » ?", de: "Den vorherigen Treiber von „{}“ wiederherstellen?", tr: "\"{}\" önceki sürücüsüne döndürülsün mü?", pl: "Przywrócić poprzedni sterownik urządzenia „{}”?", d.name)),
-        Driver::Uninstall => Some(tf!("Удалить устройство «{}»?", "Remove the device '{}'?", ar: "إزالة الجهاز '{}'؟", zh: "要卸载设备“{}”吗？", tw: "要移除裝置「{}」嗎？", uk: "Видалити пристрій «{}»?", es: "¿Quitar el dispositivo «{}»?", fr: "Supprimer le périphérique « {} » ?", de: "Das Gerät „{}“ entfernen?", tr: "\"{}\" aygıtı kaldırılsın mı?", pl: "Usunąć urządzenie „{}”?", d.name)),
+        Driver::Rollback => Some(trf!("wintools.roll_back_to_its_previous_driver", d.name)),
+        Driver::Uninstall => Some(trf!("wintools.remove_the_device", d.name)),
     };
     if ask.is_some_and(|q| !confirm(h, &q)) {
         return;
     }
-    if guard == Guard::Warn && !confirm(h, &tf!("«{}» — видеокарта. Экран может погаснуть или перейти в низкое разрешение и остаться таким до перезагрузки. Драйвер остаётся в Windows, поэтому после перезагрузки видеокарта вернётся.\n\nСохраните свою работу. Всё равно удалить?", "'{}' is a graphics card. The screen may go black or drop to a low resolution and stay so until a restart. Windows keeps the driver, so the card is back after a restart.\n\nSave your work first. Remove it anyway?", ar: "'{}' بطاقة رسومات. قد تصبح الشاشة سوداء أو تنخفض إلى دقة منخفضة وتبقى كذلك حتى إعادة التشغيل. يحتفظ Windows ببرنامج التشغيل، لذا تعود البطاقة بعد إعادة التشغيل.\n\nاحفظ عملك أولًا. إزالتها على أي حال؟", ja: "「{}」はグラフィックス カードです。画面が真っ暗になるか低い解像度になり、再起動するまでそのままになることがあります。ドライバーは Windows に残るため、再起動するとカードは元に戻ります。\n\n先に作業を保存してください。それでも削除しますか？", pt: "'{}' é uma placa de vídeo. A tela pode ficar preta ou cair para uma resolução baixa e continuar assim até reiniciar. O Windows mantém o driver, então a placa volta após reiniciar.\n\nSalve seu trabalho antes. Remover mesmo assim?", zh: "“{}”是显卡。屏幕可能会变黑或降到低分辨率，直到重新启动。Windows 会保留驱动程序，因此重新启动后显卡会恢复。\n\n请先保存您的工作。仍要卸载吗？", es: "«{}» es una tarjeta gráfica. La pantalla puede quedarse en negro o bajar a una resolución baja hasta reiniciar. Windows conserva el controlador, así que la tarjeta vuelve tras reiniciar.\n\nGuarde antes su trabajo. ¿Quitarla de todos modos?", de: "„{}“ ist eine Grafikkarte. Der Bildschirm kann schwarz werden oder auf eine niedrige Auflösung wechseln und bis zum Neustart so bleiben. Windows behält den Treiber, nach einem Neustart ist die Karte wieder da.\n\nSpeichern Sie zuerst Ihre Arbeit. Trotzdem entfernen?", fr: "« {} » est une carte graphique. L'écran peut devenir noir ou passer en basse résolution et le rester jusqu'au redémarrage. Windows conserve le pilote : la carte revient après un redémarrage.\n\nEnregistrez d'abord votre travail. La supprimer quand même ?", tr: "'{}' bir ekran kartı. Ekran kararabilir veya düşük çözünürlüğe geçebilir ve yeniden başlatana kadar öyle kalabilir. Windows sürücüyü saklar, bu yüzden kart yeniden başlatınca geri gelir.\n\nÖnce çalışmanızı kaydedin. Yine de kaldırılsın mı?", tw: "「{}」是顯示卡。螢幕可能會變黑或降為低解析度，直到重新啟動為止。Windows 會保留驅動程式，因此重新啟動後顯示卡會恢復。\n\n請先儲存您的工作。仍要移除嗎？", ko: "'{}'은(는) 그래픽 카드입니다. 화면이 검게 변하거나 낮은 해상도로 바뀌어 다시 시작할 때까지 그대로일 수 있습니다. Windows가 드라이버를 보관하므로 다시 시작하면 카드가 돌아옵니다.\n\n먼저 작업을 저장하세요. 그래도 제거할까요?", uk: "«{}» — відеокарта. Екран може згаснути або перейти в низьку роздільну здатність і залишитися таким до перезавантаження. Драйвер залишається у Windows, тому після перезавантаження відеокарта повернеться.\n\nСпершу збережіть свою роботу. Усе одно видалити?", pl: "„{}” to karta graficzna. Ekran może zgasnąć lub przejść na niską rozdzielczość i pozostać taki do ponownego uruchomienia. Windows zachowuje sterownik, więc karta wróci po ponownym uruchomieniu.\n\nNajpierw zapisz swoją pracę. Usunąć mimo to?", d.name)) {
+    if guard == Guard::Warn && !confirm(h, &trf!("wintools.is_a_graphics_card_the_screen_may_go_bla", d.name)) {
         return;
     }
     let mut reboot = 0;
@@ -96,12 +96,12 @@ pub(super) fn driver(h: HWND, what: Driver) {
         let code = std::io::Error::last_os_error();
         // the wizard reports "cancelled" when it is just closed
         if code.raw_os_error() != Some(ERROR_CANCELLED as i32) {
-            info(h, &format!("{code}\n\n{}", t!("Нужны права администратора: меню «Действие».", "Administrator rights are needed: see the Action menu.", zh: "需要管理员权限：请使用“操作”菜单。", tw: "需要系統管理員權限：請見「動作」選單。", uk: "Потрібні права адміністратора: меню «Дія».", ar: "حقوق المسؤول مطلوبة: راجع قائمة الإجراء.", es: "Se necesitan derechos de administrador: consulte el menú Acción.", fr: "Il faut les droits d’administrateur : voir le menu Action.", de: "Administratorrechte sind erforderlich: siehe Menü „Aktion“.", tr: "Yönetici hakları gerekiyor: Eylem menüsüne bakın.", pl: "Wymagane są uprawnienia administratora: zobacz menu Akcja.")));
+            info(h, &format!("{code}\n\n{}", tr!("wintools.administrator_rights_are_needed_see_the")));
         }
         return;
     }
     if reboot != 0 {
-        info(h, t!("Изменения вступят в силу после перезагрузки", "The change takes effect after a restart", ar: "يسري التغيير بعد إعادة التشغيل", zh: "更改将在重新启动后生效", tw: "變更將於重新啟動後生效", uk: "Зміни набудуть чинності після перезавантаження", es: "El cambio surte efecto tras reiniciar", fr: "Le changement prendra effet après un redémarrage", de: "Die Änderung wird nach einem Neustart wirksam", tr: "Değişiklik yeniden başlatınca geçerli olur", pl: "Zmiana zadziała po ponownym uruchomieniu"));
+        info(h, tr!("wintools.the_change_takes_effect_after_a_restart"));
     }
     load();
 }

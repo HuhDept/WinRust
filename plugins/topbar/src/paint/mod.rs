@@ -12,6 +12,7 @@ pub(crate) mod symbols;
 pub(crate) use caelestia::{secondary, symbol, symbol_px, window_label, STATUS_SLOT};
 pub(crate) use winrust_common::style::caelestia_ini::setting;
 mod bar;
+mod gaps;
 mod frosted;
 mod icons;
 mod logo;

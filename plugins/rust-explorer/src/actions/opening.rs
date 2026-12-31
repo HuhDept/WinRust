@@ -6,11 +6,15 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_RETURN};
 
 pub(crate) const MOST: usize = 15; // Windows does not open more at once either
 
+fn should_open_on_activate(enter: bool, keys: u32, one_click: bool) -> bool {
+    enter || !one_click || keys & (LVKF_CONTROL | LVKF_SHIFT) == 0
+}
+
 /// Row `i` was activated; `keys` is LVKF_*.
 pub(crate) unsafe fn open_row(h: HWND, i: i32, keys: u32) {
-    // single-click mode: Ctrl / Shift clicks only extend the selection
+    // single-click mode: Ctrl / Shift clicks only extend the selection (both browser and desktop, #4859)
     let enter = unsafe { GetKeyState(VK_RETURN as i32) } < 0;
-    if !desk() && !enter && keys & (LVKF_CONTROL | LVKF_SHIFT) != 0 && single_click() { return; }
+    if !should_open_on_activate(enter, keys, single_click()) { return; }
     let row = ST.with_borrow(|st| usize::try_from(i).ok().and_then(|i| st.rows.get(i)).filter(|r| !r.hdr).map(|r| (exact::row_path(&st.dir, &r.name), r.dir)));
     let Some(row) = row else { return };
     if keys & LVKF_ALT != 0 {
@@ -51,4 +55,14 @@ fn only_one_folder_opens_in_this_tab() {
     assert_eq!((first_here(&mut folders, true), folders.len()), (None, 3));
     assert_eq!((first_here(&mut folders, false), folders), (Some("a"), vec!["b", "c"]));
     assert_eq!(first_here::<u8>(&mut vec![], false), None);
+}
+
+#[test]
+fn single_click_ctrl_or_shift_selects_without_opening() {
+    assert!(should_open_on_activate(false, 0, true));
+    assert!(!should_open_on_activate(false, LVKF_CONTROL, true));
+    assert!(!should_open_on_activate(false, LVKF_SHIFT, true));
+    assert!(should_open_on_activate(false, LVKF_ALT, true));
+    assert!(should_open_on_activate(true, LVKF_CONTROL, true));
+    assert!(should_open_on_activate(false, LVKF_CONTROL, false));
 }

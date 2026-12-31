@@ -69,7 +69,7 @@ fn clear_folder_binding(sid: &str, verb: &str) -> Result<(), String> {
     let key = i18n::reg::for_user(verb, sid);
     reg_del_tree(&key)?;
     if folder_verb_exists(sid, verb)? {
-        return Err(tf!("{key}: не удалось удалить текущую привязку", "{key}: could not remove the current binding", ar: "{key}: تعذر إزالة الربط الحالي", ja: "{key}: 現在の関連付けを削除できませんでした", pt: "{key}: não foi possível remover a associação atual", zh: "{key}：无法删除当前关联", es: "{key}: no se pudo quitar la asociación actual", de: "{key}: Die aktuelle Zuordnung konnte nicht entfernt werden", fr: "{key} : impossible de supprimer l’association actuelle", tr: "{key}: mevcut bağlamayı kaldıramadı", tw: "{key}：無法移除目前的關聯", uk: "{key}: не вдалося видалити поточну прив'язку", pl: "{key}: nie udało się usunąć bieżącego powiązania"));
+        return Err(trf!("installer.could_not_remove_the_current_binding", key = key));
     }
     Ok(())
 }
@@ -120,7 +120,7 @@ fn restore_folder_binding(sid: &str, verb: &str, backup: &Path) -> Result<(), St
         |()| {
             run("reg", &["import", &staging.display().to_string()])?;
             if !folder_verb_exists(sid, verb)? {
-                return Err(tf!("{verb}: привязка не найдена после импорта", "{verb}: binding missing after import", ar: "{verb}: الربط مفقود بعد الاستيراد", ja: "{verb}: インポート後に関連付けが見つかりませんでした", pt: "{verb}: associação ausente após a importação", zh: "{verb}：导入后未找到关联", es: "{verb}: falta la asociación después de importar", de: "{verb}: Zuordnung nach dem Import nicht gefunden", fr: "{verb} : association manquante après l’importation", tr: "{verb}: bağlamadan sonra içeri aktarma kayıp", tw: "{verb}：匯入後找不到關聯", uk: "{verb}: прив'язку не знайдено після імпорту", pl: "{verb}: brak powiązania po imporcie"));
+                return Err(trf!("installer.binding_missing_after_import", verb = verb));
             }
             Ok(())
         },
@@ -152,8 +152,34 @@ fn our_winlogon_shell(sid: &str) -> bool {
     i18n::reg::get_text(&key, "Shell").is_some_and(|v| folder_backup::is_our_shell_value(&v, &exe))
 }
 
-/// Removes `HKU\<sid>\...\Winlogon\Shell` for every loaded user hive where it points to our `rs-shell.exe`
-/// (left behind if `rs-shell --enable` was used). Another program's custom shell is left untouched.
+/// Registers per-user `HKU\<sid>\...\Winlogon\Shell` to `exe` unless another custom shell is already configured.
+/// Returns `Ok(true)` when registered, or `Ok(false)` when an existing third-party shell was preserved.
+pub(super) fn set_user_winlogon_shell(sid: &str, exe: &Path) -> Result<bool, String> {
+    let key = i18n::reg::for_user(USER_WINLOGON_KEY, sid);
+    let exe_str = exe.to_string_lossy();
+    let existing = i18n::reg::get_text(&key, "Shell");
+    if existing.is_none() && i18n::reg::exists(&key, Some("Shell")) {
+        return Ok(false);
+    }
+    if !folder_backup::can_set_winlogon_shell(existing.as_deref(), &exe_str) {
+        return Ok(false);
+    }
+    let quoted = format!("\"{exe_str}\"");
+    reg_add_str(&key, "Shell", &quoted)?;
+    Ok(true)
+}
+
+/// Removes `HKU\<sid>\...\Winlogon\Shell` for a single user if it still points to our `rs-shell.exe`.
+pub(super) fn clear_user_our_winlogon_shell(sid: &str) -> Result<(), String> {
+    if our_winlogon_shell(sid) {
+        let key = i18n::reg::for_user(USER_WINLOGON_KEY, sid);
+        reg_del_val(&key, "Shell")?;
+    }
+    Ok(())
+}
+
+/// Removes `HKU\<sid>\...\Winlogon\Shell` for every loaded user hive where it points to our `rs-shell.exe`.
+/// Another program's custom shell is left untouched.
 pub(super) fn clear_all_our_winlogon_shells() -> Result<(), String> {
     let mut errors = Vec::new();
     for sid in winrust_common::reg::subkeys("HKU") {
@@ -187,7 +213,7 @@ pub(super) fn ensure_user_hive_loaded(sid: &str) -> Result<(), String> {
             unsafe { RegCloseKey(handle) };
             Ok(())
         }
-        ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND => Err(tf!(r"HKU\{sid}: куст пользователя не загружен; войдите в эту учётную запись и повторите операцию", r"HKU\{sid}: user hive is not loaded; sign in as that user and retry", ar: "HKU\\{sid}: لم تُحمّل خلية المستخدم؛ سجّل الدخول بذلك المستخدم وحاول مرة أخرى", ja: r"HKU\{sid}: ユーザー ハイブが読み込まれていません。そのアカウントでサインインして再試行してください", pt: r"HKU\{sid}: o hive do usuário não está carregado; entre nessa conta e tente novamente", zh: r"HKU\{sid}：用户配置单元未加载；请登录该帐户后重试", es: r"HKU\{sid}: el subárbol del usuario no está cargado; inicia sesión con esa cuenta y vuelve a intentarlo", de: r"HKU\{sid}: Benutzerstruktur ist nicht geladen; melde dich mit diesem Konto an und versuche es erneut", fr: "HKU\\{sid}\u{00a0}: la ruche utilisateur n’est pas chargée\u{00a0}; ouvrez une session avec ce compte puis réessayez", tr: r"HKU\{sid}: kullanıcı kovanı yüklü değil; bu hesapla oturum açıp yeniden deneyin", tw: r"HKU\{sid}：使用者登錄區未載入；請登入該帳戶後重試", uk: r"HKU\{sid}: кущ користувача не завантажено; увійдіть під цим обліковим записом і повторіть операцію", cs: r"HKU\{sid}: registr uživatele není načten; přihlaste se k tomuto účtu a zkuste to znovu", ko: r"HKU\{sid}: 사용자 하이브가 로드되지 않았습니다. 해당 계정으로 로그인한 뒤 다시 시도하세요", pl: r"HKU\{sid}: gałąź użytkownika nie jest załadowana; zaloguj się jako ten użytkownik i spróbuj ponownie")),
+        ERROR_FILE_NOT_FOUND | ERROR_PATH_NOT_FOUND => Err(trf!("installer.hku_user_hive_is_not_loaded_sign_in_as_t", sid = sid)),
         _ => Err(trim_registry_error(&format!(r"HKU\{sid}"), "(key)", code)),
     }
 }

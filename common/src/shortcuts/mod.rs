@@ -18,7 +18,7 @@
 //!   that yield when overridden or disabled.
 //! - Excluded tools: `wintools`, `rust-settings`, `rust-shortcuts`, `rust-search` user mod hotkeys/hotstrings,
 //!   and non-interactive utilities (`ReShell`, `debloat`, `purge`, `rs-du`, `rs-wallpaper`, `oxid-settings`).
-use crate::t;
+use crate::tr;
 
 mod catalog;
 mod store;
@@ -173,7 +173,7 @@ impl Shortcut {
         if self.is_none() { "none".into() } else { self.parts().join("+") }
     }
     pub fn display(self) -> String {
-        if self.is_none() { t!("Отключено", "Disabled", ar: "معطّل", ja: "無効", pt: "Desativado", zh: "已禁用", es: "Desactivado", tw: "已停用", uk: "Вимкнено", fr: "Désactivé", de: "Deaktiviert", tr: "Devre dışı", pl: "Wyłączone").to_string() } else { self.format() }
+        if self.is_none() { tr!("common_lib.disabled").to_string() } else { self.format() }
     }
 }
 

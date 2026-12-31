@@ -62,6 +62,15 @@ with tempfile.TemporaryDirectory() as directory:
     check("501 fails", 1, lambda: write("near.rs", 501), *pr, has="near.rs: 501 lines, up from 495")
     check("a new file with 501 fails", 1, lambda: write("new.rs", 501), *pr, has="new.rs: 501 lines")
     check("inline tests do not count", 0, lambda: write("small.rs", 290, INLINE_TESTS), *pr, lacks="small.rs")
+    # a brace inside a block comment or a plain string that spans lines is not code: it must
+    # neither end the test block early nor keep it open past its closing brace
+    for label, inside in [("multi-line comment in tests", "/*\n}\n*/\n"), ("multi-line string in tests", 'let s = "\n}\n";\n'),
+                          ("open brace in a multi-line comment in tests", "/*\n{\n*/\n"),
+                          # a backslash at the end of a line is a string continuation, not an escape of the next line
+                          ("string continuation closing at column 0 in tests", 'let s = "abc\\\n";\n'),
+                          ("escaped quote after a string continuation in tests", 'let s = "abc\\\n\\"}";\n')]:
+        tail = "#[cfg(test)]\nmod tests {\n" + inside + "    // test\n" * 400 + "}\n"
+        check(label, 0, lambda tail=tail: write("small.rs", 290, tail), *pr, lacks="small.rs")
     check("annotation on GitHub", 0, lambda: write("small.rs", 301), *pr, has="::warning file=small.rs::",
           env={"GITHUB_ACTIONS": "true"})
 

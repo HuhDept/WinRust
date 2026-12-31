@@ -54,6 +54,51 @@ pub fn one_card() {
     ONE_CARD.store(true, Ordering::Relaxed);
 }
 
+/// The switch of OBS Studio's Vulkan layer, from its obs-vulkan64.json.
+#[cfg(windows)]
+const OBS_OFF: &str = "DISABLE_VULKAN_OBS_CAPTURE";
+
+/// Holds [`OBS_OFF`] on and puts the variable back as it was when dropped.
+#[cfg(windows)]
+struct NoObsLayer {
+    before: Option<std::ffi::OsString>,
+    _one_at_a_time: std::sync::MutexGuard<'static, ()>,
+}
+
+#[cfg(windows)]
+impl NoObsLayer {
+    fn new() -> Self {
+        static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        let before = std::env::var_os(OBS_OFF);
+        // SAFETY: always safe on Windows, other threads or not
+        unsafe { std::env::set_var(OBS_OFF, "1") };
+        Self { before, _one_at_a_time: one }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for NoObsLayer {
+    fn drop(&mut self) {
+        // SAFETY: as in `new`
+        match self.before.take() {
+            Some(v) => unsafe { std::env::set_var(OBS_OFF, v) },
+            None => unsafe { std::env::remove_var(OBS_OFF) },
+        }
+    }
+}
+
+/// An instance without OBS Studio's game capture in it. OBS registers its Vulkan layer for every Vulkan program, whether
+/// OBS runs or not, and the loader then keeps graphics-hook64.dll open for as long as the program lives: with the bar
+/// running, the OBS installer stops with "files in use". The loader reads the layer's switch only while it makes the
+/// instance, so it is off again right after: a game started from here must not inherit it, OBS could not capture that
+/// game. Added for WinRust.
+fn new_instance(desc: wgpu::InstanceDescriptor) -> wgpu::Instance {
+    #[cfg(windows)]
+    let _no_obs = NoObsLayer::new();
+    wgpu::Instance::new(desc)
+}
+
 /// Device and queue, shared by all windows.
 pub struct Gpu {
     // Kept for as long as the device and its surfaces live.
@@ -76,7 +121,7 @@ impl Gpu {
         if cfg!(not(debug_assertions)) {
             desc.flags = wgpu::InstanceFlags::empty();
         }
-        wgpu::Instance::new(desc.with_env())
+        new_instance(desc.with_env())
     }
 
     /// The device for drawing without a window. Added for WinRust, see [`one_card`].
@@ -90,7 +135,7 @@ impl Gpu {
             }
             use wgpu::DeviceType::{DiscreteGpu, IntegratedGpu};
             // not a Vulkan that draws on the processor while DirectX 12 has the card
-            match Self::new(wgpu::Instance::new(desc), None, true) {
+            match Self::new(new_instance(desc), None, true) {
                 Ok(g) if matches!(g.adapter.get_info().device_type, DiscreteGpu | IntegratedGpu) => return Ok(g),
                 _ => {}
             }
@@ -2171,6 +2216,28 @@ mod tests {
     }
 
     const SCREEN: Px = Px { x0: 0.0, y0: 0.0, x1: 400.0, y1: 400.0 };
+
+    #[cfg(windows)]
+    #[test]
+    fn obs_is_switched_off_only_while_an_instance_is_made() {
+        let var = || std::env::var_os(OBS_OFF);
+        let before = var();
+        for own in [None, Some("own")] {
+            match own {
+                Some(v) => unsafe { std::env::set_var(OBS_OFF, v) },
+                None => unsafe { std::env::remove_var(OBS_OFF) },
+            }
+            let off = NoObsLayer::new();
+            assert_eq!(var().as_deref(), Some("1".as_ref()));
+            drop(off);
+            assert_eq!(var().as_deref(), own.map(|v| v.as_ref()), "what a program started from here gets");
+        }
+        if let Some(v) = before {
+            unsafe { std::env::set_var(OBS_OFF, v) };
+        } else {
+            unsafe { std::env::remove_var(OBS_OFF) };
+        }
+    }
 
     #[test]
     fn only_large_blurred_glass_has_an_inside_at_half_resolution() {
