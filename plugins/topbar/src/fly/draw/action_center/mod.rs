@@ -3,12 +3,18 @@
 
 use super::*;
 
+#[allow(dead_code)] // Action Center staged, dispatched later
 mod layout;
+#[allow(dead_code)]
 mod notifs;
+#[allow(dead_code)]
 mod paint;
 
-pub(crate) use layout::{compute_action_center_rect, quick_action_tile_rects, ActionCenterRect, BarDockSide, ACTION_CENTER_WIDTH_DIP};
-pub(crate) use notifs::{clear_all, dismiss_id, group_notifications, toggle_group, NotifEntry, NotifGroup};
+#[cfg_attr(not(test), allow(unused_imports))]
+pub(crate) use layout::{compute_action_center_rect, quick_action_tile_rects, BarDockSide, ACTION_CENTER_WIDTH_DIP};
+#[cfg_attr(not(test), allow(unused_imports))]
+pub(crate) use notifs::{clear_all, dismiss_id, group_notifications, toggle_group, NotifEntry};
+#[allow(unused_imports)]
 pub(crate) use paint::paint_action_center;
 
 #[cfg(test)]

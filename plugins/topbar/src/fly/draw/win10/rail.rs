@@ -2,8 +2,6 @@
 //! user/documents/pictures/settings/power items anchored at the bottom.
 //! Pure geometry, host-testable.
 
-use super::*;
-
 /// Collapsed rail width in DIPs.
 pub const RAIL_COLLAPSED_DIP: i32 = 48;
 /// Expanded rail width in DIPs.
