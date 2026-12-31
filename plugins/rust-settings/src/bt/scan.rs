@@ -44,7 +44,7 @@ fn change(search: u32, done: fn(), f: impl FnOnce(&mut Vec<DeviceInformation>)) 
         for d in all.iter().filter_map(|d| read_dev(d, false)) {
             merge(&mut list, d);
         }
-        with(|s| std::mem::replace(&mut s.nearby, list) != s.nearby) == Some(true)
+        with(|s| CURRENT.load(Relaxed) == search && std::mem::replace(&mut s.nearby, list) != s.nearby) == Some(true)
     });
     if changed {
         done();
@@ -86,18 +86,28 @@ fn watch(filter: &HSTRING, search: u32, done: fn()) -> Result<DeviceWatcher> {
     Ok(w)
 }
 
-/// A click on "Find devices": unfolds the list and searches, or ends the search and folds the list away.
-pub fn unfold(done: fn()) {
-    if with(|s| s.search) == Some(Search::Folded) {
-        scan(done);
-    } else {
-        fold();
-    }
+pub fn picker_open() -> bool {
+    with(|s| s.search != Search::Folded) == Some(true)
+}
+
+/// Both the dock and Settings open this picker. Reopening a live search must not cancel it.
+pub fn find(done: fn()) {
+    with(|s| {
+        if s.search != Search::Running && !s.doing.iter().any(|&(_, what)| what == super::Doing::Pairing) {
+            wait_for_radio(s);
+        }
+    });
+    start_if_ready(done);
     done();
 }
 
-/// Ends the search and folds its list away: also when the page is left or the radio goes off. Pairing, connecting and
-/// removing go on to their end, which the bottom bar shows on any page; a device being paired stays listed until then.
+pub(super) fn wait_for_radio(s: &mut State) {
+    end(s);
+    s.search = Search::Waiting;
+    s.nearby.retain(|d| s.doing.iter().any(|(id, _)| *id == d.id));
+}
+
+/// Leaving the picker cancels discovery, not a pairing already in progress.
 pub fn fold() {
     if let Ok(mut all) = FOUND.lock() {
         all.clear();
@@ -115,34 +125,54 @@ pub fn stop() {
 }
 
 fn end(s: &mut State) {
-    if s.search == Search::Running {
+    if matches!(s.search, Search::Running | Search::Waiting) {
         s.search = Search::Stopped;
         CURRENT.fetch_add(1, Relaxed);
     }
 }
 
-/// Looks for devices in range until Windows has asked them all, 30 seconds at most.
-pub(super) fn scan(done: fn()) {
-    let Some(search) = with(|s| {
+/// EnumerationCompleted ends the initial snapshot, not discovery. Devices entering pairing mode still raise Added.
+fn listening(status: DeviceWatcherStatus) -> bool {
+    status == DeviceWatcherStatus::Started || status == DeviceWatcherStatus::EnumerationCompleted
+}
+
+fn discover(search: u32, done: fn()) -> Search {
+    if !crate::com::hold_mta() { return Search::Incomplete; }
+    change(search, done, Vec::clear);
+    let filters = [BluetoothDevice::GetDeviceSelectorFromPairingState(false), low_energy_filter(false)];
+    let mut watchers = filters.map(|filter| {
+        if CURRENT.load(Relaxed) != search { return None; }
+        watch(&filter.ok()?, search, done).ok()
+    });
+    let t0 = Instant::now();
+    while CURRENT.load(Relaxed) == search && t0.elapsed() < LONGEST {
+        for w in &mut watchers {
+            if w.as_ref().is_some_and(|w| !w.Status().is_ok_and(listening)) {
+                *w = None;
+            }
+        }
+        if watchers.iter().all(Option::is_none) { break; }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    for w in watchers.iter().flatten() {
+        let _ = w.Stop();
+    }
+    if watchers.iter().all(Option::is_some) { Search::Ended } else { Search::Incomplete }
+}
+
+/// Claim a pending request once, whether the click or the first radio reading arrived first.
+pub(super) fn start_if_ready(done: fn()) {
+    let Some(Some(search)) = with(|s| {
+        if s.search != Search::Waiting || s.bt != Some(true) { return None; }
         s.search = Search::Running;
-        CURRENT.fetch_add(1, Relaxed) + 1
+        Some(CURRENT.fetch_add(1, Relaxed).wrapping_add(1))
     }) else { return };
     std::thread::spawn(move || {
-        change(search, done, Vec::clear);
-        let filters = [BluetoothDevice::GetDeviceSelectorFromPairingState(false), low_energy_filter(false)];
-        let watchers: Vec<_> = filters.into_iter().filter_map(|f| watch(&f.ok()?, search, done).ok()).collect();
-        let t0 = Instant::now();
-        let looking = || watchers.iter().any(|w| w.Status().is_ok_and(|s| s == DeviceWatcherStatus::Started));
-        while CURRENT.load(Relaxed) == search && t0.elapsed() < LONGEST && looking() {
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        for w in &watchers {
-            let _ = w.Stop();
-        }
+        let outcome = discover(search, done);
         with(|s| {
             if CURRENT.load(Relaxed) == search {
-                CURRENT.fetch_add(1, Relaxed); // what the watchers still report is dropped
-                s.search = Search::Ended;
+                CURRENT.fetch_add(1, Relaxed);
+                s.search = outcome;
             }
         });
         done();
@@ -153,6 +183,14 @@ pub(super) fn scan(done: fn()) {
 mod tests {
     use super::*;
     use crate::bt::{Doing, state};
+
+    #[test]
+    fn devices_can_arrive_after_initial_enumeration_but_not_after_abort() {
+        assert!(listening(DeviceWatcherStatus::Started));
+        assert!(listening(DeviceWatcherStatus::EnumerationCompleted));
+        assert!(!listening(DeviceWatcherStatus::Aborted));
+        assert!(!listening(DeviceWatcherStatus::Stopped));
+    }
 
     #[test]
     fn folding_ends_the_search_and_keeps_only_a_device_being_paired() {

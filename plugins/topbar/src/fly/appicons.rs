@@ -10,6 +10,7 @@ struct IconQueue {
     generation: u64,
     fifo: VecDeque<(Vec<u16>, i32, u64)>,
     queued: HashSet<Vec<u16>>,
+    painted: usize, // how many at the front the current paint asked for
 }
 
 impl IconQueue {
@@ -17,6 +18,28 @@ impl IconQueue {
         self.generation = self.generation.wrapping_add(1);
         self.fifo.clear();
         self.queued.clear();
+        self.painted = 0;
+    }
+
+    /// False when it already waits; `first`: it is on screen, so before the rest, in the order it is painted (top first).
+    fn add(&mut self, path: Vec<u16>, px: i32, first: bool) -> bool {
+        let new = self.queued.insert(path.clone());
+        if first {
+            let waits = self.fifo.iter().position(|q| q.0 == path);
+            if !new && waits.is_none() { return false; } // being loaded right now
+            if waits.is_some_and(|i| i < self.painted) { return false; } // painted twice: keeps its first place
+            if let Some(i) = waits { self.fifo.remove(i); }
+            self.fifo.insert(self.painted, (path, px, self.generation));
+            self.painted += 1;
+        } else if new {
+            self.fifo.push_back((path, px, self.generation));
+        }
+        new
+    }
+
+    fn next(&mut self) -> Option<(Vec<u16>, i32, u64)> {
+        self.painted = self.painted.saturating_sub(1);
+        self.fifo.pop_front()
     }
 
     fn finish(&mut self, path: &[u16], generation: u64) -> bool {
@@ -29,17 +52,17 @@ static ICON_DONE: Mutex<Vec<(Vec<u16>, isize)>> = Mutex::new(Vec::new());
 
 fn icon_worker() -> &'static (Mutex<IconQueue>, Condvar) {
     ICON_WORK.get_or_init(|| {
-        let pair = (Mutex::new(IconQueue::default()), Condvar::new());
-        crate::shared::spawn(|| unsafe {
+        // several: the shell takes up to a second for some icons it has not cached, and all the others waited behind them
+        for _ in 0..4 { crate::shared::spawn(|| unsafe {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-            let (lock, cvar) = ICON_WORK.get().unwrap();
+            let (lock, cvar) = icon_worker(); // waits until the pair below is in place
             loop {
                 let item = {
                     let mut q = lock.lock().unwrap();
-                    while q.fifo.is_empty() {
+                    loop {
+                        if let Some(item) = q.next() { break item; }
                         q = cvar.wait(q).unwrap();
                     }
-                    q.fifo.pop_front().unwrap()
                 };
                 let ic = lnk_icon_at(&item.0, item.1);
                 {
@@ -57,19 +80,21 @@ fn icon_worker() -> &'static (Mutex<IconQueue>, Condvar) {
                     PostMessageW(hw as HWND, WM_APP_ICON, 0, 0);
                 }
             }
-        });
-        pair
+        }); }
+        (Mutex::new(IconQueue::default()), Condvar::new())
     })
 }
 
-pub(super) fn enqueue_icon(path: Vec<u16>, px: i32) {
+pub(super) fn enqueue_icon(path: Vec<u16>, px: i32, first: bool) {
     let (lock, cvar) = icon_worker();
-    let mut q = lock.lock().unwrap();
-    if q.queued.insert(path.clone()) {
-        let generation = q.generation;
-        q.fifo.push_back((path, px, generation));
+    if lock.lock().unwrap().add(path, px, first) {
         cvar.notify_one();
     }
+}
+
+/// A new paint of Start begins: what it asks for goes before what an earlier one did (rows scrolled away since).
+pub(super) fn icons_new_paint() {
+    if let Some((lock, _)) = ICON_WORK.get() { lock.lock().unwrap().painted = 0; }
 }
 
 /// Queues every app icon that is not cached yet (UI thread only: `ICONS` is thread-local). Opening Start warms the
@@ -81,18 +106,19 @@ pub(super) fn enqueue_missing_icons() {
     ICONS.with_borrow_mut(|m| {
         for a in apps.iter().filter(|a| !a.is_group) {
             if !m.contains_key(&a.path) {
-                enqueue_icon(a.path.clone(), px);
+                enqueue_icon(a.path.clone(), px, false);
             }
         }
         for path in pin_paths {
             if !m.contains_key(&path) {
-                enqueue_icon(path, px);
+                enqueue_icon(path, px, false);
             }
         }
     });
 }
 
-/// Clears cached Start icons (e.g. when the user changes icon size) so they reload at the new size.
+/// Clears cached Start icons (e.g. when the user changes icon size) so they reload at the new size: right away, not when
+/// Start opens next.
 pub unsafe fn clear_icons() {
     if let Some((lock, _)) = ICON_WORK.get() {
         lock.lock().unwrap().reset();
@@ -110,6 +136,7 @@ pub unsafe fn clear_icons() {
             DestroyIcon(ic as HICON);
         }
     }
+    enqueue_missing_icons();
 }
 
 pub(super) unsafe fn drain_ready_icons() -> bool {
@@ -155,4 +182,23 @@ fn old_icon_result_cannot_consume_a_new_request_for_the_same_path() {
     assert!(q.queued.insert(path.clone()));
     assert!(!q.finish(&path, old));
     assert!(q.finish(&path, q.generation));
+}
+
+#[test]
+fn icons_on_screen_are_loaded_before_the_rest_of_the_list() {
+    let mut q = IconQueue::default();
+    let order = |q: &IconQueue| q.fifo.iter().map(|x| x.0[0]).collect::<Vec<_>>();
+    assert!(q.add(vec![1], 48, false) && q.add(vec![2], 48, false) && q.add(vec![3], 48, false));
+    assert!(!q.add(vec![2], 48, false));
+    assert!(!q.add(vec![3], 48, true)); // waited: moves up, once
+    assert!(q.add(vec![4], 48, true));
+    assert_eq!(order(&q), [3, 4, 1, 2]); // as painted: the top row first
+    assert_eq!(q.next().unwrap().0, [3]);
+    assert!(!q.add(vec![3], 48, true)); // being loaded: not a second time
+    assert!(!q.add(vec![4], 48, true)); // painted twice
+    assert!(q.add(vec![5], 48, true));
+    assert_eq!(order(&q), [4, 5, 1, 2]);
+    q.painted = 0; // the list was scrolled: the rows of the new paint come first
+    assert!(q.add(vec![6], 48, true) && !q.add(vec![2], 48, true));
+    assert_eq!(order(&q), [6, 2, 4, 5, 1]);
 }

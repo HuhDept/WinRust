@@ -62,6 +62,7 @@ fn stats() -> bool {
     crate::opt(Opt::IslandStats) != 0
 }
 const GRACE_MS: u64 = 220; // and may leave an open island this long without closing it
+const MEDIA_GRACE_MS: u64 = 1500; // an open island keeps its player controls across a transient missing session
 const IDLE_MS: u64 = 5000; // a pointer that lies still on the open island this long closes it: a player hides the pointer where it was left
 const PIN_MS: u64 = 10_000; // a click keeps it open this long after the pointer last moved on it, or left
 const WM_MEDIA: u32 = WM_APP + 41; // a media event came in: show it now
@@ -173,6 +174,8 @@ struct State {
     fg: HWND,        // foreground window when the island opened; a switch folds it back to rest
     fg_set: bool,    // `fg` was recorded (it may legitimately be zero on the desktop)
     had_media: bool, // a player was showing on the last step: its session ending folds the island back too
+    media_kept: Option<crate::quick::Media>, // last player seen: shown briefly while an open island waits for the next track
+    media_gone: u64, // tick the live session first went missing (0: it is live or nothing was shown)
     track: String, // the last title seen, to notice a new one
     phase: f32,    // the equalizer's animation clock
     shown: bool,
@@ -197,7 +200,7 @@ struct State {
 thread_local! {
     static ST: RefCell<State> = const { RefCell::new(State {
         hwnd: null_mut(), w: 0.0, h: 0.0, vw: 0.0, vh: 0.0, alpha: 0.0, hover: false, pinned: false, block: false, enter: 0, left: 0, pt: (0, 0), moved: 0,
-        hot: None, hot_f: 0.0, hud: None, fg: null_mut(), fg_set: false, had_media: false, track: String::new(), phase: 0.0, shown: false, through: true, dirty: false, last_frame: None, last_draw: 0,
+        hot: None, hot_f: 0.0, hud: None, fg: null_mut(), fg_set: false, had_media: false, media_kept: None, media_gone: 0, track: String::new(), phase: 0.0, shown: false, through: true, dirty: false, last_frame: None, last_draw: 0,
         last_poll: 0, last_watch: 0, last_top: 0, burst: 0, timer_end: 0, vol: None, out: String::new(), ac: None, bright: None,
         last_bright: 0, out_until: 0,
     }) };
@@ -221,6 +224,13 @@ mod tests {
         hud.hold(800, false);
         assert!(!hud.expired(849));
         assert!(hud.expired(850));
+    }
+
+    #[test]
+    fn transient_media_loss_keeps_an_open_island_for_a_short_grace() {
+        assert!(media_grace(true, 1000, 2499));
+        assert!(!media_grace(true, 1000, 2500));
+        assert!(!media_grace(false, 1000, 1000));
     }
 
     #[test]

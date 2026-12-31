@@ -18,11 +18,11 @@ pub(crate) enum Group {
 impl Group {
     pub(super) fn title(self) -> &'static str {
         match self {
-            Group::System => t!("Система", "System", ar: "النظام", ja: "システム", pt: "Sistema", zh: "系统", cs: "Systém", es: "Sistema", de: "System", fr: "Système", tr: "Sistem", tw: "系統", ko: "시스템", uk: "Система", pl: "System"),
-            Group::AppsUpdates => t!("Приложения и обновления", "Apps & updates", ar: "التطبيقات والتحديثات", ja: "アプリと更新", pt: "Apps e atualizações", zh: "应用与更新", cs: "Aplikace a aktualizace", es: "Aplicaciones y actualizaciones", de: "Apps & Updates", fr: "Applications et mises à jour", tr: "Uygulamalar ve güncellemeler", tw: "應用程式與更新", ko: "앱 및 업데이트", uk: "Програми та оновлення", pl: "Aplikacje i aktualizacje"),
+            Group::System => tr!("rust_settings.system"),
+            Group::AppsUpdates => tr!("rust_settings.apps_updates"),
             Group::WinRust => "WinRust",
-            Group::SecurityShortcuts => t!("Безопасность и клавиши", "Security & shortcuts", ar: "الأمان والاختصارات", ja: "セキュリティとショートカット", pt: "Segurança e atalhos", zh: "安全与快捷键", cs: "Zabezpečení a zkratky", es: "Seguridad y atajos", de: "Sicherheit & Tastenkürzel", fr: "Sécurité et raccourcis", tr: "Güvenlik ve kısayollar", tw: "安全性與快速鍵", ko: "보안 및 단축키", uk: "Безпека та гарячі клавіші", pl: "Bezpieczeństwo i skróty"),
-            Group::UpdatesAbout => t!("Обновления и о системе", "Updates & about", ar: "التحديثات وحول", ja: "更新とバージョン情報", pt: "Atualizações e sobre", zh: "更新与关于", cs: "Aktualizace a o systému", es: "Actualizaciones y acerca de", de: "Updates & Info", fr: "Mises à jour et à propos", tr: "Güncellemeler ve hakkında", tw: "更新與關於", ko: "업데이트 및 정보", uk: "Оновлення та про систему", pl: "Aktualizacje i informacje"),
+            Group::SecurityShortcuts => tr!("rust_settings.security_shortcuts"),
+            Group::UpdatesAbout => tr!("rust_settings.updates_about"),
         }
     }
 }
@@ -107,7 +107,7 @@ pub(super) fn entries_with(pages: &[Page], query: &str, visible: impl Fn(usize) 
                 out.push(Entry::Group(g));
                 last = Some(g);
             }
-            out.push(Entry::Item(find::Hit { page, section: String::new(), name: String::new() }));
+            out.push(Entry::Item(find::Hit { page, card: String::new(), section: String::new(), name: String::new() }));
         }
         return out;
     }

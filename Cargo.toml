@@ -176,8 +176,13 @@ path = "src/install/explorer/service_state.rs"
 name = "explorer-guests"
 path = "src/install/explorer/guests.rs"
 
+[[test]]
+name = "explorer-shell-opt-in"
+path = "src/install/explorer/shell_opt_in.rs"
+
 [workspace.lints.clippy]
-# Handles are raw pointers everywhere in this WinAPI code; the rest are layout taste, not bugs.
+# Handles are raw pointers everywhere in this WinAPI code; the rest are layout/style taste, not bugs.
+# Bug-finding lints (if_same_then_else, manual_checked_ops) are enabled with targeted #[allow] where intentional.
 not_unsafe_ptr_arg_deref = "allow"
 collapsible_if = "allow"
 collapsible_match = "allow"
@@ -195,8 +200,6 @@ doc_lazy_continuation = "allow"
 unnecessary_fold = "allow"
 filter_map_bool_then = "allow"
 chunks_exact_to_as_chunks = "allow"
-manual_checked_ops = "allow"
-if_same_then_else = "allow"
 vec_box = "allow"
 unnecessary_sort_by = "allow"
 

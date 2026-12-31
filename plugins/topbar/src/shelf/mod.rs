@@ -64,6 +64,15 @@ pub(crate) fn short_lang(label: &str) -> String {
     }
 }
 
+/// The language tag shown on the resting dock notch, or `None` when `Opt::NoLang` hides it or the label is empty.
+fn notch_lang(label: &str, no_lang: bool) -> Option<String> {
+    if no_lang {
+        return None;
+    }
+    let lang = short_lang(label);
+    (!lang.is_empty()).then_some(lang)
+}
+
 /// Where the notch's top edge is, while it is on screen.
 pub(crate) unsafe fn top() -> Option<i32> {
     st(MAIN, |s| s.shown.then(|| crate::barmon::top() + crate::barmon::height() - s.h))
@@ -166,8 +175,10 @@ pub(crate) unsafe fn update_at(key: isize, m: [i32; 4], p: f32, active: bool) {
     // after the apps: the typing language, the battery, the time (the first two a little dimmer: the time leads)
     let quiet = mix(p_.text, p_.dim, 0.45);
     let mut words: Vec<(String, u32)> = Vec::new();
-    let lang = LANG_LABEL.with_borrow(|l| short_lang(l));
-    if !lang.is_empty() {
+    if let Some(lang) = (opt(Opt::NoLang) == 0)
+        .then(|| LANG_LABEL.with_borrow(|l| notch_lang(l, false)))
+        .flatten()
+    {
         words.push((lang, quiet));
     }
     let (pct, ac) = BAT.get();
@@ -285,6 +296,16 @@ mod tests {
     }
 
     #[test]
+    fn the_notch_omits_the_language_tag_when_no_lang_is_set() {
+        assert_eq!(notch_lang("ENG", false).as_deref(), Some("EN"));
+        assert_eq!(notch_lang("中", false).as_deref(), Some("中"));
+        assert_eq!(notch_lang("—", false), None);
+        assert_eq!(notch_lang("", false), None);
+        assert_eq!(notch_lang("ENG", true), None);
+        assert_eq!(notch_lang("中", true), None);
+    }
+
+    #[test]
     fn the_docks_icon_and_height_are_set_apart() {
         use winrust_common::style::{dock_sizes, nearest_size, DOCK_HEIGHTS, DOCK_ICONS};
         assert_eq!(dock_sizes(0, 0, 33.2), (33.2, 42.2)); // neither set: as before
@@ -311,26 +332,31 @@ mod tests {
         let none = crate::mac::status_layout(3.0, 45, None);
         assert_eq!((none.bat.0, none.w), (-1, none.vol + 45 + pad)); // no battery: the pill ends after the volume
         assert_eq!((none.dev_n, none.dev_cut), (0, i32::MAX));
-        let with_devs = crate::mac::status_layout_devs(3.0, 45, Some(66), &[54, 60], [true; 2]);
+        let with_devs = crate::mac::status_layout_devs(3.0, 45, Some(66), [(54, false), (60, false)], [true; 2]);
         assert_eq!(with_devs.dev_n, 2);
         assert_eq!(with_devs.devs[0].glyph - (with_devs.pct + 66), pad);
         assert!(with_devs.dev_cut > with_devs.pct + 66 && with_devs.dev_cut < with_devs.devs[0].glyph);
         assert_eq!(with_devs.devs[1].glyph - (with_devs.devs[0].pct + 54), pad);
         assert_eq!(with_devs.w - (with_devs.devs[1].pct + 60), pad);
-        let desk_dev = crate::mac::status_layout_devs(3.0, 45, None, &[54], [true; 2]);
+        let charging = crate::mac::status_layout_devs(3.0, 45, Some(66), [(54, true), (60, false)], [true; 2]);
+        let extra = charging.devs[0].pct - with_devs.devs[0].pct;
+        assert!(extra > 0 && charging.devs[0].glyph == with_devs.devs[0].glyph);
+        assert_eq!(charging.devs[1].glyph - with_devs.devs[1].glyph, extra);
+        assert_eq!(charging.w - with_devs.w, extra);
+        let desk_dev = crate::mac::status_layout_devs(3.0, 45, None, [(54, false)], [true; 2]);
         assert_eq!((desk_dev.bat.0, desk_dev.dev_n), (-1, 1));
         assert_eq!(desk_dev.devs[0].glyph - (desk_dev.vol + 45), pad);
         assert!(desk_dev.dev_cut > desk_dev.vol + 45 && desk_dev.dev_cut < desk_dev.devs[0].glyph);
         // the language or the network hidden: what is left moves up, and no part of the pill is the network's any more
-        let no_lang = crate::mac::status_layout_devs(3.0, 45, Some(66), &[], [false, true]);
+        let no_lang = crate::mac::status_layout_devs(3.0, 45, Some(66), [], [false, true]);
         assert_eq!((no_lang.lang, no_lang.pill, s.w - no_lang.w), (0, 0, s.pill));
-        let no_net = crate::mac::status_layout_devs(3.0, 45, Some(66), &[], [true, false]);
+        let no_net = crate::mac::status_layout_devs(3.0, 45, Some(66), [], [true, false]);
         assert_eq!((no_net.vol - no_net.pill, no_net.cuts.0, s.w - no_net.w), (pad, 0, 51 + pad));
         // Battery icon without percentage text keeps the battery slot and drops the text offset.
-        let icon_only = crate::mac::status_layout_devs(3.0, 45, Some(0), &[], [true; 2]);
+        let icon_only = crate::mac::status_layout_devs(3.0, 45, Some(0), [], [true; 2]);
         assert_eq!((icon_only.bat.0, icon_only.pct), (s.bat.0, -1));
         assert!(icon_only.w < s.w && icon_only.w > none.w);
-        let icon_only_dev = crate::mac::status_layout_devs(3.0, 45, Some(0), &[54], [true; 2]);
+        let icon_only_dev = crate::mac::status_layout_devs(3.0, 45, Some(0), [(54, false)], [true; 2]);
         assert_eq!((icon_only_dev.bat.0, icon_only_dev.pct, icon_only_dev.dev_n), (s.bat.0, -1, 1));
         assert!(icon_only_dev.dev_cut > icon_only_dev.bat.0 + icon_only_dev.bat.1);
     }

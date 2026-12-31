@@ -136,14 +136,26 @@ pub(crate) unsafe fn duplicate_bitmap(src: HBITMAP) -> Option<(HBITMAP, i32, i32
     Some((dst, w, h))
 }
 
-/// Clones `piece`, copies `piece` to the clipboard (taking ownership), and queues an actionable notification on the bar.
-pub(crate) unsafe fn finish(piece: HBITMAP) -> bool {
+/// Whether a completed capture must be written to the screenshots folder ("To a file" is on: the option is absent or 0).
+pub(crate) fn wants_file(no_file_opt: u32) -> bool {
+    no_file_opt == 0
+}
+
+/// Clones `piece`, saves it to the folder when "To a file" is on, copies `piece` to the clipboard (taking ownership),
+/// and queues an actionable notification on the bar. `app`: what %window stands for in the file name.
+pub(crate) unsafe fn finish(piece: HBITMAP, app: &str) -> bool {
     if piece.is_null() {
         return false;
     }
     let _guard = FINISH_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dup = duplicate_bitmap(piece);
     let (w, h) = dup.as_ref().map_or_else(|| bitmap_size(piece), |&(_, w, h)| (w, h));
+    if wants_file(opt(Opt::ShotNoFile)) {
+        if let Some((copy, _, _)) = duplicate_bitmap(piece) {
+            let _ = super::capture::save_file(copy, app);
+            DeleteObject(copy);
+        }
+    }
     let copied = super::capture::copy_bitmap(piece);
     let bar = BAR.load(Relaxed) as HWND;
     if bar.is_null() {
@@ -172,9 +184,9 @@ pub(crate) unsafe fn finish(piece: HBITMAP) -> bool {
 
 fn title_for(copied: bool) -> String {
     if copied {
-        t!("Скриншот скопирован в буфер обмена", "Screenshot copied to clipboard", ar: "نُسخت لقطة الشاشة إلى الحافظة", ja: "スクリーンショットをクリップボードにコピーしました", pt: "Captura de tela copiada para a área de transferência", zh: "截图已复制到剪贴板", es: "Captura de pantalla copiada al portapapeles", de: "Screenshot in die Zwischenablage kopiert", fr: "Capture d’écran copiée dans le presse-papiers", tr: "Ekran görüntüsü panoya kopyalandı", tw: "截圖已複製到剪貼簿", ko: "스크린샷이 클립보드에 복사됨", uk: "Знімок екрана скопійовано до буфера обміну", pl: "Skopiowano zrzut ekranu do schowka").to_string()
+        tr!("topbar.screenshot_copied_to_clipboard_2").to_string()
     } else {
-        t!("Не удалось скопировать в буфер обмена", "Could not copy screenshot to clipboard", ar: "تعذّر نسخ لقطة الشاشة إلى الحافظة", ja: "スクリーンショットをクリップボードにコピーできませんでした", pt: "Não foi possível copiar a captura de tela para a área de transferência", zh: "无法将截图复制到剪贴板", es: "No se pudo copiar la captura al portapapeles", de: "Screenshot konnte nicht in die Zwischenablage kopiert werden", fr: "Impossible de copier la capture d’écran dans le presse-papiers", tr: "Ekran görüntüsü panoya kopyalanamadı", tw: "無法將截圖複製到剪貼簿", ko: "스크린샷을 클립보드에 복사할 수 없습니다", uk: "Не вдалося скопіювати знімок екрана до буфера обміну", pl: "Nie udało się skopiować zrzutu ekranu do schowka").to_string()
+        tr!("topbar.could_not_copy_screenshot_to_clipboard").to_string()
     }
 }
 
@@ -184,7 +196,7 @@ pub(crate) unsafe fn show_pending(_bar: HWND) {
         Ok(mut slot) => slot.drain_all(),
         Err(e) => e.into_inner().drain_all(),
     };
-    let click = t!("Нажмите, чтобы изменить", "Click to edit", ar: "انقر للتحرير", tw: "按一下以編輯", zh: "点击编辑", es: "Haz clic para editar", uk: "Натисніть, щоб змінити", fr: "Cliquez pour modifier", de: "Zum Bearbeiten klicken", tr: "Düzenlemek için tıklayın", pl: "Kliknij, aby edytować");
+    let click = tr!("topbar.click_to_edit");
     for (id, p) in items {
         let has_bmp = p.bmp != 0;
         let (copied, w, h, time) = (p.copied, p.w, p.h, p.time.clone());
@@ -232,7 +244,7 @@ pub(crate) fn forget() {
 }
 
 pub(crate) fn data() -> Option<(String, String)> {
-    let click = t!("Нажмите, чтобы изменить", "Click to edit", ar: "انقر للتحرير", tw: "按一下以編輯", zh: "点击编辑", es: "Haz clic para editar", uk: "Натисніть, щоб змінити", fr: "Cliquez pour modifier", de: "Zum Bearbeiten klicken", tr: "Düzenlemek için tıklayın", pl: "Kliknij, aby edytować");
+    let click = tr!("topbar.click_to_edit");
     ACTIVE.with_borrow(|a| {
         let x = a.values().max_by_key(|x| x.id)?;
         let has_bmp = !x.bmp.is_null();
@@ -280,6 +292,13 @@ pub(crate) unsafe fn dismiss(bar: HWND) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn completion_saves_to_file_unless_no_file_option_is_set() {
+        assert!(wants_file(0), "absent topbar-shot-no-file.txt means To a file is on");
+        assert!(!wants_file(1), "topbar-shot-no-file.txt = 1 turns To a file off");
+        assert!(!wants_file(2));
+    }
 
     #[test]
     fn auto_copy_only_triggers_for_photos() {

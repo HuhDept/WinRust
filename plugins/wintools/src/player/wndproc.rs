@@ -8,7 +8,7 @@ use windows_sys::Win32::{
     System::LibraryLoader::GetModuleHandleW,
     UI::Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, HDROP},
 };
-use winrust_common::t;
+use winrust_common::tr;
 
 thread_local!(static WHEEL: std::cell::Cell<i32> = const { std::cell::Cell::new(0) }); // what is left of a row over the playlist
 
@@ -230,7 +230,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 if let Some(p) = open_file(h, "*.srt|*.srt|") {
                     load_subs(h, &p);
                     if SUBS.with_borrow(Vec::is_empty) {
-                        info(h, t!("В файле нет субтитров", "No subtitles in that file", ar: "لا توجد ترجمة مرئية في هذا الملف", zh: "该文件中没有字幕", tw: "該檔案中沒有字幕", uk: "У файлі немає субтитрів", es: "Ese archivo no tiene subtítulos", fr: "Ce fichier ne contient aucun sous-titre", de: "Keine Untertitel in dieser Datei", tr: "Bu dosyada altyazı yok", pl: "W tym pliku nie ma napisów"));
+                        info(h, tr!("wintools.no_subtitles_in_that_file"));
                     }
                 }
             }

@@ -23,10 +23,10 @@ pub(crate) unsafe fn paint_position(dc: HDC, ink: &mut Ink, r: RECT, t: &Theme, 
     let cur = [st::Side::Bottom, st::Side::Top, st::Side::Left, st::Side::Right]
         .iter().position(|&s| s == if st::tiling_top() { st::Side::Top } else { st::side() }).unwrap_or(0);
     let names = [
-        t!("Снизу", "Bottom", ar: "الأسفل", ja: "下", pt: "Embaixo", zh: "底部", es: "Abajo", de: "Unten", fr: "Bas", tr: "Alt", tw: "底部", ko: "아래", uk: "Знизу", pl: "Dół"),
-        t!("Сверху", "Top", ar: "الأعلى", ja: "上", pt: "Em cima", zh: "顶部", es: "Arriba", de: "Oben", fr: "Haut", tr: "Üst", tw: "頂端", ko: "위", uk: "Зверху", pl: "Góra"),
-        t!("Слева", "Left", ar: "اليسار", ja: "左", pt: "Esquerda", zh: "左侧", es: "Izquierda", de: "Links", fr: "Gauche", tr: "Sol", tw: "左側", ko: "왼쪽", uk: "Ліворуч", pl: "Lewo"),
-        t!("Справа", "Right", ar: "اليمين", ja: "右", pt: "Direita", zh: "右侧", es: "Derecha", de: "Rechts", fr: "Droite", tr: "Sağ", tw: "右側", ko: "오른쪽", uk: "Праворуч", pl: "Prawo"),
+        tr!("rust_settings.bottom"),
+        tr!("rust_settings.top"),
+        tr!("rust_settings.left"),
+        tr!("rust_settings.right"),
     ];
     let scr_bg = if t.light { mix(t.bg, rgb(255, 255, 255), 0.7) } else { rgb(8, 10, 14) };
     let strip_col = if t.light { mix(t.bg, t.fg, 0.14) } else { rgb(36, 40, 48) };
@@ -97,19 +97,23 @@ pub(crate) fn click_power_order(x: i32, left: i32, right: i32, dpi: i32) {
     let _ = left;
 }
 
+pub(crate) fn power_order_title() -> &'static str {
+    tr!("rust_settings.power_button_order")
+}
+
 pub(crate) unsafe fn paint_power_order(dc: HDC, ink: &mut Ink, r: RECT, t: &Theme, dpi: i32) {
     let p = |v: i32| v * dpi / 96;
     let rd = |v: i32| if t.square { 0 } else { p(v) };
     let inner = RECT { left: r.left + p(18), right: r.right - p(18), ..r };
     let first_pr = power_pill_rect(0, inner.right, r, dpi);
     let lr = RECT { left: inner.left, right: (first_pr.left - p(10)).max(inner.left), ..inner };
-    let title = t!("Порядок кнопок питания", "Power button order", tw: "電源按鈕順序", zh: "电源按钮顺序", es: "Orden de los botones de energía", uk: "Порядок кнопок живлення", ar: "ترتيب أزرار الطاقة", fr: "Ordre des boutons d’alimentation", de: "Reihenfolge der Ein/Aus-Schaltflächen", tr: "Güç düğmelerinin sırası", pl: "Kolejność przycisków zasilania");
-    let hint = t!("Нажмите кнопку, чтобы сдвинуть", "Click a button to move it right", zh: "点击按钮向右移动", tw: "按一下按鈕向右移動", es: "Clic para mover a la derecha", ja: "クリックで右へ移動", pt: "Clique para mover à direita", uk: "Натисніть, щоб зсунути праворуч", ar: "انقر على زر لنقله إلى اليمين", fr: "Cliquez sur un bouton pour le déplacer à droite", de: "Klicken Sie auf eine Schaltfläche, um sie nach rechts zu verschieben", tr: "Sağa taşımak için bir düğmeye tıklayın", pl: "Kliknij przycisk, aby przesunąć go w prawo");
+    let title = power_order_title();
+    let hint = tr!("rust_settings.click_a_button_to_move_it_right");
     let seq = POWER_ORDERS[super::read_opt("topbar-power-order.txt").min(5) as usize];
     let faces = [
-        ("\u{E777}", t!("Перезагр.", "Restart", ar: "إعادة التشغيل", zh: "重启", tw: "重新啟動", es: "Reiniciar", ja: "再起動", pt: "Reiniciar", uk: "Перезагр.", fr: "Redémarrer", de: "Neu starten", tr: "Y. başlat", pl: "Uruchom ponownie")),
-        ("\u{E823}", t!("Гибернац.", "Hibernate", ar: "الإسبات", zh: "休眠", tw: "休眠", es: "Hibernar", ja: "休止状態", pt: "Hibernar", uk: "Гібернац.", fr: "Hiberner", de: "Ruhezustand", tr: "Beklet", pl: "Hibernuj")),
-        ("\u{E7E8}", t!("Выключ.", "Shut down", ar: "إيقاف التشغيل", zh: "关机", tw: "關機", es: "Apagar", ja: "終了", pt: "Desligar", uk: "Вимкнути", fr: "Arrêter", de: "Herunterfahren", tr: "Kapat", pl: "Zamknij system")),
+        ("\u{E777}", tr!("rust_settings.restart")),
+        ("\u{E823}", tr!("rust_settings.hibernate_2")),
+        ("\u{E7E8}", tr!("rust_settings.shut_down_2")),
     ];
     let pill_bg = if t.light { mix(t.card, t.fg, 0.08) } else { mix(t.card, t.fg, 0.12) };
     let pill_bd = mix(t.fg, t.card, 0.65);

@@ -16,15 +16,20 @@ pub(super) struct Info {
     pub(super) stamp: Stamp, // that file's size and time
 }
 
-fn type_label() -> &'static str { t!("Тип", "Type", ar: "النوع", ja: "種類", pt: "Tipo", zh: "类型", es: "Tipo", de: "Typ", fr: "Type", tr: "Tür", tw: "類型", ko: "유형", uk: "Тип", pl: "Typ") }
-fn size_label() -> &'static str { t!("Размер", "Size", ar: "الحجم", ja: "サイズ", pt: "Tamanho", zh: "大小", es: "Tamaño", de: "Größe", fr: "Taille", tr: "Boyut", tw: "大小", ko: "크기", uk: "Розмір", pl: "Rozmiar") }
-fn resolution_label() -> &'static str { t!("Разрешение", "Resolution", ar: "الدقة", ja: "解像度", pt: "Resolução", zh: "分辨率", es: "Resolución", de: "Auflösung", fr: "Résolution", tr: "Çözünürlük", tw: "解析度", ko: "해상도", uk: "Роздільна здатність", pl: "Rozdzielczość") }
-pub(super) fn location_label() -> &'static str { t!("Расположение", "Location", ar: "الموقع", ja: "場所", pt: "Local", zh: "位置", es: "Ubicación", de: "Speicherort", fr: "Emplacement", tr: "Konum", tw: "位置", ko: "위치", uk: "Розташування", pl: "Lokalizacja") }
-fn modified_label() -> &'static str { t!("Дата изменения", "Date modified", ar: "تاريخ التعديل", ja: "更新日時", pt: "Data de modificação", zh: "修改日期", es: "Fecha de modificación", de: "Änderungsdatum", fr: "Date de modification", tr: "Değiştirilme tarihi", tw: "修改日期", ko: "수정한 날짜", uk: "Дата змінення", pl: "Data modyfikacji") }
+fn type_label() -> &'static str { tr!("rust_explorer.type_2") }
+fn size_label() -> &'static str { tr!("rust_explorer.size_3") }
+fn resolution_label() -> &'static str { tr!("rust_explorer.resolution") }
+pub(super) fn location_label() -> &'static str { tr!("rust_explorer.location") }
+fn modified_label() -> &'static str { tr!("rust_explorer.date_modified_3") }
+
+/// The displayed title of one selected item; its `path` still carries the real file name for Properties.
+fn title_of(name: &str, is_dir: bool) -> String {
+    shown_name(&crate::hide_ext::rename_label(name), false, is_dir)
+}
 
 /// "3 items selected" title when more than one row is selected.
 fn selected_title(n: usize) -> String {
-    tf!("Выбрано: {}", "{} items selected", ar: "تم تحديد {} من العناصر", ja: "{} 個の項目を選択", pt: "{} itens selecionados", zh: "已选择 {} 项", es: "{} elementos seleccionados", de: "{} Elemente ausgewählt", fr: "{} éléments sélectionnés", tr: "{} öğe seçildi", tw: "已選取 {} 個項目", ko: "{}개 항목 선택됨", uk: "Вибрано елементів: {}", pl: "Zaznaczone elementy: {}", n)
+    trf!("rust_explorer.items_selected", n)
 }
 
 /// The folder that holds `path`, or "This PC" for a drive root (there is no parent folder above it).
@@ -100,8 +105,7 @@ pub(super) fn snapshot() -> Info {
             return Info { path: dir, name: selected_title(sel.count), fields, icon, can_props: false, pic: false, stamp: (0, 0) };
         }
         let path = dir.join(name);
-        let display = shown_name(name, false);
-        let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(display);
+        let display = title_of(name, *is_dir);
         // pictures and icons show their own image; never decode virtual (zip / portable) entries
         let pic = !icons_only::on() && !*is_dir && !in_zip() && !sh::is_portable(&dir) && is_picture(&path);
         let mut fields = vec![Field { cap: type_label(), val: type_text(name, *is_dir) }];
@@ -118,7 +122,7 @@ pub(super) fn snapshot() -> Info {
         if !date.is_empty() { fields.push(Field { cap: if ui::recent() { opened_label() } else { modified_label() }, val: date }); }
         return Info {
             path: path.clone(),
-            name: file,
+            name: display,
             fields,
             icon: if *icon >= 0 { *icon } else { info_icon(&path, *is_dir) },
             can_props: !is_special_row(name) && !in_zip() && !sh::is_portable(&dir),
@@ -203,6 +207,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_title_follows_the_display_filter_but_keeps_folder_dots() {
+        let _h = crate::hide_ext::force_for_test(crate::hide_ext::ExtMode::Hide, false);
+        assert_eq!(title_of("report.txt", false), "report");
+        assert_eq!(title_of(r"C:\d\report.txt", false), "report");
+        assert_eq!(title_of("photos.2024", true), "photos.2024");
+    }
+
+    #[test]
     fn a_drive_tells_its_size_and_what_is_left() {
         let told: Vec<_> = drive_fields("Local disk", Some((3 << 30, 8 << 30))).into_iter().map(|f| (f.cap, f.val)).collect();
         let place = (location_label(), pc_label().to_string());
@@ -213,7 +225,7 @@ mod tests {
     #[test]
     fn selection_skips_headers_keeps_first_item_and_totals_known_sizes() {
         let mut sel = SelectedRows::default();
-        let mut row = Row { avail: 0, display_date: None, name: "folder".into(), dir: true, size: SIZE_UNKNOWN, time: 12, icon: 7, thumb: -2, hdr: true, grp: 0 };
+        let mut row = Row { avail: 0, display_date: None, name: "folder".into(), dir: true, size: SIZE_UNKNOWN, time: 12, created: 0, duration: None, icon: 7, thumb: -2, hdr: true, grp: 0 };
         sel.include(&row, false);
         assert!(sel.first.is_none());
         row.hdr = false;

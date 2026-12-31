@@ -3,8 +3,12 @@ use std::result::Result::Ok;
 use super::label::{draw_crisp_marquee, ensure_label, label_height, request_render, surface_extent};
 use super::edit_box::draw_edit_text;
 use super::rename::{blink_on, blink_start, blink_stop, box_for_text};
-use std::{mem::size_of, ptr};
+use std::ptr;
 use crate::{ST, WALL, desk, put, shown_name, ui, desk_icons::{self, PX_PARGB, argb, draw_rounded_rect}};
+
+mod present;
+#[derive(Clone, Copy)]
+pub(super) enum PaintDc { Window(HDC, RECT), Print(HDC) }
 
 // ---------- Dirty-Rect Compositor ----------
 struct RenderGuard;
@@ -14,7 +18,7 @@ unsafe fn refresh_layout(list: HWND, cw: i32, ch: i32) {
     // Snapshot without holding ST across icon_of: SHGetFileInfoW can pump COM messages on .lnk shortcuts (#722).
     let Some((dir, mut rows_snap)) = ST.with(|c| {
         let Ok(st) = c.try_borrow() else { return None };
-        let snap: Vec<(String, String, bool, bool, i32)> = st.rows.iter().map(|r| (r.name.clone(), shown_name(&r.name, true), r.dir, r.hdr, r.icon)).collect();
+        let snap: Vec<(String, String, bool, bool, i32)> = st.rows.iter().map(|r| (r.name.clone(), shown_name(&r.name, true, r.dir), r.dir, r.hdr, r.icon)).collect();
         Some((st.dir.clone(), snap))
     }) else { RERENDER.set(true); return; };
     let mut resolved = false;
@@ -92,8 +96,9 @@ unsafe fn fill_bg_dirty(surf: &mut Surface, dirty: RECT, live: bool, cutouts: &[
             thread_local! { static WALL_DC: WallDc = const { WallDc(std::cell::Cell::new(0)) }; }
             let (ox, oy) = desk::list_offset();
             if x0 + ox < 0 || y0 + oy < 0 || x1 + ox > bw || y1 + oy > bh {
+                let bg = argb(255, GetSysColor(COLOR_BACKGROUND));
                 let buf = std::slice::from_raw_parts_mut(surf.bits, (cw * ch) as usize);
-                for y in y0..y1 { buf[(y * cw) as usize + x0 as usize..(y * cw) as usize + x1 as usize].fill(0xFF00_0000); }
+                for y in y0..y1 { buf[(y * cw) as usize + x0 as usize..(y * cw) as usize + x1 as usize].fill(bg); }
             }
             let mem = WALL_DC.with(|w| match w.0.get() as HDC { p if !p.is_null() => p, _ => { let p = CreateCompatibleDC(surf.dc); w.0.set(p as isize); p } });
             if !mem.is_null() { let old = SelectObject(mem, bmp as HGDIOBJ); BitBlt(surf.dc, x0, y0, x1 - x0, y1 - y0, mem, x0 + ox, y0 + oy, SRCCOPY); SelectObject(mem, old); }
@@ -122,7 +127,7 @@ unsafe fn draw_faded(g: *mut GpGraphics, gp: *mut GpBitmap, x: i32, y: i32, w: i
     GdipDisposeImageAttributes(ia);
 }
 
-pub(super) unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: Option<HDC>) {
+pub(super) unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: Option<PaintDc>) {
     // Whatever path exits below, the posted WM_DESK_RENDER is handled here (or superseded by this synchronous render):
     // never leave `s.pending` latched. It is also cleared in WM_DESK_RENDER before calling us.
     struct ClearPendingOnExit;
@@ -217,10 +222,10 @@ pub(super) unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: 
     SURFACE.with(|cell| {
         let Ok(mut surf) = cell.try_borrow_mut() else { RERENDER.set(true); return; };
         let surf = &mut *surf;
-        if !surf.ensure(cw, ch) { return; }
+        if !surf.ensure(cw, ch) { surf.finish_frame(list, paint_dc, false); return; }
         let was_ready = surf.ready && !pre_dirty;
         let eff = if !was_ready { full } else { dirty };
-        surf.ready = false; // if GDI+ setup fails, keep the last frame on screen and repaint in full next time
+        let mut drawn = false;
         fill_bg_dirty(surf, eff, live, &cutouts);
         let mut gpbmp: *mut GpBitmap = ptr::null_mut();
         if GdipCreateBitmapFromScan0(cw, ch, cw * 4, PX_PARGB, surf.bits as *mut u8, &mut gpbmp) == 0 && !gpbmp.is_null() {
@@ -293,28 +298,12 @@ pub(super) unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: 
                     draw_edit_text(g, txt, br, s0, s1, accent, blink_on());
                 }
                 GdipResetClip(g); GdipDeleteGraphics(g);
-                surf.ready = true;
+                drawn = true;
             }
             GdipDisposeImage(gpbmp as *mut GpImage);
         }
-        if !surf.ready { return; }
-
-        if live {
-            let (scr, pt0, sz) = (GetDC(ptr::null_mut()), POINT { x: 0, y: 0 }, SIZE { cx: cw, cy: ch });
-            let bf = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
-            let partial = was_ready && (eff.left > 0 || eff.top > 0 || eff.right < cw || eff.bottom < ch);
-            let (x, y) = desk::list_offset();
-            let dst = POINT { x, y };
-            let ulwi = UPDATELAYEREDWINDOWINFO { cbSize: size_of::<UPDATELAYEREDWINDOWINFO>() as u32, hdcDst: scr, pptDst: &dst, psize: &sz, hdcSrc: surf.dc, pptSrc: &pt0, crKey: 0, pblend: &bf, dwFlags: ULW_ALPHA, prcDirty: &eff };
-            if !partial || UpdateLayeredWindowIndirect(list, &ulwi) == 0 {
-                UpdateLayeredWindow(list, scr, &dst, &sz, surf.dc, &pt0, 0, &bf, ULW_ALPHA);
-            }
-            ReleaseDC(ptr::null_mut(), scr);
-        } else {
-            let (dx, dy, dw, dh) = (eff.left, eff.top, eff.right - eff.left, eff.bottom - eff.top);
-            if let Some(hdc) = paint_dc { BitBlt(hdc, dx, dy, dw, dh, surf.dc, dx, dy, SRCCOPY); }
-            else { let hdc = GetDC(list); if !hdc.is_null() { BitBlt(hdc, dx, dy, dw, dh, surf.dc, dx, dy, SRCCOPY); ReleaseDC(list, hdc); } }
-        }
+        let shown = drawn && surf.present(list, live, eff, paint_dc, was_ready && !items_stale);
+        surf.finish_frame(list, paint_dc, shown);
     });
     }
     }

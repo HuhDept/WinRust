@@ -8,17 +8,17 @@ use super::*;
 pub(super) fn ctx_items(ssid: &str, g: &windows_sys::core::GUID) -> Vec<(String, u8)> {
     NETS.with_borrow(|n| {
         let Some(n) = row_of(n, ssid, g).map(|i| &n[i]) else { return vec![] };
-        let off = t!("Отключиться", "Disconnect", ar: "قطع الاتصال", ja: "切断", pt: "Desconectar", zh: "断开连接", es: "Desconectar", de: "Trennen", fr: "Déconnecter", tr: "Bağlantıyı kes", tw: "中斷連線", uk: "Відключитися", pl: "Rozłącz");
-        let on = t!("Подключиться", "Connect", ar: "اتصال", ja: "接続", pt: "Conectar", zh: "连接", es: "Conectar", de: "Verbinden", fr: "Connecter", tr: "Bağlan", tw: "連線", uk: "Підключитися", pl: "Połącz");
+        let off = tr!("topbar.disconnect");
+        let on = tr!("topbar.connect_2");
         let mut v = if n.connected { vec![(off.to_string(), 1)] } else if n.ways.len() > 1 { vec![] } else { vec![(on.to_string(), 0)] };
         if n.connected || n.ways.len() > 1 {
             v.extend(n.ways.iter().enumerate().map(|(k, w)| (format!("{on}: {}", w.name), CTX_WAY + k as u8)));
         }
         if n.profile.is_some() {
-            v.push((t!("Забыть сеть", "Forget network", ar: "نسيان الشبكة", ja: "ネットワークを削除", pt: "Esquecer rede", zh: "忘记网络", es: "Olvidar red", de: "Netzwerk entfernen", fr: "Oublier le réseau", tr: "Ağı unut", tw: "忘記網路", uk: "Забути мережу", pl: "Zapomnij sieć").into(), 2));
+            v.push((tr!("topbar.forget_network").into(), 2));
         }
-        v.push((t!("Известные сети…", "Known networks…", ar: "الشبكات المعروفة…", ja: "既知のネットワーク…", pt: "Redes conhecidas…", zh: "已知网络…", es: "Redes conocidas…", de: "Bekannte Netzwerke …", fr: "Réseaux connus…", tr: "Bilinen ağlar…", tw: "已知網路…", uk: "Відомі мережі…", pl: "Znane sieci…").into(), 3));
-        if n.can_reenter_password(g) { v.push((t!("Ввести пароль заново…", "Re-enter password…", ar: "إعادة إدخال كلمة المرور…", ja: "パスワードを再入力…", pt: "Redigitar senha…", zh: "重新输入密码…", cs: "Zadat heslo znovu…", es: "Reintroducir contraseña…", de: "Passwort neu eingeben…", fr: "Ressaisir le mot de passe…", tr: "Parolayı yeniden gir…", tw: "重新輸入密碼…", ko: "암호 다시 입력…", uk: "Ввести пароль знову…", pl: "Wpisz hasło ponownie…").into(), 4)); }
+        v.push((tr!("topbar.known_networks").into(), 3));
+        if n.can_reenter_password(g) { v.push((tr!("topbar.re_enter_password").into(), 4)); }
         v
     })
 }
@@ -63,14 +63,14 @@ pub(super) fn power_order() -> Vec<u8> {
 /// A power button's icon and what it is called.
 pub(crate) fn power_face(p: u8) -> (&'static str, &'static str) {
     match p {
-        0 => ("\u{E72E}", t!("Заблокировать", "Lock", ar: "قفل", ja: "ロック", pt: "Bloquear", zh: "锁定", es: "Bloquear", tw: "鎖定", uk: "Заблокувати", fr: "Verrouiller", de: "Sperren", tr: "Kilitle", pl: "Zablokuj")),
-        1 => ("\u{E708}", t!("Сон", "Sleep", ar: "السكون", ja: "スリープ", pt: "Suspender", zh: "睡眠", es: "Suspender", tw: "睡眠", uk: "Сон", fr: "Mettre en veille", de: "Energie sparen", tr: "Uyku", pl: "Uśpij")),
-        2 => ("\u{E777}", t!("Перезагрузка", "Restart", ar: "إعادة التشغيل", ja: "再起動", pt: "Reiniciar", zh: "重启", es: "Reiniciar", tw: "重新啟動", uk: "Перезавантаження", fr: "Redémarrer", de: "Neu starten", tr: "Yeniden başlat", pl: "Uruchom ponownie")),
-        3 => ("\u{E7E8}", t!("Завершение работы", "Shut down", ar: "إيقاف التشغيل", ja: "シャットダウン", pt: "Desligar", zh: "关机", es: "Apagar", tw: "關機", uk: "Завершити роботу", fr: "Arrêter", de: "Herunterfahren", tr: "Kapat", pl: "Zamknij system")),
-        5 => ("\u{F3B1}", t!("Выход", "Sign out", ar: "تسجيل الخروج", ja: "サインアウト", pt: "Sair", zh: "注销", es: "Cerrar sesión", tw: "登出", uk: "Вихід", fr: "Se déconnecter", de: "Abmelden", tr: "Oturumu kapat", pl: "Wyloguj się")),
-        6 => ("\u{E748}", t!("Сменить пользователя", "Switch user", ar: "تبديل المستخدم", ja: "ユーザーの切り替え", pt: "Trocar usuário", zh: "切换用户", es: "Cambiar de usuario", de: "Benutzer wechseln", fr: "Changer d’utilisateur", tr: "Kullanıcı değiştir", tw: "切換使用者", cs: "Přepnout uživatele", ko: "사용자 전환", uk: "Змінити користувача", pl: "Przełącz użytkownika")),
+        0 => ("\u{E72E}", tr!("topbar.lock")),
+        1 => ("\u{E708}", tr!("topbar.sleep")),
+        2 => ("\u{E777}", tr!("topbar.restart")),
+        3 => ("\u{E7E8}", tr!("topbar.shut_down")),
+        5 => ("\u{F3B1}", tr!("topbar.sign_out")),
+        6 => ("\u{E748}", tr!("topbar.switch_user")),
         // the pill's clock glyph: Segoe Fluent's power ring is half drawn, so both places share the clock
-        _ => (crate::hibernate_glyph(), t!("Гибернация", "Hibernate", ar: "الإسبات", ja: "休止状態", pt: "Hibernar", zh: "休眠", es: "Hibernar", tw: "休眠", uk: "Гібернація", fr: "Mettre en veille prolongée", de: "Ruhezustand", tr: "Hazırda beklet", pl: "Hibernuj")),
+        _ => (crate::hibernate_glyph(), tr!("topbar.hibernate")),
     }
 }
 
@@ -81,6 +81,7 @@ pub fn menu(cx: i32, head: Option<(HICON, &'static str, String, String)>, items:
 }
 
 pub(super) mod desktop;
+mod eject;
 
 fn show_menu(cx: i32, head: Option<(HICON, &'static str, String, String)>, items: Vec<MItem>, desktop: Option<desktop::Look>, pick: impl FnOnce(usize) + 'static) {
     MENU_ADD.set((0, MENU_ADD.get().0));
@@ -267,8 +268,7 @@ pub fn context_menu(x: i32) {
             Some(B::WinSettings) => crate::activate::open_settings_shortcut("ms-settings:"),
             Some(B::Personalization) => open(&wide("ms-settings:personalization")),
             Some(B::DiskCleaner) => open_cleaner(),
-            // Explorer's tray icon is gone with its taskbar; this is the dialog behind it (#303)
-            Some(B::Hardware) => _ = Command::new("rundll32.exe").args(["shell32.dll,Control_RunDLL", "hotplug.dll"]).spawn(),
+            Some(B::Hardware) => eject::open_menu(x),
             Some(B::Opacity) => {
                 let steps = i18n::style::OPACITIES;
                 let next = steps.iter().position(|&v| v == op).map_or(0, |k| (k + 1) % steps.len());
@@ -288,7 +288,7 @@ pub fn context_menu(x: i32) {
 }
 
 pub(crate) fn admin_label() -> &'static str {
-    t!("Запуск от имени администратора", "Run as administrator", ar: "تشغيل كمسؤول", ja: "管理者として実行", pt: "Executar como administrador", zh: "以管理员身份运行", es: "Ejecutar como administrador", de: "Als Administrator ausführen", fr: "Exécuter en tant qu’administrateur", tr: "Yönetici olarak çalıştır", tw: "以系統管理員身分執行", ko: "관리자 권한으로 실행", uk: "Запуск від імені адміністратора", pl: "Uruchom jako administrator")
+    tr!("topbar.run_as_administrator")
 }
 
 

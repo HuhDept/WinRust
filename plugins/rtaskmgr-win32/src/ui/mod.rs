@@ -3,14 +3,22 @@ use winapi::shared::windef::{HFONT, HGDIOBJ, RECT};
 use winapi::um::wingdi::*;
 
 mod canvas;
+mod smooth;
+pub use smooth::GdiPlus;
+pub use winrust_common::ui::tokens as tok;
 mod contrast;
 mod run;
 pub use canvas::G;
+
+/// Pane edges and chart gaps always occupy one physical pixel.
+pub const DIVIDER_PX: i32 = 1;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Rgb(pub u8, pub u8, pub u8);
 
 impl Rgb {
+    pub fn from_color(c: u32) -> Self { Self(c as u8, (c >> 8) as u8, (c >> 16) as u8) }
+
     pub fn c(self) -> u32 {
         self.0 as u32 | (self.1 as u32) << 8 | (self.2 as u32) << 16
     }
@@ -25,8 +33,17 @@ impl Rgb {
 pub struct Theme {
     pub dark: bool,
     pub bg: Rgb,       // фон страницы и таблицы
-    pub nav: Rgb,      // боковая панель
-    pub panel: Rgb,    // плашки, поле поиска
+    pub panel: Rgb,
+    pub sidebar: Rgb,
+    pub divider: Rgb,
+    pub field: Rgb,
+    pub banner: Rgb,
+    pub track: Rgb,
+    pub on_accent: Rgb,
+    pub good: Rgb,
+    pub edge: Rgb,
+    pub square: bool,
+    pub contrast: bool,
     pub text: Rgb,
     pub dim: Rgb,      // приглушённый текст
     pub border: Rgb,
@@ -39,29 +56,6 @@ pub struct Theme {
     pub bad: Rgb,
 }
 
-/// Windows 98: grey face, white list, navy accent, whatever the light / dark choice says.
-fn win98_theme() -> Theme {
-    let p = winrust_common::style::pal();
-    let rgb = |c: u32| Rgb(c as u8, (c >> 8) as u8, (c >> 16) as u8);
-    let white = Rgb(255, 255, 255);
-    Theme {
-        dark: false,
-        bg: white,
-        nav: rgb(p.bg),
-        panel: rgb(p.bg),
-        text: rgb(p.text),
-        dim: rgb(p.dim),
-        border: rgb(p.line),
-        sel: rgb(p.active),
-        hover: rgb(p.hover),
-        accent: rgb(p.accent),
-        heat0: Rgb(226, 232, 248),
-        heat1: Rgb(128, 148, 216),
-        warn: Rgb(128, 96, 0),
-        bad: Rgb(160, 0, 0),
-    }
-}
-
 /// Whether the WinRust Windows 98 style overrides the light / dark choice, which then does nothing (#2771).
 pub fn theme_fixed() -> bool {
     winrust_common::style::style() == winrust_common::style::Style::Win98
@@ -69,49 +63,43 @@ pub fn theme_fixed() -> bool {
 
 /// Shown in place of the light / dark choice while `theme_fixed`.
 pub fn theme_fixed_note() -> &'static str {
-    winrust_common::t!("Цвета задаёт стиль Windows 98", "The Windows 98 style sets the colors", ar: "نمط Windows 98 يحدد الألوان", ja: "色は Windows 98 スタイルで決まります", pt: "As cores são definidas pelo estilo Windows 98", zh: "颜色由 Windows 98 风格决定", es: "Los colores los define el estilo Windows 98", de: "Die Farben legt der Windows 98-Stil fest", fr: "Les couleurs sont définies par le style Windows 98", tr: "Renkleri Windows 98 stili belirler", tw: "色彩由 Windows 98 風格決定", ko: "색상은 Windows 98 스타일이 정합니다", uk: "Кольори задає стиль Windows 98", pl: "Kolory określa styl Windows 98")
+    winrust_common::tr!("rtaskmgr.the_windows_98_style_sets_the_colors")
 }
 
-/// What the window wears.
+/// Use the active Settings palette when it matches the requested brightness.
+/// A manual or system light/dark override still uses the shared theme resolver.
 pub fn current_theme(dark: bool) -> Theme {
-    if theme_fixed() { win98_theme() } else { theme(dark) }
+    let t = winrust_common::ui::theme();
+    if t.contrast || theme_fixed() || t.light != dark { resolve(t) } else { theme(dark) }
 }
 
 pub fn theme(dark: bool) -> Theme {
-    if dark {
-        Theme {
-            dark,
-            bg: Rgb(22, 22, 24),
-            nav: Rgb(28, 28, 31),
-            panel: Rgb(36, 36, 40),
-            text: Rgb(245, 245, 247),
-            dim: Rgb(142, 142, 147),
-            border: Rgb(46, 46, 50),
-            sel: Rgb(44, 44, 49),
-            hover: Rgb(33, 33, 37),
-            accent: Rgb(10, 132, 255),
-            heat0: Rgb(16, 34, 60),
-            heat1: Rgb(20, 98, 196),
-            warn: Rgb(255, 214, 10),
-            bad: Rgb(255, 69, 58),
-        }
-    } else {
-        Theme {
-            dark,
-            bg: Rgb(251, 251, 253),
-            nav: Rgb(242, 242, 247),
-            panel: Rgb(255, 255, 255),
-            text: Rgb(29, 29, 31),
-            dim: Rgb(110, 110, 115),
-            border: Rgb(229, 229, 234),
-            sel: Rgb(229, 229, 234),
-            hover: Rgb(238, 238, 242),
-            accent: Rgb(0, 113, 227),
-            heat0: Rgb(232, 241, 253),
-            heat1: Rgb(102, 166, 240),
-            warn: Rgb(178, 110, 0),
-            bad: Rgb(215, 0, 21),
-        }
+    use winrust_common::style::{ALL, PALS, Style};
+    let style = if dark { Style::Win11Dark } else { Style::Win11Light };
+    let p = &PALS[ALL.iter().position(|&s| s == style).unwrap()];
+    let mut t = winrust_common::ui::theme_for(p, style, None, p.bg);
+    t.square = winrust_common::style::style().square();
+    resolve(t)
+}
+
+fn resolve(t: winrust_common::ui::Theme) -> Theme {
+    use winrust_common::ui::{frame_color, mix};
+    let rgb = Rgb::from_color;
+    let page = if t.themed { t.card } else { t.bg };
+    let tint = |alpha| rgb(mix(page, t.fg, alpha));
+    let heat = |alpha| if t.contrast { rgb(page) } else { rgb(mix(page, t.accent, alpha)) };
+    Theme {
+        dark: !t.light, contrast: t.contrast, square: t.square,
+        bg: rgb(page), panel: rgb(t.group()), field: rgb(t.field()), banner: rgb(t.banner()),
+        sidebar: if t.contrast || t.themed { rgb(t.bg) } else { tint(if t.light { 0.025 } else { 0.035 }) },
+        divider: if t.contrast { rgb(t.fg) } else { tint(if t.light { 0.10 } else { 0.13 }) },
+        track: rgb(t.track()), edge: rgb(frame_color(&t)), on_accent: rgb(t.on_accent),
+        text: rgb(t.fg), dim: rgb(t.dim), accent: rgb(t.accent),
+        good: rgb(t.good), warn: rgb(t.warn), bad: rgb(t.bad),
+        border: if t.contrast { rgb(t.fg) } else { tint(tok::surface::RULE) },
+        sel: if t.contrast { rgb(t.accent) } else { tint(tok::surface::NAV_SELECTION) },
+        hover: tint(tok::surface::ROW_HOVER),
+        heat0: heat(0.06), heat1: heat(0.46),
     }
 }
 
@@ -151,14 +139,18 @@ pub enum Font {
     Semibold, // заголовки колонок/разделов
     Title,    // заголовок страницы
     Big,      // крупные числа
-    Huge,     // заголовок ресурса на странице «Производительность»
+    Section,     // заголовок ресурса на странице «Производительность»
     Icons,    // значки (Segoe Fluent Icons)
     IconsSm,
+    CaptionIcon,
+    Compact,
+    AppTitle,
 }
 
 pub struct Fonts {
-    f: [HFONT; 8],
-    runs: [std::cell::RefCell<run::Runs>; 8],
+    pub face: &'static str,
+    f: [HFONT; 11],
+    runs: [std::cell::RefCell<run::Runs>; 11],
 }
 
 fn mk(face: &str, px: i32, weight: i32) -> HFONT {
@@ -174,17 +166,22 @@ fn icon_face() -> &'static str {
 
 impl Fonts {
     pub fn new(s: f64) -> Fonts {
-        let p = |x: f64| (x * s).round() as i32;
+        use tok::{type_scale as ty, glyph_size as gl};
+        let face = winrust_common::style::ui_face();
+        let text = |size: ty::Size, weight| mk(face, (size.px() as f64 * s).round() as i32, weight);
+        let glyph = |size: gl::Size| mk(icon_face(), (size.px() as f64 * s).round() as i32, ty::REGULAR);
         Fonts {
+            face,
             f: [
-                mk(winrust_common::style::sans_face(), p(13.0), 400),
-                mk(winrust_common::style::sans_face(), p(12.0), 400),
-                mk(winrust_common::style::sans_face(), p(13.0), 600),
-                mk(winrust_common::style::sans_face(), p(22.0), 600),
-                mk(winrust_common::style::sans_face(), p(20.0), 400),
-                mk(winrust_common::style::sans_face(), p(30.0), 300),
-                mk(icon_face(), p(16.0), 400),
-                mk(icon_face(), p(13.0), 400),
+                text(ty::BODY, ty::REGULAR),
+                text(ty::HELPER, ty::REGULAR),
+                text(ty::COMPACT, ty::SEMIBOLD),
+                text(ty::PAGE, ty::SEMIBOLD),
+                text(ty::SECTION, ty::REGULAR),
+                text(ty::SECTION, ty::SEMIBOLD),
+                glyph(gl::NAV), glyph(gl::CHECK), glyph(gl::CAPTION),
+                text(ty::COMPACT, ty::REGULAR),
+                text(ty::APP_TITLE, ty::SEMIBOLD),
             ],
             runs: Default::default(),
         }
@@ -210,7 +207,7 @@ pub fn heat(th: &Theme, value: f64, scale: f64) -> Rgb {
 /// Человекочитаемые единицы.
 pub fn fmt_mem(bytes: u64) -> String {
     let mb = bytes as f64 / 1_048_576.0;
-    if mb >= 1000.0 { tf!("{} МБ", "{} MB", ar: "{} MB", ja: "{} MB", pt: "{} MB", zh: "{} MB", es: "{} MB", fr: "{} Mo", tw: "{} MB", uk: "{} МБ", de: "{} MB", pl: "{} MB", group_thousands(mb as u64)) } else if mb >= 100.0 { tf!("{:.0} МБ", "{:.0} MB", ar: "{:.0} MB", ja: "{:.0} MB", pt: "{:.0} MB", zh: "{:.0} MB", es: "{:.0} MB", fr: "{ :.0} Mo", tw: "{:.0} MB", uk: "{:.0} МБ", de: "{:.0} MB", pl: "{:.0} MB", mb) } else { tf!("{:.1} МБ", "{:.1} MB", ar: "{:.1} MB", ja: "{:.1} MB", pt: "{:.1} MB", zh: "{:.1} MB", es: "{:.1} MB", fr: "{ :.1} Mo", tw: "{:.1} MB", uk: "{:.1} МБ", de: "{:.1} MB", pl: "{:.1} MB", mb) }
+    if mb >= 1000.0 { trf!("rtaskmgr.mb_2", group_thousands(mb as u64)) } else if mb >= 100.0 { tf!("{:.0} МБ", "{:.0} MB", ar: "{:.0} MB", ja: "{:.0} MB", pt: "{:.0} MB", zh: "{:.0} MB", es: "{:.0} MB", fr: "{ :.0} Mo", tw: "{:.0} MB", uk: "{:.0} МБ", de: "{:.0} MB", pl: "{:.0} MB", mb) } else { tf!("{:.1} МБ", "{:.1} MB", ar: "{:.1} MB", ja: "{:.1} MB", pt: "{:.1} MB", zh: "{:.1} MB", es: "{:.1} MB", fr: "{ :.1} Mo", tw: "{:.1} MB", uk: "{:.1} МБ", de: "{:.1} MB", pl: "{:.1} MB", mb) }
 }
 
 pub fn group_thousands(n: u64) -> String {
@@ -267,7 +264,7 @@ mod tests {
             let dc = CreateCompatibleDC(null_mut());
             let bmp = CreateBitmap(200, 200, 1, 32, null_mut());
             let old = SelectObject(dc, bmp as HGDIOBJ);
-            let g = G { dc, seen: null_mut(), s: 1.0, th: theme(true), fonts: &fonts };
+            let g = G { dc, seen: null_mut(), s: 1.0, th: theme(true), gdiplus: &GdiPlus::start(), fonts: &fonts };
             let clip_box = || {
                 let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
                 GetClipBox(dc, &mut rc);

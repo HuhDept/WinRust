@@ -159,31 +159,15 @@ pub(crate) unsafe fn clear_exe_icons() {
 }
 
 unsafe fn exe_icon_of(h: HWND) -> HICON {
-    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
     use windows_sys::Win32::UI::Shell::{SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGetFileInfoW};
-    let mut pid = 0u32;
-    GetWindowThreadProcessId(h, &mut pid);
-    if pid == 0 {
-        return null_mut();
-    }
-    let proc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-    if proc.is_null() {
-        return null_mut();
-    }
-    let mut buf = [0u16; 260];
-    let mut len = buf.len() as u32;
-    let ok = QueryFullProcessImageNameW(proc, 0, buf.as_mut_ptr(), &mut len);
-    CloseHandle(proc);
-    if ok == 0 || len == 0 {
-        return null_mut();
-    }
-    let key = String::from_utf16_lossy(&buf[..len as usize]).to_ascii_lowercase();
+    let key = exe_of(h);
+    if key.is_empty() { return null_mut(); }
     FALLBACK_EXE_ICONS.with_borrow_mut(|cache| {
         if let Some(&ic) = cache.get(&key) {
             return ic as HICON;
         }
         let mut sfi: SHFILEINFOW = std::mem::zeroed();
-        SHGetFileInfoW(buf.as_ptr(), 0, &mut sfi, size_of::<SHFILEINFOW>() as u32, SHGFI_ICON | SHGFI_LARGEICON);
+        SHGetFileInfoW(wide(&key).as_ptr(), 0, &mut sfi, size_of::<SHFILEINFOW>() as u32, SHGFI_ICON | SHGFI_LARGEICON);
         cache.insert(key, sfi.hIcon as usize);
         sfi.hIcon
     })

@@ -100,7 +100,7 @@ fn draw_header(g: *mut GpGraphics, ui: &Ui, t: &mut Texts, l: &Layout, scanning:
         icons::reset(g, sx, sy, sr * 0.58, sc);
     }
     let link = if ui.size == Size::One { txt::set_smart_boost_tiny() } else { txt::set_smart_boost() };
-    let ldip = txt::fit_dip(link, l.set_link.w, if ui.size == Size::Tall { 11.0 } else if ui.size == Size::Wide { 11.0 } else { 10.5 });
+    let ldip = txt::fit_dip(link, l.set_link.w, if matches!(ui.size, Size::Tall | Size::Wide) { 11.0 } else { 10.5 });
     t.add(ui, link, TEXT, 600, ldip, (l.set_link.x, l.set_link.y, l.set_link.w, l.set_link.h), th.accent_text, RIGHT, PRI);
 }
 

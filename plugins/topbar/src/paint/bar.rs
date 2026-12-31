@@ -58,6 +58,37 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         break 'horiz;
     }
     winrust_common::dwrite::begin_text_frame(dc, cr.right, h); // the dock and the vertical bar see to their own
+    row(dc, cr, [f_txt, f_small, f_glyph, f_bold], alpha);
+    winrust_common::dwrite::finish_text_frame();
+    }
+
+    if style().glass() {
+        liquid::present(hwnd, dc, bits, cr.right, h);
+    } else if per_pixel {
+        present(hwnd, wdc, dc, bits, &bg, cr, alpha, per_pixel, crate::dim::amount(hwnd)); BG_SNAP.set(bg);
+    } else {
+        present(hwnd, wdc, dc, bits, &[], cr, alpha, per_pixel, crate::dim::amount(hwnd));
+    }
+    SelectObject(dc, of);
+    if BUSY.get() {
+        winrust_common::frames::next(hwnd, 4); // next animation frame
+    } else {
+        KillTimer(hwnd, 4);
+    }
+    // the charging icon pulses: a repaint per step, only while charging, visible, and animations are on
+    let (pct, ac) = BAT.get();
+    if battery_moves(pct, ac) && winrust_common::motion::enabled() && IsWindowVisible(hwnd) != 0 && !FULLSCREEN.load(Relaxed) {
+        SetTimer(hwnd, 9, CHARGE_STEP_MS as u32, None);
+    } else { KillTimer(hwnd, 9); }
+    EndPaint(hwnd, &ps);
+}
+
+/// The row of a horizontal bar that is no Oxid dock: the gear, Start, Search, the apps, the tray, the widgets, the system
+/// group and the clock. The main bar's, and a floating dock's on another monitor (second/dock.rs).
+pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
+    let [f_txt, f_small, f_glyph, f_bold] = fonts;
+    let h = cr.bottom;
+    let lent = second::lent(); // another monitor's dock: nothing is dragged there, and the main bar's own places stay its own
     let l = layout(cr.right);
     let fg = GetForegroundWindow();
     let inset = bar_btn_inset();
@@ -65,8 +96,8 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     let mid = (top + bot) / 2;
     let cell = |x: i32, w: i32| RECT { left: x, top, right: x + w, bottom: bot };
     // a button being dragged follows the pointer (drawn last, on top); the others glide to their slots
-    let dragging = BUTTON_DRAG.with_borrow(|d| d.as_ref().filter(|d| d.moved).map(|d| (d.button.clone(), d.cur_x - d.grab)));
-    let pv = thumbs::pv_hot_on(BAR.load(Relaxed) as HWND);
+    let dragging = if lent { None } else { BUTTON_DRAG.with_borrow(|d| d.as_ref().filter(|d| d.moved).map(|d| (d.button.clone(), d.cur_x - d.grab))) };
+    let pv = if lent { NONE } else { thumbs::pv_hot_on(BAR.load(Relaxed) as HWND) };
     let hot = if dragging.is_some() { -1 } else if pv != NONE { pv } else { HOT.get() };
     let active_bg = mix(pal().active, pal().accent, 0.12); // the focused app's button: a hint of the accent, not plain grey
     let rad = bar_btn_rad();
@@ -80,7 +111,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     BTNS.with_borrow(|btns| {
         let n = btns.len().min(PRIMARY_N.get());
         // Hover and clock repaints normally find every app already at its target.
-        let settled = dragging.is_none() && SLIDE.with_borrow(|slides| PINS.with_borrow(|pins| {
+        let settled = lent || dragging.is_none() && SLIDE.with_borrow(|slides| PINS.with_borrow(|pins| {
             row_settled(&btns[..n], pins, slides, |i| l.btn_pos(i))
         }));
         let keys: Vec<Option<DragButton>> = if settled { Vec::new() } else {
@@ -195,8 +226,10 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     });
 
     draw_widgets(dc, &l, top, bot, alpha);
-    argus::place_tray(l.sys.0, l.sys.1, top, bot); // the tray stand-in Argus measures its strip's place from
-    tray::note_notify_span(argus::tray_start(l.apps.0, l.sys.0), l.clock.1, cr.right, false);
+    if !lent {
+        argus::place_tray(l.sys.0, l.sys.1, top, bot); // the tray stand-in Argus measures its strip's place from
+        tray::note_notify_span(argus::tray_start(l.apps.0, l.sys.0), l.clock.1, cr.right, false);
+    }
     // system group: language on its own, then one pill for wifi + volume + battery (like Windows 11: they open one panel)
     paint_power(dc, &l, hot, f_glyph, |s, len| RECT { left: s, top, right: s + len, bottom: bot });
     tray_grid::paint_system_h(dc, &l, hot, top, bot, f_txt, f_bold);
@@ -223,28 +256,6 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         let (hw, hx) = (sc(1).max(1), sd.left - sc(1).max(1));
         fill(dc, RECT { left: hx, top, right: hx + hw, bottom: bot }, mix(p.bg, p.line, 0.6 + 0.4 * t), 0);
     }
-    winrust_common::dwrite::finish_text_frame();
-    }
-
-    if style().glass() {
-        liquid::present(hwnd, dc, bits, cr.right, h);
-    } else if per_pixel {
-        present(hwnd, wdc, dc, bits, &bg, cr, alpha, per_pixel, crate::dim::amount(hwnd)); BG_SNAP.set(bg);
-    } else {
-        present(hwnd, wdc, dc, bits, &[], cr, alpha, per_pixel, crate::dim::amount(hwnd));
-    }
-    SelectObject(dc, of);
-    if BUSY.get() {
-        winrust_common::frames::next(hwnd, 4); // next animation frame
-    } else {
-        KillTimer(hwnd, 4);
-    }
-    // the charging icon pulses: a repaint per step, only while charging, visible, and animations are on
-    let (pct, ac) = BAT.get();
-    if battery_moves(pct, ac) && winrust_common::motion::enabled() && IsWindowVisible(hwnd) != 0 && !FULLSCREEN.load(Relaxed) {
-        SetTimer(hwnd, 9, CHARGE_STEP_MS as u32, None);
-    } else { KillTimer(hwnd, 9); }
-    EndPaint(hwnd, &ps);
 }
 
 /// Compare borrowed identities in slot order, skipping Start. Even a fractional offset

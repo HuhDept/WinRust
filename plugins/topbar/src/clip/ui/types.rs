@@ -13,6 +13,7 @@ pub(crate) enum Tool {
     Rect,
     Ellipse,
     Arrow,
+    Line,
     Text,
     Blur,
     Redact,
@@ -36,14 +37,14 @@ pub(crate) enum ToolGroup {
 impl ToolGroup {
     pub(crate) const fn tools(self) -> &'static [Tool] {
         match self {
-            Self::Shapes => &[Tool::Rect, Tool::Ellipse, Tool::Arrow],
+            Self::Shapes => &[Tool::Rect, Tool::Ellipse, Tool::Arrow, Tool::Line],
             Self::Privacy => &[Tool::Blur, Tool::Redact],
         }
     }
 
     pub(crate) const fn of(tool: Tool) -> Option<Self> {
         match tool {
-            Tool::Rect | Tool::Ellipse | Tool::Arrow => Some(Self::Shapes),
+            Tool::Rect | Tool::Ellipse | Tool::Arrow | Tool::Line => Some(Self::Shapes),
             Tool::Blur | Tool::Redact => Some(Self::Privacy),
             Tool::Pen | Tool::Text => None,
         }
@@ -151,6 +152,7 @@ pub(crate) enum Stroke {
     Rect((i32, i32), (i32, i32)),
     Ellipse((i32, i32), (i32, i32)),
     Arrow((i32, i32), (i32, i32)),
+    Line((i32, i32), (i32, i32)),
     Text((i32, i32), String),
     Blur((i32, i32), (i32, i32)),
     Redact((i32, i32), (i32, i32), std::hash::RandomState),
@@ -163,19 +165,20 @@ impl Stroke {
             Tool::Rect => Self::Rect(p, p),
             Tool::Ellipse => Self::Ellipse(p, p),
             Tool::Arrow => Self::Arrow(p, p),
+            Tool::Line => Self::Line(p, p),
             Tool::Text => Self::Text(p, String::new()),
             Tool::Blur => Self::Blur(p, p),
             Tool::Redact => Self::Redact(p, p, std::hash::RandomState::new()),
         }
     }
 
-    /// `extend` with Shift held: a square, a circle, an arrow in one of eight directions.
+    /// `extend` with Shift held: a square, a circle, or a line/arrow in one of eight directions.
     pub(crate) fn extend_even(&mut self, p: (i32, i32)) {
-        let (Self::Rect(a, _) | Self::Ellipse(a, _) | Self::Arrow(a, _)) = *self else { return self.extend(p) };
+        let (Self::Rect(a, _) | Self::Ellipse(a, _) | Self::Arrow(a, _) | Self::Line(a, _)) = *self else { return self.extend(p) };
         let (dx, dy) = (p.0 - a.0, p.1 - a.1);
         let long = dx.abs().max(dy.abs());
-        // an arrow nearer to an axis than to a diagonal lies on the axis (tan 22.5 degrees = 0.414)
-        let flat = matches!(self, Self::Arrow(..)) && dx.abs().min(dy.abs()) * 1000 < long * 414;
+        // a line or arrow nearer to an axis than to a diagonal lies on the axis (tan 22.5 degrees = 0.414)
+        let flat = matches!(self, Self::Arrow(..) | Self::Line(..)) && dx.abs().min(dy.abs()) * 1000 < long * 414;
         let side = |own: i32, other: i32| if flat && own.abs() < other.abs() { 0 } else if own < 0 { -long } else { long };
         self.extend((a.0 + side(dx, dy), a.1 + side(dy, dx)));
     }
@@ -184,7 +187,7 @@ impl Stroke {
         match self {
             Self::Ellipse(_, b) => *b = p,
             Self::Pen(v) => v.push(p),
-            Self::Rect(_, b) | Self::Arrow(_, b) | Self::Blur(_, b) => *b = p,
+            Self::Rect(_, b) | Self::Arrow(_, b) | Self::Line(_, b) | Self::Blur(_, b) => *b = p,
             Self::Text(..) => {}
             Self::Redact(_, b, _) => *b = p,
         }

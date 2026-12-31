@@ -7,7 +7,7 @@
 use super::*;
 use crate::ui::{sc, ui_face};
 use std::sync::Mutex;
-use winrust_common::{style, t};
+use winrust_common::{style, tr, trf};
 use windows_sys::Win32::Graphics::Gdi::*;
 
 /// The title bar height: the label font plus its padding, so the tab text never clips (a fixed 30 DIP cut taller UI fonts).
@@ -188,6 +188,7 @@ mod import;
 mod import_cli;
 mod selection;
 mod lifecycle;
+mod fence_opacity;
 mod layout;
 mod snap;
 mod mirror;
@@ -211,6 +212,7 @@ pub(crate) use import::*;
 pub(crate) use import_cli::*;
 pub(crate) use selection::*;
 pub(crate) use lifecycle::*;
+pub(crate) use fence_opacity::*;
 pub(crate) use layout::*;
 pub(crate) use snap::*;
 pub(crate) use mirror::*;

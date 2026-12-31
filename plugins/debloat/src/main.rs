@@ -9,6 +9,9 @@
 //   background Store apps kept out of the background, no peer-to-peer update sharing, startup apps without Explorer's delay,
 //              Defender's scheduled scans at low CPU priority
 //   vbs        virtualization-based security and memory integrity off (opt-in: faster games, weaker protection; after a reboot)
+//   hdd        safe HDD optimization (CLI-only, opt-in: Delivery Optimization 2 GB cache cap and MMAgent ApplicationPreLaunch
+//              off; combine with `ntfs` and `background` for last-access/8.3 and P2P policies without journal overlap;
+//              preserves SysMain, MemoryCompression, DoSvc, DefragSvc, pagefile.sys, write-cache)
 // debloat --status <group>...  prints on/off; exit code 0 = all applied (their undo files exist)
 //
 // Only reversible things. Not touched on purpose: Windows Update, Print Spooler, Xbox/Game services, SysMain, installed apps,
@@ -16,6 +19,7 @@
 // Side effect worth knowing: Edge shows "managed by your organization" while its two policies below are set.
 mod apply;
 mod catalog;
+mod hdd;
 mod probe;
 mod undo;
 
@@ -23,17 +27,23 @@ use apply::{apply, plan};
 use catalog::Group;
 use probe::undo_path;
 use undo::undo;
-use winrust_common::{t, tf};
+use winrust_common::{tr, trf};
 
 fn main() {
     winrust_common::launch::trust_env();
     winrust_common::utf8_console();
     let args: Vec<String> = winrust_common::launch::args().skip(1).collect();
+    for flag in args.iter().filter(|a| a.starts_with("--")) {
+        if !matches!(flag.as_str(), "--apply" | "--undo" | "--status") {
+            eprintln!("unknown option '{flag}' (--apply, --undo, --status)");
+            std::process::exit(2);
+        }
+    }
     let names: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
     let mut groups = vec![];
     for g in &names {
         let Some(group) = Group::parse(g) else {
-            eprintln!("{}", tf!("неизвестная группа '{g}' (updaters, defender, ntfs, dns, background, vbs)", "unknown group '{g}' (updaters, defender, ntfs, dns, background, vbs)", ar: "مجموعة غير معروفة '{g}' (updaters, defender, ntfs, dns, background, vbs)", ja: "不明なグループ '{g}' (updaters、defender、ntfs、dns、background、vbs)", pt: "grupo desconhecido '{g}' (updaters, defender, ntfs, dns, background, vbs)", zh: "未知的组 '{g}'（updaters、defender、ntfs、dns、background、vbs）", es: "grupo desconocido '{g}' (updaters, defender, ntfs, dns, background, vbs)", de: "unbekannte Gruppe '{g}' (updaters, defender, ntfs, dns, background, vbs)", fr: "groupe inconnu '{g}' (updaters, defender, ntfs, dns, background, vbs)", tr: "'{g}' grubu bilinmiyor (updaters, defender, ntfs, dns, background, vbs)", tw: "未知的群組 '{g}'（updaters、defender、ntfs、dns、background、vbs）", uk: "невідома група '{g}' (updaters, defender, ntfs, dns, background, vbs)", pl: "nieznana grupa '{g}' (updaters, defender, ntfs, dns, background, vbs)"));
+            eprintln!("{}", trf!("debloat.unknown_group_updaters_defender_ntfs", g = g));
             std::process::exit(2); // before anything is changed
         };
         groups.push(group);
@@ -46,7 +56,7 @@ fn main() {
     for (i, &group) in groups.iter().enumerate() {
         let r = if has("--status") {
             let on = undo_path(group).is_file();
-            let state = if on { t!("включено", "on", ar: "تشغيل", ja: "オン", pt: "ligado", zh: "开", es: "activado", de: "an", fr: "activé", tr: "açık", tw: "開啟", uk: "увімкнено", pl: "włączone") } else { t!("выключено", "off", ar: "إيقاف", ja: "オフ", pt: "desligado", zh: "关", es: "desactivado", de: "aus", fr: "désactivé", tr: "kapalı", tw: "關閉", uk: "вимкнено", pl: "wyłączone") };
+            let state = if on { tr!("debloat.on") } else { tr!("debloat.off") };
             println!("{}{state}", if groups.len() > 1 { format!("{}: ", names[i]) } else { String::new() });
             failed |= !on;
             Ok(())
@@ -198,7 +208,7 @@ mod tests {
     #[test]
     fn every_registry_item_is_hkcu_or_hklm_and_unique() {
         let mut seen = std::collections::HashSet::new();
-        for (k, v, _, _) in regs().into_iter().chain(ntfs_regs()).chain(bg_regs()).chain(vbs_regs()) {
+        for (k, v, _, _) in regs().into_iter().chain(ntfs_regs()).chain(bg_regs()).chain(vbs_regs()).chain(crate::hdd::hdd_regs()) {
             assert!(k.starts_with("HKLM\\") || k.starts_with("HKCU\\"), "{k}");
             assert!(seen.insert((k, v)), "duplicate {k} {v}");
         }
@@ -275,10 +285,11 @@ mod tests {
 
     #[test]
     fn groups_parse_and_have_own_files() {
-        let gs = ["updaters", "defender", "ntfs", "dns", "background", "vbs"].map(|g| Group::parse(g).unwrap());
+        let gs = ["updaters", "defender", "ntfs", "dns", "background", "vbs", "hdd"].map(|g| Group::parse(g).unwrap());
         let files: std::collections::HashSet<_> = gs.iter().map(|g| g.file()).chain([Group::Base.file()]).collect();
-        assert_eq!(files.len(), 7);
-        assert_eq!((Group::parse("x"), Group::parse("DEFENDER")), (None, Some(Group::Defender)));
+        assert_eq!(files.len(), 8);
+        assert_eq!((Group::parse("x"), Group::parse("DEFENDER"), Group::parse("HDD")), (None, Some(Group::Defender), Some(Group::Hdd)));
+        assert_eq!(Group::Hdd.file(), "undo-hdd.txt");
     }
 
     #[test]

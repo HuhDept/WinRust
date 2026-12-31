@@ -1,6 +1,5 @@
 //! Many texts in one Direct2D pass.
 use super::*;
-use crate::dwrite::engine::is_premultiplied;
 use windows::Win32::Graphics::Direct2D::D2D1_ANTIALIAS_MODE_ALIASED;
 
 /// Draws a batch of strings with a single `BindDC` / `BeginDraw` / `EndDraw` pass (e.g. emoji grids).
@@ -42,6 +41,14 @@ pub struct Run<'a> {
 /// # Safety
 /// `dc` must be a valid Win32 device context for the duration of the call.
 pub unsafe fn draw_runs(dc: HDC, bounds: RECT, runs: &[Run]) -> bool {
+    unsafe { draw_layer(dc, bounds, runs, false) }
+}
+
+/// Draws a batch onto either an opaque or a premultiplied BGRA surface.
+///
+/// # Safety
+/// `dc` must be a valid Win32 device context for the duration of the call, and its pixel format must match `alpha`.
+pub unsafe fn draw_layer(dc: HDC, bounds: RECT, runs: &[Run], alpha: bool) -> bool {
     if runs.is_empty() {
         return true;
     }
@@ -65,12 +72,11 @@ pub unsafe fn draw_runs(dc: HDC, bounds: RECT, runs: &[Run]) -> bool {
                 None => return false,
             }
         }
-        let premul = is_premultiplied();
-        let (rt, brush) = if premul {
-            match (&eng.rt_alpha, &eng.brush_alpha) {
-                (Some(rt), Some(brush)) => (rt, brush),
-                _ => return false,
-            }
+        let (rt, brush) = if alpha {
+            let (Some(rt), Some(brush)) = (&eng.rt_alpha, &eng.brush_alpha) else {
+                return false;
+            };
+            (rt, brush)
         } else {
             (&eng.rt_opaque, &eng.brush_opaque)
         };

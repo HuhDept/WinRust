@@ -130,6 +130,7 @@ pub(crate) enum Op {
     Gallery, // show or hide the standard WinRust styles below this row
     BarOpt(u8), // a %APPDATA% choice of topbar, see topbar_opts
     BarFlag(u8), StartList, StartGroups, // topbar flag; Start list and letter groups
+    ExplorerOpt(u8), ExplorerFlag(u8), // rust-explorer options, see explorer_opts
     WinRustAutoUpdate, // turns WinRust's scheduled auto-update on/off
     WinRustNotifyOnly, // switch between silent auto-install and notify-before-install
     WinRustDevChannel, // opt-in Developer update channel toggle
@@ -170,7 +171,8 @@ pub(crate) enum Cmd {
     BtPair(String),
     BtDevice(String), // a paired device: click connects or disconnects, right click offers both and to remove it
     BtRemove(String), // its trash button: removes after a second click
-    BtScan(bool), // whether the list of nearby devices is unfolded
+    BtScan,
+    BtStop,
     Portal,
     DisconnectWifi(wifi::Net), // drops the active WLAN connection of the network's adapter
     AppsSort,
@@ -220,6 +222,10 @@ pub(crate) enum Cmd {
     NativeSettings(&'static str),
     /// Opens the Windows Network Connection Status (when `up`) or Properties dialog for an adapter GUID.
     AdapterStatus(String, bool),
+    /// Copies only the visible Windows edition, version and build from About.
+    CopyWindowsInfo(String),
+    /// Copies only the displayed processor and memory from About.
+    CopyHardwareInfo(String),
 }
 pub(crate) struct Page {
     pub(crate) title: String,

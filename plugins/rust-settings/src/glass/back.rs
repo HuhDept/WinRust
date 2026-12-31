@@ -120,7 +120,7 @@ thread_local! { static BACK: RefCell<Option<Back>> = const { RefCell::new(None) 
 /// Copies the picture behind everything (background, sidebar, header line) to `mem`, drawing it first when the window's
 /// size, colours, style, grain or Aurora setting changed.
 pub(crate) unsafe fn backdrop(mem: HDC, cw: i32, ch: i32, t: &Theme, dpi: i32) {
-    let key = back_key(cw, ch, dpi, t, style::style(), aurora_enabled(), style::atmos::config().grain);
+    let key = back_key(cw, ch, dpi, t, style::style(), t.glass, style::atmos::config().grain);
     BACK.with_borrow_mut(|b| unsafe {
         if b.as_ref().is_none_or(|b| b.key != key) {
             *b = None;

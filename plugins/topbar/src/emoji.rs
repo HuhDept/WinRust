@@ -129,9 +129,9 @@ unsafe fn paint(hw: HWND) {
             let icon_r = RECT { left: r.left + sc(14), top: r.top, right: r.left + sc(34), bottom: r.bottom - sc(2) };
             let txt_r = RECT { left: r.left + sc(36), top: r.top, right: r.right - sc(8), bottom: r.bottom - sc(2) };
             color_draws.push(("😊", icon_r, true, col));
-            text(mem, t!("Эмодзи", "Emoji", ar: "رموز تعبيرية", zh: "表情", es: "Emoji", tw: "表情符號", uk: "Емоджі", de: "Emoji", pl: "Emoji"), txt_r, col, DT_LEFT);
+            text(mem, tr!("topbar.emoji"), txt_r, col, DT_LEFT);
         } else {
-            text(mem, t!("Ω  Символы", "Ω  Symbols", ar: "Ω  الرموز", zh: "Ω  符号", es: "Ω  Símbolos", tw: "Ω  符號", uk: "Ω  Символи", fr: "Ω  Symboles", de: "Ω  Symbole", tr: "Ω  Simgeler", pl: "Ω  Symbole"), r, col, DT_CENTER);
+            text(mem, tr!("topbar.symbols"), r, col, DT_CENTER);
         }
         if active {
             let pill = RECT { left: (r.left + r.right) / 2 - sc(10), top: r.bottom - sc(3), right: (r.left + r.right) / 2 + sc(10), bottom: r.bottom };
@@ -182,7 +182,7 @@ unsafe fn paint(hw: HWND) {
 
     if !sym_mode && query_empty && cat != 0 {
         SelectObject(mem, f_sec as _);
-        text(mem, t!("Недавно использованные", "Most recently used", ar: "الأحدث استخدامًا", zh: "最近使用", es: "Usados recientemente", tw: "最近使用", uk: "Нещодавно використані", fr: "Utilisés récemment", de: "Zuletzt verwendet", tr: "Son kullanılanlar", pl: "Ostatnio używane"), RECT { left: pad_x + sc(4), top: y, right: w - pad_x, bottom: y + sc(18) }, p.dim, DT_LEFT);
+        text(mem, tr!("topbar.most_recently_used"), RECT { left: pad_x + sc(4), top: y, right: w - pad_x, bottom: y + sc(18) }, p.dim, DT_LEFT);
         y += sc(20);
         MRU.with_borrow(|mru| {
             for (i, ch) in mru.iter().take(COLS).enumerate() {
@@ -199,9 +199,9 @@ unsafe fn paint(hw: HWND) {
     }
 
     let sec_title = if !query_empty {
-        t!("Результаты поиска", "Search results", ar: "نتائج البحث", zh: "搜索结果", es: "Resultados de la búsqueda", tw: "搜尋結果", uk: "Результати пошуку", fr: "Résultats de la recherche", de: "Suchergebnisse", tr: "Arama sonuçları", pl: "Wyniki wyszukiwania")
+        tr!("topbar.search_results")
     } else if sym_mode {
-        t!("Общая пунктуация и символы", "General punctuation & symbols", ar: "علامات الترقيم والرموز العامة", zh: "常用标点与符号", es: "Puntuación y símbolos generales", tw: "常用標點與符號", uk: "Загальна пунктуація та символи", fr: "Ponctuation générale et symboles", de: "Allgemeine Satzzeichen und Symbole", tr: "Genel noktalama ve simgeler", pl: "Interpunkcja i symbole ogólne")
+        tr!("topbar.general_punctuation_symbols")
     } else {
         let category = CATS[cat as usize].1;
         winrust_common::tables::extra(category, category)

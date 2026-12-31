@@ -154,14 +154,45 @@ pub(super) fn surface_is_ready() -> bool {
     !SURFACE_DIRTY.get() && SURFACE.with(|s| s.try_borrow().is_ok_and(|s| s.ready))
 }
 
-pub unsafe fn set_live(h: HWND, list: HWND, active: bool, cutouts: Vec<RECT>) {
+/// Absorb transient live-wallpaper host hides (e.g. Wallpaper Engine switching scenes) for 2.5 s
+/// regardless of whether timer 9 (150 ms) or timer 7 (2 s) is driving `check_live`.
+const LIVE_EXIT_GRACE: std::time::Duration = std::time::Duration::from_millis(2500);
+
+thread_local! {
+    static LIVE_EXIT_SINCE: Cell<Option<std::time::Instant>> = const { Cell::new(None) };
+}
+
+fn next_live_state(
+    was_live: bool,
+    active: bool,
+    since: Option<std::time::Instant>,
+    now: std::time::Instant,
+    grace: std::time::Duration,
+) -> (bool, Option<std::time::Instant>) {
+    if active { return (true, None); }
+    if !was_live { return (false, None); }
+    let start = since.unwrap_or(now);
+    if now.saturating_duration_since(start) < grace { (true, Some(start)) } else { (false, None) }
+}
+
+/// Switches the icon list between layered live-wallpaper mode and direct static-wallpaper painting.
+/// Only invalidates `list` on exit because `DESKTOP_STYLE` sets `WS_CLIPCHILDREN` and `list` already owns the icon surface.
+pub unsafe fn set_live(list: HWND, active: bool, cutouts: Vec<RECT>) {
     let was = LIVE_MODE.get();
-    let changed = STATE.with_borrow_mut(|s| { let ch = was != active || !rects_eq(&s.cutouts, &cutouts); s.cutouts = cutouts; s.pending = false; ch });
-    LIVE_MODE.set(active);
+    let now = std::time::Instant::now();
+    let (next_live, since) = next_live_state(was, active, LIVE_EXIT_SINCE.get(), now, LIVE_EXIT_GRACE);
+    LIVE_EXIT_SINCE.set(since);
+    let changed = STATE.with_borrow_mut(|s| {
+        let ch = was != next_live || !rects_eq(&s.cutouts, &cutouts);
+        s.cutouts = cutouts;
+        s.pending = false;
+        ch
+    });
+    LIVE_MODE.set(next_live);
     if !changed { return; }
     mark_surface_dirty();
     let ex = GetWindowLongPtrW(list, GWL_EXSTYLE);
-    if active {
+    if next_live {
         if !was {
             if (ex & WS_EX_LAYERED as isize) != 0 { SetWindowLongPtrW(list, GWL_EXSTYLE, ex & !(WS_EX_LAYERED as isize)); }
             SetWindowLongPtrW(list, GWL_EXSTYLE, ex | WS_EX_LAYERED as isize);
@@ -170,7 +201,7 @@ pub unsafe fn set_live(h: HWND, list: HWND, active: bool, cutouts: Vec<RECT>) {
     } else {
         SetWindowLongPtrW(list, GWL_EXSTYLE, ex & !(WS_EX_LAYERED as isize));
         render_core(list, None, None);
-        RedrawWindow(h, ptr::null(), ptr::null_mut(), RDW_INVALIDATE | RDW_ALLCHILDREN);
+        InvalidateRect(list, ptr::null(), 0);
     }
 }
 
@@ -277,6 +308,25 @@ fn last_row_uses_the_rendered_two_line_height_after_a_dpi_switch() {
         crate::ui::set_dpi(initial);
         clear_label_cache();
     }
+}
+
+#[cfg(test)]
+#[test]
+fn live_exit_hysteresis_absorbs_transient_drop() {
+    let t0 = std::time::Instant::now();
+    let t1 = t0 + std::time::Duration::from_millis(150);
+    let t2 = t0 + std::time::Duration::from_millis(2000);
+    let t3 = t0 + std::time::Duration::from_millis(2600);
+    assert_eq!(next_live_state(false, false, None, t0, LIVE_EXIT_GRACE), (false, None));
+    assert_eq!(next_live_state(false, true, None, t0, LIVE_EXIT_GRACE), (true, None));
+    // First miss starts grace window; still stays live at 150ms and 2000ms.
+    assert_eq!(next_live_state(true, false, None, t0, LIVE_EXIT_GRACE), (true, Some(t0)));
+    assert_eq!(next_live_state(true, false, Some(t0), t1, LIVE_EXIT_GRACE), (true, Some(t0)));
+    assert_eq!(next_live_state(true, false, Some(t0), t2, LIVE_EXIT_GRACE), (true, Some(t0)));
+    // Recovery clears grace window.
+    assert_eq!(next_live_state(true, true, Some(t0), t2, LIVE_EXIT_GRACE), (true, None));
+    // Sustained drop past grace exits live mode.
+    assert_eq!(next_live_state(true, false, Some(t0), t3, LIVE_EXIT_GRACE), (false, None));
 }
 
 #[cfg(test)]

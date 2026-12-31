@@ -140,6 +140,11 @@ pub(super) fn stays_away(screen: Screen, key: bool) -> bool {
     }
 }
 
+/// An open island keeps its last player controls across a brief missing media session between tracks.
+pub(super) fn media_grace(open: bool, gone_since: u64, now: u64) -> bool {
+    open && now.saturating_sub(gone_since) < MEDIA_GRACE_MS
+}
+
 /// Does the open island stay open? `over`: the pointer is on it; `quiet`: ms since the pointer last moved there, or
 /// since it left; `pinned`: a click asked to keep it. Nothing keeps it open for good.
 pub(super) fn stays_open(over: bool, quiet: u64, pinned: bool) -> bool {
@@ -156,6 +161,7 @@ pub(super) fn foreground_switched(opened: isize, now: isize) -> bool {
 
 /// Which size the island wants now. Pure, so the rules have tests. `open`: the pointer opened it or a click keeps it
 /// open; `hud`: it has a change to show; `rest`: the setting (rest_mode); `covered`: a maximized window is under it.
+#[allow(clippy::if_same_then_else)] // separate branches document timer vs stats precedence
 pub(super) fn target(open: bool, hud: bool, rest: u32, timer: bool, covered: bool, stats: bool) -> Size {
     if open {
         Size::Expanded

@@ -84,12 +84,15 @@ fn settings_window(pid: u32) -> Option<(HWND, HWND)> {
     Some((core, frame))
 }
 
+/// Matches `topbar`'s `SYNTH_TAG` (`"WRTS"`) so topbar's keyboard hook skips our own synthetic Alt tap.
+const SYNTH_TAG: usize = 0x5752_5453;
+
 /// A fullscreen game keeps the screen: Settings opens behind it unless it is brought to the front.
 pub(super) fn raise() {
     let Some((_, frame)) = proc::pids(SETTINGS).into_iter().find_map(settings_window) else { return };
     unsafe {
-        keybd_event(0x12, 0, 0, 0); // an Alt tap lets SetForegroundWindow through
-        keybd_event(0x12, 0, 2, 0);
+        keybd_event(0x12, 0, 0, SYNTH_TAG); // an Alt tap lets SetForegroundWindow through
+        keybd_event(0x12, 0, 2, SYNTH_TAG);
         if IsIconic(frame) != 0 {
             ShowWindow(frame, 9); // SW_RESTORE, only when minimized: a maximized window stays maximized
         }

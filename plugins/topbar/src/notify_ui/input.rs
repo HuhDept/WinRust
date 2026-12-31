@@ -110,7 +110,7 @@ unsafe fn hit_test(sx: i32, sy: i32) -> (Option<u64>, Option<(u64, CardAction)>,
 }
 
 unsafe fn activate_app(hwnd: HWND, uid: u64, notif_id: u32, aumid: &str, app: &str) {
-    crate::notif_activate::activate_async(uid, notif_id, aumid.to_string(), app.to_string());
+    crate::notif::activate::activate_async(uid, notif_id, aumid.to_string(), app.to_string());
     let _ = hwnd;
 }
 

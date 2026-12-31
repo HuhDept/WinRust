@@ -24,7 +24,7 @@ use std::{
     path::PathBuf,
     sync::{Arc, Mutex},
 };
-use winrust_common::{t, tf};
+use winrust_common::{tr, trf};
 
 type Res<T> = Result<T, Box<EvalAltResult>>;
 

@@ -57,9 +57,13 @@ pub const GOOD: u32 = rgb(48, 209, 88);
 pub const WARN: u32 = rgb(255, 214, 10);
 pub const BAD: u32 = rgb(255, 69, 58);
 
+fn base_pal() -> &'static Pal {
+    if style() == Style::Mac && mac_light() { &MAC_LIGHT } else { &PALS[ALL.iter().position(|&s| s == style()).unwrap_or(0)] }
+}
+
 pub fn pal() -> &'static Pal {
     if let Some(t) = super::atmos::current() { return &t.pal; }
-    let base = if style() == Style::Mac && mac_light() { &MAC_LIGHT } else { &PALS[ALL.iter().position(|&s| s == style()).unwrap_or(0)] };
+    let base = base_pal();
     let Some(o) = custom_colors() else { return base };
     // one leaked copy per (style, overrides): a handful at most, and pal() has to hand out a reference
     static CACHE: std::sync::Mutex<Vec<(usize, [u32; 8], &'static Pal)>> = std::sync::Mutex::new(Vec::new());
@@ -73,21 +77,17 @@ pub fn pal() -> &'static Pal {
     p
 }
 
-/// The style's palette with the user's colours on top. Lines, hover and pressed colours that were not set follow the
-/// background and text colours, so changing just the background still gives a consistent bar.
+/// The style's palette with the user's colours on top. Each slot overrides only its own field, leaving the rest of the base theme intact.
 pub(super) fn custom_pal(base: &Pal, o: [u32; 8]) -> Pal {
     let get = |i: usize, d: u32| if o[i] == u32::MAX { d } else { o[i] };
-    let bg = get(0, base.bg);
-    let text = get(5, base.text);
-    let derive = o[0] != u32::MAX || o[5] != u32::MAX;
     Pal {
-        bg,
-        line: get(1, if derive { mix(bg, text, 0.12) } else { base.line }),
-        hover: get(2, if derive { mix(bg, text, 0.07) } else { base.hover }),
-        active: get(3, if derive { mix(bg, text, 0.12) } else { base.active }),
+        bg: get(0, base.bg),
+        line: get(1, base.line),
+        hover: get(2, base.hover),
+        active: get(3, base.active),
         accent: get(4, base.accent),
-        text,
-        dim: get(6, if derive { mix(bg, text, 0.55) } else { base.dim }),
+        text: get(5, base.text),
+        dim: get(6, base.dim),
     }
 }
 
@@ -179,10 +179,13 @@ pub fn icon_ink() -> u32 {
     custom_colors().filter(|_| super::atmos::current().is_none()).map(|c| c[7]).filter(|&c| c != u32::MAX).unwrap_or(pal().text)
 }
 
-/// A raised surface (a card, a tile): pure white on the light style, a step up from the background on the dark ones.
+/// A raised surface (a card, a tile): pure white on the light style, a step up from the base style background on dark ones
+/// so custom `bg` / `text` overrides in `colors.txt` do not tint every plugin's cards.
 pub fn card() -> u32 {
     if let Some(t) = super::atmos::current() { return t.surface; }
-    if style().light() { rgb(255, 255, 255) } else { mix(pal().bg, pal().text, 0.06) }
+    if style().light() { return rgb(255, 255, 255); }
+    let p = base_pal();
+    mix(p.bg, p.text, 0.06)
 }
 
 /// Text and glyphs drawn on an accent fill.
@@ -223,5 +226,45 @@ mod tests {
         }
         assert!(dark(rgb(0, 0, 160)) && dark(rgb(120, 20, 40)) && dark(rgb(90, 90, 80)));
         assert!(!dark(rgb(0, 200, 0)) && !dark(rgb(255, 255, 255)));
+    }
+
+    #[test]
+    fn custom_pal_only_overrides_set_fields() {
+        let base = &PALS[0];
+
+        let mut only_bg = [u32::MAX; 8];
+        only_bg[0] = rgb(10, 20, 30);
+        let p = custom_pal(base, only_bg);
+        assert_eq!(p.bg, rgb(10, 20, 30));
+        assert_eq!(p.line, base.line);
+        assert_eq!(p.hover, base.hover);
+        assert_eq!(p.active, base.active);
+        assert_eq!(p.accent, base.accent);
+        assert_eq!(p.text, base.text);
+        assert_eq!(p.dim, base.dim);
+
+        let mut only_text = [u32::MAX; 8];
+        only_text[5] = rgb(200, 210, 220);
+        let p = custom_pal(base, only_text);
+        assert_eq!(p.bg, base.bg);
+        assert_eq!(p.line, base.line);
+        assert_eq!(p.hover, base.hover);
+        assert_eq!(p.active, base.active);
+        assert_eq!(p.accent, base.accent);
+        assert_eq!(p.text, rgb(200, 210, 220));
+        assert_eq!(p.dim, base.dim);
+
+        let mut multi = [u32::MAX; 8];
+        multi[0] = rgb(12, 24, 36);
+        multi[1] = rgb(40, 50, 60);
+        multi[4] = rgb(250, 100, 50);
+        let p = custom_pal(base, multi);
+        assert_eq!(p.bg, rgb(12, 24, 36));
+        assert_eq!(p.line, rgb(40, 50, 60));
+        assert_eq!(p.hover, base.hover);
+        assert_eq!(p.active, base.active);
+        assert_eq!(p.accent, rgb(250, 100, 50));
+        assert_eq!(p.text, base.text);
+        assert_eq!(p.dim, base.dim);
     }
 }
