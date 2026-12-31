@@ -71,7 +71,7 @@ impl Data {
         for g in gs.iter().take(3) {
             let (a, now): (f32, f32) = (avg(g), g.iter().map(|p| p.cpu).sum());
             if a >= 8.0 {
-                let mut t = trf!("rtaskmgr.id_cpu_averages_a_0_over_the_last_30_s_now_now_0", disp(g));
+                let mut t = trf!("rtaskmgr.id_cpu_averages_a_0_over_the_last_30_s_now_now_0", disp(g), a = a, now = now);
                 if g[0].name.eq_ignore_ascii_case("svchost.exe") {
                     let top = g.iter().max_by(|x, y| x.avg.total_cmp(&y.avg)).unwrap();
                     if let Some(s) = self.svc_pids.get(&top.pid) {
