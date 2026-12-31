@@ -124,6 +124,10 @@ pub(crate) unsafe fn start_cmd(file: String, args: String, admin: bool, line: Op
     if !admin && args.is_empty() && winrust_common::open_this_pc(&file) {
         return true;
     }
+    if !admin && args.is_empty() && file.trim().to_ascii_lowercase().starts_with("ms-settings:") {
+        winrust_common::settings::open_native(file.trim());
+        return true;
+    }
     let (file, args) = run::control_applet(file, args);
     let file = run::past_alias(&file);
     if !admin && let Some(rx) = winrust_common::replacement_file_manager() {
