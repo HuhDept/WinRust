@@ -465,4 +465,72 @@ mod tests {
         let b3 = resolved_bar_arc();
         assert!(!Arc::ptr_eq(&b1, &b3), "system context refresh must rebuild Arc");
     }
+
+    fn temp_dir(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("winrust-overrides-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn first_overrides_write_folds_the_legacy_mirrors_and_leaves_them_alone() {
+        let dir = temp_dir("fold-a");
+        std::fs::write(dir.join("corners.txt"), "square").unwrap();
+        let next = update_overrides_in(Some(&dir), |o| o.light = Some(true)).unwrap();
+        assert_eq!(next.corners, Some(CornerMode::Square));
+        assert_eq!(next.light, Some(true));
+        let saved = std::fs::read_to_string(dir.join("overrides.txt")).unwrap();
+        assert!(saved.contains("corners=square") && saved.contains("light=1"), "{saved}");
+        assert_eq!(std::fs::read_to_string(dir.join("corners.txt")).unwrap(), "square", "mirror untouched");
+        assert!(!dir.join("side.txt").exists(), "no mirror is created");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_existing_overrides_file_ignores_the_legacy_mirrors() {
+        let dir = temp_dir("fold-b");
+        std::fs::write(dir.join("overrides.txt"), "bar_opacity=70\n").unwrap();
+        std::fs::write(dir.join("corners.txt"), "square").unwrap();
+        let next = update_overrides_in(Some(&dir), |o| o.light = Some(true)).unwrap();
+        assert_eq!(next.corners, None, "legacy ignored once overrides.txt exists");
+        assert_eq!(next.bar_opacity, Some(70));
+        assert_eq!(next.light, Some(true));
+        assert_eq!(std::fs::read_to_string(dir.join("corners.txt")).unwrap(), "square");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_legacy_bar_opacity_file_folds_into_the_user_opacity_and_keeps_its_key() {
+        let dir = temp_dir("fold-c");
+        std::fs::write(dir.join("bar-opacity.txt"), "85").unwrap();
+        let next = update_overrides_in(Some(&dir), |o| o.align_left = Some(true)).unwrap();
+        assert_eq!(next.bar_opacity, Some(85));
+        assert_eq!(next.align_left, Some(true));
+        let saved = std::fs::read_to_string(dir.join("overrides.txt")).unwrap();
+        assert!(saved.contains("bar_opacity=85") && saved.contains("align_left=1"), "{saved}");
+        assert_eq!(std::fs::read_to_string(dir.join("bar-opacity.txt")).unwrap(), "85", "mirror untouched");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn preset_switch_starts_from_the_folded_legacy_and_keeps_or_resets() {
+        // keep=false: the switch clears every property override and writes overrides.txt once.
+        let dir = temp_dir("fold-sw");
+        std::fs::write(dir.join("corners.txt"), "square").unwrap();
+        let next = preset_switch_in(Some(&dir)).unwrap();
+        assert_eq!(next, UserOverrides::default());
+        assert!(dir.join("overrides.txt").exists(), "the switch wrote overrides.txt");
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // keep=true: the file's overrides stay, nothing is rewritten, and no mirror is touched.
+        let dir = temp_dir("fold-keep");
+        write_file_in(Some(&dir), "overrides.txt", "keep_overrides_on_preset_switch=1\ncorners=square\n").unwrap();
+        let before = std::fs::read_to_string(dir.join("overrides.txt")).unwrap();
+        let next = preset_switch_in(Some(&dir)).unwrap();
+        assert_eq!(next.corners, Some(CornerMode::Square));
+        assert!(next.keep_overrides_on_preset_switch);
+        assert_eq!(std::fs::read_to_string(dir.join("overrides.txt")).unwrap(), before);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
