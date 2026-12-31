@@ -374,3 +374,8 @@
 "installer.automatic_updates_enabled" = "mises à jour automatiques activées"
 "installer.checks_disabled_but_could_not_disable_th" = "Vérifications désactivées, mais impossible de désactiver la tâche : {e}"
 "installer.automatic_updates_disabled" = "mises à jour automatiques désactivées"
+"installer.demo_all_updated_apps_restarted" = "Démo : toutes les applications mises à jour ont redémarré."
+"installer.demo_mode_update_available_v0_8_8_click" = "Mode démo - mise à jour disponible : v0.8.8 (cliquez sur Mettre à jour pour prévisualiser la progression et le redémarrage)"
+"installer.demo_updating_to" = "Démo : mise à jour vers {version}…"
+"installer.demo_complete_nothing_changed_on_disk" = "Démo terminée ({version}) - rien n'a été modifié sur le disque"
+"installer.already_replaced_by_another_program_left" = "déjà remplacé par un autre programme, laissé tel quel"
