@@ -211,8 +211,8 @@ pub(crate) fn warmup() {
     });
 }
 
-/// Waits for the inherited folder settings before reading rows on a worker.
-pub(crate) fn load_on_worker() {
+/// Loads inherited folder settings once on the warmup worker.
+fn load_on_worker() {
     if !cfg!(test) { let _ = BAGS.get_or_init(load_all); }
 }
 

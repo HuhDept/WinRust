@@ -46,9 +46,8 @@ pub(super) fn loaded() { LOADING.set(None); }
 #[cfg(test)]
 pub(super) fn set_loading_for_test(req: Option<u32>) { LOADING.set(req); }
 
-/// Reads a folder after its inherited Windows settings are available.
+/// Reads a folder without waiting for background ShellBags warmup.
 fn read_on_worker(dir: PathBuf, portable_pidl: Option<sh::PortablePidl>) -> Read {
-    if !no_folder(&dir) && !sh::is_portable(&dir) { shellbags::load_on_worker(); }
     read(dir, portable_pidl)
 }
 
