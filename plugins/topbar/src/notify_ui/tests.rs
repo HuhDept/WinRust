@@ -128,7 +128,7 @@ fn live_side_change_preserves_continuity_and_shares_preference_key() {
     use super::liquid::{AnchorSample, DockCapState};
     use super::place::DockBridge;
 
-    // Preference key parity between bar_state OPTS and WinRust Settings.
+    // Preference key parity between bar::state OPTS and WinRust Settings.
     assert_eq!(crate::OPTS[crate::Opt::NotifySide as usize].1, "topbar-notify-side.txt");
 
     // Live anchor switch on active CardAnim keeps screen-space card x/y identical with zero jump.

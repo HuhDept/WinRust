@@ -269,7 +269,7 @@ pub(crate) fn size_name(n: u8) -> &'static str {
 pub(crate) unsafe fn relook(moved: bool) {
     let bar = BAR.load(Relaxed) as HWND;
     if bar.is_null() { return; } // `--preview settings`: no bar to move, and no work area of anyone else's to reserve
-    crate::bar_timer::cleanup_inactive_style();
+    crate::bar::timer::cleanup_inactive_style();
     place(bar);
     if moved {
         fs_update(bar); bar_anim(bar);

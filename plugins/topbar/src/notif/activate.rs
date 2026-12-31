@@ -2,7 +2,7 @@
 //! Uses exact AUMID matching first, then OS-registered executable paths and unambiguous stem equality; never spawns
 //! a stale `LocalServer32` copy when a matching process is already running, and never fakes success.
 
-use super::*;
+use crate::*;
 use crate::notify_ui::app_icon::exact_stem_matches;
 use std::collections::HashSet;
 use std::time::{Duration, Instant};

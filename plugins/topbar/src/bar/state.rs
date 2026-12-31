@@ -1,6 +1,6 @@
 //! topbar: core bar constants, option table, and shared thread-local/atomic state.
 //! (split out of main.rs; shares its items through `super::*`).
-use super::*;
+use crate::*;
 pub(crate) const GOOD: u32 = winrust_common::style::GOOD;
 pub(crate) const BAD: u32 = winrust_common::style::BAD;
 pub(crate) const WARN: u32 = winrust_common::style::WARN;
@@ -64,7 +64,7 @@ pub(crate) const TOAST: u32 = WM_APP + 20; // posted by notif::poll: new notific
 pub(crate) const VOLUME_READ: u32 = WM_APP + 29; // posted by poll_volume's thread: a new volume or output device
 pub(crate) const BRIGHTNESS_READ: u32 = WM_APP + 30; // posted by poll_brightness_osd's thread: panel brightness and AC state
 pub(crate) const DESKTOP_CHANGED: u32 = WM_APP + 31; // posted by desk_osd watcher when the active virtual desktop changes
-pub(crate) const BRIGHTNESS_SET: u32 = WM_APP + 32; // posted by bar_wheel's worker: wheel brightness level (0..=100)
+pub(crate) const BRIGHTNESS_SET: u32 = WM_APP + 32; // posted by bar::wheel's worker: wheel brightness level (0..=100)
 pub(crate) const NEXT_LANG: u32 = WM_APP + 16; // posted by the keyboard hook: Win+Space (wp 1 = Shift held: previous layout)
 pub(crate) const FLASH_TIMER: usize = 47; // the blink of a window asking for attention
 pub(crate) const DIM_TIMER: usize = 49; // idle taskbar dimming fade and hover poll
@@ -292,10 +292,10 @@ thread_local! {
 pub(crate) static SCALE_BITS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3F80_0000); // 1.0f32 shared across worker threads
 // ---------- taskbar / appbar ----------
 pub(crate) const FCELL: i32 = 38;
-/// The first arm that matches takes a tick: HOST_TIMER was once 45, a number `bar_timer` uses for a drag, and never ran.
+/// The first arm that matches takes a tick: HOST_TIMER was once 45, a number `bar::timer` uses for a drag, and never ran.
 #[test]
 fn named_bar_timers_do_not_reuse_a_number_of_bar_timer() {
-    let used: Vec<usize> = include_str!("bar_timer.rs").split("wp == ").skip(1)
+    let used: Vec<usize> = include_str!("timer.rs").split("wp == ").skip(1)
         .filter_map(|s| s.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()).collect();
     assert!(used.contains(&45));
     let named = [HOST_TIMER, FLASH_TIMER, DIM_TIMER, LANG_TIMER, UNLOCK_TIMER, tray::hover::TIMER, EJECT_TIMER, TASKBAR_REHIDE_TIMER];
