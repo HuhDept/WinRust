@@ -167,6 +167,7 @@ pub(crate) unsafe fn scope_chip_metrics(chrome: HWND, dir: &Path) -> Option<(Str
 
 /// Path parts with the folder each one opens: C:\Users\me -> [("C:", C:\), ("Users", C:\Users), ("me", C:\Users\me)].
 pub(crate) fn crumbs_of(dir: &Path) -> Vec<(String, PathBuf)> {
+    if let Some(out) = crate::ftp::crumbs(dir) { return out; }
     if no_folder(dir) { return vec![(crate::label(dir), dir.to_path_buf())]; }
     if let Some(out) = portable_crumbs(dir) { return out; }
     let mut acc = PathBuf::new();

@@ -126,6 +126,7 @@ pub(crate) fn finish_job_transfer(h: HWND, ok: bool) {
 /// Returns `true` when an asynchronous transfer was started or queued.
 pub(crate) fn paste(h: HWND, dir: &PathBuf) -> bool {
     if zipx::split_zip(dir).is_some() { return false; } // an archive is read-only here
+    if let Some(paths) = crate::ftp::clip_get() { return jobs::download_ftp(h as isize, paths, dir.clone()); }
     let clipboard = clipboard_sequence();
     if shell_transfer::has_clipboard(clipboard) { return true; }
     // this cut is already on its way (the clipboard keeps it until it has arrived)
@@ -137,8 +138,13 @@ pub(crate) fn paste(h: HWND, dir: &PathBuf) -> bool {
             if crate::clipboard_file::available() { crate::clipboard_file::paste_data(h, dir); }
             return false;
         }
+        if let Some(paths) = crate::ftp::clipboard_ftp_items() { return jobs::download_ftp(h as isize, paths, dir.clone()); }
         return shell_transfer::start_paste_items(h, dir.clone());
     };
+    if paths.iter().any(|p| crate::ftp::is_ftp(p)) {
+        let ftp: Vec<PathBuf> = paths.into_iter().filter(|p| crate::ftp::is_ftp(p)).collect();
+        return jobs::download_ftp(h as isize, ftp, dir.clone());
+    }
     start_transfer(h, paths, dir.clone(), cut, clipboard, AfterTransfer::Paste, None)
 }
 

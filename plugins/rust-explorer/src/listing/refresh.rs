@@ -41,6 +41,7 @@ fn print_of(rows: &[Row]) -> u64 {
 
 /// `dir` was deleted or renamed. A share or a drive that is away with all its folders does not count: it can come back.
 pub(super) fn gone(dir: &Path) -> bool {
+    if crate::ftp::is_ftp(dir) { return false; }
     exact::metadata(dir).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) && dir.ancestors().last().is_some_and(Path::is_dir)
 }
 

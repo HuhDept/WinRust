@@ -171,6 +171,15 @@ fn read_sorted(dir: &PathBuf, (col, asc): (usize, bool), complete: bool) -> Resu
     if sh::is_portable(dir) {
         return Ok(rows_from_portable(sh::portable_rows(dir).ok_or(None)?, (col, asc)));
     }
+    if crate::ftp::is_ftp(dir) {
+        let mut rows: Vec<Row> = crate::ftp::rows(dir)?.into_iter().map(|e| Row {
+            avail: 0, display_date: None, name: e.name, dir: e.dir,
+            size: if e.dir { SIZE_UNKNOWN } else { e.size.unwrap_or(SIZE_UNKNOWN) },
+            time: e.time, created: 0, duration: None, icon: e.icon, thumb: pictures::NO_THUMB, hdr: false, grp: -1,
+        }).collect();
+        sort_rows(&mut rows, col, asc, None);
+        return Ok(rows);
+    }
     if !desk() && !complete {
         if let Some((arc, inner)) = zipx::split_zip(dir) { // inside a .zip: its entries are the rows
             let mut rows: Vec<Row> = zipx::list_dir(&arc, &inner).map_err(|_| None)?.into_iter().map(|i| Row { avail: 0, display_date: None, name: i.name, dir: i.dir, size: if i.dir { SIZE_UNKNOWN } else { i.size }, time: i.time, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
@@ -221,7 +230,7 @@ fn read_sorted(dir: &PathBuf, (col, asc): (usize, bool), complete: bool) -> Resu
 /// Loads `dir` into the file list and the active tab. Unreadable dir (access denied, gone) leaves the view unchanged.
 /// Never call with ST borrowed: the list sends GETDISPINFO back into the window proc.
 pub(crate) fn changed_at(dir: &Path) -> Option<std::time::SystemTime> {
-    if unc_server(dir).is_some() { return None; } // bare \\server: not a file-system folder, do not wait on the network
+    if crate::ftp::is_ftp(dir) || unc_server(dir).is_some() { return None; } // virtual folder: not a file-system folder
     exact::metadata(dir).and_then(|m| m.modified()).ok()
 }
 

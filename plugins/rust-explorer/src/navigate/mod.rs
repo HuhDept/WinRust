@@ -137,6 +137,7 @@ pub(super) fn general_icon(name: &str, dir: bool) -> i32 {
 /// System image-list index. Extension-based (no disk access) except for files that carry their own icon.
 /// Can take long on a slow disk: the file list asks through rowicons.rs.
 pub(super) fn icon_of(p: &PathBuf, dir: bool) -> i32 {
+    if crate::ftp::is_ftp(p) { return general_icon(&p.to_string_lossy(), dir); }
     if unc_server(p).is_some() { return ui::stock_icon(windows_sys::Win32::UI::Shell::SIID_DESKTOPPC); } // a computer is not asked for its icon
     if is_bin(p) {
         use windows_sys::Win32::UI::Shell::{SHGSI_SYSICONINDEX, SHSTOCKICONINFO, SIID_RECYCLER, SIID_RECYCLERFULL, SHGetStockIconInfo};
@@ -189,7 +190,7 @@ fn row_icon_with(cell: &RefCell<State>, i: usize, resolve: impl FnOnce(&PathBuf,
         Some(Err(idx)) => return idx,
         None => return -1,
     };
-    let idx = resolve(&dir.join(&name), is_dir);
+    let idx = resolve(&exact::row_path(&dir, &name), is_dir);
     if let Ok(mut st) = cell.try_borrow_mut() {
         apply_row_icon(&mut st, &dir, i, &name, is_dir, idx);
     }

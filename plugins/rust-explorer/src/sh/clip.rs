@@ -140,7 +140,7 @@ pub(super) fn preferred_drop_effect(o: &IDataObject) -> Option<u32> {
 /// What is on the system clipboard as files: (paths, cut?). None = no files there.
 /// Something Paste can take: files, shell items such as a phone's (#160), or virtual files such as RDP's (#617).
 /// Without any of them it is greyed out (#438).
-pub fn can_paste() -> bool { has_files() || crate::clipboard_file::available() }
+pub fn can_paste() -> bool { has_files() || crate::ftp::clip_available() || crate::clipboard_file::available() }
 
 pub fn has_files() -> bool {
     unsafe {

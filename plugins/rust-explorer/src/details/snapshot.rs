@@ -101,13 +101,13 @@ pub(super) fn snapshot() -> Info {
         if sel.count > 1 {
             let mut fields = vec![];
             if sel.bytes > 0 { fields.push(Field { cap: size_label(), val: size_text(sel.bytes) }); }
-            let icon = if *icon >= 0 { *icon } else { info_icon(&dir.join(name), *is_dir) };
+            let icon = if *icon >= 0 { *icon } else { info_icon(&crate::exact::row_path(&dir, name), *is_dir) };
             return Info { path: dir, name: selected_title(sel.count), fields, icon, can_props: false, pic: false, stamp: (0, 0) };
         }
-        let path = dir.join(name);
+        let path = crate::exact::row_path(&dir, name);
         let display = title_of(name, *is_dir);
         // pictures and icons show their own image; never decode virtual (zip / portable) entries
-        let pic = !icons_only::on() && !*is_dir && !in_zip() && !sh::is_portable(&dir) && is_picture(&path);
+        let pic = !icons_only::on() && !*is_dir && !in_zip() && !sh::is_portable(&dir) && !crate::ftp::is_ftp(&dir) && is_picture(&path);
         let mut fields = vec![Field { cap: type_label(), val: type_text(name, *is_dir) }];
         if pic {
             if let Some((w, h)) = preview_dims(&path) { fields.push(Field { cap: resolution_label(), val: format!("{w} × {h}") }); }
@@ -125,7 +125,7 @@ pub(super) fn snapshot() -> Info {
             name: display,
             fields,
             icon: if *icon >= 0 { *icon } else { info_icon(&path, *is_dir) },
-            can_props: !is_special_row(name) && !in_zip() && !sh::is_portable(&dir),
+            can_props: !is_special_row(name) && !in_zip() && !sh::is_portable(&dir) && !crate::ftp::is_ftp(&dir),
             pic,
             stamp: (*size, *time),
         };
@@ -137,7 +137,7 @@ pub(super) fn snapshot() -> Info {
     if is_home(&dir) {
         return Info { path: dir, name: home_label().to_string(), fields: vec![], icon: general_icon("", true), can_props: false, pic: false, stamp: (0, 0) };
     }
-    let zip_or_portable = in_zip() || sh::is_portable(&dir);
+    let zip_or_portable = in_zip() || sh::is_portable(&dir) || crate::ftp::is_ftp(&dir);
     let (name, mut fields) = match ui::drive_info(&dir.to_string_lossy()) {
         Some((title, kind, cap)) => (title, drive_fields(kind, cap)),
         None => (label(&dir), vec![Field { cap: type_label(), val: type_text(&dir.to_string_lossy(), true) }, Field { cap: location_label(), val: location_of(&dir) }]),
@@ -149,7 +149,7 @@ pub(super) fn snapshot() -> Info {
     }
     let icon = ui::device_icon(&dir).filter(|&i| i >= 0)
         .unwrap_or_else(|| if there { info_icon(&dir, true) } else { general_icon(&dir.to_string_lossy(), true) });
-    Info { path: dir.clone(), name, fields, icon, can_props: !in_zip() && (!sh::is_portable(&dir) || ui::device_icon(&dir).is_some()), pic: false, stamp: (0, 0) }
+    Info { path: dir.clone(), name, fields, icon, can_props: !in_zip() && !crate::ftp::is_ftp(&dir) && (!sh::is_portable(&dir) || ui::device_icon(&dir).is_some()), pic: false, stamp: (0, 0) }
 }
 
 /// The Properties button: a fixed-width button at the bottom left, whatever the pane width.

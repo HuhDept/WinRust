@@ -67,7 +67,7 @@ fn portable_paste_uses_the_shell_item_at_selection() {
     unsafe { OleUninitialize() };
 }
 
-pub(super) unsafe fn name_of(it: &IShellItem, sigdn: SIGDN) -> Option<String> {
+pub(crate) unsafe fn name_of(it: &IShellItem, sigdn: SIGDN) -> Option<String> {
     unsafe {
         let p = it.GetDisplayName(sigdn).ok()?;
         let s = p.to_string().ok();
@@ -77,7 +77,7 @@ pub(super) unsafe fn name_of(it: &IShellItem, sigdn: SIGDN) -> Option<String> {
 }
 
 /// None when the folder cannot be opened (the device is gone).
-pub(super) unsafe fn children(parent: &IShellItem) -> Option<Vec<IShellItem>> { unsafe {
+pub(crate) unsafe fn children(parent: &IShellItem) -> Option<Vec<IShellItem>> { unsafe {
     collect_children(|| parent.BindToHandler(None, &BHID_EnumItems).ok(),
                      |en: &mut IEnumShellItems, buf, n| en.Next(buf, Some(n)).is_ok())
 } }
@@ -116,7 +116,7 @@ fn shell_enumeration_keeps_partial_batches_and_restarts_on_failure() {
     }
 }
 
-unsafe fn item_icon(it: &IShellItem) -> i32 {
+pub(crate) unsafe fn item_icon(it: &IShellItem) -> i32 {
     let Ok(pidl) = (unsafe { SHGetIDListFromObject(it) }) else { return -1; };
     let mut fi: windows_sys::Win32::UI::Shell::SHFILEINFOW = unsafe { std::mem::zeroed() };
     let ok = unsafe {
@@ -182,7 +182,7 @@ pub fn portable_devices() -> Vec<String> {
 
 const PKEY_SIZE: PROPERTYKEY = PROPERTYKEY { fmtid: GUID::from_u128(0xb725f130_47ef_101a_a5f1_02608c9eebac), pid: 12 }; // System.Size
 
-pub(super) unsafe fn item_size(it: &IShellItem) -> Option<u64> {
+pub(crate) unsafe fn item_size(it: &IShellItem) -> Option<u64> {
     let it2: IShellItem2 = it.cast().ok()?;
     unsafe { it2.GetUInt64(&PKEY_SIZE).ok() }
 }

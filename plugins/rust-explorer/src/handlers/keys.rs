@@ -138,7 +138,7 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
             Action::ExplorerForward => unsafe { PostMessageW(h, WM_NAV, 2, 0); },
             Action::ExplorerProperties => unsafe { PostMessageW(h, WM_NAV, 3, 0); },
             Action::ExplorerRename => if can_rename(&dir) { batch_rename::start(h); }
-            Action::ExplorerDelete => if !paths.is_empty() && !in_zip() {
+            Action::ExplorerDelete => if !paths.is_empty() && !in_zip() && !crate::ftp::is_ftp(&dir) {
                 delete_key(h, &paths);
             }
             Action::ExplorerCopyPath => if !paths.is_empty() {
@@ -171,7 +171,7 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
         if i != active { tab_select(h, i); } else { ui::reveal_active_tab(); }
         return true;
     }
-    if mods == sc::MOD_SHIFT && vk == 0x2E && !paths.is_empty() && !in_zip() {
+    if mods == sc::MOD_SHIFT && vk == 0x2E && !paths.is_empty() && !in_zip() && !crate::ftp::is_ftp(&dir) {
         delete_permanently(h, &paths, true);
         return true;
     }
@@ -208,7 +208,10 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
                 copy_paths(h, &paths, false);
                 return true;
             }
-            0x43 | 0x58 if !paths.is_empty() => {
+            0x43 if !paths.is_empty() && crate::ftp::is_ftp(&dir) => {
+                if crate::ftp::clip_set(h as *mut _, &paths) { return true; }
+            }
+            0x43 | 0x58 if !paths.is_empty() && !crate::ftp::is_ftp(&dir) => {
                 copy_paths(h, &paths, vk == 0x58);
                 return true;
             }

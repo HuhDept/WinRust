@@ -103,7 +103,7 @@ pub(super) fn icon_soon(h: HWND, dir: &Path, i: usize, name: &str, is_dir: bool)
         return general;
     }
     if mark_asked(dir, i, name) && !ask(Ask::Row { era: wm::LISTING.current(), epoch: type_gen(), hwnd: h as isize, dir: dir.to_path_buf(), i, name: name.to_string(), is_dir }) {
-        let icon = icon_of(&dir.join(name), is_dir);
+        let icon = icon_of(&exact::row_path(dir, name), is_dir);
         store_row_icon(dir, i, name, is_dir, icon);
         return icon;
     }
@@ -134,7 +134,7 @@ fn ask(a: Ask) -> bool {
                     }
                 }
                 Ask::Row { era, epoch, hwnd, dir, i, name, is_dir } => {
-                    let icon = icon_of(&dir.join(&name), is_dir);
+                    let icon = icon_of(&exact::row_path(&dir, &name), is_dir);
                     if wm::LISTING.is_live(era) && epoch == type_gen() {
                         enqueue_found(hwnd, WM_ICON, Found::Row(FoundRow { era, epoch, dir, i, name, is_dir, icon }));
                     }

@@ -252,6 +252,7 @@ pub fn toggle_pause() -> bool {
 mod archive;
 mod copy;
 mod delete;
+mod ftp;
 mod rate;
 pub(crate) mod tar_rar;
 mod under;
@@ -259,6 +260,7 @@ mod verify;
 mod volume;
 mod walk;
 pub use archive::{zip, is_archive, archive_stem, extract, extract_names, take_out};
+pub use ftp::download_ftp;
 #[cfg(test)]
 use archive::{extract_one, zip_name, zip_now};
 #[cfg(test)]

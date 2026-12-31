@@ -44,6 +44,10 @@ pub(super) fn has_property_sheet(path: &Path) -> bool { !is_home(path) }
 
 pub(super) fn properties(path: &PathBuf) {
     if !has_property_sheet(path) { return; }
+    if crate::ftp::is_ftp(path) {
+        let _ = crate::ftp::properties(ptr::null_mut(), path);
+        return;
+    }
     if sh::is_portable(path) {
         let _ = sh::portable_properties(ptr::null_mut(), path);
         return;
@@ -231,6 +235,11 @@ pub(super) unsafe fn activate(h: HWND, p: PathBuf, is_dir: bool) {
     // a namespace row of the desktop (Recycle Bin, This PC, Control Panel, Network): desk_sys opens it, the rest of
     // this function only ever sees real files
     if activate_row(h, &p) { return; }
+    if crate::ftp::is_ftp(&p) {
+        if is_dir { go(h, p); }
+        else if let Err(e) = crate::ftp::open_item(h, &p) { warn(h, &not_opened_text(&p, &e.message())); }
+        return;
+    }
     // a file inside a zip: a real copy in the temp folder first
     if !is_dir && taken_by_job(h, std::slice::from_ref(&p), true) { return; }
     let p = match zip_names(std::slice::from_ref(&p)) {

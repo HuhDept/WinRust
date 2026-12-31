@@ -2,7 +2,7 @@ use std::{ffi::OsString, os::windows::ffi::{OsStrExt, OsStringExt}, path::PathBu
 
 /// `read_dir` accepts forward slashes, but the shell needs backslashes in paths built from this folder (#1657).
 pub(super) fn normalize(dir: PathBuf) -> PathBuf {
-    if !dir.as_os_str().as_encoded_bytes().contains(&b'/') { return dir; }
+    if crate::ftp::is_ftp(&dir) || !dir.as_os_str().as_encoded_bytes().contains(&b'/') { return dir; }
     let wide: Vec<u16> = dir.as_os_str().encode_wide().map(|c| if c == b'/' as u16 { b'\\' as u16 } else { c }).collect();
     OsString::from_wide(&wide).into()
 }

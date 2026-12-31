@@ -87,6 +87,7 @@ pub(crate) fn show_name(name: &OsStr) -> String {
 
 /// The file of a row of `dir`, see `show_name`.
 pub(crate) fn row_path(dir: &Path, name: &str) -> PathBuf {
+    if crate::ftp::is_ftp(dir) { return crate::ftp::join(dir, name); }
     if crate::this_pc(dir) { return PathBuf::from(name); }
     let plain = dir.join(name);
     if !name.contains('\u{FFFD}') { return plain; }

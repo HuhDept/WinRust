@@ -142,7 +142,7 @@ unsafe fn ask(list: HWND) {
             let r = st.rows.get(row as usize)?;
             if r.hdr { return None; }
             let media = !r.dir && !(crate::this_pc(&st.dir) && !crate::ui::searching())
-                && !crate::in_zip() && !crate::sh::is_portable(&st.dir);
+                && !crate::in_zip() && !crate::sh::is_portable(&st.dir) && !crate::ftp::is_ftp(&st.dir);
             let path = media.then(|| crate::exact::row_path(&st.dir, &r.name)).filter(|p| is_media(p));
             Some(path)
         })
