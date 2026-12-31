@@ -4,8 +4,8 @@
 use super::nc_frame::{apply_top_rounded_rgn, needs_top_rounded_rgn};
 use crate::{
     style::{
-        CornerMode, ResolvedTheme, color::ColorRef, set_dark_title_bar, set_window_border_color,
-        set_window_caption_color, set_window_corner_preference, set_window_text_color,
+        CornerMode, ResolvedTheme, claim_caption, color::ColorRef, set_dark_title_bar,
+        set_window_border_color, set_window_corner_preference,
     },
     ui_metrics::DpiSnap,
 };
@@ -13,6 +13,7 @@ use windows_sys::Win32::{
     Foundation::{HWND, RECT},
     UI::{HiDpi::GetDpiForWindow, WindowsAndMessaging::{GetWindowRect, IsZoomed}},
 };
+
 
 /// `DWMWCP_DONOTROUND` (Win11 SDK).
 pub const DWMWCP_DONOTROUND: u32 = 1;
@@ -89,10 +90,9 @@ pub fn apply_chrome_lite_attrs(hwnd: isize, attrs: &ChromeLiteAttrs) {
     }
     // DWM 19 (Win10 1809–1909) or 20 (Win10 2004+ / Win11)
     set_dark_title_bar(hwnd, attrs.dark_mode);
+    claim_caption(hwnd, attrs.caption_color.raw(), attrs.text_color.raw());
     set_window_corner_preference(hwnd, attrs.corner_preference);
     set_window_border_color(hwnd, attrs.border_color.raw());
-    set_window_caption_color(hwnd, attrs.caption_color.raw());
-    set_window_text_color(hwnd, attrs.text_color.raw());
 }
 
 #[cfg(test)]
