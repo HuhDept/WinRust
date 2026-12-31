@@ -10,7 +10,7 @@ use windows_sys::Win32::{
     System::LibraryLoader::GetModuleHandleW,
     UI::{Controls::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
-use winrust_common::{THIS_PC, style::{pal, style, ui_face, icon_face}, t};
+use winrust_common::{THIS_PC, style::{pal, style, ui_face, icon_face}, tr};
 
 pub use folder::choose_folder;
 use listing::Want;
@@ -73,7 +73,7 @@ unsafe fn run(h: HWND,v: &View,folder: PathBuf, filters:&[(&str,&str)], host:HWN
     let set=|id,s:&str| { SetDlgItemTextW(h,id,w(s).as_ptr()); };
     let load=|path:PathBuf,want:Want| {
         if path.as_os_str().is_empty() { return false; }
-        set(STATUS,t!("Загрузка…","Loading…", ar: "جارٍ التحميل…",ja:"読み込み中…",pt:"Carregando…",zh:"加载中…", es: "Cargando…",tw:"載入中…", uk: "Завантаження…", de: "Wird geladen…", pl: "Ładowanie…"));
+        set(STATUS,tr!("rust_explorer.loading"));
         EnableWindow(control(LIST),0);
         reader.request(path,want)
     };
@@ -125,7 +125,7 @@ unsafe fn run(h: HWND,v: &View,folder: PathBuf, filters:&[(&str,&str)], host:HWN
                 listing::Result::Failed=>{
                     if current.as_os_str().is_empty() { return Choice::Windows; }
                     set(LOCATION,&shown(&current));
-                    set(STATUS,t!("Файл или папка недоступны","File or folder unavailable", ar: "الملف أو المجلد غير متوفر",ja:"ファイルまたはフォルダーが利用できません",pt:"Arquivo ou pasta indisponível",zh:"文件或文件夹不可用", es: "Archivo o carpeta no disponible",tw:"檔案或資料夾無法使用", uk: "Файл або тека недоступні", de: "Datei oder Ordner nicht verfügbar", pl: "Plik lub folder niedostępny"));
+                    set(STATUS,tr!("rust_explorer.file_or_folder_unavailable"));
                 }
             }
             // a list or button disabled while it had the focus leaves none behind

@@ -63,6 +63,25 @@ pub(crate) fn should_auto_copy(opt_on: bool, video: bool) -> bool {
     opt_on && !video
 }
 
+/// How an auto-copy completion should be surfaced for `Opt::ShotHint` (0 = Preview, 2 = Brief, 1 = Off).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AutoNotice {
+    Skip,
+    BriefPill,
+    BriefError,
+    PreviewCard,
+}
+
+/// Maps `Opt::ShotHint` and clipboard outcome to the notice mode, mirroring `shot::notice::notice`.
+pub(crate) fn auto_notice(shot_hint: u32, copied: bool) -> AutoNotice {
+    match shot_hint {
+        1 => AutoNotice::Skip,
+        2 if copied => AutoNotice::BriefPill,
+        2 => AutoNotice::BriefError,
+        _ => AutoNotice::PreviewCard,
+    }
+}
+
 /// Action visibility `(show_copy, show_edit, show_folder)` for an auto-copy notification card.
 /// Neither Edit nor retry Copy is exposed when no valid retained bitmap exists.
 pub(crate) fn notice_actions(copied: bool, has_bmp: bool) -> (bool, bool, bool) {
@@ -184,29 +203,45 @@ pub(crate) unsafe fn finish(piece: HBITMAP, app: &str) -> bool {
 
 fn title_for(copied: bool) -> String {
     if copied {
-        t!("Скриншот скопирован в буфер обмена", "Screenshot copied to clipboard", ar: "نُسخت لقطة الشاشة إلى الحافظة", ja: "スクリーンショットをクリップボードにコピーしました", pt: "Captura de tela copiada para a área de transferência", zh: "截图已复制到剪贴板", es: "Captura de pantalla copiada al portapapeles", de: "Screenshot in die Zwischenablage kopiert", fr: "Capture d’écran copiée dans le presse-papiers", tr: "Ekran görüntüsü panoya kopyalandı", tw: "截圖已複製到剪貼簿", ko: "스크린샷이 클립보드에 복사됨", uk: "Знімок екрана скопійовано до буфера обміну", pl: "Skopiowano zrzut ekranu do schowka").to_string()
+        tr!("topbar.screenshot_copied_to_clipboard_2").to_string()
     } else {
-        t!("Не удалось скопировать в буфер обмена", "Could not copy screenshot to clipboard", ar: "تعذّر نسخ لقطة الشاشة إلى الحافظة", ja: "スクリーンショットをクリップボードにコピーできませんでした", pt: "Não foi possível copiar a captura de tela para a área de transferência", zh: "无法将截图复制到剪贴板", es: "No se pudo copiar la captura al portapapeles", de: "Screenshot konnte nicht in die Zwischenablage kopiert werden", fr: "Impossible de copier la capture d’écran dans le presse-papiers", tr: "Ekran görüntüsü panoya kopyalanamadı", tw: "無法將截圖複製到剪貼簿", ko: "스크린샷을 클립보드에 복사할 수 없습니다", uk: "Не вдалося скопіювати знімок екрана до буфера обміну", pl: "Nie udało się skopiować zrzutu ekranu do schowka").to_string()
+        tr!("topbar.could_not_copy_screenshot_to_clipboard").to_string()
     }
 }
 
-/// Drains pending auto-copy captures into `notify_ui`, keyed by unique `capture_id` so older cards never collide.
-pub(crate) unsafe fn show_pending(_bar: HWND) {
+/// Drains pending auto-copy captures according to `Opt::ShotHint`, keyed by unique `capture_id` for preview cards.
+pub(crate) unsafe fn show_pending(bar: HWND) {
     let items = match PENDING.lock() {
         Ok(mut slot) => slot.drain_all(),
         Err(e) => e.into_inner().drain_all(),
     };
-    let click = t!("Нажмите, чтобы изменить", "Click to edit", ar: "انقر للتحرير", tw: "按一下以編輯", zh: "点击编辑", es: "Haz clic para editar", uk: "Натисніть, щоб змінити", fr: "Cliquez pour modifier", de: "Zum Bearbeiten klicken", tr: "Düzenlemek için tıklayın", pl: "Kliknij, aby edytować");
+    let hint = opt(Opt::ShotHint);
+    let click = tr!("topbar.click_to_edit");
     for (id, p) in items {
-        let has_bmp = p.bmp != 0;
-        let (copied, w, h, time) = (p.copied, p.w, p.h, p.time.clone());
-        ACTIVE.with_borrow_mut(|map| {
-            if let Some(old) = map.insert(id, ActiveAuto { id, bmp: p.bmp as HBITMAP, copied, w, h, time: p.time }) {
-                free_bmp(old.bmp as isize);
+        match auto_notice(hint, p.copied) {
+            AutoNotice::Skip => free_bmp(p.bmp),
+            AutoNotice::BriefPill => {
+                free_bmp(p.bmp);
+                if !popups::osd_suppressed() {
+                    clip::hint::show(bar, false);
+                }
             }
-        });
-        let body = format_sub("", w, h, has_bmp.then_some(click)).trim_start_matches(" · ").to_string();
-        notify_ui::push_shot_auto(id, copied, w, h, has_bmp, title_for(copied), body, time);
+            AutoNotice::BriefError => {
+                free_bmp(p.bmp);
+                say(bar, title_for(false));
+            }
+            AutoNotice::PreviewCard => {
+                let has_bmp = p.bmp != 0;
+                let (copied, w, h, time) = (p.copied, p.w, p.h, p.time.clone());
+                ACTIVE.with_borrow_mut(|map| {
+                    if let Some(old) = map.insert(id, ActiveAuto { id, bmp: p.bmp as HBITMAP, copied, w, h, time: p.time }) {
+                        free_bmp(old.bmp as isize);
+                    }
+                });
+                let body = format_sub("", w, h, has_bmp.then_some(click)).trim_start_matches(" · ").to_string();
+                notify_ui::push_shot_auto(id, copied, w, h, has_bmp, title_for(copied), body, time);
+            }
+        }
     }
 }
 
@@ -244,7 +279,7 @@ pub(crate) fn forget() {
 }
 
 pub(crate) fn data() -> Option<(String, String)> {
-    let click = t!("Нажмите, чтобы изменить", "Click to edit", ar: "انقر للتحرير", tw: "按一下以編輯", zh: "点击编辑", es: "Haz clic para editar", uk: "Натисніть, щоб змінити", fr: "Cliquez pour modifier", de: "Zum Bearbeiten klicken", tr: "Düzenlemek için tıklayın", pl: "Kliknij, aby edytować");
+    let click = tr!("topbar.click_to_edit");
     ACTIVE.with_borrow(|a| {
         let x = a.values().max_by_key(|x| x.id)?;
         let has_bmp = !x.bmp.is_null();
@@ -306,6 +341,20 @@ mod tests {
         assert!(!should_auto_copy(false, true));
         assert!(!should_auto_copy(true, true));
         assert!(should_auto_copy(true, false));
+    }
+
+    #[test]
+    fn auto_notice_matches_shot_hint_contract() {
+        assert_eq!(auto_notice(0, true), AutoNotice::PreviewCard);
+        assert_eq!(auto_notice(0, false), AutoNotice::PreviewCard);
+        assert_eq!(auto_notice(1, true), AutoNotice::Skip);
+        assert_eq!(auto_notice(1, false), AutoNotice::Skip);
+        assert_eq!(auto_notice(2, true), AutoNotice::BriefPill);
+        assert_eq!(auto_notice(2, false), AutoNotice::BriefError);
+        assert_eq!(auto_notice(3, true), AutoNotice::PreviewCard);
+        assert_eq!(auto_notice(3, false), AutoNotice::PreviewCard);
+        assert_eq!(auto_notice(u32::MAX, true), AutoNotice::PreviewCard);
+        assert_eq!(auto_notice(u32::MAX, false), AutoNotice::PreviewCard);
     }
 
     #[test]

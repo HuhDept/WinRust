@@ -224,33 +224,9 @@ pub(super) fn bt_toggle_conn(dev: BtDev, connect: bool) {
             }
             ConnectOutcome::NotAudio => {
                 let msg = if connect {
-                    tf!(
-                        "«{}» подключается сам, когда включён",
-                        "\"{}\" connects by itself when it is on", ar: "يتصل \"{}\" تلقائيًا عند تشغيله",
-                        ja: "「{}」は電源が入っていると自動で接続されます",
-                        pt: "\"{}\" conecta sozinho quando está ligado",
-                        zh: "“{}”开启后会自行连接",
-                        es: "«{}» se conecta solo cuando está encendido",
-                        de: "„{}“ verbindet sich selbst, wenn eingeschaltet",
-                        fr: "« {} » se connecte seul lorsqu’il est allumé",
-                        tr: "\"{}\" açıkken kendisi bağlanır",
-                        tw: "「{}」開啟後會自行連線", uk: "«{}» підключається автоматично, коли увімкнено", pl: "„{}” łączy się samo, gdy jest włączone",
-                        dev.name
-                    )
+                    trf!("topbar.connects_by_itself_when_it_is_on", dev.name)
                 } else {
-                    tf!(
-                        "Не удалось отключить «{}»",
-                        "Could not disconnect \"{}\"", ar: "تعذر قطع اتصال \"{}\"",
-                        ja: "「{}」を切断できませんでした",
-                        pt: "Não foi possível desconectar \"{}\"",
-                        zh: "无法断开“{}”",
-                        es: "No se pudo desconectar «{}»",
-                        de: "„{}“ konnte nicht getrennt werden",
-                        fr: "Impossible de déconnecter « {} »",
-                        tr: "\"{}\" bağlantısı kesilemedi",
-                        tw: "無法中斷「{}」的連線", uk: "Не вдалося від'єднати «{}»", pl: "Nie udało się rozłączyć „{}”",
-                        dev.name
-                    )
+                    trf!("topbar.could_not_disconnect", dev.name)
                 };
                 if let Ok(mut slot) = BT_NOTE.lock() {
                     *slot = Some(msg);
@@ -258,33 +234,9 @@ pub(super) fn bt_toggle_conn(dev: BtDev, connect: bool) {
             }
             ConnectOutcome::Failed => {
                 let msg = if connect {
-                    tf!(
-                        "Не удалось подключить «{}»",
-                        "Could not connect \"{}\"", ar: "تعذر الاتصال بـ\"{}\"",
-                        ja: "「{}」に接続できませんでした",
-                        pt: "Não foi possível conectar \"{}\"",
-                        zh: "无法连接“{}”",
-                        es: "No se pudo conectar «{}»",
-                        de: "„{}“ konnte nicht verbunden werden",
-                        fr: "Impossible de connecter « {} »",
-                        tr: "\"{}\" bağlanamadı",
-                        tw: "無法連線至「{}」", uk: "Не вдалося підключити «{}»", pl: "Nie udało się połączyć z „{}”",
-                        dev.name
-                    )
+                    trf!("topbar.could_not_connect", dev.name)
                 } else {
-                    tf!(
-                        "Не удалось отключить «{}»",
-                        "Could not disconnect \"{}\"", ar: "تعذر قطع اتصال \"{}\"",
-                        ja: "「{}」を切断できませんでした",
-                        pt: "Não foi possível desconectar \"{}\"",
-                        zh: "无法断开“{}”",
-                        es: "No se pudo desconectar «{}»",
-                        de: "„{}“ konnte nicht getrennt werden",
-                        fr: "Impossible de déconnecter « {} »",
-                        tr: "\"{}\" bağlantısı kesilemedi",
-                        tw: "無法中斷「{}」的連線", uk: "Не вдалося від'єднати «{}»", pl: "Nie udało się rozłączyć „{}”",
-                        dev.name
-                    )
+                    trf!("topbar.could_not_disconnect", dev.name)
                 };
                 if let Ok(mut slot) = BT_NOTE.lock() {
                     *slot = Some(msg);

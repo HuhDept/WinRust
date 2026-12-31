@@ -52,3 +52,4 @@
 "rtaskmgr.normal_2" = "기본"
 "rtaskmgr.task_manager_rust_cpu" = "작업 관리자 (Rust) — CPU: {}%"
 "rtaskmgr.the_windows_98_style_sets_the_colors" = "색상은 Windows 98 스타일이 정합니다"
+"rtaskmgr.ram_disk_paging_thrash_disk_0_pages_s_at" = "RAM↔디스크 페이징 과부하 (디스크 {0}): 응답 {2:.1} ms에서 {1:.0} 페이지/초. 메모리 부족이 디스크를 포화시키고 있습니다. 불필요한 앱을 닫으세요."

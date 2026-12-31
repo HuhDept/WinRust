@@ -199,6 +199,9 @@ pub(crate) unsafe fn open(path: &[u16]) {
     if p.to_lowercase().starts_with("ms-settings:") {
         return winrust_common::settings::open(&p); // needs Explorer as shell: it is started for the time Settings is open
     }
+    if winrust_common::settings::is_native_settings_app(&p) {
+        return winrust_common::settings::open_native("ms-settings:"); // Start's Windows Settings entry needs Explorer as shell too
+    }
     if let Some(exe) = file_manager::replacement() && let Some(target) = file_manager::target(&p, &exe) {
         target.launch(&exe, false);
         return;

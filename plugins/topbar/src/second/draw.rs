@@ -97,6 +97,7 @@ unsafe fn paint_horiz(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u
             let labeled = crate::bar_labels() && i > 0 && !away && !b.wins.is_empty() && bw > sc(60);
             let act = !away && b.wins.contains(&fg);
             let att = !act && flash_phase() && flashing_in(&b.wins);
+            hv(i as i32, hot == i as i32); // under the active or flashing colour too, or an old hover would fade out after it
             if att {
                 fill(dc, r, mix(pal().bg, pal().accent, 0.4), rad);
             } else if act {
@@ -148,7 +149,7 @@ unsafe fn paint_horiz(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u
             let left = side.tray_x(cr.right, k);
             RECT { left, top, right: left + side.cell, bottom: bot }
         };
-        glow(dc, CHEV, hot == CHEV, cell(0), pal().bg, tray::hover::color(), sc(8));
+        glow(dc, TAPP, hot == CHEV, cell(0), pal().bg, tray::hover::color(), sc(8));
         text(dc, if edge_of(hwnd) == workarea::Edge::Top { "⌄" } else { "⌃" }, cell(0), pal().dim, DT_CENTER);
         let size = sc(crate::tray::tray_px());
         TAPPS.with_borrow(|t| {

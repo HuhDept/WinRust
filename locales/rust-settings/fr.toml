@@ -1159,3 +1159,4 @@
 "rust_settings.the_update_s_own_installer_failed" = "Le programme d’installation de la mise à jour a échoué"
 "rust_settings.no_internet_connection" = "Pas de connexion Internet"
 "rust_settings.windows_gave_no_reason" = "Windows n’a pas indiqué de raison"
+"rust_settings.of_used" = "{} sur {} utilisés"

@@ -210,6 +210,14 @@ pub fn open_shortcut(uri: &str) {
     open_with(uri, Trigger::Shortcut);
 }
 
+/// AppUserModelID of Windows' own Settings Store app.
+pub const NATIVE_SETTINGS_AUMID: &str = "windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel";
+
+/// True when `path` is Windows' own Settings entry in `shell:AppsFolder\...`.
+pub fn is_native_settings_app(path: &str) -> bool {
+    crate::apps::id_of(path.trim()).is_some_and(|id| id.eq_ignore_ascii_case(NATIVE_SETTINGS_AUMID))
+}
+
 /// Windows' own Settings at `uri`, whatever the "Win+I opens" choice is.
 pub fn open_native(uri: &str) {
     open_with(uri, Trigger::Native);
@@ -376,5 +384,15 @@ mod tests {
             assert_eq!(launched("ms-settings:", Trigger::Shortcut), (!native, (!native).then(Vec::new)));
             assert_eq!(launched("ms-settings:", Trigger::Native), (false, None), "open_native ignores the choice");
         }
+    }
+
+    #[test]
+    fn is_native_settings_app_matches_shell_aumid_case_insensitively() {
+        let lower = format!(r"shell:AppsFolder\{}", super::NATIVE_SETTINGS_AUMID);
+        let upper = format!(r"  SHELL:APPSFOLDER\{}  ", super::NATIVE_SETTINGS_AUMID.to_ascii_uppercase());
+        assert!(super::is_native_settings_app(&lower));
+        assert!(super::is_native_settings_app(&upper));
+        assert!(!super::is_native_settings_app("ms-settings:"));
+        assert!(!super::is_native_settings_app(r"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"));
     }
 }
