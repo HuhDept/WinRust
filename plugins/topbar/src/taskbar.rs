@@ -87,6 +87,7 @@ unsafe fn sync_recheck_timer(bar: HWND, now: u64) {
 }
 
 unsafe fn reconcile_one_taskbar(t: HWND) {
+    crate::taskbar_veil::cover(t); // first: the calls below wait for Explorer, which may be busy
     ask_state(t, replacement_mode(second::enabled(), OLD_STATE.get()));
     if IsWindowVisible(t) != 0 { ShowWindow(t, SW_HIDE); }
     let hidden = IsWindowVisible(t) == 0;
@@ -201,6 +202,7 @@ pub(super) unsafe fn give_back(hwnd: HWND, state: usize) {
     sync_recheck_timer(BAR.load(Relaxed) as HWND, now_ms());
     {
         let _guard = RestoreGuard::enter();
+        crate::taskbar_veil::lift(hwnd);
         ask_state(hwnd, state);
         ShowWindow(hwnd, SW_SHOWNA);
     }
