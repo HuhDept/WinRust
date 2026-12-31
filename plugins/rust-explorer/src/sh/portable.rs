@@ -23,7 +23,7 @@ thread_local! {
 pub fn is_portable(p: &PathBuf) -> bool { p.starts_with(PORTABLE) }
 
 /// The listed portable path whose PIDL matches `pidl`, if this thread has already opened that item.
-pub fn path_for_pidl(pidl: *const ITEMIDLIST) -> Option<PathBuf> {
+pub fn path_for_pidl(pidl: *const Common::ITEMIDLIST) -> Option<PathBuf> {
     if pidl.is_null() { return None; }
     ITEMS.with_borrow(|m| m.iter().find_map(|(path, item)| {
         let Ok(have) = (unsafe { SHGetIDListFromObject(item) }) else { return None };
@@ -33,7 +33,7 @@ pub fn path_for_pidl(pidl: *const ITEMIDLIST) -> Option<PathBuf> {
     }))
 }
 
-fn pidl_eq(a: *const ITEMIDLIST, b: *const ITEMIDLIST) -> bool {
+fn pidl_eq(a: *const Common::ITEMIDLIST, b: *const Common::ITEMIDLIST) -> bool {
     unsafe {
         let (na, nb) = (ILGetSize(Some(a)) as usize, ILGetSize(Some(b)) as usize);
         na > 0 && na == nb && std::slice::from_raw_parts(a as *const u8, na) == std::slice::from_raw_parts(b as *const u8, nb)
