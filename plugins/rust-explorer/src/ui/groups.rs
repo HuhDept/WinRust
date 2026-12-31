@@ -94,7 +94,7 @@ pub(crate) unsafe fn fit_group_metrics(list: HWND) {
     if band <= 0 { band = HDR_H.get(); }
     if band <= 0 { return; }
     HDR_H.set(band);
-    let bg = listbg();
+    let r = super::theme_bridge::resolve_theme(); let bg = super::theme_bridge::listbg_resolved(&r);
     let mut gm: LVGROUPMETRICS = std::mem::zeroed();
     gm.cbSize = size_of::<LVGROUPMETRICS>() as u32;
     gm.mask = LVGMF_BORDERSIZE | LVGMF_BORDERCOLOR;
@@ -292,7 +292,7 @@ pub(crate) unsafe fn invalidate_heading(list: HWND, b: isize) {
 /// Uses the full logical heading rectangle `area` so partial clipping at the viewport edge never shifts the chevron,
 /// text, or separator line during scrolling.
 pub(crate) unsafe fn draw_group_heading(dc: HDC, area: RECT, title: &str, folded: bool, hot: bool, chev_hot: bool, geom: GroupHeadingGeom) {
-    let bg = listbg();
+    let r = super::theme_bridge::resolve_theme(); let bg = super::theme_bridge::listbg_resolved(&r);
     fill_rect_solid(dc, &area, bg);
     if hot { fill(dc, area, mix(bg, pal().text, 0.055), 0); }
     if chev_hot { fill(dc, geom.chev_rect, mix(bg, pal().text, 0.13), sc(5)); }

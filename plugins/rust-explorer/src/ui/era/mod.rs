@@ -1,20 +1,27 @@
-//! Era-themed UI primitives for the file manager: a navigation bar, toolbar, status bar and layout
+﻿//! Era-themed UI primitives for the file manager: a navigation bar, toolbar, status bar and layout
 //! switcher that adapt to a classic Windows era (XP Luna, Win7 Aero, Win10/11 flat, ...). All painters
 //! are owner-draw pure GDI with zero child HWNDs and zero disk I/O on list selection changes.
 
 #![allow(unsafe_op_in_unsafe_fn)]
+// Era painter entry points stay available for the chrome that is not painted yet.
+#![allow(dead_code)]
 
 use super::*;
+use winrust_common::ui_metrics::GeometrySpec;
+use windows_sys::Win32::Foundation::RECT;
 
 mod xp_tasks;
 mod win7_cmd;
 mod ribbon;
-mod status_era;
+pub(crate) mod status_era;
 
+#[allow(unused_imports)]
 pub use xp_tasks::{XpTaskCard, CachedRowDetails, XP_NAV_BAR_W};
+#[allow(unused_imports)]
 pub use win7_cmd::{Win7CommandBar, Win7Command, win7_command_bar_h};
+#[allow(unused_imports)]
 pub use ribbon::{ExplorerRibbon, RibbonCommand, RIBBON_COLLAPSED_DIP, RIBBON_EXPANDED_DIP};
-pub use status_era::EraStatusKind;
+pub(crate) use status_era::{era_status_h, paint_status_era, EraStatusKind, EraStatusSnapshot};
 
 /// Which chrome look the navigation area wears.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
@@ -59,21 +66,32 @@ pub struct ExplorerEraLayout {
     pub xp_tasks_w: i32,
     /// Width of the win7 command bar band.
     pub win7_cmd_w: i32,
+    /// Control corner radius in device pixels from the theme geometry axis.
+    pub control_radius_px: i32,
+}
+
+/// Maps the explorer status chrome enum onto the status-bar painter kind.
+pub(crate) fn status_kind_of(status: ExplorerEraStatus) -> EraStatusKind {
+    match status {
+        ExplorerEraStatus::XpSunken => EraStatusKind::XpSunken,
+        ExplorerEraStatus::Win7Details => EraStatusKind::Win7Details,
+        ExplorerEraStatus::Win10Flat => EraStatusKind::Win10Flat,
+        ExplorerEraStatus::Win11Minimal => EraStatusKind::Win11Minimal,
+    }
 }
 
 /// Resolves the chrome dimensions for an era layout at the window's current DPI.
-pub fn compute_era_layout(cw: i32, nav: ExplorerEraNav, toolbar: ExplorerEraToolbar, status: ExplorerEraStatus, _scale: f32) -> ExplorerEraLayout {
-    let chrome_h = match toolbar {
-        ExplorerEraToolbar::Win810Ribbon => sc(RIBBON_EXPANDED_DIP) + sc(CHROME_H),
-        _ => sc(CHROME_H),
-    };
-    let status_h = sc(STATUS_H);
-    let xp_tasks_w = if matches!(nav, ExplorerEraNav::XpTasksPane) { sc(XP_NAV_BAR_W) } else { 0 };
+pub fn compute_era_layout(cw: i32, nav: ExplorerEraNav, toolbar: ExplorerEraToolbar, status: ExplorerEraStatus, geometry: GeometrySpec, scale: f32) -> ExplorerEraLayout {
+    let px = |v: i32| (v as f32 * scale).round() as i32;
+    // The ribbon and Win7 command bar are not painted by the explorer chrome, so the strip is never inflated for them.
+    let chrome_h = px(CHROME_H);
+    let status_h = px(era_status_h(status_kind_of(status)));
+    let xp_tasks_w = if matches!(nav, ExplorerEraNav::XpTasksPane) { px(XP_NAV_BAR_W) } else { 0 };
     let win7_cmd_w = match toolbar {
         ExplorerEraToolbar::Win7CommandBar => win7_command_bar_h(cw),
         _ => 0,
     };
-    ExplorerEraLayout { nav, toolbar, status, chrome_h, status_h, xp_tasks_w, win7_cmd_w }
+    ExplorerEraLayout { nav, toolbar, status, chrome_h, status_h, xp_tasks_w, win7_cmd_w, control_radius_px: px(geometry.control_radius_dip as i32) }
 }
 
 /// Palette tokens for a list view themed as "Explorer" or "DarkMode_Explorer", or the high-contrast
@@ -162,14 +180,28 @@ pub(crate) fn era_press(key: i32) { press(key); }
 mod tests {
     use super::*;
 
+    fn modern_geometry() -> GeometrySpec {
+        GeometrySpec::derive_from(winrust_common::style::CornerMode::Round, winrust_common::style::ChromeKind::Modern, winrust_common::style::BarSurfaceKind::Frosted)
+    }
+
     #[test]
     fn compute_era_layout_sizes_strips_by_toolbar() {
-        let ribbon = compute_era_layout(1000, ExplorerEraNav::Modern, ExplorerEraToolbar::Win810Ribbon, ExplorerEraStatus::Win11Minimal, 1.0);
-        assert!(ribbon.chrome_h > sc(CHROME_H));
+        let g = modern_geometry();
+        let ribbon = compute_era_layout(1000, ExplorerEraNav::Modern, ExplorerEraToolbar::Win810Ribbon, ExplorerEraStatus::Win11Minimal, g, 1.0);
+        assert_eq!(ribbon.chrome_h, CHROME_H); // the ribbon is not painted, so it never inflates the strip
         assert_eq!(ribbon.xp_tasks_w, 0);
-        let xp = compute_era_layout(1000, ExplorerEraNav::XpTasksPane, ExplorerEraToolbar::XpClassicBar, ExplorerEraStatus::XpSunken, 1.0);
+        assert_eq!(ribbon.control_radius_px, 4);
+        let xp = compute_era_layout(1000, ExplorerEraNav::XpTasksPane, ExplorerEraToolbar::XpClassicBar, ExplorerEraStatus::XpSunken, g, 1.0);
         assert_eq!(xp.xp_tasks_w, XP_NAV_BAR_W);
-        assert_eq!(xp.chrome_h, sc(CHROME_H));
+        assert_eq!(xp.chrome_h, CHROME_H);
+        assert_eq!(xp.status_h, 22);
+        let win7 = compute_era_layout(1000, ExplorerEraNav::Win7AeroNav, ExplorerEraToolbar::Win7CommandBar, ExplorerEraStatus::Win7Details, g, 1.0);
+        assert_eq!(win7.status_h, 26);
+        assert!(win7.win7_cmd_w > 0);
+        let scaled = compute_era_layout(1000, ExplorerEraNav::Modern, ExplorerEraToolbar::Win11Minimal, ExplorerEraStatus::Win10Flat, GeometrySpec { control_radius_dip: 3, ..g }, 2.0);
+        assert_eq!(scaled.chrome_h, CHROME_H * 2);
+        assert_eq!(scaled.status_h, 48);
+        assert_eq!(scaled.control_radius_px, 6);
     }
 
     #[test]

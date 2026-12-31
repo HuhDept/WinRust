@@ -26,6 +26,7 @@ mod tab_bar;
 mod layout;
 #[allow(dead_code, unused_imports)] // era chrome paint, wired when the details pane consumes it
 mod era;
+pub(crate) mod theme_bridge;
 mod paint;
 mod status;
 mod tips;
@@ -282,10 +283,16 @@ pub(crate) fn hover_amt(key: i32, on: bool) -> f32 { hv(key, on) }
 pub(crate) fn press_amt(key: i32) -> f32 { press_t(key) }
 
 /// `font`, kept for good: for a paint that runs on every frame. Never `DeleteObject` it.
-pub(crate) fn kept_font(px: i32, weight: i32, face: &'static str) -> isize {
-    thread_local!(static KEPT: RefCell<HashMap<(i32, i32, &'static str), isize>> = RefCell::new(HashMap::new()));
+pub(crate) fn kept_font(px: i32, weight: i32, face: &str) -> isize {
+    thread_local!(static KEPT: RefCell<HashMap<(i32, i32, String), isize>> = RefCell::new(HashMap::new()));
     let height = sc(px); // the few sizes of the look, once per scale the window has been at
-    KEPT.with_borrow_mut(|k| *k.entry((height, weight, face)).or_insert_with(|| font_px(height, weight, face)))
+    KEPT.with_borrow_mut(|k| {
+        let key = (height, weight, face.to_string());
+        if let Some(&f) = k.get(&key) { return f; }
+        let f = font_px(height, weight, face);
+        k.insert(key, f);
+        f
+    })
 }
 
 pub fn font(px: i32, weight: i32, face: &str) -> isize {

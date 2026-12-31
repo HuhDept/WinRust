@@ -6,7 +6,7 @@ use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAK, DwmSetWindowAttribute};
 
 /// Dark title bar in the bar's colours, rounded corners (Chrome Lite: DWM 19/20, 33, 34, 35, 36).
 pub fn dark_title(h: HWND) {
-    let theme = winrust_common::style::resolved();
+    let theme = super::theme_bridge::resolve_theme();
     winrust_common::chrome::lite::apply_chrome_lite(h as isize, &theme);
 }
 
@@ -83,7 +83,8 @@ pub unsafe fn restyle(h: HWND) {
     dark_title(h);
     dark_mode();
     // the window class was registered with the old background brush (shows while a pane resizes)
-    let old = SetClassLongPtrW(h, GCLP_HBRBACKGROUND, CreateSolidBrush(pal().bg) as isize);
+    let r = super::theme_bridge::resolve_theme();
+    let old = SetClassLongPtrW(h, GCLP_HBRBACKGROUND, CreateSolidBrush(super::theme_bridge::window_bg(&r)) as isize);
     DeleteObject(old as HGDIOBJ);
     if !list.is_null() {
         let mut cr = RECT::default();
@@ -113,11 +114,14 @@ pub fn style_browser_list(list: HWND, edit: HWND) {
 
 pub(crate) fn style_list_with_font(list: HWND, body: isize) {
     unsafe {
-        let light = winrust_common::style::resolved().light; // the dark scrollbar theme on a light list was #547
+        let r = super::theme_bridge::resolve_theme();
+        let light = r.light; // the dark scrollbar theme on a light list was #547
+        let bg = super::theme_bridge::listbg_resolved(&r);
+        let fg = super::theme_bridge::text_primary(&r);
         SetWindowTheme(list, w(if light { "Explorer" } else { "DarkMode_Explorer" }).as_ptr(), ptr::null());
         let hdr = SendMessageW(list, LVM_GETHEADER, 0, 0) as HWND;
         SetWindowTheme(hdr, w(if light { "ItemsView" } else { "DarkMode_ItemsView" }).as_ptr(), ptr::null());
-        for (m, c) in [(LVM_SETBKCOLOR, listbg()), (LVM_SETTEXTBKCOLOR, listbg()), (LVM_SETTEXTCOLOR, pal().text)] { SendMessageW(list, m, 0, c as isize); }
+        for (m, c) in [(LVM_SETBKCOLOR, bg), (LVM_SETTEXTBKCOLOR, bg), (LVM_SETTEXTCOLOR, fg)] { SendMessageW(list, m, 0, c as isize); }
         SendMessageW(list, WM_SETFONT, body as usize, 1);
         let details = SendMessageW(list, LVM_GETVIEW, 0, 0) == LV_VIEW_DETAILS as isize;
         if details { crate::navigate::repitch_details(list); } else { row_height(list, false); }

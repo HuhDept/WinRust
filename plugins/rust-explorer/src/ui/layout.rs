@@ -51,7 +51,11 @@ pub(crate) fn chrome_height_for(cw: i32, win11: bool) -> i32 {
 }
 
 pub(crate) fn chrome_height(cw: i32) -> i32 {
-    chrome_height_for(cw, win11_chrome())
+    // Consume engine axes (era_variant + geometry) for chrome metrics.
+    let theme = super::theme_bridge::resolve_theme();
+    let m = super::theme_bridge::chrome_metrics(&theme, cw, SCALE.get());
+    let base = m.chrome_h.max(sc(CHROME_H));
+    base + if win11_chrome() || separate_address(cw) { sc(31) } else { 0 }
 }
 
 pub(crate) fn layout(cw: i32, n: usize) -> Layout {
