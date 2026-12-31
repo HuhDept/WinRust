@@ -259,6 +259,8 @@
 "topbar.open_new_instance" = "Otevřít novou instanci"
 "topbar.do_nothing" = "Nedělat nic"
 "topbar.wheel_over_an_app_s_button_minimizes_and" = "Kolečko nad tlačítkem aplikace minimalizuje a maximalizuje její okno"
+"topbar.wheel_cycle_windows" = "Kolečko nad seskupenou ikonou přepíná okna"
+"topbar.wheel_cycle_windows_hint" = "posun dolů na další okno, nahoru na předchozí"
 "topbar.wheel_on_the_left_half_of_the_bar_change" = "Kolečko na levé polovině lišty mění jas"
 "topbar.right_half_adjusts_volume_on_a_side_bar" = "pravá polovina mění hlasitost; na boční liště horní a dolní"
 "topbar.pop_up_by_the_clock" = "Zobrazit u hodin"

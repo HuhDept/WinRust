@@ -718,6 +718,8 @@
 "topbar.open_new_instance" = "打开新实例"
 "topbar.do_nothing" = "无动作"
 "topbar.wheel_over_an_app_s_button_minimizes_and" = "在应用按钮上滚动滚轮可最小化或最大化其窗口"
+"topbar.wheel_cycle_windows" = "在分组图标上滚动滚轮切换窗口"
+"topbar.wheel_cycle_windows_hint" = "向下滚动切换到下一个窗口，向上滚动切换到上一个窗口"
 "topbar.wheel_changes_the_volume_only_over_the_s" = "仅在声音图标上滚动滚轮时调节音量"
 "topbar.wheel_on_the_left_half_of_the_bar_change" = "在任务栏左半部分滚动滚轮可调节亮度"
 "topbar.right_half_adjusts_volume_on_a_side_bar" = "右半部分调节音量；侧边栏时为上半和下半"

@@ -721,6 +721,8 @@
 "topbar.open_new_instance" = "開啟新應用程式視窗"
 "topbar.do_nothing" = "不執行動作"
 "topbar.wheel_over_an_app_s_button_minimizes_and" = "在應用程式按鈕上捲動滾輪可最小化或最大化其視窗"
+"topbar.wheel_cycle_windows" = "在群組圖示上捲動滾輪切換視窗"
+"topbar.wheel_cycle_windows_hint" = "向下捲動切換至下一個視窗，向上捲動切換至上一個視窗"
 "topbar.wheel_changes_the_volume_only_over_the_s" = "僅在音效圖示上捲動滾輪時調整音量"
 "topbar.wheel_on_the_left_half_of_the_bar_change" = "在工作列左半部捲動滾輪可調整亮度"
 "topbar.right_half_adjusts_volume_on_a_side_bar" = "右半部調整音量；側邊欄時為上半與下半"

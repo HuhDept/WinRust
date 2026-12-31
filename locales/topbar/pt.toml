@@ -661,6 +661,8 @@
 "topbar.open_new_instance" = "Abrir nova instância"
 "topbar.do_nothing" = "Não fazer nada"
 "topbar.wheel_over_an_app_s_button_minimizes_and" = "Roda do mouse sobre o botão de um app minimiza e maximiza a janela"
+"topbar.wheel_cycle_windows" = "Roda do mouse sobre um ícone agrupado alterna janelas"
+"topbar.wheel_cycle_windows_hint" = "role para baixo para a próxima janela e para cima para a anterior"
 "topbar.wheel_changes_the_volume_only_over_the_s" = "A roda muda o volume só sobre o ícone de som"
 "topbar.wheel_on_the_left_half_of_the_bar_change" = "Roda na metade esquerda da barra ajusta o brilho"
 "topbar.right_half_adjusts_volume_on_a_side_bar" = "metade direita ajusta o volume; na barra lateral, superior e inferior"
