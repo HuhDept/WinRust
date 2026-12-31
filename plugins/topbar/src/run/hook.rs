@@ -4,13 +4,13 @@ use super::*;
 use super::desktops::lock_pressed;
 use super::hook_match::{
     InjectedAction, WinUpAction, chord_needs_masked_release, held_after, is_external_injected, is_lock_key, is_own_injected,
-    is_win_mask_vk, lone_win_up_action, match_touchpad_gesture, should_handle_hook_event, should_swallow_win_down,
-    step_injected_gesture, volume_key,
+    is_win_mask_vk, lone_win_up_action, should_handle_hook_event, should_swallow_win_down,
+    step_injected_gesture, volume_key, match_injected_chord,
 };
 use super::hook_shortcuts::handle_shortcuts;
 use super::remote::{AltTabAction, alt_tab_action};
 use super::synth::{
-    dispatch_touchpad_gesture, mask_injected_win_release, note_suppress, queue_alt_up, queue_enter_switch, queue_mask,
+    dispatch_injected_chord, mask_injected_win_release, note_suppress, queue_alt_up, queue_enter_switch, queue_mask,
     queue_release, remote_win, should_probe_win, track_alt_key, track_win_key,
 };
 
@@ -67,9 +67,14 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
         if external_injected {
             static SWALLOWED: AtomicU32 = AtomicU32::new(0);
             static MASK_WIN: AtomicBool = AtomicBool::new(false);
-            let g = match_touchpad_gesture(k.vkCode, held_mods(k), REMOTE_FG.load(Relaxed), EXPLORER_UP.load(Relaxed));
+            let clip = if k.flags & LLKHF_LOWER_IL_INJECTED != 0 {
+                sc::NONE
+            } else {
+                sc::cached(Action::BarClip)
+            };
+            let g = match_injected_chord(k.vkCode, held_mods(k), REMOTE_FG.load(Relaxed), EXPLORER_UP.load(Relaxed), k.dwExtraInfo == PROBE_TAG, clip);
             match step_injected_gesture(&SWALLOWED, &MASK_WIN, k.vkCode, down0, g) {
-                InjectedAction::Trigger(g) => { dispatch_touchpad_gesture(g); return 1; }
+                InjectedAction::Trigger(g) => { dispatch_injected_chord(g); return 1; }
                 InjectedAction::Swallow => return 1,
                 InjectedAction::MaskWinRelease if mask_injected_win_release(k.vkCode) => return 1,
                 InjectedAction::MaskWinRelease | InjectedAction::Pass => {}

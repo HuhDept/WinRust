@@ -14,6 +14,8 @@ mod synth;
 pub(crate) use synth::fg_blocks_synth as uipi_blocked;
 #[cfg(test)]
 mod run_tests;
+#[cfg(test)]
+mod clipboard_tests;
 
 pub(super) static WIN_ALONE: AtomicBool = AtomicBool::new(false);
 pub(super) static REMOTE_FG: AtomicBool = AtomicBool::new(false);
