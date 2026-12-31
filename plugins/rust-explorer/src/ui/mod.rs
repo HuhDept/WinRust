@@ -24,6 +24,7 @@ mod empty_click;
 mod list_proc;
 mod tab_bar;
 mod layout;
+#[allow(dead_code, unused_imports)] // era chrome paint, wired when the details pane consumes it
 mod era;
 mod paint;
 mod status;
