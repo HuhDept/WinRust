@@ -83,18 +83,15 @@ fn run_address_cmd(h: HWND, raw: &str, dir: &Path) -> bool {
 /// folder, a file's path opens the file, and everything else opens right away (`go`).
 pub(super) fn open_path(h: HWND, p: PathBuf) {
     let request = wm::NETWORK_NAV.bump();
-    let (server, share) = (unc_server(&p), unc_share(&p));
-    if server.is_some() || share.is_some() {
+    if is_unc_path(&p) {
         let hw = h as usize; // HWND is not Send
         std::thread::spawn(move || {
             if !wm::NETWORK_NAV.is_live(request) { return; }
-            let result = match (server, share) {
-                (Some(server), _) => net_list_shares(hw as HWND, &server),
-                (_, Some(share)) if !p.is_dir() => {
-                    if !wm::NETWORK_NAV.is_live(request) { return; } // the share probe may have waited
-                    net_connect(hw as HWND, &p, &share)
-                }
-                _ => Ok(()), // already accessible; no login needed
+            let result = if unc_server(&p).is_none() && p.is_dir() {
+                Ok(()) // already accessible; no login needed
+            } else {
+                if !wm::NETWORK_NAV.is_live(request) { return; } // the share probe may have waited
+                connect_remote(hw as HWND, &p)
             };
             let _ = wm::NET.post(hw as isize, (request, p, result));
         });
@@ -107,6 +104,19 @@ pub(super) fn open_path(h: HWND, p: PathBuf) {
 }
 
 pub(super) fn put(h: HWND, msg: u32, wp: usize, lp: isize) -> isize { unsafe { SendMessageW(h, msg, wp, lp) } }
+
+/// Connects to the share of a network path that was not reachable by a plain probe: asks for a login when needed
+/// and lists the shares of a bare server. Blocks while the server answers and the login box is open: call on a worker.
+pub(crate) fn connect_remote(h: HWND, p: &Path) -> std::io::Result<()> {
+    match (unc_server(p), unc_share(p)) {
+        (Some(server), _) => net_list_shares(h, &server),
+        (_, Some(share)) => net_connect(h, p, &share),
+        _ => Ok(()),
+    }
+}
+
+/// Whether `p` is a UNC server or share path that `connect_remote` can ask for a login.
+pub(crate) fn is_unc_path(p: &Path) -> bool { unc_server(p).is_some() || unc_share(p).is_some() }
 
 pub(super) fn wstr(p: *const u16) -> String {
     let mut n = 0;

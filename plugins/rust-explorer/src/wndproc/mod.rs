@@ -254,6 +254,9 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 }
                 0
             }
+            wm::WM_GOTO_TRANSFER => { crate::goto::finish_transfer(h, wm::GOTO_TRANSFER.take(wp)); 0 }
+            wm::WM_GOTO_TAB => { crate::goto::finish_tab(h, wm::GOTO_TAB.take(wp)); 0 }
+            wm::WM_GOTO_NET => { crate::goto::finish_open(h, wm::GOTO_NET.take(wp)); 0 }
             wm::WM_SHELL_SELECT => { keep_open(h); shell_select(h as isize, wm::SHELL_SELECT.take(wp)); 0 }
             wm::WM_DROP_TRANSFER => { actions::run_drop(h, wm::DROP_TRANSFER.take(wp)); 0 }
             wm::WM_SHELL_TRANSFER => { actions::finish_shell_transfer(h, wm::SHELL_TRANSFER.take(wp)); 0 }
