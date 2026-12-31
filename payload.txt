@@ -16,6 +16,7 @@ rusty-lyrics.exe = target/release/rusty-lyrics.exe
 rust-settings.exe = target/release/rust-settings.exe
 rust-shortcuts.exe = target/release/rust-shortcuts.exe
 rs-wallpaper.exe = target/release/rs-wallpaper.exe
+desktop-widgets.exe = target/release/desktop-widgets.exe
 wintools.exe = target/release/wintools.exe
 debloat.exe = target/release/debloat.exe
 purge.exe = target/release/purge.exe

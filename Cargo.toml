@@ -137,6 +137,7 @@ members = [
     "plugins/rust-explorer/picker",
     "plugins/rs-shell",
     "plugins/rs-wallpaper",
+    "plugins/desktop-widgets",
     "plugins/wiztree",
     "plugins/photoview",
     "plugins/view-bar-spotify",

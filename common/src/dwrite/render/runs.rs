@@ -90,13 +90,29 @@ pub unsafe fn draw_layer(dc: HDC, bounds: RECT, runs: &[Run], alpha: bool) -> bo
             let utf16: Vec<u16> = run.text.encode_utf16().collect();
             let (rect, clip) = (&run.rect, &run.clip);
             let cut = rect.left < clip.left || rect.top < clip.top || rect.right > clip.right || rect.bottom > clip.bottom;
+            let parsed = parse_flags(run.flags);
+            let layout = if parsed.tnum {
+                let w = (rect.right - rect.left) as f32;
+                let h = (rect.bottom - rect.top) as f32;
+                match unsafe { text::make(&eng.dw, fmt, &utf16, w, h, true) } {
+                    Some(layout) => Some(layout),
+                    None => return false,
+                }
+            } else {
+                None
+            };
             unsafe {
                 if cut {
                     rt.PushAxisAlignedClip(&local(clip), D2D1_ANTIALIAS_MODE_ALIASED);
                 }
                 brush.SetColor(&D2D1_COLOR_F { r, g, b, a: run.alpha });
-                let opts = draw_options(parse_flags(run.flags).no_clip);
-                rt.DrawText(&utf16, fmt, &local(rect), brush, opts, DWRITE_MEASURING_MODE_NATURAL);
+                let opts = draw_options(parsed.no_clip);
+                if let Some(layout) = &layout {
+                    let origin = text::origin(rect.left as f32 - bounds.left as f32, rect.top as f32 - bounds.top as f32);
+                    rt.DrawTextLayout(origin, layout, brush, opts);
+                } else {
+                    rt.DrawText(&utf16, fmt, &local(rect), brush, opts, DWRITE_MEASURING_MODE_NATURAL);
+                }
                 if cut {
                     rt.PopAxisAlignedClip();
                 }

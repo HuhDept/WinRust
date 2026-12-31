@@ -237,6 +237,16 @@ Configuración de atajos de teclado (`WinRust Shortcuts` en el menú Inicio): co
 </details>
 
 <details>
+<summary><b>desktop-widgets</b> · Widgets ligeros de escritorio (reloj, tiempo, sistema, almacenamiento, batería, multimedia, calendario, notas, enfoque, apps, tiempo de pantalla, limpieza, GitHub, horarios de oración)</summary>
+<br>
+
+Widgets ligeros sobre una cuadrícula en el escritorio: reloj, tiempo, sistema, almacenamiento, batería, multimedia, calendario, notas, temporizador de enfoque, lanzador de apps, tiempo de pantalla, limpieza de archivos temporales, GitHub y horarios de oración. Cada uno se puede redimensionar, colocar libremente u ocultar, y configurar en **WinRust Settings → Widgets** o desde su menú contextual. Se pausan solos cuando la sesión está bloqueada, la pantalla está apagada o hay una app en pantalla completa activa.
+
+**Qué cambia en Windows:** Nada, salvo el archivo, un acceso directo `WinRust Widgets` en el menú Inicio, el inicio al iniciar sesión y `%ProgramData%\WinRust\widgets.txt` (compartido con Configuración). Desinstalar elimina el archivo, el acceso directo y la entrada de inicio; `widgets.txt` se conserva.
+
+</details>
+
+<details>
 <summary><b>debloat</b> · Desactiva: telemetría (también sus tareas programadas), diagnósticos, Copilot, Recall, anuncios de Inicio, Edge en segundo plano</summary>
 <br>
 
@@ -418,6 +428,7 @@ flowchart LR
     settings["rust-settings"]
     wallpaper["rs-wallpaper"]
     shortcuts["rust-shortcuts"]
+    widgets["desktop-widgets"]
   end
 
   installer --> topbar
@@ -427,6 +438,7 @@ flowchart LR
   installer --> wintools
   installer --> settings
   installer --> shortcuts
+  installer --> widgets
   installer --> wiztree
   installer --> photoview
 

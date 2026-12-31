@@ -236,6 +236,16 @@ Rust 製の設定: ディスプレイ (解像度、リフレッシュ レート)
 </details>
 
 <details>
+<summary><b>desktop-widgets</b> · 軽量デスクトップ ウィジェット (時計、天気、システム、ストレージ、バッテリー、メディア、カレンダー、メモ、フォーカス、アプリ、スクリーン タイム、クリーンアップ、GitHub、礼拝時刻)</summary>
+<br>
+
+デスクトップ上のグリッドに置く軽量ウィジェット: 時計、天気、システム、ストレージ、バッテリー、メディア、カレンダー、メモ、フォーカス タイマー、アプリ ランチャー、スクリーン タイム、一時ファイルのクリーンアップ、GitHub、礼拝時刻。それぞれサイズ変更、自由配置、表示/非表示ができ、**WinRust Settings → ウィジェット** または右クリック メニューから設定できます。セッションがロック中、ディスプレイがオフ、または全画面アプリがアクティブな間は自動的に一時停止します。
+
+**Windows への変更:** ファイル、スタート メニューのショートカット `WinRust Widgets`、サインイン時の自動起動、`%ProgramData%\WinRust\widgets.txt` (設定と共有) 以外は何も変更しません。アンインストールするとファイル、ショートカット、自動起動エントリを削除します。`widgets.txt` は残ります。
+
+</details>
+
+<details>
 <summary><b>debloat</b> · オフにするもの: テレメトリ (タスク スケジューラのタスクを含む)、診断、Copilot、Recall、スタートの広告、バックグラウンドの Edge</summary>
 <br>
 
@@ -415,6 +425,7 @@ flowchart LR
     settings["rust-settings"]
     wallpaper["rs-wallpaper"]
     shortcuts["rust-shortcuts"]
+    widgets["desktop-widgets"]
   end
 
   installer --> topbar
@@ -424,6 +435,7 @@ flowchart LR
   installer --> wintools
   installer --> settings
   installer --> shortcuts
+  installer --> widgets
   installer --> wiztree
   installer --> photoview
 

@@ -165,3 +165,6 @@
 "tables.winrust_player" = "WinRust Player"
 "tables.winrust_registry_editor" = "WinRust Registry Editor"
 "tables.yellow" = "Yellow"
+"tables.desktop_widgets" = "Desktop widgets"
+"tables.light_desktop_widgets_clock_weather_system" = "Light desktop widgets: clock, weather, system, storage, battery, media and calendar. Configured in Settings."
+"tables.desktop_widgets_install_note" = "Nothing in the system changes: a file in Program Files, a Start menu shortcut and widgets starting at sign-in. Settings live in %ProgramData%\\WinRust\\widgets.txt."

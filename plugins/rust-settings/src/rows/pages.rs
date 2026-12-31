@@ -190,6 +190,7 @@ pub(crate) fn pages_for(build: impl Fn(usize) -> bool) -> Vec<Page> {
         },
         Page { title: tr!("rust_settings.taskbar").into(), rows: rows(TOPBAR_PAGE, &topbar_opts::rows) },
         Page { title: tr!("rust_settings.explorer_context_menu").into(), rows: rows(MENU_PAGE, &menu_rows) },
+        Page { title: tr!("rust_settings.widgets").into(), rows: rows(WIDGETS_PAGE, &widgets::rows) },
         Page { title: tr!("rust_settings.security").into(), rows: rows(SECURITY_PAGE, &security::rows) },
         Page { title: tr!("rust_settings.shortcuts").into(), rows: rows(SHORTCUTS_PAGE, &shortcuts_rows) },
         Page { title: tr!("rust_settings.winrust_updates").into(), rows: rows(WINRUST_UPDATE_PAGE, &winrust_update_rows) },

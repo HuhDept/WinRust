@@ -144,7 +144,7 @@ pub(crate) enum Op {
     DeskColor, // a solid color as the desktop background
     WallpaperLink, // the picture behind the link on the clipboard
     FwDomain, FwPrivate, FwPublic, SmartScreen, Pua,
-    EdgeSmartScreen, EdgePua, Cfa, MemoryIntegrity,
+    EdgeSmartScreen, EdgePua, Cfa, MemoryIntegrity, WidgetOn(winrust_common::widgets::Kind), WidgetSize(winrust_common::widgets::Kind), WidgetLoc, WidgetUnits, WidgetFocusMode, WidgetScreenTime, WidgetGithub, WidgetGithubUser, WidgetPrayerCoords, WidgetClock24, WidgetHijri, WidgetWeekNumbers, WidgetPrayerMethod, WidgetLabels,
 }
 
 /// The languages the drop-down offers, in the order it shows them.
@@ -210,7 +210,7 @@ pub(crate) enum Cmd {
     /// Takes this file out of quarantine.
     Restore(String),
     /// Toggles a Defender setting (or opens Windows Security when Tamper Protection locks it).
-    SecToggle(&'static str),
+    SecToggle(&'static str), WidgetsReset,
     /// Asks for a folder and adds it as a Defender exclusion.
     AddExclusion,
     /// Removes a Defender path exclusion after a second click.
@@ -270,6 +270,9 @@ pub(crate) enum Prompt {
     Dns(String),
     /// Manual IPv4 address, prefix length, and optional gateway for the selected adapter (prefill text).
     Ipv4(String),
+    WidgetLoc,
+    GithubUser,
+    PrayerCoords,
 }
 
 /// Desktop pixels <-> device pixels of the arrangement picture.

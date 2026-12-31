@@ -51,7 +51,7 @@ pub(crate) struct App {
 thread_local! { pub(crate) static APP: RefCell<App> = RefCell::new(App::default()) }
 
 /// Words that select each page, in the order of `pages()`.
-pub(crate) const PAGE_KEYS: [&[&str]; 16] = [&["display"], &["sound"], &["power", "battery", "storage"], &["network", "wifi", "ethernet", "dns"], &["bluetooth", "airplane"], &["apps"], &["defaultapps", "default"], &["update"], &["personal", "color", "theme"], &["wallpaper", "lockscreen"], &["topbar", "taskbar", "barsettings"], &["contextmenu", "rightclick"], &["security", "defender"], &["shortcut", "hotkey", "keyboard"], &["winrust", "updater"], &["about"]];
+pub(crate) const PAGE_KEYS: [&[&str]; 17] = [&["display"], &["sound"], &["power", "battery", "storage"], &["network", "wifi", "ethernet", "dns"], &["bluetooth", "airplane"], &["apps"], &["defaultapps", "default"], &["update"], &["personal", "color", "theme"], &["wallpaper", "lockscreen"], &["topbar", "taskbar", "barsettings"], &["contextmenu", "rightclick"], &["widgets", "widget"], &["security", "defender"], &["shortcut", "hotkey", "keyboard"], &["winrust", "updater"], &["about"]];
 
 pub(crate) const NET_PAGE: usize = 3;
 pub(crate) const BT_PAGE: usize = 4;
@@ -62,10 +62,11 @@ pub(crate) const PERSONAL_PAGE: usize = 8;
 pub(crate) const WALL_PAGE: usize = 9;
 pub(crate) const TOPBAR_PAGE: usize = 10;
 pub(crate) const MENU_PAGE: usize = 11;
-pub(crate) const SECURITY_PAGE: usize = 12;
-pub(crate) const SHORTCUTS_PAGE: usize = 13;
-pub(crate) const WINRUST_UPDATE_PAGE: usize = 14;
-pub(crate) const ABOUT_PAGE: usize = 15;
+pub(crate) const WIDGETS_PAGE: usize = 12;
+pub(crate) const SECURITY_PAGE: usize = 13;
+pub(crate) const SHORTCUTS_PAGE: usize = 14;
+pub(crate) const WINRUST_UPDATE_PAGE: usize = 15;
+pub(crate) const ABOUT_PAGE: usize = 16;
 
 thread_local! { pub(crate) static EXPANDED: RefCell<Option<String>> = const { RefCell::new(None) } } // the adapter whose details show
 thread_local! { pub(crate) static RADIO: std::cell::Cell<Option<(bool, bool)>> = const { std::cell::Cell::new(None) } }
@@ -83,7 +84,7 @@ impl AppOrder {
 pub(crate) static APP_ORDER: std::sync::Mutex<AppOrder> = std::sync::Mutex::new(AppOrder::Name);
 
 /// Icon and tile colour of each page, in the order of `pages()` (the coloured squares of macOS' System Settings).
-pub(crate) const ICONS: [(&str, u32); 16] = [
+pub(crate) const ICONS: [(&str, u32); 17] = [
     ("\u{E7F4}", rgb(10, 132, 255)),
     ("\u{E767}", rgb(255, 55, 95)),
     ("\u{E7E8}", rgb(48, 209, 88)),
@@ -96,6 +97,7 @@ pub(crate) const ICONS: [(&str, u32); 16] = [
     ("\u{E91B}", rgb(255, 100, 130)),
     ("\u{E8A9}", rgb(88, 86, 214)),
     ("\u{E8FD}", rgb(255, 159, 10)),
+    ("\u{E7C4}", rgb(94, 92, 230)),
     ("\u{E83D}", rgb(48, 176, 199)),
     ("\u{E765}", rgb(50, 173, 230)),
     ("\u{E896}", rgb(118, 185, 0)),

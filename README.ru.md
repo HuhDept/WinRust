@@ -234,6 +234,16 @@
 </details>
 
 <details>
+<summary><b>desktop-widgets</b> · Лёгкие виджеты рабочего стола (часы, погода, система, диск, батарея, медиа, календарь, заметки, фокус, приложения, экранное время, очистка, GitHub, время намаза)</summary>
+<br>
+
+Лёгкие виджеты на сетке рабочего стола: часы, погода, система, диск, батарея, медиа, календарь, заметки, таймер фокуса, запуск приложений, экранное время, очистка временных файлов, GitHub и время намаза. Каждый можно изменить в размере, свободно переместить или скрыть, а настроить в **WinRust Settings → Виджеты** или через контекстное меню. Они сами ставятся на паузу, когда сеанс заблокирован, экран выключен или активно полноэкранное приложение.
+
+**Что меняется в Windows:** Ничего, кроме файла, ярлыка `WinRust Widgets` в меню «Пуск», автозапуска при входе в систему и `%ProgramData%\WinRust\widgets.txt` (общий с настройками). Удаление убирает файл, ярлык и автозапуск; `widgets.txt` сохраняется.
+
+</details>
+
+<details>
 <summary><b>debloat</b> · Отключает телеметрию (и её задачи в Планировщике), диагностику, Copilot, Recall, рекламу в Пуске, фоновый Edge</summary>
 <br>
 
@@ -415,6 +425,7 @@ flowchart LR
     settings["rust-settings"]
     wallpaper["rs-wallpaper"]
     shortcuts["rust-shortcuts"]
+    widgets["desktop-widgets"]
   end
 
   installer --> topbar
@@ -424,6 +435,7 @@ flowchart LR
   installer --> wintools
   installer --> settings
   installer --> shortcuts
+  installer --> widgets
   installer --> wiztree
   installer --> photoview
 

@@ -238,6 +238,16 @@ topbar는 필요하지 않습니다.
 </details>
 
 <details>
+<summary><b>desktop-widgets</b> · 가벼운 데스크톱 위젯(시계, 날씨, 시스템, 저장소, 배터리, 미디어, 캘린더, 메모, 집중, 앱, 화면 사용 시간, 정리, GitHub, 기도 시간)</summary>
+<br>
+
+바탕 화면 위의 그리드에 놓이는 가벼운 위젯: 시계, 날씨, 시스템, 저장소, 배터리, 미디어, 캘린더, 메모, 집중 타이머, 앱 실행기, 화면 사용 시간, 임시 파일 정리, GitHub, 기도 시간. 각 위젯은 크기 조절, 자유 배치, 숨기기가 가능하며 **WinRust Settings → 위젯** 또는 마우스 오른쪽 버튼 메뉴에서 설정할 수 있습니다. 세션이 잠기거나 디스플레이가 꺼지거나 전체 화면 앱이 활성화되면 자동으로 일시 중지됩니다.
+
+**Windows에서 바뀌는 것:** 파일, 시작 메뉴의 `WinRust Widgets` 바로 가기, 로그인 시 자동 시작, `%ProgramData%\WinRust\widgets.txt`(설정과 공유) 외에는 아무것도 변경하지 않습니다. 제거 시 파일, 바로 가기, 시작 항목을 삭제하며 `widgets.txt`는 유지됩니다.
+
+</details>
+
+<details>
 <summary><b>debloat</b> · 원격 분석(예약된 작업 포함), 진단, Copilot, Recall, 시작 메뉴 광고, Edge 백그라운드 실행을 끕니다</summary>
 <br>
 
@@ -417,6 +427,7 @@ flowchart LR
     settings["rust-settings"]
     wallpaper["rs-wallpaper"]
     shortcuts["rust-shortcuts"]
+    widgets["desktop-widgets"]
   end
 
   installer --> topbar
@@ -426,6 +437,7 @@ flowchart LR
   installer --> wintools
   installer --> settings
   installer --> shortcuts
+  installer --> widgets
   installer --> wiztree
   installer --> photoview
 

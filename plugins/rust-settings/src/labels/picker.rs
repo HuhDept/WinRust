@@ -6,7 +6,7 @@ use crate::*;
 /// Rows whose value is picked from a list (the others act on a click). Screen modes need a second screen.
 pub(crate) fn listed(op: Op) -> bool {
     if let Op::Appearance(setting) = op { return setting.listed(); }
-    matches!(op, Op::Res | Op::Hz | Op::Orient | Op::Scale | Op::Monitor | Op::Plan | Op::PowerMode | Op::Screen | Op::Sleep | Op::Lid { .. } | Op::SaverAt | Op::OutDev | Op::InDev | Op::AppOut(_) | Op::UiLang | Op::CaelestiaMode | Op::Look(_) | Op::BarOpt(_) | Op::ExplorerOpt(_) | Op::PictureScreen | Op::PictureFit | Op::LiveScreen | Op::DnsAdapter | Op::DnsPreset | Op::IpMode)
+    matches!(op, Op::Res | Op::Hz | Op::Orient | Op::Scale | Op::Monitor | Op::Plan | Op::PowerMode | Op::Screen | Op::Sleep | Op::Lid { .. } | Op::SaverAt | Op::OutDev | Op::InDev | Op::AppOut(_) | Op::UiLang | Op::CaelestiaMode | Op::Look(_) | Op::BarOpt(_) | Op::ExplorerOpt(_) | Op::PictureScreen | Op::PictureFit | Op::LiveScreen | Op::DnsAdapter | Op::DnsPreset | Op::IpMode | Op::WidgetSize(_) | Op::WidgetUnits | Op::WidgetFocusMode | Op::WidgetPrayerMethod)
         || (matches!(op, Op::Topology) && display::connected() > 1)
 }
 
@@ -56,6 +56,10 @@ pub(crate) fn choices(op: Op) -> Option<(Vec<String>, Option<usize>)> {
         Op::DnsAdapter => net::dns::adapter_choices()?,
         Op::DnsPreset => net::dns::preset_choices()?,
         Op::IpMode => net::ip::mode_choices()?,
+        Op::WidgetSize(kind) => widgets::size_choices(kind),
+        Op::WidgetUnits => widgets::units_choices(),
+        Op::WidgetFocusMode => widgets::focus_choices(),
+        Op::WidgetPrayerMethod => widgets_extra::prayer_method_choices(),
         _ => return None,
     };
     (!list.0.is_empty()).then_some(list)
@@ -169,6 +173,10 @@ pub(crate) unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
         }
         (Op::DnsPreset, _) => unsafe { net::dns::choose_preset(hwnd, i) },
         (Op::IpMode, _) => unsafe { net::ip::choose_mode(hwnd, i) },
+        (Op::WidgetSize(kind), _) => if let Err(e) = widgets::set_size_index(kind, i) { note(e); },
+        (Op::WidgetUnits, _) => if let Err(e) = widgets::set_units_index(i) { note(e); },
+        (Op::WidgetFocusMode, _) => if let Err(e) = widgets::set_focus_index(i) { note(e); },
+        (Op::WidgetPrayerMethod, _) => if let Err(e) = widgets_extra::set_prayer_method_index(i) { note(e); },
         _ => {}
     }
 }

@@ -91,6 +91,7 @@ pub mod svc;
 pub mod version;
 pub mod vulkan;
 pub mod wallpaper;
+pub mod widgets;
 pub mod window_list;
 pub mod wintools;
 pub mod zip_temp;

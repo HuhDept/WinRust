@@ -52,6 +52,8 @@ mod power_cache;
 mod power_mode;
 mod sys;
 mod wall;
+mod widgets;
+mod widgets_extra;
 mod wifi;
 mod whats_new;
 mod wu;
@@ -336,8 +338,13 @@ mod tests {
 
     #[test]
     fn every_page_has_its_keys() {
-        assert_eq!(pages().len(), PAGE_KEYS.len());
+        let p = pages();
+        assert_eq!(p.len(), PAGE_KEYS.len());
         assert_eq!(page_for("ms-settings:network-status"), 3);
+        assert_eq!(page_for("widgets"), WIDGETS_PAGE);
+        assert_eq!(page_for("winrust-updates"), WINRUST_UPDATE_PAGE);
+        assert_eq!(page_for("about"), ABOUT_PAGE);
+        assert_eq!((p[WIDGETS_PAGE].title.as_str(), p[WINRUST_UPDATE_PAGE].title.as_str(), p[ABOUT_PAGE].title.as_str()), ("Виджеты", "Обновления WinRust", "О системе"));
     }
 
     #[test]
@@ -386,6 +393,7 @@ mod tests {
         assert_eq!((page_for("ms-settings:powersleep"), page_for("ms-settings:storagesense")), (2, 2));
         assert_eq!((start_page(None), start_page(Some("")), start_page(Some("  ")), start_page(Some("ms-settings:")), start_page(Some(" MS-Settings: "))), (None, None, None, None, None));
         assert_eq!((start_page(Some("ms-settings:display")), start_page(Some("sound"))), (Some(0), Some(1)));
+        assert_eq!(start_page(Some("widgets")), Some(WIDGETS_PAGE));
     }
 
     #[test]

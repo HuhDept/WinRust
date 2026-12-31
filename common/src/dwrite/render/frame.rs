@@ -46,7 +46,15 @@ pub unsafe fn finish_text_frame() {
             for item in &frame.labels {
                 rt.PushAxisAlignedClip(&item.clip, windows::Win32::Graphics::Direct2D::D2D1_ANTIALIAS_MODE_ALIASED);
                 brush.SetColor(&item.color);
-                rt.DrawText(&item.text, &item.format, &item.rect, brush, item.flags, DWRITE_MEASURING_MODE_NATURAL);
+                if item.tnum {
+                    let w = item.rect.right - item.rect.left;
+                    let h = item.rect.bottom - item.rect.top;
+                    if let Some(layout) = text::make(&e.dw, &item.format, &item.text, w, h, true) {
+                        rt.DrawTextLayout(text::origin(item.rect.left, item.rect.top), &layout, brush, item.flags);
+                    }
+                } else {
+                    rt.DrawText(&item.text, &item.format, &item.rect, brush, item.flags, DWRITE_MEASURING_MODE_NATURAL);
+                }
                 rt.PopAxisAlignedClip();
             }
             if rt.EndDraw(None, None).is_err() { *slot = None; return false; }

@@ -234,6 +234,16 @@ Configuração de atalhos (`WinRust Shortcuts` no menu Iniciar): veja e personal
 </details>
 
 <details>
+<summary><b>desktop-widgets</b> · Widgets leves na área de trabalho (relógio, clima, sistema, armazenamento, bateria, mídia, calendário, notas, foco, apps, tempo de tela, limpeza, GitHub, horários de oração)</summary>
+<br>
+
+Widgets leves em uma grade sobre a área de trabalho: relógio, clima, sistema, armazenamento, bateria, mídia, calendário, notas, timer de foco, inicializador de apps, tempo de tela, limpeza de arquivos temporários, GitHub e horários de oração. Cada um pode ser redimensionado, posicionado livremente ou ocultado, e configurado em **WinRust Settings → Widgets** ou pelo menu de contexto. Eles pausam sozinhos quando a sessão está bloqueada, a tela está desligada ou há um app em tela cheia ativo.
+
+**O que muda no Windows:** Nada, além do arquivo, de um atalho `WinRust Widgets` no menu Iniciar, da inicialização ao entrar e de `%ProgramData%\WinRust\widgets.txt` (compartilhado com as configurações). Desinstalar remove o arquivo, o atalho e a entrada de inicialização; `widgets.txt` é mantido.
+
+</details>
+
+<details>
 <summary><b>debloat</b> · Desativa: telemetria (inclusive as tarefas agendadas dela), diagnósticos, Copilot, Recall, anúncios no Iniciar, Edge em segundo plano</summary>
 <br>
 
@@ -413,6 +423,7 @@ flowchart LR
     settings["rust-settings"]
     wallpaper["rs-wallpaper"]
     shortcuts["rust-shortcuts"]
+    widgets["desktop-widgets"]
   end
 
   installer --> topbar
@@ -422,6 +433,7 @@ flowchart LR
   installer --> wintools
   installer --> settings
   installer --> shortcuts
+  installer --> widgets
   installer --> wiztree
   installer --> photoview
 

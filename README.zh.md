@@ -234,6 +234,16 @@ Windows 搜索是可选项：在精简过的 Windows 上（例如去掉 Windows 
 </details>
 
 <details>
+<summary><b>desktop-widgets</b> · 轻量桌面小组件（时钟、天气、系统、磁盘、电池、媒体、日历、笔记、专注、应用、屏幕使用时间、清理、GitHub、礼拜时间）</summary>
+<br>
+
+放在桌面网格上的轻量小组件：时钟、天气、系统、磁盘、电池、媒体、日历、笔记、专注计时器、应用启动器、屏幕使用时间、临时文件清理、GitHub 和礼拜时间。每个小组件都可以调整大小、自由摆放或隐藏，并可在 **WinRust Settings → 小组件** 或右键菜单中配置。锁定会话、关闭显示器或全屏应用运行时，它们会自动暂停。
+
+**对 Windows 的改动：** 除了一个文件、开始菜单里的「WinRust Widgets」快捷方式、登录时启动和 `%ProgramData%\WinRust\widgets.txt`（与设置共用），什么都不改。卸载会移除文件、快捷方式和启动项；`widgets.txt` 会保留。
+
+</details>
+
+<details>
 <summary><b>debloat</b> · 关闭：遥测（包括其计划任务）、诊断、Copilot、Recall、开始菜单广告、后台 Edge</summary>
 <br>
 
@@ -400,6 +410,7 @@ flowchart LR
     settings["rust-settings"]
     wallpaper["rs-wallpaper"]
     shortcuts["rust-shortcuts"]
+    widgets["desktop-widgets"]
   end
 
   installer --> topbar
@@ -409,6 +420,7 @@ flowchart LR
   installer --> wintools
   installer --> settings
   installer --> shortcuts
+  installer --> widgets
   installer --> wiztree
   installer --> photoview
 

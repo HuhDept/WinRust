@@ -185,6 +185,18 @@ const PLUGINS: &[Plugin] = &[
         glyph: "\u{E765}", // keyboard
     },
     Plugin {
+        name: "desktop-widgets",
+        title: Tr("Виджеты рабочего стола", "Desktop widgets", "デスクトップ ウィジェット", "Widgets da área de trabalho", "桌面小组件"),
+        group: APPS,
+        desc: Tr("Лёгкие виджеты на рабочем столе: часы, погода, система, диск, батарея, медиа и календарь. Настраиваются в «Параметрах».", "Light desktop widgets: clock, weather, system, storage, battery, media and calendar. Configured in Settings.", "軽量なデスクトップ ウィジェット: 時計、天気、システム、ストレージ、バッテリー、メディア、カレンダー。「設定」で調整できます。", "Widgets leves na área de trabalho: relógio, clima, sistema, armazenamento, bateria, mídia e calendário. Configurados nas Configurações.", "轻量桌面小组件：时钟、天气、系统、磁盘、电池、媒体和日历。在“设置”中配置。"),
+        warn: Tr(r"Ничего системного не меняется: файл в Program Files, ярлык в меню Пуск и автозапуск виджетов при входе в систему. Настройки хранятся в %ProgramData%\WinRust\widgets.txt.", r"Nothing in the system changes: a file in Program Files, a Start menu shortcut and widgets starting at sign-in. Settings live in %ProgramData%\WinRust\widgets.txt.", r"システムは何も変更されません: Program Files 内のファイル、スタート メニューのショートカット、サインイン時のウィジェット自動起動のみです。設定は %ProgramData%\WinRust\widgets.txt に保存されます。", r"Nada no sistema muda: um arquivo em Arquivos de Programas, um atalho no menu Iniciar e os widgets iniciando ao entrar. As configurações ficam em %ProgramData%\WinRust\widgets.txt.", r"不更改系统设置：仅在 Program Files 中放置文件、在开始菜单添加快捷方式，并在登录时启动小组件。设置保存在 %ProgramData%\WinRust\widgets.txt。"),
+        installed: || wd_dir().join("desktop-widgets.exe").is_file(),
+        actions: Some((wd_install, wd_uninstall)),
+        settings: false,
+        bulk: true,
+        glyph: "\u{E7C4}", // widgets
+    },
+    Plugin {
         name: "rust-explorer-app",
         title: Tr("Файловый менеджер", "File manager", "ファイル マネージャー", "Gerenciador de arquivos", "文件管理器"),
         group: APPS,

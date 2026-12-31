@@ -296,6 +296,10 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                             say(tr!("rust_settings.could_not_open_adapter_status").into());
                         }
                     }
+                    Cmd::WidgetsReset => match widgets::reset_layout() {
+                        Ok(()) => say(tr!("rust_settings.widget_layout_reset").into()),
+                        Err(e) => say(e),
+                    },
                     Cmd::Uninstall(..) | Cmd::BtDevice(_) | Cmd::BtRemove(_) | Cmd::Restore(_) | Cmd::RemoveExclusion(_) | Cmd::RemoveVideo(_) => {}
                 }
             }
