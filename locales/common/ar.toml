@@ -249,3 +249,5 @@
 "common_lib.shortcut_wiztree_up" = "الصعود مستوى واحدًا"
 "common_lib.remove_windows_junk_irreversible" = "إزالة زوائد Windows (لا يمكن التراجع)"
 "common_lib.scan_worker_stopped_unexpectedly" = "توقف عامل الفحص بشكل غير متوقع"
+"common_lib.up_to_date" = "{}: محدّث"
+"common_lib.is_not_ntfs_error" = "{0}: ليس بنظام NTFS (خطأ {1})"
