@@ -45,7 +45,10 @@ pub(super) fn paste_data_object(h: HWND, data: &IDataObject, to: &PathBuf) -> Re
         let fo: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
         fo.SetOwnerWindow(h)?;
         fo.SetOperationFlags(FOF_ALLOWUNDO | FOF_NOCONFIRMMKDIR)?; // a taken name is asked about, like Explorer (#433)
-        if fo.CopyItems(data, &dest).is_ok() {
+        // Camera and phone items have no filesystem path, so a cut is taken from Preferred DropEffect.
+        let moving = preferred_drop_effect(data).is_some_and(|v| v & DROPEFFECT_MOVE.0 != 0);
+        let queued = if moving { fo.MoveItems(data, &dest) } else { fo.CopyItems(data, &dest) };
+        if queued.is_ok() {
             fo.PerformOperations()?;
             return Ok(!fo.GetAnyOperationsAborted()?.as_bool());
         }
@@ -388,6 +391,42 @@ mod tests {
         // Extension change with production RENAME_FLAGS
         assert_eq!(rename(std::ptr::null_mut(), &d.0.join("start (2).bat"), "start (2).txt"), (Outcome::Done, Some("start (2).txt".into())));
         assert!(d.0.join("start (2).txt").is_file());
+        unsafe { OleUninitialize() };
+    }
+
+    #[test]
+    fn paste_data_object_moves_when_the_drop_effect_is_cut() {
+        unsafe { OleInitialize(None).unwrap() };
+        let d = TempDir(std::env::temp_dir().join(format!("winrust-paste-cut-{}", std::process::id())));
+        let _ = std::fs::remove_dir_all(&d.0);
+        let (from, to) = (d.0.join("from"), d.0.join("to"));
+        std::fs::create_dir_all(&from).unwrap();
+        std::fs::create_dir_all(&to).unwrap();
+        let src = from.join("cut.txt");
+        std::fs::write(&src, b"moved").unwrap();
+        let data = crate::sh::data_object_for(std::ptr::null_mut(), std::slice::from_ref(&src)).unwrap();
+        super::super::clip::set_preference(&data, DROPEFFECT_MOVE.0).unwrap();
+        assert!(paste_data_object(HWND::default(), &data, &to).unwrap());
+        assert!(!src.exists(), "cut paste must remove the source");
+        assert_eq!(std::fs::read(to.join("cut.txt")).unwrap(), b"moved");
+        unsafe { OleUninitialize() };
+    }
+
+    #[test]
+    fn paste_data_object_copies_when_the_drop_effect_is_copy() {
+        unsafe { OleInitialize(None).unwrap() };
+        let d = TempDir(std::env::temp_dir().join(format!("winrust-paste-copy-{}", std::process::id())));
+        let _ = std::fs::remove_dir_all(&d.0);
+        let (from, to) = (d.0.join("from"), d.0.join("to"));
+        std::fs::create_dir_all(&from).unwrap();
+        std::fs::create_dir_all(&to).unwrap();
+        let src = from.join("copy.txt");
+        std::fs::write(&src, b"copied").unwrap();
+        let data = crate::sh::data_object_for(std::ptr::null_mut(), std::slice::from_ref(&src)).unwrap();
+        super::super::clip::set_preference(&data, DROPEFFECT_COPY.0).unwrap();
+        assert!(paste_data_object(HWND::default(), &data, &to).unwrap());
+        assert_eq!(std::fs::read(&src).unwrap(), b"copied");
+        assert_eq!(std::fs::read(to.join("copy.txt")).unwrap(), b"copied");
         unsafe { OleUninitialize() };
     }
 }

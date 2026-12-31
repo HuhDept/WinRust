@@ -91,7 +91,7 @@ fn drop_virtual_folder_sync(h: HWND, data: &IDataObject, dir: &PathBuf, pt: POIN
     if has_hdrop_format(data) {
         drop_onto_folder_at(h, data, dir, pt, keys, allowed)
     } else if super::fileop::paste_data_object(h, data, dir)? {
-        Ok(DROPEFFECT(DROPEFFECT_COPY.0 & allowed.0))
+        Ok(DROPEFFECT((if super::clip::preferred_drop_effect(data).is_some_and(|v| v & DROPEFFECT_MOVE.0 != 0) { DROPEFFECT_MOVE } else { DROPEFFECT_COPY }).0 & allowed.0))
     } else {
         Ok(DROPEFFECT_NONE)
     }

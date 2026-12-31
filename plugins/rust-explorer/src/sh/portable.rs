@@ -22,6 +22,24 @@ thread_local! {
 
 pub fn is_portable(p: &PathBuf) -> bool { p.starts_with(PORTABLE) }
 
+/// The listed portable path whose PIDL matches `pidl`, if this thread has already opened that item.
+pub fn path_for_pidl(pidl: *const ITEMIDLIST) -> Option<PathBuf> {
+    if pidl.is_null() { return None; }
+    ITEMS.with_borrow(|m| m.iter().find_map(|(path, item)| {
+        let Ok(have) = (unsafe { SHGetIDListFromObject(item) }) else { return None };
+        let same = pidl_eq(pidl, have);
+        unsafe { CoTaskMemFree(Some(have as *const c_void)) };
+        same.then(|| path.clone())
+    }))
+}
+
+fn pidl_eq(a: *const ITEMIDLIST, b: *const ITEMIDLIST) -> bool {
+    unsafe {
+        let (na, nb) = (ILGetSize(Some(a)) as usize, ILGetSize(Some(b)) as usize);
+        na > 0 && na == nb && std::slice::from_raw_parts(a as *const u8, na) == std::slice::from_raw_parts(b as *const u8, nb)
+    }
+}
+
 /// Resolve Paste after the menu closes. A portable item is a Shell object, not a directory on disk.
 pub fn paste_target<'a>(dir: &'a Path, paths: &'a [PathBuf]) -> Result<&'a Path> {
     use windows::Win32::System::SystemServices::SFGAO_FOLDER;
@@ -238,6 +256,22 @@ pub fn portable_properties(h: *mut c_void, p: &PathBuf) -> Result<()> {
         CoTaskMemFree(Some(pidl as *const c_void));
         r
     }
+}
+
+#[test]
+fn a_listed_portable_pidl_maps_back_to_its_path() {
+    use windows::Win32::System::Ole::{OleInitialize, OleUninitialize};
+    unsafe { OleInitialize(None).unwrap() };
+    let exe = std::env::current_exe().unwrap();
+    let item = super::fileop::item(&exe).unwrap();
+    let path = PathBuf::from(PORTABLE).join("pidl-probe");
+    ITEMS.with_borrow_mut(|m| { m.insert(path.clone(), item.clone()); });
+    let pidl = unsafe { SHGetIDListFromObject(&item).unwrap() };
+    let got = path_for_pidl(pidl);
+    unsafe { CoTaskMemFree(Some(pidl as *const c_void)) };
+    ITEMS.with_borrow_mut(|m| { m.remove(&path); });
+    unsafe { OleUninitialize() };
+    assert_eq!(got.as_ref(), Some(&path));
 }
 
 /// Opens a file on a device with its default app (the shell copies it out first, as Explorer does).

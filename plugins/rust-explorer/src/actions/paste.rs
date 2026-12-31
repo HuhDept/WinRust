@@ -130,7 +130,6 @@ pub(crate) fn paste(h: HWND, dir: &PathBuf) -> bool {
     if shell_transfer::has_clipboard(clipboard) { return true; }
     // this cut is already on its way (the clipboard keeps it until it has arrived)
     if clipboard != 0 && CUT_PENDING.get() == clipboard && (jobs::busy() || QUEUED.with_borrow(|q| !q.is_empty())) { return true; }
-    // shortcut: "cut" on a phone pastes as a copy, the originals stay
     let Some((paths, cut)) = sh::clip_get() else {
         if !sh::has_files() {
             // nothing to paste: nothing happens, as in Explorer

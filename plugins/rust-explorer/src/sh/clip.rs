@@ -166,6 +166,54 @@ pub fn clip_get() -> Option<(Vec<PathBuf>, bool)> {
     }
 }
 
+/// True when the clipboard asks for a move: a cut in this program or in another file manager.
+pub fn clip_wants_move() -> bool {
+    unsafe { OleGetClipboard().ok().and_then(|o| preferred_drop_effect(&o)).is_some_and(|v| v & DROPEFFECT_MOVE.0 != 0) }
+}
+
+/// Portable-device items on the clipboard, as the `Portable devices\...` paths this window listed.
+/// They have no `CF_HDROP`, so the cut cue and a later paste cannot use filesystem paths.
+pub fn clip_portable() -> Option<(Vec<PathBuf>, bool)> {
+    unsafe {
+        let o = OleGetClipboard().ok()?;
+        let paths = idlist_paths(&o)?;
+        if paths.is_empty() { return None; }
+        let cut = preferred_drop_effect(&o).is_some_and(|v| v & DROPEFFECT_MOVE.0 != 0);
+        Some((paths, cut))
+    }
+}
+
+/// Absolute PIDLs from `Shell IDList Array`, mapped back to listed portable paths.
+fn idlist_paths(o: &IDataObject) -> Option<Vec<PathBuf>> {
+    unsafe {
+        let fmt = FORMATETC { cfFormat: RegisterClipboardFormatW(w!("Shell IDList Array")) as u16, ptd: std::ptr::null_mut(), dwAspect: DVASPECT_CONTENT.0, lindex: -1, tymed: TYMED_HGLOBAL.0 as u32 };
+        let mut med = o.GetData(&fmt).ok()?;
+        let base = GlobalLock(med.u.hGlobal) as *const u8;
+        let paths = (!base.is_null()).then(|| idlist_paths_from(base)).flatten();
+        let _ = GlobalUnlock(med.u.hGlobal);
+        ReleaseStgMedium(&mut med);
+        paths
+    }
+}
+
+fn idlist_paths_from(base: *const u8) -> Option<Vec<PathBuf>> {
+    unsafe {
+        let cidl = std::ptr::read_unaligned(base as *const u32) as usize;
+        if cidl == 0 || cidl > 10_000 { return None; }
+        let offset = |i: usize| std::ptr::read_unaligned(base.add(4 + i * 4) as *const u32) as usize;
+        let parent = base.add(offset(0)) as *const ITEMIDLIST;
+        let mut out = Vec::with_capacity(cidl);
+        for i in 1..=cidl {
+            let child = base.add(offset(i)) as *const ITEMIDLIST;
+            let abs = ILCombine(Some(parent), Some(child));
+            if abs.is_null() { continue; }
+            if let Some(path) = super::portable::path_for_pidl(abs) { out.push(path); }
+            CoTaskMemFree(Some(abs as *const c_void));
+        }
+        (!out.is_empty()).then_some(out)
+    }
+}
+
 pub fn clip_clear() { unsafe { let _ = OleSetClipboard(None); } }
 
 /// Plain text on the clipboard ("Copy as path").
