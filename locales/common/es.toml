@@ -13,6 +13,8 @@
 "common_lib.bar_opacity_next" = "Opacidad de la barra: {} % (siguiente)"
 "common_lib.oxid_settings" = "Configuración de Oxid"
 "common_lib.close_the_bar" = "Cerrar la barra"
+"common_lib.end_confirm_label" = "Preguntar antes de finalizar procesos relacionados"
+"common_lib.end_confirm_hint" = "Si se desactiva, los procesos auxiliares también se cerrarán sin aviso. Podrías perder el trabajo sin guardar."
 "common_lib.enable_developer_builds" = "¿Activar compilaciones de desarrollador?"
 "common_lib.developer_builds_include_the_latest_chan" = "Las compilaciones de desarrollador incluyen los últimos cambios de la rama main antes del lanzamiento oficial."
 "common_lib.builds_may_be_unstable_or_contain_regres" = "Las compilaciones pueden ser inestables o contener regresiones."

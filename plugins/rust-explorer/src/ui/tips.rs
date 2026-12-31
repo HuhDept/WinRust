@@ -38,6 +38,7 @@ pub(crate) fn tip_text(k: i32) -> &'static str {
 
 /// The tooltip of element `k`: a tab says which folder it is, its name is often cut or the same as another tab's.
 pub(crate) fn tip_of(k: i32) -> String {
+    if let Some(t) = crumb_tip(k) { return t; }
     let dir = usize::try_from(k - TAB).ok().filter(|_| k < CLOSE).and_then(|i| ST.with(|c| c.try_borrow().ok().and_then(|st| st.tabs.get(i).map(|t| t.dir.clone()))));
     dir.map_or_else(|| tip_text(k).to_owned(), |d| if d.is_absolute() { d.display().to_string() } else { String::new() }) // This PC and a phone have no path
 }
@@ -53,6 +54,7 @@ pub(crate) fn key_rect(l: &Layout, k: i32) -> Option<RECT> {
         SCOPE => { let r = SCOPE_RECT.get(); (r.right > r.left).then_some(r) }
         k if (CMD..CMD_END).contains(&k) => l.cmds.get((k - CMD) as usize).copied(),
         k if (TAB..CLOSE).contains(&k) => l.tabs.get((k - TAB) as usize).copied().filter(|r| r.right > r.left),
+        k if k == CRUMB_OVERFLOW || (CRUMB..CRUMB_CHEV).contains(&k) => crumb_rect(k),
         _ => None,
     }
 }

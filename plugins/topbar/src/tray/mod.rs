@@ -3,6 +3,7 @@ use super::*;
 
 pub(crate) mod appbar;
 mod delivery;
+mod drawn;
 pub(super) mod hover;
 mod msg;
 mod proc;
@@ -15,6 +16,7 @@ mod appbar_tests;
 #[cfg(test)]
 mod tray_tests;
 
+pub(crate) use drawn::{drawn_sig, free_icon};
 pub(crate) use msg::window_pid;
 pub(crate) use proc::{tray_px, main_icon_bounds, slot_bounds, overflow_icon_bounds};
 pub(crate) use proc::tray_proc;

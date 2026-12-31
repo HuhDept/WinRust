@@ -291,6 +291,7 @@ mod layout;
 mod tray_prefs;
 mod monitors;
 mod search;
+pub(crate) use search::position_fallback as position_search_fallback;
 mod vertical;
 mod wnd;
 #[cfg(test)]
@@ -298,6 +299,7 @@ mod second_tests;
 
 pub use monitors::others;
 pub(crate) use layout::{button_at_cursor, tray_icon_rects};
+pub(crate) use tray_prefs::tray_drawn;
 pub(crate) use monitors::{drifted, invalidate, invalidate_widgets, keep_bar_awake, own_work_area, release, repair_work_areas, reserved_work_area, restore_work_areas, sync, update};
 
 /// Where button `i` is on the bar of `w`'s monitor, on screen: a window there minimizes into it. None on the main bar's monitor.

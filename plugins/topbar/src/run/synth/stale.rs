@@ -44,21 +44,46 @@ pub(in crate::run) fn should_release_stuck_alt(vk: u16, async_down: bool, tracke
     async_down && !tracked_down && !(ctrl_down && matches!(vk, VK_RMENU | VK_MENU))
 }
 
-/// Runs a `RecoverRelease` on `kb-synth`: skips `SendInput` if the key already cleared or was re-pressed, and trips
-/// `SENDINPUT_BLOCKED` after consecutive silent drops so UIPI/anti-cheat filters never cause a swallow loop.
+/// Whether `RecoverRelease` should inject `[0xE8, vk-up]`: never when `SendInput` is blocked, over a remote
+/// desktop, or when the current foreground process sits above our UIPI boundary (otherwise a blocked/stripped
+/// `0xE8` or partial release can trigger Windows' native Start menu over a game or elevated app).
+pub(in crate::run) fn should_run_recover_release(
+    vk: u16, async_down: bool, tracked_down: bool, ctrl_down: bool,
+    sendinput_blocked: bool, remote_fg: bool, fg_blocked: bool,
+) -> bool {
+    !sendinput_blocked && !remote_fg && !fg_blocked && should_release_stuck_alt(vk, async_down, tracked_down, ctrl_down)
+}
+
+/// Runs a `RecoverRelease` on `kb-synth`: skips `SendInput` if the key already cleared or was re-pressed, or if
+/// the foreground window blocks `SendInput` / is a remote desktop, and trips `SENDINPUT_BLOCKED` after consecutive
+/// silent drops so UIPI/anti-cheat filters never cause a swallow loop.
 pub(in crate::run) unsafe fn exec_recover_release(vk: u16, ext: bool) -> bool {
-    let still_down = should_release_stuck_alt(
-        vk,
-        GetAsyncKeyState(vk as i32) < 0,
-        modifier_tracked_down(vk),
-        GetAsyncKeyState(VK_CONTROL as i32) < 0,
-    );
+    let async_down = GetAsyncKeyState(vk as i32) < 0;
+    let tracked_down = modifier_tracked_down(vk);
+    let ctrl_down = GetAsyncKeyState(VK_CONTROL as i32) < 0;
+    let still_down = should_release_stuck_alt(vk, async_down, tracked_down, ctrl_down);
     if !still_down {
         STUCK_DROP_STREAK.store(0, Relaxed);
         return true;
     }
+    let blocked = SENDINPUT_BLOCKED.load(Relaxed);
+    let remote = REMOTE_FG.load(Relaxed);
+    let fg_blocked = if !blocked && !remote {
+        let fg = GetForegroundWindow();
+        let mut pid = 0u32;
+        if !fg.is_null() { GetWindowThreadProcessId(fg, &mut pid); }
+        let b = fg_blocks_synth(pid);
+        if b { SENDINPUT_BLOCKED.store(true, Relaxed); }
+        b
+    } else {
+        false
+    };
+    if !should_run_recover_release(vk, async_down, tracked_down, ctrl_down, blocked, remote, fg_blocked) {
+        return false;
+    }
     if !masked_release(vk, ext) {
         SENDINPUT_BLOCKED.store(true, Relaxed);
+        if matches!(vk, VK_LWIN | VK_RWIN) { note_suppress(false); }
         return false;
     }
     let still_stuck = should_release_stuck_alt(
@@ -306,5 +331,21 @@ mod tests {
     fn our_own_token_is_read() {
         let (level, _) = super::own_uipi().expect("our own token");
         assert!(level >= 0x1000, "{level:#x}"); // SECURITY_MANDATORY_LOW_RID, the least a test can run with
+    }
+
+    #[test]
+    fn recover_release_skips_when_blocked_remote_or_uipi_foreground() {
+        use super::{VK_LMENU, VK_LWIN, VK_RMENU, VK_RWIN, should_run_recover_release};
+        assert!(should_run_recover_release(VK_LWIN, true, false, false, false, false, false));
+        assert!(should_run_recover_release(VK_RWIN, true, false, false, false, false, false));
+        // Any SendInput block, remote desktop, or elevated/UIPI foreground prevents injecting [0xE8, Win-up].
+        assert!(!should_run_recover_release(VK_LWIN, true, false, false, true, false, false));
+        assert!(!should_run_recover_release(VK_LWIN, true, false, false, false, true, false));
+        assert!(!should_run_recover_release(VK_LWIN, true, false, false, false, false, true));
+        assert!(!should_run_recover_release(VK_LMENU, true, false, false, false, false, true));
+        // Key already cleared, re-pressed, or AltGr stays skipped as before.
+        assert!(!should_run_recover_release(VK_LWIN, false, false, false, false, false, false));
+        assert!(!should_run_recover_release(VK_LWIN, true, true, false, false, false, false));
+        assert!(!should_run_recover_release(VK_RMENU, true, false, true, false, false, false));
     }
 }

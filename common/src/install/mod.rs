@@ -50,7 +50,7 @@ pub use transition::{
     PendingStable, PendingStableKind, clear_pending_stable_in, clear_wait_baseline_reg,
     expected_marker_for_home, map_wait_baseline_delete, parse_pending_stable,
     pending_stable_file_in, persist_stable_channel_reg, read_pending_stable_entry_in,
-    read_pending_stable_in, retry_installed_apply_in, run_stage2_with_dev_backup_in,
+    read_pending_stable_in, record_own_release_in, retry_installed_apply_in, run_stage2_with_dev_backup_in,
     write_pending_stable_entry_in, write_pending_stable_in, write_plugin_markers_in,
 };
 pub use transition::write_atomic;

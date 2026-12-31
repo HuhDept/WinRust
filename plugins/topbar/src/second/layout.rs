@@ -76,11 +76,6 @@ impl Side {
     }
 }
 
-/// A button is about 1.5x the icon wide with a hair of air between buttons: tighter than Windows' 8 px padding so the row
-/// stays compact while the icons themselves are large (24 px through the app icon size, see `icon_px`).
-pub(super) const BTN_W: i32 = 36; // button width, logical px
-const BTN_GAP: i32 = 2; // gap between buttons, logical px
-
 pub(super) fn clock_w() -> i32 {
     // Reserve under at_monitor's scale (shared with the primary clock). The paint rectangle also leaves
     // a 6 px outer inset.
@@ -220,13 +215,15 @@ pub(super) unsafe fn slots_for(w: HWND, width: i32, list: &[usize], side: i32) -
         let top = if i18n::style::align_left() { inset } else { ((width - used) / 2).min(inset + room - used).max(inset) };
         return (0..n).map(|i| (top + i * (bh + gap), bh)).collect();
     }
-    let gap = sc(BTN_GAP);
     if edge_of(w).is_vert() {
         return fit::side_slots(width, list.len(), side, bar_gap(), icon_px(), icon_air(), sc(16), i18n::style::align_left());
     }
     if !crate::bar_labels() || (!crate::uncombine() && !crate::win7()) {
-        return row_slots(width, list.len(), gap, sc(16), sc(BTN_W + crate::spacing_delta()), side, i18n::style::align_left());
+        // Match the primary bar's icon-only buttons, with room measured on this monitor.
+        let pitch = fit::compact_width(icon_px(), icon_air());
+        return row_slots(width, list.len(), bar_gap(), sc(16), pitch, side, i18n::style::align_left());
     }
+    let gap = sc(2); // Keep the existing gap for labeled buttons.
     let own = crate::opt(crate::Opt::OwnMonitor) != 0;
     let extra = is_extra(w);
     let labeled: Vec<bool> = BTNS.with_borrow(|btns| {

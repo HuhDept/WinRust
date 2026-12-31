@@ -310,10 +310,42 @@ pub(super) fn should_swallow_win_down(blocked: bool, sys_down: bool, explorer_up
     explorer_up && blocked && !sys_down
 }
 
-/// Whether a lone `Win` release opens our Start menu: when `[0xE8, Win-up]` was queued to suppress Explorer's Start,
-/// or whenever Explorer is absent (no stock Start can double-open even if `SendInput` is blocked, #3941).
-pub(super) fn should_open_start_on_win_up(queued: bool, explorer_up: bool) -> bool {
-    queued || !explorer_up
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum WinUpAction {
+    /// Leave the real release to the OS, fullscreen game, or remote desktop without opening WinRust Start.
+    Pass,
+    /// Open WinRust Start and let the real release pass (Explorer is absent, so stock Start cannot open).
+    OpenAndPass,
+    /// Open WinRust Start and swallow the real release so Windows' native Start menu cannot open.
+    OpenAndSwallow,
+}
+
+/// Decides how a lone `Win` release is handled:
+/// - over a remote desktop (`remote_fg`), pass through cleanly;
+/// - if `WM_KEYDOWN` was swallowed by `topbar` or `kb-synth` queued `[0xE8, Win-up]`, swallow `WM_KEYUP` and open our Start;
+/// - without Explorer (`!explorer_up`), open our Start and pass the real release (no stock Start can double-open, #3941);
+/// - with Explorer running and `SendInput` blocked (`!queued`), keep the fullscreen game exception (`fullscreen` -> `Pass`),
+///   otherwise swallow the orphan `WM_KEYUP` and open our Start so an elevated foreground window cannot trigger stock Start.
+pub(super) fn lone_win_up_action(
+    swallowed_down: bool,
+    queued: bool,
+    explorer_up: bool,
+    fullscreen: bool,
+    remote_fg: bool,
+) -> WinUpAction {
+    if remote_fg {
+        return WinUpAction::Pass;
+    }
+    if swallowed_down || queued {
+        return WinUpAction::OpenAndSwallow;
+    }
+    if !explorer_up {
+        return WinUpAction::OpenAndPass;
+    }
+    if fullscreen {
+        return WinUpAction::Pass;
+    }
+    WinUpAction::OpenAndSwallow
 }
 
 /// Synthetic mask events that mark `Win` as used by a chord (`0xE8` key-down used by Windows/WinRust, or `0xFF`
@@ -366,4 +398,30 @@ fn a_held_win_shortcut_acts_once_per_press() {
     assert_eq!(presses(&[win, one, two, two]), 2, "another key");
     // UAC or the lock screen took the releases: the next Win press starts over
     assert_eq!(presses(&[win, one, win, one]), 2, "a lost release");
+}
+
+#[test]
+fn lone_win_up_suppresses_native_start_when_sendinput_blocked_and_keeps_fullscreen_remote_exceptions() {
+    // SENDINPUT_BLOCKED (queued == false) after swallowed key-down: swallow key-up and open WinRust Start (never native).
+    assert_eq!(lone_win_up_action(true, false, true, false, false), WinUpAction::OpenAndSwallow);
+    assert_eq!(lone_win_up_action(true, false, true, true, false), WinUpAction::OpenAndSwallow);
+    assert_eq!(lone_win_up_action(true, false, false, false, false), WinUpAction::OpenAndSwallow);
+
+    // SENDINPUT_BLOCKED on normal desktop with Explorer up (e.g. elevated foreground dialog): do not leak orphan key-up.
+    assert_eq!(lone_win_up_action(false, false, true, false, false), WinUpAction::OpenAndSwallow);
+
+    // Explorer up with fullscreen game (QUNS_BUSY / fullscreen) or remote desktop: pass cleanly to OS/game/remote.
+    assert_eq!(lone_win_up_action(false, false, true, true, false), WinUpAction::Pass);
+    assert_eq!(lone_win_up_action(false, false, true, false, true), WinUpAction::Pass);
+    assert_eq!(lone_win_up_action(false, true, true, false, true), WinUpAction::Pass);
+    assert_eq!(lone_win_up_action(true, false, true, false, true), WinUpAction::Pass);
+
+    // Normal unblocked kb-synth queues [0xE8, Win-up] -> swallow real release and open WinRust Start.
+    assert_eq!(lone_win_up_action(false, true, true, false, false), WinUpAction::OpenAndSwallow);
+    assert_eq!(lone_win_up_action(false, true, true, true, false), WinUpAction::OpenAndSwallow);
+    assert_eq!(lone_win_up_action(false, true, false, false, false), WinUpAction::OpenAndSwallow);
+
+    // Without Explorer and SendInput blocked: no stock Start exists, so open WinRust Start and pass real release (#3941).
+    assert_eq!(lone_win_up_action(false, false, false, false, false), WinUpAction::OpenAndPass);
+    assert_eq!(lone_win_up_action(false, false, false, true, false), WinUpAction::OpenAndPass);
 }
