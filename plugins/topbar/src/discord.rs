@@ -9,9 +9,16 @@ pub(crate) fn is_discord(exe: &str) -> bool {
 
 /// The count at the start of a Discord title; "99+" is 100. Only "(N) Discord…", never a number elsewhere in it.
 pub(crate) fn title_count(title: &str) -> Option<u32> {
+    count_in(title, &["Discord", "Discord PTB", "Discord Canary", "Discord Development"])
+}
+
+/// The same for the title of an app called one of `brands`, which stands first ("(3) Discord | Friends") or last
+/// ("(3) #general | Server - Discord").
+fn count_in(title: &str, brands: &[&str]) -> Option<u32> {
     let (raw, tail) = title.strip_prefix('(')?.split_once(") ")?;
-    let brand = tail.split_once(" | ").map_or(tail, |(b, _)| b);
-    if !matches!(brand, "Discord" | "Discord PTB" | "Discord Canary" | "Discord Development") {
+    let first = tail.split_once(" | ").map_or(tail, |(b, _)| b);
+    let last = tail.rsplit_once(" - ").map_or("", |(_, b)| b);
+    if !brands.contains(&first) && !brands.contains(&last) {
         return None;
     }
     if raw == "99+" {
@@ -38,13 +45,14 @@ mod tests {
         assert_eq!(title_count("(99+) Discord"), Some(100));
         assert_eq!(title_count("(150) Discord Canary | Friends"), Some(100));
         assert_eq!(title_count("(9) Discord PTB"), Some(9));
+        assert_eq!(title_count("(4) #general | Server - Discord"), Some(4));
         assert_eq!(label(100), "99+");
         assert_eq!(label(13), "13");
     }
 
     #[test]
     fn no_invented_counts() {
-        for s in ["Discord", "Discord | (10) channel", "(3) Discord discussion", "(3) Brave", "(x) Discord", "(-1) Discord", "() Discord", "(999999999999999999) Discord", "(3+) Discord"] {
+        for s in ["Discord", "#general | (4) Server - Discord", "(4) #general | Server - Discordant", "Discord | (10) channel", "(3) Discord discussion", "(3) Brave", "(x) Discord", "(-1) Discord", "() Discord", "(999999999999999999) Discord", "(3+) Discord"] {
             assert_eq!(title_count(s), None, "{s}");
         }
     }

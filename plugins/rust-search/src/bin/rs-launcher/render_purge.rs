@@ -25,6 +25,7 @@ pub(crate) struct View {
     pub(crate) purge: Option<PView>,
     pub(crate) run: bool,
     pub(crate) recent: bool, // rows are the search history (empty query)
+    pub(crate) folder: bool, // the selected row can be shown in its folder
 }
 
 /// What the purge panel shows, snapshotted for one paint.

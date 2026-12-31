@@ -115,6 +115,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
                 crate::days::refresh();
             }
             Kind::Start => {
+                phone::refresh();
                 refresh_phys_kbd();
                 pinned_load(); // the search card (rs-launcher) can add to this list from another process
                 close_pin_group(null_mut(), false);

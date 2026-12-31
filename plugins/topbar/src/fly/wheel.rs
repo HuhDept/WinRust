@@ -116,7 +116,7 @@ pub(super) unsafe fn wheel_start(hw: HWND, delta: i16) {
         // The pointer is over the fixed letter rail: wheel scrolls the rail independently of the app list.
         let px = start_wheel_px(delta);
         if px == 0 { return; }
-        let layout = start_layout(size(Kind::Start).0);
+        let layout = start_layout(phone::content_w(size(Kind::Start).0));
         let max_y = rail_scroll_limit(start_vp_bottom() - list_y(), layout.rail.len());
         let cur = rail_scroll();
         let next = apply_scroll_y(cur, px, max_y);
@@ -129,7 +129,7 @@ pub(super) unsafe fn wheel_start(hw: HWND, delta: i16) {
         if px == 0 {
             return;
         }
-        let max_y = max_scroll_y(start_layout(size(Kind::Start).0).content_h);
+        let max_y = max_scroll_y(start_layout(phone::content_w(size(Kind::Start).0)).content_h);
         let cur = SCROLL_Y.get();
         let next = apply_scroll_y(cur, px, max_y);
         if next != cur {

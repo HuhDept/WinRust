@@ -324,7 +324,7 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                 return 0;
             } else if let Some(dy) = winrust_common::touch::vertical_pan_logical(hw, lp, crate::sc(96).max(96) as u32) {
                 if dy != 0 {
-                    let max_y = max_scroll_y(start_layout(size(Kind::Start).0).content_h);
+                    let max_y = max_scroll_y(start_layout(phone::content_w(size(Kind::Start).0)).content_h);
                     SCROLL_Y.set(SCROLL_Y.get().saturating_add(dy).clamp(0, max_y));
                     clear_tile_glide();
                     InvalidateRect(hw, null(), 0);

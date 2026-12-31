@@ -3,9 +3,9 @@
 use super::*;
 use super::desktops::lock_pressed;
 use super::hook_match::{
-    InjectedAction, chord_needs_masked_release, held_after, is_external_injected, is_lock_key, is_own_injected,
-    is_win_mask_vk, match_touchpad_gesture, should_handle_hook_event, should_open_start_on_win_up,
-    should_swallow_win_down, step_injected_gesture, volume_key,
+    InjectedAction, WinUpAction, chord_needs_masked_release, held_after, is_external_injected, is_lock_key, is_own_injected,
+    is_win_mask_vk, lone_win_up_action, match_touchpad_gesture, should_handle_hook_event, should_swallow_win_down,
+    step_injected_gesture, volume_key,
 };
 use super::hook_shortcuts::handle_shortcuts;
 use super::remote::{AltTabAction, alt_tab_action};
@@ -243,29 +243,35 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                         }
                     }
                 } else if SWALLOWED_WIN.fetch_and(!win_bit, Relaxed) & win_bit != 0 {
-                    if WIN_ALONE.swap(false, Relaxed) {
+                    if WIN_ALONE.swap(false, Relaxed)
+                        && lone_win_up_action(true, false, EXPLORER_UP.load(Relaxed), FULLSCREEN.load(Relaxed), false) != WinUpAction::Pass
+                    {
                         note_suppress(false);
                         start_key::release();
                     }
                     CHORD_NEEDS_E8.store(false, Relaxed);
                     return 1;
                 } else if WIN_ALONE.swap(false, Relaxed) {
-                    // A lone Win *release* is what opens Windows' own Start. An E8 sent from here used to be queued behind
-                    // the release already being dispatched, so the shell sometimes saw no other key in time and opened its
-                    // Start on top of ours. Swallow the real release and hand the shell an E8 and then a synthetic Win-up:
-                    // it sees a key between down and up (so no Start), and the synthetic up still clears the Win key for
-                    // everything else (our own hook skips it: injected). A Win+key chord never reaches here: the key down
-                    // clears WIN_ALONE before the release.
+                    // A lone Win *release* is what opens Windows' own Start. Swallow the real release and hand the shell
+                    // an E8 and then a synthetic Win-up when kb-synth can send; if SendInput is blocked on a normal desktop
+                    // (e.g. elevated foreground window), still swallow the orphan release and open our Start instead of
+                    // leaking it to Explorer. Fullscreen games keep the pass-through exception when SendInput is blocked.
                     let explorer_up = EXPLORER_UP.load(Relaxed);
+                    let fullscreen = FULLSCREEN.load(Relaxed);
                     let queued = queue_release(k.vkCode as u16, true);
-                    if should_open_start_on_win_up(queued, explorer_up) {
-                        note_suppress(queued);
-                        start_key::release();
-                        if queued {
-                            return 1; // swallow real release only when kb-synth queued [0xE8, Win-up]
+                    match lone_win_up_action(false, queued, explorer_up, fullscreen, false) {
+                        WinUpAction::OpenAndSwallow => {
+                            note_suppress(queued);
+                            start_key::release();
+                            return 1;
                         }
-                    } else {
-                        note_suppress(false);
+                        WinUpAction::OpenAndPass => {
+                            note_suppress(queued);
+                            start_key::release();
+                        }
+                        WinUpAction::Pass => {
+                            note_suppress(false);
+                        }
                     }
                 } else if chord_needs_masked_release(
                     CHORD_NEEDS_E8.swap(false, Relaxed),
