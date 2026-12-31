@@ -256,3 +256,4 @@
 "common_lib.shortcut_wiztree_up" = "返回上级"
 "common_lib.remove_windows_junk_irreversible" = "删除 Windows 垃圾文件（不可恢复）"
 "common_lib.scan_worker_stopped_unexpectedly" = "扫描工作线程意外停止"
+"common_lib.the_mft_valid_data_length_is_zero" = "MFT 有效数据长度为零"

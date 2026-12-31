@@ -254,3 +254,6 @@
 "common_lib.shortcut_wiztree_up" = "上の階層へ"
 "common_lib.remove_windows_junk_irreversible" = "Windows の不要なものを削除 (元に戻せません)"
 "common_lib.scan_worker_stopped_unexpectedly" = "スキャン ワーカーが予期せず停止しました"
+"common_lib.the_mft_record_size_is_zero" = "MFT レコードサイズが 0 です"
+"common_lib.the_mft_valid_data_length_is_zero" = "MFT の有効データ長が 0 です"
+"common_lib.local_mod" = "ローカル Mod"

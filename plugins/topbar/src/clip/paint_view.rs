@@ -50,6 +50,9 @@ pub(super) unsafe fn paint(hw: HWND) {
                 SelectClipRgn(hdc, null_mut());
                 DeleteObject(clip_rgn);
             }
+            if let Some(ocr) = &s.ocr {
+                ocr_view::paint(hdc, s, r, paint_r, ocr);
+            }
 
             let hpad = (12.0 * s.scale).round() as i32;
             let chrome_r = Rect { left: r.left - hpad, top: r.top - hpad, right: r.right + hpad, bottom: r.bottom + hpad };
@@ -114,7 +117,7 @@ pub(super) unsafe fn paint(hw: HWND) {
         }
 
         // Floating selection action bar (compact icons + Shapes/Privacy dropdowns, conditional Undo)
-        let sel_bar = current_sel_bar(s);
+        let sel_bar = if s.ocr.is_some() { None } else { current_sel_bar(s) };
         if let Some(sb) = &sel_bar
             && sb.bar.intersects(paint_r)
         {

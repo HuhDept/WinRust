@@ -119,6 +119,11 @@ pub fn is_archive(p: &Path) -> bool {
     p.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip") || e.eq_ignore_ascii_case("7z")) || tar_rar::stem(p).is_some()
 }
 
+/// The archive's display stem without its archive extension ("a" for "a.tar.gz" or "a.rar").
+pub fn archive_stem(p: &Path) -> String {
+    tar_rar::stem(p).unwrap_or_else(|| p.file_stem().unwrap_or_default().to_string_lossy().into_owned())
+}
+
 /// Unpacks each archive into a new folder named after it, in the folder given with it.
 pub fn extract(h: isize, archives: Vec<(PathBuf, PathBuf)>) -> bool {
     let what = trf!("rust_explorer.extracting", archives.iter().map(|(a, _)| a.file_name().unwrap_or_default().to_string_lossy()).collect::<Vec<_>>().join(", "));
@@ -128,7 +133,7 @@ pub fn extract(h: isize, archives: Vec<(PathBuf, PathBuf)>) -> bool {
         for (a, dir) in &archives {
             if !p.wait() { return Ok(JobProduct::None); }
             p.set_current(a);
-            let stem = tar_rar::stem(a).unwrap_or_else(|| a.file_stem().unwrap_or_default().to_string_lossy().into_owned());
+            let stem = archive_stem(a);
             let out = free_name(dir, &stem, true);
             let r = extract_with(a, &out, p);
             if r.is_err() && p.cancelled() {

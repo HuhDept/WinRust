@@ -967,3 +967,6 @@
 "topbar.undo_show_windows_side_by_side" = "Undo Show windows side by side"
 "topbar.undo_show_windows_stacked" = "Undo Show windows stacked"
 "topbar.volume_2" = "Volume"
+"topbar.ocr_recognizing" = "Recognizing text..."
+"topbar.ocr_copy_all" = "Copy all text"
+"topbar.ocr_back" = "Back"

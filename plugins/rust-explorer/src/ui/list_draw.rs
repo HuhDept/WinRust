@@ -41,15 +41,18 @@ pub(crate) fn friendly_date_in(s: String, days: &Days) -> String {
 
 /// "3 items" with the right plural: the status line counts rows and the selection.
 pub(crate) fn items_text(k: usize) -> String {
-    match lang!() {
-        Lang::Ru => match (k % 10, k % 100) {
-            (1, x) if x != 11 => format!("{k} объект"),
-            (2..=4, x) if !(12..=14).contains(&x) => format!("{k} объекта"),
+    use winrust_common::plural::{PluralForm, category};
+    let lang = lang!();
+    let form = category(lang, k as u64);
+    match lang {
+        Lang::Ru => match form {
+            PluralForm::One => format!("{k} объект"),
+            PluralForm::Few => format!("{k} объекта"),
             _ => format!("{k} объектов"),
         },
-        Lang::Uk => match (k % 10, k % 100) {
-            (1, x) if x != 11 => format!("{k} об'єкт"),
-            (2..=4, x) if !(12..=14).contains(&x) => format!("{k} об'єкти"),
+        Lang::Uk => match form {
+            PluralForm::One => format!("{k} об'єкт"),
+            PluralForm::Few => format!("{k} об'єкти"),
             _ => format!("{k} об'єктів"),
         },
         Lang::Ja => format!("{k} 個の項目"),
@@ -61,17 +64,17 @@ pub(crate) fn items_text(k: usize) -> String {
         Lang::Fr => format!("{k} élément{}", if k == 1 { "" } else { "s" }),
         Lang::De => format!("{k} Element{}", if k == 1 { "" } else { "e" }),
         Lang::Es => format!("{k} elemento{}", if k == 1 { "" } else { "s" }),
-        Lang::Pl => match (k, k % 10, k % 100) {
-            (1, _, _) => format!("{k} element"),
-            (_, 2..=4, x) if !(12..=14).contains(&x) => format!("{k} elementy"),
+        Lang::Pl => match form {
+            PluralForm::One => format!("{k} element"),
+            PluralForm::Few => format!("{k} elementy"),
             _ => format!("{k} elementów"),
         },
-        Lang::Ar => match (k, k % 100) {
-            (1, _) => format!("{k} عنصر"),
-            (2, _) => format!("{k} عنصران"),
-            (_, 3..=10) => format!("{k} عناصر"),
-            (_, 11..=99) => format!("{k} عنصرًا"),
-            _ => format!("{k} عنصر"),
+        Lang::Ar => match form {
+            PluralForm::One => format!("{k} عنصر"),
+            PluralForm::Two => format!("{k} عنصران"),
+            PluralForm::Few => format!("{k} عناصر"),
+            PluralForm::Many => format!("{k} عنصرًا"),
+            PluralForm::Zero | PluralForm::Other => format!("{k} عنصر"),
         },
         Lang::En | Lang::Cs => format!("{k} item{}", if k == 1 { "" } else { "s" }),
     }

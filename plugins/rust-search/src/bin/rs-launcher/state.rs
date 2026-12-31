@@ -15,6 +15,9 @@ pub(crate) fn c_bg() -> Rgb {
 pub(crate) fn c_border() -> Rgb {
     cr(pal().line)
 }
+pub(crate) fn card_outline_color() -> Rgb {
+    cr(mixc(pal().bg, pal().text, if style().light() { 0.31 } else { 0.37 }))
+}
 pub(crate) fn c_sel() -> Rgb {
     cr(pal().active)
 }
@@ -62,6 +65,7 @@ pub(crate) const F_HINT: usize = 4;
 pub(crate) struct St {
     pub(crate) scale: f32,
     pub(crate) round_with_region: bool, // DWM could not round the corners (Windows 10): clip with a region instead
+    pub(crate) last_rgn: Option<(i32, i32, i32)>, // last (w, hgt, r) passed to SetWindowRgn on Windows 10
     pub(crate) fonts: [isize; 5],
     pub(crate) edit: editor::Edit,
     pub(crate) text: Vec<u16>,

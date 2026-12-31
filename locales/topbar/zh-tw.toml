@@ -967,3 +967,6 @@
 "topbar.undo_show_windows_side_by_side" = "復原並排顯示視窗"
 "topbar.undo_show_windows_stacked" = "復原堆疊顯示視窗"
 "topbar.volume_2" = "音量"
+"topbar.ocr_recognizing" = "正在辨識文字..."
+"topbar.ocr_copy_all" = "複製所有文字"
+"topbar.ocr_back" = "返回"

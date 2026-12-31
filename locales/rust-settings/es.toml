@@ -1160,3 +1160,7 @@
 "rust_settings.no_internet_connection" = "Sin conexión a Internet"
 "rust_settings.windows_gave_no_reason" = "Windows no indicó el motivo"
 "rust_settings.of_used" = "{} de {} en uso"
+"rust_settings.h" = "{} h"
+"rust_settings.min" = "{} min"
+"rust_settings.s" = "{} s"
+"rust_settings.could_not_save_the_start_menu_settings" = "No se pudo guardar la configuración del menú Inicio."

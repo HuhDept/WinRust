@@ -253,12 +253,12 @@ mod archive;
 mod copy;
 mod delete;
 mod rate;
-mod tar_rar;
+pub(crate) mod tar_rar;
 mod under;
 mod verify;
 mod volume;
 mod walk;
-pub use archive::{zip, is_archive, extract, extract_names, take_out};
+pub use archive::{zip, is_archive, archive_stem, extract, extract_names, take_out};
 #[cfg(test)]
 use archive::{extract_one, zip_name, zip_now};
 #[cfg(test)]
