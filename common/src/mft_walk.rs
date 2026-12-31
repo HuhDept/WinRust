@@ -1,6 +1,6 @@
 // Directory-walk fallback for ReFS, FAT, exFAT and other file systems without an MFT.
 use std::{collections::HashMap, ptr, sync::{Condvar, Mutex, atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering}}, thread};
-use crate::{mft::{fits_extended_path, path_string, IssueKind, Rec, ScanIssue, ScanResult, Volume, ROOT}, storage::{self, MediaKind}};
+use crate::{mft::{fits_extended_path, path_string, IssueKind, Rec, ScanIssue, ScanResult, Volume, ROOT}, storage::{self, MediaKind}, tr};
 use windows_sys::Win32::{Foundation::*, Storage::FileSystem::*};
 
 // 64 KiB is 16 pages: enough for ordinary directories to come back in one call, yet small enough to stay in L2 with the
