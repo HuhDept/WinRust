@@ -970,3 +970,5 @@
 "topbar.could_not_prepare_the_screenshot" = "Ekran görüntüsü hazırlanamadı"
 "topbar.empty_answer_from_the_server" = "sunucudan boş yanıt"
 "topbar.uploading_the_screenshot" = "Ekran görüntüsü yükleniyor…"
+"topbar.preset_custom" = "Özel"
+"topbar.preset_from_preset" = "Ön ayardan"

@@ -372,3 +372,5 @@
 "topbar.ocr_recognizing" = "Rozpoznávání textu..."
 "topbar.ocr_copy_all" = "Kopírovat vše"
 "topbar.ocr_back" = "Zpět"
+"topbar.preset_custom" = "Vlastní"
+"topbar.preset_from_preset" = "Z předvolby"

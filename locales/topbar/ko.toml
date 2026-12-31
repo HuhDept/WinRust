@@ -602,3 +602,5 @@
 "topbar.ocr_recognizing" = "텍스트 인식 중..."
 "topbar.ocr_copy_all" = "모든 텍스트 복사"
 "topbar.ocr_back" = "뒤로"
+"topbar.preset_custom" = "사용자 지정"
+"topbar.preset_from_preset" = "프리셋 기본값"
