@@ -187,7 +187,7 @@ mod tests {
     fn the_home_folder_carries_the_name_of_its_owner() {
         let (Some(home), name) = (home_row(), winrust_common::account::display_name()) else { return };
         if !name.is_empty() {
-            assert_eq!(shown_name(&home, true), name);
+            assert_eq!(shown_name(&home, true, true), name);
             assert_eq!(label(Path::new(&home)), name);
             let inside = ui::crumbs_of(&Path::new(&home).join("Documents"));
             let [.., (shown, path), (last, _)] = &inside[..] else { panic!("{inside:?}") };
