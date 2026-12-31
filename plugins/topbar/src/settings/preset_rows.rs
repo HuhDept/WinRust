@@ -32,17 +32,17 @@ pub(super) const START_LOGO_CHOICES: [Option<StartLogoKind>; 7] = [
 
 pub(super) fn status_label(overridden: bool) -> &'static str {
     if overridden {
-        t!("Своё", "Custom", ar: "مخصص", ja: "カスタム", pt: "Personalizado", zh: "自定义", cs: "Vlastní", es: "Personalizado", de: "Benutzerdefiniert", fr: "Personnalisé", tr: "Özel", tw: "自訂", ko: "사용자 지정", uk: "Власне", pl: "Własne")
+        tr!("topbar.preset_custom")
     } else {
-        t!("Из пресета", "From preset", ar: "من الإعداد المسبق", ja: "プリセットから", pt: "Do preset", zh: "跟随预设", cs: "Z předvolby", es: "Del preset", de: "Aus Vorlage", fr: "Du préréglage", tr: "Ön ayardan", tw: "跟隨預設", ko: "프리셋 기본값", uk: "З пресету", pl: "Z motywu")
+        tr!("topbar.preset_from_preset")
     }
 }
 
 fn tools_label(v: Option<ToolsPlacement>) -> String {
     match v {
         None => status_label(false).into(),
-        Some(ToolsPlacement::LeftLead) => t!("Слева", "Left", es: "Izquierda", zh: "左侧", de: "Links", fr: "À gauche", tw: "左側", uk: "Ліворуч").into(),
-        Some(ToolsPlacement::RightBeforeTray) => t!("Справа", "Right", es: "Derecha", zh: "右侧", de: "Rechts", fr: "À droite", tw: "右側", uk: "Праворуч").into(),
+        Some(ToolsPlacement::LeftLead) => tr!("topbar.preset_tools_left").into(),
+        Some(ToolsPlacement::RightBeforeTray) => tr!("topbar.preset_tools_right").into(),
         Some(ToolsPlacement::Win7Dropdown) => "Win7".into(),
         Some(ToolsPlacement::DockMinimal) => "Dock".into(),
         Some(ToolsPlacement::CaelestiaVertical) => "Caelestia".into(),
@@ -115,14 +115,14 @@ pub(super) unsafe fn rows() -> Vec<Row> {
     let start_logo_opts: Vec<_> = START_LOGO_CHOICES.iter().map(|&v| (v, start_logo_label(v))).collect();
     let count = active_override_count(&ov, st::custom_colors().is_some());
     let reset_hint = if count > 0 {
-        tf!("{} ({})", "{} ({})", es: "{} ({})", zh: "{} ({})", de: "{} ({})", fr: "{} ({})", tw: "{} ({})", uk: "{} ({})", status_label(true), count)
+        trf!("topbar.preset_custom_count", status_label(true), count)
     } else {
         status_label(false).into()
     };
     vec![
-        head(t!("Настройка пресета", "Preset overrides", es: "Personalizaciones del preset", zh: "预设覆写", de: "Vorlagen-Anpassungen", fr: "Personnalisations du préréglage", tw: "預設覆寫", uk: "Налаштування пресету")),
+        head(tr!("topbar.preset_overrides")),
         choice(
-            t!("Расположение инструментов", "Tools placement", es: "Posición de herramientas", zh: "工具位置", de: "Werkzeugposition", fr: "Position des outils", tw: "工具位置", uk: "Розташування інструментів"),
+            tr!("topbar.preset_tools_placement"),
             &tools_opts,
             ov.tools_placement,
             |v| {
@@ -132,7 +132,7 @@ pub(super) unsafe fn rows() -> Vec<Row> {
             },
         ).hint(status_label(ov.tools_placement.is_some())),
         choice(
-            t!("Стиль меню «Пуск»", "Start menu style", es: "Estilo de Menú Inicio", zh: "开始菜单样式", de: "Startmenü-Stil", fr: "Style du menu Démarrer", tw: "開始功能表樣式", uk: "Стиль меню «Пуск»"),
+            tr!("topbar.preset_start_menu_style"),
             &start_opts,
             ov.start_mode,
             |v| {
@@ -142,7 +142,7 @@ pub(super) unsafe fn rows() -> Vec<Row> {
             },
         ).hint(status_label(ov.start_mode.is_some())),
         choice(
-            t!("Кнопка «Пуск»", "Start button", es: "Botón Inicio", zh: "开始按钮", de: "Start-Schaltfläche", fr: "Bouton Démarrer", tw: "開始按鈕", uk: "Кнопка «Пуск»"),
+            tr!("topbar.preset_start_button"),
             &start_logo_opts,
             ov.start_logo,
             |v| {
@@ -153,16 +153,16 @@ pub(super) unsafe fn rows() -> Vec<Row> {
             },
         ).hint(status_label(ov.start_logo.is_some())),
         toggle(
-            t!("Сохранять настройки при смене темы", "Keep customizations when switching themes", es: "Mantener personalizaciones al cambiar de tema", zh: "切换主题时保留自定义设置", de: "Anpassungen beim Themenwechsel behalten", fr: "Conserver les personnalisations au changement de thème", tw: "切換佈景主題時保留自訂設定", uk: "Зберігати налаштування при зміні теми"),
+            tr!("topbar.preset_keep_customizations"),
             st::keep_overrides_on_preset_switch(),
             || {
                 let _ = st::try_set_keep_overrides_on_preset_switch(!st::keep_overrides_on_preset_switch());
                 st::broadcast();
                 unsafe { relook(false) };
             },
-        ).hint(t!("Выкл. по умолчанию: смена темы применяет новый пресет целиком", "Off by default: switching themes applies the new preset cleanly", es: "Apagado por defecto: cambiar de tema aplica el nuevo preset completo", zh: "默认关闭：切换主题时会完整应用新预设", de: "Standardmäßig aus: Ein Themenwechsel übernimmt die neue Vorlage vollständig", fr: "Désactivé par défaut : changer de thème applique entièrement le nouveau préréglage", tw: "預設關閉：切換佈景主題時會完整套用新預設", uk: "Вимк. за замовчуванням: зміна теми застосовує новий пресет цілком")),
+        ).hint(tr!("topbar.preset_keep_customizations_hint")),
         Row::new(
-            t!("Сбросить к пресету", "Reset to preset", es: "Restaurar al preset", zh: "重置为预设", de: "Auf Vorlage zurücksetzen", fr: "Rétablir le préréglage", tw: "重設為預設值", uk: "Скинути до пресету"),
+            tr!("topbar.preset_reset"),
             Kind::Danger,
             |_| {
                 let _ = st::try_reset_overrides_to_preset();

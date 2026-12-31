@@ -982,5 +982,6 @@
 "topbar.no_results" = "結果なし"
 "topbar.search_emoji" = "絵文字を検索"
 "topbar.search_symbols" = "記号を検索"
-
 "topbar.tray_overflow_hint" = "隠れたトレイアイコンに操作ヒントを表示"
+"topbar.preset_custom" = "カスタム"
+"topbar.preset_from_preset" = "プリセットから"
