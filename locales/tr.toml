@@ -521,3 +521,5 @@
 "wiztree.hint.rescan" = "{}: yeniden tara"
 "wiztree.hint.right_click_key_up" = "Sağ tık, {}: yukarı"
 "wiztree.hint.right_click_up" = "Sağ tık: yukarı"
+"purge.this_removes_the_apps_above" = "\nBu işlem yukarıdaki uygulamaları KALICI olarak kaldırır, geri alınamaz. Devam etmek için YES yazın: "
+"purge.press_enter_to_close" = "\nKapatmak için Enter tuşuna basın."
