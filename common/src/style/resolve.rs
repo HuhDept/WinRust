@@ -97,11 +97,10 @@ pub fn resolve_with_ctx(
     // Accent precedence: the custom accent (slot 4) already won above; next the Windows accent when the
     // user chose `System`; otherwise the preset accent stays. No accent ramp yet (deferred to M2).
     let accent_source = pick_copy(AccentSource::Preset, saved.accent_source, user.accent_source);
-    if !custom.is_some_and(|c| c[4] != u32::MAX) && accent_source == AccentSource::System {
-        if let Some(accent) = ctx.accent {
+    if !custom.is_some_and(|c| c[4] != u32::MAX) && accent_source == AccentSource::System
+        && let Some(accent) = ctx.accent {
             pal.accent = accent.raw();
         }
-    }
     let default_on_accent = if light != preset.palette.light {
         if light { OnAccentMode::AlwaysWhite } else { OnAccentMode::Auto }
     } else {
