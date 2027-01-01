@@ -121,11 +121,26 @@ pub(super) unsafe fn edit_hide_file() {
 /// Opens topbar-shot.txt in Notepad, in the user's own session (the bar runs elevated).
 unsafe fn edit_shot_file() {
     let file = shot::cfg_file();
-    if !file.is_file() {
-        if let Some(text) = shot_text() { let _ = winrust_common::user_fs::write(&file, text); }
-    }
+    if !file.is_file()
+        && let Some(text) = shot_text() { let _ = winrust_common::user_fs::write(&file, text); }
     let notepad = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_default()).join(r"System32\notepad.exe");
     i18n::launch::executable_args(&notepad, &[&file.to_string_lossy()]);
+}
+
+pub(super) const SHOT_AUTO_UPLOAD_VALS: [u32; 5] = [0, 1, 2, 3, 4];
+
+pub(super) fn shot_auto_upload_value(v: u32) -> u32 {
+    if SHOT_AUTO_UPLOAD_VALS.contains(&v) { v } else { 0 }
+}
+
+pub(super) fn apply_shot_auto_copy(auto_copy: bool, auto_upload: u32) -> (bool, u32) {
+    let next = !auto_copy;
+    (next, if next { 0 } else { shot_auto_upload_value(auto_upload) })
+}
+
+pub(super) fn apply_shot_auto_upload(auto_copy: bool, v: u32) -> (bool, u32) {
+    let next = shot_auto_upload_value(v);
+    (if next != 0 { false } else { auto_copy }, next)
 }
 
 /// The "Screenshots" section.
@@ -144,7 +159,27 @@ pub(super) unsafe fn shot_rows() -> Vec<Row> {
         choice(tr!("topbar.color_copied_by_c"), &[(0, "HEX (#FFFFFF)".into()), (1, "RGB(255, 255, 255)".into())], crate::opt(Opt::ColorRgb), |v| crate::set_opt(Opt::ColorRgb, v)),
         Row::new(tr!("topbar.arrows_move_shift_or_ctrl_adjusts_edges"), Kind::Note, |_| {}),
         choice(tr!("topbar.screenshot_confirmation"), &[(0, tr!("topbar.preview_2").into()), (2, tr!("topbar.brief").into()), (1, tr!("topbar.off_11").into())], crate::opt(Opt::ShotHint), |v| crate::set_opt(Opt::ShotHint, v)),
-        toggle(tr!("topbar.automatically_copy_screenshots"), !on(Opt::ShotAutoCopy), || flip(Opt::ShotAutoCopy)).hint(tr!("topbar.copy_screenshots_to_the_clipboard_immedi")),
+        toggle(tr!("topbar.automatically_copy_screenshots"), !on(Opt::ShotAutoCopy), || {
+            let (copy, upload) = apply_shot_auto_copy(crate::opt(Opt::ShotAutoCopy) != 0, crate::opt(Opt::ShotAutoUpload));
+            crate::set_opt(Opt::ShotAutoCopy, copy as u32);
+            if copy { crate::set_opt(Opt::ShotAutoUpload, upload); }
+        }).hint(tr!("topbar.copy_screenshots_to_the_clipboard_immedi")),
+        choice(
+            tr!("topbar.automatically_upload_screenshots"),
+            &[
+                (0, tr!("topbar.off_11").into()),
+                (1, tr!("topbar.k_1_hour").into()),
+                (2, tr!("topbar.k_12_hours").into()),
+                (3, tr!("topbar.k_24_hours").into()),
+                (4, tr!("topbar.k_72_hours").into()),
+            ],
+            shot_auto_upload_value(crate::opt(Opt::ShotAutoUpload)),
+            |v| {
+                let (copy, upload) = apply_shot_auto_upload(crate::opt(Opt::ShotAutoCopy) != 0, v);
+                crate::set_opt(Opt::ShotAutoUpload, upload);
+                if upload != 0 { crate::set_opt(Opt::ShotAutoCopy, copy as u32); }
+            },
+        ).hint(tr!("topbar.automatically_upload_screenshots_hint")),
         toggle(tr!("topbar.prtsc_under_explorer_too"), !on(Opt::ShotAlways), || flip(Opt::ShotAlways)),
         toggle(tr!("topbar.the_key_captures_a_region"), crate::prtsc_region(), || crate::set_opt(Opt::PrtScRegion, if crate::prtsc_region() { 2 } else { 1 })).hint(tr!("topbar.island_button_too")),
         toggle(tr!("topbar.prtsc_captures_the_primary_display_only"), crate::prtsc_primary(), || flip(Opt::PrtScPrimary)).hint(tr!("topbar.windows_primary_display_not_the_monitor")),
@@ -163,9 +198,8 @@ pub(super) unsafe fn shot_rows() -> Vec<Row> {
             }
         }),
         Row::new(tr!("topbar.folder"), Kind::Action, |_| {
-            if let Some(path) = winrust_picker::choose_folder(WIN.get(), None, None) {
-                if let Some(text) = shot_text() { let _ = winrust_common::user_fs::write(shot::cfg_file(), shotcfg::with_line(&text, "folder", &path.to_string_lossy())); }
-            }
+            if let Some(path) = winrust_picker::choose_folder(WIN.get(), None, None)
+                && let Some(text) = shot_text() { let _ = winrust_common::user_fs::write(shot::cfg_file(), shotcfg::with_line(&text, "folder", &path.to_string_lossy())); }
         }).hint(shot::folder(&c).to_string_lossy()),
     ];
     names::rows(&mut v, &c.name);

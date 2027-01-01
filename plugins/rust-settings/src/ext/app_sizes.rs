@@ -87,13 +87,11 @@ fn shared(dir: &str) -> bool {
             return true;
         }
     }
-    if let Ok(up) = std::env::var("USERPROFILE") {
-        if let Some(users) = Path::new(&up).parent().and_then(Path::to_str) {
-            if norm_path(users) == d {
+    if let Ok(up) = std::env::var("USERPROFILE")
+        && let Some(users) = Path::new(&up).parent().and_then(Path::to_str)
+            && norm_path(users) == d {
                 return true;
             }
-        }
-    }
     false
 }
 
@@ -189,11 +187,10 @@ fn measure_in(state: &'static Mutex<State>, apps: &[App], done: impl FnOnce() + 
         }
         let mut batch = Vec::new();
         for a in apps.iter().filter(|a| a.kb == 0) {
-            if let Some((key, raw)) = folder(&a.location) {
-                if st.seen.insert(key.clone()) {
+            if let Some((key, raw)) = folder(&a.location)
+                && st.seen.insert(key.clone()) {
                     batch.push((key, raw));
                 }
-            }
         }
         if batch.is_empty() {
             return;
@@ -229,11 +226,10 @@ fn measure_in(state: &'static Mutex<State>, apps: &[App], done: impl FnOnce() + 
             done();
         }
     });
-    if spawned.is_err() {
-        if let Ok(mut st) = state.lock() {
+    if spawned.is_err()
+        && let Ok(mut st) = state.lock() {
             st.running = false;
         }
-    }
 }
 
 #[cfg(test)]

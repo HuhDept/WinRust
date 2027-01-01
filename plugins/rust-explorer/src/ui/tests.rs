@@ -238,7 +238,7 @@ mod heading_tests {
             wc.lpszClassName = cls.as_ptr();
             RegisterClassW(&wc);
             let h = CreateWindowExW(0, cls.as_ptr(), ptr::null(), WS_POPUP, 0, 0, 900, 600, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
-            let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | LVS_ICON, 0, 0, 800, 500, h, ptr::null_mut(), inst, ptr::null());
+            let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | LVS_ICON | LVS_SHAREIMAGELISTS, 0, 0, 800, 500, h, ptr::null_mut(), inst, ptr::null());
             let gl = ImageList_Create(thumb(), thumb(), ILC_COLOR32, 4, 4);
             SendMessageW(list, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, gl as isize);
             ST.with_borrow_mut(|st| st.groups = vec!["Today".into(), "Yesterday".into()]);
@@ -1153,7 +1153,7 @@ mod tab_overflow_tests {
             for width_dip in [0, 40, 80, 120, 150, 220, 300, 400, 520, 760, 790, 900, 1200] {
                 let cw = sc(width_dip);
                 for n in [0, 1, 2, 3, 15, 16, 17, 30, 120] {
-                    let actives: &[usize] = if n == 0 { &[0] } else if n == 1 { &[0] } else { &[0, n / 2, n - 1] };
+                    let actives: &[usize] = if n <= 1 { &[0] } else { &[0, n / 2, n - 1] };
                     for &active in actives {
                         reset_tab_scroll();
                         set_tabs(n, active);

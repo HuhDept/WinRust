@@ -141,11 +141,10 @@ pub fn set_fit(fit: Fit) -> bool {
 
 /// Tells Windows (when Explorer is the shell) and `rust-explorer` (when it is the desktop) to re-apply the wallpaper fit.
 fn notify_fit_change() {
-    if let Some(p) = value().filter(|p| Path::new(p).is_file()) {
-        if set(&p) {
+    if let Some(p) = value().filter(|p| Path::new(p).is_file())
+        && set(&p) {
             return;
         }
-    }
     // No regular WallPaper file (e.g. per-monitor overrides or transcoded fallback) or SPI failed:
     // broadcast WM_SETTINGCHANGE(SPI_SETDESKWALLPAPER) on a worker thread so rust-explorer reloads immediately.
     std::thread::spawn(|| {

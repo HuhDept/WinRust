@@ -105,6 +105,7 @@ pub(crate) unsafe fn base(hwnd: HWND, bits: *mut u32, w: i32, h: i32, radius: i3
                             }
                         }
                         let o = ((ly * lw + lx) * 4) as usize;
+                        #[allow(clippy::manual_checked_ops)] // single guard covers all three RGB channels
                         if n > 0 {
                             bg[o] = (r / n) as u8;
                             bg[o + 1] = (g / n) as u8;

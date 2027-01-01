@@ -9,7 +9,7 @@ Use it with `#[macro_use] extern crate winrust_common;` at the crate root.
 
 - `t!(ru, en, ja: .., pt: .., zh: .., ..)` is a text in the current language; `tf!` is `format!` with the same arms (checked at compile time).
   A language without its arm shows English.
-- Languages: en, ru, ja, pt, zh, cs, es, de, fr, tr, zh-TW (`tw:`), ko, uk, ar, pl. The list is `Lang` in `src/i18n.rs` (re-exported from `src/lib.rs`); the choice is in `%ProgramData%\WinRust\lang.txt`.
+- Languages: en, ru, ja, pt, zh, cs, es, de, fr, tr, zh-TW (`tw:`), ko, uk, ar, pl, id, nl, it, lo. The list is `Lang` in `src/i18n.rs` (re-exported from `src/lib.rs`); the choice is in `%ProgramData%\WinRust\lang.txt`.
 - `lang!()` and `en!()` return Russian under `cfg!(test)`, so unit tests keep Russian expectations. Use them, not `lang()`, in code that has tests.
 - Static tables of texts go through `tables.rs` (keyed by the English text; exempt from ADR-0001 line limits as a lookup data table).
 - New UI strings can use `locales/*.toml` catalogs via `tr!("key")` and `trf!("key", args...)`, generated at build time by `common/build.rs` (`locales.rs`), with shared plural rules in `plural.rs` (ADR-0002).
@@ -27,12 +27,13 @@ Use it with `#[macro_use] extern crate winrust_common;` at the crate root.
 | `install/`, `store/` | WinRust install/update/stale-copy/channel helpers (`install/{mod,channel,close,notify,stale,transition,updates}.rs`) and Store package index/install (`store/{mod,index,install}.rs`) |
 | `reg.rs`, `startup.rs`, `svc.rs`, `proc.rs` | registry, Run/StartupApproved helpers, services, processes without starting `reg.exe` / `sc.exe` / PowerShell |
 | `journal.rs` | format of the installer's change journal (old value first); pure, with tests |
-| `mft.rs`, `mft_read.rs`, `mft_plan.rs`, `mft_io.rs`, `mft_walk.rs`, `mft_runs.rs` | NTFS MFT reader, data-run decoding, HDD LCN-sorted coalesced read planning (`mft_plan.rs`) and QD=2 `OVERLAPPED` + `FILE_FLAG_NO_BUFFERING` I/O (`mft_io.rs`), plus directory-walk fallback for ReFS/other file systems (rust-search, wiztree, rs-du) |
+| `mft/` (`mod.rs`, `read.rs`, `plan.rs`, `io.rs`, `walk.rs`, `runs.rs`) | NTFS MFT reader, data-run decoding, HDD LCN-sorted coalesced read planning (`mft/plan.rs`) and QD=2 `OVERLAPPED` + `FILE_FLAG_NO_BUFFERING` I/O (`mft/io.rs`), plus directory-walk fallback for ReFS/other file systems (rust-search, wiztree, rs-du) |
 | `storage/` | shared physical disk topology (`volume_physical_disks`, `probe_physical_disk`, `probe_volume`), media classification (`Nvme`/`Ssd`/`Hdd`/`UnknownConservative`), `recommended_workers`, path/cache helpers, and `disk_temperature` (`mod.rs`, `parse.rs`, `temperature.rs`, no admin) |
 | `search/`, `apps/`, `content/`, `extract.rs` | rust-search pipe client and exclusion/pin rules (`search/{mod,rules}.rs`; `folder.rs` = names inside one folder; `wildcard.rs` = `*` and `?` in a term; `battery.rs` = the "Pause indexing on battery" option), Start Menu / AppsFolder catalog (`apps/{mod,shell,admin}.rs`, feature `apps`; `admin.rs` = Run as administrator for an Apps folder entry), search inside files (`content/{mod,stamp,cache}.rs`), text extraction |
 | `power_mode.rs` | Windows' power mode (efficiency / balanced / performance), the undocumented overlay calls |
 | `launch/`, `settings/`, `power.rs`, `desktop.rs`, `fg.rs`, `place.rs`, `window_memory.rs` (a window opens with the size and place it closed with) | shell-less versions of what Explorer normally does (`launch/{mod,paths}.rs`, `launch::detach_console`, `settings/{mod,explorer,tray}.rs`: `ShellTray` / `find_shell_tray_wnd` validates `Shell_TrayWnd` against `%SystemRoot%\explorer.exe` PID); for elevated programs `launch::trust_env` and `launch::as_user` |
 | `startmenu.rs` | per-user Start menu appearance preferences (`%APPDATA%\WinRust\start-menu.txt`, legacy grid migration, reload broadcast) |
+| `contextmenu.rs` | per-user Explorer quick context menu order, hidden built-ins, dividers, and custom entries (`%APPDATA%\WinRust\context-menu.txt`), shared by rust-explorer and rust-settings |
 | `dpi.rs` | `per_monitor_aware_v2()`: per-monitor DPI awareness V2 with the `SetProcessDPIAware` fallback, used by topbar, rust-settings and rust-shortcuts; windows scale system metrics with `GetSystemMetricsForDpi` |
 | `window_list.rs`, `bar_displays.rs` | which windows and displays the bar and Alt+Tab use (pure rules) |
 | `numbers.rs` | commas and percents as typed into the two calculators (wintools, rust-search) |
@@ -40,6 +41,7 @@ Use it with `#[macro_use] extern crate winrust_common;` at the crate root.
 | `files.rs`, `wallpaper.rs` | file-manager commands subset, age-aware Temp cleaning (`clean_dir`), the desktop wallpaper bitmap |
 | `msg.rs` | `msg::next`: GetMessageW for every message loop. Never write `GetMessageW(..) > 0`: a UAC prompt can fail one call and end the program (#1533) |
 | `frames.rs` | `frames::next(h, id)`: one `WM_TIMER` after the next screen frame. Use it for animation instead of a 15 / 16 ms `SetTimer` |
+| `motion.rs` | Windows' and WinRust's animations switches plus shared easing (`ease_out`), linear `toward`, and the `Reveal` transition for controls that expand from a switch |
 | `scrollbar.rs` | the thumb of a scrollbar a window draws itself: its place, a press on the strip, dragging it (pure, tested) |
 | `quiet.rs` | the "Do not disturb" switch shared by the bar and the notification centre |
 | `crash.rs` | `log_panics(name)`, first in `main`: writes a panic to `%LOCALAPPDATA%\WinRust\<name>-crash.log` |

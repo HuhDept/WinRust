@@ -172,8 +172,8 @@ pub(crate) unsafe fn draw_tab_icon(
     let (mut iw, mut ih) = (0, 0);
     if himl != 0 { ImageList_GetIconSize(himl as _, &mut iw, &mut ih); }
     let end = if close.right > close.left { close.left } else { t.right };
-    if himl != 0 {
-        if let Some((ix, spot_x, text_left)) = tab_icon_slots(t.left, end, iw, has_spot) {
+    if himl != 0
+        && let Some((ix, spot_x, text_left)) = tab_icon_slots(t.left, end, iw, has_spot) {
             thread_local! {
                 static FALLBACK_FOLDER_ICON: Cell<i32> = const { Cell::new(-2) };
                 static FALLBACK_PC_ICON: Cell<i32> = const { Cell::new(-2) };
@@ -202,8 +202,7 @@ pub(crate) unsafe fn draw_tab_icon(
             text_r.left = text_left;
             return;
         }
-    }
-    if has_spot { if let Some(c) = color { spot(dc, t.left + sc(16), (t.top + t.bottom) / 2, c); } }
+    if has_spot && let Some(c) = color { spot(dc, t.left + sc(16), (t.top + t.bottom) / 2, c); }
 }
 
 #[cfg(test)]

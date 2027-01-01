@@ -13,9 +13,9 @@ use crate::{desk, desk_icons::{PX_PARGB, argb}, ui};
 use crate::{put, w};
 const WM_MOUSELEAVE: u32 = 0x02A3;
 
-struct Surface { dc: HDC, bmp: HBITMAP, old: HGDIOBJ, bits: *mut u32, w: i32, h: i32, ready: bool }
+struct Surface { dc: HDC, bmp: HBITMAP, old: HGDIOBJ, bits: *mut u32, w: i32, h: i32, ready: bool, retry_used: bool }
 impl Default for Surface {
-    fn default() -> Self { Self { dc: ptr::null_mut(), bmp: ptr::null_mut(), old: ptr::null_mut(), bits: ptr::null_mut(), w: 0, h: 0, ready: false } }
+    fn default() -> Self { Self { dc: ptr::null_mut(), bmp: ptr::null_mut(), old: ptr::null_mut(), bits: ptr::null_mut(), w: 0, h: 0, ready: false, retry_used: false } }
 }
 impl Drop for Surface { fn drop(&mut self) { unsafe { self.clear(); } } }
 impl Surface {

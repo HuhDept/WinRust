@@ -66,6 +66,7 @@ pub unsafe fn restyle(h: HWND) {
     let old_brush = BRUSH.replace(0);
     if old_brush != 0 { DeleteObject(old_brush as HGDIOBJ); }
     let (a, b) = FONTS.replace((0, 0)); // keep old fonts alive until the controls switch to their replacements
+    let ul = FONT_NAME_UL.replace(0);
     let (list, glist, edit) = ST.with_borrow(|s| (s.main_list, s.glist, s.edit));
     if list.is_null() { EnumChildWindows(h, Some(each), 0); } // Recycle Bin owns its controls
     else {
@@ -82,7 +83,7 @@ pub unsafe fn restyle(h: HWND) {
         }
         invalidate_heading_cache();
     }
-    for f in [a, b].into_iter().filter(|&f| f != 0) {
+    for f in [a, b, ul].into_iter().filter(|&f| f != 0) {
         DeleteObject(f as HGDIOBJ);
     }
     dark_title(h);

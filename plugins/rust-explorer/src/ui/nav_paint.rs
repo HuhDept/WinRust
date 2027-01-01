@@ -188,13 +188,12 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
             TrackMouseEvent(&mut tme);
             if NAVHOT.replace(k) != k || NAV_GRIP_HOT.replace(grip) != grip { InvalidateRect(h, ptr::null(), 0); }
             // a pressed pin or favorite that moves past the drag distance is being dragged to another place in its list
-            if let Some((i, y0, moving)) = NAVDRAG.get() {
-                if moving || (y - y0).abs() >= GetSystemMetrics(SM_CYDRAG) {
+            if let Some((i, y0, moving)) = NAVDRAG.get()
+                && (moving || (y - y0).abs() >= GetSystemMetrics(SM_CYDRAG)) {
                     NAVDRAG.set(Some((i, y0, true)));
                     let gap = in_pane(h, x, y).then(|| drag_range(i).map(|r| drag_gap(y, r))).flatten(); // off the pane: no gap, a release there cancels
                     if NAVGAP.replace(gap) != gap || !moving { InvalidateRect(h, ptr::null(), 0); }
                 }
-            }
         }
         WM_MOUSELEAVE => {
             NAVHOT.set(-1);
@@ -225,22 +224,20 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
             return DefWindowProcW(h, m, wp, lp);
         }
         WM_RBUTTONUP => {
-            if NAV_DRAG.get().is_none() && !nav_on_grip(h, x) && !nav_bar::hit(h, x) {
-                if let Some((i, path)) = nav_at(y).filter(|(_, p)| !command_row(p)) {
+            if NAV_DRAG.get().is_none() && !nav_on_grip(h, x) && !nav_bar::hit(h, x)
+                && let Some((i, path)) = nav_at(y).filter(|(_, p)| !command_row(p)) {
                     let mut at = POINT { x, y };
                     ClientToScreen(h, &mut at);
                     crate::nav_menu(GetParent(h), path, (FIRST_PIN..FIRST_PIN + PIN_COUNT.get()).contains(&i), i, at);
                 }
-            }
         }
         WM_MBUTTONDOWN => {
-            if NAV_DRAG.get().is_none() && NAVDRAG.get().is_none() && !nav_on_grip(h, x) && !nav_bar::hit(h, x) {
-                if let Some((i, _)) = nav_at(y).filter(|(_, p)| can_open_nav_in_tab(p)) {
+            if NAV_DRAG.get().is_none() && NAVDRAG.get().is_none() && !nav_on_grip(h, x) && !nav_bar::hit(h, x)
+                && let Some((i, _)) = nav_at(y).filter(|(_, p)| can_open_nav_in_tab(p)) {
                     PRESS.set((5000 + i as i32, now()));
                     InvalidateRect(h, ptr::null(), 0);
                     PostMessageW(GetParent(h), WM_UI, 30, i as isize);
                 }
-            }
         }
         WM_LBUTTONDOWN => {
             if nav_on_grip(h, x) {

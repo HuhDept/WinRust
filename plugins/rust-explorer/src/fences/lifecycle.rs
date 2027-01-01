@@ -64,7 +64,7 @@ pub(crate) fn show(h: HWND, i: usize) {
     register_class();
     let (fx, fy, fw, fh, title) = FENCES.lock().map(|f| {
         let f = &f[i];
-        (f.x, f.y, f.w, f.h, format!("fence {i}"))
+        (f.x, f.y, f.w, f.h, format!("icon group {i}"))
     }).unwrap_or((0, 0, 0, 0, String::new()));
     let (fx, fy) = shown_at(fx, fy, fw, fh);
     let inst = unsafe { GetModuleHandleW(ptr::null()) };
@@ -81,7 +81,7 @@ pub(crate) fn show(h: HWND, i: usize) {
         unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, i as isize) };
         lower_fence(hwnd);
         register_drop(hwnd as isize);
-        if let Ok(f) = FENCES.lock() { if let Some(f) = f.get(i) { f.hwnd.set(hwnd as isize); } }
+        if let Ok(f) = FENCES.lock() && let Some(f) = f.get(i) { f.hwnd.set(hwnd as isize); }
         apply_opacity(hwnd);
     }
 }
@@ -114,7 +114,7 @@ pub(crate) fn refresh_look(h: HWND) {
     poll_folder_sheets();
     prune_missing_item_members(); // Shell delete/cut/rename from an item menu removes or renames the real desktop file
     let hwnds: Vec<isize> = FENCES.lock().map(|f| f.iter().map(|f| f.hwnd.get()).collect()).unwrap_or_default();
-    for hwnd in hwnds { if hwnd != 0 { lower_fence(hwnd as *mut _); apply_opacity(hwnd as *mut _); unsafe { InvalidateRect(hwnd as *mut _, ptr::null(), 0) }; } }
+    for hwnd in hwnds { if hwnd != 0 { lower_fence(hwnd as *mut _); apply_opacity(hwnd as *mut _); } }
 }
 
 // (the former self-probe on the 2 s timer is gone: the UI thread probing itself proved nothing; the independent

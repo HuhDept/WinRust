@@ -8,7 +8,7 @@ use super::layout::*;
 use super::layout::clock_w;
 use super::layout::hit;
 
-const PREVIEW_TIMER: usize = 0x2550; // the pointer has rested on a button
+pub(super) const PREVIEW_TIMER: usize = 0x2550; // the pointer has rested on a button
 
 fn preview_target(hwnd: HWND, (on, hit): (HWND, i32)) -> Option<i32> {
     (on == hwnd && hit > 0).then_some(hit) // Start is 0 and tray and status items are negative
@@ -64,11 +64,10 @@ pub(super) unsafe fn press_button(hwnd: HWND, i: i32, msg: u32, wp: WPARAM) {
                 // several windows: honor GroupClick if set, otherwise cycle (the list menu belongs to the primary bar)
                 WM_LBUTTONDOWN if wins.len() > 1 => {
                     clear_toggle();
-                    if !crate::click_group(&wins) {
-                        if let Some(w) = crate::buttons::next_in_group(&wins, GetForegroundWindow()) {
+                    if !crate::click_group(&wins)
+                        && let Some(w) = crate::buttons::next_in_group(&wins, GetForegroundWindow()) {
                             here::bring_here(w);
                         }
-                    }
                 }
                 // idle here but maybe open elsewhere: launch, and never touch that monitor's windows
                 WM_LBUTTONDOWN | WM_MBUTTONDOWN if wins.is_empty() && crate::opt(crate::Opt::OwnMonitor) != 0 => {
@@ -196,7 +195,7 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             let now = (hwnd, over());
             if HOT.replace(now) != now {
                 tray::hover::leave(hwnd);
-                SetTimer(hwnd, PREVIEW_TIMER, crate::bar_input::hover_ms(crate::opt(crate::Opt::PreviewDelay), false).0, None);
+                SetTimer(hwnd, PREVIEW_TIMER, crate::bar::input::hover_ms(crate::opt(crate::Opt::PreviewDelay), false).0, None);
                 // measured at this monitor's scale, as the bar is painted: the tip appears over the cell
                 if floats(hwnd) && (TAPP..TAPP + 64).contains(&now.1) {
                     // the dock's own slots: the chevron first, then the main bar's icons
@@ -248,30 +247,34 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
         }
         WM_MOUSEWHEEL => {
             let h = if HOT.get().0 == hwnd { HOT.get().1 } else { NONE };
-            let wins = if h > 0 && crate::opt(crate::Opt::WheelWindow) != 0 { wins_here(hwnd, h) } else { Vec::new() };
+            let (wheel_win, no_cycle) = (crate::wheel_window_enabled(), crate::opt(crate::Opt::NoWheelCycle) != 0);
+            let wins = if h > 0 && (wheel_win || !no_cycle) { wins_here(hwnd, h) } else { Vec::new() };
+            let app_action = crate::bar::input::wheel_app_action(wins.len(), wheel_win, no_cycle);
             let split = crate::opt(crate::Opt::WheelBright) != 0;
-            if wins.is_empty() && !split {
+            if app_action.is_none() && !split {
                 return 0;
             }
             let mut r: RECT = zeroed();
             GetWindowRect(hwnd, &mut r);
-            let target = crate::bar_wheel::wheel_target(x, y, r, edge_of(hwnd).is_vert(), split);
-            let key = if !wins.is_empty() {
+            let target = crate::bar::wheel::wheel_target(x, y, r, edge_of(hwnd).is_vert(), split);
+            let key = if app_action.is_some() {
                 h
-            } else if target == crate::bar_wheel::WheelTarget::Brightness {
-                crate::bar_wheel::WHEEL_BRIGHT_KEY
+            } else if target == crate::bar::wheel::WheelTarget::Brightness {
+                crate::bar::wheel::WHEEL_BRIGHT_KEY
             } else {
                 NONE
             };
-            let steps = crate::bar_input::wheel_notches(key, wp);
+            let steps = crate::bar::input::wheel_notches(key, wp);
             if steps == 0 {
                 return 0;
             }
-            if !wins.is_empty() {
-                crate::wheel_window(&wins, steps);
-            } else if target == crate::bar_wheel::WheelTarget::Brightness {
-                crate::bar_wheel::add_brightness(hwnd, steps);
-            } else if crate::bar_input::wheel_sets_volume(h, crate::opt(crate::Opt::WheelVolIcon) != 0) {
+            if let Some(action) = app_action {
+                KillTimer(hwnd, PREVIEW_TIMER);
+                crate::thumbs::hide_preview();
+                crate::bar::input::run_wheel_app(action, &wins, steps);
+            } else if target == crate::bar::wheel::WheelTarget::Brightness {
+                crate::bar::wheel::add_brightness(hwnd, steps);
+            } else if crate::bar::input::wheel_sets_volume(h, crate::opt(crate::Opt::WheelVolIcon) != 0) {
                 crate::status::add_volume(2 * steps);
                 crate::popups::show_vol_osd(BAR.load(Relaxed) as HWND);
             }
@@ -286,8 +289,8 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             sync();
         }
         m if m == CALLBACK && wp == ABN_POSCHANGED as usize => {
-            if placement::explorer_appbar::manages_hwnd(hwnd) && may_fix_drift() {
-                sync();
+            if placement::explorer_appbar::manages_hwnd(hwnd) && work_area_drifted() && may_fix_drift() {
+                repair_work_areas();
             }
         }
         _ => return DefWindowProcW(hwnd, msg, wp, lp),

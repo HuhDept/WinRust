@@ -109,11 +109,10 @@ fn shell_sid(session: u32) -> Option<String> {
             if let Some(rank) = NAMES.iter().position(|n| n.eq_ignore_ascii_case(&name)) {
                 let mut s = 0u32;
                 let same = ProcessIdToSessionId(e.th32ProcessID, &mut s) != 0 && s == session;
-                if let Some(sid) = process_sid(e.th32ProcessID) {
-                    if better_shell_candidate(rank, same, best.as_ref().map(|(r, bs, _)| (*r, *bs))) {
+                if let Some(sid) = process_sid(e.th32ProcessID)
+                    && better_shell_candidate(rank, same, best.as_ref().map(|(r, bs, _)| (*r, *bs))) {
                         best = Some((rank, same, sid));
                     }
-                }
             }
             more = Process32NextW(snap, &mut e) != 0;
         }

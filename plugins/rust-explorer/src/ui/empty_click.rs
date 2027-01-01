@@ -5,10 +5,8 @@ use super::*;
 struct EmptyClick { hwnd: isize, at: Option<u32>, x: i32, y: i32 }
 
 impl EmptyClick {
-    /// Tracks taps on empty space: true when a single click (in single-click mode) or the second click within the
-    /// double-click time and rectangle should navigate up one folder.
-    fn step(&mut self, hwnd: isize, now: u32, x: i32, y: i32, dbl_ms: u32, dx: i32, dy: i32, single_click: bool) -> bool {
-        if single_click { *self = Self::default(); return true; }
+    /// Tracks clicks on empty space and navigates only on the second within the double-click time and rectangle.
+    fn step(&mut self, hwnd: isize, now: u32, x: i32, y: i32, dbl_ms: u32, dx: i32, dy: i32, _single_click: bool) -> bool {
         let matched = self.hwnd == hwnd
             && self.at.is_some_and(|at| now.wrapping_sub(at) <= dbl_ms)
             && (self.x - x).abs() <= dx && (self.y - y).abs() <= dy;
@@ -23,14 +21,36 @@ thread_local!(static IN_GROUPED_MARGIN_PRESS: Cell<bool> = const { Cell::new(fal
 /// True while `grouped_margin_press` is forwarding `WM_LBUTTONDOWN` to the grouped icon list.
 pub(crate) fn in_grouped_margin_press() -> bool { IN_GROUPED_MARGIN_PRESS.get() }
 
+const NO_EMPTY_CLICK_UP: &str = "no-empty-click-up";
+
+fn empty_click_up_disabled_marker() -> PathBuf {
+    crate::mixed_marker().with_file_name(NO_EMPTY_CLICK_UP)
+}
+
+/// Pure: true when double-clicking empty space in a folder window should navigate up (default on).
+pub(crate) fn empty_click_up_enabled_at(marker: &Path) -> bool {
+    !marker.exists()
+}
+
+#[cfg(test)]
+thread_local! {
+    static EMPTY_CLICK_UP_TEST_OVERRIDE: Cell<Option<bool>> = const { Cell::new(None) };
+}
+
+pub(crate) fn empty_click_up_enabled() -> bool {
+    #[cfg(test)]
+    if let Some(v) = EMPTY_CLICK_UP_TEST_OVERRIDE.get() { return v; }
+    empty_click_up_enabled_at(&empty_click_up_disabled_marker())
+}
+
 /// Whether a non-drag empty-space click in a folder list may navigate up one folder level.
 pub(crate) fn should_empty_click_go_up(desktop: bool, touch: bool, on_item: bool, on_heading: bool) -> bool {
     !desktop && !touch && !on_item && !on_heading
 }
 
 /// Whether an empty-space double-click in a folder list should navigate up one folder level.
-pub(crate) fn should_empty_dblclick_go_up(desktop: bool, touch: bool, single_click: bool, on_item: bool, on_heading: bool) -> bool {
-    !single_click && should_empty_click_go_up(desktop, touch, on_item, on_heading)
+pub(crate) fn should_empty_dblclick_go_up(desktop: bool, touch: bool, _single_click: bool, on_item: bool, on_heading: bool) -> bool {
+    should_empty_click_go_up(desktop, touch, on_item, on_heading)
 }
 
 unsafe fn hit_item(list: HWND, pt: POINT) -> bool {
@@ -54,10 +74,11 @@ fn record_empty_click(h: HWND, pt: POINT, single_click: bool) -> bool {
     fire
 }
 
-/// A press on empty space ended at `pt` without a drag: a double click there (one click in single-click mode) goes up one
+/// A press on empty space ended at `pt` without a drag: a double click there goes up one
 /// folder, like QTTabBar (#139). The strip around a card still belongs to its item and does not count, nor does a finger,
 /// whose double taps land there by accident (#1292).
 pub(crate) unsafe fn empty_click(h: HWND, pt: POINT) {
+    if !empty_click_up_enabled() { return; }
     let near = |x: i32, y: i32| (x - pt.x).abs() <= GetSystemMetrics(SM_CXDOUBLECLK) / 2 && (y - pt.y).abs() <= GetSystemMetrics(SM_CYDOUBLECLK) / 2;
     if !MARQUEE.with_borrow(|m| m.as_ref().is_some_and(|m| near(m.start.x, m.start.y))) { return; }
     if should_empty_click_go_up(desk(), is_touch(), hit_item(h, pt), false) && record_empty_click(h, pt, crate::actions::single_click()) {
@@ -73,7 +94,7 @@ unsafe fn grouped_margin_release_goes_up(list: HWND, pt: POINT, end: POINT, desk
 }
 
 /// Margin press forwarded to the grouped icon list: SysListView32 handles rubber-band selection in a modal loop; if the
-/// press ended without dragging, a double click (or one click in single-click mode) in the margin goes up one folder (#2715).
+/// press ended without dragging, a double click in the margin goes up one folder (#2715).
 pub(crate) unsafe fn grouped_margin_press(list: HWND, wp: WPARAM, l: isize, pt: POINT) {
     let touch = is_touch();
     struct Guard(bool);
@@ -81,6 +102,7 @@ pub(crate) unsafe fn grouped_margin_press(list: HWND, wp: WPARAM, l: isize, pt: 
     let guard = Guard(IN_GROUPED_MARGIN_PRESS.replace(true));
     SendMessageW(list, WM_LBUTTONDOWN, wp | 1, l);
     drop(guard);
+    if !empty_click_up_enabled() { return; }
     if !ST.with(|c| c.try_borrow().is_ok_and(|st| st.grouped_icons && st.glist == list)) { return; }
     let mut end: POINT = std::mem::zeroed();
     if GetCursorPos(&mut end) == 0 { return; }
@@ -95,11 +117,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn empty_click_up_marker_defaults_on_and_disables_when_present() {
+        let dir = std::env::temp_dir().join(format!("wr_empty_click_up_{}", std::process::id()));
+        let marker = dir.join(NO_EMPTY_CLICK_UP);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(empty_click_up_enabled_at(&marker));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&marker, "1").unwrap();
+        assert!(!empty_click_up_enabled_at(&marker));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn empty_dblclick_navigates_up_only_for_mouse_on_folder_empty_space() {
         assert!(should_empty_dblclick_go_up(false, false, false, false, false));
         assert!(!should_empty_dblclick_go_up(true, false, false, false, false), "desktop must not go up");
         assert!(!should_empty_dblclick_go_up(false, true, false, false, false), "touch double-tap must not go up (#1292)");
-        assert!(!should_empty_dblclick_go_up(false, false, true, false, false), "single-click mode already went up on first click");
+        assert!(should_empty_dblclick_go_up(false, false, true, false, false), "single-click mode also requires a double click");
         assert!(!should_empty_dblclick_go_up(false, false, false, true, false), "double-click on item opens it");
         assert!(!should_empty_dblclick_go_up(false, false, false, false, true), "double-click on group heading must not go up");
     }
@@ -119,8 +153,9 @@ mod tests {
         assert!(s.step(1, 20, 10, 20, 500, 2, 2, false));
         assert!(!s.step(1, 0, 10, 20, 500, 2, 2, false));
         assert!(s.step(1, 100, 10, 20, 500, 2, 2, false));
-        // single-click mode fires on the first click and clears prior state
-        assert!(s.step(1, 200, 10, 20, 500, 2, 2, true));
+        // Single-click file activation must not turn one background click into navigation.
+        assert!(!s.step(1, 200, 10, 20, 500, 2, 2, true));
+        assert!(s.step(1, 300, 10, 20, 500, 2, 2, true));
         assert!(s.at.is_none());
     }
 
@@ -132,6 +167,10 @@ mod tests {
             DefWindowProcW(h, m, wp, lp)
         }
         if crate::actions::single_click() { return; }
+        struct ResetOverride;
+        impl Drop for ResetOverride { fn drop(&mut self) { EMPTY_CLICK_UP_TEST_OVERRIDE.set(None); } }
+        EMPTY_CLICK_UP_TEST_OVERRIDE.set(Some(true));
+        let _reset = ResetOverride;
         unsafe {
             init_scale();
             let inst = GetModuleHandleW(ptr::null());
@@ -265,9 +304,11 @@ mod tests {
             assert!(hit_item(list, on_item));
             assert!(heading_at(list, on_heading.x, on_heading.y).is_some());
 
-            // Single-click mode: first click in empty left or right margin navigates up immediately
+            // Single-click mode still needs two background clicks.
             reset_empty_click();
+            assert!(!grouped_margin_release_goes_up(list, left_margin, left_margin, false, false, true));
             assert!(grouped_margin_release_goes_up(list, left_margin, left_margin, false, false, true));
+            assert!(!grouped_margin_release_goes_up(list, right_margin, right_margin, false, false, true));
             assert!(grouped_margin_release_goes_up(list, right_margin, right_margin, false, false, true));
 
             // Single-click mode still honors drag, desktop, touch, item, and heading guards
@@ -286,7 +327,7 @@ mod tests {
             assert!(grouped_margin_release_goes_up(list, left_margin, left_margin, false, false, false));
 
             // Forwarding WM_LBUTTONDOWN via grouped_margin_press keeps in_grouped_margin_press() active for any
-            // synchronous NM_CLICK (so handlers/notify.rs does not double-navigate in single-click mode) and resets it after.
+            // synchronous NM_CLICK and resets it after forwarding.
             unsafe extern "system" fn emit_nm_click(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id: usize, _data: usize) -> LRESULT {
                 if m == WM_LBUTTONDOWN {
                     let nm = NMHDR { hwndFrom: h, idFrom: 0, code: NM_CLICK };

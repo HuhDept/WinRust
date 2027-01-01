@@ -63,14 +63,13 @@ unsafe fn battery(dc: HDC, x: i32, mid: i32, pct: u8, charging: bool, pill: u32,
     let inner = bw - sc(4);
     fill(dc, RECT { left: x + sc(2), top: by + sc(2), right: x + sc(2) + (inner * pct as i32 / 100).max(sc(1)), bottom: by + bh - sc(2) }, col, sc(2));
     fill(dc, RECT { left: x + bw + sc(1), top: by + sc(3), right: x + bw + sc(3), bottom: by + bh - sc(3) }, col, sc(1));
-    if charging {
-        if let Some(cv) = Canvas::on(dc) {
+    if charging
+        && let Some(cv) = Canvas::on(dc) {
             let (s, cx, top) = (sc(15) as f32, (x + bw / 2) as f32, mid as f32 - sc(15) as f32 / 2.0);
             let pts = [(0.6, 0.0), (0.0, 0.6), (0.4, 0.6), (0.3, 1.0), (1.0, 0.4), (0.6, 0.4), (0.8, 0.0)].map(|(a, b)| (cx - s * 0.33 + s * 0.66 * a, top + s * b));
             cv.poly(pill, &pts, sc(1) as f32);
             cv.poly(ink, &pts, 0.0);
         }
-    }
 }
 
 unsafe fn ring(dc: HDC, cx: f32, cy: f32, d: f32, pct: u8, track: u32, c: u32) {

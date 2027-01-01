@@ -58,9 +58,8 @@ fn read_installed() -> Vec<Installed> {
             let mut dirs: Vec<String> = vec![];
             if let Some(loc) = read(root, &key, "InstallLocation") { push_dir(&mut dirs, &loc); }
             for value in ["UninstallString", "DisplayIcon", "InstallSource"] {
-                if let Some(v) = read(root, &key, value) {
-                    if let Some(dir) = dir_of_value(&v) { push_dir(&mut dirs, &dir); }
-                }
+                if let Some(v) = read(root, &key, value)
+                    && let Some(dir) = dir_of_value(&v) { push_dir(&mut dirs, &dir); }
             }
             dirs.sort();
             dirs.dedup();
@@ -84,9 +83,8 @@ fn match_program(programs: &[(String, Vec<String>)], path: &str) -> Option<Strin
     let mut best: Option<(usize, &str)> = None;
     for (name, dirs) in programs {
         for dir in dirs {
-            if p == *dir || p.starts_with(&format!("{dir}\\")) {
-                if best.is_none_or(|(len, _)| dir.len() > len) { best = Some((dir.len(), name.as_str())); }
-            }
+            if (p == *dir || p.starts_with(&format!("{dir}\\")))
+                && best.is_none_or(|(len, _)| dir.len() > len) { best = Some((dir.len(), name.as_str())); }
         }
     }
     best.map(|(_, name)| name.to_string())

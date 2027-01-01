@@ -52,7 +52,7 @@ pub(in crate::fly) fn start_layout(w: i32) -> StartLayout {
     // Grouping owns a fixed rail slot for the whole initial page, including Pinned and Recent above the All list, so
     // the rail can never cover the last tile column. Typing a query and the ungrouped compact grid reclaim the width.
     let reserve_rail = query_empty && prefs.group_by_initial;
-    let content_w = w - if reserve_rail { RAIL_RESERVED } else { 0 };
+    let content_w = start_content_w_for(w, reserve_rail);
     let pin_count = visible_pin_count(query_empty);
     let f = filtered(); // already in display order: never reorder it here, the row numbers are what gets launched
     let recent_count = SEG.get().n;
@@ -68,16 +68,9 @@ pub(in crate::fly) fn start_layout(w: i32) -> StartLayout {
         y += START_HEADER_H;
     }
     if pin_count > 0 {
-        let cw = (content_w - 24) / GRID_COLS as i32;
         for idx in 0..pin_count {
-            let (c, row) = ((idx % GRID_COLS) as i32, (idx / GRID_COLS) as i32);
-            nodes.push(StartNode::PinTile {
-                idx,
-                left: 12 + c * cw,
-                top: y + row * PIN_H,
-                right: 12 + (c + 1) * cw,
-                bottom: y + (row + 1) * PIN_H,
-            });
+            let (left, top, right, bottom) = pin_slot_logical_rect(content_w, y, idx);
+            nodes.push(StartNode::PinTile { idx, left, top, right, bottom });
         }
         let pin_rows = pin_count.div_ceil(GRID_COLS) as i32;
         y += pin_rows * PIN_H;
@@ -220,21 +213,8 @@ fn pin_header(setting: u32, query_empty: bool, pins: usize, apps: usize, content
     if !query_empty || !crate::start_pins::pins_page_on(setting) || (pins == 0 && apps == 0) {
         return None;
     }
-    let text = t!(
-        "Закреплённые", "Pinned", ar: "المثبتة", ja: "ピン留め済み", pt: "Fixados", zh: "已固定", cs: "Připnuto",
-        es: "Anclados", de: "Angeheftet", fr: "Épinglés", tr: "Sabitlenenler", tw: "已釘選",
-        ko: "고정됨", uk: "Закріплені", pl: "Przypięte"
-    );
-    let hint = (pins == 0).then(|| (t!(
-        "Правый клик по приложению → Добавить в Пуск", "Right-click an app → Add to Start",
-        ar: "انقر بزر الماوس الأيمن على تطبيق ← الإضافة إلى ابدأ", ja: "アプリを右クリック → スタートに追加",
-        pt: "Clique com o botão direito no app → Adicionar ao Iniciar", zh: "右键单击应用 → 添加到开始菜单",
-        cs: "Klikněte pravým tlačítkem na aplikaci → Přidat na Start", es: "Clic derecho en una aplicación → Agregar a Inicio",
-        de: "Rechtsklick auf eine App → Zu Start hinzufügen", fr: "Clic droit sur une application → Ajouter à Démarrer",
-        tr: "Uygulamaya sağ tıkla → Başlat'a ekle", tw: "在應用程式上按右鍵 → 新增至「開始」",
-        ko: "앱을 마우스 오른쪽 단추로 클릭 → 시작 메뉴에 추가", uk: "Правий клік на програмі → Додати до Пуску",
-        pl: "Kliknij aplikację prawym przyciskiem → Dodaj do menu Start"
-    ), content_w - 24));
+    let text = tr!("topbar.pinned_4");
+    let hint = (pins == 0).then(|| (tr!("topbar.right_click_an_app_add_to_start"), content_w - 24));
     Some(StartNode::SectionHeader { text, top: 0, bottom: START_HEADER_H, hint })
 }
 
@@ -251,6 +231,31 @@ pub(super) fn viewport() -> (i32, i32) { (sc(list_y()), sc(start_vp_bottom())) }
 pub(super) fn clip_to(rc: RECT, vp: (i32, i32)) -> Option<RECT> {
     let (top, bottom) = (rc.top.max(vp.0), rc.bottom.min(vp.1));
     if bottom > top { Some(RECT { top, bottom, ..rc }) } else { None }
+}
+
+/// Width available for Start content sections when the A-Z jump rail is reserved.
+pub(super) fn start_content_w_for(w: i32, reserve_rail: bool) -> i32 {
+    w - if reserve_rail { RAIL_RESERVED } else { 0 }
+}
+
+pub(super) fn start_content_w(w: i32) -> i32 {
+    let query_empty = QUERY.with_borrow(|q| q.is_empty());
+    let reserve_rail = query_empty && crate::start_prefs::current().group_by_initial;
+    start_content_w_for(w, reserve_rail)
+}
+
+/// Logical rect (relative to `list_y()`) for pinned tile `idx` inside `content_w` starting at `pin_top`.
+pub(super) fn pin_slot_logical_rect(content_w: i32, pin_top: i32, idx: usize) -> (i32, i32, i32, i32) {
+    let cw = ((content_w - 24) / GRID_COLS as i32).max(1);
+    let (c, row) = ((idx % GRID_COLS) as i32, (idx / GRID_COLS) as i32);
+    (12 + c * cw, pin_top + row * PIN_H, 12 + (c + 1) * cw, pin_top + (row + 1) * PIN_H)
+}
+
+/// Physical viewport rect for pinned tile `idx` at scroll `sy`.
+pub(super) fn pin_slot_rect(w: i32, idx: usize, sy: i32) -> RECT {
+    let content_w = start_content_w(w);
+    let (left, top, right, bottom) = pin_slot_logical_rect(content_w, START_HEADER_H, idx);
+    start_node_rect(left, top, right, bottom, sy)
 }
 
 pub(super) fn pin_tile_rect(w: i32, idx: usize) -> Option<RECT> {
@@ -296,6 +301,20 @@ mod pin_header_tests {
             assert!(pin_header(0, false, pins, 5, 500).is_none());
         }
         assert!(pin_header(0, true, 0, 0, 500).is_none());
+    }
+
+    #[test]
+    fn pin_slot_geometry_reserves_rail_so_rightmost_tile_center_stacks() {
+        let content_w = start_content_w_for(560, true);
+        assert_eq!(content_w, 534);
+        assert_eq!(start_content_w_for(560, false), 560);
+        let (left, top, right, bottom) = pin_slot_logical_rect(content_w, START_HEADER_H, 5);
+        assert_eq!((left, top, right, bottom), (437, START_HEADER_H, 522, START_HEADER_H + PIN_H));
+        let center_x = (left + right) / 2;
+        assert_eq!(
+            crate::start_pins::classify_drop(false, 0, 5, center_x - left, right - left),
+            crate::start_pins::DropAction::StackOn(5)
+        );
     }
 }
 

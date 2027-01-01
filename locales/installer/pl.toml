@@ -378,3 +378,7 @@
 "installer.updating_2" = "Aktualizowanie: {label}  ({} / {total})"
 "installer.demo_complete_nothing_changed_on_disk" = "Demo ukończone ({version}) — nic nie zmieniono na dysku"
 "installer.update_complete" = "Aktualizacja ukończona"
+"installer.already_replaced_by_another_program_left" = "już zastąpione przez inny program, pozostawiono bez zmian"
+"installer.browse_install_and_update_winrust_mods" = "Przegl?daj, instaluj i aktualizuj mody WinRust w osobnym oknie."
+"installer.only_a_program_files_binary_and_start_menu_shortcut" = "Tylko plik binarny w Program Files i skr?t 'WinRust Mod Store' w menu Start."
+"installer.folder_only_warning" = "Foldery i dyski będą otwierane w rust-explorer zamiast w Eksploratorze (przez rejestr). Pasek zadań i pulpit Windows pozostaną bez zmian. Odinstalowanie przywróci powiązania."
