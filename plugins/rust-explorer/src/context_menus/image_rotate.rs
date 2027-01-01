@@ -1,9 +1,17 @@
-//! Lossless-free WIC image rotation for the Explorer quick context menu (runs off the UI thread).
+//! Off-thread WIC image rotation for the Explorer quick context menu.
 
 use std::{
+    collections::HashSet,
+    fs::{File, OpenOptions},
+    io::Read,
+    os::windows::fs::MetadataExt,
     path::{Path, PathBuf},
     ptr,
-    sync::atomic::{AtomicU64, Ordering},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        LazyLock, Mutex,
+    },
+    time::{SystemTime, UNIX_EPOCH},
 };
 use windows::{
     core::{w, Error, Interface, HSTRING, PCWSTR},
@@ -12,10 +20,13 @@ use windows::{
         Graphics::Imaging::{
             CLSID_WICImagingFactory, GUID_ContainerFormatBmp, GUID_ContainerFormatJpeg,
             GUID_ContainerFormatPng, GUID_ContainerFormatTiff, IWICBitmapSource,
-            IWICImagingFactory, WICBitmapEncoderNoCache, WICBitmapTransformOptions,
-            WICDecodeMetadataCacheOnLoad,
+            IWICImagingFactory, WICBitmapDitherTypeNone, WICBitmapEncoderNoCache,
+            WICBitmapPaletteTypeCustom, WICBitmapTransformOptions, WICDecodeMetadataCacheOnLoad,
         },
-        Storage::FileSystem::{MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH},
+        Storage::FileSystem::{
+            MoveFileExW, ReplaceFileW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
+            REPLACEFILE_WRITE_THROUGH,
+        },
         System::Com::{
             CoCreateInstance, CoInitializeEx, CoUninitialize, StructuredStorage::PROPVARIANT,
             CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
@@ -23,10 +34,21 @@ use windows::{
         UI::Shell::{SHChangeNotify, SHCNE_UPDATEITEM, SHCNF_PATHW},
     },
 };
+use windows_sys::Win32::Storage::FileSystem::{
+    FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS,
+    FILE_ATTRIBUTE_RECALL_ON_OPEN, FILE_ATTRIBUTE_REPARSE_POINT,
+};
 
 const MAX_FILE_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_PIXELS: u64 = 100_000_000;
+const SKIP_ATTRS: u32 = FILE_ATTRIBUTE_READONLY
+    | FILE_ATTRIBUTE_REPARSE_POINT
+    | FILE_ATTRIBUTE_OFFLINE
+    | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS
+    | FILE_ATTRIBUTE_RECALL_ON_OPEN;
+
 static TMP_SEQ: AtomicU64 = AtomicU64::new(1);
+static IN_FLIGHT: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
 
 /// Extensions that WIC can reliably decode and re-encode in place.
 pub(super) fn is_rotatable_ext(ext: &str) -> bool {
@@ -71,27 +93,69 @@ impl Drop for ComGuard {
     }
 }
 
-fn temp_sibling(path: &Path) -> Option<PathBuf> {
+struct PathLock(PathBuf);
+impl PathLock {
+    fn try_acquire(path: &Path) -> Option<Self> {
+        let mut set = IN_FLIGHT.lock().ok()?;
+        let key = path.to_path_buf();
+        set.insert(key.clone()).then_some(Self(key))
+    }
+}
+impl Drop for PathLock {
+    fn drop(&mut self) {
+        if let Ok(mut set) = IN_FLIGHT.lock() {
+            set.remove(&self.0);
+        }
+    }
+}
+
+fn create_temp_sibling(path: &Path) -> Option<PathBuf> {
     let parent = path.parent()?;
     let pid = std::process::id();
-    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    Some(parent.join(format!(".winrust-rotate-{pid}-{seq}.tmp")))
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
+    for _ in 0..64 {
+        let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let cand = parent.join(format!(".winrust-rotate-{pid}-{nanos:08x}-{seq}.tmp"));
+        match OpenOptions::new().write(true).create_new(true).open(&cand) {
+            Ok(_) => return Some(cand),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(_) => return None,
+        }
+    }
+    None
 }
 
 fn rotate_one(factory: &IWICImagingFactory, path: &Path, clockwise: bool) -> windows::core::Result<()> {
+    let _guard = PathLock::try_acquire(path).ok_or_else(|| Error::from_hresult(E_FAIL))?;
     let container = container_guid(path).ok_or_else(|| Error::from_hresult(E_FAIL))?;
-    let meta = std::fs::metadata(path).map_err(|_| Error::from_hresult(E_FAIL))?;
+
+    let file = File::open(path).map_err(|_| Error::from_hresult(E_FAIL))?;
+    let meta = file.metadata().map_err(|_| Error::from_hresult(E_FAIL))?;
+    if meta.file_attributes() & SKIP_ATTRS != 0 {
+        return Err(Error::from_hresult(E_FAIL));
+    }
     if meta.len() > MAX_FILE_BYTES {
         return Err(Error::from_hresult(E_OUTOFMEMORY));
     }
-    let bytes = std::fs::read(path).map_err(|_| Error::from_hresult(E_FAIL))?;
-    let tmp = temp_sibling(path).ok_or_else(|| Error::from_hresult(E_FAIL))?;
+    let mut bytes = Vec::with_capacity((meta.len() as usize).min(MAX_FILE_BYTES as usize));
+    file.take(MAX_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| Error::from_hresult(E_FAIL))?;
+    if bytes.len() as u64 > MAX_FILE_BYTES {
+        return Err(Error::from_hresult(E_OUTOFMEMORY));
+    }
 
+    let tmp = create_temp_sibling(path).ok_or_else(|| Error::from_hresult(E_FAIL))?;
+
+    // `bytes` outlives the closure and every WIC stream/decoder created from it.
     let write_res = (|| -> windows::core::Result<()> {
         unsafe {
             let in_stream = factory.CreateStream()?;
             in_stream.InitializeFromMemory(&bytes)?;
             let dec = factory.CreateDecoderFromStream(&in_stream, ptr::null(), WICDecodeMetadataCacheOnLoad)?;
+            if dec.GetFrameCount()? > 1 {
+                return Err(Error::from_hresult(E_FAIL));
+            }
             let frame = dec.GetFrame(0)?;
 
             let (mut w_px, mut h_px) = (0u32, 0u32);
@@ -99,6 +163,9 @@ fn rotate_one(factory: &IWICImagingFactory, path: &Path, clockwise: bool) -> win
             if w_px as u64 * h_px as u64 > MAX_PIXELS {
                 return Err(Error::from_hresult(E_OUTOFMEMORY));
             }
+
+            let (mut dpi_x, mut dpi_y) = (0.0f64, 0.0f64);
+            let has_dpi = frame.GetResolution(&mut dpi_x, &mut dpi_y).is_ok() && dpi_x > 0.0 && dpi_y > 0.0;
 
             let orientation = frame
                 .GetMetadataQueryReader()
@@ -133,7 +200,27 @@ fn rotate_one(factory: &IWICImagingFactory, path: &Path, clockwise: bool) -> win
             enc.CreateNewFrame(&mut frame_enc, ptr::null_mut())?;
             let frame_enc = frame_enc.ok_or_else(|| Error::from_hresult(E_FAIL))?;
             frame_enc.Initialize(None)?;
-            frame_enc.WriteSource(&final_src, ptr::null())?;
+            if has_dpi {
+                let _ = frame_enc.SetResolution(dpi_x, dpi_y);
+            }
+            let src_fmt = final_src.GetPixelFormat()?;
+            let mut enc_fmt = src_fmt;
+            frame_enc.SetPixelFormat(&mut enc_fmt)?;
+            let write_src: IWICBitmapSource = if enc_fmt != src_fmt {
+                let conv = factory.CreateFormatConverter()?;
+                conv.Initialize(
+                    &final_src,
+                    &enc_fmt,
+                    WICBitmapDitherTypeNone,
+                    None,
+                    0.0,
+                    WICBitmapPaletteTypeCustom,
+                )?;
+                conv.cast()?
+            } else {
+                final_src
+            };
+            frame_enc.WriteSource(&write_src, ptr::null())?;
             frame_enc.Commit()?;
             enc.Commit()?;
         }
@@ -147,16 +234,26 @@ fn rotate_one(factory: &IWICImagingFactory, path: &Path, clockwise: bool) -> win
 
     let tmp_h = HSTRING::from(tmp.as_os_str());
     let dst_h = HSTRING::from(path.as_os_str());
-    let moved = unsafe {
-        MoveFileExW(
-            PCWSTR(tmp_h.as_ptr()),
+    let replaced = unsafe {
+        ReplaceFileW(
             PCWSTR(dst_h.as_ptr()),
-            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+            PCWSTR(tmp_h.as_ptr()),
+            PCWSTR::null(),
+            REPLACEFILE_WRITE_THROUGH,
+            None,
+            None,
         )
+        .or_else(|_| {
+            MoveFileExW(
+                PCWSTR(tmp_h.as_ptr()),
+                PCWSTR(dst_h.as_ptr()),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+            )
+        })
     };
-    if moved.is_err() {
+    if let Err(e) = replaced {
         let _ = std::fs::remove_file(&tmp);
-        return Err(Error::from_win32());
+        return Err(e);
     }
     unsafe {
         SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW, Some(dst_h.as_ptr() as *const _), None);

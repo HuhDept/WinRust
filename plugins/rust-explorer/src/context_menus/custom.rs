@@ -147,6 +147,7 @@ pub(super) fn run_quick_menu(
     let mut next_custom_id = MENU_CUSTOM_CTX_BASE;
     let mut spots = Vec::new();
     let mut pending_sep = false;
+    let mut added_any = false;
 
     unsafe {
         let m = CreatePopupMenu();
@@ -157,7 +158,9 @@ pub(super) fn run_quick_menu(
         for (idx, sep_above) in &visible {
             if *sep_above { pending_sep = true; }
             if matches!(entries[*idx], cm::Entry::Custom(_)) && next_custom_id > MENU_CUSTOM_CTX_MAX { continue; }
-            if pending_sep { menu::sep(m); pending_sep = false; }
+            if pending_sep && added_any { menu::sep(m); }
+            pending_sep = false;
+            added_any = true;
             match &entries[*idx] {
                 cm::Entry::Sep => {}
                 cm::Entry::Custom(c) => {
@@ -209,11 +212,12 @@ pub(super) fn run_quick_menu(
             }
         }
         if pinned_props {
-            if !visible.is_empty() { menu::sep(m); }
+            if added_any { menu::sep(m); }
             add(MENU_PROPERTIES, "\u{E946}", properties_label());
+            added_any = true;
         }
-        if cfg.show_more_options {
-            if !pinned_props && !visible.is_empty() { menu::sep(m); }
+        if cfg.show_more_options || !added_any {
+            if !pinned_props && added_any { menu::sep(m); }
             add(MENU_MORE, "\u{E712}", more_label());
         }
         let picked = menu::track_at(h, m, at) as u32;
