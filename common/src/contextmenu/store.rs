@@ -38,6 +38,9 @@ pub fn parse_config(text: &str) -> Config {
         if line.is_empty() || line.starts_with('#') { continue; }
         if line == "---" {
             out.push(Entry::Sep);
+        } else if line == "more" {
+            any_entry = true;
+            if !out.iter().any(|e| matches!(e, Entry::More)) { out.push(Entry::More); }
         } else if let Some(rest) = line.strip_prefix('-') {
             if let Some(item) = Item::from_key(rest.trim()) {
                 any_entry = true;
@@ -78,7 +81,7 @@ pub fn parse(text: &str) -> Vec<Entry> { parse_config(text).entries }
 /// Serializes `cfg` to plain text for `%APPDATA%\WinRust\context-menu.txt`.
 pub fn serialize_config(cfg: &Config) -> String {
     let mut s = String::from(
-        "# WinRust Explorer context menu (one key per line, --- for a divider, -key to hide)\n\
+        "# WinRust Explorer context menu (one key per line, --- for a divider, more for the More actions submenu, -key to hide)\n\
          # Custom entries: custom = Label | Executable | Args ({path}, {dir}, {name}) | all/file/dir\n\
          # Options: option = show_more_options | true/false, option = properties_bottom | true/false\n",
     );
@@ -89,6 +92,7 @@ pub fn serialize_config(cfg: &Config) -> String {
         match e {
             Entry::Sep if !prev_sep => { s.push_str("---\n"); prev_sep = true; }
             Entry::Sep => {}
+            Entry::More => { s.push_str("more\n"); prev_sep = false; }
             Entry::Builtin(item) => {
                 present.insert(*item);
                 s.push_str(item.key());

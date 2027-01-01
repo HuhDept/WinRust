@@ -144,12 +144,18 @@ impl Scope {
 pub struct CustomItem { pub label: String, pub exe: String, pub args: String, pub scope: Scope }
 
 /// One row of the Explorer quick context menu configuration.
+/// `More` separates the main menu (above it) from the More actions submenu (below it).
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub enum Entry { Builtin(Item), Custom(CustomItem), Sep }
+pub enum Entry { Builtin(Item), Custom(CustomItem), Sep, More }
 
 impl Entry {
     pub fn display_label(&self) -> String {
-        match self { Self::Builtin(i) => i.label().to_string(), Self::Custom(c) => c.label.clone(), Self::Sep => String::new() }
+        match self {
+            Self::Builtin(i) => i.label().to_string(),
+            Self::Custom(c) => c.label.clone(),
+            Self::Sep => String::new(),
+            Self::More => tr!("common_lib.ctx_more_actions").to_string(),
+        }
     }
 }
 
@@ -167,19 +173,22 @@ impl Default for Config {
     }
 }
 
-/// Decluttered default quick-menu order (secondary actions remain one click away in Settings).
+/// Decluttered default quick-menu order: everyday actions stay in the main menu;
+/// secondary actions live in the More actions submenu below the `more` marker.
 pub fn default_order() -> Vec<Entry> {
-    use Entry::{Builtin as B, Sep};
+    use Entry::{Builtin as B, More, Sep};
     use Item::*;
     vec![
-        B(Open), B(RunAs), B(Edit), B(RunPs), B(OpenTab), B(OpenWith), B(Eject),
-        B(Print), B(RotateLeft), B(RotateRight), B(Location),
+        B(Open), B(OpenWith), B(OpenTab),
         Sep,
-        B(Cut), B(Copy), B(Paste), B(CopyPath), B(SendTo), B(Rename), B(Delete),
-        Sep,
-        B(Extract), B(Zip), B(Terminal), B(Code), B(Pin),
+        B(Cut), B(Copy), B(Paste), B(Rename), B(Delete),
         Sep,
         B(Properties),
+        More,
+        B(Print), B(RotateLeft), B(RotateRight), B(RunAs), B(Edit), B(RunPs), B(Eject),
+        B(Location), B(CopyPath), B(SendTo),
+        Sep,
+        B(Extract), B(Zip), B(Terminal), B(Code), B(Pin),
     ]
 }
 
@@ -214,9 +223,11 @@ pub fn shown(entries: &[Entry], has: impl Fn(&Entry) -> bool) -> Vec<(usize, boo
     out
 }
 
-/// Moves `entries[idx]` one non-separator slot up or down.
+fn is_section_start(e: &Entry) -> bool { matches!(e, Entry::More) }
+
+/// Moves `entries[idx]` one action slot up or down. Crossing `More` moves the action into or out of More actions.
 pub fn shift(entries: &mut [Entry], idx: usize, up: bool) -> bool {
-    if idx >= entries.len() || matches!(entries[idx], Entry::Sep) { return false; }
+    if idx >= entries.len() || matches!(entries[idx], Entry::Sep | Entry::More) { return false; }
     let neighbor = if up {
         entries[..idx].iter().rposition(|e| !matches!(e, Entry::Sep))
     } else {
@@ -229,7 +240,7 @@ pub fn shift(entries: &mut [Entry], idx: usize, up: bool) -> bool {
 
 /// Toggles a divider directly above `entries[idx]`. Returns false for the first non-separator item.
 pub fn toggle_sep(entries: &mut Vec<Entry>, idx: usize) -> bool {
-    if idx >= entries.len() || matches!(entries[idx], Entry::Sep) { return false; }
+    if idx >= entries.len() || matches!(entries[idx], Entry::Sep | Entry::More) { return false; }
     if !entries[..idx].iter().any(|e| !matches!(e, Entry::Sep)) { return false; }
     if idx > 0 && matches!(entries[idx - 1], Entry::Sep) { entries.remove(idx - 1); } else { entries.insert(idx, Entry::Sep); }
     tidy_seps(entries);
@@ -238,7 +249,7 @@ pub fn toggle_sep(entries: &mut Vec<Entry>, idx: usize) -> bool {
 
 /// Removes `entries[idx]` (hides a built-in item or deletes a custom item).
 pub fn remove(entries: &mut Vec<Entry>, idx: usize) -> bool {
-    if idx >= entries.len() || matches!(entries[idx], Entry::Sep) { return false; }
+    if idx >= entries.len() || matches!(entries[idx], Entry::Sep | Entry::More) { return false; }
     entries.remove(idx);
     tidy_seps(entries);
     true
@@ -248,6 +259,42 @@ pub fn remove(entries: &mut Vec<Entry>, idx: usize) -> bool {
 pub fn restore(entries: &mut Vec<Entry>, item: Item) -> bool {
     if entries.iter().any(|e| matches!(e, Entry::Builtin(x) if *x == item)) { return false; }
     entries.push(Entry::Builtin(item));
+    true
+}
+
+/// Adds the `More` section marker to a flat legacy list, keeping everyday actions in the main menu
+/// and moving secondary actions, custom entries, and their dividers into More actions.
+pub fn add_more_section(entries: &mut Vec<Entry>) -> bool {
+    use Item::*;
+    if entries.iter().any(is_section_start) { return false; }
+    const CORE: &[Item] = &[Open, OpenWith, OpenTab, Cut, Copy, Paste, Rename, Delete, Properties];
+    let has = |entries: &[Entry], item: Item| entries.iter().any(|e| matches!(e, Entry::Builtin(x) if *x == item));
+    let mut out = Vec::new();
+    // Keep the familiar three groups in the main menu: open, edit, then Properties.
+    let groups: [&[Item]; 3] = [&[Open, OpenWith, OpenTab], &[Cut, Copy, Paste, Rename, Delete], &[Properties]];
+    for (gi, group) in groups.iter().enumerate() {
+        let present: Vec<Item> = group.iter().copied().filter(|&it| has(entries, it)).collect();
+        if present.is_empty() { continue; }
+        if gi > 0 && !out.is_empty() { out.push(Entry::Sep); }
+        out.extend(present.into_iter().map(Entry::Builtin));
+    }
+    // Rebuild dividers between the remaining actions from the original positions where possible.
+    let mut rest = Vec::new();
+    let mut prev_sep = true;
+    for e in entries.iter() {
+        match e {
+            Entry::Sep => { prev_sep = true; }
+            Entry::Builtin(item) if CORE.contains(item) => {}
+            Entry::Builtin(_) | Entry::Custom(_) | Entry::More => {
+                if prev_sep && !rest.is_empty() { rest.push(Entry::Sep); }
+                rest.push(e.clone());
+                prev_sep = false;
+            }
+        }
+    }
+    while matches!(rest.last(), Some(Entry::Sep)) { rest.pop(); }
+    if !rest.is_empty() { out.push(Entry::More); out.extend(rest); }
+    *entries = out;
     true
 }
 
@@ -334,6 +381,49 @@ mod tests {
         assert_eq!(cfg.entries, default_order());
         assert!(!cfg.show_more_options);
         assert!(cfg.properties_bottom);
+    }
+
+    #[test]
+    fn default_order_puts_secondary_actions_after_the_more_marker() {
+        let def = default_order();
+        let more = def.iter().position(|e| matches!(e, Entry::More)).expect("default order has a More marker");
+        assert!(more > 0 && more < def.len() - 1);
+        for item in [Item::Open, Item::Cut, Item::Copy, Item::Properties] {
+            assert!(def[..more].iter().any(|e| matches!(e, Entry::Builtin(x) if *x == item)), "{item:?} in main menu");
+        }
+        for item in [Item::Print, Item::SendTo, Item::Zip, Item::Terminal] {
+            assert!(def[more + 1..].iter().any(|e| matches!(e, Entry::Builtin(x) if *x == item)), "{item:?} in More actions");
+        }
+    }
+
+    #[test]
+    fn more_marker_round_trips_and_can_be_added_to_a_legacy_layout() {
+        let legacy = parse("open\ncopy\nprint\n---\ncustom = Tool | C:\\tool.exe\nproperties\n");
+        assert!(!legacy.iter().any(is_section_start));
+        let mut entries = legacy.clone();
+        assert!(add_more_section(&mut entries));
+        assert!(!add_more_section(&mut entries));
+        let more = entries.iter().position(|e| matches!(e, Entry::More)).unwrap();
+        assert!(entries[..more].iter().any(|e| matches!(e, Entry::Builtin(Item::Open))));
+        assert!(entries[..more].iter().any(|e| matches!(e, Entry::Builtin(Item::Copy))));
+        assert!(entries[..more].iter().any(|e| matches!(e, Entry::Builtin(Item::Properties))));
+        assert!(entries[more + 1..].iter().any(|e| matches!(e, Entry::Builtin(Item::Print))));
+        assert!(entries[more + 1..].iter().any(|e| matches!(e, Entry::Custom(_))));
+        let text = serialize(&entries);
+        assert!(text.lines().any(|l| l == "more"));
+        assert_eq!(parse(&text), entries);
+    }
+
+    #[test]
+    fn shift_crosses_the_more_marker_but_does_not_move_it() {
+        let mut entries = vec![Entry::Builtin(Item::Open), Entry::More, Entry::Builtin(Item::Print)];
+        assert!(shift(&mut entries, 2, true));
+        assert_eq!(entries, vec![Entry::Builtin(Item::Open), Entry::Builtin(Item::Print), Entry::More]);
+        assert!(!shift(&mut entries, 2, true));
+        assert!(shift(&mut entries, 1, false));
+        assert_eq!(entries, vec![Entry::Builtin(Item::Open), Entry::More, Entry::Builtin(Item::Print)]);
+        assert!(!remove(&mut entries, 1));
+        assert!(!toggle_sep(&mut entries, 1));
     }
 
     #[test]

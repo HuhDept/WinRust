@@ -1230,3 +1230,5 @@
 "rust_settings.ctx_ext_quick_off" = "Uit"
 "rust_settings.ctx_ext_quick_menu" = "In menu"
 "rust_settings.ctx_ext_quick_submenu" = "Submenu"
+"rust_settings.ctx_use_more" = "Compact menu Meer acties gebruiken"
+"rust_settings.ctx_more_hint" = "Items hieronder verschijnen in het submenu Meer acties. Verplaats rijen boven deze lijn om ze in het hoofdmenu te zetten."

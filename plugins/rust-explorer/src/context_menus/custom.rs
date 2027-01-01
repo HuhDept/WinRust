@@ -104,6 +104,7 @@ pub(super) fn run_quick_menu(
 
     let applicable = |e: &cm::Entry| match e {
         cm::Entry::Sep => false,
+        cm::Entry::More => true,
         cm::Entry::Custom(c) => c.scope.matches(has_file, has_dir),
         cm::Entry::Builtin(item) => match item {
             cm::Item::Open => can_open,
@@ -134,16 +135,28 @@ pub(super) fn run_quick_menu(
         },
     };
 
-    let mut visible = cm::shown(entries, applicable);
-    let mut pinned_props = false;
-    if cfg.properties_bottom
-        && let Some(pos) = visible.iter().position(|&(idx, _)| matches!(entries[idx], cm::Entry::Builtin(cm::Item::Properties)))
-    {
-        let (_, had_sep) = visible.remove(pos);
-        if had_sep && let Some(next) = visible.get_mut(pos) {
-            next.1 = true;
+    let visible = cm::shown(entries, applicable);
+    let (mut main_vis, mut more_vis) = (Vec::new(), Vec::new());
+    let mut in_more = false;
+    for (idx, sep) in visible {
+        if matches!(entries[idx], cm::Entry::More) {
+            in_more = true;
+        } else if in_more {
+            more_vis.push((idx, sep));
+        } else {
+            main_vis.push((idx, sep));
         }
-        pinned_props = true;
+    }
+    let mut pinned_props = false;
+    if cfg.properties_bottom {
+        for list in [&mut main_vis, &mut more_vis] {
+            if let Some(pos) = list.iter().position(|&(idx, _)| matches!(entries[idx], cm::Entry::Builtin(cm::Item::Properties))) {
+                let (_, had_sep) = list.remove(pos);
+                if had_sep && let Some(next) = list.get_mut(pos) { next.1 = true; }
+                pinned_props = true;
+                break;
+            }
+        }
     }
     let mut share_entries = Vec::new();
     let mut goto_entries = Vec::new();
@@ -151,84 +164,97 @@ pub(super) fn run_quick_menu(
     let mut next_custom_id = MENU_CUSTOM_CTX_BASE;
     let mut spots = Vec::new();
     let mut send_to_entries: Vec<send_to::SendToEntry> = Vec::new();
-    let mut pending_sep = false;
-    let mut added_any = false;
 
     unsafe {
         let m = CreatePopupMenu();
-        let add = |id: u32, glyph: &'static str, label: &str| menu::item(m, id as usize, glyph, label, false);
-        let reuse = |id: u32, glyph: &'static str| {
-            if let Some(&(_, label)) = extra.iter().find(|e| e.0 == id) { add(id, glyph, label); }
-        };
-        for (idx, sep_above) in &visible {
-            if *sep_above { pending_sep = true; }
-            if matches!(entries[*idx], cm::Entry::Custom(_)) && next_custom_id > MENU_CUSTOM_CTX_MAX { continue; }
-            if pending_sep && added_any { menu::sep(m); }
-            pending_sep = false;
-            added_any = true;
-            match &entries[*idx] {
-                cm::Entry::Sep => {}
-                cm::Entry::Custom(c) => {
-                    add(next_custom_id, "\u{E737}", &c.label);
-                    custom_choices.push(CustomChoice { id: next_custom_id, item: c.clone() });
-                    next_custom_id += 1;
+        let mut add_items = |target: HMENU, list: &[(usize, bool)], added: &mut bool| {
+            let mut pending_sep = false;
+            for (idx, sep_above) in list {
+                if *sep_above { pending_sep = true; }
+                if matches!(entries[*idx], cm::Entry::Custom(_)) && next_custom_id > MENU_CUSTOM_CTX_MAX { continue; }
+                if pending_sep && *added { menu::sep(target); }
+                pending_sep = false;
+                *added = true;
+                let add = |id: u32, glyph: &'static str, label: &str| menu::item(target, id as usize, glyph, label, false);
+                let reuse = |id: u32, glyph: &'static str| {
+                    if let Some(&(_, label)) = extra.iter().find(|e| e.0 == id) { add(id, glyph, label); }
+                };
+                match &entries[*idx] {
+                    cm::Entry::Sep | cm::Entry::More => {}
+                    cm::Entry::Custom(c) => {
+                        add(next_custom_id, "\u{E737}", &c.label);
+                        custom_choices.push(CustomChoice { id: next_custom_id, item: c.clone() });
+                        next_custom_id += 1;
+                    }
+                    cm::Entry::Builtin(item) => match item {
+                        cm::Item::Open => add(MENU_OPEN, "\u{E8E5}", open_label()),
+                        cm::Item::RunAs => add(MENU_RUNAS, "\u{E7EF}", tr!("rust_explorer.run_as_administrator")),
+                        cm::Item::Edit => add(MENU_EDIT, "\u{E70F}", tr!("rust_explorer.edit_2")),
+                        cm::Item::RunPs => add(MENU_PS_RUN, "\u{E756}", tr!("rust_explorer.run_with_powershell")),
+                        cm::Item::OpenTab => reuse(MENU_OPEN_TAB, "\u{E8A7}"),
+                        cm::Item::OpenWith => add(MENU_OPEN_WITH, "\u{E7AC}", tr!("rust_explorer.open_with")),
+                        cm::Item::Eject => reuse(MENU_EJECT, "\u{E898}"),
+                        cm::Item::Wallpaper => {
+                            reuse(MENU_WALLPAPER, "\u{E7F4}");
+                            for i in 0..WALLPAPER_SCREENS as u32 { reuse(MENU_WALLPAPER_SCREEN + i, "\u{E7F4}"); }
+                        }
+                        cm::Item::Print => add(MENU_PRINT, "\u{E749}", cm::Item::Print.label()),
+                        cm::Item::RotateLeft => add(MENU_ROTATE_LEFT, "\u{E7A7}", cm::Item::RotateLeft.label()),
+                        cm::Item::RotateRight => add(MENU_ROTATE_RIGHT, "\u{E7AD}", cm::Item::RotateRight.label()),
+                        cm::Item::Location => {
+                            reuse(MENU_LOCATION, "\u{E838}");
+                            reuse(MENU_LOCATION_WIN, "\u{E8A7}");
+                        }
+                        cm::Item::Cut => add(MENU_CUT, "\u{E8C6}", tr!("rust_explorer.cut")),
+                        cm::Item::Copy => add(MENU_COPY, "\u{E8C8}", tr!("rust_explorer.copy_3")),
+                        cm::Item::Paste => add(MENU_PASTE, "\u{E77F}", cm::Item::Paste.label()),
+                        cm::Item::CopyPath => add(MENU_COPY_PATH, "\u{E71B}", copy_path_label()),
+                        cm::Item::SendTo => send_to_entries = send_to::append_submenu(target, paths),
+                        cm::Item::Share => share_entries = share::append_submenu(target, paths),
+                        cm::Item::Goto => goto_entries = goto::append_submenu(target, paths, None),
+                        cm::Item::Shortcut => add(MENU_SHORTCUT, "\u{E71B}", create_shortcut_label()),
+                        cm::Item::SendToDesktop => add(MENU_SHORTCUT_DESKTOP, "\u{E71B}", send_to_desktop_label()),
+                        cm::Item::Rename => reuse(MENU_RENAME, "\u{E8AC}"),
+                        cm::Item::Delete => menu::item_key(target, MENU_DELETE as usize, "\u{E74D}", delete_label(), 'D'),
+                        cm::Item::Extract => reuse(MENU_EXTRACT, "\u{E896}"),
+                        cm::Item::Zip => reuse(MENU_ZIP, "\u{E8B7}"),
+                        cm::Item::Terminal => {
+                            reuse(if has_id(MENU_TERM) { MENU_TERM } else { MENU_CMD }, "\u{E756}");
+                            for &(id, label) in extra { if terminals::is_custom_term_id(id) { add(id, "\u{E756}", label); } }
+                        }
+                        cm::Item::Code => reuse(MENU_CODE, "\u{E943}"),
+                        cm::Item::Pin => reuse(MENU_PIN, "\u{E718}"),
+                        cm::Item::StartPin => reuse(MENU_START_PIN, "\u{E718}"),
+                        cm::Item::Label => spots.push(labels::append(target, &paths[0])),
+                        cm::Item::CalcSize => reuse(MENU_CALC_SIZE, "\u{E9D9}"),
+                        cm::Item::Checksum => reuse(MENU_CHECKSUM, "\u{E928}"),
+                        cm::Item::Properties => add(MENU_PROPERTIES, "\u{E946}", properties_label()),
+                    },
                 }
-                cm::Entry::Builtin(item) => match item {
-                    cm::Item::Open => add(MENU_OPEN, "\u{E8E5}", open_label()),
-                    cm::Item::RunAs => add(MENU_RUNAS, "\u{E7EF}", tr!("rust_explorer.run_as_administrator")),
-                    cm::Item::Edit => add(MENU_EDIT, "\u{E70F}", tr!("rust_explorer.edit_2")),
-                    cm::Item::RunPs => add(MENU_PS_RUN, "\u{E756}", tr!("rust_explorer.run_with_powershell")),
-                    cm::Item::OpenTab => reuse(MENU_OPEN_TAB, "\u{E8A7}"),
-                    cm::Item::OpenWith => add(MENU_OPEN_WITH, "\u{E7AC}", tr!("rust_explorer.open_with")),
-                    cm::Item::Eject => reuse(MENU_EJECT, "\u{E898}"),
-                    cm::Item::Wallpaper => {
-                        reuse(MENU_WALLPAPER, "\u{E7F4}");
-                        for i in 0..WALLPAPER_SCREENS as u32 { reuse(MENU_WALLPAPER_SCREEN + i, "\u{E7F4}"); }
-                    }
-                    cm::Item::Print => add(MENU_PRINT, "\u{E749}", cm::Item::Print.label()),
-                    cm::Item::RotateLeft => add(MENU_ROTATE_LEFT, "\u{E7A7}", cm::Item::RotateLeft.label()),
-                    cm::Item::RotateRight => add(MENU_ROTATE_RIGHT, "\u{E7AD}", cm::Item::RotateRight.label()),
-                    cm::Item::Location => {
-                        reuse(MENU_LOCATION, "\u{E838}");
-                        reuse(MENU_LOCATION_WIN, "\u{E8A7}");
-                    }
-                    cm::Item::Cut => add(MENU_CUT, "\u{E8C6}", tr!("rust_explorer.cut")),
-                    cm::Item::Copy => add(MENU_COPY, "\u{E8C8}", tr!("rust_explorer.copy_3")),
-                    cm::Item::Paste => add(MENU_PASTE, "\u{E77F}", cm::Item::Paste.label()),
-                    cm::Item::CopyPath => add(MENU_COPY_PATH, "\u{E71B}", copy_path_label()),
-                    cm::Item::SendTo => send_to_entries = send_to::append_submenu(m, paths),
-                    cm::Item::Share => share_entries = share::append_submenu(m, paths),
-                    cm::Item::Goto => goto_entries = goto::append_submenu(m, paths, None),
-                    cm::Item::Shortcut => add(MENU_SHORTCUT, "\u{E71B}", create_shortcut_label()),
-                    cm::Item::SendToDesktop => add(MENU_SHORTCUT_DESKTOP, "\u{E71B}", send_to_desktop_label()),
-                    cm::Item::Rename => reuse(MENU_RENAME, "\u{E8AC}"),
-                    cm::Item::Delete => menu::item_key(m, MENU_DELETE as usize, "\u{E74D}", delete_label(), 'D'),
-                    cm::Item::Extract => reuse(MENU_EXTRACT, "\u{E896}"),
-                    cm::Item::Zip => reuse(MENU_ZIP, "\u{E8B7}"),
-                    cm::Item::Terminal => {
-                        reuse(if has_id(MENU_TERM) { MENU_TERM } else { MENU_CMD }, "\u{E756}");
-                        for &(id, label) in extra { if terminals::is_custom_term_id(id) { add(id, "\u{E756}", label); } }
-                    }
-                    cm::Item::Code => reuse(MENU_CODE, "\u{E943}"),
-                    cm::Item::Pin => reuse(MENU_PIN, "\u{E718}"),
-                    cm::Item::StartPin => reuse(MENU_START_PIN, "\u{E718}"),
-                    cm::Item::Label => spots.push(labels::append(m, &paths[0])),
-                    cm::Item::CalcSize => reuse(MENU_CALC_SIZE, "\u{E9D9}"),
-                    cm::Item::Checksum => reuse(MENU_CHECKSUM, "\u{E928}"),
-                    cm::Item::Properties => add(MENU_PROPERTIES, "\u{E946}", properties_label()),
-                },
             }
+        };
+        let mut added_any = false;
+        add_items(m, &main_vis, &mut added_any);
+        let more_sub = CreatePopupMenu();
+        let mut more_added = false;
+        add_items(more_sub, &more_vis, &mut more_added);
+        if more_added {
+            if added_any { menu::sep(m); }
+            menu::submenu(m, "\u{E712}", tr!("common_lib.ctx_more_actions"), more_sub);
+            added_any = true;
+        } else {
+            DestroyMenu(more_sub);
         }
         let choices = cm::load_extensions();
         let extensions = sh::append_quick_extensions(h, paths, &choices, m, &mut added_any);
         if pinned_props {
             if added_any { menu::sep(m); }
-            add(MENU_PROPERTIES, "\u{E946}", properties_label());
+            menu::item(m, MENU_PROPERTIES as usize, "\u{E946}", properties_label(), false);
             added_any = true;
         }
         if cfg.show_more_options || !added_any {
             if !pinned_props && added_any { menu::sep(m); }
-            add(MENU_MORE, "\u{E712}", more_label());
+            menu::item(m, MENU_MORE as usize, "\u{E712}", more_label(), false);
         }
         let picked = menu::track_at(h, m, at) as u32;
         drop(spots);

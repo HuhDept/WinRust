@@ -292,3 +292,4 @@
 "common_lib.ctx_rotate_right" = "向右旋转"
 "common_lib.ctx_send_to" = "发送到"
 "common_lib.ctx_paste" = "粘贴"
+"common_lib.ctx_more_actions" = "更多操作"

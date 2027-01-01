@@ -292,3 +292,4 @@
 "common_lib.ctx_rotate_right" = "Sağa döndür"
 "common_lib.ctx_send_to" = "Şuna gönder"
 "common_lib.ctx_paste" = "Yapıştır"
+"common_lib.ctx_more_actions" = "Diğer eylemler"

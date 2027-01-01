@@ -1224,3 +1224,5 @@
 "rust_settings.ctx_ext_quick_off" = "Vypnuto"
 "rust_settings.ctx_ext_quick_menu" = "V nabídce"
 "rust_settings.ctx_ext_quick_submenu" = "Podnabídka"
+"rust_settings.ctx_use_more" = "Použít kompaktní nabídku Další akce"
+"rust_settings.ctx_more_hint" = "Položky níže se zobrazí v podnabídce Další akce. Přesuňte řádky nad tuto čáru, aby byly v hlavní nabídce."

@@ -292,3 +292,4 @@
 "common_lib.ctx_rotate_right" = "Faire pivoter à droite"
 "common_lib.ctx_send_to" = "Envoyer vers"
 "common_lib.ctx_paste" = "Coller"
+"common_lib.ctx_more_actions" = "Plus d'actions"
