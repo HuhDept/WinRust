@@ -289,3 +289,5 @@
 "common_lib.ctx_print" = "طباعة"
 "common_lib.ctx_rotate_left" = "تدوير لليسار"
 "common_lib.ctx_rotate_right" = "تدوير لليمين"
+"common_lib.ctx_send_to" = "إرسال إلى"
+"common_lib.ctx_paste" = "لصق"

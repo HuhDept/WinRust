@@ -290,3 +290,5 @@
 "common_lib.ctx_print" = "Stampa"
 "common_lib.ctx_rotate_left" = "Ruota a sinistra"
 "common_lib.ctx_rotate_right" = "Ruota a destra"
+"common_lib.ctx_send_to" = "Invia a"
+"common_lib.ctx_paste" = "Incolla"

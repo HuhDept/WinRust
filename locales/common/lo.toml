@@ -90,3 +90,5 @@
 "common_lib.ctx_print" = "ພິມ"
 "common_lib.ctx_rotate_left" = "ໝຸນຊ້າຍ"
 "common_lib.ctx_rotate_right" = "ໝຸນຂວາ"
+"common_lib.ctx_send_to" = "ສົ່ງໄປຍັງ"
+"common_lib.ctx_paste" = "ວາງ"

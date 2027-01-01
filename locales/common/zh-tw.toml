@@ -289,3 +289,5 @@
 "common_lib.ctx_print" = "列印"
 "common_lib.ctx_rotate_left" = "向左旋轉"
 "common_lib.ctx_rotate_right" = "向右旋轉"
+"common_lib.ctx_send_to" = "傳送到"
+"common_lib.ctx_paste" = "貼上"

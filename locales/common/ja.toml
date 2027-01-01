@@ -289,3 +289,5 @@
 "common_lib.ctx_print" = "印刷"
 "common_lib.ctx_rotate_left" = "左に回転"
 "common_lib.ctx_rotate_right" = "右に回転"
+"common_lib.ctx_send_to" = "送信先"
+"common_lib.ctx_paste" = "貼り付け"

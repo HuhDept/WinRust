@@ -290,3 +290,5 @@
 "common_lib.ctx_print" = "Cetak"
 "common_lib.ctx_rotate_left" = "Putar kiri"
 "common_lib.ctx_rotate_right" = "Putar kanan"
+"common_lib.ctx_send_to" = "Kirim ke"
+"common_lib.ctx_paste" = "Tempel"

@@ -7,6 +7,7 @@ mod custom;
 mod image_rotate;
 mod launch;
 mod nav;
+mod send_to;
 pub(crate) mod terminals;
 pub(super) use launch::*;
 pub(super) use nav::*;
@@ -52,13 +53,13 @@ pub(super) fn zip_menu(h: HWND, paths: &[PathBuf], at: Option<POINT>) {
 
 
 /// The short menu for the selection: WinRust's own, ordered by `%APPDATA%\WinRust\context-menu.txt`.
-pub(super) fn quick_menu(
+fn quick_menu(
     h: HWND,
     paths: &[PathBuf],
     extra: &[(u32, &str)],
     shortcut: bool,
     at: Option<POINT>,
-) -> (u32, Vec<share::ShareEntry>, Vec<goto::GotoEntry>, Vec<custom::CustomChoice>) {
+) -> (u32, Vec<share::ShareEntry>, Vec<goto::GotoEntry>, Vec<custom::CustomChoice>, Vec<send_to::SendToEntry>) {
     custom::run_quick_menu(h, paths, extra, shortcut, at)
 }
 
@@ -285,7 +286,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
     let picked = if extra.is_empty() || unsafe { GetKeyState(0x10) } < 0 || full_menu_marker().exists() {
         sh::show(h, paths, &shell_extra, at, true)
     } else {
-        let (id, share_entries, goto_entries, custom_choices) = quick_menu(h, paths, extra, can_make_shortcuts(paths, dir), at);
+        let (id, share_entries, goto_entries, custom_choices, send_to) = quick_menu(h, paths, extra, can_make_shortcuts(paths, dir), at);
         match id {
             0 => return,
             MENU_MORE => sh::show(h, paths, &shell_extra, at, true),
@@ -294,6 +295,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
                 return;
             }
             id if goto::is_goto_id(id) => { goto::execute(h, id, &goto_entries, paths); return; }
+            id if send_to::is_send_to_id(id) => { send_to::execute(h, id, &send_to, paths); return; }
             id if custom::is_custom_id(id) => { custom::execute(h, id, &custom_choices, paths, here); return; }
             id => Ok(sh::MenuChoice::Custom(id)),
         }
@@ -320,6 +322,10 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
             let target = match sh::paste_target(dir, paths) { Ok(p) => p, Err(e) => return warn(h, &e.message()) };
             paste_here(h, &target.to_owned());
         }
+        Ok(sh::MenuChoice::Custom(MENU_PASTE)) => match sh::paste_target(dir, paths) {
+            Ok(target) => paste_here(h, &target.to_owned()),
+            Err(e) => warn(h, &e.message()),
+        },
         Ok(sh::MenuChoice::Shell { mutates }) => {
             if mutates { record_unsupported(); }
             after_job(h);
