@@ -2,7 +2,7 @@
 //! (split out of main.rs; shares its items through `super::*`).
 
 use super::*;
-mod hover; pub(crate) use hover::{GrowEdge, bar_edge, cap_scale, dock_scale, grow_rect_from_edge, hv, icon_scale, nudge_rect, nudge_xy, paint_compact_app};
+mod hover; pub(crate) use hover::{GrowEdge, bar_edge, cap_scale, dock_scale, grow_rect_from_edge, hv, icon_scale, paint_compact_app};
 
 // the dock answers the pointer: in in a fifth of a second, out in a seventh (WinRust's bar keeps its calmer pace).
 // The wall-clock slide keeps these per style: same curve, the durations the two styles always had.

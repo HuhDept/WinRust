@@ -1,7 +1,7 @@
 //! topbar: lang (split out of main.rs; shares its items through `super::*`).
 use super::*;
 mod profile;
-pub(crate) use profile::{current_name, paint_language, paint_language_scaled};
+pub(crate) use profile::{current_name, paint_language};
 
 
 mod layouts;

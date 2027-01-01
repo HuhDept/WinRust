@@ -17,8 +17,10 @@ unsafe fn scaled_font(dc: HDC, s: f32) -> HFONT {
     if GetObjectW(base as HGDIOBJ, size_of::<LOGFONTW>() as i32, &mut lf as *mut _ as *mut std::ffi::c_void) == 0 { return null_mut(); }
     lf.lfHeight = (lf.lfHeight as f32 * s).round() as i32;
     let key = (base as usize as u64).wrapping_shl(20) ^ (lf.lfHeight as u32 as u64) ^ 1;
-    if let Some(f) = SCALED_FONTS.with_borrow(|c| c.iter().find(|(k, _)| *k == key).map(|(_, f)| *f)) {
-        if !f.is_null() { return f; }
+    if let Some(f) = SCALED_FONTS.with_borrow(|c| c.iter().find(|(k, _)| *k == key).map(|(_, f)| *f))
+        && !f.is_null()
+    {
+        return f;
     }
     let f = CreateFontIndirectW(&lf);
     if f.is_null() { return null_mut(); }

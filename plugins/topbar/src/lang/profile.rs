@@ -103,21 +103,12 @@ pub(crate) fn current_name() -> String {
     CURRENT.with_borrow(|i| i.as_ref().map(|i| i.name.clone())).unwrap_or_else(|| unsafe { layout_names(layouts().1).0 })
 }
 
-/// Draws the input language label as plain ink-centered text (never Windows' full-bleed square IME HICON,
+/// Draws the input language label as ink-centered text (never Windows' full-bleed square IME HICON,
 /// which clashes with line-art status glyphs).
 pub(crate) unsafe fn paint_language(dc: HDC, rc: RECT, color: u32) {
-    paint_language_scaled(dc, rc, color, 1.0);
-}
-
-/// `paint_language` with the label grown by `scale` and nudged away from the bar's edge (the hover animation).
-pub(crate) unsafe fn paint_language_scaled(dc: HDC, rc: RECT, color: u32, scale: f32) {
     LANG_LABEL.with_borrow(|label| {
         let label = if mac() { shelf::short_lang(label) } else { label.clone() };
-        if (scale - 1.0).abs() < 0.01 {
-            crate::tray_grid::ink_text(dc, &label, rc, color, DT_CENTER);
-        } else {
-            crate::tray_grid::ink_text_scaled(dc, &label, nudge_rect(rc, scale, bar_edge()), color, DT_CENTER, scale);
-        }
+        crate::tray_grid::ink_text(dc, &label, rc, color, DT_CENTER);
     });
 }
 

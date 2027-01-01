@@ -209,7 +209,7 @@ pub(crate) fn run_action(hwnd: HWND, id: u8) -> Option<String> {
                     "topbar-record-mic.txt", "topbar-start-program.txt", "topbar-flat.txt", "topbar-hide-start-power.txt", "topbar-start-icon.txt",
                     "topbar-island-no-open.txt", BAR_MONITOR_FILE, "topbar-no-toasts.txt", "topbar-notify-side.txt",
                     "topbar-seek-style.txt", "topbar-seek-wave-amp.txt", "topbar-seek-wave-freq.txt",
-                    "topbar-icon-hover-size.txt", "topbar-icon-hover-curve.txt",
+                    "topbar-icon-hover-size.txt", "topbar-icon-hover-curve.txt", "topbar-icon-hover-icons.txt",
                 ] {
                     let _ = std::fs::remove_file(d.join(f));
                 }

@@ -1,10 +1,28 @@
-//! Hover scale helpers for the macOS-like icon growth (`Opt::IconHover`): curve shaping, the icon scale, neighbour
-//! magnification (the dock's falloff) and rectangles grown away from the bar's screen edge.
+//! Hover scale helpers for the icon magnify effect (`Opt::IconHover`): smooth motion, neighbour falloff and
+//! rectangles grown away from the bar's screen edge.
 
 use super::*;
 
+/// Enter and leave use the same duration so crossing icons never speeds up one side or lags the other.
+const HOVER_MS: f32 = 140.0;
+/// How much an adjacent / next-adjacent icon grows while another app icon is hovered.
+const NEIGHBOUR_WEIGHTS: [(i32, f32); 2] = [(1, 0.25), (2, 0.09)];
+
+const HOVER_SIZES: [u32; 3] = [110, 120, 130];
+const HOVER_DEFAULT: u32 = 120;
+
+/// Normalises `Opt::HoverSize` to one of the three offered percentages (default 120 %, legacy values clamp to 110..=130).
+pub(crate) fn hover_pct(raw: u32) -> u32 {
+    match raw {
+        0 => HOVER_DEFAULT,
+        v if v <= 115 => HOVER_SIZES[0],
+        v if v >= 125 => HOVER_SIZES[2],
+        _ => HOVER_SIZES[1],
+    }
+}
+
 /// Raw 0..1 hover progress of one element (linear in time): glides toward `on` (1) / off (0) instead of jumping. Sets
-/// BUSY while it moves, the painter then schedules another frame. With Windows' animation effects off it is there at once.
+/// BUSY while it moves, the painter then schedules another frame. With animations off it is there at once.
 pub(crate) unsafe fn hv_progress(key: i32, on: bool) -> f32 {
     let target = if on { 1.0 } else { 0.0 };
     if !winrust_common::motion::enabled() {
@@ -15,8 +33,8 @@ pub(crate) unsafe fn hv_progress(key: i32, on: bool) -> f32 {
         let e = m.entry(key).or_insert((0.0, now));
         let dt = now.saturating_sub(e.1).min(50) as f32; // a long pause must not make the first frame jump
         e.1 = now;
-        let (up, down) = if mac() { (85.0, 150.0) } else { (130.0, 180.0) };
-        e.0 = if e.0 < target { (e.0 + dt / up).min(target) } else { (e.0 - dt / down).max(target) };
+        let step = dt / HOVER_MS;
+        e.0 = if e.0 < target { (e.0 + step).min(target) } else { (e.0 - step).max(target) };
         e.0
     });
     if v != target {
@@ -27,6 +45,13 @@ pub(crate) unsafe fn hv_progress(key: i32, on: bool) -> f32 {
 
 /// Eased 0..1 hover value (used for the background wash and every other highlight).
 pub(crate) unsafe fn hv(key: i32, on: bool) -> f32 { ease(hv_progress(key, on)) }
+
+/// Monotonic ease-out without overshoot: fast initial response, soft settle, never passes the target.
+pub(crate) fn hover_ease(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    let left = 1.0 - t;
+    1.0 - left * left * left
+}
 
 /// Caps a growth factor so a rect grown from `edge` stays inside a `win_w` x `win_h` window.
 pub(crate) fn cap_scale(r: RECT, s: f32, edge: GrowEdge, win_w: i32, win_h: i32) -> f32 {
@@ -43,7 +68,7 @@ pub(crate) fn cap_scale(r: RECT, s: f32, edge: GrowEdge, win_w: i32, win_h: i32)
 /// Paints a compact app button's icon: lifts on hover, squeezes on click, grows from the bar's edge away from the
 /// screen border (neighbour magnification comes from `dock_scale`), never past its own slot or the bar window.
 /// `win_w` x `win_h` is the bar's client area the icon must stay inside.
-pub(crate) unsafe fn paint_compact_app(dc: HDC, ic: HICON, x: i32, bw: i32, mid: i32, top: i32, bot: i32, iscale: f32, th: f32, tp: f32, att: bool, wins: &[HWND], win_w: i32, win_h: i32) {
+pub(crate) unsafe fn paint_compact_app(dc: HDC, ic: HICON, x: i32, bw: i32, mid: i32, top: i32, bot: i32, iscale: f32, tp: f32, att: bool, wins: &[HWND], win_w: i32, win_h: i32) {
     let want = crate::paint::bar_compact_icon();
     let b = want.min(bw - sc(6)).min(bot - top - sc(4)) as f32;
     let edge = bar_edge();
@@ -52,10 +77,9 @@ pub(crate) unsafe fn paint_compact_app(dc: HDC, ic: HICON, x: i32, bw: i32, mid:
     // room to grow: the button's width, and the window edge the icon grows toward (48 px bars are only 48 px tall)
     let room = ((bw - sc(2)) as f32 / b.max(1.0)).max(1.0);
     let grow = cap_scale(base_r, iscale.min(room), edge, win_w, win_h);
-    let isz = (b * grow * (1.0 - 0.10 * tp)) as i32;
+    let isz = (b * grow * (1.0 - 0.10 * tp)).round() as i32;
     let rr = grow_rect_from_edge(base_r, grow, edge);
-    let lift = (sc(1) as f32 * th).round() as i32 * if edge == GrowEdge::Top { 1 } else { -1 };
-    crate::paint::task_icon(dc, ic, rr.left, rr.top + lift, isz, att, wins);
+    crate::paint::task_icon(dc, ic, rr.left, rr.top, isz, att, wins);
 }
 
 /// Which screen edge the bar sits on: a growing icon keeps the edge facing the bar fixed and moves toward the screen.
@@ -78,63 +102,42 @@ pub(crate) fn bar_edge() -> GrowEdge {
     }
 }
 
-/// Hover progress (0..1) shaped by the chosen curve: 0 dynamic (ease-out with a springy overshoot), 1 smooth (strong
-/// ease-in-out), 2 linear, 3 bouncy (decaying wobble). Values may exceed 1 for the overshooting curves.
-pub(crate) fn hover_curve(t: f32, curve: u32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    match curve {
-        0 => {
-            // dynamic: ease-out-back, overshoots near the end and settles at 1
-            let (c1, c3) = (1.70158f32, 2.70158f32);
-            let x = t - 1.0;
-            1.0 + c3 * x * x * x + c1 * x * x
-        }
-        1 => t * t * t * (t * (t * 6.0 - 15.0) + 10.0), // smooth: quintic ease-in-out
-        3 => {
-            // bouncy: ease-out with a decaying wobble
-            let e = 1.0 - (1.0 - t) * (1.0 - t);
-            e + 0.13 * (t * std::f32::consts::PI * 4.0).sin() * (1.0 - t)
-        }
-        _ => t, // linear
-    }
-}
-
-/// Peak scale over 1.0 from `Opt::HoverSize` (0 and unknown values mean 130 %).
+/// Peak scale over 1.0 from `Opt::HoverSize`.
 unsafe fn hover_peak() -> f32 {
-    (match opt(Opt::HoverSize) { 0 => 130, v => v.clamp(100, 200) }) as f32 / 100.0
+    hover_pct(opt(Opt::HoverSize)) as f32 / 100.0
 }
 
-/// The macOS-like icon scale for a hovered bar icon: 1.0 when off or not hovered, up to `HoverSize`% (default 130%)
-/// under the pointer. `disabled_bit` is this icon's bit in `Opt::HoverIcons` (set = this icon stays put). Returns the
-/// scale and the eased hover amount for the button's background wash.
-pub(crate) unsafe fn icon_scale(key: i32, on: bool, disabled_bit: u32) -> (f32, f32) {
+/// The icon scale for a hovered center button: 1.0 when off or not hovered, up to `HoverSize`% under the pointer.
+/// Returns the scale and the eased hover amount for the button's background wash.
+pub(crate) unsafe fn icon_scale(key: i32, on: bool) -> (f32, f32) {
     let h = hv_progress(key, on);
     let wash = ease(h);
-    if opt(Opt::IconHover) == 0 || opt(Opt::HoverIcons) & disabled_bit != 0 || h <= 0.0 {
+    if opt(Opt::IconHover) == 0 || h <= 0.0 {
         return (1.0, wash);
     }
     let pct = hover_peak();
-    let e = hover_curve(h, opt(Opt::HoverCurve));
+    let e = hover_ease(h);
     (1.0 + (pct - 1.0) * e, wash)
 }
 
-/// macOS dock magnification for compact app button `i` (1..`n`): besides its own hover, the closest neighbours grow
-/// too, with a falloff by distance. Returns the scale and the button's own wash. `hot` is the bar's hot key (-1: none).
-pub(crate) unsafe fn dock_scale(i: i32, hot: i32, n: i32, disabled_bit: u32) -> (f32, f32) {
+/// Magnification for compact app button `i` (1..`n`): the hovered icon plus its closest neighbours, summed so moving
+/// between two icons never dips (a `max` of a fading neighbour and a rising own hover did). `hot` is the bar's hot key.
+pub(crate) unsafe fn dock_scale(i: i32, hot: i32, n: i32) -> (f32, f32) {
     let own = hv_progress(i, hot == i);
     let wash = ease(own);
-    if opt(Opt::IconHover) == 0 || opt(Opt::HoverIcons) & disabled_bit != 0 {
+    if opt(Opt::IconHover) == 0 {
         return (1.0, wash);
     }
     let mut field = own;
-    for (d, w) in [(1, 0.58f32), (2, 0.24f32)] {
-        if i - d >= 1 { field = field.max(hv_progress(i - d, hot == i - d) * w); }
-        if i + d < n { field = field.max(hv_progress(i + d, hot == i + d) * w); }
+    for (d, w) in NEIGHBOUR_WEIGHTS {
+        if i - d >= 1 { field += hv_progress(i - d, hot == i - d) * w; }
+        if i + d < n { field += hv_progress(i + d, hot == i + d) * w; }
     }
+    let field = field.clamp(0.0, 1.0);
     if field <= 0.0 {
         return (1.0, wash);
     }
-    let e = hover_curve(field.clamp(0.0, 1.0), opt(Opt::HoverCurve));
+    let e = hover_ease(field);
     (1.0 + (hover_peak() - 1.0) * e, wash)
 }
 
@@ -154,41 +157,49 @@ pub(crate) fn grow_rect_from_edge(r: RECT, s: f32, edge: GrowEdge) -> RECT {
     }
 }
 
-/// Moves a glyph's centre away from the bar's edge by the extra size `s` gives it, so centred glyphs also drift up /
-/// down / sideways instead of only growing in place.
-pub(crate) fn nudge_rect(r: RECT, s: f32, edge: GrowEdge) -> RECT {
-    if (s - 1.0).abs() < 0.001 {
-        return r;
-    }
-    let (dx, dy) = nudge_xy(r.right - r.left, r.bottom - r.top, s, edge);
-    RECT { left: r.left + dx, top: r.top + dy, right: r.right + dx, bottom: r.bottom + dy }
-}
-
-/// The (dx, dy) shift for a centred glyph of `w` x `h` growing by `s` away from `edge`.
-pub(crate) fn nudge_xy(w: i32, h: i32, s: f32, edge: GrowEdge) -> (i32, i32) {
-    let k = (s - 1.0).max(0.0) * 0.5;
-    match edge {
-        GrowEdge::Bottom => (0, -(h as f32 * k).round() as i32),
-        GrowEdge::Top => (0, (h as f32 * k).round() as i32),
-        GrowEdge::Left => ((w as f32 * k).round() as i32, 0),
-        GrowEdge::Right => (-(w as f32 * k).round() as i32, 0),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn hover_curves_start_at_zero_and_end_at_one() {
-        for curve in 0..=3u32 {
-            assert!(hover_curve(0.0, curve).abs() < 1e-4, "curve {curve} start");
-            assert!((hover_curve(1.0, curve) - 1.0).abs() < 1e-4, "curve {curve} end");
+    fn hover_ease_stays_within_range_and_never_overshoots() {
+        let mut prev = 0.0;
+        for step in 0..=100 {
+            let t = step as f32 / 100.0;
+            let v = hover_ease(t);
+            assert!((0.0..=1.0).contains(&v), "t={t}, v={v}");
+            assert!(v >= prev, "t={t} went backwards: {prev} -> {v}");
+            prev = v;
         }
-        assert!((hover_curve(0.37, 2) - 0.37).abs() < 1e-5);
-        assert!(hover_curve(0.25, 0) > 0.25); // ease-out-back starts faster than linear
-        assert!(hover_curve(0.25, 1) < 0.25); // smooth eases in
-        assert!(hover_curve(-1.0, 3).is_finite() && hover_curve(2.0, 3).is_finite());
+        assert!(hover_ease(0.0).abs() < 1e-6);
+        assert!((hover_ease(1.0) - 1.0).abs() < 1e-6);
+        assert!((hover_ease(0.25) - 0.578125).abs() < 1e-5);
+    }
+
+    #[test]
+    fn hover_size_maps_to_three_honest_steps() {
+        assert_eq!(hover_pct(0), 120);
+        assert_eq!(hover_pct(110), 110);
+        assert_eq!(hover_pct(120), 120);
+        assert_eq!(hover_pct(130), 130);
+        assert_eq!(hover_pct(100), 110);
+        assert_eq!(hover_pct(175), 130);
+        assert_eq!(hover_pct(200), 130);
+    }
+
+    #[test]
+    fn crossing_between_two_app_icons_never_dips() {
+        // Moving from icon A to neighbour B: B's own progress rises while A's neighbour weight fades out.
+        let w = NEIGHBOUR_WEIGHTS[0].1;
+        let mut prev = 0.0;
+        for step in 0..=100 {
+            let t = step as f32 / 100.0;
+            let field = (t + (1.0 - t) * w).clamp(0.0, 1.0);
+            let scale = hover_ease(field);
+            assert!(scale >= prev, "step {step}: {prev} -> {scale}");
+            prev = scale;
+        }
+        assert!((prev - 1.0).abs() < 1e-5);
     }
 
     #[test]
@@ -202,8 +213,6 @@ mod tests {
         assert_eq!((right.left, right.top, right.right, right.bottom), (10, 5, 40, 35));
         let left = grow_rect_from_edge(r, 1.5, GrowEdge::Right);
         assert_eq!((left.left, left.top, left.right, left.bottom), (0, 5, 30, 35));
-        assert_eq!(nudge_xy(20, 20, 1.5, GrowEdge::Bottom), (0, -5));
-        assert_eq!(nudge_xy(20, 20, 1.5, GrowEdge::Left), (5, 0));
     }
 
     #[test]

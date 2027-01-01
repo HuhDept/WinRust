@@ -130,8 +130,8 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
             let act = b.wins.contains(&fg);
             let att = !act && flash_phase() && flashing_in(&b.wins); // flashing: blinks until it is activated (#129)
             let hot_here = hot == i as i32;
-            // macOS dock: Start has bit 0 and grows on its own hover; an app button also grows when a neighbour is hovered
-            let (iscale, th) = if lifted { (1.0, 1.0) } else if i == 0 { icon_scale(0, hot_here, 1) } else { dock_scale(i as i32, hot, n as i32, 0) };
+            // icon hover growth on the center buttons: Start grows alone, apps grow with their neighbours
+            let (iscale, th) = if lifted { (1.0, 1.0) } else if i == 0 { icon_scale(0, hot_here) } else { dock_scale(i as i32, hot, n as i32) };
             let (ta, tp) = (hv(2000 + i as i32, act), press_t(i as i32));
             if th > 0.01 || ta > 0.01 || tp > 0.0 {
                 let base = if labeled { mix(pal().bg, pal().text, 0.05) } else { pal().bg };
@@ -170,7 +170,7 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
                 let col = if act || att { pal().accent } else if min { mix(pal().dim, pal().bg, 0.45) } else { pal().dim };
                 app_mark(dc, RECT { left: x + (bw - pw) / 2, top: py, right: x + (bw + pw) / 2, bottom: py + sc(3) }, bw, &b.wins, col, act || att, false);
             } else {
-                paint_compact_app(dc, ic, x, bw, mid, top, bot, iscale, th, tp, att, &b.wins, cr.right, h);
+                paint_compact_app(dc, ic, x, bw, mid, top, bot, iscale, tp, att, &b.wins, cr.right, h);
                 if !b.wins.is_empty() {
                     let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
                     let pw = sc(6) + (sc(12) as f32 * ta) as i32; // the running-app pill stretches when its window is active
@@ -207,9 +207,7 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
         let turn = hv(TF_KEY, open_tf); // the chevron turns over as the flyout opens, and back
         let cc = cell(l.apps.0, sc(24));
         let chev_s = tray_grid::glyph_px_for_dpi(display_scale(), (tray_grid::metrics().glyph_box().1 / 2).max(5));
-        let (cs, _) = icon_scale(TAPP, hot == TAPP, 16); // "Hidden icons" bit
-        let (cdx, cdy) = nudge_xy(chev_s * 2, chev_s * 2, cs, bar_edge());
-        chevron(dc, (cc.left + cc.right) / 2 + cdx, mid + cdy, (chev_s as f32 * cs).round() as i32, if at_top() { 180.0 } else { 0.0 } + 180.0 * turn, mix(icon_ink(), pal().accent, turn));
+        chevron(dc, (cc.left + cc.right) / 2, mid, chev_s, if at_top() { 180.0 } else { 0.0 } + 180.0 * turn, mix(icon_ink(), pal().accent, turn));
     }
     SelectObject(dc, f_txt);
     let bar = bar_idx();
