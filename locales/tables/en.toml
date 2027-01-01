@@ -170,3 +170,6 @@
 "tables.screenshot_app" = "Screenshot"
 "tables.screenshot_standalone_desc" = "Standalone screenshot and screen-recording clipper without topbar: a 'WinRust Screenshot' Start menu shortcut. The Windows taskbar is not touched."
 "tables.screenshot_standalone_warn" = "Nothing in the system changes: a file in Program Files and a 'WinRust Screenshot' Start menu shortcut."
+"tables.mod_store" = "Mod store"
+"tables.mod_store_desc" = "A standalone app to browse, install and update WinRust mods. Mods are run by the File search component (rust-search)."
+"tables.mod_store_warn" = "Nothing in the system is changed: a file in Program Files and a 'WinRust Mod Store' Start menu shortcut. Mods live in the WinRust APPDATA mods folder."

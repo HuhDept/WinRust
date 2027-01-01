@@ -284,3 +284,4 @@
 "common_lib.ctx_calc_size" = "Hitung ukuran folder"
 "common_lib.ctx_checksum" = "Checksum SHA-256"
 "common_lib.ctx_properties" = "Properti"
+"common_lib.mod_store" = "Toko mod"

@@ -170,3 +170,6 @@
 "tables.screenshot_app" = "스크린샷"
 "tables.screenshot_standalone_desc" = "topbar 없이 사용하는 독립 스크린샷 및 화면 녹화 도구: 시작 메뉴에 'WinRust Screenshot' 바로 가기를 만듭니다. Windows 작업 표시줄은 건드리지 않습니다."
 "tables.screenshot_standalone_warn" = "시스템 설정은 변경되지 않습니다: Program Files에 파일 하나와 시작 메뉴에 'WinRust Screenshot' 바로 가기만 만듭니다."
+"tables.mod_store" = "?? ???"
+"tables.mod_store_desc" = "A standalone app to browse, install and update WinRust mods. Mods are run by the File search component (rust-search)."
+"tables.mod_store_warn" = "Nothing in the system is changed: a file in Program Files and a 'WinRust Mod Store' Start menu shortcut. Mods live in the WinRust APPDATA mods folder."

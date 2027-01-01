@@ -11,6 +11,7 @@ const COMPONENT_EXES: &[(&str, &[&str])] = &[
     ("rtaskmgr-win32", &[r"rtaskmgr\rtaskmgr-win32.exe"]),
     ("rust-settings", &[r"rust-settings\rust-settings.exe", r"rust-settings\rs-wallpaper.exe"]),
     ("rust-shortcuts", &[r"rust-shortcuts\rust-shortcuts.exe"]),
+    ("mod-store", &[r"mod-store\mod-store.exe"]),
     ("photoview", &[r"photoview\photoview.exe"]),
     ("wiztree", &[r"winrust-disk\wiztree.exe"]),
     ("wintools", &[r"wintools\wintools.exe"]),

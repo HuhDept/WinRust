@@ -242,7 +242,8 @@
         let fences = load_text(&s);
         assert_eq!(fences.len(), 1);
         assert_eq!(fences[0].w, min_fence_width(5));
-        assert_eq!(fences[0].h, sc(80));
+        assert_eq!(fences[0].h, min_fence_height());
+        assert!(min_fence_height() >= title_h() + sc(PAD) * 2 + sc(ROW) * 3);
     }
 
     #[test]
@@ -1020,4 +1021,15 @@
         let (inside, halo) = render((15, 15, 15), 0x0000_0000); // dark text on a dark wallpaper
         assert!(inside.0 < 40 && inside.1 < 40, "the dark glyph itself paints, got {inside:?}");
         assert!(halo.0 > 170 && halo.1 > 170 && halo.2 > 170, "its white halo reads on the dark wallpaper, got {halo:?}");
+    }
+
+    #[test]
+    fn shell_window_class_filter_skips_desktop_and_taskbar_only() {
+        let to_u16 = |s: &str| -> Vec<u16> { s.encode_utf16().collect() };
+        for shell_cls in ["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"] {
+            assert!(is_shell_window_class(&to_u16(shell_cls)), "{shell_cls} should be skipped");
+        }
+        for app_cls in ["Notepad", "CabinetWClass", "Chrome_WidgetWin_1", ""] {
+            assert!(!is_shell_window_class(&to_u16(app_cls)), "{app_cls} should not be skipped");
+        }
     }

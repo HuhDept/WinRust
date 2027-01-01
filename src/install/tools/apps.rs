@@ -44,6 +44,14 @@ pub(crate) fn ks_uninstall() -> Result<(), String> {
     tool_remove("rust-shortcuts")
 }
 
+pub(crate) fn ms_install() -> Result<(), String> {
+    tool_install("mod-store.exe", &ms_dir(), Some("WinRust Mod Store"))
+}
+
+pub(crate) fn ms_uninstall() -> Result<(), String> {
+    tool_remove("mod-store")
+}
+
 /// rust-explorer as a plain file manager next to the Windows taskbar (#196): nothing replaced, no topbar needed.
 /// The copy has its own name: installing or removing it must not end the rust-explorer that is the shell.
 pub(crate) fn files_dir() -> PathBuf {

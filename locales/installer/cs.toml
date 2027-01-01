@@ -379,4 +379,6 @@
 "installer.demo_complete_nothing_changed_on_disk" = "Demo dokončeno ({version}) - na disku se nic nezměnilo"
 "installer.update_complete" = "Aktualizace dokončena"
 "installer.already_replaced_by_another_program_left" = "již nahrazeno jiným programem, ponecháno beze změny"
+"installer.browse_install_and_update_winrust_mods" = "Proch?zejte, instalujte a aktualizujte mody WinRust v samostatn?m okn?."
+"installer.only_a_program_files_binary_and_start_menu_shortcut" = "Pouze bin?rka v Program Files a z?stupce 'WinRust Mod Store' v nab?dce Start."
 "installer.folder_only_warning" = "Složky a disky se budou otevírat v rust-explorer místo v Průzkumníku (přes registr). Hlavní panel a plocha Windows zůstanou nedotčené. Odinstalování pluginu obnoví přidružení."

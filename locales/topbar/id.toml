@@ -125,7 +125,7 @@
 "topbar.filter_keys" = "Tombol filter"
 "topbar.no_internet_connection_to_share_opening" = "Tidak ada koneksi internet untuk dibagikan, membuka Pengaturan"
 "topbar.no_vpn_set_up_opening_settings" = "Tidak ada VPN yang diatur, membuka Pengaturan"
-"topbar.the_mod_store_comes_with_rust_search_ins" = "Toko mod disertakan dengan rust-search: pasang dari WinRust"
+"topbar.the_mod_store_comes_with_rust_search_ins" = "WinRust Mod Store belum terpasang. Pasang dari penginstal WinRust."
 "topbar.disconnected" = "Terputus"
 "topbar.could_not_open_the_login_page" = "Tidak dapat membuka halaman masuk"
 "topbar.run_as_different_user" = "Jalankan sebagai pengguna lain"
