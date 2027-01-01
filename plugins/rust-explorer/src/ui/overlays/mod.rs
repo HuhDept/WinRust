@@ -136,14 +136,46 @@ pub(crate) unsafe fn clip_rect(dc: HDC, cr: RECT) -> RECT {
     }
 }
 
+/// Centers the active image-list icon square inside `LVIR_ICON` `r`.
+/// ComCtl32 centers the `(iw, ih)` bitmap inside a wider or taller `LVIR_ICON`, and grouped views pad `ghiml` with
+/// transparent rows above the actual `iw x iw` picture, so the square sits at the bottom of that centered bitmap.
+pub(crate) fn icon_square(r: RECT, icon_size: Option<(i32, i32)>) -> Option<RECT> {
+    let (w, h) = (r.right.saturating_sub(r.left), r.bottom.saturating_sub(r.top));
+    if w <= 0 || h <= 0 { return None; }
+    let (left, top, px) = match icon_size {
+        Some((iw, ih)) if iw > 0 && ih > 0 => {
+            let (iw_eff, ih_eff) = (iw.min(w), ih.min(h));
+            let px = iw_eff.min(ih_eff);
+            let left = r.left + (w - px) / 2;
+            let top = r.top + (h - ih_eff) / 2 + (ih_eff - px);
+            (left, top, px)
+        }
+        _ => {
+            let px = w.min(h);
+            let left = r.left + (w - px) / 2;
+            let top = if h > w + 2 { r.bottom - px } else { r.top + (h - px) / 2 };
+            (left, top, px)
+        }
+    };
+    (px > 0).then(|| rc(left, top, left + px, top + px))
+}
+
+unsafe fn list_icon_size(list: HWND) -> Option<(i32, i32)> {
+    let view = SendMessageW(list, LVM_GETVIEW, 0, 0) as u32;
+    let kind = if view == LV_VIEW_SMALLICON || view == LV_VIEW_LIST { LVSIL_SMALL } else { LVSIL_NORMAL };
+    let himl = SendMessageW(list, LVM_GETIMAGELIST, kind as usize, 0);
+    if himl == 0 { return None; }
+    let (mut iw, mut ih) = (0, 0);
+    (ImageList_GetIconSize(himl as _, &mut iw, &mut ih) != 0 && iw > 0 && ih > 0).then_some((iw, ih))
+}
+
 /// The square of item `i`'s picture in the icon views, while a part of it shows inside `cr`.
 /// The grouped view puts transparent rows above it.
 pub(super) unsafe fn picture(list: HWND, i: usize, cr: RECT) -> Option<RECT> {
     let mut r = RECT { left: LVIR_ICON as i32, ..std::mem::zeroed() };
     if SendMessageW(list, LVM_GETITEMRECT, i, &mut r as *mut _ as isize) == 0 { return None; }
-    if r.bottom <= cr.top || r.right <= cr.left || r.top >= cr.bottom || r.left >= cr.right { return None; }
-    if r.bottom - r.top > r.right - r.left + 2 { r.top = r.bottom - (r.right - r.left); }
-    Some(r)
+    if !rects_intersect(r, cr) { return None; }
+    icon_square(r, list_icon_size(list)).filter(|&sq| rects_intersect(sq, cr))
 }
 
 /// Where a details row's icon starts, from the row's left edge: after its check box, if there are any.
@@ -377,5 +409,43 @@ mod tests {
         assert!(needs_arrow_fallback(true, false), "shortcut without a successful shell composite keeps its arrow");
         assert!(!needs_arrow_fallback(true, true), "composited shell badge already includes the arrow");
         assert!(!needs_arrow_fallback(false, false), "regular files never receive a shortcut arrow");
+    }
+
+    #[test]
+    fn icon_square_centers_square_icon_inside_wide_and_tall_lvir_icon() {
+        let eq = |a: Option<RECT>, b: Option<RECT>| match (a, b) {
+            (Some(x), Some(y)) => (x.left, x.top, x.right, x.bottom) == (y.left, y.top, y.right, y.bottom),
+            (None, None) => true,
+            _ => false,
+        };
+        assert!(eq(icon_square(rc(100, 20, 184, 72), Some((48, 48))), Some(rc(118, 22, 166, 70))));
+        assert!(eq(icon_square(rc(10, 50, 26, 66), Some((16, 16))), Some(rc(10, 50, 26, 66))));
+        assert!(eq(icon_square(rc(10, 50, 30, 70), Some((16, 16))), Some(rc(12, 52, 28, 68))));
+    }
+
+    #[test]
+    fn icon_square_places_grouped_padded_icon_at_bottom_of_centered_bitmap() {
+        let eq = |a: Option<RECT>, b: Option<RECT>| match (a, b) {
+            (Some(x), Some(y)) => (x.left, x.top, x.right, x.bottom) == (y.left, y.top, y.right, y.bottom),
+            (None, None) => true,
+            _ => false,
+        };
+        assert!(eq(icon_square(rc(100, 20, 184, 92), Some((48, 68))), Some(rc(118, 42, 166, 90))));
+        assert!(eq(icon_square(rc(100, 20, 148, 88), Some((48, 68))), Some(rc(100, 40, 148, 88))));
+    }
+
+    #[test]
+    fn icon_square_handles_fallback_clamping_and_empty_rects() {
+        let eq = |a: Option<RECT>, b: Option<RECT>| match (a, b) {
+            (Some(x), Some(y)) => (x.left, x.top, x.right, x.bottom) == (y.left, y.top, y.right, y.bottom),
+            (None, None) => true,
+            _ => false,
+        };
+        assert!(eq(icon_square(rc(100, 20, 184, 68), None), Some(rc(118, 20, 166, 68))));
+        assert!(eq(icon_square(rc(100, 20, 148, 88), None), Some(rc(100, 40, 148, 88))));
+        assert!(eq(icon_square(rc(10, 20, 58, 68), Some((96, 96))), Some(rc(10, 20, 58, 68))));
+        assert!(eq(icon_square(rc(100, 20, 184, 68), Some((0, 48))), Some(rc(118, 20, 166, 68))));
+        assert!(eq(icon_square(rc(10, 10, 10, 50), Some((48, 48))), None));
+        assert!(eq(icon_square(rc(20, 10, 10, 50), None), None));
     }
 }
