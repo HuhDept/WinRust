@@ -122,14 +122,13 @@ impl<V> ShadowLruCache<V> {
         }
 
         // Evict LRU si está lleno.
-        if self.index.len() >= self.cap {
-            if let Some(tail_pos) = self.tail {
+        if self.index.len() >= self.cap
+            && let Some(tail_pos) = self.tail {
                 let tail_key = self.nodes[tail_pos].as_ref().unwrap().key;
                 self.index.remove(&tail_key);
                 self.detach(tail_pos);
                 self.nodes[tail_pos] = None;
             }
-        }
 
         let pos = match self.nodes.iter().position(|n| n.is_none()) {
             Some(free) => {
@@ -152,11 +151,10 @@ impl<V> ShadowLruCache<V> {
                 idx
             }
         };
-        if let Some(head_pos) = self.head {
-            if let Some(node) = self.nodes[head_pos].as_mut() {
+        if let Some(head_pos) = self.head
+            && let Some(node) = self.nodes[head_pos].as_mut() {
                 node.prev = Some(pos);
             }
-        }
         self.head = Some(pos);
         if self.tail.is_none() {
             self.tail = Some(pos);
@@ -179,11 +177,10 @@ impl<V> ShadowLruCache<V> {
         let node = self.nodes[pos].as_mut().unwrap();
         node.prev = None;
         node.next = self.head;
-        if let Some(head_pos) = self.head {
-            if let Some(head_node) = self.nodes[head_pos].as_mut() {
+        if let Some(head_pos) = self.head
+            && let Some(head_node) = self.nodes[head_pos].as_mut() {
                 head_node.prev = Some(pos);
             }
-        }
         self.head = Some(pos);
         if self.tail.is_none() {
             self.tail = Some(pos);
