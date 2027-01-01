@@ -288,7 +288,7 @@ fn more_rows() -> Vec<Row> {
         head(tr!("rust_settings.bar_menu_hotkeys")),
         Row::Hint(Box::new(Row::Item(tr!("rust_settings.edit_right_click_bar_menu").into(), String::new(), Cmd::BarAction(1))),
             tr!("rust_settings.reorder_hide_items_and_add_dividers").into()),
-        Row::Item(tr!("rust_settings.reset_bar_menu_to_windows_10_order").into(), String::new(), Cmd::BarAction(0)),
+        Row::Item(tr!("rust_settings.reset_bar_menu_to_default").into(), String::new(), Cmd::BarAction(0)),
         Row::Item(tr!("rust_settings.taskbar_screenshot_hotkeys").into(), String::new(), Cmd::OpenShortcuts(Some("topbar"))),
         head(tr!("rust_settings.reset")),
         Row::Hint(Box::new(Row::Item(tr!("rust_settings.reset_all_topbar_settings").into(), String::new(), Cmd::BarAction(6))),

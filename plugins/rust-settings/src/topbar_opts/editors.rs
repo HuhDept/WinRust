@@ -168,7 +168,7 @@ pub(crate) fn run_action(hwnd: HWND, id: u8) -> Option<String> {
     match id {
         0 => {
             if let Some(d) = appdata_dir() { let _ = std::fs::remove_file(d.join("topbar-barmenu.txt")); }
-            Some(tr!("rust_settings.bar_menu_reset_to_windows_10_order").into())
+            Some(tr!("rust_settings.bar_menu_reset_to_default").into())
         }
         2 => { open_notepad("topbar-shot.txt", SHOT_TEMPLATE); None }
         3 => { open_notepad("topbar-hide-tray-icons.txt", HIDE_TRAY_TEMPLATE); None }
