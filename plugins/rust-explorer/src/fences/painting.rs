@@ -4,13 +4,24 @@ use super::*;
 /// it), text and icons opaque with a shadow, through the compositor.
 pub(crate) unsafe fn paint(h: HWND, i: usize) {
     unsafe {
+    let mut bounds: RECT = std::mem::zeroed();
+    if GetWindowRect(h, &mut bounds) != 0 { paint_at(h, i, bounds); }
+    }
+}
+
+thread_local! {
+    pub(crate) static PRESENTING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+// Borderless layered popups have the same client and window dimensions.
+pub(crate) unsafe fn paint_at(h: HWND, i: usize, bounds: RECT) {
+    unsafe {
     let c = colors();
     let drag = SHEET_DRAG.lock().ok().and_then(|d| *d).filter(|d| d.dragging);
     let marquee = MARQUEE.lock().ok().and_then(|m| *m).filter(|m| m.fence == i);
-    let Ok(mut f) = FENCES.lock() else { return };
-    let Some(f) = f.get_mut(i) else { return };
-    let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
-    GetClientRect(h, &mut rc);
+    let Ok(mut fences) = FENCES.lock() else { return };
+    let Some(f) = fences.get_mut(i) else { return };
+    let rc = RECT { left: 0, top: 0, right: bounds.right - bounds.left, bottom: bounds.bottom - bounds.top };
     let (wd, ht) = ((rc.right - rc.left).max(1), (rc.bottom - rc.top).max(1));
     let setting = fence_opacity_setting();
     let body_a = fence_body_alpha(effective_fence_opacity_for(setting, style::bar_opacity()));
@@ -39,14 +50,13 @@ pub(crate) unsafe fn paint(h: HWND, i: usize) {
         tab.left = tab.right + sc(TAB_GAP);
     }
     // while a sheet is dragged over a fence, an accent caret marks the gap where it will be inserted
-    if let Some(SheetDrop::Fence { fence, slot }) = drag.and_then(|d| d.target) {
-        if fence == i {
+    if let Some(SheetDrop::Fence { fence, slot }) = drag.and_then(|d| d.target)
+        && fence == i {
             let mw = sc(2).max(2);
             let x = tab_marker_x(slot);
             let marker = RECT { left: x - mw / 2, top: sc(4), right: x - mw / 2 + mw, bottom: title_h - sc(4) };
             surf.fill_round(marker, desk_icons::argb(255, c.accent), mw);
         }
-    }
     let line = RECT { left: 0, top: title_h - sc(1), right: wd, bottom: title_h };
     surf.fill_round(line, a_of(c.line), 0);
 
@@ -186,8 +196,8 @@ pub(crate) unsafe fn paint(h: HWND, i: usize) {
             // through GdipCreateBitmapFromHICON) dropped most of a shell-provided RGBA icon's pixels; Notepad--'s
             // blue document icon became only its thin outline. This is the same cached bitmap the desktop paints.
             let gp = desk_icons::ensure_cached(idx, ipx);
-            if !gp.is_null() {
-                if let Some(sc_) = Scratch::new(ipx, ipx) {
+            if !gp.is_null()
+                && let Some(sc_) = Scratch::new(ipx, ipx) {
                     draw_cached_icon_gp(sc_.dc, gp, ipx);
                     let px = sc_.pixels();
                     drop(sc_);
@@ -200,7 +210,6 @@ pub(crate) unsafe fn paint(h: HWND, i: usize) {
                     }
                     surf.over(&px, ipx, ipx, ix, iy);
                 }
-            }
         }
         let label = crate::shown_name(name, true, is_dir[k]);
         if big {
@@ -254,6 +263,8 @@ pub(crate) unsafe fn paint(h: HWND, i: usize) {
             surf.fill_round(RECT { left: r.right - edge, ..r }, stroke, 0);
         }
     }
+    // UpdateLayeredWindow can synchronously deliver WM_SIZE, which also locks FENCES.
+    drop(fences);
     surf.premultiply();
     // the surface goes up through a DIB section the window shows as a whole
     let mut bmi: BITMAPINFO = std::mem::zeroed();
@@ -272,11 +283,12 @@ pub(crate) unsafe fn paint(h: HWND, i: usize) {
     let old_bmp = SelectObject(mdc, bmp);
     let size = SIZE { cx: wd, cy: ht };
     let pt_src = POINT { x: 0, y: 0 };
-    GetWindowRect(h, &mut rc);
-    let mut pt_dst = POINT { x: rc.left, y: rc.top };
+    let mut pt_dst = POINT { x: bounds.left, y: bounds.top };
+    let previous = PRESENTING.replace(true);
     let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
     #[allow(clippy::unnecessary_mut_passed)] // windows-sys declares *mut POINT / *mut SIZE here
     UpdateLayeredWindow(h, ptr::null_mut(), &mut pt_dst, &size, mdc, &pt_src, 0, &blend, ULW_ALPHA);
+    PRESENTING.set(previous);
     SelectObject(mdc, old_bmp);
     DeleteDC(mdc);
     DeleteObject(bmp);

@@ -49,12 +49,11 @@ pub(crate) fn seed() {
 pub(crate) fn rescan_if_changed() {
     let Some(new) = signature(&pin_dir()) else { return };
     let old = LAST.with(|last| last.borrow_mut().replace(new.clone()));
-    if let Some(old) = old {
-        if changed(&old, &new) {
+    if let Some(old) = old
+        && changed(&old, &new) {
             unsafe { load_pins(); }
             crate::buttons::refresh_buttons();
         }
-    }
 }
 
 #[cfg(test)]

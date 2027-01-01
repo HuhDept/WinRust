@@ -170,11 +170,10 @@ pub fn assign_pool_members(pools: &[DiscoveredPool], members: &[DiscoveredMember
                     tied = true;
                 }
             }
-            if best_score > 0 && !tied {
-                if let Some(idx) = winner {
+            if best_score > 0 && !tied
+                && let Some(idx) = winner {
                     assigned[idx].push(m.disk_number);
                 }
-            }
         }
     }
     for list in &mut assigned {

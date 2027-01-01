@@ -116,11 +116,10 @@ fn system_sounds_label() -> &'static str {
 
 fn cached_exe_name(exe: &str) -> String {
     let key = exe.to_lowercase();
-    if let Ok(guard) = EXE_NAME_CACHE.lock() {
-        if let Some(name) = guard.as_ref().and_then(|m| m.get(&key)) {
+    if let Ok(guard) = EXE_NAME_CACHE.lock()
+        && let Some(name) = guard.as_ref().and_then(|m| m.get(&key)) {
             return name.clone();
         }
-    }
     let resolved = unsafe { crate::apps::version_strings(exe) }
         .into_iter()
         .next()

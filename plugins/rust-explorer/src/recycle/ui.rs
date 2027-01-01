@@ -106,9 +106,11 @@ pub(super) unsafe fn reload(h: HWND) {
 /// progress and plays the sound itself, like the native verb does.
 pub fn empty_from_menu(h: HWND) {
     let hw = h as usize;
+    let desktop = crate::desk();
     std::thread::spawn(move || unsafe {
         let _com = crate::actions::ComGuard::init_sta();
         SHEmptyRecycleBinW(hw as HWND, ptr::null(), 0);
+        if desktop { crate::desktop::wake_bin_worker(hw as HWND, true); }
     });
 }
 

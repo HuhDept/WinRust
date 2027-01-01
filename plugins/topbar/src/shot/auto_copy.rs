@@ -58,9 +58,44 @@ thread_local! {
     static ACTIVE: RefCell<HashMap<u64, ActiveAuto>> = RefCell::new(HashMap::new());
 }
 
-/// Returns true only when auto-copy is enabled for a photo capture (never video recording).
-pub(crate) fn should_auto_copy(opt_on: bool, video: bool) -> bool {
-    opt_on && !video
+/// Immediate completion action when a photo capture finishes without waiting for a toolbar click.
+#[cfg_attr(not(test), allow(dead_code))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AutoAction {
+    Copy,
+    Upload(shotup::Expiry),
+}
+
+/// Resolves the immediate photo auto-complete action; video captures never auto-complete,
+/// and a valid auto-upload expiry takes precedence over auto-copy if both options exist on disk.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn resolve_auto_action(auto_copy: bool, auto_upload_opt: u32, video: bool) -> Option<AutoAction> {
+    if video {
+        return None;
+    }
+    if let Some(expiry) = shotup::Expiry::from_opt(auto_upload_opt) {
+        return Some(AutoAction::Upload(expiry));
+    }
+    auto_copy.then_some(AutoAction::Copy)
+}
+
+/// How an auto-copy completion should be surfaced for `Opt::ShotHint` (0 = Preview, 2 = Brief, 1 = Off).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AutoNotice {
+    Skip,
+    BriefPill,
+    BriefError,
+    PreviewCard,
+}
+
+/// Maps `Opt::ShotHint` and clipboard outcome to the notice mode, mirroring `shot::notice::notice`.
+pub(crate) fn auto_notice(shot_hint: u32, copied: bool) -> AutoNotice {
+    match shot_hint {
+        1 => AutoNotice::Skip,
+        2 if copied => AutoNotice::BriefPill,
+        2 => AutoNotice::BriefError,
+        _ => AutoNotice::PreviewCard,
+    }
 }
 
 /// Action visibility `(show_copy, show_edit, show_folder)` for an auto-copy notification card.
@@ -150,12 +185,11 @@ pub(crate) unsafe fn finish(piece: HBITMAP, app: &str) -> bool {
     let _guard = FINISH_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dup = duplicate_bitmap(piece);
     let (w, h) = dup.as_ref().map_or_else(|| bitmap_size(piece), |&(_, w, h)| (w, h));
-    if wants_file(opt(Opt::ShotNoFile)) {
-        if let Some((copy, _, _)) = duplicate_bitmap(piece) {
+    if wants_file(opt(Opt::ShotNoFile))
+        && let Some((copy, _, _)) = duplicate_bitmap(piece) {
             let _ = super::capture::save_file(copy, app);
             DeleteObject(copy);
         }
-    }
     let copied = super::capture::copy_bitmap(piece);
     let bar = BAR.load(Relaxed) as HWND;
     if bar.is_null() {
@@ -190,23 +224,39 @@ fn title_for(copied: bool) -> String {
     }
 }
 
-/// Drains pending auto-copy captures into `notify_ui`, keyed by unique `capture_id` so older cards never collide.
-pub(crate) unsafe fn show_pending(_bar: HWND) {
+/// Drains pending auto-copy captures according to `Opt::ShotHint`, keyed by unique `capture_id` for preview cards.
+pub(crate) unsafe fn show_pending(bar: HWND) {
     let items = match PENDING.lock() {
         Ok(mut slot) => slot.drain_all(),
         Err(e) => e.into_inner().drain_all(),
     };
+    let hint = opt(Opt::ShotHint);
     let click = tr!("topbar.click_to_edit");
     for (id, p) in items {
-        let has_bmp = p.bmp != 0;
-        let (copied, w, h, time) = (p.copied, p.w, p.h, p.time.clone());
-        ACTIVE.with_borrow_mut(|map| {
-            if let Some(old) = map.insert(id, ActiveAuto { id, bmp: p.bmp as HBITMAP, copied, w, h, time: p.time }) {
-                free_bmp(old.bmp as isize);
+        match auto_notice(hint, p.copied) {
+            AutoNotice::Skip => free_bmp(p.bmp),
+            AutoNotice::BriefPill => {
+                free_bmp(p.bmp);
+                if !popups::osd_suppressed() {
+                    clip::hint::show(bar, false);
+                }
             }
-        });
-        let body = format_sub("", w, h, has_bmp.then_some(click)).trim_start_matches(" · ").to_string();
-        notify_ui::push_shot_auto(id, copied, w, h, has_bmp, title_for(copied), body, time);
+            AutoNotice::BriefError => {
+                free_bmp(p.bmp);
+                say(bar, title_for(false));
+            }
+            AutoNotice::PreviewCard => {
+                let has_bmp = p.bmp != 0;
+                let (copied, w, h, time) = (p.copied, p.w, p.h, p.time.clone());
+                ACTIVE.with_borrow_mut(|map| {
+                    if let Some(old) = map.insert(id, ActiveAuto { id, bmp: p.bmp as HBITMAP, copied, w, h, time: p.time }) {
+                        free_bmp(old.bmp as isize);
+                    }
+                });
+                let body = format_sub("", w, h, has_bmp.then_some(click)).trim_start_matches(" · ").to_string();
+                notify_ui::push_shot_auto(id, copied, w, h, has_bmp, title_for(copied), body, time);
+            }
+        }
     }
 }
 
@@ -301,11 +351,62 @@ mod tests {
     }
 
     #[test]
-    fn auto_copy_only_triggers_for_photos() {
-        assert!(!should_auto_copy(false, false));
-        assert!(!should_auto_copy(false, true));
-        assert!(!should_auto_copy(true, true));
-        assert!(should_auto_copy(true, false));
+    fn resolve_auto_action_handles_precedence_and_video() {
+        use crate::shotup::Expiry;
+        assert_eq!(resolve_auto_action(false, 0, false), None);
+        assert_eq!(resolve_auto_action(true, 0, false), Some(AutoAction::Copy));
+        assert_eq!(resolve_auto_action(false, 1, false), Some(AutoAction::Upload(Expiry::H1)));
+        assert_eq!(resolve_auto_action(false, 4, false), Some(AutoAction::Upload(Expiry::H72)));
+        assert_eq!(resolve_auto_action(true, 2, false), Some(AutoAction::Upload(Expiry::H12)));
+        assert_eq!(resolve_auto_action(true, 99, false), Some(AutoAction::Copy));
+        assert_eq!(resolve_auto_action(false, 99, false), None);
+        assert_eq!(resolve_auto_action(true, 0, true), None);
+        assert_eq!(resolve_auto_action(false, 3, true), None);
+        assert_eq!(resolve_auto_action(true, 3, true), None);
+    }
+
+    #[test]
+    fn resolve_auto_action_covers_off_copy_expiries_invalid_video_and_precedence() {
+        assert_eq!(resolve_auto_action(false, 0, false), None);
+        assert_eq!(resolve_auto_action(true, 0, false), Some(AutoAction::Copy));
+
+        for (opt, expected) in [
+            (1, shotup::Expiry::H1),
+            (2, shotup::Expiry::H12),
+            (3, shotup::Expiry::H24),
+            (4, shotup::Expiry::H72),
+        ] {
+            assert_eq!(resolve_auto_action(false, opt, false), Some(AutoAction::Upload(expected)));
+            // Valid auto-upload expiry deterministically takes precedence over auto-copy.
+            assert_eq!(resolve_auto_action(true, opt, false), Some(AutoAction::Upload(expected)));
+            // Video captures never auto-complete.
+            assert_eq!(resolve_auto_action(false, opt, true), None);
+            assert_eq!(resolve_auto_action(true, opt, true), None);
+        }
+
+        // Invalid auto-upload values are ignored and fall back to auto-copy if enabled.
+        for bad in [5, 99, u32::MAX] {
+            assert_eq!(resolve_auto_action(false, bad, false), None);
+            assert_eq!(resolve_auto_action(true, bad, false), Some(AutoAction::Copy));
+            assert_eq!(resolve_auto_action(true, bad, true), None);
+        }
+
+        assert_eq!(resolve_auto_action(false, 0, true), None);
+        assert_eq!(resolve_auto_action(true, 0, true), None);
+    }
+
+    #[test]
+    fn auto_notice_matches_shot_hint_contract() {
+        assert_eq!(auto_notice(0, true), AutoNotice::PreviewCard);
+        assert_eq!(auto_notice(0, false), AutoNotice::PreviewCard);
+        assert_eq!(auto_notice(1, true), AutoNotice::Skip);
+        assert_eq!(auto_notice(1, false), AutoNotice::Skip);
+        assert_eq!(auto_notice(2, true), AutoNotice::BriefPill);
+        assert_eq!(auto_notice(2, false), AutoNotice::BriefError);
+        assert_eq!(auto_notice(3, true), AutoNotice::PreviewCard);
+        assert_eq!(auto_notice(3, false), AutoNotice::PreviewCard);
+        assert_eq!(auto_notice(u32::MAX, true), AutoNotice::PreviewCard);
+        assert_eq!(auto_notice(u32::MAX, false), AutoNotice::PreviewCard);
     }
 
     #[test]

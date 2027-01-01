@@ -19,11 +19,10 @@ pub(super) fn decode_name(b: &[u8], flags: u16, code_page: u32) -> Cow<'_, str> 
                 let mut wide = vec![0u16; b.len()];
                 if let Ok(len) = i32::try_from(b.len()) {
                     let written = unsafe { MultiByteToWideChar(code_page, MB_ERR_INVALID_CHARS, b.as_ptr(), len, wide.as_mut_ptr(), len) };
-                    if written > 0 {
-                        if let Ok(name) = String::from_utf16(&wide[..written as usize]) {
+                    if written > 0
+                        && let Ok(name) = String::from_utf16(&wide[..written as usize]) {
                             return Cow::Owned(name);
                         }
-                    }
                 }
             }
             let high: Vec<char> = CP437_HIGH.chars().collect();

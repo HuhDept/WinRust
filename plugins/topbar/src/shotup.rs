@@ -20,6 +20,29 @@ impl Expiry {
             Expiry::H72 => "72h",
         }
     }
+
+    /// Decodes the persisted `topbar-shot-autoupload.txt` option value (`1..=4`); `0` and unknown values return `None`.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn from_opt(v: u32) -> Option<Self> {
+        match v {
+            1 => Some(Expiry::H1),
+            2 => Some(Expiry::H12),
+            3 => Some(Expiry::H24),
+            4 => Some(Expiry::H72),
+            _ => None,
+        }
+    }
+
+    /// Encodes the expiry for `topbar-shot-autoupload.txt` (`1..=4`; `0` is Off).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn to_opt(self) -> u32 {
+        match self {
+            Expiry::H1 => 1,
+            Expiry::H12 => 2,
+            Expiry::H24 => 3,
+            Expiry::H72 => 4,
+        }
+    }
 }
 
 const ENDPOINT: &str = "https://litterbox.catbox.moe/resources/internals/api.php";
@@ -76,6 +99,18 @@ mod tests {
     fn expiries() {
         let params: Vec<&str> = Expiry::ALL.iter().map(|e| e.param()).collect();
         assert_eq!(params, ["1h", "12h", "24h", "72h"]);
+    }
+
+    #[test]
+    fn opt_encoding() {
+        assert_eq!(Expiry::from_opt(0), None);
+        assert_eq!(Expiry::from_opt(5), None);
+        assert_eq!(Expiry::from_opt(u32::MAX), None);
+        for (idx, e) in Expiry::ALL.into_iter().enumerate() {
+            let opt = (idx + 1) as u32;
+            assert_eq!(e.to_opt(), opt);
+            assert_eq!(Expiry::from_opt(opt), Some(e));
+        }
     }
 
     #[test]

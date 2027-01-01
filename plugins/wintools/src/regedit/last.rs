@@ -15,11 +15,10 @@ fn path(s: &str) -> Option<&str> {
 
 /// A key that is gone since then opens the tree as far as it goes.
 pub(super) fn open() {
-    if let Some(s) = file().and_then(|p| std::fs::read_to_string(p).ok()) {
-        if let Some(path) = path(&s) {
+    if let Some(s) = file().and_then(|p| std::fs::read_to_string(p).ok())
+        && let Some(path) = path(&s) {
             go_to(path, None);
         }
-    }
 }
 
 pub(super) fn keep() {

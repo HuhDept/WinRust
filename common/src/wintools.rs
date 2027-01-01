@@ -220,14 +220,13 @@ pub fn load_installed() -> WtSelection { load_from(&selection_path()) }
 
 /// Load the selection file next to the running `wintools.exe`, falling back to `Program Files\wintools\enabled-tools.txt`.
 pub fn load_beside_exe() -> WtSelection {
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent() {
             let p = dir.join(SELECTION_FILE);
             if p.is_file() {
                 return load_from(&p);
             }
         }
-    }
     load_installed()
 }
 
