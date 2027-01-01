@@ -273,17 +273,16 @@ const CLOUD_TOKENS: &[&str] = &[
     "onedrive", "dropbox", "google drive", "googledrive", "icloud",
     "nextcloud", "owncloud", "box drive", "boxsync", "pcloud",
     "proton drive", "protondrive", "megasync", "nutstore", "jianguoyun",
-    "baidunetdisk", "weiyun", "synology drive", "tresorit", "filen",
-    "terabox", "creative cloud", "work folders",
+    "baidunetdisk", "weiyun", "synology drive", "tresorit", "filen drive",
+    "filen sync", "\\filen\\", "terabox", "creative cloud", "work folders",
 ];
 
 /// Classifies whether a COM shell extension belongs to a cloud storage sync client.
-pub(super) fn is_cloud_storage(clsid: &str, name: &str, program: &str, module: &str) -> bool {
+pub(super) fn is_cloud_storage(clsid: &str, name: &str, program: &str, path: &str, package: &str) -> bool {
     if CLOUD_CLSIDS.iter().any(|&c| c.eq_ignore_ascii_case(clsid)) {
         return true;
     }
-    let fields = [name, program, module];
-    fields.iter().any(|field| {
+    [name, program, path, package].iter().any(|field| {
         let low = field.to_ascii_lowercase();
         CLOUD_TOKENS.iter().any(|&tok| low.contains(tok))
     })
@@ -312,11 +311,14 @@ mod tests {
 
     #[test]
     fn cloud_storage_classifier_separates_sync_clients_from_regular_apps() {
-        assert!(is_cloud_storage("{CB3D0F55-BC2C-4C1A-85ED-23ED75B5106B}", "FileSyncEx", "", ""));
-        assert!(is_cloud_storage("{11111111-2222-3333-4444-555555555555}", "Google Drive", "", ""));
-        assert!(is_cloud_storage("{11111111-2222-3333-4444-555555555555}", "ShellExt", "Nextcloud", ""));
-        assert!(is_cloud_storage("{11111111-2222-3333-4444-555555555555}", "Sync", "", r"C:\Program Files\iCloud\iCloudShell.dll"));
-        assert!(!is_cloud_storage("{23170F69-40C1-278A-1000-000100020000}", "7-Zip", "7-Zip", r"C:\Program Files\7-Zip\7-zip.dll"));
-        assert!(!is_cloud_storage("{B298D29A-A6ED-11DE-BA8C-A68E55D89593}", "Notepad++", "Notepad++", r"C:\Program Files\Notepad++\NppShell.dll"));
+        assert!(is_cloud_storage("{CB3D0F55-BC2C-4C1A-85ED-23ED75B5106B}", "FileSyncEx", "", "", ""));
+        assert!(is_cloud_storage("{11111111-2222-3333-4444-555555555555}", "Google Drive", "", "", ""));
+        assert!(is_cloud_storage("{11111111-2222-3333-4444-555555555555}", "ShellExt", "Nextcloud", "", ""));
+        assert!(is_cloud_storage("{11111111-2222-3333-4444-555555555555}", "Sync", "", r"C:\Program Files\iCloud\iCloudShell.dll", ""));
+        assert!(is_cloud_storage("{11111111-2222-3333-4444-555555555555}", "Sync", "", "", "AppleInc.iCloud_1234"));
+        assert!(is_cloud_storage("{11111111-2222-3333-4444-555555555555}", "Filen", "", r"C:\Program Files\Filen\ShellExt.dll", ""));
+        assert!(!is_cloud_storage("{11111111-2222-3333-4444-555555555555}", "Copy Filename", "Filename Tool", r"C:\Tools\filename.dll", ""));
+        assert!(!is_cloud_storage("{23170F69-40C1-278A-1000-000100020000}", "7-Zip", "7-Zip", r"C:\Program Files\7-Zip\7-zip.dll", ""));
+        assert!(!is_cloud_storage("{B298D29A-A6ED-11DE-BA8C-A68E55D89593}", "Notepad++", "Notepad++", r"C:\Program Files\Notepad++\NppShell.dll", ""));
     }
 }

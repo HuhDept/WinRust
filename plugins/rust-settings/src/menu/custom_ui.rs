@@ -5,6 +5,7 @@ use crate::*;
 use winrust_common::{contextmenu as cm, style as st, tr};
 
 const HIDDEN_ID_BASE: u8 = 10;
+const _: () = assert!(HIDDEN_ID_BASE as usize + cm::CATALOG.len() <= u8::MAX as usize);
 
 pub(crate) fn opt_on(id: u8) -> Option<bool> {
     let cfg = cm::load_config();
