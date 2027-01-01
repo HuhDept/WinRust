@@ -347,6 +347,7 @@ struct Host<A: App> {
     peaks: Peaks,
     trace: Option<Trace>,
     window_dark: Option<bool>,
+    font_loader: Option<std::thread::JoinHandle<(crate::text::LoadedFonts, Duration, Instant)>>,
 }
 
 /// Opens a window and runs `app` until the window closes.
@@ -365,10 +366,17 @@ pub fn run(options: Options, app: impl App + 'static) -> Result<(), String> {
     if let Some(t) = trace.as_mut() {
         t.stage("event_loop", el_t.elapsed(), None);
     }
-    let ctx_t = Instant::now();
-    let ctx = Context::new();
+    let font_loader = std::thread::Builder::new()
+        .name("rust-glass-fonts".into())
+        .spawn(|| {
+            let t = Instant::now();
+            let loaded = crate::text::TextEngine::load_fonts();
+            let end = Instant::now();
+            (loaded, end.saturating_duration_since(t), end)
+        })
+        .ok();
+    let ctx = Context::with_text(crate::text::TextEngine::empty());
     if let Some(t) = trace.as_mut() {
-        t.stage("context_fonts", ctx_t.elapsed(), None);
         t.resumed_from = Some(Instant::now());
     }
     let mut host = Host {
@@ -392,6 +400,7 @@ pub fn run(options: Options, app: impl App + 'static) -> Result<(), String> {
         peaks: Peaks::default(),
         trace,
         window_dark: None,
+        font_loader,
     };
     el.run_app(&mut host).map_err(|e| e.to_string())?;
     match host.error {
@@ -437,6 +446,19 @@ impl<A: App> Host<A> {
             t.stage("window", win_t.elapsed(), None);
         }
         let (gpu, surface, config, renderer) = graphics(&window, o, self.trace.as_mut())?;
+        let (loaded, fonts_dur, fonts_end) = match self.font_loader.take().and_then(|h| h.join().ok()) {
+            Some(res) => res,
+            None => {
+                let t = Instant::now();
+                let loaded = crate::text::TextEngine::load_fonts();
+                let end = Instant::now();
+                (loaded, end.saturating_duration_since(t), end)
+            }
+        };
+        self.ctx.text.install_loaded(loaded);
+        if let Some(t) = self.trace.as_mut() {
+            t.stage_at(fonts_end, "context_fonts", fonts_dur, None);
+        }
         Ok(Live { window, gpu, surface, config, renderer, cursor: Cursor::Default, access, ime: None })
     }
 
