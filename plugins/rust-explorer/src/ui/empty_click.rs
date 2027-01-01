@@ -21,6 +21,21 @@ thread_local!(static IN_GROUPED_MARGIN_PRESS: Cell<bool> = const { Cell::new(fal
 /// True while `grouped_margin_press` is forwarding `WM_LBUTTONDOWN` to the grouped icon list.
 pub(crate) fn in_grouped_margin_press() -> bool { IN_GROUPED_MARGIN_PRESS.get() }
 
+const NO_EMPTY_CLICK_UP: &str = "no-empty-click-up";
+
+fn empty_click_up_disabled_marker() -> PathBuf {
+    crate::mixed_marker().with_file_name(NO_EMPTY_CLICK_UP)
+}
+
+/// Pure: true when double-clicking empty space in a folder window should navigate up (default on).
+pub(crate) fn empty_click_up_enabled_at(marker: &Path) -> bool {
+    !marker.exists()
+}
+
+pub(crate) fn empty_click_up_enabled() -> bool {
+    empty_click_up_enabled_at(&empty_click_up_disabled_marker())
+}
+
 /// Whether a non-drag empty-space click in a folder list may navigate up one folder level.
 pub(crate) fn should_empty_click_go_up(desktop: bool, touch: bool, on_item: bool, on_heading: bool) -> bool {
     !desktop && !touch && !on_item && !on_heading
@@ -56,6 +71,7 @@ fn record_empty_click(h: HWND, pt: POINT, single_click: bool) -> bool {
 /// folder, like QTTabBar (#139). The strip around a card still belongs to its item and does not count, nor does a finger,
 /// whose double taps land there by accident (#1292).
 pub(crate) unsafe fn empty_click(h: HWND, pt: POINT) {
+    if !empty_click_up_enabled() { return; }
     let near = |x: i32, y: i32| (x - pt.x).abs() <= GetSystemMetrics(SM_CXDOUBLECLK) / 2 && (y - pt.y).abs() <= GetSystemMetrics(SM_CYDOUBLECLK) / 2;
     if !MARQUEE.with_borrow(|m| m.as_ref().is_some_and(|m| near(m.start.x, m.start.y))) { return; }
     if should_empty_click_go_up(desk(), is_touch(), hit_item(h, pt), false) && record_empty_click(h, pt, crate::actions::single_click()) {
@@ -79,6 +95,7 @@ pub(crate) unsafe fn grouped_margin_press(list: HWND, wp: WPARAM, l: isize, pt: 
     let guard = Guard(IN_GROUPED_MARGIN_PRESS.replace(true));
     SendMessageW(list, WM_LBUTTONDOWN, wp | 1, l);
     drop(guard);
+    if !empty_click_up_enabled() { return; }
     if !ST.with(|c| c.try_borrow().is_ok_and(|st| st.grouped_icons && st.glist == list)) { return; }
     let mut end: POINT = std::mem::zeroed();
     if GetCursorPos(&mut end) == 0 { return; }
@@ -91,6 +108,18 @@ pub(crate) unsafe fn grouped_margin_press(list: HWND, wp: WPARAM, l: isize, pt: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_click_up_marker_defaults_on_and_disables_when_present() {
+        let dir = std::env::temp_dir().join(format!("wr_empty_click_up_{}", std::process::id()));
+        let marker = dir.join(NO_EMPTY_CLICK_UP);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(empty_click_up_enabled_at(&marker));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&marker, "1").unwrap();
+        assert!(!empty_click_up_enabled_at(&marker));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn empty_dblclick_navigates_up_only_for_mouse_on_folder_empty_space() {
