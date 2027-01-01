@@ -3,32 +3,47 @@
 use crate::*;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, MutexGuard, OnceLock};
 
 const MAX_TYPE_CACHE: usize = 4096;
+const MAX_CACHED_EXT_LEN: usize = 64;
+const MAX_PATH_WCHARS: usize = 260;
 
 static TYPE_CACHE: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
 static TYPE_CACHE_GEN: AtomicU64 = AtomicU64::new(0);
 
-fn cache() -> &'static Mutex<HashMap<String, String>> {
-    TYPE_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+fn cache_lock() -> MutexGuard<'static, HashMap<String, String>> {
+    TYPE_CACHE.get_or_init(|| Mutex::new(HashMap::new())).lock().unwrap_or_else(|e| e.into_inner())
+}
+
+struct ComGuard(bool);
+
+impl Drop for ComGuard {
+    fn drop(&mut self) {
+        if self.0 { unsafe { windows::Win32::System::Com::CoUninitialize(); } }
+    }
 }
 
 /// Drops cached extension type names so file-association changes or F5 refreshes pick up updated names.
 pub(crate) fn clear_type_cache() {
     TYPE_CACHE_GEN.fetch_add(1, Ordering::AcqRel);
-    cache().lock().unwrap_or_else(|e| e.into_inner()).clear();
+    cache_lock().clear();
 }
 
 /// Queries Windows for the registered display name of `ext` (without leading dot) without touching the disk.
 fn windows_type_name(ext: &str) -> Option<String> {
+    use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx};
     use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_NORMAL;
     use windows_sys::Win32::UI::Shell::{SHFILEINFOW, SHGFI_TYPENAME, SHGFI_USEFILEATTRIBUTES, SHGetFileInfoW};
-    if ext.is_empty() || ext.contains(['\0', '\\', '/']) { return None; }
+    if ext.is_empty() || ext.contains(['\0', '\\', '/', ':', '*', '?', '"', '<', '>', '|']) { return None; }
     let probe = format!("a.{ext}");
     let wide: Vec<u16> = probe.encode_utf16().chain([0]).collect();
+    if wide.len() > MAX_PATH_WCHARS { return None; }
+    // SHGetFileInfoW requires COM on the calling thread; S_OK / S_FALSE are balanced by ComGuard,
+    // while RPC_E_CHANGED_MODE leaves the thread's existing apartment untouched.
+    let _com = ComGuard(unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) }.is_ok());
     let mut fi: SHFILEINFOW = unsafe { std::mem::zeroed() };
-    // SAFETY: `wide` is null-terminated UTF-16 and `fi` is a zero-initialized `SHFILEINFOW` of exact size.
+    // SAFETY: `wide` is null-terminated UTF-16 within MAX_PATH and `fi` is a zero-initialized `SHFILEINFOW` of exact size.
     // `SHGFI_USEFILEATTRIBUTES` queries only the registered type name without touching disk or allocating an HICON.
     let ok = unsafe {
         SHGetFileInfoW(
@@ -48,15 +63,19 @@ fn windows_type_name(ext: &str) -> Option<String> {
 
 fn cached_type_name(ext: &str) -> String {
     let key = ext.to_lowercase();
-    if let Some(hit) = cache().lock().unwrap_or_else(|e| e.into_inner()).get(&key).cloned() {
-        return hit;
+    if key.len() <= MAX_CACHED_EXT_LEN {
+        if let Some(hit) = cache_lock().get(&key).cloned() {
+            return hit;
+        }
     }
     let epoch = TYPE_CACHE_GEN.load(Ordering::Acquire);
     let val = windows_type_name(&key).unwrap_or_else(|| trf!("rust_explorer.file", ext.to_uppercase()));
-    let mut map = cache().lock().unwrap_or_else(|e| e.into_inner());
-    if TYPE_CACHE_GEN.load(Ordering::Acquire) == epoch {
-        if map.len() >= MAX_TYPE_CACHE { map.clear(); }
-        map.insert(key, val.clone());
+    if key.len() <= MAX_CACHED_EXT_LEN {
+        let mut map = cache_lock();
+        if TYPE_CACHE_GEN.load(Ordering::Acquire) == epoch {
+            if map.len() >= MAX_TYPE_CACHE { map.clear(); }
+            map.insert(key, val.clone());
+        }
     }
     val
 }
@@ -99,16 +118,27 @@ mod tests {
     }
 
     #[test]
+    fn windows_type_name_rejects_invalid_and_overlong_extensions() {
+        assert_eq!(windows_type_name(""), None);
+        assert_eq!(windows_type_name("a/b"), None);
+        assert_eq!(windows_type_name("a:b"), None);
+        assert_eq!(windows_type_name(&"x".repeat(MAX_PATH_WCHARS)), None);
+    }
+
+    #[test]
     fn windows_registered_type_names_put_apps_before_dlls_and_cache_clears() {
-        clear_type_cache();
         let exe = type_text("app.exe", false);
         let dll = type_text("library.dll", false);
         assert!(!exe.is_empty() && !dll.is_empty());
         assert_ne!(exe, trf!("rust_explorer.file", "EXE"), ".exe should use Windows' registered type name");
         assert_eq!(exe, type_text("APP.EXE", false), "extension lookup must be case-insensitive");
-        assert!(super::super::type_key("app.exe", false) < super::super::type_key("library.dll", false));
-        assert!(cache().lock().unwrap_or_else(|e| e.into_inner()).contains_key("exe"));
+        assert!(crate::listing::type_key("app.exe", false) < crate::listing::type_key("library.dll", false));
+        let sentinel = "winrust_clear_test_ext";
+        let _ = type_text(&format!("probe.{sentinel}"), false);
+        assert!(cache_lock().contains_key(sentinel));
+        let gen_before = TYPE_CACHE_GEN.load(Ordering::Acquire);
         clear_type_cache();
-        assert!(cache().lock().unwrap_or_else(|e| e.into_inner()).is_empty());
+        assert!(TYPE_CACHE_GEN.load(Ordering::Acquire) > gen_before);
+        assert!(!cache_lock().contains_key(sentinel));
     }
 }
