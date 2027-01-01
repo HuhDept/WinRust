@@ -150,9 +150,8 @@ mod tests {
 
     #[test]
     fn the_words_keep_their_room_in_every_language() {
-        for lang in [
-            Lang::En, Lang::Ru, Lang::Ja, Lang::Pt, Lang::Zh, Lang::Cs, Lang::Es, Lang::De, Lang::Fr, Lang::Tr, Lang::ZhTw, Lang::Ko, Lang::Uk, Lang::Ar, Lang::Pl,
-        ] {
+        // in the order of the switch button, so that a language added later is covered, too
+        for lang in std::iter::successors(Some(Lang::En), |l| Some(l.next()).filter(|n| *n != Lang::En)) {
             assert!((400..W - PAD - 60).contains(&left(lang)) && left(lang) >= 14 + 6 * 80, "{lang:?}: {}", left(lang));
             assert!(!label(lang).trim().is_empty(), "{lang:?}");
         }
