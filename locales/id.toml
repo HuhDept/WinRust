@@ -502,6 +502,7 @@
 "rust_search.run_ctrl_shift_as_administrator" = "↵ jalankan     Ctrl+Shift+↵ sebagai administrator     Tab lengkapi     Esc tutup"
 "rust_search.type_the_new_name_rename" = "Ketik nama baru     ↵ ganti nama     Esc batal"
 "rust_search.recent" = "Terakhir"
+"rust_search.clear_history" = "Hapus riwayat"
 "rust_search.remove_from_start" = "Hapus dari Mulai"
 "rust_search.unpin_from_search" = "Lepas sematan dari pencarian"
 "rust_search.select_open_ctrl_folder_menu" = "{}/{} pilih     ↵ buka     Ctrl+↵ folder     {} menu     Esc tutup{}"
