@@ -1,7 +1,7 @@
 # name: IME Switch Popup
 # author: janey233
 # github: https://github.com/janey233/winrust-ime-osd
-# description: shows a popup card with the input method name and 中/英 mode after switching input methods; works with Microsoft Pinyin and third-party IMEs (Sogou, QQ, Baidu, Rime...); needs winrust-ime-osd.exe from its GitHub page
+# description: shows a popup card with the input method name and 中/英 mode after switching input methods (never when switching windows); works with Microsoft Pinyin and third-party IMEs (Sogou, QQ, Baidu, Rime...) and hangs the third-party IME's own icon as a small round badge on the language icon; needs winrust-ime-osd.exe from its GitHub page
 startup IME Switch Popup = "%LOCALAPPDATA%\WinRust\ime-osd\winrust-ime-osd.exe"
 command IME Switch Popup: test = "%LOCALAPPDATA%\WinRust\ime-osd\winrust-ime-osd.exe" --test
 command IME Switch Popup: stop = "%LOCALAPPDATA%\WinRust\ime-osd\winrust-ime-osd.exe" --quit
