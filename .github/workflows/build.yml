@@ -38,10 +38,16 @@ jobs:
         include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"name":"build","os":"windows-latest","artifact":"WinRust"}]' || '[{"name":"build","os":"windows-latest","artifact":"WinRust"},{"name":"build-arm64","os":"windows-11-arm","artifact":"WinRust-arm64"}]') }}
     runs-on: ${{ matrix.os }}
     env:
-      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_DEV_DEBUG: '0'
     steps:
       - name: Disable Windows Defender real-time scanning
         run: Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
+      - name: Use lld-link when available
+        run: |
+          if (Get-Command lld-link -ErrorAction SilentlyContinue) {
+            "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=lld-link" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            "CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_LINKER=lld-link" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          }
       - uses: actions/checkout@v4
         with:
           fetch-depth: 2 # the ADR-0001 check compares a pull request with the main it merges into (HEAD^1)
@@ -50,13 +56,17 @@ jobs:
           workspaces: |
             .
             plugins/rust-search
-          cache-all-crates: true
+          cache-all-crates: false
           # Save caches only from main so PR branches do not evict main against the 10 GB limit
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Check Traditional Chinese labels and placeholders
         run: python -X utf8 scripts/check-zh-tw.py
       - name: Check Simplified Chinese placeholders and shortcuts
         run: python -X utf8 scripts/check-zh-cn.py
+      - name: Self-check of locale catalog validator
+        run: python -X utf8 scripts/test_check_locales.py
+      - name: Check locale catalogs (ADR-0002)
+        run: python -X utf8 scripts/check-locales.py
       # A pull request fails only for files it takes over the limit itself. On main it only warns: two merged
       # pull requests can add up to a file over the limit, and that must not fail everyone's build.
       - name: Self-check of the ADR-0001 check
@@ -66,6 +76,7 @@ jobs:
       - name: Check ADR-0001 file length
         run: python -X utf8 scripts/check-adr-lines.py ${{ github.event_name == 'pull_request' && '--base HEAD^1' || '--warn-only' }}
       - name: Build all (plugins, payload, installer)
+        if: github.event_name != 'pull_request'
         env:
           WINRUST_DEV_BUILD: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'HuhDept/WinRust') && '1' || '0' }}
           WINRUST_DEV_SHA: ${{ github.sha }}
@@ -75,6 +86,8 @@ jobs:
       - name: Test localized WinTools shortcuts
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test-wintools-links.ps1
       - name: Clippy and tests
+        env:
+          WINRUST_STUB_PAYLOAD: ${{ github.event_name == 'pull_request' && '1' || '0' }}
         run: powershell -ExecutionPolicy Bypass -File scripts\check.ps1
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'push'

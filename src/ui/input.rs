@@ -19,13 +19,11 @@ pub(crate) unsafe fn hit(hwnd: HWND, lp: isize) -> Option<usize> {
     if BUSY.load(Relaxed) {
         return None;
     }
-    if VIEW_MODE.get() == ViewMode::Desktop {
-        if let Some(pi) = INFO_OPEN.get() {
-            if let Some(h) = hit_popover(pi, inside) {
+    if VIEW_MODE.get() == ViewMode::Desktop
+        && let Some(pi) = INFO_OPEN.get()
+            && let Some(h) = hit_popover(pi, inside) {
                 return Some(h);
             }
-        }
-    }
     if inside(lang_box()) {
         return Some(ID_LANG);
     }
@@ -97,10 +95,10 @@ fn toggle_component(i: usize) {
     }
     MSG.lock().unwrap().0.clear();
     let on = if PLUGINS[i].name == "wintools" { wt_toggle_bundle() } else { !SELECTED[i].fetch_xor(true, Relaxed) };
-    if on {
-        if let Some(other) = exclusive_with(PLUGINS[i].name).and_then(|n| PLUGINS.iter().position(|p| p.name == n)) {
-            SELECTED[other].store(false, Relaxed);
-        }
+    if on
+        && let Some(other) = exclusive_with(PLUGINS[i].name).and_then(|n| PLUGINS.iter().position(|p| p.name == n))
+    {
+        SELECTED[other].store(false, Relaxed);
     }
     if current_preset() != Some(Preset::Ltsc) {
         LTSC_NOTE.set(false);
@@ -151,7 +149,7 @@ pub(crate) unsafe fn click(hwnd: HWND, id: usize) {
         (0, ID_TRY) => {
             match env::current_exe().and_then(|e| Command::new(e).arg("try").spawn()) {
                 Ok(_) => { ShowWindow(hwnd, SW_MINIMIZE); }
-                Err(e) => *MSG.lock().unwrap() = (tf!("Ошибка: {e}", "Error: {e}", ar: "خطأ: {e}", ja: "エラー: {e}", pt: "Erro: {e}", zh: "错误：{e}", es: "Error: {e}", de: "Fehler: {e}", fr: "Erreur : {e}", tr: "Hata: {e}", tw: "錯誤：{e}", uk: "Помилка: {e}", pl: "Błąd: {e}"), false),
+                Err(e) => *MSG.lock().unwrap() = (trf!("installer.error_4", e = e), false),
             }
             repaint();
         }

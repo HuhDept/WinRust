@@ -3,7 +3,7 @@
 //! CREATE_BREAKAWAY_FROM_JOB (Mod Organizer 2, some game launchers) got "access denied" (#2203). No task setting avoids it,
 //! and CreateProcessWithTokenW stays in the caller's job; a process created as a child of sihost.exe is in none.
 
-use super::{elevated, session::session_donors};
+use super::{elevated, session::{donor_elevations, elevated_donor_allowed, session_donors}};
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::{
     Foundation::{CloseHandle, HANDLE},
@@ -24,12 +24,17 @@ use windows_sys::Win32::{
 };
 
 /// Starts this program again outside the scheduled task's job, with the same command line: true when the caller has to
-/// exit and leave the work to the new copy. False outside such a job, and for an elevated process while UAC is on (the
-/// copy would lose its admin rights). When UAC is off (`EnableLUA = 0`), the session's `sihost.exe` / `explorer.exe`
-/// share the same elevated token, so an elevated caller can relaunch outside the job without losing rights (#3662).
+/// exit and leave the work to the new copy. False outside such a job, and for an elevated process when no elevated
+/// session donor exists (the copy would lose its admin rights). When UAC is off (`EnableLUA = 0`), or every session
+/// donor is elevated (the built-in Administrator with Admin Approval Mode off), the session's `sihost.exe` /
+/// `explorer.exe` share the caller's admin rights, so an elevated caller can relaunch outside the job without losing
+/// them (#3662).
 pub fn leave_job() -> bool {
     let caller_elevated = elevated();
-    if !can_leave_job(caller_elevated, uac_disabled(), closed()) {
+    let donors = session_donors();
+    let elevations = donor_elevations(&donors);
+    let donor_elevated = elevated_donor_allowed(caller_elevated, &elevations);
+    if !can_leave_job(caller_elevated, donor_elevated, closed()) {
         return false;
     }
     let line = unsafe {
@@ -37,7 +42,8 @@ pub fn leave_job() -> bool {
         let len = (0..).take_while(|&i| *p.add(i) != 0).count();
         String::from_utf16_lossy(std::slice::from_raw_parts(p, len))
     };
-    session_donors().into_iter().any(|pid| start_outside(pid, &line, false, None, caller_elevated))
+    donors.into_iter().zip(elevations).filter_map(|(pid, elevation)| (elevation == Some(caller_elevated)).then_some(pid))
+        .any(|pid| start_outside(pid, &line, false, None, caller_elevated))
 }
 
 /// True when UAC is explicitly disabled (`EnableLUA = 0`). Missing or unreadable values stay false (fail-closed).
@@ -45,8 +51,8 @@ pub fn uac_disabled() -> bool {
     crate::reg::get_dword(r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System", "EnableLUA") == Some(0)
 }
 
-pub(super) fn can_leave_job(caller_elevated: bool, uac_off: bool, in_closed_job: bool) -> bool {
-    in_closed_job && (!caller_elevated || uac_off)
+pub(super) fn can_leave_job(caller_elevated: bool, elevated_donor: bool, in_closed_job: bool) -> bool {
+    in_closed_job && (!caller_elevated || elevated_donor)
 }
 
 /// Ensures `start_outside` never drops an elevated caller's rights or escalates an unelevated caller.
@@ -263,18 +269,26 @@ mod tests {
     }
 
     #[test]
-    fn leave_job_policy_allows_elevated_relaunch_only_when_uac_is_off_and_donor_matches() {
-        // Not in a closed job: never relaunch regardless of elevation or UAC setting.
+    fn leave_job_policy_allows_elevated_relaunch_only_with_an_elevated_donor() {
+        // Not in a closed job: never relaunch regardless of elevation or donor token.
         for caller_elev in [false, true] {
-            for uac_off in [false, true] {
-                assert!(!can_leave_job(caller_elev, uac_off, false));
+            for donor_elevated in [false, true] {
+                assert!(!can_leave_job(caller_elev, donor_elevated, false));
             }
         }
-        // In a closed job: unelevated callers always escape; elevated callers only when UAC is disabled.
+        // In a closed job: unelevated callers always escape; elevated callers only when the session donor is elevated
+        // too (UAC off, or an unfiltered administrator such as the built-in Administrator with AAM off).
         assert!(can_leave_job(false, false, true));
         assert!(can_leave_job(false, true, true));
         assert!(!can_leave_job(true, false, true));
         assert!(can_leave_job(true, true, true));
+
+        // The condition is the shared session decision, not just EnableLUA = 0: an unfiltered administrator token
+        // (every donor elevated) allows the elevated relaunch; a medium donor next to an elevated one forbids it.
+        use super::super::session::elevated_donor_allowed;
+        assert!(can_leave_job(true, elevated_donor_allowed(true, &[Some(true), Some(true)]), true));
+        assert!(!can_leave_job(true, elevated_donor_allowed(true, &[Some(false), Some(true)]), true));
+        assert!(!can_leave_job(true, elevated_donor_allowed(false, &[Some(true), Some(true)]), true));
 
         // Donor elevation must match exactly (fail-closed on None or mismatch).
         assert!(can_spawn_under(false, Some(false)));

@@ -165,7 +165,7 @@ topbar와 함께 사용하면 Win+R로 실행 모드가 열립니다. 실행 기
 
 Explorer 없이 동작합니다. 검색, 작업 보기, 설정 버튼 숨기기, 넓은 검색창, 글자 크기, 터치 키보드 버튼을 지원합니다. 앱 행 가운데 정렬, 모니터별 창 표시, 여러 창 클릭 미리 보기, PrtSc 영역 캡처, Alt+Tab 호버 및 스토어 배너 숨기기 기능이 있습니다. 알림을 클릭하면 전체 내용을 표시하고 네트워크 목록에서 VPN 버튼을 사용할 수 있습니다. v0.8.7부터: 창을 끌 때 맞춤 위치 미리 보기, Explorer 없이 Win+화살표, 작업 보기 버튼의 가상 데스크톱, 앱 점프 목록, 앱 버튼에 놓은 파일을 그 앱으로 열기, 빠른 설정의 VPN 타일과 볼륨 믹서, 아일랜드 날짜를 누르면 달력, 잠금·절전·종료 전 확인, 선택 사항인 휴지통 버튼과 GPU 위젯, 트레이 아이콘 크기와 아이콘 간격. Win+Shift+S로 도구 모음 열기: 영역, 창 또는 전체 화면을 스크린샷이나 동영상으로 저장. Win+Shift+R로 녹화 시작 및 종료(컴퓨터 소리가 포함된 MP4, 마이크 녹음 선택 가능, `Videos\Screen Recordings`에 저장).
 
-**Windows에서 바뀌는 것:** 기본 작업 표시줄을 숨깁니다. **reshell**도 설치합니다(바로 가기: Win+Ctrl+1/2/3 및 Win+\`으로 가상 데스크톱 전환, Win+1..9로 작업 표시줄 앱 실행, Win+D 바탕 화면 표시, Win+I 설정 열기, Win+E 파일 관리자 열기. topbar가 종료되면 작업 표시줄 복원). **rs-du**와 PowerShell 프로필 설정도 포함됩니다 (`zoxide`, `grep`=rg, `ll`=eza, `cat`=bat; 해당 도구가 없으면 아무 작업도 하지 않음). **rust-settings**도 설치되어 있으면 **Bar settings**는 WinRust 설정의 **Topbar** 페이지(8개 카드, 실시간 미리 보기, 기본 바 메뉴 편집기, 시계·소리 아이콘 표시 토글)를 엽니다. **rust-settings**가 없으면 톱니바퀴 또는 작업 표시줄 우클릭 메뉴의 **Bar settings**에서 독립 설정 창이 열리며 테마/색상, 저장된 테마, 위치/크기, 버튼, 창/알림, 언어, 초기화를 설정할 수 있습니다. 변경 사항은 즉시 적용되며 키보드(화살표, Enter, Tab, Esc)로 조작할 수 있습니다. 앱 버튼을 드래그해 순서를 바꿀 수 있습니다. 시작 메뉴는 폴더 기준으로 앱을 그룹화하고 고정 앱을 위에 표시합니다. 넓은 검색창이 켜져 있으면 검색 결과가 창 위에 표시됩니다. CPU/메모리 위젯, 보조 모니터별 알림 영역 아이콘, 창을 드래그하는 동안 가운데 클릭해 다음 모니터로 이동하는 기능도 있습니다. 재생 중인 곡을 바에 보여 주는 위젯 [View Bar Spotify](plugins/view-bar-spotify/README.md)도 설치합니다(`viewbar`로 열고 `viewbar off`로 닫음).
+**Windows에서 바뀌는 것:** 기본 작업 표시줄을 숨깁니다. **reshell**도 설치합니다(바로 가기: Win+Ctrl+1/2/3 및 Win+\`으로 가상 데스크톱 전환, Win+1..9,0 / Win+Shift+1..9,0로 작업 표시줄 앱 실행, Win+D 바탕 화면 표시, Win+I 설정 열기, Win+E 파일 관리자 열기. topbar가 종료되면 작업 표시줄 복원). **rs-du**와 PowerShell 프로필 설정도 포함됩니다 (`zoxide`, `grep`=rg, `ll`=eza, `cat`=bat; 해당 도구가 없으면 아무 작업도 하지 않음). **rust-settings**도 설치되어 있으면 **Bar settings**는 WinRust 설정의 **Topbar** 페이지(8개 카드, 실시간 미리 보기, 기본 바 메뉴 편집기, 시계·소리 아이콘 표시 토글)를 엽니다. **rust-settings**가 없으면 톱니바퀴 또는 작업 표시줄 우클릭 메뉴의 **Bar settings**에서 독립 설정 창이 열리며 테마/색상, 저장된 테마, 위치/크기, 버튼, 창/알림, 언어, 초기화를 설정할 수 있습니다. 변경 사항은 즉시 적용되며 키보드(화살표, Enter, Tab, Esc)로 조작할 수 있습니다. 앱 버튼을 드래그해 순서를 바꿀 수 있습니다. 시작 메뉴는 폴더 기준으로 앱을 그룹화하고 고정 앱을 위에 표시합니다. 넓은 검색창이 켜져 있으면 검색 결과가 창 위에 표시됩니다. CPU/메모리 위젯, 보조 모니터별 알림 영역 아이콘, 창을 드래그하는 동안 가운데 클릭해 다음 모니터로 이동하는 기능도 있습니다. 재생 중인 곡을 바에 보여 주는 위젯 [View Bar Spotify](plugins/view-bar-spotify/README.md)도 설치합니다(`viewbar`로 열고 `viewbar off`로 닫음).
 
 </details>
 
@@ -173,7 +173,7 @@ Explorer 없이 동작합니다. 검색, 작업 보기, 설정 버튼 숨기기,
 <summary><b>rust-explorer</b> · 탭을 지원하는 파일 관리자입니다</summary>
 <br>
 
-왼쪽 창에 바탕 화면, 휴지통, WSL, OneDrive가 표시됩니다. 터미널/VS Code에서 열기, 여러 폴더를 하나의 창에서 열기, 휴대폰과 파일 복사 기능을 제공합니다. 자체 복사 기능(SSD에서 여러 파일 동시 복사, 대용량 파일 비버퍼링 복사, 상태 줄 진행 표시), 우클릭 **Compress to ZIP**(모든 코어 사용)/**Extract here**(ZIP 및 7z), ZIP 파일 열기(탐색, 파일 복사, 바로 열기)를 지원합니다. 일반 폴더(다운로드, 문서, 바탕 화면, 사진, 음악, 동영상 및 고정 폴더)에서 **Show in folder**를 누르면 창이 열려 있지 않아도 파일을 선택합니다. 마우스 뒤로/앞으로 버튼도 동작합니다. 바탕 화면 우클릭으로 아이콘/글자를 숨기거나 크기를 바꾸고 디스플레이 설정 및 개인 설정을 열 수 있습니다. 바탕 화면 및 폴더 메뉴에서 해당 위치의 cmd 또는 관리자 권한 PowerShell을 열 수 있습니다. 휴대폰과 카메라가 이동식 장치에 표시됩니다. F11 전체 화면, Ctrl+Y 다시 실행, 백그라운드에서 휴지통으로 삭제, `\\server` 공유 목록, 네트워크 폴더 고정, 바탕 화면 아이콘 배치 저장 및 복원, 오른쪽 버튼 드래그 메뉴(휴지통 및 실행 파일은 확인 표시), 잠긴 드라이브의 BitLocker 잠금 해제 프롬프트.
+왼쪽 창에 바탕 화면, 휴지통, WSL, OneDrive가 표시됩니다. 터미널/VS Code에서 열기, 여러 폴더를 하나의 창에서 열기, 휴대폰과 파일 복사 기능을 제공합니다. 자체 복사 기능(SSD에서 여러 파일 동시 복사, 대용량 파일 비버퍼링 복사, 상태 줄 진행 표시), 우클릭 **Compress to ZIP**(모든 코어 사용)/**Extract here**(ZIP 및 7z), ZIP 파일 열기(탐색, 파일 복사, 바로 열기)를 지원합니다. 일반 폴더(다운로드, 문서, 바탕 화면, 사진, 음악, 동영상 및 고정 폴더)에서 **Show in folder**를 누르면 창이 열려 있지 않아도 파일을 선택합니다. 마우스 뒤로/앞으로 버튼도 동작합니다. 바탕 화면 우클릭으로 아이콘/글자를 숨기거나 크기를 바꾸고 디스플레이 설정 및 개인 설정을 열 수 있습니다. 바탕 화면 및 폴더 메뉴에서 해당 위치의 cmd 또는 관리자 권한 PowerShell을 열 수 있습니다. 휴대폰과 카메라가 이동식 장치에 표시됩니다. F11 전체 화면, Ctrl+Y 다시 실행, 백그라운드에서 휴지통으로 삭제, `\\server` 공유 목록, 네트워크 폴더 고정, 바탕 화면 아이콘 배치 저장 및 복원, 오른쪽 버튼 드래그 메뉴(휴지통 및 실행 파일은 확인 표시), 잠긴 드라이브의 BitLocker 잠금 해제 프롬프트. 바탕 화면 펜스는 아이콘을 탭이 있는 패널로 묶습니다. 바탕 화면의 빈 공간을 마우스 오른쪽 단추로 클릭하고「**새 펜스**」를 고른 다음 아이콘을 위에 놓으면 됩니다(폴더는 복사할지 이동할지 묻고), 다시 밖으로 꺼낼 수도 있습니다. 탭에 폴더를 지정하면 그 내용을 바로 보여 줍니다. 펜스 메뉴에서 아이콘 / 목록 보기, 아이콘 크기, 정렬을 바꿀 수 있고「**펜스 해산**」을 고르면 아이콘이 바탕 화면으로 돌아갑니다. 배열은 `%APPDATA%\WinRust\fences.txt`에 저장되며 작업 표시줄의 테마와 불투명도를 따릅니다. `rust-explorer --import-fences <파일> --preview`로 이미 있는 배열을 가져올 수 있습니다 ([형식](docs/fences-import.md)).
 
 **Windows에서 바뀌는 것:** 폴더와 드라이브를 이 프로그램에서 엽니다. **Windows Explorer 셸을 대체**하며 topbar가 종료되면 복원됩니다. 새로 설치할 때 백업 가능한 경우 InventorySvc 및 DoSvc 시작 설정과 `svchost` 그룹 임계값을 조정합니다. topbar가 필요합니다.
 
@@ -231,7 +231,7 @@ topbar는 필요하지 않습니다.
 <summary><b>rust-shortcuts</b> · 단축키 설정(시작 메뉴의 <code>WinRust Shortcuts</code>)</summary>
 <br>
 
-단축키 설정(시작 메뉴의 `WinRust Shortcuts`): 레지스트리에 등록된 6개 WinRust 도구(`rust-search`, `topbar`, `rust-explorer`, `rtaskmgr-win32`, `photoview`, `wiztree`)의 전역 및 창 내부 단축키를 보고 사용자 지정할 수 있으며, 키 입력 녹화, 충돌 검사, 즉시 반영, 기본값 복원을 지원합니다. 표준 Windows/대화 상자/셸 키(`Ctrl+C`/`X`/`V`/`A`, `Esc`, `Shift+Delete`, `Alt+Tab`, `Win+1..9` 등), `wintools`, `rust-settings`, `rust-search` 모드 단축키는 `%APPDATA%\WinRust\shortcuts.txt`에서 의도적으로 제외됩니다.
+단축키 설정(시작 메뉴의 `WinRust Shortcuts`): 레지스트리에 등록된 6개 WinRust 도구(`rust-search`, `topbar`, `rust-explorer`, `rtaskmgr-win32`, `photoview`, `wiztree`)의 전역 및 창 내부 단축키를 보고 사용자 지정할 수 있으며, 키 입력 녹화, 충돌 검사, 즉시 반영, 기본값 복원을 지원합니다. 표준 Windows/대화 상자/셸 키(`Ctrl+C`/`X`/`V`/`A`, `Esc`, `Shift+Delete`, `Alt+Tab`, `Win+1..9,0 / Win+Shift+1..9,0` 등), `wintools`, `rust-settings`, `rust-search` 모드 단축키는 `%APPDATA%\WinRust\shortcuts.txt`에서 의도적으로 제외됩니다.
 
 **Windows에서 바뀌는 것:** 프로그램 파일, 바로 가기, `%APPDATA%\WinRust\shortcuts.txt` 외에는 변경하지 않습니다.
 
@@ -364,7 +364,7 @@ Windows 테마를 따라가려면 **Bar settings → Saved looks → Follow Wind
 </p>
 <p align="center">질문, 도움, 아이디어, 설정을 공유하고 사용자 및 개발자와 영어 또는 러시아어로 대화할 수 있습니다.</p>
 
-- **버그를 발견했거나 기능을 제안하고 싶으신가요?** [이슈를 등록하세요](https://github.com/HuhDept/WinRust/issues/new). Windows 버전과 설치된 플러그인을 적어 주세요. 설치 프로그램 문제라면 `%ProgramData%\plugin-launcher\install.log`의 마지막 부분도 첨부해 주세요. 영어와 러시아어로 작성할 수 있습니다.
+- **버그를 발견했거나 기능을 제안하고 싶으신가요?** [이슈를 등록하세요](https://github.com/HuhDept/WinRust/issues/new). Windows 버전과 설치된 플러그인을 적어 주세요. 설치 프로그램 문제라면 `%ProgramData%\plugin-launcher\install.log`의 마지막 부분을, `rs-shell` 문제라면 `%LOCALAPPDATA%\rs-shell\log.txt`의 마지막 부분을 첨부해 주세요. 영어와 러시아어로 작성할 수 있습니다.
 - **풀 리퀘스트를 환영합니다.** PR 하나에 수정 또는 기능 하나만 포함하고 빌드와 테스트(`cargo test --workspace`)를 통과시켜 주세요. 여러 변경이 섞인 큰 PR은 검토하기 어려워 닫힐 수 있습니다.
 - **번역**은 코드의 `common/`에 있는 `t!` / `tf!` 매크로로 관리합니다. 새 언어를 추가하려면 해당 매크로와 모든 문자열에 언어를 추가해야 합니다.
 

@@ -32,23 +32,21 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
         let (start, end) = if cal_rtl() { (DT_RIGHT, DT_LEFT) } else { (DT_LEFT, DT_RIGHT) };
         // the month is laid out for CAL_W and zoomed by rm()/mz(): larger in the island's month alone
         text(dc, &month_title(y, m), head_rect(16, cy + 10, CAL_W - 100, cy + 42), pal().text, start);
-        if let Some(tw) = lunar_ui() {
-            if let Some(lt) = lunar_today(y, m, tw) {
+        if let Some(tw) = lunar_ui()
+            && let Some(lt) = lunar_today(y, m, tw) {
                 SelectObject(dc, f_small);
                 text(dc, &lt, head_rect(120, cy + 12, CAL_W - 88, cy + 42), pal().dim, end);
                 SelectObject(dc, f_title);
             }
-        }
         SelectObject(dc, f_glyph);
         text(dc, "\u{E70E}", head_rect(CAL_W - 84, cy + 10, CAL_W - 52, cy + 42), icon_ink(), DT_CENTER);
         text(dc, "\u{E70D}", head_rect(CAL_W - 48, cy + 10, CAL_W - 16, cy + 42), icon_ink(), DT_CENTER);
         SelectObject(dc, f_small);
         let picked = pick_day();
-        if SELDAY.get().0 != 0 && (picked.0, picked.1) == (y, m) {
-            if let Some(label) = day_distance(cal_today(), picked) {
+        if SELDAY.get().0 != 0 && (picked.0, picked.1) == (y, m)
+            && let Some(label) = day_distance(cal_today(), picked) {
                 text(dc, &label, rm(18, cy + 37, CAL_W - 18, cy + 55), pal().accent, start);
             }
-        }
         for (i, d) in crate::fly::cal_wheel::glide::header(week_rule().first_day).iter().enumerate() {
             text(dc, d, rm(col_left(i as i32, cal_rtl()), cy + 54, col_left(i as i32, cal_rtl()) + 42, cy + 78), pal().dim, DT_CENTER);
         }
@@ -67,9 +65,9 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
             if REM_PAST.get() { // in place of the day: the reminders are right under the field
                 SelectObject(dc, f_small);
                 let why = if crate::rem::bad_time(&REM_TEXT.with_borrow(|t| t.clone())) {
-                    t!("Такого времени нет: часы от 0 до 23, минуты от 0 до 59", "No such time: hours are 0 to 23, minutes 0 to 59", ar: "وقت غير صحيح: الساعات من 0 إلى 23، والدقائق من 0 إلى 59", ja: "その時刻はありません: 時は 0～23、分は 0～59 です", pt: "Esse horário não existe: horas de 0 a 23, minutos de 0 a 59", zh: "没有这个时间：小时为 0 至 23，分钟为 0 至 59", es: "Esa hora no existe: horas de 0 a 23, minutos de 0 a 59", de: "Diese Uhrzeit gibt es nicht: Stunden 0 bis 23, Minuten 0 bis 59", fr: "Cette heure n’existe pas : heures de 0 à 23, minutes de 0 à 59", tr: "Böyle bir saat yok: saat 0-23, dakika 0-59", tw: "沒有這個時間：小時為 0 至 23，分鐘為 0 至 59", uk: "Такого часу немає: години від 0 до 23, хвилини від 0 до 59", pl: "Nie ma takiej godziny: godziny od 0 do 23, minuty od 0 do 59")
+                    tr!("topbar.no_such_time_hours_are_0_to_23_minutes_0")
                 } else {
-                    t!("Это время уже прошло: выберите другое", "That time has already passed: pick a later one", ja: "その時刻は過ぎています: 後の時刻を指定してください", pt: "Esse horário já passou: escolha um mais tarde", zh: "该时间已过：请选择之后的时间", es: "Esa hora ya pasó: elige una más tarde", tw: "該時間已過：請選擇較晚的時間", uk: "Цей час уже минув: виберіть інший", fr: "Cette heure est déjà passée : choisissez-en une plus tard", de: "Diese Zeit ist schon vorbei: Wählen Sie eine spätere", tr: "Bu saat geçti: daha geç bir saat seçin", pl: "Ta godzina już minęła: wybierz późniejszą")
+                    tr!("topbar.that_time_has_already_passed_pick_a_late")
                 };
                 text(dc, why, r(20, ry + 6, w - 20, ry + 34), WARN, start);
             } else {
@@ -94,12 +92,12 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
             let typed = REM_TEXT.with_borrow(|t| t.clone());
             let inner = RECT { left: inp.left + sc(10), right: inp.right - sc(8), ..inp };
             if !ime::paint(dc, &typed, inner) {
-                text(dc, t!("Напр. 15:30 позвонить — Enter", "e.g. 15:30 call mum, then Enter", ja: "例: 15:30 電話 — Enter", pt: "ex.: 15:30 ligar — Enter", zh: "例如 15:30 打电话，回车", es: "p. ej., 15:30 llamar a mamá, luego Enter", tw: "例如：15:30 打電話，按 Enter", uk: "Напр. 15:30 зателефонувати — Enter", fr: "15:30 appeler maman, Entrée", de: "z. B. 15:30 Mama anrufen, dann Enter", tr: "15:30 annemi ara, Enter", pl: "np. 15:30 zadzwonić do mamy, potem Enter"), inner, pal().dim, DT_LEFT);
+                text(dc, tr!("topbar.e_g_15_30_call_mum_then_enter"), inner, pal().dim, start);
             }
             let add_bg = mix(card, pal().text, 0.08);
             fill(dc, add, add_bg, sc(10)); // g() only paints while hovered, so the button itself is drawn first
             g(Act::RemAdd, add, add_bg, mix(card, pal().text, 0.16), sc(10));
-            text(dc, t!("Добавить", "Add", ja: "追加", pt: "Add", zh: "添加", es: "Agregar", tw: "新增", uk: "Додати", fr: "Ajouter", de: "Hinzufügen", tr: "Ekle", pl: "Dodaj"), add, pal().accent, DT_CENTER);
+            text(dc, tr!("topbar.add"), add, pal().accent, DT_CENTER);
             for (i, rm) in rems.iter().enumerate() {
                 let top = ry + 74 + 30 * i as i32;
                 fill(dc, rem_del(w, i as i32), mix(card, pal().text, 0.08), sc(13)); // the delete button, visible without hover
@@ -123,14 +121,14 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
         let ny = cm.note_y;
         fill(dc, r(16, ny - 2, w - 16, ny - 1), pal().line, 0);
         SelectObject(dc, f_semi);
-        text(dc, t!("Уведомления", "Notifications", ar: "الإشعارات", ja: "通知", pt: "Notificações", zh: "通知", es: "Notificaciones", de: "Benachrichtigungen", tr: "Bildirimler", tw: "通知", ko: "알림", uk: "Сповіщення", fr: "Notifications", ar: "الإشعارات", de: "Benachrichtigungen", tr: "Bildirimler", pl: "Powiadomienia"), side_r(w, 20, ny + 6, w - 120, ny + 34), pal().text, start);
+        text(dc, tr!("topbar.notifications"), side_r(w, 20, ny + 6, w - 120, ny + 34), pal().text, start);
         let list = &page.notes;
         match list.as_deref() {
             Some(notes @ [_, ..]) => {
                 let clear = side_r(w, w - 110, ny + 6, w - 16, ny + 34);
                 g(Act::NoteClear, clear, pal().bg, pal().hover, sc(8));
                 SelectObject(dc, f_small);
-                text(dc, t!("Очистить", "Clear all", ar: "مسح الكل", ja: "すべて消去", pt: "Limpar tudo", zh: "全部清除", es: "Borrar todo", de: "Alle löschen", fr: "Tout effacer", tr: "Hepsini temizle", tw: "全部清除", uk: "Очистити", pl: "Wyczyść wszystko"), clear, pal().dim, DT_CENTER);
+                text(dc, tr!("topbar.clear_all"), clear, pal().dim, DT_CENTER);
                 if READING.get().is_none() && page.total > crate::notif::ROWS {
                     scroll_mark(dc, w, ny + 40, cm.note_h - 48, crate::notif::ROWS, page.first, page.total);
                 }
@@ -171,7 +169,7 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
             }
             other => {
                 SelectObject(dc, f_small);
-                let msg = if other.is_some() { t!("Новых уведомлений нет", "No new notifications", ar: "لا توجد إشعارات جديدة", ja: "新しい通知はありません", pt: "Nenhuma notificação nova", zh: "没有新通知", es: "No hay notificaciones nuevas", de: "Keine neuen Benachrichtigungen", fr: "Aucune nouvelle notification", tr: "Yeni bildirim yok", tw: "沒有新通知", uk: "Нових сповіщень немає", pl: "Brak nowych powiadomień") } else { t!("Windows не отдаёт уведомления", "Windows does not share notifications", ar: "لا يشارك Windows الإشعارات", ja: "Windows が通知を共有していません", pt: "O Windows não compartilha as notificações", zh: "Windows 未提供通知", es: "Windows no comparte las notificaciones", de: "Windows gibt keine Benachrichtigungen weiter", fr: "Windows ne partage pas les notifications", tr: "Windows bildirimleri paylaşmıyor", tw: "Windows 未提供通知", uk: "Windows не передає сповіщення", pl: "Windows nie udostępnia powiadomień") };
+                let msg = if other.is_some() { tr!("topbar.no_new_notifications") } else { tr!("topbar.windows_does_not_share_notifications") };
                 text(dc, msg, r(16, ny + 38, w - 16, ny + 66), pal().dim, DT_CENTER);
             }
         }

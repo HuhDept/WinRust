@@ -105,7 +105,8 @@ pub(crate) unsafe fn start(window: HWND, index: Option<usize>, system: i32, icon
     let mut panel = RECT::default();
     if GetWindowRect(window, &mut panel) == 0 { return; }
     let bar = BAR.load(Relaxed) as HWND;
-    let anchor = Anchor::new(icon, panel, (window == bar || second::is_bar(window)) && vert(), sc(6));
+    let is_vert = if window == bar { vert() } else if second::is_bar(window) { second::edge_of(window).is_vert() } else { false };
+    let anchor = Anchor::new(icon, panel, is_vert, sc(6));
     let owner = index.and_then(|i| TAPPS.with_borrow(|icons| icons.get(i).map(Owner::of)));
     if owner.is_none() && system == NONE { return; }
     ACTIVE.set(Some(Hover { window, owner, system, anchor, visible: false }));
@@ -126,9 +127,8 @@ pub(crate) unsafe fn leave(window: HWND) {
 }
 
 pub(crate) unsafe fn moved(window: HWND) {
-    if let Some(active) = ACTIVE.get().filter(|v| v.window == window) {
-        if let Some(app) = active.owner { app.post(WM_MOUSEMOVE, active.anchor); }
-    }
+    if let Some(active) = ACTIVE.get().filter(|v| v.window == window)
+        && let Some(app) = active.owner { app.post(WM_MOUSEMOVE, active.anchor); }
 }
 
 fn has_text(tip: &str, key: &str) -> bool {

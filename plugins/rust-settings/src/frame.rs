@@ -134,11 +134,10 @@ fn pace() {
         }
         // Serialize the final check and asynchronous post with deactivation and shutdown.
         state = PACER.lock().unwrap();
-        if state.active && TICK_PENDING.try_post() {
-            if unsafe { PostMessageW(state.hwnd as HWND, WM_ANIM_TICK, 0, 0) } == 0 {
+        if state.active && TICK_PENDING.try_post()
+            && unsafe { PostMessageW(state.hwnd as HWND, WM_ANIM_TICK, 0, 0) } == 0 {
                 ack_tick();
             }
-        }
     }
 }
 

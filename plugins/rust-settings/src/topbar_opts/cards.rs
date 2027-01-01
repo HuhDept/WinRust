@@ -49,55 +49,55 @@ pub(crate) fn close_view() { VIEW.set(if VIEW.get() == TopbarView::BarMenu { Top
 fn island_pill() -> (bool, &'static str) {
     if read_opt("topbar-island.txt") != 0 {
         if read_opt("topbar-island-notch.txt") != 0 {
-            (true, t!("Вырез", "Notch", ar: "النتوء", zh: "刘海", tw: "瀏海", es: "Muesca", ja: "ノッチ", pt: "Entalhe", uk: "Виріз", fr: "Encoche", de: "Notch", tr: "Çentik", pl: "Wcięcie"))
+            (true, tr!("rust_settings.notch"))
         } else {
-            (true, t!("Остров", "Floating", ar: "عائم", zh: "悬浮", tw: "懸浮", es: "Flotante", ja: "フロート", pt: "Flutuante", uk: "Острів", fr: "Flottante", de: "Schwebend", tr: "Yüzen", pl: "Pływający"))
+            (true, tr!("rust_settings.floating"))
         }
     } else {
-        (false, t!("Выкл.", "Off", ar: "إيقاف", zh: "已关闭", tw: "已關閉", es: "Desactivada", ja: "オフ", pt: "Desativada", uk: "Вимк.", fr: "Désactivé", de: "Aus", tr: "Kapalı", pl: "Wył."))
+        (false, tr!("rust_settings.off_4"))
     }
 }
 
 fn card_meta(v: TopbarView) -> (&'static str, u32, String, String) {
     match v {
         TopbarView::Taskbar => ("\u{E90E}", rgb(10, 132, 255),
-            t!("Панель задач", "Taskbar", ar: "شريط المهام", ja: "タスクバー", pt: "Barra de tarefas", zh: "任务栏", es: "Barra de tareas", tw: "工作列", uk: "Панель завдань", fr: "Barre des tâches", de: "Taskleiste", tr: "Görev çubuğu", pl: "Pasek zadań").into(),
-            t!("Положение, скрытие, размер, прозрачность, макет и Пуск.", "Position, auto-hide, size, opacity, layout and Start button.", ar: "الموضع، والإخفاء التلقائي، والحجم، والعتامة، والتخطيط، وزر ابدأ.", zh: "位置、自动隐藏、大小、不透明度、布局与开始按钮。", tw: "位置、自動隱藏、大小、不透明度、配置與開始按鈕。", es: "Posición, ocultar, tamaño, opacidad, diseño e Inicio.", ja: "位置・自動非表示・サイズ・不透明度・配置・スタート。", pt: "Posição, ocultar, tamanho, opacidade, layout e Iniciar.", uk: "Положення, приховування, розмір, прозорість, макет і Пуск.", fr: "Position, masquage automatique, taille, opacité, disposition et bouton Démarrer.", de: "Position, automatisches Ausblenden, Größe, Deckkraft, Anordnung und Start-Schaltfläche.", tr: "Konum, otomatik gizleme, boyut, opaklık, düzen ve Başlat düğmesi.", pl: "Położenie, autoukrywanie, rozmiar, krycie, układ i przycisk Start.").into()),
+            tr!("rust_settings.taskbar_2").into(),
+            tr!("rust_settings.position_auto_hide_size_opacity_layout_a").into()),
         TopbarView::Island => ("", rgb(191, 90, 242),
-            t!("Динамический остров", "Dynamic Island", ar: "Dynamic Island", ja: "ダイナミック アイランド", pt: "Ilha dinâmica", zh: "灵动岛", es: "Isla dinámica", tw: "動態島", uk: "Динамічний острів", fr: "Dynamic Island", de: "Dynamic Island", tr: "Dynamic Island", pl: "Dynamiczna wyspa").into(),
-            t!("Форма, вид в покое, уведомления, показатели и анимация.", "Shape, resting look, alerts, stats and animation.", ar: "الشكل، والمظهر عند السكون، والتنبيهات، والإحصاءات، والرسوم المتحركة.", zh: "形状、空闲外观、提醒、状态统计与动画。", tw: "形狀、閒置外觀、提醒、系統狀態與動畫。", es: "Forma, reposo, avisos, estadísticas y animación.", ja: "形状・待機時・通知・統計・アニメーション。", pt: "Forma, repouso, alertas, estatísticas e animação.", uk: "Форма, вигляд у спокої, сповіщення, показники й анімація.", fr: "Forme, aspect au repos, alertes, statistiques et animation.", de: "Form, Ruheansicht, Hinweise, Statistiken und Animation.", tr: "Şekil, boştaki görünüm, uyarılar, istatistikler ve animasyon.", pl: "Kształt, wygląd w spoczynku, alerty, statystyki i animacja.").into()),
+            tr!("rust_settings.dynamic_island").into(),
+            tr!("rust_settings.shape_resting_look_alerts_stats_and_anim").into()),
         TopbarView::Position => ("\u{E740}", rgb(50, 173, 230),
-            t!("Положение и размер", "Position & size", ar: "الموضع والحجم", ja: "位置とサイズ", pt: "Posição e tamanho", zh: "位置与大小", es: "Posición y tamaño", tw: "位置與大小", uk: "Положення та розмір", fr: "Position et taille", de: "Position und Größe", tr: "Konum ve boyut", pl: "Położenie i rozmiar").into(),
-            t!("Значки, отступы, индикатор, шрифт и плавающий док.", "Icon sizes, spacing, running mark, text and floating dock.", ar: "أحجام الأيقونات، والتباعد، وعلامة التشغيل، والنص، والإرساء العائم.", zh: "图标大小、间距、运行标记、文字与悬浮停靠栏。", tw: "圖示大小、間距、執行標記、文字與浮動 Dock。", es: "Iconos, espaciado, marca activa, texto y dock flotante.", ja: "アイコン・間隔・実行マーク・文字・フローティングドック。", pt: "Ícones, espaçamento, marca, texto e dock flutuante.", uk: "Значки, відступи, індикатор, шрифт і плавучий док.", fr: "Taille des icônes, espacement, repère des applications ouvertes, texte et dock flottant.", de: "Symbolgrößen, Abstände, Markierung geöffneter Apps, Text und schwebendes Dock.", tr: "Simge boyutları, aralık, açık uygulama işareti, metin ve yüzen dock.", pl: "Rozmiary ikon, odstępy, znacznik działania, tekst i pływający dok.").into()),
+            tr!("rust_settings.position_size").into(),
+            tr!("rust_settings.icon_sizes_spacing_running_mark_text_and").into()),
         TopbarView::Buttons => ("\u{E8A9}", rgb(255, 159, 10),
-            t!("Кнопки и виджеты", "Buttons & widgets", ar: "الأزرار وعناصر واجهة المستخدم", ja: "ボタンとウィジェット", pt: "Botões e widgets", zh: "按钮与小组件", es: "Botones y widgets", tw: "按鈕與小工具", uk: "Кнопки та віджети", fr: "Boutons et widgets", de: "Schaltflächen und Widgets", tr: "Düğmeler ve pencere öğeleri", pl: "Przyciski i widżety").into(),
-            t!("Поиск, макет Пуска, питание, трей и CPU/RAM.", "Search, Start layout, power buttons, tray and CPU/RAM.", ar: "البحث، وتخطيط ابدأ، وأزرار الطاقة، وعلبة النظام، وCPU/RAM.", zh: "搜索、开始菜单布局、电源、托盘与 CPU/RAM。", tw: "搜尋、開始功能表配置、電源、系統匣與 CPU/RAM。", es: "Buscar, diseño de Inicio, energía, bandeja y CPU/RAM.", ja: "検索・スタート配置・電源・トレイ・CPU/RAM。", pt: "Busca, layout do Iniciar, energia, bandeja e CPU/RAM.", uk: "Пошук, макет Пуску, живлення, трей і CPU/RAM.", fr: "Recherche, disposition de Démarrer, boutons d’alimentation, zone de notification et CPU/RAM.", de: "Suche, Startlayout, Ein/Aus-Schaltflächen, Infobereich und CPU/RAM.", tr: "Arama, Başlat düzeni, güç düğmeleri, sistem tepsisi ve CPU/RAM.", pl: "Wyszukiwanie, układ Start, przyciski zasilania, zasobnik i CPU/RAM.").into()),
+            tr!("rust_settings.buttons_widgets").into(),
+            tr!("rust_settings.search_start_layout_power_buttons_tray_a").into()),
         TopbarView::Windows => ("\u{E7F4}", rgb(88, 86, 214),
-            t!("Окна и уведомления", "Windows & alerts", ar: "النوافذ والتنبيهات", ja: "ウィンドウと通知", pt: "Janelas e alertas", zh: "窗口与通知", es: "Ventanas y avisos", tw: "視窗與通知", uk: "Вікна та сповіщення", fr: "Fenêtres et alertes", de: "Fenster und Hinweise", tr: "Pencereler ve uyarılar", pl: "Okna i alerty").into(),
-            t!("Мониторы, превью, колесо мыши, Alt+Tab и уведомления.", "Monitors, previews, wheel, Alt+Tab and notifications.", ar: "الشاشات، والمعاينات، والعجلة، وAlt+Tab، والإعلامات.", zh: "多显示器、预览、滚轮、Alt+Tab 与通知。", tw: "多顯示器、預覽、滾輪、Alt+Tab 與通知。", es: "Monitores, vistas previas, rueda, Alt+Tab y avisos.", ja: "モニター・プレビュー・ホイール・Alt+Tab・通知。", pt: "Monitores, prévias, roda, Alt+Tab e notificações.", uk: "Монітори, прев’ю, коліщатко, Alt+Tab і сповіщення.", fr: "Écrans, aperçus, molette, Alt+Tab et notifications.", de: "Monitore, Vorschauen, Mausrad, Alt+Tab und Benachrichtigungen.", tr: "Ekranlar, önizlemeler, tekerlek, Alt+Tab ve bildirimler.", pl: "Monitory, podglądy, kółko, Alt+Tab i powiadomienia.").into()),
+            tr!("rust_settings.windows_alerts").into(),
+            tr!("rust_settings.monitors_previews_wheel_alt_tab_and_noti").into()),
         TopbarView::Shots => ("\u{E722}", rgb(255, 55, 95),
-            t!("Снимки экрана", "Screenshots", ar: "لقطات الشاشة", ja: "スクリーンショット", pt: "Capturas de tela", zh: "截图与录屏", es: "Capturas", tw: "螢幕擷取", uk: "Знімки екрана", fr: "Captures d’écran", de: "Bildschirmfotos", tr: "Ekran görüntüleri", pl: "Zrzuty ekranu").into(),
-            t!("PrtSc, лупа, формат и запись звука.", "PrtSc hotkey, magnifier, format and sound recording.", ar: "مفتاح اختصار PrtSc، والمكبّر، والتنسيق، وتسجيل الصوت.", zh: "PrtSc 快捷键、放大镜、格式与录音。", tw: "PrtSc 快速鍵、放大鏡、格式與錄音。", es: "PrtSc, lupa, formato y grabación de audio.", ja: "PrtSc・拡大鏡・形式・録音。", pt: "PrtSc, lupa, formato e gravação de áudio.", uk: "PrtSc, лупа, формат і запис звуку.", fr: "Touche Impr. écran, loupe, format et enregistrement du son.", de: "Druck-Taste, Lupe, Format und Tonaufnahme.", tr: "PrtSc tuşu, büyüteç, biçim ve ses kaydı.", pl: "Klawisz PrtSc, lupa, format i nagrywanie dźwięku.").into()),
+            tr!("rust_settings.screenshots").into(),
+            tr!("rust_settings.prtsc_hotkey_magnifier_format_and_sound").into()),
         TopbarView::Clock => ("\u{E823}", rgb(48, 209, 88),
-            t!("Часы", "Clock", ar: "الساعة", ja: "時計", pt: "Relógio", zh: "时钟", es: "Reloj", tw: "時鐘", uk: "Годинник", fr: "Horloge", de: "Uhr", tr: "Saat", pl: "Zegar").into(),
-            t!("Время 12/24 ч, дата, секунды, день и номер недели.", "12/24 h time, date format, seconds, weekday and week.", ar: "وقت 12/24 ساعة، وتنسيق التاريخ، والثواني، ويوم الأسبوع، والأسبوع.", zh: "12/24 小时制、日期格式、秒数、星期与周数。", tw: "12/24 小時制、日期格式、秒數、星期與週數。", es: "Hora 12/24 h, fecha, segundos, día y semana.", ja: "12/24時間・日付・秒・曜日・週番号。", pt: "Hora 12/24 h, data, segundos, dia e semana.", uk: "Час 12/24 год, дата, секунди, день і номер тижня.", fr: "Heure sur 12 ou 24 h, format de date, secondes, jour et semaine.", de: "12/24-Stunden-Zeit, Datumsformat, Sekunden, Wochentag und Woche.", tr: "12/24 saat, tarih biçimi, saniye, gün ve hafta.", pl: "Czas 12/24 h, format daty, sekundy, dzień i numer tygodnia.").into()),
+            tr!("rust_settings.clock").into(),
+            tr!("rust_settings.k_12_24_h_time_date_format_seconds_weekday").into()),
         TopbarView::Enhancements => ("\u{E9E9}", rgb(30, 165, 133),
             enhancements::title().into(),
-            t!("F1, миниатюры, папки, расширения и вставка файлов.", "F1, previews, folders, extensions and pasting files.", es: "F1, vistas previas, carpetas, extensiones y pegado de archivos.", ar: "F1، والمعاينات، والمجلدات، والملحقات، ولصق الملفات.", tw: "F1、縮圖、資料夾、副檔名和貼上檔案。", fr: "F1, aperçus, dossiers, extensions et collage de fichiers.", de: "F1, Vorschauen, Ordner, Erweiterungen und Einfügen von Dateien.", tr: "F1, önizlemeler, klasörler, uzantılar ve dosya yapıştırma.", pl: "F1, podglądy, foldery, rozszerzenia i wklejanie plików.").into()),
+            tr!("rust_settings.f1_previews_folders_extensions_and_pasti").into()),
         _ => ("\u{E771}", rgb(48, 176, 199),
-            t!("Тема и редакторы", "Theme & editors", ar: "السمة والمحررات", ja: "テーマと編集", pt: "Tema e editores", zh: "主题与编辑器", es: "Tema y editores", tw: "佈景主題與編輯器", uk: "Тема й редактори", fr: "Thème et éditeurs", de: "Design und Editoren", tr: "Tema ve düzenleyiciler", pl: "Motyw i edytory").into(),
-            t!("Цвета, затемнение, виды, меню, клавиши и сброс.", "Colors, dimming, looks, bar menu, hotkeys and reset.", ar: "الألوان، والتعتيم، والمظاهر، وقائمة الشريط، ومفاتيح الاختصار، وإعادة التعيين.", zh: "颜色、变暗、外观、菜单、快捷键与重置。", tw: "色彩、變暗、外觀、選單、快速鍵與重設。", es: "Colores, atenuación, aspectos, menú, atajos y reinicio.", ja: "色・減光・外観・メニュー・キー・リセット。", pt: "Cores, escurecimento, visuais, menu, atalhos e reset.", uk: "Кольори, затемнення, вигляди, меню, клавіші й скидання.", fr: "Couleurs, assombrissement, apparences, menu de la barre, raccourcis et réinitialisation.", de: "Farben, Abdunkeln, Designs, Leistenmenü, Tastenkürzel und Zurücksetzen.", tr: "Renkler, karartma, görünümler, çubuk menüsü, kısayollar ve sıfırlama.", pl: "Kolory, przyciemnianie, style, menu paska, skróty i resetowanie.").into()),
+            tr!("rust_settings.theme_editors").into(),
+            tr!("rust_settings.colors_dimming_looks_bar_menu_hotkeys_an").into()),
     }
 }
 
 pub(crate) fn subtitle() -> &'static str {
-    t!("Настройте панель задач, остров, кнопки, снимки и часы.", "Configure the taskbar, Dynamic Island, buttons, screenshots and clock.", ar: "تكوين شريط المهام، وDynamic Island، والأزرار، ولقطات الشاشة، والساعة.", zh: "配置任务栏、灵动岛、按钮、截图与时钟。", tw: "設定工作列、動態島、按鈕、螢幕擷取與時鐘。", es: "Configura la barra, Isla dinámica, botones, capturas y reloj.", ja: "タスクバー・アイランド・ボタン・スクリーンショット・時計を設定します。", pt: "Configure a barra, Ilha dinâmica, botões, capturas e relógio.", uk: "Налаштуйте панель, острів, кнопки, знімки й годинник.", fr: "Réglez la barre des tâches, la Dynamic Island, les boutons, les captures d’écran et l’horloge.", de: "Taskleiste, Dynamic Island, Schaltflächen, Bildschirmfotos und Uhr einrichten.", tr: "Görev çubuğunu, Dynamic Island'ı, düğmeleri, ekran görüntülerini ve saati ayarla.", pl: "Skonfiguruj pasek zadań, Dynamiczną wyspę, przyciski, zrzuty ekranu i zegar.")
+    tr!("rust_settings.configure_the_taskbar_dynamic_island_but")
 }
 
 pub(crate) fn page_title() -> String {
     match VIEW.get() {
         TopbarView::Home => String::new(),
-        TopbarView::BarMenu => t!("Меню панели", "Bar menu", ar: "قائمة الشريط", zh: "任务栏菜单", tw: "工作列選單", es: "Menú de la barra", ja: "バーメニュー", pt: "Menu da barra", uk: "Меню панелі", fr: "Menu de la barre", de: "Leistenmenü", tr: "Çubuk menüsü", pl: "Menu paska").into(),
+        TopbarView::BarMenu => tr!("rust_settings.bar_menu").into(),
         v => card_meta(v).2,
     }
 }

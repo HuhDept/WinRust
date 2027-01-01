@@ -106,15 +106,7 @@ pub(crate) unsafe fn point_on_row(h: HWND, cr: RECT, pt: POINT) -> bool {
 
 /// True when the client point is on a thumbnail grid item card; the gaps between the cards are margins.
 pub(crate) unsafe fn point_on_grid(h: HWND, cr: RECT, pt: POINT) -> bool {
-    if pt.x < 0 || pt.y < 0 || pt.x >= cr.right || pt.y >= cr.bottom { return false; }
-    let mut ht: LVHITTESTINFO = std::mem::zeroed();
-    ht.pt = pt;
-    let i = SendMessageW(h, LVM_HITTEST, 0, &mut ht as *mut _ as isize);
-    let Some(i) = usize::try_from(i).ok() else { return false };
-    let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
-    if SendMessageW(h, LVM_GETITEMRECT, i, &mut r as *mut _ as isize) == 0 { return false; }
-    let card = grid_card_rect(r);
-    pt.x >= card.left && pt.x < card.right && pt.y >= card.top && pt.y < card.bottom
+    grid_item_at(h, cr, pt).is_some()
 }
 
 pub(crate) fn marquee_rect_for(h: HWND) -> Option<RECT> {
@@ -205,7 +197,7 @@ pub(crate) unsafe fn move_margin_drag(h: HWND, pt: POINT) {
                 if cell.right < new_r.left - slack || cell.left > new_r.right + slack || cell.bottom < new_r.top - slack || cell.top > new_r.bottom + slack { continue; }
                 let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
                 if SendMessageW(h, LVM_GETITEMRECT, i, &mut r as *mut _ as isize) == 0 { continue; }
-                let card = grid_card_rect(r);
+                let card = grid_item_rect(h, r);
                 wanted[i] = card.right > new_r.left && card.left < new_r.right && card.bottom > new_r.top && card.top < new_r.bottom;
             }
         }
@@ -247,7 +239,7 @@ pub(crate) unsafe fn move_margin_drag(h: HWND, pt: POINT) {
         SendMessageW(h, LVM_SETITEMSTATE, i, &it as *const _ as isize);
         if custom_rows(h) { redraw_row(h, i as isize); }
     }
-    MARQUEE.with_borrow_mut(|m| if let Some(m) = m.as_mut() { if m.hwnd == h { m.cur = pt; } });
+    MARQUEE.with_borrow_mut(|m| if let Some(m) = m.as_mut() && m.hwnd == h { m.cur = pt; });
     let mut dirty = old_r;
     if new_r.right > new_r.left || new_r.bottom > new_r.top {
         if dirty.right <= dirty.left && dirty.bottom <= dirty.top { dirty = new_r; } else {
@@ -261,9 +253,8 @@ pub(crate) unsafe fn move_margin_drag(h: HWND, pt: POINT) {
 pub(crate) unsafe fn finish_margin_drag(h: HWND, release: bool, pt: Option<POINT>) {
     if !marquee_active(h) { return; }
     if let Some(p) = pt { move_margin_drag(h, p); }
-    if let Some(m) = MARQUEE.with_borrow_mut(|m| m.take()) {
-        if m.hwnd == h { invalidate_marquee(h, norm_rect(m.start, m.cur)); }
-    }
+    if let Some(m) = MARQUEE.with_borrow_mut(|m| m.take())
+        && m.hwnd == h { invalidate_marquee(h, norm_rect(m.start, m.cur)); }
     if release && GetCapture() == h { ReleaseCapture(); }
 }
 

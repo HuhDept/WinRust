@@ -20,10 +20,20 @@ $start = @{ FilePath = "target\debug\$Name.exe"; PassThru = $true }
 if ($Rest) { $start.ArgumentList = $Rest }
 $p = Start-Process @start
 try {
-    for ($i = 0; $i -lt 50 -and -not $p.MainWindowHandle; $i++) { Start-Sleep -Milliseconds 100; $p.Refresh() }
-    if (-not $p.MainWindowHandle) { throw "$Name showed no window (already running, or it exited)" }
-    Start-Sleep -Milliseconds 800 # first paint and the data behind it
     $r = New-Object Shot+RECT
+    for ($i = 0; $i -lt 50; $i++) {
+        Start-Sleep -Milliseconds 100; $p.Refresh()
+        # rust-explorer hands over to a copy of itself and ends at once: the window, and the process to close, are the copy's
+        if ($p.HasExited) {
+            $child = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($p.Id) AND Name='$Name.exe'" | Select-Object -First 1
+            if ($child) { $p = Get-Process -Id $child.ProcessId }
+            continue
+        }
+        # a window without a size is not the program's yet
+        if ($p.MainWindowHandle -and [Shot]::GetWindowRect($p.MainWindowHandle, [ref]$r) -and $r.R -gt $r.L) { break }
+    }
+    if ($p.HasExited -or -not $p.MainWindowHandle) { throw "$Name showed no window (already running, or it exited)" }
+    Start-Sleep -Milliseconds 800 # first paint and the data behind it
     [void][Shot]::GetWindowRect($p.MainWindowHandle, [ref]$r)
     $bmp = New-Object System.Drawing.Bitmap ($r.R - $r.L), ($r.B - $r.T)
     $g = [System.Drawing.Graphics]::FromImage($bmp)

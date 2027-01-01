@@ -89,29 +89,31 @@ pub(super) unsafe fn wheel(hwnd: HWND, wp: WPARAM, lp: LPARAM) {
     if h == TASKVIEW {
         return; // the main dock steps through the desktops there; not a place to change the volume by accident
     }
-    let wins = if h > 0 && crate::opt(crate::Opt::WheelWindow) != 0 { wins_here(hwnd, h) } else { Vec::new() };
+    let wins = if h > 0 && crate::wheel_window_enabled() { wins_here(hwnd, h) } else { Vec::new() };
     let (wx, wy) = ((lp & 0xffff) as i16 as i32, ((lp >> 16) & 0xffff) as i16 as i32);
     let mut r: RECT = zeroed();
     GetWindowRect(hwnd, &mut r);
-    let target = crate::bar_wheel::wheel_target(wx, wy, r, false, h != VOL_I && crate::opt(crate::Opt::WheelBright) != 0);
+    let target = crate::bar::wheel::wheel_target(wx, wy, r, false, h != VOL_I && crate::opt(crate::Opt::WheelBright) != 0);
     let key = if !wins.is_empty() {
         h
-    } else if target == crate::bar_wheel::WheelTarget::Brightness {
-        crate::bar_wheel::WHEEL_BRIGHT_KEY
+    } else if target == crate::bar::wheel::WheelTarget::Brightness {
+        crate::bar::wheel::WHEEL_BRIGHT_KEY
     } else {
         NONE
     };
-    let steps = crate::bar_input::wheel_notches(key, wp);
+    let steps = crate::bar::input::wheel_notches(key, wp);
     if steps == 0 {
         return; // part of a notch, from a touchpad
     }
     if !wins.is_empty() {
+        KillTimer(hwnd, super::wnd::PREVIEW_TIMER);
+        crate::thumbs::hide_preview();
         return crate::wheel_window(&wins, steps);
     }
-    if target == crate::bar_wheel::WheelTarget::Brightness {
-        return crate::bar_wheel::add_brightness(hwnd, steps);
+    if target == crate::bar::wheel::WheelTarget::Brightness {
+        return crate::bar::wheel::add_brightness(hwnd, steps);
     }
-    if !crate::bar_input::wheel_sets_volume(h, crate::opt(crate::Opt::WheelVolIcon) != 0) { return; }
+    if !crate::bar::input::wheel_sets_volume(h, crate::opt(crate::Opt::WheelVolIcon) != 0) { return; }
     crate::status::add_volume(2 * steps);
     press(hwnd, VOL_I);
 }

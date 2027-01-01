@@ -98,7 +98,7 @@ pub(super) unsafe fn tray_msg(d: &[u8]) -> (bool, bool) {
         }
         match (op, pos) {
             (2, Some(i)) => {
-                DestroyIcon(t.remove(i).icon);
+                free_icon(t.remove(i).icon);
                 changed = true;
                 true
             }
@@ -159,14 +159,12 @@ pub(super) unsafe fn tray_msg(d: &[u8]) -> (bool, bool) {
                     let ic = if raw.is_null() { null_mut() } else { CopyIcon(raw) };
                     match tray_icon::icon_frame(!x.icon.is_null(), raw.is_null(), !ic.is_null()) {
                         tray_icon::IconFrame::Clear => {
-                            DestroyIcon(x.icon);
+                            free_icon(x.icon);
                             x.icon = null_mut();
                             changed = true;
                         }
                         tray_icon::IconFrame::Show => {
-                            if !x.icon.is_null() {
-                                DestroyIcon(x.icon);
-                            }
+                            free_icon(x.icon);
                             x.icon = ic;
                             changed = true;
                         }
@@ -176,12 +174,11 @@ pub(super) unsafe fn tray_msg(d: &[u8]) -> (bool, bool) {
                 if op == 0 || flags & (4 | 0x80) != 0 {
                     x.standard_tip = flags & 0x80 != 0; // NIF_SHOWTIP survives icon-only updates
                 }
-                if let Some(tip) = tip {
-                    if x.tip != tip {
+                if let Some(tip) = tip
+                    && x.tip != tip {
                         x.tip = tip;
                         changed = true;
                     }
-                }
                 if flags & 0x10 != 0 {
                     said = balloon(d, &x.key);
                 }

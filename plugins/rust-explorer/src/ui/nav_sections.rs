@@ -1,6 +1,6 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 //! The three sections of the left pane — Quick access, Drives and Network: each heading folds its rows on a click.
-//! The folded state lasts while the window is open (no file is written).
+//! Drives and Network remember their folded state across restarts; Quick access and Devices remain window-local.
 use super::*;
 use super::nav_pins::NAV;
 use std::cell::Cell;
@@ -13,7 +13,7 @@ pub(crate) use save::*;
 pub enum Section { Quick, Drives, Devices, Network }
 
 thread_local! {
-    static FOLDED: Cell<u8> = const { Cell::new(0) };
+    static FOLDED: Cell<u8> = Cell::new(fold_dir().map(|dir| read_saved_folds(&dir)).unwrap_or(0));
     static PORTABLE_SCAN: Cell<u32> = const { Cell::new(0) };
     static PORTABLE_IN_FLIGHT: Cell<bool> = const { Cell::new(false) };
     static PORTABLE_RESCAN: Cell<bool> = const { Cell::new(false) };
@@ -21,26 +21,62 @@ thread_local! {
 
 fn bit(s: Section) -> u8 { 1 << s as u8 }
 
+fn with_fold(mask: u8, s: Section, folded: bool) -> u8 {
+    if folded { mask | bit(s) } else { mask & !bit(s) }
+}
+
+fn fold_dir() -> Option<PathBuf> {
+    std::env::var_os("APPDATA").filter(|p| !p.is_empty()).map(|p| PathBuf::from(p).join("WinRust"))
+}
+
+fn fold_marker(dir: &std::path::Path, s: Section) -> Option<PathBuf> {
+    Some(dir.join(match s {
+        Section::Drives => "nav-drives-folded",
+        Section::Network => "nav-network-folded",
+        _ => return None,
+    }))
+}
+
+fn read_saved_folds(dir: &std::path::Path) -> u8 {
+    [Section::Drives, Section::Network].into_iter().fold(0, |mask, s| {
+        with_fold(mask, s, fold_marker(dir, s).is_some_and(|p| p.is_file()))
+    })
+}
+
+/// Separate markers preserve independent choices, even when two windows write different sections.
+fn write_saved_fold(dir: &std::path::Path, s: Section, folded: bool) -> std::io::Result<()> {
+    let Some(path) = fold_marker(dir, s) else { return Ok(()) };
+    if folded {
+        std::fs::create_dir_all(dir)?;
+        std::fs::write(path, "1")
+    } else {
+        match std::fs::remove_file(path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            result => result,
+        }
+    }
+}
+
 /// Whether this window shows section `s` folded.
 pub fn section_folded(s: Section) -> bool { FOLDED.get() & bit(s) != 0 }
 
 /// Folds or unfolds section `s`; the caller lays the pane out again (`nav_refresh`).
 pub fn set_section_folded(s: Section, folded: bool) {
-    let b = bit(s);
-    FOLDED.set(if folded { FOLDED.get() | b } else { FOLDED.get() & !b });
+    FOLDED.set(with_fold(FOLDED.get(), s, folded));
+    if let Some(dir) = fold_dir() { let _ = write_saved_fold(&dir, s, folded); }
 }
 
-fn drives_label() -> &'static str { t!("Диски", "Drives", ar: "محركات الأقراص", ja: "ドライブ", pt: "Unidades", zh: "磁盘分区", cs: "Disky", es: "Unidades", de: "Laufwerke", fr: "Lecteurs", tr: "Sürücüler", tw: "磁碟分區", ko: "드라이브", uk: "Диски", pl: "Dyski") }
-pub(crate) fn network_label() -> &'static str { t!("Сеть", "Network", ar: "الشبكة", ja: "ネットワーク", pt: "Rede", zh: "网络", cs: "Síť", es: "Red", de: "Netzwerk", fr: "Réseau", tr: "Ağ", tw: "網路", ko: "네트워크", uk: "Мережа", pl: "Sieć") }
+fn drives_label() -> &'static str { tr!("rust_explorer.drives_2") }
+pub(crate) fn network_label() -> &'static str { tr!("rust_explorer.network_2") }
 
 fn head(sec: Section, title: &str) -> NavItem {
-    NavItem { title: title.into(), path: PathBuf::new(), glyph: "", cap: None, sec: Some(sec) }
+    NavItem { title: title.into(), path: PathBuf::new(), glyph: "", cap: None, sec: Some(sec), depth: 0 }
 }
 
 fn drive_item(d: &Drive) -> NavItem {
     NavItem {
         title: d.title.clone(), path: PathBuf::from(&d.root), glyph: if d.icon == SIID_DRIVENET { "\u{E8CE}" } else { "\u{EDA2}" },
-        cap: d.cap, sec: None,
+        cap: d.cap, sec: None, depth: 0,
     }
 }
 
@@ -65,44 +101,53 @@ fn build_nav(h: HWND, devices: Vec<crate::sh::PortableDevice>) {
     let mut v = vec![head(Section::Quick, pins::heading())];
     let mut pin_count = 0;
     if !section_folded(Section::Quick) {
-        v.push(NavItem { title: crate::home_label().into(), path: PathBuf::from(crate::HOME), glyph: "\u{E80F}", cap: None, sec: None });
-        let rows = pin_rows();
-        pin_count = rows.len();
+        v.push(NavItem { title: crate::home_label().into(), path: PathBuf::from(crate::HOME), glyph: "\u{E80F}", cap: None, sec: None, depth: 0 });
+        let (rows, count) = quick_rows();
+        pin_count = count;
         v.extend(rows);
-        if let Some(p) = onedrive().filter(|_| !onedrive_hidden()) {
-            v.push(NavItem { title: "OneDrive".into(), path: p, glyph: ONEDRIVE_GLYPH, cap: None, sec: None });
-        }
-        if recent_allowed() { v.push(NavItem { title: recent_label().into(), path: RECENT.into(), glyph: "\u{E823}", cap: None, sec: None }); }
+        if recent_allowed() { v.push(NavItem { title: recent_label().into(), path: RECENT.into(), glyph: "\u{E823}", cap: None, sec: None, depth: 0 }); }
         let favorites = labels::folders();
         if !favorites.is_empty() {
             let folded = labels::folded();
-            v.push(NavItem { title: labels::favorites_label().into(), path: FAVORITES.into(), glyph: if folded { "\u{E76C}" } else { "\u{E70D}" }, cap: None, sec: None });
-            if !folded { v.extend(favorites.into_iter().map(|p| NavItem { title: label(&p), path: p, glyph: FAVORITE_GLYPH, cap: None, sec: None })); }
+            v.push(NavItem { title: labels::favorites_label().into(), path: FAVORITES.into(), glyph: if folded { "\u{E76C}" } else { "\u{E70D}" }, cap: None, sec: None, depth: 0 });
+            if !folded { v.extend(favorites.into_iter().map(|p| NavItem { title: label(&p), path: p, glyph: FAVORITE_GLYPH, cap: None, sec: None, depth: 0 })); }
         }
-        v.push(NavItem { title: t!("Корзина", "Recycle Bin", ar: "سلة المحذوفات", ja: "ごみ箱", pt: "Lixeira", zh: "回收站", es: "Papelera de reciclaje", de: "Papierkorb", fr: "Corbeille", tr: "Geri Dönüşüm Kutusu", tw: "資源回收筒", ko: "휴지통", uk: "Кошик", pl: "Kosz").into(), path: PathBuf::from(crate::BIN), glyph: "\u{E74D}", cap: None, sec: None });
-        v.push(NavItem { title: pc_label().into(), path: THIS_PC.into(), glyph: "\u{E7F4}", cap: None, sec: None });
+        v.push(NavItem { title: tr!("rust_explorer.recycle_bin").into(), path: PathBuf::from(crate::BIN), glyph: "\u{E74D}", cap: None, sec: None, depth: 0 });
+        v.push(NavItem { title: pc_label().into(), path: THIS_PC.into(), glyph: "\u{E7F4}", cap: None, sec: None, depth: 0 });
     }
     let drives = drive_inventory();
     v.push(head(Section::Drives, drives_label()));
     if !section_folded(Section::Drives) {
-        v.extend(drives.iter().filter(|d| d.icon != SIID_DRIVENET).map(drive_item));
+        for d in drives.iter().filter(|d| d.icon != SIID_DRIVENET) {
+            let item = drive_item(d);
+            let root = item.path.clone();
+            v.push(item);
+            nav_tree::append_children(&root, 1, &mut v);
+        }
     }
     if !devices.is_empty() {
         v.push(head(Section::Devices, devices_label()));
         if !section_folded(Section::Devices) {
             for d in &devices {
-                v.push(NavItem { title: d.name.clone(), path: d.path.clone(), glyph: "\u{E8EA}", cap: None, sec: None });
+                v.push(NavItem { title: d.name.clone(), path: d.path.clone(), glyph: "\u{E8EA}", cap: None, sec: None, depth: 0 });
             }
         }
     }
     v.push(head(Section::Network, network_label()));
     if !section_folded(Section::Network) {
-        v.push(NavItem { title: t!("Компьютеры в сети", "Network computers", ar: "أجهزة الشبكة", ja: "ネットワークのコンピューター", pt: "Computadores da rede", zh: "网络计算机", cs: "Počítače v síti", es: "Equipos de la red", de: "Netzwerkcomputer", fr: "Ordinateurs du réseau", tr: "Ağdaki bilgisayarlar", tw: "網路電腦", ko: "네트워크 컴퓨터", uk: "Комп'ютери в мережі", pl: "Komputery w sieci").into(), path: crate::NETWORK.into(), glyph: "\u{E968}", cap: None, sec: None });
-        v.extend(drives.iter().filter(|d| d.icon == SIID_DRIVENET).map(drive_item));
-        for d in wsl_distros() {
-            v.push(NavItem { path: PathBuf::from(format!(r"\\wsl.localhost\{d}\")), title: d, glyph: "\u{E756}", cap: None, sec: None });
+        v.push(NavItem { title: tr!("rust_explorer.network_computers").into(), path: crate::NETWORK.into(), glyph: "\u{E968}", cap: None, sec: None, depth: 0 });
+        for d in drives.iter().filter(|d| d.icon == SIID_DRIVENET) {
+            let item = drive_item(d);
+            let root = item.path.clone();
+            v.push(item);
+            nav_tree::append_children(&root, 1, &mut v);
         }
-        v.push(NavItem { title: t!("Подключить сетевой диск…", "Map network drive…", ar: "تعيين محرك أقراص الشبكة…", ja: "ネットワーク ドライブの割り当て…", pt: "Mapear unidade de rede…", zh: "映射网络驱动器…", es: "Conectar a unidad de red…", fr: "Connecter un lecteur réseau…", ko: "네트워크 드라이브 연결…", tw: "連線網路磁碟機…", uk: "Підключити мережевий диск…", de: "Netzlaufwerk verbinden…", pl: "Mapuj dysk sieciowy…").into(), path: PathBuf::from(MAPDRIVE), glyph: "\u{E710}", cap: None, sec: None });
+        for d in wsl_distros() {
+            let root = PathBuf::from(format!(r"\\wsl.localhost\{d}\"));
+            v.push(NavItem { path: root.clone(), title: d, glyph: "\u{E756}", cap: None, sec: None, depth: 0 });
+            nav_tree::append_children(&root, 1, &mut v);
+        }
+        v.push(NavItem { title: tr!("rust_explorer.map_network_drive").into(), path: PathBuf::from(MAPDRIVE), glyph: "\u{E710}", cap: None, sec: None, depth: 0 });
     }
     set_save_row(&mut v, place_to_save().is_some());
     DRIVES.set(drives);
@@ -175,24 +220,45 @@ pub(crate) fn on_portable_devices(
 
 #[cfg(test)]
 mod tests {
-    use super::{Section, section_folded, set_section_folded};
+    use super::{Section, bit, with_fold, read_saved_folds, write_saved_fold};
 
     #[test]
     fn sections_fold_independently() {
-        set_section_folded(Section::Drives, true);
-        assert!(section_folded(Section::Drives));
-        assert!(!section_folded(Section::Quick) && !section_folded(Section::Devices) && !section_folded(Section::Network));
-        set_section_folded(Section::Quick, true);
-        set_section_folded(Section::Drives, false);
-        assert!(section_folded(Section::Quick) && !section_folded(Section::Drives) && !section_folded(Section::Devices) && !section_folded(Section::Network));
-        set_section_folded(Section::Devices, true);
-        assert!(section_folded(Section::Devices) && !section_folded(Section::Network));
-        set_section_folded(Section::Network, true);
-        assert!(section_folded(Section::Quick) && section_folded(Section::Devices) && section_folded(Section::Network));
-        set_section_folded(Section::Quick, false);
-        set_section_folded(Section::Devices, false);
-        set_section_folded(Section::Network, false);
-        assert!(!section_folded(Section::Quick) && !section_folded(Section::Drives) && !section_folded(Section::Devices) && !section_folded(Section::Network));
+        let mut mask = 0;
+        let sections = [Section::Quick, Section::Drives, Section::Devices, Section::Network];
+        for s in sections {
+            mask = with_fold(mask, s, true);
+            assert_ne!(mask & bit(s), 0);
+        }
+        for s in sections {
+            assert_ne!(mask & bit(s), 0);
+            mask = with_fold(mask, s, false);
+            assert_eq!(mask & bit(s), 0);
+        }
+        assert_eq!(mask, 0);
+    }
+
+    #[test]
+    fn only_drives_and_network_round_trip_independently() {
+        use std::fs;
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let stamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let dir = std::env::temp_dir().join(format!("rx-nav-folds-{}-{stamp}", std::process::id()));
+        assert_eq!(read_saved_folds(&dir), 0);
+        write_saved_fold(&dir, Section::Quick, true).unwrap();
+        write_saved_fold(&dir, Section::Devices, true).unwrap();
+        assert!(!dir.exists());
+        write_saved_fold(&dir, Section::Drives, false).unwrap();
+        write_saved_fold(&dir, Section::Drives, true).unwrap();
+        assert_eq!(read_saved_folds(&dir), bit(Section::Drives));
+        write_saved_fold(&dir, Section::Network, true).unwrap();
+        assert_eq!(read_saved_folds(&dir), bit(Section::Drives) | bit(Section::Network));
+        write_saved_fold(&dir, Section::Drives, false).unwrap();
+        write_saved_fold(&dir, Section::Drives, false).unwrap();
+        assert_eq!(read_saved_folds(&dir), bit(Section::Network));
+        write_saved_fold(&dir, Section::Network, false).unwrap();
+        assert_eq!(read_saved_folds(&dir), 0);
+        fs::remove_dir(dir).unwrap();
     }
 
     #[test]

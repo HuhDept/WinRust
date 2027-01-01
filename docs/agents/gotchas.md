@@ -47,6 +47,17 @@ A running exe cannot be overwritten but can be renamed. Update code renames the 
 and sweeps leftovers on the next run. New programs start from the next sign-in, reboot or restart by `rs-shell`. Do not "fix" this
 with delete-and-copy.
 
+## Safe uninstall, `Winlogon\Shell`, and journal retries
+
+- Clear `HKCU\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\Shell` if it points to `rs-shell.exe` before deleting
+  executables.
+- Never uninstall `topbar` if uninstalling `rust-explorer` failed.
+- Do not call `MoveFileExW(..., MOVEFILE_DELAY_UNTIL_REBOOT)` and return `Ok(())`: that breaks journal retry and idempotency
+  semantics.
+- Call `task::stop` before `task::delete` when removing scheduled tasks.
+- Always call `SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, null, null)` without `SHCNF_FLUSH`, so a hung Explorer never
+  stalls the installer.
+
 ## Starting programs after FreeConsole
 
 A console exe started with a console of its own (a logon task, or `launch::program`) that calls `FreeConsole()` keeps the closed

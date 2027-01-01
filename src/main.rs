@@ -52,7 +52,7 @@ const fn rgb(r: u8, g: u8, b: u8) -> u32 {
 struct Tr(&'static str, &'static str, &'static str, &'static str, &'static str);
 impl Tr {
     fn get(&self) -> &'static str {
-        i18n::tables::extra(self.1, t!(self.0, self.1, ja: self.2, pt: self.3, zh: self.4))
+        i18n::tables::pick(self.0, self.1, self.2, self.3, self.4)
     }
 }
 
@@ -118,7 +118,7 @@ const PLUGINS: &[Plugin] = &[
         warn: Tr("С topbar обычный Explorer как оболочка будет ОТКЛЮЧЁН (панель задач, рабочий стол и окна папок дают topbar и rust-explorer, отключается InventorySvc и объединяются службы svchost; удаление плагина вернёт их). Без topbar заменяются только привязки папок и дисков, панель задач Windows не трогается. Если что-то пойдёт не так: Ctrl+Alt+Del, Диспетчер задач, Запустить новую задачу, explorer.exe; затем удалите плагин.", "With topbar, regular Explorer as the shell is DISABLED (topbar and rust-explorer provide the taskbar, desktop and folder windows; InventorySvc is disabled and svchost services are merged; uninstalling restores them). Without topbar, only folder and drive bindings are replaced and the Windows taskbar stays untouched. If something goes wrong: Ctrl+Alt+Del, Task Manager, Run new task, explorer.exe; then uninstall the plugin.", "topbar がある場合、シェルとしての通常のエクスプローラーは無効になります (topbar と rust-explorer がタスクバー、デスクトップ、フォルダー ウィンドウを提供し、InventorySvc 無効化と svchost 統合も行われます。削除で元に戻ります)。topbar がない場合はフォルダーとドライブの関連付けのみ置き換わり、Windows タスクバーはそのままです。問題が起きたら: Ctrl+Alt+Del、タスク マネージャー、新しいタスクの実行、explorer.exe の後、プラグインを削除してください。", "Com a topbar, o Explorer comum como shell é DESATIVADO (topbar e rust-explorer fornecem barra de tarefas, área de trabalho e janelas de pastas; InventorySvc é desativado e svchost é unido; desinstalar restaura tudo). Sem a topbar, apenas as associações de pastas e unidades mudam e a barra de tarefas do Windows permanece intacta. Se algo der errado: Ctrl+Alt+Del, Gerenciador de Tarefas, Executar nova tarefa, explorer.exe; depois desinstale o plugin.", "安装 topbar 时，常规资源管理器外壳将被停用（任务栏、桌面和文件夹窗口由 topbar 和 rust-explorer 提供，并停用 InventorySvc 及合并 svchost 服务；卸载会恢复）。不装 topbar 时只替换文件夹和驱动器关联，Windows 任务栏保持不变。如果出了问题：按 Ctrl+Alt+Del，打开任务管理器，运行新任务，输入 explorer.exe；然后卸载插件。"),
         installed: rx_installed,
         actions: Some((rx_install, rx_uninstall)),
-        settings: false,
+        settings: true,
         bulk: true,
         glyph: "\u{E8B7}", // folder
     },

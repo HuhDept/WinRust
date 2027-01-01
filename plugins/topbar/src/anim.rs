@@ -253,6 +253,7 @@ pub(super) unsafe fn bar_step(hwnd: HWND) {
         let (show_ms, hide_ms) = slide_durations();
         slide = BarSlide { t0: now, p0: BAR_P.get(), target, show_ms, hide_ms, last_pos: None };
     }
+    let first_step = slide.last_pos.is_none();
     let p = slide.progress(now);
     BAR_P.set(p);
     if mac_dock() {
@@ -273,6 +274,11 @@ pub(super) unsafe fn bar_step(hwnd: HWND) {
         SetWindowPos(hwnd, HWND_TOPMOST, px, py, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | if raise { 0 } else { SWP_NOZORDER });
         slide.last_pos = Some((px, py));
     }
+    // While sliding, the screen edge crosses the interior of the layered bitmap.
+    // Repaint once without holes until the final frame restores click-through.
+    if first_step && p != target && opt(Opt::ClickThroughGaps) != 0 && !dock() && !vert() {
+        InvalidateRect(hwnd, null(), 0);
+    }
     if shown && mac_dock() {
         // It comes back over something else than it left: the glass looks at what is behind it now, while the dock can
         // hardly be seen. Looked at once it stood, the glass went over to its new look for a second: a shimmer.
@@ -288,8 +294,22 @@ pub(super) unsafe fn bar_step(hwnd: HWND) {
         finish_bar_slide(hwnd);
         InvalidateRect(hwnd, null(), 0); // a bar first painted off screen got no WM_PAINT: per-pixel it would stay blank
         if p == 0.0 {
-            ShowWindow(hwnd, SW_HIDE); // not just moved away: a hidden bar cannot cover a game
+            let fs = FULLSCREEN.load(Relaxed);
+            let excl = fs && fullscreen::is_exclusive_fs();
+            let act = fullscreen::reconcile_monitor(fullscreen::MonitorSnapshot {
+                covered: fs,
+                revealed: fullscreen::bar_revealed(),
+                autohide_wants_hide: !fs && (i18n::style::autohide() || mac_dock()) && DESK_HIDE.load(Relaxed),
+                exclusive_d3d: excl,
+                bar_visible: IsWindowVisible(hwnd) != 0 && !fullscreen::primary_demoted(),
+                bar_at_pos: false,
+                bar_p: 0.0,
+                sliding: false,
+            });
+            fullscreen::apply_primary_method(hwnd, act.method);
             mac::corner_hide();
+        } else if IsWindowVisible(hwnd) == 0 || fullscreen::primary_demoted() {
+            fullscreen::apply_primary_method(hwnd, fullscreen::HideMethod::Topmost);
         }
     } else {
         BAR_SLIDE.set(Some(slide));

@@ -27,8 +27,14 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
             for (from, end) in groups(&heads) {
                 let r = RECT { left: cl, top: row_y(from) + if heads[from] { p(HEAD_GAP) } else { 0 }, right: cr, bottom: row_y(end) };
                 if r.bottom > view.top && r.top < view.bottom {
-                    // a list of hundreds of rows: only its part near the window is a shape
-                    glass::card(g, RECT { top: r.top.max(view.top - p(60)), bottom: r.bottom.min(view.bottom + p(60)), ..r }, &t, rd(28));
+                    // Keep normal cards unclipped so corners and gradients stay consistent across scroll tiles.
+                    const FULL_CARD_MAX_H: i32 = 8192;
+                    let card = if r.bottom - r.top <= FULL_CARD_MAX_H {
+                        r
+                    } else {
+                        RECT { top: r.top.max(view.top - p(60)), bottom: r.bottom.min(view.bottom + p(60)), ..r }
+                    };
+                    glass::card(g, card, &t, rd(28));
                 }
             }
         });
@@ -36,20 +42,33 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
         let mut preview: Option<(Option<std::path::PathBuf>, Option<std::time::SystemTime>)> = None;
         let found = a.found.as_ref().and_then(|(section, name)| find::place(&pg.rows, section, name));
         let first_row = (0..pg.rows.len()).find(|&i| row_y(i) + p(row_height(&pg.rows[i])) > view.top).unwrap_or(pg.rows.len());
+        let mut top_ctx: Option<(RECT, bool, bool, &str, bool, f32)> = None;
         for (i, row) in pg.rows.iter().enumerate().skip(first_row) {
             let y = row_y(i);
             if y > view.bottom {
                 break;
             }
             let r = RECT { left: cl, top: y, right: cr, bottom: y + p(row_height(row)) };
+            let (ctx_off, ctx_flash) = match row {
+                Row::CtxMenuItem(entry_idx, ..) => fx::FX.with_borrow_mut(|f| f.reorder_step(*entry_idx)),
+                _ => (0.0, 0.0),
+            };
+            let ctx_dy = (ctx_off * p(row_height(row)) as f32).round() as i32;
+            let r = RECT { top: r.top + ctx_dy, bottom: r.bottom + ctx_dy, ..r };
             let inner = RECT { left: r.left + p(18), right: r.right - p(18), ..r };
             if let Row::Header(s) = row {
                 ink.bold(14.5, s, RECT { top: r.top + p(HEAD_GAP + 4), ..inner }, t.fg, DT_LEFT);
                 continue;
             }
+            if let Row::CtxMenuItem(_, sep, first_item, label, custom) = row
+                && ctx_flash > 0.0
+            {
+                top_ctx = Some((r, *sep, *first_item, label.as_str(), *custom, ctx_flash));
+                continue;
+            }
             let first = i == 0 || heads[i - 1];
             glass::with_canvas(mem, |g| {
-                if !first && !matches!(row, Row::Styles(_) | Row::Walls(..) | Row::Swatches(_) | Row::Preview(1..) | Row::Arrange(1..) | Row::BarPreview(_, 1..) | Row::BarPosition(1..) | Row::BarMenuItem(_, true, _) | Row::Detail(_)) {
+                if !first && ctx_dy == 0 && !matches!(row, Row::Styles(_) | Row::Walls(..) | Row::Swatches(_) | Row::Preview(1..) | Row::Arrange(1..) | Row::BarPreview(_, 1..) | Row::BarPosition(1..) | Row::BarMenuItem(_, true, _) | Row::CtxMenuItem(_, true, _, _, _) | Row::Detail(_)) {
                     glass::fill_rounded_on(g, RECT { bottom: r.top + 1, ..inner }, t.fg, 0.09, 0);
                 }
                 if found == Some(i) {
@@ -75,15 +94,15 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     ink.body(14.5, title, RECT { right: inner.right - p(60), ..inner }, t.fg, DT_LEFT);
                     switch(i, inner, r, Some(*on));
                 }
-                Row::Toggle { label, key, name, on_when, default } => {
+                Row::Toggle { label, .. } => {
                     let lr = if hint.is_some() { RECT { right: inner.right - p(58), ..inner } } else { switch_text(inner) };
                     row_label(ink, label, hint, r, lr, t.fg, t.dim, &p);
                     if is_new { menu_ui::paint_new_chip(mem, ink, a, &t, r, inner.left, inner.right - p(58), label, hint.is_some(), &p); }
-                    switch(i, inner, r, value_switch(i, || Some(is_on(sys::dword(HKEY_CURRENT_USER, key, name), *on_when, *default))));
+                    switch(i, inner, r, value_switch(i, row));
                 }
-                Row::Switch(label, value, op) => {
+                Row::Switch(label, _, op) => {
                     let hint = if t.themed && matches!(op, Op::Aurora) { Some(look::colors::original_hint()) } else { hint };
-                    let v = value_switch(i, value);
+                    let v = value_switch(i, row);
                     let lr = if hint.is_some() { RECT { right: inner.right - p(58), ..inner } } else { switch_text(inner) };
                     row_label(ink, label, hint, r, lr, if v.is_some() { t.fg } else { t.dim }, t.dim, &p);
                     if is_new { menu_ui::paint_new_chip(mem, ink, a, &t, r, inner.left, inner.right - p(58), label, hint.is_some(), &p); }
@@ -126,13 +145,13 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                         glass::fill_rounded_on(g, RECT { right: bar.left + w, ..bar }, t.accent, 1.0, rd(6));
                     });
                 }
-                Row::Cycle(label, value, op) => {
+                Row::Cycle(label, _, op) => {
                     let chev = !matches!(op, Op::Nop | Op::Hidden) && (listed(*op) || !matches!(op, Op::Topology));
                     let vr = RECT { right: inner.right - if chev { p(22) } else { 0 }, ..inner };
                     let gallery = matches!(op, Op::Gallery);
                     let open = if gallery { matches!(pg.rows.get(i + 1), Some(Row::Styles(0))) }
                         else { a.pick.as_ref().is_some_and(|pk| pk.row == i) };
-                    let value = value_text(i, || if let Op::AppOut(pid) = op { audio::app_out::text(*pid) } else { value() });
+                    let value = value_text(i, row);
                     let list = gallery || listed(*op);
                     let fw = if list || hint.is_some() || t.themed { (text_width(mem, body, &value) + p(42)).min((inner.right - inner.left) * 3 / 5) } else { 0 };
                     let lr = if hint.is_some() || t.themed { RECT { right: (inner.right - fw - p(10)).max(inner.left), ..inner } } else { inner };
@@ -190,7 +209,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     }
                     let tl = inner.left + p(34);
                     ink.body(14.5, &nw.ssid, RECT { left: tl, top: r.top + p(7), right: inner.right - p(52), bottom: r.top + p(29) }, t.fg, DT_LEFT);
-                    let sub = if busy { t!("Подключение…", "Connecting…", ar: "جارٍ الاتصال…", ja: "接続中…", pt: "Conectando…", zh: "正在连接…", es: "Conectando…", de: "Verbindung wird hergestellt …", fr: "Connexion…", tr: "Bağlanıyor…", tw: "正在連線…", uk: "Підключення…", pl: "Łączenie…").into() } else { note.clone() };
+                    let sub = if busy { tr!("rust_settings.connecting").into() } else { note.clone() };
                     ink.body(12.0, &sub, RECT { left: tl, top: r.top + p(27), right: inner.right - p(52), bottom: r.bottom - p(7) }, if busy { t.accent } else if nw.connected { connected } else { t.dim }, DT_LEFT);
                     if nw.connected {
                         ink.icon(13.0, "\u{E73E}", inner, connected, DT_RIGHT);
@@ -213,6 +232,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                 }
                 Row::PowerOrder => topbar_opts::position_ui::paint_power_order(mem, ink, r, &t, a.dpi),
                 Row::BarMenuItem(ci, sep, first) => topbar_opts::barmenu_ui::paint_row(mem, ink, r, *ci, *sep, *first, &t, a.dpi),
+                Row::CtxMenuItem(_, sep, first, label, custom) => menu::custom_ui::paint_row(mem, ink, r, label, *sep, *first, *custom, &t, a.dpi),
                 Row::BarPreview(_, k) | Row::BarPosition(k) => {
                     let (top, sv, whole) = (r.top - p(ROW_H * *k as i32), SaveDC(mem), ink.clip);
                     IntersectClipRect(mem, r.left, r.top, r.right, r.bottom);
@@ -279,20 +299,25 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                         DrawIconEx(mem, lab.left, (r.top + r.bottom - sz) / 2, program_icon(icon, sz), sz, sz, 0, null_mut(), DI_NORMAL);
                         lab.left += sz + p(12);
                     }
-                    let (v, measured) = match value(i, || match dial {
-                        Dial::Night => Value::Kelvin(winrust_common::night_light::temperature()),
-                        _ => Value::Level(dial.level()),
-                    }) {
-                        Value::Kelvin(Some(k)) => (Some(winrust_common::night_light::fraction(k)), format!("{k} K")),
-                        Value::Level(v) => (v, percent_text(v)),
+                    ink.body(14.5, label, lab, t.fg, DT_LEFT);
+                    let (v, measured) = match value(i, row) {
+                        Some(Value::Kelvin(Some(k))) => (Some(winrust_common::night_light::fraction(k)), format!("{k} K")),
+                        Some(Value::Level(v)) => (v, percent_text(v)),
                         _ => (None, percent_text(None)),
                     };
-                    ink.body(14.5, label, lab, t.fg, DT_LEFT);
                     let colors = if matches!(dial, Dial::Bright) { glass::blue(&t) } else { glass::sound(&t) };
                     glass::with_canvas(mem, |g| glass::slider(g, l, rt, (r.top + r.bottom) / 2, v, colors, &t, a.dpi));
                     ink.body(if matches!(dial, Dial::Night) { 13.0 } else { 14.5 }, &measured, RECT { left: l - p(64), right: l - p(16), ..inner }, t.dim, DT_RIGHT);
                 }
             }
+        }
+        if let Some((r, sep, first_item, label, custom, flash)) = top_ctx {
+            glass::with_canvas(mem, |g| {
+                glass::fill_rounded_on(g, inset(r, p(3)), t.card, 0.94 * flash, rd(18));
+                glass::fill_rounded_on(g, inset(r, p(3)), t.accent, 0.14 * flash, rd(18));
+                glass::fill_rounded_on(g, RECT { left: r.left + p(6), top: r.top + p(12), right: r.left + p(9), bottom: r.bottom - p(12) }, t.accent, flash, rd(3));
+            });
+            menu::custom_ui::paint_row(mem, ink, r, label, sep, first_item, custom, &t, a.dpi);
         }
     }
 }

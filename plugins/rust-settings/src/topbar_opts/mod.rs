@@ -55,8 +55,8 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (35, "topbar-second-no-tray.txt", true),
     (36, "topbar-second-no-clock.txt", true),
     (37, "topbar-menu-click.txt", true),
-    (38, "topbar-wheel-window.txt", false),
     (39, "topbar-no-kill.txt", true),
+    (115, winrust_common::barmenu::SKIP_END_CONFIRM_FILE, true),
     (40, "topbar-big-alttab.txt", false),
     (41, "topbar-no-alttab-hover.txt", true),
     (43, "topbar-no-low-battery.txt", true),
@@ -86,6 +86,9 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (110, "topbar-no-tray-line.txt", false), // 1: no hairline between the app buttons and the tray side
     (111, "topbar-record-autocopy.txt", false),
     (112, winrust_common::startmenu::IGNORE_DOUBLE_WIN_FILE, false),
+    (114, "topbar-click-through-gaps.txt", false),
+    (113, "topbar-prtsc-primary.txt", false), // 1: PrtSc captures the primary display only (#3813)
+    (116, "topbar-no-wheel-cycle.txt", true), // 1: wheel over a grouped taskbar button does not cycle windows
 ];
 fn appdata_dir() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(PathBuf::from)
@@ -459,7 +462,7 @@ mod tests {
     #[test]
     fn combine_choice_offers_the_three_modes_and_the_old_toggle_is_gone() {
         let (labels, sel) = choices(35);
-        assert_eq!(labels, ["Выкл. (объединять)", "Заголовки", "Значки"]);
+        assert_eq!(labels, ["Объединить в одну кнопку", "Раздельно, с заголовками", "Раздельно, только значки"]);
         assert!(sel.is_some_and(|i| i < 3));
         // The old switch is retired: flag 11 stays free, the file belongs to choice 35 and the reset list.
         assert!(!FLAGS.iter().any(|&(_, f, _)| f == "topbar-never-combine.txt"));
@@ -652,6 +655,43 @@ mod tests {
     }
 
     #[test]
+    fn wheel_window_choice_is_unique_preserves_legacy_value_and_resets() {
+        let (labels, _) = choices(37);
+        assert_eq!(labels, vec!["Выкл.", "Свернуть / Вернуть", "Макс. / Обычн. / Мин."]);
+        assert_eq!(sections::wheel_window_index(0), 0);
+        assert_eq!(sections::wheel_window_index(2), 1);
+        assert_eq!(sections::wheel_window_index(1), 2);
+        assert_eq!(sections::wheel_window_index(3), 0);
+        assert_eq!(sections::wheel_window_value(0), 0);
+        assert_eq!(sections::wheel_window_value(1), 2);
+        assert_eq!(sections::wheel_window_value(2), 1);
+        assert_eq!(sections::wheel_window_value(3), 0);
+        for i in 0..3 {
+            assert_eq!(sections::wheel_window_index(sections::wheel_window_value(i)), i);
+        }
+        assert!(editors::extra_choices(37).is_none());
+        assert!(!FLAGS.iter().any(|&(id, f, _)| id == 38 || f == "topbar-wheel-window.txt"));
+        assert!(include_str!("editors.rs").contains("\"topbar-wheel-window.txt\""));
+        let windows = sections::rows_for(cards::TopbarView::Windows);
+        assert!(windows.iter().any(|r| matches!(r, Row::Cycle(_, _, Op::BarOpt(37)))));
+
+        let dir = std::env::temp_dir().join(format!("wr_wheel_window_opt_test_{}", std::process::id()));
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(read_opt_in(&dir, "topbar-wheel-window.txt"), None);
+        write_opt_in(&dir, "topbar-wheel-window.txt", sections::wheel_window_value(1));
+        assert_eq!(read_opt_in(&dir, "topbar-wheel-window.txt"), Some(2));
+        write_opt_in(&dir, "topbar-wheel-window.txt", sections::wheel_window_value(2));
+        assert_eq!(read_opt_in(&dir, "topbar-wheel-window.txt"), Some(1));
+        write_opt_in(&dir, "topbar-wheel-window.txt", sections::wheel_window_value(0));
+        assert_eq!(read_opt_in(&dir, "topbar-wheel-window.txt"), None);
+        assert!(!dir.join("topbar-wheel-window.txt").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn double_win_guard_defaults_off_and_appears_in_windows() {
         use winrust_common::startmenu;
         assert!(FLAGS.contains(&(112, startmenu::IGNORE_DOUBLE_WIN_FILE, false)));
@@ -712,6 +752,21 @@ mod tests {
     }
 
     #[test]
+    fn click_through_gaps_is_opt_in_and_exposed_next_to_opacity() {
+        assert!(FLAGS.contains(&(114, "topbar-click-through-gaps.txt", false)));
+        assert!(editors::extra_flag_state(114).is_none());
+        let rows = sections::rows_for(cards::TopbarView::Taskbar);
+        assert!(rows.iter().any(|r| matches!(r, Row::Switch(_, _, Op::BarFlag(114)))));
+    }
+
+    #[test]
+    fn end_confirmation_defaults_on_in_windows_settings() {
+        assert!(FLAGS.contains(&(115, winrust_common::barmenu::SKIP_END_CONFIRM_FILE, true)));
+        let rows = sections::rows_for(cards::TopbarView::Windows);
+        assert!(rows.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::BarFlag(115))))));
+    }
+
+    #[test]
     fn no_tray_line_flag_is_unique_defaults_off_and_exposed_on_taskbar_page() {
         let mut seen = std::collections::HashSet::new();
         for &(id, _, _) in FLAGS {
@@ -723,5 +778,51 @@ mod tests {
         assert!(editors::extra_flag_state(110).is_none());
         let taskbar = sections::rows_for(cards::TopbarView::Taskbar);
         assert!(taskbar.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::BarFlag(110))))));
+    }
+
+    #[test]
+    fn prtsc_primary_flag_is_unique_defaults_off_persists_and_resets() {
+        let mut seen = std::collections::HashSet::new();
+        for &(id, _, _) in FLAGS {
+            assert!(seen.insert(id), "duplicate flag id {id}");
+        }
+        assert!(FLAGS.contains(&(113, "topbar-prtsc-primary.txt", false)));
+        assert!(!(START_POWER_FLAG_BASE..=96).contains(&113));
+        assert_ne!(113, tiler::FLAG);
+        assert!(editors::extra_flag_state(113).is_none());
+        let shots = sections::rows_for(cards::TopbarView::Shots);
+        assert!(shots.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::BarFlag(113))))));
+        let dir = std::env::temp_dir().join(format!("wr_prtsc_primary_opt_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(read_opt_in(&dir, "topbar-prtsc-primary.txt"), None);
+        write_opt_in(&dir, "topbar-prtsc-primary.txt", 1);
+        assert_eq!(read_opt_in(&dir, "topbar-prtsc-primary.txt"), Some(1));
+        write_opt_in(&dir, "topbar-prtsc-primary.txt", 0);
+        assert_eq!(read_opt_in(&dir, "topbar-prtsc-primary.txt"), None);
+        assert!(!dir.join("topbar-prtsc-primary.txt").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn no_wheel_cycle_flag_is_unique_defaults_on_and_persists() {
+        let mut seen = std::collections::HashSet::new();
+        for &(id, _, _) in FLAGS {
+            assert!(seen.insert(id), "duplicate flag id {id}");
+        }
+        assert!(FLAGS.contains(&(116, "topbar-no-wheel-cycle.txt", true)));
+        assert!(!(START_POWER_FLAG_BASE..=96).contains(&116));
+        assert_ne!(116, tiler::FLAG);
+        assert!(editors::extra_flag_state(116).is_none());
+        let dir = std::env::temp_dir().join(format!("wr_no_wheel_cycle_opt_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(read_opt_in(&dir, "topbar-no-wheel-cycle.txt"), None);
+        write_opt_in(&dir, "topbar-no-wheel-cycle.txt", 1);
+        assert_eq!(read_opt_in(&dir, "topbar-no-wheel-cycle.txt"), Some(1));
+        write_opt_in(&dir, "topbar-no-wheel-cycle.txt", 0);
+        assert_eq!(read_opt_in(&dir, "topbar-no-wheel-cycle.txt"), None);
+        assert!(!dir.join("topbar-no-wheel-cycle.txt").exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

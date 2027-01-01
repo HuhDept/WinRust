@@ -62,7 +62,7 @@ pub(crate) fn write_accent(i: usize) {
 /// The accents as a row of round swatches; a click or keyboard activation picks one.
 pub(crate) fn swatches(ui: &mut Ui, accent: &mut usize) {
     for (i, (ru, en, c)) in ACCENTS.iter().enumerate() {
-        let label = winrust_common::tables::extra(en, t!(*ru, *en));
+        let label = winrust_common::tables::pick_ru(ru, en);
         let r = ui.allocate_response(vec2(30.0, 30.0), Sense::Click);
         ui.ctx.focusable(r.id);
         if r.hovered || r.held {

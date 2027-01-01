@@ -49,6 +49,18 @@ pub(crate) fn parse(text: &str) -> Saved {
     }
 }
 
+/// Resolves `%APPDATA%\topbar-tiler.txt`; `None` when `%APPDATA%` is unset or empty (e.g. SYSTEM/different account).
+pub(crate) fn restore_path(appdata: Option<&std::ffi::OsStr>) -> Option<std::path::PathBuf> {
+    appdata.filter(|v| !v.is_empty()).map(|dir| std::path::PathBuf::from(dir).join("topbar-tiler.txt"))
+}
+
+/// Retains only entries matching `keep` while preserving user settings; returns `true` iff any entry was removed.
+pub(crate) fn retain_wins(s: &mut Saved, keep: impl FnMut(&(isize, u32, u32, [i32; 4])) -> bool) -> bool {
+    let before = s.wins.len();
+    s.wins.retain(keep);
+    s.wins.len() != before
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -65,5 +77,35 @@ mod tests {
         let s = parse("1 nonsense 999 x\n1 2 3\nbad line\n5 6 1 0 0 10 10");
         assert_eq!((s.on, s.mode, s.gap, s.ratio), (true, Mode::Dwindle, 64, 50));
         assert_eq!(s.wins, [(5, 6, 1, [0, 0, 10, 10])]);
+    }
+
+    #[test]
+    fn retain_wins_keeps_skipped_live_entries_and_is_idempotent() {
+        let mut s = Saved {
+            on: true,
+            mode: Mode::Master,
+            gap: 14,
+            ratio: 60,
+            ring: false,
+            wins: vec![
+                (0x10, 99, 1, [0, 0, 800, 600]),
+                (0x20, 100, 1, [10, 10, 500, 400]),
+            ],
+        };
+        // Simulate restoring/dropping 0x10 while retaining hidden live window 0x20.
+        assert!(retain_wins(&mut s, |&(w, ..)| w == 0x20));
+        assert_eq!(s.wins, [(0x20, 100, 1, [10, 10, 500, 400])]);
+        assert_eq!((s.on, s.mode, s.gap, s.ratio, s.ring), (true, Mode::Master, 14, 60, false));
+        assert_eq!(parse(&format(&s)), s);
+        // Second pass with same predicate must report false so caller does not rewrite unnecessarily.
+        assert!(!retain_wins(&mut s, |&(w, ..)| w == 0x20));
+    }
+
+    #[test]
+    fn restore_path_is_none_when_appdata_missing_or_empty() {
+        use std::ffi::OsStr;
+        assert_eq!(restore_path(None), None);
+        assert_eq!(restore_path(Some(OsStr::new(""))), None);
+        assert_eq!(restore_path(Some(OsStr::new(r"C:\Users\u\AppData\Roaming"))), Some(std::path::PathBuf::from(r"C:\Users\u\AppData\Roaming\topbar-tiler.txt")));
     }
 }

@@ -57,9 +57,8 @@ pub(crate) unsafe fn update_sheet_drag_move(h: HWND, i: usize, lp: LPARAM) -> bo
     if started || changed {
         invalidate_fence(i);
         for t in [previous, next].into_iter().flatten() {
-            if let SheetDrop::Fence { fence, .. } = t {
-                if fence != i { invalidate_fence(fence); }
-            }
+            if let SheetDrop::Fence { fence, .. } = t
+                && fence != i { invalidate_fence(fence); }
         }
     }
     SetCursor(LoadCursorW(ptr::null_mut(), IDC_SIZEALL));

@@ -115,7 +115,10 @@ pub fn load_apps() {
             // .url: a game of Steam or Epic has no other shortcut
             if is("lnk") || is("appref-ms") || (is("url") && std::fs::read(&p).is_ok_and(|b| url_starts_app(&String::from_utf8_lossy(&b)))) {
                 let name = p.file_stem().unwrap_or_default().to_string_lossy().to_string();
-                let entry = AppEntry::new(winrust_common::tables::start_name(&name).to_owned(), wide(&p.to_string_lossy()), false);
+                let path = p.to_string_lossy();
+                let label = winrust_common::apps::system_label(&path, winrust_common::lang())
+                    .unwrap_or_else(|| winrust_common::tables::start_name(&name));
+                let entry = AppEntry::new(label.to_owned(), wide(&path), false);
                 if !winrust_common::apps::is_uninstall_entry(&entry.lower) {
                     // On Windows the directory enumeration already returned these timestamps.
                     if !is("appref-ms")
@@ -189,7 +192,7 @@ pub fn load_apps() {
     for (name, id, target, time) in folder {
         let ok = id.contains('!') || has_exe_suffix(&id) || id.starts_with("Microsoft.Windows."); // apps, not docs / web links
         if let Some(i) = target.and_then(|t| by_target.get(&t).copied().flatten()) {
-            if v[i].name != name {
+            if v[i].aliases.is_none() && v[i].name != name {
                 let path = v[i].path.clone();
                 v[i] = AppEntry::new(name, path, false);
             }
@@ -209,11 +212,11 @@ pub fn load_apps() {
     // the classic panels Windows' own search finds and neither list above has (#307)
     let sys = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
     for (name, file) in [
-        (t!("Программы и компоненты", "Programs and Features", ar: "البرامج والميزات", ja: "プログラムと機能", pt: "Programas e Recursos", zh: "程序和功能", es: "Programas y características", de: "Programme und Features", fr: "Programmes et fonctionnalités", tr: "Programlar ve Özellikler", tw: "程式和功能", uk: "Програми та засоби", pl: "Programy i funkcje"), "appwiz.cpl"),
-        (t!("Диспетчер устройств", "Device Manager", ar: "إدارة الأجهزة", ja: "デバイス マネージャー", pt: "Gerenciador de Dispositivos", zh: "设备管理器", es: "Administrador de dispositivos", de: "Geräte-Manager", fr: "Gestionnaire de périphériques", tr: "Aygıt Yöneticisi", tw: "裝置管理員", uk: "Диспетчер пристроїв", pl: "Menedżer urządzeń"), "devmgmt.msc"),
-        (t!("Управление дисками", "Disk Management", ar: "إدارة الأقراص", ja: "ディスクの管理", pt: "Gerenciamento de Disco", zh: "磁盘管理", es: "Administración de discos", de: "Datenträgerverwaltung", fr: "Gestion des disques", tr: "Disk Yönetimi", tw: "磁碟管理", uk: "Керування дисками", pl: "Zarządzanie dyskami"), "diskmgmt.msc"),
-        (t!("Сетевые подключения", "Network Connections", ar: "اتصالات الشبكة", ja: "ネットワーク接続", pt: "Conexões de Rede", zh: "网络连接", es: "Conexiones de red", de: "Netzwerkverbindungen", fr: "Connexions réseau", tr: "Ağ Bağlantıları", tw: "網路連線", uk: "Мережеві підключення", pl: "Połączenia sieciowe"), "ncpa.cpl"),
-        (t!("Свойства системы", "System Properties", ar: "خصائص النظام", ja: "システムのプロパティ", pt: "Propriedades do Sistema", zh: "系统属性", es: "Propiedades del sistema", de: "Systemeigenschaften", fr: "Propriétés système", tr: "Sistem Özellikleri", tw: "系統內容", uk: "Властивості системи", pl: "Właściwości systemu"), "sysdm.cpl"),
+        (tr!("topbar.programs_and_features"), "appwiz.cpl"),
+        (tr!("topbar.device_manager"), "devmgmt.msc"),
+        (tr!("topbar.disk_management"), "diskmgmt.msc"),
+        (tr!("topbar.network_connections"), "ncpa.cpl"),
+        (tr!("topbar.system_properties"), "sysdm.cpl"),
     ] {
         v.push(AppEntry::new(name.to_string(), wide(&format!(r"{sys}\System32\{file}")), false));
     }
@@ -242,6 +245,8 @@ pub fn load_apps() {
         });
     }
     v.iter_mut().for_each(|a| a.program = program(&a.path_str, links.get(&a.path)));
+    let search_pins = super::search_pins::alive_search_pins();
+    let pin_targets = if search_pins.is_empty() { std::collections::HashMap::new() } else { super::search_pins::target_cache_from_links(&links) };
     *LNK_SEEN.lock().unwrap() = Some(links);
     v.sort_unstable_by(|a, b| crate::start_index::compare_names(&a.name, &b.name));
     v.dedup_by(|a, b| a.lower == b.lower);
@@ -256,6 +261,9 @@ pub fn load_apps() {
     let px = icon_px().max(sc(48)).max(16);
     *BORN.lock().unwrap() = Some(born);
     uninstall::refresh(&v);
+    if !search_pins.is_empty() {
+        super::search_pins::sync_search_pins_with_cache(&mut v, &search_pins, &pin_targets);
+    }
     // Only what was not there before: queueing the whole list again made the first Start after a minute reload every icon
     // and repaint itself whole for each of them, in the middle of its own animation.
     let mut apps = APPS.lock().unwrap();
@@ -274,7 +282,7 @@ pub fn load_apps() {
         return;
     }
     for path in warm {
-        enqueue_icon(path, px);
+        enqueue_icon(path, px, false);
     }
     let hw = START_HW.load(Relaxed);
     if hw != 0 {

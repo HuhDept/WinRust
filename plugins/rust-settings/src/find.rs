@@ -12,6 +12,7 @@ pub(super) fn label(row: &Row) -> Option<&str> {
         Row::Adapter(ad, _) => Some(&ad.name),
         Row::Wifi(n, _) => Some(&n.ssid),
         Row::Menu(e) => Some(&e.name),
+        Row::CtxMenuItem(_, _, _, label, _) => Some(label),
         Row::Optional(_, title, _) => Some(title),
         Row::Hint(inner, _) => label(inner),
         Row::PowerOrder => Some(topbar_opts::position_ui::power_order_title()),
@@ -337,5 +338,65 @@ mod tests {
         let combined = hits_with(&v, "display motion", |_| true);
         assert_eq!(combined, [Hit { page: 0, card: String::new(), section: "Selected display".into(), name: "Refresh rate".into() }]);
         assert_eq!(place(&v[0].rows, "Selected display", "Refresh rate"), Some(1));
+    }
+
+    #[test]
+    fn taskbar_language_switcher_is_searchable_and_navigable() {
+        let v = pages();
+        let (lang_card, lang_section, lang_label) = topbar_opts::with_index(|cards| {
+            for (card, rows) in cards {
+                let mut sub = "";
+                for row in rows {
+                    match row {
+                        Row::Header(h) => sub = h,
+                        Row::Hint(inner, _) => {
+                            if let Row::Switch(name, _, Op::BarFlag(22)) = inner.as_ref() {
+                                return Some((card.clone(), sub.to_string(), name.clone()));
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            None
+        }).expect("Op::BarFlag(22) should live in a Topbar card with a hint");
+        let (expected_card, expected_section) = if lang!() == winrust_common::Lang::Ru {
+            ("Кнопки и виджеты", "Системный трей")
+        } else {
+            ("Buttons & widgets", "System tray")
+        };
+        assert_eq!(lang_card, expected_card);
+        assert_eq!(lang_section, expected_section);
+
+        let queries: &[&str] = if lang!() == winrust_common::Lang::Ru {
+            &["язык", "переключатель языка", "язык ввода"]
+        } else {
+            &["language", "language switcher", "input language"]
+        };
+        for q in queries {
+            let hits = hits_with(&v, q, |i| i == TOPBAR_PAGE);
+            let hit = hits.iter().find(|h| h.card == lang_card && h.section == lang_section && h.name == lang_label)
+                .unwrap_or_else(|| panic!("query {q:?} should find taskbar language switcher toggle"));
+            topbar_opts::open_view(&hit.card);
+            assert!(place(&topbar_opts::rows(), &hit.section, &hit.name).is_some(), "place() should navigate for {q:?}");
+            topbar_opts::go_cards();
+        }
+
+        // Also exercise the English hint wording directly since cfg!(test) fixes lang!() to Russian.
+        let mut en_pages = pages();
+        en_pages[0].title = "Taskbar".into();
+        en_pages[0].rows = vec![
+            Row::Header("System tray".into()),
+            Row::Hint(
+                Box::new(Row::Info("Keyboard layout label (ENG, DEU…)".into(), "on".into())),
+                "Show the input language switcher on the taskbar; Win+Space still switches languages when hidden".into(),
+            ),
+        ];
+        for q in ["language", "language switcher", "input language"] {
+            let hits = hits_with(&en_pages, q, |i| i == 0);
+            let hit = hits.iter().find(|h| h.section == "System tray" && h.name == "Keyboard layout label (ENG, DEU…)")
+                .unwrap_or_else(|| panic!("English query {q:?} should match language switcher hint"));
+            assert_eq!(place(&en_pages[0].rows, &hit.section, &hit.name), Some(1));
+        }
     }
 }

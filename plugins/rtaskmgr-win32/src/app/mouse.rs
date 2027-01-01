@@ -27,16 +27,20 @@ impl App {
             return Hit::Nav(i);
         }
         if lay.band.contains(x, y) {
+            if ui.page_has_search() && lay.search.contains(x, y) {
+                let slot = (tok::control::ICON_SLOT as f64 * self.scale).round() as i32;
+                return if ui.search_open && x >= lay.search.r - slot { Hit::CloseSearch } else { Hit::Search };
+            }
             return lay.buttons.iter().find(|b| b.0.contains(x, y)).map_or(Hit::None, |b| Hit::Button(b.1));
         }
+        let strip = (tok::scrollbar::HIT_WIDTH as f64 * self.scale).round() as i32;
+        if lay.content_h > lay.vbar.h() as f64 && lay.vbar.contains(x, y) && x >= lay.vbar.r - strip {
+            return Hit::VBar;
+        }
         match ui.page {
-            Page::Performance => {
-                if lay.perf_content_h > lay.perf_main.h() as f64 && lay.vbar.contains(x, y) && x >= lay.vbar.r - (12.0 * self.scale) as i32 {
-                    return Hit::VBar;
-                }
-                lay.perf_items.iter().position(|r| r.contains(x, y)).map_or(Hit::None, Hit::PerfItem)
-            }
-            Page::Settings => lay.setting_cards.iter().position(|c| c.0.contains(x, y)).map_or(Hit::None, Hit::Setting),
+            Page::Boost => lay.speed_hit(x, y),
+            Page::Performance => lay.perf_items.iter().position(|r| r.contains(x, y)).map_or(Hit::None, Hit::PerfItem),
+            Page::Settings => lay.form_rows.iter().position(|c| c.hit(x, y)).map_or(Hit::None, Hit::Setting),
             _ if ui.has_table() => {
                 if lay.header.contains(x, y) {
                     let cols = columns(ui.page);
@@ -52,14 +56,8 @@ impl App {
                     }
                     return lay.col_at(x).map_or(Hit::None, Hit::Header);
                 }
+                if self.over_hbar(lay, x, y) { return Hit::HBar; }
                 if lay.rows_area.contains(x, y) {
-                    if self.over_hbar(lay, x, y) {
-                        return Hit::HBar;
-                    }
-                    let content = ui.rows.len() as f64 * (ROW_H * self.scale).round();
-                    if content > lay.rows_area.h() as f64 && x >= lay.rows_area.r - (10.0 * self.scale) as i32 {
-                        return Hit::VBar;
-                    }
                     let i = ((y - lay.rows_area.t) as f64 + ui.scroll) / (ROW_H * self.scale).round();
                     let i = i.floor() as usize;
                     if i < ui.rows.len() {
@@ -67,8 +65,9 @@ impl App {
                         if r.header {
                             return Hit::None; // a section heading is no row to select
                         }
-                        let chev_x = lay.col_x[0] + (12.0 * self.scale) as i32 + r.depth as i32 * (22.0 * self.scale) as i32;
-                        if matches!(ui.page, Page::Processes | Page::Users) && r.expandable && x >= chev_x - (4.0 * self.scale) as i32 && x < chev_x + (22.0 * self.scale) as i32 {
+                        let dp = |v: i32| (v as f64 * self.scale).round() as i32;
+                        let chev_x = lay.col_x[0] + dp(tok::space::COMPACT) + r.depth as i32 * dp(22);
+                        if matches!(ui.page, Page::Processes | Page::Users) && r.expandable && x >= chev_x && x < chev_x + dp(tok::space::GROUP) {
                             return Hit::Chevron(i);
                         }
                         return Hit::Row(i);
@@ -95,9 +94,9 @@ impl App {
         let text = row.cells.get(c).filter(|t| !t.is_empty())?;
         let need = unsafe {
             let dc = GetDC(hwnd);
-            let g = G { dc, seen: std::ptr::null_mut(), s: self.scale, th: ui.th, fonts: &self.fonts };
+            let g = G { dc, seen: std::ptr::null_mut(), s: self.scale, th: ui.th, gdiplus: &self.gdiplus, fonts: &self.fonts.borrow() };
             let left = if c == 0 { name_x(&g, ui.page, row) } else { g.px(8.0) };
-            let w = left + g.text_w(text, Font::Ui) + g.px(8.0);
+            let w = left + g.text_w(text, Font::Compact) + g.px(8.0);
             ReleaseDC(hwnd, dc);
             w
         };
@@ -114,8 +113,8 @@ impl App {
             return self.invalidate();
         }
         // тянем границу колонки: ширина = начальная + сдвиг мыши
-        if let Some((i, x0, w0)) = ui.col_drag {
-            if let Some(lay) = ui.lay.clone() {
+        if let Some((i, x0, w0)) = ui.col_drag
+            && let Some(lay) = ui.lay.clone() {
                 let s = self.scale;
                 let j = i - 1;
                 // не даём колонке уехать за правый край таблицы
@@ -136,29 +135,28 @@ impl App {
                 self.invalidate();
                 return;
             }
-        }
         let hit = self.hit_test(&ui, x, y);
         let mut redraw = hit != ui.hit || self.hbar_move(&mut ui, x);
         ui.hit = hit;
-        if let Some((sy, s0)) = ui.drag {
-            if let Some(lay) = ui.lay.clone() {
-                let (content, area) = if ui.page == Page::Performance {
-                    (lay.perf_content_h, lay.perf_main.h() as f64)
-                } else {
-                    (ui.rows.len() as f64 * (ROW_H * self.scale).round(), lay.rows_area.h() as f64)
-                };
+        if let Some((sy, s0)) = ui.drag
+            && let Some(lay) = ui.lay.clone() {
+                let (content, area) = (lay.content_h, lay.vbar.h() as f64);
                 if content > area && area > 0.0 {
                     let thumb = ((area / content) * area).max(24.0 * self.scale).min(area);
                     ui.scroll = (s0 + (y - sy) as f64 * (content - area) / (area - thumb).max(1.0)).clamp(0.0, content - area);
                     redraw = true;
                 }
             }
-        }
         // подсказка над ячейкой появляется после короткой паузы
         let mut want_tip: Option<(String, (i32, i32))> = None;
+        if hit == Hit::Search && !ui.search_open {
+            want_tip = Some((search_placeholder().into(), (x, y)));
+        }
         if let (Hit::Row(i), Some(lay)) = (hit, &ui.lay) {
             want_tip = self.cell_tip(hwnd, &ui, lay, i, x).map(|t| (t, (x, y)));
         }
+        if let (Hit::Nav(i), Some(lay)) = (hit, &ui.lay)
+            && !ui.nav_open { want_tip = Some((NAV[i].2.into(), (lay.nav.r, lay.nav_items[i].t))); }
         if let (Hit::Button(b), Some(lay)) = (hit, &ui.lay) {
             let icon_w = (ICON_BTN_W * self.scale).round() as i32;
             want_tip = lay.buttons.iter().find(|x| x.1 == b && !x.2.is_empty() && x.0.w() <= icon_w).map(|x| (x.2.to_string(), (x.0.l, x.0.b)));

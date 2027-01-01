@@ -1,6 +1,6 @@
 # topbar
 
-The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, while `bar_state.rs`, `layout_state.rs`, `bar_proc.rs`, `bar_timer.rs`, `bar_input.rs`, `bar_click.rs`, and `startup.rs` hold the bar's core state, dispatch, and startup loop; `fly/mod.rs` is the flyouts (Start, Wi-Fi, volume, calendar). Do not start the bar to try a change unless asked: it hides the Windows taskbar. Test with `scripts\check.ps1 -p topbar`.
+The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, while `bar/` (`state.rs`, `proc.rs`, `timer.rs`, `input.rs`, `click.rs`, `wheel.rs`), `layout_state.rs`, and `startup.rs` hold the bar's core state, dispatch, and startup loop; `fly/mod.rs` is the flyouts (Start, Wi-Fi, volume, calendar). Do not start the bar to try a change unless asked: it hides the Windows taskbar. Test with `scripts\check.ps1 -p topbar`.
 
 | File under `src/` | What |
 |---|---|
@@ -14,14 +14,10 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `app_icon.rs` | The app-icon size rule, kept free of Windows calls so it can be tested on any host. |
 | `appmenu/` | the right click menu of a button and moving the bar between monitors. |
 | `apps/` | programs, shortcuts, package ids and their icons. |
-| `bar_click.rs` | primary bar click dispatch. |
-| `bar_input.rs` | mouse, wheel, button drag, and capture handlers for the main bar window. |
-| `bar_proc.rs` | main bar window procedure (`wndproc`). |
-| `bar_state.rs` | core bar constants, option table, and shared thread-local/atomic state. |
-| `bar_timer.rs` | `WM_TIMER` dispatch for the main bar window. |
+| `bar/` | core main-bar state (`state.rs`), window procedure (`proc.rs`), timers (`timer.rs`), input (`input.rs`), wheel (`wheel.rs`), and click dispatch (`click.rs`, `click/search.rs`). |
 | `buttons/` | the window list, the buttons, their order, layout and hit testing. |
-| `clip.rs` + `clip/` | Win+Shift+S: interactive snip overlay (`actions.rs`, `capture.rs`, `draw.rs`, `input.rs`, `paint_view.rs`, `text_tool.rs`, `wnd.rs`), Region/Window/Full, inline annotations (Pen/Box/Ellipse/Arrow/Text/Blur/Redact), Pin, Edit, Save, OCR, Copy. Win+Shift+R opens it on Video: the selection is recorded by `rec.rs`. `topbar --clip [video]` opens it without a bar. |
-| `clip/ui.rs` | Pure layout, hit-testing, and geometry for the snip overlay (host-tested). |
+| `clip.rs` + `clip/` | Win+Shift+S: interactive snip overlay (`actions.rs`, `capture.rs`, `draw.rs`, `input.rs`, `ocr_input.rs`, `ocr_view.rs`, `paint_view.rs`, `text.rs`, `text_tool.rs`, `wnd.rs`), Region/Window/Full, inline annotations (Pen/Box/Ellipse/Arrow/Text/Blur/Redact), Pin, Edit, Save, interactive OCR selection/copy, Copy. Win+Shift+R opens it on Video: the selection is recorded by `rec.rs`. `topbar --clip [video]` opens it without a bar. |
+| `clip/ui.rs`, `clip/ocr_ui.rs` | Pure layout, hit-testing, OCR word selection/join, and geometry for the snip overlay (host-tested). |
 | `clock.rs` | clock texts, their settings, and the Discord badge. |
 | `days.rs` | Days off, moved working days and day names of the calendar flyout, from the user's `%APPDATA%\topbar-days.txt` (format: `docs/calendar-days.md`) |
 | `dim/` | optional idle taskbar dimming (`mod.rs`, `state.rs`): smoothstep fade after mouse leaves, reveal on hover/keys/flyouts/menus, paused under fullscreen |
@@ -42,7 +38,7 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `fly/rem_rows.rs` | which reminders of the picked day are in view, and the wheel over them. |
 | `fly/draw.rs` | drawing the flyouts. |
 | `fly/hover.rs` | which rows of Start a moving pointer repaints. |
-| `fly/menus.rs` | context menus and the output device list. |
+| `fly/menus.rs` | context menus and the output device list. `menus/eject/` lists and removes removable disks. |
 | `fly/menu_keys.rs` | the arrows, Home, End and Enter in a menu. |
 | `fly/panel_keys.rs` | the keyboard in the quick settings, Wi-Fi and Bluetooth panels. |
 | `fly/mixer/` | speaker flyout with per-app volume, mute and playback routing, plus Output and Input tabs for choosing defaults, enabling or disabling endpoints, renaming them and opening Windows properties (`mod.rs`, `audio.rs`, `context.rs`, `devices.rs`, `labels.rs`, `layout.rs`, `meta.rs`, `rename.rs`, `writer.rs`). |
@@ -52,7 +48,7 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `fly/start_pins_ui/` | Start pinned-page layout, drag-and-drop, open group overlay, inline group rename, and All-apps letter-jump grid (`mod.rs`, `drag.rs`, `drag_drop.rs`, `group.rs`, `layout.rs`, `letters.rs`, `nav.rs`, `rename.rs`). |
 | `fly/tiles.rs` | the quick settings tiles, sliders and the media card. |
 | `fly/uninstall.rs` | "Uninstall" in the right click menu of Start: Store apps (question and removal) and desktop programs (classifier excluding Windows tools and WinRust components; opens `rust-settings apps <query>` unelevated). |
-| `fullscreen/` | getting out of the way of full screen windows. |
+| `fullscreen/` | getting out of the way of full screen windows, including `visibility.rs` (pure per-monitor visibility reconciler, Z-order demotion for borderless fullscreen, and self-healing recovery). |
 | `gesture.rs` | three-finger touchpad swipes: which gesture a stream of contacts (in mm) is, per direction the bar takes (pure, tested). |
 | `geometry.rs` | where the bar and its parts go: sides, floating mode, DPI scaling and widths. |
 | `grouping.rs` | Which taskbar buttons windows share. One button per app, but a generic host process (Store apps in Application |
@@ -73,11 +69,12 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `mac/mod.rs` | macOS dock sizing, status layout, bell, width animation, and submodule re-exports. |
 | `mac/shapes.rs` | macOS dock rounded primitives and vector glyphs. |
 | `mac/system.rs` | macOS dock welcome page, user avatar, DIB helper, and update-aware power actions. |
-| `notif.rs` | The notifications under the calendar (#126): Windows keeps them, UserNotificationListener reads and dismisses |
+| `notif/` | notifications under the calendar (#126): WinRT reads/dismissal (`mod.rs`), app activation (`activate.rs`), pure dedup/backoff/QUNS state (`state.rs`), and wpndatabase watcher (`watch.rs`). |
 | `options.rs` | the settings files and use counters. |
 | `paint/` | drawing the bar (`mod.rs`, `bar.rs`, `icons.rs`, `logo.rs`, `side_clock.rs`, `surface.rs`, `vertical.rs`, `paint_tests.rs`). |
 | `paint/app_logo.rs`, `paint/symbols.rs` | the user's own app logos (`%LOCALAPPDATA%\caelestia-icons`); Material Symbols outlines. |
 | `paint/caelestia*.rs` | drawing the Caelestia bar: its parts, the side bar and its text. |
+| `panels.rs` | multi-panel profile model and `%APPDATA%\topbar-panels.txt` persistence for simultaneous extra panels on other edges of the main bar's monitor (pure, host-tested; UI in `settings/rows_panels.rs`). |
 | `pinmatch.rs` | Which pin a window belongs to: the rule that puts a window on a pinned button, kept apart from the Win32 code |
 | `pins.rs` | pinned apps: load, pin, unpin, drop a file on the bar. |
 | `placement/` | the work area and how windows fit around the bar (`mod.rs`, `fit.rs`, `unlock.rs`, `explorer_appbar.rs`: direct Explorer `Shell_TrayWnd` AppBar registration for native Windows snapping). |
@@ -94,16 +91,14 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `rec/plan.rs` | sizes, bit rate, clock, filling silence, mixing the two sounds, where the small window goes (pure, tested) |
 | `rec/sound.rs` | what the computer plays (WASAPI loopback) and, when it is switched on, the default microphone |
 | `rem.rs` | Reminders of the calendar flyout: added for a day with "HH:MM text", kept in `%APPDATA%\topbar-reminders.txt`; `rem/text.rs`: a reminder as a line of the file; `rem/time.rs`: the time it starts with; `rem/repeat.rs`: the days a repeating one falls on and its next time |
-| `run/` | the keyboard hook and the Win-key shortcuts (`mod.rs`, `desktops.rs`, `hook.rs`, `hook_match.rs`, `hook_shortcuts.rs`, `synth.rs`, `synth/stale.rs`, `run_tests.rs`): leaves unhandled `Win+` chords (e.g. PowerToys `Win+Ctrl+T`) unswallowed when Explorer is absent and clears `WIN_ALONE` on injected `0xFF` masks (#3941) |
-| `second/` | a bar on every other monitor (#124), like Windows 11's (`mod.rs`, `dock.rs`, `dock_anim.rs`, `dock_mouse.rs`, and `notch.rs`: the Oxid dock there, `draw.rs`, `layout.rs`, `monitors.rs`, `wnd.rs`, `second_tests.rs`). |
-| `run/` | the keyboard hook and the Win-key shortcuts (`mod.rs`, `desktops.rs`, `hook.rs`, `hook_match.rs`, `hook_shortcuts.rs`, `synth.rs`, `synth/stale.rs`, `run_tests.rs`): leaves unhandled `Win+` chords (e.g. PowerToys `Win+Ctrl+T`) unswallowed when Explorer is absent and clears `WIN_ALONE` on injected `0xFF` masks (#3941) |
-| `second/` | a bar on every other monitor (#124), like Windows 11's (`mod.rs`, `dock.rs`, `dock_anim.rs`, `dock_mouse.rs`, and `notch.rs`: the Oxid dock there, `own.rs`: the settings one has of its own, `draw.rs`, `layout.rs`, `monitors.rs`, `search.rs`, `wnd.rs`, `second_tests.rs`). |
+| `run/` | the keyboard hook and the Win-key shortcuts (`mod.rs`, `desktops.rs`, `hook.rs`, `hook_match.rs`, `hook_shortcuts.rs`, `synth.rs`, `synth/stale.rs`, `run_tests.rs`): leaves unhandled `Win+` chords (e.g. PowerToys `Win+Ctrl+T`) unswallowed when Explorer is absent, clears `WIN_ALONE` on injected `0xFF` masks (#3941), and skips only `topbar`'s own `SYNTH_TAG`/`PROBE_TAG` synthetic keys so external injected shortcuts (e.g. Sunshine / Apollo) work without SendInput loops (#3816) |
+| `second/` | a bar on every other monitor (#124), like Windows 11's (`mod.rs`, `dock.rs`, `dock_anim.rs`, `dock_mouse.rs`, and `notch.rs`: the Oxid dock there, `own.rs`: the settings one has of its own, `draw.rs`, `fades.rs`: the hover fades of each bar, `layout.rs`, `monitors.rs`, `search.rs`, `wnd.rs`, `second_tests.rs`). |
 | `settings/` | the bar's settings window (the gear, "Bar settings" in the bar's right-click menu): sections on the left, the |
 | `shared.rs` | shared helpers. Start threads with its `spawn` / `spawn_one`: `std::thread::spawn` ends the bar when Windows is out of memory. |
 | `shot/` | PrtSc screenshots without Explorer |
 | `slider.rs` | The quick-panel sliders' arithmetic, on its own so the rules can be tested without Windows. / The brightness a |
 | `snap/` | snapping, sticking and tiling windows. |
-| `tiler/` | automatic tiling while switched on (Win+Alt+Y): `layout.rs` (geometry) and `store.rs` (the saved file) are pure, `places.rs` which window goes where, `windows.rs` is the Win32 side, `actions.rs` the keys and drags, `anim.rs` its own thread that glides windows (Hyprland's curve; off with Windows' animation effects), `ring.rs` the gradient ring around the tile in front, `mod.rs` the state and layout. Synced from `refresh_buttons`; puts every window back when switched off or the bar closes. `%APPDATA%\topbar-tiler.txt` keeps the switch, layout and places from before tiling. |
+| `tiler/` | automatic tiling while switched on (Win+Alt+Y): `layout.rs` (geometry) and `store.rs` (the saved file) are pure, `places.rs` which window goes where, `windows.rs` is the Win32 side (excludes `#32770` and WSLg/RemoteApp `RAIL_WINDOW`, and restores saved placements on `topbar --restore` when no live bar is running), `actions.rs` the keys and drags, `anim.rs` its own thread that glides windows (Hyprland's curve; off with Windows' animation effects, where multi-window relayouts batch through `BeginDeferWindowPos`..`EndDeferWindowPos` on the worker thread with async `SetWindowPos` fallback for hung/UIPI windows), `ring.rs` the gradient ring around the tile in front, `mod.rs` the state and layout. Synced from `refresh_buttons`; puts every window back when switched off, on bar close, or on `--restore`. `%APPDATA%\topbar-tiler.txt` keeps the switch, layout and places from before tiling. |
 | `snip.rs` | which capture hotkey the bar takes for itself |
 | `start_pins/` | Start menu Pinned Start Apps and Pinned Groups: pure data model, persistence, and drop-zone math (tested on the host). |
 | `startup.rs` | process startup, CLI modes (`--restore`, `--caelestia-restore`, `--shot`, `--clip`, `--preview`), and main message loop. |

@@ -121,7 +121,8 @@ pub(in crate::fly) fn sync_start_after_pin_change(empty_now: bool) {
 }
 
 pub(in crate::fly) unsafe fn live_pin_drag(d: &mut PinDrag) {
-    let (w, h) = size(Kind::Start);
+    let (fw, h) = size(Kind::Start);
+    let w = phone::content_w(fw);
     match d.src {
         PinDragSrc::Top(from) => {
             let mut layout = lock_pins();
@@ -177,12 +178,11 @@ pub(in crate::fly) unsafe fn live_pin_drag(d: &mut PinDrag) {
             }
             let mut to = None;
             for j in 0..member_count {
-                if let Some(mrc) = group_member_rect(card, j, scroll_row, vis_rows) {
-                    if pt_in_rect(mrc, d.cur.0, d.cur.1) {
+                if let Some(mrc) = group_member_rect(card, j, scroll_row, vis_rows)
+                    && pt_in_rect(mrc, d.cur.0, d.cur.1) {
                         to = Some(crate::start_pins::reorder_index(member, j, d.cur.0 - mrc.left, mrc.right - mrc.left));
                         break;
                     }
-                }
             }
             let Some(to) = to else { return };
             if to == member {

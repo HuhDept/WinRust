@@ -1,5 +1,5 @@
 //! Shared WinRust installation paths and metadata (`%ProgramFiles%\WinRust`, `version.txt`, and HKLM Uninstall metadata).
-use crate::t;
+use crate::tr;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -10,6 +10,7 @@ mod close;
 mod dev_prefs;
 mod notify;
 pub mod owned;
+mod paths;
 mod stale;
 mod transition;
 mod updates;
@@ -39,8 +40,9 @@ pub use notify::{
     filter_stable_release_for, format_notice_uri, format_updater_args, parse_dev_uri,
     parse_notify_id, resolve_dev_action, stable_release_offered,
 };
+pub use paths::{component_exe_paths, update_target_for_backup};
 pub use stale::{
-    CompState, component_exe_paths, component_statuses, is_running_stale, matches_exe_or_old,
+    CompState, component_statuses, is_running_stale, matches_exe_or_old,
     read_last_install_log_autoupdate, restart_all_stale_components, restart_stale_component, restart_stale_topbar,
     running_exe_snapshot, stale_components,
 };
@@ -48,7 +50,7 @@ pub use transition::{
     PendingStable, PendingStableKind, clear_pending_stable_in, clear_wait_baseline_reg,
     expected_marker_for_home, map_wait_baseline_delete, parse_pending_stable,
     pending_stable_file_in, persist_stable_channel_reg, read_pending_stable_entry_in,
-    read_pending_stable_in, retry_installed_apply_in, run_stage2_with_dev_backup_in,
+    read_pending_stable_in, record_own_release_in, retry_installed_apply_in, run_stage2_with_dev_backup_in,
     write_pending_stable_entry_in, write_pending_stable_in, write_plugin_markers_in,
 };
 pub use transition::write_atomic;
@@ -98,13 +100,11 @@ fn installed_version_in(home_dir: &Path, arp_display_version: Option<&str>) -> O
     let plug_txt = fs::read_to_string(home_dir.join("plugins.txt")).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
     // If WinRust.exe updated but an interrupted run left plugins on an older version, report the older plugin version
     // so the updater still offers to finish applying the release.
-    if let (Some(v), Some(p)) = (&ver_txt, &plug_txt) {
-        if let (Some(vv), Some(pv)) = (parse_ver(v), parse_ver(p)) {
-            if pv < vv {
+    if let (Some(v), Some(p)) = (&ver_txt, &plug_txt)
+        && let (Some(vv), Some(pv)) = (parse_ver(v), parse_ver(p))
+            && pv < vv {
                 return Some(p.clone());
             }
-        }
-    }
     if let Some(v) = ver_txt {
         return Some(v);
     }
@@ -187,19 +187,19 @@ pub fn write_update_state(checked_secs: u64, latest: Option<&str>, note: &str) -
 /// Localized display label for a component id (`topbar`, `rust-explorer`, ...).
 pub fn component_label(id: &str) -> &'static str {
     match id {
-        "topbar" => t!("Панель задач (topbar)", "Taskbar (topbar)", ar: "شريط المهام (topbar)", ja: "タスクバー (topbar)", pt: "Barra de tarefas (topbar)", zh: "任务栏 (topbar)", es: "Barra de tareas (topbar)", de: "Taskleiste (topbar)", fr: "Barre des tâches (topbar)", tr: "Görev çubuğu (topbar)", tw: "工作列 (topbar)", ko: "작업 표시줄 (topbar)", uk: "Панель завдань (topbar)", pl: "Pasek zadań (topbar)"),
-        "rust-explorer" => t!("Замена Проводника", "Explorer replacement", ar: "بديل Explorer", ja: "エクスプローラーの置き換え", pt: "Substituir o Explorer", zh: "替换资源管理器", es: "Reemplazo del Explorador", de: "Explorer-Ersatz", fr: "Remplacement de l’Explorateur", tr: "Explorer değişimi", tw: "檔案總管取代程式", ko: "탐색기 대체", uk: "Заміна Провідника", pl: "Zamiennik Eksploratora"),
-        "rust-explorer-app" => t!("Файловый менеджер", "File manager", ar: "مدير الملفات", ja: "ファイル マネージャー", pt: "Gerenciador de arquivos", zh: "文件管理器", es: "Administrador de archivos", de: "Dateimanager", fr: "Gestionnaire de fichiers", tr: "Dosya yöneticisi", tw: "檔案管理員", ko: "파일 관리자", uk: "Файловий менеджер", pl: "Menedżer plików"),
-        "winrust-shot" => t!("Скриншоты", "Screenshot", ar: "لقطة شاشة", ja: "スクリーンショット", pt: "Captura de tela", zh: "截图工具", es: "Capturas de pantalla", de: "Screenshot", fr: "Capture d’écran", tr: "Ekran görüntüsü", tw: "螢幕擷取", ko: "스크린샷", uk: "Знімки екрана", pl: "Zrzuty ekranu"),
-        "rust-search" => t!("Поиск файлов", "File search", ar: "بحث الملفات", ja: "ファイル検索", pt: "Pesquisa de arquivos", zh: "文件搜索", es: "Búsqueda de archivos", de: "Dateisuche", fr: "Recherche de fichiers", tr: "Dosya arama", tw: "檔案搜尋", ko: "파일 검색", uk: "Пошук файлів", pl: "Wyszukiwanie plików"),
-        "rtaskmgr-win32" => t!("Диспетчер задач", "Task Manager", ar: "إدارة المهام", ja: "タスク マネージャー", pt: "Gerenciador de Tarefas", zh: "任务管理器", es: "Administrador de tareas", de: "Task-Manager", fr: "Gestionnaire des tâches", tr: "Görev Yöneticisi", tw: "工作管理員", ko: "작업 관리자", uk: "Диспетчер завдань", pl: "Menedżer zadań"),
-        "rust-settings" => t!("Параметры", "Settings", ar: "الإعدادات", ja: "設定", pt: "Configurações", zh: "设置", es: "Configuración", de: "Einstellungen", fr: "Paramètres", tr: "Ayarlar", tw: "設定", ko: "설정", uk: "Параметри", pl: "Ustawienia"),
-        "rust-shortcuts" => t!("Горячие клавиши", "Shortcuts", ar: "الاختصارات", ja: "ショートカット", pt: "Atalhos", zh: "快捷键", es: "Atajos", de: "Tastenkürzel", fr: "Raccourcis", tr: "Kısayollar", tw: "快速鍵", ko: "단축키", uk: "Гарячі клавіші", pl: "Skróty klawiszowe"),
-        "photoview" => t!("Просмотр фото", "Photo viewer", ar: "عارض الصور", ja: "フォト ビューアー", pt: "Visualizador de fotos", zh: "图片查看器", es: "Visor de fotos", de: "Fotoanzeige", fr: "Visionneuse photo", tr: "Fotoğraf görüntüleyici", tw: "相片檢視器", ko: "사진 뷰어", uk: "Перегляд фото", pl: "Przeglądarka zdjęć"),
-        "wiztree" => t!("Анализ диска", "Disk analysis", ar: "تحليل القرص", ja: "ディスク分析", pt: "Análise de disco", zh: "磁盘分析", es: "Análisis de disco", de: "Datenträgeranalyse", fr: "Analyse de disque", tr: "Disk analizi", tw: "磁碟分析", ko: "디스크 분석", uk: "Аналіз диска", pl: "Analiza dysku"),
-        "wintools" => t!("Блокнот, Калькулятор и др.", "Notepad, Calculator & co.", ar: "المفكرة والحاسبة وغيرها.", ja: "メモ帳、電卓など", pt: "Bloco de Notas, Calculadora e mais", zh: "记事本、计算器等", es: "Bloc de notas, Calculadora y más", de: "Editor, Rechner & Co.", fr: "Bloc-notes, Calculatrice, etc.", tr: "Not Defteri, Hesap Makinesi vb.", tw: "記事本、小算盤等", ko: "메모장, 계산기 등", uk: "Блокнот, Калькулятор та ін.", pl: "Notatnik, Kalkulator i inne"),
-        "debloat" => t!("Отключить лишнее", "Debloat", ar: "إزالة الزوائد", ja: "不要な機能をオフ", pt: "Desativar o lixo", zh: "精简优化", es: "Desactivar extras", de: "Entfernen unnötiger Extras", fr: "Allègement", tr: "Gereksizleri kapat", tw: "停用多餘功能", ko: "불필요한 기능 끄기", uk: "Вимкнути зайве", pl: "Wyłączanie zbędnych funkcji"),
-        "purge" => t!("Удалить приложения", "Purge", ar: "التطهير", ja: "アプリを削除", pt: "Remover apps", zh: "移除应用", es: "Eliminar apps", de: "Apps entfernen", fr: "Suppression d’apps", tr: "Uygulamaları kaldır", tw: "移除應用程式", ko: "앱 제거", uk: "Видалити програми", pl: "Usuwanie aplikacji"),
+        "topbar" => tr!("common_lib.taskbar_topbar"),
+        "rust-explorer" => tr!("common_lib.explorer_replacement"),
+        "rust-explorer-app" => tr!("common_lib.file_manager"),
+        "winrust-shot" => tr!("common_lib.screenshot"),
+        "rust-search" => tr!("common_lib.file_search"),
+        "rtaskmgr-win32" => tr!("common_lib.task_manager_2"),
+        "rust-settings" => tr!("common_lib.settings"),
+        "rust-shortcuts" => tr!("common_lib.shortcuts"),
+        "photoview" => tr!("common_lib.photo_viewer"),
+        "wiztree" => tr!("common_lib.disk_analysis"),
+        "wintools" => tr!("common_lib.notepad_calculator_co"),
+        "debloat" => tr!("common_lib.debloat"),
+        "purge" => tr!("common_lib.purge"),
         _ => "WinRust",
     }
 }

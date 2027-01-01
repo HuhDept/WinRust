@@ -12,8 +12,8 @@ use crate::{THUMB_SIZES, listing::Group, viewmode};
 
 mod reg;
 use reg::{
-    enum_numeric_pidls, enum_subkeys, key_mtime, open_hkcu, open_subkey, pidl_to_path,
-    query_binary, query_dword, query_string,
+    enum_numeric_pidls, enum_subkeys, key_mtime, local_drive_mask, open_hkcu, open_subkey,
+    pidl_to_path, query_binary, query_dword, query_string, skip_pidl,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -151,33 +151,31 @@ fn read_active_bag(slot: u32) -> Option<(u64, BagView)> {
     }
 
     if candidates.is_empty() { return None; }
-    if let Some(ref pref) = pref_guid {
-        if let Some((_, mt, bag)) = candidates.iter().find(|(g, _, _)| g == pref) {
+    if let Some(ref pref) = pref_guid
+        && let Some((_, mt, bag)) = candidates.iter().find(|(g, _, _)| g == pref) {
             return Some((*mt, *bag));
         }
-    }
     candidates.into_iter().max_by_key(|(_, mt, _)| *mt).map(|(_, mt, bag)| (mt, bag))
 }
 
-fn walk_bagmru(key: HKEY, prefix_pidl: &[u8], out: &mut Vec<(String, u32, u64)>, depth: usize) {
+fn walk_bagmru(key: HKEY, prefix_pidl: &[u8], local_drives: u32, out: &mut Vec<(String, u32, u64)>, depth: usize) {
     if depth > 24 { return; }
     let mru_mt = key_mtime(key);
-    if !prefix_pidl.is_empty() {
-        if let Some(slot) = query_dword(key, "NodeSlot") {
-            if let Some(path) = pidl_to_path(prefix_pidl) {
+    if !prefix_pidl.is_empty()
+        && let Some(slot) = query_dword(key, "NodeSlot")
+            && let Some(path) = pidl_to_path(prefix_pidl) {
                 out.push((path, slot, mru_mt));
             }
-        }
-    }
     let children = enum_numeric_pidls(key);
     if children.is_empty() { return; }
     for sub in enum_subkeys(key) {
         let Some(item_pidl) = children.get(&sub) else { continue };
+        if skip_pidl(item_pidl, local_drives) { continue; }
         let Some(child_key) = open_subkey(key, &sub) else { continue };
         let mut next_pidl = Vec::with_capacity(prefix_pidl.len() + item_pidl.len());
         next_pidl.extend_from_slice(prefix_pidl);
         next_pidl.extend_from_slice(item_pidl);
-        walk_bagmru(child_key.0, &next_pidl, out, depth + 1);
+        walk_bagmru(child_key.0, &next_pidl, local_drives, out, depth + 1);
     }
 }
 
@@ -186,7 +184,8 @@ fn load_all() -> HashMap<String, BagView> {
     unsafe { let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); }
     let Some(root) = open_hkcu(BAG_MRU_ROOT) else { return HashMap::new() };
     let mut entries = Vec::new();
-    walk_bagmru(root.0, &[], &mut entries, 0);
+    let local_drives = local_drive_mask();
+    walk_bagmru(root.0, &[], local_drives, &mut entries, 0);
     let mut slot_cache: HashMap<u32, Option<(u64, BagView)>> = HashMap::new();
     for (path, slot, mru_mt) in entries {
         let Some((bag_mt, bag)) = *slot_cache.entry(slot).or_insert_with(|| read_active_bag(slot)) else { continue };
@@ -207,20 +206,53 @@ pub(crate) fn warmup() {
     STARTED.get_or_init(|| {
         let _ = std::thread::Builder::new()
             .name("shellbags-warmup".into())
-            .spawn(|| { let _ = BAGS.get_or_init(load_all); });
+            .spawn(load_on_worker);
     });
 }
 
-/// Returns Windows Explorer's saved view/sort/group for `dir`, read once lazily from HKCU ShellBags.
+/// Loads inherited folder settings once on the warmup worker.
+fn load_on_worker() {
+    if !cfg!(test) { let _ = BAGS.get_or_init(load_all); }
+}
+
+/// Returns cached settings without waiting for the registry walk on the UI thread.
 pub(crate) fn for_dir(dir: &Path) -> Option<BagView> {
-    if cfg!(test) { return None; }
-    let map = BAGS.get_or_init(load_all);
-    map.get(&norm(&dir.to_string_lossy())).copied()
+    cached_view(&BAGS, dir)
+}
+
+fn cached_view(cache: &OnceLock<HashMap<String, BagView>>, dir: &Path) -> Option<BagView> {
+    cache.get()?.get(&norm(&dir.to_string_lossy())).copied()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn folder_lookup_does_not_wait_for_shellbags_warmup() {
+        use std::{sync::mpsc::channel, time::Duration};
+
+        let dir = Path::new(r"C:\Example");
+        let view = BagView { sort: Some((1, false)), view: Some((true, 96)), group: Some(Some(Group::Date)) };
+        let cache = OnceLock::new();
+        let (started, loading) = channel();
+        let (resume, paused) = channel();
+        std::thread::scope(|scope| {
+            let cache = &cache;
+            scope.spawn(move || {
+                cache.get_or_init(|| {
+                    started.send(()).unwrap();
+                    let _ = paused.recv_timeout(Duration::from_secs(5));
+                    HashMap::from([(norm(&dir.to_string_lossy()), view)])
+                });
+            });
+            loading.recv().unwrap();
+            let during_warmup = cached_view(cache, dir);
+            let _ = resume.send(());
+            assert_eq!(during_warmup, None);
+        });
+        assert_eq!(cached_view(&cache, dir), Some(view));
+    }
 
     fn make_sort_blob(fmtid: [u8; 16], pid: u32, dir: i32) -> Vec<u8> {
         let mut b = vec![0u8; 44];
@@ -261,5 +293,40 @@ mod tests {
         assert_eq!(map_group(Some(1), Some("System.ItemTypeText")), Some(Some(Group::Type)));
         assert_eq!(map_group(Some(1), Some("System.Null")), Some(None));
         assert_eq!(map_group(None, None), None);
+    }
+
+    fn shitem(body: &[u8]) -> Vec<u8> {
+        let cb = (body.len() + 2) as u16;
+        let mut out = Vec::with_capacity(cb as usize);
+        out.extend_from_slice(&cb.to_le_bytes());
+        out.extend_from_slice(body);
+        out
+    }
+
+    #[test]
+    fn skips_remote_offline_and_virtual_shellbag_pidls() {
+        let c_only = 1u32 << (b'C' - b'A');
+        // Volume roots (0x20..=0x2F, excluding 0x2E): mounted local C:\ allowed, unmounted/remote Z:\ skipped.
+        assert!(!skip_pidl(&shitem(b"\x2fC:\\"), c_only));
+        assert!(skip_pidl(&shitem(b"\x2fZ:\\"), c_only));
+        assert!(skip_pidl(&shitem(b"\x2aZ:\\"), c_only));
+        // Network server/share (0x42, 0x43), URI (0x61), and Control Panel sub-item (0x71) skipped.
+        assert!(skip_pidl(&shitem(&[0x42, 0x00, b'\\', b'\\']), c_only));
+        assert!(skip_pidl(&shitem(&[0x43, 0x00, 0x00]), c_only));
+        assert!(skip_pidl(&shitem(&[0x61, 0x00, 0x00]), c_only));
+        assert!(skip_pidl(&shitem(&[0x71, 0x00, 0x00]), c_only));
+        // Network root CLSID (0x1F) skipped; This PC root CLSID allowed.
+        let mut net_root = vec![0x1F, 0x58];
+        net_root.extend_from_slice(&reg::SKIPPED_ROOT_CLSIDS[0]);
+        assert!(skip_pidl(&shitem(&net_root), c_only));
+        let mut this_pc = vec![0x1F, 0x50];
+        this_pc.extend_from_slice(&[0xE0, 0x4F, 0xD0, 0x20, 0xEA, 0x3A, 0x69, 0x10, 0xA2, 0xD8, 0x08, 0x00, 0x2B, 0x30, 0x30, 0x9D]);
+        assert!(!skip_pidl(&shitem(&this_pc), c_only));
+        // Normal local folder item (0x31) allowed; trailing remote item in multi-item PIDL skipped.
+        let folder = shitem(&[0x31, 0x00, 0x00, 0x00]);
+        assert!(!skip_pidl(&folder, c_only));
+        let mut combined = folder;
+        combined.extend_from_slice(&shitem(b"\x2fZ:\\"));
+        assert!(skip_pidl(&combined, c_only));
     }
 }

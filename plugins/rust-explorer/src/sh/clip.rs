@@ -255,10 +255,7 @@ unsafe fn mixed_context_menu<T: Interface>(h: HWND, abs: &mut [*mut ITEMIDLIST],
 pub(super) fn selection_ui<T: Interface>(h: HWND, paths: &[PathBuf], desktop: bool) -> Result<T> {
     unsafe {
         if paths.is_empty() {
-            if !desktop { return Err(E_INVALIDARG.into()); }
-            // Right-click on empty desktop: the desktop folder's own background menu, with DesktopBackground\Shell extensions (#2584)
-            let folder: IShellFolder = SHGetDesktopFolder()?;
-            return folder.CreateViewObject(h);
+            return Err(E_INVALIDARG.into());
         }
         let mut abs = Pidls(vec![]);
         for p in paths {
@@ -307,10 +304,10 @@ mod tests {
     struct CaptureDataPaths(std::sync::Arc<std::sync::Mutex<Vec<PathBuf>>>);
     impl IContextMenuCB_Impl for CaptureDataPaths_Impl {
         fn CallBack(&self, _psf: Ref<IShellFolder>, _hwndowner: HWND, pdtobj: Ref<IDataObject>, umsg: u32, _wparam: WPARAM, _lparam: LPARAM) -> Result<()> {
-            if let Ok(d) = pdtobj.ok() {
-                if let Ok(paths) = hdrop_paths(d) {
-                    *self.0.lock().unwrap() = paths;
-                }
+            if let Ok(d) = pdtobj.ok()
+                && let Ok(paths) = hdrop_paths(d)
+            {
+                *self.0.lock().unwrap() = paths;
             }
             if umsg == DFM_MERGECONTEXTMENU.0 as u32 { return Ok(()); }
             Err(E_NOTIMPL.into())
@@ -331,10 +328,10 @@ mod tests {
             let mut verbs = vec![];
             for i in 0..count.max(0) {
                 let id = GetMenuItemID(menu, i);
-                if (1..=0x7FFF).contains(&id) {
-                    if let Some(v) = super::super::menu_util::command_verb(cm, id as i32) {
-                        verbs.push(v);
-                    }
+                if (1..=0x7FFF).contains(&id)
+                    && let Some(v) = super::super::menu_util::command_verb(cm, id as i32)
+                {
+                    verbs.push(v);
                 }
             }
             DestroyMenu(menu).unwrap();
@@ -356,22 +353,14 @@ mod tests {
     }
 
     #[test]
-    fn empty_desktop_selection_is_the_desktop_background_menu() {
+    fn empty_selection_returns_invalid_arg() {
         super::super::init();
-        unsafe {
-            let cm: IContextMenu = selection_ui(HWND::default(), &[], true).unwrap();
-            let (items, _) = menu_verbs(&cm);
-            assert!(items > 0);
+        for desktop in [false, true] {
+            let cm_err = selection_ui::<IContextMenu>(HWND::default(), &[], desktop).unwrap_err();
+            assert_eq!(cm_err.code(), E_INVALIDARG);
+            let do_err = selection_ui::<IDataObject>(HWND::default(), &[], desktop).unwrap_err();
+            assert_eq!(do_err.code(), E_INVALIDARG);
         }
-    }
-
-    #[test]
-    fn empty_non_desktop_selection_returns_invalid_arg() {
-        super::super::init();
-        let cm_err = selection_ui::<IContextMenu>(HWND::default(), &[], false).unwrap_err();
-        assert_eq!(cm_err.code(), E_INVALIDARG);
-        let do_err = selection_ui::<IDataObject>(HWND::default(), &[], false).unwrap_err();
-        assert_eq!(do_err.code(), E_INVALIDARG);
     }
 
     #[test]

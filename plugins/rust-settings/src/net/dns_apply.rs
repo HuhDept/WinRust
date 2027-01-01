@@ -2,7 +2,7 @@
 
 use super::Adapter;
 use super::dns::{
-    DnsConfig, DnsPreset, active_adapter, detect_preset, encode_cli, format_dns_input,
+    DnsConfig, DnsPreset, active_adapter, detect_preset, dns_pair, encode_cli, format_dns_input,
     is_placeholder_dns, netsh_program, parse_cli, parse_dns_input, parse_registry_nameservers,
     plan_netsh_commands, preset_choice_labels, preset_config, preset_label,
 };
@@ -77,11 +77,10 @@ pub(crate) fn adapter_choices() -> Option<(Vec<String>, Option<usize>)> {
 }
 
 pub(crate) fn select_adapter(i: usize) {
-    if let Some(ad) = netdata::get().and_then(|d| d.adapters.into_iter().nth(i)) {
-        if let Ok(mut g) = SELECTED_GUID.lock() {
+    if let Some(ad) = netdata::get().and_then(|d| d.adapters.into_iter().nth(i))
+        && let Ok(mut g) = SELECTED_GUID.lock() {
             *g = Some(ad.guid);
         }
-    }
 }
 
 pub(crate) fn preset_text() -> String {
@@ -114,25 +113,25 @@ pub(crate) fn custom_prefill() -> String {
 
 fn target_if_index(ad: &Adapter, config: &DnsConfig) -> Result<u32, &'static str> {
     match config {
-        DnsConfig::StaticV4 { .. } => (ad.if_index > 0).then_some(ad.if_index).ok_or_else(|| t!("IPv4 отключён на этом адаптере", "IPv4 is disabled on this adapter", ar: "تم تعطيل IPv4 على هذا المحوّل", ja: "このアダプターでは IPv4 が無効です", pt: "O IPv4 está desativado neste adaptador", zh: "此适配器已禁用 IPv4", cs: "IPv4 je na tomto adaptéru zakázáno", es: "IPv4 está desactivado en este adaptador", de: "IPv4 ist für diesen Adapter deaktiviert", fr: "IPv4 est désactivé sur cette carte", tr: "Bu bağdaştırıcıda IPv4 devre dışı", tw: "此介面卡已停用 IPv4", ko: "이 어댑터에서 IPv4가 비활성화되어 있습니다", uk: "IPv4 вимкнено на цьому адаптері", pl: "IPv4 jest wyłączony na tej karcie")),
-        DnsConfig::StaticV6 { .. } => (ad.ipv6_if_index > 0).then_some(ad.ipv6_if_index).ok_or_else(|| t!("IPv6 отключён на этом адаптере", "IPv6 is disabled on this adapter", ar: "تم تعطيل IPv6 على هذا المحوّل", ja: "このアダプターでは IPv6 が無効です", pt: "O IPv6 está desativado neste adaptador", zh: "此适配器已禁用 IPv6", cs: "IPv6 je na tomto adaptéru zakázáno", es: "IPv6 está desactivado en este adaptador", de: "IPv6 ist für diesen Adapter deaktiviert", fr: "IPv6 est désactivé sur cette carte", tr: "Bu bağdaştırıcıda IPv6 devre dışı", tw: "此介面卡已停用 IPv6", ko: "이 어댑터에서 IPv6가 비활성화되어 있습니다", uk: "IPv6 вимкнено на цьому адаптері", pl: "IPv6 jest wyłączony na tej karcie")),
+        DnsConfig::StaticV4 { .. } => (ad.if_index > 0).then_some(ad.if_index).ok_or_else(|| tr!("rust_settings.ipv4_is_disabled_on_this_adapter")),
+        DnsConfig::StaticV6 { .. } => (ad.ipv6_if_index > 0).then_some(ad.ipv6_if_index).ok_or_else(|| tr!("rust_settings.ipv6_is_disabled_on_this_adapter")),
         DnsConfig::Dhcp => {
             let idx = if ad.if_index > 0 { ad.if_index } else { ad.ipv6_if_index };
-            (idx > 0).then_some(idx).ok_or_else(|| t!("Нет доступного сетевого адаптера", "No network adapter available", ar: "لا يوجد محوّل شبكة متاح", ja: "利用可能なネットワーク アダプターがありません", pt: "Nenhum adaptador de rede disponível", zh: "没有可用的网络适配器", cs: "Není dostupný žádný síťový adaptér", es: "No hay ningún adaptador de red disponible", de: "Kein Netzwerkadapter verfügbar", fr: "Aucune carte réseau disponible", tr: "Kullanılabilir ağ bağdaştırıcısı yok", tw: "沒有可用的網路介面卡", ko: "사용 가능한 네트워크 어댑터가 없습니다", uk: "Немає доступного мережевого адаптера", pl: "Brak dostępnej karty sieciowej"))
+            (idx > 0).then_some(idx).ok_or_else(|| tr!("rust_settings.no_network_adapter_available"))
         }
     }
 }
 
-fn already_matches(ad: &Adapter, config: &DnsConfig) -> bool {
+fn already_matches(servers: &[IpAddr], config: &DnsConfig) -> bool {
     match config {
-        DnsConfig::Dhcp => ad.static_dns.is_empty(),
+        DnsConfig::Dhcp => servers.is_empty(),
         DnsConfig::StaticV4 { primary, secondary } => {
             let want: Vec<IpAddr> = std::iter::once(IpAddr::V4(*primary)).chain(secondary.map(IpAddr::V4)).collect();
-            ad.static_dns == want
+            servers == want
         }
         DnsConfig::StaticV6 { primary, secondary } => {
             let want: Vec<IpAddr> = std::iter::once(IpAddr::V6(*primary)).chain(secondary.map(IpAddr::V6)).collect();
-            ad.static_dns == want
+            servers == want
         }
     }
 }
@@ -145,7 +144,7 @@ pub(crate) unsafe fn choose_preset(hwnd: HWND, i: usize) {
         return;
     };
     let Some(ad) = current_adapter() else { return };
-    if already_matches(&ad, &config) {
+    if already_matches(&ad.static_dns, &config) {
         return;
     }
     match target_if_index(&ad, &config) {
@@ -160,8 +159,9 @@ pub(crate) unsafe fn choose_preset(hwnd: HWND, i: usize) {
 /// Validates and applies the custom DNS prompt text. Returns an optional immediate status message or a validation error.
 pub(crate) fn submit_custom(input: &str) -> Result<Option<String>, String> {
     let config = parse_dns_input(input).map_err(|e| e.message().to_string())?;
-    let ad = current_adapter().ok_or_else(|| t!("Нет доступного сетевого адаптера", "No network adapter available", ar: "لا يوجد محوّل شبكة متاح", ja: "利用可能なネットワーク アダプターがありません", pt: "Nenhum adaptador de rede disponível", zh: "没有可用的网络适配器", cs: "Není dostupný žádný síťový adaptér", es: "No hay ningún adaptador de red disponible", de: "Kein Netzwerkadapter verfügbar", fr: "Aucune carte réseau disponible", tr: "Kullanılabilir ağ bağdaştırıcısı yok", tw: "沒有可用的網路介面卡", ko: "사용 가능한 네트워크 어댑터가 없습니다", uk: "Немає доступного мережевого адаптера", pl: "Brak dostępnej karty sieciowej").to_string())?;
-    if already_matches(&ad, &config) {
+    let ad = current_adapter().ok_or_else(|| tr!("rust_settings.no_network_adapter_available").to_string())?;
+    // Compare just the displayed pair so Enter preserves any additional static servers.
+    if already_matches(&dns_pair(ad.static_dns.iter().copied()), &config) {
         return Ok(None);
     }
     let idx = target_if_index(&ad, &config).map_err(str::to_string)?;
@@ -170,7 +170,7 @@ pub(crate) fn submit_custom(input: &str) -> Result<Option<String>, String> {
 }
 
 fn applying_msg() -> &'static str {
-    t!("Применение DNS…", "Applying DNS…", ar: "جارٍ تطبيق DNS…", ja: "DNS を適用中…", pt: "Aplicando DNS…", zh: "正在应用 DNS…", cs: "Používání DNS…", es: "Aplicando DNS…", de: "DNS wird angewendet…", fr: "Application du DNS…", tr: "DNS uygulanıyor…", tw: "正在套用 DNS…", ko: "DNS 적용 중…", uk: "Застосування DNS…", pl: "Stosowanie DNS…")
+    tr!("rust_settings.applying_dns")
 }
 
 fn dispatch_apply(if_index: u32, adapter_name: String, config: DnsConfig) {
@@ -179,14 +179,14 @@ fn dispatch_apply(if_index: u32, adapter_name: String, config: DnsConfig) {
         let ok = if is_admin() { Some(apply_dns(if_index, &config)) } else { run_elevated(if_index, &config) };
         match ok {
             Some(true) => {
-                note(tf!("DNS обновлён ({})", "DNS updated ({})", ar: "تم تحديث DNS ({})", ja: "DNS を更新しました ({})", pt: "DNS atualizado ({})", zh: "DNS 已更新（{}）", cs: "DNS aktualizováno ({})", es: "DNS actualizado ({})", de: "DNS aktualisiert ({})", fr: "DNS mis à jour ({})", tr: "DNS güncellendi ({})", tw: "DNS 已更新（{}）", ko: "DNS가 업데이트되었습니다 ({})", uk: "DNS оновлено ({})", pl: "Zaktualizowano DNS ({})", adapter_name));
+                note(trf!("rust_settings.dns_updated", adapter_name));
                 if is_dhcp {
                     std::thread::sleep(Duration::from_millis(900));
                     netdata::read(); // DHCP re-populates the resolved DNS list slightly after netsh returns
                 }
             }
-            Some(false) => note(t!("Не удалось изменить DNS", "Could not change DNS", ar: "تعذّر تغيير DNS", ja: "DNS を変更できませんでした", pt: "Não foi possível alterar o DNS", zh: "无法更改 DNS", cs: "DNS se nepodařilo změnit", es: "No se pudo cambiar el DNS", de: "DNS konnte nicht geändert werden", fr: "Impossible de modifier le DNS", tr: "DNS değiştirilemedi", tw: "無法變更 DNS", ko: "DNS를 변경할 수 없습니다", uk: "Не вдалося змінити DNS", pl: "Nie udało się zmienić DNS").into()),
-            None => note(t!("Отменено", "Cancelled", ar: "أُلغي", ja: "キャンセルされました", pt: "Cancelado", zh: "已取消", cs: "Zrušeno", es: "Cancelado", de: "Abgebrochen", fr: "Annulé", tr: "İptal edildi", tw: "已取消", ko: "취소됨", uk: "Скасовано", pl: "Anulowano").into()),
+            Some(false) => note(tr!("rust_settings.could_not_change_dns").into()),
+            None => note(tr!("rust_settings.cancelled").into()),
         }
     });
 }
@@ -267,4 +267,12 @@ pub(super) fn run_elevated_args(cli_args: &[String]) -> Option<bool> {
         CloseHandle(info.hProcess);
         Some(code == 0)
     }
+}
+
+#[test]
+fn unchanged_custom_pair_preserves_hidden_servers() {
+    let servers = ["127.0.0.1", "::1", "127.0.0.2", "127.0.0.3"].map(|ip| ip.parse().unwrap());
+    let pair = dns_pair(servers.into_iter());
+    assert!(already_matches(&pair, &parse_dns_input("127.0.0.1;127.0.0.2").unwrap()));
+    assert!(!already_matches(&pair, &parse_dns_input("127.0.0.1").unwrap()));
 }

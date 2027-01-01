@@ -8,9 +8,20 @@ impl App {
         let hit = {
             let mut ui = self.ui.borrow_mut();
             ui.tip = None;
+            ui.form_focus = None;
+            ui.row_focus = false;
+            ui.speed_action_focus = false;
             self.hit_test(&ui, x, y)
         };
+        if !matches!(hit, Hit::Search | Hit::CloseSearch) && self.ui.borrow().search.is_empty() {
+            self.ui.borrow_mut().search_open = false;
+        }
         match hit {
+            Hit::Search => self.open_search(),
+            Hit::CloseSearch => self.close_search(),
+            Hit::Speed(i) => self.speed_toggle(i, None),
+            Hit::SpeedAction(i) => self.speed_action(i),
+            Hit::SpeedDetail(_) => {} // Only the context menu acts on the description.
             Hit::RunOk => self.run_command(),
             Hit::RunCancel => self.close_run_dialog(),
             Hit::RunBrowse => self.browse_file(),
@@ -48,11 +59,10 @@ impl App {
                     if let Some(r) = ui.rows.get(i) {
                         let key = r.key.clone();
                         let now = Instant::now();
-                        if let Some((t, k)) = &ui.last_click {
-                            if r.expandable && *k == key && now.duration_since(*t) < Duration::from_millis(450) {
+                        if let Some((t, k)) = &ui.last_click
+                            && r.expandable && *k == key && now.duration_since(*t) < Duration::from_millis(450) {
                                 dbl = Some(key.clone());
                             }
-                        }
                         ui.last_click = Some((now, key.clone()));
                         ui.sel = Some(key);
                     }
@@ -130,6 +140,7 @@ impl App {
 
     pub fn on_wheel(&self, delta: i16) {
         let mut ui = self.ui.borrow_mut();
+        ui.form_focus = None;
         ui.scroll -= delta as f64 / 120.0 * 3.0 * (ROW_H * self.scale).round();
         ui.tip = None;
         drop(ui);
@@ -176,7 +187,7 @@ impl App {
             }
             return;
         }
-        if let Hit::Row(i) | Hit::Chevron(i) = hit {
+        if let Hit::Row(i) | Hit::Chevron(i) | Hit::Speed(i) | Hit::SpeedAction(i) | Hit::SpeedDetail(i) = hit {
             {
                 let mut ui = self.ui.borrow_mut();
                 if let Some(r) = ui.rows.get(i) {
@@ -223,14 +234,14 @@ impl App {
     }
 
     pub(super) fn on_setting(&self, i: usize, x: i32) {
-        let id = self.ui.borrow().lay.as_ref().and_then(|l| l.setting_cards.get(i).map(|c| (c.1, c.0)));
-        let Some((id, r)) = id else { return };
+        let ui = self.ui.borrow();
+        let Some(row) = ui.lay.as_ref().and_then(|l| l.form_rows.get(i)) else { return };
+        let Some(id) = row.id else { return };
+        let segment = (0..3).find(|&i| x >= row.segment(i).l && x < row.segment(i).r);
+        drop(ui);
         match id {
             SettingId::Theme => {
-                let ctl_l = r.r - (200.0 * self.scale) as i32;
-                if x < ctl_l || crate::ui::theme_fixed() { return; } // the name of the setting, not one of its buttons
-                let seg = ((x - ctl_l) / (((200.0 * self.scale) as i32 - (16.0 * self.scale) as i32) / 3).max(1)).clamp(0, 2);
-                self.do_act(Act::SetTheme(seg as u8));
+                if let Some(seg) = segment.filter(|_| !theme_fixed()) { self.do_act(Act::SetTheme(seg as u8)); }
             }
             SettingId::Tray => self.do_act(Act::ToggleTray),
             SettingId::Autostart => self.do_act(Act::ToggleAutostart),

@@ -174,12 +174,11 @@ fn file_matches(f: &File, phrase: &str, cache: &Mutex<Cache>) -> bool {
         return false;
     }
     let Some(text) = extract::text(f.path) else { return false };
-    if known.is_none() {
-        if let Some(s) = f.stamp {
+    if known.is_none()
+        && let Some(s) = f.stamp {
             let bloom = bloom(&text);
             cache.lock().unwrap_or_else(|e| e.into_inner()).put(f.path, s, bloom);
         }
-    }
     text.contains(phrase)
 }
 
