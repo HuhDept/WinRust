@@ -261,11 +261,10 @@ fn cached_resolved(
     };
     {
         let guard = slot.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((k, arc)) = guard.as_ref() {
-            if *k == key {
+        if let Some((k, arc)) = guard.as_ref()
+            && *k == key {
                 return Arc::clone(arc);
             }
-        }
     }
     let fresh = Arc::new(resolved_for(s, is_own));
     let mut guard = slot.lock().unwrap_or_else(|e| e.into_inner());

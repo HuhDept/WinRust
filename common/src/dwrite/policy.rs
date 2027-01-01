@@ -119,8 +119,8 @@ pub(super) unsafe fn create_text_format_with_opsz(
     px: f32,
     opsz_pt: Option<f32>,
 ) -> Option<IDWriteTextFormat> {
-    if let Some(opsz) = opsz_pt {
-        if let Ok(dw6) = dw.cast::<IDWriteFactory6>() {
+    if let Some(opsz) = opsz_pt
+        && let Ok(dw6) = dw.cast::<IDWriteFactory6>() {
             let axes = [
                 DWRITE_FONT_AXIS_VALUE {
                     axisTag: DWRITE_FONT_AXIS_TAG_WEIGHT,
@@ -137,13 +137,11 @@ pub(super) unsafe fn create_text_format_with_opsz(
             ];
             if let Ok(fmt3) = unsafe {
                 dw6.CreateTextFormat(PCWSTR(face_w.as_ptr()), None, &axes, px, w!(""))
-            } {
-                if let Ok(fmt) = fmt3.cast::<IDWriteTextFormat>() {
+            }
+                && let Ok(fmt) = fmt3.cast::<IDWriteTextFormat>() {
                     return Some(fmt);
                 }
-            }
         }
-    }
     let style = if italic { DWRITE_FONT_STYLE_ITALIC } else { DWRITE_FONT_STYLE_NORMAL };
     unsafe {
         dw.CreateTextFormat(
