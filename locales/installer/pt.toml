@@ -379,3 +379,4 @@
 "installer.demo_mode_update_available_v0_8_8_click" = "Modo demo - atualização disponível: v0.8.8 (clique em Atualizar agora para ver o progresso e reiniciar)"
 "installer.demo_complete_nothing_changed_on_disk" = "Demo concluída ({version}) - nada foi alterado no disco"
 "installer.already_replaced_by_another_program_left" = "já substituído por outro programa, mantido como está"
+"installer.folder_only_warning" = "Pastas e unidades abrirão no rust-explorer em vez do Explorer (pelo registro). A barra de tarefas e a área de trabalho do Windows não mudam. Desinstalar restaura tudo."

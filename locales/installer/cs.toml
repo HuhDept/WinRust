@@ -379,3 +379,4 @@
 "installer.demo_complete_nothing_changed_on_disk" = "Demo dokončeno ({version}) - na disku se nic nezměnilo"
 "installer.update_complete" = "Aktualizace dokončena"
 "installer.already_replaced_by_another_program_left" = "již nahrazeno jiným programem, ponecháno beze změny"
+"installer.folder_only_warning" = "Složky a disky se budou otevírat v rust-explorer místo v Průzkumníku (přes registr). Hlavní panel a plocha Windows zůstanou nedotčené. Odinstalování pluginu obnoví přidružení."

@@ -284,3 +284,4 @@
 "common_lib.ctx_calc_size" = "Calculer la taille du dossier"
 "common_lib.ctx_checksum" = "Somme de contrôle SHA-256"
 "common_lib.ctx_properties" = "Propriétés"
+"common_lib.screenshot" = "Capture d’écran"

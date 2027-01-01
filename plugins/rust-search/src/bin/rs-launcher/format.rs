@@ -110,6 +110,22 @@ pub(crate) fn count_text(n: usize, ru: (&str, &str, &str), en: &str, ja: &str, p
         winrust_common::Lang::Pt => format!("{n} {pt}"),
         winrust_common::Lang::Zh => format!("{n} {zh}"),
         winrust_common::Lang::Ar => count_ar(n, en),
+        winrust_common::Lang::Id => format!("{n} {}", match en {
+            "file" => "file",
+            "item" => "item",
+            "registry entry" => "entri registry",
+            _ => "hasil",
+        }),
+        winrust_common::Lang::Nl => format!("{n} {}", match (en, n == 1) {
+            ("file", true) => "bestand",
+            ("file", false) => "bestanden",
+            ("item", true) => "item",
+            ("item", false) => "items",
+            ("registry entry", true) => "registervermelding",
+            ("registry entry", false) => "registervermeldingen",
+            (_, true) => "resultaat",
+            _ => "resultaten",
+        }),
         winrust_common::Lang::En | winrust_common::Lang::Cs => format!("{n} {en}{}", if n == 1 { "" } else { "s" }),
     }
 }

@@ -190,6 +190,7 @@ pub fn component_label(id: &str) -> &'static str {
         "topbar" => tr!("common_lib.taskbar_topbar"),
         "rust-explorer" => tr!("common_lib.explorer_replacement"),
         "rust-explorer-app" => tr!("common_lib.file_manager"),
+        "winrust-shot" => tr!("common_lib.screenshot"),
         "rust-search" => tr!("common_lib.file_search"),
         "rtaskmgr-win32" => tr!("common_lib.task_manager_2"),
         "rust-settings" => tr!("common_lib.settings"),
@@ -211,6 +212,7 @@ pub fn installed_components_in(pf: &Path) -> Vec<(&'static str, &'static str)> {
         ("topbar", r"topbar\topbar.exe"),
         ("rust-explorer", r"rust-explorer\rust-explorer.exe"),
         ("rust-explorer-app", r"winrust-files\rs-files.exe"),
+        ("winrust-shot", r"winrust-shot\rs-shot.exe"),
         ("rust-search", r"rs-search\rs.exe"),
         ("rtaskmgr-win32", r"rtaskmgr\rtaskmgr-win32.exe"),
         ("rust-settings", r"rust-settings\rust-settings.exe"),
@@ -279,6 +281,7 @@ mod tests {
             r"rtaskmgr\rtaskmgr-win32.exe",
             r"winrust-disk\wiztree.exe",
             r"winrust-files\rs-files.exe",
+            r"winrust-shot\rs-shot.exe",
             r"wintools\wintools.exe",
             r"debloat\debloat.exe",
         ] {
@@ -287,7 +290,7 @@ mod tests {
             fs::write(&p, b"").unwrap();
         }
         let ids: Vec<&str> = installed_components_in(&dir).into_iter().map(|(id, _)| id).collect();
-        assert_eq!(ids, vec!["rust-explorer-app", "rust-search", "rtaskmgr-win32", "wiztree", "wintools", "debloat"]);
+        assert_eq!(ids, vec!["rust-explorer-app", "winrust-shot", "rust-search", "rtaskmgr-win32", "wiztree", "wintools", "debloat"]);
         let _ = fs::remove_dir_all(&dir);
     }
 

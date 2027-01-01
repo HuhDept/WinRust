@@ -165,3 +165,8 @@
 "tables.the_stock_task_manager_will_be_replaced_any_laun" = "기본 작업 관리자가 대체됩니다: taskmgr.exe를 실행하면 항상 rtaskmgr-win32가 열립니다."
 "tables.the_windows_search_service_wsearch_will_be_disab" = "Windows Search 서비스(WSearch)가 비활성화되고 SearchHost.exe가 차단되며 작업 표시줄 검색 상자가 숨겨집니다: 시작 메뉴, 탐색기, Outlook의 검색이 작동하지 않습니다."
 "tables.the_windows_taskbar_will_be_hidden_and_replaced" = "Windows 작업 표시줄이 숨겨지고 화면 하단의 표시줄로 대체됩니다. 플러그인을 제거하면 원래대로 돌아갑니다."
+"tables.explorer_folder_or_shell_desc" = "탐색기를 대체하는 Rust 파일 관리자입니다. 폴더와 드라이브가 이 앱에서 열립니다. topbar가 없으면 폴더 창만 대체되며(Windows 작업 표시줄 유지), topbar와 함께 설치하면 explorer.exe 셸도 대체합니다."
+"tables.explorer_folder_or_shell_warn" = "topbar가 있으면 기본 Explorer 셸이 비활성화됩니다(topbar와 rust-explorer가 작업 표시줄, 바탕 화면, 폴더 창을 제공하며 InventorySvc가 비활성화되고 svchost 서비스가 병합됩니다. 제거하면 복원됩니다). topbar가 없으면 폴더와 드라이브 연결만 대체되고 Windows 작업 표시줄은 그대로 유지됩니다. 문제가 발생하면 Ctrl+Alt+Del, 작업 관리자, 새 작업 실행에서 explorer.exe를 실행한 뒤 플러그인을 제거하세요."
+"tables.screenshot_app" = "스크린샷"
+"tables.screenshot_standalone_desc" = "topbar 없이 사용하는 독립 스크린샷 및 화면 녹화 도구: 시작 메뉴에 'WinRust Screenshot' 바로 가기를 만듭니다. Windows 작업 표시줄은 건드리지 않습니다."
+"tables.screenshot_standalone_warn" = "시스템 설정은 변경되지 않습니다: Program Files에 파일 하나와 시작 메뉴에 'WinRust Screenshot' 바로 가기만 만듭니다."

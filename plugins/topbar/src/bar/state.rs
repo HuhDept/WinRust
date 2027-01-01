@@ -257,7 +257,7 @@ pub(crate) const OPTS: [(Opt, &str); 131] = [
     (Opt::PrtScPrimary, "topbar-prtsc-primary.txt"), // 1: PrtSc captures the primary display only, not every monitor (#3813)
     (Opt::ClickThroughGaps, "topbar-click-through-gaps.txt"),
     (Opt::NoWheelCycle, "topbar-no-wheel-cycle.txt"), // 1: wheel over a grouped taskbar button does not cycle windows
-    (Opt::ShotAutoUpload, "topbar-shot-autoupload.txt"), // 0: off, 1..=4: auto-upload expiry (1h, 12h, 24h, 72h)
+    (Opt::ShotAutoUpload, "topbar-shot-autoupload.txt"), // 0 off, 1..=4 auto-upload expiry (1h/12h/24h/72h)
 ];
 thread_local! {
     pub(crate) static HOST: Cell<HWND> = const { Cell::new(null_mut()) };

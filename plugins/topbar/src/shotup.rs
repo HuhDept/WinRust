@@ -21,6 +21,8 @@ impl Expiry {
         }
     }
 
+    /// Decodes the persisted `topbar-shot-autoupload.txt` option value (`1..=4`); `0` and unknown values return `None`.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn from_opt(v: u32) -> Option<Self> {
         match v {
             1 => Some(Expiry::H1),
@@ -31,7 +33,8 @@ impl Expiry {
         }
     }
 
-    #[allow(dead_code)]
+    /// Encodes the expiry for `topbar-shot-autoupload.txt` (`1..=4`; `0` is Off).
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn to_opt(self) -> u32 {
         match self {
             Expiry::H1 => 1,
@@ -99,11 +102,11 @@ mod tests {
     }
 
     #[test]
-    fn opt_round_trip() {
+    fn opt_encoding() {
         assert_eq!(Expiry::from_opt(0), None);
         assert_eq!(Expiry::from_opt(5), None);
         assert_eq!(Expiry::from_opt(u32::MAX), None);
-        for (idx, &e) in Expiry::ALL.iter().enumerate() {
+        for (idx, e) in Expiry::ALL.into_iter().enumerate() {
             let opt = (idx + 1) as u32;
             assert_eq!(e.to_opt(), opt);
             assert_eq!(Expiry::from_opt(opt), Some(e));

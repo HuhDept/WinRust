@@ -379,3 +379,4 @@
 "installer.demo_mode_update_available_v0_8_8_click" = "演示模式: 有可用更新 v0.8.8 (点击“立即更新”预览进度和重启)"
 "installer.demo_complete_nothing_changed_on_disk" = "演示完成 ({version}): 磁盘未做任何更改"
 "installer.already_replaced_by_another_program_left" = "已被其他程序替换，保持不变"
+"installer.folder_only_warning" = "文件夹和驱动器将改由 rust-explorer 打开（通过注册表）。Windows 任务栏和桌面保持不变。卸载插件即可恢复原关联。"
