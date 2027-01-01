@@ -34,7 +34,7 @@ pub(crate) use art::{ART, ART_DATA};
 pub(crate) use bridge::command_line;
 static BRIDGE_ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 static LAST_BRIDGE_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-use session::{preferred_session, ranked_sessions, read_session, usable_session};
+use session::{preferred_session, ranked_sessions, read_session, title_artist, usable_session};
 
 /// A session that still owns a playable track. Closed and Stopped are left by players when playback ends (Telegram
 /// videos, browser players): keeping them showed the last track forever and sent the play button to a dead session.
@@ -137,11 +137,11 @@ pub(super) fn props_or_keep(props: Option<(String, String)>, prev: Option<&Media
 pub(super) fn read_media_direct() -> Option<Media> {
     let (_, hit) = scan_direct();
     let (props, mut media, _) = hit?;
-    (media.title, media.artist) = props_or_keep(props, None);
+    (media.title, media.artist) = props_or_keep(props.as_ref().map(title_artist), None);
     Some(media)
 }
 
-fn scan_direct() -> (bool, Option<(Option<(String, String)>, Media, Session)>) {
+fn scan_direct() -> (bool, Option<(Option<session::Props>, Media, Session)>) {
     let Some(mgr) = manager() else { return (false, None) };
     let current = mgr.GetCurrentSession().ok();
     let (prev_session, prev_media) = {
@@ -154,7 +154,7 @@ fn scan_direct() -> (bool, Option<(Option<(String, String)>, Media, Session)>) {
         let Some((props, media)) = read_session(&s) else { continue };
         let kept = prev_media.as_ref().filter(|_| prev_session.as_ref() == Some(&s));
         let props_failed = props.is_none();
-        let title = props_or_keep(props.clone(), kept).0;
+        let title = props_or_keep(props.as_ref().map(title_artist), kept).0;
         let is_current = current.as_ref().is_some_and(|c| c == &s);
         match pick_candidate(media.playing, is_current, props_failed, &title) {
             Pick::Take => { m = Some((props, media, s)); break; }
@@ -172,11 +172,10 @@ pub(crate) fn read_media() {
 fn read_media_mode(force: bool) {
     use std::sync::atomic::Ordering::Relaxed;
     let (mgr_ok, m) = scan_direct();
-    if let Some((_, _, s)) = &m
+    if let Some((Some(props), ..)) = &m
         && winrust_common::style::caelestia()
-        && let Ok(props) = s.TryGetMediaPropertiesAsync().and_then(|a| a.join())
     {
-        art::keep(&props);
+        art::keep(props);
     }
     if let Some((props, mut media, s)) = m {
         BRIDGE_ACTIVE.store(false, Relaxed);
@@ -184,7 +183,7 @@ fn read_media_mode(force: bool) {
             let mut media_guard = MEDIA.lock().unwrap();
             let mut session_guard = SESSION.lock().unwrap();
             let prev = media_guard.as_ref().filter(|_| session_guard.as_ref() == Some(&s));
-            (media.title, media.artist) = props_or_keep(props, prev);
+            (media.title, media.artist) = props_or_keep(props.as_ref().map(title_artist), prev);
             *media_guard = Some(media);
             session_guard.replace(s)
         };
