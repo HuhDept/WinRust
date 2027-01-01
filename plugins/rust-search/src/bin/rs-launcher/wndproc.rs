@@ -14,10 +14,7 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
         _ => {}
     }
     if m == winrust_common::style::msg() {
-        winrust_common::style::reload();
-        SetWindowTextW(h, wide(launcher_title()).as_ptr());
-        apply_style(h);
-        InvalidateRect(h, null(), 0);
+        on_style_change(h);
         return 0;
     }
     if m == winrust_common::shortcuts::msg() {
@@ -285,6 +282,7 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
             InvalidateRect(h, null(), 0);
             0
         }
+        WM_DPICHANGED => { on_card_dpi_change(h, wp); 0 }
         WM_ERASEBKGND => 1,
         WM_PAINT => {
             paint(h);
@@ -296,15 +294,5 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
         }
         _ => DefWindowProcW(h, m, wp, lp),
     }
-}
-
-/// Keyboard equivalent of a right click on the selected row, placed near that row.
-unsafe fn open_selected_menu(h: HWND) {
-    finish_ime(h);
-    let (row, x, y) = st(|s| {
-        let p = |v: i32| (v as f32 * s.scale).round() as i32;
-        (s.sel, p(W / 3), p(history_h(s) + INPUT_H + PAD + (s.sel.saturating_sub(s.top)) as i32 * ROW_H + ROW_H / 2))
-    });
-    if st(|s| s.rename.is_none() && s.purge.is_none() && s.results.get(row).is_some_and(|r| s.run || quick::split(r).is_none())) { open_menu(h, row, x, y); }
 }
 

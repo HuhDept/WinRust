@@ -41,15 +41,11 @@ pub unsafe fn open(main: HWND) {
     });
     let mut pt: POINT = zeroed();
     GetCursorPos(&mut pt);
+    let mon = MonitorFromPoint(pt, MONITOR_DEFAULTTOPRIMARY);
     let mut mi: MONITORINFO = zeroed(); mi.cbSize = size_of::<MONITORINFO>() as u32;
-    GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTOPRIMARY), &mut mi);
+    GetMonitorInfoW(mon, &mut mi);
     let wa = mi.rcWork;
-    let sc = ss(|s| s.scale);
-    let sc = if sc == 0.0 { 
-        // compute scale like store_win
-        let dc = GetDC(null_mut()); let dpi = GetDeviceCaps(dc, 88 /*LOGPIXELSX*/); ReleaseDC(null_mut(), dc);
-        (dpi as f32 / 96.0).max(0.5)
-    } else { sc };
+    let sc = store_scroll::fit(winrust_common::dpi::monitor_scale(mon), (IW, IH), &wa);
     let (w, h) = (((IW as f32 * sc) as i32).min(wa.right - wa.left), ((IH as f32 * sc) as i32).min(wa.bottom - wa.top));
     let title = wide(tr!("rust_search.report_an_issue_2"));
     let hw = CreateWindowExW(WS_EX_APPWINDOW, cls.as_ptr(), title.as_ptr(), WS_POPUP | WS_MINIMIZEBOX | WS_SYSMENU,
@@ -57,35 +53,48 @@ pub unsafe fn open(main: HWND) {
         null_mut(), null_mut(), GetModuleHandleW(null()), null());
     if hw.is_null() { return; }
     ss(|s| *s = St { hwnd: hw as isize, _main: main as isize, scale: sc, typ: 0, ..Default::default() });
-    restyle(hw);
-    let p = |v: i32| (v as f32 * sc).round() as i32;
     let et = CreateWindowExW(0, wide("EDIT").as_ptr(), null(), (WS_CHILD | WS_VISIBLE | WS_BORDER) | ES_AUTOHSCROLL as u32,
-        p(24), p(158), p(IW - 48), p(28), hw, null_mut(), GetModuleHandleW(null()), null());
+        0, 0, 0, 0, hw, null_mut(), GetModuleHandleW(null()), null());
     EDIT_TITLE.store(et as isize, std::sync::atomic::Ordering::Relaxed);
     let ed = CreateWindowExW(0, wide("EDIT").as_ptr(), null(), (WS_CHILD | WS_VISIBLE | WS_BORDER) | (ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN) as u32,
-        p(24), p(212), p(IW - 48), p(146), hw, null_mut(), GetModuleHandleW(null()), null());
+        0, 0, 0, 0, hw, null_mut(), GetModuleHandleW(null()), null());
     EDIT_DESC.store(ed as isize, std::sync::atomic::Ordering::Relaxed);
+    layout_edits(sc);
+    restyle(hw);
     ShowWindow(hw, SW_SHOW);
     winrust_common::fg::force(hw);
 }
 
+unsafe fn layout_edits(sc: f32) {
+    let p = |v: i32| (v as f32 * sc).round() as i32;
+    let et = EDIT_TITLE.load(std::sync::atomic::Ordering::Relaxed) as HWND;
+    let ed = EDIT_DESC.load(std::sync::atomic::Ordering::Relaxed) as HWND;
+    if !et.is_null() { SetWindowPos(et, null_mut(), p(24), p(158), p(IW - 48), p(28), SWP_NOZORDER | SWP_NOACTIVATE); }
+    if !ed.is_null() { SetWindowPos(ed, null_mut(), p(24), p(212), p(IW - 48), p(146), SWP_NOZORDER | SWP_NOACTIVATE); }
+}
+
+unsafe fn set_edit_fonts(font: isize) {
+    for slot in [&EDIT_TITLE, &EDIT_DESC] {
+        let ed = slot.load(std::sync::atomic::Ordering::Relaxed) as HWND;
+        if !ed.is_null() { SendMessageW(ed, WM_SETFONT, font as WPARAM, 1); }
+    }
+}
+
 unsafe fn restyle(h: HWND) {
     let scale = ss(|s| s.scale);
-    let round = if style().square() { 1i32 } else { 2i32 };
-    let dark = !style().light() as i32;
-    let border = rgb(c_border()) as i32;
-    DwmSetWindowAttribute(h, 33, &round as *const _ as _, 4);
-    DwmSetWindowAttribute(h, 20, &dark as *const _ as _, 4);
-    DwmSetWindowAttribute(h, 34, &border as *const _ as _, 4);
+    apply_popup_frame(h, scale);
     winrust_common::icons::apply(h, 1);
     let f = |px: i32, w: i32, face: &str| CreateFontW(-((px as f32 * scale).round() as i32), 0,0,0, w,0,0,0, DEFAULT_CHARSET as _,0,0,CLEARTYPE_QUALITY as _,0, wide(face).as_ptr()) as isize;
     let (face, _) = (ui_face(), winrust_common::style::icon_face());
     let fonts = vec![f(14, 700, face), f(12, 400, face)];
-    for old in ss(|s| std::mem::replace(&mut s.fonts, fonts)) { DeleteObject(old as _); }
+    let edit_font = fonts[1];
+    let old = ss(|s| std::mem::replace(&mut s.fonts, fonts));
+    set_edit_fonts(edit_font);
+    for font in old { DeleteObject(font as _); }
 }
 
 unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    if m == winrust_common::style::msg() { restyle(h); InvalidateRect(h, null(), 0); return 0; }
+    if m == winrust_common::style::msg() { winrust_common::style::reload(); restyle(h); InvalidateRect(h, null(), 0); return 0; }
     let pos = || ((lp & 0xffff) as i16 as i32, ((lp >> 16) & 0xffff) as i16 as i32);
     match m {
         WM_NCHITTEST => {
@@ -93,9 +102,25 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
             let top = (p.y as f32) < TITLE_H as f32 * ss(|s| s.scale);
             if top { HTCAPTION as isize } else { HTCLIENT as isize }
         }
+        WM_DPICHANGED => {
+            let sc = apply_dpi_change(h, wp, lp, (IW, IH));
+            ss(|s| s.scale = sc);
+            layout_edits(sc);
+            restyle(h);
+            InvalidateRect(h, null(), 0);
+            0
+        }
+        WM_SIZE if wp == SIZE_RESTORED as usize => { apply_popup_frame(h, ss(|s| s.scale)); 0 }
         WM_LBUTTONUP => { click(h, hit_at(pos().0, pos().1)); 0 }
         WM_PAINT => { paint(h); 0 }
-        WM_DESTROY => { for f in ss(|s| std::mem::take(&mut s.fonts)) { DeleteObject(f as _); } ss(|s| s.hwnd = 0); 0 }
+        WM_DESTROY => {
+            set_edit_fonts(0);
+            EDIT_TITLE.store(0, std::sync::atomic::Ordering::Relaxed);
+            EDIT_DESC.store(0, std::sync::atomic::Ordering::Relaxed);
+            for f in ss(|s| std::mem::take(&mut s.fonts)) { DeleteObject(f as _); }
+            ss(|s| s.hwnd = 0);
+            0
+        }
         _ => DefWindowProcW(h, m, wp, lp),
     }
 }

@@ -26,11 +26,12 @@ pub unsafe fn open(main: HWND) {
     });
     let mut pt: POINT = zeroed();
     GetCursorPos(&mut pt);
+    let mon = MonitorFromPoint(pt, MONITOR_DEFAULTTOPRIMARY);
     let mut mi: MONITORINFO = zeroed();
     mi.cbSize = size_of::<MONITORINFO>() as u32;
-    GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTOPRIMARY), &mut mi);
+    GetMonitorInfoW(mon, &mut mi);
     let wa = mi.rcWork;
-    let scale = store_scroll::fit(st(|s| s.scale), (SW, SH), &wa);
+    let scale = store_scroll::fit(winrust_common::dpi::monitor_scale(mon), (SW, SH), &wa);
     let (w, h) = (((SW as f32 * scale) as i32).min(wa.right - wa.left), ((SH as f32 * scale) as i32).min(wa.bottom - wa.top));
     let title = wide(tr!("rust_search.winrust_mod_store"));
     let hw = CreateWindowExW(WS_EX_APPWINDOW, cls.as_ptr(), title.as_ptr(), WS_POPUP | WS_MINIMIZEBOX | WS_SYSMENU, wa.left + (wa.right - wa.left - w) / 2, wa.top + (wa.bottom - wa.top - h) / 2, w, h, null_mut(), null_mut(), GetModuleHandleW(null()), null());
@@ -73,10 +74,7 @@ unsafe fn restyle(h: HWND) {
     for f in ss(|s| std::mem::replace(&mut s.fonts, fonts)) {
         DeleteObject(f as _);
     }
-    let (round, dark, border) = (if style().square() { 1i32 } else { 2i32 }, !style().light() as i32, rgb(c_border()) as i32);
-    DwmSetWindowAttribute(h, 33, &round as *const _ as _, 4);
-    DwmSetWindowAttribute(h, 20, &dark as *const _ as _, 4);
-    DwmSetWindowAttribute(h, 34, &border as *const _ as _, 4);
+    apply_popup_frame(h, scale);
     winrust_common::icons::apply(h, 1);
 }
 
@@ -156,6 +154,14 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
             }
             0
         }
+        WM_DPICHANGED => {
+            let sc = apply_dpi_change(h, wp, lp, (SW, SH));
+            ss(|s| s.scale = sc);
+            restyle(h);
+            InvalidateRect(h, null(), 0);
+            0
+        }
+        WM_SIZE if wp == SIZE_RESTORED as usize => { apply_popup_frame(h, ss(|s| s.scale)); 0 }
         WM_ERASEBKGND => 1,
         WM_PAINT => {
             paint(h);

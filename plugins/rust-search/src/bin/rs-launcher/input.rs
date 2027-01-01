@@ -95,19 +95,26 @@ pub(crate) unsafe fn apply_style(main: HWND) {
         }
     }
     // Windows 11: rounded corners (square in the terminal and tiling styles), dark frame, border colour. Windows 10 rejects the corner attribute.
-    let square = style().square();
-    let (round, dark, border) = (if square { 1i32 } else { 2i32 }, !style().light() as i32, rgb(card_outline_color()) as i32);
-    let hr = DwmSetWindowAttribute(main, 33, &round as *const _ as _, 4);
-    DwmSetWindowAttribute(main, 20, &dark as *const _ as _, 4);
-    DwmSetWindowAttribute(main, 34, &border as *const _ as _, 4);
-    let region = use_region_fallback(hr, square);
-    st(|s| {
-        s.round_with_region = region;
-        if !region { s.last_rgn = None; }
-    });
-    if square {
+    let (region, square) = apply_dwm_frame(main, card_outline_color());
+    let clear_rgn = st(|s| plan_style_region_change(&mut s.round_with_region, &mut s.last_rgn, region, square));
+    if clear_rgn {
         SetWindowRgn(main, null_mut(), 1);
+    } else if region && IsWindowVisible(main) != 0 {
+        let mut wr: RECT = zeroed();
+        if GetWindowRect(main, &mut wr) != 0 {
+            sync_card_region(main, wr.right - wr.left, wr.bottom - wr.top);
+        }
     }
+}
+
+/// Keyboard equivalent of a right click on the selected row, placed near that row.
+pub(crate) unsafe fn open_selected_menu(h: HWND) {
+    finish_ime(h);
+    let (row, x, y) = st(|s| {
+        let p = |v: i32| (v as f32 * s.scale).round() as i32;
+        (s.sel, p(W / 3), p(history_h(s) + INPUT_H + PAD + (s.sel.saturating_sub(s.top)) as i32 * ROW_H + ROW_H / 2))
+    });
+    if st(|s| s.rename.is_none() && s.purge.is_none() && s.results.get(row).is_some_and(|r| s.run || quick::split(r).is_none())) { open_menu(h, row, x, y); }
 }
 
 
