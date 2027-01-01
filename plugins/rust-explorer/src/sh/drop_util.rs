@@ -110,12 +110,10 @@ pub(super) fn is_extraction_temp(p: &Path) -> bool {
     if is_extraction_under(&temp, p) { return true; }
     // The source may name the same folder through its 8.3 alias. The alias is resolved on the temp
     // folder itself, so a `p` that does not exist yet (or is unreadable) is still recognised.
-    if let Some(short) = resolved_path(&temp, false) {
-        if is_extraction_under(&short, p) { return true; }
-    }
-    if let Some(long) = resolved_path(&temp, true) {
-        if let Some(lp) = resolved_path(p, true) { return is_extraction_under(&long, &lp); }
-    }
+    if let Some(short) = resolved_path(&temp, false)
+        && is_extraction_under(&short, p) { return true; }
+    if let Some(long) = resolved_path(&temp, true)
+        && let Some(lp) = resolved_path(p, true) { return is_extraction_under(&long, &lp); }
     false
 }
 
