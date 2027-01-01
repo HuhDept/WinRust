@@ -1023,6 +1023,8 @@
 "rust_settings.wheel_off" = "Desactivado"
 "rust_settings.wheel_minimize_original" = "Minimizar / Original"
 "rust_settings.wheel_max_restore_min" = "Máx / Restaurar / Mín"
+"rust_settings.wheel_cycle_windows" = "La rueda sobre un icono agrupado cambia de ventana"
+"rust_settings.wheel_cycle_windows_hint" = "Desplaza hacia abajo para la siguiente ventana y hacia arriba para la anterior"
 "rust_settings.wheel_changes_the_volume_only_over_the_s" = "La rueda cambia el volumen solo sobre el icono de sonido"
 "rust_settings.wheel_on_the_left_half_of_the_bar_change" = "La rueda en la mitad izquierda de la barra cambia el brillo"
 "rust_settings.right_half_adjusts_volume_on_a_vertical" = "La mitad derecha ajusta el volumen; en una barra vertical, la mitad superior ajusta el brillo"

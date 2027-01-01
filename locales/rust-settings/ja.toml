@@ -983,6 +983,8 @@
 "rust_settings.wheel_off" = "オフ"
 "rust_settings.wheel_minimize_original" = "最小化 / 元の状態"
 "rust_settings.wheel_max_restore_min" = "最大化 / 元に戻す / 最小化"
+"rust_settings.wheel_cycle_windows" = "グループアイコン上のホイールでウィンドウを切り替え"
+"rust_settings.wheel_cycle_windows_hint" = "下にスクロールで次のウィンドウ、上で前のウィンドウ"
 "rust_settings.wheel_changes_the_volume_only_over_the_s" = "音量アイコンの上でだけホイールで音量を変更"
 "rust_settings.wheel_on_the_left_half_of_the_bar_change" = "バーの左半分でホイールを回して明るさを変更"
 "rust_settings.right_half_adjusts_volume_on_a_vertical" = "右半分は音量を調整、縦バーでは上半分が明るさ"

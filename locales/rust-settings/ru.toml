@@ -1027,6 +1027,8 @@
 "rust_settings.wheel_off" = "Выкл."
 "rust_settings.wheel_minimize_original" = "Свернуть / Вернуть"
 "rust_settings.wheel_max_restore_min" = "Макс. / Обычн. / Мин."
+"rust_settings.wheel_cycle_windows" = "Колесо над группой окон переключает окна"
+"rust_settings.wheel_cycle_windows_hint" = "Вниз: следующее окно, вверх: предыдущее"
 "rust_settings.wheel_changes_the_volume_only_over_the_s" = "Колесо меняет громкость только над значком звука"
 "rust_settings.wheel_on_the_left_half_of_the_bar_change" = "Колесо на левой половине панели меняет яркость"
 "rust_settings.right_half_adjusts_volume_on_a_vertical" = "Правая половина меняет громкость; на вертикальной панели — верхняя и нижняя"

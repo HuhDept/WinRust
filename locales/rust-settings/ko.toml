@@ -1093,6 +1093,8 @@
 "rust_settings.wheel_off" = "끔"
 "rust_settings.wheel_minimize_original" = "최소화 / 원래 상태"
 "rust_settings.wheel_max_restore_min" = "최대화 / 복원 / 최소화"
+"rust_settings.wheel_cycle_windows" = "그룹 아이콘 위 휠로 창 전환"
+"rust_settings.wheel_cycle_windows_hint" = "아래로 스크롤하면 다음 창, 위로 스크롤하면 이전 창"
 "rust_settings.cancel_a_drag" = "드래그 취소"
 "rust_settings.while_dragging_an_item_over_the_taskbar" = "작업 표시줄 위로 항목을 드래그하는 동안"
 "rust_settings.end_process_in_the_app_menu" = "앱 메뉴에 프로세스 끝내기 표시"

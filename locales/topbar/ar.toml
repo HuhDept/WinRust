@@ -699,6 +699,8 @@
 "topbar.wheel_off" = "إيقاف"
 "topbar.wheel_minimize_original" = "تصغير / الحالة الأصلية"
 "topbar.wheel_max_restore_min" = "تكبير / استعادة / تصغير"
+"topbar.wheel_cycle_windows" = "عجلة التمرير فوق الأيقونة المجمّعة تبدّل بين النوافذ"
+"topbar.wheel_cycle_windows_hint" = "التمرير لأسفل للنافذة التالية، ولأعلى للسابقة"
 "topbar.wheel_changes_the_volume_only_over_the_s" = "تغيّر عجلة التمرير مستوى الصوت فوق أيقونة الصوت فقط"
 "topbar.wheel_on_the_left_half_of_the_bar_change" = "عجلة التمرير على النصف الأيسر من الشريط تغيّر السطوع"
 "topbar.right_half_adjusts_volume_on_a_side_bar" = "النصف الأيمن يضبط الصوت؛ وفي الشريط الجانبي العلوي والسفلي"

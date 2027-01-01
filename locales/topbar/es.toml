@@ -720,6 +720,8 @@
 "topbar.wheel_off" = "Desactivado"
 "topbar.wheel_minimize_original" = "Minimizar / Original"
 "topbar.wheel_max_restore_min" = "Máx / Restaurar / Mín"
+"topbar.wheel_cycle_windows" = "La rueda sobre un icono agrupado cambia de ventana"
+"topbar.wheel_cycle_windows_hint" = "desplaza hacia abajo para la siguiente ventana y hacia arriba para la anterior"
 "topbar.wheel_changes_the_volume_only_over_the_s" = "La rueda cambia el volumen solo sobre el icono de sonido"
 "topbar.wheel_on_the_left_half_of_the_bar_change" = "La rueda en la mitad izquierda de la barra cambia el brillo"
 "topbar.right_half_adjusts_volume_on_a_side_bar" = "la mitad derecha ajusta el volumen; en barra lateral, superior e inferior"

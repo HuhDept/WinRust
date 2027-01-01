@@ -1027,6 +1027,8 @@
 "rust_settings.wheel_off" = "Aus"
 "rust_settings.wheel_minimize_original" = "Minimieren / Original"
 "rust_settings.wheel_max_restore_min" = "Max / Normal / Min"
+"rust_settings.wheel_cycle_windows" = "Mausrad über einem Gruppensymbol wechselt Fenster"
+"rust_settings.wheel_cycle_windows_hint" = "Nach unten für das nächste Fenster, nach oben für das vorherige"
 "rust_settings.wheel_changes_the_volume_only_over_the_s" = "Mausrad ändert die Lautstärke nur über dem Soundsymbol"
 "rust_settings.wheel_on_the_left_half_of_the_bar_change" = "Mausrad auf der linken Hälfte der Leiste ändert die Helligkeit"
 "rust_settings.right_half_adjusts_volume_on_a_vertical" = "Die rechte Hälfte regelt die Lautstärke; bei einer vertikalen Leiste regelt die obere Hälfte die Helligkeit"

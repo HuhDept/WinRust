@@ -1027,6 +1027,8 @@
 "rust_settings.wheel_off" = "關閉"
 "rust_settings.wheel_minimize_original" = "最小化 / 恢復原狀"
 "rust_settings.wheel_max_restore_min" = "最大化 / 還原 / 最小化"
+"rust_settings.wheel_cycle_windows" = "在群組圖示上捲動滾輪切換視窗"
+"rust_settings.wheel_cycle_windows_hint" = "向下捲動切換至下一個視窗，向上捲動切換至上一個視窗"
 "rust_settings.wheel_changes_the_volume_only_over_the_s" = "僅在音效圖示上捲動滾輪時調整音量"
 "rust_settings.wheel_on_the_left_half_of_the_bar_change" = "在工作列左半部捲動滾輪可調整亮度"
 "rust_settings.right_half_adjusts_volume_on_a_vertical" = "右半部調整音量；垂直工作列時上半部調整亮度"

@@ -1024,6 +1024,8 @@
 "rust_settings.wheel_off" = "Kapalı"
 "rust_settings.wheel_minimize_original" = "Küçült / Özgün"
 "rust_settings.wheel_max_restore_min" = "Büyüt / Geri yükle / Küçült"
+"rust_settings.wheel_cycle_windows" = "Gruplanmış simge üzerinde tekerlek pencereleri değiştirir"
+"rust_settings.wheel_cycle_windows_hint" = "Sonraki pencere için aşağı, önceki için yukarı kaydırın"
 "rust_settings.wheel_changes_the_volume_only_over_the_s" = "Tekerlek sesi yalnızca ses simgesinin üzerinde değiştirir"
 "rust_settings.wheel_on_the_left_half_of_the_bar_change" = "Çubuğun sol yarısında tekerlek parlaklığı değiştirir"
 "rust_settings.right_half_adjusts_volume_on_a_vertical" = "Sağ yarı sesi ayarlar; dikey çubukta üst yarı parlaklığı ayarlar"

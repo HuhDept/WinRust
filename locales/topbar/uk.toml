@@ -675,6 +675,8 @@
 "topbar.wheel_off" = "Вимк."
 "topbar.wheel_minimize_original" = "Згорнути / Повернути"
 "topbar.wheel_max_restore_min" = "Макс. / Звич. / Мін."
+"topbar.wheel_cycle_windows" = "Коліщатко над групою вікон перемикає вікна"
+"topbar.wheel_cycle_windows_hint" = "вниз: наступне вікно, вгору: попереднє"
 "topbar.wheel_changes_the_volume_only_over_the_s" = "Коліщатко змінює гучність лише над значком звуку"
 "topbar.wheel_on_the_left_half_of_the_bar_change" = "Коліщатко на лівій половині панелі змінює яскравість"
 "topbar.right_half_adjusts_volume_on_a_side_bar" = "права половина — гучність; на бічній панелі — верхня й нижня"

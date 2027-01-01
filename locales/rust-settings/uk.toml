@@ -993,6 +993,8 @@
 "rust_settings.wheel_off" = "Вимк."
 "rust_settings.wheel_minimize_original" = "Згорнути / Повернути"
 "rust_settings.wheel_max_restore_min" = "Макс. / Звич. / Мін."
+"rust_settings.wheel_cycle_windows" = "Коліщатко над групою вікон перемикає вікна"
+"rust_settings.wheel_cycle_windows_hint" = "Вниз: наступне вікно, вгору: попереднє"
 "rust_settings.wheel_changes_the_volume_only_over_the_s" = "Коліщатко змінює гучність лише над значком звуку"
 "rust_settings.wheel_on_the_left_half_of_the_bar_change" = "Коліщатко на лівій половині панелі змінює яскравість"
 "rust_settings.right_half_adjusts_volume_on_a_vertical" = "Права половина змінює гучність; на вертикальній панелі — верхня й нижня"

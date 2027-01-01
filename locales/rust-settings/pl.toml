@@ -1027,6 +1027,8 @@
 "rust_settings.wheel_off" = "Wył."
 "rust_settings.wheel_minimize_original" = "Minimalizuj / Oryginalny"
 "rust_settings.wheel_max_restore_min" = "Maks. / Przywróć / Min."
+"rust_settings.wheel_cycle_windows" = "Kółko nad zgrupowaną ikoną przełącza okna"
+"rust_settings.wheel_cycle_windows_hint" = "Przewiń w dół do następnego okna, w górę do poprzedniego"
 "rust_settings.wheel_changes_the_volume_only_over_the_s" = "Kółko zmienia głośność tylko nad ikoną dźwięku"
 "rust_settings.wheel_on_the_left_half_of_the_bar_change" = "Kółko nad lewą połową paska zmienia jasność"
 "rust_settings.right_half_adjusts_volume_on_a_vertical" = "Prawa połowa zmienia głośność; na pasku pionowym górna połowa zmienia jasność"
