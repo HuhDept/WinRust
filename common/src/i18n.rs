@@ -29,6 +29,8 @@ pub enum Lang {
     Id,
     /// Dutch: a text without a Dutch catalog entry shows the English one.
     Nl,
+    /// Italian: a text without an Italian catalog entry shows the English one.
+    It,
 }
 
 impl Lang {
@@ -52,6 +54,7 @@ impl Lang {
             Lang::Pl => "Polski",
             Lang::Id => "Bahasa Indonesia",
             Lang::Nl => "Nederlands",
+            Lang::It => "Italiano",
         }
     }
     /// The language after this one: the switch button goes round them.
@@ -73,11 +76,12 @@ impl Lang {
             Lang::Ar => Lang::Pl,
             Lang::Pl => Lang::Id,
             Lang::Id => Lang::Nl,
-            Lang::Nl => Lang::En,
+            Lang::Nl => Lang::It,
+            Lang::It => Lang::En,
         }
     }
     fn code(self) -> &'static str {
-        ["en", "ru", "ja", "pt", "zh", "cs", "es", "de", "fr", "tr", "zh-TW", "ko", "uk", "ar", "pl", "id", "nl"][self as usize]
+        ["en", "ru", "ja", "pt", "zh", "cs", "es", "de", "fr", "tr", "zh-TW", "ko", "uk", "ar", "pl", "id", "nl", "it"][self as usize]
     }
     /// The language of a code or a lang.txt line (`en`, `ru`, `ja`, `pt`, `zh`, `uk`, `ar`, `pl`, `id`; `zh-CN`, `zh_CN`, `ar-SA`, and `ar_SA` work too).
     pub fn parse(s: &str) -> Lang {
@@ -101,6 +105,7 @@ impl Lang {
             Some("pl") => Lang::Pl,
             Some("id") => Lang::Id,
             Some("nl") => Lang::Nl,
+            Some("it") => Lang::It,
             _ => Lang::En,
         }
     }
@@ -141,6 +146,7 @@ pub fn lang() -> Lang {
         14 => Lang::Pl,
         15 => Lang::Id,
         16 => Lang::Nl,
+        17 => Lang::It,
         _ => {
             let l = file().and_then(|f| std::fs::read_to_string(f).ok()).map_or_else(system_lang, |s| Lang::parse(&s));
             LANG.store(l as u8, Relaxed);
@@ -175,6 +181,7 @@ fn lang_of_langid(id: u16) -> Lang {
         0x15 => Lang::Pl,
         0x21 => Lang::Id,
         0x13 => Lang::Nl,
+        0x10 => Lang::It,
         _ => Lang::En,
     }
 }
@@ -257,6 +264,7 @@ mod tests {
         assert_eq!(lang_of_langid(0x0421), Lang::Id); // id-ID
         assert_eq!(lang_of_langid(0x0413), Lang::Nl); // nl-NL
         assert_eq!(lang_of_langid(0x0813), Lang::Nl); // nl-BE
+        assert_eq!(lang_of_langid(0x0410), Lang::It); // it-IT
     }
 
     #[test]

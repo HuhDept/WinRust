@@ -126,6 +126,15 @@ pub(crate) fn count_text(n: usize, ru: (&str, &str, &str), en: &str, ja: &str, p
             (_, true) => "resultaat",
             _ => "resultaten",
         }),
+        winrust_common::Lang::It => format!("{n} {}", match (en, n == 1) {
+            ("file", _) => "file",
+            ("item", true) => "elemento",
+            ("item", false) => "elementi",
+            ("registry entry", true) => "voce del Registro di sistema",
+            ("registry entry", false) => "voci del Registro di sistema",
+            (_, true) => "risultato",
+            _ => "risultati",
+        }),
         winrust_common::Lang::En | winrust_common::Lang::Cs => format!("{n} {en}{}", if n == 1 { "" } else { "s" }),
     }
 }

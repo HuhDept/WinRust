@@ -26,13 +26,7 @@ unsafe fn fence_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         // that ends over another fence merges into it), including the blank space after the tabs and "+".
         // Activation from a click or SetFocus may try to raise an owned popup above normal applications. A fence is a
         // wallpaper-level widget: clamp every z-order change back to the bottom of the non-bottommost windows.
-        WM_WINDOWPOSCHANGING => {
-            if lp != 0 {
-                let pos = &mut *(lp as *mut WINDOWPOS);
-                if pos.flags & SWP_NOZORDER == 0 { pos.hwndInsertAfter = HWND_BOTTOM; }
-            }
-            0
-        }
+        WM_WINDOWPOSCHANGING => { clamp_fence_zorder(h, lp); 0 }
         WM_NCHITTEST => {
             let screen = mouse_point(lp);
             let mut origin = POINT { x: 0, y: 0 };
@@ -46,15 +40,17 @@ unsafe fn fence_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 let mm = &mut *(lp as *mut MINMAXINFO);
                 let sheets = FENCES.lock().map(|f| f.get(i).map(|f| f.sheets.len()).unwrap_or(1)).unwrap_or(1);
                 mm.ptMinTrackSize.x = min_fence_width(sheets);
+                mm.ptMinTrackSize.y = min_fence_height();
             }
             0
         }
-        WM_SIZING => handle_fence_sizing(i, wp, lp),
+        WM_SIZING => handle_fence_sizing(h, i, wp, lp),
         // the bar's colour or opacity changed: repaint at once (the broadcast reaches owned popups too)
         m if m == winrust_common::style::msg() => { winrust_common::style::reload(); menu::invalidate(); InvalidateRect(h, ptr::null(), 0); 0 }
         // the system move/resize ended, and every size change in between: keep the stored geometry in step
         WM_EXITSIZEMOVE => { exit_size_move(h, i); 0 }
-        WM_SIZE => { note_size(h, i, wp, lp); 0 }
+        WM_SIZE => { sync_fence_size(h, i, wp, lp); 0 }
+        WM_ERASEBKGND => 1,
         WM_RENAME_TAB => { open_tab_edit(h, wp); 0 }
         WM_PAINT => {
             // a layered window: the paint validates the region and draws the whole surface through UpdateLayeredWindow
