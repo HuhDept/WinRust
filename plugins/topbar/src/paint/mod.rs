@@ -44,7 +44,6 @@ pub(crate) use icons::{
 pub(crate) use logo::{StartLogoStyle, glyph_px, start_logo};
 pub(crate) use side_clock::{NARROW_PAD_X, paint_vert_clock, paint_vert_clock_for, side_clock_rect, vert_clock_h, vert_clock_h_for};
 pub(crate) use scaled::text_scaled;
-pub(crate) use side_clock::{NARROW_PAD_X, paint_vert_clock, side_clock_rect, vert_clock_h};
 pub(crate) use strip::{draw_widgets, invalidate_widgets};
 pub(crate) use atmosphere::sync_opaque_maximized;
 pub(crate) use surface::{
