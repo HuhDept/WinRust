@@ -32,11 +32,10 @@ unsafe fn refresh_layout(list: HWND, cw: i32, ch: i32) {
         let drifted = ST.with(|c| match c.try_borrow_mut() {
             Ok(mut st) if st.dir == dir => {
                 for (i, (raw_name, _, is_dir, _, icon)) in rows_snap.iter().enumerate() {
-                    if *icon >= 0 {
-                        if let Some(r) = st.rows.get_mut(i).filter(|r| r.name == *raw_name && r.dir == *is_dir && r.icon < 0) {
+                    if *icon >= 0
+                        && let Some(r) = st.rows.get_mut(i).filter(|r| r.name == *raw_name && r.dir == *is_dir && r.icon < 0) {
                             r.icon = *icon;
                         }
-                    }
                 }
                 st.rows.len() != rows_snap.len()
             }
@@ -265,12 +264,11 @@ pub(super) unsafe fn render_core(list: HWND, dirty_opt: Option<RECT>, paint_dc: 
                         if own_arrow { draw_link_arrow(g, ix, iy, icon_px, false); }
                     }
                     if it.clip == crate::clipcue::COPY { draw_rounded_rect(g, it.tile, rad, 0, Some((argb(150, accent), 1.0))); } // copied: a thin accent outline
-                    if !(edit_snap.is_some() && it.sel) {
-                        if let Some((lbl, lw, lh, _, pad)) = ensure_label(&it.name, it.max_lbl_w, super::font::label_font_px_for_dpi(it.m.dpi), label_lines(it.sel), it.m.dpi) {
+                    if !(edit_snap.is_some() && it.sel)
+                        && let Some((lbl, lw, lh, _, pad)) = ensure_label(&it.name, it.max_lbl_w, super::font::label_font_px_for_dpi(it.m.dpi), label_lines(it.sel), it.m.dpi) {
                             if it.clip == crate::clipcue::CUT { draw_faded(g, lbl, it.cx - lw / 2, it.lbl_top - pad, lw, lh); }
                             else { GdipDrawImageRectI(g, lbl as *mut GpImage, it.cx - lw / 2, it.lbl_top - pad, lw, lh); }
                         }
-                    }
                 }
                 if let Some((a, b)) = marquee {
                     let mr = norm_rect(a, b);

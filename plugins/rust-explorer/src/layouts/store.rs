@@ -227,11 +227,9 @@ impl Store {
             let item = item?;
             let name = item.file_name();
             let name = name.to_string_lossy();
-            if name.starts_with("save-") && name.ends_with(".layout") {
-                if let Ok(Some(raw)) = read(&item.path()) {
-                    if let Ok(p) = CopyPoint::decode(&raw) { v.push(p); }
-                }
-            }
+            if name.starts_with("save-") && name.ends_with(".layout")
+                && let Ok(Some(raw)) = read(&item.path())
+                    && let Ok(p) = CopyPoint::decode(&raw) { v.push(p); }
         }
         v.sort_by(|a, b| b.date.cmp(&a.date));
         Ok(v)

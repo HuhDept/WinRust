@@ -215,9 +215,8 @@ pub(super) unsafe fn drain(h: HWND) {
                 if !wm::LISTING.is_live(f.era) || f.epoch != cur_gen { continue; }
                 ST.with_borrow_mut(|st| {
                     let thumbs_active = st.thumbs && !viewmode::compact_icon() && !icons_only::on();
-                    if let Some(i) = place(st, &f) && !(thumbs_active && st.rows[i].thumb >= 0) {
-                        if cached_fallback(&f.name, f.is_dir).unwrap_or(-1) != f.icon { dirty.push(i); }
-                    }
+                    if let Some(i) = place(st, &f) && !(thumbs_active && st.rows[i].thumb >= 0)
+                        && cached_fallback(&f.name, f.is_dir).unwrap_or(-1) != f.icon { dirty.push(i); }
                 });
                 processed += 1;
             }
@@ -262,6 +261,7 @@ pub(super) unsafe fn drain(h: HWND) {
 /// Drops cached extension icons so newly changed file associations are picked up (F5 refresh / setting change).
 pub(super) fn refresh_types() {
     TYPE_GEN.fetch_add(1, Relaxed);
+    crate::listing::clear_type_cache();
     crate::shell_badges::invalidate();
     BY_TYPE.with_borrow_mut(HashMap::clear);
     TYPE_ASKED.with_borrow_mut(HashSet::clear);

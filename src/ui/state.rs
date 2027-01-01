@@ -35,7 +35,6 @@ pub(crate) const RUST_PERM: u32 = rgb(158, 69, 53); // subtle 3 px left stripe f
 
 thread_local! {
     pub(crate) static PAGE: Cell<u8> = const { Cell::new(0) }; // 0 choosing, 2 working, 3 done
-    pub(crate) static DRAGGED: Cell<Dragged> = const { Cell::new(None) }; // see selection::drag
     pub(crate) static REMOVING_ALL: Cell<bool> = const { Cell::new(false) }; // the job is "remove WinRust"
     pub(crate) static UPD_ONLY: Cell<bool> = const { Cell::new(false) }; // picks components to update (#539)
     pub(crate) static VIEW_MODE: Cell<ViewMode> = const { Cell::new(ViewMode::Desktop) };
@@ -87,13 +86,11 @@ pub(crate) fn rows() -> impl Iterator<Item = usize> {
 pub(crate) fn diff() -> (Vec<usize>, Vec<usize>) {
     let list: Vec<usize> = rows().collect();
     let (rm, mut add) = plan(&list, |i| INSTALLED[i].load(Relaxed), |i| SELECTED[i].load(Relaxed));
-    if wt_action() == WtAction::Reconfigure {
-        if let Some(wt) = wt_index() {
-            if !add.contains(&wt) && !rm.contains(&wt) {
+    if wt_action() == WtAction::Reconfigure
+        && let Some(wt) = wt_index()
+            && !add.contains(&wt) && !rm.contains(&wt) {
                 add.push(wt);
             }
-        }
-    }
     (rm, add)
 }
 
@@ -164,7 +161,6 @@ pub(crate) fn wt_toggle_all() -> bool {
 /// Apply one of the quick presets cleanly (respecting an already-installed locked `purge` and syncing `wintools`).
 pub(crate) fn apply_preset(preset: Preset) {
     MSG.lock().unwrap().0.clear();
-    DRAGGED.set(None);
     INFO_OPEN.set(None);
     for i in rows() {
         if locked(i) {
@@ -190,7 +186,6 @@ pub(crate) fn is_list_expanded(i: usize) -> bool {
 
 pub(crate) fn reset_selection() {
     UPD_ONLY.set(false);
-    DRAGGED.set(None);
     INFO_OPEN.set(None);
     LTSC_NOTE.set(false);
     PICK.iter().for_each(|p| p.store(false, Relaxed));

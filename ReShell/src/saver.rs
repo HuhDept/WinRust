@@ -51,9 +51,8 @@ pub fn run(on: bool) -> i32 {
     if !on {
         powercfg(&["/setactive", BALANCED]);
         if let Some(g) = existing { powercfg(&["/d", &g]); }
-        if let Some(hz) = fs::read_to_string(hz_file()).ok().and_then(|s| s.trim().parse().ok()) {
-            if set_hz(hz) { let _ = fs::remove_file(hz_file()); }
-        }
+        if let Some(hz) = fs::read_to_string(hz_file()).ok().and_then(|s| s.trim().parse().ok())
+            && set_hz(hz) { let _ = fs::remove_file(hz_file()); }
         return 0;
     }
     let cur = get_hz();

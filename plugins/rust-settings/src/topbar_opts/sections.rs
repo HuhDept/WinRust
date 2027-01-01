@@ -39,6 +39,11 @@ pub(super) fn start_logo_index(raw: u32) -> usize {
     match raw { 1 => 1, 2 => 2, 3 => 3, _ => 0 }
 }
 
+pub(super) fn wheel_window_index(raw: u32) -> usize { match raw { 2 => 1, 1 => 2, _ => 0 } }
+pub(super) fn wheel_window_value(idx: usize) -> u32 { [0, 2, 1].get(idx).copied().unwrap_or(0) }
+pub(super) fn shot_autoupload_index(raw: u32) -> usize { if raw <= 4 { raw as usize } else { 0 } }
+pub(super) fn shot_autoupload_value(idx: usize) -> u32 { if idx <= 4 { idx as u32 } else { 0 } }
+
 pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
     let idx = |arr: &[u32], val: u32| arr.iter().position(|&v| v == val);
     let sys_def = || tr!("rust_settings.system_default").into();
@@ -86,48 +91,16 @@ pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
             tr!("rust_settings.wide").into(),
             tr!("rust_settings.very_wide").into(),
         ], idx(&SPACINGS, read_opt("topbar-spacing.txt"))),
-        10 => (vec![
-            tr!("rust_settings.steady").into(),
-            tr!("rust_settings.blink").into(),
-            tr!("rust_settings.off_8").into(),
-        ], Some(read_opt("topbar-attention.txt").min(2) as usize)),
-        11 => (vec![
-            tr!("rust_settings.pill").into(),
-            tr!("rust_settings.dot").into(),
-            tr!("rust_settings.wide_2").into(),
-            tr!("rust_settings.none_2").into(),
-        ], Some(read_opt("topbar-indicator-style.txt").min(3) as usize)),
-        12 => {
-            let cur = match read_opt("topbar-font-percent.txt") { 0 => 100, v => v };
-            (TEXT_PCTS.iter().map(|v| format!("{v} %")).collect(), idx(&TEXT_PCTS, cur))
-        }
-        13 => (vec![
-            tr!("rust_settings.off_9").into(),
-            tr!("rust_settings.percent").into(),
-            tr!("rust_settings.graph").into(),
-        ], Some(read_opt("topbar-widget-cpu.txt").min(2) as usize)),
-        14 => (vec![
-            tr!("rust_settings.off_10").into(),
-            tr!("rust_settings.horizontal_icons").into(),
-            tr!("rust_settings.vertical_list").into(),
-        ], Some(match read_opt("topbar-start-recent.txt") { 2 => 1, 1 => 2, _ => 0 })),
+        10 => (vec![tr!("rust_settings.steady").into(), tr!("rust_settings.blink").into(), tr!("rust_settings.off_8").into()], Some(read_opt("topbar-attention.txt").min(2) as usize)),
+        11 => (vec![tr!("rust_settings.pill").into(), tr!("rust_settings.dot").into(), tr!("rust_settings.wide_2").into(), tr!("rust_settings.none_2").into()], Some(read_opt("topbar-indicator-style.txt").min(3) as usize)),
+        12 => { let cur = match read_opt("topbar-font-percent.txt") { 0 => 100, v => v }; (TEXT_PCTS.iter().map(|v| format!("{v} %")).collect(), idx(&TEXT_PCTS, cur)) }
+        13 => (vec![tr!("rust_settings.off_9").into(), tr!("rust_settings.percent").into(), tr!("rust_settings.graph").into()], Some(read_opt("topbar-widget-cpu.txt").min(2) as usize)),
+        14 => (vec![tr!("rust_settings.off_10").into(), tr!("rust_settings.horizontal_icons").into(), tr!("rust_settings.vertical_list").into()], Some(match read_opt("topbar-start-recent.txt") { 2 => 1, 1 => 2, _ => 0 })),
         15 => (power_orders(), Some(read_opt("topbar-power-order.txt").min(5) as usize)),
         16 => { let d = delay_names(); (vec![d[1].clone(), d[0].clone(), d[2].clone()], Some(read_opt("topbar-preview-delay.txt").min(2) as usize)) }
-        17 => (vec![
-            tr!("rust_settings.default_previews").into(),
-            tr!("rust_settings.minimize").into(),
-            tr!("rust_settings.cycle").into(),
-        ], Some(read_opt("topbar-group-click.txt").min(2) as usize)),
-        18 => (vec![
-            tr!("rust_settings.close_window").into(),
-            tr!("rust_settings.open_new_instance").into(),
-            tr!("rust_settings.do_nothing_2").into(),
-        ], Some(read_opt("topbar-mid-click.txt").min(2) as usize)),
-        19 => (vec![
-            tr!("rust_settings.right_button").into(),
-            tr!("rust_settings.middle_button").into(),
-            tr!("rust_settings.off_11").into(),
-        ], Some(read_opt("topbar-drag-cancel.txt").min(2) as usize)),
+        17 => (vec![tr!("rust_settings.default_previews").into(), tr!("rust_settings.minimize").into(), tr!("rust_settings.cycle").into()], Some(read_opt("topbar-group-click.txt").min(2) as usize)),
+        18 => (vec![tr!("rust_settings.close_window").into(), tr!("rust_settings.open_new_instance").into(), tr!("rust_settings.do_nothing_2").into()], Some(read_opt("topbar-mid-click.txt").min(2) as usize)),
+        19 => (vec![tr!("rust_settings.right_button").into(), tr!("rust_settings.middle_button").into(), tr!("rust_settings.off_11").into()], Some(read_opt("topbar-drag-cancel.txt").min(2) as usize)),
         20 => (["HEX (#FFFFFF)", "RGB(255, 255, 255)"].into_iter().map(Into::into).collect(), Some(read_opt("topbar-shot-color-rgb.txt").min(1) as usize)),
         21 => (vec![
             tr!("rust_settings.preview").into(),
@@ -160,15 +133,17 @@ pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
             tr!("rust_settings.left_3").into(),
         ], Some(read_opt("topbar-notify-side.txt").min(1) as usize)),
         35 => (vec![
-            tr!("rust_settings.off_combine").into(),
-            tr!("rust_settings.titles").into(),
-            tr!("rust_settings.icons").into(),
+            tr!("rust_settings.button_mode_combine").into(),
+            tr!("rust_settings.button_mode_titles").into(),
+            tr!("rust_settings.button_mode_icons").into(),
         ], Some(read_opt("topbar-never-combine.txt").min(2) as usize)),
         34 => (vec![
             tr!("rust_settings.auto_4").into(),
             tr!("rust_settings.always_3").into(),
             tr!("rust_settings.off_14").into(),
         ], Some(toast_mode_index(read_opt(NO_TOASTS_FILE)))),
+        37 => (vec![tr!("rust_settings.wheel_off").into(), tr!("rust_settings.wheel_minimize_original").into(), tr!("rust_settings.wheel_max_restore_min").into()], Some(wheel_window_index(read_opt("topbar-wheel-window.txt")))),
+        38 => (vec![tr!("rust_settings.off_12").into(), tr!("rust_settings.k_1_hour").into(), tr!("rust_settings.k_12_hours").into(), tr!("rust_settings.k_24_hours").into(), tr!("rust_settings.k_72_hours").into()], Some(shot_autoupload_index(read_opt(super::SHOT_AUTOUPLOAD_FILE)))),
         _ => super::editors::extra_choices(id).unwrap_or((vec![], None)),
     }
 }
@@ -213,6 +188,8 @@ pub(super) fn choose(owner: HWND, id: u8, i: usize) {
         32 => write_opt("topbar-notify-side.txt", i.min(1) as u32, 0),
         34 => write_opt(NO_TOASTS_FILE, toast_mode_value(i), 0),
         35 => write_opt("topbar-never-combine.txt", i.min(2) as u32, 0),
+        37 => write_opt("topbar-wheel-window.txt", wheel_window_value(i), 0),
+        38 => { if let Some(d) = appdata_dir() { super::set_shot_autoupload_in(&d, shot_autoupload_value(i)); } reload_topbar(0); }
         _ => { super::editors::extra_choose(id, i); }
     }
 }

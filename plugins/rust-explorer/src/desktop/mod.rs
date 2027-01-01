@@ -24,6 +24,13 @@ fn bin_query_needed(last: Option<&BinStamp>, now: &BinStamp, known: bool) -> boo
     !known || last.map(Vec::as_slice) != Some(now.as_slice())
 }
 
+fn publish_bin_result(state: &std::sync::atomic::AtomicU8, hwnd: HWND, full: bool) {
+    let now = if full { 2 } else { 1 };
+    if state.swap(now, Relaxed) != now && !hwnd.is_null() {
+        unsafe { PostMessageW(hwnd, crate::wm::WM_BIN_ICON, 0, 0); }
+    }
+}
+
 /// Write times of each local drive's user `$Recycle.Bin\<sid>` folder; no handle is kept open (safe for eject).
 pub(super) fn bin_stamp(sid: &str) -> BinStamp {
     recycle::drives().into_iter().map(|root| {
@@ -32,29 +39,32 @@ pub(super) fn bin_stamp(sid: &str) -> BinStamp {
     }).collect()
 }
 
-fn wake_bin_worker() {
+pub(crate) fn wake_bin_worker(hwnd: HWND, force: bool) {
     use std::sync::{OnceLock, mpsc::{SyncSender, sync_channel}};
-    static BIN_TX: OnceLock<SyncSender<()>> = OnceLock::new();
+    static FORCE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    static BIN_TX: OnceLock<SyncSender<usize>> = OnceLock::new();
+    if force { FORCE.store(true, Relaxed); }
     let tx = BIN_TX.get_or_init(|| {
-        let (tx, rx) = sync_channel::<()>(1);
+        let (tx, rx) = sync_channel::<usize>(1);
         std::thread::spawn(move || {
             use windows_sys::Win32::UI::Shell::{SHQUERYRBINFO, SHQueryRecycleBinW};
             let sid = recycle::user_sid();
             let mut last: Option<BinStamp> = None;
-            while rx.recv().is_ok() {
+            while let Ok(hwnd) = rx.recv() {
+                let force = FORCE.swap(false, Relaxed);
                 let stamp = sid.as_deref().map(bin_stamp);
                 let known = BIN_FULL.load(Relaxed) != 0;
-                if stamp.as_ref().is_some_and(|now| !bin_query_needed(last.as_ref(), now, known)) { continue; }
+                if !force && stamp.as_ref().is_some_and(|now| !bin_query_needed(last.as_ref(), now, known)) { continue; }
                 let mut q = SHQUERYRBINFO { cbSize: size_of::<SHQUERYRBINFO>() as u32, i64Size: 0, i64NumItems: 0 };
                 if unsafe { SHQueryRecycleBinW(ptr::null(), &mut q) } >= 0 {
-                    BIN_FULL.store(if q.i64NumItems > 0 { 2 } else { 1 }, Relaxed);
+                    publish_bin_result(&BIN_FULL, hwnd as HWND, q.i64NumItems > 0);
                     last = stamp;
                 }
             }
         });
         tx
     });
-    let _ = tx.try_send(());
+    let _ = tx.try_send(hwnd as usize);
 }
 
 pub(super) fn is_bin(p: &std::path::Path) -> bool { p.file_name().is_some_and(|n| n == BIN) }
@@ -62,7 +72,13 @@ pub(super) fn is_bin(p: &std::path::Path) -> bool { p.file_name().is_some_and(|n
 /// The desktop's 2 s timer: the bin icon turns empty / full when its contents change, whoever emptied or filled it.
 pub(super) fn follow_bin(list: HWND) {
     if bin_hidden() { return; }
-    wake_bin_worker();
+    unsafe { wake_bin_worker(GetParent(list), false); }
+    show_bin(list);
+}
+
+/// Apply a completed worker result on the desktop UI thread.
+pub(crate) fn show_bin(list: HWND) {
+    if bin_hidden() { return; }
     let now = BIN_FULL.load(Relaxed);
     if now == 0 || BIN_SHOWN.replace(now) == now { return; }
     let i = ST.with_borrow_mut(|st| st.rows.iter_mut().position(|r| r.name == BIN).inspect(|&i| st.rows[i].icon = -1));
@@ -472,6 +488,29 @@ mod tests {
         assert!(bin_query_needed(Some(&s1), &s2, true));
         assert!(bin_query_needed(Some(&s1), &s_drive, true));
         assert!(bin_query_needed(Some(&s_none), &s1, true));
+    }
+
+    #[test]
+    fn bin_worker_posts_a_message_only_when_the_icon_changes() {
+        use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
+        use windows_sys::Win32::UI::WindowsAndMessaging::*;
+        unsafe {
+            let hwnd = CreateWindowExW(0, crate::w("STATIC").as_ptr(), std::ptr::null(), 0, 0, 0, 0, 0,
+                HWND_MESSAGE, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null());
+            assert!(!hwnd.is_null());
+            let state = AtomicU8::new(2);
+            std::thread::scope(|scope| {
+                let handle = hwnd as usize;
+                let state = &state;
+                scope.spawn(move || super::publish_bin_result(state, handle as _, false)).join().unwrap();
+            });
+            let mut message = MSG::default();
+            assert_ne!(PeekMessageW(&mut message, hwnd, crate::wm::WM_BIN_ICON, crate::wm::WM_BIN_ICON, PM_REMOVE), 0);
+            assert_eq!(state.load(Relaxed), 1);
+            super::publish_bin_result(&state, hwnd, false);
+            assert_eq!(PeekMessageW(&mut message, hwnd, crate::wm::WM_BIN_ICON, crate::wm::WM_BIN_ICON, PM_REMOVE), 0);
+            DestroyWindow(hwnd);
+        }
     }
 
     #[test]

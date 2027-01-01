@@ -94,7 +94,7 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                 }
             }
             c => {
-                if !matches!(c, Cmd::BarAction(6)) { // the reset asks twice as well
+                if !matches!(c, Cmd::BarAction(6) | Cmd::CtxMenuAction(2)) { // the reset asks twice as well
                     APP.with_borrow_mut(|a| a.armed = None);
                 }
                 match c {
@@ -131,6 +131,11 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
             }
             if let Some(m) = topbar_opts::editors::run_action(hwnd, id) { say(m); }
             if matches!(id, 0 | 5 | 6 | 10..=25 | 30..=45) { refresh_page(hwnd); }
+        }
+        Cmd::CtxMenuAction(id) => {
+            if id == 2 && !once_more(label) { return; }
+            if let Some(m) = menu::custom_ui::run_action(hwnd, id) { say(m); }
+            if id != 0 && id != 1 { refresh_page(hwnd); }
         }
         Cmd::UiFont => {
             let cur = winrust_common::style::ui_face();

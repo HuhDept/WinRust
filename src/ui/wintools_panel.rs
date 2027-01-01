@@ -101,11 +101,10 @@ pub(crate) unsafe fn click_settings_panel(hwnd: HWND, i: usize, id: usize) {
             *MSG.lock().unwrap() = (trf!("installer.error_7", e = e), false);
         }
     } else if id == ID_SWITCH2 && PLUGINS[i].name == "rust-search" {
-        if !BUSY.load(Relaxed) {
-            if let Err(e) = set_pause_on_battery(!pause_on_battery()) {
+        if !BUSY.load(Relaxed)
+            && let Err(e) = set_pause_on_battery(!pause_on_battery()) {
                 *MSG.lock().unwrap() = (trf!("installer.error_7", e = e), false);
             }
-        }
     } else if id == ID_SWITCH2 && PLUGINS[i].name == "topbar" {
         if let Err(e) = set_feeds_hidden(!feeds_hidden()) {
             *MSG.lock().unwrap() = (trf!("installer.error_7", e = e), false);

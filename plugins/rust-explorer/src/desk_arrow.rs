@@ -19,9 +19,8 @@ pub(crate) fn set_in(path: &Path, show: bool) -> bool {
     if show {
         fs::remove_file(path).map_or_else(|e| e.kind() == std::io::ErrorKind::NotFound, |()| true)
     } else {
-        if let Some(d) = path.parent() {
-            if fs::create_dir_all(d).is_err() { return false; }
-        }
+        if let Some(d) = path.parent()
+            && fs::create_dir_all(d).is_err() { return false; }
         fs::write(path, "1").is_ok()
     }
 }

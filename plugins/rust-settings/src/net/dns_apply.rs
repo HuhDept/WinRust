@@ -77,11 +77,10 @@ pub(crate) fn adapter_choices() -> Option<(Vec<String>, Option<usize>)> {
 }
 
 pub(crate) fn select_adapter(i: usize) {
-    if let Some(ad) = netdata::get().and_then(|d| d.adapters.into_iter().nth(i)) {
-        if let Ok(mut g) = SELECTED_GUID.lock() {
+    if let Some(ad) = netdata::get().and_then(|d| d.adapters.into_iter().nth(i))
+        && let Ok(mut g) = SELECTED_GUID.lock() {
             *g = Some(ad.guid);
         }
-    }
 }
 
 pub(crate) fn preset_text() -> String {

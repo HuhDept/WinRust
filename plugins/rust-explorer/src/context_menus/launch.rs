@@ -103,15 +103,13 @@ fn code_command(exe: &Path, paths: &[PathBuf]) -> std::process::Command {
 }
 
 pub(crate) fn open_term(h: HWND, dir: &Path) {
-    if let Some(exe) = wt() {
-        if let Err(e) = term_command(&exe, dir).spawn() { warn(h, &e.to_string()); }
-    }
+    if let Some(exe) = wt()
+        && let Err(e) = term_command(&exe, dir).spawn() { warn(h, &e.to_string()); }
 }
 
 pub(crate) fn open_code(h: HWND, paths: &[PathBuf]) {
-    if let Some(exe) = code() {
-        if let Err(e) = code_command(&exe, paths).spawn() { warn(h, &e.to_string()); }
-    }
+    if let Some(exe) = code()
+        && let Err(e) = code_command(&exe, paths).spawn() { warn(h, &e.to_string()); }
 }
 
 /// Where a shortcut points, when that still exists ("Open file location" on a .lnk).

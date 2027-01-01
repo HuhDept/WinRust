@@ -130,9 +130,8 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
         }
         WM_APPS => {
             let vis = vis_of(h);
-            CH.with_borrow_mut(|c| if let Some(c) = c {
-                if let Some(all) = c.inbox.lock().ok().and_then(|mut g| g.take()) { c.apps = all; c.loading = false; c.refilter(vis, true); }
-            });
+            CH.with_borrow_mut(|c| if let Some(c) = c
+                && let Some(all) = c.inbox.lock().ok().and_then(|mut g| g.take()) { c.apps = all; c.loading = false; c.refilter(vis, true); });
             InvalidateRect(h, ptr::null(), 0);
         }
         WM_KEYSTEP => key(h, wp as u16),

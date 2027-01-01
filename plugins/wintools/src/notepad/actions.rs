@@ -227,8 +227,8 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                     sync_view_menu();
                 }
                 drop_menu(id - MENUS);
-            } else if code == BN_CLICKED {
-                if let Some(i) = tab_index(lp) {
+            } else if code == BN_CLICKED
+                && let Some(i) = tab_index(lp) {
                     // the cross at the tab's right end closes it
                     let mut at = POINT { x: 0, y: 0 };
                     unsafe {
@@ -242,7 +242,6 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                         close_tab(i);
                     }
                 }
-            }
         }
         WM_COMMAND => command(wp & 0xffff),
         WM_PARENTNOTIFY if wp as u32 & 0xffff == WM_MBUTTONDOWN => {

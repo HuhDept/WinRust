@@ -110,8 +110,8 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                         let b = ST.with_borrow(|st| usize::try_from(a.iItem).ok().and_then(|i| st.rows.get(i)).filter(|r| r.hdr).map(|r| r.grp as usize));
                         if let Some(b) = b { toggle_collapse(h, b); return 1; }
                     }
-                } else if (nm.code == NM_CLICK) == single_click() && !(nm.code == NM_CLICK && ui::in_grouped_margin_press()) {
-                    // a double click on empty space (a single one in single-click mode) goes up one folder, like QTTabBar (#139)
+                } else if nm.code == NM_DBLCLK && !ui::in_grouped_margin_press() {
+                    // A deliberate double click on empty space goes up, even when files open with one click (#5405).
                     PostMessageW(h, WM_NAV, 4, 0);
                 }
             }
@@ -187,12 +187,11 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                         if desk() { desk_alpha::begin_rename(list, e, i, is_dir, &name); } // widen the box for the full name (#682)
                         else { ui::begin_rename(list, e, i, is_dir, &name); }
                     }
-                    if let Some((at, for_name, typed)) = RETRY.with_borrow_mut(|r| r.take()) {
-                        if idx == Some(at) && orig.as_deref() == Some(for_name.as_str()) {
+                    if let Some((at, for_name, typed)) = RETRY.with_borrow_mut(|r| r.take())
+                        && idx == Some(at) && orig.as_deref() == Some(for_name.as_str()) {
                             // a refused rename reopening (#683): the typed text back in, selected to fix; posted so it lands after begin_rename's own label and selection
                             let _ = wm::LABEL_FULL.post(e as isize, (w(&typed), usize::MAX)); // usize::MAX: select it all
                         }
-                    }
                 }
                 if desk() { desk_alpha::request_render(list); }
             }
@@ -213,8 +212,8 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                             RETRY.with_borrow_mut(|r| *r = Some((i, orig, new)));
                             PostMessageW(h, WM_RETRY, 0, 0);
                         }
-                    } else if !new.is_empty() {
-                        if let Some((_, dir, old, is_dir)) = row {
+                    } else if !new.is_empty()
+                        && let Some((_, dir, old, is_dir)) = row {
                             let from = exact::row_path(&dir, &old);
                             let new = ui::keep_link_ext(&from, new);
                             let old_file = from.file_name().map(exact::show_name).unwrap_or_default();
@@ -236,7 +235,6 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                                 }
                             }
                         }
-                    }
                 }
                 if desk() { desk_alpha::request_render(list); }
             }

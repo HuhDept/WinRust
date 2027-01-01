@@ -643,9 +643,8 @@ mod menu_hang_tests {
             let mut verbs = Vec::new();
             for i in 0..count.max(0) {
                 let id = GetMenuItemID(menu, i);
-                if (1..=0x7FFF).contains(&id) {
-                    if let Some(v) = command_verb(&cm, id as i32) { verbs.push(v); }
-                }
+                if (1..=0x7FFF).contains(&id)
+                    && let Some(v) = command_verb(&cm, id as i32) { verbs.push(v); }
             }
             let _ = DestroyMenu(menu);
             let _ = std::fs::remove_dir_all(&d);
