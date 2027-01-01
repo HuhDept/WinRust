@@ -14,3 +14,4 @@ rusty-lyrics.txt | Rusty lyrics | Two lines of synced Spotify lyrics on the bar,
 view-bar-spotify.txt | View Bar Spotify | now-playing widget for the WinRust taskbar, with controls, progress, volume and album art | jefimdev
 byteon-stats.rhai | ByteOn Stats | CPU, memory and battery at a glance on the taskbar and the Dynamic Island | alimul-avro
 tvwell.txt | TVWell | Google TV and Android TV remote on the bar: finds the TVs on your network, no account needed; needs tvwell.exe from its GitHub page | sujirodev
+restore-win-tab.txt | Restore Windows Native Win+Tab | Keep Explorer for Windows Task View and virtual desktops. Requires the separate Rust helper | Thesecondman

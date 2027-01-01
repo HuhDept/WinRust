@@ -1,0 +1,11 @@
+# name: Restore Windows Native Win+Tab
+# author: Thesecondman
+# github: https://github.com/Thesecondman/winrust-restore-wintab
+# description: Keep Explorer for native Task View. Install the Rust helper first, then choose a mode and sign in again.
+command Win+Tab: get the Rust helper (下载程序) = https://github.com/Thesecondman/winrust-restore-wintab/releases/latest
+startup Win+Tab: check opt-in guard = "%LOCALAPPDATA%\WinRust\restore-win-tab\restore-win-tab.exe" ensure
+command Win+Tab: use Windows Task View (保留 WinRust 桌面) = "%LOCALAPPDATA%\WinRust\restore-win-tab\restore-win-tab.exe" enable
+command Win+Tab: use Windows Task View and desktop (原生桌面) = "%LOCALAPPDATA%\WinRust\restore-win-tab\restore-win-tab.exe" enable-native
+command Win+Tab: use WinRust grid (窗口网格) = "%LOCALAPPDATA%\WinRust\restore-win-tab\restore-win-tab.exe" disable
+command Win+Tab: restore previous settings (还原原设置) = "%LOCALAPPDATA%\WinRust\restore-win-tab\restore-win-tab.exe" restore
+command Win+Tab: status (检查状态) = "%LOCALAPPDATA%\WinRust\restore-win-tab\restore-win-tab.exe" status
