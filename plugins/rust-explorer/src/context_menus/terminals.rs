@@ -284,8 +284,14 @@ mod tests {
         for id in MENU_CUSTOM_TERM_BASE..=MENU_CUSTOM_TERM_EDIT {
             assert!(!crate::goto::is_goto_id(id));
         }
-        assert!(crate::goto::is_goto_id(crate::goto::MENU_GOTO_BASE));
-        assert!(!crate::goto::is_goto_id(0x9600));
+        use crate::context_menus::custom::{MENU_CUSTOM_CTX_BASE, MENU_CUSTOM_CTX_MAX};
+        for id in MENU_CUSTOM_CTX_BASE..=MENU_CUSTOM_CTX_MAX {
+            assert!(!crate::goto::is_goto_id(id), "custom action {id:#x} overlaps Go To");
+        }
+        let base = crate::goto::MENU_GOTO_BASE;
+        assert!(crate::goto::is_goto_id(base));
+        assert!(crate::goto::is_goto_id(base + 511));
+        assert!(!crate::goto::is_goto_id(base + 512));
     }
 
     #[test]
