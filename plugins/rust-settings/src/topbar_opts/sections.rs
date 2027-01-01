@@ -39,6 +39,14 @@ pub(super) fn start_logo_index(raw: u32) -> usize {
     match raw { 1 => 1, 2 => 2, 3 => 3, _ => 0 }
 }
 
+pub(super) fn wheel_window_index(raw: u32) -> usize {
+    match raw { 2 => 1, 1 => 2, _ => 0 }
+}
+
+pub(super) fn wheel_window_value(idx: usize) -> u32 {
+    [0, 2, 1].get(idx).copied().unwrap_or(0)
+}
+
 pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
     let idx = |arr: &[u32], val: u32| arr.iter().position(|&v| v == val);
     let sys_def = || tr!("rust_settings.system_default").into();
@@ -163,12 +171,17 @@ pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
             tr!("rust_settings.button_mode_combine").into(),
             tr!("rust_settings.button_mode_titles").into(),
             tr!("rust_settings.button_mode_icons").into(),
-        ], Some(super::read_button_mode().min(2) as usize)),
+        ], Some(read_opt("topbar-never-combine.txt").min(2) as usize)),
         34 => (vec![
             tr!("rust_settings.auto_4").into(),
             tr!("rust_settings.always_3").into(),
             tr!("rust_settings.off_14").into(),
         ], Some(toast_mode_index(read_opt(NO_TOASTS_FILE)))),
+        37 => (vec![
+            tr!("rust_settings.wheel_off").into(),
+            tr!("rust_settings.wheel_minimize_original").into(),
+            tr!("rust_settings.wheel_max_restore_min").into(),
+        ], Some(wheel_window_index(read_opt("topbar-wheel-window.txt")))),
         _ => super::editors::extra_choices(id).unwrap_or((vec![], None)),
     }
 }
@@ -212,7 +225,8 @@ pub(super) fn choose(owner: HWND, id: u8, i: usize) {
         30 => if i == 3 { super::start_icon::pick_and_apply(owner); } else { write_opt("topbar-start-icon.txt", match i { 1 => 1, 2 => 2, _ => 0 }, 0); },
         32 => write_opt("topbar-notify-side.txt", i.min(1) as u32, 0),
         34 => write_opt(NO_TOASTS_FILE, toast_mode_value(i), 0),
-        35 => write_opt(super::BUTTON_MODE_FILE, i.min(2) as u32, 0),
+        35 => write_opt("topbar-never-combine.txt", i.min(2) as u32, 0),
+        37 => write_opt("topbar-wheel-window.txt", wheel_window_value(i), 0),
         _ => { super::editors::extra_choose(id, i); }
     }
 }
@@ -255,7 +269,7 @@ pub(super) fn rows_for(view: super::cards::TopbarView) -> Vec<Row> {
             if matches!(st::side(), st::Side::Left | st::Side::Right) {
                 v.push(sw_h::<4>(tr!("rust_settings.window_titles_on_the_side_bar"), tr!("rust_settings.the_bar_gets_wider_each_window_gets_its")));
                 if !st::caelestia() {
-                    v.push(ch_h::<37>(tr!("rust_settings.side_bar_navigation_buttons"), tr!("rust_settings.start_search_task_view_recycle_bin_and_s")));
+                    v.push(ch_h::<38>(tr!("rust_settings.side_bar_navigation_buttons"), tr!("rust_settings.start_search_task_view_recycle_bin_and_s")));
                 }
             }
             v.extend([

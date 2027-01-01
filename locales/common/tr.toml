@@ -284,3 +284,4 @@
 "common_lib.ctx_calc_size" = "Klasör boyutunu hesapla"
 "common_lib.ctx_checksum" = "SHA-256 sağlama toplamı"
 "common_lib.ctx_properties" = "Özellikler"
+"common_lib.screenshot" = "Ekran görüntüsü"

@@ -55,7 +55,6 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (35, "topbar-second-no-tray.txt", true),
     (36, "topbar-second-no-clock.txt", true),
     (37, "topbar-menu-click.txt", true),
-    (38, "topbar-wheel-window.txt", false),
     (39, "topbar-no-kill.txt", true),
     (115, winrust_common::barmenu::SKIP_END_CONFIRM_FILE, true),
     (40, "topbar-big-alttab.txt", false),
@@ -98,24 +97,13 @@ fn read_opt_in(dir: &std::path::Path, name: &str) -> Option<u32> {
     std::fs::read_to_string(dir.join(name)).ok().and_then(|s| s.trim().parse().ok())
 }
 
-pub(super) const BUTTON_MODE_FILE: &str = "topbar-never-combine.txt";
-const BUTTON_MODE_DEFAULT: u32 = 2; // separate icon-only buttons per window
-
 fn write_opt_in(dir: &std::path::Path, name: &str, v: u32) {
     let f = dir.join(name);
-    let _ = if v == 0 && name != BUTTON_MODE_FILE { std::fs::remove_file(f) } else { std::fs::write(f, v.to_string()) };
+    let _ = if v == 0 { std::fs::remove_file(f) } else { std::fs::write(f, v.to_string()) };
 }
 
 pub(super) fn read_opt(name: &str) -> u32 {
     appdata_dir().and_then(|d| read_opt_in(&d, name)).unwrap_or(0)
-}
-
-pub(super) fn button_mode_or(stored: Option<u32>) -> u32 {
-    stored.unwrap_or(BUTTON_MODE_DEFAULT)
-}
-
-pub(super) fn read_button_mode() -> u32 {
-    button_mode_or(appdata_dir().and_then(|d| read_opt_in(&d, BUTTON_MODE_FILE)))
 }
 
 pub(super) fn write_opt(name: &str, v: u32, hint: usize) {
@@ -472,21 +460,6 @@ mod tests {
     }
 
     #[test]
-    fn button_mode_defaults_to_icons_and_persists_explicit_combine() {
-        let dir = std::env::temp_dir().join(format!("wr_button_mode_test_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        assert_eq!(super::read_opt_in(&dir, super::BUTTON_MODE_FILE), None);
-        assert_eq!(super::button_mode_or(None), 2);
-        super::write_opt_in(&dir, super::BUTTON_MODE_FILE, 0);
-        assert_eq!(super::read_opt_in(&dir, super::BUTTON_MODE_FILE), Some(0));
-        assert_eq!(super::button_mode_or(Some(0)), 0);
-        super::write_opt_in(&dir, super::BUTTON_MODE_FILE, 1);
-        assert_eq!(super::read_opt_in(&dir, super::BUTTON_MODE_FILE), Some(1));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
     fn combine_choice_offers_the_three_modes_and_the_old_toggle_is_gone() {
         let (labels, sel) = choices(35);
         assert_eq!(labels, ["Объединить в одну кнопку", "Раздельно, с заголовками", "Раздельно, только значки"]);
@@ -682,6 +655,43 @@ mod tests {
     }
 
     #[test]
+    fn wheel_window_choice_is_unique_preserves_legacy_value_and_resets() {
+        let (labels, _) = choices(37);
+        assert_eq!(labels, vec!["Выкл.", "Свернуть / Вернуть", "Макс. / Обычн. / Мин."]);
+        assert_eq!(sections::wheel_window_index(0), 0);
+        assert_eq!(sections::wheel_window_index(2), 1);
+        assert_eq!(sections::wheel_window_index(1), 2);
+        assert_eq!(sections::wheel_window_index(3), 0);
+        assert_eq!(sections::wheel_window_value(0), 0);
+        assert_eq!(sections::wheel_window_value(1), 2);
+        assert_eq!(sections::wheel_window_value(2), 1);
+        assert_eq!(sections::wheel_window_value(3), 0);
+        for i in 0..3 {
+            assert_eq!(sections::wheel_window_index(sections::wheel_window_value(i)), i);
+        }
+        assert!(editors::extra_choices(37).is_none());
+        assert!(!FLAGS.iter().any(|&(id, f, _)| id == 38 || f == "topbar-wheel-window.txt"));
+        assert!(include_str!("editors.rs").contains("\"topbar-wheel-window.txt\""));
+        let windows = sections::rows_for(cards::TopbarView::Windows);
+        assert!(windows.iter().any(|r| matches!(r, Row::Cycle(_, _, Op::BarOpt(37)))));
+
+        let dir = std::env::temp_dir().join(format!("wr_wheel_window_opt_test_{}", std::process::id()));
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(read_opt_in(&dir, "topbar-wheel-window.txt"), None);
+        write_opt_in(&dir, "topbar-wheel-window.txt", sections::wheel_window_value(1));
+        assert_eq!(read_opt_in(&dir, "topbar-wheel-window.txt"), Some(2));
+        write_opt_in(&dir, "topbar-wheel-window.txt", sections::wheel_window_value(2));
+        assert_eq!(read_opt_in(&dir, "topbar-wheel-window.txt"), Some(1));
+        write_opt_in(&dir, "topbar-wheel-window.txt", sections::wheel_window_value(0));
+        assert_eq!(read_opt_in(&dir, "topbar-wheel-window.txt"), None);
+        assert!(!dir.join("topbar-wheel-window.txt").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn double_win_guard_defaults_off_and_appears_in_windows() {
         use winrust_common::startmenu;
         assert!(FLAGS.contains(&(112, startmenu::IGNORE_DOUBLE_WIN_FILE, false)));
@@ -818,7 +828,7 @@ mod tests {
 
     #[test]
     fn side_nav_rows_choice_normalizes_invalid_values_and_persists() {
-        let (labels, cur) = choices(37);
+        let (labels, cur) = choices(38);
         assert_eq!(labels.len(), 3);
         assert!(cur.is_some_and(|i| i < 3));
         assert_eq!(editors::side_nav_rows_index(0), 0);

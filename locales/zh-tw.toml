@@ -475,6 +475,7 @@
 "rust_search.cannot_delete" = "無法刪除"
 "rust_search.could_not_download_the_mod" = "無法下載模組 {file}。請檢查網路連線。"
 "rust_search.the_mod_changed_after_the" = "模組 {file} 在審核人員檢查後已遭修改，因此不會安裝。"
+"rust_search.mod_refused_unsigned" = "?? {file} ??????????????????????????"
 "rust_search.the_mod_has_an_error" = "模組 {file} 發生錯誤：\n{e}"
 "rust_search.checked_by_a_winrust_moderator" = "✓ 已由 WinRust 審核人員檢查"
 "rust_search.not_checked_by_a_moderator" = "⚠ 未經審核人員檢查：僅在信任作者時安裝"

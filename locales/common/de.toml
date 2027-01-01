@@ -284,3 +284,4 @@
 "common_lib.ctx_calc_size" = "Ordnergröße berechnen"
 "common_lib.ctx_checksum" = "SHA-256-Prüfsumme"
 "common_lib.ctx_properties" = "Eigenschaften"
+"common_lib.screenshot" = "Screenshot"

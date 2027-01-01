@@ -284,3 +284,4 @@
 "common_lib.ctx_calc_size" = "Calcular tamanho da pasta"
 "common_lib.ctx_checksum" = "Soma de verificação SHA-256"
 "common_lib.ctx_properties" = "Propriedades"
+"common_lib.screenshot" = "Captura de tela"

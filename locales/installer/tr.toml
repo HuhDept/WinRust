@@ -379,3 +379,4 @@
 "installer.demo_updating_to" = "Demo: {version} sürümüne güncelleniyor…"
 "installer.demo_complete_nothing_changed_on_disk" = "Demo tamamlandı ({version}) - diskte hiçbir şey değişmedi"
 "installer.already_replaced_by_another_program_left" = "zaten başka bir program tarafından değiştirilmiş, dokunulmadı"
+"installer.folder_only_warning" = "Klasörler ve sürücüler Explorer yerine rust-explorer ile açılır (kayıt defteri üzerinden). Windows görev çubuğu ve masaüstü değişmez. Kaldırma işlemi her şeyi geri getirir."

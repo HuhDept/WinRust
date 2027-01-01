@@ -427,6 +427,7 @@
 "rust_search.cannot_delete" = "تعذر الحذف"
 "rust_search.could_not_download_the_mod" = "تعذر تنزيل الإضافة {file}. تحقق من اتصال الإنترنت."
 "rust_search.the_mod_changed_after_the" = "تغيّرت الإضافة {file} بعد أن فحصها المشرف ولن يتم تثبيتها."
+"rust_search.mod_refused_unsigned" = "?? ??? ?????? {file} ?? ?? ??? ????? ?????? ???? ????? ??????? ???? ?? ??? ??????."
 "rust_search.the_mod_has_an_error" = "في الإضافة {file} خطأ:\n{e}"
 "rust_search.checked_by_a_winrust_moderator" = "✓ فحصها مشرف WinRust"
 "rust_search.not_checked_by_a_moderator" = "⚠ لم يفحصها مشرف: لا تثبّتها إلا إذا كنت تثق بالمؤلف"

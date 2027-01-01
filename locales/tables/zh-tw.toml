@@ -165,3 +165,8 @@
 "tables.volume" = "音量"
 "tables.wi_fi_connected_no_internet" = "已連線至 Wi‑Fi，無網際網路"
 "tables.wi_fi_signal_q" = "Wi‑Fi · 訊號 {q}%"
+"tables.explorer_folder_or_shell_desc" = "取代檔案總管的 Rust 檔案管理器：資料夾與磁碟機皆由此開啟。未安裝 topbar 時僅取代資料夾視窗（保留 Windows 工作列）；搭配 topbar 時會同時取代 explorer.exe 殼層。"
+"tables.explorer_folder_or_shell_warn" = "搭配 topbar 時，傳統檔案總管作為殼層將被停用（topbar 與 rust-explorer 會提供工作列、桌面與資料夾視窗；InventorySvc 服務會停用且 svchost 服務會合併；解除安裝時會還原）。未安裝 topbar 時，僅取代資料夾與磁碟機關聯，Windows 工作列保持不變。若發生問題：請按 Ctrl+Alt+Del → 工作管理員 → 執行新工作 → explorer.exe，再解除安裝此元件。"
+"tables.screenshot_app" = "螢幕截圖"
+"tables.screenshot_standalone_desc" = "不需要 topbar 的獨立螢幕截圖與錄影工具：在開始功能表新增「WinRust Screenshot」捷徑。不會更動 Windows 工作列。"
+"tables.screenshot_standalone_warn" = "不會更動任何系統設定：僅在 Program Files 放入檔案並建立「WinRust Screenshot」開始功能表捷徑。"

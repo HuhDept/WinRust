@@ -151,7 +151,7 @@ pub(crate) const OPTS: [(Opt, &str); 131] = [
     (Opt::PrtScRegion, "topbar-prtsc-region.txt"),
     (Opt::NoKill, "topbar-no-kill.txt"),
     (Opt::SkipEndConfirm, i18n::barmenu::SKIP_END_CONFIRM_FILE),
-    (Opt::NeverCombine, "topbar-never-combine.txt"), // the app buttons: 0 one icon-only button per app, 1 never combine with titles (the old toggle), 2 never combine, icons only (the default)
+    (Opt::NeverCombine, "topbar-never-combine.txt"), // the app buttons: 0 one icon-only button per app, 1 never combine with titles (the old toggle), 2 never combine, icons only
     (Opt::PreviewGlass, "topbar-preview-glass.txt"),
     (Opt::AppIconPx, "topbar-app-icon-px.txt"), // 0: follow the Icons size; else the app icons' size in logical px
     (Opt::Island, "topbar-island.txt"), // the Dynamic Island at the top of the screen
@@ -212,7 +212,7 @@ pub(crate) const OPTS: [(Opt, &str); 131] = [
     (Opt::NoNet, "topbar-no-network.txt"), // 1: no network icon in the system group; the volume icon opens the same panel
     (Opt::NoSound, "topbar-no-sound.txt"), // 1: no sound/volume icon in the system group
     (Opt::NoClock, "topbar-no-clock.txt"), // 1: no clock on the primary bar
-    (Opt::WheelWindow, "topbar-wheel-window.txt"), // 1: the wheel over an app's button minimizes, restores and maximizes its window (#1927)
+    (Opt::WheelWindow, "topbar-wheel-window.txt"), // wheel over an app's button (#1927): 0 off, 1 max/restore/min, 2 minimize/original state
     (Opt::NoChargeAnim, "topbar-no-charge-animation.txt"), // 1: the battery stands still while charging, its level with a bolt (#1508)
     (Opt::StartProgram, "topbar-start-program.txt"), // the program Start opens instead of ours, a command line (not a number like the others)
     (Opt::PrtScWindows, "topbar-prtsc-windows.txt"), // 1: PrtSc opens Windows' Snipping Tool instead of our own capture (#1054)

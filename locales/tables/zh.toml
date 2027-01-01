@@ -165,3 +165,8 @@
 "tables.windows_settings" = "Windows 设置"
 "tables.windows_terminal" = "Windows 终端"
 "tables.windows_update" = "Windows 更新"
+"tables.explorer_folder_or_shell_desc" = "取代资源管理器的 Rust 文件管理器：文件夹和驱动器都在它里面打开。不装 topbar 时只替换文件夹窗口（保留 Windows 任务栏）；与 topbar 一起安装时还会替换 explorer.exe 外壳。"
+"tables.explorer_folder_or_shell_warn" = "安装 topbar 时，常规资源管理器外壳将被停用（任务栏、桌面和文件夹窗口由 topbar 和 rust-explorer 提供，并停用 InventorySvc 及合并 svchost 服务；卸载会恢复）。不装 topbar 时只替换文件夹和驱动器关联，Windows 任务栏保持不变。如果出了问题：按 Ctrl+Alt+Del，打开任务管理器，运行新任务，输入 explorer.exe；然后卸载插件。"
+"tables.screenshot_app" = "截图工具"
+"tables.screenshot_standalone_desc" = "不依赖 topbar 的独立截图与录屏工具：在开始菜单中添加「WinRust Screenshot」快捷方式，不改动 Windows 任务栏。"
+"tables.screenshot_standalone_warn" = "不更改任何系统设置：仅在 Program Files 中放置文件并添加「WinRust Screenshot」开始菜单快捷方式。"

@@ -379,3 +379,4 @@
 "installer.demo_mode_update_available_v0_8_8_click" = "デモ モード - 更新あり: v0.8.8 (「今すぐ更新」をクリックして進行状況と再起動をプレビュー)"
 "installer.demo_complete_nothing_changed_on_disk" = "デモ完了 ({version}) - ディスクへの変更はありません"
 "installer.already_replaced_by_another_program_left" = "すでに別のプログラムに置き換えられているため、そのままにしました"
+"installer.folder_only_warning" = "フォルダーとドライブはエクスプローラーの代わりに rust-explorer で開きます (レジストリ経由)。Windows のタスクバーとデスクトップは変更されません。アンインストールすると元に戻ります。"
