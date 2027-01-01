@@ -518,3 +518,5 @@
 "rust_explorer.of_files_2" = "第 {} 个文件，共 {} 个"
 "rust_explorer.parent_folders" = "上级文件夹"
 "rust_explorer.verifying_the_copy_before_removing_the_o" = "删除原文件前正在校验副本"
+"rust_explorer.choose_a_file_system_folder_to_paste_her" = "请选择一个文件系统文件夹以粘贴到此处"
+"rust_explorer.clipboard" = "剪贴板"

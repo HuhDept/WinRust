@@ -164,3 +164,4 @@
 "tables.winrust_player" = "مشغّل WinRust"
 "tables.winrust_registry_editor" = "محرر سجل WinRust"
 "tables.yellow" = "أصفر"
+"tables.the_regular_explorer_will_be_disabled_after_inst" = "سيتم تعطيل مستكشف الملفات العادي: بعد التثبيت، يوفر topbar و rust-explorer شريط المهام وسطح المكتب ونوافذ المجلدات. ثبّت topbar أولاً، بدونه لن يكون هناك شريط. لتوفير الذاكرة، يتم تعطيل خدمة InventorySvc أيضاً ودمج خدمات svchost (بالكامل بعد إعادة التشغيل)؛ إلغاء تثبيت الإضافة يعيدها. إذا حدث خطأ: Ctrl+Alt+Del، مدير المهام، تشغيل مهمة جديدة، explorer.exe؛ ثم قم بإلغاء تثبيت الإضافة."

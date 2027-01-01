@@ -47,11 +47,10 @@ pub(in crate::fly) fn collect_letter_buckets(nodes: &[StartNode]) -> (HashSet<St
     let mut present = HashSet::new();
     let mut extra = Vec::new();
     for node in nodes {
-        if let StartNode::LetterHeader { label, .. } = node {
-            if present.insert(label.clone()) && !is_standard_bucket(label) {
+        if let StartNode::LetterHeader { label, .. } = node
+            && present.insert(label.clone()) && !is_standard_bucket(label) {
                 extra.push(label.clone());
             }
-        }
     }
     extra.sort();
     (present, extra)

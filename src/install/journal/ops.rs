@@ -38,11 +38,10 @@ fn record_entry(path: &Path, e: Entry) -> Result<Option<u64>, String> {
 pub(crate) fn record_and_apply(path: &Path, e: Entry, op: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
     let before = record_entry(path, e)?;
     let res = op();
-    if res.is_err() {
-        if let Some(len) = before {
+    if res.is_err()
+        && let Some(len) = before {
             cut_file(path, len);
         }
-    }
     res
 }
 
@@ -128,13 +127,12 @@ pub(crate) fn remove_if_clean(path: &Path, clean: bool) -> Result<(), String> {
     if let Err(e) = fs::remove_file(path) && e.kind() != std::io::ErrorKind::NotFound {
         return Err(format!("{}: {e}", path.display()));
     }
-    if let Some(dir) = path.parent() {
-        if let Err(e) = fs::remove_dir(dir)
+    if let Some(dir) = path.parent()
+        && let Err(e) = fs::remove_dir(dir)
             && !matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::DirectoryNotEmpty)
         {
             return Err(format!("{}: {e}", dir.display()));
         }
-    }
     Ok(())
 }
 

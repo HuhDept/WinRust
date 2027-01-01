@@ -121,9 +121,8 @@ pub(super) unsafe fn edit_hide_file() {
 /// Opens topbar-shot.txt in Notepad, in the user's own session (the bar runs elevated).
 unsafe fn edit_shot_file() {
     let file = shot::cfg_file();
-    if !file.is_file() {
-        if let Some(text) = shot_text() { let _ = winrust_common::user_fs::write(&file, text); }
-    }
+    if !file.is_file()
+        && let Some(text) = shot_text() { let _ = winrust_common::user_fs::write(&file, text); }
     let notepad = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_default()).join(r"System32\notepad.exe");
     i18n::launch::executable_args(&notepad, &[&file.to_string_lossy()]);
 }
@@ -163,9 +162,8 @@ pub(super) unsafe fn shot_rows() -> Vec<Row> {
             }
         }),
         Row::new(tr!("topbar.folder"), Kind::Action, |_| {
-            if let Some(path) = winrust_picker::choose_folder(WIN.get(), None, None) {
-                if let Some(text) = shot_text() { let _ = winrust_common::user_fs::write(shot::cfg_file(), shotcfg::with_line(&text, "folder", &path.to_string_lossy())); }
-            }
+            if let Some(path) = winrust_picker::choose_folder(WIN.get(), None, None)
+                && let Some(text) = shot_text() { let _ = winrust_common::user_fs::write(shot::cfg_file(), shotcfg::with_line(&text, "folder", &path.to_string_lossy())); }
         }).hint(shot::folder(&c).to_string_lossy()),
     ];
     names::rows(&mut v, &c.name);

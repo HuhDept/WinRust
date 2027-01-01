@@ -1083,7 +1083,7 @@ fn external_injected_win_shift_s_chord_tracks_win_and_skips_own_masked_release()
 #[test]
 fn external_injected_blocks_elevated_launchers_and_key_input_tags_zero() {
     use super::*;
-    use super::hook_match::{is_external_injected, is_own_injected};
+    use super::hook_match::{is_external_injected, is_lower_il_injected, is_own_injected};
     use super::hook_shortcuts::handle_shortcuts;
     use std::sync::atomic::Ordering::Relaxed;
     const LOWER_IL_INJECTED: u32 = LLKHF_INJECTED | 0x02;
@@ -1094,40 +1094,56 @@ fn external_injected_blocks_elevated_launchers_and_key_input_tags_zero() {
     assert_eq!(unsafe { inp_zero.Anonymous.ki.dwExtraInfo }, SYNTH_TAG);
     assert_eq!(unsafe { inp_probe.Anonymous.ki.dwExtraInfo }, PROBE_TAG);
 
-    // Physical events are neither own nor external injected.
+    // Physical events are neither own, external, nor lower-IL injected.
     assert!(!is_own_injected(0, 0));
     assert!(!is_external_injected(0, 0));
-    // Untagged / lower-IL injected events are classified as external injected.
+    assert!(!is_lower_il_injected(0, 0));
+    // Same-IL external injected is external, but not lower-IL.
     assert!(is_external_injected(LLKHF_INJECTED, 0));
+    assert!(!is_lower_il_injected(LLKHF_INJECTED, 0));
+    // Lower-IL untagged injected is both external and lower-IL.
     assert!(is_external_injected(LOWER_IL_INJECTED, 0));
-    // Tagged own events are never external injected.
+    assert!(is_lower_il_injected(LOWER_IL_INJECTED, 0));
+    // Tagged own events are never external or lower-IL injected.
     assert!(!is_external_injected(LLKHF_INJECTED, SYNTH_TAG));
+    assert!(!is_lower_il_injected(LOWER_IL_INJECTED, SYNTH_TAG));
     assert!(!is_external_injected(LOWER_IL_INJECTED, PROBE_TAG));
+    assert!(!is_lower_il_injected(LOWER_IL_INJECTED, PROBE_TAG));
 
-    // Security boundary: external injected input (even with Win held) must NOT fire elevated launchers
-    // or non-capture shortcuts (Win+R, Win+T, Win+X, Win+E, Win+I, Win+V, Win+Alt+T).
+    // Security boundary: lower-IL external injected input (even with Win held) must NOT fire elevated launchers
+    // or non-allowlisted shortcuts (Win+R, Win+T, Win+X, Win+E, Win+I, Win+V, Win+Alt+T).
     let _guard = super::hook::HOOK_GLOBALS.lock().unwrap_or_else(|e| e.into_inner());
     let prev_win = WIN_DOWN.swap(1, Relaxed);
     let prev_held = WIN_HELD.swap(0, Relaxed);
     for (vk, flags) in [
-        (b'R' as u32, LLKHF_INJECTED),
-        (b'T' as u32, LLKHF_INJECTED),
-        (b'X' as u32, LLKHF_INJECTED),
+        (b'R' as u32, LOWER_IL_INJECTED),
+        (b'T' as u32, LOWER_IL_INJECTED),
+        (b'X' as u32, LOWER_IL_INJECTED),
         (b'E' as u32, LOWER_IL_INJECTED),
         (b'I' as u32, LOWER_IL_INJECTED),
         (b'V' as u32, LOWER_IL_INJECTED),
-        (0x54u32, LLKHF_INJECTED | LLKHF_ALTDOWN),
+        (0x54u32, LOWER_IL_INJECTED | LLKHF_ALTDOWN),
     ] {
         let k = KBDLLHOOKSTRUCT { vkCode: vk, flags, ..Default::default() };
-        assert!(!unsafe { handle_shortcuts(&k, true, true) }, "external injected vk {vk:#x} must not fire launcher");
+        assert!(!unsafe { handle_shortcuts(&k, true, true) }, "lower-IL injected vk {vk:#x} must not fire launcher");
     }
-    // External injected Win+. / Win+; (emoji picker) is allowed when Explorer is absent (in-process popup, no elevation).
+    // Lower-IL injected Win+. / Win+; (emoji picker) is allowed when Explorer is absent (in-process popup, no elevation).
     let prev_exp = EXPLORER_UP.swap(false, Relaxed);
     for vk in [0xBEu32, 0xBAu32] {
         WIN_HELD.store(0, Relaxed);
         let k = KBDLLHOOKSTRUCT { vkCode: vk, flags: LOWER_IL_INJECTED, ..Default::default() };
-        assert!(unsafe { handle_shortcuts(&k, true, true) }, "external injected emoji vk {vk:#x} must be allowed");
+        assert!(unsafe { handle_shortcuts(&k, true, true) }, "lower-IL injected emoji vk {vk:#x} must be allowed");
     }
+    // Lower-IL and same-IL injected Win+Space (layout switch) are both allowed when switching is enabled (#5092).
+    let prev_can_switch = lang::CAN_SWITCH.swap(true, Relaxed);
+    let prev_own_switch = lang::OWN_SWITCH.swap(true, Relaxed);
+    for (flags, lower_il) in [(LOWER_IL_INJECTED, true), (LLKHF_INJECTED, false)] {
+        WIN_HELD.store(0, Relaxed);
+        let k = KBDLLHOOKSTRUCT { vkCode: VK_SPACE as u32, flags, ..Default::default() };
+        assert!(unsafe { handle_shortcuts(&k, true, lower_il) }, "injected Win+Space (lower_il={lower_il}) must be allowed");
+    }
+    lang::CAN_SWITCH.store(prev_can_switch, Relaxed);
+    lang::OWN_SWITCH.store(prev_own_switch, Relaxed);
     EXPLORER_UP.store(prev_exp, Relaxed);
     WIN_DOWN.store(prev_win, Relaxed);
     WIN_HELD.store(prev_held, Relaxed);

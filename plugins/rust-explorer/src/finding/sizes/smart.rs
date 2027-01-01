@@ -123,11 +123,10 @@ fn worker() {
             (r, q.session.take())
         };
         let idx = store::location().and_then(|base| run(&r, session, &base));
-        if let Ok(mut q) = QUEUE.lock() {
-            if !cancelled(r.era) {
+        if let Ok(mut q) = QUEUE.lock()
+            && !cancelled(r.era) {
                 q.session = idx;
             }
-        }
     }
 }
 

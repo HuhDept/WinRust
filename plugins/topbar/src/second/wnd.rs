@@ -64,11 +64,10 @@ pub(super) unsafe fn press_button(hwnd: HWND, i: i32, msg: u32, wp: WPARAM) {
                 // several windows: honor GroupClick if set, otherwise cycle (the list menu belongs to the primary bar)
                 WM_LBUTTONDOWN if wins.len() > 1 => {
                     clear_toggle();
-                    if !crate::click_group(&wins) {
-                        if let Some(w) = crate::buttons::next_in_group(&wins, GetForegroundWindow()) {
+                    if !crate::click_group(&wins)
+                        && let Some(w) = crate::buttons::next_in_group(&wins, GetForegroundWindow()) {
                             here::bring_here(w);
                         }
-                    }
                 }
                 // idle here but maybe open elsewhere: launch, and never touch that monitor's windows
                 WM_LBUTTONDOWN | WM_MBUTTONDOWN if wins.is_empty() && crate::opt(crate::Opt::OwnMonitor) != 0 => {
@@ -286,8 +285,8 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             sync();
         }
         m if m == CALLBACK && wp == ABN_POSCHANGED as usize => {
-            if placement::explorer_appbar::manages_hwnd(hwnd) && may_fix_drift() {
-                sync();
+            if placement::explorer_appbar::manages_hwnd(hwnd) && work_area_drifted() && may_fix_drift() {
+                repair_work_areas();
             }
         }
         _ => return DefWindowProcW(hwnd, msg, wp, lp),

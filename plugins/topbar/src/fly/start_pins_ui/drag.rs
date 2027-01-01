@@ -178,12 +178,11 @@ pub(in crate::fly) unsafe fn live_pin_drag(d: &mut PinDrag) {
             }
             let mut to = None;
             for j in 0..member_count {
-                if let Some(mrc) = group_member_rect(card, j, scroll_row, vis_rows) {
-                    if pt_in_rect(mrc, d.cur.0, d.cur.1) {
+                if let Some(mrc) = group_member_rect(card, j, scroll_row, vis_rows)
+                    && pt_in_rect(mrc, d.cur.0, d.cur.1) {
                         to = Some(crate::start_pins::reorder_index(member, j, d.cur.0 - mrc.left, mrc.right - mrc.left));
                         break;
                     }
-                }
             }
             let Some(to) = to else { return };
             if to == member {
