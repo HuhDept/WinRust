@@ -349,6 +349,7 @@ fn fallback_to_explorer_and_exit(restore_bar: bool, reason: &str) -> ! {
     let confirmed = r.is_ok() && crate::desktop_restore::wait_for_explorer_shell_and_tray(Duration::from_secs(10));
     log(&format!("explorer fallback shell started -> {:?} desktop_stopped={desk_ok} confirmed={confirmed}", r.as_ref().map(|_| ())));
     log(&format!("{reason}, {}", crate::desktop_restore::recovery_label(confirmed)));
+    signal_winlogon_shell_ready();
     std::process::exit(0);
 }
 

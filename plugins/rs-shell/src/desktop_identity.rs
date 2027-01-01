@@ -77,8 +77,12 @@ pub(crate) fn is_desktop_cmdline(cmd: &str) -> bool {
     }
     let matched = if argc >= 2 {
         let arg1 = unsafe { *argv.add(1) };
-        let len = unsafe { (0..).take_while(|&i| *arg1.add(i) != 0).count() };
-        String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(arg1, len) }) == "--desktop"
+        if arg1.is_null() {
+            false
+        } else {
+            let len = unsafe { (0..).take_while(|&i| *arg1.add(i) != 0).count() };
+            String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(arg1, len) }) == "--desktop"
+        }
     } else {
         false
     };
@@ -107,7 +111,7 @@ pub(crate) fn should_terminate_desktop(mine: &ProcessIdentity, target: &ProcessI
 }
 
 pub(crate) fn expected_rust_explorer_paths() -> Vec<PathBuf> {
-    let pf = PathBuf::from(std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into()));
+    let pf = PathBuf::from(winrust_common::launch::program_files_dir());
     let mut paths = vec![
         dir().join("rust-explorer.exe"),
         pf.join("rust-explorer").join("rust-explorer.exe"),

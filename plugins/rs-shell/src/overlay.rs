@@ -2,7 +2,7 @@ use crate::autostart::{
     AUTOSTART_DONE, autostart, claim_autostart, expected_autostart, fallback_commands, same_session, store,
     missing_autostart, record_running, session_value, start_night_light,
 };
-use crate::desktop_restore::{ensure_explorer_shell, recovery_label, restore_native_taskbars_if_topbar_backup, show_native_taskbars};
+use crate::desktop_restore::{recover_explorer_shell, recovery_label, restore_native_taskbars_if_topbar_backup, show_native_taskbars};
 use crate::overlay_boot::{Handoff, TopbarStart, claim_supervisor, desktop_window, start_topbar_fast};
 use crate::restarts::{PAUSE, Restarts, still_starting};
 use crate::schedule;
@@ -95,37 +95,19 @@ pub(crate) fn overlay() {
     start_night_light();
     schedule::apply(); // the Night Light schedule saved in rust-settings (#1831), also at logon
     let mut supervise_bar = true;
-    match start_topbar_fast() {
-        TopbarStart::StartedOrRunning => {}
-        TopbarStart::Skipped(reason) => {
-            log(&format!("overlay: topbar skipped ({reason:?})"));
-            match disabled_policy(replace) {
-                DisabledPolicy::KeepDesktopOnly => {
-                    let _ = restore_native_taskbars_if_topbar_backup();
-                    supervise_bar = false;
-                }
-                DisabledPolicy::FallbackToExplorer => {
-                    show_native_taskbars();
-                    let ok = ensure_explorer_shell();
-                    log(&format!("overlay: topbar skipped ({reason:?}), {}", recovery_label(ok)));
-                    return;
-                }
+    if let Some(why) = topbar_unavailable_reason(start_topbar_fast()) {
+        log(&format!("overlay: {why}"));
+        match disabled_policy(replace) {
+            DisabledPolicy::KeepDesktopOnly => {
+                let _ = restore_native_taskbars_if_topbar_backup();
+                log("overlay: keeping Explorer and desktop without bar supervision");
+                supervise_bar = false;
             }
-        }
-        TopbarStart::SpawnFailed => {
-            log("overlay: topbar spawn failed");
-            match disabled_policy(replace) {
-                DisabledPolicy::KeepDesktopOnly => {
-                    let _ = restore_native_taskbars_if_topbar_backup();
-                    log("overlay: keeping Explorer and desktop without bar supervision");
-                    supervise_bar = false;
-                }
-                DisabledPolicy::FallbackToExplorer => {
-                    show_native_taskbars();
-                    let ok = ensure_explorer_shell();
-                    log(&format!("overlay: topbar spawn failed, {}", recovery_label(ok)));
-                    return;
-                }
+            DisabledPolicy::FallbackToExplorer => {
+                show_native_taskbars();
+                let ok = recover_explorer_shell();
+                log(&format!("overlay: {why}, {}", recovery_label(ok)));
+                return;
             }
         }
     }
@@ -300,42 +282,21 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool,
                 crate::watch::plan::BarAction::Respawn => {
                     missing = None;
                     log("topbar respawn requested"); // a failed start counts as one of the tries
-                    match start_topbar_fast() {
-                        TopbarStart::StartedOrRunning => {}
-                        TopbarStart::Skipped(reason) => {
-                            match disabled_policy(replace) {
-                                DisabledPolicy::KeepDesktopOnly => {
-                                    let _ = restore_native_taskbars_if_topbar_backup();
-                                    log(&format!("overlay: topbar disabled/paused ({reason:?}), stopping bar supervision"));
-                                    supervise_bar = false;
-                                }
-                                DisabledPolicy::FallbackToExplorer => {
-                                    restore_and_exit(
-                                        replace,
-                                        show_native_taskbars,
-                                        ensure_explorer_shell,
-                                        |ok| log(&format!("overlay: topbar skipped ({reason:?}), {}", recovery_label(ok))),
-                                        std::process::exit,
-                                    );
-                                }
+                    if let Some(why) = topbar_unavailable_reason(start_topbar_fast()) {
+                        match disabled_policy(replace) {
+                            DisabledPolicy::KeepDesktopOnly => {
+                                let _ = restore_native_taskbars_if_topbar_backup();
+                                log(&format!("overlay: {why}, stopping bar supervision"));
+                                supervise_bar = false;
                             }
-                        }
-                        TopbarStart::SpawnFailed => {
-                            match disabled_policy(replace) {
-                                DisabledPolicy::KeepDesktopOnly => {
-                                    let _ = restore_native_taskbars_if_topbar_backup();
-                                    log("overlay: topbar spawn failed, stopping bar supervision");
-                                    supervise_bar = false;
-                                }
-                                DisabledPolicy::FallbackToExplorer => {
-                                    restore_and_exit(
-                                        replace,
-                                        show_native_taskbars,
-                                        ensure_explorer_shell,
-                                        |ok| log(&format!("overlay: topbar spawn failed, {}", recovery_label(ok))),
-                                        std::process::exit,
-                                    );
-                                }
+                            DisabledPolicy::FallbackToExplorer => {
+                                restore_and_exit(
+                                    replace,
+                                    show_native_taskbars,
+                                    recover_explorer_shell,
+                                    |ok| log(&format!("overlay: {why}, {}", recovery_label(ok))),
+                                    std::process::exit,
+                                );
                             }
                         }
                     }
@@ -345,13 +306,21 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool,
                     restore_and_exit(
                         replace,
                         || { let _ = quiet(find_exe("topbar.exe")).arg("--restore").creation_flags(NO_WINDOW).status(); },
-                        ensure_explorer_shell,
+                        recover_explorer_shell,
                         |ok| log(&format!("overlay: topbar keeps dying, {}", recovery_label(ok))),
                         std::process::exit,
                     );
                 }
             }
         }
+    }
+}
+
+fn topbar_unavailable_reason(start: TopbarStart) -> Option<String> {
+    match start {
+        TopbarStart::StartedOrRunning => None,
+        TopbarStart::Skipped(reason) => Some(format!("topbar skipped ({reason:?})")),
+        TopbarStart::SpawnFailed => Some("topbar spawn failed".to_string()),
     }
 }
 

@@ -63,44 +63,44 @@ fn xml_distinguishes_task_level_enabled_from_trigger_level_and_comments() {
   <Triggers><LogonTrigger><Enabled>false</Enabled></LogonTrigger></Triggers>
   <Settings><Priority>4</Priority></Settings>
 </Task>"#;
-    assert_eq!(parse_task_level_enabled(trigger_disabled), Ok(true));
+    assert_eq!(parse_task_level_enabled(trigger_disabled), Some(true));
 
     // Settings omitted completely -> default true.
     let no_settings = r#"<Task version="1.2"><Triggers><LogonTrigger><Enabled>false</Enabled></LogonTrigger></Triggers></Task>"#;
-    assert_eq!(parse_task_level_enabled(no_settings), Ok(true));
+    assert_eq!(parse_task_level_enabled(no_settings), Some(true));
 
     // Commented-out disabled tag must not disable the task.
     let commented = r#"<Task><Settings><!-- <Enabled>false</Enabled> --><Priority>4</Priority></Settings></Task>"#;
-    assert_eq!(parse_task_level_enabled(commented), Ok(true));
+    assert_eq!(parse_task_level_enabled(commented), Some(true));
 
     // Explicit false (mixed case / whitespace / numeric 0) disables the task.
-    assert_eq!(parse_task_level_enabled(r#"<Task><Settings><Enabled> false </Enabled></Settings></Task>"#), Ok(false));
-    assert_eq!(parse_task_level_enabled(r#"<Task><Settings><Enabled>FALSE</Enabled></Settings></Task>"#), Ok(false));
-    assert_eq!(parse_task_level_enabled(r#"<Task><Settings><Enabled>0</Enabled></Settings></Task>"#), Ok(false));
+    assert_eq!(parse_task_level_enabled(r#"<Task><Settings><Enabled> false </Enabled></Settings></Task>"#), Some(false));
+    assert_eq!(parse_task_level_enabled(r#"<Task><Settings><Enabled>FALSE</Enabled></Settings></Task>"#), Some(false));
+    assert_eq!(parse_task_level_enabled(r#"<Task><Settings><Enabled>0</Enabled></Settings></Task>"#), Some(false));
 
     // Explicit true / 1 enables the task.
-    assert_eq!(parse_task_level_enabled(r#"<Task><Settings><Enabled>True</Enabled></Settings></Task>"#), Ok(true));
-    assert_eq!(parse_task_level_enabled(r#"<Task><Settings><Enabled>1</Enabled></Settings></Task>"#), Ok(true));
+    assert_eq!(parse_task_level_enabled(r#"<Task><Settings><Enabled>True</Enabled></Settings></Task>"#), Some(true));
+    assert_eq!(parse_task_level_enabled(r#"<Task><Settings><Enabled>1</Enabled></Settings></Task>"#), Some(true));
 
     // Namespaced tags work identically.
     let ns = r#"<t:Task xmlns:t="http://example"><t:Settings><t:Enabled>false</t:Enabled></t:Settings></t:Task>"#;
-    assert_eq!(parse_task_level_enabled(ns), Ok(false));
+    assert_eq!(parse_task_level_enabled(ns), Some(false));
 
     // Attributes with '>' do not confuse tag boundaries.
     let attr_gt = r#"<Task note="a>b"><Settings><Enabled>false</Enabled></Settings></Task>"#;
-    assert_eq!(parse_task_level_enabled(attr_gt), Ok(false));
+    assert_eq!(parse_task_level_enabled(attr_gt), Some(false));
 
     // BOM prefix handled.
-    assert_eq!(parse_task_level_enabled("\u{feff}<Task><Settings><Enabled>false</Enabled></Settings></Task>"), Ok(false));
+    assert_eq!(parse_task_level_enabled("\u{feff}<Task><Settings><Enabled>false</Enabled></Settings></Task>"), Some(false));
 }
 
 #[test]
 fn xml_rejects_malformed_or_invalid_enabled_values() {
-    assert_eq!(parse_task_level_enabled(""), Err(()));
-    assert_eq!(parse_task_level_enabled("<NotATask/>"), Err(()));
-    assert_eq!(parse_task_level_enabled("<Task><Settings><Enabled>false"), Err(()));
-    assert_eq!(parse_task_level_enabled("<Task><Settings><Enabled>maybe</Enabled></Settings></Task>"), Err(()));
-    assert_eq!(parse_task_level_enabled("<Task><Settings><!-- unclosed"), Err(()));
+    assert_eq!(parse_task_level_enabled(""), None);
+    assert_eq!(parse_task_level_enabled("<NotATask/>"), None);
+    assert_eq!(parse_task_level_enabled("<Task><Settings><Enabled>false"), None);
+    assert_eq!(parse_task_level_enabled("<Task><Settings><Enabled>maybe</Enabled></Settings></Task>"), None);
+    assert_eq!(parse_task_level_enabled("<Task><Settings><!-- unclosed"), None);
 }
 
 #[test]

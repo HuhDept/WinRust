@@ -83,12 +83,12 @@ pub fn classify_task_hresult(code: u32) -> TopbarTaskState {
 }
 
 pub fn classify_task_state(com_enabled: Option<bool>, xml: Option<&str>) -> TopbarTaskState {
-    let xml_enabled = xml.map(parse_task_level_enabled);
-    if com_enabled == Some(false) || matches!(xml_enabled, Some(Ok(false))) {
+    let xml_enabled = xml.and_then(parse_task_level_enabled);
+    if com_enabled == Some(false) || xml_enabled == Some(false) {
         return TopbarTaskState::Disabled;
     }
     match (com_enabled, xml_enabled) {
-        (Some(true), Some(Ok(true))) => TopbarTaskState::Enabled,
+        (Some(true), Some(true)) => TopbarTaskState::Enabled,
         _ => TopbarTaskState::Inaccessible,
     }
 }
@@ -199,25 +199,25 @@ fn child_tags(xml: &str) -> Result<Vec<(&str, &str)>, ()> {
 
 /// Evaluates only task-level `<Task><Settings><Enabled>` (never trigger-level `<Enabled>`).
 /// Omitted `<Settings>` or `<Enabled>` defaults to `true`, matching Windows Task Scheduler semantics.
-pub fn parse_task_level_enabled(xml: &str) -> Result<bool, ()> {
+pub fn parse_task_level_enabled(xml: &str) -> Option<bool> {
     let stripped = xml.strip_prefix('\u{feff}').unwrap_or(xml);
-    let root = child_tags(stripped)?;
-    let (_, task_body) = root.iter().find(|(n, _)| *n == "Task").ok_or(())?;
-    let task_children = child_tags(task_body)?;
+    let root = child_tags(stripped).ok()?;
+    let (_, task_body) = root.iter().find(|(n, _)| *n == "Task")?;
+    let task_children = child_tags(task_body).ok()?;
     let Some((_, settings_body)) = task_children.iter().find(|(n, _)| *n == "Settings") else {
-        return Ok(true);
+        return Some(true);
     };
-    let settings = child_tags(settings_body)?;
+    let settings = child_tags(settings_body).ok()?;
     let Some((_, raw_val)) = settings.iter().find(|(n, _)| *n == "Enabled") else {
-        return Ok(true);
+        return Some(true);
     };
     let v = raw_val.trim();
     if v.eq_ignore_ascii_case("true") || v == "1" {
-        Ok(true)
+        Some(true)
     } else if v.eq_ignore_ascii_case("false") || v == "0" {
-        Ok(false)
+        Some(false)
     } else {
-        Err(())
+        None
     }
 }
 
