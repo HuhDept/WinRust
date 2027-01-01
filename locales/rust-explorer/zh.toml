@@ -405,6 +405,7 @@
 "rust_explorer.windows_share_is_not_available_for_this" = "当前所选项目不支持系统分享"
 "rust_explorer.could_not_open_the_folder_without_elevat" = "无法在不提升权限的情况下打开文件夹。请尝试从普通桌面会话打开。"
 "rust_explorer.start_folder" = "启动文件夹"
+"rust_explorer.restore_previous_tabs_on_startup" = "启动时恢复上次打开的标签页"
 "rust_explorer.c_default" = "C:\\（默认）"
 "rust_explorer.use_current_folder" = "使用当前文件夹"
 "rust_explorer.choose_folder" = "选择文件夹…"

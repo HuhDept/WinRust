@@ -506,6 +506,7 @@
 "rust_explorer.could_not_update_the_folder_size_cache_t" = "تعذر تحديث ذاكرة حجم المجلدات. حاول مرة أخرى."
 "rust_explorer.always_show_icons_never_thumbnails" = "إظهار الأيقونات دائماً وعدم إظهار المصغرات"
 "rust_explorer.start_folder" = "مجلد البداية"
+"rust_explorer.restore_previous_tabs_on_startup" = "استعادة علامات التبويب السابقة عند بدء التشغيل"
 "rust_explorer.c_default" = "C:\\ (افتراضي)"
 "rust_explorer.use_current_folder" = "استخدام المجلد الحالي"
 "rust_explorer.choose_folder" = "اختيار مجلد…"

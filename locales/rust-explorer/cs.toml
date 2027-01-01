@@ -94,6 +94,7 @@
 "rust_explorer.move_here" = "Přesunout sem"
 "rust_explorer.could_not_open_the_folder_without_elevat" = "Složku se nepodařilo otevřít bez zvýšení oprávnění. Zkuste ji otevřít z běžné relace plochy."
 "rust_explorer.start_folder" = "Výchozí složka"
+"rust_explorer.restore_previous_tabs_on_startup" = "Obnovit předchozí karty při spuštění"
 "rust_explorer.c_default" = "C:\\ (výchozí)"
 "rust_explorer.use_current_folder" = "Použít aktuální složku"
 "rust_explorer.choose_folder" = "Vybrat složku…"
