@@ -15,7 +15,7 @@ pub fn display(s: &str) -> Cow<'_, str> {
 /// A file name or a path is not a sentence: embedding would move its extension to the other end.
 fn is_file(s: &str) -> bool {
     s.contains('\\') || s.rsplit_once('.').is_some_and(|(stem, ext)| {
-        !stem.is_empty() && (1..=5).contains(&ext.len()) && ext.chars().all(|c| c.is_ascii_alphanumeric())
+        !stem.is_empty() && !stem.ends_with(char::is_whitespace) && (1..=5).contains(&ext.len()) && ext.chars().all(|c| c.is_ascii_alphanumeric())
             && ext.chars().any(|c| c.is_ascii_alphabetic())
     })
 }
@@ -65,6 +65,12 @@ mod tests {
         for s in ["الإصدار:", "عنوان IP:"] {
             assert_eq!(embed(s), format!("\u{202B}{s}\u{202C}"));
         }
+    }
+
+    #[test]
+    fn a_sentence_that_ends_with_an_extension_is_not_a_file_name() {
+        let s = "أدخل امتدادًا صالحًا، على سبيل المثال .md";
+        assert_eq!(embed(s), format!("\u{202B}{s}\u{202C}"));
     }
 
     #[test]
