@@ -303,7 +303,7 @@ pub(super) fn claim_desktop_instance() -> Option<DesktopGuard> {
     let marked = winrust_common::launch::args().skip(1).any(|a| a == SESSION_USER_ARG);
     if hand_over_to_session_user(winrust_common::proc::elevated(), marked, winrust_common::launch::has_session_user_token)
         && let Ok(exe) = std::env::current_exe()
-        && winrust_common::launch::executable_args(&exe, &["--desktop", SESSION_USER_ARG])
+        && winrust_common::launch::session_user_args(&exe, &["--desktop", SESSION_USER_ARG])
     {
         return None;
     }
