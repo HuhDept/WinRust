@@ -2,45 +2,47 @@
 use super::*;
 
 pub(crate) fn rx_install() -> Result<(), String> {
+    let replace_shell = rx_will_replace_shell(bar_dir().join("topbar.exe").is_file());
     // Honor a GPO-pinned shell: do not replace Explorer when an administrator has set a custom user interface.
-    if winrust_common::policy::shell_is_gpo_managed(&winrust_common::policy::read_shell_policy()) {
+    if replace_shell && winrust_common::policy::shell_is_gpo_managed(&winrust_common::policy::read_shell_policy()) {
         WARN.lock().unwrap().push(tr!("installer.the_shell_is_set_by_policy_gpo_replacing").into());
         return Ok(());
-    }
-    if !bar_dir().join("topbar.exe").is_file() {
-        return Err(tr!("installer.install_topbar_first_without_it_there_wi").into());
     }
     // An older installation may already have applied the tweaks without saving the originals.
     let has_snapshot = AUTO_RESTART_SHELL.load(trim_read)?.is_some();
     let setup_pending = trim_read(RX_SETUP_PENDING)? == Some(1);
-    let first_setup = setup_pending || (!rx_dir().join("rust-explorer.exe").is_file() && !has_snapshot);
+    let first_shell_setup = replace_shell && (setup_pending || (!rx_dir().join("rs-shell.exe").is_file() && !has_snapshot));
     let session_sid = init()?.sid.as_str();
     let saved_sid = winrust_common::reg::get_text(RX_STATE, RX_USER_SID);
     let sid = folder_backup::resolve_target_sid(saved_sid.as_deref(), &export_sids(), Some(session_sid))
         .ok_or_else(mismatched_exports_msg)?;
     let sid = sid.as_str();
     ensure_user_hive_loaded(sid)?;
+    let need: &[&str] = if replace_shell { &["rust-explorer.exe", "rs-shell.exe"] } else { &["rust-explorer.exe"] };
     let mut stopped = false;
-    let r = with_payload(&["rust-explorer.exe", "rs-shell.exe"], |d| {
+    let r = with_payload(need, |d| {
         // an antivirus may delete a freshly unpacked exe: find out before the running copies are stopped
-        for n in ["rust-explorer.exe", "rs-shell.exe"] {
+        for &n in need {
             staged(&d.join(n))?;
         }
-        for n in ["rs-shell.exe", "rust-explorer.exe"] {
-            let _ = run("taskkill", &["/f", "/im", n]); // an update: a running exe cannot be overwritten
+        if replace_shell {
+            let _ = run("taskkill", &["/f", "/im", "rs-shell.exe"]);
         }
+        let _ = run("taskkill", &["/f", "/im", "rust-explorer.exe"]); // an update: a running exe cannot be overwritten
         stopped = true;
         fs::create_dir_all(rx_dir()).map_err(|e| e.to_string())?;
-        if first_setup && !setup_pending {
-            reg_create_key(RX_STATE)?;
+        reg_create_key(RX_STATE)?;
+        if first_shell_setup && !setup_pending {
             trim_write(RX_SETUP_PENDING, 1)?;
         }
         let (fm, sh) = (rx_dir().join("rust-explorer.exe"), rx_dir().join("rs-shell.exe"));
         put(&d.join("rust-explorer.exe"), &fm)?;
-        put(&d.join("rs-shell.exe"), &sh)?;
+        if replace_shell {
+            put(&d.join("rs-shell.exe"), &sh)?;
+        }
         backup_folder_bindings(sid)?;
         // Save the baseline after staging the files, immediately before the first shell change.
-        if first_setup && !has_snapshot {
+        if replace_shell && first_shell_setup && !has_snapshot {
             AUTO_RESTART_SHELL.capture(trim_read, trim_write)?;
         }
         if !winrust_common::reg::set_text(RX_STATE, RX_USER_SID, sid) {
@@ -52,23 +54,27 @@ pub(crate) fn rx_install() -> Result<(), String> {
             reg_add_str(&c, "", &format!("\"{}\" \"%1\"", fm.display()))?;
             reg_add_str(&c, "DelegateExecute", "")?;
         }
-        let task_ok = register_shell_launch(sid, &sh, first_setup)?;
-        if first_setup || has_snapshot {
-            trim_write(AUTO_RESTART_SHELL.target, 0)?;
-        } else {
-            WARN.lock().unwrap().push(MISSING_AUTO_RESTART_BACKUP.get().into());
+        // the bar's Start panel and the search list Start Menu shortcuts only: without one rust-explorer has no entry (and no icon) there
+        soft(tr!("installer.start_menu_shortcut_rust_explorer_was_no"), shortcut(&start_lnk("Rust Explorer"), &fm, ""));
+        if replace_shell {
+            let task_ok = register_shell_launch(sid, &sh, first_shell_setup)?;
+            if first_shell_setup || has_snapshot {
+                trim_write(AUTO_RESTART_SHELL.target, 0)?;
+            } else {
+                WARN.lock().unwrap().push(MISSING_AUTO_RESTART_BACKUP.get().into());
+            }
+            give_back_services();
+            if first_shell_setup {
+                apply_service_trim();
+                remove_dword(RX_SETUP_PENDING)?;
+            }
+            launch_installed_overlay(&sh, task_ok);
         }
-        give_back_services();
-        if first_setup {
-            apply_service_trim();
-            remove_dword(RX_SETUP_PENDING)?;
-        }
-        launch_installed_overlay(&fm, &sh, task_ok);
         Ok(())
     });
     // An update that failed after the overlay was stopped (the antivirus took the new rs-shell.exe, a registry write was
     // denied): start the installed one again instead of leaving the session without its desktop until the next sign-in.
-    if r.is_err() && stopped && !first_setup && rx_dir().join("rs-shell.exe").is_file()
+    if r.is_err() && stopped && replace_shell && !first_shell_setup && rx_dir().join("rs-shell.exe").is_file()
         && crate::task::run("rs-overlay").is_err()
         && !winrust_common::launch::session_user_args(&rx_dir().join("rs-shell.exe"), &["--overlay"])
     {
@@ -142,9 +148,7 @@ fn register_shell_launch(sid: &str, sh: &Path, first_setup: bool) -> Result<bool
     Ok(task_ok)
 }
 
-fn launch_installed_overlay(fm: &Path, sh: &Path, task_ok: bool) {
-    // the bar's Start panel and the search list Start Menu shortcuts only: without one rust-explorer has no entry (and no icon) there
-    soft(tr!("installer.start_menu_shortcut_rust_explorer_was_no"), shortcut(&start_lnk("Rust Explorer"), fm, ""));
+fn launch_installed_overlay(sh: &Path, task_ok: bool) {
     // Start rs-shell --overlay for the current live session using the session user's normal token (next logon uses Winlogon\Shell);
     // `explorer.exe <shortcut>` is only the last-resort fallback.
     let lnk = rx_lnk();
@@ -159,20 +163,25 @@ fn launch_installed_overlay(fm: &Path, sh: &Path, task_ok: bool) {
 
 pub(crate) fn rx_uninstall() -> Result<(), String> {
     let has_snapshot = AUTO_RESTART_SHELL.load(trim_read)?.is_some();
-    if !has_snapshot && trim_read(RX_SETUP_PENDING)? == Some(1) {
-        // The installer writes the shell associations only after it captures the baseline.
+    if !has_snapshot && trim_read(RX_SETUP_PENDING)? == Some(1) && winrust_common::reg::get_text(RX_STATE, RX_USER_SID).is_none() {
+        // The installer writes folder associations only after RX_USER_SID is saved.
         super::super::owned::remove(&rx_dir(), &tool_files("rust-explorer")?)?;
         return remove_dword(RX_SETUP_PENDING);
     }
-    let has_journal = program_data().join("plugin-launcher").join(format!("journal-{RUST_EXPLORER}.txt")).is_file();
+    let shell_replaced = rx_shell_replaced();
+    let has_journal = rx_journal_file().is_file();
     if should_skip_uninstall(has_snapshot, rx_dir().join("rust-explorer.exe").is_file(), has_journal) && !rx_leftovers() {
         return Ok(());
     }
-    let service_restore = restore_service_trim();
+    let service_restore = if shell_replaced { restore_service_trim() } else { Ok(()) };
     // Windows may restart its shell again; our hooks off; then the shell back, unelevated, only if none is running.
     // Defer errors until after stopping rs-shell and calling ensure_explorer_shell() so a failure never leaves the user without Explorer.
-    let auto_restart_restore = AUTO_RESTART_SHELL.restore(trim_read, trim_write, remove_dword);
-    if matches!(auto_restart_restore, Ok(false)) && rx_dir().join("rust-explorer.exe").is_file() {
+    let auto_restart_restore = if shell_replaced {
+        AUTO_RESTART_SHELL.restore(trim_read, trim_write, remove_dword)
+    } else {
+        Ok(true)
+    };
+    if shell_replaced && matches!(auto_restart_restore, Ok(false)) && rx_dir().join("rs-shell.exe").is_file() {
         WARN.lock().unwrap().push(MISSING_AUTO_RESTART_BACKUP.get().into());
     }
     let saved_sid = winrust_common::reg::get_text(RX_STATE, RX_USER_SID);
@@ -183,29 +192,37 @@ pub(crate) fn rx_uninstall() -> Result<(), String> {
     });
     let session_sid = init().ok().map(|s| s.sid.as_str());
     let target_sid = folder_backup::resolve_target_sid(saved_sid.as_deref(), &exports, session_sid);
-    if let Some(ref sid) = target_sid {
-        let _ = ensure_user_hive_loaded(sid);
-        clear_user_switches(sid);
-    }
     // Stop the logon task first, then restore HKCU\...\Winlogon\Shell before launching Explorer so Explorer comes back as the shell, not a folder window.
-    let _ = crate::task::stop("rs-overlay");
-    let _ = crate::task::delete("rs-overlay");
-    let j = rx_journal();
-    let journal_restore = match &j {
-        Ok(j) => j.give_back(),
-        Err(e) => Err(e.clone()),
-    };
-    let clear_restore = clear_all_our_winlogon_shells();
-    let shell_restore = match (journal_restore, clear_restore) {
-        (Ok(()), Ok(())) => Ok(()),
-        (Err(e), Ok(())) | (Ok(()), Err(e)) => Err(e),
-        (Err(e1), Err(e2)) => Err(format!("{e1}; {e2}")),
+    let (shell_restore, j) = if shell_replaced {
+        if let Some(ref sid) = target_sid {
+            let _ = ensure_user_hive_loaded(sid);
+            clear_user_switches(sid);
+        }
+        let _ = crate::task::stop("rs-overlay");
+        let _ = crate::task::delete("rs-overlay");
+        let j = rx_journal();
+        let journal_restore = match &j {
+            Ok(j) => j.give_back(),
+            Err(e) => Err(e.clone()),
+        };
+        let clear_restore = clear_all_our_winlogon_shells();
+        let shell_restore = match (journal_restore, clear_restore) {
+            (Ok(()), Ok(())) => Ok(()),
+            (Err(e), Ok(())) | (Ok(()), Err(e)) => Err(e),
+            (Err(e1), Err(e2)) => Err(format!("{e1}; {e2}")),
+        };
+        (shell_restore, j.ok())
+    } else {
+        (Ok(()), None)
     };
     let folder_restore = restore_folders(backup_probe, exports, target_sid.as_deref());
-    for n in ["rs-shell.exe", "rust-explorer.exe"] {
-        let _ = run("taskkill", &["/f", "/im", n]);
+    if shell_replaced {
+        let _ = run("taskkill", &["/f", "/im", "rs-shell.exe"]);
     }
-    winrust_common::settings::ensure_explorer_shell();
+    let _ = run("taskkill", &["/f", "/im", "rust-explorer.exe"]);
+    if shell_replaced {
+        winrust_common::settings::ensure_explorer_shell();
+    }
     // Hand back the shell even on failure. Keep the executables, snapshots and journal for retry if any restore step failed.
     let mut restore_errs = Vec::new();
     for r in [auto_restart_restore.map(|_| ()), shell_restore, folder_restore, service_restore] {
@@ -216,10 +233,12 @@ pub(crate) fn rx_uninstall() -> Result<(), String> {
     if !restore_errs.is_empty() {
         return Err(restore_errs.join("; "));
     }
-    if let Some(sid) = session_sid.filter(|s| target_sid.as_deref() != Some(*s)) {
-        clear_user_switches(sid);
+    if shell_replaced {
+        if let Some(sid) = session_sid.filter(|s| target_sid.as_deref() != Some(*s)) {
+            clear_user_switches(sid);
+        }
+        let _ = fs::remove_file(rx_lnk());
     }
-    let _ = fs::remove_file(rx_lnk());
     let _ = fs::remove_file(start_lnk("Rust Explorer"));
     // The directory can predate setup. Keep the snapshot for retry if an owned file is busy.
     super::super::owned::remove(&rx_dir(), &tool_files("rust-explorer")?)?;
@@ -227,7 +246,7 @@ pub(crate) fn rx_uninstall() -> Result<(), String> {
     if has_snapshot || saved_sid.is_some() {
         remove_snapshot?;
     }
-    if let Ok(j) = j {
+    if let Some(j) = j {
         j.finish_if(!rx_dir().join("rs-shell.exe").is_file());
     }
     Ok(())

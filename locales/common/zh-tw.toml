@@ -284,3 +284,5 @@
 "common_lib.ctx_calc_size" = "計算資料夾大小"
 "common_lib.ctx_checksum" = "SHA-256 總和檢查碼"
 "common_lib.ctx_properties" = "內容"
+"common_lib.mod_store" = "????"
+"common_lib.screenshot" = "螢幕擷取"

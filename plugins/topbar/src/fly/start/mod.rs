@@ -96,14 +96,10 @@ pub(crate) static APP_NAMES: Mutex<Option<(std::collections::HashMap<String, Str
 /// Shortcuts already opened for APP_NAMES: (target exe, has arguments), by .lnk path.
 pub(super) static LNK_SEEN: Mutex<Option<std::collections::HashMap<Vec<u16>, (String, bool)>>> = Mutex::new(None);
 
-/// Start's banner: the mod store lives in the search card (rs-launcher), opened on its "mods" page (hotkey id 3).
+/// Start's banner opens the standalone WinRust Mod Store app.
 pub(super) unsafe fn open_store() -> bool {
-    let h = crate::run::launcher_hwnd();
-    if h.is_null() {
-        return false;
-    }
-    show_launcher(h, LAUNCHER_STORE);
-    true
+    let exe = PathBuf::from(winrust_common::launch::program_files_dir()).join(r"mod-store\mod-store.exe");
+    exe.is_file() && winrust_common::launch::executable_args(&exe, &[])
 }
 
 // The touch keyboard's own switch: the COM object Windows' tray button uses (an undocumented but long-stable class). Starting

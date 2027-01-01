@@ -1,7 +1,7 @@
 use super::*;
 use super::paint::paint;
 
-pub unsafe fn open(main: HWND) {
+pub unsafe fn open() {
     let old = ss(|s| s.hwnd) as HWND;
     if !old.is_null() && IsWindow(old) != 0 {
         ShowWindow(old, SW_RESTORE);
@@ -37,7 +37,7 @@ pub unsafe fn open(main: HWND) {
     if hw.is_null() {
         return;
     }
-    ss(|s| *s = Store { hwnd: hw as isize, main: main as isize, scale, ..Default::default() });
+    ss(|s| *s = Store { hwnd: hw as isize, scale, ..Default::default() });
     restyle(hw);
     ShowWindow(hw, SW_SHOW);
     winrust_common::fg::force(hw);
@@ -156,6 +156,11 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
             }
             0
         }
+        crate::actions::WM_MODGOT => {
+            let got = *Box::from_raw(lp as *mut crate::actions::ModGot);
+            crate::actions::mod_got(h, got);
+            0
+        }
         WM_ERASEBKGND => 1,
         WM_PAINT => {
             paint(h);
@@ -165,7 +170,8 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
             for f in ss(|s| std::mem::take(&mut s.fonts)) {
                 DeleteObject(f as _);
             }
-            ss(|s| { s.hwnd = 0; s.pending = None; }); // the launcher keeps running: no PostQuitMessage here
+            ss(|s| { s.hwnd = 0; s.pending = None; });
+            PostQuitMessage(0);
             0
         }
         _ => DefWindowProcW(h, m, wp, lp),
@@ -173,7 +179,6 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
 }
 
 unsafe fn click(h: HWND, hit: Option<Hit>) {
-    let main = ss(|s| s.main) as HWND;
     match hit {
         Some(Hit::Close) => _ = DestroyWindow(h),
         Some(Hit::Min) => _ = ShowWindow(h, SW_MINIMIZE),
@@ -185,13 +190,21 @@ unsafe fn click(h: HWND, hit: Option<Hit>) {
             if ss(|s| s.busy.is_some()) {
                 return;
             }
-            let v = if ok { "v" } else { "u" };
             if mods::installed(&e.file) {
-                quick_act(main, &format!("moddel:{v}:{}", e.file));
+                crate::actions::remove_choice(h, &e.file);
             } else {
                 ss(|s| s.busy = Some(e.file.clone()));
-                quick_act(main, &format!("modadd:{v}:{}", e.file)); // download on a thread → mod_got → refresh()
+                crate::actions::start_download(h, &e.file, ok); // download on a thread → WM_MODGOT → mod_got → refresh()
             }
+        }
+        Some(Hit::Update(k)) => {
+            let Some(Row::Mod(i)) = shown().get(k).copied() else { return };
+            let Some((e, ok)) = ss(|s| s.list.as_ref().and_then(|l| l.as_ref()).and_then(|l| l.get(i).cloned())) else { return };
+            if ss(|s| s.busy.is_some()) || !crate::actions::update_available(&e.file) {
+                return;
+            }
+            ss(|s| s.busy = Some(e.file.clone()));
+            crate::actions::start_download(h, &e.file, ok);
         }
         Some(Hit::Logs(k)) => {
             if let Some(c) = shown().get(k).copied().and_then(tools_of) {
@@ -204,7 +217,7 @@ unsafe fn click(h: HWND, hit: Option<Hit>) {
             }
         }
         Some(Hit::NewMod) => new_mod(),
-        Some(Hit::Folder) => quick_act(main, "mods"),
+        Some(Hit::Folder) => crate::actions::open_mods_folder(),
         Some(Hit::Howto) => _ = ShellExecuteW(null_mut(), wide("open").as_ptr(), wide(mods::HOWTO).as_ptr(), null(), null(), SW_SHOWNORMAL),
         Some(Hit::Issue) => {
             let version = winrust_common::install::installed_version().unwrap_or_else(|| "unknown".to_string());

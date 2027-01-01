@@ -121,13 +121,6 @@ fn answers_direct<F: FnOnce() -> Vec<(u32, String)>>(q: &str, mods: &[Mod], proc
     v
 }
 
-/// A store action: (install?, checked by a moderator?, file) from "modadd:v:file" / "moddel:u:file" (the store window).
-pub fn store_act(act: &str) -> Option<(bool, bool, &str)> {
-    let (add, rest) = act.strip_prefix("modadd:").map(|r| (true, r)).or_else(|| act.strip_prefix("moddel:").map(|r| (false, r)))?;
-    let (v, file) = rest.split_once(':')?;
-    Some((add, v == "v", file))
-}
-
 /// "mods" in the search card: the store opens in its own window; the folder and the how-to are one Enter away too.
 fn store_rows(v: &mut Vec<String>) {
     v.push(row(tr!("rust_search.open_the_mod_store"), tr!("rust_search.features_from_the_community_checked"), "\u{E719}", "store"));
@@ -371,8 +364,6 @@ mod tests {
         assert!(!acts("modem").contains(&"store".to_string()), "only the whole word opens the store");
         assert!(!acts("store hours").contains(&"store".to_string()), "a longer query looks for a file");
         assert_ne!(acts("report 2024"), acts("report"));
-        assert_eq!(store_act("moddel:v:a.rhai"), Some((false, true, "a.rhai")));
-        assert_eq!(store_act("run:x"), None);
     }
 
     #[test]

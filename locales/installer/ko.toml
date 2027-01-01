@@ -379,3 +379,6 @@
 "installer.demo_mode_update_available_v0_8_8_click" = "데모 모드 - 업데이트 가능: v0.8.8 (진행률 및 다시 시작을 미리 보려면 지금 업데이트 클릭)"
 "installer.demo_updating_to" = "데모: {version}(으)로 업데이트 중…"
 "installer.demo_complete_nothing_changed_on_disk" = "데모 완료 ({version}) - 디스크에 변경된 내용 없음"
+"installer.browse_install_and_update_winrust_mods" = "?? ??? WinRust ??? ???? ???? ???????."
+"installer.only_a_program_files_binary_and_start_menu_shortcut" = "Program Files? ?? ?? ??? ?? ??? 'WinRust Mod Store' ?? ??? ?????."
+"installer.folder_only_warning" = "폴더와 드라이브가 탐색기 대신 rust-explorer에서 열립니다(레지스트리 사용). Windows 작업 표시줄과 바탕 화면은 그대로 유지됩니다. 플러그인을 제거하면 연결이 복원됩니다."
