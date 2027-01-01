@@ -284,6 +284,7 @@
 "rust_explorer.edit_2" = "編輯"
 "rust_explorer.run_with_powershell" = "用 PowerShell 執行"
 "rust_explorer.open_with" = "開啟檔案…"
+"rust_explorer.eject" = "退出"
 "rust_explorer.cut" = "剪下"
 "rust_explorer.rename" = "重新命名"
 "rust_explorer.delete" = "刪除(D)"

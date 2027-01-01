@@ -263,6 +263,7 @@
 "common_lib.ctx_run_ps" = "PowerShell で実行"
 "common_lib.ctx_open_tab" = "新しいタブで開く"
 "common_lib.ctx_open_with" = "プログラムから開く..."
+"common_lib.ctx_eject" = "取り出し"
 "common_lib.ctx_wallpaper" = "デスクトップの背景に設定"
 "common_lib.ctx_open_location" = "ファイルの場所を開く"
 "common_lib.ctx_cut" = "切り取り"

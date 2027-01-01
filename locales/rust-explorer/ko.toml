@@ -442,6 +442,7 @@
 "rust_explorer.copy_3" = "복사"
 "rust_explorer.extract_here" = "여기에 압축 풀기"
 "rust_explorer.open_with" = "연결 프로그램…"
+"rust_explorer.eject" = "꺼내기"
 "rust_explorer.cut" = "잘라내기"
 "rust_explorer.delete" = "삭제"
 "rust_explorer.unpin_from_start" = "시작에서 고정 해제"

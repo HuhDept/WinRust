@@ -263,6 +263,7 @@
 "common_lib.ctx_run_ps" = "PowerShell ile çalıştır"
 "common_lib.ctx_open_tab" = "Yeni sekmede aç"
 "common_lib.ctx_open_with" = "Birlikte aç..."
+"common_lib.ctx_eject" = "Çıkar"
 "common_lib.ctx_wallpaper" = "Masaüstü arka planı olarak ayarla"
 "common_lib.ctx_open_location" = "Dosya konumunu aç"
 "common_lib.ctx_cut" = "Kes"

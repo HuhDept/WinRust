@@ -19,7 +19,7 @@ pub enum Section {
 /// Every built-in action in rust-explorer's quick right-click menu.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Item {
-    Open, RunAs, Edit, RunPs, OpenTab, OpenWith, Wallpaper, Print, RotateLeft, RotateRight, Location,
+    Open, RunAs, Edit, RunPs, OpenTab, OpenWith, Eject, Wallpaper, Print, RotateLeft, RotateRight, Location,
     Cut, Copy, Paste, CopyPath, SendTo, Share, Goto, Shortcut, SendToDesktop, Rename, Delete,
     Extract, Zip, Terminal, Code, Pin, StartPin, Label,
     CalcSize, Checksum, Properties,
@@ -27,7 +27,7 @@ pub enum Item {
 
 /// Every built-in item in default display order.
 pub const CATALOG: &[Item] = &[
-    Item::Open, Item::RunAs, Item::Edit, Item::RunPs, Item::OpenTab, Item::OpenWith,
+    Item::Open, Item::RunAs, Item::Edit, Item::RunPs, Item::OpenTab, Item::OpenWith, Item::Eject,
     Item::Wallpaper, Item::Print, Item::RotateLeft, Item::RotateRight, Item::Location,
     Item::Cut, Item::Copy, Item::Paste, Item::CopyPath, Item::SendTo, Item::Share, Item::Goto, Item::Shortcut,
     Item::SendToDesktop, Item::Rename, Item::Delete,
@@ -39,7 +39,7 @@ impl Item {
     pub fn key(self) -> &'static str {
         match self {
             Self::Open => "open", Self::RunAs => "runas", Self::Edit => "edit", Self::RunPs => "run_ps",
-            Self::OpenTab => "open_tab", Self::OpenWith => "open_with", Self::Wallpaper => "wallpaper",
+            Self::OpenTab => "open_tab", Self::OpenWith => "open_with", Self::Eject => "eject", Self::Wallpaper => "wallpaper",
             Self::Print => "print", Self::RotateLeft => "rotate_left", Self::RotateRight => "rotate_right",
             Self::Location => "location", Self::Cut => "cut", Self::Copy => "copy",
             Self::Paste => "paste", Self::CopyPath => "copy_path", Self::SendTo => "send_to", Self::Share => "share", Self::Goto => "goto",
@@ -59,6 +59,7 @@ impl Item {
             Self::Open => tr!("common_lib.ctx_open"), Self::RunAs => tr!("common_lib.ctx_run_as_admin"),
             Self::Edit => tr!("common_lib.ctx_edit"), Self::RunPs => tr!("common_lib.ctx_run_ps"),
             Self::OpenTab => tr!("common_lib.ctx_open_tab"), Self::OpenWith => tr!("common_lib.ctx_open_with"),
+            Self::Eject => tr!("common_lib.ctx_eject"),
             Self::Wallpaper => tr!("common_lib.ctx_wallpaper"), Self::Print => tr!("common_lib.ctx_print"),
             Self::RotateLeft => tr!("common_lib.ctx_rotate_left"), Self::RotateRight => tr!("common_lib.ctx_rotate_right"),
             Self::Location => tr!("common_lib.ctx_open_location"), Self::Cut => tr!("common_lib.ctx_cut"),
@@ -166,7 +167,7 @@ pub fn default_order() -> Vec<Entry> {
     use Entry::{Builtin as B, Sep};
     use Item::*;
     vec![
-        B(Open), B(RunAs), B(Edit), B(RunPs), B(OpenTab), B(OpenWith),
+        B(Open), B(RunAs), B(Edit), B(RunPs), B(OpenTab), B(OpenWith), B(Eject),
         B(Print), B(RotateLeft), B(RotateRight), B(Location),
         Sep,
         B(Cut), B(Copy), B(Paste), B(CopyPath), B(SendTo), B(Rename), B(Delete),

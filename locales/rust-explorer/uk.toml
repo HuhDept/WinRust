@@ -259,6 +259,7 @@
 "rust_explorer.edit_2" = "Змінити"
 "rust_explorer.run_with_powershell" = "Запустити з PowerShell"
 "rust_explorer.open_with" = "Відкрити за допомогою…"
+"rust_explorer.eject" = "Витягти"
 "rust_explorer.cut" = "Вирізати"
 "rust_explorer.rename" = "Перейменувати"
 "rust_explorer.delete" = "Видалити"

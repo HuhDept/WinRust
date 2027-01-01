@@ -284,6 +284,7 @@
 "rust_explorer.edit_2" = "Bearbeiten"
 "rust_explorer.run_with_powershell" = "Mit PowerShell ausführen"
 "rust_explorer.open_with" = "Öffnen mit…"
+"rust_explorer.eject" = "Auswerfen"
 "rust_explorer.cut" = "Ausschneiden"
 "rust_explorer.rename" = "Umbenennen"
 "rust_explorer.delete" = "Löschen"

@@ -263,6 +263,7 @@
 "common_lib.ctx_run_ps" = "تشغيل باستخدام PowerShell"
 "common_lib.ctx_open_tab" = "فتح في علامة تبويب جديدة"
 "common_lib.ctx_open_with" = "فتح باستخدام..."
+"common_lib.ctx_eject" = "إخراج"
 "common_lib.ctx_wallpaper" = "تعيين كخلفية لسطح المكتب"
 "common_lib.ctx_open_location" = "فتح موقع الملف"
 "common_lib.ctx_cut" = "قص"

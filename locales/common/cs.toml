@@ -95,6 +95,7 @@
 "common_lib.ctx_run_ps" = "Spustit pomocí PowerShellu"
 "common_lib.ctx_open_tab" = "Otevřít na nové kartě"
 "common_lib.ctx_open_with" = "Otevřít v programu..."
+"common_lib.ctx_eject" = "Vysunout"
 "common_lib.ctx_wallpaper" = "Nastavit jako pozadí plochy"
 "common_lib.ctx_open_location" = "Otevřít umístění souboru"
 "common_lib.ctx_cut" = "Vyjmout"

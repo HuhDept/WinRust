@@ -282,6 +282,7 @@
 "rust_explorer.edit_2" = "编辑"
 "rust_explorer.run_with_powershell" = "使用 PowerShell 运行"
 "rust_explorer.open_with" = "打开方式…"
+"rust_explorer.eject" = "弹出"
 "rust_explorer.cut" = "剪切"
 "rust_explorer.rename" = "重命名"
 "rust_explorer.delete" = "删除(D)"

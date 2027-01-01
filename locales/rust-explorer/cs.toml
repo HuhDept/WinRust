@@ -385,6 +385,7 @@
 "rust_explorer.run_as_administrator" = "Spustit jako správce"
 "rust_explorer.edit_2" = "Upravit"
 "rust_explorer.open_with" = "Otevřít v programu…"
+"rust_explorer.eject" = "Vysunout"
 "rust_explorer.cut" = "Vyjmout"
 "rust_explorer.rename" = "Přejmenovat"
 "rust_explorer.delete" = "Odstranit"

@@ -284,6 +284,7 @@
 "rust_explorer.edit_2" = "Ubah"
 "rust_explorer.run_with_powershell" = "Jalankan dengan PowerShell"
 "rust_explorer.open_with" = "Buka dengan…"
+"rust_explorer.eject" = "Keluarkan"
 "rust_explorer.cut" = "Potong"
 "rust_explorer.rename" = "Ganti nama"
 "rust_explorer.delete" = "Hapus"

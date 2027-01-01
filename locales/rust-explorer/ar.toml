@@ -244,6 +244,7 @@
 "rust_explorer.edit_2" = "تحرير"
 "rust_explorer.run_with_powershell" = "تشغيل باستخدام PowerShell"
 "rust_explorer.open_with" = "فتح باستخدام…"
+"rust_explorer.eject" = "إخراج"
 "rust_explorer.cut" = "قص"
 "rust_explorer.rename" = "إعادة تسمية"
 "rust_explorer.delete" = "حذف"
