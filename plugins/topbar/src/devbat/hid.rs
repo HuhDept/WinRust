@@ -64,11 +64,10 @@ pub(super) unsafe fn hid_devices() -> Vec<Dev> {
     let mut out = Vec::new();
     let read_write = GENERIC_READ | GENERIC_WRITE;
     for (s, path) in &paths {
-        if s.contains("054c") && ["pid&0ce6", "pid_0ce6", "pid&0df2", "pid_0df2"].iter().any(|p| s.contains(p)) {
-            if let Some((pct, charging)) = unsafe { Hid::open(path, GENERIC_READ).and_then(|h| read_dualsense(&h)) } {
+        if s.contains("054c") && ["pid&0ce6", "pid_0ce6", "pid&0df2", "pid_0df2"].iter().any(|p| s.contains(p))
+            && let Some((pct, charging)) = unsafe { Hid::open(path, GENERIC_READ).and_then(|h| read_dualsense(&h)) } {
                 out.push(Dev { name: if s.contains("0df2") { "DualSense Edge" } else { "DualSense" }.into(), pct, charging, glyph: "\u{E7FC}" });
             }
-        }
         // the receiver's HID++ pair: short reports (0x10) go out on Col01, the long answers (0x11) come back on Col02
         if s.contains("vid_046d") && s.contains("&mi_02&col01") {
             let long = paths.iter().find(|(l, _)| hidpp_pair(s, l));
@@ -78,11 +77,10 @@ pub(super) unsafe fn hid_devices() -> Vec<Dev> {
             }
         }
         // shortcut: only the Arctis Nova 7 Gen 2 (1038:227E) is checked; other Arctis models answer other commands
-        if s.contains("vid_1038&pid_227e&mi_03") {
-            if let Some(pct) = unsafe { Hid::open(path, read_write).and_then(|h| read_arctis(&h)) } {
+        if s.contains("vid_1038&pid_227e&mi_03")
+            && let Some(pct) = unsafe { Hid::open(path, read_write).and_then(|h| read_arctis(&h)) } {
                 out.push(Dev { name: "Arctis Nova 7".into(), pct, charging: false, glyph: "\u{E7F6}" });
             }
-        }
     }
     out
 }

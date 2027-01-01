@@ -87,13 +87,11 @@ pub(crate) fn rows() -> impl Iterator<Item = usize> {
 pub(crate) fn diff() -> (Vec<usize>, Vec<usize>) {
     let list: Vec<usize> = rows().collect();
     let (rm, mut add) = plan(&list, |i| INSTALLED[i].load(Relaxed), |i| SELECTED[i].load(Relaxed));
-    if wt_action() == WtAction::Reconfigure {
-        if let Some(wt) = wt_index() {
-            if !add.contains(&wt) && !rm.contains(&wt) {
+    if wt_action() == WtAction::Reconfigure
+        && let Some(wt) = wt_index()
+            && !add.contains(&wt) && !rm.contains(&wt) {
                 add.push(wt);
             }
-        }
-    }
     (rm, add)
 }
 

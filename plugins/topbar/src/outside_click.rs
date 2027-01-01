@@ -197,7 +197,7 @@ unsafe fn ensure_worker() -> Option<u32> {
     let mut slot = WORKER.lock().unwrap();
     if let Some(w) = slot.as_ref() {
         if w.handle.as_ref().is_some_and(|h| !h.is_finished()) { return Some(w.tid); }
-        if let Some(mut dead) = slot.take() { if let Some(h) = dead.handle.take() { let _ = h.join(); } }
+        if let Some(mut dead) = slot.take() && let Some(h) = dead.handle.take() { let _ = h.join(); }
     }
     let (tx, rx) = mpsc::sync_channel::<u32>(1);
     let handle = thread::Builder::new().name("topbar-outside-click".into()).spawn(move || {

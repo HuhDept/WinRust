@@ -23,7 +23,7 @@ pub(crate) fn toggle() {
     }
 }
 
-pub(crate) fn label() -> &'static str { t!("Флажки элементов", "Item check boxes", ja: "項目チェック ボックス", pt: "Caixas de seleção de item", zh: "项目复选框", es: "Casillas de elemento", de: "Elementkontrollkästchen", fr: "Cases à cocher des éléments", tr: "Öğe onay kutuları", tw: "項目核取方塊", ko: "항목 확인란", uk: "Прапорці елементів", ar: "مربعات اختيار العناصر", pl: "Pola wyboru elementów") }
+pub(crate) fn label() -> &'static str { tr!("rust_explorer.item_check_boxes") }
 
 const PX: i32 = 16;
 

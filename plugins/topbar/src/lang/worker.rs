@@ -124,7 +124,7 @@ pub(crate) fn fast_poll_active() -> bool {
     LANG_POLL.get().is_some()
 }
 
-/// Fast IME polling is only useful while the label the timer refreshes is shown (the same condition `bar_timer` uses).
+/// Fast IME polling is only useful while the label the timer refreshes is shown (the same condition `bar::timer` uses).
 pub(super) fn fast_poll_ime(layout: HKL, label_shown: bool) -> bool {
     is_ime_layout(layout) && label_shown
 }

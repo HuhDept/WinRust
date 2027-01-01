@@ -143,7 +143,7 @@ pub(crate) unsafe fn apply_style(main: HWND) {
     let hr = DwmSetWindowAttribute(main, 33, &round as *const _ as _, 4);
     DwmSetWindowAttribute(main, 20, &dark as *const _ as _, 4);
     DwmSetWindowAttribute(main, 34, &border as *const _ as _, 4);
-    st(|s| s.round_with_region = hr != 0);
+    st(|s| s.round_with_region = use_region_fallback(hr, false));
     SetWindowRgn(main, null_mut(), 1);
 }
 

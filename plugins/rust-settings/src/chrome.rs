@@ -178,7 +178,7 @@ pub(super) fn page_height(ch: i32, dpi: i32) -> i32 {
 }
 
 /// The thumb (device px) for a view scrolled by `scroll` of `max` (logical px); None when everything fits.
-fn thumb(scroll: i32, max: i32, cw: i32, ch: i32, dpi: i32) -> Option<RECT> {
+pub(super) fn thumb(scroll: i32, max: i32, cw: i32, ch: i32, dpi: i32) -> Option<RECT> {
     let p = |v: i32| v * dpi / 96;
     let (top, len) = (p(HEAD + 6), ch - p(HEAD + 12));
     if max <= 0 || len <= p(40) {

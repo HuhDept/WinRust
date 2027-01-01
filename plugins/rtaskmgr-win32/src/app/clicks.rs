@@ -59,11 +59,10 @@ impl App {
                     if let Some(r) = ui.rows.get(i) {
                         let key = r.key.clone();
                         let now = Instant::now();
-                        if let Some((t, k)) = &ui.last_click {
-                            if r.expandable && *k == key && now.duration_since(*t) < Duration::from_millis(450) {
+                        if let Some((t, k)) = &ui.last_click
+                            && r.expandable && *k == key && now.duration_since(*t) < Duration::from_millis(450) {
                                 dbl = Some(key.clone());
                             }
-                        }
                         ui.last_click = Some((now, key.clone()));
                         ui.sel = Some(key);
                     }

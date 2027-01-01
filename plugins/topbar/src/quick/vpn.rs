@@ -106,11 +106,10 @@ fn ras_entries() -> Vec<String> {
     for b in books.into_iter().flatten() {
         let p = std::path::PathBuf::from(b).join(r"Microsoft\Network\Connections\Pbk\rasphone.pbk");
         for l in std::fs::read_to_string(p).unwrap_or_default().lines() {
-            if let Some(n) = l.trim().strip_prefix('[').and_then(|l| l.strip_suffix(']')).filter(|n| !n.is_empty()) {
-                if !out.iter().any(|o| o == n) {
+            if let Some(n) = l.trim().strip_prefix('[').and_then(|l| l.strip_suffix(']')).filter(|n| !n.is_empty())
+                && !out.iter().any(|o| o == n) {
                     out.push(n.to_string());
                 }
-            }
         }
     }
     out

@@ -25,6 +25,7 @@ mod draw;
 pub(crate) use draw::win7;
 mod hover;
 mod ime;
+mod search_caret;
 mod reads;
 mod rem_rows;
 mod actions;

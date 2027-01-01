@@ -33,7 +33,7 @@ fn load() -> bool {
 fn new_fence(n: usize, at: Option<Option<POINT>>) -> Fence {
     let pt = at.flatten().unwrap_or(POINT { x: sc(160), y: sc(120) });
     let (fw, fh) = (sc(320), sc(260));
-    let title = t!("Группа", "Fence", ja: "収納", pt: "Cerca", zh: "收纳格", es: "Valla", de: "Fence", fr: "Fence", tr: "Çit", tw: "收納格", ko: "펜스", pl: "Zagroda").to_string();
+    let title = tr!("rust_explorer.fence").to_string();
     Fence { sheets: vec![Sheet::new(&format!("{title} {}", n + 1))], active: 0, x: pt.x, y: pt.y, w: fw, h: fh, hwnd: std::cell::Cell::new(0), sel: std::cell::RefCell::new(Selection::default()) }
 }
 
@@ -81,7 +81,7 @@ pub(crate) fn show(h: HWND, i: usize) {
         unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, i as isize) };
         lower_fence(hwnd);
         register_drop(hwnd as isize);
-        if let Ok(f) = FENCES.lock() { if let Some(f) = f.get(i) { f.hwnd.set(hwnd as isize); } }
+        if let Ok(f) = FENCES.lock() && let Some(f) = f.get(i) { f.hwnd.set(hwnd as isize); }
         apply_opacity(hwnd);
     }
 }

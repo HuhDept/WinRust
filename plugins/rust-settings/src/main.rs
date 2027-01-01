@@ -49,6 +49,7 @@ mod net;
 mod netdata;
 mod overview;
 mod power;
+mod power_cache;
 mod power_mode;
 mod sys;
 mod wall;
@@ -150,11 +151,10 @@ fn main() {
         return ext::night_helper(); // the colour filter's background process, see ext.rs
     }
     // the bar's quick settings tile switches the same filter as the Display page
-    if let [_, cmd, k] = &args[..] {
-        if cmd == "--nightset" {
+    if let [_, cmd, k] = &args[..]
+        && cmd == "--nightset" {
             std::process::exit(if k.parse().is_ok_and(ext::set_night) { 0 } else { 1 });
         }
-    }
     let arg1 = args.get(1).map(String::as_str);
     let start = start_page(arg1);
     let app_query = start_app_query(start, args.get(2).map(String::as_str));
@@ -218,14 +218,13 @@ fn main() {
         UpdateWindow(hwnd);
         // Win+I is handled by the bar's keyboard hook, so showing alone may not grant focus (#3417).
         winrust_common::fg::force(hwnd);
-        if let Some(ver) = apply_ver {
-            if winrust_common::install::filter_stable_release(
+        if let Some(ver) = apply_ver
+            && winrust_common::install::filter_stable_release(
                 Some(ver.clone()), winrust_common::install::installed_version().as_deref(),
                 winrust_common::install::dev_wait_baseline().as_deref(), winrust_common::install::update_channel(),
             ).is_some() {
                 run_winrust_apply(ver);
             }
-        }
         if !mini::active() { overview::refresh(); bt::refresh(ping); }
         if let Some(page) = start {
             goto(hwnd, page); // reads the page fresh and starts what it needs (a Wi-Fi scan, the Bluetooth lists)

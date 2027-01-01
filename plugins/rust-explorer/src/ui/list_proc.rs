@@ -113,12 +113,11 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
     if m == WM_LBUTTONDOWN || m == WM_LBUTTONDBLCLK || m == WM_LBUTTONUP {
         // grouped icon view: a date heading (chevron, name or the rest of its band) folds its group on one click
         let (x, y) = ((lp & 0xFFFF) as i16 as i32, ((lp >> 16) & 0xFFFF) as i16 as i32);
-        if ST.with(|c| c.try_borrow().is_ok_and(|st| st.grouped_icons && st.glist == h)) {
-            if let Some(b) = heading_at(h, x, y) {
+        if ST.with(|c| c.try_borrow().is_ok_and(|st| st.grouped_icons && st.glist == h))
+            && let Some(b) = heading_at(h, x, y) {
                 if m == WM_LBUTTONDOWN { SetFocus(h); toggle_icon_group(h, b); }
                 return 0; // the second press of a double click must not fold it back
             }
-        }
         // touch double-taps in margins/gaps can still reach SysListView32; ignore if outside every card (#1292)
         if m == WM_LBUTTONDBLCLK {
             let mut cr: RECT = std::mem::zeroed();
@@ -231,8 +230,7 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
         if grid_hit::on_lbutton_padding(h, m, lp) { return 0; }
     }
     if m == WM_LBUTTONDBLCLK && grid_hit::on_lbutton_padding(h, m, lp) { return 0; }
-    if m == WM_KEYDOWN {
-        if let Some(res) = range_sel::on_key_down(h, wp, lp) { return res; }
-    }
+    if m == WM_KEYDOWN
+        && let Some(res) = range_sel::on_key_down(h, wp, lp) { return res; }
     DefSubclassProc(h, m, wp, lp)
 }

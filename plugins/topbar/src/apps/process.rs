@@ -132,7 +132,7 @@ unsafe fn app_processes(wins: &[HWND]) -> (Vec<bool>, Vec<u32>) {
 
 unsafe fn confirm_end(n: usize) -> bool {
     use windows_sys::Win32::UI::WindowsAndMessaging::{IDYES, MB_DEFBUTTON2, MB_ICONWARNING, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO, MessageBoxW};
-    let text = tf!("Завершить все процессы приложения и всё, что они запустили ({})? Несохранённые данные пропадут.", "End all processes of this app and everything they started ({})? Unsaved data will be lost.", ar: "هل تريد إنهاء جميع عمليات هذا التطبيق وكل ما شغّلته ({})؟ ستُفقد البيانات غير المحفوظة.", ja: "このアプリと、そこから起動されたすべてのプロセス ({}) を終了しますか? 保存していないデータは失われます。", pt: "Finalizar todos os processos deste app e tudo o que eles iniciaram ({})? Dados não salvos serão perdidos.", zh: "结束此应用及其启动的所有进程（{}）？未保存的数据将丢失。", es: "¿Finalizar todos los procesos de esta app y todo lo que iniciaron ({})? Se perderán los datos sin guardar.", de: "Alle Prozesse dieser App und alles, was sie gestartet haben ({}), beenden? Nicht gespeicherte Daten gehen verloren.", fr: "Terminer tous les processus de cette application et tout ce qu’ils ont lancé ({}) ? Les données non enregistrées seront perdues.", tr: "Bu uygulamanın tüm işlemleri ve başlattıkları her şey ({}) sonlandırılsın mı? Kaydedilmemiş veriler kaybolur.", tw: "結束此應用程式及其啟動的所有處理程序（{}）？未儲存的資料將遺失。", uk: "Завершити всі процеси програми та все, що вони запустили ({})? Незбережені дані буде втрачено.", pl: "Zakończyć wszystkie procesy tej aplikacji i wszystko, co uruchomiły ({})? Niezapisane dane zostaną utracone.", n);
+    let text = trf!("topbar.end_all_processes_of_this_app_and_everyt", n);
     MessageBoxW(null_mut(), wide(&text).as_ptr(), wide("WinRust").as_ptr(), MB_YESNO | MB_DEFBUTTON2 | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND) == IDYES
 }
 
@@ -151,18 +151,37 @@ pub(crate) unsafe fn end_app_later(wins: &[HWND]) {
             let w = h as HWND;
             (pid != 0 && owner(w) == pid).then_some(w)
         }).collect();
-        if !wins.is_empty() { end_app(&wins, false); }
+        if !wins.is_empty() { end_app_impl(&wins, false, opt(Opt::SkipEndConfirm) == 1); }
     });
 }
 
 /// "End process": ends every process of the app (see app_processes). `dry`: only says which, in the trace.
 pub(crate) unsafe fn end_app(wins: &[HWND], dry: bool) {
+    // The command-line entry point always retains its confirmation.
+    end_app_impl(wins, dry, false);
+}
+
+fn allow_end(dry: bool, skip: bool, own: usize, total: usize, confirm: impl FnOnce(usize) -> bool) -> bool {
+    !dry && (total <= own || skip || confirm(total))
+}
+
+#[test]
+fn end_process_prompts_only_for_extra_processes_unless_opted_out() {
+    let unexpected = |_| panic!("unexpected prompt");
+    assert!(allow_end(false, false, 1, 1, unexpected));
+    assert!(allow_end(false, true, 1, 3, unexpected));
+    assert!(!allow_end(true, true, 1, 3, unexpected));
+    assert!(!allow_end(true, false, 1, 3, unexpected));
+    assert!(!allow_end(false, false, 1, 3, |_| false));
+    assert!(allow_end(false, false, 1, 3, |count| count == 3));
+}
+
+unsafe fn end_app_impl(wins: &[HWND], dry: bool, skip: bool) {
     use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, GetLastError};
     let (root_sweep, pids) = app_processes(wins);
     let own = root_sweep.len();
     liquid::note(&format!("end app: {own} own the windows, all: {pids:?}"));
-    // more than the window's own processes (helpers, everything they started): say how many and ask first
-    if dry || (pids.len() > own && !confirm_end(pids.len())) {
+    if !allow_end(dry, skip, own, pids.len(), |n| confirm_end(n)) {
         return;
     }
     for (i, pid) in pids.into_iter().enumerate() {

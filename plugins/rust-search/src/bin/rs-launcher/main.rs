@@ -82,6 +82,7 @@ mod format;
 mod hotkeys;
 mod ime;
 mod input;
+mod caret;
 mod keys;
 mod launch;
 mod lifecycle;

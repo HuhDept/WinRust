@@ -9,12 +9,11 @@ pub(super) unsafe fn copy_selection(h: HWND) -> bool {
         let (a, b) = (a.min(s.text.len()), b.min(s.text.len()));
         (a < b).then(|| s.text[a..b].iter().collect::<String>())
     }));
-    if let Some(t) = text {
-        if !t.is_empty() {
+    if let Some(t) = text
+        && !t.is_empty() {
             let _ = sh::clip_text(h as _, &t);
             return true;
         }
-    }
     false
 }
 

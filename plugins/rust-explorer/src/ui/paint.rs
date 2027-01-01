@@ -176,8 +176,8 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
         let gx = tab_gap_x(&l.tabs, slot, sc(12), sc(2));
         fill(dc, rc(gx - sc(5), sc(12), gx + sc(5), sc(32)), mix(strip, pal().accent, 0.28), sc(5));
     }
-    if let Some(d) = local {
-        if let (Some(from_t), Some(from_label)) = (l.tabs.get(d.from), labels.get(d.from)) {
+    if let Some(d) = local
+        && let (Some(from_t), Some(from_label)) = (l.tabs.get(d.from), labels.get(d.from)) {
             let gw = (from_t.right - from_t.left).clamp(sc(76), sc(180));
             let gl = (d.x - gw / 2).clamp(sc(8), (cr.right - sc(8) - gw).max(sc(8)));
             let g = rc(gl, sc(11), gl + gw, sc(33));
@@ -186,7 +186,6 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
             SelectObject(dc, f_txt);
             text(dc, from_label, rc(g.left + sc(10), g.top, g.right - sc(10), g.bottom), if native { tk.on_accent } else { pal().text }, DT_LEFT);
         }
-    }
     SelectObject(dc, f_small);
     for (k, r, g, enabled) in [(TABS_PREV, l.tabs_prev, "\u{E76B}", l.can_prev()), (TABS_NEXT, l.tabs_next, "\u{E76C}", l.can_next())] {
         if r.right <= r.left { continue; }
@@ -308,7 +307,7 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
         if let Some(q) = &searching {
             clear_breadcrumbs();
             SelectObject(dc, f_txt);
-            text(dc, &if recent() { recent_label().to_string() } else { tf!("Результаты для «{q}»", "Results for \u{201C}{q}\u{201D}", ar: "نتائج “{q}”", ja: "「{q}」の検索結果", pt: "Resultados para \u{201C}{q}\u{201D}", zh: "“{q}”的搜索结果", es: "Resultados de «{q}»", de: "Ergebnisse für „{q}“", fr: "Résultats pour « {q} »", tr: "\u{201C}{q}\u{201D} için sonuçlar", tw: "「{q}」的搜尋結果", uk: "Результати для «{q}»", pl: "Wyniki dla „{q}”") }, rc(x0 + sc(6), l.pill.top, x1.max(x0 + sc(6)), l.pill.bottom), pal().accent, DT_LEFT);
+            text(dc, &if recent() { recent_label().to_string() } else { trf!("rust_explorer.results_for", q = q) }, rc(x0 + sc(6), l.pill.top, x1.max(x0 + sc(6)), l.pill.bottom), pal().accent, DT_LEFT);
         } else {
             paint_breadcrumbs(dc, &dir, x0, x1, t, b, hot, f_txt, f_small);
         }

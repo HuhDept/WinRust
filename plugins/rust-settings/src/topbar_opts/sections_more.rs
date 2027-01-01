@@ -42,8 +42,8 @@ fn buttons_rows() -> Vec<Row> {
     v.extend([
         head(tr!("rust_settings.layout")),
         sw::<10>(tr!("rust_settings.start_before_search_and_task_view")),
-        ch_h::<35>(tr!("rust_settings.never_combine_buttons"),
-            tr!("rust_settings.off_the_windows_of_one_app_share_one_ico")),
+        ch_h::<35>(tr!("rust_settings.taskbar_button_mode"),
+            tr!("rust_settings.button_mode_hint")),
         sw_h::<99>(tr!("rust_settings.other_copies_of_a_pinned_program_join_it"),
             tr!("rust_settings.for_example_the_installed_program_and_a")),
         head(tr!("rust_settings.start_menu_2")),
@@ -168,6 +168,7 @@ fn windows_rows() -> Vec<Row> {
         ch_h::<19>(tr!("rust_settings.cancel_a_drag"),
             tr!("rust_settings.while_dragging_an_item_over_the_taskbar")),
         sw::<39>(tr!("rust_settings.end_process_in_the_app_menu")),
+        sw_h::<115>(winrust_common::barmenu::end_confirm_label(), winrust_common::barmenu::end_confirm_hint()),
         head("Alt+Tab"),
         sw::<63>(tr!("rust_settings.alt_tab_shows_only_its_monitor_s_windows")),
         sw::<40>(tr!("rust_settings.large_alt_tab_cards")),

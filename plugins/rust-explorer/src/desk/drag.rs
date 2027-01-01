@@ -204,8 +204,8 @@ pub fn drag_end(h: HWND, list: HWND) -> bool {
     let (over_folder, over_desktop) = over_kinds(tgt, sel.contains(&(tgt as usize)));
     let plan = modifier_plan(over_folder, over_desktop);
     // a plain drag may rearrange at an insertion gap; a copy/shortcut plan never does (#4152)
-    if crate::drop_effect::rearranges_icons(plan) {
-        if let Some((boundary, _)) = super::autosort::insertion_mark(list, (pt.x - origin().0, pt.y - origin().1)) {
+    if crate::drop_effect::rearranges_icons(plan)
+        && let Some((boundary, _)) = super::autosort::insertion_mark(list, (pt.x - origin().0, pt.y - origin().1)) {
             let before = snapshot(list).0;
             if super::autosort::after_insert(list, &sel, boundary) {
                 let after = snapshot(list).0;
@@ -214,7 +214,6 @@ pub fn drag_end(h: HWND, list: HWND) -> bool {
                 return true;
             }
         }
-    }
     if matches!(plan, crate::drop_effect::DesktopDrag::ShortcutToFolder | crate::drop_effect::DesktopDrag::ShortcutToDesktop) && !paths.is_empty() {
         // Alt (or Ctrl+Shift) drag: a shortcut in the folder icon under the pointer, or in the desktop folder itself (#1017, #4152)
         let to = if over_folder {

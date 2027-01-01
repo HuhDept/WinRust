@@ -146,14 +146,13 @@ fn write(v: &[Folder]) -> std::io::Result<()> {
 fn synced() -> MutexGuard<'static, Cache> {
     let mut c = cache().lock().unwrap_or_else(|e| e.into_inner());
     let s = stamp(&file());
-    if c.stamp != s {
-        if let Some(v) = read() {
+    if c.stamp != s
+        && let Some(v) = read() {
             c.v = v;
             reindex(&mut c);
             c.stamp = s;
             c.dirty = false;
         }
-    }
     c
 }
 

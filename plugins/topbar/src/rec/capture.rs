@@ -191,14 +191,13 @@ impl Source {
 unsafe fn open<'a>(mf: &'a mp4::Mf, r: Rt, sound: bool, path: &Path, gpu: bool) -> Result<(Source, mp4::Mp4<'a>), String> {
     let (w, h) = plan::video_size(r.2 - r.0, r.3 - r.1);
     let first = |mut s: Source, out: mp4::Mp4<'a>| s.send(&out, &mut Pointer::new(r), 0).map(|()| (s, out));
-    if gpu {
-        if let Some(g) = gpu::Gpu::open(mf, r, (w, h)) {
+    if gpu
+        && let Some(g) = gpu::Gpu::open(mf, r, (w, h)) {
             let out = mp4::Mp4::create(mf, path, w, h, sound, Some(&g.manager));
             if let Ok(opened) = out.and_then(|out| first(Source::Gpu(g), out)) {
                 return Ok(opened);
             }
         }
-    }
     let screen = Screen::new(r, (w, h)).ok_or("CreateDIBSection")?;
     let out = mp4::Mp4::create(mf, path, w, h, sound, None).map_err(|e| e.message())?;
     first(Source::Gdi(screen), out).map_err(|e| e.message())
@@ -211,7 +210,7 @@ pub(super) unsafe fn capture(r: Rt, sound: Sound, path: &Path, until: &AtomicBoo
     let _ = CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
     SetThreadExecutionState(ES_CONTINUOUS | ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED); // ends with the thread
     let Some(mf) = mp4::Mf::load() else {
-        return Err(t!("В этой Windows нет Media Foundation: установите Media Feature Pack", "This Windows has no Media Foundation: install the Media Feature Pack", ar: "لا يحتوي Windows هذا على Media Foundation: ثبّت Media Feature Pack", ja: "この Windows には Media Foundation がありません。Media Feature Pack をインストールしてください", pt: "Este Windows não tem o Media Foundation: instale o Media Feature Pack", zh: "此 Windows 缺少 Media Foundation：请安装媒体功能包", es: "Este Windows no tiene Media Foundation: instala el Media Feature Pack", tw: "此 Windows 缺少 Media Foundation：請安裝媒體功能套件", uk: "У цій Windows немає Media Foundation: установіть Media Feature Pack", fr: "Ce Windows n’a pas Media Foundation : installez le Media Feature Pack", de: "Diesem Windows fehlt Media Foundation: Installieren Sie das Media Feature Pack", tr: "Bu Windows'ta Media Foundation yok: Media Feature Pack'i yükleyin", pl: "Ten Windows nie ma Media Foundation: zainstaluj Media Feature Pack").into());
+        return Err(tr!("topbar.this_windows_has_no_media_foundation_ins").into());
     };
     let gpu = gpu && !CARD_REFUSED.load(Relaxed);
     let mut result = film(&mf, r, sound, path, until, gpu);

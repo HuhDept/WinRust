@@ -34,7 +34,7 @@ pub(super) fn span(list: &[usize], slots: &[(i32, i32)]) -> Option<(i32, i32)> {
 pub(super) unsafe fn paint(dc: HDC, r: RECT, hot: bool, f_glyph: HFONT) {
     let font = SelectObject(dc, f_glyph);
     let wide = search_slots() > 1;
-    if hot { fill(dc, r, pal().hover, if wide { sc(16) } else { bar_btn_rad() }); }
+    glow(dc, SEARCH, hot, r, pal().bg, pal().hover, if wide { sc(16) } else { bar_btn_rad() });
     if wide { crate::search_field(dc, r, f_glyph) } else { crate::lead_icon(dc, crate::SEARCH_GLYPH, r, hot, f_glyph) }
     SelectObject(dc, font);
 }
@@ -54,9 +54,13 @@ pub(super) unsafe fn tip(hwnd: HWND) {
     at_monitor(hwnd, || if let Some(r) = bounds(hwnd) { tray::hover::start(hwnd, None, SEARCH, r) });
 }
 
-/// The primary bar's click. The search card opens on the monitor of the pointer by itself; Start is brought to this bar.
+/// Keep the originating bar for the built-in fallback, including after a cold launcher start.
 pub(super) unsafe fn open(hwnd: HWND) {
-    click(SEARCH, true, false);
+    crate::clear_toggle();
+    crate::search_click(hwnd);
+}
+
+pub(crate) unsafe fn position_fallback(hwnd: HWND) {
     let field = if search_slots() > 1 { at_monitor(hwnd, || {
         let mut b: RECT = zeroed();
         GetWindowRect(hwnd, &mut b);
