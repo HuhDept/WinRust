@@ -222,7 +222,7 @@ pub unsafe fn measure_columns(list: HWND, keep: bool) {
     };
     let mut with_bar = 0; // free space with the bar beside it: wanted, and the first thing to go in a narrow list
     let days = days_now(); // one "today" for every row measured
-    ST.with_borrow(|st| {
+    let type_samples = ST.with_borrow(|st| {
         // The expensive date/type sampling is bounded. Size can be determined
         // from the format and the largest number, even after 2,000 subfolders.
         if !drives {
@@ -233,6 +233,7 @@ pub unsafe fn measure_columns(list: HWND, keep: bool) {
             }
         }
         let mut has_rows = false;
+        let mut type_samples: Vec<(String, bool)> = Vec::new();
         for r in st.rows.iter().filter(|r| !r.hdr).take(2000) {
             has_rows = true;
             if drives {
@@ -243,16 +244,19 @@ pub unsafe fn measure_columns(list: HWND, keep: bool) {
                 fit(2, &drive_text(&r.name, 3));
             } else {
                 fit(0, &friendly_date_in(date_text(r.shown_time()), &days));
-                fit(1, &type_text(&r.name, r.dir));
+                type_samples.push((r.name.clone(), r.dir));
             }
         }
         // Keep Date modified and Type at readable widths in empty folders and during the Loading placeholder.
         if !drives && !has_rows {
             let sample_time = windows_sys::Win32::Foundation::SYSTEMTIME { wYear: 2026, wMonth: 12, wDay: 28, wHour: 23, wMinute: 59, ..unsafe { std::mem::zeroed() } };
             fit(0, &crate::date_format::current().display(&sample_time));
-            fit(1, &type_text("", true));
+            type_samples.push((String::new(), true));
         }
+        type_samples
     });
+    // Resolve type_text outside ST borrow so a cache miss cannot re-enter ST through SHGetFileInfoW.
+    for (name, dir) in &type_samples { fit(1, &type_text(name, *dir)); }
     if fitted::of(list) {
         SelectObject(dc, list_fonts().0 as HGDIOBJ);
         fitted::measure(list, dc, drives, keep);

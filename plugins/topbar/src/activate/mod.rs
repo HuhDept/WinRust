@@ -8,15 +8,17 @@ use super::*;
 mod focus;
 pub(crate) mod here;
 mod launch;
+mod switch;
 mod unpark;
 mod wheel;
 
-pub(crate) use focus::{PROBE_TAG, SYNTH_TAG, force_fg, clear_toggle, new_switch, toggle_window, minimize, note_minimize, bring, bring_fast, restore_card, bring_group, click_group, key_input, tap_e8, masked_release};
+pub(crate) use focus::{PROBE_TAG, SYNTH_TAG, force_fg, clear_toggle, toggle_window, minimize, note_minimize, bring, bring_fast, restore_card, bring_group, click_group, key_input, tap_e8, masked_release};
 #[cfg(test)]
 pub(crate) use focus::synth_tag;
+pub(crate) use switch::invalidate as invalidate_switches;
 pub(crate) use unpark::{needs_restore, parked};
 pub(crate) use launch::{close_window, shift_click, launch_instance, open, open_settings_shortcut, open_game_bar, activate_request, activate_here, activate_app, open_uri_request, open_uri_here, open_uri, packaged};
-pub(crate) use wheel::wheel_window;
+pub(crate) use wheel::{wheel_cycle, wheel_window, wheel_window_enabled, wheel_window_mode};
 #[cfg(test)]
 use launch::{GAME_BAR_AUMID, GAME_BAR_URI, instance_click, direct_app, run_game_bar, shortcut_target_id};
 

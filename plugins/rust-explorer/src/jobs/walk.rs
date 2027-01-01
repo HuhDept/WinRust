@@ -166,9 +166,8 @@ fn walk_known(
         }
     } else if !links && (is_dir_link || (md.file_type().is_symlink() && fs::metadata(src).is_ok_and(|m| m.is_dir()))) {
         // a directory link (including a broken or inaccessible junction): skipped on purpose
-        if let Some(slot) = skipped_link {
-            if slot.is_none() { *slot = Some(src.to_path_buf()); }
-        }
+        if let Some(slot) = skipped_link
+            && slot.is_none() { *slot = Some(src.to_path_buf()); }
     } else {
         // a delete removes a link itself, so count its own size (as symlink_metadata reports), not its target's
         let size = if links || listed { md.len() } else { fs::metadata(src).map_or(md.len(), |m| m.len()) };

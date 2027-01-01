@@ -20,9 +20,8 @@ fn stamp() -> Stamp {
 pub(crate) fn current() -> StartPrefs {
     let now = stamp();
     let mut state = STATE.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((cached, prefs)) = state.as_ref() {
-        if *cached == now { return *prefs; }
-    }
+    if let Some((cached, prefs)) = state.as_ref()
+        && *cached == now { return *prefs; }
     let prefs = startmenu::load();
     *state = Some((now, prefs));
     GENERATION.fetch_add(1, Relaxed);

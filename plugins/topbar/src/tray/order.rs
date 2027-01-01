@@ -214,12 +214,11 @@ pub(crate) fn drag_overflow(keys: impl IntoIterator<Item = String>, key: &str, t
     OVER_ORDER.with_borrow_mut(|order| {
         let mut seen = std::collections::HashSet::new();
         order.keys.retain_mut(|k| {
-            if let Some((base, _)) = k.split_once('\0') {
-                if !keys.contains(k) {
+            if let Some((base, _)) = k.split_once('\0')
+                && !keys.contains(k) {
                     if base.is_empty() || keys.iter().any(|live| live.split_once('\0').is_some_and(|(b, _)| b == base)) { return false; }
                     k.truncate(base.len()); // last instance disappeared: keep its durable place
                 }
-            }
             seen.insert(k.clone())
         });
         move_registered(&mut order.keys, keys, key, target);

@@ -18,8 +18,8 @@ What each plugin changes in Windows and how that is undone. Used by the window a
 | `topbar.rs` | topbar, reshell hotkeys, PowerShell profile block (`profile.ps1`), optional journal-backed HKLM Feeds/Widgets policy (`EnableFeeds` / `AllowNewsAndInterests`, deleted on uninstall if absent beforehand) |
 | `sweep.rs` | after the last plugin: which files of the user go, which only when the user says so, which never (test target) |
 | `lyrics.rs` | the mod file that starts Rusty lyrics, installed with topbar (test target) |
-| `explorer/` | rust-explorer as folder handler and (with rs-shell) shell (`mod.rs`, `service_trim.rs`, `folder_bindings.rs`, `folder_backup.rs`, `service_control.rs`, `service_state.rs`, `dword_snapshot.rs`, `guests.rs`, `shell_opt_in.rs`) |
-| `tools/` | wiztree, photoview, rust-settings, debloat, purge, wintools (`mod.rs` shared helpers, `assoc.rs` Default Apps/`SHChangeNotify`, `wintools.rs`, `apps.rs`) |
+| `explorer/` | rust-explorer as folder handler and (with topbar and rs-shell) shell (`mod.rs`, `lifecycle.rs`, `shell_overlay.rs`, `service_trim.rs`, `folder_bindings.rs`, `folder_backup.rs`, `service_control.rs`, `service_state.rs`, `dword_snapshot.rs`, `guests.rs`, `shell_opt_in.rs`) |
+| `tools/` | wiztree, photoview, rust-settings, debloat, purge, wintools, winrust-shot (`mod.rs` shared helpers, `assoc.rs` Default Apps/`SHChangeNotify`, `wintools.rs`, `apps.rs`) |
 | `trial.rs` | topbar trial: runs for a while, then the taskbar is put back |
 
 ## Rules

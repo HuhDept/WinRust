@@ -79,11 +79,10 @@ pub(crate) unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
             }
         }
         (Op::Hz, Some(c)) => {
-            if let Some(&hz) = display::rates_at(&modes, c).get(i) {
-                if hz != c.hz && display::apply(display::Mode { hz, ..c }, false) {
+            if let Some(&hz) = display::rates_at(&modes, c).get(i)
+                && hz != c.hz && display::apply(display::Mode { hz, ..c }, false) {
                     confirm();
                 }
-            }
         }
         (Op::Orient, _) if display::orientation() != Some(i as u32) && display::set_orientation(i as u32, false) => confirm(),
         (Op::Scale, _) => {
@@ -104,8 +103,8 @@ pub(crate) unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
         (Op::PictureFit, _) if !backdrop::pick_fit(i) => note(tr!("rust_settings.could_not_change_the_wallpaper_fit").into()),
         (Op::LiveScreen, _) => live::pick_screen(i),
         (Op::UiLang, _) => {
-            if let Some(&l) = LANGS.get(i) {
-                if l != lang!() {
+            if let Some(&l) = LANGS.get(i)
+                && l != lang!() {
                     let written = winrust_common::set_lang(l);
                     // the titles and rows of this window are read again right away; the other programs follow the broadcast
                     let p = pages(); // outside the borrow, as in refresh_page
@@ -117,7 +116,6 @@ pub(crate) unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
                         tr!("rust_settings.only_this_window_switched_programdata_wi")
                     }.to_string());
                 }
-            }
         }
         (Op::Topology, _) => {
             if display::Topo::ALL.get(i).is_some_and(|&t| display::set_topology_to(t)) {
@@ -170,6 +168,9 @@ pub(crate) unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
         (Op::DnsPreset, _) => unsafe { net::dns::choose_preset(hwnd, i) },
         (Op::IpMode, _) => unsafe { net::ip::choose_mode(hwnd, i) },
         _ => {}
+    }
+    if matches!(op, Op::BarOpt(40)) {
+        unsafe { refresh_page(hwnd) };
     }
 }
 

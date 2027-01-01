@@ -116,11 +116,10 @@ pub fn auto_loop() {
         }
         // brought to the front: full speed again, for all of its processes (a browser's tabs are many)
         for (pid, name) in &procs {
-            if *name == front {
-                if let Some(c) = changed.remove(pid) {
+            if *name == front
+                && let Some(c) = changed.remove(pid) {
                     restore(*pid, c);
                 }
-            }
         }
         let mut seen = HashMap::new();
         for (pid, name) in procs {

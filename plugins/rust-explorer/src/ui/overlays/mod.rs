@@ -136,14 +136,50 @@ pub(crate) unsafe fn clip_rect(dc: HDC, cr: RECT) -> RECT {
     }
 }
 
+/// Selects the ListView image list slot (`LVSIL_SMALL` vs `LVSIL_NORMAL`) for a native `LV_VIEW_*` mode.
+fn image_list_for_view(view: u32) -> u32 {
+    if view == LV_VIEW_SMALLICON || view == LV_VIEW_LIST { LVSIL_SMALL } else { LVSIL_NORMAL }
+}
+
+/// Centers the active image-list icon square inside `LVIR_ICON` `r`.
+/// ComCtl32 centers the `(iw, ih)` bitmap inside a wider or taller `LVIR_ICON`, and grouped views pad `ghiml` with
+/// transparent rows above the actual `iw x iw` picture, so the square sits at the bottom of that centered bitmap.
+fn icon_square(r: RECT, icon_size: Option<(i32, i32)>) -> Option<RECT> {
+    let (w, h) = (r.right.saturating_sub(r.left), r.bottom.saturating_sub(r.top));
+    if w <= 0 || h <= 0 { return None; }
+    let (left, top, px) = match icon_size {
+        Some((iw, ih)) if iw > 0 && ih > 0 => {
+            let (iw_eff, ih_eff) = (iw.min(w), ih.min(h));
+            let px = iw_eff.min(ih_eff);
+            let left = r.left + (w - px) / 2;
+            let top = r.top + (h - ih_eff) / 2 + (ih_eff - px);
+            (left, top, px)
+        }
+        _ => {
+            let px = w.min(h);
+            let left = r.left + (w - px) / 2;
+            let top = if h.saturating_sub(w) > 2 { r.bottom - px } else { r.top + (h - px) / 2 };
+            (left, top, px)
+        }
+    };
+    Some(rc(left, top, left + px, top + px))
+}
+
+pub(super) unsafe fn list_icon_size(list: HWND) -> Option<(i32, i32)> {
+    let kind = image_list_for_view(SendMessageW(list, LVM_GETVIEW, 0, 0) as u32);
+    let himl = SendMessageW(list, LVM_GETIMAGELIST, kind as usize, 0);
+    if himl == 0 { return None; }
+    let (mut iw, mut ih) = (0, 0);
+    (ImageList_GetIconSize(himl as _, &mut iw, &mut ih) != 0 && iw > 0 && ih > 0).then_some((iw, ih))
+}
+
 /// The square of item `i`'s picture in the icon views, while a part of it shows inside `cr`.
-/// The grouped view puts transparent rows above it.
-pub(super) unsafe fn picture(list: HWND, i: usize, cr: RECT) -> Option<RECT> {
+/// Callers pass `icon_size` fetched once per paint pass via `list_icon_size(list)`.
+pub(super) unsafe fn picture(list: HWND, i: usize, cr: RECT, icon_size: Option<(i32, i32)>) -> Option<RECT> {
     let mut r = RECT { left: LVIR_ICON as i32, ..std::mem::zeroed() };
     if SendMessageW(list, LVM_GETITEMRECT, i, &mut r as *mut _ as isize) == 0 { return None; }
-    if r.bottom <= cr.top || r.right <= cr.left || r.top >= cr.bottom || r.left >= cr.right { return None; }
-    if r.bottom - r.top > r.right - r.left + 2 { r.top = r.bottom - (r.right - r.left); }
-    Some(r)
+    if !rects_intersect(r, cr) { return None; }
+    icon_square(r, icon_size).filter(|&sq| rects_intersect(sq, cr))
 }
 
 /// Where a details row's icon starts, from the row's left edge: after its check box, if there are any.
@@ -153,11 +189,14 @@ pub(crate) fn icon_x() -> i32 { sc(if checks::on() { 38 } else { 16 }) }
 pub(crate) unsafe fn draw_link_arrows_for(list: HWND, dc: HDC, cr: RECT, clip: RECT, details: bool, items: &[usize]) {
     if items.is_empty() || !non_empty_rect(clip) { return; }
     let (mut iw, mut ih) = (0, 0);
-    if details {
+    let icon_size = if details {
         let himl = SendMessageW(list, LVM_GETIMAGELIST, LVSIL_SMALL as usize, 0);
         if himl != 0 { ImageList_GetIconSize(himl as _, &mut iw, &mut ih); }
         if iw <= 0 || ih <= 0 { return; }
-    }
+        None
+    } else {
+        list_icon_size(list)
+    };
     let spacing = compact::cur();
     for &i in items {
         let Some((dir, name, link, path, has_picture)) = ST.with(|c| c.try_borrow().ok().and_then(|st| {
@@ -175,9 +214,8 @@ pub(crate) unsafe fn draw_link_arrows_for(list: HWND, dc: HDC, cr: RECT, clip: R
             } else {
                 None
             }
-        } else if let Some(r) = picture(list, i, cr) && rects_intersect(r, clip) {
-            let px = (r.right - r.left).min(r.bottom - r.top);
-            (px > 0).then_some((r.left, r.top, px))
+        } else if let Some(r) = picture(list, i, cr, icon_size) && rects_intersect(r, clip) {
+            Some((r.left, r.top, r.right - r.left))
         } else {
             None
         };
@@ -377,5 +415,43 @@ mod tests {
         assert!(needs_arrow_fallback(true, false), "shortcut without a successful shell composite keeps its arrow");
         assert!(!needs_arrow_fallback(true, true), "composited shell badge already includes the arrow");
         assert!(!needs_arrow_fallback(false, false), "regular files never receive a shortcut arrow");
+    }
+
+    fn rect_eq(a: Option<RECT>, b: Option<RECT>) -> bool {
+        match (a, b) {
+            (Some(x), Some(y)) => (x.left, x.top, x.right, x.bottom) == (y.left, y.top, y.right, y.bottom),
+            (None, None) => true,
+            _ => false,
+        }
+    }
+
+    #[test]
+    fn image_list_slot_matches_native_view_mode() {
+        assert_eq!(image_list_for_view(LV_VIEW_SMALLICON), LVSIL_SMALL);
+        assert_eq!(image_list_for_view(LV_VIEW_LIST), LVSIL_SMALL);
+        assert_eq!(image_list_for_view(LV_VIEW_ICON), LVSIL_NORMAL);
+    }
+
+    #[test]
+    fn icon_square_centers_square_icon_inside_wide_and_tall_lvir_icon() {
+        assert!(rect_eq(icon_square(rc(100, 20, 184, 72), Some((48, 48))), Some(rc(118, 22, 166, 70))));
+        assert!(rect_eq(icon_square(rc(10, 50, 26, 66), Some((16, 16))), Some(rc(10, 50, 26, 66))));
+        assert!(rect_eq(icon_square(rc(10, 50, 30, 70), Some((16, 16))), Some(rc(12, 52, 28, 68))));
+    }
+
+    #[test]
+    fn icon_square_places_grouped_padded_icon_at_bottom_of_centered_bitmap() {
+        assert!(rect_eq(icon_square(rc(100, 20, 184, 92), Some((48, 68))), Some(rc(118, 42, 166, 90))));
+        assert!(rect_eq(icon_square(rc(100, 20, 148, 88), Some((48, 68))), Some(rc(100, 40, 148, 88))));
+    }
+
+    #[test]
+    fn icon_square_handles_fallback_clamping_and_empty_rects() {
+        assert!(rect_eq(icon_square(rc(100, 20, 184, 68), None), Some(rc(118, 20, 166, 68))));
+        assert!(rect_eq(icon_square(rc(100, 20, 148, 88), None), Some(rc(100, 40, 148, 88))));
+        assert!(rect_eq(icon_square(rc(10, 20, 58, 68), Some((96, 96))), Some(rc(10, 20, 58, 68))));
+        assert!(rect_eq(icon_square(rc(100, 20, 184, 68), Some((0, 48))), Some(rc(118, 20, 166, 68))));
+        assert!(rect_eq(icon_square(rc(10, 10, 10, 50), Some((48, 48))), None));
+        assert!(rect_eq(icon_square(rc(20, 10, 10, 50), None), None));
     }
 }

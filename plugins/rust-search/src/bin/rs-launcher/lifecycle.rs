@@ -159,7 +159,7 @@ pub(crate) fn ease(v: &mut f32, target: f32, k: f32, eps: f32, moving: &mut bool
 }
 
 pub(crate) unsafe fn step(h: HWND) {
-    let (alpha, x, y, w, hgt, moving, gone, region) = st(|s| {
+    let (alpha, x, y, w, hgt, moving, gone, new_rgn) = st(|s| {
         let now = Instant::now();
         let dt = s.last.map_or(0.016, |l| (now - l).as_secs_f32()).min(0.05);
         s.last = Some(now);
@@ -177,14 +177,17 @@ pub(crate) unsafe fn step(h: HWND) {
         }
         menu_anim::step_menu(s, dt, winrust_common::motion::enabled(), &mut moving);
         let gone = s.ta == 0.0 && s.alpha == 0.0;
-        (s.alpha, s.x, s.y + s.slide as i32, (W as f32 * s.scale) as i32, s.height.round() as i32, moving, gone, s.round_with_region)
+        let (w, hgt) = ((W as f32 * s.scale) as i32, s.height.round() as i32);
+        let next = s.round_with_region.then_some((w, hgt, (RADIUS as f32 * s.scale) as i32 * 2));
+        let new_rgn = (next != s.last_rgn).then(|| { s.last_rgn = next; next });
+        (s.alpha, s.x, s.y + s.slide as i32, w, hgt, moving, gone, new_rgn)
     });
     SetLayeredWindowAttributes(h, 0, (alpha * 255.0).round() as u8, LWA_ALPHA);
     // no z-order change: show() put the card on top, and raising it every frame covered the IME candidate list (#138)
     SetWindowPos(h, null_mut(), x, y, w, hgt, SWP_NOACTIVATE | SWP_NOZORDER);
-    if region {
-        let r = (RADIUS as f32 * st(|s| s.scale)) as i32 * 2;
-        SetWindowRgn(h, CreateRoundRectRgn(0, 0, w + 1, hgt + 1, r, r), 1);
+    if let Some(rgn) = new_rgn {
+        let hrgn = rgn.map_or(null_mut(), |(rw, rh, r)| CreateRoundRectRgn(0, 0, rw + 1, rh + 1, r, r));
+        SetWindowRgn(h, hrgn, 1);
     }
     InvalidateRect(h, null(), 0);
     if gone {

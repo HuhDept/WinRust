@@ -156,8 +156,8 @@ pub fn issue_tool_body(kind: &str, description: &str, version: &str, win_build: 
     let _ = writeln!(s, "---");
     let _ = writeln!(s, "WinRust: {version}");
     let _ = writeln!(s, "Windows build: {win_build}");
-    if let Some(l) = logs {
-        if !l.trim().is_empty() {
+    if let Some(l) = logs
+        && !l.trim().is_empty() {
             let _ = writeln!(s);
             let _ = writeln!(s, "<details><summary>Logs</summary>");
             let _ = writeln!(s, "```text");
@@ -165,7 +165,6 @@ pub fn issue_tool_body(kind: &str, description: &str, version: &str, win_build: 
             let _ = writeln!(s, "```");
             let _ = writeln!(s, "</details>");
         }
-    }
     s
 }
 

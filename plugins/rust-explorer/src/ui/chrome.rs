@@ -204,12 +204,11 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
                     ClientToScreen(h, &mut sp);
                     let slot = send_tab_hover(d.target, sp);
                     let dir = ST.with_borrow(|st| st.tabs.get(d.from).map(|t| t.dir.clone()));
-                    if let (Some(slot), Some(dir)) = (slot, dir) {
-                        if send_tab_move(d.target, slot, &dir) {
+                    if let (Some(slot), Some(dir)) = (slot, dir)
+                        && send_tab_move(d.target, slot, &dir) {
                             PostMessageW(GetParent(h), WM_UI, 29, d.from as isize);
                             return 0;
                         }
-                    }
                     send_tab_leave(d.target);
                     return 0;
                 }

@@ -127,7 +127,10 @@ pub(super) unsafe fn on_lbuttondown(hwnd: HWND, lp: LPARAM) -> LRESULT {
                 SetTimer(hwnd, 2, 1500, None);
             }
             Some(Act::Do(Op::Hidden)) => open_prompt(hwnd, Prompt::Ssid),
-            Some(Act::Do(op)) => display_or_mute(hwnd, op),
+            Some(Act::Do(op)) => {
+                display_or_mute(hwnd, op);
+                if matches!(op, Op::BarFlag(117)) { refresh_page(hwnd); }
+            }
             Some(Act::Pick(op, row, at)) => open_pick(hwnd, op, row, at),
             Some(Act::Slide(dial, x)) => {
                 let (l, r) = track(rc.right, APP.with_borrow(|a| a.dpi));
@@ -165,6 +168,7 @@ pub(super) unsafe fn on_lbuttondown(hwnd: HWND, lp: LPARAM) -> LRESULT {
             Some(Act::BarPos(x)) => { let dpi = APP.with_borrow(|a| a.dpi); let (l, r) = col(rc.right, dpi); topbar_opts::position_ui::pick_position(x, l, r, dpi); InvalidateRect(hwnd, null(), 0); }
             Some(Act::PowerPill(x)) => { let dpi = APP.with_borrow(|a| a.dpi); let (l, r) = col(rc.right, dpi); topbar_opts::position_ui::click_power_order(x, l, r, dpi); InvalidateRect(hwnd, null(), 0); }
             Some(Act::BarMenuChip(ci, first, x)) => { let dpi = APP.with_borrow(|a| a.dpi); if topbar_opts::barmenu_ui::click_row(x, col(rc.right, dpi).1, dpi, ci, first) { refresh_page(hwnd); } }
+            Some(Act::CtxMenuChip(idx, first, x)) => { let dpi = APP.with_borrow(|a| a.dpi); if menu::custom_ui::click_row(x, col(rc.right, dpi).1, dpi, idx, first) { refresh_page(hwnd); } }
             Some(Act::Arr(x, y)) => {
                 let started = APP.with_borrow_mut(|a| {
                     let bx = arr_box(a, rc.right)?;

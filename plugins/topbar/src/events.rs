@@ -122,7 +122,15 @@ pub(super) unsafe extern "system" fn win_event(_: windows_sys::Win32::UI::Access
             }
             if pid == windows_sys::Win32::System::Threading::GetCurrentProcessId() { return; }
             crate::menu_dismiss::note_foreground(w);
-            if crate::run::suppressing_stock_start() && crate::run::is_stock_start(w) {
+            // Windows' own Start can still come up over ours when the injected Win mask is lost (an app that just
+            // crashed, a busy input queue). Send it away whenever our Start or launcher is open as well, not only
+            // inside the short suppress window (#3770).
+            if crate::run::is_stock_start(w)
+                && (crate::run::suppressing_stock_start() || fly::is_open(fly::Kind::Start) || {
+                    let l = crate::run::launcher_hwnd();
+                    !l.is_null() && IsWindowVisible(l) != 0
+                })
+            {
                 let launcher = crate::run::launcher_hwnd();
                 let prev = APP_FG.get();
                 let valid_prev = !prev.is_null() && IsWindow(prev) != 0 && IsWindowVisible(prev) != 0 && !crate::run::is_stock_start(prev);

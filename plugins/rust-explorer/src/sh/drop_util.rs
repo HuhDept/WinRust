@@ -135,8 +135,8 @@ fn run_virtual_drop_worker(job: VirtualDropJob) -> crate::actions::ShellTransfer
 
 pub(super) fn drop_virtual_folder(main: isize, data: &IDataObject, dir: &PathBuf, pt: POINTL, keys: MODIFIERKEYS_FLAGS, allowed: DROPEFFECT) -> Result<DROPEFFECT> {
     let eff_hint = virtual_drop_effect(allowed);
-    if main != 0 && eff_hint != DROPEFFECT_NONE {
-        if let Some(async_id) = super::drop_async::begin_async_drop(Some(data), eff_hint) {
+    if main != 0 && eff_hint != DROPEFFECT_NONE
+        && let Some(async_id) = super::drop_async::begin_async_drop(Some(data), eff_hint) {
             match super::drop_async::MarshaledDataObject::marshal(data) {
                 Ok(marshaled) => {
                     let pidls = super::portable::marshal_portable(&[], dir);
@@ -155,7 +155,6 @@ pub(super) fn drop_virtual_folder(main: isize, data: &IDataObject, dir: &PathBuf
                 Err(_) => super::drop_async::end_async_drop(Some(async_id), false),
             }
         }
-    }
     let h = HWND(main as *mut c_void);
     let eff = drop_virtual_folder_sync(h, data, dir, pt, keys, allowed)?;
     if eff != DROPEFFECT_NONE { crate::undo::record_unsupported(); }
