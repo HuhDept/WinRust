@@ -44,10 +44,10 @@ impl Anchor {
 }
 
 #[derive(Clone, Copy, PartialEq)]
-struct Owner { hwnd: HWND, uid: u32, guid: [u8; 16], cb: u32, ver: u32, custom: bool }
+struct Owner { hwnd: HWND, uid: u32, guid: [u8; 16], cb: u32, ver: u32, pid: u32, custom: bool }
 impl Owner {
     fn of(i: &TIcon) -> Self {
-        Self { hwnd: i.hwnd, uid: i.uid, guid: i.guid, cb: i.cb, ver: i.ver, custom: use_popup(i.ver, i.cb, i.standard_tip) }
+        Self { hwnd: i.hwnd, uid: i.uid, guid: i.guid, cb: i.cb, ver: i.ver, pid: i.pid, custom: use_popup(i.ver, i.cb, i.standard_tip) }
     }
 
     unsafe fn post(self, event: u32, anchor: Anchor) {
@@ -73,6 +73,12 @@ struct Hover { window: HWND, owner: Option<Owner>, system: i32, anchor: Anchor, 
 thread_local! { static ACTIVE: Cell<Option<Hover>> = const { Cell::new(None) }; }
 
 pub(crate) fn color() -> u32 { mix(pal().hover, pal().text, 0.14) }
+
+/// Process ID of the tray icon currently hovered on `window`, if any.
+pub(crate) fn active_pid(window: HWND) -> Option<u32> {
+    let pid = ACTIVE.get().filter(|v| v.window == window)?.owner?.pid;
+    (pid != 0).then_some(pid)
+}
 
 pub(super) fn icon_rect(index: usize) -> Option<RECT> {
     let active = ACTIVE.get()?;
@@ -101,6 +107,7 @@ pub(crate) unsafe fn primary(hwnd: HWND, key: i32) {
 
 pub(crate) unsafe fn start(window: HWND, index: Option<usize>, system: i32, icon: RECT) {
     if let Some(old) = ACTIVE.get() { leave(old.window); }
+    if fly::any_open() { return; }
     let Some(icon) = screen_bounds(window, icon) else { return };
     let mut panel = RECT::default();
     if GetWindowRect(window, &mut panel) == 0 { return; }
@@ -127,6 +134,7 @@ pub(crate) unsafe fn leave(window: HWND) {
 }
 
 pub(crate) unsafe fn moved(window: HWND) {
+    if fly::any_open() { leave(window); return; }
     if let Some(active) = ACTIVE.get().filter(|v| v.window == window)
         && let Some(app) = active.owner { app.post(WM_MOUSEMOVE, active.anchor); }
 }
@@ -138,6 +146,7 @@ fn has_text(tip: &str, key: &str) -> bool {
 // NIM_MODIFY during blinking must not restart the hover or reopen a client's popup.
 pub(crate) unsafe fn refresh() {
     let Some(mut active) = ACTIVE.get() else { return };
+    if fly::any_open() { leave(active.window); return; }
     let Some(old) = active.owner else { return };
     let info = TAPPS.with_borrow(|icons| icons.iter().find(|i| !i.hidden && i.hwnd == old.hwnd && i.uid == old.uid && i.guid == old.guid)
         .map(|i| (Owner::of(i), has_text(&i.tip, &i.key))));
@@ -166,6 +175,7 @@ unsafe fn preview_at(pid: u32, pt: POINT) -> bool {
 
 pub(crate) unsafe fn show(bar: HWND) {
     let Some(active) = ACTIVE.get() else { KillTimer(bar, TIMER); return };
+    if fly::any_open() { leave(active.window); return; }
     let mut pt = POINT::default();
     let mut r = RECT::default();
     GetCursorPos(&mut pt); // only to detect a missed leave
@@ -242,7 +252,7 @@ mod tests {
 
     #[test]
     fn switching_closes_the_old_popup_before_entering_the_next() {
-        let a = Owner { hwnd: null_mut(), uid: 1, guid: [0; 16], cb: 42, ver: 4, custom: true };
+        let a = Owner { hwnd: null_mut(), uid: 1, guid: [0; 16], cb: 42, ver: 4, pid: 1234, custom: true };
         let b = Owner { uid: 2, ..a };
         let mut events = Vec::new();
         for (icon, entering) in [(a,false), (b,true)] {
@@ -254,5 +264,20 @@ mod tests {
         legacy.events(true, |ev| v.push(ev));
         legacy.events(false, |ev| v.push(ev));
         assert_eq!(v, [WM_MOUSEMOVE, WM_MOUSELEAVE]);
+    }
+
+    #[test]
+    fn active_pid_matches_only_the_hovered_window_with_nonzero_pid() {
+        let win_a = 0x100usize as HWND;
+        let win_b = 0x200usize as HWND;
+        let anchor = Anchor::new(RECT::default(), RECT::default(), false, 0);
+        let owner = Owner { hwnd: null_mut(), uid: 1, guid: [0; 16], cb: 42, ver: 4, pid: 4321, custom: true };
+        ACTIVE.set(Some(Hover { window: win_a, owner: Some(owner), system: NONE, anchor, visible: false }));
+        assert_eq!(active_pid(win_a), Some(4321));
+        assert_eq!(active_pid(win_b), None);
+        ACTIVE.set(Some(Hover { window: win_a, owner: Some(Owner { pid: 0, ..owner }), system: NONE, anchor, visible: false }));
+        assert_eq!(active_pid(win_a), None);
+        ACTIVE.set(None);
+        assert_eq!(active_pid(win_a), None);
     }
 }
