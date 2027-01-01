@@ -76,7 +76,9 @@ mod tests {
         let top = top_bar_layout(bounds, 1.0).bar;
         let sel = Rect { left: 200, top: 200, right: 900, bottom: 500 };
         let bar = sel_bar_layout(sel, bounds, top, false, true, 1.0);
-        assert!(bar.bar.w() < 530, "icon-only bar should stay compact, got {}", bar.bar.w());
+        // 554 = 12 padding + 472 buttons + 44 gaps + 26 separators; the bound keeps the same 12px slack
+        // the bar had before Save As added one 36px icon pitch (32 button + 4 gap) to the old 518.
+        assert!(bar.bar.w() < 566, "icon-only bar should stay compact, got {}", bar.bar.w());
         assert_eq!(sel_tool_rect(&bar, Tool::Pen).unwrap().w(), 32);
         assert_eq!(bar.items.iter().find(|(a, _)| *a == SelAction::Copy).unwrap().1.w(), 32);
         let shapes = sel_tool_rect(&bar, Tool::Rect).unwrap();
