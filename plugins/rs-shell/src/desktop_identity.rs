@@ -172,7 +172,7 @@ fn handle_cmdline(handle: *mut std::ffi::c_void) -> Option<String> {
             let end = start.checked_add(bytes_cap)?;
             let ptr = us.buffer as usize;
             let slice_end = ptr.checked_add(len)?;
-            if ptr < start || slice_end > end { return None; }
+            if ptr < start || slice_end > end || !ptr.is_multiple_of(align_of::<u16>()) { return None; }
             let units = unsafe { std::slice::from_raw_parts(us.buffer, len / 2) };
             return Some(String::from_utf16_lossy(units));
         }

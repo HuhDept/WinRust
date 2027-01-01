@@ -83,7 +83,8 @@ pub(crate) fn spawn_outcome(already_up: bool, spawned: bool) -> TopbarStart {
 }
 
 /// Checks without launching whether policy (or a missing `topbar.exe` when no task exists) blocks DirectShell startup.
-pub(crate) fn precheck_direct_shell_block() -> Option<&'static str> {
+/// Returns `(reason, persist_fallback)`: transient `Paused`/`Inaccessible` skips hand off without setting `ShellFallback=1`.
+pub(crate) fn precheck_direct_shell_block() -> Option<(&'static str, bool)> {
     let paused = is_paused();
     let out = probe_topbar_policy(paused);
     let topbar_exists = find_exe("topbar.exe").is_file();
@@ -95,10 +96,10 @@ pub(crate) fn precheck_direct_shell_block() -> Option<&'static str> {
         return None;
     }
     match out.action {
-        LaunchAction::Skip(SkipReason::Paused) => Some("paused"),
-        LaunchAction::Skip(SkipReason::Disabled) => Some("disabled"),
-        LaunchAction::Skip(SkipReason::Inaccessible) => Some("inaccessible"),
-        LaunchAction::DirectSpawn => Some("topbar.exe missing"),
+        LaunchAction::Skip(SkipReason::Paused) => Some(("paused", false)),
+        LaunchAction::Skip(SkipReason::Disabled) => Some(("disabled", true)),
+        LaunchAction::Skip(SkipReason::Inaccessible) => Some(("inaccessible", false)),
+        LaunchAction::DirectSpawn => Some(("topbar.exe missing", true)),
         LaunchAction::RunTask => None,
     }
 }

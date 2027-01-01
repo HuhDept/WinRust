@@ -31,12 +31,12 @@ pub fn com_init_outcome(hr: i32) -> Result<bool, u32> {
     }
 }
 
-struct ComGuard(bool);
+struct ComGuard(bool, std::marker::PhantomData<*const ()>);
 
 impl ComGuard {
     fn init() -> Result<Self, u32> {
         let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-        com_init_outcome(hr.0).map(Self)
+        com_init_outcome(hr.0).map(|uninit| Self(uninit, std::marker::PhantomData))
     }
 }
 
