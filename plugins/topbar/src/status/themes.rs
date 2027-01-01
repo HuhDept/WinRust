@@ -39,31 +39,25 @@ pub(crate) unsafe fn speaker_level(dc: HDC, rc: RECT, ink: u32, level: i32, mute
 
 pub(crate) unsafe fn battery(dc: HDC, cx: i32, cy: i32, side: i32, ink: u32) -> bool {
     let (pct, ac) = BAT.get();
-    if !ac { return draw(dc, cx, cy, side, power(pct), ink); }
     let theme = opt(Opt::SystemIcons);
     let side = if theme == 5 { side * 9 / 10 } else { side }.max(1);
-    let ink = if crate::paint::battery_moves(pct, ac) {
+    let fill_col = if ac && crate::paint::battery_moves(pct, ac) {
         mix(ink, icon_ink(), pulse(now_ms()))
     } else { ink };
     if theme == 0 {
-        // Classic uses the native outline, including in Quick Settings.
-        let left = cx - side / 2;
-        let right = left + side - sc(3);
-        let h = side / 4;
-        let b = RECT { left, right, top: cy - h, bottom: cy + h };
-        fill(dc, b, ink, sc(4));
-        let d = sc(1);
-        fill(dc, RECT { left: left+d, right: right-d, top: cy-h+d, bottom: cy+h-d }, pal().bg, sc(3));
-        fill(dc, RECT { left: right+d, right: right+sc(3), top: cy-h/2, bottom: cy+h/2 }, ink, d);
-        crate::paint::battery_level(dc, b, pct, ac, ink);
+        // Classic uses a monochrome outline with semantic inner fill, including in Quick Settings.
+        crate::paint::battery_icon(dc, cx, cy, side, pct, ac, icon_ink(), fill_col);
         return true;
     }
+    if !ac { return draw(dc, cx, cy, side, power(pct), ink); }
+    let Some(cavity) = plugged_cavity(theme) else { return false };
     let Some(alpha) = plugged_mask(theme, pct) else { return false };
-    if !render(dc, cx, cy, side, ink, &alpha) { return false; }
-    // Keep the centre of upright cells clear so the level is readable.
-    let x = if matches!(theme, 3 | 5) { cx + side / 4 } else { cx };
-    let half = side * 3 / 8;
-    crate::paint::bolt(dc, RECT { left: x-half, right: x+half, top: cy-half, bottom: cy+half });
+    if !render_two_tone(dc, cx, cy, side, icon_ink(), fill_col, cavity, &alpha) { return false; }
+    // Keep horizontal bolts inside the battery body and upright bolts compact beside the cell.
+    let upright = cavity.4;
+    let x = if upright { cx + side / 4 } else { cx };
+    let half = if upright { (side / 4).max(3) } else { (side * 3 / 16).max(3) };
+    crate::paint::bolt(dc, RECT { left: x - half, right: x + half, top: cy - half, bottom: cy + half });
     true
 }
 
@@ -72,17 +66,21 @@ fn pulse(ms: u64) -> f32 {
     0.48 * (1.0 - (2.0 * phase - 1.0).abs())
 }
 
+fn plugged_cavity(theme: u32) -> Option<(i32, i32, i32, i32, bool)> {
+    match theme {
+        1 => Some((8, 16, 32, 32, false)),
+        2 => Some((8, 16, 36, 32, false)),
+        3 => Some((18, 12, 30, 40, true)),
+        4 => Some((6, 14, 38, 34, false)),
+        5 => Some((18, 14, 30, 36, true)),
+        _ => None,
+    }
+}
+
 // Keep the library's casing and terminal. Replace the fixed bars inside its
 // 48px full-battery mask with continuous coverage, including a fractional edge.
 fn plugged_mask(theme: u32, pct: i32) -> Option<[u8; AREA]> {
-    let (left, top, right, bottom, upright) = match theme {
-        1 => (8, 16, 32, 32, false),
-        2 => (8, 16, 36, 32, false),
-        3 => (18, 12, 30, 40, true),
-        4 => (6, 14, 38, 34, false),
-        5 => (18, 14, 30, 36, true),
-        _ => return None,
-    };
+    let (left, top, right, bottom, upright) = plugged_cavity(theme)?;
     let mut alpha = [0; AREA];
     alpha.copy_from_slice(mask(theme, 11)?);
     let span = if upright { bottom - top } else { right - left };
@@ -146,7 +144,7 @@ pub(crate) unsafe fn control(dc: HDC, glyph: &str, rc: RECT, ink: u32, flags: u3
         "\u{E74F}" | "\u{E767}" => { let (v,m) = VOL.get(); sound(v,m) }
         "\u{E83E}" | "\u{E83F}" => {
             let (pct, ac) = BAT.get();
-            if ac {
+            if ac || opt(Opt::SystemIcons) == 0 {
                 let side = sc(22).min(rc.right - rc.left).min(rc.bottom - rc.top);
                 if battery(dc, (rc.left + rc.right)/2, (rc.top + rc.bottom)/2, side, ink) { return; }
             }
@@ -191,6 +189,47 @@ unsafe fn render(dc: HDC, cx: i32, cy: i32, side: i32, color: u32, alpha: &[u8])
         GdipSetInterpolationMode(graphics, InterpolationModeHighQualityBicubic);
         GdipSetPixelOffsetMode(graphics, PixelOffsetModeHighQuality);
         drawn = GdipDrawImageRectI(graphics, bitmap.cast(), cx - side/2, cy - side/2, side, side) == 0;
+        GdipDeleteGraphics(graphics);
+    }
+    GdipDisposeImage(bitmap.cast());
+    drawn
+}
+
+/// Renders a 48px alpha mask with `outline` outside `cavity` and `fill` inside `cavity`.
+unsafe fn render_two_tone(
+    dc: HDC,
+    cx: i32,
+    cy: i32,
+    side: i32,
+    outline: u32,
+    fill: u32,
+    cavity: (i32, i32, i32, i32, bool),
+    alpha: &[u8],
+) -> bool {
+    let [or, og, ob, _] = outline.to_le_bytes();
+    let [fr, fg, fb, _] = fill.to_le_bytes();
+    let (left, top, right, bottom, _) = cavity;
+    let mut pixels = [0u32; AREA];
+    for (i, (&a, p)) in alpha.iter().zip(pixels.iter_mut()).enumerate() {
+        let (x, y) = ((i % SIDE) as i32, (i / SIDE) as i32);
+        let (r, g, b) = if (left..right).contains(&x) && (top..bottom).contains(&y) {
+            (fr, fg, fb)
+        } else {
+            (or, og, ob)
+        };
+        *p = u32::from_le_bytes([b, g, r, a]);
+    }
+    let mut bitmap = null_mut();
+    let n = SIDE as i32;
+    if GdipCreateBitmapFromScan0(n, n, n * 4, 0x0026_200A, pixels.as_mut_ptr().cast(), &mut bitmap) != 0 {
+        return false;
+    }
+    let mut graphics = null_mut();
+    let mut drawn = false;
+    if GdipCreateFromHDC(dc, &mut graphics) == 0 {
+        GdipSetInterpolationMode(graphics, InterpolationModeHighQualityBicubic);
+        GdipSetPixelOffsetMode(graphics, PixelOffsetModeHighQuality);
+        drawn = GdipDrawImageRectI(graphics, bitmap.cast(), cx - side / 2, cy - side / 2, side, side) == 0;
         GdipDeleteGraphics(graphics);
     }
     GdipDisposeImage(bitmap.cast());
@@ -275,6 +314,17 @@ mod tests {
             }
             assert_eq!(area(-1), empty);
             assert_eq!(area(101), empty + capacity);
+        }
+    }
+
+    #[test]
+    fn plugged_cavity_bounds_fit_within_mask() {
+        assert!(plugged_cavity(0).is_none());
+        assert!(plugged_cavity(6).is_none());
+        for theme in 1..=5 {
+            let (l, t, r, b, _) = plugged_cavity(theme).unwrap();
+            assert!(0 < l && l < r && r < SIDE as i32);
+            assert!(0 < t && t < b && b < SIDE as i32);
         }
     }
 }
