@@ -7,6 +7,8 @@ use super::draw::paint;
 use super::layout::*;
 use super::layout::clock_w;
 use super::layout::hit;
+#[path = "tray_hover.rs"]
+mod tray_hover;
 
 pub(super) const PREVIEW_TIMER: usize = 0x2550; // the pointer has rested on a button
 const MAX_TRAY_SLOTS: i32 = 512; // TAPP (-1000)..-488 stays strictly below negative control ids (-41..-1)
@@ -202,35 +204,7 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             if HOT.replace(now) != now {
                 tray::hover::leave(hwnd);
                 SetTimer(hwnd, PREVIEW_TIMER, crate::bar::input::hover_ms(crate::opt(crate::Opt::PreviewDelay), false).0, None);
-                // measured at this monitor's scale, as the bar is painted: the tip appears over the cell
-                if floats(hwnd) && is_tray_hit(now.1) {
-                    // the dock's own slots: the chevron first, then the main bar's icons
-                    if let Some((index, cell)) = dock::tray_cell(hwnd, now.1) {
-                        let rect = index.and_then(|i| dock::tray_rect(hwnd, i)).unwrap_or(cell);
-                        tray::hover::start(hwnd, index, if index.is_none() { TAPP } else { NONE }, rect);
-                    }
-                } else if is_tray_hit(now.1) || matches!(now.1, CLOCK | CHEV | LANG | WIFI_I | VOL_I | BAT_I) { at_monitor(hwnd, || {
-                    let mut cr = RECT::default();
-                    GetClientRect(hwnd, &mut cr);
-                    let (side, shown, foot) = right_with_footer(hwnd);
-                    if matches!(now.1, LANG | WIFI_I | VOL_I | BAT_I) {
-                        let cell = foot.and_then(|f| f.status.rect_of(now.1)).unwrap_or(cr);
-                        tray::hover::start(hwnd, None, now.1, cell);
-                    } else if matches!(now.1, CLOCK | CHEV) {
-                        let cell = match (now.1, foot) {
-                            (CLOCK, Some(f)) => f.clock.unwrap_or(cr),
-                            (_, Some(f)) => f.tray.bounds(f.tray_top, 0),
-                            (CLOCK, None) => RECT { left: cr.right - side.clock_w, right: cr.right - sc(6), ..cr },
-                            (_, None) => { let left = side.tray_x(cr.right, 0); RECT { left, right: left + side.cell, ..cr } }
-                        };
-                        tray::hover::start(hwnd, None, if now.1 == CHEV { TAPP } else { CLOCK }, cell);
-                    } else {
-                        let slot = (now.1 - TAPP) as usize;
-                        let size = sc(tray::tray_px());
-                        let cell = foot.map_or_else(|| tray_icon_bounds(cr, &side, slot, size), |f| f.tray.icon(f.tray_top, slot + 1, size));
-                        tray::hover::start(hwnd, shown.get(slot).copied(), NONE, cell);
-                    }
-                }); }
+                tray_hover::start(hwnd, now.1);
                 InvalidateRect(hwnd, null(), 0);
             } else { tray::hover::moved(hwnd); }
         }
