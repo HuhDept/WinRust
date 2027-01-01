@@ -184,19 +184,19 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
         if nm.hdr.hwndFrom == hdr && nm.hdr.code == NM_CUSTOMDRAW {
             return match nm.dwDrawStage {
                 CDDS_PREPAINT => {
-                    fill_rect_solid(nm.hdc, &nm.rc, pal().bg); // the bar behind the columns too
+                    fill_rect_solid(nm.hdc, &nm.rc, if win11::active() { listbg() } else { pal().bg }); // the bar behind the columns too
                     (CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT) as isize
                 }
                 CDDS_POSTPAINT => { // the theme has painted its own colour right of the last column
                     let mut r: RECT = std::mem::zeroed();
                     GetClientRect(hdr, &mut r);
                     r.left = widths_now(h).iter().sum();
-                    fill_rect_solid(nm.hdc, &r, pal().bg);
+                    fill_rect_solid(nm.hdc, &r, if win11::active() { listbg() } else { pal().bg });
                     CDRF_DODEFAULT as isize
                 }
                 CDDS_ITEMPREPAINT => {
                     let (dc, r, i) = (nm.hdc, nm.rc, nm.dwItemSpec);
-                    fill_rect_solid(dc, &r, pal().bg);
+                    fill_rect_solid(dc, &r, if win11::active() { listbg() } else { pal().bg });
                     let mut client = RECT::default();
                     GetClientRect(h, &mut client);
                     if r.right < client.right && r.right > r.left {

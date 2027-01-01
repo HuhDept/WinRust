@@ -33,23 +33,40 @@ pub unsafe fn finish_text_frame() {
     if frame.labels.is_empty() { return; }
     let drawn = with_engine(|slot| {
         let Some(e) = slot.as_ref() else { return false };
-        let (rt, brush) = if frame.premul {
-            let (Some(rt), Some(b)) = (&e.rt_alpha, &e.brush_alpha) else { return false };
-            (rt, b)
-        } else { (&e.rt_opaque, &e.brush_opaque) };
-        unsafe {
-            if rt.BindDC(WHDC(frame.dc as _), &frame.bounds).is_err() {
-                *slot = None;
-                return false;
+        // One pass per antialiasing target that has labels in this frame: opaque ClearType, opaque grayscale (window chrome),
+        // premultiplied grayscale. Each pass copies its bounds in and out of Direct2D, so only the kinds in use are drawn.
+        for kind in 0..3u8 {
+            if !frame.labels.iter().any(|l| l.kind == kind) {
+                continue;
             }
-            rt.BeginDraw();
-            for item in &frame.labels {
-                rt.PushAxisAlignedClip(&item.clip, windows::Win32::Graphics::Direct2D::D2D1_ANTIALIAS_MODE_ALIASED);
-                brush.SetColor(&item.color);
-                rt.DrawText(&item.text, &item.format, &item.rect, brush, item.flags, DWRITE_MEASURING_MODE_NATURAL);
-                rt.PopAxisAlignedClip();
+            let (rt, brush) = match kind {
+                2 => match (&e.rt_alpha, &e.brush_alpha) {
+                    (Some(rt), Some(b)) => (rt, b),
+                    _ => return false,
+                },
+                1 => match (&e.rt_gray, &e.brush_gray) {
+                    (Some(rt), Some(b)) => (rt, b),
+                    _ => return false,
+                },
+                _ => (&e.rt_opaque, &e.brush_opaque),
+            };
+            unsafe {
+                if rt.BindDC(WHDC(frame.dc as _), &frame.bounds).is_err() {
+                    *slot = None;
+                    return false;
+                }
+                rt.BeginDraw();
+                for item in frame.labels.iter().filter(|l| l.kind == kind) {
+                    rt.PushAxisAlignedClip(&item.clip, windows::Win32::Graphics::Direct2D::D2D1_ANTIALIAS_MODE_ALIASED);
+                    brush.SetColor(&item.color);
+                    rt.DrawText(&item.text, &item.format, &item.rect, brush, item.flags, DWRITE_MEASURING_MODE_NATURAL);
+                    rt.PopAxisAlignedClip();
+                }
+                if rt.EndDraw(None, None).is_err() {
+                    *slot = None;
+                    return false;
+                }
             }
-            if rt.EndDraw(None, None).is_err() { *slot = None; return false; }
         }
         true
     });

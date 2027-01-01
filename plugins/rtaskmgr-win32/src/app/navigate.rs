@@ -65,7 +65,7 @@ impl App {
         ui.row_focus = true;
         // держим выбранную строку в видимой области
         if let Some(h) = ui.lay.as_ref().map(|l| l.rows_area.h() as f64) {
-            let rh = (ROW_H * self.scale).round();
+            let rh = (crate::draw::row_h_for(ui.page) * self.scale).round();
             let (top, bot) = (t as f64 * rh, (t as f64 + 1.0) * rh);
             if top < ui.scroll {
                 ui.scroll = top;
@@ -82,7 +82,7 @@ impl App {
         self.go_page(Page::Details);
         let Some(t) = self.ui.borrow().rows.iter().position(|r| r.pids == [pid]) else { return };
         self.select_row(t);
-        self.ui.borrow_mut().scroll = t as f64 * (ROW_H * self.scale).round() - area / 2.0; // the next painting keeps it within the list
+        self.ui.borrow_mut().scroll = t as f64 * (crate::draw::row_h_for(Page::Details) * self.scale).round() - area / 2.0; // the next painting keeps it within the list
     }
 
     /// Keys that mean the same on every page. True: done with.
@@ -174,7 +174,8 @@ impl App {
         let at = {
             let ui = self.ui.borrow();
             let Some(lay) = &ui.lay else { return };
-            let below = |i: usize| lay.rows_area.t + ((i + 1) as f64 * (ROW_H * self.scale).round() - ui.scroll) as i32;
+            let rh = (crate::draw::row_h_for(ui.page) * self.scale).round();
+            let below = |i: usize| lay.rows_area.t + ((i + 1) as f64 * rh - ui.scroll) as i32;
             if perf { Some((lay.perf_main.l, lay.perf_main.t)) } else { row.map(|i| (lay.rows_area.l + (40.0 * self.scale) as i32, below(i))) }
         };
         self.invalidate();

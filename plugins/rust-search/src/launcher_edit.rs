@@ -25,8 +25,9 @@ pub(super) fn history_h(s: &St) -> i32 {
 }
 pub(super) fn chip(i: usize, n: usize, scale: f32) -> RECT {
     let p = |v: i32| (v as f32 * scale).round() as i32;
-    let w = ((W - 28) / n as i32).min(192);
-    RECT { left: p(14 + i as i32 * w), right: p(14 + (i as i32 + 1) * w - 5), top: p(9), bottom: p(35) }
+    // Fluent chip: 28 px tall, 4 px radius, 6 px apart, aligned with the 8 px card inset of the search box.
+    let w = ((W - 20) / n as i32).min(200);
+    RECT { left: p(8 + i as i32 * w), right: p(8 + (i as i32 + 1) * w - 6), top: p(4), bottom: p(32) }
 }
 impl St {
     pub(super) fn cursor(&self) -> usize {
@@ -231,7 +232,7 @@ pub(super) unsafe fn press(h: HWND, x: i32, y: i32, drag: bool) -> bool {
             return false;
         }
         let widths = positions(dc, s.fonts[F_INPUT], &s.text);
-        let x = x - p(58) + s.edit.offset;
+        let x = x - p(INPUT_TEXT_X) + s.edit.offset;
         let i = (0..widths.len())
             .filter(|&j| j == s.text.len() || !(0xdc00..0xe000).contains(&s.text[j]))
             .min_by_key(|&j| (x - widths[j]).abs())

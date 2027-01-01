@@ -55,7 +55,9 @@ pub unsafe fn paint_status(h: HWND) {
     }
 
     let strip = rc(0, cr.bottom - sc(STATUS_H), cr.right, cr.bottom);
-    let bg = CreateSolidBrush(pal().bg);
+    // stock Windows 11 Explorer: #1C1C1C status bar in the dark look, #F3F3F3 in the light one
+    let sbg = if win11::active() { win11::tok().status } else { pal().bg };
+    let bg = CreateSolidBrush(sbg);
     FillRect(dc, &strip, bg);
     DeleteObject(bg);
     winrust_common::style::backdrop(dc, strip, sc(100) as f32 / 100.0);

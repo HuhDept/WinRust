@@ -47,7 +47,7 @@ pub(crate) unsafe fn folder_read(h: HWND) {
 
 /// The rows once more, now that more is known; never moves a selection or changes the command under an open menu.
 pub(crate) unsafe fn suggest_again(h: HWND) {
-    if st(|s| s.run && s.ta > 0.0 && s.menu.is_none() && s.sel == 0 && !s.all && !s.text.is_empty()) { text_changed(h); }
+    if st(|s| s.run && s.open && s.menu.is_none() && s.sel == 0 && !s.all && !s.text.is_empty()) { text_changed(h); }
 }
 
 pub(crate) const WM_GONE: u32 = WM_APP + 13;
@@ -75,9 +75,9 @@ pub(crate) unsafe fn drop_gone(h: HWND) {
         // not under an open menu or a name box: they belong to a row
         if !s.recent || s.menu.is_some() || s.rename.is_some() || s.purge.is_some() { return false; }
         s.sel = recent::drop_gone(&mut s.results, s.sel, &gone);
-        s.top = s.top.min(s.results.len().saturating_sub(MAX_ROWS)).min(s.sel);
         s.recent = !s.results.is_empty();
-        s.th = target_height(s);
+        s.rebuild();
+        (s.top, s.sel) = (0, s.sel.min(s.results.len().saturating_sub(1)));
         true
     });
     if changed { start_anim(h); }
@@ -85,6 +85,10 @@ pub(crate) unsafe fn drop_gone(h: HWND) {
 
 pub(crate) unsafe fn show(h: HWND, run: bool) {
     load_mods(h);
+    // Windows' app mode may have flipped while the card was hidden: fonts and frame follow before the first frame.
+    if native::refresh_from_system() {
+        apply_style(h);
+    }
     let (x, y) = {
         let mut pt: POINT = zeroed();
         GetCursorPos(&mut pt);
@@ -114,91 +118,40 @@ pub(crate) unsafe fn show(h: HWND, run: bool) {
         (s.rename, s.menu) = (None, None);
         s.set_stale(!run && !s.text.is_empty());
         if matches!(s.purge, Some(Purge::Confirm { .. })) { s.purge = None; next_purge_seq(); }
-        (s.top, s.sel, s.sel_f, s.caret) = (0, 0, 0.0, true);
-        s.th = target_height(s);
-        if winrust_common::motion::enabled() {
-            (s.height, s.alpha, s.ta, s.slide, s.x, s.y, s.last) = (s.th, 0.0, 1.0, 16.0 * s.scale, x, y, None);
-        } else {
-            // animation effects off: no fade and no slide, the card is there at its size at once
-            (s.height, s.alpha, s.ta, s.slide, s.x, s.y, s.last) = (s.th, 1.0, 1.0, 0.0, x, y, None);
-        }
+        s.rebuild();
+        (s.top, s.sel, s.caret) = (0, 0, true);
+        // everything applies at once: shown, sized and placed in this call, no fade, slide or easing frames
+        (s.open, s.x, s.y) = (true, x, y);
     });
-    let (w, hgt, slide, alpha) = st(|s| ((W as f32 * s.scale) as i32, s.height as i32, s.slide as i32, s.alpha));
-    SetLayeredWindowAttributes(h, 0, (alpha * 255.0).round() as u8, LWA_ALPHA);
-    SetWindowPos(h, HWND_TOPMOST, x, y + slide, w, hgt, SWP_SHOWWINDOW);
+    let (w, hgt, region, scale) = st(|s| ((W as f32 * s.scale) as i32, target_height(s).round() as i32, s.round_with_region, s.scale));
+    SetLayeredWindowAttributes(h, 0, 255, LWA_ALPHA); // layered for the shadow and rounding: fully opaque from the first frame
+    SetWindowPos(h, HWND_TOPMOST, x, y, w, hgt, SWP_SHOWWINDOW);
+    if region {
+        let r = (RADIUS as f32 * scale) as i32 * 2;
+        SetWindowRgn(h, CreateRoundRectRgn(0, 0, w + 1, hgt + 1, r, r), 1);
+    }
     winrust_common::fg::force(h); // a plain SetForegroundWindow may be refused: the card shows, typing goes elsewhere (#72)
     place_ime(h); // before the first keystroke: an IME turned on inside the card must not fall back to (0, 0)
     KillTimer(h, T_DEACTIVATE); // a re-check left over from an earlier open must not close this card
     caret::restart(h);
-    start_anim(h);
+    InvalidateRect(h, null(), 0);
     if !run { check_recent(h); drives::check(h, None); }
     if run { refresh_programs(h); } else if st(|s| !s.text.is_empty()) { refresh(h); }
     mods_rt::search_card(!run);
 }
+
 pub(crate) unsafe fn hide(h: HWND) {
     finish_ime(h);
     KillTimer(h, T_DEACTIVATE); // the card closes on its own now: a pending re-check must not hide it again
     QUERY_SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst); // stops a content search nobody waits for
     content::release(); // the cache is hundreds of MB: not kept while the card is hidden
     st(|s| {
-        if s.ta > 0.0 { s.remember(); }
-        s.ta = 0.0;
+        if s.open { s.remember(); }
+        s.open = false;
         s.edit.drag = false;
     });
-    start_anim(h);
+    start_anim(h); // hides the window at once and stops the caret timer
     mods_rt::search_card(false);
-}
-
-pub(crate) fn ease(v: &mut f32, target: f32, k: f32, eps: f32, moving: &mut bool) {
-    *v += (target - *v) * k;
-    if (*v - target).abs() < eps {
-        *v = target;
-    } else {
-        *moving = true;
-    }
-}
-
-pub(crate) unsafe fn step(h: HWND) {
-    let (alpha, x, y, w, hgt, moving, gone, new_rgn) = st(|s| {
-        let now = Instant::now();
-        let dt = s.last.map_or(0.016, |l| (now - l).as_secs_f32()).min(0.05);
-        s.last = Some(now);
-        let (k, ks) = (1.0 - (-dt * 20.0).exp(), 1.0 - (-dt * 32.0).exp());
-        let mut moving = false;
-        let want_row = (s.sel - s.top) as f32;
-        if winrust_common::motion::enabled() {
-            ease(&mut s.alpha, s.ta, k, 0.004, &mut moving);
-            ease(&mut s.height, s.th, k, 0.6, &mut moving);
-            ease(&mut s.slide, 0.0, k, 0.6, &mut moving);
-            ease(&mut s.sel_f, want_row, ks, 0.01, &mut moving);
-        } else {
-            // no easing: everything is at its target; a hide still runs through here to hide the window and drop the timers
-            (s.alpha, s.height, s.slide, s.sel_f) = (s.ta, s.th, 0.0, want_row);
-        }
-        menu_anim::step_menu(s, dt, winrust_common::motion::enabled(), &mut moving);
-        let gone = s.ta == 0.0 && s.alpha == 0.0;
-        let (w, hgt) = ((W as f32 * s.scale) as i32, s.height.round() as i32);
-        let next = s.round_with_region.then_some((w, hgt, (RADIUS as f32 * s.scale) as i32 * 2));
-        let new_rgn = (next != s.last_rgn).then(|| { s.last_rgn = next; next });
-        (s.alpha, s.x, s.y + s.slide as i32, w, hgt, moving, gone, new_rgn)
-    });
-    SetLayeredWindowAttributes(h, 0, (alpha * 255.0).round() as u8, LWA_ALPHA);
-    // no z-order change: show() put the card on top, and raising it every frame covered the IME candidate list (#138)
-    SetWindowPos(h, null_mut(), x, y, w, hgt, SWP_NOACTIVATE | SWP_NOZORDER);
-    if let Some(rgn) = new_rgn {
-        let hrgn = rgn.map_or(null_mut(), |(rw, rh, r)| CreateRoundRectRgn(0, 0, rw + 1, rh + 1, r, r));
-        SetWindowRgn(h, hrgn, 1);
-    }
-    InvalidateRect(h, null(), 0);
-    if gone {
-        ShowWindow(h, SW_HIDE);
-        KillTimer(h, T_ANIM);
-        KillTimer(h, T_CARET);
-    } else if !moving {
-        KillTimer(h, T_ANIM);
-    } else if winrust_common::motion::enabled() {
-        winrust_common::frames::next(h, T_ANIM);
-    }
 }
 
 // The pipe query runs on a worker thread: a service that is slow or stuck must never freeze the card
@@ -238,7 +191,8 @@ pub(crate) unsafe fn refresh(h: HWND) {
         res.extend(apps);
         res.extend(quick::answers(&q, &mods, winrust_common::proc::list));
         res.extend(mods_rt::search_rows(&q, &scripts));
-        res.extend(place::ordered(found));
+        // file hits: the best name matches first (exact, prefix, word start, inside), then the place-kind order of `place`
+        res.extend(rank::best(found, &q));
         if QUERY_SEQ.load(SeqCst) == seq {
             *ANSWER.lock().unwrap() = Some((seq, res));
             unsafe { PostMessageW(hw as HWND, WM_RESULTS, 0, 0) };
@@ -279,11 +233,13 @@ pub(crate) unsafe fn apply_results(h: HWND, res: Vec<String>) {
         s.results = res;
         s.set_stale(false);
         s.recent = false;
+        s.rebuild();
         if !grown {
             s.menu = None;
-            (s.top, s.sel, s.sel_f) = (0, 0, 0.0);
+            (s.top, s.sel) = (0, 0);
+        } else {
+            s.top = lines::clamp_top(&s.lines, s.top);
         }
-        s.th = target_height(s);
     });
     probe_results(h);
     start_anim(h);
@@ -296,10 +252,9 @@ pub(crate) unsafe fn apply_recent(h: HWND) {
         s.recent = !s.results.is_empty();
         s.menu = None;
         s.set_stale(false);
-        (s.top, s.sel, s.sel_f) = (0, 0, 0.0);
-        s.th = target_height(s);
+        s.rebuild();
+        (s.top, s.sel) = (0, 0);
     });
     start_anim(h);
     check_recent(h);
 }
-

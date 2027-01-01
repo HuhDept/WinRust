@@ -25,7 +25,7 @@ pub(crate) unsafe fn icon_path(p: &str, run: bool) -> String {
 // Icons load on a worker thread: SHGetFileInfoW can hang for minutes on a cloud-only file or an offline drive,
 // and on the window thread that froze the card for good (#134). Rows show without an icon until it arrives.
 pub(crate) const WM_ICONS: u32 = WM_APP + 9;
-pub(crate) static ICONS_DONE: std::sync::Mutex<Vec<(String, isize)>> = std::sync::Mutex::new(Vec::new());
+pub(crate) static ICONS_DONE: std::sync::Mutex<Vec<(String, isize, String)>> = std::sync::Mutex::new(Vec::new()); // path, icon, Windows' type name
 
 /// Where the IME should put its composition text and its candidate list: the spot the input row draws the caret at.
 ///
@@ -46,13 +46,14 @@ pub(crate) unsafe fn place_ime(h: HWND) {
     let widths = editor::positions(dc, font, &text);
     ReleaseDC(h, dc);
     let left = st(|s| {
-        s.edit.offset = editor::scroll(s.edit.offset, widths[cursor], *widths.last().unwrap(), rc.right - p(86));
+        // text area: INPUT_TEXT_X from the left, 20 px (8 px field inset + 12 px padding) from the right
+        s.edit.offset = editor::scroll(s.edit.offset, widths[cursor], *widths.last().unwrap(), rc.right - p(INPUT_TEXT_X + 20));
         s.edit.offset
     });
-    let x = p(58) + (widths[start] - left).max(0) + p(2);
+    let x = p(INPUT_TEXT_X) + (widths[start] - left).max(0) + p(2);
     // the composition runs at the input row's baseline; the candidate list opens just under the whole input row, so neither
     // the card nor the typed text hides it (it used to start inside the input box, which read as "jumping to the top")
-    let (top, bottom) = (p(extra + INPUT_H / 2 - 12), p(extra + INPUT_H + 6));
+    let (top, bottom) = (p(extra + INPUT_H / 2 - 12), p(extra + FIELD_Y + FIELD_H + 6));
     let imc = ImmGetContext(h);
     if !imc.is_null() {
         let mut cf: COMPOSITIONFORM = zeroed();
@@ -73,7 +74,7 @@ pub(crate) unsafe fn place_ime(h: HWND) {
 /// Restates the IME position after anything that can move the caret or hand the card to another input method.
 pub(crate) unsafe fn ime_follow(h: HWND) {
     // only while the card is on screen and no dialog of ours has it: a hidden card has no caret to point at
-    if IsWindowVisible(h) != 0 && st(|s| s.ta > 0.0) {
+    if IsWindowVisible(h) != 0 && st(|s| s.open) {
         place_ime(h);
     }
 }
@@ -165,11 +166,29 @@ pub(crate) unsafe fn ensure_icons(h: HWND) {
                 }
             }
         }
+        if s.types.len() > 600 {
+            s.types.clear();
+        }
     });
     // a pending path is cached as 0 at once, so it is asked for only once even if its worker never returns
     let need: Vec<String> = st(|s| {
-        let need: Vec<String> = s.results.iter().skip(s.top).take(MAX_ROWS).filter(|p| !s.icons.contains_key(*p) && quick::split(p).is_none()).cloned().collect();
-        need.iter().for_each(|p| _ = s.icons.insert(p.clone(), 0));
+        let mut need = Vec::new();
+        for sh in lines::window(&s.lines, s.top, drives::rows(s), content_h(s)) {
+            if let lines::Line::Row(i) = &s.lines[sh.line] {
+                if let Some(p) = s.results.get(*i) {
+                    if quick::split(p).is_none() && !s.icons.contains_key(p) {
+                        s.icons.insert(p.clone(), 0);
+                        need.push(p.clone());
+                    }
+                }
+            }
+        }
+        // the selected row's type name is needed for the details pane even when its icon was fetched before
+        if !s.run && let Some(p) = s.results.get(s.sel) {
+            if quick::split(p).is_none() && !s.types.contains_key(p) && !need.contains(p) {
+                need.push(p.clone());
+            }
+        }
         need
     });
     if need.is_empty() {
@@ -180,22 +199,33 @@ pub(crate) unsafe fn ensure_icons(h: HWND) {
     std::thread::spawn(move || unsafe {
         let _com = ComStaGuard::enter();
         for p in need {
-            let path = icon_path(&p, run);
+            let raw = icon_path(&p, run);
             let mut fi: SHFILEINFOW = zeroed();
-            if winrust_common::apps::id_of(&path).is_some() {
-                fi.hIcon = shell_item_icon(&path) as _;
-            } else if run {
-                fi.hIcon = run::alias_row(&path).map_or(0, |row| shell_item_icon(&row)) as _;
+            let app = winrust_common::apps::id_of(&raw).is_some();
+            let alias = !app && run && run::alias_row(&raw).is_some();
+            if app {
+                fi.hIcon = shell_item_icon(&raw) as _;
+            } else if alias {
+                fi.hIcon = run::alias_row(&raw).map_or(0, |row| shell_item_icon(&row)) as _;
             }
+            // Windows' own type name for the details pane: the icon call below fills it too when there is an icon
+            let mut kind = String::new();
+            let file = wide(&raw);
             if fi.hIcon.is_null() {
-                let path = wide(&path);
-                SHGetFileInfoW(path.as_ptr(), 0, &mut fi, size_of::<SHFILEINFOW>() as u32, SHGFI_ICON | SHGFI_LARGEICON);
+                SHGetFileInfoW(file.as_ptr(), 0, &mut fi, size_of::<SHFILEINFOW>() as u32, SHGFI_ICON | SHGFI_LARGEICON | SHGFI_TYPENAME);
                 if fi.hIcon.is_null() {
                     // no icon of its own (unregistered type, vanished file): the generic one for that extension
-                    SHGetFileInfoW(path.as_ptr(), 0x80, &mut fi, size_of::<SHFILEINFOW>() as u32, SHGFI_ICON | SHGFI_LARGEICON | SHGFI_USEFILEATTRIBUTES);
+                    SHGetFileInfoW(file.as_ptr(), 0x80, &mut fi, size_of::<SHFILEINFOW>() as u32, SHGFI_ICON | SHGFI_LARGEICON | SHGFI_TYPENAME | SHGFI_USEFILEATTRIBUTES);
                 }
+            } else {
+                let mut ti: SHFILEINFOW = zeroed();
+                SHGetFileInfoW(file.as_ptr(), 0, &mut ti, size_of::<SHFILEINFOW>() as u32, SHGFI_TYPENAME);
+                kind = ti.szTypeName.iter().position(|&c| c == 0).map(|n| String::from_utf16_lossy(&ti.szTypeName[..n])).unwrap_or_default();
             }
-            ICONS_DONE.lock().unwrap().push((p, fi.hIcon as isize));
+            if kind.is_empty() && !(app || alias) {
+                kind = fi.szTypeName.iter().position(|&c| c == 0).map(|n| String::from_utf16_lossy(&fi.szTypeName[..n])).unwrap_or_default();
+            }
+            ICONS_DONE.lock().unwrap().push((p, fi.hIcon as isize, kind));
             PostMessageW(hw as HWND, WM_ICONS, 0, 0); // each icon shows as soon as it is ready
         }
     });

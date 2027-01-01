@@ -85,6 +85,10 @@ pub(super) struct BtnStyle {
 }
 
 pub(super) fn press_width_scale(anim: Option<(f32, f32, Instant)>) -> f32 {
+    // No animations in this build: a pressed button is at its end width at once, never eased.
+    if !winrust_common::motion::enabled() {
+        return anim.map_or(1.0, |(_, b, _)| b);
+    }
     match anim {
         Some((a, b, at)) => {
             let e = ui::ease_out_cubic(at.elapsed().as_secs_f32() * 1000.0 / PRESS_ANIM_MS);
@@ -265,8 +269,13 @@ pub(super) unsafe fn draw_stroke(dc: HDC, src: HDC, stroke: &Stroke, ox: i32, oy
 }
 
 pub(super) fn current_top_bar(s: &St) -> TopBarLayout {
-    let elapsed = s.open_at.elapsed().as_secs_f32() * 1000.0;
-    let dy = ui::anim_offset(elapsed, TOP_ANIM_MS, -(24.0 * s.top_scale).round() as i32);
+    // Motion is off in this build: the toolbar sits at its final place from the first frame.
+    let dy = if winrust_common::motion::enabled() {
+        let elapsed = s.open_at.elapsed().as_secs_f32() * 1000.0;
+        ui::anim_offset(elapsed, TOP_ANIM_MS, -(24.0 * s.top_scale).round() as i32)
+    } else {
+        0
+    };
     s.top_bar.offset_y(dy)
 }
 
@@ -285,9 +294,13 @@ pub(super) fn current_sel_bar(s: &St) -> Option<SelBarLayout> {
     }
     let (bounds, top_bar) = sel_bounds(s, sel);
     let sb = ui::selection_layout(sel, bounds, top_bar, s.video, !s.strokes.is_empty(), s.scale, &s.toolbar);
-    let dy = s.sel_bar_at.map_or(0, |at| {
-        ui::anim_offset(at.elapsed().as_secs_f32() * 1000.0, SEL_ANIM_MS, (10.0 * s.scale).round() as i32 * if sb.above { 1 } else { -1 })
-    });
+    let dy = if winrust_common::motion::enabled() {
+        s.sel_bar_at.map_or(0, |at| {
+            ui::anim_offset(at.elapsed().as_secs_f32() * 1000.0, SEL_ANIM_MS, (10.0 * s.scale).round() as i32 * if sb.above { 1 } else { -1 })
+        })
+    } else {
+        0
+    };
     Some(sb.offset_y(dy))
 }
 

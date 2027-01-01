@@ -228,7 +228,7 @@ pub unsafe fn over_tab_bar(lp: LPARAM) -> bool {
     ScreenToClient(tab, &mut pt);
     let mut cr: RECT = std::mem::zeroed();
     GetClientRect(tab, &mut cr);
-    pt.x >= 0 && pt.x < cr.right && pt.y >= 0 && pt.y < sc(40)
+    pt.x >= 0 && pt.x < cr.right && pt.y >= 0 && pt.y < tab_zone()
 }
 
 #[cfg(test)]

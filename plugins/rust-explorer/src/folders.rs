@@ -239,7 +239,8 @@ fn resolve_with_bag(v: &[Folder], idx: &HashMap<String, usize>, dir: &Path, usua
     let everywhere = idx.get(EVERYWHERE).filter(|_| !pc).map(|&i| &v[i]);
     let default_sort = everywhere.and_then(|f| f.sort).or_else(|| bag.and_then(|b| b.sort)).unwrap_or(if is_downloads(dir) { (1, false) } else { (0, true) });
     let own = idx.get(&norm(&dir.to_string_lossy())).map(|&i| &v[i]);
-    let default_v = if pc { (false, usual.1) } else { everywhere.and_then(|f| f.view).map_or(usual, |v| sized(v, usual.1)) };
+    // stock Windows 11 opens This PC in the tiles view: drives as large-icon tiles with their capacity bars
+    let default_v = if pc && crate::ui::win11::active() { (true, 48) } else if pc { (false, usual.1) } else { everywhere.and_then(|f| f.view).map_or(usual, |v| sized(v, usual.1)) };
     let view = own.and_then(|f| f.view).or_else(|| if pc { None } else { bag.and_then(|b| b.view) }).or_else(|| if pc { None } else { view_above(dir, |key| idx.get(key).and_then(|&i| v[i].view)) });
     (own.and_then(|f| f.sort).unwrap_or(default_sort), view.map_or(default_v, |v| sized(v, default_v.1)))
 }

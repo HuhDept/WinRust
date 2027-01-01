@@ -3,8 +3,8 @@ use crate::*;
 
 pub(crate) fn field(scale: f32, w: i32, top: i32) -> RECT {
     let p = |n: i32| (n as f32 * scale).round() as i32;
-    let mid = top + p(INPUT_H) / 2;
-    RECT { left: p(58), top: mid - p(18), right: w - p(24), bottom: mid + p(18) }
+    // the typed text area of the Windows 11 search box: inside the 40 px field, right of the glyph
+    RECT { left: p(INPUT_TEXT_X), top: top + p(FIELD_Y), right: w - p(FIELD_X + 12), bottom: top + p(FIELD_Y + FIELD_H) }
 }
 
 fn contains(r: RECT, pt: POINT) -> bool {
@@ -45,8 +45,9 @@ mod tests {
     #[test]
     fn hit_area_follows_dpi_and_history() {
         let r = field(1.5, 900, 54);
-        assert!(contains(r, POINT { x: 87, y: r.top }));
-        assert!(!contains(r, POINT { x: 86, y: r.top }));
+        assert_eq!((r.left, r.top, r.right, r.bottom), (69, 66, 870, 126));
+        assert!(contains(r, POINT { x: 69, y: r.top }));
+        assert!(!contains(r, POINT { x: 68, y: r.top }));
         assert!(!contains(r, POINT { x: 120, y: r.bottom }));
         assert!(!contains(r, POINT { x: 120, y: 30 }));
         assert_eq!(field(1.5, 900, 0).top, r.top - 54);

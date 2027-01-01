@@ -177,7 +177,6 @@ pub(super) unsafe fn paint(mem: HDC, a: &App, t: &Theme, ch: i32, searching: boo
     let hot = |n: Nav| if a.nav_hover == Some(n) { 1.0 } else { 0.0 };
     let (lg, mini) = header(a.dpi, mini::button_visible());
     let (sp, us, foot) = (search_pill(a.dpi), user_pill(ch, a.dpi), ch - p(FOOT));
-    let tint = |c: u32| if t.themed { mix(t.fg, t.accent, 0.22) } else if t.square { t.accent } else if t.light { c } else { mix(c, rgb(255, 255, 255), 0.3) };
     let row = |i: usize| RECT { left: p(16), top: p(NAV_TOP + tops[i]) - scroll, right: p(SIDE - 16), bottom: p(NAV_TOP + tops[i + 1] - 3) - scroll };
     let shown = |r: &RECT| r.bottom > p(NAV_TOP) && r.top < foot;
     let current = |e: &find::Hit| !a.home && e.page == a.page && e.name.is_empty();
@@ -197,37 +196,37 @@ pub(super) unsafe fn paint(mem: HDC, a: &App, t: &Theme, ch: i32, searching: boo
             RECT { left: r.right - p(8) - w, top: r.top + p(6), right: r.right - p(8), bottom: r.bottom - p(6) }
         };
         glass::with_canvas(mem, |g| {
+            // Windows 11 side pane: flat rows on the window surface; the open page is a quiet selected pill with a short
+            // accent bar at its left edge; the header is a plain home button, not a card.
             if let Some(mini) = mini {
-                glass::card(g, mini, t, rd(22));
-                glass::fill_rounded_on(g, mini, t.accent, 0.1 + 0.14 * hot(Nav::Mini), rd(22));
+                glass::fill_rounded_on(g, mini, t.fg, 0.04 + 0.08 * hot(Nav::Mini), rd(8));
             }
-            glass::card(g, lg, t, rd(24));
             if a.home {
-                glass::chosen(g, lg, t, rd(24));
+                glass::fill_rounded_on(g, lg, t.hover, 1.0, rd(8));
             } else {
-                glass::fill_rounded_on(g, lg, t.fg, 0.05 * hot(Nav::Logo), rd(24));
+                glass::fill_rounded_on(g, lg, t.fg, 0.05 * hot(Nav::Logo), rd(8));
             }
             let mark = RECT { left: lg.left + p(10), top: lg.top + p(12), right: lg.left + p(42), bottom: lg.top + p(44) };
-            glass::fill_rounded_on(g, mark, if t.light || t.themed { t.accent } else { mix(t.accent, rgb(255, 255, 255), 0.25) }, if t.square || t.themed { 1.0 } else { 0.75 }, rd(16));
-            glass::field(g, sp, t, rd(30), hot(Nav::Search));
+            glass::fill_rounded_on(g, mark, t.accent, 1.0, rd(8));
+            glass::field(g, sp, t, rd(8), hot(Nav::Search));
             if searching {
                 let r = RECT { left: sp.left + 1, top: sp.top + 1, right: sp.right - 1, bottom: sp.bottom - 1 };
-                glass::fill_rounded_on(g, r, t.card, 1.0, rd(30) - 2); // the solid colour of the edit control in it
+                glass::fill_rounded_on(g, r, mix(t.bg, t.fg, if t.light { 0.07 } else { 0.10 }), 1.0, rd(8) - 2); // the solid colour of the edit control in it
             }
-            glass::fill_rounded_on(g, RECT { left: p(16), top: foot, right: p(SIDE - 16), bottom: foot + 1 }, t.fg, 0.13, 0);
-            glass::field(g, us, t, rd(16), hot(Nav::User));
+            glass::fill_rounded_on(g, RECT { left: p(16), top: foot, right: p(SIDE - 16), bottom: foot + 1 }, t.fg, 0.09, 0);
+            glass::field(g, us, t, rd(8), hot(Nav::User));
         });
         header::labels(ink, lg, mini, a.dpi, t);
         ink.icon(14.0, "\u{E721}", RECT { right: sp.left + p(30), ..sp }, t.dim, DT_CENTER);
         if !searching {
-            ink.body(13.5, search_placeholder_for(lang!()), search_placeholder_rect(a.dpi), t.dim, DT_LEFT);
+            ink.body(13.0, search_placeholder_for(lang!()), search_placeholder_rect(a.dpi), t.dim, DT_LEFT);
             ink.body(12.0, "Ctrl+K", search_hint_rect(a.dpi), t.dim, DT_RIGHT);
         }
         let user = winrust_common::account::display_name();
         let face = RECT { left: us.left + p(6), top: us.top + p(5), right: us.left + p(28), bottom: us.top + p(27) };
-        glass::with_canvas(mem, |g| glass::fill_rounded_on(g, face, if t.square || t.themed { t.accent } else { rgb(132, 120, 226) }, 1.0, rd(22)));
+        glass::with_canvas(mem, |g| glass::fill_rounded_on(g, face, t.accent, 1.0, rd(8)));
         ink.bold(12.0, &user.chars().next().map_or(String::new(), |c| c.to_uppercase().to_string()), face, t.on_accent, DT_CENTER);
-        ink.body(13.5, user, RECT { left: face.right + p(9), right: us.right - p(10), ..us }, t.fg, DT_LEFT);
+        ink.body(14.0, user, RECT { left: face.right + p(9), right: us.right - p(10), ..us }, t.fg, DT_LEFT);
 
         // the list, cut at its top and at the user's strip
         let whole = std::mem::replace(&mut ink.clip, RECT { left: 0, top: p(NAV_TOP - 4), right: p(SIDE), bottom: foot });
@@ -236,10 +235,13 @@ pub(super) unsafe fn paint(mem: HDC, a: &App, t: &Theme, ch: i32, searching: boo
         glass::with_canvas(mem, |g| {
             for (i, entry) in list.iter().enumerate().filter(|(i, _)| shown(&row(*i))) {
                 let Entry::Item(e) = entry else { continue };
+                let r = row(i);
                 if current(e) {
-                    glass::chosen(g, row(i), t, rd(16));
+                    // WinUI NavigationView: a subtle pill and a 3 px x 16 px accent bar at its left edge
+                    glass::fill_rounded_on(g, r, t.hover, 1.0, rd(8));
+                    glass::fill_rounded_on(g, RECT { left: r.left - p(4), top: (r.top + r.bottom) / 2 - p(8), right: r.left - p(1), bottom: (r.top + r.bottom) / 2 + p(8) }, t.accent, 1.0, rd(6));
                 } else {
-                    glass::fill_rounded_on(g, row(i), t.fg, 0.07 * hot(Nav::Item(i)), rd(16));
+                    glass::fill_rounded_on(g, r, t.fg, 0.05 * hot(Nav::Item(i)), rd(8));
                 }
             }
             for (i, b, w) in &badges {
@@ -255,14 +257,15 @@ pub(super) unsafe fn paint(mem: HDC, a: &App, t: &Theme, ch: i32, searching: boo
             match entry {
                 Entry::Group(g) => {
                     let top = r.top + if i == 0 { p(2) } else { p(GROUP_GAP + 2) };
-                    ink.bold(11.0, g.title(), RECT { left: r.left + p(8), top, right: r.right - p(8), bottom: p(NAV_TOP + tops[i + 1]) - scroll }, t.dim, DT_LEFT);
+                    ink.bold(12.0, g.title(), RECT { left: r.left + p(10), top, right: r.right - p(8), bottom: p(NAV_TOP + tops[i + 1]) - scroll }, t.dim, DT_LEFT);
                 }
                 Entry::Item(e) => {
-                    let (glyph, color) = ICONS[e.page];
+                    let (glyph, _color) = ICONS[e.page];
                     let on = current(e);
-                    ink.icon(16.0, glyph, RECT { left: r.left + p(8), right: r.left + p(28), ..r }, tint(color), DT_CENTER);
+                    // Windows 11 Settings: monochrome Fluent glyphs, the open page in primary text and the accent bar beside it
+                    ink.icon(16.0, glyph, RECT { left: r.left + p(10), right: r.left + p(30), ..r }, if on { t.fg } else { t.dim }, DT_CENTER);
                     let room = badges.iter().find(|b| b.0 == i).map_or(0, |b| b.2 + p(6));
-                    ink.body(13.5, &line_text(e, &list, &a.pages), RECT { left: r.left + p(36), right: r.right - p(8) - room, ..r }, if on || t.square { t.fg } else { mix(t.dim, t.fg, 0.8) }, DT_LEFT);
+                    ink.body(14.0, &line_text(e, &list, &a.pages), RECT { left: r.left + p(38), right: r.right - p(8) - room, ..r }, if on { t.fg } else { t.dim }, DT_LEFT);
                 }
             }
         }

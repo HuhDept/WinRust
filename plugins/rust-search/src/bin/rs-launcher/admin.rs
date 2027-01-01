@@ -95,15 +95,13 @@ pub(crate) unsafe fn admin_probed(h: HWND) {
     let waiting = WAITING.with_borrow(|w| w.clone());
     if let Some((row, at)) = waiting && let Some(can) = apps::id_of(&row).and_then(known_admin) {
         WAITING.set(None);
-        let still = st(|s| s.ta > 0.0 && !s.run && !s.stale && s.menu.is_none() && s.rename.is_none() && s.purge.is_none() && s.results.get(s.sel) == Some(&row));
+        let still = st(|s| s.open && !s.run && !s.stale && s.menu.is_none() && s.rename.is_none() && s.purge.is_none() && s.results.get(s.sel) == Some(&row));
         if can && still && at.elapsed() < std::time::Duration::from_secs(3) { return open_admin(h, &row); }
     }
     let grown = st(|s| {
         if s.run { return false; }
         let Some(m) = s.menu.as_mut() else { return false };
-        let grown = apps::id_of(&m.path).and_then(known_admin) == Some(true) && offer_admin(m);
-        if grown { s.th = target_height(s); }
-        grown
+        apps::id_of(&m.path).and_then(known_admin) == Some(true) && offer_admin(m)
     });
     if grown { start_anim(h); }
 }
@@ -200,7 +198,7 @@ mod tests {
     #[test]
     fn a_late_answer_keeps_the_highlighted_menu_item() {
         let items = app_menu(false);
-        let mut m = MenuSt { len: items.len(), items, x: 0, y: 0, hot: 1, path: String::new(), f: 1.0 };
+        let mut m = MenuSt { len: items.len(), items, x: 0, y: 0, hot: 1, path: String::new() };
         assert!(offer_admin(&mut m));
         assert_eq!((m.len, m.items[m.hot]), (4, 4));
         assert!(!offer_admin(&mut m), "once");

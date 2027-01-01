@@ -44,7 +44,9 @@ fn render(app: &App, w: i32, h: i32, draw: impl FnOnce(&G)) -> Vec<u32> {
         let old = SelectObject(dc, bmp.cast());
         let g = G { dc, seen: null_mut(), s: app.scale, th: app.ui.borrow().th, gdiplus: &app.gdiplus, fonts: &app.fonts.borrow() };
         g.fill(R::new(0, 0, w, h), g.th.bg);
+        winrust_common::dwrite::begin_text_frame(dc.cast(), w, h);
         draw(&g);
+        winrust_common::dwrite::finish_text_frame();
         let mut info: BITMAPINFO = std::mem::zeroed();
         info.bmiHeader = BITMAPINFOHEADER { biSize: 40, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..info.bmiHeader };
         SelectObject(dc, old);
@@ -78,24 +80,32 @@ fn shell_edges_are_continuous_and_one_physical_pixel() {
                 let lay = a.compute_layout(g, &ui, &d, w, h);
                 x = lay.nav.r;
                 y = lay.band.b - 1;
-                assert_eq!(lay.body.l, x + 1);
+                // Боковая панель и полоса страницы стыкуются без лишнего разделителя — только сменой фона (спецификация §4).
+                assert_eq!(lay.band.l, x);
+                assert_eq!(lay.body.l, x);
                 a.draw_page(g, &ui, &d, &lay, false);
             });
             let pixel = |i, j| {
                 let c = pixels[(j * w + i) as usize];
                 Rgb((c >> 16) as u8, (c >> 8) as u8, c as u8)
             };
+            let cap_h = (crate::draw::CAPTION_H * scale).round() as i32;
             assert_ne!(th.sidebar, th.bg);
             assert_ne!(th.divider, th.sidebar);
-            assert!((0..h).all(|j| pixel(x, j) == th.divider));
+            // Слева от границы — сплошная панель навигации на всю высоту.
+            assert!(
+                (0..h).all(|j| pixel(x - 1, j) == th.sidebar),
+                "col {} page {:?} scale {} open {} dark {} first bad {:?}",
+                x - 1, page, scale, open, dark, (0..h).find(|&j| pixel(x - 1, j) != th.sidebar).map(|j| (j, pixel(x - 1, j)))
+            );
+            // Капшен 48 DIP по всей ширине окна — тот же `#202020` (строка ниже поиска и глифов свободна от элементов).
+            let cap_row = cap_h - 3;
+            assert!((x..w).all(|i| pixel(i, cap_row) == th.sidebar));
+            assert_eq!(pixel(0, cap_row), th.sidebar);
+            // Разделитель под командной строкой — ровно 1 физический пиксель по всей ширине страницы.
             assert!((x..w).all(|i| pixel(i, y) == th.divider));
-            assert_eq!(pixel(x - 1, y), th.sidebar);
             assert_eq!(pixel(x + 1, y - 1), th.bg);
             assert_eq!(pixel(x + 1, y + 1), th.bg);
-            if page == Page::Performance {
-                let list = x + 1 + (tok::SIDE as f64 * scale).round() as i32;
-                assert!((y..h).all(|j| pixel(list, j) == th.divider));
-            }
         }
     }
 }
@@ -111,15 +121,37 @@ fn all_pages_fit_and_controls_match_across_dpi() {
                 for open in [true, false] {
                     ui.nav_open = open;
                     for w in [844, 1280, 1920] {
-                        let lay = a.compute_layout(g, &ui, &a.data.borrow(), g.dp(w), g.dp(520));
-                        for pair in lay.nav_items.windows(2) {
-                            assert_eq!(pair[0].h(), g.dp(tok::nav::ITEM_H));
+                        // 860×560 — минимальный размер окна (chrome::message), ниже него список навигации не помещается.
+                        let lay = a.compute_layout(g, &ui, &a.data.borrow(), g.dp(w), g.dp(560));
+                        // Верхние плитки навигации: 36 DIP высотой, шаг 40 (зазор 4 DIP) с y94; «Параметры» прижаты к низу.
+                        let items = &lay.nav_items;
+                        assert_eq!(items.len(), NAV.len());
+                        for pair in items[..=8].windows(2) {
+                            assert_eq!(pair[0].h(), g.dp(crate::draw::NAV_ITEM_H));
                             assert!(((pair[1].t - pair[0].b) as f64 - tok::space::TIGHT as f64 * scale).abs() <= 0.5);
                             assert!(!pair[0].contains(pair[0].l, pair[0].b));
                         }
-                        assert!(lay.nav_items.last().unwrap().b < lay.client.b);
-                        assert!(lay.title.w() > 0 && lay.title.r <= lay.search.l);
-                        assert!(lay.buttons.iter().all(|(r, ..)| r.l >= lay.search.r && r.r <= lay.band.r));
+                        // Дополнительные страницы WinRust (Boost) идут сразу после родных, «Параметры» — внизу окна.
+                        assert_eq!(items[8].h(), g.dp(crate::draw::NAV_ITEM_H));
+                        assert!(((items[10].t - items[8].b) as f64 - tok::space::TIGHT as f64 * scale).abs() <= 0.5);
+                        assert_eq!(items[9].h(), g.dp(crate::draw::NAV_ITEM_H));
+                        assert_eq!(items[9].b, lay.client.b - g.dp(4));
+                        assert!(items[10].b < items[9].t - g.dp(8));
+                        assert!(items.iter().all(|r| r.l >= lay.nav.l && r.r <= lay.nav.r));
+                        // Заголовок страницы — в командной строке под капшеном.
+                        assert!(lay.title.w() > 0 && lay.title.l >= lay.band.l && lay.title.r <= lay.band.r);
+                        assert!(lay.title.t >= g.px(crate::draw::CAPTION_H) && lay.title.b <= lay.band.b);
+                        // Кнопки команд — в полосе y56..88, правее заголовка, внутри ширины страницы.
+                        assert!(lay.buttons.iter().all(|(r, ..)| r.l >= lay.title.r && r.r <= lay.band.r && r.t == g.px(56.0) && r.b == g.px(88.0)));
+                        // Поиск — постоянное поле 353×32 DIP в капшене (y8..40), только на страницах с поиском.
+                        if ui.page_has_search() {
+                            assert_eq!((lay.search.t, lay.search.b), (g.px(8.0), g.px(40.0)));
+                            let max_search = g.px(SEARCH_BOX_W).min((g.dp(w) as f64 * 0.34).round() as i32);
+                            assert_eq!(lay.search.w(), max_search);
+                            assert!(lay.search.l >= 0 && lay.search.r <= lay.client.r);
+                        } else {
+                            assert_eq!(lay.search.w(), 0);
+                        }
                         if page == Page::Settings {
                             assert_eq!(lay.form_rows.len(), 6);
                             let row = &lay.form_rows[0];

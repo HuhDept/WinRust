@@ -6,6 +6,12 @@ pub(in crate::fly::draw) unsafe fn paint_menu(dc: HDC, k: Kind, w: i32, f_txt: H
     let over = OVER.get();
     let hot = |a: Act| over == Some(a);
     let g = |a: Act, rc: RECT, from: u32, to: u32, rad: i32| glow(dc, rc.top * 4096 + rc.left + 1_000_000, hot(a), rc, from, to, rad);
+    // context menus (Kind::Menu) take the stock Windows 11 menu colours: #2C2C2C surface, #3E3E3E hover, white text
+    let rgb = winrust_common::style::rgb;
+    let (m_bg, m_hot, m_tx, m_dim, m_line, m_acc) = if k == Kind::Menu {
+        if style().light() { (rgb(0xF9, 0xF9, 0xF9), rgb(0xE6, 0xE6, 0xE6), rgb(0x1A, 0x1A, 0x1A), rgb(0x5D, 0x5D, 0x5D), rgb(0xE0, 0xE0, 0xE0), rgb(0x00, 0x67, 0xC0)) }
+        else { (rgb(0x2C, 0x2C, 0x2C), rgb(0x3E, 0x3E, 0x3E), rgb(0xFF, 0xFF, 0xFF), rgb(0xCD, 0xCD, 0xCD), rgb(0x3A, 0x3A, 0x3A), rgb(0x60, 0xCD, 0xFF)) }
+    } else { (pal().bg, pal().hover, pal().text, pal().dim, pal().line, pal().accent) };
         // header: the app's icon on an accent-tinted tile, its name, and what is open
         MHEAD.with_borrow(|hd| {
             let has_back = MBACK.with_borrow(|a| a.is_some());
@@ -72,16 +78,16 @@ pub(in crate::fly::draw) unsafe fn paint_menu(dc: HDC, k: Kind, w: i32, f_txt: H
         if crate::mac() {
             mac_menu_rows(dc, &rs, &hot, [f_txt, f_small, f_gs, f_semi]);
         } else {
-            menu_heads(dc, f_small, pal().line);
+            menu_heads(dc, f_small, m_line);
         }
         MITEMS.with_borrow(|items| {
             for (rc, a) in rs.iter().filter(|_| !crate::mac()) {
                 let Act::Menu(i) = *a else { continue };
                 let it = &items[i as usize];
                 if it.sep {
-                    fill(dc, RECT { left: rc.left + sc(6), top: rc.top - sc(5), right: rc.right - sc(6), bottom: rc.top - sc(5) + 1 }, pal().line, 0);
+                    fill(dc, RECT { left: rc.left + sc(6), top: rc.top - sc(5), right: rc.right - sc(6), bottom: rc.top - sc(5) + 1 }, m_line, 0);
                 }
-                let col = if it.danger { BAD } else { pal().text };
+                let col = if it.danger { BAD } else { m_tx };
                 if !it.sub.is_empty() {
                     let row = RECT { top: rc.top + sc(1), bottom: rc.bottom - sc(1), ..*rc };
                     if it.on {
@@ -98,7 +104,7 @@ pub(in crate::fly::draw) unsafe fn paint_menu(dc: HDC, k: Kind, w: i32, f_txt: H
                 // the row stays lit while the pointer is on its ×
                 let lit = hot(*a) || hot(Act::MenuClose(i));
                 let mm = winrust_common::style::menu_metrics((display_scale() * 96.0).round() as u32);
-                glow(dc, rc.top * 4096 + rc.left + 1_000_000, lit, *rc, pal().bg, if it.danger { mix(pal().bg, BAD, 0.22) } else { pal().hover }, mm.hover_radius);
+                glow(dc, rc.top * 4096 + rc.left + 1_000_000, lit, *rc, m_bg, if it.danger { mix(m_bg, BAD, 0.22) } else { m_hot }, mm.hover_radius);
                 // plain text rows: a window's own icon is the only picture; the current choice gets an accent dot
                 let mut lx = rc.left + mm.inner_pad;
                 if !it.icon.is_null() {
@@ -108,23 +114,23 @@ pub(in crate::fly::draw) unsafe fn paint_menu(dc: HDC, k: Kind, w: i32, f_txt: H
                 let mut rx = rc.right - mm.inner_pad;
                 if let Some(&(xr, xa)) = rs.iter().find(|(_, b)| *b == Act::MenuClose(i)) {
                     if lit {
-                        g(xa, xr, pal().hover, mix(pal().hover, BAD, 0.3), sc(6));
+                        g(xa, xr, m_hot, mix(m_hot, BAD, 0.3), sc(6));
                         SelectObject(dc, f_gs);
-                        text(dc, "\u{E711}", xr, if hot(xa) { BAD } else { pal().dim }, DT_CENTER);
+                        text(dc, "\u{E711}", xr, if hot(xa) { BAD } else { m_dim }, DT_CENTER);
                     }
                     rx = xr.left - sc(6);
                 }
                 if it.on {
                     let (cy, d) = ((rc.top + rc.bottom) / 2, sc(4));
-                    fill(dc, RECT { left: rx - 2 * d, top: cy - d, right: rx, bottom: cy + d }, pal().accent, 2 * d);
+                    fill(dc, RECT { left: rx - 2 * d, top: cy - d, right: rx, bottom: cy + d }, m_acc, 2 * d);
                     rx -= sc(18);
                 }
                 SelectObject(dc, f_small);
                 if !it.hint.is_empty() {
-                    text(dc, &it.hint, RECT { left: lx, right: rx, ..*rc }, mix(pal().dim, pal().bg, 0.25), DT_RIGHT);
+                    text(dc, &it.hint, RECT { left: lx, right: rx, ..*rc }, mix(m_dim, m_bg, 0.25), DT_RIGHT);
                 }
                 SelectObject(dc, f_txt);
-                text(dc, &it.label, RECT { left: lx, right: rx - match it.hint.chars().count() { 0 => 0, 1..=2 => sc(20), _ => sc(96) }, ..*rc }, if it.on { pal().accent } else { col }, DT_LEFT);
+                text(dc, &it.label, RECT { left: lx, right: rx - match it.hint.chars().count() { 0 => 0, 1..=2 => sc(20), _ => sc(96) }, ..*rc }, if it.on { m_acc } else { col }, DT_LEFT);
             }
         });
 }

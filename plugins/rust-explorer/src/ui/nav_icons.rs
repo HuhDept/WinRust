@@ -19,22 +19,32 @@ struct Found { icon: i32, asked: bool }
 
 fn dir() -> PathBuf { PathBuf::from(env::var_os("APPDATA").unwrap_or_default()).join("rust-explorer") }
 
-fn load_in(dir: &Path) -> bool { dir.join(FILE).exists() }
+fn load_in(dir: &Path) -> bool {
+    match fs::read_to_string(dir.join(FILE)).ok().as_deref().map(str::trim) {
+        Some("1") => true,
+        Some("0") => false,
+        // never chosen: the native Windows 11 Explorer look shows the coloured icons, the WinRust styles keep the glyphs
+        _ => win11::active(),
+    }
+}
 
 fn set_in(dir: &Path, on: bool) {
-    let p = dir.join(FILE);
-    if on {
-        let _ = fs::create_dir_all(dir);
-        let _ = fs::write(p, "1");
-    } else {
-        let _ = fs::remove_file(p);
-    }
+    let _ = fs::create_dir_all(dir);
+    let _ = fs::write(dir.join(FILE), if on { "1" } else { "0" });
 }
 
 /// Coloured icons in the left pane are switched on.
 pub(crate) fn on() -> bool {
     INIT.get_or_init(|| ON.store(load_in(&dir()), Relaxed));
     ON.load(Relaxed)
+}
+
+/// The look changed: a pane that follows the default (no saved choice) picks the new style's answer.
+pub(crate) fn reload() {
+    if INIT.get().is_some() {
+        ON.store(load_in(&dir()), Relaxed);
+        nav_dirty();
+    }
 }
 
 pub(crate) fn toggle() {

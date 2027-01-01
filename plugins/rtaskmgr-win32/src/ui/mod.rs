@@ -7,7 +7,6 @@ mod smooth;
 pub use smooth::GdiPlus;
 pub use winrust_common::ui::tokens as tok;
 mod contrast;
-mod run;
 pub use canvas::G;
 
 /// Pane edges and chart gaps always occupy one physical pixel.
@@ -29,6 +28,38 @@ impl Rgb {
     }
 }
 
+// ── Пиксельно измеренные токены тёмной темы Windows 11 24H2 (win11-tm-design-spec.md) ──
+/// Фон страницы/таблицы/области графика (реальный `#191919`; общая палитра даёт `#202020`).
+pub(crate) const WIN11_PAGE: Rgb = Rgb(0x19, 0x19, 0x19);
+/// Фон строки заголовка и узкой/широкой навигационной панели (`#202020`).
+pub(crate) const WIN11_NAV: Rgb = Rgb(0x20, 0x20, 0x20);
+/// Вторичный текст (подписи, оси, метки) — `#CDCDCD`.
+pub(crate) const WIN11_DIM: Rgb = Rgb(0xCD, 0xCD, 0xCD);
+/// Нижний/нулевой цвет тепловой карты метрик.
+pub(crate) const WIN11_HEAT0: Rgb = Rgb(0x11, 0x24, 0x3E);
+/// Верхний (максимальный) цвет тепловой карты.
+pub(crate) const WIN11_HEAT1: Rgb = Rgb(0x08, 0x33, 0x6E);
+/// Поле ввода (поиск, поля форм) — `#2D2D2D`.
+pub(crate) const WIN11_FIELD: Rgb = Rgb(0x2D, 0x2D, 0x2D);
+/// Разделитель шапки/командной строки/сетки графика — `#2C2C2C`.
+pub(crate) const WIN11_LINE: Rgb = Rgb(0x2C, 0x2C, 0x2C);
+/// Линии шапки таблицы и вертикали метрик — `#2D2D2D`.
+pub(crate) const WIN11_RULE: Rgb = Rgb(0x2D, 0x2D, 0x2D);
+/// Сетка страницы «Подробности» — `#3B3B3B`.
+pub(crate) const WIN11_GRID: Rgb = Rgb(0x3B, 0x3B, 0x3B);
+/// Недоступная команда («Завершить задачу» без выбора) — `#6D6D6D`.
+pub(crate) const WIN11_DISABLED: Rgb = Rgb(0x6D, 0x6D, 0x6D);
+/// Фон мини-графика в списке ресурсов — `#292929`.
+pub(crate) const WIN11_THUMB_BG: Rgb = Rgb(0x29, 0x29, 0x29);
+/// Жёлоб полосы прокрутки таблицы — `#171717`.
+pub(crate) const WIN11_GUTTER: Rgb = Rgb(0x17, 0x17, 0x17);
+/// Бегунок полосы прокрутки в покое — `#959595`.
+pub(crate) const WIN11_SCROLL_THUMB: Rgb = Rgb(0x95, 0x95, 0x95);
+/// Подставка поиска — `#CFCFCF`.
+pub(crate) const WIN11_PLACEHOLDER: Rgb = Rgb(0xCF, 0xCF, 0xCF);
+/// Подпись невыбранного пункта навигации — белая, как и выбранного (замер по эталону 24H2: ядро глифов 255).
+pub(crate) const WIN11_NAV_INK: Rgb = Rgb(0xFF, 0xFF, 0xFF);
+
 #[derive(Clone, Copy)]
 pub struct Theme {
     pub dark: bool,
@@ -46,6 +77,7 @@ pub struct Theme {
     pub contrast: bool,
     pub text: Rgb,
     pub dim: Rgb,      // приглушённый текст
+    pub disabled: Rgb, // недоступная команда
     pub border: Rgb,
     pub sel: Rgb,      // выбранная строка
     pub hover: Rgb,
@@ -85,22 +117,43 @@ pub fn theme(dark: bool) -> Theme {
 fn resolve(t: winrust_common::ui::Theme) -> Theme {
     use winrust_common::ui::{frame_color, mix};
     let rgb = Rgb::from_color;
-    let page = if t.themed { t.card } else { t.bg };
+    // Тёмная тема Windows 11 24H2: страница на несколько уровней темнее панели навигации (`#191919` vs `#202020`).
+    let win11_dark = !t.light && !t.contrast;
+    let page = if win11_dark { WIN11_PAGE.c() } else if t.themed { t.card } else { t.bg };
     let tint = |alpha| rgb(mix(page, t.fg, alpha));
     let heat = |alpha| if t.contrast { rgb(page) } else { rgb(mix(page, t.accent, alpha)) };
-    Theme {
+    let mut theme = Theme {
         dark: !t.light, contrast: t.contrast, square: t.square,
         bg: rgb(page), panel: rgb(t.group()), field: rgb(t.field()), banner: rgb(t.banner()),
         sidebar: if t.contrast || t.themed { rgb(t.bg) } else { tint(if t.light { 0.025 } else { 0.035 }) },
         divider: if t.contrast { rgb(t.fg) } else { tint(if t.light { 0.10 } else { 0.13 }) },
         track: rgb(t.track()), edge: rgb(frame_color(&t)), on_accent: rgb(t.on_accent),
-        text: rgb(t.fg), dim: rgb(t.dim), accent: rgb(t.accent),
+        text: rgb(t.fg), dim: rgb(t.dim), disabled: rgb(t.dim), accent: rgb(t.accent),
         good: rgb(t.good), warn: rgb(t.warn), bad: rgb(t.bad),
         border: if t.contrast { rgb(t.fg) } else { tint(tok::surface::RULE) },
         sel: if t.contrast { rgb(t.accent) } else { tint(tok::surface::NAV_SELECTION) },
         hover: tint(tok::surface::ROW_HOVER),
         heat0: heat(0.06), heat1: heat(0.46),
+    };
+    if win11_dark {
+        // Точные замеры с эталонного снимка: панель навигации `#202020`, вторичный текст `#CDCDCD`,
+        // выбранная строка/карточка — белое ~6 % поверх `#191919` (= `#272727`), тепловая рампа `#11243E → #08336E`.
+        theme.sidebar = WIN11_NAV;
+        theme.dim = WIN11_DIM;
+        theme.disabled = WIN11_DISABLED;
+        theme.field = WIN11_FIELD;
+        theme.divider = WIN11_LINE;
+        theme.border = WIN11_RULE;
+        theme.sel = WIN11_PAGE.lerp(Rgb(255, 255, 255), 0.06);
+        theme.hover = WIN11_PAGE.lerp(Rgb(255, 255, 255), 0.045);
+        theme.heat0 = WIN11_HEAT0;
+        theme.heat1 = WIN11_HEAT1;
+    } else if !theme.contrast && !theme.dark {
+        // Светлая тема: светло-синяя тепловая рампа.
+        theme.heat0 = Rgb(0xE9, 0xF2, 0xFC);
+        theme.heat1 = Rgb(0x8F, 0xC2, 0xEE);
     }
+    theme
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -145,12 +198,19 @@ pub enum Font {
     CaptionIcon,
     Compact,
     AppTitle,
+    /// Крупные агрегаты в шапке таблицы (15 Bold).
+    Agg,
+    /// Имя ресурса в карточке списка производительности и ёмкость устройства (15 Semibold).
+    Tile,
+    /// Подписи под графиком («60 seconds», «0») — 11 Regular.
+    Axis,
+    /// Заголовки групп строк («Apps», «Background processes») — 14 Semibold.
+    Group,
 }
 
 pub struct Fonts {
     pub face: &'static str,
-    f: [HFONT; 11],
-    runs: [std::cell::RefCell<run::Runs>; 11],
+    f: [HFONT; 15],
 }
 
 fn mk(face: &str, px: i32, weight: i32) -> HFONT {
@@ -168,22 +228,32 @@ impl Fonts {
     pub fn new(s: f64) -> Fonts {
         use tok::{type_scale as ty, glyph_size as gl};
         let face = winrust_common::style::ui_face();
-        let text = |size: ty::Size, weight| mk(face, (size.px() as f64 * s).round() as i32, weight);
+        // Размеры по пиксельному спецификатору Windows 11 24H2 (win11-tm-design-spec.md §10–11):
+        // 14 тело/заголовок страницы, 12 подписи, 20 значения, 28 hero, 15 агрегаты, 12 заголовок окна.
+        let sized = |px: f32, weight| mk(face, (px as f64 * s).round() as i32, weight);
+        // Крупные кегли (28 px) используют оптическое семейство Display того же вариативного шрифта.
+        let display = |px: f32, weight| {
+            let df = winrust_common::dwrite::optical_face(face, px as i32);
+            mk(df, (px as f64 * s).round() as i32, weight)
+        };
         let glyph = |size: gl::Size| mk(icon_face(), (size.px() as f64 * s).round() as i32, ty::REGULAR);
         Fonts {
             face,
             f: [
-                text(ty::BODY, ty::REGULAR),
-                text(ty::HELPER, ty::REGULAR),
-                text(ty::COMPACT, ty::SEMIBOLD),
-                text(ty::PAGE, ty::SEMIBOLD),
-                text(ty::SECTION, ty::REGULAR),
-                text(ty::SECTION, ty::SEMIBOLD),
+                sized(14.0, ty::REGULAR),          // Ui: тело списков и навигации
+                sized(12.0, ty::REGULAR),          // Small: подписи, заголовки колонок, оси, метки
+                sized(14.0, ty::SEMIBOLD),         // Semibold: заголовки разделов
+                sized(14.0, ty::SEMIBOLD),         // Title: заголовок страницы (14 Semibold)
+                sized(20.0, ty::REGULAR),          // Big: крупные значения статистики (20 Regular, как на эталоне 24H2)
+                display(28.0, ty::REGULAR),        // Section: hero-заголовок ресурса (Display 28 Regular)
                 glyph(gl::NAV), glyph(gl::CHECK), glyph(gl::CAPTION),
-                text(ty::COMPACT, ty::REGULAR),
-                text(ty::APP_TITLE, ty::SEMIBOLD),
+                sized(14.0, ty::REGULAR),          // Compact: ячейки таблиц (14 Regular, как Processes)
+                sized(12.0, ty::REGULAR),          // AppTitle: заголовок окна в капшене (12 Regular, эталон 64..137 = 74 px)
+                sized(15.0, 700),                  // Agg: агрегаты в шапке таблицы (15 Bold)
+                sized(16.0, ty::REGULAR),          // Tile: имена ресурсов и ёмкость устройства (16 Regular, как на эталоне 24H2)
+                sized(11.0, ty::REGULAR),          // Axis: подписи под графиком (11 Regular)
+                sized(14.0, ty::SEMIBOLD),         // Group: заголовки групп строк (14 Semibold)
             ],
-            runs: Default::default(),
         }
     }
     pub fn get(&self, f: Font) -> HFONT {
@@ -199,9 +269,11 @@ impl Drop for Fonts {
     }
 }
 
-/// Цвет «тепловой» подсветки ячейки по доле от шкалы (корень — чтобы малые значения были заметны).
+/// Цвет «тепловой» подсветки ячейки по доле от шкалы. Кривая круче корня (степень 0.33): в Windows 11
+/// даже небольшая, но заметная нагрузка (≈3–4 % ЦП, сотни МБ памяти) уже подходит к верхнему синему `#08336E`.
 pub fn heat(th: &Theme, value: f64, scale: f64) -> Rgb {
-    th.heat0.lerp(th.heat1, ((value / scale).max(0.0).sqrt()) as f32)
+    let t = if scale > 0.0 { (value / scale).clamp(0.0, 1.0) } else { 0.0 };
+    th.heat0.lerp(th.heat1, t.powf(0.33) as f32)
 }
 
 /// Человекочитаемые единицы.

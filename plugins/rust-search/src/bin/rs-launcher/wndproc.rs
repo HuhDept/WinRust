@@ -36,7 +36,7 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
             let run = wp == 2;
             KillTimer(h, T_DEBOUNCE);
             QUERY_SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst); // a search still running has no place in the other card
-            if IsWindowVisible(h) != 0 && st(|s| s.ta > 0.0 && s.run == run) { hide(h) } else { show(h, run) }
+            if IsWindowVisible(h) != 0 && st(|s| s.open && s.run == run) { hide(h) } else { show(h, run) }
             0
         }
         WM_ACTIVATE => {
@@ -45,7 +45,7 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
             // milliseconds, and the foreground comes back on its own. Re-check after a delay and close only then, if
             // the card is still open and still not in front (#1829).
             if (wp & 0xffff) as u32 == WA_INACTIVE {
-                if st(|s| s.ta > 0.0 && !s.busy && !matches!(s.purge, Some(Purge::Scanning(_) | Purge::Working(_)))) {
+                if st(|s| s.open && !s.busy && !matches!(s.purge, Some(Purge::Scanning(_) | Purge::Working(_)))) {
                     SetTimer(h, T_DEACTIVATE, 200, None);
                 }
             } else {
@@ -65,7 +65,6 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
                     KillTimer(h, T_DEBOUNCE);
                     refresh(h);
                 }
-                T_ANIM => step(h),
                 mods_rt::T_MODS => mods_rt::tick(),
                 T_CARET => {
                     st(|s| s.caret = !s.caret);
@@ -75,12 +74,12 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
                 T_DEACTIVATE => {
                     KillTimer(h, T_DEACTIVATE);
                     // a dialog or a purge in progress holds the card open, exactly as at the WM_ACTIVATE that scheduled this
-                    let (blocked, ta) = st(|s| (s.busy || matches!(s.purge, Some(Purge::Scanning(_) | Purge::Working(_))), s.ta));
+                    let (blocked, open) = st(|s| (s.busy || matches!(s.purge, Some(Purge::Scanning(_) | Purge::Working(_))), s.open));
                     let front = GetForegroundWindow() == h;
                     if front && GetFocus() != h {
                         SetFocus(h); // active but without keyboard focus: restore it before deciding to stay open
                     }
-                    if !blocked && close_after_deactivate(IsWindowVisible(h) != 0, ta, front) {
+                    if !blocked && close_after_deactivate(IsWindowVisible(h) != 0, open, front) {
                         hide(h);
                     }
                 }
@@ -181,8 +180,8 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
                 }
                 _ if nav == Some(NavKey::Down) => move_sel(1),
                 _ if nav == Some(NavKey::Up) => move_sel(-1),
-                VK_NEXT => move_sel(st(|s| drives::rows(s)) as isize),
-                VK_PRIOR => move_sel(-(st(|s| drives::rows(s)) as isize)),
+                VK_NEXT => move_sel(page() as isize),
+                VK_PRIOR => move_sel(-(page() as isize)),
                 key @ (VK_BACK | VK_DELETE) => {
                     st(|s| s.erase(key == VK_DELETE, ctrl));
                     text_changed(h);
@@ -248,7 +247,7 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
             let a = ANSWER.lock().unwrap().take();
             // drop answers to queries the user has typed past, or that arrive after the card closed
             if let Some((seq, res)) = a {
-                if seq == QUERY_SEQ.load(std::sync::atomic::Ordering::SeqCst) && st(|s| s.ta > 0.0 && s.rename.is_none()) {
+                if seq == QUERY_SEQ.load(std::sync::atomic::Ordering::SeqCst) && st(|s| s.open && s.rename.is_none()) {
                     let enter = st(|s| s.waiting_enter(Instant::now()));
                     apply_results(h, res);
                     if let Some(how) = enter { enter_selected(h, how) }
@@ -276,9 +275,12 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
         WM_ICONS => {
             let done = std::mem::take(&mut *ICONS_DONE.lock().unwrap());
             st(|s| {
-                for (p, i) in done {
-                    if let Some(old) = s.icons.insert(p, i).filter(|o| *o != 0 && *o != i) {
+                for (p, i, kind) in done {
+                    if let Some(old) = s.icons.insert(p.clone(), i).filter(|o| *o != 0 && *o != i) {
                         DestroyIcon(old as _);
+                    }
+                    if !kind.is_empty() {
+                        s.types.insert(p, kind);
                     }
                 }
             });
@@ -303,7 +305,11 @@ unsafe fn open_selected_menu(h: HWND) {
     finish_ime(h);
     let (row, x, y) = st(|s| {
         let p = |v: i32| (v as f32 * s.scale).round() as i32;
-        (s.sel, p(W / 3), p(history_h(s) + INPUT_H + PAD + (s.sel.saturating_sub(s.top)) as i32 * ROW_H + ROW_H / 2))
+        let rows_top = history_h(s) + INPUT_H + PAD;
+        // the middle of the selected row in the layout the painter uses (sections have their own heights)
+        let win = lines::window(&s.lines, s.top, drives::rows(s), content_h(s));
+        let mid = win.iter().find(|sh| s.lines[sh.line] == lines::Line::Row(s.sel)).map_or(ROW_H / 2, |sh| sh.y + sh.h / 2);
+        (s.sel, p(LIST_W / 3), p(rows_top + mid))
     });
     if st(|s| s.rename.is_none() && s.purge.is_none() && s.results.get(row).is_some_and(|r| s.run || quick::split(r).is_none())) { open_menu(h, row, x, y); }
 }

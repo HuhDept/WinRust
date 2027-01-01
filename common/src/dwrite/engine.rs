@@ -43,6 +43,9 @@ pub(super) fn dwrite_dlls_present() -> bool {
 pub(super) struct Engine {
     pub(super) rt_opaque: ID2D1DCRenderTarget,
     pub(super) brush_opaque: ID2D1SolidColorBrush,
+    /// Opaque target with grayscale antialiasing (Chrome text of WinUI apps such as Task Manager).
+    pub(super) rt_gray: Option<ID2D1DCRenderTarget>,
+    pub(super) brush_gray: Option<ID2D1SolidColorBrush>,
     pub(super) rt_alpha: Option<ID2D1DCRenderTarget>,
     pub(super) brush_alpha: Option<ID2D1SolidColorBrush>,
     pub(super) dw: IDWriteFactory,
@@ -89,12 +92,16 @@ impl Engine {
             unsafe { D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None) }.ok()?;
         let (rt_opaque, brush_opaque) =
             unsafe { Self::create_rt(&factory, D2D1_ALPHA_MODE_IGNORE, false) }?;
+        let (rt_gray, brush_gray) =
+            unsafe { Self::create_rt(&factory, D2D1_ALPHA_MODE_IGNORE, true) }.unzip();
         let (rt_alpha, brush_alpha) =
             unsafe { Self::create_rt(&factory, D2D1_ALPHA_MODE_PREMULTIPLIED, true) }.unzip();
         let dw: IDWriteFactory = unsafe { DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED) }.ok()?;
         Some(Self {
             rt_opaque,
             brush_opaque,
+            rt_gray,
+            brush_gray,
             rt_alpha,
             brush_alpha,
             dw,
@@ -170,6 +177,7 @@ impl Drop for Kept {
 thread_local! {
     static ENGINE: RefCell<Kept> = const { RefCell::new(Kept(None)) };
     static PREMULTIPLIED: Cell<bool> = const { Cell::new(false) };
+    static GRAYSCALE: Cell<bool> = const { Cell::new(false) };
 }
 
 pub(super) fn with_engine<R>(f: impl FnOnce(&mut Option<Engine>) -> R) -> R {
@@ -199,6 +207,26 @@ pub fn premultiplied_scope(enabled: bool) -> PremultipliedGuard {
 
 pub(super) fn is_premultiplied() -> bool {
     PREMULTIPLIED.get()
+}
+
+/// RAII guard that switches opaque `draw_text` to grayscale antialiasing until dropped.
+pub struct GrayscaleGuard(bool);
+
+impl Drop for GrayscaleGuard {
+    fn drop(&mut self) {
+        GRAYSCALE.set(self.0);
+    }
+}
+
+/// Selects grayscale antialiasing (instead of ClearType) for opaque text drawn on this thread
+/// until the returned guard is dropped. Used for window chrome, which WinUI also draws without
+/// subpixel antialiasing.
+pub fn grayscale_scope(enabled: bool) -> GrayscaleGuard {
+    GrayscaleGuard(GRAYSCALE.replace(enabled))
+}
+
+pub(super) fn is_grayscale() -> bool {
+    GRAYSCALE.get()
 }
 
 /// Drops cached DirectWrite text formats on the current thread (call after a theme or UI font change).

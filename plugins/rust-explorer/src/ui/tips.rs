@@ -8,6 +8,16 @@ pub(crate) const TIP_DELAY: u32 = 450; // how long the pointer rests on a button
 pub(crate) const TIP_GAP: i32 = 6;
 
 /// Tooltip text of a toolbar element ("" = none), so every button says what it does.
+/// Label of the command bar's View button in the native Windows 11 look.
+pub(crate) fn view_label() -> &'static str {
+    tr!("rust_explorer.view")
+}
+
+/// Label of the command bar's Details button in the native Windows 11 look.
+pub(crate) fn details_label() -> &'static str {
+    tr!("rust_explorer.details")
+}
+
 pub(crate) fn tip_text(k: i32) -> &'static str {
     match k {
         BACK => tr!("rust_explorer.back_2"),

@@ -39,10 +39,11 @@ pub(crate) fn set_in(dir: &Path, on: bool) {
 
 fn ensure_loaded() { INIT.get_or_init(|| { ON.store(load_in(&dir()), Relaxed); }); }
 
-/// Smooth wheel scrolling is switched on.
+/// Smooth wheel scrolling is switched on (and animations are not removed in this build: without motion the wheel
+/// scrolls the list directly, never eased).
 pub(crate) fn on() -> bool {
     ensure_loaded();
-    ON.load(Relaxed)
+    ON.load(Relaxed) && winrust_common::motion::enabled()
 }
 
 /// Flips smooth scrolling, persists it, and stops any in-flight scroll animation when turned off.

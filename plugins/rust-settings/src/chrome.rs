@@ -154,7 +154,7 @@ pub(super) unsafe fn paint_buttons(mem: HDC, a: &App, t: &Theme, cw: i32, zoomed
             for (h, r) in buttons(cw, a.dpi) {
                 if hot == h {
                     let k = if held == h { 0.6 } else { 1.0 };
-                    if h == HTCLOSE { glass::fill_rounded_on(g, r, red, k, 0) } else { glass::fill_rounded_on(g, r, t.fg, 0.12 * k, 0) }
+                    if h == HTCLOSE { glass::fill_rounded_on(g, r, red, k, 0) } else { glass::fill_rounded_on(g, r, t.fg, 0.07 * k, 0) }
                 }
             }
         });

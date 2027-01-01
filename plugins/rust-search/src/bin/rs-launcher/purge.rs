@@ -105,10 +105,8 @@ pub(crate) unsafe fn set_purge(h: HWND, p: Option<Purge>) {
     st(|s| {
         s.menu = None;
         s.purge = p;
-        s.th = target_height(s);
     });
     start_anim(h);
-    InvalidateRect(h, null(), 0);
 }
 
 pub(crate) unsafe fn begin_purge(h: HWND, p: &str) {
@@ -200,8 +198,9 @@ pub(crate) unsafe fn close_purge(h: HWND) {
             if fs::symlink_metadata(path).is_err() {
                 let p = path.clone();
                 s.results.retain(|r| *r != p);
+                s.rebuild();
                 s.sel = s.sel.min(s.results.len().saturating_sub(1));
-                s.top = s.top.min(s.sel);
+                s.top = lines::reveal(&s.lines, 0, drives::rows(s), content_h(s), s.sel);
             }
         }
     });

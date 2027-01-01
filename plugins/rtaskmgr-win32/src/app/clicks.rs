@@ -141,7 +141,8 @@ impl App {
     pub fn on_wheel(&self, delta: i16) {
         let mut ui = self.ui.borrow_mut();
         ui.form_focus = None;
-        ui.scroll -= delta as f64 / 120.0 * 3.0 * (ROW_H * self.scale).round();
+        let rh = (crate::draw::row_h_for(ui.page) * self.scale).round();
+        ui.scroll -= delta as f64 / 120.0 * 3.0 * rh;
         ui.tip = None;
         drop(ui);
         self.invalidate();

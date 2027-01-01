@@ -38,7 +38,9 @@ pub(crate) unsafe fn paint(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32, scrol
     };
     let above = |r: RECT, dy: i32| RECT { top: r.top - p(dy), bottom: r.top - p(dy) + p(20), ..r };
     let white = rgb(255, 255, 255);
-    let icon = |page: usize| if t.themed { mix(t.fg, t.accent, 0.22) } else if t.square { t.accent } else if t.light { ICONS[page].1 } else { mix(ICONS[page].1, white, 0.35) };
+    // Windows 11 overview tiles: quiet accent glyphs instead of the coloured app-icon squares
+    let _ = white;
+    let icon = |_page: usize| t.accent;
     unsafe {
         glass::with_canvas(mem, |g| {
             for c in lay.cards.iter().map(on).filter(visible) {
@@ -59,7 +61,7 @@ pub(crate) unsafe fn paint(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32, scrol
                             _ => &a.pages[page].title,
                         };
                         ink.icon(16.0, ICONS[page].0, RECT { right: r.left + p(18), ..r }, icon(page), DT_LEFT);
-                        ink.bold(14.5, name, RECT { left: r.left + p(26), right: r.right - p(20), ..r }, t.fg, DT_LEFT);
+                        ink.bold(14.0, name, RECT { left: r.left + p(26), right: r.right - p(20), ..r }, t.fg, DT_LEFT);
                         ink.icon(11.0, "\u{E76C}", r, mix(t.dim, t.accent, lit), DT_RIGHT);
                     }
                     Part::Bright => {
@@ -238,10 +240,10 @@ pub(crate) unsafe fn paint(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32, scrol
                 let dw = p(128).min((c.right - c.left - p(2 * PAD)) / 3).max(p(48));
                 let hr = RECT { left: c.left + p(PAD), top: c.top + p(8), right: c.right - p(PAD) - dw, bottom: c.top + p(36) };
                 ink.icon(15.0, "\u{E734}", RECT { right: hr.left + p(18), ..hr }, t.accent, DT_LEFT);
-                ink.bold(14.5, &whats_new::card_title(), RECT { left: hr.left + p(24), ..hr }, t.fg, DT_LEFT);
+                ink.bold(14.0, &whats_new::card_title(), RECT { left: hr.left + p(24), ..hr }, t.fg, DT_LEFT);
             }
             if let Some(c) = lay.cards.last().map(on).filter(visible) {
-                ink.bold(14.5, tr!("rust_settings.security_settings"), RECT { left: c.left + p(PAD), top: c.top + p(8), right: c.right - p(PAD), bottom: c.top + p(36) }, t.fg, DT_LEFT);
+                ink.bold(14.0, tr!("rust_settings.security_settings"), RECT { left: c.left + p(PAD), top: c.top + p(8), right: c.right - p(PAD), bottom: c.top + p(36) }, t.fg, DT_LEFT);
             }
         });
     }

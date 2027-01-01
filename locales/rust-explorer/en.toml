@@ -427,7 +427,7 @@
 "rust_explorer.devices" = "Devices"
 "rust_explorer.portable_device" = "Portable device"
 "rust_explorer.removable_drive" = "Removable drive"
-"rust_explorer.local_disk" = "Local disk"
+"rust_explorer.local_disk" = "Local Disk"
 "rust_explorer.network_drive" = "Network drive"
 "rust_explorer.optical_drive" = "Optical drive"
 "rust_explorer.ram_disk" = "RAM disk"

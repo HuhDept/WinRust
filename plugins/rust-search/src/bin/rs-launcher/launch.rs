@@ -16,9 +16,8 @@ pub(crate) unsafe fn open(h: HWND, reveal: bool) {
     AllowSetForegroundWindow(u32::MAX); // while we are still in front: what opens may come to the front (#272)
     hide(h);
     if is_overlay_app(&p) {
-        st(|s| s.alpha = 0.0);
+        st(|s| s.open = false);
         ShowWindow(h, SW_HIDE);
-        KillTimer(h, T_ANIM);
         KillTimer(h, T_CARET);
     }
     if let Some((.., act)) = quick::split(&p) {

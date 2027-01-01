@@ -63,8 +63,8 @@ impl Ink {
         };
         let runs: Vec<dwrite::Run> = words.iter().map(|w| {
             let (face, weight) = match w.face {
-                Face::Body => (style::ui_face(), 400),
-                Face::Bold => (style::ui_face(), 600),
+                Face::Body => (native::ui_face(), 400),
+                Face::Bold => (native::ui_face(), 600),
                 Face::Icon => (style::icon_face(), 400),
             };
             dwrite::Run { text: &w.s, face, weight, px: px(w.px), flags: how(w), rect: w.r, clip: w.clip, color: w.color, alpha: w.alpha }

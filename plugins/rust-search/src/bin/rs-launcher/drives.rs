@@ -44,7 +44,7 @@ pub(super) fn notice(s: &St) -> Option<(RECT, String)> {
 }
 
 pub(super) unsafe fn key(h: HWND, vk: u32) -> bool {
-    if !st(|s| visible(s) && s.ta > 0.0 && !s.busy && !s.needs_install) || !cached(Action::SearchIndex).matches(current_mods(), vk) {
+    if !st(|s| visible(s) && s.open && !s.busy && !s.needs_install) || !cached(Action::SearchIndex).matches(current_mods(), vk) {
         return false;
     }
     choose(h);
@@ -86,7 +86,7 @@ unsafe fn choose(h: HWND) {
 pub(super) fn check(h: HWND, add: Option<char>) {
     if st(|s| std::mem::replace(&mut s.checking_drives, true)) { return; }
     if add.is_some() {
-        st(|s| { s.busy = true; s.th = target_height(s); });
+        st(|s| s.busy = true);
         unsafe { start_anim(h); }
     }
     let hw = h as usize;
@@ -109,12 +109,10 @@ pub(super) unsafe fn receive(h: HWND) {
         if update.requested { s.busy = false; }
         s.missing = update.report.drives;
         s.needs_install = update.report.needs_install;
-        if visible(s) && s.sel >= s.top + rows(s) {
-            s.top = s.sel + 1 - rows(s);
-            s.sel_f = (s.sel - s.top) as f32;
+        if visible(s) {
+            s.top = lines::reveal(&s.lines, s.top, rows(s), content_h(s), s.sel);
         }
-        s.th = target_height(s);
-        s.ta > 0.0 && !s.run
+        s.open && !s.run
     });
     if open {
         start_anim(h);
@@ -149,14 +147,19 @@ mod tests {
     #[test]
     fn notice_stays_reachable_in_a_small_work_area() {
         for scale in [1.25, 1.5, 2.0] {
-            let mut s = St { scale, text: vec![88], results: vec!["x".into(); 12], missing: vec!['D'], ..St::default() };
+            let mut s = St { scale, text: vec![88], results: (0..12).map(|i| format!(r"C:\x\f{i}.txt")).collect(), missing: vec!['D'], ..St::default() };
+            s.rebuild();
             let (_, y) = s.card_position(RECT { left: -1920, top: -720, right: 0, bottom: 0 });
             s.edit.history.push("old query".into());
             assert!(y + rect(&s).bottom <= 0);
-            let n = rows(&s);
             st(|state| *state = s);
             move_sel(11);
-            assert_eq!(st(|s| s.top + n), 12);
+            // the last row (index 11) is selected and visible in the list window, whatever the room
+            st(|s| {
+                assert_eq!(s.sel, 11);
+                let win = lines::window(&s.lines, s.top, rows(s), content_h(s));
+                assert!(win.iter().any(|sh| s.lines[sh.line] == lines::Line::Row(11)), "selected row not visible");
+            });
             assert_eq!(row_at(st(|s| rect(s).top)), None);
             st(|state| *state = St::default());
         }
@@ -165,10 +168,14 @@ mod tests {
     #[test]
     fn drive_action_is_below_the_rows_and_keeps_the_selection() {
         for count in [0, 1, MAX_ROWS, MAX_ROWS + 20] {
-            let s = St { scale: 1.25, text: vec![88], results: vec!["example".into(); count], missing: vec!['D', 'E'], ..St::default() };
+            let mut s = St { scale: 1.25, text: vec![88], results: (0..count).map(|i| format!(r"C:\x\example{i}.txt")).collect(), missing: vec!['D', 'E'], ..St::default() };
+            s.rebuild();
             let (r, line) = notice(&s).unwrap();
             assert!(line.contains("D:, E:"));
-            assert!(r.top >= ((INPUT_H + PAD + ROW_H * count.clamp(1, MAX_ROWS) as i32) as f32 * s.scale) as i32);
+            // the notice sits under the footer, never over the rows or the empty-state message
+            // empty results show the empty-state message and no footer; otherwise the footer ends the content area
+            let above = if count == 0 { INPUT_H + PAD + EMPTY_H } else { INPUT_H + PAD + CONTENT_H + FOOT_H };
+            assert!(r.top >= (above as f32 * s.scale) as i32 - 1, "count {count}: notice top {}", r.top);
             assert!(r.bottom < target_height(&s) as i32);
             assert_eq!(s.results.len(), count);
         }

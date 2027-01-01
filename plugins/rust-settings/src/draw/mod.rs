@@ -31,6 +31,7 @@ pub(crate) struct Theme {
     pub(crate) on_accent: u32,
 }
 
+#[cfg(test)]
 pub(super) fn theme_for(p: &winrust_common::style::Pal, s: winrust_common::style::Style, custom: Option<[u32; 8]>, aurora_on: bool, card: u32) -> Theme {
     use winrust_common::style as st;
     let (good, warn, bad) = (st::GOOD, st::WARN, st::BAD);
@@ -58,17 +59,8 @@ pub(super) fn theme_for(p: &winrust_common::style::Pal, s: winrust_common::style
 }
 
 pub(super) fn theme() -> Theme {
-    use winrust_common::style as st;
-    let s = st::style();
-    if let Some(at) = st::atmos::current() {
-        let p = at.pal;
-        return Theme {
-            themed: true, online: Some(at.online), good: at.good, warn: at.warn, bad: at.bad, on_accent: p.bg,
-            bg: p.bg, card: at.surface, sep: p.line, hover: p.hover, accent: p.accent,
-            fg: p.text, dim: p.dim, off: mix(p.bg, p.text, 0.24), square: s.square(), glass: false, light: false,
-        };
-    }
-    theme_for(st::pal(), s, st::custom_colors(), glass::aurora_enabled(), st::card())
+    // Windows 11 look: the window keeps its own Fluent colours (dark or light by Windows' app mode), not the WinRust style.
+    native::current()
 }
 
 /// Fills `r`; `d` is the corner diameter (0 = square corners). Rounded shapes go through GDI+ for smooth edges;
@@ -96,10 +88,10 @@ pub(super) unsafe fn text(dc: HDC, font: isize, s: &str, r: RECT, color: u32, fl
 /// Draws a row label, optionally stacked with a muted subtitle inside `ROW_H`.
 pub(super) fn row_label(ink: &mut Ink, label: &str, hint: Option<&str>, r: RECT, lr: RECT, fg: u32, dim: u32, p: &dyn Fn(i32) -> i32) {
     if let Some(h) = hint.filter(|s| !s.is_empty()) {
-        ink.body(14.5, label, RECT { top: r.top + p(7), bottom: r.top + p(29), ..lr }, fg, DT_LEFT);
+        ink.body(14.0, label, RECT { top: r.top + p(7), bottom: r.top + p(29), ..lr }, fg, DT_LEFT);
         ink.body(12.0, h, RECT { top: r.top + p(27), bottom: r.bottom - p(7), ..lr }, dim, DT_LEFT);
     } else {
-        ink.body(14.5, label, lr, fg, DT_LEFT);
+        ink.body(14.0, label, lr, fg, DT_LEFT);
     }
 }
 
@@ -236,14 +228,15 @@ pub(super) unsafe fn frame(hwnd: HWND) {
     }
 }
 
-/// (Re)creates the fonts when the style's face (Segoe UI Variable / Consolas) differs from the one in use.
+/// (Re)creates the fonts for the Windows 11 type ramp: Segoe UI Variable Text (Display for the page title via
+/// DirectWrite's optical size) and Segoe Fluent Icons.
 /// 0 body, 1 page title, 2 icons, 3 small text, 4 section headers, 5 small icons, 6 caption buttons.
 pub(super) fn refresh_fonts() {
     thread_local! {
         static LAST_FACE: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
     }
-    let mono = winrust_common::style::style().mono() || winrust_common::style::atmos::current().is_some();
-    let face = winrust_common::style::ui_face();
+    let mono = false;
+    let face = native::ui_face();
     APP.with_borrow_mut(|a| {
         let same_face = LAST_FACE.with_borrow(|f| f.as_str() == face);
         if a.fonts[0] != 0 && a.mono == mono && same_face && a.fonts_dpi == a.dpi {
@@ -251,7 +244,7 @@ pub(super) fn refresh_fonts() {
         }
         let font = |h: f32, w: i32, face: &str| unsafe { CreateFontW(-((h * a.dpi as f32 / 96.0).round() as i32), 0, 0, 0, w, 0, 0, 0, 1, 0, 0, 5, 0, wide(face).as_ptr()) as isize };
         let icons = winrust_common::style::icon_face();
-        let new = [font(14.5, 400, face), font(25.0, 600, face), font(16.0, 400, icons), font(12.0, 400, face), font(14.5, 600, face), font(13.0, 400, icons), font(10.0, 400, icons)];
+        let new = [font(14.0, 400, face), font(28.0, 600, face), font(16.0, 400, icons), font(12.0, 400, face), font(14.0, 600, face), font(13.0, 400, icons), font(10.0, 400, icons)];
         for f in a.fonts.into_iter().filter(|&f| f != 0) {
             unsafe { DeleteObject(f as _) };
         }

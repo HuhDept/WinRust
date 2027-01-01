@@ -1,5 +1,5 @@
 use std::ptr::null_mut;
-use winapi::shared::windef::{HBRUSH, HDC, HGDIOBJ, POINT, RECT};
+use winapi::shared::windef::{HBRUSH, HDC, HGDIOBJ, POINT};
 use winapi::um::{wingdi::*, winuser::*};
 use super::{Font, Fonts, R, Rgb, Theme};
 
@@ -79,35 +79,40 @@ impl<'a> G<'a> {
         if !self.th.contrast { unsafe { winrust_common::style::finish(self.dc.cast(), rc, color.c(), corner) }; }
     }
 
+    /// Только контур скруглённого прямоугольника (рамка фокуса): GDI+ сглаживает углы, GDI — запасной путь.
+    pub fn round_frame(&self, r: R, diameter: i32, color: Rgb, width: i32) {
+        if r.w() <= 0 || r.h() <= 0 { return; }
+        let corner = if self.th.square { 0 } else { diameter };
+        if corner > 0 && self.smooth(|canvas| canvas.rounded_stroke(r, corner, color, width.max(1) as f32)) {
+            return;
+        }
+        unsafe {
+            let pen = CreatePen(PS_SOLID as i32, width.max(1), color.c());
+            let ob = SelectObject(self.dc, GetStockObject(NULL_BRUSH as i32));
+            let op = SelectObject(self.dc, pen as HGDIOBJ);
+            RoundRect(self.dc, r.l, r.t, r.r + 1, r.b + 1, corner, corner);
+            SelectObject(self.dc, ob);
+            SelectObject(self.dc, op);
+            DeleteObject(pen as HGDIOBJ);
+        }
+    }
+
     /// Текст в прямоугольнике. `flags` — DT_*; по умолчанию слева, по центру по вертикали, с многоточием.
+    /// Рисуется DirectWrite по выбранному HFONT (Segoe UI Variable с настоящими начертаниями и ClearType, как в Windows 11);
+    /// при недоступности Direct2D общий помощник сам откатывается на GDI DrawTextW.
     pub fn text_in(&self, r: R, s: &str, f: Font, c: Rgb, flags: u32) {
         if s.is_empty() || r.w() <= 0 || r.h() <= 0 {
             return;
         }
-        let w: Vec<u16> = s.encode_utf16().collect();
+        let wr = windows_sys::Win32::Foundation::RECT { left: r.l, top: r.t, right: r.r, bottom: r.b };
         unsafe {
             let old = SelectObject(self.dc, self.fonts.get(f) as HGDIOBJ);
+            // Режим фона и цвет нужны только запасному пути GDI DrawTextW.
             SetBkMode(self.dc, TRANSPARENT as i32);
             SetTextColor(self.dc, c.c());
-            if !self.line(r, &w, f, flags) {
-                let mut rc = r.rc();
-                DrawTextW(self.dc, w.as_ptr(), w.len() as i32, &mut rc, flags | DT_NOPREFIX);
-            }
+            winrust_common::dwrite::draw_text(self.dc.cast(), s, wr, c.c(), flags | DT_NOPREFIX);
             SelectObject(self.dc, old);
         }
-    }
-
-    /// One line that fits, as DrawTextW would show it, for a fraction of the price. false: it has to do it itself.
-    fn line(&self, r: R, w: &[u16], f: Font, flags: u32) -> bool {
-        flags & (DT_SINGLELINE | DT_VCENTER) == DT_SINGLELINE | DT_VCENTER && self.fonts.with_run(self.dc, f, w, |run| {
-            let free = r.w() - run.width;
-            if free < 0 || run.height > r.h() {
-                return false;
-            }
-            let x = r.l + if flags & DT_RIGHT != 0 { free } else if flags & DT_CENTER != 0 { free / 2 } else { 0 };
-            let y = r.t + (r.h() - run.height) / 2;
-            unsafe { ExtTextOutW(self.dc, x, y, ETO_GLYPH_INDEX | ETO_CLIPPED, &r.rc(), run.glyphs.as_ptr(), run.glyphs.len() as u32, run.steps.as_ptr()) != 0 }
-        })
     }
 
     pub fn text(&self, r: R, s: &str, f: Font, c: Rgb) {
@@ -124,13 +129,11 @@ impl<'a> G<'a> {
 
     /// Высота текста с переносом по словам при заданной ширине; слово длиннее строки (путь) тоже переносится.
     pub fn wrap_h(&self, s: &str, f: Font, w: i32) -> i32 {
-        let ws: Vec<u16> = s.encode_utf16().collect();
         unsafe {
             let old = SelectObject(self.dc, self.fonts.get(f) as HGDIOBJ);
-            let mut rc = RECT { left: 0, top: 0, right: w.max(10), bottom: 0 };
-            DrawTextW(self.dc, ws.as_ptr(), ws.len() as i32, &mut rc, DT_CALCRECT | DT_WORDBREAK | DT_EDITCONTROL | DT_NOPREFIX);
+            let (_, h) = winrust_common::dwrite::measure_text(self.dc.cast(), s, w.max(10), DT_WORDBREAK | DT_EDITCONTROL | DT_NOPREFIX);
             SelectObject(self.dc, old);
-            rc.bottom
+            h
         }
     }
 
@@ -139,13 +142,14 @@ impl<'a> G<'a> {
     }
 
     pub fn text_w(&self, s: &str, f: Font) -> i32 {
-        let w: Vec<u16> = s.encode_utf16().collect();
+        if s.is_empty() {
+            return 0;
+        }
         unsafe {
             let old = SelectObject(self.dc, self.fonts.get(f) as HGDIOBJ);
-            let mut sz = std::mem::zeroed();
-            GetTextExtentPoint32W(self.dc, w.as_ptr(), w.len() as i32, &mut sz);
+            let (w, _) = winrust_common::dwrite::measure_text(self.dc.cast(), s, 0, DT_SINGLELINE | DT_NOPREFIX);
             SelectObject(self.dc, old);
-            sz.cx
+            w
         }
     }
 

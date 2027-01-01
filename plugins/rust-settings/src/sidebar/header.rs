@@ -28,7 +28,6 @@ pub(super) fn labels(ink: &mut Ink, lg: RECT, mini: Option<RECT>, dpi: i32, t: &
 
 fn mini_label(ink: &mut Ink, mini: RECT, dpi: i32, t: &Theme) {
     let p = |v: i32| v * dpi / 96;
-    let mini_ink = if t.light || t.square { t.fg } else { mix(t.accent, t.fg, 0.35) };
-    ink.icon(17.0, "\u{E8E2}", RECT { top: mini.top + p(7), bottom: mini.top + p(31), ..mini }, mini_ink, DT_CENTER);
+    ink.icon(17.0, "\u{E8E2}", RECT { top: mini.top + p(7), bottom: mini.top + p(31), ..mini }, if t.light { t.fg } else { t.dim }, DT_CENTER);
     ink.bold(11.0, tr!("rust_settings.mini"), RECT { top: mini.top + p(30), bottom: mini.bottom - p(6), ..mini }, t.fg, DT_CENTER);
 }

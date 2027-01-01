@@ -14,10 +14,17 @@ pub(super) const TIMER_SEARCH_CARET: usize = 2;
 
 pub(super) unsafe fn set_search_focus(hwnd: HWND, focused: bool) {
     let target = if focused { 1.0 } else { 0.0 };
+    // Animations are removed in this build: the search highlight snaps straight to its end state.
+    let calm = !winrust_common::motion::enabled();
     let need_anim = APP.with_borrow_mut(|a| {
         a.search_focused = focused;
         a.search_caret_on = focused;
-        (a.search_anim - target).abs() > 1e-4
+        if calm {
+            a.search_anim = target;
+            false
+        } else {
+            (a.search_anim - target).abs() > 1e-4
+        }
     });
     if focused {
         SetTimer(hwnd, TIMER_SEARCH_CARET, 530, None);
