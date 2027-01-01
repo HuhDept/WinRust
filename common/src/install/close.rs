@@ -1,5 +1,5 @@
-//! Closes the WinRust Tools before a restart after an update.
-use windows_sys::{Win32::{Foundation::{HWND, LPARAM}, UI::WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, WM_CLOSE}}, core::BOOL};
+//! Closes the WinRust Tools before a restart after an update, and tells folder windows that one ends them.
+use windows_sys::{Win32::{Foundation::{HWND, LPARAM}, UI::WindowsAndMessaging::{EnumWindows, GetClassNameW, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_CLOSE, WM_ENDSESSION}}, core::BOOL};
 
 /// The visible top windows of these processes, with the process of each.
 pub(super) fn windows_of(pids: &[u32]) -> Vec<(isize, u32)> {
@@ -34,4 +34,20 @@ pub(super) fn close(pids: &[u32], windows: &[(isize, u32)]) {
             break;
         }
     }
+}
+
+/// Tells the folder windows of these processes that an update is about to end them, in the way the Restart Manager does: each
+/// writes down its tabs. Returns how many answered; the first `rust-explorer` started without a folder opens them all again.
+pub fn keep_folder_windows(pids: &[u32]) -> usize {
+    const ENDSESSION_CLOSEAPP: LPARAM = 1;
+    let folder_window = |h: HWND| {
+        let mut class = [0u16; 16];
+        let n = unsafe { GetClassNameW(h, class.as_mut_ptr(), class.len() as i32) };
+        String::from_utf16_lossy(&class[..n.max(0) as usize]) == "RustExplorer"
+    };
+    let told = |h: HWND| unsafe {
+        let mut r = 0;
+        SendMessageTimeoutW(h, WM_ENDSESSION, 1, ENDSESSION_CLOSEAPP, SMTO_ABORTIFHUNG, 3000, &mut r) != 0
+    };
+    windows_of(pids).into_iter().map(|(h, _)| h as HWND).filter(|&h| folder_window(h) && told(h)).count()
 }

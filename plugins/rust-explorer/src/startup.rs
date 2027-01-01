@@ -77,7 +77,7 @@ pub(super) fn start_target() -> (PathBuf, Option<String>) {
     parse_start_target_with(start_args(), &start_dir::default_start_dir())
 }
 
-fn start_args() -> impl Iterator<Item = String> { winrust_common::launch::args().skip(1).filter(|a| a != FORWARDED) }
+pub(super) fn start_args() -> impl Iterator<Item = String> { winrust_common::launch::args().skip(1).filter(|a| a != FORWARDED) }
 
 /// The path on the command line as it stands: whether it is a file or a folder is not asked, a disk may take long to tell.
 pub(super) fn start_path() -> PathBuf { parse_start_path_with(start_args(), &start_dir::loading_start_dir()).0 }

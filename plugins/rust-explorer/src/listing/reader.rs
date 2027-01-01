@@ -127,8 +127,9 @@ pub(crate) fn go_tab(h: HWND, i: usize, then: impl FnOnce() + 'static) {
 }
 
 /// Shows the folder the window was started with. Even telling a file from a folder asks the disk, so all of it is done on a
-/// worker: the window is up at once.
+/// worker: the window is up at once. After an update it is the tabs of a window that was open before.
 pub(crate) fn start(h: HWND) {
+    if let Some(dir) = navigate::kept::bring() { return front(h, dir, Box::new(|| ())); }
     let request = wm::NETWORK_NAV.bump();
     let work = move || {
         let (dir, pick) = window_target();

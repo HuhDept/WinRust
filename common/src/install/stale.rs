@@ -120,6 +120,7 @@ pub fn restart_stale_component(
     let procs = running_exe_snapshot();
     let mut killed_any = false;
     let mut need_overlay = false;
+    let mut folder_windows = None;
     let mut need_rs_search = false;
     let mut relaunch: Vec<(PathBuf, Option<&'static str>)> = vec![];
     let mut night_light = None;
@@ -140,6 +141,9 @@ pub fn restart_stale_component(
             super::close::close(&stale_pids, &windows);
             killed_any = true;
             continue;
+        }
+        if super::close::keep_folder_windows(&stale_pids) > 0 && id == "rust-explorer" {
+            folder_windows = Some(path.clone());
         }
         for (pid, p, _) in &procs {
             if stale_pids.contains(pid) && matches_exe_or_old(p, &target) {
@@ -188,6 +192,9 @@ pub fn restart_stale_component(
                 let _ = std::process::Command::new(crate::launch::system_program("explorer.exe")).arg(&lnk).spawn();
             }
         }
+    }
+    if let Some(exe) = folder_windows {
+        crate::launch::program(&exe.to_string_lossy());
     }
     if need_rs_search && run_task_prefix("rs-search-") == 0 {
         use std::os::windows::process::CommandExt;

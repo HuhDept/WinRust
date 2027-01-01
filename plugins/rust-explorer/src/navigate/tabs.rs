@@ -163,7 +163,7 @@ pub(crate) fn tab_give(h: HWND, i: usize) {
 }
 
 /// Opens `dir` in a window of its own, the way the explorer was started.
-fn new_window(dir: &Path) -> std::io::Result<()> {
+pub(super) fn new_window(dir: &Path) -> std::io::Result<()> {
     let exe = env::current_exe()?;
     let mut cmd = std::process::Command::new(exe);
     cmd.arg("--new-window");

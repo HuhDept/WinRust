@@ -263,6 +263,7 @@ pub(super) fn col(list: HWND, i: i32, text: &str, width: i32) {
 
 
 mod closed;
+pub(super) mod kept;
 pub(crate) mod ejected;
 mod targets; pub(super) use targets::{above, address_text, label, pc_label, this_pc, up_target, window_target};
 mod tabs;
