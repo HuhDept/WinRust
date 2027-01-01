@@ -151,7 +151,7 @@ pub(crate) unsafe fn paint_at(h: HWND, i: usize, bounds: RECT) {
     }
     tab.right = tab.left + sc(PLUS_W);
     text_at(&mut surf, "+", tab, c.text, false);
-    paint_lock_button(&mut surf, &c, f, wd, tab.right);
+    paint_lock_button(&mut surf, body_a, &c, f, wd, tab.right);
 
     let selected = f.sel.borrow().items.clone();
     let item_drag = ITEM_DRAG.lock().ok().and_then(|d| *d).filter(|d| d.dragging && d.fence == i);
