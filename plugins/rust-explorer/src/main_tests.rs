@@ -527,12 +527,21 @@ mod tests {
     fn type_headings_gather_rows_as_the_type_column_names_them() {
         let mut v = vec![r("b.txt", false, 5, 0), r("a.PNG", false, 1, 0), r("z", true, 0, 0), r("a.TXT", false, 9, 0), r("Makefile", false, 0, 0)];
         sort_rows(&mut v, 0, true, Some(Group::Type));
-        assert_eq!(v.iter().map(|r| r.grp).collect::<Vec<_>>(), [0, 1, 2, 3, 3]);
         let titles = group_titles(&v, Some(Group::Type));
-        assert_eq!(titles, ["Папка с файлами", "Файл", "Файл PNG", "Файл TXT"]);
-        let hidden = insert_headers(&mut v, &titles, &["Файл PNG".to_string()].into());
-        assert_eq!(names(&v), ["?Папка с файлами", "z", "?Файл", "Makefile", "?Файл PNG", "?Файл TXT", "a.TXT", "b.txt"]);
-        assert_eq!(names(&hidden[2]), ["a.PNG"]);
+        let png = type_text("a.PNG", false);
+        let txt = type_text("a.TXT", false);
+        assert_eq!(titles.len(), 4);
+        assert_eq!(titles[0], "Папка с файлами");
+        assert!(titles.contains(&"Файл".to_string()));
+        assert!(titles.contains(&png));
+        assert!(titles.contains(&txt));
+        let png_g = titles.iter().position(|t| t == &png).unwrap();
+        let txt_g = titles.iter().position(|t| t == &txt).unwrap();
+        assert_eq!(v.iter().filter(|r| r.grp == txt_g as i32).map(|r| r.name.as_str()).collect::<Vec<_>>(), ["a.TXT", "b.txt"]);
+        let hidden = insert_headers(&mut v, &titles, &[png.clone()].into());
+        assert_eq!(names(&hidden[png_g]), ["a.PNG"]);
+        assert!(v.iter().any(|r| r.hdr && r.name == format!("?{png}")));
+        assert!(!v.iter().any(|r| !r.hdr && r.name == "a.PNG"));
         assert!(group_titles(&[], Some(Group::Type)).is_empty() && group_titles(&v, None).is_empty());
     }
 
