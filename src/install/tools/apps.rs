@@ -44,6 +44,14 @@ pub(crate) fn ks_uninstall() -> Result<(), String> {
     tool_remove("rust-shortcuts")
 }
 
+pub(crate) fn ms_install() -> Result<(), String> {
+    tool_install("mod-store.exe", &ms_dir(), Some("WinRust Mod Store"))
+}
+
+pub(crate) fn ms_uninstall() -> Result<(), String> {
+    tool_remove("mod-store")
+}
+
 /// rust-explorer as a plain file manager next to the Windows taskbar (#196): nothing replaced, no topbar needed.
 /// The copy has its own name: installing or removing it must not end the rust-explorer that is the shell.
 pub(crate) fn files_dir() -> PathBuf {
@@ -65,6 +73,29 @@ pub(crate) fn files_install() -> Result<(), String> {
 
 pub(crate) fn files_uninstall() -> Result<(), String> {
     tool_remove("rust-explorer-app")
+}
+
+/// topbar's screenshot and screen-recording clipper as a standalone app (#3347): nothing replaced, no topbar needed.
+/// The copy has its own name so installing or removing it never touches a running topbar.
+pub(crate) fn shot_dir() -> PathBuf {
+    program_files().join("winrust-shot")
+}
+
+pub(crate) const SHOT_EXE: &str = "rs-shot.exe";
+
+pub(crate) fn shot_install() -> Result<(), String> {
+    with_payload(&["topbar.exe"], |d| {
+        let dst = shot_dir().join(SHOT_EXE);
+        i18n::proc::kill_exe(&dst);
+        fs::create_dir_all(shot_dir()).map_err(|e| e.to_string())?;
+        put(&d.join("topbar.exe"), &dst)?;
+        soft("WinRust Screenshot", shortcut(&start_lnk("WinRust Screenshot"), &dst, "--clip"));
+        Ok(())
+    })
+}
+
+pub(crate) fn shot_uninstall() -> Result<(), String> {
+    tool_remove("winrust-shot")
 }
 
 /// Also moves an old install out of the real WizTree's folder: the shortcut then points at the new place.

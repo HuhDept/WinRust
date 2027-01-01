@@ -15,6 +15,7 @@ view-bar-spotify.exe = target/release/view-bar-spotify.exe
 rusty-lyrics.exe = target/release/rusty-lyrics.exe
 rust-settings.exe = target/release/rust-settings.exe
 rust-shortcuts.exe = target/release/rust-shortcuts.exe
+mod-store.exe = target/release/mod-store.exe
 rs-wallpaper.exe = target/release/rs-wallpaper.exe
 wintools.exe = target/release/wintools.exe
 debloat.exe = target/release/debloat.exe

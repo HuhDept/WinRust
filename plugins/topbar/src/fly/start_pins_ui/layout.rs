@@ -220,21 +220,8 @@ fn pin_header(setting: u32, query_empty: bool, pins: usize, apps: usize, content
     if !query_empty || !crate::start_pins::pins_page_on(setting) || (pins == 0 && apps == 0) {
         return None;
     }
-    let text = t!(
-        "Закреплённые", "Pinned", ar: "المثبتة", ja: "ピン留め済み", pt: "Fixados", zh: "已固定", cs: "Připnuto",
-        es: "Anclados", de: "Angeheftet", fr: "Épinglés", tr: "Sabitlenenler", tw: "已釘選",
-        ko: "고정됨", uk: "Закріплені", pl: "Przypięte"
-    );
-    let hint = (pins == 0).then(|| (t!(
-        "Правый клик по приложению → Добавить в Пуск", "Right-click an app → Add to Start",
-        ar: "انقر بزر الماوس الأيمن على تطبيق ← الإضافة إلى ابدأ", ja: "アプリを右クリック → スタートに追加",
-        pt: "Clique com o botão direito no app → Adicionar ao Iniciar", zh: "右键单击应用 → 添加到开始菜单",
-        cs: "Klikněte pravým tlačítkem na aplikaci → Přidat na Start", es: "Clic derecho en una aplicación → Agregar a Inicio",
-        de: "Rechtsklick auf eine App → Zu Start hinzufügen", fr: "Clic droit sur une application → Ajouter à Démarrer",
-        tr: "Uygulamaya sağ tıkla → Başlat'a ekle", tw: "在應用程式上按右鍵 → 新增至「開始」",
-        ko: "앱을 마우스 오른쪽 단추로 클릭 → 시작 메뉴에 추가", uk: "Правий клік на програмі → Додати до Пуску",
-        pl: "Kliknij aplikację prawym przyciskiem → Dodaj do menu Start"
-    ), content_w - 24));
+    let text = tr!("topbar.pinned_4");
+    let hint = (pins == 0).then(|| (tr!("topbar.right_click_an_app_add_to_start"), content_w - 24));
     Some(StartNode::SectionHeader { text, top: 0, bottom: START_HEADER_H, hint })
 }
 

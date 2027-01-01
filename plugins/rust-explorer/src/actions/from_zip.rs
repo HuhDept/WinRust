@@ -33,7 +33,16 @@ pub(crate) fn taken_out(out: &Path, names: &[String]) -> Vec<PathBuf> {
 /// False: not in an archive, or small enough to do at once.
 pub(super) fn taken_by_job(h: HWND, paths: &[PathBuf], open: bool) -> bool {
     const BIG: u64 = 32 << 20;
-    let Some((arc, names)) = zip_names(paths).filter(|(arc, names)| zipx::size_of(arc, names) > BIG) else { return false };
+    const STREAM_BG: u64 = 2 << 20;
+    let Some((arc, names)) = zip_names(paths).filter(|(arc, names)| {
+        // Stream-compressed TARs and larger TAR/RAR files skip synchronous UI-thread header scans.
+        if jobs::tar_rar::is_stream_compressed(arc)
+            || (jobs::tar_rar::stem(arc).is_some() && fs::metadata(arc).is_ok_and(|m| m.len() > STREAM_BG))
+        {
+            return true;
+        }
+        zipx::size_of(arc, names) > BIG
+    }) else { return false };
     jobs::take_out(h as isize, arc, names, temp_out(), open);
     true
 }

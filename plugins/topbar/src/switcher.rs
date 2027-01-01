@@ -234,9 +234,8 @@ pub(super) unsafe fn alt_done(cancel: bool) {
         r.clear();
     });
     SW.take();
-    if let Some((c, fg)) = SW_CLIP.take() {
-        if GetForegroundWindow() == fg { ClipCursor(&c); }
-    }
+    if let Some((c, fg)) = SW_CLIP.take()
+        && GetForegroundWindow() == fg { ClipCursor(&c); }
     update_remote_fg(GetForegroundWindow());
 }
 

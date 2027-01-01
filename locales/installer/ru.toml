@@ -378,3 +378,7 @@
 "installer.updating_2" = "Обновление: {label} ({} / {total})"
 "installer.demo_complete_nothing_changed_on_disk" = "Демо завершено ({version})"
 "installer.update_complete" = "Обновление завершено"
+"installer.already_replaced_by_another_program_left" = "уже заменён другой программой, не трогаю"
+"installer.browse_install_and_update_winrust_mods" = "????????, ????????? ? ?????????? ????? WinRust ? ????????? ????."
+"installer.only_a_program_files_binary_and_start_menu_shortcut" = "?????? ???? ? Program Files ? ????? ?WinRust Mod Store? ? ???? ????."
+"installer.folder_only_warning" = "Папки и диски будут открываться в rust-explorer вместо Проводника (через реестр). Панель задач и рабочий стол Windows не меняются. Удаление плагина вернёт привязки."

@@ -31,6 +31,12 @@ pub(crate) fn min_fence_width(sheets: usize) -> i32 {
     plus_left(sheets) + sc(PLUS_W) + sc(PLUS_TRAILING_GAP) + sc(EDGE).max(6).max(sc(TITLE_INSET))
 }
 
+/// The shortest fence that keeps the title bar and at least one usable row/icon area visible, so vertical resizing
+/// cannot collapse a fence into a thin strip.
+pub(crate) fn min_fence_height() -> i32 {
+    (title_h() + sc(PAD) * 2 + sc(ROW) * 3).max(sc(120))
+}
+
 /// The non-client code for a borderless fence: each side resizes only along its own axis, only a corner is diagonal,
 /// and everything else (the tabs' blank title-bar area included) stays client area for the fence's own handling.
 /// `screen` is the cursor position from WM_NCHITTEST and `origin` the client area's screen origin.
@@ -70,19 +76,23 @@ pub(crate) fn fit_min_width(h: HWND, i: usize) {
 /// missed WM_EXITSIZEMOVE left f.w stale, the double click hit-tested another cell, and fit_min_width then snapped
 /// the fence to its minimum width. WM_SIZE also fires inside CreateWindowExW before GWLP_USERDATA is set, so only
 /// the window already registered for this fence may write its state.
-pub(crate) fn note_size(h: HWND, i: usize, wp: WPARAM, lp: LPARAM) {
+pub(crate) fn note_size(h: HWND, i: usize, wp: WPARAM, lp: LPARAM) -> bool {
     let (w, ht) = (lp as u16 as i32, (lp >> 16) as u16 as i32);
-    if wp != SIZE_RESTORED as usize || w <= 0 || ht <= 0 { return; }
-    if let Ok(mut f) = FENCES.lock() {
-        if let Some(f) = f.get_mut(i).filter(|f| f.hwnd.get() == h as isize) { f.w = w; f.h = ht; }
+    if wp != SIZE_RESTORED as usize || w <= 0 || ht <= 0 { return false; }
+    if let Ok(mut f) = FENCES.lock()
+        && let Some(f) = f.get_mut(i).filter(|f| f.hwnd.get() == h as isize) {
+        let changed = f.w != w || f.h != ht;
+        f.w = w; f.h = ht;
+        return changed;
     }
+    false
 }
 
 /// The system move/resize (WM_NCHITTEST's HT edges) ended: keep the new place and size, and persist them.
 pub(crate) fn exit_size_move(h: HWND, i: usize) {
     let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
     unsafe { GetWindowRect(h, &mut rc); }
-    if let Ok(mut f) = FENCES.lock() { if let Some(f) = f.get_mut(i) { f.x = rc.left; f.y = rc.top; f.w = rc.right - rc.left; f.h = rc.bottom - rc.top; } }
+    if let Ok(mut f) = FENCES.lock() && let Some(f) = f.get_mut(i) { f.x = rc.left; f.y = rc.top; f.w = rc.right - rc.left; f.h = rc.bottom - rc.top; }
     save();
 }
 

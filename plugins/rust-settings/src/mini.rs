@@ -101,12 +101,11 @@ pub(crate) unsafe fn restore_mini(hwnd: HWND) { unsafe { window::collapse(hwnd, 
 
 pub(crate) unsafe fn startup(hwnd: HWND, show: SHOW_WINDOW_CMD) {
     unsafe { restore_mini(hwnd); }
-    if show == SW_SHOWMAXIMIZED {
-        if let Some((mut wp, client)) = SAVED.get() {
+    if show == SW_SHOWMAXIMIZED
+        && let Some((mut wp, client)) = SAVED.get() {
             wp.showCmd = SW_SHOWMAXIMIZED as u32;
             SAVED.set(Some((wp, client)));
         }
-    }
 }
 
 pub(crate) unsafe fn register(hwnd: HWND) {
@@ -147,6 +146,10 @@ fn view_shortcut(own_focus: bool, ctrl: bool, other_modifiers: bool) -> bool {
     own_focus && ctrl && !other_modifiers
 }
 
+fn reopen_focus_search(mini_active: bool, can_switch: bool, pick_open: bool) -> bool {
+    !mini_active && can_switch && !pick_open
+}
+
 pub(crate) unsafe fn shortcut(hwnd: HWND, m: &MSG) -> bool {
     unsafe {
         if m.message != WM_KEYDOWN || m.wParam != VK_M as usize { return false; }
@@ -175,6 +178,9 @@ pub(crate) unsafe fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Op
                         sidebar::close_search(hwnd);
                         find_bluetooth();
                     }
+                }
+                if reopen_focus_search(active(), window::can_switch(hwnd), APP.with_borrow(|a| a.pick.is_some())) {
+                    sidebar::focus_search(hwnd);
                 }
                 if IsIconic(hwnd)==0 && IsWindowVisible(hwnd)!=0 { motion::pulse(hwnd); }
                 return Some(0);
@@ -297,5 +303,13 @@ mod tests {
         assert!(!view_shortcut(false, true, false));
         assert!(!view_shortcut(true, false, false));
         assert!(!view_shortcut(true, true, true));
+    }
+
+    #[test]
+    fn reopen_focuses_sidebar_search_only_in_unblocked_full_mode() {
+        assert!(reopen_focus_search(false, true, false));
+        assert!(!reopen_focus_search(true, true, false));
+        assert!(!reopen_focus_search(false, false, false));
+        assert!(!reopen_focus_search(false, true, true));
     }
 }

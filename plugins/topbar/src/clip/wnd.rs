@@ -100,10 +100,17 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
             pin_selection(hw);
             0
         }
+        text::OCR_READY => {
+            on_ocr_ready(hw, wp as u64);
+            0
+        }
         WM_PAINT => {
             paint(hw);
             0
         }
+        WM_LBUTTONDOWN if ocr_input::active() => ocr_input::on_lbutton_down(hw, lp),
+        WM_MOUSEMOVE if ocr_input::active() => ocr_input::on_mouse_move(hw, wp, lp),
+        WM_LBUTTONUP if ocr_input::active() => ocr_input::on_lbutton_up(hw),
         WM_LBUTTONDOWN => on_lbutton_down(hw, lp),
         WM_MOUSEMOVE => on_mouse_move(hw, wp, lp),
         WM_LBUTTONUP => on_lbutton_up(hw),
@@ -142,6 +149,7 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
             text_tool::on_char(hw, wp);
             0
         }
+        WM_KEYDOWN if ocr_input::active() => ocr_input::on_keydown(hw, wp),
         WM_KEYDOWN => {
             let ctrl = GetKeyState(VK_CONTROL as i32) < 0;
             let shift = GetKeyState(VK_SHIFT as i32) < 0;
@@ -188,13 +196,14 @@ pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LP
                 history_step(hw, true);
             } else if let Some(action) = capture_key(wp as u16, ctrl, shift, alt, selected) {
                 if action == SelAction::Pin { pin_selection(hw); }
-                else if wp == VK_RETURN as usize && auto_copy_on(video) { complete(hw, CompleteKind::AutoCopy); }
+                else if wp == VK_RETURN as usize && let Some(kind) = auto_complete_kind(video) { complete(hw, kind); }
                 else { handle_sel_action(hw, action); }
             }
             0
         }
         WM_DESTROY => {
             RBTN_CANCEL.set(false);
+            text::cancel_overlay();
             modes::listen(null_mut(), 0);
             scroll::clear();
             KillTimer(hw, ANIM_TIMER);
@@ -233,4 +242,20 @@ pub(super) unsafe fn click_upload_menu(hw: HWND, pt: (i32, i32)) -> bool {
         InvalidateRect(hw, null(), 0);
     }
     true
+}
+
+unsafe fn on_ocr_ready(hw: HWND, token: u64) {
+    let Some(outcome) = text::take_overlay(token) else { return };
+    let (changed, report) = ST.with_borrow_mut(|slot| {
+        let Some(s) = slot.as_mut() else { return (false, None) };
+        let was_loading = s.ocr.as_ref().is_some_and(ocr_ui::OcrState::is_loading);
+        let report = ocr_view::apply_outcome(&mut s.ocr, outcome);
+        (was_loading, report)
+    });
+    if let Some(outcome) = report {
+        text::report(crate::BAR.load(Relaxed) as HWND, outcome);
+    }
+    if changed {
+        InvalidateRect(hw, null(), 0);
+    }
 }

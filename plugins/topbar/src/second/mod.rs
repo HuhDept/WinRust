@@ -155,7 +155,7 @@ pub(super) const PER_MONITOR_V2: isize = -4; // DPI_AWARENESS_CONTEXT_PER_MONITO
 /// Runs `f` as the bar window `hwnd` of one monitor: per-monitor aware, so a pixel is a real pixel and `sc` scales by that
 /// monitor's own DPI. The window used to be drawn at the primary monitor's scale and stretched by Windows, which made a
 /// portrait monitor at 175 % soft and its icons and spacing differ from the main bar; drawn natively it is as sharp as that.
-pub(super) unsafe fn at_monitor<R>(hwnd: HWND, f: impl FnOnce() -> R) -> R {
+pub(crate) unsafe fn at_monitor<R>(hwnd: HWND, f: impl FnOnce() -> R) -> R {
     let ctx = SetThreadDpiAwarenessContext(PER_MONITOR_V2 as _);
     let dpi = GetDpiForWindow(hwnd);
     let scale = SCALE.replace(if dpi == 0 { SCALE.get() } else { dpi as f32 / 96.0 });

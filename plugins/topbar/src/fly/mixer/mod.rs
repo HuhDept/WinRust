@@ -130,24 +130,21 @@ fn absorb(mut snap: MixerSnapshot) {
     MIXER_ICONS.with_borrow_mut(|m| {
         for (exe, raw) in snap.new_icons.drain(..) {
             let ic = raw as HICON;
-            if let Some(old) = m.insert(exe, ic) {
-                if !old.is_null() && old != ic {
+            if let Some(old) = m.insert(exe, ic)
+                && !old.is_null() && old != ic {
                     unsafe { DestroyIcon(old); }
                 }
-            }
         }
     });
     let dragged = MIXER_DRAG_ID.get();
     MIXER_APPS.with_borrow_mut(|cur| {
         let mut next = std::mem::take(&mut snap.apps);
-        if let Some(id) = dragged {
-            if let Some(prev) = cur.iter().find(|a| a.id == id) {
-                if let Some(dst) = next.iter_mut().find(|a| a.id == id) {
+        if let Some(id) = dragged
+            && let Some(prev) = cur.iter().find(|a| a.id == id)
+                && let Some(dst) = next.iter_mut().find(|a| a.id == id) {
                     dst.vol = prev.vol;
                     dst.muted = prev.muted;
                 }
-            }
-        }
         *cur = next;
     });
     drop_old_icons();

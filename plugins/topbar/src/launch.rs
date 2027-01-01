@@ -91,7 +91,6 @@ pub(crate) unsafe fn open_terminal_admin() {
 /// rs-launcher's card modes: the WM_HOTKEY ids of its own hotkeys.
 pub(crate) const LAUNCHER_SEARCH: usize = 1;
 pub(crate) const LAUNCHER_RUN: usize = 2;
-pub(crate) const LAUNCHER_STORE: usize = 3;
 
 /// Opens rs-launcher's card (`launcher_hwnd`) in a mode. The card must take the keyboard, or the typing goes to the window
 /// below: its process may come to the front.
@@ -112,7 +111,7 @@ pub(super) unsafe fn start_menu(cx: i32) {
         let it = match *to {
             "!restart" if update => fly::MItem::new(tr!("topbar.update_and_restart")),
             "!shutdown" if update => fly::MItem::new(tr!("topbar.update_and_shut_down")),
-            _ => fly::MItem::new(winrust_common::tables::extra(en, t!(*ru, *en, ja: *ja, pt: *pt, zh: *zh))),
+            _ => fly::MItem::new(winrust_common::tables::pick(ru, en, ja, pt, zh)),
         };
         items.push(if i == WINX_TOOLS.len() { it.sep() } else { it });
         targets.push(*to);

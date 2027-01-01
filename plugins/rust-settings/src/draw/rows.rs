@@ -5,6 +5,14 @@ use super::values::{Value, groups, value, value_switch, value_text};
 use super::video::walls_row;
 use super::*;
 
+/// Restores the device context when a clipped animated row leaves scope.
+struct DcSave(HDC, i32);
+impl Drop for DcSave {
+    fn drop(&mut self) {
+        unsafe { RestoreDC(self.0, self.1); }
+    }
+}
+
 pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll: i32, hover: Option<usize>, ink: &mut Ink) {
     unsafe {
         let Some(pg) = a.pages.get(a.page) else { return };
@@ -42,20 +50,46 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
         let mut preview: Option<(Option<std::path::PathBuf>, Option<std::time::SystemTime>)> = None;
         let found = a.found.as_ref().and_then(|(section, name)| find::place(&pg.rows, section, name));
         let first_row = (0..pg.rows.len()).find(|&i| row_y(i) + p(row_height(&pg.rows[i])) > view.top).unwrap_or(pg.rows.len());
+        let mut top_ctx: Option<(RECT, bool, bool, &str, bool, f32)> = None;
         for (i, row) in pg.rows.iter().enumerate().skip(first_row) {
             let y = row_y(i);
             if y > view.bottom {
                 break;
             }
-            let r = RECT { left: cl, top: y, right: cr, bottom: y + p(row_height(row)) };
+            let anim_h = p(row_height(row));
+            if anim_h <= 0 {
+                continue;
+            }
+            let r = RECT { left: cl, top: y, right: cr, bottom: y + anim_h };
+            let (ctx_off, ctx_flash) = match row {
+                Row::CtxMenuItem(entry_idx, ..) => fx::FX.with_borrow_mut(|f| f.reorder_step(*entry_idx)),
+                _ => (0.0, 0.0),
+            };
+            let ctx_dy = (ctx_off * p(row_height(row)) as f32).round() as i32;
+            let r = RECT { top: r.top + ctx_dy, bottom: r.bottom + ctx_dy, ..r };
+            let (row, _reveal_clip) = match row {
+                Row::Reveal(_, _, inner) => {
+                    let saved = SaveDC(mem);
+                    IntersectClipRect(mem, view.left, r.top, view.right, r.bottom);
+                    (inner.as_ref(), Some(DcSave(mem, saved)))
+                }
+                other => (other, None),
+            };
+            let r = if _reveal_clip.is_some() { RECT { bottom: r.top + p(row_height(row)), ..r } } else { r };
             let inner = RECT { left: r.left + p(18), right: r.right - p(18), ..r };
             if let Row::Header(s) = row {
                 ink.bold(14.5, s, RECT { top: r.top + p(HEAD_GAP + 4), ..inner }, t.fg, DT_LEFT);
                 continue;
             }
+            if let Row::CtxMenuItem(_, sep, first_item, label, custom) = row
+                && ctx_flash > 0.0
+            {
+                top_ctx = Some((r, *sep, *first_item, label.as_str(), *custom, ctx_flash));
+                continue;
+            }
             let first = i == 0 || heads[i - 1];
             glass::with_canvas(mem, |g| {
-                if !first && !matches!(row, Row::Styles(_) | Row::Walls(..) | Row::Swatches(_) | Row::Preview(1..) | Row::Arrange(1..) | Row::BarPreview(_, 1..) | Row::BarPosition(1..) | Row::BarMenuItem(_, true, _) | Row::Detail(_)) {
+                if !first && ctx_dy == 0 && !matches!(row, Row::Styles(_) | Row::Walls(..) | Row::Swatches(_) | Row::Preview(1..) | Row::Arrange(1..) | Row::BarPreview(_, 1..) | Row::BarPosition(1..) | Row::BarMenuItem(_, true, _) | Row::CtxMenuItem(_, true, _, _, _) | Row::Detail(_)) {
                     glass::fill_rounded_on(g, RECT { bottom: r.top + 1, ..inner }, t.fg, 0.09, 0);
                 }
                 if found == Some(i) {
@@ -71,7 +105,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
             let is_new = whats_new::is_row_new(a.page, row);
             let (row, hint) = match row { Row::Hint(inner, h) => (inner.as_ref(), Some(h.as_str())), r => (r, None) };
             match row {
-                Row::Header(_) | Row::Hint(..) => {}
+                Row::Header(_) | Row::Hint(..) | Row::Reveal(..) => {}
                 Row::Menu(e) => {
                     menu_row(ink, e, r, inner, &t, &p);
                     switch(i, inner, r, Some(e.on));
@@ -219,6 +253,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                 }
                 Row::PowerOrder => topbar_opts::position_ui::paint_power_order(mem, ink, r, &t, a.dpi),
                 Row::BarMenuItem(ci, sep, first) => topbar_opts::barmenu_ui::paint_row(mem, ink, r, *ci, *sep, *first, &t, a.dpi),
+                Row::CtxMenuItem(_, sep, first, label, custom) => menu::custom_ui::paint_row(mem, ink, r, label, *sep, *first, *custom, &t, a.dpi),
                 Row::BarPreview(_, k) | Row::BarPosition(k) => {
                     let (top, sv, whole) = (r.top - p(ROW_H * *k as i32), SaveDC(mem), ink.clip);
                     IntersectClipRect(mem, r.left, r.top, r.right, r.bottom);
@@ -296,6 +331,14 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     ink.body(if matches!(dial, Dial::Night) { 13.0 } else { 14.5 }, &measured, RECT { left: l - p(64), right: l - p(16), ..inner }, t.dim, DT_RIGHT);
                 }
             }
+        }
+        if let Some((r, sep, first_item, label, custom, flash)) = top_ctx {
+            glass::with_canvas(mem, |g| {
+                glass::fill_rounded_on(g, inset(r, p(3)), t.card, 0.94 * flash, rd(18));
+                glass::fill_rounded_on(g, inset(r, p(3)), t.accent, 0.14 * flash, rd(18));
+                glass::fill_rounded_on(g, RECT { left: r.left + p(6), top: r.top + p(12), right: r.left + p(9), bottom: r.bottom - p(12) }, t.accent, flash, rd(3));
+            });
+            menu::custom_ui::paint_row(mem, ink, r, label, sep, first_item, custom, &t, a.dpi);
         }
     }
 }

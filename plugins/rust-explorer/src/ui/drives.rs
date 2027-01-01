@@ -21,6 +21,7 @@ pub(crate) fn wsl_distros() -> Vec<String> {
     out
 }
 
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Drive { pub(crate) root: String, pub(crate) title: String, pub(crate) kind: &'static str, pub(crate) cap: Option<(u64, u64)>, pub(crate) icon: SHSTOCKICONID, pub(crate) sys: i32 } // sys: the row's icon in the system image list (the drive's own, else the stock one), -1 = none
 
 thread_local! {
@@ -59,9 +60,9 @@ pub(crate) fn portable_crumbs(dir: &Path) -> Option<Vec<(String, PathBuf)>> {
     Some(out)
 }
 
-pub(crate) fn drive_inventory() -> Vec<Drive> {
-    use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW};
-    let mut drives = Vec::new();
+fn logical_drives() -> Vec<(char, String, &'static str, SHSTOCKICONID)> {
+    use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
+    let mut out = Vec::new();
     unsafe {
         let mask = GetLogicalDrives();
         for i in 0..26u32 {
@@ -77,6 +78,27 @@ pub(crate) fn drive_inventory() -> Vec<Drive> {
                 6 => (tr!("rust_explorer.ram_disk"), SIID_DRIVEFIXED),
                 _ => continue,
             };
+            out.push((letter, root, kind, icon));
+        }
+    }
+    out
+}
+
+/// Kernel-only drive list with no disk, volume, network, or shell-drive I/O: populates the
+/// sidebar and This PC immediately while `drive_inventory()` runs on a background worker.
+pub(crate) fn drive_inventory_fast() -> Vec<Drive> {
+    logical_drives().into_iter().map(|(letter, root, kind, icon)| {
+        let sys = stock_icon(icon);
+        Drive { root, title: format!("{kind} ({letter}:)"), kind, cap: None, icon, sys }
+    }).collect()
+}
+
+pub(crate) fn drive_inventory() -> Vec<Drive> {
+    use windows_sys::Win32::Storage::FileSystem::GetVolumeInformationW;
+    let mut drives = Vec::new();
+    unsafe {
+        for (letter, root, kind, icon) in logical_drives() {
+            let path = w(&root);
             // Do not query a network share's metadata: an unavailable share can stall the UI.
             let mut label = [0u16; 64];
             let mut cap = None;

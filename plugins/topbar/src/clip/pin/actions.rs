@@ -25,11 +25,10 @@ unsafe fn paste() {
         if !raw.is_null() { bmp = CopyImage(raw, IMAGE_BITMAP, 0, 0, LR_CREATEDIBSECTION); }
         CloseClipboard();
     }
-    if bmp.is_null() {
-        if let Some(text) = crate::hist::get_text_capped(bar, 8192).filter(|s| !s.trim().is_empty()) {
+    if bmp.is_null()
+        && let Some(text) = crate::hist::get_text_capped(bar, 8192).filter(|s| !s.trim().is_empty()) {
             bmp = render_text(&text);
         }
-    }
     if bmp.is_null() { PostMessageW(bar, crate::SNIP, 9, 0); return; }
     let mut b: BITMAP = zeroed();
     GetObjectW(bmp, size_of::<BITMAP>() as _, (&mut b as *mut BITMAP).cast());

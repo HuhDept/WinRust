@@ -162,11 +162,10 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 }
                 _ => {
                     let pressed = UI.with_borrow_mut(|u| u.pressed.take());
-                    if let Some(p) = pressed {
-                        if p != Part::None && p == hit(&g, x, y) {
+                    if let Some(p) = pressed
+                        && p != Part::None && p == hit(&g, x, y) {
                             activate(h, p);
                         }
-                    }
                 }
             }
             redraw(h);
