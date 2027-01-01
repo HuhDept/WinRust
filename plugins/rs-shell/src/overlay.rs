@@ -7,7 +7,7 @@ use crate::overlay_boot::{Handoff, TopbarStart, claim_supervisor, desktop_window
 use crate::restarts::{PAUSE, Restarts, still_starting};
 use crate::schedule;
 use crate::shell::{bar_running, bar_up, dir, find_exe, find_explorer_exe, hotkey_loop, log, watch_stray_windows};
-use crate::topbar_policy::{DisabledPolicy, disabled_policy};
+use winrust_common::topbar_task::{DisabledPolicy, disabled_policy};
 use crate::{NO_WINDOW, quiet};
 use std::{
     os::windows::process::CommandExt,

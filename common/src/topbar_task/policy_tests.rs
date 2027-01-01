@@ -14,7 +14,7 @@ fn paused_always_skips_regardless_of_task_state() {
 
 #[test]
 fn unpaused_maps_each_task_state_distinctly() {
-    assert_eq!(launch_action(false, TopbarTaskState::Enabled), LaunchAction::RunTaskThenSpawn);
+    assert_eq!(launch_action(false, TopbarTaskState::Enabled), LaunchAction::RunTask);
     assert_eq!(launch_action(false, TopbarTaskState::Missing), LaunchAction::DirectSpawn);
     assert_eq!(launch_action(false, TopbarTaskState::Disabled), LaunchAction::Skip(SkipReason::Disabled));
     assert_eq!(launch_action(false, TopbarTaskState::Inaccessible), LaunchAction::Skip(SkipReason::Inaccessible));
@@ -46,7 +46,7 @@ fn direct_shell_precheck_blocks_skip_and_missing_exe_on_direct_spawn() {
     assert!(precheck_blocks_direct_shell(LaunchAction::Skip(SkipReason::Inaccessible), true));
     assert!(precheck_blocks_direct_shell(LaunchAction::DirectSpawn, false));
     assert!(!precheck_blocks_direct_shell(LaunchAction::DirectSpawn, true));
-    assert!(!precheck_blocks_direct_shell(LaunchAction::RunTaskThenSpawn, false));
+    assert!(!precheck_blocks_direct_shell(LaunchAction::RunTask, false));
 }
 
 #[test]

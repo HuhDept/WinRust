@@ -1,8 +1,11 @@
 //! COM Task Scheduler query and launch for `\topbar` with RAII COM cleanup and single-session check/run.
 
-use crate::topbar_policy::{
-    LaunchAction, SkipReason, TOPBAR_PAUSE_KEY, TopbarTaskState, classify_task_hresult, classify_task_state,
-    launch_action, run_error_action,
+mod policy;
+
+pub use policy::{
+    DisabledPolicy, LaunchAction, SCHED_E_TASK_DISABLED, SkipReason, TOPBAR_PAUSE_KEY, TopbarTaskState,
+    classify_task_hresult, classify_task_state, disabled_policy, launch_action, parse_task_level_enabled,
+    precheck_blocks_direct_shell, run_error_action,
 };
 use windows::Win32::Foundation::VARIANT_TRUE;
 use windows::Win32::System::Com::{
@@ -12,12 +15,12 @@ use windows::Win32::System::TaskScheduler::{IRegisteredTask, ITaskFolder, ITaskS
 use windows::Win32::System::Variant::VARIANT;
 use windows::core::BSTR;
 
-pub(crate) fn is_paused() -> bool {
-    winrust_common::reg::get_dword(TOPBAR_PAUSE_KEY, "Paused") == Some(1)
+pub fn is_paused() -> bool {
+    crate::reg::get_dword(TOPBAR_PAUSE_KEY, "Paused") == Some(1)
 }
 
 /// Maps `CoInitializeEx` HRESULT: `Ok(true)` requires `CoUninitialize`, `Ok(false)` is `RPC_E_CHANGED_MODE` (usable without uninit).
-pub(crate) fn com_init_outcome(hr: i32) -> Result<bool, u32> {
+pub fn com_init_outcome(hr: i32) -> Result<bool, u32> {
     const S_OK_RAW: i32 = 0;
     const S_FALSE_RAW: i32 = 1;
     const RPC_E_CHANGED_MODE_RAW: i32 = 0x8001_0106u32 as i32;
@@ -46,11 +49,11 @@ impl Drop for ComGuard {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct TaskStartOutcome {
-    pub(crate) task_state: Option<TopbarTaskState>,
-    pub(crate) query_hr: Option<u32>,
-    pub(crate) action: LaunchAction,
-    pub(crate) run_hr: Option<u32>,
+pub struct TaskStartOutcome {
+    pub task_state: Option<TopbarTaskState>,
+    pub query_hr: Option<u32>,
+    pub action: LaunchAction,
+    pub run_hr: Option<u32>,
 }
 
 fn inaccessible(hr: u32) -> TaskStartOutcome {
@@ -70,6 +73,15 @@ fn connect_task_root() -> Result<(ITaskService, ITaskFolder), u32> {
         let folder = svc.GetFolder(&BSTR::from("\\")).map_err(|e| e.code().0 as u32)?;
         Ok((svc, folder))
     }
+}
+
+fn evaluate_task_reads(
+    enabled_res: Result<bool, u32>,
+    xml_res: Result<String, u32>,
+) -> (TopbarTaskState, Option<u32>) {
+    let query_hr = enabled_res.as_ref().err().copied().or_else(|| xml_res.as_ref().err().copied());
+    let state = classify_task_state(enabled_res.ok(), xml_res.as_deref().ok());
+    (state, query_hr)
 }
 
 fn evaluate_and_maybe_run(paused: bool, run_if_enabled: bool) -> TaskStartOutcome {
@@ -104,28 +116,32 @@ fn evaluate_and_maybe_run(paused: bool, run_if_enabled: bool) -> TaskStartOutcom
                 };
             }
         };
-        let com_enabled = unsafe { task.Enabled() }.ok().map(|v| v == VARIANT_TRUE);
-        let xml = unsafe { task.Xml() }.ok().map(|b| b.to_string());
-        let state = classify_task_state(com_enabled, xml.as_deref());
+        let enabled_res = unsafe { task.Enabled() }
+            .map(|v| v == VARIANT_TRUE)
+            .map_err(|e| e.code().0 as u32);
+        let xml_res = unsafe { task.Xml() }
+            .map(|b| b.to_string())
+            .map_err(|e| e.code().0 as u32);
+        let (state, query_hr) = evaluate_task_reads(enabled_res, xml_res);
         let mut action = launch_action(false, state);
         let mut run_hr = None;
-        if run_if_enabled && action == LaunchAction::RunTaskThenSpawn
+        if run_if_enabled && action == LaunchAction::RunTask
             && let Err(e) = unsafe { task.Run(&VARIANT::default()) }
         {
             let hr = e.code().0 as u32;
             run_hr = Some(hr);
             action = run_error_action(hr);
         }
-        TaskStartOutcome { task_state: Some(state), query_hr: None, action, run_hr }
+        TaskStartOutcome { task_state: Some(state), query_hr, action, run_hr }
     })()
 }
 
-pub(crate) fn probe_topbar_policy(paused: bool) -> TaskStartOutcome {
+pub fn probe_topbar_policy(paused: bool) -> TaskStartOutcome {
     evaluate_and_maybe_run(paused, false)
 }
 
 /// Checks and launches `\topbar` in a single COM session so the checked `IRegisteredTask` is the handle invoked.
-pub(crate) fn try_start_topbar_task(paused: bool) -> TaskStartOutcome {
+pub fn try_start_topbar_task(paused: bool) -> TaskStartOutcome {
     evaluate_and_maybe_run(paused, true)
 }
 
@@ -148,5 +164,22 @@ mod tests {
         assert_eq!(out.query_hr, None);
         assert_eq!(out.run_hr, None);
         assert_eq!(out.action, LaunchAction::Skip(SkipReason::Paused));
+    }
+
+    #[test]
+    fn evaluate_task_reads_preserves_access_denied_hresult() {
+        let en_xml = Ok("<Task><Settings><Enabled>true</Enabled></Settings></Task>".to_string());
+        assert_eq!(
+            evaluate_task_reads(Err(0x8007_0005), en_xml),
+            (TopbarTaskState::Inaccessible, Some(0x8007_0005))
+        );
+        assert_eq!(
+            evaluate_task_reads(Ok(true), Err(0x8007_0005)),
+            (TopbarTaskState::Inaccessible, Some(0x8007_0005))
+        );
+        assert_eq!(
+            evaluate_task_reads(Ok(false), Err(0x8007_0005)),
+            (TopbarTaskState::Disabled, Some(0x8007_0005))
+        );
     }
 }

@@ -1,12 +1,12 @@
 //! Pure policy and task-level XML parsing for `topbar` startup (no Win32 or COM calls).
 
-pub(crate) const TOPBAR_PAUSE_KEY: &str = r"HKLM\SOFTWARE\plugin-launcher\topbar-paused";
+pub const TOPBAR_PAUSE_KEY: &str = r"HKLM\SOFTWARE\plugin-launcher\topbar-paused";
 const ERROR_FILE_NOT_FOUND_HR: u32 = 0x8007_0002;
 const ERROR_PATH_NOT_FOUND_HR: u32 = 0x8007_0003;
-pub(crate) const SCHED_E_TASK_DISABLED: u32 = 0x8004_1326;
+pub const SCHED_E_TASK_DISABLED: u32 = 0x8004_1326;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum TopbarTaskState {
+pub enum TopbarTaskState {
     Enabled,
     Disabled,
     Missing,
@@ -14,58 +14,58 @@ pub(crate) enum TopbarTaskState {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum SkipReason {
+pub enum SkipReason {
     Paused,
     Disabled,
     Inaccessible,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum LaunchAction {
-    RunTaskThenSpawn,
+pub enum LaunchAction {
+    RunTask,
     DirectSpawn,
     Skip(SkipReason),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum DisabledPolicy {
+pub enum DisabledPolicy {
     KeepDesktopOnly,
     FallbackToExplorer,
 }
 
-pub(crate) fn launch_action(paused: bool, task: TopbarTaskState) -> LaunchAction {
+pub fn launch_action(paused: bool, task: TopbarTaskState) -> LaunchAction {
     if paused {
         return LaunchAction::Skip(SkipReason::Paused);
     }
     match task {
-        TopbarTaskState::Enabled => LaunchAction::RunTaskThenSpawn,
+        TopbarTaskState::Enabled => LaunchAction::RunTask,
         TopbarTaskState::Missing => LaunchAction::DirectSpawn,
         TopbarTaskState::Disabled => LaunchAction::Skip(SkipReason::Disabled),
         TopbarTaskState::Inaccessible => LaunchAction::Skip(SkipReason::Inaccessible),
     }
 }
 
-pub(crate) fn run_error_action(hresult: u32) -> LaunchAction {
+pub fn run_error_action(hresult: u32) -> LaunchAction {
     if hresult == SCHED_E_TASK_DISABLED {
         return LaunchAction::Skip(SkipReason::Disabled);
     }
-    match classify_task_hresult(hresult) {
-        TopbarTaskState::Missing => LaunchAction::DirectSpawn,
-        TopbarTaskState::Disabled => LaunchAction::Skip(SkipReason::Disabled),
-        TopbarTaskState::Inaccessible | TopbarTaskState::Enabled => LaunchAction::Skip(SkipReason::Inaccessible),
+    if classify_task_hresult(hresult) == TopbarTaskState::Missing {
+        LaunchAction::DirectSpawn
+    } else {
+        LaunchAction::Skip(SkipReason::Inaccessible)
     }
 }
 
 /// Checks whether DirectShell should fall back before spawning desktop/autostart (`Skipped`, or missing task with no `topbar.exe`).
-pub(crate) fn precheck_blocks_direct_shell(action: LaunchAction, topbar_exists: bool) -> bool {
+pub fn precheck_blocks_direct_shell(action: LaunchAction, topbar_exists: bool) -> bool {
     match action {
         LaunchAction::Skip(_) => true,
         LaunchAction::DirectSpawn => !topbar_exists,
-        LaunchAction::RunTaskThenSpawn => false,
+        LaunchAction::RunTask => false,
     }
 }
 
-pub(crate) fn disabled_policy(replace_or_direct_shell: bool) -> DisabledPolicy {
+pub fn disabled_policy(replace_or_direct_shell: bool) -> DisabledPolicy {
     if replace_or_direct_shell {
         DisabledPolicy::FallbackToExplorer
     } else {
@@ -74,7 +74,7 @@ pub(crate) fn disabled_policy(replace_or_direct_shell: bool) -> DisabledPolicy {
 }
 
 /// Only genuine not-found HRESULTs mean the task does not exist; access/RPC/COM failures stay `Inaccessible`.
-pub(crate) fn classify_task_hresult(code: u32) -> TopbarTaskState {
+pub fn classify_task_hresult(code: u32) -> TopbarTaskState {
     if matches!(code, ERROR_FILE_NOT_FOUND_HR | ERROR_PATH_NOT_FOUND_HR) {
         TopbarTaskState::Missing
     } else {
@@ -82,7 +82,7 @@ pub(crate) fn classify_task_hresult(code: u32) -> TopbarTaskState {
     }
 }
 
-pub(crate) fn classify_task_state(com_enabled: Option<bool>, xml: Option<&str>) -> TopbarTaskState {
+pub fn classify_task_state(com_enabled: Option<bool>, xml: Option<&str>) -> TopbarTaskState {
     let xml_enabled = xml.map(parse_task_level_enabled);
     if com_enabled == Some(false) || matches!(xml_enabled, Some(Ok(false))) {
         return TopbarTaskState::Disabled;
@@ -199,7 +199,7 @@ fn child_tags(xml: &str) -> Result<Vec<(&str, &str)>, ()> {
 
 /// Evaluates only task-level `<Task><Settings><Enabled>` (never trigger-level `<Enabled>`).
 /// Omitted `<Settings>` or `<Enabled>` defaults to `true`, matching Windows Task Scheduler semantics.
-pub(crate) fn parse_task_level_enabled(xml: &str) -> Result<bool, ()> {
+pub fn parse_task_level_enabled(xml: &str) -> Result<bool, ()> {
     let stripped = xml.strip_prefix('\u{feff}').unwrap_or(xml);
     let root = child_tags(stripped)?;
     let (_, task_body) = root.iter().find(|(n, _)| *n == "Task").ok_or(())?;
@@ -222,5 +222,5 @@ pub(crate) fn parse_task_level_enabled(xml: &str) -> Result<bool, ()> {
 }
 
 #[cfg(test)]
-#[path = "topbar_policy_tests.rs"]
+#[path = "policy_tests.rs"]
 mod tests;

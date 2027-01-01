@@ -21,8 +21,6 @@ mod restarts;
 mod runonce;
 mod schedule;
 mod shell;
-mod topbar_policy;
-mod topbar_task;
 mod watch;
 
 use autostart::{autostart, night_light_cmd, startup_run};

@@ -2,8 +2,7 @@
 
 use crate::shell::{bar_up, find_exe, log, wide};
 use crate::quiet;
-use crate::topbar_policy::{LaunchAction, SkipReason, precheck_blocks_direct_shell};
-use crate::topbar_task::{is_paused, probe_topbar_policy, try_start_topbar_task};
+use winrust_common::topbar_task::{LaunchAction, SkipReason, is_paused, precheck_blocks_direct_shell, probe_topbar_policy, try_start_topbar_task};
 use windows_sys::Win32::{
     Foundation::HWND,
     UI::WindowsAndMessaging::{FindWindowW, IsWindowVisible, SendMessageTimeoutW, SMTO_ABORTIFHUNG, SMTO_ERRORONEXIT, WM_NULL},
@@ -100,7 +99,7 @@ pub(crate) fn precheck_direct_shell_block() -> Option<&'static str> {
         LaunchAction::Skip(SkipReason::Disabled) => Some("disabled"),
         LaunchAction::Skip(SkipReason::Inaccessible) => Some("inaccessible"),
         LaunchAction::DirectSpawn => Some("topbar.exe missing"),
-        LaunchAction::RunTaskThenSpawn => None,
+        LaunchAction::RunTask => None,
     }
 }
 
@@ -123,7 +122,7 @@ pub(crate) fn start_topbar_fast() -> TopbarStart {
             log(&format!("{label} -> {r:?}"));
             spawn_outcome(bar_up(), ok)
         }
-        LaunchAction::RunTaskThenSpawn => {
+        LaunchAction::RunTask => {
             log("topbar scheduled task run -> true");
             TopbarStart::StartedOrRunning
         }
