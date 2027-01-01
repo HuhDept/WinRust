@@ -1,12 +1,11 @@
 //! Windows DWM accent color sync for the Windows 11 light and dark styles.
 use super::{mix, now_ms, rgb};
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
+use std::sync::Mutex;
 
 const DWM_KEY: &str = r"HKCU\Software\Microsoft\Windows\DWM";
 const MISSING: u32 = 0;
 
-static RAW: AtomicU32 = AtomicU32::new(MISSING);
-static AT: AtomicU64 = AtomicU64::new(0);
+static CACHE: Mutex<(u32, u64)> = Mutex::new((MISSING, 0));
 
 fn read_dwm_accent() -> u32 {
     crate::reg::get_dword(DWM_KEY, "AccentColor").unwrap_or(MISSING)
@@ -14,13 +13,12 @@ fn read_dwm_accent() -> u32 {
 
 fn cached_raw() -> u32 {
     let now = now_ms();
-    let prev = AT.load(Relaxed);
-    if prev != 0 && now.saturating_sub(prev) < 2_000 {
-        return RAW.load(Relaxed);
+    let mut c = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if c.1 != 0 && now.saturating_sub(c.1) < 2_000 {
+        return c.0;
     }
     let val = read_dwm_accent();
-    RAW.store(val, Relaxed);
-    AT.store(now.max(1), Relaxed);
+    *c = (val, now.max(1));
     val
 }
 
@@ -51,12 +49,14 @@ pub(super) fn current(light: bool) -> Option<u32> {
 /// Re-reads the Windows DWM accent color immediately; returns whether the raw value changed.
 pub(super) fn refresh() -> bool {
     let val = read_dwm_accent();
-    AT.store(now_ms().max(1), Relaxed);
-    RAW.swap(val, Relaxed) != val
+    let mut c = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let changed = c.0 != val;
+    *c = (val, now_ms().max(1));
+    changed
 }
 
 pub(super) fn invalidate() {
-    AT.store(0, Relaxed);
+    CACHE.lock().unwrap_or_else(|e| e.into_inner()).1 = 0;
 }
 
 #[cfg(test)]
@@ -65,10 +65,15 @@ mod tests {
 
     #[test]
     fn parses_abgr_and_preserves_midtone_accents() {
-        // Windows default blue RGB(0, 120, 212) -> ABGR 0xFFD47800
-        let abgr = 0xFF00_0000 | (212 << 16) | (120 << 8);
-        assert_eq!(accent_for(Some(abgr), true), Some(rgb(0, 120, 212)));
-        assert_eq!(accent_for(Some(abgr), false), Some(rgb(0, 120, 212)));
+        // Midtone blue RGB(30, 140, 210) -> ABGR 0xFFD28C1E (lum 115_090, kept verbatim in both modes)
+        let mid = 0xFF00_0000 | (210 << 16) | (140 << 8) | 30;
+        assert_eq!(accent_for(Some(mid), true), Some(rgb(30, 140, 210)));
+        assert_eq!(accent_for(Some(mid), false), Some(rgb(30, 140, 210)));
+        // Windows default blue RGB(0, 120, 212) is preserved in light mode and lifted slightly for dark surfaces.
+        let win_blue = 0xFF00_0000 | (212 << 16) | (120 << 8);
+        assert_eq!(accent_for(Some(win_blue), true), Some(rgb(0, 120, 212)));
+        let win_blue_dark = accent_for(Some(win_blue), false).unwrap();
+        assert!(((win_blue_dark >> 8) & 0xFF) > 120);
         assert_eq!(accent_for(None, true), None);
         assert_eq!(accent_for(Some(0), false), None);
         assert_eq!(accent_for(Some(0xFF00_0000), false), None);

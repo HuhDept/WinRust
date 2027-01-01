@@ -78,6 +78,7 @@ pub fn pal() -> &'static Pal {
     if let Some(e) = v.iter().find(|e| e.0 == key && e.1 == o) {
         return e.2;
     }
+    if v.len() >= 128 { return base; }
     let p: &'static Pal = Box::leak(Box::new(custom_pal(base, o)));
     v.push((key, o, p));
     p
@@ -194,13 +195,25 @@ pub fn card() -> u32 {
 
 /// Text and glyphs drawn on an accent fill.
 pub fn on_accent() -> u32 {
-    if style().light() || matches!(style(), Style::Ruby | Style::Mac) || dark(pal().accent) { rgb(255, 255, 255) } else { pal().bg }
+    let p = pal();
+    if matches!(style(), Style::Win11Light | Style::Win11Dark) {
+        return on_win11_accent(p.accent);
+    }
+    if style().light() || matches!(style(), Style::Ruby | Style::Mac) || dark(p.accent) { rgb(255, 255, 255) } else { p.bg }
+}
+
+fn accent_lum(accent: u32) -> u32 {
+    let [r, g, b, _] = accent.to_le_bytes().map(u32::from);
+    r * 299 + g * 587 + b * 114
+}
+
+fn on_win11_accent(accent: u32) -> u32 {
+    if accent_lum(accent) < 140_000 { rgb(255, 255, 255) } else { rgb(26, 26, 26) }
 }
 
 /// Too dark for dark text on it: only an accent the user picked is.
 fn dark(accent: u32) -> bool {
-    let [r, g, b, _] = accent.to_le_bytes().map(u32::from);
-    r * 299 + g * 587 + b * 114 < 90_000
+    accent_lum(accent) < 90_000
 }
 
 /// `a` moved toward `b` by `t` (0..1), per channel.
@@ -231,6 +244,9 @@ mod tests {
         }
         assert!(dark(rgb(0, 0, 160)) && dark(rgb(120, 20, 40)) && dark(rgb(90, 90, 80)));
         assert!(!dark(rgb(0, 200, 0)) && !dark(rgb(255, 255, 255)));
+        assert_eq!(on_win11_accent(rgb(0, 103, 192)), rgb(255, 255, 255));
+        assert_eq!(on_win11_accent(rgb(96, 205, 255)), rgb(26, 26, 26));
+        assert_eq!(on_win11_accent(rgb(217, 157, 0)), rgb(26, 26, 26));
     }
 
     #[test]

@@ -41,9 +41,11 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             if hide_ext::association_setting_change(section.as_deref()) && hide_ext::reload_for_setting_change() { hide_ext::apply(h); }
             if wp == 0 {
                 actions::sync_single_click(section.as_deref());
-                if reload_show_hidden() { if desk() { reload(h); } else { reload_kept(h); } }
-                if !desk() && compact::reload() { apply_compact(); }
-                if !desk() && ui::checks::reload() { ui::checks::apply(); }
+                if section.as_deref().is_some_and(|s| s.is_empty() || s.eq_ignore_ascii_case("ShellState") || s.eq_ignore_ascii_case("Policy")) {
+                    if reload_show_hidden() { if desk() { reload(h); } else { reload_kept(h); } }
+                    if !desk() && compact::reload() { apply_compact(); }
+                    if !desk() && ui::checks::reload() { ui::checks::apply(); }
+                }
             }
         }
         // Explorer can run without topbar. Desktop labels have a separate Windows font.

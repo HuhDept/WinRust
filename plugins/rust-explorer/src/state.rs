@@ -118,6 +118,7 @@ pub(crate) fn write_show_hidden_marker(path: &Path, on: bool) {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn load_show_hidden_from(flag: &AtomicBool, path: &Path) -> bool {
     let on = path.exists();
     flag.store(on, Relaxed);
@@ -295,6 +296,20 @@ fn this_pc_addresses_and_navigation_stay_in_the_supported_drive_view() {
     }
     assert_eq!(up_target(Path::new(r"C:\")), Some(THIS_PC.into()));
     assert_eq!(up_target(Path::new(THIS_PC)), None);
+}
+
+#[cfg(test)]
+#[test]
+fn explorer_advanced_registry_parsers_follow_windows_and_fallback_when_absent() {
+    assert!(parse_hidden_reg(Some(1), false));
+    assert!(!parse_hidden_reg(Some(2), true));
+    assert!(parse_hidden_reg(None, true));
+    assert!(!parse_hidden_reg(None, false));
+
+    assert!(parse_flag_reg(Some(1), false));
+    assert!(!parse_flag_reg(Some(0), true));
+    assert!(parse_flag_reg(None, true));
+    assert!(!parse_flag_reg(None, false));
 }
 
 thread_local!(pub(crate) static SEEN_CHANGE: std::cell::Cell<Option<std::time::SystemTime>> = const { std::cell::Cell::new(None) });

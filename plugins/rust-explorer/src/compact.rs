@@ -122,16 +122,4 @@ mod tests {
         assert_ne!(metrics(true), metrics(false));
     }
 
-    #[test]
-    fn explorer_advanced_registry_parsers_follow_windows_and_fallback_when_absent() {
-        assert!(crate::parse_hidden_reg(Some(1), false));
-        assert!(!crate::parse_hidden_reg(Some(2), true));
-        assert!(crate::parse_hidden_reg(None, true));
-        assert!(!crate::parse_hidden_reg(None, false));
-
-        assert!(crate::parse_flag_reg(Some(1), false));
-        assert!(!crate::parse_flag_reg(Some(0), true));
-        assert!(crate::parse_flag_reg(None, true));
-        assert!(!crate::parse_flag_reg(None, false));
-    }
 }

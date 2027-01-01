@@ -982,16 +982,16 @@ mod new_button_tests {
                 ST.with_borrow_mut(|st| st.dir = PathBuf::from(dir));
                 let boundary = sc(1100);
                 for cw in [sc(520), sc(760), boundary - 1] {
-                    let l = layout(cw, 3);
+                    let l = layout_for(cw, 3, false);
                     assert_eq!((l.pill.left, l.pill.right), (sc(12), cw - sc(12)));
                     assert!(l.pill.top > l.search.bottom);
                     assert_eq!(l.pill.bottom - l.pill.top, sc(36));
-                    assert_eq!(l.pill.bottom + sc(8), chrome_height(cw));
+                    assert_eq!(l.pill.bottom + sc(8), chrome_height_for(cw, false));
                 }
-                let wide = layout(boundary, 3);
+                let wide = layout_for(boundary, 3, false);
                 assert_eq!(wide.pill.top, wide.search.top);
                 assert!(wide.pill.right < wide.search.left);
-                assert_eq!(chrome_height(boundary), sc(CHROME_H));
+                assert_eq!(chrome_height_for(boundary, false), sc(CHROME_H));
             }
         }
         set_dpi(96);
@@ -1004,7 +1004,7 @@ mod new_button_tests {
             set_dpi(dpi);
             for width in [150, 220, 260, 300, 340, 420, 449, 450, 760, 900, 980, 1099, 1100] {
                 let cw = sc(width);
-                let l = layout(cw, 1);
+                let l = layout_for(cw, 1, false);
                 assert!(l.more.right > l.more.left && l.back.right > l.back.left);
                 if width < 340 { assert_eq!(l.new.right, 0); }
                 for (i, r) in l.cmds.iter().enumerate() {
@@ -1290,7 +1290,7 @@ mod tab_overflow_tests {
                 let row3: Vec<RECT> = [&l.new, &l.view, &l.side, &l.more].into_iter().chain(l.cmds.iter()).copied().filter(|r| r.right > r.left).collect();
                 for (i, a) in row3.iter().enumerate() {
                     for b in &row3[i + 1..] {
-                        assert!(a.right <= b.left || b.right <= a.left, "row 3 overlap at w={width} dpi={dpi}: {a:?} vs {b:?}");
+                        assert!(a.right <= b.left || b.right <= a.left, "row 3 overlap at w={width} dpi={dpi}: ({},{},{},{}) vs ({},{},{},{})", a.left, a.top, a.right, a.bottom, b.left, b.top, b.right, b.bottom);
                     }
                 }
             }
