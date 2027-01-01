@@ -30,6 +30,13 @@ pub fn verified(text: &[u8], sig_hex: &str, key_hex: &str) -> Option<Vec<(String
     Some(lines.filter_map(|l| l.split_once(' ').map(|(h, f)| (h.trim().to_ascii_lowercase(), f.trim().to_string()))).filter(|(h, f)| h.len() == 64 && !f.is_empty()).collect())
 }
 
+/// `mods/index.txt` signed by the owner. The first line keeps it apart from a mod list or a release manifest.
+pub fn index_verified(text: &[u8], sig_hex: &str, key_hex: &str) -> bool {
+    let Some(key) = unhex(key_hex).and_then(|k| VerifyingKey::from_bytes(&k.try_into().ok()?).ok()) else { return false };
+    let Some(sig) = unhex(sig_hex).and_then(|s| s.try_into().ok()).map(|b: [u8; 64]| Signature::from_bytes(&b)) else { return false };
+    key.verify(text, &sig).is_ok() && std::str::from_utf8(text).ok().and_then(|t| t.lines().next()).is_some_and(|l| l.trim() == "# winrust-index 1")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -55,5 +62,25 @@ mod tests {
         let manifest = "winrust-manifest 1\n";
         assert!(verified(manifest.as_bytes(), &hex(&k.sign(manifest.as_bytes()).to_bytes()), &pubk).is_none(), "a release manifest is not a mod list");
         assert_eq!(KEY.trim().len(), 64);
+    }
+
+    #[test]
+    fn signed_index_is_domain_separated() {
+        let k = SigningKey::from_bytes(&[7; 32]);
+        let pubk = hex(k.verifying_key().as_bytes());
+        let body = b"# winrust-index 1\na.rhai | A | does a | alice\n";
+        let sig = hex(&k.sign(body).to_bytes());
+        assert!(index_verified(body, &sig, &pubk));
+        assert!(!index_verified(&body[1..], &sig, &pubk), "changed bytes fail");
+        assert!(!index_verified(b"# not-index 1\na\n", &sig, &pubk), "changed header fails");
+        assert_eq!(verified(body, &sig, &pubk), None, "an index is not a mod list");
+    }
+
+    #[test]
+    fn repo_index_signature_matches_when_present() {
+        let d = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../mods");
+        let Ok(sig) = std::fs::read_to_string(d.join("index.sig")) else { return }; // signed by the owner after review
+        let text = std::fs::read(d.join("index.txt")).unwrap();
+        assert!(index_verified(&text, &sig, KEY), "mods/index.sig does not match mods/index.txt");
     }
 }

@@ -11,7 +11,15 @@ pub(crate) fn store_catalog() -> Option<Vec<(winrust_common::mods::Entry, bool)>
     let list = match cached {
         Some(l) => l,
         None => {
-            let l = mods::catalog()?;
+            let text = mods::fetch(&format!("{}index.txt", mods::STORE))?;
+            // Once the owner starts signing the catalog (mods/index.sig), a bad signature rejects it. No .sig yet: older
+            // repositories keep working while the signature is rolled out.
+            if let Some(sig) = mods::fetch(&format!("{}index.sig", mods::STORE))
+                && !signed::index_verified(text.as_bytes(), &sig, signed::KEY)
+            {
+                return None;
+            }
+            let l = mods::parse_index(&text);
             let signed = mods::fetch(&format!("{}verified.txt", mods::STORE))
                 .zip(mods::fetch(&format!("{}verified.sig", mods::STORE)))
                 .and_then(|(t, s)| signed::verified(t.as_bytes(), &s, signed::KEY))
