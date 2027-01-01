@@ -44,13 +44,15 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
         rows.insert(2, toggle(tr!("topbar.window_titles_on_the_side_bar"), crate::opt(Opt::SideTitles) != 0, || {
             flip(Opt::SideTitles); refresh_buttons(); second::invalidate(); relook(true);
         }).hint(tr!("topbar.the_bar_gets_wider_each_window_has_a_row")));
-        rows.insert(3, choice(tr!("topbar.side_bar_navigation_buttons"), &[
-            (crate::SideNavMode::Auto, tr!("topbar.row_on_wide_bars").to_string()),
-            (crate::SideNavMode::Always, tr!("topbar.always_in_rows").to_string()),
-            (crate::SideNavMode::Off, tr!("topbar.one_per_row").to_string()),
-        ], crate::side_nav_mode(), |m| {
-            crate::set_opt(Opt::SideNavRows, m as u32); second::invalidate(); relook(true);
-        }).hint(tr!("topbar.start_search_task_view_recycle_bin_and_s")));
+        if !winrust_common::style::caelestia() {
+            rows.insert(3, choice(tr!("topbar.side_bar_navigation_buttons"), &[
+                (crate::SideNavMode::Auto, tr!("topbar.row_on_wide_bars").to_string()),
+                (crate::SideNavMode::Always, tr!("topbar.always_in_rows").to_string()),
+                (crate::SideNavMode::Off, tr!("topbar.one_per_row").to_string()),
+            ], crate::side_nav_mode(), |m| {
+                crate::set_opt(Opt::SideNavRows, m as u32); second::invalidate(); relook(true);
+            }).hint(tr!("topbar.start_search_task_view_recycle_bin_and_s")));
+        }
     }
     if st::autohide() {
         // 1 ms is "immediately" (0 in the file still means unset: the 2 s default); listed first

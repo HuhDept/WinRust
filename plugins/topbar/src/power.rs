@@ -12,7 +12,7 @@ mod paint;
 pub(crate) use actions::{power_keys, power_name, hibernate_glyph, power_shown, set_power_shown, power_confirm, power_question, power_verb, power_cancel, ask_power, power_click, restart_menu, bar_restart_menu, power_hide_menu, sleep_menu, start_power, start_power_shown, visible_start_power, toggle_power_bit, has_other_accounts, switch_user};
 pub(crate) use close::{close_bar};
 pub(crate) use dialog::{Button, ask_choice, confirm};
-pub(crate) use paint::{paint_power, tools_keys, lead_icon, lead_keys, paint_lead, paint_vert_nav, search_field, search_slots, SEARCH_GLYPH};
+pub(crate) use paint::{paint_power, tools_keys, lead_icon, lead_keys, paint_lead, paint_vert_nav, search_field, search_slots, search_slots_for, SEARCH_GLYPH};
 #[cfg(test)]
 use actions::{pill_keys};
 #[cfg(test)]

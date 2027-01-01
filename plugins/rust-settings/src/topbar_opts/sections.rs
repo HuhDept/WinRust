@@ -254,7 +254,9 @@ pub(super) fn rows_for(view: super::cards::TopbarView) -> Vec<Row> {
             }
             if matches!(st::side(), st::Side::Left | st::Side::Right) {
                 v.push(sw_h::<4>(tr!("rust_settings.window_titles_on_the_side_bar"), tr!("rust_settings.the_bar_gets_wider_each_window_gets_its")));
-                v.push(ch_h::<37>(tr!("rust_settings.side_bar_navigation_buttons"), tr!("rust_settings.start_search_task_view_recycle_bin_and_s")));
+                if !st::caelestia() {
+                    v.push(ch_h::<37>(tr!("rust_settings.side_bar_navigation_buttons"), tr!("rust_settings.start_search_task_view_recycle_bin_and_s")));
+                }
             }
             v.extend([
                 sw_h::<5>(tr!("rust_settings.shrink_bar_to_fit_icons"),

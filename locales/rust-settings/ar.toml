@@ -1179,7 +1179,7 @@
 "rust_settings.ctx_custom_invalid" = "استخدم: الاسم | البرنامج | [الوسيطات] | [all/file/dir]"
 "rust_settings.ctx_custom_added" = "تمت إضافة عنصر مخصص إلى قائمة السياق"
 "rust_settings.side_bar_navigation_buttons" = "أزرار التنقل في الشريط الجانبي"
-"rust_settings.row_on_wide_bars" = "في صف واحد على الأشرطة العريضة"
+"rust_settings.row_on_wide_bars" = "في صفوف على الأشرطة العريضة"
 "rust_settings.always_in_rows" = "دائماً في صفوف"
 "rust_settings.one_per_row" = "واحد في كل صف"
 "rust_settings.start_search_task_view_recycle_bin_and_s" = "ابدأ والبحث وعرض المهام وسلة المحذوفات والإعدادات"

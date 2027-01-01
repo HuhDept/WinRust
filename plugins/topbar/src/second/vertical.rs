@@ -168,17 +168,26 @@ pub(crate) fn preview_pos(
 }
 
 /// Side-by-side `[Start, Search]` rectangles on a vertical secondary bar when packed into one row.
-pub(super) fn nav_pair(cr: RECT, list: &[usize], slots: &[(i32, i32)]) -> Option<([usize; 2], [RECT; 2])> {
+pub(super) fn nav_pair_with(list: &[usize], slots: &[(i32, i32)], rects: Option<[RECT; 2]>) -> Option<([usize; 2], [RECT; 2])> {
     if list.len() < 2 || slots.len() < 2 || slots[0] != slots[1] || list.get(2) == Some(&search::SEARCH_SLOT) { return None; }
     if !matches!((list[0], list[1]), (0, search::SEARCH_SLOT) | (search::SEARCH_SLOT, 0)) { return None; }
-    let rects = crate::buttons::side_pair_rects(cr.right, slots[0].0, slots[0].1)?;
-    Some(([list[0], list[1]], rects))
+    Some(([list[0], list[1]], rects?))
+}
+
+pub(super) fn nav_pair(cr: RECT, list: &[usize], slots: &[(i32, i32)]) -> Option<([usize; 2], [RECT; 2])> {
+    let rects = slots.first().and_then(|&(y, bh)| crate::buttons::side_pair_rects(cr.right, y, bh));
+    nav_pair_with(list, slots, rects)
+}
+
+pub(super) fn nav_pair_hit_with(list: &[usize], slots: &[(i32, i32)], rects: Option<[RECT; 2]>, x: i32, y: i32) -> Option<i32> {
+    let (keys, rects) = nav_pair_with(list, slots, rects)?;
+    if y < slots[0].0 || y >= slots[0].0 + slots[0].1 { return None; }
+    Some(keys.into_iter().zip(rects).find_map(|(k, r)| (x >= r.left && x < r.right && y >= r.top && y < r.bottom).then_some(k as i32)).unwrap_or(NONE))
 }
 
 pub(super) fn nav_pair_hit(cr: RECT, list: &[usize], slots: &[(i32, i32)], x: i32, y: i32) -> Option<i32> {
-    let (keys, rects) = nav_pair(cr, list, slots)?;
-    if y < slots[0].0 || y >= slots[0].0 + slots[0].1 { return None; }
-    Some(keys.into_iter().zip(rects).find_map(|(k, r)| (x >= r.left && x < r.right && y >= r.top && y < r.bottom).then_some(k as i32)).unwrap_or(NONE))
+    let rects = slots.first().and_then(|&(sy, bh)| crate::buttons::side_pair_rects(cr.right, sy, bh));
+    nav_pair_hit_with(list, slots, rects, x, y)
 }
 
 /// Paints a Left/Right secondary bar: stacked buttons, tray chevron/icons, and 2-line (or 3-line with week) clock.
@@ -257,9 +266,9 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
         }
     });
     if let Some((keys, rects)) = pair {
-        search::paint(dc, rects[usize::from(keys[1] == search::SEARCH_SLOT)], hot == SEARCH, f_glyph);
+        search::paint(dc, rects[usize::from(keys[1] == search::SEARCH_SLOT)], hot == SEARCH, f_glyph, true);
     } else if let Some((top, len)) = search::span(&list, &slots) {
-        search::paint(dc, RECT { left: lft, top, right: rgt, bottom: top + len }, hot == SEARCH, f_glyph);
+        search::paint(dc, RECT { left: lft, top, right: rgt, bottom: top + len }, hot == SEARCH, f_glyph, true);
     }
 
     if side.width() > 0 && crate::opt(crate::Opt::NoTrayLine) == 0 {

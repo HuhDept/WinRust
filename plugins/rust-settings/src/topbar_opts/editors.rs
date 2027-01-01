@@ -111,6 +111,10 @@ pub(crate) fn extra_toggle_flag(id: u8) {
     reload_topbar(0);
 }
 
+pub(super) fn side_nav_rows_index(raw: u32) -> usize {
+    match raw { 1 => 1, 2 => 2, _ => 0 }
+}
+
 pub(super) fn extra_choices(id: u8) -> Option<(Vec<String>, Option<usize>)> {
     match id {
         26 => {
@@ -147,7 +151,7 @@ pub(super) fn extra_choices(id: u8) -> Option<(Vec<String>, Option<usize>)> {
             tr!("rust_settings.row_on_wide_bars").into(),
             tr!("rust_settings.always_in_rows").into(),
             tr!("rust_settings.one_per_row").into(),
-        ], Some(read_opt(SIDE_NAV_ROWS_FILE).min(2) as usize))),
+        ], Some(side_nav_rows_index(read_opt(SIDE_NAV_ROWS_FILE))))),
         _ => None,
     }
 }

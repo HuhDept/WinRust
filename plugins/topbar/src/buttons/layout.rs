@@ -186,10 +186,8 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
         if x < l.apps.0 {
             return NONE; // a divider's air
         }
-    } else if let Some(nav) = l.nav {
-        if let Some(k) = nav.hit(cross, y, r.right, sc(GEAR_X.0), bar_pos().1 <= 0) {
-            return k;
-        }
+    } else if l.nav.is_some() {
+        // Packed vertical navigation runs after end-group checks so overflowing rows never hijack tray/footer clicks.
     } else if sl {
         if x < l.start_x + l.bw {
             return 0; // Start reaches all the way to the screen corner
@@ -280,6 +278,9 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
         return NONE;
     }
     if let Some(nav) = l.nav {
+        if let Some(k) = nav.hit(cross, y, r.right, sc(GEAR_X.0), bar_pos().1 <= crate::barmon::top()) {
+            return k;
+        }
         let app_n = (primary_n() as i32 - 1).max(0);
         let step = (l.bw + l.gap).max(1);
         let (d, slot) = (y - nav.apps_y0, (y - nav.apps_y0) / step);

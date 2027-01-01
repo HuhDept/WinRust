@@ -24,6 +24,7 @@ pub(crate) struct NavInput {
     pub mode: SideNavMode,
     pub align_top: bool,
     pub start_corner: bool,
+    pub right_edge: bool,
     pub start_first: bool,
     pub show_gear: bool,
     pub lead: &'static [i32],
@@ -36,6 +37,7 @@ pub(crate) struct VertNav {
     len: u8,
     corner_band: Option<(i32, i32)>,
     head_band: Option<(i32, i32)>,
+    right_edge: bool,
     pub(crate) x0: i32,
     pub(crate) bw: i32,
     pub(crate) apps_y0: i32,
@@ -120,6 +122,16 @@ impl VertNav {
         if corner_n < 2 && head_n < 2 {
             return None;
         }
+        // On a Right bar, mirror the pinned corner row so Start stays at the physical top-right screen corner.
+        if inp.start_corner && inp.right_edge {
+            if corner_n >= 2 {
+                let first_row = corner_n.min(max_cols);
+                corner[..first_row].reverse();
+            } else if inp.align_top && head_n >= 2 && head[0] == 0 {
+                let first_row = head_n.min(max_cols);
+                head[..first_row].reverse();
+            }
+        }
 
         let single_gear = corner_n == 1 && corner[0] == GEAR;
         let corner_rows = if corner_n == 0 { 0 } else { corner_n.div_ceil(max_cols) as i32 };
@@ -188,20 +200,19 @@ impl VertNav {
             Some((_, bottom)) => bottom + nav_app_gap,
             None => x0,
         };
-        Some(Self { cells, len: len as u8, corner_band, head_band, x0, bw, apps_y0, edge: x0 == left_min })
+        Some(Self { cells, len: len as u8, corner_band, head_band, right_edge: inp.right_edge, x0, bw, apps_y0, edge: x0 == left_min })
     }
 
     pub(crate) fn from_live(axis_len: i32, bar_w: i32, row_stop: i32, gap: i32) -> Option<Self> {
         if !vert() || mac_dock() || winrust_common::style::caelestia() || bar_w <= 0 {
             return None;
         }
-        let nav_opt = opt(Opt::NavigationIconPx);
-        let nav_px = if APP_ICON_SIZES.contains(&nav_opt) { sc(nav_opt as i32) } else { sc(21) };
         Self::compute(NavInput {
             bar_w, axis_len, row_stop, pad: sc(GEAR_X.0), end_air: sc(8), gear_h: sc(GEAR_X.1), gear_gap: sc(6),
-            icon_px: icon_px(), nav_px, icon_air: icon_air(), gap, min_h: sc(16),
+            icon_px: icon_px(), nav_px: live_nav_px(), icon_air: icon_air(), gap, min_h: sc(16),
             compact_min_w: sc(24), auto_min_w: sc(34), auto_pad_w: sc(6), gap_x_wide: sc(4), gap_x_tight: sc(2),
             mode: side_nav_mode(), align_top: i18n::style::align_left(), start_corner: i18n::style::start_left(),
+            right_edge: i18n::style::side() == i18n::style::Side::Right,
             start_first: opt(Opt::StartFirst) != 0, show_gear: gear_on_bar(), lead: lead_keys(),
             app_count: (primary_n() as i32 - 1).max(0),
         })
@@ -245,9 +256,26 @@ impl VertNav {
                 if r.right > row_max_x { row_max_x = r.right; row_last = Some(k); }
             }
         }
-        if let Some(k) = row_first && x >= 0 && x < row_min_x { return Some(k); }
-        if let Some(k) = row_last && x >= row_max_x && x < bar_w { return Some(k); }
+        // Extend outer horizontal edges along the screen-top Fitts strip (#675), the physical screen-facing side
+        // margin, or a solo full-width corner button; interior empty margins stay NONE for menus and drops.
+        let top_or_solo = y < pad || (on_corner && row_first == row_last);
+        if (top_or_solo || (!self.right_edge && x < pad)) && let Some(k) = row_first && x >= 0 && x < row_min_x {
+            return Some(k);
+        }
+        if (top_or_solo || (self.right_edge && x >= bar_w - pad)) && let Some(k) = row_last && x >= row_max_x && x < bar_w {
+            return Some(k);
+        }
         Some(NONE)
+    }
+}
+
+fn live_nav_px() -> i32 {
+    let nav_opt = opt(Opt::NavigationIconPx);
+    if APP_ICON_SIZES.contains(&nav_opt) {
+        sc(nav_opt as i32)
+    } else {
+        let app = app_icon::logical(i18n::style::bar_size(), i18n::style::icon_size(), opt(Opt::AppIconPx));
+        sc(app_icon::auto_navigation_px(app, i18n::style::icon_size()).max(21))
     }
 }
 
@@ -275,9 +303,7 @@ pub(crate) fn side_pair_rects(bar_w: i32, top: i32, bh: i32) -> Option<[RECT; 2]
     if winrust_common::style::caelestia() || bar_w <= 0 {
         return None;
     }
-    let nav_opt = opt(Opt::NavigationIconPx);
-    let nav_px = if APP_ICON_SIZES.contains(&nav_opt) { sc(nav_opt as i32) } else { sc(21) };
-    pair_rects(bar_w, top, bh, sc(GEAR_X.0), nav_px, sc(16), sc(24), sc(34), sc(6), sc(4), sc(2), side_nav_mode())
+    pair_rects(bar_w, top, bh, sc(GEAR_X.0), live_nav_px(), sc(16), sc(24), sc(34), sc(6), sc(4), sc(2), side_nav_mode())
 }
 
 #[cfg(test)]
@@ -306,6 +332,7 @@ mod tests {
             mode,
             align_top: false,
             start_corner: false,
+            right_edge: false,
             start_first: true,
             show_gear: false,
             lead: &[SEARCH, TASKVIEW, TRASH],
@@ -415,12 +442,28 @@ mod tests {
         assert_eq!(nav.hit((r1.left + r1.right) / 2, (r1.top + r1.bottom) / 2, 220, 6, true), Some(SEARCH));
         // Inter-cell gap returns Some(NONE) rather than falling through to app buttons
         assert_eq!(nav.hit(r0.right + 1, (r0.top + r0.bottom) / 2, 220, 6, true), Some(NONE));
-        // Screen-edge top corners hit outer top-row buttons (#675), whereas non-edge margin returns NONE
+        // Screen-edge corners and outer screen-facing margin hit top-row buttons (#675); interior margins return NONE
         assert_eq!(nav.hit(0, 0, 220, 6, true), Some(0));
         assert_eq!(nav.hit(219, 0, 220, 6, true), Some(SEARCH));
+        assert_eq!(nav.hit(0, (r0.top + r0.bottom) / 2, 220, 6, true), Some(0));
+        assert_eq!(nav.hit(219, (r0.top + r0.bottom) / 2, 220, 6, true), Some(NONE));
+        assert_eq!(nav.hit(10, (r0.top + r0.bottom) / 2, 220, 6, true), Some(NONE));
+        assert_eq!(nav.hit(210, (r0.top + r0.bottom) / 2, 220, 6, true), Some(NONE));
         assert_eq!(nav.hit(10, (r0.top + r0.bottom) / 2, 220, 6, false), Some(NONE));
         // Below nav band returns None so app buttons handle the hit
         assert_eq!(nav.hit(100, nav.apps_y0 + 5, 220, 6, true), None);
+
+        // Right-edge bar with corner-pinned Start + Gear puts Start at the physical top-right screen corner.
+        let mut r_inp = base_input(220, SideNavMode::Auto);
+        r_inp.start_corner = true;
+        r_inp.right_edge = true;
+        r_inp.show_gear = true;
+        let r_nav = VertNav::compute(r_inp).unwrap();
+        let rs = r_nav.rect_of(0).unwrap();
+        assert_eq!(r_nav.hit(219, 0, 220, 6, true), Some(0));
+        assert_eq!(r_nav.hit(219, (rs.top + rs.bottom) / 2, 220, 6, true), Some(0));
+        assert_eq!(r_nav.hit(0, 0, 220, 6, true), Some(GEAR));
+        assert!(rs.left > r_nav.rect_of(GEAR).unwrap().left);
     }
 
     #[test]

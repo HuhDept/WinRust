@@ -48,13 +48,17 @@ pub(crate) fn lead_keys() -> &'static [i32] {
     lead_row(search_slots(), opt(Opt::NoTaskView) == 0, opt(Opt::RecycleBin) != 0)
 }
 
-/// The slots Search takes in a row of buttons: the wide field takes four (#228); Windows 7 has no wide field.
-pub(crate) fn search_slots() -> usize {
+/// The slots Search takes in a row of buttons on a horizontal or vertical bar: wide field takes four (#228).
+pub(crate) fn search_slots_for(vertical: bool) -> usize {
     match opt(Opt::NoSearch) {
-        0 if opt(Opt::SearchPill) != 0 && !vert() && !win7() => 4,
+        0 if opt(Opt::SearchPill) != 0 && !vertical && !win7() => 4,
         0 => 1,
         _ => 0,
     }
+}
+
+pub(crate) fn search_slots() -> usize {
+    search_slots_for(vert())
 }
 
 fn lead_row(search: usize, taskview: bool, trash: bool) -> &'static [i32] {

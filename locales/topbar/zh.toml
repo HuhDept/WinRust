@@ -976,7 +976,7 @@
 "topbar.empty_answer_from_the_server" = "服务器返回空响应"
 "topbar.uploading_the_screenshot" = "正在上传截图…"
 "topbar.side_bar_navigation_buttons" = "侧边栏导航按钮"
-"topbar.row_on_wide_bars" = "宽任务栏单行排列"
+"topbar.row_on_wide_bars" = "宽任务栏上横向排列"
 "topbar.always_in_rows" = "始终按行排列"
 "topbar.one_per_row" = "每行一个"
 "topbar.start_search_task_view_recycle_bin_and_s" = "开始、搜索、任务视图、回收站和设置"

@@ -182,7 +182,7 @@ pub(super) unsafe fn shown(w: HWND) -> Vec<usize> {
         let own = if crate::opt(crate::Opt::OwnMonitor) != 0 { Some(crate::mon_id(super::monitor_of(w).unwrap_or_else(|| MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST)))) } else { None };
         pick(&list_entries, own, !mods.start, !mods.pins)
     };
-    search::placed_for(list, mods.search)
+    search::placed_for(list, mods.search, edge_of(w).is_vert())
 }
 
 /// `row`'s `n` buttons as (x, width) each: none for an empty row.
@@ -207,16 +207,30 @@ pub(super) unsafe fn slots_for(w: HWND, width: i32, list: &[usize], side: i32) -
             && matches!((list[0], list[1]), (0, search::SEARCH_SLOT) | (search::SEARCH_SLOT, 0))
             && crate::buttons::side_pair_rects(bar_w, 0, sc(16)).is_some();
         let rows = list.len() - usize::from(pair);
+        let gap = bar_gap();
+        let inset = sc(GEAR_X.0);
         let mut out = if bar_side_titles(w) {
-            let (gap, inset) = (bar_gap(), sc(GEAR_X.0));
             let room = (width - side - sc(8) - inset).max(1);
             let n = rows as i32;
             let bh = fit::side_cell(n, room, gap, icon_px(), icon_air(), sc(16));
-            let used = n * (bh + gap) - gap;
+            let pair_h = if pair { crate::buttons::side_pair_rects(bar_w, 0, bh).map_or(bh, |r| (r[0].bottom - r[0].top).clamp(1, bh)) } else { bh };
+            let used = pair_h + (n - 1) * (bh + gap);
             let top = if i18n::style::align_left() { inset } else { ((width - used) / 2).min(inset + room - used).max(inset) };
-            (0..n).map(|i| (top + i * (bh + gap), bh)).collect()
+            (0..n).map(|i| if i == 0 { (top, pair_h) } else { (top + pair_h + gap + (i - 1) * (bh + gap), bh) }).collect()
         } else {
-            fit::side_slots(width, rows, side, bar_gap(), icon_px(), icon_air(), sc(16), i18n::style::align_left())
+            let mut v = fit::side_slots(width, rows, side, gap, icon_px(), icon_air(), sc(16), i18n::style::align_left());
+            if pair && let Some(&(y0, bh)) = v.first()
+                && let Some(pr) = crate::buttons::side_pair_rects(bar_w, 0, bh)
+            {
+                let pair_h = (pr[0].bottom - pr[0].top).max(1);
+                if pair_h < bh {
+                    let room = (width - side - sc(8) - inset).max(1);
+                    let used = pair_h + (rows as i32 - 1) * (bh + gap);
+                    let top = if i18n::style::align_left() { y0 } else { ((width - used) / 2).min(inset + room - used).max(inset) };
+                    v = (0..rows as i32).map(|i| if i == 0 { (top, pair_h) } else { (top + pair_h + gap + (i - 1) * (bh + gap), bh) }).collect();
+                }
+            }
+            v
         };
         if pair && let Some(&first) = out.first() { out.insert(0, first); }
         return out;

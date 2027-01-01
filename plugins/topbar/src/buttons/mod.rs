@@ -48,6 +48,8 @@ pub(crate) use drag::{move_item, drag_slot};
 pub(crate) use layout::{layout, layout_with_inset, client_layout, system_center, system_hit, hit};
 pub(crate) use nav_grid::{VertNav, side_pair_rects};
 #[cfg(test)]
+pub(crate) use nav_grid::pair_rects;
+#[cfg(test)]
 use build::note_seen;
 
 /// The window that cycling through a button's windows shows next: the first one while none of them is in front. A pinned

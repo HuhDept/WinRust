@@ -3,7 +3,7 @@
 
 use super::*;
 use super::layout::*;
-use crate::{Opt, opt, search_slots};
+use crate::{Opt, opt, power::search_slots_for};
 
 /// Search among a bar's BTNS indices, once for each slot it takes. It is no index: `as i32` makes it SEARCH again, so the
 /// hit test and the hover need no case of their own.
@@ -17,8 +17,8 @@ pub(super) fn place(mut list: Vec<usize>, n: usize, after_start: bool) -> Vec<us
 }
 
 /// `list` with Search as the settings want it. Start in the corner of the primary bar comes before Search there, and here.
-pub(super) fn placed_for(list: Vec<usize>, show_search: bool) -> Vec<usize> {
-    let n = if show_search { search_slots() } else { 0 };
+pub(super) fn placed_for(list: Vec<usize>, show_search: bool, vertical: bool) -> Vec<usize> {
+    let n = if show_search { search_slots_for(vertical) } else { 0 };
     place(list, n, opt(Opt::StartFirst) != 0 || i18n::style::start_left())
 }
 
@@ -31,9 +31,9 @@ pub(super) fn span(list: &[usize], slots: &[(i32, i32)]) -> Option<(i32, i32)> {
 }
 
 /// Search in `r`, lit under the pointer.
-pub(super) unsafe fn paint(dc: HDC, r: RECT, hot: bool, f_glyph: HFONT) {
+pub(super) unsafe fn paint(dc: HDC, r: RECT, hot: bool, f_glyph: HFONT, vertical: bool) {
     let font = SelectObject(dc, f_glyph);
-    let wide = search_slots() > 1;
+    let wide = search_slots_for(vertical) > 1;
     glow(dc, SEARCH, hot, r, pal().bg, pal().hover, if wide { sc(16) } else { bar_btn_rad() });
     if wide { crate::search_field(dc, r, f_glyph) } else { crate::lead_icon(dc, crate::SEARCH_GLYPH, r, hot, f_glyph) }
     SelectObject(dc, font);
@@ -65,7 +65,7 @@ pub(super) unsafe fn open(hwnd: HWND) {
 }
 
 pub(crate) unsafe fn position_fallback(hwnd: HWND) {
-    let field = if search_slots() > 1 { at_monitor(hwnd, || {
+    let field = if search_slots_for(edge_of(hwnd).is_vert()) > 1 { at_monitor(hwnd, || {
         let mut b: RECT = zeroed();
         GetWindowRect(hwnd, &mut b);
         bounds(hwnd).map(|r| b.left + r.left)

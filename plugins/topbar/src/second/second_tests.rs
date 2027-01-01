@@ -573,3 +573,29 @@ fn a_window_minimizes_into_the_bar_of_its_own_monitor() {
     assert_eq!(r(button_box([600, -70, 1300, -10], 900, false)), [870, -70, 930, -10]);
     assert_eq!(r(button_box([1920, 0, 1968, 1080], 500, true)), [1920, 476, 1968, 524]);
 }
+
+#[test]
+fn vertical_secondary_nav_pair_packs_and_hit_tests_start_and_search() {
+    let pair = |w: i32, y: i32, bh: i32| {
+        crate::buttons::pair_rects(w, y, bh, 6, 21, 16, 24, 34, 6, 4, 2, SideNavMode::Auto)
+    };
+    let wide = pair(200, 6, 40);
+    // Packed pair: Start and Search share slot (6, 40) when SideNavRows is Auto and bar is wide enough.
+    let list = [0usize, search::SEARCH_SLOT, 1, 2];
+    let slots = [(6, 40), (6, 40), (50, 40), (94, 40)];
+    let (keys, rects) = vertical::nav_pair_with(&list, &slots, wide).expect("wide vertical bar packs Start+Search");
+    assert_eq!(keys, [0, search::SEARCH_SLOT]);
+    assert_eq!(rects[0].top, rects[1].top);
+    assert!(rects[0].right <= rects[1].left);
+    // Hit testing resolves Start, Search, interior gaps (NONE), and lets rows below pass through (None).
+    assert_eq!(vertical::nav_pair_hit_with(&list, &slots, wide, (rects[0].left + rects[0].right) / 2, 20), Some(0));
+    assert_eq!(vertical::nav_pair_hit_with(&list, &slots, wide, (rects[1].left + rects[1].right) / 2, 20), Some(SEARCH));
+    assert_eq!(vertical::nav_pair_hit_with(&list, &slots, wide, 0, 20), Some(NONE));
+    assert_eq!(vertical::nav_pair_hit_with(&list, &slots, wide, (rects[0].left + rects[0].right) / 2, 60), None);
+    // Stacked (distinct slot y) or pill (two SEARCH_SLOT entries) does not form a pair.
+    assert!(vertical::nav_pair_with(&list, &[(6, 40), (50, 40), (94, 40), (138, 40)], wide).is_none());
+    let pill = [0usize, search::SEARCH_SLOT, search::SEARCH_SLOT, 1];
+    assert!(vertical::nav_pair_with(&pill, &slots, wide).is_none());
+    // Narrow bar rejects packing even if slots share y.
+    assert!(vertical::nav_pair_with(&list, &slots, pair(48, 6, 40)).is_none());
+}
