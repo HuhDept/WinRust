@@ -121,9 +121,7 @@ fn with_auto_connect(xml: &str, enabled: bool) -> Option<String> {
     }
     let start = xml.find(OPEN)? + OPEN.len();
     let end = start + xml[start..].find(CLOSE)?;
-    if auto_connect_in_xml(xml).is_none() {
-        return None;
-    }
+    auto_connect_in_xml(xml)?;
     Some(format!("{}{}{}", &xml[..start], if enabled { "auto" } else { "manual" }, &xml[end..]))
 }
 
