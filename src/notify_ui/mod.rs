@@ -3,7 +3,7 @@
 //!   with "Not now" and "Update now" buttons (no PowerShell, pure WinRT COM).
 //! - When `topbar` IS installed (or if native Windows toasts fail/are disabled): shows a custom dark bottom-right
 //!   popup anchored above `topbar` / the taskbar.
-//! Both paths respect `SHQueryUserNotificationState` so nothing pops up over fullscreen games or apps.
+//! Both paths defer to Windows' notification state and check for a fullscreen foreground window.
 use crate::*;
 
 
@@ -57,18 +57,18 @@ pub(crate) fn handle_mode_args(args: &[String]) -> bool {
 
 /// Shows an update notification unless a fullscreen game/app/presentation is active (unless `ignore_fullscreen` is true).
 /// Rejects malformed/untrusted notification identifiers before showing anything.
-/// Returns `false` if suppressed due to fullscreen/busy mode or invalid identifier.
+/// Returns `false` if the identifier is invalid or the notice was deferred or could not be shown.
 pub(crate) fn show(raw_id: &str, ignore_fullscreen: bool) -> bool {
     let Some(notice) = i18n::install::parse_notify_id(raw_id) else {
         return false;
     };
-    if !ignore_fullscreen && i18n::install::is_fullscreen_or_busy() {
+    let defer = || !ignore_fullscreen && i18n::install::defer_update_notification();
+    if defer() {
         return false;
     }
     if !bar_dir().join("topbar.exe").is_file()
-        && show_windows_toast(&notice).is_ok() {
-            return true;
-        }
-    show_custom_popup(&notice);
-    true
+        && let Ok(shown) = show_windows_toast(&notice, defer) {
+        return shown;
+    }
+    show_custom_popup(&notice, defer)
 }

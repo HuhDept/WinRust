@@ -1,5 +1,6 @@
 use super::toast::{label_not_now, label_update_now, launch_notice, notify_body, notify_title};
 use crate::*;
+use windows_sys::Win32::Graphics::GdiPlus::GdiplusShutdown;
 
 const NW: f32 = 368.0;
 const NH: f32 = 128.0;
@@ -130,6 +131,7 @@ unsafe fn paint(hwnd: HWND) {
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_PAINT => { paint(hwnd); 0 }
+        WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
         WM_TIMER => {
             if wp == TIMER_DISMISS {
                 DestroyWindow(hwnd);
@@ -171,13 +173,15 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     }
 }
 
-pub(super) fn show_custom_popup(notice: &i18n::install::UpdateNotice) {
+pub(super) fn show_custom_popup(notice: &i18n::install::UpdateNotice, defer: impl FnOnce() -> bool) -> bool {
     let s = ui::scale();
     ND.set(Some(NotifyData { notice: notice.clone(), scale: s, hover: None }));
     unsafe {
         let (mut token, mut input): (usize, GdiplusStartupInput) = (0, zeroed());
         input.GdiplusVersion = 1;
-        GdiplusStartup(&mut token, &input, null_mut());
+        if GdiplusStartup(&mut token, &input, null_mut()) != 0 {
+            return false;
+        }
         let hi = GetModuleHandleW(null());
         let cls = wide("WinRustUpdateNotify");
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: hi, hCursor: LoadCursorW(null_mut(), IDC_ARROW), lpszClassName: cls.as_ptr(), ..zeroed() });
@@ -196,14 +200,26 @@ pub(super) fn show_custom_popup(notice: &i18n::install::UpdateNotice) {
             }
         }
         let ex = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
-        let hwnd = CreateWindowExW(ex, cls.as_ptr(), wide("WinRust Update").as_ptr(), WS_POPUP | WS_VISIBLE, x, y, w, h, null_mut(), null_mut(), hi, null());
+        let hwnd = CreateWindowExW(ex, cls.as_ptr(), wide("WinRust Update").as_ptr(), WS_POPUP, x, y, w, h, null_mut(), null_mut(), hi, null());
+        if hwnd.is_null() {
+            GdiplusShutdown(token);
+            return false;
+        }
         let corner: i32 = 2; // DWMWCP_ROUND on Win11 (harmlessly ignored on Win10)
         DwmSetWindowAttribute(hwnd, 33, (&corner as *const i32).cast(), 4);
-        SetTimer(hwnd, TIMER_DISMISS, 20_000, None);
+        let flags = SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_SHOWWINDOW;
+        if SetTimer(hwnd, TIMER_DISMISS, 20_000, None) == 0 || defer()
+            || SetWindowPos(hwnd, null_mut(), 0, 0, 0, 0, flags) == 0 {
+            DestroyWindow(hwnd);
+            GdiplusShutdown(token);
+            return false;
+        }
         let mut m: MSG = zeroed();
         while winrust_common::msg::next(&mut m) {
             TranslateMessage(&m);
             DispatchMessageW(&m);
         }
+        GdiplusShutdown(token);
+        true
     }
 }

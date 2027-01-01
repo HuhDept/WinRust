@@ -127,7 +127,7 @@ pub(super) fn label_update_now(notice: &i18n::install::UpdateNotice) -> &'static
 }
 
 /// Sends a real native Windows 10/11 Toast notification (Action Center) using WinRT COM.
-pub(super) fn show_windows_toast(notice: &i18n::install::UpdateNotice) -> Result<(), String> {
+pub(super) fn show_windows_toast(notice: &i18n::install::UpdateNotice, defer: impl FnOnce() -> bool) -> Result<bool, String> {
     use windows::{
         Data::Xml::Dom::XmlDocument,
         UI::Notifications::{ToastNotification, ToastNotificationManager},
@@ -150,6 +150,9 @@ pub(super) fn show_windows_toast(notice: &i18n::install::UpdateNotice) -> Result
     doc.LoadXml(&HSTRING::from(xml_str)).map_err(|e| e.to_string())?;
     let toast = ToastNotification::CreateToastNotification(&doc).map_err(|e| e.to_string())?;
     let notifier = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(AUMID)).map_err(|e| e.to_string())?;
+    if defer() {
+        return Ok(false);
+    }
     notifier.Show(&toast).map_err(|e| e.to_string())?;
-    Ok(())
+    Ok(true)
 }
