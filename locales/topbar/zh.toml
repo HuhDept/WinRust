@@ -125,7 +125,7 @@
 "topbar.filter_keys" = "筛选键"
 "topbar.no_internet_connection_to_share_opening" = "没有可共享的互联网连接，正在打开设置"
 "topbar.no_vpn_set_up_opening_settings" = "未设置 VPN，正在打开设置"
-"topbar.the_mod_store_comes_with_rust_search_ins" = "模组商店需要 rust-search：请在 WinRust 中安装"
+"topbar.the_mod_store_comes_with_rust_search_ins" = "??? WinRust Mod Store??? WinRust ????????"
 "topbar.disconnected" = "已断开"
 "topbar.could_not_open_the_login_page" = "无法打开登录页面"
 "topbar.run_as_different_user" = "以其他用户身份运行"

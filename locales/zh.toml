@@ -449,6 +449,7 @@
 "rust_search.cannot_delete" = "无法删除"
 "rust_search.could_not_download_the_mod" = "无法下载模组 {file}。请检查网络连接。"
 "rust_search.the_mod_changed_after_the" = "模组 {file} 在审核后被修改过，不会安装。"
+"rust_search.mod_refused_unsigned" = "?? {file} ??????????????????????????"
 "rust_search.the_mod_has_an_error" = "模组 {file} 有错误：\n{e}"
 "rust_search.checked_by_a_winrust_moderator" = "✓ 已由 WinRust 审核员审核"
 "rust_search.not_checked_by_a_moderator" = "⚠ 未经审核：仅在信任作者时安装"

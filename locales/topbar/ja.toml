@@ -107,7 +107,7 @@
 "topbar.filter_keys" = "フィルター キー機能"
 "topbar.no_internet_connection_to_share_opening" = "共有できるインターネット接続がありません。設定を開きます"
 "topbar.no_vpn_set_up_opening_settings" = "VPN が設定されていません。設定を開きます"
-"topbar.the_mod_store_comes_with_rust_search_ins" = "MOD ストアは rust-search と一緒に動作します: WinRust でインストールしてください"
+"topbar.the_mod_store_comes_with_rust_search_ins" = "WinRust Mod Store ???????????????WinRust ??????????????????????"
 "topbar.disconnected" = "切断"
 "topbar.could_not_open_the_login_page" = "ログイン ページを開けませんでした"
 "topbar.run_as_different_user" = "別のユーザーとして実行"

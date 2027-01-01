@@ -344,6 +344,11 @@ fn no_wheel_cycle_option_has_stable_filename() {
 }
 
 #[test]
+fn shot_auto_upload_option_has_stable_filename() {
+    assert_eq!(crate::OPTS[Opt::ShotAutoUpload as usize].1, "topbar-shot-autoupload.txt");
+}
+
+#[test]
 fn wheel_window_row_offers_off_min_original_and_max_restore_min() {
     assert_eq!(crate::OPTS[Opt::WheelWindow as usize].1, "topbar-wheel-window.txt");
     let page = unsafe { rows(4) };

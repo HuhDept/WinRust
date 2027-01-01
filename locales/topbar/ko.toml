@@ -660,7 +660,7 @@
 "topbar.filter_keys" = "필터 키"
 "topbar.no_internet_connection_to_share_opening" = "공유할 인터넷 연결 없음, 설정 여는 중"
 "topbar.no_vpn_set_up_opening_settings" = "설정된 VPN 없음, 설정 여는 중"
-"topbar.the_mod_store_comes_with_rust_search_ins" = "모드 스토어는 rust-search와 함께 제공됩니다: WinRust에서 설치하세요"
+"topbar.the_mod_store_comes_with_rust_search_ins" = "WinRust Mod Store? ???? ?? ????. WinRust ?? ?????? ?????."
 "topbar.disconnected" = "연결 끊김"
 "topbar.connects_by_itself_when_it_is_on" = "\"{}\"은(는) 켜져 있을 때 자동으로 연결됩니다"
 "topbar.could_not_disconnect" = "\"{}\" 연결을 끊을 수 없음"

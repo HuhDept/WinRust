@@ -125,7 +125,7 @@
 "topbar.filter_keys" = "Anschlagverzögerung"
 "topbar.no_internet_connection_to_share_opening" = "Keine Internetverbindung zum Teilen, Einstellungen werden geöffnet"
 "topbar.no_vpn_set_up_opening_settings" = "Kein VPN eingerichtet, Einstellungen werden geöffnet"
-"topbar.the_mod_store_comes_with_rust_search_ins" = "Der Mod-Store gehört zu rust-search: Installieren Sie es über WinRust"
+"topbar.the_mod_store_comes_with_rust_search_ins" = "WinRust Mod Store ist nicht installiert. Installiere es ?ber den WinRust-Installer."
 "topbar.disconnected" = "Getrennt"
 "topbar.could_not_open_the_login_page" = "Anmeldeseite konnte nicht geöffnet werden"
 "topbar.run_as_different_user" = "Als anderer Benutzer ausführen"
