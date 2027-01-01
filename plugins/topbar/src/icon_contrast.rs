@@ -105,12 +105,18 @@ pub(super) fn clear_cache() {
     unsafe { crate::mac::forget_tray_icons() };
 }
 
-unsafe fn draw_impl(dc: HDC, x: i32, y: i32, icon: HICON, size: i32, allow_badge: bool) {
+unsafe fn draw_impl(dc: HDC, x: i32, y: i32, icon: HICON, size: i32, allow_badge: bool, stable: bool) {
     if icon.is_null() || size <= 0 { return; }
+    let smooth = |dc: HDC, x: f32, y: f32, size: f32| {
+        let ok = if stable {
+            crate::mac::draw_icon_cached(dc, icon, x, y, size)
+        } else {
+            crate::mac::draw_icon_temp(dc, icon, x, y, size)
+        };
+        if !ok { DrawIconEx(dc, x as i32, y as i32, icon, size as i32, size as i32, 0, null_mut(), DI_NORMAL); }
+    };
     if opt(Opt::NoIconContrast) != 0 {
-        if !crate::mac::draw_icon_temp(dc, icon, x as f32, y as f32, size as f32) {
-            DrawIconEx(dc, x, y, icon, size, size, 0, null_mut(), DI_NORMAL);
-        }
+        smooth(dc, x as f32, y as f32, size as f32);
         return;
     }
     let p = pal();
@@ -121,21 +127,18 @@ unsafe fn draw_impl(dc: HDC, x: i32, y: i32, icon: HICON, size: i32, allow_badge
     });
     if alt.is_null() {
         // No contrast change needed: draw through GDI+ (bicubic) so a grown icon stays smooth instead of pixelated.
-        // `draw_icon_temp`, not the handle-keyed cache: tray icons are replaced and their handles reused (#review).
-        if !crate::mac::draw_icon_temp(dc, icon, x as f32, y as f32, size as f32) {
-            DrawIconEx(dc, x, y, icon, size, size, 0, null_mut(), DI_NORMAL);
-        }
+        smooth(dc, x as f32, y as f32, size as f32);
     } else {
         DrawIconEx(dc, x, y, alt, size, size, 0, null_mut(), DI_NORMAL);
     }
 }
 
 pub(super) unsafe fn draw(dc: HDC, x: i32, y: i32, icon: HICON, size: i32) {
-    draw_impl(dc, x, y, icon, size, false);
+    draw_impl(dc, x, y, icon, size, false, true);
 }
 
 pub(super) unsafe fn draw_tray(dc: HDC, x: i32, y: i32, icon: HICON, size: i32) {
-    draw_impl(dc, x, y, icon, size, true);
+    draw_impl(dc, x, y, icon, size, true, false);
 }
 
 #[cfg(test)]
