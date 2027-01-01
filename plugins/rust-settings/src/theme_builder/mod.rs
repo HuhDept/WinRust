@@ -171,8 +171,8 @@ pub(crate) unsafe fn paint_preview(dc: HDC, ink: &mut Ink, r: RECT, outer_t: &Th
             format!("{style_title} · {opacity} % · {font_name}")
         };
         ink.bold(14.5, &summary, RECT { left: card.left + p(12), top: card.top + p(5), right: pill.left - p(10), bottom: card.top + p(25) }, pt.fg, DT_LEFT);
-        ink.body(12.0, t!("Предпросмотр в реальном времени", "Live preview", ar: "معاينة مباشرة", ja: "ライブ プレビュー", pt: "Pré-visualização ao vivo", zh: "实时预览", cs: "Živý náhled", es: "Vista previa en vivo", de: "Live-Vorschau", fr: "Aperçu en direct", tr: "Canlı önizleme", tw: "即時預覽", ko: "실시간 미리 보기", uk: "Попередній перегляд", pl: "Podgląd na żywo"), RECT { left: card.left + p(12), top: card.top + p(23), right: pill.left - p(10), bottom: card.bottom - p(4) }, pt.dim, DT_LEFT);
-        ink.body(12.0, t!("Акцент", "Accent", ar: "لون التمييز", ja: "アクセント", pt: "Destaque", zh: "强调色", cs: "Zvýraznění", es: "Énfasis", de: "Akzent", fr: "Accent", tr: "Vurgu", tw: "強調色", ko: "강조색", uk: "Акцент", pl: "Akcent"), pill, pt.on_accent, DT_CENTER);
+        ink.body(12.0, tr!("rust_settings.tb_live_preview"), RECT { left: card.left + p(12), top: card.top + p(23), right: pill.left - p(10), bottom: card.bottom - p(4) }, pt.dim, DT_LEFT);
+        ink.body(12.0, tr!("rust_settings.tb_accent"), pill, pt.on_accent, DT_CENTER);
         draw::shape(dc, bar, if flat_bar { pt.card } else { pt.hover }, rd(5));
         let start_x = if align_left { bar.left + p(8) } else { (bar.left + bar.right) / 2 - p(28) };
         for (k, c) in [pt.accent, pt.fg, pt.dim, pt.sep].into_iter().enumerate() {
