@@ -5,7 +5,7 @@ use super::*;
 use std::sync::OnceLock;
 
 const FILE: &str = "fitted-columns";
-/// Name is never fitted narrower or wider than this (logical px): short names do not make the columns jump from folder to folder,
+/// Automatic fitting stays within these logical widths: short names do not make columns jump from folder to folder,
 /// and one very long name does not push them away from all the others.
 const NAME: [i32; 2] = [320, 600];
 
@@ -54,27 +54,55 @@ pub(crate) fn label() -> &'static str {
 /// Name's width when `fits` px fit its names; `keep` leaves a width the user dragged alone.
 fn wanted(old: (i32, bool), fits: i32, keep: bool) -> (i32, bool) { if keep && old.1 { old } else { (fits, false) } }
 
-/// Width of the longest of `names`, from `least` to `most`. Measuring is slow, so it is done only for a name with letters enough to
-/// be longer than the longest so far (none is wider than `em`), and no more once one reaches `most`.
-fn longest(names: impl Iterator<Item = String>, [least, most]: [i32; 2], em: i32, mut width: impl FnMut(&str) -> i32) -> i32 {
+/// Width of the widest of `names`, from `least` to `most`. Automatic fitting uses `em` to skip likely narrow names;
+/// explicit fitting measures them without assuming a glyph width. Neither needs more names once one reaches `most`.
+fn longest(mut names: impl Iterator<Item = String>, [least, most]: [i32; 2], em: Option<i32>, mut width: impl FnMut(&str) -> i32) -> i32 {
     let mut found = least;
-    for name in names {
-        if found >= most { break; }
-        if name.encode_utf16().count() as i32 * em > found { found = found.max(width(&name)); }
+    while found < most {
+        let Some(name) = names.next() else { break; };
+        if em.is_none_or(|em| name.encode_utf16().count() as i32 * em > found) { found = found.max(width(&name)); }
     }
     found.min(most)
 }
 
-/// Measures the names shown (the caller has the names' font selected in `dc`).
-pub(crate) unsafe fn measure(list: HWND, dc: HDC, drives: bool, keep: bool) {
+fn titles(rows: &[Row], drives: bool) -> impl Iterator<Item = String> + '_ {
+    rows.iter().filter(|r| !r.hdr).map(move |r| row_title(&r.name, drives, r.dir))
+}
+
+unsafe fn icon_right(list: HWND) -> i32 {
     let himl = SendMessageW(list, LVM_GETIMAGELIST, LVSIL_SMALL as usize, 0);
     let (mut iw, mut ih) = (0, 0);
     ImageList_GetIconSize(himl as _, &mut iw, &mut ih);
-    let around = icon_x() + iw + sc(24);
+    icon_x() + iw
+}
+
+/// Measures the names shown (the caller has the names' font selected in `dc`).
+pub(crate) unsafe fn measure(list: HWND, dc: HDC, drives: bool, keep: bool) {
+    let around = icon_right(list) + sc(24);
     let names = ST.with_borrow(|st| {
-        longest(st.rows.iter().filter(|r| !r.hdr).take(2000).map(|r| row_title(&r.name, drives, r.dir)), NAME.map(|w| sc(w) - around), sc(16), |s| label_width(dc, s))
+        longest(titles(&st.rows, drives).take(2000), NAME.map(|w| sc(w) - around), Some(sc(16)), |s| label_width(dc, s))
     });
     WIDTH.set(wanted(WIDTH.get(), around + names, keep));
+}
+
+/// Fits Name in a folder's Details view to the full row titles, up to the `avail` px left for Name.
+pub(crate) unsafe fn name_to_fit(list: HWND, avail: i32) -> i32 {
+    let avail = avail.max(0);
+    let least = sc(200).min(avail);
+    if least == avail { return avail; }
+    // Keep the same breathing room as automatic fitting: the 12 + 8 DIP text insets alone
+    // leave no margin for DrawText's ellipsis or rounding a neighbour to whole DIP on save.
+    let around = icon_right(list) + sc(24);
+    if around >= avail { return avail; }
+    let dc = GetDC(list);
+    if dc.is_null() { return least; }
+    let old = SelectObject(dc, list_fonts().0 as HGDIOBJ);
+    let names = ST.with_borrow(|st| {
+        longest(titles(&st.rows, false), [least - around, avail - around], None, |s| label_width(dc, s))
+    });
+    SelectObject(dc, old);
+    ReleaseDC(list, dc);
+    around + names
 }
 
 /// `widths` as they fill the list, with Name no wider than it needs to be while the option is on.
@@ -135,13 +163,32 @@ mod tests {
     fn only_names_that_can_be_the_longest_are_measured() {
         let run = |lens: &[usize]| {
             let mut measured = vec![];
-            let w = longest(lens.iter().map(|&n| "a".repeat(n)), [100, 300], 16, |s| { measured.push(s.len()); s.len() as i32 * 8 });
+            let w = longest(lens.iter().map(|&n| "a".repeat(n)), [100, 300], Some(16), |s| { measured.push(s.len()); s.len() as i32 * 8 });
             (w, measured)
         };
         assert_eq!(run(&[]), (100, vec![]));
         assert_eq!(run(&[3, 6]), (100, vec![]), "too short to be wider than the least width");
         assert_eq!(run(&[20, 10, 30, 12]), (240, vec![20, 30]));
         assert_eq!(run(&[90, 100]), (300, vec![90]), "at the most width there is nothing left to find");
+    }
+
+    #[test]
+    fn explicit_fit_finds_a_wide_name_after_the_automatic_sample() {
+        unsafe {
+            InitCommonControlsEx(&INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_LISTVIEW_CLASSES });
+            let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_POPUP | LVS_REPORT | LVS_OWNERDATA,
+                0, 0, sc(1600), sc(250), ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null());
+            assert!(!list.is_null());
+            let mut rows = vec![crate::row("notes.txt".into(), None); 2000];
+            rows.push(crate::row(format!("Worldwide-{}-Quarterly-Reconciliation.xlsx", "MILESTONE-".repeat(19)), None));
+            let prev = ST.with_borrow_mut(|st| std::mem::replace(&mut st.rows, rows));
+            let wide = name_to_fit(list, sc(1600));
+            let capped = name_to_fit(list, sc(720));
+            ST.with_borrow_mut(|st| st.rows = prev);
+            DestroyWindow(list);
+            assert!(wide > sc(720), "wide Name should fit the late row, got {wide}px");
+            assert_eq!(capped, sc(720));
+        }
     }
 
     #[test]
