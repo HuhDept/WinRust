@@ -3,6 +3,11 @@
 use super::*;
 use super::HOT;
 use super::layout::*;
+#[path = "nav_pair.rs"]
+mod nav_pair;
+pub(super) use nav_pair::{nav_pair, nav_pair_hit, vertical_slots};
+#[cfg(test)]
+pub(super) use nav_pair::{nav_pair_hit_with, nav_pair_with, pair_rects};
 
 pub(super) unsafe fn system_click(hwnd: HWND, key: i32, left: bool, mid: bool) {
     click(key, left, mid);
@@ -165,29 +170,6 @@ pub(crate) fn preview_pos(
             (x, y)
         }
     }
-}
-
-/// Side-by-side `[Start, Search]` rectangles on a vertical secondary bar when packed into one row.
-pub(super) fn nav_pair_with(list: &[usize], slots: &[(i32, i32)], rects: Option<[RECT; 2]>) -> Option<([usize; 2], [RECT; 2])> {
-    if list.len() < 2 || slots.len() < 2 || slots[0] != slots[1] || list.get(2) == Some(&search::SEARCH_SLOT) { return None; }
-    if !matches!((list[0], list[1]), (0, search::SEARCH_SLOT) | (search::SEARCH_SLOT, 0)) { return None; }
-    Some(([list[0], list[1]], rects?))
-}
-
-pub(super) fn nav_pair(cr: RECT, list: &[usize], slots: &[(i32, i32)]) -> Option<([usize; 2], [RECT; 2])> {
-    let rects = slots.first().and_then(|&(y, bh)| crate::buttons::side_pair_rects(cr.right, y, bh));
-    nav_pair_with(list, slots, rects)
-}
-
-pub(super) fn nav_pair_hit_with(list: &[usize], slots: &[(i32, i32)], rects: Option<[RECT; 2]>, x: i32, y: i32) -> Option<i32> {
-    let (keys, rects) = nav_pair_with(list, slots, rects)?;
-    if y < slots[0].0 || y >= slots[0].0 + slots[0].1 { return None; }
-    Some(keys.into_iter().zip(rects).find_map(|(k, r)| (x >= r.left && x < r.right && y >= r.top && y < r.bottom).then_some(k as i32)).unwrap_or(NONE))
-}
-
-pub(super) fn nav_pair_hit(cr: RECT, list: &[usize], slots: &[(i32, i32)], x: i32, y: i32) -> Option<i32> {
-    let rects = slots.first().and_then(|&(sy, bh)| crate::buttons::side_pair_rects(cr.right, sy, bh));
-    nav_pair_hit_with(list, slots, rects, x, y)
 }
 
 /// Paints a Left/Right secondary bar: stacked buttons, tray chevron/icons, and 2-line (or 3-line with week) clock.

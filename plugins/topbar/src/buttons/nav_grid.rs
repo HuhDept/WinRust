@@ -269,7 +269,7 @@ impl VertNav {
     }
 }
 
-fn live_nav_px() -> i32 {
+pub(crate) fn live_nav_px() -> i32 {
     let nav_opt = opt(Opt::NavigationIconPx);
     if APP_ICON_SIZES.contains(&nav_opt) {
         sc(nav_opt as i32)
@@ -277,33 +277,6 @@ fn live_nav_px() -> i32 {
         let app = app_icon::logical(i18n::style::bar_size(), i18n::style::icon_size(), opt(Opt::AppIconPx));
         sc(app_icon::auto_navigation_px(app, i18n::style::icon_size()).max(21))
     }
-}
-
-/// Side-by-side rectangles for a 2-button navigation row (`[Start, Search]`) on a secondary vertical bar.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn pair_rects(
-    bar_w: i32, top: i32, bh: i32, pad: i32, nav_px: i32, min_h: i32,
-    compact_min_w: i32, auto_min_w: i32, auto_pad_w: i32, gap_x_wide: i32, gap_x_tight: i32, mode: SideNavMode,
-) -> Option<[RECT; 2]> {
-    let avail = bar_w - 2 * pad;
-    let (_, min_w, gap_x) = row_capacity(avail, nav_px, compact_min_w, auto_min_w, auto_pad_w, gap_x_wide, gap_x_tight, mode)?;
-    let max_w = (bh.max(min_w) * 5 / 4).max(min_w);
-    let cell_w = ((avail - gap_x) / 2).clamp(min_w, max_w);
-    let cell_h = bh.min((cell_w * 5 / 4).max(min_h));
-    let row_w = 2 * cell_w + gap_x;
-    let left = pad + (avail - row_w) / 2;
-    let y = top + (bh - cell_h) / 2;
-    Some([
-        RECT { left, top: y, right: left + cell_w, bottom: y + cell_h },
-        RECT { left: left + cell_w + gap_x, top: y, right: left + row_w, bottom: y + cell_h },
-    ])
-}
-
-pub(crate) fn side_pair_rects(bar_w: i32, top: i32, bh: i32) -> Option<[RECT; 2]> {
-    if winrust_common::style::caelestia() || bar_w <= 0 {
-        return None;
-    }
-    pair_rects(bar_w, top, bh, sc(GEAR_X.0), live_nav_px(), sc(16), sc(24), sc(34), sc(6), sc(4), sc(2), side_nav_mode())
 }
 
 #[cfg(test)]
@@ -464,16 +437,5 @@ mod tests {
         assert_eq!(r_nav.hit(219, (rs.top + rs.bottom) / 2, 220, 6, true), Some(0));
         assert_eq!(r_nav.hit(0, 0, 220, 6, true), Some(GEAR));
         assert!(rs.left > r_nav.rect_of(GEAR).unwrap().left);
-    }
-
-    #[test]
-    fn secondary_pair_packs_start_and_search_side_by_side_by_mode() {
-        let wide = pair_rects(220, 100, 40, 6, 21, 16, 24, 34, 6, 4, 2, SideNavMode::Auto).unwrap();
-        assert_eq!(wide[0].top, wide[1].top);
-        assert!(wide[0].left >= 6 && wide[0].right < wide[1].left && wide[1].right <= 214);
-        assert!(pair_rects(60, 100, 40, 6, 21, 16, 24, 34, 6, 4, 2, SideNavMode::Auto).is_none());
-        let compact = pair_rects(60, 100, 40, 6, 21, 16, 24, 34, 6, 4, 2, SideNavMode::Always).unwrap();
-        assert!(compact[0].left >= 6 && compact[0].right <= compact[1].left && compact[1].right <= 54);
-        assert!(pair_rects(220, 100, 40, 6, 21, 16, 24, 34, 6, 4, 2, SideNavMode::Off).is_none());
     }
 }

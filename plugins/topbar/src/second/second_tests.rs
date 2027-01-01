@@ -577,7 +577,7 @@ fn a_window_minimizes_into_the_bar_of_its_own_monitor() {
 #[test]
 fn vertical_secondary_nav_pair_packs_and_hit_tests_start_and_search() {
     let pair = |w: i32, y: i32, bh: i32| {
-        crate::buttons::pair_rects(w, y, bh, 6, 21, 16, 24, 34, 6, 4, 2, SideNavMode::Auto)
+        vertical::pair_rects(w, y, bh, 6, 21, 16, 24, 34, 6, 4, 2, SideNavMode::Auto)
     };
     let wide = pair(200, 6, 40);
     // Packed pair: Start and Search share slot (6, 40) when SideNavRows is Auto and bar is wide enough.

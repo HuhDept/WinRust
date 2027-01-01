@@ -46,9 +46,7 @@ pub(crate) use drag::{slot_key, compute_widths, glide_frame, slide_x, button_key
 #[cfg(test)]
 pub(crate) use drag::{move_item, drag_slot};
 pub(crate) use layout::{layout, layout_with_inset, client_layout, system_center, system_hit, hit};
-pub(crate) use nav_grid::{VertNav, side_pair_rects};
-#[cfg(test)]
-pub(crate) use nav_grid::pair_rects;
+pub(crate) use nav_grid::{VertNav, live_nav_px, row_capacity};
 #[cfg(test)]
 use build::note_seen;
 

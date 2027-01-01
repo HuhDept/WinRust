@@ -199,41 +199,7 @@ pub(super) unsafe fn slots_for(w: HWND, width: i32, list: &[usize], side: i32) -
         return Vec::new();
     }
     if edge_of(w).is_vert() {
-        let mut cr = RECT::default();
-        GetClientRect(w, &mut cr);
-        let d = [-6, 0, 8, -12][i18n::style::bar_size() as usize % 4];
-        let bar_w = if cr.right > 0 { cr.right } else { sc(fit::side_width(d, bar_side_titles(w))) };
-        let pair = list.len() >= 2 && list.get(2) != Some(&search::SEARCH_SLOT)
-            && matches!((list[0], list[1]), (0, search::SEARCH_SLOT) | (search::SEARCH_SLOT, 0))
-            && crate::buttons::side_pair_rects(bar_w, 0, sc(16)).is_some();
-        let rows = list.len() - usize::from(pair);
-        let gap = bar_gap();
-        let inset = sc(GEAR_X.0);
-        let mut out = if bar_side_titles(w) {
-            let room = (width - side - sc(8) - inset).max(1);
-            let n = rows as i32;
-            let bh = fit::side_cell(n, room, gap, icon_px(), icon_air(), sc(16));
-            let pair_h = if pair { crate::buttons::side_pair_rects(bar_w, 0, bh).map_or(bh, |r| (r[0].bottom - r[0].top).clamp(1, bh)) } else { bh };
-            let used = pair_h + (n - 1) * (bh + gap);
-            let top = if i18n::style::align_left() { inset } else { ((width - used) / 2).min(inset + room - used).max(inset) };
-            (0..n).map(|i| if i == 0 { (top, pair_h) } else { (top + pair_h + gap + (i - 1) * (bh + gap), bh) }).collect()
-        } else {
-            let mut v = fit::side_slots(width, rows, side, gap, icon_px(), icon_air(), sc(16), i18n::style::align_left());
-            if pair && let Some(&(y0, bh)) = v.first()
-                && let Some(pr) = crate::buttons::side_pair_rects(bar_w, 0, bh)
-            {
-                let pair_h = (pr[0].bottom - pr[0].top).max(1);
-                if pair_h < bh {
-                    let room = (width - side - sc(8) - inset).max(1);
-                    let used = pair_h + (rows as i32 - 1) * (bh + gap);
-                    let top = if i18n::style::align_left() { y0 } else { ((width - used) / 2).min(inset + room - used).max(inset) };
-                    v = (0..rows as i32).map(|i| if i == 0 { (top, pair_h) } else { (top + pair_h + gap + (i - 1) * (bh + gap), bh) }).collect();
-                }
-            }
-            v
-        };
-        if pair && let Some(&first) = out.first() { out.insert(0, first); }
-        return out;
+        return vertical::vertical_slots(w, width, list, side);
     }
     if !crate::bar_labels() || (!crate::uncombine() && !crate::win7()) {
         // Match the primary bar's icon-only buttons, with room measured on this monitor.

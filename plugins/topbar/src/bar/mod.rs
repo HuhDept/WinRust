@@ -3,6 +3,7 @@
 pub(crate) mod state;
 pub(crate) mod click;
 pub(crate) mod proc;
+mod reload;
 pub(crate) mod timer;
 pub(crate) mod input;
 pub(crate) mod wheel;
