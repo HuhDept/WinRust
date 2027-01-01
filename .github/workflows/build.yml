@@ -34,8 +34,8 @@ jobs:
     strategy:
       fail-fast: false # an ARM64 failure must not cancel the x64 build, or the other way round
       matrix:
-        # Run ARM64 only on main pushes and manual runs to halve Windows runner usage on PRs.
-        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"name":"build","os":"windows-latest","artifact":"WinRust"}]' || '[{"name":"build","os":"windows-latest","artifact":"WinRust"},{"name":"build-arm64","os":"windows-11-arm","artifact":"WinRust-arm64"}]') }}
+        # Manual builds and pull requests need only x64; main pushes also build ARM64.
+        include: ${{ fromJSON((github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') && '[{"name":"build","os":"windows-latest","artifact":"WinRust"}]' || '[{"name":"build","os":"windows-latest","artifact":"WinRust"},{"name":"build-arm64","os":"windows-11-arm","artifact":"WinRust-arm64"}]') }}
     runs-on: ${{ matrix.os }}
     env:
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
@@ -70,21 +70,35 @@ jobs:
       - name: Check ADR-0001 file length
         run: python -X utf8 scripts/check-adr-lines.py ${{ github.event_name == 'pull_request' && '--base HEAD^1' || '--warn-only' }}
       - name: Build all (plugins, payload, installer)
+        if: github.event_name != 'workflow_dispatch'
         env:
           WINRUST_DEV_BUILD: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'HuhDept/WinRust') && '1' || '0' }}
           WINRUST_DEV_SHA: ${{ github.sha }}
           WINRUST_DEV_RUN_ID: ${{ github.run_id }}
           WINRUST_DEV_RUN_NUMBER: ${{ github.run_number }}
         run: powershell -ExecutionPolicy Bypass -File scripts\build-all.ps1
+      - name: Check rust-settings
+        if: github.event_name == 'workflow_dispatch'
+        run: powershell -ExecutionPolicy Bypass -File scripts\check.ps1 -p rust-settings
+      - name: Build rust-settings
+        if: github.event_name == 'workflow_dispatch'
+        run: cargo build --release --locked -p rust-settings
       - name: Test localized WinTools shortcuts
+        if: github.event_name != 'workflow_dispatch'
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test-wintools-links.ps1
       - name: Clippy and tests
+        if: github.event_name != 'workflow_dispatch'
         run: powershell -ExecutionPolicy Bypass -File scripts\check.ps1
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'push'
         with:
           name: ${{ matrix.artifact }}
           path: target/release/plugin-launcher.exe
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: rust-settings-${{ matrix.artifact }}
+          path: target/release/rust-settings.exe
 
   publish-dev:
     name: publish-dev

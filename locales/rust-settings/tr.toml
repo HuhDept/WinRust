@@ -290,6 +290,8 @@
 "rust_settings.display_system" = "Ekran ve sistem"
 "rust_settings.system_controls" = "Sistem denetimleri"
 "rust_settings.network_devices" = "Ağ ve aygıtlar"
+"rust_settings.auto_connect" = "Otomatik bağlan"
+"rust_settings.could_not_change_auto_connect" = "Otomatik bağlantı değiştirilemedi: {}"
 "rust_settings.recommended" = " (önerilen)"
 "rust_settings.not_connected_3" = "Bağlı değil"
 "rust_settings.no_adapter" = "bağdaştırıcı yok"

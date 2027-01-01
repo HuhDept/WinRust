@@ -248,7 +248,7 @@ fn only_the_back_button_goes_back() {
 fn a_started_connection_is_cleared_only_when_its_network_and_profile_are_connected() {
     let net = |ssid: &str, connected: bool, profile: Option<&str>| wifi::Net {
         ssid: ssid.into(), raw: ssid.as_bytes().to_vec(), quality: 50, connected,
-        profile: profile.map(Into::into), sec: None, eap: None, iface: unsafe { std::mem::zeroed() },
+        profile: profile.map(Into::into), profile_iface: profile.map(|_| unsafe { std::mem::zeroed() }), auto_connect: profile.map(|_| true), sec: None, eap: None, iface: unsafe { std::mem::zeroed() },
     };
     let connecting = ("Home".to_string(), "Home".to_string(), true);
     assert!(!connecting_finished(None, &[net("Home", true, Some("Home"))]));

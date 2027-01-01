@@ -290,6 +290,8 @@
 "rust_settings.display_system" = "Tela e sistema"
 "rust_settings.system_controls" = "Controles do sistema"
 "rust_settings.network_devices" = "Rede e dispositivos"
+"rust_settings.auto_connect" = "Conectar automaticamente"
+"rust_settings.could_not_change_auto_connect" = "Não foi possível alterar a conexão automática: {}"
 "rust_settings.recommended" = " (recomendada)"
 "rust_settings.not_connected_3" = "Não conectado"
 "rust_settings.no_adapter" = "sem adaptador"
