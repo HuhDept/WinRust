@@ -4,6 +4,7 @@ use super::*;
 use std::{fs, path::PathBuf, sync::Mutex, time::Instant};
 
 pub(super) const PANEL_W: i32 = 224;
+pub(super) const PANEL_MIN_H: i32 = 246; // keeps photos_rect (178..222) inside panel_rect (12..h-12) on ultra-short screens
 const PHONE_TTL_MS: u64 = 5_000;
 static STATUS: Mutex<String> = Mutex::new(String::new());
 static PHONE_CACHE: Mutex<Option<(Option<Phone>, Instant)>> = Mutex::new(None);

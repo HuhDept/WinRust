@@ -140,6 +140,9 @@ pub(super) unsafe fn draw_drag_ghost(dc: HDC, d: PinDrag, pin_items: &[crate::st
     draw_pin_tile(dc, ghost, &item, apps, card, f_small, f_txt, px);
 }
 
+fn start_footer_label_rect(w: i32, h: i32, room: i32) -> RECT { r(24, h - 52, w - room, h - 12) }
+fn start_footer_scenery_y(h: i32) -> (i32, i32) { (sc(h - 49), sc(33)) }
+
 pub(super) unsafe fn draw_start_footer(dc: HDC, w: i32, h: i32, f_glyph: HFONT, f_small: HFONT, over: Option<Act>) {
     let n = power_order().len() as i32;
     for (rc, a) in power_rects(w, h) {
@@ -172,7 +175,7 @@ pub(super) unsafe fn draw_start_footer(dc: HDC, w: i32, h: i32, f_glyph: HFONT, 
     let note = NOTE.with_borrow(|n| n.clone());
     let hint = power_hint(over, CONFIRM.get(), &note, || i18n::account::display_name().to_string());
     let (room, ink) = if asks_power() { (274, pal().text) } else { (16 + 44 * n + 8, pal().dim) }; // what the buttons take
-    let mut label = r(24, h - 52, w - room, h - 12);
+    let mut label = start_footer_label_rect(w, h, room);
     if !asks_power() && i18n::style::atmos::current().is_some() && i18n::style::atmos::config().scenery {
         // The illustration uses only spare room in the footer. A long user
         // name, power hint or translated message has priority over the art.
@@ -181,7 +184,8 @@ pub(super) unsafe fn draw_start_footer(dc: HDC, w: i32, h: i32, f_glyph: HFONT, 
         let x = label.right - sc(90);
         if GetTextExtentPoint32W(dc, name.as_ptr(), name.len() as i32 - 1, &mut size) != 0
             && label.left + size.cx + sc(18) <= x {
-            i18n::style::atmos::scene(dc, x, sc(h - 49), sc(90), sc(33));
+            let (sy, sh) = start_footer_scenery_y(h);
+            i18n::style::atmos::scene(dc, x, sy, sc(90), sh);
             label.right = x - sc(8);
         }
     }
@@ -215,5 +219,24 @@ mod tests {
         }
         assert_eq!(power_hint(None, -1, "note", || panic!("user lookup")), "note");
         assert_eq!(power_hint(None, -1, "", || "u".into()), "u");
+    }
+
+    #[test]
+    fn start_footer_label_and_scenery_clear_viewport_gap_across_scales() {
+        struct ScaleGuard(f32);
+        impl Drop for ScaleGuard {
+            fn drop(&mut self) { SCALE.set(self.0); }
+        }
+        let _guard = ScaleGuard(SCALE.get());
+        for scale in [1.0, 1.25, 1.5, 2.0, 2.75] {
+            SCALE.set(scale);
+            for h in [246, 461, 480, 640] {
+                let gutter_end = sc(h - START_FOOT + 12);
+                let label = start_footer_label_rect(560, h, 24);
+                assert!(label.top >= gutter_end && label.bottom <= sc(h - 12), "label overlap at scale {scale} h {h}");
+                let (sy, sh) = start_footer_scenery_y(h);
+                assert!(sy >= gutter_end && sy + sh <= sc(h - 12), "scenery overlap at scale {scale} h {h}");
+            }
+        }
     }
 }

@@ -192,8 +192,8 @@ const ICON_TIMER: usize = 7; // icons that finished loading are shown together, 
 const RECLAIM_TIMER: usize = 8; // reclaims focus from stock Start when it briefly steals activation
 const WIFI_RESIZE_TIMER: usize = 10; // applies a Wi-Fi panel resize deferred after a switch press (#4473)
 const WM_APP_APPS: u32 = WM_APP + 21;
-/// Start's height below its app list: the gap and the power buttons.
-const START_FOOT: i32 = 112;
+/// Start's height below its app list: 12 px gap + 40 px footer strip (h - 52..h - 12) + 12 px bottom margin.
+const START_FOOT: i32 = 64;
 const GRID_COLS: usize = 6;
 const GRID_H: i32 = 82;
 

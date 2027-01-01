@@ -157,10 +157,10 @@ mod fly_tests {
             assert_eq!(rows_in(66 + 8 * 36 + 26 + 72, 66), 8, "a search: the rows the caption's room does not make nine");
             return;
         }
-        assert_eq!(rows_in(640, 128), ROWS); // the usual panel: ten rows under the store banner
+        assert_eq!(rows_in(640, 128), ROWS); // capped at ROWS (640 - 128 - 64 fits 11 rows)
         assert_eq!(rows_in(640, 66), ROWS, "no banner: still ten, the panel keeps its size");
-        assert_eq!(rows_in(480, 128), 6); // 1600x1200 at 200 %: a shorter panel, the search field stays on screen
-        assert_eq!(rows_in(128 + 112 + 3 * 40, 128), 3);
+        assert_eq!(rows_in(480, 128), 7); // 1600x1200 at 200 %: a shorter panel, the search field stays on screen
+        assert_eq!(rows_in(128 + super::START_FOOT + 3 * 40, 128), 3);
         assert_eq!(rows_in(100, 128), 0, "nonsense in, nothing out");
     }
 
@@ -752,6 +752,69 @@ mod tile_tests {
 
         POWER_MENU.set(prev_menu);
         CONFIRM.set(prev_confirm);
+    }
+
+    #[test]
+    fn start_viewport_reaches_footer_gutter_without_overlap() {
+        if crate::mac() || crate::start_win7() {
+            return;
+        }
+        struct Restore {
+            scale: f32,
+            room: i32,
+            confirm: i32,
+            query: String,
+            open_group: Option<OpenPinGroup>,
+        }
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                SCALE.set(self.scale);
+                BAR_ROOM.set(self.room);
+                CONFIRM.set(self.confirm);
+                QUERY.set(std::mem::take(&mut self.query));
+                OPEN_PIN_GROUP.set(self.open_group);
+            }
+        }
+        let _lock = POWER_OPT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _power = HideStartPowerGuard::set(0);
+        let _restore = Restore {
+            scale: SCALE.get(),
+            room: BAR_ROOM.get(),
+            confirm: CONFIRM.get(),
+            query: QUERY.with_borrow(Clone::clone),
+            open_group: OPEN_PIN_GROUP.get(),
+        };
+        QUERY.set(String::new());
+        OPEN_PIN_GROUP.set(None);
+        let power_slot = &crate::opt_vals()[crate::Opt::HideStartPower as usize];
+
+        for scale in [1.0, 1.25, 1.5, 2.0, 2.75] {
+            SCALE.set(scale);
+            for room_logical in [200, 461, 480, 640] {
+                BAR_ROOM.set((room_logical as f32 * scale).round() as i32);
+                let (w, h) = size(Kind::Start);
+                let vp_bot = start_vp_bottom();
+                assert_eq!(vp_bot, h - START_FOOT);
+                let vp_bot_px = sc(vp_bot);
+                let gutter_end_px = sc(vp_bot + 12);
+                let clipped = clip_to_vp(r(12, 0, w - 12, h)).expect("viewport is non-empty");
+                assert_eq!((clipped.top, clipped.bottom), (sc(list_y()), vp_bot_px));
+                let strip = start_bar::strip(Some(2000)).expect("scrollbar present for overflowing list");
+                assert!(strip.top >= sc(list_y()) && strip.bottom <= vp_bot_px);
+
+                for mask in [0u32, 3, u32::MAX] {
+                    power_slot.store(mask, Relaxed);
+                    for confirm in [-1, 2] {
+                        CONFIRM.set(confirm);
+                        for (rc, _) in power_rects(w, h) {
+                            assert!(rc.top >= gutter_end_px, "footer control overlapped gap at scale {scale} room {room_logical}");
+                            assert!(rc.bottom <= sc(h - 12));
+                        }
+                    }
+                }
+            }
+            assert!(phone::photos_rect(560 + phone::PANEL_W, phone::PANEL_MIN_H).bottom <= phone::panel_rect(560 + phone::PANEL_W, phone::PANEL_MIN_H).bottom);
+        }
     }
 
     #[test]
