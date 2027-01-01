@@ -1,7 +1,8 @@
 //! Pin tile drag tracking, live reorder animation, and tile glide interpolation.
 
 use super::*;
-use super::group::{pt_in_rect};
+use super::group::pt_in_rect;
+use super::layout::pin_slot_rect;
 
 pub(in crate::fly) fn drag_crossed(down: (i32, i32), cur: (i32, i32)) -> bool {
     let (dx, dy) = (cur.0 - down.0, cur.1 - down.1);
@@ -15,11 +16,8 @@ pub(super) fn top_drop_hit(pin_layout: &crate::start_pins::PinLayout, w: i32, fr
     }
     let dragged_is_group = matches!(pin_layout.items.get(from), Some(crate::start_pins::StartItem::Group { .. }));
     let sy = SCROLL_Y.get();
-    let cw = (w - 24) / GRID_COLS as i32;
-    let pin_top = START_HEADER_H;
     for idx in 0..pin_layout.items.len() {
-        let (c, row) = ((idx % GRID_COLS) as i32, (idx / GRID_COLS) as i32);
-        let rc = start_node_rect(12 + c * cw, pin_top + row * PIN_H, 12 + (c + 1) * cw, pin_top + (row + 1) * PIN_H, sy);
+        let rc = pin_slot_rect(w, idx, sy);
         if pt_in_rect(rc, pt.0, pt.1) {
             let action = crate::start_pins::classify_drop(dragged_is_group, from, idx, pt.0 - rc.left, rc.right - rc.left);
             return Some((idx, action, rc));
@@ -134,10 +132,8 @@ pub(in crate::fly) unsafe fn live_pin_drag(d: &mut PinDrag) {
             }
             let now = std::time::Instant::now();
             let sy = SCROLL_Y.get();
-            let cw = (w - 24) / GRID_COLS as i32;
             let slot_xy = |idx: usize| -> (i32, i32) {
-                let (c, row) = ((idx % GRID_COLS) as i32, (idx / GRID_COLS) as i32);
-                let rc = start_node_rect(12 + c * cw, START_HEADER_H + row * PIN_H, 12 + (c + 1) * cw, START_HEADER_H + (row + 1) * PIN_H, sy);
+                let rc = pin_slot_rect(w, idx, sy);
                 (rc.left, rc.top)
             };
             let old_pos: Vec<(String, f32, f32)> = layout.items.iter().enumerate().map(|(i, item)| {

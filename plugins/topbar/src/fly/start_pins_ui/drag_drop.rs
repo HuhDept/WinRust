@@ -4,6 +4,7 @@ use super::*;
 use super::nav::{activate_pin_item};
 use super::group::{pt_in_rect};
 use super::drag::{seed_tile_glide, tile_glide_current, top_drop_hit};
+use super::layout::pin_slot_rect;
 
 pub(in crate::fly) unsafe fn finish_pin_drag(hw: HWND, d: PinDrag, x: i32, y: i32) {
     if d.active {
@@ -40,11 +41,7 @@ pub(in crate::fly) unsafe fn finish_pin_drag(hw: HWND, d: PinDrag, x: i32, y: i3
         PinDragSrc::Top(from) => {
             let mut layout = lock_pins();
             let sy = SCROLL_Y.get();
-            let cw = (w - 24) / GRID_COLS as i32;
-            let slot_rect = |idx: usize| -> RECT {
-                let (c, row) = ((idx % GRID_COLS) as i32, (idx / GRID_COLS) as i32);
-                start_node_rect(12 + c * cw, START_HEADER_H + row * PIN_H, 12 + (c + 1) * cw, START_HEADER_H + (row + 1) * PIN_H, sy)
-            };
+            let slot_rect = |idx: usize| -> RECT { pin_slot_rect(w, idx, sy) };
             let old_pos: Vec<(String, f32, f32)> = layout.items.iter().enumerate().map(|(i, item)| {
                 let key = pin_item_glide_key(item);
                 let rc = slot_rect(i);
