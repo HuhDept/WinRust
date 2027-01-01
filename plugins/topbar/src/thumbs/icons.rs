@@ -128,8 +128,8 @@ pub(super) fn resolve_icon(c: &CardIcon) -> HICON {
 }
 
 pub(crate) struct Thumbnail {
-    pub(super) id: isize,
-    pub(super) destination: RECT,
+    pub(crate) id: isize,
+    pub(crate) destination: RECT,
 }
 
 pub(super) fn fit_thumbnail(area: RECT, src: SIZE) -> Option<RECT> {
@@ -178,6 +178,19 @@ pub(crate) unsafe fn next_card(host: HWND, w: HWND, r: &RECT, current: impl Fn()
     }
     CARD_ICONS.with_borrow_mut(|all| all.entry(host as usize).or_default().push(icon));
     Some(register_card(host, w, r))
+}
+
+/// Puts the live preview of one card where its card is drawn now (the ghost of a drag, or a card landing on a
+/// desktop tile). `dest` is in the host window's client coordinates, as `Thumbnail::destination` always is.
+pub(crate) unsafe fn place_thumb(thumb: &mut Option<Thumbnail>, dest: Option<RECT>) {
+    let (Some(t), Some(d)) = (thumb.as_mut(), dest) else { return };
+    if (t.destination.left, t.destination.top, t.destination.right, t.destination.bottom) == (d.left, d.top, d.right, d.bottom) {
+        return;
+    }
+    let p = DWM_THUMBNAIL_PROPERTIES { dwFlags: DWM_TNP_RECTDESTINATION, rcDestination: d, ..zeroed() };
+    if DwmUpdateThumbnailProperties(t.id, &p) >= 0 {
+        t.destination = d;
+    }
 }
 
 pub(crate) unsafe fn unregister(host: HWND, ids: &mut Vec<Option<Thumbnail>>) {

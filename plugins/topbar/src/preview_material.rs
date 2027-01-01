@@ -77,7 +77,16 @@ pub(super) struct Frame {
 
 impl Frame {
     pub(super) unsafe fn new(host: HWND, dc: HDC, bounds: RECT, rc_paint: RECT, glass: bool) -> Option<Self> {
-        let glass = glass || crate::paint::atmosphere::fade(1.0) < 255;
+        Self::build(host, dc, bounds, rc_paint, glass, None)
+    }
+
+    /// Translucent surface: the area outside opaque shapes has `base_alpha` (0..=255) instead of the preview rim.
+    pub(super) unsafe fn translucent(host: HWND, dc: HDC, bounds: RECT, rc_paint: RECT, base_alpha: u8) -> Option<Self> {
+        Self::build(host, dc, bounds, rc_paint, true, Some(base_alpha))
+    }
+
+    unsafe fn build(host: HWND, dc: HDC, bounds: RECT, rc_paint: RECT, glass: bool, base_alpha: Option<u8>) -> Option<Self> {
+        let glass = glass || base_alpha.is_some() || crate::paint::atmosphere::fade(1.0) < 255;
         let (w, h) = (bounds.right - bounds.left, bounds.bottom - bounds.top);
         if w <= 0 || h <= 0 { return None; }
         let old = !host.is_null() && GetWindowLongPtrW(host, GWLP_USERDATA) != 0;
@@ -116,14 +125,18 @@ impl Frame {
         if let Some(mask) = &coverage {
             SelectClipRgn(mask.dc, null_mut());
             IntersectClipRect(mask.dc, paint.left, paint.top, paint.right, paint.bottom);
-            let a = crate::paint::atmosphere::fade(1.0);
-            let edge = a.min(224);
-            fill(mask.dc, full, rgb(edge, edge, edge), 0);
-            let rim = sc(7);
-            let interior = RECT { left: rim, top: rim, right: w - rim, bottom: h - rim };
-            // Keep the interior quiet, even when the window behind the preview is full of text.
-            let inside = a.min(251);
-            fill(mask.dc, interior, rgb(inside, inside, inside), sc(6));
+            if let Some(a) = base_alpha {
+                fill(mask.dc, full, rgb(a, a, a), 0);
+            } else {
+                let a = crate::paint::atmosphere::fade(1.0);
+                let edge = a.min(224);
+                fill(mask.dc, full, rgb(edge, edge, edge), 0);
+                let rim = sc(7);
+                let interior = RECT { left: rim, top: rim, right: w - rim, bottom: h - rim };
+                // Keep the interior quiet, even when the window behind the preview is full of text.
+                let inside = a.min(251);
+                fill(mask.dc, interior, rgb(inside, inside, inside), sc(6));
+            }
         }
         Some(Self {
             host: host as usize,
@@ -139,8 +152,13 @@ impl Frame {
     pub(super) fn paint(&self) -> RECT { self.paint }
 
     pub(super) unsafe fn opaque(&self, r: RECT, radius: i32) {
+        self.set_alpha(r, radius, 255);
+    }
+
+    /// Sets the coverage alpha of a rounded rectangle in the per-pixel mask.
+    pub(super) unsafe fn set_alpha(&self, r: RECT, radius: i32, a: u8) {
         if let Some(mask) = &self.buffers.as_ref().unwrap().coverage {
-            fill(mask.dc, r, rgb(255, 255, 255), radius);
+            fill(mask.dc, r, rgb(a, a, a), radius);
         }
     }
 

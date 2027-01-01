@@ -6,6 +6,7 @@ use super::*;
 mod navigation;
 pub(super) mod recent;
 mod load; // the cards' icons and previews, one at a time
+pub(crate) mod deskview; // Task View: all virtual desktops with drag between them
 thread_local! {
     pub(super) static SWWND: Cell<HWND> = const { Cell::new(null_mut()) }; // the Alt+Tab switcher
     pub(super) static SW: RefCell<(Vec<HWND>, usize)> = const { RefCell::new((Vec::new(), 0)) }; // its windows (z-order) and selection
@@ -143,6 +144,10 @@ pub(super) unsafe fn alt_close(index: usize) {
 }
 
 pub(super) unsafe fn sw_remove_window(w: HWND) {
+    if deskview::active() {
+        deskview::refresh(SWWND.get());
+        return;
+    }
     let empty = SW.with_borrow_mut(|(v, i)| {
         let index = v.iter().position(|&candidate| candidate == w)?;
         v.remove(index);
@@ -197,18 +202,22 @@ fn handoff<T>(target: Option<T>, activate: impl FnOnce(T), hide: impl FnOnce()) 
     hide();
 }
 
-/// Task View without Explorer: the Alt+Tab grid, opened or closed by the bar's button and by Win+Tab.
+/// Task View: all virtual desktops in one grid (the Alt+Tab grid when there are no desktops to read),
+/// opened or closed by the bar's button and by Win+Tab / the three-finger swipe up.
 pub(super) unsafe fn toggle_task_grid() {
     if IsWindowVisible(SWWND.get()) != 0 {
         SWITCHING.store(false, Relaxed);
         alt_done(true);
     } else {
         SWITCHING.store(true, Relaxed);
-        alt_tab(false, false);
+        if !deskview::open(SWWND.get()) {
+            alt_tab(false, false);
+        }
     }
 }
 
 pub(super) unsafe fn alt_done(cancel: bool) {
+    deskview::finish();
     let sw = SWWND.get();
     KillTimer(sw, SW_CLIP_TIMER);
     switcher_hover::reset(sw, None);
@@ -225,6 +234,7 @@ pub(super) unsafe fn alt_done(cancel: bool) {
         switch_to_card(w);
     }, || { ShowWindow(sw, SW_HIDE); });
     preview_material::release(sw);
+    KillTimer(sw, deskview::ANIM_TIMER);
     SW_HOVER.set(None);
     SW_ON_X.set(false);
     SW_CLOSE_PRESS.set(None);
@@ -248,7 +258,13 @@ pub(super) unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
     });
     let close_shown = |k| SW_HOVER.get() == Some(k) || SW.with_borrow(|(_, i)| *i == k);
     match msg {
-        WM_PAINT => SW.with_borrow(|(v, sel)| SW_CARDS.with_borrow(|(r, ids)| thumbs::paint(hwnd, v, r, ids, Some(*sel), SW_HOVER.get()))),
+        WM_PAINT => SW.with_borrow(|(v, sel)| SW_CARDS.with_borrow(|(r, ids)| {
+            if deskview::active() {
+                deskview::paint(hwnd, v, r, ids, Some(*sel), SW_HOVER.get());
+            } else {
+                thumbs::paint(hwnd, v, r, ids, Some(*sel), SW_HOVER.get());
+            }
+        })),
         WM_ERASEBKGND => return 1,
         thumbs::CARD_ICON_READY => thumbs::take_exe_icons(),
         load::SW_LOAD => load::card(hwnd, wp, lp),
@@ -264,6 +280,10 @@ pub(super) unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
             }
         }
         WM_MOUSEMOVE => {
+            if deskview::active() && deskview::dragging() {
+                deskview::on_mouse_move(hwnd, x, y);
+                return 0;
+            }
             if SW_PT.get().is_some_and(|p| nudged(p, cursor(), sc(10))) {
                 return 0;
             }
@@ -272,8 +292,12 @@ pub(super) unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
             TrackMouseEvent(&mut tme);
             let hit = at();
             let old_hover = SW_HOVER.replace(hit);
-            // Hover picking only arms a card here: the selection changes after its dwell (switcher_hover.rs).
-            switcher_hover::moved(hwnd, hit, opt(Opt::NoAltHover) == 0);
+            if deskview::active() {
+                deskview::on_mouse_move(hwnd, x, y);
+            } else {
+                // Hover picking only arms a card here: the selection changes after its dwell (switcher_hover.rs).
+                switcher_hover::moved(hwnd, hit, opt(Opt::NoAltHover) == 0);
+            }
             // the close box turns red under the pointer: repaint when it enters or leaves it, not only on a new card (#862)
             let on_x = hit.is_some_and(close_at);
             if old_hover != hit {
@@ -289,11 +313,45 @@ pub(super) unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
             if let Some(old) = SW_HOVER.take() { invalidate_sw_cards(hwnd, &[Some(old)]); }
         }
         WM_LBUTTONDOWN => {
-            let hit = at().filter(|&k| close_at(k) && close_shown(k));
-            SW_CLOSE_PRESS.set(hit.and_then(|k| SW.with_borrow(|(v, _)| v.get(k).copied())));
+            if deskview::active() {
+                if deskview::gliding() {
+                    return 0;
+                }
+                let hit = at().filter(|&k| close_at(k) && close_shown(k));
+                if let Some(k) = hit {
+                    deskview::on_lbutton_down(hwnd, None, None, x, y);
+                    SW_CLOSE_PRESS.set(SW.with_borrow(|(v, _)| v.get(k).copied()));
+                    invalidate_sw_cards(hwnd, &[Some(k)]); // the pressed shade follows at once
+                } else {
+                    let card = at();
+                    let panel = if card.is_none() { deskview::panel_at(x, y) } else { None };
+                    deskview::on_lbutton_down(hwnd, card, panel, x, y);
+                }
+            } else {
+                let hit = at().filter(|&k| close_at(k) && close_shown(k));
+                SW_CLOSE_PRESS.set(hit.and_then(|k| SW.with_borrow(|(v, _)| v.get(k).copied())));
+                if let Some(k) = hit {
+                    invalidate_sw_cards(hwnd, &[Some(k)]);
+                }
+            }
         }
         WM_LBUTTONUP => {
+            if deskview::active() {
+                let pressed = SW_CLOSE_PRESS.take();
+                if let Some(w) = pressed {
+                    if let Some(k) = at().filter(|&k| close_at(k) && SW.with_borrow(|(v, _)| v.get(k) == Some(&w))) {
+                        alt_close(k);
+                    }
+                    InvalidateRect(hwnd, null(), 0);
+                } else {
+                    deskview::on_lbutton_up(hwnd, x, y);
+                }
+                return 0;
+            }
             let pressed = SW_CLOSE_PRESS.take();
+            if pressed.is_some() {
+                InvalidateRect(hwnd, null(), 0);
+            }
             let Some(k) = at() else { return 0 };
             if let Some(w) = pressed {
                 if close_at(k) && SW.with_borrow(|(v, _)| v.get(k) == Some(&w)) {
@@ -309,9 +367,11 @@ pub(super) unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
             }
         }
         WM_MBUTTONUP => { if let Some(k) = at() { alt_close(k); } }
-        WM_MOUSEWHEEL => navigation::step(hwnd, (wp >> 16) as i16 > 0, true),
+        WM_MOUSEWHEEL => if deskview::active() { deskview::step(hwnd, (wp >> 16) as i16 > 0); } else { navigation::step(hwnd, (wp >> 16) as i16 > 0, true) },
+        WM_CAPTURECHANGED if deskview::active() => deskview::on_capture_changed(hwnd),
         WM_TIMER if wp == SW_CLIP_TIMER => { ClipCursor(null()); }
         WM_TIMER if wp == switcher_hover::SW_HOVER_TIMER => switcher_hover::fired(hwnd),
+        WM_TIMER if wp == deskview::ANIM_TIMER => deskview::animate(hwnd),
         _ => return DefWindowProcW(hwnd, msg, wp, lp),
     }
     0

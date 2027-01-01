@@ -88,6 +88,11 @@ impl State {
     }
 }
 
+/// True when the point is outside the window rect; the right and bottom edges are outside.
+fn is_outside(p: (i32, i32), r: RECT) -> bool {
+    p.0 < r.left || p.0 >= r.right || p.1 < r.top || p.1 >= r.bottom
+}
+
 struct Worker { tid: u32, handle: Option<thread::JoinHandle<()>> }
 
 static WANTED: AtomicBool = AtomicBool::new(false);
@@ -138,7 +143,7 @@ unsafe extern "system" fn outside_hook(n: i32, w: WPARAM, l: LPARAM) -> LRESULT 
         let outside_ok = if down && bit != 0 && wanted && sw_visible {
             let (p, mut r) = ((*(l as *const MSLLHOOKSTRUCT)).pt, zeroed::<RECT>());
             GetWindowRect(sw, &mut r);
-            let outside = p.x < r.left || p.x >= r.right || p.y < r.top || p.y >= r.bottom;
+            let outside = is_outside((p.x, p.y), r);
             // the Task View button closes it itself: closing here too would let its release open the grid again
             outside && !HOT_TASKVIEW.load(Relaxed)
         } else { false };
@@ -259,6 +264,28 @@ mod tests {
     use super::*;
     use std::sync::{Arc, atomic::{AtomicIsize, AtomicUsize}};
     use std::time::{Duration, Instant};
+
+    mod is_outside {
+        use super::super::is_outside;
+        use windows_sys::Win32::Foundation::RECT;
+
+        #[test]
+        fn a_click_on_the_window_background_is_inside() {
+            let r = RECT { left: 58, top: 65, right: 1862, bottom: 1015 };
+            assert!(!is_outside((100, 950), r));
+            assert!(!is_outside((58, 65), r));
+            assert!(!is_outside((1861, 1014), r));
+        }
+
+        #[test]
+        fn a_click_beyond_the_window_edges_is_outside() {
+            let r = RECT { left: 58, top: 65, right: 1862, bottom: 1015 };
+            assert!(is_outside((57, 500), r));
+            assert!(is_outside((100, 64), r));
+            assert!(is_outside((1862, 500), r));
+            assert!(is_outside((100, 1015), r));
+        }
+    }
 
     #[test]
     fn normal_outside_click_defers_unwatch_until_button_up() {

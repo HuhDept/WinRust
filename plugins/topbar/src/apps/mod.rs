@@ -23,7 +23,7 @@ mod msix;
 mod msix_id;
 mod winfilter;
 
-pub(crate) use alt_tab::alt_tab_windows;
+pub(crate) use alt_tab::{all_desktop_windows, alt_tab_windows};
 pub(crate) use exe::{exe_of, exe_raw, owner_title, collect, hidden_window_of, app_has_tray_icon, expand_env, lnk_path, read_link, lnk_target};
 pub(crate) use winfilter::{hidden_pin_action, PinAction};
 use exe::resolve_cmd;

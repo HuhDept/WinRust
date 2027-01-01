@@ -126,6 +126,17 @@ fn tb_hit(r: &RECT, n: usize, x: i32, y: i32) -> Option<u8> {
 pub(crate) fn card_at(rects: &[RECT], x: i32, y: i32) -> Option<usize> {
     rects.iter().position(|r| x >= r.left && x < r.right && y >= r.top && y < r.bottom)
 }
+/// One desktop tile in the bottom strip of the virtual desktops view.
+pub(crate) struct PanelPaint<'a> {
+    pub(crate) rect: RECT,
+    pub(crate) preview: RECT,
+    pub(crate) label: RECT,
+    pub(crate) name: &'a str,
+    pub(crate) current: bool,
+    pub(crate) target: bool,
+    /// another desktop the dragged card may be dropped on
+    pub(crate) available: bool,
+}
 mod cards;
 mod dirty;
 mod icons;
@@ -136,11 +147,11 @@ mod preview_wnd;
 mod siblings;
 pub(crate) mod thumbbar;
 
-pub(crate) use cards::paint;
+pub(crate) use cards::{paint, paint_desktops, DragPaint};
 pub(crate) use dirty::{card_paint_pad, clamp_paint_rect, inflate_rect, invalidate_cards, rects_intersect};
 #[cfg(test)]
 pub(crate) use dirty::dirty_cards_rect;
-pub(crate) use icons::{Thumbnail, clear_exe_cards, next_card, take_exe_icons, unregister};
+pub(crate) use icons::{Thumbnail, clear_exe_cards, next_card, place_thumb, take_exe_icons, unregister};
 pub(crate) use preview_state::{PVWND, mouse_down};
 pub(crate) use preview_wnd::{hide_preview, preview_of, preview_open_on_bar, preview_open_on_primary, pv_hot_on, pv_proc, show_preview, show_preview_on, show_preview_pinned};
 

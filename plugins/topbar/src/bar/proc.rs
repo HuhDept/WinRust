@@ -117,11 +117,19 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             if wp == 1 || !start_program::open_chosen() { fly::toggle(fly::Kind::Start) }
             dim::wake(hwnd);
         }
-        ALT_TAB => { dim::wake(hwnd); alt_tab(wp == 1, lp == 1); }
+        ALT_TAB => {
+            dim::wake(hwnd);
+            if crate::switcher::deskview::active() {
+                crate::switcher::deskview::step(SWWND.get(), wp == 1);
+            } else {
+                alt_tab(wp == 1, lp == 1);
+            }
+        }
         WIN_TAB => {
             toggle_task_grid();
             dim::wake(hwnd);
         }
+        msg if msg == crate::switcher::deskview::REFRESH => crate::switcher::deskview::after_switch(SWWND.get()),
         BAR_TOGGLE => toggle_bar_reveal(hwnd),
         SHOW_DESKTOP_SHORTCUT => {
             fly::close_now();
@@ -153,7 +161,9 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         hist::READ => hist::read_done(),
         NEXT_LANG => next_lang(hwnd, wp == 1),
         TILE_WINDOWS => tile_windows(), TILER => tiler::command(wp), HDR_DONE => quick::hdr_notice(hwnd, wp), ALWAYS_ON_TOP => always_on_top::toggle_foreground(hwnd),
-        ALT_UP if wp == 2 => alt_close(SW.with_borrow(|(_, i)| *i)), ALT_UP => alt_done(wp == 1),
+        ALT_UP if wp == 2 => if crate::switcher::deskview::active() { crate::switcher::deskview::close_selected(); } else { alt_close(SW.with_borrow(|(_, i)| *i)); },
+        ALT_UP if crate::switcher::deskview::active() => crate::switcher::deskview::done(wp == 1),
+        ALT_UP => alt_done(wp == 1),
         VOLUME_READ => handle_volume_read(hwnd),
         BRIGHTNESS_READ => popups::brightness_osd_read(hwnd, wp, lp),
         DESKTOP_CHANGED => { fs_update(hwnd); popups::show_desktop_osd(hwnd); }
