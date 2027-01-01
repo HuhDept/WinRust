@@ -147,7 +147,7 @@ pub(super) fn extra_choices(id: u8) -> Option<(Vec<String>, Option<usize>)> {
             Some((labels, Some(bar_monitor_index(&stored, &display_devices()))))
         }
         36 => Some((["80%", "100%", "125%", "150%", "180%"].into_iter().map(Into::into).collect(), ISLAND_SIZE_VALS.iter().position(|&v| v == read_opt(ISLAND_SIZE_FILE)))),
-        38 => Some((vec![
+        39 => Some((vec![
             tr!("rust_settings.row_on_wide_bars").into(),
             tr!("rust_settings.always_in_rows").into(),
             tr!("rust_settings.one_per_row").into(),
@@ -169,7 +169,7 @@ pub(super) fn extra_choose(id: u8, i: usize) -> bool {
             reload_topbar(0);
         }
         36 => if let Some(&v) = ISLAND_SIZE_VALS.get(i) { write_opt(ISLAND_SIZE_FILE, v, 0); },
-        38 => write_opt(SIDE_NAV_ROWS_FILE, i.min(2) as u32, 0),
+        39 => write_opt(SIDE_NAV_ROWS_FILE, i.min(2) as u32, 0),
         _ => return false,
     }
     true

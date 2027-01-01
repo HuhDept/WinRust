@@ -284,3 +284,4 @@
 "common_lib.ctx_calc_size" = "Calcola dimensione cartella"
 "common_lib.ctx_checksum" = "Checksum SHA-256"
 "common_lib.ctx_properties" = "Proprietà"
+"common_lib.mod_store" = "Negozio di mod"

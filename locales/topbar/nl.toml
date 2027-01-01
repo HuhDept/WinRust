@@ -125,7 +125,7 @@
 "topbar.filter_keys" = "Filtertoetsen"
 "topbar.no_internet_connection_to_share_opening" = "Geen internetverbinding om te delen, Instellingen wordt geopend"
 "topbar.no_vpn_set_up_opening_settings" = "Geen VPN ingesteld, Instellingen wordt geopend"
-"topbar.the_mod_store_comes_with_rust_search_ins" = "De mod-store hoort bij rust-search: installeer dit vanuit WinRust"
+"topbar.the_mod_store_comes_with_rust_search_ins" = "WinRust Mod Store is niet ge?nstalleerd. Installeer het via de WinRust-installer."
 "topbar.disconnected" = "Niet verbonden"
 "topbar.could_not_open_the_login_page" = "Kan de aanmeldpagina niet openen"
 "topbar.run_as_different_user" = "Als andere gebruiker uitvoeren"

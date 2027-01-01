@@ -170,3 +170,6 @@
 "tables.screenshot_app" = "Capture d’écran"
 "tables.screenshot_standalone_desc" = "Outil autonome de capture et d’enregistrement d’écran sans topbar : raccourci « WinRust Screenshot » dans le menu Démarrer. La barre des tâches Windows reste intacte."
 "tables.screenshot_standalone_warn" = "Aucune modification du système : un fichier dans Program Files et un raccourci « WinRust Screenshot » dans le menu Démarrer."
+"tables.mod_store" = "Boutique de mods"
+"tables.mod_store_desc" = "A standalone app to browse, install and update WinRust mods. Mods are run by the File search component (rust-search)."
+"tables.mod_store_warn" = "Nothing in the system is changed: a file in Program Files and a 'WinRust Mod Store' Start menu shortcut. Mods live in the WinRust APPDATA mods folder."

@@ -357,3 +357,37 @@ fn wheel_window_row_offers_off_min_original_and_max_restore_min() {
     assert_eq!(values, &["Выкл.", "Свернуть / Вернуть", "Макс. / Обычн. / Мин."]);
     assert!(selected.is_some());
 }
+
+#[test]
+fn shot_auto_upload_row_sits_below_auto_copy_with_five_choices() {
+    assert_eq!(crate::OPTS[Opt::ShotAutoUpload as usize].1, "topbar-shot-autoupload.txt");
+    let page = unsafe { rows(6) };
+    let copy_idx = page.iter().position(|r| r.label == tr!("topbar.automatically_copy_screenshots")).expect("auto-copy toggle");
+    let upload_row = &page[copy_idx + 1];
+    assert_eq!(upload_row.label, tr!("topbar.automatically_upload_screenshots"));
+    let Kind::Choice(values, selected) = &upload_row.kind else { panic!("expected auto-upload choices") };
+    assert_eq!(values, &[
+        tr!("topbar.off_11"),
+        tr!("topbar.k_1_hour"),
+        tr!("topbar.k_12_hours"),
+        tr!("topbar.k_24_hours"),
+        tr!("topbar.k_72_hours"),
+    ]);
+    assert!(selected.is_some_and(|i| i < 5));
+}
+
+#[test]
+fn shot_auto_upload_round_trips_and_enforces_mutual_exclusion() {
+    for v in 0..=4u32 {
+        assert_eq!(shot_auto_upload_value(v), v);
+    }
+    assert_eq!(shot_auto_upload_value(5), 0);
+    assert_eq!(shot_auto_upload_value(u32::MAX), 0);
+    assert_eq!(apply_shot_auto_upload(true, 1), (false, 1));
+    assert_eq!(apply_shot_auto_upload(true, 4), (false, 4));
+    assert_eq!(apply_shot_auto_upload(true, 0), (true, 0));
+    assert_eq!(apply_shot_auto_upload(true, 99), (true, 0));
+    assert_eq!(apply_shot_auto_copy(false, 3), (true, 0));
+    assert_eq!(apply_shot_auto_copy(true, 0), (false, 0));
+    assert_eq!(apply_shot_auto_copy(true, 2), (false, 2));
+}

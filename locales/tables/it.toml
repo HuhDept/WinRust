@@ -164,3 +164,6 @@
 "tables.winrust_player" = "WinRust Lettore"
 "tables.winrust_registry_editor" = "WinRust Editor del Registro"
 "tables.yellow" = "Giallo"
+"tables.mod_store" = "Negozio di mod"
+"tables.mod_store_desc" = "Un'app separata per sfogliare, installare e aggiornare i mod di WinRust. I mod vengono eseguiti dal componente Ricerca file (rust-search)."
+"tables.mod_store_warn" = "Nothing in the system is changed: a file in Program Files and a 'WinRust Mod Store' Start menu shortcut. Mods live in the WinRust APPDATA mods folder."

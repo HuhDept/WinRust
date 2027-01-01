@@ -379,3 +379,5 @@
 "installer.demo_complete_nothing_changed_on_disk" = "Demo completata ({version}) — nulla è cambiato sul disco"
 "installer.update_complete" = "Aggiornamento completato"
 "installer.already_replaced_by_another_program_left" = "già sostituito da un altro programma, lasciato com'è"
+"installer.browse_install_and_update_winrust_mods" = "Sfoglia, installa e aggiorna i mod di WinRust da una finestra separata."
+"installer.only_a_program_files_binary_and_start_menu_shortcut" = "Solo un binario in Program Files e un collegamento 'WinRust Mod Store' nel menu Start."
