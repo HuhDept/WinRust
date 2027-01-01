@@ -12,13 +12,13 @@ fn transparency() -> u8 {
 }
 
 // The bar must keep receiving clicks even when its background is transparent.
+#[cfg(test)]
 fn alpha(opacity: u8, through: u8) -> u8 {
-    if through == 0 { return super::surface::bar_alpha_of(opacity); }
-    ((255 * u32::from(opacity.min(100)) * u32::from(100 - through.min(35)) / 10_000) as u8).max(1)
+    i18n::style::transparency::TransparencyCfg::default().effective_taskbar_alpha(opacity, through)
 }
 
 pub(super) fn bar_alpha() -> u8 {
-    alpha(i18n::style::bar_opacity(), transparency())
+    i18n::style::transparency::config().effective_taskbar_alpha(i18n::style::bar_opacity(), transparency())
 }
 
 fn effective_bar_alpha(base_alpha: u8, opaque_when_maximized: bool, has_maximized: bool) -> u8 {
@@ -137,7 +137,7 @@ pub(crate) unsafe fn sync_opaque_maximized(hwnd: HWND) {
 // Flyouts already fade the whole window. Keep the existing opening and closing
 // curve and cap only its endpoint, even with Windows animations off.
 pub(crate) fn fade(progress: f32) -> u8 {
-    (progress.clamp(0.0, 1.0) * f32::from(alpha(100, transparency()))) as u8
+    (progress.clamp(0.0, 1.0) * f32::from(i18n::style::transparency::config().effective_popups_alpha(transparency()))) as u8
 }
 
 pub(crate) unsafe fn refresh_popups() {
