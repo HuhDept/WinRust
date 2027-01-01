@@ -84,6 +84,8 @@ fn buttons_rows() -> Vec<Row> {
         sw_h::<67>(tr!("rust_settings.restart_and_shut_down_buttons"),
             tr!("rust_settings.show_power_buttons_on_the_taskbar_restar")),
         sw::<98>(tr!("rust_settings.hibernate_button_on_the_bar")),
+        sw_h::<125>(tr!("rust_settings.show_desktop_button"),
+            tr!("rust_settings.show_desktop_button_hint")),
         Row::PowerOrder,
         sw_h::<87>(tr!("rust_settings.confirm_power_actions"),
             tr!("rust_settings.ask_before_shut_down_restart_sleep_and_h")),

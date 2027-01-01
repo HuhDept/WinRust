@@ -18,6 +18,7 @@ const FOOT: i32 = 62; // the user's strip at the bottom
 /// Top and bottom of the search pill.
 pub(super) const SEARCH: (i32, i32) = (92, 122);
 pub(super) const NAV_SEARCH: i32 = 102;
+const EM_SETCUEBANNER: u32 = 0x1501;
 
 /// What the pointer is over in the sidebar.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -142,6 +143,8 @@ pub(super) unsafe fn focus_search(hwnd: HWND) {
             }
             SendMessageW(ed, WM_SETFONT, font as usize, 0);
             SendMessageW(ed, EM_LIMITTEXT, 100, 0);
+            let cue = wide(search_placeholder_for(lang!()));
+            SendMessageW(ed, EM_SETCUEBANNER, 1, cue.as_ptr() as LPARAM);
             EDIT_PROC.store(SetWindowLongPtrW(ed, GWLP_WNDPROC, edit_proc as *const () as isize), std::sync::atomic::Ordering::Relaxed);
         }
         SetFocus(ed);

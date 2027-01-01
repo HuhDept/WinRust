@@ -40,7 +40,7 @@ pub use radios::{refresh, take_radio_denied, wifi_radio, bluetooth, airplane, ha
 pub use rotation::{rotation_lock, rotation_supported, toggle_rotation_lock};
 pub use system::{energy_saver, set_energy_saver, sticky_keys, filter_keys, set_keys, running, accessibility_on, hotspot, set_hotspot};
 pub use night_light::toggle_night_light;
-pub use media::{Media, wall_ms, MEDIA, media, refresh_media, seek};
+pub use media::{Media, wall_ms, MEDIA, media, refresh_media, seek, seek_preview, set_seeking};
 pub(crate) use media::{read_media, media_matches_app, command_line as media_command_line, ART_DATA, ART};
 mod source;
 pub(crate) use source::open_source;

@@ -86,7 +86,7 @@ pub(crate) fn failed() { FAILED.set(true); }
 
 fn supported(row: &Row) -> bool {
     match row {
-        Row::Hint(row, _) => supported(row),
+        Row::Hint(row, _) | Row::Reveal(_, _, row) => supported(row),
         // These painters can copy opaque GDI bitmaps without an alpha channel.
         Row::Preview(_) | Row::Walls(..) | Row::Styles(_) | Row::Swatches(_) | Row::Arrange(_)
         | Row::Slider(_, _, Some(_)) | Row::Item(_, _, Cmd::Uninstall(..))

@@ -35,7 +35,7 @@ fn measured(w: i32, inset: i32, thickness: i32) -> Layout {
     }
     let gap = bar_gap();
     // Keep Show Desktop at the screen edge. Only the clock and the groups to its left move.
-    let (pad, sliver) = if win7() && !vert() { (sc(6), sc(showdesk_w())) } else { (sc(6), 0) };
+    let (pad, sliver) = if showdesk_strip() { (sc(6), sc(showdesk_w())) } else { (sc(6), 0) };
     let showdesk_x = w - pad - sliver;
     let end = showdesk_x - inset;
     let clock = (end - clock_w(), end);

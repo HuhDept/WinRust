@@ -54,7 +54,7 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `grouping.rs` | Which taskbar buttons windows share. One button per app, but a generic host process (Store apps in Application |
 | `hist/` | Win+V without Explorer (#171): the bar listens to the clipboard and keeps the last texts and images copied (`mod.rs`, `clipboard.rs`, `draw.rs`, `layout.rs`, `pack.rs` (images packed without loss, their previews), `panel.rs`, `saved.rs` (the pinned texts, kept encrypted over a restart), `store.rs`, `wnd.rs`, `hist_tests.rs`). |
 | `icon_contrast.rs` | readable variants of tray (badge-aware) and app icons |
-| `island/` | the Dynamic Island (`mod.rs`, `draw.rs`, `feed.rs`, `gfx.rs`, `layout.rs`, `tick.rs`, `wnd.rs`): a pill (or a notch hanging from the top edge) in the middle of the top of the primary screen |
+| `island/` | the Dynamic Island (`mod.rs`, `draw.rs`, `feed.rs`, `gfx.rs`, `layout.rs`, `tick.rs`, `wnd.rs`, `seek.rs`): a pill (or a notch hanging from the top edge) in the middle of the top of the primary screen; `seek.rs`: dragging the media timeline (capture, live preview, commit on release) |
 | `island/dashboard.rs` | what the island opens into under Caelestia: clock, calendar, music and volume. |
 | `lang.rs` | the keyboard layout button |
 | `launch.rs` | starting our other programs and media keys. |

@@ -6,6 +6,7 @@ use crate::*;
 pub(crate) fn row_height(row: &Row) -> i32 {
     match row {
         Row::Detail(_) => DETAIL_H,
+        Row::Reveal(key, shown, inner) => ((row_height(inner) as f32) * fx::reveal_progress(*key, *shown)).round() as i32,
         _ => ROW_H,
     }
 }
@@ -83,6 +84,15 @@ mod tests {
         assert_eq!(row_at(&rows, ROW_H + 2 * DETAIL_H, 0, 0, &p), Some(3));
         assert_eq!(row_at(&rows, 2 * ROW_H + 2 * DETAIL_H, 0, 0, &p), None);
         assert_eq!(row_at(&rows, 0, ROW_H, 0, &p), None);
+    }
+
+    #[test]
+    fn hidden_reveal_rows_take_no_space_and_shown_ones_match_their_row() {
+        let hidden = Row::Reveal(424242, false, Box::new(Row::Info("x".into(), "y".into())));
+        let shown = Row::Reveal(424242, true, Box::new(Row::Info("x".into(), "y".into())));
+        assert_eq!(row_height(&hidden), 0);
+        assert_eq!(row_height(&shown), ROW_H);
+        assert_eq!(row_tops(&[hidden, shown]), [0, 0, ROW_H]);
     }
 
     #[test]

@@ -144,7 +144,7 @@ pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
         ], Some(toast_mode_index(read_opt(NO_TOASTS_FILE)))),
         37 => (vec![tr!("rust_settings.wheel_off").into(), tr!("rust_settings.wheel_minimize_original").into(), tr!("rust_settings.wheel_max_restore_min").into()], Some(wheel_window_index(read_opt("topbar-wheel-window.txt")))),
         38 => (vec![tr!("rust_settings.off_12").into(), tr!("rust_settings.k_1_hour").into(), tr!("rust_settings.k_12_hours").into(), tr!("rust_settings.k_24_hours").into(), tr!("rust_settings.k_72_hours").into()], Some(shot_autoupload_index(read_opt(super::SHOT_AUTOUPLOAD_FILE)))),
-        _ => super::editors::extra_choices(id).unwrap_or((vec![], None)),
+        _ => super::motion_opts::choices(id).or_else(|| super::editors::extra_choices(id)).unwrap_or((vec![], None)),
     }
 }
 
@@ -190,7 +190,7 @@ pub(super) fn choose(owner: HWND, id: u8, i: usize) {
         35 => write_opt("topbar-never-combine.txt", i.min(2) as u32, 0),
         37 => write_opt("topbar-wheel-window.txt", wheel_window_value(i), 0),
         38 => { if let Some(d) = appdata_dir() { super::set_shot_autoupload_in(&d, shot_autoupload_value(i)); } reload_topbar(0); }
-        _ => { super::editors::extra_choose(id, i); }
+        _ => if !super::motion_opts::choose(id, i) { super::editors::extra_choose(id, i); }
     }
 }
 
@@ -210,6 +210,9 @@ pub(super) fn rows_for(view: super::cards::TopbarView) -> Vec<Row> {
                 ch_h::<1>(tr!("rust_settings.when_idle"), tr!("rust_settings.what_the_collapsed_pill_shows")),
                 ch_h::<36>(tr!("rust_settings.island_size"), tr!("rust_settings.scale_of_the_pill_and_expanded_panel")),
                 ch_h::<31>(tr!("rust_settings.island_opacity"), tr!("rust_settings.independent_of_taskbar_opacity")),
+                ch_h::<40>(tr!("rust_settings.seek_bar_style"), tr!("rust_settings.seek_bar_style_hint")),
+                Row::Reveal(41, read_opt("topbar-seek-style.txt").min(2) == 2, Box::new(ch::<41>(tr!("rust_settings.zigzag_height")))),
+                Row::Reveal(42, read_opt("topbar-seek-style.txt").min(2) == 2, Box::new(ch::<42>(tr!("rust_settings.zigzag_density")))),
                 Row::Header(tr!("rust_settings.alerts_stats").into()),
                 sw_h::<1>(tr!("rust_settings.brief_system_alerts"), tr!("rust_settings.volume_brightness_lock_keys_media_works")),
                 ch_h::<2>(tr!("rust_settings.alert_size"), tr!("rust_settings.previews_live_on_screen_when_changed")),
@@ -249,6 +252,9 @@ pub(super) fn rows_for(view: super::cards::TopbarView) -> Vec<Row> {
                 ch::<7>(tr!("rust_settings.tray_icons")),
                 ch_h::<8>(tr!("rust_settings.app_icon_size"),
                     tr!("rust_settings.overrides_running_and_pinned_app_icons_a")),
+                Row::Header(tr!("rust_settings.animation_effects").into()),
+                sw_h::<118>(tr!("rust_settings.animations"),
+                    tr!("rust_settings.animations_hint")),
                 sw_h::<6>(tr!("rust_settings.icon_contrast_correction"),
                     tr!("rust_settings.adjusts_single_color_icons_only")),
                 ch_h::<10>(tr!("rust_settings.flashing_app_alerts"),
