@@ -33,7 +33,7 @@ Use it with `#[macro_use] extern crate winrust_common;` at the crate root.
 | `power_mode.rs` | Windows' power mode (efficiency / balanced / performance), the undocumented overlay calls |
 | `launch/`, `settings/`, `power.rs`, `desktop.rs`, `fg.rs`, `place.rs`, `window_memory.rs` (a window opens with the size and place it closed with) | shell-less versions of what Explorer normally does (`launch/{mod,paths}.rs`, `launch::detach_console`, `settings/{mod,explorer,tray}.rs`: `ShellTray` / `find_shell_tray_wnd` validates `Shell_TrayWnd` against `%SystemRoot%\explorer.exe` PID); for elevated programs `launch::trust_env` and `launch::as_user` |
 | `startmenu.rs` | per-user Start menu appearance preferences (`%APPDATA%\WinRust\start-menu.txt`, legacy grid migration, reload broadcast) |
-| `contextmenu.rs` | per-user Explorer quick context menu order, hidden built-ins, dividers, and custom entries (`%APPDATA%\WinRust\context-menu.txt`), shared by rust-explorer and rust-settings |
+| `contextmenu/` (`mod.rs`, `store.rs`, `extensions.rs`) | per-user Explorer quick context menu order, hidden built-ins, dividers, and custom entries (`%APPDATA%\WinRust\context-menu.txt`), plus app extension placements in the quick menu (`context-menu-extensions.txt`), shared by rust-explorer and rust-settings |
 | `dpi.rs` | `per_monitor_aware_v2()`: per-monitor DPI awareness V2 with the `SetProcessDPIAware` fallback, used by topbar, rust-settings and rust-shortcuts; windows scale system metrics with `GetSystemMetricsForDpi` |
 | `window_list.rs`, `bar_displays.rs` | which windows and displays the bar and Alt+Tab use (pure rules) |
 | `numbers.rs` | commas and percents as typed into the two calculators (wintools, rust-search) |
@@ -41,6 +41,7 @@ Use it with `#[macro_use] extern crate winrust_common;` at the crate root.
 | `files.rs`, `wallpaper.rs` | file-manager commands subset, age-aware Temp cleaning (`clean_dir`), the desktop wallpaper bitmap |
 | `msg.rs` | `msg::next`: GetMessageW for every message loop. Never write `GetMessageW(..) > 0`: a UAC prompt can fail one call and end the program (#1533) |
 | `frames.rs` | `frames::next(h, id)`: one `WM_TIMER` after the next screen frame. Use it for animation instead of a 15 / 16 ms `SetTimer` |
+| `motion.rs` | Windows' and WinRust's animations switches plus shared easing (`ease_out`), linear `toward`, and the `Reveal` transition for controls that expand from a switch |
 | `scrollbar.rs` | the thumb of a scrollbar a window draws itself: its place, a press on the strip, dragging it (pure, tested) |
 | `quiet.rs` | the "Do not disturb" switch shared by the bar and the notification centre |
 | `crash.rs` | `log_panics(name)`, first in `main`: writes a panic to `%LOCALAPPDATA%\WinRust\<name>-crash.log` |

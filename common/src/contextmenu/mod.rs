@@ -1,22 +1,41 @@
-//! Shared Explorer quick context menu order and custom actions (`%APPDATA%\WinRust\context-menu.txt`).
+//! Shared Explorer quick context menu order, layout options, and custom actions (`%APPDATA%\WinRust\context-menu.txt`).
 //! Used by both `rust-explorer` (rendering/running the right-click menu) and `rust-settings` (customizing it).
 
-use crate::{tr, user_fs};
-use std::{collections::HashSet, path::PathBuf};
+mod extensions;
+mod store;
+
+use crate::tr;
+pub use extensions::{
+    ExtensionChoice, ExtensionPlacement, canonical_clsid, cycle_extension_placement, extension_placement,
+    extensions_path, load_extensions, parse_extensions, save_extensions, serialize_extensions, set_extension_placement,
+};
+pub use store::{
+    config_path, load, load_config, parse, parse_config, parse_custom_line, reset, save,
+    save_config, serialize, serialize_config,
+};
+
+/// Logical grouping shown in the Settings context-menu editor.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Section {
+    Primary,
+    FileActions,
+}
 
 /// Every built-in action in rust-explorer's quick right-click menu.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Item {
-    Open, RunAs, Edit, RunPs, OpenTab, OpenWith, Wallpaper, Location,
-    Cut, Copy, CopyPath, Share, Goto, Shortcut, SendToDesktop, Rename, Delete,
+    Open, RunAs, Edit, RunPs, OpenTab, OpenWith, Eject, Wallpaper, Print, RotateLeft, RotateRight, Location,
+    Cut, Copy, Paste, CopyPath, SendTo, Share, Goto, Shortcut, SendToDesktop, Rename, Delete,
     Extract, Zip, Terminal, Code, Pin, StartPin, Label,
     CalcSize, Checksum, Properties,
 }
 
 /// Every built-in item in default display order.
 pub const CATALOG: &[Item] = &[
-    Item::Open, Item::RunAs, Item::Edit, Item::RunPs, Item::OpenTab, Item::OpenWith, Item::Wallpaper, Item::Location,
-    Item::Cut, Item::Copy, Item::CopyPath, Item::Share, Item::Goto, Item::Shortcut, Item::SendToDesktop, Item::Rename, Item::Delete,
+    Item::Open, Item::RunAs, Item::Edit, Item::RunPs, Item::OpenTab, Item::OpenWith, Item::Eject,
+    Item::Wallpaper, Item::Print, Item::RotateLeft, Item::RotateRight, Item::Location,
+    Item::Cut, Item::Copy, Item::Paste, Item::CopyPath, Item::SendTo, Item::Share, Item::Goto, Item::Shortcut,
+    Item::SendToDesktop, Item::Rename, Item::Delete,
     Item::Extract, Item::Zip, Item::Terminal, Item::Code, Item::Pin, Item::StartPin, Item::Label,
     Item::CalcSize, Item::Checksum, Item::Properties,
 ];
@@ -25,12 +44,15 @@ impl Item {
     pub fn key(self) -> &'static str {
         match self {
             Self::Open => "open", Self::RunAs => "runas", Self::Edit => "edit", Self::RunPs => "run_ps",
-            Self::OpenTab => "open_tab", Self::OpenWith => "open_with", Self::Wallpaper => "wallpaper", Self::Location => "location",
-            Self::Cut => "cut", Self::Copy => "copy", Self::CopyPath => "copy_path", Self::Share => "share",
-            Self::Goto => "goto", Self::Shortcut => "shortcut", Self::SendToDesktop => "send_to_desktop",
-            Self::Rename => "rename", Self::Delete => "delete", Self::Extract => "extract", Self::Zip => "zip",
-            Self::Terminal => "terminal", Self::Code => "code", Self::Pin => "pin", Self::StartPin => "start_pin",
-            Self::Label => "label", Self::CalcSize => "calc_size", Self::Checksum => "checksum", Self::Properties => "properties",
+            Self::OpenTab => "open_tab", Self::OpenWith => "open_with", Self::Eject => "eject", Self::Wallpaper => "wallpaper",
+            Self::Print => "print", Self::RotateLeft => "rotate_left", Self::RotateRight => "rotate_right",
+            Self::Location => "location", Self::Cut => "cut", Self::Copy => "copy",
+            Self::Paste => "paste", Self::CopyPath => "copy_path", Self::SendTo => "send_to", Self::Share => "share", Self::Goto => "goto",
+            Self::Shortcut => "shortcut", Self::SendToDesktop => "send_to_desktop",
+            Self::Rename => "rename", Self::Delete => "delete", Self::Extract => "extract",
+            Self::Zip => "zip", Self::Terminal => "terminal", Self::Code => "code",
+            Self::Pin => "pin", Self::StartPin => "start_pin", Self::Label => "label",
+            Self::CalcSize => "calc_size", Self::Checksum => "checksum", Self::Properties => "properties",
         }
     }
 
@@ -42,17 +64,57 @@ impl Item {
             Self::Open => tr!("common_lib.ctx_open"), Self::RunAs => tr!("common_lib.ctx_run_as_admin"),
             Self::Edit => tr!("common_lib.ctx_edit"), Self::RunPs => tr!("common_lib.ctx_run_ps"),
             Self::OpenTab => tr!("common_lib.ctx_open_tab"), Self::OpenWith => tr!("common_lib.ctx_open_with"),
-            Self::Wallpaper => tr!("common_lib.ctx_wallpaper"), Self::Location => tr!("common_lib.ctx_open_location"),
-            Self::Cut => tr!("common_lib.ctx_cut"), Self::Copy => tr!("common_lib.ctx_copy"),
-            Self::CopyPath => tr!("common_lib.ctx_copy_path"), Self::Share => tr!("common_lib.ctx_share"),
-            Self::Goto => tr!("common_lib.ctx_goto"), Self::Shortcut => tr!("common_lib.ctx_shortcut"),
-            Self::SendToDesktop => tr!("common_lib.ctx_send_to_desktop"), Self::Rename => tr!("common_lib.ctx_rename"),
-            Self::Delete => tr!("common_lib.ctx_delete"), Self::Extract => tr!("common_lib.ctx_extract"),
-            Self::Zip => tr!("common_lib.ctx_zip"), Self::Terminal => tr!("common_lib.ctx_terminal"),
-            Self::Code => tr!("common_lib.ctx_code"), Self::Pin => tr!("common_lib.ctx_pin"),
-            Self::StartPin => tr!("common_lib.ctx_start_pin"), Self::Label => tr!("common_lib.ctx_label"),
-            Self::CalcSize => tr!("common_lib.ctx_calc_size"), Self::Checksum => tr!("common_lib.ctx_checksum"),
-            Self::Properties => tr!("common_lib.ctx_properties"),
+            Self::Eject => tr!("common_lib.ctx_eject"),
+            Self::Wallpaper => tr!("common_lib.ctx_wallpaper"), Self::Print => tr!("common_lib.ctx_print"),
+            Self::RotateLeft => tr!("common_lib.ctx_rotate_left"), Self::RotateRight => tr!("common_lib.ctx_rotate_right"),
+            Self::Location => tr!("common_lib.ctx_open_location"), Self::Cut => tr!("common_lib.ctx_cut"),
+            Self::Copy => tr!("common_lib.ctx_copy"), Self::Paste => tr!("common_lib.ctx_paste"),
+            Self::CopyPath => tr!("common_lib.ctx_copy_path"), Self::SendTo => tr!("common_lib.ctx_send_to"),
+            Self::Share => tr!("common_lib.ctx_share"), Self::Goto => tr!("common_lib.ctx_goto"),
+            Self::Shortcut => tr!("common_lib.ctx_shortcut"), Self::SendToDesktop => tr!("common_lib.ctx_send_to_desktop"),
+            Self::Rename => tr!("common_lib.ctx_rename"), Self::Delete => tr!("common_lib.ctx_delete"),
+            Self::Extract => tr!("common_lib.ctx_extract"), Self::Zip => tr!("common_lib.ctx_zip"),
+            Self::Terminal => tr!("common_lib.ctx_terminal"), Self::Code => tr!("common_lib.ctx_code"),
+            Self::Pin => tr!("common_lib.ctx_pin"), Self::StartPin => tr!("common_lib.ctx_start_pin"),
+            Self::Label => tr!("common_lib.ctx_label"), Self::CalcSize => tr!("common_lib.ctx_calc_size"),
+            Self::Checksum => tr!("common_lib.ctx_checksum"), Self::Properties => tr!("common_lib.ctx_properties"),
+        }
+    }
+
+    /// Whether this action is hidden by default to keep the everyday right-click menu uncluttered.
+    pub fn default_hidden(self) -> bool {
+        matches!(
+            self,
+            Self::Wallpaper
+                | Self::Share
+                | Self::Goto
+                | Self::Shortcut
+                | Self::SendToDesktop
+                | Self::StartPin
+                | Self::Label
+                | Self::CalcSize
+                | Self::Checksum
+        )
+    }
+
+    /// Settings editor section for grouping hidden built-in actions.
+    pub fn section(self) -> Section {
+        match self {
+            Self::Open
+            | Self::RunAs
+            | Self::Edit
+            | Self::RunPs
+            | Self::OpenTab
+            | Self::OpenWith
+            | Self::Cut
+            | Self::Copy
+            | Self::Paste
+            | Self::CopyPath
+            | Self::SendTo
+            | Self::Rename
+            | Self::Delete
+            | Self::Properties => Section::Primary,
+            _ => Section::FileActions,
         }
     }
 }
@@ -91,102 +153,42 @@ impl Entry {
     }
 }
 
-/// Default quick-menu order matching rust-explorer's built-in layout.
+/// Full Explorer quick context menu configuration (`%APPDATA%\WinRust\context-menu.txt`).
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Config {
+    pub entries: Vec<Entry>,
+    pub show_more_options: bool,
+    pub properties_bottom: bool,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self { entries: default_order(), show_more_options: true, properties_bottom: true }
+    }
+}
+
+/// Decluttered default quick-menu order (secondary actions remain one click away in Settings).
 pub fn default_order() -> Vec<Entry> {
     use Entry::{Builtin as B, Sep};
     use Item::*;
     vec![
-        B(Open), B(RunAs), B(Edit), B(RunPs), B(OpenTab), B(OpenWith), B(Wallpaper), B(Location),
+        B(Open), B(RunAs), B(Edit), B(RunPs), B(OpenTab), B(OpenWith), B(Eject),
+        B(Print), B(RotateLeft), B(RotateRight), B(Location),
         Sep,
-        B(Cut), B(Copy), B(CopyPath), B(Share), B(Goto), B(Shortcut), B(SendToDesktop), B(Rename), B(Delete),
+        B(Cut), B(Copy), B(Paste), B(CopyPath), B(SendTo), B(Rename), B(Delete),
         Sep,
-        B(Extract), B(Zip), B(Terminal), B(Code), B(Pin), B(StartPin), B(Label),
+        B(Extract), B(Zip), B(Terminal), B(Code), B(Pin),
         Sep,
-        B(CalcSize), B(Checksum), B(Properties),
+        B(Properties),
     ]
 }
 
-fn clean_field(s: &str) -> String {
+pub(crate) fn clean_field(s: &str) -> String {
     s.trim().chars().filter(|&c| !c.is_control() && c != '|').collect::<String>().trim().to_string()
 }
 
-/// Parses `"Label | Executable | [Args] | [all/file/dir]"` into a `CustomItem`.
-pub fn parse_custom_line(spec: &str) -> Option<CustomItem> {
-    let mut parts = spec.split('|');
-    let (label, exe) = (clean_field(parts.next()?), clean_field(parts.next()?));
-    if label.is_empty() || exe.is_empty() { return None; }
-    let (args, scope) = (parts.next().map(clean_field).unwrap_or_default(), parts.next().map(Scope::from_key).unwrap_or(Scope::All));
-    Some(CustomItem { label, exe, args, scope })
-}
-
-/// Parses `%APPDATA%\WinRust\context-menu.txt`. Empty or unrecognized-only text falls back to `default_order()`.
-/// Unmentioned built-ins are appended unless explicitly hidden with `-key` (last line wins on conflicts).
-pub fn parse(text: &str) -> Vec<Entry> {
-    let (mut out, mut seen, mut hidden, mut any) = (Vec::new(), HashSet::new(), HashSet::new(), false);
-    for raw in text.lines() {
-        let line = raw.trim();
-        if line.is_empty() || line.starts_with('#') { continue; }
-        if line == "---" {
-            out.push(Entry::Sep);
-        } else if let Some(rest) = line.strip_prefix('-') {
-            if let Some(item) = Item::from_key(rest.trim()) {
-                any = true;
-                if seen.remove(&item) { out.retain(|e| !matches!(e, Entry::Builtin(x) if *x == item)); }
-                hidden.insert(item);
-            }
-        } else if let Some(rest) = line.strip_prefix("custom").and_then(|s| s.trim_start().strip_prefix('=')) {
-            if let Some(custom) = parse_custom_line(rest) { any = true; out.push(Entry::Custom(custom)); }
-        } else if let Some(item) = Item::from_key(line) {
-            any = true;
-            hidden.remove(&item);
-            if seen.insert(item) { out.push(Entry::Builtin(item)); }
-        }
-    }
-    if !any { return default_order(); }
-    for &item in CATALOG {
-        if !seen.contains(&item) && !hidden.contains(&item) { out.push(Entry::Builtin(item)); }
-    }
-    tidy_seps(&mut out);
-    out
-}
-
-/// Serializes `entries` to plain text for `%APPDATA%\WinRust\context-menu.txt`.
-pub fn serialize(entries: &[Entry]) -> String {
-    let mut s = String::from(
-        "# WinRust Explorer context menu (one key per line, --- for a divider, -key to hide)\n\
-         # Custom entries: custom = Label | Executable | Args ({path}, {dir}, {name}) | all/file/dir\n",
-    );
-    let (mut prev_sep, mut present) = (true, HashSet::new());
-    for e in entries {
-        match e {
-            Entry::Sep if !prev_sep => { s.push_str("---\n"); prev_sep = true; }
-            Entry::Sep => {}
-            Entry::Builtin(item) => {
-                present.insert(*item);
-                s.push_str(item.key());
-                s.push('\n');
-                prev_sep = false;
-            }
-            Entry::Custom(c) => {
-                let (label, exe, args) = (clean_field(&c.label), clean_field(&c.exe), clean_field(&c.args));
-                if label.is_empty() || exe.is_empty() { continue; }
-                s.push_str(&format!("custom = {label} | {exe}"));
-                if !args.is_empty() || c.scope != Scope::All { s.push_str(&format!(" | {args}")); }
-                if c.scope != Scope::All { s.push_str(&format!(" | {}", c.scope.key())); }
-                s.push('\n');
-                prev_sep = false;
-            }
-        }
-    }
-    if s.ends_with("---\n") { s.truncate(s.len() - 4); }
-    for &item in CATALOG {
-        if !present.contains(&item) { s.push_str(&format!("-{}\n", item.key())); }
-    }
-    s
-}
-
 /// Removes leading, consecutive, and trailing separators.
-fn tidy_seps(entries: &mut Vec<Entry>) {
+pub(crate) fn tidy_seps(entries: &mut Vec<Entry>) {
     let (mut out, mut prev_sep) = (Vec::with_capacity(entries.len()), true);
     for e in entries.drain(..) {
         match e {
@@ -286,63 +288,65 @@ pub fn expand_args(args: &str, path: &str, dir: &str, name: &str) -> Vec<String>
     out
 }
 
-/// Path to `%APPDATA%\WinRust\context-menu.txt`.
-pub fn config_path() -> Option<PathBuf> {
-    std::env::var_os("APPDATA").filter(|v| !v.is_empty()).map(|a| PathBuf::from(a).join("WinRust").join("context-menu.txt"))
-}
-
-/// Loads the user's context-menu configuration (or defaults when absent).
-pub fn load() -> Vec<Entry> { parse(&config_path().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default()) }
-
-/// Atomically writes the context-menu configuration to `%APPDATA%\WinRust\context-menu.txt` with user rights.
-pub fn save(entries: &[Entry]) -> std::io::Result<()> {
-    let Some(path) = config_path() else { return Err(std::io::Error::new(std::io::ErrorKind::NotFound, "APPDATA is not set")); };
-    if let Some(parent) = path.parent() { user_fs::create_dir_all(parent)?; }
-    user_fs::write_atomic(path, serialize(entries))
-}
-
-/// Restores default context-menu configuration by removing `%APPDATA%\WinRust\context-menu.txt` with user rights.
-pub fn reset() -> std::io::Result<()> {
-    let Some(path) = config_path() else { return Ok(()) };
-    match user_fs::remove_file(path) { Ok(()) => Ok(()), Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()), Err(e) => Err(e) }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn empty_or_invalid_only_uses_default_order() {
+    fn empty_or_invalid_only_uses_default_config() {
         assert_eq!(parse(""), default_order());
         assert_eq!(parse("# comment\n\n"), default_order());
         assert_eq!(parse("not_a_key\n---\ncustom = broken\n"), default_order());
+        assert_eq!(parse_config(""), Config::default());
     }
 
     #[test]
-    fn serialize_and_parse_roundtrip_with_hidden_and_custom() {
-        let mut entries = default_order();
-        let copy_idx = entries.iter().position(|e| matches!(e, Entry::Builtin(Item::Copy))).unwrap();
-        assert!(remove(&mut entries, copy_idx));
-        assert!(add_custom(&mut entries, CustomItem {
+    fn default_order_omits_default_hidden_items_only() {
+        let def = default_order();
+        for &item in CATALOG {
+            let present = def.iter().any(|e| matches!(e, Entry::Builtin(x) if *x == item));
+            assert_eq!(present, !item.default_hidden(), "mismatch for {:?}", item);
+        }
+    }
+
+    #[test]
+    fn serialize_and_parse_config_roundtrip_with_options_and_custom() {
+        let mut cfg = Config { entries: default_order(), show_more_options: false, properties_bottom: false };
+        let copy_idx = cfg.entries.iter().position(|e| matches!(e, Entry::Builtin(Item::Copy))).unwrap();
+        assert!(remove(&mut cfg.entries, copy_idx));
+        assert!(add_custom(&mut cfg.entries, CustomItem {
             label: "Notepad++".into(),
             exe: r"C:\Tools\notepad++.exe".into(),
             args: "-n1 {path}".into(),
             scope: Scope::File,
         }));
-        let txt = serialize(&entries);
+        let txt = serialize_config(&cfg);
+        assert!(txt.contains("option = show_more_options | false\n"));
+        assert!(txt.contains("option = properties_bottom | false\n"));
         assert!(txt.contains("-copy\n"));
         assert!(txt.contains("custom = Notepad++ | C:\\Tools\\notepad++.exe | -n1 {path} | file\n"));
-        assert_eq!(parse(&txt), entries);
+        assert_eq!(parse_config(&txt), cfg);
     }
 
     #[test]
-    fn unmentioned_builtins_append_and_last_line_wins_on_conflict() {
+    fn option_only_file_keeps_default_entries() {
+        let cfg = parse_config("option = show_more_options | false\n");
+        assert_eq!(cfg.entries, default_order());
+        assert!(!cfg.show_more_options);
+        assert!(cfg.properties_bottom);
+    }
+
+    #[test]
+    fn unmentioned_builtins_append_only_non_default_hidden_and_last_line_wins() {
         let entries = parse("copy\n-delete\n-copy\n");
         assert!(!entries.iter().any(|e| matches!(e, Entry::Builtin(Item::Copy))));
         assert!(entries.iter().any(|e| matches!(e, Entry::Builtin(Item::Rename))));
+        assert!(entries.iter().any(|e| matches!(e, Entry::Builtin(Item::Print))));
         assert!(!entries.iter().any(|e| matches!(e, Entry::Builtin(Item::Delete))));
-        let re_enabled = parse("-copy\ncopy\n");
+        assert!(!entries.iter().any(|e| matches!(e, Entry::Builtin(Item::Checksum))));
+        let re_enabled = parse("-copy\ncopy\nchecksum\n");
         assert!(re_enabled.iter().any(|e| matches!(e, Entry::Builtin(Item::Copy))));
+        assert!(re_enabled.iter().any(|e| matches!(e, Entry::Builtin(Item::Checksum))));
     }
 
     #[test]

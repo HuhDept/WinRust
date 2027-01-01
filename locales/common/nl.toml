@@ -263,6 +263,7 @@
 "common_lib.ctx_run_ps" = "Uitvoeren met PowerShell"
 "common_lib.ctx_open_tab" = "Openen in nieuw tabblad"
 "common_lib.ctx_open_with" = "Openen met..."
+"common_lib.ctx_eject" = "Uitwerpen"
 "common_lib.ctx_wallpaper" = "Als bureaubladachtergrond instellen"
 "common_lib.ctx_open_location" = "Bestandslocatie openen"
 "common_lib.ctx_cut" = "Knippen"
@@ -285,3 +286,10 @@
 "common_lib.ctx_checksum" = "SHA-256-controlesom"
 "common_lib.ctx_properties" = "Eigenschappen"
 "common_lib.mod_store" = "Modwinkel"
+
+"common_lib.screenshot" = "Schermafbeelding"
+"common_lib.ctx_print" = "Afdrukken"
+"common_lib.ctx_rotate_left" = "Linksom draaien"
+"common_lib.ctx_rotate_right" = "Rechtsom draaien"
+"common_lib.ctx_send_to" = "Verzenden naar"
+"common_lib.ctx_paste" = "Plakken"

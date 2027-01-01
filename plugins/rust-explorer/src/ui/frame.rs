@@ -66,6 +66,7 @@ pub unsafe fn restyle(h: HWND) {
     let old_brush = BRUSH.replace(0);
     if old_brush != 0 { DeleteObject(old_brush as HGDIOBJ); }
     let (a, b) = FONTS.replace((0, 0)); // keep old fonts alive until the controls switch to their replacements
+    let ul = FONT_NAME_UL.replace(0);
     let (list, glist, edit) = ST.with_borrow(|s| (s.main_list, s.glist, s.edit));
     if list.is_null() { EnumChildWindows(h, Some(each), 0); } // Recycle Bin owns its controls
     else {
@@ -82,7 +83,7 @@ pub unsafe fn restyle(h: HWND) {
         }
         invalidate_heading_cache();
     }
-    for f in [a, b].into_iter().filter(|&f| f != 0) {
+    for f in [a, b, ul].into_iter().filter(|&f| f != 0) {
         DeleteObject(f as HGDIOBJ);
     }
     dark_title(h);
@@ -90,6 +91,13 @@ pub unsafe fn restyle(h: HWND) {
     // the window class was registered with the old background brush (shows while a pane resizes)
     let old = SetClassLongPtrW(h, GCLP_HBRBACKGROUND, CreateSolidBrush(pal().bg) as isize);
     DeleteObject(old as HGDIOBJ);
+    if !list.is_null() {
+        let mut cr = RECT::default();
+        GetClientRect(h, &mut cr);
+        if cr.right > 0 && cr.bottom > 0 { layout_children(cr.right, cr.bottom); }
+        let chrome = ST.with_borrow(|s| s.tab);
+        if !chrome.is_null() { place_edit(chrome); }
+    }
     RedrawWindow(h, ptr::null(), ptr::null_mut(), RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_FRAME);
 }
 

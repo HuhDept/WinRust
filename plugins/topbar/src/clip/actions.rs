@@ -99,9 +99,10 @@ pub(super) unsafe fn complete(hw: HWND, kind: CompleteKind) {
         }
         CompleteKind::Edit => {
             // "To a file" is off: the editor still needs one, written before the clipboard takes the bitmap
+            let ext = crate::shot::configured_ext();
             let temp = (crate::opt(crate::Opt::ShotNoFile) != 0)
-                .then(|| std::env::temp_dir().join(format!("Screenshot {}.png", std::time::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_millis()))))
-                .filter(|p| crate::encode(piece, p, "png"));
+                .then(|| std::env::temp_dir().join(format!("Screenshot {}.{ext}", std::time::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_millis()))))
+                .filter(|p| crate::encode(piece, p, ext));
             if let Some(path) = crate::shotcfg::edit_file(crate::save_bitmap(piece, &app, false), temp) {
                 crate::open_editor(&path);
             }

@@ -23,6 +23,7 @@ pub(super) fn month_name(m: i32) -> &'static str {
 pub(super) fn month_title(y: i32, m: i32) -> String {
     match winrust_common::lang!() {
         winrust_common::Lang::Ja | winrust_common::Lang::Zh | winrust_common::Lang::ZhTw => format!("{y}年{m}月"),
+        winrust_common::Lang::Ko => format!("{y}년 {m}월"),
         _ => format!("{} {y}", month_name(m)),
     }
 }
@@ -109,6 +110,7 @@ pub(super) fn day_heading(picked: (i32, i32, i32), day: Option<&crate::days::Day
     let month = month_title(picked.0, picked.1);
     let date = match winrust_common::lang!() {
         winrust_common::Lang::Ja | winrust_common::Lang::Zh | winrust_common::Lang::ZhTw => format!("{month}{}日", picked.2),
+        winrust_common::Lang::Ko => format!("{month} {}일", picked.2),
         winrust_common::Lang::Pl => format!("{}.{:02}.{}", picked.2, picked.1, picked.0), _ => format!("{} {month}", picked.2),
     };
     let Some(day) = day else {

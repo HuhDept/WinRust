@@ -166,4 +166,14 @@
 "tables.yellow" = "Giallo"
 "tables.mod_store" = "Negozio di mod"
 "tables.mod_store_desc" = "Un'app separata per sfogliare, installare e aggiornare i mod di WinRust. I mod vengono eseguiti dal componente Ricerca file (rust-search)."
-"tables.mod_store_warn" = "Nothing in the system is changed: a file in Program Files and a 'WinRust Mod Store' Start menu shortcut. Mods live in the WinRust APPDATA mods folder."
+"tables.mod_store_warn" = "Nessuna modifica al sistema: solo un file in Program Files e un collegamento 'WinRust Mod Store' nel menu Start. I mod si trovano nella cartella mod di WinRust in APPDATA."
+
+"tables.explorer_folder_or_shell_desc" = "Un gestore di file Rust al posto di Explorer: cartelle e unità si aprono al suo interno. Senza topbar vengono sostituite solo le finestre delle cartelle e la barra delle applicazioni di Windows rimane; con topbar viene sostituita anche la shell explorer.exe."
+
+"tables.explorer_folder_or_shell_warn" = "Con topbar, Explorer come shell viene DISATTIVATO (topbar e rust-explorer forniscono la barra delle applicazioni, il desktop e le finestre delle cartelle; InventorySvc viene disattivato e i servizi svchost vengono uniti; la disinstallazione ripristina le impostazioni). Senza topbar vengono sostituite solo le associazioni di cartelle e unità e la barra delle applicazioni di Windows resta invariata. In caso di problemi: Ctrl+Alt+Canc, Gestione attività, Esegui nuova attività, explorer.exe; quindi disinstalla il plugin."
+
+"tables.screenshot_app" = "Schermata"
+
+"tables.screenshot_standalone_desc" = "Strumento autonomo per schermate e registrazioni dello schermo senza topbar, con un collegamento 'WinRust Screenshot' nel menu Start. La barra delle applicazioni di Windows resta invariata."
+
+"tables.screenshot_standalone_warn" = "Nessuna modifica al sistema: solo un file in Program Files e un collegamento 'WinRust Screenshot' nel menu Start."

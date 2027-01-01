@@ -18,7 +18,7 @@ pub(crate) enum Answer { Opened(Opened), Again(Again), Changed(refresh::Changed)
 /// Where the rows of a folder go: the tab on screen (`trail`: by Back or Forward), a closed tab that comes back, or tab `Tab`,
 /// which is shown once they are there. `Start`: the window's first folder, with the row to select; `Front`: the tab in front, whose
 /// own rows are not on screen yet.
-enum To { Here { trail: bool }, Reopen(Closed), Tab(usize), Start(Option<String>), Front }
+enum To { Here { trail: bool }, Reopen(Closed), Tab(usize), Start(Option<String>, Option<startup::session::Restored>), Front }
 
 /// A folder that was read; `sort`: the order the rows are in. `gone`: there is no such folder any more.
 type PortableHydrate = (Vec<(PathBuf, sh::PortablePidl)>, Option<Vec<sh::PortableDevice>>);
@@ -131,15 +131,15 @@ pub(crate) fn go_tab(h: HWND, i: usize, then: impl FnOnce() + 'static) {
 pub(crate) fn start(h: HWND) {
     let request = wm::NETWORK_NAV.bump();
     let work = move || {
-        let (dir, pick) = window_target();
+        let (dir, pick, restored) = startup::session::startup_plan();
         let dir = folder_path::normalize(dir);
         let read = if ui_only(&dir) { Read { dir, seen: None, sort: (0, true), rows: Err(None), gone: false, portable: None } } else { read(dir, None) };
-        Opened { request, to: To::Start(pick), read }
+        Opened { request, to: To::Start(pick, restored), read }
     };
     match on_worker(h, work, Answer::Opened) {
         Ok(Some(o)) => opened(h, o),
         Ok(None) => { show_loading(h, folder_path::normalize(start_path())); LOADING.set(Some(request)); }
-        Err(()) => load(h, window_target().0),
+        Err(()) => { let (dir, _, restored) = startup::session::startup_plan(); if let Some(s) = restored { startup::session::apply(s); } load(h, dir); }
     }
 }
 
@@ -240,7 +240,11 @@ fn opened(h: HWND, o: Opened) {
     let live = wm::NETWORK_NAV.is_live(o.request) || LOADING.get() == Some(o.request); // an empty list takes its rows in any case
     let Read { dir, seen, sort, rows, gone, portable } = o.read;
     if live && rows.is_ok() { hydrate_portable(portable); }
-    match (o.to, rows) {
+    let to = match o.to {
+        To::Start(pick, Some(s)) if live => { startup::session::apply(s); To::Start(pick, None) }
+        other => other,
+    };
+    match (to, rows) {
         (To::Reopen(closed), Ok(rows)) if live => navigate::tab_put_back(closed, || show_folder(h, dir, seen, rows, sort)),
         (To::Reopen(closed), Ok(_)) => tab_insert(h, closed.at, dir, false), // the user went on meanwhile: the tab comes back behind
         (To::Reopen(_), Err(_)) if live => tab_reopen(h), // gone: the tab closed before it
@@ -260,13 +264,13 @@ fn opened(h: HWND, o: Opened) {
         }
         (To::Tab(_) | To::Reopen(_), Err(_)) => return,
         (To::Front, Ok(rows)) => show_folder(h, dir, seen, rows, sort),
-        (To::Start(pick), Ok(rows)) => {
+        (To::Start(pick, _), Ok(rows)) => {
             show_folder(h, dir, seen, rows, sort);
             // the list can still be 0x0 here, so scrolling to the row now is lost: select it once the window is shown and sized
             if let Some(name) = pick { let _ = wm::SELECT.post(h as isize, name); }
         }
-        (To::Start(_), Err(_)) if ui_only(&dir) => return front(h, dir, Box::new(|| ())),
-        (To::Start(_) | To::Front, Err(err)) => {
+        (To::Start(_, _), Err(_)) if ui_only(&dir) => return front(h, dir, Box::new(|| ())),
+        (To::Start(_, _) | To::Front, Err(err)) => {
             front(h, above(&dir), then_of(o.request));
             if locked::is_locked(err) { locked::ask(h, dir, wm::NETWORK_NAV.current()); }
             return;
