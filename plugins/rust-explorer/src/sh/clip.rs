@@ -262,15 +262,14 @@ pub(super) fn selection_ui<T: Interface>(h: HWND, paths: &[PathBuf], desktop: bo
             abs.0.push(SHGetIDListFromObject(&item(p)?)?);
         }
         let mixed = paths.windows(2).any(|p| p[0].parent() != p[1].parent());
-        if !desktop && mixed {
-            if T::IID == IDataObject::IID && paths.iter().all(|p| p.is_absolute()) {
-                // An empty desktop PIDL lets CIDLData take absolute IDs from different search-result folders.
-                let ids: Vec<_> = abs.0.iter().map(|p| p.cast_const()).collect();
-                return CIDLData_CreateFromIDArray(&ITEMIDLIST::default(), Some(&ids))?.cast();
-            }
-            if matches!(T::IID, IContextMenu::IID | IContextMenu2::IID | IContextMenu3::IID) {
-                return mixed_context_menu(h, &mut abs.0, None);
-            }
+        if mixed && T::IID == IDataObject::IID && paths.iter().all(|p| p.is_absolute()) {
+            // Preserve the selected filesystem items for clipboard and drag operations, including
+            // mixed User/Public Desktop selections. The Desktop menu still needs its own binding below.
+            let ids: Vec<_> = abs.0.iter().map(|p| p.cast_const()).collect();
+            return CIDLData_CreateFromIDArray(&ITEMIDLIST::default(), Some(&ids))?.cast();
+        }
+        if !desktop && mixed && matches!(T::IID, IContextMenu::IID | IContextMenu2::IID | IContextMenu3::IID) {
+            return mixed_context_menu(h, &mut abs.0, None);
         }
         if desktop && mixed {
             // User and Public Desktop files have different filesystem parents. Binding a Public Desktop
@@ -361,6 +360,47 @@ mod tests {
             let do_err = selection_ui::<IDataObject>(HWND::default(), &[], desktop).unwrap_err();
             assert_eq!(do_err.code(), E_INVALIDARG);
         }
+    }
+
+    #[test]
+    fn mixed_desktop_data_object_keeps_the_selected_paths_and_cut_effect() {
+        super::super::init();
+        let root = std::env::temp_dir().join(format!("rx-mixed-data-{}", std::process::id()));
+        let a = root.join("user").join("one.lnk");
+        let b = root.join("public").join("two.lnk");
+        let c = root.join("public").join("three.lnk");
+        fs::create_dir_all(a.parent().unwrap()).unwrap();
+        fs::create_dir_all(b.parent().unwrap()).unwrap();
+        let target = root.join("target");
+        fs::create_dir_all(&target).unwrap();
+        super::super::drop_menu::write_shortcut(&target, "", a.clone()).unwrap();
+        super::super::drop_menu::write_shortcut(&target, "", b.clone()).unwrap();
+        super::super::drop_menu::write_shortcut(&target, "", c.clone()).unwrap();
+        for paths in [vec![a, b.clone()], vec![b.clone(), c], vec![b]] {
+            let data: IDataObject = selection_ui(HWND::default(), &paths, true).unwrap();
+            set_preference(&data, DROPEFFECT_MOVE.0).unwrap();
+            assert_eq!(canonical_sorted(&hdrop_paths(&data).unwrap()), canonical_sorted(&paths));
+            assert_eq!(preferred_drop_effect(&data), Some(DROPEFFECT_MOVE.0));
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn shell_move_of_shortcuts_moves_the_links_not_the_target() {
+        super::super::init();
+        let root = std::env::temp_dir().join(format!("rx-link-move-{}", std::process::id()));
+        let (user, public, dest, target) = (root.join("user"), root.join("public"), root.join("dest"), root.join("target"));
+        for dir in [&user, &public, &dest, &target] { fs::create_dir_all(dir).unwrap(); }
+        fs::write(target.join("keep.txt"), b"keep").unwrap();
+        let links = [user.join("one.lnk"), public.join("two.lnk")];
+        for link in &links { super::super::drop_menu::write_shortcut(&target, "", link.clone()).unwrap(); }
+        let result = super::super::fileop::fileop(std::ptr::null_mut(), super::super::Op::Move, &links, &dest);
+        assert!(matches!(result, super::super::Outcome::Done), "{result:?}");
+        assert!(links.iter().all(|p| !p.exists()));
+        assert!(dest.join("one.lnk").exists() && dest.join("two.lnk").exists());
+        assert_eq!(fs::read(target.join("keep.txt")).unwrap(), b"keep");
+        assert!(!dest.join("target").exists());
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
