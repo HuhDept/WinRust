@@ -1,19 +1,26 @@
-# Publishes a GitHub release with a fresh WinRust.exe.
+# Publishes a GitHub release with fresh WinRust.exe (x64) and WinRust-arm64.exe (ARM64) installers.
 #   release.ps1 v0.2.0 [-Notes "text"]
-# Rebuilds everything (build-all.ps1), pushes pending changes, tags, uploads the exe.
-# For the auto-updater (src/update) it also uploads manifest.txt and manifest.sig, signed with the
-# private key in %USERPROFILE%\.winrust\update-signing.key (tools/winrust-sign). Without that key the release stops.
+# Rebuilds both architectures (build-all.ps1), pushes pending changes, tags, uploads both exes.
+# For the auto-updater (src/update) it also uploads manifest.txt/manifest.sig and manifest-arm64.txt/manifest-arm64.sig,
+# signed with the private key in %USERPROFILE%\.winrust\update-signing.key (tools/winrust-sign). Without that key the release stops.
 # Finally it points bucket/winrust.json (Scoop) at the new release.
 param([Parameter(Mandatory)][string]$Version, [string]$Notes)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 Set-Location $root
 if ($Version -notmatch '^v\d+\.\d+\.\d+$') { throw 'version must look like v0.2.0' }
+$arm64Target = 'aarch64-pc-windows-msvc'
+$installedTargets = @(rustup target list --installed)
+if ($LASTEXITCODE -or $installedTargets -notcontains $arm64Target) {
+    throw "ARM64 target missing: run 'rustup target add $arm64Target' and install Visual Studio ARM64 C++ build tools"
+}
 # the installer shows its own version (CARGO_PKG_VERSION) and compares it with the latest release
 $toml = Get-Content "$root\Cargo.toml" -Raw
 $toml = [regex]::Replace($toml, '(?m)^version = "[^"]*"', "version = `"$($Version.TrimStart('v'))`"", 1)
 [IO.File]::WriteAllText("$root\Cargo.toml", $toml)
 cargo update --workspace --offline; if ($LASTEXITCODE) { throw 'Cargo.lock update failed' } # the build is --locked
+# Build ARM64 first, then x64 so payload\ ends up matching the native x64 host build.
+& "$PSScriptRoot\build-all.ps1" -Target $arm64Target
 & "$PSScriptRoot\build-all.ps1"
 cargo build --release -p winrust-sign; if ($LASTEXITCODE) { throw 'winrust-sign build failed' }
 # signed before anything is pushed or tagged: a missing key must not leave a half-made release
@@ -21,15 +28,25 @@ $dir = Join-Path $env:TEMP "winrust-release-$Version"
 if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
 New-Item -ItemType Directory $dir | Out-Null
 $exe = Join-Path $dir 'WinRust.exe'
+$exeArm64 = Join-Path $dir 'WinRust-arm64.exe'
 Copy-Item "$root\target\release\plugin-launcher.exe" $exe -Force
+Copy-Item "$root\target\$arm64Target\release\plugin-launcher.exe" $exeArm64 -Force
 $sha = { param($p) (Get-FileHash $p -Algorithm SHA256).Hash.ToLower() }
+$x64Hash = & $sha $exe
+$arm64Hash = & $sha $exeArm64
 # manifest names are the payload.txt names; the asset gets dots for spaces (GitHub would rename it that way anyway)
-$lines = @('winrust-manifest 1', "version $Version", "$(& $sha $exe) WinRust.exe")
-# only WinRust.exe is attached (the plugins ride inside it); the manifest lists it alone, which the auto-updater accepts
-$manifest = Join-Path $dir 'manifest.txt'
-[IO.File]::WriteAllText($manifest, ($lines -join "`n") + "`n", (New-Object Text.UTF8Encoding $false))
-& "$root\target\release\winrust-sign.exe" sign $manifest (Join-Path $dir 'manifest.sig')
-if ($LASTEXITCODE) { throw 'signing failed: is the key in %USERPROFILE%\.winrust\update-signing.key?' }
+# only each arch's installer exe is attached (the plugins ride inside it); each manifest lists its own exe alone
+$utf8NoBom = New-Object Text.UTF8Encoding $false
+foreach ($entry in @(
+    @{ Manifest = 'manifest.txt'; Sig = 'manifest.sig'; Asset = 'WinRust.exe'; Hash = $x64Hash },
+    @{ Manifest = 'manifest-arm64.txt'; Sig = 'manifest-arm64.sig'; Asset = 'WinRust-arm64.exe'; Hash = $arm64Hash }
+)) {
+    $lines = @('winrust-manifest 1', "version $Version", "$($entry.Hash) $($entry.Asset)")
+    $manifest = Join-Path $dir $entry.Manifest
+    [IO.File]::WriteAllText($manifest, ($lines -join "`n") + "`n", $utf8NoBom)
+    & "$root\target\release\winrust-sign.exe" sign $manifest (Join-Path $dir $entry.Sig)
+    if ($LASTEXITCODE) { throw 'signing failed: is the key in %USERPROFILE%\.winrust\update-signing.key?' }
+}
 $assets = @(Get-ChildItem $dir | ForEach-Object FullName)
 & "$PSScriptRoot\publish.ps1" -Message "Release $Version"
 # publish.ps1 fails without stopping this script (main moved while we built): never tag a commit main does not have
@@ -40,17 +57,33 @@ git push origin $Version
 if ($Notes) {
     # through a file: Windows PowerShell mangles double quotes inside a multi-line argument to a native exe
     $nf = Join-Path $env:TEMP "winrust-notes-$Version.md"
-    [IO.File]::WriteAllText($nf, $Notes, (New-Object Text.UTF8Encoding $false))
+    [IO.File]::WriteAllText($nf, $Notes, $utf8NoBom)
     gh release create $Version @assets --repo HuhDept/WinRust --title "WinRust $Version" --notes-file $nf
     Remove-Item $nf
 }
 else { gh release create $Version @assets --repo HuhDept/WinRust --title "WinRust $Version" --generate-notes }
 if ($LASTEXITCODE) { throw "gh release create failed (the tag $Version is already pushed: rerun only this step)" }
-# Scoop bucket (bucket/winrust.json): point it at the release that now exists
+# Scoop bucket (bucket/winrust.json): point both 64bit and arm64 at the release that now exists
 $bucket = "$root\bucket\winrust.json"
-$json = [IO.File]::ReadAllText($bucket)
-$json = $json -replace '"version": "[^"]*"', "`"version`": `"$($Version.TrimStart('v'))`""
-$json = $json -replace '/download/v[^/]+/', "/download/$Version/"
-$json = $json -replace '"hash": "[^"]*"', "`"hash`": `"$(& $sha $exe)`""
-[IO.File]::WriteAllText($bucket, $json)
+$scoop = @"
+{
+    "version": "$($Version.TrimStart('v'))",
+    "description": "Replace parts of Windows with small Rust programs: taskbar, search, file manager, Task Manager and more",
+    "homepage": "https://github.com/HuhDept/WinRust",
+    "license": "MIT|Apache-2.0",
+    "architecture": {
+        "64bit": {
+            "url": "https://github.com/HuhDept/WinRust/releases/download/$Version/WinRust.exe",
+            "hash": "$x64Hash"
+        },
+        "arm64": {
+            "url": "https://github.com/HuhDept/WinRust/releases/download/$Version/WinRust-arm64.exe#/WinRust.exe",
+            "hash": "$arm64Hash"
+        }
+    },
+    "bin": "WinRust.exe",
+    "shortcuts": [["WinRust.exe", "WinRust"]]
+}
+"@
+[IO.File]::WriteAllText($bucket, ($scoop -replace "`r`n", "`n") + "`n", $utf8NoBom)
 & "$PSScriptRoot\publish.ps1" -Message "Scoop: $Version"
