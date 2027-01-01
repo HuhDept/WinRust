@@ -251,6 +251,44 @@ pub(super) const KNOWN: &[(&str, &str, &str, &str)] = &[
     ("{2A118EB5-5797-4F5E-8B3D-F4ECBA3C98E4}", "Adobe Creative Cloud：Core Sync 同步与共享", "Adobe Creative Cloud: Core Sync sync and share", "Adobe Creative Cloud: Core Sync 동기화 및 공유"),
 ];
 
+
+const CLOUD_CLSIDS: &[&str] = &[
+    "{CB3D0F55-BC2C-4C1A-85ED-23ED75B5106B}", // OneDrive
+    "{E61BF828-5E63-4287-BEF1-60B1A4FDE0E3}", // Work Folders
+    "{ECD97DE5-3C8F-4ACB-AEEE-CCAB78F7711C}", // Dropbox
+    "{6D85624F-305A-491D-8848-C1927AA0D790}", // Baidu Netdisk
+    "{2008CAF4-A5C1-4037-99A8-699E4D01456D}", // Tianyi Cloud
+    "{1D39A523-4DF5-4562-8FFF-08C740632F4F}", // 360 Cloud
+    "{EEE949EB-C9ED-4967-98B0-ED4E543BEFA5}", // 115 Cloud
+    "{171B6B53-17B1-40B7-AFB2-A415B2B40401}", // Tencent Weiyun
+    "{5D652B62-B702-496A-92BC-92C308251FEA}", // Nutstore
+    "{67F4D210-BFC2-4ADD-9A2A-C9B9E1F42C4F}", // WPS Cloud Docs
+    "{AA147FFB-0B1F-4BB1-9B1E-8D062B35C145}", // WPS Cloud Docs
+    "{970A26B5-2B84-4B60-8067-1440C229672D}", // DingDrive
+    "{0229E5E7-09E9-45CF-9228-0228EC7D5F17}", // MEGA
+    "{2A118EB5-5797-4F5E-8B3D-F4ECBA3C98E4}", // Adobe Creative Cloud
+];
+
+const CLOUD_TOKENS: &[&str] = &[
+    "onedrive", "dropbox", "google drive", "googledrive", "icloud",
+    "nextcloud", "owncloud", "box drive", "boxsync", "pcloud",
+    "proton drive", "protondrive", "megasync", "nutstore", "jianguoyun",
+    "baidunetdisk", "weiyun", "synology drive", "tresorit", "filen",
+    "terabox", "creative cloud", "work folders",
+];
+
+/// Classifies whether a COM shell extension belongs to a cloud storage sync client.
+pub(super) fn is_cloud_storage(clsid: &str, name: &str, program: &str, module: &str) -> bool {
+    if CLOUD_CLSIDS.iter().any(|&c| c.eq_ignore_ascii_case(clsid)) {
+        return true;
+    }
+    let fields = [name, program, module];
+    fields.iter().any(|field| {
+        let low = field.to_ascii_lowercase();
+        CLOUD_TOKENS.iter().any(|&tok| low.contains(tok))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -270,5 +308,15 @@ mod tests {
         assert_ne!(zh, en);
         assert_ne!(ko, en);
         assert_eq!(describe("{11111111-2222-3333-4444-555555555555}"), None);
+    }
+
+    #[test]
+    fn cloud_storage_classifier_separates_sync_clients_from_regular_apps() {
+        assert!(is_cloud_storage("{CB3D0F55-BC2C-4C1A-85ED-23ED75B5106B}", "FileSyncEx", "", ""));
+        assert!(is_cloud_storage("{11111111-2222-3333-4444-555555555555}", "Google Drive", "", ""));
+        assert!(is_cloud_storage("{11111111-2222-3333-4444-555555555555}", "ShellExt", "Nextcloud", ""));
+        assert!(is_cloud_storage("{11111111-2222-3333-4444-555555555555}", "Sync", "", r"C:\Program Files\iCloud\iCloudShell.dll"));
+        assert!(!is_cloud_storage("{23170F69-40C1-278A-1000-000100020000}", "7-Zip", "7-Zip", r"C:\Program Files\7-Zip\7-zip.dll"));
+        assert!(!is_cloud_storage("{B298D29A-A6ED-11DE-BA8C-A68E55D89593}", "Notepad++", "Notepad++", r"C:\Program Files\Notepad++\NppShell.dll"));
     }
 }

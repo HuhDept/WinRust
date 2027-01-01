@@ -6,9 +6,31 @@ use winrust_common::{contextmenu as cm, style as st, tr};
 
 const HIDDEN_ID_BASE: u8 = 10;
 
+pub(crate) fn opt_on(id: u8) -> Option<bool> {
+    let cfg = cm::load_config();
+    match id {
+        0 => Some(cfg.show_more_options),
+        1 => Some(cfg.properties_bottom),
+        _ => None,
+    }
+}
+
+pub(crate) fn toggle_opt(id: u8) {
+    let mut cfg = cm::load_config();
+    match id {
+        0 => cfg.show_more_options = !cfg.show_more_options,
+        1 => cfg.properties_bottom = !cfg.properties_bottom,
+        _ => return,
+    }
+    if let Err(e) = cm::save_config(&cfg) {
+        note(e.to_string());
+    }
+}
+
 pub(crate) fn rows() -> Vec<Row> {
-    let entries = cm::load();
-    let shown = cm::shown(&entries, |_| true);
+    let cfg = cm::load_config();
+    let entries = &cfg.entries;
+    let shown = cm::shown(entries, |_| true);
     let mut v = vec![
         Row::Header(tr!("rust_settings.ctx_menu_items").into()),
         Row::Info(
@@ -29,13 +51,36 @@ pub(crate) fn rows() -> Vec<Row> {
         .enumerate()
         .filter(|(_, item)| !entries.iter().any(|e| matches!(e, cm::Entry::Builtin(x) if x == item)))
         .collect();
-    if !hidden.is_empty() {
-        v.push(Row::Header(tr!("rust_settings.hidden_items").into()));
-        let show = tr!("rust_settings.show");
-        for (ci, item) in hidden {
-            v.push(Row::Item(item.label().into(), show.into(), Cmd::CtxMenuAction(HIDDEN_ID_BASE + ci as u8)));
+    let show = tr!("rust_settings.show");
+    for (section, header) in [
+        (cm::Section::Primary, tr!("rust_settings.ctx_hidden_primary")),
+        (cm::Section::FileActions, tr!("rust_settings.ctx_hidden_file_actions")),
+    ] {
+        let group: Vec<(usize, cm::Item)> = hidden.iter().copied().filter(|(_, it)| it.section() == section).collect();
+        if !group.is_empty() {
+            v.push(Row::Header(header.into()));
+            for (ci, item) in group {
+                v.push(Row::Item(item.label().into(), show.into(), Cmd::CtxMenuAction(HIDDEN_ID_BASE + ci as u8)));
+            }
         }
     }
+    v.push(Row::Header(tr!("rust_settings.ctx_additional_options").into()));
+    v.push(Row::Hint(
+        Box::new(Row::Switch(tr!("rust_settings.ctx_properties_bottom").into(), || opt_on(1), Op::CtxOpt(1))),
+        tr!("rust_settings.ctx_properties_bottom_hint").into(),
+    ));
+    v.push(Row::Hint(
+        Box::new(Row::Switch(tr!("rust_settings.ctx_show_more_options").into(), || opt_on(0), Op::CtxOpt(0))),
+        tr!("rust_settings.ctx_show_more_options_hint").into(),
+    ));
+    v.push(Row::Hint(
+        Box::new(Row::Switch(
+            tr!("rust_settings.ctx_always_full_menu").into(),
+            || explorer_opts::flag(explorer_opts::FULL_MENU),
+            Op::ExplorerFlag(explorer_opts::FULL_MENU),
+        )),
+        tr!("rust_settings.ctx_always_full_menu_hint").into(),
+    ));
     v.push(Row::Item(tr!("rust_settings.ctx_reset_defaults").into(), String::new(), Cmd::CtxMenuAction(2)));
     v
 }

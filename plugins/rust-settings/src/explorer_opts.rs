@@ -11,11 +11,13 @@ const PERMANENT_DEFAULT_NO: &str = "permanent-delete-default-no";
 const SHIFT_SKIP_CONFIRM: &str = "shift-delete-no-confirm";
 const DELETE_PERMANENTLY: &str = "delete-permanently";
 const NO_EMPTY_CLICK_UP: &str = "no-empty-click-up";
+const FULL_MENU_MARKER: &str = "full-menu";
 
 pub(crate) const DEFAULT_YES: u8 = 0;
 pub(crate) const SHIFT_NO_CONFIRM: u8 = 1;
 pub(crate) const DELETE_PERM: u8 = 2;
 pub(crate) const EMPTY_CLICK_UP: u8 = 3;
+pub(crate) const FULL_MENU: u8 = 4;
 
 fn marker_dir() -> Option<PathBuf> { std::env::var_os("APPDATA").map(|d| PathBuf::from(d).join(DIR)) }
 
@@ -51,6 +53,7 @@ pub(crate) fn flag_in(dir: &Path, id: u8) -> Option<bool> {
         SHIFT_NO_CONFIRM => Some(dir.join(SHIFT_SKIP_CONFIRM).exists()),
         DELETE_PERM => Some(dir.join(DELETE_PERMANENTLY).exists()),
         EMPTY_CLICK_UP => Some(!dir.join(NO_EMPTY_CLICK_UP).exists()),
+        FULL_MENU => Some(dir.join(FULL_MENU_MARKER).exists()),
         _ => None,
     }
 }
@@ -61,6 +64,7 @@ pub(crate) fn toggle_in(dir: &Path, id: u8) {
         SHIFT_NO_CONFIRM => SHIFT_SKIP_CONFIRM,
         DELETE_PERM => DELETE_PERMANENTLY,
         EMPTY_CLICK_UP => NO_EMPTY_CLICK_UP,
+        FULL_MENU => FULL_MENU_MARKER,
         _ => return,
     };
     let on = flag_in(dir, id).unwrap_or(false);

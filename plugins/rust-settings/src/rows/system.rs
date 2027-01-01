@@ -126,11 +126,8 @@ fn wu_rows_of(s: &wu::State) -> Vec<Row> {
     rows
 }
 
-pub(crate) fn menu_rows() -> Vec<Row> {
-    let mut rows = menu::custom_ui::rows();
-    rows.push(Row::Header(tr!("rust_settings.what_programs_add_to_the_right_click_men").into()));
-    rows.push(Row::Info(tr!("rust_settings.takes_effect").into(), tr!("rust_settings.after_the_file_manager_restarts_or_you_s").into()));
-    for e in menu::entries() {
+fn push_menu_entries(rows: &mut Vec<Row>, entries: Vec<menu::Entry>) {
+    for e in entries {
         let open = menu::is_open(&e.clsid);
         let details = e.details.clone();
         rows.push(Row::Menu(e));
@@ -138,6 +135,27 @@ pub(crate) fn menu_rows() -> Vec<Row> {
             rows.extend(details.into_iter().map(Row::Detail));
         }
     }
+}
+
+pub(crate) fn menu_rows() -> Vec<Row> {
+    let mut rows = menu::custom_ui::rows();
+    let (cloud, apps): (Vec<_>, Vec<_>) = menu::entries().into_iter().partition(|e| e.cloud);
+    let restart_note = || Row::Info(
+        tr!("rust_settings.takes_effect").into(),
+        tr!("rust_settings.after_the_file_manager_restarts_or_you_s").into(),
+    );
+    if !cloud.is_empty() {
+        rows.push(Row::Header(tr!("rust_settings.ctx_cloud_storage").into()));
+        rows.push(restart_note());
+        push_menu_entries(&mut rows, cloud);
+    } else {
+        rows.push(Row::Header(tr!("rust_settings.ctx_app_extensions").into()));
+        rows.push(restart_note());
+        push_menu_entries(&mut rows, apps);
+        return rows;
+    }
+    rows.push(Row::Header(tr!("rust_settings.ctx_app_extensions").into()));
+    push_menu_entries(&mut rows, apps);
     rows
 }
 
