@@ -70,15 +70,24 @@ jobs:
       - name: Check ADR-0001 file length
         run: python -X utf8 scripts/check-adr-lines.py ${{ github.event_name == 'pull_request' && '--base HEAD^1' || '--warn-only' }}
       - name: Build all (plugins, payload, installer)
+        if: github.event_name != 'workflow_dispatch'
         env:
           WINRUST_DEV_BUILD: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'HuhDept/WinRust') && '1' || '0' }}
           WINRUST_DEV_SHA: ${{ github.sha }}
           WINRUST_DEV_RUN_ID: ${{ github.run_id }}
           WINRUST_DEV_RUN_NUMBER: ${{ github.run_number }}
         run: powershell -ExecutionPolicy Bypass -File scripts\build-all.ps1
+      - name: Check rust-settings
+        if: github.event_name == 'workflow_dispatch'
+        run: powershell -ExecutionPolicy Bypass -File scripts\check.ps1 -p rust-settings
+      - name: Build rust-settings
+        if: github.event_name == 'workflow_dispatch'
+        run: cargo build --release --locked -p rust-settings
       - name: Test localized WinTools shortcuts
+        if: github.event_name != 'workflow_dispatch'
         run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test-wintools-links.ps1
       - name: Clippy and tests
+        if: github.event_name != 'workflow_dispatch'
         run: powershell -ExecutionPolicy Bypass -File scripts\check.ps1
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'push'
