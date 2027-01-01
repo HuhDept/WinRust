@@ -982,3 +982,5 @@
 "topbar.ocr_recognizing" = "Recognizing text..."
 "topbar.ocr_copy_all" = "Copy all text"
 "topbar.ocr_back" = "Back"
+
+"topbar.tray_overflow_hint" = "Show instructions in tray overflow"

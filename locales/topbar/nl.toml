@@ -980,3 +980,5 @@
 "topbar.ocr_recognizing" = "Tekst herkennen..."
 "topbar.ocr_copy_all" = "Alle tekst kopiëren"
 "topbar.ocr_back" = "Terug"
+
+"topbar.tray_overflow_hint" = "Instructies bij verborgen systeemvakpictogrammen tonen"
