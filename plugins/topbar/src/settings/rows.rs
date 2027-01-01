@@ -68,17 +68,17 @@ pub(super) unsafe fn start_logo_row() -> Row {
     )
 }
 
-/// The never-combine switch as a three-way choice: off (one icon-only button per app), a titled button per
+/// The taskbar button mode as a three-way choice: one icon-only button per app, a titled button per
 /// window, or an icon-only button per window. The file keeps 0/1/2, 1 being what the old toggle wrote.
 pub(super) unsafe fn combine_row() -> Row {
-    choice(tr!("topbar.never_combine_taskbar_buttons"), &[
-        (0u32, tr!("topbar.off_combine").to_string()),
-        (1u32, tr!("topbar.titles").to_string()),
-        (2u32, tr!("topbar.icons").to_string()),
+    choice(tr!("topbar.taskbar_button_mode"), &[
+        (0u32, tr!("topbar.button_mode_combine").to_string()),
+        (1u32, tr!("topbar.button_mode_titles").to_string()),
+        (2u32, tr!("topbar.button_mode_icons").to_string()),
     ], crate::button_mode() as u32, |v| {
         crate::set_opt(Opt::NeverCombine, v);
         refresh_buttons();
         second::invalidate();
         relook(true);
-    }).hint(tr!("topbar.off_the_windows_of_one_app_share_one_ico"))
+    }).hint(tr!("topbar.button_mode_hint"))
 }

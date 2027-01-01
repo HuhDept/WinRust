@@ -281,11 +281,10 @@ fn start_shell_explorer_with(
         }
         None => None,
     };
-    if permanent {
-        if let Some(g) = guard.as_mut() {
+    if permanent
+        && let Some(g) = guard.as_mut() {
             g.disarm();
         }
-    }
     kill_runtime();
     if !launch_explorer() {
         return Err(std::io::Error::other("explorer.exe was not started"));

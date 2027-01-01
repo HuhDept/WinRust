@@ -164,3 +164,4 @@
 "tables.winrust_player" = "WinRust Medienwiedergabe"
 "tables.winrust_registry_editor" = "WinRust Registrierungs-Editor"
 "tables.yellow" = "Gelb"
+"tables.the_regular_explorer_will_be_disabled_after_inst_2" = "Der reguläre Explorer wird DEAKTIVIERT: Nach der Installation stellen topbar und rust-explorer die Taskleiste, den Desktop und Ordnerfenster bereit. Installieren Sie zuerst topbar, sonst fehlt die Leiste. Um RAM zu sparen, wird auch der Dienst InventorySvc deaktiviert, DoSvc auf manuell gestellt und svchost-Dienste zusammengefasst (vollständig nach einem Neustart); das Deinstallieren des Plugins stellt sie wieder her. Falls etwas schiefgeht: Strg+Alt+Entf, Task-Manager, Neuen Task ausführen, explorer.exe; danach das Plugin deinstallieren."

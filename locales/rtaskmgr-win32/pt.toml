@@ -419,3 +419,4 @@
 "rtaskmgr.ram_disk_paging_thrash_disk_0_pages_s_at" = "Paginação intensa RAM↔disco (Disco {}): {:.0} pág./s com latência de {:.1} ms. Falta de memória está saturando o disco — feche apps pesados."
 "rtaskmgr.rule_pid_used_cpu_0_priority_lowered" = "Regra: '{}' (PID {}) usou CPU > {:.0}% - prioridade reduzida"
 "rtaskmgr.the_disk_responds_slowly_0_ms_per_reques" = "O disco responde devagar: {:.0} ms por solicitação com {:.0}% de uso (um SSD normalmente leva poucos ms). Em um HDD, apps e jogos carregam devagar; em um SSD, verifique a saúde e o espaço livre."
+"rtaskmgr.s" = "{} (+{} s)"

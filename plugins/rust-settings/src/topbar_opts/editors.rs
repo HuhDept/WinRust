@@ -56,12 +56,11 @@ const HIDE_TRAY_TEMPLATE: &str = "# Tray icons to hide, one per line: exe name (
 pub(super) fn with_kv_line(text: &str, key: &str, val: &str) -> String {
     let mut found = false;
     let mut out: Vec<String> = text.lines().map(|l| {
-        if let Some((k, _)) = l.trim_start().split_once('=') {
-            if k.trim().eq_ignore_ascii_case(key) {
+        if let Some((k, _)) = l.trim_start().split_once('=')
+            && k.trim().eq_ignore_ascii_case(key) {
                 found = true;
                 return format!("{key} = {val}");
             }
-        }
         l.to_string()
     }).collect();
     if !found { out.push(format!("{key} = {val}")); }

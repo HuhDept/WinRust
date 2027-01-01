@@ -33,12 +33,11 @@ fn parse_file(file: &[u8]) -> Vec<PathBuf> {
 fn resolve_pin(raw: &str) -> Option<PathBuf> {
     let raw = raw.trim_end_matches('\0').trim();
     if raw.is_empty() { return None; }
-    if let Some((tag, rest)) = raw.split_once(':') {
-        if tag.eq_ignore_ascii_case("knownfolder") {
+    if let Some((tag, rest)) = raw.split_once(':')
+        && tag.eq_ignore_ascii_case("knownfolder") {
             let guid = parse_guid(rest)?;
             return crate::sh::known_dir(&guid);
         }
-    }
     if raw.starts_with("::") || raw.starts_with("shell:") { return None; }
     Some(PathBuf::from(raw))
 }

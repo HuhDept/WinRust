@@ -234,9 +234,8 @@ pub unsafe fn set_drag_ghost(list: HWND, ghost: Option<DragGhost>) {
     let new_rect = ghost.as_ref().and_then(drag_ghost_bounds);
     let old = STATE.with_borrow_mut(|s| std::mem::replace(&mut s.drag_ghost, ghost));
     let mut dirty = new_rect.unwrap_or(RECT { left: 0, top: 0, right: 0, bottom: 0 });
-    if let Some(g) = old {
-        if let Some(r) = drag_ghost_bounds(&g) { dirty = rect_union(dirty, r); }
-    }
+    if let Some(g) = old
+        && let Some(r) = drag_ghost_bounds(&g) { dirty = rect_union(dirty, r); }
     if !rect_empty(dirty) { render_core(list, Some(dirty), None); }
 }
 

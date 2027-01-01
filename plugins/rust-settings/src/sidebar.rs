@@ -121,11 +121,10 @@ pub(super) unsafe fn key(hwnd: HWND, k: VIRTUAL_KEY) {
             InvalidateRect(hwnd, null(), 0);
             return;
         }
-        if k == VK_RETURN {
-            if let Some(i) = APP.with_borrow(|a| resolve_item(&entries(&a.pages, &a.nav_query), picked)) {
+        if k == VK_RETURN
+            && let Some(i) = APP.with_borrow(|a| resolve_item(&entries(&a.pages, &a.nav_query), picked)) {
                 open(hwnd, i);
             }
-        }
         close_search(hwnd);
     }
 }

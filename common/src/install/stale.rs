@@ -18,11 +18,10 @@ pub fn is_running_stale(proc_path_lower: &str, target_lower: &str, created_100ns
     if proc_path_lower.starts_with(&format!("{target_lower}.old")) {
         return true;
     }
-    if proc_path_lower == target_lower {
-        if let (Some(c), Some(m)) = (created_100ns, file_mtime_100ns) {
+    if proc_path_lower == target_lower
+        && let (Some(c), Some(m)) = (created_100ns, file_mtime_100ns) {
             return c.saturating_add(10_000_000) < m;
         }
-    }
     false
 }
 

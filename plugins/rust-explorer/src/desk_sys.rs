@@ -67,11 +67,10 @@ pub(crate) fn toggle_sysicons() {
 /// rows off the drop targets; the home folder is a real folder and accepts drops.
 pub(crate) fn special_desktop_rows() -> Vec<Row> {
     let mut rows = vec![];
-    if !deskicons::hidden(deskicons::USERS_FILES) {
-        if let Some(home) = home_row().filter(|p| Path::new(p).is_dir()) {
+    if !deskicons::hidden(deskicons::USERS_FILES)
+        && let Some(home) = home_row().filter(|p| Path::new(p).is_dir()) {
             rows.push(Row { avail: 0, display_date: None, name: home, dir: true, size: 0, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 });
         }
-    }
     for (name, clsid) in [(THIS_PC_NS, deskicons::THIS_PC), (NETWORK, deskicons::NETWORK)] {
         if !deskicons::hidden(clsid) { rows.push(Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 0, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 }); }
     }
