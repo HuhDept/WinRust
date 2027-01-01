@@ -75,7 +75,7 @@ fn head(sec: Section, title: &str) -> NavItem {
 
 fn drive_item(d: &Drive) -> NavItem {
     NavItem {
-        title: d.title.clone(), path: PathBuf::from(&d.root), glyph: if d.icon == SIID_DRIVENET { "\u{E8CE}" } else { "\u{EDA2}" },
+        title: d.title.clone(), path: PathBuf::from(&d.root), glyph: if d.phone { "\u{E8EA}" } else if d.icon == SIID_DRIVENET { "\u{E8CE}" } else { "\u{EDA2}" },
         cap: d.cap, sec: None, depth: 0,
     }
 }

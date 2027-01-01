@@ -21,7 +21,7 @@ pub(crate) fn wsl_distros() -> Vec<String> {
     out
 }
 
-pub(crate) struct Drive { pub(crate) root: String, pub(crate) title: String, pub(crate) kind: &'static str, pub(crate) cap: Option<(u64, u64)>, pub(crate) icon: SHSTOCKICONID, pub(crate) sys: i32 } // sys: the row's icon in the system image list (the drive's own, else the stock one), -1 = none
+pub(crate) struct Drive { pub(crate) root: String, pub(crate) title: String, pub(crate) kind: &'static str, pub(crate) cap: Option<(u64, u64)>, pub(crate) icon: SHSTOCKICONID, pub(crate) sys: i32, pub(crate) phone: bool } // sys: the row's icon in the system image list (the drive's own, else the stock one), -1 = none
 
 thread_local! {
     pub(crate) static DRIVES: RefCell<Vec<Drive>> = const { RefCell::new(Vec::new()) };
@@ -100,8 +100,16 @@ pub(crate) fn drive_inventory() -> Vec<Drive> {
             // A network drive keeps the stock icon: asking the shell about a dead share can stall the UI.
             let sys = if icon == SIID_DRIVENET { -1 } else { own_icon(&path) };
             let sys = if sys >= 0 { sys } else { stock_icon(icon) };
-            drives.push(Drive { root, title: format!("{name} ({letter}:)"), kind, cap, icon, sys });
+            drives.push(Drive { root, title: format!("{name} ({letter}:)"), kind, cap, icon, sys, phone: false });
         }
+    }
+    // Phone Link exposes wirelessly connected phones as folders under %USERPROFILE%\CrossDevice.
+    // Use the stock icon: asking the shell for a CrossDevice folder can stall while Phone Link is offline.
+    for (name, path) in crate::cross_device::phones() {
+        let root = path.to_string_lossy().into_owned();
+        let sys = stock_icon(SIID_DRIVEFIXED);
+        let kind = t!("Телефон", "Phone", ar: "هاتف", ja: "スマートフォン", pt: "Telefone", zh: "手机", cs: "Telefon", es: "Teléfono", de: "Smartphone", fr: "Téléphone", tr: "Telefon", tw: "手機", ko: "휴대폰", uk: "Телефон", pl: "Telefon");
+        drives.push(Drive { root, title: name, kind, cap: None, icon: SIID_DRIVEFIXED, sys, phone: true });
     }
     drives
 }
@@ -209,7 +217,7 @@ pub(crate) fn drive_info(root: &str) -> Option<(String, &'static str, Option<(u6
 
 /// Classify from the sidebar's inventory without asking the filesystem again.
 pub(crate) fn known_local_drive(letter: u8) -> bool {
-    DRIVES.with_borrow(|drives| drives.iter().any(|d| d.root.as_bytes()[0].eq_ignore_ascii_case(&letter) && d.icon != SIID_DRIVENET))
+    DRIVES.with_borrow(|drives| drives.iter().any(|d| !d.phone && d.root.as_bytes()[0].eq_ignore_ascii_case(&letter) && d.icon != SIID_DRIVENET))
 }
 
 pub fn drive_text(root: &str, column: i32) -> String {
@@ -274,7 +282,7 @@ mod capacity_tests {
     use super::{Drive, update_capacity};
 
     fn drive(root: &str, cap: Option<(u64, u64)>) -> Drive {
-        Drive { root: root.into(), title: String::new(), kind: "", cap, icon: 0, sys: -1 }
+        Drive { root: root.into(), title: String::new(), kind: "", cap, icon: 0, sys: -1, phone: false }
     }
 
     #[test]
@@ -330,7 +338,7 @@ mod nav_tab_tests {
     #[test]
     fn portable_devices_appear_in_this_pc_without_polluting_drive_letters() {
         let phone = PathBuf::from(crate::sh::PORTABLE).join("XPLORE 6");
-        super::DRIVES.set(vec![super::Drive { root: r"C:\".into(), title: "System (C:)".into(), kind: "Local disk", cap: None, icon: super::SIID_DRIVEFIXED, sys: 7 }]);
+        super::DRIVES.set(vec![super::Drive { root: r"C:\".into(), title: "System (C:)".into(), kind: "Local disk", cap: None, icon: super::SIID_DRIVEFIXED, sys: 7, phone: false }]);
         super::DEVICES.set(vec![crate::sh::PortableDevice { name: "XPLORE 6".into(), path: phone.clone(), icon: 50 }]);
 
         let rows = super::drive_rows();
