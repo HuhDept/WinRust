@@ -18,6 +18,11 @@ struct WriteQueue {
 
 static WRITES: Mutex<WriteQueue> = Mutex::new(WriteQueue { running: false, pending: Vec::new() });
 
+pub(super) fn busy() -> bool {
+    let q = WRITES.lock().unwrap_or_else(|e| e.into_inner());
+    q.running || !q.pending.is_empty()
+}
+
 #[derive(Clone, Copy)]
 struct RawMonitor {
     id: isize,
@@ -97,7 +102,19 @@ pub(super) fn queue_writes(items: Vec<PendingWrite>) {
             for item in batch {
                 write_level(item.id, item.kind, item.level);
             }
-            wake_reads(BRIGHTNESS_CHANGED);
+            let done = {
+                let mut q = WRITES.lock().unwrap_or_else(|e| e.into_inner());
+                if q.pending.is_empty() {
+                    q.running = false;
+                    true
+                } else {
+                    false
+                }
+            };
+            if done {
+                wake_reads(BRIGHTNESS_CHANGED);
+                return;
+            }
         });
     }
 }

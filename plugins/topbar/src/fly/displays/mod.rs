@@ -5,7 +5,9 @@ use super::reads::ReadSlot;
 
 mod io;
 mod layout;
+mod relative;
 use io::{PendingWrite, queue_writes, read_displays};
+use relative::RelativeScale;
 pub(in crate::fly) use layout::{
     CARD_TOP, MASTER_H, MASTER_TOP, W, clamp_scroll, current_metrics, rects as display_rects, row_y, size as panel_size,
 };
@@ -23,6 +25,7 @@ pub(in crate::fly) struct Display {
 thread_local! {
     static READ: RefCell<ReadSlot<Vec<Display>>> = const { RefCell::new(ReadSlot::new()) };
     pub(in crate::fly) static DISPLAYS: RefCell<Vec<Display>> = const { RefCell::new(Vec::new()) };
+    static RELATIVE: RefCell<RelativeScale> = const { RefCell::new(RelativeScale::new()) };
     pub(in crate::fly) static BACK: Cell<bool> = const { Cell::new(false) };
     static BACK_NEXT: Cell<bool> = const { Cell::new(false) };
     pub(in crate::fly) static SCROLL: Cell<i32> = const { Cell::new(0) };
@@ -30,14 +33,27 @@ thread_local! {
     static DRAG_ID: Cell<Option<isize>> = const { Cell::new(None) };
 }
 
-/// Updates every controllable display together (the general Quick Settings and flyout slider).
+fn snapshot_levels(ds: &[Display]) -> Vec<(isize, i32)> {
+    ds.iter().map(|d| (d.id, d.level)).collect()
+}
+
+/// Updates every controllable display proportionally (the general Quick Settings and flyout slider),
+/// preserving the relative brightness between monitors.
 pub(in crate::fly) fn set_all(level: i32) {
     let level = level.clamp(1, 100);
     BRIGHT.set(level);
-    let items = DISPLAYS.with_borrow_mut(|ds| ds.iter_mut().map(|d| {
-        d.level = level;
-        PendingWrite { id: d.id, kind: d.kind, level }
-    }).collect());
+    invalidate_read();
+    let items = DISPLAYS.with_borrow_mut(|ds| {
+        let cur = snapshot_levels(ds);
+        let targets = RELATIVE.with_borrow_mut(|rel| rel.apply(level, &cur));
+        ds.iter_mut()
+            .zip(targets)
+            .map(|(d, (_, target))| {
+                d.level = target;
+                PendingWrite { id: d.id, kind: d.kind, level: target }
+            })
+            .collect()
+    });
     queue_writes(items);
 }
 
@@ -48,12 +64,15 @@ fn slide(id: isize, x: i32, rect: RECT) -> bool {
     if v == cur {
         return false;
     }
-    DISPLAYS.with_borrow_mut(|ds| {
+    let levels = DISPLAYS.with_borrow_mut(|ds| {
         if let Some(d) = ds.iter_mut().find(|d| d.id == id) {
             d.level = v;
         }
+        snapshot_levels(ds)
     });
+    BRIGHT.set(RELATIVE.with_borrow_mut(|rel| rel.on_single_change(&levels)));
     if let Some(level) = write {
+        invalidate_read();
         queue_writes(vec![PendingWrite { id, kind, level }]);
         return true;
     }
@@ -64,7 +83,7 @@ fn slide(id: isize, x: i32, rect: RECT) -> bool {
 pub(in crate::fly) fn step(id: isize, delta: i32) -> bool {
     let mut changed = false;
     let mut write = None;
-    DISPLAYS.with_borrow_mut(|ds| {
+    let levels = DISPLAYS.with_borrow_mut(|ds| {
         if let Some(d) = ds.iter_mut().find(|d| d.id == id) {
             let v = (d.level + delta).clamp(1, 100);
             if v != d.level {
@@ -73,8 +92,11 @@ pub(in crate::fly) fn step(id: isize, delta: i32) -> bool {
                 changed = true;
             }
         }
+        snapshot_levels(ds)
     });
     if changed {
+        BRIGHT.set(RELATIVE.with_borrow_mut(|rel| rel.on_single_change(&levels)));
+        invalidate_read();
         queue_writes(write.into_iter().collect());
     }
     changed
@@ -101,6 +123,9 @@ pub(in crate::fly) fn invalidate_read() {
 }
 
 pub(in crate::fly) fn start_read(generation: u64, wake: impl FnOnce() + Send + 'static) {
+    if io::busy() {
+        return;
+    }
     READ.with_borrow_mut(|slot| slot.start(generation, read_displays, wake));
 }
 
@@ -110,16 +135,10 @@ pub(in crate::fly) fn deliver(generation: u64) -> bool {
     if DRAG.get() == 2 || DRAG.get() == DRAG_DISPLAY {
         return false;
     }
-    let first = list.first().map(|d| d.level);
+    let levels = snapshot_levels(&list);
     DISPLAYS.with_borrow_mut(|cur| *cur = list);
-    // The general slider is independent of the per-monitor rows; only seed it when it has no value yet.
-    if let Some(level) = first {
-        if BRIGHT.get() < 0 {
-            BRIGHT.set(level);
-        }
-    } else {
-        BRIGHT.set(-1);
-    }
+    let master = RELATIVE.with_borrow_mut(|rel| rel.on_deliver(&levels));
+    BRIGHT.set(master);
     true
 }
 
@@ -137,6 +156,7 @@ pub(in crate::fly) fn drag_end() {
     if let Some(id) = DRAG_ID.take()
         && let Some((kind, level)) = DISPLAYS.with_borrow(|ds| ds.iter().find(|d| d.id == id).map(|d| (d.kind, d.level)))
     {
+        invalidate_read();
         queue_writes(vec![PendingWrite { id, kind, level }]);
     }
 }
