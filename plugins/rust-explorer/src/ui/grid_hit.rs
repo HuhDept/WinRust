@@ -109,11 +109,10 @@ unsafe fn grid_item_in_range(h: HWND, base: usize, count: usize, cx: i32, cy: i3
 /// Selected items take priority when expanded.
 pub(crate) unsafe fn grid_item_at(h: HWND, cr: RECT, pt: POINT) -> Option<usize> {
     if !pt_in_rect(cr, pt) { return None; }
-    if let Ok(i) = usize::try_from(native_hit(h, pt)) {
-        if let Some(r) = item_bounds(h, i) && pt_in_rect(grid_item_rect(h, r), pt) {
+    if let Ok(i) = usize::try_from(native_hit(h, pt))
+        && let Some(r) = item_bounds(h, i) && pt_in_rect(grid_item_rect(h, r), pt) {
             return Some(i);
         }
-    }
     let Ok(n) = usize::try_from(SendMessageW(h, LVM_GETITEMCOUNT, 0, 0)) else { return None };
     if n == 0 { return None; }
     let view = SendMessageW(h, LVM_GETVIEW, 0, 0) as u32;
@@ -127,11 +126,10 @@ pub(crate) unsafe fn grid_item_at(h: HWND, cr: RECT, pt: POINT) -> Option<usize>
 /// inside the matching expanded group without misidentifying group headings or empty space.
 pub(crate) unsafe fn grouped_icon_item_at(h: HWND, cr: RECT, pt: POINT) -> Option<usize> {
     if !pt_in_rect(cr, pt) || heading_at(h, pt.x, pt.y).is_some() { return None; }
-    if let Ok(i) = usize::try_from(native_hit(h, pt)) {
-        if let Some(r) = item_bounds(h, i) && pt_in_rect(r, pt) {
+    if let Ok(i) = usize::try_from(native_hit(h, pt))
+        && let Some(r) = item_bounds(h, i) && pt_in_rect(r, pt) {
             return Some(i);
         }
-    }
     let Ok(n) = usize::try_from(SendMessageW(h, LVM_GETITEMCOUNT, 0, 0)) else { return None };
     if n == 0 { return None; }
     let small = is_small_native(h);
@@ -297,7 +295,7 @@ mod tests {
             RegisterClassW(&wc);
 
             let host = CreateWindowExW(0, cls.as_ptr(), ptr::null(), WS_POPUP, 0, 0, 640, 480, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
-            let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | LVS_ICON | LVS_SHOWSELALWAYS, 0, 0, 600, 440, host, 101 as _, inst, ptr::null());
+            let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | LVS_ICON | LVS_SHOWSELALWAYS | LVS_SHAREIMAGELISTS, 0, 0, 600, 440, host, 101 as _, inst, ptr::null());
             let il = ImageList_Create(96, 96, ILC_COLOR32, 4, 4);
             SendMessageW(list, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, il as isize);
             SendMessageW(list, LVM_SETICONSPACING, 0, ((160isize) << 16) | 150isize);
@@ -543,7 +541,7 @@ mod tests {
             RegisterClassW(&wc);
 
             let host = CreateWindowExW(0, cls.as_ptr(), ptr::null(), WS_POPUP, 0, 0, 900, 600, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
-            let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | LVS_ICON | LVS_SHOWSELALWAYS, 0, 0, 860, 560, host, 103 as _, inst, ptr::null());
+            let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | LVS_ICON | LVS_SHOWSELALWAYS | LVS_SHAREIMAGELISTS, 0, 0, 860, 560, host, 103 as _, inst, ptr::null());
             SetWindowTheme(list, w("Explorer").as_ptr(), ptr::null());
             let pad_h = sc(GROUP_HEAD_PAD);
             let il = ImageList_Create(96, 96 + pad_h, ILC_COLOR32, 4, 4);

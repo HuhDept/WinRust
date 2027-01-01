@@ -283,10 +283,9 @@ pub(super) fn seek_to(f: f32) {
     let len = DUR.get();
     let to = (len as f64 * f as f64) as i64;
     POS.set(to);
-    if let Some(p) = player() {
-        if len > 0 {
+    if let Some(p) = player()
+        && len > 0 {
             let _ = unsafe { p.SetPosition(&MFP_POSITIONTYPE_100NS, &PROPVARIANT::from(to)) };
         }
-    }
 }
 

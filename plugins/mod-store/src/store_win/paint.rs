@@ -78,7 +78,7 @@ unsafe fn draw(dc: HDC, w: i32, hgt: i32) {
         if r.3 < GRID_TOP - 4 || r.1 > SH - FOOT_H {
             continue;
         }
-        let hot = matches!(hover, Some(Hit::Card(x) | Hit::Button(x)) if x == k);
+        let hot = matches!(hover, Some(Hit::Card(x) | Hit::Button(x) | Hit::Update(x)) if x == k);
         rr(g, r, 16, if hot { mix(card_bg, txt, 0.06) } else { card_bg });
         // icon tile
         let tl = (r.0 + 18, r.1 + 18, r.0 + 70, r.1 + 70);
@@ -100,6 +100,7 @@ unsafe fn draw(dc: HDC, w: i32, hgt: i32) {
         };
         let (e, ok) = &all[i];
         let inst = mods::installed(&e.file);
+        let upd = crate::actions::update_available(&e.file);
         rr(g, tl, 14, tile(&e.name));
         let script = e.file.ends_with(".rhai");
         // badge
@@ -122,6 +123,19 @@ unsafe fn draw(dc: HDC, w: i32, hgt: i32) {
             (if bhot { mix(acc, txt, 0.18) } else { acc }, tr!("rust_search.install_2"), bg)
         };
         rr(g, b, 17, fill_c);
+        if upd {
+            let u = update_rect(r);
+            let uhot = hover == Some(Hit::Update(k));
+            let (ufill, ulc) = if doing {
+                (mix(card_bg, txt, 0.1), dim)
+            } else if uhot {
+                (mix(acc, txt, 0.18), bg)
+            } else {
+                (acc, bg)
+            };
+            rr(g, u, 17, ufill);
+            text(dc, fonts[F_BUTTON], ulc, rect(u), tr!("rust_search.update"), DT_SINGLELINE | DT_VCENTER | DT_CENTER);
+        }
         text(dc, fonts[F_ICON], (255, 255, 255), rect(tl), if script { "\u{E943}" } else { "\u{EA86}" }, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
         text(dc, fonts[F_SMALL], bc, rect(badge), bt, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
         text(dc, fonts[F_BUTTON], lc, rect(b), label, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
@@ -131,13 +145,13 @@ unsafe fn draw(dc: HDC, w: i32, hgt: i32) {
         text(dc, fonts[F_SMALL], dim, rect((r.0 + 86, r.1 + 46, r.2 - 18, r.1 + 68)), &by, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
         text(dc, fonts[F_BODY], mix(dim, txt, 0.25), rect((r.0 + 18, r.1 + 82, r.2 - 18, b.1 - 6)), &e.desc, DT_WORDBREAK | DT_EDITCONTROL | DT_END_ELLIPSIS);
         let tools = if inst { tools_of(*row) } else { None };
-        let mut free = b.0 - 10;
+        let mut free = (if upd { update_rect(r).0 } else { b.0 }) - 10;
         if let Some(c) = &tools {
             for (n, (glyph, hit, show)) in [("\u{E9D9}", Hit::Logs(k), true), ("\u{E713}", Hit::Settings(k), c.settings_file().exists())].into_iter().enumerate() {
                 if !show {
                     continue;
                 }
-                let tr = tool_rect(r, n as i32);
+                let tr = tool_rect(r, n as i32, upd);
                 rr(g, tr, 17, if hover == Some(hit) { mix(card_bg, txt, 0.18) } else { mix(card_bg, txt, 0.08) });
                 text(dc, fonts[F_GLYPH], txt, rect(tr), glyph, DT_SINGLELINE | DT_VCENTER | DT_CENTER);
                 free = tr.0 - 10;

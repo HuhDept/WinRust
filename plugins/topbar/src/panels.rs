@@ -113,11 +113,10 @@ pub(crate) fn parse(text: &str) -> Vec<Panel> {
                 _ => {}
             }
         }
-        if let Some(edge) = edge {
-            if !out.iter().any(|p: &Panel| p.edge == edge) && out.len() < MAX_EXTRA_PANELS {
+        if let Some(edge) = edge
+            && !out.iter().any(|p: &Panel| p.edge == edge) && out.len() < MAX_EXTRA_PANELS {
                 out.push(Panel { enabled, edge, modules });
             }
-        }
     }
     out
 }

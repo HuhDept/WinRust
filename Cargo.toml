@@ -145,6 +145,7 @@ members = [
     "plugins/purge",
     "plugins/rust-settings",
     "plugins/rust-shortcuts",
+    "plugins/mod-store",
     "plugins/wintools",
     "plugins/oxid-settings",
     "tools/winrust-sign",
@@ -181,9 +182,8 @@ path = "src/install/explorer/shell_opt_in.rs"
 
 [workspace.lints.clippy]
 # Handles are raw pointers everywhere in this WinAPI code; the rest are layout/style taste, not bugs.
-# Bug-finding lints (if_same_then_else, manual_checked_ops) are enabled with targeted #[allow] where intentional.
+# Bug-finding lints (if_same_then_else, manual_checked_ops) and collapsible_if are enabled with targeted #[allow] where intentional.
 not_unsafe_ptr_arg_deref = "allow"
-collapsible_if = "allow"
 collapsible_match = "allow"
 too_many_arguments = "allow"
 type_complexity = "allow"

@@ -118,9 +118,8 @@ fn read_info(p: &Path) -> Option<Vec<u8>> {
 fn item_from_found(f: &Found, only: Option<&[PathBuf]>, progress: bool) -> Option<Item> {
     if progress { READ.fetch_add(1, Relaxed); }
     let (size, deleted, orig) = parse_info(&read_info(&f.info)?)?;
-    if let Some(only) = only {
-        if !only.iter().any(|p| crate::pins::same_path(p, Path::new(&orig))) { return None; }
-    }
+    if let Some(only) = only
+        && !only.iter().any(|p| crate::pins::same_path(p, Path::new(&orig))) { return None; }
     Some(Item { info: f.info.clone(), data: f.data.clone(), orig: orig.into(), size, deleted, dir: f.dir, icon: -1 })
 }
 
