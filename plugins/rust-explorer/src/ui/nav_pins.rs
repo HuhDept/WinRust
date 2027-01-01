@@ -171,7 +171,7 @@ fn quick_rows_for(paths: Vec<PathBuf>, folders: &[pins::KnownFolder], roots: &[P
         }
         let glyph = match folders.iter().find(|f| pins::same_path(&f.path, &path)) {
             Some(f) => f.glyph,
-            None => if path.to_string_lossy().starts_with(r"\\") { "\u{E8CE}" } else { "\u{E718}" },
+            None => if path.to_string_lossy().starts_with(r"\\") { NET_GLYPH } else { "\u{E718}" },
         };
         NavItem { title: pins::title(&path, folders), path, glyph, cap: None, sec: None, depth: 0 }
     }).collect();

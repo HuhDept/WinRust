@@ -316,7 +316,7 @@ mod tests {
         assert_eq!(typed_row(0, "x"), -1);
         // This PC: by the volume label and by the letter
         show(THIS_PC, &[r"C:\", r"D:\"]);
-        ui::DRIVES.set([(r"C:\", "System (C:)"), (r"D:\", "Games (D:)")].map(|(root, title)| ui::Drive { root: root.into(), title: title.into(), kind: "", cap: None, icon: 0, sys: -1 }).into());
+        ui::DRIVES.set([(r"C:\", "System (C:)"), (r"D:\", "Games (D:)")].map(|(root, title)| ui::Drive { root: root.into(), title: title.into(), kind: "", cap: None, icon: 0, sys: -1, share: String::new() }).into());
         assert_eq!(typed_row(0, "games"), 1);
         assert_eq!(typed_row(0, "d"), 1);
         assert_eq!(typed_row(0, "c"), 0);

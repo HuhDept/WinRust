@@ -3,6 +3,9 @@ use super::*;
 use super::nav_pins::NAV;
 use std::cell::{Cell, RefCell};
 
+mod share_space;
+use share_space::SHARES;
+
 /// The installed Linux distributions, from the registry: asking the \\wsl.localhost share would start them.
 pub(crate) fn wsl_distros() -> Vec<String> {
     use windows_sys::Win32::System::Registry::*;
@@ -21,7 +24,7 @@ pub(crate) fn wsl_distros() -> Vec<String> {
     out
 }
 
-pub(crate) struct Drive { pub(crate) root: String, pub(crate) title: String, pub(crate) kind: &'static str, pub(crate) cap: Option<(u64, u64)>, pub(crate) icon: SHSTOCKICONID, pub(crate) sys: i32 } // sys: the row's icon in the system image list (the drive's own, else the stock one), -1 = none
+pub(crate) struct Drive { pub(crate) root: String, pub(crate) title: String, pub(crate) kind: &'static str, pub(crate) cap: Option<(u64, u64)>, pub(crate) icon: SHSTOCKICONID, pub(crate) sys: i32, pub(crate) share: String } // share: what tells one network drive from another, its `\\server\share` (the title if Windows cannot name it); sys: the row's icon in the system image list (the drive's own, else the stock one), -1 = none
 
 thread_local! {
     pub(crate) static DRIVES: RefCell<Vec<Drive>> = const { RefCell::new(Vec::new()) };
@@ -77,7 +80,7 @@ pub(crate) fn drive_inventory() -> Vec<Drive> {
                 6 => (tr!("rust_explorer.ram_disk"), SIID_DRIVEFIXED),
                 _ => continue,
             };
-            // Do not query a network share's metadata: an unavailable share can stall the UI.
+            // Do not query a network share's metadata here: an unavailable share can stall the UI. `share_space` asks for its space.
             let mut label = [0u16; 64];
             let mut cap = None;
             if icon != SIID_DRIVENET && GetVolumeInformationW(path.as_ptr(), label.as_mut_ptr(), label.len() as u32,
@@ -86,13 +89,14 @@ pub(crate) fn drive_inventory() -> Vec<Drive> {
                 cap = capacity(&root);
             }
             let mut label = wstr(label.as_ptr());
+            let mut share = String::new();
             if icon == SIID_DRIVENET {
                 // the local redirector's table, not the server: a dead share answers at once (#1109)
                 let (local, mut remote) = (w(&format!("{letter}:")), [0u16; 300]);
                 let mut len = remote.len() as u32;
                 if windows_sys::Win32::NetworkManagement::WNet::WNetGetConnectionW(local.as_ptr(), remote.as_mut_ptr(), &mut len) == 0 {
-                    let remote = wstr(remote.as_ptr());
-                    label = share_label(&remote).or_else(|| share_title(&remote)).unwrap_or_default();
+                    share = wstr(remote.as_ptr());
+                    label = share_label(&share).or_else(|| share_title(&share)).unwrap_or_default();
                 }
             }
             let name = if label.is_empty() { kind } else { &label };
@@ -100,9 +104,15 @@ pub(crate) fn drive_inventory() -> Vec<Drive> {
             // A network drive keeps the stock icon: asking the shell about a dead share can stall the UI.
             let sys = if icon == SIID_DRIVENET { -1 } else { own_icon(&path) };
             let sys = if sys >= 0 { sys } else { stock_icon(icon) };
-            drives.push(Drive { root, title: format!("{name} ({letter}:)"), kind, cap, icon, sys });
+            let title = format!("{name} ({letter}:)");
+            if icon == SIID_DRIVENET {
+                if share.is_empty() { share.clone_from(&title); }
+                cap = SHARES.poll(&root, &share, capacity);
+            }
+            drives.push(Drive { root, title, kind, cap, icon, sys, share });
         }
     }
+    SHARES.retain(|share| drives.iter().any(|d| d.share == share));
     drives
 }
 
@@ -120,13 +130,14 @@ fn shown(cap: (u64, u64)) -> (String, String, String, u128) {
     (size_text(cap.0), size_text(cap.1), free_text(cap), cap.0 as u128 * 1000 / cap.1.max(1) as u128)
 }
 
-/// Takes the new capacity of each drive that had one, if it looks different; true if any does. A drive without one is not
-/// asked: a network share can stall the UI, and an empty reader gets its own refresh when a card goes in. A failed read keeps
-/// the old value.
-fn update_capacity(drives: &mut [Drive], read: impl Fn(&str) -> Option<(u64, u64)>) -> bool {
+/// Takes the new capacity of each drive that had one, if it looks different; true if any does. A local drive without one is
+/// not asked: an empty reader gets its own refresh when a card goes in. A network drive can stall the UI, so `share` only
+/// tells what is known of it by now. A failed read keeps the old value.
+fn update_capacity(drives: &mut [Drive], read: impl Fn(&str) -> Option<(u64, u64)>, share: impl Fn(&Drive) -> Option<(u64, u64)>) -> bool {
     let mut changed = false;
-    for d in drives.iter_mut().filter(|d| d.cap.is_some()) {
-        if let Some(cap) = read(&d.root).filter(|&c| d.cap != Some(c) && d.cap.map(shown) != Some(shown(c))) {
+    for d in drives.iter_mut().filter(|d| d.cap.is_some() || d.icon == SIID_DRIVENET) {
+        let new = if d.icon == SIID_DRIVENET { share(d) } else { read(&d.root) };
+        if let Some(cap) = new.filter(|&c| d.cap != Some(c) && d.cap.map(shown) != Some(shown(c))) {
             d.cap = Some(cap);
             changed = true;
         }
@@ -134,12 +145,17 @@ fn update_capacity(drives: &mut [Drive], read: impl Fn(&str) -> Option<(u64, u64
     changed
 }
 
+/// The glyph of a network drive's row in the left pane. A pinned drive has another one, and no bar.
+pub(crate) const NET_GLYPH: &str = "\u{E8CE}";
+
 /// Free space moves while the window is open (#1746): reads it again for the drive rows and the left pane.
 /// True if something changed, so that the caller repaints the list.
-pub(crate) fn refresh_capacity() -> bool {
-    if !DRIVES.with_borrow_mut(|drives| update_capacity(drives, capacity)) { return false; }
+pub(crate) fn refresh_capacity() -> bool { refresh_from(capacity, |d| SHARES.poll(&d.root, &d.share, capacity)) }
+
+fn refresh_from(read: impl Fn(&str) -> Option<(u64, u64)>, share: impl Fn(&Drive) -> Option<(u64, u64)>) -> bool {
+    if !DRIVES.with_borrow_mut(|drives| update_capacity(drives, read, share)) { return false; }
     NAV.with_borrow_mut(|nav| {
-        for it in nav.iter_mut().filter(|it| it.cap.is_some()) {
+        for it in nav.iter_mut().filter(|it| it.cap.is_some() || it.glyph == NET_GLYPH) {
             if let Some((_, _, cap)) = it.path.to_str().and_then(drive_info) { it.cap = cap; }
         }
     });
@@ -271,19 +287,19 @@ mod share_title_tests {
 
 #[cfg(test)]
 mod capacity_tests {
-    use super::{Drive, update_capacity};
+    use super::{DRIVES, Drive, NAV, NET_GLYPH, SIID_DRIVENET, refresh_from, update_capacity};
 
     fn drive(root: &str, cap: Option<(u64, u64)>) -> Drive {
-        Drive { root: root.into(), title: String::new(), kind: "", cap, icon: 0, sys: -1 }
+        Drive { root: root.into(), title: String::new(), kind: "", cap, icon: 0, sys: -1, share: String::new() }
     }
 
     #[test]
     fn only_drives_with_a_capacity_are_read_again() {
         let mut drives = vec![drive("C:\\", Some((50, 100))), drive("N:\\", None)];
-        assert!(update_capacity(&mut drives, |root| { assert_eq!(root, "C:\\"); Some((40, 100)) }));
+        assert!(update_capacity(&mut drives, |root| { assert_eq!(root, "C:\\"); Some((40, 100)) }, |_| None));
         assert_eq!((drives[0].cap, drives[1].cap), (Some((40, 100)), None));
-        assert!(!update_capacity(&mut drives, |_| Some((40, 100)))); // the same: nothing to repaint
-        assert!(!update_capacity(&mut drives, |_| None)); // a failed read keeps what is shown
+        assert!(!update_capacity(&mut drives, |_| Some((40, 100)), |_| None)); // the same: nothing to repaint
+        assert!(!update_capacity(&mut drives, |_| None, |_| None)); // a failed read keeps what is shown
         assert_eq!(drives[0].cap, Some((40, 100)));
     }
 
@@ -291,8 +307,31 @@ mod capacity_tests {
     fn a_few_bytes_that_no_text_shows_are_no_change() {
         const GB: u64 = 1 << 30;
         let mut drives = vec![drive("C:\\", Some((50 * GB, 100 * GB)))];
-        assert!(!update_capacity(&mut drives, |_| Some((50 * GB + 4096, 100 * GB))));
-        assert!(update_capacity(&mut drives, |_| Some((49 * GB, 100 * GB))));
+        assert!(!update_capacity(&mut drives, |_| Some((50 * GB + 4096, 100 * GB)), |_| None));
+        assert!(update_capacity(&mut drives, |_| Some((49 * GB, 100 * GB)), |_| None));
+    }
+
+    #[test]
+    fn a_network_drive_gets_its_bar_when_the_share_answers() {
+        let mut drives = vec![Drive { icon: SIID_DRIVENET, ..drive("N:\\", None) }];
+        let never = |_: &str| panic!("a share must not be read on the window's thread");
+        assert!(!update_capacity(&mut drives, never, |_| None)); // no answer yet
+        assert!(update_capacity(&mut drives, never, |_| Some((40, 100))));
+        assert_eq!(drives[0].cap, Some((40, 100)));
+        assert!(!update_capacity(&mut drives, never, |_| None));
+        assert_eq!(drives[0].cap, Some((40, 100)));
+    }
+
+    #[test]
+    fn a_share_s_answer_reaches_its_row_in_the_left_pane() {
+        let row = |path: &str, glyph| crate::ui::NavItem { title: String::new(), path: path.into(), glyph, cap: None, sec: None, depth: 0 };
+        DRIVES.set(vec![Drive { icon: SIID_DRIVENET, ..drive("N:\\", None) }]);
+        NAV.set(vec![row("N:\\", NET_GLYPH), row("N:\\", "\u{E718}"), row(r"\\nas\leo", NET_GLYPH)]);
+        assert!(!refresh_from(|_| None, |_| None));
+        assert!(refresh_from(|_| None, |_| Some((40, 100))));
+        assert_eq!(NAV.with_borrow(|nav| nav.iter().map(|it| it.cap).collect::<Vec<_>>()), [Some((40, 100)), None, None]); // not the pinned ones
+        DRIVES.take();
+        NAV.take();
     }
 }
 
@@ -330,7 +369,7 @@ mod nav_tab_tests {
     #[test]
     fn portable_devices_appear_in_this_pc_without_polluting_drive_letters() {
         let phone = PathBuf::from(crate::sh::PORTABLE).join("XPLORE 6");
-        super::DRIVES.set(vec![super::Drive { root: r"C:\".into(), title: "System (C:)".into(), kind: "Local disk", cap: None, icon: super::SIID_DRIVEFIXED, sys: 7 }]);
+        super::DRIVES.set(vec![super::Drive { root: r"C:\".into(), title: "System (C:)".into(), kind: "Local disk", cap: None, icon: super::SIID_DRIVEFIXED, sys: 7, share: String::new() }]);
         super::DEVICES.set(vec![crate::sh::PortableDevice { name: "XPLORE 6".into(), path: phone.clone(), icon: 50 }]);
 
         let rows = super::drive_rows();
