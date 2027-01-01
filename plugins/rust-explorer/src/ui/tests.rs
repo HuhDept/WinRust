@@ -740,7 +740,10 @@ mod heading_tests {
             let glist = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | LVS_ICON | LVS_SHAREIMAGELISTS, 0, 0, 820, 760, h, ptr::null_mut(), inst, ptr::null());
             let himl = ImageList_Create(32, 32, ILC_COLOR32, 4, 4);
             SendMessageW(glist, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, himl as isize);
-            // Five groups of 72: G0 tail visible above the folded G1, seed block in G2, G4 head
+            // The viewport and icons have fixed pixel sizes. Set the grid in the
+            // same units so both edge groups fit even at high display scaling.
+            SendMessageW(glist, LVM_SETICONSPACING, 0, (76 << 16) | 76);
+            // G0 tail visible above the folded G1, seed block in G2, G4 head
             // visible below the folded G3 — apart stays true whichever outside group folds.
             for (i, title) in ["Group0", "Group1", "Group2", "Group3", "Group4"].iter().enumerate() {
                 let mut text = w(title);
@@ -782,7 +785,9 @@ mod heading_tests {
             assert_ne!(SendMessageW(glist, LVM_ISITEMVISIBLE, 71, 0), 0, "group 0 tail must be visible");
             assert_ne!(SendMessageW(glist, LVM_ISITEMVISIBLE, 170, 0), 0, "the seed must be visible");
             assert_ne!(SendMessageW(glist, LVM_ISITEMVISIBLE, 252, 0), 0, "group 4 head must be visible");
-            let pitch = SendMessageW(glist, LVM_GETITEMSPACING, 1, 0) & 0xFFFF;
+            // Place the same seed near the top on the next scroll. The small
+            // icon spacing is unrelated to the large-icon group geometry.
+            let seed_scroll = (rect_of(170).top - 40) as isize;
             let mut st = sample_state(r"C:\Groups", &["f"; 432]).into_inner();
             st.list = glist;
             st.glist = glist;
@@ -808,11 +813,12 @@ mod heading_tests {
             thumbq::THUMBS.prune_era(crate::wm::LISTING.bump());
             thumbq::THUMBS.look_at(snap1.0, snap1.1, true);
             set_thumb(top_visible_g0, -2);
-            SendMessageW(glist, LVM_SCROLL, 0, pitch);
+            SendMessageW(glist, LVM_SCROLL, 0, seed_scroll);
             assert_eq!(SendMessageW(glist, LVM_ISITEMVISIBLE, top_visible_g0, 0), 0, "the scroll took the top group-0 row offscreen");
             set_thumb(252, -2);
             MoveWindow(glist, 0, 0, 820, 300, 1); // shrink: the group-4 head leaves the screen, the range changes
             assert_eq!(SendMessageW(glist, LVM_ISITEMVISIBLE, 252, 0), 0, "the resize took the group-4 head offscreen");
+            assert_ne!(SendMessageW(glist, LVM_ISITEMVISIBLE, 170, 0), 0, "the seed stayed on screen");
             handlers::look_at_row(h, 170);
             let snap2 = thumbq::THUMBS.view_snapshot().0;
             assert_ne!(snap2, snap1, "the scroll changed the measured range (generation bump at the same seed)");
