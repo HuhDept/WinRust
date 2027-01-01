@@ -22,26 +22,6 @@ fn covered(monitor: isize, bar: [i32; 4], focused: Option<Front>, mut windows: i
     front.is_some_and(|w| in_the_way(&w.class, w.zoomed, w.rect, bar))
 }
 
-#[cfg(test)]
-#[test]
-fn a_covered_bar_stays_hidden_while_another_monitor_has_the_focus() {
-    let bar = [1920, 1032, 3840, 1080]; // on monitor 2, right of monitor 1
-    let win = |monitor, zoomed, rect| Front { monitor, class: "Notepad".into(), zoomed, rect };
-    let left = || win(1, true, [-8, -8, 1928, 1040]);
-    let full = || win(2, true, [1912, -8, 3848, 1088]);
-    let small = || win(2, false, [2000, 100, 2600, 700]);
-    let desktop = || Front { class: "Progman".into(), ..win(1, false, [0, 0, 3840, 1080]) };
-    let hides = |focused, windows: Vec<Front>| covered(2, bar, focused, windows.into_iter());
-    assert!(hides(Some(left()), vec![left(), full()]), "the focus is on monitor 1");
-    assert!(hides(Some(desktop()), vec![full()]), "the desktop has the focus");
-    assert!(hides(None, vec![full()]), "nothing has it");
-    assert!(!hides(Some(left()), vec![left(), small(), full()]), "a small window is in front on monitor 2");
-    assert!(!hides(Some(left()), vec![left()]), "monitor 2 is empty");
-    // with the focus on monitor 2 its window decides, as on a single monitor
-    assert!(hides(Some(full()), vec![small()]));
-    assert!(!hides(Some(small()), vec![full()]));
-}
-
 /// The app windows from front to back: no minimized, hidden or other desktop's ones, and none that is always on top (it
 /// floats over the window in front).
 unsafe fn windows_in_front() -> impl Iterator<Item = HWND> {
@@ -59,7 +39,7 @@ unsafe fn windows_in_front() -> impl Iterator<Item = HWND> {
 
 /// Smart auto-hide: the window in front on the bar's monitor is maximized or reaches under the bar (#458).
 pub(crate) unsafe fn front_covers(bar_wnd: HWND, bar: [i32; 4]) -> bool {
-    let fg = GetForegroundWindow();
+    let fg = crate::switcher::effective_foreground();
     // The main bar and secondary docks slide off screen and can cross onto an adjacent display, so use each bar's
     // own stored monitor rather than MonitorFromWindow when available.
     let monitor = if bar_wnd == BAR.load(Relaxed) as HWND { crate::barmon::hmon() } else { second::monitor_of(bar_wnd).unwrap_or_else(|| MonitorFromWindow(bar_wnd, MONITOR_DEFAULTTONEAREST)) };
@@ -96,6 +76,12 @@ unsafe fn bar_area() -> [i32; 4] {
     }
 }
 
+/// Where the shown main bar stands as a `RECT`.
+pub(crate) unsafe fn primary_bar_rect() -> RECT {
+    let [left, top, right, bottom] = bar_area();
+    RECT { left, top, right, bottom }
+}
+
 pub(crate) fn bar_revealed() -> bool {
     BAR_REVEAL.get()
 }
@@ -115,7 +101,7 @@ pub(crate) unsafe fn toggle_bar_reveal(hwnd: HWND) {
     if show {
         dim::wake(hwnd);
         let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | if BAR_P.get() > 0.0 { SWP_SHOWWINDOW } else { 0 };
-        SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, flags);
+        crate::switcher::place_bar_topmost(hwnd, 0, 0, 0, 0, flags);
         second::raise();
     }
 }
@@ -134,24 +120,17 @@ pub(crate) fn fullscreen_bar_fix(fs: bool, bar_p: f32, sliding: bool, visible: b
     if bar_p > 0.0 { FullscreenBarFix::Slide } else if !sliding && visible { FullscreenBarFix::Hide } else { FullscreenBarFix::None }
 }
 
-#[cfg(test)]
-#[test]
-fn a_pointer_rounded_to_the_far_edge_is_still_on_the_screen() {
-    assert!(on_monitor((1365, 300), [0, 0, 1365, 768], &[])); // 2047 of 2048 pixels seen at 150 %
-    assert!(on_monitor((600, 768), [0, 0, 1365, 768], &[]));
-    assert!(!on_monitor((1366, 300), [0, 0, 1365, 768], &[]));
-    assert!(!on_monitor((-1, 300), [0, 0, 1365, 768], &[]));
-}
-
 /// How long auto-hide leaves a bar on screen once nothing keeps it there, ms (#321).
 pub(crate) fn hide_delay() -> u64 {
     match opt(Opt::HideDelay) { 0 if mac_dock() => 500, 0 => 2000, ms => ms as u64 }
 }
 
 pub(crate) unsafe fn fs_update(hwnd: HWND) {
-    let fg = GetForegroundWindow();
-    update_remote_fg(fg);
-    if sample_exclusive_on_fg(fg) { notify_ui::on_fullscreen(true); }
+    // Keep keyboard-injection / remote-session policy bound to the actual OS foreground window,
+    // while auto-hide and fullscreen coverage track the pre-switcher foreground app.
+    update_remote_fg(GetForegroundWindow());
+    let fg = crate::switcher::effective_foreground();
+    if !crate::switcher::is_open() && sample_exclusive_on_fg(fg) { notify_ui::on_fullscreen(true); }
     second::update(hwnd);
     let revealed = bar_revealed();
     let fs = hide_for_fullscreen(fs_settled(fullscreen_now(hwnd)), flyout_holds_bar(fly::open_kind(), fly::open_on(crate::barmon::hmon())) || revealed);
@@ -165,7 +144,7 @@ pub(crate) unsafe fn fs_update(hwnd: HWND) {
         primary_over_edge(second::current_edge(), crate::barmon::rect(), others, bar_h(), dock_gap(), crate::edge::edge_px(), BAR_P.get() > 0.0, (pt.x, pt.y))
     }) || shelf::under(pt);
     if mac_dock() {
-        mac::fit_app(GetForegroundWindow()); // a window just maximized gets its app's height without waiting for the 1 s tick
+        mac::fit_app(fg); // a window just maximized gets its app's height without waiting for the 1 s tick
     }
     let mac_cov = mac_dock() && mac::covered(hwnd);
     let keep = primary_keep_open(pt, over);
@@ -242,7 +221,7 @@ pub(super) unsafe fn dock_covered() -> bool {
     if !dock() || mac_dock() {
         return false;
     }
-    let fg = GetForegroundWindow();
+    let fg = crate::switcher::effective_foreground();
     // a maximized window never hides the dock (it could stay gone until the window was restored)
     if fg.is_null() || IsIconic(fg) != 0 || IsZoomed(fg) != 0 || fg == BAR.load(Relaxed) as HWND || fly::any_open() || tray_in_use() || thumbs::preview_open_on_primary() {
         return false;

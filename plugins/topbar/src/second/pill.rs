@@ -26,7 +26,7 @@ pub(super) fn reach(m: [i32; 4], b: [i32; 4]) -> [i32; 4] {
 
 /// The window in front was dragged down under the dock `bar`: it gets out of the way, as the main one (`dock_covered`).
 pub(super) unsafe fn covered(bar: HWND, b: [i32; 4]) -> bool {
-    let fg = GetForegroundWindow();
+    let fg = crate::switcher::effective_foreground();
     // a maximized window never hides the dock (it could stay gone until the window was restored)
     over_windows() && !fg.is_null() && fg != bar && IsZoomed(fg) == 0 && crate::fullscreen::front_covers(bar, b)
 }

@@ -38,6 +38,9 @@ pub(crate) unsafe fn show_preview_pinned(btn: i32, cx: i32) -> bool {
 }
 
 unsafe fn show_preview_inner(bar: HWND, btn: i32, cx: i32, pinned: bool, pairs: Vec<(HWND, i32)>) -> bool {
+    if crate::switcher::is_open() {
+        return false;
+    }
     // every card must stay mapped to its own button while dead windows drop and the seen order re-sorts them
     let pairs = prepare_preview_pairs(pairs, |w| IsWindow(w) != 0);
     let pv = PVWND.get();

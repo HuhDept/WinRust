@@ -146,9 +146,8 @@ pub(crate) unsafe fn apply_hide_method(hwnd: super::HWND, method: HideMethod) {
             );
         }
         HideMethod::Topmost => {
-            super::SetWindowPos(
+            crate::switcher::place_bar_topmost(
                 hwnd,
-                super::HWND_TOPMOST,
                 0,
                 0,
                 0,

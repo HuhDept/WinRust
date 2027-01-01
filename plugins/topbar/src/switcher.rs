@@ -3,14 +3,17 @@
 
 use super::*;
 
+mod bounds;
 mod navigation;
 pub(super) mod recent;
 mod load; // the cards' icons and previews, one at a time
+pub(crate) use bounds::{effective_foreground, is_open, place_bar_topmost};
 thread_local! {
     pub(super) static SWWND: Cell<HWND> = const { Cell::new(null_mut()) }; // the Alt+Tab switcher
     pub(super) static SW: RefCell<(Vec<HWND>, usize)> = const { RefCell::new((Vec::new(), 0)) }; // its windows (z-order) and selection
-    static ORIGIN: Cell<HWND> = const { Cell::new(null_mut()) };
-    pub(super) static SW_MON: Cell<RECT> = const { Cell::new(RECT { left: 0, top: 0, right: 0, bottom: 0 }) }; // the monitor it is shown on
+    pub(in crate::switcher) static ORIGIN: Cell<HWND> = const { Cell::new(null_mut()) };
+    pub(super) static SW_HMON: Cell<HMONITOR> = const { Cell::new(null_mut()) }; // target monitor handle for work-area refresh
+    pub(super) static SW_MON: Cell<RECT> = const { Cell::new(RECT { left: 0, top: 0, right: 0, bottom: 0 }) }; // unobstructed bounds it is shown in
     pub(super) static SW_CARDS: RefCell<(Vec<RECT>, Vec<Option<thumbs::Thumbnail>>)> = const { RefCell::new((Vec::new(), Vec::new())) }; // card rects, DWM previews
     pub(super) static SW_HOVER: Cell<Option<usize>> = const { Cell::new(None) };
     pub(super) static SW_ON_X: Cell<bool> = const { Cell::new(false) };
@@ -64,14 +67,11 @@ pub(super) unsafe fn alt_tab(back: bool, by_row: bool) {
         // the user can pick the pointer's monitor instead, wherever the active window is
         let active = (opt(Opt::AltTabPointer) == 0).then_some(front);
         let target = per_monitor(&mut v, active, of, pointer, i18n::style::alttab_per_monitor());
-        if let Some(m) = target {
-            let mut mi: MONITORINFO = zeroed();
-            mi.cbSize = size_of::<MONITORINFO>() as u32;
-            if GetMonitorInfoW(m, &mut mi) != 0 {
-                mon = mi.rcMonitor;
-            } else {
-                v.clear(); // no rectangle to show it on: nothing, rather than another monitor's windows on the bar's one
-            }
+        let hmon = target.unwrap_or_else(|| crate::barmon::hmon());
+        if let Some(area) = bounds::resolve_switcher_area(hmon) {
+            mon = area;
+        } else if target.is_some() {
+            v.clear(); // no rectangle to show it on: nothing, rather than another monitor's windows on the bar's one
         }
         let n = v.len();
         if n == 0 {
@@ -85,6 +85,7 @@ pub(super) unsafe fn alt_tab(back: bool, by_row: bool) {
         v = recent::live_order(&v, front);
         let desktop = recent::apply_desktop(&mut v, front);
         SW.set((v, if back { n - 1 } else { usize::from(n > 1 && !desktop) }));
+        SW_HMON.set(hmon);
         SW_MON.set(mon);
         // a game in mouse-look clips the pointer to a pixel at its center and re-clips it while it keeps the focus, so the
         // pointer snaps back the moment it leaves the cards. Take the focus (as the system switcher does) so the game lets
@@ -97,6 +98,7 @@ pub(super) unsafe fn alt_tab(back: bool, by_row: bool) {
             ClipCursor(null());
             SetTimer(sw, SW_CLIP_TIMER, 10, None);
         }
+        thumbs::hide_preview();
         sw_layout(sw);
         outside_click::watch();
         // Own the foreground until the handoff, even when the cursor was not clipped.
@@ -117,6 +119,9 @@ pub(super) unsafe fn sw_layout(sw: HWND) {
     SW_ON_X.set(false);
     let pt = cursor();
     SW_PT.set(Some(pt));
+    if let Some(area) = bounds::resolve_switcher_area(SW_HMON.get()) {
+        SW_MON.set(area);
+    }
     let mon = SW_MON.get();
     let (scr, sch) = (mon.right - mon.left, mon.bottom - mon.top);
     let pad = sc(thumbs::GAP) + sc(4);
@@ -129,7 +134,9 @@ pub(super) unsafe fn sw_layout(sw: HWND) {
     SetWindowRgn(sw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(18), rr(18)), 1);
     SetWindowPos(sw, HWND_TOPMOST, mon.left + (scr - w) / 2, mon.top + (sch - h) / 2, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     SW_CARDS.set((rects, wins.iter().map(|_| None).collect()));
-    let under = SW_CARDS.with_borrow(|(r, _)| thumbs::card_at(r, pt.0, pt.1));
+    let mut cpt = POINT { x: pt.0, y: pt.1 };
+    windows_sys::Win32::Graphics::Gdi::ScreenToClient(sw, &mut cpt);
+    let under = SW_CARDS.with_borrow(|(r, _)| thumbs::card_at(r, cpt.x, cpt.y));
     switcher_hover::reset(sw, under);
     load::start(sw);
 }
@@ -155,34 +162,6 @@ pub(super) unsafe fn sw_remove_window(w: HWND) {
     } else if empty == Some(false) {
         sw_layout(SWWND.get());
         InvalidateRect(SWWND.get(), null(), 0);
-    }
-}
-
-/// Ignore hidden helper windows (common with Qt / Chromium) but respect modal dialogs.
-unsafe fn active_popup(w: HWND) -> HWND {
-    let owner = GetAncestor(w, GA_ROOTOWNER);
-    let popup = GetLastActivePopup(if IsWindowEnabled(w) == 0 { owner } else { w });
-    if popup != w && !popup.is_null() && IsWindowVisible(popup) != 0
-        && IsWindowEnabled(popup) != 0
-        && GetWindowLongW(popup, GWL_EXSTYLE) as u32 & WS_EX_NOACTIVATE == 0
-        && GetAncestor(popup, GA_ROOTOWNER) == owner
-    { popup } else { w }
-}
-
-/// Submit the foreground change here. Queuing it behind a busy app on the switch
-/// worker would let the next Alt+Tab run against the previous foreground again.
-unsafe fn switch_to_card(w: HWND) {
-    let target = active_popup(w);
-    if GetForegroundWindow() == target && !crate::activate::needs_restore(target) { return; }
-    let mut pid = 0;
-    GetWindowThreadProcessId(target, &mut pid);
-    if pid != 0 { AllowSetForegroundWindow(pid); }
-    // Keep slow cross-thread restores off the bar thread. Windows preserves
-    // WPF_RESTORETOMAXIMIZED, and the bar remembers windows it minimized itself.
-    if crate::activate::needs_restore(w) { restore_card(w); }
-    if target != w && crate::activate::needs_restore(target) { restore_card(target); }
-    if SetForegroundWindow(target) == 0 || crate::activate::parked(target) {
-        bring(target); // also unparks a window SetForegroundWindow accepted while invisible (#4134)
     }
 }
 
@@ -222,7 +201,7 @@ pub(super) unsafe fn alt_done(cancel: bool) {
     handoff(target, |w| {
         if !cancel { recent::remember(previous, w); }
         if !cancel && w as isize != FS_WND.get() { FS_LEFT.set(now_ms()); }
-        switch_to_card(w);
+        navigation::switch_to_card(w);
     }, || { ShowWindow(sw, SW_HIDE); });
     preview_material::release(sw);
     SW_HOVER.set(None);

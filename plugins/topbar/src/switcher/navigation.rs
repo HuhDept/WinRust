@@ -35,6 +35,34 @@ fn adjacent(cards: &[RECT], current: usize, up: bool) -> usize {
         .map_or(current, |(i, _)| i)
 }
 
+/// Ignore hidden helper windows (common with Qt / Chromium) but respect modal dialogs.
+unsafe fn active_popup(w: HWND) -> HWND {
+    let owner = GetAncestor(w, GA_ROOTOWNER);
+    let popup = GetLastActivePopup(if IsWindowEnabled(w) == 0 { owner } else { w });
+    if popup != w && !popup.is_null() && IsWindowVisible(popup) != 0
+        && IsWindowEnabled(popup) != 0
+        && GetWindowLongW(popup, GWL_EXSTYLE) as u32 & WS_EX_NOACTIVATE == 0
+        && GetAncestor(popup, GA_ROOTOWNER) == owner
+    { popup } else { w }
+}
+
+/// Submit the foreground change here. Queuing it behind a busy app on the switch
+/// worker would let the next Alt+Tab run against the previous foreground again.
+pub(super) unsafe fn switch_to_card(w: HWND) {
+    let target = active_popup(w);
+    if GetForegroundWindow() == target && !crate::activate::needs_restore(target) { return; }
+    let mut pid = 0;
+    GetWindowThreadProcessId(target, &mut pid);
+    if pid != 0 { AllowSetForegroundWindow(pid); }
+    // Keep slow cross-thread restores off the bar thread. Windows preserves
+    // WPF_RESTORETOMAXIMIZED, and the bar remembers windows it minimized itself.
+    if crate::activate::needs_restore(w) { restore_card(w); }
+    if target != w && crate::activate::needs_restore(target) { restore_card(target); }
+    if SetForegroundWindow(target) == 0 || crate::activate::parked(target) {
+        bring(target); // also unparks a window SetForegroundWindow accepted while invisible (#4134)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -109,7 +109,7 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             dim::wake(hwnd);
             // a game can sit topmost over a bar that never hid: raise the bar with the flyout that owns it
             let (main, all) = fullscreen::raise_bars_for(fly::open_kind(), fly::open_on(crate::barmon::hmon()));
-            if main { SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
+            if main { switcher::place_bar_topmost(hwnd, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
             if all { crate::second::raise(); }
         }
         WIN_START => {
@@ -164,27 +164,7 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         crate::notif::activate::ACTIVATE_DONE => {
             notify_ui::apply_activate_result(wp as u64, lp);
         }
-        SNIP if wp == 13 => say(hwnd, clip::color_notice(lp)), SNIP if wp == 14 => shot::auto_copy::show_pending(hwnd),
-        SNIP if wp == 8 => clip::pin::global(lp as usize),
-        SNIP if wp == 9 => say(hwnd, tr!("topbar.no_image_or_text_in_the_clipboard").into()),
-        SNIP if wp == 10 => say(hwnd, tr!("topbar.restore_mouse_input_in_screenshots_setti").into()),
-        SNIP if wp == 11 => clip::hint::show(hwnd, lp != 0),
-        SNIP if wp == 1 && opt(Opt::PrtScWindows) != 0 => snip::windows_capture(),
-        SNIP if wp == 12 => unsaved_notice(hwnd, lp != 0),
-        SNIP if wp == 1 && !prtsc_region() => screenshot_notice(hwnd, false),
-        SNIP if wp == 3 => screenshot_notice(hwnd, true), // Alt: the window in front
-        SNIP if wp == 4 => upload_notice(hwnd),
-        SNIP if wp == 15 => uploading_notice(hwnd),
-        SNIP if wp == 2 => clip_notice(hwnd),
-        SNIP if wp == 5 => clip::text_notice(hwnd), // OCR of the selection: copied, or why not
-        SNIP if wp == 7 => rec_notice(hwnd),
-        SNIP if wp == 6 && rec::running() => rec::stop(), // Win+Shift+R again
-        SNIP => {
-            // the screen is copied as it is now: an open menu is in the picture, and the dimmed copy then covers
-            // everything of ours (the desktop corner would take the selection's first click)
-            mac::corner_hide();
-            clip::start(wp == 6, lp as u32);
-        }
+        SNIP => super::snip::on_snip(hwnd, wp, lp),
         VOLKEY => {
             if wp == 2 { toggle_mute() } else if let Some(d) = volkey_delta(wp) { add_volume(d) }
             popups::show_vol_osd(hwnd);

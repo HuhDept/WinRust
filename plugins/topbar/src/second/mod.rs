@@ -35,63 +35,11 @@ thread_local! {
     // and a 24 px icon stretched over 42 px is jagged, so each scale gets icons rendered at its own size
     pub(super) static ICONS: RefCell<HashMap<i32, HashMap<String, HICON>>> = RefCell::new(HashMap::new());
     pub(super) static HOT: Cell<(HWND, i32)> = const { Cell::new((null_mut(), NONE)) };
-    static HIDDEN: RefCell<(u64, String)> = const { RefCell::new((0, String::new())) }; // (read at, the displays without a bar)
-    pub(super) static APPLIED: RefCell<Option<String>> = const { RefCell::new(None) }; // the list the bars and taskbars follow now
 }
 
-/// The displays without a taskbar (rust-settings' Display page writes the list), read at most once a second.
-pub(super) fn hidden() -> String {
-    let now = unsafe { now_ms() };
-    HIDDEN.with_borrow_mut(|(at, list)| {
-        if now.saturating_sub(*at) > 1000 {
-            (*at, *list) = (now, winrust_common::bar_displays::list());
-        }
-        list.clone()
-    })
-}
-
-/// No taskbar on this display (`dev` is its GDI name, \\.\DISPLAY2). The main display is never asked.
-pub(super) fn hidden_display(list: &str, dev: &[u16]) -> bool {
-    !list.is_empty() && winrust_common::bar_displays::monitor_key(dev).is_some_and(|k| winrust_common::bar_displays::listed(list, &k))
-}
-
-/// Explorer's taskbar `t` sits on the monitor that hosts the main bar: our bar replaces it there.
-pub(crate) unsafe fn on_bar_monitor(t: HWND) -> bool {
-    let mut mi: MONITORINFO = zeroed();
-    mi.cbSize = size_of::<MONITORINFO>() as u32;
-    GetMonitorInfoW(MonitorFromWindow(t, MONITOR_DEFAULTTONEAREST), &mut mi) != 0
-        && [mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right, mi.rcMonitor.bottom] == crate::barmon::rect()
-}
-
-/// Explorer's taskbar `t` of another monitor sits on a display without a taskbar.
-pub(crate) unsafe fn hidden_at(t: HWND) -> bool {
-    let list = hidden();
-    if list.is_empty() {
-        return false;
-    }
-    let mut mi: MONITORINFOEXW = zeroed();
-    mi.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
-    GetMonitorInfoW(MonitorFromWindow(t, MONITOR_DEFAULTTONEAREST), &mut mi as *mut _ as *mut MONITORINFO) != 0
-        && mi.monitorInfo.dwFlags & 1 == 0 // not the primary monitor
-        && !on_bar_monitor(t)
-        && hidden_display(&list, &mi.szDevice)
-}
-
-/// A display was taken off or put back on the list: the bars follow, and Explorer's taskbar comes back on a display that is
-/// back on the list while the bar keeps to the primary monitor. Once a second, from the bar's timer.
-pub(crate) unsafe fn follow_hidden() {
-    let list = hidden();
-    if APPLIED.with_borrow(|a| a.as_ref() == Some(&list)) {
-        return;
-    }
-    sync();
-    let hide = ours_to_hide();
-    for t in tray().into_iter().skip(1).filter(|t| !t.is_null() && !hide.contains(t) && !on_bar_monitor(*t)) {
-        give_back(t, OLD_STATE.get());
-    }
-    hide_taskbar_if_shown();
-    refresh_windows(); // the buttons follow at once: that display's windows move to the primary bar or back to their own
-}
+mod displays;
+use displays::{APPLIED, hidden, hidden_display};
+pub(crate) use displays::{follow_hidden, hidden_at, on_bar_monitor};
 
 /// The monitor of `id` (`mon_id`) has a bar of its own. False for one without a taskbar: its windows go on the main bar.
 pub(crate) fn has_bar(id: isize) -> bool {
@@ -293,6 +241,7 @@ mod monitors;
 mod search;
 pub(crate) use search::position_fallback as position_search_fallback;
 mod vertical;
+mod visibility;
 mod wnd;
 #[cfg(test)]
 mod second_tests;
@@ -300,7 +249,8 @@ mod second_tests;
 pub use monitors::others;
 pub(crate) use layout::{button_at_cursor, tray_icon_rects};
 pub(crate) use tray_prefs::tray_drawn;
-pub(crate) use monitors::{drifted, invalidate, invalidate_widgets, keep_bar_awake, own_work_area, release, repair_work_areas, reserved_work_area, restore_work_areas, sync, update};
+pub(crate) use monitors::{drifted, invalidate, invalidate_widgets, own_work_area, release, repair_work_areas, reserved_work_area, restore_work_areas, sync};
+pub(crate) use visibility::{keep_bar_awake, own_autohide_mode, standing_rect, update};
 
 /// Where button `i` is on the bar of `w`'s monitor, on screen: a window there minimizes into it. None on the main bar's monitor.
 pub(crate) unsafe fn button_rect(w: HWND, i: i32) -> Option<RECT> {
@@ -317,8 +267,8 @@ pub(super) fn button_box(b: [i32; 4], c: i32, vert: bool) -> RECT {
 
 pub(crate) unsafe fn raise() {
     for (w, _) in bars() {
-        if IsWindowVisible(w) != 0 {
-            SetWindowPos(w, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        if IsWindowVisible(w) != 0 && !visibility::is_demoted(w) {
+            crate::switcher::place_bar_topmost(w, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         }
     }
 }

@@ -13,7 +13,6 @@ pub(crate) struct KeepOpen {
     pub(crate) tray_overflow_open: bool, // Hidden tray icons overflow (TRAYFLY)
     pub(crate) tray_menu_open: bool,    // Classic #32768 menu (tray / shell context menu)
     pub(crate) preview_open: bool,      // Taskbar window previews (PVWND)
-    pub(crate) switcher_open: bool,     // Task View / Alt+Tab grid (SWWND)
     pub(crate) settings_open: bool,     // Bar Settings window
     pub(crate) dragging: bool,          // Active taskbar button or tray icon drag
 }
@@ -27,7 +26,6 @@ impl KeepOpen {
             || self.tray_overflow_open
             || self.tray_menu_open
             || self.preview_open
-            || self.switcher_open
             || self.settings_open
             || self.dragging
     }
@@ -190,7 +188,6 @@ pub(crate) unsafe fn pointer_over_secondary_popup(bar: HWND, mon: windows_sys::W
 
 pub(crate) unsafe fn primary_keep_open(pt: POINT, pointer_over_bar: bool) -> KeepOpen {
     let hmon = crate::barmon::hmon();
-    let sw = SWWND.get();
     KeepOpen {
         attention: attention_on_bar(0),
         pointer_over_bar,
@@ -199,7 +196,6 @@ pub(crate) unsafe fn primary_keep_open(pt: POINT, pointer_over_bar: bool) -> Kee
         tray_overflow_open: popups::tray_flyout_on_primary(),
         tray_menu_open: BAR_P.get() > 0.0 && classic_menu_on(hmon),
         preview_open: thumbs::preview_open_on_primary(),
-        switcher_open: SWITCHING.load(Relaxed) || (!sw.is_null() && IsWindowVisible(sw) != 0),
         settings_open: settings::is_open(),
         dragging: BUTTON_DRAG.with_borrow(|d| d.is_some()) || TRAY_DRAG.with_borrow(|d| d.is_some()),
     }
@@ -273,13 +269,12 @@ mod tests {
     }
 
     #[test]
-    fn flyouts_menus_switcher_settings_and_drag_all_keep_bar_visible() {
+    fn flyouts_menus_settings_and_drag_all_keep_bar_visible() {
         let cases = [
             KeepOpen { flyout_open: true, ..Default::default() },        // Start, Quick, Cal, Wifi, Bt, Menu, Tools
             KeepOpen { tray_overflow_open: true, ..Default::default() }, // Hidden tray icons overflow
             KeepOpen { tray_menu_open: true, ..Default::default() },     // #32768 context menu
             KeepOpen { preview_open: true, ..Default::default() },       // Window previews (PVWND)
-            KeepOpen { switcher_open: true, ..Default::default() },      // Task View / Alt+Tab grid
             KeepOpen { settings_open: true, ..Default::default() },      // Bar Settings
             KeepOpen { dragging: true, ..Default::default() },           // Button or tray drag
             KeepOpen { pointer_over_popup: true, ..Default::default() }, // Pointer physically over popup
@@ -291,6 +286,15 @@ mod tests {
             assert!(!st.should_hide(false, true, keep.any(), 60_000, 2_000));
         }
         assert!(!KeepOpen::default().any());
+    }
+
+    #[test]
+    fn default_keep_open_does_not_hold_auto_hidden_bar_open() {
+        let mut st = AutoHideState::new();
+        assert!(!KeepOpen::default().any());
+        // An auto-hidden bar stays hidden with no active keep-open reason (e.g. while Alt+Tab is open).
+        assert!(st.should_hide(false, true, KeepOpen::default().any(), 1_000, 0));
+        assert!(st.should_hide(false, true, KeepOpen::default().any(), 3_000, 2_000));
     }
 
     #[test]
