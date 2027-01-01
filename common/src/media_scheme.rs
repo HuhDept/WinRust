@@ -17,11 +17,10 @@ pub fn capture_baseline_if_inactive(
     current_cursors: Vec<(String, String)>,
     current_sounds: Vec<(String, String)>,
 ) -> MediaBaselineBackup {
-    if let Some(prev) = existing {
-        if prev.winrust_scheme_active {
+    if let Some(prev) = existing
+        && prev.winrust_scheme_active {
             return prev.clone();
         }
-    }
     MediaBaselineBackup {
         winrust_scheme_active: false,
         cursors: current_cursors,
