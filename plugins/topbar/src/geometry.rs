@@ -164,7 +164,7 @@ pub(super) fn icon_sc(v: i32) -> i32 {
 /// Thickness of a panel on a vertical or horizontal edge at the current scale.
 pub(super) fn bar_h_for_vert(vertical: bool) -> i32 {
     let d = [-6, 0, 8, -12][i18n::style::bar_size() as usize % 4]; // small / normal / large / very small
-    if vertical { sc(side_resize::width(d, opt(Opt::SideTitles) != 0 && !mac(), opt(Opt::SideWidth))) } else { sc(BAR_H + d) }
+    if vertical { sc(side_resize::width(d, opt(Opt::SideTitles) != 0 && !mac(), side_resize::saved_width())) } else { sc(BAR_H + d) }
 }
 
 pub(super) fn bar_h() -> i32 {

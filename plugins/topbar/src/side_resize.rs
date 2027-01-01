@@ -1,10 +1,38 @@
 //! Drag the inner edge of a titled side bar. Preview only the grabbed window;
 //! changing the work areas of every monitor waits until the button is released.
 use super::*;
+use std::sync::{LazyLock, atomic::AtomicU32};
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 
 const MIN: u32 = 120;
 const MAX: u32 = 420;
+const WIDTH_FILE: &str = "topbar-side-width.txt";
+
+// Shared by all monitors. Geometry queries must not read the file on every paint.
+static SAVED_WIDTH: LazyLock<AtomicU32> = LazyLock::new(|| AtomicU32::new(read_width()));
+
+fn read_width() -> u32 {
+    std::fs::read_to_string(options::appdata_file(WIDTH_FILE)).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0)
+}
+
+pub(super) fn saved_width() -> u32 {
+    SAVED_WIDTH.load(Relaxed)
+}
+
+pub(super) fn reload() -> bool {
+    let next = read_width();
+    SAVED_WIDTH.swap(next, Relaxed) != next
+}
+
+pub(super) fn save_width(value: u32) {
+    SAVED_WIDTH.store(value, Relaxed);
+    let path = options::appdata_file(WIDTH_FILE);
+    if value == 0 {
+        let _ = winrust_common::user_fs::remove_file(path);
+    } else {
+        let _ = winrust_common::user_fs::write(path, value.to_string());
+    }
+}
 
 pub(super) fn width(delta: i32, titles: bool, saved: u32) -> i32 {
     if titles && saved != 0 { saved.clamp(MIN, MAX) as i32 } else { fit::side_width(delta, titles) }
@@ -70,7 +98,7 @@ pub(super) unsafe fn input(hwnd: HWND, msg: u32, lp: LPARAM) -> Option<LRESULT> 
         drop_target::bar_press(false);
         if GetCapture() == hwnd { ReleaseCapture(); }
         if valid && d.logical(pt.x) != d.logical(d.grab) && !i18n::policy::read_shell_policy().no_set_taskbar {
-            set_opt(Opt::SideWidth, d.logical(pt.x));
+            save_width(d.logical(pt.x));
         }
         if !matches!(msg, WM_DESTROY | WM_DISPLAYCHANGE | WM_DPICHANGED) {
             place(BAR.load(Relaxed) as HWND);
