@@ -185,8 +185,8 @@ pub(crate) unsafe fn close_subview(hwnd: HWND) -> bool {
         let restore_personal = APP.with_borrow(|a| a.page == PERSONAL_PAGE && !theme_builder::is_open());
         let rebuilt = restore_personal.then(personal_page_rows);
         APP.with_borrow_mut(|a| {
-            if let Some(rows) = rebuilt {
-                if let Some(p) = a.pages.get_mut(PERSONAL_PAGE) { p.rows = rows; }
+            if let Some(rows) = rebuilt && let Some(p) = a.pages.get_mut(PERSONAL_PAGE) {
+                p.rows = rows;
             }
             (a.scroll, a.hover, a.armed) = (0, None, None);
         });

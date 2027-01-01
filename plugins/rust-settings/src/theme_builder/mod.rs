@@ -67,11 +67,12 @@ impl ThemeDraft {
     /// Fills any unspecified (`None`) non-font `extra` fields from `self.original.extra` so rows and preview match what `Apply` keeps.
     pub(crate) fn load_imported(&mut self, mut t: st::Theme, font_ok: impl Fn(&str) -> bool) -> bool {
         let mut dropped_font = false;
-        if let Some(f) = t.extra.font.as_deref() {
-            if !f.is_empty() && !font_ok(f) {
-                t.extra.font = None;
-                dropped_font = true;
-            }
+        if let Some(f) = t.extra.font.as_deref()
+            && !f.is_empty()
+            && !font_ok(f)
+        {
+            t.extra.font = None;
+            dropped_font = true;
         }
         let base = &self.original.extra;
         t.extra.corners = t.extra.corners.or(base.corners);

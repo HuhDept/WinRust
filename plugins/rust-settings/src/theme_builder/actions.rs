@@ -39,8 +39,8 @@ fn replace_personal_rows(new_rows: Vec<Row>) {
 unsafe fn apply_theme(hwnd: HWND, t: &st::Theme) -> std::io::Result<()> {
     let locked = st::atmos::current().is_some();
     t.try_apply(true, locked)?;
-    if !locked {
-        if let Some(a) = t.extra.aurora { glass::set_aurora_enabled(a)?; }
+    if !locked && let Some(a) = t.extra.aurora {
+        glass::set_aurora_enabled(a)?;
     }
     if let Some(flat) = t.extra.flat_bar {
         topbar_opts::write_opt("topbar-flat.txt", u32::from(flat), 0);

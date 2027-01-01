@@ -110,7 +110,7 @@ impl ThemeExtra {
                     "2" | "c" => out.icon_var = Some(2),
                     _ => {}
                 },
-                "explorer_look" => if let Ok(n) = v.parse::<u8>() { if n <= 2 { out.explorer_look = Some(n); } },
+                "explorer_look" => if let Ok(n) = v.parse::<u8>() && n <= 2 { out.explorer_look = Some(n); },
                 "tools" => {
                     if v.eq_ignore_ascii_case("bar") {
                         out.tools = Some(OwnStyle::Bar);
@@ -121,8 +121,8 @@ impl ThemeExtra {
                     }
                 }
                 "side" => if let Some(side) = SIDES.into_iter().find(|s| s.name().eq_ignore_ascii_case(v)) { out.side = Some(side); },
-                "bar_size" => if let Ok(n) = v.parse::<u8>() { if BAR_SIZES.contains(&n) { out.bar_size = Some(n); } },
-                "icon_size" => if let Ok(n) = v.parse::<u8>() { if ICON_SIZES.contains(&n) { out.icon_size = Some(n); } },
+                "bar_size" => if let Ok(n) = v.parse::<u8>() && BAR_SIZES.contains(&n) { out.bar_size = Some(n); },
+                "icon_size" => if let Ok(n) = v.parse::<u8>() && ICON_SIZES.contains(&n) { out.icon_size = Some(n); },
                 "align_left" => if let Some(b) = parse_bool(v) { out.align_left = Some(b); },
                 "start_left" => if let Some(b) = parse_bool(v) { out.start_left = Some(b); },
                 "floating" => if let Some(b) = parse_bool(v) { out.floating = Some(b); },
