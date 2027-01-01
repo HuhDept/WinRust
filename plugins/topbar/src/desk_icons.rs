@@ -243,7 +243,7 @@ unsafe fn worker_loop(mut req: Request) {
 pub(super) unsafe fn apply(work: RECT) {
     let (cx, cy) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
     let full = RECT { left: 0, top: 0, right: cx, bottom: cy };
-    let Some(want) = list_area(work, full, at_top() && !i18n::style::autohide()) else { return };
+    let Some(want) = list_area(work, full, placement::has_top_reservation(full)) else { return };
     let lv = desktop_list();
     if lv.is_null() { return; }
     let key = [want.left, want.top, want.right, want.bottom];
@@ -258,8 +258,8 @@ pub(super) unsafe fn apply(work: RECT) {
 /// Called once a second: re-applies the work area when Explorer's desktop icon list was created again (an Explorer
 /// restart), since the list exists only after the shell came up.
 pub(super) unsafe fn ensure() {
-    let (left, top, right, bottom) = BAR_WORK.get();
-    apply(RECT { left, top, right, bottom });
+    let full = RECT { left: 0, top: 0, right: GetSystemMetrics(SM_CXSCREEN), bottom: GetSystemMetrics(SM_CYSCREEN) };
+    apply(placement::primary_icon_work(full));
 }
 
 /// Called on bar shutdown: stops new background syncs, waits briefly for an in-flight worker, and if we left Explorer's
@@ -412,5 +412,30 @@ mod tests {
         assert_eq!(s.enqueue(top), Some(top));
         s.spawn_failed();
         assert_eq!(s.enqueue(top), Some(top));
+    }
+
+    #[test]
+    fn a_recreated_primary_list_retries_with_primary_coordinates_when_main_is_elsewhere() {
+        let full = [0, 0, 1920, 1080];
+        let side = [1920, 48, 3840, 1080];
+        let work = [0, 48, 1920, 1080];
+        let live = [0, 88, 1920, 1080];
+        let target = placement::effective_icon_work(work, None, Some(live), true);
+        assert_eq!(target, live);
+        assert!(list_area(work_rect(side), work_rect(full), true).is_none());
+        let area = list_area(work_rect(target), work_rect(full), true).unwrap();
+        let mut state = SyncState::new();
+        let old = req(10, work, false);
+        assert_eq!(state.enqueue(old), Some(old));
+        state.finish(old, SyncOutcome::Applied);
+        let new = req(20, placement::bounds(area), false);
+        assert_eq!(state.enqueue(new), Some(new));
+        state.finish(new, SyncOutcome::Failed(false));
+        assert_eq!(state.enqueue(new), Some(new));
+        state.finish(new, SyncOutcome::Applied);
+        let restore = req(20, full, true);
+        assert_eq!(state.enqueue(restore), Some(restore));
+        state.finish(restore, SyncOutcome::Applied);
+        assert_eq!(state.reset_target(), None);
     }
 }

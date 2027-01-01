@@ -288,10 +288,8 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             clear_icons();
             sync();
         }
-        m if m == CALLBACK && wp == ABN_POSCHANGED as usize => {
-            if placement::explorer_appbar::manages_hwnd(hwnd) && work_area_drifted() && may_fix_drift() {
-                repair_work_areas();
-            }
+        CALLBACK if wp == ABN_POSCHANGED as usize && placement::explorer_appbar::manages_hwnd(hwnd) => {
+            placement::schedule_secondary_pos_check(hwnd);
         }
         _ => return DefWindowProcW(hwnd, msg, wp, lp),
     }
@@ -299,14 +297,18 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
 }
 
 #[cfg(test)]
-#[test]
-fn secondary_preview_targets_an_app_on_the_hovered_bar() {
-    let bar = std::ptr::without_provenance_mut(1);
-    let other = std::ptr::without_provenance_mut(2);
-    assert_eq!(preview_target(bar, (bar, 1)), Some(1));
-    assert_eq!(preview_target(bar, (other, 1)), None);
-    for hit in [NONE, 0, CLOCK, CHEV, TAPP, TAPP + 1] {
-        assert_eq!(preview_target(bar, (bar, hit)), None);
+mod tests {
+    use super::*;
+
+    #[test]
+    fn secondary_preview_targets_an_app_on_the_hovered_bar() {
+        let bar = std::ptr::without_provenance_mut(1);
+        let other = std::ptr::without_provenance_mut(2);
+        assert_eq!(preview_target(bar, (bar, 1)), Some(1));
+        assert_eq!(preview_target(bar, (other, 1)), None);
+        for hit in [NONE, 0, CLOCK, CHEV, TAPP, TAPP + 1] {
+            assert_eq!(preview_target(bar, (bar, hit)), None);
+        }
     }
 }
 

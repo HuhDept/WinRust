@@ -40,9 +40,13 @@ pub(crate) unsafe fn follow_content() {
         let (now, want) = (dock::stands(w), super::monitors::real_bar(m));
         now[2] - now[0] != want[2] - want[0]
     };
-    if bars().into_iter().any(stale) {
+    if content_changed(bars(), stale) {
         sync();
     }
+}
+
+fn content_changed(list: Vec<(HWND, [i32; 4])>, stale: impl FnMut((HWND, [i32; 4])) -> bool) -> bool {
+    list.into_iter().filter(|&(w, _)| !is_extra(w)).any(stale)
 }
 
 #[cfg(test)]
@@ -61,5 +65,23 @@ mod tests {
         assert!(over((2500, 1076), true)); // between the dock and the edge
         assert!(!over((2500, 900), true));
         assert!(!over((1900, 1079), true)); // the other monitor
+    }
+
+    #[test]
+    fn vertical_companion_never_drives_dock_width_or_owns_a_monitor_button() {
+        let panel = std::ptr::without_provenance_mut(11);
+        let dock = std::ptr::without_provenance_mut(12);
+        let main = [0, 0, 1920, 1080];
+        let side = [1920, 0, 3840, 1080];
+        extra::track(panel, crate::panels::Panel::new(workarea::Edge::Left));
+        let mut list = vec![(panel, main)];
+        assert!(!content_changed(list.clone(), |_| panic!("extra queried as a dock")));
+        assert_eq!(bar_on(&list, isize::MIN + 1), None);
+        list.push((dock, side));
+        let mut queries = Vec::new();
+        assert!(!content_changed(list.clone(), |(w, _)| { queries.push(w); false }));
+        assert_eq!(queries, [dock]);
+        assert!(content_changed(list, |(w, _)| w == dock));
+        extra::forget(panel);
     }
 }
