@@ -29,6 +29,9 @@ pub(crate) fn run(hwnd: HWND, act: KeyAction) {
         KeyAction::First => go(hwnd, |_, _| 0),
         KeyAction::Last => go(hwnd, |_, n| n.saturating_sub(1)),
         KeyAction::Delete => menu::delete_current(hwnd),
+        KeyAction::Rename => crate::rename::rename_current(hwnd),
+        KeyAction::ToggleSingleInstance => { crate::prefs::toggle_single_instance(); }
+        KeyAction::ToggleDblClickFullscreen => { crate::prefs::toggle_dblclick_fullscreen(); }
         KeyAction::Copy => menu::copy(hwnd),
         KeyAction::Print => crate::print::print(hwnd),
         KeyAction::Reveal | KeyAction::Background => menu::file(hwnd, act),
@@ -99,8 +102,12 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                 paint(hwnd);
                 0
             }
+            WM_COPYDATA => crate::single::handle_copydata(hwnd, lp),
             WM_CONTEXTMENU => {
-                menu::open(hwnd, lp);
+                let suppress = lp as i32 != -1 && APP.with_borrow_mut(|a| std::mem::take(&mut a.rbutton_wheeled));
+                if !suppress {
+                    menu::open(hwnd, lp);
+                }
                 0
             }
             WM_ERASEBKGND => 1,
@@ -179,10 +186,44 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                 0
             }
             WM_MOUSEWHEEL => {
+                let delta = (wp >> 16) as i16;
+                const MK_RBUTTON: u32 = 0x0002;
+                if (wp as u32 & MK_RBUTTON) != 0 {
+                    let steps = APP.with_borrow_mut(|a| {
+                        a.rbutton_wheeled = true;
+                        a.rwheel_acc += delta as i32;
+                        let s = a.rwheel_acc / 120;
+                        a.rwheel_acc %= 120;
+                        s
+                    });
+                    for _ in 0..steps.unsigned_abs() {
+                        run(hwnd, if steps > 0 { KeyAction::Prev } else { KeyAction::Next });
+                    }
+                    return 0;
+                }
                 let mut p = POINT { x: (lp & 0xFFFF) as i16 as i32, y: (lp >> 16) as i16 as i32 };
                 ScreenToClient(hwnd, &mut p);
-                zoom_by(hwnd, (p.x as f64, p.y as f64), wheel_zoom_factor((wp >> 16) as i16));
+                zoom_by(hwnd, (p.x as f64, p.y as f64), wheel_zoom_factor(delta));
                 0
+            }
+            WM_MBUTTONDOWN => {
+                APP.with_borrow_mut(|a| a.mbutton_down = a.drag.is_none());
+                0
+            }
+            WM_MBUTTONUP => {
+                let close = APP.with_borrow_mut(|a| std::mem::take(&mut a.mbutton_down));
+                if close {
+                    DestroyWindow(hwnd);
+                }
+                0
+            }
+            WM_RBUTTONDOWN => {
+                APP.with_borrow_mut(|a| { a.rbutton_wheeled = false; a.rwheel_acc = 0; });
+                DefWindowProcW(hwnd, msg, wp, lp)
+            }
+            WM_RBUTTONUP => {
+                APP.with_borrow_mut(|a| a.rwheel_acc = 0);
+                DefWindowProcW(hwnd, msg, wp, lp)
             }
             WM_LBUTTONDOWN => {
                 SetCapture(hwnd);
@@ -212,10 +253,14 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                 if msg == WM_LBUTTONUP {
                     ReleaseCapture();
                 }
-                APP.with_borrow_mut(|a| a.drag = None);
+                APP.with_borrow_mut(|a| { a.drag = None; a.mbutton_down = false; });
                 0
             }
             WM_LBUTTONDBLCLK => {
+                if crate::prefs::dblclick_fullscreen() {
+                    run(hwnd, KeyAction::FullScreen);
+                    return 0;
+                }
                 cancel_hq(hwnd);
                 let (cw, ch) = client();
                 APP.with_borrow_mut(|a| {
@@ -256,7 +301,7 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum KeyAction { Close, Next, Prev, First, Last, Delete, Copy, Print, Reveal, Background, ActualSize, Fit, Rotate(bool), Zoom(bool), FullScreen, Slides }
+pub(crate) enum KeyAction { Close, Next, Prev, First, Last, Delete, Rename, Copy, Print, Reveal, Background, ActualSize, Fit, Rotate(bool), Zoom(bool), FullScreen, Slides, ToggleSingleInstance, ToggleDblClickFullscreen }
 
 /// Maps a key press in PhotoView to its action, keeping navigation alternatives free from other tools' shortcuts.
 pub(crate) fn photo_key_action(table: &winrust_common::shortcuts::Table, vk: u32, mods: u32) -> Option<KeyAction> {
@@ -282,6 +327,7 @@ pub(crate) fn photo_key_action(table: &winrust_common::shortcuts::Table, vk: u32
     if mods == 0 {
         return match vk as u16 {
             VK_F11 if !taken(0, vk) => Some(KeyAction::FullScreen),
+            VK_F2 if !taken(0, vk) => Some(KeyAction::Rename),
             VK_SPACE | VK_NEXT if !taken(0, vk) => Some(KeyAction::Next),
             VK_BACK | VK_PRIOR if !taken(0, vk) => Some(KeyAction::Prev),
             k if k == b'0' as u16 && !taken(0, vk) => Some(KeyAction::Fit),
@@ -293,7 +339,7 @@ pub(crate) fn photo_key_action(table: &winrust_common::shortcuts::Table, vk: u32
 
 /// A held Delete must not recycle the replacement that the first key press just reloaded.
 pub(crate) const fn allow_key_event(act: KeyAction, lp: LPARAM) -> bool {
-    !((lp & (1 << 30)) != 0 && matches!(act, KeyAction::Rotate(_) | KeyAction::Print | KeyAction::Delete))
+    !((lp & (1 << 30)) != 0 && matches!(act, KeyAction::Rotate(_) | KeyAction::Print | KeyAction::Delete | KeyAction::Rename))
 }
 
 #[cfg(test)]
@@ -332,6 +378,8 @@ mod tests {
         assert!(!allow_key_event(KeyAction::Print, REPEAT));
         assert!(allow_key_event(KeyAction::Delete, FIRST));
         assert!(!allow_key_event(KeyAction::Delete, REPEAT));
+        assert!(allow_key_event(KeyAction::Rename, FIRST));
+        assert!(!allow_key_event(KeyAction::Rename, REPEAT));
 
         for act in [
             KeyAction::Close,
