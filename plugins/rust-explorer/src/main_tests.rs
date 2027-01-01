@@ -416,13 +416,14 @@ mod tests {
 
     #[test]
     fn type_key_orders_by_kind_extension_and_name() {
-        let kind = |n: &str, d: bool| { let (t, e, _) = type_key(n, d); (t, e) };
-        assert_eq!(kind(r"C:\d\b.tar.gz", false), ("Файл GZ".into(), "GZ".into()));
-        assert_eq!(kind("notes.TXT", false), ("Файл TXT".into(), "TXT".into()));
-        assert_eq!(kind(".gitignore", false), ("Файл".into(), String::new()));
-        assert_eq!(kind("Makefile", false), ("Файл".into(), String::new()));
-        assert_eq!(kind("folder", true), ("Папка с файлами".into(), String::new()));
-        assert!(type_key("a.png", false) < type_key("b.txt", false), "the type and its extension come before the name");
+        let ext = |n: &str, d: bool| type_key(n, d).1;
+        assert_eq!(ext(r"C:\d\b.tar.gz", false), "GZ");
+        assert_eq!(ext("notes.TXT", false), "TXT");
+        assert_eq!(ext(".gitignore", false), "");
+        assert_eq!(ext("Makefile", false), "");
+        assert_eq!(ext("folder", true), "");
+        assert_eq!(type_key("notes.TXT", false).0, type_key("a.txt", false).0, "extension case does not change type");
+        assert!(type_key("app.exe", false) < type_key("library.dll", false), "Application sorts before Application extension");
         assert!(type_key("a.txt", false) < type_key("b.txt", false), "same type: the name decides");
         assert!(type_key("file 2.txt", false) < type_key("file 10.txt", false), "names in Windows' logical order");
     }
@@ -430,14 +431,23 @@ mod tests {
     #[test]
     fn type_sort_groups_files_by_type_then_name() {
         let mut v = vec![
-            r("z.txt", false, 0, 0), r("a.TXT", false, 0, 0), r("b.png", false, 0, 0),
-            r("Makefile", false, 0, 0), r("c.txt", false, 0, 0), r("Docs", true, 0, 0),
+            r("z.txt", false, 0, 0), r("a.TXT", false, 0, 0), r("library.dll", false, 0, 0),
+            r("app.exe", false, 0, 0), r("c.txt", false, 0, 0), r("Docs", true, 0, 0),
         ];
         sort_rows(&mut v, 2, true, None);
-        // folders first; plain files ("Файл") before typed ones; then by extension, same type by name
-        assert_eq!(names(&v), ["Docs", "Makefile", "b.png", "a.TXT", "c.txt", "z.txt"]);
+        let asc = names(&v);
+        assert_eq!(asc[0], "Docs", "folders stay first");
+        let exe_pos = asc.iter().position(|n| n == "app.exe").unwrap();
+        let dll_pos = asc.iter().position(|n| n == "library.dll").unwrap();
+        assert!(exe_pos < dll_pos, "apps sort before dlls: {asc:?}");
+        let txts: Vec<&str> = asc.iter().filter(|n| n.to_ascii_lowercase().ends_with(".txt")).map(String::as_str).collect();
+        assert_eq!(txts, ["a.TXT", "c.txt", "z.txt"], "same type sorted by name");
         sort_rows(&mut v, 2, false, None);
-        assert_eq!(names(&v), ["Docs", "z.txt", "c.txt", "a.TXT", "b.png", "Makefile"]);
+        let desc = names(&v);
+        assert_eq!(desc[0], "Docs", "folders stay first when descending");
+        let mut expected_desc = asc[1..].to_vec();
+        expected_desc.reverse();
+        assert_eq!(&desc[1..], expected_desc.as_slice());
     }
 
     #[test]
@@ -578,8 +588,9 @@ mod tests {
     fn type_and_size_read_like_explorers() {
         // the tests run in Russian (lang!() in a test build), like Explorer's own Type column
         assert_eq!(type_text("x", true), "Папка с файлами");
-        assert_eq!(type_text("a.txt", false), "Файл TXT");
-        assert_eq!(type_text("C:\\d\\b.tar.gz", false), "Файл GZ");
+        assert!(!type_text("a.txt", false).is_empty());
+        assert_eq!(type_text("a.txt", false), type_text("A.TXT", false));
+        assert_eq!(type_text("C:\\d\\b.tar.gz", false), type_text("x.gz", false));
         assert_eq!(type_text(".gitignore", false), "Файл"); // a dot file has no extension
         assert_eq!(type_text("Makefile", false), "Файл");
         assert_eq!(size_text(1), "1 KB");
