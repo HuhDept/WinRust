@@ -170,3 +170,6 @@
 "tables.screenshot_app" = "Bildschirmfoto"
 "tables.screenshot_standalone_desc" = "Eigenständiges Werkzeug für Screenshots und Bildschirmaufnahmen ohne topbar: eine Startmenü-Verknüpfung „WinRust Screenshot“. Die Windows-Taskleiste bleibt unberührt."
 "tables.screenshot_standalone_warn" = "Am System ändert sich nichts: eine Datei in Program Files und eine Startmenü-Verknüpfung „WinRust Screenshot“."
+"tables.mod_store" = "Mod-Store"
+"tables.mod_store_desc" = "A standalone app to browse, install and update WinRust mods. Mods are run by the File search component (rust-search)."
+"tables.mod_store_warn" = "Nothing in the system is changed: a file in Program Files and a 'WinRust Mod Store' Start menu shortcut. Mods live in %APPDATA%\\WinRust\\mods."

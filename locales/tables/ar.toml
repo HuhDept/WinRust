@@ -170,3 +170,6 @@
 "tables.screenshot_app" = "لقطة شاشة"
 "tables.screenshot_standalone_desc" = "أداة مستقلة لالتقاط الشاشة وتسجيلها بدون topbar: اختصار 'WinRust Screenshot' في قائمة ابدأ. لا يُمس شريط مهام Windows."
 "tables.screenshot_standalone_warn" = "لا يتغير شيء في النظام: ملف في Program Files واختصار 'WinRust Screenshot' في قائمة ابدأ."
+"tables.mod_store" = "???? ????????"
+"tables.mod_store_desc" = "A standalone app to browse, install and update WinRust mods. Mods are run by the File search component (rust-search)."
+"tables.mod_store_warn" = "Nothing in the system is changed: a file in Program Files and a 'WinRust Mod Store' Start menu shortcut. Mods live in %APPDATA%\\WinRust\\mods."

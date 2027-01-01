@@ -170,3 +170,6 @@
 "tables.screenshot_app" = "Ekran görüntüsü"
 "tables.screenshot_standalone_desc" = "topbar olmadan bağımsız ekran görüntüsü ve ekran kaydı aracı: Başlat menüsüne 'WinRust Screenshot' kısayolu eklenir. Windows görev çubuğuna dokunulmaz."
 "tables.screenshot_standalone_warn" = "Sistem ayarları değişmez; Program Files içine bir dosya ve Başlat menüsüne 'WinRust Screenshot' kısayolu eklenir."
+"tables.mod_store" = "Mod ma?azas?"
+"tables.mod_store_desc" = "A standalone app to browse, install and update WinRust mods. Mods are run by the File search component (rust-search)."
+"tables.mod_store_warn" = "Nothing in the system is changed: a file in Program Files and a 'WinRust Mod Store' Start menu shortcut. Mods live in %APPDATA%\\WinRust\\mods."
