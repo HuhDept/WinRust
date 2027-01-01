@@ -18,7 +18,7 @@ fn detach_active() -> HWND {
     unsafe { unfocused_unwatch() };
     let h = FH.replace(null_mut());
     reset_start_wheel();
-    unsafe { close_start_letters(); close_pin_group(h, true); cancel_pin_drag(true); }
+    unsafe { close_start_letters(); close_pin_group(h, true); cancel_pin_drag(h, true); }
     draw::release_canvas();
     match FLY.replace(None) {
         Some(Kind::Night) => winrust_common::night_light::end_drag(),

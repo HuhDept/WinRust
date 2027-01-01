@@ -8,6 +8,7 @@ pub(super) const PIN_REORDER_DWELL_MS: u32 = 150;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ReorderDwell {
+    Idle,
     Disarm,
     Arm(u32),
     KeepWaiting,
@@ -22,7 +23,7 @@ pub(super) fn evaluate_reorder_dwell(
     now: std::time::Instant,
 ) -> ReorderDwell {
     let Some(to) = candidate else {
-        return if pending.take().is_some() { ReorderDwell::Disarm } else { ReorderDwell::KeepWaiting };
+        return if pending.take().is_some() { ReorderDwell::Disarm } else { ReorderDwell::Idle };
     };
     if immediate {
         *pending = None;
@@ -141,8 +142,8 @@ pub(super) fn seed_tile_glide(old_pos: &[(String, f32, f32)], new_slots: impl It
 }
 
 /// Safely cancels any active pin drag, releasing mouse capture and persisting dirty reorders.
-pub(in crate::fly) unsafe fn cancel_pin_drag(release_capture: bool) {
-    kill_pin_reorder_timer(FH.get());
+pub(in crate::fly) unsafe fn cancel_pin_drag(hw: HWND, release_capture: bool) {
+    kill_pin_reorder_timer(hw);
     if let Some(d) = PIN_DRAG.take() {
         if release_capture && d.active {
             ReleaseCapture();
@@ -159,7 +160,7 @@ pub(in crate::fly) fn sync_start_after_pin_change(empty_now: bool) {
     if empty_now {
         unsafe {
             close_pin_group(FH.get(), false);
-            cancel_pin_drag(true);
+            cancel_pin_drag(FH.get(), true);
         }
     } else if let Some(og) = OPEN_PIN_GROUP.get() {
         let still_group = matches!(lock_pins().items.get(og.idx), Some(crate::start_pins::StartItem::Group { .. }));
@@ -204,7 +205,7 @@ unsafe fn live_pin_drag_step(hw: HWND, d: &mut PinDrag, timer_armed: bool) -> bo
                     kill_pin_reorder_timer(hw);
                     return false;
                 }
-                ReorderDwell::KeepWaiting => return false,
+                ReorderDwell::Idle | ReorderDwell::KeepWaiting => return false,
                 ReorderDwell::Arm(ms) => {
                     if !hw.is_null() {
                         SetTimer(hw, PIN_REORDER_TIMER_ID, ms, None);
@@ -330,7 +331,7 @@ mod dwell_tests {
     fn dwell_disarms_on_stack_or_target_change_and_skips_for_groups() {
         let t0 = Instant::now();
         let mut pending = None;
-        assert_eq!(evaluate_reorder_dwell(&mut pending, None, false, true, t0), ReorderDwell::KeepWaiting);
+        assert_eq!(evaluate_reorder_dwell(&mut pending, None, false, true, t0), ReorderDwell::Idle);
         assert_eq!(evaluate_reorder_dwell(&mut pending, Some(4), false, true, t0), ReorderDwell::Arm(PIN_REORDER_DWELL_MS));
         assert_eq!(evaluate_reorder_dwell(&mut pending, Some(5), false, true, t0 + Duration::from_millis(100)), ReorderDwell::Arm(PIN_REORDER_DWELL_MS));
         assert_eq!(evaluate_reorder_dwell(&mut pending, None, false, true, t0 + Duration::from_millis(120)), ReorderDwell::Disarm);
