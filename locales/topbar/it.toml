@@ -804,7 +804,7 @@
 "topbar.remove_move_a_divider_over_the_row" = "✕ — rimuovi · ↑↓ — sposta · ─ — un separatore sopra la riga"
 "topbar.not_in_the_menu" = "Non nel menu"
 "topbar.click_to_put_it_back" = "Fai clic per rimetterla"
-"topbar.the_order_as_in_windows_10" = "L'ordine come in Windows 10"
+"topbar.reset_to_default" = "Reimposta ai valori predefiniti"
 "topbar.keyboard_shortcuts_in_the_menu" = "Scorciatoie da tastiera nel menu"
 "topbar.win_d_by_show_the_desktop_and_the_others" = "Win+D accanto a 'Mostra il desktop' e le altre"
 "topbar.defaults" = "Valori predefiniti"
