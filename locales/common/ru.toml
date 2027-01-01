@@ -285,3 +285,4 @@
 "common_lib.ctx_checksum" = "Контрольная сумма SHA-256"
 "common_lib.ctx_properties" = "Свойства"
 "common_lib.mod_store" = "??????? ?????"
+"common_lib.screenshot" = "Скриншоты"

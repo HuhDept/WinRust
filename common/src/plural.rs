@@ -34,7 +34,7 @@ pub const fn category(lang: Lang, n: u64) -> PluralForm {
                 PluralForm::Other
             }
         }
-        Lang::En | Lang::De | Lang::Es | Lang::Pt => {
+        Lang::En | Lang::De | Lang::Es | Lang::Pt | Lang::Nl | Lang::It => {
             if n == 1 {
                 PluralForm::One
             } else {

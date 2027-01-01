@@ -285,3 +285,4 @@
 "common_lib.ctx_checksum" = "مجموع اختبار SHA-256"
 "common_lib.ctx_properties" = "خصائص"
 "common_lib.mod_store" = "???? ????????"
+"common_lib.screenshot" = "لقطة شاشة"

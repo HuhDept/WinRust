@@ -381,3 +381,4 @@
 "installer.already_replaced_by_another_program_left" = "ya reemplazado por otro programa, se deja como está"
 "installer.browse_install_and_update_winrust_mods" = "Explora, instala y actualiza mods de WinRust en una ventana independiente."
 "installer.only_a_program_files_binary_and_start_menu_shortcut" = "Solo un binario en Archivos de programa y un acceso directo 'WinRust Mod Store' en el men? Inicio."
+"installer.folder_only_warning" = "Las carpetas y unidades se abrirán en rust-explorer en lugar del Explorador (mediante el registro). La barra de tareas y el escritorio de Windows no cambian. Desinstalar restaura las asociaciones."

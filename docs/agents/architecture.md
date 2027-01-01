@@ -22,8 +22,9 @@ parts of Windows. Each program is its own exe; none of them links to another. Th
 | `rust-search` | `rs.exe`, `rs-launcher.exe` | NTFS file search service (reads the MFT, follows the USN journal, answers over a named pipe) and the Alt+Space launcher. Own project: `plugins/rust-search/AGENTS.md`. |
 | `rtaskmgr-win32` | `Task manager.exe` | Task manager; installed as an IFEO Debugger for `taskmgr.exe`. Ships `rs-du.exe` and `debloat.exe` (for optional Speed page actions, not run automatically) next to it. |
 | `topbar` | `topbar.exe`, `reshell.exe` | The taskbar replacement and its hotkey helper. `plugins/topbar/AGENTS.md`. |
-| `rust-explorer` | `rust-explorer.exe`, `rs-shell.exe` | File manager, desktop and shell replacement. `plugins/rust-explorer/AGENTS.md`. |
+| `rust-explorer` | `rust-explorer.exe`, `rs-shell.exe` | File manager; folder replacement standalone, or full desktop and shell replacement with `topbar`. `plugins/rust-explorer/AGENTS.md`. |
 | `rust-explorer-app` | `rust-explorer.exe` | The same file manager without replacing Explorer. |
+| `winrust-shot` | `rs-shot.exe` | Standalone screenshot and screen-recording clipper (`topbar.exe --clip`) without replacing the taskbar. |
 | `wiztree` | `wiztree.exe` | Disk usage treemap from the NTFS MFT, or a directory walk on ReFS and other file systems (`common::mft`). |
 | `photoview` | `photoview.exe` | Image viewer (WIC). |
 | `rust-settings` | `rust-settings.exe`, `rs-wallpaper.exe` | Settings app. `plugins/rust-settings/AGENTS.md`. `rs-wallpaper.exe` plays video wallpapers behind the desktop icons; the two talk through `%APPDATA%\WinRust\wallpaper.txt` (`common/src/live_wallpaper.rs`). |

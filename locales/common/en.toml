@@ -285,3 +285,4 @@
 "common_lib.ctx_checksum" = "SHA-256 checksum"
 "common_lib.ctx_properties" = "Properties"
 "common_lib.mod_store" = "Mod store"
+"common_lib.screenshot" = "Screenshot"

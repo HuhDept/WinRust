@@ -285,3 +285,4 @@
 "common_lib.ctx_checksum" = "Suma kontrolna SHA-256"
 "common_lib.ctx_properties" = "Właściwości"
 "common_lib.mod_store" = "Sklep z modami"
+"common_lib.screenshot" = "Zrzuty ekranu"

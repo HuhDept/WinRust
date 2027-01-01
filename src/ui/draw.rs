@@ -145,6 +145,7 @@ pub(crate) fn tile_color(name: &str) -> u32 {
         "rtaskmgr-win32" => rgb(48, 209, 88),
         "topbar" => rgb(94, 92, 230),
         "rust-explorer" | "rust-explorer-app" => rgb(255, 159, 10),
+        "winrust-shot" => rgb(255, 105, 97),
         "wiztree" => rgb(191, 90, 242),
         "photoview" => rgb(255, 55, 95),
         "rust-shortcuts" => rgb(50, 173, 230),

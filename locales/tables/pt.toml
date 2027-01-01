@@ -165,3 +165,8 @@
 "tables.windows_terminal" = "Terminal do Windows"
 "tables.windows_update" = "Windows Update"
 "tables.yellow" = "Amarelo"
+"tables.explorer_folder_or_shell_desc" = "Um gerenciador de arquivos em Rust no lugar do Explorer: pastas e unidades abrem nele. Sem a topbar só as janelas de pastas mudam (a barra de tarefas do Windows fica); com a topbar ele também substitui o shell."
+"tables.explorer_folder_or_shell_warn" = "Com a topbar, o Explorer comum como shell é DESATIVADO (topbar e rust-explorer fornecem barra de tarefas, área de trabalho e janelas de pastas; InventorySvc é desativado e svchost é unido; desinstalar restaura tudo). Sem a topbar, apenas as associações de pastas e unidades mudam e a barra de tarefas do Windows permanece intacta. Se algo der errado: Ctrl+Alt+Del, Gerenciador de Tarefas, Executar nova tarefa, explorer.exe; depois desinstale o plugin."
+"tables.screenshot_app" = "Captura de tela"
+"tables.screenshot_standalone_desc" = "Ferramenta independente de captura e gravação de tela sem a topbar: um atalho 'WinRust Screenshot' no menu Iniciar. A barra de tarefas do Windows não muda."
+"tables.screenshot_standalone_warn" = "Nada no sistema muda: um arquivo em Arquivos de Programas e um atalho 'WinRust Screenshot' no menu Iniciar."

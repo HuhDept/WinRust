@@ -6,7 +6,7 @@ Open files in a WinRust Explorer window with a folder list, quick locations and 
 
 ## WinRust applications
 
-The workspace links the picker directly into WinTools (Notepad, media, subtitles and registry imports), the Settings picture and video wallpaper choosers, Task Manager's empty Browse prompt and Explorer's program chooser. Folders are chosen with it in Settings (Defender exclusion and scan, screenshot folder), Explorer (start folder, a desktop fence that shows a folder) and the topbar's settings (screenshot folder). There is no background process on this path. The picker returns an existing file to its caller. Each application remains responsible for opening it. The last folder is kept in memory on the calling UI thread.
+The workspace links the picker directly into WinTools (Notepad, media, subtitles and registry imports), the Settings picture and video wallpaper choosers, Task Manager's empty Browse prompt and Explorer's program chooser. Folders are chosen with it in Settings (Defender exclusion and scan, screenshot folder), Explorer (start folder, a desktop icon group that shows a folder) and the topbar's settings (screenshot folder). There is no background process on this path. The picker returns an existing file to its caller. Each application remains responsible for opening it. The last folder is kept in memory on the calling UI thread.
 
 ## Optional desktop companion
 

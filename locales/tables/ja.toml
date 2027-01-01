@@ -165,3 +165,8 @@
 "tables.windows_terminal" = "Windows ターミナル"
 "tables.windows_update" = "Windows Update"
 "tables.yellow" = "イエロー"
+"tables.explorer_folder_or_shell_desc" = "エクスプローラーの代わりの Rust 製ファイル マネージャー: フォルダーとドライブはこちらで開きます。topbar なしではフォルダー ウィンドウのみ置き換わり (Windows タスクバーはそのまま)、topbar があるとシェルも置き換わります。"
+"tables.explorer_folder_or_shell_warn" = "topbar がある場合、シェルとしての通常のエクスプローラーは無効になります (topbar と rust-explorer がタスクバー、デスクトップ、フォルダー ウィンドウを提供し、InventorySvc 無効化と svchost 統合も行われます。削除で元に戻ります)。topbar がない場合はフォルダーとドライブの関連付けのみ置き換わり、Windows タスクバーはそのままです。問題が起きたら: Ctrl+Alt+Del、タスク マネージャー、新しいタスクの実行、explorer.exe の後、プラグインを削除してください。"
+"tables.screenshot_app" = "スクリーンショット"
+"tables.screenshot_standalone_desc" = "topbar なしで使える単独のスクリーンショットと画面録画ツール: スタート メニューに「WinRust Screenshot」ショートカットを追加します。Windows タスクバーは変更しません。"
+"tables.screenshot_standalone_warn" = "システムは何も変更しません: Program Files のファイルとスタート メニューの「WinRust Screenshot」ショートカットだけです。"

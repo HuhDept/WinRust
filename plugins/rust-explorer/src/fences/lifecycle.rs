@@ -64,7 +64,7 @@ pub(crate) fn show(h: HWND, i: usize) {
     register_class();
     let (fx, fy, fw, fh, title) = FENCES.lock().map(|f| {
         let f = &f[i];
-        (f.x, f.y, f.w, f.h, format!("fence {i}"))
+        (f.x, f.y, f.w, f.h, format!("icon group {i}"))
     }).unwrap_or((0, 0, 0, 0, String::new()));
     let (fx, fy) = shown_at(fx, fy, fw, fh);
     let inst = unsafe { GetModuleHandleW(ptr::null()) };

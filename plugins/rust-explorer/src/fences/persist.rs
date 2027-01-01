@@ -91,11 +91,15 @@ pub(crate) fn load_text(s: &str) -> Vec<Fence> {
     }).collect()
 }
 
-/// True for the names generated when adding a blank sheet (`<Fence word> <number>`), so a mirror created before the
-/// default-title behavior can be renamed on load without overwriting a name the user chose deliberately.
+/// True for the names generated when adding a blank sheet (`<Icon group word> <number>`, or the legacy words), so a
+/// mirror created before the default-title behavior can be renamed on load without overwriting a name the user chose deliberately.
 pub(crate) fn looks_auto_sheet_title(title: &str) -> bool {
     let Some((prefix, number)) = title.rsplit_once(' ') else { return false };
-    !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()) && matches!(prefix.to_lowercase().as_str(), "fence" | "вкладка" | "фенс" | "收纳格" | "收納格")
+    if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) { return false; }
+    let prefix = prefix.to_lowercase();
+    matches!(prefix.as_str(), "fence" | "icon group" | "вкладка" | "фенс" | "收纳格" | "收納格")
+        || prefix == tr!("rust_explorer.fence").to_lowercase()
+        || prefix == tr!("rust_explorer.fence_2").to_lowercase()
 }
 
 /// The text of the fences file, empty before the first fence. None = the file is there but cannot be read now: it must not be

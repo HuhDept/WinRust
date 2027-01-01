@@ -285,3 +285,4 @@
 "common_lib.ctx_checksum" = "SHA-256 체크섬"
 "common_lib.ctx_properties" = "속성"
 "common_lib.mod_store" = "?? ???"
+"common_lib.screenshot" = "스크린샷"
