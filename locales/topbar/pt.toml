@@ -700,6 +700,7 @@
 "topbar.island_opacity" = "Opacidade da ilha"
 "topbar.alerts_stats" = "Alertas e estatísticas"
 "topbar.show_brief_alerts_for_volume_brightness" = "Mostrar avisos breves de volume, brilho, teclas de bloqueio e mídia"
+"topbar.show_what_was_copied" = "Mostrar o que foi copiado"
 "topbar.alert_size" = "Tamanho do alerta"
 "topbar.show_the_processor_memory_and_network" = "Mostrar o processador, a memória e a rede"
 "topbar.behavior" = "Comportamento"

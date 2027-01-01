@@ -786,6 +786,7 @@
 "topbar.island_opacity" = "Krycie wyspy"
 "topbar.alerts_stats" = "Alerty i statystyki"
 "topbar.show_brief_alerts_for_volume_brightness" = "Pokazuj krótkie alerty głośności, jasności, klawiszy blokad i multimediów"
+"topbar.show_what_was_copied" = "Pokazuj, co skopiowano"
 "topbar.alert_size" = "Rozmiar alertów"
 "topbar.claude_code_status_and_permissions_in_th" = "Claude Code: stan i uprawnienia na wyspie"
 "topbar.adds_hooks_to_claude_code_s_settings_jso" = "dodaje hooki do pliku settings.json Claude Code i zachowuje jego kopię; bez wyspy pytania pozostają w terminalu"

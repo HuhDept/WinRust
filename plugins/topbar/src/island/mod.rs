@@ -1,7 +1,8 @@
 //! topbar: the island, a small black pill in the middle of the top of the primary screen that stays out of the way.
 //! At rest it is a tiny dim line (or nothing, or a pill with the clock: the setting), and clicks go through it.
 //! It grows by itself only to say that something changed, for a second or two and still click-through:
-//! the volume, the brightness, Caps Lock, Num Lock, Scroll Lock, the sound output, the charger, a new track, a reminder, a timer that ran out.
+//! the volume, the brightness, Caps Lock, Num Lock, Scroll Lock, the sound output, the charger, a new track, a reminder, a timer that ran out,
+//! and, when it is asked for, what was just copied (IslandCopy).
 //! It opens when the pointer rests on the top edge of the screen over it: the track with its position and
 //! previous / play-pause / next, or the time and date, and four buttons (mute, next sound output, screenshot, timer).
 //! A click keeps it open (a second click lets it go), a right click closes it. It hides while a fullscreen app runs:
@@ -30,7 +31,7 @@ mod wnd;
 
 use draw::*;
 pub(crate) use draw::{decode_island_opacity, encode_island_opacity};
-pub(crate) use feed::{brightness, keys, language, remind, update};
+pub(crate) use feed::{brightness, copied, keys, language, remind, update};
 use feed::{covered, poll_media, vol_glyph};
 use gfx::*;
 pub(crate) use gfx::gp_rounded;

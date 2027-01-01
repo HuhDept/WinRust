@@ -786,6 +786,7 @@
 "topbar.island_opacity" = "Island opacity"
 "topbar.alerts_stats" = "Alerts & stats"
 "topbar.show_brief_alerts_for_volume_brightness" = "Show brief alerts for volume, brightness, lock keys and media"
+"topbar.show_what_was_copied" = "Show what was copied"
 "topbar.alert_size" = "Alert size"
 "topbar.claude_code_status_and_permissions_in_th" = "Claude Code: status and permissions in the island"
 "topbar.adds_hooks_to_claude_code_s_settings_jso" = "adds hooks to Claude Code's settings.json and keeps a copy of it; without the island questions stay in the terminal"

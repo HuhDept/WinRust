@@ -469,6 +469,7 @@
 "topbar.island_size" = "아일랜드 크기"
 "topbar.island_opacity" = "아일랜드 불투명도"
 "topbar.show_brief_alerts_for_volume_brightness" = "음량, 밝기, 잠금 키 및 미디어 변경 알림 표시"
+"topbar.show_what_was_copied" = "복사한 내용 표시"
 "topbar.alert_size" = "알림 크기"
 "topbar.show_the_processor_memory_and_network" = "프로세서, 메모리, 네트워크 표시"
 "topbar.animation_speed" = "애니메이션 속도"

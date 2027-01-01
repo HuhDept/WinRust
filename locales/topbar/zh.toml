@@ -783,6 +783,7 @@
 "topbar.island_opacity" = "灵动岛不透明度"
 "topbar.alerts_stats" = "提醒与状态"
 "topbar.show_brief_alerts_for_volume_brightness" = "短暂显示音量、亮度、锁定键、音频输出、充电和新曲目"
+"topbar.show_what_was_copied" = "显示刚复制的内容"
 "topbar.alert_size" = "提醒弹出大小"
 "topbar.claude_code_status_and_permissions_in_th" = "Claude Code：在岛上显示状态和权限请求"
 "topbar.adds_hooks_to_claude_code_s_settings_jso" = "向 Claude Code 的 settings.json 添加钩子并保留副本"

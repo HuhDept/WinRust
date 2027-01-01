@@ -786,6 +786,7 @@
 "topbar.island_opacity" = "Deckkraft der Insel"
 "topbar.alerts_stats" = "Hinweise und Statistiken"
 "topbar.show_brief_alerts_for_volume_brightness" = "Lautstärke, Helligkeit, Feststelltasten und Medien kurz einblenden"
+"topbar.show_what_was_copied" = "Kopierte Inhalte anzeigen"
 "topbar.alert_size" = "Hinweisgröße"
 "topbar.claude_code_status_and_permissions_in_th" = "Claude Code: Status und Berechtigungen in der Insel"
 "topbar.adds_hooks_to_claude_code_s_settings_jso" = "Fügt Hooks in die settings.json von Claude Code ein und legt eine Kopie an; ohne Insel bleiben die Fragen im Terminal"

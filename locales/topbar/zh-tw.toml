@@ -786,6 +786,7 @@
 "topbar.island_opacity" = "動態島不透明度"
 "topbar.alerts_stats" = "提醒與狀態"
 "topbar.show_brief_alerts_for_volume_brightness" = "短暫顯示音量、亮度、鎖定鍵、音訊輸出、充電和新曲目"
+"topbar.show_what_was_copied" = "顯示剛複製的內容"
 "topbar.alert_size" = "提醒大小"
 "topbar.claude_code_status_and_permissions_in_th" = "Claude Code：在動態島顯示狀態和權限要求"
 "topbar.adds_hooks_to_claude_code_s_settings_jso" = "在 Claude Code 的 settings.json 加入掛鉤並保留備份"

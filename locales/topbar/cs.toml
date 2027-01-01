@@ -280,6 +280,7 @@
 "topbar.island_size" = "Velikost ostrova"
 "topbar.island_opacity" = "Krytí ostrova"
 "topbar.show_brief_alerts_for_volume_brightness" = "Krátce zobrazit změny hlasitosti, jasu, zámků kláves a médií"
+"topbar.show_what_was_copied" = "Zobrazit, co bylo zkopírováno"
 "topbar.alert_size" = "Velikost upozornění"
 "topbar.show_the_processor_memory_and_network" = "Zobrazit procesor, paměť a síť"
 "topbar.animation_speed" = "Rychlost animace"

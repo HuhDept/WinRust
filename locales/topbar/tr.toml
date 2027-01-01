@@ -763,6 +763,7 @@
 "topbar.island_opacity" = "Ada opaklığı"
 "topbar.alerts_stats" = "Uyarılar ve istatistikler"
 "topbar.show_brief_alerts_for_volume_brightness" = "Ses, parlaklık, kilit tuşları ve medya için kısa uyarılar göster"
+"topbar.show_what_was_copied" = "Kopyalananı göster"
 "topbar.alert_size" = "Uyarı boyutu"
 "topbar.show_the_processor_memory_and_network" = "İşlemciyi, belleği ve ağı göster"
 "topbar.behavior" = "Davranış"

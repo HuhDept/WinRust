@@ -782,6 +782,7 @@
 "topbar.island_opacity" = "Opacidad de la isla"
 "topbar.alerts_stats" = "Avisos y estadísticas"
 "topbar.show_brief_alerts_for_volume_brightness" = "Mostrar avisos de volumen, brillo, teclas de bloqueo y música"
+"topbar.show_what_was_copied" = "Mostrar lo que se ha copiado"
 "topbar.alert_size" = "Tamaño del aviso"
 "topbar.claude_code_status_and_permissions_in_th" = "Claude Code: estado y permisos en la isla"
 "topbar.adds_hooks_to_claude_code_s_settings_jso" = "añade hooks a settings.json de Claude Code y guarda una copia"

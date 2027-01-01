@@ -715,6 +715,7 @@
 "topbar.island_opacity" = "Непрозорість острова"
 "topbar.alerts_stats" = "Сповіщення й показники"
 "topbar.show_brief_alerts_for_volume_brightness" = "Короткі сповіщення про гучність, яскравість, клавіші блокування та медіа"
+"topbar.show_what_was_copied" = "Показувати, що скопійовано"
 "topbar.alert_size" = "Розмір сповіщень"
 "topbar.claude_code_status_and_permissions_in_th" = "Claude Code: стан і дозволи в острові"
 "topbar.adds_hooks_to_claude_code_s_settings_jso" = "додає хуки в settings.json Claude Code і зберігає копію"

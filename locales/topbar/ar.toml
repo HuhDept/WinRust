@@ -761,6 +761,7 @@
 "topbar.island_opacity" = "عتامة الجزيرة"
 "topbar.alerts_stats" = "التنبيهات والإحصاءات"
 "topbar.show_brief_alerts_for_volume_brightness" = "إظهار تنبيهات موجزة لمستوى الصوت والسطوع ومفاتيح القفل والوسائط"
+"topbar.show_what_was_copied" = "إظهار ما تم نسخه"
 "topbar.alert_size" = "حجم التنبيه"
 "topbar.claude_code_status_and_permissions_in_th" = "Claude Code: الحالة والأذونات في الجزيرة"
 "topbar.adds_hooks_to_claude_code_s_settings_jso" = "يضيف خطافات إلى settings.json لـ Claude Code ويحتفظ بنسخة منه؛ بدون الجزيرة تبقى الأسئلة في الطرفية"

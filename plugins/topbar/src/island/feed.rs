@@ -161,9 +161,12 @@ pub(super) unsafe fn covered() -> bool {
 
 /// A change shown on the bar thread when alerts are enabled.
 pub(super) fn announce(glyph: &'static str, text: &str, ms: u64) {
-    if !alerting() {
-        return;
+    if alerting() {
+        show(glyph, text, ms);
     }
+}
+
+fn show(glyph: &'static str, text: &str, ms: u64) {
     let h = ST.with_borrow_mut(|s| {
         if !s.hwnd.is_null() {
             s.flash(glyph, text.to_string(), -1, ms);
@@ -178,6 +181,14 @@ pub(super) fn announce(glyph: &'static str, text: &str, ms: u64) {
 /// A reminder fell due.
 pub(crate) fn remind(text: &str) {
     announce(G_BELL, text, 6000);
+}
+
+/// Something was copied (`hist::notice` makes the line). Off unless it is asked for: the text can be a private one.
+/// It has a switch of its own, so an island whose other short notices are off shows it as well.
+pub(crate) fn copied(glyph: &'static str, text: &str) {
+    if crate::opt(Opt::IslandCopy) != 0 && (on() || hud_on()) && !crate::quiet::on() {
+        show(glyph, text, 1800);
+    }
 }
 
 /// A notification came in (the bar shows them itself when Explorer is not there to).

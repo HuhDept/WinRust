@@ -55,6 +55,9 @@ pub unsafe fn read_done() {
     if fresh.is_empty() {
         return;
     }
+    if let Some((glyph, text)) = fresh.last().and_then(notice::line) {
+        crate::island::copied(glyph, &text);
+    }
     HIST.with_borrow_mut(|v| fresh.into_iter().for_each(|c| push(v, c)));
     if let Some(hw) = PANEL.with_borrow(|p| p.as_ref().map(|s| s.hwnd)) {
         resize_and_repaint(hw);

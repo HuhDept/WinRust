@@ -144,6 +144,7 @@ pub(crate) unsafe fn copy_file(bar: HWND, path: &str) -> bool {
 }
 mod layout;
 pub(crate) use layout::clamp_to_work;
+mod notice;
 mod pack;
 mod panel;
 mod saved;

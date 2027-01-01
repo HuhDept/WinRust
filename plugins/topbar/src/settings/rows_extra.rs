@@ -208,6 +208,7 @@ pub(super) unsafe fn island_rows() -> Vec<Row> {
                     crate::set_opt(Opt::IslandQuiet, if island::hud_on() { 1 } else { 2 });
             island::update();
         }),
+        toggle(tr!("topbar.show_what_was_copied"), crate::opt(Opt::IslandCopy) != 0, || flip(Opt::IslandCopy)),
                 choice(tr!("topbar.alert_size"), &sizes, crate::opt(Opt::IslandAlertSize), |value| {
                     crate::set_opt(Opt::IslandAlertSize, value);
                     island::preview_size(value);

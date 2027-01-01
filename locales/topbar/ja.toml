@@ -700,6 +700,7 @@
 "topbar.island_opacity" = "アイランドの不透明度"
 "topbar.alerts_stats" = "通知と統計"
 "topbar.show_brief_alerts_for_volume_brightness" = "音量、明るさ、ロックキー、メディアの変化を通知"
+"topbar.show_what_was_copied" = "コピーした内容を表示"
 "topbar.alert_size" = "通知のサイズ"
 "topbar.show_the_processor_memory_and_network" = "プロセッサ、メモリ、ネットワークを表示"
 "topbar.behavior" = "動作"
