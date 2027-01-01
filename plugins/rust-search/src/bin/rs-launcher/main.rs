@@ -129,6 +129,16 @@ fn main() {
     if winrust_common::launch::leave_job() {
         return;
     }
+    // `--store` from the Start menu / Windows search entry: hand the request to the running launcher, or open the store
+    // window itself after startup when this is the first instance.
+    let store = winrust_common::launch::args().nth(1).as_deref() == Some("--store");
+    if store {
+        let running = unsafe { FindWindowW(wide("rs_launcher").as_ptr(), null()) };
+        if !running.is_null() {
+            unsafe { PostMessageW(running, WM_HOTKEY, 3, 0) };
+            return;
+        }
+    }
     unsafe {
         SetProcessDPIAware();
         let dc = GetDC(null_mut());
@@ -173,6 +183,9 @@ fn main() {
         }
         load_mods(main);
         run_startups(&st(|s| s.mods.clone()));
+        if store {
+            store_win::open(main);
+        }
         // Unified shell/search guard: shares a named mutex with topbar so only one WinEvent hook and 30 s sweep runs.
         // Watches IFEO changes and KeepWindowsSearch live, and targets the build-appropriate Search host process.
         std::thread::spawn(winrust_common::shell_block::guard_loop);

@@ -228,7 +228,7 @@ fn starts_at_logon(name: &str, exe: &Path, args: &str) -> bool {
 /// Something of the plugin is still there although its main exe is gone (an antivirus took it): it must stay removable.
 pub(crate) fn leftovers(name: &str) -> bool {
     match name {
-        "rust-search" => program_files().join(r"WinRust\journal\rust-search.txt").is_file(),
+        "rust-search" => program_files().join(r"WinRust\journal\rust-search.txt").is_file() || start_lnk(STORE_LNK).is_file(),
         "rust-explorer" => rx_leftovers(),
         "rtaskmgr-win32" => tm_leftovers(),
         "topbar" | "wiztree" | "photoview" | "rust-settings" | "rust-shortcuts" | "rust-explorer-app" | "wintools" | "debloat" | "purge" => {

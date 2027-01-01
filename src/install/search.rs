@@ -3,6 +3,8 @@ use crate::*;
 
 /// Where launchers before the change journal kept the originals; turned into the journal's first lines, then deleted.
 pub(crate) const STATE: &str = r"HKLM\SOFTWARE\plugin-launcher\rust-search";
+/// Start menu entry so Windows search and WinRust's search card can find the mod store as an app.
+pub(crate) const STORE_LNK: &str = "WinRust Mod Store";
 pub(crate) const SB_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Search";
 
 pub(crate) fn search_host_exe() -> &'static str {
@@ -129,6 +131,7 @@ pub(crate) fn install() -> Result<(), String> {
         let dst = prog_dir().join("rs-launcher.exe"); // must live somewhere stable: --autostart registers its own path
         let _ = run("taskkill", &["/f", "/im", "rs-launcher.exe"]);
         put(&src.join("rs-launcher.exe"), &dst)?;
+        soft(&trf!("installer.start_menu_shortcut_was_not_created_sear_2", n = STORE_LNK), shortcut(&start_lnk(STORE_LNK), &dst, "--store"));
         if logon_task("rs-launcher", &dst) {
             let _ = reg_del_val(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "rs-launcher");
         } else {
@@ -156,6 +159,7 @@ pub(crate) fn uninstall() -> Result<(), String> {
     start_wsearch();
     // run the unpacked copy: an exe cannot delete itself, so the installed one would leave its folder behind
     let files = with_payload(&["rs.exe"], |src| run(src.join("rs.exe").to_str().unwrap(), &["--uninstall"]));
+    soft(STORE_LNK, super::owned::remove_file(&start_lnk(STORE_LNK)));
     // Also reached on first-install rollback, even if no executable was ever copied.
     let cleanup = tool_files("rust-search").and_then(|paths| super::owned::remove(&prog_dir(), &paths));
     let files = files.and(cleanup);
