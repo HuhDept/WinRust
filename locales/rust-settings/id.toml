@@ -69,6 +69,7 @@
 "rust_settings.always_hide" = "Selalu sembunyikan"
 "rust_settings.file_manager" = "Manajer file"
 "rust_settings.file_name_extensions" = "Ekstensi nama file"
+"rust_settings.double_click_empty_space_goes_up" = "Klik ganda ruang kosong untuk naik folder"
 "rust_settings.deletion" = "Penghapusan"
 "rust_settings.default_shift_delete_to_yes" = "Jadikan Shift+Delete bawaan Ya"
 "rust_settings.shift_delete_skips_confirmation" = "Shift+Delete melewati konfirmasi"

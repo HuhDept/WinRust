@@ -69,6 +69,7 @@
 "rust_settings.always_hide" = "Altijd verbergen"
 "rust_settings.file_manager" = "Bestandsbeheer"
 "rust_settings.file_name_extensions" = "Bestandsnaamextensies"
+"rust_settings.double_click_empty_space_goes_up" = "Dubbelklik op lege ruimte om omhoog te gaan"
 "rust_settings.deletion" = "Verwijderen"
 "rust_settings.default_shift_delete_to_yes" = "Standaard Ja bij Shift+Delete"
 "rust_settings.shift_delete_skips_confirmation" = "Shift+Delete slaat bevestiging over"

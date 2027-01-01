@@ -69,6 +69,7 @@
 "rust_settings.always_hide" = "Nascondi sempre"
 "rust_settings.file_manager" = "Gestore file"
 "rust_settings.file_name_extensions" = "Estensioni nomi di file"
+"rust_settings.double_click_empty_space_goes_up" = "Doppio clic sullo spazio vuoto per salire"
 "rust_settings.deletion" = "Eliminazione"
 "rust_settings.default_shift_delete_to_yes" = "Preimposta Maiusc+Canc su Sì"
 "rust_settings.shift_delete_skips_confirmation" = "Maiusc+Canc salta la conferma"

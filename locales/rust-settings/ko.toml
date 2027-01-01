@@ -44,6 +44,7 @@
 "rust_settings.always_hide" = "항상 숨기기"
 "rust_settings.file_manager" = "파일 탐색기"
 "rust_settings.file_name_extensions" = "파일 확장명"
+"rust_settings.double_click_empty_space_goes_up" = "빈 공간 더블 클릭으로 상위 폴더 이동"
 "rust_settings.deletion" = "삭제"
 "rust_settings.default_shift_delete_to_yes" = "Shift+Delete 기본값을 '예'로 설정"
 "rust_settings.shift_delete_skips_confirmation" = "Shift+Delete 확인 건너뛰기"

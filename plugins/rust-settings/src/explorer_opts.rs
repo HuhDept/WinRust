@@ -10,10 +10,12 @@ const EXT_HIDE: &str = "ext-hide";
 const PERMANENT_DEFAULT_NO: &str = "permanent-delete-default-no";
 const SHIFT_SKIP_CONFIRM: &str = "shift-delete-no-confirm";
 const DELETE_PERMANENTLY: &str = "delete-permanently";
+const NO_EMPTY_CLICK_UP: &str = "no-empty-click-up";
 
 pub(crate) const DEFAULT_YES: u8 = 0;
 pub(crate) const SHIFT_NO_CONFIRM: u8 = 1;
 pub(crate) const DELETE_PERM: u8 = 2;
+pub(crate) const EMPTY_CLICK_UP: u8 = 3;
 
 fn marker_dir() -> Option<PathBuf> { std::env::var_os("APPDATA").map(|d| PathBuf::from(d).join(DIR)) }
 
@@ -42,12 +44,13 @@ pub(crate) fn set_ext_choice_in(dir: &Path, i: usize) {
     set_in(dir, EXT_HIDE, i == 2);
 }
 
-/// Pure: the state of one deletion switch in `dir`, or None for an unknown id.
+/// Pure: the state of one file-manager switch in `dir`, or None for an unknown id.
 pub(crate) fn flag_in(dir: &Path, id: u8) -> Option<bool> {
     match id {
         DEFAULT_YES => Some(!dir.join(PERMANENT_DEFAULT_NO).exists()),
         SHIFT_NO_CONFIRM => Some(dir.join(SHIFT_SKIP_CONFIRM).exists()),
         DELETE_PERM => Some(dir.join(DELETE_PERMANENTLY).exists()),
+        EMPTY_CLICK_UP => Some(!dir.join(NO_EMPTY_CLICK_UP).exists()),
         _ => None,
     }
 }
@@ -57,11 +60,12 @@ pub(crate) fn toggle_in(dir: &Path, id: u8) {
         DEFAULT_YES => PERMANENT_DEFAULT_NO,
         SHIFT_NO_CONFIRM => SHIFT_SKIP_CONFIRM,
         DELETE_PERM => DELETE_PERMANENTLY,
+        EMPTY_CLICK_UP => NO_EMPTY_CLICK_UP,
         _ => return,
     };
     let on = flag_in(dir, id).unwrap_or(false);
-    // the #4160 marker is inverted: present means "default No"
-    set_in(dir, name, if id == DEFAULT_YES { on } else { !on });
+    // inverted markers (#4160, #5500): absent = default on, present = off
+    set_in(dir, name, if matches!(id, DEFAULT_YES | EMPTY_CLICK_UP) { on } else { !on });
 }
 
 /// Tells running rust-explorer windows to re-read their options and redraw their labels.
@@ -107,6 +111,7 @@ pub(crate) fn rows() -> Vec<Row> {
     vec![
         Row::Header(tr!("rust_settings.file_manager").into()),
         Row::Cycle(tr!("rust_settings.file_name_extensions").into(), extension_text, Op::ExplorerOpt(0)),
+        Row::Switch(tr!("rust_settings.double_click_empty_space_goes_up").into(), || flag(EMPTY_CLICK_UP), Op::ExplorerFlag(EMPTY_CLICK_UP)),
         Row::Header(tr!("rust_settings.deletion").into()),
         Row::Switch(tr!("rust_settings.default_shift_delete_to_yes").into(), || flag(DEFAULT_YES), Op::ExplorerFlag(DEFAULT_YES)),
         Row::Switch(tr!("rust_settings.shift_delete_skips_confirmation").into(), || flag(SHIFT_NO_CONFIRM), Op::ExplorerFlag(SHIFT_NO_CONFIRM)),
@@ -136,21 +141,28 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("wr_explorer_del_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(flag_in(&dir, DEFAULT_YES), Some(true)); // #4160 default
+        assert_eq!(flag_in(&dir, EMPTY_CLICK_UP), Some(true)); // #5500 default
         assert_eq!(flag_in(&dir, SHIFT_NO_CONFIRM), Some(false));
         assert_eq!(flag_in(&dir, DELETE_PERM), Some(false));
         assert_eq!(flag_in(&dir, 99), None);
         toggle_in(&dir, DEFAULT_YES);
+        toggle_in(&dir, EMPTY_CLICK_UP);
         assert_eq!(flag_in(&dir, DEFAULT_YES), Some(false));
         assert!(dir.join(PERMANENT_DEFAULT_NO).exists());
+        assert_eq!(flag_in(&dir, EMPTY_CLICK_UP), Some(false));
+        assert!(dir.join(NO_EMPTY_CLICK_UP).exists());
         toggle_in(&dir, SHIFT_NO_CONFIRM);
         toggle_in(&dir, DELETE_PERM);
         assert_eq!(flag_in(&dir, SHIFT_NO_CONFIRM), Some(true));
         assert_eq!(flag_in(&dir, DELETE_PERM), Some(true));
         toggle_in(&dir, DEFAULT_YES);
+        toggle_in(&dir, EMPTY_CLICK_UP);
         toggle_in(&dir, SHIFT_NO_CONFIRM);
         toggle_in(&dir, DELETE_PERM);
         assert_eq!(flag_in(&dir, DEFAULT_YES), Some(true));
         assert!(!dir.join(PERMANENT_DEFAULT_NO).exists());
+        assert_eq!(flag_in(&dir, EMPTY_CLICK_UP), Some(true));
+        assert!(!dir.join(NO_EMPTY_CLICK_UP).exists());
         assert_eq!(flag_in(&dir, SHIFT_NO_CONFIRM), Some(false));
         assert_eq!(flag_in(&dir, DELETE_PERM), Some(false));
         let _ = std::fs::remove_dir_all(&dir);
@@ -160,7 +172,7 @@ mod tests {
     fn rows_offer_extension_choice_and_all_three_deletion_switches() {
         let r = rows();
         assert!(r.iter().any(|row| matches!(row, Row::Cycle(_, _, Op::ExplorerOpt(0)))));
-        for id in [DEFAULT_YES, SHIFT_NO_CONFIRM, DELETE_PERM] {
+        for id in [EMPTY_CLICK_UP, DEFAULT_YES, SHIFT_NO_CONFIRM, DELETE_PERM] {
             assert!(r.iter().any(|row| matches!(row, Row::Switch(_, _, Op::ExplorerFlag(x)) if *x == id)));
         }
         assert_eq!(extension_choices().0.len(), 3);

@@ -69,6 +69,7 @@
 "rust_settings.always_hide" = "Her zaman gizle"
 "rust_settings.file_manager" = "Dosya Gezgini"
 "rust_settings.file_name_extensions" = "Dosya uzantıları"
+"rust_settings.double_click_empty_space_goes_up" = "Boş alana çift tıklayınca üst klasöre çık"
 "rust_settings.deletion" = "Silme"
 "rust_settings.default_shift_delete_to_yes" = "Shift+Delete için varsayılanı Evet yap"
 "rust_settings.shift_delete_skips_confirmation" = "Shift+Delete onay sormadan"

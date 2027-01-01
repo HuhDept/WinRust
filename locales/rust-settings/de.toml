@@ -69,6 +69,7 @@
 "rust_settings.always_hide" = "Immer ausblenden"
 "rust_settings.file_manager" = "Datei-Explorer"
 "rust_settings.file_name_extensions" = "Dateierweiterungen"
+"rust_settings.double_click_empty_space_goes_up" = "Doppelklick auf leere Fläche geht eine Ebene hoch"
 "rust_settings.deletion" = "Löschen"
 "rust_settings.default_shift_delete_to_yes" = "Shift+Entf standardmäßig auf Ja"
 "rust_settings.shift_delete_skips_confirmation" = "Shift+Entf ohne Bestätigung"

@@ -69,6 +69,7 @@
 "rust_settings.always_hide" = "Always hide"
 "rust_settings.file_manager" = "File manager"
 "rust_settings.file_name_extensions" = "File name extensions"
+"rust_settings.double_click_empty_space_goes_up" = "Double-click empty space to go up"
 "rust_settings.deletion" = "Deletion"
 "rust_settings.default_shift_delete_to_yes" = "Default Shift+Delete to Yes"
 "rust_settings.shift_delete_skips_confirmation" = "Shift+Delete skips confirmation"
