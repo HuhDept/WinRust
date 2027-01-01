@@ -1,7 +1,7 @@
 //! Pure model for the taskbar right-click menu (`%APPDATA%\topbar-barmenu.txt`).
 //! Shared between `topbar` and `rust-settings` so both agree on keys, defaults, order math, and labels.
 
-use crate::{t, tr};
+use crate::tr;
 
 pub const SKIP_END_CONFIRM_FILE: &str = "topbar-skip-end-confirm.txt";
 
@@ -95,7 +95,7 @@ pub fn label(i: Item, op: u8) -> String {
         Hardware => tr!("common_lib.safely_remove_hardware").to_string(),
         Opacity => trf!("common_lib.bar_opacity_next", op),
         Oxid => tr!("common_lib.oxid_settings").to_string(),
-        Purge => t!("Удалить мусор Windows (необратимо)", "Remove Windows junk (irreversible)", ar: "إزالة زوائد Windows (لا يمكن التراجع)", ja: "Windows の不要なものを削除 (元に戻せません)", pt: "Remover lixo do Windows (irreversível)", zh: "删除 Windows 垃圾文件（不可恢复）", es: "Quitar la basura de Windows (irreversible)", de: "Windows-Ballast entfernen (nicht umkehrbar)", fr: "Supprimer les éléments superflus de Windows (irréversible)", tr: "Windows kalıntılarını sil (geri alınamaz)", tw: "移除 Windows 內建應用程式（無法復原）", uk: "Видалити непотріб Windows (незворотно)", pl: "Usuń zbędne dodatki Windows (nieodwracalne)").to_string().to_string(),
+        Purge => tr!("common_lib.remove_windows_junk_irreversible").to_string().to_string(),
         CloseBar => tr!("common_lib.close_the_bar").to_string(),
     }
 }

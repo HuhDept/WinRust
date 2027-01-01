@@ -1,6 +1,7 @@
 from pathlib import Path
 import re
 import sys
+import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 STRING = r'"(?:[^"\\]|\\.)*"'
@@ -14,33 +15,58 @@ def placeholders(value):
     return sorted(re.findall(r'(?<!\\u){[^{}]*}', value))
 
 
+def _load_locale_map(subdir: str) -> dict[str, str]:
+    """Return {en_text: zh_tw_text} for locales/<subdir>/{en,zh-tw}.toml."""
+    base = ROOT / 'locales' / subdir if subdir else ROOT / 'locales'
+    en = tomllib.loads((base / 'en.toml').read_text(encoding='utf-8-sig'))
+    tw = tomllib.loads((base / 'zh-tw.toml').read_text(encoding='utf-8-sig'))
+    return {en_val: tw[k] for k, en_val in en.items() if k in tw}
+
+
+def _load_all_zh_tw_by_key() -> tuple[dict[str, str], dict[str, str]]:
+    en, tw = {}, {}
+    for path in sorted((ROOT / 'locales').rglob('en.toml')):
+        en.update(tomllib.loads(path.read_text(encoding='utf-8-sig')))
+    for path in sorted((ROOT / 'locales').rglob('zh-tw.toml')):
+        tw.update(tomllib.loads(path.read_text(encoding='utf-8-sig')))
+    return en, tw
+
+
 def check():
-    tables = (ROOT / 'common/src/tables.rs').read_text(encoding='utf-8')
-    section = tables.split('Lang::ZhTw => match en {')[1].split('_ => return None')[0]
-    keys = set(re.findall(r'^\s*(' + STRING + r') => "[^"]+', section, re.M))
+    tables_map = _load_locale_map('tables')
+    keys = {f'"{k}"' for k in tables_map}
+
     launcher = (ROOT / 'src/main.rs').read_text(encoding='utf-8')
     bar_hints = re.findall(STRING, next(line for line in launcher.splitlines() if 'Desktop hotkeys' in line))
-    bar_rows = [line.strip().split('=>') for line in tables.splitlines() if 'Desktop hotkeys' in line]
-    if (not bar_rows or any('Win+Ctrl+1/2/3' not in value for value in bar_hints) or
-            any(key.strip() != bar_hints[1] or 'Win+Ctrl+1/2/3' not in value for key, value in bar_rows)):
+    bar_en = bar_hints[1][1:-1]
+    bar_tw_rows = [(k, v) for k, v in tables_map.items() if 'Desktop hotkeys' in k]
+    if (not bar_tw_rows or any('Win+Ctrl+1/2/3' not in value for value in bar_hints) or
+            any(k != bar_en or 'Win+Ctrl+1/2/3' not in v for k, v in bar_tw_rows)):
         yield 'The virtual desktop shortcut descriptions do not match the default Win+Ctrl+number.'
-    menus = (ROOT / 'common/src/barmenu.rs').read_text(encoding='utf-8')
-    if not any(m[2] == '"Remove Windows junk (irreversible)"' and
-               all(term in dict(ARM.findall(m[3])).get('tw', '') for term in ('應用程式', '無法復原'))
-               for m in CALL.finditer(menus)):
+
+    common_map = _load_locale_map('common')
+    purge_tw = common_map.get('Remove Windows junk (irreversible)', '')
+    if not all(term in purge_tw for term in ('應用程式', '無法復原')):
         yield 'The purge command must warn about irreversible app removal.'
+
     for key in ('Text file', 'Media file'):
         if f'"{key}"' not in keys:
             yield f'Missing file association label: {key}'
-    data = (ROOT / 'plugins/rtaskmgr-win32/src/data/hints.rs').read_text(encoding='utf-8')
-    disk = next(m for m in CALL.finditer(data) if 'The disk responds slowly' in m[2])
-    if '{:.0} ms' not in dict(ARM.findall(disk[3])).get('tw', '').split('%')[0]:
+
+    rtaskmgr_map = _load_locale_map('rtaskmgr-win32')
+    disk_tw = next((v for k, v in rtaskmgr_map.items() if 'The disk responds slowly' in k), '')
+    if '{:.0} ms' not in disk_tw.split('%')[0]:
         yield 'Disk response time must precede the busy percentage.'
+
+    en_all, tw_all = _load_all_zh_tw_by_key()
     actions = (ROOT / 'common/src/shortcuts/catalog.rs').read_text(encoding='utf-8').split('actions! {', 1)[1].split('\n}', 1)[0]
     for row in actions.splitlines():
         fields = re.findall(STRING, row)
-        if fields and (len(fields) < 7 or fields[6] == '""'):
-            yield f'Missing inline shortcut translation for {fields[0]}'
+        if fields:
+            label_key = fields[-1][1:-1]
+            if not tw_all.get(label_key):
+                yield f'Missing shortcut zh-TW translation for {fields[0]} ({label_key})'
+
     # (start marker, end marker, index of English string per row)
     groups = {
         'plugins/topbar/src/emoji.rs': ('const CATS:', '\n];', 1),
@@ -66,16 +92,15 @@ def check():
             fields = re.findall(STRING, row)
             if len(fields) > 1 and fields[1] not in keys:
                 yield f'{block}: missing {fields[1]}'
-    for file, labels in {
-        'topbar/src/emoji.rs': ['Search emoji', 'No results', 'Search symbols'],
-        'topbar/src/popups.rs': ['Hidden icons', 'Volume', 'Start', 'Battery {p}%{}'],
-        'topbar/src/pins.rs': ['Added to Start: {}', 'Already in Start'],
-    }.items():
-        source = (ROOT / 'plugins' / file).read_text(encoding='utf-8')
-        translated = {m[2] for m in CALL.finditer(source) if 'tw' in dict(ARM.findall(m[3]))}
-        for label in labels:
-            if f'"{label}"' not in translated:
-                yield f'{file}: missing translation for {label}'
+
+    topbar_map = _load_locale_map('topbar')
+    for label in (
+        'Search emoji', 'No results', 'Search symbols',
+        'Hidden icons', 'Volume', 'Start', 'Battery {p}%{}',
+        'Added to Start: {}', 'Already in Start',
+    ):
+        if label not in topbar_map:
+            yield f'topbar: missing zh-TW translation for {label}'
 
     for folder in ('src', 'common/src', 'plugins', 'ReShell'):
         for path in (ROOT / folder).rglob('*.rs'):

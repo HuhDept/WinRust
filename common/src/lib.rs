@@ -1,4 +1,4 @@
-//! Code shared by the WinRust programs: the language switch (`t!`, `tf!`, `lang!`, `en!`), the NTFS MFT reader, Win+D.
+//! Code shared by the WinRust programs: the language switch (`tr!`, `trf!`, `lang!`, `en!`), the NTFS MFT reader, Win+D.
 //! Use it with `#[macro_use] extern crate winrust_common;` at the crate root.
 //!
 //! The language of %ProgramData%\WinRust\lang.txt ("en", "ru", "ja", "pt", "zh", ..., "uk", written by the language list in the
@@ -19,6 +19,7 @@ pub mod assoc;
 pub mod backbuf;
 pub mod bar_displays;
 pub mod barmenu;
+pub mod contextmenu;
 pub mod brightness;
 pub mod bt;
 pub mod calm;
@@ -44,11 +45,7 @@ pub mod launch;
 pub mod live_wallpaper;
 pub mod mem;
 pub mod mft;
-pub(crate) mod mft_io;
-pub(crate) mod mft_plan;
-pub(crate) mod mft_walk;
-pub mod mft_read;
-pub mod mft_runs;
+pub use mft::{read as mft_read, runs as mft_runs};
 pub mod mods;
 pub mod numbers;
 pub mod frames;
@@ -69,6 +66,8 @@ pub mod proxy;
 pub mod quiet;
 #[cfg(feature = "radios")]
 pub mod radios;
+#[cfg(feature = "radios")]
+pub mod wifi;
 pub mod reg;
 pub mod content;
 pub mod extract;
@@ -201,67 +200,6 @@ macro_rules! dot {
     };
 }
 
-/// `t!("русский", "english", ar: "العربية", ja: "日本語", pt: "português", ..)`: a text in the current language. The named arms are
-/// optional, in any order; a language without its arm shows the English text.
-#[macro_export]
-macro_rules! t {
-    ($ru:expr, $en:expr $(, $k:ident : $v:expr)* $(,)?) => {{
-        let l = $crate::lang!();
-        #[allow(clippy::never_loop)]
-        'text: loop {
-            $( if l == $crate::__lang!($k) { break 'text $v; } )*
-            break 'text if l == $crate::Lang::Ru { $ru } else { $en };
-        }
-    }};
-}
-
-/// `tf!("русский {}", "english {}", ar: "العربية {}", ja: "日本語 {}", .., args...)`: format! in the current language (all templates are
-/// checked at compile time). A language without its arm uses the English one.
-#[macro_export]
-macro_rules! tf {
-    // collect the named arms one by one (a repetition cannot be followed by the format arguments)
-    (@arms $ru:literal $en:literal [$($acc:tt)*] , $k:ident : $v:literal $($rest:tt)*) => {
-        $crate::tf!(@arms $ru $en [$($acc)* ($k $v)] $($rest)*)
-    };
-    (@arms $ru:literal $en:literal $arms:tt $($args:tt)*) => {
-        $crate::tf!(@pick $ru $en $arms [$($args)*])
-    };
-    // the arguments travel as one tree, so that each arm can repeat them
-    (@pick $ru:literal $en:literal [$(($k:ident $v:literal))*] $args:tt) => {{
-        let l = $crate::lang!();
-        #[allow(clippy::never_loop)]
-        'text: loop {
-            $( if l == $crate::__lang!($k) { break 'text $crate::tf!(@fmt $v $args); } )*
-            break 'text if l == $crate::Lang::Ru { $crate::tf!(@fmt $ru $args) } else { $crate::tf!(@fmt $en $args) };
-        }
-    }};
-    (@fmt $f:literal [$(, $a:expr)* $(,)?]) => {
-        format!($f $(, $a)*)
-    };
-    ($ru:literal, $en:literal $($rest:tt)*) => {
-        $crate::tf!(@arms $ru $en [] $($rest)*)
-    };
-}
-
-/// The language a `t!`/`tf!` arm is named after.
-#[doc(hidden)]
-#[macro_export]
-macro_rules! __lang {
-    (ja) => { $crate::Lang::Ja };
-    (pt) => { $crate::Lang::Pt };
-    (zh) => { $crate::Lang::Zh };
-    (cs) => { $crate::Lang::Cs };
-    (tw) => { $crate::Lang::ZhTw };
-    (ko) => { $crate::Lang::Ko };
-    (tr) => { $crate::Lang::Tr };
-    (fr) => { $crate::Lang::Fr };
-    (de) => { $crate::Lang::De };
-    (es) => { $crate::Lang::Es };
-    (uk) => { $crate::Lang::Uk };
-    (ar) => { $crate::Lang::Ar };
-    (pl) => { $crate::Lang::Pl };
-}
-
 /// `tr!("common.ok")`: compile-time checked lookup from `locales/*.toml` in the current language (ADR-0002).
 #[macro_export]
 macro_rules! tr {
@@ -274,10 +212,8 @@ macro_rules! tr {
 mod tests {
     #[test]
     fn tests_run_in_russian() {
-        assert_eq!(t!("да", "yes", ar: "نعم", pl: "tak"), "да");
-        assert_eq!(tf!("{} шт", "{} pcs", ar: "{} قطعة", pl: "{} szt.", 3), "3 шт");
-        assert_eq!(t!("да", "yes", ar: "نعم", ja: "はい", pt: "sim", zh: "是", uk: "так", pl: "tak"), "да");
-        assert_eq!(tf!("{} шт", "{} pcs", ar: "{} قطعة", ja: "{} 個", pt: "{} un.", zh: "{} 个", uk: "{} шт", pl: "{} szt.", 3), "3 шт");
+        assert_eq!(lang!(), super::Lang::Ru);
+        assert_eq!(tr!("common_lib.task_manager"), "Диспетчер задач");
     }
 
     #[test]
@@ -296,7 +232,20 @@ mod tests {
         assert_eq!(Lang::Ko.next(), Lang::Uk);
         assert_eq!(Lang::Uk.next(), Lang::Ar);
         assert_eq!(Lang::Ar.next(), Lang::Pl);
-        assert_eq!(Lang::Pl.next(), Lang::En);
+        assert_eq!(Lang::Pl.next(), Lang::Id);
+        assert_eq!(Lang::Id.next(), Lang::Nl);
+        assert_eq!(Lang::Nl.next(), Lang::It);
+        assert_eq!(Lang::It.next(), Lang::Lo);
+        assert_eq!(Lang::Lo.next(), Lang::En);
+        assert_eq!(Lang::parse("id-ID"), Lang::Id);
+        assert_eq!(Lang::parse("id_ID"), Lang::Id);
+        assert_eq!(Lang::parse("nl-NL"), Lang::Nl);
+        assert_eq!(Lang::parse("nl-BE"), Lang::Nl);
+        assert_eq!(Lang::parse("nl_NL"), Lang::Nl);
+        assert_eq!(Lang::parse("it-IT"), Lang::It);
+        assert_eq!(Lang::parse("it_IT"), Lang::It);
+        assert_eq!(Lang::parse("lo-LA"), Lang::Lo);
+        assert_eq!(Lang::parse("lo_LA"), Lang::Lo);
         assert_eq!(Lang::parse("pl-PL"), Lang::Pl);
         assert_eq!(Lang::parse("ar-SA"), Lang::Ar);
         assert_eq!(Lang::parse("ar"), Lang::Ar);

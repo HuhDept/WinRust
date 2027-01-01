@@ -40,18 +40,24 @@ fn name(m: Mode) -> &'static str {
     }
 }
 
-/// A mode can be chosen now (otherwise the row only says why not).
-pub fn choosable() -> bool {
-    matches!(state(), State::Mode(_))
-}
-
-pub fn text() -> String {
-    match state() {
+fn state_text(s: State) -> String {
+    match s {
         State::Missing => tr!("rust_settings.not_available_on_this_pc").into(),
         State::Saver => tr!("rust_settings.energy_saver_is_on").into(),
         State::Plan => tr!("rust_settings.only_with_a_balanced_plan").into(),
         State::Mode(m) => m.map_or("?", name).into(),
     }
+}
+
+/// Reads the current power mode once for the background cache: (display text, choosable).
+pub fn snapshot() -> (String, bool) {
+    let s = state();
+    (state_text(s), matches!(s, State::Mode(_)))
+}
+
+/// A mode can be chosen now (otherwise the row only says why not).
+pub fn choosable() -> bool {
+    matches!(state(), State::Mode(_))
 }
 
 /// The modes and the index of the one in force; no modes when none can be chosen.

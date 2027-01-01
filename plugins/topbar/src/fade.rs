@@ -14,7 +14,7 @@ pub(crate) fn length_ms(look: u8) -> u32 {
 
 /// How far the way is after `ms` of `length` ms, 0..=256. Even steps: one way goes straight over into the next.
 pub(crate) fn part(ms: u32, length: u32) -> u32 {
-    if length == 0 { 256 } else { (ms.min(length) * 256 / length).min(256) }
+    (ms.min(length) * 256).checked_div(length).map_or(256, |v| v.min(256))
 }
 
 /// `out` = the picture `k`/256 of the way from `from` to `to`.

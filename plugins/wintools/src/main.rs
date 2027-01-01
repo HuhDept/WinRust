@@ -5,6 +5,7 @@ mod anim;
 mod calc;
 mod devices;
 mod draw;
+mod elevate;
 mod disks;
 mod events;
 mod gui;
@@ -55,7 +56,7 @@ fn main() {
     let mut args = std::env::args_os().skip(1);
     let tool = args.next().and_then(|a| a.into_string().ok()).unwrap_or_default();
     let rest: Vec<std::ffi::OsString> = args.collect();
-    let rest_strings: Vec<String> = rest.iter().map(|a| a.to_string_lossy().into_owned()).collect();
+    let mut rest_strings: Vec<String> = rest.iter().map(|a| a.to_string_lossy().into_owned()).collect();
     let mut file = rest.first().map(std::path::PathBuf::from);
     // started by Windows in place of one of its own programs (IFEO): the first argument is that program
     let tool = if let Some(program) = redirect::program(&tool) {
@@ -76,6 +77,10 @@ fn main() {
     } else {
         tool
     };
+    if elevate::maybe_elevate(&tool, &rest_strings) {
+        return;
+    }
+    elevate::strip_sentinel(&tool, &mut rest_strings);
     if let Some(i) = TOOLS.iter().position(|&t| t == tool) {
         gui::ICON.store(i + 1, std::sync::atomic::Ordering::Relaxed);
         // separate taskbar buttons, each with its own icon

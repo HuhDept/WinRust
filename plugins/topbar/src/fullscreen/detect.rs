@@ -1,5 +1,5 @@
 use super::*;
-use super::rules::{back_to_own_window, cloaked_on_other_desktop, is_capture_window, left_for_real};
+use super::rules::{back_to_own_window, cloaked_on_other_desktop, is_capture_window, left_for_real, quns_d3d_trusts_fg, should_clear_fs_wnd};
 #[cfg(test)]
 use super::rules::is_capture_overlay;
 use windows_sys::Win32::Graphics::Dwm::DWMWA_CLOAKED;
@@ -148,14 +148,21 @@ pub(super) unsafe fn fg_covers(bar: HWND) -> Vec<RECT> {
     // the app closed. A frameless popup (exclusive game, #723) and a bare window (browser fullscreen video) still count;
     // a framed window falls through to the geometry check below, which already exempts the maximized ones.
     let style = GetWindowLongW(fg, GWL_STYLE) as u32;
+    let exs = GetWindowLongW(fg, GWL_EXSTYLE) as u32;
     let zoomed = IsZoomed(fg) != 0;
+    let iconic = IsIconic(fg) != 0;
     let mut quns = 0;
     if windows_sys::Win32::UI::Shell::SHQueryUserNotificationState(&mut quns) >= 0 && quns == 3 && super::exclusive::quns_counts(quns, style, true) {
         let covered = window_covered_monitors(fg, &mons);
-        if !covered.is_empty() { super::shrunk::note_fullscreen(fg); }
-        return with_own_monitor(covered, m); // QUNS_RUNNING_D3D_FULL_SCREEN
+        if quns_d3d_trusts_fg(!covered.is_empty(), iconic, exs, || super::exclusive::sample_exclusive_on_fg(fg)) {
+            let all = with_own_monitor(covered, m);
+            FS_WND.set(fg as isize);
+            FS_MON.with_borrow_mut(|v| *v = all.iter().map(|r| [r.left, r.top, r.right, r.bottom]).collect());
+            if !all.is_empty() { super::shrunk::note_fullscreen(fg); }
+            return all; // QUNS_RUNNING_D3D_FULL_SCREEN
+        }
     }
-    if IsIconic(fg) != 0 {
+    if iconic {
         // Not `m`: a minimized window is parked far off screen, so the monitor nearest to it is whichever lies that way.
         // And not a window that has left full screen since: minimizing an ordinary app hid the bar for a second.
         return if fg as isize == FS_WND.get() { FS_MON.with_borrow(|v| v.iter().map(|&a| second::rect(a)).collect()) } else { Vec::new() };
@@ -177,7 +184,6 @@ pub(super) unsafe fn fg_covers(bar: HWND) -> Vec<RECT> {
     // borderless topmost tool/layered/DirectComposition window, then QQ (#2566) and WeChat 4.x/3.x topmost overlays:
     // a fullscreen game or video is none of these while covering the screen.
     let exe = if fs { exe_of(fg) } else { String::new() };
-    let exs = GetWindowLongW(fg, GWL_EXSTYLE) as u32;
     if is_capture_window(&exe, style, exs, || !GetWindow(fg, GW_OWNER).is_null()) {
         return Vec::new();
     }
@@ -206,23 +212,28 @@ pub(super) unsafe fn fs_settled(now_fs: bool) -> bool {
         FS_OFF.set(0);
         return false;
     }
-    // the same window back with a frame (video left fullscreen) or gone: no game switching, no wait (#269)
+    // Destroyed, back with a frame (video/game left fullscreen), or cloaked onto another desktop (#269, #3990, #5193):
+    // clear stale tracking immediately so nothing keeps the bar hidden.
     let w = FS_WND.get() as HWND;
     let fg = GetForegroundWindow();
-    if !w.is_null() && (IsWindow(w) == 0 || (fg == w && IsIconic(w) == 0 && !bare(GetWindowLongW(w, GWL_STYLE) as u32))) {
-        FS_OFF.set(0);
-        return false;
-    }
-    // Switching to another virtual desktop cloaks the fullscreen window on the previous desktop (#3990): no wait.
-    if !w.is_null() && cloaked_on_other_desktop(dwm_cloaked(w)) {
-        FS_WND.set(0); FS_MON.with_borrow_mut(|v| v.clear()); FS_OFF.set(0);
-        return false;
+    if !w.is_null() {
+        let valid = IsWindow(w) != 0;
+        let same_fg_with_frame = valid && fg == w && IsIconic(w) == 0 && !bare(GetWindowLongW(w, GWL_STYLE) as u32);
+        let cloaked = valid && cloaked_on_other_desktop(dwm_cloaked(w));
+        if should_clear_fs_wnd(valid, same_fg_with_frame, cloaked) {
+            FS_WND.set(0);
+            FS_MON.with_borrow_mut(|v| v.clear());
+            FS_OFF.set(0);
+            return false;
+        }
     }
     // minimized or hidden, and another program's window has held the front for a moment: the user left it, no waiting (a
     // game that only switches modes keeps its window shown)
     let w_hidden = !w.is_null() && IsWindowVisible(w) == 0;
     let front = front_of_another_program(w, fg);
     if !w.is_null() && left_for_real(IsIconic(w) != 0 || w_hidden, front.is_some(), front.unwrap_or(0)) {
+        FS_WND.set(0);
+        FS_MON.with_borrow_mut(|v| v.clear());
         FS_OFF.set(0);
         return false;
     }

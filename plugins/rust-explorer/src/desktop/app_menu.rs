@@ -103,7 +103,7 @@ impl Menu {
         let Some(Command { exe, owner, args }) = id.checked_sub(FIRST).and_then(|i| self.0.get(i as usize)) else { return false };
         if owner.is_none_or(Owner::alive) {
             let args: Vec<_> = args.iter().map(String::as_str).collect();
-            if !winrust_common::launch::executable_args(exe, &args) {
+            if !winrust_common::launch::session_user_args(exe, &args) {
                 warn(h, &exe.to_string_lossy());
             }
         }

@@ -18,6 +18,7 @@ mod refresh;
 mod rows;
 mod select;
 pub(crate) mod size_watch;
+mod type_name;
 
 use super::*;
 pub(super) use group::{
@@ -34,8 +35,8 @@ pub(super) use refresh::{in_use, refresh_if_changed};
 pub(super) use rows::{
     calc_dir_folder_sizes, changed_at, date_text, desk_rows_changed, folder_names_for,
     maybe_auto_calc_folder_sizes, resort_by_column, size_text, sort_column,
-    type_text,
 };
+pub(crate) use type_name::{clear_type_cache, type_text};
 pub(super) use select::{apply_selection, list_view, select_paths, selected, set_selection};
 pub(crate) use select::{chosen, rename_row, small_columns};
 pub(super) use winrust_common::files::name_key;
@@ -45,15 +46,15 @@ pub(super) fn sort_by<T, K: Ord>(v: &mut [T], asc: bool, key: impl Fn(&T) -> K) 
     if asc { v.sort_by_cached_key(key) } else { v.sort_by_cached_key(|x| std::cmp::Reverse(key(x))) }
 }
 
-/// Key of the Type column, as Explorer orders it: the localized type name ("Папка с файлами", "Файл TXT"), then
+/// Key of the Type column, as Explorer orders it: Windows' registered type name in locale-aware order, then
 /// the extension (case-blind, so .txt and .TXT are one type), then the name in Windows' logical order.
-pub(super) fn type_key(name: &str, dir: bool) -> (String, String, Vec<u8>) {
+pub(super) fn type_key(name: &str, dir: bool) -> (Vec<u8>, String, Vec<u8>) {
     let file = name.rsplit('\\').next().unwrap_or(name);
     let ext = match file.rsplit_once('.') {
         Some((stem, e)) if !stem.is_empty() && !e.is_empty() => e.to_uppercase(),
         _ => String::new(),
     };
-    (type_text(name, dir), ext, name_key(file))
+    (name_key(&type_text(name, dir)), ext, name_key(file))
 }
 
 /// Column of `sort_rows` for the desktop "Sort icons by" menu item: 8 name, 9 date, 10 size, 12 type.
@@ -68,18 +69,20 @@ pub(super) fn desk_sort_col(id: i32) -> Option<usize> {
     }
 }
 
-/// Folders first (unless "Folders first" is off in the folder's menu, #162); inside each group by the column (0 name, 1 modified, 2 type, 3 size, 4 availability), ties by name.
+/// Folders first (unless "Folders first" is off in the folder's menu, #162); inside each group by the column (0 name, 1 modified, 2 type, 3 size, 4 availability, 5 created, 6 duration), ties by name.
 /// With `by` the rows are then ordered by date bucket or by type, so each heading is followed by its files.
 pub(crate) fn sort_rows(rows: &mut [Row], col: usize, asc: bool, by: Option<Group>) {
     fn key(r: &Row) -> &str { r.name.rsplit('\\').next().unwrap_or("") }
     let mixed = !desk() && (mixed_marker().exists() || (col == 3 && winrust_common::reg::get_dword(r"HKCU\Software\WinRust\Enhancements", "MixedBySize").unwrap_or(0) != 0));
     // by name first: each later sort keeps the order of the rows that are equal for it
-    if col != 2 { sort_by(rows, asc || (1..=4).contains(&col), |r| name_key(key(r))); } // the type key has the name in it
+    if col != 2 { sort_by(rows, asc || (1..=6).contains(&col), |r| name_key(key(r))); } // the type key has the name in it
     match col {
         1 => sort_by(rows, asc, |r| r.shown_time()),
         2 => sort_by(rows, asc, |r| type_key(&r.name, r.dir)),
         3 => sort_by(rows, asc, |r| if r.size == SIZE_UNKNOWN { 0 } else { r.size }),
         4 => sort_by(rows, asc, |r| r.avail),
+        5 => sort_by(rows, asc, |r| r.created),
+        6 => sort_by(rows, asc, |r| r.duration.unwrap_or(0)),
         _ => {}
     }
     if !mixed { rows.sort_by_key(|r| !r.dir); }
@@ -92,7 +95,10 @@ pub(crate) fn sort_rows(rows: &mut [Row], col: usize, asc: bool, by: Option<Grou
             for r in rows { r.grp = bucket(r.shown_time()); }
         }
         Some(Group::Type) => {
-            rows.sort_by_cached_key(|r| (!mixed && !r.dir, type_text(&r.name, r.dir)));
+            rows.sort_by_cached_key(|r| {
+                let t = type_text(&r.name, r.dir);
+                (!mixed && !r.dir, name_key(&t), t)
+            });
             number_types(rows);
         }
         None => for r in rows { r.grp = -1; }
