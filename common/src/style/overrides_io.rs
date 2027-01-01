@@ -135,11 +135,10 @@ pub fn try_update_overrides<F: FnOnce(&mut UserOverrides)>(f: F) -> io::Result<(
 /// Clears legacy `bar-opacity.txt` and removes explicit `bar_opacity`/`custom_colors` overrides.
 pub(super) fn clear_custom_color_and_opacity_overrides() -> io::Result<()> {
     let dir = data_dir();
-    if let Some(d) = dir.as_deref() {
-        if d.join("bar-opacity.txt").exists() {
+    if let Some(d) = dir.as_deref()
+        && d.join("bar-opacity.txt").exists() {
             let _ = write_file_in(Some(d), "bar-opacity.txt", "");
         }
-    }
     super::invalidate_opacity();
     try_update_overrides(|o| {
         o.custom_colors = None;
