@@ -43,9 +43,11 @@ fn the_wheel_can_be_kept_to_the_sound_icon() {
 }
 
 /// How long the pointer rests on a button, in ms: until its previews or its tip, and in the Mac dock, where that is the
-/// app's name, from the name to the previews. By PreviewDelay: 0 normal, 1 short, 2 long.
+/// app's name, from the name to the previews. By PreviewDelay: 0 normal, 1 short, 2 long, 3 immediately.
 pub(crate) fn hover_ms(delay: u32, dock: bool) -> (u32, u32) {
     match (delay, dock) {
+        (3, false) => (60, 0),
+        (3, true) => (50, 120),
         (1, false) => (200, 0),
         (1, true) => (200, 200),
         (2, false) => (900, 0),
@@ -55,16 +57,44 @@ pub(crate) fn hover_ms(delay: u32, dock: bool) -> (u32, u32) {
     }
 }
 
+/// Hover wait before switching previews to another running button while a preview popup is already open:
+/// keeps scrubbing brisk without hijacking diagonal exits toward the open popup.
+pub(crate) fn preview_hover_ms(delay: u32, dock: bool, scrubbing: bool) -> u32 {
+    if scrubbing && !dock {
+        match delay {
+            3 => 40,
+            1 => 70,
+            2 => 130,
+            _ => 90,
+        }
+    } else {
+        hover_ms(delay, dock).0
+    }
+}
+
+fn button_has_windows(h: i32) -> bool {
+    h > 0 && BTNS.with_borrow(|b| b.get(h as usize).is_some_and(|btn| !btn.wins.is_empty()))
+}
+
 #[cfg(test)]
 #[test]
 fn hover_delay_is_unchanged_by_default_and_ordered() {
+    assert_eq!(hover_ms(3, false), (60, 0));
+    assert_eq!(hover_ms(3, true), (50, 120));
     assert_eq!(hover_ms(0, false), (450, 0));
     assert_eq!(hover_ms(0, true), (380, 900));
     assert_eq!(hover_ms(7, true), hover_ms(0, true)); // an unknown value in the file
     for dock in [false, true] {
         let total = |delay| { let (first, then) = hover_ms(delay, dock); first + then };
-        assert!(total(1) < total(0) && total(0) < total(2));
+        assert!(total(3) < total(1) && total(1) < total(0) && total(0) < total(2));
     }
+    for delay in [0, 1, 2, 3, 7] {
+        assert_eq!(preview_hover_ms(delay, false, false), hover_ms(delay, false).0);
+        assert_eq!(preview_hover_ms(delay, true, false), hover_ms(delay, true).0);
+        assert_eq!(preview_hover_ms(delay, true, true), hover_ms(delay, true).0);
+        assert!(preview_hover_ms(delay, false, true) < hover_ms(delay, false).0);
+    }
+    assert_eq!([3, 1, 0, 2].map(|d| preview_hover_ms(d, false, true)), [40, 70, 90, 130]);
 }
 
 pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
@@ -98,9 +128,11 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
                 KillTimer(hwnd, 42);
                 if (TAPP + 1..TAPP + 100).contains(&h) || matches!(h, TAPP | LANG | WIFI_I | VOL_I | BAT_I | DEV_I | CLOCK | BELL) {
                     tray::hover::primary(hwnd, h);
-                } else if h != NONE {
+                } else if h != NONE && !thumbs::select_open_button(null_mut(), h) {
+                    let dock = mac_dock();
+                    let scrub = !dock && button_has_windows(h) && thumbs::preview_open_on_primary();
                     // the Mac shows an app's name at once; its windows' previews only when the pointer rests
-                    SetTimer(hwnd, 2, hover_ms(opt(Opt::PreviewDelay), mac_dock()).0, None);
+                    SetTimer(hwnd, 2, preview_hover_ms(opt(Opt::PreviewDelay), dock, scrub), None);
                 }
                 InvalidateRect(hwnd, null(), 0);
             } else { tray::hover::moved(hwnd); }

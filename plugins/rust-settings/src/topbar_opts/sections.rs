@@ -31,8 +31,11 @@ const TEXT_PCTS: [u32; 4] = [85, 100, 110, 125];
 const ISLAND_SIZES: [u32; 5] = [1, 0, 2, 3, 4];
 const SPACINGS: [u32; 5] = [1, 2, 0, 3, 4];
 const JPG_QUALS: [u32; 6] = [60, 75, 85, 90, 95, 100];
+const PREVIEW_DELAY_VALS: [u32; 4] = [3, 1, 0, 2]; // Immediately, Short, Normal, Long
 
 pub(super) const NO_TOASTS_FILE: &str = "topbar-no-toasts.txt";
+pub(super) fn preview_delay_index(raw: u32) -> usize { PREVIEW_DELAY_VALS.iter().position(|&v| v == raw).unwrap_or(2) }
+pub(super) fn preview_delay_value(i: usize) -> u32 { PREVIEW_DELAY_VALS.get(i).copied().unwrap_or(0) }
 pub(super) fn toast_mode_index(v: u32) -> usize { match v { 0 => 0, 2 => 1, _ => 2 } }
 pub(super) fn toast_mode_value(index: usize) -> u32 { match index { 0 => 0, 1 => 2, _ => 1 } }
 pub(super) fn start_logo_index(raw: u32) -> usize {
@@ -112,7 +115,7 @@ pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
             tr!("rust_settings.vertical_list").into(),
         ], Some(match read_opt("topbar-start-recent.txt") { 2 => 1, 1 => 2, _ => 0 })),
         15 => (power_orders(), Some(read_opt("topbar-power-order.txt").min(5) as usize)),
-        16 => { let d = delay_names(); (vec![d[1].clone(), d[0].clone(), d[2].clone()], Some(read_opt("topbar-preview-delay.txt").min(2) as usize)) }
+        16 => { let d = delay_names(); (vec![tr!("rust_settings.immediately_2").into(), d[1].clone(), d[0].clone(), d[2].clone()], Some(preview_delay_index(read_opt("topbar-preview-delay.txt")))) }
         17 => (vec![
             tr!("rust_settings.default_previews").into(),
             tr!("rust_settings.minimize").into(),
@@ -198,7 +201,7 @@ pub(super) fn choose(owner: HWND, id: u8, i: usize) {
         13 => write_opt("topbar-widget-cpu.txt", i.min(2) as u32, 0),
         14 => write_opt("topbar-start-recent.txt", [0, 2, 1].get(i).copied().unwrap_or(0), 0),
         15 => write_opt("topbar-power-order.txt", i.min(5) as u32, 0),
-        16 => write_opt("topbar-preview-delay.txt", [1, 0, 2].get(i).copied().unwrap_or(0), 0),
+        16 => write_opt("topbar-preview-delay.txt", preview_delay_value(i), 0),
         17 => write_opt("topbar-group-click.txt", i.min(2) as u32, 0),
         18 => write_opt("topbar-mid-click.txt", i.min(2) as u32, 0),
         19 => write_opt("topbar-drag-cancel.txt", i.min(2) as u32, 0),
@@ -228,20 +231,14 @@ pub(super) fn rows_for(view: super::cards::TopbarView) -> Vec<Row> {
             preview_pair(&mut v, 1);
             v.extend([
                 Row::Header(tr!("rust_settings.general").into()),
-                sw_h::<0>(tr!("rust_settings.show_at_the_top_of_the_screen"),
-                    tr!("rust_settings.hover_top_edge_to_open_click_holds_10_s")),
+                sw_h::<0>(tr!("rust_settings.show_at_the_top_of_the_screen"), tr!("rust_settings.hover_top_edge_to_open_click_holds_10_s")),
                 ch::<0>(tr!("rust_settings.shape")),
-                ch_h::<1>(tr!("rust_settings.when_idle"),
-                    tr!("rust_settings.what_the_collapsed_pill_shows")),
-                ch_h::<36>(tr!("rust_settings.island_size"),
-                    tr!("rust_settings.scale_of_the_pill_and_expanded_panel")),
-                ch_h::<31>(tr!("rust_settings.island_opacity"),
-                    tr!("rust_settings.independent_of_taskbar_opacity")),
+                ch_h::<1>(tr!("rust_settings.when_idle"), tr!("rust_settings.what_the_collapsed_pill_shows")),
+                ch_h::<36>(tr!("rust_settings.island_size"), tr!("rust_settings.scale_of_the_pill_and_expanded_panel")),
+                ch_h::<31>(tr!("rust_settings.island_opacity"), tr!("rust_settings.independent_of_taskbar_opacity")),
                 Row::Header(tr!("rust_settings.alerts_stats").into()),
-                sw_h::<1>(tr!("rust_settings.brief_system_alerts"),
-                    tr!("rust_settings.volume_brightness_lock_keys_media_works")),
-                ch_h::<2>(tr!("rust_settings.alert_size"),
-                    tr!("rust_settings.previews_live_on_screen_when_changed")),
+                sw_h::<1>(tr!("rust_settings.brief_system_alerts"), tr!("rust_settings.volume_brightness_lock_keys_media_works")),
+                ch_h::<2>(tr!("rust_settings.alert_size"), tr!("rust_settings.previews_live_on_screen_when_changed")),
                 sw::<2>(tr!("rust_settings.show_cpu_memory_and_network")),
                 Row::Header(tr!("rust_settings.behavior").into()),
                 ch::<3>(tr!("rust_settings.animation_speed")),
@@ -259,15 +256,12 @@ pub(super) fn rows_for(view: super::cards::TopbarView) -> Vec<Row> {
                 v.push(ch::<29>(tr!("rust_settings.slide_animation")));
             }
             if matches!(st::side(), st::Side::Left | st::Side::Right) {
-                v.push(sw_h::<4>(tr!("rust_settings.window_titles_on_the_side_bar"),
-                    tr!("rust_settings.the_bar_gets_wider_each_window_gets_its")));
+                v.push(sw_h::<4>(tr!("rust_settings.window_titles_on_the_side_bar"), tr!("rust_settings.the_bar_gets_wider_each_window_gets_its")));
             }
             v.extend([
-                sw_h::<5>(tr!("rust_settings.shrink_bar_to_fit_icons"),
-                    tr!("rust_settings.dock_style_width_instead_of_spanning_the")),
+                sw_h::<5>(tr!("rust_settings.shrink_bar_to_fit_icons"), tr!("rust_settings.dock_style_width_instead_of_spanning_the")),
                 ch::<9>(tr!("rust_settings.space_between_icons")),
-                ch_h::<12>(tr!("rust_settings.bar_text_size"),
-                    tr!("rust_settings.clock_window_titles_and_widgets")),
+                ch_h::<12>(tr!("rust_settings.bar_text_size"), tr!("rust_settings.clock_window_titles_and_widgets")),
                 Row::Header(tr!("rust_settings.icons_indicators").into()),
                 ch_h::<6>(tr!("rust_settings.navigation_button_icons"),
                     tr!("rust_settings.start_search_and_task_view_buttons")),
@@ -299,5 +293,37 @@ pub(super) fn rows_for(view: super::cards::TopbarView) -> Vec<Row> {
             v
         }
         other => sections_more::rows_for(other),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preview_delay_choice_round_trips_and_defaults_to_normal() {
+        let (labels, sel) = super::super::choices(16);
+        assert_eq!(labels, ["Сразу", "Короткая", "Обычная", "Длинная"]);
+        assert!(sel.is_some_and(|i| i < 4));
+        for (i, raw) in [(0, 3u32), (1, 1), (2, 0), (3, 2)] {
+            assert_eq!(preview_delay_index(raw), i);
+            assert_eq!(preview_delay_value(i), raw);
+        }
+        assert_eq!(preview_delay_index(99), 2);
+        assert_eq!(preview_delay_value(99), 0);
+        let dir = std::env::temp_dir().join(format!("wr_preview_delay_opt_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(preview_delay_index(super::super::read_opt_in(&dir, "topbar-preview-delay.txt").unwrap_or(0)), 2);
+        for (i, raw) in [(0, 3u32), (1, 1), (3, 2)] {
+            write_opt_in(&dir, "topbar-preview-delay.txt", preview_delay_value(i));
+            assert_eq!(super::super::read_opt_in(&dir, "topbar-preview-delay.txt"), Some(raw));
+            assert_eq!(preview_delay_index(raw), i);
+        }
+        write_opt_in(&dir, "topbar-preview-delay.txt", preview_delay_value(2));
+        assert_eq!(super::super::read_opt_in(&dir, "topbar-preview-delay.txt"), None);
+        assert!(!dir.join("topbar-preview-delay.txt").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(include_str!("editors.rs").contains("\"topbar-preview-delay.txt\""));
     }
 }

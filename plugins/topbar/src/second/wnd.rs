@@ -168,15 +168,9 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             }
         }
         WM_ERASEBKGND => return 1,
-        WM_TIMER if wp == PREVIEW_TIMER => {
-            KillTimer(hwnd, wp);
-            preview(hwnd);
-        }
+        WM_TIMER if wp == PREVIEW_TIMER => { KillTimer(hwnd, wp); preview(hwnd); }
         WM_TIMER if wp == dock::FOLLOW_TIMER => dock::follow(hwnd),
-        WM_TIMER if wp == dock::FRAME_TIMER => {
-            KillTimer(hwnd, wp);
-            InvalidateRect(hwnd, null(), 0);
-        }
+        WM_TIMER if wp == dock::FRAME_TIMER => { KillTimer(hwnd, wp); InvalidateRect(hwnd, null(), 0); }
         WM_TIMER if wp == dock::EDGE_TIMER => update(BAR.load(Relaxed) as HWND),
         WM_TIMER if wp == dock::WALL_TIMER => dock::refresh(hwnd),
         WM_TIMER if wp == dock_anim::ANIM_TIMER => dock_anim::step(hwnd),
@@ -196,7 +190,12 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             let now = (hwnd, over());
             if HOT.replace(now) != now {
                 tray::hover::leave(hwnd);
-                SetTimer(hwnd, PREVIEW_TIMER, crate::bar::input::hover_ms(crate::opt(crate::Opt::PreviewDelay), false).0, None);
+                KillTimer(hwnd, PREVIEW_TIMER);
+                let h = now.1;
+                if (h > 0 && !crate::thumbs::select_open_button(hwnd, h)) || h == SEARCH {
+                    let scrub = h > 0 && !wins_here(hwnd, h).is_empty() && crate::thumbs::preview_open_on_bar(hwnd);
+                    SetTimer(hwnd, PREVIEW_TIMER, crate::bar::input::preview_hover_ms(crate::opt(crate::Opt::PreviewDelay), false, scrub), None);
+                }
                 // measured at this monitor's scale, as the bar is painted: the tip appears over the cell
                 if floats(hwnd) && (TAPP..TAPP + 64).contains(&now.1) {
                     // the dock's own slots: the chevron first, then the main bar's icons
@@ -296,14 +295,18 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
 }
 
 #[cfg(test)]
-#[test]
-fn secondary_preview_targets_an_app_on_the_hovered_bar() {
-    let bar = std::ptr::without_provenance_mut(1);
-    let other = std::ptr::without_provenance_mut(2);
-    assert_eq!(preview_target(bar, (bar, 1)), Some(1));
-    assert_eq!(preview_target(bar, (other, 1)), None);
-    for hit in [NONE, 0, CLOCK, CHEV, TAPP, TAPP + 1] {
-        assert_eq!(preview_target(bar, (bar, hit)), None);
+mod tests {
+    use super::*;
+
+    #[test]
+    fn secondary_preview_targets_an_app_on_the_hovered_bar() {
+        let bar = std::ptr::without_provenance_mut(1);
+        let other = std::ptr::without_provenance_mut(2);
+        assert_eq!(preview_target(bar, (bar, 1)), Some(1));
+        assert_eq!(preview_target(bar, (other, 1)), None);
+        for hit in [NONE, 0, CLOCK, CHEV, TAPP, TAPP + 1] {
+            assert_eq!(preview_target(bar, (bar, hit)), None);
+        }
     }
 }
 

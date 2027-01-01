@@ -282,7 +282,7 @@ fn partial_card_repaint_is_pixel_identical_to_full_repaint() {
             // Step 3: arbitrary mid-card clip cutting across card 3 and card 1 should not shift pixels.
             let mid = RECT { left: rects[1].left + 20, top: rects[1].top + 10, right: rects[3].left + 90, bottom: rects[3].bottom - 15 };
             cards::paint_cards_region(host, partial.0, bounds, mid, glass, &wins, &rects, &ids, Some(2), Some(1), &[], None, |k, _| k == 1);
-            preview_material::release(host);
+            preview_material::clear_all();
             DestroyWindow(host);
 
             // Reference: single full repaint directly in the final state (sel=2, hover=1, close-hot=1).
@@ -337,4 +337,25 @@ fn holds_hot_tracks_preview_button_and_split_siblings() {
     assert!(!holds_hot(&[3, 3], 3, 4));
     assert!(holds_hot(&[2, 3, 4], 3, 2));
     assert!(!holds_hot(&[2, 3, 4], 3, NONE));
+}
+
+#[test]
+fn reusable_selection_reuses_same_and_sibling_buttons_when_live() {
+    use super::siblings::{reusable_selection, smtc_poll_due};
+
+    // Split run [2, 3, 4] on same visible bar: switches selection in place without DWM teardown.
+    assert_eq!(reusable_selection(true, true, 2, &[2, 3, 4], true, 3), Some(Some(1)));
+    assert_eq!(reusable_selection(true, true, 3, &[2, 3, 4], true, 4), Some(Some(2)));
+    // Combined single-button re-entry keeps selection None and avoids teardown.
+    assert_eq!(reusable_selection(true, true, 5, &[5, 5], true, 5), Some(None));
+    // Unrelated button, dead window, hidden popup, or different bar must rebuild.
+    assert_eq!(reusable_selection(true, true, 2, &[2, 3, 4], true, 6), None);
+    assert_eq!(reusable_selection(true, true, 2, &[2, 3, 4], false, 3), None);
+    assert_eq!(reusable_selection(true, false, 2, &[2, 3, 4], true, 3), None);
+    assert_eq!(reusable_selection(false, true, 2, &[2, 3, 4], true, 3), None);
+    assert_eq!(reusable_selection(true, true, 2, &[], true, 2), None);
+
+    assert!(smtc_poll_due(0, 1_000_000, 1500));
+    assert!(!smtc_poll_due(1_000_000, 1_001_499, 1500));
+    assert!(smtc_poll_due(1_000_000, 1_001_500, 1500));
 }

@@ -1,6 +1,7 @@
 //! Preview window-to-button pairing, split-mode sibling runs, and initial selection helpers.
 
 use super::*;
+use super::preview_state::{PV, PV_AWAY, PV_BAR, PV_BTN, PV_HOLD, PVWND, PreviewCard, PreviewHold};
 
 pub(super) fn single_button_pairs(btn: i32) -> Vec<(HWND, i32)> {
     if btn <= 0 {
@@ -38,6 +39,60 @@ pub(super) fn initial_preview_sel(btns: &[i32], hovered_btn: i32) -> Option<usiz
     } else {
         None
     }
+}
+
+/// When the preview popup is already open for `btn` (same button or a sibling in its split-mode run)
+/// and every window inside it is still alive, returns `Some(new_sel)` so the popup updates in place
+/// without tearing down DWM thumbnails.
+pub(super) fn reusable_selection(
+    same_bar: bool,
+    visible: bool,
+    pv_btn: i32,
+    btns: &[i32],
+    all_alive: bool,
+    btn: i32,
+) -> Option<Option<usize>> {
+    if !same_bar || !visible || btn <= 0 || btns.is_empty() || !all_alive || !holds_hot(btns, pv_btn, btn) {
+        return None;
+    }
+    Some(initial_preview_sel(btns, btn))
+}
+
+/// True when a background SMTC poll is due: either never completed yet or `ttl_ms` have elapsed.
+pub(super) fn smtc_poll_due(last_done_ms: u64, now_ms: u64, ttl_ms: u64) -> bool {
+    last_done_ms == 0 || now_ms.saturating_sub(last_done_ms) >= ttl_ms
+}
+
+/// Reuses the currently open preview popup when `btn` already belongs to it (same button or split-mode
+/// sibling on the same bar), updating only the active card highlight with zero DWM churn.
+pub(crate) unsafe fn select_open_button(bar: HWND, btn: i32) -> bool {
+    let pv = PVWND.get();
+    let visible = !pv.is_null() && IsWindowVisible(pv) != 0;
+    let same_bar = PV_BAR.get() == bar;
+    let updated = PV.with_borrow_mut(|p| {
+        let alive = !p.cards.is_empty() && p.cards.iter().all(|c| match c {
+            PreviewCard::Window(w) => IsWindow(*w) != 0,
+            PreviewCard::Group { members, .. } => !members.is_empty() && members.iter().all(|&(w, _)| IsWindow(w) != 0),
+        });
+        let new_sel = reusable_selection(same_bar, visible, PV_BTN.get(), &p.btns, alive, btn)?;
+        let old_sel = p.sel;
+        p.sel = new_sel;
+        if old_sel != new_sel {
+            invalidate_cards(pv, &p.rects, &[old_sel, new_sel]);
+        }
+        Some(())
+    });
+    if updated.is_none() {
+        return false;
+    }
+    PV_BTN.set(btn);
+    PV_AWAY.set(0);
+    if matches!(PV_HOLD.get(), PreviewHold::Pinned(_)) {
+        PV_HOLD.set(PreviewHold::Hover);
+        SetTimer(pv, 1, 150, None);
+    }
+    if bar.is_null() { crate::fullscreen::keep_bar_awake(); } else { crate::second::keep_bar_awake(bar); }
+    true
 }
 
 /// The windows of app button `btn`'s run of adjacent same-program buttons, each paired with its button. The run

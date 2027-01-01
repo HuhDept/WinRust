@@ -63,13 +63,16 @@ pub(super) unsafe fn keep_exe_icon(key: ExeIcon, icon: HICON) {
     });
 }
 
-/// Drops cached card-size exe icons when style, DPI, or icon size changes so stale GDI handles are freed.
+/// Drops cached card-size exe icons and preview GDI caches when style, DPI, or icon size changes.
 pub(crate) unsafe fn clear_exe_cards() {
     EXE_CARDS.with_borrow_mut(|m| {
         for (_, old) in m.drain() { DestroyIcon(old); }
         m.shrink_to_fit();
     });
     EXE_ASKED.with_borrow_mut(|a| { a.clear(); a.shrink_to_fit(); });
+    super::clear_fonts();
+    super::preview_wnd::reset_pv_rgn();
+    crate::preview_material::clear_all();
 }
 
 /// A card icon the shell renders the same way for every window that names `key`: from `EXE_CARDS` when an earlier
@@ -112,7 +115,20 @@ pub(super) unsafe fn load_card_icon(host: HWND, w: HWND) -> CardIcon {
     let mut pid = 0u32;
     GetWindowThreadProcessId(w, &mut pid);
     let bar = META.with_borrow(|m| m.get(&(w as usize)).filter(|e| e.0 == pid).map_or(null_mut(), |e| e.3));
-    let icon = if bar.is_null() { icon_of(w) } else { bar };
+    let cached = if !bar.is_null() {
+        bar
+    } else {
+        BTNS.with_borrow(|b| {
+            b.iter().find(|item| item.wins.contains(&w)).map_or(null_mut(), |item| {
+                if !item.icon.is_null() {
+                    item.icon
+                } else {
+                    item.pin.and_then(|p| PINS.with_borrow(|pins| pins.get(p).map(|x| x.icon))).unwrap_or(null_mut())
+                }
+            })
+        })
+    };
+    let icon = if cached.is_null() { icon_of(w) } else { cached };
     CardIcon { exe, own: if icon.is_null() { null_mut() } else { CopyIcon(icon) } }
 }
 
