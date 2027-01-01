@@ -982,16 +982,16 @@ mod new_button_tests {
                 ST.with_borrow_mut(|st| st.dir = PathBuf::from(dir));
                 let boundary = sc(1100);
                 for cw in [sc(520), sc(760), boundary - 1] {
-                    let l = layout(cw, 3);
+                    let l = layout_for(cw, 3, false);
                     assert_eq!((l.pill.left, l.pill.right), (sc(12), cw - sc(12)));
                     assert!(l.pill.top > l.search.bottom);
                     assert_eq!(l.pill.bottom - l.pill.top, sc(36));
-                    assert_eq!(l.pill.bottom + sc(8), chrome_height(cw));
+                    assert_eq!(l.pill.bottom + sc(8), chrome_height_for(cw, false));
                 }
-                let wide = layout(boundary, 3);
+                let wide = layout_for(boundary, 3, false);
                 assert_eq!(wide.pill.top, wide.search.top);
                 assert!(wide.pill.right < wide.search.left);
-                assert_eq!(chrome_height(boundary), sc(CHROME_H));
+                assert_eq!(chrome_height_for(boundary, false), sc(CHROME_H));
             }
         }
         set_dpi(96);
@@ -1004,7 +1004,7 @@ mod new_button_tests {
             set_dpi(dpi);
             for width in [150, 220, 260, 300, 340, 420, 449, 450, 760, 900, 980, 1099, 1100] {
                 let cw = sc(width);
-                let l = layout(cw, 1);
+                let l = layout_for(cw, 1, false);
                 assert!(l.more.right > l.more.left && l.back.right > l.back.left);
                 if width < 340 { assert_eq!(l.new.right, 0); }
                 for (i, r) in l.cmds.iter().enumerate() {
@@ -1260,5 +1260,41 @@ mod tab_overflow_tests {
         assert_eq!(tip_of(TAB + first_vis as i32), format!(r"C:\tab-{first_vis}"));
         set_tabs(0, 0);
         reset_tab_scroll();
+    }
+
+    #[test]
+    fn win11_chrome_places_address_above_command_bar_without_overlap() {
+        for dpi in [96, 144] {
+            set_dpi(dpi);
+            assert_eq!(chrome_height_for(sc(1400), true), sc(CHROME_H) + sc(44));
+            assert_eq!(chrome_height_for(sc(640), true), sc(CHROME_H) + sc(44));
+            for width in [200, 420, 720, 1000, 1400] {
+                let cw = sc(width);
+                let l = layout_for(cw, 2, true);
+                assert!(l.pill.right >= l.pill.left && l.pill.right <= cw, "pill bounds at w={width} dpi={dpi}");
+                if l.back.right > l.back.left {
+                    assert_eq!(l.pill.top, l.back.top, "address pill shares row 2 with nav buttons");
+                    assert!(l.back.right <= l.pill.left);
+                }
+                if l.search.right > l.search.left {
+                    assert_eq!(l.pill.top, l.search.top, "search shares row 2 with address pill");
+                    assert!(l.pill.right <= l.search.left);
+                }
+                // Command bar sits strictly below the address bar on row 3.
+                for r in [&l.new, &l.view, &l.side, &l.more].into_iter().chain(l.cmds.iter()) {
+                    if r.right > r.left {
+                        assert!(r.top >= l.pill.bottom, "command bar below address bar at w={width} dpi={dpi}");
+                        assert!(r.left >= 0 && r.right <= cw, "command bar in bounds at w={width} dpi={dpi}");
+                    }
+                }
+                let row3: Vec<RECT> = [&l.new, &l.view, &l.side, &l.more].into_iter().chain(l.cmds.iter()).copied().filter(|r| r.right > r.left).collect();
+                for (i, a) in row3.iter().enumerate() {
+                    for b in &row3[i + 1..] {
+                        assert!(a.right <= b.left || b.right <= a.left, "row 3 overlap at w={width} dpi={dpi}: ({},{},{},{}) vs ({},{},{},{})", a.left, a.top, a.right, a.bottom, b.left, b.top, b.right, b.bottom);
+                    }
+                }
+            }
+        }
+        set_dpi(96);
     }
 }

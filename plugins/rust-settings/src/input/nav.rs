@@ -60,6 +60,9 @@ unsafe fn show_page(hwnd: HWND, repaint: bool) {
     unsafe {
         let (page, busy, mut apps) = APP.with_borrow_mut(|a| (a.page, a.pick.is_some() || a.drag.is_some() || a.arr.is_some(), a.apps.take()));
         let (rows, layout) = if busy { (None, None) } else { (dynamic(page, &mut apps), (page == 0).then(display::layout)) };
+        if let Some(rs) = rows.as_deref() {
+            fx::FX.with_borrow_mut(|f| f.sync_reveals(rs));
+        }
         let same = !repaint && !busy && draw::page_unchanged(rows.as_deref(), layout.as_deref());
         APP.with_borrow_mut(|a| {
             a.apps = apps;

@@ -100,16 +100,7 @@ pub(super) fn set_thumbs_opt(h: HWND, on: bool, persist: bool) {
 }
 
 /// Explorer's "Decrease space between items": remembers the choice for the next windows and lays this one out anew (#1786).
-pub(crate) fn toggle_compact() {
-    let on = !compact::on();
-    compact::set(on);
-    let f = compact_marker();
-    if on {
-        if let Some(d) = f.parent() { let _ = fs::create_dir_all(d); }
-        let _ = fs::write(&f, "");
-    } else {
-        let _ = fs::remove_file(&f);
-    }
+pub(crate) fn apply_compact() {
     if desk() { return; } // the desktop lays its icons out itself
     let (main_list, glist, active) = ST.with_borrow(|st| (st.main_list, st.glist, st.list));
     if main_list.is_null() { return; }
@@ -120,6 +111,21 @@ pub(crate) fn toggle_compact() {
         if active != glist { InvalidateRect(main_list, ptr::null(), 0); }
     }
     ui::nav_dirty(); // the navigation pane rows are shorter or taller now
+}
+
+pub(crate) fn toggle_compact() {
+    let on = !compact::on();
+    compact::set(on);
+    let f = compact_marker();
+    if on {
+        if let Some(d) = f.parent() { let _ = fs::create_dir_all(d); }
+        let _ = fs::write(&f, "");
+    } else {
+        let _ = fs::remove_file(&f);
+    }
+    let _ = winrust_common::reg::set_dword(EXPLORER_ADV_KEY, "UseCompactMode", u32::from(on));
+    apply_compact();
+    broadcast_shell_state();
 }
 
 /// A details list's row pitch is the height of its state image list, and SysListView32 reads that height only when

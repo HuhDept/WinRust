@@ -42,11 +42,14 @@ fn install_preview(args: Result<preview::PreviewArgs<'_>, preview::PreviewError>
         }
     };
 
+    let topbar_after = bar_dir().join("topbar.exe").is_file() || indices.iter().any(|&i| PLUGINS[i].name == "topbar");
     let wt_sel = req.wintools.unwrap_or_else(wt_effective_selection);
     let rows: Vec<(&str, String, Option<Vec<&'static str>>)> = indices.into_iter().map(|i| {
         let plugin = &PLUGINS[i];
         let (warning, tools) = if plugin.name == "wintools" {
             (wt_warning(wt_sel, plugin.warn.get()), Some(wt_sel.ids()))
+        } else if plugin.name == RUST_EXPLORER && !rx_will_replace_shell(topbar_after) {
+            (rx_folder_only_warn().to_string(), None)
         } else if plugin.actions.is_some() {
             (kept_text(plugin.name).unwrap_or(plugin.warn.get()).to_string(), None)
         } else {
@@ -158,14 +161,17 @@ pub(crate) fn cli(args: &[String]) -> i32 {
                 Err(name) => return { say(&unknown_plugin(name)); 2 },
             };
             if !yes {
+                let topbar_after = bar_dir().join("topbar.exe").is_file() || idx.iter().any(|&i| PLUGINS[i].name == "topbar");
                 for &i in &idx {
                     let warn = if PLUGINS[i].name == "wintools" {
                         wt_warning(wt_sel.unwrap_or_else(wt_effective_selection), PLUGINS[i].warn.get())
+                    } else if PLUGINS[i].name == RUST_EXPLORER && !rx_will_replace_shell(topbar_after) {
+                        rx_folder_only_warn().to_string()
                     } else {
                         kept_text(PLUGINS[i].name).unwrap_or(PLUGINS[i].warn.get()).to_string()
                     };
                     say(&format!("{}: {}", PLUGINS[i].name, warn));
-                    if let Some(note) = (PLUGINS[i].name == RUST_EXPLORER).then(rx_guests_note).flatten() {
+                    if let Some(note) = (PLUGINS[i].name == RUST_EXPLORER && rx_will_replace_shell(topbar_after)).then(rx_guests_note).flatten() {
                         say(&note);
                     }
                 }
@@ -223,11 +229,7 @@ pub(crate) fn cli(args: &[String]) -> i32 {
         ["uninstall", n] => match plugin_index(n) {
             None => return { say(&trf!("installer.unknown_plugin", n = n)); 2 },
             Some(i) if !(PLUGINS[i].installed)() && !leftovers(n) => return { say(&trf!("installer.is_not_installed", n = n)); 0 },
-            Some(i) => match linked(PLUGINS[i].name, false).and_then(|(dep, _)| plugin_index(dep)).filter(|&d| (PLUGINS[d].installed)()) {
-                // the window switches the dependent off first; without its bar the replaced Explorer has no taskbar
-                Some(d) => return { say(&trf!("installer.uninstall_first_it_needs", PLUGINS[d].name, n = n)); 2 },
-                None => uninstall_plugin(i),
-            },
+            Some(i) => uninstall_plugin(i),
         },
         ["autoupdate"] => autoupdate(None),
         ["autoupdate", "apply"] => autoupdate_apply(),

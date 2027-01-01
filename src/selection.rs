@@ -33,15 +33,6 @@ pub(crate) fn plan(rows: &[usize], installed: impl Fn(usize) -> bool, wanted: im
     (remove, install)
 }
 
-/// A switch that drags another along: rust-explorer needs topbar (on pulls topbar on, topbar off pulls rust-explorer off).
-pub(crate) fn linked(name: &str, on: bool) -> Option<(&'static str, bool)> {
-    match (name, on) {
-        (RUST_EXPLORER, true) => Some(("topbar", true)),
-        ("topbar", false) => Some((RUST_EXPLORER, false)),
-        _ => None,
-    }
-}
-
 /// Components that cannot be enabled together: turning one on turns the other off.
 pub(crate) fn exclusive_with(name: &str) -> Option<&'static str> {
     match name {
@@ -55,19 +46,6 @@ pub(crate) fn exclusive_with(name: &str) -> Option<&'static str> {
 /// Removing `topbar` after `rust-explorer` failed to uninstall would leave the session without a bar or Explorer.
 pub(crate) fn blocked_by_failed_removal(name: &str, failed: &[&str]) -> Option<&'static str> {
     (name == "topbar" && failed.contains(&RUST_EXPLORER)).then_some(RUST_EXPLORER)
-}
-
-/// What the last linked click changed besides itself: (clicked, dragged along, its switch before).
-pub(crate) type Dragged = Option<(usize, usize, bool)>;
-
-/// The other switch to set after `i` was clicked, and what to remember. A second click on `i` puts back what the first
-/// one dragged along: without it, topbar off and on again left the Explorer replacement marked for removal.
-pub(crate) fn drag(memory: Dragged, i: usize, link: Option<(usize, bool)>, ticked: impl Fn(usize) -> bool) -> (Option<(usize, bool)>, Dragged) {
-    match (memory, link) {
-        (Some((by, other, was)), _) if by == i => (Some((other, was)), None),
-        (_, Some((o, v))) if ticked(o) != v => (Some((o, v)), Some((i, o, ticked(o)))),
-        (m, _) => (None, m.filter(|&(_, other, _)| other != i)), // the user decided about the dragged one
-    }
 }
 
 /// Which installed plugins `update all` refreshes: non-cleanup components only (debloat/purge would re-apply).
@@ -127,13 +105,6 @@ mod tests {
     }
 
     #[test]
-    fn explorer_and_topbar_go_together() {
-        assert_eq!(linked(RUST_EXPLORER, true), Some(("topbar", true)));
-        assert_eq!(linked("topbar", false), Some((RUST_EXPLORER, false)));
-        assert_eq!(linked("topbar", true), None);
-    }
-
-    #[test]
     fn failed_explorer_removal_blocks_topbar_removal() {
         assert_eq!(blocked_by_failed_removal("topbar", &[RUST_EXPLORER]), Some(RUST_EXPLORER));
         assert_eq!(blocked_by_failed_removal("topbar", &["rust-search"]), None);
@@ -146,19 +117,6 @@ mod tests {
         assert_eq!(exclusive_with(RUST_EXPLORER), Some("rust-explorer-app"));
         assert_eq!(exclusive_with("rust-explorer-app"), Some(RUST_EXPLORER));
         assert_eq!(exclusive_with("topbar"), None);
-    }
-
-    #[test]
-    fn a_second_click_puts_the_dragged_switch_back() {
-        // 0 = topbar, 1 = explorer, both on: topbar off drags explorer off, topbar on brings it back
-        let (set, memory) = drag(None, 0, Some((1, false)), |_| true);
-        assert_eq!((set, memory), (Some((1, false)), Some((0, 1, true))));
-        assert_eq!(drag(memory, 0, None, |_| false), (Some((1, true)), None));
-        // an unrelated click keeps the memory, a click on the dragged one drops it
-        assert_eq!(drag(memory, 5, None, |_| false), (None, memory));
-        assert_eq!(drag(memory, 1, Some((0, true)), |_| false), (Some((0, true)), Some((1, 0, false))));
-        // nothing was dragged: nothing to put back
-        assert_eq!(drag(None, 0, Some((1, false)), |_| false), (None, None));
     }
 
     #[test]

@@ -40,6 +40,7 @@ struct PendingShot {
     w: i32,
     h: i32,
     time: String,
+    saved_path: Option<PathBuf>,
 }
 
 struct ActiveAuto {
@@ -49,6 +50,7 @@ struct ActiveAuto {
     w: i32,
     h: i32,
     time: String,
+    saved_path: Option<PathBuf>,
 }
 
 static FINISH_LOCK: Mutex<()> = Mutex::new(());
@@ -58,9 +60,25 @@ thread_local! {
     static ACTIVE: RefCell<HashMap<u64, ActiveAuto>> = RefCell::new(HashMap::new());
 }
 
-/// Returns true only when auto-copy is enabled for a photo capture (never video recording).
-pub(crate) fn should_auto_copy(opt_on: bool, video: bool) -> bool {
-    opt_on && !video
+/// Immediate completion action when a photo capture finishes without waiting for a toolbar click.
+#[cfg_attr(not(test), allow(dead_code))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AutoAction {
+    Copy,
+    Upload(shotup::Expiry),
+}
+
+/// Resolves the immediate photo auto-complete action; video captures never auto-complete,
+/// and a valid auto-upload expiry takes precedence over auto-copy if both options exist on disk.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn resolve_auto_action(auto_copy: bool, auto_upload_opt: u32, video: bool) -> Option<AutoAction> {
+    if video {
+        return None;
+    }
+    if let Some(expiry) = shotup::Expiry::from_opt(auto_upload_opt) {
+        return Some(AutoAction::Upload(expiry));
+    }
+    auto_copy.then_some(AutoAction::Copy)
 }
 
 /// How an auto-copy completion should be surfaced for `Opt::ShotHint` (0 = Preview, 2 = Brief, 1 = Off).
@@ -100,10 +118,10 @@ fn format_sub(time: &str, w: i32, h: i32, edit_prompt: Option<&str>) -> String {
     parts.join(" · ")
 }
 
-/// Unique temporary PNG path for opening an external editor without saving to the screenshot folder.
-pub(crate) fn temp_edit_path(id: u64) -> PathBuf {
+/// Unique temporary image path for opening an external editor without saving to the screenshot folder.
+pub(crate) fn temp_edit_path(id: u64, ext: &str) -> PathBuf {
     let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
-    std::env::temp_dir().join(format!("Screenshot {ms}-{id}.png"))
+    std::env::temp_dir().join(format!("Screenshot {ms}-{id}.{ext}"))
 }
 
 unsafe fn free_bmp(bmp: isize) {
@@ -169,18 +187,21 @@ pub(crate) unsafe fn finish(piece: HBITMAP, app: &str) -> bool {
     let _guard = FINISH_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dup = duplicate_bitmap(piece);
     let (w, h) = dup.as_ref().map_or_else(|| bitmap_size(piece), |&(_, w, h)| (w, h));
-    if wants_file(opt(Opt::ShotNoFile))
+    let saved_path = if wants_file(opt(Opt::ShotNoFile))
         && let Some((copy, _, _)) = duplicate_bitmap(piece) {
-            let _ = super::capture::save_file(copy, app);
+            let path = super::capture::save_file(copy, app).map(PathBuf::from);
             DeleteObject(copy);
-        }
+            path
+        } else {
+            None
+        };
     let copied = super::capture::copy_bitmap(piece);
     let bar = BAR.load(Relaxed) as HWND;
     if bar.is_null() {
         if let Some((bmp, _, _)) = dup { DeleteObject(bmp); }
         return copied;
     }
-    let pending = PendingShot { bmp: dup.map_or(0, |(b, _, _)| b as isize), copied, w, h, time: now_hms() };
+    let pending = PendingShot { bmp: dup.map_or(0, |(b, _, _)| b as isize), copied, w, h, time: now_hms(), saved_path };
     let (id, displaced) = match PENDING.lock() {
         Ok(mut slot) => slot.push(pending),
         Err(e) => e.into_inner().push(pending),
@@ -233,7 +254,7 @@ pub(crate) unsafe fn show_pending(bar: HWND) {
                 let has_bmp = p.bmp != 0;
                 let (copied, w, h, time) = (p.copied, p.w, p.h, p.time.clone());
                 ACTIVE.with_borrow_mut(|map| {
-                    if let Some(old) = map.insert(id, ActiveAuto { id, bmp: p.bmp as HBITMAP, copied, w, h, time: p.time }) {
+                    if let Some(old) = map.insert(id, ActiveAuto { id, bmp: p.bmp as HBITMAP, copied, w, h, time: p.time, saved_path: p.saved_path }) {
                         free_bmp(old.bmp as isize);
                     }
                 });
@@ -289,9 +310,19 @@ pub(crate) fn data() -> Option<(String, String)> {
 
 /// Opens the retained original capture matching `id` in the screenshot editor without touching the clipboard.
 pub(crate) unsafe fn edit_id(_bar: HWND, id: u64) -> bool {
-    let Some(hb) = bmp_for(id) else { return false };
-    let path = temp_edit_path(id);
-    if !super::capture::encode(hb, &path, "png") { return false; }
+    let Some((hb, saved)) = ACTIVE.with_borrow(|a| a.get(&id).map(|x| (x.bmp, x.saved_path.clone()))) else {
+        return false;
+    };
+    let path = match saved {
+        Some(p) if p.is_file() => p,
+        _ => {
+            if hb.is_null() { return false; }
+            let ext = super::capture::configured_ext();
+            let path = temp_edit_path(id, ext);
+            if !super::capture::encode(hb, &path, ext) { return false; }
+            path
+        }
+    };
     if !super::editor::open_editor(&path) { return false; }
     notify_ui::remove_shot_auto(id);
     true
@@ -335,11 +366,48 @@ mod tests {
     }
 
     #[test]
-    fn auto_copy_only_triggers_for_photos() {
-        assert!(!should_auto_copy(false, false));
-        assert!(!should_auto_copy(false, true));
-        assert!(!should_auto_copy(true, true));
-        assert!(should_auto_copy(true, false));
+    fn resolve_auto_action_handles_precedence_and_video() {
+        use crate::shotup::Expiry;
+        assert_eq!(resolve_auto_action(false, 0, false), None);
+        assert_eq!(resolve_auto_action(true, 0, false), Some(AutoAction::Copy));
+        assert_eq!(resolve_auto_action(false, 1, false), Some(AutoAction::Upload(Expiry::H1)));
+        assert_eq!(resolve_auto_action(false, 4, false), Some(AutoAction::Upload(Expiry::H72)));
+        assert_eq!(resolve_auto_action(true, 2, false), Some(AutoAction::Upload(Expiry::H12)));
+        assert_eq!(resolve_auto_action(true, 99, false), Some(AutoAction::Copy));
+        assert_eq!(resolve_auto_action(false, 99, false), None);
+        assert_eq!(resolve_auto_action(true, 0, true), None);
+        assert_eq!(resolve_auto_action(false, 3, true), None);
+        assert_eq!(resolve_auto_action(true, 3, true), None);
+    }
+
+    #[test]
+    fn resolve_auto_action_covers_off_copy_expiries_invalid_video_and_precedence() {
+        assert_eq!(resolve_auto_action(false, 0, false), None);
+        assert_eq!(resolve_auto_action(true, 0, false), Some(AutoAction::Copy));
+
+        for (opt, expected) in [
+            (1, shotup::Expiry::H1),
+            (2, shotup::Expiry::H12),
+            (3, shotup::Expiry::H24),
+            (4, shotup::Expiry::H72),
+        ] {
+            assert_eq!(resolve_auto_action(false, opt, false), Some(AutoAction::Upload(expected)));
+            // Valid auto-upload expiry deterministically takes precedence over auto-copy.
+            assert_eq!(resolve_auto_action(true, opt, false), Some(AutoAction::Upload(expected)));
+            // Video captures never auto-complete.
+            assert_eq!(resolve_auto_action(false, opt, true), None);
+            assert_eq!(resolve_auto_action(true, opt, true), None);
+        }
+
+        // Invalid auto-upload values are ignored and fall back to auto-copy if enabled.
+        for bad in [5, 99, u32::MAX] {
+            assert_eq!(resolve_auto_action(false, bad, false), None);
+            assert_eq!(resolve_auto_action(true, bad, false), Some(AutoAction::Copy));
+            assert_eq!(resolve_auto_action(true, bad, true), None);
+        }
+
+        assert_eq!(resolve_auto_action(false, 0, true), None);
+        assert_eq!(resolve_auto_action(true, 0, true), None);
     }
 
     #[test]
@@ -392,10 +460,13 @@ mod tests {
     }
 
     #[test]
-    fn temp_edit_path_includes_unique_capture_id() {
-        let p1 = temp_edit_path(1);
-        let p2 = temp_edit_path(2);
+    fn temp_edit_path_includes_unique_capture_id_and_format() {
+        let p1 = temp_edit_path(1, "png");
+        let p2 = temp_edit_path(2, "jpg");
+        let p3 = temp_edit_path(3, "webp");
         assert_ne!(p1, p2);
         assert_eq!(p1.extension().and_then(|e| e.to_str()), Some("png"));
+        assert_eq!(p2.extension().and_then(|e| e.to_str()), Some("jpg"));
+        assert_eq!(p3.extension().and_then(|e| e.to_str()), Some("webp"));
     }
 }

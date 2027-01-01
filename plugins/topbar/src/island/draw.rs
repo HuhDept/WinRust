@@ -53,6 +53,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
     let dash = winrust_common::style::caelestia() && lh > (COMPACT.1 + EXPANDED_IDLE.1) / 2.0;
     let zoom = if alert { alert_scale() } else if dash { 1.0 } else { island_scale() };
     let scaled = |px: i32| isc(px, zoom);
+    let drag = ST.with_borrow(|s| s.seek_drag);
     let hud = ST.with_borrow(|s| s.hud.as_ref().map(|h| (h.glyph, h.text.clone(), h.level)));
     let (w, h) = (sc(lw.round() as i32).max(2), sc(lh.round() as i32).max(2));
     let gap = top_y() - crate::barmon::top();
@@ -203,11 +204,8 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
                     Btn::Date | Btn::Source => {} // drawn with their lines above
                     Btn::Seek => {
                         let Some(m) = m.filter(|m| m.len > 0) else { continue };
-                        let (cy, th) = ((r.top + r.bottom) / 2, scaled((3.0 + 2.0 * hk).round() as i32).max(2));
-                        let bar = RECT { left: r.left, top: cy - th / 2, right: r.right, bottom: cy - th / 2 + th };
-                        round_fill(dc, bar, wash(0.18), th as f32);
-                        let x = r.left + ((r.right - r.left) as i64 * pos_now(m) / m.len) as i32;
-                        round_fill(dc, RECT { right: x.max(r.left + th), ..bar }, mix(wash(0.85), accent, hk), th as f32);
+                        let frac = (pos_now(m) as f64 / m.len as f64) as f32;
+                        seek_track(dc, *r, frac, crate::opt(Opt::SeekStyle), hk, wash(0.18), mix(wash(0.85), accent, hk), phase, drag);
                     }
                     Btn::Play => {
                         round_fill(dc, *r, mix(accent, white, 0.15 * hk), d);

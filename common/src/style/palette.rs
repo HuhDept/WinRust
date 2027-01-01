@@ -64,7 +64,13 @@ fn base_pal() -> &'static Pal {
 pub fn pal() -> &'static Pal {
     if let Some(t) = super::atmos::current() { return &t.pal; }
     let base = base_pal();
-    let Some(o) = custom_colors() else { return base };
+    let mut o = custom_colors().unwrap_or([u32::MAX; 8]);
+    let s = style();
+    if matches!(s, Style::Win11Light | Style::Win11Dark) && o[4] == u32::MAX
+        && let Some(acc) = super::windows_accent::current(s == Style::Win11Light) {
+        o[4] = acc;
+    }
+    if o == [u32::MAX; 8] { return base; }
     // one leaked copy per (style, overrides): a handful at most, and pal() has to hand out a reference
     static CACHE: std::sync::Mutex<Vec<(usize, [u32; 8], &'static Pal)>> = std::sync::Mutex::new(Vec::new());
     let key = base as *const Pal as usize;
@@ -72,6 +78,7 @@ pub fn pal() -> &'static Pal {
     if let Some(e) = v.iter().find(|e| e.0 == key && e.1 == o) {
         return e.2;
     }
+    if v.len() >= 128 { return base; }
     let p: &'static Pal = Box::leak(Box::new(custom_pal(base, o)));
     v.push((key, o, p));
     p
@@ -188,13 +195,25 @@ pub fn card() -> u32 {
 
 /// Text and glyphs drawn on an accent fill.
 pub fn on_accent() -> u32 {
-    if style().light() || matches!(style(), Style::Ruby | Style::Mac) || dark(pal().accent) { rgb(255, 255, 255) } else { pal().bg }
+    let p = pal();
+    if matches!(style(), Style::Win11Light | Style::Win11Dark) {
+        return on_win11_accent(p.accent);
+    }
+    if style().light() || matches!(style(), Style::Ruby | Style::Mac) || dark(p.accent) { rgb(255, 255, 255) } else { p.bg }
+}
+
+fn accent_lum(accent: u32) -> u32 {
+    let [r, g, b, _] = accent.to_le_bytes().map(u32::from);
+    r * 299 + g * 587 + b * 114
+}
+
+fn on_win11_accent(accent: u32) -> u32 {
+    if accent_lum(accent) < 140_000 { rgb(255, 255, 255) } else { rgb(26, 26, 26) }
 }
 
 /// Too dark for dark text on it: only an accent the user picked is.
 fn dark(accent: u32) -> bool {
-    let [r, g, b, _] = accent.to_le_bytes().map(u32::from);
-    r * 299 + g * 587 + b * 114 < 90_000
+    accent_lum(accent) < 90_000
 }
 
 /// `a` moved toward `b` by `t` (0..1), per channel.
@@ -211,6 +230,7 @@ pub fn mix(a: u32, b: u32, t: f32) -> u32 {
 pub(super) fn invalidate_colors() {
     COLORS.invalidate();
     super::scheme::invalidate();
+    super::windows_accent::invalidate();
 }
 
 #[cfg(test)]
@@ -224,6 +244,9 @@ mod tests {
         }
         assert!(dark(rgb(0, 0, 160)) && dark(rgb(120, 20, 40)) && dark(rgb(90, 90, 80)));
         assert!(!dark(rgb(0, 200, 0)) && !dark(rgb(255, 255, 255)));
+        assert_eq!(on_win11_accent(rgb(0, 103, 192)), rgb(255, 255, 255));
+        assert_eq!(on_win11_accent(rgb(96, 205, 255)), rgb(26, 26, 26));
+        assert_eq!(on_win11_accent(rgb(217, 157, 0)), rgb(26, 26, 26));
     }
 
     #[test]
