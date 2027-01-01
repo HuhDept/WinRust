@@ -209,11 +209,13 @@ pub(crate) fn start_paste_items(h: HWND, dir: PathBuf) -> bool {
 
 /// Completes a background Shell transfer on the UI thread (`WM_SHELL_TRANSFER`).
 pub(crate) fn finish_shell_transfer(h: HWND, done: ShellTransferDone) {
-    let Some(pending) = unregister(done.id) else { return };
+    let Some(mut pending) = unregister(done.id) else { return };
     sh::end_async_drop(pending.async_drop, done.done);
-    super::cleanup_stage(pending.cleanup);
+    let staged = pending.cleanup.is_some();
+    super::cleanup_stage(pending.cleanup.take());
     if done.invalidate_undo { record_unsupported(); }
-    if let Some(action) = done.undo {
+    if let Some(mut action) = done.undo {
+        if staged { undo::forbid_redo(&mut action); }
         arrived(&action);
         record(action);
     }

@@ -14,9 +14,9 @@ fn should_use_drop_helper(desk_dragging: bool, on_desk_list: bool) -> bool { !(d
 /// `ephemeral`: the dragged files come from an archive viewer's temp extraction that disappears when the
 /// drag ends (and the source has no async drop handshake), so a drag from there is always a copy.
 pub(super) fn transfer(keys: MODIFIERKEYS_FLAGS, allowed: DROPEFFECT, paths: &[PathBuf], to: &std::path::Path, ephemeral: bool) -> DROPEFFECT {
-    if ephemeral && allowed.0 & DROPEFFECT_COPY.0 != 0 {
-        return DROPEFFECT_COPY;
-    }
+    // Even a move-only drag (or Shift) from a temp extraction must copy: staging always copies, so
+    // report COPY consistently instead of a MOVE the source would delete its files for.
+    if ephemeral { return DROPEFFECT_COPY; }
     DROPEFFECT(crate::drop_effect::choose(keys.0, allowed.0, paths, to))
 }
 
@@ -396,6 +396,8 @@ mod drop_effect_tests {
         assert_eq!(eff.0, DROPEFFECT_COPY.0, "an ephemeral source's temp extract must be copied, not moved");
         let eff = transfer(MODIFIERKEYS_FLAGS(4), allowed, std::slice::from_ref(&extract), &temp, true);
         assert_eq!(eff.0, DROPEFFECT_COPY.0, "Shift must not turn an ephemeral extract into a move");
+        let eff = transfer(MODIFIERKEYS_FLAGS(0), DROPEFFECT_MOVE, std::slice::from_ref(&extract), &temp, true);
+        assert_eq!(eff.0, DROPEFFECT_COPY.0, "a move-only drag from an ephemeral extract still copies");
 
         // an async-capable source (WinRust's own zip view) keeps its extracts until EndOperation
         let eff = transfer(MODIFIERKEYS_FLAGS(0), allowed, std::slice::from_ref(&extract), &temp, false);

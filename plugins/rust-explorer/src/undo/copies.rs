@@ -9,6 +9,9 @@ pub(crate) struct CopyRecord {
     pub(super) src: PathBuf,
     pub(crate) dst: PathBuf,
     stamp: Option<Stamp>,
+    /// False when `src` is a staged drop folder that is removed once the transfer ends: undo still
+    /// recycles `dst`, but redo cannot copy from a source that no longer exists.
+    pub(super) redoable: bool,
 }
 
 /// The copy workers finish in arbitrary order. Count entries and combine their path-specific
@@ -88,7 +91,7 @@ impl Tracker {
         let mut stamps = self.0.lock().unwrap_or_else(|e| e.into_inner());
         pairs.into_iter().map(|(src, dst)| {
             let stamp = dst.file_name().and_then(|n| stamps.remove(n)).flatten();
-            CopyRecord { src, dst, stamp }
+            CopyRecord { src, dst, stamp, redoable: true }
         }).collect()
     }
 }
@@ -97,7 +100,7 @@ impl Tracker {
 pub(crate) fn capture(pairs: Vec<(PathBuf, PathBuf)>, running: impl Fn() -> bool) -> Vec<CopyRecord> {
     pairs.into_iter().map(|(src, dst)| {
         let stamp = snapshot(&dst, &running);
-        CopyRecord { src, dst, stamp }
+        CopyRecord { src, dst, stamp, redoable: true }
     }).collect()
 }
 
@@ -110,7 +113,7 @@ impl CopyRecord {
 /// The record of a new file at `path` that is written and closed.
 pub(crate) fn made(path: &Path) -> CopyRecord {
     let stamp = path.file_name().and_then(|n| entry(path, Path::new(n))).map(|(hash, _, _)| Stamp::default().add(hash));
-    CopyRecord { src: PathBuf::new(), dst: path.to_owned(), stamp }
+    CopyRecord { src: PathBuf::new(), dst: path.to_owned(), stamp, redoable: false }
 }
 
 /// The archive goes to the bin, not away: what was packed may be gone by now. Redo would pack what the files hold today.
@@ -122,11 +125,19 @@ pub(super) fn undo_packed(h: HWND, archive: &CopyRecord) -> UndoOutcome {
 pub(super) fn undo(h: HWND, items: &[CopyRecord]) -> UndoOutcome {
     let (result, skipped) = jobs::undo_copies(h as isize, items);
     let deleted: std::collections::HashSet<_> = result.deleted.into_iter().collect();
+    partition_undo(items, &deleted, &skipped, match result.outcome { sh::Outcome::Failed(e) => Some(e), _ => None })
+}
+
+/// Completed copies go to the redo stack only when their source still exists to copy from again.
+/// Staged drop folders are temporary, so their completed copies are undo-only.
+fn partition_undo(items: &[CopyRecord], deleted: &std::collections::HashSet<PathBuf>, skipped: &std::collections::HashSet<PathBuf>, error: Option<String>) -> UndoOutcome {
     let mut remaining = Vec::new();
     let mut completed = Vec::new();
     for item in items {
         if deleted.contains(&item.dst) {
-            completed.push(item.clone());
+            if item.redoable {
+                completed.push(item.clone());
+            }
         } else if !skipped.contains(&item.dst) {
             remaining.push(item.clone());
         }
@@ -134,6 +145,31 @@ pub(super) fn undo(h: HWND, items: &[CopyRecord]) -> UndoOutcome {
     UndoOutcome {
         remaining: (!remaining.is_empty()).then_some(UndoAction::Copy(remaining)),
         completed: (!completed.is_empty()).then_some(UndoAction::Copy(completed)),
-        error: match result.outcome { sh::Outcome::Failed(e) => Some(e), _ => None },
+        error,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn staged_copy_undo_is_not_offered_for_redo() {
+        let staged = capture(vec![(PathBuf::from(r"C:\Temp\WinRust-drop\1-0\a.txt"), PathBuf::from(r"C:\out\a.txt"))], || true);
+        let plain = capture(vec![(PathBuf::from(r"C:\src\b.txt"), PathBuf::from(r"C:\out\b.txt"))], || true);
+        let mut action = UndoAction::Copy(staged);
+        crate::undo::forbid_redo(&mut action);
+        let mut items = match action { UndoAction::Copy(items) => items, _ => unreachable!() };
+        items.extend(plain);
+        let deleted: std::collections::HashSet<PathBuf> = items.iter().map(|i| i.dst.clone()).collect();
+        let out = partition_undo(&items, &deleted, &std::collections::HashSet::new(), None);
+        assert!(out.remaining.is_none(), "both destinations were recycled");
+        match out.completed {
+            Some(UndoAction::Copy(redo)) => {
+                assert_eq!(redo.len(), 1, "only the copy with a surviving source can be redone");
+                assert_eq!(redo[0].dst, PathBuf::from(r"C:\out\b.txt"));
+            }
+            _ => panic!("expected the plain copy on the redo stack"),
+        }
     }
 }

@@ -116,6 +116,13 @@ pub(crate) fn start_drop(h: HWND, paths: Vec<PathBuf>, dir: PathBuf, cut: bool, 
     start_transfer(h, paths, dir, cut, 0, after, async_drop, None);
 }
 
+/// A staged drop copies from `%TEMP%\WinRust-drop`, which is removed when the transfer ends: its
+/// copies stay undoable but cannot be redone. Call before recording the job's undo action.
+pub(crate) fn mark_staged_job_undo(action: &mut crate::undo::UndoAction) {
+    let staged = ACTIVE_JOB.with_borrow(|m| m.as_ref().is_some_and(|m| m.cleanup.is_some()));
+    if staged { undo::forbid_redo(action); }
+}
+
 /// Completes drop/fence metadata attached to a `jobs::copy` when `WM_JOB` arrives.
 pub(crate) fn finish_job_transfer(h: HWND, ok: bool) {
     let Some(meta) = ACTIVE_JOB.take() else { return };

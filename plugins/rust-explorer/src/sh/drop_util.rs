@@ -1,4 +1,4 @@
-use std::{ffi::c_void, path::{Path, PathBuf}};
+use std::{ffi::c_void, os::windows::fs::MetadataExt, path::{Path, PathBuf}};
 use windows::{core::*, Win32::{Foundation::*, System::{Com::*, Ole::*, SystemServices::{MK_LBUTTON, MK_RBUTTON, MODIFIERKEYS_FLAGS}}, UI::{Shell::*, WindowsAndMessaging::*}}};
 use super::clip::ui;
 pub use super::drop_menu::{create_shortcut, open_with_files, takes_files, write_shortcut};
@@ -74,8 +74,34 @@ fn extraction_folder_name(name: &std::ffi::OsStr) -> bool {
     name.starts_with("winrust-zip") || name.starts_with("7z") || name.starts_with("rar$") || name.starts_with("temp1_")
 }
 
+/// Drops the verbatim prefix (`\\?\C:\...` -> `C:\...`, `\\?\UNC\server\...` -> `\\server\...`)
+/// so component comparison sees the same path the drag source spells either way.
+fn plain(p: &Path) -> PathBuf {
+    use std::os::windows::ffi::{OsStrExt, OsStringExt};
+    let w: Vec<u16> = p.as_os_str().encode_wide().collect();
+    if w.len() >= 4 && w[0] == '\\' as u16 && w[1] == '\\' as u16 && w[2] == '?' as u16 && w[3] == '\\' as u16 {
+        let is_unc = w.len() >= 8
+            && ['U' as u16, 'N' as u16, 'C' as u16, '\\' as u16].iter().zip(&w[4..8]).all(|(want, got)| *got == *want || *got == want + 32);
+        if is_unc {
+            let mut out = vec!['\\' as u16, '\\' as u16];
+            out.extend_from_slice(&w[8..]);
+            return PathBuf::from(std::ffi::OsString::from_wide(&out));
+        }
+        return PathBuf::from(std::ffi::OsString::from_wide(&w[4..]));
+    }
+    p.to_path_buf()
+}
+
 fn is_extraction_under(root: &Path, path: &Path) -> bool {
-    first_below(root, path).is_some_and(|name| extraction_folder_name(&name))
+    let root = plain(root);
+    let path = plain(path);
+    let Some(name) = first_below(&root, &path).filter(|n| extraction_folder_name(n)) else { return false };
+    // The first level must be a real folder: an ordinary file directly in temp whose name starts
+    // like a viewer's folder, or a junction reusing that name, is not an extraction.
+    match std::fs::symlink_metadata(root.join(&name)) {
+        Ok(m) => m.is_dir() && m.file_attributes() & 0x400 == 0,
+        Err(_) => false,
+    }
 }
 
 /// Whether `p` lies in an archive viewer's extraction folder under the user's temporary folder.
@@ -394,17 +420,52 @@ mod tests {
         std::fs::write(&file, b"x").unwrap();
         assert!(is_extraction_temp(&file));
         assert!(is_extraction_temp(&root));
+        // verbatim spelling of the same extraction (what some shell paths hand over)
+        let verbatim = PathBuf::from(format!(r"\\?\{}", file.display()));
+        assert!(is_extraction_temp(&verbatim), "verbatim path {verbatim:?} is an extraction under temp");
+        assert_eq!(plain(Path::new(r"\\?\UNC\server\share\temp\7z1\a.txt")), Path::new(r"\\server\share\temp\7z1\a.txt"));
+        assert_eq!(plain(Path::new(r"\\?\unc\server\share\temp\7z1\a.txt")), Path::new(r"\\server\share\temp\7z1\a.txt"));
+        assert_eq!(plain(Path::new(r"\\?\C:\Temp\7z1\a.txt")), Path::new(r"C:\Temp\7z1\a.txt"));
         if let Some(short) = resolved_path(&file, false) {
             assert!(is_extraction_temp(&short), "short path {short:?} is still an extraction under temp");
         }
-        for name in ["Rar$DIa0.123", "WinRust-zip", "Temp1_abc"] {
-            assert!(is_extraction_temp(&temp.join(name).join("123-0").join("a.txt")), "{name}");
+        let mut made = Vec::new();
+        for name in [format!("Rar$DIa0.{}", std::process::id()), format!("WinRust-zip-test{}", std::process::id()), format!("Temp1_abc{}", std::process::id())] {
+            let dir = temp.join(&name);
+            std::fs::create_dir_all(dir.join("123-0")).unwrap();
+            std::fs::write(dir.join("123-0").join("a.txt"), b"x").unwrap();
+            assert!(is_extraction_temp(&dir.join("123-0").join("a.txt")), "{name}");
+            made.push(dir);
         }
         // under temp, but an ordinary file rather than a viewer's extraction folder
         assert!(!is_extraction_temp(&temp.join(format!("rx-temppath-{}", std::process::id())).join("inner.txt")));
+        // a plain file directly in temp whose name starts like an extraction folder is not one
+        let ordinary = temp.join(format!("7z-ordinary-{}.txt", std::process::id()));
+        std::fs::write(&ordinary, b"x").unwrap();
+        assert!(!is_extraction_temp(&ordinary), "ordinary file with a viewer prefix must not be staged");
+        let _ = std::fs::remove_file(&ordinary);
         // the viewer's folder name outside temp is not an extraction
         assert!(!is_extraction_temp(&temp.parent().unwrap().join("WinRust-zip").join("a.txt")));
+        // a junction under temp reusing a viewer's folder name is not an extraction either
+        let target = temp.join(format!("rx-junc-target-{}", std::process::id()));
+        std::fs::create_dir_all(&target).unwrap();
+        std::fs::write(target.join("mine.txt"), b"x").unwrap();
+        let junction = temp.join(format!("7zJUNC{}", std::process::id()));
+        let linked = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&junction)
+            .arg(&target)
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success());
+        if linked {
+            assert!(!is_extraction_temp(&junction.join("mine.txt")), "junction named like an extraction");
+            let _ = std::fs::remove_dir(&junction);
+        }
+        let _ = std::fs::remove_dir_all(&target);
         let _ = std::fs::remove_dir_all(&root);
+        for dir in made { let _ = std::fs::remove_dir_all(dir); }
     }
 
     #[test]

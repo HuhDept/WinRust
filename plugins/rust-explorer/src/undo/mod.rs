@@ -124,6 +124,14 @@ fn drain_pending() {
     }
 }
 
+/// A staged drop copies from a temporary folder that is removed when the transfer ends: undo keeps
+/// working (the destination is recycled), but redo has no source left to copy from.
+pub(crate) fn forbid_redo(action: &mut UndoAction) {
+    if let UndoAction::Copy(items) = action {
+        for item in items { item.redoable = false; }
+    }
+}
+
 pub(super) fn record(action: UndoAction) {
     if OPERATING.get() {
         PENDING.with_borrow_mut(|p| p.push(HistoryEvent::Action(action)));
