@@ -117,7 +117,7 @@ fn apply_toggle(mut cfg: TransparencyCfg, part: Part, legacy_bar_opacity: u8, th
     let s = cfg.part_mut(part);
     s.custom = true;
     s.enabled = !was_on;
-    s.opacity = if seed_opacity >= 100 { part.default_opacity() } else { seed_opacity.clamp(part.min_opacity(), 95) };
+    s.opacity = if seed_opacity >= 100 { part.default_opacity() } else { seed_opacity.clamp(part.min_opacity(), 99) };
     cfg
 }
 

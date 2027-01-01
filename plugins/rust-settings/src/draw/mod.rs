@@ -201,15 +201,6 @@ pub(super) fn arr_box(a: &App, cw: i32) -> Option<RECT> {
     Some(RECT { left: cl + p(16), top: top + p(10), right: cr - p(16), bottom: top + p(ROW_H * 4) - p(10) })
 }
 
-#[cfg(test)]
-fn window_alpha(themed: bool, transparency: u8) -> u8 {
-    window_alpha_with(themed, transparency, winrust_common::style::transparency::TransparencyCfg::default())
-}
-
-fn window_alpha_with(themed: bool, transparency: u8, cfg: winrust_common::style::transparency::TransparencyCfg) -> u8 {
-    cfg.effective_settings_alpha(themed, transparency)
-}
-
 /// Dark or light borders, the border's colour and round corners (Windows 11; older Windows ignores the calls).
 pub(super) fn frame_color(t:&Theme) -> u32 {
     mix(t.bg,t.fg,if t.light {0.2} else {0.32})
@@ -227,14 +218,19 @@ pub(super) unsafe fn frame(hwnd: HWND) {
     let corner = if compact || t.square { DWMWCP_DONOTROUND } else { DWMWCP_ROUND };
     set(DWMWA_WINDOW_CORNER_PREFERENCE,corner as u32);
     // The Settings window starts opaque. Remove layering again when the preset is disabled.
-    let alpha = window_alpha_with(t.themed, winrust_common::style::atmos::config().transparency, winrust_common::style::transparency::config());
+    let alpha = winrust_common::style::transparency::config().effective_settings_alpha(t.themed, winrust_common::style::atmos::config().transparency);
     unsafe {
         let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
         let opaque = ex & !WS_EX_LAYERED;
-        let next = if alpha < 255 { opaque | WS_EX_LAYERED } else { opaque };
+        let mut next = if alpha < 255 { opaque | WS_EX_LAYERED } else { opaque };
         if ex != next { SetWindowLongW(hwnd, GWL_EXSTYLE, next as i32); }
         if alpha < 255 && SetLayeredWindowAttributes(hwnd, 0, alpha, LWA_ALPHA) == 0 {
+            next = opaque;
             SetWindowLongW(hwnd, GWL_EXSTYLE, opaque as i32);
+        }
+        if ex != next {
+            SetWindowPos(hwnd, null_mut(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+            RedrawWindow(hwnd, null(), null_mut(), RDW_ERASE | RDW_INVALIDATE | RDW_FRAME | RDW_ALLCHILDREN);
         }
     }
 }
@@ -303,11 +299,12 @@ mod tests {
 
     #[test]
     fn transparency_is_opt_in_and_never_hides_the_window() {
-        assert_eq!(window_alpha(false, 35), 255);
-        assert_eq!(window_alpha(true, 0), 255);
-        assert_eq!(window_alpha(true, 20), 204);
-        assert_eq!(window_alpha(true, 35), 165);
-        assert_eq!(window_alpha(true, 255), 165);
+        let cfg = winrust_common::style::transparency::TransparencyCfg::default();
+        assert_eq!(cfg.effective_settings_alpha(false, 35), 255);
+        assert_eq!(cfg.effective_settings_alpha(true, 0), 255);
+        assert_eq!(cfg.effective_settings_alpha(true, 20), 204);
+        assert_eq!(cfg.effective_settings_alpha(true, 35), 165);
+        assert_eq!(cfg.effective_settings_alpha(true, 255), 165);
     }
 
     #[test]

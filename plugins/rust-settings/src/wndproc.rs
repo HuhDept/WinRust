@@ -66,6 +66,7 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             }
             if look::transparency::sync() {
                 clamp_scroll(hwnd, 0);
+                InvalidateRect(hwnd, null(), 0);
             }
             sync_ui_font_row(hwnd);
             return 0;
