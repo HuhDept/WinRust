@@ -32,17 +32,35 @@ pub(crate) struct Opened { request: u32, to: To, read: Read }
 pub(crate) struct Again { request: u32, search: bool, read: Read }
 
 /// A native Shell New reload belongs to its originating view, independently of ordinary reload callbacks.
-pub(crate) struct NativeNewRead { request: u32, origin: NativeNewItem, edit: Option<PathBuf>, read: Read }
+pub(crate) struct NativeNewRead { listing: u32, retry: bool, origin: NativeNewItem, edit: Option<PathBuf>, read: Read }
 
-type AfterReload = Box<dyn FnOnce(bool)>;
+/// Coalesced callbacks belong to the latest ordinary read. A Shell command can wait only in that view.
+struct PendingReload {
+    request: u32,
+    dir: PathBuf,
+    search: bool,
+    tab: Option<u32>,
+    nav: u32,
+    callbacks: Vec<Box<dyn FnOnce()>>,
+}
+
+impl PendingReload {
+    fn current(&self) -> bool {
+        self.nav == wm::NETWORK_NAV.current() && self.search == ui::searching()
+            && ST.with_borrow(|st| self.dir == st.dir && self.tab == st.tabs.get(st.active).map(|t| t.id))
+    }
+}
+
 type Then = (u32, Box<dyn FnOnce()>);
 thread_local! {
     static OPENED: RefCell<Option<Then>> = const { RefCell::new(None) }; // what follows once the folder with this request is shown
-    static RELOADED: RefCell<Vec<AfterReload>> = const { RefCell::new(Vec::new()) }; // the same for the reloads still being read
-    static NATIVE_RELOADS: Cell<u32> = const { Cell::new(0) };
-    static RELOADS: Cell<u32> = const { Cell::new(0) };
+    static RELOADED: RefCell<Option<PendingReload>> = const { RefCell::new(None) };
+    // The Shell worker reserves a place in the same order before releasing the menu's UI thread.
+    static RELOADS: std::sync::Arc<wm::Epoch> = std::sync::Arc::new(wm::Epoch::new());
     static LOADING: Cell<Option<u32>> = const { Cell::new(None) }; // the request whose folder the empty list is waiting for
 }
+
+pub(super) fn reload_order() -> std::sync::Arc<wm::Epoch> { RELOADS.with(std::sync::Arc::clone) }
 
 /// The list is empty because its folder is still being read.
 pub(crate) fn loading() -> bool { LOADING.get().is_some() }
@@ -192,31 +210,39 @@ pub(crate) fn reload_kept(h: HWND) {
 
 /// `reload`, and `then` once the new rows are on screen; not at all if the window went to another folder first.
 pub(crate) fn reload_then(h: HWND, then: impl FnOnce() + 'static) {
-    reload_with(h, move |_| then());
-}
-
-fn reload_with(h: HWND, then: impl FnOnce(bool) + 'static) {
     let dir = cur_dir();
-    if ui_only(&dir) { load(h, dir); return then(false); }
-    let (request, search) = (RELOADS.get().wrapping_add(1), ui::searching());
-    RELOADS.set(request);
-    RELOADED.with_borrow_mut(|v| v.push(Box::new(then)));
+    if ui_only(&dir) { load(h, dir); return then(); }
+    let request = queue_reload(Box::new(then));
+    let search = ui::searching();
     let portable_pidl = sh::marshal_portable_dir(&dir);
     match on_worker(h, { let dir = dir.clone(); move || Again { request, search, read: read(dir, portable_pidl) } }, Answer::Again) {
         Ok(Some(a)) => again(h, a),
         Ok(None) => {}
-        Err(()) => { load(h, dir); reloaded(false); } // no thread to be had
+        Err(()) => { load(h, dir); reloaded(); } // no thread to be had
     }
 }
 
-/// What the reloads up to now were waited for.
-fn reloaded(fresh: bool) { for then in RELOADED.take() { then(fresh); } }
+fn queue_reload(then: Box<dyn FnOnce()>) -> u32 {
+    let request = RELOADS.with(|order| order.bump());
+    let mut callbacks = RELOADED.take().map(|p| p.callbacks).unwrap_or_default();
+    callbacks.push(then);
+    let tab = ST.with_borrow(|st| st.tabs.get(st.active).map(|t| t.id));
+    RELOADED.set(Some(PendingReload { request, dir: cur_dir(), search: ui::searching(), tab, nav: wm::NETWORK_NAV.current(), callbacks }));
+    request
+}
+
+/// Only an ordinary answer can drain ordinary callbacks, including coalesced requests.
+fn reloaded() {
+    if let Some(p) = RELOADED.take() { for then in p.callbacks { then(); } }
+}
 
 fn again(h: HWND, a: Again) {
-    if a.request != RELOADS.get() { return; } // a newer one is on its way, it runs what follows this one too
-    if a.read.dir != folder_path::normalize(cur_dir()) || a.search != ui::searching() { RELOADED.take(); return; }
+    let current = RELOADED.with_borrow(|p| p.as_ref().filter(|p| p.request == a.request).map(PendingReload::current));
+    let Some(current) = current else { return };
+    // A newer native operation in another tab can own the same directory without waiting for this read.
+    let overtaken = !current && !RELOADS.with(|order| order.is_live(a.request));
+    if overtaken || a.read.dir != folder_path::normalize(cur_dir()) || a.search != ui::searching() { RELOADED.take(); return; }
     let Read { dir, seen, sort, rows, portable, .. } = a.read;
-    let fresh = rows.is_ok();
     if let Ok(rows) = rows {
         hydrate_portable(portable);
         load_read(h, dir, seen, sort, rows);
@@ -226,26 +252,49 @@ fn again(h: HWND, a: Again) {
         let list = ST.with_borrow(|st| st.list);
         if !list.is_null() { unsafe { InvalidateRect(list, ptr::null(), 0); } }
     }
-    reloaded(fresh);
+    reloaded();
 }
 
 fn reload_native_new(h: HWND, origin: NativeNewItem, edit: Option<PathBuf>) {
-    if !origin.active() { return; }
+    if !origin.can_reload(h) { return; }
+    RELOADED.with(|queue| {
+        let mut pending = queue.borrow_mut();
+        if let Some(p) = pending.as_mut().filter(|p| p.current()) {
+            p.callbacks.push(Box::new(move || reload_native_new(h, origin, edit)));
+            return;
+        }
+        drop(pending);
+        read_native_new(h, origin, edit, false);
+    });
+}
+
+fn read_native_new(h: HWND, origin: NativeNewItem, edit: Option<PathBuf>, retry: bool) {
     let dir = cur_dir();
     if ui_only(&dir) { return; }
-    let request = NATIVE_RELOADS.get().wrapping_add(1);
-    NATIVE_RELOADS.set(request);
-    let work = move || NativeNewRead { request, origin, edit, read: read(dir, None) };
-    if let Ok(Some(a)) = on_worker(h, work, Answer::NativeNewRead) { native_new_read(h, a); }
+    let request = origin.request;
+    let listing = wm::LISTING.current();
+    let work = move || NativeNewRead { listing, retry, origin, edit, read: read(dir, None) };
+    match on_worker(h, work, Answer::NativeNewRead) {
+        Ok(Some(a)) => native_new_read(h, a),
+        Ok(None) => {}
+        Err(()) => refresh::request_rescan(request),
+    }
 }
 
 fn native_new_read(h: HWND, a: NativeNewRead) {
-    if a.request != NATIVE_RELOADS.get() || !a.origin.active() || a.read.dir != cur_dir() { return; }
+    if !a.origin.can_reload(h) || a.read.dir != cur_dir() { return; }
     let Read { dir, seen, sort, rows, .. } = a.read;
-    if let Ok(rows) = rows {
-        load_read(h, dir, seen, sort, rows);
-        if let Some(path) = a.edit { a.origin.rename(h, path); }
+    if !wm::LISTING.is_live(a.listing) {
+        // A poll can publish the new item before this read returns. Never replace its newer rows.
+        if let Some(path) = a.edit {
+            if a.origin.rename(h, &path) { return; }
+            if !a.retry && a.origin.eligible(h) { return read_native_new(h, a.origin, Some(path), true); }
+        }
+        return refresh::request_rescan(a.origin.request);
     }
+    let Ok(rows) = rows else { refresh::request_rescan(a.origin.request); return };
+    load_read(h, dir, seen, sort, rows);
+    if let Some(path) = a.edit { a.origin.rename(h, &path); }
 }
 
 pub(crate) fn answered(h: HWND, a: Answer) {
@@ -375,56 +424,6 @@ mod tests {
     }
 
     #[test]
-    fn native_new_answer_leaves_the_other_tabs_selection_and_reload_callback_alone() {
-        let _list_lock = wm::LISTING_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let _nav_lock = wm::NAV_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-        let dir = PathBuf::from(r"C:\NativeFolderReloadTest");
-        unsafe {
-            InitCommonControlsEx(&INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_LISTVIEW_CLASSES });
-            let host = CreateWindowExW(0, w("STATIC").as_ptr(), ptr::null(), WS_POPUP, 0, 0, 320, 200, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null());
-            assert!(!host.is_null());
-            let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | LVS_REPORT | LVS_OWNERDATA, 0, 0, 300, 180, host, ptr::null_mut(), ptr::null_mut(), ptr::null());
-            assert!(!list.is_null());
-            ST.with_borrow_mut(|st| {
-                st.dir = dir.clone();
-                st.tabs = vec![Tab::new(dir.clone()), Tab::new(dir.clone())];
-                st.active = 0;
-                st.rows = vec![row("selected".into(), None)];
-                st.list = list;
-                st.main_list = list;
-            });
-            let origin = NativeNewItem::origin(&dir).unwrap();
-            ST.with_borrow_mut(|st| st.active = 1);
-            wm::NETWORK_NAV.bump();
-            put(list, LVM_SETITEMCOUNT, 1, 0);
-            let selected = LVITEMW { state: LVIS_SELECTED | LVIS_FOCUSED, stateMask: LVIS_SELECTED | LVIS_FOCUSED, ..std::mem::zeroed() };
-            put(list, LVM_SETITEMSTATE, 0, &selected as *const _ as isize);
-            assert_eq!(put(list, LVM_GETSELECTEDCOUNT, 0, 0), 1);
-
-            let request = 1;
-            NATIVE_RELOADS.set(request);
-            RELOADS.set(request);
-            let (send, callback) = std::sync::mpsc::channel();
-            RELOADED.with_borrow_mut(|v| v.push(Box::new(move |fresh| send.send(fresh).unwrap())));
-            let read = |rows| Read { dir: dir.clone(), seen: None, sort: (0, true), rows, gone: false, portable: None };
-            answered(host, Answer::NativeNewRead(NativeNewRead {
-                request, origin, edit: Some(dir.join("New folder")), read: read(Ok(vec![row("New folder".into(), None)])),
-            }));
-            assert_eq!(put(list, LVM_GETSELECTEDCOUNT, 0, 0), 1);
-            ST.with_borrow(|st| assert_eq!(st.rows[0].name, "selected"));
-            assert_eq!(callback.try_recv(), Err(std::sync::mpsc::TryRecvError::Empty));
-            answered(host, Answer::Again(Again { request, search: false, read: read(Err(Some(5))) }));
-            assert!(!callback.try_recv().unwrap());
-
-            ST.with_borrow_mut(|st| {
-                st.dir.clear(); st.tabs.clear(); st.rows.clear(); st.active = 0;
-                st.list = ptr::null_mut(); st.main_list = ptr::null_mut();
-            });
-            DestroyWindow(host);
-        }
-    }
-
-    #[test]
     fn failed_refresh_after_cache_clear_unstrands_pending_thumbnails_and_icons() {
         let _list_lock = wm::LISTING_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = PathBuf::from(r"C:\FailedRefresh");
@@ -442,16 +441,14 @@ mod tests {
         });
         rowicons::refresh_types();
         super::pictures::clear_caches();
-        let req = RELOADS.get().wrapping_add(1);
-        RELOADS.set(req);
         let (send, result) = std::sync::mpsc::channel();
-        RELOADED.with_borrow_mut(|v| v.push(Box::new(move |fresh| send.send(fresh).unwrap())));
+        let req = queue_reload(Box::new(move || send.send(()).unwrap()));
         again(ptr::null_mut(), Again {
             request: req,
             search: false,
             read: Read { dir: folder_path::normalize(dir), seen: None, sort: (0, true), rows: Err(Some(5)), gone: false, portable: None },
         });
-        assert!(!result.try_recv().unwrap(), "a failed reload cannot authorize editing a stale row");
+        result.try_recv().expect("ordinary callbacks still run after a read error");
         ST.with_borrow(|st| {
             assert_eq!(st.rows[0].thumb, -2, "pending row must not remain stranded at -1");
             assert_eq!(st.rows[0].icon, -1, "in-flight icon must not remain stranded at ICON_ASKED");
@@ -461,3 +458,6 @@ mod tests {
         ST.with_borrow_mut(|st| { st.dir = prev.0; st.rows = prev.1; st.list = prev.2; });
     }
 }
+
+#[cfg(test)]
+mod native_new_tests;

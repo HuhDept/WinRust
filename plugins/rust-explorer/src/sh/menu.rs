@@ -288,6 +288,7 @@ pub(super) fn show_target(h: *mut c_void, target: MenuTarget, extra: &[(u32, &st
                 })
             {
                 if GetForegroundWindow() == host { let _ = SetForegroundWindow(main); }
+                let origin = origin.selected();
                 signal(Ok(MenuChoice::NativeNewItem));
                 let edit = client.invoke(invoke).and_then(|path| origin.edit_path(path));
                 let _ = OleFlushClipboard();

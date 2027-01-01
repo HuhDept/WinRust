@@ -2,6 +2,8 @@
 use crate::*;
 
 pub(crate) struct NativeNewItem {
+    order: std::sync::Arc<wm::Epoch>,
+    pub(super) request: u32,
     tab: u32,
     nav: u32,
     dir: PathBuf,
@@ -13,8 +15,18 @@ impl NativeNewItem {
         ST.with_borrow(|st| {
             let tab = st.tabs.get(st.active)?;
             if st.dir != dir || tab.dir != dir { return None; }
-            Some(Self { tab: tab.id, nav: wm::NETWORK_NAV.current(), dir: dir.to_owned() })
+            Some(Self::new(tab.id, wm::NETWORK_NAV.current(), dir.to_owned()))
         })
+    }
+
+    fn new(tab: u32, nav: u32, dir: PathBuf) -> Self {
+        Self { order: super::reader::reload_order(), request: 0, tab, nav, dir }
+    }
+
+    /// Selection precedes InvokeCommand, whose completion can arrive out of order.
+    pub(crate) fn selected(mut self) -> Self {
+        self.request = self.order.bump();
+        self
     }
 
     fn matches(&self, st: &State, nav: u32) -> bool {
@@ -22,8 +34,17 @@ impl NativeNewItem {
             && st.tabs.get(st.active).is_some_and(|tab| tab.id == self.tab && tab.dir == self.dir)
     }
 
-    pub(super) fn active(&self) -> bool {
+    fn active(&self) -> bool {
         !ui::searching() && !listing::loading() && ST.with_borrow(|st| self.matches(st, wm::NETWORK_NAV.current()))
+    }
+
+    pub(super) fn can_reload(&self, h: HWND) -> bool {
+        if !self.active() { return false; }
+        if !self.order.is_live(self.request) || editing(h) {
+            super::refresh::request_rescan(self.request);
+            return false;
+        }
+        true
     }
 
     /// Runs on the Shell worker. Keep the Shell's exact leaf name when Windows spells the parent differently.
@@ -34,15 +55,33 @@ impl NativeNewItem {
         Some(self.dir.join(path.file_name()?))
     }
 
-    pub(super) fn rename(self, h: HWND, path: PathBuf) {
-        if !self.active() || unsafe { GetForegroundWindow() != h } || focus_is_text_input(h) { return; }
-        // Details groups can keep the exact item outside the visible rows.
-        let folded = ST.with_borrow(|st| st.hidden.iter().position(|rows| item_name(&self.dir, rows, &path).is_some()));
-        if let Some(group) = folded { toggle_collapse(h, group); }
-        if !self.active() { return; }
-        let name = ST.with_borrow(|st| item_name(&self.dir, &st.rows, &path));
-        rename_new(name);
+    pub(super) fn eligible(&self, h: HWND) -> bool {
+        let foreground = unsafe { GetForegroundWindow() };
+        #[cfg(test)]
+        let foreground = TEST_FOREGROUND.get().unwrap_or(foreground);
+        self.order.is_live(self.request) && self.active() && foreground == h && !editing(h)
     }
+
+    pub(super) fn rename(&self, h: HWND, path: &Path) -> bool {
+        if !self.eligible(h) { return false; }
+        // Details groups can keep the exact item outside the visible rows.
+        let folded = ST.with_borrow(|st| st.hidden.iter().position(|rows| item_name(&self.dir, rows, path).is_some()));
+        if let Some(group) = folded { toggle_collapse(h, group); }
+        if !self.eligible(h) { return false; }
+        let Some(name) = ST.with_borrow(|st| item_name(&self.dir, &st.rows, path)) else { return false };
+        rename_new(Some(name));
+        true
+    }
+}
+
+// Hidden test hosts must never take the real foreground window.
+#[cfg(test)]
+thread_local! { pub(super) static TEST_FOREGROUND: std::cell::Cell<Option<HWND>> = const { std::cell::Cell::new(None) }; }
+
+pub(super) fn editing(h: HWND) -> bool {
+    let list = ST.with_borrow(|st| st.list);
+    ui::asking() || edits::keep_edit_open() || focus_is_text_input(h)
+        || (!list.is_null() && put(list, LVM_GETEDITCONTROL, 0, 0) != 0)
 }
 
 fn same_directory(a: &Path, b: &Path) -> Option<bool> {
@@ -103,7 +142,7 @@ mod tests {
         let alias = root.0.join("mixedcase");
         let other = root.0.join("other");
         fs::create_dir(&other).unwrap();
-        let origin = NativeNewItem { tab: 1, nav: 1, dir: dir.clone() };
+        let origin = NativeNewItem::new(1, 1, dir.clone());
         let rows = [folder("New folder"), folder("New folder (2)"), folder("unrelated")];
         let leaf = "New folder (2)";
         assert_ne!(alias, dir);
@@ -141,7 +180,7 @@ mod tests {
             st.dir = dir.clone();
             st.tabs = vec![Tab::new(dir.clone()), Tab::new(dir.clone())];
             st.active = 0;
-            let origin = NativeNewItem { tab: st.tabs[0].id, nav: 42, dir: dir.clone() };
+            let origin = NativeNewItem::new(st.tabs[0].id, 42, dir.clone());
             assert!(origin.matches(st, 42));
             st.active = 1;
             assert!(!origin.matches(st, 42));
