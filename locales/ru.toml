@@ -486,6 +486,7 @@
 "rust_search.run_ctrl_shift_as_administrator" = "↵ выполнить     Ctrl+Shift+↵ от администратора     Tab дополнить     Esc закрыть"
 "rust_search.type_the_new_name_rename" = "Новое имя     ↵ переименовать     Esc отмена"
 "rust_search.recent" = "Недавние"
+"rust_search.clear_history" = "Очистить историю"
 "rust_search.remove_from_start" = "Убрать из Пуска"
 "rust_search.unpin_from_search" = "Открепить в поиске"
 "rust_search.select_open_ctrl_folder_menu" = "{}/{} выбор     ↵ открыть     Ctrl+↵ папка     {} меню     Esc закрыть{}"

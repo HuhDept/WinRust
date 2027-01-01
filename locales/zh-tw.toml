@@ -508,6 +508,7 @@
 "rust_search.run_ctrl_shift_as_administrator" = "↵ 執行     Ctrl+Shift+↵ 以系統管理員身分執行     Tab 自動完成     Esc 關閉"
 "rust_search.type_the_new_name_rename" = "輸入新名稱     ↵ 重新命名     Esc 取消"
 "rust_search.recent" = "最近開啟"
+"rust_search.clear_history" = "清除歷程記錄"
 "rust_search.remove_from_start" = "從開始功能表移除"
 "rust_search.unpin_from_search" = "取消搜尋置頂"
 "rust_search.select_open_ctrl_folder_menu" = "{}/{} 選擇     ↵ 開啟     Ctrl+↵ 資料夾     {} 選單     Esc 關閉{}"

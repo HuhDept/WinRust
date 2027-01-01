@@ -35,6 +35,8 @@ pub(crate) unsafe fn paint(h: HWND) {
         purge: purge_view(s),
         run: s.run,
         recent: s.recent,
+        files: history::title(s),
+        clear: history::line(s),
         folder: s.results.get(s.sel).is_some_and(|r| has_folder(r)),
     });
     let mut ps: PAINTSTRUCT = zeroed();
@@ -102,7 +104,8 @@ pub(crate) unsafe fn draw(dc: HDC, w: i32, hgt: i32, v: &View) {
     fill(dc, 0, 0, w, hgt, c_bg());
 
     let top = if v.history.is_empty() { 0 } else { p(editor::HISTORY_H) };
-    let (rows_top, row_h) = (top + p(INPUT_H + PAD), ROW_H as f32 * s);
+    let head = top + p(INPUT_H) + if v.files.is_some() { p(history::ROW) } else { 0 }; // the text, and the title of the files under it
+    let (rows_top, row_h) = (head + p(PAD), ROW_H as f32 * s);
     let nrows = v.rows.len();
 
     // anti-aliased shapes first, then text on top
@@ -192,8 +195,9 @@ pub(crate) unsafe fn draw(dc: HDC, w: i32, hgt: i32, v: &View) {
         fill(dc, p(58), mid - p(13), p(58) + p(2), mid + p(13), c_accent());
     }
 
+    history::draw(dc, v);
     if !v.text.is_empty() || v.purge.is_some() || nrows > 0 {
-        fill(dc, p(PAD + 6), top+p(INPUT_H) - 1, w - p(PAD + 6), top+p(INPUT_H), c_border()); // separator
+        fill(dc, p(PAD + 6), head - 1, w - p(PAD + 6), head, c_border()); // separator
     }
     if let Some(pv) = &v.purge {
         return draw_purge(dc, w, v, pv);
@@ -235,12 +239,7 @@ pub(crate) unsafe fn draw(dc: HDC, w: i32, hgt: i32, v: &View) {
                 winrust_common::shortcuts::get(winrust_common::shortcuts::Action::SearchMenu),
                 &more,
             );
-            let hint = if v.folder { hint } else { without_folder_hint(hint) };
-            if v.recent {
-                format!("{}   \u{00B7}   {hint}", winrust_common::tr!("rust_search.recent"))
-            } else {
-                hint
-            }
+            if v.folder { hint } else { without_folder_hint(hint) }
         },
         DT_SINGLELINE | DT_VCENTER,
     );

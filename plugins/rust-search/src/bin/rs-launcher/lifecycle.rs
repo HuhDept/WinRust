@@ -71,16 +71,17 @@ pub(crate) fn check_recent(h: HWND) {
 
 pub(crate) unsafe fn drop_gone(h: HWND) {
     let gone = std::mem::take(&mut *GONE.lock().unwrap());
-    let changed = st(|s| {
-        // not under an open menu or a name box: they belong to a row
-        if !s.recent || s.menu.is_some() || s.rename.is_some() || s.purge.is_some() { return false; }
-        s.sel = recent::drop_gone(&mut s.results, s.sel, &gone);
-        s.top = s.top.min(s.results.len().saturating_sub(MAX_ROWS)).min(s.sel);
-        s.recent = !s.results.is_empty();
-        s.th = target_height(s);
-        true
-    });
-    if changed { start_anim(h); }
+    if st(|s| take_out(s, &gone)) { start_anim(h); }
+}
+
+/// False: the list may not move now, an open menu or a name box belongs to a row.
+pub(crate) fn take_out(s: &mut St, gone: &[String]) -> bool {
+    if !s.recent || s.menu.is_some() || s.rename.is_some() || s.purge.is_some() { return false; }
+    s.sel = recent::drop_gone(&mut s.results, s.sel, gone);
+    s.top = s.top.min(s.results.len().saturating_sub(drives::rows(s))).min(s.sel);
+    s.recent = !s.results.is_empty();
+    s.th = target_height(s);
+    true
 }
 
 pub(crate) unsafe fn show(h: HWND, run: bool) {
@@ -143,7 +144,7 @@ pub(crate) unsafe fn hide(h: HWND) {
     st(|s| {
         if s.ta > 0.0 { s.remember(); }
         s.ta = 0.0;
-        s.edit.drag = false;
+        (s.edit.drag, s.edit.armed) = (false, false);
     });
     start_anim(h);
     mods_rt::search_card(false);

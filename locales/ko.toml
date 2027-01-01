@@ -135,6 +135,7 @@
 "rust_search.files_apps_commands_mods_opens" = "파일, 앱, 명령어 · mods 입력 시 모드 스토어 열기"
 "rust_search.no_results" = "검색 결과가 없습니다"
 "rust_search.recent" = "최근 항목"
+"rust_search.clear_history" = "기록 지우기"
 "rust_search.unpin_from_search" = "검색 고정 해제"
 "rust_search.application" = "앱"
 "rust_search.run" = "실행"

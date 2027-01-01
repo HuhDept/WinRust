@@ -556,6 +556,7 @@
 "rust_search.run_ctrl_shift_as_administrator" = "↵ spustit     Ctrl+Shift+↵ jako správce     Tab doplnit     Esc zavřít"
 "rust_search.type_the_new_name_rename" = "Zadejte nový název     ↵ přejmenovat     Esc zrušit"
 "rust_search.recent" = "Nedávné"
+"rust_search.clear_history" = "Vymazat historii"
 "rust_search.remove_from_start" = "Odebrat ze Startu"
 "rust_search.unpin_from_search" = "Odepnout z hledání"
 "rust_search.select_open_ctrl_folder_menu" = "{}/{} vybrat     ↵ otevřít     Ctrl+↵ složka     {} nabídka     Esc zavřít{}"

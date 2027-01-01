@@ -516,6 +516,7 @@
 "rust_search.run_ctrl_shift_as_administrator" = "↵ run     Ctrl+Shift+↵ as administrator     Tab complete     Esc close"
 "rust_search.type_the_new_name_rename" = "Type the new name     ↵ rename     Esc cancel"
 "rust_search.recent" = "Recent"
+"rust_search.clear_history" = "Clear history"
 "rust_search.remove_from_start" = "Remove from Start"
 "rust_search.unpin_from_search" = "Unpin from search"
 "rust_search.select_open_ctrl_folder_menu" = "{}/{} select     ↵ open     Ctrl+↵ folder     {} menu     Esc close{}"

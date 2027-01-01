@@ -502,6 +502,7 @@
 "rust_search.run_ctrl_shift_as_administrator" = "↵ esegui     Ctrl+Maiusc+↵ come amministratore     Tab completa     Esc chiudi"
 "rust_search.type_the_new_name_rename" = "Digita il nuovo nome     ↵ rinomina     Esc annulla"
 "rust_search.recent" = "Recenti"
+"rust_search.clear_history" = "Cancella cronologia"
 "rust_search.remove_from_start" = "Rimuovi da Start"
 "rust_search.unpin_from_search" = "Rimuovi dalla cima della ricerca"
 "rust_search.select_open_ctrl_folder_menu" = "{}/{} seleziona     ↵ apri     Ctrl+↵ cartella     {} menu     Esc chiudi{}"

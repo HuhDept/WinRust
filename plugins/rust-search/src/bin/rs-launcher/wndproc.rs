@@ -183,6 +183,7 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
                 _ if nav == Some(NavKey::Up) => move_sel(-1),
                 VK_NEXT => move_sel(st(|s| drives::rows(s)) as isize),
                 VK_PRIOR => move_sel(-(st(|s| drives::rows(s)) as isize)),
+                VK_DELETE if ctrl && GetKeyState(VK_SHIFT as i32) < 0 && st(|s| !s.run && s.rename.is_none()) => history::clear(h),
                 key @ (VK_BACK | VK_DELETE) => {
                     st(|s| s.erase(key == VK_DELETE, ctrl));
                     text_changed(h);

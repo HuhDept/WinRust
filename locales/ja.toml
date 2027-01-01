@@ -386,6 +386,7 @@
 "rust_search.run_ctrl_shift_as_administrator" = "↵ 実行     Ctrl+Shift+↵ 管理者として実行     Tab 補完     Esc 閉じる"
 "rust_search.type_the_new_name_rename" = "新しい名前     ↵ 名前の変更     Esc キャンセル"
 "rust_search.recent" = "最近"
+"rust_search.clear_history" = "履歴を消去"
 "rust_search.remove_from_start" = "スタートから削除"
 "rust_search.unpin_from_search" = "検索のピン留めを外す"
 "rust_search.select_open_ctrl_folder_menu" = "{}/{} 選択     ↵ 開く     Ctrl+↵ フォルダー     {} メニュー     Esc 閉じる{}"

@@ -1,11 +1,12 @@
 //! Search card input uses UTF-16 positions to match WM_CHAR and IME composition.
 use super::*;
-pub(super) const HISTORY_H: i32 = 36;
+pub(super) const HISTORY_H: i32 = 40;
 #[derive(Clone, Default)]
 pub(super) struct Edit {
     pub(super) cursor: Option<usize>,
     pub(super) anchor: Option<usize>,
     pub(super) drag: bool,
+    pub(super) armed: bool, // the mouse button went down on "Clear history"
     pub(super) offset: i32,
     pub(super) history: Vec<String>,
     pub(super) composing: Option<Composing>,
@@ -25,7 +26,7 @@ pub(super) fn history_h(s: &St) -> i32 {
 }
 pub(super) fn chip(i: usize, n: usize, scale: f32) -> RECT {
     let p = |v: i32| (v as f32 * scale).round() as i32;
-    let w = ((W - 28) / n as i32).min(192);
+    let w = ((history::words_end() - 14) / n as i32).min(192);
     RECT { left: p(14 + i as i32 * w), right: p(14 + (i as i32 + 1) * w - 5), top: p(9), bottom: p(35) }
 }
 impl St {
@@ -215,15 +216,10 @@ pub(super) unsafe fn press(h: HWND, x: i32, y: i32, drag: bool) -> bool {
         let p = |v: i32| (v as f32 * s.scale).round() as i32;
         let top = p(history_h(s));
         if !drag && y < top {
-            if s.rename.is_none() {
-                for (i, query) in s.edit.history.iter().enumerate() {
-                    if PtInRect(&chip(i, s.edit.history.len(), s.scale), POINT { x, y }) != 0 {
-                        s.text = query.encode_utf16().collect();
-                        s.reset_edit(true);
-                        changed = true;
-                        break;
-                    }
-                }
+            if s.rename.is_none() && let Some(i) = history::word(s, x) {
+                s.text = s.edit.history[i].encode_utf16().collect();
+                s.reset_edit(true);
+                changed = true;
             }
             return true;
         }

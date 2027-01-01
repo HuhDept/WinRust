@@ -492,6 +492,7 @@
 "rust_search.run_ctrl_shift_as_administrator" = "↵ ausführen     Strg+Umschalt+↵ als Administrator     Tab vervollständigen     Esc schließen"
 "rust_search.type_the_new_name_rename" = "Neuen Namen eingeben     ↵ umbenennen     Esc abbrechen"
 "rust_search.recent" = "Zuletzt geöffnet"
+"rust_search.clear_history" = "Verlauf löschen"
 "rust_search.remove_from_start" = "Aus Start entfernen"
 "rust_search.unpin_from_search" = "Aus der Suche lösen"
 "rust_search.select_open_ctrl_folder_menu" = "{}/{} auswählen     ↵ öffnen     Strg+↵ Ordner     {} Menü     Esc schließen{}"
