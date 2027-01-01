@@ -39,12 +39,18 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 else if lp == 0 { Some(String::new()) }
                 else { Some(wstr(lp as *const u16)) };
             if hide_ext::association_setting_change(section.as_deref()) && hide_ext::reload_for_setting_change() { hide_ext::apply(h); }
-            if wp == 0 { actions::sync_single_click(section.as_deref()); }
+            if wp == 0 {
+                actions::sync_single_click(section.as_deref());
+                if reload_show_hidden() { if desk() { reload(h); } else { reload_kept(h); } }
+                if !desk() && compact::reload() { apply_compact(); }
+                if !desk() && ui::checks::reload() { ui::checks::apply(); }
+            }
         }
         // Explorer can run without topbar. Desktop labels have a separate Windows font.
         let style_changed = m == winrust_common::style::msg()
             || (m == WM_SETTINGCHANGE && (wp == SPI_SETNONCLIENTMETRICS as usize || (desk() && wp == SPI_SETICONTITLELOGFONT as usize)));
-        let windows_changed = (m == WM_THEMECHANGED || (m == WM_SETTINGCHANGE && wp == 0))
+        const WM_DWMCOLORIZATIONCOLORCHANGED: u32 = 0x0320;
+        let windows_changed = (m == WM_THEMECHANGED || m == WM_DWMCOLORIZATIONCOLORCHANGED || (m == WM_SETTINGCHANGE && wp == 0))
             && winrust_common::style::refresh_windows_look();
         let text_changed = !desk() && m == WM_SETTINGCHANGE && text_size::reload();
         if style_changed || windows_changed || text_changed {
