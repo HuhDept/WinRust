@@ -201,10 +201,13 @@ pub(super) fn arr_box(a: &App, cw: i32) -> Option<RECT> {
     Some(RECT { left: cl + p(16), top: top + p(10), right: cr - p(16), bottom: top + p(ROW_H * 4) - p(10) })
 }
 
+#[cfg(test)]
 fn window_alpha(themed: bool, transparency: u8) -> u8 {
-    if !themed { return 255; }
-    let percent = transparency.min(winrust_common::style::atmos::MAX_TRANSPARENCY);
-    (255 * (100 - u32::from(percent)) / 100) as u8
+    window_alpha_with(themed, transparency, winrust_common::style::transparency::TransparencyCfg::default())
+}
+
+fn window_alpha_with(themed: bool, transparency: u8, cfg: winrust_common::style::transparency::TransparencyCfg) -> u8 {
+    cfg.effective_settings_alpha(themed, transparency)
 }
 
 /// Dark or light borders, the border's colour and round corners (Windows 11; older Windows ignores the calls).
@@ -224,7 +227,7 @@ pub(super) unsafe fn frame(hwnd: HWND) {
     let corner = if compact || t.square { DWMWCP_DONOTROUND } else { DWMWCP_ROUND };
     set(DWMWA_WINDOW_CORNER_PREFERENCE,corner as u32);
     // The Settings window starts opaque. Remove layering again when the preset is disabled.
-    let alpha = window_alpha(t.themed, winrust_common::style::atmos::config().transparency);
+    let alpha = window_alpha_with(t.themed, winrust_common::style::atmos::config().transparency, winrust_common::style::transparency::config());
     unsafe {
         let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
         let opaque = ex & !WS_EX_LAYERED;

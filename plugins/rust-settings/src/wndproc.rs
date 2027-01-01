@@ -64,6 +64,9 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 clamp_scroll(hwnd, 0);
                 fx::FX.with_borrow_mut(|f| f.jump());
             }
+            if look::transparency::sync() {
+                clamp_scroll(hwnd, 0);
+            }
             sync_ui_font_row(hwnd);
             return 0;
         }
