@@ -1199,3 +1199,6 @@
 "rust_settings.dense" = "Dicht"
 "rust_settings.show_desktop_button" = "Knop Bureaublad weergeven aan het einde van de balk"
 "rust_settings.show_desktop_button_hint" = "Alleen de hoofd horizontale balk; zijbalken en balken van andere schermen hebben geen strook. Altijd aanwezig in de Windows 7-stijl"
+"rust_settings.hover_motion" = "Beweging bij aanwijzen"
+"rust_settings.smooth" = "Vloeiend"
+"rust_settings.snappy" = "Vlot"

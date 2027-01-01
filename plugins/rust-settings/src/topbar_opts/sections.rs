@@ -216,8 +216,8 @@ pub(super) fn rows_for(view: super::cards::TopbarView) -> Vec<Row> {
                     tr!("rust_settings.independent_of_taskbar_opacity")),
                 ch_h::<40>(tr!("rust_settings.seek_bar_style"),
                     tr!("rust_settings.seek_bar_style_hint")),
-                ch::<41>(tr!("rust_settings.zigzag_height")),
-                ch::<42>(tr!("rust_settings.zigzag_density")),
+                Row::Reveal(41, read_opt("topbar-seek-style.txt").min(2) == 2, Box::new(ch::<41>(tr!("rust_settings.zigzag_height")))),
+                Row::Reveal(42, read_opt("topbar-seek-style.txt").min(2) == 2, Box::new(ch::<42>(tr!("rust_settings.zigzag_density")))),
                 Row::Header(tr!("rust_settings.alerts_stats").into()),
                 sw_h::<1>(tr!("rust_settings.brief_system_alerts"),
                     tr!("rust_settings.volume_brightness_lock_keys_media_works")),
@@ -261,9 +261,9 @@ pub(super) fn rows_for(view: super::cards::TopbarView) -> Vec<Row> {
                 sw_h::<117>(tr!("rust_settings.magnify_icons_on_hover"),
                     tr!("rust_settings.icons_grow_under_the_pointer")),
             ]);
-            if read_opt("topbar-icon-hover.txt") != 0 {
-                v.push(ch::<39>(tr!("rust_settings.hover_size")));
-            }
+            let hover_on = read_opt("topbar-icon-hover.txt") != 0;
+            v.push(Row::Reveal(39, hover_on, Box::new(ch::<39>(tr!("rust_settings.hover_size")))));
+            v.push(Row::Reveal(43, hover_on, Box::new(ch::<43>(tr!("rust_settings.hover_motion")))));
             v.extend([
                 sw_h::<118>(tr!("rust_settings.animations"),
                     tr!("rust_settings.animations_hint")),

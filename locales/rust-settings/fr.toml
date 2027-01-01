@@ -1205,3 +1205,6 @@
 "rust_settings.dense" = "Dense"
 "rust_settings.show_desktop_button" = "Bouton Afficher le bureau ? la fin de la barre"
 "rust_settings.show_desktop_button_hint" = "Barre horizontale principale uniquement ; les barres lat?rales et des autres ?crans n'ont pas de bande. Toujours pr?sent dans le style Windows 7"
+"rust_settings.hover_motion" = "Mouvement au survol"
+"rust_settings.smooth" = "Doux"
+"rust_settings.snappy" = "Vif"

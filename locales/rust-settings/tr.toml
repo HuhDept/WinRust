@@ -1205,3 +1205,6 @@
 "rust_settings.dense" = "Yo?un"
 "rust_settings.show_desktop_button" = "?ubu?un sonunda Masa?st?n? g?ster d??mesi"
 "rust_settings.show_desktop_button_hint" = "Yaln?zca ana yatay ?ubuk; yan ?ubuklarda ve di?er monit?rlerin ?ubuklar?nda ?erit yoktur. Windows 7 stilinde her zaman vard?r"
+"rust_settings.hover_motion" = "?zerine gelme hareketi"
+"rust_settings.smooth" = "Yumu?ak"
+"rust_settings.snappy" = "?evik"

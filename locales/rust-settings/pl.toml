@@ -1205,3 +1205,6 @@
 "rust_settings.dense" = "G?sty"
 "rust_settings.show_desktop_button" = "Przycisk Poka? pulpit na ko?cu paska"
 "rust_settings.show_desktop_button_hint" = "Tylko g??wny poziomy pasek; paski boczne i na innych monitorach nie maj? tego pasa. W stylu Windows 7 jest zawsze"
+"rust_settings.hover_motion" = "Ruch po najechaniu"
+"rust_settings.smooth" = "P?ynny"
+"rust_settings.snappy" = "?wawy"

@@ -1205,3 +1205,6 @@
 "rust_settings.dense" = "Dense"
 "rust_settings.show_desktop_button" = "Show desktop button at the end of the bar"
 "rust_settings.show_desktop_button_hint" = "Main horizontal bar only; side bars and other monitors' bars have no strip. Always there in the Windows 7 style"
+"rust_settings.hover_motion" = "Hover motion"
+"rust_settings.smooth" = "Smooth"
+"rust_settings.snappy" = "Snappy"

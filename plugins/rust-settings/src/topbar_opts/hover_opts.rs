@@ -61,6 +61,13 @@ pub(super) fn choices(id: u8) -> Option<(Vec<String>, Option<usize>)> {
             ],
             Some(read_opt("topbar-seek-wave-freq.txt").min(2) as usize),
         ),
+        43 => (
+            vec![
+                tr!("rust_settings.smooth").into(),
+                tr!("rust_settings.snappy").into(),
+            ],
+            Some(read_opt("topbar-icon-hover-motion.txt").min(1) as usize),
+        ),
         _ => return None,
     })
 }
@@ -75,6 +82,7 @@ pub(super) fn choose(id: u8, i: usize) -> bool {
         40 => write_opt("topbar-seek-style.txt", i.min(2) as u32, 0),
         41 => write_opt("topbar-seek-wave-amp.txt", i.min(2) as u32, 0),
         42 => write_opt("topbar-seek-wave-freq.txt", i.min(2) as u32, 0),
+        43 => write_opt("topbar-icon-hover-motion.txt", i.min(1) as u32, 0),
         _ => return false,
     }
     true

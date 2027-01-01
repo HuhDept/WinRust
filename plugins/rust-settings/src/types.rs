@@ -42,6 +42,8 @@ pub(crate) enum Row {
     Preview(u8),
     /// Wraps a row with a muted second-line description inside `ROW_H`.
     Hint(Box<Row>, String),
+    /// A conditional row (`key`, shown) that expands and collapses smoothly; `row_height` uses the shared motion reveal.
+    Reveal(u32, bool, Box<Row>),
     /// Topbar live preview (`kind`: 0 clock, 1 island, 2 bar, 3 buttons) or 4-card position picker.
     BarPreview(u8, u8), BarPosition(u8), PowerOrder, BarMenuItem(u8, bool, bool), CtxMenuItem(usize, bool, bool, String, bool),
 }

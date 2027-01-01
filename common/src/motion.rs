@@ -38,3 +38,108 @@ pub fn enabled() -> bool {
     }
     ON.load(Relaxed)
 }
+
+/// Cubic ease-out, clamped to 0..1. Shared by short UI transitions so they all settle the same way.
+pub fn ease_out(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    let left = 1.0 - t;
+    1.0 - left * left * left
+}
+
+/// Smoothstep, clamped to 0..1: zero slope at both ends.
+pub fn smoothstep(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Moves `value` toward `target` at constant speed so it arrives in `duration` seconds (never passing the target).
+pub fn toward(value: f32, target: f32, dt: f32, duration: f32) -> f32 {
+    if duration <= 0.0 {
+        return target;
+    }
+    let step = dt.max(0.0) / duration;
+    if value < target {
+        (value + step).min(target)
+    } else {
+        (value - step).max(target)
+    }
+}
+
+/// A 0..1 reveal/collapse transition for controls and rows that appear from a switch.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Reveal {
+    value: f32,
+    shown: bool,
+}
+
+impl Reveal {
+    pub fn new(shown: bool) -> Self {
+        let v = shown as u8 as f32;
+        Self { value: v, shown }
+    }
+
+    pub fn set(&mut self, shown: bool) {
+        self.shown = shown;
+    }
+
+    pub fn snap(&mut self, shown: bool) {
+        self.shown = shown;
+        self.value = shown as u8 as f32;
+    }
+
+    /// Advances toward the target and returns raw progress (0 hidden, 1 shown).
+    pub fn step(&mut self, dt: f32, duration: f32, animations_on: bool) -> f32 {
+        let target = self.shown as u8 as f32;
+        self.value = if animations_on { toward(self.value, target, dt, duration) } else { target };
+        self.value
+    }
+
+    /// Eased progress for drawing: 0 hidden .. 1 shown.
+    pub fn progress(&self) -> f32 {
+        ease_out(self.value)
+    }
+
+    pub fn raw(&self) -> f32 {
+        self.value
+    }
+
+    pub fn shown(&self) -> bool {
+        self.shown
+    }
+
+    pub fn settled(&self) -> bool {
+        self.value == self.shown as u8 as f32
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shared_easings_stay_in_range_and_are_monotonic() {
+        for f in [ease_out, smoothstep] {
+            let mut prev = 0.0;
+            for step in 0..=100 {
+                let v = f(step as f32 / 100.0);
+                assert!((0.0..=1.0).contains(&v));
+                assert!(v + 1e-6 >= prev);
+                prev = v;
+            }
+            assert_eq!(f(0.0), 0.0);
+            assert_eq!(f(1.0), 1.0);
+            assert!(f(2.0) == 1.0 && f(-1.0) == 0.0);
+        }
+    }
+
+    #[test]
+    fn reveal_snaps_when_animations_are_off_and_glides_when_on() {
+        let mut r = Reveal::new(false);
+        r.set(true);
+        assert!(r.step(0.016, 0.18, false) == 1.0 && r.settled());
+        r.set(false);
+        assert_eq!(r.step(0.016, 0.18, true), 1.0 - 0.016 / 0.18);
+        r.snap(false);
+        assert!(r.progress() == 0.0 && r.settled());
+    }
+}

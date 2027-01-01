@@ -1199,3 +1199,6 @@
 "rust_settings.dense" = "Rapat"
 "rust_settings.show_desktop_button" = "Tombol Tampilkan desktop di ujung bilah"
 "rust_settings.show_desktop_button_hint" = "Hanya bilah horizontal utama; bilah samping dan bilah monitor lain tidak memiliki strip. Selalu ada di gaya Windows 7"
+"rust_settings.hover_motion" = "Gerakan hover"
+"rust_settings.smooth" = "Halus"
+"rust_settings.snappy" = "Cepat"

@@ -169,6 +169,9 @@ pub(crate) unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
         (Op::IpMode, _) => unsafe { net::ip::choose_mode(hwnd, i) },
         _ => {}
     }
+    if matches!(op, Op::BarOpt(40)) {
+        unsafe { refresh_page(hwnd) };
+    }
 }
 
 pub(crate) unsafe fn open_pick(hwnd: HWND, op: Op, row: usize, at: RECT) {

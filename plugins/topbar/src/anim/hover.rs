@@ -4,12 +4,26 @@
 use super::*;
 
 /// Enter and leave use the same duration so crossing icons never speeds up one side or lags the other.
-const HOVER_MS: f32 = 140.0;
+const SMOOTH_MS: f32 = 140.0;
+const SNAPPY_MS: f32 = 90.0;
 /// How much an adjacent / next-adjacent icon grows while another app icon is hovered.
-const NEIGHBOUR_WEIGHTS: [(i32, f32); 2] = [(1, 0.25), (2, 0.09)];
+const SMOOTH_NEIGHBOURS: [(i32, f32); 2] = [(1, 0.25), (2, 0.09)];
+const SNAPPY_NEIGHBOURS: [(i32, f32); 2] = [(1, 0.22), (2, 0.07)];
 
 const HOVER_SIZES: [u32; 3] = [110, 120, 130];
 const HOVER_DEFAULT: u32 = 120;
+
+struct HoverMotion {
+    ms: f32,
+    neighbours: [(i32, f32); 2],
+}
+
+unsafe fn hover_motion_style() -> HoverMotion {
+    match opt(Opt::HoverMotion) {
+        1 => HoverMotion { ms: SNAPPY_MS, neighbours: SNAPPY_NEIGHBOURS },
+        _ => HoverMotion { ms: SMOOTH_MS, neighbours: SMOOTH_NEIGHBOURS },
+    }
+}
 
 /// Normalises `Opt::HoverSize` to one of the three offered percentages (default 120 %, legacy values clamp to 110..=130).
 pub(crate) fn hover_pct(raw: u32) -> u32 {
@@ -29,12 +43,12 @@ pub(crate) unsafe fn hv_progress(key: i32, on: bool) -> f32 {
         return target;
     }
     let now = now_ms();
+    let ms = hover_motion_style().ms;
     let v = HV.with_borrow_mut(|m| {
         let e = m.entry(key).or_insert((0.0, now));
         let dt = now.saturating_sub(e.1).min(50) as f32; // a long pause must not make the first frame jump
         e.1 = now;
-        let step = dt / HOVER_MS;
-        e.0 = if e.0 < target { (e.0 + step).min(target) } else { (e.0 - step).max(target) };
+        e.0 = winrust_common::motion::toward(e.0, target, dt, ms);
         e.0
     });
     if v != target {
@@ -45,13 +59,6 @@ pub(crate) unsafe fn hv_progress(key: i32, on: bool) -> f32 {
 
 /// Eased 0..1 hover value (used for the background wash and every other highlight).
 pub(crate) unsafe fn hv(key: i32, on: bool) -> f32 { ease(hv_progress(key, on)) }
-
-/// Monotonic ease-out without overshoot: fast initial response, soft settle, never passes the target.
-pub(crate) fn hover_ease(t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    let left = 1.0 - t;
-    1.0 - left * left * left
-}
 
 /// Caps a growth factor so a rect grown from `edge` stays inside a `win_w` x `win_h` window.
 pub(crate) fn cap_scale(r: RECT, s: f32, edge: GrowEdge, win_w: i32, win_h: i32) -> f32 {
@@ -116,7 +123,7 @@ pub(crate) unsafe fn icon_scale(key: i32, on: bool) -> (f32, f32) {
         return (1.0, wash);
     }
     let pct = hover_peak();
-    let e = hover_ease(h);
+    let e = winrust_common::motion::ease_out(h);
     (1.0 + (pct - 1.0) * e, wash)
 }
 
@@ -128,8 +135,9 @@ pub(crate) unsafe fn dock_scale(i: i32, hot: i32, n: i32) -> (f32, f32) {
     if opt(Opt::IconHover) == 0 {
         return (1.0, wash);
     }
+    let motion = hover_motion_style();
     let mut field = own;
-    for (d, w) in NEIGHBOUR_WEIGHTS {
+    for (d, w) in motion.neighbours {
         if i - d >= 1 { field += hv_progress(i - d, hot == i - d) * w; }
         if i + d < n { field += hv_progress(i + d, hot == i + d) * w; }
     }
@@ -137,7 +145,7 @@ pub(crate) unsafe fn dock_scale(i: i32, hot: i32, n: i32) -> (f32, f32) {
     if field <= 0.0 {
         return (1.0, wash);
     }
-    let e = hover_ease(field);
+    let e = winrust_common::motion::ease_out(field);
     (1.0 + (hover_peak() - 1.0) * e, wash)
 }
 
@@ -166,14 +174,14 @@ mod tests {
         let mut prev = 0.0;
         for step in 0..=100 {
             let t = step as f32 / 100.0;
-            let v = hover_ease(t);
+            let v = winrust_common::motion::ease_out(t);
             assert!((0.0..=1.0).contains(&v), "t={t}, v={v}");
             assert!(v >= prev, "t={t} went backwards: {prev} -> {v}");
             prev = v;
         }
-        assert!(hover_ease(0.0).abs() < 1e-6);
-        assert!((hover_ease(1.0) - 1.0).abs() < 1e-6);
-        assert!((hover_ease(0.25) - 0.578125).abs() < 1e-5);
+        assert!(winrust_common::motion::ease_out(0.0).abs() < 1e-6);
+        assert!((winrust_common::motion::ease_out(1.0) - 1.0).abs() < 1e-6);
+        assert!((winrust_common::motion::ease_out(0.25) - 0.578125).abs() < 1e-5);
     }
 
     #[test]
@@ -190,12 +198,12 @@ mod tests {
     #[test]
     fn crossing_between_two_app_icons_never_dips() {
         // Moving from icon A to neighbour B: B's own progress rises while A's neighbour weight fades out.
-        let w = NEIGHBOUR_WEIGHTS[0].1;
+        let w = SMOOTH_NEIGHBOURS[0].1;
         let mut prev = 0.0;
         for step in 0..=100 {
             let t = step as f32 / 100.0;
             let field = (t + (1.0 - t) * w).clamp(0.0, 1.0);
-            let scale = hover_ease(field);
+            let scale = winrust_common::motion::ease_out(field);
             assert!(scale >= prev, "step {step}: {prev} -> {scale}");
             prev = scale;
         }
