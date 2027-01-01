@@ -982,6 +982,7 @@
 "topbar.ocr_recognizing" = "Распознавание текста..."
 "topbar.ocr_copy_all" = "Копировать весь текст"
 "topbar.ocr_back" = "Назад"
+"topbar.tray_overflow_hint" = "Подсказка в области скрытых значков"
 "topbar.side_bar_navigation_buttons" = "Кнопки навигации на боковой панели"
 "topbar.row_on_wide_bars" = "В ряд на широкой панели"
 "topbar.always_in_rows" = "Всегда в ряд"

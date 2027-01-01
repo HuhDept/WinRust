@@ -982,6 +982,7 @@
 "topbar.ocr_recognizing" = "Text wird erkannt..."
 "topbar.ocr_copy_all" = "Gesamten Text kopieren"
 "topbar.ocr_back" = "Zurück"
+"topbar.tray_overflow_hint" = "Hinweis bei ausgeblendeten Infobereichsymbolen anzeigen"
 "topbar.side_bar_navigation_buttons" = "Navigationsschaltflächen in der Seitenleiste"
 "topbar.row_on_wide_bars" = "In einer Reihe bei breiter Leiste"
 "topbar.always_in_rows" = "Immer in Reihen"

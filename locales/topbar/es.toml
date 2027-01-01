@@ -982,6 +982,7 @@
 "topbar.could_not_prepare_the_screenshot" = "No se pudo preparar la captura de pantalla"
 "topbar.empty_answer_from_the_server" = "respuesta vacía del servidor"
 "topbar.uploading_the_screenshot" = "Subiendo la captura de pantalla…"
+"topbar.tray_overflow_hint" = "Mostrar instrucciones en los iconos ocultos"
 "topbar.side_bar_navigation_buttons" = "Botones de navegación en la barra lateral"
 "topbar.row_on_wide_bars" = "En fila en barras anchas"
 "topbar.always_in_rows" = "Siempre en filas"

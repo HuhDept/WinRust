@@ -982,6 +982,7 @@
 "topbar.undo_cascade_windows" = "창 계단식 배열 취소"
 "topbar.undo_show_windows_side_by_side" = "창 나란히 보기 취소"
 "topbar.undo_show_windows_stacked" = "창 세로로 쌓기 취소"
+"topbar.tray_overflow_hint" = "숨겨진 트레이 아이콘에 안내 표시"
 "topbar.side_bar_navigation_buttons" = "사이드바 탐색 버튼"
 "topbar.row_on_wide_bars" = "넓은 막대에서 가로 배치"
 "topbar.always_in_rows" = "항상 가로 배치"

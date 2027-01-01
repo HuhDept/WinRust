@@ -982,6 +982,7 @@
 "topbar.separate_volume_network_flyouts_windows" = "نوافذ منبثقة منفصلة للصوت والشبكة (Windows 10)"
 "topbar.volume_opens_a_compact_slider_network_op" = "الصوت يفتح منزلقاً مضغوطاً، الشبكة تفتح Wi-Fi، البطارية و Win+A تفتحان الإعدادات السريعة"
 "topbar.auto_2" = "تلقائي"
+"topbar.tray_overflow_hint" = "إظهار التعليمات في الأيقونات المخفية"
 "topbar.side_bar_navigation_buttons" = "أزرار التنقل في الشريط الجانبي"
 "topbar.row_on_wide_bars" = "في صفوف على الأشرطة العريضة"
 "topbar.always_in_rows" = "دائماً في صفوف"

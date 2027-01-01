@@ -235,7 +235,8 @@ mod tests {
         assert_eq!(Lang::Pl.next(), Lang::Id);
         assert_eq!(Lang::Id.next(), Lang::Nl);
         assert_eq!(Lang::Nl.next(), Lang::It);
-        assert_eq!(Lang::It.next(), Lang::En);
+        assert_eq!(Lang::It.next(), Lang::Lo);
+        assert_eq!(Lang::Lo.next(), Lang::En);
         assert_eq!(Lang::parse("id-ID"), Lang::Id);
         assert_eq!(Lang::parse("id_ID"), Lang::Id);
         assert_eq!(Lang::parse("nl-NL"), Lang::Nl);
@@ -243,6 +244,8 @@ mod tests {
         assert_eq!(Lang::parse("nl_NL"), Lang::Nl);
         assert_eq!(Lang::parse("it-IT"), Lang::It);
         assert_eq!(Lang::parse("it_IT"), Lang::It);
+        assert_eq!(Lang::parse("lo-LA"), Lang::Lo);
+        assert_eq!(Lang::parse("lo_LA"), Lang::Lo);
         assert_eq!(Lang::parse("pl-PL"), Lang::Pl);
         assert_eq!(Lang::parse("ar-SA"), Lang::Ar);
         assert_eq!(Lang::parse("ar"), Lang::Ar);

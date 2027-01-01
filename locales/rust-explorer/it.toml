@@ -520,3 +520,5 @@
 "rust_explorer.of_files_2" = "{} di {} file"
 "rust_explorer.parent_folders" = "Cartelle superiori"
 "rust_explorer.verifying_the_copy_before_removing_the_o" = "Verifica della copia prima di rimuovere l'originale"
+
+"rust_explorer.folder_name_only_in_title" = "Solo il nome della cartella nella barra del titolo"

@@ -982,6 +982,7 @@
 "topbar.ocr_recognizing" = "正在辨識文字..."
 "topbar.ocr_copy_all" = "複製所有文字"
 "topbar.ocr_back" = "返回"
+"topbar.tray_overflow_hint" = "在隱藏的系統匣圖示中顯示操作提示"
 "topbar.side_bar_navigation_buttons" = "側邊欄導覽按鈕"
 "topbar.row_on_wide_bars" = "寬工作列橫向排列"
 "topbar.always_in_rows" = "始終按列排列"

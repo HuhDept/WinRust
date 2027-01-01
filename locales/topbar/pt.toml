@@ -982,6 +982,7 @@
 "topbar.no_results" = "Sem resultados"
 "topbar.search_emoji" = "Pesquisar emoji"
 "topbar.search_symbols" = "Pesquisar símbolos"
+"topbar.tray_overflow_hint" = "Mostrar instruções nos ícones ocultos"
 "topbar.side_bar_navigation_buttons" = "Botões de navegação na barra lateral"
 "topbar.row_on_wide_bars" = "Em linha em barras largas"
 "topbar.always_in_rows" = "Sempre em linhas"

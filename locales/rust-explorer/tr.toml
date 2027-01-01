@@ -500,6 +500,8 @@
 "rust_explorer.of_files_2" = "{} / {} dosya"
 "rust_explorer.parent_folders" = "Üst klasörler"
 "rust_explorer.verifying_the_copy_before_removing_the_o" = "Orijinal silinmeden önce kopya doğrulanıyor"
+
+"rust_explorer.folder_name_only_in_title" = "Başlık çubuğunda yalnızca klasör adını göster"
 "rust_explorer.loading" = "Yükleniyor…"
 "rust_explorer.file_or_folder_unavailable" = "Dosya veya klasör kullanılamıyor"
 "rust_explorer.open" = "Aç"

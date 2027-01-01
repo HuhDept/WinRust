@@ -982,6 +982,7 @@
 "topbar.could_not_prepare_the_screenshot" = "无法准备截图"
 "topbar.empty_answer_from_the_server" = "服务器返回空响应"
 "topbar.uploading_the_screenshot" = "正在上传截图…"
+"topbar.tray_overflow_hint" = "在隐藏的托盘图标中显示操作提示"
 "topbar.side_bar_navigation_buttons" = "侧边栏导航按钮"
 "topbar.row_on_wide_bars" = "宽任务栏上横向排列"
 "topbar.always_in_rows" = "始终按行排列"

@@ -982,6 +982,7 @@
 "topbar.no_results" = "結果なし"
 "topbar.search_emoji" = "絵文字を検索"
 "topbar.search_symbols" = "記号を検索"
+"topbar.tray_overflow_hint" = "隠れたトレイアイコンに操作ヒントを表示"
 "topbar.side_bar_navigation_buttons" = "サイドバーのナビゲーションボタン"
 "topbar.row_on_wide_bars" = "幅広バーで横並び"
 "topbar.always_in_rows" = "常に横並び"

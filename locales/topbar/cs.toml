@@ -982,6 +982,7 @@
 "topbar.undo_show_windows_side_by_side" = "Zpět: Zobrazit okna vedle sebe"
 "topbar.undo_show_windows_stacked" = "Zpět: Zobrazit okna nad sebou"
 "topbar.volume_2" = "Hlasitost"
+"topbar.tray_overflow_hint" = "Zobrazit pokyny u skrytých ikon"
 "topbar.side_bar_navigation_buttons" = "Navigační tlačítka na bočním panelu"
 "topbar.row_on_wide_bars" = "V řadě na širokém panelu"
 "topbar.always_in_rows" = "Vždy v řadách"
