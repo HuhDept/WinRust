@@ -1,26 +1,35 @@
 //! Supply the active Explorer folder order without a temporary file or a long command line.
 use super::*;
 use std::{io::Write, process::{Command, Stdio}};
-use windows_sys::Win32::UI::Shell::{ASSOCF_NONE, ASSOCSTR_EXECUTABLE, AssocQueryStringW};
+use windows_sys::Win32::Foundation::{S_FALSE, S_OK};
+use windows_sys::Win32::UI::Shell::{ASSOCF_NONE, ASSOCF_NOTRUNCATE, ASSOCSTR_EXECUTABLE, AssocQueryStringW};
 use winrust_common::photo_order::{FLAG, encode};
 
-fn resolved_exe(ext: &str) -> Option<String> {
-    let dot_ext = w(&format!(".{ext}"));
+fn query_exe(dot_ext: &[u16], verb: *const u16) -> Option<String> {
     let mut len = 0u32;
-    let hr = unsafe { AssocQueryStringW(ASSOCF_NONE, ASSOCSTR_EXECUTABLE, dot_ext.as_ptr(), ptr::null(), ptr::null_mut(), &mut len) };
-    if (hr != 0 && hr != 1) || !(1..=4096).contains(&len) { return None; }
+    let hr = unsafe { AssocQueryStringW(ASSOCF_NONE, ASSOCSTR_EXECUTABLE, dot_ext.as_ptr(), verb, ptr::null_mut(), &mut len) };
+    if (hr != S_OK && hr != S_FALSE) || !(1..=4096).contains(&len) { return None; }
     let mut buf = vec![0u16; len as usize];
-    let hr = unsafe { AssocQueryStringW(ASSOCF_NONE, ASSOCSTR_EXECUTABLE, dot_ext.as_ptr(), ptr::null(), buf.as_mut_ptr(), &mut len) };
-    if hr != 0 { return None; }
+    let hr = unsafe { AssocQueryStringW(ASSOCF_NOTRUNCATE, ASSOCSTR_EXECUTABLE, dot_ext.as_ptr(), verb, buf.as_mut_ptr(), &mut len) };
+    if hr != S_OK { return None; }
     let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
     let s = String::from_utf16_lossy(&buf[..end]);
     (!s.is_empty()).then_some(s)
 }
 
+fn resolved_exe(ext: &str) -> Option<String> {
+    let dot_ext = w(&format!(".{ext}"));
+    let open = w("open");
+    query_exe(&dot_ext, open.as_ptr()).or_else(|| query_exe(&dot_ext, ptr::null()))
+}
+
 fn norm_exe(s: &str) -> String {
-    let s = s.trim().trim_matches('"');
-    let s = s.strip_prefix(r"\\?\").unwrap_or(s);
-    s.replace('/', "\\").to_ascii_lowercase()
+    let s = s.trim().trim_matches('"').replace('/', "\\").to_lowercase();
+    if let Some(rest) = s.strip_prefix(r"\\?\unc\") {
+        format!(r"\\{rest}")
+    } else {
+        s.strip_prefix(r"\\?\").unwrap_or(&s).to_string()
+    }
 }
 
 fn same_exe(resolved: Option<&str>, exe: &Path) -> bool {
@@ -88,14 +97,18 @@ mod tests {
     }
 
     #[test]
-    fn default_viewer_matches_only_when_resolved_exe_is_photoview() {
+    fn default_viewer_matches_only_when_resolved_exe_matches_photoview_path() {
         let pv = Path::new(r"C:\Program Files\photoview\photoview.exe");
         assert!(same_exe(Some(r"C:\Program Files\photoview\photoview.exe"), pv));
         assert!(same_exe(Some(r#" "c:/program files/photoview/PHOTOVIEW.EXE" "#), pv));
         assert!(same_exe(Some(r"\\?\C:\Program Files\photoview\photoview.exe"), pv));
+        assert!(same_exe(Some(r"\\?\UNC\server\share\photoview.exe"), Path::new(r"\\server\share\photoview.exe")));
+        assert!(same_exe(Some(r"C:\Users\JÖRG\photoview.exe"), Path::new(r"C:\Users\Jörg\photoview.exe")));
         assert!(!same_exe(Some(r"C:\Program Files\qimgv\qimgv.exe"), pv));
         assert!(!same_exe(Some(r"D:\Other\photoview.exe"), pv));
         assert!(!same_exe(Some(""), pv));
         assert!(!same_exe(None, pv));
+        assert!(!is_default_viewer(Path::new(r"C:\pics\noext"), pv));
+        assert!(!is_default_viewer(Path::new(r"C:\pics\trailing."), pv));
     }
 }
