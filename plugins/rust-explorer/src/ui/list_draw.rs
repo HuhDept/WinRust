@@ -76,6 +76,10 @@ pub(crate) fn items_text(k: usize) -> String {
             PluralForm::Many => format!("{k} عنصرًا"),
             PluralForm::Zero | PluralForm::Other => format!("{k} عنصر"),
         },
+        Lang::Id => format!("{k} item"),
+        Lang::Nl => format!("{k} item{}", if k == 1 { "" } else { "s" }),
+        Lang::It => format!("{k} element{}", if k == 1 { "o" } else { "i" }),
+        Lang::Lo => format!("{k} ລາຍການ"),
         Lang::En | Lang::Cs => format!("{k} item{}", if k == 1 { "" } else { "s" }),
     }
 }
@@ -287,7 +291,7 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
                 }
             }
             let kind = if drives { drive_text(&name, 2) } else { type_text(&name, is_dir) };
-            text(dc, &kind, rc(x[2] + sc(CELL_LEFT), pill.top, x[3] - sc(CELL_RIGHT), pill.bottom), dim, DT_LEFT | DT_PATH_ELLIPSIS);
+            text(dc, &kind, rc(x[2] + sc(CELL_LEFT), pill.top, x[3] - sc(CELL_RIGHT), pill.bottom), dim, DT_LEFT | DT_END_ELLIPSIS);
             if cw[3] > 0 {
                 let value = if drives { Some(drive_text(&name, 3)) } else if size != SIZE_UNKNOWN {
                     Some(size_text(size))

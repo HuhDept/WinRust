@@ -213,9 +213,8 @@ fn put_drop_desc(o: &IDataObject, bytes: &[u8]) -> bool {
 /// Set the shell's little drag caption to "插入" while the pointer is in an insertion gap; restore the original
 /// caption elsewhere. Only the target has the live pointer position, so it updates this on the drag IDataObject.
 pub(super) fn set_drop_description(o: &IDataObject, inserting: bool, original: Option<&[u8]>) -> bool {
-    if !inserting {
-        if let Some(bytes) = original { return put_drop_desc(o, bytes); }
-    }
+    if !inserting
+        && let Some(bytes) = original { return put_drop_desc(o, bytes); }
     let msg = if inserting {
         tr!("rust_explorer.insert")
     } else {

@@ -133,23 +133,22 @@ pub(crate) unsafe fn bg_menu(h: HWND, i: usize, at: POINT) {
     let mut want_map = false;
     let mut want_rename = false;
     // the lock never spans a dialog: the modal folder box pumps messages, and paint would re-enter the lock
-    if let Ok(mut f) = FENCES.lock() {
-        if let Some(f) = f.get_mut(i) {
+    if let Ok(mut f) = FENCES.lock()
+        && let Some(f) = f.get_mut(i) {
             match id {
                 M_SHEET if f.sheets.len() < MAX_SHEETS => { let n = f.sheets.len() + 1; f.sheets.push(Sheet::new(&default_sheet_title(n))); f.active = f.sheets.len() - 1; f.sel.borrow_mut().clear(); changed = true; }
                 M_DELSHEET if f.sheets.len() > 1 => { f.sheets.remove(f.active); f.active = f.active.saturating_sub(1); f.sel.borrow_mut().clear(); changed = true; }
                 M_MAP => want_map = true,
                 M_UNMAP => {
                     let position = f.active + 1;
-                    if let Some(s) = f.sheets.get_mut(f.active) {
-                        if s.folder.take().is_some() {
+                    if let Some(s) = f.sheets.get_mut(f.active)
+                        && s.folder.take().is_some() {
                             s.watch = None;
                             s.items.clear();
                             s.title = default_sheet_title(position); // freshly initialized blank storage sheet name
                             f.sel.borrow_mut().clear();
                             changed = true;
                         }
-                    }
                 }
                 M_ICONS | M_LIST => { if let Some(s) = f.sheets.get_mut(f.active) { s.view = if id == M_ICONS { View::Icons } else { View::List }; changed = true; } }
                 M_SORT_NAME | M_SORT_DATE | M_SORT_SIZE => {
@@ -158,21 +157,20 @@ pub(crate) unsafe fn bg_menu(h: HWND, i: usize, at: POINT) {
                         if sort_sheet_items(s, col) { f.sel.borrow_mut().clear(); changed = true; }
                     }
                 }
-                id if SIZES.iter().any(|(sid, _)| *sid == id) => { if let Some((_, preset)) = SIZES.iter().find(|(sid, _)| *sid == id) { if let Some(s) = f.sheets.get_mut(f.active) { s.scale = *preset; changed = true; } } }
+                id if SIZES.iter().any(|(sid, _)| *sid == id) => { if let Some((_, preset)) = SIZES.iter().find(|(sid, _)| *sid == id) && let Some(s) = f.sheets.get_mut(f.active) { s.scale = *preset; changed = true; } }
                 M_DELETE => want_delete = true,
                 M_RENAME => want_rename = true,
                 _ => {}
             }
         }
-    }
-    if want_map {
-        if let Some(folder) = winrust_picker::choose_folder(GetParent(h), None, None) {
+    if want_map
+        && let Some(folder) = winrust_picker::choose_folder(GetParent(h), None, None) {
             let names = folder_names(&folder).unwrap_or_default();
             let title = folder_sheet_title(&folder);
             trace(&format!("fence{i} map folder {folder:?}: {} entries, title={title:?}", names.len()));
-            if let Ok(mut f) = FENCES.lock() {
-                if let Some(f) = f.get_mut(i) {
-                    if let Some(s) = f.sheets.get_mut(f.active) {
+            if let Ok(mut f) = FENCES.lock()
+                && let Some(f) = f.get_mut(i)
+                    && let Some(s) = f.sheets.get_mut(f.active) {
                         s.folder = Some(folder);
                         s.watch = None;
                         s.items = names;
@@ -180,10 +178,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, i: usize, at: POINT) {
                         f.sel.borrow_mut().clear();
                         changed = true;
                     }
-                }
-            }
         }
-    }
     if want_rename {
         // the rename box opens after the menu is gone: the menu's own teardown must not race it
         let _ = PostMessageW(h, WM_RENAME_TAB, i, 0);

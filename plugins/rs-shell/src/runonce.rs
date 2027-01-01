@@ -81,11 +81,10 @@ pub(crate) fn resolve_command(cmd: &str, mut lookup_path: impl FnMut(&str) -> Op
     let expanded = expand_env(trimmed);
     if !expanded.starts_with('"') {
         let (first, rest) = first_arg(&expanded);
-        if !first.is_empty() && !first.contains(['\\', '/', '.']) {
-            if let Some(exe) = lookup_path(&format!("{first}.exe")) {
+        if !first.is_empty() && !first.contains(['\\', '/', '.'])
+            && let Some(exe) = lookup_path(&format!("{first}.exe")) {
                 return LaunchTarget::ResolvedExe { exe, args: rest.to_string() };
             }
-        }
     }
     match command::parse(trimmed) {
         Target::Exe(exe, args) => LaunchTarget::Exe { exe, args },

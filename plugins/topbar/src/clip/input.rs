@@ -26,9 +26,9 @@ pub(super) unsafe fn on_lbutton_down(hw: HWND, lp: LPARAM) -> LRESULT {
                 }
                 TopAction::Video(video) => set_video(hw, video),
                 TopAction::Mode(m) => {
-                    if m == Mode::Full && ST.with_borrow(|slot| slot.as_ref().is_some_and(|s| auto_copy_on(s.video))) {
+                    if m == Mode::Full && let Some(kind) = ST.with_borrow(|slot| slot.as_ref().and_then(|s| auto_complete_kind(s.video))) {
                         set_mode(hw, m);
-                        complete(hw, CompleteKind::AutoCopy);
+                        complete(hw, kind);
                         return 0;
                     }
                     ST.with_borrow_mut(|slot| {
@@ -86,7 +86,7 @@ pub(super) unsafe fn on_lbutton_down(hw: HWND, lp: LPARAM) -> LRESULT {
     }
     let mut need_capture = false;
     let mut start_anim = false;
-    let mut auto_complete = false;
+    let mut auto_complete = None;
     ST.with_borrow_mut(|slot| {
         let Some(s) = slot.as_mut() else { return };
         if let (Some(tool), Some(sel)) = (s.tool, s.sel)
@@ -104,8 +104,8 @@ pub(super) unsafe fn on_lbutton_down(hw: HWND, lp: LPARAM) -> LRESULT {
         if text_tool::commit(s) {
             return;
         }
-        if s.mode == Mode::Full && s.tool.is_none() && s.sel.is_some() && auto_copy_on(s.video) {
-            auto_complete = true;
+        if s.mode == Mode::Full && s.tool.is_none() && s.sel.is_some() && let Some(kind) = auto_complete_kind(s.video) {
+            auto_complete = Some(kind);
             return;
         }
         if let Some(sel) = s.sel {
@@ -129,8 +129,8 @@ pub(super) unsafe fn on_lbutton_down(hw: HWND, lp: LPARAM) -> LRESULT {
                 s.strokes.clear();
                 s.undone.clear();
                 s.tool = None;
-                if auto_copy_on(s.video) {
-                    auto_complete = true;
+                if let Some(kind) = auto_complete_kind(s.video) {
+                    auto_complete = Some(kind);
                 } else {
                     s.sel_bar_at = Some(Instant::now());
                     start_anim = true;
@@ -151,7 +151,7 @@ pub(super) unsafe fn on_lbutton_down(hw: HWND, lp: LPARAM) -> LRESULT {
         s.tool = None;
         need_capture = true;
     });
-    if auto_complete { complete(hw, CompleteKind::AutoCopy); return 0; }
+    if let Some(kind) = auto_complete { complete(hw, kind); return 0; }
     if need_capture { SetCapture(hw); }
     if start_anim { SetTimer(hw, ANIM_TIMER, ANIM_TICK_MS, None); }
     InvalidateRect(hw, null(), 0);
@@ -252,7 +252,7 @@ pub(super) unsafe fn on_mouse_move(hw: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT 
 
 pub(super) unsafe fn on_lbutton_up(hw: HWND) -> LRESULT {
     if !wnd::rbtn_cancel_armed() { ReleaseCapture(); }
-    let (mut changed, mut start_anim, mut auto_complete) = (false, false, false);
+    let (mut changed, mut start_anim, mut auto_complete) = (false, false, None);
     ST.with_borrow_mut(|slot| {
         let Some(s) = slot.as_mut() else { return };
         if s.top_pressed {
@@ -282,8 +282,8 @@ pub(super) unsafe fn on_lbutton_up(hw: HWND) -> LRESULT {
                 } else { s.sel = None; }
                 s.sel_bar_at = None;
             } else if s.sel.is_some() {
-                if matches!(drag, DragKind::New(..)) && auto_copy_on(s.video) {
-                    auto_complete = true;
+                if matches!(drag, DragKind::New(..)) && let Some(kind) = auto_complete_kind(s.video) {
+                    auto_complete = Some(kind);
                 } else {
                     s.sel_bar_at = Some(Instant::now());
                     start_anim = true;
@@ -292,7 +292,7 @@ pub(super) unsafe fn on_lbutton_up(hw: HWND) -> LRESULT {
             changed = true;
         }
     });
-    if auto_complete { complete(hw, CompleteKind::AutoCopy); return 0; }
+    if let Some(kind) = auto_complete { complete(hw, kind); return 0; }
     if start_anim { SetTimer(hw, ANIM_TIMER, ANIM_TICK_MS, None); }
     if changed { InvalidateRect(hw, null(), 0); }
     0

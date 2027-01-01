@@ -58,9 +58,25 @@ thread_local! {
     static ACTIVE: RefCell<HashMap<u64, ActiveAuto>> = RefCell::new(HashMap::new());
 }
 
-/// Returns true only when auto-copy is enabled for a photo capture (never video recording).
-pub(crate) fn should_auto_copy(opt_on: bool, video: bool) -> bool {
-    opt_on && !video
+/// Immediate completion action when a photo capture finishes without waiting for a toolbar click.
+#[cfg_attr(not(test), allow(dead_code))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AutoAction {
+    Copy,
+    Upload(shotup::Expiry),
+}
+
+/// Resolves the immediate photo auto-complete action; video captures never auto-complete,
+/// and a valid auto-upload expiry takes precedence over auto-copy if both options exist on disk.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) fn resolve_auto_action(auto_copy: bool, auto_upload_opt: u32, video: bool) -> Option<AutoAction> {
+    if video {
+        return None;
+    }
+    if let Some(expiry) = shotup::Expiry::from_opt(auto_upload_opt) {
+        return Some(AutoAction::Upload(expiry));
+    }
+    auto_copy.then_some(AutoAction::Copy)
 }
 
 /// How an auto-copy completion should be surfaced for `Opt::ShotHint` (0 = Preview, 2 = Brief, 1 = Off).
@@ -169,12 +185,11 @@ pub(crate) unsafe fn finish(piece: HBITMAP, app: &str) -> bool {
     let _guard = FINISH_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dup = duplicate_bitmap(piece);
     let (w, h) = dup.as_ref().map_or_else(|| bitmap_size(piece), |&(_, w, h)| (w, h));
-    if wants_file(opt(Opt::ShotNoFile)) {
-        if let Some((copy, _, _)) = duplicate_bitmap(piece) {
+    if wants_file(opt(Opt::ShotNoFile))
+        && let Some((copy, _, _)) = duplicate_bitmap(piece) {
             let _ = super::capture::save_file(copy, app);
             DeleteObject(copy);
         }
-    }
     let copied = super::capture::copy_bitmap(piece);
     let bar = BAR.load(Relaxed) as HWND;
     if bar.is_null() {
@@ -336,11 +351,48 @@ mod tests {
     }
 
     #[test]
-    fn auto_copy_only_triggers_for_photos() {
-        assert!(!should_auto_copy(false, false));
-        assert!(!should_auto_copy(false, true));
-        assert!(!should_auto_copy(true, true));
-        assert!(should_auto_copy(true, false));
+    fn resolve_auto_action_handles_precedence_and_video() {
+        use crate::shotup::Expiry;
+        assert_eq!(resolve_auto_action(false, 0, false), None);
+        assert_eq!(resolve_auto_action(true, 0, false), Some(AutoAction::Copy));
+        assert_eq!(resolve_auto_action(false, 1, false), Some(AutoAction::Upload(Expiry::H1)));
+        assert_eq!(resolve_auto_action(false, 4, false), Some(AutoAction::Upload(Expiry::H72)));
+        assert_eq!(resolve_auto_action(true, 2, false), Some(AutoAction::Upload(Expiry::H12)));
+        assert_eq!(resolve_auto_action(true, 99, false), Some(AutoAction::Copy));
+        assert_eq!(resolve_auto_action(false, 99, false), None);
+        assert_eq!(resolve_auto_action(true, 0, true), None);
+        assert_eq!(resolve_auto_action(false, 3, true), None);
+        assert_eq!(resolve_auto_action(true, 3, true), None);
+    }
+
+    #[test]
+    fn resolve_auto_action_covers_off_copy_expiries_invalid_video_and_precedence() {
+        assert_eq!(resolve_auto_action(false, 0, false), None);
+        assert_eq!(resolve_auto_action(true, 0, false), Some(AutoAction::Copy));
+
+        for (opt, expected) in [
+            (1, shotup::Expiry::H1),
+            (2, shotup::Expiry::H12),
+            (3, shotup::Expiry::H24),
+            (4, shotup::Expiry::H72),
+        ] {
+            assert_eq!(resolve_auto_action(false, opt, false), Some(AutoAction::Upload(expected)));
+            // Valid auto-upload expiry deterministically takes precedence over auto-copy.
+            assert_eq!(resolve_auto_action(true, opt, false), Some(AutoAction::Upload(expected)));
+            // Video captures never auto-complete.
+            assert_eq!(resolve_auto_action(false, opt, true), None);
+            assert_eq!(resolve_auto_action(true, opt, true), None);
+        }
+
+        // Invalid auto-upload values are ignored and fall back to auto-copy if enabled.
+        for bad in [5, 99, u32::MAX] {
+            assert_eq!(resolve_auto_action(false, bad, false), None);
+            assert_eq!(resolve_auto_action(true, bad, false), Some(AutoAction::Copy));
+            assert_eq!(resolve_auto_action(true, bad, true), None);
+        }
+
+        assert_eq!(resolve_auto_action(false, 0, true), None);
+        assert_eq!(resolve_auto_action(true, 0, true), None);
     }
 
     #[test]

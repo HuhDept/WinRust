@@ -144,8 +144,8 @@ impl Engine {
                 DWRITE_WORD_WRAPPING_NO_WRAP
             })
         };
-        if key.ellipsis {
-            if let Ok(sign) = unsafe { self.dw.CreateEllipsisTrimmingSign(&fmt) } {
+        if key.ellipsis
+            && let Ok(sign) = unsafe { self.dw.CreateEllipsisTrimmingSign(&fmt) } {
                 let trim = DWRITE_TRIMMING {
                     granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER,
                     delimiter: 0,
@@ -153,7 +153,6 @@ impl Engine {
                 };
                 let _ = unsafe { fmt.SetTrimming(&trim, &sign) };
             }
-        }
         Some(self.formats.entry(key).or_insert(fmt))
     }
 }

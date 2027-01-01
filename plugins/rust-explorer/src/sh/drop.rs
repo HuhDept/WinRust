@@ -207,23 +207,21 @@ impl IDropTarget_Impl for DropT_Impl {
             self.notify_drop(&o, pt, DROPEFFECT_NONE);
             return Ok(());
         };
-        if self.right.get() {
-            if let Some(res) = handle_right_drop(self.main, o.ok()?, &dragged, pt, allowed, &to, |eff| self.notify_drop(&o, pt, eff)) {
+        if self.right.get()
+            && let Some(res) = handle_right_drop(self.main, o.ok()?, &dragged, pt, allowed, &to, |eff| self.notify_drop(&o, pt, eff)) {
                 unsafe { *e = res? };
                 return Ok(());
             }
-        }
         let paths = if self.virtual_files.get() {
             // Re-check CF_HDROP once: delayed archivers may materialize temp paths in QueryContinueDrag right before Drop.
             let late_paths = o.ok().and_then(hdrop_paths).unwrap_or_default();
-            if late_paths.is_empty() {
-                if let DropAt::Folder(dir) = &to {
+            if late_paths.is_empty()
+                && let DropAt::Folder(dir) = &to {
                     let eff = drop_virtual_folder(self.main, o.ok()?, dir, *pt, k, allowed)?;
                     unsafe { *e = eff };
                     self.notify_drop(&o, pt, eff);
                     return Ok(());
                 }
-            }
             late_paths
         } else {
             hdrop_paths(o.ok()?)?

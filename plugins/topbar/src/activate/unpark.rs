@@ -59,7 +59,7 @@ pub(super) unsafe fn place_parked(w: HWND, show_cmd: u32) {
 
 /// SetWindowPlacement can succeed while a WPF window stays parked (#4134). Check once the async placement has
 /// settled and, if the window is still off all monitors, run ShowWindow(SW_RESTORE) followed by its show command.
-/// Aborts on a new minimize, but not on SWITCH_GEN bumps from "Restore all" restoring the rest of the batch.
+/// Aborts on a new minimize, but not on switch invalidation from "Restore all" restoring the rest of the batch.
 pub(super) unsafe fn unpark_later(w: HWND, max: bool) {
     let raw = w as usize;
     let epoch = super::focus::minimize_epoch();

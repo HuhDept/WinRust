@@ -59,12 +59,11 @@ fn run_address_cmd(h: HWND, raw: &str, dir: &Path) -> bool {
     } else {
         env::var_os("USERPROFILE").map(PathBuf::from).filter(|p| p.is_dir())
     };
-    if exe.eq_ignore_ascii_case("cmd") && args.is_empty() {
-        if let Some(d) = cwd.as_deref() {
+    if exe.eq_ignore_ascii_case("cmd") && args.is_empty()
+        && let Some(d) = cwd.as_deref() {
             open_cmd(d);
             return true;
         }
-    }
     let (verb, file, params) = (w("open"), w(exe), w(args));
     let cwd_w = cwd.as_deref().map(|d| w(&d.to_string_lossy()));
     let mut sei: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
@@ -224,7 +223,7 @@ pub(super) fn shown_name(name: &str, desktop: bool, is_dir: bool) -> String {
 /// the row's own name otherwise. Follows Windows' `HideFileExt` (or the user's override) for files, never folders.
 pub(crate) fn display_label(name: &str, desktop: bool, search: bool, is_dir: bool) -> String {
     if desktop && name == BIN { return tr!("rust_explorer.recycle_bin").to_string(); }
-    if desktop { if let Some(n) = crate::display_name(name) { return n; } } // the other namespace rows (desk_sys.rs)
+    if desktop && let Some(n) = crate::display_name(name) { return n; } // the other namespace rows (desk_sys.rs)
     // the file name of a `&str` path is a part of it, so `to_str` cannot fail: one copy, made after the extension is cut
     let shown = if desktop || search { std::path::Path::new(name).file_name().and_then(|n| n.to_str()).unwrap_or(name) } else { name.strip_prefix(r"\\").unwrap_or(name) }; // a computer of the Network page
     let shown = if desktop { strip_link_ext(shown) } else { shown };
@@ -457,6 +456,7 @@ mod name_tests {
     #[test]
     fn archive_general_icons_never_return_blank_doc_icon() {
         use windows_sys::Win32::UI::Shell::SIID_DOCNOASSOC;
+        let _com = unsafe { crate::actions::ComGuard::init_sta() };
         let no_assoc = crate::ui::stock_icon(SIID_DOCNOASSOC);
         for name in ["x.zip", "x.rar", "x.7z", "x.tar"] {
             let icon = super::general_icon(name, false);

@@ -23,6 +23,10 @@ const LANGS: &[(&str, &str)] = &[
     ("uk.toml", "Uk"),
     ("ar.toml", "Ar"),
     ("pl.toml", "Pl"),
+    ("id.toml", "Id"),
+    ("nl.toml", "Nl"),
+    ("it.toml", "It"),
+    ("lo.toml", "Lo"),
 ];
 
 fn main() {
@@ -138,7 +142,7 @@ fn emit_rust(en: &BTreeMap<String, String>, catalogs: &[(&str, BTreeMap<String, 
     for (idx, &(_, variant)) in LANGS.iter().enumerate() {
         let _ = writeln!(out, "    assert!(crate::Lang::{variant} as usize == {idx});");
     }
-    out.push_str("};\n\nstatic TEXTS: &[[&str; 15]] = &[\n");
+    let _ = writeln!(out, "}};\n\nstatic TEXTS: &[[&str; {}]] = &[", LANGS.len());
     for (k, _) in &variants {
         let en_val = &en[*k];
         let _ = write!(out, "    [{en_val:?}");
@@ -169,14 +173,14 @@ fn emit_rust(en: &BTreeMap<String, String>, catalogs: &[(&str, BTreeMap<String, 
     out.push_str("        if c == 0 {\n            return Key::ALL[mid];\n        } else if c < 0 {\n            hi = mid;\n        } else {\n            lo = mid + 1;\n        }\n    }\n");
     out.push_str("    panic!(\"unknown locale key (not found in locales/en.toml)\");\n}\n\n");
 
-    let mut table_rows: BTreeMap<&str, [Option<&str>; 15]> = BTreeMap::new();
+    let mut table_rows: BTreeMap<&str, [Option<&str>; LANGS.len()]> = BTreeMap::new();
     for (ci, (_, map)) in catalogs.iter().enumerate() {
         let lang_idx = ci + 1;
         for (k, v) in map {
             if k.starts_with("tables.")
                 && let Some(en_val) = en.get(k)
             {
-                let row = table_rows.entry(en_val.as_str()).or_insert([None; 15]);
+                let row = table_rows.entry(en_val.as_str()).or_insert([None; LANGS.len()]);
                 if row[lang_idx].is_none() {
                     row[lang_idx] = Some(v.as_str());
                 }
@@ -187,7 +191,7 @@ fn emit_rust(en: &BTreeMap<String, String>, catalogs: &[(&str, BTreeMap<String, 
     for en_val in table_rows.keys() {
         let _ = writeln!(out, "    {en_val:?},");
     }
-    out.push_str("];\n\nstatic TABLE_TEXTS: &[[Option<&str>; 15]] = &[\n");
+    let _ = writeln!(out, "];\n\nstatic TABLE_TEXTS: &[[Option<&str>; {}]] = &[", LANGS.len());
     for row in table_rows.values() {
         out.push_str("    [");
         for (i, cell) in row.iter().enumerate() {

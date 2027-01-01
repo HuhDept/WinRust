@@ -379,3 +379,6 @@
 "installer.demo_complete_nothing_changed_on_disk" = "Demo complete ({version}) — nothing changed on disk"
 "installer.update_complete" = "Update complete"
 "installer.already_replaced_by_another_program_left" = "already replaced by another program, left alone"
+"installer.browse_install_and_update_winrust_mods" = "Browse, install and update WinRust mods from a standalone window."
+"installer.only_a_program_files_binary_and_start_menu_shortcut" = "Only a Program Files binary and a 'WinRust Mod Store' Start menu shortcut."
+"installer.folder_only_warning" = "Folders and drives will open in rust-explorer instead of Explorer (via the registry). The Windows taskbar and desktop stay untouched. Uninstalling the plugin restores the bindings."

@@ -37,6 +37,10 @@ pub(crate) fn windows_ru(n: usize) -> String {
             PluralForm::Few => "okna",
             _ => "okien",
         },
+        Lang::Id => "jendela",
+        Lang::Nl => if n == 1 { "venster" } else { "vensters" },
+        Lang::It => if n == 1 { "finestra" } else { "finestre" },
+        Lang::Lo => "ໜ້າຕ່າງ",
         Lang::Ar => return windows_ar(n),
     };
     format!("{n} {w}")

@@ -273,12 +273,11 @@ pub(crate) fn apply_durations(h: windows_sys::Win32::Foundation::HWND, found: Fo
             if r.hdr || r.dir {
                 continue;
             }
-            if let Some(Some(dur)) = lookup.get(&(r.name.as_str(), r.size, r.time, r.created)) {
-                if r.duration != Some(*dur) {
+            if let Some(Some(dur)) = lookup.get(&(r.name.as_str(), r.size, r.time, r.created))
+                && r.duration != Some(*dur) {
                     r.duration = Some(*dur);
                     changed = true;
                 }
-            }
         }
     });
     if changed && SORT_COL.load(Relaxed) == DURATION_COL {
