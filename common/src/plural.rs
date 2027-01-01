@@ -26,7 +26,7 @@ pub struct PluralForms<'a> {
 /// Returns the plural category of `n` in `lang`.
 pub const fn category(lang: Lang, n: u64) -> PluralForm {
     match lang {
-        Lang::Ja | Lang::Zh | Lang::ZhTw | Lang::Ko | Lang::Tr => PluralForm::Other,
+        Lang::Ja | Lang::Zh | Lang::ZhTw | Lang::Ko | Lang::Tr | Lang::Id => PluralForm::Other,
         Lang::Fr => {
             if n <= 1 {
                 PluralForm::One
@@ -34,7 +34,7 @@ pub const fn category(lang: Lang, n: u64) -> PluralForm {
                 PluralForm::Other
             }
         }
-        Lang::En | Lang::De | Lang::Es | Lang::Pt => {
+        Lang::En | Lang::De | Lang::Es | Lang::Pt | Lang::Nl | Lang::It => {
             if n == 1 {
                 PluralForm::One
             } else {

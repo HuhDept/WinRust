@@ -116,7 +116,7 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
         WM_MOUSEWHEEL => {
             let desktops = HOT.get() == TASKVIEW && !find_other("Shell_TrayWnd").is_null();
             // on an app's button it works the app's window (#1927), when chosen; a pin that is not running has none
-            let wins = if HOT.get() > 0 && opt(Opt::WheelWindow) != 0 { BTNS.with_borrow(|b| b.get(HOT.get() as usize).map(|b| b.wins.clone())).unwrap_or_default() } else { Vec::new() };
+            let wins = if HOT.get() > 0 && wheel_window_enabled() { BTNS.with_borrow(|b| b.get(HOT.get() as usize).map(|b| b.wins.clone())).unwrap_or_default() } else { Vec::new() };
             let mut bar_rect: RECT = zeroed();
             GetWindowRect(hwnd, &mut bar_rect);
             let (wx, wy) = ((lp & 0xffff) as i16 as i32, ((lp >> 16) & 0xffff) as i16 as i32);
@@ -136,6 +136,7 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
                 return step_desktops(-steps as isize);
             }
             if !wins.is_empty() {
+                KillTimer(hwnd, 2);
                 hide_tip(hwnd);
                 thumbs::hide_preview();
                 return wheel_window(&wins, steps);

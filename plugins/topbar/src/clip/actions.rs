@@ -61,14 +61,22 @@ unsafe fn selection_pixels(s: &St) -> Option<(Vec<u8>, i32, i32)> {
 pub(super) enum CompleteKind {
     Copy,
     AutoCopy,
+    AutoUpload(crate::shotup::Expiry),
     Save,
     Edit,
     Pin,
     Upload(crate::shotup::Expiry),
 }
 
-pub(super) fn auto_copy_on(video: bool) -> bool {
-    crate::shot::auto_copy::should_auto_copy(crate::opt(crate::Opt::ShotAutoCopy) != 0, video)
+pub(super) fn auto_complete_kind(video: bool) -> Option<CompleteKind> {
+    match crate::shot::auto_copy::resolve_auto_action(
+        crate::opt(crate::Opt::ShotAutoCopy) != 0,
+        crate::opt(crate::Opt::ShotAutoUpload),
+        video,
+    )? {
+        crate::shot::auto_copy::AutoAction::Copy => Some(CompleteKind::AutoCopy),
+        crate::shot::auto_copy::AutoAction::Upload(e) => Some(CompleteKind::AutoUpload(e)),
+    }
 }
 
 pub(super) unsafe fn complete(hw: HWND, kind: CompleteKind) {
@@ -100,6 +108,12 @@ pub(super) unsafe fn complete(hw: HWND, kind: CompleteKind) {
         }
         CompleteKind::Pin => pin::spawn_pinned_window(piece, vx + r.left, vy + r.top, r.w(), r.h()),
         CompleteKind::Upload(expiry) => crate::upload_bitmap(piece, &app, expiry),
+        CompleteKind::AutoUpload(expiry) => {
+            if crate::shot::auto_copy::wants_file(crate::opt(crate::Opt::ShotNoFile)) {
+                let _ = crate::shot::save_file(piece, &app);
+            }
+            crate::upload_bitmap(piece, &app, expiry);
+        }
     }
 }
 
@@ -248,7 +262,6 @@ pub(super) unsafe fn handle_sel_action(hw: HWND, act: SelAction) {
 pub(crate) unsafe fn text_notice(bar: HWND) {
     text::notice(bar);
 }
-
 
 fn transfer(from: &mut Vec<ink::Mark>, to: &mut Vec<ink::Mark>) -> bool {
     let Some(stroke) = from.pop() else { return false };
