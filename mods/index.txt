@@ -13,4 +13,4 @@ rusty-lyrics.txt | Rusty lyrics | Two lines of synced Spotify lyrics on the bar,
 view-bar-spotify.txt | View Bar Spotify | now-playing widget for the WinRust taskbar, with controls, progress, volume and album art | jefimdev
 byteon-stats.rhai | ByteOn Stats | CPU, memory and battery at a glance on the taskbar and the Dynamic Island | alimul-avro
 tvwell.txt | TVWell | Google TV and Android TV remote on the bar: finds the TVs on your network, no account needed; needs tvwell.exe from its GitHub page | sujirodev
-ime-switch-osd.txt | IME Switch Popup | Popup card showing the input method name and 中/英 mode after switching input methods; works with Microsoft and third-party IMEs (Sogou, QQ, Baidu...); needs winrust-ime-osd.exe from its GitHub page | janey233
+ime-switch-osd.txt | IME Switch Popup | Popup card showing the input method name and 中/英 mode after switching input methods (never when switching windows), with the third-party IME's own icon as a small round badge on the language icon; works with Microsoft and third-party IMEs (Sogou, QQ, Baidu...); needs winrust-ime-osd.exe from its GitHub page | janey233
