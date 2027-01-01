@@ -46,7 +46,15 @@ fn refresh_verified() -> HashMap<String, String> {
 
 /// The store's catalog with each mod's "checked by a moderator" mark. Worker threads only.
 pub(crate) fn store_catalog() -> Option<Vec<(mods::Entry, bool)>> {
-    let list = mods::catalog()?;
+    let text = mods::fetch(&format!("{}index.txt", mods::STORE))?;
+    // Once the owner starts signing the catalog (mods/index.sig), a bad signature rejects it. No .sig yet: older
+    // repositories keep working while the signature is rolled out.
+    if let Some(sig) = mods::fetch(&format!("{}index.sig", mods::STORE))
+        && !signed::index_verified(text.as_bytes(), &sig, signed::KEY)
+    {
+        return None;
+    }
+    let list = mods::parse_index(&text);
     let before = checked_map();
     let checked = refresh_verified();
     if before != checked {
