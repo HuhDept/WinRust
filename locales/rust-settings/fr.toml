@@ -292,6 +292,8 @@
 "rust_settings.display_system" = "Écran et système"
 "rust_settings.system_controls" = "Commandes du système"
 "rust_settings.network_devices" = "Réseau et appareils"
+"rust_settings.auto_connect" = "Se connecter automatiquement"
+"rust_settings.could_not_change_auto_connect" = "Impossible de modifier la connexion automatique : {}"
 "rust_settings.recommended" = " (recommandée)"
 "rust_settings.not_connected_3" = "Non connecté"
 "rust_settings.no_adapter" = "aucun adaptateur"

@@ -114,6 +114,8 @@
 "rust_settings.display_system" = "Displej a systém"
 "rust_settings.system_controls" = "Ovládání systému"
 "rust_settings.network_devices" = "Síť a zařízení"
+"rust_settings.auto_connect" = "Připojovat automaticky"
+"rust_settings.could_not_change_auto_connect" = "Automatické připojení nelze změnit: {}"
 "rust_settings.recommended" = " (doporučeno)"
 "rust_settings.not_connected_3" = "Nepřipojeno"
 "rust_settings.no_adapter" = "žádný adaptér"

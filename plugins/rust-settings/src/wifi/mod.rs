@@ -59,6 +59,8 @@ pub struct Net {
     pub quality: u32, // 0..=100
     pub connected: bool,
     pub profile: Option<String>, // saved profile name: these connect with one click
+    pub profile_iface: Option<GUID>, // the adapter that owns the saved profile
+    pub auto_connect: Option<bool>,
     pub sec: Option<Sec>,
     pub eap: Option<&'static str>, // 802.1X: the authentication the profile names ("WPA2", "WPA")
     pub iface: GUID,               // the adapter that sees it
@@ -116,12 +118,18 @@ fn tidy(v: Vec<Net>) -> Vec<Net> {
                 // the adapter that is connected, else the one that has the profile (each keeps its own), else the better signal
                 if n.connected || (!o.connected && (n.profile.is_some(), n.quality) > (o.profile.is_some(), o.quality)) {
                     o.iface = n.iface;
+                    if n.profile.is_some() {
+                        o.profile_iface = n.profile_iface;
+                        o.auto_connect = n.auto_connect;
+                    }
                     o.profile = n.profile.clone().or(o.profile.take());
                 }
                 o.quality = o.quality.max(n.quality);
                 o.connected |= n.connected;
                 if o.profile.is_none() {
                     o.profile = n.profile;
+                    o.profile_iface = n.profile_iface;
+                    o.auto_connect = n.auto_connect;
                 }
             }
             None => out.push(n),
@@ -181,20 +189,26 @@ pub fn list() -> Vec<Net> {
             out.extend(
                 unsafe { winrust_common::wifi::saved_profiles(c.0, &guid, current) }
                     .into_iter()
-                    .map(|p| Net {
-                        ssid: p.name.clone(),
-                        raw: p.name.as_bytes().to_vec(),
-                        quality: if p.connected { 100 } else { 0 },
-                        connected: p.connected,
-                        profile: Some(p.name),
-                        sec: Some(match p.auth {
-                            DOT11_AUTH_ALGO_80211_OPEN => Sec::Open,
-                            DOT11_AUTH_ALGO_WPA_PSK => Sec::Wpa { tkip: false },
-                            DOT11_AUTH_ALGO_WPA3_SAE => Sec::Wpa3,
-                            _ => Sec::Wpa2 { tkip: false },
-                        }),
-                        eap: None,
-                        iface: guid,
+                    .map(|p| {
+                        let name = p.name;
+                        let auto_connect = unsafe { profile::auto_connect(&c, &guid, &name) };
+                        Net {
+                            ssid: name.clone(),
+                            raw: name.as_bytes().to_vec(),
+                            quality: if p.connected { 100 } else { 0 },
+                            connected: p.connected,
+                            profile: Some(name),
+                            profile_iface: Some(guid),
+                            auto_connect,
+                            sec: Some(match p.auth {
+                                DOT11_AUTH_ALGO_80211_OPEN => Sec::Open,
+                                DOT11_AUTH_ALGO_WPA_PSK => Sec::Wpa { tkip: false },
+                                DOT11_AUTH_ALGO_WPA3_SAE => Sec::Wpa3,
+                                _ => Sec::Wpa2 { tkip: false },
+                            }),
+                            eap: None,
+                            iface: guid,
+                        }
                     }),
             );
             continue;
@@ -205,12 +219,15 @@ pub fn list() -> Vec<Net> {
         let items = unsafe { std::slice::from_raw_parts((*nl).Network.as_ptr(), (*nl).dwNumberOfItems as usize) };
         out.extend(items.iter().filter(|n| n.dot11BssType == dot11_BSS_type_infrastructure).map(|n| {
             let raw = n.dot11Ssid.ucSSID[..(n.dot11Ssid.uSSIDLength as usize).min(32)].to_vec();
+            let profile = (n.dwFlags & WLAN_AVAILABLE_NETWORK_HAS_PROFILE != 0).then(|| utf16(&n.strProfileName));
             Net {
                 ssid: String::from_utf8_lossy(&raw).into_owned(),
                 raw,
                 quality: n.wlanSignalQuality,
                 connected: n.dwFlags & WLAN_AVAILABLE_NETWORK_CONNECTED != 0,
-                profile: (n.dwFlags & WLAN_AVAILABLE_NETWORK_HAS_PROFILE != 0).then(|| utf16(&n.strProfileName)),
+                profile_iface: profile.as_ref().map(|_| guid),
+                auto_connect: profile.as_deref().and_then(|p| unsafe { profile::auto_connect(&c, &guid, p) }),
+                profile,
                 sec: Sec::of(n.bSecurityEnabled != 0, n.dot11DefaultAuthAlgorithm, n.dot11DefaultCipherAlgorithm),
                 eap: eap_of(n.bSecurityEnabled != 0, n.dot11DefaultAuthAlgorithm),
                 iface: guid,
@@ -263,6 +280,15 @@ pub fn connect(profile: &str, guid: &GUID) -> bool {
     unsafe { WlanConnect(c.0, guid, &p, null()) == 0 }
 }
 
+/// Changes only the saved profile's connection mode, preserving its security and credentials.
+pub fn set_auto_connect(profile: &str, guid: &GUID, enabled: bool) -> Result<(), String> {
+    let Some((c, guids)) = open_all() else { return Err(tr!("rust_settings.no_wi_fi_adapter").into()) };
+    if !guids.iter().any(|g| same_iface(g, guid)) {
+        return Err(tr!("rust_settings.no_wi_fi_adapter").into());
+    }
+    unsafe { profile::set_auto_connect(&c, guid, profile, enabled) }
+}
+
 /// Drops the network of one adapter; another adapter keeps its own.
 pub fn disconnect(iface: &GUID) -> bool {
     open_all().is_some_and(|(c, _)| unsafe { WlanDisconnect(c.0, iface, null()) == 0 })
@@ -291,7 +317,8 @@ mod tests {
     use super::profile::{eap_profile_xml, eap_user_xml, profile_xml};
 
     fn n(s: &str, q: u32, c: bool, p: Option<&str>) -> Net {
-        Net { ssid: s.into(), raw: s.as_bytes().to_vec(), quality: q, connected: c, profile: p.map(Into::into), sec: Some(Sec::Wpa2 { tkip: false }), eap: None, iface: unsafe { std::mem::zeroed() } }
+        let iface = unsafe { std::mem::zeroed() };
+        Net { ssid: s.into(), raw: s.as_bytes().to_vec(), quality: q, connected: c, profile: p.map(Into::into), profile_iface: p.map(|_| iface), auto_connect: p.map(|_| false), sec: Some(Sec::Wpa2 { tkip: false }), eap: None, iface }
     }
 
     #[test]
@@ -300,6 +327,21 @@ mod tests {
         let got: Vec<_> = v.iter().map(|x| (x.ssid.as_str(), x.quality, x.connected, x.profile.is_some())).collect();
         // "a" keeps its saved profile although the stronger entry had none
         assert_eq!(got, [("b", 20, true, true), ("a", 90, false, true), ("c", 60, false, false)]);
+    }
+
+    #[test]
+    fn duplicate_network_keeps_the_adapter_that_owns_its_saved_profile() {
+        let mut saved = n("home", 40, false, Some("home"));
+        saved.iface = GUID::from_u128(1);
+        saved.profile_iface = Some(saved.iface);
+        saved.auto_connect = Some(false);
+        let mut stronger = n("home", 90, false, None);
+        stronger.iface = GUID::from_u128(2);
+        let merged = tidy(vec![saved, stronger]);
+        assert_eq!(merged[0].iface, GUID::from_u128(2));
+        assert_eq!(merged[0].profile.as_deref(), Some("home"));
+        assert_eq!(merged[0].profile_iface, Some(GUID::from_u128(1)));
+        assert_eq!(merged[0].auto_connect, Some(false));
     }
 
     #[test]

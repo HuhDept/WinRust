@@ -80,7 +80,11 @@ fn push_wifi_rows(rows: &mut Vec<Row>, networks: Vec<wifi::Net>, has_portal: boo
     for n in networks.into_iter().take(12) {
         let connected = n.connected;
         let note = wifi_note(&n);
-        rows.push(Row::Wifi(n, note));
+        let saved = n.profile.is_some();
+        rows.push(Row::Wifi(n.clone(), note));
+        if saved {
+            rows.push(Row::WifiAuto(n));
+        }
         if connected && has_portal {
             rows.push(portal_row());
         }
@@ -371,7 +375,8 @@ mod tests {
     }
 
     fn wifi_net_on(connected: bool, iface: u128) -> wifi::Net {
-        wifi::Net { ssid: "Campus".into(), raw: b"Campus".to_vec(), quality: 80, connected, profile: Some("Campus".into()), sec: Some(wifi::Sec::Open), eap: None, iface: windows_sys::core::GUID::from_u128(iface) }
+        let guid = windows_sys::core::GUID::from_u128(iface);
+        wifi::Net { ssid: "Campus".into(), raw: b"Campus".to_vec(), quality: 80, connected, profile: Some("Campus".into()), profile_iface: Some(guid), auto_connect: Some(true), sec: Some(wifi::Sec::Open), eap: None, iface: guid }
     }
 
     fn wifi_net(connected: bool) -> wifi::Net {
@@ -392,14 +397,16 @@ mod tests {
     fn push_wifi_rows_places_portal_only_under_connected_network() {
         let mut with_portal = vec![];
         push_wifi_rows(&mut with_portal, vec![wifi_net(true), wifi_net(false)], true);
-        assert_eq!(with_portal.len(), 3);
+        assert_eq!(with_portal.len(), 5);
         assert!(matches!(with_portal[0], Row::Wifi(ref n, _) if n.connected));
-        assert!(matches!(with_portal[1], Row::Item(_, _, Cmd::Portal)));
-        assert!(matches!(with_portal[2], Row::Wifi(ref n, _) if !n.connected));
+        assert!(matches!(with_portal[1], Row::WifiAuto(ref n) if n.auto_connect == Some(true)));
+        assert!(matches!(with_portal[2], Row::Item(_, _, Cmd::Portal)));
+        assert!(matches!(with_portal[3], Row::Wifi(ref n, _) if !n.connected));
+        assert!(matches!(with_portal[4], Row::WifiAuto(ref n) if n.auto_connect == Some(true)));
 
         let mut without_portal = vec![];
         push_wifi_rows(&mut without_portal, vec![wifi_net(true), wifi_net(false)], false);
-        assert_eq!(without_portal.len(), 2);
+        assert_eq!(without_portal.len(), 4);
         assert!(without_portal.iter().all(|r| !matches!(r, Row::Item(_, _, Cmd::Portal))));
     }
 
