@@ -99,10 +99,22 @@ fn relaunch_params(tool: &str, args: &[String]) -> String {
     parts.join(" ")
 }
 
+/// True when `arg` is the internal elevation loop-guard sentinel.
+pub(crate) fn is_sentinel(arg: &str) -> bool {
+    arg == NO_ELEVATE_FLAG
+}
+
+/// Returns the canonical tool name when this process is an internal elevated relaunch (`<tool> ... --no-elevate`),
+/// so startup dispatch skips IFEO routing and never forwards the sentinel to Windows' real executable.
+pub(crate) fn relaunch_tool(tool: &str, args: &[String]) -> Option<&'static str> {
+    let canonical = auto_elevate_tool(tool)?;
+    args.iter().any(|a| is_sentinel(a)).then_some(canonical)
+}
+
 /// Removes the internal loop-guard sentinel from `args` for auto-elevate tools so handlers never see it.
 pub(crate) fn strip_sentinel(tool: &str, args: &mut Vec<String>) {
     if auto_elevate_tool(tool).is_some() {
-        args.retain(|a| a != NO_ELEVATE_FLAG);
+        args.retain(|a| !is_sentinel(a));
     }
 }
 
@@ -160,5 +172,15 @@ mod tests {
         let mut note_args = vec![NO_ELEVATE_FLAG.to_string()];
         strip_sentinel("notepad", &mut note_args);
         assert_eq!(note_args, vec![NO_ELEVATE_FLAG.to_string()]);
+    }
+
+    #[test]
+    fn relaunch_tool_matches_only_auto_elevate_sentinel_relaunches() {
+        assert_eq!(relaunch_tool("regedit", &[NO_ELEVATE_FLAG.into()]), Some("regedit"));
+        assert_eq!(relaunch_tool("Regedit", &["/m".into(), NO_ELEVATE_FLAG.into()]), Some("regedit"));
+        assert_eq!(relaunch_tool("regedit", &[]), None);
+        assert_eq!(relaunch_tool("regedit.exe", &[NO_ELEVATE_FLAG.into()]), None);
+        assert_eq!(relaunch_tool(r"C:\Windows\regedit.exe", &[NO_ELEVATE_FLAG.into()]), None);
+        assert_eq!(relaunch_tool("notepad", &[NO_ELEVATE_FLAG.into()]), None);
     }
 }
