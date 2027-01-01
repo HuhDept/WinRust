@@ -105,10 +105,10 @@ pub(in crate::fly) fn metro_rects(w: i32, h: i32) -> Vec<(RECT, Act)> {
         let search_mode = QUERY.with_borrow(|q| !q.is_empty());
         let (nodes, _) = layout_all_apps(w, &entries, search_mode);
         for node in nodes {
-            if let AllAppsNode::App { filtered_idx, rc, .. } = node {
-                if let Some(vis) = rc.shifted_y(vp_top - sy).clip_y(vp_top, vp_bot) {
-                    v.push((vis.to_phys(), Act::App(filtered_idx)));
-                }
+            if let AllAppsNode::App { filtered_idx, rc, .. } = node
+                && let Some(vis) = rc.shifted_y(vp_top - sy).clip_y(vp_top, vp_bot)
+            {
+                v.push((vis.to_phys(), Act::App(filtered_idx)));
             }
         }
     } else {
@@ -153,17 +153,17 @@ pub(in crate::fly) fn metro_rects(w: i32, h: i32) -> Vec<(RECT, Act)> {
     }
 
     // Open Pinned Group card overlay (same card as the other Start layouts).
-    if QUERY.with_borrow(|q| q.is_empty()) {
-        if let Some((og, _, members)) = open_group_snapshot() {
-            let vis_rows = group_visible_rows(h, members.len());
-            let card = group_card_rect(w, h, members.len());
-            v.push((r(0, 0, w, h), Act::PinGroupBackdrop));
-            v.push((card, Act::PinGroupCard));
-            v.push((group_title_rect(card), Act::PinGroupTitle));
-            for j in 0..members.len() {
-                if let Some(mrc) = group_member_rect(card, j, og.scroll_row, vis_rows) {
-                    v.push((mrc, Act::PinGroupMember(j)));
-                }
+    if QUERY.with_borrow(|q| q.is_empty())
+        && let Some((og, _, members)) = open_group_snapshot()
+    {
+        let vis_rows = group_visible_rows(h, members.len());
+        let card = group_card_rect(w, h, members.len());
+        v.push((r(0, 0, w, h), Act::PinGroupBackdrop));
+        v.push((card, Act::PinGroupCard));
+        v.push((group_title_rect(card), Act::PinGroupTitle));
+        for j in 0..members.len() {
+            if let Some(mrc) = group_member_rect(card, j, og.scroll_row, vis_rows) {
+                v.push((mrc, Act::PinGroupMember(j)));
             }
         }
     }
