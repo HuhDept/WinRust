@@ -125,7 +125,7 @@
 "topbar.filter_keys" = "Filtro tasti"
 "topbar.no_internet_connection_to_share_opening" = "Nessuna connessione a Internet da condividere, apro Impostazioni"
 "topbar.no_vpn_set_up_opening_settings" = "Nessuna VPN configurata, apro Impostazioni"
-"topbar.the_mod_store_comes_with_rust_search_ins" = "WinRust Mod Store non ? installato. Installalo dall'installer di WinRust."
+"topbar.the_mod_store_comes_with_rust_search_ins" = "WinRust Mod Store non è installato. Installalo dall'installer di WinRust."
 "topbar.disconnected" = "Disconnesso"
 "topbar.could_not_open_the_login_page" = "Impossibile aprire la pagina di accesso"
 "topbar.run_as_different_user" = "Esegui come altro utente"

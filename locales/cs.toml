@@ -523,7 +523,7 @@
 "rust_search.recycle_bin_refused_it_code" = "Koš položku odmítl (kód {})"
 "rust_search.could_not_download_the_mod" = "Nepodařilo se stáhnout mod {file}. Zkontrolujte připojení k internetu."
 "rust_search.the_mod_changed_after_the" = "Mod {file} byl změněn po kontrole moderátorem a nebude nainstalován."
-"rust_search.mod_refused_unsigned" = "Mod {file} byl sta?en nebo ji? neodpov?d? verzi zkontrolovan? moder?torem, a proto se nespust?."
+"rust_search.mod_refused_unsigned" = "Mod {file} byl stažen nebo již neodpovídá verzi zkontrolované moderátorem, a proto se nespustí."
 "rust_search.the_mod_has_an_error" = "Mod {file} obsahuje chybu:\n{e}"
 "rust_search.checked_by_a_winrust_moderator" = "✓ Zkontrolováno moderátorem WinRust"
 "rust_search.not_checked_by_a_moderator" = "⚠ Nezkontrolováno moderátorem: instalujte jen pokud autorovi důvěřujete"

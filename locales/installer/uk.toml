@@ -379,6 +379,6 @@
 "installer.demo_complete_nothing_changed_on_disk" = "Демо завершено ({version}) — на диску нічого не змінено"
 "installer.update_complete" = "Оновлення завершено"
 "installer.already_replaced_by_another_program_left" = "уже замінено іншою програмою, не чіпаю"
-"installer.browse_install_and_update_winrust_mods" = "????????, ???????????? ? ????????? ????? WinRust ? ???????? ?????."
-"installer.only_a_program_files_binary_and_start_menu_shortcut" = "???? ???? ? Program Files ? ????? ?WinRust Mod Store? ? ???? ????."
+"installer.browse_install_and_update_winrust_mods" = "Перегляд, встановлення й оновлення модів WinRust в окремому вікні."
+"installer.only_a_program_files_binary_and_start_menu_shortcut" = "Лише файл у Program Files і ярлик «WinRust Mod Store» у меню Пуск."
 "installer.folder_only_warning" = "Теки й диски відкриватимуться в rust-explorer замість Провідника (через реєстр). Панель завдань і робочий стіл Windows не змінюються. Видалення поверне прив'язки."

@@ -380,5 +380,5 @@
 "installer.update_complete" = "Update abgeschlossen"
 "installer.already_replaced_by_another_program_left" = "bereits durch ein anderes Programm ersetzt, bleibt unverändert"
 "installer.browse_install_and_update_winrust_mods" = "WinRust-Mods in einem eigenen Fenster durchsuchen, installieren und aktualisieren."
-"installer.only_a_program_files_binary_and_start_menu_shortcut" = "Nur eine Programmdatei in Program Files und eine Startmen?-Verkn?pfung 'WinRust Mod Store'."
+"installer.only_a_program_files_binary_and_start_menu_shortcut" = "Nur eine Programmdatei in Program Files und eine Startmenü-Verknüpfung 'WinRust Mod Store'."
 "installer.folder_only_warning" = "Ordner und Laufwerke öffnen sich über die Registrierung in rust-explorer statt im Explorer. Taskleiste und Desktop von Windows bleiben unverändert. Deinstallieren stellt alles wieder her."
