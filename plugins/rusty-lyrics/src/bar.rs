@@ -201,10 +201,26 @@ pub fn others() -> Vec<HWND> {
     all.into_iter().map(|b| b.2).collect()
 }
 
-/// The main bar, and where its tray begins on the screen.
-unsafe fn main_bar() -> Option<(HWND, i32)> {
+const PROP_TRAY_X: *const u16 = w!("WinRust.BarTrayX");
+
+/// Registered message posted by `topbar` when a bar's published tray edge changes.
+pub fn layout_msg() -> u32 {
+    static MSG: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let m = MSG.load(std::sync::atomic::Ordering::Relaxed);
+    if m != 0 { return m; }
+    let m = unsafe { RegisterWindowMessageW(w!("WinRust.BarLayout")) };
+    if m != 0 { MSG.store(m, std::sync::atomic::Ordering::Relaxed); }
+    m
+}
+
+fn prop_tray(bar: HWND, b: Area) -> Option<i32> {
+    let raw = unsafe { GetPropW(bar, PROP_TRAY_X) } as isize;
+    (raw > 0).then(|| b.x + raw as i32 - 1)
+}
+
+/// Fallback for an older `topbar`: where the main bar's tray begins via its hidden `Shell_TrayWnd`.
+unsafe fn main_tray(bar: HWND) -> Option<i32> {
     unsafe {
-        let bar = windows(w!("topbar"), null()).next()?;
         let pid = |h| {
             let mut p = 0;
             GetWindowThreadProcessId(h, &mut p);
@@ -212,7 +228,7 @@ unsafe fn main_bar() -> Option<(HWND, i32)> {
         };
         // the bar keeps a hidden "Shell_TrayWnd" with the tray's place in it; Explorer may have one of its own
         let host = windows(w!("Shell_TrayWnd"), null()).find(|&h| pid(h) == pid(bar))?;
-        Some((bar, area(FindWindowExW(host, null_mut(), w!("TrayNotifyWnd"), null()))?.x))
+        Some(area(FindWindowExW(host, null_mut(), w!("TrayNotifyWnd"), null()))?.x)
     }
 }
 
@@ -220,10 +236,10 @@ unsafe fn main_bar() -> Option<(HWND, i32)> {
 /// a side, or a dock. `own` is the window of the text.
 pub fn place(i: usize, &Settings { left, width, size, one, .. }: &Settings, own: HWND, seen: &mut Seen) -> Option<(HWND, Spot)> {
     unsafe {
-        let (bar, tray) = if i == 0 { main_bar().map(|(bar, tray)| (bar, Some(tray)))? } else { (*others().get(i - 1)?, None) };
+        let bar = if i == 0 { windows(w!("topbar"), null()).next()? } else { *others().get(i - 1)? };
         let (b, dpi) = (area(bar)?, GetDpiForWindow(bar) as i32);
         if IsWindowVisible(bar) == 0 || b.w <= b.h || b.h <= 0 || !is_full(bar, b) { return None; }
-        let tray = tray.or_else(|| seen.tray.look(b, dpi))?;
+        let tray = prop_tray(bar, b).or_else(|| if i == 0 { main_tray(bar) } else { seen.tray.look(b, dpi) })?;
         let area = if left { span(b, tray, dpi, true, width) } else { beside(b, tray, view_bar(bar, own, b, &mut seen.widget), dpi, width) };
         let top = style::tiling_top() || style::side() == Side::Top;
         (area.w > 0).then(|| (bar, Spot { area, dpi, left, top, look: Look::now(), size, one }))
@@ -259,6 +275,22 @@ pub fn raise(hwnd: HWND, bar: HWND) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_published_tray_property_when_present() {
+        use windows_sys::Win32::Foundation::HANDLE;
+        use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+        unsafe {
+            let h = CreateWindowExW(0, w!("STATIC"), null(), WS_POPUP, 0, 0, 10, 10, HWND_MESSAGE, null_mut(), GetModuleHandleW(null()), null());
+            assert!(!h.is_null());
+            let b = Area { x: 1920, y: 1032, w: 1920, h: 48 };
+            assert_eq!(prop_tray(h, b), None);
+            SetPropW(h, PROP_TRAY_X, (1500 + 1) as isize as HANDLE);
+            assert_eq!(prop_tray(h, b), Some(3420));
+            RemovePropW(h, PROP_TRAY_X);
+            DestroyWindow(h);
+        }
+    }
 
     const BAR: Area = Area { x: 0, y: 2088, w: 3840, h: 72 };
 

@@ -35,7 +35,7 @@ fn widen_percents(s: &str) -> Cow<'_, str> {
     }
 }
 
-/// The widest a built-in pill can get: a percentage is 0..100, so "CPU 100%" needs the room "CPU 9%" gets as well.
+/// The widest a widget text gets: percentages `0..=100` are widened to `100%` so a pill keeps its width across readings.
 pub(super) fn sample(s: &str) -> Cow<'_, str> {
     if s.contains('\n') {
         Cow::Borrowed("CPU 100%\nRAM 100%") // the compact pill: each of its lines is measured at its own widest
@@ -109,12 +109,13 @@ mod tests {
     }
 
     #[test]
-    fn a_mods_longer_text_keeps_its_own_width() {
+    fn percentages_are_widened_without_truncating_mod_text() {
         assert_eq!(sample("CPU 4%"), "CPU 100%");
         assert_eq!(sample("CPU 4% · RAM 38%"), "CPU 100% · RAM 100%");
         assert_eq!(sample("RAM 90% !"), "RAM 100% !");
         assert_eq!(sample("VRAM 7%"), "VRAM 100%");
         assert_eq!(sample("VRAM 90% !"), "VRAM 100% !");
+        assert_eq!(sample("80% LOW"), "100% LOW");
         assert_eq!(sample("100%"), "100%");
         assert_eq!(sample("12:30"), "12:30");
         assert_eq!(sample("120%"), "120%");

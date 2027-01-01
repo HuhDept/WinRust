@@ -31,7 +31,7 @@ pub struct Widget {
     scene: u32, leave: u32, toasts: u32,
     later: Vec<(Instant, Later)>,
     small: f64, wide: f64, text_w: f64, level: Level, room: f64,
-    offset: Option<i32>, group: Option<i32>, icons_end: i32, last_scan: Option<(i32, i32)>, steady: bool,
+    offset: Option<i32>, group: Option<i32>, icons_end: i32, last_scan: Option<(i32, i32)>, steady: bool, exact: bool,
     fit: String, track: u32, next_tick: Instant, slide: Instant,
     title: Option<Text>, artist: Option<Text>, toast: Option<Text>, cover: Option<ID2D1Bitmap>,
     root: Anim, pill: Anim, info: Anim, cover_a: Anim, controls_a: Anim, eq: Anim, fill: Anim, line_h: Anim, line_a: Anim, texts: Anim, right: Anim, toast_a: Anim,
@@ -46,7 +46,7 @@ impl Widget {
             index, hwnd, surface: None, scale: 1.0, top: false, x: 0, y: 0, w: 0, h: 0,
             shown: false, visible: false, expanded: false, hover: false, over: false, controls: false, dragging: false,
             scene: 0, leave: 0, toasts: 0, later: vec![], small: 30.0, wide: WIDE, text_w: 50.0, level: Level::Full, room: f64::MAX,
-            offset: settings::offset(index), group: None, icons_end: i32::MIN, last_scan: None, steady: false, fit: String::new(), track: u32::MAX, next_tick: now, slide: now,
+            offset: settings::offset(index), group: None, icons_end: i32::MIN, last_scan: None, steady: false, exact: false, fit: String::new(), track: u32::MAX, next_tick: now, slide: now,
             title: None, artist: None, toast: None, cover: None,
             root: a(0.0), pill: a(30.0), info: a(0.0), cover_a: a(0.0), controls_a: a(0.0), eq: a(1.0), fill: a(0.0), line_h: a(2.0), line_a: a(1.0), texts: a(1.0), right: a(1.0), toast_a: a(0.0),
             hot: Hit::None, down: None,
@@ -167,11 +167,22 @@ impl Widget {
 
     // ---------- lugar na barra ----------
 
-    /// Mede o espaco livre ate os icones. Vale depois de duas leituras iguais, para um aviso passageiro nao contar.
-    fn scan(&mut self, app: &App, now: bool) {
+    /// Mede o espaco livre ate os icones. Com `topbar` novo usa as propriedades da janela sem BitBlt; no fallback,
+    /// vale depois de duas leituras iguais, para um aviso passageiro nao contar.
+    pub fn scan(&mut self, app: &App, now: bool) {
         if self.dragging || app.menu_open() { return }
         let Some(bar) = bars::get(self.index).filter(|b| b.whole) else { return };
         let s = bar.scale;
+        if bar.exact && let Some(icons_end) = bar.icons_end {
+            self.exact = true;
+            self.icons_end = icons_end;
+            self.group = Some(bar.tray);
+            let anchor_x = (bar.tray - self.offset.unwrap_or((6.0 * s) as i32)).clamp(bar.rect.left, bar.rect.right);
+            self.room = (anchor_x - icons_end) as f64 / s - 20.0;
+            self.steady = true;
+            return;
+        }
+        if std::mem::take(&mut self.exact) && self.index == 0 { self.group = None; }
         let right = self.x + self.w;
         let left = right - (self.pill.now().max(self.small) * s) as i32 - 1;
         let (vis, off) = (self.visible, self.offset);
@@ -226,6 +237,12 @@ impl Widget {
                 self.cover = None;
                 self.fit_width(app);
                 self.pill = Anim::at(if self.expanded { self.wide } else { small });
+            }
+            if bar.exact {
+                self.exact = true;
+                self.group = Some(bar.tray);
+            } else if std::mem::take(&mut self.exact) && self.index == 0 {
+                self.group = None;
             }
             if !self.dragging {
                 let max = (bar.rect.right - self.w).max(bar.rect.left);

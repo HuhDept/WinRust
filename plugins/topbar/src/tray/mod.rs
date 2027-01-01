@@ -35,9 +35,13 @@ thread_local! {
     static HOST_WAIT: Cell<(u64, bool)> = const { Cell::new((0, false)) }; // host gone: give up waiting at (ms), explorer ready last tick
 }
 
-/// Records the tray span from the main bar's last paint so `sync_host` avoids recomputing `layout()` every second.
+/// Records the tray span from the main bar's last paint so `sync_host` avoids recomputing `layout()` every second,
+/// and updates `TrayNotifyWnd` immediately when the span actually changes.
 pub(crate) fn note_notify_span(apps0: i32, clock1: i32, bar_len: i32, vertical: bool) {
-    NOTIFY_SPAN.set(Some((apps0, clock1, bar_len, vertical)));
+    let next = Some((apps0, clock1, bar_len, vertical));
+    if NOTIFY_SPAN.replace(next) != next {
+        unsafe { sync_notify_rect(); }
+    }
 }
 
 /// Pure check: only re-raise `Shell_TrayWnd` when Explorer's taskbar is present and has jumped ahead of ours.
@@ -219,6 +223,19 @@ pub(crate) unsafe fn sync_host() {
             return;
         }
     }
+    sync_notify_rect();
+}
+
+/// Keeps `TrayNotifyWnd` aligned to the main bar's latest tray span immediately after layout changes.
+pub(crate) unsafe fn sync_notify_rect() {
+    let (notify, bar) = (NOTIFY.get(), BAR.load(Relaxed) as HWND);
+    if notify.is_null() || bar.is_null() {
+        return;
+    }
+    let mut c = RECT::default();
+    if GetClientRect(bar, &mut c) == 0 {
+        return;
+    }
     let is_vert = vert();
     let bar_len = if is_vert { c.bottom } else { c.right };
     let span = match NOTIFY_SPAN.get() {
@@ -233,7 +250,7 @@ pub(crate) unsafe fn sync_host() {
     let n = notify_rect(span, c, is_vert);
     let n_rc = [n.left, n.top, n.right, n.bottom];
     if rect_changed(NOTIFY_RECT.get(), n_rc) {
-        SetWindowPos(NOTIFY.get(), null_mut(), n.left, n.top, n.right - n.left, n.bottom - n.top, SWP_NOZORDER | SWP_NOACTIVATE);
+        SetWindowPos(notify, null_mut(), n.left, n.top, n.right - n.left, n.bottom - n.top, SWP_NOZORDER | SWP_NOACTIVATE);
         NOTIFY_RECT.set(Some(n_rc));
     }
 }

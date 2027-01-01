@@ -61,6 +61,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             _ => {}
         },
         _ if msg != 0 && msg == style::msg() => style::reload(), // the bar tells everyone when it looks different
+        _ if msg != 0 && msg == bar::layout_msg() => app(App::watch),
         _ => return unsafe { DefWindowProcW(hwnd, msg, wp, lp) },
     }
     0

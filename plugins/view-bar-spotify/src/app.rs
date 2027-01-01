@@ -186,6 +186,12 @@ fn handle(a: &mut App, all: &mut Vec<Widget>, h: HWND, msg: u32, wp: WPARAM, lp:
                 if !all.iter().any(|w| w.shown) { return ok }
                 for w in all.iter_mut() { w.place(a) }
             }
+            m if m != 0 && m == bars::layout_msg() => {
+                if !all.iter().any(|w| w.shown) { return ok }
+                for w in all.iter_mut() {
+                    if w.shown { w.scan(a, true); w.fit_width(a); w.place(a); }
+                }
+            }
             WM_TIMER if wp.0 == SLOW => {
                 a.keep_backdrop(false);
                 follow::watch(a.main);
@@ -206,6 +212,10 @@ fn handle(a: &mut App, all: &mut Vec<Widget>, h: HWND, msg: u32, wp: WPARAM, lp:
     if let Some(i) = all.iter().position(|w| w.hwnd == h) {
         let w = &mut all[i];
         match msg {
+            m if m != 0 && m == bars::layout_msg() => {
+                if !w.shown { return ok }
+                w.scan(a, true); w.fit_width(a); w.place(a);
+            }
             WM_MOUSEMOVE => { track(); w.mouse_move(a, x, y) }
             WM_MOUSELEAVE if wp.0 == 0 && media::testing() => {} // nos testes o mouse de verdade nao esta aqui
             WM_MOUSELEAVE => w.mouse_leave(a),

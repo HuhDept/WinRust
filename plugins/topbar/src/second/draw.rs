@@ -181,5 +181,10 @@ unsafe fn paint_horiz(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u
     if side.widgets_w > 0 {
         crate::widgets::paint(dc, side.widgets_x(cr.right), top, bot, alpha);
     }
+    let mut icons_end = slots.iter().map(|&(x, bw)| x + bw).max().unwrap_or(0);
+    if let Some((left, len)) = search::span(&list, &slots) {
+        icons_end = icons_end.max(left + len);
+    }
+    crate::layout_export::publish(hwnd, side.widgets_x(cr.right), icons_end);
 }
 

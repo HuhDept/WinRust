@@ -261,12 +261,12 @@ unsafe fn as_main(hwnd: HWND, draw: impl FnOnce()) {
 }
 
 pub(super) unsafe fn paint(hwnd: HWND) {
-    as_main(hwnd, || glass_bar(hwnd, |dc, cr, fonts| mac::paint(dc, cr, fonts)));
+    as_main(hwnd, || glass_bar(hwnd, |dc, cr, fonts| mac::paint(hwnd, dc, cr, fonts)));
 }
 
 /// The row of a floating dock that is no Oxid one, on the background second/draw.rs gave it: the main bar's row.
 pub(super) unsafe fn paint_row(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
-    as_main(hwnd, || crate::paint::bar_row(dc, cr, fonts, alpha));
+    as_main(hwnd, || crate::paint::bar_row(hwnd, dc, cr, fonts, alpha));
 }
 
 fn state_rest(under: (bool, [i32; 4])) -> State {

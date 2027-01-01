@@ -229,6 +229,7 @@ pub(super) fn run() {
         RegisterShellHookWindow(hwnd);
         hide_taskbar();
         lang::init(hwnd); refresh_lang();
+        widgets::poll(); // seed built-in and mod widgets before the first frame so tray_x does not jump at tick 1
         listen_unlock(hwnd);
         place(hwnd);
         tiler::load(); refresh(); // the tiler first: before the first look at the windows

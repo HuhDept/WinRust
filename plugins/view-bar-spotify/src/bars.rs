@@ -4,8 +4,43 @@ use windows::{Win32::{Foundation::*, Graphics::Gdi::*, System::Threading::*, UI:
 
 /// Barra em uso. usable = visivel, ao menos em parte na tela e sem programa em tela cheia no monitor dela.
 /// whole = also all of it on the screen, not sliding out or in.
+/// exact = `tray` and `icons_end` came directly from `topbar`'s window properties (no Shell_TrayWnd guess or BitBlt).
 #[derive(Clone, Copy)]
-pub struct Bar { pub index: usize, pub hwnd: HWND, pub rect: RECT, pub mon: RECT, pub tray: i32, pub scale: f64, pub top: bool, pub usable: bool, pub whole: bool }
+pub struct Bar { pub index: usize, pub hwnd: HWND, pub rect: RECT, pub mon: RECT, pub tray: i32, pub icons_end: Option<i32>, pub exact: bool, pub scale: f64, pub top: bool, pub usable: bool, pub whole: bool }
+
+const PROP_TRAY_X: PCWSTR = w!("WinRust.BarTrayX");
+const PROP_ICONS_END: PCWSTR = w!("WinRust.BarIconsEnd");
+
+/// Registered message posted by `topbar` when a bar's published tray/icon bounds change.
+pub fn layout_msg() -> u32 {
+    static MSG: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let m = MSG.load(std::sync::atomic::Ordering::Relaxed);
+    if m != 0 { return m }
+    let m = unsafe { RegisterWindowMessageW(w!("WinRust.BarLayout")) };
+    if m != 0 { MSG.store(m, std::sync::atomic::Ordering::Relaxed); }
+    m
+}
+
+fn prop_x(hwnd: HWND, name: PCWSTR, left: i32) -> Option<i32> {
+    let raw = unsafe { GetPropW(hwnd, name) }.0 as isize;
+    (raw > 0).then(|| left + raw as i32 - 1)
+}
+
+/// Finds the `Shell_TrayWnd` owned by the same process as `bar` so a hidden Explorer taskbar cannot hijack the anchor.
+fn find_shell_for(bar: HWND) -> Option<HWND> {
+    let mut target = 0u32;
+    unsafe { GetWindowThreadProcessId(bar, Some(&mut target)); }
+    if target == 0 { return None }
+    let mut last = None;
+    while let Ok(h) = unsafe { FindWindowExW(None, last, w!("Shell_TrayWnd"), None) } {
+        if h.is_invalid() { break }
+        let mut p = 0u32;
+        unsafe { GetWindowThreadProcessId(h, Some(&mut p)); }
+        if p == target { return Some(h) }
+        last = Some(h);
+    }
+    None
+}
 
 fn find(class: PCWSTR) -> Option<HWND> { unsafe { FindWindowW(class, None).ok() } }
 fn rect(h: HWND) -> Option<RECT> { let mut r = RECT::default(); unsafe { GetWindowRect(h, &mut r).ok()? }; Some(r) }
@@ -78,16 +113,24 @@ fn home(h: HWND, r: RECT) -> (HMONITOR, RECT) {
 
 /// 0 = barra principal; 1, 2... = as dos outros monitores.
 pub fn get(index: usize) -> Option<Bar> {
+    let topbar = find(w!("topbar"));
     let shell = find(w!("Shell_TrayWnd"));
-    let hwnd = if index > 0 { *others().get(index - 1)? } else { find(w!("topbar")).or(shell)? };
+    let hwnd = if index > 0 { *others().get(index - 1)? } else { topbar.or(shell)? };
     let r = rect(hwnd)?;
     let scale = unsafe { GetDpiForWindow(hwnd) }.max(96) as f64 / 96.0;
-    let mut tray = r.right - (330.0 * scale) as i32;
-    if let Some(t) = shell.and_then(|s| unsafe { FindWindowExW(Some(s), None, w!("TrayNotifyWnd"), None).ok() }).and_then(rect)
-        && t.left > r.left && t.left < r.right { tray = t.left }
+    let (mut tray, mut icons_end, mut exact) = (r.right - (330.0 * scale) as i32, None, false);
+    if let Some(t) = prop_x(hwnd, PROP_TRAY_X, r.left) {
+        tray = t;
+        icons_end = prop_x(hwnd, PROP_ICONS_END, r.left);
+        exact = true;
+    } else if index == 0 {
+        let host = if topbar.is_some() { find_shell_for(hwnd).or(shell) } else { shell };
+        if let Some(t) = host.and_then(|s| unsafe { FindWindowExW(Some(s), None, w!("TrayNotifyWnd"), None).ok() }).and_then(rect)
+            && t.left > r.left && t.left < r.right { tray = t.left }
+    }
     let (mon, m) = home(hwnd, r);
     let usable = unsafe { IsWindowVisible(hwnd).as_bool() } && on_screen(r, m, scale) && r.right - r.left > r.bottom - r.top && !fullscreen(mon, m);
-    Some(Bar { index, hwnd, rect: r, mon: m, tray, scale, top: r.top + r.bottom < m.top + m.bottom, usable, whole: usable && r.top >= m.top - 2 && r.bottom <= m.bottom + 2 })
+    Some(Bar { index, hwnd, rect: r, mon: m, tray, icons_end, exact, scale, top: r.top + r.bottom < m.top + m.bottom, usable, whole: usable && r.top >= m.top - 2 && r.bottom <= m.bottom + 2 })
 }
 
 /// Some of the bar `r` can be seen on the monitor `m`: a sliding one, not the thin line that Windows' hidden bar leaves.
@@ -276,5 +319,20 @@ mod tests {
         let u = used(&px, w, h, 0, 0);
         assert!(u[100] && u[119] && !u[99] && !u[120]);
         assert!(used(&px, w, h, 90, 130).iter().all(|u| !u));
+    }
+
+    #[test]
+    fn reads_published_bar_layout_properties() {
+        unsafe {
+            let h = CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!(""), WINDOW_STYLE(0), 0, 0, 10, 10, Some(HWND_MESSAGE), None, None, None).unwrap();
+            assert_eq!(prop_x(h, PROP_TRAY_X, 100), None);
+            let _ = SetPropW(h, PROP_TRAY_X, Some(HANDLE((1520 + 1) as _)));
+            let _ = SetPropW(h, PROP_ICONS_END, Some(HANDLE((980 + 1) as _)));
+            assert_eq!(prop_x(h, PROP_TRAY_X, 100), Some(1620));
+            assert_eq!(prop_x(h, PROP_ICONS_END, -1920), Some(-940));
+            let _ = RemovePropW(h, PROP_TRAY_X);
+            let _ = RemovePropW(h, PROP_ICONS_END);
+            let _ = DestroyWindow(h);
+        }
     }
 }

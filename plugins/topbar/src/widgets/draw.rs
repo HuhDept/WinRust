@@ -7,9 +7,9 @@ use super::parts::layout;
 use windows_sys::Win32::Graphics::GdiPlus as gp;
 use winrust_common::mods::parts::{Icon, Part};
 
-/// The parts' content width at this scale (the pill adds its padding).
+/// The parts' content width at this scale (the pill adds its padding), widening percentages to keep slot widths steady.
 pub(super) unsafe fn content_width(dc: HDC, f: HFONT, parts: &[Part]) -> i32 {
-    layout(parts, |t| text_size(dc, f, t).0, sc).1
+    layout(parts, |t| text_size(dc, f, &parts::sample(t)).0, sc).1
 }
 
 /// Paints `parts` centred in `r`; `pill` is the colour under them (a shape cut out of another is cut in it).
@@ -20,7 +20,7 @@ pub(super) unsafe fn pill(dc: HDC, f: HFONT, parts: &[Part], r: RECT, pill: u32)
 /// `pill` with an explicit `ink` for the texts and shapes: the bar's pills use the theme's text colour, the island's row
 /// its own light one.
 pub(super) unsafe fn pill_colors(dc: HDC, f: HFONT, parts: &[Part], r: RECT, pill: u32, ink: u32) {
-    let (pos, w) = layout(parts, |t| text_size(dc, f, t).0, sc);
+    let (pos, w) = layout(parts, |t| text_size(dc, f, &parts::sample(t)).0, sc);
     let x0 = r.left + (r.right - r.left - w) / 2;
     let mid = (r.top + r.bottom) / 2;
     let track = mix(pill, ink, 0.16);
