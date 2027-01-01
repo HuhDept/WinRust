@@ -90,7 +90,7 @@ fn draw_text(dc: HDC, s: &str, x: i32, y: i32, fg: Rgb, size: i32, weight: i32, 
         let of = SelectObject(dc, f as *mut _);
         SetTextColor(dc, rgb(fg));
         SetBkMode(dc, 1);
-        let mut r = RECT { left: x, top: y, right: x + 600, bottom: y + 40 };
+        let mut r = RECT { left: x, top: y, right: x + (600.0 * sc).round() as i32, bottom: y + (40.0 * sc).round() as i32 };
         DrawTextW(dc, wide(s).as_ptr(), -1, &mut r, DT_LEFT | DT_SINGLELINE | DT_VCENTER);
         SelectObject(dc, of);
     }

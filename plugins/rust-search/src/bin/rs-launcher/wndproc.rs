@@ -282,7 +282,7 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
             InvalidateRect(h, null(), 0);
             0
         }
-        WM_DPICHANGED => { on_card_dpi_change(h, wp); 0 }
+        WM_DPICHANGED => { on_card_dpi_change(h, wp, lp); 0 }
         WM_ERASEBKGND => 1,
         WM_PAINT => {
             paint(h);

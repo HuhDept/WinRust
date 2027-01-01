@@ -130,7 +130,7 @@ pub(crate) unsafe fn show(h: HWND, run: bool) {
     });
     let (w, hgt, slide, alpha) = st(|s| ((W as f32 * s.scale) as i32, s.height.round() as i32, s.slide as i32, s.alpha));
     SetLayeredWindowAttributes(h, 0, (alpha * 255.0).round() as u8, LWA_ALPHA);
-    sync_card_region(h, w, hgt);
+    sync_card_region(h, w, hgt, false);
     SetWindowPos(h, HWND_TOPMOST, x, y + slide, w, hgt, SWP_SHOWWINDOW);
     winrust_common::fg::force(h); // a plain SetForegroundWindow may be refused: the card shows, typing goes elsewhere (#72)
     place_ime(h); // before the first keystroke: an IME turned on inside the card must not fall back to (0, 0)
@@ -189,7 +189,7 @@ pub(crate) unsafe fn step(h: HWND) {
     SetLayeredWindowAttributes(h, 0, (alpha * 255.0).round() as u8, LWA_ALPHA);
     // no z-order change: show() put the card on top, and raising it every frame covered the IME candidate list (#138)
     SetWindowPos(h, null_mut(), x, y, w, hgt, SWP_NOACTIVATE | SWP_NOZORDER);
-    sync_card_region(h, w, hgt);
+    sync_card_region(h, w, hgt, false);
     InvalidateRect(h, null(), 0);
     if gone {
         ShowWindow(h, SW_HIDE);

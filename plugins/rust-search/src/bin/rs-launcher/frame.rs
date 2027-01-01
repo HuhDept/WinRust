@@ -4,19 +4,55 @@ use crate::*;
 /// Companion popup corner radius in DIPs, matching Windows 11 `DWMWCP_ROUND`.
 const POPUP_RADIUS_DIP: i32 = 8;
 
+#[derive(Default, Clone, Copy)]
+struct PopupFlags {
+    was_iconic: bool,
+    in_size_move: bool,
+}
+
+thread_local! {
+    static POPUP_FLAGS: RefCell<HashMap<isize, PopupFlags>> = RefCell::new(HashMap::new());
+}
+
+pub(crate) fn popup_enter_size_move(h: HWND) {
+    POPUP_FLAGS.with(|m| m.borrow_mut().entry(h as isize).or_default().in_size_move = true);
+}
+
+pub(crate) fn popup_exit_size_move(h: HWND) {
+    POPUP_FLAGS.with(|m| m.borrow_mut().entry(h as isize).or_default().in_size_move = false);
+}
+
+/// Tracks minimized state and returns `true` only on a minimized-to-restored transition.
+pub(crate) fn popup_on_size(h: HWND, wp: WPARAM) -> bool {
+    POPUP_FLAGS.with(|m| {
+        let mut map = m.borrow_mut();
+        let f = map.entry(h as isize).or_default();
+        if wp == SIZE_MINIMIZED as usize {
+            f.was_iconic = true;
+            false
+        } else if wp == SIZE_RESTORED as usize && f.was_iconic {
+            f.was_iconic = false;
+            true
+        } else {
+            false
+        }
+    })
+}
+
+pub(crate) fn popup_destroyed(h: HWND) {
+    POPUP_FLAGS.with(|m| { m.borrow_mut().remove(&(h as isize)); });
+}
+
 /// Corner ellipse diameter in physical pixels for the Windows 10 region fallback and matching GDI+ outline.
 pub(crate) fn corner_diameter_px(radius_dip: i32, scale: f32) -> i32 {
     (radius_dip as f32 * 2.0 * scale).round().max(2.0) as i32
 }
 
-/// Updates region fallback state on a style change and reports whether `SetWindowRgn(h, NULL, 1)` must run.
-pub(crate) fn plan_style_region_change(round_with_region: &mut bool, last_rgn: &mut Option<(i32, i32, i32)>, region: bool, square: bool) -> bool {
+/// Updates region fallback mode on a style change and reports whether `SetWindowRgn(h, NULL, 1)` must run.
+/// Caller clears `last_rgn` only after `SetWindowRgn` succeeds so a failed OS clear stays retryable.
+pub(crate) fn plan_style_region_change(round_with_region: &mut bool, last_rgn: Option<(i32, i32, i32)>, region: bool, square: bool) -> bool {
     *round_with_region = region;
-    if region {
-        false
-    } else {
-        last_rgn.take().is_some() || square
-    }
+    !region && (last_rgn.is_some() || square)
 }
 
 /// Applies dark title bar and DWM corner/border attributes, returning `(use_region_fallback, square)`.
@@ -30,28 +66,28 @@ pub(crate) unsafe fn apply_dwm_frame(h: HWND, border: Rgb) -> (bool, bool) {
 }
 
 /// Synchronizes the search card's Windows 10 rounded region with `(w, hgt, scale)` without leaking or poisoning `last_rgn`.
-pub(crate) unsafe fn sync_card_region(h: HWND, w: i32, hgt: i32) {
+pub(crate) unsafe fn sync_card_region(h: HWND, w: i32, hgt: i32, redraw: bool) {
     let target = st(|s| (s.round_with_region && w > 0 && hgt > 0).then_some((w, hgt, corner_diameter_px(RADIUS, s.scale))));
     if st(|s| s.last_rgn == target) {
         return;
     }
+    let b_redraw = i32::from(redraw);
     match target {
         Some((rw, rh, d)) => {
             let hrgn = CreateRoundRectRgn(0, 0, rw + 1, rh + 1, d, d);
             if hrgn.is_null() {
-                st(|s| s.last_rgn = None);
                 return;
             }
-            if SetWindowRgn(h, hrgn, 1) == 0 {
+            if SetWindowRgn(h, hrgn, b_redraw) == 0 {
                 DeleteObject(hrgn as _);
-                st(|s| s.last_rgn = None);
             } else {
                 st(|s| s.last_rgn = target);
             }
         }
         None => {
-            SetWindowRgn(h, null_mut(), 1);
-            st(|s| s.last_rgn = None);
+            if SetWindowRgn(h, null_mut(), b_redraw) != 0 {
+                st(|s| s.last_rgn = None);
+            }
         }
     }
 }
@@ -85,8 +121,25 @@ pub(crate) unsafe fn apply_popup_frame(h: HWND, scale: f32) {
     }
 }
 
-/// Resizes and repositions a fixed-size popup window on `WM_DPICHANGED`, returning the fitted scale factor.
-pub(crate) unsafe fn apply_dpi_change(h: HWND, wp: WPARAM, lp: LPARAM, logical: (i32, i32)) -> f32 {
+#[derive(Clone, Copy)]
+pub(crate) enum DpiMove {
+    Pos { x: i32, y: i32, w: i32, hgt: i32 },
+    Iconic { w: i32, hgt: i32, work_ws: Option<RECT> },
+}
+
+/// Clamps a restored `WINDOWPLACEMENT.rcNormalPosition` inside workspace bounds `work_ws`.
+pub(crate) fn clamp_normal_rect(cur: RECT, w: i32, hgt: i32, work_ws: Option<RECT>) -> RECT {
+    let (mut x, mut y) = (cur.left, cur.top);
+    if let Some(wa) = work_ws {
+        x = x.clamp(wa.left, (wa.right - w).max(wa.left));
+        y = y.clamp(wa.top, (wa.bottom - hgt).max(wa.top));
+    }
+    RECT { left: x, top: y, right: x + w, bottom: y + hgt }
+}
+
+/// Computes the fitted scale and target move for `WM_DPICHANGED` before any `SetWindowPos` call so callers
+/// can publish `scale` before synchronous `WM_SIZE` / repaint callbacks run.
+pub(crate) unsafe fn plan_dpi_change(h: HWND, wp: WPARAM, lp: LPARAM, logical: (i32, i32)) -> (f32, DpiMove) {
     let raw = winrust_common::dpi::scale_from_dpi((wp & 0xffff) as u32);
     let sug = (lp != 0).then(|| *(lp as *const RECT));
     let mon = match &sug {
@@ -96,8 +149,6 @@ pub(crate) unsafe fn apply_dpi_change(h: HWND, wp: WPARAM, lp: LPARAM, logical: 
     let mut mi: MONITORINFO = zeroed();
     mi.cbSize = size_of::<MONITORINFO>() as u32;
     let has_wa = !mon.is_null() && GetMonitorInfoW(mon, &mut mi) != 0;
-    // Intentionally fit and clamp to the target work area rather than blindly applying `sug` so fixed-size popups
-    // never overflow smaller high-DPI monitors or oscillate across monitor boundaries.
     let sc = if has_wa { store_scroll::fit(raw, logical, &mi.rcWork) } else { raw };
     let (mut w, mut hgt) = ((logical.0 as f32 * sc) as i32, (logical.1 as f32 * sc) as i32);
     if has_wa {
@@ -105,15 +156,45 @@ pub(crate) unsafe fn apply_dpi_change(h: HWND, wp: WPARAM, lp: LPARAM, logical: 
         hgt = hgt.min(mi.rcWork.bottom - mi.rcWork.top);
     }
     if IsIconic(h) != 0 {
+        // WINDOWPLACEMENT.rcNormalPosition uses workspace coordinates offset by the primary monitor's work-area origin.
+        let pmon = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
+        let mut pmi: MONITORINFO = zeroed();
+        pmi.cbSize = size_of::<MONITORINFO>() as u32;
+        let (ox, oy) = if !pmon.is_null() && GetMonitorInfoW(pmon, &mut pmi) != 0 {
+            (pmi.rcWork.left, pmi.rcWork.top)
+        } else {
+            (0, 0)
+        };
         let mut pl: WINDOWPLACEMENT = zeroed();
         pl.length = size_of::<WINDOWPLACEMENT>() as u32;
-        if GetWindowPlacement(h, &mut pl) != 0 {
-            pl.rcNormalPosition.right = pl.rcNormalPosition.left + w;
-            pl.rcNormalPosition.bottom = pl.rcNormalPosition.top + hgt;
-            SetWindowPlacement(h, &pl);
+        let (mut sc, mut w, mut hgt, mut work_ws) = (sc, w, hgt, None);
+        let imon = if GetWindowPlacement(h, &mut pl) != 0 {
+            let normal_screen = RECT {
+                left: pl.rcNormalPosition.left + ox,
+                top: pl.rcNormalPosition.top + oy,
+                right: pl.rcNormalPosition.right + ox,
+                bottom: pl.rcNormalPosition.bottom + oy,
+            };
+            MonitorFromRect(&normal_screen, MONITOR_DEFAULTTONEAREST)
+        } else {
+            mon
+        };
+        let mut imi: MONITORINFO = zeroed();
+        imi.cbSize = size_of::<MONITORINFO>() as u32;
+        if !imon.is_null() && GetMonitorInfoW(imon, &mut imi) != 0 {
+            sc = store_scroll::fit(raw, logical, &imi.rcWork);
+            w = ((logical.0 as f32 * sc) as i32).min(imi.rcWork.right - imi.rcWork.left);
+            hgt = ((logical.1 as f32 * sc) as i32).min(imi.rcWork.bottom - imi.rcWork.top);
+            work_ws = Some(RECT {
+                left: imi.rcWork.left - ox,
+                top: imi.rcWork.top - oy,
+                right: imi.rcWork.right - ox,
+                bottom: imi.rcWork.bottom - oy,
+            });
         }
-        return sc;
+        return (sc, DpiMove::Iconic { w, hgt, work_ws });
     }
+    let dragging = POPUP_FLAGS.with(|m| m.borrow().get(&(h as isize)).is_some_and(|f| f.in_size_move));
     let (mut x, mut y) = match sug {
         Some(r) => (r.left, r.top),
         None => {
@@ -122,13 +203,29 @@ pub(crate) unsafe fn apply_dpi_change(h: HWND, wp: WPARAM, lp: LPARAM, logical: 
             (wr.left, wr.top)
         }
     };
-    if has_wa {
+    // Honor Windows's suggested origin while dragging so the title bar stays under the cursor; clamp otherwise.
+    if has_wa && !(dragging && sug.is_some()) {
         let wa = mi.rcWork;
         x = x.clamp(wa.left, (wa.right - w).max(wa.left));
         y = y.clamp(wa.top, (wa.bottom - hgt).max(wa.top));
     }
-    SetWindowPos(h, null_mut(), x, y, w, hgt, SWP_NOZORDER | SWP_NOACTIVATE);
-    sc
+    (sc, DpiMove::Pos { x, y, w, hgt })
+}
+
+pub(crate) unsafe fn apply_dpi_move(h: HWND, mv: DpiMove) {
+    match mv {
+        DpiMove::Pos { x, y, w, hgt } => {
+            SetWindowPos(h, null_mut(), x, y, w, hgt, SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        DpiMove::Iconic { w, hgt, work_ws } => {
+            let mut pl: WINDOWPLACEMENT = zeroed();
+            pl.length = size_of::<WINDOWPLACEMENT>() as u32;
+            if GetWindowPlacement(h, &mut pl) != 0 {
+                pl.rcNormalPosition = clamp_normal_rect(pl.rcNormalPosition, w, hgt, work_ws);
+                SetWindowPlacement(h, &pl);
+            }
+        }
+    }
 }
 
 /// Reloads style broadcast state on the main search card.
@@ -139,23 +236,41 @@ pub(crate) unsafe fn on_style_change(h: HWND) {
     InvalidateRect(h, null(), 0);
 }
 
-/// Updates main card scale, placement, fonts, and layout on `WM_DPICHANGED`.
-pub(crate) unsafe fn on_card_dpi_change(h: HWND, wp: WPARAM) {
+/// Updates main card scale, placement, pagination, fonts, and IME geometry on `WM_DPICHANGED`.
+pub(crate) unsafe fn on_card_dpi_change(h: HWND, wp: WPARAM, lp: LPARAM) {
     let scale = winrust_common::dpi::scale_from_dpi((wp & 0xffff) as u32);
-    if (scale - st(|s| s.scale)).abs() > 0.001 {
-        let mon = MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST);
-        let mut mi: MONITORINFO = zeroed();
-        mi.cbSize = size_of::<MONITORINFO>() as u32;
-        let has_wa = !mon.is_null() && GetMonitorInfoW(mon, &mut mi) != 0;
-        st(|s| {
-            s.scale = scale;
-            if has_wa {
-                (s.x, s.y) = s.card_position(mi.rcWork);
-            }
-            s.th = target_height(s);
-        });
-        apply_style(h);
-        start_anim(h);
+    if (scale - st(|s| s.scale)).abs() <= 0.001 {
+        return;
+    }
+    let mon = if lp != 0 {
+        MonitorFromRect(lp as *const RECT, MONITOR_DEFAULTTONEAREST)
+    } else {
+        MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST)
+    };
+    let mut mi: MONITORINFO = zeroed();
+    mi.cbSize = size_of::<MONITORINFO>() as u32;
+    let has_wa = !mon.is_null() && GetMonitorInfoW(mon, &mut mi) != 0;
+    let visible = IsWindowVisible(h) != 0 && st(|s| s.ta > 0.0);
+    let (x, y, w, hgt) = st(|s| {
+        s.scale = scale;
+        if has_wa {
+            (s.x, s.y) = s.card_position(mi.rcWork);
+        }
+        s.menu = None;
+        drives::reconcile_sel(s);
+        s.th = target_height(s);
+        if visible {
+            s.height = s.th;
+        }
+        (s.x, s.y + s.slide as i32, (W as f32 * s.scale) as i32, s.height.round() as i32)
+    });
+    if visible {
+        SetWindowPos(h, null_mut(), x, y, w, hgt, SWP_NOACTIVATE | SWP_NOZORDER);
+    }
+    apply_style(h);
+    if visible {
+        ime_follow(h);
+        InvalidateRect(h, null(), 0);
     }
 }
 
@@ -212,28 +327,40 @@ mod tests {
     }
 
     #[test]
-    fn style_region_transitions_clear_cache_across_square_and_dwm_switches() {
+    fn style_region_transitions_keep_cache_retryable_until_clear_succeeds() {
         let mut round_with_region = true;
-        let mut last_rgn = Some((1870, 900, corner_diameter_px(RADIUS, 2.75)));
+        let cached = Some((1870, 900, corner_diameter_px(RADIUS, 2.75)));
 
-        // Win10 Rounded -> Square must clear last_rgn (never short-circuit) and request OS region clear.
-        assert!(plan_style_region_change(&mut round_with_region, &mut last_rgn, false, true));
+        // Win10 Rounded -> Square requests OS region clear; caller retains cached value if OS clear fails.
+        assert!(plan_style_region_change(&mut round_with_region, cached, false, true));
         assert!(!round_with_region);
-        assert_eq!(last_rgn, None);
+        // Retry with cached still present still requests clear even when !square.
+        assert!(plan_style_region_change(&mut round_with_region, cached, false, false));
 
-        // Square -> Win10 Rounded leaves last_rgn == None so the next sync applies the region even at identical size.
-        assert!(!plan_style_region_change(&mut round_with_region, &mut last_rgn, true, false));
+        // Once OS clear succeeds (last_rgn = None), Square -> Win10 Rounded asks sync to apply region.
+        assert!(!plan_style_region_change(&mut round_with_region, None, true, false));
         assert!(round_with_region);
-        assert_eq!(last_rgn, None);
-
-        // When fallback turns off while !square, last_rgn still clears and requests an OS region clear.
-        last_rgn = Some((1870, 900, corner_diameter_px(RADIUS, 2.75)));
-        assert!(plan_style_region_change(&mut round_with_region, &mut last_rgn, false, false));
-        assert!(!round_with_region);
-        assert_eq!(last_rgn, None);
 
         // Already clear while !square emits no redundant SetWindowRgn call.
-        assert!(!plan_style_region_change(&mut round_with_region, &mut last_rgn, false, false));
+        assert!(!plan_style_region_change(&mut round_with_region, None, false, false));
+    }
+
+    #[test]
+    fn popup_restore_and_iconic_clamp_behave_cleanly() {
+        let h = 0x1234usize as HWND;
+        // Ordinary SIZE_RESTORED during resize/DPI change does not trigger restore-only frame reapply.
+        assert!(!popup_on_size(h, SIZE_RESTORED as usize));
+        // Minimize -> Restore triggers exactly once.
+        assert!(!popup_on_size(h, SIZE_MINIMIZED as usize));
+        assert!(popup_on_size(h, SIZE_RESTORED as usize));
+        assert!(!popup_on_size(h, SIZE_RESTORED as usize));
+        popup_destroyed(h);
+
+        // Minimized 940x700 store at (980,340) resized to 1396x1040 on 1920x1040 work area clamps inside.
+        let wa = RECT { left: 0, top: 0, right: 1920, bottom: 1040 };
+        let cur = RECT { left: 980, top: 340, right: 1920, bottom: 1040 };
+        let clamped = clamp_normal_rect(cur, 1396, 1040, Some(wa));
+        assert_eq!((clamped.left, clamped.top, clamped.right, clamped.bottom), (524, 0, 1920, 1040));
     }
 
     #[test]

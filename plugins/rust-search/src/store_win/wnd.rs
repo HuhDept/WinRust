@@ -154,24 +154,31 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
             }
             0
         }
+        WM_ENTERSIZEMOVE => { popup_enter_size_move(h); 0 }
+        WM_EXITSIZEMOVE => { popup_exit_size_move(h); 0 }
         WM_DPICHANGED => {
-            let sc = apply_dpi_change(h, wp, lp, (SW, SH));
+            let (sc, mv) = plan_dpi_change(h, wp, lp, (SW, SH));
             ss(|s| s.scale = sc);
+            apply_dpi_move(h, mv);
             restyle(h);
             InvalidateRect(h, null(), 0);
             0
         }
-        WM_SIZE if wp == SIZE_RESTORED as usize => { apply_popup_frame(h, ss(|s| s.scale)); 0 }
+        WM_SIZE => {
+            if popup_on_size(h, wp) { apply_popup_frame(h, ss(|s| s.scale)); }
+            0
+        }
         WM_ERASEBKGND => 1,
         WM_PAINT => {
             paint(h);
             0
         }
         WM_DESTROY => {
+            popup_destroyed(h);
             for f in ss(|s| std::mem::take(&mut s.fonts)) {
                 DeleteObject(f as _);
             }
-            ss(|s| { s.hwnd = 0; s.pending = None; }); // the launcher keeps running: no PostQuitMessage here
+            ss(|s| { s.hwnd = 0; s.scale = 0.0; s.pending = None; }); // the launcher keeps running: no PostQuitMessage here
             0
         }
         _ => DefWindowProcW(h, m, wp, lp),

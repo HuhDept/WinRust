@@ -96,13 +96,15 @@ pub(crate) unsafe fn apply_style(main: HWND) {
     }
     // Windows 11: rounded corners (square in the terminal and tiling styles), dark frame, border colour. Windows 10 rejects the corner attribute.
     let (region, square) = apply_dwm_frame(main, card_outline_color());
-    let clear_rgn = st(|s| plan_style_region_change(&mut s.round_with_region, &mut s.last_rgn, region, square));
+    let clear_rgn = st(|s| plan_style_region_change(&mut s.round_with_region, s.last_rgn, region, square));
     if clear_rgn {
-        SetWindowRgn(main, null_mut(), 1);
+        if SetWindowRgn(main, null_mut(), 1) != 0 {
+            st(|s| s.last_rgn = None);
+        }
     } else if region && IsWindowVisible(main) != 0 {
         let mut wr: RECT = zeroed();
         if GetWindowRect(main, &mut wr) != 0 {
-            sync_card_region(main, wr.right - wr.left, wr.bottom - wr.top);
+            sync_card_region(main, wr.right - wr.left, wr.bottom - wr.top, true);
         }
     }
 }
