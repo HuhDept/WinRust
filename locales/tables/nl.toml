@@ -166,4 +166,4 @@
 "tables.yellow" = "Geel"
 "tables.mod_store" = "Modwinkel"
 "tables.mod_store_desc" = "Een aparte app om WinRust-mods te bekijken, installeren en bij te werken. Mods worden uitgevoerd door het onderdeel Bestandszoeken (rust-search)."
-"tables.mod_store_warn" = "Nothing in the system is changed: a file in Program Files and a 'WinRust Mod Store' Start menu shortcut. Mods live in %APPDATA%\\WinRust\\mods."
+"tables.mod_store_warn" = "Nothing in the system is changed: a file in Program Files and a 'WinRust Mod Store' Start menu shortcut. Mods live in the WinRust APPDATA mods folder."

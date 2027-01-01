@@ -172,4 +172,4 @@
 "tables.screenshot_standalone_warn" = "V systému se nic nemění: soubor v Program Files a zástupce „WinRust Screenshot“ v nabídce Start."
 "tables.mod_store" = "Obchod s mody"
 "tables.mod_store_desc" = "A standalone app to browse, install and update WinRust mods. Mods are run by the File search component (rust-search)."
-"tables.mod_store_warn" = "Nothing in the system is changed: a file in Program Files and a 'WinRust Mod Store' Start menu shortcut. Mods live in %APPDATA%\\WinRust\\mods."
+"tables.mod_store_warn" = "Nothing in the system is changed: a file in Program Files and a 'WinRust Mod Store' Start menu shortcut. Mods live in the WinRust APPDATA mods folder."

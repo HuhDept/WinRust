@@ -172,4 +172,4 @@
 "tables.screenshot_standalone_warn" = "Nada no sistema muda: um arquivo em Arquivos de Programas e um atalho 'WinRust Screenshot' no menu Iniciar."
 "tables.mod_store" = "Loja de mods"
 "tables.mod_store_desc" = "Um app separado para ver, instalar e atualizar mods do WinRust. Os mods s?o executados pelo componente Pesquisa de arquivos (rust-search)."
-"tables.mod_store_warn" = "Nada no sistema ? alterado: um arquivo em Arquivos de Programas e um atalho 'WinRust Mod Store' no menu Iniciar. Os mods ficam em %APPDATA%\\WinRust\\mods."
+"tables.mod_store_warn" = "Nada no sistema ? alterado: um arquivo em Arquivos de Programas e um atalho 'WinRust Mod Store' no menu Iniciar. Os mods ficam na pasta mods do APPDATA do WinRust."
