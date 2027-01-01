@@ -65,8 +65,88 @@ pub(super) unsafe fn preview_pairs(bar: HWND, btn: i32) -> Vec<(HWND, i32)> {
     } else if bar.is_null() {
         single_button_pairs(btn)
     } else {
-        pair_with_button(crate::second::wins_here(bar, btn), btn)
+        let mut wins = BTNS.with_borrow(|b| b.get(btn as usize).map(|item| item.wins.clone())).unwrap_or_default();
+        if crate::opt(crate::Opt::OwnMonitor) != 0 {
+            let mon = MonitorFromWindow(bar, MONITOR_DEFAULTTONEAREST);
+            wins.retain(|&w| MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST) == mon);
+        }
+        pair_with_button(wins, btn)
     }
+}
+
+const SMTC_TTL_MS: u64 = 1500;
+static SMTC_BUSY: AtomicBool = AtomicBool::new(false);
+static LAST_SMTC_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub(super) unsafe fn maybe_refresh_smtc(pv: HWND) {
+    if smtc_poll_due(LAST_SMTC_MS.load(Relaxed), now_ms(), SMTC_TTL_MS) {
+        let pv_raw = pv as usize;
+        crate::shared::spawn_one(&SMTC_BUSY, move || {
+            crate::quick::read_media();
+            LAST_SMTC_MS.store(unsafe { now_ms() }, Relaxed);
+            unsafe { PostMessageW(pv_raw as HWND, PV_MEDIA_REFRESH, 0, 0); }
+        });
+    }
+}
+
+/// Shows the windows (and any snap groups containing them) of app button `btn` as live previews above it.
+/// In the split modes the previews cover the run of adjacent same-program buttons, each card mapped to its
+/// button. False when it has no windows (the caller shows the tip).
+pub(crate) unsafe fn show_preview(btn: i32, cx: i32) -> bool {
+    show_preview_inner(null_mut(), btn, cx, false, preview_pairs(null_mut(), btn))
+}
+
+/// `show_preview` over the bar `bar` of another monitor, of the windows that button stands for there (#2550).
+pub(crate) unsafe fn show_preview_on(bar: HWND, btn: i32, cx: i32) -> bool {
+    show_preview_inner(bar, btn, cx, false, preview_pairs(bar, btn))
+}
+
+/// Same as `show_preview`, but waits for the pointer to reach it (instead of hiding after 300 ms) so triggering from a tall menu header works (#713).
+pub(crate) unsafe fn show_preview_pinned(btn: i32, cx: i32) -> bool {
+    show_preview_inner(null_mut(), btn, cx, true, preview_pairs(null_mut(), btn))
+}
+
+unsafe fn show_preview_inner(bar: HWND, btn: i32, cx: i32, pinned: bool, pairs: Vec<(HWND, i32)>) -> bool {
+    // every card must stay mapped to its own button while dead windows drop and the seen order re-sorts them
+    let pairs = prepare_preview_pairs(pairs, |w| IsWindow(w) != 0);
+    if !pinned && select_open_button_with_pairs(bar, btn, Some(&pairs)) { return true; }
+    let pv = PVWND.get();
+    if pairs.is_empty() || pv.is_null() || btn <= 0 { return false; }
+    let wins: Vec<HWND> = pairs.iter().map(|&(w, _)| w).collect();
+    let win_btn: HashMap<isize, i32> = pairs.iter().map(|&(w, b)| (w as isize, b)).collect();
+    let groups = snap_group::groups_for_windows(&wins);
+    let mut cards: Vec<PreviewCard> = Vec::with_capacity(groups.len() + wins.len());
+    let mut card_btns: Vec<i32> = Vec::with_capacity(cards.capacity());
+    for g in groups {
+        let Some(first) = g.members.first().map(|m| m.hwnd) else { continue; };
+        let focus = g.members.iter().map(|m| m.hwnd).find(|w| wins.contains(w)).unwrap_or(first);
+        let members = g.members.into_iter().map(|m| (m.hwnd, m.rect)).collect();
+        cards.push(PreviewCard::Group { members, work: g.work, focus });
+        card_btns.push(win_btn.get(&(focus as isize)).copied().unwrap_or(btn));
+    }
+    for (w, b) in pairs {
+        cards.push(PreviewCard::Window(w));
+        card_btns.push(b);
+    }
+    // the cards line up left to right like the buttons they stand for (a stable sort keeps the classic
+    // preview's seen order, all of whose cards share the one button)
+    let mut laid: Vec<(PreviewCard, i32)> = cards.into_iter().zip(card_btns).collect();
+    laid.sort_by_key(|(_, b)| *b);
+    let (cards, card_btns): (Vec<PreviewCard>, Vec<i32>) = laid.into_iter().unzip();
+    let hold = if pinned {
+        if mouse_down() { PreviewHold::WaitingRelease } else { PreviewHold::Pinned(GetForegroundWindow() as isize) }
+    } else {
+        PreviewHold::Hover
+    };
+    PV_BAR.set(bar);
+    PV_BTN.set(btn);
+    PV_AWAY.set(0);
+    PV_HOLD.set(hold);
+    if bar.is_null() { crate::fullscreen::keep_bar_awake(); } else { crate::second::keep_bar_awake(bar); }
+    super::preview_wnd::layout_cards(pv, cards, cx, card_btns);
+    SetTimer(pv, 1, if pinned { 50 } else { 150 }, None); // hides it once the pointer has left (or the user clicks away when pinned)
+    maybe_refresh_smtc(pv);
+    true
 }
 
 /// True when the open popup's window cards match the live `(window, button)` mapping in card order.
@@ -136,7 +216,7 @@ pub(super) unsafe fn select_open_button_with_pairs(bar: HWND, btn: i32, pre_pair
         SetTimer(pv, 1, 150, None);
     }
     if bar.is_null() { crate::fullscreen::keep_bar_awake(); } else { crate::second::keep_bar_awake(bar); }
-    super::preview_wnd::maybe_refresh_smtc(pv);
+    maybe_refresh_smtc(pv);
     true
 }
 

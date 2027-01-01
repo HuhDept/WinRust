@@ -7,34 +7,10 @@ use super::draw::paint;
 use super::layout::*;
 use super::layout::clock_w;
 use super::layout::hit;
+#[path = "preview.rs"]
+mod preview;
 
 pub(super) const PREVIEW_TIMER: usize = 0x2550; // the pointer has rested on a button
-
-thread_local! {
-    static SCRUB_BAR: Cell<HWND> = const { Cell::new(null_mut()) };
-}
-
-fn preview_target(hwnd: HWND, (on, hit): (HWND, i32)) -> Option<i32> {
-    (on == hwnd && hit > 0).then_some(hit) // Start is 0 and tray and status items are negative
-}
-
-/// The previews of the windows behind the button the pointer rests on (#2550), or Search's tip.
-unsafe fn preview(hwnd: HWND) {
-    if HOT.get() == (hwnd, SEARCH) && !floats(hwnd) && !fly::any_open() {
-        return search::tip(hwnd);
-    }
-    let Some(h) = preview_target(hwnd, HOT.get()) else { return };
-    if fly::any_open() {
-        return;
-    }
-    let cx = at_monitor(hwnd, || if floats(hwnd) { dock::button_cx(hwnd, h) } else { button_cx(hwnd, h) });
-    if cx.is_some_and(|cx| crate::thumbs::show_preview_on(hwnd, h, cx)) {
-        SCRUB_BAR.set(hwnd);
-    } else {
-        if SCRUB_BAR.get() == hwnd { SCRUB_BAR.set(null_mut()); }
-        crate::thumbs::hide_preview(); // another button's
-    }
-}
 
 /// Start and the calendar open next to this bar instead of the primary one.
 pub(super) unsafe fn panel(hwnd: HWND, kind: fly::Kind) {
@@ -43,23 +19,13 @@ pub(super) unsafe fn panel(hwnd: HWND, kind: fly::Kind) {
 }
 
 /// The windows button `i` stands for on this bar.
-pub(crate) unsafe fn wins_here(hwnd: HWND, i: i32) -> Vec<HWND> {
+pub(super) unsafe fn wins_here(hwnd: HWND, i: i32) -> Vec<HWND> {
     let mut wins = BTNS.with_borrow(|b| b.get(i as usize).map(|b| b.wins.clone())).unwrap_or_default();
     if crate::opt(crate::Opt::OwnMonitor) != 0 {
         let mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
         wins.retain(|&w| MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST) == mon);
     }
     wins
-}
-
-/// Allocation-free check whether button `i` has at least one window on this bar.
-unsafe fn has_wins_here(hwnd: HWND, i: i32) -> bool {
-    if i <= 0 { return false; }
-    let own = crate::opt(crate::Opt::OwnMonitor) != 0;
-    let mon = if own { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) } else { null_mut() };
-    BTNS.with_borrow(|b| b.get(i as usize).is_some_and(|item| {
-        if own { item.wins.iter().any(|&w| MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST) == mon) } else { !item.wins.is_empty() }
-    }))
 }
 
 pub(super) unsafe fn press_button(hwnd: HWND, i: i32, msg: u32, wp: WPARAM) {
@@ -153,7 +119,7 @@ unsafe fn right_click(hwnd: HWND, x: i32, y: i32) {
 pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let (x, y) = ((lp & 0xffff) as i16 as i32, ((lp >> 16) & 0xffff) as i16 as i32);
     if matches!(msg, WM_MOUSELEAVE | WM_LBUTTONDOWN | WM_MBUTTONDOWN | WM_RBUTTONDOWN | WM_DESTROY) {
-        if SCRUB_BAR.get() == hwnd { SCRUB_BAR.set(null_mut()); }
+        preview::clear_scrub(hwnd);
         tray::hover::leave(hwnd);
         KillTimer(hwnd, PREVIEW_TIMER);
     }
@@ -186,7 +152,7 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             }
         }
         WM_ERASEBKGND => return 1,
-        WM_TIMER if wp == PREVIEW_TIMER => { KillTimer(hwnd, wp); preview(hwnd); }
+        WM_TIMER if wp == PREVIEW_TIMER => { KillTimer(hwnd, wp); preview::show(hwnd); }
         WM_TIMER if wp == dock::FOLLOW_TIMER => dock::follow(hwnd),
         WM_TIMER if wp == dock::FRAME_TIMER => { KillTimer(hwnd, wp); InvalidateRect(hwnd, null(), 0); }
         WM_TIMER if wp == dock::EDGE_TIMER => update(BAR.load(Relaxed) as HWND),
@@ -209,15 +175,7 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             if HOT.replace(now) != now {
                 tray::hover::leave(hwnd);
                 KillTimer(hwnd, PREVIEW_TIMER);
-                let h = now.1;
-                let open = crate::thumbs::preview_open_on_bar(hwnd);
-                let reused = h > 0 && crate::thumbs::select_open_button(hwnd, h);
-                let has_wins = open && !reused && has_wins_here(hwnd, h);
-                let (next_arm, scrub) = crate::bar::input::step_scrub(SCRUB_BAR.get() == hwnd, h, has_wins, open, reused);
-                if next_arm { SCRUB_BAR.set(hwnd); } else if SCRUB_BAR.get() == hwnd { SCRUB_BAR.set(null_mut()); }
-                if (h > 0 && !reused) || h == SEARCH {
-                    SetTimer(hwnd, PREVIEW_TIMER, crate::bar::input::preview_hover_ms(crate::opt(crate::Opt::PreviewDelay), false, scrub), None);
-                }
+                preview::on_hover_change(hwnd, now.1);
                 // measured at this monitor's scale, as the bar is painted: the tip appears over the cell
                 if floats(hwnd) && (TAPP..TAPP + 64).contains(&now.1) {
                     // the dock's own slots: the chevron first, then the main bar's icons
@@ -316,21 +274,5 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
         _ => return DefWindowProcW(hwnd, msg, wp, lp),
     }
     0
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn secondary_preview_targets_an_app_on_the_hovered_bar() {
-        let bar = std::ptr::without_provenance_mut(1);
-        let other = std::ptr::without_provenance_mut(2);
-        assert_eq!(preview_target(bar, (bar, 1)), Some(1));
-        assert_eq!(preview_target(bar, (other, 1)), None);
-        for hit in [NONE, 0, CLOCK, CHEV, TAPP, TAPP + 1] {
-            assert_eq!(preview_target(bar, (bar, hit)), None);
-        }
-    }
 }
 

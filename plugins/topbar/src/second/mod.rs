@@ -323,7 +323,6 @@ pub(crate) unsafe fn raise() {
     }
 }
 pub(crate) use vertical::{menu_pos, panel_pos, panel_room, preview_pos, start_y};
-pub(crate) use wnd::wins_here;
 
 /// The rectangle of the bar `hwnd` on the screen and that of its monitor, None for a window that is not one of these bars.
 pub(crate) unsafe fn bar_and_monitor(hwnd: HWND) -> Option<(RECT, [i32; 4])> {
