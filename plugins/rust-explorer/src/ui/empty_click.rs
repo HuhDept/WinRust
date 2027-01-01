@@ -32,7 +32,14 @@ pub(crate) fn empty_click_up_enabled_at(marker: &Path) -> bool {
     !marker.exists()
 }
 
+#[cfg(test)]
+thread_local! {
+    static EMPTY_CLICK_UP_TEST_OVERRIDE: Cell<Option<bool>> = const { Cell::new(None) };
+}
+
 pub(crate) fn empty_click_up_enabled() -> bool {
+    #[cfg(test)]
+    if let Some(v) = EMPTY_CLICK_UP_TEST_OVERRIDE.get() { return v; }
     empty_click_up_enabled_at(&empty_click_up_disabled_marker())
 }
 
@@ -160,6 +167,10 @@ mod tests {
             DefWindowProcW(h, m, wp, lp)
         }
         if crate::actions::single_click() { return; }
+        struct ResetOverride;
+        impl Drop for ResetOverride { fn drop(&mut self) { EMPTY_CLICK_UP_TEST_OVERRIDE.set(None); } }
+        EMPTY_CLICK_UP_TEST_OVERRIDE.set(Some(true));
+        let _reset = ResetOverride;
         unsafe {
             init_scale();
             let inst = GetModuleHandleW(ptr::null());

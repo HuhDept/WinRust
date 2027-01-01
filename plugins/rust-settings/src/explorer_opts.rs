@@ -137,7 +137,7 @@ mod tests {
     }
 
     #[test]
-    fn delete_switches_default_safe_and_sync_with_the_desktop_menu_marker() {
+    fn explorer_switches_default_safe_and_sync_with_markers() {
         let dir = std::env::temp_dir().join(format!("wr_explorer_del_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(flag_in(&dir, DEFAULT_YES), Some(true)); // #4160 default
@@ -169,7 +169,7 @@ mod tests {
     }
 
     #[test]
-    fn rows_offer_extension_choice_and_all_three_deletion_switches() {
+    fn rows_offer_extension_choice_and_all_four_explorer_switches() {
         let r = rows();
         assert!(r.iter().any(|row| matches!(row, Row::Cycle(_, _, Op::ExplorerOpt(0)))));
         for id in [EMPTY_CLICK_UP, DEFAULT_YES, SHIFT_NO_CONFIRM, DELETE_PERM] {

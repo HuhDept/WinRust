@@ -235,7 +235,9 @@ pub(crate) fn list_fonts() -> (isize, isize) {
     FONTS.get()
 }
 
-pub(crate) fn list_name_ul_font() -> isize {
+pub(crate) fn list_name_font(f_name: isize, hot: bool) -> isize {
+    if !crate::actions::underline_label(hot) { return f_name; }
     if FONT_NAME_UL.get() == 0 { FONT_NAME_UL.set(font_ul(text_size::dip(14), 400, ui_face())); }
-    FONT_NAME_UL.get()
+    let ul = FONT_NAME_UL.get();
+    if ul != 0 { ul } else { f_name }
 }

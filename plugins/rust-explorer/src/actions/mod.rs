@@ -86,20 +86,21 @@ pub(crate) fn is_single_click_setting_change(section: Option<&str>) -> bool {
     }
 }
 
-pub(super) unsafe fn apply_single_click_style(list: HWND) {
+fn refresh_single_click_style() -> isize {
     let single = single_click();
     let mode = read_underline_mode(single);
     UNDERLINE_MODE.store(mode.to_u8(), Relaxed);
-    put(list, LVM_SETEXTENDEDLISTVIEWSTYLE, SINGLE_CLICK_STYLE_MASK as usize, single_click_ex_style(single, mode) as isize);
+    single_click_ex_style(single, mode) as isize
+}
+
+pub(super) unsafe fn apply_single_click_style(list: HWND) {
+    put(list, LVM_SETEXTENDEDLISTVIEWSTYLE, SINGLE_CLICK_STYLE_MASK as usize, refresh_single_click_style());
 }
 
 /// Keeps single-click activation and label-underline styles in sync with Windows Folder Options (#4859, #5500).
 pub(crate) unsafe fn sync_single_click(section: Option<&str>) {
     if !is_single_click_setting_change(section) { return; }
-    let single = single_click();
-    let mode = read_underline_mode(single);
-    UNDERLINE_MODE.store(mode.to_u8(), Relaxed);
-    let val = single_click_ex_style(single, mode) as isize;
+    let val = refresh_single_click_style();
     let lists = ST.with_borrow(|st| [st.main_list, st.glist]);
     for list in lists {
         if !list.is_null() && unsafe { IsWindow(list) } != 0 {

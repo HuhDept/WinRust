@@ -119,7 +119,7 @@ unsafe fn draw_tile(dc: HDC, card: RECT, t: Tile, root: &str, icon: i32, back: u
     let (right, align) = (card.right - pad, if t.beside { DT_LEFT } else { DT_CENTER });
     let (f_name, f_note) = list_fonts();
     SetBkMode(dc, TRANSPARENT as i32);
-    let name_font = if crate::actions::underline_label(hot) { list_name_ul_font() } else { f_name };
+    let name_font = list_name_font(f_name, hot);
     let old = SelectObject(dc, name_font as HFONT);
     text(dc, &title, rc(left, y, right, y + sc(TITLE_H)), pal().text, align);
     y += sc(TITLE_H);
