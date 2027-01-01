@@ -58,6 +58,28 @@ thread_local! {
     static ACTIVE: RefCell<HashMap<u64, ActiveAuto>> = RefCell::new(HashMap::new());
 }
 
+/// Which automatic completion action runs when a photo selection finishes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AutoAction {
+    Copy,
+    Upload(crate::shotup::Expiry),
+}
+
+/// Resolves automatic photo completion from `ShotAutoCopy` and `ShotAutoUpload`.
+/// Video captures never auto-complete; if both options are set on disk, auto-upload wins.
+pub(crate) fn resolve_auto_action(auto_copy: bool, auto_upload_opt: u32, video: bool) -> Option<AutoAction> {
+    if video {
+        return None;
+    }
+    if let Some(expiry) = crate::shotup::Expiry::from_opt(auto_upload_opt) {
+        Some(AutoAction::Upload(expiry))
+    } else if auto_copy {
+        Some(AutoAction::Copy)
+    } else {
+        None
+    }
+}
+
 /// Returns true only when auto-copy is enabled for a photo capture (never video recording).
 pub(crate) fn should_auto_copy(opt_on: bool, video: bool) -> bool {
     opt_on && !video
@@ -340,6 +362,21 @@ mod tests {
         assert!(!should_auto_copy(false, true));
         assert!(!should_auto_copy(true, true));
         assert!(should_auto_copy(true, false));
+    }
+
+    #[test]
+    fn resolve_auto_action_handles_precedence_and_video() {
+        use crate::shotup::Expiry;
+        assert_eq!(resolve_auto_action(false, 0, false), None);
+        assert_eq!(resolve_auto_action(true, 0, false), Some(AutoAction::Copy));
+        assert_eq!(resolve_auto_action(false, 1, false), Some(AutoAction::Upload(Expiry::H1)));
+        assert_eq!(resolve_auto_action(false, 4, false), Some(AutoAction::Upload(Expiry::H72)));
+        assert_eq!(resolve_auto_action(true, 2, false), Some(AutoAction::Upload(Expiry::H12)));
+        assert_eq!(resolve_auto_action(true, 99, false), Some(AutoAction::Copy));
+        assert_eq!(resolve_auto_action(false, 99, false), None);
+        assert_eq!(resolve_auto_action(true, 0, true), None);
+        assert_eq!(resolve_auto_action(false, 3, true), None);
+        assert_eq!(resolve_auto_action(true, 3, true), None);
     }
 
     #[test]
