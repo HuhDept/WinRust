@@ -2,25 +2,25 @@
 use super::*;
 use std::{io::Write, process::{Command, Stdio}};
 use windows_sys::Win32::Foundation::{S_FALSE, S_OK};
-use windows_sys::Win32::UI::Shell::{ASSOCF_NONE, ASSOCF_NOTRUNCATE, ASSOCSTR_EXECUTABLE, AssocQueryStringW};
+use windows_sys::Win32::UI::Shell::{ASSOCF_INIT_IGNOREUNKNOWN, ASSOCF_NOTRUNCATE, ASSOCSTR, ASSOCSTR_EXECUTABLE, ASSOCSTR_PROGID, AssocQueryStringW};
 use winrust_common::photo_order::{FLAG, encode};
 
-fn query_exe(dot_ext: &[u16], verb: *const u16) -> Option<String> {
+fn query_assoc(dot_ext: &[u16], what: ASSOCSTR, verb: *const u16) -> Option<String> {
     let mut len = 0u32;
-    let hr = unsafe { AssocQueryStringW(ASSOCF_NONE, ASSOCSTR_EXECUTABLE, dot_ext.as_ptr(), verb, ptr::null_mut(), &mut len) };
+    let hr = unsafe { AssocQueryStringW(ASSOCF_INIT_IGNOREUNKNOWN, what, dot_ext.as_ptr(), verb, ptr::null_mut(), &mut len) };
     if (hr != S_OK && hr != S_FALSE) || !(1..=4096).contains(&len) { return None; }
     let mut buf = vec![0u16; len as usize];
-    let hr = unsafe { AssocQueryStringW(ASSOCF_NOTRUNCATE, ASSOCSTR_EXECUTABLE, dot_ext.as_ptr(), verb, buf.as_mut_ptr(), &mut len) };
+    let hr = unsafe { AssocQueryStringW(ASSOCF_INIT_IGNOREUNKNOWN | ASSOCF_NOTRUNCATE, what, dot_ext.as_ptr(), verb, buf.as_mut_ptr(), &mut len) };
     if hr != S_OK { return None; }
     let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
     let s = String::from_utf16_lossy(&buf[..end]);
     (!s.is_empty()).then_some(s)
 }
 
-fn resolved_exe(ext: &str) -> Option<String> {
+fn resolved_assoc(ext: &str, what: ASSOCSTR) -> Option<String> {
     let dot_ext = w(&format!(".{ext}"));
     let open = w("open");
-    query_exe(&dot_ext, open.as_ptr()).or_else(|| query_exe(&dot_ext, ptr::null()))
+    query_assoc(&dot_ext, what, open.as_ptr()).or_else(|| query_assoc(&dot_ext, what, ptr::null()))
 }
 
 fn norm_exe(s: &str) -> String {
@@ -39,10 +39,19 @@ fn same_exe(resolved: Option<&str>, exe: &Path) -> bool {
     !a.is_empty() && a == b
 }
 
-/// True only when Windows' effective default executable for `path`'s extension is `exe` (#5516).
+fn use_photoview(resolved_exe: Option<&str>, prog_id: Option<&str>, exe: &Path) -> bool {
+    (prog_id.is_none() && resolved_exe.is_none()) || same_exe(resolved_exe, exe)
+}
+
+/// True when Windows' default viewer for `path`'s extension is `exe`, or when Windows has no default app
+/// registered for it (so PhotoView opens it instead of the "How do you want to open this?" dialog) (#5516).
 pub(super) fn is_default_viewer(path: &Path, exe: &Path) -> bool {
     let Some(ext) = path.extension().and_then(|e| e.to_str()).filter(|e| !e.is_empty()) else { return false };
-    same_exe(resolved_exe(ext).as_deref(), exe)
+    use_photoview(
+        resolved_assoc(ext, ASSOCSTR_EXECUTABLE).as_deref(),
+        resolved_assoc(ext, ASSOCSTR_PROGID).as_deref(),
+        exe,
+    )
 }
 
 fn names<'a>(rows: &'a [Row], hidden: &'a [Vec<Row>]) -> impl Iterator<Item = &'a str> {
@@ -108,6 +117,13 @@ mod tests {
         assert!(!same_exe(Some(r"D:\Other\photoview.exe"), pv));
         assert!(!same_exe(Some(""), pv));
         assert!(!same_exe(None, pv));
+        assert!(use_photoview(Some(r"C:\Program Files\photoview\PhotoView.exe"), Some("WinRustPhoto"), pv));
+        assert!(use_photoview(Some(r"C:\Program Files\photoview\PhotoView.exe"), Some(r"Applications\photoview.exe"), pv));
+        assert!(use_photoview(None, None, pv));
+        assert!(!use_photoview(None, Some("AppX43hnxtbyyps62jhe9sqpdzxn1790zetc"), pv));
+        assert!(!use_photoview(Some(r"C:\Program Files\qimgv\qimgv.exe"), Some("qimgv.png"), pv));
+        assert!(!use_photoview(Some(r"C:\Program Files\qimgv\qimgv.exe"), None, pv));
+        assert!(!use_photoview(Some(r"D:\Other\photoview.exe"), Some("WinRustPhoto"), pv));
         assert!(!is_default_viewer(Path::new(r"C:\pics\noext"), pv));
         assert!(!is_default_viewer(Path::new(r"C:\pics\trailing."), pv));
     }
