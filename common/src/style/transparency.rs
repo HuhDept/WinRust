@@ -9,7 +9,7 @@ use std::{
 
 pub const TASKBAR_OPACITIES: [u8; 9] = [95, 90, 85, 80, 70, 55, 40, 20, 0];
 pub const POPUPS_OPACITIES: [u8; 9] = [95, 90, 85, 80, 75, 70, 60, 50, 40];
-pub const NOTIFICATIONS_OPACITIES: [u8; 9] = [95, 90, 85, 80, 75, 70, 60, 50, 40];
+pub const NOTIFICATIONS_OPACITIES: [u8; 9] = POPUPS_OPACITIES;
 pub const SETTINGS_OPACITIES: [u8; 7] = [95, 90, 85, 80, 75, 70, 65];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -138,7 +138,8 @@ impl TransparencyCfg {
     fn parse(s: &str) -> Option<Self> {
         let mut c = Self::default();
         for line in s.trim_start_matches('\u{feff}').lines().filter(|l| !l.trim().is_empty()) {
-            let (key, val) = line.trim().split_once('=')?;
+            let (k, v) = line.split_once('=')?;
+            let (key, val) = (k.trim(), v.trim());
             for p in Part::ALL {
                 if let Some(field) = key.strip_prefix(p.key()).and_then(|rest| rest.strip_prefix('_')) {
                     let st = c.part_mut(p);
@@ -178,7 +179,7 @@ impl TransparencyCfg {
             Part::Popups | Part::Settings => 100 - atmos,
             Part::Notifications => if is_mac { 92 } else { legacy_bar_opacity.min(100) },
         };
-        if pct >= 100 { part.default_opacity() } else { pct.clamp(part.min_opacity(), 95) }
+        if pct >= 100 { part.default_opacity() } else { pct.clamp(part.min_opacity(), 99) }
     }
 
     pub fn effective_taskbar_alpha(self, legacy_bar_opacity: u8, atmos_transparency: u8) -> u8 {
@@ -243,26 +244,42 @@ pub fn config() -> TransparencyCfg { TransparencyCfg::unpack(slot().load(Relaxed
 pub(super) fn reload() { slot().store(read().pack(), Relaxed); }
 pub(super) fn disk_changed() -> bool { read() != config() }
 
-pub fn set_config(c: TransparencyCfg) -> io::Result<()> {
+fn save_config(c: TransparencyCfg, notify: bool) -> io::Result<()> {
     if !c.valid() { return Err(io::Error::from(io::ErrorKind::InvalidInput)); }
     let file = path().ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
     super::write_atomic_bytes(&file, c.text().as_bytes())?;
     slot().store(c.pack(), Relaxed);
-    super::broadcast();
+    if notify { super::broadcast(); }
     Ok(())
 }
 
-/// Keeps a customized taskbar transparency override aligned when the legacy Bar opacity control is changed.
-pub(super) fn sync_taskbar_from_bar_opacity(opacity: u8) {
+pub fn set_config(c: TransparencyCfg) -> io::Result<()> {
+    save_config(c, true)
+}
+
+/// Keeps a customized taskbar override aligned with legacy Bar opacity without shifting Notifications
+/// or emitting a duplicate broadcast (callers of `try_set_bar_opacity` broadcast once).
+pub(super) fn sync_taskbar_from_bar_opacity(opacity: u8, prev_bar_opacity: u8) -> io::Result<()> {
     let mut c = config();
-    if !c.taskbar.custom { return; }
-    if opacity >= 100 {
-        c.taskbar.enabled = false;
-    } else {
-        c.taskbar.enabled = true;
-        c.taskbar.opacity = opacity;
+    let mut changed = false;
+    if c.taskbar.custom {
+        if opacity >= 100 {
+            c.taskbar.enabled = false;
+        } else {
+            c.taskbar.enabled = true;
+            c.taskbar.opacity = opacity;
+        }
+        changed = true;
     }
-    let _ = set_config(c);
+    if !c.notifications.custom && prev_bar_opacity != opacity {
+        let prev = prev_bar_opacity.min(100);
+        c.notifications.custom = true;
+        c.notifications.enabled = prev < 100;
+        c.notifications.opacity = if prev >= 100 { Part::Notifications.default_opacity() } else { prev.clamp(Part::Notifications.min_opacity(), 99) };
+        changed = true;
+    }
+    if changed { save_config(c, false)?; }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -294,6 +311,8 @@ mod tests {
         ] {
             assert!(TransparencyCfg::parse(bad).is_none(), "expected rejection for {bad:?}");
         }
+        let spaced = TransparencyCfg::parse("taskbar_custom = true\ntaskbar_on = true\ntaskbar_opacity = 80\n").unwrap();
+        assert_eq!(spaced.taskbar, PartState { custom: true, enabled: true, opacity: 80 });
     }
 
     #[test]
