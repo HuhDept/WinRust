@@ -4,7 +4,7 @@ use std::{path::Path, ptr::null};
 use windows_sys::Win32::{
     Foundation::*,
     System::DataExchange::COPYDATASTRUCT,
-    UI::WindowsAndMessaging::*,
+    UI::{Input::KeyboardAndMouse::IsWindowEnabled, WindowsAndMessaging::*},
 };
 
 const COPYDATA_MAGIC: usize = 0x5752_5056; // "WRPV"
@@ -62,16 +62,32 @@ pub(crate) fn forward_if_running(path: Option<&Path>, order: Option<&[String]>) 
         cbData: payload.len() as u32,
         lpData: if payload.is_empty() { std::ptr::null_mut() } else { payload.as_mut_ptr().cast() },
     };
-    let handled = unsafe { SendMessageW(existing, WM_COPYDATA, 0, (&raw const cds) as LPARAM) };
-    handled != 0
+    let mut pid = 0u32;
+    let mut handled = 0usize;
+    let ok = unsafe {
+        GetWindowThreadProcessId(existing, &mut pid);
+        if pid != 0 {
+            AllowSetForegroundWindow(pid);
+        }
+        SendMessageTimeoutW(
+            existing,
+            WM_COPYDATA,
+            0,
+            (&raw const cds) as LPARAM,
+            SMTO_ABORTIFHUNG | SMTO_NORMAL,
+            2000,
+            &mut handled,
+        )
+    };
+    ok != 0 && handled != 0
 }
 
 /// Handles an incoming WM_COPYDATA from a newly launched PhotoView process.
 pub(crate) unsafe fn handle_copydata(hwnd: HWND, lp: LPARAM) -> LRESULT {
-    if lp == 0 {
+    if lp == 0 || unsafe { IsWindowEnabled(hwnd) } == 0 {
         return 0;
     }
-    let cds = unsafe { &*(lp as *const COPYDATASTRUCT) };
+    let cds = unsafe { std::ptr::read_unaligned(lp as *const COPYDATASTRUCT) };
     if cds.dwData != COPYDATA_MAGIC {
         return 0;
     }
@@ -106,7 +122,7 @@ mod tests {
     #[test]
     fn payload_round_trips_path_and_order() {
         let order = vec!["a.png".to_string(), "b.jpg".to_string()];
-        let encoded = encode_payload(Some(Path::new(r"C:\pics.png")), Some(&order));
+        let encoded = encode_payload(Some(Path::new(r"C:\pics\a.png")), Some(&order));
         let (path, decoded_order) = decode_payload(&encoded).expect("valid payload");
         assert!(path.ends_with("a.png"));
         assert_eq!(decoded_order, Some(order));

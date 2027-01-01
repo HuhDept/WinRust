@@ -31,12 +31,16 @@ pub(crate) enum NameError {
     InvalidChars,
     TrailingDotOrSpace,
     Reserved,
+    TooLong,
 }
 
 /// Validates a single Windows filename (no directory separators, forbidden characters, or reserved device names).
 pub(crate) fn validate_filename(name: &str) -> Result<(), NameError> {
     if name.trim().is_empty() {
         return Err(NameError::Empty);
+    }
+    if name.encode_utf16().count() > 255 {
+        return Err(NameError::TooLong);
     }
     if name == "." || name == ".." || name.ends_with('.') || name.ends_with(' ') {
         return Err(NameError::TrailingDotOrSpace);
@@ -55,7 +59,7 @@ fn is_reserved_device(stem: &str) -> bool {
     let upper = stem.to_ascii_uppercase();
     matches!(
         upper.as_str(),
-        "CON" | "PRN" | "AUX" | "NUL"
+        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
             | "COM1" | "COM2" | "COM3" | "COM4" | "COM5" | "COM6" | "COM7" | "COM8" | "COM9"
             | "LPT1" | "LPT2" | "LPT3" | "LPT4" | "LPT5" | "LPT6" | "LPT7" | "LPT8" | "LPT9"
     )
@@ -160,6 +164,19 @@ fn prompt_rename(owner: HWND, initial: &str) -> Option<String> {
         }
         return None;
     }
+    struct ModalGuard { owner: HWND, dlg: HWND, font: windows_sys::Win32::Graphics::Gdi::HFONT }
+    impl Drop for ModalGuard {
+        fn drop(&mut self) {
+            unsafe {
+                EnableWindow(self.owner, 1);
+                DestroyWindow(self.dlg);
+                if !self.font.is_null() {
+                    DeleteObject(self.font as _);
+                }
+                SetForegroundWindow(self.owner);
+            }
+        }
+    }
     unsafe {
         let mut orc: RECT = std::mem::zeroed();
         GetWindowRect(owner, &mut orc);
@@ -178,6 +195,7 @@ fn prompt_rename(owner: HWND, initial: &str) -> Option<String> {
         SetWindowPos(dlg, null_mut(), x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
         RESULT.set(0);
         EnableWindow(owner, 0);
+        let _guard = ModalGuard { owner, dlg, font };
         ShowWindow(dlg, SW_SHOW);
         SetFocus(edit);
         SendMessageW(edit, EM_SETSEL, 0, stem_utf16_len(initial) as isize);
@@ -189,16 +207,9 @@ fn prompt_rename(owner: HWND, initial: &str) -> Option<String> {
             }
         }
         if RESULT.get() == 0 {
-            PostQuitMessage(0);
+            PostQuitMessage(m.wParam as i32);
         }
-        let value = (RESULT.get() == 1).then(|| read_window_text(edit));
-        EnableWindow(owner, 1);
-        DestroyWindow(dlg);
-        if !font.is_null() {
-            DeleteObject(font as _);
-        }
-        SetForegroundWindow(owner);
-        value
+        (RESULT.get() == 1).then(|| read_window_text(edit))
     }
 }
 
@@ -220,7 +231,7 @@ pub(crate) fn rename_current(hwnd: HWND) {
         return;
     }
     let new_path = parent.join(&new_name);
-    if !current_name.eq_ignore_ascii_case(&new_name) && Path::new(&new_path).exists() {
+    if current_name.to_lowercase() != new_name.to_lowercase() && Path::new(&new_path).exists() {
         warn(hwnd, tr!("photoview.rename.exists"));
         return;
     }
@@ -253,7 +264,8 @@ mod tests {
         for bad in ["a/b.png", r"a\b.png", "a:b.png", "a*b.png", "a?b.png", "a|b.png", "a\"b.png", "a<b.png", "a>b.png", "a\nb.png"] {
             assert_eq!(validate_filename(bad), Err(NameError::InvalidChars), "{bad}");
         }
-        for res in ["CON", "nul.png", "Com1.jpg", "LPT9.webp"] {
+        assert_eq!(validate_filename(&"a".repeat(256)), Err(NameError::TooLong));
+        for res in ["CON", "CONIN$", "nul.png", "Com1.jpg", "LPT9.webp"] {
             assert_eq!(validate_filename(res), Err(NameError::Reserved), "{res}");
         }
     }

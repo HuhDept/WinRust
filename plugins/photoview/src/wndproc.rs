@@ -196,8 +196,13 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                         a.rwheel_acc %= 120;
                         s
                     });
-                    for _ in 0..steps.unsigned_abs() {
-                        run(hwnd, if steps > 0 { KeyAction::Prev } else { KeyAction::Next });
+                    if steps != 0 {
+                        let count = steps.unsigned_abs() as usize;
+                        if steps > 0 {
+                            go(hwnd, |i, _| i.saturating_sub(count));
+                        } else {
+                            go(hwnd, |i, n| (i + count).min(n.saturating_sub(1)));
+                        }
                     }
                     return 0;
                 }
@@ -207,12 +212,23 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                 0
             }
             WM_MBUTTONDOWN => {
-                APP.with_borrow_mut(|a| a.mbutton_down = a.drag.is_none());
+                let arm = APP.with_borrow_mut(|a| {
+                    a.mbutton_down = a.drag.is_none();
+                    a.mbutton_down
+                });
+                if arm {
+                    SetCapture(hwnd);
+                }
                 0
             }
             WM_MBUTTONUP => {
+                if GetCapture() == hwnd {
+                    ReleaseCapture();
+                }
                 let close = APP.with_borrow_mut(|a| std::mem::take(&mut a.mbutton_down));
-                if close {
+                let (x, y) = ((lp & 0xFFFF) as i16 as f64, (lp >> 16) as i16 as f64);
+                let (cw, ch) = client();
+                if close && x >= 0.0 && y >= 0.0 && x < cw && y < ch {
                     DestroyWindow(hwnd);
                 }
                 0
@@ -249,8 +265,8 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                 0
             }
             // the button, or the mouse going to another window in the middle of a drag (Alt+Tab, a message)
-            WM_LBUTTONUP | WM_CAPTURECHANGED => {
-                if msg == WM_LBUTTONUP {
+            WM_LBUTTONUP | WM_CAPTURECHANGED | WM_CANCELMODE => {
+                if msg == WM_LBUTTONUP && GetCapture() == hwnd {
                     ReleaseCapture();
                 }
                 APP.with_borrow_mut(|a| { a.drag = None; a.mbutton_down = false; });
