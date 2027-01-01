@@ -18,7 +18,7 @@ pub fn known_folders() -> Vec<KnownFolder> {
         (&FOLDERID_Videos, tr!("rust_explorer.videos"), "\u{E714}"),
     ].into_iter().filter_map(|(id, label, glyph)| {
         let path = crate::sh::known_dir(id).and_then(|p| normalize(&p))?;
-        path.is_dir().then_some(KnownFolder { path, label, glyph })
+        Some(KnownFolder { path, label, glyph })
     }).collect()
 }
 
@@ -107,10 +107,11 @@ pub fn load(folders: &[KnownFolder]) -> Vec<PathBuf> {
 /// Fills a missing Quick access list from Windows Explorer's own pinned folders (#1109): Explorer's
 /// pins first, in Explorer's order, then the built-in folders not among them. Runs only while there
 /// is no list file yet, so a list the user already has (and every later edit) stays untouched.
-pub fn import_explorer_once(folders: &[KnownFolder]) {
+pub fn import_explorer_once() {
     let Ok(file) = file() else { return; };
     if file.exists() { return; }
-    let _ = import_explorer(&file, folders);
+    let folders = known_folders();
+    let _ = import_explorer(&file, &folders);
 }
 
 fn import_explorer(file: &Path, folders: &[KnownFolder]) -> io::Result<()> {
