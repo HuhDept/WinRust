@@ -33,6 +33,11 @@ unsafe fn ask_look_file(save: bool) -> Option<String> {
 }
 
 pub(crate) unsafe fn pick_file(owner: HWND, save: bool, filter_text: &str, extension: &str, default: &str) -> Option<String> {
+    pick_file_dir(owner, save, filter_text, extension, default, None)
+}
+
+/// `pick_file` starting in `dir` when given (the screenshots folder for Save As).
+pub(crate) unsafe fn pick_file_dir(owner: HWND, save: bool, filter_text: &str, extension: &str, default: &str, dir: Option<&std::path::Path>) -> Option<String> {
     use windows_sys::Win32::UI::Controls::Dialogs::{OFN_FILEMUSTEXIST, OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST, OPENFILENAMEW, GetOpenFileNameW, GetSaveFileNameW};
     let mut buf = [0u16; 260];
     let name = wide(if save { default } else { "" });
@@ -46,6 +51,10 @@ pub(crate) unsafe fn pick_file(owner: HWND, save: bool, filter_text: &str, exten
     ofn.lpstrFilter = filter.as_ptr();
     ofn.lpstrFile = buf.as_mut_ptr();
     ofn.nMaxFile = buf.len() as u32;
+    let initial = dir.map(|d| wide(&d.to_string_lossy()));
+    if let Some(initial) = &initial {
+        ofn.lpstrInitialDir = initial.as_ptr();
+    }
     if save {
         ofn.lpstrDefExt = defext.as_ptr();
         ofn.Flags = OFN_OVERWRITEPROMPT;

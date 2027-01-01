@@ -208,6 +208,7 @@ pub(in crate::clip) fn sel_item_meta(act: SelAction) -> (&'static str, &'static 
         SelAction::Pin => ("\u{E718}", tr!("topbar.pin")),
         SelAction::Edit => ("\u{E790}", tr!("topbar.edit")),
         SelAction::Save => ("\u{E74E}", tr!("topbar.save")),
+        SelAction::SaveAs => ("\u{E792}", tr!("topbar.save_as")),
         SelAction::Upload => ("\u{E898}", tr!("topbar.upload")),
         SelAction::Ocr => ("\u{E8FE}", "OCR"),
         SelAction::Copy => ("\u{E8C8}", tr!("topbar.copy")),
@@ -248,7 +249,8 @@ unsafe fn set_pointer(id: *const u16) {
 }
 
 fn capture_key(key: u16, ctrl: bool, shift: bool, alt: bool, selected: bool) -> Option<SelAction> {
-    if shift || alt || !selected { return None; }
+    if alt || !selected { return None; }
+    if shift { return (ctrl && key == 0x53).then_some(SelAction::SaveAs); }
     match (ctrl, key) {
         (true, 0x43) | (false, VK_RETURN) => Some(SelAction::Copy),
         (true, 0x53) => Some(SelAction::Save),
@@ -262,11 +264,15 @@ fn capture_key(key: u16, ctrl: bool, shift: bool, alt: bool, selected: bool) -> 
 fn capture_shortcuts_require_a_selection_and_exact_modifiers() {
     for (vk, ctrl) in [(0x43, true), (0x53, true), (VK_T, true), (VK_RETURN, false)] {
         assert!(capture_key(vk, ctrl, false, false, false).is_none());
-        assert!(capture_key(vk, ctrl, true, false, true).is_none());
+        if vk != 0x53 { assert!(capture_key(vk, ctrl, true, false, true).is_none()); }
         assert!(capture_key(vk, ctrl, false, true, true).is_none());
         assert!(capture_key(vk, ctrl, false, false, true).is_some());
     }
     assert!(capture_key(0x43, false, false, false, true).is_none());
+    assert_eq!(capture_key(0x53, true, true, false, true), Some(SelAction::SaveAs));
+    assert!(capture_key(0x53, false, true, false, true).is_none());
+    assert!(capture_key(0x53, true, true, true, true).is_none());
+    assert!(capture_key(0x53, true, true, false, false).is_none());
 }
 /// The label of an upload expiry choice.
 impl St { pub(in crate::clip) fn close_upload(&mut self) { self.upload_menu = false; self.hover_expiry = None; } }
