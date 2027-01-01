@@ -112,11 +112,10 @@ pub(crate) unsafe fn round_dock(hwnd: HWND, w: i32, h: i32) {
 
 /// Base work area on `mon` with only WinRust's own bar strip subtracted (before third-party AppBars).
 pub(crate) unsafe fn own_work_for(mon: [i32; 4]) -> [i32; 4] {
-    if mon == BAR_SCREEN.get() {
-        if let Some(w) = cached_work(BAR_OWN_WORK.get()) {
+    if mon == BAR_SCREEN.get()
+        && let Some(w) = cached_work(BAR_OWN_WORK.get()) {
             return [w.left, w.top, w.right, w.bottom];
         }
-    }
     second::own_work_area(mon).unwrap_or(mon)
 }
 
@@ -251,6 +250,7 @@ unsafe fn fix_work_area_drift_inner(hwnd: HWND, dirty_secondary: &[isize], force
     }
 }
 
+/// Re-place the main bar only when needed, otherwise repair the affected monitor strips.
 pub(super) unsafe fn fix_work_area_drift(hwnd: HWND) { let _ = fix_work_area_drift_inner(hwnd, &[], false, false); }
 
 /// Allows a burst of three drift corrections, then backs off (3 s, 10 s, 30 s, 60 s) (#312, #3446).

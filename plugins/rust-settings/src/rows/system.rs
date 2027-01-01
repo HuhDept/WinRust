@@ -127,10 +127,9 @@ fn wu_rows_of(s: &wu::State) -> Vec<Row> {
 }
 
 pub(crate) fn menu_rows() -> Vec<Row> {
-    let mut rows = vec![
-        Row::Header(tr!("rust_settings.what_programs_add_to_the_right_click_men").into()),
-        Row::Info(tr!("rust_settings.takes_effect").into(), tr!("rust_settings.after_the_file_manager_restarts_or_you_s").into()),
-    ];
+    let mut rows = menu::custom_ui::rows();
+    rows.push(Row::Header(tr!("rust_settings.what_programs_add_to_the_right_click_men").into()));
+    rows.push(Row::Info(tr!("rust_settings.takes_effect").into(), tr!("rust_settings.after_the_file_manager_restarts_or_you_s").into()));
     for e in menu::entries() {
         let open = menu::is_open(&e.clsid);
         let details = e.details.clone();

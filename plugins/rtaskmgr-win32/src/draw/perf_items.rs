@@ -140,7 +140,7 @@ pub(super) fn for_theme(d: &Data, only: Option<PerfKind>, dark: bool) -> Vec<Per
                     device: n.name.clone(),
                     stats: if !full { vec![] } else { vec![(tr!("rtaskmgr.send").into(), rate(tx)), (tr!("rtaskmgr.receive").into(), rate(rx))] },
                     stat_cols: 2,
-                    facts: if !full { vec![] } else { vec![(tr!("rtaskmgr.adapter_name").into(), n.name.clone()), (tr!("rtaskmgr.connection_type").into(), conn.into()), (tr!("rtaskmgr.link_speed").into(), tf!("{:.0} Мбит/с", "{:.0} Mbps", ar: "{:.0} Mbps", ja: "{:.0} Mbps", pt: "{:.0} Mbps", zh: "{:.0} Mbps", es: "{:.0} Mbps", de: "{:.0} Mbit/s", fr: "{ :.0} Mbps", tw: "{:.0} Mbps", uk: "{:.0} Мбіт/с", pl: "{:.0} Mb/s", n.bw / 1e6))] },
+                    facts: if !full { vec![] } else { vec![(tr!("rtaskmgr.adapter_name").into(), n.name.clone()), (tr!("rtaskmgr.connection_type").into(), conn.into()), (tr!("rtaskmgr.link_speed").into(), trf!("rtaskmgr.0_mbps", n.bw / 1e6))] },
                     thumb: None,
                     composition: None,
                     legend: vec![],

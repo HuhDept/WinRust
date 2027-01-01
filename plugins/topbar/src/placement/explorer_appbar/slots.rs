@@ -153,10 +153,9 @@ impl Slots {
     }
 
     pub(super) fn invalidate_pos(&mut self, hwnd: isize) {
-        if let Some(slot) = self.bars.iter_mut().find(|b| b.hwnd == hwnd) {
-            if matches!(slot.state, SlotState::Positioned(..)) {
-                slot.state = SlotState::Registered;
-            }
+        if let Some(slot) = self.bars.iter_mut().find(|b| b.hwnd == hwnd)
+            && matches!(slot.state, SlotState::Positioned(..)) {
+            slot.state = SlotState::Registered;
         }
     }
 
@@ -238,12 +237,10 @@ impl Slots {
         drop_failed: impl FnOnce(&mut Self),
     ) -> Option<[i32; 4]> {
         let t = now();
-        if self.probe_paused(t) {
-            if let Some(SlotState::Positioned(prev_code, prev_rc)) = self.slot(hwnd).filter(|b| b.mon == mon).map(|b| b.state) {
-                if prev_code == code && rect_thickness(code, prev_rc) == strip && covered(prev_rc) {
-                    return Some(prev_rc);
-                }
-            }
+        if self.probe_paused(t)
+            && let Some(SlotState::Positioned(prev_code, prev_rc)) = self.slot(hwnd).filter(|b| b.mon == mon).map(|b| b.state)
+            && prev_code == code && rect_thickness(code, prev_rc) == strip && covered(prev_rc) {
+            return Some(prev_rc);
         }
         if self.slot_in_backoff(hwnd, t) {
             if self.slot(hwnd).is_some_and(|b| matches!(b.state, SlotState::Positioned(prev_code, _) if b.mon != mon || prev_code != code)) {

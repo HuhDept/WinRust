@@ -178,11 +178,10 @@ pub(in crate::fly::draw) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32
         }
     }
 
-    if let Some((target, crate::start_pins::DropAction::StackOn(_), target_rc)) = drop_preview {
-        if active_drag.is_some_and(|d| d.src != PinDragSrc::Top(target)) {
+    if let Some((target, crate::start_pins::DropAction::StackOn(_), target_rc)) = drop_preview
+        && active_drag.is_some_and(|d| d.src != PinDragSrc::Top(target)) {
             draw_stack_on_outline(dc, target_rc);
         }
-    }
 
     RestoreDC(dc, saved);
     draw_start_letter_rail(dc, cw, &layout, sy, vp_top, vp_bot, card, f_txt, f_semi, f_small, over);
@@ -214,10 +213,10 @@ unsafe fn paint_phone_panel(dc: HDC, w: i32, h: i32, card: u32, over: Option<Act
     SelectObject(dc, f_semi);
     text(dc, &phone.name, r(x0 + 72, 28, w - 18, 52), pal().text, DT_LEFT | DT_END_ELLIPSIS);
     SelectObject(dc, f_small);
-    text(dc, t!("Телефон", "Phone", ar: "هاتف", ja: "スマートフォン", pt: "Telefone", zh: "手机", cs: "Telefon", es: "Teléfono", de: "Smartphone", fr: "Téléphone", tr: "Telefon", tw: "手機", ko: "휴대폰", uk: "Телефон", pl: "Telefon"), r(x0 + 72, 50, w - 18, 70), pal().dim, DT_LEFT);
+    text(dc, tr!("topbar.phone"), r(x0 + 72, 50, w - 18, 70), pal().dim, DT_LEFT);
     for (rc, act, glyph, label) in [
-        (phone::send_rect(w, h), Act::PhoneSend, "\u{E724}", t!("Отправить файл", "Send file", ar: "إرسال ملف", ja: "ファイルを送信", pt: "Enviar arquivo", zh: "发送文件", cs: "Odeslat soubor", es: "Enviar archivo", de: "Datei senden", fr: "Envoyer un fichier", tr: "Dosya gönder", tw: "傳送檔案", ko: "파일 보내기", uk: "Надіслати файл", pl: "Wyślij plik")),
-        (phone::photos_rect(w, h), Act::PhonePhotos, "\u{E91B}", t!("Фото телефона", "Phone photos", ar: "صور الهاتف", ja: "スマートフォンの写真", pt: "Fotos do telefone", zh: "手机照片", cs: "Fotky telefonu", es: "Fotos del teléfono", de: "Smartphone-Fotos", fr: "Photos du téléphone", tr: "Telefon fotoğrafları", tw: "手機照片", ko: "휴대폰 사진", uk: "Фото телефону", pl: "Zdjęcia z telefonu")),
+        (phone::send_rect(w, h), Act::PhoneSend, "\u{E724}", tr!("topbar.send_file")),
+        (phone::photos_rect(w, h), Act::PhonePhotos, "\u{E91B}", tr!("topbar.phone_photos")),
     ] {
         let hot = over == Some(act);
         let base = mix(card, pal().text, if hot { 0.14 } else { 0.06 });
@@ -339,13 +338,11 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(25));
             }
             let timed_out = status.is_none();
-            if timed_out {
-                if let Err(err) = child.kill() {
-                    if child.try_wait().unwrap().is_none() {
+            if timed_out
+                && let Err(err) = child.kill()
+                    && child.try_wait().unwrap().is_none() {
                         panic!("failed to terminate timed-out child test: {err}");
                     }
-                }
-            }
             let status = status.unwrap_or_else(|| child.wait().unwrap());
             let stdout = String::from_utf8_lossy(&out_reader.join().unwrap()).into_owned();
             let stderr = String::from_utf8_lossy(&err_reader.join().unwrap()).into_owned();

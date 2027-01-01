@@ -100,13 +100,11 @@ fn installed_version_in(home_dir: &Path, arp_display_version: Option<&str>) -> O
     let plug_txt = fs::read_to_string(home_dir.join("plugins.txt")).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
     // If WinRust.exe updated but an interrupted run left plugins on an older version, report the older plugin version
     // so the updater still offers to finish applying the release.
-    if let (Some(v), Some(p)) = (&ver_txt, &plug_txt) {
-        if let (Some(vv), Some(pv)) = (parse_ver(v), parse_ver(p)) {
-            if pv < vv {
+    if let (Some(v), Some(p)) = (&ver_txt, &plug_txt)
+        && let (Some(vv), Some(pv)) = (parse_ver(v), parse_ver(p))
+            && pv < vv {
                 return Some(p.clone());
             }
-        }
-    }
     if let Some(v) = ver_txt {
         return Some(v);
     }

@@ -163,8 +163,8 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
         let gx = tab_gap_x(&l.tabs, slot, sc(12), sc(2));
         fill(dc, rc(gx - sc(5), sc(12), gx + sc(5), sc(32)), mix(pal().bg, pal().accent, 0.28), sc(5));
     }
-    if let Some(d) = local {
-        if let (Some(from_t), Some(from_label)) = (l.tabs.get(d.from), labels.get(d.from)) {
+    if let Some(d) = local
+        && let (Some(from_t), Some(from_label)) = (l.tabs.get(d.from), labels.get(d.from)) {
             let gw = (from_t.right - from_t.left).clamp(sc(76), sc(180));
             let gl = (d.x - gw / 2).clamp(sc(8), (cr.right - sc(8) - gw).max(sc(8)));
             let g = rc(gl, sc(11), gl + gw, sc(33));
@@ -173,7 +173,6 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
             SelectObject(dc, f_txt);
             text(dc, from_label, rc(g.left + sc(10), g.top, g.right - sc(10), g.bottom), pal().text, DT_LEFT);
         }
-    }
     SelectObject(dc, f_small);
     for (k, r, g, enabled) in [(TABS_PREV, l.tabs_prev, "\u{E76B}", l.can_prev()), (TABS_NEXT, l.tabs_next, "\u{E76C}", l.can_next())] {
         if r.right <= r.left { continue; }

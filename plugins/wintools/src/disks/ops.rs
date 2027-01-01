@@ -59,14 +59,13 @@ pub(super) fn letter(h: HWND) {
     if !v.mount.is_empty() && unsafe { DeleteVolumeMountPointW(w(&v.mount).as_ptr()) } == 0 {
         return denied(h);
     }
-    if let Some(m) = new {
-        if unsafe { SetVolumeMountPointW(w(&m).as_ptr(), w(&v.guid).as_ptr()) } == 0 {
+    if let Some(m) = new
+        && unsafe { SetVolumeMountPointW(w(&m).as_ptr(), w(&v.guid).as_ptr()) } == 0 {
             denied(h);
             if !v.mount.is_empty() {
                 unsafe { SetVolumeMountPointW(w(&v.mount).as_ptr(), w(&v.guid).as_ptr()) };
             }
         }
-    }
     load();
 }
 

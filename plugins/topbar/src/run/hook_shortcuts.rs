@@ -77,20 +77,37 @@ unsafe fn handle_emoji_shortcut(k: &KBDLLHOOKSTRUCT, cur: u32, down0: bool) -> b
     false
 }
 
-pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool, external_injected: bool) -> bool {
+unsafe fn handle_lang_shortcut(k: &KBDLLHOOKSTRUCT, held_win: bool, held_ctrl: bool, held_alt: bool, held_shift: bool, down0: bool) -> bool {
+    if k.vkCode == VK_SPACE as u32 && held_win && !held_ctrl && !held_alt
+        && lang::takes_win_space(lang::CAN_SWITCH.load(Relaxed), system_switcher(), lang::own_foreground(), lang::OWN_SWITCH.load(Relaxed))
+    {
+        if down0 {
+            suppress_start(); // a key between Win down and up: no Start menu on release
+            PostMessageW(BAR.load(Relaxed) as HWND, NEXT_LANG, held_shift as usize, 0);
+        }
+        return true;
+    }
+    false
+}
+
+pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool, lower_il_injected: bool) -> bool {
     // Win+Shift+S is our own region clipper (also under Explorer); without explorer nobody opens the screen
     // capture either: PrtSc (when Windows is set to snip with it; otherwise it copies the screen by itself) does it here
     let held = |vk: u16| GetAsyncKeyState(vk as i32) < 0;
     // the shortcuts are the configurable ones (rust-shortcuts); only the lock-free cached table is read here
     let cur = held_mods(k);
-    // External injected input (e.g. Sunshine / Apollo / Chrome Remote Desktop, untagged or lower IL) is restricted
-    // to capture/record and the in-process emoji picker only (#3816); elevated launchers (Win+R, Win+T, Win+X,
-    // Win+E, Win+I, clipboard, etc.) stay physical-only.
-    if external_injected {
-        return handle_capture_shortcuts(k, cur, down0) || handle_emoji_shortcut(k, cur, down0);
-    }
     // Win counts as held also when it was swallowed (SendInput blocked): Windows then never saw it go down
     let held_win = || held(VK_LWIN) || held(VK_RWIN) || WIN_DOWN.load(Relaxed) != 0;
+    // Lower-IL external injected input (non-admin callers) is restricted to capture/record, the in-process emoji
+    // picker (#3816), and layout switching (Win+Space / Win+Shift+Space, #5092); elevated launchers (Win+R, Win+T,
+    // Win+X, Win+E, Win+I, clipboard, etc.) stay blocked for lower-IL callers. Same- or higher-IL injected input
+    // comes from processes that already hold the bar's privilege level (elevated CapsWitch, PowerToys, AutoHotkey,
+    // streaming hosts) and takes the normal path below.
+    if lower_il_injected {
+        return handle_capture_shortcuts(k, cur, down0)
+            || handle_emoji_shortcut(k, cur, down0)
+            || handle_lang_shortcut(k, held_win(), held(VK_CONTROL), held(VK_MENU), held(VK_SHIFT), down0);
+    }
     // Win+L while Win was swallowed: Windows never sees the chord, so lock here
     if k.vkCode == b'L' as u32 && down0 && SWALLOWED_WIN.load(Relaxed) != 0 && !held(VK_CONTROL) && !held(VK_MENU) && !held(VK_SHIFT) {
         if !SWALLOWED_L.swap(true, Relaxed) {
@@ -209,8 +226,8 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool, external
         .enumerate()
         .find_map(|(i, a)| is(a).then_some(i))
         .or_else(|| is(Action::DesktopPrev).then_some(usize::MAX));
-    if let Some(id) = desktop_id {
-        if !sc::is_modifier_vk(k.vkCode) {
+    if let Some(id) = desktop_id
+        && !sc::is_modifier_vk(k.vkCode) {
             if down0 && WIN_HELD.swap(k.vkCode, Relaxed) != k.vkCode {
                 eat_win();
                 let need_win = cur & sc::MOD_WIN == 0;
@@ -218,24 +235,17 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool, external
             }
             return true;
         }
-    }
     // Win+Space / Win+Shift+Space: without explorer nobody switches the keyboard layout (Alt+Shift still works, the
     // system handles that one itself). Our own Start in front: the system switcher's request never reaches the elevated
     // bar (UIPI drops it), so it is done here too (#105). Next to explorer its switcher is only the fallback (timer 7):
     // it can stop reacting to the key until explorer restarts. One input method: nothing to switch, the key goes on.
-    if k.vkCode == VK_SPACE as u32 && held_win() && !held(VK_CONTROL) && !held(VK_MENU)
-        && lang::takes_win_space(lang::CAN_SWITCH.load(Relaxed), system_switcher(), lang::own_foreground(), lang::OWN_SWITCH.load(Relaxed))
-    {
-        if down0 {
-            suppress_start(); // a key between Win down and up: no Start menu on release
-            PostMessageW(BAR.load(Relaxed) as HWND, NEXT_LANG, held(VK_SHIFT) as usize, 0);
-        }
+    if handle_lang_shortcut(k, held_win(), held(VK_CONTROL), held(VK_MENU), held(VK_SHIFT), down0) {
         return true;
     }
     // Open files / Show desktop / Open settings / Open terminal: handled in this elevated hook
     // (default Win+E / Win+D / Win+I / Win+T)
-    if let Some(act) = match_shell_hook(&sc::cached_table(), cur, k.vkCode) {
-        if !sc::is_modifier_vk(k.vkCode) {
+    if let Some(act) = match_shell_hook(&sc::cached_table(), cur, k.vkCode)
+        && !sc::is_modifier_vk(k.vkCode) {
             let files_default = sc::cached(Action::ShellOpenFiles) == Action::ShellOpenFiles.default();
             if owns_shell_hook(act, files_default, file_manager::replacement().is_some()) {
                 if down0 && WIN_HELD.swap(k.vkCode, Relaxed) != k.vkCode {
@@ -254,7 +264,6 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool, external
                 return true;
             }
         }
-    }
     // Win+R: always our Run box, also while Explorer runs (lent to Settings, or not replaced): its own box is the plain one
     if is(Action::SearchRun) {
         if first_press(&WIN_HELD, k.vkCode, down0) {

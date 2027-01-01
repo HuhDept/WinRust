@@ -130,11 +130,10 @@ pub(super) fn ensure_state(name: &str, expected: ServiceState) -> Result<(), Ser
         ServiceState::Running if current == SERVICE_PAUSED => "continue",
         ServiceState::Running => "start",
     };
-    if let Err(error) = control_service(command, name) {
-        if handle.status(name)? != expected as u32 {
+    if let Err(error) = control_service(command, name)
+        && handle.status(name)? != expected as u32 {
             return Err(error);
         }
-    }
     handle.wait_for(name, |status| status == expected as u32)?;
     Ok(())
 }

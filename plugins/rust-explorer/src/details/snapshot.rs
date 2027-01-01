@@ -109,9 +109,8 @@ pub(super) fn snapshot() -> Info {
         // pictures and icons show their own image; never decode virtual (zip / portable) entries
         let pic = !icons_only::on() && !*is_dir && !in_zip() && !sh::is_portable(&dir) && is_picture(&path);
         let mut fields = vec![Field { cap: type_label(), val: type_text(name, *is_dir) }];
-        if pic {
-            if let Some((w, h)) = preview_dims(&path) { fields.push(Field { cap: resolution_label(), val: format!("{w} × {h}") }); }
-        }
+        if pic
+            && let Some((w, h)) = preview_dims(&path) { fields.push(Field { cap: resolution_label(), val: format!("{w} × {h}") }); }
         if *size != SIZE_UNKNOWN && (!*is_dir || *size > 0 || smart::enabled()) {
             fields.push(Field { cap: size_label(), val: size_text(*size) });
         } else if *is_dir && let Some(val) = smart::preview(name) {
@@ -168,7 +167,7 @@ unsafe fn icon_bmp(icon: i32, px: i32) -> HBITMAP {
     if let Some(b) = hit { return b as HBITMAP; }
     let b = desk_icons::icon_hbitmap(icon, px) as isize;
     ICON.with_borrow_mut(|c| {
-        if let Some((_, _, old)) = c.take() { if old != 0 { DeleteObject(old as HGDIOBJ); } }
+        if let Some((_, _, old)) = c.take() && old != 0 { DeleteObject(old as HGDIOBJ); }
         *c = Some((icon, px, b));
     });
     b as HBITMAP

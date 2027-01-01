@@ -168,7 +168,13 @@ pub(super) unsafe fn sync_windows(hwnd: HWND, main: [i32; 4], neg: placement::Ma
 }
 
 thread_local! {
-    pub(super) static KEPT: RefCell<HashMap<isize, crate::fullscreen::AutoHideState>> = RefCell::new(HashMap::new()); // per-bar auto-hide countdown state
+    static KEPT: RefCell<HashMap<isize, crate::fullscreen::AutoHideState>> = RefCell::new(HashMap::new()); // per-bar auto-hide countdown state
+    static DEMOTED: RefCell<std::collections::HashSet<isize>> = RefCell::new(std::collections::HashSet::new()); // secondary bars dropped behind fullscreen
+}
+
+pub(super) fn forget_visibility(w: HWND) {
+    KEPT.with_borrow_mut(|k| k.remove(&(w as isize)));
+    DEMOTED.with_borrow_mut(|d| d.remove(&(w as isize)));
 }
 
 /// Resets a secondary bar's auto-hide countdown when a popup/preview opens or closes on it.
@@ -219,16 +225,30 @@ pub(crate) unsafe fn update(main: HWND) {
                 preview_open: crate::thumbs::preview_open_on_bar(w),
                 ..Default::default()
             };
+            let key = w as isize;
+            let was_demoted = !floats && DEMOTED.with_borrow(|d| d.contains(&key));
+            let eff_shown = shown && !was_demoted;
             let revealed = crate::fullscreen::bar_revealed();
             let fs = covered.contains(&m) && !revealed;
-            let show = !fs && KEPT.with_borrow_mut(|k| k.entry(w as isize).or_default().should_show_secondary(!hides || keep.any() || revealed, shown, now, delay));
+            let show = !fs && KEPT.with_borrow_mut(|k| k.entry(key).or_default().should_show_secondary(!hides || keep.any() || revealed, eff_shown, now, delay));
             if floats {
                 dock_anim::set_target(w, m, show, fs);
-            } else if show != shown {
-                if show {
-                    SetWindowPos(w, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-                } else {
-                    ShowWindow(w, SW_HIDE);
+            } else {
+                let excl = fs && crate::fullscreen::is_exclusive_fs();
+                let act = crate::fullscreen::reconcile_monitor(crate::fullscreen::MonitorSnapshot {
+                    covered: fs,
+                    revealed,
+                    autohide_wants_hide: !fs && !show,
+                    exclusive_d3d: excl,
+                    bar_visible: eff_shown,
+                    bar_at_pos: eff_shown,
+                    bar_p: if eff_shown { 1.0 } else { 0.0 },
+                    sliding: false,
+                });
+                let demoting = act.method == crate::fullscreen::HideMethod::DemoteZOrder;
+                if show != eff_shown || was_demoted != demoting {
+                    crate::fullscreen::apply_hide_method(w, act.method);
+                    DEMOTED.with_borrow_mut(|d| if demoting { d.insert(key); } else { d.remove(&key); });
                 }
             }
         }

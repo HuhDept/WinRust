@@ -134,7 +134,7 @@ pub fn build_rows(d: &Data, c: &BuildCtx) -> Vec<Row> {
                     cells: vec![s.name.clone(), company, (if s.enabled { tr!("rtaskmgr.enabled_4") } else { tr!("rtaskmgr.disabled_2") }).into(), impact_txt, s.command.clone()],
                     sortv: vec![f64::NAN, f64::NAN, f64::NAN, impact.map_or(f64::NAN, |ms| ms as f64), f64::NAN],
                     heat: vec![None; 5],
-                    tip: trf!("rtaskmgr.source", s.source_label(), if s.needs_admin() && !d.is_admin { t!(" Для изменения нужны права администратора.", " Administrator rights are needed to change it.", ar: " يلزم حقوق المسؤول لتغييره.", ja: " 変更するには管理者権限が必要です。", pt: " São necessários direitos de administrador para alterar isso.", zh: " 更改此项需要管理员权限。", es: " Se necesitan permisos de administrador para cambiarlo.", de: " Zum Ändern sind Administratorrechte erforderlich.", fr: " Les droits d’administrateur sont requis pour le modifier.", tr: " Değiştirmek için yönetici izni gerekiyor.", tw: " 變更此項目需要系統管理員權限。", uk: " Для зміни потрібні права адміністратора.", pl: " Do zmiany potrzebne są uprawnienia administratora.") } else { "" }),
+                    tip: trf!("rtaskmgr.source", s.source_label(), if s.needs_admin() && !d.is_admin { tr!("rtaskmgr.administrator_rights_are_needed_to_chang") } else { "" }),
                     ..Default::default()
                 }
             })
@@ -184,7 +184,7 @@ pub fn build_rows(d: &Data, c: &BuildCtx) -> Vec<Row> {
                 key: i.to_string(),
                 cells: vec![
                     if r.proc == "*" { tr!("rtaskmgr.any").into() } else { r.proc.clone() },
-                    if !r.enabled { tr!("rtaskmgr.disabled_3").into() } else if matches!(r.act, crate::store::RuleAct::Priority(_)) { tr!("rtaskmgr.while_the_process_is_running").into() } else { tf!("ЦП > {:.0}% дольше {} с", "CPU > {:.0}% for over {} s", ar: "CPU > {:.0}% لأكثر من {} ث", ja: "CPU {:.0}% 超が {} 秒を超えて継続", pt: "CPU > {:.0}% por mais de {} s", zh: "CPU 超过 {:.0}% 持续 {} 秒以上", es: "CPU > {:.0}% durante más de {} s", de: "CPU > {:.0} % länger als {} s", fr: "Processeur > { :.0} % pendant plus de {} s", tr: "CPU %{:.0} düzeyini {} sn boyunca aştı", tw: "CPU 超過 {:.0}% 持續 {} 秒以上", uk: "ЦП > {:.0}% довше {} с", pl: "CPU > {:.0}% przez ponad {} s", r.cpu, r.secs) },
+                    if !r.enabled { tr!("rtaskmgr.disabled_3").into() } else if matches!(r.act, crate::store::RuleAct::Priority(_)) { tr!("rtaskmgr.while_the_process_is_running").into() } else { trf!("rtaskmgr.cpu_0_for_over_s", r.cpu, r.secs) },
                     if let crate::store::RuleAct::Priority(class) = r.act { crate::sys::PRIORITIES.iter().find(|p| p.1 == class).map_or("—", |p| p.0).into() } else { (if r.act == crate::store::RuleAct::Lower { tr!("rtaskmgr.lower_priority") } else { tr!("rtaskmgr.notify") }).into() },
                     r.hits.to_string(),
                 ],

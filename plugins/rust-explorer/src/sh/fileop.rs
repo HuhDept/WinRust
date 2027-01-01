@@ -150,15 +150,14 @@ pub(crate) fn tracked_fileop(h: *mut c_void, op: Op, from: &[PathBuf], to: &Path
             })?;
             let dest = if matches!(op, Op::Erase) { None } else { Some(item(to)?) };
             let mut selected = None;
-            if let Some(d) = dest.as_ref().filter(|_| matches!(op, Op::Copy) && is_portable(to)) {
-                if let Some(taken) = provider_conflicts(d, from) {
+            if let Some(d) = dest.as_ref().filter(|_| matches!(op, Op::Copy) && is_portable(to))
+                && let Some(taken) = provider_conflicts(d, from) {
                     let keep = crate::copy_conflicts::prompt(h, from, to, &taken).map_err(|msg| {
                         crate::actions::warn(h, &msg);
                         Error::from(E_ABORT)
                     })?;
                     selected = Some(keep.filter(|k| !k.is_empty()).ok_or(E_ABORT)?);
                 }
-            }
             for (i, p) in from.iter().enumerate() {
                 if selected.as_ref().is_some_and(|keep| keep.binary_search(&i).is_err()) { continue; }
                 let it = item(p)?;

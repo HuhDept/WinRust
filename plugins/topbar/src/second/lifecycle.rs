@@ -1,7 +1,7 @@
 //! Match windows by monitor and panel edge so one change does not reset unrelated docks.
 
 use super::*;
-use super::monitors::{KEPT, per_monitor, real_bar, taskbar_monitors};
+use super::monitors::{forget_visibility, per_monitor, real_bar, taskbar_monitors};
 use crate::panels::Panel;
 use crate::workarea::Edge;
 use placement::explorer_appbar as appbar;
@@ -129,7 +129,7 @@ unsafe fn destroy_one(w: HWND, m: [i32; 4]) -> bool {
     let removed = appbar::remove(w);
     extra::forget(w);
     crate::drop_target::uninstall(w);
-    KEPT.with_borrow_mut(|k| k.remove(&(w as isize)));
+    forget_visibility(w);
     dock::forget(w);
     fades::forget(w);
     DestroyWindow(w);

@@ -1,0 +1,199 @@
+//! Customizable quick context menu builder and custom-entry launcher (`%APPDATA%\WinRust\context-menu.txt`).
+
+use super::*;
+use std::process::Command;
+use winrust_common::contextmenu as cm;
+
+pub(crate) const MENU_CUSTOM_CTX_BASE: u32 = 0x9400;
+pub(crate) const MENU_CUSTOM_CTX_MAX: u32 = 0x94FF;
+
+#[derive(Clone, Debug)]
+pub(crate) struct CustomChoice {
+    pub id: u32,
+    pub item: cm::CustomItem,
+}
+
+pub(crate) fn is_custom_id(id: u32) -> bool {
+    (MENU_CUSTOM_CTX_BASE..=MENU_CUSTOM_CTX_MAX).contains(&id)
+}
+
+/// Resolves bare executable names against System32, Windows, and PATH so `current_dir(work_dir)`
+/// cannot hijack execution with a same-named binary inside an untrusted folder (such as Downloads).
+fn resolve_exe(exe: &str) -> PathBuf {
+    if exe.contains('\\') || exe.contains('/') || exe.contains(':') {
+        return PathBuf::from(exe);
+    }
+    let mut dirs = Vec::new();
+    if let Some(root) = std::env::var_os("SystemRoot") {
+        let root = PathBuf::from(root);
+        dirs.push(root.join("System32"));
+        dirs.push(root);
+    }
+    if let Some(path) = std::env::var_os("PATH") {
+        dirs.extend(std::env::split_paths(&path).filter(|d| !d.as_os_str().is_empty() && d != Path::new(".")));
+    }
+    let has_ext = Path::new(exe).extension().is_some();
+    for dir in dirs {
+        let cand = dir.join(exe);
+        if cand.is_file() { return cand; }
+        if !has_ext {
+            let cand_exe = dir.join(format!("{exe}.exe"));
+            if cand_exe.is_file() { return cand_exe; }
+        }
+    }
+    PathBuf::from(exe)
+}
+
+/// Runs a user-defined context menu entry against the selected paths without shell interpolation.
+pub(crate) fn execute(h: HWND, id: u32, choices: &[CustomChoice], paths: &[PathBuf], fallback_dir: &Path) {
+    let Some(choice) = choices.iter().find(|c| c.id == id) else { return };
+    let per_item = choice.item.args.trim().is_empty()
+        || choice.item.args.contains("{path}")
+        || choice.item.args.contains("{name}")
+        || (choice.item.args.contains("{dir}") && paths.iter().any(|p| p.is_dir()));
+    let targets: &[PathBuf] = if per_item { &paths[..paths.len().min(MOST)] } else { &paths[..paths.len().min(1)] };
+    let exe = resolve_exe(&choice.item.exe);
+    for p in targets {
+        let work_dir = if p.is_dir() { p.as_path() } else { p.parent().unwrap_or(fallback_dir) };
+        let path_s = p.to_string_lossy();
+        let dir_s = work_dir.to_string_lossy();
+        let name_s = p.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
+        let args = cm::expand_args(&choice.item.args, &path_s, &dir_s, &name_s);
+        let mut cmd = Command::new(&exe);
+        cmd.args(&args).current_dir(work_dir);
+        if let Err(e) = cmd.spawn() {
+            warn(h, &e.to_string());
+            break;
+        }
+    }
+}
+
+/// Builds and tracks WinRust's quick right-click menu in the user's configured order.
+/// Always keeps "Show more options" at the bottom so the native Windows Shell menu stays reachable.
+pub(super) fn run_quick_menu(
+    h: HWND,
+    paths: &[PathBuf],
+    extra: &[(u32, &str)],
+    shortcut: bool,
+    at: Option<POINT>,
+) -> (u32, Vec<share::ShareEntry>, Vec<goto::GotoEntry>, Vec<CustomChoice>) {
+    let entries = cm::load();
+    let single = paths.len() == 1;
+    let has_file = paths.iter().any(|p| p.is_file());
+    let has_dir = paths.iter().any(|p| p.is_dir());
+    let can_open = paths.len() <= MOST || paths.iter().all(|p| p.is_file());
+    let link_tgt = if single { link_target(&paths[0]) } else { None };
+    let (can_runas, can_edit, can_ps_run) = match paths {
+        [p] if p.is_file() => {
+            let (run, edit) = script_verbs(p);
+            let run = run || link_tgt.as_deref().is_some_and(|t| t.is_file() && script_verbs(t).0);
+            let ps = p.extension().is_some_and(|e| e.eq_ignore_ascii_case("ps1"));
+            (run, edit, ps)
+        }
+        _ => (false, false, false),
+    };
+    let has_id = |id: u32| extra.iter().any(|e| e.0 == id);
+    let has_wallpaper = has_id(MENU_WALLPAPER)
+        || (0..WALLPAPER_SCREENS as u32).any(|i| has_id(MENU_WALLPAPER_SCREEN + i));
+    let has_location = has_id(MENU_LOCATION) || has_id(MENU_LOCATION_WIN);
+    let has_terminal = has_id(MENU_TERM) || has_id(MENU_CMD)
+        || extra.iter().any(|&(id, _)| terminals::is_custom_term_id(id));
+
+    let applicable = |e: &cm::Entry| match e {
+        cm::Entry::Sep => false,
+        cm::Entry::Custom(c) => c.scope.matches(has_file, has_dir),
+        cm::Entry::Builtin(item) => match item {
+            cm::Item::Open => can_open,
+            cm::Item::RunAs => can_runas,
+            cm::Item::Edit => can_edit,
+            cm::Item::RunPs => can_ps_run,
+            cm::Item::OpenTab => has_id(MENU_OPEN_TAB),
+            cm::Item::OpenWith => single && paths[0].is_file(),
+            cm::Item::Wallpaper => has_wallpaper,
+            cm::Item::Location => has_location,
+            cm::Item::Cut | cm::Item::Copy | cm::Item::CopyPath | cm::Item::Share | cm::Item::Goto | cm::Item::Delete | cm::Item::Properties => true,
+            cm::Item::Shortcut | cm::Item::SendToDesktop => shortcut,
+            cm::Item::Rename => has_id(MENU_RENAME),
+            cm::Item::Extract => has_id(MENU_EXTRACT),
+            cm::Item::Zip => has_id(MENU_ZIP),
+            cm::Item::Terminal => has_terminal,
+            cm::Item::Code => has_id(MENU_CODE),
+            cm::Item::Pin => has_id(MENU_PIN),
+            cm::Item::StartPin => has_id(MENU_START_PIN),
+            cm::Item::Label => has_id(MENU_LABEL),
+            cm::Item::CalcSize => has_id(MENU_CALC_SIZE),
+            cm::Item::Checksum => has_id(MENU_CHECKSUM),
+        },
+    };
+
+    let visible = cm::shown(&entries, applicable);
+    let mut share_entries = Vec::new();
+    let mut goto_entries = Vec::new();
+    let mut custom_choices = Vec::new();
+    let mut next_custom_id = MENU_CUSTOM_CTX_BASE;
+    let mut spots = Vec::new();
+    let mut pending_sep = false;
+
+    unsafe {
+        let m = CreatePopupMenu();
+        let add = |id: u32, glyph: &'static str, label: &str| menu::item(m, id as usize, glyph, label, false);
+        let reuse = |id: u32, glyph: &'static str| {
+            if let Some(&(_, label)) = extra.iter().find(|e| e.0 == id) { add(id, glyph, label); }
+        };
+        for (idx, sep_above) in &visible {
+            if *sep_above { pending_sep = true; }
+            if matches!(entries[*idx], cm::Entry::Custom(_)) && next_custom_id > MENU_CUSTOM_CTX_MAX { continue; }
+            if pending_sep { menu::sep(m); pending_sep = false; }
+            match &entries[*idx] {
+                cm::Entry::Sep => {}
+                cm::Entry::Custom(c) => {
+                    add(next_custom_id, "\u{E737}", &c.label);
+                    custom_choices.push(CustomChoice { id: next_custom_id, item: c.clone() });
+                    next_custom_id += 1;
+                }
+                cm::Entry::Builtin(item) => match item {
+                    cm::Item::Open => add(MENU_OPEN, "\u{E8E5}", open_label()),
+                    cm::Item::RunAs => add(MENU_RUNAS, "\u{E7EF}", tr!("rust_explorer.run_as_administrator")),
+                    cm::Item::Edit => add(MENU_EDIT, "\u{E70F}", tr!("rust_explorer.edit_2")),
+                    cm::Item::RunPs => add(MENU_PS_RUN, "\u{E756}", tr!("rust_explorer.run_with_powershell")),
+                    cm::Item::OpenTab => reuse(MENU_OPEN_TAB, "\u{E8A7}"),
+                    cm::Item::OpenWith => add(MENU_OPEN_WITH, "\u{E7AC}", tr!("rust_explorer.open_with")),
+                    cm::Item::Wallpaper => {
+                        reuse(MENU_WALLPAPER, "\u{E7F4}");
+                        for i in 0..WALLPAPER_SCREENS as u32 { reuse(MENU_WALLPAPER_SCREEN + i, "\u{E7F4}"); }
+                    }
+                    cm::Item::Location => {
+                        reuse(MENU_LOCATION, "\u{E838}");
+                        reuse(MENU_LOCATION_WIN, "\u{E8A7}");
+                    }
+                    cm::Item::Cut => add(MENU_CUT, "\u{E8C6}", tr!("rust_explorer.cut")),
+                    cm::Item::Copy => add(MENU_COPY, "\u{E8C8}", tr!("rust_explorer.copy_3")),
+                    cm::Item::CopyPath => add(MENU_COPY_PATH, "\u{E71B}", copy_path_label()),
+                    cm::Item::Share => share_entries = share::append_submenu(m, paths),
+                    cm::Item::Goto => goto_entries = goto::append_submenu(m, paths, None),
+                    cm::Item::Shortcut => add(MENU_SHORTCUT, "\u{E71B}", create_shortcut_label()),
+                    cm::Item::SendToDesktop => add(MENU_SHORTCUT_DESKTOP, "\u{E71B}", send_to_desktop_label()),
+                    cm::Item::Rename => reuse(MENU_RENAME, "\u{E8AC}"),
+                    cm::Item::Delete => menu::item_key(m, MENU_DELETE as usize, "\u{E74D}", delete_label(), 'D'),
+                    cm::Item::Extract => reuse(MENU_EXTRACT, "\u{E896}"),
+                    cm::Item::Zip => reuse(MENU_ZIP, "\u{E8B7}"),
+                    cm::Item::Terminal => {
+                        reuse(if has_id(MENU_TERM) { MENU_TERM } else { MENU_CMD }, "\u{E756}");
+                        for &(id, label) in extra { if terminals::is_custom_term_id(id) { add(id, "\u{E756}", label); } }
+                    }
+                    cm::Item::Code => reuse(MENU_CODE, "\u{E943}"),
+                    cm::Item::Pin => reuse(MENU_PIN, "\u{E718}"),
+                    cm::Item::StartPin => reuse(MENU_START_PIN, "\u{E718}"),
+                    cm::Item::Label => spots.push(labels::append(m, &paths[0])),
+                    cm::Item::CalcSize => reuse(MENU_CALC_SIZE, "\u{E9D9}"),
+                    cm::Item::Checksum => reuse(MENU_CHECKSUM, "\u{E928}"),
+                    cm::Item::Properties => add(MENU_PROPERTIES, "\u{E946}", properties_label()),
+                },
+            }
+        }
+        add(MENU_MORE, "\u{E712}", more_label());
+        let picked = menu::track_at(h, m, at) as u32;
+        drop(spots);
+        (picked, share_entries, goto_entries, custom_choices)
+    }
+}
