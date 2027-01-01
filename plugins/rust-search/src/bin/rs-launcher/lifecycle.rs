@@ -83,12 +83,18 @@ pub(crate) unsafe fn drop_gone(h: HWND) {
     if changed { start_anim(h); }
 }
 
+/// The monitor the card opens on: the primary one if the user wants that (#5466), otherwise the pointer's.
+unsafe fn card_monitor(on_primary: bool, pointer: POINT) -> HMONITOR {
+    // (0, 0) is the corner of the primary monitor wherever the others are
+    MonitorFromPoint(if on_primary { POINT { x: 0, y: 0 } } else { pointer }, MONITOR_DEFAULTTOPRIMARY)
+}
+
 pub(crate) unsafe fn show(h: HWND, run: bool) {
     load_mods(h);
     let (x, y) = {
         let mut pt: POINT = zeroed();
         GetCursorPos(&mut pt);
-        let mon = MonitorFromPoint(pt, MONITOR_DEFAULTTOPRIMARY);
+        let mon = card_monitor(winrust_common::search::on_primary_monitor(), pt);
         let mut mi: MONITORINFO = zeroed();
         mi.cbSize = size_of::<MONITORINFO>() as u32;
         GetMonitorInfoW(mon, &mut mi);
@@ -366,3 +372,32 @@ pub(crate) unsafe fn apply_recent(h: HWND) {
     check_recent(h);
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_primary_monitor_wins_over_the_pointer_when_chosen() {
+        unsafe extern "system" fn add(m: HMONITOR, _: HDC, _: *mut RECT, list: LPARAM) -> i32 {
+            unsafe { (*(list as *mut Vec<HMONITOR>)).push(m) };
+            1
+        }
+        unsafe {
+            let mut all: Vec<HMONITOR> = vec![];
+            EnumDisplayMonitors(std::ptr::null_mut(), std::ptr::null(), Some(add), &mut all as *mut _ as LPARAM);
+            for m in all {
+                let mut mi: MONITORINFO = zeroed();
+                mi.cbSize = size_of::<MONITORINFO>() as u32;
+                assert_ne!(GetMonitorInfoW(m, &mut mi), 0);
+                let pointer = POINT { x: mi.rcMonitor.left + 5, y: mi.rcMonitor.top + 5 };
+                assert_eq!(card_monitor(false, pointer), m);
+
+                let mut chosen: MONITORINFO = zeroed();
+                chosen.cbSize = size_of::<MONITORINFO>() as u32;
+                assert_ne!(GetMonitorInfoW(card_monitor(true, pointer), &mut chosen), 0);
+                assert_ne!(chosen.dwFlags & MONITORINFOF_PRIMARY, 0);
+            }
+        }
+    }
+}

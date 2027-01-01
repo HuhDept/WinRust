@@ -668,6 +668,7 @@
 "topbar.show_desktop_shortcut_win_d" = "Pintasan tampilkan desktop (Win+D)"
 "topbar.all_monitors" = "Semua monitor"
 "topbar.primary_monitor_only" = "Hanya monitor utama"
+"topbar.search_primary_monitor_only" = "Cari: hanya monitor utama"
 "topbar.widgets" = "Widget"
 "topbar.processor_load" = "Beban prosesor"
 "topbar.memory_in_use" = "Memori terpakai"

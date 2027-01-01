@@ -668,6 +668,7 @@
 "topbar.show_desktop_shortcut_win_d" = "Skrót pokazywania pulpitu (Win+D)"
 "topbar.all_monitors" = "Wszystkie monitory"
 "topbar.primary_monitor_only" = "Tylko główny monitor"
+"topbar.search_primary_monitor_only" = "Szukaj: tylko główny monitor"
 "topbar.widgets" = "Widżety"
 "topbar.processor_load" = "Obciążenie procesora"
 "topbar.memory_in_use" = "Zajęta pamięć"

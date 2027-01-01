@@ -124,6 +124,7 @@ fn buttons_rows() -> Vec<Row> {
         head(tr!("rust_settings.shortcuts_defaults")),
         sw::<65>(tr!("rust_settings.win_i_opens_windows_settings")),
         sw::<66>(tr!("rust_settings.win_d_primary_monitor_only")),
+        sw::<{ super::SEARCH_PRIMARY_FLAG }>(tr!("rust_settings.search_primary_monitor_only")),
         head(tr!("rust_settings.performance_widgets")),
         ch::<13>(tr!("rust_settings.processor_load")),
         sw::<27>(tr!("rust_settings.memory_in_use")),

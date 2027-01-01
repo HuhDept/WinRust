@@ -668,6 +668,7 @@
 "topbar.show_desktop_shortcut_win_d" = "Show desktop shortcut (Win+D)"
 "topbar.all_monitors" = "All monitors"
 "topbar.primary_monitor_only" = "Primary monitor only"
+"topbar.search_primary_monitor_only" = "Search: primary monitor only"
 "topbar.widgets" = "Widgets"
 "topbar.processor_load" = "Processor load"
 "topbar.memory_in_use" = "Memory in use"

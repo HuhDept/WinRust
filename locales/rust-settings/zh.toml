@@ -983,6 +983,7 @@
 "rust_settings.shortcuts_defaults" = "快捷键与默认"
 "rust_settings.win_i_opens_windows_settings" = "Win+I 打开 Windows 设置"
 "rust_settings.win_d_primary_monitor_only" = "Win+D：仅主显示器"
+"rust_settings.search_primary_monitor_only" = "搜索：仅主显示器"
 "rust_settings.performance_widgets" = "性能小组件"
 "rust_settings.processor_load" = "处理器占用"
 "rust_settings.memory_in_use" = "内存占用"

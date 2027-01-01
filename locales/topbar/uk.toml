@@ -622,6 +622,7 @@
 "topbar.show_desktop_shortcut_win_d" = "Сполучення Win+D (робочий стіл)"
 "topbar.all_monitors" = "Усі монітори"
 "topbar.primary_monitor_only" = "Лише основний монітор"
+"topbar.search_primary_monitor_only" = "Пошук: лише основний монітор"
 "topbar.widgets" = "Віджети"
 "topbar.processor_load" = "Завантаження процесора"
 "topbar.memory_in_use" = "Зайнята пам'ять"

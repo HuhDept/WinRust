@@ -611,6 +611,7 @@
 "topbar.show_desktop_shortcut_win_d" = "デスクトップの表示ショートカット (Win+D)"
 "topbar.all_monitors" = "すべてのモニター"
 "topbar.primary_monitor_only" = "メイン モニターのみ"
+"topbar.search_primary_monitor_only" = "検索: メインモニターのみ"
 "topbar.widgets" = "ウィジェット"
 "topbar.processor_load" = "CPU 使用率"
 "topbar.memory_in_use" = "メモリ使用率"

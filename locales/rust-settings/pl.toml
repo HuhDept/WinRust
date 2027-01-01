@@ -991,6 +991,7 @@
 "rust_settings.shortcuts_defaults" = "Skróty i ustawienia domyślne"
 "rust_settings.win_i_opens_windows_settings" = "Win+I otwiera Ustawienia Windows"
 "rust_settings.win_d_primary_monitor_only" = "Win+D: tylko główny monitor"
+"rust_settings.search_primary_monitor_only" = "Szukaj: tylko główny monitor"
 "rust_settings.performance_widgets" = "Widżety wydajności"
 "rust_settings.processor_load" = "Obciążenie procesora"
 "rust_settings.memory_in_use" = "Zajęta pamięć"

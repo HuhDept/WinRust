@@ -664,6 +664,7 @@
 "topbar.show_desktop_shortcut_win_d" = "Atajo Mostrar escritorio (Win+D)"
 "topbar.all_monitors" = "Todos los monitores"
 "topbar.primary_monitor_only" = "Solo el monitor principal"
+"topbar.search_primary_monitor_only" = "Buscar: solo monitor principal"
 "topbar.widgets" = "Widgets"
 "topbar.processor_load" = "Carga del procesador"
 "topbar.memory_in_use" = "Memoria en uso"

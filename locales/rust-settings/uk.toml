@@ -957,6 +957,7 @@
 "rust_settings.shortcuts_defaults" = "Сполучення й типові"
 "rust_settings.win_i_opens_windows_settings" = "Win+I відкриває Параметри Windows"
 "rust_settings.win_d_primary_monitor_only" = "Win+D: лише основний монітор"
+"rust_settings.search_primary_monitor_only" = "Пошук: лише основний монітор"
 "rust_settings.performance_widgets" = "Показники продуктивності"
 "rust_settings.processor_load" = "Завантаження процесора"
 "rust_settings.memory_in_use" = "Зайнята пам'ять"

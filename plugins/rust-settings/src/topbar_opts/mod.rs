@@ -187,6 +187,8 @@ pub(super) const HIDE_SLIDE_FILE: &str = "topbar-hide-slide.txt";
 pub(super) const HIDE_START_POWER_FILE: &str = "topbar-hide-start-power.txt";
 pub(super) const SHOT_AUTOCOPY_FILE: &str = "topbar-shot-autocopy.txt";
 pub(super) const SHOT_AUTOUPLOAD_FILE: &str = "topbar-shot-autoupload.txt";
+/// Not in `FLAGS`: rust-search reads this one, not the bar.
+pub(super) const SEARCH_PRIMARY_FLAG: u8 = 128;
 pub(super) const START_POWER_FLAG_BASE: u8 = 90;
 pub(super) fn hide_slide_index(v: u32) -> usize { match v { 1 => 1, 2 => 2, _ => 0 } }
 pub(super) fn toggle_shot_autocopy_in(dir: &std::path::Path) -> u32 {
@@ -229,6 +231,7 @@ pub(super) fn flag_state(id: u8) -> Option<bool> {
         56 => clock_format().date_first,
         57 => clock_format().inline,
         70..=77 => return enhancements::flag(id),
+        SEARCH_PRIMARY_FLAG => winrust_common::search::on_primary_monitor(),
         60..=69 => return editors::extra_flag_state(id),
         START_POWER_FLAG_BASE..=96 => appdata_dir().is_none_or(|d| start_power_shown_in(&d, id - START_POWER_FLAG_BASE)),
         _ => {
@@ -271,6 +274,7 @@ pub(crate) fn toggle_flag(id: u8) {
             set_clock_format(f);
         }
         70..=77 => enhancements::toggle(id),
+        SEARCH_PRIMARY_FLAG => winrust_common::search::set_on_primary_monitor(!winrust_common::search::on_primary_monitor()),
         60..=69 => editors::extra_toggle_flag(id),
         89 => {
             if let Some(d) = appdata_dir() { toggle_shot_autocopy_in(&d); }
@@ -802,6 +806,16 @@ mod tests {
         assert_eq!(read_opt_in(&dir, "topbar-prtsc-primary.txt"), None);
         assert!(!dir.join("topbar-prtsc-primary.txt").exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn search_monitor_switch_is_on_the_buttons_page_with_a_number_of_its_own() {
+        assert!(!FLAGS.iter().any(|f| f.0 == SEARCH_PRIMARY_FLAG as usize));
+        assert!(editors::extra_flag_state(SEARCH_PRIMARY_FLAG).is_none());
+        assert_eq!(flag_state(SEARCH_PRIMARY_FLAG), Some(winrust_common::search::on_primary_monitor()));
+        let buttons = sections::rows_for(cards::TopbarView::Buttons);
+        let rows = buttons.iter().filter(|r| matches!(r, Row::Switch(_, _, Op::BarFlag(SEARCH_PRIMARY_FLAG))));
+        assert_eq!(rows.count(), 1);
     }
 
     #[test]

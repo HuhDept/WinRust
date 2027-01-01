@@ -644,6 +644,7 @@
 "topbar.show_desktop_shortcut_win_d" = "اختصار إظهار سطح المكتب (Win+D)"
 "topbar.all_monitors" = "كل الشاشات"
 "topbar.primary_monitor_only" = "الشاشة الأساسية فقط"
+"topbar.search_primary_monitor_only" = "البحث: الشاشة الأساسية فقط"
 "topbar.widgets" = "الأدوات المصغّرة"
 "topbar.processor_load" = "حِمل المعالج"
 "topbar.memory_in_use" = "الذاكرة قيد الاستخدام"

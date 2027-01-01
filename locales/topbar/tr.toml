@@ -646,6 +646,7 @@
 "topbar.show_desktop_shortcut_win_d" = "Masaüstünü göster kısayolu (Win+D)"
 "topbar.all_monitors" = "Tüm monitörler"
 "topbar.primary_monitor_only" = "Yalnızca ana monitör"
+"topbar.search_primary_monitor_only" = "Ara: yalnızca birincil ekran"
 "topbar.widgets" = "Pencere öğeleri"
 "topbar.processor_load" = "İşlemci yükü"
 "topbar.memory_in_use" = "Kullanılan bellek"

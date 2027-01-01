@@ -991,6 +991,7 @@
 "rust_settings.shortcuts_defaults" = "快速鍵與預設"
 "rust_settings.win_i_opens_windows_settings" = "Win+I 開啟 Windows 設定"
 "rust_settings.win_d_primary_monitor_only" = "Win+D：僅主要顯示器"
+"rust_settings.search_primary_monitor_only" = "搜尋：僅主要顯示器"
 "rust_settings.performance_widgets" = "效能小工具"
 "rust_settings.processor_load" = "處理器使用率"
 "rust_settings.memory_in_use" = "記憶體使用率"
