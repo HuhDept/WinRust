@@ -118,7 +118,8 @@ pub(crate) unsafe fn mod_got(h: HWND, got: ModGot) {
         }).collect();
         trf!("rust_search.it_runs_with_your_normal", what.join("\n"))
     };
-    let ask = trf!("rust_search.install_the_mod", file = file, mark = mark, body = body);
+    let updating = mods::installed(&file);
+    let ask = if updating { trf!("rust_search.update_the_mod", file = file, mark = mark, body = body) } else { trf!("rust_search.install_the_mod", file = file, mark = mark, body = body) };
     if ask_box(h, &ask, MB_YESNO | if checked { MB_ICONQUESTION } else { MB_ICONWARNING }) != IDYES {
         return;
     }

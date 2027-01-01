@@ -193,6 +193,16 @@ unsafe fn click(h: HWND, hit: Option<Hit>) {
                 quick_act(main, &format!("modadd:{v}:{}", e.file)); // download on a thread → mod_got → refresh()
             }
         }
+        Some(Hit::Update(k)) => {
+            let Some(Row::Mod(i)) = shown().get(k).copied() else { return };
+            let Some((e, ok)) = ss(|s| s.list.as_ref().and_then(|l| l.as_ref()).and_then(|l| l.get(i).cloned())) else { return };
+            if ss(|s| s.busy.is_some()) || !update_available(&e.file) {
+                return;
+            }
+            let v = if ok { "v" } else { "u" };
+            ss(|s| s.busy = Some(e.file.clone()));
+            quick_act(main, &format!("modadd:{v}:{}", e.file));
+        }
         Some(Hit::Logs(k)) => {
             if let Some(c) = shown().get(k).copied().and_then(tools_of) {
                 edit(&c.log_file(), "");
