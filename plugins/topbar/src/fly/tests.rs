@@ -770,7 +770,7 @@ mod tile_tests {
         assert_eq!(tile_rows_for(10), 4);
         assert_eq!(tile_rows_for(9), 3);
         // the glass panel: four wide ones, the rest round, five a row
-        assert_eq!([3, 9, 10, 11].map(round_rows), [1, 1, 2, 2]);
+        assert_eq!([3, 9, 10, 11].map(round_rows), [0, 1, 2, 2]);
     }
 
     #[test]

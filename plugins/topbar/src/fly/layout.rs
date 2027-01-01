@@ -11,10 +11,16 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
             for i in visible_tiles() {
                 if let Some(rc) = tile_rect(i) {
                     v.push((rc, Act::Tile(i)));
+                    if tile_editor::editing() {
+                        v.push((tile_editor::minus_rect(rc), Act::RemoveTile(i)));
+                    } else {
+                        v.extend(more_rect(i));
+                        v.extend(vpn_quit_rect(i));
+                    }
                 }
-                v.extend(more_rect(i));
-                v.extend(vpn_quit_rect(i));
             }
+            v.push((tile_editor::add_rect(w, h), Act::AddTiles));
+            v.push((tile_editor::edit_rect(w, h), Act::EditTiles));
             let mc = media_card(w);
             let glass = crate::mac();
             for j in 0..3u8 {

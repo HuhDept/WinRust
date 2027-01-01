@@ -27,7 +27,7 @@ pub(in crate::fly::draw) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn 
     let lifted = grab.map(|g| g.0 as usize);
     // the place each tile is in, or is making for while one is dragged over the others; the dragged one keeps the
     // shape of the place it was taken from until it is dropped
-    let to = visible_order(
+    let to = tile_editor::shown(
         match grab {
             Some((t, _, (x, y))) => tile_under(x, y).map_or(order(), |u| moved(order(), t, u)),
             None => order(),
@@ -62,7 +62,7 @@ pub(in crate::fly::draw) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn 
             let b = r(tl + 10, tt + 12, tl + 46, tt + 48);
             badge(b, on, false);
             icon(b);
-            let arrow = if up { None } else { more_rect(i as u8) };
+            let arrow = if up || tile_editor::editing() { None } else { more_rect(i as u8) };
             let right = tl + tw - if arrow.is_some() { 36 } else { 10 };
             SelectObject(dc, f_semi);
             if sub.is_empty() {
@@ -86,7 +86,7 @@ pub(in crate::fly::draw) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn 
             badge(b, on, over);
             icon(b);
             if i == 7 {
-                if !up {
+                if !up && !tile_editor::editing() {
                     let arrow = night_arrow(tl, tt);
                     wash(dc, arrow, if hot(Act::NightMore) { 0.18 } else { 0.08 }, sc(13));
                     SelectObject(dc, f_gs);
@@ -199,6 +199,7 @@ pub(in crate::fly::draw) unsafe fn mac_quick(dc: HDC, w: i32, h: i32, hot: &dyn 
         SelectObject(dc, f_semi);
         text(dc, &format!("{pct}%"), r(QM + 44, h - QM - 36, QM + 90, h - QM), pal().text, DT_LEFT);
     }
+    tile_editor::draw_edit(dc, w, h, f_semi);
     if let Some(gear) = at(Act::Settings("ms-settings:")) {
         wash(dc, gear, if hot(Act::Settings("ms-settings:")) { 0.18 } else { 0.09 }, sc(18));
         SelectObject(dc, f_glyph);

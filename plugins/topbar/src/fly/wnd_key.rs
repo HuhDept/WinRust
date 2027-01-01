@@ -72,7 +72,9 @@ fn an_emoji_is_typed_in_two_halves() {
 pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind) -> LRESULT {
     match msg {
         WM_KEYDOWN if wp as u16 == VK_ESCAPE => {
-            if k == Kind::Cal && quick_time::dismiss() {
+            if k == Kind::Quick && tile_editor::editing() {
+                tile_editor::set_edit(false);
+            } else if k == Kind::Cal && quick_time::dismiss() {
                 OVER.set(None);
             } else if k == Kind::Cal && cal_reminders_on() && REM_TEXT.with_borrow(|t| !t.is_empty()) {
                 REM_TEXT.set(String::new()); // Esc clears the field first, the next one closes

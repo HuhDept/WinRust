@@ -106,6 +106,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             FH.set(null_mut()); RECLAIM_TRIES.set(0); WIFI_RESIZE_UNTIL.set(0);
             START_HW.store(0, Release); READ_TARGET.store(0, Relaxed);
             match FLY.replace(None) {
+                Some(Kind::Quick) => tile_editor::set_edit(false),
                 Some(k @ (Kind::Start | Kind::Menu)) => {
                     if k == Kind::Menu { MPICK.take(); MBACK.take(); }
                     flyout_changed();

@@ -50,7 +50,7 @@ pub(in crate::fly::draw) unsafe fn paint_quick(dc: HDC, k: Kind, w: i32, h: i32,
                 SelectObject(dc, f_gs);
                 text(dc, "\u{E73E}", mark, t.pal.bg, DT_CENTER);
             }
-            if let Some(m) = more(i as u8) {
+            if let Some(m) = more(i as u8).filter(|_| !tile_editor::editing()) {
                 // the corner button is quiet until the pointer is on it
                 let mr = tile_more_rect(tl, tt);
                 if over == Some(m) {
@@ -59,7 +59,7 @@ pub(in crate::fly::draw) unsafe fn paint_quick(dc: HDC, k: Kind, w: i32, h: i32,
                 SelectObject(dc, f_gs);
                 crate::status::themes::control(dc, "\u{E76C}", mr, if over == Some(m) { icon_ink() } else { mix(icon_ink(), base, 0.45) }, DT_CENTER);
             }
-            if let Some((qr, qa)) = vpn_quit_rect(i as u8).filter(|_| lifted != Some(i)) {
+            if let Some((qr, qa)) = vpn_quit_rect(i as u8).filter(|_| !tile_editor::editing() && lifted != Some(i)) {
                 if over == Some(qa) {
                     g(qa, qr, base, mix(base, pal().text, 0.12), sc(22));
                 }
@@ -167,6 +167,7 @@ pub(in crate::fly::draw) unsafe fn paint_quick(dc: HDC, k: Kind, w: i32, h: i32,
             SelectObject(dc, f_semi);
             text(dc, &format!("{pct}%"), r(54, h - 48, 98, h - 12), pal().text, DT_LEFT);
         }
+        tile_editor::draw_edit(dc, w, h, f_semi);
         let gear = r(w - 54, h - 50, w - 14, h - 10);
         let hg = over == Some(Act::Settings("ms-settings:"));
         panel(dc, gear, card, edge(card), sc(40));
