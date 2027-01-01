@@ -1190,10 +1190,7 @@
 "rust_settings.ctx_custom_invalid" = "Usa: Nombre | Ejecutable | [Argumentos] | [all/file/dir]"
 "rust_settings.ctx_custom_added" = "Elemento personalizado añadido al menú contextual"
 
-"rust_settings.icon_hover" = "Iconos al pasar el rat?n"
-"rust_settings.magnify_icons_on_hover" = "Ampliar iconos al pasar el rat?n"
-"rust_settings.icons_grow_under_the_pointer" = "Los iconos centrales crecen bajo el puntero; la barra conserva su dise?o"
-"rust_settings.hover_size" = "Tama?o al pasar el rat?n"
+"rust_settings.animation_effects" = "Efectos de animaci?n"
 "rust_settings.animations" = "Animaciones"
 "rust_settings.animations_hint" = "Desactivado: los efectos al pasar el rat?n, deslizamientos, fundidos y paneles aparecen al instante; tambi?n se aplica la opci?n \"Efectos de animaci?n\" de Windows"
 "rust_settings.seek_bar_style" = "Estilo de la barra de progreso"
@@ -1205,6 +1202,3 @@
 "rust_settings.dense" = "Densa"
 "rust_settings.show_desktop_button" = "Bot?n Mostrar escritorio al final de la barra"
 "rust_settings.show_desktop_button_hint" = "Solo en la barra horizontal principal; las barras laterales y de otros monitores no tienen la franja. Siempre est? en el estilo Windows 7"
-"rust_settings.hover_motion" = "Movimiento al pasar el rat?n"
-"rust_settings.smooth" = "Suave"
-"rust_settings.snappy" = "?gil"

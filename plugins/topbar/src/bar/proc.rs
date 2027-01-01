@@ -1,5 +1,6 @@
 //! topbar: main bar window procedure.
 //! (split out of main.rs; shares its items through `super::*`).
+
 use crate::*;
 pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if msg == SNIP && matches!(wp, 0 | 1 | 3 | 6) { clip::hint::dismiss(); }
@@ -304,7 +305,7 @@ unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
     if diff(Opt::NoEmoji) && next[Opt::NoEmoji as usize] != 0 { emoji::close(); }
     if diff(Opt::NoDeviceBattery) { devbat::on_opt_change(next[Opt::NoDeviceBattery as usize] != 0); }
     if diff(Opt::CpuWidget) || diff(Opt::MemWidget) || diff(Opt::GpuWidget) || diff(Opt::VramWidget) || diff(Opt::NetWidget) || diff(Opt::CompactStats) { widgets::poll(); }
-    if diff(Opt::AppIconPx) || diff(Opt::IconHover) { reload_icons(); }
+    if diff(Opt::AppIconPx) { reload_icons(); }
     let moved = barmon::apply(); // another monitor for the main bar
     if moved { apply_main_scale(main_bar_scale()); refresh_windows(); }
     if hint == 1 { island::preview_size(next[Opt::IslandAlertSize as usize]); } else { island::update(); }

@@ -1184,10 +1184,7 @@
 "rust_settings.wheel_cycle_windows" = "Roda mouse di atas ikon grup beralih jendela"
 "rust_settings.wheel_cycle_windows_hint" = "Gulir ke bawah untuk jendela berikutnya, ke atas untuk sebelumnya"
 
-"rust_settings.icon_hover" = "Hover ikon"
-"rust_settings.magnify_icons_on_hover" = "Perbesar ikon saat kursor di atasnya"
-"rust_settings.icons_grow_under_the_pointer" = "Ikon di tengah membesar di bawah penunjuk; bilah mempertahankan tata letaknya"
-"rust_settings.hover_size" = "Ukuran hover"
+"rust_settings.animation_effects" = "Efek animasi"
 "rust_settings.animations" = "Animasi"
 "rust_settings.animations_hint" = "Mati: efek hover, geser, pudar, dan flyout langsung muncul; pengaturan \"Efek animasi\" Windows juga berlaku"
 "rust_settings.seek_bar_style" = "Gaya bilah geser"
@@ -1199,6 +1196,3 @@
 "rust_settings.dense" = "Rapat"
 "rust_settings.show_desktop_button" = "Tombol Tampilkan desktop di ujung bilah"
 "rust_settings.show_desktop_button_hint" = "Hanya bilah horizontal utama; bilah samping dan bilah monitor lain tidak memiliki strip. Selalu ada di gaya Windows 7"
-"rust_settings.hover_motion" = "Gerakan hover"
-"rust_settings.smooth" = "Halus"
-"rust_settings.snappy" = "Cepat"

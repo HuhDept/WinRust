@@ -103,7 +103,7 @@ pub(crate) fn current_name() -> String {
     CURRENT.with_borrow(|i| i.as_ref().map(|i| i.name.clone())).unwrap_or_else(|| unsafe { layout_names(layouts().1).0 })
 }
 
-/// Draws the input language label as ink-centered text (never Windows' full-bleed square IME HICON,
+/// Draws the input language label as plain ink-centered text (never Windows' full-bleed square IME HICON,
 /// which clashes with line-art status glyphs).
 pub(crate) unsafe fn paint_language(dc: HDC, rc: RECT, color: u32) {
     LANG_LABEL.with_borrow(|label| {

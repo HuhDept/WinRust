@@ -1184,10 +1184,7 @@
 "rust_settings.ctx_custom_invalid" = "Usa: Etichetta | Eseguibile | [Argomenti] | [all/file/dir]"
 "rust_settings.ctx_custom_added" = "Voce personalizzata del menu contestuale aggiunta"
 
-"rust_settings.icon_hover" = "Icone al passaggio del mouse"
-"rust_settings.magnify_icons_on_hover" = "Ingrandisci le icone al passaggio del mouse"
-"rust_settings.icons_grow_under_the_pointer" = "Le icone centrali si ingrandiscono sotto il puntatore; la barra mantiene il layout"
-"rust_settings.hover_size" = "Dimensione al passaggio del mouse"
+"rust_settings.animation_effects" = "Effetti di animazione"
 "rust_settings.animations" = "Animazioni"
 "rust_settings.animations_hint" = "Spento: effetti al passaggio, scorrimenti, dissolvenze e pannelli compaiono subito; vale anche l'impostazione di Windows \"Effetti di animazione\""
 "rust_settings.seek_bar_style" = "Stile della barra di avanzamento"
@@ -1199,6 +1196,3 @@
 "rust_settings.dense" = "Densa"
 "rust_settings.show_desktop_button" = "Pulsante Mostra desktop alla fine della barra"
 "rust_settings.show_desktop_button_hint" = "Solo barra orizzontale principale; barre laterali e di altri monitor non hanno la striscia. Sempre presente nello stile Windows 7"
-"rust_settings.hover_motion" = "Movimento al passaggio"
-"rust_settings.smooth" = "Fluido"
-"rust_settings.snappy" = "Scattante"

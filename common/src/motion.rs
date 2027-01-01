@@ -51,12 +51,6 @@ pub fn ease_out(t: f32) -> f32 {
     1.0 - left * left * left
 }
 
-/// Smoothstep, clamped to 0..1: zero slope at both ends.
-pub fn smoothstep(t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
-
 /// Moves `value` toward `target` at constant speed so it arrives in `duration` seconds (never passing the target).
 pub fn toward(value: f32, target: f32, dt: f32, duration: f32) -> f32 {
     if duration <= 0.0 {
@@ -122,19 +116,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn shared_easings_stay_in_range_and_are_monotonic() {
-        for f in [ease_out, smoothstep] {
-            let mut prev = 0.0;
-            for step in 0..=100 {
-                let v = f(step as f32 / 100.0);
-                assert!((0.0..=1.0).contains(&v));
-                assert!(v + 1e-6 >= prev);
-                prev = v;
-            }
-            assert_eq!(f(0.0), 0.0);
-            assert_eq!(f(1.0), 1.0);
-            assert!(f(2.0) == 1.0 && f(-1.0) == 0.0);
+    fn shared_ease_out_stays_in_range_and_is_monotonic() {
+        let f = ease_out;
+        let mut prev = 0.0;
+        for step in 0..=100 {
+            let v = f(step as f32 / 100.0);
+            assert!((0.0..=1.0).contains(&v));
+            assert!(v + 1e-6 >= prev);
+            prev = v;
         }
+        assert_eq!(f(0.0), 0.0);
+        assert_eq!(f(1.0), 1.0);
+        assert!(f(2.0) == 1.0 && f(-1.0) == 0.0);
     }
 
     #[test]

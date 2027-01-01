@@ -1190,10 +1190,7 @@
 "rust_settings.ctx_custom_invalid" = "Use: Nome | Executável | [Argumentos] | [all/file/dir]"
 "rust_settings.ctx_custom_added" = "Item personalizado adicionado ao menu de contexto"
 
-"rust_settings.icon_hover" = "?cones ao passar o mouse"
-"rust_settings.magnify_icons_on_hover" = "Ampliar ?cones ao passar o mouse"
-"rust_settings.icons_grow_under_the_pointer" = "Os ?cones centrais crescem sob o ponteiro; a barra mant?m o layout"
-"rust_settings.hover_size" = "Tamanho ao passar o mouse"
+"rust_settings.animation_effects" = "Efeitos de anima??o"
 "rust_settings.animations" = "Anima??es"
 "rust_settings.animations_hint" = "Desligado: efeitos de passar o mouse, slides, fades e pain?is aparecem na hora; a configura??o \"Efeitos de anima??o\" do Windows tamb?m se aplica"
 "rust_settings.seek_bar_style" = "Estilo da barra de progresso"
@@ -1205,6 +1202,3 @@
 "rust_settings.dense" = "Denso"
 "rust_settings.show_desktop_button" = "Bot?o Mostrar ?rea de trabalho no fim da barra"
 "rust_settings.show_desktop_button_hint" = "Somente na barra horizontal principal; barras laterais e de outros monitores n?o t?m a faixa. Sempre presente no estilo Windows 7"
-"rust_settings.hover_motion" = "Movimento ao passar o mouse"
-"rust_settings.smooth" = "Suave"
-"rust_settings.snappy" = "?gil"

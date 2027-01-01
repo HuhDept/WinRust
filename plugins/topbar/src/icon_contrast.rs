@@ -105,18 +105,12 @@ pub(super) fn clear_cache() {
     unsafe { crate::mac::forget_tray_icons() };
 }
 
-unsafe fn draw_impl(dc: HDC, x: i32, y: i32, icon: HICON, size: i32, allow_badge: bool, stable: bool) {
+unsafe fn draw_impl(dc: HDC, x: i32, y: i32, icon: HICON, size: i32, allow_badge: bool) {
     if icon.is_null() || size <= 0 { return; }
-    let smooth = |dc: HDC, x: f32, y: f32, size: f32| {
-        let ok = if stable {
-            crate::mac::draw_icon_cached(dc, icon, x, y, size)
-        } else {
-            crate::mac::draw_icon_temp(dc, icon, x, y, size)
-        };
-        if !ok { DrawIconEx(dc, x as i32, y as i32, icon, size as i32, size as i32, 0, null_mut(), DI_NORMAL); }
-    };
     if opt(Opt::NoIconContrast) != 0 {
-        smooth(dc, x as f32, y as f32, size as f32);
+        if !crate::mac::draw_icon_temp(dc, icon, x as f32, y as f32, size as f32) {
+            DrawIconEx(dc, x, y, icon, size, size, 0, null_mut(), DI_NORMAL);
+        }
         return;
     }
     let p = pal();
@@ -125,20 +119,15 @@ unsafe fn draw_impl(dc: HDC, x: i32, y: i32, icon: HICON, size: i32, allow_badge
         if cache.len() >= 512 && !cache.contains_key(&key) { cache.clear(); }
         cache.entry(key).or_insert_with(|| variant(icon, size, p.bg, p.text, allow_badge)).0
     });
-    if alt.is_null() {
-        // No contrast change needed: draw through GDI+ (bicubic) so a grown icon stays smooth instead of pixelated.
-        smooth(dc, x as f32, y as f32, size as f32);
-    } else {
-        DrawIconEx(dc, x, y, alt, size, size, 0, null_mut(), DI_NORMAL);
-    }
+    DrawIconEx(dc, x, y, if alt.is_null() { icon } else { alt }, size, size, 0, null_mut(), DI_NORMAL);
 }
 
 pub(super) unsafe fn draw(dc: HDC, x: i32, y: i32, icon: HICON, size: i32) {
-    draw_impl(dc, x, y, icon, size, false, true);
+    draw_impl(dc, x, y, icon, size, false);
 }
 
 pub(super) unsafe fn draw_tray(dc: HDC, x: i32, y: i32, icon: HICON, size: i32) {
-    draw_impl(dc, x, y, icon, size, true, false);
+    draw_impl(dc, x, y, icon, size, true);
 }
 
 #[cfg(test)]

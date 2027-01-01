@@ -1190,10 +1190,7 @@
 "rust_settings.ctx_custom_invalid" = "Format : Nom | Exécutable | [Arguments] | [all/file/dir]"
 "rust_settings.ctx_custom_added" = "Élément personnalisé ajouté au menu contextuel"
 
-"rust_settings.icon_hover" = "Survol des ic?nes"
-"rust_settings.magnify_icons_on_hover" = "Agrandir les ic?nes au survol"
-"rust_settings.icons_grow_under_the_pointer" = "Les ic?nes centrales grossissent sous le pointeur ; la barre garde sa disposition"
-"rust_settings.hover_size" = "Taille au survol"
+"rust_settings.animation_effects" = "Effets d'animation"
 "rust_settings.animations" = "Animations"
 "rust_settings.animations_hint" = "D?sactiv? : effets de survol, glissements, fondus et panneaux apparaissent imm?diatement ; le param?tre Windows ? Effets d'animation ? s'applique aussi"
 "rust_settings.seek_bar_style" = "Style de la barre de progression"
@@ -1205,6 +1202,3 @@
 "rust_settings.dense" = "Dense"
 "rust_settings.show_desktop_button" = "Bouton Afficher le bureau ? la fin de la barre"
 "rust_settings.show_desktop_button_hint" = "Barre horizontale principale uniquement ; les barres lat?rales et des autres ?crans n'ont pas de bande. Toujours pr?sent dans le style Windows 7"
-"rust_settings.hover_motion" = "Mouvement au survol"
-"rust_settings.smooth" = "Doux"
-"rust_settings.snappy" = "Vif"

@@ -1190,10 +1190,7 @@
 "rust_settings.wheel_cycle_windows" = "Kolečko nad seskupenou ikonou přepíná okna"
 "rust_settings.wheel_cycle_windows_hint" = "Posun dolů na další okno, nahoru na předchozí"
 
-"rust_settings.icon_hover" = "Zv?t?en? p?i najet?"
-"rust_settings.magnify_icons_on_hover" = "Zv?t?ovat ikony p?i najet?"
-"rust_settings.icons_grow_under_the_pointer" = "Ikony uprost?ed se pod ukazatelem zv?t??; panel si zachov? rozlo?en?"
-"rust_settings.hover_size" = "Velikost p?i najet?"
+"rust_settings.animation_effects" = "Efekty animac?"
 "rust_settings.animations" = "Animace"
 "rust_settings.animations_hint" = "Vypnuto: efekty najet?, posuny, prol?n?n? a panely se zobraz? okam?it?; plat? i nastaven? Windows ?Efekty animac??"
 "rust_settings.seek_bar_style" = "Styl posuvn?ku"
@@ -1205,6 +1202,3 @@
 "rust_settings.dense" = "Hust?"
 "rust_settings.show_desktop_button" = "Tla??tko Zobrazit plochu na konci panelu"
 "rust_settings.show_desktop_button_hint" = "Jen hlavn? vodorovn? panel; postrann? panely a panely dal??ch monitor? prou?ek nemaj?. Ve stylu Windows 7 je v?dy"
-"rust_settings.hover_motion" = "Pohyb p?i najet?"
-"rust_settings.smooth" = "Plynul?"
-"rust_settings.snappy" = "Svi?n?"
