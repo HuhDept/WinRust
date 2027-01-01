@@ -89,9 +89,12 @@ impl Hist {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TabScroll { DetailsTop(i32), IconY(i32) }
 
-pub(crate) struct Tab { pub(crate) dir: PathBuf, pub(crate) scroll: Option<TabScroll>, pub(crate) selected: Option<Vec<PathBuf>> }
+pub(crate) struct Tab { pub(crate) id: u32, pub(crate) dir: PathBuf, pub(crate) scroll: Option<TabScroll>, pub(crate) selected: Option<Vec<PathBuf>> }
 impl Tab {
-    pub(crate) fn new(dir: PathBuf) -> Self { Self { dir, scroll: None, selected: None } }
+    pub(crate) fn new(dir: PathBuf) -> Self {
+        static NEXT: wm::Epoch = wm::Epoch::new();
+        Self { id: NEXT.bump(), dir, scroll: None, selected: None }
+    }
 
     pub(crate) fn set_dir(&mut self, dir: PathBuf) {
         if self.dir != dir { self.scroll = None; self.selected = None; }
