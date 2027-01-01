@@ -94,10 +94,8 @@ pub(crate) unsafe fn minimize(w: HWND) {
     }
 }
 
-/// Switches to a window (Alt+Tab, its button, a preview, a menu). A maximized one comes back maximized in a single step; any
-/// other minimized one goes through SwitchToThisWindow, the call Windows' own Alt+Tab makes: it activates and restores in one
-/// step. Restoring first and activating after made a fullscreen game get the foreground, lose it to the previous window and
-/// get it again; it then gave up on fullscreen (stayed black).
+/// Switches to a window (Alt+Tab, its button, a preview, a menu). Activate before asking a minimized app to restore.
+/// Activating again after a successful restore can pull a fullscreen game out of fullscreen.
 /// Restoring, placing and activating another program's window wait until that program answers, and one that was busy
 /// (RustCord drawing, an app stuck for seconds) held the whole bar until then: those windows are switched to on a
 /// thread of their own. Only the newest request waits there, so clicks made meanwhile do not replay one after another.
@@ -172,10 +170,15 @@ unsafe fn bring_ex(w: HWND, fast: bool, epoch: u64) {
     let iconic = IsIconic(w) != 0;
     let plan = restore_plan(iconic, off_screen, take_maximized(w), wp.flags, wp.showCmd, placed);
     if !latest() { return; }
+    // Only wait on the switch worker. Keep the existing paths for drag hover, parked WPF windows
+    // without WS_MINIMIZE (#4134) and placements Windows cannot recover from SC_RESTORE alone.
+    let native = iconic && !fast && epoch != 0;
     match plan {
         RestorePlan::Maximize => {
+            let clamped = clamp_placement(&mut wp.rcNormalPosition);
+            if native && restore::can_maximize(wp.flags, clamped) && restore::start(w, epoch) { return; }
+            if !latest() { return; }
             let _no_transitions = winrust_common::fg::NoTransitions::new(w);
-            clamp_placement(&mut wp.rcNormalPosition);
             wp.showCmd = 3; // SW_SHOWMAXIMIZED
             if SetWindowPlacement(w, &wp) == 0 { SwitchToThisWindow(w, 1); }
             if latest() && parked(w) { ShowWindow(w, SW_RESTORE); ShowWindow(w, SW_SHOWMAXIMIZED); } // SetWindowPlacement can succeed while WPF stays parked
@@ -185,6 +188,8 @@ unsafe fn bring_ex(w: HWND, fast: bool, epoch: u64) {
         RestorePlan::Restore => {
             let normal_off = MonitorFromRect(&wp.rcNormalPosition, MONITOR_DEFAULTTONULL).is_null();
             let (place, clamp) = placement_action(iconic, off_screen, placed, normal_off);
+            if native && !place && restore::start(w, epoch) { return; }
+            if !latest() { return; }
             if place {
                 if clamp { clamp_placement(&mut wp.rcNormalPosition); }
                 wp.showCmd = 1; // SW_SHOWNORMAL: a parked off-monitor window keeps that rect otherwise (#4134)
@@ -206,7 +211,7 @@ unsafe fn bring_ex(w: HWND, fast: bool, epoch: u64) {
 }
 
 /// Try `force_fg` first, then best-effort `SwitchToThisWindow` if foreground lock kept another window on top.
-unsafe fn ensure_foreground(w: HWND, latest: impl Fn() -> bool) {
+pub(super) unsafe fn ensure_foreground(w: HWND, latest: impl Fn() -> bool) {
     force_fg(w);
     if GetForegroundWindow() != w && latest() && IsWindow(w) != 0 && IsIconic(w) == 0 {
         SwitchToThisWindow(w, 1);
