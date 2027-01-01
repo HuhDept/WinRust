@@ -634,6 +634,7 @@
 "topbar.start_as_a_grid_like_windows_11" = "Start as a grid, like Windows 11"
 "topbar.two_column_start_like_windows_7" = "Two-column Start, like Windows 7"
 "topbar.on_with_the_windows_7_style" = "on with the Windows 7 style"
+"topbar.two_column_start_is_on_the_grid_applies" = "Two-column Start is on; the grid applies to the regular Start"
 "topbar.recent_apps_in_start" = "Recent apps in Start"
 "topbar.off_7" = "Off"
 "topbar.horizontal_icons" = "Horizontal icons"

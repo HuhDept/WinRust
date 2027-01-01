@@ -36,9 +36,19 @@ fn has_other_accounts() -> bool {
     })
 }
 
+fn two_column_start() -> bool {
+    // The two-column Windows 7 Start layout takes over the whole menu and ignores the grid (#5468).
+    winrust_common::style::style().is_win7() || read_opt("topbar-start-win7.txt") != 0
+}
+
 fn buttons_rows() -> Vec<Row> {
     let mut v = Vec::new();
     preview_pair(&mut v, 3);
+    let grid_hint = if two_column_start() {
+        tr!("rust_settings.two_column_start_is_on_the_grid_applies")
+    } else {
+        tr!("rust_settings.grid_layout_for_pinned_apps_instead_of_a")
+    };
     v.extend([
         head(tr!("rust_settings.layout")),
         sw::<10>(tr!("rust_settings.start_before_search_and_task_view")),
@@ -51,8 +61,7 @@ fn buttons_rows() -> Vec<Row> {
             tr!("rust_settings.appears_automatically_when_you_start_typ")),
         sw::<13>(tr!("rust_settings.pinned_apps_in_start")),
         sw::<17>(tr!("rust_settings.mod_store_banner_in_start")),
-        sw_h::<18>(tr!("rust_settings.start_as_a_grid_windows_11_style"),
-            tr!("rust_settings.grid_layout_for_pinned_apps_instead_of_a")),
+        sw_h::<18>(tr!("rust_settings.start_as_a_grid_windows_11_style"), grid_hint),
         ch_h::<14>(tr!("rust_settings.recent_apps_in_start"),
             tr!("rust_settings.only_apps_launched_from_winrust_start_tu")),
         sw_h::<19>(tr!("rust_settings.app_list_like_windows_start"),
