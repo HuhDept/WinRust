@@ -287,7 +287,7 @@ mod tests {
             assert!(grouped_margin_release_goes_up(list, left_margin, left_margin, false, false, false));
 
             // Forwarding WM_LBUTTONDOWN via grouped_margin_press keeps in_grouped_margin_press() active for any
-            // synchronous NM_CLICK (so handlers/notify.rs does not double-navigate in single-click mode) and resets it after.
+            // synchronous NM_CLICK and resets it after forwarding.
             unsafe extern "system" fn emit_nm_click(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id: usize, _data: usize) -> LRESULT {
                 if m == WM_LBUTTONDOWN {
                     let nm = NMHDR { hwndFrom: h, idFrom: 0, code: NM_CLICK };
