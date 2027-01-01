@@ -263,6 +263,7 @@
 "common_lib.ctx_run_ps" = "Jalankan dengan PowerShell"
 "common_lib.ctx_open_tab" = "Buka di tab baru"
 "common_lib.ctx_open_with" = "Buka dengan..."
+"common_lib.ctx_eject" = "Keluarkan"
 "common_lib.ctx_wallpaper" = "Jadikan latar belakang desktop"
 "common_lib.ctx_open_location" = "Buka lokasi file"
 "common_lib.ctx_cut" = "Potong"

@@ -263,6 +263,7 @@
 "common_lib.ctx_run_ps" = "Запустити з PowerShell"
 "common_lib.ctx_open_tab" = "Відкрити в новій вкладці"
 "common_lib.ctx_open_with" = "Відкрити за допомогою..."
+"common_lib.ctx_eject" = "Витягти"
 "common_lib.ctx_wallpaper" = "Зробити фоновим зображенням робочого стола"
 "common_lib.ctx_open_location" = "Розташування файлу"
 "common_lib.ctx_cut" = "Вирізати"

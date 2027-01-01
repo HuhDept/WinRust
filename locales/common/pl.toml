@@ -263,6 +263,7 @@
 "common_lib.ctx_run_ps" = "Uruchom w programie PowerShell"
 "common_lib.ctx_open_tab" = "Otwórz w nowej karcie"
 "common_lib.ctx_open_with" = "Otwórz za pomocą..."
+"common_lib.ctx_eject" = "Wysuń"
 "common_lib.ctx_wallpaper" = "Ustaw jako tło pulpitu"
 "common_lib.ctx_open_location" = "Otwórz lokalizację pliku"
 "common_lib.ctx_cut" = "Wytnij"

@@ -263,6 +263,7 @@
 "common_lib.ctx_run_ps" = "Mit PowerShell ausführen"
 "common_lib.ctx_open_tab" = "In neuem Tab öffnen"
 "common_lib.ctx_open_with" = "Öffnen mit..."
+"common_lib.ctx_eject" = "Auswerfen"
 "common_lib.ctx_wallpaper" = "Als Desktophintergrund festlegen"
 "common_lib.ctx_open_location" = "Dateipfad öffnen"
 "common_lib.ctx_cut" = "Ausschneiden"

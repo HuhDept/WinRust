@@ -3,6 +3,7 @@
 
 use super::*;
 
+pub(crate) mod session;
 pub(crate) mod start_dir;
 mod select;
 pub(crate) use select::{drain_pending_select, on_select_msg, on_tab_select, select_row, shell_select};
@@ -78,6 +79,11 @@ pub(super) fn start_target() -> (PathBuf, Option<String>) {
 }
 
 fn start_args() -> impl Iterator<Item = String> { winrust_common::launch::args().skip(1).filter(|a| a != FORWARDED) }
+
+/// True when the launch command line explicitly named a folder, file, or shell namespace.
+pub(crate) fn has_explicit_target() -> bool {
+    namespace_target().is_some() || !parse_start_path_with(start_args(), Path::new("")).0.as_os_str().is_empty()
+}
 
 /// The path on the command line as it stands: whether it is a file or a folder is not asked, a disk may take long to tell.
 pub(super) fn start_path() -> PathBuf { parse_start_path_with(start_args(), &start_dir::loading_start_dir()).0 }

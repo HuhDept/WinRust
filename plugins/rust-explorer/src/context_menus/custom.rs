@@ -112,6 +112,7 @@ pub(super) fn run_quick_menu(
             cm::Item::RunPs => can_ps_run,
             cm::Item::OpenTab => has_id(MENU_OPEN_TAB),
             cm::Item::OpenWith => single && paths[0].is_file(),
+            cm::Item::Eject => has_id(MENU_EJECT),
             cm::Item::Wallpaper => has_wallpaper,
             cm::Item::Print => can_print,
             cm::Item::RotateLeft | cm::Item::RotateRight => can_rotate,
@@ -179,6 +180,7 @@ pub(super) fn run_quick_menu(
                     cm::Item::RunPs => add(MENU_PS_RUN, "\u{E756}", tr!("rust_explorer.run_with_powershell")),
                     cm::Item::OpenTab => reuse(MENU_OPEN_TAB, "\u{E8A7}"),
                     cm::Item::OpenWith => add(MENU_OPEN_WITH, "\u{E7AC}", tr!("rust_explorer.open_with")),
+                    cm::Item::Eject => reuse(MENU_EJECT, "\u{E898}"),
                     cm::Item::Wallpaper => {
                         reuse(MENU_WALLPAPER, "\u{E7F4}");
                         for i in 0..WALLPAPER_SCREENS as u32 { reuse(MENU_WALLPAPER_SCREEN + i, "\u{E7F4}"); }

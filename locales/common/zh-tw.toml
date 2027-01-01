@@ -263,6 +263,7 @@
 "common_lib.ctx_run_ps" = "用 PowerShell 執行"
 "common_lib.ctx_open_tab" = "在新索引標籤中開啟"
 "common_lib.ctx_open_with" = "開啟檔案..."
+"common_lib.ctx_eject" = "退出"
 "common_lib.ctx_wallpaper" = "設定為桌面背景"
 "common_lib.ctx_open_location" = "開啟檔案位置"
 "common_lib.ctx_cut" = "剪下"
