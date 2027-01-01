@@ -121,9 +121,8 @@ pub(super) unsafe fn input(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<
             } else if let Some(stroke) = &mut edit.pending {
                 if wp as u32 & MK_SHIFT != 0 { stroke.extend_even(p) } else { stroke.extend(p) }
             }
-            if msg == WM_LBUTTONUP {
-                if let Some(mark) = edit.pending.take() { edit.marks.push(mark); }
-            }
+            if msg == WM_LBUTTONUP
+                && let Some(mark) = edit.pending.take() { edit.marks.push(mark); }
             (*ptr).redraw();
             if down { SetCapture(h); }
             if msg == WM_LBUTTONUP { ReleaseCapture(); }

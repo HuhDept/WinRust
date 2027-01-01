@@ -40,9 +40,8 @@ pub(crate) fn merge_if_over(h: HWND, i: usize, origin: (i32, i32)) -> MergeAttem
         MergeAttempt::Full => {
             // Nothing was moved in memory. Put the dragged window and its stored geometry back where the gesture began.
             unsafe { SetWindowPos(h, ptr::null_mut(), origin.0, origin.1, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE); }
-            if let Ok(mut f) = FENCES.lock() {
-                if let Some(f) = f.get_mut(i) { f.x = origin.0; f.y = origin.1; }
-            }
+            if let Ok(mut f) = FENCES.lock()
+                && let Some(f) = f.get_mut(i) { f.x = origin.0; f.y = origin.1; }
             unsafe { InvalidateRect(h, ptr::null(), 0); }
             trace(&format!("fence{i} merge into fence{t} rejected: sheet limit {MAX_SHEETS} would be exceeded"));
             MergeAttempt::Full

@@ -184,11 +184,10 @@ pub(crate) unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wp: WPARAM,
             }
             return ok as LRESULT;
         }
-        if c.dw == 3 && c.cb >= 40 && !c.p.is_null() {
-            if let Some(r) = icon_rect(std::slice::from_raw_parts(c.p, c.cb as usize)) {
+        if c.dw == 3 && c.cb >= 40 && !c.p.is_null()
+            && let Some(r) = icon_rect(std::slice::from_raw_parts(c.p, c.cb as usize)) {
                 return r;
             }
-        }
         // SHAppBarMessage (our own bar's work-area reservation, ABM_SETSTATE...) also goes to "Shell_TrayWnd": hand it to explorer's
         // with a timeout: a hung explorer must not freeze the bar. Without explorer's taskbar (rs-shell), answer the bar position
         // ourselves: nobody else does.

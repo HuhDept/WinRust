@@ -204,13 +204,12 @@ fn cached_items(sym_mode: bool, cat: u8, query: &str, mru: &[&'static str], tw: 
     let query = query.trim();
     let recent = !sym_mode && cat == 0 && query.is_empty();
     CACHE.with_borrow_mut(|cache| {
-        if let Some(last) = cache.as_ref() {
-            if last.sym_mode == sym_mode && last.cat == cat && last.tw == tw
+        if let Some(last) = cache.as_ref()
+            && last.sym_mode == sym_mode && last.cat == cat && last.tw == tw
                 && last.query.eq_ignore_ascii_case(query) && (!recent || last.items.as_ref() == mru)
             {
                 return Rc::clone(&last.items);
             }
-        }
         let items: Rc<[_]> = filter_localized(sym_mode, cat, query, mru, tw).into_iter().filter(|ch| sym_mode || super::font::has(ch)).collect();
         *cache = Some(ItemCache { sym_mode, cat, query: query.to_owned(), tw, items: Rc::clone(&items) });
         items

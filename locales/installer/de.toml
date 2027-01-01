@@ -379,3 +379,4 @@
 "installer.demo_complete_nothing_changed_on_disk" = "Demo abgeschlossen ({version}) — auf dem Datenträger wurde nichts geändert"
 "installer.update_complete" = "Update abgeschlossen"
 "installer.already_replaced_by_another_program_left" = "bereits durch ein anderes Programm ersetzt, bleibt unverändert"
+"installer.folder_only_warning" = "Ordner und Laufwerke öffnen sich über die Registrierung in rust-explorer statt im Explorer. Taskleiste und Desktop von Windows bleiben unverändert. Deinstallieren stellt alles wieder her."

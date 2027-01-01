@@ -109,6 +109,10 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
             mod_got(h, got);
             0
         }
+        mods::WM_VERIFIED => {
+            load_mods(h);
+            0
+        }
         WM_PURGE => {
             let msg = *Box::from_raw(lp as *mut PurgeMsg);
             if let Some(p) = take_if_current(msg) {

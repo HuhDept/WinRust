@@ -109,10 +109,77 @@ unsafe fn paint_action_bar(hdc: HDC, s: &St, sel: Rect, paint_r: Rect, ocr: &Ocr
 
 pub(super) unsafe fn paint(hdc: HDC, s: &St, sel: Rect, paint_r: Rect, ocr: &OcrState) {
     let (bounds, keep) = sel_bounds(s, sel);
-    if ocr.loading {
+    if ocr.is_loading() {
         paint_loading(hdc, s, sel, paint_r, bounds);
         return;
     }
     paint_words(hdc, sel, paint_r, ocr, s.scale);
     paint_action_bar(hdc, s, sel, paint_r, ocr, bounds, keep);
+}
+
+fn lines_from_text(lines: Vec<text::OcrLine>) -> Vec<ocr_ui::OcrLine> {
+    lines
+        .into_iter()
+        .map(|line| ocr_ui::OcrLine {
+            words: line
+                .words
+                .into_iter()
+                .map(|w| ocr_ui::OcrWord {
+                    text: w.text,
+                    rect: Rect {
+                        left: w.rect.x.floor() as i32,
+                        top: w.rect.y.floor() as i32,
+                        right: (w.rect.x + w.rect.w).ceil() as i32,
+                        bottom: (w.rect.y + w.rect.h).ceil() as i32,
+                    },
+                })
+                .collect(),
+        })
+        .collect()
+}
+
+pub(super) fn apply_outcome(slot: &mut Option<OcrState>, outcome: text::OcrOutcome) -> Option<text::OcrOutcome> {
+    if !slot.as_ref().is_some_and(OcrState::is_loading) {
+        return None;
+    }
+    match outcome {
+        text::OcrOutcome::Lines(lines) => {
+            *slot = Some(OcrState::ready(lines_from_text(lines)));
+            None
+        }
+        other => {
+            *slot = None;
+            Some(other)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn apply_outcome_updates_loading_state_and_ignores_late_results() {
+        let sample = text::OcrOutcome::Lines(vec![text::OcrLine {
+            text: "Hello".into(),
+            words: vec![text::OcrWord { text: "Hello".into(), rect: text::OcrRect { x: 1.2, y: 2.3, w: 10.1, h: 8.2 } }],
+        }]);
+        let mut closed = None;
+        assert!(apply_outcome(&mut closed, sample.clone()).is_none());
+        assert!(closed.is_none());
+
+        let mut state = Some(OcrState::loading());
+        assert!(apply_outcome(&mut state, sample).is_none());
+        let ocr = state.as_ref().expect("OCR state active");
+        assert!(!ocr.is_loading());
+        assert_eq!(ocr.lines[0].words[0].text, "Hello");
+        assert_eq!(ocr.lines[0].words[0].rect, Rect { left: 1, top: 2, right: 12, bottom: 11 });
+
+        assert!(apply_outcome(&mut state, text::OcrOutcome::Empty).is_none());
+        assert!(state.is_some());
+
+        let mut failing = Some(OcrState::loading());
+        assert_eq!(apply_outcome(&mut failing, text::OcrOutcome::Empty), Some(text::OcrOutcome::Empty));
+        assert!(failing.is_none());
+    }
 }

@@ -43,7 +43,7 @@ pub(crate) enum Row {
     /// Wraps a row with a muted second-line description inside `ROW_H`.
     Hint(Box<Row>, String),
     /// Topbar live preview (`kind`: 0 clock, 1 island, 2 bar, 3 buttons) or 4-card position picker.
-    BarPreview(u8, u8), BarPosition(u8), PowerOrder, BarMenuItem(u8, bool, bool),
+    BarPreview(u8, u8), BarPosition(u8), PowerOrder, BarMenuItem(u8, bool, bool), CtxMenuItem(usize, bool, bool, String, bool),
 }
 /// What a slider sets.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -148,7 +148,7 @@ pub(crate) enum Op {
 }
 
 /// The languages the drop-down offers, in the order it shows them.
-pub(crate) const LANGS: [winrust_common::Lang; 15] = [winrust_common::Lang::En, winrust_common::Lang::Ru, winrust_common::Lang::Ja, winrust_common::Lang::Pt, winrust_common::Lang::Zh, winrust_common::Lang::Cs, winrust_common::Lang::Es, winrust_common::Lang::De, winrust_common::Lang::Fr, winrust_common::Lang::Tr, winrust_common::Lang::ZhTw, winrust_common::Lang::Ko, winrust_common::Lang::Uk, winrust_common::Lang::Ar, winrust_common::Lang::Pl];
+pub(crate) const LANGS: [winrust_common::Lang; 16] = [winrust_common::Lang::En, winrust_common::Lang::Ru, winrust_common::Lang::Ja, winrust_common::Lang::Pt, winrust_common::Lang::Zh, winrust_common::Lang::Cs, winrust_common::Lang::Es, winrust_common::Lang::De, winrust_common::Lang::Fr, winrust_common::Lang::Tr, winrust_common::Lang::ZhTw, winrust_common::Lang::Ko, winrust_common::Lang::Uk, winrust_common::Lang::Ar, winrust_common::Lang::Pl, winrust_common::Lang::Id];
 
 #[derive(Clone)]
 pub(crate) enum Cmd {
@@ -197,6 +197,7 @@ pub(crate) enum Cmd {
     ResetColors,
     OpenPage(usize),
     BarAction(u8),
+    CtxMenuAction(u8),
     UiFont,
     ResetUiFont,
     /// Opens Windows Settings > Default apps on the page of this registered app; `true`: it is already the default.
@@ -270,6 +271,8 @@ pub(crate) enum Prompt {
     Dns(String),
     /// Manual IPv4 address, prefix length, and optional gateway for the selected adapter (prefill text).
     Ipv4(String),
+    /// Custom Explorer context menu entry: "Label | Executable | [Args] | [all/file/dir]".
+    CtxCustom,
 }
 
 /// Desktop pixels <-> device pixels of the arrangement picture.
@@ -311,5 +314,5 @@ pub(crate) enum Act {
     Adapter(String),
     SecCard(usize),
     TopbarCard(usize),
-    BarPos(i32), PowerPill(i32), BarMenuChip(u8, bool, i32),
+    BarPos(i32), PowerPill(i32), BarMenuChip(u8, bool, i32), CtxMenuChip(usize, bool, i32),
 }

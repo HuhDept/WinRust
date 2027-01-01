@@ -79,9 +79,8 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
             let h = if dragging { NONE } else { hit(hwnd, x, y) };
             let moving = BUTTON_DRAG.with_borrow_mut(|d| d.as_mut()?.track(x, y, || button_key(h)));
             if let Some(from) = moving {
-                if !arrange::locked() {
-                    if let Some(to) = drag_target(hwnd, x, y) { reorder_buttons(from, to); }
-                }
+                if !arrange::locked()
+                    && let Some(to) = drag_target(hwnd, x, y) { reorder_buttons(from, to); }
                 hide_tip(hwnd);
                 InvalidateRect(hwnd, null(), 0);
                 return;
@@ -117,7 +116,7 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
         WM_MOUSEWHEEL => {
             let desktops = HOT.get() == TASKVIEW && !find_other("Shell_TrayWnd").is_null();
             // on an app's button it works the app's window (#1927), when chosen; a pin that is not running has none
-            let wins = if HOT.get() > 0 && opt(Opt::WheelWindow) != 0 { BTNS.with_borrow(|b| b.get(HOT.get() as usize).map(|b| b.wins.clone())).unwrap_or_default() } else { Vec::new() };
+            let wins = if HOT.get() > 0 && wheel_window_enabled() { BTNS.with_borrow(|b| b.get(HOT.get() as usize).map(|b| b.wins.clone())).unwrap_or_default() } else { Vec::new() };
             let mut bar_rect: RECT = zeroed();
             GetWindowRect(hwnd, &mut bar_rect);
             let (wx, wy) = ((lp & 0xffff) as i16 as i32, ((lp >> 16) & 0xffff) as i16 as i32);
@@ -137,6 +136,7 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
                 return step_desktops(-steps as isize);
             }
             if !wins.is_empty() {
+                KillTimer(hwnd, 2);
                 hide_tip(hwnd);
                 thumbs::hide_preview();
                 return wheel_window(&wins, steps);
@@ -160,8 +160,8 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
             let x = (lp & 0xffff) as i16 as i32;
             let y = (lp >> 16) as i16 as i32;
             let h = hit(hwnd, x, y);
-            if msg == WM_LBUTTONDOWN {
-                if let Some(button) = button_key(h) {
+            if msg == WM_LBUTTONDOWN
+                && let Some(button) = button_key(h) {
                     if fly::any_open() { fly::close(); }
                     let grab = if vert() { 0 } else { (x - bar_layout(hwnd).btn_pos(h)).clamp(0, bar_layout(hwnd).bw) };
                     BUTTON_DRAG.set(Some(ButtonDrag { button, new_instance: shift_click(msg, wp), start_x: x, start_y: y, moved: false, grab, cur_x: x }));
@@ -172,10 +172,9 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
                     InvalidateRect(hwnd, null(), 0);
                     return;
                 }
-            }
             // a tray icon can be dragged to another place (#821): its click waits for the release
-            if msg == WM_LBUTTONDOWN && GetAsyncKeyState(VK_CONTROL as i32) >= 0 {
-                if let Some(key) = tray_key(h) {
+            if msg == WM_LBUTTONDOWN && GetAsyncKeyState(VK_CONTROL as i32) >= 0
+                && let Some(key) = tray_key(h) {
                     if fly::any_open() { fly::close(); }
                     TRAY_DRAG.set(Some(key));
                     SetCapture(hwnd);
@@ -184,7 +183,6 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
                     InvalidateRect(hwnd, null(), 0);
                     return;
                 }
-            }
             hide_tip(hwnd);
             thumbs::hide_preview();
             if h != NONE {

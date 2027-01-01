@@ -277,15 +277,14 @@ pub(super) fn scan_entries(
             if a & FILE_ATTRIBUTE_DIRECTORY == 0 {
                 let Some(n) = file_size(&data) else { return Listed::Unreadable };
                 bytes = bytes.saturating_add(n);
-            } else if let Some(name) = data.cFileName.split(|&c| c == 0).next() {
-                if name != [DOT] && name != [DOT, DOT] {
+            } else if let Some(name) = data.cFileName.split(|&c| c == 0).next()
+                && name != [DOT] && name != [DOT, DOT] {
                     let mut child = Vec::with_capacity(dir.len() + 1 + name.len());
                     child.extend_from_slice(dir);
                     child.push(SEP);
                     child.extend_from_slice(name);
                     subs.push(child);
                 }
-            }
         }
         if unsafe { FindNextFileW(search.0, &mut data) } == 0 {
             if unsafe { GetLastError() } != ERROR_NO_MORE_FILES { return Listed::Unreadable; }

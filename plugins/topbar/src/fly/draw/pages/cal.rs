@@ -32,23 +32,21 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
         let (start, end) = if cal_rtl() { (DT_RIGHT, DT_LEFT) } else { (DT_LEFT, DT_RIGHT) };
         // the month is laid out for CAL_W and zoomed by rm()/mz(): larger in the island's month alone
         text(dc, &month_title(y, m), head_rect(16, cy + 10, CAL_W - 100, cy + 42), pal().text, start);
-        if let Some(tw) = lunar_ui() {
-            if let Some(lt) = lunar_today(y, m, tw) {
+        if let Some(tw) = lunar_ui()
+            && let Some(lt) = lunar_today(y, m, tw) {
                 SelectObject(dc, f_small);
                 text(dc, &lt, head_rect(120, cy + 12, CAL_W - 88, cy + 42), pal().dim, end);
                 SelectObject(dc, f_title);
             }
-        }
         SelectObject(dc, f_glyph);
         text(dc, "\u{E70E}", head_rect(CAL_W - 84, cy + 10, CAL_W - 52, cy + 42), icon_ink(), DT_CENTER);
         text(dc, "\u{E70D}", head_rect(CAL_W - 48, cy + 10, CAL_W - 16, cy + 42), icon_ink(), DT_CENTER);
         SelectObject(dc, f_small);
         let picked = pick_day();
-        if SELDAY.get().0 != 0 && (picked.0, picked.1) == (y, m) {
-            if let Some(label) = day_distance(cal_today(), picked) {
+        if SELDAY.get().0 != 0 && (picked.0, picked.1) == (y, m)
+            && let Some(label) = day_distance(cal_today(), picked) {
                 text(dc, &label, rm(18, cy + 37, CAL_W - 18, cy + 55), pal().accent, start);
             }
-        }
         for (i, d) in crate::fly::cal_wheel::glide::header(week_rule().first_day).iter().enumerate() {
             text(dc, d, rm(col_left(i as i32, cal_rtl()), cy + 54, col_left(i as i32, cal_rtl()) + 42, cy + 78), pal().dim, DT_CENTER);
         }

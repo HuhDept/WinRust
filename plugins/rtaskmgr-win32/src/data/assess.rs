@@ -23,11 +23,10 @@ pub(super) struct Assessed(HashMap<u32, Seen>);
 
 impl Assessed {
     pub(super) fn reasons(&mut self, pid: u32, f: &Facts, lang: Lang, assess: impl FnOnce(&Facts) -> Vec<Reason>) -> Vec<Reason> {
-        if let Some(s) = self.0.get(&pid) {
-            if s.name == f.name && s.exe.as_deref() == f.exe && s.parent.as_deref() == f.parent && s.exists == f.exists && s.sig == f.sig && s.is_self == f.is_self && s.lang == lang {
+        if let Some(s) = self.0.get(&pid)
+            && s.name == f.name && s.exe.as_deref() == f.exe && s.parent.as_deref() == f.parent && s.exists == f.exists && s.sig == f.sig && s.is_self == f.is_self && s.lang == lang {
                 return s.reasons.clone();
             }
-        }
         let reasons = assess(f);
         let seen = Seen { name: f.name.into(), exe: f.exe.map(Into::into), parent: f.parent.map(Into::into), exists: f.exists, sig: f.sig, is_self: f.is_self, lang, reasons: reasons.clone() };
         self.0.insert(pid, seen);

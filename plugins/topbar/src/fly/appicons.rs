@@ -160,11 +160,10 @@ pub(super) unsafe fn drain_ready_icons() -> bool {
             if !ic.is_null() {
                 ICON_RETRY.with_borrow_mut(|r| { r.remove(&path); }); // a retry that worked
             }
-            if let Some(old) = m.insert(path, ic) {
-                if !old.is_null() && old != ic {
+            if let Some(old) = m.insert(path, ic)
+                && !old.is_null() && old != ic {
                     DestroyIcon(old);
                 }
-            }
         }
     });
     true

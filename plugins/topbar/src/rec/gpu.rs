@@ -119,12 +119,11 @@ impl Gpu {
         }
         let mut new = false;
         // LastPresentTime 0: only the pointer moved
-        if info.LastPresentTime != 0 {
-            if let Some(t) = res.and_then(|r: IDXGIResource| r.cast::<ID3D11Texture2D>().ok()) {
+        if info.LastPresentTime != 0
+            && let Some(t) = res.and_then(|r: IDXGIResource| r.cast::<ID3D11Texture2D>().ok()) {
                 self.ctx.CopySubresourceRegion(&self.last, 0, 0, 0, 0, &t, 0, Some(&area(self.from.0, self.from.1, self.size.0, self.size.1)));
                 new = true;
             }
-        }
         if frames.ReleaseFrame().is_err() {
             self.frames = None;
         }
