@@ -200,6 +200,8 @@ fn shot_rows() -> Vec<Row> {
         ch::<21>(tr!("rust_settings.after_taking_a_screenshot")),
         sw_h::<89>(tr!("rust_settings.automatically_copy_screenshots"),
             tr!("rust_settings.copy_screenshots_to_the_clipboard_immedi")),
+        ch_h::<38>(tr!("rust_settings.automatically_upload_screenshots"),
+            tr!("rust_settings.upload_screenshots_to_litterbox_immediat")),
         sw_h::<46>(tr!("rust_settings.prtsc_under_explorer_too"),
             tr!("rust_settings.overrides_windows_built_in_print_screen")),
         sw_h::<47>(tr!("rust_settings.prtsc_captures_a_region"),
