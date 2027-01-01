@@ -36,6 +36,14 @@ const PREVIEW_DELAY_VALS: [u32; 4] = [3, 1, 0, 2]; // Immediately, Short, Normal
 pub(super) const NO_TOASTS_FILE: &str = "topbar-no-toasts.txt";
 pub(super) fn preview_delay_index(raw: u32) -> usize { PREVIEW_DELAY_VALS.iter().position(|&v| v == raw).unwrap_or(2) }
 pub(super) fn preview_delay_value(i: usize) -> u32 { PREVIEW_DELAY_VALS.get(i).copied().unwrap_or(0) }
+fn preview_delay_choice_in(dir: Option<&std::path::Path>) -> (Vec<String>, Option<usize>) {
+    let d = delay_names();
+    let raw = dir.and_then(|p| super::read_opt_in(p, "topbar-preview-delay.txt")).unwrap_or(0);
+    (vec![tr!("rust_settings.immediately_2").into(), d[1].clone(), d[0].clone(), d[2].clone()], Some(preview_delay_index(raw)))
+}
+fn choose_preview_delay_in(dir: Option<&std::path::Path>, i: usize) {
+    if let Some(p) = dir { write_opt_in(p, "topbar-preview-delay.txt", preview_delay_value(i)); }
+}
 pub(super) fn toast_mode_index(v: u32) -> usize { match v { 0 => 0, 2 => 1, _ => 2 } }
 pub(super) fn toast_mode_value(index: usize) -> u32 { match index { 0 => 0, 1 => 2, _ => 1 } }
 pub(super) fn start_logo_index(raw: u32) -> usize {
@@ -115,7 +123,7 @@ pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
             tr!("rust_settings.vertical_list").into(),
         ], Some(match read_opt("topbar-start-recent.txt") { 2 => 1, 1 => 2, _ => 0 })),
         15 => (power_orders(), Some(read_opt("topbar-power-order.txt").min(5) as usize)),
-        16 => { let d = delay_names(); (vec![tr!("rust_settings.immediately_2").into(), d[1].clone(), d[0].clone(), d[2].clone()], Some(preview_delay_index(read_opt("topbar-preview-delay.txt")))) }
+        16 => preview_delay_choice_in(appdata_dir().as_deref()),
         17 => (vec![
             tr!("rust_settings.default_previews").into(),
             tr!("rust_settings.minimize").into(),
@@ -201,7 +209,7 @@ pub(super) fn choose(owner: HWND, id: u8, i: usize) {
         13 => write_opt("topbar-widget-cpu.txt", i.min(2) as u32, 0),
         14 => write_opt("topbar-start-recent.txt", [0, 2, 1].get(i).copied().unwrap_or(0), 0),
         15 => write_opt("topbar-power-order.txt", i.min(5) as u32, 0),
-        16 => write_opt("topbar-preview-delay.txt", preview_delay_value(i), 0),
+        16 => { choose_preview_delay_in(appdata_dir().as_deref(), i); reload_topbar(0); }
         17 => write_opt("topbar-group-click.txt", i.min(2) as u32, 0),
         18 => write_opt("topbar-mid-click.txt", i.min(2) as u32, 0),
         19 => write_opt("topbar-drag-cancel.txt", i.min(2) as u32, 0),
@@ -302,28 +310,24 @@ mod tests {
 
     #[test]
     fn preview_delay_choice_round_trips_and_defaults_to_normal() {
-        let (labels, sel) = super::super::choices(16);
-        assert_eq!(labels, ["Сразу", "Короткая", "Обычная", "Длинная"]);
-        assert!(sel.is_some_and(|i| i < 4));
-        for (i, raw) in [(0, 3u32), (1, 1), (2, 0), (3, 2)] {
-            assert_eq!(preview_delay_index(raw), i);
-            assert_eq!(preview_delay_value(i), raw);
-        }
-        assert_eq!(preview_delay_index(99), 2);
-        assert_eq!(preview_delay_value(99), 0);
         let dir = std::env::temp_dir().join(format!("wr_preview_delay_opt_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        assert_eq!(preview_delay_index(super::super::read_opt_in(&dir, "topbar-preview-delay.txt").unwrap_or(0)), 2);
-        for (i, raw) in [(0, 3u32), (1, 1), (3, 2)] {
-            write_opt_in(&dir, "topbar-preview-delay.txt", preview_delay_value(i));
-            assert_eq!(super::super::read_opt_in(&dir, "topbar-preview-delay.txt"), Some(raw));
-            assert_eq!(preview_delay_index(raw), i);
+        let (labels, sel) = preview_delay_choice_in(Some(&dir));
+        assert_eq!(labels, ["Сразу", "Короткая", "Обычная", "Длинная"]);
+        assert_eq!(sel, Some(2)); // missing file defaults to Normal
+        for (i, raw) in [(0, Some(3u32)), (1, Some(1)), (3, Some(2)), (2, None)] {
+            choose_preview_delay_in(Some(&dir), i);
+            assert_eq!(super::super::read_opt_in(&dir, "topbar-preview-delay.txt"), raw);
+            assert_eq!(preview_delay_choice_in(Some(&dir)).1, Some(i));
         }
-        write_opt_in(&dir, "topbar-preview-delay.txt", preview_delay_value(2));
-        assert_eq!(super::super::read_opt_in(&dir, "topbar-preview-delay.txt"), None);
         assert!(!dir.join("topbar-preview-delay.txt").exists());
+        write_opt_in(&dir, "topbar-preview-delay.txt", 99);
+        assert_eq!(preview_delay_choice_in(Some(&dir)).1, Some(2));
+        choose_preview_delay_in(Some(&dir), 99);
+        assert_eq!(super::super::read_opt_in(&dir, "topbar-preview-delay.txt"), None);
         let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(super::super::choices(16).0, labels);
         assert!(include_str!("editors.rs").contains("\"topbar-preview-delay.txt\""));
     }
 }

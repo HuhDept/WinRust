@@ -62,38 +62,29 @@ pub(super) unsafe fn text_clipped(mem: HDC, s: &str, r: RECT, paint: RECT, color
 }
 
 thread_local! {
-    static CARD_FONTS: RefCell<[(i32, &'static str, HFONT); 4]> = const { RefCell::new([(0, "", null_mut()); 4]) };
+    static CARD_FONTS: RefCell<HashMap<(i32, &'static str), HFONT>> = RefCell::new(HashMap::new());
 }
 
-/// Returns a cached GDI font for preview and Alt+Tab cards, freed on DPI/style changes by `clear_fonts()`.
+/// Returns a cached GDI font for preview and Alt+Tab cards, never evicting mid-paint; freed by `clear_fonts()`.
 pub(super) unsafe fn cached_font(px: i32, face: &'static str) -> HFONT {
-    CARD_FONTS.with_borrow_mut(|slots| {
-        if let Some(slot) = slots.iter().find(|s| !s.2.is_null() && s.0 == px && s.1 == face) {
-            return slot.2;
+    CARD_FONTS.with_borrow_mut(|fonts| {
+        if let Some(&f) = fonts.get(&(px, face)) {
+            return f;
         }
         let f = CreateFontW(-px, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(face).as_ptr());
-        if f.is_null() {
-            return null_mut();
-        }
-        if let Some(empty) = slots.iter_mut().find(|s| s.2.is_null()) {
-            *empty = (px, face, f);
-        } else {
-            DeleteObject(slots[0].2);
-            slots.rotate_left(1);
-            slots[3] = (px, face, f);
+        if !f.is_null() {
+            fonts.insert((px, face), f);
         }
         f
     })
 }
 
-pub(super) unsafe fn clear_fonts() {
-    CARD_FONTS.with_borrow_mut(|slots| {
-        for s in slots.iter_mut() {
-            if !s.2.is_null() {
-                DeleteObject(s.2);
-                *s = (0, "", null_mut());
-            }
+pub(crate) unsafe fn clear_fonts() {
+    CARD_FONTS.with_borrow_mut(|fonts| {
+        for (_, f) in fonts.drain() {
+            DeleteObject(f);
         }
+        fonts.shrink_to_fit();
     });
 }
 

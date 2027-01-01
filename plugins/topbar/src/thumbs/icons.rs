@@ -117,9 +117,9 @@ pub(super) unsafe fn load_card_icon(host: HWND, w: HWND) -> CardIcon {
     let bar = META.with_borrow(|m| m.get(&(w as usize)).filter(|e| e.0 == pid).map_or(null_mut(), |e| e.3));
     let cached = if !bar.is_null() {
         bar
-    } else {
+    } else if !exe.is_empty() {
         BTNS.with_borrow(|b| {
-            b.iter().find(|item| item.wins.contains(&w)).map_or(null_mut(), |item| {
+            b.iter().find(|item| item.wins.len() == 1 && item.wins[0] == w).map_or(null_mut(), |item| {
                 if !item.icon.is_null() {
                     item.icon
                 } else {
@@ -127,6 +127,8 @@ pub(super) unsafe fn load_card_icon(host: HWND, w: HWND) -> CardIcon {
                 }
             })
         })
+    } else {
+        null_mut()
     };
     let icon = if cached.is_null() { icon_of(w) } else { cached };
     CardIcon { exe, own: if icon.is_null() { null_mut() } else { CopyIcon(icon) } }

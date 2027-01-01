@@ -111,7 +111,7 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
             KillTimer(hwnd, 2);
             let h = HOT.get();
             if h != NONE && !(h == SEARCH && mac::search().2) && !fly::any_open() {
-                if thumbs::preview_of() == h {
+                if thumbs::select_open_button(null_mut(), h) {
                     return; // back on the app whose previews are open: they say more than its name
                 }
                 thumbs::hide_preview(); // another app's
@@ -128,7 +128,10 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
             if h != NONE && !fly::any_open() {
                 let cx = tip_cx(&bar_layout(hwnd), h);
                 // an app button with windows shows their live previews (#92), anything else its tip
-                if !thumbs::show_preview(h, cx) {
+                if thumbs::show_preview(h, cx) {
+                    super::input::arm_scrub(true);
+                } else {
+                    super::input::arm_scrub(false);
                     thumbs::hide_preview();
                     show_tip(tip_text(h), cx, false);
                 }

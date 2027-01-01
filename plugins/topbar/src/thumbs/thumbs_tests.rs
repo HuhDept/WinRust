@@ -341,7 +341,8 @@ fn holds_hot_tracks_preview_button_and_split_siblings() {
 
 #[test]
 fn reusable_selection_reuses_same_and_sibling_buttons_when_live() {
-    use super::siblings::{reusable_selection, smtc_poll_due};
+    use super::siblings::{reusable_selection, smtc_poll_due, window_pairs_match};
+    use super::preview_state::PreviewCard;
 
     // Split run [2, 3, 4] on same visible bar: switches selection in place without DWM teardown.
     assert_eq!(reusable_selection(true, true, 2, &[2, 3, 4], true, 3), Some(Some(1)));
@@ -355,7 +356,102 @@ fn reusable_selection_reuses_same_and_sibling_buttons_when_live() {
     assert_eq!(reusable_selection(false, true, 2, &[2, 3, 4], true, 3), None);
     assert_eq!(reusable_selection(true, true, 2, &[], true, 2), None);
 
+    // Shifted BTNS indices, added/removed windows, or different HWNDs invalidate reuse;
+    // seen-order input out of button order and accompanying snap-group cards still match.
+    let (w1, w2, w3) = (11usize as HWND, 22usize as HWND, 33usize as HWND);
+    let cards = [PreviewCard::Window(w1), PreviewCard::Window(w2)];
+    assert!(window_pairs_match(&cards, &[2, 3], &[(w1, 2), (w2, 3)]));
+    assert!(window_pairs_match(&cards, &[2, 3], &[(w2, 3), (w1, 2)]));
+    let with_group = [
+        PreviewCard::Group { members: vec![(w1, RECT::default()), (w2, RECT::default())], work: RECT::default(), focus: w1 },
+        PreviewCard::Window(w1),
+        PreviewCard::Window(w2),
+    ];
+    assert!(window_pairs_match(&with_group, &[2, 2, 3], &[(w2, 3), (w1, 2)]));
+    assert!(!window_pairs_match(&cards, &[2, 3], &[(w3, 2), (w2, 3)]));
+    assert!(!window_pairs_match(&cards, &[2, 3], &[(w1, 2), (w2, 3), (w3, 3)]));
+    assert!(!window_pairs_match(&cards, &[2, 3], &[(w1, 1), (w2, 2)]));
+
     assert!(smtc_poll_due(0, 1_000_000, 1500));
     assert!(!smtc_poll_due(1_000_000, 1_001_499, 1500));
     assert!(smtc_poll_due(1_000_000, 1_001_500, 1500));
+}
+
+#[test]
+fn cached_frame_reuses_capacity_across_resize_and_drops_oversized_on_release() {
+    static GDIP: std::sync::Once = std::sync::Once::new();
+    unsafe {
+        GDIP.call_once(|| {
+            let mut gtok = 0usize;
+            let mut gin: GdiplusStartupInput = zeroed();
+            gin.GdiplusVersion = 1;
+            assert_eq!(GdiplusStartup(&mut gtok, &gin, null_mut()), 0);
+        });
+        SCALE.set(1.0);
+        let hi = GetModuleHandleW(null());
+        let wins: Vec<HWND> = ["One", "Two", "Three", "Four"].iter().map(|t| {
+            CreateWindowExW(WS_EX_NOACTIVATE, wide("STATIC").as_ptr(), wide(t).as_ptr(), WS_POPUP, -28000, -26000, 120, 80, null_mut(), null_mut(), hi, null())
+        }).collect();
+        let make_dib = |w: i32, h: i32| -> (HDC, HBITMAP, HGDIOBJ, *mut u8) {
+            let screen = GetDC(null_mut());
+            let mut bits = null_mut();
+            let info = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let bmp = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
+            let dc = CreateCompatibleDC(screen);
+            ReleaseDC(null_mut(), screen);
+            let old = SelectObject(dc, bmp);
+            (dc, bmp, old, bits.cast())
+        };
+        let free_dib = |(dc, bmp, old, _): (HDC, HBITMAP, HGDIOBJ, *mut u8)| {
+            SelectObject(dc, old); DeleteObject(bmp); DeleteDC(dc);
+        };
+        let layout_n = |n: usize| {
+            let pad = sc(GAP) + sc(4);
+            let (mut rects, tw, th) = grid(n, 600, 400, 180, 110, sc(GAP));
+            for r in &mut rects { *r = RECT { left: r.left + pad, top: r.top + pad, right: r.right + pad, bottom: r.bottom + pad }; }
+            (rects, tw + 2 * pad, th + 2 * pad)
+        };
+        let (r4, w4, h4) = layout_n(4);
+        let (r1, w1, h1) = layout_n(1);
+        let (r2, w2, h2) = layout_n(2);
+        let ids = [None, None, None, None];
+        let host = CreateWindowExW(WS_EX_NOACTIVATE, wide("STATIC").as_ptr(), null(), WS_POPUP, -28000, -26000, w4, h4, null_mut(), null_mut(), hi, null());
+        let d4 = make_dib(w4, h4);
+        let d1 = make_dib(w1, h1);
+        let d2 = make_dib(w2, h2);
+        let ref2 = make_dib(w2, h2);
+        // Large (4 cards) -> hide/release (retained because <= 4 MiB) -> Small (1 card) -> Intermediate (2 cards + partial repaint).
+        cards::paint_cards_region(host, d4.0, RECT { left: 0, top: 0, right: w4, bottom: h4 }, RECT { left: 0, top: 0, right: w4, bottom: h4 }, true, &wins, &r4, &ids, Some(0), None, &[], None, |_, _| false);
+        assert_eq!(preview_material::cached_capacity(host), Some((w4, h4)));
+        preview_material::release(host);
+        assert_eq!(preview_material::cached_capacity(host), Some((w4, h4)));
+        cards::paint_cards_region(host, d1.0, RECT { left: 0, top: 0, right: w1, bottom: h1 }, RECT { left: 0, top: 0, right: w1, bottom: h1 }, true, &wins[..1], &r1, &ids[..1], Some(0), None, &[], None, |_, _| false);
+        assert_eq!(preview_material::cached_capacity(host), Some((w4, h4)));
+        let b2 = RECT { left: 0, top: 0, right: w2, bottom: h2 };
+        cards::paint_cards_region(host, d2.0, b2, b2, true, &wins[..2], &r2, &ids[..2], Some(0), Some(0), &[], None, |_, _| false);
+        let dirty = dirty_cards_rect(&r2, &[Some(0), Some(1)], card_paint_pad(), b2).unwrap();
+        cards::paint_cards_region(host, d2.0, b2, dirty, true, &wins[..2], &r2, &ids[..2], Some(1), Some(1), &[], None, |_, _| false);
+        cards::paint_cards_region(null_mut(), ref2.0, b2, b2, true, &wins[..2], &r2, &ids[..2], Some(1), Some(1), &[], None, |_, _| false);
+        GdiFlush();
+        let len2 = (w2 * h2 * 4) as usize;
+        assert_eq!(std::slice::from_raw_parts(d2.3, len2), std::slice::from_raw_parts(ref2.3, len2), "sub-capacity resize + partial repaint must match fresh reference");
+        // Oversized (> 4 MiB) buffer is released when the popup hides.
+        let big = make_dib(1280, 900);
+        let b_big = RECT { left: 0, top: 0, right: 1280, bottom: 900 };
+        cards::paint_cards_region(host, big.0, b_big, b_big, true, &wins[..1], &r1, &ids[..1], None, None, &[], None, |_, _| false);
+        assert_eq!(preview_material::cached_capacity(host), Some((1280, 900)));
+        preview_material::release(host);
+        assert_eq!(preview_material::cached_capacity(host), None);
+        preview_material::clear_all();
+        for d in [d4, d1, d2, ref2, big] { free_dib(d); }
+        DestroyWindow(host);
+        for wnd in wins { DestroyWindow(wnd); }
+    }
 }

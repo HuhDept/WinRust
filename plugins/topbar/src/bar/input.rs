@@ -5,6 +5,18 @@ use crate::*;
 
 thread_local! {
     static WHEEL_REST: Cell<(i32, i32)> = const { Cell::new((NONE, 0)) }; // see wheel_steps
+    static SCRUB_ARMED: Cell<bool> = const { Cell::new(false) };
+}
+
+pub(super) fn arm_scrub(on: bool) { SCRUB_ARMED.set(on); }
+
+/// Updates continuous scrubbing state on hover transitions across a single bar: inter-button gaps (`NONE`)
+/// keep eligibility alive while the popup stays open; leaving the bar or moving onto non-running items resets it.
+pub(crate) fn step_scrub(was_eligible: bool, h: i32, has_windows: bool, preview_open: bool, reused: bool) -> (bool, bool) {
+    if !preview_open { return (false, false); }
+    if reused { return (true, false); }
+    if h == NONE { return (was_eligible, false); }
+    if h > 0 && has_windows { (was_eligible, was_eligible) } else { (false, false) }
 }
 
 /// Whole notches (up is positive) a wheel message completes. A touchpad or a free-spinning wheel sends many messages of less
@@ -95,6 +107,14 @@ fn hover_delay_is_unchanged_by_default_and_ordered() {
         assert!(preview_hover_ms(delay, false, true) < hover_ms(delay, false).0);
     }
     assert_eq!([3, 1, 0, 2].map(|d| preview_hover_ms(d, false, true)), [40, 70, 90, 130]);
+    // Scrubbing requires continuous travel across running buttons/inter-button gaps while open.
+    assert_eq!(step_scrub(true, NONE, false, true, false), (true, false));
+    assert_eq!(step_scrub(true, 2, true, true, false), (true, true));
+    assert_eq!(step_scrub(true, 2, false, true, false), (false, false));
+    assert_eq!(step_scrub(true, 0, false, true, false), (false, false));
+    assert_eq!(step_scrub(false, 2, true, true, false), (false, false));
+    assert_eq!(step_scrub(false, 1, true, true, true), (true, false));
+    assert_eq!(step_scrub(true, 2, true, false, false), (false, false));
 }
 
 pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
@@ -125,21 +145,31 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
                 // the previews stay: the way up to them leaves the app's button, often across a neighbour's. They
                 // close by themselves a moment after the pointer has left both them and their app (thumbs: timer 1)
                 hide_tip(hwnd);
+                KillTimer(hwnd, 2);
                 KillTimer(hwnd, 42);
                 if (TAPP + 1..TAPP + 100).contains(&h) || matches!(h, TAPP | LANG | WIFI_I | VOL_I | BAT_I | DEV_I | CLOCK | BELL) {
+                    SCRUB_ARMED.set(false);
                     tray::hover::primary(hwnd, h);
-                } else if h != NONE && !thumbs::select_open_button(null_mut(), h) {
+                } else {
+                    let open = thumbs::preview_open_on_primary();
+                    let reused = h != NONE && thumbs::select_open_button(null_mut(), h);
                     let dock = mac_dock();
-                    let scrub = !dock && button_has_windows(h) && thumbs::preview_open_on_primary();
-                    // the Mac shows an app's name at once; its windows' previews only when the pointer rests
-                    SetTimer(hwnd, 2, preview_hover_ms(opt(Opt::PreviewDelay), dock, scrub), None);
+                    let has_wins = !dock && open && !reused && button_has_windows(h);
+                    let (next_arm, scrub) = step_scrub(SCRUB_ARMED.get(), h, has_wins, open && !dock, reused);
+                    SCRUB_ARMED.set(next_arm);
+                    if h != NONE && !reused {
+                        // the Mac shows an app's name at once; its windows' previews only when the pointer rests
+                        SetTimer(hwnd, 2, preview_hover_ms(opt(Opt::PreviewDelay), dock, scrub), None);
+                    }
                 }
                 InvalidateRect(hwnd, null(), 0);
             } else { tray::hover::moved(hwnd); }
         }
         WM_MOUSELEAVE => {
+            SCRUB_ARMED.set(false);
             tray::hover::leave(hwnd);
             hide_tip(hwnd);
+            KillTimer(hwnd, 2);
             KillTimer(hwnd, 42); // (not the previews: they are above the dock, and the pointer leaves it to reach them)
             HOT.set(-1);
             HOT_TASKVIEW.store(false, Relaxed);
@@ -188,6 +218,7 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
             InvalidateRect(hwnd, null(), 0);
         }
         WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN => {
+            SCRUB_ARMED.set(false);
             tray::hover::leave(hwnd);
             let x = (lp & 0xffff) as i16 as i32;
             let y = (lp >> 16) as i16 as i32;

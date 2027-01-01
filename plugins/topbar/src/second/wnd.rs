@@ -10,6 +10,10 @@ use super::layout::hit;
 
 const PREVIEW_TIMER: usize = 0x2550; // the pointer has rested on a button
 
+thread_local! {
+    static SCRUB_BAR: Cell<HWND> = const { Cell::new(null_mut()) };
+}
+
 fn preview_target(hwnd: HWND, (on, hit): (HWND, i32)) -> Option<i32> {
     (on == hwnd && hit > 0).then_some(hit) // Start is 0 and tray and status items are negative
 }
@@ -24,7 +28,10 @@ unsafe fn preview(hwnd: HWND) {
         return;
     }
     let cx = at_monitor(hwnd, || if floats(hwnd) { dock::button_cx(hwnd, h) } else { button_cx(hwnd, h) });
-    if !cx.is_some_and(|cx| crate::thumbs::show_preview_on(hwnd, h, cx, wins_here(hwnd, h))) {
+    if cx.is_some_and(|cx| crate::thumbs::show_preview_on(hwnd, h, cx)) {
+        SCRUB_BAR.set(hwnd);
+    } else {
+        if SCRUB_BAR.get() == hwnd { SCRUB_BAR.set(null_mut()); }
         crate::thumbs::hide_preview(); // another button's
     }
 }
@@ -36,12 +43,23 @@ pub(super) unsafe fn panel(hwnd: HWND, kind: fly::Kind) {
 }
 
 /// The windows button `i` stands for on this bar.
-pub(super) unsafe fn wins_here(hwnd: HWND, i: i32) -> Vec<HWND> {
+pub(crate) unsafe fn wins_here(hwnd: HWND, i: i32) -> Vec<HWND> {
     let mut wins = BTNS.with_borrow(|b| b.get(i as usize).map(|b| b.wins.clone())).unwrap_or_default();
     if crate::opt(crate::Opt::OwnMonitor) != 0 {
-        wins.retain(|&w| MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST) == MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST));
+        let mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        wins.retain(|&w| MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST) == mon);
     }
     wins
+}
+
+/// Allocation-free check whether button `i` has at least one window on this bar.
+unsafe fn has_wins_here(hwnd: HWND, i: i32) -> bool {
+    if i <= 0 { return false; }
+    let own = crate::opt(crate::Opt::OwnMonitor) != 0;
+    let mon = if own { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) } else { null_mut() };
+    BTNS.with_borrow(|b| b.get(i as usize).is_some_and(|item| {
+        if own { item.wins.iter().any(|&w| MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST) == mon) } else { !item.wins.is_empty() }
+    }))
 }
 
 pub(super) unsafe fn press_button(hwnd: HWND, i: i32, msg: u32, wp: WPARAM) {
@@ -136,6 +154,7 @@ unsafe fn right_click(hwnd: HWND, x: i32, y: i32) {
 pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let (x, y) = ((lp & 0xffff) as i16 as i32, ((lp >> 16) & 0xffff) as i16 as i32);
     if matches!(msg, WM_MOUSELEAVE | WM_LBUTTONDOWN | WM_MBUTTONDOWN | WM_RBUTTONDOWN | WM_DESTROY) {
+        if SCRUB_BAR.get() == hwnd { SCRUB_BAR.set(null_mut()); }
         tray::hover::leave(hwnd);
         KillTimer(hwnd, PREVIEW_TIMER);
     }
@@ -192,8 +211,12 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                 tray::hover::leave(hwnd);
                 KillTimer(hwnd, PREVIEW_TIMER);
                 let h = now.1;
-                if (h > 0 && !crate::thumbs::select_open_button(hwnd, h)) || h == SEARCH {
-                    let scrub = h > 0 && !wins_here(hwnd, h).is_empty() && crate::thumbs::preview_open_on_bar(hwnd);
+                let open = crate::thumbs::preview_open_on_bar(hwnd);
+                let reused = h > 0 && crate::thumbs::select_open_button(hwnd, h);
+                let has_wins = open && !reused && has_wins_here(hwnd, h);
+                let (next_arm, scrub) = crate::bar::input::step_scrub(SCRUB_BAR.get() == hwnd, h, has_wins, open, reused);
+                if next_arm { SCRUB_BAR.set(hwnd); } else if SCRUB_BAR.get() == hwnd { SCRUB_BAR.set(null_mut()); }
+                if (h > 0 && !reused) || h == SEARCH {
                     SetTimer(hwnd, PREVIEW_TIMER, crate::bar::input::preview_hover_ms(crate::opt(crate::Opt::PreviewDelay), false, scrub), None);
                 }
                 // measured at this monitor's scale, as the bar is painted: the tip appears over the cell

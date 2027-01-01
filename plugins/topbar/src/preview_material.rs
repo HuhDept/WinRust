@@ -64,8 +64,23 @@ fn retainable_size(w: i32, h: i32) -> bool {
     w > 0 && h > 0 && (w as usize).saturating_mul(h as usize).saturating_mul(4) <= RETAIN_MAX_PLANE_BYTES
 }
 
+/// Grows cached surface capacity monotonically when the bounding box stays within the retention cap,
+/// avoiding reallocations when alternating between wide-short and narrow-tall preview popups.
+fn alloc_capacity(prev: Option<(i32, i32)>, w: i32, h: i32) -> (i32, i32) {
+    if let Some((pw, ph)) = prev {
+        let (mw, mh) = (pw.max(w), ph.max(h));
+        if retainable_size(mw, mh) { return (mw, mh); }
+    }
+    (w, h)
+}
+
 thread_local! {
     static FRAME_CACHE: RefCell<HashMap<usize, CachedBuffers>> = RefCell::new(HashMap::new());
+}
+
+#[cfg(test)]
+pub(crate) fn cached_capacity(host: HWND) -> Option<(i32, i32)> {
+    FRAME_CACHE.with_borrow(|c| c.get(&(host as usize)).map(|b| (b.cap_w, b.cap_h)))
 }
 
 /// Drops oversized offscreen buffers for `host` when the popup hides, retaining typical preview buffers for instant reuse.
@@ -111,10 +126,12 @@ impl Frame {
                 let cov = if glass { c.coverage.or_else(|| Buffer::new(dc, c.cap_w, c.cap_h, true)) } else { None };
                 (c.color, cov, c.cap_w, c.cap_h, c.last_w != w || c.last_h != h)
             }
-            _ => {
-                let color = Buffer::new(dc, w, h, need_dib)?;
-                let cov = if glass { Buffer::new(dc, w, h, true) } else { None };
-                (color, cov, w, h, true)
+            other => {
+                let prev = other.as_ref().map(|c| (c.cap_w, c.cap_h));
+                let (alloc_w, alloc_h) = alloc_capacity(prev, w, h);
+                let color = Buffer::new(dc, alloc_w, alloc_h, need_dib)?;
+                let cov = if glass { Buffer::new(dc, alloc_w, alloc_h, true) } else { None };
+                (color, cov, alloc_w, alloc_h, true)
             }
         };
         let want = coverage.is_some();
@@ -229,7 +246,7 @@ fn opaque_alpha_rect(pixels: &mut [u8], w: usize, h: usize, rect: RECT) {
 
 #[cfg(test)]
 mod tests {
-    use super::{opaque_alpha_rect, premultiply, premultiply_rect, retainable_size};
+    use super::{alloc_capacity, opaque_alpha_rect, premultiply, premultiply_rect, retainable_size};
     use windows_sys::Win32::Foundation::RECT;
 
     #[test]
@@ -250,6 +267,10 @@ mod tests {
         assert!(retainable_size(1024, 1024));
         assert!(!retainable_size(1920, 1080));
         assert!(!retainable_size(0, 100));
+        // Alternating wide-short and narrow-tall popups grow once to their retainable bounding box.
+        assert_eq!(alloc_capacity(Some((900, 180)), 240, 214), (900, 214));
+        // Oversized bounding boxes fall back to the exact active size instead of pinning huge planes.
+        assert_eq!(alloc_capacity(Some((1600, 600)), 900, 900), (900, 900));
     }
 
     #[test]

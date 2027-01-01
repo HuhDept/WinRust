@@ -58,33 +58,77 @@ pub(super) fn reusable_selection(
     Some(initial_preview_sel(btns, btn))
 }
 
+/// Resolves the live `(window, button)` pairs shown for `btn` on `bar` (`null_mut()` = primary bar).
+pub(super) unsafe fn preview_pairs(bar: HWND, btn: i32) -> Vec<(HWND, i32)> {
+    if uncombine() {
+        sibling_group(btn, (!bar.is_null()).then_some(bar))
+    } else if bar.is_null() {
+        single_button_pairs(btn)
+    } else {
+        pair_with_button(crate::second::wins_here(bar, btn), btn)
+    }
+}
+
+/// True when the open popup's window cards match the live `(window, button)` mapping in card order.
+/// `show_preview_inner` emits individual `PreviewCard::Window` cards alongside any `PreviewCard::Group`
+/// cards and stably sorts cards by button index, so sorting `live_pairs` by button matches `p.cards`.
+pub(super) fn window_pairs_match(cards: &[PreviewCard], btns: &[i32], live_pairs: &[(HWND, i32)]) -> bool {
+    let mut live = live_pairs.to_vec();
+    live.sort_by_key(|&(_, b)| b);
+    let cur = cards.iter().zip(btns).filter_map(|(c, &b)| c.window_hwnd().map(|w| (w, b)));
+    live.into_iter().eq(cur)
+}
+
 /// True when a background SMTC poll is due: either never completed yet or `ttl_ms` have elapsed.
 pub(super) fn smtc_poll_due(last_done_ms: u64, now_ms: u64, ttl_ms: u64) -> bool {
     last_done_ms == 0 || now_ms.saturating_sub(last_done_ms) >= ttl_ms
 }
 
 /// Reuses the currently open preview popup when `btn` already belongs to it (same button or split-mode
-/// sibling on the same bar), updating only the active card highlight with zero DWM churn.
+/// sibling on the same bar) and the live window-to-button mapping is unchanged, updating only the active
+/// card highlight with zero DWM churn.
 pub(crate) unsafe fn select_open_button(bar: HWND, btn: i32) -> bool {
+    select_open_button_with_pairs(bar, btn, None)
+}
+
+pub(super) unsafe fn select_open_button_with_pairs(bar: HWND, btn: i32, pre_pairs: Option<&[(HWND, i32)]>) -> bool {
     let pv = PVWND.get();
-    let visible = !pv.is_null() && IsWindowVisible(pv) != 0;
-    let same_bar = PV_BAR.get() == bar;
+    if btn <= 0 || pv.is_null() || IsWindowVisible(pv) == 0 || PV_BAR.get() != bar {
+        return false;
+    }
+    if !PV.with_borrow(|p| !p.cards.is_empty() && holds_hot(&p.btns, PV_BTN.get(), btn)) {
+        return false;
+    }
+    let owned;
+    let live_pairs: &[(HWND, i32)] = match pre_pairs {
+        Some(p) => p,
+        None => {
+            owned = prepare_preview_pairs(preview_pairs(bar, btn), |w| IsWindow(w) != 0);
+            &owned
+        }
+    };
     let updated = PV.with_borrow_mut(|p| {
-        let alive = !p.cards.is_empty() && p.cards.iter().all(|c| match c {
-            PreviewCard::Window(w) => IsWindow(*w) != 0,
-            PreviewCard::Group { members, .. } => !members.is_empty() && members.iter().all(|&(w, _)| IsWindow(w) != 0),
+        let groups_alive = p.cards.iter().all(|c| match c {
+            PreviewCard::Window(_) => true,
+            PreviewCard::Group { members, .. } => {
+                !members.is_empty() && members.iter().all(|&(w, _)| IsWindow(w) != 0 && IsWindowVisible(w) != 0)
+            }
         });
-        let new_sel = reusable_selection(same_bar, visible, PV_BTN.get(), &p.btns, alive, btn)?;
+        let live = !live_pairs.is_empty() && groups_alive && window_pairs_match(&p.cards, &p.btns, live_pairs);
+        let new_sel = reusable_selection(true, true, PV_BTN.get(), &p.btns, live, btn)?;
         let old_sel = p.sel;
+        let old_mh = p.media_hot.take();
+        let had_x = super::preview_wnd::take_pv_on_x();
         p.sel = new_sel;
-        if old_sel != new_sel {
-            invalidate_cards(pv, &p.rects, &[old_sel, new_sel]);
+        if old_sel != new_sel || old_mh.is_some() || had_x {
+            invalidate_cards(pv, &p.rects, &[old_sel, new_sel, old_mh.map(|m| m.0)]);
         }
         Some(())
     });
     if updated.is_none() {
         return false;
     }
+    super::preview_wnd::clear_pv_hot();
     PV_BTN.set(btn);
     PV_AWAY.set(0);
     if matches!(PV_HOLD.get(), PreviewHold::Pinned(_)) {
@@ -92,6 +136,7 @@ pub(crate) unsafe fn select_open_button(bar: HWND, btn: i32) -> bool {
         SetTimer(pv, 1, 150, None);
     }
     if bar.is_null() { crate::fullscreen::keep_bar_awake(); } else { crate::second::keep_bar_awake(bar); }
+    super::preview_wnd::maybe_refresh_smtc(pv);
     true
 }
 
