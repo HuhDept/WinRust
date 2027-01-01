@@ -379,3 +379,5 @@
 "installer.demo_updating_to" = "Demo: {version} sürümüne güncelleniyor…"
 "installer.demo_complete_nothing_changed_on_disk" = "Demo tamamlandı ({version}) - diskte hiçbir şey değişmedi"
 "installer.already_replaced_by_another_program_left" = "zaten başka bir program tarafından değiştirilmiş, dokunulmadı"
+"installer.browse_install_and_update_winrust_mods" = "WinRust modlar?na ayr? bir pencereden g?z at?n, y?kleyin ve g?ncelleyin."
+"installer.only_a_program_files_binary_and_start_menu_shortcut" = "Yaln?zca Program Files i?inde bir ikili dosya ve Ba?lat men?s?nde bir 'WinRust Mod Store' k?sayolu."

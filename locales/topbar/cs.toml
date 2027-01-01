@@ -439,7 +439,7 @@
 "topbar.filter_keys" = "Filtrování kláves"
 "topbar.no_internet_connection_to_share_opening" = "Žádné připojení k internetu ke sdílení, otevírám Nastavení"
 "topbar.no_vpn_set_up_opening_settings" = "Není nastavena žádná VPN, otevírám Nastavení"
-"topbar.the_mod_store_comes_with_rust_search_ins" = "Obchod s mody je součástí rust-search: nainstalujte jej z WinRust"
+"topbar.the_mod_store_comes_with_rust_search_ins" = "WinRust Mod Store nen? nainstalov?n. Nainstalujte ho v instal?toru WinRust."
 "topbar.disconnected" = "Odpojeno"
 "topbar.connects_by_itself_when_it_is_on" = "\"{}\" se po zapnutí připojí samo"
 "topbar.could_not_disconnect" = "Nepodařilo se odpojit \"{}\""

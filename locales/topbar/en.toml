@@ -125,7 +125,7 @@
 "topbar.filter_keys" = "Filter keys"
 "topbar.no_internet_connection_to_share_opening" = "No internet connection to share, opening Settings"
 "topbar.no_vpn_set_up_opening_settings" = "No VPN set up, opening Settings"
-"topbar.the_mod_store_comes_with_rust_search_ins" = "The mod store comes with rust-search: install it from WinRust"
+"topbar.the_mod_store_comes_with_rust_search_ins" = "WinRust Mod Store is not installed. Install it from the WinRust installer."
 "topbar.disconnected" = "Disconnected"
 "topbar.could_not_open_the_login_page" = "Could not open the login page"
 "topbar.run_as_different_user" = "Run as different user"

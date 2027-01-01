@@ -379,3 +379,5 @@
 "installer.demo_complete_nothing_changed_on_disk" = "Demo selesai ({version}) — tidak ada yang berubah di disk"
 "installer.update_complete" = "Pembaruan selesai"
 "installer.already_replaced_by_another_program_left" = "sudah diganti oleh program lain, dibiarkan apa adanya"
+"installer.browse_install_and_update_winrust_mods" = "Jelajahi, pasang, dan perbarui mod WinRust dari jendela tersendiri."
+"installer.only_a_program_files_binary_and_start_menu_shortcut" = "Hanya biner di Program Files dan pintasan menu Mulai 'WinRust Mod Store'."

@@ -223,6 +223,9 @@ pub fn installed(file: &str) -> bool {
 
 pub mod parts;
 
+/// Posted to rs-launcher's hidden window after the standalone store installed, updated or removed a mod.
+pub const WM_MODS_CHANGED: u32 = 0x8000 + 22;
+
 pub const WIDGETS_FILE: &str = "widgets.txt";
 pub const MAX_WIDGETS: usize = 6;
 pub const MAX_WIDGET_CHARS: usize = 40;

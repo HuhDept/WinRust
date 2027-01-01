@@ -1,8 +1,7 @@
-//! The mod store window: its own window (Start's banner, `mods` in the search card), drawn by hand like the search card
-//! in the WinRust style. A title bar to drag, a search box (just type), tabs (all / checked / installed), a two-column
-//! grid of mod cards with Install / Remove, and links to the mods folder and to "make your own".
-//! Lives in rs-launcher's process: installing goes through the same flow as before (download → show what it does →
-//! confirm → save, `mod_got`), and the hotkeys stay registered on the launcher's own window.
+//! The standalone WinRust Mod Store window, drawn by hand in the WinRust style. A title bar to drag, a search box
+//! (just type), tabs (all / checked / installed), a two-column grid of mod cards with Install / Remove, and links to
+//! the mods folder and to "make your own". Installing downloads and verifies in the background, shows what the mod is
+//! and does, asks first, then saves it and tells a running rs-launcher to reload the mods.
 use super::*;
 use std::sync::{Arc, Mutex};
 use windows_sys::Win32::Graphics::GdiPlus::{CombineModeReplace, GdipSetClipRectI};
@@ -58,7 +57,6 @@ enum Row {
 #[derive(Default)]
 struct Store {
     hwnd: isize,
-    main: isize,
     scale: f32,
     fonts: Vec<isize>,
     list: Option<Catalog>, // None: loading; Some(None): no connection
@@ -213,7 +211,7 @@ unsafe fn edit(path: &std::path::Path, default: &str) {
         let _ = fs::create_dir_all(path.parent().unwrap());
         let _ = fs::write(path, default);
     }
-    ShellExecuteW(null_mut(), wide("open").as_ptr(), wide(&crate::run::past_alias("notepad.exe")).as_ptr(), wide(&format!("\"{}\"", path.display())).as_ptr(), null(), SW_SHOWNORMAL);
+    ShellExecuteW(null_mut(), wide("open").as_ptr(), wide("notepad.exe").as_ptr(), wide(&format!("\"{}\"", path.display())).as_ptr(), null(), SW_SHOWNORMAL);
 }
 
 /// "New mod": the template as a new file in the mods folder, open in Notepad. It loads the next time the card opens.

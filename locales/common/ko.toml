@@ -284,3 +284,4 @@
 "common_lib.ctx_calc_size" = "폴더 크기 계산"
 "common_lib.ctx_checksum" = "SHA-256 체크섬"
 "common_lib.ctx_properties" = "속성"
+"common_lib.mod_store" = "?? ???"

@@ -14,9 +14,10 @@ const _: () = assert!(TOP_H < SAY_T && SAY_T < BAR_T && BAR_T < DESK_H);
 /// A component's window on the desktop: left, top, right, bottom. None = the taskbar (topbar), or a component nobody placed.
 pub(crate) fn place(name: &str) -> Option<[f32; 4]> {
     let (l, t, w, h) = match name {
-        "rust-settings" => (20.0, 58.0, 190.0, 134.0),
-        "rust-shortcuts" => (20.0, 204.0, 190.0, 128.0),
-        "wintools" => (20.0, 344.0, 190.0, 148.0),
+        "rust-settings" => (20.0, 58.0, 190.0, 104.0),
+        "rust-shortcuts" => (20.0, 170.0, 190.0, 104.0),
+        "mod-store" => (20.0, 282.0, 190.0, 104.0),
+        "wintools" => (20.0, 394.0, 190.0, 104.0),
         "rust-explorer" => (224.0, 58.0, 262.0, 196.0),
         "rust-explorer-app" => (224.0, 268.0, 174.0, 152.0),
         "rust-search" => (412.0, 268.0, 202.0, 162.0),

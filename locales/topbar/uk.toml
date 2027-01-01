@@ -81,7 +81,7 @@
 "topbar.filter_keys" = "Фільтрація вводу"
 "topbar.no_internet_connection_to_share_opening" = "Немає підключення до інтернету для роздачі, відкриваю параметри"
 "topbar.no_vpn_set_up_opening_settings" = "VPN не налаштовано, відкриваю параметри"
-"topbar.the_mod_store_comes_with_rust_search_ins" = "Магазин модів працює разом із пошуком rust-search: встановіть його у WinRust"
+"topbar.the_mod_store_comes_with_rust_search_ins" = "??????? ????? WinRust ?? ???????????. ?????????? ???? ? ??????????? WinRust."
 "topbar.disconnected" = "Відключено"
 "topbar.could_not_open_the_login_page" = "Не вдалося відкрити сторінку входу"
 "topbar.run_as_different_user" = "Запуск від імені іншого користувача"

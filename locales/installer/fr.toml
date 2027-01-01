@@ -379,3 +379,5 @@
 "installer.demo_updating_to" = "Démo : mise à jour vers {version}…"
 "installer.demo_complete_nothing_changed_on_disk" = "Démo terminée ({version}) - rien n'a été modifié sur le disque"
 "installer.already_replaced_by_another_program_left" = "déjà remplacé par un autre programme, laissé tel quel"
+"installer.browse_install_and_update_winrust_mods" = "Parcourir, installer et mettre ? jour les mods WinRust dans une fen?tre s?par?e."
+"installer.only_a_program_files_binary_and_start_menu_shortcut" = "Uniquement un binaire dans Program Files et un raccourci 'WinRust Mod Store' dans le menu D?marrer."
