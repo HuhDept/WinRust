@@ -143,6 +143,7 @@ thread_local! {
     pub(crate) static HDR_H: Cell<i32> = const { Cell::new(0) }; // height of a system group heading band, learned from the layout
     pub(crate) static LABEL_KEY: Cell<(i32, i32)> = const { Cell::new((0, 0)) }; // (thumb_cell_w, line_h) of cached labels
     pub(crate) static FONTS: Cell<(isize, isize)> = const { Cell::new((0, 0)) }; // (name, details) fonts of the list rows
+    pub(crate) static FONT_NAME_UL: Cell<isize> = const { Cell::new(0) }; // underlined name font for single-click hover/link mode
     pub(crate) static EDIT_ROW: Cell<isize> = const { Cell::new(-1) }; // row currently being renamed inline
     pub(crate) static EDIT_RECT: Cell<RECT> = const { Cell::new(RECT { left: 0, top: 0, right: 0, bottom: 0 }) }; // clamped rect for the rename EDIT control
 }
@@ -232,4 +233,11 @@ pub unsafe fn end_rename(list: HWND) {
 pub(crate) fn list_fonts() -> (isize, isize) {
     if FONTS.get().0 == 0 { FONTS.set((font(text_size::dip(14), 400, ui_face()), font(text_size::dip(13), 400, ui_face()))); }
     FONTS.get()
+}
+
+pub(crate) fn list_name_font(f_name: isize, hot: bool) -> isize {
+    if !crate::actions::underline_label(hot) { return f_name; }
+    if FONT_NAME_UL.get() == 0 { FONT_NAME_UL.set(font_ul(text_size::dip(14), 400, ui_face())); }
+    let ul = FONT_NAME_UL.get();
+    if ul != 0 { ul } else { f_name }
 }

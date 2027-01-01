@@ -286,3 +286,6 @@
 "common_lib.ctx_properties" = "Właściwości"
 "common_lib.mod_store" = "Sklep z modami"
 "common_lib.screenshot" = "Zrzuty ekranu"
+"common_lib.ctx_print" = "Drukuj"
+"common_lib.ctx_rotate_left" = "Obróć w lewo"
+"common_lib.ctx_rotate_right" = "Obróć w prawo"

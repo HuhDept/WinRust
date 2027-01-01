@@ -21,10 +21,12 @@ mod shown;
 mod win_icon;
 mod msix;
 mod msix_id;
+mod discover;
 mod winfilter;
 
 pub(crate) use alt_tab::alt_tab_windows;
 pub(crate) use exe::{exe_of, exe_raw, owner_title, collect, hidden_window_of, app_has_tray_icon, expand_env, lnk_path, read_link, lnk_target};
+pub(crate) use discover::{collect_app_windows, forget_tracked_window, note_tracked_window, top_level_windows};
 pub(crate) use winfilter::{hidden_pin_action, PinAction};
 use exe::resolve_cmd;
 pub(crate) use icons::{lnk_icon_at, lnk_icon, icon_load_px, icon_px, labeled_icon_cap, item_icon, reload_icons};

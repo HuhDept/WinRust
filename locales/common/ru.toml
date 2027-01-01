@@ -286,3 +286,6 @@
 "common_lib.ctx_properties" = "Свойства"
 "common_lib.mod_store" = "??????? ?????"
 "common_lib.screenshot" = "Скриншоты"
+"common_lib.ctx_print" = "Печать"
+"common_lib.ctx_rotate_left" = "Повернуть влево"
+"common_lib.ctx_rotate_right" = "Повернуть вправо"

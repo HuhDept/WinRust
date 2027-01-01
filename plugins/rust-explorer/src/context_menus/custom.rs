@@ -68,8 +68,7 @@ pub(crate) fn execute(h: HWND, id: u32, choices: &[CustomChoice], paths: &[PathB
     }
 }
 
-/// Builds and tracks WinRust's quick right-click menu in the user's configured order.
-/// Always keeps "Show more options" at the bottom so the native Windows Shell menu stays reachable.
+/// Builds and tracks WinRust's quick right-click menu in the user's configured order and layout options.
 pub(super) fn run_quick_menu(
     h: HWND,
     paths: &[PathBuf],
@@ -77,7 +76,8 @@ pub(super) fn run_quick_menu(
     shortcut: bool,
     at: Option<POINT>,
 ) -> (u32, Vec<share::ShareEntry>, Vec<goto::GotoEntry>, Vec<CustomChoice>) {
-    let entries = cm::load();
+    let cfg = cm::load_config();
+    let entries = &cfg.entries;
     let single = paths.len() == 1;
     let has_file = paths.iter().any(|p| p.is_file());
     let has_dir = paths.iter().any(|p| p.is_dir());
@@ -98,6 +98,8 @@ pub(super) fn run_quick_menu(
     let has_location = has_id(MENU_LOCATION) || has_id(MENU_LOCATION_WIN);
     let has_terminal = has_id(MENU_TERM) || has_id(MENU_CMD)
         || extra.iter().any(|&(id, _)| terminals::is_custom_term_id(id));
+    let can_print = can_print_paths(paths);
+    let can_rotate = !paths.is_empty() && paths.iter().all(|p| image_rotate::is_rotatable_image(p));
 
     let applicable = |e: &cm::Entry| match e {
         cm::Entry::Sep => false,
@@ -110,6 +112,8 @@ pub(super) fn run_quick_menu(
             cm::Item::OpenTab => has_id(MENU_OPEN_TAB),
             cm::Item::OpenWith => single && paths[0].is_file(),
             cm::Item::Wallpaper => has_wallpaper,
+            cm::Item::Print => can_print,
+            cm::Item::RotateLeft | cm::Item::RotateRight => can_rotate,
             cm::Item::Location => has_location,
             cm::Item::Cut | cm::Item::Copy | cm::Item::CopyPath | cm::Item::Share | cm::Item::Goto | cm::Item::Delete | cm::Item::Properties => true,
             cm::Item::Shortcut | cm::Item::SendToDesktop => shortcut,
@@ -126,13 +130,24 @@ pub(super) fn run_quick_menu(
         },
     };
 
-    let visible = cm::shown(&entries, applicable);
+    let mut visible = cm::shown(entries, applicable);
+    let mut pinned_props = false;
+    if cfg.properties_bottom
+        && let Some(pos) = visible.iter().position(|&(idx, _)| matches!(entries[idx], cm::Entry::Builtin(cm::Item::Properties)))
+    {
+        let (_, had_sep) = visible.remove(pos);
+        if had_sep && let Some(next) = visible.get_mut(pos) {
+            next.1 = true;
+        }
+        pinned_props = true;
+    }
     let mut share_entries = Vec::new();
     let mut goto_entries = Vec::new();
     let mut custom_choices = Vec::new();
     let mut next_custom_id = MENU_CUSTOM_CTX_BASE;
     let mut spots = Vec::new();
     let mut pending_sep = false;
+    let mut added_any = false;
 
     unsafe {
         let m = CreatePopupMenu();
@@ -143,7 +158,9 @@ pub(super) fn run_quick_menu(
         for (idx, sep_above) in &visible {
             if *sep_above { pending_sep = true; }
             if matches!(entries[*idx], cm::Entry::Custom(_)) && next_custom_id > MENU_CUSTOM_CTX_MAX { continue; }
-            if pending_sep { menu::sep(m); pending_sep = false; }
+            if pending_sep && added_any { menu::sep(m); }
+            pending_sep = false;
+            added_any = true;
             match &entries[*idx] {
                 cm::Entry::Sep => {}
                 cm::Entry::Custom(c) => {
@@ -162,6 +179,9 @@ pub(super) fn run_quick_menu(
                         reuse(MENU_WALLPAPER, "\u{E7F4}");
                         for i in 0..WALLPAPER_SCREENS as u32 { reuse(MENU_WALLPAPER_SCREEN + i, "\u{E7F4}"); }
                     }
+                    cm::Item::Print => add(MENU_PRINT, "\u{E749}", cm::Item::Print.label()),
+                    cm::Item::RotateLeft => add(MENU_ROTATE_LEFT, "\u{E7A7}", cm::Item::RotateLeft.label()),
+                    cm::Item::RotateRight => add(MENU_ROTATE_RIGHT, "\u{E7AD}", cm::Item::RotateRight.label()),
                     cm::Item::Location => {
                         reuse(MENU_LOCATION, "\u{E838}");
                         reuse(MENU_LOCATION_WIN, "\u{E8A7}");
@@ -191,7 +211,15 @@ pub(super) fn run_quick_menu(
                 },
             }
         }
-        add(MENU_MORE, "\u{E712}", more_label());
+        if pinned_props {
+            if added_any { menu::sep(m); }
+            add(MENU_PROPERTIES, "\u{E946}", properties_label());
+            added_any = true;
+        }
+        if cfg.show_more_options || !added_any {
+            if !pinned_props && added_any { menu::sep(m); }
+            add(MENU_MORE, "\u{E712}", more_label());
+        }
         let picked = menu::track_at(h, m, at) as u32;
         drop(spots);
         (picked, share_entries, goto_entries, custom_choices)

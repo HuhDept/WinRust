@@ -4,6 +4,7 @@
 use super::*;
 
 mod custom;
+mod image_rotate;
 mod launch;
 mod nav;
 pub(crate) mod terminals;
@@ -109,6 +110,22 @@ fn run_verb(h: HWND, path: &Path, verb: &str) {
 fn run_ps(h: HWND, path: &Path) {
     let verb = ps_run_verb(verb_probed(path, "Windows.PowerShell.Run"), verb_probed(path, "0"));
     run_verb(h, path, verb);
+}
+
+/// Checks whether every selected file has a registered Shell "print" verb (deduplicating extensions).
+pub(super) fn can_print_paths(paths: &[PathBuf]) -> bool {
+    if paths.is_empty() || paths.len() > MOST || !paths.iter().all(|p| p.is_file()) {
+        return false;
+    }
+    let mut checked = std::collections::HashSet::new();
+    for p in paths {
+        let Some(ext) = p.extension().and_then(|e| e.to_str()) else { return false };
+        let key = ext.to_ascii_lowercase();
+        if checked.insert(key) && !matches!(verb_probed(p, "print"), VerbProbe::Found) {
+            return false;
+        }
+    }
+    true
 }
 
 /// Whether the Shell's association data for a file type answers for a verb: found, confirmed absent, or not answerable.
@@ -288,6 +305,12 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
         Ok(sh::MenuChoice::Custom(MENU_RUNAS)) => crate::actions::run_admin(h, &paths[0], None),
         Ok(sh::MenuChoice::Custom(MENU_EDIT)) => run_verb(h, &paths[0], "edit"),
         Ok(sh::MenuChoice::Custom(MENU_PS_RUN)) => run_ps(h, &paths[0]),
+        Ok(sh::MenuChoice::Custom(MENU_PRINT)) => {
+            for p in &paths[..paths.len().min(MOST)] { run_verb(h, p, "print"); }
+        }
+        Ok(sh::MenuChoice::Custom(id @ (MENU_ROTATE_LEFT | MENU_ROTATE_RIGHT))) => {
+            image_rotate::rotate_images(paths.to_vec(), id == MENU_ROTATE_RIGHT);
+        }
         Ok(sh::MenuChoice::Custom(id @ (MENU_CUT | MENU_COPY))) => if let Err(e) = sh::clip_set(h, paths, id == MENU_CUT) { warn(h, &e.message()) },
         Ok(sh::MenuChoice::Custom(MENU_COPY_PATH)) => if let Err(e) = sh::clip_text(h, &path_text(paths)) { warn(h, &e.message()) },
         Ok(sh::MenuChoice::Custom(MENU_DELETE)) | Ok(sh::MenuChoice::Delete) => {

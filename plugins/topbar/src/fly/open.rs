@@ -120,7 +120,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
                 refresh_phys_kbd();
                 pinned_load(); // the search card (rs-launcher) can add to this list from another process
                 close_pin_group(null_mut(), false);
-                cancel_pin_drag(false);
+                cancel_pin_drag(null_mut(), false);
                 let empty = lock_apps().is_empty();
                 let stale = start_dirs_changed() || now_ms().saturating_sub(LAST_APPS_LOAD.load(Relaxed)) >= APPS_REFRESH_MS;
                 if catalog.is_none() && (empty || stale) && !APPS_LOADING.load(Acquire) {

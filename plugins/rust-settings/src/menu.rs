@@ -101,6 +101,7 @@ pub struct Entry {
     pub subtitle: String,
     pub clsid: String,
     pub on: bool,
+    pub cloud: bool,
     pub details: Vec<Detail>,
 }
 
@@ -133,6 +134,7 @@ pub fn entries() -> Vec<Entry> {
             details: detail::details(&facts),
             clsid: clsid.clone(),
             on: !blocked(HKEY_CURRENT_USER, &clsid),
+            cloud: known::is_cloud_storage(&clsid, &facts.name, &facts.program, &facts.path, &facts.package),
         }
     }).collect();
     out.sort_by_key(|e| e.name.to_lowercase());

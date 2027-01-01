@@ -118,6 +118,7 @@ pub(crate) fn write_show_hidden_marker(path: &Path, on: bool) {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn load_show_hidden_from(flag: &AtomicBool, path: &Path) -> bool {
     let on = path.exists();
     flag.store(on, Relaxed);
@@ -130,13 +131,45 @@ pub(crate) fn toggle_show_hidden_at(flag: &AtomicBool, path: &Path) -> bool {
     on
 }
 
+pub(crate) const EXPLORER_ADV_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
+
+/// Parses Windows' `Explorer\Advanced\Hidden` DWORD (`1` = show, `2` = hide), falling back to `fallback` when absent.
+pub(crate) fn parse_hidden_reg(val: Option<u32>, fallback: bool) -> bool {
+    val.map_or(fallback, |v| v == 1)
+}
+
+/// Parses a boolean `Explorer\Advanced` DWORD (`0` = off, non-zero = on), falling back to `fallback` when absent.
+pub(crate) fn parse_flag_reg(val: Option<u32>, fallback: bool) -> bool {
+    val.map_or(fallback, |v| v != 0)
+}
+
+/// Notifies Explorer and other open rust-explorer windows that a shared `Explorer\Advanced` setting changed.
+pub(crate) fn broadcast_shell_state() {
+    static SHELL_STATE: [u16; 11] = [
+        b'S' as u16, b'h' as u16, b'e' as u16, b'l' as u16, b'l' as u16,
+        b'S' as u16, b't' as u16, b'a' as u16, b't' as u16, b'e' as u16, 0,
+    ];
+    unsafe { SendNotifyMessageW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, SHELL_STATE.as_ptr() as LPARAM); }
+}
+
 pub(crate) fn load_show_hidden() {
-    load_show_hidden_from(&SHOW_HIDDEN, &show_hidden_marker());
-    load_show_hidden_from(&SHOW_SYSTEM, &show_system_marker());
+    let hidden = parse_hidden_reg(winrust_common::reg::get_dword(EXPLORER_ADV_KEY, "Hidden"), show_hidden_marker().exists());
+    let system = parse_flag_reg(winrust_common::reg::get_dword(EXPLORER_ADV_KEY, "ShowSuperHidden"), show_system_marker().exists());
+    SHOW_HIDDEN.store(hidden, Relaxed);
+    SHOW_SYSTEM.store(system, Relaxed);
+}
+
+/// Re-reads `Hidden` and `ShowSuperHidden` from Explorer's registry; returns whether either flag changed.
+pub(crate) fn reload_show_hidden() -> bool {
+    let hidden = parse_hidden_reg(winrust_common::reg::get_dword(EXPLORER_ADV_KEY, "Hidden"), show_hidden_marker().exists());
+    let system = parse_flag_reg(winrust_common::reg::get_dword(EXPLORER_ADV_KEY, "ShowSuperHidden"), show_system_marker().exists());
+    (SHOW_HIDDEN.swap(hidden, Relaxed) != hidden) | (SHOW_SYSTEM.swap(system, Relaxed) != system)
 }
 
 pub(crate) fn toggle_show_hidden() {
-    toggle_show_hidden_at(&SHOW_HIDDEN, &show_hidden_marker());
+    let on = toggle_show_hidden_at(&SHOW_HIDDEN, &show_hidden_marker());
+    let _ = winrust_common::reg::set_dword(EXPLORER_ADV_KEY, "Hidden", if on { 1 } else { 2 });
+    broadcast_shell_state();
 }
 
 /// Among the hidden files also Windows' own protected ones (pagefile.sys, $RECYCLE.BIN, #2580).
@@ -145,7 +178,9 @@ pub(crate) static SHOW_SYSTEM: AtomicBool = AtomicBool::new(false);
 fn show_system_marker() -> PathBuf { mixed_marker().with_file_name("show-system") }
 
 pub(crate) fn toggle_show_system() {
-    toggle_show_hidden_at(&SHOW_SYSTEM, &show_system_marker());
+    let on = toggle_show_hidden_at(&SHOW_SYSTEM, &show_system_marker());
+    let _ = winrust_common::reg::set_dword(EXPLORER_ADV_KEY, "ShowSuperHidden", u32::from(on));
+    broadcast_shell_state();
 }
 
 /// Is an entry with these attributes left out? "Hidden" and "system" together mark a protected file, as in Explorer;
@@ -216,6 +251,9 @@ pub(crate) const MENU_CHECKSUM: u32 = 0x901F;
 pub(crate) const MENU_LABEL: u32 = 0x9020;
 pub(crate) const MENU_PS_RUN: u32 = 0x9021;
 pub(crate) const MENU_LOCATION_WIN: u32 = 0x9022;
+pub(crate) const MENU_PRINT: u32 = 0x9023;
+pub(crate) const MENU_ROTATE_LEFT: u32 = 0x9024;
+pub(crate) const MENU_ROTATE_RIGHT: u32 = 0x9025;
 pub(crate) const MENU_COLOR: u32 = 0x9030; // and the next seven: labels.rs
 pub(crate) const MENU_WALLPAPER_SCREEN: u32 = 0x9040; // + the screen's index, for up to WALLPAPER_SCREENS of them
 pub(crate) const WALLPAPER_SCREENS: usize = 8;
@@ -261,6 +299,20 @@ fn this_pc_addresses_and_navigation_stay_in_the_supported_drive_view() {
     }
     assert_eq!(up_target(Path::new(r"C:\")), Some(THIS_PC.into()));
     assert_eq!(up_target(Path::new(THIS_PC)), None);
+}
+
+#[cfg(test)]
+#[test]
+fn explorer_advanced_registry_parsers_follow_windows_and_fallback_when_absent() {
+    assert!(parse_hidden_reg(Some(1), false));
+    assert!(!parse_hidden_reg(Some(2), true));
+    assert!(parse_hidden_reg(None, true));
+    assert!(!parse_hidden_reg(None, false));
+
+    assert!(parse_flag_reg(Some(1), false));
+    assert!(!parse_flag_reg(Some(0), true));
+    assert!(parse_flag_reg(None, true));
+    assert!(!parse_flag_reg(None, false));
 }
 
 thread_local!(pub(crate) static SEEN_CHANGE: std::cell::Cell<Option<std::time::SystemTime>> = const { std::cell::Cell::new(None) });

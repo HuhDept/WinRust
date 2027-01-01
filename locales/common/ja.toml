@@ -286,3 +286,6 @@
 "common_lib.ctx_properties" = "プロパティ"
 "common_lib.mod_store" = "Mod ???"
 "common_lib.screenshot" = "スクリーンショット"
+"common_lib.ctx_print" = "印刷"
+"common_lib.ctx_rotate_left" = "左に回転"
+"common_lib.ctx_rotate_right" = "右に回転"

@@ -286,3 +286,6 @@
 "common_lib.ctx_properties" = "Özellikler"
 "common_lib.mod_store" = "Mod ma?azas?"
 "common_lib.screenshot" = "Ekran görüntüsü"
+"common_lib.ctx_print" = "Yazdır"
+"common_lib.ctx_rotate_left" = "Sola döndür"
+"common_lib.ctx_rotate_right" = "Sağa döndür"

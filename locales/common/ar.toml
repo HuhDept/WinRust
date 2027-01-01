@@ -286,3 +286,6 @@
 "common_lib.ctx_properties" = "خصائص"
 "common_lib.mod_store" = "???? ????????"
 "common_lib.screenshot" = "لقطة شاشة"
+"common_lib.ctx_print" = "طباعة"
+"common_lib.ctx_rotate_left" = "تدوير لليسار"
+"common_lib.ctx_rotate_right" = "تدوير لليمين"

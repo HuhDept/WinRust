@@ -287,3 +287,6 @@
 "common_lib.mod_store" = "Modwinkel"
 
 "common_lib.screenshot" = "Schermafbeelding"
+"common_lib.ctx_print" = "Afdrukken"
+"common_lib.ctx_rotate_left" = "Linksom draaien"
+"common_lib.ctx_rotate_right" = "Rechtsom draaien"

@@ -20,7 +20,7 @@ pub(super) fn stop_for_forwarding() -> bool {
         winrust_common::launch::uac_disabled() || winrust_common::launch::all_session_donors_elevated(),
         winrust_common::launch::args().skip(1),
         |args| {
-        env::current_exe().is_ok_and(|exe| winrust_common::launch::executable_args(&exe, args))
+        env::current_exe().is_ok_and(|exe| winrust_common::launch::session_user_args(&exe, args))
         },
     ) {
         Forward::Continue => false,
@@ -60,8 +60,8 @@ fn forward_file_window_with(admin: Option<bool>, elevated_desktop: bool, args: i
     }
     // UAC off, or an administrator account that is never filtered: every session token is elevated and the forwarded
     // child keeps admin rights (#3769), so it would stop at the mark below. Open the folder in this process, as Windows'
-    // Explorer does there. With a non-elevated session donor keep forwarding even when the launch fails: the basic-user
-    // fallback still applies then.
+    // Explorer does there. Otherwise forward with `session_user_args` (never `runas /trustlevel:0x20000`, which creates
+    // a restricted Basic User token that permanently breaks UAC elevation, #5161).
     if elevated_desktop { return Forward::Continue; }
     let args: Vec<_> = args.collect();
     // A marked child that still has admin rights must neither keep running nor retry the handoff.

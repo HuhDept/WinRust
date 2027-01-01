@@ -125,4 +125,3 @@ pub(crate) const WM_ASK_DIALOG: u32 = 0x8000 + 11; // WM_APP + 11: show a modal 
 pub(crate) const APP_SEARCH: i32 = 101;
 pub(crate) const EM_LIMITTEXT: u32 = 0xC5;
 pub(crate) const EM_SETSEL: u32 = 0xB1;
-pub(crate) const EM_SETMARGINS: u32 = 0xD3;

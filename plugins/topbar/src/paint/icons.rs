@@ -1,4 +1,4 @@
-//! Bar drawing primitives: fills, battery, text, app/tray icons, attention dots, mark colors, and count badges.
+//! Bar drawing primitives: fills, text, app/tray icons, attention dots, mark colors, and count badges.
 
 use super::*;
 
@@ -35,66 +35,38 @@ unsafe fn fill_flat(dc: HDC, r: RECT, c: u32, rad: i32) {
     }
     GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
     GdipSetPixelOffsetMode(g, PixelOffsetModeHalf); // pixel i spans [i, i+1): straight edges stay crisp
-    let (x, y, d) = (r.left as f32, r.top as f32, (rad as f32).min(w).min(h));
-    let mut path: *mut GpPath = null_mut();
-    GdipCreatePath(FillModeAlternate, &mut path);
-    GdipAddPathArc(path, x, y, d, d, 180.0, 90.0);
-    GdipAddPathArc(path, x + w - d, y, d, d, 270.0, 90.0);
-    GdipAddPathArc(path, x + w - d, y + h - d, d, d, 0.0, 90.0);
-    GdipAddPathArc(path, x, y + h - d, d, d, 90.0, 90.0);
-    GdipClosePathFigure(path);
-    let mut br: *mut GpSolidFill = null_mut();
-    GdipCreateSolidFill(0xFF00_0000 | (c & 255) << 16 | (c & 0xFF00) | (c >> 16 & 255), &mut br); // COLORREF -> ARGB
-    GdipFillPath(g, br as *mut GpBrush, path);
-    GdipDeleteBrush(br as *mut GpBrush);
-    GdipDeletePath(path);
+    let path = rounded_rect_path(r.left as f32, r.top as f32, w, h, rad);
+    if !path.is_null() {
+        let mut br: *mut GpSolidFill = null_mut();
+        if GdipCreateSolidFill(colorref_to_argb(c), &mut br) == 0 && !br.is_null() {
+            GdipFillPath(g, br as *mut GpBrush, path);
+            GdipDeleteBrush(br as *mut GpBrush);
+        }
+        GdipDeletePath(path);
+    }
     GdipDeleteGraphics(g);
 }
 
-pub(crate) static CHARGING: AtomicBool = AtomicBool::new(false); // BatteryFlag 8; plugged in alone is not charging
-/// On while Windows' battery saver (or the "best power efficiency" power mode) is in force; read once a second with the
-/// rest of the battery state (quick::energy_saver).
-pub(crate) static SAVER: AtomicBool = AtomicBool::new(false);
-
-/// The colour of the PC's battery: green while plugged in, red at 15 % or less, yellow with the power saver on, `normal`
-/// otherwise. Charging and the low warning outrank the saver, as they do on Windows.
-pub(crate) fn battery_color(pct: i32, ac: bool, saver: bool, normal: u32) -> u32 {
-    if ac { GOOD } else if pct <= 15 { BAD } else if saver { WARN } else { normal }
+pub(super) fn colorref_to_argb(c: u32) -> u32 {
+    0xFF00_0000 | (c & 255) << 16 | (c & 0xFF00) | (c >> 16 & 255)
 }
 
-/// Whether the battery's bars move now: only while it charges, and unless the animation is off (NoChargeAnim).
-pub(crate) fn battery_moves(pct: i32, ac: bool) -> bool {
-    charge_moves(pct, ac, CHARGING.load(Relaxed), opt(Opt::NoChargeAnim) != 0)
-}
-pub(super) fn charge_moves(pct: i32, ac: bool, charging: bool, still: bool) -> bool {
-    ac && charging && !still && (0..100).contains(&pct)
-}
-
-pub(crate) unsafe fn battery_level(dc: HDC, b: RECT, pct: i32, ac: bool, col: u32) {
-    let (left, top, bottom, w) = (b.left + sc(2), b.top + sc(2), b.bottom - sc(2), b.right - b.left - sc(4));
-    let width = (w * pct.clamp(0, 100) + 50) / 100;
-    if width > 0 {
-        fill(dc, RECT { left, top, right: left + width, bottom }, col, sc(1));
+pub(super) unsafe fn rounded_rect_path(x: f32, y: f32, w: f32, h: f32, rad: i32) -> *mut GpPath {
+    let mut path: *mut GpPath = null_mut();
+    if GdipCreatePath(FillModeAlternate, &mut path) != 0 || path.is_null() {
+        return null_mut();
     }
-    if ac {
-        bolt(dc, RECT { top: b.top - sc(4), bottom: b.bottom + sc(4), ..b });
+    if rad <= 0 {
+        windows_sys::Win32::Graphics::GdiPlus::GdipAddPathRectangle(path, x, y, w, h);
+    } else {
+        let d = (rad as f32).min(w).min(h);
+        GdipAddPathArc(path, x, y, d, d, 180.0, 90.0);
+        GdipAddPathArc(path, x + w - d, y, d, d, 270.0, 90.0);
+        GdipAddPathArc(path, x + w - d, y + h - d, d, d, 0.0, 90.0);
+        GdipAddPathArc(path, x, y + h - d, d, d, 90.0, 90.0);
+        GdipClosePathFigure(path);
     }
-}
-
-/// A solid charging bolt filling the height of `r`, centred; its border in the bar colour keeps it readable on the green fill.
-pub(crate) unsafe fn bolt(dc: HDC, r: RECT) {
-    use windows_sys::Win32::Graphics::Gdi as g;
-    let (h, cx) = (r.bottom - r.top, (r.left + r.right) / 2);
-    let w = h * 2 / 3;
-    // corners in tenths of the bolt's box
-    let pts = [(6, 0), (0, 6), (4, 6), (3, 10), (10, 4), (6, 4), (8, 0)].map(|(x, y)| POINT { x: cx - w / 2 + w * x / 10, y: r.top + h * y / 10 });
-    let (pen, brush) = (g::CreatePen(g::PS_SOLID, sc(1).max(1), pal().bg), g::CreateSolidBrush(pal().text));
-    let (op, ob) = (g::SelectObject(dc as _, pen), g::SelectObject(dc as _, brush));
-    g::Polygon(dc as _, pts.as_ptr() as _, pts.len() as i32);
-    g::SelectObject(dc as _, op);
-    g::SelectObject(dc as _, ob);
-    g::DeleteObject(pen);
-    g::DeleteObject(brush);
+    path
 }
 
 pub(crate) unsafe fn text(dc: HDC, s: &str, r: RECT, c: u32, flags: u32) {
