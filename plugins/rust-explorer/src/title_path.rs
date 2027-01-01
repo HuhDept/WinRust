@@ -51,13 +51,7 @@ pub(super) fn toggle(h: HWND) {
 }
 
 pub(super) fn label() -> &'static str {
-    winrust_common::t!("Только имя папки в заголовке", "Folder name only in title bar",
-        ja: "タイトルバーにフォルダー名のみ表示", pt: "Mostrar apenas o nome da pasta no título",
-        zh: "标题栏仅显示文件夹名称", cs: "V titulku zobrazit pouze název složky",
-        es: "Mostrar solo el nombre de la carpeta en el título", de: "Nur Ordnernamen in der Titelleiste anzeigen",
-        fr: "Afficher seulement le nom du dossier dans le titre", tr: "Başlık çubuğunda yalnızca klasör adını göster",
-        tw: "標題列僅顯示資料夾名稱", ko: "제목 표시줄에 폴더 이름만 표시", uk: "Лише назва папки в заголовку",
-        ar: "إظهار اسم المجلد فقط في شريط العنوان", pl: "Tylko nazwa folderu na pasku tytułu")
+    tr!("rust_explorer.folder_name_only_in_title")
 }
 
 #[cfg(test)]

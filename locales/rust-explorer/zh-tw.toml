@@ -520,3 +520,5 @@
 "rust_explorer.of_files_2" = "第 {} 個檔案，共 {} 個"
 "rust_explorer.parent_folders" = "上層資料夾"
 "rust_explorer.verifying_the_copy_before_removing_the_o" = "刪除原始檔前正在驗證複本"
+
+"rust_explorer.folder_name_only_in_title" = "標題列僅顯示資料夾名稱"

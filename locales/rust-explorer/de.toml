@@ -520,3 +520,5 @@
 "rust_explorer.of_files_2" = "{} von {} Dateien"
 "rust_explorer.parent_folders" = "Übergeordnete Ordner"
 "rust_explorer.verifying_the_copy_before_removing_the_o" = "Kopie wird geprüft, bevor das Original entfernt wird"
+
+"rust_explorer.folder_name_only_in_title" = "Nur Ordnernamen in der Titelleiste anzeigen"

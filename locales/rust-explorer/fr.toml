@@ -501,3 +501,5 @@
 "rust_explorer.of_files_2" = "{} sur {} fichiers"
 "rust_explorer.parent_folders" = "Dossiers parents"
 "rust_explorer.verifying_the_copy_before_removing_the_o" = "Vérification de la copie avant suppression de l’original"
+
+"rust_explorer.folder_name_only_in_title" = "Afficher seulement le nom du dossier dans le titre"

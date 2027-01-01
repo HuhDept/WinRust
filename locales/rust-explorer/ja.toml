@@ -503,3 +503,5 @@
 "rust_explorer.of_files_2" = "{1} 個中 {0}"
 "rust_explorer.parent_folders" = "親フォルダー"
 "rust_explorer.verifying_the_copy_before_removing_the_o" = "元のファイルを削除する前にコピーを検証中"
+
+"rust_explorer.folder_name_only_in_title" = "タイトルバーにフォルダー名のみ表示"

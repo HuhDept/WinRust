@@ -329,3 +329,5 @@
 "rust_explorer.date_created" = "만든 날짜"
 "rust_explorer.length" = "길이"
 "rust_explorer.parent_folders" = "상위 폴더"
+
+"rust_explorer.folder_name_only_in_title" = "제목 표시줄에 폴더 이름만 표시"

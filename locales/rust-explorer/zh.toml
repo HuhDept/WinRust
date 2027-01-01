@@ -518,3 +518,5 @@
 "rust_explorer.of_files_2" = "第 {} 个文件，共 {} 个"
 "rust_explorer.parent_folders" = "上级文件夹"
 "rust_explorer.verifying_the_copy_before_removing_the_o" = "删除原文件前正在校验副本"
+
+"rust_explorer.folder_name_only_in_title" = "标题栏仅显示文件夹名称"

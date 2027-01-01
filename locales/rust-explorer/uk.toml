@@ -495,3 +495,5 @@
 "rust_explorer.of_files_2" = "{} з {} файлів"
 "rust_explorer.parent_folders" = "Батьківські теки"
 "rust_explorer.verifying_the_copy_before_removing_the_o" = "Перевірка копії перед видаленням оригіналу"
+
+"rust_explorer.folder_name_only_in_title" = "Лише назва папки в заголовку"
