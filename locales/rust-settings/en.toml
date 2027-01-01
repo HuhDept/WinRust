@@ -151,6 +151,8 @@
 "rust_settings.speed" = "Speed"
 "rust_settings.placement" = "Placement"
 "rust_settings.pause_in_games_and_fullscreen" = "Pause in games and fullscreen"
+"rust_settings.automatically_pause_wallpaper" = "Automatically pause wallpaper"
+"rust_settings.also_pause_with_game_profile" = "Also pause with the Game profile"
 "rust_settings.only_your_own_videos_in_winrust_wallpape" = "Only your own videos in WinRust Wallpapers can be removed"
 "rust_settings.this_setting_cannot_be_written_yet_updat" = "This setting cannot be written yet: update and restart the WinRust taskbar."
 "rust_settings.aurora_background" = "Aurora background"

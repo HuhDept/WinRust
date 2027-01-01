@@ -151,6 +151,8 @@
 "rust_settings.speed" = "Скорость"
 "rust_settings.placement" = "Размещение"
 "rust_settings.pause_in_games_and_fullscreen" = "Пауза в играх и на весь экран"
+"rust_settings.automatically_pause_wallpaper" = "Автоматически приостанавливать обои"
+"rust_settings.also_pause_with_game_profile" = "Приостанавливать и в игровом профиле"
 "rust_settings.only_your_own_videos_in_winrust_wallpape" = "Можно удалять только свои видео из папки WinRust Wallpapers"
 "rust_settings.this_setting_cannot_be_written_yet_updat" = "Этот параметр пока закрыт для записи: обновите и перезапустите панель задач WinRust."
 "rust_settings.aurora_background" = "Фон «Аврора»"

@@ -139,7 +139,7 @@ fn main() -> windows_core::Result<()> {
                         apply_all(&surfaces, &live);
                         restack_all(&mut active_host, &surfaces);
                     }
-                    let rests = resting(live.pause, winrust_common::eco::game_on, covering);
+                    let rests = resting(live.pause, || live.pause_game_profile && winrust_common::eco::game_on(), covering);
                     for s in &surfaces {
                         s.pause(rests(s.display.rect));
                     }
@@ -181,6 +181,10 @@ mod tests {
         let game = resting(true, || true, || panic!("windows listed"));
         assert!(game(left) && game(right));
         let covered = resting(true, || false, || vec![left]);
+        assert!(covered(left) && !covered(right));
+        // Opting out of the Game profile still pauses the display covered by a window.
+        let pause_game_profile = false;
+        let covered = resting(true, || pause_game_profile && panic!("profile read"), || vec![left]);
         assert!(covered(left) && !covered(right));
     }
 

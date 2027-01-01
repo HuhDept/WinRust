@@ -224,6 +224,7 @@ pub(super) fn change(op: Op) {
         Op::LiveSpeed => live.speed = after(&SPEEDS, live.speed),
         Op::LiveFit => live.fit = !live.fit,
         Op::LivePause => live.pause = !live.pause,
+        Op::LivePauseGameProfile => live.pause_game_profile = !live.pause_game_profile,
         _ => return,
     }
     let _ = live.save();
@@ -265,6 +266,7 @@ fn fit_text() -> String {
     }
 }
 fn pause_on() -> Option<bool> { Some(Live::load().pause) }
+fn pause_game_profile_on() -> Option<bool> { Some(Live::load().pause_game_profile) }
 
 /// The live part of the Wallpapers page.
 pub(super) fn rows() -> Vec<Row> {
@@ -287,9 +289,12 @@ pub(super) fn rows() -> Vec<Row> {
         Row::Cycle(tr!("rust_settings.volume").into(), volume_text, Op::LiveVolume),
         Row::Cycle(tr!("rust_settings.speed").into(), speed_text, Op::LiveSpeed),
         Row::Cycle(tr!("rust_settings.placement").into(), fit_text, Op::LiveFit),
-        Row::Switch(tr!("rust_settings.pause_in_games_and_fullscreen").into(), pause_on, Op::LivePause),
-        Row::Item(tr!("rust_settings.turn_live_wallpaper_off").into(), String::new(), Cmd::LiveOff),
+        Row::Switch(tr!("rust_settings.automatically_pause_wallpaper").into(), pause_on, Op::LivePause),
     ]);
+    if Live::load().pause {
+        rows.push(Row::Switch(tr!("rust_settings.also_pause_with_game_profile").into(), pause_game_profile_on, Op::LivePauseGameProfile));
+    }
+    rows.push(Row::Item(tr!("rust_settings.turn_live_wallpaper_off").into(), String::new(), Cmd::LiveOff));
     grid(&mut rows, videos);
     rows
 }

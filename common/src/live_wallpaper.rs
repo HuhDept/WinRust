@@ -7,6 +7,7 @@ pub struct Live {
     pub speed: u32,  // percent
     pub fit: bool,   // the whole picture with bars, else it fills the screen and is cropped
     pub pause: bool, // stop while a fullscreen window or a game covers the screen
+    pub pause_game_profile: bool, // also stop while the Game profile is selected
     /// The video of every display without its own one ("" = none).
     pub video: String,
     /// (monitor key, video) of the displays with their own.
@@ -15,7 +16,7 @@ pub struct Live {
 
 impl Default for Live {
     fn default() -> Self {
-        Live { volume: 0, speed: 100, fit: false, pause: true, video: String::new(), per: vec![] }
+        Live { volume: 0, speed: 100, fit: false, pause: true, pause_game_profile: true, video: String::new(), per: vec![] }
     }
 }
 
@@ -28,6 +29,7 @@ impl Live {
                 "speed" => l.speed = v.parse().map_or(l.speed, |n: u32| n.clamp(25, 200)),
                 "fit" => l.fit = v == "1",
                 "pause" => l.pause = v == "1",
+                "pause_game_profile" => l.pause_game_profile = v == "1",
                 "video" => l.video = v.into(),
                 // a device path holds no tab
                 "monitor" => l.per.extend(v.split_once('\t').map(|(m, p)| (m.into(), p.into()))),
@@ -39,7 +41,7 @@ impl Live {
 
     pub fn text(&self) -> String {
         let per: String = self.per.iter().map(|(m, v)| format!("monitor={m}\t{v}\n")).collect();
-        format!("volume={}\nspeed={}\nfit={}\npause={}\nvideo={}\n{per}", self.volume, self.speed, self.fit as u8, self.pause as u8, self.video)
+        format!("volume={}\nspeed={}\nfit={}\npause={}\npause_game_profile={}\nvideo={}\n{per}", self.volume, self.speed, self.fit as u8, self.pause as u8, self.pause_game_profile as u8, self.video)
     }
 
     /// The video for the display `monitor`, if it has one.
@@ -153,6 +155,8 @@ mod tests {
         l.set_video(None, "");
         assert!(!l.active() && l.video_for(r"\\?\DISPLAY#A").is_none());
         assert_eq!(Live::parse("volume=900\nspeed=x\n"), Live { volume: 100, ..Live::default() });
+        assert!(Live::parse("pause=1\n").pause_game_profile); // old files retain their behavior
+        assert!(!Live::parse("pause_game_profile=0\n").pause_game_profile);
     }
 
     #[test]
