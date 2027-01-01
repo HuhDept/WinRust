@@ -52,26 +52,25 @@ static FLOATING: Flag = Flag::new("floating.txt");
 
 /// Whether non-Dock bars use the floating appearance. Re-read once a second.
 pub fn floating() -> bool {
-    FLOATING.get(|| false)
+    super::resolved_bar().floating
 }
 
 pub fn set_floating(on: bool) {
     let _ = FLOATING.set(on);
+    let _ = super::try_update_overrides(|o| o.floating = Some(on));
 }
 
 static ALIGN_LEFT: Flag = Flag::new("align-left.txt");
 
-/// Start and the pinned apps sit at the bar's left end, like Windows 10. The file says 1 or 0; without it the bar looks like the
-/// Windows it runs on: left on 10, centered on 11. Re-read once a second.
+/// Start and the pinned apps sit at the bar's left end, like Windows 10. Re-read once a second.
 pub fn align_left() -> bool {
-    if bar_style().is_win7() {
-        return true; // the Windows 7 style always runs from the left corner
-    }
-    ALIGN_LEFT.get(|| !crate::win11())
+    super::resolved_bar().align_left
 }
 
 pub fn try_set_align_left(on: bool) -> io::Result<()> {
-    ALIGN_LEFT.set(on)
+    ALIGN_LEFT.set(on)?;
+    let _ = super::try_update_overrides(|o| o.align_left = Some(on));
+    Ok(())
 }
 
 pub fn set_align_left(on: bool) {
@@ -94,14 +93,13 @@ static START_LEFT: Flag = Flag::new("start-left.txt");
 
 /// Start (Windows) button sits at the bar's far left end next to the gear, even when app buttons stay centered. Re-read once a second.
 pub fn start_left() -> bool {
-    if bar_style().is_win7() {
-        return true; // in the Windows 7 style Start sits in the left corner, as on Windows 7
-    }
-    START_LEFT.get(|| false)
+    super::resolved_bar().start_left
 }
 
 pub fn try_set_start_left(on: bool) -> io::Result<()> {
-    START_LEFT.set(on)
+    START_LEFT.set(on)?;
+    let _ = super::try_update_overrides(|o| o.start_left = Some(on));
+    Ok(())
 }
 
 pub fn set_start_left(on: bool) {
@@ -148,23 +146,20 @@ fn side_code(s: Side) -> u8 {
     }
 }
 
+#[cfg(test)]
 fn saved_side(text: Option<&str>) -> u8 {
     text.map(|s| (Side::parse(s), s.trim())).filter(|(side, s)| side.name().eq_ignore_ascii_case(s)).map_or(0, |(side, _)| side_code(side))
 }
 
-/// The bar's edge (bottom unless %ProgramData%\WinRust\side.txt names another edge). Re-read once a second.
+/// The bar's edge (resolved from the active preset and user overrides). Re-read once a second.
 pub fn side() -> Side {
-    if super::caelestia() { return Side::Left; }
-    match SIDE.get(|s| saved_side(s.as_deref())) {
-        1 => Side::Left,
-        2 => Side::Right,
-        3 => Side::Top,
-        _ => Side::Bottom,
-    }
+    super::resolved_bar().side
 }
 
 pub fn try_set_side(s: Side) -> io::Result<()> {
-    SIDE.set(side_code(s), s.name())
+    SIDE.set(side_code(s), s.name())?;
+    let _ = super::try_update_overrides(|o| o.side = Some(s));
+    Ok(())
 }
 
 pub fn set_side(s: Side) {
@@ -174,13 +169,16 @@ pub fn set_side(s: Side) {
 /// Back to no chosen edge. The file is emptied, not deleted: users may only write it.
 pub fn reset_side() {
     let _ = SIDE.set(0, "");
+    let _ = super::try_update_overrides(|o| o.side = None);
 }
 
-/// The tiling style's strip sits at the top until an edge is chosen; a chosen bottom counts too (#1745).
+/// Legacy preset check: tiling's strip sits at the top until an edge is chosen (#1745).
+/// Prefer `side()` or `resolved_bar().side` in new code.
 pub fn tiling_top() -> bool {
-    tiling_top_of(bar_style(), SIDE.get(|s| saved_side(s.as_deref())))
+    bar_style() == Style::Tiling && super::user_overrides().side.is_none()
 }
 
+#[cfg(test)]
 fn tiling_top_of(style: Style, side: u8) -> bool {
     style == Style::Tiling && side == 0
 }
@@ -193,14 +191,14 @@ static OPACITY: CachedU8 = CachedU8::new("bar-opacity.txt", 100);
 
 /// How opaque the topbar's background is, percent (0..=100; 0 = only the icons and texts show). Re-read once a second.
 pub fn bar_opacity() -> u8 {
-    if let Some(look) = windows_looks::active() { return look.opacity; }
-    OPACITY.get(|s| s.and_then(|s| s.trim().parse::<u8>().ok()).map_or(100, |v| v.min(100)))
+    super::resolved_bar().bar_opacity
 }
 
 pub fn try_set_bar_opacity(v: u8) -> io::Result<()> {
     let v = v.min(100);
     OPACITY.set(v, &v.to_string())?;
     windows_looks::clear(); // a manual change ends "Follow Windows"
+    let _ = super::try_update_overrides(|o| o.bar_opacity = Some(v));
     Ok(())
 }
 
@@ -293,5 +291,17 @@ mod side_tests {
             assert!(!tiling_top_of(Style::Tiling, saved_side(Some(side.name()))), "{side:?}");
         }
         assert_eq!(saved_side(Some(" Bottom\r\n")), side_code(Side::Bottom));
+    }
+
+    #[test]
+    fn win7_and_caelestia_bar_defaults_can_be_overridden() {
+        use super::super::{UserOverrides, resolve};
+        let empty = UserOverrides::default();
+        let win7_override = UserOverrides { align_left: Some(false), start_left: Some(false), ..Default::default() };
+        let r = resolve(Style::Win7, &empty, &win7_override, true);
+        assert!(!r.align_left && !r.start_left);
+
+        let cael_bottom = UserOverrides { side: Some(Side::Bottom), ..Default::default() };
+        assert_eq!(resolve(Style::Caelestia, &empty, &cael_bottom, true).side, Side::Bottom);
     }
 }

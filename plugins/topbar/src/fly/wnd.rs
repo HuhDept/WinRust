@@ -32,7 +32,7 @@ unsafe extern "system" fn nofg_mouse_hook(n: i32, w: WPARAM, l: LPARAM) -> LRESU
             unfocused_unwatch();
         } else {
             let pt = (*(l as *const MSLLHOOKSTRUCT)).pt;
-            if !point_in_window(hw, pt) && !point_in_any_bar(pt) {
+            if !point_in_window(hw, pt) && !xp::point_in_cascade(pt) && !point_in_any_bar(pt) {
                 unfocused_unwatch();
                 PostMessageW(hw, FLY_DISMISS, 0, 0);
             }
@@ -131,7 +131,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if hw != FH.get() {
         if hw != REPLACING.get() && IsWindowVisible(hw) != 0 && zombie_dismiss {
             if hw == GHOST.get().0 {
-                if !should_fade_out(crate::mac(), winrust_common::motion::enabled()) {
+                if !should_fade_out(crate::liquid_bar(), winrust_common::motion::enabled()) {
                     kill_ghost();
                 }
             } else {
@@ -235,6 +235,10 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         }
         WM_ACTIVATE if wp & 0xffff != 0 => unfocused_unwatch(),
         WM_ACTIVATE if wp & 0xffff == 0 && !PREVIEW.load(Relaxed) => {
+            // Keep XP Start open when focus transitions to one of its cascade popup windows.
+            if k == Kind::Start && xp::owns_hwnd(lp as HWND) {
+                return 0;
+            }
             // A file drag that began elsewhere (desktop icon, folder window) deactivates this panel with the button still
             // down: keep Start open so the drop can land on it, and close once the button is up (timer 6).
             if defer_close_for_drag(hw, k) || own_click::holds(hw) {
@@ -284,6 +288,11 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             CARET_ON.set(!CARET_ON.get());
             InvalidateRect(hw, null(), 0);
         }
+        WM_TIMER if wp == XP_CASCADE_TIMER => {
+            if k == Kind::Start && crate::start_xp() {
+                xp::on_root_timer(hw, OVER.get() == Some(Act::AllPrograms));
+            }
+        }
         WM_TIMER => {
             if k == Kind::Cal {
                 if cal_notifs_on() { crate::notif::refresh(); }
@@ -299,7 +308,6 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             if matches!(k, Kind::Quick | Kind::Wifi | Kind::Bt | Kind::Night | Kind::Mixer | Kind::Brightness) { deliver_reads(hw, k); }
             InvalidateRect(hw, null(), 0);
         }
-        WM_MOUSELEAVE if k == Kind::Start => start_bar::left(hw),
         windows_sys::Win32::UI::WindowsAndMessaging::WM_KILLFOCUS |
         windows_sys::Win32::UI::WindowsAndMessaging::WM_CANCELMODE if k == Kind::Night => {
             DRAG.set(0);
@@ -318,7 +326,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             displays::cancel_drag();
             InvalidateRect(hw, null(), 0);
         }
-        WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_RBUTTONUP | WM_MBUTTONUP | WM_LBUTTONUP | WM_MOUSEWHEEL
+        WM_MOUSEMOVE | WM_MOUSELEAVE | WM_LBUTTONDOWN | WM_RBUTTONUP | WM_MBUTTONUP | WM_LBUTTONUP | WM_MOUSEWHEEL
             | winrust_common::touch::WM_GESTURENOTIFY | winrust_common::touch::WM_GESTURE => {
             if matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONUP) {
                 crate::here::pressed(hw);

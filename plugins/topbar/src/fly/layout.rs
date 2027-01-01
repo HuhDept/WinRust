@@ -16,7 +16,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                 v.extend(vpn_quit_rect(i));
             }
             let mc = media_card(w);
-            let glass = crate::mac();
+            let glass = crate::liquid_bar();
             for j in 0..3u8 {
                 let x = mc.right - sc(if glass { 12 } else { 16 } + 40 * (3 - j as i32));
                 let inset = sc(if glass { 12 } else { 10 }); // round buttons on the glass
@@ -155,6 +155,8 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                         nodes_v.push((rc, Act::App(i - pin_n)));
                     }
                 }
+                // Expandable "All Programs ▸" / "◂ Back" toggle above the search box.
+                nodes_v.push((win7::all_programs_rect(h), Act::AllPrograms));
                 // Search box at the bottom of the left column — only the glyph button opens OSK.
                 if show_start_kbd() { nodes_v.push((win7::keyboard_rect(h), Act::Keyboard)); }
                 // Right column links, as many as clear the shut-down button.
@@ -184,7 +186,30 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                     }
                 }
                 nodes_v
-            } else if crate::mac() {
+            } else if crate::start_xp() {
+                let sy = SCROLL_Y.get();
+                let mut nodes_v = Vec::new();
+                let (pin_n, total_rows) = xp::xp_rows();
+                for i in 0..total_rows {
+                    let Some(rc) = xp::left_row_clip(xp::left_row(i, sy), h) else { continue };
+                    nodes_v.push((rc, if i < pin_n { Act::PinItem(i) } else { Act::App(i - pin_n) }));
+                }
+                nodes_v.push((xp::all_programs_rect(w, h), Act::AllPrograms));
+                for (j, &li) in xp::xp_links(h).iter().enumerate() {
+                    nodes_v.push((xp::right_link_rect(j, w), Act::Link(li as u8)));
+                }
+                if asks_power() {
+                    let (cancel, go) = xp::confirm_rects(w, h);
+                    nodes_v.push((cancel, Act::PowerNo));
+                    nodes_v.push((go, Act::PowerGo(CONFIRM.get() as u8)));
+                } else {
+                    nodes_v.push((xp::logoff_rect(w, h), Act::Power(5)));
+                    nodes_v.push((xp::shutdown_rect(w, h), Act::Power(3)));
+                }
+                nodes_v
+            } else if crate::start_metro() {
+                metro::metro_rects(w, h)
+            } else if crate::start_mac() {
                 let f = filtered();
                 let s = SCROLL.get();
                 let indent = if grid() { 0 } else { sc(FOLDER_HALF_ICON) };
@@ -221,12 +246,12 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                 nodes_v
             };
             v.extend(start_bar::strip(content_h).map(|rc| (rc, Act::StartScroll))); // over the rows, under an open card or menu
-            if !crate::start_win7() {
-                let cw = if crate::mac() { w } else { phone::content_w(w) };
+            if !crate::start_win7() && !crate::start_xp() && !crate::start_metro() {
+                let cw = if crate::start_mac() { w } else { phone::content_w(w) };
                 if store_on() {
                     v.push((r(20, start_top(), cw - 20, start_top() + 52), Act::Store));
                 }
-                if crate::mac() {
+                if crate::start_mac() {
                     v.push((r(12, h - 54, (cw - 16 - power_order().len() as i32 * 44 - 12).min(12 + 220), h - 10), Act::Settings("ms-settings:yourinfo"))); // who is signed in
                 }
                 if links_on() {
@@ -242,7 +267,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                         (r(16 + tw * c, top + 2, 16 + tw * (c + 1), top + FAV_H - 8), Act::Fav(ai))
                     }));
                 }
-                if !crate::mac() && QUERY.with_borrow(|q| q.is_empty())
+                if !crate::start_mac() && QUERY.with_borrow(|q| q.is_empty())
                     && let Some((og, _, members)) = open_group_snapshot() {
                         let vis_rows = group_visible_rows(h, members.len());
                         let card = group_card_rect(cw, h, members.len());

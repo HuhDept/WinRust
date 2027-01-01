@@ -24,6 +24,9 @@ mod empty_click;
 mod list_proc;
 mod tab_bar;
 mod layout;
+#[allow(dead_code, unused_imports)] // era chrome paint, wired when the details pane consumes it
+mod era;
+pub(crate) mod theme_bridge;
 mod paint;
 mod status;
 mod tips;
@@ -92,8 +95,8 @@ pub use winrust_common::style::{pal, ui_face};
 // sunk surfaces: darker than the window on the dark styles, white on the light one
 // a background the user picked is used as is: darkened, a white one turned grey (#355)
 pub(crate) fn own_bg() -> bool { winrust_common::style::custom_colors().is_some_and(|c| c[0] != u32::MAX) }
-pub fn listbg() -> u32 { if own_bg() { pal().bg } else if winrust_common::style::style().light() { winrust_common::style::card() } else { mix(pal().bg, 0, 0.22) } }
-pub fn pill() -> u32 { if own_bg() || winrust_common::style::style().light() { mix(pal().bg, pal().text, 0.06) } else { mix(pal().bg, 0, 0.35) } }
+pub fn listbg() -> u32 { if own_bg() { pal().bg } else if winrust_common::style::resolved().light { winrust_common::style::card() } else { mix(pal().bg, 0, 0.22) } }
+pub fn pill() -> u32 { if own_bg() || winrust_common::style::resolved().light { mix(pal().bg, pal().text, 0.06) } else { mix(pal().bg, 0, 0.35) } }
 pub fn off() -> u32 { mix(pal().dim, pal().bg, 0.45) }
 
 pub const CHROME_H: i32 = 88;
@@ -279,10 +282,16 @@ pub(crate) fn hover_amt(key: i32, on: bool) -> f32 { hv(key, on) }
 pub(crate) fn press_amt(key: i32) -> f32 { press_t(key) }
 
 /// `font`, kept for good: for a paint that runs on every frame. Never `DeleteObject` it.
-pub(crate) fn kept_font(px: i32, weight: i32, face: &'static str) -> isize {
-    thread_local!(static KEPT: RefCell<HashMap<(i32, i32, &'static str), isize>> = RefCell::new(HashMap::new()));
+pub(crate) fn kept_font(px: i32, weight: i32, face: &str) -> isize {
+    thread_local!(static KEPT: RefCell<HashMap<(i32, i32, String), isize>> = RefCell::new(HashMap::new()));
     let height = sc(px); // the few sizes of the look, once per scale the window has been at
-    KEPT.with_borrow_mut(|k| *k.entry((height, weight, face)).or_insert_with(|| font_px(height, weight, face)))
+    KEPT.with_borrow_mut(|k| {
+        let key = (height, weight, face.to_string());
+        if let Some(&f) = k.get(&key) { return f; }
+        let f = font_px(height, weight, face);
+        k.insert(key, f);
+        f
+    })
 }
 
 pub fn font(px: i32, weight: i32, face: &str) -> isize {

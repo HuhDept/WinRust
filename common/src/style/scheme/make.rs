@@ -1,7 +1,7 @@
 //! Making the Caelestia colours from the wallpaper (feature `caelestia`, for the programs that generate them).
 
 use super::{COLORS, env_file, invalidate, is_light, read_colors};
-use crate::{style::{Style, caelestia_ini}, user_fs::write_atomic};
+use crate::{style::{PaletteSource, caelestia_ini}, user_fs::write_atomic};
 use material_colors::{color::Rgb, quantize::{Quantizer, QuantizerCelebi}, score::Score, theme::ThemeBuilder};
 use std::path::Path;
 use std::ptr::{null, null_mut};
@@ -26,7 +26,9 @@ pub(super) fn watch() {
                 crate::style::broadcast();
             }
             std::thread::sleep(Duration::from_secs(2));
-            if crate::style::style() == Style::Caelestia || crate::style::caelestia() {
+            if crate::style::resolved().palette_source == PaletteSource::WallpaperDynamic
+                || crate::style::resolved_bar().palette_source == PaletteSource::WallpaperDynamic
+            {
                 CHANGED.store(refresh().is_some_and(|r| r.changed), Relaxed);
             }
         });

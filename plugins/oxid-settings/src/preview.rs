@@ -1,4 +1,5 @@
 use crate::accent::accent_color;
+use crate::theme_bridge;
 use crate::Glass;
 use rust_glass::prelude::*;
 use winrust_common::style as st;
@@ -46,7 +47,7 @@ impl Glass {
         let colors = [accent, Color::ORANGE, Color::GREEN, Color::PINK, Color::INDIGO, Color::TEAL];
         let icons = [Icon::Folder, Icon::Mail, Icon::Music, Icon::Photo, Icon::Calendar, Icon::Gear];
         let dots = self.cfg.dots;
-        Panel::new("preview-dock", dock).corner(Corner::Radius(radius)).material(self.dock_material()).padding(0.0).show(ctx, |ui| {
+        Panel::new("preview-dock", dock).corner(theme_bridge::drawing_corner(&self.bridge, radius, Corner::Radius(radius))).material(self.dock_material()).padding(0.0).show(ctx, |ui| {
             let mut p = ui.painter();
             let mid = dock.center().y;
             let mut x = dock.min.x + 12.0;

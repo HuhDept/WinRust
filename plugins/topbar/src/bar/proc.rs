@@ -107,10 +107,12 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         FLYOUT_CHANGED => {
             fs_update(hwnd);
             dim::wake(hwnd);
-            // a game can sit topmost over a bar that never hid: raise the bar with the flyout that owns it
-            let (main, all) = fullscreen::raise_bars_for(fly::open_kind(), fly::open_on(crate::barmon::hmon()));
+            // a game can sit topmost over a bar that never hid: raise the bar with the flyout that owns it,
+            // except while fullscreen Metro Start covers the whole monitor above every bar
+            let (main, all) = fullscreen::raise_bars_for_mode(fly::open_kind(), fly::open_on(crate::barmon::hmon()), crate::start_metro_full());
             if main { SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
             if all { crate::second::raise(); }
+            fly::raise_metro_fullscreen();
         }
         WIN_START => {
             // wp 1: the program chosen for Start did not start
@@ -311,6 +313,6 @@ unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
     if hint == 1 { island::preview_size(next[Opt::IslandAlertSize as usize]); } else { island::update(); }
     if diff(Opt::NeverCombine) || diff(Opt::SideTitles) || diff(Opt::AppIconPx) || diff(Opt::JoinCopies) { refresh_buttons(); }
     if diff(Opt::NotifySide) || diff(Opt::NoToasts) || diff(Opt::FloatDock) { notify_ui::on_theme_changed(); }
-    sync_glass_diffs(&old, &next); second::invalidate();
+    second::invalidate();
     if motion_changed || second::follow_settings() | clock_changed | start_icon_changed | moved || old != next { relook(true); }
 }

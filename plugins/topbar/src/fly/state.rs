@@ -48,6 +48,7 @@ thread_local! {
     pub(super) static CAL_MINI: Cell<bool> = const { Cell::new(false) }; // the calendar shows the month alone (opened from the island's date)
     pub(super) static CONFIRM: Cell<i32> = const { Cell::new(-1) }; // 0..5 (the power index) while Start asks "really?", else -1
     pub(super) static POWER_MENU: Cell<bool> = const { Cell::new(false) }; // Win7 Start: the shut-down button's arrow opened the power menu
+    pub(super) static WIN7_ALL_PROGRAMS: Cell<bool> = const { Cell::new(false) }; // Win7 Start: left column expanded to All Programs view
     pub(super) static FIN: Cell<(i32, i32)> = const { Cell::new((0, 0)) }; // where the open flyout rests
     pub(super) static FIN_TOP: Cell<bool> = const { Cell::new(false) }; // fixed top rather than fixed bottom on resize
     pub(super) static ICON_WAIT: Cell<bool> = const { Cell::new(false) }; // ICON_TIMER runs on the open panel
@@ -190,15 +191,15 @@ thread_local! {
 }
 /// The menu's width and row height without the open menu's own adjustments: the settings' Bar menu editor draws
 /// its picture of the menu at the same size (the Mac's menus are narrower and denser).
-pub(crate) fn menu_width() -> i32 { if crate::mac() { 252 } else { MW } }
-pub(crate) fn menu_row_h() -> i32 { if crate::mac() { 30 } else { MROW } }
+pub(crate) fn menu_width() -> i32 { if crate::liquid_bar() { 252 } else { MW } }
+pub(crate) fn menu_row_h() -> i32 { if crate::liquid_bar() { 30 } else { MROW } }
 
 /// The menu's width, row height and header height: the Mac's menus are narrower and denser.
 pub(super) fn mw() -> i32 {
     menu_width() + MENU_ADD.get().1
 }
 pub(super) fn mrow() -> i32 { menu_row_h() }
-pub(super) fn mhead_h() -> i32 { if crate::mac() { 50 } else { MHEAD_H } }
+pub(super) fn mhead_h() -> i32 { if crate::liquid_bar() { 50 } else { MHEAD_H } }
 
 pub use winrust_common::power::sleep_now;
 

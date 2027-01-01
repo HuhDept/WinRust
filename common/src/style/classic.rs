@@ -1,5 +1,5 @@
 //! What Windows 98 and 7 add on top of a flat fill: 3D bevels and etched lines, or Aero glass. Win7 Dark stays flat.
-use super::{Style, pal, rgb, style};
+use super::{ChromeKind, pal, resolved, rgb};
 use windows_sys::Win32::Foundation::RECT;
 use windows_sys::Win32::Graphics::{Gdi::*, GdiPlus::*};
 
@@ -20,21 +20,24 @@ unsafe fn solid(dc: HDC, l: i32, t: i32, r: i32, b: i32, c: u32) {
     }
 }
 
+fn active_finish(chrome: ChromeKind) -> Option<ChromeKind> {
+    matches!(chrome, ChromeKind::Win98Bevel | ChromeKind::Win7Gloss).then_some(chrome)
+}
+
 /// Call right after filling `r` with colour `c`; `rad` > 0 means a button, card or field rather than a plain area.
 /// Does nothing in the other styles. Win7's gloss needs GDI+ started by the program.
 ///
 /// # Safety
 /// `dc` must be a valid device context for the whole call.
 pub unsafe fn finish(dc: HDC, r: RECT, c: u32, rad: i32) {
-    let s = style();
-    if !matches!(s, Style::Win98 | Style::Win7) {
+    let Some(chrome) = active_finish(resolved().window_chrome) else {
         return;
-    }
+    };
     let RECT { left: l, top: t, right, bottom: b } = r;
     let (w, h) = (right - l, b - t);
     unsafe {
         let px = (GetDeviceCaps(dc, LOGPIXELSX as _) / 96).max(1);
-        if s == Style::Win98 {
+        if chrome == ChromeKind::Win98Bevel {
             if rad <= 0 {
                 // a hairline separator gets its white twin: the etched groove
                 if c == pal().line && h <= 2 * px && w > 8 * px {
@@ -86,5 +89,10 @@ mod tests {
         let face = rgb(192, 192, 192);
         assert!(sunken(rgb(160, 160, 160), face) && sunken(rgb(0, 0, 128), face));
         assert!(!sunken(face, face) && !sunken(rgb(212, 208, 200), face));
+        assert_eq!(active_finish(ChromeKind::Win98Bevel), Some(ChromeKind::Win98Bevel));
+        assert_eq!(active_finish(ChromeKind::WinXpLuna), None);
+        assert_eq!(active_finish(ChromeKind::Win7Gloss), Some(ChromeKind::Win7Gloss));
+        assert_eq!(active_finish(ChromeKind::Modern), None);
+        assert_eq!(active_finish(ChromeKind::Glass), None);
     }
 }

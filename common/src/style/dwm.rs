@@ -2,7 +2,7 @@
 use std::ptr::null_mut;
 use windows_sys::Win32::{
     Foundation::HWND,
-    Graphics::Dwm::DwmSetWindowAttribute,
+    Graphics::Dwm::{DWMWA_CAPTION_COLOR, DWMWA_COLOR_DEFAULT, DWMWA_TEXT_COLOR, DwmSetWindowAttribute},
     UI::WindowsAndMessaging::{
         IsWindowVisible, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
         SetWindowPos,
@@ -46,6 +46,48 @@ pub fn set_dark_title_bar(hwnd: HWND, dark: bool) {
                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
             );
         }
+    }
+}
+
+/// The caption colours of a window whose caption the program draws itself.
+///
+/// Every window with `WS_CAPTION` keeps a compositor caption, and DWM paints it in the system accent
+/// colour (magenta or purple under many themes) unless the program hands it its own: this is the one
+/// place that hands them over, for the caption colours of the resolved look. Windows 11 honours both
+/// attributes; older Windows ignores them and keeps the caption it had.
+pub fn claim_caption(hwnd: HWND, bg: u32, fg: u32) {
+    unsafe {
+        for (attr, value) in [(DWMWA_CAPTION_COLOR as u32, bg), (DWMWA_TEXT_COLOR as u32, fg)] {
+            let _ = DwmSetWindowAttribute(hwnd, attr, (&raw const value).cast(), size_of::<u32>() as u32);
+        }
+    }
+}
+
+/// Gives the caption back to the compositor, for a window that lets DWM draw it.
+pub fn release_caption(hwnd: HWND) {
+    unsafe {
+        for attr in [DWMWA_CAPTION_COLOR as u32, DWMWA_TEXT_COLOR as u32] {
+            let fallback = DWMWA_COLOR_DEFAULT;
+            let _ = DwmSetWindowAttribute(hwnd, attr, (&raw const fallback).cast(), size_of::<u32>() as u32);
+        }
+    }
+}
+
+/// Asks Windows to measure the frame again, so the window's `WM_NCCALCSIZE` runs once more and the
+/// client area keeps the caption's place. Call it after the styles and attributes that shape the
+/// frame change (a look switch, a style switch): without it DWM keeps the frame it measured last,
+/// and a compositor caption measured then can stay above the caption the program paints.
+pub fn recompute_frame(hwnd: HWND) {
+    unsafe {
+        let _ = SetWindowPos(
+            hwnd,
+            null_mut(),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        );
     }
 }
 

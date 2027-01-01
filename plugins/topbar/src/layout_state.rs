@@ -33,6 +33,7 @@ pub(crate) const META_TTL: u64 = 4000;
 pub(crate) struct Layout {
     pub(crate) gear_x: i32,  // Style/Bar settings gear: far left normally, or right of Start when start_left is on
     pub(crate) start_x: i32, // Start (Windows) button: far left corner when start_left is on, or in the main group
+    pub(crate) start_w: i32, // Start button width (may exceed `bw` for `StartLogoKind::WinXpPill`)
     pub(crate) x0: i32,      // first slot of the main group: Search, Task View, then Start (unless start_left) and apps
     pub(crate) bw: i32,
     pub(crate) gap: i32,
@@ -42,6 +43,7 @@ pub(crate) struct Layout {
     pub(crate) lead: i32, // how many slots the row gives to search and Task View
     pub(crate) wid: (i32, i32), // the mods' widgets, between the tray icons and the system group
     pub(crate) clock: (i32, i32),
+    pub(crate) rtools: (i32, i32), // right-side tools before the tray (ToolsPlacement::RightBeforeTray)
     pub(crate) showdesk_x: i32, // the corner stays at the edge even when a player sits after the clock
     pub(crate) btn_x: Vec<i32>,
     pub(crate) btn_w: Vec<i32>,
@@ -60,13 +62,26 @@ impl Layout {
     }
 
     pub(crate) fn btn_width(&self, i: i32) -> i32 {
-        self.btn_w.get(i as usize).copied().unwrap_or(self.bw)
+        if i == 0 {
+            self.start_w
+        } else {
+            self.btn_w.get(i as usize).copied().unwrap_or(self.bw)
+        }
     }
 
     /// Where a lead button (search, Task View) starts; None when it is hidden.
     pub(crate) fn lead_pos(&self, key: i32) -> Option<i32> {
         let first = opt(Opt::StartFirst) != 0 && !i18n::style::start_left();
         lead_keys().iter().position(|&k| k == key).map(|i| self.x0 + (i as i32 + first as i32) * (self.bw + self.gap))
+    }
+
+    /// `(start, width)` of a right-side tool button before the tray (`ToolsPlacement::RightBeforeTray`).
+    pub(crate) fn right_tool_pos(&self, key: i32) -> Option<(i32, i32)> {
+        let keys = right_tool_keys();
+        let i = keys.iter().position(|&k| k == key)? as i32;
+        let slots = keys.iter().filter(|&&k| k == key).count() as i32;
+        let slot = sc(32);
+        Some((self.rtools.0 + i * (slot + self.gap), slots * (slot + self.gap) - self.gap))
     }
 }
 
@@ -197,11 +212,11 @@ pub(crate) unsafe fn tip_cx(l: &Layout, h: i32) -> i32 {
     // along the bar: screen x for a bottom bar, screen y for a side bar
     (if vert() { crate::barmon::top() } else { bar_x_w().0 }) + match h {
         GEAR => l.gear_x + sc(GEAR_X.1 / 2),
-        TRASH => l.lead_pos(h).unwrap_or(l.x0) + l.bw / 2,
+        TRASH => l.lead_pos(h).map(|x| x + l.bw / 2).or_else(|| l.right_tool_pos(h).map(|(x, w)| x + w / 2)).unwrap_or(l.x0 + l.bw / 2),
         TOOLS => l.lead_pos(h).unwrap_or(l.x0) + l.bw / 2,
         SEARCH | TASKVIEW if mac_dock() => mac::lead_cx(h),
         BELL => mac::bell_x(l) + mac::bell_w() / 2,
-        SEARCH | TASKVIEW => l.lead_pos(h).unwrap_or(l.x0) + l.bw / 2,
+        SEARCH | TASKVIEW => l.lead_pos(h).map(|x| x + l.bw / 2).or_else(|| l.right_tool_pos(h).map(|(x, w)| x + w / 2)).unwrap_or(l.x0 + l.bw / 2),
         CLOCK => (l.clock.0 + l.clock.1) / 2,
         SHOWDESK if showdesk_strip() => l.showdesk_x + sc(showdesk_w() / 2),
         SHOWDESK => l.showdesk_x + sc(3),

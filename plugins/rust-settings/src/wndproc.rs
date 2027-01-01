@@ -57,14 +57,18 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         if msg == winrust_common::style::msg() {
             winrust_common::style::reload(); // the style or UI font changed: repaint in it
+            chrome::bump_theme_gen();
             glass::reload_aurora();
             frame(hwnd);
+            SetWindowPos(hwnd, null_mut(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+            chrome_classic::sync_top_rounded_rgn(hwnd);
             winrust_common::icons::apply(hwnd, 1);
-            if look::colors::sync() | look::caelestia::sync() {
+            if look::colors::sync() | look::caelestia::sync() | look::overrides_ui::sync_reset_row() {
                 clamp_scroll(hwnd, 0);
                 fx::FX.with_borrow_mut(|f| f.jump());
             }
             sync_ui_font_row(hwnd);
+            InvalidateRect(hwnd, null(), 0);
             return 0;
         }
         if msg == winrust_common::shortcuts::msg() {
@@ -109,6 +113,7 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 APP.with_borrow_mut(|a| a.pick = None);
                 clamp_scroll(hwnd, 0);
                 place_edits(hwnd, APP.with_borrow(|a| a.dpi));
+                chrome_classic::sync_top_rounded_rgn(hwnd);
                 InvalidateRect(hwnd, null(), 0); // a changed theme repaints in it
                 0
             }

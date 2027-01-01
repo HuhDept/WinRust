@@ -78,12 +78,25 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                     InvalidateRect(hw, null(), 0);
                 }
             } else if !PIN_DRAG.get().is_some_and(|d| d.active) && (k == Kind::Cal || now_ms().saturating_sub(T0.get()) >= 220) {
-                if k == Kind::Cal {
+                if matches!(k, Kind::Cal | Kind::Start) {
                     let mut track = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hw, dwHoverTime: 0 };
                     TrackMouseEvent(&mut track);
                 }
-                let o = act_at(k, x, y).map(|a| a.1);
+                let hit_move = act_at(k, x, y);
+                let o = hit_move.map(|a| a.1);
                 let old = OVER.replace(o);
+                if k == Kind::Start && crate::start_xp() {
+                    let mut pt = POINT { x, y };
+                    ClientToScreen(hw, &mut pt);
+                    let ap_rc = hit_move.filter(|(_, a)| *a == Act::AllPrograms).map(|(rc, _)| rc);
+                    xp::on_root_move(
+                        hw,
+                        o == Some(Act::AllPrograms),
+                        ap_rc,
+                        old != o && o == Some(Act::AllPrograms),
+                        winrust_common::ui_metrics::PhysPoint { x: pt.x, y: pt.y },
+                    );
+                }
                 if old != o {
                     if o == Some(Act::StartScroll) {
                         start_bar::entered(hw);
@@ -92,11 +105,22 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                 }
             }
         }
-        WM_MOUSELEAVE if k == Kind::Cal => {
-            if OVER.take().is_some() { InvalidateRect(hw, null(), 0); }
+        WM_MOUSELEAVE => {
+            if k == Kind::Start {
+                start_bar::left(hw);
+                if crate::start_xp() {
+                    xp::on_root_leave(hw);
+                }
+            }
+            if matches!(k, Kind::Cal | Kind::Start) && OVER.take().is_some() {
+                InvalidateRect(hw, null(), 0);
+            }
         }
         WM_LBUTTONDOWN => {
             let hit = act_at(k, x, y);
+            if k == Kind::Start && crate::start_xp() && !matches!(hit, Some((_, Act::AllPrograms))) {
+                xp::hide_all();
+            }
             if k == Kind::Cal && hit.is_none() && quick_time::dismiss() {
                 InvalidateRect(hw, null(), 0);
                 return 0;
@@ -124,7 +148,7 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                 } else if a == Act::StartScroll {
                     start_bar::press(hw, y);
                 } else if let Act::PinItem(idx) = a {
-                    if crate::start_win7() {
+                    if crate::start_win7() || crate::start_xp() || crate::start_metro() {
                         run_act(a, rc, x);
                     } else {
                         PIN_DRAG.set(Some(PinDrag { src: PinDragSrc::Top(idx), down: (x, y), cur: (x, y), active: false, dirty: false }));
@@ -176,11 +200,11 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                         app_menu_path(hw, &path, x, y);
                     }
                 }
-                (Kind::Start, Some((_, Act::Power(1)))) if !crate::start_win7() => {
+                (Kind::Start, Some((_, Act::Power(1)))) if !crate::start_win7() && !crate::start_metro() => {
                     power_menu_at(hw, POINT { x, y }, |x| crate::sleep_menu(x));
                     return 0;
                 }
-                (Kind::Start, Some((_, Act::Power(2)))) if !crate::start_win7() => {
+                (Kind::Start, Some((_, Act::Power(2)))) if !crate::start_win7() && !crate::start_metro() => {
                     power_menu_at(hw, POINT { x, y }, |x| crate::restart_menu(x));
                     return 0;
                 }
@@ -300,12 +324,31 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                     }
                     return 0;
                 }
+            } else if crate::start_xp() {
+                if let Some(dy) = winrust_common::touch::vertical_pan_logical(hw, lp, crate::sc(96).max(96) as u32) {
+                    if dy != 0 {
+                        SCROLL_Y.set(SCROLL_Y.get().saturating_add(dy).clamp(0, xp_max_scroll()));
+                        clear_tile_glide();
+                        InvalidateRect(hw, null(), 0);
+                    }
+                    return 0;
+                }
             } else if crate::start_win7() && !(OPEN_PIN_GROUP.get().is_some() && QUERY.with_borrow(|q| q.is_empty())) {
                 if let Some(dy) = winrust_common::touch::vertical_pan_logical(hw, lp, crate::sc(96).max(96) as u32) {
                     if dy != 0 {
                         let max_y = win7_max_scroll();
                         SCROLL_Y.set(SCROLL_Y.get().saturating_add(dy).clamp(0, max_y));
                         clear_tile_glide();
+                        InvalidateRect(hw, null(), 0);
+                    }
+                    return 0;
+                }
+            } else if crate::start_metro() && !(OPEN_PIN_GROUP.get().is_some() && QUERY.with_borrow(|q| q.is_empty())) {
+                if let Some(dy) = winrust_common::touch::vertical_pan_logical(hw, lp, crate::sc(96).max(96) as u32) {
+                    if dy != 0 {
+                        let (w, h) = size(Kind::Start);
+                        let max_y = metro::metro_max_scroll(w, h);
+                        SCROLL_Y.set(SCROLL_Y.get().saturating_add(dy).clamp(0, max_y));
                         InvalidateRect(hw, null(), 0);
                     }
                     return 0;

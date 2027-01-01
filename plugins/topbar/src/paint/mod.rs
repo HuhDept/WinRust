@@ -17,6 +17,7 @@ mod frosted;
 mod icons;
 mod logo;
 mod scaled;
+mod logo_classic;
 mod scope;
 mod side_clock;
 mod side_clock_rot;
@@ -25,6 +26,8 @@ mod strip;
 mod surface;
 mod vertical;
 mod win7;
+mod win7_orb_sprite;
+pub(crate) mod xp_bar;
 #[cfg(test)]
 mod paint_tests;
 
@@ -38,11 +41,16 @@ thread_local! {
 pub(crate) use bar::{paint, row as bar_row};
 pub(crate) use vertical::side_button_bg;
 pub(crate) use icons::{
-    CHARGING, SAVER, app_mark, app_pill, battery_color, battery_level, battery_moves, bolt, clear_exe_icons, fill, icon_of, mark_colors, set_mark_color,
+    CHARGING, SAVER, app_mark, app_pill, battery_color, battery_level, battery_moves, bolt, clear_exe_icons, fill, fill_flat, icon_of, mark_colors, set_mark_color,
     task_icon, text, tray_attention,
 };
-pub(crate) use logo::{StartLogoStyle, glyph_px, start_logo};
+pub(crate) use logo::{
+    StartLogoStyle, glyph_px, is_start_hot_corner, is_win7_start_orb, is_xp_start_pill,
+    start_button_width, start_hot_corner_revealed, start_hot_corner_trigger_px, start_logo,
+};
 pub(crate) use scaled::text_scaled;
+#[cfg(test)]
+pub(crate) use logo::{ResolvedStartLogo, resolve_start_logo};
 pub(crate) use side_clock::{NARROW_PAD_X, paint_vert_clock, side_clock_rect, vert_clock_h};
 pub(crate) use strip::{draw_widgets, invalidate_widgets};
 pub(crate) use atmosphere::sync_opaque_maximized;

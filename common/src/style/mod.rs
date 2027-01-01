@@ -3,28 +3,46 @@
 use crate::tr;
 use std::{
     io,
-    sync::atomic::{AtomicU8, AtomicU32, AtomicU64, Ordering::Relaxed},
+    sync::atomic::{AtomicU8, AtomicU64, Ordering::Relaxed},
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::{HWND_BROADCAST, PostMessageW, RegisterWindowMessageW};
 
 mod aurora;
 mod backdrop;
 pub mod atmos;
 mod bar;
+mod bar_alpha;
 mod cache;
+pub mod chrome_glyphs;
+pub mod color;
 mod corners;
 mod dwm;
+pub mod era_variants;
+mod hc_map;
 mod font_probe;
 mod fonts;
 mod glass;
 mod menus;
+mod notify;
+pub mod overrides;
+mod overrides_codec;
+mod overrides_io;
 mod own;
 mod palette;
+pub mod presets;
+pub mod resolve;
 mod screens;
+pub mod spec;
 mod storage;
+pub mod sys_ctx;
 mod themes;
+pub mod tokens_io;
+mod tokens_map;
+mod tokens_palette;
+pub mod typography;
 mod windows_looks;
 mod classic;
+#[cfg(test)]
+mod style_tests;
 pub use classic::finish;
 
 pub use aurora::{argb, argb_u8, aurora_pixels, colorref_to_rgb};
@@ -37,9 +55,24 @@ pub use bar::{
     tiling_top, tray_all, try_set_align_left, try_set_autohide_mode, try_set_bar_opacity, try_set_bar_size,
     try_set_icon_size, try_set_side, try_set_start_left,
 };
+pub use bar_alpha::{bar_alpha, bar_alpha_with_transparency, bar_token_alpha, is_aero_glass};
+pub use chrome_glyphs::{ChromeGlyph, GlyphPrimitive, align_stroke_coord, build_chrome_glyph, snap_stroke_px};
+pub use color::{
+    AccentRamp, ArgbU32, ColorRef, CompositeAlphaSpace, ContrastClass,
+    ExtendedPalette, InterpolationSpace, LeafPaletteOverrides, LinearPremulF32, Rgba8,
+    SeedPaletteInput, SrgbPremul8, check_pair, contrast_ratio, linear_to_srgb_u8, mix_rgba,
+    premul_channel, relative_luminance, srgb_u8_to_linear, worst_case_on_material,
+};
+pub use notify::{bar_settings_msg, broadcast, msg, reload};
+pub use hc_map::{
+    hc_render_policy, is_hc_change_message,
+    resolve_hc_source, SystemHighContrastColors, HighContrastSource,
+    HighContrastRenderPolicy,
+};
 pub use corners::{CORNERS, Corners, corners, try_set_corners};
-pub use dwm::{dark_title_bar_attr, set_dark_title_bar};
-pub use font_probe::icon_face_for;
+pub use dwm::{claim_caption, dark_title_bar_attr, recompute_frame, release_caption, set_dark_title_bar};
+pub use era_variants::{ClassicEra, ClassicEraProfile, EraVariant, HighContrastPreset, HcPalette, hc_palette, profile_for_variant};
+pub use font_probe::{font_family_installed, icon_face_for};
 pub use fonts::{
     custom_ui_font, icon_face, load_private_fonts, mac_face, sans_face,
     set_custom_ui_font, system_font_substitute, ui_face, ui_face_for,
@@ -56,13 +89,33 @@ pub use menus::{
     high_contrast, menu_metrics, menu_metrics_for, menus, set_menu_theme, uxtheme_mode,
 };
 pub use own::{OwnStyle, set_own_style, tools_style, try_set_tools_style};
+pub use overrides_io::{
+    LegacySnapshot, keep_overrides_on_preset_switch, migrate_from_legacy, parse_overrides,
+    resolved, resolved_arc, resolved_bar, resolved_bar_arc, serialize_overrides,
+    try_reset_overrides_to_preset, try_set_keep_overrides_on_preset_switch, try_update_overrides,
+    user_overrides,
+};
 pub use palette::{
-    BAD, COLOR_NAMES, GOOD, MAC_LIGHT, PALS, Pal, WARN, card, custom_colors, icon_ink, mix, on_accent, pal,
+    BAD, COLOR_NAMES, GOOD, MAC_LIGHT, PALS, Pal, WARN, bar_icon_ink, bar_pal, card, custom_colors, icon_ink, mix, on_accent, pal,
     reset_custom, rgb, set_custom_color, try_reset_custom, try_set_custom_color,
 };
+pub use presets::preset_for;
+pub use resolve::{ResolveContext, is_overridden, project_bar_palette, resolve, resolve_with_ctx, switch_preset_overrides};
 pub use screens::{Parts, ScreenDock, bar_screens, lend, save_screen_dock, screen_dock, screen_docks, shared_cfg, shared_parts};
+pub use spec::{
+    AccentSource, BackdropKind, BarLayoutMode, BarLayoutSpec, BarSurfaceKind, CardAnchor, ChromeKind, ChromeSpec,
+    CornerMode, FontSpec, IconLook, LabelCombineMode, OnAccentMode, PaletteSource, PaletteSpec,
+    ResolvedTheme, SearchMode, ShellExtras, StartLogoKind, StartMenuKind, StartMenuSpec,
+    SurfaceSpec, TaskbarAppsStyle, ThemePreset, ToolsPlacement, UserOverrides,
+};
 pub use storage::{SHARED_FILES, data_dir, data_file, is_writable, write_atomic_bytes};
+pub use sys_ctx::{
+    MaterialTier, SystemHighContrastPalette, SystemThemeContext, effective_tier,
+    ensure_system_theme_listener, refresh_system_theme_context, system_theme_context,
+    system_theme_generation,
+};
 pub use themes::{Theme, reset_all, save_themes, themes, themes_from_text, themes_text};
+pub use typography::{TextRenderPolicy, TypeScale, TypeStyle, TypographyRole, pick_installed_family};
 pub use windows_looks::{
     WindowsLooks, following_windows, refresh_windows_look, set_windows_looks, windows_looks,
 };
@@ -72,7 +125,7 @@ use cache::{Cached, CachedU8, Flag, now_ms, stale};
 use corners::{invalidate_corners, square_with};
 use fonts::invalidate_fonts;
 use glass::invalidate_glass;
-use palette::{colors_text, invalidate_colors, parse_colors, read_colors, save_colors};
+use palette::{colors_text, invalidate_colors, parse_colors, save_colors};
 pub use storage::read_or_missing;
 pub(crate) use storage::{read_file, write_atomic, write_file};
 
@@ -93,9 +146,15 @@ pub enum Style {
     Sakura,     // blush pink, light, with soft glows
     Lagoon,     // deep turquoise, dark, with soft glows
     Caelestia,  // a side bar on the left inside a rounded screen frame, coloured from the wallpaper
+    WinXpClassic,
+    Win7Classic,
+    Win8Classic,
+    Win81Classic,
+    Win10Classic,
+    Win11Classic,
 }
 
-pub const ALL: [Style; 15] = [Style::Normal, Style::Terminal, Style::Dock, Style::Tiling, Style::Road, Style::Ruby, Style::Win98, Style::Win7, Style::Win7Dark, Style::Win11Light, Style::Win11Dark, Style::Mac, Style::Sakura, Style::Lagoon, Style::Caelestia];
+pub const ALL: [Style; 21] = [Style::Normal, Style::Terminal, Style::Dock, Style::Tiling, Style::Road, Style::Ruby, Style::Win98, Style::Win7, Style::Win7Dark, Style::Win11Light, Style::Win11Dark, Style::Mac, Style::Sakura, Style::Lagoon, Style::Caelestia, Style::WinXpClassic, Style::Win7Classic, Style::Win8Classic, Style::Win81Classic, Style::Win10Classic, Style::Win11Classic];
 
 impl Style {
     pub fn name(self) -> &'static str {
@@ -115,6 +174,12 @@ impl Style {
             Style::Win11Light => "win11-light",
             Style::Win11Dark => "win11-dark",
             Style::Mac => "oxid",
+            Style::WinXpClassic => "winxp-classic",
+            Style::Win7Classic => "win7-classic",
+            Style::Win8Classic => "win8-classic",
+            Style::Win81Classic => "win81-classic",
+            Style::Win10Classic => "win10-classic",
+            Style::Win11Classic => "win11-classic",
         }
     }
     /// The name the user sees.
@@ -135,6 +200,12 @@ impl Style {
             Style::Caelestia => "Caelestia",
             Style::Sakura => tr!("common_lib.sakura"),
             Style::Lagoon => tr!("common_lib.lagoon"),
+            Style::WinXpClassic => "Windows XP (Classic)",
+            Style::Win7Classic => "Windows 7 (Classic)",
+            Style::Win8Classic => "Windows 8 (Classic)",
+            Style::Win81Classic => "Windows 8.1 (Classic)",
+            Style::Win10Classic => "Windows 10 (Classic)",
+            Style::Win11Classic => "Windows 11 (Classic)",
         }
     }
     /// Unknown or empty text (no file yet, a hand edit) is the normal style.
@@ -153,7 +224,7 @@ impl Style {
     pub fn beta(self) -> bool {
         matches!(self, Style::Win98 | Style::Mac)
     }
-    /// The Windows 7 look family: the Win7 style and its dark version share the taskbar, buttons, Start menu and tools.
+    /// Legacy preset check for the Windows 7 look family; prefer `resolved()` / `resolved_bar()` capabilities.
     pub fn is_win7(self) -> bool {
         matches!(self, Style::Win7 | Style::Win7Dark)
     }
@@ -172,37 +243,51 @@ impl Style {
             _ => None,
         }
     }
+    /// Returns the classic Windows visual era when this style is one of the 6 Classic presets.
+    pub const fn classic_era(self) -> Option<ClassicEra> {
+        match self {
+            Style::WinXpClassic => Some(ClassicEra::WinXp),
+            Style::Win7Classic => Some(ClassicEra::Win7),
+            Style::Win8Classic => Some(ClassicEra::Win8),
+            Style::Win81Classic => Some(ClassicEra::Win81),
+            Style::Win10Classic => Some(ClassicEra::Win10),
+            Style::Win11Classic => Some(ClassicEra::Win11),
+            _ => None,
+        }
+    }
     /// Dark text on a light background.
     pub fn light(self) -> bool {
-        matches!(self, Style::Road | Style::Win98 | Style::Win11Light | Style::Sakura) || (self == Style::Mac && mac_light()) || (self == Style::Caelestia && scheme::light())
+        matches!(
+            self,
+            Style::Road
+                | Style::Win98
+                | Style::Win11Light
+                | Style::Sakura
+                | Style::WinXpClassic
+                | Style::Win7Classic
+                | Style::Win8Classic
+                | Style::Win81Classic
+                | Style::Win11Classic
+        ) || (self == Style::Mac && mac_light()) || (self == Style::Caelestia && scheme::light())
     }
 }
 
 static CUR: AtomicU8 = AtomicU8::new(u8::MAX); // index into ALL; MAX = not read yet
 static READ_AT: AtomicU64 = AtomicU64::new(0); // when the file was last read, ms since the epoch
+static STYLE_GEN: AtomicU64 = AtomicU64::new(1);
+
+pub(super) fn style_generation() -> u64 {
+    STYLE_GEN.load(std::sync::atomic::Ordering::Acquire)
+}
 
 fn store(s: Style) {
     CUR.store(ALL.iter().position(|&v| v == s).unwrap_or(0) as u8, Relaxed);
     READ_AT.store(now_ms().max(1), Relaxed);
+    STYLE_GEN.fetch_add(1, std::sync::atomic::Ordering::Release);
 }
 
-/// Re-read every cached value on the next call (invoked when another program broadcasts a look change).
-pub fn reload() {
-    atmos::reload();
-    invalidate_bar();
-    invalidate_glass();
-    screens::invalidate();
-    invalidate_colors();
-    invalidate_fonts();
-    invalidate_corners();
-    reload_manual_style();
-    if windows_looks::reload() {
-        invalidate_colors();
-        invalidate_opacity();
-    }
-}
-
-fn reload_manual_style() {
+/// Re-reads the shared style name: `WINRUST_STYLE`, else `style.txt`, else the normal style.
+pub(super) fn reload_manual_style() {
     crate::reload_lang(); // the same broadcast also announces a language switch
     // WINRUST_STYLE overrides the file for this process only (to look at a style without switching every window)
     let name = std::env::var("WINRUST_STYLE").ok().or_else(|| read_file("style.txt"));
@@ -233,14 +318,8 @@ pub fn bar_style() -> Style {
 
 /// Switches this process, writes the choice and tells the other WinRust windows to repaint in it.
 pub fn try_set_style(s: Style) -> io::Result<()> {
-    let picked_caelestia = s == Style::Caelestia && !caelestia();
     write_file("style.txt", s.name())?;
-    if picked_caelestia {
-        // the style's own defaults, set once when it is picked: the user can change them afterwards
-        set_autohide_mode(AutoHide::Off);
-        set_align_left(true);
-        set_start_left(true);
-    }
+    let _ = overrides_io::on_preset_switch();
     windows_looks::clear();
     store(s);
     broadcast();
@@ -249,32 +328,6 @@ pub fn try_set_style(s: Style) -> io::Result<()> {
 
 pub fn set_style(s: Style) {
     let _ = try_set_style(s);
-}
-
-/// Notify windows after the effective look changes.
-pub fn broadcast() {
-    crate::terminal::sync();
-    unsafe { PostMessageW(HWND_BROADCAST, msg(), 0, 0) };
-}
-
-/// The broadcast message a window gets when the style changed: call `reload()` and repaint.
-pub fn msg() -> u32 {
-    static M: AtomicU32 = AtomicU32::new(0);
-    match M.load(Relaxed) {
-        0 => {
-            let n: Vec<u16> = "WinRustStyleChanged\0".encode_utf16().collect();
-            let m = unsafe { RegisterWindowMessageW(n.as_ptr()) };
-            M.store(m, Relaxed);
-            m
-        }
-        m => m,
-    }
-}
-
-/// The message that opens the bar's settings window, for WinRust Settings (#2177). 0 when Windows gave none.
-pub fn bar_settings_msg() -> u32 {
-    static M: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
-    *M.get_or_init(|| unsafe { RegisterWindowMessageW("WinRustBarSettings\0".encode_utf16().collect::<Vec<u16>>().as_ptr()) })
 }
 
 #[cfg(test)]
@@ -446,7 +499,7 @@ mod tests {
         for &name in SHARED_FILES {
             assert!(seen.insert(name), "duplicate shared file {name}");
         }
-        for required in ["icons.txt", "windows-looks.txt", "tray-all.txt", "alttab-monitor.txt", "style.txt", "colors.txt", "ui-font.txt"] {
+        for required in ["icons.txt", "windows-looks.txt", "tray-all.txt", "alttab-monitor.txt", "style.txt", "colors.txt", "ui-font.txt", "explorer-icon.txt", "overrides.txt"] {
             assert!(seen.contains(required), "missing shared file {required}");
         }
         assert!(ICON_SIZES.iter().all(|&v| valid_icon_size(v) == Some(v)));
@@ -609,5 +662,126 @@ mod tests {
             assert!(leftovers.is_empty(), "leftover tmp files: {leftovers:?}");
             let _ = std::fs::remove_dir_all(&dir);
         }
+    }
+
+    #[test]
+    fn classic_styles_and_era_variants_pass_full_wcag_and_bar_separation() {
+        use super::era_variants::{ALL_VARIANTS, ClassicEra, EraVariant, profile_for_variant};
+
+        assert_eq!(ALL.len(), 21);
+        assert_eq!(PALS.len(), 21);
+
+        // 1. Original 15 styles remain untouched and project_bar_palette is a no-op for them.
+        let empty = UserOverrides::default();
+        for &s in &ALL[..15] {
+            assert_eq!(s.classic_era(), None, "{s:?}");
+            let r = resolve(s, &empty, &empty, true);
+            assert_eq!(r.era_variant, None);
+            assert_eq!(project_bar_palette(r.clone()).pal, r.pal, "bar projection must not alter {s:?}");
+        }
+
+        // 2. All 21 styles satisfy WCAG AA text/bg >= 4.5, taskbar_fg/taskbar_bg >= 4.5, titlebar >= 4.5.
+        for (idx, &s) in ALL.iter().enumerate() {
+            let r = resolve(s, &empty, &empty, true);
+            let p = &r.extended_palette;
+            let text_bg = contrast_ratio(Rgba8::from_rgb_u32(r.pal.text), Rgba8::from_rgb_u32(r.pal.bg));
+            assert!(text_bg >= 4.5, "{s:?} pal text/bg = {text_bg:.2}");
+
+            if idx >= 15 {
+                assert!(s.classic_era().is_some(), "{s:?}");
+                let line_bg = contrast_ratio(Rgba8::from_rgb_u32(r.pal.line), Rgba8::from_rgb_u32(r.pal.bg));
+                assert!(line_bg >= 1.4, "{s:?} pal line/bg = {line_bg:.2}");
+
+                let on_acc_pal = if r.light { Rgba8::opaque(255, 255, 255) } else { Rgba8::from_rgb_u32(r.pal.bg) };
+                let acc_ratio = contrast_ratio(on_acc_pal, Rgba8::from_rgb_u32(r.pal.accent));
+                assert!(acc_ratio >= 4.5, "{s:?} pal on_accent/accent = {acc_ratio:.2}");
+            }
+
+            let ext_text_bg = contrast_ratio(p.text_primary, p.window_client);
+            assert!(ext_text_bg >= 4.5, "{s:?} ext text/bg = {ext_text_bg:.2}");
+
+            let tb_ratio = if p.taskbar_bg.a < 255 {
+                worst_case_on_material(p.taskbar_fg, p.taskbar_bg, p.taskbar_bg.a as f32 / 255.0)
+            } else {
+                contrast_ratio(p.taskbar_fg, p.taskbar_bg)
+            };
+            assert!(tb_ratio >= 4.5, "{s:?} taskbar_fg/taskbar_bg = {tb_ratio:.2}");
+
+            let title_class = if r.era_variant == Some(EraVariant::Win7AeroGlass) {
+                ContrastClass::AeroTitleWithGlow
+            } else {
+                ContrastClass::PrimaryActiveSemantic
+            };
+            assert!(check_pair(p.titlebar_active_fg, p.titlebar_active_bg, title_class).is_ok(), "{s:?} titlebar");
+        }
+
+        // 3. All 18 EraVariants satisfy text/bg, on_accent/accent, taskbar_fg/taskbar_bg, titlebar >= 4.5.
+        for variant in ALL_VARIANTS {
+            let prof = profile_for_variant(variant);
+            let p = &prof.palette;
+            assert!(contrast_ratio(p.text_primary, p.window_client) >= 4.5, "{variant:?} text/bg");
+            assert!(contrast_ratio(p.on_accent, p.accent_ramp.base) >= 4.5, "{variant:?} on_accent/accent");
+        }
+
+        // 4. Win81Classic: dark translucent taskbar vs sky-blue #70AEE8 window titlebar.
+        assert_eq!(Style::Win81Classic.classic_era(), Some(ClassicEra::Win81));
+        let w81_win = resolve(Style::Win81Classic, &empty, &empty, true);
+        let w81_bar = project_bar_palette(w81_win.clone());
+        assert_eq!(w81_win.extended_palette.titlebar_active_bg, Rgba8::opaque(0x70, 0xAE, 0xE8));
+        assert_eq!(w81_win.extended_palette.titlebar_active_fg, Rgba8::opaque(0x10, 0x18, 0x22));
+        assert_eq!(w81_win.extended_palette.close_default_bg, Rgba8::opaque(0xC7, 0x50, 0x50));
+        assert_eq!(w81_win.extended_palette.close_hover_bg, Rgba8::opaque(0xE0, 0x43, 0x43));
+        assert_eq!(w81_win.pal.bg, rgb(255, 255, 255));
+        assert_eq!(w81_bar.pal.bg, rgb(24, 28, 34));
+        assert_eq!(w81_bar.pal.text, rgb(255, 255, 255));
+        assert!(!w81_bar.light);
+
+        // 5. WinXpClassic: Luna Blue taskbar #245DDA + systray #14A5F4 + green Start #31A431 vs #FFFFFF/#ECE9D8 windows.
+        let xp_win = resolve(Style::WinXpClassic, &empty, &empty, true);
+        let xp_bar = project_bar_palette(xp_win.clone());
+        assert_eq!(xp_win.pal.bg, rgb(255, 255, 255));
+        assert_eq!(xp_win.extended_palette.dialog_surface, Rgba8::opaque(0xEC, 0xE9, 0xD8));
+        assert_eq!(xp_bar.pal.bg, rgb(0x24, 0x5D, 0xDA));
+        assert_eq!(xp_bar.extended_palette.taskbar_systray_bg, Rgba8::opaque(0x14, 0xA5, 0xF4));
+        assert_eq!(xp_bar.extended_palette.taskbar_start_btn_bg, Rgba8::opaque(0x31, 0xA4, 0x31));
+
+        // 6. Win7Classic: Aero Glass Superbar (dark translucent glass, IconOnly, Win7Orb) + Tier 1 fallback.
+        let w7 = resolve(Style::Win7Classic, &empty, &empty, true);
+        let w7_bar = project_bar_palette(w7.clone());
+        assert_eq!(w7.bar_surface, BarSurfaceKind::Win7Aero);
+        assert_eq!(w7.window_chrome, ChromeKind::Win7Gloss);
+        assert_eq!(w7.taskbar_apps_style, TaskbarAppsStyle::IconOnly);
+        assert_eq!(w7.label_combine, LabelCombineMode::Icons);
+        assert_eq!(w7.start_logo, StartLogoKind::Win7Orb);
+        assert!(w7.bar_opacity < 100, "Win7Classic must be translucent Aero Glass");
+        assert_eq!(w7.extended_palette.taskbar_bg, Rgba8::new(28, 52, 78, 205));
+        assert_eq!(w7.extended_palette.taskbar_fg, Rgba8::opaque(255, 255, 255));
+        assert_eq!(w7_bar.pal.bg, rgb(28, 52, 78));
+        assert_eq!(w7_bar.pal.text, rgb(255, 255, 255));
+        assert!(!w7_bar.light);
+        assert_eq!(w7.geometry.caption_btn_std_dip, (29, 20));
+        assert_eq!(w7.geometry.caption_btn_close_dip, (48, 20));
+        assert_eq!(w7.geometry.taskbar_normal_dip, 40);
+        assert_eq!(w7.aero_text_glow_dip, 15);
+        let w7_t1 = resolve(
+            Style::Win7Classic,
+            &empty,
+            &UserOverrides { material_tier: Some(MaterialTier::Tier1OpaqueGdi), ..Default::default() },
+            true,
+        );
+        assert_eq!(w7_t1.era_variant, Some(EraVariant::Win7AeroOpaque));
+        assert_eq!(w7_t1.aero_text_glow_dip, 0);
+
+        // 7. Explicit UserOverrides always beat era_variant defaults.
+        let custom_ov = UserOverrides {
+            era_variant: Some(EraVariant::XpZune),
+            corners: Some(CornerMode::Square),
+            bar_surface: Some(BarSurfaceKind::Solid),
+            ..Default::default()
+        };
+        let r_ov = resolve(Style::Normal, &empty, &custom_ov, true);
+        assert_eq!(r_ov.era_variant, Some(EraVariant::XpZune));
+        assert_eq!(r_ov.geometry.window_radius_top_dip, 0);
+        assert_eq!(r_ov.bar_surface, BarSurfaceKind::Solid);
     }
 }

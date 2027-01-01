@@ -51,9 +51,16 @@ impl Ink {
     }
     /// Draws what was collected.
     pub(crate) unsafe fn flush(&mut self, dc: HDC, bounds: RECT, a: &App) {
-        use winrust_common::{dwrite, style};
+        use winrust_common::{dwrite, style::{self, TypographyRole}};
         let px = |v: f32| (v * a.dpi as f32 / 96.0).round() as i32;
         let words = std::mem::take(&mut self.items);
+        let res = style::resolved();
+        let has_alpha = controls_classic::surface_has_alpha(&res, theme().glass);
+        let f_body = controls_classic::resolve_role_font(&res, TypographyRole::Body, has_alpha);
+        let f_strong = controls_classic::resolve_role_font(&res, TypographyRole::BodyStrong, has_alpha);
+        let f_title = controls_classic::resolve_role_font(&res, TypographyRole::Title, has_alpha);
+        let f_cap = controls_classic::resolve_role_font(&res, TypographyRole::Caption, has_alpha);
+        let icon_f = style::icon_face();
         let how = |w: &Word| {
             if w.flags & DT_WORDBREAK != 0 {
                 w.flags | DT_NOPREFIX | DT_END_ELLIPSIS
@@ -63,22 +70,22 @@ impl Ink {
         };
         let runs: Vec<dwrite::Run> = words.iter().map(|w| {
             let (face, weight) = match w.face {
-                Face::Body => (style::ui_face(), 400),
-                Face::Bold => (style::ui_face(), 600),
-                Face::Icon => (style::icon_face(), 400),
+                Face::Body if w.px < 13.0 => (f_cap.family.as_str(), f_cap.weight as i32),
+                Face::Body => (f_body.family.as_str(), f_body.weight as i32),
+                Face::Bold if w.px > 20.0 => (f_title.family.as_str(), f_title.weight as i32),
+                Face::Bold => (f_strong.family.as_str(), f_strong.weight as i32),
+                Face::Icon => (icon_f, 400),
             };
             dwrite::Run { text: &w.s, face, weight, px: px(w.px), flags: how(w), rect: w.r, clip: w.clip, color: w.color, alpha: w.alpha }
         }).collect();
-        let alpha = super::wheel::transparent(dc);
-        if unsafe { dwrite::draw_layer(dc, bounds, &runs, alpha) } {
-            return;
-        }
-        if alpha {
-            super::wheel::failed();
-            return;
+        {
+            let _policy = dwrite::render_policy_scope(Some(f_body.render_policy));
+            if unsafe { dwrite::draw_runs(dc, bounds, &runs) } {
+                return;
+            }
         }
         for w in &words {
-            // without Direct2D: the nearest of the window's fonts
+            // without Direct2D: draw directly with GDI using the nearest of the window's fonts
             let font = match w.face {
                 Face::Body => if w.px < 13.0 { 3 } else { 0 },
                 Face::Bold => if w.px > 20.0 { 1 } else { 4 },
@@ -87,15 +94,11 @@ impl Ink {
             unsafe {
                 let saved = SaveDC(dc);
                 IntersectClipRect(dc, w.clip.left, w.clip.top, w.clip.right, w.clip.bottom);
-                if w.flags & DT_WORDBREAK != 0 {
-                    SelectObject(dc, a.fonts[font] as _);
-                    SetBkMode(dc, TRANSPARENT as _);
-                    SetTextColor(dc, w.color);
-                    let mut wr = w.r;
-                    DrawTextW(dc, wide(&w.s).as_ptr(), -1, &mut wr, w.flags | DT_NOPREFIX | DT_END_ELLIPSIS);
-                } else {
-                    text(dc, a.fonts[font], &w.s, w.r, w.color, w.flags);
-                }
+                SelectObject(dc, a.fonts[font] as _);
+                SetBkMode(dc, TRANSPARENT as _);
+                SetTextColor(dc, w.color);
+                let mut wr = w.r;
+                DrawTextW(dc, wide(&w.s).as_ptr(), -1, &mut wr, how(w));
                 RestoreDC(dc, saved);
             }
         }

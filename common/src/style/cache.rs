@@ -170,6 +170,21 @@ impl<T: Clone> Cached<T> {
     pub(super) fn get(&self, parse: impl FnOnce(Option<&str>) -> T) -> T {
         self.get_with(data_dir, parse)
     }
+    pub(super) fn refresh_if_changed(&self, parse: impl FnOnce(Option<&str>) -> T) -> bool
+    where
+        T: PartialEq,
+    {
+        if !stale(self.at.load(Relaxed)) {
+            return false;
+        }
+        let mut slot = self.val.lock().unwrap_or_else(|e| e.into_inner());
+        let d = data_dir();
+        let next = parse(read_file_in(d.as_ref().map(AsRef::as_ref), self.file).as_deref());
+        let changed = *slot != next;
+        *slot = next;
+        self.at.store(now_ms().max(1), Relaxed);
+        changed
+    }
     pub(super) fn store(&self, val: T) {
         *self.val.lock().unwrap_or_else(|e| e.into_inner()) = val;
         self.at.store(now_ms().max(1), Relaxed);

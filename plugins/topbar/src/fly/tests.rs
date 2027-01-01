@@ -96,7 +96,7 @@ mod group_tests {
 mod fly_tests {
     #[test]
     fn flyout_timer_ids_are_distinct() {
-        let mut ids = [1, 2, 3, 6, super::ICON_TIMER, super::RECLAIM_TIMER, super::search_caret::TIMER, super::CARET_TIMER_ID, super::WIFI_RESIZE_TIMER];
+        let mut ids = [1, 2, 3, 6, super::ICON_TIMER, super::RECLAIM_TIMER, super::search_caret::TIMER, super::CARET_TIMER_ID, super::WIFI_RESIZE_TIMER, super::XP_CASCADE_TIMER];
         ids.sort_unstable();
         for w in ids.windows(2) {
             assert_ne!(w[0], w[1], "duplicate flyout timer id {}", w[0]);
@@ -650,6 +650,9 @@ mod tile_tests {
         if crate::start_win7() {
             return; // the two-column Win7 Start layout keeps power actions behind its power menu
         }
+        if crate::start_xp() {
+            return; // XP Start shows fixed logoff/shutdown power rects, not the dynamic power_order set
+        }
         let _lock = POWER_OPT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let _guard = HideStartPowerGuard::set(0);
         CONFIRM.set(-1);
@@ -744,10 +747,15 @@ mod tile_tests {
         POWER_MENU.set(true);
         let start_rects = rects(Kind::Start);
         assert!(start_rects.iter().all(|(rc, _)| rc.right > rc.left && rc.bottom > rc.top));
-        if !crate::win7() {
-            assert!(!start_rects.iter().any(|(_, a)| matches!(a, Act::Power(_))));
-        } else {
+        if crate::start_win7() {
             assert!(!start_rects.iter().any(|(_, a)| *a == Act::PowerMenuClose));
+        } else if crate::start_xp() {
+            // XP keeps fixed logoff/shutdown power rects even when power_order is empty.
+            assert!(!start_rects.iter().any(|(_, a)| {
+                if let Act::Power(p) = a { *p != 3 && *p != 5 } else { false }
+            }));
+        } else {
+            assert!(!start_rects.iter().any(|(_, a)| matches!(a, Act::Power(_))));
         }
 
         POWER_MENU.set(prev_menu);

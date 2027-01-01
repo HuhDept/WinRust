@@ -3,14 +3,21 @@
 
 use super::*;
 
-/// A corner radius in logical px, 0 in the square styles.
+/// A corner radius in logical px, 0 in the square styles, respecting `geometry.control_radius_dip`.
 pub(super) fn rr(v: i32) -> i32 {
-    if style().square() { 0 } else { sc(v) }
+    let r = i18n::style::resolved_bar();
+    if r.corners == i18n::style::CornerMode::Square {
+        return 0;
+    }
+    if r.era_variant.is_some() {
+        return sc((r.geometry.control_radius_dip as i32).min(v));
+    }
+    sc(v)
 }
 
-/// The bar sits at the top of the screen (by position setting, or the tiling style with no position chosen).
+/// The bar sits at the top of the screen (resolved from `resolved_bar().side`, including Tiling).
 pub(super) fn at_top() -> bool {
-    !vert() && (i18n::style::side() == i18n::style::Side::Top || (i18n::style::tiling_top() && !dock()))
+    !vert() && i18n::style::side() == i18n::style::Side::Top
 }
 
 /// The bar stands on the left or right edge of the screen (its "width" is bar_h(), it spans the screen height).
@@ -18,20 +25,30 @@ pub(super) fn vert() -> bool {
     matches!(i18n::style::side(), i18n::style::Side::Left | i18n::style::Side::Right)
 }
 
-/// Whether the bottom-edge bar uses the floating layout: always for Dock and the macOS style, with the floating dock
-/// option on (the bar then floats over windows that keep the whole screen), or otherwise only when autohide and the
-/// option are on.
+/// Whether the bottom-edge bar uses the floating dock layout: active for `FloatingDock`/`MacDock` layout modes,
+/// with `Opt::FloatDock`, or when autohide and `floating` are both on.
+pub(crate) fn floats_for(layout_mode: i18n::style::BarLayoutMode, side: i18n::style::Side, autohide: bool, enabled: bool, float_dock: bool) -> bool {
+    side == i18n::style::Side::Bottom
+        && (matches!(layout_mode, i18n::style::BarLayoutMode::FloatingDock | i18n::style::BarLayoutMode::MacDock)
+            || float_dock
+            || (autohide && enabled))
+}
+
+#[cfg(test)]
 pub(super) fn floats(s: Style, side: i18n::style::Side, autohide: bool, enabled: bool, float_dock: bool) -> bool {
-    side == i18n::style::Side::Bottom && (matches!(s, Style::Dock | Style::Mac) || float_dock || (autohide && enabled))
+    floats_for(i18n::style::preset_for(s).bar.layout_mode, side, autohide, enabled, float_dock)
 }
 
 pub(super) fn floating_bar() -> bool {
-    !matches!(style(), Style::Dock | Style::Mac) && floats(style(), i18n::style::side(), i18n::style::autohide(), i18n::style::floating(), opt(Opt::FloatDock) != 0)
+    let r = i18n::style::resolved_bar();
+    !matches!(r.layout_mode, i18n::style::BarLayoutMode::FloatingDock | i18n::style::BarLayoutMode::MacDock)
+        && floats_for(r.layout_mode, i18n::style::side(), i18n::style::autohide(), r.floating, opt(Opt::FloatDock) != 0)
 }
 
-/// The floating dock (a pill in the middle of the bottom edge); the macOS style is a dock too.
+/// The floating dock (a pill in the middle of the bottom edge); the macOS dock layout is a dock too.
 pub(super) fn dock() -> bool {
-    floats(style(), i18n::style::side(), i18n::style::autohide(), i18n::style::floating(), opt(Opt::FloatDock) != 0)
+    let r = i18n::style::resolved_bar();
+    floats_for(r.layout_mode, i18n::style::side(), i18n::style::autohide(), r.floating, opt(Opt::FloatDock) != 0)
 }
 /// The macOS style.
 pub(super) fn mac() -> bool {
@@ -39,7 +56,7 @@ pub(super) fn mac() -> bool {
 }
 /// The macOS dock: a glass shelf as wide as its icons, magnifying under the pointer.
 pub(super) fn mac_dock() -> bool {
-    mac() && dock()
+    i18n::style::resolved_bar().layout_mode == i18n::style::BarLayoutMode::MacDock && dock()
 }
 
 /// Screen x of a side bar's current left edge, slid away by the show/hide animation.
@@ -114,13 +131,18 @@ pub(super) unsafe fn fit_content_w() -> Option<i32> {
     // Reserving the wrong one left the bar narrower than the row it holds and its last buttons under the tray
     // chevron and the widget pills (#540, #1915). Labeled buttons are accounted for separately below.
     let compact_w = fit::compact_reserve(show_labels(), icon_slot, fit::compact_width(icon_px(), icon_air()));
+    let start_w = paint::start_button_width(compact_w);
     let left = sc(GEAR_X.0)
-        + if start_left { compact_w + gap } else { 0 }
+        + if start_left { start_w + gap } else { 0 }
         + if gear_on_bar() { sc(GEAR_X.1 + 6) } else { 0 };
+    let rtools = right_tool_keys().len() as i32;
+    let rtools_w = if rtools > 0 { rtools * sc(32) + (rtools - 1) * gap + sc(8) } else { 0 };
     let right = sc(6) + clock_w() + sc(4) + sc(32) * power_keys().len() as i32
         + sc(4) + sys_w() + widgets::width() + argus::width() + sc(24) * tray_count() as i32 + sc(16)
+        + rtools_w
         + sc(i32::from(showdesk_strip()) * showdesk_w()); // the strip is right of the clock (buttons.rs layout)
-    Some(fit::content_width(compact_n, labeled_n, gap, compact_w, label_max, left, right))
+    let start_extra = if start_left { 0 } else { (start_w - compact_w).max(0) };
+    Some(fit::content_width(compact_n, labeled_n, gap, compact_w, label_max, left + start_extra, right))
 }
 
 /// Screen y of the bar's current top edge, slid away by the show/hide animation.
@@ -161,10 +183,39 @@ pub(super) fn icon_sc(v: i32) -> i32 {
     sc((v as f32 * i18n::style::icon_size() as f32 / 100.0).round() as i32).max(1)
 }
 
+/// Pure logical horizontal taskbar height (DIP) derived from `GeometrySpec` and user `bar_size`.
+/// Yields 30 DIP for XP, 40 DIP for Win7/8/8.1/10, and 48 DIP for Win11 at Normal size (`bar_size == 1`).
+pub(crate) fn bar_height_dip_for(bar_size: u8, era_variant_active: bool, normal_dip: u16, compact_dip: u16) -> i32 {
+    let s = bar_size as usize % 4; // 0=small, 1=normal, 2=large, 3=very small
+    if era_variant_active && normal_dip > 0 {
+        let base = normal_dip as i32;
+        let compact = if compact_dip > 0 { compact_dip as i32 } else { (base - 6).max(26) };
+        return match s {
+            0 => compact.min(base),
+            1 => base,
+            2 => base + 8,
+            _ => (compact - 4).max(26),
+        };
+    }
+    let d = [-6, 0, 8, -12][s];
+    BAR_H + d
+}
+
+/// Effective logical horizontal taskbar height in DIPs.
+pub(crate) fn bar_height_dip() -> i32 {
+    let r = i18n::style::resolved_bar();
+    bar_height_dip_for(
+        i18n::style::bar_size(),
+        r.era_variant.is_some(),
+        r.geometry.taskbar_normal_dip,
+        r.geometry.taskbar_compact_dip,
+    )
+}
+
 /// Thickness of a panel on a vertical or horizontal edge at the current scale.
 pub(super) fn bar_h_for_vert(vertical: bool) -> i32 {
     let d = [-6, 0, 8, -12][i18n::style::bar_size() as usize % 4]; // small / normal / large / very small
-    if vertical { sc(fit::side_width(d, opt(Opt::SideTitles) != 0 && !mac())) } else { sc(BAR_H + d) }
+    if vertical { sc(fit::side_width(d, side_titles())) } else { sc(bar_height_dip()) }
 }
 
 pub(super) fn bar_h() -> i32 {
@@ -184,17 +235,17 @@ pub(super) fn lang_slot() -> i32 {
 
 /// The network icon's slot, 0 when it is hidden (topbar-no-network.txt).
 pub(super) fn net_slot() -> i32 {
-    if opt(Opt::NoNet) != 0 { 0 } else if winrust_common::style::caelestia() { paint::STATUS_SLOT } else { tray_grid::metrics().wifi }
+    if opt(Opt::NoNet) != 0 { 0 } else if caelestia_bar() { paint::STATUS_SLOT } else { tray_grid::metrics().wifi }
 }
 
 /// The sound icon's slot, 0 when it is hidden (topbar-no-sound.txt).
 pub(super) fn vol_slot() -> i32 {
-    if opt(Opt::NoSound) != 0 { 0 } else if winrust_common::style::caelestia() { paint::STATUS_SLOT } else { tray_grid::metrics().vol }
+    if opt(Opt::NoSound) != 0 { 0 } else if caelestia_bar() { paint::STATUS_SLOT } else { tray_grid::metrics().vol }
 }
 
 /// The PC battery slot (icon + percentage), 0 when no battery is present.
 pub(super) fn bat_slot() -> i32 {
-    if BAT.get().0 < 0 { 0 } else if winrust_common::style::caelestia() { paint::STATUS_SLOT } else { tray_grid::metrics().bat }
+    if BAT.get().0 < 0 { 0 } else if caelestia_bar() { paint::STATUS_SLOT } else { tray_grid::metrics().bat }
 }
 
 /// One connected device's battery slot (icon + percentage).
@@ -206,7 +257,7 @@ pub(super) fn dev_slot() -> i32 {
 /// volume icon and the clock (and a click on empty space opened the battery panel).
 pub(super) fn sys_w_for_vert(vertical: bool) -> i32 {
     let g = tray_grid::metrics();
-    if winrust_common::style::caelestia() {
+    if caelestia_bar() {
         // the side bar's own equal slots
         let pill = net_slot() + vol_slot() + bat_slot();
         return sc(lang_slot() + if pill > 0 { pill + g.end } else { 0 });
@@ -276,5 +327,19 @@ mod scale_tests {
         assert_eq!(super::pick_scale(1.0, 1.5), 1.0);
         assert_eq!(super::pick_scale(2.0, 1.5), 2.0);
         assert_eq!(super::pick_scale(0.0, 1.5), 1.5);
+    }
+
+    #[test]
+    fn bar_height_dip_follows_era_geometry_and_bar_size_override() {
+        // Non-era presets keep 48 DIP normal (42 / 48 / 56 / 36)
+        assert_eq!(super::bar_height_dip_for(1, false, 48, 40), 48);
+        assert_eq!(super::bar_height_dip_for(0, false, 48, 40), 42);
+        assert_eq!(super::bar_height_dip_for(2, false, 48, 40), 56);
+        assert_eq!(super::bar_height_dip_for(3, false, 48, 40), 36);
+        // Classic eras: XP 30 DIP, Win7/8/10 40 DIP, Win11 48 DIP
+        assert_eq!(super::bar_height_dip_for(1, true, 30, 30), 30);
+        assert_eq!(super::bar_height_dip_for(1, true, 40, 30), 40);
+        assert_eq!(super::bar_height_dip_for(0, true, 40, 30), 30);
+        assert_eq!(super::bar_height_dip_for(1, true, 48, 40), 48);
     }
 }

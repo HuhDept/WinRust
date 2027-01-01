@@ -4,16 +4,10 @@ use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAK, DwmSetWindowAttribute};
 
 // ---------- window frame ----------
 
-/// Dark title bar in the bar's colours, rounded corners.
+/// Dark title bar in the bar's colours, rounded corners (Chrome Lite: DWM 19/20, 33, 34, 35, 36).
 pub fn dark_title(h: HWND) {
-    unsafe {
-        let set = |attr: u32, v: i32| { DwmSetWindowAttribute(h, attr, &v as *const _ as _, 4); };
-        winrust_common::style::set_dark_title_bar(h, !winrust_common::style::style().light()); // immersive dark mode, except on the light style
-        set(33, if winrust_common::style::style().square() { 1 } else { 2 }); // round corners, square in the terminal and tiling styles
-        set(35, pal().bg as i32); // caption
-        set(36, pal().text as i32); // caption text
-        set(34, pal().line as i32); // border
-    }
+    let theme = super::theme_bridge::resolve_theme();
+    winrust_common::chrome::lite::apply_chrome_lite(h as isize, &theme);
 }
 
 /// Shows a new window with `show`, but on screen only once it is painted: Windows puts a window up at once, and until its
@@ -88,7 +82,8 @@ pub unsafe fn restyle(h: HWND) {
     dark_title(h);
     dark_mode();
     // the window class was registered with the old background brush (shows while a pane resizes)
-    let old = SetClassLongPtrW(h, GCLP_HBRBACKGROUND, CreateSolidBrush(pal().bg) as isize);
+    let r = super::theme_bridge::resolve_theme();
+    let old = SetClassLongPtrW(h, GCLP_HBRBACKGROUND, CreateSolidBrush(super::theme_bridge::window_bg(&r)) as isize);
     DeleteObject(old as HGDIOBJ);
     RedrawWindow(h, ptr::null(), ptr::null_mut(), RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_FRAME);
 }
@@ -111,11 +106,14 @@ pub fn style_browser_list(list: HWND, edit: HWND) {
 
 pub(crate) fn style_list_with_font(list: HWND, body: isize) {
     unsafe {
-        let light = winrust_common::style::style().light(); // the dark scrollbar theme on a light list was #547
+        let r = super::theme_bridge::resolve_theme();
+        let light = r.light; // the dark scrollbar theme on a light list was #547
+        let bg = super::theme_bridge::listbg_resolved(&r);
+        let fg = super::theme_bridge::text_primary(&r);
         SetWindowTheme(list, w(if light { "Explorer" } else { "DarkMode_Explorer" }).as_ptr(), ptr::null());
         let hdr = SendMessageW(list, LVM_GETHEADER, 0, 0) as HWND;
         SetWindowTheme(hdr, w(if light { "ItemsView" } else { "DarkMode_ItemsView" }).as_ptr(), ptr::null());
-        for (m, c) in [(LVM_SETBKCOLOR, listbg()), (LVM_SETTEXTBKCOLOR, listbg()), (LVM_SETTEXTCOLOR, pal().text)] { SendMessageW(list, m, 0, c as isize); }
+        for (m, c) in [(LVM_SETBKCOLOR, bg), (LVM_SETTEXTBKCOLOR, bg), (LVM_SETTEXTCOLOR, fg)] { SendMessageW(list, m, 0, c as isize); }
         SendMessageW(list, WM_SETFONT, body as usize, 1);
         let details = SendMessageW(list, LVM_GETVIEW, 0, 0) == LV_VIEW_DETAILS as isize;
         if details { crate::navigate::repitch_details(list); } else { row_height(list, false); }

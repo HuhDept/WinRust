@@ -9,7 +9,7 @@ pub(in crate::fly::draw) unsafe fn paint_menu(dc: HDC, k: Kind, w: i32, f_txt: H
         // header: the app's icon on an accent-tinted tile, its name, and what is open
         MHEAD.with_borrow(|hd| {
             let has_back = MBACK.with_borrow(|a| a.is_some());
-            if let Some((ic, glyph, title, sub)) = hd.as_ref().filter(|_| crate::mac()) {
+            if let Some((ic, glyph, title, sub)) = hd.as_ref().filter(|_| crate::liquid_bar()) {
                 if MHEAD_ACT.with_borrow(|a| a.is_some()) {
                     g(Act::MenuHead, menu_head_rect(w), pal().bg, pal().hover, sc(8));
                 }
@@ -40,7 +40,7 @@ pub(in crate::fly::draw) unsafe fn paint_menu(dc: HDC, k: Kind, w: i32, f_txt: H
                 fill(dc, r(12, mhead_h() + 4, w - 12, mhead_h() + 5), crate::mac::hair(), 0);
             } else if let Some((ic, glyph, title, sub)) = hd {
                 if MHEAD_ACT.with_borrow(|a| a.is_some()) {
-                    g(Act::MenuHead, menu_head_rect(w), pal().bg, pal().hover, sc(8));
+                    g(Act::MenuHead, menu_head_rect(w), fly_bg(), pal().hover, sc(8));
                 }
                 let tile = r(14, 12, 48, 46);
                 fill(dc, tile, mix(pal().bg, pal().accent, 0.16), sc(10));
@@ -69,13 +69,13 @@ pub(in crate::fly::draw) unsafe fn paint_menu(dc: HDC, k: Kind, w: i32, f_txt: H
             }
         });
         let rs = rects(k);
-        if crate::mac() {
+        if crate::liquid_bar() {
             mac_menu_rows(dc, &rs, &hot, [f_txt, f_small, f_gs, f_semi]);
         } else {
             menu_heads(dc, f_small, pal().line);
         }
         MITEMS.with_borrow(|items| {
-            for (rc, a) in rs.iter().filter(|_| !crate::mac()) {
+            for (rc, a) in rs.iter().filter(|_| !crate::liquid_bar()) {
                 let Act::Menu(i) = *a else { continue };
                 let it = &items[i as usize];
                 if it.sep {
@@ -89,7 +89,7 @@ pub(in crate::fly::draw) unsafe fn paint_menu(dc: HDC, k: Kind, w: i32, f_txt: H
                         panel(dc, row, base, rim, sc(12));
                         g(*a, inset(row, 2), base, mix(base, pal().text, 0.05), sc(10));
                     } else {
-                        g(*a, row, pal().bg, pal().hover, sc(12));
+                        g(*a, row, fly_bg(), pal().hover, sc(12));
                     }
                     let dim = if it.on { lit_dim(pal().dim, pal().text) } else { pal().dim };
                     menu_two_lines(dc, row, it, (pal().text, dim), [f_semi, f_small]);
@@ -98,7 +98,7 @@ pub(in crate::fly::draw) unsafe fn paint_menu(dc: HDC, k: Kind, w: i32, f_txt: H
                 // the row stays lit while the pointer is on its ×
                 let lit = hot(*a) || hot(Act::MenuClose(i));
                 let mm = winrust_common::style::menu_metrics((display_scale() * 96.0).round() as u32);
-                glow(dc, rc.top * 4096 + rc.left + 1_000_000, lit, *rc, pal().bg, if it.danger { mix(pal().bg, BAD, 0.22) } else { pal().hover }, mm.hover_radius);
+                glow(dc, rc.top * 4096 + rc.left + 1_000_000, lit, *rc, fly_bg(), if it.danger { mix(fly_bg(), BAD, 0.22) } else { pal().hover }, mm.hover_radius);
                 // plain text rows: a window's own icon is the only picture; the current choice gets an accent dot
                 let mut lx = rc.left + mm.inner_pad;
                 if !it.icon.is_null() {
@@ -139,7 +139,7 @@ pub(in crate::fly::draw) unsafe fn menu_two_lines(dc: HDC, rc: RECT, it: &MItem,
     if !it.icon.is_null() {
         let px = sc(20);
         let (x, y) = ((l + m - px) / 2, mid - px / 2);
-        if crate::mac() {
+        if crate::liquid_bar() {
             crate::mac::draw_icon(dc, it.icon, x as f32, y as f32, px as f32, 0.0);
         } else {
             DrawIconEx(dc, x, y, it.icon, px, px, 0, null_mut(), DI_NORMAL);

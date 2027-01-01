@@ -4,6 +4,7 @@ use crate::*;
 mod explorer;
 mod journal;
 mod lyrics;
+mod media_restore;
 use winrust_common::install::owned;
 mod put;
 mod search;

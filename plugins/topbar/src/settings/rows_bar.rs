@@ -121,31 +121,27 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
             relook(false);
         }),
     ]);
-    if (st::autohide() && !matches!(st::style(), Style::Dock | Style::Mac)) || (!matches!(st::style(), Style::Dock | Style::Mac) && st::side() == Side::Bottom) || (crate::dock() && !crate::mac_dock() && !st::autohide()) {
-        rows.push(head(tr!("topbar.floating_dock")));
-    }
-    if st::autohide() && !matches!(st::style(), Style::Dock | Style::Mac) {
-        rows.push(toggle(tr!("topbar.floating_bar"), st::floating(), || {
-            st::set_floating(!st::floating());
-            relook(true);
-        }));
-    }
-    // the floating dock works without auto-hide: windows keep the whole screen and the bar floats over them
-    if !matches!(st::style(), Style::Dock | Style::Mac) && st::side() == Side::Bottom {
-        rows.push(toggle(tr!("topbar.floating_dock_the_bar_floats_over_full_s"), crate::opt(Opt::FloatDock) != 0, || {
-            flip(Opt::FloatDock);
-            relook(true);
-        }));
-    }
-    // Oxid has its own setting for this; a bar that hides keeps no space
-    if crate::dock() && !crate::mac_dock() && !st::autohide() {
-        rows.push(toggle(tr!("topbar.windows_stop_above_the_floating_dock"), crate::opt(Opt::DockSpace) != 0, || {
-            flip(Opt::DockSpace);
-            relook(true);
-        }));
-    }
+    append_floating_dock_rows(&mut rows);
     rows.extend(rows_panels::rows());
     rows
+}
+
+/// Appends the Floating dock controls without hiding them on `BarLayoutMode::FloatingDock` or `MacDock`.
+pub(super) unsafe fn append_floating_dock_rows(rows: &mut Vec<Row>) {
+    use i18n::style as st;
+    rows.push(head(tr!("topbar.floating_dock")));
+    rows.push(toggle(tr!("topbar.floating_bar"), st::floating(), || {
+        st::set_floating(!st::floating());
+        relook(true);
+    }));
+    rows.push(toggle(tr!("topbar.floating_dock_the_bar_floats_over_full_s"), crate::opt(Opt::FloatDock) != 0, || {
+        flip(Opt::FloatDock);
+        relook(true);
+    }));
+    rows.push(toggle(tr!("topbar.windows_stop_above_the_floating_dock"), crate::opt(Opt::DockSpace) != 0, || {
+        flip(Opt::DockSpace);
+        relook(true);
+    }));
 }
 
 pub(super) fn hide_slide_row() -> Row {
@@ -227,7 +223,30 @@ pub(super) unsafe fn buttons_rows() -> Vec<Row> {
         toggle(tr!("topbar.confirm_power_actions"), crate::power_confirm(), || flip(Opt::NoPowerConfirm)).hint(tr!("topbar.ask_before_shut_down_restart_sleep_and_h")),
         toggle(tr!("topbar.mod_store_banner_in_start"), crate::store_shown(), tb(|| flip(Opt::NoStore))),
         toggle(tr!("topbar.start_as_a_grid_like_windows_11"), crate::start_prefs::grid(), tb(|| flip(Opt::StartGrid))),
-        toggle(tr!("topbar.two_column_start_like_windows_7"), crate::start_win7(), tb(|| { if !crate::win7() { flip(Opt::StartWin7); } })).hint(if crate::win7() { tr!("topbar.on_with_the_windows_7_style") } else { "" }),
+        toggle(tr!("topbar.two_column_start_like_windows_7"), crate::start_win7(), tb(|| {
+            let cur_win7 = crate::start_win7();
+            crate::set_opt(Opt::StartWin7, 0);
+            crate::set_opt(Opt::StartMetro, 0);
+            let _ = st::try_update_overrides(|o| preset_rows::toggle_start_win7_override(o, cur_win7));
+            st::broadcast();
+        })).hint(if crate::win7() { tr!("topbar.on_with_the_windows_7_style") } else { "" }),
+        toggle(tr!("topbar.metro_start_like_windows_8_1"), crate::start_metro(), tb(|| {
+            let next = if crate::start_metro() { st::StartMenuKind::Win11 } else { st::StartMenuKind::Metro };
+            crate::set_opt(Opt::StartWin7, 0);
+            let _ = st::try_update_overrides(|o| o.start_mode = Some(next));
+            crate::set_opt(Opt::StartMetro, u32::from(next == st::StartMenuKind::Metro));
+            st::broadcast();
+        })),
+        toggle(tr!("topbar.metro_start_fullscreen"), crate::start_metro_full(), tb(|| {
+            let was_metro = crate::start_metro();
+            if !was_metro {
+                crate::set_opt(Opt::StartWin7, 0);
+                let _ = st::try_update_overrides(|o| o.start_mode = Some(st::StartMenuKind::Metro));
+                crate::set_opt(Opt::StartMetro, 1);
+            }
+            crate::set_opt(Opt::StartMetroFull, crate::next_metro_full_opt(was_metro, crate::opt(Opt::StartMetroFull)));
+            st::broadcast();
+        })).hint(tr!("topbar.opens_across_the_whole_monitor_like_the_windows")),
         choice(tr!("topbar.recent_apps_in_start"), &[
             (crate::StartRecentLayout::Off, tr!("topbar.off_7").into()),
             (crate::StartRecentLayout::Horizontal, tr!("topbar.horizontal_icons").into()),

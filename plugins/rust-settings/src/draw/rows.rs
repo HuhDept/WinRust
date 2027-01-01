@@ -23,9 +23,10 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
         let small = a.fonts[3];
         // a switch at the right end of `inner`: None is drawn disabled
         let switch_text = |r: RECT| if t.themed { RECT { right: r.right - p(54), ..r } } else { r };
+        let res = winrust_common::style::resolved();
         let switch = |i: usize, inner: RECT, r: RECT, on: Option<bool>| {
             let at = fx::FX.with_borrow_mut(|f| f.knob(i, on == Some(true))); // the knob glides
-            glass::with_canvas(mem, |g| glass::switch(g, inner.right, (r.top + r.bottom) / 2, on.map(|_| at), &t, a.dpi, false));
+            glass::with_canvas(mem, |g| controls_classic::paint_switch_or_check(g, inner.right, (r.top + r.bottom) / 2, on.map(|_| at), &t, &res, a.dpi, false));
         };
         let (cl, cr) = col(cw, a.dpi);
         let tops = row_tops(&pg.rows);
@@ -35,14 +36,8 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
             for (from, end) in groups(&heads) {
                 let r = RECT { left: cl, top: row_y(from) + if heads[from] { p(HEAD_GAP) } else { 0 }, right: cr, bottom: row_y(end) };
                 if r.bottom > view.top && r.top < view.bottom {
-                    // Keep normal cards unclipped so corners and gradients stay consistent across scroll tiles.
-                    const FULL_CARD_MAX_H: i32 = 8192;
-                    let card = if r.bottom - r.top <= FULL_CARD_MAX_H {
-                        r
-                    } else {
-                        RECT { top: r.top.max(view.top - p(60)), bottom: r.bottom.min(view.bottom + p(60)), ..r }
-                    };
-                    glass::card(g, card, &t, rd(28));
+                    // a list of hundreds of rows: only its part near the window is a shape
+                    controls_classic::paint_card(g, RECT { top: r.top.max(view.top - p(60)), bottom: r.bottom.min(view.bottom + p(60)), ..r }, &t, &res, a.dpi);
                 }
             }
         });
@@ -90,7 +85,8 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
             let first = i == 0 || heads[i - 1];
             glass::with_canvas(mem, |g| {
                 if !first && ctx_dy == 0 && !matches!(row, Row::Styles(_) | Row::Walls(..) | Row::Swatches(_) | Row::Preview(1..) | Row::Arrange(1..) | Row::BarPreview(_, 1..) | Row::BarPosition(1..) | Row::BarMenuItem(_, true, _) | Row::CtxMenuItem(_, true, _, _, _) | Row::Detail(_)) {
-                    glass::fill_rounded_on(g, RECT { bottom: r.top + 1, ..inner }, t.fg, 0.09, 0);
+                    let (div_col, div_a) = if !t.glass && !t.themed { (t.sep, 1.0) } else { (t.fg, 0.09) };
+                    glass::fill_rounded_on(g, RECT { bottom: r.top + 1, ..inner }, div_col, div_a, 0);
                 }
                 if found == Some(i) {
                     // the row a search result opened, until another page opens
@@ -99,7 +95,18 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                 }
                 if hover == Some(i) {
                     let k = fx::FX.with_borrow_mut(|f| f.row_hover(hover));
-                    glass::fill_rounded_on(g, inset(r, p(4)), t.fg, 0.07 * k, rd(20));
+                    let hr = inset(r, p(4));
+                    if !t.glass && !t.themed && res.era_variant.is_some() {
+                        let d = controls_classic::corner_diameter(&res, winrust_common::ui_metrics::CornerRadiusClass::Control, a.dpi);
+                        glass::fill_rounded_on(g, hr, t.hover, 0.82 * k, d);
+                        if controls_classic::is_xp_luna(&res) {
+                            glass::outline(g, hr, rgb(0xE6, 0x8B, 0x2C), 0.78 * k, 1.0, d);
+                        } else if res.window_chrome == winrust_common::style::ChromeKind::Win7Gloss {
+                            glass::outline(g, hr, rgb(0x70, 0xC0, 0xE7), 0.72 * k, 1.0, d);
+                        }
+                    } else {
+                        glass::fill_rounded_on(g, hr, t.fg, 0.07 * k, rd(20));
+                    }
                 }
             });
             let is_new = whats_new::is_row_new(a.page, row);
@@ -182,8 +189,8 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                         menu_ui::paint_new_chip(mem, ink, a, &t, r, inner.left, lim, label, hint.is_some(), &p);
                     }
                     if list {
-                        let f = RECT { left: inner.right - fw, right: inner.right + p(6), top: r.top + p(10), bottom: r.bottom - p(10) };
-                        glass::with_canvas(mem, |g| glass::field(g, f, &t, rd(16), if open { 1.0 } else { 0.0 }));
+                        let (f, st) = (RECT { left: inner.right - fw, right: inner.right + p(6), top: r.top + p(10), bottom: r.bottom - p(10) }, if open { winrust_common::controls::ControlState::Focused } else { winrust_common::controls::ControlState::Rest });
+                        glass::with_canvas(mem, |g| controls_classic::paint_button_surface(g, f, &t, &res, a.dpi, st, false));
                     }
                     let vr = RECT { left: inner.right - (inner.right - inner.left) * 3 / 5 + p(12), right: vr.right - if list { p(4) } else { 0 }, ..vr };
                     ink.body(14.5, &value, vr, if open { t.accent } else if list { t.fg } else { t.dim }, DT_RIGHT);
@@ -327,7 +334,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                         _ => (None, percent_text(None)),
                     };
                     let colors = if matches!(dial, Dial::Bright) { glass::blue(&t) } else { glass::sound(&t) };
-                    glass::with_canvas(mem, |g| glass::slider(g, l, rt, (r.top + r.bottom) / 2, v, colors, &t, a.dpi));
+                    glass::with_canvas(mem, |g| controls_classic::paint_slider(g, l, rt, (r.top + r.bottom) / 2, v, colors, &t, &res, a.dpi));
                     ink.body(if matches!(dial, Dial::Night) { 13.0 } else { 14.5 }, &measured, RECT { left: l - p(64), right: l - p(16), ..inner }, t.dim, DT_RIGHT);
                 }
             }

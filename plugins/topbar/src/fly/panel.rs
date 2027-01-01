@@ -8,17 +8,18 @@ pub fn init(hi: HINSTANCE) {
         let class = wide("topbar_fly");
         let wc = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: hi, hCursor: LoadCursorW(null_mut(), IDC_ARROW), lpszClassName: class.as_ptr(), ..zeroed() };
         RegisterClassW(&wc);
+        xp::init_cascade(hi);
     }
 }
 
 /// Starts the fade-out of the open flyout (it stays as a ghost window until the fade ends).
-pub fn close() { close_with(crate::mac(), winrust_common::motion::enabled()); }
+pub fn close() { close_with(crate::liquid_bar(), winrust_common::motion::enabled()); }
 
 fn detach_active() -> HWND {
     unsafe { unfocused_unwatch() };
     let h = FH.replace(null_mut());
     reset_start_wheel();
-    unsafe { close_start_letters(); close_pin_group(h, true); cancel_pin_drag(true); }
+    unsafe { xp::hide_all(); close_start_letters(); close_pin_group(h, true); cancel_pin_drag(true); }
     draw::release_canvas();
     match FLY.replace(None) {
         Some(Kind::Night) => winrust_common::night_light::end_drag(),
@@ -160,7 +161,8 @@ pub(super) unsafe fn anim_step(hw: HWND) {
         let p = opening_opacity(now);
         SetLayeredWindowAttributes(hw, 0, crate::paint::atmosphere::fade(p), LWA_ALPHA);
         let (x, y) = FIN.get();
-        SetWindowPos(hw, null_mut(), x, y + ((1.0 - p) * sc(14) as f32) as i32, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        let rise = if is_open(Kind::Start) && crate::start_metro_full() { 0 } else { ((1.0 - p) * sc(14) as f32) as i32 };
+        SetWindowPos(hw, null_mut(), x, y + rise, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         if now.saturating_sub(T0.get()) >= 220 {
             if is_open(Kind::Cal) { hover_calendar(hw); }
             KillTimer(hw, 3);
@@ -204,8 +206,23 @@ pub(crate) fn typed() -> Option<String> {
     (FLY.get() == Some(Kind::Start)).then(|| QUERY.with_borrow(|q| q.clone()))
 }
 
+/// Whether fullscreen Metro Start is currently open (it must stay above every bar and overlay).
+pub(crate) fn metro_fullscreen_open() -> bool {
+    is_open(Kind::Start) && crate::start_metro_full()
+}
+
+/// Keeps an open fullscreen Metro Start window above the taskbar and any secondary bars.
+pub(crate) unsafe fn raise_metro_fullscreen() {
+    if !metro_fullscreen_open() { return; }
+    let hw = FH.get();
+    if !hw.is_null() && IsWindow(hw) != 0 {
+        SetWindowPos(hw, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+}
+
 /// Puts the just opened Start panel over the bar's search pill, its left edge at screen `x` (#228).
 pub(crate) fn move_over_pill(x: i32) {
+    if crate::start_metro_full() { return; }
     unsafe {
         at_main_bar(|mon, sys_mon| {
             let x = map_coord(x, sys_mon[0], sys_mon[2], mon[0], mon[2]);
@@ -270,7 +287,7 @@ pub(crate) fn toggle_month(cx: i32, top: i32) {
             let x = (cx - w / 2).min(mon[2] - w - sc(8)).max(mon[0] + sc(8));
             FIN.set((x, top));
             FIN_TOP.set(true);
-            let rise = if crate::mac() || !winrust_common::motion::enabled() { 0 } else { sc(14) };
+            let rise = if crate::liquid_bar() || !winrust_common::motion::enabled() { 0 } else { sc(14) };
             SetWindowPos(FH.get(), null_mut(), x, top + rise, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
             hover_calendar(FH.get());
         });
@@ -290,7 +307,7 @@ pub fn preview_start(mut catalog: Option<std::thread::JoinHandle<()>>) {
 
 /// Window region for the Win7 Start panel: rounded corners on the screen side, square corners where it sits on the bar.
 pub(super) unsafe fn start_region(w: i32, h: i32) -> HRGN {
-    let rad = rr(12).max(2);
+    let rad = if crate::start_xp() { sc(8).max(2) } else { rr(12).max(2) };
     let round = CreateRoundRectRgn(0, 0, w + 1, h + 1, rad * 2, rad * 2);
     let square = if at_top() { CreateRectRgn(0, 0, w + 1, rad) } else { CreateRectRgn(0, h - rad, w + 1, h + 1) };
     let out = CreateRectRgn(0, 0, 0, 0);

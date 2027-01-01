@@ -242,6 +242,7 @@
 "common_lib.shortcut_topbar_pinspass" = "Durch Angeheftetes klicken"
 "common_lib.shortcut_topbar_pinsvisible" = "Angeheftetes ein- oder ausblenden"
 "common_lib.shortcut_topbar_power_menu" = "Win+X-Menü"
+"common_lib.shortcut_topbar_charms" = "Charms-Leiste"
 "common_lib.shortcut_topbar_record" = "Bildschirmaufnahme"
 "common_lib.shortcut_topbar_restore_all" = "Minimierte Fenster wiederherstellen"
 "common_lib.shortcut_topbar_screenshot" = "Bildschirmfoto"

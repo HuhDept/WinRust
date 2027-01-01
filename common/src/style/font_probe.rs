@@ -34,7 +34,7 @@ fn query_font_family_installed(face: &str) -> bool {
     present
 }
 
-pub(super) fn font_family_installed(face: &str) -> bool {
+pub fn font_family_installed(face: &str) -> bool {
     let key = face.trim().to_ascii_lowercase();
     if key.is_empty() {
         return false;

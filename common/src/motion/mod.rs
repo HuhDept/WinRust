@@ -1,9 +1,22 @@
 //! Windows' "Animation effects" switch (Settings -> Accessibility -> Visual effects), read through
-//! SPI_GETCLIENTAREAANIMATION. Every self-drawn WinRust animation follows it, as wintools always did: when it is off,
+//! SPI_GETCLIENTAREAANIMATION, plus pure easing curves and kinetic policies (`curve`, `policy`).
+//!
+//! Every self-drawn WinRust animation follows `enabled()`, as wintools always did: when it is off,
 //! hover and press highlights, slides, fades and the island's spring jump straight to their end state.
 //!
 //! The value is cached for about a second, like the language file: painters may ask once per frame and button without
 //! a system call each time, and a change in Settings shows up on the next frames.
+
+pub mod curve;
+pub mod policy;
+pub mod timeline;
+pub mod connected;
+
+pub use curve::Easing;
+pub use policy::{MotionPolicy, MotionRole, MotionSpec, MotionTrack};
+pub use timeline::{MotionGate, TrackId, TimelineTrack, CoalescedTimeline, effective_duration_ms};
+pub use connected::{RectF, ConnectedTransition, sample_connected, era_transition_ms};
+
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 
 static ON: AtomicBool = AtomicBool::new(true);

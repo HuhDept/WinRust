@@ -43,9 +43,10 @@ pub(super) unsafe fn replace_dc_bitmap(dc: HDC, old: HBITMAP, next: HBITMAP) -> 
 /// The bar's background for this size, side and style, redrawn only when one of them changes.
 pub(super) unsafe fn bg_layer(wdc: HDC, cr: RECT) -> HDC {
     let h = cr.bottom;
-    let p = pal();
+    let p = i18n::style::bar_pal();
+    let r = i18n::style::resolved_bar();
     let flat = crate::opt(Opt::FlatBar) != 0;
-    let key = key_of((cr.right, h, vert(), at_top(), i18n::style::side() == i18n::style::Side::Left, style().light(), format!("{:?}", style()), [p.bg, p.text, p.line, p.accent], atmosphere::texture_key(), SCALE.get().to_bits(), flat));
+    let key = key_of((cr.right, h, vert(), at_top(), i18n::style::side() == i18n::style::Side::Left, r.light, format!("{:?}{:?}{:?}{:?}", r.bar_surface, r.backdrop, r.corners, r.era_variant), [p.bg, p.text, p.line, p.accent, r.extended_palette.taskbar_bg.to_colorref().raw(), r.extended_palette.taskbar_systray_bg.to_colorref().raw()], atmosphere::texture_key(), SCALE.get().to_bits(), flat));
     let (mut dc, mut bmp, k) = BG.get();
     if k == key && !dc.is_null() {
         return dc;
@@ -65,19 +66,25 @@ pub(super) unsafe fn bg_layer(wdc: HDC, cr: RECT) -> HDC {
 /// Paints the bar's background for this size, side and style over `cr`: what `bg_layer` keeps, and what a floating dock
 /// on another monitor stands on.
 pub(crate) unsafe fn bar_background(dc: HDC, cr: RECT) {
+    use i18n::style::BarSurfaceKind;
     let h = cr.bottom;
-    if style().glass() {
-        // clear glass: DWM shows its blur where the bar is black, and draws the rim
-        fill(dc, cr, 0, 0);
-    } else if style() == i18n::style::Style::Win98 {
-        // flat button face with the white highlight on the side that faces the windows
-        fill(dc, cr, pal().bg, 0);
-        let edge = if at_top() { h - sc(2) } else { sc(1) };
-        if !vert() { fill(dc, RECT { left: 0, top: edge, right: cr.right, bottom: edge + sc(1) }, rgb(255, 255, 255), 0); }
-    } else if win7() {
-        win7::win7_layer(dc, cr);
-    } else {
-        super::frosted::frosted_layer(dc, cr, crate::opt(Opt::FlatBar) != 0);
+    let r = i18n::style::resolved_bar();
+    let flat = crate::opt(Opt::FlatBar) != 0;
+    match r.bar_surface {
+        BarSurfaceKind::LiquidGlass => fill(dc, cr, 0, 0),
+        BarSurfaceKind::WinXpLuna => super::xp_bar::paint_luna_bar_bg(dc, cr, super::xp_bar::luna_variant_for(r.era_variant).unwrap_or(i18n::materials::LunaVariant::Blue)),
+        BarSurfaceKind::Win98Bevel => if let Some(lv) = super::xp_bar::luna_variant_for(r.era_variant) {
+            super::xp_bar::paint_luna_bar_bg(dc, cr, lv);
+        } else {
+            fill(dc, cr, pal().bg, 0);
+            let edge = if at_top() { h - sc(2) } else { sc(1) };
+            if !vert() { fill(dc, RECT { left: 0, top: edge, right: cr.right, bottom: edge + sc(1) }, rgb(255, 255, 255), 0); }
+        },
+        BarSurfaceKind::Win7Aero => { win7::win7_layer(dc, cr); super::xp_bar::paint_win7_aero_overlay(dc, cr, &r); }
+        BarSurfaceKind::Win7Dark => win7::win7_layer(dc, cr),
+        BarSurfaceKind::Solid if r.era_variant.is_some() && r.extended_palette.taskbar_bg.a < 255 => super::xp_bar::paint_win8_dark_bar_bg(dc, cr, &r.extended_palette),
+        BarSurfaceKind::Solid => super::frosted::frosted_layer(dc, cr, true),
+        BarSurfaceKind::Frosted | BarSurfaceKind::CaelestiaBar => super::frosted::frosted_layer(dc, cr, flat),
     }
 }
 
@@ -253,28 +260,35 @@ pub(crate) fn bar_alpha() -> u8 { atmosphere::bar_alpha() }
 /// The background's alpha for `hwnd`, turning 100% opaque when `Opt::OpaqueMaximized` is active on its monitor.
 pub(crate) unsafe fn bar_alpha_for(hwnd: HWND) -> u8 { atmosphere::bar_alpha_for(hwnd) }
 
-/// Vertical inset of the bar's buttons from the bar's top and bottom edges; the Windows 7 style is a little lower.
+/// Vertical inset of the bar's buttons from the bar's top and bottom edges; the Windows 7 surface is a little lower.
 pub(crate) fn bar_btn_inset() -> i32 {
-    sc(if win7() { 5 } else { 4 })
+    sc(if win7_bar_surface() { 5 } else { 4 })
 }
 
-/// Corner radius of the bar's app buttons.
+/// Corner radius of the bar's app buttons, respecting `geometry.control_radius_dip` for classic eras.
 pub(crate) fn bar_btn_rad() -> i32 {
-    sc(if win7() { 7 } else { 8 })
+    let r = i18n::style::resolved_bar();
+    if r.corners == i18n::style::CornerMode::Square {
+        return 0;
+    }
+    if r.era_variant.is_some() {
+        return sc(r.geometry.control_radius_dip as i32);
+    }
+    sc(if win7_bar_surface() { 7 } else { 8 })
 }
 
 /// Distance from a button's bottom edge to the running-app mark.
 pub(crate) fn bar_mark_gap() -> i32 {
-    sc(if win7() { 3 } else { 4 })
+    sc(if win7_bar_surface() { 3 } else { 4 })
 }
 
 /// Left padding of a labeled button and the gap between its icon and its label.
 pub(crate) fn bar_label_pad() -> (i32, i32) {
-    if win7() { (sc(7), sc(5)) } else { (sc(8), sc(6)) }
+    if win7_bar_surface() { (sc(7), sc(5)) } else { (sc(8), sc(6)) }
 }
 
 /// Largest icon a compact (icon-only) bar button draws.
 pub(crate) fn bar_compact_icon() -> i32 {
-    if win7() { icon_px().min(sc(22)) } else { icon_px() }
+    if win7_bar_surface() { icon_px().min(sc(22)) } else { icon_px() }
 }
 

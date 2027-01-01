@@ -16,6 +16,8 @@ mod calendar;
 mod cal_clock;
 mod quick_time;
 mod tiles;
+#[allow(dead_code)] // tiles engine: packing wired into Metro, animation/providers staged
+mod tiles_engine;
 pub(crate) mod menus; // the bar's right-click menu; its labels are shown in the settings' Bar menu page too
 mod admin;
 mod uninstall;
@@ -23,6 +25,8 @@ pub(super) use admin::{Launcher, start_admin_key};
 pub(crate) use admin::diff_user_label;
 mod draw;
 pub(crate) use draw::win7;
+pub(crate) use draw::xp;
+pub(crate) use draw::metro;
 mod hover;
 mod ime;
 mod search_caret;
@@ -45,6 +49,8 @@ mod wnd_key;
 mod wnd_mouse;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod preset_tests;
 use actions::*;
 use actions::launch; // ours, not the bar's of the same name
 use actions_panel::launch_from_start;
@@ -61,7 +67,7 @@ use wheel::*;
 use wnd::{proc, unfocused_unwatch, unfocused_watch};
 pub(crate) use wnd::{on_external_foreground, open_window};
 pub use panel::{close, close_now, init, preview_start, toggle, toggle_click};
-pub(crate) use panel::{move_over_pill, preview_type, sweep_ghost, toggle_month, typed};
+pub(crate) use panel::{move_over_pill, preview_type, raise_metro_fullscreen, sweep_ghost, toggle_month, typed};
 pub(crate) use pos::{move_menu, move_to_bar};
 pub use state::{MItem, sleep_now};
 pub(crate) use state::{active_hwnd, menu_row_h, menu_width};
@@ -167,8 +173,11 @@ enum Act {
     Power(u8),  // 0 lock, 1 sleep, 2 restart, 3 shut down, 4 hibernate
     PowerMenu,   // Win7 Start: the shut-down button's arrow opens the power menu
     PowerMenuClose, // Win7 Start: a click beside the open power menu closes it
+    AllPrograms, // Win7 toggle ("All Programs" / "Back") and XP cascade trigger ("All Programs ▸")
     PowerGo(u8), // the question that follows a power button: yes
     PowerNo,     // ...and no
+    MetroToggleView, // Metro Start: bottom-left ↓ / ↑ button toggling Tiles and All Apps
+    MetroSearch,     // Metro Start: top-right magnifying glass button toggling the search bar
     Media(u8),  // quick settings' player: 0 previous, 1 play / pause, 2 next
     Keyboard,   // the on-screen keyboard button in the Start search field
     Store,      // the mod store banner, always at the top of Start
@@ -191,6 +200,7 @@ const WM_APP_ICON: u32 = WM_APP + 20;
 const ICON_TIMER: usize = 7; // icons that finished loading are shown together, not with a repaint each
 const RECLAIM_TIMER: usize = 8; // reclaims focus from stock Start when it briefly steals activation
 const WIFI_RESIZE_TIMER: usize = 10; // applies a Wi-Fi panel resize deferred after a switch press (#4473)
+pub(super) const XP_CASCADE_TIMER: usize = 12; // delayed hover-open / safe-triangle close for XP "All Programs"
 const WM_APP_APPS: u32 = WM_APP + 21;
 /// Start's height below its app list: the gap and the power buttons.
 const START_FOOT: i32 = 112;
@@ -257,7 +267,7 @@ pub(super) unsafe fn invalidate() {
 /// Shared Start prefs changed in rust-settings: reload, clamp the open panel's scroll range, repaint in place.
 pub(super) unsafe fn start_preferences_changed() {
     crate::start_prefs::reload();
-    if is_open(Kind::Start) && !crate::mac() { clear_tile_glide(); OVER.set(None); clamp_start_scroll(size(Kind::Start).0); invalidate(); }
+    if is_open(Kind::Start) && !crate::start_mac() { clear_tile_glide(); OVER.set(None); clamp_start_scroll(size(Kind::Start).0); invalidate(); }
 }
 
 pub(crate) fn clear_windows_recent() { start::clear_windows_recent(); }
@@ -284,8 +294,8 @@ pub(crate) unsafe fn pinned_page_option_changed() {
     invalidate();
 }
 
-/// Whether flyout `k` uses the glass window surface (Win7 Start paints an opaque GDI panel even in macOS style).
-pub(super) fn fly_glass(k: Kind) -> bool { menus::desktop::current(k).is_none() && fly_glass_of(style().glass(), k, crate::start_win7()) }
+/// Whether flyout `k` uses the glass window surface (Win7, XP, and Metro Start paint opaque GDI panels even in LiquidGlass).
+pub(super) fn fly_glass(k: Kind) -> bool { menus::desktop::current(k).is_none() && fly_glass_of(crate::liquid_bar(), k, crate::start_win7() || crate::start_xp() || crate::start_metro()) }
 pub(super) fn fly_glass_of(glass: bool, k: Kind, start_win7: bool) -> bool { glass && !(k == Kind::Start && start_win7) }
 
 /// Short status line shown at the bottom of the open panel (Start: "Added to Start: ...").

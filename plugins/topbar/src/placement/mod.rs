@@ -37,7 +37,7 @@ pub(super) unsafe fn place(hwnd: HWND) {
     // above the floating dock" is on (#1604)
     // the macOS dock keeps its strip like a Mac's Dock: windows (maximized ones too) stop above it, nothing is covered
     // (or, with "full screen" chosen in Oxid's settings, floats over them: mac::fit_app then sizes the exceptions)
-    let over = if mac_dock() { mac::floats() } else { dock() && opt(Opt::DockSpace) == 0 };
+    let over = dock_floats_over(dock(), mac_dock(), mac::floats(), opt(Opt::DockSpace) != 0, i18n::style::user_overrides().dock_reserves_space);
     let strip = workarea::strip(bar_h(), dock_gap(), i18n::style::autohide() || over);
     let (own_main, skip_spi) = if explorer_appbar::enabled() && strip > 0 {
         explorer_appbar::sync_bar(hwnd, CALLBACK, mon, edge, strip)
@@ -85,7 +85,10 @@ pub(super) unsafe fn place(hwnd: HWND) {
 
 /// Asks DWM for the corners of a bar: round for the floating dock. False on Windows 10, which rounds none.
 unsafe fn dock_corner(hwnd: HWND) -> bool {
-    let corner: i32 = if mac() || (dock() && style().square()) { 1 } else if dock() { 2 } else { 0 }; // DWMWA_WINDOW_CORNER_PREFERENCE: square / round / default
+    let r = i18n::style::resolved_bar();
+    let is_liquid = r.bar_surface == i18n::style::BarSurfaceKind::LiquidGlass;
+    let is_square = r.corners == i18n::style::CornerMode::Square;
+    let corner: i32 = if is_liquid || (dock() && is_square) { 1 } else if dock() { 2 } else { 0 }; // DWMWA_WINDOW_CORNER_PREFERENCE: square / round / default
     DwmSetWindowAttribute(hwnd, 33, &corner as *const i32 as _, 4) == 0
 }
 
@@ -130,10 +133,11 @@ pub(crate) unsafe fn apply_appbar_work(mon: [i32; 4]) {
     set_work_area(RECT { left: eff[0], top: eff[1], right: eff[2], bottom: eff[3] });
 }
 
-/// The macOS style's frosted glass and hairline border on a bar or panel window, or neither in the other styles.
+/// The Liquid Glass surface and hairline border on a bar or panel window, or neither in the other surfaces.
 pub(crate) unsafe fn mac_glass(hwnd: HWND) {
-    // the macOS style: a layered window with per-pixel alpha, its glass drawn by rust-glass (liquid.rs)
-    if mac() {
+    let is_liquid = liquid_bar();
+    // Liquid Glass: a layered window with per-pixel alpha, its glass drawn by rust-glass (liquid.rs)
+    if is_liquid {
         // square for Windows (DWMWCP_DONOTROUND): the corners are in the picture, and a window Windows rounds gets a
         // shadow and a clip of its own radius, which showed around the glass
         let square: i32 = 1;
@@ -148,7 +152,7 @@ pub(crate) unsafe fn mac_glass(hwnd: HWND) {
         liquid::release(hwnd);
         settings::apply_opacity(hwnd);
     }
-    if mac() {
+    if is_liquid {
         i18n::style::set_glass(hwnd, 0, None);
         let none = 0xFFFF_FFFEu32; // DWMWA_COLOR_NONE: the glass draws its own rim
         DwmSetWindowAttribute(hwnd, 34, &none as *const u32 as _, 4);
@@ -156,6 +160,7 @@ pub(crate) unsafe fn mac_glass(hwnd: HWND) {
         i18n::style::set_glass(hwnd, 0, None);
         let none = 0xFFFF_FFFFu32; // DWMWA_COLOR_DEFAULT
         DwmSetWindowAttribute(hwnd, 34, &none as *const u32 as _, 4);
+        paint::xp_bar::sync_bar_os_backdrop(hwnd);
     }
 }
 
@@ -283,9 +288,26 @@ pub(crate) use fit::{clamp_rect, fit_normal, fit_restored, keep_maximized_clear_
 #[cfg(test)]
 pub(crate) use fit::{frame_overhang, maximized_rect, trim_reserved_edges};
 
-/// Whether the bar window needs a 1-bit Win10 region fallback for rounded corners (Oxid glass cuts its own per-pixel alpha corners).
-fn bar_needs_rgn(dock: bool, mac: bool, square: bool, dwm: bool) -> bool {
-    dock && !mac && !square && !dwm
+/// Whether a dock floats over maximized windows instead of reserving work-area space.
+pub(crate) fn dock_floats_over(
+    is_dock: bool,
+    is_mac_dock: bool,
+    mac_floats: bool,
+    dock_space_opt: bool,
+    reserves_override: Option<bool>,
+) -> bool {
+    if !is_dock {
+        return false;
+    }
+    if let Some(reserves) = reserves_override {
+        return !reserves;
+    }
+    if is_mac_dock { mac_floats } else { !dock_space_opt }
+}
+
+/// Whether the bar window needs a 1-bit Win10 region fallback for rounded corners (Liquid Glass cuts its own per-pixel alpha corners).
+fn bar_needs_rgn(dock: bool, is_liquid: bool, square: bool, dwm: bool) -> bool {
+    dock && !is_liquid && !square && !dwm
 }
 
 #[cfg(test)]

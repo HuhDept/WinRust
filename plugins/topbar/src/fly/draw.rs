@@ -5,30 +5,58 @@ use pages::*;
 pub(in crate::fly) use pages::{volume_key_delta, volume_rects, volume_size};
 mod mac;
 use mac::*;
+pub(crate) mod classic_links;
 pub(crate) mod win7;
 pub(crate) use win7::*;
+pub(crate) mod xp;
+pub(crate) mod metro;
+use metro::paint_start_metro;
+#[allow(dead_code)] // Win10 Start panel, dispatched later
+pub(crate) mod win10;
+pub(crate) use win10::*;
+pub(crate) mod action_center;
+#[allow(unused_imports)]
+pub(crate) use action_center::*;
+#[allow(dead_code)] // classic quick flyouts, dispatched later
+pub(crate) mod classic_quick;
+#[allow(unused_imports)]
+pub(crate) use classic_quick::*;
 use super::*;
+
+/// Flyout panel base colour: uses `dialog_surface` (e.g. `#ECE9D8` XP, `#F0F0F0` Win7/8) for classic eras
+/// so pure-white `card()` tiles stand out cleanly instead of blending into `#FFFFFF` window client backgrounds.
+pub(super) fn fly_bg() -> u32 {
+    let r = i18n::style::resolved();
+    let ext = &r.extended_palette;
+    if r.era_variant.is_some() && ext.dialog_surface != ext.window_client {
+        ext.dialog_surface.to_colorref().raw()
+    } else {
+        pal().bg
+    }
+}
 
 /// A raised rounded surface: a hairline edge (a soft shadow on the light style) around `base`.
 pub(super) unsafe fn surface(dc: HDC, rc: RECT, base: u32, rad: i32) {
-    let light = style().light();
-    if light {
-        fill(dc, RECT { top: rc.top + sc(1), bottom: rc.bottom + sc(2), ..rc }, mix(pal().bg, pal().dim, 0.16), rad);
+    let r = i18n::style::resolved();
+    let light = r.light;
+    if light && r.flyout_shadow_in_light {
+        fill(dc, RECT { top: rc.top + sc(1), bottom: rc.bottom + sc(2), ..rc }, mix(fly_bg(), pal().dim, 0.16), rad);
     }
-    fill(dc, rc, if light { mix(pal().bg, pal().line, 0.9) } else { mix(base, pal().text, 0.07) }, rad);
+    fill(dc, rc, if light { mix(fly_bg(), pal().line, 0.9) } else { mix(base, pal().text, 0.07) }, rad);
     fill(dc, RECT { left: rc.left + 1, top: rc.top + 1, right: rc.right - 1, bottom: rc.bottom - 1 }, base, (rad - 2).max(0));
 }
 
 /// The hairline edge of a card: the light style draws a line, the dark one lifts the base a little.
 pub(super) fn edge(base: u32) -> u32 {
-    if style().light() { mix(pal().bg, pal().line, 0.9) } else { mix(base, pal().text, 0.07) }
+    if i18n::style::resolved().light { mix(fly_bg(), pal().line, 0.9) } else { mix(base, pal().text, 0.07) }
 }
 
 /// A raised rounded surface with an explicit edge: the tiles of the quick panel turn their edge accent-coloured
 /// when the switch is on.
 pub(super) unsafe fn panel(dc: HDC, rc: RECT, base: u32, edge: u32, rad: i32) {
-    if style().light() {
-        fill(dc, RECT { top: rc.top + sc(1), bottom: rc.bottom + sc(2), ..rc }, mix(pal().bg, pal().dim, 0.16), rad);
+    let r = i18n::style::resolved();
+    if r.light && r.flyout_shadow_in_light {
+        fill(dc, RECT { top: rc.top + sc(1), bottom: rc.bottom + sc(2), ..rc }, mix(fly_bg(), pal().dim, 0.16), rad);
     }
     fill(dc, rc, edge, rad);
     fill(dc, inset(rc, 1), base, (rad - 2).max(2));
@@ -72,7 +100,7 @@ pub(super) unsafe fn fill_alpha(dc: HDC, rc: RECT, argb: u32, rad: i32) {
 
 /// Fills and/or outlines a rounded rect with semi-transparent ARGB colours through GDI+.
 pub(super) unsafe fn fill_outline_alpha(dc: HDC, rc: RECT, fill_argb: u32, stroke_argb: u32, stroke_w: f32, rad: i32) {
-    let rad = if style().square() { 0 } else { rad };
+    let rad = if i18n::style::resolved_bar().corners == i18n::style::CornerMode::Square { 0 } else { rad };
     let (w, h) = ((rc.right - rc.left) as f32, (rc.bottom - rc.top) as f32);
     if w <= 0.0 || h <= 0.0 {
         return;
@@ -162,13 +190,17 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
 unsafe fn paint_panel(hw: HWND, k: Kind, canvas: &mut crate::surface::Surface, cr: RECT, glass: bool) {
     let (dc, bits) = (canvas.dc, canvas.bits);
     let win7_start = k == Kind::Start && crate::start_win7();
+    let xp_start = k == Kind::Start && crate::start_xp();
+    let metro_start = k == Kind::Start && crate::start_metro();
     let _pb = crate::liquid::Span::new("  p-base");
     if glass {
         crate::liquid::base(hw, bits, cr.right, cr.bottom, glass_radius(k), crate::liquid::Mat::Panel, false);
-    } else {
+    } else if !metro_start {
         let d = rr(winrust_common::style::MENU_CORNER_D);
-        fill(dc, cr, if style().light() { mix(pal().bg, pal().dim, 0.3) } else { mix(pal().bg, pal().text, 0.12) }, d);
-        fill(dc, inset(cr, 1), pal().bg, d);
+        let bg = fly_bg();
+        let border = if i18n::style::resolved().light { mix(bg, pal().line, 0.95) } else { mix(bg, pal().text, 0.14) };
+        fill(dc, cr, border, d);
+        fill(dc, inset(cr, 1), bg, d);
         crate::paint::atmosphere::flyout_background(dc, inset(cr, 1), win7_start);
     }
     drop(_pb);
@@ -187,7 +219,7 @@ unsafe fn paint_panel(hw: HWND, k: Kind, canvas: &mut crate::surface::Surface, c
     // one pass for all the labels: each on its own cost most of a millisecond (the calendar opens its own)
     if k != Kind::Cal { winrust_common::dwrite::begin_text_frame(dc, cr.right, cr.bottom); }
     match k {
-        Kind::Quick if crate::mac() => mac_quick(dc, w, h, &hot, [f_txt, f_small, f_glyph, f_gs, f_semi]),
+        Kind::Quick if crate::liquid_bar() => mac_quick(dc, w, h, &hot, [f_txt, f_small, f_glyph, f_gs, f_semi]),
         Kind::Quick => paint_quick(dc, k, w, h, f_txt, f_small, f_glyph, f_semi, f_gs, f_tiny),
         Kind::Volume => paint_volume(dc, w, h, f_txt, f_small, f_glyph, f_semi, f_gs),
         Kind::Cal => {
@@ -204,6 +236,8 @@ unsafe fn paint_panel(hw: HWND, k: Kind, canvas: &mut crate::surface::Surface, c
         Kind::Menu => paint_menu(dc, k, w, f_txt, f_small, f_glyph, f_title, f_semi, f_gs),
         Kind::Tools => paint_tools(dc, w, h, f_glyph),
         Kind::Start if win7_start => paint_start_win7(dc, k, w, h, f_txt, f_small, f_glyph, f_semi, f_title),
+        Kind::Start if xp_start => xp::paint_start_xp(dc, k, w, h, f_txt, f_small, f_glyph, f_semi, f_title),
+        Kind::Start if metro_start => paint_start_metro(dc, k, w, h, f_txt, f_small, f_glyph, f_semi, f_title, font(face, if crate::start_metro_full() { 42 } else { 30 }, 300)),
         Kind::Start if crate::start_mac() => mac_start(dc, w, h, &hot, [f_txt, f_small, f_glyph, f_gs, f_semi]),
         Kind::Start => paint_start(dc, k, w, h, f_txt, f_small, f_glyph, f_semi, f_title, f_label),
     }
@@ -291,7 +325,7 @@ unsafe fn draw_track(dc: HDC, rc: RECT, span: crate::slider::Span, frac: f32) {
     fill(dc, RECT { left: g.left, top: m - th, right: g.thumb_x.max(g.left + 2 * th), bottom: m + th }, pal().accent, 2 * th);
     let kr = sc(10);
     fill(dc, RECT { left: g.thumb_x - kr - 1, top: m - kr, right: g.thumb_x + kr + 1, bottom: m + kr + sc(2) }, mix(card(), 0, 0.22), 2 * kr + 2);
-    fill(dc, RECT { left: g.thumb_x - kr, top: m - kr, right: g.thumb_x + kr, bottom: m + kr }, if style().light() { rgb(255, 255, 255) } else { mix(pal().text, card(), 0.04) }, 2 * kr);
+    fill(dc, RECT { left: g.thumb_x - kr, top: m - kr, right: g.thumb_x + kr, bottom: m + kr }, if i18n::style::resolved_bar().light { rgb(255, 255, 255) } else { mix(pal().text, card(), 0.04) }, 2 * kr);
 }
 
 /// Corner radius of a panel of glass: menus are tighter, like a Mac's.
