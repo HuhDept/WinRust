@@ -43,12 +43,20 @@ pub(crate) unsafe fn hv_progress(key: i32, on: bool) -> f32 {
         return target;
     }
     let now = now_ms();
-    let ms = hover_motion_style().ms;
+    let (up, down) = if opt(Opt::IconHover) != 0 {
+        let ms = hover_motion_style().ms;
+        (ms, ms)
+    } else if mac() {
+        (85.0, 150.0)
+    } else {
+        (130.0, 180.0)
+    };
     let v = HV.with_borrow_mut(|m| {
         let e = m.entry(key).or_insert((0.0, now));
         let dt = now.saturating_sub(e.1).min(50) as f32; // a long pause must not make the first frame jump
         e.1 = now;
-        e.0 = winrust_common::motion::toward(e.0, target, dt, ms);
+        let duration = if e.0 < target { up } else { down };
+        e.0 = winrust_common::motion::toward(e.0, target, dt, duration);
         e.0
     });
     if v != target {
