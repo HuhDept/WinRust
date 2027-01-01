@@ -296,18 +296,25 @@ pub(super) unsafe fn paint(dc: HDC, query: &str, field: RECT) -> bool {
     if ANCHOR.replace(Some(anchor)) != Some(anchor) { position(FH.get()); }
     QUERY_STOPS.with_borrow_mut(|stops| {
         stops.clear();
-        for (i, _) in query.char_indices() {
-            let rendered = if preedit.is_empty() || i <= at {
-                width(query[..i].encode_utf16().count())
-            } else {
-                width(query[..at].encode_utf16().count())
-                    + measure(&preedit)
-                    + measure(&query[at..i])
-            };
-            stops.push((i, x + rendered));
+        if FLY.get() == Some(Kind::Cal) || query.is_empty() { return; }
+        // Use the UTF-16 positions in the painted line. The selected text is absent
+        // from that line while the IME is composing, so it has no mouse stops.
+        let mut bytes = Vec::new();
+        let mut positions = Vec::new();
+        let mut offset = 0;
+        let replaced = query[start..end].encode_utf16().count();
+        for (i, ch) in query.char_indices().chain([(query.len(), '\0')]) {
+            if i <= start || i >= end {
+                bytes.push(i);
+                positions.push(if i <= start { offset } else { offset - replaced + (preedit_end - base) });
+            }
+            offset += ch.len_utf16();
         }
-        let rendered = if preedit.is_empty() { width(query.encode_utf16().count()) } else { width(query[..at].encode_utf16().count()) + measure(&preedit) + measure(&query[at..]) };
-        stops.push((query.len(), x + rendered));
+        let measured = winrust_common::dwrite::caret_stops(dc, &line, &positions, DT_SINGLELINE | DT_NOPREFIX);
+        for (index, (byte, pos)) in bytes.into_iter().zip(positions).enumerate() {
+            let offset = measured.as_ref().map_or_else(|| width(pos), |stops| stops[index]);
+            stops.push((byte, x + offset));
+        }
     });
     len != 0
 }
@@ -315,6 +322,28 @@ pub(super) unsafe fn paint(dc: HDC, query: &str, field: RECT) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paints_ime_composition_replacing_a_longer_selection() {
+        reset();
+        let query = "abcd😀efgh";
+        QUERY.set(query.into());
+        query_char(1); // Ctrl+A
+        assert!(!compose(None, "中".into(), 1));
+        unsafe {
+            let dc = CreateCompatibleDC(null_mut());
+            assert!(!dc.is_null());
+            let field = RECT { left: 0, top: 0, right: 350, bottom: 40 };
+            assert!(paint(dc, query, field));
+            DeleteDC(dc);
+        }
+        assert_eq!(QUERY.with_borrow(Clone::clone), query);
+        QUERY_STOPS.with_borrow(|stops| {
+            assert_eq!(stops.iter().map(|(byte, _)| *byte).collect::<Vec<_>>(), [0, query.len()]);
+        });
+        assert!(compose(Some("中".into()), String::new(), 0));
+        assert_eq!(QUERY.with_borrow(Clone::clone), "中");
+    }
 
 
     #[test]
