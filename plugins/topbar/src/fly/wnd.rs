@@ -284,6 +284,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             CARET_ON.set(!CARET_ON.get());
             InvalidateRect(hw, null(), 0);
         }
+        WM_TIMER if wp == PIN_REORDER_TIMER_ID => on_pin_reorder_timer(hw),
         WM_TIMER => {
             if k == Kind::Cal {
                 if cal_notifs_on() { crate::notif::refresh(); }
