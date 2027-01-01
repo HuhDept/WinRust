@@ -273,6 +273,7 @@ fn graphics(
     window: &Arc<Window>,
     o: &Options,
     mut trace: Option<&mut Trace>,
+    on_deferred_ready: Option<Box<dyn FnOnce() + Send>>,
 ) -> Result<(Gpu, wgpu::Surface<'static>, wgpu::SurfaceConfiguration, Renderer), String> {
     let inst_t = Instant::now();
     let instance = Gpu::instance();
@@ -302,9 +303,13 @@ fn graphics(
     if let Some(t) = trace.as_deref_mut() {
         t.stage("surface_config", surf_t.elapsed(), None);
     }
-    let (renderer, ren_timings) = Renderer::new_timed(&gpu, format);
+    let (renderer, ren_timings) = Renderer::new_timed(&gpu, format, true, on_deferred_ready);
     if let Some(t) = trace.as_deref_mut() {
         t.stage_at(ren_timings.shaders_end, "shaders", ren_timings.shaders, None);
+        t.stage_at(ren_timings.pipeline_shape.1, "pipeline_shape", ren_timings.pipeline_shape.0, None);
+        t.stage_at(ren_timings.pipeline_glass.1, "pipeline_glass", ren_timings.pipeline_glass.0, None);
+        t.stage_at(ren_timings.pipeline_blur.1, "pipeline_blur", ren_timings.pipeline_blur.0, None);
+        t.stage_at(ren_timings.pipeline_present.1, "pipeline_present", ren_timings.pipeline_present.0, None);
         t.stage_at(ren_timings.pipelines_end, "pipelines", ren_timings.pipelines, None);
         t.stage_at(ren_timings.rest_end, "renderer_buffers", ren_timings.rest, None);
     }
@@ -445,7 +450,11 @@ impl<A: App> Host<A> {
         if let Some(t) = self.trace.as_mut() {
             t.stage("window", win_t.elapsed(), None);
         }
-        let (gpu, surface, config, renderer) = graphics(&window, o, self.trace.as_mut())?;
+        let wake_proxy = self.proxy.clone();
+        let on_deferred_ready: Box<dyn FnOnce() + Send> = Box::new(move || {
+            let _ = wake_proxy.send_event(HostEvent::Wake);
+        });
+        let (gpu, surface, config, renderer) = graphics(&window, o, self.trace.as_mut(), Some(on_deferred_ready))?;
         let (loaded, fonts_dur, fonts_end) = match self.font_loader.take().and_then(|h| h.join().ok()) {
             Some(res) => res,
             None => {
@@ -475,7 +484,11 @@ impl<A: App> Host<A> {
         let next = renderer.next_image();
         // A window can have only one surface, so the old one goes first.
         drop((renderer, surface, config, gpu));
-        let (gpu, surface, config, mut renderer) = graphics(&window, &self.options, None)?;
+        let wake_proxy = self.proxy.clone();
+        let on_deferred_ready: Box<dyn FnOnce() + Send> = Box::new(move || {
+            let _ = wake_proxy.send_event(HostEvent::Wake);
+        });
+        let (gpu, surface, config, mut renderer) = graphics(&window, &self.options, None, Some(on_deferred_ready))?;
         renderer.restore_images(&self.images, next);
         self.ctx.text.rebuild();
         self.live = Some(Live { window, gpu, surface, config, renderer, cursor, access, ime });
@@ -506,6 +519,12 @@ impl<A: App> Host<A> {
         self.last = now;
         self.wake_at = None;
 
+        if let Some(dt) = live.renderer.take_deferred_timings()
+            && let Some(t) = self.trace.as_mut()
+        {
+            t.stage_at(dt.half_end, "pipeline_half", dt.half, None);
+            t.stage_at(dt.stats_end, "pipeline_stats", dt.stats, None);
+        }
         let stats = live.renderer.poll_stats();
         self.ctx.apply_stats(stats);
         let ppp = live.window.scale_factor() as f32;

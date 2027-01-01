@@ -303,13 +303,72 @@ struct Timing {
     large: bool,
 }
 
+pub(crate) struct DeferredPipelineTimings {
+    pub(crate) half: Duration,
+    pub(crate) half_end: Instant,
+    pub(crate) stats: Duration,
+    pub(crate) stats_end: Instant,
+}
+
+struct DeferredPipelines {
+    half_pipe: wgpu::RenderPipeline,
+    stats_pipe: wgpu::ComputePipeline,
+    timings: DeferredPipelineTimings,
+}
+
 pub(crate) struct RendererTimings {
     pub(crate) shaders: Duration,
     pub(crate) shaders_end: Instant,
     pub(crate) pipelines: Duration,
     pub(crate) pipelines_end: Instant,
+    pub(crate) pipeline_shape: (Duration, Instant),
+    pub(crate) pipeline_glass: (Duration, Instant),
+    pub(crate) pipeline_blur: (Duration, Instant),
+    pub(crate) pipeline_present: (Duration, Instant),
     pub(crate) rest: Duration,
     pub(crate) rest_end: Instant,
+}
+
+fn create_render_pipeline(
+    device: &wgpu::Device,
+    label: &str,
+    layout: &wgpu::PipelineLayout,
+    m: &wgpu::ShaderModule,
+    (vs, fs): (&str, &str),
+    topo: wgpu::PrimitiveTopology,
+    format: wgpu::TextureFormat,
+    blend: Option<wgpu::BlendState>,
+) -> wgpu::RenderPipeline {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(label),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: m,
+            entry_point: Some(vs),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        primitive: wgpu::PrimitiveState { topology: topo, ..Default::default() },
+        depth_stencil: None,
+        multisample: Default::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: m,
+            entry_point: Some(fs),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend,
+                // The scene keeps no alpha; the half target needs it.
+                write_mask: if format == HALF_FORMAT {
+                    wgpu::ColorWrites::ALL
+                } else {
+                    wgpu::ColorWrites::COLOR
+                },
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
 }
 
 pub struct Renderer {
@@ -317,10 +376,13 @@ pub struct Renderer {
     queue: wgpu::Queue,
     shape_pipe: wgpu::RenderPipeline,
     glass_pipe: wgpu::RenderPipeline,
-    half_pipe: wgpu::RenderPipeline,
+    half_pipe: Option<wgpu::RenderPipeline>,
     blur_pipe: wgpu::RenderPipeline,
     present_pipe: wgpu::RenderPipeline,
-    stats_pipe: wgpu::ComputePipeline,
+    stats_pipe: Option<wgpu::ComputePipeline>,
+    deferred_pipes: Option<std::sync::mpsc::Receiver<DeferredPipelines>>,
+    deferred_timings: Option<DeferredPipelineTimings>,
+    needs_stats_repaint: bool,
     shape_layout: wgpu::BindGroupLayout,
     glass_layout: wgpu::BindGroupLayout,
     backdrop_layout: wgpu::BindGroupLayout,
@@ -370,10 +432,15 @@ pub struct Renderer {
 
 impl Renderer {
     pub fn new(gpu: &Gpu, output: wgpu::TextureFormat) -> Self {
-        Self::new_timed(gpu, output).0
+        Self::new_timed(gpu, output, false, None).0
     }
 
-    pub(crate) fn new_timed(gpu: &Gpu, output: wgpu::TextureFormat) -> (Self, RendererTimings) {
+    pub(crate) fn new_timed(
+        gpu: &Gpu,
+        output: wgpu::TextureFormat,
+        defer_optional: bool,
+        on_deferred_ready: Option<Box<dyn FnOnce() + Send>>,
+    ) -> (Self, RendererTimings) {
         let device = gpu.device.clone();
         let queue = gpu.queue.clone();
 
@@ -472,90 +539,177 @@ impl Renderer {
             })
         };
         let premultiplied = wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING;
-        let pipe = |label: &str,
-                    layout: &wgpu::PipelineLayout,
-                    m: &wgpu::ShaderModule,
-                    (vs, fs): (&str, &str),
-                    topo,
-                    format,
-                    blend,
-                    constants: &[(&str, f64)]| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(layout),
-                vertex: wgpu::VertexState {
-                    module: m,
-                    entry_point: Some(vs),
-                    compilation_options: Default::default(),
-                    buffers: &[],
-                },
-                primitive: wgpu::PrimitiveState { topology: topo, ..Default::default() },
-                depth_stencil: None,
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module: m,
-                    entry_point: Some(fs),
-                    compilation_options: wgpu::PipelineCompilationOptions { constants, ..Default::default() },
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format,
-                        blend,
-                        // The scene keeps no alpha; the half target needs it.
-                        write_mask: if format == HALF_FORMAT {
-                            wgpu::ColorWrites::ALL
-                        } else {
-                            wgpu::ColorWrites::COLOR
-                        },
-                    })],
-                }),
-                multiview_mask: None,
-                cache: None,
-            })
-        };
         use wgpu::PrimitiveTopology::{TriangleList, TriangleStrip};
-        let shape_pipe = pipe(
-            "shape",
-            &pipe_layout(&[Some(&shape_layout), Some(&atlas_layout), Some(&image_layout)]),
-            &shape_mod,
-            ("vs", "fs"),
-            TriangleStrip,
-            SCENE_FORMAT,
-            Some(premultiplied),
-            &[],
-        );
-        let glass_pl = pipe_layout(&[Some(&glass_layout), Some(&backdrop_layout)]);
-        let glass_pipe = pipe(
-            "glass",
-            &glass_pl,
-            &glass_mod,
-            ("vs", "fs"),
-            TriangleStrip,
-            SCENE_FORMAT,
-            Some(premultiplied),
-            &[],
-        );
-        let half_pipe = pipe(
-            "glass half",
-            &glass_pl,
-            &glass_mod,
-            ("vs_half", "fs_half"),
-            TriangleStrip,
-            HALF_FORMAT,
-            None,
-            &[],
-        );
+        let shape_pl = pipe_layout(&[Some(&shape_layout), Some(&atlas_layout), Some(&image_layout)]);
+        let glass_pl = Arc::new(pipe_layout(&[Some(&glass_layout), Some(&backdrop_layout)]));
+        let glass_mod = Arc::new(glass_mod);
         let blur_pl = pipe_layout(&[Some(&blur_layout)]);
-        let blur_pipe =
-            pipe("blur", &blur_pl, &blur_mod, ("vs", "fs"), TriangleList, SCENE_FORMAT, None, &[]);
-        let present_pipe =
-            pipe("present", &blur_pl, &blur_mod, ("vs", "present"), TriangleList, output, None, &[]);
-        let stats_pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("stats"),
-            layout: Some(&pipe_layout(&[Some(&stats_layout)])),
-            module: &stats_mod,
-            entry_point: Some("main"),
-            compilation_options: Default::default(),
-            cache: None,
+        let stats_pl = pipe_layout(&[Some(&stats_layout)]);
+
+        let timed_pipe = |label: &str,
+                          layout: &wgpu::PipelineLayout,
+                          m: &wgpu::ShaderModule,
+                          entry: (&str, &str),
+                          topo,
+                          format,
+                          blend| {
+            let t = Instant::now();
+            let p = create_render_pipeline(&device, label, layout, m, entry, topo, format, blend);
+            let end = Instant::now();
+            (p, end.saturating_duration_since(t), end)
+        };
+
+        let (
+            (shape_pipe, shape_dur, shape_end),
+            (glass_pipe, glass_dur, glass_end),
+            (blur_pipe, blur_dur, blur_end),
+            (present_pipe, present_dur, present_end),
+            mut half_pipe,
+            mut stats_pipe,
+        ) = std::thread::scope(|s| {
+            let shape_h = s.spawn(|| {
+                timed_pipe(
+                    "shape",
+                    &shape_pl,
+                    &shape_mod,
+                    ("vs", "fs"),
+                    TriangleStrip,
+                    SCENE_FORMAT,
+                    Some(premultiplied),
+                )
+            });
+            let glass_h = s.spawn(|| {
+                timed_pipe(
+                    "glass",
+                    &glass_pl,
+                    &glass_mod,
+                    ("vs", "fs"),
+                    TriangleStrip,
+                    SCENE_FORMAT,
+                    Some(premultiplied),
+                )
+            });
+            let blur_h = s.spawn(|| {
+                timed_pipe("blur", &blur_pl, &blur_mod, ("vs", "fs"), TriangleList, SCENE_FORMAT, None)
+            });
+            let present_h = s.spawn(|| {
+                timed_pipe("present", &blur_pl, &blur_mod, ("vs", "present"), TriangleList, output, None)
+            });
+            let (half_opt, stats_opt) = if !defer_optional {
+                let half_h = s.spawn(|| {
+                    create_render_pipeline(
+                        &device,
+                        "glass half",
+                        &glass_pl,
+                        &glass_mod,
+                        ("vs_half", "fs_half"),
+                        TriangleStrip,
+                        HALF_FORMAT,
+                        None,
+                    )
+                });
+                let stats_h = s.spawn(|| {
+                    device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                        label: Some("stats"),
+                        layout: Some(&stats_pl),
+                        module: &stats_mod,
+                        entry_point: Some("main"),
+                        compilation_options: Default::default(),
+                        cache: None,
+                    })
+                });
+                (Some(half_h.join().unwrap()), Some(stats_h.join().unwrap()))
+            } else {
+                (None, None)
+            };
+            (
+                shape_h.join().unwrap(),
+                glass_h.join().unwrap(),
+                blur_h.join().unwrap(),
+                present_h.join().unwrap(),
+                half_opt,
+                stats_opt,
+            )
         });
+
+        let deferred_pipes = if defer_optional {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let bg_device = device.clone();
+            let bg_glass_pl = Arc::clone(&glass_pl);
+            let bg_glass_mod = Arc::clone(&glass_mod);
+            match std::thread::Builder::new().name("rust-glass-pipes".into()).spawn(move || {
+                let ((half_pipe, half_dur, half_end), (stats_pipe, stats_dur, stats_end)) =
+                    std::thread::scope(|s| {
+                        let half_h = s.spawn(|| {
+                            let t = Instant::now();
+                            let p = create_render_pipeline(
+                                &bg_device,
+                                "glass half",
+                                &bg_glass_pl,
+                                &bg_glass_mod,
+                                ("vs_half", "fs_half"),
+                                TriangleStrip,
+                                HALF_FORMAT,
+                                None,
+                            );
+                            let end = Instant::now();
+                            (p, end.saturating_duration_since(t), end)
+                        });
+                        let stats_h = s.spawn(|| {
+                            let t = Instant::now();
+                            let p = bg_device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                                label: Some("stats"),
+                                layout: Some(&stats_pl),
+                                module: &stats_mod,
+                                entry_point: Some("main"),
+                                compilation_options: Default::default(),
+                                cache: None,
+                            });
+                            let end = Instant::now();
+                            (p, end.saturating_duration_since(t), end)
+                        });
+                        (half_h.join().unwrap(), stats_h.join().unwrap())
+                    });
+                let _ = tx.send(DeferredPipelines {
+                    half_pipe,
+                    stats_pipe,
+                    timings: DeferredPipelineTimings {
+                        half: half_dur,
+                        half_end,
+                        stats: stats_dur,
+                        stats_end,
+                    },
+                });
+                if let Some(wake) = on_deferred_ready {
+                    wake();
+                }
+            }) {
+                Ok(_) => Some(rx),
+                Err(_) => {
+                    half_pipe = Some(create_render_pipeline(
+                        &device,
+                        "glass half",
+                        &glass_pl,
+                        &glass_mod,
+                        ("vs_half", "fs_half"),
+                        TriangleStrip,
+                        HALF_FORMAT,
+                        None,
+                    ));
+                    stats_pipe = Some(device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                        label: Some("stats"),
+                        layout: Some(&stats_pl),
+                        module: &stats_mod,
+                        entry_point: Some("main"),
+                        compilation_options: Default::default(),
+                        cache: None,
+                    }));
+                    None
+                }
+            }
+        } else {
+            None
+        };
         let pipelines_end = Instant::now();
         let pipelines = pipelines_end.saturating_duration_since(pipelines_t);
         let rest_t = pipelines_end;
@@ -638,6 +792,9 @@ impl Renderer {
             blur_pipe,
             present_pipe,
             stats_pipe,
+            deferred_pipes,
+            deferred_timings: None,
+            needs_stats_repaint: false,
             shape_layout,
             glass_layout,
             backdrop_layout,
@@ -681,7 +838,21 @@ impl Renderer {
         r.add_image(1, 1, &[255; 4]);
         let rest_end = Instant::now();
         let rest = rest_end.saturating_duration_since(rest_t);
-        (r, RendererTimings { shaders, shaders_end, pipelines, pipelines_end, rest, rest_end })
+        (
+            r,
+            RendererTimings {
+                shaders,
+                shaders_end,
+                pipelines,
+                pipelines_end,
+                pipeline_shape: (shape_dur, shape_end),
+                pipeline_glass: (glass_dur, glass_end),
+                pipeline_blur: (blur_dur, blur_end),
+                pipeline_present: (present_dur, present_end),
+                rest,
+                rest_end,
+            },
+        )
     }
 
     fn atlas_group(
@@ -1162,7 +1333,33 @@ impl Renderer {
         self.readbacks.iter().any(|r| r.state.load(Ordering::Acquire) != 0)
     }
 
+    pub(crate) fn poll_deferred_pipelines(&mut self) {
+        let Some(rx) = &self.deferred_pipes else { return };
+        match rx.try_recv() {
+            Ok(d) => {
+                self.half_pipe = Some(d.half_pipe);
+                self.stats_pipe = Some(d.stats_pipe);
+                self.deferred_timings = Some(d.timings);
+                self.deferred_pipes = None;
+                if self.needs_stats_repaint || self.half {
+                    self.damage.valid = false;
+                    self.needs_stats_repaint = false;
+                }
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.deferred_pipes = None;
+            }
+        }
+    }
+
+    pub(crate) fn take_deferred_timings(&mut self) -> Option<DeferredPipelineTimings> {
+        self.poll_deferred_pipelines();
+        self.deferred_timings.take()
+    }
+
     pub fn render(&mut self, data: &DrawData, target: &wgpu::TextureView, w: u32, h: u32) {
+        self.poll_deferred_pipelines();
         self.set_quality(data.quality);
         self.ensure_targets(w, h);
         let (dev, q) = (self.device.clone(), self.queue.clone());
@@ -1235,7 +1432,8 @@ impl Renderer {
         for p in &plan.passes {
             for u in &p.glass {
                 let g = &mut glasses[u.index as usize];
-                let Some(r) = self.half.then(|| interior(data, g, data.ppp)).flatten() else { continue };
+                let use_half = self.half && self.half_pipe.is_some();
+                let Some(r) = use_half.then(|| interior(data, g, data.ppp)).flatten() else { continue };
                 g.interior = [r.x0, r.y0, r.x1, r.y1];
                 half_shapes[u.index as usize] = plan.shapes.len() as u32;
                 plan.shapes.push(ShapeInst {
@@ -1434,9 +1632,12 @@ impl Renderer {
                         }
                     }
                     let probes = probe_ranges[pi].clone();
-                    if !probes.is_empty() && pi < MAX_PASSES as usize {
+                    if let Some(stats_pipe) = &self.stats_pipe
+                        && !probes.is_empty()
+                        && pi < MAX_PASSES as usize
+                    {
                         let mut cp = enc.begin_compute_pass(&Default::default());
-                        cp.set_pipeline(&self.stats_pipe);
+                        cp.set_pipeline(stats_pipe);
                         cp.set_bind_group(0, &lv.stats_group, &[(pi as u64 * INFO_STRIDE) as u32]);
                         cp.dispatch_workgroups(probes.len() as u32, 1, 1);
                     }
@@ -1445,7 +1646,9 @@ impl Renderer {
             // The insides of this pass at half resolution, inside the changed
             // area grown by the reach of the filter that scales them up.
             let halves = level.is_some() && p.glass.iter().any(|u| half_shapes[u.index as usize] != u32::MAX);
-            if halves {
+            if halves
+                && let Some(half_pipe) = &self.half_pipe
+            {
                 let (hw, hh) = (t.tex.0 / 2, t.tex.1 / 2);
                 let x0 = ((area.x0 - 6.0).max(0.0) as u32 / 2).min(hw);
                 let y0 = ((area.y0 - 6.0).max(0.0) as u32 / 2).min(hh);
@@ -1463,7 +1666,7 @@ impl Renderer {
                         ..Default::default()
                     });
                     rp.set_scissor_rect(x0, y0, x1 - x0, y1 - y0);
-                    rp.set_pipeline(&self.half_pipe);
+                    rp.set_pipeline(half_pipe);
                     rp.set_bind_group(0, &self.glass_group, &[]);
                     if let Some(lv) = level {
                         rp.set_bind_group(1, &lv.glass_group, &[]);
@@ -1585,7 +1788,10 @@ impl Renderer {
             enc.resolve_query_set(&tm.set, 0..2, &tm.resolve, 0);
             enc.copy_buffer_to_buffer(&tm.resolve, 0, &tm.read, 0, 16);
         }
-        let slot = (n_probes > 0)
+        if n_probes > 0 && self.stats_pipe.is_none() {
+            self.needs_stats_repaint = true;
+        }
+        let slot = (n_probes > 0 && self.stats_pipe.is_some())
             .then(|| self.readbacks.iter().position(|r| r.state.load(Ordering::Acquire) == 0))
             .flatten();
         if let Some(i) = slot {
