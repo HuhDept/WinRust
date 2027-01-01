@@ -79,8 +79,9 @@ pub(crate) const fn fitted_width(screen_w: i32, content_w: i32, min_w: i32) -> i
 }
 
 /// Width of a bar on the left or right edge in logical px, for the bar size's delta `d`; with window titles it is a list.
-pub(crate) const fn side_width(d: i32, titles: bool) -> i32 {
-    if titles { 220 + 4 * d } else { 60 + d }
+pub(crate) const fn side_width(d: i32, titles: bool, configured: u32) -> i32 {
+    if titles && configured != 0 { if configured < 140 { 140 } else if configured > 400 { 400 } else { configured as i32 } }
+    else if titles { 220 + 4 * d } else { 60 + d }
 }
 
 /// The air a side bar can afford on each side of an app icon: the spacing setting's air, capped by what the
@@ -168,10 +169,14 @@ mod tests {
     #[test]
     fn a_titled_side_bar_is_a_list_at_every_bar_size() {
         for d in [-12, -6, 0, 8] {
-            assert_eq!(side_width(d, false), 60 + d);
-            assert!(side_width(d, true) >= 160, "{d}");
+            assert_eq!(side_width(d, false, 0), 60 + d);
+            assert!(side_width(d, true, 0) >= 160, "{d}");
         }
-        assert!(side_width(-12, true) < side_width(-6, true) && side_width(0, true) < side_width(8, true));
+        assert!(side_width(-12, true, 0) < side_width(-6, true, 0) && side_width(0, true, 0) < side_width(8, true, 0));
+        assert_eq!(side_width(0, true, 180), 180);
+        assert_eq!(side_width(0, true, 1), 140);
+        assert_eq!(side_width(0, true, u32::MAX), 400);
+        assert_eq!(side_width(0, false, 180), 60); // icon-only sidebars keep their usual size
     }
 
     /// The drawn icon of a side-bar button at `icon` px in a cell from `side_cell`, by the paint rule.
