@@ -27,7 +27,7 @@ pub(crate) use alt_tab::alt_tab_windows;
 pub(crate) use exe::{exe_of, exe_raw, owner_title, collect, hidden_window_of, app_has_tray_icon, expand_env, lnk_path, read_link, lnk_target};
 pub(crate) use winfilter::{hidden_pin_action, PinAction};
 use exe::resolve_cmd;
-pub(crate) use icons::{lnk_icon_at, lnk_icon, icon_px, labeled_icon_cap, item_icon, reload_icons};
+pub(crate) use icons::{lnk_icon_at, lnk_icon, icon_load_px, icon_px, labeled_icon_cap, item_icon, reload_icons};
 
 /// Reads an already-cached AUMID-keyed icon strictly from `EXE_ICONS` (`exe|aumid` exact suffix match).
 pub(crate) fn cached_aumid_exact(aumid_lower: &str) -> Option<HICON> {

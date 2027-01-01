@@ -982,3 +982,5 @@
 "topbar.undo_show_windows_side_by_side" = "Zpět: Zobrazit okna vedle sebe"
 "topbar.undo_show_windows_stacked" = "Zpět: Zobrazit okna nad sebou"
 "topbar.volume_2" = "Hlasitost"
+
+"topbar.tray_overflow_hint" = "Zobrazit pokyny u skrytých ikon"

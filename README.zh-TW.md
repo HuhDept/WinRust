@@ -29,7 +29,7 @@
   <a href="CODE_SIGNING.md">程式碼簽署政策</a>
 </p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">簡體中文</a> · <b>繁體中文（台灣）</b> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.de.md">Deutsch</a></p>
+<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">簡體中文</a> · <b>繁體中文（台灣）</b> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.de.md">Deutsch</a> · <a href="README.lo.md">ພາສາລາວ</a></p>
 
 <p align="center"><img src="docs/screenshots/taskbar.webp" alt="正常主題下的 WinRust 桌面：藍橘色桌布上的 Rust Explorer 和設定，底部工作列顯示應用程式圖示、CPU 與記憶體" width="100%"></p>
 
@@ -108,7 +108,7 @@ Windows 搜尋是可選項：在精簡過的 Windows 上（例如已移除 Windo
 
 **手動更新：** 從 releases 頁面下載新的 `WinRust.exe`，以系統管理員身分執行，選要更新或安裝的元件。更新時已安裝的 `rust-explorer` 預設保持勾選。你的設定和儲存下來的 Windows 原始設定值都會保留。
 
-安裝程式開啟時是英文。右上角是語言下拉式選單（English、Русский、日本語、Português (Brasil)、簡體中文、Čeština、Español、Deutsch、Français、Türkçe、繁體中文（台灣）、한국어、Українська、العربية、Polski（沒有譯文的文字顯示英文）），工作列的齒輪裡也有相同的清單（**工作列設定 → 語言**），rust-settings 的「個人化」頁裡同樣可以切換（**介面語言**）。目前選取的語言會儲存在 `%ProgramData%\WinRust\lang.txt`（`en`、`ru`、`ja`、`pt`、`zh`、`cs`、`es`、`de`、`fr`、`tr`、`zh-TW`、`ko`、`uk`、`ar`）：所有正在執行的 WinRust 程式都會在一秒內切換，無需重啟（視窗開啟時才產生的部分文字（例如功能表或欄標題），會在下次開啟時換成新語言）。
+安裝程式開啟時是英文。右上角是語言下拉式選單（English、Русский、日本語、Português (Brasil)、簡體中文、Čeština、Español、Deutsch、Français、Türkçe、繁體中文（台灣）、한국어、Українська、العربية、Polski、ພາສາລາວ（沒有譯文的文字顯示英文）），工作列的齒輪裡也有相同的清單（**工作列設定 → 語言**），rust-settings 的「個人化」頁裡同樣可以切換（**介面語言**）。目前選取的語言會儲存在 `%ProgramData%\WinRust\lang.txt`（`en`、`ru`、`ja`、`pt`、`zh`、`cs`、`es`、`de`、`fr`、`tr`、`zh-TW`、`ko`、`uk`、`ar`, `pl`, `lo`）：所有正在執行的 WinRust 程式都會在一秒內切換，無需重啟（視窗開啟時才產生的部分文字（例如功能表或欄標題），會在下次開啟時換成新語言）。
 
 </details>
 

@@ -105,12 +105,18 @@ pub(super) fn clear_cache() {
     unsafe { crate::mac::forget_tray_icons() };
 }
 
-unsafe fn draw_impl(dc: HDC, x: i32, y: i32, icon: HICON, size: i32, allow_badge: bool) {
+unsafe fn draw_impl(dc: HDC, x: i32, y: i32, icon: HICON, size: i32, allow_badge: bool, stable: bool) {
     if icon.is_null() || size <= 0 { return; }
+    let smooth = |dc: HDC, x: f32, y: f32, size: f32| {
+        let ok = if stable {
+            crate::mac::draw_icon_cached(dc, icon, x, y, size)
+        } else {
+            crate::mac::draw_icon_temp(dc, icon, x, y, size)
+        };
+        if !ok { DrawIconEx(dc, x as i32, y as i32, icon, size as i32, size as i32, 0, null_mut(), DI_NORMAL); }
+    };
     if opt(Opt::NoIconContrast) != 0 {
-        if !crate::mac::draw_icon_temp(dc, icon, x as f32, y as f32, size as f32) {
-            DrawIconEx(dc, x, y, icon, size, size, 0, null_mut(), DI_NORMAL);
-        }
+        smooth(dc, x as f32, y as f32, size as f32);
         return;
     }
     let p = pal();
@@ -119,15 +125,20 @@ unsafe fn draw_impl(dc: HDC, x: i32, y: i32, icon: HICON, size: i32, allow_badge
         if cache.len() >= 512 && !cache.contains_key(&key) { cache.clear(); }
         cache.entry(key).or_insert_with(|| variant(icon, size, p.bg, p.text, allow_badge)).0
     });
-    DrawIconEx(dc, x, y, if alt.is_null() { icon } else { alt }, size, size, 0, null_mut(), DI_NORMAL);
+    if alt.is_null() {
+        // No contrast change needed: draw through GDI+ (bicubic) so a grown icon stays smooth instead of pixelated.
+        smooth(dc, x as f32, y as f32, size as f32);
+    } else {
+        DrawIconEx(dc, x, y, alt, size, size, 0, null_mut(), DI_NORMAL);
+    }
 }
 
 pub(super) unsafe fn draw(dc: HDC, x: i32, y: i32, icon: HICON, size: i32) {
-    draw_impl(dc, x, y, icon, size, false);
+    draw_impl(dc, x, y, icon, size, false, true);
 }
 
 pub(super) unsafe fn draw_tray(dc: HDC, x: i32, y: i32, icon: HICON, size: i32) {
-    draw_impl(dc, x, y, icon, size, true);
+    draw_impl(dc, x, y, icon, size, true, false);
 }
 
 #[cfg(test)]
@@ -145,6 +156,21 @@ mod tests {
     }
     #[test]
     fn a_replaced_tray_icon_takes_only_its_own_drawing_along() {
+        // The cache check only runs while contrast correction is on, so do not let the user's setting decide it.
+        struct ContrastOn(Option<u32>);
+        impl ContrastOn {
+            fn new() -> Self {
+                Self(Some(crate::options::opt_vals()[Opt::NoIconContrast as usize].swap(0, std::sync::atomic::Ordering::Relaxed)))
+            }
+        }
+        impl Drop for ContrastOn {
+            fn drop(&mut self) {
+                if let Some(v) = self.0.take() {
+                    crate::options::opt_vals()[Opt::NoIconContrast as usize].store(v, std::sync::atomic::Ordering::Relaxed);
+                }
+            }
+        }
+        let _contrast = ContrastOn::new();
         unsafe {
             let icon = |uid, id| TIcon {
                 hwnd: null_mut(), uid, guid: [0; 16], pid: 0, icon: CopyIcon(LoadIconW(null_mut(), id)), cb: 0, ver: 0, hidden: false,

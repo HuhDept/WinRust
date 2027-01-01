@@ -285,3 +285,5 @@
 "common_lib.ctx_checksum" = "SHA-256-controlesom"
 "common_lib.ctx_properties" = "Eigenschappen"
 "common_lib.mod_store" = "Modwinkel"
+
+"common_lib.screenshot" = "Schermafbeelding"

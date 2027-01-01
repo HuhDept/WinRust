@@ -310,7 +310,7 @@ mod tests {
     #[test]
     fn an_up_to_date_note_is_known_in_any_language() {
         assert!(is_up_to_date(&up_to_date("v0.8.9")));
-        for n in ["Up to date", "v0.8.9: up to date", "v0.8.9 : à jour", "v0.8.9：已是最新", "v0.8.9: всё актуально; v0.8.9: всё актуально"] {
+        for n in ["Up to date", "v0.8.9: up to date", "v0.8.9 : à jour", "v0.8.9：已是最新", "v0.8.9: всё актуально; v0.8.9: всё актуально", "v0.8.9: محدّث", "v0.8.9: aktualne"] {
             assert!(is_up_to_date(n), "{n}");
         }
         for n in ["", "v0.8.9: обновлено topbar.exe", "v0.8.9: up to date; topbar.exe: hash does not match the manifest", "Update available: v0.9.0", "ERROR up to date"] {

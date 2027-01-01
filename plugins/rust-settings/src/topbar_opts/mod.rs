@@ -7,7 +7,7 @@ use std::path::PathBuf;
 pub(crate) mod barmenu_ui; pub(crate) mod cards; pub(crate) mod editors;
 pub(crate) mod position_ui; pub(crate) mod preview; mod preview_buttons;
 pub(crate) mod enhancements; pub(crate) mod tiler; pub(crate) mod sections;
-mod sections_more; mod start_icon;
+mod sections_more; mod start_icon; mod motion_opts;
 
 pub(crate) use cards::{card_at, card_count, card_rect, click_card, close_view, go_cards, home_max_scroll, is_home, open_view, page_title, paint_home, refresh_index, subtitle, with_index};
 
@@ -85,6 +85,8 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (114, "topbar-click-through-gaps.txt", false),
     (113, "topbar-prtsc-primary.txt", false), // 1: PrtSc captures the primary display only (#3813)
     (116, "topbar-no-wheel-cycle.txt", true), // 1: wheel over a grouped taskbar button does not cycle windows
+    (117, "topbar-icon-hover.txt", false), // icons in the center grow under the pointer
+    (125, "topbar-show-desktop-button.txt", false), // show-desktop strip on styles without Win7's own
 ];
 fn appdata_dir() -> Option<PathBuf> { std::env::var_os("APPDATA").map(PathBuf::from) }
 fn read_opt_in(dir: &std::path::Path, name: &str) -> Option<u32> {
@@ -212,6 +214,7 @@ pub(super) fn toggle_start_power_in(dir: &std::path::Path, power_id: u8) -> u32 
 }
 
 pub(super) fn flag_state(id: u8) -> Option<bool> {
+    if let Some(v) = motion_opts::flag_state(id) { return Some(v); }
     let on = match id {
         0 => read_opt("topbar-island.txt") != 0,
         1 => island_hud_on(),
@@ -237,6 +240,7 @@ pub(super) fn flag_state(id: u8) -> Option<bool> {
 }
 
 pub(crate) fn toggle_flag(id: u8) {
+    if motion_opts::toggle_flag(id) { return; }
     match id {
         tiler::FLAG => tiler::toggle(),
         // topbar-island-quiet.txt stays as it is: 0 follows this switch, so an island switched off is silent too (#3417)
@@ -809,6 +813,11 @@ mod tests {
         assert!(!(START_POWER_FLAG_BASE..=96).contains(&116));
         assert_ne!(116, tiler::FLAG);
         assert!(editors::extra_flag_state(116).is_none());
+        let windows = sections::rows_for(cards::TopbarView::Windows);
+        let wheel_pos = windows.iter().position(|r| matches!(r, Row::Cycle(_, _, Op::BarOpt(37)))).expect("wheel over button row");
+        assert!(matches!(&windows[wheel_pos + 1], Row::Hint(inner, hint)
+            if matches!(inner.as_ref(), Row::Switch(label, _, Op::BarFlag(116)) if label == tr!("rust_settings.wheel_cycle_windows"))
+                && hint == tr!("rust_settings.wheel_cycle_windows_hint")));
         let dir = std::env::temp_dir().join(format!("wr_no_wheel_cycle_opt_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();

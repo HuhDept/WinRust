@@ -982,3 +982,5 @@
 "topbar.could_not_prepare_the_screenshot" = "No se pudo preparar la captura de pantalla"
 "topbar.empty_answer_from_the_server" = "respuesta vacía del servidor"
 "topbar.uploading_the_screenshot" = "Subiendo la captura de pantalla…"
+
+"topbar.tray_overflow_hint" = "Mostrar instrucciones en los iconos ocultos"

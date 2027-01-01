@@ -205,23 +205,7 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
                     ime_follow(h);
                     InvalidateRect(h, null(), 0);
                 }
-                VK_TAB if st(|s| s.run) => {
-                    // completes the input with the selected row (a folder row ends in \, so its entries show next)
-                    if let Some(r) = st(|s| s.results.get(s.sel).cloned()) {
-                        st(|s| { s.text = r.encode_utf16().collect(); s.reset_edit(false); });
-                        text_changed(h);
-                    }
-                }
-                VK_TAB if !ctrl && st(|s| s.rename.is_none()) => {
-                    let count = st(|s| completion(&String::from_utf16_lossy(&s.text)));
-                    if count > 0 {
-                        st(|s| {
-                            s.text.extend(std::iter::repeat_n(b')' as u16, count));
-                            s.reset_edit(false);
-                        });
-                        text_changed(h);
-                    }
-                }
+                VK_TAB if st(|s| s.run) || (!ctrl && st(|s| s.rename.is_none())) => handle_tab(h),
                 _ => return 0,
             }
             start_anim(h);
@@ -295,4 +279,3 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
         _ => DefWindowProcW(h, m, wp, lp),
     }
 }
-

@@ -110,8 +110,8 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                         let b = ST.with_borrow(|st| usize::try_from(a.iItem).ok().and_then(|i| st.rows.get(i)).filter(|r| r.hdr).map(|r| r.grp as usize));
                         if let Some(b) = b { toggle_collapse(h, b); return 1; }
                     }
-                } else if (nm.code == NM_CLICK) == single_click() && !(nm.code == NM_CLICK && ui::in_grouped_margin_press()) {
-                    // a double click on empty space (a single one in single-click mode) goes up one folder, like QTTabBar (#139)
+                } else if nm.code == NM_DBLCLK && !ui::in_grouped_margin_press() && ui::empty_click_up_enabled() {
+                    // A deliberate double click on empty space goes up, even when files open with one click (#5405).
                     PostMessageW(h, WM_NAV, 4, 0);
                 }
             }

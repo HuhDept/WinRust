@@ -134,7 +134,7 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
                 false
             };
             if miss {
-                if grouped && should_empty_dblclick_go_up(desk(), is_touch(), crate::actions::single_click(), false, false) {
+                if grouped && empty_click_up_enabled() && should_empty_dblclick_go_up(desk(), is_touch(), crate::actions::single_click(), false, false) {
                     PostMessageW(GetParent(h), WM_NAV, 4, 0);
                 }
                 return 0;

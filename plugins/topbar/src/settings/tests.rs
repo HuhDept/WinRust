@@ -339,8 +339,12 @@ fn wheel_brightness_option_has_stable_filename_and_settings_row() {
 }
 
 #[test]
-fn no_wheel_cycle_option_has_stable_filename() {
+fn no_wheel_cycle_option_has_stable_filename_and_settings_row() {
     assert_eq!(crate::OPTS[Opt::NoWheelCycle as usize].1, "topbar-no-wheel-cycle.txt");
+    let page = unsafe { rows(4) };
+    let row = page.iter().find(|r| r.label == tr!("topbar.wheel_cycle_windows")).expect("wheel cycle toggle");
+    assert!(matches!(row.kind, Kind::Toggle(_)));
+    assert_eq!(row.hint, tr!("topbar.wheel_cycle_windows_hint"));
 }
 
 #[test]

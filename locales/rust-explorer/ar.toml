@@ -462,6 +462,8 @@
 "rust_explorer.of_files_2" = "{} من {} من الملفات"
 "rust_explorer.parent_folders" = "المجلدات الأصلية"
 "rust_explorer.verifying_the_copy_before_removing_the_o" = "التحقق من النسخة قبل حذف الأصل"
+
+"rust_explorer.folder_name_only_in_title" = "إظهار اسم المجلد فقط في شريط العنوان"
 "rust_explorer.couldn_t_open" = "تعذر فتح “{}”"
 "rust_explorer.control_panel" = "لوحة التحكم"
 "rust_explorer.network" = "الشبكة"

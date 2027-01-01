@@ -104,6 +104,8 @@ pub(crate) unsafe fn show(h: HWND, run: bool) {
     st(|s| {
         s.pins = pins;
         s.run = run;
+        s.filter = filter::Filter::All;
+        s.hot_filter = None;
         s.missing.clear();
         (s.folder, s.folder_asked) = Default::default(); // read again: it may have changed since
         s.restore_query();
@@ -149,6 +151,7 @@ pub(crate) unsafe fn hide(h: HWND) {
     st(|s| {
         if s.ta > 0.0 { s.remember(); }
         s.ta = 0.0;
+        s.hot_filter = None;
         s.edit.drag = false;
     });
     start_anim(h);
@@ -201,4 +204,3 @@ pub(crate) unsafe fn step(h: HWND) {
         winrust_common::frames::next(h, T_ANIM);
     }
 }
-

@@ -27,6 +27,9 @@ pub(crate) struct View {
     pub(crate) run: bool,
     pub(crate) recent: bool, // rows are the search history (empty query)
     pub(crate) folder: bool, // the selected row can be shown in its folder
+    pub(crate) filter_bar: bool,
+    pub(crate) active_filter: filter::Filter,
+    pub(crate) hot_filter: Option<filter::Filter>,
 }
 
 /// What the purge panel shows, snapshotted for one paint.
