@@ -24,6 +24,11 @@ pub fn set_user_enabled(on: bool) {
     READ_AT.store(0, Relaxed);
 }
 
+/// Makes the next `enabled` call read the switches again (another process changed them and sent a reload message).
+pub fn refresh() {
+    READ_AT.store(0, Relaxed);
+}
+
 /// Whether animations are on: both Windows' "Animation effects" switch and WinRust's own.
 pub fn enabled() -> bool {
     use windows_sys::Win32::System::SystemInformation::GetTickCount64;
