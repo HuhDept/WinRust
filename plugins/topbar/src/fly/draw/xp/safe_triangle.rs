@@ -338,11 +338,10 @@ impl CascadeState {
                 CascadeKeyAction::SelectionChanged(next)
             }
             VK_KEY_RIGHT => {
-                if let Some(sel) = top.hovered {
-                    if hovered_is_folder && self.levels.len() < MAX_CASCADE_DEPTH {
+                if let Some(sel) = top.hovered
+                    && hovered_is_folder && self.levels.len() < MAX_CASCADE_DEPTH {
                         return CascadeKeyAction::OpenSubmenu(sel);
                     }
-                }
                 CascadeKeyAction::None
             }
             VK_KEY_RETURN => {

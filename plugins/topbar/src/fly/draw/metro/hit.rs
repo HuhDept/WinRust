@@ -105,11 +105,10 @@ pub(in crate::fly) fn metro_rects(w: i32, h: i32) -> Vec<(RECT, Act)> {
         let search_mode = QUERY.with_borrow(|q| !q.is_empty());
         let (nodes, _) = layout_all_apps(w, &entries, search_mode);
         for node in nodes {
-            if let AllAppsNode::App { filtered_idx, rc, .. } = node {
-                if let Some(vis) = rc.shifted_y(vp_top - sy).clip_y(vp_top, vp_bot) {
+            if let AllAppsNode::App { filtered_idx, rc, .. } = node
+                && let Some(vis) = rc.shifted_y(vp_top - sy).clip_y(vp_top, vp_bot) {
                     v.push((vis.to_phys(), Act::App(filtered_idx)));
                 }
-            }
         }
     } else {
         let pins = metro_pin_count();
@@ -153,8 +152,8 @@ pub(in crate::fly) fn metro_rects(w: i32, h: i32) -> Vec<(RECT, Act)> {
     }
 
     // Open Pinned Group card overlay (same card as the other Start layouts).
-    if QUERY.with_borrow(|q| q.is_empty()) {
-        if let Some((og, _, members)) = open_group_snapshot() {
+    if QUERY.with_borrow(|q| q.is_empty())
+        && let Some((og, _, members)) = open_group_snapshot() {
             let vis_rows = group_visible_rows(h, members.len());
             let card = group_card_rect(w, h, members.len());
             v.push((r(0, 0, w, h), Act::PinGroupBackdrop));
@@ -166,7 +165,6 @@ pub(in crate::fly) fn metro_rects(w: i32, h: i32) -> Vec<(RECT, Act)> {
                 }
             }
         }
-    }
 
     v
 }

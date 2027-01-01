@@ -82,6 +82,7 @@ pub(crate) fn aero_glass_per_pixel_active(r: &ResolvedTheme) -> bool {
 /// DWM ignores `DWMWA_SYSTEMBACKDROP_TYPE` on `UpdateLayeredWindow` surfaces, whereas
 /// `WCA_ACCENT_POLICY` (`ACCENT_ENABLE_BLURBEHIND`) delivers real Gaussian blur behind translucent
 /// `ULW_ALPHA` bars on both Windows 10 and Windows 11 (21H2–25H2) without double-tinting or drag lag.
+#[allow(dead_code)]
 pub(crate) fn select_layered_bar_backdrop(
     r: &ResolvedTheme,
     tier: MaterialTier,
