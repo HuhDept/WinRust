@@ -794,7 +794,8 @@ mod tile_tests {
                 BAR_ROOM.set((room_logical as f32 * scale).round() as i32);
                 let (w, h) = size(Kind::Start);
                 let vp_bot = start_vp_bottom();
-                assert_eq!(vp_bot, h - START_FOOT);
+                assert_eq!(vp_bot, h - super::START_FOOT);
+                const { assert!(super::START_FOOT == 64); }
                 let vp_bot_px = sc(vp_bot);
                 let gutter_end_px = sc(vp_bot + 12);
                 let clipped = clip_to_vp(r(12, 0, w - 12, h)).expect("viewport is non-empty");
@@ -815,6 +816,12 @@ mod tile_tests {
             }
             assert!(phone::photos_rect(560 + phone::PANEL_W, phone::PANEL_MIN_H).bottom <= phone::panel_rect(560 + phone::PANEL_W, phone::PANEL_MIN_H).bottom);
         }
+        // Phone height clamp lifts short screens and keeps the status-text band (236..h-24) non-inverted;
+        // tall screens short-circuit without probing phone state.
+        assert_eq!(phone::clamp_start_h(200, || false), 200);
+        assert_eq!(phone::clamp_start_h(200, || true), phone::PANEL_MIN_H);
+        assert_eq!(phone::clamp_start_h(640, || panic!("phone probe must short-circuit above PANEL_MIN_H")), 640);
+        const { assert!(phone::PANEL_MIN_H - 24 - 236 >= 16); }
     }
 
     #[test]

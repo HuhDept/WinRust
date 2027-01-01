@@ -107,6 +107,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             START_HW.store(0, Release); READ_TARGET.store(0, Relaxed);
             match FLY.replace(None) {
                 Some(k @ (Kind::Start | Kind::Menu)) => {
+                    if k == Kind::Start { phone::on_close(); }
                     if k == Kind::Menu { MPICK.take(); MBACK.take(); }
                     flyout_changed();
                 }
