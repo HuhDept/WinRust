@@ -186,6 +186,7 @@
 "common_lib.shortcut_search_menu" = "Menu contextuel"
 "common_lib.shortcut_search_open" = "Ouvrir la recherche"
 "common_lib.shortcut_search_run" = "Ouvrir Exécuter"
+"common_lib.shortcut_search_sort" = "Trier les résultats"
 "common_lib.shortcut_search_up" = "Monter"
 "common_lib.shortcut_search_win_s" = "Ouvrir la recherche (autre)"
 "common_lib.shortcut_shell_desktop_1" = "Aller au bureau 1"

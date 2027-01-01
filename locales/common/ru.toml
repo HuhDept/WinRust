@@ -199,6 +199,7 @@
 "common_lib.shortcut_search_menu" = "Контекстное меню"
 "common_lib.shortcut_search_open" = "Открыть поиск"
 "common_lib.shortcut_search_run" = "Окно «Выполнить»"
+"common_lib.shortcut_search_sort" = "Сортировка результатов"
 "common_lib.shortcut_search_up" = "Переместиться вверх"
 "common_lib.shortcut_search_win_s" = "Поиск (второй вариант)"
 "common_lib.shortcut_shell_desktop_1" = "Рабочий стол 1"

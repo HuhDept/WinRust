@@ -196,6 +196,7 @@
 "common_lib.shortcut_search_menu" = "コンテキストメニュー"
 "common_lib.shortcut_search_open" = "検索を開く"
 "common_lib.shortcut_search_run" = "「ファイル名を指定して実行」を開く"
+"common_lib.shortcut_search_sort" = "結果を並べ替え"
 "common_lib.shortcut_search_up" = "上へ移動"
 "common_lib.shortcut_search_win_s" = "検索を開く（予備）"
 "common_lib.shortcut_shell_desktop_1" = "デスクトップ 1 に切り替え"

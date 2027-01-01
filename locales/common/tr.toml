@@ -191,6 +191,7 @@
 "common_lib.shortcut_search_menu" = "Bağlam menüsü"
 "common_lib.shortcut_search_open" = "Aramayı aç"
 "common_lib.shortcut_search_run" = "Çalıştır'ı aç"
+"common_lib.shortcut_search_sort" = "Sonuçları sırala"
 "common_lib.shortcut_search_up" = "Yukarı taşı"
 "common_lib.shortcut_search_win_s" = "Aramayı aç (alternatif)"
 "common_lib.shortcut_shell_desktop_1" = "Masaüstü 1'e geç"

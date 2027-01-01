@@ -199,6 +199,7 @@
 "common_lib.shortcut_search_menu" = "Context menu"
 "common_lib.shortcut_search_open" = "Open search"
 "common_lib.shortcut_search_run" = "Open Run"
+"common_lib.shortcut_search_sort" = "Sort results"
 "common_lib.shortcut_search_up" = "Move up"
 "common_lib.shortcut_search_win_s" = "Open search (alternative)"
 "common_lib.shortcut_shell_desktop_1" = "Switch to desktop 1"

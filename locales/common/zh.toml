@@ -198,6 +198,7 @@
 "common_lib.shortcut_search_menu" = "上下文菜单"
 "common_lib.shortcut_search_open" = "打开文件搜索"
 "common_lib.shortcut_search_run" = "打开运行框"
+"common_lib.shortcut_search_sort" = "排序结果"
 "common_lib.shortcut_search_up" = "向上移动"
 "common_lib.shortcut_search_win_s" = "打开搜索（备用）"
 "common_lib.shortcut_shell_desktop_1" = "切换到桌面 1"

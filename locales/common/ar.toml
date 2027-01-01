@@ -191,6 +191,7 @@
 "common_lib.shortcut_search_menu" = "قائمة السياق"
 "common_lib.shortcut_search_open" = "فتح البحث"
 "common_lib.shortcut_search_run" = "فتح «تشغيل»"
+"common_lib.shortcut_search_sort" = "فرز النتائج"
 "common_lib.shortcut_search_up" = "تحريك لأعلى"
 "common_lib.shortcut_search_win_s" = "فتح البحث (بديل)"
 "common_lib.shortcut_shell_desktop_1" = "التبديل إلى سطح المكتب 1"

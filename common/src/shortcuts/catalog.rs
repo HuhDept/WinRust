@@ -117,6 +117,7 @@ actions! {
     SearchMenu, "search.menu", Search, false, (S, 0x0D), "common_lib.shortcut_search_menu";
     SearchCopyPath, "search.copy_path", Search, false, (C | S, 0x43), "common_lib.shortcut_search_copy_path";
     SearchIndex, "search.index", Search, false, (C | S, 0x49), "common_lib.shortcut_search_index";
+    SearchSort, "search.sort", Search, false, (C | S, 0x53), "common_lib.shortcut_search_sort";
     ShellOpenFiles, "shell.open_files", Topbar, true, (W, 0x45), "common_lib.shortcut_shell_open_files";
     ShellShowDesktop, "shell.show_desktop", Topbar, true, (W, 0x44), "common_lib.shortcut_shell_show_desktop";
     ShellOpenSettings, "shell.open_settings", Topbar, true, (W, 0x49), "common_lib.shortcut_shell_open_settings";

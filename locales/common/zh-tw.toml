@@ -199,6 +199,7 @@
 "common_lib.shortcut_search_menu" = "內容功能表"
 "common_lib.shortcut_search_open" = "開啟檔案搜尋"
 "common_lib.shortcut_search_run" = "開啟「執行」視窗"
+"common_lib.shortcut_search_sort" = "排序結果"
 "common_lib.shortcut_search_up" = "向上移動"
 "common_lib.shortcut_search_win_s" = "開啟搜尋（備用）"
 "common_lib.shortcut_shell_desktop_1" = "切換至桌面 1"

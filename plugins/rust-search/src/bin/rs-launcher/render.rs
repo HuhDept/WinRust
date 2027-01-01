@@ -35,6 +35,7 @@ pub(crate) unsafe fn paint(h: HWND) {
         purge: purge_view(s),
         run: s.run,
         recent: s.recent,
+        sort: if s.recent { s.sort.label() } else { "" },
         folder: s.results.get(s.sel).is_some_and(|r| has_folder(r)),
     });
     let mut ps: PAINTSTRUCT = zeroed();
@@ -237,7 +238,8 @@ pub(crate) unsafe fn draw(dc: HDC, w: i32, hgt: i32, v: &View) {
             );
             let hint = if v.folder { hint } else { without_folder_hint(hint) };
             if v.recent {
-                format!("{}   \u{00B7}   {hint}", winrust_common::tr!("rust_search.recent"))
+                let mode = if v.sort.is_empty() { String::new() } else { format!("   \u{00B7}   {}", v.sort) };
+                format!("{}{mode}   \u{00B7}   {hint}", winrust_common::tr!("rust_search.recent"))
             } else {
                 hint
             }
