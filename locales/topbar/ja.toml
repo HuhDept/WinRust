@@ -801,6 +801,8 @@
 "topbar.off_11" = "オフ"
 "topbar.automatically_copy_screenshots" = "スクリーンショットを自動コピー"
 "topbar.copy_screenshots_to_the_clipboard_immedi" = "スクリーンショットをすぐにクリップボードへコピーし、編集用の通知を表示します。"
+"topbar.automatically_upload_screenshots" = "スクリーンショットを自動アップロード"
+"topbar.automatically_upload_screenshots_hint" = "スクリーンショットをすぐにアップロードして、リンクをクリップボードへコピーします。"
 "topbar.prtsc_under_explorer_too" = "エクスプローラー起動中も PrtSc"
 "topbar.the_key_captures_a_region" = "PrtSc で範囲を切り取る"
 "topbar.island_button_too" = "アイランドのボタンも"

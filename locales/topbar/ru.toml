@@ -890,6 +890,8 @@
 "topbar.off_11" = "Нет"
 "topbar.automatically_copy_screenshots" = "Автоматически копировать скриншоты"
 "topbar.copy_screenshots_to_the_clipboard_immedi" = "Сразу копировать скриншоты в буфер обмена и показывать уведомление для редактирования."
+"topbar.automatically_upload_screenshots" = "Автоматически загружать скриншоты"
+"topbar.automatically_upload_screenshots_hint" = "Сразу загружать скриншоты и копировать ссылку в буфер обмена."
 "topbar.prtsc_under_explorer_too" = "PrtSc и при запущенном Проводнике"
 "topbar.the_key_captures_a_region" = "Клавиша снимка выбирает область"
 "topbar.island_button_too" = "Кнопка острова тоже"

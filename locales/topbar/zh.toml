@@ -887,6 +887,8 @@
 "topbar.off_11" = "关闭"
 "topbar.automatically_copy_screenshots" = "自动复制截图"
 "topbar.copy_screenshots_to_the_clipboard_immedi" = "立即将截图复制到剪贴板，并显示用于编辑的通知。"
+"topbar.automatically_upload_screenshots" = "自动上传截图"
+"topbar.automatically_upload_screenshots_hint" = "立即上传截图并将链接复制到剪贴板。"
 "topbar.prtsc_under_explorer_too" = "资源管理器运行时也接管 PrtSc"
 "topbar.the_key_captures_a_region" = "PrtSc 截取所选区域"
 "topbar.island_button_too" = "岛按钮也适用"

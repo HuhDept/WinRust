@@ -874,6 +874,8 @@
 "topbar.off_11" = "Désactivée"
 "topbar.automatically_copy_screenshots" = "Copier automatiquement les captures d’écran"
 "topbar.copy_screenshots_to_the_clipboard_immedi" = "Copie immédiatement les captures dans le presse-papiers et affiche une notification pour les modifier."
+"topbar.automatically_upload_screenshots" = "Envoyer automatiquement les captures d’écran"
+"topbar.automatically_upload_screenshots_hint" = "Envoie immédiatement les captures et copie le lien dans le presse-papiers."
 "topbar.prtsc_under_explorer_too" = "Impr. écran aussi avec l’Explorateur"
 "topbar.the_key_captures_a_region" = "PrtSc capture une zone"
 "topbar.island_button_too" = "Aussi le bouton de l’île"

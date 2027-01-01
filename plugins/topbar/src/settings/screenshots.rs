@@ -179,7 +179,7 @@ pub(super) unsafe fn shot_rows() -> Vec<Row> {
                 crate::set_opt(Opt::ShotAutoUpload, upload);
                 if upload != 0 { crate::set_opt(Opt::ShotAutoCopy, copy as u32); }
             },
-        ).hint(tr!("topbar.upload_screenshots_to_litterbox_immediat")),
+        ).hint(tr!("topbar.automatically_upload_screenshots_hint")),
         toggle(tr!("topbar.prtsc_under_explorer_too"), !on(Opt::ShotAlways), || flip(Opt::ShotAlways)),
         toggle(tr!("topbar.the_key_captures_a_region"), crate::prtsc_region(), || crate::set_opt(Opt::PrtScRegion, if crate::prtsc_region() { 2 } else { 1 })).hint(tr!("topbar.island_button_too")),
         toggle(tr!("topbar.prtsc_captures_the_primary_display_only"), crate::prtsc_primary(), || flip(Opt::PrtScPrimary)).hint(tr!("topbar.windows_primary_display_not_the_monitor")),

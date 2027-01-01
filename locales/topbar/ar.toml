@@ -865,6 +865,8 @@
 "topbar.off_11" = "إيقاف"
 "topbar.automatically_copy_screenshots" = "نسخ لقطات الشاشة تلقائيًا"
 "topbar.copy_screenshots_to_the_clipboard_immedi" = "انسخ لقطات الشاشة إلى الحافظة فورًا واعرض إشعارًا لتحريرها."
+"topbar.automatically_upload_screenshots" = "رفع لقطات الشاشة تلقائيًا"
+"topbar.automatically_upload_screenshots_hint" = "ارفع لقطات الشاشة فورًا وانسخ الرابط إلى الحافظة."
 "topbar.prtsc_under_explorer_too" = "PrtSc مع Explorer أيضًا"
 "topbar.the_key_captures_a_region" = "المفتاح يلتقط منطقة"
 "topbar.island_button_too" = "زر الجزيرة أيضًا"
