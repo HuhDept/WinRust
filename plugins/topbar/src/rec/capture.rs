@@ -191,14 +191,13 @@ impl Source {
 unsafe fn open<'a>(mf: &'a mp4::Mf, r: Rt, sound: bool, path: &Path, gpu: bool) -> Result<(Source, mp4::Mp4<'a>), String> {
     let (w, h) = plan::video_size(r.2 - r.0, r.3 - r.1);
     let first = |mut s: Source, out: mp4::Mp4<'a>| s.send(&out, &mut Pointer::new(r), 0).map(|()| (s, out));
-    if gpu {
-        if let Some(g) = gpu::Gpu::open(mf, r, (w, h)) {
+    if gpu
+        && let Some(g) = gpu::Gpu::open(mf, r, (w, h)) {
             let out = mp4::Mp4::create(mf, path, w, h, sound, Some(&g.manager));
             if let Ok(opened) = out.and_then(|out| first(Source::Gpu(g), out)) {
                 return Ok(opened);
             }
         }
-    }
     let screen = Screen::new(r, (w, h)).ok_or("CreateDIBSection")?;
     let out = mp4::Mp4::create(mf, path, w, h, sound, None).map_err(|e| e.message())?;
     first(Source::Gdi(screen), out).map_err(|e| e.message())

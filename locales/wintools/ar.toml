@@ -286,3 +286,6 @@
 "wintools.rights_read_full_or_remove_r_f" = "الحقوق: القراءة أو التحكم الكامل أو الإزالة (r / f / -)"
 "wintools.change_what_may_do_with_this_key" = "هل تريد تغيير ما يمكن لـ '{user}' فعله بهذا المفتاح؟\n{path}"
 "wintools.this_file_cannot_be_played_missing_codec" = "لا يمكن تشغيل هذا الملف (برنامج ترميز مفقود؟)"
+"wintools.history" = "السجل"
+"wintools.copy_result" = "نسخ النتيجة"
+"wintools.clear_history" = "مسح السجل"

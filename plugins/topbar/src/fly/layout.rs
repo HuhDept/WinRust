@@ -67,12 +67,11 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                 v.push((rem_add(w), Act::RemAdd));
                 v.extend((0..page.reminders.0.len()).map(|i| (rem_del(w, i as i32), Act::RemDel(i))));
             }
-            if cm.show_notifs {
-                if let Some(list) = page.notes.as_ref().filter(|l| !l.is_empty()) {
+            if cm.show_notifs
+                && let Some(list) = page.notes.as_ref().filter(|l| !l.is_empty()) {
                     v.push((side_r(w, w - 110, cm.note_y + 6, w - 16, cm.note_y + 34), Act::NoteClear));
                     v.extend(note_cards(list, w).flat_map(|(n, rect, x)| [(rect, Act::NoteOpen(n.id)), (x, Act::Note(n.id))]));
                 }
-            }
             v
         }
         Kind::Night => {
@@ -243,8 +242,8 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                         (r(16 + tw * c, top + 2, 16 + tw * (c + 1), top + FAV_H - 8), Act::Fav(ai))
                     }));
                 }
-                if !crate::mac() && QUERY.with_borrow(|q| q.is_empty()) {
-                    if let Some((og, _, members)) = open_group_snapshot() {
+                if !crate::mac() && QUERY.with_borrow(|q| q.is_empty())
+                    && let Some((og, _, members)) = open_group_snapshot() {
                         let vis_rows = group_visible_rows(h, members.len());
                         let card = group_card_rect(cw, h, members.len());
                         v.push((r(0, 0, cw, h), Act::PinGroupBackdrop));
@@ -256,15 +255,14 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                             }
                         }
                     }
-                }
             }
             if phone::panel_on() {
                 v.push((phone::send_rect(w, h), Act::PhoneSend));
                 v.push((phone::photos_rect(w, h), Act::PhonePhotos));
             }
             // Win7: the open group card lies over the two columns, so its hit rects come last (act_at searches backwards).
-            if crate::start_win7() && QUERY.with_borrow(|q| q.is_empty()) {
-                if let Some((og, _, members)) = open_group_snapshot() {
+            if crate::start_win7() && QUERY.with_borrow(|q| q.is_empty())
+                && let Some((og, _, members)) = open_group_snapshot() {
                     let vis_rows = group_visible_rows(h, members.len());
                     let card = group_card_rect(w, h, members.len());
                     v.push((r(0, 0, w, h), Act::PinGroupBackdrop));
@@ -276,7 +274,6 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                         }
                     }
                 }
-            }
             v
         }
     }

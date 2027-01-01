@@ -233,11 +233,10 @@ pub(crate) fn run_loop(app: Rc<App>, show: bool) {
             E::OnContextMenu if handle == a.tray.handle => {
                 let (x, y) = nwg::GlobalCursor::position();
                 let items = a.tray_menu();
-                if let Some(h) = a.win.handle.hwnd() {
-                    if let Some(act) = a.show_menu(h, &items, x, y) {
+                if let Some(h) = a.win.handle.hwnd()
+                    && let Some(act) = a.show_menu(h, &items, x, y) {
                         a.do_act(act);
                     }
-                }
             }
             _ => {}
         }

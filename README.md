@@ -29,7 +29,7 @@
   <a href="CODE_SIGNING.md">Code signing policy</a>
 </p>
 
-<p align="center"><b>English</b> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.de.md">Deutsch</a></p>
+<p align="center"><b>English</b> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.de.md">Deutsch</a> · <a href="README.lo.md">ພາສາລາວ</a></p>
 
 <p align="center"><img src="docs/screenshots/taskbar.webp" alt="WinRust desktop in the Normal style: Rust Explorer and Settings over a blue and orange wallpaper, with the bar along the bottom showing app icons, CPU and memory" width="100%"></p>
 
@@ -63,7 +63,7 @@
 
 ## Why WinRust
 
-<p align="center"><b>185×</b> faster search · <b>46 MB</b> shell memory · <b>13</b> styles · <b>15</b> languages</p>
+<p align="center"><b>195×</b> faster search · <b>46 MB</b> shell memory · <b>13</b> styles · <b>19</b> languages</p>
 
 <table>
 <tr>
@@ -73,7 +73,7 @@
 </tr>
 <tr>
 <td width="33%" valign="top"><b>Reversible</b><br>Every value is saved before it changes and put back on uninstall. One button removes everything.</td>
-<td width="33%" valign="top"><b>Yours</b><br>Thirteen styles plus saved looks, including the Liquid Glass Oxid dock (BETA), any colour, the bar on any edge, 15 languages.</td>
+<td width="33%" valign="top"><b>Yours</b><br>Thirteen styles plus saved looks, including the Liquid Glass Oxid dock (BETA), any colour, the bar on any edge, 19 languages.</td>
 <td width="33%" valign="top"><b>Together</b><br>Help, ideas and setups in English and Russian on <a href="https://discord.gg/5H4r7kBsxP">Discord</a>.</td>
 </tr>
 </table>
@@ -112,7 +112,7 @@ If UAC asks for **another administrator's** password, the per-user settings (sta
 
 **Manual update:** download the new `WinRust.exe` from the releases page, run it as administrator and press **Update…** on the first page (shown when at least one installed component differs from the installer): components that differ are ticked, untick what should stay as it is and press **Update**. Your settings and the saved original Windows values stay.
 
-The installer is in English. Its corner holds a language drop-down — English, Русский, 日本語, Português (Brasil), 简体中文, Čeština, Español, Deutsch, Français, Türkçe, 繁體中文（台灣）, 한국어, Українська, العربية, Polski (a text without a translation shows in English); the same list sits behind the gear on the bar (**Bar settings → Language**), and rust-settings has it on its Personalization page (**Interface language**). The choice is stored in `%ProgramData%\WinRust\lang.txt` (`en`, `ru`, `ja`, `pt`, `zh`, `cs`, `es`, `de`, `fr`, `tr`, `zh-TW`, `ko`, `uk`, `ar`, `pl`); every running WinRust program switches within a second, no restart needed (a window that builds some texts when it opens, such as menus or column headers, shows those in the new language the next time it opens).
+The installer is in English. Its corner holds a language drop-down — English, Русский, 日本語, Português (Brasil), 简体中文, Čeština, Español, Deutsch, Français, Türkçe, 繁體中文（台灣）, 한국어, Українська, العربية, Polski, Bahasa Indonesia, Nederlands, Italiano, ພາສາລາວ (a text without a translation shows in English); the same list sits behind the gear on the bar (**Bar settings → Language**), and rust-settings has it on its Personalization page (**Interface language**). The choice is stored in `%ProgramData%\WinRust\lang.txt` (`en`, `ru`, `ja`, `pt`, `zh`, `cs`, `es`, `de`, `fr`, `tr`, `zh-TW`, `ko`, `uk`, `ar`, `pl`, `id`, `nl`, `it`, `lo`); every running WinRust program switches within a second, no restart needed (a window that builds some texts when it opens, such as menus or column headers, shows those in the new language the next time it opens).
 
 </details>
 
@@ -175,7 +175,7 @@ Pop-up notifications without Explorer; Search, Task View and the gear can be hid
 <summary><b>rust-explorer</b> · A file manager with tabs, and the desktop</summary>
 <br>
 
-Recycle Bin, WSL and OneDrive in the left pane; Open in Terminal / VS Code; optionally all folders in one window; files copy to and from phones. F11 full screen, Ctrl+Y redo, deleting to the Recycle Bin in the background, `\\server` share lists, pinning network folders, saving and restoring desktop icon layouts, right-button drag menus (with confirmation for the Recycle Bin and executables), and BitLocker unlock prompts for locked drives. Desktop fences group the desktop's icons into panels with tabs: right-click an empty spot on the desktop and pick **New fence**, drop icons onto it (a folder asks whether to copy or move) or take them back out, and point a tab at a folder to show its contents live. The fence's own menu switches icons / list, the icon size and the sorting; **Dissolve fence** returns its icons to the desktop. The layout is kept in `%APPDATA%\WinRust\fences.txt` and follows the bar's theme and opacity; `rust-explorer --import-fences <file> --preview` imports a layout you already have ([the format](docs/fences-import.md)).
+Recycle Bin, WSL and OneDrive in the left pane; Open in Terminal / VS Code; optionally all folders in one window; files copy to and from phones. F11 full screen, Ctrl+Y redo, deleting to the Recycle Bin in the background, `\\server` share lists, pinning network folders, saving and restoring desktop icon layouts, right-button drag menus (with confirmation for the Recycle Bin and executables), and BitLocker unlock prompts for locked drives. Desktop icon groups put the desktop's icons into panels with tabs: right-click an empty spot on the desktop and pick **New icon group**, drop icons onto it (a folder asks whether to copy or move) or take them back out, and point a tab at a folder to show its contents live. The icon group's own menu switches icons / list, the icon size and the sorting; **Dissolve icon group** returns its icons to the desktop. The layout is kept in `%APPDATA%\WinRust\fences.txt` and follows the bar's theme and opacity; `rust-explorer --import-fences <file> --preview` imports a layout you already have ([the format](docs/fences-import.md)).
 
 **What it changes in Windows:** Folders and drives open in it; **Explorer stops being the shell** (comes back by itself if topbar fails). On fresh installs, adjusts the startup settings of InventorySvc and DoSvc, and the svchost grouping threshold, when their values can be backed up. Its own copier (several files at once on SSDs, unbuffered for big files, progress in the status line) and right-click **Compress to ZIP** (all cores) / **Extract here** (ZIP and 7z), our own ZIP engine; a `.zip` opens like a folder (browse, copy out, open files from it). "Show in folder" from other programs selects the file (for the common folders: Downloads, Documents, Desktop, Pictures, Music, Videos and pinned ones, also when no window is open); the mouse back / forward buttons work; right click the desktop to hide or scale its icons and text, or for Display settings and Personalize; the desktop and folder menus also open cmd or PowerShell as administrator in that folder; phones and cameras show up under Portable devices (browse, open files). Requires topbar
 
@@ -450,7 +450,7 @@ src/            the installer (plugin-launcher.exe)
   main.rs         the plugin table PLUGINS: name, texts, install/uninstall pair, icon
   install/        what each plugin changes and how it is undone (one file per plugin)
   cli.rs, ui.rs   the command line and the window; both call the same install functions
-common/         winrust-common: language switch (t!/tf!: 15 languages), UI styles and palettes, reg.exe output parser, NTFS MFT reader
+common/         winrust-common: language switch (t!/tf!: 19 languages), UI styles and palettes, reg.exe output parser, NTFS MFT reader
 plugins/        sources of every plugin, each its own crate
 ReShell/        reshell (desktop hotkeys, topbar safety net), ships with topbar
 payload.txt     the exes embedded into the installer, and where the build puts them
@@ -461,7 +461,7 @@ Everything is one cargo workspace (one `Cargo.lock`, every exe in `target\releas
 
 ### Adding a language
 
-`t!("русский", "english", ja: "日本語", pt: "português", zh: "中文", ko: "한국어", uk: "українська")` and `tf!(…)` return each text in the current language. Russian and English are required; the others are optional (`ja:`, `pt:`, `zh:`, `cs:`, `es:`, `de:`, `fr:`, `tr:`, `tw:`, `ko:`, `uk:`, `ar:`) and show the English text when missing. The languages are the `Lang` enum in `common/src/i18n.rs`.
+`t!("русский", "english", ja: "日本語", pt: "português", zh: "中文", ko: "한국어", uk: "українська")` and `tf!(…)` return each text in the current language. Russian and English are required; the others are optional (`ja:`, `pt:`, `zh:`, `cs:`, `es:`, `de:`, `fr:`, `tr:`, `tw:`, `ko:`, `uk:`, `ar:`, `pl:`, `id:`, `nl:`, `it:`, `lo:`) and show the English text when missing. The languages are the `Lang` enum in `common/src/i18n.rs`.
 
 ### Build
 

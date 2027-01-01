@@ -46,9 +46,11 @@ mod folder_bindings;
 mod lifecycle;
 mod service_trim;
 mod shell_opt_in;
+mod shell_overlay;
 
 pub(crate) use folder_bindings::rx_folders_bak;
 pub(crate) use lifecycle::{rx_install, rx_uninstall};
+pub(crate) use shell_overlay::{rx_disable_shell_overlay, rx_folder_only_warn, rx_shell_replaced, rx_will_replace_shell};
 use folder_bindings::{any_our_winlogon_shell, clear_all_our_winlogon_shells, clear_remaining_our_bindings, clear_user_our_winlogon_shell, clear_user_switches, ensure_user_hive_loaded, export_folder_binding, export_sids, folder_verb_exists, our_folder_binding, restore_folder_bindings, set_user_winlogon_shell};
 use service_trim::{
     apply_service_trim, give_back_services, restore_service_trim, trim_read, trim_registry_error, trim_subkey,
@@ -61,6 +63,10 @@ use shell_opt_in::{
 
 pub(crate) fn rx_journal() -> Result<Journal, String> {
     Journal::open(RUST_EXPLORER, Vec::new)
+}
+
+fn rx_journal_file() -> PathBuf {
+    program_files().join(r"WinRust\journal").join(format!("{RUST_EXPLORER}.txt"))
 }
 
 fn fallback_key_for_session() -> String {

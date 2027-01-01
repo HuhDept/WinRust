@@ -8,14 +8,23 @@ pub(super) fn is_own_injected(flags: u32, extra_info: usize) -> bool {
     flags & LLKHF_INJECTED != 0 && matches!(extra_info, SYNTH_TAG | PROBE_TAG)
 }
 
+/// Win32 `LLKHF_LOWER_IL_INJECTED` flag (set alongside `LLKHF_INJECTED` when sent by a lower-IL process).
+const LLKHF_LOWER_IL_INJECTED: u32 = 0x02;
+
 /// True when a `WH_KEYBOARD_LL` event was injected by an external process (e.g. Sunshine / Apollo, same or lower IL).
 pub(super) fn is_external_injected(flags: u32, extra_info: usize) -> bool {
     flags & LLKHF_INJECTED != 0 && !is_own_injected(flags, extra_info)
 }
 
+/// True when a `WH_KEYBOARD_LL` event was injected by a lower-integrity (non-admin) external process.
+/// Same- or higher-IL external callers already hold the bar's privilege level.
+pub(super) fn is_lower_il_injected(flags: u32, extra_info: usize) -> bool {
+    is_external_injected(flags, extra_info) && flags & LLKHF_LOWER_IL_INJECTED != 0
+}
+
 /// True when `kb_hook` should run its Win-key, Alt+Tab, and capture/record tracking pipeline:
 /// physical keys and external injected keys (Sunshine / Apollo), never `topbar`'s own synthetic input (#3816).
-/// Elevated launchers and other non-capture shortcuts remain gated to physical input in `hook.rs` / `hook_shortcuts.rs`.
+/// Elevated launchers stay gated away from lower-IL injected input in `hook.rs` / `hook_shortcuts.rs`.
 pub(super) fn should_handle_hook_event(flags: u32, extra_info: usize) -> bool {
     !is_own_injected(flags, extra_info)
 }

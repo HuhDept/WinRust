@@ -97,12 +97,11 @@ pub(super) fn disk_item<'a>(d: &'a Data, i: usize, pool_idx: Option<usize>, colo
             (tr!("rtaskmgr.status").into(), saturation_text(dk.active, dk.ms, dk.queue_len, d.sample.mem_pages_per_sec, d.mem_pct, has_pagefile)),
         ]
     };
-    if full {
-        if let Some(p) = pool_idx {
+    if full
+        && let Some(p) = pool_idx {
             let pt = d.pools.get(p).map_or_else(|| pool_title(""), group_title);
             facts.push((tr!("rtaskmgr.pool").into(), pt));
         }
-    }
     PerfItem {
         kind: pool_idx.map_or(PerfKind::Disk(i), |p| PerfKind::PoolMember(p, i)),
         title: title.clone(),

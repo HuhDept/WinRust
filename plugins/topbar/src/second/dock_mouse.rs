@@ -83,18 +83,20 @@ pub(crate) unsafe fn fly_pos((bar, anchor): (HWND, i32), fw: i32, fh: i32) -> Op
     Some(super::vertical::menu_pos(anchor, Some(m), br, fw, fh, sc(8), current_edge()))
 }
 
-/// The wheel, as on the main dock: the app's window over its button, when chosen, else split brightness/volume or volume.
+/// The wheel, as on the main dock: the app's window or grouped-window cycle over its button, else split brightness/volume or volume.
 pub(super) unsafe fn wheel(hwnd: HWND, wp: WPARAM, lp: LPARAM) {
     let h = if HOT.get().0 == hwnd { HOT.get().1 } else { NONE };
     if h == TASKVIEW {
         return; // the main dock steps through the desktops there; not a place to change the volume by accident
     }
-    let wins = if h > 0 && crate::opt(crate::Opt::WheelWindow) != 0 { wins_here(hwnd, h) } else { Vec::new() };
+    let (wheel_win, no_cycle) = (crate::wheel_window_enabled(), crate::opt(crate::Opt::NoWheelCycle) != 0);
+    let wins = if h > 0 && (wheel_win || !no_cycle) { wins_here(hwnd, h) } else { Vec::new() };
+    let app_action = crate::bar::input::wheel_app_action(wins.len(), wheel_win, no_cycle);
     let (wx, wy) = ((lp & 0xffff) as i16 as i32, ((lp >> 16) & 0xffff) as i16 as i32);
     let mut r: RECT = zeroed();
     GetWindowRect(hwnd, &mut r);
     let target = crate::bar::wheel::wheel_target(wx, wy, r, false, h != VOL_I && crate::opt(crate::Opt::WheelBright) != 0);
-    let key = if !wins.is_empty() {
+    let key = if app_action.is_some() {
         h
     } else if target == crate::bar::wheel::WheelTarget::Brightness {
         crate::bar::wheel::WHEEL_BRIGHT_KEY
@@ -105,8 +107,10 @@ pub(super) unsafe fn wheel(hwnd: HWND, wp: WPARAM, lp: LPARAM) {
     if steps == 0 {
         return; // part of a notch, from a touchpad
     }
-    if !wins.is_empty() {
-        return crate::wheel_window(&wins, steps);
+    if let Some(action) = app_action {
+        KillTimer(hwnd, super::wnd::PREVIEW_TIMER);
+        crate::thumbs::hide_preview();
+        return crate::bar::input::run_wheel_app(action, &wins, steps);
     }
     if target == crate::bar::wheel::WheelTarget::Brightness {
         return crate::bar::wheel::add_brightness(hwnd, steps);

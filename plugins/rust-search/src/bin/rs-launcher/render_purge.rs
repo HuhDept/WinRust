@@ -4,6 +4,7 @@ use crate::*;
 
 pub(crate) struct View {
     pub(crate) scale: f32,
+    pub(crate) round_with_region: bool,
     pub(crate) fonts: [isize; 5],
     pub(crate) text: Vec<u16>,
     pub(crate) rows: Vec<(String, String, isize, String)>, // title, subtitle, icon, glyph (instant rows)
