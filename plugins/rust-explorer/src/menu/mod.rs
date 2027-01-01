@@ -119,13 +119,16 @@ pub unsafe fn submenu(m: HMENU, glyph: &'static str, label: &str, sub: HMENU) {
 }
 
 /// Shows the menu at the pointer and returns the picked id (0: none). Destroys the menu.
+/// Native Windows 11 menus are #2C2C2C (dark) or white (light); the WinRust styles use the window colour.
+pub(crate) fn menu_bg() -> u32 { if crate::ui::win11::active() { crate::ui::win11::tok().tab } else { pal().bg } }
+
 pub unsafe fn track(h: HWND, m: HMENU) -> i32 {
     track_at(h, m, None)
 }
 
 pub unsafe fn track_at(h: HWND, m: HMENU, at: Option<POINT>) -> i32 {
     chrome::prepare(m);
-    let bg = CreateSolidBrush(pal().bg);
+    let bg = CreateSolidBrush(menu_bg());
     let mut info: MENUINFO = std::mem::zeroed();
     info.cbSize = size_of::<MENUINFO>() as u32;
     info.fMask = MIM_BACKGROUND | MIM_APPLYTOSUBMENUS;
@@ -160,7 +163,7 @@ impl Popup {
     pub fn new(menu: HMENU) -> Self { Self { menu, brush: None } }
 
     pub unsafe fn apply_shell_theme(&mut self) {
-        let bg = CreateSolidBrush(pal().bg);
+        let bg = CreateSolidBrush(menu_bg());
         if bg.is_null() { return; }
         let info = MENUINFO {
             cbSize: size_of::<MENUINFO>() as u32,

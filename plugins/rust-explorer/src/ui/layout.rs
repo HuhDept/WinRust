@@ -41,10 +41,54 @@ pub(crate) fn new_button_w() -> i32 {
 fn separate_address(cw: i32) -> bool { cw < sc(1100) }
 
 pub(crate) fn chrome_height(cw: i32) -> i32 {
+    // the native Windows 11 Explorer look always has three rows: tabs / address row / command bar
+    if win11::active() { return sc(win11::ROWS_H); }
     sc(CHROME_H) + if separate_address(cw) { sc(44) } else { 0 }
 }
 
+/// Stock Windows 11 Explorer geometry: tabs in the title strip (left of the caption buttons), then the navigation
+/// and address row (back / forward / up / reload | address field | search), then the command bar (New and the file
+/// commands on the left, view / details / more on the right).
+fn win11_layout(cw: i32, n: usize) -> Layout {
+    let active = ST.with(|s| s.try_borrow().map_or(0, |s| s.active));
+    let TabStrip { tabs, close, prev: tabs_prev, next: tabs_next, plus, first: tab_first, visible: tab_visible } = layout_tabs(cw, n, active);
+    let empty = rc(0, 0, 0, 0);
+    let (bs, gap, pad) = (sc(36), sc(4), sc(8));
+    let row = sc(win11::ROW_H);
+    let (y2, y3) = (row + (row - bs) / 2, 2 * row + (row - bs) / 2);
+    // row 2: navigation on the left, address field filling the middle, search at the right end
+    let back = rc(pad, y2, pad + bs, y2 + bs);
+    let fwd = rc(back.right + gap, y2, back.right + gap + bs, y2 + bs);
+    let up = rc(fwd.right + gap, y2, fwd.right + gap + bs, y2 + bs);
+    let reload = rc(up.right + gap, y2, up.right + gap + bs, y2 + bs);
+    // the search field at the right end: a rounded field like the address one (stock Explorer: "Search Windows")
+    let sw = (cw / 4).clamp(sc(96), sc(220));
+    let search = rc(cw - pad - sw, row + sc(6), cw - pad, row * 2 - sc(6));
+    let (pl, pr) = (reload.right + sc(8), (search.left - sc(8)).max(reload.right + sc(8)));
+    let pill = rc(pl, row + sc(6), pr, row * 2 - sc(6));
+    // row 3: view / details / more on the right
+    let (mut rx, mut r3) = (cw - pad, Vec::new());
+    for _ in 0..3 { let r = rc(rx - bs, y3, rx, y3 + bs); rx -= bs + gap; r3.push(r); }
+    let more = r3[0];
+    let side = r3[1];
+    let view = r3[2];
+    // New and the file commands on the left
+    let (can_new, drives) = ST.with(|s| s.try_borrow().map_or((false, false), |s| (can_create(&s.dir), this_pc(&s.dir))));
+    let mut lx = pad;
+    let new = if can_new {
+        let room = rx - pad - lx;
+        let w = if new_button_w() <= room { new_button_w() } else if bs <= room { bs } else { 0 };
+        if w > 0 { let r = rc(lx, y3, lx + w, y3 + bs); lx += w + sc(12); r } else { empty }
+    } else { empty };
+    let limit = rx - pad;
+    let cmds: Vec<RECT> = if drives { vec![] } else {
+        (0..CMD_GLYPHS.len() as i32).map(|i| { let x = lx + i * (bs + gap); rc(x, y3, x + bs, y3 + bs) }).take_while(|r| r.right <= limit).collect()
+    };
+    Layout { tabs, close, tabs_prev, tabs_next, tab_first, tab_visible, plus, back, fwd, up, reload, new, pill, search, view, side, more, cmds }
+}
+
 pub(crate) fn layout(cw: i32, n: usize) -> Layout {
+    if win11::active() { return win11_layout(cw, n); }
     let active = ST.with(|s| s.try_borrow().map_or(0, |s| s.active));
     let TabStrip { tabs, close, prev: tabs_prev, next: tabs_next, plus, first: tab_first, visible: tab_visible } = layout_tabs(cw, n, active);
     let (by0, by1, bs) = (sc(44), sc(80), sc(36));
@@ -161,7 +205,7 @@ pub unsafe fn remote_tab_drag(h: HWND, sx: i32, sy: i32) -> Option<usize> {
     ScreenToClient(chrome, &mut p);
     let mut cr: RECT = std::mem::zeroed();
     GetClientRect(chrome, &mut cr);
-    let slot = if p.y >= 0 && p.y < sc(40) { tab_gap(&layout(cr.right, n).tabs, p.x) } else { n };
+    let slot = if p.y >= 0 && p.y < tab_zone() { tab_gap(&layout(cr.right, n).tabs, p.x) } else { n };
     if REMOTE_HOVER.replace(Some(slot)) != Some(slot) { InvalidateRect(chrome, ptr::null(), 0); }
     Some(slot)
 }

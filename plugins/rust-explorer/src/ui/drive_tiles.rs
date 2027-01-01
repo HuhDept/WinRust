@@ -57,7 +57,11 @@ pub(crate) unsafe fn leave(list: HWND) {
 /// The usage bar of a drive like Windows' "This PC": accent, red once the drive is more than 90 % full.
 pub(crate) unsafe fn usage_bar(dc: HDC, bar: RECT, back: u32, (free, total): (u64, u64)) {
     let (h, used) = (bar.bottom - bar.top, 1.0 - free as f32 / total as f32);
-    fill(dc, bar, mix(back, pal().text, 0.12), h);
+    // stock Windows 11 Explorer: a light track (#E6E6E6) in the dark look, a darker one in the light look
+    let track = if win11::active() {
+        if winrust_common::style::style().light() { mix(back, pal().text, 0.25) } else { winrust_common::style::rgb(0xE6, 0xE6, 0xE6) }
+    } else { mix(back, pal().text, 0.12) };
+    fill(dc, bar, track, h);
     let w = ((bar.right - bar.left) as f32 * used) as i32;
     fill(dc, rc(bar.left, bar.top, bar.left + w.max(h), bar.bottom), if used > 0.9 { winrust_common::style::BAD } else { pal().accent }, h);
 }

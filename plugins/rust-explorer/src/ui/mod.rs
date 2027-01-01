@@ -22,6 +22,8 @@ mod grid_hit;
 mod range_sel;
 mod empty_click;
 mod list_proc;
+pub(crate) mod win11;
+pub(crate) mod win11_frame;
 mod tab_bar;
 mod layout;
 mod paint;
@@ -88,16 +90,29 @@ pub use breadcrumbs::{crumb_at_client, crumb_path};
 pub(crate) use breadcrumbs::*;
 
 // The colours come from the WinRust style the topbar gear picks (normal, terminal, dock, tiling): the same palette as the bar.
-pub use winrust_common::style::{pal, ui_face};
+// In the native Windows 11 look (win11) they are stock Explorer's own colours instead.
+pub use winrust_common::style::ui_face;
+pub fn pal() -> &'static winrust_common::style::Pal { win11::pal() }
 // sunk surfaces: darker than the window on the dark styles, white on the light one
 // a background the user picked is used as is: darkened, a white one turned grey (#355)
 pub(crate) fn own_bg() -> bool { winrust_common::style::custom_colors().is_some_and(|c| c[0] != u32::MAX) }
-pub fn listbg() -> u32 { if own_bg() { pal().bg } else if winrust_common::style::style().light() { winrust_common::style::card() } else { mix(pal().bg, 0, 0.22) } }
-pub fn pill() -> u32 { if own_bg() { mix(pal().bg, pal().text, 0.06) } else if winrust_common::style::style().light() { mix(pal().bg, pal().text, 0.06) } else { mix(pal().bg, 0, 0.35) } }
+pub fn listbg() -> u32 {
+    if win11::active() { win11::tok().content }
+    else if own_bg() { pal().bg }
+    else if winrust_common::style::style().light() { winrust_common::style::card() }
+    else { mix(pal().bg, 0, 0.22) }
+}
+pub fn pill() -> u32 {
+    if win11::active() { win11::tok().pill }
+    else if own_bg() || winrust_common::style::style().light() { mix(pal().bg, pal().text, 0.06) }
+    else { mix(pal().bg, 0, 0.35) }
+}
 pub fn off() -> u32 { mix(pal().dim, pal().bg, 0.45) }
 
 pub const CHROME_H: i32 = 88;
 pub const STATUS_H: i32 = 26;
+/// Height of the tab strip row (a dragged tab still belongs to it): the native look's first chrome row, 40 px otherwise.
+pub(crate) fn tab_zone() -> i32 { if win11::active() { sc(win11::ROW_H) } else { sc(40) } }
 pub(crate) const LIST_MARGIN: i32 = 32; // before Name and at the right edge of grouped icon views
 
 pub(crate) const WM_MOUSELEAVE: u32 = 0x02A3; // not exported under the enabled features

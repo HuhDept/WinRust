@@ -6,6 +6,10 @@ pub(crate) use events::dispatch_loop_key;
 pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         winrust_common::launch::refresh_env(m, lp);
+        // the native Windows 11 look keeps the tabs in the title strip: the caption buttons and the drag areas are served here
+        if !desk() && m != WM_NULL && ui::win11::active() {
+            if let Some(r) = ui::win11_frame::message(h, m, wp, lp) { return r; }
+        }
         if !desk() && m != WM_NULL && m == pins::changed_msg() { if wp != h as usize { ui::nav_refresh_pins(); } return 0; }
         if !desk() && m != WM_NULL && m == folders::changed_msg() { if wp != h as usize && !ui::searching() && folders::changed_is(lp, &cur_dir()) { reload_kept(h); } return 0; }
         if !desk() && m == WM_ACTIVATE {

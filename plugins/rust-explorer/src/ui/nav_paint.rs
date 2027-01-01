@@ -18,7 +18,9 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
     let dc = FRAME.with(|f| f.get(wdc, cr.right, cr.bottom));
     if dc.is_null() { EndPaint(hwnd, &ps); return; }
     BUSY.set(false);
-    let bg = CreateSolidBrush(pal().bg);
+    // the native Windows 11 look paints the pane in the list's own colour (#191919 dark, white light)
+    let navbg = if win11::active() { win11::tok().content } else { pal().bg };
+    let bg = CreateSolidBrush(navbg);
     FillRect(dc, &cr, bg);
     DeleteObject(bg);
     winrust_common::style::backdrop(dc, cr, sc(100) as f32 / 100.0);
@@ -51,8 +53,16 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
             let r = rc(sc(8), y, right, y + hgt);
             let (th, ta) = (hv(5000 + i as i32, hot == i as i32), hv(6000 + i as i32, here == Some(i)));
             let p = press_t(5000 + i as i32);
-            if th.max(ta) > 0.01 || p > 0.0 { fill(dc, r, mix(mix(mix(pal().bg, pal().hover, th), pal().active, ta), pal().accent, 0.3 * p), sc(10)); }
-            if ta > 0.01 { fill(dc, rc(r.left, y + sc(10), r.left + sc(3), y + hgt - sc(10)), mix(pal().active, pal().accent, ta), sc(3)); }
+            if th.max(ta) > 0.01 || p > 0.0 {
+                if win11::active() {
+                    // stock Explorer: selected rows are one grey pill (#333333 dark, #E4E4E4 light), hover a step lighter than the pane
+                    let t = win11::tok();
+                    fill(dc, r, mix(mix(mix(t.content, t.hover, th), t.sel, ta), pal().accent, 0.3 * p), sc(8));
+                } else {
+                    fill(dc, r, mix(mix(mix(pal().bg, pal().hover, th), pal().active, ta), pal().accent, 0.3 * p), sc(10));
+                }
+            }
+            if ta > 0.01 && !win11::active() { fill(dc, rc(r.left, y + sc(10), r.left + sc(3), y + hgt - sc(10)), mix(pal().active, pal().accent, ta), sc(3)); }
             let label = labels::color(&it.path);
             let is_fav = it.glyph == FAVORITE_GLYPH;
             let expandable = nav_tree::row_expandable(it);
@@ -89,10 +99,11 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
                 end -= sc(18);
             }
             if let Some(c) = label.filter(|_| !is_fav) { spot(dc, end - sc(8), (line.top + line.bottom) / 2, c); end -= sc(18); }
-            text(dc, &it.title, rc(line.left + sc(48), line.top, end, line.bottom), mix(pal().dim, pal().text, ta.max(th)), DT_LEFT);
+            let label_ink = if win11::active() { pal().text } else { mix(pal().dim, pal().text, ta.max(th)) };
+            text(dc, &it.title, rc(line.left + sc(48), line.top, end, line.bottom), label_ink, DT_LEFT);
             if let Some(drive) = it.cap {
                 let bar = rc(line.left + sc(48), y + sc(spacing.nav_bar), r.right - sc(14), y + sc(spacing.nav_bar + 4));
-                usage_bar(dc, bar, pal().bg, drive);
+                usage_bar(dc, bar, navbg, drive);
                 SelectObject(dc, f_small);
                 text(dc, &free_text(drive), rc(bar.left, bar.bottom + sc(1), r.right - sc(8), y + hgt - sc(2)), pal().dim, DT_LEFT);
             }

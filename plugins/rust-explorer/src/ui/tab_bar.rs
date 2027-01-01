@@ -13,8 +13,10 @@ pub(crate) struct TabMetrics {
 
 impl TabMetrics {
     pub(crate) fn current() -> Self {
+        // the native Windows 11 look puts the tabs in the title strip: a little taller, left of the caption buttons
+        let bottom = if win11::active() { sc(38) } else { sc(36) };
         Self {
-            top: sc(8), bottom: sc(36), pad: sc(12), gap: sc(4), min_w: sc(44), max_w: sc(220),
+            top: sc(8), bottom, pad: sc(12), gap: sc(4), min_w: sc(44), max_w: sc(220),
             close_w_min: sc(72), close_fit: sc(32), close_l: sc(26), close_r: sc(6), close_half_h: sc(10),
             plus_w: sc(26), nav_w: sc(24), btn_inset_y: sc(2), reserve_w: sc(36),
         }
@@ -118,6 +120,8 @@ impl TabScrollState {
     }
 
     pub(crate) fn resolve(&mut self, cw: i32, n: usize, active: usize, scale_key: i32, m: TabMetrics) -> TabStrip {
+        // the caption buttons take the right end of the title strip in the native look: tabs stay left of them
+        let cw = if win11::active() { (cw - win11_frame::caption_reserve(cw)).max(m.min_w) } else { cw };
         if active != self.last_active || cw != self.last_cw || scale_key != self.last_scale {
             (self.follow_active, self.last_active, self.last_cw, self.last_scale) = (true, active, cw, scale_key);
         }
@@ -228,7 +232,7 @@ pub unsafe fn over_tab_bar(lp: LPARAM) -> bool {
     ScreenToClient(tab, &mut pt);
     let mut cr: RECT = std::mem::zeroed();
     GetClientRect(tab, &mut cr);
-    pt.x >= 0 && pt.x < cr.right && pt.y >= 0 && pt.y < sc(40)
+    pt.x >= 0 && pt.x < cr.right && pt.y >= 0 && pt.y < tab_zone()
 }
 
 #[cfg(test)]

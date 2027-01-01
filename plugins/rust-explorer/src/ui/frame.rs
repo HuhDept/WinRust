@@ -86,6 +86,8 @@ pub unsafe fn restyle(h: HWND) {
         DeleteObject(f as HGDIOBJ);
     }
     dark_title(h);
+    win11_frame::attach(h); // the native look takes the caption row for the tabs; other styles give it back
+    nav_icons::reload(); // coloured pane icons follow the look unless the user picked one
     dark_mode();
     // the window class was registered with the old background brush (shows while a pane resizes)
     let old = SetClassLongPtrW(h, GCLP_HBRBACKGROUND, CreateSolidBrush(pal().bg) as isize);

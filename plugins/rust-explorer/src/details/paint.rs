@@ -60,7 +60,7 @@ pub(super) unsafe fn paint(h: HWND) {
     let dc = FRAME.with(|f| f.get(wdc, cr.right, cr.bottom));
     if dc.is_null() { EndPaint(h, &ps); return; }
     ui::frame_begin();
-    let bg = CreateSolidBrush(pal().bg);
+    let bg = CreateSolidBrush(if crate::ui::win11::active() { crate::ui::listbg() } else { pal().bg });
     FillRect(dc, &cr, bg);
     DeleteObject(bg);
     winrust_common::style::backdrop(dc, cr, sc(100) as f32 / 100.0);
