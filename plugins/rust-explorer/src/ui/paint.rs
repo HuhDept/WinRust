@@ -256,6 +256,9 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
         clear_breadcrumbs();
     }
 
+    if win11_chrome() {
+        fill(dc, rc(0, sc(CHROME_H) - sc(4), cr.right, sc(CHROME_H) - sc(4) + 1), pal().line, 0);
+    }
     fill(dc, rc(0, cr.bottom - 1, cr.right, cr.bottom), pal().line, 0); // hairline under the chrome
     FRAME.with(|f| f.show(wdc, &cr));
     SelectObject(dc, of);

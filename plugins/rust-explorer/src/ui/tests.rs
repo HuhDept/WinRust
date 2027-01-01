@@ -1261,4 +1261,40 @@ mod tab_overflow_tests {
         set_tabs(0, 0);
         reset_tab_scroll();
     }
+
+    #[test]
+    fn win11_chrome_places_address_above_command_bar_without_overlap() {
+        for dpi in [96, 144] {
+            set_dpi(dpi);
+            assert_eq!(chrome_height_for(sc(1400), true), sc(CHROME_H) + sc(44));
+            assert_eq!(chrome_height_for(sc(640), true), sc(CHROME_H) + sc(44));
+            for width in [200, 420, 720, 1000, 1400] {
+                let cw = sc(width);
+                let l = layout_for(cw, 2, true);
+                assert!(l.pill.right >= l.pill.left && l.pill.right <= cw, "pill bounds at w={width} dpi={dpi}");
+                if l.back.right > l.back.left {
+                    assert_eq!(l.pill.top, l.back.top, "address pill shares row 2 with nav buttons");
+                    assert!(l.back.right <= l.pill.left);
+                }
+                if l.search.right > l.search.left {
+                    assert_eq!(l.pill.top, l.search.top, "search shares row 2 with address pill");
+                    assert!(l.pill.right <= l.search.left);
+                }
+                // Command bar sits strictly below the address bar on row 3.
+                for r in [&l.new, &l.view, &l.side, &l.more].into_iter().chain(l.cmds.iter()) {
+                    if r.right > r.left {
+                        assert!(r.top >= l.pill.bottom, "command bar below address bar at w={width} dpi={dpi}");
+                        assert!(r.left >= 0 && r.right <= cw, "command bar in bounds at w={width} dpi={dpi}");
+                    }
+                }
+                let row3: Vec<RECT> = [&l.new, &l.view, &l.side, &l.more].into_iter().chain(l.cmds.iter()).copied().filter(|r| r.right > r.left).collect();
+                for (i, a) in row3.iter().enumerate() {
+                    for b in &row3[i + 1..] {
+                        assert!(a.right <= b.left || b.right <= a.left, "row 3 overlap at w={width} dpi={dpi}: {a:?} vs {b:?}");
+                    }
+                }
+            }
+        }
+        set_dpi(96);
+    }
 }
