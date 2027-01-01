@@ -495,6 +495,8 @@
 "rust_search.features_made_by_the_winrust" = "WinRust topluluğunun yaptığı özellikler. ✓ işareti moderatörün kontrol edip imzaladığını gösterir"
 "rust_search.search_mods" = "Mod ara"
 "rust_search.all" = "Tümü"
+"rust_search.email" = "E-posta"
+"rust_search.images" = "Resimler"
 "rust_search.checked_2" = "✓ Kontrol edildi"
 "rust_search.installed_2" = "Yüklü"
 "rust_search.how_to_write_mods" = "Mod yazma rehberi"

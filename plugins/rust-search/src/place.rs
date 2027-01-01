@@ -93,7 +93,7 @@ fn extension(name: &str) -> &str {
 }
 
 /// What a person writes, scans, photographs, records or receives, not what a program or a build makes: what it is in the user's
-/// own folders, and anywhere else.
+/// own folders, and anywhere else. The row of the search card has types, too (rs-launcher/filter.rs): its test fails for one that is missing here.
 fn document(name: &str, ext: &str) -> Option<(Kind, Kind)> {
     if name.starts_with("~$") {
         return None; // Office keeps it beside a file that is open, under that file's name and type
@@ -103,7 +103,7 @@ fn document(name: &str, ext: &str) -> Option<(Kind, Kind)> {
     e.copy_from_slice(ext.as_bytes());
     e.make_ascii_lowercase();
     match &*e {
-        b"doc" | b"docx" | b"docm" | b"dot" | b"dotx" | b"rtf" | b"odt" | b"xls" | b"xlsx" | b"xlsm" | b"xlsb" | b"ods" => Some((Kind::OwnOffice, Kind::Office)),
+        b"doc" | b"docx" | b"docm" | b"dot" | b"dotx" | b"rtf" | b"odt" | b"xls" | b"xlsx" | b"xlsm" | b"xlsb" | b"xltx" | b"ods" => Some((Kind::OwnOffice, Kind::Office)),
         b"pdf" | b"xps" | b"oxps" | b"epub" | b"one" | b"pages" | b"ppt" | b"pptx" | b"pptm" | b"pps" | b"ppsx" | b"odp" | b"p7m"
         | b"vsd" | b"vsdx" | b"drawio" | b"pub" | b"mpp" | b"mdb" | b"accdb" | b"dwg" | b"dxf" => Some((Kind::OwnPaper, Kind::Paper)),
         b"txt" | b"md" | b"csv" | b"rdp" | b"msg" | b"eml" | b"pst" | b"ics" | b"vcf"

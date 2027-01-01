@@ -1,4 +1,4 @@
-use super::{REQUEST_MAX, is_wildcard, sort_paths, wildcard_match};
+use super::{REQUEST_MAX, has_type, is_wildcard, sort_paths, types_of, wildcard_match};
 use std::{fs, io, path::{Path, PathBuf}};
 
 /// One line of `%APPDATA%\WinRust\search-exclude.txt`. `D:\Builds` hides that folder and everything in it, `W:` the whole
@@ -153,7 +153,8 @@ fn toggle_pin_at(f: &Path, path: &str) -> io::Result<bool> {
 
 /// Moves the pins whose file name holds every query term (the service's own match rule) to the front of `paths`, best
 /// match first, and returns how many there are. A matching pin the services did not return (cut by their 100-row limit,
-/// or no service running) is added if `exists` says it is still there. An empty query pins nothing.
+/// or no service running) is added if `exists` says it is still there. An empty query pins nothing. A pinned shortcut has
+/// the type of the file it is named after as well: `Invoice.xlsx.lnk` stays among the Excel files.
 pub fn pin_first(paths: &mut Vec<String>, q: &str, pins: &[String], exists: impl Fn(&str) -> bool) -> usize {
     let terms: Vec<String> = q.split_whitespace().map(|t| t.to_lowercase()).collect();
     if terms.is_empty() || pins.is_empty() {
@@ -163,7 +164,9 @@ pub fn pin_first(paths: &mut Vec<String>, q: &str, pins: &[String], exists: impl
     for pin in pins {
         let l = pin.to_lowercase();
         let file = l.rsplit('\\').next().unwrap_or(&l);
-        if !terms.iter().all(|t| if is_wildcard(t) { wildcard_match(file, t) } else { file.contains(t.as_str()) }) || front.iter().any(|f| f.eq_ignore_ascii_case(pin)) {
+        let typed = |types: &str| has_type(file, types) || file.strip_suffix(".lnk").is_some_and(|document| has_type(document, types));
+        let fits = |t: &String| types_of(t).map_or_else(|| if is_wildcard(t) { wildcard_match(file, t) } else { file.contains(t.as_str()) }, typed);
+        if !terms.iter().all(fits) || front.iter().any(|f| f.eq_ignore_ascii_case(pin)) {
             continue;
         }
         match paths.iter().position(|p| p.eq_ignore_ascii_case(pin)) {

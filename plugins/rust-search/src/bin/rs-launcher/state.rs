@@ -83,6 +83,8 @@ pub(crate) struct St {
     pub(crate) checking_drives: bool,
     pub(crate) room: i32,
     pub(crate) recent: bool, // `results` is the search history (empty query), not an answer to a query
+    pub(crate) filter: usize, // the chosen type of files, as a place in the row under the text; 0 = all
+    pub(crate) named: usize,  // the one in the window's title: 0 as well while the row is not there
     pub(crate) top: usize, // first visible result
     pub(crate) sel: usize,
     pub(crate) stale: bool, // the text changed, `results` still belong to the old one
@@ -163,14 +165,14 @@ pub(crate) fn ask(q: &str) -> Vec<String> {
     winrust_common::search::ask_all(q)
 }
 
-/// Asks every drive's service; if nothing matched, retries with the query flipped to the opposite keyboard layout.
-pub(crate) fn ask_with_layout(q: &str) -> Vec<String> {
-    let found = ask(q);
+/// Asks every drive's service for files of `types` ("" = all); if nothing matched, retries with the query flipped to the opposite keyboard layout.
+pub(crate) fn ask_with_layout(q: &str, types: &str) -> Vec<String> {
+    let found = ask(&filter::request(q, types));
     if !found.is_empty() {
         return found;
     }
     let flipped = winrust_common::search::flip_layout(q);
-    if flipped == q { found } else { ask(&flipped) }
+    if flipped == q { found } else { ask(&filter::request(&flipped, types)) }
 }
 
 pub(crate) fn is_app(path: &str) -> bool {
@@ -220,7 +222,7 @@ pub(crate) fn run_labels(line: &str, src: Option<run::Src>) -> (String, String) 
 pub(crate) fn target_height(s: &St) -> f32 {
     let p = |v: i32| v as f32 * s.scale;
     let rows = s.results.len().clamp(1, drives::rows(s)) as i32;
-    let base = p(history_h(s)) + if s.text.is_empty() && s.results.is_empty() { p(INPUT_H) } else { p(INPUT_H + PAD + rows * ROW_H + if s.results.is_empty() { PAD } else { FOOT_H }) };
+    let base = p(history_h(s)) + if s.text.is_empty() && s.results.is_empty() { p(INPUT_H) } else { p(INPUT_H + filter::height(s) + PAD + rows * ROW_H + if s.results.is_empty() { PAD } else { FOOT_H }) };
     if s.purge.is_some() {
         p(history_h(s)+INPUT_H + PAD + PANEL_H)
     } else if let Some(m) = &s.menu {
@@ -268,19 +270,22 @@ mod tests {
     fn missing_drive_notice_has_its_own_space_even_when_a_shortcut_matches() {
         for results in [vec![], vec![r"C:\Examples\Budget.xlsb.lnk".to_string()]] {
             let mut s = St { scale: 1.5, results, text: "Budget xlsb".encode_utf16().collect(), ..St::default() };
-            let normal = target_height(&s);
-            s.missing = vec!['D'];
-            assert!(target_height(&s) >= normal + FOOT_H as f32 * s.scale);
+            // the height the notice takes
+            let notice = |s: &mut St| {
+                s.missing = vec!['D'];
+                let with = target_height(s);
+                s.missing.clear();
+                with - target_height(s)
+            };
+            assert!(notice(&mut s) >= FOOT_H as f32 * s.scale);
             s.run = true;
-            assert_eq!(target_height(&s), normal);
+            assert_eq!(notice(&mut s), 0.0);
             s.run = false;
             s.rename = Some("Budget.xlsb.lnk".into());
-            assert_eq!(target_height(&s), normal);
+            assert_eq!(notice(&mut s), 0.0);
             s.rename = None;
             s.text.clear();
-            let recent = target_height(&s);
-            s.missing.clear();
-            assert_eq!(target_height(&s), recent);
+            assert_eq!(notice(&mut s), 0.0);
         }
     }
 

@@ -628,6 +628,8 @@
 "rust_search.features_made_by_the_winrust" = "WinRust 커뮤니티가 만든 기능입니다. ✓는 중재자가 검토하고 서명했음을 의미합니다"
 "rust_search.search_mods" = "모드 검색"
 "rust_search.all" = "전체"
+"rust_search.email" = "메일"
+"rust_search.images" = "이미지"
 "rust_search.checked_2" = "✓ 검토됨"
 "rust_search.installed_2" = "설치됨"
 "rust_search.how_to_write_mods" = "모드 작성 방법"

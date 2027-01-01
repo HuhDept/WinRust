@@ -597,6 +597,8 @@
 "rust_search.features_made_by_the_winrust" = "WinRust 社区制作的功能。✓ 表示已由审核员审核并签名"
 "rust_search.search_mods" = "搜索模组"
 "rust_search.all" = "全部"
+"rust_search.email" = "邮件"
+"rust_search.images" = "图片"
 "rust_search.checked_2" = "✓ 已审核"
 "rust_search.installed_2" = "已安装"
 "rust_search.how_to_write_mods" = "如何编写模组"

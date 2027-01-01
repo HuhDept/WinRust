@@ -180,7 +180,8 @@ fn rank_key(path: &str, full_q: &str, first: &str) -> (u8, u8, u8, usize, usize,
 
 /// Re-ranks merged cross-drive paths with Start Menu apps and closer name matches first.
 pub fn sort_paths(paths: &mut [String], q: &str) {
-    let terms: Vec<String> = q.split_whitespace().map(|t| rank_text(&t.to_lowercase()).to_string()).filter(|t| !t.is_empty()).collect();
+    let words = q.split_whitespace().map(str::to_lowercase).filter(|t| types_of(t).is_none());
+    let terms: Vec<String> = words.map(|t| rank_text(&t).to_string()).filter(|t| !t.is_empty()).collect();
     let full_q = terms.join(" ");
     let first = terms.first().map(String::as_str).unwrap_or("");
     paths.sort_by_cached_key(|p| rank_key(p, &full_q, first));
@@ -189,35 +190,20 @@ pub fn sort_paths(paths: &mut [String], q: &str) {
 mod battery;
 mod drives;
 mod folder;
+mod reply;
 mod rules;
+mod types;
 mod wildcard;
 pub use battery::{BATTERY_KEY, BATTERY_SUBKEY, BATTERY_VAL, pause_on_battery};
 pub use drives::drive_replies;
 pub use folder::{NAMED, NAMED_ALL, NAMED_MAX, names_in};
+pub use reply::ask_excluding;
 pub use rules::{
     Exclude, exclude_file, excludes, hidden, is_pinned, parse_excludes, pin_first, pins, pins_file,
     request, toggle_pin,
 };
+pub use types::{has_type, types_of};
 pub use wildcard::{is_wildcard, rank_text, wildcard_match};
-
-/// `ask` with the user's exclusions. The service drops excluded paths before it cuts its reply to 100, so a big excluded
-/// folder cannot crowd out the rest. A service from before exclusions finds nothing for such a query (a path in the query
-/// matches no file name): it is then asked the plain query. Either way the reply is filtered here too. None also for a
-/// drive that is excluded as a whole.
-pub fn ask_excluding(d: char, q: &str, rules: &[Exclude]) -> Option<io::Result<String>> {
-    let mine: Vec<&Exclude> = rules.iter().filter(|r| r.drive.is_none_or(|x| x == d)).collect();
-    if mine.is_empty() {
-        return ask(d, q);
-    }
-    if mine.iter().any(|r| r.hides_drive(d)) {
-        return None;
-    }
-    let reply = match ask(d, &request(q, &mine))? {
-        Ok(s) if s.is_empty() => ask(d, q)?,
-        r => r,
-    };
-    Some(reply.map(|s| s.lines().filter(|l| !hidden(rules, l)).map(|l| format!("{l}\n")).collect()))
-}
 
 /// Result paths from every drive's service (the "... N more" line dropped), minus what the user excluded, pinned
 /// matches first. Empty when no service runs and nothing pinned matches.

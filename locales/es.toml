@@ -606,6 +606,8 @@
 "rust_search.features_made_by_the_winrust" = "Funciones creadas por la comunidad de WinRust. ✓ significa revisado y firmado por un moderador"
 "rust_search.search_mods" = "Buscar mods"
 "rust_search.all" = "Todos"
+"rust_search.email" = "Correo"
+"rust_search.images" = "Imágenes"
 "rust_search.checked_2" = "✓ Revisado"
 "rust_search.installed_2" = "Instalado"
 "rust_search.how_to_write_mods" = "Cómo escribir mods"

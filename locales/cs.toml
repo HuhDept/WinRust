@@ -627,6 +627,8 @@
 "rust_search.features_made_by_the_winrust" = "Funkce vytvořené komunitou WinRust. ✓ znamená zkontrolováno a podepsáno moderátorem"
 "rust_search.search_mods" = "Hledat mody"
 "rust_search.all" = "Vše"
+"rust_search.email" = "E-mail"
+"rust_search.images" = "Obrázky"
 "rust_search.checked_2" = "✓ Zkontrolováno"
 "rust_search.installed_2" = "Nainstalováno"
 "rust_search.how_to_write_mods" = "Jak psát mody"

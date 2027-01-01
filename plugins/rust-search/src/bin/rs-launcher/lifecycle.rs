@@ -85,6 +85,7 @@ pub(crate) unsafe fn drop_gone(h: HWND) {
 
 pub(crate) unsafe fn show(h: HWND, run: bool) {
     load_mods(h);
+    filter::reset(h);
     let (x, y) = {
         let mut pt: POINT = zeroed();
         GetCursorPos(&mut pt);
@@ -207,6 +208,14 @@ pub(crate) const WM_RESULTS: u32 = WM_APP + 8;
 pub(crate) static QUERY_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 pub(crate) static ANSWER: std::sync::Mutex<Option<(u64, Vec<String>)>> = std::sync::Mutex::new(None);
 
+/// Hands the rows to the card, unless the user has typed on.
+fn answer(hw: isize, seq: u64, rows: Vec<String>) {
+    if QUERY_SEQ.load(std::sync::atomic::Ordering::SeqCst) == seq {
+        *ANSWER.lock().unwrap() = Some((seq, rows));
+        unsafe { PostMessageW(hw as HWND, WM_RESULTS, 0, 0) };
+    }
+}
+
 pub(crate) unsafe fn refresh(h: HWND) {
     use std::sync::atomic::Ordering::SeqCst;
     let q = st(|s| String::from_utf16_lossy(&s.text));
@@ -220,13 +229,18 @@ pub(crate) unsafe fn refresh(h: HWND) {
     if q.trim_start().starts_with(content::PREFIX) {
         return search_text(h, seq, q);
     }
+    let types = filter::types();
     std::thread::spawn(move || {
         // Pinned matches precede calculator, commands and mods so Enter opens them.
-        let mut found = ask_with_layout(&q);
-        winrust_common::apps::include_system_links(&mut found, &q);
+        let mut found = ask_with_layout(&q, types);
+        filter::add_tools(&mut found, &q, types);
         let pins = winrust_common::search::pins();
         let n = found.iter().take_while(|p| winrust_common::search::is_pinned(&pins, p)).count();
         let mut res: Vec<String> = found.drain(..n).collect();
+        if !types.is_empty() {
+            res.extend(place::ordered(found)); // files only: an app, a sum or a mod has no type
+            return answer(hw, seq, res);
+        }
         // apps next, Start Menu shortcuts and Apps folder entries ranked together: Store apps (the new Outlook, Settings,
         // Calculator) have no file whose name is the app's, so only the Apps folder finds them. Among equally good
         // matches the ones launched more often (here or from Start) lead. A pinned one leads them all.
@@ -239,10 +253,7 @@ pub(crate) unsafe fn refresh(h: HWND) {
         res.extend(quick::answers(&q, &mods, winrust_common::proc::list));
         res.extend(mods_rt::search_rows(&q, &scripts));
         res.extend(place::ordered(found));
-        if QUERY_SEQ.load(SeqCst) == seq {
-            *ANSWER.lock().unwrap() = Some((seq, res));
-            unsafe { PostMessageW(hw as HWND, WM_RESULTS, 0, 0) };
-        }
+        answer(hw, seq, res);
     });
 }
 
@@ -256,12 +267,7 @@ pub(crate) unsafe fn search_text(h: HWND, seq: u64, q: String) {
     apply_results(h, vec![hint(winrust_common::tr!("rust_search.reading_files"))]);
     let hw = h as isize;
     std::thread::spawn(move || {
-        let post = |res: Vec<String>| {
-            if QUERY_SEQ.load(SeqCst) == seq {
-                *ANSWER.lock().unwrap() = Some((seq, res));
-                unsafe { PostMessageW(hw as HWND, WM_RESULTS, 0, 0) };
-            }
-        };
+        let post = |res: Vec<String>| answer(hw, seq, res);
         // matches appear as they are found: a first search over cold files can take minutes
         let res = match content::search(&query, || QUERY_SEQ.load(SeqCst) == seq, |sofar| post(sofar.to_vec())) {
             Some(found) if !found.is_empty() => found,

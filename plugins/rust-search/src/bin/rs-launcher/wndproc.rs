@@ -15,7 +15,7 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
     }
     if m == winrust_common::style::msg() {
         winrust_common::style::reload();
-        SetWindowTextW(h, wide(launcher_title()).as_ptr());
+        filter::name_window(h);
         apply_style(h);
         InvalidateRect(h, null(), 0);
         return 0;
@@ -223,6 +223,8 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
                             s.reset_edit(false);
                         });
                         text_changed(h);
+                    } else {
+                        filter::tab(h, GetKeyState(VK_SHIFT as i32) < 0);
                     }
                 }
                 _ => return 0,
@@ -303,7 +305,7 @@ unsafe fn open_selected_menu(h: HWND) {
     finish_ime(h);
     let (row, x, y) = st(|s| {
         let p = |v: i32| (v as f32 * s.scale).round() as i32;
-        (s.sel, p(W / 3), p(history_h(s) + INPUT_H + PAD + (s.sel.saturating_sub(s.top)) as i32 * ROW_H + ROW_H / 2))
+        (s.sel, p(W / 3), p(history_h(s) + INPUT_H + filter::height(s) + PAD + (s.sel.saturating_sub(s.top)) as i32 * ROW_H + ROW_H / 2))
     });
     if st(|s| s.rename.is_none() && s.purge.is_none() && s.results.get(row).is_some_and(|r| s.run || quick::split(r).is_none())) { open_menu(h, row, x, y); }
 }

@@ -501,6 +501,8 @@
 "rust_search.features_made_by_the_winrust" = "WinRust コミュニティ製の機能。✓ はモデレーターが確認・署名済み"
 "rust_search.search_mods" = "MOD を検索"
 "rust_search.all" = "すべて"
+"rust_search.email" = "メール"
+"rust_search.images" = "画像"
 "rust_search.checked_2" = "✓ 確認済み"
 "rust_search.installed_2" = "インストール済み"
 "rust_search.how_to_write_mods" = "MOD の書き方"

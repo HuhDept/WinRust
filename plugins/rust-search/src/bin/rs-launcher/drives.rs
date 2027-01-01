@@ -20,11 +20,20 @@ pub(super) fn visible(s: &St) -> bool {
     !s.checking_drives && !s.missing.is_empty() && !s.text.is_empty() && !s.run && s.rename.is_none() && s.menu.is_none() && s.purge.is_none()
 }
 
-/// On short work areas scroll the results, keeping the action inside the card even at high DPI.
+/// On short work areas scroll the results, keeping the action and the footer inside the card even at high DPI.
 pub(super) fn rows(s: &St) -> usize {
-    if !visible(s) || s.room <= 0 { return MAX_ROWS; }
-    let fixed = history_h(s) + INPUT_H + 2 * (PAD + FOOT_H);
+    if !(visible(s) || filter::visible(s)) || s.room <= 0 { return MAX_ROWS; }
+    let fixed = history_h(s) + INPUT_H + filter::height(s) + PAD + FOOT_H + if visible(s) { PAD + FOOT_H } else { 0 };
     (((s.room as f32 / s.scale) as i32 - fixed) / ROW_H).clamp(1, MAX_ROWS as i32) as usize
+}
+
+/// The card has room for fewer rows than before: the selected one stays on it.
+pub(super) fn keep_selected(s: &mut St) {
+    let page = rows(s);
+    if s.sel >= s.top + page {
+        s.top = s.sel + 1 - page;
+        s.sel_f = (s.sel - s.top) as f32;
+    }
 }
 
 fn rect(s: &St) -> RECT {
@@ -109,10 +118,7 @@ pub(super) unsafe fn receive(h: HWND) {
         if update.requested { s.busy = false; }
         s.missing = update.report.drives;
         s.needs_install = update.report.needs_install;
-        if visible(s) && s.sel >= s.top + rows(s) {
-            s.top = s.sel + 1 - rows(s);
-            s.sel_f = (s.sel - s.top) as f32;
-        }
+        keep_selected(s);
         s.th = target_height(s);
         s.ta > 0.0 && !s.run
     });

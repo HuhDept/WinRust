@@ -151,6 +151,7 @@ Dosya sonuçlarının üzerinde hesap makinesi (`2+2*2` yazın, Enter ile sonucu
 
 - Sonuçlardan çıkarmak istediğiniz konumları `%APPDATA%\WinRust\search-exclude.txt` dosyasına satır başına bir tane yazın. `D:\Builds` klasörü ve içeriğini, `W:` tüm sürücüyü, `node_modules` ise her konumda bu adı taşıyan dosya ve klasörleri dışlar. Değişiklik bir sonraki aramada geçerlidir.
 - Bir sürücünün dizine eklenmesini durdurmak için Görev Zamanlayıcı’yı yönetici olarak açıp `rs-search-<letter>` görevini devre dışı bırakın. Güncelleme ve yeniden kurulum bu tercihi korur.
+- Yalnızca bir türdeki dosyaları görmek için arama kutusunun altındaki adına tıklayın veya Tab tuşuna basın (Excel, Word, PDF ve diğerleri). `ext:` yazarak da seçebilirsiniz: `fatura ext:dwg`, konsolda `rs fatura ext:pdf,docx`.
 - Dosya içeriğinde aramak için `text:phrase *.rs C:\folder` kullanın. Uzantı ve klasör isteğe bağlıdır. Varsayılan konum kullanıcı profilinizdir. Düz metin, PDF ve Office belgeleri en son değiştirilenlerden başlanarak okunur. Arka planda içerik dizini oluşturulmaz. İlk arama dosyaları okuduğundan ve antivirüs her dosyayı açılırken taradığından dakikalar sürebilir. Sonrakiler saniyeler sürer. Veriler `%LOCALAPPDATA%\rs-search\content.bin` dosyasında saklanır. Yüz binlerce dosya için birkaç yüz MB gerekebilir.
 
 **Windows’ta yapılan değişiklikler.** Windows Search hizmeti devre dışı bırakılır, SearchHost.exe engellenir ve görev çubuğundaki arama kutusu gizlenir.

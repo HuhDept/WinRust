@@ -601,6 +601,8 @@
 "rust_search.features_made_by_the_winrust" = "Фишки от сообщества WinRust. ✓ — проверено и подписано модератором"
 "rust_search.search_mods" = "Поиск модов"
 "rust_search.all" = "Все"
+"rust_search.email" = "Почта"
+"rust_search.images" = "Изображения"
 "rust_search.checked_2" = "✓ Проверенные"
 "rust_search.installed_2" = "Установленные"
 "rust_search.how_to_write_mods" = "Как писать моды"

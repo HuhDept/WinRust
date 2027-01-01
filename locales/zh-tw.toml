@@ -623,6 +623,8 @@
 "rust_search.features_made_by_the_winrust" = "WinRust 社群製作的功能。✓ 代表已經過審核員審查並簽章"
 "rust_search.search_mods" = "搜尋模組"
 "rust_search.all" = "全部"
+"rust_search.email" = "郵件"
+"rust_search.images" = "圖片"
 "rust_search.checked_2" = "✓ 已審核"
 "rust_search.installed_2" = "已安裝"
 "rust_search.how_to_write_mods" = "如何編寫模組"
