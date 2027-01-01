@@ -47,6 +47,15 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
             second::invalidate();
             relook(true);
         }).hint(tr!("topbar.the_bar_gets_wider_each_window_has_a_row")));
+        if crate::opt(Opt::SideTitles) != 0 && !crate::mac() {
+            let mut widths = vec![(0u32, tr!("topbar.auto").to_string())];
+            widths.extend([140u32, 160, 180, 200, 220, 260, 300, 350, 400].into_iter().map(|n| (n, format!("{n} px"))));
+            rows.insert(3, choice(tr!("topbar.side_bar_width"), &widths, crate::opt(Opt::SideWidth), |v| {
+                crate::set_opt(Opt::SideWidth, v);
+                second::invalidate();
+                relook(true);
+            }));
+        }
     }
     if st::autohide() {
         // 1 ms is "immediately" (0 in the file still means unset: the 2 s default); listed first
