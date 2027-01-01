@@ -1183,3 +1183,15 @@
 "rust_settings.ctx_custom_prompt" = "Etichetta | Eseguibile | Argomenti ({path}, {dir}, {name}) | all/file/dir"
 "rust_settings.ctx_custom_invalid" = "Usa: Etichetta | Eseguibile | [Argomenti] | [all/file/dir]"
 "rust_settings.ctx_custom_added" = "Voce personalizzata del menu contestuale aggiunta"
+
+"rust_settings.automatically_upload_screenshots" = "Carica automaticamente le schermate"
+
+"rust_settings.automatically_upload_screenshots_hint" = "Carica subito le schermate e copia il collegamento negli appunti."
+
+"rust_settings.k_1_hour" = "1 ora"
+
+"rust_settings.k_12_hours" = "12 ore"
+
+"rust_settings.k_24_hours" = "24 ore"
+
+"rust_settings.k_72_hours" = "72 ore"

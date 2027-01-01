@@ -625,3 +625,5 @@
 "rust_search.mods_installed" = "{} mod  ·  {} installate"
 "rust_search.winrust_mod_store" = "Store delle mod WinRust"
 "rust_search.issue_from_winrust_store" = "Segnalazione dallo store WinRust"
+
+"rust_search.mod_refused_unsigned" = "Il mod {file} è stato ritirato o non corrisponde più alla versione controllata da un moderatore e non verrà eseguito."
