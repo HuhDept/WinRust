@@ -40,6 +40,7 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
         let il = SHGetFileInfoW(w("C:\\").as_ptr(), 0, &mut fi, size_of::<SHFILEINFOW>() as u32, SHGFI_SYSICONINDEX | SHGFI_SMALLICON);
         put(list, LVM_SETIMAGELIST, LVSIL_SMALL as usize, il as isize);
         if desk() {
+            desk::shell_hint::mark_desktop_non_rude(h);
             SetWindowTheme(list, w("Explorer").as_ptr(), ptr::null()); // modern translucent selection instead of classic solid blue
             apply_icon_size(list);
             desktop::shadow::init();
