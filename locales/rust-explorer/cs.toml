@@ -246,7 +246,7 @@
 "rust_explorer.hidden_items" = "Skryté položky"
 "rust_explorer.group_by_date" = "Seskupit podle data"
 "rust_explorer.group_by_type" = "Seskupit podle typu"
-"rust_explorer.all_folders_in_one_window" = "Všechny složky v jednom okně"
+"rust_explorer.all_folders_in_one_window" = "Otevírat složky jako karty v jednom okně"
 "rust_explorer.disk_usage_winrust_disk" = "Využití disku (WinRust Disk)"
 "rust_explorer.properties" = "Vlastnosti"
 "rust_explorer.sort_icons_by_name" = "Seřadit ikony podle názvu"

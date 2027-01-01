@@ -95,7 +95,7 @@
 "rust_explorer.protected_operating_system_files" = "Beveiligde besturingssysteembestanden"
 "rust_explorer.group_by_date" = "Groeperen op datum"
 "rust_explorer.group_by_type" = "Groeperen op type"
-"rust_explorer.all_folders_in_one_window" = "Alle mappen in één venster"
+"rust_explorer.all_folders_in_one_window" = "Mappen openen als tabbladen in één venster"
 "rust_explorer.auto_calculate_folder_sizes" = "Mapgrootten automatisch berekenen"
 "rust_explorer.open_zip_files_with_the_default_app" = ".zip-bestanden openen met de standaard-app"
 "rust_explorer.disk_usage_winrust_disk" = "Schijfgebruik (WinRust Disk)"

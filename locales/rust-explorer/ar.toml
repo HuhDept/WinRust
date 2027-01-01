@@ -92,7 +92,7 @@
 "rust_explorer.protected_operating_system_files" = "ملفات نظام التشغيل المحمية"
 "rust_explorer.group_by_date" = "تجميع حسب التاريخ"
 "rust_explorer.group_by_type" = "تجميع حسب النوع"
-"rust_explorer.all_folders_in_one_window" = "كل المجلدات في نافذة واحدة"
+"rust_explorer.all_folders_in_one_window" = "فتح المجلدات كعلامات تبويب في نافذة واحدة"
 "rust_explorer.auto_calculate_folder_sizes" = "حساب أحجام المجلدات تلقائيًا"
 "rust_explorer.open_zip_files_with_the_default_app" = "فتح ملفات .zip بالتطبيق الافتراضي"
 "rust_explorer.disk_usage_winrust_disk" = "استخدام القرص (WinRust Disk)"

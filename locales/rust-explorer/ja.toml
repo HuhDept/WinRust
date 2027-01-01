@@ -93,7 +93,7 @@
 "rust_explorer.protected_operating_system_files" = "保護されたオペレーティング システム ファイル"
 "rust_explorer.group_by_date" = "日付でグループ化"
 "rust_explorer.group_by_type" = "種類でグループ化"
-"rust_explorer.all_folders_in_one_window" = "すべてのフォルダーを 1 つのウィンドウで"
+"rust_explorer.all_folders_in_one_window" = "フォルダを1つのウィンドウのタブで開く"
 "rust_explorer.auto_calculate_folder_sizes" = "フォルダーサイズを自動計算"
 "rust_explorer.open_zip_files_with_the_default_app" = ".zip ファイルを既定のアプリで開く"
 "rust_explorer.disk_usage_winrust_disk" = "ディスク使用量 (WinRust Disk)"

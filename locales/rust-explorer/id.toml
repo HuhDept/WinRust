@@ -95,7 +95,7 @@
 "rust_explorer.protected_operating_system_files" = "File sistem operasi yang dilindungi"
 "rust_explorer.group_by_date" = "Kelompokkan menurut tanggal"
 "rust_explorer.group_by_type" = "Kelompokkan menurut tipe"
-"rust_explorer.all_folders_in_one_window" = "Semua folder dalam satu jendela"
+"rust_explorer.all_folders_in_one_window" = "Buka folder sebagai tab dalam satu jendela"
 "rust_explorer.auto_calculate_folder_sizes" = "Hitung ukuran folder otomatis"
 "rust_explorer.open_zip_files_with_the_default_app" = "Buka file .zip dengan aplikasi bawaan"
 "rust_explorer.disk_usage_winrust_disk" = "Pemakaian disk (WinRust Disk)"

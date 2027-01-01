@@ -95,7 +95,7 @@
 "rust_explorer.protected_operating_system_files" = "Защищённые системные файлы"
 "rust_explorer.group_by_date" = "Группировать по дате"
 "rust_explorer.group_by_type" = "Группировать по типу"
-"rust_explorer.all_folders_in_one_window" = "Все папки в одном окне"
+"rust_explorer.all_folders_in_one_window" = "Открывать папки как вкладки в одном окне"
 "rust_explorer.auto_calculate_folder_sizes" = "Автовычисление размеров папок"
 "rust_explorer.open_zip_files_with_the_default_app" = "Открывать .zip файлы приложением по умолчанию"
 "rust_explorer.disk_usage_winrust_disk" = "Занятое место (WinRust Disk)"

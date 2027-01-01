@@ -95,7 +95,7 @@
 "rust_explorer.protected_operating_system_files" = "受保護的作業系統檔案"
 "rust_explorer.group_by_date" = "依日期分組"
 "rust_explorer.group_by_type" = "依類型分組"
-"rust_explorer.all_folders_in_one_window" = "所有資料夾使用同一視窗"
+"rust_explorer.all_folders_in_one_window" = "在現有視窗的新分頁中開啟資料夾"
 "rust_explorer.auto_calculate_folder_sizes" = "自動計算資料夾大小"
 "rust_explorer.open_zip_files_with_the_default_app" = "使用預設應用程式開啟 .zip 檔案"
 "rust_explorer.disk_usage_winrust_disk" = "磁碟使用量（WinRust Disk）"

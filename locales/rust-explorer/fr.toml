@@ -81,7 +81,7 @@
 "rust_explorer.protected_operating_system_files" = "Fichiers protégés du système d’exploitation"
 "rust_explorer.group_by_date" = "Grouper par date"
 "rust_explorer.group_by_type" = "Grouper par type"
-"rust_explorer.all_folders_in_one_window" = "Tous les dossiers dans une seule fenêtre"
+"rust_explorer.all_folders_in_one_window" = "Ouvrir les dossiers en onglets dans une seule fenêtre"
 "rust_explorer.auto_calculate_folder_sizes" = "Calculer automatiquement la taille des dossiers"
 "rust_explorer.open_zip_files_with_the_default_app" = "Ouvrir les fichiers .zip avec l’application par défaut"
 "rust_explorer.disk_usage_winrust_disk" = "Utilisation du disque (WinRust Disk)"

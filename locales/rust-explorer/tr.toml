@@ -82,7 +82,7 @@
 "rust_explorer.protected_operating_system_files" = "Korunan işletim sistemi dosyaları"
 "rust_explorer.group_by_date" = "Tarihe göre grupla"
 "rust_explorer.group_by_type" = "Türe göre grupla"
-"rust_explorer.all_folders_in_one_window" = "Tüm klasörler tek pencerede"
+"rust_explorer.all_folders_in_one_window" = "Klasörleri tek pencerede sekme olarak aç"
 "rust_explorer.auto_calculate_folder_sizes" = "Klasör boyutlarını otomatik hesapla"
 "rust_explorer.open_zip_files_with_the_default_app" = ".zip dosyalarını varsayılan uygulamayla aç"
 "rust_explorer.disk_usage_winrust_disk" = "Disk kullanımı (WinRust Disk)"
