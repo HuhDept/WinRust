@@ -195,14 +195,10 @@ fn refresh_drives(nav_hwnd: HWND) {
     DRIVES_SCAN.set(scan_id);
     let target = parent as isize;
     if std::thread::Builder::new().name("drive-inventory".into()).spawn(move || {
-        use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
-        struct ComGuard(bool);
-        impl Drop for ComGuard {
-            fn drop(&mut self) { if self.0 { unsafe { CoUninitialize(); } } }
-        }
-        let _com = ComGuard(unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok());
+        let _com = unsafe { crate::actions::ComGuard::init_sta() };
         let drives = drive_inventory();
-        let _ = crate::wm::DRIVES.post(target, (scan_id, drives));
+        let onedrive = scan_onedrive_roots();
+        let _ = crate::wm::DRIVES.post(target, (scan_id, drives, onedrive));
     }).is_err() {
         DRIVES_IN_FLIGHT.set(false);
     }
@@ -216,21 +212,22 @@ pub fn nav_init(h: HWND) {
     refresh_portable_devices(h);
 }
 
-/// Applies the result of a background drive-inventory scan on the UI thread (`WM_DRIVES`).
-pub(crate) fn on_drives(main: HWND, scan_id: u32, drives: Vec<Drive>) {
+/// Applies the result of a background drive-inventory and OneDrive scan on the UI thread (`WM_DRIVES`).
+pub(crate) fn on_drives(main: HWND, scan_id: u32, drives: Vec<Drive>, onedrive: Vec<PathBuf>) {
     if scan_id != DRIVES_SCAN.get() { return; }
     DRIVES_IN_FLIGHT.set(false);
-    let changed = DRIVES.with_borrow(|prev| *prev != drives);
-    if changed {
+    let drives_changed = DRIVES.with_borrow(|prev| *prev != drives);
+    let onedrive_changed = set_onedrive_roots(onedrive);
+    if drives_changed || onedrive_changed {
         let nav = NAVWND.get() as HWND;
         if !nav.is_null() {
             let devices = DEVICES.with_borrow(|d| d.clone());
             build_nav(nav, drives, devices);
             nav_dirty();
-        } else {
+        } else if drives_changed {
             DRIVES.set(drives);
         }
-        if crate::showing_drives() {
+        if drives_changed && crate::showing_drives() {
             crate::reload_kept(main);
         }
     }
@@ -351,7 +348,7 @@ mod tests {
             icon: SIID_DRIVEFIXED,
             sys: -1,
         }];
-        on_drives(std::ptr::null_mut(), active.wrapping_sub(1), stale);
+        on_drives(std::ptr::null_mut(), active.wrapping_sub(1), stale, Vec::new());
         assert!(DRIVES.with_borrow(|d| *d == prev));
         DRIVES_SCAN.set(prev_scan);
         DRIVES.set(prev);

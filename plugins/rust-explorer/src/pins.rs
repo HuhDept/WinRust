@@ -8,6 +8,7 @@ const HEADER: &str = "# WinRust Quick access v1";
 
 pub struct KnownFolder { pub path: PathBuf, pub label: &'static str, pub glyph: &'static str }
 
+/// Standard Windows known folders. Paths are not probed on disk so startup never stalls on offline or cloud folders.
 pub fn known_folders() -> Vec<KnownFolder> {
     [
         (&FOLDERID_Desktop, tr!("rust_explorer.desktop_2"), "\u{E7F4}"),

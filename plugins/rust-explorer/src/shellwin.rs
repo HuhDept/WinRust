@@ -162,49 +162,82 @@ fn publish_live(hwnd: isize, dir: &Path) -> bool {
 fn worker() -> Option<&'static ShellWorker> {
     WORKER.get_or_init(|| {
         use windows_sys::Win32::{
-            Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0},
+            Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT},
             System::Threading::{CreateEventW, INFINITE},
-            UI::WindowsAndMessaging::{DispatchMessageW, MSG, MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, QS_ALLINPUT, TranslateMessage},
+            UI::WindowsAndMessaging::{
+                DispatchMessageW, IsWindow, MSG, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx,
+                PM_REMOVE, PeekMessageW, QS_ALLINPUT, TranslateMessage,
+            },
         };
+        const RETRY_MS: u32 = 2_000;
+        const MAX_RETRIES: u8 = 3;
         let ev = unsafe { CreateEventW(std::ptr::null(), 0, 0, std::ptr::null()) };
         if ev.is_null() { return None; }
         let state = Arc::new(Mutex::new(WorkerState::default()));
         let worker_state = state.clone();
         let ev_raw = ev as isize;
         let spawned = std::thread::Builder::new().name("shellwin".into()).spawn(move || {
-            struct ComGuard(bool);
-            impl Drop for ComGuard {
-                fn drop(&mut self) { if self.0 { unsafe { CoUninitialize(); } } }
+            let _com = unsafe { crate::actions::ComGuard::init_sta() };
+            // Declared after `_com` so COM proxies in `REG` always revoke before `CoUninitialize`, even on unwind.
+            struct RevokeOnDrop;
+            impl Drop for RevokeOnDrop {
+                fn drop(&mut self) { revoke_local(); }
             }
-            let _com = ComGuard(unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok());
+            let _revoke = RevokeOnDrop;
             let event = ev_raw as HANDLE;
+            let mut retry: Option<(isize, PathBuf, u8)> = None;
             loop {
+                unsafe {
+                    let mut msg: MSG = std::mem::zeroed();
+                    while PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
+                        TranslateMessage(&msg);
+                        DispatchMessageW(&msg);
+                    }
+                }
                 let action = worker_state.lock().unwrap_or_else(|e| e.into_inner()).take_work();
                 match action {
                     WorkerAction::Revoke => {
+                        retry = None;
                         revoke_local();
                         continue;
                     }
                     WorkerAction::Navigate(hwnd, dir) => {
-                        publish_live(hwnd, &dir);
+                        retry = None;
+                        if unsafe { IsWindow(hwnd as _) } == 0 {
+                            revoke_local();
+                            continue;
+                        }
+                        let ok = publish_live(hwnd, &dir);
+                        let revoked = worker_state.lock().unwrap_or_else(|e| e.into_inner()).revoke;
+                        if revoked || unsafe { IsWindow(hwnd as _) } == 0 {
+                            revoke_local();
+                        } else if !ok {
+                            retry = Some((hwnd, dir, MAX_RETRIES));
+                        }
                         continue;
                     }
                     WorkerAction::Idle => {}
                 }
-                let wait = unsafe { MsgWaitForMultipleObjects(1, &event, 0, INFINITE, QS_ALLINPUT) };
-                if wait == WAIT_OBJECT_0 + 1 {
-                    unsafe {
-                        let mut msg: MSG = std::mem::zeroed();
-                        while PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
-                            TranslateMessage(&msg);
-                            DispatchMessageW(&msg);
+                let timeout = if retry.is_some() { RETRY_MS } else { INFINITE };
+                let wait = unsafe { MsgWaitForMultipleObjectsEx(1, &event, timeout, QS_ALLINPUT, MWMO_INPUTAVAILABLE) };
+                if wait == WAIT_TIMEOUT {
+                    if let Some((hwnd, dir, left)) = retry.take() {
+                        if left > 0 && unsafe { IsWindow(hwnd as _) } != 0 {
+                            let ok = publish_live(hwnd, &dir);
+                            let revoked = worker_state.lock().unwrap_or_else(|e| e.into_inner()).revoke;
+                            if revoked || unsafe { IsWindow(hwnd as _) } == 0 {
+                                revoke_local();
+                            } else if !ok && left > 1 {
+                                retry = Some((hwnd, dir, left - 1));
+                            }
+                        } else {
+                            revoke_local();
                         }
                     }
-                } else if wait != WAIT_OBJECT_0 {
+                } else if wait != WAIT_OBJECT_0 && wait != WAIT_OBJECT_0 + 1 {
                     break;
                 }
             }
-            revoke_local();
         });
         if spawned.is_err() {
             unsafe { CloseHandle(ev); }
@@ -216,6 +249,7 @@ fn worker() -> Option<&'static ShellWorker> {
 
 /// Enqueues an `IShellWindows` navigation update onto the dedicated STA worker thread so out-of-proc
 /// Shell COM activation never stalls the UI thread on startup or folder navigation.
+/// Returns `true` when the update is enqueued; transient publish failures are retried by the worker.
 pub fn navigated(hwnd: isize, dir: &Path) -> bool {
     if crate::desk() || hwnd == 0 { return false; }
     let Some(w) = worker() else { return false; };
