@@ -57,7 +57,7 @@ mod tests {
         let l = Layout {
             gear_x: 1, start_x: 2, x0: 12, bw: 4, gap: 1, lead: 1, apps: (36, 40),
             power: (0, 0), sys: (0, 0), wid: (0, 0), clock: (0, 0), showdesk_x: 0,
-            btn_x: vec![], btn_w: vec![], edge: false,
+            btn_x: vec![], btn_w: vec![], edge: false, footer: None,
         };
         let mask = columns(40, &l, true, Some(9), [(17, 4), (22, 9)].into_iter());
         for (x, &gap) in mask.iter().enumerate() {

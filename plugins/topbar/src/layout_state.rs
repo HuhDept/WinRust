@@ -46,6 +46,7 @@ pub(crate) struct Layout {
     pub(crate) btn_x: Vec<i32>,
     pub(crate) btn_w: Vec<i32>,
     pub(crate) edge: bool, // the row starts at the bar's start end: the first button sits next to the screen edge
+    pub(crate) footer: Option<tray_grid::VertFooter>,
 }
 
 impl Layout {
@@ -212,8 +213,15 @@ pub(crate) unsafe fn tip_cx(l: &Layout, h: i32) -> i32 {
             let st = mac::status().0;
             l.sys.0 + (st.dev_cut + st.w) / 2
         }
-        DEV_I => l.sys.1 - sc(tray_grid::metrics().end + dev_slot() * devbat::list().len() as i32) / 2,
-        t if (TAPP..TAPP + 100).contains(&t) => tray::tip_center(l.apps.0, t),
+        DEV_I => l.sys.1 - sc(tray_grid::metrics_for(vert()).end + dev_slot() * devbat::list().len() as i32) / 2,
+        t if (TAPP..TAPP + 100).contains(&t) => l.footer.map_or_else(
+            || tray::tip_center(l.apps.0, t),
+            |f| {
+                let slot = (t - TAPP) as usize;
+                let r = f.tray.bounds(f.tray_top, slot);
+                (r.top + r.bottom) / 2
+            },
+        ),
         i => l.btn_pos(i) + l.btn_width(i) / 2,
     }
 }

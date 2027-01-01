@@ -66,6 +66,24 @@ pub(super) fn primary_slot_bounds(client: RECT, slot: usize) -> RECT {
     slot_bounds(client, client_layout(client).apps.0, slot, Rows::primary(client.right, tray_count()))
 }
 
+pub(super) unsafe fn window_icon_bounds(window: HWND, index: usize) -> Option<RECT> {
+    let bar = BAR.load(Relaxed) as HWND;
+    if window == bar {
+        let slot = bar_idx().iter().position(|&i| i == index)?;
+        let client = client_bounds(bar)?;
+        return screen_bounds(bar, primary_slot_bounds(client, tray_slot(slot, chevron_shown())));
+    }
+    let fly = TRAYFLY.get();
+    if window == fly && IsWindowVisible(fly) != 0 {
+        let icons = over_idx();
+        let i = icons.iter().position(|&ix| ix == index)?;
+        return screen_bounds(fly, overflow_icon_bounds(i, icons.len().min(6)));
+    }
+    second::tray_icon_rects(index).into_iter()
+        .find(|&(w, _)| w == window)
+        .and_then(|(w, r)| screen_bounds(w, r))
+}
+
 unsafe fn drawn_icon_bounds(index: usize) -> Option<RECT> {
     let slot = bar_idx().iter().position(|&i| i == index);
     let bar = BAR.load(Relaxed) as HWND;

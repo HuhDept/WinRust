@@ -573,3 +573,21 @@ fn a_window_minimizes_into_the_bar_of_its_own_monitor() {
     assert_eq!(r(button_box([600, -70, 1300, -10], 900, false)), [870, -70, 930, -10]);
     assert_eq!(r(button_box([1920, 0, 1968, 1080], 500, true)), [1920, 476, 1968, 524]);
 }
+
+#[test]
+fn vertical_footer_owned_side_never_hijacks_buttons_above_footer_top() {
+    // 1000 px secondary vertical bar with inline footer (footer_h = 56, stacked sum = 50 + 24 + 24 = 98):
+    // Side::hit must return None once VertFooter owns the end group so app buttons in [902..943] stay clickable.
+    let mut side = Side::new(true, true, 3, 50, 28);
+    side.footer_h = 56;
+    side.system = 24;
+    side.grid = Some(crate::tray::Rows::new(220, 6, 24, 4));
+    assert_eq!(side.width(), 56);
+    assert_eq!(side.hit(1000, 910), None);
+    assert_eq!(side.hit(1000, 943), None);
+    let slots = [(880, 36), (920, 20)];
+    let list = [1usize, 2];
+    assert_eq!(classify(&side, 1000, 910, &slots, &list), 1);
+    assert_eq!(classify(&side, 1000, 930, &slots, &list), 2);
+    assert_eq!(classify_slots(943, &slots, &list), NONE);
+}

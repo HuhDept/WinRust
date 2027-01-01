@@ -200,7 +200,7 @@ impl VertStatus {
     }
 
     pub(crate) fn live_input(bar_w: i32) -> VertInput {
-        let g = metrics();
+        let g = metrics_for(true);
         VertInput {
             bar_w,
             pad: sc(6),
@@ -210,9 +210,9 @@ impl VertStatus {
             pct_w: sc(g.pct),
             pct_h: sc(VERT_BAT_PCT_H),
             end: sc(g.end),
-            lang_w: sc(lang_slot()),
-            has_net: net_slot() > 0,
-            has_vol: vol_slot() > 0,
+            lang_w: if opt(Opt::NoLang) != 0 { 0 } else { sc(g.lang) },
+            has_net: opt(Opt::NoNet) == 0,
+            has_vol: opt(Opt::NoSound) == 0,
             has_bat: BAT.get().0 >= 0,
             show_pct: opt(Opt::NoBatteryPct) == 0,
         }

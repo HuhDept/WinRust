@@ -38,17 +38,22 @@ pub(crate) fn vert_clock_height(has_week: bool, font_pct: i32) -> i32 {
     (if has_week { 60 } else { 44 } * font_pct.max(100) + 50) / 100
 }
 
-/// Scaled vertical clock height at the current DPI, week-number setting, and font percentage.
-pub(crate) fn vert_clock_h() -> i32 {
+/// Scaled vertical clock height at the current DPI, week-number setting, font percentage, and bar title mode.
+pub(crate) fn vert_clock_h_for(titles: bool) -> i32 {
     let has_week = unsafe { settings::clock_format::week(&display_now()).is_some() };
     let pct = match opt(Opt::FontPct) { 0 => 100, p => p as i32 };
     if winrust_common::style::caelestia() {
         return sc(58); // calendar icon over hours over minutes
     }
-    if settings::clock_format::one_line() && !side_titles() {
-        return unsafe { super::side_clock_rot::rot_clock_h() };
+    if settings::clock_format::one_line() && !titles {
+        return unsafe { super::side_clock_rot::rot_clock_h_for(titles) };
     }
     sc(vert_clock_height(has_week, pct))
+}
+
+/// Scaled vertical clock height at the current DPI, week-number setting, and font percentage.
+pub(crate) fn vert_clock_h() -> i32 {
+    vert_clock_h_for(side_titles())
 }
 
 /// Largest font pixel height in `[min_px, base_px]` whose measured width is `<= avail_w`, or `None` if `min_px` overflows.
@@ -245,9 +250,13 @@ pub(crate) unsafe fn fit_vert_line(dc: HDC, base_font: HFONT, s: &str, extra_fal
 
 /// Paints the stacked vertical-bar clock (time, date, optional week line) inside `cb` without clipping or ellipsis.
 pub(crate) unsafe fn paint_vert_clock(dc: HDC, cb: RECT, f_bold: HFONT, f_small: HFONT) {
+    paint_vert_clock_for(dc, cb, f_bold, f_small, side_titles(), i18n::style::side() == i18n::style::Side::Left);
+}
+
+pub(crate) unsafe fn paint_vert_clock_for(dc: HDC, cb: RECT, f_bold: HFONT, f_small: HFONT, titles: bool, left: bool) {
     // "One line" on a narrow side bar: turn the whole line along the bar instead of trying to fit it across.
-    if !side_titles() && settings::clock_format::one_line() {
-        super::side_clock_rot::paint_rot_clock(dc, cb, f_bold);
+    if !titles && settings::clock_format::one_line() {
+        super::side_clock_rot::paint_rot_clock_for(dc, cb, f_bold, titles, left);
         return;
     }
     let (tm, dt) = clock_texts_on(true);

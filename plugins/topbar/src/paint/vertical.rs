@@ -14,7 +14,7 @@ pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     }
     let [f_txt, f_small, f_glyph, f_bold] = fonts;
     let l = client_layout(cr);
-    let f = tray_grid::primary_footer_for_client(cr);
+    let f = l.footer;
     tray::note_notify_span(argus::tray_start(l.apps.0, l.sys.0), f.map_or(l.clock.1, |f| f.end_y), cr.bottom, true);
     let fg = GetForegroundWindow();
     let (lft, rgt) = (sc(6), cr.right - sc(6));

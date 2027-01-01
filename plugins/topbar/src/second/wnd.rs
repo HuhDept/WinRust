@@ -9,6 +9,11 @@ use super::layout::clock_w;
 use super::layout::hit;
 
 const PREVIEW_TIMER: usize = 0x2550; // the pointer has rested on a button
+const MAX_TRAY_SLOTS: i32 = 512; // TAPP (-1000)..-488 stays strictly below negative control ids (-41..-1)
+
+fn is_tray_hit(h: i32) -> bool {
+    (TAPP..TAPP + MAX_TRAY_SLOTS).contains(&h)
+}
 
 fn preview_target(hwnd: HWND, (on, hit): (HWND, i32)) -> Option<i32> {
     (on == hwnd && hit > 0).then_some(hit) // Start is 0 and tray and status items are negative
@@ -84,7 +89,7 @@ pub(super) unsafe fn press_button(hwnd: HWND, i: i32, msg: u32, wp: WPARAM) {
                 _ => {}
             }
         }
-        i if (TAPP..TAPP + 64).contains(&i) && msg == WM_LBUTTONDOWN => if fly::any_open() { fly::close(); },
+        i if is_tray_hit(i) && msg == WM_LBUTTONDOWN => if fly::any_open() { fly::close(); },
         _ => {}
     }
 }
@@ -199,16 +204,16 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                 tray::hover::leave(hwnd);
                 SetTimer(hwnd, PREVIEW_TIMER, crate::bar::input::hover_ms(crate::opt(crate::Opt::PreviewDelay), false).0, None);
                 // measured at this monitor's scale, as the bar is painted: the tip appears over the cell
-                if floats(hwnd) && (TAPP..TAPP + 64).contains(&now.1) {
+                if floats(hwnd) && is_tray_hit(now.1) {
                     // the dock's own slots: the chevron first, then the main bar's icons
                     if let Some((index, cell)) = dock::tray_cell(hwnd, now.1) {
-                        tray::hover::start(hwnd, index, if index.is_none() { TAPP } else { NONE }, cell);
+                        let rect = index.and_then(|i| dock::tray_rect(hwnd, i)).unwrap_or(cell);
+                        tray::hover::start(hwnd, index, if index.is_none() { TAPP } else { NONE }, rect);
                     }
-                } else if (TAPP..TAPP + 64).contains(&now.1) || matches!(now.1, CLOCK | CHEV | LANG | WIFI_I | VOL_I | BAT_I) { at_monitor(hwnd, || {
+                } else if is_tray_hit(now.1) || matches!(now.1, CLOCK | CHEV | LANG | WIFI_I | VOL_I | BAT_I) { at_monitor(hwnd, || {
                     let mut cr = RECT::default();
                     GetClientRect(hwnd, &mut cr);
-                    let (side, shown) = right(hwnd);
-                    let foot = vertical::footer(hwnd, cr, shown.len() + 1);
+                    let (side, shown, foot) = right_with_footer(hwnd);
                     if matches!(now.1, LANG | WIFI_I | VOL_I | BAT_I) {
                         let cell = foot.and_then(|f| f.status.rect_of(now.1)).unwrap_or(cr);
                         tray::hover::start(hwnd, None, now.1, cell);
@@ -234,9 +239,9 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             HOT.set((null_mut(), NONE));
             InvalidateRect(hwnd, null(), 0);
         }
-        WM_LBUTTONUP | WM_RBUTTONUP if (TAPP..TAPP + 64).contains(&over()) => {
+        WM_LBUTTONUP | WM_RBUTTONUP if is_tray_hit(over()) => {
             let k = (over() - TAPP) as usize;
-            if let Some(&i) = right(hwnd).1.get(k) {
+            if modules_of(hwnd).tray && let Some(&i) = tray_prefs::icons(hwnd).get(k) {
                 let t = TAPPS.with_borrow(|t| t.get(i).map(|x| (x.hwnd, x.uid, x.cb, x.ver)));
                 t.into_iter().for_each(|t| tray_click(t, msg == WM_LBUTTONUP));
             }
@@ -308,6 +313,16 @@ mod tests {
         assert_eq!(preview_target(bar, (other, 1)), None);
         for hit in [NONE, 0, CLOCK, CHEV, TAPP, TAPP + 1] {
             assert_eq!(preview_target(bar, (bar, hit)), None);
+        }
+    }
+
+    #[test]
+    fn tray_hit_range_never_collides_with_controls_or_app_buttons() {
+        assert!(is_tray_hit(TAPP));
+        assert!(is_tray_hit(TAPP + 120));
+        assert!(!is_tray_hit(TAPP - 1));
+        for non_tray in [NONE, 0, 1, 42, CLOCK, CHEV, SEARCH, TRASH, TOOLS, LANG, WIFI_I, VOL_I, BAT_I] {
+            assert!(!is_tray_hit(non_tray), "non-tray hit {non_tray} must not match tray slots");
         }
     }
 }

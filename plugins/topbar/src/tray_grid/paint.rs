@@ -75,7 +75,7 @@ pub(crate) unsafe fn paint_system_h(dc: HDC, l: &Layout, hot: i32, top: i32, bot
 /// Paints the vertical side-bar system status group from a precomputed `VertStatus` geometry.
 pub(crate) unsafe fn paint_system_v_at(dc: HDC, st: &VertStatus, hot: i32, fonts: [HFONT; 3]) {
     let [f_txt, f_small, f_bold] = fonts;
-    let g = metrics();
+    let g = metrics_for(true);
     if let Some(r) = st.lang {
         glow(dc, LANG, hot == LANG, r, pal().bg, pal().hover, sc(8));
     }

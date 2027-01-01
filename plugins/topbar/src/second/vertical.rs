@@ -43,8 +43,8 @@ pub(super) unsafe fn system_click(hwnd: HWND, key: i32, left: bool, mid: bool) {
 }
 
 /// Vertical space reserved at the bottom of a Left/Right secondary bar for the stacked clock (including 6 px bottom inset).
-pub(super) fn clock_h() -> i32 {
-    crate::paint::vert_clock_h() + sc(6)
+pub(super) fn clock_h_for(hwnd: HWND) -> i32 {
+    crate::paint::vert_clock_h_for(bar_side_titles(hwnd)) + sc(6)
 }
 
 pub(super) fn tray_cell(client: RECT, side: &Side, k: usize) -> RECT {
@@ -197,7 +197,7 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
     let hot = if HOT.get().0 == hwnd { HOT.get().1 } else { NONE };
     let fg = GetForegroundWindow();
     let list = shown(hwnd);
-    let (side, kept) = right(hwnd);
+    let (side, kept, foot) = right_with_footer(hwnd);
     let slots = slots_for(hwnd, cr.bottom, &list, side.width());
     let rad = bar_btn_rad();
     let extra = is_extra(hwnd);
@@ -261,7 +261,6 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
         search::paint(dc, RECT { left: lft, top, right: rgt, bottom: top + len }, hot == SEARCH, f_glyph);
     }
 
-    let foot = footer(hwnd, cr, kept.len() + 1);
     if side.width() > 0 && crate::opt(crate::Opt::NoTrayLine) == 0 {
         let sep_y = foot.map_or(cr.bottom - side.width(), |f| f.top) - sc(if titles { 5 } else { 3 });
         let (l_x, r_x) = foot.map_or_else(|| { let h = side.grid.map_or(sc(9), |g| g.divider_half(sc(9))); (cx - h, cx + h) }, |f| f.top_line);
@@ -293,7 +292,7 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
         if let Some(vd) = f.v_div { fill(dc, vd, pal().line, 0); }
         if let Some(cb) = f.clock {
             glow(dc, CLOCK, hot == CLOCK, cb, pal().bg, tray::hover::color(), sc(8));
-            crate::paint::paint_vert_clock(dc, cb, f_bold, f_small);
+            crate::paint::paint_vert_clock_for(dc, cb, f_bold, f_small, titles, left);
         }
     }
 }

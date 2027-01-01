@@ -71,7 +71,9 @@ impl VertFooter {
                 let (st_try, status_fits) = match inp.status {
                     Some(s_in) => {
                         let st = VertStatus::compute(0, VertInput { bar_w: left_avail, pad: 0, ..s_in });
+                        let has_icon = s_in.has_net || s_in.has_vol || s_in.has_bat;
                         let ok = (s_in.lang_w <= 0 || s_in.lang_w <= left_avail)
+                            && (!has_icon || s_in.slot <= left_avail)
                             && (!s_in.has_bat || !s_in.show_pct || s_in.pct_w <= left_avail)
                             && st.width <= left_avail
                             && st.height <= clock_h + 2 * row_gap;
@@ -226,18 +228,23 @@ impl VertFooter {
     }
 }
 
+fn can_fit_inline_clock(bar_w: i32, pad: i32, tray_cell: i32, div_gap: i32) -> bool {
+    bar_w - 2 * pad - (2 * div_gap + 1) >= tray_cell + sc(52)
+}
+
 pub(crate) fn primary_footer(end_y: i32, bar_w: i32) -> Option<VertFooter> {
     if !vert() || mac_dock() || winrust_common::style::caelestia() {
         return None;
     }
     let titles = side_titles();
     let ch = clock_w();
-    let allow_inline_clock = ch > 0 && (titles || !settings::clock_format::one_line());
+    let (pad, tray_cell, div_gap) = (sc(6), sc(24).max(1), sc(6));
+    let allow_inline_clock = can_fit_inline_clock(bar_w, pad, tray_cell, div_gap) && ch > 0 && (titles || !settings::clock_format::one_line());
     let cw = if allow_inline_clock { second::clock_width::vert_clock_cell() } else { 0 };
     Some(VertFooter::compute(end_y, FooterInput {
         bar_w,
-        pad: sc(6),
-        tray_cell: sc(24).max(1),
+        pad,
+        tray_cell,
         tray_count: tray_count(),
         status: Some(VertStatus::live_input(bar_w)),
         wid_len: widgets::width() + argus::width(),
@@ -246,7 +253,7 @@ pub(crate) fn primary_footer(end_y: i32, bar_w: i32) -> Option<VertFooter> {
         clock_w: cw,
         clock_h: ch,
         clock_pad: sc(if titles { 6 } else { crate::NARROW_PAD_X }),
-        div_gap: sc(6),
+        div_gap,
         row_gap: sc(4),
         min_div_half: sc(9),
         allow_inline_clock,
@@ -262,13 +269,14 @@ pub(crate) fn primary_footer_for_client(cr: RECT) -> Option<VertFooter> {
 }
 
 pub(crate) fn secondary_footer(end_y: i32, bar_w: i32, tray_count: usize, show_sys: bool, show_clock: bool, titles: bool) -> VertFooter {
-    let ch = if show_clock { crate::vert_clock_h() } else { 0 };
-    let allow_inline_clock = ch > 0 && (titles || !settings::clock_format::one_line());
+    let ch = if show_clock { crate::paint::vert_clock_h_for(titles) } else { 0 };
+    let (pad, tray_cell, div_gap) = (sc(6), sc(24).max(1), sc(6));
+    let allow_inline_clock = can_fit_inline_clock(bar_w, pad, tray_cell, div_gap) && ch > 0 && (titles || !settings::clock_format::one_line());
     let cw = if allow_inline_clock { second::clock_width::vert_clock_cell() } else { 0 };
     VertFooter::compute(end_y, FooterInput {
         bar_w,
-        pad: sc(6),
-        tray_cell: sc(24).max(1),
+        pad,
+        tray_cell,
         tray_count,
         status: show_sys.then(|| VertStatus::live_input(bar_w)),
         wid_len: 0,
@@ -277,7 +285,7 @@ pub(crate) fn secondary_footer(end_y: i32, bar_w: i32, tray_count: usize, show_s
         clock_w: cw,
         clock_h: ch,
         clock_pad: sc(if titles { 6 } else { crate::NARROW_PAD_X }),
-        div_gap: sc(6),
+        div_gap,
         row_gap: sc(4),
         min_div_half: sc(9),
         allow_inline_clock,
@@ -365,5 +373,13 @@ mod tests {
         assert!(with_pow.v_div.is_none());
         assert_eq!(with_pow.power_span.1, with_pow.clock.unwrap().top - 4);
         assert!(with_pow.status.grp.unwrap().bottom <= with_pow.power_span.0);
+
+        // Large status icon slot (TrayIconPx = 22 -> slot = 30) exceeding left_avail (26) drops to stacked fallback.
+        let mut big_slot = footer_inp(172, 1, false, 121);
+        big_slot.status = Some(VertInput {
+            slot: 30, lang_w: 0, has_net: false, has_vol: true, has_bat: false, ..status_inp(172, false)
+        });
+        let squeezed = VertFooter::compute(1000, big_slot);
+        assert!(squeezed.v_div.is_none());
     }
 }
