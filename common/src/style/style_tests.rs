@@ -117,7 +117,7 @@ fn base_normal() -> Snap {
         tools_placement: ToolsPlacement::LeftLead,
         label_combine: LabelCombineMode::Combined,
         search_mode: SearchMode::Icon,
-        align_left: true,
+        align_left: os_align(),
         start_left: false,
         floating: false,
         show_desktop_sliver: false,
