@@ -96,14 +96,6 @@ pub(crate) fn sort_column(h: HWND, list: HWND, c: usize, asc: bool) {
     if !desk() { unsafe { ui::status_dirty(h) }; } // it names the sort order
 }
 
-/// Explorer's "Type" column in short form: "File folder", "TXT file", "File".
-pub(crate) fn type_text(name: &str, dir: bool) -> String {
-    if dir && name.starts_with(r"\\") && unc_server(Path::new(name)).is_some() { return tr!("rust_explorer.computer").into(); }
-    if dir { return tr!("rust_explorer.file_folder").into(); }
-    let file = name.rsplit('\\').next().unwrap_or(name);
-    match file.rsplit_once('.') { Some((stem, e)) if !stem.is_empty() && !e.is_empty() => trf!("rust_explorer.file", e.to_uppercase()), _ => tr!("rust_explorer.file_2").into() }
-}
-
 /// Explorer shows file sizes in KB; the bigger ones read better in MB / GB / TB.
 pub(crate) fn size_text(b: u64) -> String {
     match b {

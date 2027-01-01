@@ -52,7 +52,7 @@ fn search_placeholder_for(l: winrust_common::Lang) -> &'static str {
     match l {
         Ru => "Поиск настроек", En => "Search settings", Ja => "設定を検索", Pt => "Buscar configurações",
         Zh => "搜索设置", Cs => "Hledat v nastavení", Es => "Buscar ajustes", De => "Einstellungen suchen",
-        Fr => "Rechercher", Tr => "Ayarlarda ara", ZhTw => "搜尋設定", Ko => "설정 검색", Uk => "Пошук налаштувань", Ar => "البحث في الإعدادات", Pl => "Szukaj ustawień",
+        Fr => "Rechercher", Tr => "Ayarlarda ara", ZhTw => "搜尋設定", Ko => "설정 검색", Uk => "Пошук налаштувань", Ar => "البحث في الإعدادات", Pl => "Szukaj ustawień", Id => "Cari pengaturan", Nl => "Instellingen zoeken", It => "Cerca impostazioni", Lo => "ຄົ້ນຫາການຕັ້ງຄ່າ",
     }
 }
 

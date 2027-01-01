@@ -295,7 +295,7 @@ mod tests {
             RegisterClassW(&wc);
 
             let host = CreateWindowExW(0, cls.as_ptr(), ptr::null(), WS_POPUP, 0, 0, 640, 480, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
-            let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | LVS_ICON | LVS_SHOWSELALWAYS, 0, 0, 600, 440, host, 101 as _, inst, ptr::null());
+            let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | LVS_ICON | LVS_SHOWSELALWAYS | LVS_SHAREIMAGELISTS, 0, 0, 600, 440, host, 101 as _, inst, ptr::null());
             let il = ImageList_Create(96, 96, ILC_COLOR32, 4, 4);
             SendMessageW(list, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, il as isize);
             SendMessageW(list, LVM_SETICONSPACING, 0, ((160isize) << 16) | 150isize);
@@ -541,7 +541,7 @@ mod tests {
             RegisterClassW(&wc);
 
             let host = CreateWindowExW(0, cls.as_ptr(), ptr::null(), WS_POPUP, 0, 0, 900, 600, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
-            let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | LVS_ICON | LVS_SHOWSELALWAYS, 0, 0, 860, 560, host, 103 as _, inst, ptr::null());
+            let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | LVS_ICON | LVS_SHOWSELALWAYS | LVS_SHAREIMAGELISTS, 0, 0, 860, 560, host, 103 as _, inst, ptr::null());
             SetWindowTheme(list, w("Explorer").as_ptr(), ptr::null());
             let pad_h = sc(GROUP_HEAD_PAD);
             let il = ImageList_Create(96, 96 + pad_h, ILC_COLOR32, 4, 4);
