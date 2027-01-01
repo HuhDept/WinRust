@@ -268,7 +268,8 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             else if icon_seen { ImageList_Draw(himl as _, icon, dc, x[0] + icon_x(), (pill.top + pill.bottom - ih) / 2, ILD_TRANSPARENT); }
             let (f_name, f_det) = list_fonts();
             SetBkMode(dc, TRANSPARENT as i32);
-            let of = SelectObject(dc, f_name as HFONT);
+            let name_font = if crate::actions::underline_label(hot) { list_name_ul_font() } else { f_name };
+            let of = SelectObject(dc, name_font as HFONT);
             let shown = row_title(&name, drives, is_dir);
             if EDIT_ROW.get() == i as isize {
                 let er = EDIT_RECT.get();
