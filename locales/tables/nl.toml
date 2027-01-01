@@ -166,7 +166,7 @@
 "tables.yellow" = "Geel"
 "tables.mod_store" = "Modwinkel"
 "tables.mod_store_desc" = "Een aparte app om WinRust-mods te bekijken, installeren en bij te werken. Mods worden uitgevoerd door het onderdeel Bestandszoeken (rust-search)."
-"tables.mod_store_warn" = "Nothing in the system is changed: a file in Program Files and a 'WinRust Mod Store' Start menu shortcut. Mods live in the WinRust APPDATA mods folder."
+"tables.mod_store_warn" = "Er verandert niets aan het systeem: alleen een bestand in Program Files en een snelkoppeling 'WinRust Mod Store' in het Startmenu. Mods staan in de map mods van WinRust in APPDATA."
 
 "tables.explorer_folder_or_shell_desc" = "Een Rust-bestandsbeheerder in plaats van Explorer: mappen en stations worden hierin geopend. Zonder topbar worden alleen mapvensters vervangen en blijft de Windows-taakbalk behouden; met topbar vervangt dit ook de explorer.exe-shell."
 
