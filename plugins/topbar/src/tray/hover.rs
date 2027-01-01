@@ -74,10 +74,18 @@ thread_local! { static ACTIVE: Cell<Option<Hover>> = const { Cell::new(None) }; 
 
 pub(crate) fn color() -> u32 { mix(pal().hover, pal().text, 0.14) }
 
-/// Process ID of the tray icon currently hovered on `window`, if any.
-pub(crate) fn active_pid(window: HWND) -> Option<u32> {
-    let pid = ACTIVE.get().filter(|v| v.window == window)?.owner?.pid;
-    (pid != 0).then_some(pid)
+fn custom_pid(active: Option<Hover>, window: HWND, pid_matches: impl FnOnce(HWND, u32) -> bool) -> Option<u32> {
+    let owner = active.filter(|v| v.window == window)?.owner?;
+    (owner.custom && owner.pid != 0 && pid_matches(owner.hwnd, owner.pid)).then_some(owner.pid)
+}
+
+/// Process ID of the custom-popup tray icon currently hovered on `window`, if its owner window is still alive.
+pub(crate) unsafe fn active_pid(window: HWND) -> Option<u32> {
+    custom_pid(ACTIVE.get(), window, |hwnd, pid| IsWindow(hwnd) != 0 && window_pid(hwnd) == pid)
+}
+
+pub(crate) unsafe fn clear() {
+    if let Some(active) = ACTIVE.get() { leave(active.window); }
 }
 
 pub(super) fn icon_rect(index: usize) -> Option<RECT> {
@@ -267,17 +275,19 @@ mod tests {
     }
 
     #[test]
-    fn active_pid_matches_only_the_hovered_window_with_nonzero_pid() {
+    fn custom_pid_requires_matching_window_custom_popup_and_live_owner() {
         let win_a = 0x100usize as HWND;
         let win_b = 0x200usize as HWND;
         let anchor = Anchor::new(RECT::default(), RECT::default(), false, 0);
-        let owner = Owner { hwnd: null_mut(), uid: 1, guid: [0; 16], cb: 42, ver: 4, pid: 4321, custom: true };
-        ACTIVE.set(Some(Hover { window: win_a, owner: Some(owner), system: NONE, anchor, visible: false }));
-        assert_eq!(active_pid(win_a), Some(4321));
-        assert_eq!(active_pid(win_b), None);
-        ACTIVE.set(Some(Hover { window: win_a, owner: Some(Owner { pid: 0, ..owner }), system: NONE, anchor, visible: false }));
-        assert_eq!(active_pid(win_a), None);
-        ACTIVE.set(None);
-        assert_eq!(active_pid(win_a), None);
+        let owner = Owner { hwnd: 0x300usize as HWND, uid: 1, guid: [0; 16], cb: 42, ver: 4, pid: 4321, custom: true };
+        let hover = Hover { window: win_a, owner: Some(owner), system: NONE, anchor, visible: false };
+        assert_eq!(custom_pid(Some(hover), win_a, |_, _| true), Some(4321));
+        assert_eq!(custom_pid(Some(hover), win_a, |_, _| false), None);
+        assert_eq!(custom_pid(Some(hover), win_b, |_, _| true), None);
+        let standard = Hover { owner: Some(Owner { custom: false, ..owner }), ..hover };
+        assert_eq!(custom_pid(Some(standard), win_a, |_, _| true), None);
+        let zero_pid = Hover { owner: Some(Owner { pid: 0, ..owner }), ..hover };
+        assert_eq!(custom_pid(Some(zero_pid), win_a, |_, _| true), None);
+        assert_eq!(custom_pid(None, win_a, |_, _| true), None);
     }
 }
