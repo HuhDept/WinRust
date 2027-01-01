@@ -5,6 +5,7 @@ pub(crate) const MAX_ICON_LABEL_LINES: usize = 2;
 thread_local! {
     // fences on monitors with different scales paint in turn: one font per scale/weight, and what was measured with it
     static FENCE_TEXT_FONT: std::cell::RefCell<std::collections::HashMap<(u32, u32, i32, i32, String), isize>> = std::cell::RefCell::new(std::collections::HashMap::new());
+    static MDL2_FONT: std::cell::RefCell<(u32, isize)> = const { std::cell::RefCell::new((u32::MAX, 0)) };
     static FENCE_LINE_H: std::cell::RefCell<std::collections::HashMap<isize, i32>> = std::cell::RefCell::new(std::collections::HashMap::new());
     static WRAPPED_ICON_LABELS: std::cell::RefCell<std::collections::HashMap<(String, i32, usize, isize), Vec<String>>> = std::cell::RefCell::new(std::collections::HashMap::new());
 }
@@ -87,6 +88,30 @@ pub(crate) unsafe fn draw_text_native_styled(dc: HDC, s: &str, r: RECT, colorref
         let old = SelectObject(dc, font as HGDIOBJ);
         let flags = DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS | if left { DT_LEFT } else { DT_CENTER };
         let ok = winrust_common::dwrite::draw_text(dc, s, r, colorref, flags);
+        SelectObject(dc, old);
+        ok
+    }
+}
+
+/// Draws a Segoe MDL2 Assets icon glyph (e.g. lock/unlock) centered in `r` onto a premultiplied scratch DC.
+pub(crate) unsafe fn draw_mdl2_glyph_native(dc: HDC, glyph: &str, r: RECT, colorref: u32) -> bool {
+    unsafe {
+        let _pm = winrust_common::dwrite::premultiplied_scope(true);
+        let generation = ui::dpi_gen();
+        let font = MDL2_FONT.with_borrow_mut(|slot| {
+            if slot.1 == 0 || slot.0 != generation {
+                let handle = ui::font(12, 400, "Segoe MDL2 Assets");
+                if handle != 0 {
+                    if slot.1 != 0 { DeleteObject(slot.1 as HGDIOBJ); }
+                    *slot = (generation, handle);
+                }
+            }
+            slot.1 as HFONT
+        });
+        if font.is_null() { return false; }
+        let old = SelectObject(dc, font as HGDIOBJ);
+        let flags = DT_SINGLELINE | DT_VCENTER | DT_CENTER | DT_NOPREFIX;
+        let ok = winrust_common::dwrite::draw_text(dc, glyph, r, colorref, flags);
         SelectObject(dc, old);
         ok
     }

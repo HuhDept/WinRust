@@ -32,9 +32,10 @@ pub(crate) unsafe fn paint_at(h: HWND, i: usize, bounds: RECT) {
     let a_of = |colorref: u32| desk_icons::argb(body_a, colorref);
     // the title bar: a sheet tab per sheet on a lifted tint, the active one higher-contrast with an accent indicator
     let multi = f.sheets.len() > 1;
+    let widths = tab_widths(&f.sheets, wd);
     let mut tab = RECT { left: sc(TITLE_INSET), top: sc(4), right: 0, bottom: title_h - sc(4) };
-    for k in 0..f.sheets.len() {
-        tab.right = tab.left + tab_width(k);
+    for (k, &width) in widths.iter().enumerate() {
+        tab.right = tab.left + width;
         // the tab being dragged stays as a faint placeholder at its origin until it is dropped
         let picked = drag.is_some_and(|d| d.fence == i && d.from == k);
         let active = k == f.active;
@@ -53,7 +54,7 @@ pub(crate) unsafe fn paint_at(h: HWND, i: usize, bounds: RECT) {
     if let Some(SheetDrop::Fence { fence, slot }) = drag.and_then(|d| d.target)
         && fence == i {
             let mw = sc(2).max(2);
-            let x = tab_marker_x(slot);
+            let x = tab_marker_x(slot, &widths);
             let marker = RECT { left: x - mw / 2, top: sc(4), right: x - mw / 2 + mw, bottom: title_h - sc(4) };
             surf.fill_round(marker, desk_icons::argb(255, c.accent), mw);
         }
@@ -124,10 +125,8 @@ pub(crate) unsafe fn paint_at(h: HWND, i: usize, bounds: RECT) {
             let (sw, sh) = (sc_.w, sc_.h);
             let px = sc_.pixels();
             drop(sc_);
-            let (sx, mut sy) = (r.left - sc(1), r.top - sc(1));
-            // An expanded caption in the bottom rows would run past the layered surface. Lift the complete block just
-            // enough to keep every line inside the fence (it may then also cover its own icon / rows above).
-            if sy + sh > surf.h { sy = (surf.h - sh).max(0); }
+            let (sx, sy) = (r.left - sc(1), r.top - sc(1));
+            // Never lift a clipped caption onto an earlier row. The surface clips the bottom.
             // translucent body: the same opposite-shade halo as text_at, under the whole wrapped block
             if fence_text_shadow(body_a) {
                 let shadow = text_shadow_pixels(&px, luminance(colorref) >= 0.5);
@@ -143,7 +142,7 @@ pub(crate) unsafe fn paint_at(h: HWND, i: usize, bounds: RECT) {
     };
     let mut tab = RECT { left: sc(TITLE_INSET), top: sc(4), right: 0, bottom: title_h - sc(4) };
     for (k, sh) in f.sheets.iter().enumerate() {
-        tab.right = tab.left + tab_width(k);
+        tab.right = tab.left + widths[k];
         let picked = drag.is_some_and(|d| d.fence == i && d.from == k);
         let active = k == f.active;
         let col = tab_text_color(&c, active, multi, picked);
@@ -152,21 +151,25 @@ pub(crate) unsafe fn paint_at(h: HWND, i: usize, bounds: RECT) {
     }
     tab.right = tab.left + sc(PLUS_W);
     text_at(&mut surf, "+", tab, c.text, false);
+    paint_lock_button(&mut surf, &c, f, wd, tab.right);
 
     let selected = f.sel.borrow().items.clone();
     let item_drag = ITEM_DRAG.lock().ok().and_then(|d| *d).filter(|d| d.dragging && d.fence == i);
     let releasing = item_drag.is_some();
     let drop_target = item_drag.and_then(|d| d.target);
     let Some(sh) = f.sheets.get_mut(f.active) else { return };
+    sh.clamp_scroll(wd, ht);
+    let first = sh.first_item(wd);
     let big = sh.view == View::Icons;
     let n = sh.items.len();
     let mut is_dir = vec![false; n]; // current kind per item, reused for both label passes (never cached across paints)
     let sel_fill = if c.dark { style::mix(c.body, 0xFFFFFF, 0.14) } else { style::mix(c.body, 0x000000, 0.10) };
-    for k in 0..n {
+    for k in first..n {
         let (x, y, cw, ch) = match sh.view {
-            View::Icons => icon_slot(k, rc.right, sh.scale),
-            View::List => (PAD, list_slot(k).0, rc.right - PAD * 2, list_slot(k).1),
+            View::Icons => icon_slot(k - first, rc.right, sh.scale),
+            View::List => (PAD, list_slot(k - first).0, rc.right - PAD * 2, list_slot(k - first).1),
         };
+        if y >= ht { break; }
         if drop_target == Some(k) {
             // destination cell for a manual drag within this sheet: accent wash behind the existing icon
             surf.fill_round(RECT { left: x, top: y, right: x + cw, bottom: y + ch }, desk_icons::argb((body_a / 3).max(36), c.accent), sc(4));
@@ -190,7 +193,7 @@ pub(crate) unsafe fn paint_at(h: HWND, i: usize, bounds: RECT) {
             }
         }
         is_dir[k] = dir;
-        let (ix, iy, ipx) = if big { let px = sc(sh.px()); (x + (cw - px) / 2, y + sc(4), px) } else { (x + sc(3), y + (sc(ROW) - sc(16)) / 2, sc(16)) };
+        let (ix, iy, ipx) = if big { let px = sc(sh.px()); (x + (cw - px) / 2, y + sc(6), px) } else { (x + sc(3), y + (sc(ROW) - sc(16)) / 2, sc(16)) };
         if idx >= 0 {
             // Draw the cached high-DPI GpBitmap directly. The old HICON round-trip (GpBitmap -> GDI HICON -> GpBitmap
             // through GdipCreateBitmapFromHICON) dropped most of a shell-provided RGBA icon's pixels; Notepad--'s
@@ -217,7 +220,7 @@ pub(crate) unsafe fn paint_at(h: HWND, i: usize, bounds: RECT) {
             if !selected.contains(&k) {
                 let label_w = desk_alpha::label_max_width(ipx, cw);
                 let left = x + (cw - label_w) / 2;
-                let tr = RECT { left, top: y + sc(4) + ipx, right: left + label_w, bottom: y + ch };
+                let tr = RECT { left, top: y + sc(6) + ipx, right: left + label_w, bottom: y + ch };
                 wrapped_text_at(&mut surf, &label, tr, c.text, MAX_ICON_LABEL_LINES);
             }
         } else {
@@ -228,16 +231,17 @@ pub(crate) unsafe fn paint_at(h: HWND, i: usize, bounds: RECT) {
     // Selected icon captions are drawn last, with no line limit or ellipsis, so the full name may extend past its
     // cell and cover icons below. Draw lower rows first and upper rows last: an upper expanded label stays on top.
     if big && n > 0 {
-        let mut expanded: Vec<usize> = selected.iter().copied().filter(|&k| k < n).collect();
+        let mut expanded: Vec<usize> = selected.iter().copied().filter(|&k| k >= first && k < n).collect();
         expanded.sort_unstable();
         expanded.dedup();
         let icon_px = sc(sh.px());
         for k in expanded.into_iter().rev() {
             let Some(name) = sh.items.get(k) else { continue };
-            let (x, y, cw, ch) = icon_slot(k, rc.right, sh.scale);
+            let (x, y, cw, ch) = icon_slot(k - first, rc.right, sh.scale);
+            if y >= ht { continue; }
             let label_w = desk_alpha::label_max_width(icon_px, cw);
             let left = x + (cw - label_w) / 2;
-            let tr = RECT { left, top: y + sc(4) + icon_px, right: left + label_w, bottom: y + ch };
+            let tr = RECT { left, top: y + sc(6) + icon_px, right: left + label_w, bottom: y + ch };
             wrapped_text_at(&mut surf, &crate::shown_name(name, true, is_dir[k]), tr, c.text, usize::MAX);
         }
     }

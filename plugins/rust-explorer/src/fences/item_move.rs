@@ -1,13 +1,5 @@
 use super::*;
 
-/// The tab under a title-bar x (client pixels), or None on the gaps, the "+" button and the blank bar.
-pub(crate) fn tab_under(x: i32, sheets: usize) -> Option<usize> {
-    (0..sheets).find(|&k| {
-        let left = sc(TITLE_INSET) + k as i32 * (tab_width(k) + sc(TAB_GAP));
-        x >= left && x < left + tab_width(k)
-    })
-}
-
 /// Pure: moves the items at `indices` of the active sheet of fence `src` into sheet `to` of fence `dst`, before item
 /// `at` (None = the end). A name the target already holds just leaves the source; a full target keeps the rest where
 /// they are. Folder mirrors neither give nor take. Returns how many left the source.
@@ -47,7 +39,7 @@ pub(crate) fn move_to_fence(i: usize, drop: POINT) -> bool {
     let Some((to, at)) = crate::ui::at_dpi_of(hw, || {
         let fences = FENCES.lock().ok()?;
         let f = fences.get(k)?;
-        if pt.y < title_h() { return tab_under(pt.x, f.sheets.len()).map(|t| (t, None)); }
+        if pt.y < title_h() { return tab_under(pt.x, &tab_widths(&f.sheets, rc.right)).map(|t| (t, None)); }
         let sh = f.sheets.get(f.active)?;
         Some((f.active, item_at(pt, sh, rc.right, sh.items.len())))
     }) else { return false };
