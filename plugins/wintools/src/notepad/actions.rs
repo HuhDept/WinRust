@@ -113,13 +113,9 @@ pub(super) fn command(id: usize) {
         3 => { save(false); }
         4 => { save(true); }
         5 => close_all(),
-        6 => {
-            if ask_find() {
-                moves::search(false);
-            }
-        }
-        7 => moves::search(unsafe { GetKeyState(VK_SHIFT as i32) } < 0), // Shift+F3 comes as F3
-        25 => moves::search(true),
+        6 => super::find::open(),
+        7 => moves::search(unsafe { GetKeyState(VK_SHIFT as i32) } < 0, main_h()), // Shift+F3 comes as F3
+        25 => moves::search(true, main_h()),
         26 => moves::go_to_line(),
         27 => moves::insert_now(),
         8 => { send(edit(), EM_SETSEL, 0, -1); }
