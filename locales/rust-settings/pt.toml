@@ -1218,7 +1218,12 @@
 "rust_settings.ctx_always_full_menu_hint" = "Pula o menu rápido e abre diretamente o menu de contexto completo do Windows."
 "rust_settings.ctx_cloud_storage" = "Armazenamento em nuvem"
 "rust_settings.ctx_app_extensions" = "Extensões de aplicativos"
-
+"rust_settings.ctx_windows_extensions" = "Extensões do Windows"
+"rust_settings.ctx_ext_quick" = "Posição no menu rápido"
+"rust_settings.ctx_ext_quick_hint" = "Desativado, No menu ou Submenu"
+"rust_settings.ctx_ext_quick_off" = "Desativado"
+"rust_settings.ctx_ext_quick_menu" = "No menu"
+"rust_settings.ctx_ext_quick_submenu" = "Submenu"
 "rust_settings.side_bar_navigation_buttons" = "Botões de navegação na barra lateral"
 "rust_settings.row_on_wide_bars" = "Em linha em barras largas"
 "rust_settings.always_in_rows" = "Sempre em linhas"

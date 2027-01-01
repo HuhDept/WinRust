@@ -1218,7 +1218,12 @@
 "rust_settings.ctx_always_full_menu_hint" = "略過快速選單，直接開啟完整的 Windows 右鍵選單。"
 "rust_settings.ctx_cloud_storage" = "雲端儲存空間"
 "rust_settings.ctx_app_extensions" = "應用程式擴充功能"
-
+"rust_settings.ctx_windows_extensions" = "Windows 擴充功能"
+"rust_settings.ctx_ext_quick" = "快速功能表位置"
+"rust_settings.ctx_ext_quick_hint" = "關閉、功能表中或子功能表"
+"rust_settings.ctx_ext_quick_off" = "關閉"
+"rust_settings.ctx_ext_quick_menu" = "功能表中"
+"rust_settings.ctx_ext_quick_submenu" = "子功能表"
 "rust_settings.side_bar_navigation_buttons" = "側邊欄導覽按鈕"
 "rust_settings.row_on_wide_bars" = "寬工作列橫向排列"
 "rust_settings.always_in_rows" = "始終按列排列"

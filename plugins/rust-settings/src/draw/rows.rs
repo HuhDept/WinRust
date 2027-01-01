@@ -107,7 +107,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
             match row {
                 Row::Header(_) | Row::Hint(..) | Row::Reveal(..) => {}
                 Row::Menu(e) => {
-                    menu_row(ink, e, r, inner, &t, &p);
+                    menu_row(mem, ink, e, r, inner, &t, &p);
                     switch(i, inner, r, Some(e.on));
                 }
                 Row::Detail(d) => paint_detail(ink, mem, a, &t, d, r, inner, &p),

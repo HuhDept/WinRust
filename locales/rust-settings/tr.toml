@@ -1218,7 +1218,12 @@
 "rust_settings.ctx_always_full_menu_hint" = "Hızlı menüyü atlayıp doğrudan tam Windows sağ tık menüsünü açar."
 "rust_settings.ctx_cloud_storage" = "Bulut depolama"
 "rust_settings.ctx_app_extensions" = "Uygulama uzantıları"
-
+"rust_settings.ctx_windows_extensions" = "Windows uzantıları"
+"rust_settings.ctx_ext_quick" = "Hızlı menü konumu"
+"rust_settings.ctx_ext_quick_hint" = "Kapalı, Menüde veya Alt menü"
+"rust_settings.ctx_ext_quick_off" = "Kapalı"
+"rust_settings.ctx_ext_quick_menu" = "Menüde"
+"rust_settings.ctx_ext_quick_submenu" = "Alt menü"
 "rust_settings.side_bar_navigation_buttons" = "Yan çubuktaki gezinme düğmeleri"
 "rust_settings.row_on_wide_bars" = "Geniş çubuklarda yan yana"
 "rust_settings.always_in_rows" = "Her zaman sıralı"

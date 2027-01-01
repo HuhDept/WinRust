@@ -251,8 +251,17 @@ unsafe fn list_menu(h: HWND, i: isize, at: POINT) {
             let menu = CreatePopupMenu();
             menu::item(menu, 1, "\u{E838}", tr!("rust_explorer.open_2"), false);
             menu::item(menu, 3, "\u{E8A7}", open_tab_label(), false);
+            if context_menus::eject::can_eject(&drive) {
+                menu::item(menu, 4, "\u{E898}", context_menus::eject::label(), false);
+            }
             menu::item(menu, 2, "\u{E946}", tr!("rust_explorer.properties"), false);
-            match menu::track(h, menu) { 1 => go(h, drive), 3 => tab_open(drive), 2 => properties(&drive), _ => {} }
+            match menu::track(h, menu) {
+                1 => go(h, drive),
+                3 => tab_open(drive),
+                4 => context_menus::eject::eject(h, &drive),
+                2 => properties(&drive),
+                _ => {}
+            }
         } else { bg_menu(h, Some(at)); }
         return;
     }

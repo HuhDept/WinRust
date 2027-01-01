@@ -263,6 +263,7 @@
 "common_lib.ctx_run_ps" = "PowerShell에서 실행"
 "common_lib.ctx_open_tab" = "새 탭에서 열기"
 "common_lib.ctx_open_with" = "연결 프로그램..."
+"common_lib.ctx_eject" = "꺼내기"
 "common_lib.ctx_wallpaper" = "바탕 화면 배경으로 설정"
 "common_lib.ctx_open_location" = "파일 위치 열기"
 "common_lib.ctx_cut" = "잘라내기"
@@ -289,3 +290,5 @@
 "common_lib.ctx_print" = "인쇄"
 "common_lib.ctx_rotate_left" = "왼쪽으로 회전"
 "common_lib.ctx_rotate_right" = "오른쪽으로 회전"
+"common_lib.ctx_send_to" = "보내기"
+"common_lib.ctx_paste" = "붙여넣기"

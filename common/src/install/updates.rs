@@ -5,9 +5,37 @@ use crate::tr;
 /// Official signed releases base URL.
 pub const RELEASE_BASE: &str = "https://github.com/HuhDept/WinRust/releases";
 
-/// Releases carry x64 exes only. A build for another CPU must not take them: the updater would replace its native programs
-/// with emulated ones. Such a build is updated by building a newer one and running it.
+/// Official releases ship native x64 and ARM64 exes. A build for another CPU must not take them: the updater would
+/// replace its native programs with emulated ones. Such a build is updated by building a newer one and running it.
 pub const RELEASES_FIT_CPU: bool = super::releases_fit_arch(std::env::consts::ARCH);
+
+/// Signed Stable manifest filenames `(manifest, sig)` for a Rust CPU architecture.
+pub const fn stable_manifest_names_for(arch: &str) -> Option<(&'static str, &'static str)> {
+    match arch.as_bytes() {
+        b"x86_64" => Some(("manifest.txt", "manifest.sig")),
+        b"aarch64" => Some(("manifest-arm64.txt", "manifest-arm64.sig")),
+        _ => None,
+    }
+}
+
+/// Signed Stable manifest filenames for the current CPU architecture.
+pub const fn stable_manifest_names() -> Option<(&'static str, &'static str)> {
+    stable_manifest_names_for(std::env::consts::ARCH)
+}
+
+/// Official Stable release installer asset name for a Rust CPU architecture.
+pub const fn stable_installer_asset_for(arch: &str) -> Option<&'static str> {
+    match arch.as_bytes() {
+        b"x86_64" => Some("WinRust.exe"),
+        b"aarch64" => Some("WinRust-arm64.exe"),
+        _ => None,
+    }
+}
+
+/// Official Stable release installer asset name for the current CPU architecture.
+pub const fn stable_installer_asset() -> Option<&'static str> {
+    stable_installer_asset_for(std::env::consts::ARCH)
+}
 
 /// What the update checks answer when `RELEASES_FIT_CPU` is false.
 pub fn no_release_for_cpu() -> String {
@@ -42,7 +70,7 @@ pub fn parse_apply_uri(uri: &str) -> Option<String> {
     })
 }
 
-/// Extracts the release version string (e.g. `v0.8.7`) from a `manifest.txt` body.
+/// Extracts the release version string (e.g. `v0.8.7`) from a release manifest body.
 /// Handles `winrust-manifest 1` + `version v0.8.7`, `version=v0.8.7`, and a bare `v0.8.7` line.
 pub fn parse_manifest_version(text: &str) -> Option<String> {
     let norm = |s: &str| match s.strip_prefix(['v', 'V']) {
@@ -134,11 +162,11 @@ fn parse_manifest_http_response(ok: bool, stdout: &str, stderr: &str) -> Result<
     parse_manifest_version(body).ok_or_else(|| friendly_update_error(if !body.trim().is_empty() { body } else { "invalid manifest response" }))
 }
 
-/// Fetches the latest Stable release version from `manifest.txt` over stdout (no temp files or state writes).
+/// Fetches the latest Stable release version from the arch-specific manifest over stdout (no temp files or state writes).
 pub fn latest_stable_version() -> Result<String, String> {
     use std::os::windows::process::CommandExt;
-    if !RELEASES_FIT_CPU { return Err(no_release_for_cpu()); }
-    let url = format!("{RELEASE_BASE}/latest/download/manifest.txt");
+    let Some((manifest_name, _)) = stable_manifest_names() else { return Err(no_release_for_cpu()); };
+    let url = format!("{RELEASE_BASE}/latest/download/{manifest_name}");
     let out = std::process::Command::new(crate::launch::system_program("curl.exe"))
         .args(["-sSL", "--retry", "1", "--max-time", "15", "-w", "\n__HTTP__%{http_code}", &url])
         .args(crate::proxy::curl_args())
@@ -146,7 +174,7 @@ pub fn latest_stable_version() -> Result<String, String> {
     parse_manifest_http_response(out.status.success(), &String::from_utf8_lossy(&out.stdout), &String::from_utf8_lossy(&out.stderr))
 }
 
-/// Checks GitHub's latest release `manifest.txt` without administrator privileges.
+/// Checks GitHub's latest release manifest without administrator privileges.
 /// Strictly read-only (for showing whether an update is available before prompting UAC).
 /// Full Ed25519 signature + SHA-256 verification still runs in the elevated updater before applying anything.
 pub fn check_latest_unelevated(installed_ver: &str) -> Result<Option<String>, String> {

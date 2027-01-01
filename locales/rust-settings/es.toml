@@ -1218,7 +1218,12 @@
 "rust_settings.ctx_always_full_menu_hint" = "Omite el menú rápido y abre directamente el menú contextual completo de Windows."
 "rust_settings.ctx_cloud_storage" = "Almacenamiento en la nube"
 "rust_settings.ctx_app_extensions" = "Extensiones de aplicaciones"
-
+"rust_settings.ctx_windows_extensions" = "Extensiones de Windows"
+"rust_settings.ctx_ext_quick" = "Ubicación en el menú rápido"
+"rust_settings.ctx_ext_quick_hint" = "Desactivado, En el menú o Submenú"
+"rust_settings.ctx_ext_quick_off" = "Desactivado"
+"rust_settings.ctx_ext_quick_menu" = "En el menú"
+"rust_settings.ctx_ext_quick_submenu" = "Submenú"
 "rust_settings.side_bar_navigation_buttons" = "Botones de navegación en la barra lateral"
 "rust_settings.row_on_wide_bars" = "En fila en barras anchas"
 "rust_settings.always_in_rows" = "Siempre en filas"

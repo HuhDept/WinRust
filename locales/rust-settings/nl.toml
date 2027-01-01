@@ -1224,7 +1224,12 @@
 "rust_settings.ctx_always_full_menu_hint" = "Sla het snelmenu over en open direct het volledige Windows-contextmenu."
 "rust_settings.ctx_cloud_storage" = "Cloudopslag"
 "rust_settings.ctx_app_extensions" = "App-extensies"
-
+"rust_settings.ctx_windows_extensions" = "Windows-extensies"
+"rust_settings.ctx_ext_quick" = "Plaatsing in snelmenu"
+"rust_settings.ctx_ext_quick_hint" = "Uit, In menu of Submenu"
+"rust_settings.ctx_ext_quick_off" = "Uit"
+"rust_settings.ctx_ext_quick_menu" = "In menu"
+"rust_settings.ctx_ext_quick_submenu" = "Submenu"
 "rust_settings.side_bar_navigation_buttons" = "Navigatieknoppen op de balk aan de zijkant"
 "rust_settings.row_on_wide_bars" = "Op een rij bij brede balken"
 "rust_settings.always_in_rows" = "Altijd in rijen"

@@ -1218,7 +1218,12 @@
 "rust_settings.ctx_always_full_menu_hint" = "Pomiń szybkie menu i od razu otwieraj pełne menu kontekstowe Windows."
 "rust_settings.ctx_cloud_storage" = "Pamięć w chmurze"
 "rust_settings.ctx_app_extensions" = "Rozszerzenia aplikacji"
-
+"rust_settings.ctx_windows_extensions" = "Rozszerzenia Windows"
+"rust_settings.ctx_ext_quick" = "Położenie w szybkim menu"
+"rust_settings.ctx_ext_quick_hint" = "Wyłączone, W menu lub Podmenu"
+"rust_settings.ctx_ext_quick_off" = "Wyłączone"
+"rust_settings.ctx_ext_quick_menu" = "W menu"
+"rust_settings.ctx_ext_quick_submenu" = "Podmenu"
 "rust_settings.side_bar_navigation_buttons" = "Przyciski nawigacji na pasku bocznym"
 "rust_settings.row_on_wide_bars" = "W rzędzie na szerokim pasku"
 "rust_settings.always_in_rows" = "Zawsze w rzędach"

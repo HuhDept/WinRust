@@ -1218,7 +1218,12 @@
 "rust_settings.ctx_always_full_menu_hint" = "Überspringt das Schnellmenü und öffnet direkt das vollständige Windows-Kontextmenü."
 "rust_settings.ctx_cloud_storage" = "Cloud-Speicher"
 "rust_settings.ctx_app_extensions" = "App-Erweiterungen"
-
+"rust_settings.ctx_windows_extensions" = "Windows-Erweiterungen"
+"rust_settings.ctx_ext_quick" = "Platzierung im Schnellmenü"
+"rust_settings.ctx_ext_quick_hint" = "Aus, Im Menü oder Untermenü"
+"rust_settings.ctx_ext_quick_off" = "Aus"
+"rust_settings.ctx_ext_quick_menu" = "Im Menü"
+"rust_settings.ctx_ext_quick_submenu" = "Untermenü"
 "rust_settings.side_bar_navigation_buttons" = "Navigationsschaltflächen in der Seitenleiste"
 "rust_settings.row_on_wide_bars" = "In einer Reihe bei breiter Leiste"
 "rust_settings.always_in_rows" = "Immer in Reihen"

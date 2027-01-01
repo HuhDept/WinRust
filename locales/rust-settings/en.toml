@@ -1218,7 +1218,12 @@
 "rust_settings.ctx_always_full_menu_hint" = "Skip the quick menu and open the full Windows right-click menu directly."
 "rust_settings.ctx_cloud_storage" = "Cloud storage"
 "rust_settings.ctx_app_extensions" = "App extensions"
-
+"rust_settings.ctx_windows_extensions" = "Windows extensions"
+"rust_settings.ctx_ext_quick" = "Quick menu placement"
+"rust_settings.ctx_ext_quick_hint" = "Off, In menu, or Submenu"
+"rust_settings.ctx_ext_quick_off" = "Off"
+"rust_settings.ctx_ext_quick_menu" = "In menu"
+"rust_settings.ctx_ext_quick_submenu" = "Submenu"
 "rust_settings.side_bar_navigation_buttons" = "Navigation buttons on the side bar"
 "rust_settings.row_on_wide_bars" = "Row on wide bars"
 "rust_settings.always_in_rows" = "Always in rows"

@@ -1218,7 +1218,12 @@
 "rust_settings.ctx_always_full_menu_hint" = "跳过快捷菜单，直接打开完整的 Windows 右键菜单。"
 "rust_settings.ctx_cloud_storage" = "云存储"
 "rust_settings.ctx_app_extensions" = "应用扩展"
-
+"rust_settings.ctx_windows_extensions" = "Windows 扩展"
+"rust_settings.ctx_ext_quick" = "快速菜单中的位置"
+"rust_settings.ctx_ext_quick_hint" = "关闭、菜单中或子菜单"
+"rust_settings.ctx_ext_quick_off" = "关闭"
+"rust_settings.ctx_ext_quick_menu" = "菜单中"
+"rust_settings.ctx_ext_quick_submenu" = "子菜单"
 "rust_settings.side_bar_navigation_buttons" = "侧边栏导航按钮"
 "rust_settings.row_on_wide_bars" = "宽任务栏上横向排列"
 "rust_settings.always_in_rows" = "始终按行排列"

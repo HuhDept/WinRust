@@ -1218,7 +1218,12 @@
 "rust_settings.ctx_always_full_menu_hint" = "تجاوز القائمة السريعة وفتح قائمة النقر الأيمن الكاملة في Windows مباشرة."
 "rust_settings.ctx_cloud_storage" = "التخزين السحابي"
 "rust_settings.ctx_app_extensions" = "إضافات التطبيقات"
-
+"rust_settings.ctx_windows_extensions" = "ملحقات Windows"
+"rust_settings.ctx_ext_quick" = "موضع القائمة السريعة"
+"rust_settings.ctx_ext_quick_hint" = "إيقاف، في القائمة، أو قائمة فرعية"
+"rust_settings.ctx_ext_quick_off" = "إيقاف"
+"rust_settings.ctx_ext_quick_menu" = "في القائمة"
+"rust_settings.ctx_ext_quick_submenu" = "قائمة فرعية"
 "rust_settings.side_bar_navigation_buttons" = "أزرار التنقل في الشريط الجانبي"
 "rust_settings.row_on_wide_bars" = "في صفوف على الأشرطة العريضة"
 "rust_settings.always_in_rows" = "دائماً في صفوف"

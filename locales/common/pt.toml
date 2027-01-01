@@ -263,6 +263,7 @@
 "common_lib.ctx_run_ps" = "Executar com o PowerShell"
 "common_lib.ctx_open_tab" = "Abrir em nova aba"
 "common_lib.ctx_open_with" = "Abrir com..."
+"common_lib.ctx_eject" = "Ejetar"
 "common_lib.ctx_wallpaper" = "Definir como plano de fundo da área de trabalho"
 "common_lib.ctx_open_location" = "Abrir local do arquivo"
 "common_lib.ctx_cut" = "Recortar"
@@ -289,3 +290,5 @@
 "common_lib.ctx_print" = "Imprimir"
 "common_lib.ctx_rotate_left" = "Girar para a esquerda"
 "common_lib.ctx_rotate_right" = "Girar para a direita"
+"common_lib.ctx_send_to" = "Enviar para"
+"common_lib.ctx_paste" = "Colar"
