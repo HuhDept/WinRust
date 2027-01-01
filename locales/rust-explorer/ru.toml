@@ -526,3 +526,5 @@
 "rust_explorer.folder_name_only_in_title" = "Только имя папки в заголовке"
 "rust_explorer.quick_app_extensions" = "Расширения приложений"
 "rust_explorer.quick_cloud_storage" = "Облачные хранилища"
+"rust_explorer.folder_options" = "Параметры папки"
+"rust_explorer.more_actions" = "Другие действия"
