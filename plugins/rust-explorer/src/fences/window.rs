@@ -201,7 +201,7 @@ unsafe fn fence_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 let mut sp = pt; ClientToScreen(h, &mut sp);
                 let (nx, ny) = snapped_move_origin(h, i, w0 + (sp.x - x0), h0 + (sp.y - y0));
                 let _ = SetWindowPos(h, ptr::null_mut(), nx, ny, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_ASYNCWINDOWPOS);
-                if let Ok(mut f) = FENCES.lock() { if let Some(f) = f.get_mut(i) { f.x = nx; f.y = ny; } }
+                if let Ok(mut f) = FENCES.lock() && let Some(f) = f.get_mut(i) { f.x = nx; f.y = ny; }
                 TRACK.lock().unwrap_or_else(|e| e.into_inner()).replace((hwnd, mode, x0, y0, w0, h0, 0));
                 IN_MOVE.store(false, Relaxed);
                 return 0;
@@ -230,12 +230,11 @@ unsafe fn fence_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             // ReleaseCapture() dispatches WM_CAPTURECHANGED synchronously back into this proc: both states are taken
             // and every lock dropped BEFORE releasing, so the re-entrant arm does not deadlock or finish twice.
             let marquee = MARQUEE.lock().unwrap_or_else(|e| e.into_inner()).take();
-            if let Some(q) = marquee {
-                if q.fence == i {
+            if let Some(q) = marquee
+                && q.fence == i {
                     if m == WM_LBUTTONUP { ReleaseCapture(); }
                     return 0;
                 }
-            }
             let item_drag = ITEM_DRAG.lock().unwrap_or_else(|e| e.into_inner()).take();
             if let Some(d) = item_drag {
                 if m == WM_LBUTTONUP {
@@ -247,9 +246,8 @@ unsafe fn fence_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                         if let Some(target) = item_reorder_target(i, pt, drop) { reorder_items_at(h, i, target); }
                         else { finish_item_drag(h, i, drop); }
                     } else if d.collapse_on_up {
-                        if let Ok(mut fences) = FENCES.lock() {
-                            if let Some(f) = fences.get_mut(i) { f.sel.borrow_mut().select_only(d.item); }
-                        }
+                        if let Ok(mut fences) = FENCES.lock()
+                            && let Some(f) = fences.get_mut(i) { f.sel.borrow_mut().select_only(d.item); }
                         InvalidateRect(h, ptr::null(), 0);
                     }
                     ReleaseCapture();
@@ -260,7 +258,7 @@ unsafe fn fence_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             }
             let sheet = SHEET_DRAG.lock().unwrap_or_else(|e| e.into_inner()).take();
             if let Some(d) = sheet {
-                if let Some(SheetDrop::Fence { fence, .. }) = d.target { if fence != i { invalidate_fence(fence); } }
+                if let Some(SheetDrop::Fence { fence, .. }) = d.target && fence != i { invalidate_fence(fence); }
                 if m == WM_LBUTTONUP {
                     if d.dragging {
                         let pt = POINT { x: lp as i16 as i32, y: (lp >> 16) as i16 as i32 };
@@ -277,8 +275,8 @@ unsafe fn fence_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 return 0;
             }
             let track = TRACK.lock().unwrap_or_else(|e| e.into_inner()).take();
-            if m == WM_LBUTTONUP {
-                if let Some((_, mode, _, _, wx, wy, _)) = track {
+            if m == WM_LBUTTONUP
+                && let Some((_, mode, _, _, wx, wy, _)) = track {
                     // a move that ends over another fence merges into it: the sheets go there, this fence goes away.
                     // An over-capacity merge is refused and already restored to (wx, wy); persist that original place.
                     match if mode == 0 { merge_if_over(h, i, (wx, wy)) } else { MergeAttempt::NoTarget } {
@@ -289,7 +287,6 @@ unsafe fn fence_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                     save();
                     ReleaseCapture();
                 }
-            }
             0
         }
         WM_DESTROY => { trace("fence destroy"); let _ = RevokeDragDrop(windows::Win32::Foundation::HWND(h)); 0 }

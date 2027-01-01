@@ -125,13 +125,12 @@ impl Lay {
 
     pub(super) fn draw_form(&self, g: &G, ui: &Ui, d: &Data) {
         g.with_clip(self.body, || {
-            if let (Some(first), Some(last)) = (self.form_rows.first(), self.form_rows.last()) {
-                if first.id.is_some() {
+            if let (Some(first), Some(last)) = (self.form_rows.first(), self.form_rows.last())
+                && first.id.is_some() {
                     let edge = g.dp(tok::GROUP_EDGE);
                     let r = R::new(first.rect.l, first.rect.t - edge, first.rect.r, last.rect.b + edge);
                     g.round(r, g.dp(diameter::GROUP), g.th.panel, g.th.contrast.then_some(g.th.text));
                 }
-            }
             for (i, row) in self.form_rows.iter().enumerate() {
                 if i > 0 && row.id.is_some() {
                     let pad = g.dp(tok::FORM_PAD);

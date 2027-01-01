@@ -114,11 +114,10 @@ unsafe fn legacy_appbar(hwnd: HWND, mon: [i32; 4], edge: workarea::Edge, strip: 
 
 /// Base work area on `mon` with only WinRust's own bar strip subtracted (before third-party AppBars).
 pub(crate) unsafe fn own_work_for(mon: [i32; 4]) -> [i32; 4] {
-    if mon == BAR_SCREEN.get() {
-        if let Some(w) = cached_work(BAR_OWN_WORK.get()) {
+    if mon == BAR_SCREEN.get()
+        && let Some(w) = cached_work(BAR_OWN_WORK.get()) {
             return [w.left, w.top, w.right, w.bottom];
         }
-    }
     second::own_work_area(mon).unwrap_or(mon)
 }
 

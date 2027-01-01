@@ -25,11 +25,10 @@ pub(super) fn svc_display(d: &Data, pid: u32) -> Option<String> {
 }
 
 pub(super) fn child_name(d: &Data, p: &Proc) -> String {
-    if p.name.eq_ignore_ascii_case("svchost.exe") {
-        if let Some(s) = svc_display(d, p.pid) {
+    if p.name.eq_ignore_ascii_case("svchost.exe")
+        && let Some(s) = svc_display(d, p.pid) {
             return trf!("rtaskmgr.service_host_2", s = s);
         }
-    }
     if let Some(t) = &p.title {
         return t.clone();
     }

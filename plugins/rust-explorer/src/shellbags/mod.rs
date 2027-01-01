@@ -151,24 +151,21 @@ fn read_active_bag(slot: u32) -> Option<(u64, BagView)> {
     }
 
     if candidates.is_empty() { return None; }
-    if let Some(ref pref) = pref_guid {
-        if let Some((_, mt, bag)) = candidates.iter().find(|(g, _, _)| g == pref) {
+    if let Some(ref pref) = pref_guid
+        && let Some((_, mt, bag)) = candidates.iter().find(|(g, _, _)| g == pref) {
             return Some((*mt, *bag));
         }
-    }
     candidates.into_iter().max_by_key(|(_, mt, _)| *mt).map(|(_, mt, bag)| (mt, bag))
 }
 
 fn walk_bagmru(key: HKEY, prefix_pidl: &[u8], local_drives: u32, out: &mut Vec<(String, u32, u64)>, depth: usize) {
     if depth > 24 { return; }
     let mru_mt = key_mtime(key);
-    if !prefix_pidl.is_empty() {
-        if let Some(slot) = query_dword(key, "NodeSlot") {
-            if let Some(path) = pidl_to_path(prefix_pidl) {
+    if !prefix_pidl.is_empty()
+        && let Some(slot) = query_dword(key, "NodeSlot")
+            && let Some(path) = pidl_to_path(prefix_pidl) {
                 out.push((path, slot, mru_mt));
             }
-        }
-    }
     let children = enum_numeric_pidls(key);
     if children.is_empty() { return; }
     for sub in enum_subkeys(key) {

@@ -171,8 +171,16 @@ fn main() {
             // the bar's search button, Win+R and the mods still need this process; the key is taken over once it is free
             warn_key_taken();
         }
+        mods::init_verified();
         load_mods(main);
         run_startups(&st(|s| s.mods.clone()));
+        // Check the signed list again in the background: a mod withdrawn or changed since the last start is dropped.
+        let hw = main as isize;
+        std::thread::spawn(move || {
+            if mods::refresh_verified() {
+                PostMessageW(hw as HWND, mods::WM_VERIFIED, 0, 0);
+            }
+        });
         // Unified shell/search guard: shares a named mutex with topbar so only one WinEvent hook and 30 s sweep runs.
         // Watches IFEO changes and KeepWindowsSearch live, and targets the build-appropriate Search host process.
         std::thread::spawn(winrust_common::shell_block::guard_loop);

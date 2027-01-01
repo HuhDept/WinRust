@@ -29,21 +29,18 @@ fn list_subfolders_capped(parent: &Path, active_child: Option<&Path>, max_scan: 
         if !is_dir { continue; }
         let path = entry.path();
         let is_active = active_child.is_some_and(|a| same_path(&path, a));
-        if !show_hidden && !is_active {
-            if let Ok(meta) = entry.metadata() {
-                if meta.file_attributes() & (0x2 | 0x4) != 0 { continue; } // FILE_ATTRIBUTE_HIDDEN | SYSTEM
-            }
-        }
+        if !show_hidden && !is_active
+            && let Ok(meta) = entry.metadata()
+                && meta.file_attributes() & (0x2 | 0x4) != 0 { continue; } // FILE_ATTRIBUTE_HIDDEN | SYSTEM
         let name = entry.file_name().to_string_lossy().into_owned();
         if is_active { has_active = true; }
         out.push((name, path));
     }
-    if !has_active {
-        if let Some(active) = active_child.filter(|p| p.is_dir()) {
+    if !has_active
+        && let Some(active) = active_child.filter(|p| p.is_dir()) {
             let name = active.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| active.display().to_string());
             out.push((name, active.to_path_buf()));
         }
-    }
     out.sort_by_cached_key(|(n, _)| crate::name_key(n));
     out.truncate(max_dirs);
     out
@@ -63,15 +60,14 @@ unsafe fn track_folder_menu(chrome: HWND, anchor: RECT, items: &[(String, PathBu
     let picked = menu::track_at(root, m, Some(at));
     HOT.set(NONE);
     InvalidateRect(chrome, ptr::null(), 0);
-    if picked > 0 {
-        if let Some((_, dest)) = items.get((picked - 1) as usize) {
+    if picked > 0
+        && let Some((_, dest)) = items.get((picked - 1) as usize) {
             if GetKeyState(VK_CONTROL as i32) < 0 {
                 crate::tab_open(dest.clone());
             } else {
                 crate::go(root, dest.clone());
             }
         }
-    }
 }
 
 /// Opens the dropdown menu listing all collapsed ancestor folders under `«`.

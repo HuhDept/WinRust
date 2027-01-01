@@ -136,9 +136,8 @@ pub(crate) unsafe fn leave(window: HWND) {
 }
 
 pub(crate) unsafe fn moved(window: HWND) {
-    if let Some(active) = ACTIVE.get().filter(|v| v.window == window) {
-        if let Some(app) = active.owner { app.post(WM_MOUSEMOVE, active.anchor); }
-    }
+    if let Some(active) = ACTIVE.get().filter(|v| v.window == window)
+        && let Some(app) = active.owner { app.post(WM_MOUSEMOVE, active.anchor); }
 }
 
 fn has_text(tip: &str, key: &str) -> bool {
