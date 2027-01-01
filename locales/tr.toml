@@ -348,6 +348,7 @@
 "rust_search.cannot_delete" = "Silinemedi"
 "rust_search.could_not_download_the_mod" = "{file} modu indirilemedi. İnternet bağlantını kontrol et."
 "rust_search.the_mod_changed_after_the" = "{file} modu, moderatörün incelemesinden sonra değişmiş; yüklenmeyecek."
+"rust_search.mod_refused_unsigned" = "{file} modu geri ?ekildi veya bir moderat?r?n denetledi?i s?r?mle art?k e?le?miyor, bu y?zden ?al??t?r?lmayacak."
 "rust_search.the_mod_has_an_error" = "{file} modunda hata var:\n{e}"
 "rust_search.checked_by_a_winrust_moderator" = "✓ WinRust moderatörü tarafından kontrol edildi"
 "rust_search.not_checked_by_a_moderator" = "⚠ Moderatör kontrolünden geçmedi: yalnızca yazara güveniyorsan yükle"
