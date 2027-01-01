@@ -11,14 +11,15 @@ pub(super) fn search_rect(cw: i32, dpi: i32) -> (RECT, RECT) {
     (r, RECT { left: r.left + p(34), top: p(58), right: right - p(8), bottom: p(79) })
 }
 
-/// The Win32 `EDIT` rect inside the bottom prompt's rounded field, matching `sidebar::field` so text stays vertically centered.
+/// The Win32 `EDIT` rect inside the bottom prompt's rounded field.
+/// Matches `sidebar::field`'s top inset (`6` DIP) to center `14.5` DIP text while keeping `20` DIP height so descenders are not clipped.
 pub(super) fn prompt_field(cw: i32, ch: i32, dpi: i32) -> RECT {
     let (_, e) = bar(cw, ch, dpi);
     let p = |n: i32| n * dpi / 96;
     let left = e.left + p(6);
     let right = (e.right - p(6)).max(left);
     let top = e.top + p(6);
-    RECT { left, top, right, bottom: (e.bottom - p(5)).max(top) }
+    RECT { left, top, right, bottom: (e.bottom - p(4)).max(top) }
 }
 
 pub(super) unsafe fn open_app_search(hwnd: HWND) {
@@ -163,10 +164,15 @@ fn prompt_field_is_vertically_centered_inside_the_prompt_box_at_every_dpi() {
         let (cw, ch) = (1010 * dpi / 96, 720 * dpi / 96);
         let (_, outer) = bar(cw, ch, dpi);
         let inner = prompt_field(cw, ch, dpi);
+        let sidebar_top_inset = sidebar::field(dpi).top - p(sidebar::SEARCH.0);
+        assert_eq!(inner.top - outer.top, sidebar_top_inset);
         assert_eq!(inner.left - outer.left, p(6));
         assert_eq!(outer.right - inner.right, p(6));
-        assert_eq!(inner.top - outer.top, p(6));
-        assert_eq!(outer.bottom - inner.bottom, p(5));
-        assert!(inner.right > inner.left && inner.bottom > inner.top);
+        assert!(inner.bottom - inner.top >= p(20));
+        assert!(inner.bottom < outer.bottom);
+        for (narrow_w, narrow_h) in [(0, 0), (20, 20)] {
+            let clamped = prompt_field(narrow_w, narrow_h, dpi);
+            assert!(clamped.right >= clamped.left && clamped.bottom >= clamped.top);
+        }
     }
 }
