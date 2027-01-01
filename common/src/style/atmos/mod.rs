@@ -153,7 +153,7 @@ pub fn changed() -> bool {
         } else {
             *guard = watch();
         }
-        read() != config()
+        read() != config() || super::transparency::disk_changed()
     })
 }
 
