@@ -271,6 +271,18 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                             say(trf!("rust_settings.could_not_disconnect_from", n.ssid));
                         }
                     }
+                    Cmd::WifiAutoConnect(n) => {
+                        let (Some(profile), Some(iface), Some(enabled)) =
+                            (n.profile.as_deref(), n.profile_iface.as_ref(), n.auto_connect)
+                        else {
+                            say(trf!("rust_settings.could_not_change_auto_connect", tr!("rust_settings.no_wi_fi_adapter")));
+                            return;
+                        };
+                        match wifi::set_auto_connect(profile, iface, !enabled) {
+                            Ok(()) => netdata::read(),
+                            Err(error) => say(trf!("rust_settings.could_not_change_auto_connect", error)),
+                        }
+                    }
                     Cmd::Portal => {
                         if !winrust_common::portal::open_current() {
                             say(tr!("rust_settings.could_not_open_the_login_page").into());

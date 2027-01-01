@@ -117,7 +117,7 @@ pub(super) unsafe fn submit_prompt(hwnd: HWND) {
                 APP.with_borrow_mut(|a| (a.prompt, a.msg) = (Some(Prompt::Ssid), Some(tr!("rust_settings.network_name_1_to_32_bytes").into())));
             }
             Some(Prompt::Ssid) => {
-                let n = wifi::Net { raw: s.as_bytes().to_vec(), ssid: s.clone(), quality: 0, connected: false, profile: None, sec: Some(wifi::Sec::Wpa2 { tkip: false }), eap: None, iface: std::mem::zeroed() };
+                let n = wifi::Net { raw: s.as_bytes().to_vec(), ssid: s.clone(), quality: 0, connected: false, profile: None, profile_iface: None, auto_connect: None, sec: Some(wifi::Sec::Wpa2 { tkip: false }), eap: None, iface: std::mem::zeroed() };
                 open_prompt(hwnd, Prompt::Key(n, true));
             }
             Some(Prompt::Proxy(pac)) => {

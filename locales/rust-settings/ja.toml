@@ -290,6 +290,8 @@
 "rust_settings.display_system" = "ディスプレイとシステム"
 "rust_settings.system_controls" = "システムの操作"
 "rust_settings.network_devices" = "ネットワークとデバイス"
+"rust_settings.auto_connect" = "自動的に接続"
+"rust_settings.could_not_change_auto_connect" = "自動接続を変更できませんでした: {}"
 "rust_settings.recommended" = " (推奨)"
 "rust_settings.not_connected_3" = "未接続"
 "rust_settings.no_adapter" = "アダプターなし"

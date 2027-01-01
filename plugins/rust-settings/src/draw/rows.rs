@@ -217,6 +217,11 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                         ink.icon(13.0, "\u{E72E}", inner, t.dim, DT_RIGHT);
                     }
                 }
+                Row::WifiAuto(nw) => {
+                    let label = RECT { left: inner.left + p(34), ..switch_text(inner) };
+                    row_label(ink, tr!("rust_settings.auto_connect"), None, r, label, if nw.auto_connect.is_some() { t.fg } else { t.dim }, t.dim, &p);
+                    switch(i, inner, r, nw.auto_connect);
+                }
                 Row::Item(label, value, cmd) => paint_item(mem, ink, a, &t, r, inner, hint, is_new, label, value, cmd, &p),
                 Row::Preview(k) => {
                     let top = r.top - p(ROW_H * *k as i32);

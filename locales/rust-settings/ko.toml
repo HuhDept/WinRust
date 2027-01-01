@@ -212,6 +212,8 @@
 "rust_settings.display_system" = "디스플레이 및 시스템"
 "rust_settings.system_controls" = "시스템 제어"
 "rust_settings.network_devices" = "네트워크 및 장치"
+"rust_settings.auto_connect" = "자동으로 연결"
+"rust_settings.could_not_change_auto_connect" = "자동 연결을 변경할 수 없습니다: {}"
 "rust_settings.recommended" = " (권장)"
 "rust_settings.not_connected_3" = "연결 안 됨"
 "rust_settings.no_adapter" = "어댑터 없음"
