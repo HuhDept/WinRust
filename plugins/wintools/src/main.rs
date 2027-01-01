@@ -62,26 +62,37 @@ enum Dispatch {
 
 fn dispatch(
     tool: &str,
-    rest: &[String],
-    first_file: Option<std::path::PathBuf>,
+    rest: &[std::ffi::OsString],
+    rest_strings: &[String],
     enabled: impl FnOnce() -> winrust_common::wintools::WtSelection,
     is_file: bool,
 ) -> Dispatch {
-    if let Some(canonical) = elevate::relaunch_tool(tool, rest) {
-        let file = rest.iter().find(|a| !elevate::is_sentinel(a)).map(std::path::PathBuf::from);
-        Dispatch::Tool(canonical.to_string(), file)
-    } else if let Some(program) = redirect::program(tool) {
-        match redirect::route_with(&program, rest, enabled()) {
+    // started by Windows in place of one of its own programs (IFEO): the first argument is that program
+    if let Some(program) = redirect::program(tool) {
+        let route_args: Vec<String>;
+        let args = if elevate::is_relaunch(tool, rest_strings) {
+            route_args = rest_strings.iter().filter(|a| !elevate::is_sentinel(a)).cloned().collect();
+            &route_args[..]
+        } else {
+            rest_strings
+        };
+        match redirect::route_with(&program, args, enabled()) {
             redirect::To::Tool(t, f) => Dispatch::Tool(t.to_string(), f.map(Into::into)),
             redirect::To::Windows => Dispatch::PassThrough,
             redirect::To::Exit => Dispatch::Exit,
         }
-    } else if redirect::is_reg_invocation(tool, rest) {
+    } else if redirect::is_reg_invocation(tool, rest_strings) {
         Dispatch::PassThroughReg
     } else if let Some(path) = bare_file(tool, is_file) {
         Dispatch::Tool("notepad".to_string(), Some(path))
     } else {
-        Dispatch::Tool(tool.to_string(), first_file)
+        let file = if elevate::is_relaunch(tool, rest_strings) {
+            rest.iter().find(|a| a.to_str().is_none_or(|s| !elevate::is_sentinel(s)))
+        } else {
+            rest.first()
+        }
+        .map(std::path::PathBuf::from);
+        Dispatch::Tool(tool.to_string(), file)
     }
 }
 
@@ -90,12 +101,10 @@ fn main() {
     let tool = args.next().and_then(|a| a.into_string().ok()).unwrap_or_default();
     let rest: Vec<std::ffi::OsString> = args.collect();
     let mut rest_strings: Vec<String> = rest.iter().map(|a| a.to_string_lossy().into_owned()).collect();
-    let first_file = rest.first().map(std::path::PathBuf::from);
-    // started by Windows in place of one of its own programs (IFEO): the first argument is that program
     let (tool, file) = match dispatch(
         &tool,
+        &rest,
         &rest_strings,
-        first_file,
         winrust_common::wintools::load_beside_exe,
         std::path::Path::new(&tool).is_file(),
     ) {
@@ -148,27 +157,20 @@ mod tests {
 
     #[test]
     fn elevated_regedit_relaunch_opens_wintools_instead_of_passing_through() {
-        let args = vec!["--no-elevate".to_string()];
-        assert_eq!(
-            dispatch("regedit", &args, Some(std::path::PathBuf::from("--no-elevate")), || WtSelection::ALL, false),
-            Dispatch::Tool("regedit".into(), None),
-        );
-        let with_m = vec!["/m".to_string(), "--no-elevate".to_string()];
-        assert_eq!(
-            dispatch("regedit", &with_m, Some(std::path::PathBuf::from("/m")), || WtSelection::ALL, false),
-            Dispatch::Tool("regedit".into(), Some(std::path::PathBuf::from("/m"))),
-        );
-        assert_eq!(
-            dispatch(r"C:\Windows\regedit.exe", &[], None, || WtSelection::ALL, false),
-            Dispatch::Tool("regedit".into(), None),
-        );
-        assert_eq!(
-            dispatch(r"C:\Windows\regedit.exe", &["/s".into(), "a.reg".into()], None, || WtSelection::ALL, false),
-            Dispatch::PassThrough,
-        );
-        assert_eq!(
-            dispatch("regedit", &[], None, || WtSelection::EMPTY, false),
-            Dispatch::PassThrough,
-        );
+        let run = |tool: &str, args: &[&str], sel: WtSelection| {
+            let os: Vec<std::ffi::OsString> = args.iter().map(Into::into).collect();
+            let strings: Vec<String> = args.iter().map(|s| (*s).to_string()).collect();
+            dispatch(tool, &os, &strings, || sel, false)
+        };
+        assert_eq!(run("regedit", &["--no-elevate"], WtSelection::ALL), Dispatch::Tool("regedit".into(), None));
+        assert_eq!(run("regedit", &["/m", "--no-elevate"], WtSelection::ALL), Dispatch::Tool("regedit".into(), None));
+        assert_eq!(run("regedit", &["--no-elevate", "/m"], WtSelection::ALL), Dispatch::Tool("regedit".into(), None));
+        assert_eq!(run("regedit", &[], WtSelection::ALL), Dispatch::Tool("regedit".into(), None));
+        assert_eq!(run(r"C:\Windows\regedit.exe", &[], WtSelection::ALL), Dispatch::Tool("regedit".into(), None));
+        assert_eq!(run(r"C:\Windows\regedit.exe", &["/s", "a.reg"], WtSelection::ALL), Dispatch::PassThrough);
+        assert_eq!(run("regedit", &["/s", "a.reg", "--no-elevate"], WtSelection::ALL), Dispatch::PassThrough);
+        assert_eq!(run("regedit", &[], WtSelection::EMPTY), Dispatch::PassThrough);
+        assert_eq!(run("regedit", &["--no-elevate"], WtSelection::EMPTY), Dispatch::PassThrough);
+        assert_eq!(run("regedit.exe", &["--no-elevate"], WtSelection::ALL), Dispatch::PassThrough);
     }
 }

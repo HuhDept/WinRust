@@ -24,7 +24,7 @@ fn auto_elevate_tool(tool: &str) -> Option<&'static str> {
 /// Whether `tool` should auto-elevate on startup given the current process token, compat layer, and arguments.
 fn should_auto_elevate(tool: &str, args: &[String], kind: Option<TOKEN_ELEVATION_TYPE>, compat: &str) -> bool {
     auto_elevate_tool(tool).is_some()
-        && !args.iter().any(|a| a == NO_ELEVATE_FLAG)
+        && !args.iter().any(|a| is_sentinel(a))
         && can_elevate(kind, compat)
 }
 
@@ -91,7 +91,7 @@ fn relaunch_params(tool: &str, args: &[String]) -> String {
     let mut parts = Vec::with_capacity(args.len() + 2);
     parts.push(tool.to_string());
     for arg in args {
-        if arg != NO_ELEVATE_FLAG {
+        if !is_sentinel(arg) {
             parts.push(quote_win_arg(arg));
         }
     }
@@ -104,11 +104,10 @@ pub(crate) fn is_sentinel(arg: &str) -> bool {
     arg == NO_ELEVATE_FLAG
 }
 
-/// Returns the canonical tool name when this process is an internal elevated relaunch (`<tool> ... --no-elevate`),
-/// so startup dispatch skips IFEO routing and never forwards the sentinel to Windows' real executable.
-pub(crate) fn relaunch_tool(tool: &str, args: &[String]) -> Option<&'static str> {
-    let canonical = auto_elevate_tool(tool)?;
-    args.iter().any(|a| is_sentinel(a)).then_some(canonical)
+/// True when this process is an internal elevated relaunch (`<tool> ... --no-elevate`),
+/// so startup dispatch ignores the sentinel during IFEO routing while keeping it for `maybe_elevate`.
+pub(crate) fn is_relaunch(tool: &str, args: &[String]) -> bool {
+    auto_elevate_tool(tool).is_some() && args.iter().any(|a| is_sentinel(a))
 }
 
 /// Removes the internal loop-guard sentinel from `args` for auto-elevate tools so handlers never see it.
@@ -175,12 +174,12 @@ mod tests {
     }
 
     #[test]
-    fn relaunch_tool_matches_only_auto_elevate_sentinel_relaunches() {
-        assert_eq!(relaunch_tool("regedit", &[NO_ELEVATE_FLAG.into()]), Some("regedit"));
-        assert_eq!(relaunch_tool("Regedit", &["/m".into(), NO_ELEVATE_FLAG.into()]), Some("regedit"));
-        assert_eq!(relaunch_tool("regedit", &[]), None);
-        assert_eq!(relaunch_tool("regedit.exe", &[NO_ELEVATE_FLAG.into()]), None);
-        assert_eq!(relaunch_tool(r"C:\Windows\regedit.exe", &[NO_ELEVATE_FLAG.into()]), None);
-        assert_eq!(relaunch_tool("notepad", &[NO_ELEVATE_FLAG.into()]), None);
+    fn is_relaunch_matches_only_auto_elevate_sentinel_relaunches() {
+        assert!(is_relaunch("regedit", &[NO_ELEVATE_FLAG.into()]));
+        assert!(is_relaunch("Regedit", &["/m".into(), NO_ELEVATE_FLAG.into()]));
+        assert!(!is_relaunch("regedit", &[]));
+        assert!(!is_relaunch("regedit.exe", &[NO_ELEVATE_FLAG.into()]));
+        assert!(!is_relaunch(r"C:\Windows\regedit.exe", &[NO_ELEVATE_FLAG.into()]));
+        assert!(!is_relaunch("notepad", &[NO_ELEVATE_FLAG.into()]));
     }
 }
