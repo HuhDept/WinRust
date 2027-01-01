@@ -290,3 +290,5 @@
 "common_lib.ctx_print" = "Afdrukken"
 "common_lib.ctx_rotate_left" = "Linksom draaien"
 "common_lib.ctx_rotate_right" = "Rechtsom draaien"
+"common_lib.ctx_send_to" = "Verzenden naar"
+"common_lib.ctx_paste" = "Plakken"

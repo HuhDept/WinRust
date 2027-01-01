@@ -289,3 +289,5 @@
 "common_lib.ctx_print" = "Print"
 "common_lib.ctx_rotate_left" = "Rotate left"
 "common_lib.ctx_rotate_right" = "Rotate right"
+"common_lib.ctx_send_to" = "Send to"
+"common_lib.ctx_paste" = "Paste"

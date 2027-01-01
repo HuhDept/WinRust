@@ -289,3 +289,5 @@
 "common_lib.ctx_print" = "Друк"
 "common_lib.ctx_rotate_left" = "Повернути ліворуч"
 "common_lib.ctx_rotate_right" = "Повернути праворуч"
+"common_lib.ctx_send_to" = "Надіслати"
+"common_lib.ctx_paste" = "Вставити"

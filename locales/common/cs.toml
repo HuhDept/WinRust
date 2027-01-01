@@ -289,3 +289,5 @@
 "common_lib.ctx_print" = "Tisk"
 "common_lib.ctx_rotate_left" = "Otočit doleva"
 "common_lib.ctx_rotate_right" = "Otočit doprava"
+"common_lib.ctx_send_to" = "Odeslat do"
+"common_lib.ctx_paste" = "Vložit"

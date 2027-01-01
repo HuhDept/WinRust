@@ -289,3 +289,5 @@
 "common_lib.ctx_print" = "인쇄"
 "common_lib.ctx_rotate_left" = "왼쪽으로 회전"
 "common_lib.ctx_rotate_right" = "오른쪽으로 회전"
+"common_lib.ctx_send_to" = "보내기"
+"common_lib.ctx_paste" = "붙여넣기"
