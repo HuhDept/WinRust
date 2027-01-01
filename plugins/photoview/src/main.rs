@@ -12,6 +12,7 @@ mod album;
 mod anim;
 mod buttons;
 mod cache;
+mod codec;
 mod crop;
 mod crop_save;
 mod decode;
@@ -75,6 +76,7 @@ pub(crate) struct App {
     pub(crate) immediate_hq: bool, // refine right away on open/fit/rotate instead of waiting for zoom/pan settle
     pub(crate) scratch: Vec<u8>,   // reused buffer for cropped DIB blits and fast downsampled previews
     pub(crate) last_title: String,
+    pub(crate) avif_prompted: bool,
 }
 thread_local! { pub(crate) static APP: RefCell<App> = RefCell::new(App::default()) }
 
@@ -149,7 +151,7 @@ pub(crate) fn start_decode(hwnd: HWND) {
     std::thread::spawn(move || {
         decode::com_init();
         let (stamp, cached) = ahead::picture(ahead, &path);
-        let r = cached.map_or_else(|| decode::decode_with_alpha(&path.to_string_lossy(), BG, decode::MAX_PIXELS).map_err(|e| e.message()), Ok);
+        let r = cached.map_or_else(|| decode::decode_with_alpha(&path.to_string_lossy(), BG, decode::MAX_PIXELS).map_err(|e| codec::classify_error(&path, &e)), Ok);
         let loaded: ahead::Loaded = (g, stamp, r);
         unsafe { PostMessageW(h as HWND, WM_IMG, 0, Box::into_raw(Box::new(loaded)) as isize) };
         anim::play(h, g, &path, BG);

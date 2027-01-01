@@ -26,6 +26,8 @@
 "photoview.menu.set_wallpaper" = "デスクトップの背景に設定"
 "photoview.menu.slideshow" = "スライド ショー\tF5"
 "photoview.open_failed" = "この画像を開けません: {}"
+"photoview.avif_codec_missing" = "AVIF 画像を表示するには Microsoft の無料 AV1 Video Extension が必要です。"
+"photoview.avif_codec_prompt" = "AVIF 画像を表示するには Microsoft Store の無料 AV1 Video Extension が必要です。\n\nMicrosoft Store を開いてインストールしますか？"
 "photoview.print.failed" = "画像を印刷できませんでした。"
 "photoview.title" = "フォト ビューアー"
 "photoview.menu.dblclick_fullscreen" = "ダブルクリックで全画面表示"

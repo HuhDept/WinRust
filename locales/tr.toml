@@ -26,6 +26,8 @@
 "photoview.menu.set_wallpaper" = "Masaüstü arka planı olarak ayarla"
 "photoview.menu.slideshow" = "Slayt gösterisi\tF5"
 "photoview.open_failed" = "Bu resim açılamadı: {}"
+"photoview.avif_codec_missing" = "AVIF görüntüleri için Microsoft'un ücretsiz AV1 Video Extension eklentisi gerekir."
+"photoview.avif_codec_prompt" = "AVIF görüntüleri için Microsoft Store'daki ücretsiz AV1 Video Extension eklentisi gerekir.\n\nYüklemek için Microsoft Store açılsın mı?"
 "photoview.print.failed" = "Resim yazdırılamadı."
 "photoview.title" = "Fotoğraf görüntüleyici"
 "photoview.menu.dblclick_fullscreen" = "Tam ekran için çift tıkla"

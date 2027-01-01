@@ -26,6 +26,8 @@
 "photoview.menu.set_wallpaper" = "Definir como plano de fundo da área de trabalho"
 "photoview.menu.slideshow" = "Apresentação de slides\tF5"
 "photoview.open_failed" = "Não foi possível abrir esta imagem: {}"
+"photoview.avif_codec_missing" = "Imagens AVIF requerem a extensão gratuita AV1 Video Extension da Microsoft."
+"photoview.avif_codec_prompt" = "Imagens AVIF requerem a extensão gratuita AV1 Video Extension da Microsoft Store.\n\nAbrir a Microsoft Store para instalá-la?"
 "photoview.print.failed" = "Não foi possível imprimir a imagem."
 "photoview.title" = "Visualizador de fotos"
 "photoview.menu.dblclick_fullscreen" = "Clique duplo para tela cheia"

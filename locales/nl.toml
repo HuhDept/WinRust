@@ -23,6 +23,8 @@
 "photoview.menu.set_wallpaper" = "Als bureaubladachtergrond instellen"
 "photoview.menu.slideshow" = "Diavoorstelling\tF5"
 "photoview.open_failed" = "Kan deze afbeelding niet openen: {}"
+"photoview.avif_codec_missing" = "AVIF-afbeeldingen vereisen de gratis AV1 Video Extension van Microsoft."
+"photoview.avif_codec_prompt" = "AVIF-afbeeldingen vereisen de gratis AV1 Video Extension uit de Microsoft Store.\n\nMicrosoft Store openen om deze te installeren?"
 "photoview.print.failed" = "Kan de afbeelding niet afdrukken."
 "photoview.title" = "Fotoviewer"
 "photoview.menu.dblclick_fullscreen" = "Dubbelklikken voor volledig scherm"

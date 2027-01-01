@@ -25,7 +25,7 @@ pub(crate) struct Stamp {
     changed: i64,
 }
 pub(crate) type Job = JoinHandle<Option<(Stamp, Picture)>>;
-pub(crate) type Loaded = (u32, Option<Stamp>, Result<Picture, String>);
+pub(crate) type Loaded = (u32, Option<Stamp>, Result<Picture, crate::codec::DecodeErr>);
 
 thread_local! {
     static SLOT: RefCell<Option<(PathBuf, Job)>> = const { RefCell::new(None) };

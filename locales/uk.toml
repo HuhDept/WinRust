@@ -26,6 +26,8 @@
 "photoview.menu.set_wallpaper" = "Зробити фоновим зображенням робочого стола"
 "photoview.menu.slideshow" = "Слайд-шоу\tF5"
 "photoview.open_failed" = "Не вдалося відкрити це зображення: {}"
+"photoview.avif_codec_missing" = "Для зображень AVIF потрібне безкоштовне розширення AV1 Video Extension від Microsoft."
+"photoview.avif_codec_prompt" = "Для зображень AVIF потрібне безкоштовне розширення AV1 Video Extension із Microsoft Store.\n\nВідкрити Microsoft Store для встановлення?"
 "photoview.print.failed" = "Не вдалося надрукувати зображення."
 "photoview.title" = "Перегляд фото"
 "photoview.menu.dblclick_fullscreen" = "Подвійний клік для повного екрана"

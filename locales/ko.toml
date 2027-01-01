@@ -211,6 +211,8 @@
 "photoview.menu.open_location" = "파일 위치 열기"
 "photoview.menu.set_wallpaper" = "바탕 화면 배경으로 설정"
 "photoview.open_failed" = "이 사진을 열 수 없음: {}"
+"photoview.avif_codec_missing" = "AVIF 이미지를 보려면 Microsoft의 무료 AV1 Video Extension이 필요합니다."
+"photoview.avif_codec_prompt" = "AVIF 이미지를 보려면 Microsoft Store의 무료 AV1 Video Extension이 필요합니다.\n\nMicrosoft Store를 열어 설치하시겠습니까?"
 "reshell.saver.hz60_unsupported" = "이 디스플레이에서는 60 Hz를 지원하지 않습니다"
 "reshell.saver.scheme_create_failed" = "전원 구성표를 만들 수 없음"
 "reshell.usage" = "사용법: reshell saver on|off | hotkeys (기본값)"

@@ -26,6 +26,8 @@
 "photoview.menu.set_wallpaper" = "Set as desktop background"
 "photoview.menu.slideshow" = "Slide show\tF5"
 "photoview.open_failed" = "Cannot open this picture: {}"
+"photoview.avif_codec_missing" = "AVIF images require Microsoft's free AV1 Video Extension."
+"photoview.avif_codec_prompt" = "AVIF images require Microsoft's free AV1 Video Extension from the Microsoft Store.\n\nOpen Microsoft Store to install it?"
 "photoview.print.failed" = "Could not print the picture."
 "photoview.title" = "Photo viewer"
 "photoview.menu.dblclick_fullscreen" = "Double-click for full screen"

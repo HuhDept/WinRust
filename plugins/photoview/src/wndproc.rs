@@ -134,19 +134,34 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                 } else {
                     anim::reset();
                     cancel_hq(hwnd);
-                    APP.with_borrow_mut(|a| match r {
+                    let prompt_avif = APP.with_borrow_mut(|a| match r {
                         Ok((i, alpha)) => {
                             a.shown_stamp = stamp;
                             a.img_gen = a.img_gen.wrapping_add(1); // new pixels: the scaled copy is stale even at the same size (#510)
                             a.small.clear();
                             a.immediate_hq = true;
-                            (a.img, a.has_alpha, a.note) = (Some(Arc::new(i)), alpha, String::new())
+                            (a.img, a.has_alpha, a.note) = (Some(Arc::new(i)), alpha, String::new());
+                            false
                         }
-                        Err(e) => (a.img, a.has_alpha, a.note) = (None, false, winrust_common::trf!("photoview.open_failed", e)),
+                        Err(crate::codec::DecodeErr::MissingAvifCodec) => {
+                            (a.img, a.has_alpha, a.note) = (None, false, winrust_common::tr!("photoview.avif_codec_missing").into());
+                            let ask = !a.avif_prompted && !slides::on();
+                            if ask {
+                                a.avif_prompted = true;
+                            }
+                            ask
+                        }
+                        Err(crate::codec::DecodeErr::Other(e)) => {
+                            (a.img, a.has_alpha, a.note) = (None, false, winrust_common::trf!("photoview.open_failed", e));
+                            false
+                        }
                     });
                     InvalidateRect(hwnd, null(), 0);
                     title(hwnd);
                     ahead::start();
+                    if prompt_avif {
+                        crate::codec::prompt_avif_codec(hwnd);
+                    }
                 }
                 0
             }
@@ -370,7 +385,7 @@ mod tests {
         APP.with_borrow_mut(|a| a.turns = 1);
         anim::MOVING.store(true, Relaxed);
         DECODING.fetch_add(1, Relaxed);
-        let stale: crate::ahead::Loaded = (u32::MAX, None, Err(String::new()));
+        let stale: crate::ahead::Loaded = (u32::MAX, None, Err(crate::codec::DecodeErr::Other(String::new())));
         // The album is empty in this test, so the stale result cannot start another decode.
         unsafe { proc(std::ptr::null_mut(), WM_IMG, 0, Box::into_raw(Box::new(stale)) as isize) };
         let moving = anim::MOVING.swap(false, Relaxed);
