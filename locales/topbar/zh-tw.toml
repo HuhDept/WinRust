@@ -982,3 +982,5 @@
 "topbar.ocr_recognizing" = "正在辨識文字..."
 "topbar.ocr_copy_all" = "複製所有文字"
 "topbar.ocr_back" = "返回"
+
+"topbar.tray_overflow_hint" = "在隱藏的系統匣圖示中顯示操作提示"

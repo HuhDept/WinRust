@@ -26,6 +26,7 @@ const LANGS: &[(&str, &str)] = &[
     ("id.toml", "Id"),
     ("nl.toml", "Nl"),
     ("it.toml", "It"),
+    ("lo.toml", "Lo"),
 ];
 
 fn main() {

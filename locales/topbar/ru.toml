@@ -982,3 +982,5 @@
 "topbar.ocr_recognizing" = "Распознавание текста..."
 "topbar.ocr_copy_all" = "Копировать весь текст"
 "topbar.ocr_back" = "Назад"
+
+"topbar.tray_overflow_hint" = "Подсказка в области скрытых значков"

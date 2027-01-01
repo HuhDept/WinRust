@@ -982,3 +982,5 @@
 "topbar.could_not_prepare_the_screenshot" = "Не вдалося підготувати знімок екрана"
 "topbar.empty_answer_from_the_server" = "порожня відповідь від сервера"
 "topbar.uploading_the_screenshot" = "Завантаження знімка екрана…"
+
+"topbar.tray_overflow_hint" = "Підказка в області прихованих значків"

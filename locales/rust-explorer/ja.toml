@@ -503,6 +503,8 @@
 "rust_explorer.of_files_2" = "{1} 個中 {0}"
 "rust_explorer.parent_folders" = "親フォルダー"
 "rust_explorer.verifying_the_copy_before_removing_the_o" = "元のファイルを削除する前にコピーを検証中"
+
+"rust_explorer.folder_name_only_in_title" = "タイトルバーにフォルダー名のみ表示"
 "rust_explorer.choose_a_file_system_folder_to_paste_her" = "ここに貼り付けるファイル システム フォルダーを選択してください"
 "rust_explorer.clipboard" = "クリップボード"
 "rust_explorer.dynamic_auto_sort" = "動的自動並べ替え"

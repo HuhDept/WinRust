@@ -168,6 +168,8 @@
 "rust_explorer.date_created" = "Datum vytvoření"
 "rust_explorer.length" = "Délka"
 "rust_explorer.parent_folders" = "Nadřazené složky"
+
+"rust_explorer.folder_name_only_in_title" = "V titulku zobrazit pouze název složky"
 "rust_explorer.loading" = "Načítání…"
 "rust_explorer.file_or_folder_unavailable" = "Soubor nebo složka není k dispozici"
 "rust_explorer.open" = "Otevřít"
