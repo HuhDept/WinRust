@@ -35,7 +35,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 else if lp == 0 { Some(String::new()) }
                 else { Some(wstr(lp as *const u16)) };
             if hide_ext::association_setting_change(section.as_deref()) && hide_ext::reload_for_setting_change() { hide_ext::apply(h); }
-            if wp == 0 { actions::sync_single_click(section.as_deref()); }
+            if wp == 0 { actions::sync_single_click(lp); }
         }
         // Explorer can run without topbar. Desktop labels have a separate Windows font.
         let style_changed = m == winrust_common::style::msg()
