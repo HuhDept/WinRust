@@ -812,6 +812,11 @@ mod tests {
         assert!(!(START_POWER_FLAG_BASE..=96).contains(&116));
         assert_ne!(116, tiler::FLAG);
         assert!(editors::extra_flag_state(116).is_none());
+        let windows = sections::rows_for(cards::TopbarView::Windows);
+        let wheel_pos = windows.iter().position(|r| matches!(r, Row::Cycle(_, _, Op::BarOpt(37)))).expect("wheel over button row");
+        assert!(matches!(&windows[wheel_pos + 1], Row::Hint(inner, hint)
+            if matches!(inner.as_ref(), Row::Switch(label, _, Op::BarFlag(116)) if label == tr!("rust_settings.wheel_cycle_windows"))
+                && hint == tr!("rust_settings.wheel_cycle_windows_hint")));
         let dir = std::env::temp_dir().join(format!("wr_no_wheel_cycle_opt_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
