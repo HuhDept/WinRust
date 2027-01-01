@@ -59,8 +59,9 @@ fn build_release(base: &str, version: &str, assets: &[(&str, &[u8])]) -> (FakeTr
         files.insert(format!("{base}/download/{version}/{}", name.replace(' ', ".")), body.to_vec());
     }
     let sig = hex(&key.sign(manifest_text.as_bytes()).to_bytes());
-    files.insert(format!("{base}/latest/download/manifest.txt"), manifest_text.into_bytes());
-    files.insert(format!("{base}/latest/download/manifest.sig"), sig.into_bytes());
+    let (manifest_name, sig_name) = winrust_common::install::stable_manifest_names().unwrap();
+    files.insert(format!("{base}/latest/download/{manifest_name}"), manifest_text.into_bytes());
+    files.insert(format!("{base}/latest/download/{sig_name}"), sig.into_bytes());
     (FakeTransport { files }, hex(key.verifying_key().as_bytes()))
 }
 

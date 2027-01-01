@@ -98,9 +98,10 @@ pub(crate) fn place_own(me: &Path, dst: &Path, place_missing: &impl Fn(&Path, &P
 }
 
 fn fetch_manifest(base: &str, work: &Path, key: &str, transport: &impl ReleaseTransport) -> Result<Manifest, String> {
-    let (mt, ms) = (work.join("manifest.txt"), work.join("manifest.sig"));
-    transport.fetch(&format!("{base}/latest/download/manifest.txt"), &mt)?;
-    transport.fetch(&format!("{base}/latest/download/manifest.sig"), &ms)?;
+    let (txt, sig_name) = winrust_common::install::stable_manifest_names().ok_or_else(winrust_common::install::no_release_for_cpu)?;
+    let (mt, ms) = (work.join(txt), work.join(sig_name));
+    transport.fetch(&format!("{base}/latest/download/{txt}"), &mt)?;
+    transport.fetch(&format!("{base}/latest/download/{sig_name}"), &ms)?;
     let text = fs::read(&mt).map_err(|e| e.to_string())?;
     let sig = fs::read_to_string(&ms).map_err(|e| e.to_string())?;
     verify(&text, &sig, key)
