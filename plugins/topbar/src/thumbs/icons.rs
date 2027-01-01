@@ -89,9 +89,8 @@ pub(super) unsafe fn load_card_icon(host: HWND, w: HWND) -> CardIcon {
     // A window that names its own icon (the tools of wintools share one exe) keeps it, as the bar button does.
     // The key is no file path, so the icon worker is never asked for it.
     let res = win_relaunch_icon(w);
-    if !res.is_empty() {
-        if let Some(c) = shared_card_icon((format!("relaunch:{res}"), sc(48)), || relaunch_icon(&res, sc(48))) { return c; }
-    }
+    if !res.is_empty()
+        && let Some(c) = shared_card_icon((format!("relaunch:{res}"), sc(48)), || relaunch_icon(&res, sc(48))) { return c; }
     let exe = exe_of(w);
     if is_app_frame(&exe) {
         // keyed by the shell item `store_icon_at` renders, the path the worker would load for it

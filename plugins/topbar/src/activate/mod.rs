@@ -16,7 +16,8 @@ pub(crate) use focus::{PROBE_TAG, SYNTH_TAG, force_fg, clear_toggle, new_switch,
 pub(crate) use focus::synth_tag;
 pub(crate) use unpark::{needs_restore, parked};
 pub(crate) use launch::{close_window, shift_click, launch_instance, open, open_settings_shortcut, open_game_bar, activate_request, activate_here, activate_app, open_uri_request, open_uri_here, open_uri, packaged};
-pub(crate) use wheel::wheel_window;
+#[allow(unused_imports)] // wheel_cycle is wired into WM_MOUSEWHEEL routing in a follow-up ticket
+pub(crate) use wheel::{wheel_cycle, wheel_window};
 #[cfg(test)]
 use launch::{GAME_BAR_AUMID, GAME_BAR_URI, instance_click, direct_app, run_game_bar, shortcut_target_id};
 

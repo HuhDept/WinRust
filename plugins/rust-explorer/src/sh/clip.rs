@@ -304,10 +304,10 @@ mod tests {
     struct CaptureDataPaths(std::sync::Arc<std::sync::Mutex<Vec<PathBuf>>>);
     impl IContextMenuCB_Impl for CaptureDataPaths_Impl {
         fn CallBack(&self, _psf: Ref<IShellFolder>, _hwndowner: HWND, pdtobj: Ref<IDataObject>, umsg: u32, _wparam: WPARAM, _lparam: LPARAM) -> Result<()> {
-            if let Ok(d) = pdtobj.ok() {
-                if let Ok(paths) = hdrop_paths(d) {
-                    *self.0.lock().unwrap() = paths;
-                }
+            if let Ok(d) = pdtobj.ok()
+                && let Ok(paths) = hdrop_paths(d)
+            {
+                *self.0.lock().unwrap() = paths;
             }
             if umsg == DFM_MERGECONTEXTMENU.0 as u32 { return Ok(()); }
             Err(E_NOTIMPL.into())
@@ -328,10 +328,10 @@ mod tests {
             let mut verbs = vec![];
             for i in 0..count.max(0) {
                 let id = GetMenuItemID(menu, i);
-                if (1..=0x7FFF).contains(&id) {
-                    if let Some(v) = super::super::menu_util::command_verb(cm, id as i32) {
-                        verbs.push(v);
-                    }
+                if (1..=0x7FFF).contains(&id)
+                    && let Some(v) = super::super::menu_util::command_verb(cm, id as i32)
+                {
+                    verbs.push(v);
                 }
             }
             DestroyMenu(menu).unwrap();

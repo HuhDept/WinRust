@@ -249,12 +249,11 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                         if clip.is_some() { break }
                         std::thread::sleep(std::time::Duration::from_millis(20));
                     }
-                    if let Some(clip) = clip {
-                        if ime::query_paste(&clip) {
+                    if let Some(clip) = clip
+                        && ime::query_paste(&clip) {
                             CHOSEN.set(false);
                             query_changed(hw);
                         }
-                    }
                 } else {
                     if ime::query_char(c) {
                         CHOSEN.set(false);

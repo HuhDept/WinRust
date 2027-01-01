@@ -13,8 +13,8 @@ pub(crate) unsafe fn update_marquee_move(h: HWND, i: usize, lp: LPARAM) -> bool 
     };
     let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
     unsafe { GetClientRect(h, &mut rc) };
-    if let Ok(mut fences) = FENCES.lock() {
-        if let Some(f) = fences.get_mut(i) {
+    if let Ok(mut fences) = FENCES.lock()
+        && let Some(f) = fences.get_mut(i) {
             let hits = match f.sheets.get(f.active) {
                 Some(sh) => marquee_hits(sh, rc.right, current.start, current.current),
                 None => vec![],
@@ -23,7 +23,6 @@ pub(crate) unsafe fn update_marquee_move(h: HWND, i: usize, lp: LPARAM) -> bool 
             sel.items = hits;
             sel.anchor = None;
         }
-    }
     // Repaint on every move: the outline follows the pointer even while it is between or outside item cells.
     unsafe { InvalidateRect(h, ptr::null(), 0) };
     true

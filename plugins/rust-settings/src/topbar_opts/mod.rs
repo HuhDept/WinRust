@@ -89,6 +89,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (112, winrust_common::startmenu::IGNORE_DOUBLE_WIN_FILE, false),
     (114, "topbar-click-through-gaps.txt", false),
     (113, "topbar-prtsc-primary.txt", false), // 1: PrtSc captures the primary display only (#3813)
+    (116, "topbar-no-wheel-cycle.txt", true), // 1: wheel over a grouped taskbar button does not cycle windows
 ];
 fn appdata_dir() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(PathBuf::from)
@@ -97,13 +98,24 @@ fn read_opt_in(dir: &std::path::Path, name: &str) -> Option<u32> {
     std::fs::read_to_string(dir.join(name)).ok().and_then(|s| s.trim().parse().ok())
 }
 
+pub(super) const BUTTON_MODE_FILE: &str = "topbar-never-combine.txt";
+const BUTTON_MODE_DEFAULT: u32 = 2; // separate icon-only buttons per window
+
 fn write_opt_in(dir: &std::path::Path, name: &str, v: u32) {
     let f = dir.join(name);
-    let _ = if v == 0 { std::fs::remove_file(f) } else { std::fs::write(f, v.to_string()) };
+    let _ = if v == 0 && name != BUTTON_MODE_FILE { std::fs::remove_file(f) } else { std::fs::write(f, v.to_string()) };
 }
 
 pub(super) fn read_opt(name: &str) -> u32 {
     appdata_dir().and_then(|d| read_opt_in(&d, name)).unwrap_or(0)
+}
+
+pub(super) fn button_mode_or(stored: Option<u32>) -> u32 {
+    stored.unwrap_or(BUTTON_MODE_DEFAULT)
+}
+
+pub(super) fn read_button_mode() -> u32 {
+    button_mode_or(appdata_dir().and_then(|d| read_opt_in(&d, BUTTON_MODE_FILE)))
 }
 
 pub(super) fn write_opt(name: &str, v: u32, hint: usize) {
@@ -460,9 +472,24 @@ mod tests {
     }
 
     #[test]
+    fn button_mode_defaults_to_icons_and_persists_explicit_combine() {
+        let dir = std::env::temp_dir().join(format!("wr_button_mode_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(super::read_opt_in(&dir, super::BUTTON_MODE_FILE), None);
+        assert_eq!(super::button_mode_or(None), 2);
+        super::write_opt_in(&dir, super::BUTTON_MODE_FILE, 0);
+        assert_eq!(super::read_opt_in(&dir, super::BUTTON_MODE_FILE), Some(0));
+        assert_eq!(super::button_mode_or(Some(0)), 0);
+        super::write_opt_in(&dir, super::BUTTON_MODE_FILE, 1);
+        assert_eq!(super::read_opt_in(&dir, super::BUTTON_MODE_FILE), Some(1));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn combine_choice_offers_the_three_modes_and_the_old_toggle_is_gone() {
         let (labels, sel) = choices(35);
-        assert_eq!(labels, ["Выкл. (объединять)", "Заголовки", "Значки"]);
+        assert_eq!(labels, ["Объединить в одну кнопку", "Раздельно, с заголовками", "Раздельно, только значки"]);
         assert!(sel.is_some_and(|i| i < 3));
         // The old switch is retired: flag 11 stays free, the file belongs to choice 35 and the reset list.
         assert!(!FLAGS.iter().any(|&(_, f, _)| f == "topbar-never-combine.txt"));
@@ -764,6 +791,28 @@ mod tests {
         write_opt_in(&dir, "topbar-prtsc-primary.txt", 0);
         assert_eq!(read_opt_in(&dir, "topbar-prtsc-primary.txt"), None);
         assert!(!dir.join("topbar-prtsc-primary.txt").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn no_wheel_cycle_flag_is_unique_defaults_on_and_persists() {
+        let mut seen = std::collections::HashSet::new();
+        for &(id, _, _) in FLAGS {
+            assert!(seen.insert(id), "duplicate flag id {id}");
+        }
+        assert!(FLAGS.contains(&(116, "topbar-no-wheel-cycle.txt", true)));
+        assert!(!(START_POWER_FLAG_BASE..=96).contains(&116));
+        assert_ne!(116, tiler::FLAG);
+        assert!(editors::extra_flag_state(116).is_none());
+        let dir = std::env::temp_dir().join(format!("wr_no_wheel_cycle_opt_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(read_opt_in(&dir, "topbar-no-wheel-cycle.txt"), None);
+        write_opt_in(&dir, "topbar-no-wheel-cycle.txt", 1);
+        assert_eq!(read_opt_in(&dir, "topbar-no-wheel-cycle.txt"), Some(1));
+        write_opt_in(&dir, "topbar-no-wheel-cycle.txt", 0);
+        assert_eq!(read_opt_in(&dir, "topbar-no-wheel-cycle.txt"), None);
+        assert!(!dir.join("topbar-no-wheel-cycle.txt").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

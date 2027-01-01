@@ -193,11 +193,10 @@ pub(super) unsafe fn paint(h: HWND) {
     HITS.set(hits);
     MEASURED.set(widths);
     TOPS.set(tops);
-    if let Some(to) = seek {
-        if SCROLL.replace(to) != to {
+    if let Some(to) = seek
+        && SCROLL.replace(to) != to {
             InvalidateRect(h, null(), 0); // the seeked row comes into view on the next frame
         }
-    }
     BitBlt(wdc, 0, 0, cw, ch, dc, 0, 0, SRCCOPY);
     SelectObject(dc, of);
     CANVAS.set(canvas);

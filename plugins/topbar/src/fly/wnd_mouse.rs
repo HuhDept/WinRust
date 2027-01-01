@@ -195,11 +195,10 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
         }
         // a middle click on a window's row closes that window, as on a bar button (#401)
         WM_MBUTTONUP if k == Kind::Menu => {
-            if let Some((rc, Act::Menu(i) | Act::MenuClose(i))) = act_at(k, x, y) {
-                if MITEMS.with_borrow(|m| m.get(i as usize).is_some_and(|it| it.close)) {
+            if let Some((rc, Act::Menu(i) | Act::MenuClose(i))) = act_at(k, x, y)
+                && MITEMS.with_borrow(|m| m.get(i as usize).is_some_and(|it| it.close)) {
                     run_act(Act::MenuClose(i), rc, x);
                 }
-            }
         }
         WM_LBUTTONUP => {
             if k == Kind::Start && ime::mouse_dragging() {

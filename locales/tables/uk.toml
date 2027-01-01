@@ -163,3 +163,5 @@
 "tables.winrust_player" = "WinRust Плеєр"
 "tables.winrust_registry_editor" = "WinRust Редактор реєстру"
 "tables.yellow" = "Жовтий"
+"tables.microsoft_store" = "Microsoft Store"
+"tables.the_regular_explorer_will_be_disabled_after_inst_2" = "ЗВИЧАЙНИЙ Провідник буде ВИМКНЕНО: після встановлення topbar і rust-explorer надають панель завдань, робочий стіл і вікна папок. Спочатку встановіть topbar, без нього не буде панелі. Для економії ОЗП служба InventorySvc також вимикається, DoSvc переводиться в ручний режим, а служби svchost об'єднуються (повністю після перезавантаження); видалення плагіна відновлює їх. Якщо щось піде не так: Ctrl+Alt+Del, Диспетчер завдань, Запустити нове завдання, explorer.exe; потім видаліть плагін."

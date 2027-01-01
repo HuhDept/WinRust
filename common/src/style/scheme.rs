@@ -32,9 +32,8 @@ pub(super) fn colors() -> [u32; 8] {
     #[cfg(feature = "caelestia")]
     make::watch();
     let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((at, c)) = *kept {
-        if at.elapsed().as_millis() < 1000 { return c; }
-    }
+    if let Some((at, c)) = *kept
+        && at.elapsed().as_millis() < 1000 { return c; }
     let c = read_colors();
     *kept = Some((Instant::now(), c));
     c

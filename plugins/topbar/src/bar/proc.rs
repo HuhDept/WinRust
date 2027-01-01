@@ -199,8 +199,8 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         CALLBACK => {
             if wp == ABN_FULLSCREENAPP as usize {
                 fs_update(hwnd);
-            } else if wp == ABN_POSCHANGED as usize && (placement::explorer_appbar::manages_hwnd(hwnd) || work_area_drifted()) && may_fix_drift() {
-                placement::explorer_appbar::invalidate_pos(hwnd); place(hwnd);
+            } else if wp == ABN_POSCHANGED as usize && (BAR_SCREEN.get() != barmon::rect() || work_area_drifted()) && may_fix_drift() {
+                fix_work_area_drift(hwnd);
             }
         }
         WM_DPICHANGED => {
@@ -285,6 +285,7 @@ unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
     let raw = OPTS.map(|(_, f)| rd(f));
     let mut next = raw.map(|v| v.unwrap_or(0));
     next[Opt::IslandRest as usize] = raw[Opt::IslandRest as usize].or_else(|| raw[Opt::IslandSlim as usize].filter(|&v| v != 0).map(|_| 0)).or_else(|| raw[Opt::IslandKeepOpen as usize].filter(|&v| v != 0).map(|_| 2)).unwrap_or(0);
+    next[Opt::NeverCombine as usize] = button_mode_setting(raw[Opt::NeverCombine as usize]);
     next[Opt::Attention as usize] = attention::Mode::from_opt(next[Opt::Attention as usize]) as u32;
     let vals = options::opt_vals();
     let old = std::array::from_fn::<u32, { OPTS.len() }, _>(|i| vals[i].swap(next[i], Relaxed));

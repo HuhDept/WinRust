@@ -1,6 +1,6 @@
 # ADR-0002: Compile-Time Locale Catalogs for UI Localization
 
-Status: Proposed
+Status: Implemented
 Date: 2026-12-31
 
 ## Context
@@ -39,4 +39,4 @@ This inline macro approach worked well for 2-3 languages, but at 15 languages an
 
 * No new third-party runtime dependencies or installer files are introduced, preserving WinRust's small native binaries and fast startup.
 
-* During the transition, both `t!`/`tf!` and catalog keys coexist; `t!`/`tf!` will be deprecated and removed only after all plugins and `common/src/tables.rs` are migrated.
+* Catalogs are organized per crate under `locales/<crate>/<lang>.toml` (plus `locales/tables/<lang>.toml` for static tables). All plugins and `common/src/tables.rs` are migrated, and the legacy `t!`/`tf!` macros have been removed.
