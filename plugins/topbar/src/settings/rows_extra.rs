@@ -238,7 +238,7 @@ pub(super) unsafe fn island_rows() -> Vec<Row> {
 pub(super) unsafe fn language_rows() -> Vec<Row> {
     use i18n::Lang::*;
     let mut v = vec![head(tr!("topbar.the_language_of_every_winrust_program"))];
-    v.extend([En, Ru, Ja, Pt, Zh, Cs, Es, De, Fr, Tr, ZhTw, Ko, Uk, Ar, Pl].into_iter().map(|l| {
+    v.extend([En, Ru, Ja, Pt, Zh, Cs, Es, De, Fr, Tr, ZhTw, Ko, Uk, Ar, Pl, Lo].into_iter().map(|l| {
         radio(l.name(), l == lang!(), move || {
             i18n::set_lang(l);
             InvalidateRect(BAR.load(Relaxed) as HWND, null(), 0);

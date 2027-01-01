@@ -980,3 +980,5 @@
 "topbar.wheel_max_restore_min" = "Maks / Pulihkan / Min"
 "topbar.wheel_cycle_windows" = "Roda mouse di atas ikon grup beralih jendela"
 "topbar.wheel_cycle_windows_hint" = "gulir ke bawah untuk jendela berikutnya, ke atas untuk sebelumnya"
+
+"topbar.tray_overflow_hint" = "Tampilkan petunjuk pada ikon baki tersembunyi"

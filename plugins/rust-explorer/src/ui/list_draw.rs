@@ -79,6 +79,7 @@ pub(crate) fn items_text(k: usize) -> String {
         Lang::Id => format!("{k} item"),
         Lang::Nl => format!("{k} item{}", if k == 1 { "" } else { "s" }),
         Lang::It => format!("{k} element{}", if k == 1 { "o" } else { "i" }),
+        Lang::Lo => format!("{k} ລາຍການ"),
         Lang::En | Lang::Cs => format!("{k} item{}", if k == 1 { "" } else { "s" }),
     }
 }

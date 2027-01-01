@@ -980,3 +980,5 @@
 "topbar.ocr_recognizing" = "Riconoscimento testo..."
 "topbar.ocr_copy_all" = "Copia tutto il testo"
 "topbar.ocr_back" = "Indietro"
+
+"topbar.tray_overflow_hint" = "Mostra le istruzioni nelle icone nascoste"

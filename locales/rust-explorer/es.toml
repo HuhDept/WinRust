@@ -520,3 +520,5 @@
 "rust_explorer.of_files_2" = "{} de {} archivos"
 "rust_explorer.parent_folders" = "Carpetas anteriores"
 "rust_explorer.verifying_the_copy_before_removing_the_o" = "Verificando la copia antes de eliminar el original"
+
+"rust_explorer.folder_name_only_in_title" = "Mostrar solo el nombre de la carpeta en el título"

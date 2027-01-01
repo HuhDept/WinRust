@@ -982,3 +982,5 @@
 "topbar.could_not_prepare_the_screenshot" = "Impossible de préparer la capture d'écran"
 "topbar.empty_answer_from_the_server" = "réponse vide du serveur"
 "topbar.uploading_the_screenshot" = "Envoi de la capture d'écran…"
+
+"topbar.tray_overflow_hint" = "Afficher les instructions des icônes masquées"
