@@ -192,6 +192,7 @@ pub(crate) unsafe fn paint_vert_nav(dc: HDC, nav: &buttons::VertNav, hot: i32, f
             _ => "\u{E74D}",
         };
         glow(dc, k, hot == k, rc, pal().bg, pal().hover, rad);
-        lead_icon(dc, glyph, rc, hot == k, f_glyph);
+        let (scale, _) = icon_scale(k, hot == k);
+        lead_icon(dc, glyph, rc, hot == k, f_glyph, scale);
     }
 }
