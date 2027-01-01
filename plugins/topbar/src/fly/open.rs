@@ -77,6 +77,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
         REM_TEXT.set(String::new());
         REM_EVERY.set(crate::rem::Every::Once);
         quick_time::dismiss();
+        crate::tray::hover::clear();
         REM_PAST.set(false);
         match k {
             Kind::Wifi => {

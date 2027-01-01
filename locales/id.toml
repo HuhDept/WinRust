@@ -625,3 +625,5 @@
 "rust_search.mods_installed" = "{} mod  ·  {} terpasang"
 "rust_search.winrust_mod_store" = "Toko mod WinRust"
 "rust_search.issue_from_winrust_store" = "Laporan dari toko WinRust"
+
+"rust_search.mod_refused_unsigned" = "Mod {file} telah ditarik atau tidak lagi cocok dengan versi yang diperiksa moderator, sehingga tidak akan dijalankan."

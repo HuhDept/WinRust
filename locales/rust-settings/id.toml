@@ -1183,6 +1183,18 @@
 "rust_settings.wheel_max_restore_min" = "Maks / Pulihkan / Min"
 "rust_settings.wheel_cycle_windows" = "Roda mouse di atas ikon grup beralih jendela"
 "rust_settings.wheel_cycle_windows_hint" = "Gulir ke bawah untuk jendela berikutnya, ke atas untuk sebelumnya"
+
+"rust_settings.automatically_upload_screenshots" = "Unggah tangkapan layar secara otomatis"
+
+"rust_settings.automatically_upload_screenshots_hint" = "Segera unggah tangkapan layar dan salin tautannya ke papan klip."
+
+"rust_settings.k_1_hour" = "1 jam"
+
+"rust_settings.k_12_hours" = "12 jam"
+
+"rust_settings.k_24_hours" = "24 jam"
+
+"rust_settings.k_72_hours" = "72 jam"
 "rust_settings.side_bar_navigation_buttons" = "Tombol navigasi di bar samping"
 "rust_settings.row_on_wide_bars" = "Sebaris di bar lebar"
 "rust_settings.always_in_rows" = "Selalu dalam baris"

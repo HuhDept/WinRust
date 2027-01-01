@@ -1183,6 +1183,18 @@
 "rust_settings.ctx_custom_prompt" = "Label | Uitvoerbaar bestand | Argumenten ({path}, {dir}, {name}) | all/file/dir"
 "rust_settings.ctx_custom_invalid" = "Gebruik: Label | Uitvoerbaar bestand | [Argumenten] | [all/file/dir]"
 "rust_settings.ctx_custom_added" = "Aangepast contextmenu-item toegevoegd"
+
+"rust_settings.automatically_upload_screenshots" = "Schermafbeeldingen automatisch uploaden"
+
+"rust_settings.automatically_upload_screenshots_hint" = "Upload schermafbeeldingen direct en kopieer de link naar het klembord."
+
+"rust_settings.k_1_hour" = "1 uur"
+
+"rust_settings.k_12_hours" = "12 uur"
+
+"rust_settings.k_24_hours" = "24 uur"
+
+"rust_settings.k_72_hours" = "72 uur"
 "rust_settings.side_bar_navigation_buttons" = "Navigatieknoppen op de balk aan de zijkant"
 "rust_settings.row_on_wide_bars" = "Op een rij bij brede balken"
 "rust_settings.always_in_rows" = "Altijd in rijen"
