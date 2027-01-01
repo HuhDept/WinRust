@@ -4,6 +4,9 @@
 use super::*;
 use std::{collections::HashMap, time::Instant};
 
+/// Shared conditional-row reveal duration, in seconds.
+pub(super) const REVEAL_SECS: f32 = 0.18;
+
 #[derive(Default)]
 pub(super) struct Fx {
     frame: Option<Instant>,
@@ -14,6 +17,7 @@ pub(super) struct Fx {
     back: f32,
     pub back_hover: bool,
     switches: HashMap<usize, f32>,
+    reveals: HashMap<u32, winrust_common::motion::Reveal>,
     scroll: f32,
     jump: bool, // the next frame shows the scroll position at once, see `jump`
     wheel: f32, // the part of a wheel step smaller than a pixel
@@ -28,8 +32,12 @@ pub(super) struct Fx {
 
 thread_local! { pub(super) static FX: RefCell<Fx> = RefCell::new(Fx::default()) }
 
+pub(super) fn reveal_progress(key: u32, shown: bool) -> f32 {
+    FX.with_borrow(|f| f.reveal_progress(key, shown))
+}
+
 pub(super) fn ease_out(t: f32) -> f32 {
-    1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
+    winrust_common::motion::ease_out(t)
 }
 
 /// `v` closer to `target`, by the same amount per second at any frame rate; snaps when close.
@@ -48,6 +56,13 @@ impl Fx {
         self.moving = false;
         self.still = !winrust_common::motion::enabled();
         self.shown.get_or_insert(now);
+        let (dt, still) = (self.dt, self.still);
+        let mut moving = self.moving;
+        for r in self.reveals.values_mut() {
+            r.step(dt, REVEAL_SECS, !still);
+            moving |= !r.settled();
+        }
+        self.moving = moving;
     }
     /// Nothing moves any more: the next animation starts with one ordinary step.
     pub(super) fn idle(&mut self) {
@@ -67,6 +82,7 @@ impl Fx {
         self.ready = false;
         self.row = (None, 0.0);
         self.switches.clear();
+        self.reveals.clear();
         self.reorder.clear();
         (self.scroll, self.back_hover, self.preview_init) = (0.0, false, 0);
     }
@@ -149,6 +165,28 @@ impl Fx {
     pub(super) fn reorder_clear(&mut self) {
         self.reorder.clear();
     }
+    /// Updates the targets of conditional rows wrapped in `Row::Reveal`; rows absent from the new page are dropped.
+    pub(super) fn sync_reveals(&mut self, rows: &[Row]) {
+        let mut keys = Vec::new();
+        for row in rows {
+            let Row::Reveal(key, shown, _) = row else { continue };
+            keys.push(*key);
+            let r = self.reveals.entry(*key).or_insert_with(|| winrust_common::motion::Reveal::new(*shown));
+            r.set(*shown);
+            if self.still {
+                r.snap(*shown);
+            } else if !r.settled() {
+                self.moving = true;
+            }
+        }
+        self.reveals.retain(|k, _| keys.contains(k));
+    }
+
+    /// How far conditional row `key` is expanded (0..1); the last known value while it animates.
+    pub(super) fn reveal_progress(&self, key: u32, shown: bool) -> f32 {
+        self.reveals.get(&key).map_or(shown as u8 as f32, |r| r.progress())
+    }
+
     /// How far (logical px) a wheel step of `delta` scrolls; touchpads send many tiny ones, so fractions add up.
     pub(super) fn wheel(&mut self, delta: i16) -> i32 {
         self.wheel -= delta as f32 * 100.0 / 120.0;
@@ -195,6 +233,19 @@ mod tests {
         assert!(fx.frame.is_none());
         fx.begin(144);
         assert_eq!(fx.dt, 1.0 / 144.0);
+    }
+
+    #[test]
+    fn reveal_target_changes_start_from_the_current_progress_and_prune_missing_rows() {
+        let info = || Box::new(Row::Info("x".into(), "y".into()));
+        let mut fx = Fx::default();
+        fx.sync_reveals(&[Row::Reveal(77, false, info())]);
+        assert_eq!(fx.reveal_progress(77, false), 0.0);
+        fx.sync_reveals(&[Row::Reveal(77, true, info())]);
+        assert_eq!(fx.reveal_progress(77, true), 0.0, "opening starts where the row was");
+        fx.reveals.get_mut(&77).unwrap().snap(false);
+        fx.sync_reveals(&[Row::Info("gone".into(), String::new())]);
+        assert!(fx.reveals.is_empty());
     }
 
     #[test]

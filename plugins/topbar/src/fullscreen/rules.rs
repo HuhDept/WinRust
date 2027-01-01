@@ -59,6 +59,22 @@ pub(crate) fn should_clear_fs_wnd(is_valid_window: bool, same_fg_with_frame: boo
     !is_valid_window || same_fg_with_frame || cloaked_other_desktop
 }
 
+/// Whether a `QUNS_RUNNING_D3D_FULL_SCREEN` (3) report should mark the foreground window's monitor fullscreen (#5409).
+/// Windows can leave QUNS stuck at 3 after a fullscreen game exits. Tool windows without `WS_EX_APPWINDOW` and minimized
+/// windows are always rejected here without querying the kernel (minimized fullscreen windows keep their saved monitor via
+/// the `iconic` branch below). Other foreground windows pass if they cover a monitor or hold kernel exclusive ownership.
+pub(crate) fn quns_d3d_trusts_fg(
+    has_covered_monitor: bool,
+    iconic: bool,
+    ex: u32,
+    kernel_exclusive: impl FnOnce() -> bool,
+) -> bool {
+    if iconic || (ex & WS_EX_TOOLWINDOW != 0 && ex & WS_EX_APPWINDOW == 0) {
+        return false;
+    }
+    has_covered_monitor || kernel_exclusive()
+}
+
 /// WinEvent notifications that require a fullscreen re-check for the tracked fullscreen window (#3990):
 /// EVENT_OBJECT_CLOAKED (0x8017) fires as soon as Windows cloaks a fullscreen window on a virtual desktop switch.
 pub(crate) fn win_event_checks_fullscreen(ev: u32, w: isize, fs_wnd: isize) -> bool {
@@ -127,7 +143,7 @@ pub(crate) fn raise_bars_for(open: Option<crate::fly::Kind>, on_bar_monitor: boo
 mod tests {
     use super::{
         FgSample, cloaked_on_other_desktop, fg_needs_exclusive_sample, flyout_holds_bar,
-        is_capture_window, needs_fs_poll, raise_bars_for, shell_hook_checks_fullscreen,
+        is_capture_window, needs_fs_poll, quns_d3d_trusts_fg, raise_bars_for, shell_hook_checks_fullscreen,
         should_clear_fs_wnd, win_event_checks_fullscreen, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
         WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_THICKFRAME,
     };
@@ -258,5 +274,22 @@ mod tests {
         assert!(is_capture_window("Weixin.exe", 0x9600_0000, WS_EX_TOPMOST, panic_owner));
         assert!(!is_capture_window("game.exe", 0x9600_0000, WS_EX_TOPMOST, panic_owner));
         assert!(is_capture_window("QQ.exe", 0x9600_0000, WS_EX_TOPMOST, panic_owner));
+    }
+
+    #[test]
+    fn quns_d3d_rejects_tool_windows_and_non_covering_popups_without_kernel_ownership() {
+        let panic_kernel = || -> bool { panic!("kernel must not be queried") };
+        // Tool windows without WS_EX_APPWINDOW and iconic windows defer without querying kernel.
+        assert!(!quns_d3d_trusts_fg(false, false, WS_EX_TOOLWINDOW, panic_kernel));
+        assert!(!quns_d3d_trusts_fg(true, false, WS_EX_TOOLWINDOW, panic_kernel));
+        assert!(!quns_d3d_trusts_fg(false, true, 0, panic_kernel));
+        // Real exclusive games covering a monitor pass without querying kernel.
+        assert!(quns_d3d_trusts_fg(true, false, 0, panic_kernel));
+        assert!(quns_d3d_trusts_fg(true, false, WS_EX_TOOLWINDOW | WS_EX_APPWINDOW, panic_kernel));
+        // Small visible non-tool popup (or tool+appwindow not covering a monitor) falls back to kernel check.
+        assert!(!quns_d3d_trusts_fg(false, false, 0, || false));
+        assert!(quns_d3d_trusts_fg(false, false, 0, || true));
+        assert!(!quns_d3d_trusts_fg(false, false, WS_EX_TOOLWINDOW | WS_EX_APPWINDOW, || false));
+        assert!(quns_d3d_trusts_fg(false, false, WS_EX_TOOLWINDOW | WS_EX_APPWINDOW, || true));
     }
 }

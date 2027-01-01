@@ -183,6 +183,16 @@ pub(crate) unsafe fn forget_tray_icons() {
     TRAY.with_borrow_mut(|m| forget_icons_in(m));
 }
 
+/// Like `draw_icon_temp`, but keeps the bitmap between frames for stable app icons. Call `forget_icons` when the app
+/// icons are reloaded.
+pub(crate) unsafe fn draw_icon_cached(dc: HDC, ic: HICON, x: f32, y: f32, s: f32) -> bool {
+    if ic.is_null() {
+        return false;
+    }
+    let b = bitmap_of(ic);
+    !b.is_null() && draw_bitmap(dc, b, x, y, s, 0.0)
+}
+
 /// Draws `ic` smoothly at `s` px through a bitmap that is not kept in the handle-keyed cache: for icons that apps and
 /// the tray replace and destroy (their handles may be reused). False when GDI+ could not read or draw the icon.
 pub(crate) unsafe fn draw_icon_temp(dc: HDC, ic: HICON, x: f32, y: f32, s: f32) -> bool {

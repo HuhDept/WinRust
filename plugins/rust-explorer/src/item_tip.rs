@@ -50,7 +50,8 @@ pub(crate) fn format_item_tip(
 }
 
 fn content_for_row(row: usize) -> Option<TipContent> {
-    ST.with(|c| {
+    enum RowTip { Ready(TipContent), File { title: String, name: String, dir: bool, size: Option<String>, modified: String, loc: Option<String> } }
+    let tip = ST.with(|c| {
         let st = c.try_borrow().ok()?;
         let r = st.rows.get(row)?;
         if r.hdr { return None; }
@@ -63,18 +64,25 @@ fn content_for_row(row: usize) -> Option<TipContent> {
                 lines.push(format!("{}: {}", ui::free_label(), size_text(free)));
                 lines.push(format!("{}: {}", size_label(), size_text(total)));
             }
-            return Some(TipContent { title, details: lines.join("\n") });
+            return Some(RowTip::Ready(TipContent { title, details: lines.join("\n") }));
         }
         let full_paths = ui::searching() || is_home(&st.dir);
         let title = display_label(&r.name, false, full_paths, r.dir);
-        let kind = type_text(&r.name, r.dir);
         let size = (r.size != SIZE_UNKNOWN).then(|| size_text(r.size));
         let modified = date_text(r.shown_time());
         let loc = full_paths.then(|| {
             Path::new(&r.name).parent().map(|p| p.to_string_lossy().into_owned())
         }).flatten();
-        format_item_tip(&title, &kind, size, &modified, loc.as_deref())
-    })
+        Some(RowTip::File { title, name: r.name.clone(), dir: r.dir, size, modified, loc })
+    })?;
+    match tip {
+        RowTip::Ready(content) => Some(content),
+        // Resolve type_text outside ST borrow so a cache miss cannot re-enter ST through SHGetFileInfoW.
+        RowTip::File { title, name, dir, size, modified, loc } => {
+            let kind = type_text(&name, dir);
+            format_item_tip(&title, &kind, size, &modified, loc.as_deref())
+        }
+    }
 }
 
 /// Top-left of a `w x h` tooltip near pointer `(x, y)` inside monitor work area `a`,

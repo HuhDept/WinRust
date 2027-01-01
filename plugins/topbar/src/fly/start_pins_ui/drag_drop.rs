@@ -3,9 +3,11 @@
 use super::*;
 use super::nav::{activate_pin_item};
 use super::group::{pt_in_rect};
-use super::drag::{seed_tile_glide, tile_glide_current, top_drop_hit};
+use super::drag::{kill_pin_reorder_timer, seed_tile_glide, tile_glide_current, top_drop_hit};
+use super::layout::pin_slot_rect;
 
 pub(in crate::fly) unsafe fn finish_pin_drag(hw: HWND, d: PinDrag, x: i32, y: i32) {
+    kill_pin_reorder_timer(hw);
     if d.active {
         ReleaseCapture();
     }
@@ -40,11 +42,7 @@ pub(in crate::fly) unsafe fn finish_pin_drag(hw: HWND, d: PinDrag, x: i32, y: i3
         PinDragSrc::Top(from) => {
             let mut layout = lock_pins();
             let sy = SCROLL_Y.get();
-            let (cols, cw) = drag_geometry(w);
-            let slot_rect = |idx: usize| -> RECT {
-                let (c, row) = ((idx % cols) as i32, (idx / cols) as i32);
-                start_node_rect(12 + c * cw, START_HEADER_H + row * PIN_H, 12 + (c + 1) * cw, START_HEADER_H + (row + 1) * PIN_H, sy)
-            };
+            let slot_rect = |idx: usize| -> RECT { pin_slot_rect(w, idx, sy) };
             let old_pos: Vec<(String, f32, f32)> = layout.items.iter().enumerate().map(|(i, item)| {
                 let key = pin_item_glide_key(item);
                 let rc = slot_rect(i);
@@ -63,7 +61,7 @@ pub(in crate::fly) unsafe fn finish_pin_drag(hw: HWND, d: PinDrag, x: i32, y: i3
                 Some(crate::start_pins::DropAction::Reorder(target)) => layout.reorder_top(from, target),
                 None if y >= sc(list_y()) && y < sc(start_vp_bottom()) && !layout.items.is_empty() => {
                     let pin_top = sc(list_y() + START_HEADER_H - sy);
-                    let pin_bot = sc(list_y() + START_HEADER_H + layout.items.len().div_ceil(cols) as i32 * PIN_H - sy);
+                    let pin_bot = sc(list_y() + START_HEADER_H + layout.items.len().div_ceil(start_size::columns()) as i32 * PIN_H - sy);
                     if y >= pin_top && y < pin_bot {
                         let last = layout.items.len() - 1;
                         layout.reorder_top(from, last)

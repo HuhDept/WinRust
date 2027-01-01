@@ -51,8 +51,8 @@ pub(in crate::fly) fn start_layout(w: i32) -> StartLayout {
     let grouped_grid = grid_all && prefs.group_by_initial;
     // Grouping owns a fixed rail slot for the whole initial page, including Pinned and Recent above the All list, so
     // the rail can never cover the last tile column. Typing a query and the ungrouped compact grid reclaim the width.
-    let rail_w = letter_rail_width(query_empty, prefs.group_by_initial);
-    let content_w = w - rail_w;
+    let reserve_rail = reserves_rail(query_empty, prefs.group_by_initial);
+    let content_w = start_content_w_for(w, reserve_rail);
     let pin_count = visible_pin_count(query_empty);
     let f = filtered(); // already in display order: never reorder it here, the row numbers are what gets launched
     let recent_count = SEG.get().n;
@@ -68,16 +68,10 @@ pub(in crate::fly) fn start_layout(w: i32) -> StartLayout {
         y += START_HEADER_H;
     }
     if pin_count > 0 {
-        let (cols, cw) = pin_geometry(content_w);
+        let cols = start_size::columns();
         for idx in 0..pin_count {
-            let (c, row) = ((idx % cols) as i32, (idx / cols) as i32);
-            nodes.push(StartNode::PinTile {
-                idx,
-                left: 12 + c * cw,
-                top: y + row * PIN_H,
-                right: 12 + (c + 1) * cw,
-                bottom: y + (row + 1) * PIN_H,
-            });
+            let (left, top, right, bottom) = pin_slot_logical_rect(content_w, y, idx, cols);
+            nodes.push(StartNode::PinTile { idx, left, top, right, bottom });
         }
         let pin_rows = pin_count.div_ceil(cols) as i32;
         y += pin_rows * PIN_H;
@@ -211,7 +205,7 @@ pub(in crate::fly) fn start_layout(w: i32) -> StartLayout {
         1
     };
 
-    let rail = if rail_w > 0 { rail_geometry_at_scroll(w, &sections, list_y(), start_vp_h()) } else { Vec::new() };
+    let rail = if reserve_rail { rail_geometry_at_scroll(w, &sections, list_y(), start_vp_h()) } else { Vec::new() };
     StartLayout { nodes, filtered: f, content_h: y, pin_count, recent_count, horizontal_recent, app_count, all_grid: grid_all, grouped_grid, rail, all_cols }
 }
 
@@ -238,6 +232,33 @@ pub(super) fn viewport() -> (i32, i32) { (sc(list_y()), sc(start_vp_bottom())) }
 pub(super) fn clip_to(rc: RECT, vp: (i32, i32)) -> Option<RECT> {
     let (top, bottom) = (rc.top.max(vp.0), rc.bottom.min(vp.1));
     if bottom > top { Some(RECT { top, bottom, ..rc }) } else { None }
+}
+
+fn reserves_rail(query_empty: bool, grouped: bool) -> bool { query_empty && grouped }
+
+/// Width available for Start content sections when the A-Z jump rail is reserved.
+pub(super) fn start_content_w_for(w: i32, reserve_rail: bool) -> i32 {
+    w - if reserve_rail { RAIL_RESERVED } else { 0 }
+}
+
+pub(super) fn start_content_w(w: i32) -> i32 {
+    let query_empty = QUERY.with_borrow(|q| q.is_empty());
+    let reserve_rail = reserves_rail(query_empty, crate::start_prefs::current().group_by_initial);
+    start_content_w_for(w, reserve_rail)
+}
+
+/// Logical rect (relative to `list_y()`) for pinned tile `idx` inside `content_w` starting at `pin_top`.
+pub(super) fn pin_slot_logical_rect(content_w: i32, pin_top: i32, idx: usize, cols: usize) -> (i32, i32, i32, i32) {
+    let cw = ((content_w - 24) / cols as i32).max(1);
+    let (c, row) = ((idx % cols) as i32, (idx / cols) as i32);
+    (12 + c * cw, pin_top + row * PIN_H, 12 + (c + 1) * cw, pin_top + (row + 1) * PIN_H)
+}
+
+/// Physical viewport rect for pinned tile `idx` at scroll `sy`.
+pub(super) fn pin_slot_rect(w: i32, idx: usize, sy: i32) -> RECT {
+    let content_w = start_content_w(w);
+    let (left, top, right, bottom) = pin_slot_logical_rect(content_w, START_HEADER_H, idx, start_size::columns());
+    start_node_rect(left, top, right, bottom, sy)
 }
 
 pub(super) fn pin_tile_rect(w: i32, idx: usize) -> Option<RECT> {
@@ -283,6 +304,32 @@ mod pin_header_tests {
             assert!(pin_header(0, false, pins, 5, 500).is_none());
         }
         assert!(pin_header(0, true, 0, 0, 500).is_none());
+    }
+
+    #[test]
+    fn wide_pins_wrap_after_eight_and_reclaim_the_rail_during_search() {
+        for (empty, grouped, width) in [(true, true, 806), (false, true, 832), (true, false, 832), (false, false, 832)] {
+            let w = start_content_w_for(832, reserves_rail(empty, grouped));
+            assert_eq!(w, width);
+            let (_, top, right, bottom) = pin_slot_logical_rect(w, START_HEADER_H, 7, 8);
+            assert_eq!((top, right), (START_HEADER_H, 12 + (width - 24) / 8 * 8));
+            let (left, next, _, _) = pin_slot_logical_rect(w, START_HEADER_H, 8, 8);
+            assert_eq!((left, next), (12, bottom));
+        }
+    }
+
+    #[test]
+    fn pin_slot_geometry_reserves_rail_so_rightmost_tile_center_stacks() {
+        let content_w = start_content_w_for(560, true);
+        assert_eq!(content_w, 534);
+        assert_eq!(start_content_w_for(560, false), 560);
+        let (left, top, right, bottom) = pin_slot_logical_rect(content_w, START_HEADER_H, 5, GRID_COLS);
+        assert_eq!((left, top, right, bottom), (437, START_HEADER_H, 522, START_HEADER_H + PIN_H));
+        let center_x = (left + right) / 2;
+        assert_eq!(
+            crate::start_pins::classify_drop(false, 0, 5, center_x - left, right - left),
+            crate::start_pins::DropAction::StackOn(5)
+        );
     }
 }
 

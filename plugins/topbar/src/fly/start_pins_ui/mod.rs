@@ -15,6 +15,7 @@ pub(super) const GROUP_TITLE_H: i32 = 48;
 pub(super) const GROUP_ANIM_MS: f32 = 140.0;
 pub(super) const TILE_GLIDE_MS: f32 = 220.0;
 pub(super) const CARET_TIMER_ID: usize = 9;
+pub(super) const PIN_REORDER_TIMER_ID: usize = 12;
 
 #[derive(Clone, Copy)]
 pub(super) struct OpenPinGroup {
@@ -71,6 +72,7 @@ pub(super) struct PinDrag {
     pub(super) cur: (i32, i32),
     pub(super) active: bool,
     pub(super) dirty: bool,
+    pub(super) pending_reorder: Option<(usize, std::time::Instant)>,
 }
 
 thread_local! {
@@ -126,29 +128,6 @@ pub(super) struct StartLayout {
 }
 
 
-// Painting and dragging both receive the width with the phone panel already excluded.
-fn letter_rail_width(query_empty: bool, grouped: bool) -> i32 {
-    if query_empty && grouped { RAIL_RESERVED } else { 0 }
-}
-
-fn pin_geometry(content_w: i32) -> (usize, i32) {
-    let cols = start_size::columns();
-    (cols, (content_w - 24) / cols as i32)
-}
-
-fn drag_geometry(w: i32) -> (usize, i32) {
-    let query_empty = QUERY.with_borrow(|q| q.is_empty());
-    pin_geometry(w - letter_rail_width(query_empty, crate::start_prefs::current().group_by_initial))
-}
-
-#[test]
-fn only_a_grouped_page_without_a_query_reserves_letter_space() {
-    assert_eq!(letter_rail_width(true, true), RAIL_RESERVED);
-    assert_eq!(letter_rail_width(false, true), 0);
-    assert_eq!(letter_rail_width(true, false), 0);
-    assert_eq!(letter_rail_width(false, false), 0);
-}
-
 mod all_list;
 mod drag;
 mod drag_drop;
@@ -178,6 +157,6 @@ pub(in crate::fly) use nav::{activate_start_sel, launch_path, move_start_sel, op
 pub(in crate::fly) use letters::{close_start_letters, jump_to_letter, paint_start_letters, start_content_rects, start_letters_active, toggle_start_letters};
 pub(in crate::fly) use group::{activate_pin_group_sel, char_byte_idx, close_pin_group, end_group_rename_drag, group_card_rect, group_member_rect, group_rename_text_x, group_title_rect, group_visible_rows, move_pin_group_sel, open_group_snapshot, reset_caret_timer, scroll_pin_group};
 pub(in crate::fly) use rename::{commit_group_rename, handle_group_rename_char, handle_group_rename_key, handle_group_rename_move, start_group_rename};
-pub(in crate::fly) use drag::{cancel_pin_drag, clear_tile_glide, drag_crossed, group_member_glide_key, live_pin_drag, pin_drop_preview, pin_item_glide_key, tile_glide_offset};
+pub(in crate::fly) use drag::{cancel_pin_drag, clear_tile_glide, drag_crossed, group_member_glide_key, live_pin_drag, on_pin_reorder_timer, pin_drop_preview, pin_item_glide_key, tile_glide_offset};
 pub(in crate::fly) use drag_drop::{finish_pin_drag};
 pub(in crate::fly) use drag::sync_start_after_pin_change;

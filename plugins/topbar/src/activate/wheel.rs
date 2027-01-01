@@ -4,6 +4,35 @@
 use super::*;
 use super::focus::last_active_in;
 
+/// How the mouse wheel over an app's button acts on its window (`Opt::WheelWindow`).
+/// The original toggle saved `1` (maximize / restore / minimize).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub(crate) enum WheelWindowMode {
+    Off = 0,
+    MaxRestoreMin = 1,
+    MinRestore = 2,
+}
+
+impl WheelWindowMode {
+    pub(crate) fn from_opt(v: u32) -> Self {
+        match v {
+            1 => Self::MaxRestoreMin,
+            2 => Self::MinRestore,
+            _ => Self::Off,
+        }
+    }
+}
+
+pub(crate) fn wheel_window_mode() -> WheelWindowMode {
+    WheelWindowMode::from_opt(opt(Opt::WheelWindow))
+}
+
+/// Whether the wheel over an app button controls its window at all.
+pub(crate) fn wheel_window_enabled() -> bool {
+    wheel_window_mode() != WheelWindowMode::Off
+}
+
 /// How long the wheel stays with the window of its last notch.
 const SAME_TURN_MS: u64 = 2000;
 /// How long rapid wheel-cycle notches chain from the last targeted window while focus activation settles.
@@ -17,6 +46,18 @@ thread_local! {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Shown { Minimized, Normal, Maximized }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Action {
+    None,
+    /// Already minimized, scrolling down: cancel any in-flight restore without touching `WAS_MAX`.
+    CancelRestore,
+    Minimize,
+    /// Restore from minimized (to its original maximized/normal state) or bring a background window to front.
+    RestoreOrBring,
+    /// Change state between Normal and Maximized, and bring to front if behind other windows.
+    Resize { maximize: bool },
+}
+
 /// Where the notches of one message (up is positive) take a window, a step each. A minimized one only comes back: `bring`
 /// restores it on another thread, and maximizing it before that is done could be undone by it.
 fn after(from: Shown, steps: i32, can_maximize: bool) -> Shown {
@@ -26,6 +67,46 @@ fn after(from: Shown, steps: i32, can_maximize: bool) -> Shown {
         (Shown::Normal, ..=-1) | (Shown::Maximized, ..=-2) => Shown::Minimized,
         _ => from,
     }
+}
+
+fn decide(mode: WheelWindowMode, from: Shown, steps: i32, can_maximize: bool, is_fg: bool) -> Action {
+    if steps == 0 {
+        return Action::None;
+    }
+    match mode {
+        WheelWindowMode::Off => Action::None,
+        WheelWindowMode::MinRestore => match (from, steps) {
+            (Shown::Normal | Shown::Maximized, ..=-1) => Action::Minimize,
+            (Shown::Minimized, ..=-1) => Action::CancelRestore,
+            (Shown::Minimized, 1..) => Action::RestoreOrBring,
+            (Shown::Normal | Shown::Maximized, 1..) if !is_fg => Action::RestoreOrBring,
+            _ => Action::None,
+        },
+        WheelWindowMode::MaxRestoreMin => {
+            let to = after(from, steps, can_maximize);
+            if to == from {
+                if from == Shown::Minimized && steps < 0 { Action::CancelRestore } else { Action::None }
+            } else if to == Shown::Minimized {
+                Action::Minimize
+            } else if from == Shown::Minimized {
+                Action::RestoreOrBring
+            } else {
+                Action::Resize { maximize: to == Shown::Maximized }
+            }
+        }
+    }
+}
+
+/// Whether `fg` is `w` itself or an owned popup/dialog belonging to `w`.
+unsafe fn is_foreground(w: HWND, fg: HWND) -> bool {
+    !fg.is_null() && (fg == w || GetWindow(fg, GW_OWNER) == w || GetAncestor(fg, GA_ROOTOWNER) == w)
+}
+
+/// The window a press on the active app's button minimizes, matching `toggle_window`.
+unsafe fn active_minimize_target(w: HWND, fg: HWND) -> HWND {
+    let owned = !fg.is_null() && !GetWindow(fg, GW_OWNER).is_null();
+    let appwindow = fg.is_null() || GetWindowLongW(fg, GWL_EXSTYLE) as u32 & WS_EX_APPWINDOW != 0;
+    grouping::minimize_target(w as usize, fg as usize, owned, appwindow) as HWND
 }
 
 /// The window of a button the wheel works: the one it worked a moment ago, else the active or most recently used one.
@@ -42,7 +123,8 @@ fn pick<T: Copy + PartialEq>(wins: &[T], last: Option<T>, recent: impl FnOnce() 
 /// `steps` notches of the wheel over the button of `wins`. Nothing here waits for the window's program: a busy one must not
 /// hold the bar.
 pub(crate) unsafe fn wheel_window(wins: &[HWND], steps: i32) {
-    if steps == 0 {
+    let mode = wheel_window_mode();
+    if mode == WheelWindowMode::Off || steps == 0 {
         return;
     }
     let now = now_ms();
@@ -51,20 +133,24 @@ pub(crate) unsafe fn wheel_window(wins: &[HWND], steps: i32) {
     let fg = GetForegroundWindow();
     let Some(w) = pick(wins, last, || last_active_in(wins, (!fg.is_null()).then_some(fg))) else { return };
     LAST.set((w, now));
-    let from = if IsIconic(w) != 0 { Shown::Minimized } else if IsZoomed(w) != 0 { Shown::Maximized } else { Shown::Normal };
-    let to = after(from, steps, GetWindowLongW(w, GWL_STYLE) as u32 & WS_MAXIMIZEBOX != 0);
-    if to == from {
-        return;
+    let from = if needs_restore(w) { Shown::Minimized } else if IsZoomed(w) != 0 { Shown::Maximized } else { Shown::Normal };
+    let can_maximize = GetWindowLongW(w, GWL_STYLE) as u32 & WS_MAXIMIZEBOX != 0;
+    let is_fg = is_foreground(w, fg);
+    let action = decide(mode, from, steps, can_maximize, is_fg);
+    if action != Action::None {
+        clear_toggle();
     }
-    if to == Shown::Minimized {
-        minimize(w);
-        return;
-    }
-    if from != Shown::Minimized {
-        ShowWindowAsync(w, if to == Shown::Maximized { SW_MAXIMIZE } else { SW_RESTORE });
-    }
-    if from == Shown::Minimized || w != fg {
-        bring(w); // like a click: a minimized one comes back as it was, one behind other windows comes to the front
+    match action {
+        Action::None => {}
+        Action::CancelRestore => focus::cancel_restore(w),
+        Action::Minimize => minimize(if is_fg { active_minimize_target(w, fg) } else { w }),
+        Action::RestoreOrBring => bring(w), // like a click: a minimized one comes back as it was, one behind other windows comes to the front
+        Action::Resize { maximize } => {
+            ShowWindowAsync(w, if maximize { SW_MAXIMIZE } else { SW_RESTORE });
+            if !is_fg {
+                bring(w);
+            }
+        }
     }
 }
 
@@ -87,7 +173,6 @@ fn cycle_target<T: Copy + PartialEq>(wins: &[T], current: Option<T>, steps: i32)
 
 /// Cycles between windows of a grouped taskbar button by `steps` wheel notches (scroll down = next, scroll up = previous).
 /// Requires at least two windows so single-window buttons keep their normal wheel fallthrough.
-#[allow(dead_code)] // wired into WM_MOUSEWHEEL routing in a follow-up ticket
 pub(crate) unsafe fn wheel_cycle(wins: &[HWND], steps: i32) {
     if steps == 0 || wins.len() <= 1 {
         return;
@@ -116,7 +201,16 @@ pub(crate) unsafe fn wheel_cycle(wins: &[HWND], steps: i32) {
 
 #[cfg(test)]
 mod tests {
-    use super::{after, cycle_target, pick, Shown::*};
+    use super::{Action, Shown::*, WheelWindowMode, after, cycle_target, decide, pick};
+
+    #[test]
+    fn wheel_window_mode_preserves_legacy_flag_and_normalizes_unknown_values() {
+        assert_eq!(WheelWindowMode::from_opt(0), WheelWindowMode::Off);
+        assert_eq!(WheelWindowMode::from_opt(1), WheelWindowMode::MaxRestoreMin);
+        assert_eq!(WheelWindowMode::from_opt(2), WheelWindowMode::MinRestore);
+        assert_eq!(WheelWindowMode::from_opt(3), WheelWindowMode::Off);
+        assert_eq!(WheelWindowMode::from_opt(u32::MAX), WheelWindowMode::Off);
+    }
 
     #[test]
     fn each_notch_is_one_step_and_the_ends_hold() {
@@ -132,6 +226,39 @@ mod tests {
         assert_eq!(after(Normal, 1, false), Normal);
         assert_eq!(after(Minimized, 1, false), Normal);
         assert_eq!(after(Normal, -1, false), Minimized);
+    }
+
+    #[test]
+    fn min_restore_toggles_between_minimized_and_original_state() {
+        let m = WheelWindowMode::MinRestore;
+        assert_eq!(decide(m, Normal, -1, true, true), Action::Minimize);
+        assert_eq!(decide(m, Maximized, -1, true, true), Action::Minimize);
+        assert_eq!(decide(m, Maximized, -1, true, false), Action::Minimize);
+        assert_eq!(decide(m, Minimized, -1, true, false), Action::CancelRestore);
+        assert_eq!(decide(m, Minimized, 1, true, false), Action::RestoreOrBring);
+        assert_eq!(decide(m, Minimized, 2, true, false), Action::RestoreOrBring);
+        assert_eq!(decide(m, Normal, 1, true, false), Action::RestoreOrBring);
+        assert_eq!(decide(m, Maximized, 1, true, false), Action::RestoreOrBring);
+        assert_eq!(decide(m, Normal, 1, true, true), Action::None);
+        assert_eq!(decide(m, Maximized, 1, true, true), Action::None);
+        assert_eq!(decide(m, Normal, 0, true, false), Action::None);
+    }
+
+    #[test]
+    fn max_restore_min_keeps_original_three_state_stepping() {
+        let m = WheelWindowMode::MaxRestoreMin;
+        assert_eq!(decide(m, Minimized, 1, true, false), Action::RestoreOrBring);
+        assert_eq!(decide(m, Normal, 1, true, true), Action::Resize { maximize: true });
+        assert_eq!(decide(m, Normal, 1, false, true), Action::None);
+        assert_eq!(decide(m, Normal, 1, false, false), Action::None);
+        assert_eq!(decide(m, Maximized, 1, true, true), Action::None);
+        assert_eq!(decide(m, Maximized, 1, true, false), Action::None);
+        assert_eq!(decide(m, Maximized, -1, true, true), Action::Resize { maximize: false });
+        assert_eq!(decide(m, Maximized, -2, true, true), Action::Minimize);
+        assert_eq!(decide(m, Normal, -1, true, true), Action::Minimize);
+        assert_eq!(decide(m, Minimized, -1, true, false), Action::CancelRestore);
+        assert_eq!(decide(m, Minimized, -2, true, false), Action::CancelRestore);
+        assert_eq!(decide(WheelWindowMode::Off, Normal, -1, true, true), Action::None);
     }
 
     #[test]

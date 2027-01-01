@@ -106,7 +106,7 @@ pub(super) fn untitled_for(l: Lang) -> &'static str {
     match l {
         Lang::Ru => "Без имени", Lang::En => "Untitled", Lang::Ja => "無題", Lang::Pt => "Sem título",
         Lang::Zh => "无标题", Lang::Cs => "Bez názvu", Lang::Es => "Sin título", Lang::De => "Unbenannt",
-        Lang::Fr => "Sans titre", Lang::Tr => "Adsız", Lang::ZhTw => "未命名", Lang::Ko => "제목 없음", Lang::Uk => "Без імені", Lang::Ar => "بلا عنوان", Lang::Pl => "Bez tytułu",
+        Lang::Fr => "Sans titre", Lang::Tr => "Adsız", Lang::ZhTw => "未命名", Lang::Ko => "제목 없음", Lang::Uk => "Без імені", Lang::Ar => "بلا عنوان", Lang::Pl => "Bez tytułu", Lang::Id => "Tanpa judul", Lang::Nl => "Naamloos", Lang::It => "Senza titolo", Lang::Lo => "ບໍ່ມີຊື່",
     }
 }
 
@@ -114,7 +114,7 @@ pub(super) fn app_title_for(l: Lang) -> &'static str {
     match l {
         Lang::Ru => "Блокнот", Lang::En => "Notepad", Lang::Ja => "メモ帳", Lang::Pt => "Bloco de Notas",
         Lang::Zh => "记事本", Lang::Cs => "Poznámkový blok", Lang::Es => "Bloc de notas", Lang::De => "Editor",
-        Lang::Fr => "Bloc-notes", Lang::Tr => "Not Defteri", Lang::ZhTw => "記事本", Lang::Ko => "메모장", Lang::Uk => "Блокнот", Lang::Ar => "المفكرة", Lang::Pl => "Notatnik",
+        Lang::Fr => "Bloc-notes", Lang::Tr => "Not Defteri", Lang::ZhTw => "記事本", Lang::Ko => "메모장", Lang::Uk => "Блокнот", Lang::Ar => "المفكرة", Lang::Pl => "Notatnik", Lang::Id => "Notepad", Lang::Nl => "Kladblok", Lang::It => "Blocco note", Lang::Lo => "ບັນທຶກຂໍ້ຄວາມ",
     }
 }
 

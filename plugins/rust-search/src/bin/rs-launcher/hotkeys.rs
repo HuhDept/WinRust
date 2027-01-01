@@ -70,8 +70,19 @@ pub(crate) unsafe fn load_mods(h: HWND) {
     if winrust_common::proc::elevated() {
         return;
     }
-    let mut mods = winrust_common::mods::load();
-    load_scripts();
+    let origins: HashMap<String, bool> = winrust_common::mods::origins().into_iter().collect();
+    let checked = checked_map();
+    let mut mods = winrust_common::mods::load_with(|file, text| match trust_of(file, text, &origins, &checked) {
+        ModTrust::Refused => {
+            report_refused(file);
+            false
+        }
+        _ => {
+            clear_refused(file);
+            true
+        }
+    });
+    load_scripts(&origins, &checked);
     // a script's hotkeys and commands join the list as "rhai:<script>:<h|c><n>" commands
     let scripts = st(|s| s.scripts.iter().map(|x| x.2.clone()).collect::<Vec<_>>());
     for (si, sc) in scripts.iter().enumerate() {
@@ -103,7 +114,7 @@ pub(crate) unsafe fn load_mods(h: HWND) {
 
 /// The script mods, loaded again only when a file is new or changed (loading runs the script's top level). A script that
 /// fails to load says why once, and stays out until it is edited.
-pub(crate) unsafe fn load_scripts() {
+pub(crate) unsafe fn load_scripts(origins: &HashMap<String, bool>, checked: &HashMap<String, String>) {
     let Some(d) = winrust_common::mods::dir() else { return };
     let mut files: Vec<(std::path::PathBuf, std::time::SystemTime)> = fs::read_dir(&d).into_iter().flatten().flatten()
         .filter(|e| e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("rhai")))
@@ -113,13 +124,27 @@ pub(crate) unsafe fn load_scripts() {
     let old = st(|s| std::mem::take(&mut s.scripts));
     let mut out = vec![];
     for (p, t) in files {
+        let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let text = match fs::read_to_string(&p) {
+            Ok(t) => t,
+            Err(e) => {
+                note(&winrust_common::trf!("rust_search.the_mod_did_not_load", p.display(), e = e.to_string()), MB_ICONERROR);
+                out.push((p, t, None));
+                continue;
+            }
+        };
+        if trust_of(&name, &text, origins, checked) == ModTrust::Refused {
+            report_refused(&name);
+            out.push((p, t, None));
+            continue;
+        }
+        clear_refused(&name);
         if let Some(keep) = old.iter().find(|o| o.0 == p && o.1 == t) {
             out.push(keep.clone());
             continue;
         }
         let ctx = script::Ctx { name: p.file_stem().unwrap_or_default().to_string_lossy().into_owned(), dir: d.clone() };
-        let loaded = fs::read_to_string(&p).map_err(|e| e.to_string()).and_then(|src| script::load(&src, std::sync::Arc::new(script_host::WinHost), ctx));
-        match loaded {
+        match script::load(&text, std::sync::Arc::new(script_host::WinHost), ctx) {
             Ok(sc) => out.push((p, t, Some(std::sync::Arc::new(sc)))),
             Err(e) => {
                 note(&winrust_common::trf!("rust_search.the_mod_did_not_load", p.display(), e = e), MB_ICONERROR);
