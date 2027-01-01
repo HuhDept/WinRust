@@ -12,11 +12,6 @@ fn transparency() -> u8 {
 }
 
 // The bar must keep receiving clicks even when its background is transparent.
-#[cfg(test)]
-fn alpha(opacity: u8, through: u8) -> u8 {
-    i18n::style::transparency::TransparencyCfg::default().effective_taskbar_alpha(opacity, through)
-}
-
 pub(super) fn bar_alpha() -> u8 {
     i18n::style::transparency::config().effective_taskbar_alpha(i18n::style::bar_opacity(), transparency())
 }
@@ -137,7 +132,8 @@ pub(crate) unsafe fn sync_opaque_maximized(hwnd: HWND) {
 // Flyouts already fade the whole window. Keep the existing opening and closing
 // curve and cap only its endpoint, even with Windows animations off.
 pub(crate) fn fade(progress: f32) -> u8 {
-    (progress.clamp(0.0, 1.0) * f32::from(i18n::style::transparency::config().effective_popups_alpha(transparency()))) as u8
+    let p = if progress.is_finite() { progress.clamp(0.0, 1.0) } else { 1.0 };
+    (p * f32::from(i18n::style::transparency::config().effective_popups_alpha(transparency()))) as u8
 }
 
 pub(crate) unsafe fn refresh_popups() {
@@ -146,11 +142,11 @@ pub(crate) unsafe fn refresh_popups() {
     }
     for h in [crate::fly::current_hwnd().unwrap_or(null_mut()), TRAYFLY.get()] {
         if h.is_null() || IsWindowVisible(h) == 0 { continue; }
-        let (mut value, mut flags) = (0, 0);
+        let (mut cr_key, mut value, mut flags) = (0, 0, 0);
         // Never set layered attributes on an UpdateLayeredWindow surface.
-        if GetLayeredWindowAttributes(h, null_mut(), &mut value, &mut flags) != 0 && flags == LWA_ALPHA {
+        if GetLayeredWindowAttributes(h, &mut cr_key, &mut value, &mut flags) != 0 && (flags & LWA_ALPHA) != 0 {
             let target = fade(1.0);
-            if value != target { SetLayeredWindowAttributes(h, 0, target, LWA_ALPHA); }
+            if value != target { SetLayeredWindowAttributes(h, cr_key, target, flags); }
         }
         InvalidateRect(h, null(), 0);
     }
@@ -196,15 +192,16 @@ mod tests {
 
     #[test]
     fn opacity_preserves_the_native_slider_and_hit_targets() {
+        let cfg = i18n::style::transparency::TransparencyCfg::default();
         for pct in 0..=100 {
             let native = ((255 * u32::from(pct) / 100) as u8).max(1);
-            assert_eq!(alpha(pct, 0), native);
+            assert_eq!(cfg.effective_taskbar_alpha(pct, 0), native);
             for t in 1..=35 {
-                assert!((1..=alpha(pct, t - 1)).contains(&alpha(pct, t)));
+                assert!((1..=cfg.effective_taskbar_alpha(pct, t - 1)).contains(&cfg.effective_taskbar_alpha(pct, t)));
             }
         }
-        assert_eq!(alpha(100, 35), 165);
-        assert_eq!(alpha(80, 25), 153);
+        assert_eq!(cfg.effective_taskbar_alpha(100, 35), 165);
+        assert_eq!(cfg.effective_taskbar_alpha(80, 25), 153);
     }
 
     #[test]
