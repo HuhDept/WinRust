@@ -22,6 +22,7 @@ pub(crate) fn card_outline_color() -> Rgb {
     card_outline_for(pal().bg, pal().text, style().light())
 }
 /// Fall back to region clipping and a painted outline when DWM cannot round corners (Windows 10).
+#[cfg(test)]
 pub(crate) fn use_region_fallback(dwm_hr: i32, square: bool) -> bool {
     dwm_hr != 0 && !square
 }
