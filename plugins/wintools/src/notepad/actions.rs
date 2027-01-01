@@ -68,8 +68,8 @@ pub(super) fn choose_font() {
     c.lStructSize = size_of::<CHOOSEFONTW>() as u32;
     c.hwndOwner = main_h();
     c.lpLogFont = &mut lf;
-    c.Flags = CF_SCREENFONTS | CF_INITTOLOGFONTSTRUCT;
-    if unsafe { ChooseFontW(&mut c) } != 0 && set_editor_font(lf) {
+    c.Flags = CF_SCREENFONTS | CF_INITTOLOGFONTSTRUCT | CF_NOVERTFONTS;
+    if unsafe { ChooseFontW(&mut c) } != 0 && super::face::horizontal_face(&mut lf) && set_editor_font(lf) {
         super::face::keep(&lf);
     }
 }
