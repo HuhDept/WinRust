@@ -1208,6 +1208,10 @@
 "rust_settings.dense" = "Dicht"
 "rust_settings.show_desktop_button" = "Knop Bureaublad weergeven aan het einde van de balk"
 "rust_settings.show_desktop_button_hint" = "Alleen de hoofd horizontale balk; zijbalken en balken van andere schermen hebben geen strook. Altijd aanwezig in de Windows 7-stijl"
+"rust_settings.icon_hover" = "Pictogrammen bij aanwijzen"
+"rust_settings.magnify_icons_on_hover" = "Pictogrammen vergroten bij aanwijzen"
+"rust_settings.icons_grow_under_the_pointer" = "Pictogrammen in het midden groeien onder de aanwijzer; de balk behoudt zijn indeling"
+"rust_settings.hover_size" = "Grootte bij aanwijzen"
 
 "rust_settings.side_bar_navigation_buttons" = "Navigatieknoppen op de balk aan de zijkant"
 "rust_settings.row_on_wide_bars" = "Op een rij bij brede balken"

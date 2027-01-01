@@ -164,6 +164,8 @@ fn windows_rows() -> Vec<Row> {
         ch::<16>(tr!("rust_settings.delay_before_previews_and_tips")),
         ch::<18>(tr!("rust_settings.middle_click_on_a_button")),
         ch::<37>(tr!("rust_settings.wheel_over_a_button")),
+        sw_h::<116>(tr!("rust_settings.wheel_cycle_windows"),
+            tr!("rust_settings.wheel_cycle_windows_hint")),
         sw::<86>(tr!("rust_settings.wheel_changes_the_volume_only_over_the_s")),
         sw_h::<104>(tr!("rust_settings.wheel_on_the_left_half_of_the_bar_change"),
             tr!("rust_settings.right_half_adjusts_volume_on_a_vertical")),

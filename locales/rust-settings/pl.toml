@@ -1202,6 +1202,10 @@
 "rust_settings.dense" = "G?sty"
 "rust_settings.show_desktop_button" = "Przycisk Poka? pulpit na ko?cu paska"
 "rust_settings.show_desktop_button_hint" = "Tylko g??wny poziomy pasek; paski boczne i na innych monitorach nie maj? tego pasa. W stylu Windows 7 jest zawsze"
+"rust_settings.icon_hover" = "Powi?kszanie ikon po najechaniu"
+"rust_settings.magnify_icons_on_hover" = "Powi?kszaj ikony po najechaniu"
+"rust_settings.icons_grow_under_the_pointer" = "Ikony na ?rodku powi?kszaj? si? pod wska?nikiem; pasek zachowuje uk?ad"
+"rust_settings.hover_size" = "Rozmiar po najechaniu"
 
 "rust_settings.side_bar_navigation_buttons" = "Przyciski nawigacji na pasku bocznym"
 "rust_settings.row_on_wide_bars" = "W rzędzie na szerokim pasku"

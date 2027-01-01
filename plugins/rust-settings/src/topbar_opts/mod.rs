@@ -85,6 +85,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (114, "topbar-click-through-gaps.txt", false),
     (113, "topbar-prtsc-primary.txt", false), // 1: PrtSc captures the primary display only (#3813)
     (116, "topbar-no-wheel-cycle.txt", true), // 1: wheel over a grouped taskbar button does not cycle windows
+    (117, "topbar-icon-hover.txt", false), // icons in the center grow under the pointer
     (125, "topbar-show-desktop-button.txt", false), // show-desktop strip on styles without Win7's own
 ];
 fn appdata_dir() -> Option<PathBuf> { std::env::var_os("APPDATA").map(PathBuf::from) }
@@ -812,6 +813,11 @@ mod tests {
         assert!(!(START_POWER_FLAG_BASE..=96).contains(&116));
         assert_ne!(116, tiler::FLAG);
         assert!(editors::extra_flag_state(116).is_none());
+        let windows = sections::rows_for(cards::TopbarView::Windows);
+        let wheel_pos = windows.iter().position(|r| matches!(r, Row::Cycle(_, _, Op::BarOpt(37)))).expect("wheel over button row");
+        assert!(matches!(&windows[wheel_pos + 1], Row::Hint(inner, hint)
+            if matches!(inner.as_ref(), Row::Switch(label, _, Op::BarFlag(116)) if label == tr!("rust_settings.wheel_cycle_windows"))
+                && hint == tr!("rust_settings.wheel_cycle_windows_hint")));
         let dir = std::env::temp_dir().join(format!("wr_no_wheel_cycle_opt_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();

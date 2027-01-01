@@ -1202,6 +1202,10 @@
 "rust_settings.dense" = "Yo?un"
 "rust_settings.show_desktop_button" = "?ubu?un sonunda Masa?st?n? g?ster d??mesi"
 "rust_settings.show_desktop_button_hint" = "Yaln?zca ana yatay ?ubuk; yan ?ubuklarda ve di?er monit?rlerin ?ubuklar?nda ?erit yoktur. Windows 7 stilinde her zaman vard?r"
+"rust_settings.icon_hover" = "Simge ?zerine gelme"
+"rust_settings.magnify_icons_on_hover" = "?zerine gelince simgeleri b?y?t"
+"rust_settings.icons_grow_under_the_pointer" = "Ortadaki simgeler imlecin alt?nda b?y?r; ?ubuk d?zenini korur"
+"rust_settings.hover_size" = "?zerine gelme boyutu"
 
 "rust_settings.side_bar_navigation_buttons" = "Yan çubuktaki gezinme düğmeleri"
 "rust_settings.row_on_wide_bars" = "Geniş çubuklarda yan yana"

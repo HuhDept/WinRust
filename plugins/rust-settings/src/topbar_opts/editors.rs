@@ -147,7 +147,7 @@ pub(super) fn extra_choices(id: u8) -> Option<(Vec<String>, Option<usize>)> {
             Some((labels, Some(bar_monitor_index(&stored, &display_devices()))))
         }
         36 => Some((["80%", "100%", "125%", "150%", "180%"].into_iter().map(Into::into).collect(), ISLAND_SIZE_VALS.iter().position(|&v| v == read_opt(ISLAND_SIZE_FILE)))),
-        39 => Some((vec![
+        43 => Some((vec![
             tr!("rust_settings.row_on_wide_bars").into(),
             tr!("rust_settings.always_in_rows").into(),
             tr!("rust_settings.one_per_row").into(),
@@ -169,7 +169,7 @@ pub(super) fn extra_choose(id: u8, i: usize) -> bool {
             reload_topbar(0);
         }
         36 => if let Some(&v) = ISLAND_SIZE_VALS.get(i) { write_opt(ISLAND_SIZE_FILE, v, 0); },
-        39 => write_opt(SIDE_NAV_ROWS_FILE, i.min(2) as u32, 0),
+        43 => write_opt(SIDE_NAV_ROWS_FILE, i.min(2) as u32, 0),
         _ => return false,
     }
     true
@@ -220,6 +220,7 @@ pub(crate) fn run_action(hwnd: HWND, id: u8) -> Option<String> {
                     "topbar-record-mic.txt", "topbar-start-program.txt", "topbar-flat.txt", "topbar-hide-start-power.txt", "topbar-start-icon.txt",
                     "topbar-island-no-open.txt", BAR_MONITOR_FILE, SIDE_NAV_ROWS_FILE, "topbar-no-toasts.txt", "topbar-notify-side.txt",
                     "topbar-seek-style.txt", "topbar-seek-wave-amp.txt", "topbar-seek-wave-freq.txt",
+                    "topbar-icon-hover-size.txt",
                 ] {
                     let _ = std::fs::remove_file(d.join(f));
                 }
@@ -259,7 +260,7 @@ mod tests {
 
     #[test]
     fn side_nav_rows_choice_normalizes_invalid_values_and_persists() {
-        let (labels, cur) = super::super::choices(39);
+        let (labels, cur) = super::super::choices(43);
         assert_eq!(labels.len(), 3);
         assert!(cur.is_some_and(|i| i < 3));
         assert_eq!(side_nav_rows_index(0), 0);

@@ -16,6 +16,7 @@ mod gaps;
 mod frosted;
 mod icons;
 mod logo;
+mod scaled;
 mod scope;
 mod side_clock;
 mod side_clock_rot;
@@ -41,6 +42,7 @@ pub(crate) use icons::{
     task_icon, text, tray_attention,
 };
 pub(crate) use logo::{StartLogoStyle, glyph_px, start_logo};
+pub(crate) use scaled::text_scaled;
 pub(crate) use side_clock::{NARROW_PAD_X, paint_vert_clock, side_clock_rect, vert_clock_h};
 pub(crate) use strip::{draw_widgets, invalidate_widgets};
 pub(crate) use atmosphere::sync_opaque_maximized;

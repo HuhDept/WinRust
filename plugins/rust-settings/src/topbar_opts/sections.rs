@@ -235,7 +235,7 @@ pub(super) fn rows_for(view: super::cards::TopbarView) -> Vec<Row> {
             if matches!(st::side(), st::Side::Left | st::Side::Right) {
                 v.push(sw_h::<4>(tr!("rust_settings.window_titles_on_the_side_bar"), tr!("rust_settings.the_bar_gets_wider_each_window_gets_its")));
                 if !st::caelestia() {
-                    v.push(ch_h::<39>(tr!("rust_settings.side_bar_navigation_buttons"), tr!("rust_settings.start_search_task_view_recycle_bin_and_s")));
+                    v.push(ch_h::<43>(tr!("rust_settings.side_bar_navigation_buttons"), tr!("rust_settings.start_search_task_view_recycle_bin_and_s")));
                 }
             }
             v.extend([
@@ -252,6 +252,10 @@ pub(super) fn rows_for(view: super::cards::TopbarView) -> Vec<Row> {
                 ch::<7>(tr!("rust_settings.tray_icons")),
                 ch_h::<8>(tr!("rust_settings.app_icon_size"),
                     tr!("rust_settings.overrides_running_and_pinned_app_icons_a")),
+                Row::Header(tr!("rust_settings.icon_hover").into()),
+                sw_h::<117>(tr!("rust_settings.magnify_icons_on_hover"),
+                    tr!("rust_settings.icons_grow_under_the_pointer")),
+                Row::Reveal(39, read_opt("topbar-icon-hover.txt") != 0, Box::new(ch::<39>(tr!("rust_settings.hover_size")))),
                 Row::Header(tr!("rust_settings.animation_effects").into()),
                 sw_h::<118>(tr!("rust_settings.animations"),
                     tr!("rust_settings.animations_hint")),
