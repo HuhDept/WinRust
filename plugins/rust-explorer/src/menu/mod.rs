@@ -43,7 +43,8 @@ pub(super) fn popup_dpi() -> u32 {
 }
 
 pub(super) fn metrics() -> winrust_common::style::MenuMetrics {
-    winrust_common::style::menu_metrics(popup_dpi())
+    let dpi = popup_dpi();
+    if crate::ui::win11::active() { native_menu_metrics(dpi) } else { winrust_common::style::menu_metrics(dpi) }
 }
 
 // TrackPopupMenu pumps unrelated window messages too: change only the popup's metrics.
@@ -121,6 +122,24 @@ pub unsafe fn submenu(m: HMENU, glyph: &'static str, label: &str, sub: HMENU) {
 /// Shows the menu at the pointer and returns the picked id (0: none). Destroys the menu.
 /// Native Windows 11 menus are #2C2C2C (dark) or white (light); the WinRust styles use the window colour.
 pub(crate) fn menu_bg() -> u32 { if crate::ui::win11::active() { crate::ui::win11::tok().tab } else { pal().bg } }
+
+/// The separator hairline of a native menu: #3E3E3E on dark, #E0E0E0 on light (measured on stock Windows 11 menus).
+pub(crate) fn menu_sep() -> u32 {
+    if crate::ui::win11::active() { if winrust_common::style::style().light() { pal().line } else { winrust_common::style::rgb(0x3E, 0x3E, 0x3E) } } else { pal().line }
+}
+
+/// Stock Windows 11 menu geometry (scaled from DIP): 32 px rows, text at 40 px, 4 px hover pill inset, 8 px corners.
+fn native_menu_metrics(dpi: u32) -> winrust_common::style::MenuMetrics {
+    use winrust_common::style::MenuMetrics;
+    let sc = |v: i32| (v as f32 * dpi.max(96) as f32 / 96.0).round() as i32;
+    let (outer_margin, inner_pad) = (sc(4), sc(8));
+    let (content_margin, icon_slot) = (outer_margin + inner_pad, sc(28));
+    MenuMetrics {
+        row_height: sc(32), sep_height: sc(9), outer_margin, inner_pad, content_margin, icon_slot,
+        text_offset: content_margin + icon_slot, right_slot: sc(20), sep_inset: sc(8),
+        glyph_px: sc(16), icon_px: sc(16), corner_diameter: sc(16), hover_radius: sc(8),
+    }
+}
 
 pub unsafe fn track(h: HWND, m: HMENU) -> i32 {
     track_at(h, m, None)

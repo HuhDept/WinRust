@@ -8,6 +8,16 @@ pub(crate) const TIP_DELAY: u32 = 450; // how long the pointer rests on a button
 pub(crate) const TIP_GAP: i32 = 6;
 
 /// Tooltip text of a toolbar element ("" = none), so every button says what it does.
+/// Label of the command bar's View button in the native Windows 11 look.
+pub(crate) fn view_label() -> &'static str {
+    t!("Вид", "View", ar: "عرض", ja: "表示", pt: "Exibir", zh: "查看", cs: "Zobrazit", es: "Ver", de: "Ansicht", fr: "Affichage", tr: "Görünüm", tw: "檢視", ko: "보기", uk: "Вигляд", pl: "Widok")
+}
+
+/// Label of the command bar's Details button in the native Windows 11 look.
+pub(crate) fn details_label() -> &'static str {
+    t!("Подробности", "Details", ar: "تفاصيل", ja: "詳細", pt: "Detalhes", zh: "详细信息", cs: "Podrobnosti", es: "Detalles", de: "Details", fr: "Détails", tr: "Ayrıntılar", tw: "詳細資料", ko: "자세히", uk: "Докладно", pl: "Szczegóły")
+}
+
 pub(crate) fn tip_text(k: i32) -> &'static str {
     match k {
         BACK => t!("Назад", "Back", ar: "رجوع", ja: "戻る", pt: "Voltar", zh: "后退", es: "Atrás", de: "Zurück", fr: "Précédent", tr: "Geri", tw: "上一頁", uk: "Назад", pl: "Wstecz", cs: "Zpět", ko: "뒤로"),

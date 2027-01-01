@@ -23,7 +23,6 @@ mod range_sel;
 mod empty_click;
 mod list_proc;
 pub(crate) mod win11;
-pub(crate) mod win11_frame;
 mod tab_bar;
 mod layout;
 mod paint;
@@ -111,8 +110,8 @@ pub fn off() -> u32 { mix(pal().dim, pal().bg, 0.45) }
 
 pub const CHROME_H: i32 = 88;
 pub const STATUS_H: i32 = 26;
-/// Height of the tab strip row (a dragged tab still belongs to it): the native look's first chrome row, 40 px otherwise.
-pub(crate) fn tab_zone() -> i32 { if win11::active() { sc(win11::ROW_H) } else { sc(40) } }
+/// Height of the tab strip row (a dragged tab still belongs to it): 40 px. The native look has no tab strip.
+pub(crate) fn tab_zone() -> i32 { if win11::active() { 0 } else { sc(40) } }
 pub(crate) const LIST_MARGIN: i32 = 32; // before Name and at the right edge of grouped icon views
 
 pub(crate) const WM_MOUSELEAVE: u32 = 0x02A3; // not exported under the enabled features

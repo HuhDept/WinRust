@@ -149,6 +149,13 @@ unsafe fn paint_panel(hw: HWND, k: Kind, canvas: &mut crate::surface::Surface, c
     let _pb = crate::liquid::Span::new("  p-base");
     if glass {
         crate::liquid::base(hw, bits, cr.right, cr.bottom, glass_radius(k), crate::liquid::Mat::Panel, false);
+    } else if k == Kind::Menu {
+        // stock Windows 11 context menus: #2C2C2C surface inside a 1 px #3E3E3E edge (light: #F9F9F9 on #E0E0E0)
+        let rgb = winrust_common::style::rgb;
+        let (edge, surface) = if style().light() { (rgb(0xE0, 0xE0, 0xE0), rgb(0xF9, 0xF9, 0xF9)) } else { (rgb(0x3E, 0x3E, 0x3E), rgb(0x2C, 0x2C, 0x2C)) };
+        let d = rr(winrust_common::style::MENU_CORNER_D);
+        fill(dc, cr, edge, d);
+        fill(dc, inset(cr, 1), surface, d);
     } else {
         let d = rr(winrust_common::style::MENU_CORNER_D);
         fill(dc, cr, if style().light() { mix(pal().bg, pal().dim, 0.3) } else { mix(pal().bg, pal().text, 0.12) }, d);

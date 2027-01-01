@@ -122,12 +122,12 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
     BUSY.set(false);
     fill_rect_solid(dc, &cr, pal().bg);
     winrust_common::style::backdrop(dc, cr, sc(100) as f32 / 100.0);
-    // stock Windows 11 Explorer: #202020 title strip, #2C2C2C navigation/address row, #191919 command bar
+    // stock Windows 11 Explorer: #2C2C2C navigation/address row, #191919 command bar (the window has an ordinary title bar)
     let native = win11::active();
     if native {
         let t = win11::tok();
-        fill_rect_solid(dc, &rc(0, sc(win11::ROW_H), cr.right, sc(2 * win11::ROW_H)), t.row2);
-        fill_rect_solid(dc, &rc(0, sc(2 * win11::ROW_H), cr.right, cr.bottom), t.content);
+        fill_rect_solid(dc, &cr, t.row2);
+        fill_rect_solid(dc, &rc(0, sc(win11::ROW_H), cr.right, cr.bottom), t.content);
     }
     SetBkMode(dc, TRANSPARENT as i32);
     let l = layout(cr.right, labels.len());
@@ -197,9 +197,7 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
         glow(dc, PLUS, l.plus, strip, hover_of(strip), sc(6), hot == PLUS);
         text(dc, "\u{E710}", l.plus, pal().dim, DT_CENTER);
     }
-    if native { win11_frame::caption(dc, hwnd, cr.right); }
-
-    // row 2: back / forward / up / reload / search rest on the #2C2C2C navigation row
+    // row 1: back / forward / up / reload / search rest on the #2C2C2C navigation row
     let row2 = if native { tk.row2 } else { pal().bg };
     SelectObject(dc, f_glyph);
     for (k, r, g, enabled) in [(BACK, l.back, "\u{E72B}", can_back), (FWD, l.fwd, "\u{E72A}", can_fwd), (UP, l.up, "\u{E74A}", true), (RELOAD, l.reload, "\u{E72C}", true), (SEARCH, l.search, "\u{E721}", true)] {
@@ -220,20 +218,40 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
         }
         SelectObject(dc, f_glyph);
     }
-    // row 3 (the command bar): view / more rest on the #191919 bar
-    for (k, r, g, enabled) in [(VIEW, l.view, if thumbs { "\u{E80A}" } else { "\u{E8FD}" }, true), (MORE, l.more, "\u{E712}", true)] {
-        if r.right <= r.left { continue; }
-        if enabled { glow(dc, k, r, row3, hover_of(row3), sc(8), hot == k); }
-        text(dc, g, r, if enabled { pal().text } else { off() }, DT_CENTER);
-    }
-    // the details pane toggle: lit while the pane is shown; in the native look its glyph is the accent blue, as in Explorer
-    if l.side.right > l.side.left {
-        let side_on = crate::details::enabled();
+    // row 2 (the command bar) rests on the #191919 bar
+    let side_on = crate::details::enabled();
+    if native {
+        // stock Explorer's command bar: "View" with its glyph and chevron, the accent-blue Details glyph with its label
+        if l.view.right > l.view.left {
+            glow(dc, VIEW, l.view, row3, hover_of(row3), sc(8), hot == VIEW);
+            SelectObject(dc, f_glyph);
+            text(dc, if thumbs { "\u{E80A}" } else { "\u{E8FD}" }, rc(l.view.left + sc(6), l.view.top, l.view.left + sc(28), l.view.bottom), pal().text, DT_CENTER);
+            SelectObject(dc, f_txt);
+            text(dc, view_label(), rc(l.view.left + sc(30), l.view.top, l.view.right - sc(18), l.view.bottom), pal().text, DT_LEFT);
+            SelectObject(dc, f_small);
+            text(dc, "\u{E70D}", rc(l.view.right - sc(18), l.view.top, l.view.right - sc(4), l.view.bottom), pal().dim, DT_CENTER);
+            SelectObject(dc, f_glyph);
+        }
+        if l.side.right > l.side.left {
+            let side_base = if side_on { mix(row3, pal().accent, 0.16) } else { row3 };
+            if side_on { fill(dc, l.side, side_base, sc(8)); }
+            glow(dc, SIDE, l.side, side_base, hover_of(side_base), sc(8), hot == SIDE);
+            text(dc, "\u{E946}", rc(l.side.left + sc(8), l.side.top, l.side.left + sc(28), l.side.bottom), tk.accent, DT_CENTER);
+            SelectObject(dc, f_txt);
+            text(dc, details_label(), rc(l.side.left + sc(30), l.side.top, l.side.right - sc(6), l.side.bottom), pal().text, DT_LEFT);
+            SelectObject(dc, f_glyph);
+        }
+    } else if l.side.right > l.side.left {
+        // the WinRust styles keep the compact glyph toggle
         let side_base = if side_on { mix(row3, pal().accent, 0.16) } else { row3 };
         if side_on { fill(dc, l.side, side_base, sc(8)); }
         glow(dc, SIDE, l.side, side_base, hover_of(side_base), sc(8), hot == SIDE);
-        let side_ink = if native { tk.accent } else { pal().accent };
-        text(dc, "\u{E946}", l.side, if side_on || native { side_ink } else { pal().text }, DT_CENTER);
+        text(dc, "\u{E946}", l.side, if side_on { pal().accent } else { pal().text }, DT_CENTER);
+    }
+    for (k, r, g, enabled) in [(VIEW, l.view, if thumbs { "\u{E80A}" } else { "\u{E8FD}" }, true), (MORE, l.more, "\u{E712}", true)] {
+        if r.right <= r.left || (native && k == VIEW) { continue; }
+        if enabled { glow(dc, k, r, row3, hover_of(row3), sc(8), hot == k); }
+        text(dc, g, r, if enabled { pal().text } else { off() }, DT_CENTER);
     }
 
     // New button with its drop-down chevron; the native command bar has a hairline between it and the file commands

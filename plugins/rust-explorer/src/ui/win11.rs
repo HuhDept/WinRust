@@ -6,8 +6,8 @@ use winrust_common::style::{Pal, Style, mix, rgb};
 
 /// Logical height of one chrome row: tabs / address row / command bar.
 pub(crate) const ROW_H: i32 = 44;
-/// Logical height of the whole native chrome (three rows).
-pub(crate) const ROWS_H: i32 = 3 * ROW_H;
+/// Logical height of the whole native chrome: the address row and the command bar (the window has an ordinary title bar).
+pub(crate) const ROWS_H: i32 = 2 * ROW_H;
 
 /// The file manager shows the native Windows 11 Explorer look.
 pub(crate) fn active() -> bool {
@@ -121,8 +121,8 @@ mod tests {
     }
 
     #[test]
-    fn rows_fill_the_three_row_chrome() {
-        assert_eq!(ROWS_H, 132);
-        assert_eq!(ROWS_H / ROW_H, 3);
+    fn rows_fill_the_address_row_and_the_command_bar() {
+        assert_eq!(ROWS_H, 88);
+        assert_eq!(ROWS_H / ROW_H, 2);
     }
 }

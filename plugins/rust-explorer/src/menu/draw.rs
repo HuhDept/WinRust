@@ -1,13 +1,18 @@
 //! Owner-draw menu measuring, painting, and native popup window framing.
 #![allow(unsafe_op_in_unsafe_fn)]
-use super::{bitmap_info, chrome, menu_bg, metrics, ours, parts, sc};
+use super::{bitmap_info, chrome, menu_bg, menu_sep, metrics, ours, parts, sc};
 use crate::ui::{fill, pal, ui_face};
 use std::{cell::{Cell, RefCell}, collections::HashMap, ptr};
 use windows_sys::Win32::{Foundation::*, Graphics::Gdi::*, UI::{Controls::*, WindowsAndMessaging::*}};
 
 /// The hover fill of a native menu item: a lifted #2C2C2C pill; WinRust styles keep pal().hover.
 fn menu_hot() -> u32 {
-    if crate::ui::win11::active() { crate::ui::win11::lift(crate::ui::win11::tok().tab, 0.07) } else { pal().hover }
+    if crate::ui::win11::active() { crate::ui::win11::lift(crate::ui::win11::tok().tab, 0.09) } else { pal().hover }
+}
+
+/// Icon ink of a native menu row: stock Windows 11 menus draw their glyph icons in the text colour, not dimmed.
+fn menu_icon_ink() -> u32 {
+    if crate::ui::win11::active() { pal().text } else { pal().dim }
 }
 
 struct FontCache(HashMap<(i32, i32, &'static str), isize>);
@@ -190,7 +195,7 @@ pub unsafe fn message(h: HWND, msg: u32, lp: LPARAM) -> bool {
     if chrome::is_pad(e) { RestoreDC(dc, saved); return true; }
     if e.sep {
         let y = (r.top + r.bottom) / 2;
-        fill(dc, RECT { left: r.left + m.sep_inset, top: y, right: r.right - m.sep_inset, bottom: y + 1 }, pal().line, 0);
+        fill(dc, RECT { left: r.left + m.sep_inset, top: y, right: r.right - m.sep_inset, bottom: y + 1 }, menu_sep(), 0);
         RestoreDC(dc, saved);
         SetBkMode(dc, TRANSPARENT as i32);
         SetBkColor(dc, menu_bg());
@@ -209,7 +214,7 @@ pub unsafe fn message(h: HWND, msg: u32, lp: LPARAM) -> bool {
     let icon = RECT { left: icon_cx - m.icon_slot / 2, right: icon_cx + m.icon_slot / 2, ..r };
     let bitmap = e.icon.as_ref().map_or(e.bitmap, super::assets::Icon::bitmap);
     if !bitmap.is_null() { bitmap_icon(dc, bitmap, icon, m.icon_px); }
-    else { draw_text_str(dc, e.glyph, icon, if e.off { ink } else { pal().dim }, DT_CENTER); }
+    else { draw_text_str(dc, e.glyph, icon, if e.off { ink } else { menu_icon_ink() }, DT_CENTER); }
     let right_cx = r.right - m.content_margin - m.icon_px / 2;
     let right = RECT { left: right_cx - m.right_slot / 2, right: right_cx + m.right_slot / 2, ..r };
     let checked = e.checked || di.itemState & ODS_CHECKED != 0;
@@ -218,9 +223,11 @@ pub unsafe fn message(h: HWND, msg: u32, lp: LPARAM) -> bool {
         let target = if !bitmap.is_null() && !e.sub && shortcut.is_empty() { right } else { icon };
         bitmap_icon(dc, checkmark, target, m.icon_px);
     } else if checked {
-        draw_text_str(dc, "\u{E73E}", if e.sub || !shortcut.is_empty() { icon } else { right }, pal().accent, DT_CENTER);
+        // a tick in the text colour, as in stock Windows 11 menus (the WinRust styles tint it with the accent)
+        let tick = if crate::ui::win11::active() { pal().text } else { pal().accent };
+        draw_text_str(dc, "\u{E73E}", if e.sub || !shortcut.is_empty() { icon } else { right }, tick, DT_CENTER);
     }
-    if e.sub { draw_text_str(dc, "\u{E76C}", right, pal().dim, DT_CENTER); }
+    if e.sub { draw_text_str(dc, "\u{E76C}", right, menu_icon_ink(), DT_CENTER); }
 
     SelectObject(dc, f_txt);
     let mut bounds = RECT { left: r.left + m.text_offset, right: r.right - m.content_margin - m.icon_px, ..r };

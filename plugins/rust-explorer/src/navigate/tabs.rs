@@ -77,6 +77,8 @@ pub(super) fn restore_tab_view(i: usize) {
 
 /// Opens a new tab on the default new-tab page (Home, or the user's configured start page).
 pub(crate) fn tab_new(h: HWND) {
+    // the native Windows 11 look has no tab strip: a new tab opens a window instead
+    if crate::ui::win11::active() { tab_new_window(h); return; }
     let dir = start_dir::new_tab_dir();
     save_tab_view();
     let tab = ST.with_borrow_mut(|st| {
@@ -90,6 +92,12 @@ pub(crate) fn tab_new(h: HWND) {
 
 /// Opens `dir` in a new tab, staying on the current one (middle click on a folder row).
 pub(crate) fn tab_open(dir: PathBuf) {
+    // without the tab strip "open in new tab" goes there in this window
+    if crate::ui::win11::active() {
+        let h = ST.with_borrow(|st| if st.tab.is_null() { ptr::null_mut() } else { unsafe { GetAncestor(st.tab, GA_ROOT) } });
+        if !h.is_null() { crate::listing::go(h, dir); }
+        return;
+    }
     let tab = ST.with_borrow_mut(|st| { st.tabs.push(Tab::new(dir)); st.tab });
     tab_text(tab, 0, "", true); // insert: the bar repaints with the new tab, the listing stays
 }
@@ -128,6 +136,7 @@ pub(crate) fn parse_tab_move(s: &str) -> Option<(usize, PathBuf)> {
 
 /// Inserts `dir` as a tab at `at` and, when `activate` is set, opens it in that tab.
 pub(crate) fn tab_insert(h: HWND, at: usize, dir: PathBuf, activate: bool) {
+    if crate::ui::win11::active() { if activate { crate::listing::go(h, dir); } return; }
     let (tab, at) = ST.with_borrow_mut(|st| {
         let at = at.min(st.tabs.len());
         let before = st.active;
