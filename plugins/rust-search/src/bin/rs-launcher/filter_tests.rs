@@ -1,8 +1,9 @@
 use super::*;
 
-const LANGS: [Lang; 15] = [
-    Lang::En, Lang::Ru, Lang::Ja, Lang::Pt, Lang::Zh, Lang::Cs, Lang::Es, Lang::De, Lang::Fr, Lang::Tr, Lang::ZhTw, Lang::Ko, Lang::Uk, Lang::Ar, Lang::Pl,
-];
+/// All languages in the order of the switch button, so that one added later is covered, too.
+fn langs() -> impl Iterator<Item = Lang> {
+    std::iter::successors(Some(Lang::En), |l| Some(l.next()).filter(|n| *n != Lang::En))
+}
 
 fn typed(text: &str) -> St {
     St { scale: 1.0, text: text.encode_utf16().collect(), results: vec!["x".into(); 12], ..St::default() }
@@ -10,7 +11,7 @@ fn typed(text: &str) -> St {
 
 #[test]
 fn the_names_and_the_key_fit_in_every_language() {
-    for lang in LANGS {
+    for lang in langs() {
         let row = chips(&typed("a"), lang);
         assert_eq!(row.len(), TYPES.len(), "{lang:?}");
         assert!(row.iter().all(|(_, name)| !name.trim().is_empty()), "{lang:?}");
