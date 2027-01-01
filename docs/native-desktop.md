@@ -48,7 +48,7 @@ This mode uses Explorer instead of implementing every third-party desktop API
 in rust-explorer. Desktop organisers that host their groups over Explorer's desktop, such
 as Coodesker (酷呆桌面), keep working in this mode; with Replace Explorer they are not
 drawn. See [fences-import.md](fences-import.md) for migrating Coodesker groups to WinRust
-fences instead. It does not repair rust-explorer's live-wallpaper hosting.
+icon groups instead. It does not repair rust-explorer's live-wallpaper hosting.
 An IME candidate-window failure and Settings activation error were reported in
 the same session after a live shell hand-off. A clean sign-in and IME regression
 testing are still required; wallpaper recovery is not evidence that all shell

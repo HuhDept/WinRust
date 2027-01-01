@@ -38,11 +38,10 @@ pub(crate) fn resolve_identity<'a>(
     app: &str,
 ) -> Option<u64> {
     let al = aumid.trim().to_ascii_lowercase();
-    if !al.is_empty() {
-        if let Some(id) = pick_unique(entries.iter().filter(|(ea, _, id)| *id != 0 && !ea.is_empty() && ea.eq_ignore_ascii_case(&al)).map(|(_, _, id)| *id)) {
+    if !al.is_empty()
+        && let Some(id) = pick_unique(entries.iter().filter(|(ea, _, id)| *id != 0 && !ea.is_empty() && ea.eq_ignore_ascii_case(&al)).map(|(_, _, id)| *id)) {
             return Some(id);
         }
-    }
     pick_unique(
         entries.iter()
             .filter(|(ea, stem, id)| *id != 0 && ea.is_empty() && exact_stem_matches(stem, app))

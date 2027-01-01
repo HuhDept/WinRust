@@ -194,18 +194,17 @@ pub(in crate::fly) unsafe fn handle_group_rename_char(hw: HWND, c: u32) {
             }
         } // Ctrl+V
         8 => GROUP_RENAME.with_borrow_mut(|slot| {
-            if let Some(r) = slot.as_mut() {
-                if !r.delete_sel() && r.cursor > 0 {
+            if let Some(r) = slot.as_mut()
+                && !r.delete_sel() && r.cursor > 0 {
                     let b = char_byte_idx(&r.buf, r.cursor - 1);
                     r.buf.remove(b);
                     r.cursor -= 1;
                     r.anchor = r.cursor;
                 }
-            }
         }),
         127 => GROUP_RENAME.with_borrow_mut(|slot| {
-            if let Some(r) = slot.as_mut() {
-                if !r.delete_sel() && r.cursor > 0 {
+            if let Some(r) = slot.as_mut()
+                && !r.delete_sel() && r.cursor > 0 {
                     let end_b = char_byte_idx(&r.buf, r.cursor);
                     let head = &r.buf[..end_b];
                     let t = head.trim_end().len();
@@ -215,7 +214,6 @@ pub(in crate::fly) unsafe fn handle_group_rename_char(hw: HWND, c: u32) {
                     r.cursor -= removed;
                     r.anchor = r.cursor;
                 }
-            }
         }),
         _ => {
             if let Some(ch) = char::from_u32(c).filter(|&ch| c >= 32 && !matches!(ch, '[' | ']')) {

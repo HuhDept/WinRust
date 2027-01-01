@@ -11,7 +11,7 @@ pub(super) fn tool(name: &str) -> Option<PathBuf> {
 }
 
 /// Same list as photoview's EXTS.
-/// Windows' "single-click to open an item" folder option (#139): a click opens, a click on empty space goes up.
+/// Windows' "single-click to open an item" folder option (#139).
 pub(super) fn single_click() -> bool {
     let mut f: SHELLFLAGSTATE = unsafe { std::mem::zeroed() };
     unsafe { SHGetSettings(&mut f, SSF_DOUBLECLICKINWEBVIEW) };

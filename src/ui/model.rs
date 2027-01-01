@@ -33,7 +33,7 @@ impl Risk {
 
 pub(crate) fn risk_of(name: &str) -> Risk {
     match name {
-        "rust-settings" | "photoview" | "wiztree" | "rust-shortcuts" | "rust-explorer-app" => Risk::App,
+        "rust-settings" | "photoview" | "wiztree" | "rust-shortcuts" | "mod-store" | "rust-explorer-app" => Risk::App,
         "purge" => Risk::Permanent,
         _ => Risk::Replace,
     }
@@ -174,7 +174,7 @@ mod tests {
 
     #[test]
     fn risk_classification_matches_all_twelve_plugins() {
-        for app in ["rust-settings", "photoview", "wiztree", "rust-shortcuts", "rust-explorer-app"] {
+        for app in ["rust-settings", "photoview", "wiztree", "rust-shortcuts", "mod-store", "rust-explorer-app"] {
             assert_eq!(risk_of(app), Risk::App, "{app}");
         }
         for rep in ["topbar", "rust-explorer", "rust-search", "rtaskmgr-win32", "wintools", "debloat"] {

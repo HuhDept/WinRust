@@ -31,10 +31,6 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
             }
             0
         }
-        WM_HOTKEY if wp == 3 => {
-            store_win::open(h); // id 3: the topbar's Start banner opens the mod store window
-            0
-        }
         WM_HOTKEY => {
             // id 1 / 4: our search (Alt+Space, Win+S); 2: the topbar asks for Run mode (Win+R). The same key again closes, the other switches.
             let run = wp == 2;
@@ -104,9 +100,13 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
             mods_rt::clipboard_changed(); // WM_CLIPBOARDUPDATE: a mod listens to `on clipboard`
             0
         }
-        WM_MODGOT => {
-            let got = *Box::from_raw(lp as *mut ModGot);
-            mod_got(h, got);
+        mods::WM_VERIFIED => {
+            load_mods(h);
+            0
+        }
+        winrust_common::mods::WM_MODS_CHANGED => {
+            reload_verified_cache();
+            load_mods(h);
             0
         }
         WM_PURGE => {

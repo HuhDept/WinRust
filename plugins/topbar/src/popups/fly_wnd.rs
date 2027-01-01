@@ -49,7 +49,7 @@ pub(crate) unsafe fn tray_foreground_changed(window: HWND, pid: u32) {
         return;
     }
     let own_chrome = window == BAR.load(Relaxed) as HWND || second::is_bar(window) || window == HOST.get() || window == TIPWND.get() || window == thumbs::PVWND.get();
-    let same_owner = pid != 0 && pid == TRAY_MENU_OWNER.get();
+    let same_owner = pid != 0 && (pid == TRAY_MENU_OWNER.get() || tray::hover::active_pid(flyout) == Some(pid));
     if fullscreen::should_dismiss_tray_flyout(IsWindowVisible(flyout) != 0, window == flyout, own_chrome, is_hidden_explorer_taskbar(window), grace, same_owner) {
         hide_tray_flyout(flyout);
     }
@@ -104,7 +104,7 @@ pub(crate) unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
             } else {
                 RECT { left: fly_px(10), top: fly_px(8) + over.len().div_ceil(cols) as i32 * fly_px(FCELL) + fly_px(8), right: r.right - fly_px(10), bottom: r.bottom - fly_px(4) }
             };
-            winrust_common::dwrite::draw_text(dc, tip, tr, pal().dim, DT_LEFT | DT_NOPREFIX | DT_WORDBREAK);
+            if !tip.is_empty() { winrust_common::dwrite::draw_text(dc, tip, tr, pal().dim, DT_LEFT | DT_NOPREFIX | DT_WORDBREAK); }
             SelectObject(dc, of);
             DeleteObject(f);
             BitBlt(wdc, 0, 0, r.right, r.bottom, dc, 0, 0, SRCCOPY);

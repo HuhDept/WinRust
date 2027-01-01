@@ -279,8 +279,8 @@ pub(super) fn run() {
             while winrust_common::msg::next(&mut m) {
                 if m.message == WM_TIMER && m.wParam != refresh {
                     run::start_key::timer(m.wParam);
-                } else if m.message == WM_TIMER {
-                    if !REMOTE_FG.load(Relaxed) {
+                } else if m.message == WM_TIMER
+                    && !REMOTE_FG.load(Relaxed) {
                         let new = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kb_hook), GetModuleHandleW(null()), 0);
                         if !new.is_null() {
                             if !hook.is_null() {
@@ -289,7 +289,6 @@ pub(super) fn run() {
                             hook = new;
                         }
                     }
-                }
             }
         });
         let mut m: MSG = zeroed();

@@ -56,12 +56,11 @@ const HIDE_TRAY_TEMPLATE: &str = "# Tray icons to hide, one per line: exe name (
 pub(super) fn with_kv_line(text: &str, key: &str, val: &str) -> String {
     let mut found = false;
     let mut out: Vec<String> = text.lines().map(|l| {
-        if let Some((k, _)) = l.trim_start().split_once('=') {
-            if k.trim().eq_ignore_ascii_case(key) {
+        if let Some((k, _)) = l.trim_start().split_once('=')
+            && k.trim().eq_ignore_ascii_case(key) {
                 found = true;
                 return format!("{key} = {val}");
             }
-        }
         l.to_string()
     }).collect();
     if !found { out.push(format!("{key} = {val}")); }
@@ -201,20 +200,23 @@ pub(crate) fn run_action(hwnd: HWND, id: u8) -> Option<String> {
                     "topbar-island-delay.txt", "topbar-island-opacity.txt", "topbar-hide-delay.txt", "topbar-hide-slide.txt", "topbar-navigation-icon-px.txt", "topbar-tray-icon-px.txt",
                     "topbar-app-icon-px.txt", "topbar-spacing.txt", "topbar-attention.txt", "topbar-indicator-style.txt", "topbar-never-combine.txt",
                     "topbar-font-percent.txt", "topbar-widget-cpu.txt", "topbar-widget-network.txt", "topbar-start-recent.txt", "topbar-power-order.txt",
-                    "topbar-preview-delay.txt", "topbar-group-click.txt", "topbar-mid-click.txt", "topbar-drag-cancel.txt",
+                    "topbar-preview-delay.txt", "topbar-group-click.txt", "topbar-mid-click.txt", "topbar-wheel-window.txt", "topbar-drag-cancel.txt",
                     "topbar-shot-color-rgb.txt", "topbar-shot-hint.txt", "topbar-shot-format.txt", "topbar-shot-quality.txt",
-                    "topbar-prtsc-region.txt", "topbar-shot-no-clipboard.txt", "topbar-shot-no-file.txt", "bar-clock.txt",
+                    "topbar-prtsc-region.txt", "topbar-shot-no-clipboard.txt", "topbar-shot-no-file.txt", "topbar-shot-autoupload.txt", "bar-clock.txt",
                     "topbar-barmenu.txt", "topbar-preview-glass.txt", "topbar-dim-idle.txt", "topbar-dim-strength.txt",
                     "topbar-dim-delay.txt", "topbar-no-power.txt", "topbar-primary-only.txt", "topbar-stick.txt",
                     "topbar-second-no-widgets.txt", "topbar-island-all-screens.txt", "topbar-alttab-pointer.txt",
                     "topbar-record-mic.txt", "topbar-start-program.txt", "topbar-flat.txt", "topbar-hide-start-power.txt", "topbar-start-icon.txt",
                     "topbar-island-no-open.txt", BAR_MONITOR_FILE, "topbar-no-toasts.txt", "topbar-notify-side.txt",
+                    "topbar-seek-style.txt", "topbar-seek-wave-amp.txt", "topbar-seek-wave-freq.txt",
+                    "topbar-icon-hover-size.txt",
                 ] {
                     let _ = std::fs::remove_file(d.join(f));
                 }
                 super::start_icon::clear_in(&d);
             }
             st::reset_all();
+            winrust_common::motion::set_user_enabled(true);
             if !super::enhancements::reset() {
                 reload_topbar(0);
                 return Some(tr!("rust_settings.some_enhancements_could_not_be_reset").into());

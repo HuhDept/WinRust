@@ -112,9 +112,9 @@ unsafe fn tick() {
     if !up {
         show();
     }
-    if n.is_multiple_of(4) {
-        if let Some(rgb) = theme::saved_background() {
-            if COLOR.swap(rgb, Relaxed) != rgb {
+    if n.is_multiple_of(4)
+        && let Some(rgb) = theme::saved_background()
+            && COLOR.swap(rgb, Relaxed) != rgb {
                 DIRTY.store(true, Relaxed); // redraw the overlay
                 for frame in windows().chunks(PER_FRAME) {
                     for &strip in &frame[..3] {
@@ -122,8 +122,6 @@ unsafe fn tick() {
                     }
                 }
             }
-        }
-    }
     if !layout(false) {
         // a bar appeared or left a monitor
         hide();

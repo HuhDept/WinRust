@@ -8,7 +8,7 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `activate/` | bringing a window to the front, opening and closing apps. |
 | `alt_order.rs` | Alt+Tab order for the switcher |
 | `always_on_top.rs` | Built-in "Always on top" toggle (shortcut + app menu) and optional Windows 11 accent border on pinned windows (#3943). |
-| `anim.rs` | easing, hover and press animation, the bar sliding in and out. |
+| `anim.rs` + `anim/hover.rs` | easing, hover and press animation, the bar sliding in and out; `anim/hover.rs`: center icon hover magnification (smooth scale, neighbour falloff, edge-anchored rectangles). |
 | `elevate.rs` | "Run as administrator" from the bar: `topbar --runas <file> <args>` with the user's token, so UAC always asks. |
 | `edge.rs` | the pointer at the screen's edge: when the hidden dock comes back or leaves. |
 | `app_icon.rs` | The app-icon size rule, kept free of Windows calls so it can be tested on any host. |
@@ -16,8 +16,8 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `apps/` | programs, shortcuts, package ids and their icons. |
 | `bar/` | core main-bar state (`state.rs`), window procedure (`proc.rs`), timers (`timer.rs`), input (`input.rs`), wheel (`wheel.rs`), and click dispatch (`click.rs`, `click/search.rs`). |
 | `buttons/` | the window list, the buttons, their order, layout and hit testing. |
-| `clip.rs` + `clip/` | Win+Shift+S: interactive snip overlay (`actions.rs`, `capture.rs`, `draw.rs`, `input.rs`, `paint_view.rs`, `text_tool.rs`, `wnd.rs`), Region/Window/Full, inline annotations (Pen/Box/Ellipse/Arrow/Text/Blur/Redact), Pin, Edit, Save, OCR, Copy. Win+Shift+R opens it on Video: the selection is recorded by `rec.rs`. `topbar --clip [video]` opens it without a bar. |
-| `clip/ui.rs` | Pure layout, hit-testing, and geometry for the snip overlay (host-tested). |
+| `clip.rs` + `clip/` | Win+Shift+S: interactive snip overlay (`actions.rs`, `capture.rs`, `draw.rs`, `input.rs`, `ocr_input.rs`, `ocr_view.rs`, `paint_view.rs`, `text.rs`, `text_tool.rs`, `wnd.rs`), Region/Window/Full, inline annotations (Pen/Box/Ellipse/Arrow/Text/Blur/Redact), Pin, Edit, Save, interactive OCR selection/copy, Copy. Win+Shift+R opens it on Video: the selection is recorded by `rec.rs`. `topbar --clip [video]` opens it without a bar. |
+| `clip/ui.rs`, `clip/ocr_ui.rs` | Pure layout, hit-testing, OCR word selection/join, and geometry for the snip overlay (host-tested). |
 | `clock.rs` | clock texts, their settings, and the Discord badge. |
 | `days.rs` | Days off, moved working days and day names of the calendar flyout, from the user's `%APPDATA%\topbar-days.txt` (format: `docs/calendar-days.md`) |
 | `dim/` | optional idle taskbar dimming (`mod.rs`, `state.rs`): smoothstep fade after mouse leaves, reveal on hover/keys/flyouts/menus, paused under fullscreen |
@@ -48,13 +48,13 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `fly/start_pins_ui/` | Start pinned-page layout, drag-and-drop, open group overlay, inline group rename, and All-apps letter-jump grid (`mod.rs`, `drag.rs`, `drag_drop.rs`, `group.rs`, `layout.rs`, `letters.rs`, `nav.rs`, `rename.rs`). |
 | `fly/tiles.rs` | the quick settings tiles, sliders and the media card. |
 | `fly/uninstall.rs` | "Uninstall" in the right click menu of Start: Store apps (question and removal) and desktop programs (classifier excluding Windows tools and WinRust components; opens `rust-settings apps <query>` unelevated). |
-| `fullscreen/` | getting out of the way of full screen windows. |
+| `fullscreen/` | getting out of the way of full screen windows, including `visibility.rs` (pure per-monitor visibility reconciler, Z-order demotion for borderless fullscreen, and self-healing recovery). |
 | `gesture.rs` | three-finger touchpad swipes: which gesture a stream of contacts (in mm) is, per direction the bar takes (pure, tested). |
 | `geometry.rs` | where the bar and its parts go: sides, floating mode, DPI scaling and widths. |
 | `grouping.rs` | Which taskbar buttons windows share. One button per app, but a generic host process (Store apps in Application |
 | `hist/` | Win+V without Explorer (#171): the bar listens to the clipboard and keeps the last texts and images copied (`mod.rs`, `clipboard.rs`, `draw.rs`, `layout.rs`, `pack.rs` (images packed without loss, their previews), `panel.rs`, `saved.rs` (the pinned texts, kept encrypted over a restart), `store.rs`, `wnd.rs`, `hist_tests.rs`). |
 | `icon_contrast.rs` | readable variants of tray (badge-aware) and app icons |
-| `island/` | the Dynamic Island (`mod.rs`, `draw.rs`, `feed.rs`, `gfx.rs`, `layout.rs`, `tick.rs`, `wnd.rs`): a pill (or a notch hanging from the top edge) in the middle of the top of the primary screen |
+| `island/` | the Dynamic Island (`mod.rs`, `draw.rs`, `feed.rs`, `gfx.rs`, `layout.rs`, `tick.rs`, `wnd.rs`, `seek.rs`): a pill (or a notch hanging from the top edge) in the middle of the top of the primary screen; `seek.rs`: dragging the media timeline (capture, live preview, commit on release) |
 | `island/dashboard.rs` | what the island opens into under Caelestia: clock, calendar, music and volume. |
 | `lang.rs` | the keyboard layout button |
 | `launch.rs` | starting our other programs and media keys. |
@@ -71,7 +71,7 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `mac/system.rs` | macOS dock welcome page, user avatar, DIB helper, and update-aware power actions. |
 | `notif/` | notifications under the calendar (#126): WinRT reads/dismissal (`mod.rs`), app activation (`activate.rs`), pure dedup/backoff/QUNS state (`state.rs`), and wpndatabase watcher (`watch.rs`). |
 | `options.rs` | the settings files and use counters. |
-| `paint/` | drawing the bar (`mod.rs`, `bar.rs`, `icons.rs`, `logo.rs`, `side_clock.rs`, `surface.rs`, `vertical.rs`, `paint_tests.rs`). |
+| `paint/` | drawing the bar (`mod.rs`, `bar.rs`, `icons.rs`, `logo.rs`, `scaled.rs`, `side_clock.rs`, `surface.rs`, `vertical.rs`, `paint_tests.rs`); `scaled.rs`: cached scaled fonts for the hover magnification (`text_scaled`). |
 | `paint/app_logo.rs`, `paint/symbols.rs` | the user's own app logos (`%LOCALAPPDATA%\caelestia-icons`); Material Symbols outlines. |
 | `paint/caelestia*.rs` | drawing the Caelestia bar: its parts, the side bar and its text. |
 | `panels.rs` | multi-panel profile model and `%APPDATA%\topbar-panels.txt` persistence for simultaneous extra panels on other edges of the main bar's monitor (pure, host-tested; UI in `settings/rows_panels.rs`). |

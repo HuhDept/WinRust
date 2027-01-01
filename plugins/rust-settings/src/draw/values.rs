@@ -40,6 +40,7 @@ impl Source {
     fn of(row: &Row) -> Option<Source> {
         Some(match row {
             Row::Hint(inner, _) => return Source::of(inner),
+            Row::Reveal(_, _, inner) => return Source::of(inner),
             Row::Toggle { key, name, on_when, default, .. } => Source::Toggle { key, name, on_when: *on_when, default: *default },
             Row::Switch(_, read, _) => Source::Switch(*read),
             Row::Cycle(_, _, Op::AppOut(pid)) => Source::AppOut(*pid),

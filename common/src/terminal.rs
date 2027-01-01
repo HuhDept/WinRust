@@ -72,11 +72,10 @@ pub fn disable() -> io::Result<()> {
 
 /// After a change of the look: the scheme follows, if the fragment is on. Terminal reads it when it next starts.
 pub(crate) fn sync() {
-    if !cfg!(test) && enabled() {
-        if let Some(d) = dir() {
+    if !cfg!(test) && enabled()
+        && let Some(d) = dir() {
             let _ = std::fs::write(d.join("colors.json"), scheme(style::pal()));
         }
-    }
 }
 
 fn hex(c: u32) -> String {

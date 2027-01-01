@@ -28,13 +28,14 @@ pub(super) unsafe fn paint_bar(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32) {
                 Prompt::Proxy(true) => tr!("rust_settings.pac_script_address_empty_remove").into(),
                 Prompt::Dns(_) => tr!("rust_settings.dns_primary_secondary_empty_dhcp").into(),
                 Prompt::Ipv4(_) => tr!("rust_settings.ipv4_prefix_gateway_drops_connection_for").into(),
+                Prompt::CtxCustom => tr!("rust_settings.ctx_custom_prompt").into(),
                 Prompt::EapUser(n) => trf!("rust_settings.user_name_for_domain_name", n.ssid),
                 Prompt::EapPass(n, _) => trf!("rust_settings.password_for", n.ssid),
                 Prompt::Key(n, true) => trf!("rust_settings.password_for_empty_open", n.ssid),
                 Prompt::Key(n, false) => trf!("rust_settings.password_for", n.ssid),
             };
             let mut label = RECT { left: r.left + p(18), right: e.left - p(14), ..r };
-            if matches!(pr, Prompt::Ipv4(_)) || matches!((pr, &a.msg), (Prompt::Dns(_), Some(_))) {
+            if matches!(pr, Prompt::Ipv4(_) | Prompt::CtxCustom) || matches!((pr, &a.msg), (Prompt::Dns(_), Some(_))) {
                 use winrust_common::dwrite::{draw_text, measure_text};
                 label.top += p(4);
                 label.bottom -= p(4);
