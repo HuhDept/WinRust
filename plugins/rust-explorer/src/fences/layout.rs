@@ -32,13 +32,13 @@ pub(crate) fn fence_hit_test(screen: POINT, origin: POINT, w: i32, h: i32, edge:
     }
 }
 
-/// Widens a fence whose tabs no longer fit (a new sheet, a merged sheet or a narrow saved width). The stored width
-/// follows the window at once, so saving and the live layout agree.
+/// Snaps a fence to its minimum column-aligned width (new sheet, merged sheet, changed icon scale or saved width).
+/// The stored width follows the window at once, so saving and the live layout agree.
 pub(crate) fn fit_min_width(h: HWND, i: usize) {
     let grown = FENCES.lock().ok().and_then(|mut f| {
         let f = f.get_mut(i)?;
-        let w = crate::ui::at_dpi_of(h, || min_fence_width(f.sheets.len()));
-        if f.w >= w { return None; }
+        let w = crate::ui::at_dpi_of(h, || snap_fence_width(&f.sheets, f.active, f.w));
+        if f.w == w { return None; }
         f.w = w;
         Some((w, f.h))
     });

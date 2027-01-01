@@ -8,6 +8,7 @@ pub(crate) const REDO: usize = 29;
 
 fn name(action: &UndoAction) -> &'static str {
     match action {
+        UndoAction::Fence(..) => tr!("rust_explorer.fence_operation"),
         UndoAction::Rename { .. } | UndoAction::Renames(_) => tr!("rust_explorer.rename_3"),
         UndoAction::Recycle(_) => tr!("rust_explorer.delete_4"),
         UndoAction::Created { .. } | UndoAction::Packed(_) => tr!("rust_explorer.new_item"),

@@ -20,7 +20,7 @@ pub(crate) fn icon_slot(i: usize, w: i32, scale: u32) -> (i32, i32, i32, i32) {
 }
 
 impl Sheet {
-    fn row_size(&self, w: i32) -> (usize, i32) {
+    pub(super) fn row_size(&self, w: i32) -> (usize, i32) {
         if self.view == View::List { return (1, sc(ROW).max(1)); }
         let (_, _, cw, ch) = icon_slot(0, w, self.scale);
         (columns(w, cw) as usize, ch)

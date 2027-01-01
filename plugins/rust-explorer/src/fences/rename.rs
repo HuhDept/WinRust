@@ -2,24 +2,53 @@ use super::*;
 
 // ---------- the inline sheet-name box ----------
 
+thread_local! {
+    static FILE_EDIT: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+}
+
+pub(super) unsafe fn open_file_edit(h: HWND, i: usize, path: PathBuf) {
+    unsafe { open_edit(h, i, Some(path)); }
+}
+
 /// Opens the name box over the active sheet's tab with the current name selected.
 pub(crate) unsafe fn open_tab_edit(h: HWND, i: usize) {
+    unsafe { open_edit(h, i, None); }
+}
+
+unsafe fn open_edit(h: HWND, i: usize, file: Option<PathBuf>) {
     unsafe {
     close_tab_edit(true); // one box at a time: confirm whatever is open
-    let Some((left, wd, name)) = FENCES.lock().ok().and_then(|f| {
+    let Some((left, top, wd, ht, name, center)) = FENCES.lock().ok().and_then(|f| {
         let f = f.get(i)?;
         let s = f.sheets.get(f.active)?;
+        if let Some(path) = &file {
+            let name = path.file_name()?.to_string_lossy().into_owned();
+            let k = s.items.iter().position(|n| *n == name).unwrap_or(0);
+            let idx = k.saturating_sub(s.first_item(f.w));
+            return Some(match s.view {
+                View::Icons => {
+                    let (x, y, cw, ch) = icon_slot(idx, f.w, s.scale);
+                    let ipx = sc(s.px());
+                    let lw = desk_alpha::label_max_width(ipx, cw).max(sc(72));
+                    (x + (cw - lw) / 2, y + sc(6) + ipx, lw, (ch - sc(6) - ipx).max(sc(22)), name, false)
+                }
+                View::List => {
+                    let (ly, lh) = list_slot(idx);
+                    let left = sc(PAD) + sc(24);
+                    (left, ly, (f.w - left - sc(PAD)).max(sc(80)), lh, name, false)
+                }
+            });
+        }
         let widths = tab_widths(&f.sheets, f.w);
-        Some((plus_left(&widths[..f.active]), widths[f.active], s.title.clone()))
+        Some((plus_left(&widths[..f.active]), sc(4), widths[f.active], title_h() - sc(4) * 2, s.title.clone(), true))
     }) else { return };
-    let ht = title_h() - sc(4) * 2;
     // a popup, not a child: a layered window never shows its children (UpdateLayeredWindow owns every pixel), so a
     // child edit would take the keyboard and stay invisible. The box replaces the active tab in screen coordinates,
     // with the same height, rounded corners and an accent focus ring; its native EDIT still owns typing and the IME.
-    let mut origin = POINT { x: left, y: sc(4) };
+    let mut origin = POINT { x: left, y: top };
     ClientToScreen(h, &mut origin);
     let c = colors();
-    let style = WS_POPUP | ES_AUTOHSCROLL as u32 | ES_CENTER as u32;
+    let style = WS_POPUP | ES_AUTOHSCROLL as u32 | if center { ES_CENTER as u32 } else { 0 };
     let edit = CreateWindowExW(WS_EX_TOOLWINDOW, w("EDIT").as_ptr(), w(&name).as_ptr(), style,
         origin.x, origin.y, wd, ht, h, ptr::null_mut(), GetModuleHandleW(ptr::null()), ptr::null());
     if edit.is_null() { trace(&format!("rename: EDIT create FAILED err={}", GetLastError())); return; }
@@ -33,11 +62,30 @@ pub(crate) unsafe fn open_tab_edit(h: HWND, i: usize) {
         let old = f.replace(font);
         if old != 0 { DeleteObject(old as HGDIOBJ); }
     });
-    if font != 0 { SendMessageW(edit, WM_SETFONT, font as usize, 1); }
+    let mut line_h = sc(18);
+    if font != 0 {
+        SendMessageW(edit, WM_SETFONT, font as usize, 1);
+        let dc = GetDC(edit);
+        if !dc.is_null() {
+            let old = SelectObject(dc, font as HGDIOBJ);
+            let mut tm: TEXTMETRICW = std::mem::zeroed();
+            if GetTextMetricsW(dc, &mut tm) != 0 { line_h = tm.tmHeight; }
+            SelectObject(dc, old);
+            ReleaseDC(edit, dc);
+        }
+    }
+    // Single-line EDIT controls top-align their text. Center the box on the target label instead of keeping the
+    // full label/tab height, or the name visibly jumps upward while it is being edited.
+    let pad_v = sc(1);
+    let edit_h = (line_h + 2 * pad_v).min(ht).max(sc(18));
+    let text_top = top + (ht - line_h) / 2;
+    let mut pos = POINT { x: left, y: text_top.clamp(top, (top + ht - edit_h).max(top)) };
+    ClientToScreen(h, &mut pos);
+    SetWindowPos(edit, ptr::null_mut(), pos.x, pos.y, wd, edit_h, SWP_NOZORDER | SWP_NOACTIVATE);
     let pad = sc(RENAME_PAD);
     SendMessageW(edit, EM_SETMARGINS, (EC_LEFTMARGIN | EC_RIGHTMARGIN) as usize, ((pad as isize) << 16) | (pad as isize & 0xFFFF));
-    let d = sc(RENAME_RADIUS * 2);
-    let rgn = CreateRoundRectRgn(0, 0, wd + 1, ht + 1, d, d);
+    let d = sc(RENAME_RADIUS * 2).min(edit_h).max(1);
+    let rgn = CreateRoundRectRgn(0, 0, wd + 1, edit_h + 1, d, d);
     if !rgn.is_null() && SetWindowRgn(edit, rgn, 1) == 0 { DeleteObject(rgn as HGDIOBJ); }
     SetWindowLongPtrW(edit, GWLP_USERDATA, c.dark as isize);
     let old = SetWindowLongPtrW(edit, GWLP_WNDPROC, tab_edit_proc as *const () as isize);
@@ -45,6 +93,8 @@ pub(crate) unsafe fn open_tab_edit(h: HWND, i: usize) {
     *TAB_EDIT.lock().unwrap_or_else(|e| e.into_inner()) = (edit as isize, old, i as isize);
     put(edit, EM_SETSEL, 0, -1);
     ShowWindow(edit, SW_SHOW);
+    if let Some(path) = &file { PostMessageW(edit, EM_SETSEL, 0, ui::stem_utf16_len(&name, path.is_dir()) as isize); }
+    FILE_EDIT.set(file);
     let focused = SetFocus(edit);
     trace(&format!("rename: opened edit={edit:p} unicode_class={} old_proc={old} prev_focus={focused:p} now_focus={:p}", IsWindowUnicode(edit), GetFocus()));
     }
@@ -59,7 +109,9 @@ pub(crate) unsafe fn close_tab_edit(commit: bool) {
     };
     if edit == 0 { return; }
     let edit = edit as HWND;
-    let mut text = [0u16; 128];
+    let file = FILE_EDIT.take();
+    let owner = GetWindow(edit, GW_OWNER);
+    let mut text = [0u16; 1024];
     let n = GetWindowTextW(edit, text.as_mut_ptr(), text.len() as i32) as usize;
     let name = String::from_utf16_lossy(&text[..n]).replace('\t', " ").trim().to_string();
     trace(&format!("rename: close commit={commit} read_len={n} name=[{name}] fence={i}"));
@@ -72,6 +124,10 @@ pub(crate) unsafe fn close_tab_edit(commit: bool) {
     if !br.is_null() { DeleteObject(br); }
     if !commit { return; }
     if name.is_empty() { trace("rename: empty name, kept the old one"); return; }
+    if let Some(path) = file {
+        if !owner.is_null() { keyboard::rename_file(owner, path, &name); }
+        return;
+    }
     let parent = FENCES.lock().ok().and_then(|mut f| {
         let f = f.get_mut(i as usize)?;
         let s = f.sheets.get_mut(f.active)?;

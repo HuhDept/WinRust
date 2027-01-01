@@ -13,6 +13,10 @@ pub(crate) const M_RENAME: usize = 22;
 pub(crate) const M_SORT_NAME: usize = 30;
 pub(crate) const M_SORT_DATE: usize = 31;
 pub(crate) const M_SORT_SIZE: usize = 32;
+const M_SORT_TYPE: usize = 33;
+const M_ASC: usize = 34;
+const M_DESC: usize = 35;
+const M_MANUAL: usize = 36;
 /// Top entry added to the Shell's own file menu for members of a WinRust item sheet (not a mirrored folder).
 pub(crate) const SHELL_RELEASE_ID: u32 = 0x901C;
 
@@ -47,20 +51,30 @@ pub(crate) unsafe fn item_menu(h: HWND, i: usize, k: usize, at: POINT) {
     let owner = GetWindow(h, GW_OWNER);
     let shell_host = if owner.is_null() { h } else { owner };
     let mut extra: Vec<(u32, &str)> = vec![];
+    if paths.len() == 1 { extra.push((crate::MENU_RENAME, tr!("rust_explorer.rename"))); }
     if can_shortcut_to_desktop(&paths) {
         extra.push((MENU_SHORTCUT_DESKTOP, send_to_desktop_label()));
     }
     if items_sheet {
         extra.push((SHELL_RELEASE_ID, tr!("rust_explorer.move_back_to_the_desktop")));
     }
-    // `undoable = false`: these are real desktop / mirrored-folder files, so the Shell invokes its own verbs directly.
-    // A mirrored folder refreshes on the next tick; item-sheet membership is reconciled against the filesystem too.
-    match sh::show(shell_host, &paths, &extra, Some(at), false) {
+    match sh::show(shell_host, &paths, &extra, Some(at), true) {
+        Ok(sh::MenuChoice::Custom(SHELL_RELEASE_ID)) => { release_items(h, i, &selected); }
         Ok(sh::MenuChoice::Custom(id)) => {
-            if id == SHELL_RELEASE_ID { release_items(h, i, &selected); }
-            else if id == crate::MENU_OPEN_WITH && paths.len() == 1 { crate::openwith::open_with(shell_host, &paths[0]); }
+            if id == crate::MENU_OPEN_WITH && paths.len() == 1 { crate::openwith::open_with(shell_host, &paths[0]); }
             else if id == crate::MENU_SHORTCUT_DESKTOP { crate::shortcuts_on_desktop(shell_host, &paths); }
+            else if id == crate::MENU_PROPERTIES { crate::actions::properties_many(shell_host, &paths); }
+            else if id == crate::MENU_RENAME && paths.len() == 1 { open_file_edit(h, i, paths[0].clone()); }
         }
+        Ok(sh::MenuChoice::Delete) => crate::undo::delete_in_background(shell_host, &paths),
+        Ok(sh::MenuChoice::Rename) if paths.len() == 1 => open_file_edit(h, i, paths[0].clone()),
+        Ok(sh::MenuChoice::Paste) if paths.len() == 1 && paths[0].is_dir() => {
+            let seq = windows_sys::Win32::System::DataExchange::GetClipboardSequenceNumber();
+            if let Some((src, cut)) = sh::clip_get() {
+                crate::actions::start_transfer(shell_host, src, paths[0].clone(), cut, seq, crate::actions::AfterTransfer::Fence(h as isize), None);
+            }
+        }
+        Ok(sh::MenuChoice::Shell { mutates: true }) => crate::undo::record_unsupported(),
         Ok(sh::MenuChoice::EmptyBin) => crate::recycle::empty_from_menu(shell_host),
         _ => {}
     }
@@ -71,6 +85,8 @@ pub(crate) unsafe fn bg_menu(h: HWND, i: usize, at: POINT) {
     unsafe {
     clear_selections(); // any click on the fence's chrome/background cancels item highlights
     let m = CreatePopupMenu();
+    const PASTE: usize = 46;
+    if sh::has_files() { menu::item(m, PASTE, "\u{E77F}", tr!("rust_explorer.paste_2"), false); }
     let (sheets, is_mirror) = FENCES.lock().map(|f| f.get(i).map(|f| (f.sheets.len(), f.sheets.get(f.active).is_some_and(|s| s.dir().is_some()))).unwrap_or((0, false))).unwrap_or((0, false));
     menu::item(m, M_SHEET, "\u{E710}", tr!("rust_explorer.new_sheet"), false);
     menu::item(m, M_RENAME, "\u{E8AC}", tr!("rust_explorer.rename_this_sheet"), false);
@@ -96,11 +112,17 @@ pub(crate) unsafe fn bg_menu(h: HWND, i: usize, at: POINT) {
         menu::item(sizes, id, "\u{E740}", label, preset == cur_scale);
     }
     menu::submenu(m, "\u{E740}", tr!("rust_explorer.icon_size"), sizes);
-    // The desktop background menu's own three arrange commands, applied to this sheet's item order.
+    let order = FENCES.lock().ok().and_then(|v| v.get(i).and_then(|f| f.sheets.get(f.active)).and_then(|s| s.sort));
+    let column = order.map(|(col, _)| col);
     let sort = CreatePopupMenu();
-    menu::item(sort, M_SORT_NAME, "\u{E8D2}", tr!("rust_explorer.sort_icons_by_name_2"), false);
-    menu::item(sort, M_SORT_DATE, "\u{E787}", tr!("rust_explorer.sort_icons_by_date_2"), false);
-    menu::item(sort, M_SORT_SIZE, "\u{E9D9}", tr!("rust_explorer.sort_icons_by_size_2"), false);
+    menu::item(sort, M_SORT_NAME, "\u{E8D2}", tr!("rust_explorer.sort_icons_by_name_2"), column == Some(0));
+    menu::item(sort, M_SORT_DATE, "\u{E787}", tr!("rust_explorer.sort_icons_by_date_2"), column == Some(1));
+    menu::item(sort, M_SORT_SIZE, "\u{E9D9}", tr!("rust_explorer.sort_icons_by_size_2"), column == Some(3));
+    menu::item(sort, M_SORT_TYPE, "\u{E8A5}", tr!("rust_explorer.sort_icons_by_type"), column == Some(2));
+    menu::sep(sort);
+    menu::item(sort, M_ASC, "\u{E74A}", tr!("rust_explorer.ascending"), order.is_some_and(|o| o.1));
+    menu::item(sort, M_DESC, "\u{E74B}", tr!("rust_explorer.descending"), order.is_some_and(|o| !o.1));
+    menu::item(sort, M_MANUAL, "\u{E8AB}", tr!("rust_explorer.manual_order"), order.is_none());
     menu::submenu(m, "\u{E8CB}", tr!("rust_explorer.sort_by_2"), sort);
     // the background opacity: one global choice for every fence, in its own file; by default it follows the bar
     let opacity = CreatePopupMenu();
@@ -117,6 +139,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, i: usize, at: POINT) {
     let dissolve = tr!("rust_explorer.dissolve_fence");
     menu::item(m, M_DELETE, "\u{E74D}", dissolve, false);
     let id = menu::track_at(h, m, Some(at)) as usize;
+    if id == PASTE { transfer::paste_into(h, i); return; }
     // the background opacity is one global choice for every fence (its own file, see fence_opacity): a saved
     // choice repaints them all at once, and a failed save leaves the old choice in force, noted in the trace
     if let Some((_, setting)) = FENCE_OPACITY_MENU.iter().find(|(mid, _)| *mid == id) {
@@ -151,10 +174,15 @@ pub(crate) unsafe fn bg_menu(h: HWND, i: usize, at: POINT) {
                         }
                 }
                 M_ICONS | M_LIST => { if let Some(s) = f.sheets.get_mut(f.active) { s.view = if id == M_ICONS { View::Icons } else { View::List }; changed = true; } }
-                M_SORT_NAME | M_SORT_DATE | M_SORT_SIZE => {
+                M_SORT_NAME..=M_MANUAL => {
                     if let Some(s) = f.sheets.get_mut(f.active) {
-                        let col = match id { M_SORT_DATE => 1, M_SORT_SIZE => 3, _ => 0 };
-                        if sort_sheet_items(s, col) { f.sel.borrow_mut().clear(); changed = true; }
+                        let (old, asc) = s.sort.unwrap_or((0, true));
+                        let col = match id { M_SORT_NAME => 0, M_SORT_DATE => 1, M_SORT_TYPE => 2, M_SORT_SIZE => 3, _ => old };
+                        let asc = match id { M_ASC => true, M_DESC => false, _ => asc };
+                        s.sort = (id != M_MANUAL).then_some((col, asc));
+                        if s.sort.is_some() && sort_sheet_items(s, col) { f.sel.borrow_mut().clear(); }
+                        s.first_row = 0;
+                        changed = true;
                     }
                 }
                 id if SIZES.iter().any(|(sid, _)| *sid == id) => { if let Some((_, preset)) = SIZES.iter().find(|(sid, _)| *sid == id) && let Some(s) = f.sheets.get_mut(f.active) { s.scale = *preset; changed = true; } }

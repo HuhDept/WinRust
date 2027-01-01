@@ -37,19 +37,26 @@ thread_local! { static EDIT_FONT: std::cell::Cell<isize> = const { std::cell::Ce
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum View { Icons, List }
 
+fn next_sheet_id() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, Relaxed)
+}
+
 pub(crate) struct Sheet {
+    id: u64, // session identity survives reordering and moving between windows
     title: String,
     /// A sheet of items: the names of desktop files that the fence holds. A folder sheet lists what the folder holds.
     items: Vec<String>,
     folder: Option<PathBuf>,
     watch: Option<mirror::FolderWatch>,
     view: View,
+    sort: Option<(usize, bool)>, // column and ascending, None keeps manual order
     first_row: usize,
     scale: u32, // the icon size as a desktop size preset in percent (75/85/100/125): the same steps as the desktop's
 }
 
 impl Sheet {
-    fn new(title: &str) -> Sheet { Sheet { title: title.into(), items: vec![], folder: None, watch: None, view: View::Icons, first_row: 0, scale: desktop::desktop_scale() } }
+    fn new(title: &str) -> Sheet { Sheet { id: next_sheet_id(), title: title.into(), items: vec![], folder: None, watch: None, view: View::Icons, sort: None, first_row: 0, scale: desktop::desktop_scale() } }
     fn dir(&self) -> Option<&PathBuf> { self.folder.as_ref() }
     /// The icon size in DIP: the fence uses the desktop preset with room for two caption lines.
     fn px(&self) -> i32 { fence_metrics(self.scale).0 }
@@ -170,6 +177,7 @@ pub(crate) struct ItemDrag {
     dragging: bool,
     collapse_on_up: bool, // plain click on one item of a multi-selection collapses to that item if no drag starts
     target: Option<usize>, // destination cell within the same sheet while dragging; None outside or over the selection
+    tab_target: Option<(usize, usize)>, // (fence, sheet) tab hovered as an item drop destination
 }
 static ITEM_DRAG: Mutex<Option<ItemDrag>> = Mutex::new(None);
 
@@ -205,8 +213,11 @@ mod rename;
 mod commands;
 mod drag;
 mod item_drag;
-mod item_move;
 mod window;
+mod transfer;
+mod keyboard;
+pub(crate) mod history;
+pub(crate) use transfer::paste_fenced_desktop;
 mod drop_choice;
 mod ole_drop;
 #[cfg(test)]
@@ -231,7 +242,6 @@ pub(crate) use rename::*;
 pub(crate) use commands::*;
 pub(crate) use drag::*;
 pub(crate) use item_drag::*;
-pub(crate) use item_move::*;
 pub(crate) use window::*;
 pub(crate) use drop_choice::*;
 pub(crate) use ole_drop::*;

@@ -104,10 +104,10 @@ pub(crate) fn preview_import(text: &str, desktop: &[String]) -> Result<Preview, 
                     None => unmatched.push(Unmatched { group: group.clone(), sheet: sh.title.clone(), item }),
                 }
             }
-            sheets.push(Sheet { title: sh.title.clone(), items: found, folder: None, watch: None, view: View::Icons, first_row: 0, scale: 100 });
+            sheets.push(Sheet { id: next_sheet_id(), title: sh.title.clone(), items: found, folder: None, watch: None, view: View::Icons, sort: None, first_row: 0, scale: 100 });
         }
         tabs += sheets.len();
-        let w = imp.w.max(min_fence_width(sheets.len()));
+        let w = snap_fence_width(&sheets, 0, imp.w);
         fences.push(Fence {
             sheets, active: 0, x: imp.x, y: imp.y, w, h: imp.h.max(sc(80)),
             locked: false, hwnd: std::cell::Cell::new(0), sel: std::cell::RefCell::new(Selection::default()),
@@ -218,7 +218,7 @@ mod tests {
         assert_eq!(p.fences.len(), 1);
         assert_eq!(p.fences[0].sheets.len(), 2);
         assert!(p.fences[0].sheets.iter().all(|s| s.items.is_empty()));
-        assert_eq!(p.fences[0].w, min_fence_width(2));
+        assert_eq!(p.fences[0].w, min_fence_width(&p.fences[0].sheets, 0));
         assert_eq!(p.fences[0].h, 80);
     }
 
@@ -226,7 +226,7 @@ mod tests {
     fn imported_size_follows_the_current_dpi_scale() {
         ui::set_dpi(144);
         let p = preview_import("fence\t0\t0\t50\t50\nsheet\tA\n", &[]).unwrap();
-        assert_eq!(p.fences[0].w, min_fence_width(1));
+        assert_eq!(p.fences[0].w, min_fence_width(&p.fences[0].sheets, 0));
         assert!(p.fences[0].w > 124, "width {} was not scaled for 144 DPI", p.fences[0].w);
         assert_eq!(p.fences[0].h, sc(80));
         assert_eq!(p.fences[0].h, 120);

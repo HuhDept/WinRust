@@ -80,6 +80,7 @@ pub(crate) fn start_transfer(
     after: AfterTransfer,
     async_drop: Option<u64>,
 ) -> bool {
+    if cut { fences::history::remember(&paths); }
     let fast = direct_copy(&paths, &dir, cut);
     let seq = cut.then_some(clipboard);
     if fast && !jobs::busy() {
@@ -139,6 +140,7 @@ pub(crate) fn paste(h: HWND, dir: &PathBuf) -> bool {
         }
         return shell_transfer::start_paste_items(h, dir.clone());
     };
+    if fences::paste_fenced_desktop(h, dir, &paths, cut, clipboard) { return false; }
     start_transfer(h, paths, dir.clone(), cut, clipboard, AfterTransfer::Paste, None)
 }
 

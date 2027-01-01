@@ -39,8 +39,8 @@ unsafe fn fence_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         WM_GETMINMAXINFO => {
             if lp != 0 {
                 let mm = &mut *(lp as *mut MINMAXINFO);
-                let sheets = FENCES.lock().map(|f| f.get(i).map(|f| f.sheets.len()).unwrap_or(1)).unwrap_or(1);
-                mm.ptMinTrackSize.x = min_fence_width(sheets);
+                let min_w = FENCES.lock().ok().and_then(|f| f.get(i).map(|f| min_fence_width(&f.sheets, f.active))).unwrap_or_else(|| min_fence_width(&[], 0));
+                mm.ptMinTrackSize.x = min_w;
                 mm.ptMinTrackSize.y = min_fence_height();
             }
             0
@@ -73,15 +73,16 @@ unsafe fn fence_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             // the edges resize through WM_NCHITTEST (the system), so only the client area arrives here
             if pt.y < title_h() {
                 clear_selections(); // pressing a tab, "+", lock button or blank title-bar space cancels item highlights
+                let widths = FENCES.lock().ok().and_then(|f| f.get(i).map(|f| tab_widths(&f.sheets, w))).unwrap_or_default();
+                let tab_right = plus_left(&widths) + sc(PLUS_W);
                 let lock_rc = lock_button_rect(w);
-                if pt.x >= lock_rc.left && pt.x < lock_rc.right && pt.y >= lock_rc.top && pt.y < lock_rc.bottom {
+                if lock_rc.left > tab_right + sc(2) && pt.x >= lock_rc.left && pt.x < lock_rc.right && pt.y >= lock_rc.top && pt.y < lock_rc.bottom {
                     toggle_fence_lock(h, i);
                     return 0;
                 }
                 // a tab: switch the active sheet; the "+" at its right adds one. The lock is taken and dropped
                 // before any repaint: paint re-enters and takes the same lock (a let-chain held it across the call)
                 let mut left = sc(TITLE_INSET);
-                let widths = FENCES.lock().ok().and_then(|f| f.get(i).map(|f| tab_widths(&f.sheets, w))).unwrap_or_default();
                 let mut hit: Option<(usize, i32)> = None;
                 for (k, width) in widths.into_iter().enumerate() { let start = left; let right = left + width; if pt.x >= start && pt.x < right { hit = Some((k, start)); } left = right + sc(TAB_GAP); }
                 if let Some((k, tab_left)) = hit {
@@ -94,7 +95,7 @@ unsafe fn fence_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                         f.sel.borrow_mut().clear();
                         switched
                     }));
-                    if switched { save(); } // remember where each fence was left, beyond this session
+                    if switched { fit_min_width(h, i); save(); } // remember where each fence was left, beyond this session
                     InvalidateRect(h, ptr::null(), 0);
                     // a plain click switches here; moving past the drag threshold turns the press into a sheet drag
                     let mut sp = pt; ClientToScreen(h, &mut sp);
@@ -141,7 +142,13 @@ unsafe fn fence_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         WM_LBUTTONDBLCLK => {
             let pt = POINT { x: lp as i16 as i32, y: (lp >> 16) as i16 as i32 };
             // a double click on a tab renames it (the press that made it a double click switched to that tab)
-            if pt.y < title_h() { open_tab_edit(h, i); return 0; }
+            if pt.y < title_h() {
+                let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+                GetClientRect(h, &mut rc);
+                let on_tab = FENCES.lock().ok().and_then(|f| f.get(i).map(|f| tab_at(pt, &tab_widths(&f.sheets, rc.right)))).flatten().is_some();
+                if on_tab { open_tab_edit(h, i); }
+                return 0;
+            }
             // the live client size, exactly like the press and the paint: a saved width left behind by a resize
             // maps the same cell to another index, so the tail icon opened a different file
             let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
@@ -204,6 +211,7 @@ unsafe fn fence_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         WM_KEYDOWN => {
             let vk = wp as u16;
             let ctrl = GetKeyState(windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_CONTROL as i32) < 0;
+            if transfer::file_key(h, i, vk, ctrl, lp & (1 << 30) != 0) { return 0; }
             if vk == windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_RETURN {
                 let selected = selection_indices(i);
                 if !selected.is_empty() { open_items(h, i, &selected); return 0; }
@@ -221,14 +229,16 @@ unsafe fn fence_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             trace(&format!("up/capturechanged msg={m}"));
             // ReleaseCapture() dispatches WM_CAPTURECHANGED synchronously back into this proc: both states are taken
             // and every lock dropped BEFORE releasing, so the re-entrant arm does not deadlock or finish twice.
-            let marquee = MARQUEE.lock().unwrap_or_else(|e| e.into_inner()).take();
-            if let Some(q) = marquee
-                && q.fence == i {
-                    if m == WM_LBUTTONUP { ReleaseCapture(); }
-                    return 0;
-                }
+            let finished = MARQUEE.lock().unwrap_or_else(|e| e.into_inner()).take_if(|q| q.fence == i);
+            if finished.is_some() {
+                if m == WM_LBUTTONUP { ReleaseCapture(); }
+                // The layered bitmap retains the outline until repainted, even on an empty sheet.
+                RedrawWindow(h, ptr::null(), ptr::null_mut(), RDW_INVALIDATE | RDW_UPDATENOW | RDW_NOERASE);
+                return 0;
+            }
             let item_drag = ITEM_DRAG.lock().unwrap_or_else(|e| e.into_inner()).take();
             if let Some(d) = item_drag {
+                if let Some((tf, _)) = d.tab_target && tf != i { invalidate_fence(tf); }
                 if m == WM_LBUTTONUP {
                     if d.dragging {
                         let pt = mouse_point(lp);
@@ -236,7 +246,7 @@ unsafe fn fence_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                         // Over an unselected cell of this same fence: manually reposition the dragged selection.
                         // Over the dragged cells themselves: no-op. Outside all fences on the desktop: release.
                         if let Some(target) = item_reorder_target(i, pt, drop) { reorder_items_at(h, i, target); }
-                        else { finish_item_drag(h, i, drop); }
+                        else { ReleaseCapture(); finish_item_drag(h, i, drop); return 0; }
                     } else if d.collapse_on_up {
                         if let Ok(mut fences) = FENCES.lock()
                             && let Some(f) = fences.get_mut(i) { f.sel.borrow_mut().select_only(d.item); }

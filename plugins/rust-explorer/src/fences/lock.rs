@@ -53,9 +53,9 @@ pub(crate) unsafe fn paint_lock_button(surf: &mut Surface, body_a: u8, c: &Color
         let Some(sc_) = Scratch::new(lw + sc(2), lh + sc(2)) else { return };
         let tr = RECT { left: sc(1), top: sc(1), right: lw + sc(1), bottom: lh + sc(1) };
         let glyph = if f.locked { "\u{E72E}" } else { "\u{E785}" };
-        // The primary text colour (not dim) and the same opposite-shade halo as labels keep the control legible on
-        // translucent fences over any wallpaper.
-        let col = if f.locked { c.accent } else { c.text };
+        // Keep the locked and unlocked glyphs the same primary text colour; the same opposite-shade halo as labels
+        // keeps the control legible on translucent fences over any wallpaper.
+        let col = c.text;
         if draw_mdl2_glyph_native(sc_.dc, glyph, tr, col) {
             let (sw, sh) = (lw + sc(2), lh + sc(2));
             let px = sc_.pixels();

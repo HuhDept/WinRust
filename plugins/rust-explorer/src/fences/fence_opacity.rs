@@ -8,7 +8,7 @@ pub(crate) const FENCE_OPACITY_FILE: &str = "fence-opacity.txt";
 /// The offered percentages, in menu order (the last one is the solid body).
 pub(crate) const FENCE_OPACITY_STEPS: [u8; 5] = [0, 25, 50, 75, 100];
 /// The background-opacity submenu: follow the bar (None), then each step. Ids 40..=45 sit clear of the
-/// sheet menu's 1..=32.
+/// sheet menu's 1..=36.
 pub(crate) const FENCE_OPACITY_MENU: [(usize, Option<u8>); 6] = [(40, None), (41, Some(FENCE_OPACITY_STEPS[0])), (42, Some(FENCE_OPACITY_STEPS[1])), (43, Some(FENCE_OPACITY_STEPS[2])), (44, Some(FENCE_OPACITY_STEPS[3])), (45, Some(FENCE_OPACITY_STEPS[4]))];
 /// The saved choice, read once and then kept in memory so painting never touches the file: the outer None is
 /// "not loaded yet", the inner None is "follow the bar".

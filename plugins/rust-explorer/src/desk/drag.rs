@@ -161,13 +161,16 @@ pub fn drag_icon(h: HWND, list: HWND) {
     }
     drag_end(h, list);
 }
-/// Call right after an OLE drag: with no drop on us, a button still held (or Esc) means it was cancelled, and the
-/// icons must stay: not moved, and not recycled.
-pub fn forget_if_cancelled() {
+/// A fence menu disappears before SHDoDragDrop returns. The cursor may now be over
+/// bare wallpaper, but its coordinates no longer describe a desktop drop. An
+/// optimized asynchronous move can report NONE, so targets also claim it explicitly.
+pub fn claim_drop() {
+    if DROP_AT.get().is_none() { DRAG_FROM.set(None); }
+}
+pub fn finish_ole(no_effect: bool) {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
     let down = |vk: i32| unsafe { GetAsyncKeyState(vk) } < 0;
-    // the physical buttons: VK_LBUTTON / VK_RBUTTON, swapped or not
-    if DROP_AT.get().is_none() && (down(0x01) || down(0x02) || down(0x1B)) { DRAG_FROM.set(None); }
+    if !no_effect || down(0x01) || down(0x02) || down(0x1B) { claim_drop(); }
 }
 pub fn dragging() -> bool { DRAG_FROM.get().is_some() }
 pub(crate) fn inserting() -> bool { INSERTING.get() }
@@ -287,3 +290,6 @@ pub fn drag_end(h: HWND, list: HWND) -> bool {
 // "WorkerW" child behind the icons. While WorkerW holds a live wallpaper the icon list switches to a 32-bit
 // premultiplied ARGB layered surface (UpdateLayeredWindowIndirect) so icons, shadowed labels, and marquee
 // selection composite cleanly without color-key halos or click-through breakage.
+
+#[cfg(test)]
+mod tests;

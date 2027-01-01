@@ -19,8 +19,24 @@ fn rename_done(name: Option<String>, action: impl FnOnce(String) -> UndoAction) 
     done(action(name))
 }
 
+fn fence_step(h: HWND, change: &fences::history::Change, files: Option<&UndoAction>, redo: bool) -> UndoOutcome {
+    let Some(files) = files else {
+        change.apply(redo);
+        return done(UndoAction::Fence(change.clone(), None));
+    };
+    let mut out = if redo { perform_redo(h, files) } else { perform_undo(h, files) };
+    out.remaining = out.remaining.map(|a| UndoAction::Fence(change.subset(&a), Some(Box::new(a))));
+    out.completed = out.completed.map(|a| {
+        let part = change.subset(&a);
+        part.apply(redo);
+        UndoAction::Fence(part, Some(Box::new(a)))
+    });
+    out
+}
+
 fn perform_undo(h: HWND, action: &UndoAction) -> UndoOutcome {
     match action {
+        UndoAction::Fence(change, files) => fence_step(h, change, files.as_deref(), false),
         UndoAction::Rename { from, to } => {
             let name = match from.file_name() {
                 Some(n) => n.to_string_lossy().into_owned(),
@@ -75,6 +91,7 @@ fn perform_undo(h: HWND, action: &UndoAction) -> UndoOutcome {
 
 fn perform_redo(h: HWND, action: &UndoAction) -> UndoOutcome {
     match action {
+        UndoAction::Fence(change, files) => fence_step(h, change, files.as_deref(), true),
         UndoAction::Rename { from, to } => {
             let name = match to.file_name() {
                 Some(n) => n.to_string_lossy().into_owned(),
@@ -152,6 +169,7 @@ pub(crate) fn undo_last(h: HWND) {
             if let Some(text) = outcome.error {
                 warn(h, &text);
             }
+            if desk() { fences::refresh_folder_sheets(); fences::prune_missing_item_members(); }
             reload(h);
         }
     }
@@ -179,6 +197,7 @@ pub(crate) fn redo_last(h: HWND) {
             if let Some(text) = outcome.error {
                 warn(h, &text);
             }
+            if desk() { fences::refresh_folder_sheets(); fences::prune_missing_item_members(); }
             reload(h);
         }
     }

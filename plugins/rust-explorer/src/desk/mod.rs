@@ -308,7 +308,7 @@ pub(crate) mod shell_hint;
 mod wallpaper;
 mod wallpaper_input;
 mod wallpaper_we;
-pub use drag::{drag_end, drag_icon, drag_preview_begin, drag_start, dragging, dropped_here, forget_if_cancelled};
+pub use drag::{drag_end, drag_icon, drag_preview_begin, drag_start, dragging, dropped_here, claim_drop, finish_ole};
 pub(crate) use drag::inserting;
 pub(super) use drag::{drag_update_preview_at, hide_preview_ghost};
 use grid::{Area, Grid};
