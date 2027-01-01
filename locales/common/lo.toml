@@ -87,3 +87,6 @@
 "common_lib.shortcut_wiztree_next_drive" = "ໄດຣຟ໌ຖັດໄປ"
 "common_lib.shortcut_wiztree_refresh" = "ສະແກນຄືນໃໝ່"
 "common_lib.shortcut_wiztree_up" = "ຂຶ້ນໜຶ່ງລະດັບ"
+"common_lib.ctx_print" = "ພິມ"
+"common_lib.ctx_rotate_left" = "ໝຸນຊ້າຍ"
+"common_lib.ctx_rotate_right" = "ໝຸນຂວາ"

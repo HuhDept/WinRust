@@ -286,3 +286,6 @@
 "common_lib.remove_windows_junk_irreversible" = "Odstranit balast Windows (nevratné)"
 "common_lib.mod_store" = "Obchod s mody"
 "common_lib.screenshot" = "Snímek obrazovky"
+"common_lib.ctx_print" = "Tisk"
+"common_lib.ctx_rotate_left" = "Otočit doleva"
+"common_lib.ctx_rotate_right" = "Otočit doprava"

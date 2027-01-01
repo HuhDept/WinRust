@@ -286,3 +286,6 @@
 "common_lib.ctx_properties" = "속성"
 "common_lib.mod_store" = "?? ???"
 "common_lib.screenshot" = "스크린샷"
+"common_lib.ctx_print" = "인쇄"
+"common_lib.ctx_rotate_left" = "왼쪽으로 회전"
+"common_lib.ctx_rotate_right" = "오른쪽으로 회전"

@@ -287,3 +287,6 @@
 "common_lib.mod_store" = "Toko mod"
 
 "common_lib.screenshot" = "Tangkapan layar"
+"common_lib.ctx_print" = "Cetak"
+"common_lib.ctx_rotate_left" = "Putar kiri"
+"common_lib.ctx_rotate_right" = "Putar kanan"

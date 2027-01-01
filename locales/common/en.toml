@@ -286,3 +286,6 @@
 "common_lib.ctx_properties" = "Properties"
 "common_lib.mod_store" = "Mod store"
 "common_lib.screenshot" = "Screenshot"
+"common_lib.ctx_print" = "Print"
+"common_lib.ctx_rotate_left" = "Rotate left"
+"common_lib.ctx_rotate_right" = "Rotate right"

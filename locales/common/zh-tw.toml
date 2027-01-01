@@ -286,3 +286,6 @@
 "common_lib.ctx_properties" = "內容"
 "common_lib.mod_store" = "????"
 "common_lib.screenshot" = "螢幕擷取"
+"common_lib.ctx_print" = "列印"
+"common_lib.ctx_rotate_left" = "向左旋轉"
+"common_lib.ctx_rotate_right" = "向右旋轉"

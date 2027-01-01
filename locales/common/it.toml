@@ -287,3 +287,6 @@
 "common_lib.mod_store" = "Negozio di mod"
 
 "common_lib.screenshot" = "Schermata"
+"common_lib.ctx_print" = "Stampa"
+"common_lib.ctx_rotate_left" = "Ruota a sinistra"
+"common_lib.ctx_rotate_right" = "Ruota a destra"
