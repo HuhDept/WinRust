@@ -522,3 +522,5 @@
 "rust_explorer.icon_layout" = "Layout dos ícones"
 "rust_explorer.icon_layout_saved" = "Layout dos ícones salvo."
 "rust_explorer.no_matching_icons_on_this_desktop" = "Nenhum ícone correspondente nesta área de trabalho."
+"rust_explorer.quick_app_extensions" = "Extensões de aplicativos"
+"rust_explorer.quick_cloud_storage" = "Armazenamento em nuvem"

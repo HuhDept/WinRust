@@ -58,7 +58,7 @@ pub(super) fn quick_menu(
     extra: &[(u32, &str)],
     shortcut: bool,
     at: Option<POINT>,
-) -> (u32, Vec<share::ShareEntry>, Vec<goto::GotoEntry>, Vec<custom::CustomChoice>) {
+) -> (u32, Vec<share::ShareEntry>, Vec<goto::GotoEntry>, Vec<custom::CustomChoice>, sh::QuickExtensions) {
     custom::run_quick_menu(h, paths, extra, shortcut, at)
 }
 
@@ -282,10 +282,12 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
         Some(pt)
     });
     // Native Windows menu: keep Shell's layout clean and only inject Explorer-equivalent items unavailable outside IShellView.
+    let mut extensions = sh::QuickExtensions::default();
     let picked = if extra.is_empty() || unsafe { GetKeyState(0x10) } < 0 || full_menu_marker().exists() {
         sh::show(h, paths, &shell_extra, at, true)
     } else {
-        let (id, share_entries, goto_entries, custom_choices) = quick_menu(h, paths, extra, can_make_shortcuts(paths, dir), at);
+        let (id, share_entries, goto_entries, custom_choices, ext) = quick_menu(h, paths, extra, can_make_shortcuts(paths, dir), at);
+        extensions = ext;
         match id {
             0 => return,
             MENU_MORE => sh::show(h, paths, &shell_extra, at, true),
@@ -353,6 +355,11 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
         }
         Ok(sh::MenuChoice::Custom(MENU_LABEL)) => labels::ask(h, &paths[0], at),
         Ok(sh::MenuChoice::Custom(id)) if labels::is_color(id) => labels::pick(h, &paths[0], id),
+        Ok(sh::MenuChoice::Custom(id)) if extensions.is_extension_id(id) => {
+            extensions.invoke(id, h, at, Some(here));
+            record_unsupported();
+            after_job(h);
+        }
         Ok(sh::MenuChoice::Custom(MENU_RENAME)) | Ok(sh::MenuChoice::Rename) => batch_rename::start(h),
         Ok(sh::MenuChoice::Custom(MENU_ZIP)) => {
             let base = if paths.len() == 1 { (if paths[0].is_dir() { paths[0].file_name() } else { paths[0].file_stem() }).unwrap_or_default().to_string_lossy().into_owned() } else { own.file_name().map_or("Archive".into(), |n| n.to_string_lossy().into_owned()) };

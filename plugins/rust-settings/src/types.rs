@@ -299,6 +299,8 @@ impl Map {
 pub(crate) enum Act {
     /// Toggles the switch of a right-click menu handler (blocks or unblocks its CLSID).
     Menu(String, bool),
+    /// Cycles a handler's quick-menu placement (Off, In menu, Submenu).
+    MenuPlace(String, bool),
     /// Opens or closes the details of a right-click menu handler.
     MenuToggle(String),
     Home,

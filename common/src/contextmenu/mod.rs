@@ -1,9 +1,14 @@
 //! Shared Explorer quick context menu order, layout options, and custom actions (`%APPDATA%\WinRust\context-menu.txt`).
 //! Used by both `rust-explorer` (rendering/running the right-click menu) and `rust-settings` (customizing it).
 
+mod extensions;
 mod store;
 
 use crate::tr;
+pub use extensions::{
+    ExtensionChoice, ExtensionPlacement, canonical_clsid, cycle_extension_placement, extension_placement,
+    extensions_path, load_extensions, parse_extensions, save_extensions, serialize_extensions, set_extension_placement,
+};
 pub use store::{
     config_path, load, load_config, parse, parse_config, parse_custom_line, reset, save,
     save_config, serialize, serialize_config,

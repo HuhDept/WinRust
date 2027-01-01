@@ -522,3 +522,5 @@
 "rust_explorer.details" = "Podrobnosti"
 "rust_explorer.of_files_2" = "{} z {} souborů"
 "rust_explorer.verifying_the_copy_before_removing_the_o" = "Ověřování kopie před odstraněním originálu"
+"rust_explorer.quick_app_extensions" = "Rozšíření aplikací"
+"rust_explorer.quick_cloud_storage" = "Cloudové úložiště"

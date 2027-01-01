@@ -139,7 +139,12 @@ fn push_menu_entries(rows: &mut Vec<Row>, entries: Vec<menu::Entry>) {
 
 pub(crate) fn menu_rows() -> Vec<Row> {
     let mut rows = menu::custom_ui::rows();
-    let (cloud, apps): (Vec<_>, Vec<_>) = menu::entries().into_iter().partition(|e| e.cloud);
+    let entries = menu::entries().into_iter().map(|mut e| {
+        if !e.on { e.placement = None; }
+        e
+    }).collect::<Vec<_>>();
+    let (cloud, rest): (Vec<_>, Vec<_>) = entries.into_iter().partition(|e| e.cloud);
+    let (builtin, apps): (Vec<_>, Vec<_>) = rest.into_iter().partition(|e| e.builtin);
     let mut noted = false;
     let mut push_section = |header: &str, entries: Vec<menu::Entry>| {
         if entries.is_empty() { return; }
@@ -149,12 +154,17 @@ pub(crate) fn menu_rows() -> Vec<Row> {
                 tr!("rust_settings.takes_effect").into(),
                 tr!("rust_settings.after_the_file_manager_restarts_or_you_s").into(),
             ));
+            rows.push(Row::Info(
+                tr!("rust_settings.ctx_ext_quick").into(),
+                tr!("rust_settings.ctx_ext_quick_hint").into(),
+            ));
             noted = true;
         }
         push_menu_entries(&mut rows, entries);
     };
     push_section(tr!("rust_settings.ctx_cloud_storage"), cloud);
     push_section(tr!("rust_settings.ctx_app_extensions"), apps);
+    push_section(tr!("rust_settings.ctx_windows_extensions"), builtin);
     rows
 }
 

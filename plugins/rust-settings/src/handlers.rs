@@ -199,6 +199,10 @@ pub(super) unsafe fn on_lbuttondown(hwnd: HWND, lp: LPARAM) -> LRESULT {
                 menu::set(&clsid, on);
                 refresh_page(hwnd);
             }
+            Some(Act::MenuPlace(clsid, cloud)) => {
+                menu::cycle_placement(&clsid, cloud);
+                refresh_page(hwnd);
+            }
             Some(Act::MenuToggle(clsid)) => {
                 menu::toggle_open(&clsid);
                 refresh_page(hwnd);

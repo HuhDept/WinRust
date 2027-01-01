@@ -75,7 +75,7 @@ pub(super) fn run_quick_menu(
     extra: &[(u32, &str)],
     shortcut: bool,
     at: Option<POINT>,
-) -> (u32, Vec<share::ShareEntry>, Vec<goto::GotoEntry>, Vec<CustomChoice>) {
+) -> (u32, Vec<share::ShareEntry>, Vec<goto::GotoEntry>, Vec<CustomChoice>, sh::QuickExtensions) {
     let cfg = cm::load_config();
     let entries = &cfg.entries;
     let single = paths.len() == 1;
@@ -211,6 +211,8 @@ pub(super) fn run_quick_menu(
                 },
             }
         }
+        let choices = cm::load_extensions();
+        let extensions = sh::append_quick_extensions(h, paths, &choices, m, &mut added_any);
         if pinned_props {
             if added_any { menu::sep(m); }
             add(MENU_PROPERTIES, "\u{E946}", properties_label());
@@ -222,6 +224,6 @@ pub(super) fn run_quick_menu(
         }
         let picked = menu::track_at(h, m, at) as u32;
         drop(spots);
-        (picked, share_entries, goto_entries, custom_choices)
+        (picked, share_entries, goto_entries, custom_choices, extensions)
     }
 }
