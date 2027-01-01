@@ -22,7 +22,7 @@
 "photoview.menu.fullscreen" = "Celá obrazovka\tF11"
 "photoview.menu.slideshow" = "Prezentace\tF5"
 "photoview.print.failed" = "Obrázek se nepodařilo vytisknout."
-"photoview.title" = "Prohlížeč fotografií"
+"photoview.title" = "Prohlížeč fotek"
 
 "wiztree.other" = "Ostatní"
 "wiztree.reading_drive" = "Čtení disku {drive}: ..."
@@ -67,7 +67,7 @@
 "rusty_lyrics.restore_defaults" = "Obnovit výchozí"
 
 "oxid_settings.main_bar" = "Hlavní"
-"oxid_settings.display" = "Displej"
+"oxid_settings.display" = "Obrazovka"
 "oxid_settings.bar" = "Lišta"
 "oxid_settings.its_own_settings_for_this" = "Vlastní nastavení této lišty"
 "oxid_settings.this_bar_looks_like_the" = "Tato lišta vypadá jako hlavní."
