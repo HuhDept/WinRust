@@ -55,7 +55,6 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (35, "topbar-second-no-tray.txt", true),
     (36, "topbar-second-no-clock.txt", true),
     (37, "topbar-menu-click.txt", true),
-    (38, "topbar-wheel-window.txt", false),
     (39, "topbar-no-kill.txt", true),
     (115, winrust_common::barmenu::SKIP_END_CONFIRM_FILE, true),
     (40, "topbar-big-alttab.txt", false),
@@ -653,6 +652,43 @@ mod tests {
         assert!(windows.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::BarFlag(104))))));
         // Reset action 6 iterates FLAGS to remove every flag file.
         assert!(include_str!("editors.rs").contains("for &(_, f, _) in FLAGS"));
+    }
+
+    #[test]
+    fn wheel_window_choice_is_unique_preserves_legacy_value_and_resets() {
+        let (labels, _) = choices(37);
+        assert_eq!(labels, vec!["Выкл.", "Свернуть / Вернуть", "Макс. / Обычн. / Мин."]);
+        assert_eq!(sections::wheel_window_index(0), 0);
+        assert_eq!(sections::wheel_window_index(2), 1);
+        assert_eq!(sections::wheel_window_index(1), 2);
+        assert_eq!(sections::wheel_window_index(3), 0);
+        assert_eq!(sections::wheel_window_value(0), 0);
+        assert_eq!(sections::wheel_window_value(1), 2);
+        assert_eq!(sections::wheel_window_value(2), 1);
+        assert_eq!(sections::wheel_window_value(3), 0);
+        for i in 0..3 {
+            assert_eq!(sections::wheel_window_index(sections::wheel_window_value(i)), i);
+        }
+        assert!(editors::extra_choices(37).is_none());
+        assert!(!FLAGS.iter().any(|&(id, f, _)| id == 38 || f == "topbar-wheel-window.txt"));
+        assert!(include_str!("editors.rs").contains("\"topbar-wheel-window.txt\""));
+        let windows = sections::rows_for(cards::TopbarView::Windows);
+        assert!(windows.iter().any(|r| matches!(r, Row::Cycle(_, _, Op::BarOpt(37)))));
+
+        let dir = std::env::temp_dir().join(format!("wr_wheel_window_opt_test_{}", std::process::id()));
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(read_opt_in(&dir, "topbar-wheel-window.txt"), None);
+        write_opt_in(&dir, "topbar-wheel-window.txt", sections::wheel_window_value(1));
+        assert_eq!(read_opt_in(&dir, "topbar-wheel-window.txt"), Some(2));
+        write_opt_in(&dir, "topbar-wheel-window.txt", sections::wheel_window_value(2));
+        assert_eq!(read_opt_in(&dir, "topbar-wheel-window.txt"), Some(1));
+        write_opt_in(&dir, "topbar-wheel-window.txt", sections::wheel_window_value(0));
+        assert_eq!(read_opt_in(&dir, "topbar-wheel-window.txt"), None);
+        assert!(!dir.join("topbar-wheel-window.txt").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
