@@ -1024,6 +1024,8 @@
 "rust_settings.delay_before_previews_and_tips" = "Delay before previews and tips"
 "rust_settings.middle_click_on_a_button" = "Middle click on a button"
 "rust_settings.wheel_over_button_minimizes_maximizes" = "Wheel over button minimizes/maximizes"
+"rust_settings.wheel_cycle_windows" = "Wheel over a grouped icon switches windows"
+"rust_settings.wheel_cycle_windows_hint" = "Scroll down for the next window, up for the previous one"
 "rust_settings.wheel_changes_the_volume_only_over_the_s" = "Wheel changes the volume only over the sound icon"
 "rust_settings.wheel_on_the_left_half_of_the_bar_change" = "Wheel on the left half of the bar changes brightness"
 "rust_settings.right_half_adjusts_volume_on_a_vertical" = "Right half adjusts volume; on a vertical bar, top half adjusts brightness"

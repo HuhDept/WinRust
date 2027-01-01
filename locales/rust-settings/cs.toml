@@ -1178,3 +1178,5 @@
 "rust_settings.downloading_and_installing_updates" = "Stahování a instalace aktualizací…"
 "rust_settings.could_not_install" = "Nepodařilo se nainstalovat: {}"
 "rust_settings.of_used" = "Využito {} z {}"
+"rust_settings.wheel_cycle_windows" = "Kolečko nad seskupenou ikonou přepíná okna"
+"rust_settings.wheel_cycle_windows_hint" = "Posun dolů na další okno, nahoru na předchozí"

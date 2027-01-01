@@ -983,6 +983,8 @@
 "rust_settings.delay_before_previews_and_tips" = "التأخير قبل المعاينات والتلميحات"
 "rust_settings.middle_click_on_a_button" = "النقر الأوسط على زر"
 "rust_settings.wheel_over_button_minimizes_maximizes" = "عجلة الفأرة فوق الزر تُصغّر/تُكبّر"
+"rust_settings.wheel_cycle_windows" = "عجلة الفأرة فوق الأيقونة المجمّعة تبدّل بين النوافذ"
+"rust_settings.wheel_cycle_windows_hint" = "التمرير لأسفل للنافذة التالية، ولأعلى للسابقة"
 "rust_settings.wheel_changes_the_volume_only_over_the_s" = "تغيّر عجلة التمرير مستوى الصوت فوق أيقونة الصوت فقط"
 "rust_settings.wheel_on_the_left_half_of_the_bar_change" = "عجلة التمرير على النصف الأيسر من الشريط تغيّر السطوع"
 "rust_settings.right_half_adjusts_volume_on_a_vertical" = "النصف الأيمن يضبط مستوى الصوت؛ وفي الشريط العمودي يضبط النصف العلوي السطوع"

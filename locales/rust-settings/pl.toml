@@ -1024,6 +1024,8 @@
 "rust_settings.delay_before_previews_and_tips" = "Opóźnienie podglądów i podpowiedzi"
 "rust_settings.middle_click_on_a_button" = "Środkowy przycisk na ikonie"
 "rust_settings.wheel_over_button_minimizes_maximizes" = "Kółko nad przyciskiem minimalizuje/maksymalizuje"
+"rust_settings.wheel_cycle_windows" = "Kółko nad zgrupowaną ikoną przełącza okna"
+"rust_settings.wheel_cycle_windows_hint" = "Przewiń w dół do następnego okna, w górę do poprzedniego"
 "rust_settings.wheel_changes_the_volume_only_over_the_s" = "Kółko zmienia głośność tylko nad ikoną dźwięku"
 "rust_settings.wheel_on_the_left_half_of_the_bar_change" = "Kółko nad lewą połową paska zmienia jasność"
 "rust_settings.right_half_adjusts_volume_on_a_vertical" = "Prawa połowa zmienia głośność; na pasku pionowym górna połowa zmienia jasność"

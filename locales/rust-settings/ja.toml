@@ -980,6 +980,8 @@
 "rust_settings.delay_before_previews_and_tips" = "プレビューとヒントの遅延"
 "rust_settings.middle_click_on_a_button" = "ボタンの中クリック"
 "rust_settings.wheel_over_button_minimizes_maximizes" = "ボタン上のホイールで最小化・最大化"
+"rust_settings.wheel_cycle_windows" = "グループアイコン上のホイールでウィンドウを切り替え"
+"rust_settings.wheel_cycle_windows_hint" = "下にスクロールで次のウィンドウ、上で前のウィンドウ"
 "rust_settings.wheel_changes_the_volume_only_over_the_s" = "音量アイコンの上でだけホイールで音量を変更"
 "rust_settings.wheel_on_the_left_half_of_the_bar_change" = "バーの左半分でホイールを回して明るさを変更"
 "rust_settings.right_half_adjusts_volume_on_a_vertical" = "右半分は音量を調整、縦バーでは上半分が明るさ"
