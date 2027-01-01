@@ -63,10 +63,8 @@ fn windows_type_name(ext: &str) -> Option<String> {
 
 fn cached_type_name(ext: &str) -> String {
     let key = ext.to_lowercase();
-    if key.len() <= MAX_CACHED_EXT_LEN {
-        if let Some(hit) = cache_lock().get(&key).cloned() {
-            return hit;
-        }
+    if key.len() <= MAX_CACHED_EXT_LEN && let Some(hit) = cache_lock().get(&key).cloned() {
+        return hit;
     }
     let epoch = TYPE_CACHE_GEN.load(Ordering::Acquire);
     let val = windows_type_name(&key).unwrap_or_else(|| trf!("rust_explorer.file", ext.to_uppercase()));

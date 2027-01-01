@@ -435,7 +435,7 @@ mod tests {
             r("app.exe", false, 0, 0), r("c.txt", false, 0, 0), r("Docs", true, 0, 0),
         ];
         sort_rows(&mut v, 2, true, None);
-        let asc = names(&v);
+        let asc: Vec<String> = names(&v).into_iter().map(str::to_string).collect();
         assert_eq!(asc[0], "Docs", "folders stay first");
         let exe_pos = asc.iter().position(|n| n == "app.exe").unwrap();
         let dll_pos = asc.iter().position(|n| n == "library.dll").unwrap();
@@ -443,7 +443,7 @@ mod tests {
         let txts: Vec<&str> = asc.iter().filter(|n| n.to_ascii_lowercase().ends_with(".txt")).map(String::as_str).collect();
         assert_eq!(txts, ["a.TXT", "c.txt", "z.txt"], "same type sorted by name");
         sort_rows(&mut v, 2, false, None);
-        let desc = names(&v);
+        let desc: Vec<String> = names(&v).into_iter().map(str::to_string).collect();
         assert_eq!(desc[0], "Docs", "folders stay first when descending");
         let mut expected_desc = asc[1..].to_vec();
         expected_desc.reverse();
