@@ -85,6 +85,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (114, "topbar-click-through-gaps.txt", false),
     (113, "topbar-prtsc-primary.txt", false), // 1: PrtSc captures the primary display only (#3813)
     (116, "topbar-no-wheel-cycle.txt", true), // 1: wheel over a grouped taskbar button does not cycle windows
+    (117, "topbar-icon-hover.txt", false), // icons in the center grow under the pointer
     (125, "topbar-show-desktop-button.txt", false), // show-desktop strip on styles without Win7's own
 ];
 fn appdata_dir() -> Option<PathBuf> { std::env::var_os("APPDATA").map(PathBuf::from) }
