@@ -275,9 +275,13 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
                 let old = SelectObject(mem, a.font as _);
                 SetBkMode(mem, TRANSPARENT as _);
                 SetTextColor(mem, 0x93_8e_8e);
-                let mut r = rc;
+                let pad = (24 * a.dpi / 96).min(cw / 4).max(0);
+                let mut r = RECT { left: rc.left + pad, top: rc.top, right: rc.right - pad, bottom: rc.bottom };
                 let t = wide(if a.files.is_empty() { winrust_common::tr!("photoview.empty_hint") } else { &a.note });
-                DrawTextW(mem, t.as_ptr(), -1, &mut r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+                let mut m = r;
+                let th = DrawTextW(mem, t.as_ptr(), -1, &mut m, DT_CALCRECT | DT_CENTER | DT_WORDBREAK | DT_NOPREFIX);
+                r.top = rc.top + ((ch - th) / 2).max(0);
+                DrawTextW(mem, t.as_ptr(), -1, &mut r, DT_CENTER | DT_WORDBREAK | DT_NOPREFIX);
                 SelectObject(mem, old); // the DC is kept, the font changes with the DPI
             }
         });

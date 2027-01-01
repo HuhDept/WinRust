@@ -42,6 +42,7 @@ use windows_sys::Win32::{
 pub const EXTS: [&str; 11] = winrust_common::assoc::PV_EXTS;
 pub(crate) const WM_IMG: u32 = WM_APP + 1; // lparam = Box<ahead::Loaded>
 pub(crate) const WM_SCALED: u32 = WM_APP + 2; // lparam = Box<(u32, cache::ScaleKey, Vec<u8>)>
+pub(crate) const WM_AVIF_PROMPT: u32 = WM_APP + 3;
 pub(crate) const TIMER_HQ: usize = 1;
 pub(crate) const HQ_DELAY_MS: u32 = 80;
 pub(crate) const FULL_SCALE_MAX_PIXELS: i64 = 4_000_000; // <= 16 MB caches full downscaled copy for instant panning
