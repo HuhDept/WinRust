@@ -289,10 +289,16 @@ fn pick_families(db: &fontdb::Database) -> (String, String) {
 #[cfg(windows)]
 fn load_windows_core_fonts(db: &mut fontdb::Database) {
     let windir = std::env::var_os("WINDIR")
+        .filter(|v| !v.is_empty())
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows"));
     let fonts_dir = windir.join("Fonts");
-    const CORE_FONTS: &[&str] = &[
+    const SYSTEM_FONTS: &[&str] = &[
+        "InterVariable.ttf",
+        "Inter-Regular.ttf",
+        "Inter-Medium.ttf",
+        "Inter-SemiBold.ttf",
+        "Inter-Bold.ttf",
         "SegUIVar.ttf",
         "segoeui.ttf",
         "segoeuib.ttf",
@@ -311,8 +317,25 @@ fn load_windows_core_fonts(db: &mut fontdb::Database) {
         "seguisym.ttf",
         "arial.ttf",
     ];
-    for name in CORE_FONTS {
+    for name in SYSTEM_FONTS {
         let _ = db.load_font_file(fonts_dir.join(name));
+    }
+    if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
+        let user_fonts = std::path::PathBuf::from(local_app_data)
+            .join("Microsoft")
+            .join("Windows")
+            .join("Fonts");
+        const USER_FONTS: &[&str] = &[
+            "InterVariable.ttf",
+            "Inter-Regular.ttf",
+            "Inter-Medium.ttf",
+            "Inter-SemiBold.ttf",
+            "Inter-Bold.ttf",
+            "CascadiaMono.ttf",
+        ];
+        for name in USER_FONTS {
+            let _ = db.load_font_file(user_fonts.join(name));
+        }
     }
 }
 
@@ -480,10 +503,7 @@ impl TextEngine {
         b.set_size(st.wrap.map(|w| w * ppp), None);
         b.set_text(text, &attrs, Shaping::Advanced, align);
         b.shape_until_scroll(&mut self.fonts, false);
-        if !self.all_system_fonts_loaded
-            && (b.layout_runs().any(|r| r.glyphs.iter().any(|g| g.glyph_id == 0))
-                || (!text.trim().is_empty() && b.layout_runs().all(|r| r.glyphs.is_empty())))
-        {
+        if !self.all_system_fonts_loaded && needs_system_font_fallback(b, text) {
             self.all_system_fonts_loaded = true;
             self.fonts.db_mut().load_system_fonts();
             b.set_text(text, &attrs, Shaping::Advanced, align);
@@ -656,8 +676,36 @@ fn source_line_starts(text: &str) -> Vec<usize> {
     starts
 }
 
+fn needs_system_font_fallback(buffer: &Buffer, text: &str) -> bool {
+    buffer.layout_runs().any(|r| r.glyphs.iter().any(|g| g.glyph_id == 0))
+        || (!text.trim().is_empty() && buffer.layout_runs().all(|r| r.glyphs.is_empty()))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn pick_families_falls_back_on_empty_database() {
+        let db = fontdb::Database::new();
+        let (sans, mono) = pick_families(&db);
+        assert_eq!(sans, "sans-serif");
+        assert_eq!(mono, "monospace");
+    }
+
+    #[test]
+    fn empty_text_engine_installs_loaded_fonts() {
+        let mut t = TextEngine::empty();
+        assert_eq!(t.sans, "sans-serif");
+        assert_eq!(t.mono, "monospace");
+        let loaded = TextEngine::load_fonts();
+        let expected_sans = loaded.sans.clone();
+        let expected_mono = loaded.mono.clone();
+        t.install_loaded(loaded);
+        assert_eq!(t.sans, expected_sans);
+        assert_eq!(t.mono, expected_mono);
+        let l = t.layout("Hello", &TextStyle::new(16.0));
+        assert!(!l.glyphs.is_empty());
+    }
+
     use super::*;
 
     #[test]

@@ -303,6 +303,8 @@ struct Timing {
     large: bool,
 }
 
+pub(crate) type DeferredReadyCallback = Box<dyn FnOnce() + Send>;
+
 pub(crate) struct DeferredPipelineTimings {
     pub(crate) half: Duration,
     pub(crate) half_end: Instant,
@@ -329,37 +331,42 @@ pub(crate) struct RendererTimings {
     pub(crate) rest_end: Instant,
 }
 
-fn create_render_pipeline(
-    device: &wgpu::Device,
-    label: &str,
-    layout: &wgpu::PipelineLayout,
-    m: &wgpu::ShaderModule,
-    (vs, fs): (&str, &str),
+struct RenderPipelineSpec<'a> {
+    label: &'a str,
+    layout: &'a wgpu::PipelineLayout,
+    module: &'a wgpu::ShaderModule,
+    vs: &'a str,
+    fs: &'a str,
     topo: wgpu::PrimitiveTopology,
     format: wgpu::TextureFormat,
     blend: Option<wgpu::BlendState>,
+}
+
+fn create_render_pipeline(
+    device: &wgpu::Device,
+    spec: RenderPipelineSpec<'_>,
 ) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(label),
-        layout: Some(layout),
+        label: Some(spec.label),
+        layout: Some(spec.layout),
         vertex: wgpu::VertexState {
-            module: m,
-            entry_point: Some(vs),
+            module: spec.module,
+            entry_point: Some(spec.vs),
             compilation_options: Default::default(),
             buffers: &[],
         },
-        primitive: wgpu::PrimitiveState { topology: topo, ..Default::default() },
+        primitive: wgpu::PrimitiveState { topology: spec.topo, ..Default::default() },
         depth_stencil: None,
         multisample: Default::default(),
         fragment: Some(wgpu::FragmentState {
-            module: m,
-            entry_point: Some(fs),
+            module: spec.module,
+            entry_point: Some(spec.fs),
             compilation_options: Default::default(),
             targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend,
+                format: spec.format,
+                blend: spec.blend,
                 // The scene keeps no alpha; the half target needs it.
-                write_mask: if format == HALF_FORMAT {
+                write_mask: if spec.format == HALF_FORMAT {
                     wgpu::ColorWrites::ALL
                 } else {
                     wgpu::ColorWrites::COLOR
@@ -381,6 +388,7 @@ pub struct Renderer {
     present_pipe: wgpu::RenderPipeline,
     stats_pipe: Option<wgpu::ComputePipeline>,
     deferred_pipes: Option<std::sync::mpsc::Receiver<DeferredPipelines>>,
+    deferred_cancel: Arc<AtomicBool>,
     deferred_timings: Option<DeferredPipelineTimings>,
     needs_stats_repaint: bool,
     shape_layout: wgpu::BindGroupLayout,
@@ -439,7 +447,7 @@ impl Renderer {
         gpu: &Gpu,
         output: wgpu::TextureFormat,
         defer_optional: bool,
-        on_deferred_ready: Option<Box<dyn FnOnce() + Send>>,
+        on_deferred_ready: Option<DeferredReadyCallback>,
     ) -> (Self, RendererTimings) {
         let device = gpu.device.clone();
         let queue = gpu.queue.clone();
@@ -541,71 +549,88 @@ impl Renderer {
         let premultiplied = wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING;
         use wgpu::PrimitiveTopology::{TriangleList, TriangleStrip};
         let shape_pl = pipe_layout(&[Some(&shape_layout), Some(&atlas_layout), Some(&image_layout)]);
-        let glass_pl = Arc::new(pipe_layout(&[Some(&glass_layout), Some(&backdrop_layout)]));
-        let glass_mod = Arc::new(glass_mod);
+        let glass_pl = pipe_layout(&[Some(&glass_layout), Some(&backdrop_layout)]);
         let blur_pl = pipe_layout(&[Some(&blur_layout)]);
         let stats_pl = pipe_layout(&[Some(&stats_layout)]);
 
-        let timed_pipe = |label: &str,
-                          layout: &wgpu::PipelineLayout,
-                          m: &wgpu::ShaderModule,
-                          entry: (&str, &str),
-                          topo,
-                          format,
-                          blend| {
+        let timed_pipe = |spec: RenderPipelineSpec<'_>| {
             let t = Instant::now();
-            let p = create_render_pipeline(&device, label, layout, m, entry, topo, format, blend);
+            let p = create_render_pipeline(&device, spec);
             let end = Instant::now();
             (p, end.saturating_duration_since(t), end)
         };
 
+        // Keep pipelines that share a (ShaderModule, entry_point) pair (blur and
+        // present share blur_mod::vs) on the same thread so DX12 FXC never hits
+        // concurrent ID3DBlob refcount races across threads (wgpu#10547).
         let (
             (shape_pipe, shape_dur, shape_end),
             (glass_pipe, glass_dur, glass_end),
-            (blur_pipe, blur_dur, blur_end),
-            (present_pipe, present_dur, present_end),
+            ((blur_pipe, blur_dur, blur_end), (present_pipe, present_dur, present_end)),
             mut half_pipe,
             mut stats_pipe,
         ) = std::thread::scope(|s| {
             let shape_h = s.spawn(|| {
-                timed_pipe(
-                    "shape",
-                    &shape_pl,
-                    &shape_mod,
-                    ("vs", "fs"),
-                    TriangleStrip,
-                    SCENE_FORMAT,
-                    Some(premultiplied),
-                )
+                timed_pipe(RenderPipelineSpec {
+                    label: "shape",
+                    layout: &shape_pl,
+                    module: &shape_mod,
+                    vs: "vs",
+                    fs: "fs",
+                    topo: TriangleStrip,
+                    format: SCENE_FORMAT,
+                    blend: Some(premultiplied),
+                })
             });
             let glass_h = s.spawn(|| {
-                timed_pipe(
-                    "glass",
-                    &glass_pl,
-                    &glass_mod,
-                    ("vs", "fs"),
-                    TriangleStrip,
-                    SCENE_FORMAT,
-                    Some(premultiplied),
-                )
+                timed_pipe(RenderPipelineSpec {
+                    label: "glass",
+                    layout: &glass_pl,
+                    module: &glass_mod,
+                    vs: "vs",
+                    fs: "fs",
+                    topo: TriangleStrip,
+                    format: SCENE_FORMAT,
+                    blend: Some(premultiplied),
+                })
             });
-            let blur_h = s.spawn(|| {
-                timed_pipe("blur", &blur_pl, &blur_mod, ("vs", "fs"), TriangleList, SCENE_FORMAT, None)
-            });
-            let present_h = s.spawn(|| {
-                timed_pipe("present", &blur_pl, &blur_mod, ("vs", "present"), TriangleList, output, None)
+            let blur_present_h = s.spawn(|| {
+                let blur = timed_pipe(RenderPipelineSpec {
+                    label: "blur",
+                    layout: &blur_pl,
+                    module: &blur_mod,
+                    vs: "vs",
+                    fs: "fs",
+                    topo: TriangleList,
+                    format: SCENE_FORMAT,
+                    blend: None,
+                });
+                let present = timed_pipe(RenderPipelineSpec {
+                    label: "present",
+                    layout: &blur_pl,
+                    module: &blur_mod,
+                    vs: "vs",
+                    fs: "present",
+                    topo: TriangleList,
+                    format: output,
+                    blend: None,
+                });
+                (blur, present)
             });
             let (half_opt, stats_opt) = if !defer_optional {
                 let half_h = s.spawn(|| {
                     create_render_pipeline(
                         &device,
-                        "glass half",
-                        &glass_pl,
-                        &glass_mod,
-                        ("vs_half", "fs_half"),
-                        TriangleStrip,
-                        HALF_FORMAT,
-                        None,
+                        RenderPipelineSpec {
+                            label: "glass half",
+                            layout: &glass_pl,
+                            module: &glass_mod,
+                            vs: "vs_half",
+                            fs: "fs_half",
+                            topo: TriangleStrip,
+                            format: HALF_FORMAT,
+                            blend: None,
+                        },
                     )
                 });
                 let stats_h = s.spawn(|| {
@@ -625,32 +650,41 @@ impl Renderer {
             (
                 shape_h.join().unwrap(),
                 glass_h.join().unwrap(),
-                blur_h.join().unwrap(),
-                present_h.join().unwrap(),
+                blur_present_h.join().unwrap(),
                 half_opt,
                 stats_opt,
             )
         });
 
+        let deferred_cancel = Arc::new(AtomicBool::new(false));
         let deferred_pipes = if defer_optional {
             let (tx, rx) = std::sync::mpsc::channel();
             let bg_device = device.clone();
-            let bg_glass_pl = Arc::clone(&glass_pl);
-            let bg_glass_mod = Arc::clone(&glass_mod);
+            let bg_glass_pl = glass_pl.clone();
+            let bg_glass_mod = glass_mod.clone();
+            let bg_stats_pl = stats_pl.clone();
+            let bg_stats_mod = stats_mod.clone();
+            let bg_cancel = Arc::clone(&deferred_cancel);
             match std::thread::Builder::new().name("rust-glass-pipes".into()).spawn(move || {
+                if bg_cancel.load(Ordering::Acquire) {
+                    return;
+                }
                 let ((half_pipe, half_dur, half_end), (stats_pipe, stats_dur, stats_end)) =
                     std::thread::scope(|s| {
                         let half_h = s.spawn(|| {
                             let t = Instant::now();
                             let p = create_render_pipeline(
                                 &bg_device,
-                                "glass half",
-                                &bg_glass_pl,
-                                &bg_glass_mod,
-                                ("vs_half", "fs_half"),
-                                TriangleStrip,
-                                HALF_FORMAT,
-                                None,
+                                RenderPipelineSpec {
+                                    label: "glass half",
+                                    layout: &bg_glass_pl,
+                                    module: &bg_glass_mod,
+                                    vs: "vs_half",
+                                    fs: "fs_half",
+                                    topo: TriangleStrip,
+                                    format: HALF_FORMAT,
+                                    blend: None,
+                                },
                             );
                             let end = Instant::now();
                             (p, end.saturating_duration_since(t), end)
@@ -659,8 +693,8 @@ impl Renderer {
                             let t = Instant::now();
                             let p = bg_device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                                 label: Some("stats"),
-                                layout: Some(&stats_pl),
-                                module: &stats_mod,
+                                layout: Some(&bg_stats_pl),
+                                module: &bg_stats_mod,
                                 entry_point: Some("main"),
                                 compilation_options: Default::default(),
                                 cache: None,
@@ -670,6 +704,9 @@ impl Renderer {
                         });
                         (half_h.join().unwrap(), stats_h.join().unwrap())
                     });
+                if bg_cancel.load(Ordering::Acquire) {
+                    return;
+                }
                 let _ = tx.send(DeferredPipelines {
                     half_pipe,
                     stats_pipe,
@@ -680,7 +717,9 @@ impl Renderer {
                         stats_end,
                     },
                 });
-                if let Some(wake) = on_deferred_ready {
+                if !bg_cancel.load(Ordering::Acquire)
+                    && let Some(wake) = on_deferred_ready
+                {
                     wake();
                 }
             }) {
@@ -688,13 +727,16 @@ impl Renderer {
                 Err(_) => {
                     half_pipe = Some(create_render_pipeline(
                         &device,
-                        "glass half",
-                        &glass_pl,
-                        &glass_mod,
-                        ("vs_half", "fs_half"),
-                        TriangleStrip,
-                        HALF_FORMAT,
-                        None,
+                        RenderPipelineSpec {
+                            label: "glass half",
+                            layout: &glass_pl,
+                            module: &glass_mod,
+                            vs: "vs_half",
+                            fs: "fs_half",
+                            topo: TriangleStrip,
+                            format: HALF_FORMAT,
+                            blend: None,
+                        },
                     ));
                     stats_pipe = Some(device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                         label: Some("stats"),
@@ -793,6 +835,7 @@ impl Renderer {
             present_pipe,
             stats_pipe,
             deferred_pipes,
+            deferred_cancel,
             deferred_timings: None,
             needs_stats_repaint: false,
             shape_layout,
@@ -1823,6 +1866,12 @@ impl Renderer {
         self.plan = plan;
         self.scratch = sc;
         self.damage.dirty = dirty;
+    }
+}
+
+impl Drop for Renderer {
+    fn drop(&mut self) {
+        self.deferred_cancel.store(true, Ordering::Release);
     }
 }
 

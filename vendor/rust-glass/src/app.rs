@@ -273,7 +273,7 @@ fn graphics(
     window: &Arc<Window>,
     o: &Options,
     mut trace: Option<&mut Trace>,
-    on_deferred_ready: Option<Box<dyn FnOnce() + Send>>,
+    on_deferred_ready: Option<crate::gpu::DeferredReadyCallback>,
 ) -> Result<(Gpu, wgpu::Surface<'static>, wgpu::SurfaceConfiguration, Renderer), String> {
     let inst_t = Instant::now();
     let instance = Gpu::instance();
@@ -352,7 +352,13 @@ struct Host<A: App> {
     peaks: Peaks,
     trace: Option<Trace>,
     window_dark: Option<bool>,
-    font_loader: Option<std::thread::JoinHandle<(crate::text::LoadedFonts, Duration, Instant)>>,
+    font_loader: Option<std::thread::JoinHandle<FontLoadResult>>,
+}
+
+struct FontLoadResult {
+    fonts: crate::text::LoadedFonts,
+    elapsed: Duration,
+    finished_at: Instant,
 }
 
 /// Opens a window and runs `app` until the window closes.
@@ -375,9 +381,9 @@ pub fn run(options: Options, app: impl App + 'static) -> Result<(), String> {
         .name("rust-glass-fonts".into())
         .spawn(|| {
             let t = Instant::now();
-            let loaded = crate::text::TextEngine::load_fonts();
-            let end = Instant::now();
-            (loaded, end.saturating_duration_since(t), end)
+            let fonts = crate::text::TextEngine::load_fonts();
+            let finished_at = Instant::now();
+            FontLoadResult { fonts, elapsed: finished_at.saturating_duration_since(t), finished_at }
         })
         .ok();
     let ctx = Context::with_text(crate::text::TextEngine::empty());
@@ -415,6 +421,13 @@ pub fn run(options: Options, app: impl App + 'static) -> Result<(), String> {
 }
 
 impl<A: App> Host<A> {
+    fn wake_callback(&self) -> crate::gpu::DeferredReadyCallback {
+        let proxy = self.proxy.clone();
+        Box::new(move || {
+            let _ = proxy.send_event(HostEvent::Wake);
+        })
+    }
+
     fn create(&mut self, el: &ActiveEventLoop) -> Result<Live, String> {
         let o = &self.options;
         let attrs = Window::default_attributes()
@@ -450,23 +463,20 @@ impl<A: App> Host<A> {
         if let Some(t) = self.trace.as_mut() {
             t.stage("window", win_t.elapsed(), None);
         }
-        let wake_proxy = self.proxy.clone();
-        let on_deferred_ready: Box<dyn FnOnce() + Send> = Box::new(move || {
-            let _ = wake_proxy.send_event(HostEvent::Wake);
-        });
+        let on_deferred_ready = self.wake_callback();
         let (gpu, surface, config, renderer) = graphics(&window, o, self.trace.as_mut(), Some(on_deferred_ready))?;
-        let (loaded, fonts_dur, fonts_end) = match self.font_loader.take().and_then(|h| h.join().ok()) {
+        let font_res = match self.font_loader.take().and_then(|h| h.join().ok()) {
             Some(res) => res,
             None => {
                 let t = Instant::now();
-                let loaded = crate::text::TextEngine::load_fonts();
-                let end = Instant::now();
-                (loaded, end.saturating_duration_since(t), end)
+                let fonts = crate::text::TextEngine::load_fonts();
+                let finished_at = Instant::now();
+                FontLoadResult { fonts, elapsed: finished_at.saturating_duration_since(t), finished_at }
             }
         };
-        self.ctx.text.install_loaded(loaded);
+        self.ctx.text.install_loaded(font_res.fonts);
         if let Some(t) = self.trace.as_mut() {
-            t.stage_at(fonts_end, "context_fonts", fonts_dur, None);
+            t.stage_at(font_res.finished_at, "context_fonts", font_res.elapsed, None);
         }
         Ok(Live { window, gpu, surface, config, renderer, cursor: Cursor::Default, access, ime: None })
     }
@@ -484,10 +494,7 @@ impl<A: App> Host<A> {
         let next = renderer.next_image();
         // A window can have only one surface, so the old one goes first.
         drop((renderer, surface, config, gpu));
-        let wake_proxy = self.proxy.clone();
-        let on_deferred_ready: Box<dyn FnOnce() + Send> = Box::new(move || {
-            let _ = wake_proxy.send_event(HostEvent::Wake);
-        });
+        let on_deferred_ready = self.wake_callback();
         let (gpu, surface, config, mut renderer) = graphics(&window, &self.options, None, Some(on_deferred_ready))?;
         renderer.restore_images(&self.images, next);
         self.ctx.text.rebuild();
