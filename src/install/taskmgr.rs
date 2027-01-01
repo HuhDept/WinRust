@@ -41,11 +41,10 @@ pub(crate) fn repair_tm_debugger() {
         return;
     }
     let expected = format!("\"{}\"", dst.display());
-    if should_repair_tm_debugger(reg_str(TM_KEY, "Debugger").as_deref(), &expected) {
-        if let Err(e) = reg_add_str(TM_KEY, "Debugger", &expected) {
+    if should_repair_tm_debugger(reg_str(TM_KEY, "Debugger").as_deref(), &expected)
+        && let Err(e) = reg_add_str(TM_KEY, "Debugger", &expected) {
             log(&format!("autoupdate: rtaskmgr IFEO repair: {e}"));
         }
-    }
 }
 
 // Image File Execution Options "Debugger": Windows starts our exe instead of taskmgr.exe (the system file stays untouched, so this is fully reversible).

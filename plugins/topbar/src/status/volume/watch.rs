@@ -189,8 +189,8 @@ impl AudioWatcher {
         };
         let name = winrust_common::audio::dev_name(&dev);
 
-        if let Some(bound) = &mut self.bound {
-            if bound.id == id {
+        if let Some(bound) = &mut self.bound
+            && bound.id == id {
                 if bound.name != name {
                     bound.name = name.clone();
                     HUB.lock().unwrap_or_else(|e| e.into_inner()).set_device_name(name.clone());
@@ -200,7 +200,6 @@ impl AudioWatcher {
                 }
                 // Existing proxy failed (e.g. endpoint invalidated): drop and re-activate below.
             }
-        }
 
         // Unregister old callback before binding the new endpoint.
         self.bound = None;

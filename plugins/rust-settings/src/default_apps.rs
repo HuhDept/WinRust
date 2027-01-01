@@ -60,11 +60,10 @@ fn debugger(exe: &str) -> Option<String> {
 
 /// The user's handler for `ext` is our ProgID, `Applications\<exe>`, or resolves to `<exe>`.
 fn is_ours_resolved(prog: &str, exe_name: &str, choice: Option<&str>, resolved: Option<&str>) -> bool {
-    if let Some(p) = choice {
-        if p.eq_ignore_ascii_case(prog) || p.eq_ignore_ascii_case(&format!(r"Applications\{exe_name}")) {
+    if let Some(p) = choice
+        && (p.eq_ignore_ascii_case(prog) || p.eq_ignore_ascii_case(&format!(r"Applications\{exe_name}"))) {
             return true;
         }
-    }
     resolved.is_some_and(|path| {
         let trimmed = path.trim().trim_matches('"');
         std::path::Path::new(trimmed).file_name().and_then(|n| n.to_str()).is_some_and(|n| n.eq_ignore_ascii_case(exe_name))

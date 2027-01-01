@@ -3,7 +3,7 @@
 use super::*;
 use super::desktops::lock_pressed;
 use super::hook_match::{
-    InjectedAction, WinUpAction, chord_needs_masked_release, held_after, is_external_injected, is_lock_key, is_own_injected,
+    InjectedAction, WinUpAction, chord_needs_masked_release, held_after, is_external_injected, is_lock_key, is_lower_il_injected, is_own_injected,
     is_win_mask_vk, lone_win_up_action, match_touchpad_gesture, should_handle_hook_event, should_swallow_win_down,
     step_injected_gesture, volume_key,
 };
@@ -162,7 +162,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                     }
                 }
             }
-            if handle_shortcuts(k, down0, external_injected) {
+            if handle_shortcuts(k, down0, is_lower_il_injected(k.flags, k.dwExtraInfo)) {
                 return 1;
             }
             let down = w == WM_KEYDOWN as usize || w == WM_SYSKEYDOWN as usize;

@@ -11,7 +11,7 @@ pub(super) fn tool(name: &str) -> Option<PathBuf> {
 }
 
 /// Same list as photoview's EXTS.
-/// Windows' "single-click to open an item" folder option (#139): a click opens, a click on empty space goes up.
+/// Windows' "single-click to open an item" folder option (#139).
 pub(super) fn single_click() -> bool {
     let mut f: SHELLFLAGSTATE = unsafe { std::mem::zeroed() };
     unsafe { SHGetSettings(&mut f, SSF_DOUBLECLICKINWEBVIEW) };
@@ -240,7 +240,7 @@ pub(super) unsafe fn activate(h: HWND, p: PathBuf, is_dir: bool) {
         },
         _ => p,
     };
-    let zip = (!is_dir && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) && p.is_file()).then(|| zip_open(desk(), zip_default_app()));
+    let zip = (!is_dir && jobs::is_archive(&p) && p.is_file()).then(|| zip_open(desk(), zip_default_app()));
     if is_bin(&p) { let _ = std::process::Command::new(env::current_exe().unwrap_or_default()).arg("--bin").spawn(); }
     else if is_dir && desk() { folder::open_desk_folder(h, p) }
     else if zip == Some(ZipOpen::NewWindow) { let _ = std::process::Command::new(env::current_exe().unwrap_or_default()).arg(p).spawn(); }

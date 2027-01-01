@@ -378,3 +378,7 @@
 "installer.updating_2" = "正在更新：{label} ({} / {total})"
 "installer.demo_complete_nothing_changed_on_disk" = "示範完成 ({version}) — 磁碟未變更"
 "installer.update_complete" = "更新完成"
+"installer.already_replaced_by_another_program_left" = "已由其他程式取代，保持不變"
+"installer.browse_install_and_update_winrust_mods" = "?????????????? WinRust ???"
+"installer.only_a_program_files_binary_and_start_menu_shortcut" = "?? Program Files ?????????????WinRust Mod Store?????????"
+"installer.folder_only_warning" = "資料夾與磁碟機將改由 rust-explorer 開啟（透過登錄）。Windows 工作列與桌面保持不變。解除安裝即可還原關聯。"
