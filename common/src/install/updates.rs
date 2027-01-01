@@ -70,7 +70,7 @@ pub fn parse_apply_uri(uri: &str) -> Option<String> {
     })
 }
 
-/// Extracts the release version string (e.g. `v0.8.7`) from a `manifest.txt` body.
+/// Extracts the release version string (e.g. `v0.8.7`) from a release manifest body.
 /// Handles `winrust-manifest 1` + `version v0.8.7`, `version=v0.8.7`, and a bare `v0.8.7` line.
 pub fn parse_manifest_version(text: &str) -> Option<String> {
     let norm = |s: &str| match s.strip_prefix(['v', 'V']) {
@@ -174,7 +174,7 @@ pub fn latest_stable_version() -> Result<String, String> {
     parse_manifest_http_response(out.status.success(), &String::from_utf8_lossy(&out.stdout), &String::from_utf8_lossy(&out.stderr))
 }
 
-/// Checks GitHub's latest release `manifest.txt` without administrator privileges.
+/// Checks GitHub's latest release manifest without administrator privileges.
 /// Strictly read-only (for showing whether an update is available before prompting UAC).
 /// Full Ed25519 signature + SHA-256 verification still runs in the elevated updater before applying anything.
 pub fn check_latest_unelevated(installed_ver: &str) -> Result<Option<String>, String> {

@@ -124,7 +124,7 @@ pub fn installed_version() -> Option<String> {
 
 /// Whether official GitHub releases ship native binaries for `arch` (`std::env::consts::ARCH`).
 pub const fn releases_fit_arch(arch: &str) -> bool {
-    matches!(arch.as_bytes(), b"x86_64" | b"aarch64")
+    updates::stable_manifest_names_for(arch).is_some()
 }
 
 /// Whether automatic updates are enabled given CPU release support and the `AutoUpdate` registry DWORD.

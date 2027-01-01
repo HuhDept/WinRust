@@ -9,6 +9,9 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 Set-Location $root
 if ($Version -notmatch '^v\d+\.\d+\.\d+$') { throw 'version must look like v0.2.0' }
+if ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64') {
+    throw 'release.ps1 must run on an x64 Windows host (it builds x64 natively and cross-compiles ARM64)'
+}
 $arm64Target = 'aarch64-pc-windows-msvc'
 $installedTargets = @(rustup target list --installed)
 if ($LASTEXITCODE -or $installedTargets -notcontains $arm64Target) {
@@ -37,17 +40,19 @@ $arm64Hash = & $sha $exeArm64
 # manifest names are the payload.txt names; the asset gets dots for spaces (GitHub would rename it that way anyway)
 # only each arch's installer exe is attached (the plugins ride inside it); each manifest lists its own exe alone
 $utf8NoBom = New-Object Text.UTF8Encoding $false
+$assets = @($exe, $exeArm64)
 foreach ($entry in @(
     @{ Manifest = 'manifest.txt'; Sig = 'manifest.sig'; Asset = 'WinRust.exe'; Hash = $x64Hash },
     @{ Manifest = 'manifest-arm64.txt'; Sig = 'manifest-arm64.sig'; Asset = 'WinRust-arm64.exe'; Hash = $arm64Hash }
 )) {
     $lines = @('winrust-manifest 1', "version $Version", "$($entry.Hash) $($entry.Asset)")
     $manifest = Join-Path $dir $entry.Manifest
+    $sig = Join-Path $dir $entry.Sig
     [IO.File]::WriteAllText($manifest, ($lines -join "`n") + "`n", $utf8NoBom)
-    & "$root\target\release\winrust-sign.exe" sign $manifest (Join-Path $dir $entry.Sig)
+    & "$root\target\release\winrust-sign.exe" sign $manifest $sig
     if ($LASTEXITCODE) { throw 'signing failed: is the key in %USERPROFILE%\.winrust\update-signing.key?' }
+    $assets += @($manifest, $sig)
 }
-$assets = @(Get-ChildItem $dir | ForEach-Object FullName)
 & "$PSScriptRoot\publish.ps1" -Message "Release $Version"
 # publish.ps1 fails without stopping this script (main moved while we built): never tag a commit main does not have
 $remote = "$(git ls-remote origin refs/heads/main)".Split("`t")[0]
@@ -63,27 +68,16 @@ if ($Notes) {
 }
 else { gh release create $Version @assets --repo HuhDept/WinRust --title "WinRust $Version" --generate-notes }
 if ($LASTEXITCODE) { throw "gh release create failed (the tag $Version is already pushed: rerun only this step)" }
-# Scoop bucket (bucket/winrust.json): point both 64bit and arm64 at the release that now exists
+# Scoop bucket (bucket/winrust.json): update version and arch entries in place to preserve other manifest fields
 $bucket = "$root\bucket\winrust.json"
-$scoop = @"
-{
-    "version": "$($Version.TrimStart('v'))",
-    "description": "Replace parts of Windows with small Rust programs: taskbar, search, file manager, Task Manager and more",
-    "homepage": "https://github.com/HuhDept/WinRust",
-    "license": "MIT|Apache-2.0",
-    "architecture": {
-        "64bit": {
-            "url": "https://github.com/HuhDept/WinRust/releases/download/$Version/WinRust.exe",
-            "hash": "$x64Hash"
-        },
-        "arm64": {
-            "url": "https://github.com/HuhDept/WinRust/releases/download/$Version/WinRust-arm64.exe#/WinRust.exe",
-            "hash": "$arm64Hash"
-        }
-    },
-    "bin": "WinRust.exe",
-    "shortcuts": [["WinRust.exe", "WinRust"]]
+$scoop = [IO.File]::ReadAllText($bucket) | ConvertFrom-Json
+$scoop.version = $Version.TrimStart('v')
+$scoop.architecture.'64bit'.url = "https://github.com/HuhDept/WinRust/releases/download/$Version/WinRust.exe"
+$scoop.architecture.'64bit'.hash = $x64Hash
+$arm64Entry = [ordered]@{
+    url  = "https://github.com/HuhDept/WinRust/releases/download/$Version/WinRust-arm64.exe#/WinRust.exe"
+    hash = $arm64Hash
 }
-"@
-[IO.File]::WriteAllText($bucket, ($scoop -replace "`r`n", "`n") + "`n", $utf8NoBom)
+$scoop.architecture | Add-Member -Force -NotePropertyName 'arm64' -NotePropertyValue $arm64Entry
+[IO.File]::WriteAllText($bucket, (($scoop | ConvertTo-Json -Depth 4) -replace "`r`n", "`n") + "`n", $utf8NoBom)
 & "$PSScriptRoot\publish.ps1" -Message "Scoop: $Version"

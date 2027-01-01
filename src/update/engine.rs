@@ -104,7 +104,12 @@ fn fetch_manifest(base: &str, work: &Path, key: &str, transport: &impl ReleaseTr
     transport.fetch(&format!("{base}/latest/download/{sig_name}"), &ms)?;
     let text = fs::read(&mt).map_err(|e| e.to_string())?;
     let sig = fs::read_to_string(&ms).map_err(|e| e.to_string())?;
-    verify(&text, &sig, key)
+    let m = verify(&text, &sig, key)?;
+    let own = winrust_common::install::stable_installer_asset();
+    if m.files.iter().any(|(_, n)| matches!(n.as_str(), "WinRust.exe" | "WinRust-arm64.exe") && Some(n.as_str()) != own) {
+        return Err("manifest targets a different CPU architecture".into());
+    }
+    Ok(m)
 }
 
 /// Fetches and verifies the latest signed manifest, returning its version string when newer than `current_ver`

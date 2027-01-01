@@ -28,7 +28,7 @@ $payload = foreach ($l in Get-Content "$root\payload.txt") {
     if ($l -match '^\s*(#|$)') { continue }
     $name, $src = $l -split '=', 2
     $rel = $src.Trim()
-    if ($Target) { $rel = $rel -replace 'target/release/', "target/$Target/release/" }
+    if ($Target) { $rel = $rel.Replace('target/release/', "target/$Target/release/") }
     $source = [IO.Path]::GetFullPath((Join-Path $root $rel))
     if ($built -notcontains $source -or -not (Test-Path -LiteralPath $source -PathType Leaf)) {
         throw "Expected build output not found: $source"
