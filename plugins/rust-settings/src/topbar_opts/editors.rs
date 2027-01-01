@@ -208,12 +208,14 @@ pub(crate) fn run_action(hwnd: HWND, id: u8) -> Option<String> {
                     "topbar-second-no-widgets.txt", "topbar-island-all-screens.txt", "topbar-alttab-pointer.txt",
                     "topbar-record-mic.txt", "topbar-start-program.txt", "topbar-flat.txt", "topbar-hide-start-power.txt", "topbar-start-icon.txt",
                     "topbar-island-no-open.txt", BAR_MONITOR_FILE, "topbar-no-toasts.txt", "topbar-notify-side.txt",
+                    "topbar-seek-style.txt", "topbar-seek-wave-amp.txt", "topbar-seek-wave-freq.txt",
                 ] {
                     let _ = std::fs::remove_file(d.join(f));
                 }
                 super::start_icon::clear_in(&d);
             }
             st::reset_all();
+            winrust_common::motion::set_user_enabled(true);
             if !super::enhancements::reset() {
                 reload_topbar(0);
                 return Some(tr!("rust_settings.some_enhancements_could_not_be_reset").into());

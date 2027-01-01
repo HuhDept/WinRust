@@ -145,6 +145,21 @@ mod tests {
     }
     #[test]
     fn a_replaced_tray_icon_takes_only_its_own_drawing_along() {
+        // The cache check only runs while contrast correction is on, so do not let the user's setting decide it.
+        struct ContrastOn(Option<u32>);
+        impl ContrastOn {
+            fn new() -> Self {
+                Self(Some(crate::options::opt_vals()[Opt::NoIconContrast as usize].swap(0, std::sync::atomic::Ordering::Relaxed)))
+            }
+        }
+        impl Drop for ContrastOn {
+            fn drop(&mut self) {
+                if let Some(v) = self.0.take() {
+                    crate::options::opt_vals()[Opt::NoIconContrast as usize].store(v, std::sync::atomic::Ordering::Relaxed);
+                }
+            }
+        }
+        let _contrast = ContrastOn::new();
         unsafe {
             let icon = |uid, id| TIcon {
                 hwnd: null_mut(), uid, guid: [0; 16], pid: 0, icon: CopyIcon(LoadIconW(null_mut(), id)), cb: 0, ver: 0, hidden: false,

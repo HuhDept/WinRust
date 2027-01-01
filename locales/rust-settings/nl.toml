@@ -1183,3 +1183,28 @@
 "rust_settings.ctx_custom_prompt" = "Label | Uitvoerbaar bestand | Argumenten ({path}, {dir}, {name}) | all/file/dir"
 "rust_settings.ctx_custom_invalid" = "Gebruik: Label | Uitvoerbaar bestand | [Argumenten] | [all/file/dir]"
 "rust_settings.ctx_custom_added" = "Aangepast contextmenu-item toegevoegd"
+
+"rust_settings.automatically_upload_screenshots" = "Schermafbeeldingen automatisch uploaden"
+
+"rust_settings.automatically_upload_screenshots_hint" = "Upload schermafbeeldingen direct en kopieer de link naar het klembord."
+
+"rust_settings.k_1_hour" = "1 uur"
+
+"rust_settings.k_12_hours" = "12 uur"
+
+"rust_settings.k_24_hours" = "24 uur"
+
+"rust_settings.k_72_hours" = "72 uur"
+
+"rust_settings.animation_effects" = "Animatie-effecten"
+"rust_settings.animations" = "Animaties"
+"rust_settings.animations_hint" = "Uit: aanwijseffecten, schuiven, vervagen en flyouts verschijnen direct; de Windows-instelling \"Animeereffecten\" geldt ook"
+"rust_settings.seek_bar_style" = "Stijl van voortgangsbalk"
+"rust_settings.seek_bar_style_hint" = "Sleep de tijdlijn in het eiland; dit verandert het uiterlijk"
+"rust_settings.zigzag_height" = "Zigzaghoogte"
+"rust_settings.zigzag_density" = "Zigzagdichtheid"
+"rust_settings.zigzag" = "Zigzag"
+"rust_settings.sparse" = "Schaars"
+"rust_settings.dense" = "Dicht"
+"rust_settings.show_desktop_button" = "Knop Bureaublad weergeven aan het einde van de balk"
+"rust_settings.show_desktop_button_hint" = "Alleen de hoofd horizontale balk; zijbalken en balken van andere schermen hebben geen strook. Altijd aanwezig in de Windows 7-stijl"

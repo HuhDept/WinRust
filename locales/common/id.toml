@@ -285,3 +285,5 @@
 "common_lib.ctx_checksum" = "Checksum SHA-256"
 "common_lib.ctx_properties" = "Properti"
 "common_lib.mod_store" = "Toko mod"
+
+"common_lib.screenshot" = "Tangkapan layar"

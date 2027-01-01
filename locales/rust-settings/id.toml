@@ -1183,3 +1183,28 @@
 "rust_settings.wheel_max_restore_min" = "Maks / Pulihkan / Min"
 "rust_settings.wheel_cycle_windows" = "Roda mouse di atas ikon grup beralih jendela"
 "rust_settings.wheel_cycle_windows_hint" = "Gulir ke bawah untuk jendela berikutnya, ke atas untuk sebelumnya"
+
+"rust_settings.automatically_upload_screenshots" = "Unggah tangkapan layar secara otomatis"
+
+"rust_settings.automatically_upload_screenshots_hint" = "Segera unggah tangkapan layar dan salin tautannya ke papan klip."
+
+"rust_settings.k_1_hour" = "1 jam"
+
+"rust_settings.k_12_hours" = "12 jam"
+
+"rust_settings.k_24_hours" = "24 jam"
+
+"rust_settings.k_72_hours" = "72 jam"
+
+"rust_settings.animation_effects" = "Efek animasi"
+"rust_settings.animations" = "Animasi"
+"rust_settings.animations_hint" = "Mati: efek hover, geser, pudar, dan flyout langsung muncul; pengaturan \"Efek animasi\" Windows juga berlaku"
+"rust_settings.seek_bar_style" = "Gaya bilah geser"
+"rust_settings.seek_bar_style_hint" = "Seret linimasa di pulau; ini mengubah tampilannya"
+"rust_settings.zigzag_height" = "Tinggi zigzag"
+"rust_settings.zigzag_density" = "Kepadatan zigzag"
+"rust_settings.zigzag" = "Zigzag"
+"rust_settings.sparse" = "Renggang"
+"rust_settings.dense" = "Rapat"
+"rust_settings.show_desktop_button" = "Tombol Tampilkan desktop di ujung bilah"
+"rust_settings.show_desktop_button_hint" = "Hanya bilah horizontal utama; bilah samping dan bilah monitor lain tidak memiliki strip. Selalu ada di gaya Windows 7"

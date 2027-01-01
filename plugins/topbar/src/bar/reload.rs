@@ -3,6 +3,10 @@
 use crate::*;
 
 pub(super) unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
+    let motion_before = winrust_common::motion::enabled();
+    winrust_common::motion::refresh();
+    let motion_after = winrust_common::motion::enabled();
+    let motion_changed = motion_before != motion_after;
     let rd = |f: &str| std::fs::read_to_string(options::appdata_file(f)).ok().and_then(|s| s.trim().parse::<u32>().ok());
     let raw = OPTS.map(|(_, f)| rd(f));
     let mut next = raw.map(|v| v.unwrap_or(0));
@@ -30,5 +34,5 @@ pub(super) unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
     if diff(Opt::NeverCombine) || diff(Opt::SideTitles) || diff(Opt::AppIconPx) || diff(Opt::JoinCopies) { refresh_buttons(); }
     if diff(Opt::NotifySide) || diff(Opt::NoToasts) || diff(Opt::FloatDock) { notify_ui::on_theme_changed(); }
     sync_glass_diffs(&old, &next); second::invalidate();
-    if second::follow_settings() | clock_changed | start_icon_changed | moved || old != next { relook(true); }
+    if motion_changed || second::follow_settings() | clock_changed | start_icon_changed | moved || old != next { relook(true); }
 }

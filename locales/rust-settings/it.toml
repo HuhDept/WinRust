@@ -1183,3 +1183,28 @@
 "rust_settings.ctx_custom_prompt" = "Etichetta | Eseguibile | Argomenti ({path}, {dir}, {name}) | all/file/dir"
 "rust_settings.ctx_custom_invalid" = "Usa: Etichetta | Eseguibile | [Argomenti] | [all/file/dir]"
 "rust_settings.ctx_custom_added" = "Voce personalizzata del menu contestuale aggiunta"
+
+"rust_settings.automatically_upload_screenshots" = "Carica automaticamente le schermate"
+
+"rust_settings.automatically_upload_screenshots_hint" = "Carica subito le schermate e copia il collegamento negli appunti."
+
+"rust_settings.k_1_hour" = "1 ora"
+
+"rust_settings.k_12_hours" = "12 ore"
+
+"rust_settings.k_24_hours" = "24 ore"
+
+"rust_settings.k_72_hours" = "72 ore"
+
+"rust_settings.animation_effects" = "Effetti di animazione"
+"rust_settings.animations" = "Animazioni"
+"rust_settings.animations_hint" = "Spento: effetti al passaggio, scorrimenti, dissolvenze e pannelli compaiono subito; vale anche l'impostazione di Windows \"Effetti di animazione\""
+"rust_settings.seek_bar_style" = "Stile della barra di avanzamento"
+"rust_settings.seek_bar_style_hint" = "Trascina la sequenza temporale nell'isola; questa impostazione ne cambia l'aspetto"
+"rust_settings.zigzag_height" = "Altezza dello zigzag"
+"rust_settings.zigzag_density" = "Densit? dello zigzag"
+"rust_settings.zigzag" = "Zigzag"
+"rust_settings.sparse" = "Rada"
+"rust_settings.dense" = "Densa"
+"rust_settings.show_desktop_button" = "Pulsante Mostra desktop alla fine della barra"
+"rust_settings.show_desktop_button_hint" = "Solo barra orizzontale principale; barre laterali e di altri monitor non hanno la striscia. Sempre presente nello stile Windows 7"

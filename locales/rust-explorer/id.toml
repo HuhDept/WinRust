@@ -520,3 +520,5 @@
 "rust_explorer.of_files_2" = "{} dari {} file"
 "rust_explorer.parent_folders" = "Folder induk"
 "rust_explorer.verifying_the_copy_before_removing_the_o" = "Memverifikasi salinan sebelum menghapus aslinya"
+
+"rust_explorer.folder_name_only_in_title" = "Hanya nama folder pada bilah judul"

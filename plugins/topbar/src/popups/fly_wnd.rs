@@ -49,7 +49,7 @@ pub(crate) unsafe fn tray_foreground_changed(window: HWND, pid: u32) {
         return;
     }
     let own_chrome = window == BAR.load(Relaxed) as HWND || second::is_bar(window) || window == HOST.get() || window == TIPWND.get() || window == thumbs::PVWND.get();
-    let same_owner = pid != 0 && pid == TRAY_MENU_OWNER.get();
+    let same_owner = pid != 0 && (pid == TRAY_MENU_OWNER.get() || tray::hover::active_pid(flyout) == Some(pid));
     if fullscreen::should_dismiss_tray_flyout(IsWindowVisible(flyout) != 0, window == flyout, own_chrome, is_hidden_explorer_taskbar(window), grace, same_owner) {
         hide_tray_flyout(flyout);
     }
