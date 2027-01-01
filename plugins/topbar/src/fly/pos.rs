@@ -218,15 +218,15 @@ pub(super) unsafe fn place_at_bar(k: Kind, bar_hwnd: HWND, bar: RECT, top: bool)
     let br = [bar.left, bar.top, bar.right, bar.bottom];
     // Start's height comes from the room on this monitor, not on the main one (a taller monitor showed fewer rows)
     BAR_ROOM.set(mon.map_or(0, |m| crate::second::panel_room(m, br, sc(16), edge)));
-    if k == Kind::Start && crate::start_metro_full() {
-        if let Some(m) = mon {
-            let (ml, mt, sw, sh, lw, lh) = metro_full_geometry(m, SCALE.get());
-            metro::set_screen_logical(lw, lh);
-            FIN.set((ml, mt));
-            FIN_TOP.set(true);
-            settle(k, ml, mt, sw, sh);
-            return;
-        }
+    if k == Kind::Start && crate::start_metro_full()
+        && let Some(m) = mon
+    {
+        let (ml, mt, sw, sh, lw, lh) = metro_full_geometry(m, SCALE.get());
+        metro::set_screen_logical(lw, lh);
+        FIN.set((ml, mt));
+        FIN_TOP.set(true);
+        settle(k, ml, mt, sw, sh);
+        return;
     }
     let (w, h) = (sc(size(k).0), sc(size(k).1));
     // not `opens_at_left`: these bars keep Start with the other buttons when the main one has it alone in the corner
