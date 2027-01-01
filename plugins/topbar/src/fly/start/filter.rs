@@ -164,6 +164,8 @@ fn filtered_all() -> (Vec<usize>, Seg) {
             let (first, new) = pick_recent(&known, now, recent);
             seg = Seg { at: v.len(), n: first.len(), new };
             v.extend(first);
+        } else if start_mac {
+            seg.at = v.len(); // Oxid pins lead the list even with Recent disabled
         }
         let first = v.len();
         // the programs only a search found are no part of the list, unless pinned

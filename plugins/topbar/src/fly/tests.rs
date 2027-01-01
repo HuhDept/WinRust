@@ -93,7 +93,7 @@ mod group_tests {
 }
 
 #[cfg(test)]
-mod fly_tests {
+pub(in crate::fly) mod fly_tests {
     #[test]
     fn flyout_timer_ids_are_distinct() {
         let mut ids = [1, 2, 3, 6, super::ICON_TIMER, super::RECLAIM_TIMER, super::search_caret::TIMER, super::CARET_TIMER_ID, super::WIFI_RESIZE_TIMER];
@@ -271,6 +271,7 @@ mod fly_tests {
     #[test]
     fn wheel_only_scrolls_the_start_flyout() {
         use super::*;
+        let _guard = START_PANEL_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         if crate::mac() {
             return; // this PC runs the Oxid style, whose Start scrolls by rows
         }
@@ -304,7 +305,7 @@ mod fly_tests {
     /// The Win button always opens Start: a press right after a close is not dropped, and a state left saying "open" with no
     /// window behind it (CreateWindowExW failed) does not turn the button into a close-only no-op.
     // Both live Start-panel tests share process-global START_HW and Win32 foreground state.
-    static START_PANEL_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    pub(in crate::fly) static START_PANEL_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     #[test]
     fn win_button_always_opens_start() {
@@ -557,6 +558,299 @@ mod fly_tests {
             proc(orphan, super::WM_LBUTTONDOWN, 0, 0);
             assert_eq!(IsWindow(orphan), 0, "orphaned visible flyout window must self-destruct on input");
         }
+    }
+
+    #[test]
+    fn oxid_pinned_icons_drag_to_reorder_by_actual_hit() {
+        use super::{APPS, FILTER_CACHE, PIN_LAYOUT, QUERY, SCROLL, SEG, act_at, filtered, rects};
+        use crate::fly::start::oxid_drag;
+        use crate::start_pins::{PinLayout, StartItem};
+        use winrust_common::style::{OwnStyle, Style, set_own_style};
+        let _lock = START_PANEL_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        struct Reset;
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                PIN_LAYOUT.lock().unwrap_or_else(|e| e.into_inner()).items.clear();
+                APPS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+                QUERY.set(String::new());
+                SCROLL.set(0);
+                FILTER_CACHE.set(None);
+                oxid_drag::cancel();
+                set_own_style(OwnStyle::Bar);
+            }
+        }
+        let _reset = Reset;
+        set_own_style(OwnStyle::Fixed(Style::Mac));
+        if !crate::mac() {
+            return; // WINRUST_STYLE preview overrides the own style
+        }
+        let pins = [
+            r"shell:AppsFolder\OxidPinA",
+            r"shell:AppsFolder\OxidPinB",
+            r"shell:AppsFolder\OxidPinC",
+            r"shell:AppsFolder\OxidPinD",
+        ];
+        let dead = r"C:\Windows\OxidPinDoesNotExist\Ghost.lnk";
+        let other = r"shell:AppsFolder\OxidOther";
+        let grouped = r"shell:AppsFolder\OxidGrouped";
+        let app = |name: &str, path: &str| super::AppEntry::new(name.into(), crate::wide(path), false);
+        *PIN_LAYOUT.lock().unwrap() = PinLayout {
+            items: pins.iter().map(|&p| StartItem::App(p.into())).chain([
+                StartItem::App(dead.into()),
+                StartItem::Group { name: "Group".into(), apps: vec![grouped.into()] },
+            ]).collect(),
+        };
+        *APPS.lock().unwrap() = pins.iter().enumerate().map(|(i, &p)| app(&format!("Pin {i}"), p))
+            .chain([app("Other", other), app("Grouped", grouped), app("Ghost", dead)]).collect();
+        QUERY.set(String::new());
+        SCROLL.set(0);
+        FILTER_CACHE.set(None);
+        let _ = filtered(); // sets SEG
+        let center = |rc: super::RECT| ((rc.left + rc.right) / 2, (rc.top + rc.bottom) / 2);
+        // Real layout and hit test: locate pinned apps by their APPS path, independently of oxid_drag::pin_at.
+        let hit_for = |path: &str| -> Option<(i32, i32)> {
+            let seg_at = SEG.get().at;
+            rects(Kind::Start).into_iter().find_map(|(rc, a)| {
+                let ai = match a {
+                    super::Act::Fav(i) => Some(i),
+                    super::Act::App(i) if i < seg_at => filtered().get(i).copied(),
+                    _ => None,
+                }?;
+                (APPS.lock().unwrap().get(ai).is_some_and(|e| e.path_str == path)).then(|| center(rc))
+            })
+        };
+        let (x0, y0) = hit_for(pins[0]).expect("first pin has a visible Oxid Start hit");
+        let (x1, y1) = hit_for(pins[1]).expect("second pin has a visible Oxid Start hit");
+        assert!(hit_for(dead).is_none(), "a dead pin is not shown");
+        assert_eq!(oxid_drag::pin_at(act_at(Kind::Start, x1, y1), SEG.get().at, true), Some(1));
+        assert!(oxid_drag::pin_at(act_at(Kind::Start, x1, y1), SEG.get().at, false).is_none(), "search rows are not pins");
+        let idx = |path: &str| APPS.lock().unwrap().iter().position(|e| e.path_str == path).unwrap();
+        let zero = super::RECT { left: 0, top: 0, right: 10, bottom: 10 };
+        assert!(oxid_drag::pin_at(Some((zero, super::Act::Fav(idx(grouped)))), SEG.get().at, true).is_none(), "grouped apps are not top-level pins");
+        assert!(oxid_drag::pin_at(Some((zero, super::Act::Fav(idx(other)))), SEG.get().at, true).is_none(), "non-pinned apps are not pins");
+        assert_eq!(oxid_drag::pin_at(Some((zero, super::Act::Fav(idx(dead)))), SEG.get().at, true), Some(4), "pins match by path before touching disk");
+        // A click without moving leaves the order intact; dragging pin 0 onto pin 1 reorders the saved list.
+        let d = oxid_drag::down(act_at(Kind::Start, x0, y0), null_mut(), x0, y0).expect("pinned tiles defer their click");
+        assert!(!oxid_drag::commit(d, x0, y0), "a click is not a reorder");
+        let mut d = oxid_drag::down(act_at(Kind::Start, x0, y0), null_mut(), x0, y0).expect("pinned tiles start a drag");
+        assert!(oxid_drag::moved(&mut d, x1, y1), "crossing the drag threshold activates the drag");
+        assert!(oxid_drag::commit(d, x1, y1), "dropping on another pin reorders");
+        let paths: Vec<String> = PIN_LAYOUT.lock().unwrap().items.iter().map(|it| match it {
+            StartItem::App(p) => p.clone(),
+            StartItem::Group { .. } => String::new(),
+        }).collect();
+        assert_eq!(&paths[..2], &[pins[1], pins[0]], "pin order follows the drop target");
+        // A scrolled list still resolves by path; search suppresses dragging.
+        SCROLL.set(1);
+        assert_eq!(oxid_drag::pin_at(act_at(Kind::Start, x0, y0), SEG.get().at, true), Some(0), "tiles refresh in place after a reorder");
+        QUERY.set("Pin".into());
+        assert!(oxid_drag::down(act_at(Kind::Start, x0, y0), null_mut(), x0, y0).is_none(), "search results are not draggable pins");
+    }
+
+    #[test]
+    fn oxid_pinned_rows_drag_with_favorites_off_and_recent_zero() {
+        use super::{APPS, FILTER_CACHE, PIN_LAYOUT, PINNED_GEN, QUERY, SCROLL, SEG, act_at, filtered, rects};
+        use crate::fly::start::oxid_drag;
+        use crate::start_pins::{PinLayout, StartItem};
+        use winrust_common::style::{AutoHide, GLASS_DEFAULT, GlassCfg, OwnStyle, Style, lend, set_own_style};
+        let _lock = START_PANEL_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        struct Reset;
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                PIN_LAYOUT.lock().unwrap_or_else(|e| e.into_inner()).items.clear();
+                APPS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+                QUERY.set(String::new());
+                SCROLL.set(0);
+                FILTER_CACHE.set(None);
+                oxid_drag::cancel();
+                set_own_style(OwnStyle::Bar);
+            }
+        }
+        let _reset = Reset;
+        set_own_style(OwnStyle::Fixed(Style::Mac));
+        if !crate::mac() {
+            return; // WINRUST_STYLE preview overrides the own style
+        }
+        let pins = [r"shell:AppsFolder\OxidRowA", r"shell:AppsFolder\OxidRowB", r"shell:AppsFolder\OxidRowC"];
+        let app = |name: &str, path: &str| super::AppEntry::new(name.into(), crate::wide(path), false);
+        *PIN_LAYOUT.lock().unwrap() = PinLayout { items: pins.iter().map(|&p| StartItem::App(p.into())).collect() };
+        *APPS.lock().unwrap() = pins.iter().enumerate().map(|(i, &p)| app(&format!("Row {i}"), p)).collect();
+        let cfg = GlassCfg { favorites: false, recent: 0, ..GLASS_DEFAULT };
+        lend(Some((cfg, AutoHide::Off)), || {
+            QUERY.set(String::new());
+            SCROLL.set(0);
+            FILTER_CACHE.set(None);
+            let f = filtered();
+            assert!(SEG.get().at >= 2, "pinned rows lead the list even with recent=0");
+            let center = |rc: super::RECT| ((rc.left + rc.right) / 2, (rc.top + rc.bottom) / 2);
+            let hit_for = |path: &str| -> Option<(i32, i32)> {
+                let seg_at = SEG.get().at;
+                rects(Kind::Start).into_iter().find_map(|(rc, a)| {
+                    let super::Act::App(i) = a else { return None };
+                    (i < seg_at && f.get(i).is_some_and(|&ai| APPS.lock().unwrap().get(ai).is_some_and(|e| e.path_str == path))).then(|| center(rc))
+                })
+            };
+            let (x0, y0) = hit_for(pins[0]).expect("first pinned row has a real Start hit");
+            let (x1, y1) = hit_for(pins[1]).expect("second pinned row has a real Start hit");
+            let pgen = PINNED_GEN.get();
+            let mut d = oxid_drag::down(act_at(Kind::Start, x0, y0), null_mut(), x0, y0).expect("pinned rows defer their click");
+            assert!(oxid_drag::moved(&mut d, x1, y1), "crossing the threshold activates the drag");
+            assert!(oxid_drag::commit(d, x1, y1), "dropping on another pinned row reorders");
+            let paths: Vec<String> = PIN_LAYOUT.lock().unwrap().items.iter().map(|it| match it {
+                StartItem::App(p) => p.clone(),
+                StartItem::Group { .. } => String::new(),
+            }).collect();
+            assert_eq!(&paths[..2], &[pins[1], pins[0]], "row order follows the drop target");
+            assert_ne!(PINNED_GEN.get(), pgen, "reorder invalidates cached favourites");
+        });
+    }
+
+    #[test]
+    fn oxid_drag_balances_capture_and_recent_modes() {
+        use super::*;
+        use crate::fly::start::oxid_drag;
+        use crate::start_pins::{PinLayout, StartItem};
+        use winrust_common::style::{AutoHide, GLASS_DEFAULT, GlassCfg, OwnStyle, Style, lend, set_own_style};
+        let _lock = START_PANEL_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        unsafe { SetProcessDPIAware(); }
+        let hwnd = unsafe {
+            CreateWindowExW(WS_EX_NOACTIVATE, wide("STATIC").as_ptr(), null(), WS_POPUP | WS_VISIBLE, -32000, -32000, 100, 100, null_mut(), null_mut(), GetModuleHandleW(null()), null())
+        };
+        assert!(!hwnd.is_null());
+        FH.set(hwnd);
+        FLY.set(Some(Kind::Start));
+        struct Reset(HWND);
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                unsafe {
+                    oxid_drag::cancel();
+                    FLY.set(None);
+                    FH.set(null_mut());
+                    DestroyWindow(self.0);
+                }
+                PIN_LAYOUT.lock().unwrap_or_else(|e| e.into_inner()).items.clear();
+                APPS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+                QUERY.set(String::new());
+                SCROLL.set(0);
+                FILTER_CACHE.set(None);
+                set_own_style(OwnStyle::Bar);
+            }
+        }
+        let _reset = Reset(hwnd);
+        set_own_style(OwnStyle::Fixed(Style::Mac));
+        if !crate::mac() {
+            return;
+        }
+        let pins = [r"shell:AppsFolder\OxidCapA", r"shell:AppsFolder\OxidCapB", r"shell:AppsFolder\OxidCapC"];
+        let app = |name: &str, path: &str| AppEntry::new(name.into(), crate::wide(path), false);
+        *PIN_LAYOUT.lock().unwrap() = PinLayout { items: pins.iter().map(|&p| StartItem::App(p.into())).collect() };
+        *APPS.lock().unwrap() = pins.iter().enumerate().map(|(i, &p)| app(&format!("Cap {i}"), p))
+            .chain([app("Unpinned", r"shell:AppsFolder\OxidCapOther")]).collect();
+        let order = || PIN_LAYOUT.lock().unwrap().items.iter().map(|it| match it {
+            StartItem::App(p) => p.clone(),
+            StartItem::Group { .. } => String::new(),
+        }).collect::<Vec<_>>();
+        let lp = |x: i32, y: i32| ((y << 16) | (x & 0xffff)) as isize;
+        let center = |rc: RECT| ((rc.left + rc.right) / 2, (rc.top + rc.bottom) / 2);
+        let hit_for = |path: &str| -> Option<(i32, i32)> {
+            let f = filtered();
+            let seg_at = SEG.get().at;
+            rects(Kind::Start).into_iter().find_map(|(rc, a)| {
+                let ai = match a {
+                    Act::Fav(i) => Some(i),
+                    Act::App(i) if i < seg_at => f.get(i).copied(),
+                    _ => None,
+                }?;
+                (APPS.lock().unwrap().get(ai).is_some_and(|e| e.path_str == path)).then(|| center(rc))
+            })
+        };
+        let fav_hit = |path: &str| -> Option<(i32, i32)> {
+            rects(Kind::Start).into_iter().find_map(|(rc, a)| {
+                let Act::Fav(i) = a else { return None };
+                (APPS.lock().unwrap().get(i).is_some_and(|e| e.path_str == path)).then(|| center(rc))
+            })
+        };
+        let press = |x: i32, y: i32| unsafe {
+            proc(hwnd, WM_LBUTTONDOWN, 1, lp(x, y));
+            assert_eq!(GetCapture(), hwnd, "press captures the flyout");
+            assert!(oxid_drag::get().is_some(), "a pinned hit defers its click");
+        };
+        let released = || unsafe { GetCapture().is_null() && oxid_drag::get().is_none() };
+        let cfg = GlassCfg { favorites: true, recent: 0, ..GLASS_DEFAULT };
+        lend(Some((cfg, AutoHide::Off)), || {
+            QUERY.set(String::new());
+            SCROLL.set(0);
+            FILTER_CACHE.set(None);
+            let _ = filtered();
+            let (x0, y0) = fav_hit(pins[0]).expect("favourites tile hit");
+            let (x1, y1) = fav_hit(pins[1]).expect("second favourites tile hit");
+            let (_, act0) = act_at(Kind::Start, x0, y0).expect("favourites tile is the topmost hit");
+            let Act::Fav(ai0) = act0 else { panic!("favourites tile hit must be Act::Fav") };
+            assert_eq!(APPS.lock().unwrap()[ai0].path_str, pins[0], "favourites tile stands for the dragged pin");
+            let before = order();
+            press(x0, y0);
+            let mut d = oxid_drag::take().expect("drag state");
+            d.act = Act::PowerNo; // plain click without launching a synthetic app
+            oxid_drag::on_up(d, hwnd, x0, y0);
+            assert!(released(), "plain click balances capture");
+            assert_eq!(order(), before, "a click does not reorder");
+            unsafe { proc(hwnd, WM_CAPTURECHANGED, 0, 0); }
+            assert_eq!(order(), before, "capture change cannot finish a finished click");
+            press(x0, y0);
+            unsafe { proc(hwnd, WM_CAPTURECHANGED, 0, 0); }
+            assert!(released(), "cancel releases capture");
+            unsafe { proc(hwnd, WM_LBUTTONUP, 0, lp(x1, y1)); }
+            assert_eq!(order(), before, "cancellation does not reorder or launch");
+            press(x1, y1);
+            unsafe { proc(hwnd, WM_MOUSEMOVE, 1, lp(x0, y0)); }
+            assert_eq!(unsafe { GetCapture() }, hwnd, "active drag keeps the flyout capture");
+            assert!(oxid_drag::get().is_some_and(|d| d.active), "threshold activates the drag");
+            let (raw, a) = act_at(Kind::Start, x0, y0).expect("tile drop target");
+            assert!(matches!(a, Act::Fav(_)), "drop target is the favourites tile");
+            let t = oxid_drag::target_rc().expect("the drop target is highlighted");
+            assert_eq!((t.left, t.top, t.right, t.bottom), (raw.left, raw.top, raw.right, raw.bottom), "drop highlight is the exact favourites tile rect, not a listed row");
+            unsafe { proc(hwnd, WM_MOUSEMOVE, 0, lp(x0, y0)); }
+            assert!(released(), "button-lost move balances capture");
+            let swapped = order();
+            assert_eq!(&swapped[..2], &[pins[1], pins[0]], "button-lost move commits the active drag");
+            unsafe { proc(hwnd, WM_CAPTURECHANGED, 0, 0); proc(hwnd, WM_LBUTTONUP, 0, lp(x0, y0)); }
+            assert_eq!(order(), swapped, "no double-finish on capture change");
+            let (x0, y0) = fav_hit(pins[0]).expect("moved favourites tile hit");
+            let (x1, y1) = fav_hit(pins[1]).expect("second moved favourites tile hit");
+            press(x0, y0);
+            unsafe { proc(hwnd, WM_MOUSEMOVE, 1, lp(x1, y1)); proc(hwnd, WM_LBUTTONUP, 0, lp(x1, y1)); }
+            assert!(released(), "button up balances capture");
+            assert_eq!(order(), before, "button up commits the reorder");
+            unsafe { proc(hwnd, WM_CAPTURECHANGED, 0, 0); proc(hwnd, WM_LBUTTONUP, 0, lp(x1, y1)); }
+            assert_eq!(order(), before, "no double-finish on button up");
+        });
+        let cfg = GlassCfg { favorites: false, recent: 5, ..GLASS_DEFAULT };
+        lend(Some((cfg, AutoHide::Off)), || {
+            QUERY.set(String::new());
+            SCROLL.set(0);
+            FILTER_CACHE.set(None);
+            let f = filtered();
+            assert!(SEG.get().at >= 2, "pinned rows precede recent rows");
+            let (x0, y0) = hit_for(pins[0]).expect("real Pinned App row hit");
+            let (x1, y1) = hit_for(pins[1]).expect("second real Pinned App row hit");
+            assert!(f.len() > SEG.get().at, "recent or all rows follow the pinned prefix");
+            let non_pin = rects(Kind::Start).into_iter().find_map(|(rc, a)| matches!(a, Act::App(i) if i >= SEG.get().at).then(|| center(rc)));
+            assert!(oxid_drag::down(act_at(Kind::Start, x0, y0), null_mut(), x0, y0).is_some(), "Pinned App rows defer their click");
+            if let Some((x, y)) = non_pin {
+                assert!(oxid_drag::down(act_at(Kind::Start, x, y), null_mut(), x, y).is_none(), "recent and all rows launch directly");
+            }
+            let mut d = oxid_drag::down(act_at(Kind::Start, x0, y0), null_mut(), x0, y0).expect("pinned row drag");
+            assert!(oxid_drag::moved(&mut d, x1, y1));
+            let (raw, _) = act_at(Kind::Start, x1, y1).expect("second row hit");
+            let t = oxid_drag::target_rc().expect("pinned row drop target is highlighted");
+            assert_eq!((t.left, t.top, t.right, t.bottom), (raw.left, raw.top, raw.right, raw.bottom), "drop target is the raw row rect before the painter insets it");
+            let (x2, y2) = hit_for(pins[2]).expect("third real Pinned App row hit");
+            assert!(!oxid_drag::moved(&mut d, x2, y2), "later moves stay in the same drag");
+            let (raw2, _) = act_at(Kind::Start, x2, y2).expect("third row hit");
+            let t2 = oxid_drag::target_rc().expect("drop highlight follows later moves");
+            assert_eq!((t2.left, t2.top, t2.right, t2.bottom), (raw2.left, raw2.top, raw2.right, raw2.bottom), "drop target tracks the cursor on later moves");
+            oxid_drag::cancel();
+        });
     }
 
     #[test]
@@ -1181,6 +1475,7 @@ mod classic_flyout_tests {
 
     #[test]
     fn quick_and_volume_sliders_round_trip_drawn_thumb_under_scaling() {
+        let _guard = super::fly_tests::START_PANEL_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         const SCALES: [f32; 6] = [1.0, 1.25, 1.5, 1.75, 2.0, 2.5];
 
         // 96 DPI regression values from #3460: non-Oxid Quick Settings volume and brightness rows 64..296

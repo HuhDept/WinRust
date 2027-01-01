@@ -2,6 +2,7 @@ use super::*;
 pub(in crate::fly::draw) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn Fn(Act) -> bool, [f_txt, f_small, f_glyph, f_gs, f_semi]: [HFONT; 5]) {
     let k = Kind::Start;
     let rs = rects(k);
+    let drop_rc = crate::fly::start::oxid_drag::target_rc();
     let white = rgb(255, 255, 255);
     let line = crate::mac::hair();
     let q = QUERY.with_borrow(|q| q.clone());
@@ -57,7 +58,8 @@ pub(in crate::fly::draw) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn 
             let Act::Fav(_) = *a else { continue };
             let Some(app) = names.get(n) else { break };
             n += 1;
-            crate::mac::wash(dc, *rc, if hot(*a) { 0.09 } else { 0.0 }, sc(14));
+            let drop = drop_rc.is_some_and(|t| t.left == rc.left && t.top == rc.top);
+            crate::mac::wash(dc, *rc, if drop { 0.12 } else if hot(*a) { 0.09 } else { 0.0 }, sc(14));
             let sz = sc(44);
             let ic = ICONS.with_borrow_mut(|m| *m.entry(app.1.clone()).or_insert_with(|| lnk_icon_at(&app.1, sz.max(sc(48)).max(icon_px()))));
             let ix = (rc.left + rc.right - sz) / 2;
@@ -112,6 +114,8 @@ pub(in crate::fly::draw) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn 
             fill(dc, RECT { left: rc.left + sc(10), top: rc.top, right: rc.right - sc(10), bottom: rc.top + sc(1).max(1) }, line, 0);
         }
         let fresh = q.is_empty() && i >= seg.at && i < seg.at + seg.new; // installed lately, not opened yet
+        let drop = drop_rc.is_some_and(|t| t.left == rc.left && t.top == rc.top);
+        let lit = hot(*a);
         let rc = RECT { top: rc.top + sc(2), bottom: rc.bottom - sc(2), ..*rc };
         let chosen = i == sel && !lead;
         let pulse = JUST.with_borrow(|j| {
@@ -127,7 +131,7 @@ pub(in crate::fly::draw) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn 
         if chosen {
             fill(dc, rc, mix(pal().accent, white, 0.25 * pulse), sc(12));
         } else {
-            crate::mac::wash(dc, rc, if hot(*a) { 0.07 } else { 0.0 } + 0.2 * pulse, sc(12));
+            crate::mac::wash(dc, rc, (if drop { 0.12 } else if lit { 0.07 } else { 0.0 }) + 0.2 * pulse, sc(12));
         }
         let ink = |c: u32| if chosen { white } else { c };
         let id = app.path_str.as_str();

@@ -65,6 +65,9 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                     }
                 }
             }
+            if let Some(d) = oxid_drag::get() {
+                oxid_drag::on_move(d, wp, x, y);
+            }
             if DRAG.get() != 0 {
                 let changed = if DRAG.get() == 3 {
                     mixer::drag_move(x)
@@ -136,7 +139,9 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                     }
                 } else {
                     if let Act::StartLetter(i) = a { start_bar::press_letter(hw, i, rc); }
-                    run_act(a, rc, x);
+                    if !(k == Kind::Start && oxid_drag::down(hit, hw, x, y).is_some()) {
+                        run_act(a, rc, x);
+                    }
                 }
             } else if k == Kind::Start && needs_focus_on_start_click(GetFocus(), hw, PREVIEW.load(Relaxed)) {
                 // Search is painted by Start itself. No edit control takes focus when the user clicks the field.
@@ -215,6 +220,9 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
             end_group_rename_drag();
             if let Some(d) = PIN_DRAG.take() {
                 finish_pin_drag(hw, d, x, y);
+            }
+            if let Some(d) = oxid_drag::take() {
+                oxid_drag::on_up(d, hw, x, y);
             }
             if let Some(g) = TILE_GRAB.take() {
                 ReleaseCapture();

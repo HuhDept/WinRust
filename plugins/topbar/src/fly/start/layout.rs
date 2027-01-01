@@ -216,7 +216,7 @@ pub(in crate::fly) fn pick_recent(apps: &[(usize, u64, u64, u32)], now: u64, n: 
 
 /// When each Start entry was installed, unix seconds, by its path: a shortcut by the day it was made, a store app by
 /// the day its data folder was. Read by load_apps.
-pub(super) static BORN: Mutex<Option<std::collections::HashMap<String, u64>>> = Mutex::new(None);
+pub(in crate::fly) static BORN: Mutex<Option<std::collections::HashMap<String, u64>>> = Mutex::new(None);
 
 pub(super) fn born_of(path: &str) -> u64 {
     let file = if let Some(id) = path.strip_prefix(r"shell:AppsFolder\") {
