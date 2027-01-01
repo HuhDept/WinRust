@@ -183,7 +183,8 @@ impl Gpu {
             ..Default::default()
         }))
         .map_err(|e| format!("no graphics adapter: {e}"))?;
-        let adapter_dur = adapter_t.elapsed();
+        let adapter_end = Instant::now();
+        let adapter_dur = adapter_end.saturating_duration_since(adapter_t);
         let features = adapter.features() & wgpu::Features::TIMESTAMP_QUERY;
         let device_t = Instant::now();
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
@@ -194,7 +195,8 @@ impl Gpu {
             ..Default::default()
         }))
         .map_err(|e| format!("no graphics device: {e}"))?;
-        let device_dur = device_t.elapsed();
+        let device_end = Instant::now();
+        let device_dur = device_end.saturating_duration_since(device_t);
         // Log uncaptured GPU errors and device loss instead of panicking in abort-on-panic hosts.
         device.on_uncaptured_error(Arc::new(|err: wgpu::Error| {
             log::error!("wgpu uncaptured error: {err}");
@@ -205,7 +207,10 @@ impl Gpu {
             log::error!("wgpu device lost ({reason:?}): {msg}");
             flag.store(true, Ordering::Relaxed);
         });
-        Ok((Self { instance, adapter, device, queue, lost }, GpuTimings { adapter: adapter_dur, device: device_dur }))
+        Ok((
+            Self { instance, adapter, device, queue, lost },
+            GpuTimings { adapter: adapter_dur, adapter_end, device: device_dur, device_end },
+        ))
     }
 
     pub fn describe(&self) -> String {
@@ -216,13 +221,9 @@ impl Gpu {
 
 pub(crate) struct GpuTimings {
     pub(crate) adapter: Duration,
+    pub(crate) adapter_end: Instant,
     pub(crate) device: Duration,
-}
-
-pub(crate) struct RendererTimings {
-    pub(crate) shaders: Duration,
-    pub(crate) pipelines: Duration,
-    pub(crate) rest: Duration,
+    pub(crate) device_end: Instant,
 }
 
 #[repr(C)]
@@ -302,6 +303,15 @@ struct Timing {
     large: bool,
 }
 
+pub(crate) struct RendererTimings {
+    pub(crate) shaders: Duration,
+    pub(crate) shaders_end: Instant,
+    pub(crate) pipelines: Duration,
+    pub(crate) pipelines_end: Instant,
+    pub(crate) rest: Duration,
+    pub(crate) rest_end: Instant,
+}
+
 pub struct Renderer {
     device: wgpu::Device,
     queue: wgpu::Queue,
@@ -379,8 +389,9 @@ impl Renderer {
         let glass_mod = module("glass", format!("{common}\n{}", include_str!("glass.wgsl")));
         let blur_mod = module("blur", include_str!("blur.wgsl").into());
         let stats_mod = module("stats", include_str!("stats.wgsl").into());
-        let shaders = shaders_t.elapsed();
-        let pipelines_t = Instant::now();
+        let shaders_end = Instant::now();
+        let shaders = shaders_end.saturating_duration_since(shaders_t);
+        let pipelines_t = shaders_end;
 
         let vf = wgpu::ShaderStages::VERTEX_FRAGMENT;
         let fr = wgpu::ShaderStages::FRAGMENT;
@@ -545,8 +556,9 @@ impl Renderer {
             compilation_options: Default::default(),
             cache: None,
         });
-        let pipelines = pipelines_t.elapsed();
-        let rest_t = Instant::now();
+        let pipelines_end = Instant::now();
+        let pipelines = pipelines_end.saturating_duration_since(pipelines_t);
+        let rest_t = pipelines_end;
 
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("linear"),
@@ -667,7 +679,9 @@ impl Renderer {
             frame_stats: FrameStats::default(),
         };
         r.add_image(1, 1, &[255; 4]);
-        (r, RendererTimings { shaders, pipelines, rest: rest_t.elapsed() })
+        let rest_end = Instant::now();
+        let rest = rest_end.saturating_duration_since(rest_t);
+        (r, RendererTimings { shaders, shaders_end, pipelines, pipelines_end, rest, rest_end })
     }
 
     fn atlas_group(

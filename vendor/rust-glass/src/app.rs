@@ -180,13 +180,20 @@ struct Trace {
     out: std::io::BufWriter<std::fs::File>,
     /// First input since the last frame, and what it was.
     input: Option<(Instant, &'static str)>,
+    start: Instant,
+    resumed_from: Option<Instant>,
 }
 
 impl Trace {
     fn open() -> Option<Self> {
         let path = std::env::var_os("RUST_GLASS_TRACE")?;
         match std::fs::File::create(&path) {
-            Ok(f) => Some(Trace { out: std::io::BufWriter::new(f), input: None }),
+            Ok(f) => Some(Trace {
+                out: std::io::BufWriter::new(f),
+                input: None,
+                start: Instant::now(),
+                resumed_from: None,
+            }),
             Err(e) => {
                 log::warn!("cannot write the trace to {}: {e}", path.to_string_lossy());
                 None
@@ -194,8 +201,13 @@ impl Trace {
         }
     }
 
-    fn stage(&mut self, start: Instant, stage: &str, dur: Duration, detail: Option<&str>) {
-        let _ = writeln!(self.out, "{}", format_startup_stage(start.elapsed(), stage, dur, detail));
+    fn stage(&mut self, stage: &str, dur: Duration, detail: Option<&str>) {
+        self.stage_at(Instant::now(), stage, dur, detail);
+    }
+
+    fn stage_at(&mut self, end: Instant, stage: &str, dur: Duration, detail: Option<&str>) {
+        let elapsed = end.saturating_duration_since(self.start);
+        let _ = writeln!(self.out, "{}", format_startup_stage(elapsed, stage, dur, detail));
         let _ = self.out.flush();
     }
 }
@@ -260,20 +272,19 @@ fn pick_surface_format(formats: &[wgpu::TextureFormat]) -> Option<wgpu::TextureF
 fn graphics(
     window: &Arc<Window>,
     o: &Options,
-    start: Instant,
     mut trace: Option<&mut Trace>,
 ) -> Result<(Gpu, wgpu::Surface<'static>, wgpu::SurfaceConfiguration, Renderer), String> {
     let inst_t = Instant::now();
     let instance = Gpu::instance();
     let surface = instance.create_surface(window.clone()).map_err(|e| e.to_string())?;
     if let Some(t) = trace.as_deref_mut() {
-        t.stage(start, "gpu_instance", inst_t.elapsed(), None);
+        t.stage("gpu_instance", inst_t.elapsed(), None);
     }
     let (gpu, gpu_timings) = Gpu::new_timed(instance, Some(&surface), o.low_power)?;
-    let desc = gpu.describe();
     if let Some(t) = trace.as_deref_mut() {
-        t.stage(start, "gpu_adapter", gpu_timings.adapter, Some(&desc));
-        t.stage(start, "gpu_device", gpu_timings.device, None);
+        let desc = gpu.describe();
+        t.stage_at(gpu_timings.adapter_end, "gpu_adapter", gpu_timings.adapter, Some(&desc));
+        t.stage_at(gpu_timings.device_end, "gpu_device", gpu_timings.device, None);
     }
     let surf_t = Instant::now();
     let caps = surface.get_capabilities(&gpu.adapter);
@@ -289,15 +300,15 @@ fn graphics(
     config.desired_maximum_frame_latency = 1;
     surface.configure(&gpu.device, &config);
     if let Some(t) = trace.as_deref_mut() {
-        t.stage(start, "surface_config", surf_t.elapsed(), None);
+        t.stage("surface_config", surf_t.elapsed(), None);
     }
     let (renderer, ren_timings) = Renderer::new_timed(&gpu, format);
     if let Some(t) = trace.as_deref_mut() {
-        t.stage(start, "shaders", ren_timings.shaders, None);
-        t.stage(start, "pipelines", ren_timings.pipelines, None);
-        t.stage(start, "renderer_buffers", ren_timings.rest, None);
+        t.stage_at(ren_timings.shaders_end, "shaders", ren_timings.shaders, None);
+        t.stage_at(ren_timings.pipelines_end, "pipelines", ren_timings.pipelines, None);
+        t.stage_at(ren_timings.rest_end, "renderer_buffers", ren_timings.rest, None);
     }
-    log::info!("rendering on {desc}");
+    log::info!("rendering on {}", gpu.describe());
     Ok((gpu, surface, config, renderer))
 }
 
@@ -344,17 +355,21 @@ struct Host<A: App> {
 ///
 /// Returns an error when the window or the GPU cannot be set up.
 pub fn run(options: Options, app: impl App + 'static) -> Result<(), String> {
-    let start = Instant::now();
     let mut trace = Trace::open();
+    let start = Instant::now();
+    if let Some(t) = trace.as_mut() {
+        t.start = start;
+    }
     let el_t = Instant::now();
     let el = EventLoop::<HostEvent>::with_user_event().build().map_err(|e| e.to_string())?;
     if let Some(t) = trace.as_mut() {
-        t.stage(start, "event_loop", el_t.elapsed(), None);
+        t.stage("event_loop", el_t.elapsed(), None);
     }
     let ctx_t = Instant::now();
     let ctx = Context::new();
     if let Some(t) = trace.as_mut() {
-        t.stage(start, "context_fonts", ctx_t.elapsed(), None);
+        t.stage("context_fonts", ctx_t.elapsed(), None);
+        t.resumed_from = Some(Instant::now());
     }
     let mut host = Host {
         app,
@@ -404,6 +419,11 @@ impl<A: App> Host<A> {
             },
             None => attrs,
         };
+        if let Some(t) = self.trace.as_mut()
+            && let Some(from) = t.resumed_from.take()
+        {
+            t.stage("event_loop_resumed", from.elapsed(), None);
+        }
         let win_t = Instant::now();
         let window = Arc::new(el.create_window(attrs).map_err(|e| e.to_string())?);
         let proxy = self.proxy.clone();
@@ -414,9 +434,9 @@ impl<A: App> Host<A> {
         let access = accesskit_winit::Adapter::with_event_loop_proxy(el, &window, self.proxy.clone());
         fit_on_screen(&window);
         if let Some(t) = self.trace.as_mut() {
-            t.stage(self.start, "window", win_t.elapsed(), None);
+            t.stage("window", win_t.elapsed(), None);
         }
-        let (gpu, surface, config, renderer) = graphics(&window, o, self.start, self.trace.as_mut())?;
+        let (gpu, surface, config, renderer) = graphics(&window, o, self.trace.as_mut())?;
         Ok(Live { window, gpu, surface, config, renderer, cursor: Cursor::Default, access, ime: None })
     }
 
@@ -433,7 +453,7 @@ impl<A: App> Host<A> {
         let next = renderer.next_image();
         // A window can have only one surface, so the old one goes first.
         drop((renderer, surface, config, gpu));
-        let (gpu, surface, config, mut renderer) = graphics(&window, &self.options, self.start, None)?;
+        let (gpu, surface, config, mut renderer) = graphics(&window, &self.options, None)?;
         renderer.restore_images(&self.images, next);
         self.ctx.text.rebuild();
         self.live = Some(Live { window, gpu, surface, config, renderer, cursor, access, ime });
@@ -698,18 +718,18 @@ impl<A: App> ApplicationHandler<HostEvent> for Host<A> {
                 let wc_t = Instant::now();
                 self.app.window_created(&l.window);
                 if let Some(t) = self.trace.as_mut() {
-                    t.stage(self.start, "window_created", wc_t.elapsed(), None);
+                    t.stage("window_created", wc_t.elapsed(), None);
                 }
                 self.live = Some(l);
                 let setup_t = Instant::now();
                 self.app.setup(&mut self.ctx);
                 if let Some(t) = self.trace.as_mut() {
-                    t.stage(self.start, "app_setup", setup_t.elapsed(), None);
+                    t.stage("app_setup", setup_t.elapsed(), None);
                 }
                 let frame_t = Instant::now();
                 self.frame();
                 if let Some(t) = self.trace.as_mut() {
-                    t.stage(self.start, "first_frame", frame_t.elapsed(), None);
+                    t.stage("first_frame", frame_t.elapsed(), None);
                 }
                 if let Some(l) = &self.live
                     && self.options.visible
@@ -717,11 +737,11 @@ impl<A: App> ApplicationHandler<HostEvent> for Host<A> {
                     let vis_t = Instant::now();
                     l.window.set_visible(true);
                     if let Some(t) = self.trace.as_mut() {
-                        t.stage(self.start, "set_visible", vis_t.elapsed(), None);
+                        t.stage("set_visible", vis_t.elapsed(), None);
                     }
                 }
                 if let Some(t) = self.trace.as_mut() {
-                    t.stage(self.start, "total", self.start.elapsed(), None);
+                    t.stage("total", self.start.elapsed(), None);
                 }
                 self.redraw = true;
                 self.run_commands(el);
