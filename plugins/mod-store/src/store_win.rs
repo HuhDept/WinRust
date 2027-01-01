@@ -39,6 +39,7 @@ pub enum Hit {
     Retry,
     Card(usize),   // index into the visible list
     Button(usize), // its Install / Remove button
+    Update(usize), // its Update button (when a checked mod has a newer signed version)
     Logs(usize),     // an installed script mod's log
     Settings(usize), // its settings file (once the mod has made one)
     Folder,
@@ -130,11 +131,17 @@ fn button_rect((_, _, r, b): (i32, i32, i32, i32)) -> (i32, i32, i32, i32) {
     (r - 18 - 128, b - 18 - 34, r - 18, b - 18)
 }
 
-/// The small round buttons left of Install / Remove: 0 the log, 1 the settings.
-fn tool_rect(card: (i32, i32, i32, i32), k: i32) -> (i32, i32, i32, i32) {
+/// The Update button sits left of Remove.
+fn update_rect(card: (i32, i32, i32, i32)) -> (i32, i32, i32, i32) {
     let b = button_rect(card);
-    let r = b.0 - 10 - k * 44;
-    (r - 34, b.1, r, b.3)
+    (b.0 - 92, b.1, b.0 - 8, b.3)
+}
+
+/// The small round buttons left of Install / Remove (or Update): 0 the log, 1 the settings.
+fn tool_rect(card: (i32, i32, i32, i32), k: i32, update: bool) -> (i32, i32, i32, i32) {
+    let left = if update { update_rect(card).0 } else { button_rect(card).0 };
+    let r = left - 10 - k * 44;
+    (r - 34, button_rect(card).1, r, button_rect(card).3)
 }
 
 /// Where an installed mod keeps its own files (script.rs).
@@ -258,10 +265,17 @@ fn hits() -> Vec<((i32, i32, i32, i32), Hit)> {
             continue; // a local mod has nothing to install, remove or update from the store
         }
         v.push((button_rect(r), Hit::Button(k)));
+        let upd = match rows[k] {
+            Row::Mod(i) => ss(|s| s.list.as_ref().and_then(|l| l.as_ref()).and_then(|l| l.get(i)).is_some_and(|x| crate::actions::update_available(&x.0.file))),
+            Row::Local(_) => false,
+        };
+        if upd {
+            v.push((update_rect(r), Hit::Update(k)));
+        }
         if let Some(c) = tools_of(rows[k]) {
-            v.push((tool_rect(r, 0), Hit::Logs(k)));
+            v.push((tool_rect(r, 0, upd), Hit::Logs(k)));
             if c.settings_file().exists() {
-                v.push((tool_rect(r, 1), Hit::Settings(k)));
+                v.push((tool_rect(r, 1, upd), Hit::Settings(k)));
             }
         }
     }

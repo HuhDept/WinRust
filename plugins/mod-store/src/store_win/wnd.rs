@@ -197,6 +197,15 @@ unsafe fn click(h: HWND, hit: Option<Hit>) {
                 crate::actions::start_download(h, &e.file, ok); // download on a thread → WM_MODGOT → mod_got → refresh()
             }
         }
+        Some(Hit::Update(k)) => {
+            let Some(Row::Mod(i)) = shown().get(k).copied() else { return };
+            let Some((e, ok)) = ss(|s| s.list.as_ref().and_then(|l| l.as_ref()).and_then(|l| l.get(i).cloned())) else { return };
+            if ss(|s| s.busy.is_some()) || !crate::actions::update_available(&e.file) {
+                return;
+            }
+            ss(|s| s.busy = Some(e.file.clone()));
+            crate::actions::start_download(h, &e.file, ok);
+        }
         Some(Hit::Logs(k)) => {
             if let Some(c) = shown().get(k).copied().and_then(tools_of) {
                 edit(&c.log_file(), "");

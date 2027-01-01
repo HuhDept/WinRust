@@ -21,7 +21,7 @@ fn read_cached_verified() -> HashMap<String, String> {
         .unwrap_or_default()
 }
 
-fn checked_map() -> HashMap<String, String> {
+pub(crate) fn checked_map() -> HashMap<String, String> {
     let mut c = CHECKED.lock().unwrap();
     c.get_or_insert_with(read_cached_verified).clone()
 }
@@ -102,6 +102,17 @@ pub(crate) unsafe fn start_download(h: HWND, file: &str, checked: bool) {
     });
 }
 
+/// Whether an installed checked mod differs from the version in the signed list.
+pub(crate) fn update_available(file: &str) -> bool {
+    if !mods::installed(file) {
+        return false;
+    }
+    let Some(want) = checked_map().get(file).cloned() else { return false };
+    let Some(d) = mods::dir() else { return false };
+    let Ok(text) = fs::read(d.join(file)) else { return false };
+    signed::sha256_hex(&text) != want
+}
+
 const VIEW_BAR_SPOTIFY_MOD: &str = "view-bar-spotify.txt";
 const VIEW_BAR_SPOTIFY_CLOSE_EVENT: &str = "ViewBarSpotify.rust.close";
 
@@ -147,7 +158,8 @@ pub(crate) unsafe fn mod_got(h: HWND, got: ModGot) {
         }).collect();
         trf!("rust_search.it_runs_with_your_normal", what.join("\n"))
     };
-    let ask = trf!("rust_search.install_the_mod", file = file, mark = mark, body = body);
+    let updating = mods::installed(&file);
+    let ask = if updating { trf!("rust_search.update_the_mod", file = file, mark = mark, body = body) } else { trf!("rust_search.install_the_mod", file = file, mark = mark, body = body) };
     if ask_box(h, &ask, MB_YESNO | if checked { MB_ICONQUESTION } else { MB_ICONWARNING }) != IDYES {
         return;
     }
