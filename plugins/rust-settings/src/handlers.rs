@@ -113,6 +113,9 @@ pub(super) unsafe fn on_lbuttondown(hwnd: HWND, lp: LPARAM) -> LRESULT {
             }
         });
         if on_bar {
+            if let Some(ed) = APP.with_borrow(|a| (a.edit != 0 && PtInRect(&bar(rc.right, rc.bottom, a.dpi).1, POINT { x, y }) != 0).then_some(a.edit as HWND)) {
+                SetFocus(ed);
+            }
             InvalidateRect(hwnd, null(), 0); // the row under the bar is not what was clicked
             return 0;
         }

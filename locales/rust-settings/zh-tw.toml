@@ -69,6 +69,7 @@
 "rust_settings.always_hide" = "一律隱藏"
 "rust_settings.file_manager" = "檔案總管"
 "rust_settings.file_name_extensions" = "副檔名"
+"rust_settings.double_click_empty_space_goes_up" = "連按兩下空白處返回上層資料夾"
 "rust_settings.deletion" = "刪除"
 "rust_settings.default_shift_delete_to_yes" = "Shift+Delete 預設選取「是」"
 "rust_settings.shift_delete_skips_confirmation" = "Shift+Delete 略過確認"

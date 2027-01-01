@@ -69,6 +69,7 @@
 "rust_settings.always_hide" = "Всегда скрывать"
 "rust_settings.file_manager" = "Файловый проводник"
 "rust_settings.file_name_extensions" = "Расширения файлов"
+"rust_settings.double_click_empty_space_goes_up" = "Двойной щелчок по пустому месту переходит вверх"
 "rust_settings.deletion" = "Удаление"
 "rust_settings.default_shift_delete_to_yes" = "По умолчанию «Да» для Shift+Delete"
 "rust_settings.shift_delete_skips_confirmation" = "Shift+Delete без подтверждения"

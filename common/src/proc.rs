@@ -186,6 +186,60 @@ pub fn is_folder_host(pid: u32) -> bool {
     exe_path(pid).is_some_and(|p| is_windows_explorer_path(&p)) && cmdline(pid).is_some_and(|c| is_folder_host_cmdline(&c))
 }
 
+/// Whether `c` launches `exe_path` with `--desktop` as its first argument (`argv[1]`),
+/// matching `plugins/rust-explorer/src/main.rs`.
+fn is_desktop_cmdline(c: &str, exe_path: &str) -> bool {
+    let trimmed = c.trim_start();
+    let exe_lower = exe_path.to_lowercase();
+    let rest = split_exe(trimmed)
+        .filter(|(exe, _)| exe.to_lowercase() == exe_lower)
+        .map(|(_, after)| after)
+        .or_else(|| {
+            // Unquoted paths with spaces (e.g. C:\Program Files\rust-explorer\rust-explorer.exe --desktop).
+            let exe_len = exe_path.len();
+            trimmed
+                .get(..exe_len)
+                .filter(|p| p.to_lowercase() == exe_lower)
+                .and_then(|_| {
+                    let after = &trimmed[exe_len..];
+                    (after.is_empty() || after.starts_with(char::is_whitespace))
+                        .then(|| after.trim_start())
+                })
+        });
+    rest.and_then(split_exe).is_some_and(|(arg, _)| arg == "--desktop")
+}
+
+/// Verifies each process runs from `exe` with `--desktop` as its first argument on one handle
+/// (no PID-reuse race), terminates it, and waits briefly for it to exit so `Progman` is released
+/// before Windows Explorer is restarted. Leaves regular file manager windows alone.
+pub fn kill_desktop(exe: &std::path::Path) -> usize {
+    use windows_sys::Win32::System::Threading::{QueryFullProcessImageNameW, WaitForSingleObject};
+    let want = exe.to_string_lossy().to_lowercase();
+    let Some(name) = exe.file_name().map(|n| n.to_string_lossy().into_owned()) else { return 0 };
+    let mut killed = 0;
+    for pid in pids(&name) {
+        unsafe {
+            // PROCESS_TERMINATE | PROCESS_QUERY_INFORMATION | PROCESS_VM_READ | SYNCHRONIZE
+            let h = OpenProcess(0x0010_0411, 0, pid);
+            if h.is_null() {
+                continue;
+            }
+            let (mut b, mut n) = ([0u16; 520], 520u32);
+            let matched = QueryFullProcessImageNameW(h, 0, b.as_mut_ptr(), &mut n) != 0 && {
+                let img = String::from_utf16_lossy(&b[..n as usize]);
+                img.to_lowercase() == want
+                    && cmdline_handle(h).is_some_and(|c| is_desktop_cmdline(&c, &img))
+            };
+            if matched && TerminateProcess(h, 1) != 0 {
+                WaitForSingleObject(h, 2_000);
+                killed += 1;
+            }
+            CloseHandle(h);
+        }
+    }
+    killed
+}
+
 /// Verifies `pid` is a Windows folder host and terminates it using the same process handle (no PID-reuse race).
 pub fn kill_folder_host(pid: u32) -> bool {
     use windows_sys::Win32::System::Threading::QueryFullProcessImageNameW;
@@ -333,7 +387,7 @@ pub fn start_shell_explorer_fallback() -> std::io::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_custom_shell_value, is_folder_host_cmdline, is_shell_cmdline, start_shell_explorer_with};
+    use super::{is_custom_shell_value, is_desktop_cmdline, is_folder_host_cmdline, is_shell_cmdline, start_shell_explorer_with};
     use std::cell::RefCell;
 
     #[test]
@@ -441,6 +495,19 @@ mod tests {
         assert!(!is_folder_host_cmdline(r"C:\Windows\explorer.exe /NoUACCheck"));
         assert!(!is_folder_host_cmdline(r"C:\Program Files\Not Explorer\myexplorer.exe C:\Users"));
         assert!(!is_folder_host_cmdline(r"C:\Windows\notepad.exe C:\Users"));
+    }
+
+    #[test]
+    fn only_first_arg_desktop_matches_rs_desktop() {
+        let exe = r"C:\Program Files\rust-explorer\rust-explorer.exe";
+        assert!(is_desktop_cmdline(r#""C:\Program Files\rust-explorer\rust-explorer.exe" --desktop"#, exe));
+        assert!(is_desktop_cmdline(r#""C:\Program Files\rust-explorer\rust-explorer.exe" "--desktop""#, exe));
+        assert!(is_desktop_cmdline(r"C:\Program Files\rust-explorer\rust-explorer.exe --desktop", exe));
+        assert!(!is_desktop_cmdline(r#""C:\Program Files\rust-explorer\rust-explorer.exe""#, exe));
+        assert!(!is_desktop_cmdline(r#""C:\Program Files\rust-explorer\rust-explorer.exe" C:\Users\me\--desktop"#, exe));
+        assert!(!is_desktop_cmdline(r#""C:\Program Files\rust-explorer\rust-explorer.exe" --new-window --desktop"#, exe));
+        assert!(!is_desktop_cmdline(r#""C:\Program Files\rust-explorer\rust-explorer.exe" --desktop-other"#, exe));
+        assert!(!is_desktop_cmdline(r#""C:\Other\rust-explorer.exe" --desktop"#, exe));
     }
 
     #[test]

@@ -69,6 +69,7 @@
 "rust_settings.always_hide" = "常に非表示"
 "rust_settings.file_manager" = "ファイル エクスプローラー"
 "rust_settings.file_name_extensions" = "ファイル名の拡張子"
+"rust_settings.double_click_empty_space_goes_up" = "空白のダブルクリックで上のフォルダーへ移動"
 "rust_settings.deletion" = "削除"
 "rust_settings.default_shift_delete_to_yes" = "Shift+Delete の既定を「はい」にする"
 "rust_settings.shift_delete_skips_confirmation" = "Shift+Delete で確認を省略"

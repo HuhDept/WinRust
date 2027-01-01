@@ -69,6 +69,7 @@
 "rust_settings.always_hide" = "Toujours masquer"
 "rust_settings.file_manager" = "Explorateur de fichiers"
 "rust_settings.file_name_extensions" = "Extensions de fichiers"
+"rust_settings.double_click_empty_space_goes_up" = "Double-cliquer sur un espace vide pour remonter"
 "rust_settings.deletion" = "Suppression"
 "rust_settings.default_shift_delete_to_yes" = "Sélectionner Oui par défaut pour Maj+Suppr"
 "rust_settings.shift_delete_skips_confirmation" = "Maj+Suppr sans confirmation"

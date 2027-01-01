@@ -69,6 +69,7 @@
 "rust_settings.always_hide" = "Sempre ocultar"
 "rust_settings.file_manager" = "Gerenciador de arquivos"
 "rust_settings.file_name_extensions" = "Extensões de arquivo"
+"rust_settings.double_click_empty_space_goes_up" = "Clique duplo no espaço vazio para subir"
 "rust_settings.deletion" = "Exclusão"
 "rust_settings.default_shift_delete_to_yes" = "Definir Sim como padrão para Shift+Delete"
 "rust_settings.shift_delete_skips_confirmation" = "Shift+Delete sem confirmação"
