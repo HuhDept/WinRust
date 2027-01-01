@@ -182,6 +182,7 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             let cw = get_metrics().1;
             let mut x = 0;
             for w in cw {
+                if w <= 0 { continue; }
                 x += w;
                 if x > 1 && x < cr.right { fill(dc, rc(x - 1, top, x, cr.bottom), pal().line, 0); }
             }
@@ -282,26 +283,38 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             }
             SelectObject(dc, f_det as HFONT);
             let dim = clipcue::ink(if sel { mix(pal().dim, pal().text, 0.45) } else { pal().dim }, card, clip);
-            let details = if drives { drive_text(&name, 1) } else { friendly_date(time) };
-            text(dc, &details, rc(x[1] + sc(CELL_LEFT), pill.top, x[2] - sc(CELL_RIGHT), pill.bottom), dim, DT_LEFT);
-            if let Some(cap) = if drives { drive_info(&name).and_then(|d| d.2) } else { None } {
-                // how full the drive is, right of its free space; a column too narrow for both keeps the number
-                let (right, mid) = (x[2] - sc(10), (pill.top + pill.bottom) / 2);
-                if x[1] + sc(20) + label_width(dc, &details) <= right - sc(USAGE_W) {
-                    usage_bar(dc, rc(right - sc(USAGE_W), mid - sc(3), right, mid - sc(3) + sc(7)), card, cap);
+            let (left_inset, right_inset) = (sc(CELL_LEFT), sc(CELL_RIGHT));
+            let cell = |left, right| rc(left + left_inset, pill.top, right - right_inset, pill.bottom);
+            // DrawText clips to the padded cell; a collapsed column has no drawable rectangle.
+            let date_r = cell(x[1], x[2]);
+            if overlays::non_empty_rect(date_r) {
+                let details = if drives { drive_text(&name, 1) } else { friendly_date(time) };
+                text(dc, &details, date_r, dim, DT_LEFT);
+                if let Some(cap) = if drives { drive_info(&name).and_then(|d| d.2) } else { None } {
+                    // how full the drive is, right of its free space; a column too narrow for both keeps the number
+                    let (right, mid) = (x[2] - sc(10), (pill.top + pill.bottom) / 2);
+                    if x[1] + sc(20) + label_width(dc, &details) <= right - sc(USAGE_W) {
+                        usage_bar(dc, rc(right - sc(USAGE_W), mid - sc(3), right, mid - sc(3) + sc(7)), card, cap);
+                    }
                 }
             }
-            let kind = if drives { drive_text(&name, 2) } else { type_text(&name, is_dir) };
-            text(dc, &kind, rc(x[2] + sc(CELL_LEFT), pill.top, x[3] - sc(CELL_RIGHT), pill.bottom), dim, DT_LEFT | DT_END_ELLIPSIS);
-            if cw[3] > 0 {
+            let type_r = cell(x[2], x[3]);
+            if overlays::non_empty_rect(type_r) {
+                let kind = if drives { drive_text(&name, 2) } else { type_text(&name, is_dir) };
+                text(dc, &kind, type_r, dim, DT_LEFT | DT_END_ELLIPSIS);
+            }
+            let mut size_r = size_cell(RECT { right: x[4].min(pill.right), ..pill }, cw[3]);
+            size_r.left = size_r.left.max(x[3] + left_inset);
+            if overlays::non_empty_rect(size_r) {
                 let value = if drives { Some(drive_text(&name, 3)) } else if size != SIZE_UNKNOWN {
                     Some(size_text(size))
                 } else if is_dir { smart::preview(&name) } else { None };
-                if let Some(value) = value { text(dc, &value, size_cell(RECT { right: x[4].min(pill.right), ..pill }, cw[3]), dim, DT_RIGHT); }
+                if let Some(value) = value { text(dc, &value, size_r, dim, DT_RIGHT); }
             }
-            if cw[4] > 0 {
+            let avail_r = cell(x[4], x[4] + cw[4]);
+            if overlays::non_empty_rect(avail_r) {
                 let av = crate::availability::text(avail);
-                if !av.is_empty() { text(dc, av, rc(x[4] + sc(CELL_LEFT), pill.top, x[4] + cw[4] - sc(CELL_RIGHT), pill.bottom), dim, DT_LEFT | DT_END_ELLIPSIS); }
+                if !av.is_empty() { text(dc, av, avail_r, dim, DT_LEFT); }
             }
             SelectObject(dc, of);
             CDRF_SKIPDEFAULT as isize

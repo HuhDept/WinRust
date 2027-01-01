@@ -196,6 +196,7 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
                 }
                 CDDS_ITEMPREPAINT => {
                     let (dc, r, i) = (nm.hdc, nm.rc, nm.dwItemSpec);
+                    if r.right <= r.left { return CDRF_SKIPDEFAULT as isize; }
                     fill_rect_solid(dc, &r, pal().bg);
                     let mut client = RECT::default();
                     GetClientRect(h, &mut client);
