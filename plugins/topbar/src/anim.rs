@@ -121,6 +121,11 @@ pub(super) unsafe fn press_t(key: i32) -> f32 {
     (1.0 - t) * (1.0 - t)
 }
 
+/// Match the short press animation on all monitors, even for an already active app.
+pub(super) fn pressed_icon_size(full: i32, amount: f32) -> i32 {
+    (full as f32 * (1.0 - 0.10 * amount)) as i32
+}
+
 /// How far the bar sits below its place: it rises in at start and drops out of the way (and back) when a fullscreen
 /// window takes the screen.
 pub(super) fn bar_off() -> i32 {

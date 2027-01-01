@@ -159,21 +159,20 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
             };
             let ic = if ic.is_null() { b.wins.first().map_or(ic, |&w| icon_of(w)) } else { ic }; // a pin whose icon failed to load (#91)
             if labeled {
-                // a labeled pane keeps its icon size: the title sits right next to it
-                let base_isz = icon_px().min(labeled_icon_cap()).min((bot - top - sc(8)).max(sc(12))) as f32 * (1.0 - 0.10 * tp);
-                let isz = base_isz as i32;
+                let full = icon_px().min(labeled_icon_cap()).min((bot - top - sc(8)).max(sc(12)));
+                let isz = pressed_icon_size(full, tp);
                 let (pl, gl) = bar_label_pad();
-                let ix = x + pl;
-                task_icon(dc, ic, ix, mid - isz / 2 - sc(1) - (sc(1) as f32 * th) as i32, isz, att, &b.wins);
+                let ix = x + pl + (full - isz) / 2;
+                task_icon(dc, ic, ix, (top + bot - isz) / 2 - (sc(1) as f32 * th) as i32, isz, att, &b.wins);
                 let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
                 let tc = if act || att { pal().text } else if min { mix(pal().dim, pal().text, 0.3) } else { mix(pal().text, pal().dim, 0.15) };
-                text(dc, &b.title, RECT { left: x + pl + base_isz as i32 + gl, top, right: x + bw - pl, bottom: bot - sc(2) }, tc, DT_LEFT);
+                text(dc, &b.title, RECT { left: x + pl + full + gl, top, right: x + bw - pl, bottom: bot }, tc, DT_LEFT);
                 let pw = sc(8) + (sc(16) as f32 * ta) as i32;
                 let py = bot - mark_gap;
                 let col = if act || att { pal().accent } else if min { mix(pal().dim, pal().bg, 0.45) } else { pal().dim };
                 app_mark(dc, RECT { left: x + (bw - pw) / 2, top: py, right: x + (bw + pw) / 2, bottom: py + sc(3) }, bw, &b.wins, col, act || att, false);
             } else {
-                paint_compact_app(dc, ic, x, bw, mid, top, bot, iscale, tp, att, &b.wins, cr.right, h);
+                paint_compact_app(dc, ic, x, bw, mark_gap, top, bot, iscale, tp, att, &b.wins, cr.right, h);
                 if !b.wins.is_empty() {
                     let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
                     let pw = sc(6) + (sc(12) as f32 * ta) as i32; // the running-app pill stretches when its window is active
@@ -237,15 +236,13 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
     paint_power(dc, &l, hot, f_glyph, |s, len| RECT { left: s, top, right: s + len, bottom: bot });
     tray_grid::paint_system_h(dc, &l, hot, top, bot, f_txt, f_bold);
 
-    // time (semibold) over the date (dimmed); the cell is as wide as the wider line, so both get the same air
+    // time over the date (dimmed); the cell is as wide as the wider line, so both get the same air
     if l.clock.1 > l.clock.0 {
-        let cb = cell(l.clock.0, l.clock.1 - l.clock.0);
+        // Share the six-pixel edge margin on both sides, except next to Show Desktop or a center clock.
+        let shift = if cr.right - l.clock.1 == sc(6) && !win7() && !winrust_common::style::caelestia() { sc(3) } else { 0 };
+        let cb = cell(l.clock.0 + shift, l.clock.1 - l.clock.0);
         glow(dc, CLOCK, hot == CLOCK || fly::is_open(fly::Kind::Cal) && !fly::month_only(), cb, pal().bg, pal().hover, sc(8));
-        let (tm, dt) = clock_texts();
-        SelectObject(dc, f_bold);
-        text(dc, &tm, RECT { left: cb.left, top: cb.top, right: cb.right, bottom: if dt.is_empty() { cb.bottom } else { mid + sc(1) } }, pal().text, DT_CENTER);
-        SelectObject(dc, f_small);
-        text(dc, &dt, RECT { left: cb.left, top: mid - sc(1), right: cb.right, bottom: cb.bottom }, mix(pal().dim, pal().text, 0.35), DT_CENTER);
+        crate::clock::draw_horizontal(dc, cb, f_small);
     }
     // The show-desktop strip at the bar's right end: layout() reserves sc(showdesk_w()) right of the clock, and hit()
     // sends a click there to SHOWDESK (#87's sliver; Windows 7 has it always, other styles opt in via Opt::ShowDeskButton).

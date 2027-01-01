@@ -68,18 +68,20 @@ pub(crate) fn cap_scale(r: RECT, s: f32, edge: GrowEdge, win_w: i32, win_h: i32)
 /// Paints a compact app button's icon: lifts on hover, squeezes on click, grows from the bar's edge away from the
 /// screen border (neighbour magnification comes from `dock_scale`), never past its own slot or the bar window.
 /// `win_w` x `win_h` is the bar's client area the icon must stay inside.
-pub(crate) unsafe fn paint_compact_app(dc: HDC, ic: HICON, x: i32, bw: i32, mid: i32, top: i32, bot: i32, iscale: f32, tp: f32, att: bool, wins: &[HWND], win_w: i32, win_h: i32) {
+pub(crate) unsafe fn paint_compact_app(dc: HDC, ic: HICON, x: i32, bw: i32, mark_gap: i32, top: i32, bot: i32, iscale: f32, tp: f32, att: bool, wins: &[HWND], win_w: i32, win_h: i32) {
     let want = crate::paint::bar_compact_icon();
-    let b = want.min(bw - sc(6)).min(bot - top - sc(4)) as f32;
+    let bi = want.min(bw - sc(6)).min(bot - top - 2 * mark_gap).max(1);
     let edge = bar_edge();
-    let (bi, by) = (b as i32, mid - b as i32 / 2 - sc(2));
+    let by = (top + bot - bi) / 2;
     let base_r = RECT { left: x + (bw - bi) / 2, top: by, right: x + (bw + bi) / 2, bottom: by + bi };
     // room to grow: the button's width, and the window edge the icon grows toward (48 px bars are only 48 px tall)
-    let room = ((bw - sc(2)) as f32 / b.max(1.0)).max(1.0);
+    let room = ((bw - sc(2)) as f32 / bi as f32).max(1.0);
     let grow = cap_scale(base_r, iscale.min(room), edge, win_w, win_h);
-    let isz = (b * grow * (1.0 - 0.10 * tp)).round() as i32;
     let rr = grow_rect_from_edge(base_r, grow, edge);
-    crate::paint::task_icon(dc, ic, rr.left, rr.top, isz, att, wins);
+    let full = rr.bottom - rr.top;
+    let isz = pressed_icon_size(full, tp);
+    let inset = (full - isz) / 2;
+    crate::paint::task_icon(dc, ic, rr.left + inset, rr.top + inset, isz, att, wins);
 }
 
 /// Which screen edge the bar sits on: a growing icon keeps the edge facing the bar fixed and moves toward the screen.
