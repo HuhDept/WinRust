@@ -549,6 +549,8 @@
 "topbar.off_11" = "끄기"
 "topbar.automatically_copy_screenshots" = "스크린샷 자동 복사"
 "topbar.copy_screenshots_to_the_clipboard_immedi" = "스크린샷을 즉시 클립보드에 복사하고 편집할 수 있는 알림을 표시합니다."
+"topbar.automatically_upload_screenshots" = "스크린샷 자동 업로드"
+"topbar.automatically_upload_screenshots_hint" = "스크린샷을 즉시 업로드하고 링크를 클립보드에 복사합니다."
 "topbar.the_key_captures_a_region" = "PrtSc 키로 선택 영역 캡처"
 "topbar.island_button_too" = "아일랜드 버튼도"
 "topbar.prtsc_captures_the_primary_display_only" = "PrtSc로 기본 모니터만 캡처"

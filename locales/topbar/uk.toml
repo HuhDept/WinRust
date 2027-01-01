@@ -808,6 +808,8 @@
 "topbar.hotkey" = "Гаряча клавіша"
 "topbar.automatically_copy_screenshots" = "Автоматично копіювати знімки екрана"
 "topbar.copy_screenshots_to_the_clipboard_immedi" = "Одразу копіювати знімки екрана в буфер обміну та показувати сповіщення для редагування."
+"topbar.automatically_upload_screenshots" = "Автоматично завантажувати знімки екрана"
+"topbar.automatically_upload_screenshots_hint" = "Одразу завантажувати знімки екрана та копіювати посилання в буфер обміну."
 "topbar.prtsc_under_explorer_too" = "PrtSc і коли запущено Провідник"
 "topbar.the_key_captures_a_region" = "Клавіша знімка вибирає область"
 "topbar.island_button_too" = "Кнопка острова також"

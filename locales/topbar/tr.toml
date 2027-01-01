@@ -865,6 +865,8 @@
 "topbar.off_11" = "Kapalı"
 "topbar.automatically_copy_screenshots" = "Ekran görüntülerini otomatik kopyala"
 "topbar.copy_screenshots_to_the_clipboard_immedi" = "Ekran görüntülerini hemen panoya kopyala ve düzenlemek için bildirim göster."
+"topbar.automatically_upload_screenshots" = "Ekran görüntülerini otomatik yükle"
+"topbar.automatically_upload_screenshots_hint" = "Ekran görüntülerini hemen yükle ve bağlantıyı panoya kopyala."
 "topbar.prtsc_under_explorer_too" = "PrtSc Gezgin altında da"
 "topbar.the_key_captures_a_region" = "PrtSc bir bölgeyi yakalar"
 "topbar.island_button_too" = "Ada düğmesi de"

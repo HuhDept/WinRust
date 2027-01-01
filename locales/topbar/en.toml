@@ -890,6 +890,8 @@
 "topbar.off_11" = "Off"
 "topbar.automatically_copy_screenshots" = "Automatically copy screenshots"
 "topbar.copy_screenshots_to_the_clipboard_immedi" = "Copy screenshots to the clipboard immediately and show a notification to edit them."
+"topbar.automatically_upload_screenshots" = "Automatically upload screenshots"
+"topbar.automatically_upload_screenshots_hint" = "Upload screenshots immediately and copy the link to the clipboard."
 "topbar.prtsc_under_explorer_too" = "PrtSc under Explorer too"
 "topbar.the_key_captures_a_region" = "The key captures a region"
 "topbar.island_button_too" = "Island button too"

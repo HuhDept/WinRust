@@ -890,6 +890,8 @@
 "topbar.off_11" = "關閉"
 "topbar.automatically_copy_screenshots" = "自動複製截圖"
 "topbar.copy_screenshots_to_the_clipboard_immedi" = "立即將截圖複製到剪貼簿，並顯示用於編輯的通知。"
+"topbar.automatically_upload_screenshots" = "自動上傳截圖"
+"topbar.automatically_upload_screenshots_hint" = "立即上傳截圖並將連結複製到剪貼簿。"
 "topbar.prtsc_under_explorer_too" = "檔案總管執行時也接管 PrtSc"
 "topbar.the_key_captures_a_region" = "按 PrtSc 擷取選取區域"
 "topbar.island_button_too" = "島嶼按鈕也適用"

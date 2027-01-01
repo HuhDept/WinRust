@@ -890,6 +890,8 @@
 "topbar.off_11" = "Aus"
 "topbar.automatically_copy_screenshots" = "Screenshots automatisch kopieren"
 "topbar.copy_screenshots_to_the_clipboard_immedi" = "Screenshots sofort in die Zwischenablage kopieren und eine Benachrichtigung zum Bearbeiten anzeigen."
+"topbar.automatically_upload_screenshots" = "Screenshots automatisch hochladen"
+"topbar.automatically_upload_screenshots_hint" = "Screenshots sofort hochladen und den Link in die Zwischenablage kopieren."
 "topbar.prtsc_under_explorer_too" = "Druck-Taste auch bei laufendem Datei-Explorer"
 "topbar.the_key_captures_a_region" = "Druck-Taste erfasst einen Bereich"
 "topbar.island_button_too" = "Auch die Island-Schaltfläche"

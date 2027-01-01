@@ -331,6 +331,8 @@
 "topbar.off_11" = "Vypnuto"
 "topbar.automatically_copy_screenshots" = "Automaticky kopírovat snímky obrazovky"
 "topbar.copy_screenshots_to_the_clipboard_immedi" = "Ihned zkopírovat snímky do schránky a zobrazit oznámení pro jejich úpravu."
+"topbar.automatically_upload_screenshots" = "Automaticky nahrávat snímky obrazovky"
+"topbar.automatically_upload_screenshots_hint" = "Ihned nahrát snímky a zkopírovat odkaz do schránky."
 "topbar.prtsc_captures_the_primary_display_only" = "PrtSc zachytí jen primární monitor"
 "topbar.windows_primary_display_not_the_monitor" = "Primární monitor Windows, ne monitor s lištou; tlačítko ostrova také"
 "topbar.screen_recording" = "Nahrávání obrazovky"
