@@ -2,22 +2,42 @@
 use super::{cmd_label, copy_path_label, more_label, open_cmd, open_label, open_tab_label, open_term, path_text, properties_label, term_label, terminals, wt};
 use crate::*;
 
-pub(crate) fn edit_pin(h: HWND, path: &Path, action: pins::Action) {
-    pins_saved(h, ui::save_pin(path, action), matches!(action, pins::Action::Pin));
+/// Pins or unpins `path`; true when the list accepted the edit, so a drop reports its effect only then.
+pub(crate) fn edit_pin(h: HWND, path: &Path, action: pins::Action) -> bool {
+    let ok = pins_saved(h, ui::save_pin(path, action));
+    if ok { pins_refreshed(h, matches!(action, pins::Action::Pin)); }
+    ok
+}
+
+/// Pins or unpins several paths with ONE refresh, jump-list write and broadcast after the loop;
+/// each failure warns on its own. Returns how many saves the list accepted.
+pub(crate) fn edit_pins(h: HWND, paths: &[PathBuf], action: pins::Action) -> usize {
+    edit_pins_by(paths, |p| pins_saved(h, ui::save_pin(p, action)), || {
+        pins_refreshed(h, matches!(action, pins::Action::Pin));
+    })
+}
+
+/// The batch loop on its own: every path is saved, then one refresh — only when something was saved.
+fn edit_pins_by(paths: &[PathBuf], mut save: impl FnMut(&PathBuf) -> bool, refresh: impl FnOnce()) -> usize {
+    let mut accepted = 0;
+    for p in paths { if save(p) { accepted += 1; } }
+    if accepted > 0 { refresh(); }
+    accepted
 }
 
 /// A Quick access pin dragged to place `to` of the list without it.
 pub(crate) fn move_pin(h: HWND, path: &Path, to: usize) {
-    pins_saved(h, ui::save_pin_place(path, to), false);
+    if pins_saved(h, ui::save_pin_place(path, to)) { pins_refreshed(h, false); }
 }
 
-/// After a change of the Quick access list: this pane and every other window show the new list, or the error.
+/// One Quick access edit saved: warns on failure; true when the list accepted it.
+fn pins_saved(h: HWND, saved: std::io::Result<()>) -> bool {
+    if let Err(e) = saved { warn(h, &trf!("rust_explorer.couldn_t_save_quick_access", e)); false } else { true }
+}
+
+/// After accepted edits: this pane and every other window show the new list, once per edit or batch.
 /// A folder just pinned to a folded Quick access unfolds it, so the new pin is seen.
-fn pins_saved(h: HWND, saved: std::io::Result<()>, unfold: bool) {
-    if let Err(e) = saved {
-        warn(h, &trf!("rust_explorer.couldn_t_save_quick_access", e));
-        return;
-    }
+fn pins_refreshed(h: HWND, unfold: bool) {
     if unfold && ui::section_folded(ui::Section::Quick) {
         ui::set_section_folded(ui::Section::Quick, false);
         ui::nav_refresh();
@@ -105,7 +125,7 @@ pub(crate) fn nav_menu(h: HWND, path: PathBuf, pinned_row: bool, row: usize, at:
         Ok(sh::MenuChoice::Custom(MENU_OPEN_TAB)) => tab_open(path.clone()),
         Ok(sh::MenuChoice::Custom(MENU_LABEL)) => labels::ask(h, &path, Some(at)),
         Ok(sh::MenuChoice::Custom(id)) if labels::is_color(id) => labels::pick(h, &path, id),
-        Ok(sh::MenuChoice::Custom(MENU_PIN)) => edit_pin(h, &path, pins::Action::Unpin),
+        Ok(sh::MenuChoice::Custom(MENU_PIN)) => { edit_pin(h, &path, pins::Action::Unpin); },
         Ok(sh::MenuChoice::Custom(c @ (MENU_HIDE_ONEDRIVE | MENU_SHOW_ONEDRIVE))) => {
             if let Err(e) = ui::set_onedrive_hidden(c == MENU_HIDE_ONEDRIVE) {
                 warn(h, &trf!("rust_explorer.couldn_t_save_quick_access", e));
@@ -130,5 +150,28 @@ pub(crate) fn nav_menu(h: HWND, path: PathBuf, pinned_row: bool, row: usize, at:
             if picked == MENU_PIN as i32 { edit_pin(h, &path, pins::Action::Unpin); }
         },
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod batch_tests {
+    use super::*;
+
+    #[test]
+    fn a_batch_saves_every_path_and_refreshes_once_only_when_something_was_saved() {
+        let paths: Vec<PathBuf> = ["a", "b", "c"].map(PathBuf::from).into();
+        let mut refreshes = 0;
+        let accepted = edit_pins_by(&paths, |_| true, || refreshes += 1);
+        assert_eq!((accepted, refreshes), (3, 1)); // one refresh after the whole loop
+        let mut refreshes = 0;
+        let mut n = 0;
+        let accepted = edit_pins_by(&paths, |_| { n += 1; n != 2 }, || refreshes += 1);
+        assert_eq!((accepted, refreshes), (2, 1)); // failures do not multiply the refresh
+        let mut refreshes = 0;
+        let accepted = edit_pins_by(&paths, |_| false, || refreshes += 1);
+        assert_eq!((accepted, refreshes), (0, 0)); // nothing saved: no refresh at all
+        let mut seen = Vec::new();
+        edit_pins_by(&paths, |p| { seen.push(p.clone()); true }, || {});
+        assert_eq!(seen, paths); // every path is offered to the save, in order
     }
 }
