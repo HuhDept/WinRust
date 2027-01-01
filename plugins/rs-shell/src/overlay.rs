@@ -13,7 +13,6 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::GetShellWindow;
 use winrust_common::reg;
 
 /// `rs-shell --overlay`: runs next to explorer.exe, which stays the real shell (Win+D / Win+E / wallpaper / Run keys are
@@ -196,8 +195,8 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
                 record_running(&mut seen_procs, &processes);
                 store::observe(&mut pending, &processes);
                 let missing_cmds = fallback_commands(std::mem::take(&mut list), &seen_procs, markers);
-                // A pre-handoff attempt can fail and leave the retry timer running. Check again before
-                // replay for capture clients too, unless Settings has borrowed Explorer and no Store task needs it.
+                // Start the runtime at handoff before replay for capture clients too, unless Settings
+                // has borrowed Explorer and no Store task needs it.
                 if !pending.is_empty() || !winrust_common::settings::explorer_lent() {
                     start_app_runtime();
                     runtime_check = Some(Instant::now());
@@ -211,11 +210,12 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
             }
         }
         // The runtime can exit later, leaving Snipping Tool's clipboard formats without image data.
-        // Once Explorer has ended, a shell window does not mean the runtime is up: the topbar can own it, and then no Store app opens.
+        // Only check after handoff (`killed`): calling `start_app_runtime` before handoff writes `RunStuffHasBeenRun`,
+        // which would skip Explorer's Run entries if the overlay exits or restores before handoff (#5411).
         // Keep a minimum 5 s cooldown even on early runtime handle exit so a crashing ShellAppRuntime never spin-loops.
         let rt_cooldown = if wake.rt_exited { Duration::from_secs(5) } else { Duration::from_secs(30) };
-        if replace && runtime_check.is_none_or(|last| last.elapsed() >= rt_cooldown)
-            && (unsafe { GetShellWindow().is_null() } || (killed && !winrust_common::settings::explorer_lent()))
+        if runtime_check.is_none_or(|last| last.elapsed() >= rt_cooldown)
+            && should_check_app_runtime(replace, killed, winrust_common::settings::explorer_lent)
         {
             start_app_runtime();
             runtime_check = Some(Instant::now());
@@ -278,6 +278,12 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
     }
 }
 
+/// Gate periodic `ShellAppRuntime` checks until after Explorer handoff (`killed`) so `suppress_runtime_run`
+/// never marks `RunStuffHasBeenRun` while Explorer may still need to run startup entries (#5411).
+fn should_check_app_runtime(replace: bool, killed: bool, explorer_lent: impl FnOnce() -> bool) -> bool {
+    replace && killed && !explorer_lent()
+}
+
 /// Restores the taskbar (and Explorer when replaced) and exits the process so `hotkey_loop()` does not stay alive (#2725).
 fn restore_and_exit<R>(replace: bool, restore_bar: impl FnOnce(), restore_shell: impl FnOnce(), on_done: impl FnOnce(), exit: impl FnOnce(i32) -> R) -> R {
     restore_bar(); if replace { restore_shell(); } on_done(); exit(0)
@@ -312,7 +318,7 @@ pub(crate) fn bootstrap() -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::restore_and_exit;
+    use super::{restore_and_exit, should_check_app_runtime};
     use std::cell::RefCell;
 
     #[test]
@@ -341,6 +347,14 @@ mod tests {
         );
         assert_eq!(code, 0);
         assert_eq!(*steps.borrow(), vec!["topbar", "log", "exit"]);
+    }
+
+    #[test]
+    fn runtime_check_waits_for_explorer_handoff() {
+        assert!(!should_check_app_runtime(true, false, || panic!("explorer_lent should not be queried before handoff")));
+        assert!(!should_check_app_runtime(false, true, || panic!("explorer_lent should not be queried when not replacing")));
+        assert!(!should_check_app_runtime(true, true, || true));
+        assert!(should_check_app_runtime(true, true, || false));
     }
 }
 
