@@ -462,6 +462,7 @@
 "rust_search.cannot_delete" = "No se puede eliminar"
 "rust_search.could_not_download_the_mod" = "No se pudo descargar el mod {file}. Revisa la conexión a internet."
 "rust_search.the_mod_changed_after_the" = "El mod {file} cambió después de que el moderador lo revisara y no se instalará."
+"rust_search.mod_refused_unsigned" = "El mod {file} fue retirado o ya no coincide con la versi?n revisada por un moderador, as? que no se ejecutar?."
 "rust_search.the_mod_has_an_error" = "El mod {file} tiene un error:\n{e}"
 "rust_search.checked_by_a_winrust_moderator" = "✓ Revisado por un moderador de WinRust"
 "rust_search.not_checked_by_a_moderator" = "⚠ Sin revisar por un moderador: instálalo solo si confías en el autor"

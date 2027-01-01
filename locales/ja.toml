@@ -353,6 +353,7 @@
 "rust_search.cannot_delete" = "削除できません"
 "rust_search.could_not_download_the_mod" = "MOD {file} をダウンロードできませんでした。インターネット接続を確認してください。"
 "rust_search.the_mod_changed_after_the" = "MOD {file} はモデレーターの確認後に変更されているため、インストールしません。"
+"rust_search.mod_refused_unsigned" = "Mod {file} ?????????????????????????????????????"
 "rust_search.the_mod_has_an_error" = "MOD {file} にエラーがあります:\n{e}"
 "rust_search.checked_by_a_winrust_moderator" = "✓ WinRust モデレーターが確認済み"
 "rust_search.not_checked_by_a_moderator" = "⚠ モデレーター未確認: 作者を信頼できる場合のみインストールしてください"

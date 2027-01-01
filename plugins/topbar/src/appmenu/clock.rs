@@ -37,6 +37,7 @@ pub(crate) fn windows_ru(n: usize) -> String {
             PluralForm::Few => "okna",
             _ => "okien",
         },
+        Lang::Id => "jendela",
         Lang::Ar => return windows_ar(n),
     };
     format!("{n} {w}")

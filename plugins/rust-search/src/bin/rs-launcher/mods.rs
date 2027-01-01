@@ -1,6 +1,113 @@
 use crate::*;
+use std::path::PathBuf;
 
 pub(crate) static CHECKED: std::sync::Mutex<Option<HashMap<String, String>>> = std::sync::Mutex::new(None);
+
+/// The last signed `verified.txt` kept for offline starts: `%LOCALAPPDATA%\WinRust\mods-verified.txt` and `.sig`.
+fn verified_cache(name: &str) -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(|a| PathBuf::from(a).join(r"WinRust").join(name))
+}
+
+fn signed_map(text: &str, sig: &str) -> Option<HashMap<String, String>> {
+    signed::verified(text.as_bytes(), sig.trim(), signed::KEY).map(|v| v.into_iter().map(|(h, f)| (f, h)).collect())
+}
+
+fn read_cached_verified() -> HashMap<String, String> {
+    verified_cache("mods-verified.txt")
+        .and_then(|t| fs::read_to_string(t).ok())
+        .zip(verified_cache("mods-verified.sig").and_then(|s| fs::read_to_string(s).ok()))
+        .and_then(|(t, s)| signed_map(&t, &s))
+        .unwrap_or_default()
+}
+
+/// Loads the cached verified list before the first mod check. The cache is only trusted when its signature checks out.
+pub(crate) fn init_verified() {
+    let mut c = CHECKED.lock().unwrap();
+    if c.is_none() {
+        *c = Some(read_cached_verified());
+    }
+}
+
+/// The current signed list, falling back to the cached one before the first network refresh.
+pub(crate) fn checked_map() -> HashMap<String, String> {
+    let mut c = CHECKED.lock().unwrap();
+    c.get_or_insert_with(read_cached_verified).clone()
+}
+
+/// Downloads and verifies `verified.txt`, updates the cache and the in-memory map. Returns whether the list changed.
+/// Worker threads only (curl may take seconds).
+pub(crate) fn refresh_verified() -> bool {
+    use winrust_common::mods;
+    let Some(text) = mods::fetch(&format!("{}verified.txt", mods::STORE)) else { return false };
+    let Some(sig) = mods::fetch(&format!("{}verified.sig", mods::STORE)) else { return false };
+    let Some(new) = signed_map(&text, &sig) else { return false };
+    if let Some(p) = verified_cache("mods-verified.txt") {
+        if let Some(d) = p.parent() {
+            let _ = fs::create_dir_all(d);
+            let _ = fs::write(&p, &text);
+        }
+    }
+    if let Some(p) = verified_cache("mods-verified.sig") {
+        let _ = fs::write(&p, sig.trim());
+    }
+    let mut c = CHECKED.lock().unwrap();
+    let old = c.get_or_insert_with(read_cached_verified).clone();
+    let changed = old != new;
+    *c = Some(new);
+    changed
+}
+
+/// Tells the running launcher to load mods again after the verified list changed.
+pub(crate) unsafe fn reload_if_changed(changed: bool) {
+    if !changed {
+        return;
+    }
+    let h = FindWindowW(wide("rs_launcher").as_ptr(), null());
+    if !h.is_null() {
+        PostMessageW(h, WM_VERIFIED, 0, 0);
+    }
+}
+
+/// Asks the running launcher to check its mods again after the verified list was refreshed.
+pub(crate) const WM_VERIFIED: u32 = WM_APP + 21;
+
+/// How a file on disk may run.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum ModTrust {
+    Checked,
+    Unchecked,
+    /// Installed as checked, but its bytes no longer match the signed list: changed locally or withdrawn by the owner.
+    Refused,
+}
+
+/// Decides whether an installed mod may run. A checked install must match the signed list until it is removed or updated.
+/// A file the list does not cover runs when it was never installed as checked (unchecked store install or added by hand).
+pub(crate) fn trust_of(file: &str, text: &str, origins: &HashMap<String, bool>, checked: &HashMap<String, String>) -> ModTrust {
+    let matches = checked.get(file).is_some_and(|h| *h == signed::sha256_hex(text.as_bytes()));
+    if matches {
+        return ModTrust::Checked;
+    }
+    if origins.get(file).copied() == Some(true) {
+        return ModTrust::Refused;
+    }
+    ModTrust::Unchecked
+}
+
+/// Refused files already reported in this run: one message per file instead of one on every card open.
+static REPORTED: std::sync::Mutex<Option<std::collections::HashSet<String>>> = std::sync::Mutex::new(None);
+
+pub(crate) unsafe fn report_refused(file: &str) {
+    let first = REPORTED.lock().unwrap().get_or_insert_with(Default::default).insert(file.to_string());
+    if first {
+        note(&winrust_common::trf!("rust_search.mod_refused_unsigned", file = file), MB_ICONERROR);
+    }
+}
+
+pub(crate) fn clear_refused(file: &str) {
+    if let Some(set) = REPORTED.lock().unwrap().as_mut() {
+        set.remove(file);
+    }
+}
 
 /// The store's catalog with each mod's "checked by a moderator" mark, downloaded at most every 10 minutes (each keystroke
 /// asks again). Worker threads only. A missing or wrongly signed verified list just leaves every mod unchecked.
@@ -12,16 +119,13 @@ pub(crate) fn store_catalog() -> Option<Vec<(winrust_common::mods::Entry, bool)>
         Some(l) => l,
         None => {
             let l = mods::catalog()?;
-            let signed = mods::fetch(&format!("{}verified.txt", mods::STORE))
-                .zip(mods::fetch(&format!("{}verified.sig", mods::STORE)))
-                .and_then(|(t, s)| signed::verified(t.as_bytes(), &s, signed::KEY))
-                .unwrap_or_default();
-            *CHECKED.lock().unwrap() = Some(signed.into_iter().map(|(h, f)| (f, h)).collect());
+            let changed = refresh_verified();
+            unsafe { reload_if_changed(changed) };
             *CACHE.lock().unwrap() = Some((Instant::now(), l.clone()));
             l
         }
     };
-    let checked = CHECKED.lock().unwrap().clone().unwrap_or_default();
+    let checked = checked_map();
     let local = mods::local(&list); // mods put in the folder by hand: listed too, so they do not look uninstalled (#808)
     Some(list.into_iter().map(|e| { let ok = checked.contains_key(&e.file); (e, ok) }).chain(local.into_iter().map(|e| (e, false))).collect())
 }
@@ -124,6 +228,8 @@ pub(crate) unsafe fn mod_got(h: HWND, got: ModGot) {
     }
     match mods::install(&file, &text) {
         Ok(new) => {
+            mods::set_origin(&file, checked);
+            clear_refused(&file);
             load_mods(h);
             run_startups(&new);
         }
@@ -177,7 +283,11 @@ pub(crate) unsafe fn quick_act(h: HWND, act: &str) {
             let ask = winrust_common::trf!("rust_search.remove_the_mod", file = file);
             if ask_box(h, &ask, MB_YESNO | MB_ICONQUESTION) == IDYES {
                 match winrust_common::mods::remove(&file) {
-                    Ok(()) => close_view_bar_spotify(&file),
+                    Ok(()) => {
+                        winrust_common::mods::clear_origin(&file);
+                        clear_refused(&file);
+                        close_view_bar_spotify(&file);
+                    }
                     Err(e) => note(&e, MB_ICONERROR),
                 }
                 load_mods(h);
@@ -280,6 +390,19 @@ mod tests {
         }
         // Plain .txt mod skips script::check
         assert!(matches!(prepare_mod("a.txt", false, Some("command hi = notepad".into())), ModResult::Ready { perms: None, .. }));
+    }
+
+    #[test]
+    fn trust_requires_a_signed_hash_for_checked_installs() {
+        let origins = HashMap::from([("checked.rhai".to_string(), true), ("unchecked.rhai".to_string(), false)]);
+        let h = signed::sha256_hex(b"ok");
+        let checked = HashMap::from([("checked.rhai".to_string(), h.clone()), ("signed-local.txt".to_string(), signed::sha256_hex(b"hi"))]);
+        assert_eq!(trust_of("checked.rhai", "ok", &origins, &checked), ModTrust::Checked);
+        assert_eq!(trust_of("checked.rhai", "changed", &origins, &checked), ModTrust::Refused);
+        assert_eq!(trust_of("removed.rhai", "x", &HashMap::from([("removed.rhai".to_string(), true)]), &checked), ModTrust::Refused);
+        assert_eq!(trust_of("unchecked.rhai", "changed", &origins, &checked), ModTrust::Unchecked);
+        assert_eq!(trust_of("signed-local.txt", "hi", &HashMap::new(), &checked), ModTrust::Checked);
+        assert_eq!(trust_of("mine.txt", "command x = y", &HashMap::new(), &checked), ModTrust::Unchecked);
     }
 
     #[test]
