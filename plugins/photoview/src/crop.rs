@@ -9,7 +9,7 @@ use windows_sys::Win32::{
     Foundation::*,
     Graphics::Gdi::*,
     UI::{
-        Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, VK_ESCAPE, VK_RETURN},
+        Input::KeyboardAndMouse::{GetCapture, ReleaseCapture, SetCapture, VK_ESCAPE, VK_RETURN},
         WindowsAndMessaging::*,
     },
 };
@@ -26,10 +26,10 @@ pub(crate) enum Hit {
 #[derive(Clone, Copy, Debug)]
 enum Drag {
     Draw { anchor: (f64, f64) },
-    Move { start: (f64, f64), orig: (f64, f64) },
+    Move { start: (f64, f64), orig: CropRect },
     Corner { opposite: (f64, f64), angle: f64 },
     Edge { edge: usize, orig: CropRect },
-    Rotate { start_angle: f64, orig_angle: f64 },
+    Rotate { start_angle: f64, orig: CropRect },
 }
 
 #[derive(Default)]
@@ -53,7 +53,9 @@ pub(crate) fn cancel(hwnd: HWND) {
     });
     if was {
         unsafe {
-            ReleaseCapture();
+            if GetCapture() == hwnd {
+                ReleaseCapture();
+            }
             InvalidateRect(hwnd, null(), 0);
         }
     }
@@ -127,18 +129,25 @@ fn apply_drag(drag: Drag, ix: f64, iy: f64, img_w: i32, img_h: i32) -> CropRect 
                 angle: 0.0,
             }
         }
-        Drag::Move { start: (sx, sy), orig: (ocx, ocy) } => {
-            let mut r = CROP.with_borrow(|c| c.rect).unwrap_or(CropRect { cx: ocx, cy: ocy, w: 10.0, h: 10.0, angle: 0.0 });
-            r.cx = (ocx + (ix - sx)).clamp(0.0, img_w as f64);
-            r.cy = (ocy + (iy - sy)).clamp(0.0, img_h as f64);
-            r
+        Drag::Move { start: (sx, sy), mut orig } => {
+            orig.cx = (orig.cx + (ix - sx)).clamp(0.0, img_w as f64);
+            orig.cy = (orig.cy + (iy - sy)).clamp(0.0, img_h as f64);
+            orig
         }
         Drag::Corner { opposite: (ox, oy), angle } => {
             let (dx, dy) = (ix - ox, iy - oy);
             let (c, s) = (angle.cos(), angle.sin());
-            let lw = (dx * c + dy * s).abs().max(4.0);
-            let lh = (-dx * s + dy * c).abs().max(4.0);
-            CropRect { cx: (ox + ix) * 0.5, cy: (oy + iy) * 0.5, w: lw, h: lh, angle }
+            let raw_x = dx * c + dy * s;
+            let raw_y = -dx * s + dy * c;
+            let sx = if raw_x >= 0.0 { raw_x.max(4.0) } else { raw_x.min(-4.0) };
+            let sy = if raw_y >= 0.0 { raw_y.max(4.0) } else { raw_y.min(-4.0) };
+            CropRect {
+                cx: ox + (sx * c - sy * s) * 0.5,
+                cy: oy + (sx * s + sy * c) * 0.5,
+                w: sx.abs(),
+                h: sy.abs(),
+                angle,
+            }
         }
         Drag::Edge { edge, orig } => {
             let (lx, ly) = orig.to_local(ix, iy);
@@ -159,11 +168,14 @@ fn apply_drag(drag: Drag, ix: f64, iy: f64, img_w: i32, img_h: i32) -> CropRect 
                 angle: orig.angle,
             }
         }
-        Drag::Rotate { start_angle, orig_angle } => {
-            let mut r = CROP.with_borrow(|c| c.rect).unwrap_or(CropRect { cx: 0.0, cy: 0.0, w: 10.0, h: 10.0, angle: 0.0 });
-            let cur = (iy - r.cy).atan2(ix - r.cx);
-            r.angle = orig_angle + (cur - start_angle);
-            r
+        Drag::Rotate { start_angle, mut orig } => {
+            let cur = (iy - orig.cy).atan2(ix - orig.cx);
+            let mut a = (orig.angle + (cur - start_angle)).rem_euclid(std::f64::consts::TAU);
+            if a > std::f64::consts::PI {
+                a -= std::f64::consts::TAU;
+            }
+            orig.angle = a;
+            orig
         }
     }
 }
@@ -178,7 +190,7 @@ fn confirm_save(hwnd: HWND) {
 }
 
 fn open_crop_menu(hwnd: HWND, lp: LPARAM) {
-    let has_rect = CROP.with_borrow(|c| c.rect.is_some());
+    let (has_rect, has_angle) = CROP.with_borrow(|c| (c.rect.is_some(), c.rect.is_some_and(|r| r.angle.abs() >= 1e-4)));
     let mut pt = POINT { x: (lp & 0xFFFF) as i16 as i32, y: (lp >> 16) as i16 as i32 };
     if lp as i32 == -1 {
         let (cw, ch) = client_size(hwnd);
@@ -188,7 +200,7 @@ fn open_crop_menu(hwnd: HWND, lp: LPARAM) {
     let cmd = unsafe {
         let m = CreatePopupMenu();
         AppendMenuW(m, MF_STRING | if has_rect { 0 } else { MF_GRAYED }, 1, wide(tr!("photoview.crop.save")).as_ptr());
-        AppendMenuW(m, MF_STRING | if has_rect { 0 } else { MF_GRAYED }, 2, wide(tr!("photoview.crop.reset_angle")).as_ptr());
+        AppendMenuW(m, MF_STRING | if has_angle { 0 } else { MF_GRAYED }, 2, wide(tr!("photoview.crop.reset_angle")).as_ptr());
         AppendMenuW(m, MF_SEPARATOR, 0, null());
         AppendMenuW(m, MF_STRING, 3, wide(tr!("photoview.crop.cancel")).as_ptr());
         let c = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd, null());
@@ -218,7 +230,8 @@ pub(crate) fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LR
     match msg {
         WM_KEYDOWN => match wp as u16 {
             VK_ESCAPE => { cancel(hwnd); Some(0) }
-            VK_RETURN => { confirm_save(hwnd); Some(0) }
+            VK_RETURN if (lp & (1 << 30)) == 0 && winrust_common::shortcuts::current_mods() == 0 => { confirm_save(hwnd); Some(0) }
+            VK_RETURN => Some(0),
             _ => None,
         },
         WM_CONTEXTMENU => {
@@ -243,8 +256,8 @@ pub(crate) fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LR
                         Drag::Corner { opposite: corners[(idx + 2) % 4], angle: r.angle }
                     }
                     Hit::Edge(e) => Drag::Edge { edge: e, orig: r },
-                    Hit::Inside => Drag::Move { start: (ix, iy), orig: (r.cx, r.cy) },
-                    Hit::Outside => Drag::Rotate { start_angle: (iy - r.cy).atan2(ix - r.cx), orig_angle: r.angle },
+                    Hit::Inside => Drag::Move { start: (ix, iy), orig: r },
+                    Hit::Outside => Drag::Rotate { start_angle: (iy - r.cy).atan2(ix - r.cx), orig: r },
                 },
             };
             CROP.with_borrow_mut(|c| c.drag = Some(drag));
@@ -261,10 +274,21 @@ pub(crate) fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LR
             Some(0)
         }
         WM_LBUTTONUP | WM_CAPTURECHANGED => {
-            if msg == WM_LBUTTONUP {
+            if msg == WM_LBUTTONUP && unsafe { GetCapture() } == hwnd {
                 unsafe { ReleaseCapture() };
             }
-            CROP.with_borrow_mut(|c| c.drag = None);
+            let cleared = CROP.with_borrow_mut(|c| {
+                let was_draw = matches!(c.drag, Some(Drag::Draw { .. }));
+                c.drag = None;
+                if was_draw && c.rect.is_some_and(|r| r.w < 4.0 && r.h < 4.0) {
+                    c.rect = None;
+                    return true;
+                }
+                false
+            });
+            if cleared {
+                unsafe { InvalidateRect(hwnd, null(), 0) };
+            }
             Some(0)
         }
         WM_LBUTTONDBLCLK => Some(0),
@@ -298,7 +322,7 @@ pub(crate) unsafe fn draw(mem: HDC, cw: i32, ch: i32) {
             }
             // Darken outside the crop polygon using a 1x1 black DIB with AlphaBlend.
             dim_rect(mem, cw, ch, 140);
-            RestoreDC(mem, saved);
+            if saved != 0 { RestoreDC(mem, saved); }
 
             let pen = CreatePen(PS_SOLID, (2 * dpi / 96).max(1), 0x00FF_FFFF);
             let old_pen = SelectObject(mem, pen as _);
@@ -322,7 +346,7 @@ pub(crate) unsafe fn draw(mem: HDC, cw: i32, ch: i32) {
             DeleteObject(dark as _);
         } else {
             dim_rect(mem, cw, ch, 90);
-            RestoreDC(mem, saved);
+            if saved != 0 { RestoreDC(mem, saved); }
         }
 
         // Top HUD hint pill
@@ -339,9 +363,10 @@ pub(crate) unsafe fn draw(mem: HDC, cw: i32, ch: i32) {
         let wide_hud = wide(&hud);
         let mut trc = RECT { left: 0, top: 0, right: cw, bottom: pill_h };
         DrawTextW(mem, wide_hud.as_ptr(), -1, &mut trc, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
-        let pw = (trc.right - trc.left + pad * 2).min(cw - pad * 2);
+        let pw = (trc.right - trc.left + pad * 2).min(cw - pad * 2).max(0);
         let px0 = (cw - pw) / 2;
         let py0 = 12 * dpi / 96;
+        if pw > 0 {
         let pill_bg = CreateSolidBrush(0x0024_2222);
         let pill_rc = RECT { left: px0, top: py0, right: px0 + pw, bottom: py0 + pill_h };
         FillRect(mem, &pill_rc, pill_bg);
@@ -350,6 +375,7 @@ pub(crate) unsafe fn draw(mem: HDC, cw: i32, ch: i32) {
         SetTextColor(mem, 0x00F0_F0F0);
         let mut text_rc = pill_rc;
         DrawTextW(mem, wide_hud.as_ptr(), -1, &mut text_rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        }
         SelectObject(mem, old_f);
     }
 }
@@ -398,6 +424,22 @@ mod tests {
         let corners = r.corners();
         for (i, &(x, y)) in corners.iter().enumerate() {
             assert_eq!(hit_test(r, x, y, 5.0), Hit::Corner(i));
+            let next = corners[(i + 1) % 4];
+            assert_eq!(hit_test(r, (x + next.0) * 0.5, (y + next.1) * 0.5, 5.0), Hit::Edge(i));
         }
+    }
+
+    #[test]
+    fn corner_drag_keeps_opposite_corner_anchored_at_min_size() {
+        let out = apply_drag(Drag::Corner { opposite: (100.0, 100.0), angle: 0.0 }, 101.0, 101.0, 200, 200);
+        assert_eq!((out.w, out.h), (4.0, 4.0));
+        assert_eq!((out.cx, out.cy), (102.0, 102.0));
+    }
+
+    #[test]
+    fn rotate_drag_wraps_angle_into_signed_pi_range() {
+        let orig = CropRect { cx: 50.0, cy: 50.0, w: 40.0, h: 40.0, angle: 3.0 };
+        let out = apply_drag(Drag::Rotate { start_angle: 0.0, orig }, 50.0, 100.0, 200, 200);
+        assert!(out.angle >= -std::f64::consts::PI && out.angle <= std::f64::consts::PI);
     }
 }

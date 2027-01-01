@@ -12,7 +12,7 @@ use windows::{
 use windows_sys::Win32::{
     Foundation::HWND,
     UI::{
-        Controls::Dialogs::{GetSaveFileNameW, OFN_HIDEREADONLY, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT, OPENFILENAMEW},
+        Controls::Dialogs::{GetSaveFileNameW, OFN_HIDEREADONLY, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT, OFN_PATHMUSTEXIST, OPENFILENAMEW},
         WindowsAndMessaging::{MB_ICONWARNING, MB_OK, MessageBoxW},
     },
 };
@@ -50,7 +50,7 @@ impl CropRect {
 
     /// Clips an axis-aligned rectangle to `[0, img_w] x [0, img_h]`; rotated rectangles are kept as drawn.
     pub(crate) fn normalized(self, img_w: i32, img_h: i32) -> Option<Self> {
-        if self.w < 1.0 || self.h < 1.0 || img_w <= 0 || img_h <= 0 {
+        if !self.cx.is_finite() || !self.cy.is_finite() || !self.w.is_finite() || !self.h.is_finite() || !self.angle.is_finite() || self.w < 1.0 || self.h < 1.0 || img_w <= 0 || img_h <= 0 {
             return None;
         }
         if self.angle.abs() < 1e-4 {
@@ -201,7 +201,7 @@ fn choose_save_path(owner: HWND, source: &Path) -> Option<PathBuf> {
     ofn.lpstrFile = buf.as_mut_ptr();
     ofn.nMaxFile = buf.len() as u32;
     ofn.lpstrDefExt = def_ext.as_ptr();
-    ofn.Flags = OFN_NOCHANGEDIR | OFN_HIDEREADONLY | OFN_OVERWRITEPROMPT;
+    ofn.Flags = OFN_NOCHANGEDIR | OFN_HIDEREADONLY | OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST;
     if unsafe { GetSaveFileNameW(&mut ofn) } == 0 {
         return None;
     }
@@ -277,7 +277,8 @@ pub(crate) fn save_crop(hwnd: HWND, rect: CropRect) -> bool {
         return false;
     };
     // Write to a sibling temp file first so a failed encode cannot corrupt an existing file.
-    let tmp = dest.with_extension(format!("photoview-tmp-{}.{}", std::process::id(), fmt.ext()));
+    let base = dest.file_name().and_then(|n| n.to_str()).unwrap_or("crop");
+    let tmp = dest.with_file_name(format!("{base}.photoview-tmp-{}.{}", std::process::id(), fmt.ext()));
     let res = encode_wic(&cropped, &tmp, fmt, premultiplied).and_then(|()| {
         std::fs::rename(&tmp, &dest).map_err(|e| Error::new(windows::Win32::Foundation::E_FAIL, e.to_string()))
     });
