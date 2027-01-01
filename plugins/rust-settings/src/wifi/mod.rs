@@ -335,7 +335,7 @@ mod tests {
         saved.iface = GUID::from_u128(1);
         saved.profile_iface = Some(saved.iface);
         saved.auto_connect = Some(false);
-        let mut stronger = n("home", 90, false, None);
+        let mut stronger = n("home", 90, true, None);
         stronger.iface = GUID::from_u128(2);
         let merged = tidy(vec![saved, stronger]);
         assert!(same_iface(&merged[0].iface, &GUID::from_u128(2)));
