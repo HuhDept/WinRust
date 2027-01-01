@@ -625,3 +625,5 @@
 "rust_search.mods_installed" = "{} mods  ·  {} geïnstalleerd"
 "rust_search.winrust_mod_store" = "WinRust-mod-store"
 "rust_search.issue_from_winrust_store" = "Probleem vanuit de WinRust-store"
+
+"rust_search.mod_refused_unsigned" = "De mod {file} is ingetrokken of komt niet meer overeen met de door een moderator gecontroleerde versie en wordt daarom niet uitgevoerd."

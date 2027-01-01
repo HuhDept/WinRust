@@ -381,3 +381,5 @@
 "installer.already_replaced_by_another_program_left" = "al vervangen door een ander programma, ongewijzigd gelaten"
 "installer.browse_install_and_update_winrust_mods" = "Blader door, installeer en werk WinRust-mods bij in een apart venster."
 "installer.only_a_program_files_binary_and_start_menu_shortcut" = "Alleen een binair bestand in Program Files en een snelkoppeling 'WinRust Mod Store' in het Startmenu."
+
+"installer.folder_only_warning" = "Mappen en stations worden via het register geopend in rust-explorer in plaats van Explorer. De Windows-taakbalk en het bureaublad blijven ongewijzigd. Bij het verwijderen van de plugin worden de koppelingen hersteld."

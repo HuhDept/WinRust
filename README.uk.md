@@ -29,7 +29,7 @@
   <a href="CODE_SIGNING.md">Code signing policy</a>
 </p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <b>Українська</b> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.de.md">Deutsch</a></p>
+<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <b>Українська</b> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.de.md">Deutsch</a> · <a href="README.lo.md">ພາສາລາວ</a></p>
 
 <p align="center"><img src="docs/screenshots/taskbar.webp" alt="Робочий стіл WinRust у стилі «Звичайний»: Rust Explorer і Параметри на синьо-помаранчевих шпалерах, унизу панель зі значками програм, завантаженням ЦП і пам'яті" width="100%"></p>
 
@@ -111,7 +111,7 @@
 
 **Ручне оновлення:** завантажте новий `WinRust.exe` зі сторінки релізів, запустіть від імені адміністратора й натисніть **Оновити…** на першій сторінці: усі встановлені компоненти вже відмічено, зніміть позначку з того, що має залишитися без змін, і натисніть **Оновити**. Ваші налаштування та збережені вихідні значення Windows зберігаються.
 
-Інсталятор відкривається англійською (або мовою інтерфейсу Windows, якщо вона підтримується). У його кутку є список мов — English, Русский, 日本語, Português (Brasil), 简体中文, Čeština, Español, Deutsch, Français, Türkçe, 繁體中文（台灣）, 한국어, Українська, العربية, Polski (тексти без перекладу показуються англійською); такий самий список відкривається через шестірню на панелі (**Налаштування панелі → Мова**) і в rust-settings на сторінці «Персоналізація» (**Мова інтерфейсу**). Вибір зберігається в `%ProgramData%\WinRust\lang.txt` (`en`, `ru`, `ja`, `pt`, `zh`, `cs`, `es`, `de`, `fr`, `tr`, `zh-TW`, `ko`, `uk`, `ar`, `pl`); кожна запущена програма WinRust перемикається протягом секунди, перезапуск не потрібен (вікно, яке формує частину текстів під час відкриття, як-от меню чи заголовки стовпців, покаже їх новою мовою під час наступного відкриття).
+Інсталятор відкривається англійською (або мовою інтерфейсу Windows, якщо вона підтримується). У його кутку є список мов — English, Русский, 日本語, Português (Brasil), 简体中文, Čeština, Español, Deutsch, Français, Türkçe, 繁體中文（台灣）, 한국어, Українська, العربية, Polski, ພາສາລາວ (тексти без перекладу показуються англійською); такий самий список відкривається через шестірню на панелі (**Налаштування панелі → Мова**) і в rust-settings на сторінці «Персоналізація» (**Мова інтерфейсу**). Вибір зберігається в `%ProgramData%\WinRust\lang.txt` (`en`, `ru`, `ja`, `pt`, `zh`, `cs`, `es`, `de`, `fr`, `tr`, `zh-TW`, `ko`, `uk`, `ar`, `pl`, `lo`); кожна запущена програма WinRust перемикається протягом секунди, перезапуск не потрібен (вікно, яке формує частину текстів під час відкриття, як-от меню чи заголовки стовпців, покаже їх новою мовою під час наступного відкриття).
 
 </details>
 

@@ -19,6 +19,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             desktop::shadow::sync_desktop(h, ST.with_borrow(|st| st.list), false);
         }
         if !desk() && date_format::changed(m) { date_format::repaint(); return 0; }
+        if !desk() && title_path::changed(m) { title_path::refresh(h); return 0; }
         if m != WM_NULL && m == icons_only::msg() {
             if icons_only::reload() { icons_only::apply(h); }
             return 0;
@@ -292,6 +293,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 0
             }
             WM_DESKCHANGED => { SetTimer(h, 8, 300, None); 0 } wm::WM_FENCE_PROBE => { fences::PROBE_DONE.store(true, Relaxed); 0 } // debounce; fence hang probe
+            wm::WM_BIN_ICON => { if desk() { desktop::show_bin(ST.with_borrow(|st| st.list)); } 0 }
             WM_CLIPBOARDUPDATE => { PostMessageW(h, wm::WM_CLIPCUE, 0, 0); 0 }
             wm::WM_CLIPCUE => { clipcue::refresh(); 0 }
             wm::WM_SHELL_BADGES => { crate::shell_badges::changed(h, wp, lp); 0 }

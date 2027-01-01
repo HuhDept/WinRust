@@ -19,11 +19,27 @@ pub(super) unsafe fn cancel_fly_press(hwnd: HWND) {
 }
 
 pub(super) fn fly_hint(empty: bool) -> &'static str {
+    fly_hint_for(empty, opt(Opt::NoTrayOverflowHint) != 0)
+}
+
+fn fly_hint_for(empty: bool, hidden: bool) -> &'static str {
     if empty {
         tr!("topbar.no_more_icons")
+    } else if hidden {
+        ""
     } else {
         tr!("topbar.middle_click_or_ctrl_click_move_to_the_b")
     }
+}
+
+#[test]
+fn hiding_the_hint_keeps_the_empty_message_and_removes_its_space() {
+    assert!(!fly_hint_for(false, false).is_empty());
+    assert!(fly_hint_for(false, true).is_empty());
+    assert!(!fly_hint_for(true, true).is_empty());
+    let (_, w, h) = fly_dimensions(1, 0, 40, 8);
+    assert_eq!((w, h), (136, 56));
+    assert_eq!(fly_dimensions(1, 30, 40, 8).2, h + 30);
 }
 
 pub(super) fn fly_cols(count: usize) -> usize {
@@ -85,16 +101,17 @@ fn overflow_fits_both_axes_and_recovers_its_scale() {
 fn measure_fly(count: usize) -> (usize, i32, i32) {
     let (cell, pad) = (fly_px(FCELL), fly_px(8));
     let w = fly_width(fly_cols(count), cell, pad);
-    let hint_h = unsafe {
+    let hint = fly_hint(count == 0);
+    let hint_h = if hint.is_empty() { 0 } else { unsafe {
         let dc = CreateCompatibleDC(null_mut());
         let f = hint_font(fly_px(12));
         let of = SelectObject(dc, f);
-        let (_, bh) = winrust_common::dwrite::measure_text(dc, fly_hint(count == 0), w - 2 * fly_px(10), DT_LEFT | DT_NOPREFIX | DT_WORDBREAK);
+        let (_, bh) = winrust_common::dwrite::measure_text(dc, hint, w - 2 * fly_px(10), DT_LEFT | DT_NOPREFIX | DT_WORDBREAK);
         SelectObject(dc, of);
         DeleteObject(f);
         DeleteDC(dc);
         bh + fly_px(4) // the wrapped hint plus the gap under the icon grid the painter leaves
-    };
+    } };
     fly_dimensions(count, hint_h, cell, pad)
 }
 

@@ -980,3 +980,8 @@
 "topbar.ocr_recognizing" = "Riconoscimento testo..."
 "topbar.ocr_copy_all" = "Copia tutto il testo"
 "topbar.ocr_back" = "Indietro"
+
+"topbar.automatically_upload_screenshots" = "Carica automaticamente le schermate"
+
+"topbar.automatically_upload_screenshots_hint" = "Carica subito le schermate e copia il collegamento negli appunti."
+"topbar.tray_overflow_hint" = "Mostra le istruzioni nelle icone nascoste"

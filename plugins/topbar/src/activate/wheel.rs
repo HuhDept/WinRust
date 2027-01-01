@@ -173,7 +173,6 @@ fn cycle_target<T: Copy + PartialEq>(wins: &[T], current: Option<T>, steps: i32)
 
 /// Cycles between windows of a grouped taskbar button by `steps` wheel notches (scroll down = next, scroll up = previous).
 /// Requires at least two windows so single-window buttons keep their normal wheel fallthrough.
-#[allow(dead_code)] // wired into WM_MOUSEWHEEL routing in a follow-up ticket
 pub(crate) unsafe fn wheel_cycle(wins: &[HWND], steps: i32) {
     if steps == 0 || wins.len() <= 1 {
         return;

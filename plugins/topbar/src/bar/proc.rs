@@ -281,6 +281,10 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
 }
 
 unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
+    let motion_before = winrust_common::motion::enabled();
+    winrust_common::motion::refresh();
+    let motion_after = winrust_common::motion::enabled();
+    let motion_changed = motion_before != motion_after;
     let rd = |f: &str| std::fs::read_to_string(options::appdata_file(f)).ok().and_then(|s| s.trim().parse::<u32>().ok());
     let raw = OPTS.map(|(_, f)| rd(f));
     let mut next = raw.map(|v| v.unwrap_or(0));
@@ -301,12 +305,12 @@ unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
     if diff(Opt::NoEmoji) && next[Opt::NoEmoji as usize] != 0 { emoji::close(); }
     if diff(Opt::NoDeviceBattery) { devbat::on_opt_change(next[Opt::NoDeviceBattery as usize] != 0); }
     if diff(Opt::CpuWidget) || diff(Opt::MemWidget) || diff(Opt::GpuWidget) || diff(Opt::VramWidget) || diff(Opt::NetWidget) || diff(Opt::CompactStats) { widgets::poll(); }
-    if diff(Opt::AppIconPx) { reload_icons(); }
+    if diff(Opt::AppIconPx) || diff(Opt::IconHover) { reload_icons(); }
     let moved = barmon::apply(); // another monitor for the main bar
     if moved { apply_main_scale(main_bar_scale()); refresh_windows(); }
     if hint == 1 { island::preview_size(next[Opt::IslandAlertSize as usize]); } else { island::update(); }
     if diff(Opt::NeverCombine) || diff(Opt::SideTitles) || diff(Opt::AppIconPx) || diff(Opt::JoinCopies) { refresh_buttons(); }
     if diff(Opt::NotifySide) || diff(Opt::NoToasts) || diff(Opt::FloatDock) { notify_ui::on_theme_changed(); }
     sync_glass_diffs(&old, &next); second::invalidate();
-    if second::follow_settings() | clock_changed | start_icon_changed | moved || old != next { relook(true); }
+    if motion_changed || second::follow_settings() | clock_changed | start_icon_changed | moved || old != next { relook(true); }
 }

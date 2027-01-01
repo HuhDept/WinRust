@@ -135,6 +135,12 @@ pub(crate) fn count_text(n: usize, ru: (&str, &str, &str), en: &str, ja: &str, p
             (_, true) => "risultato",
             _ => "risultati",
         }),
+        winrust_common::Lang::Lo => format!("{n} {}", match en {
+            "file" => "ໄຟລ໌",
+            "item" => "ລາຍການ",
+            "registry entry" => "ລາຍການ registry",
+            _ => "ຜົນລັບ",
+        }),
         winrust_common::Lang::En | winrust_common::Lang::Cs => format!("{n} {en}{}", if n == 1 { "" } else { "s" }),
     }
 }
