@@ -54,16 +54,13 @@ pub(super) fn refresh() {
     OPEN_SNAPSHOT.set(Some(find().is_some()));
 }
 
-pub(super) fn on_close() {
-    OPEN_SNAPSHOT.set(None);
-}
-
 /// The right-side phone column is part of the default (Windows 11 style) Start.
 #[cfg(test)]
 pub(super) fn panel_on() -> bool { false }
 #[cfg(not(test))]
 pub(super) fn panel_on() -> bool {
-    !crate::start_win7() && !crate::mac() && OPEN_SNAPSHOT.get().unwrap_or_else(|| find().is_some())
+    let snap = if super::is_open(super::Kind::Start) { OPEN_SNAPSHOT.get() } else { None };
+    !crate::start_win7() && !crate::mac() && snap.unwrap_or_else(|| find().is_some())
 }
 
 pub(super) fn clamp_start_h(base_h: i32, phone_on: impl FnOnce() -> bool) -> i32 {
