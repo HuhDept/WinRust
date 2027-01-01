@@ -21,6 +21,7 @@ pub(crate) fn wsl_distros() -> Vec<String> {
     out
 }
 
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Drive { pub(crate) root: String, pub(crate) title: String, pub(crate) kind: &'static str, pub(crate) cap: Option<(u64, u64)>, pub(crate) icon: SHSTOCKICONID, pub(crate) sys: i32 } // sys: the row's icon in the system image list (the drive's own, else the stock one), -1 = none
 
 thread_local! {
@@ -57,6 +58,33 @@ pub(crate) fn portable_crumbs(dir: &Path) -> Option<Vec<(String, PathBuf)>> {
         out.push((c.as_os_str().to_string_lossy().into_owned(), acc.clone()));
     }
     Some(out)
+}
+
+/// Kernel-only drive list with no disk, volume, network, or shell-drive I/O: populates the
+/// sidebar and This PC immediately while `drive_inventory()` runs on a background worker.
+pub(crate) fn drive_inventory_fast() -> Vec<Drive> {
+    use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
+    let mut drives = Vec::new();
+    unsafe {
+        let mask = GetLogicalDrives();
+        for i in 0..26u32 {
+            if mask & (1 << i) == 0 { continue; }
+            let letter = (b'A' + i as u8) as char;
+            let root = format!("{letter}:\\");
+            let path = w(&root);
+            let (kind, icon) = match GetDriveTypeW(path.as_ptr()) {
+                2 => (tr!("rust_explorer.removable_drive"), SIID_DRIVEREMOVE),
+                3 => (tr!("rust_explorer.local_disk"), SIID_DRIVEFIXED),
+                4 => (tr!("rust_explorer.network_drive"), SIID_DRIVENET),
+                5 => (tr!("rust_explorer.optical_drive"), SIID_DRIVECD),
+                6 => (tr!("rust_explorer.ram_disk"), SIID_DRIVEFIXED),
+                _ => continue,
+            };
+            let sys = stock_icon(icon);
+            drives.push(Drive { root, title: format!("{kind} ({letter}:)"), kind, cap: None, icon, sys });
+        }
+    }
+    drives
 }
 
 pub(crate) fn drive_inventory() -> Vec<Drive> {

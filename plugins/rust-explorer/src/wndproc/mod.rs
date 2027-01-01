@@ -35,7 +35,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 else if lp == 0 { Some(String::new()) }
                 else { Some(wstr(lp as *const u16)) };
             if hide_ext::association_setting_change(section.as_deref()) && hide_ext::reload_for_setting_change() { hide_ext::apply(h); }
-            if wp == 0 { actions::sync_single_click(lp); }
+            if wp == 0 { actions::sync_single_click(section.as_deref()); }
         }
         // Explorer can run without topbar. Desktop labels have a separate Windows font.
         let style_changed = m == winrust_common::style::msg()
@@ -298,6 +298,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             wm::WM_CLIPCUE => { clipcue::refresh(); 0 }
             wm::WM_SHELL_BADGES => { crate::shell_badges::changed(h, wp, lp); 0 }
             wm::WM_PORTABLE_DEVICES => { let (scan_id, result) = wm::PORTABLE_DEVICES.take(wp); ui::on_portable_devices(h, scan_id, result); 0 }
+            wm::WM_DRIVES => { let (scan_id, drives) = wm::DRIVES.take(wp); ui::on_drives(h, scan_id, drives); 0 }
             wm::WM_NAV_TREE => { let (generation, key, dirs) = wm::NAV_TREE.take(wp); ui::on_nav_tree(generation, key, dirs); 0 }
             desk::SPAWN_WORKERW if desk() => { desk::spawn_workerw(h); 0 }
             WM_TIMER => events::on_timer(h, wp).unwrap_or_else(|| DefWindowProcW(h, m, wp, lp)),
