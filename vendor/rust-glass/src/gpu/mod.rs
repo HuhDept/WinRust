@@ -15,6 +15,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::time::{Duration, Instant};
 
 use bytemuck::{Pod, Zeroable};
 
@@ -163,6 +164,15 @@ impl Gpu {
         surface: Option<&wgpu::Surface<'_>>,
         low_power: bool,
     ) -> Result<Self, String> {
+        Self::new_timed(instance, surface, low_power).map(|(gpu, _)| gpu)
+    }
+
+    pub(crate) fn new_timed(
+        instance: wgpu::Instance,
+        surface: Option<&wgpu::Surface<'_>>,
+        low_power: bool,
+    ) -> Result<(Self, GpuTimings), String> {
+        let adapter_t = Instant::now();
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: if low_power {
                 wgpu::PowerPreference::LowPower
@@ -173,7 +183,9 @@ impl Gpu {
             ..Default::default()
         }))
         .map_err(|e| format!("no graphics adapter: {e}"))?;
+        let adapter_dur = adapter_t.elapsed();
         let features = adapter.features() & wgpu::Features::TIMESTAMP_QUERY;
+        let device_t = Instant::now();
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("rust-glass"),
             required_features: features,
@@ -182,6 +194,7 @@ impl Gpu {
             ..Default::default()
         }))
         .map_err(|e| format!("no graphics device: {e}"))?;
+        let device_dur = device_t.elapsed();
         // Log uncaptured GPU errors and device loss instead of panicking in abort-on-panic hosts.
         device.on_uncaptured_error(Arc::new(|err: wgpu::Error| {
             log::error!("wgpu uncaptured error: {err}");
@@ -192,13 +205,24 @@ impl Gpu {
             log::error!("wgpu device lost ({reason:?}): {msg}");
             flag.store(true, Ordering::Relaxed);
         });
-        Ok(Self { instance, adapter, device, queue, lost })
+        Ok((Self { instance, adapter, device, queue, lost }, GpuTimings { adapter: adapter_dur, device: device_dur }))
     }
 
     pub fn describe(&self) -> String {
         let i = self.adapter.get_info();
         format!("{} ({:?})", i.name, i.backend)
     }
+}
+
+pub(crate) struct GpuTimings {
+    pub(crate) adapter: Duration,
+    pub(crate) device: Duration,
+}
+
+pub(crate) struct RendererTimings {
+    pub(crate) shaders: Duration,
+    pub(crate) pipelines: Duration,
+    pub(crate) rest: Duration,
 }
 
 #[repr(C)]
@@ -336,9 +360,14 @@ pub struct Renderer {
 
 impl Renderer {
     pub fn new(gpu: &Gpu, output: wgpu::TextureFormat) -> Self {
+        Self::new_timed(gpu, output).0
+    }
+
+    pub(crate) fn new_timed(gpu: &Gpu, output: wgpu::TextureFormat) -> (Self, RendererTimings) {
         let device = gpu.device.clone();
         let queue = gpu.queue.clone();
 
+        let shaders_t = Instant::now();
         let common = include_str!("common.wgsl");
         let module = |label: &str, src: String| {
             device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -350,6 +379,8 @@ impl Renderer {
         let glass_mod = module("glass", format!("{common}\n{}", include_str!("glass.wgsl")));
         let blur_mod = module("blur", include_str!("blur.wgsl").into());
         let stats_mod = module("stats", include_str!("stats.wgsl").into());
+        let shaders = shaders_t.elapsed();
+        let pipelines_t = Instant::now();
 
         let vf = wgpu::ShaderStages::VERTEX_FRAGMENT;
         let fr = wgpu::ShaderStages::FRAGMENT;
@@ -514,6 +545,8 @@ impl Renderer {
             compilation_options: Default::default(),
             cache: None,
         });
+        let pipelines = pipelines_t.elapsed();
+        let rest_t = Instant::now();
 
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("linear"),
@@ -634,7 +667,7 @@ impl Renderer {
             frame_stats: FrameStats::default(),
         };
         r.add_image(1, 1, &[255; 4]);
-        r
+        (r, RendererTimings { shaders, pipelines, rest: rest_t.elapsed() })
     }
 
     fn atlas_group(

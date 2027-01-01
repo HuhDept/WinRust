@@ -28,7 +28,7 @@ use crate::input::{Event, Key, Modifiers};
 /// `ui_ms`, `encode_ms`, `interval_ms` and `gpu.gpu_ms` are smoothed over
 /// many frames, which suits a readout. To find a hitch, look at [`Self::last`]
 /// and [`Self::peak`], or set the environment variable `RUST_GLASS_TRACE` to a
-/// file name to have every frame written there.
+/// file name to have startup stages and every frame written there.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct FrameInfo {
     /// Time spent in UI code and building the draw list, in milliseconds.
@@ -175,7 +175,7 @@ impl From<accesskit_winit::Event> for HostEvent {
     }
 }
 
-/// Writes frames to the file named by `RUST_GLASS_TRACE`.
+/// Writes startup stages and frames to the file named by `RUST_GLASS_TRACE`.
 struct Trace {
     out: std::io::BufWriter<std::fs::File>,
     /// First input since the last frame, and what it was.
@@ -192,6 +192,20 @@ impl Trace {
                 None
             }
         }
+    }
+
+    fn stage(&mut self, start: Instant, stage: &str, dur: Duration, detail: Option<&str>) {
+        let _ = writeln!(self.out, "{}", format_startup_stage(start.elapsed(), stage, dur, detail));
+        let _ = self.out.flush();
+    }
+}
+
+fn format_startup_stage(elapsed: Duration, stage: &str, dur: Duration, detail: Option<&str>) -> String {
+    let t = elapsed.as_secs_f64();
+    let ms = dur.as_secs_f64() * 1000.0;
+    match detail.filter(|d| !d.is_empty()) {
+        Some(d) => format!("t={t:.3} startup {stage} {ms:.1} ms ({d})"),
+        None => format!("t={t:.3} startup {stage} {ms:.1} ms"),
     }
 }
 
@@ -246,10 +260,22 @@ fn pick_surface_format(formats: &[wgpu::TextureFormat]) -> Option<wgpu::TextureF
 fn graphics(
     window: &Arc<Window>,
     o: &Options,
+    start: Instant,
+    mut trace: Option<&mut Trace>,
 ) -> Result<(Gpu, wgpu::Surface<'static>, wgpu::SurfaceConfiguration, Renderer), String> {
+    let inst_t = Instant::now();
     let instance = Gpu::instance();
     let surface = instance.create_surface(window.clone()).map_err(|e| e.to_string())?;
-    let gpu = Gpu::new(instance, Some(&surface), o.low_power)?;
+    if let Some(t) = trace.as_deref_mut() {
+        t.stage(start, "gpu_instance", inst_t.elapsed(), None);
+    }
+    let (gpu, gpu_timings) = Gpu::new_timed(instance, Some(&surface), o.low_power)?;
+    let desc = gpu.describe();
+    if let Some(t) = trace.as_deref_mut() {
+        t.stage(start, "gpu_adapter", gpu_timings.adapter, Some(&desc));
+        t.stage(start, "gpu_device", gpu_timings.device, None);
+    }
+    let surf_t = Instant::now();
     let caps = surface.get_capabilities(&gpu.adapter);
     let format =
         pick_surface_format(&caps.formats).ok_or("the surface is not supported by the adapter")?;
@@ -262,8 +288,16 @@ fn graphics(
         if o.vsync { wgpu::PresentMode::AutoVsync } else { wgpu::PresentMode::AutoNoVsync };
     config.desired_maximum_frame_latency = 1;
     surface.configure(&gpu.device, &config);
-    let renderer = Renderer::new(&gpu, format);
-    log::info!("rendering on {}", gpu.describe());
+    if let Some(t) = trace.as_deref_mut() {
+        t.stage(start, "surface_config", surf_t.elapsed(), None);
+    }
+    let (renderer, ren_timings) = Renderer::new_timed(&gpu, format);
+    if let Some(t) = trace.as_deref_mut() {
+        t.stage(start, "shaders", ren_timings.shaders, None);
+        t.stage(start, "pipelines", ren_timings.pipelines, None);
+        t.stage(start, "renderer_buffers", ren_timings.rest, None);
+    }
+    log::info!("rendering on {desc}");
     Ok((gpu, surface, config, renderer))
 }
 
@@ -311,10 +345,20 @@ struct Host<A: App> {
 /// Returns an error when the window or the GPU cannot be set up.
 pub fn run(options: Options, app: impl App + 'static) -> Result<(), String> {
     let start = Instant::now();
+    let mut trace = Trace::open();
+    let el_t = Instant::now();
     let el = EventLoop::<HostEvent>::with_user_event().build().map_err(|e| e.to_string())?;
+    if let Some(t) = trace.as_mut() {
+        t.stage(start, "event_loop", el_t.elapsed(), None);
+    }
+    let ctx_t = Instant::now();
+    let ctx = Context::new();
+    if let Some(t) = trace.as_mut() {
+        t.stage(start, "context_fonts", ctx_t.elapsed(), None);
+    }
     let mut host = Host {
         app,
-        ctx: Context::new(),
+        ctx,
         options,
         live: None,
         proxy: el.create_proxy(),
@@ -331,7 +375,7 @@ pub fn run(options: Options, app: impl App + 'static) -> Result<(), String> {
         error: None,
         wake_at: None,
         peaks: Peaks::default(),
-        trace: Trace::open(),
+        trace,
         window_dark: None,
     };
     el.run_app(&mut host).map_err(|e| e.to_string())?;
@@ -360,6 +404,7 @@ impl<A: App> Host<A> {
             },
             None => attrs,
         };
+        let win_t = Instant::now();
         let window = Arc::new(el.create_window(attrs).map_err(|e| e.to_string())?);
         let proxy = self.proxy.clone();
         self.ctx.set_waker(Waker(Arc::new(move || {
@@ -368,7 +413,10 @@ impl<A: App> Host<A> {
         // Must exist before the window is shown.
         let access = accesskit_winit::Adapter::with_event_loop_proxy(el, &window, self.proxy.clone());
         fit_on_screen(&window);
-        let (gpu, surface, config, renderer) = graphics(&window, o)?;
+        if let Some(t) = self.trace.as_mut() {
+            t.stage(self.start, "window", win_t.elapsed(), None);
+        }
+        let (gpu, surface, config, renderer) = graphics(&window, o, self.start, self.trace.as_mut())?;
         Ok(Live { window, gpu, surface, config, renderer, cursor: Cursor::Default, access, ime: None })
     }
 
@@ -385,7 +433,7 @@ impl<A: App> Host<A> {
         let next = renderer.next_image();
         // A window can have only one surface, so the old one goes first.
         drop((renderer, surface, config, gpu));
-        let (gpu, surface, config, mut renderer) = graphics(&window, &self.options)?;
+        let (gpu, surface, config, mut renderer) = graphics(&window, &self.options, self.start, None)?;
         renderer.restore_images(&self.images, next);
         self.ctx.text.rebuild();
         self.live = Some(Live { window, gpu, surface, config, renderer, cursor, access, ime });
@@ -647,14 +695,33 @@ impl<A: App> ApplicationHandler<HostEvent> for Host<A> {
         }
         match self.create(el) {
             Ok(l) => {
+                let wc_t = Instant::now();
                 self.app.window_created(&l.window);
+                if let Some(t) = self.trace.as_mut() {
+                    t.stage(self.start, "window_created", wc_t.elapsed(), None);
+                }
                 self.live = Some(l);
+                let setup_t = Instant::now();
                 self.app.setup(&mut self.ctx);
+                if let Some(t) = self.trace.as_mut() {
+                    t.stage(self.start, "app_setup", setup_t.elapsed(), None);
+                }
+                let frame_t = Instant::now();
                 self.frame();
+                if let Some(t) = self.trace.as_mut() {
+                    t.stage(self.start, "first_frame", frame_t.elapsed(), None);
+                }
                 if let Some(l) = &self.live
                     && self.options.visible
                 {
+                    let vis_t = Instant::now();
                     l.window.set_visible(true);
+                    if let Some(t) = self.trace.as_mut() {
+                        t.stage(self.start, "set_visible", vis_t.elapsed(), None);
+                    }
+                }
+                if let Some(t) = self.trace.as_mut() {
+                    t.stage(self.start, "total", self.start.elapsed(), None);
                 }
                 self.redraw = true;
                 self.run_commands(el);
@@ -960,5 +1027,26 @@ mod tests {
         assert_eq!(events.len(), 2);
         assert!(matches!(events[0], Event::Key(Key::Char('v'))));
         assert!(matches!(&events[1], Event::Text(t) if t == "v"));
+    }
+
+    #[test]
+    fn startup_stage_formats_with_and_without_detail() {
+        assert_eq!(
+            format_startup_stage(Duration::from_millis(1240), "context_fonts", Duration::from_millis(1235), None),
+            "t=1.240 startup context_fonts 1235.0 ms",
+        );
+        assert_eq!(
+            format_startup_stage(
+                Duration::from_millis(1410),
+                "gpu_adapter",
+                Duration::from_millis(130),
+                Some("Intel UHD 620 (Dx12)"),
+            ),
+            "t=1.410 startup gpu_adapter 130.0 ms (Intel UHD 620 (Dx12))",
+        );
+        assert_eq!(
+            format_startup_stage(Duration::from_millis(10), "window", Duration::from_micros(500), Some("")),
+            "t=0.010 startup window 0.5 ms",
+        );
     }
 }
