@@ -122,10 +122,11 @@ pub(super) fn with_app_ids<R>(ids: &AppIds, f: impl FnOnce() -> R) -> R {
     f()
 }
 
-/// Size icons are loaded at: twice the drawn size so hover growth up to 130 % downsamples a crisp source instead of
-/// blurring an upscaled one.
+/// Size icons are loaded at: twice the drawn size while hover growth is on, so the 110-130 % growth downsamples a crisp
+/// source instead of blurring an upscaled one. With hover growth off the normal drawn size is enough.
 pub(crate) fn icon_load_px() -> i32 {
-    hover_source_px(icon_px())
+    let drawn = icon_px();
+    if opt(Opt::IconHover) == 0 { drawn } else { hover_source_px(drawn) }
 }
 
 fn hover_source_px(drawn_px: i32) -> i32 {
