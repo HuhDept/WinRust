@@ -125,6 +125,7 @@ pub(super) unsafe fn draw_drag_ghost(dc: HDC, d: PinDrag, pin_items: &[crate::st
             crate::start_pins::StartItem::Group { apps, .. } => apps.get(member).map(|p| crate::start_pins::StartItem::App(p.clone())),
             _ => None,
         }),
+        PinDragSrc::MacFav { .. } => None,
     };
     let Some(item) = dragged_item else { return };
     // Read live cursor position at paint time so the held icon tracks the pointer without queue lag.
