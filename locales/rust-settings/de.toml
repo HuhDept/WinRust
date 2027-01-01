@@ -1202,3 +1202,7 @@
 "rust_settings.dense" = "Dicht"
 "rust_settings.show_desktop_button" = "Desktop anzeigen-Schaltfl?che am Ende der Leiste"
 "rust_settings.show_desktop_button_hint" = "Nur in der Hauptleiste unten; Seitenleisten und Leisten anderer Monitore haben keinen Streifen. Im Windows-7-Stil immer vorhanden"
+"rust_settings.icon_hover" = "Symbole bei Zeigen"
+"rust_settings.magnify_icons_on_hover" = "Symbole beim Zeigen vergr??ern"
+"rust_settings.icons_grow_under_the_pointer" = "Symbole in der Mitte wachsen unter dem Zeiger; die Leiste beh?lt ihr Layout"
+"rust_settings.hover_size" = "Gr??e beim Zeigen"
