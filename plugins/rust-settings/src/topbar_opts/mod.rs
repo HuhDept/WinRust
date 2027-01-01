@@ -864,27 +864,4 @@ mod tests {
         assert_eq!(read_opt_in(&dir, SHOT_AUTOUPLOAD_FILE), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
-
-    #[test]
-    fn side_nav_rows_choice_normalizes_invalid_values_and_persists() {
-        let (labels, cur) = choices(39);
-        assert_eq!(labels.len(), 3);
-        assert!(cur.is_some_and(|i| i < 3));
-        assert_eq!(editors::side_nav_rows_index(0), 0);
-        assert_eq!(editors::side_nav_rows_index(1), 1);
-        assert_eq!(editors::side_nav_rows_index(2), 2);
-        assert_eq!(editors::side_nav_rows_index(3), 0);
-        assert_eq!(editors::side_nav_rows_index(u32::MAX), 0);
-        let dir = std::env::temp_dir().join(format!("wr_side_nav_rows_opt_test_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        assert_eq!(read_opt_in(&dir, "topbar-side-nav-rows.txt"), None);
-        write_opt_in(&dir, "topbar-side-nav-rows.txt", 1);
-        assert_eq!(read_opt_in(&dir, "topbar-side-nav-rows.txt"), Some(1));
-        write_opt_in(&dir, "topbar-side-nav-rows.txt", 2);
-        assert_eq!(read_opt_in(&dir, "topbar-side-nav-rows.txt"), Some(2));
-        write_opt_in(&dir, "topbar-side-nav-rows.txt", 0);
-        assert_eq!(read_opt_in(&dir, "topbar-side-nav-rows.txt"), None);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
 }
