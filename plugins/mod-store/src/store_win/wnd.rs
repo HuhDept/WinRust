@@ -1,7 +1,7 @@
 use super::*;
 use super::paint::paint;
 
-pub unsafe fn open(main: HWND) {
+pub unsafe fn open() {
     let old = ss(|s| s.hwnd) as HWND;
     if !old.is_null() && IsWindow(old) != 0 {
         ShowWindow(old, SW_RESTORE);
@@ -26,19 +26,18 @@ pub unsafe fn open(main: HWND) {
     });
     let mut pt: POINT = zeroed();
     GetCursorPos(&mut pt);
-    let mon = MonitorFromPoint(pt, MONITOR_DEFAULTTOPRIMARY);
     let mut mi: MONITORINFO = zeroed();
     mi.cbSize = size_of::<MONITORINFO>() as u32;
-    GetMonitorInfoW(mon, &mut mi);
+    GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTOPRIMARY), &mut mi);
     let wa = mi.rcWork;
-    let scale = store_scroll::fit(winrust_common::dpi::monitor_scale(mon), (SW, SH), &wa);
+    let scale = store_scroll::fit(st(|s| s.scale), (SW, SH), &wa);
     let (w, h) = (((SW as f32 * scale) as i32).min(wa.right - wa.left), ((SH as f32 * scale) as i32).min(wa.bottom - wa.top));
     let title = wide(tr!("rust_search.winrust_mod_store"));
     let hw = CreateWindowExW(WS_EX_APPWINDOW, cls.as_ptr(), title.as_ptr(), WS_POPUP | WS_MINIMIZEBOX | WS_SYSMENU, wa.left + (wa.right - wa.left - w) / 2, wa.top + (wa.bottom - wa.top - h) / 2, w, h, null_mut(), null_mut(), GetModuleHandleW(null()), null());
     if hw.is_null() {
         return;
     }
-    ss(|s| *s = Store { hwnd: hw as isize, main: main as isize, scale, ..Default::default() });
+    ss(|s| *s = Store { hwnd: hw as isize, scale, ..Default::default() });
     restyle(hw);
     ShowWindow(hw, SW_SHOW);
     winrust_common::fg::force(hw);
@@ -74,7 +73,10 @@ unsafe fn restyle(h: HWND) {
     for f in ss(|s| std::mem::replace(&mut s.fonts, fonts)) {
         DeleteObject(f as _);
     }
-    apply_popup_frame(h, scale);
+    let (round, dark, border) = (if style().square() { 1i32 } else { 2i32 }, !style().light() as i32, rgb(c_border()) as i32);
+    DwmSetWindowAttribute(h, 33, &round as *const _ as _, 4);
+    DwmSetWindowAttribute(h, 20, &dark as *const _ as _, 4);
+    DwmSetWindowAttribute(h, 34, &border as *const _ as _, 4);
     winrust_common::icons::apply(h, 1);
 }
 
@@ -154,18 +156,9 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
             }
             0
         }
-        WM_ENTERSIZEMOVE => { popup_enter_size_move(h); 0 }
-        WM_EXITSIZEMOVE => { popup_exit_size_move(h); 0 }
-        WM_DPICHANGED => {
-            let (sc, mv) = plan_dpi_change(h, wp, lp, (SW, SH));
-            ss(|s| s.scale = sc);
-            apply_dpi_move(h, mv);
-            restyle(h);
-            InvalidateRect(h, null(), 0);
-            0
-        }
-        WM_SIZE => {
-            if popup_on_size(h, wp) { apply_popup_frame(h, ss(|s| s.scale)); }
+        crate::actions::WM_MODGOT => {
+            let got = *Box::from_raw(lp as *mut crate::actions::ModGot);
+            crate::actions::mod_got(h, got);
             0
         }
         WM_ERASEBKGND => 1,
@@ -174,11 +167,11 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
             0
         }
         WM_DESTROY => {
-            popup_destroyed(h);
             for f in ss(|s| std::mem::take(&mut s.fonts)) {
                 DeleteObject(f as _);
             }
-            ss(|s| { s.hwnd = 0; s.scale = 0.0; s.pending = None; }); // the launcher keeps running: no PostQuitMessage here
+            ss(|s| { s.hwnd = 0; s.pending = None; });
+            PostQuitMessage(0);
             0
         }
         _ => DefWindowProcW(h, m, wp, lp),
@@ -186,7 +179,6 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
 }
 
 unsafe fn click(h: HWND, hit: Option<Hit>) {
-    let main = ss(|s| s.main) as HWND;
     match hit {
         Some(Hit::Close) => _ = DestroyWindow(h),
         Some(Hit::Min) => _ = ShowWindow(h, SW_MINIMIZE),
@@ -198,13 +190,21 @@ unsafe fn click(h: HWND, hit: Option<Hit>) {
             if ss(|s| s.busy.is_some()) {
                 return;
             }
-            let v = if ok { "v" } else { "u" };
             if mods::installed(&e.file) {
-                quick_act(main, &format!("moddel:{v}:{}", e.file));
+                crate::actions::remove_choice(h, &e.file);
             } else {
                 ss(|s| s.busy = Some(e.file.clone()));
-                quick_act(main, &format!("modadd:{v}:{}", e.file)); // download on a thread → mod_got → refresh()
+                crate::actions::start_download(h, &e.file, ok); // download on a thread → WM_MODGOT → mod_got → refresh()
             }
+        }
+        Some(Hit::Update(k)) => {
+            let Some(Row::Mod(i)) = shown().get(k).copied() else { return };
+            let Some((e, ok)) = ss(|s| s.list.as_ref().and_then(|l| l.as_ref()).and_then(|l| l.get(i).cloned())) else { return };
+            if ss(|s| s.busy.is_some()) || !crate::actions::update_available(&e.file) {
+                return;
+            }
+            ss(|s| s.busy = Some(e.file.clone()));
+            crate::actions::start_download(h, &e.file, ok);
         }
         Some(Hit::Logs(k)) => {
             if let Some(c) = shown().get(k).copied().and_then(tools_of) {
@@ -217,7 +217,7 @@ unsafe fn click(h: HWND, hit: Option<Hit>) {
             }
         }
         Some(Hit::NewMod) => new_mod(),
-        Some(Hit::Folder) => quick_act(main, "mods"),
+        Some(Hit::Folder) => crate::actions::open_mods_folder(),
         Some(Hit::Howto) => _ = ShellExecuteW(null_mut(), wide("open").as_ptr(), wide(mods::HOWTO).as_ptr(), null(), null(), SW_SHOWNORMAL),
         Some(Hit::Issue) => {
             let version = winrust_common::install::installed_version().unwrap_or_else(|| "unknown".to_string());

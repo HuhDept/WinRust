@@ -21,7 +21,7 @@ pub(super) unsafe fn minimize_all(wins: &[HWND]) {
     for &w in wins {
         if IsWindow(w) != 0 && !crate::activate::needs_restore(w) {
             if !bumped {
-                new_switch();
+                invalidate_switches();
                 clear_toggle();
                 bumped = true;
             }
