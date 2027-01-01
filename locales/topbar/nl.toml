@@ -984,3 +984,4 @@
 "topbar.automatically_upload_screenshots" = "Schermafbeeldingen automatisch uploaden"
 
 "topbar.automatically_upload_screenshots_hint" = "Upload schermafbeeldingen direct en kopieer de link naar het klembord."
+"topbar.tray_overflow_hint" = "Instructies bij verborgen systeemvakpictogrammen tonen"

@@ -982,3 +982,5 @@
 "topbar.could_not_prepare_the_screenshot" = "Ekran görüntüsü hazırlanamadı"
 "topbar.empty_answer_from_the_server" = "sunucudan boş yanıt"
 "topbar.uploading_the_screenshot" = "Ekran görüntüsü yükleniyor…"
+
+"topbar.tray_overflow_hint" = "Gizli tepsi simgelerinde yönergeleri göster"
