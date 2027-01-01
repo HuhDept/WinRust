@@ -12,6 +12,7 @@ mod album;
 mod anim;
 mod buttons;
 mod cache;
+mod codec;
 mod crop;
 mod crop_save;
 mod decode;
@@ -41,6 +42,7 @@ use windows_sys::Win32::{
 pub const EXTS: [&str; 11] = winrust_common::assoc::PV_EXTS;
 pub(crate) const WM_IMG: u32 = WM_APP + 1; // lparam = Box<ahead::Loaded>
 pub(crate) const WM_SCALED: u32 = WM_APP + 2; // lparam = Box<(u32, cache::ScaleKey, Vec<u8>)>
+pub(crate) const WM_AVIF_PROMPT: u32 = WM_APP + 3;
 pub(crate) const TIMER_HQ: usize = 1;
 pub(crate) const HQ_DELAY_MS: u32 = 80;
 pub(crate) const FULL_SCALE_MAX_PIXELS: i64 = 4_000_000; // <= 16 MB caches full downscaled copy for instant panning
@@ -75,6 +77,7 @@ pub(crate) struct App {
     pub(crate) immediate_hq: bool, // refine right away on open/fit/rotate instead of waiting for zoom/pan settle
     pub(crate) scratch: Vec<u8>,   // reused buffer for cropped DIB blits and fast downsampled previews
     pub(crate) last_title: String,
+    pub(crate) avif_prompted: bool,
 }
 thread_local! { pub(crate) static APP: RefCell<App> = RefCell::new(App::default()) }
 
@@ -149,7 +152,7 @@ pub(crate) fn start_decode(hwnd: HWND) {
     std::thread::spawn(move || {
         decode::com_init();
         let (stamp, cached) = ahead::picture(ahead, &path);
-        let r = cached.map_or_else(|| decode::decode_with_alpha(&path.to_string_lossy(), BG, decode::MAX_PIXELS).map_err(|e| e.message()), Ok);
+        let r = cached.map_or_else(|| decode::decode_with_alpha(&path.to_string_lossy(), BG, decode::MAX_PIXELS).map_err(|e| codec::classify_error(&path, &e)), Ok);
         let loaded: ahead::Loaded = (g, stamp, r);
         unsafe { PostMessageW(h as HWND, WM_IMG, 0, Box::into_raw(Box::new(loaded)) as isize) };
         anim::play(h, g, &path, BG);

@@ -26,6 +26,8 @@
 "photoview.menu.set_wallpaper" = "Ustaw jako tło pulpitu"
 "photoview.menu.slideshow" = "Pokaz slajdów\tF5"
 "photoview.open_failed" = "Nie można otworzyć tego obrazu: {}"
+"photoview.avif_codec_missing" = "Obrazy AVIF wymagają bezpłatnego rozszerzenia AV1 Video Extension firmy Microsoft."
+"photoview.avif_codec_prompt" = "Obrazy AVIF wymagają bezpłatnego rozszerzenia AV1 Video Extension ze sklepu Microsoft Store.\n\nOtworzyć Microsoft Store, aby je zainstalować?"
 "photoview.print.failed" = "Nie udało się wydrukować obrazu."
 "photoview.title" = "Przeglądarka zdjęć"
 "photoview.menu.dblclick_fullscreen" = "Podwójne kliknięcie dla pełnego ekranu"

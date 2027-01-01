@@ -182,6 +182,8 @@
 "photoview.menu.open_location" = "Otevřít umístění souboru"
 "photoview.menu.set_wallpaper" = "Nastavit jako pozadí plochy"
 "photoview.open_failed" = "Tento obrázek nelze otevřít: {}"
+"photoview.avif_codec_missing" = "Obrázky AVIF vyžadují bezplatné rozšíření AV1 Video Extension od Microsoftu."
+"photoview.avif_codec_prompt" = "Obrázky AVIF vyžadují bezplatné rozšíření AV1 Video Extension z Microsoft Storu.\n\nOtevřít Microsoft Store a nainstalovat ho?"
 "reshell.saver.hz60_unsupported" = "60 Hz není na tomto displeji podporováno"
 "reshell.saver.scheme_create_failed" = "nelze vytvořit schéma napájení"
 "reshell.usage" = "použití: reshell saver on|off | hotkeys (výchozí)"

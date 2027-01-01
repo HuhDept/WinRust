@@ -23,6 +23,8 @@
 "photoview.menu.set_wallpaper" = "Imposta come sfondo del desktop"
 "photoview.menu.slideshow" = "Presentazione\tF5"
 "photoview.open_failed" = "Impossibile aprire questa immagine: {}"
+"photoview.avif_codec_missing" = "Le immagini AVIF richiedono l'estensione gratuita AV1 Video Extension di Microsoft."
+"photoview.avif_codec_prompt" = "Le immagini AVIF richiedono l'estensione gratuita AV1 Video Extension da Microsoft Store.\n\nAprire Microsoft Store per installarla?"
 "photoview.print.failed" = "Impossibile stampare l'immagine."
 "photoview.title" = "Visualizzatore foto"
 "photoview.menu.dblclick_fullscreen" = "Doppio clic per schermo intero"

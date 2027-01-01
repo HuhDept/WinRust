@@ -24,6 +24,8 @@
 "photoview.menu.set_wallpaper" = "تعيين كخلفية لسطح المكتب"
 "photoview.menu.slideshow" = "عرض الشرائح\tF5"
 "photoview.open_failed" = "تعذّر فتح هذه الصورة: {}"
+"photoview.avif_codec_missing" = "تتطلب صور AVIF ملحق AV1 Video Extension المجاني من Microsoft."
+"photoview.avif_codec_prompt" = "تتطلب صور AVIF ملحق AV1 Video Extension المجاني من Microsoft Store.\n\nهل تريد فتح Microsoft Store لتثبيته؟"
 "photoview.print.failed" = "تعذّرت طباعة الصورة."
 "photoview.title" = "عارض الصور"
 "photoview.menu.dblclick_fullscreen" = "انقر مرتين لملء الشاشة"

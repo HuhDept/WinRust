@@ -23,6 +23,8 @@
 "photoview.menu.set_wallpaper" = "Jadikan latar belakang desktop"
 "photoview.menu.slideshow" = "Tayangan slide\tF5"
 "photoview.open_failed" = "Tidak dapat membuka gambar ini: {}"
+"photoview.avif_codec_missing" = "Gambar AVIF memerlukan AV1 Video Extension gratis dari Microsoft."
+"photoview.avif_codec_prompt" = "Gambar AVIF memerlukan AV1 Video Extension gratis dari Microsoft Store.\n\nBuka Microsoft Store untuk menginstalnya?"
 "photoview.print.failed" = "Tidak dapat mencetak gambar."
 "photoview.title" = "Penampil foto"
 "photoview.menu.dblclick_fullscreen" = "Klik ganda untuk layar penuh"

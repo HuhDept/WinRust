@@ -26,6 +26,8 @@
 "photoview.menu.set_wallpaper" = "设置为桌面背景"
 "photoview.menu.slideshow" = "幻灯片放映\tF5"
 "photoview.open_failed" = "无法打开这张图片：{}"
+"photoview.avif_codec_missing" = "查看 AVIF 图像需要安装 Microsoft 免费的 AV1 Video Extension。"
+"photoview.avif_codec_prompt" = "查看 AVIF 图像需要从 Microsoft Store 安装 Microsoft 免费的 AV1 Video Extension。\n\n是否打开 Microsoft Store 进行安装？"
 "photoview.print.failed" = "无法打印图片。"
 "photoview.title" = "图片查看器"
 "photoview.menu.dblclick_fullscreen" = "双击切换全屏"

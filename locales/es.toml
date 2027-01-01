@@ -26,6 +26,8 @@
 "photoview.menu.set_wallpaper" = "Establecer como fondo de escritorio"
 "photoview.menu.slideshow" = "Presentación\tF5"
 "photoview.open_failed" = "No se puede abrir esta imagen: {}"
+"photoview.avif_codec_missing" = "Las imágenes AVIF requieren la extensión gratuita AV1 Video Extension de Microsoft."
+"photoview.avif_codec_prompt" = "Las imágenes AVIF requieren la extensión gratuita AV1 Video Extension de Microsoft Store.\n\n¿Abrir Microsoft Store para instalarla?"
 "photoview.print.failed" = "No se pudo imprimir la imagen."
 "photoview.title" = "Visor de fotos"
 "photoview.menu.dblclick_fullscreen" = "Doble clic para pantalla completa"
