@@ -113,8 +113,8 @@ impl App {
             return self.invalidate();
         }
         // тянем границу колонки: ширина = начальная + сдвиг мыши
-        if let Some((i, x0, w0)) = ui.col_drag {
-            if let Some(lay) = ui.lay.clone() {
+        if let Some((i, x0, w0)) = ui.col_drag
+            && let Some(lay) = ui.lay.clone() {
                 let s = self.scale;
                 let j = i - 1;
                 // не даём колонке уехать за правый край таблицы
@@ -135,12 +135,11 @@ impl App {
                 self.invalidate();
                 return;
             }
-        }
         let hit = self.hit_test(&ui, x, y);
         let mut redraw = hit != ui.hit || self.hbar_move(&mut ui, x);
         ui.hit = hit;
-        if let Some((sy, s0)) = ui.drag {
-            if let Some(lay) = ui.lay.clone() {
+        if let Some((sy, s0)) = ui.drag
+            && let Some(lay) = ui.lay.clone() {
                 let (content, area) = (lay.content_h, lay.vbar.h() as f64);
                 if content > area && area > 0.0 {
                     let thumb = ((area / content) * area).max(24.0 * self.scale).min(area);
@@ -148,7 +147,6 @@ impl App {
                     redraw = true;
                 }
             }
-        }
         // подсказка над ячейкой появляется после короткой паузы
         let mut want_tip: Option<(String, (i32, i32))> = None;
         if hit == Hit::Search && !ui.search_open {
@@ -157,9 +155,8 @@ impl App {
         if let (Hit::Row(i), Some(lay)) = (hit, &ui.lay) {
             want_tip = self.cell_tip(hwnd, &ui, lay, i, x).map(|t| (t, (x, y)));
         }
-        if let (Hit::Nav(i), Some(lay)) = (hit, &ui.lay) {
-            if !ui.nav_open { want_tip = Some((NAV[i].2.into(), (lay.nav.r, lay.nav_items[i].t))); }
-        }
+        if let (Hit::Nav(i), Some(lay)) = (hit, &ui.lay)
+            && !ui.nav_open { want_tip = Some((NAV[i].2.into(), (lay.nav.r, lay.nav_items[i].t))); }
         if let (Hit::Button(b), Some(lay)) = (hit, &ui.lay) {
             let icon_w = (ICON_BTN_W * self.scale).round() as i32;
             want_tip = lay.buttons.iter().find(|x| x.1 == b && !x.2.is_empty() && x.0.w() <= icon_w).map(|x| (x.2.to_string(), (x.0.l, x.0.b)));

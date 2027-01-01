@@ -238,7 +238,7 @@ mod heading_tests {
             wc.lpszClassName = cls.as_ptr();
             RegisterClassW(&wc);
             let h = CreateWindowExW(0, cls.as_ptr(), ptr::null(), WS_POPUP, 0, 0, 900, 600, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
-            let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | LVS_ICON, 0, 0, 800, 500, h, ptr::null_mut(), inst, ptr::null());
+            let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | LVS_ICON | LVS_SHAREIMAGELISTS, 0, 0, 800, 500, h, ptr::null_mut(), inst, ptr::null());
             let gl = ImageList_Create(thumb(), thumb(), ILC_COLOR32, 4, 4);
             SendMessageW(list, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, gl as isize);
             ST.with_borrow_mut(|st| st.groups = vec!["Today".into(), "Yesterday".into()]);

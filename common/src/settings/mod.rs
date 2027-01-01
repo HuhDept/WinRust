@@ -230,12 +230,11 @@ fn open_with(uri: &str, trigger: Trigger) {
         return;
     }
     // run() ends the desktop, so the desktop cannot run it itself: it died half way, with a black screen left (#412)
-    if has_desktop(std::process::id()) {
-        if let Ok(me) = std::env::current_exe() {
+    if has_desktop(std::process::id())
+        && let Ok(me) = std::env::current_exe() {
             let _ = Command::new(me).args(["--settings", uri]).stdin(Stdio::null()).spawn();
             return;
         }
-    }
     let uri = uri.to_string();
     let _ = std::thread::Builder::new().spawn(move || run(&uri)); // shortcut: dies with the host process, which is long-lived (reshell, topbar)
 }

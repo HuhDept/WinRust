@@ -14,7 +14,7 @@ are not drawn over WinRust's desktop; icons appear outside their groups.
 
 - **Keep Coodesker:** enable [native desktop mode](native-desktop.md), which leaves the
   desktop with Explorer, then sign out and back in.
-- **One-time migration to WinRust fences:** convert the Coodesker groups (names, tabs,
+- **One-time migration to WinRust icon groups:** convert the Coodesker groups (names, tabs,
   item order, approximate positions) to the documented text format and import it with
   `rust-explorer.exe --import-fences <file> --preview`, then without `--preview`. The
   importer matches user and public desktop shortcuts, previews unmatched items, and never

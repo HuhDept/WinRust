@@ -55,9 +55,8 @@ pub(super) unsafe fn press(hwnd: HWND, k: VIRTUAL_KEY) -> bool {
 pub(super) unsafe fn letter(hwnd: HWND, wp: WPARAM) {
     let Some(c) = char::from_u32(wp as u32).filter(|c| c.is_alphanumeric()) else { return };
     APP.with_borrow_mut(|a| {
-        if let Some(pk) = a.pick.as_mut() {
-            if let Some(i) = starting_with(&pk.items, pk.hover, c) { go(pk, i); }
-        }
+        if let Some(pk) = a.pick.as_mut()
+            && let Some(i) = starting_with(&pk.items, pk.hover, c) { go(pk, i); }
     });
     unsafe { InvalidateRect(hwnd, null(), 0) };
 }

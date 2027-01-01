@@ -174,13 +174,12 @@ impl DisplayRamp {
             if !needs_write {
                 return;
             }
-            if let Some(r) = &self.written {
-                if write(r) {
+            if let Some(r) = &self.written
+                && write(r) {
                     self.shown = confirmed_ramp(before, read(), r);
                     self.attempted = now;
                     return;
                 }
-            }
         }
         self.kelvin = Some(k);
         self.attempted = now;
