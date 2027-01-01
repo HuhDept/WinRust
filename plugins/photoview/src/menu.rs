@@ -90,6 +90,7 @@ pub(crate) fn open(hwnd: HWND, lp: LPARAM) {
     let rename = tr!("photoview.menu.rename");
     let dbl_full = tr!("photoview.menu.dblclick_fullscreen");
     let single = tr!("photoview.menu.single_instance");
+    let crop = tr!("photoview.menu.crop");
     let full = if full::on() {
         tr!("photoview.menu.exit_fullscreen")
     } else {
@@ -106,6 +107,7 @@ pub(crate) fn open(hwnd: HWND, lp: LPARAM) {
         Some((KeyAction::Fit, own(Action::PhotoFit), picture, false)),
         Some((KeyAction::Rotate(true), own(Action::PhotoRotateCw), picture, false)),
         Some((KeyAction::Rotate(false), own(Action::PhotoRotateCcw), picture, false)),
+        Some((KeyAction::Crop, crop.to_string(), picture, false)),
         Some((KeyAction::Slides, show.to_string(), slides::possible(), false)),
         Some((KeyAction::FullScreen, full.to_string(), true, false)),
         None,

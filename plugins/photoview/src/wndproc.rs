@@ -36,6 +36,7 @@ pub(crate) fn run(hwnd: HWND, act: KeyAction) {
         KeyAction::Print => crate::print::print(hwnd),
         KeyAction::Reveal | KeyAction::Background => menu::file(hwnd, act),
         KeyAction::Slides => slides::toggle(hwnd),
+        KeyAction::Crop => crate::crop::toggle(hwnd),
         KeyAction::Zoom(closer) => {
             let mut rc: RECT = unsafe { std::mem::zeroed() };
             unsafe { GetClientRect(hwnd, &mut rc) };
@@ -53,6 +54,7 @@ pub(crate) fn run(hwnd: HWND, act: KeyAction) {
         }
         KeyAction::Rotate(cw) => {
             // R: a quarter turn right (Shift: left); the view fits again
+            crate::crop::cancel(hwnd);
             cancel_hq(hwnd);
             APP.with_borrow_mut(|a| {
                 if let Some(i) = a.img.as_ref() {
@@ -77,7 +79,7 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             winrust_common::icons::apply(hwnd, 1);
             return 0;
         }
-        if let Some(r) = slides::message(hwnd, msg, wp).or_else(|| buttons::message(hwnd, msg, wp, lp)).or_else(|| anim::message(hwnd, msg, lp)) {
+        if let Some(r) = slides::message(hwnd, msg, wp).or_else(|| crate::crop::message(hwnd, msg, wp, lp)).or_else(|| buttons::message(hwnd, msg, wp, lp)).or_else(|| anim::message(hwnd, msg, lp)) {
             return r;
         }
         let client = || {
@@ -317,7 +319,7 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum KeyAction { Close, Next, Prev, First, Last, Delete, Rename, Copy, Print, Reveal, Background, ActualSize, Fit, Rotate(bool), Zoom(bool), FullScreen, Slides, ToggleSingleInstance, ToggleDblClickFullscreen }
+pub(crate) enum KeyAction { Close, Next, Prev, First, Last, Delete, Rename, Copy, Print, Reveal, Background, ActualSize, Fit, Rotate(bool), Zoom(bool), FullScreen, Slides, Crop, ToggleSingleInstance, ToggleDblClickFullscreen }
 
 /// Maps a key press in PhotoView to its action, keeping navigation alternatives free from other tools' shortcuts.
 pub(crate) fn photo_key_action(table: &winrust_common::shortcuts::Table, vk: u32, mods: u32) -> Option<KeyAction> {
@@ -347,6 +349,7 @@ pub(crate) fn photo_key_action(table: &winrust_common::shortcuts::Table, vk: u32
             VK_SPACE | VK_NEXT if !taken(0, vk) => Some(KeyAction::Next),
             VK_BACK | VK_PRIOR if !taken(0, vk) => Some(KeyAction::Prev),
             k if k == b'0' as u16 && !taken(0, vk) => Some(KeyAction::Fit),
+            k if k == b'C' as u16 && !taken(0, vk) => Some(KeyAction::Crop),
             _ => None,
         };
     }
@@ -355,7 +358,7 @@ pub(crate) fn photo_key_action(table: &winrust_common::shortcuts::Table, vk: u32
 
 /// A held Delete must not recycle the replacement that the first key press just reloaded.
 pub(crate) const fn allow_key_event(act: KeyAction, lp: LPARAM) -> bool {
-    !((lp & (1 << 30)) != 0 && matches!(act, KeyAction::Rotate(_) | KeyAction::Print | KeyAction::Delete | KeyAction::Rename))
+    !((lp & (1 << 30)) != 0 && matches!(act, KeyAction::Rotate(_) | KeyAction::Print | KeyAction::Delete | KeyAction::Rename | KeyAction::Crop))
 }
 
 #[cfg(test)]
@@ -396,6 +399,8 @@ mod tests {
         assert!(!allow_key_event(KeyAction::Delete, REPEAT));
         assert!(allow_key_event(KeyAction::Rename, FIRST));
         assert!(!allow_key_event(KeyAction::Rename, REPEAT));
+        assert!(allow_key_event(KeyAction::Crop, FIRST));
+        assert!(!allow_key_event(KeyAction::Crop, REPEAT));
 
         for act in [
             KeyAction::Close,

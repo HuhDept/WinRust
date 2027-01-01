@@ -12,6 +12,8 @@ mod album;
 mod anim;
 mod buttons;
 mod cache;
+mod crop;
+mod crop_save;
 mod decode;
 mod frame;
 mod full;
@@ -113,6 +115,7 @@ pub(crate) fn open_with_order(hwnd: HWND, path: &Path, order: Option<&[String]>)
 }
 
 pub(crate) fn load(hwnd: HWND) {
+    crop::cancel(hwnd);
     render::cancel_hq(hwnd);
     let found = APP.with_borrow_mut(|a| {
         (a.zoom, a.off) = (None, (0.0, 0.0));
@@ -335,7 +338,7 @@ mod tests {
         }
         assert_eq!(photo_key_action(&t, VK_F11 as u32, 0), Some(KeyAction::FullScreen));
         assert_eq!(photo_key_action(&t, b'C' as u32, winrust_common::shortcuts::MOD_CONTROL), Some(KeyAction::Copy));
-        assert_eq!(photo_key_action(&t, b'C' as u32, 0), None);
+        assert_eq!(photo_key_action(&t, b'C' as u32, 0), Some(KeyAction::Crop));
 
         // Rebinding another tool to PgDn / PgUp / 0 does not disable PhotoView's keys
         let mut other = t;
