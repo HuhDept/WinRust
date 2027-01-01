@@ -42,7 +42,9 @@ unsafe fn of(list: HWND, i: usize, cr: RECT) -> Option<RECT> {
         if SendMessageW(list, LVM_GETITEMRECT, i, &mut r as *mut _ as isize) == 0 { return None; }
         return Some(row_box(r.left, card_rect(r, fitted::rows_right(list, cr.right))));
     }
-    let r = picture(list, i, cr)?;
+    let mut r = RECT { left: LVIR_ICON as i32, ..std::mem::zeroed() };
+    if SendMessageW(list, LVM_GETITEMRECT, i, &mut r as *mut _ as isize) == 0 || !rects_intersect(r, cr) { return None; }
+    if r.bottom.saturating_sub(r.top).saturating_sub(r.right.saturating_sub(r.left)) > 2 { r.top = r.bottom - (r.right - r.left); }
     let (x, y) = (r.left + sc(GRID_CARD_X), r.top + sc(GRID_CARD_TOP)); // on the card: a press beside it goes to the window
     Some(rc(x, y, x + sc(PX), y + sc(PX)))
 }

@@ -154,6 +154,7 @@ pub(super) unsafe fn run_with_key(video: bool, key: u32) {
         mon: pointer_monitor(vx, vy, bounds),
         film: None,
         sel: (initial == Mode::Full).then_some(bounds),
+        ocr: None,
         drag: None,
         tool: None,
         ink: ink::Ink::load(),

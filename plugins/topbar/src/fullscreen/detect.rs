@@ -1,5 +1,5 @@
 use super::*;
-use super::rules::{back_to_own_window, cloaked_on_other_desktop, is_capture_window, left_for_real};
+use super::rules::{back_to_own_window, cloaked_on_other_desktop, is_capture_window, left_for_real, should_clear_fs_wnd};
 #[cfg(test)]
 use super::rules::is_capture_overlay;
 use windows_sys::Win32::Graphics::Dwm::DWMWA_CLOAKED;
@@ -152,8 +152,11 @@ pub(super) unsafe fn fg_covers(bar: HWND) -> Vec<RECT> {
     let mut quns = 0;
     if windows_sys::Win32::UI::Shell::SHQueryUserNotificationState(&mut quns) >= 0 && quns == 3 && super::exclusive::quns_counts(quns, style, true) {
         let covered = window_covered_monitors(fg, &mons);
-        if !covered.is_empty() { super::shrunk::note_fullscreen(fg); }
-        return with_own_monitor(covered, m); // QUNS_RUNNING_D3D_FULL_SCREEN
+        let all = with_own_monitor(covered, m);
+        FS_WND.set(fg as isize);
+        FS_MON.with_borrow_mut(|v| *v = all.iter().map(|r| [r.left, r.top, r.right, r.bottom]).collect());
+        if !all.is_empty() { super::shrunk::note_fullscreen(fg); }
+        return all; // QUNS_RUNNING_D3D_FULL_SCREEN
     }
     if IsIconic(fg) != 0 {
         // Not `m`: a minimized window is parked far off screen, so the monitor nearest to it is whichever lies that way.
@@ -206,23 +209,28 @@ pub(super) unsafe fn fs_settled(now_fs: bool) -> bool {
         FS_OFF.set(0);
         return false;
     }
-    // the same window back with a frame (video left fullscreen) or gone: no game switching, no wait (#269)
+    // Destroyed, back with a frame (video/game left fullscreen), or cloaked onto another desktop (#269, #3990, #5193):
+    // clear stale tracking immediately so nothing keeps the bar hidden.
     let w = FS_WND.get() as HWND;
     let fg = GetForegroundWindow();
-    if !w.is_null() && (IsWindow(w) == 0 || (fg == w && IsIconic(w) == 0 && !bare(GetWindowLongW(w, GWL_STYLE) as u32))) {
-        FS_OFF.set(0);
-        return false;
-    }
-    // Switching to another virtual desktop cloaks the fullscreen window on the previous desktop (#3990): no wait.
-    if !w.is_null() && cloaked_on_other_desktop(dwm_cloaked(w)) {
-        FS_WND.set(0); FS_MON.with_borrow_mut(|v| v.clear()); FS_OFF.set(0);
-        return false;
+    if !w.is_null() {
+        let valid = IsWindow(w) != 0;
+        let same_fg_with_frame = valid && fg == w && IsIconic(w) == 0 && !bare(GetWindowLongW(w, GWL_STYLE) as u32);
+        let cloaked = valid && cloaked_on_other_desktop(dwm_cloaked(w));
+        if should_clear_fs_wnd(valid, same_fg_with_frame, cloaked) {
+            FS_WND.set(0);
+            FS_MON.with_borrow_mut(|v| v.clear());
+            FS_OFF.set(0);
+            return false;
+        }
     }
     // minimized or hidden, and another program's window has held the front for a moment: the user left it, no waiting (a
     // game that only switches modes keeps its window shown)
     let w_hidden = !w.is_null() && IsWindowVisible(w) == 0;
     let front = front_of_another_program(w, fg);
     if !w.is_null() && left_for_real(IsIconic(w) != 0 || w_hidden, front.is_some(), front.unwrap_or(0)) {
+        FS_WND.set(0);
+        FS_MON.with_borrow_mut(|v| v.clear());
         FS_OFF.set(0);
         return false;
     }

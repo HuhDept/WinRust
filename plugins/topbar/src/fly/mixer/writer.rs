@@ -163,16 +163,14 @@ fn apply_op(cache: &mut Option<CachedHandles>, op: PendingAppOp) {
     let write_mute = op.muted.filter(|&m| !op.keep_cache || entry.last_mute != Some(m));
     for a in &entry.vols {
         unsafe {
-            if let Some(vol) = op.vol {
-                if a.SetMasterVolume(vol as f32 / 100.0, null()).is_err() {
+            if let Some(vol) = op.vol
+                && a.SetMasterVolume(vol as f32 / 100.0, null()).is_err() {
                     ok = false;
                 }
-            }
-            if let Some(m) = write_mute {
-                if a.SetMute(m, null()).is_err() {
+            if let Some(m) = write_mute
+                && a.SetMute(m, null()).is_err() {
                     ok = false;
                 }
-            }
         }
     }
     if ok && op.keep_cache {

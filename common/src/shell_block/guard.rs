@@ -70,11 +70,10 @@ unsafe extern "system" fn on_create(_: HWINEVENTHOOK, _: u32, w: HWND, id: i32, 
         return;
     }
     let build = crate::windows_build();
-    if let Some(slot) = crate::proc::exe_name(pid).and_then(|n| matches_guard_slot(build, mask, &n)) {
-        if BACKOFF.with(|b| b.borrow_mut().allow_kill(slot, Instant::now())) {
+    if let Some(slot) = crate::proc::exe_name(pid).and_then(|n| matches_guard_slot(build, mask, &n))
+        && BACKOFF.with(|b| b.borrow_mut().allow_kill(slot, Instant::now())) {
             crate::proc::kill(pid);
         }
-    }
 }
 
 /// Ensures only one process in the session runs the WinEvent hook + periodic sweep.

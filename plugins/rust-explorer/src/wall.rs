@@ -181,12 +181,11 @@ pub fn load(vx: i32, vy: i32, cw: i32, ch: i32, fit: Fit) -> isize {
         SelectObject(ddc, o2);
         // Flush queued GDI blits before writing DIB bits on the CPU, then pre-fill alpha once.
         GdiFlush();
-        if !bits.is_null() && cw > 0 && ch > 0 {
-            if let Some(len) = (cw as usize).checked_mul(ch as usize) {
+        if !bits.is_null() && cw > 0 && ch > 0
+            && let Some(len) = (cw as usize).checked_mul(ch as usize) {
                 let px = std::slice::from_raw_parts_mut(bits as *mut u32, len);
                 for p in px { *p |= 0xFF00_0000; }
             }
-        }
         DeleteDC(sdc); DeleteDC(ddc); ReleaseDC(std::ptr::null_mut(), screen);
         if !src.is_null() { DeleteObject(src); }
         dst as isize

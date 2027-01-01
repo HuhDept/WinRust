@@ -118,15 +118,14 @@ pub(crate) fn release_names(items: &mut Vec<String>, indices: &[usize]) -> usize
 /// names from the fence makes the icons reappear on the desktop. Folder mirrors are left untouched.
 pub(crate) fn release_items(h: HWND, i: usize, indices: &[usize]) -> bool {
     let mut removed = 0usize;
-    if let Ok(mut fences) = FENCES.lock() {
-        if let Some(f) = fences.get_mut(i) {
+    if let Ok(mut fences) = FENCES.lock()
+        && let Some(f) = fences.get_mut(i) {
             let active = f.active;
             if let Some(s) = f.sheets.get_mut(active).filter(|s| s.dir().is_none()) {
                 removed = release_names(&mut s.items, indices);
             }
             if removed > 0 { f.sel.borrow_mut().clear(); }
         }
-    }
     if removed > 0 {
         save();
         unsafe { InvalidateRect(h, ptr::null(), 0); reload_desktop(h); }

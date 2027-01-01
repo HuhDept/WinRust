@@ -41,12 +41,11 @@ impl TabDrop {
             let dir = crate::ST.with(|c| c.try_borrow().ok().and_then(|s| s.tabs.get(i).map(|t| t.dir.clone())))?;
             return writable_target_dir(&dir).then_some(ChromeDrop::Tab(i, dir));
         }
-        if !crate::ui::searching() {
-            if let Some(i) = crate::ui::crumb_at_client(p.x, p.y) {
+        if !crate::ui::searching()
+            && let Some(i) = crate::ui::crumb_at_client(p.x, p.y) {
                 let dir = crate::ui::crumb_path(i)?;
                 return writable_target_dir(&dir).then_some(ChromeDrop::Crumb(i, dir));
             }
-        }
         None
     }
 

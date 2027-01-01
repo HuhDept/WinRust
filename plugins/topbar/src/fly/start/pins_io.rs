@@ -182,11 +182,10 @@ fn loose_worker() -> &'static (Mutex<Option<(u64, String, isize)>>, Condvar) {
                 let (gen_, q, hw) = {
                     let mut g = lock.lock().unwrap();
                     loop {
-                        if let Some((gn, ref qs, h)) = *g {
-                            if gn != last_done {
+                        if let Some((gn, ref qs, h)) = *g
+                            && gn != last_done {
                                 break (gn, qs.clone(), h);
                             }
-                        }
                         g = cvar.wait(g).unwrap();
                     }
                 };
