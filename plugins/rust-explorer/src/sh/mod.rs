@@ -23,6 +23,8 @@ mod bg_menu;
 mod drop_async;
 mod drop_menu;
 mod drop_util;
+mod zip_drag;
+pub use zip_drag::try_zip_drag;
 mod drop;
 mod tab_drop;
 

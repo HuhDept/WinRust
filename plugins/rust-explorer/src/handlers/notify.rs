@@ -143,6 +143,10 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                     }
                 }
                 let (_, _, paths) = selected();
+                if let Some(result) = sh::try_zip_drag(h, list as _, &paths) {
+                    if let Err(e) = result { warn(h, &e.message()); }
+                    return 0;
+                }
                 if drag_taken_by_job(h, &paths) { return 0; }
                 let paths = match real_paths(&paths) { Ok(p) => p, Err(e) => { warn(h, &e); return 0; } }; // out of a zip: real files first
                 drag_log(&format!("BEGINDRAG desk={} selected={}", desk(), paths.len()));
