@@ -366,7 +366,6 @@
 "rust_settings.other_network" = "Autre réseau…"
 "rust_settings.mobile_hotspot" = "Point d’accès mobile"
 "rust_settings.share_the_internet_over_wi_fi" = "Partager la connexion Internet via le Wi-Fi"
-"rust_settings.hotspot_no_internet_connection_to_share" = "Point d’accès : aucune connexion Internet à partager"
 "rust_settings.network_name" = "Nom du réseau"
 "rust_settings.network_password" = "Mot de passe du réseau"
 "rust_settings.last_error" = "Dernière erreur"

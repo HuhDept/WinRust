@@ -369,7 +369,6 @@
 "rust_settings.other_network" = "Інша мережа…"
 "rust_settings.mobile_hotspot" = "Мобільна точка доступу"
 "rust_settings.share_the_internet_over_wi_fi" = "Роздавати інтернет через Wi-Fi"
-"rust_settings.hotspot_no_internet_connection_to_share" = "Точка доступу: немає підключення до інтернету для роздачі"
 "rust_settings.network_name" = "Назва мережі"
 "rust_settings.network_password" = "Пароль мережі"
 "rust_settings.last_error" = "Остання помилка"

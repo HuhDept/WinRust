@@ -205,7 +205,10 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                         APP.with_borrow_mut(|a| a.filled.push(i)); // one that stays empty is not asked again
                         fill(i);
                     }
-                    None => _ = KillTimer(hwnd, FILL_TIMER),
+                    None => {
+                        KillTimer(hwnd, FILL_TIMER);
+                        export::save();
+                    }
                 }
                 0
             }

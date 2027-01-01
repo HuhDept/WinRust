@@ -367,7 +367,6 @@
 "rust_settings.other_network" = "その他のネットワーク…"
 "rust_settings.mobile_hotspot" = "モバイル ホットスポット"
 "rust_settings.share_the_internet_over_wi_fi" = "Wi-Fi でインターネットを共有"
-"rust_settings.hotspot_no_internet_connection_to_share" = "ホットスポット: 共有できるインターネット接続がありません"
 "rust_settings.network_name" = "ネットワーク名"
 "rust_settings.network_password" = "ネットワーク パスワード"
 "rust_settings.last_error" = "最後のエラー"

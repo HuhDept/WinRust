@@ -369,7 +369,6 @@
 "rust_settings.other_network" = "Другая сеть…"
 "rust_settings.mobile_hotspot" = "Мобильная точка доступа"
 "rust_settings.share_the_internet_over_wi_fi" = "Раздавать интернет по Wi-Fi"
-"rust_settings.hotspot_no_internet_connection_to_share" = "Точка доступа: нет подключения к интернету для раздачи"
 "rust_settings.network_name" = "Имя сети"
 "rust_settings.network_password" = "Пароль сети"
 "rust_settings.last_error" = "Последняя ошибка"

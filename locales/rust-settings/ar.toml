@@ -355,7 +355,6 @@
 "rust_settings.other_network" = "شبكة أخرى…"
 "rust_settings.mobile_hotspot" = "نقطة اتصال محمولة"
 "rust_settings.share_the_internet_over_wi_fi" = "مشاركة الإنترنت عبر Wi-Fi"
-"rust_settings.hotspot_no_internet_connection_to_share" = "نقطة الاتصال: لا يوجد اتصال بالإنترنت لمشاركته"
 "rust_settings.network_name" = "اسم الشبكة"
 "rust_settings.network_password" = "كلمة مرور الشبكة"
 "rust_settings.last_error" = "آخر خطأ"

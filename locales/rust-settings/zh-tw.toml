@@ -369,7 +369,6 @@
 "rust_settings.other_network" = "其他網路…"
 "rust_settings.mobile_hotspot" = "行動熱點"
 "rust_settings.share_the_internet_over_wi_fi" = "透過 Wi-Fi 分享網路"
-"rust_settings.hotspot_no_internet_connection_to_share" = "行動熱點：沒有可分享的網際網路連線"
 "rust_settings.network_name" = "網路名稱"
 "rust_settings.network_password" = "網路密碼"
 "rust_settings.last_error" = "上次錯誤"

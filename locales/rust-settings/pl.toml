@@ -369,7 +369,6 @@
 "rust_settings.other_network" = "Inna sieć…"
 "rust_settings.mobile_hotspot" = "Hotspot mobilny"
 "rust_settings.share_the_internet_over_wi_fi" = "Udostępniaj internet przez Wi-Fi"
-"rust_settings.hotspot_no_internet_connection_to_share" = "Hotspot: brak połączenia z internetem do udostępnienia"
 "rust_settings.network_name" = "Nazwa sieci"
 "rust_settings.network_password" = "Hasło sieci"
 "rust_settings.last_error" = "Ostatni błąd"

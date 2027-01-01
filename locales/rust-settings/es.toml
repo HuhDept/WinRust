@@ -366,7 +366,6 @@
 "rust_settings.other_network" = "Otra red…"
 "rust_settings.mobile_hotspot" = "Punto de acceso móvil"
 "rust_settings.share_the_internet_over_wi_fi" = "Compartir internet por Wi-Fi"
-"rust_settings.hotspot_no_internet_connection_to_share" = "Punto de acceso: no hay conexión a internet para compartir"
 "rust_settings.network_name" = "Nombre de red"
 "rust_settings.network_password" = "Contraseña de red"
 "rust_settings.last_error" = "Último error"

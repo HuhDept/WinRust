@@ -367,7 +367,6 @@
 "rust_settings.other_network" = "Diğer ağ…"
 "rust_settings.mobile_hotspot" = "Mobil erişim noktası"
 "rust_settings.share_the_internet_over_wi_fi" = "İnterneti Wi-Fi üzerinden paylaş"
-"rust_settings.hotspot_no_internet_connection_to_share" = "Erişim noktası: paylaşılacak internet bağlantısı yok"
 "rust_settings.network_name" = "Ağ adı"
 "rust_settings.network_password" = "Ağ parolası"
 "rust_settings.last_error" = "Son hata"

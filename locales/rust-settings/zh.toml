@@ -366,7 +366,6 @@
 "rust_settings.other_network" = "其他网络…"
 "rust_settings.mobile_hotspot" = "移动热点"
 "rust_settings.share_the_internet_over_wi_fi" = "通过 Wi-Fi 共享网络"
-"rust_settings.hotspot_no_internet_connection_to_share" = "移动热点：没有可共享的互联网连接"
 "rust_settings.network_name" = "网络名称"
 "rust_settings.network_password" = "网络密码"
 "rust_settings.last_error" = "上次错误"

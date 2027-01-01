@@ -800,7 +800,6 @@
 "rust_settings.other_network" = "다른 네트워크…"
 "rust_settings.mobile_hotspot" = "모바일 핫스팟"
 "rust_settings.share_the_internet_over_wi_fi" = "Wi-Fi로 인터넷 공유"
-"rust_settings.hotspot_no_internet_connection_to_share" = "핫스팟: 공유할 인터넷 연결 없음"
 "rust_settings.network_name" = "네트워크 이름"
 "rust_settings.network_password" = "네트워크 비밀번호"
 "rust_settings.last_error" = "마지막 오류"
