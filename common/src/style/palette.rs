@@ -64,7 +64,13 @@ fn base_pal() -> &'static Pal {
 pub fn pal() -> &'static Pal {
     if let Some(t) = super::atmos::current() { return &t.pal; }
     let base = base_pal();
-    let Some(o) = custom_colors() else { return base };
+    let mut o = custom_colors().unwrap_or([u32::MAX; 8]);
+    let s = style();
+    if matches!(s, Style::Win11Light | Style::Win11Dark) && o[4] == u32::MAX
+        && let Some(acc) = super::windows_accent::current(s == Style::Win11Light) {
+        o[4] = acc;
+    }
+    if o == [u32::MAX; 8] { return base; }
     // one leaked copy per (style, overrides): a handful at most, and pal() has to hand out a reference
     static CACHE: std::sync::Mutex<Vec<(usize, [u32; 8], &'static Pal)>> = std::sync::Mutex::new(Vec::new());
     let key = base as *const Pal as usize;
@@ -211,6 +217,7 @@ pub fn mix(a: u32, b: u32, t: f32) -> u32 {
 pub(super) fn invalidate_colors() {
     COLORS.invalidate();
     super::scheme::invalidate();
+    super::windows_accent::invalidate();
 }
 
 #[cfg(test)]
