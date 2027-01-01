@@ -184,7 +184,7 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
                 GdipDeleteBrush(br as *mut GpBrush);
                 GdipDeleteGraphics(g);
                 if ac {
-                    bolt(dc, crate::paint::inner_bolt_rect(RECT { left: x, top: by, right: x + bw, bottom: by + bh }, sc(1).max(1)));
+                    bolt(dc, crate::paint::inner_bolt_rect(RECT { left: x, top: by, right: x + bw, bottom: by + bh }, sc(2).max(2)));
                 }
             }
         }

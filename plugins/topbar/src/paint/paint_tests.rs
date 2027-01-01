@@ -1,4 +1,4 @@
-use super::icons::{battery_color, charge_moves, inner_bolt_rect};
+use super::battery::{battery_color, battery_fill_width, charge_moves, inner_bolt_rect};
 use super::surface::{FrameBuf, frame_buffer, present, replace_dc_bitmap, take_background};
 use crate::BG_SNAP;
 use std::cell::Cell;
@@ -49,6 +49,15 @@ fn inner_bolt_rect_stays_inside_battery_casing() {
         let bolt = inner_bolt_rect(casing, 2);
         assert!(bolt.left <= bolt.right && bolt.top <= bolt.bottom);
     }
+}
+
+#[test]
+fn battery_fill_width_keeps_low_nonzero_levels_visible() {
+    assert_eq!(battery_fill_width(12, 0), 0);
+    assert_eq!(battery_fill_width(12, -1), 0);
+    assert_eq!(battery_fill_width(12, 1), 1);
+    assert_eq!(battery_fill_width(12, 100), 12);
+    assert_eq!(battery_fill_width(0, 50), 0);
 }
 
 #[test]

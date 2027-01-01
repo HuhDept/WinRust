@@ -53,7 +53,7 @@ pub(super) unsafe fn pill_colors(dc: HDC, f: HFONT, parts: &[Part], r: RECT, pil
     }
 }
 
-/// A battery like the bar's own: outline, the charge, the nub; a bolt over it while charging.
+/// A battery like the bar's own: outline, the charge, the nub; a bolt inside it while charging.
 unsafe fn battery(dc: HDC, x: i32, mid: i32, pct: u8, charging: bool, pill: u32, ink: u32) {
     let col = battery_color(pct as i32, charging, false, ink);
     let (bw, bh) = (sc(22), sc(11));
@@ -68,7 +68,7 @@ unsafe fn battery(dc: HDC, x: i32, mid: i32, pct: u8, charging: bool, pill: u32,
             let s = (bh - sc(2).max(2)).max(sc(5)) as f32;
             let (cx, top) = ((x + bw / 2) as f32, mid as f32 - s / 2.0);
             let pts = [(0.6, 0.0), (0.0, 0.6), (0.4, 0.6), (0.3, 1.0), (1.0, 0.4), (0.6, 0.4), (0.8, 0.0)].map(|(a, b)| (cx - s * 0.33 + s * 0.66 * a, top + s * b));
-            cv.poly(pill, &pts, sc(1) as f32);
+            cv.poly(pill, &pts, sc(1).max(1) as f32);
             cv.poly(ink, &pts, 0.0);
         }
 }
