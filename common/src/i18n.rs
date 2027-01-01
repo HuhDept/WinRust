@@ -101,11 +101,10 @@ static LANG_AT: AtomicU64 = AtomicU64::new(0); // when lang.txt was last read, m
 
 pub(crate) fn file() -> Option<PathBuf> {
     // Debug builds and tests can isolate the file under WINRUST_TEST_ROOT; release builds always use Windows' ProgramData.
-    if cfg!(debug_assertions) {
-        if let Some(root) = std::env::var_os("WINRUST_TEST_ROOT") {
+    if cfg!(debug_assertions)
+        && let Some(root) = std::env::var_os("WINRUST_TEST_ROOT") {
             return Some(PathBuf::from(root).join("WinRust").join("lang.txt"));
         }
-    }
     Some(PathBuf::from(launch::program_data_dir()).join("WinRust").join("lang.txt"))
 }
 

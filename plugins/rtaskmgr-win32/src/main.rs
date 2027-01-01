@@ -94,11 +94,10 @@ fn bring_running_forward(hidden: bool) -> bool {
 
 fn main() {
     winrust_common::launch::trust_env();
-    if let Some(i) = winrust_common::launch::args().position(|a| a == "--net-selftest") {
-        if let Some(out) = winrust_common::launch::args().nth(i + 1) {
+    if let Some(i) = winrust_common::launch::args().position(|a| a == "--net-selftest")
+        && let Some(out) = winrust_common::launch::args().nth(i + 1) {
             return net_selftest(&out);
         }
-    }
     let args: Vec<String> = winrust_common::launch::args().skip(1).collect();
     // установщик при удалении: вернуть всё, что включили на странице «Ускорение» (код выхода 1 = что-то не вернулось)
     if args.first().is_some_and(|a| a == "--undo-speed") {

@@ -101,12 +101,11 @@ pub(crate) unsafe fn restore_mini(hwnd: HWND) { unsafe { window::collapse(hwnd, 
 
 pub(crate) unsafe fn startup(hwnd: HWND, show: SHOW_WINDOW_CMD) {
     unsafe { restore_mini(hwnd); }
-    if show == SW_SHOWMAXIMIZED {
-        if let Some((mut wp, client)) = SAVED.get() {
+    if show == SW_SHOWMAXIMIZED
+        && let Some((mut wp, client)) = SAVED.get() {
             wp.showCmd = SW_SHOWMAXIMIZED as u32;
             SAVED.set(Some((wp, client)));
         }
-    }
 }
 
 pub(crate) unsafe fn register(hwnd: HWND) {

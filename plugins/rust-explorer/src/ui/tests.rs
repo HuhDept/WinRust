@@ -238,11 +238,11 @@ mod heading_tests {
             wc.lpszClassName = cls.as_ptr();
             RegisterClassW(&wc);
             let h = CreateWindowExW(0, cls.as_ptr(), ptr::null(), WS_POPUP, 0, 0, 900, 600, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
-            let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | LVS_ICON, 0, 0, 800, 500, h, ptr::null_mut(), inst, ptr::null());
+            let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | LVS_ICON | LVS_SHAREIMAGELISTS, 0, 0, 800, 500, h, ptr::null_mut(), inst, ptr::null());
             let gl = ImageList_Create(thumb(), thumb(), ILC_COLOR32, 4, 4);
             SendMessageW(list, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, gl as isize);
             ST.with_borrow_mut(|st| st.groups = vec!["Today".into(), "Yesterday".into()]);
-            ST.with_borrow_mut(|st| st.rows = (0..400).map(|i| crate::Row { avail: 0, display_date: None, name: format!("f{i}"), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: i / 200 }).collect());
+            ST.with_borrow_mut(|st| st.rows = (0..400).map(|i| crate::Row { avail: 0, display_date: None, name: format!("f{i}"), dir: false, size: 0, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: i / 200 }).collect());
             let paint = || {
                 let screen = GetDC(ptr::null_mut());
                 let dc = CreateCompatibleDC(screen);
@@ -317,7 +317,7 @@ mod heading_tests {
             SendMessageW(list, LVM_INSERTCOLUMNW, 0, &col as *const _ as isize);
             ST.with_borrow_mut(|st| {
                 (st.main_list, st.thumbs, st.dir) = (list, false, "C:\\x".into());
-                st.rows = (0..3).map(|i| crate::Row { avail: 0, display_date: None, name: format!("f{i}"), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: i == 2, grp: -1 }).collect();
+                st.rows = (0..3).map(|i| crate::Row { avail: 0, display_date: None, name: format!("f{i}"), dir: false, size: 0, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: i == 2, grp: -1 }).collect();
             });
             SendMessageW(list, LVM_SETITEMCOUNT, 3, 0);
             let selected = || [0, 1, 2].map(|i| SendMessageW(list, LVM_GETITEMSTATE, i, LVIS_SELECTED as isize) != 0);
@@ -481,7 +481,7 @@ mod heading_tests {
             let rows: Vec<crate::Row> = (0..600).map(|i| crate::Row { avail: 0,
                 display_date: None,
                 name: if i % 3 == 0 { format!("link_{i}.lnk") } else { format!("doc_{i}.txt") },
-                dir: false, size: 128, time: 0, icon: -1, thumb: -2, hdr: false, grp: i / 150,
+                dir: false, size: 128, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: i / 150,
             }).collect();
             let prev = ST.with_borrow_mut(|st| {
                 let old = (st.dir.clone(), std::mem::take(&mut st.rows), std::mem::take(&mut st.groups), st.list, st.main_list, st.glist, st.thumbs, st.grouped_icons);
@@ -736,7 +736,7 @@ mod heading_tests {
         unsafe {
             init_scale();
             let inst = GetModuleHandleW(ptr::null());
-            let h = CreateWindowExW(0, w("STATIC").as_ptr(), ptr::null(), WS_POPUP, 0, 0, 900, 820, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
+            let h = CreateWindowExW(0, w("STATIC").as_ptr(), ptr::null(), WS_POPUP, 0, 0, 900, 1020, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
             let glist = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | LVS_ICON | LVS_SHAREIMAGELISTS, 0, 0, 820, 760, h, ptr::null_mut(), inst, ptr::null());
             let himl = ImageList_Create(32, 32, ILC_COLOR32, 4, 4);
             SendMessageW(glist, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, himl as isize);
@@ -754,13 +754,23 @@ mod heading_tests {
                 g.state = LVGS_COLLAPSIBLE | if i == 1 || i == 3 { LVGS_COLLAPSED } else { 0 };
                 SendMessageW(glist, LVM_INSERTGROUP, usize::MAX, &g as *const _ as isize);
             }
-            for i in 0..360usize {
+            // Extra content above group 0 leaves room to restore the seed's scroll position
+            // after folding, even when Windows clamps the list's scroll offset.
+            let mut prefix_title = w("Prefix");
+            let mut prefix: LVGROUP = std::mem::zeroed();
+            prefix.cbSize = size_of::<LVGROUP>() as u32;
+            prefix.mask = LVGF_HEADER | LVGF_GROUPID;
+            prefix.pszHeader = prefix_title.as_mut_ptr();
+            prefix.cchHeader = 6;
+            prefix.iGroupId = 6;
+            SendMessageW(glist, LVM_INSERTGROUP, 0, &prefix as *const _ as isize);
+            for i in 0..432usize {
                 let mut text = w(&format!("f{i}"));
                 let mut it: LVITEMW = std::mem::zeroed();
                 it.mask = LVIF_TEXT | LVIF_GROUPID | LVIF_IMAGE;
                 it.iItem = i as i32;
                 it.pszText = text.as_mut_ptr();
-                it.iGroupId = match i { 0..72 => 1, 72..144 => 2, 144..192 => 3, 192..252 => 4, _ => 5 };
+                it.iGroupId = match i { 0..72 => 1, 72..144 => 2, 144..192 => 3, 192..252 => 4, 252..360 => 5, _ => 6 };
                 it.iImage = I_IMAGENONE;
                 SendMessageW(glist, LVM_INSERTITEMW, 0, &it as *const _ as isize);
             }
@@ -773,12 +783,12 @@ mod heading_tests {
             assert_ne!(SendMessageW(glist, LVM_ISITEMVISIBLE, 170, 0), 0, "the seed must be visible");
             assert_ne!(SendMessageW(glist, LVM_ISITEMVISIBLE, 252, 0), 0, "group 4 head must be visible");
             let pitch = SendMessageW(glist, LVM_GETITEMSPACING, 1, 0) & 0xFFFF;
-            let mut st = sample_state(r"C:\Groups", &["f"; 360]).into_inner();
+            let mut st = sample_state(r"C:\Groups", &["f"; 432]).into_inner();
             st.list = glist;
             st.glist = glist;
             st.thumbs = true;
             st.grouped_icons = true;
-            st.groups = vec!["Group0".into(), "Group1".into(), "Group2".into(), "Group3".into(), "Group4".into()];
+            st.groups = vec!["Group0".into(), "Group1".into(), "Group2".into(), "Group3".into(), "Group4".into(), "Prefix".into()];
             st.collapsed.insert("Group1".into());
             st.collapsed.insert("Group3".into());
             for r in &mut st.rows { r.thumb = -2; }
@@ -812,7 +822,10 @@ mod heading_tests {
             // Fold group 0: its tail leaves the screen; scroll compensates by the seed item's own
             // displacement so the seed block lands back at the same range, and group 4 keeps the
             // screen split. Seed, (first, last), apart, and n unchanged — only the fold moves.
-            MoveWindow(glist, 0, 0, 820, 760, 1);
+            MoveWindow(glist, 0, 0, 820, 960, 1);
+            SendMessageW(glist, LVM_SCROLL, 0, (rect_of(71).top - 40) as isize);
+            assert_ne!(SendMessageW(glist, LVM_ISITEMVISIBLE, 71, 0), 0, "group 0 tail visible before folding");
+            assert_ne!(SendMessageW(glist, LVM_ISITEMVISIBLE, 252, 0), 0, "group 4 head visible before folding");
             handlers::look_at_row(h, 170);
             let snap3 = thumbq::THUMBS.view_snapshot().0;
             thumbq::THUMBS.prune_era(crate::wm::LISTING.bump());
@@ -1140,7 +1153,7 @@ mod tab_overflow_tests {
             for width_dip in [0, 40, 80, 120, 150, 220, 300, 400, 520, 760, 790, 900, 1200] {
                 let cw = sc(width_dip);
                 for n in [0, 1, 2, 3, 15, 16, 17, 30, 120] {
-                    let actives: &[usize] = if n == 0 { &[0] } else if n == 1 { &[0] } else { &[0, n / 2, n - 1] };
+                    let actives: &[usize] = if n <= 1 { &[0] } else { &[0, n / 2, n - 1] };
                     for &active in actives {
                         reset_tab_scroll();
                         set_tabs(n, active);

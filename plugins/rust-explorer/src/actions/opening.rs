@@ -36,7 +36,7 @@ fn with_kind(paths: Vec<PathBuf>) -> Vec<(PathBuf, bool)> {
 /// Opens every item: the files in their programs, the first folder in this tab (not with `tabs`), the others in tabs of their own.
 pub(crate) unsafe fn open_all(h: HWND, items: Vec<(PathBuf, bool)>, tabs: bool) {
     // a zip opens like a folder too
-    let folder = |p: &Path, dir: bool| !desk() && !is_bin(p) && (dir || p.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) && zip_open(false, zip_default_app()) == ZipOpen::Viewer);
+    let folder = |p: &Path, dir: bool| !desk() && !is_bin(p) && (dir || jobs::is_archive(p) && zip_open(false, zip_default_app()) == ZipOpen::Viewer);
     let (files, mut folders): (Vec<_>, Vec<_>) = items.into_iter().partition(|(p, dir)| !folder(p, *dir));
     let here = first_here(&mut folders, tabs);
     for (p, dir) in files { unsafe { activate(h, p, dir) }; }

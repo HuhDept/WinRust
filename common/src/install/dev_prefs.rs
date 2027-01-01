@@ -232,16 +232,14 @@ pub fn extract_embedded_dev_identity_from_bytes(
         let start = pos + rel;
         let ver_start = start + needle.len();
         let tail = &bytes[ver_start..bytes.len().min(ver_start + 32)];
-        if let Some(nl) = tail.iter().position(|&b| b == b'\n') {
-            if let Ok(block) = std::str::from_utf8(&bytes[start..ver_start + nl + 1]) {
-                if let Some(id) = parse_dev_build(block) {
+        if let Some(nl) = tail.iter().position(|&b| b == b'\n')
+            && let Ok(block) = std::str::from_utf8(&bytes[start..ver_start + nl + 1])
+                && let Some(id) = parse_dev_build(block) {
                     if let Some(prev) = &found && prev != &id {
                         return None; // ambiguous embedded identity
                     }
                     found = Some(id);
                 }
-            }
-        }
         pos = start + 1;
     }
     found

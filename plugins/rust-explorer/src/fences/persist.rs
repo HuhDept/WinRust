@@ -69,7 +69,7 @@ pub(crate) fn load_text(s: &str) -> Vec<Fence> {
             }
             "item" if f.len() == 2 => {
                 let Some((last, _)) = out.last_mut() else { continue };
-                if let Some(sh) = last.sheets.last_mut() { if sh.items.len() < MAX_ITEMS { sh.items.push(f[1].into()); } }
+                if let Some(sh) = last.sheets.last_mut() && sh.items.len() < MAX_ITEMS { sh.items.push(f[1].into()); }
             }
             _ => {}
         }
@@ -83,11 +83,9 @@ pub(crate) fn load_text(s: &str) -> Vec<Fence> {
         // Mapping now defaults the tab title to the folder's own name. Migrate mirrors saved by earlier builds while
         // their title is still the generated blank-sheet name ("Fence 6" / "收纳格 6"); custom names are preserved.
         for sh in &mut f.sheets {
-            if let Some(folder) = sh.folder.as_deref() {
-                if looks_auto_sheet_title(&sh.title) {
-                    if let Some(name) = folder_sheet_title(folder) { sh.title = name; }
-                }
-            }
+            if let Some(folder) = sh.folder.as_deref()
+                && looks_auto_sheet_title(&sh.title)
+                    && let Some(name) = folder_sheet_title(folder) { sh.title = name; }
         }
         f
     }).collect()

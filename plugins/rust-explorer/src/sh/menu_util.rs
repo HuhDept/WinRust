@@ -74,11 +74,10 @@ pub fn menu_msg(m: u32, wp: usize, lp: isize) -> Option<isize> {
                 let any_owner = owns.iter().any(|&b| b);
                 let mut res = None;
                 for (i, h) in active.iter().enumerate() {
-                    if !any_owner || owns[i] {
-                        if let Some(r) = h.msg.dispatch(m, wp, lp, 0) {
+                    if (!any_owner || owns[i])
+                        && let Some(r) = h.msg.dispatch(m, wp, lp, 0) {
                             res = Some(r);
                         }
-                    }
                 }
                 res
             }

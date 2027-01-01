@@ -378,3 +378,4 @@
 "installer.updating_2" = "Оновлення: {label} ({} / {total})"
 "installer.demo_complete_nothing_changed_on_disk" = "Демо завершено ({version}) — на диску нічого не змінено"
 "installer.update_complete" = "Оновлення завершено"
+"installer.already_replaced_by_another_program_left" = "уже замінено іншою програмою, не чіпаю"

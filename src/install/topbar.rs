@@ -203,11 +203,10 @@ pub(crate) fn bar_install() -> Result<(), String> {
             let _ = winrust_common::launch::program(&dst.to_string_lossy()); // normal user token, like rs-launcher
         }
         lyrics_install(d);
-        if feeds_hidden() {
-            if let Ok(j) = topbar_journal() {
+        if feeds_hidden()
+            && let Ok(j) = topbar_journal() {
                 soft("feeds-policy", apply_feeds_policy(&j));
             }
-        }
         soft(tr!("installer.powershell_profile_was_not_written"), profile_install()); // a shell nicety, must not fail the bar install
         Ok(())
     })

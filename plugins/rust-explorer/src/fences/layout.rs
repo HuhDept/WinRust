@@ -79,18 +79,20 @@ pub(crate) fn fit_min_width(h: HWND, i: usize) {
 pub(crate) fn note_size(h: HWND, i: usize, wp: WPARAM, lp: LPARAM) -> bool {
     let (w, ht) = (lp as u16 as i32, (lp >> 16) as u16 as i32);
     if wp != SIZE_RESTORED as usize || w <= 0 || ht <= 0 { return false; }
-    FENCES.lock().ok().is_some_and(|mut f| f.get_mut(i).filter(|f| f.hwnd.get() == h as isize).is_some_and(|f| {
+    if let Ok(mut f) = FENCES.lock()
+        && let Some(f) = f.get_mut(i).filter(|f| f.hwnd.get() == h as isize) {
         let changed = f.w != w || f.h != ht;
         f.w = w; f.h = ht;
-        changed
-    }))
+        return changed;
+    }
+    false
 }
 
 /// The system move/resize (WM_NCHITTEST's HT edges) ended: keep the new place and size, and persist them.
 pub(crate) fn exit_size_move(h: HWND, i: usize) {
     let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
     unsafe { GetWindowRect(h, &mut rc); }
-    if let Ok(mut f) = FENCES.lock() { if let Some(f) = f.get_mut(i) { f.x = rc.left; f.y = rc.top; f.w = rc.right - rc.left; f.h = rc.bottom - rc.top; } }
+    if let Ok(mut f) = FENCES.lock() && let Some(f) = f.get_mut(i) { f.x = rc.left; f.y = rc.top; f.w = rc.right - rc.left; f.h = rc.bottom - rc.top; }
     save();
 }
 

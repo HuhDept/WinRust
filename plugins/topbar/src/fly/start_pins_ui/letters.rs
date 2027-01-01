@@ -47,11 +47,10 @@ pub(in crate::fly) fn collect_letter_buckets(nodes: &[StartNode]) -> (HashSet<St
     let mut present = HashSet::new();
     let mut extra = Vec::new();
     for node in nodes {
-        if let StartNode::LetterHeader { label, .. } = node {
-            if present.insert(label.clone()) && !is_standard_bucket(label) {
+        if let StartNode::LetterHeader { label, .. } = node
+            && present.insert(label.clone()) && !is_standard_bucket(label) {
                 extra.push(label.clone());
             }
-        }
     }
     extra.sort();
     (present, extra)
@@ -302,7 +301,7 @@ mod tests {
     #[test]
     fn letter_scroll_target_jumps_clamps_and_handles_missing() {
         let nodes = vec![
-            StartNode::SectionHeader { text: "All", top: 0, bottom: 34 },
+            StartNode::SectionHeader { text: "All", top: 0, bottom: 34, hint: None },
             StartNode::LetterHeader { label: "#".into(), top: 34, bottom: 58 },
             StartNode::AppRow { idx: 0, left: 12, top: 58, right: 548, bottom: 98, tile: false },
             StartNode::LetterHeader { label: "M".into(), top: 420, bottom: 444 },

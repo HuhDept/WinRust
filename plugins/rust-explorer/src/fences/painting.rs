@@ -50,14 +50,13 @@ pub(crate) unsafe fn paint_at(h: HWND, i: usize, bounds: RECT) {
         tab.left = tab.right + sc(TAB_GAP);
     }
     // while a sheet is dragged over a fence, an accent caret marks the gap where it will be inserted
-    if let Some(SheetDrop::Fence { fence, slot }) = drag.and_then(|d| d.target) {
-        if fence == i {
+    if let Some(SheetDrop::Fence { fence, slot }) = drag.and_then(|d| d.target)
+        && fence == i {
             let mw = sc(2).max(2);
             let x = tab_marker_x(slot);
             let marker = RECT { left: x - mw / 2, top: sc(4), right: x - mw / 2 + mw, bottom: title_h - sc(4) };
             surf.fill_round(marker, desk_icons::argb(255, c.accent), mw);
         }
-    }
     let line = RECT { left: 0, top: title_h - sc(1), right: wd, bottom: title_h };
     surf.fill_round(line, a_of(c.line), 0);
 
@@ -197,8 +196,8 @@ pub(crate) unsafe fn paint_at(h: HWND, i: usize, bounds: RECT) {
             // through GdipCreateBitmapFromHICON) dropped most of a shell-provided RGBA icon's pixels; Notepad--'s
             // blue document icon became only its thin outline. This is the same cached bitmap the desktop paints.
             let gp = desk_icons::ensure_cached(idx, ipx);
-            if !gp.is_null() {
-                if let Some(sc_) = Scratch::new(ipx, ipx) {
+            if !gp.is_null()
+                && let Some(sc_) = Scratch::new(ipx, ipx) {
                     draw_cached_icon_gp(sc_.dc, gp, ipx);
                     let px = sc_.pixels();
                     drop(sc_);
@@ -211,7 +210,6 @@ pub(crate) unsafe fn paint_at(h: HWND, i: usize, bounds: RECT) {
                     }
                     surf.over(&px, ipx, ipx, ix, iy);
                 }
-            }
         }
         let label = crate::shown_name(name, true, is_dir[k]);
         if big {
@@ -245,9 +243,9 @@ pub(crate) unsafe fn paint_at(h: HWND, i: usize, bounds: RECT) {
     }
     if n == 0 {
         let hint = if sh.dir().is_some() {
-            t!("Папка пуста или недоступна", "Folder is empty or unavailable", ja: "フォルダーが空か利用できません", pt: "A pasta está vazia ou indisponível", zh: "文件夹为空或无法访问", es: "La carpeta está vacía o no está disponible", de: "Ordner ist leer oder nicht verfügbar", fr: "Dossier vide ou indisponible", tr: "Klasör boş veya kullanılamıyor", tw: "資料夾是空的或無法存取", ko: "폴더가 비어 있거나 사용할 수 없음", pl: "Folder jest pusty lub niedostępny")
+            tr!("rust_explorer.folder_is_empty_or_unavailable")
         } else {
-            t!("Перетащите сюда значки с рабочего стола", "Drop desktop icons here", ja: "デスクトップのアイコンをここへ", pt: "Solte ícones aqui", zh: "把桌面图标拖进来", es: "Arrastra iconos aquí", de: "Symbole hier ablegen", fr: "Déposez des icônes ici", tr: "Simgeleri buraya bırak", tw: "把桌面圖示拖進來", ko: "아이콘을 여기에 끌어놓기", pl: "Upuść tu ikony z pulpitu")
+            tr!("rust_explorer.drop_desktop_icons_here")
         };
         let tr = RECT { left: PAD, top: title_h + PAD, right: rc.right - PAD, bottom: rc.bottom - PAD };
         text_at(&mut surf, hint, tr, c.dim, false);

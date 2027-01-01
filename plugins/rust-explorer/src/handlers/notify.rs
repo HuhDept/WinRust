@@ -187,12 +187,11 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                         if desk() { desk_alpha::begin_rename(list, e, i, is_dir, &name); } // widen the box for the full name (#682)
                         else { ui::begin_rename(list, e, i, is_dir, &name); }
                     }
-                    if let Some((at, for_name, typed)) = RETRY.with_borrow_mut(|r| r.take()) {
-                        if idx == Some(at) && orig.as_deref() == Some(for_name.as_str()) {
+                    if let Some((at, for_name, typed)) = RETRY.with_borrow_mut(|r| r.take())
+                        && idx == Some(at) && orig.as_deref() == Some(for_name.as_str()) {
                             // a refused rename reopening (#683): the typed text back in, selected to fix; posted so it lands after begin_rename's own label and selection
                             let _ = wm::LABEL_FULL.post(e as isize, (w(&typed), usize::MAX)); // usize::MAX: select it all
                         }
-                    }
                 }
                 if desk() { desk_alpha::request_render(list); }
             }
@@ -213,8 +212,8 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                             RETRY.with_borrow_mut(|r| *r = Some((i, orig, new)));
                             PostMessageW(h, WM_RETRY, 0, 0);
                         }
-                    } else if !new.is_empty() {
-                        if let Some((_, dir, old, is_dir)) = row {
+                    } else if !new.is_empty()
+                        && let Some((_, dir, old, is_dir)) = row {
                             let from = exact::row_path(&dir, &old);
                             let new = ui::keep_link_ext(&from, new);
                             let old_file = from.file_name().map(exact::show_name).unwrap_or_default();
@@ -236,7 +235,6 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                                 }
                             }
                         }
-                    }
                 }
                 if desk() { desk_alpha::request_render(list); }
             }
@@ -251,9 +249,9 @@ unsafe fn list_menu(h: HWND, i: isize, at: POINT) {
     if showing_drives() {
         if let Some(drive) = drive_at(i) {
             let menu = CreatePopupMenu();
-            menu::item(menu, 1, "\u{E838}", t!("Открыть", "Open", ar: "فتح", ja: "開く", pt: "Abrir", zh: "打开", es: "Abrir", de: "Öffnen", fr: "Ouvrir", tr: "Aç", tw: "開啟", ko: "열기", uk: "Відкрити", pl: "Otwórz"), false);
+            menu::item(menu, 1, "\u{E838}", tr!("rust_explorer.open_2"), false);
             menu::item(menu, 3, "\u{E8A7}", open_tab_label(), false);
-            menu::item(menu, 2, "\u{E946}", t!("Свойства", "Properties", ar: "خصائص", ja: "プロパティ", pt: "Propriedades", zh: "属性", es: "Propiedades", de: "Eigenschaften", fr: "Propriétés", tr: "Özellikler", tw: "內容", uk: "Властивості", pl: "Właściwości"), false);
+            menu::item(menu, 2, "\u{E946}", tr!("rust_explorer.properties"), false);
             match menu::track(h, menu) { 1 => go(h, drive), 3 => tab_open(drive), 2 => properties(&drive), _ => {} }
         } else { bg_menu(h, Some(at)); }
         return;
@@ -298,7 +296,7 @@ mod tests {
     fn show(dir: &str, names: &[&str]) {
         ST.with_borrow_mut(|st| {
             st.dir = PathBuf::from(dir);
-            st.rows = names.iter().map(|n| Row { avail: 0, display_date: None, name: n.to_string(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
+            st.rows = names.iter().map(|n| Row { avail: 0, display_date: None, name: n.to_string(), dir: false, size: 0, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
         });
     }
 

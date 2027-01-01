@@ -130,9 +130,8 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
         }
         WM_APPS => {
             let vis = vis_of(h);
-            CH.with_borrow_mut(|c| if let Some(c) = c {
-                if let Some(all) = c.inbox.lock().ok().and_then(|mut g| g.take()) { c.apps = all; c.loading = false; c.refilter(vis, true); }
-            });
+            CH.with_borrow_mut(|c| if let Some(c) = c
+                && let Some(all) = c.inbox.lock().ok().and_then(|mut g| g.take()) { c.apps = all; c.loading = false; c.refilter(vis, true); });
             InvalidateRect(h, ptr::null(), 0);
         }
         WM_KEYSTEP => key(h, wp as u16),
@@ -232,7 +231,7 @@ pub(super) unsafe fn choose(h: HWND, file: &Path) {
     AdjustWindowRectEx(&mut r, style, 0, ex);
     let (ww, wh) = (r.right - r.left, r.bottom - r.top);
     let (x, y) = centred(owner, ww, wh);
-    let title = w(t!("Выберите приложение", "Choose an app", ar: "اختيار تطبيق", ja: "アプリを選択", pt: "Escolha um aplicativo", zh: "选择应用", es: "Elige una aplicación", de: "App auswählen", fr: "Choisir une application", tr: "Bir uygulama seçin", tw: "選擇應用程式", uk: "Виберіть програму", pl: "Wybierz aplikację"));
+    let title = w(tr!("rust_explorer.choose_an_app"));
     let win = CreateWindowExW(ex, class.as_ptr(), title.as_ptr(), style, x, y, ww, wh, owner, ptr::null_mut(), inst, ptr::null());
     if win.is_null() {
         CH.set(None);
@@ -241,7 +240,7 @@ pub(super) unsafe fn choose(h: HWND, file: &Path) {
     }
     let edit = CreateWindowExW(0, w("EDIT").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL as u32, 0, 0, 0, 0, win, 0 as _, inst, ptr::null());
     fit(win, edit);
-    SendMessageW(edit, 0x1501, 1, w(t!("Поиск приложений", "Search apps", ar: "البحث في التطبيقات", ja: "アプリを検索", pt: "Pesquisar aplicativos", zh: "搜索应用", es: "Buscar aplicaciones", de: "Apps suchen", fr: "Rechercher des applications", tr: "Uygulama ara", tw: "搜尋應用程式", uk: "Пошук програм", pl: "Szukaj aplikacji")).as_ptr() as isize); // EM_SETCUEBANNER
+    SendMessageW(edit, 0x1501, 1, w(tr!("rust_explorer.search_apps")).as_ptr() as isize); // EM_SETCUEBANNER
     SetWindowSubclass(edit, Some(edit_proc), 1, 0);
     CH.with_borrow_mut(|c| if let Some(c) = c { c.win = win; c.edit = edit; });
     ui::dark_title(win);

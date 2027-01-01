@@ -1,6 +1,7 @@
 //! Inline composition for the owner-drawn Start search field. Keep unconfirmed
 //! text out of QUERY so Escape can cancel it without changing the results.
 use super::*;
+use super::draw::fill_selection;
 use windows_sys::Win32::UI::Input::Ime::*;
 
 thread_local! {
@@ -274,20 +275,12 @@ pub(super) unsafe fn paint(dc: HDC, query: &str, field: RECT) -> bool {
         let saved = SaveDC(dc);
         IntersectClipRect(dc, field.left, field.top, field.right, field.bottom);
         let rc = RECT { left: x, ..field };
-        winrust_common::dwrite::draw_text_clipped(dc, &full_str, rc, field, pal().text, DT_SINGLELINE | DT_NOPREFIX | DT_VCENTER);
         if let Some((a, b)) = selected.filter(|_| preedit.is_empty()) {
-            let clip = RECT {
-                left: (x + width(query[..a].encode_utf16().count())).max(field.left),
-                right: (x + width(query[..b].encode_utf16().count())).min(field.right),
-                ..field
-            };
-            if clip.left < clip.right {
-                let saved = SaveDC(dc);
-                IntersectClipRect(dc, clip.left, clip.top, clip.right, clip.bottom);
-                winrust_common::dwrite::draw_text_clipped(dc, &full_str, rc, clip, pal().accent, DT_SINGLELINE | DT_NOPREFIX | DT_VCENTER);
-                RestoreDC(dc, saved);
-            }
+            let left = x + width(query[..a].encode_utf16().count());
+            let right = x + width(query[..b].encode_utf16().count());
+            fill_selection(dc, RECT { left, top: field.top + sc(4), right, bottom: field.bottom - sc(4) }, field);
         }
+        winrust_common::dwrite::draw_text_clipped(dc, &full_str, rc, field, pal().text, DT_SINGLELINE | DT_NOPREFIX | DT_VCENTER);
         if !preedit.is_empty() {
             let y = field.bottom - sc(8);
             fill(dc, RECT { left: (x + width(base)).max(field.left), top: y, right: (x + width(preedit_end)).min(field.right), bottom: y + 1 }, pal().accent, 0);

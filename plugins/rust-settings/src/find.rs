@@ -12,6 +12,7 @@ pub(super) fn label(row: &Row) -> Option<&str> {
         Row::Adapter(ad, _) => Some(&ad.name),
         Row::Wifi(n, _) => Some(&n.ssid),
         Row::Menu(e) => Some(&e.name),
+        Row::CtxMenuItem(_, _, _, label, _) => Some(label),
         Row::Optional(_, title, _) => Some(title),
         Row::Hint(inner, _) => label(inner),
         Row::PowerOrder => Some(topbar_opts::position_ui::power_order_title()),
