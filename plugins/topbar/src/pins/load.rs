@@ -14,11 +14,10 @@ pub(crate) fn key_line(k: &(String, String)) -> String {
 pub(super) fn order_rank(order: &[String], key: &(String, String), file: &str) -> usize {
     // the order file is written in lower case, Cyrillic included
     let at = |name: &str| { let name = name.to_lowercase(); order.iter().position(|l| l.to_lowercase() == name) };
-    if !key.0.is_empty() {
-        if let Some(i) = at(&key_line(key)) {
+    if !key.0.is_empty()
+        && let Some(i) = at(&key_line(key)) {
             return i;
         }
-    }
     at(file).unwrap_or(usize::MAX)
 }
 
@@ -127,11 +126,10 @@ unsafe fn taskband_links() -> Vec<((String, String), PathBuf)> {
         if key.0.ends_with(".lnk") {
             let real = PathBuf::from(&key.0);
             // Windows still lists this pin but its file is gone (deleted by hand or a cleaner): bring back our last copy
-            if !real.is_file() {
-                if let Some(bk) = real.file_name().map(|n| appdata_file(r"topbar-taskband\backup").join(n)).filter(|b| b.is_file() && !gone.contains(&key_line(&pin_key(&wide(&b.to_string_lossy()))))) {
+            if !real.is_file()
+                && let Some(bk) = real.file_name().map(|n| appdata_file(r"topbar-taskband\backup").join(n)).filter(|b| b.is_file() && !gone.contains(&key_line(&pin_key(&wide(&b.to_string_lossy()))))) {
                     let _ = with_user_rights(|| copy_pin(&bk, &real)); // `real` can be any path
                 }
-            }
             let rk = pin_key(&wide(&real.to_string_lossy()));
             if real.is_file() && !rk.0.is_empty() && !gone.contains(&key_line(&rk)) {
                 out.push((rk, real));

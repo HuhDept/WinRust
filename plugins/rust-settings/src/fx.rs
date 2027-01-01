@@ -20,6 +20,7 @@ pub(super) struct Fx {
     rest: f32,  // the same for the open list and the sidebar
     previews: [f32; 14], // smooth preview floats (56 bytes, zero idle CPU when settled)
     preview_init: u16,
+    reorder: HashMap<usize, (f32, f32)>, // context menu entry index -> (row offset, accent flash)
     moving: bool,
     dt: f32,
     still: bool, // Windows' "animation effects" are off
@@ -66,6 +67,7 @@ impl Fx {
         self.ready = false;
         self.row = (None, 0.0);
         self.switches.clear();
+        self.reorder.clear();
         (self.scroll, self.back_hover, self.preview_init) = (0.0, false, 0);
     }
     /// Smoothly animates a preview float (`0..14`); initializes to `target` on first frame and stops requesting frames once settled.
@@ -110,12 +112,42 @@ impl Fx {
         if std::mem::take(&mut self.jump) {
             self.scroll = target as f32;
         }
-        self.scroll = self.step(self.scroll, target as f32, 14.0);
+        // Once both positions round to the same physical pixel the remaining
+        // exponential tail cannot change the image. Preserve other active effects.
+        let next = if self.still { target as f32 } else { approach(self.scroll, target as f32, self.dt, 14.0) };
+        self.scroll = if next.round() as i32 == target { target as f32 } else { next };
+        self.moving |= self.scroll != target as f32;
         self.scroll.round() as i32
     }
     /// The rows follow a dragged scrollbar thumb at once instead of gliding after it.
     pub(super) fn jump(&mut self) {
         self.jump = true;
+    }
+    /// Records a swap between `old_idx` and `new_idx` moving by `delta_rows` (-1 for up, +1 for down).
+    pub(super) fn reorder_swap(&mut self, old_idx: usize, new_idx: usize, delta_rows: f32) {
+        if !winrust_common::motion::enabled() {
+            self.reorder.clear();
+            return;
+        }
+        let prev_moved = self.reorder.remove(&old_idx).map_or(0.0, |v| v.0);
+        let (prev_other, other_flash) = self.reorder.remove(&new_idx).unwrap_or((0.0, 0.0));
+        self.reorder.insert(new_idx, (prev_moved - delta_rows, 1.0));
+        self.reorder.insert(old_idx, (prev_other + delta_rows, other_flash));
+    }
+    /// Advances and returns `(offset_in_rows, flash_0_to_1)` for a reordered entry, pruning settled entries.
+    pub(super) fn reorder_step(&mut self, entry_idx: usize) -> (f32, f32) {
+        let Some(&(off, flash)) = self.reorder.get(&entry_idx) else { return (0.0, 0.0) };
+        let next_off = self.step(off, 0.0, 16.0);
+        let next_flash = self.step(flash, 0.0, 5.5);
+        if next_off == 0.0 && next_flash == 0.0 {
+            self.reorder.remove(&entry_idx);
+        } else {
+            self.reorder.insert(entry_idx, (next_off, next_flash));
+        }
+        (next_off, next_flash)
+    }
+    pub(super) fn reorder_clear(&mut self) {
+        self.reorder.clear();
     }
     /// How far (logical px) a wheel step of `delta` scrolls; touchpads send many tiny ones, so fractions add up.
     pub(super) fn wheel(&mut self, delta: i16) -> i32 {
@@ -180,6 +212,25 @@ mod tests {
     }
 
     #[test]
+    fn scroll_stops_at_first_matching_pixel_at_any_refresh_rate() {
+        for hz in [60, 120, 144, 165, 240, 360] {
+            let mut fx = Fx { dt: 1.0 / hz as f32, ..Fx::default() };
+            for target in [150, 0, 1, 0] {
+                for _ in 0..hz {
+                    fx.moving = false;
+                    if fx.scroll(target) == target { break; }
+                    assert!(fx.moving());
+                }
+                assert_eq!(fx.scroll, target as f32);
+                assert!(!fx.moving());
+                fx.moving = true;
+                fx.scroll(target);
+                assert!(fx.moving());
+            }
+        }
+    }
+
+    #[test]
     fn a_long_scroll_stops_requesting_frames() {
         let mut fx = Fx { dt: 0.016, ..Fx::default() };
         for _ in 0..200 {
@@ -191,6 +242,24 @@ mod tests {
         }
         assert_eq!(fx.scroll, 80_000.0);
         assert!(!fx.moving());
+    }
+
+    #[test]
+    fn reorder_swap_glides_and_settles_cleanly() {
+        let mut fx = Fx { dt: 0.016, ..Fx::default() };
+        fx.reorder.insert(4, (1.0, 1.0));
+        fx.reorder.insert(5, (-1.0, 0.0));
+        let (off, flash) = fx.reorder_step(4);
+        assert!(off > 0.0 && off < 1.0 && flash > 0.0 && flash < 1.0 && fx.moving());
+        for _ in 0..200 {
+            fx.moving = false;
+            fx.reorder_step(4);
+            fx.reorder_step(5);
+            if !fx.moving() {
+                break;
+            }
+        }
+        assert!(!fx.moving() && fx.reorder.is_empty());
     }
 
     #[test]

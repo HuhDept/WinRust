@@ -195,12 +195,12 @@ pub(super) unsafe extern "system" fn desk_list_sub(h: HWND, m: u32, wp: WPARAM, 
             let hdc = BeginPaint(h, &mut ps);
             if LIVE_MODE.get() { EndPaint(h, &ps); render_core(h, None, None); }
             else {
-                if !hdc.is_null() { render_core(h, None, Some(hdc)); }
+                if !hdc.is_null() { render_core(h, None, Some(render::PaintDc::Window(hdc, ps.rcPaint))); }
                 EndPaint(h, &ps);
             }
             return 0;
         }
-        WM_PRINTCLIENT if !LIVE_MODE.get() => { if !(wp as HDC).is_null() { render_core(h, None, Some(wp as HDC)); } return 0; }
+        WM_PRINTCLIENT if !LIVE_MODE.get() => { if !(wp as HDC).is_null() { render_core(h, None, Some(render::PaintDc::Print(wp as HDC))); } return 0; }
         WM_DESK_RENDER => { STATE.with_borrow_mut(|s| s.pending = false); render_core(h, None, None); return 0; }
         m if m == crate::rowicons::WM_ICON => { crate::rowicons::drain(h); return 0; }
         WM_TIMER if wp == crate::rowicons::DRAIN_TIMER => { crate::rowicons::drain(h); return 0; }

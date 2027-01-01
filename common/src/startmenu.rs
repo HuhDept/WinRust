@@ -77,9 +77,8 @@ fn legacy_layout() -> StartLayout {
 }
 
 pub fn load() -> StartPrefs {
-    if let Some(p) = path() {
-        if let Ok(text) = std::fs::read_to_string(p) { return parse(&text); }
-    }
+    if let Some(p) = path()
+        && let Ok(text) = std::fs::read_to_string(p) { return parse(&text); }
     StartPrefs { layout: legacy_layout(), ..StartPrefs::default() }
 }
 

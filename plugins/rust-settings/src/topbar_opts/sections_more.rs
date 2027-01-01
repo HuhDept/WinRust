@@ -42,8 +42,8 @@ fn buttons_rows() -> Vec<Row> {
     v.extend([
         head(tr!("rust_settings.layout")),
         sw::<10>(tr!("rust_settings.start_before_search_and_task_view")),
-        ch_h::<35>(tr!("rust_settings.never_combine_buttons"),
-            tr!("rust_settings.off_the_windows_of_one_app_share_one_ico")),
+        ch_h::<35>(tr!("rust_settings.taskbar_button_mode"),
+            tr!("rust_settings.button_mode_hint")),
         sw_h::<99>(tr!("rust_settings.other_copies_of_a_pinned_program_join_it"),
             tr!("rust_settings.for_example_the_installed_program_and_a")),
         head(tr!("rust_settings.start_menu_2")),

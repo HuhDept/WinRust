@@ -100,9 +100,7 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                 reset_start_wheel();
                 SEL.set(0);
                 CHOSEN.set(false);
-            } else if k == Kind::Mixer && mixer::on_escape() {
-                return 0;
-            } else if k == Kind::Brightness && displays::on_escape() {
+            } else if (k == Kind::Mixer && mixer::on_escape()) || (k == Kind::Brightness && displays::on_escape()) {
                 return 0;
             } else if k == Kind::Menu && MBACK.with_borrow(|a| a.is_some()) {
                 run_menu_back();
@@ -251,12 +249,11 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                         if clip.is_some() { break }
                         std::thread::sleep(std::time::Duration::from_millis(20));
                     }
-                    if let Some(clip) = clip {
-                        if ime::query_paste(&clip) {
+                    if let Some(clip) = clip
+                        && ime::query_paste(&clip) {
                             CHOSEN.set(false);
                             query_changed(hw);
                         }
-                    }
                 } else {
                     if ime::query_char(c) {
                         CHOSEN.set(false);

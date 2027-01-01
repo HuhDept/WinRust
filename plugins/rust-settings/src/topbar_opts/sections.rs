@@ -160,9 +160,9 @@ pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
             tr!("rust_settings.left_3").into(),
         ], Some(read_opt("topbar-notify-side.txt").min(1) as usize)),
         35 => (vec![
-            tr!("rust_settings.off_combine").into(),
-            tr!("rust_settings.titles").into(),
-            tr!("rust_settings.icons").into(),
+            tr!("rust_settings.button_mode_combine").into(),
+            tr!("rust_settings.button_mode_titles").into(),
+            tr!("rust_settings.button_mode_icons").into(),
         ], Some(read_opt("topbar-never-combine.txt").min(2) as usize)),
         34 => (vec![
             tr!("rust_settings.auto_4").into(),

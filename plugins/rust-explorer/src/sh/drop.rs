@@ -227,7 +227,7 @@ impl IDropTarget_Impl for DropT_Impl {
             let paths = hdrop_paths(o.ok()?)?;
             let hwnd = self.main as *mut c_void;
             for p in paths.iter().filter(|p| p.is_dir()) {
-                crate::menus::edit_pin(hwnd, p, crate::pins::Action::Pin);
+                crate::context_menus::edit_pin(hwnd, p, crate::pins::Action::Pin);
             }
             unsafe { *e = DROPEFFECT_LINK };
             preview.finish(DROPEFFECT_LINK);
@@ -243,24 +243,24 @@ impl IDropTarget_Impl for DropT_Impl {
             unsafe { *e = DROPEFFECT_NONE };
             return Ok(());
         };
-        if self.right.get() {
-            if let Some(res) = handle_right_drop(self.main, o.ok()?, &dragged, pt, allowed, &to, |eff| preview.finish(eff)) {
-                unsafe { *e = res? };
-                return Ok(());
-            }
+        if self.right.get()
+            && let Some(res) = handle_right_drop(self.main, o.ok()?, &dragged, pt, allowed, &to, |eff| preview.finish(eff))
+        {
+            unsafe { *e = res? };
+            return Ok(());
         }
         let paths = if self.virtual_files.get() {
             // Re-check CF_HDROP once: delayed archivers may materialize temp paths in QueryContinueDrag right before Drop.
             let late_paths = o.ok().and_then(hdrop_paths).unwrap_or_default();
-            if late_paths.is_empty() {
-                if let DropAt::Folder(dir) = &to {
-                    preview.finish(virtual_drop_effect(allowed));
-                    let data = o.ok()?;
-                    let eff = drop_virtual_folder(self.main, data, dir, *pt, k, allowed)
-                        .inspect_err(|error| warn_virtual_drop(self.main, data, error))?;
-                    unsafe { *e = eff };
-                    return Ok(());
-                }
+            if late_paths.is_empty()
+                && let DropAt::Folder(dir) = &to
+            {
+                preview.finish(virtual_drop_effect(allowed));
+                let data = o.ok()?;
+                let eff = drop_virtual_folder(self.main, data, dir, *pt, k, allowed)
+                    .inspect_err(|error| warn_virtual_drop(self.main, data, error))?;
+                unsafe { *e = eff };
+                return Ok(());
             }
             late_paths
         } else {

@@ -15,10 +15,13 @@ pub(crate) fn size_text(b: u64) -> String {
 
 /// "3 файла", "3 files", "3 ファイル", "3 arquivos", "3 个文件": Russian needs three forms, the others one.
 pub(crate) fn count_text(n: usize, ru: (&str, &str, &str), en: &str, ja: &str, pt: &str, zh: &str) -> String {
-    match winrust_common::lang!() {
-        winrust_common::Lang::Ru => format!("{n} {}", match (n % 10, n % 100) {
-            (1, x) if x != 11 => ru.0,
-            (2..=4, x) if !(12..=14).contains(&x) => ru.1,
+    use winrust_common::plural::{PluralForm, category};
+    let lang = winrust_common::lang!();
+    let form = category(lang, n as u64);
+    match lang {
+        winrust_common::Lang::Ru => format!("{n} {}", match form {
+            PluralForm::One => ru.0,
+            PluralForm::Few => ru.1,
             _ => ru.2,
         }),
         winrust_common::Lang::Uk => {
@@ -28,9 +31,9 @@ pub(crate) fn count_text(n: usize, ru: (&str, &str, &str), en: &str, ja: &str, p
                 "registry entry" => ("запис", "записи", "записів"),
                 _ => ("результат", "результати", "результатів"),
             };
-            format!("{n} {}", match (n % 10, n % 100) {
-                (1, x) if x != 11 => forms.0,
-                (2..=4, x) if !(12..=14).contains(&x) => forms.1,
+            format!("{n} {}", match form {
+                PluralForm::One => forms.0,
+                PluralForm::Few => forms.1,
                 _ => forms.2,
             })
         }
@@ -41,9 +44,9 @@ pub(crate) fn count_text(n: usize, ru: (&str, &str, &str), en: &str, ja: &str, p
                 "registry entry" => ("wpis rejestru", "wpisy rejestru", "wpisów rejestru"),
                 _ => ("wynik", "wyniki", "wyników"),
             };
-            format!("{n} {}", match (n, n % 10, n % 100) {
-                (1, _, _) => forms.0,
-                (_, 2..=4, x) if !(12..=14).contains(&x) => forms.1,
+            format!("{n} {}", match form {
+                PluralForm::One => forms.0,
+                PluralForm::Few => forms.1,
                 _ => forms.2,
             })
         }
@@ -112,6 +115,7 @@ pub(crate) fn count_text(n: usize, ru: (&str, &str, &str), en: &str, ja: &str, p
 }
 
 fn count_ar(n: usize, en: &str) -> String {
+    use winrust_common::{Lang, plural::{PluralForm, category}};
     // one, two, 3..=10, 11..=99, the rest; one and two are said by the noun itself, so they take no digit
     let (one, two, few, many, bare) = match en {
         "file" => ("ملف واحد", "ملفان", "ملفات", "ملفًا", "ملف"),
@@ -119,12 +123,12 @@ fn count_ar(n: usize, en: &str) -> String {
         "registry entry" => ("إدخال واحد في السجل", "إدخالان في السجل", "إدخالات في السجل", "إدخالًا في السجل", "إدخال في السجل"),
         _ => ("نتيجة واحدة", "نتيجتان", "نتائج", "نتيجةً", "نتيجة"),
     };
-    match (n, n % 100) {
-        (1, _) => one.into(),
-        (2, _) => two.into(),
-        (_, 3..=10) => format!("{n} {few}"),
-        (_, 11..=99) => format!("{n} {many}"),
-        _ => format!("{n} {bare}"),
+    match category(Lang::Ar, n as u64) {
+        PluralForm::One => one.into(),
+        PluralForm::Two => two.into(),
+        PluralForm::Few => format!("{n} {few}"),
+        PluralForm::Many => format!("{n} {many}"),
+        PluralForm::Zero | PluralForm::Other => format!("{n} {bare}"),
     }
 }
 
