@@ -428,12 +428,11 @@ pub(crate) fn remove_upgrade_backup(rx_dir: &Path) -> Result<(), String> {
             errs.push(format!("{}: {e}", retired.display()));
         }
     }
-    if errs.is_empty() {
-        if let Err(e) = fs::remove_dir(&dir)
-            && !matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::DirectoryNotEmpty)
-        {
-            errs.push(format!("{}: {e}", dir.display()));
-        }
+    if errs.is_empty()
+        && let Err(e) = fs::remove_dir(&dir)
+        && !matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::DirectoryNotEmpty)
+    {
+        errs.push(format!("{}: {e}", dir.display()));
     }
     if errs.is_empty() { Ok(()) } else { Err(errs.join("; ")) }
 }

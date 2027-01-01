@@ -86,17 +86,17 @@ fn unblock_start_preserving_mask() {
     }
     let existing = trim_read(SHELL_MASK_VAL).ok().flatten().unwrap_or(0) as u8;
     let merged = merged_shell_mask(existing, newly);
-    if reg_create_key(TOPBAR_PAUSE_KEY).is_ok() {
-        if let Err(e) = trim_write(SHELL_MASK_VAL, u32::from(merged)) {
-            log(&format!("rust-explorer: could not save UnblockedShellMask: {e}"));
-        }
+    if reg_create_key(TOPBAR_PAUSE_KEY).is_ok()
+        && let Err(e) = trim_write(SHELL_MASK_VAL, u32::from(merged))
+    {
+        log(&format!("rust-explorer: could not save UnblockedShellMask: {e}"));
     }
     for exe in i18n::shell_block::SHELL_EXES {
         let key = i18n::shell_block::ifeo_key(exe);
-        if i18n::reg::get_text(&key, "Debugger").is_some_and(|d| i18n::shell_block::is_noop_debugger(&d)) {
-            if let Err(e) = reg_del_val(&key, "Debugger") {
-                log(&format!("rust-explorer: could not unblock {exe}: {e}"));
-            }
+        if i18n::reg::get_text(&key, "Debugger").is_some_and(|d| i18n::shell_block::is_noop_debugger(&d))
+            && let Err(e) = reg_del_val(&key, "Debugger")
+        {
+            log(&format!("rust-explorer: could not unblock {exe}: {e}"));
         }
     }
 }
@@ -164,16 +164,16 @@ pub(super) fn pause_topbar_and_restore_explorer(sid: &str, restore_auto_restart:
             }
         }
         let already_saved = winrust_common::reg::get_text(TOPBAR_PAUSE_KEY, RUN_DATA_VAL).is_some();
-        if should_save_run_backup(already_saved, run_val.is_some()) {
-            if let Some((ty, data)) = &run_val {
-                let _ = winrust_common::reg::set_text(TOPBAR_PAUSE_KEY, RUN_TYPE_VAL, ty);
-                let _ = winrust_common::reg::set_text(TOPBAR_PAUSE_KEY, RUN_DATA_VAL, data);
-            }
+        if should_save_run_backup(already_saved, run_val.is_some())
+            && let Some((ty, data)) = &run_val
+        {
+            let _ = winrust_common::reg::set_text(TOPBAR_PAUSE_KEY, RUN_TYPE_VAL, ty);
+            let _ = winrust_common::reg::set_text(TOPBAR_PAUSE_KEY, RUN_DATA_VAL, data);
         }
-        if run_val.is_some() {
-            if let Err(e) = reg_del_val(&run_key, "topbar") {
-                log(&format!("rust-explorer: could not clear Run\\topbar for fallback: {e}"));
-            }
+        if run_val.is_some()
+            && let Err(e) = reg_del_val(&run_key, "topbar")
+        {
+            log(&format!("rust-explorer: could not clear Run\\topbar for fallback: {e}"));
         }
         if let Err(e) = crate::task::stop_if_present("topbar") {
             log(&format!("rust-explorer: could not stop topbar task: {e}"));
@@ -189,10 +189,10 @@ pub(super) fn pause_topbar_and_restore_explorer(sid: &str, restore_auto_restart:
     winrust_common::settings::ensure_explorer_shell();
     if bar.is_file() {
         let restored = winrust_common::launch::session_user_args_wait(&bar, &["--restore"], Duration::from_secs(10));
-        if !restored {
-            if let Err(e) = run(&bar.to_string_lossy(), &["--restore"]) {
-                log(&format!("rust-explorer: topbar --restore failed during fallback: {e}"));
-            }
+        if !restored
+            && let Err(e) = run(&bar.to_string_lossy(), &["--restore"])
+        {
+            log(&format!("rust-explorer: topbar --restore failed during fallback: {e}"));
         }
     }
     let mut state = wait_readiness(20);
@@ -318,10 +318,10 @@ pub(super) fn resume_topbar_after_recovery(sid: &str) -> Result<(), String> {
     for (i, exe) in i18n::shell_block::SHELL_EXES.iter().enumerate() {
         let key = i18n::shell_block::ifeo_key(exe);
         let present = i18n::reg::get_text(&key, "Debugger").is_some();
-        if should_restore_ifeo_bit(saved_mask, i, present) {
-            if let Err(e) = reg_add_str(&key, "Debugger", &noop) {
-                errs.push(e);
-            }
+        if should_restore_ifeo_bit(saved_mask, i, present)
+            && let Err(e) = reg_add_str(&key, "Debugger", &noop)
+        {
+            errs.push(e);
         }
     }
     join_errors(errs)?;
