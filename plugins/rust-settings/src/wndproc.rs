@@ -56,7 +56,7 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             glass::reload_aurora();
             frame(hwnd);
             winrust_common::icons::apply(hwnd, 1);
-            if look::colors::sync() | look::caelestia::sync() {
+            if look::colors::sync() | look::caelestia::sync() | startmenu_rows::sync() {
                 clamp_scroll(hwnd, 0);
                 fx::FX.with_borrow_mut(|f| f.jump());
             }
@@ -73,6 +73,15 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             return 0;
         }
         match msg {
+            // The taskbar's own settings can toggle Windows 7 Start without a style broadcast.
+            WM_ACTIVATE if wp & 0xffff != 0 => {
+                if startmenu_rows::sync() {
+                    clamp_scroll(hwnd, 0);
+                    fx::FX.with_borrow_mut(|f| f.jump());
+                    InvalidateRect(hwnd, null(), 0);
+                }
+                DefWindowProcW(hwnd, msg, wp, lp)
+            }
             WM_PAINT => {
                 paint(hwnd);
                 0

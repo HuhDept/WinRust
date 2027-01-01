@@ -11,13 +11,14 @@ thread_local! {
     static COUNT: Cell<usize> = const { Cell::new(0) };
 }
 
-fn fit_mode(mode: StartSize, room: i32, wide: i32) -> StartSize {
-    if mode == StartSize::WidePins && room < wide { StartSize::FitPins } else { mode }
+fn fit_mode(mode: StartSize, available_px: i32, phone_width: i32) -> StartSize {
+    // Scale the entire window as placement does, including the optional Phone Link column.
+    if mode == StartSize::WidePins && available_px < sc(WIDE + phone_width) { StartSize::FitPins } else { mode }
 }
 
 pub(super) fn place(available_px: i32) {
     let mode = if crate::mac() || crate::start_win7() { StartSize::Default } else { crate::start_prefs::current().size };
-    MODE.set(fit_mode(mode, available_px, sc(WIDE)));
+    MODE.set(fit_mode(mode, available_px, phone::panel_w()));
     COUNT.set(if mode == StartSize::Default { 0 } else { visible_pin_count(true) });
 }
 
@@ -36,7 +37,8 @@ pub(super) fn footer() -> i32 { if fitted() { 64 } else { START_FOOT } }
 fn panel_height(n: usize, cols: usize, chrome: i32, room: i32) -> i32 {
     // Leave Recent and All below the fold. Both are still reachable by scrolling, keys and the letter rail.
     let rows = n.div_ceil(cols) as i32;
-    (chrome + START_HEADER_H + rows * PIN_H + 8).min(room).max(1)
+    let fixed = chrome + START_HEADER_H + 8;
+    (fixed + rows * PIN_H).min(room).max(fixed + PIN_H)
 }
 
 pub(super) fn height(room: i32) -> Option<i32> {
@@ -45,12 +47,13 @@ pub(super) fn height(room: i32) -> Option<i32> {
 
 pub(super) unsafe fn refresh(hw: HWND) {
     if MODE.get() == StartSize::Default { return; }
-    // Called before painting, outside drag/layout code that can hold the pin lock.
+    // Pin changes reach us after the writer has released the pin lock.
     let count = visible_pin_count(true);
     let changed = COUNT.replace(count) != count;
     // Typing can also reveal a hidden search box. The resize helper skips unchanged dimensions.
     resize_state_panel(hw, Kind::Start);
-    if changed { clamp_start_scroll(width()); }
+    if changed { clamp_start_scroll(size(Kind::Start).0); }
+    InvalidateRect(hw, null(), 0);
 }
 
 #[cfg(test)]
@@ -67,6 +70,15 @@ mod tests {
     }
 
     #[test]
+    fn short_screens_keep_one_pin_row_between_search_and_footer() {
+        for chrome in [78, 130, 192] {
+            let minimum = chrome + START_HEADER_H + PIN_H + 8;
+            assert_eq!(panel_height(20, 8, chrome, 1), minimum);
+            assert_eq!(panel_height(20, 6, chrome, minimum + 1), minimum + 1);
+        }
+    }
+
+    #[test]
     fn empty_pinned_page_uses_the_standard_height_and_footer() {
         MODE.set(StartSize::WidePins);
         COUNT.set(0);
@@ -78,9 +90,17 @@ mod tests {
     }
 
     #[test]
-    fn wide_mode_falls_back_when_scaled_menu_would_not_fit() {
-        assert_eq!(fit_mode(StartSize::WidePins, 1247, 1248), StartSize::FitPins);
-        assert_eq!(fit_mode(StartSize::WidePins, 1248, 1248), StartSize::WidePins);
-        assert_eq!(fit_mode(StartSize::Default, 1248, 1248), StartSize::Default);
+    fn wide_mode_includes_phone_column_at_monitor_scale() {
+        use StartSize::*;
+        let old = SCALE.replace(1.0);
+        assert_eq!(fit_mode(WidePins, 1024 - 16, 0), WidePins);
+        assert_eq!(fit_mode(WidePins, 1024 - 16, phone::PANEL_W), FitPins);
+        SCALE.set(1.5);
+        assert_eq!(fit_mode(WidePins, 1280 - 24, 0), WidePins);
+        assert_eq!(fit_mode(WidePins, 1280 - 24, phone::PANEL_W), FitPins);
+        assert_eq!(fit_mode(WidePins, 1583, phone::PANEL_W), FitPins);
+        assert_eq!(fit_mode(WidePins, 1584, phone::PANEL_W), WidePins);
+        assert_eq!(fit_mode(Default, 1024, phone::PANEL_W), Default);
+        SCALE.set(old);
     }
 }

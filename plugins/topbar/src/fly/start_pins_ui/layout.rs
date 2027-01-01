@@ -51,8 +51,8 @@ pub(in crate::fly) fn start_layout(w: i32) -> StartLayout {
     let grouped_grid = grid_all && prefs.group_by_initial;
     // Grouping owns a fixed rail slot for the whole initial page, including Pinned and Recent above the All list, so
     // the rail can never cover the last tile column. Typing a query and the ungrouped compact grid reclaim the width.
-    let reserve_rail = query_empty && prefs.group_by_initial;
-    let content_w = w - if reserve_rail { RAIL_RESERVED } else { 0 };
+    let rail_w = letter_rail_width(query_empty, prefs.group_by_initial);
+    let content_w = w - rail_w;
     let pin_count = visible_pin_count(query_empty);
     let f = filtered(); // already in display order: never reorder it here, the row numbers are what gets launched
     let recent_count = SEG.get().n;
@@ -68,7 +68,7 @@ pub(in crate::fly) fn start_layout(w: i32) -> StartLayout {
         y += START_HEADER_H;
     }
     if pin_count > 0 {
-        let (cols, cw) = pin_geometry(w, reserve_rail);
+        let (cols, cw) = pin_geometry(content_w);
         for idx in 0..pin_count {
             let (c, row) = ((idx % cols) as i32, (idx / cols) as i32);
             nodes.push(StartNode::PinTile {
@@ -211,7 +211,7 @@ pub(in crate::fly) fn start_layout(w: i32) -> StartLayout {
         1
     };
 
-    let rail = if reserve_rail { rail_geometry_at_scroll(w, &sections, list_y(), start_vp_h()) } else { Vec::new() };
+    let rail = if rail_w > 0 { rail_geometry_at_scroll(w, &sections, list_y(), start_vp_h()) } else { Vec::new() };
     StartLayout { nodes, filtered: f, content_h: y, pin_count, recent_count, horizontal_recent, app_count, all_grid: grid_all, grouped_grid, rail, all_cols }
 }
 

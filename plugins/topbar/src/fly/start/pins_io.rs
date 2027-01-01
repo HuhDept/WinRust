@@ -32,6 +32,7 @@ pub(in crate::fly) fn pinned_load() {
         }
     };
     if changed {
+        wnd::request_start_resize();
         super::search_pins::request_search_pin_sync();
     }
 }
@@ -39,6 +40,7 @@ pub(in crate::fly) fn pinned_load() {
 pub(in crate::fly) fn save_pins(layout: &crate::start_pins::PinLayout) {
     PINNED_GEN.set(PINNED_GEN.get().wrapping_add(1));
     let _ = winrust_common::user_fs::write_atomic(pin_file(), layout.serialize().as_bytes()); // never half a list
+    wnd::request_start_resize();
     super::search_pins::request_search_pin_sync();
 }
 

@@ -126,15 +126,27 @@ pub(super) struct StartLayout {
 }
 
 
-// Use the same column count and rail allowance for painting, drag targets and the reorder animation.
-fn pin_geometry(w: i32, grouped: bool) -> (usize, i32) {
+// Painting and dragging both receive the width with the phone panel already excluded.
+fn letter_rail_width(query_empty: bool, grouped: bool) -> i32 {
+    if query_empty && grouped { RAIL_RESERVED } else { 0 }
+}
+
+fn pin_geometry(content_w: i32) -> (usize, i32) {
     let cols = start_size::columns();
-    let available = w - 24 - if grouped { RAIL_RESERVED } else { 0 };
-    (cols, available / cols as i32)
+    (cols, (content_w - 24) / cols as i32)
 }
 
 fn drag_geometry(w: i32) -> (usize, i32) {
-    pin_geometry(w, crate::start_prefs::current().group_by_initial)
+    let query_empty = QUERY.with_borrow(|q| q.is_empty());
+    pin_geometry(w - letter_rail_width(query_empty, crate::start_prefs::current().group_by_initial))
+}
+
+#[test]
+fn only_a_grouped_page_without_a_query_reserves_letter_space() {
+    assert_eq!(letter_rail_width(true, true), RAIL_RESERVED);
+    assert_eq!(letter_rail_width(false, true), 0);
+    assert_eq!(letter_rail_width(true, false), 0);
+    assert_eq!(letter_rail_width(false, false), 0);
 }
 
 mod all_list;
