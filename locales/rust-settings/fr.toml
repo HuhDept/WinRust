@@ -178,6 +178,7 @@
 "rust_settings.removes_the_thin_line_between_the_app_bu" = "Retire le trait fin entre les boutons des applications et les icônes de la zone de notification"
 "rust_settings.app_buttons" = "Boutons des applications"
 "rust_settings.start_button" = "Bouton Démarrer"
+"rust_settings.the_win_key_still_opens_start" = "La touche Win et le menu contextuel de la barre fonctionnent toujours"
 "rust_settings.off_2" = "Non"
 "rust_settings.always" = "Toujours"
 "rust_settings.bottom" = "Bas"

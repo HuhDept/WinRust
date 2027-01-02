@@ -178,6 +178,7 @@
 "rust_settings.removes_the_thin_line_between_the_app_bu" = "Entfernt die feine Linie zwischen den App-Schaltflächen und den Symbolen im Infobereich"
 "rust_settings.app_buttons" = "App-Schaltflächen"
 "rust_settings.start_button" = "Start-Schaltfläche"
+"rust_settings.the_win_key_still_opens_start" = "Die Win-Taste und das Rechtsklickmenü der Leiste funktionieren weiterhin"
 "rust_settings.off_2" = "Aus"
 "rust_settings.always" = "Immer"
 "rust_settings.bottom" = "Unten"

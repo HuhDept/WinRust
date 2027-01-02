@@ -118,6 +118,7 @@
 "rust_settings.removes_the_thin_line_between_the_app_bu" = "앱 버튼과 트레이 아이콘 사이의 가는 선을 없앱니다"
 "rust_settings.app_buttons" = "앱 버튼"
 "rust_settings.start_button" = "시작 버튼"
+"rust_settings.the_win_key_still_opens_start" = "Win 키와 표시줄의 오른쪽 클릭 메뉴는 계속 작동합니다"
 "rust_settings.off_2" = "끔"
 "rust_settings.always" = "항상"
 "rust_settings.bottom" = "아래"

@@ -178,6 +178,7 @@
 "rust_settings.removes_the_thin_line_between_the_app_bu" = "Uygulama düğmeleri ile tepsi simgeleri arasındaki ince çizgiyi kaldırır"
 "rust_settings.app_buttons" = "Uygulama düğmeleri"
 "rust_settings.start_button" = "Başlat düğmesi"
+"rust_settings.the_win_key_still_opens_start" = "Win tuşu ve çubuğun sağ tık menüsü çalışmaya devam eder"
 "rust_settings.off_2" = "Kapalı"
 "rust_settings.always" = "Her zaman"
 "rust_settings.bottom" = "Alt"

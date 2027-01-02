@@ -27,7 +27,7 @@ pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     paint_lead(dc, &l, hot, f_glyph, cell);
 
     BTNS.with_borrow(|btns| {
-        for (i, b) in btns.iter().take(PRIMARY_N.get()).enumerate() {
+        for (i, b) in btns.iter().take(PRIMARY_N.get()).enumerate().skip(usize::from(!start_shown())) {
             let y = l.btn_pos(i as i32);
             let r = cell(y, l.bw);
             let mid = y + l.bw / 2;

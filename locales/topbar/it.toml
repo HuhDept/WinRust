@@ -614,6 +614,7 @@
 "topbar.where_they_sit" = "Dove stanno"
 "topbar.app_buttons" = "Pulsanti delle app"
 "topbar.start_button" = "Pulsante Start"
+"topbar.the_win_key_still_opens_start" = "Il tasto Win e il menu contestuale della barra continuano a funzionare"
 "topbar.start_before_search_and_task_view" = "Start prima di Ricerca e Visualizzazione attività"
 "topbar.other_copies_of_a_pinned_program_join_it" = "Le altre copie di un programma fissato si uniscono al suo pulsante"
 "topbar.for_example_the_installed_program_and_a" = "Ad esempio il programma installato e una copia portatile: lo stesso nome di file e lo stesso nome nelle proprietà del file"

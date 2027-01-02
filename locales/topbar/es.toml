@@ -610,6 +610,7 @@
 "topbar.where_they_sit" = "Dónde van"
 "topbar.app_buttons" = "Botones de las apps"
 "topbar.start_button" = "Botón Inicio"
+"topbar.the_win_key_still_opens_start" = "La tecla Win y el menú contextual de la barra siguen funcionando"
 "topbar.start_before_search_and_task_view" = "Inicio antes de Buscar y Vista de tareas"
 "topbar.other_copies_of_a_pinned_program_join_it" = "Otras copias de un programa anclado se unen a su icono"
 "topbar.for_example_the_installed_program_and_a" = "Por ejemplo, el programa instalado y una copia portátil: mismo nombre de archivo y mismo nombre en sus propiedades"

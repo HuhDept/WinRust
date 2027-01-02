@@ -26,7 +26,7 @@ pub(super) unsafe fn paint_bar(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     let shown = BTNS.with_borrow(|b| b.len().min(PRIMARY_N.get()));
     let mut runs: Vec<(i32, i32)> = Vec::new();
     // a Start button pinned to the corner stands bare
-    for i in i32::from(i18n::style::start_left())..shown as i32 {
+    for i in i32::from(start_off_row())..shown as i32 {
         let top = l.btn_pos(i);
         match runs.last_mut() {
             Some(run) if (top - run.1).abs() <= sc(8) => run.1 = top + l.bw,
@@ -44,7 +44,7 @@ pub(super) unsafe fn paint_bar(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     fill(dc, cell(head, foot - head), pill, round);
 
     BTNS.with_borrow(|btns| {
-        for (i, b) in btns.iter().take(PRIMARY_N.get()).enumerate() {
+        for (i, b) in btns.iter().take(PRIMARY_N.get()).enumerate().skip(usize::from(!start_shown())) {
             let y = l.btn_pos(i as i32);
             let r = cell(y, l.bw);
             let mid = y + l.bw / 2;

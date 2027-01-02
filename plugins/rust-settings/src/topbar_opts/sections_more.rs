@@ -76,6 +76,7 @@ fn buttons_rows() -> Vec<Row> {
         sw::<92>(tr!("rust_settings.restart_3")),
         sw::<93>(tr!("rust_settings.shut_down_4")),
         head(tr!("rust_settings.taskbar_buttons")),
+        sw_h::<127>(tr!("rust_settings.start_button"), tr!("rust_settings.the_win_key_still_opens_start")),
         sw::<14>(tr!("rust_settings.search_2")),
     ]);
     if read_opt("topbar-no-search.txt") == 0 {

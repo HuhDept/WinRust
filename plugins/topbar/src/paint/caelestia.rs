@@ -57,7 +57,7 @@ pub(crate) unsafe fn paint_label(dc: HDC, cr: RECT, l: &Layout, shown: i32) {
         let end = (0..shown).map(|i| l.btn_pos(i) + l.bw).max().unwrap_or(0);
         (end + pad, l.clock.0 - pad)
     } else {
-        let start = if i18n::style::start_left() { l.start_x + l.bw } else { 0 };
+        let start = if start_in_corner() { l.start_x + l.bw } else { 0 };
         let gear = if gear_on_bar() { l.gear_x + sc(GEAR_X.1) } else { 0 };
         (start.max(gear) + pad, l.x0 - pad)
     };

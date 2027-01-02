@@ -178,6 +178,7 @@
 "rust_settings.removes_the_thin_line_between_the_app_bu" = "Rimuove la linea sottile tra i pulsanti delle app e le icone dell'area di notifica"
 "rust_settings.app_buttons" = "Pulsanti delle app"
 "rust_settings.start_button" = "Pulsante Start"
+"rust_settings.the_win_key_still_opens_start" = "Il tasto Win e il menu contestuale della barra continuano a funzionare"
 "rust_settings.off_2" = "Disattivato"
 "rust_settings.always" = "Sempre"
 "rust_settings.bottom" = "In basso"

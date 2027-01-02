@@ -5,7 +5,8 @@ use crate::*;
 use winrust_common::style as st;
 
 pub(super) unsafe fn paint_buttons(dc: HDC, ink: &mut Ink, b: RECT, t: &Theme, p: &dyn Fn(i32) -> i32, rd: &dyn Fn(i32) -> i32) {
-    let (sl, al, sf) = (st::start_left(), st::align_left(), read_opt("topbar-start-first.txt") != 0);
+    let has_start = read_opt("topbar-no-start.txt") == 0;
+    let (sl, al, sf) = (st::start_left() && has_start, st::align_left(), read_opt("topbar-start-first.txt") != 0);
     let (ss, stv, rb) = (read_opt("topbar-no-search.txt") == 0, read_opt("topbar-no-taskview.txt") == 0, read_opt("topbar-recycle-bin.txt") != 0);
     let wide = ss && read_opt("topbar-search-pill.txt") != 0;
     let (cpu, mem, gpu, vram, net) = (read_opt("topbar-widget-cpu.txt"), read_opt("topbar-widget-memory.txt") != 0, read_opt("topbar-widget-gpu.txt") != 0, read_opt("topbar-widget-vram.txt") != 0, read_opt("topbar-widget-network.txt") != 0);
@@ -15,7 +16,7 @@ pub(super) unsafe fn paint_buttons(dc: HDC, ink: &mut Ink, b: RECT, t: &Theme, p
     let bar = RECT { left: b.left + p(20), top: b.bottom - p(48), right: b.right - p(20), bottom: b.bottom - p(12) };
     let cy = (bar.top + bar.bottom) / 2;
     let mut seq: Vec<(&str, i32, u32)> = Vec::new();
-    let add_start = |v: &mut Vec<_>| if !sl { v.push(("ST", p(22), rgb(10, 132, 255))); };
+    let add_start = |v: &mut Vec<_>| if has_start && !sl { v.push(("ST", p(22), rgb(10, 132, 255))); };
     if sf { add_start(&mut seq); }
     if ss { seq.push((if wide { "SW" } else { "SC" }, p(if wide { 66 } else { 22 }), t.fg)); }
     if stv { seq.push(("TV", p(22), rgb(88, 86, 214))); }

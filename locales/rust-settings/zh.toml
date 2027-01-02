@@ -178,6 +178,7 @@
 "rust_settings.removes_the_thin_line_between_the_app_bu" = "移除应用按钮与托盘图标之间的细线"
 "rust_settings.app_buttons" = "应用按钮"
 "rust_settings.start_button" = "开始按钮"
+"rust_settings.the_win_key_still_opens_start" = "Win 键和任务栏的右键菜单仍然可用"
 "rust_settings.off_2" = "关闭"
 "rust_settings.always" = "始终"
 "rust_settings.bottom" = "底部"

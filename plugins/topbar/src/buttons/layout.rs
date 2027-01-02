@@ -62,7 +62,8 @@ fn measured(w: i32, inset: i32, thickness: i32) -> Layout {
         (clock, power, sys, wid, apps)
     };
     let row_stop = if winrust_common::style::caelestia() { clock.0 } else { apps.0.min(wid.0) };
-    let sl = i18n::style::start_left();
+    // without its button Start leaves the row (`sl`), and the corner only when it stands there
+    let (sl, corner) = (start_off_row(), start_in_corner());
     let btns_len = primary_n() as i32;
     let lead = lead_keys().len() as i32;
     if show_labels() {
@@ -73,9 +74,9 @@ fn measured(w: i32, inset: i32, thickness: i32) -> Layout {
         let compact_n = lead + i32::from(!sl) + idle_pins;
         let right_edge = row_stop - sc(8);
         let base_left = sc(GEAR_X.0) + if gear_on_bar() { sc(GEAR_X.1 + 6) } else { 0 };
-        let avail = (right_edge - (base_left + if sl { icon_max + gap } else { 0 })).max(1);
+        let avail = (right_edge - (base_left + if corner { icon_max + gap } else { 0 })).max(1);
         let (bw, lw) = compute_widths(avail, gap, compact_n, labeled_n, icon_min, icon_max, label_max, fit_mode());
-        let (start_left_x, gear_x) = if sl {
+        let (start_left_x, gear_x) = if corner {
             let sx = sc(GEAR_X.0);
             (sx, sx + bw + gap)
         } else {
@@ -88,7 +89,7 @@ fn measured(w: i32, inset: i32, thickness: i32) -> Layout {
         let centered = (w - row_w) / 2;
         let x0 = if i18n::style::align_left() { left_min } else { centered }.min(right_limit).max(left_min);
         let edge = x0 == left_min;
-        let start_x = if sl { start_left_x } else { x0 + if opt(Opt::StartFirst) != 0 { 0 } else { lead * (bw + gap) } };
+        let start_x = if corner { start_left_x } else { x0 + if sl || opt(Opt::StartFirst) != 0 { 0 } else { lead * (bw + gap) } };
         let mut btn_x = Vec::with_capacity(labeled.len());
         let mut btn_w = Vec::with_capacity(labeled.len());
         if !labeled.is_empty() {
@@ -115,7 +116,7 @@ fn measured(w: i32, inset: i32, thickness: i32) -> Layout {
     // bars, with the spacing air capped by what the height affords (#4066).
     let pitch = fit::compact_width(icon_px(), icon_air());
     let gear_air = if gear_on_bar() { sc(GEAR_X.1 + 6) } else { 0 };
-    let left_min = sc(GEAR_X.0) + if sl { pitch + gap } else { 0 } + gear_air; // clear of the gear (and Start if pinned left)
+    let left_min = sc(GEAR_X.0) + if corner { pitch + gap } else { 0 } + gear_air; // clear of the gear (and Start if pinned left)
     let room = (row_stop - sc(8) - left_min).max(sc(16)); // from the left end of the row to the tray icons
     // A content-fit bar is capped by the screen, so it squeezes its row like every other bar once the row is wider
     // than the room left of the tray, instead of painting its last buttons under the tray icons (#1915).
@@ -123,10 +124,10 @@ fn measured(w: i32, inset: i32, thickness: i32) -> Layout {
     let group_w = group_n * (bw + gap) - gap;
     // ...but never so far right that the windows' buttons run into the tray: then the whole row shifts left
     let right_limit = (row_stop - sc(8) - group_w).max(left_min);
-    let start_left_x = if sl { sc(GEAR_X.0) } else { 0 };
-    let gear_x = if sl { sc(GEAR_X.0) + bw + gap } else { sc(GEAR_X.0) };
+    let start_left_x = if corner { sc(GEAR_X.0) } else { 0 };
+    let gear_x = if corner { sc(GEAR_X.0) + bw + gap } else { sc(GEAR_X.0) };
     let x0 = if i18n::style::align_left() { left_min } else { ((w - group_w) / 2).clamp(left_min, right_limit) };
-    let start_x = if sl { start_left_x } else { x0 + if opt(Opt::StartFirst) != 0 { 0 } else { lead * (bw + gap) } };
+    let start_x = if corner { start_left_x } else { x0 + if sl || opt(Opt::StartFirst) != 0 { 0 } else { lead * (bw + gap) } };
     Layout { lead, gear_x, start_x, x0, bw, gap, power, apps, sys, wid, clock, showdesk_x, btn_x: Vec::new(), btn_w: Vec::new(), edge: x0 == left_min }
 }
 
@@ -155,7 +156,7 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
     // a side bar runs the same layout along its height
     let cross = x;
     let (x, l) = (if vert() { y } else { x }, client_layout(r));
-    let (sl, gear) = (i18n::style::start_left(), gear_on_bar());
+    let (sl, in_corner, gear) = (start_off_row(), start_in_corner(), gear_on_bar());
     if mac_dock() {
         let n = primary_n() as i32;
         let (sx, sw, _) = mac::search();
@@ -181,7 +182,7 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
         if x < l.apps.0 {
             return NONE; // a divider's air
         }
-    } else if sl {
+    } else if in_corner {
         if x < l.start_x + l.bw {
             return 0; // Start reaches all the way to the screen corner
         }
@@ -193,7 +194,7 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
     }
     // Start pinned left and the gear already reach the corner. Without them the row's first button takes the padding
     // before it when the row starts at the bar's start and the bar at the screen's edge: the corner pixel opens it (#675)
-    let corner = x >= 0 && !sl && !gear && l.edge && { // x < 0: a captured drag that left the bar, not the corner
+    let corner = x >= 0 && !in_corner && !gear && l.edge && { // x < 0: a captured drag that left the bar, not the corner
         let (bx, by) = bar_pos();
         if vert() { by <= 0 } else { bx <= 0 }
     };
@@ -255,7 +256,7 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
         let lead_n = l.lead + i32::from(!sl);
         let d = x - l.x0;
         if d < 0 {
-            return if corner { first() } else { NONE };
+            return if corner && lead_n + l.btn_x.len() as i32 > 1 { first() } else { NONE };
         }
         let step = (l.bw + l.gap).max(1);
         let slot = d / step;

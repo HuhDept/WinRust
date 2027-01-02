@@ -614,6 +614,7 @@
 "topbar.where_they_sit" = "位置"
 "topbar.app_buttons" = "應用程式按鈕"
 "topbar.start_button" = "「開始」按鈕"
+"topbar.the_win_key_still_opens_start" = "Win 鍵和工作列的右鍵選單仍可使用"
 "topbar.start_before_search_and_task_view" = "「開始」按鈕位於「搜尋」和「工作檢視」之前"
 "topbar.other_copies_of_a_pinned_program_join_it" = "已釘選程式的其他副本合併到其圖示"
 "topbar.for_example_the_installed_program_and_a" = "例如已安裝的程式和可攜式副本：檔名相同，內容中的名稱也相同"

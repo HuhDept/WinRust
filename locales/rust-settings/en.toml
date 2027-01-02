@@ -178,6 +178,7 @@
 "rust_settings.removes_the_thin_line_between_the_app_bu" = "Removes the thin line between the app buttons and the tray icons"
 "rust_settings.app_buttons" = "App buttons"
 "rust_settings.start_button" = "Start button"
+"rust_settings.the_win_key_still_opens_start" = "The Win key and the right-click menu of the bar still work"
 "rust_settings.off_2" = "Off"
 "rust_settings.always" = "Always"
 "rust_settings.bottom" = "Bottom"

@@ -178,6 +178,7 @@
 "rust_settings.removes_the_thin_line_between_the_app_bu" = "Убирает тонкую линию между кнопками программ и значками в трее"
 "rust_settings.app_buttons" = "Кнопки программ"
 "rust_settings.start_button" = "Кнопка Пуск"
+"rust_settings.the_win_key_still_opens_start" = "Клавиша Win и меню панели по правому клику продолжают работать"
 "rust_settings.off_2" = "Нет"
 "rust_settings.always" = "Всегда"
 "rust_settings.bottom" = "Снизу"

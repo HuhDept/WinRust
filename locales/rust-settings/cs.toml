@@ -488,6 +488,7 @@
 "rust_settings.bar_opacity" = "Neprůhlednost lišty"
 "rust_settings.app_buttons" = "Tlačítka aplikací"
 "rust_settings.start_button" = "Tlačítko Start"
+"rust_settings.the_win_key_still_opens_start" = "Klávesa Win a místní nabídka lišty fungují dál"
 "rust_settings.off_2" = "Vypnuto"
 "rust_settings.always" = "Vždy"
 "rust_settings.bottom" = "Dole"

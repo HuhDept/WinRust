@@ -204,7 +204,7 @@ pub(crate) fn icon_load_px() -> i32 {
 }
 
 /// Start's cell: none on another monitor's dock that leaves Start out.
-pub(crate) fn start_w() -> i32 { if second::hides().start { 0 } else { cell() } }
+pub(crate) fn start_w() -> i32 { if !crate::start_shown() { 0 } else { cell() } }
 
 /// The air a divider stands in.
 pub(crate) fn divider_room() -> i32 {

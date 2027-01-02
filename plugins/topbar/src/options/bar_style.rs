@@ -85,6 +85,21 @@ pub(crate) fn taskview_shown() -> bool {
     if mac_dock() { i18n::style::glass_cfg().taskview } else { opt(Opt::NoTaskView) == 0 }
 }
 
+/// Start has a button on the bar being drawn or measured; the other monitors' bars have `SecondNoStart` instead.
+pub(crate) fn start_shown() -> bool {
+    if second::lent() { !second::hides().start } else { opt(Opt::NoStart) == 0 }
+}
+
+/// Start stands in the corner, before the row of Search, Task View and the apps.
+pub(crate) fn start_in_corner() -> bool {
+    i18n::style::start_left() && start_shown()
+}
+
+/// Start takes no slot of that row: it stands in the corner, or is hidden.
+pub(crate) fn start_off_row() -> bool {
+    i18n::style::start_left() || !start_shown()
+}
+
 /// Effective Mod store banner visibility in Start for the current bar style.
 pub(crate) fn store_shown() -> bool {
     if mac() { i18n::style::glass_cfg().store } else { opt(Opt::NoStore) == 0 }

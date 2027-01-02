@@ -769,6 +769,7 @@
 "topbar.where_they_sit" = "Kde jsou umístěna"
 "topbar.app_buttons" = "Tlačítka aplikací"
 "topbar.start_button" = "Tlačítko Start"
+"topbar.the_win_key_still_opens_start" = "Klávesa Win a místní nabídka lišty fungují dál"
 "topbar.start_before_search_and_task_view" = "Start před Hledáním a Zobrazením úkolů"
 "topbar.other_copies_of_a_pinned_program_join_it" = "Další kopie připnutého programu se sloučí s jeho připnutím"
 "topbar.for_example_the_installed_program_and_a" = "Například nainstalovaný program a přenosná kopie: stejný název souboru a stejný název ve vlastnostech souboru"

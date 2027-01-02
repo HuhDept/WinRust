@@ -612,6 +612,7 @@
 "topbar.where_they_sit" = "位置"
 "topbar.app_buttons" = "应用按钮"
 "topbar.start_button" = "开始按钮"
+"topbar.the_win_key_still_opens_start" = "Win 键和任务栏的右键菜单仍然可用"
 "topbar.start_before_search_and_task_view" = "开始按钮在搜索和任务视图之前"
 "topbar.other_copies_of_a_pinned_program_join_it" = "已固定程序的其他副本合并到其图标"
 "topbar.for_example_the_installed_program_and_a" = "例如已安装的程序和便携副本：文件名相同，属性中的名称也相同"

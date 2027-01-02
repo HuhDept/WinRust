@@ -167,6 +167,7 @@
 "rust_settings.removes_the_thin_line_between_the_app_bu" = "يزيل الخط الرفيع بين أزرار التطبيقات وأيقونات علبة النظام"
 "rust_settings.app_buttons" = "أزرار التطبيقات"
 "rust_settings.start_button" = "زر ابدأ"
+"rust_settings.the_win_key_still_opens_start" = "يظل مفتاح Win وقائمة النقر بزر الماوس الأيمن على الشريط يعملان"
 "rust_settings.off_2" = "إيقاف"
 "rust_settings.always" = "دائمًا"
 "rust_settings.bottom" = "الأسفل"

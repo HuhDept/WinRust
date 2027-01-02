@@ -614,6 +614,7 @@
 "topbar.where_they_sit" = "Where they sit"
 "topbar.app_buttons" = "App buttons"
 "topbar.start_button" = "Start button"
+"topbar.the_win_key_still_opens_start" = "The Win key and the right-click menu of the bar still work"
 "topbar.start_before_search_and_task_view" = "Start before Search and Task View"
 "topbar.other_copies_of_a_pinned_program_join_it" = "Other copies of a pinned program join its pin"
 "topbar.for_example_the_installed_program_and_a" = "For example the installed program and a portable copy: the same file name, and the same name in the file's properties"

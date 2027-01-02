@@ -564,6 +564,7 @@
 "topbar.where_they_sit" = "配置"
 "topbar.app_buttons" = "アプリのボタン"
 "topbar.start_button" = "スタート ボタン"
+"topbar.the_win_key_still_opens_start" = "Win キーとバーの右クリックメニューは引き続き使えます"
 "topbar.start_before_search_and_task_view" = "スタートを検索とタスク ビューの前に"
 "topbar.other_copies_of_a_pinned_program_join_it" = "ピン留めしたプログラムの別のコピーもそのピンにまとめる"
 "topbar.for_example_the_installed_program_and_a" = "例: インストール版とポータブル版。ファイル名とプロパティの名前が同じもの"

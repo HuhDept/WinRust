@@ -13,12 +13,12 @@ pub(super) fn mask(hwnd: HWND, width: i32, alpha: u8) -> Option<Vec<bool>> {
     if n < 1 || l.bw <= 0 || l.apps.0 <= 0 || l.apps.0 > width { return None; }
 
     let gear = gear_on_bar().then(|| l.gear_x + sc(GEAR_X.1));
-    let pinned = i18n::style::start_left();
+    let (pinned, off_row) = (start_in_corner(), start_off_row());
     let apps = (1..n).map(|i| (l.btn_pos(i), l.btn_width(i)));
-    Some(columns(width, &l, pinned, gear, apps))
+    Some(columns(width, &l, pinned, off_row, gear, apps))
 }
 
-fn columns(width: i32, l: &Layout, pinned: bool, gear: Option<i32>, apps: impl Iterator<Item = (i32, i32)>) -> Vec<bool> {
+fn columns(width: i32, l: &Layout, pinned: bool, off_row: bool, gear: Option<i32>, apps: impl Iterator<Item = (i32, i32)>) -> Vec<bool> {
     let mut gaps = vec![true; width as usize];
     let mut keep = |x: i32, end: i32| {
         gaps[x.clamp(0, width) as usize..end.max(x).clamp(0, width) as usize].fill(false);
@@ -30,7 +30,7 @@ fn columns(width: i32, l: &Layout, pinned: bool, gear: Option<i32>, apps: impl I
     if pinned { keep(0, l.start_x + l.bw); }
     if l.edge { keep(0, l.x0); }
     // Search can span four consecutive slots. Keep the whole navigation group.
-    let slots = l.lead + i32::from(!pinned);
+    let slots = l.lead + i32::from(!off_row);
     if slots > 0 { keep(l.x0, l.x0 + slots * (l.bw + l.gap) - l.gap); }
     for (x, w) in apps { keep(x, x + w); }
     gaps
@@ -60,16 +60,18 @@ mod tests {
             power: (0, 0), sys: (0, 0), wid: (0, 0), clock: (0, 0), showdesk_x: 0,
             btn_x: vec![], btn_w: vec![], edge: false,
         };
-        let mask = columns(40, &l, true, Some(9), [(17, 4), (22, 9)].into_iter());
+        let mask = columns(40, &l, true, true, Some(9), [(17, 4), (22, 9)].into_iter());
         for (x, &gap) in mask.iter().enumerate() {
             assert_eq!(gap, matches!(x, 9..=11 | 16 | 21 | 31..=35), "x={x}");
         }
-        let centered = columns(40, &l, false, None, std::iter::empty());
+        let centered = columns(40, &l, false, false, None, std::iter::empty());
         assert!(centered[..12].iter().all(|&gap| gap));
         assert!(centered[12..21].iter().all(|&gap| !gap));
         assert!(centered[36..].iter().all(|&gap| !gap));
+        let hidden = columns(40, &l, false, true, None, std::iter::empty()); // no Start button: only Search keeps its slot
+        assert!((0..36).all(|x| hidden[x] != (12..16).contains(&x)));
         let compact = Layout { wid: (29, 40), ..l };
-        let mask = columns(40, &compact, false, None, std::iter::empty());
+        let mask = columns(40, &compact, false, false, None, std::iter::empty());
         assert!(mask[21..29].iter().all(|&gap| gap));
         assert!(mask[29..].iter().all(|&gap| !gap));
     }

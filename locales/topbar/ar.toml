@@ -596,6 +596,7 @@
 "topbar.where_they_sit" = "مكانها"
 "topbar.app_buttons" = "أزرار التطبيقات"
 "topbar.start_button" = "زر ابدأ"
+"topbar.the_win_key_still_opens_start" = "يظل مفتاح Win وقائمة النقر بزر الماوس الأيمن على الشريط يعملان"
 "topbar.start_before_search_and_task_view" = "ابدأ قبل البحث وعرض المهام"
 "topbar.other_copies_of_a_pinned_program_join_it" = "النسخ الأخرى من البرنامج المثبّت تنضم إلى رمزه"
 "topbar.for_example_the_installed_program_and_a" = "مثل البرنامج المثبّت ونسخة محمولة منه: نفس اسم الملف ونفس الاسم في خصائصه"
