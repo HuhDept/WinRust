@@ -13,8 +13,8 @@ pub(crate) unsafe fn lang_target() -> HWND {
     let app = app_window();
     let mut pid = 0;
     let thread = GetWindowThreadProcessId(GetForegroundWindow(), &mut pid);
-    // The native Run dialog has its own thread; menus on the bar thread keep the app's input state.
-    let tid = if pid != std::process::id() || thread != GetCurrentThreadId() || fly::has_text_input() { 0 } else { GetWindowThreadProcessId(app, null_mut()) };
+    // The native Run dialog has its own thread; menus keep the app's input state while panels track topbar's thread.
+    let tid = if pid != std::process::id() || thread != GetCurrentThreadId() || fly::indicator_tracks_own_thread() { 0 } else { GetWindowThreadProcessId(app, null_mut()) };
     focused_window(tid, app)
 }
 
@@ -88,6 +88,46 @@ pub(crate) unsafe fn set_lang(bar: HWND, next: HKL) {
     }
     LANG_TRY.set((tid, cur as usize, next as usize, target as isize));
     SetTimer(bar, 7, 250, None);
+}
+
+/// Best-effort layout sync to the background app when a non-typing flyout switches layouts.
+/// Never arms Timer 7 so it cannot steal focus back to the app and dismiss the open flyout.
+pub(crate) unsafe fn forward_lang_to_app(next: HKL) {
+    if next.is_null() {
+        return;
+    }
+    let w = app_window();
+    if w.is_null() {
+        return;
+    }
+    let mut pid = 0u32;
+    GetWindowThreadProcessId(w, &mut pid);
+    if pid == std::process::id() {
+        return;
+    }
+    let tid = input_thread(w);
+    if GetKeyboardLayout(tid) == next {
+        return;
+    }
+    let target = focused_window(tid, w);
+    PostMessageW(target, WM_INPUTLANGCHANGEREQUEST, 0, next as isize);
+    if let Some(top) = top_asked_too(target as isize, w as isize, system_switcher()) {
+        PostMessageW(top as HWND, WM_INPUTLANGCHANGEREQUEST, 0, next as isize);
+    }
+}
+
+/// Seeds topbar's thread layout from `app_window()` when a panel flyout opens, then refreshes the bar indicator.
+pub(crate) unsafe fn sync_flyout_open() {
+    if fly::lang_mode().is_some_and(fly::FlyoutLangMode::syncs_from_app_on_open) {
+        let w = app_window();
+        if !w.is_null() {
+            let app_hkl = GetKeyboardLayout(input_thread(w));
+            if !app_hkl.is_null() && app_hkl != GetKeyboardLayout(0) {
+                ActivateKeyboardLayout(app_hkl, 0);
+            }
+        }
+    }
+    refresh_lang();
 }
 
 pub(super) const IMC_GETCONVERSIONMODE: WPARAM = 1;

@@ -1,6 +1,6 @@
 use super::*;
 use super::layouts::{Choice, choices, keyboard_tag, klid_of, lang_short_of, language_name};
-use super::worker::{focused_window};
+use super::worker::{focused_window, forward_lang_to_app};
 
 const MENU_PICK_TIMER: usize = 11;
 const MENU_PICK_TIMEOUT_MS: u64 = 750;
@@ -207,6 +207,9 @@ pub(crate) unsafe fn next_lang(bar: HWND, back: bool) {
             // ActivateProfile failed: arm timer 7 so the layout request is retried, or Explorer's switcher takes the key
             set_lang(bar, next);
         }
+        if own && next != cur.0 && fly::lang_mode().is_some_and(fly::FlyoutLangMode::forwards_to_app) {
+            forward_lang_to_app(next);
+        }
         refresh_lang();
     } else if own {
         ActivateKeyboardLayout(next, 0);
@@ -214,4 +217,13 @@ pub(crate) unsafe fn next_lang(bar: HWND, back: bool) {
     } else {
         set_lang(bar, next);
     }
+}
+
+/// Reacts to `WM_INPUTLANGCHANGE` on the active flyout: forwards to `app_window()` for non-typing panels
+/// and refreshes the taskbar indicator immediately.
+pub(crate) unsafe fn on_flyout_lang_change(_bar: HWND, hkl: HKL) {
+    if !hkl.is_null() && fly::lang_mode().is_some_and(fly::FlyoutLangMode::forwards_to_app) {
+        forward_lang_to_app(hkl);
+    }
+    refresh_lang();
 }

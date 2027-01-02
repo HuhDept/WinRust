@@ -27,6 +27,7 @@ mod draw;
 pub(crate) use draw::win7;
 mod hover;
 mod ime;
+mod lang_mode;
 mod search_caret;
 mod reads;
 mod rem_rows;
@@ -67,6 +68,7 @@ pub(crate) use panel::{move_over_pill, preview_type, sweep_ghost, toggle_month, 
 pub(crate) use pos::{move_menu, move_to_bar};
 pub use state::{MItem, sleep_now};
 pub(crate) use state::{active_hwnd, menu_row_h, menu_width};
+pub(crate) use lang_mode::{FlyoutLangMode, indicator_tracks_own_thread, lang_mode};
 pub(crate) use sync::{brightness_changed, bt_changed, radios_changed, refresh_mixer, wifi_changed};
 use reads::ReadSlot;
 pub(crate) use appicons::*;
@@ -234,10 +236,6 @@ pub(crate) fn open_kind() -> Option<Kind> {
 /// The calendar is open as the month alone, the island's: the bar's clock does not light up for it.
 pub fn month_only() -> bool {
     FLY.get() == Some(Kind::Cal) && CAL_MINI.get()
-}
-
-pub fn has_text_input() -> bool {
-    matches!(FLY.get(), Some(Kind::Start)) || FLY.get() == Some(Kind::Wifi) && PASS.with_borrow(|pass| pass.is_some())
 }
 
 pub fn any_open() -> bool { FLY.get().is_some() }
