@@ -44,7 +44,7 @@ fn a_sections_reset_covers_the_options_its_rows_set() {
     let reset = include_str!("reset.rs");
     // one section's arm of `reset_section`: from its number to the next one's
     let arm = |n: usize| reset.split(&format!("\n        {n} => ")).nth(1).unwrap().split(&format!("\n        {} => ", n + 1)).next().unwrap();
-    let missed: Vec<&str> = [(0, "FlatBar"), (0, "NoTrayLine"), (2, "NavigationIconPx"), (3, "NoStartSearch"), (3, "StartWin7"), (3, "StartRecent"), (3, "HideStartPower"), (3, "NoBarHibernate"), (3, "NoBatteryPct"), (3, "VramWidget"), (3, "NoDeviceBattery"), (4, "SkipEndConfirm"), (4, "DragCancel"), (4, "NoEmoji"), (4, "NoVolKeys"), (4, "NoWinNum"), (4, "IgnoreDoubleWin"), (4, "WheelWindow"), (4, "WheelVolIcon"), (4, "WheelBright"), (4, "NoAlwaysOnTopBorder"), (5, "IslandRest"), (6, "RecNoSound"), (2, "HideSlide"), (2, "StartLogo"), (3, "ClassicFlyouts"), (10, "CalClock"), (10, "CalNoReminders"), (10, "CalNoNotifs"), (5, "IslandSize"), (5, "IslandOpacity"), (6, "RecAutoCopy"), (6, "PrtScPrimary"), (6, "ShotAutoUpload")]
+    let missed: Vec<&str> = [(0, "FlatBar"), (0, "NoTrayLine"), (2, "NavigationIconPx"), (3, "NoStartSearch"), (3, "StartWin7"), (3, "StartRecent"), (3, "HideStartPower"), (3, "NoBarHibernate"), (3, "NoBatteryPct"), (3, "VramWidget"), (3, "NoDeviceBattery"), (4, "SkipEndConfirm"), (4, "DragCancel"), (4, "NoEmoji"), (4, "NoVolKeys"), (4, "NoWinNum"), (4, "IgnoreDoubleWin"), (4, "WheelWindow"), (4, "WheelVolIcon"), (4, "WheelBright"), (4, "NoAlwaysOnTopBorder"), (5, "IslandRest"), (6, "RecNoSound"), (2, "HideSlide"), (2, "SearchHiddenBar"), (2, "StartLogo"), (3, "ClassicFlyouts"), (10, "CalClock"), (10, "CalNoReminders"), (10, "CalNoNotifs"), (5, "IslandSize"), (5, "IslandOpacity"), (6, "RecAutoCopy"), (6, "PrtScPrimary"), (6, "ShotAutoUpload")]
         .into_iter()
         .filter(|&(s, o)| !arm(s).contains(&format!("Opt::{o}")))
         .map(|(_, o)| o)
@@ -248,6 +248,13 @@ fn hide_slide_row_offers_normal_fast_and_off() {
     let Kind::Choice(values, _) = &row.kind else { panic!("expected slide speed choices") };
     assert_eq!(values, &["Обычная", "Быстрая", "Выкл."]);
     assert_eq!(crate::OPTS[Opt::HideSlide as usize].1, "topbar-hide-slide.txt");
+}
+
+#[test]
+fn search_over_a_hidden_bar_has_its_three_choices() {
+    let Kind::Choice(values, _) = &rows_bar::search_hidden_bar_row().kind else { panic!("expected choices") };
+    assert_eq!(values.len(), winrust_common::search::hidden_bar::ALL.len());
+    assert_eq!(crate::OPTS[Opt::SearchHiddenBar as usize].1, "topbar-search-hidden-bar.txt");
 }
 
 #[test]

@@ -85,20 +85,27 @@ pub(crate) unsafe fn drop_gone(h: HWND) {
 
 pub(crate) unsafe fn show(h: HWND, run: bool) {
     load_mods(h);
-    let (x, y) = {
+    let (x, y, edge, mouse) = {
         let mut pt: POINT = zeroed();
         GetCursorPos(&mut pt);
         let mon = MonitorFromPoint(pt, MONITOR_DEFAULTTOPRIMARY);
         let mut mi: MONITORINFO = zeroed();
         mi.cbSize = size_of::<MONITORINFO>() as u32;
         GetMonitorInfoW(mon, &mut mi);
-        st(|s| s.card_position(mi.rcWork))
+        let (usual, scale) = st(|s| (s.card_position(mi.rcWork), s.scale));
+        match edge::wanted(&mi, scale, usual) {
+            Some(e) => (e.x, e.y, Some(e), (pt.x, pt.y)),
+            None => (usual.0, usual.1, None, (pt.x, pt.y)),
+        }
     };
     let pins = if run { Vec::new() } else { winrust_common::search::pins() };
     winrust_common::apps::refresh_if_older(std::time::Duration::from_secs(30)); // apps installed or removed since
     st(|s| {
         s.pins = pins;
         s.run = run;
+        s.up = edge.is_some_and(|e| e.up);
+        s.mouse = mouse; // a card opening under the pointer starts on its first row
+        if let Some(e) = edge { s.room = e.room; }
         s.filter = filter::Filter::All;
         s.hot_filter = None;
         s.missing.clear();
@@ -119,15 +126,15 @@ pub(crate) unsafe fn show(h: HWND, run: bool) {
         (s.top, s.sel, s.sel_f, s.caret) = (0, 0, 0.0, true);
         s.th = target_height(s);
         if winrust_common::motion::enabled() {
-            (s.height, s.alpha, s.ta, s.slide, s.x, s.y, s.last) = (s.th, 0.0, 1.0, 16.0 * s.scale, x, y, None);
+            (s.height, s.alpha, s.ta, s.slide, s.x, s.y, s.last) = (s.th, 0.0, 1.0, edge.map_or(16.0, |e| e.slide) * s.scale, x, y, None);
         } else {
             // animation effects off: no fade and no slide, the card is there at its size at once
             (s.height, s.alpha, s.ta, s.slide, s.x, s.y, s.last) = (s.th, 1.0, 1.0, 0.0, x, y, None);
         }
     });
-    let (w, hgt, slide, alpha) = st(|s| ((W as f32 * s.scale) as i32, s.height as i32, s.slide as i32, s.alpha));
+    let (w, hgt, y, alpha) = st(|s| ((W as f32 * s.scale) as i32, s.height as i32, s.window_y() + s.slide as i32, s.alpha));
     SetLayeredWindowAttributes(h, 0, (alpha * 255.0).round() as u8, LWA_ALPHA);
-    SetWindowPos(h, HWND_TOPMOST, x, y + slide, w, hgt, SWP_SHOWWINDOW);
+    SetWindowPos(h, HWND_TOPMOST, x, y, w, hgt, SWP_SHOWWINDOW);
     winrust_common::fg::force(h); // a plain SetForegroundWindow may be refused: the card shows, typing goes elsewhere (#72)
     place_ime(h); // before the first keystroke: an IME turned on inside the card must not fall back to (0, 0)
     KillTimer(h, T_DEACTIVATE); // a re-check left over from an earlier open must not close this card
@@ -183,7 +190,7 @@ pub(crate) unsafe fn step(h: HWND) {
         let (w, hgt) = ((W as f32 * s.scale) as i32, s.height.round() as i32);
         let next = s.round_with_region.then_some((w, hgt, (RADIUS as f32 * s.scale) as i32 * 2));
         let new_rgn = (next != s.last_rgn).then(|| { s.last_rgn = next; next });
-        (s.alpha, s.x, s.y + s.slide as i32, w, hgt, moving, gone, new_rgn)
+        (s.alpha, s.x, s.window_y() + s.slide as i32, w, hgt, moving, gone, new_rgn)
     });
     SetLayeredWindowAttributes(h, 0, (alpha * 255.0).round() as u8, LWA_ALPHA);
     // no z-order change: show() put the card on top, and raising it every frame covered the IME candidate list (#138)

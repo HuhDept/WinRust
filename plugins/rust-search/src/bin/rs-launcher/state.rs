@@ -99,10 +99,11 @@ pub(crate) struct St {
     pub(crate) slide: f32,
     pub(crate) x: i32,
     pub(crate) y: i32,
+    pub(crate) up: bool, // `y` is the bottom of the card, which grows upwards (at the edge of a hidden bar)
     pub(crate) last: Option<Instant>,
     pub(crate) caret: bool,
     pub(crate) all: bool, // Ctrl+A: the whole field is selected
-    pub(crate) mouse: (i32, i32),
+    pub(crate) mouse: (i32, i32), // where the pointer last really moved to, on the screen
     pub(crate) icons: HashMap<String, isize>,
     pub(crate) rename: Option<String>, // full path being renamed in the input box
     pub(crate) saved: Vec<u16>,        // the search text to restore when the rename ends
@@ -127,6 +128,11 @@ impl St {
         let y = work.top + (work.bottom - work.top) / 5;
         self.room = work.bottom - y;
         (work.left + (work.right - work.left - (W as f32 * self.scale) as i32) / 2, y)
+    }
+
+    /// The top of the card's window at its height of now.
+    pub(crate) fn window_y(&self) -> i32 {
+        if self.up { self.y - self.height.round() as i32 } else { self.y }
     }
 
     /// Enter on the selected row: Some = open it now, None = wait, the rows are not those of the typed text yet.

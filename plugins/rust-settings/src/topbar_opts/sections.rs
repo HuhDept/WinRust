@@ -27,6 +27,7 @@ fn power_orders() -> Vec<String> {
 const APP_ICON_PX: [u32; 6] = [0, 16, 20, 24, 28, 32];
 const TRAY_ICON_PX: [u32; 4] = [0, 18, 20, 22];
 const HIDE_DELAYS: [u32; 5] = [1, 500, 1000, 2000, 5000];
+use winrust_common::search::hidden_bar::{self, HiddenBar};
 const TEXT_PCTS: [u32; 4] = [85, 100, 110, 125];
 const ISLAND_SIZES: [u32; 5] = [1, 0, 2, 3, 4];
 const SPACINGS: [u32; 5] = [1, 2, 0, 3, 4];
@@ -122,6 +123,11 @@ pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
             tr!("rust_settings.fast_2").into(),
             tr!("rust_settings.off_13").into(),
         ], Some(super::hide_slide_index(read_opt(super::HIDE_SLIDE_FILE)))),
+        90 => (vec![
+            tr!("rust_settings.bar_stays_hidden").into(),
+            tr!("rust_settings.show_bar").into(),
+            tr!("rust_settings.at_bar_edge").into(),
+        ], Some(HiddenBar::from_opt(read_opt(hidden_bar::FILE)) as usize)),
         30 => (vec![
             tr!("rust_settings.follow_theme").into(),
             tr!("rust_settings.windows_10").into(),
@@ -184,6 +190,7 @@ pub(super) fn choose(owner: HWND, id: u8, i: usize) {
         24 => { let f = clock_format(); set_clock_format(ClockFormat { hour: [0, 12, 24].get(i).copied().unwrap_or(0), ..f }); }
         25 => { let f = clock_format(); set_clock_format(ClockFormat { date: i.min(3) as u8, ..f }); }
         29 => write_opt(super::HIDE_SLIDE_FILE, if i <= 2 { i as u32 } else { 0 }, 0),
+        90 => write_opt(hidden_bar::FILE, HiddenBar::from_opt(i as u32) as u32, 0),
         30 => if i == 3 { super::start_icon::pick_and_apply(owner); } else { write_opt("topbar-start-icon.txt", match i { 1 => 1, 2 => 2, _ => 0 }, 0); },
         32 => write_opt("topbar-notify-side.txt", i.min(1) as u32, 0),
         34 => write_opt(NO_TOASTS_FILE, toast_mode_value(i), 0),
@@ -238,6 +245,7 @@ pub(super) fn rows_for(view: super::cards::TopbarView) -> Vec<Row> {
             if st::autohide() {
                 v.push(ch::<5>(tr!("rust_settings.auto_hide_delay")));
                 v.push(ch::<29>(tr!("rust_settings.slide_animation")));
+                v.push(ch::<90>(tr!("rust_settings.search_while_the_bar_is_hidden")));
             }
             if matches!(st::side(), st::Side::Left | st::Side::Right) {
                 v.push(sw_h::<4>(tr!("rust_settings.window_titles_on_the_side_bar"),
