@@ -262,7 +262,7 @@ pub(crate) const OPTS: [(Opt, &str); 143] = [
     (Opt::NoTrayOverflowHint, "topbar-no-tray-overflow-hint.txt"), // 1: hide the instructions below hidden tray icons
     (Opt::IconHover, "topbar-icon-hover.txt"), (Opt::HoverSize, "topbar-icon-hover-size.txt"), // 1: center icons grow on hover; peak 110, 120 or 130 %
     (Opt::Win10Buttons, "topbar-win10-buttons.txt"),
-    (Opt::MixerOutputs, "topbar-mixer-outputs.txt"), // what the volume mixer's first page lists: 1 = the outputs, 2 = the inputs too
+    (Opt::MixerOutputs, winrust_common::audio::parts::FIRST_PAGE_FILE), // what the volume mixer's first page has beside the apps
     (Opt::MixerShowHidden, "topbar-mixer-show-hidden.txt"),
     (Opt::MixerOrder, winrust_common::audio::parts::FILE), (Opt::MixerShortNames, "topbar-mixer-short-names.txt"), // 1: without the hardware in brackets
 ];

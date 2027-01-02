@@ -9,7 +9,7 @@ pub(in crate::fly) const MASTER_TOP: i32 = 58;
 pub(in crate::fly) const MASTER_OUT_H: i32 = 36;
 pub(in crate::fly) const MASTER_VOL_H: i32 = 42;
 pub(in crate::fly) const MASTER_CARD_H: i32 = MASTER_OUT_H + MASTER_VOL_H + 8;
-/// With the compact first page in its usual order.
+/// Without the options of the first page.
 pub(in crate::fly) const APPS_CARD_TOP: i32 = MASTER_TOP + MASTER_CARD_H + parts::GAP + parts::TABS_H;
 pub(in crate::fly) const APPS_PAD: i32 = 4;
 pub(in crate::fly) const APP_ROW_H: i32 = 62;
@@ -114,16 +114,19 @@ pub(in crate::fly) fn mixer_rects() -> Vec<(RECT, Act)> {
     }
     let at = parts::now();
     let out_top = at.outputs + 4;
-    if at.lists[0].is_empty() { v.push((r(22, out_top, w - 22, out_top + MASTER_OUT_H), Act::MixerOutputs)); }
+    let (rows_h, volume) = (first::rows_h(&at.lists[0]), first::volume_h(&at.lists[0]) > 0);
+    if rows_h > 0 && at.lists[0].is_empty() { v.push((r(22, out_top, w - 22, out_top + MASTER_OUT_H), Act::MixerOutputs)); }
     for (list, top) in at.lists.iter().zip([out_top, at.inputs + first::INPUTS_PAD]) {
         for (i, d) in list.iter().enumerate() {
             let top = top + i as i32 * MASTER_OUT_H;
             v.push((r(22, top, w - 22, top + MASTER_OUT_H), Act::MixerDevice(devices::key(d))));
         }
     }
-    let mv_top = out_top + first::extra(&at.lists[0]) + MASTER_OUT_H + 2;
-    v.push((r(22, mv_top + 1, 58, mv_top + 39), Act::Mute));
-    v.push((r(60, mv_top, w - 22, mv_top + 40), Act::VolSlide));
+    let mv_top = out_top + rows_h + 2;
+    if volume {
+        v.push((r(22, mv_top + 1, 58, mv_top + 39), Act::Mute));
+        v.push((r(60, mv_top, w - 22, mv_top + 40), Act::VolSlide));
+    }
 
     let vp_top = parts::apps_card_top();
     let vp_bot = vp_top + m.apps_h;

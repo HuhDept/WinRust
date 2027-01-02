@@ -1,8 +1,9 @@
-//! What the first page lists beside the apps (topbar-mixer-outputs.txt): devices to switch to with one click. The outputs
-//! take the place of the row that leads to their tab, on the card with the main volume; the inputs have a card of their own.
+//! What the first page has beside the apps (topbar-mixer-outputs.txt): the main volume, and devices to switch to with one
+//! click. The outputs take the place of the row that leads to their tab, on the card with the main volume; the inputs have a
+//! card of their own. Without the main volume it is on the Output tab.
 use super::*;
-use devices::{LAST, Page};
-use winrust_common::audio::{Endpoint, EndpointState};
+use devices::{LAST, PAGE, Page};
+use winrust_common::audio::{Endpoint, EndpointState, parts::{FirstPage, first_page}};
 
 /// More than these are on their page; the device in use is always the first.
 const MOST: usize = 6;
@@ -10,10 +11,22 @@ const MOST: usize = 6;
 pub(super) const INPUTS_PAD: i32 = 4;
 const INPUTS_FRAME: i32 = INPUTS_PAD * 2 + parts::GAP;
 
+fn chosen() -> FirstPage { first_page(crate::opt(Opt::MixerOutputs)) }
+
 /// Whether the outputs and the inputs are listed.
 pub(super) fn lists() -> [bool; 2] {
-    let mode = crate::opt(Opt::MixerOutputs);
-    [mode != 0, mode == 2]
+    let page = chosen();
+    [page.outputs, page.inputs]
+}
+
+/// Above the main volume on its card: the rows with the outputs, or with the one in use. None on the card of the Output tab.
+pub(in crate::fly) fn rows_h(outputs: &[Endpoint]) -> i32 {
+    if chosen().volume { MASTER_OUT_H + extra(outputs) } else { 0 }
+}
+
+/// The height of the card with the main volume, 0 without one.
+pub(in crate::fly) fn volume_h(outputs: &[Endpoint]) -> i32 {
+    if chosen().volume || PAGE.get() == Page::Output { MASTER_CARD_H - MASTER_OUT_H + rows_h(outputs) } else { 0 }
 }
 
 /// The lists to read for the first page while `page` is open, which reads its own.
@@ -130,7 +143,7 @@ mod tests {
             order(n);
             assert_eq!(size().0, compact.0 + 5 * MASTER_OUT_H + INPUTS_FRAME - parts::TABS_H);
             let (at, apps_h) = (parts::now(), current_metrics().apps_h);
-            let mut cards = [(at.outputs, MASTER_CARD_H + extra(&at.lists[0])), (at.inputs, inputs_h(&at.lists[1])), (at.tabs_top, apps_h)];
+            let mut cards = [(at.outputs, volume_h(&at.lists[0])), (at.inputs, inputs_h(&at.lists[1])), (at.tabs_top, apps_h)];
             cards.sort();
             assert_eq!(cards[0].0, layout::MASTER_TOP);
             assert!(cards.windows(2).all(|w| w[0].0 + w[0].1 + parts::GAP == w[1].0), "{n}: {cards:?}");
@@ -141,6 +154,20 @@ mod tests {
         let (rs, tab) = (mixer_rects(), |rs: &[(RECT, Act)]| rs.iter().find(|(_, a)| *a == Act::MixerPage(Page::Apps)).unwrap().0);
         assert!(tab(&rs).top == sc(layout::MASTER_TOP) && rs.iter().find(|(_, a)| *a == Act::VolSlide).unwrap().0.top > sc(apps_card_top()));
         order(0);
+        let has = |want: Act| mixer_rects().iter().any(|(_, a)| *a == want);
+        let no_card = MASTER_CARD_H + parts::GAP;
+        set(4); // only the apps: every device has its tab, and the main volume is on the one of the outputs
+        assert_eq!((size(), tabs()), (taller(-no_card), vec![Page::Apps, Page::Output, Page::Input]));
+        assert!(!has(Act::VolSlide) && !has(Act::Mute) && !has(Act::MixerOutputs));
+        PAGE.set(Page::Output);
+        assert!(has(Act::VolSlide) && has(Act::Mute) && !has(Act::MixerOutputs));
+        assert_eq!(app_row_y(0, 0).0, compact.1 - MASTER_OUT_H);
+        PAGE.set(Page::Input);
+        assert!(!has(Act::VolSlide));
+        PAGE.set(Page::Apps);
+        set(3); // the inputs beside the apps
+        assert_eq!((size(), tabs()), (taller(3 * MASTER_OUT_H + INPUTS_FRAME - no_card), vec![Page::Apps, Page::Output]));
+        assert!(!has(Act::VolSlide) && has(Act::MixerDevice(devices::key(&dev("in", 0, Active)))));
         set(2);
         LAST.with_borrow_mut(|l| l[1].clear()); // no microphone: no card
         assert_eq!(size(), taller(2 * MASTER_OUT_H - parts::TABS_H));

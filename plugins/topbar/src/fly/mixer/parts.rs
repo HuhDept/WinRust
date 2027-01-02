@@ -2,7 +2,7 @@
 //! page already need none.
 use super::*;
 use devices::{LAST, Page};
-use layout::{MASTER_CARD_H, MASTER_TOP};
+use layout::{APPS_CARD_TOP, MASTER_TOP};
 use winrust_common::audio::{Endpoint, EndpointState, parts::{Part, order}};
 
 /// Between two parts.
@@ -39,11 +39,11 @@ fn strip_h(tabs: &[Page]) -> i32 {
     if tabs.is_empty() { 0 } else { TABS_H }
 }
 
-/// How much taller the panel is than the compact one with as many apps.
+/// How much more there is beside the apps than without the option.
 pub(super) fn extra_h() -> i32 {
     let lists = first::listed();
-    let inputs = first::inputs_h(&lists[1]);
-    first::extra(&lists[0]) + if inputs > 0 { inputs + GAP } else { 0 } + strip_h(&tabs(&lists)) - TABS_H
+    let cards = [first::volume_h(&lists[0]), first::inputs_h(&lists[1])].into_iter().filter(|&h| h > 0).map(|h| h + GAP).sum::<i32>();
+    MASTER_TOP + cards + strip_h(&tabs(&lists)) - APPS_CARD_TOP
 }
 
 fn places(apps_h: i32) -> Places {
@@ -53,7 +53,7 @@ fn places(apps_h: i32) -> Places {
     let mut top = MASTER_TOP;
     for part in order(crate::opt(Opt::MixerOrder)) {
         let (place, h) = match part {
-            Part::Outputs => (&mut at.outputs, MASTER_CARD_H + first::extra(&at.lists[0])),
+            Part::Outputs => (&mut at.outputs, first::volume_h(&at.lists[0])),
             Part::Inputs => (&mut at.inputs, first::inputs_h(&at.lists[1])),
             Part::Apps => (&mut at.tabs_top, strip_h(&at.tabs) + apps_h),
         };

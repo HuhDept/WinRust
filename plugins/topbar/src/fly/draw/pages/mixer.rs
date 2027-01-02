@@ -3,7 +3,6 @@
 use super::*;
 use crate::fly::mixer::{
     devices::{self, Change, Page}, hidden, labels, names, parts,
-    MASTER_CARD_H, MASTER_OUT_H,
     MIXER_APPS, MIXER_BACK, MIXER_READY, MIXER_SCROLL, app_row_y, apps_card_top, clamp_scroll, current_metrics, first,
     icon_for, scrollbar_thumb, sound_settings_label, title,
 };
@@ -68,10 +67,10 @@ pub(in crate::fly::draw) unsafe fn paint_mixer(
         text(dc, "\u{E72B}", back_rc, if hot(Act::MixerBack) { pal().text } else { icon_dim }, DT_CENTER);
     }
 
-    // Master output card: active output device selector + master volume slider.
+    // The card with the main volume and the outputs, and the one with the inputs.
     let at = parts::now();
-    let (extra, inputs_h) = (first::extra(&at.lists[0]), first::inputs_h(&at.lists[1]));
-    draw_card(r(16, at.outputs, w - 16, at.outputs + MASTER_CARD_H + extra), sc(20));
+    let (rows_h, volume_h, inputs_h) = (first::rows_h(&at.lists[0]), first::volume_h(&at.lists[0]), first::inputs_h(&at.lists[1]));
+    if volume_h > 0 { draw_card(r(16, at.outputs, w - 16, at.outputs + volume_h), sc(20)); }
     if inputs_h > 0 { draw_card(r(16, at.inputs, w - 16, at.inputs + inputs_h), sc(20)); }
     for (dev, list, icon) in at.lists.iter().zip(["\u{E7F5}", "\u{E720}"]).flat_map(|(l, icon)| l.iter().map(move |d| (d, l, icon))) {
         let action = Act::MixerDevice(devices::key(dev));
@@ -96,8 +95,10 @@ pub(in crate::fly::draw) unsafe fn paint_mixer(
         SelectObject(dc, f_gs);
         crate::status::themes::control(dc, "\u{E76C}", RECT { left: row.right - sc(30), ..row }, pal().dim, DT_CENTER);
     }
-    let sep_y = at.outputs + 4 + extra + MASTER_OUT_H + 1;
-    fill(dc, r(26, sep_y, w - 26, sep_y + 1), line_col, 0);
+    if rows_h > 0 {
+        let sep_y = at.outputs + 4 + rows_h + 1;
+        fill(dc, r(26, sep_y, w - 26, sep_y + 1), line_col, 0);
+    }
 
     let (vol, muted) = VOL.get();
     if let Some(&(mute_rc, _)) = rs.iter().find(|(_, a)| *a == Act::Mute) {

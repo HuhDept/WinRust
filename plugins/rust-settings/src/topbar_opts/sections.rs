@@ -106,7 +106,7 @@ pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
         17 => (vec![tr!("rust_settings.default_previews").into(), tr!("rust_settings.minimize").into(), tr!("rust_settings.cycle").into()], Some(read_opt("topbar-group-click.txt").min(2) as usize)),
         18 => (vec![tr!("rust_settings.close_window").into(), tr!("rust_settings.open_new_instance").into(), tr!("rust_settings.do_nothing_2").into()], Some(read_opt("topbar-mid-click.txt").min(2) as usize)),
         19 => (vec![tr!("rust_settings.right_button").into(), tr!("rust_settings.middle_button").into(), tr!("rust_settings.off_11").into()], Some(read_opt("topbar-drag-cancel.txt").min(2) as usize)),
-        44 => (super::mixer::first_page_names(), Some(read_opt(super::mixer::FIRST_PAGE_FILE).min(2) as usize)),
+        44 => super::mixer::first_pages(),
         45 => super::mixer::order_names(),
         20 => (["HEX (#FFFFFF)", "RGB(255, 255, 255)"].into_iter().map(Into::into).collect(), Some(read_opt("topbar-shot-color-rgb.txt").min(1) as usize)),
         21 => (vec![
@@ -194,7 +194,7 @@ pub(super) fn choose(owner: HWND, id: u8, i: usize) {
         30 => if i == 3 { super::start_icon::pick_and_apply(owner); } else { write_opt("topbar-start-icon.txt", match i { 1 => 1, 2 => 2, _ => 0 }, 0); },
         32 => write_opt("topbar-notify-side.txt", i.min(1) as u32, 0),
         34 => write_opt(NO_TOASTS_FILE, toast_mode_value(i), 0),
-        44 => write_opt(super::mixer::FIRST_PAGE_FILE, i.min(2) as u32, 0),
+        44 => write_opt(winrust_common::audio::parts::FIRST_PAGE_FILE, super::mixer::first_page_value(i), 0),
         45 => write_opt(winrust_common::audio::parts::FILE, super::mixer::order_value(i), 0),
         35 => write_opt("topbar-never-combine.txt", i.min(2) as u32, 0),
         37 => write_opt("topbar-wheel-window.txt", wheel_window_value(i), 0),
