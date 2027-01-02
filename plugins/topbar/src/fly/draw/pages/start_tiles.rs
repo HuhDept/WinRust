@@ -3,6 +3,7 @@
 use super::*;
 
 pub(in crate::fly::draw) unsafe fn cached_icon(wpath: &[u16], px: i32) -> HICON {
+    let wpath = &*crate::fly::start::setting_rows::icon_source(wpath);
     let load_px = px.max(sc(48));
     ICONS.with_borrow_mut(|m| {
         if let Some(&ic) = m.get(wpath) {

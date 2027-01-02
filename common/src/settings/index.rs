@@ -84,6 +84,22 @@ pub fn find(entries: Vec<Entry>, query: &str, max: usize) -> Vec<Entry> {
     hits.into_iter().take(max).map(|h| h.1).collect()
 }
 
+/// `find` for what is typed into a search field: nothing for too short a text, and also what is typed in the wrong
+/// keyboard layout.
+pub fn answers(entries: Vec<Entry>, typed: &str, max: usize) -> Vec<Entry> {
+    if !long_enough(typed) {
+        return vec![];
+    }
+    let found = find(entries.clone(), typed, max);
+    if found.is_empty() { find(entries, &crate::search::flip_layout(typed), max) } else { found }
+}
+
+/// Three characters, or two of a script that writes a word with them (Chinese, Japanese, Korean).
+fn long_enough(q: &str) -> bool {
+    let n = q.trim().chars().count();
+    n > 2 || n == 2 && q.trim().chars().all(|c| c >= '\u{2e80}')
+}
+
 fn file() -> Option<PathBuf> {
     std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("WinRust").join("settings-list.txt"))
 }
@@ -171,6 +187,14 @@ mod tests {
         assert_eq!(names("date horloge").len(), 1);
         assert!(names("son").is_empty() && names("  ").is_empty(), "a page alone does not list all of its settings");
         assert_eq!(find(some(), "volume", 1).len(), 1);
+    }
+
+    #[test]
+    fn a_search_field_waits_for_enough_letters_and_forgives_the_layout() {
+        assert!(["son", "声音", "звук"].into_iter().all(long_enough) && ![" so ", "зв", "声", ""].into_iter().any(long_enough));
+        assert_eq!(answers(some(), "volume", 3).len(), 2);
+        assert!(answers(some(), "vo", 3).is_empty());
+        assert_eq!(answers(some(), "мщдгьу", 3), answers(some(), "volume", 3));
     }
 
     #[test]

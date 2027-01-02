@@ -52,7 +52,7 @@ fn search_only_pins_do_not_expand_administrator_eligibility() {
 pub(in crate::fly) unsafe fn app_menu_of(hw: HWND, ai: usize, x: i32, y: i32) {
     let Some(lnk) = lock_apps().get(ai).map(|a| a.path.clone()) else { return };
     let path = wstr(&lnk);
-    if path.starts_with(GROUP) {
+    if path.starts_with(GROUP) || start::setting_rows::line(&path).is_some() {
         return;
     }
     app_menu_path_inner(hw, &path, Some(ai), x, y);
@@ -60,7 +60,7 @@ pub(in crate::fly) unsafe fn app_menu_of(hw: HWND, ai: usize, x: i32, y: i32) {
 
 /// Right-click menu for any Start app path (Pinned Start Apps or Pinned Group members).
 pub(in crate::fly) unsafe fn app_menu_path(hw: HWND, path: &str, x: i32, y: i32) {
-    if path.starts_with(GROUP) {
+    if path.starts_with(GROUP) || start::setting_rows::line(path).is_some() {
         return;
     }
     app_menu_path_inner(hw, path, None, x, y);

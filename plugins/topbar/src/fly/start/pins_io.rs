@@ -198,11 +198,9 @@ fn loose_worker() -> &'static (Mutex<Option<(u64, String, isize)>>, Condvar) {
                 }
                 drop(g);
                 last_done = gen_;
-                if q.chars().count() < 2 || !rs.is_file() {
-                    continue;
-                }
+                let settings = super::setting_rows::found(&q);
                 // straight to the service's pipe: no rs.exe process per query (and no full disk scan when the service is down)
-                let mut found = winrust_common::search::ask_all(&q);
+                let mut found = if rs.is_file() { winrust_common::search::ask_all(&q) } else { Vec::new() };
                 // like Windows' Start: no loose .exe (every app folder's helpers), only the desktop's shortcuts (#610)
                 if crate::opt(crate::Opt::StartAll) == 0 {
                     found.retain(|p| p.to_lowercase().ends_with(".lnk"));
@@ -218,10 +216,11 @@ fn loose_worker() -> &'static (Mutex<Option<(u64, String, isize)>>, Condvar) {
                 // one row per name, no build output or temp copies, no app's helpers, nothing Start already lists under that name
                 let listed: Vec<&str> = apps.iter().map(|a| a.lower.as_str()).collect();
                 let picked: Vec<(String, Vec<u16>)> = crate::loose::pick(&found, &listed, &app_dirs, 12).into_iter().map(|(n, p)| (n, wide(p))).collect();
-                let added = !picked.is_empty();
+                let added = !picked.is_empty() || !settings.is_empty();
                 for (name, w) in picked {
                     apps.push(AppEntry::new(name, w, true));
                 }
+                apps.extend(settings);
                 drop(apps);
                 if added || removed {
                     APPS_GEN.fetch_add(1, Release);
@@ -236,7 +235,7 @@ fn loose_worker() -> &'static (Mutex<Option<(u64, String, isize)>>, Condvar) {
 }
 
 /// Programs that have no Start menu shortcut (a loose loliland.exe): asks rust-search for .exe files matching what is typed
-/// and adds them to the app list, where the normal ranking picks them up. Debounced on a single worker thread; never blocks UI.
+/// and adds them to the app list, where the normal ranking picks them up, with the settings of that name. Debounced on a single worker thread; never blocks UI.
 pub(in crate::fly) fn find_loose_exes(hw: HWND) {
     let q = QUERY.with_borrow(|q| q.trim().to_string());
     let gen_ = EXE_GEN.fetch_add(1, Relaxed) + 1;

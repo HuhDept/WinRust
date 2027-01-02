@@ -143,9 +143,10 @@ pub(in crate::fly::draw) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn 
             text(dc, if folder == open_group { "\u{E838}" } else { "\u{E8B7}" }, icon, ink(mix(pal().accent, white, 0.15)), DT_CENTER);
         } else {
             let ic = ICONS.with_borrow_mut(|m| {
-                *m.entry(app.path.clone()).or_insert_with(|| {
-                    let t = lnk_target(&app.path);
-                    lnk_icon(&app.path, &t)
+                let path = crate::fly::start::setting_rows::icon_source(&app.path);
+                *m.entry(path.clone()).or_insert_with(|| {
+                    let t = lnk_target(&path);
+                    lnk_icon(&path, &t)
                 })
             });
             if !ic.is_null() {
