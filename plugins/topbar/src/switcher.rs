@@ -28,6 +28,11 @@ thread_local! {
     static SW_ACTIVATING: Cell<bool> = const { Cell::new(false) };
 }
 
+pub(crate) unsafe fn switcher_open() -> bool {
+    let sw = SWWND.get();
+    SWITCHING.load(Relaxed) || (!sw.is_null() && IsWindowVisible(sw) != 0)
+}
+
 /// Keep windows on the listed foreground window's monitor, falling back to the pointer
 /// only for an unlisted foreground (or none: the option for the pointer's monitor). An unknown monitor leaves the list empty.
 fn per_monitor<W: Copy + PartialEq, M: Copy + PartialEq>(
@@ -143,10 +148,7 @@ pub(super) unsafe fn sw_layout(sw: HWND) {
 
 /// Request a normal close without activating the target. The app may cancel, so wait for its window to go away.
 pub(super) unsafe fn alt_close(index: usize) {
-    let w = SW.with_borrow(|(v, _)| v.get(index).copied());
-    if let Some(w) = w {
-        PostMessageW(w, WM_CLOSE, 0, 0);
-    }
+    if let Some(w) = SW.with_borrow(|(v, _)| v.get(index).copied()) { PostMessageW(w, WM_CLOSE, 0, 0); }
 }
 
 pub(super) unsafe fn sw_remove_window(w: HWND) {
@@ -243,9 +245,7 @@ pub(super) unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
             }
         }
         WM_MOUSEMOVE => {
-            if SW_PT.get().is_some_and(|p| nudged(p, cursor(), sc(10))) {
-                return 0;
-            }
+            if SW_PT.get().is_some_and(|p| nudged(p, cursor(), sc(10))) { return 0; }
             SW_PT.set(None);
             let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
             TrackMouseEvent(&mut tme);
@@ -275,9 +275,7 @@ pub(super) unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
             let pressed = SW_CLOSE_PRESS.take();
             let Some(k) = at() else { return 0 };
             if let Some(w) = pressed {
-                if close_at(k) && SW.with_borrow(|(v, _)| v.get(k) == Some(&w)) {
-                    alt_close(k);
-                }
+                if close_at(k) && SW.with_borrow(|(v, _)| v.get(k) == Some(&w)) { alt_close(k); }
             } else {
                 SW.with_borrow_mut(|(_, i)| *i = k);
                 SWITCHING.store(false, Relaxed);

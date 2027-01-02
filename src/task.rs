@@ -7,6 +7,11 @@ use windows::Win32::System::TaskScheduler::{ITaskFolder, ITaskService, TASK_CREA
 use windows::Win32::System::Variant::VARIANT;
 use windows::core::BSTR;
 
+#[path = "task_xml.rs"]
+mod task_xml;
+use task_xml::esc;
+pub use task_xml::verify_logon_task_xml_with;
+
 /// When a task starts.
 #[derive(Clone, Copy, PartialEq)]
 pub enum When {
@@ -29,8 +34,12 @@ pub struct Task<'a> {
     pub when: When,
 }
 
-fn esc(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+fn is_missing_task(code: u32) -> bool {
+    matches!(code, 0x80070002 | 0x80070003) // HRESULT_FROM_WIN32: file/path not found
+}
+
+fn already_disabled(on: bool, code: u32) -> bool {
+    !on && is_missing_task(code)
 }
 
 impl Task<'_> {
@@ -63,12 +72,17 @@ impl Task<'_> {
 
     /// Creates or replaces the task in the root folder.
     pub fn register(&self) -> Result<(), String> {
-        let logon = if self.user.is_some() { TASK_LOGON_INTERACTIVE_TOKEN } else { TASK_LOGON_SERVICE_ACCOUNT };
-        let v = VARIANT::default();
-        unsafe { root()?.RegisterTask(&BSTR::from(self.name), &BSTR::from(self.xml()), TASK_CREATE_OR_UPDATE.0, &v, &v, logon, &v) }
-            .map(|_| ())
-            .map_err(|e| format!("task {}: {e}", self.name))
+        register_xml(self.name, &self.xml(), self.user)
     }
+}
+
+/// Registers or replaces a root-folder task from its XML definition.
+pub fn register_xml(name: &str, xml: &str, user_sid: Option<&str>) -> Result<(), String> {
+    let logon = if user_sid.is_some() { TASK_LOGON_INTERACTIVE_TOKEN } else { TASK_LOGON_SERVICE_ACCOUNT };
+    let v = VARIANT::default();
+    unsafe { root()?.RegisterTask(&BSTR::from(name), &BSTR::from(xml), TASK_CREATE_OR_UPDATE.0, &v, &v, logon, &v) }
+        .map(|_| ())
+        .map_err(|e| format!("task {name}: {e}"))
 }
 
 fn root() -> Result<ITaskFolder, String> {
@@ -81,12 +95,36 @@ fn root() -> Result<ITaskFolder, String> {
     }
 }
 
+/// Returns the registered task's XML, or `Ok(None)` when no such task exists.
+pub fn task_xml(name: &str) -> Result<Option<String>, String> {
+    match unsafe { root()?.GetTask(&BSTR::from(name)) } {
+        Ok(t) => unsafe { t.Xml() }.map(|x| Some(x.to_string())).map_err(|e| format!("task {name}: {e}")),
+        Err(e) if is_missing_task(e.code().0 as u32) => Ok(None),
+        Err(e) => Err(format!("task {name}: {e}")),
+    }
+}
+
 /// A logon task can survive the program it starts. Match the command as well as the task name.
 pub fn launches(name: &str, exe: &Path) -> bool {
     let Ok(folder) = root() else { return false };
     let xml = unsafe { folder.GetTask(&BSTR::from(name)).and_then(|t| t.Xml()) };
     let command = format!("<Command>{}</Command>", esc(&exe.to_string_lossy()));
     xml.is_ok_and(|s| s.to_string().to_lowercase().contains(&command.to_lowercase()))
+}
+
+/// Verifies a registered logon task's COM enabled flag and XML contract.
+pub fn verify_logon_task(
+    name: &str,
+    exe: &Path,
+    args: &str,
+    user_sid: &str,
+    matches_account: impl FnMut(&str, &str) -> bool,
+) -> bool {
+    let Ok(folder) = root() else { return false };
+    let Ok(task) = (unsafe { folder.GetTask(&BSTR::from(name)) }) else { return false };
+    let enabled = unsafe { task.Enabled() }.ok() == Some(VARIANT_TRUE);
+    let Ok(xml) = (unsafe { task.Xml() }) else { return false };
+    verify_logon_task_xml_with(&xml.to_string(), enabled, exe, args, user_sid, matches_account)
 }
 
 /// Starts a registered task now.
@@ -118,13 +156,39 @@ pub fn stop(name: &str) -> Result<(), String> {
     unsafe { root()?.GetTask(&BSTR::from(name)).and_then(|t| t.Stop(0)) }.map_err(|e| format!("task {name}: {e}"))
 }
 
+/// Ends the running copies of a task when it exists; propagates all errors other than missing task.
+pub fn stop_if_present(name: &str) -> Result<(), String> {
+    match unsafe { root()?.GetTask(&BSTR::from(name)) } {
+        Ok(t) => unsafe { t.Stop(0) }.map_err(|e| format!("task {name}: {e}")),
+        Err(e) if is_missing_task(e.code().0 as u32) => Ok(()),
+        Err(e) => Err(format!("task {name}: {e}")),
+    }
+}
+
 /// Removes a task; a missing one is not an error worth reporting (callers ignore the result).
 pub fn delete(name: &str) -> Result<(), String> {
     unsafe { root()?.DeleteTask(&BSTR::from(name), 0) }.map_err(|e| format!("task {name}: {e}"))
 }
 
-fn already_disabled(on: bool, code: u32) -> bool {
-    !on && matches!(code, 0x80070002 | 0x80070003) // HRESULT_FROM_WIN32: file/path not found
+/// Removes a task when it exists; propagates all errors other than missing task.
+pub fn delete_if_present(name: &str) -> Result<(), String> {
+    match unsafe { root()?.DeleteTask(&BSTR::from(name), 0) } {
+        Ok(()) => Ok(()),
+        Err(e) if is_missing_task(e.code().0 as u32) => Ok(()),
+        Err(e) => Err(format!("task {name}: {e}")),
+    }
+}
+
+/// Queries a task's enabled state in one Task Scheduler call:
+/// `Ok(None)` means genuinely missing; `Err` preserves query failures (access denied, RPC, etc.).
+pub fn enabled_state(name: &str) -> Result<Option<bool>, String> {
+    match unsafe { root()?.GetTask(&BSTR::from(name)) } {
+        Ok(t) => unsafe { t.Enabled() }
+            .map(|v| Some(v == VARIANT_TRUE))
+            .map_err(|e| format!("task {name}: {e}")),
+        Err(e) if is_missing_task(e.code().0 as u32) => Ok(None),
+        Err(e) => Err(format!("task {name}: {e}")),
+    }
 }
 
 /// Enables or disables a task without changing its definition.
@@ -140,6 +204,13 @@ pub fn set_enabled(name: &str, on: bool) -> Result<(), String> {
 mod tests {
     use super::*;
 
+    const SID: &str = "S-1-5-21-1037524373-2121690234-2342678715-1001";
+    const EXE: &str = r"C:\Program Files\rust-explorer\rs-shell.exe";
+
+    fn match_sid(raw: &str, want: &str) -> bool {
+        raw.eq_ignore_ascii_case(want)
+    }
+
     #[test]
     #[ignore = "creates a real scheduled task of the current user for a moment"]
     fn a_deleted_task_leaves_its_program_running_and_stop_ends_it() {
@@ -148,7 +219,6 @@ mod tests {
         let name = format!("WinRust-test-stop-{}", std::process::id());
         let exe = std::env::temp_dir().join(format!("{name}.exe"));
         std::fs::copy(r"C:\Windows\System32\ping.exe", &exe).unwrap();
-        // Windows refuses to open the exe of a running program for writing
         let running = |want: bool| (0..50).any(|_| {
             std::thread::sleep(std::time::Duration::from_millis(100));
             std::fs::OpenOptions::new().write(true).open(&exe).is_err() == want
@@ -173,7 +243,6 @@ mod tests {
         use windows::Win32::System::TaskScheduler::TASK_VALIDATE_ONLY;
         let x = Task { name: "x", exe: Path::new(r"C:\x.exe"), args: "", user: None, highest: true, when: When::Hourly(59) }.xml();
         let v = VARIANT::default();
-        // on success there is no task object to return, which the binding reports as an error with an S_OK code
         let check = |x: &str| match unsafe { root().unwrap().RegisterTask(&BSTR::from("WinRust-test-validate"), &BSTR::from(x), TASK_VALIDATE_ONLY.0, &v, &v, TASK_LOGON_SERVICE_ACCOUNT, &v) } {
             Err(e) if e.code().is_err() => Err(e),
             _ => Ok(()),
@@ -196,6 +265,56 @@ mod tests {
         assert!(u.contains("<Interval>PT1H</Interval>") && u.contains("T00:07:00<") && u.contains("<ExecutionTimeLimit>PT2H</ExecutionTimeLimit>"));
         let d = Task { name: "d", exe: Path::new(r"C:\d.exe"), args: "", user: Some("S-1-5-21-1"), highest: true, when: When::OnDemand }.xml();
         assert!(d.contains("<Triggers></Triggers>") && d.contains("<MultipleInstancesPolicy>Parallel</MultipleInstancesPolicy>"));
+    }
+
+    #[test]
+    fn verify_logon_task_accepts_generated_and_windows_exported_xml() {
+        let exe = Path::new(EXE);
+        let generated = Task { name: "rs-overlay", exe, args: "--overlay", user: Some(SID), highest: false, when: When::Logon }.xml();
+        assert!(verify_logon_task_xml_with(&generated, true, exe, "--overlay", SID, match_sid));
+
+        // Matches real Windows 11 Export-ScheduledTask output: RunLevel and Enabled omitted, trigger UserId as DOMAIN\user.
+        let exported = format!(
+            r#"<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><URI>\rs-overlay</URI></RegistrationInfo>
+  <Principals><Principal id="Author"><UserId>{SID}</UserId><LogonType>InteractiveToken</LogonType></Principal></Principals>
+  <Settings><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries></Settings>
+  <Triggers><LogonTrigger><UserId>PC\user</UserId></LogonTrigger></Triggers>
+  <Actions Context="Author"><Exec><Command>{EXE}</Command><Arguments>--overlay</Arguments></Exec></Actions>
+</Task>"#
+        );
+        let resolve = |raw: &str, want: &str| raw.eq_ignore_ascii_case(want) || (raw == r"PC\user" && want == SID);
+        assert!(verify_logon_task_xml_with(&exported, true, exe, "--overlay", SID, resolve));
+        assert!(!verify_logon_task_xml_with(&exported, true, exe, "--overlay", SID, match_sid));
+    }
+
+    #[test]
+    fn verify_logon_task_rejects_missing_args_disabled_wrong_sid_trigger_and_level() {
+        let exe = Path::new(EXE);
+        let base = Task { name: "rs-overlay", exe, args: "--overlay", user: Some(SID), highest: false, when: When::Logon }.xml();
+        assert!(!verify_logon_task_xml_with(&base, false, exe, "--overlay", SID, match_sid));
+        assert!(!verify_logon_task_xml_with(&base.replace("<Priority>4</Priority>", "<Enabled>false</Enabled><Priority>4</Priority>"), true, exe, "--overlay", SID, match_sid));
+        assert!(!verify_logon_task_xml_with(&base.replace("<LogonTrigger>", "<LogonTrigger><Enabled>false</Enabled>"), true, exe, "--overlay", SID, match_sid));
+        assert!(!verify_logon_task_xml_with(&base.replace("<Arguments>--overlay</Arguments>", ""), true, exe, "--overlay", SID, match_sid));
+        assert!(!verify_logon_task_xml_with(&base.replace("--overlay", "--other"), true, exe, "--overlay", SID, match_sid));
+        assert!(!verify_logon_task_xml_with(&base.replace(SID, "S-1-5-21-999"), true, exe, "--overlay", SID, match_sid));
+        assert!(!verify_logon_task_xml_with(&base.replace(&format!("<LogonTrigger><UserId>{SID}</UserId></LogonTrigger>"), "<LogonTrigger/>"), true, exe, "--overlay", SID, match_sid));
+        assert!(!verify_logon_task_xml_with(&base.replace(&format!("<LogonTrigger><UserId>{SID}</UserId></LogonTrigger>"), "<TimeTrigger><StartBoundary>2000-01-01T00:00:00</StartBoundary></TimeTrigger>"), true, exe, "--overlay", SID, match_sid));
+        assert!(!verify_logon_task_xml_with(&base.replace("LeastPrivilege", "HighestAvailable"), true, exe, "--overlay", SID, match_sid));
+        assert!(!verify_logon_task_xml_with(&base.replace("InteractiveToken", "Password"), true, exe, "--overlay", SID, match_sid));
+        assert!(!verify_logon_task_xml_with(&base.replace(EXE, r"C:\Other\rs-shell.exe"), true, exe, "--overlay", SID, match_sid));
+        assert!(!verify_logon_task_xml_with(&base.replace("</Exec></Actions>", "</Exec><ComHandler><ClassId>{1}</ClassId></ComHandler></Actions>"), true, exe, "--overlay", SID, match_sid));
+        assert!(!verify_logon_task_xml_with(&base.replace("<Arguments>--overlay</Arguments>", "<!-- <Arguments>--overlay</Arguments> -->"), true, exe, "--overlay", SID, match_sid));
+    }
+
+    #[test]
+    fn verify_logon_task_handles_xml_entities_without_double_decoding() {
+        let exe = Path::new(r"C:\A & B\rs-shell.exe");
+        let xml = Task { name: "rs-overlay", exe, args: "--overlay", user: Some(SID), highest: false, when: When::Logon }.xml();
+        assert!(verify_logon_task_xml_with(&xml, true, exe, "--overlay", SID, match_sid));
+        assert_eq!(task_xml::unesc("&amp;lt;"), "&lt;");
+        assert!(verify_logon_task_xml_with(&xml.replace(r"C:\A &amp; B\rs-shell.exe", r"&quot;C:\A &amp; B\rs-shell.exe&quot;"), true, exe, "--overlay", SID, match_sid));
     }
 }
 

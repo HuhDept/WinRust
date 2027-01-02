@@ -41,7 +41,7 @@ pub(super) unsafe fn slide(k: Kind, a: Act, x: i32, rect: RECT) -> bool {
         return false;
     }
     BRIGHT.set(v);
-    if let Some(v) = write {
+    if write.is_some() || displays::out_of_sync(v) {
         // brightness writes each level the pointer passes, not only on release (#558)
         displays::set_all(v);
         return true;
@@ -106,6 +106,7 @@ pub(super) unsafe fn launch(i: usize) -> bool {
 pub(super) unsafe fn run_act(a: Act, rect: RECT, x: i32) {
 
     match a {
+        Act::ExpandQuick => fold::toggle(),
         Act::NightMore => toggle_on(Kind::Night, second_bar()),
         Act::NightBack => toggle_on(Kind::Quick, second_bar()),
         Act::NightSlide => {

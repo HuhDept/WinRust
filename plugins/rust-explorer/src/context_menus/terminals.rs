@@ -280,6 +280,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn goto_commands_do_not_intercept_other_actions() {
+        for id in MENU_CUSTOM_TERM_BASE..=MENU_CUSTOM_TERM_EDIT {
+            assert!(!crate::goto::is_goto_id(id));
+        }
+        use crate::context_menus::custom::{MENU_CUSTOM_CTX_BASE, MENU_CUSTOM_CTX_MAX};
+        for id in MENU_CUSTOM_CTX_BASE..=MENU_CUSTOM_CTX_MAX {
+            assert!(!crate::goto::is_goto_id(id), "custom action {id:#x} overlaps Go To");
+        }
+        let base = crate::goto::MENU_GOTO_BASE;
+        for id in base..=base + 511 {
+            assert!(crate::goto::is_goto_id(id));
+            assert!(!crate::context_menus::send_to::is_send_to_id(id), "Send to action {id:#x} overlaps Go To");
+            assert!(!crate::share::is_share_id(id), "Share action {id:#x} overlaps Go To");
+        }
+        assert!(!crate::goto::is_goto_id(base - 1));
+        assert!(!crate::goto::is_goto_id(base + 512));
+    }
+
+    #[test]
     fn parses_terminals_config_with_comments_bom_and_optional_args() {
         let txt = "\u{feff}\
 # comment

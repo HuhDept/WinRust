@@ -31,7 +31,8 @@ pub use scan::{find, fold, picker_open, stop};
 #[derive(Default, Clone)]
 pub struct State {
     pub bt: Option<bool>,        // a Bluetooth radio: on or off; None without one
-    pub air: Option<bool>,       // every radio is off
+    pub air: Option<bool>,       // airplane mode: every radio is off, and none by its own switch
+    off_alone: bool,             // a radio was switched off by its own switch: not airplane mode, until one is on again (#4501)
     pub paired: Vec<Dev>,
     pub nearby: Vec<Dev>,
     pub search: Search,
@@ -46,7 +47,7 @@ impl State {
     }
 }
 
-static STATE: Mutex<State> = Mutex::new(State { bt: None, air: None, paired: vec![], nearby: vec![], search: Search::Folded, doing: vec![], note: String::new(), changes: 0 });
+static STATE: Mutex<State> = Mutex::new(State { bt: None, air: None, off_alone: false, paired: vec![], nearby: vec![], search: Search::Folded, doing: vec![], note: String::new(), changes: 0 });
 static PIN_SHOWN: AtomicBool = AtomicBool::new(false);
 
 /// A device being paired waits for the PIN in the note: it stays until the pairing ends.
@@ -120,10 +121,12 @@ fn read() -> bool {
     let rs = radios();
     let bt: Vec<_> = rs.iter().filter(|r| is_bluetooth(r)).collect();
     let bt_on = (!bt.is_empty()).then(|| bt.iter().any(|r| r.State().is_ok_and(|s| s == RadioState::On)));
-    let air = (!rs.is_empty()).then(|| rs.iter().all(|r| r.State().is_ok_and(|s| s != RadioState::On)));
+    let all_off = (!rs.is_empty()).then(|| rs.iter().all(|r| r.State().is_ok_and(|s| s != RadioState::On)));
     let paired = if bt_on == Some(true) { paired() } else { vec![] };
     with(|s| {
         if Some(s.changes) != before { return false; }
+        s.off_alone &= all_off == Some(true);
+        let air = airplane(all_off, s.off_alone);
         let changed = s.bt != bt_on || s.air != air || s.paired != paired;
         if changed {
             (s.bt, s.air, s.paired) = (bt_on, air, paired);
@@ -134,6 +137,11 @@ fn read() -> bool {
         }
         changed
     }) == Some(true)
+}
+
+/// Airplane mode as the page shows it, from "every radio is off" (None without radios).
+fn airplane(all_off: Option<bool>, off_alone: bool) -> Option<bool> {
+    all_off.map(|off| off && !off_alone)
 }
 
 fn is_bluetooth(r: &Radio) -> bool {
@@ -224,8 +232,13 @@ pub(crate) fn denied_note() -> String {
     tr!("rust_settings.windows_does_not_let_apps_control_radios").into()
 }
 
-/// Switches the radios that `pick` takes and reads the state again.
-fn switch_radios(on: bool, done: fn(), pick: impl Fn(&Radio) -> bool + Send + 'static) {
+/// The Wi-Fi switch of the Network page turned its radio off: that is not airplane mode either.
+pub(crate) fn wifi_off_alone() {
+    with(|s| (s.off_alone, s.changes) = (true, s.changes + 1));
+}
+
+/// Switches the radios that `pick` takes and reads the state again. `alone`: by the radio's own switch, not airplane mode's.
+fn switch_radios(on: bool, alone: bool, done: fn(), pick: impl Fn(&Radio) -> bool + Send + 'static) {
     std::thread::spawn(move || {
         let state = if on { RadioState::On } else { RadioState::Off };
         let denied = switch(radios().iter().filter(|r| pick(r)), state) == Some(false);
@@ -233,6 +246,7 @@ fn switch_radios(on: bool, done: fn(), pick: impl Fn(&Radio) -> bool + Send + 's
             if denied {
                 s.note = denied_note();
             }
+            s.off_alone = alone && (s.off_alone || !on);
             s.changes += 1;
         });
         refresh(done);
@@ -242,16 +256,29 @@ fn switch_radios(on: bool, done: fn(), pick: impl Fn(&Radio) -> bool + Send + 's
 pub fn set_bluetooth(on: bool, done: fn()) {
     // the switch moves at once; the read after it puts it back if Windows refused
     with(|s| (s.bt, s.changes) = (Some(on), s.changes + 1));
-    switch_radios(on, done, is_bluetooth);
+    switch_radios(on, true, done, is_bluetooth);
 }
 
 pub fn set_airplane(on: bool, done: fn()) {
     // airplane mode: everything off; back from it: Wi-Fi and Bluetooth on (the radios that have a switch of their own)
-    switch_radios(!on, done, move |r| on || is_bluetooth(r) || r.Kind().is_ok_and(|k| k == RadioKind::WiFi));
+    switch_radios(!on, false, done, move |r| on || is_bluetooth(r) || r.Kind().is_ok_and(|k| k == RadioKind::WiFi));
 }
 
 pub fn take_note() -> Option<String> {
     with(|s| std::mem::take(&mut s.note)).filter(|n| !n.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::airplane;
+
+    #[test]
+    fn a_radio_switched_off_by_its_own_switch_is_not_airplane_mode() {
+        assert_eq!(airplane(Some(true), false), Some(true)); // its own switch, a key or Windows itself
+        assert_eq!(airplane(Some(true), true), Some(false)); // #4501
+        assert_eq!(airplane(Some(false), false), Some(false));
+        assert_eq!(airplane(None, true), None, "no radios: no switch");
+    }
 }
 
 #[cfg(test)]

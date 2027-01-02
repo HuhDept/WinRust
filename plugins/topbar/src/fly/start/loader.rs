@@ -246,7 +246,7 @@ pub fn load_apps() {
     }
     v.iter_mut().for_each(|a| a.program = program(&a.path_str, links.get(&a.path)));
     let search_pins = super::search_pins::alive_search_pins();
-    let pin_targets = if search_pins.is_empty() { std::collections::HashMap::new() } else { super::search_pins::target_cache_from_links(&links) };
+    let pin_targets = std::sync::Arc::new(super::search_pins::target_cache_from_links(&links));
     *LNK_SEEN.lock().unwrap() = Some(links);
     v.sort_unstable_by(|a, b| crate::start_index::compare_names(&a.name, &b.name));
     v.dedup_by(|a, b| a.lower == b.lower);
@@ -267,6 +267,7 @@ pub fn load_apps() {
     // Only what was not there before: queueing the whole list again made the first Start after a minute reload every icon
     // and repaint itself whole for each of them, in the middle of its own animation.
     let mut apps = APPS.lock().unwrap();
+    super::search_pins::publish_targets(pin_targets);
     let same = apps.len() == v.len() && apps.iter().zip(&v).all(|(a, b)| a.name == b.name && a.path == b.path && a.program == b.program);
     let had: HashSet<&[u16]> = apps.iter().map(|a| a.path.as_slice()).collect();
     let warm: Vec<Vec<u16>> = v.iter().filter(|a| !a.is_group && !had.contains(a.path.as_slice())).map(|a| a.path.clone()).collect();

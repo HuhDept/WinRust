@@ -2,7 +2,7 @@
 
 use super::*;
 use super::preview_draw::{paint_pv, register_pv_cards, release_pv};
-use super::preview_state::{DRAG_CARD, HoldInput, HoldStep, PV, PV_AWAY, PV_BAR, PV_BTN, PV_GEN, PV_HOLD, PVWND, PreviewCard, PreviewHold, PvState, layout_pv_rects, step_hold, strip_flags};
+use super::preview_state::{DRAG_CARD, HoldInput, HoldStep, PV, PV_AWAY, PV_BAR, PV_BTN, PV_GEN, PV_HOLD, PVWND, PreviewCard, PreviewHold, PvState, layout_pv_rects, pv_room, step_hold, strip_flags};
 use super::thumbbar::{self, TbButton};
 use super::preview_click::release;
 use super::siblings::{holds_hot, initial_preview_sel, pair_with_button, prepare_preview_pairs, sibling_group, single_button_pairs};
@@ -118,7 +118,9 @@ unsafe fn layout_with_media_inner(pv: HWND, cards: Vec<PreviewCard>, cx: i32, me
     };
     let group_ch = sc(CARD_H);
     let win_ch = sc(CARD_H + if media.iter().any(|&b| b) { MEDIA_H } else { 0 });
-    let (rects, sep_y, w, h) = layout_pv_rects(group_n, win_n, scw - sc(16) - 2 * pad, sch / 2, sc(CARD_W), group_ch, win_ch, sc(GAP), pad);
+    let beside = if other.is_some() { crate::second::edge_of(PV_BAR.get()).is_vert() } else { vert() };
+    let (aw, ah) = pv_room(beside, scw, sch, sc(CARD_W), sc(16) + 2 * pad);
+    let (rects, sep_y, w, h) = layout_pv_rects(group_n, win_n, aw, ah, sc(CARD_W), group_ch, win_ch, sc(GAP), pad);
     let mut old = PV.take();
     let epoch = PV_GEN.get().wrapping_add(1);
     PV_GEN.set(epoch);

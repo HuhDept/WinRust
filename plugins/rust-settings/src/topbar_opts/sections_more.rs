@@ -53,6 +53,8 @@ fn buttons_rows() -> Vec<Row> {
         sw::<17>(tr!("rust_settings.mod_store_banner_in_start")),
         sw_h::<18>(tr!("rust_settings.start_as_a_grid_windows_11_style"),
             tr!("rust_settings.grid_layout_for_pinned_apps_instead_of_a")),
+        sw_h::<126>(tr!("rust_settings.two_column_start_like_windows_7"),
+            tr!("rust_settings.overrides_the_other_start_layout_settin")),
         ch_h::<14>(tr!("rust_settings.recent_apps_in_start"),
             tr!("rust_settings.only_apps_launched_from_winrust_start_tu")),
         sw_h::<19>(tr!("rust_settings.app_list_like_windows_start"),

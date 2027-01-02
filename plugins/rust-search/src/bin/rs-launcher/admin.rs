@@ -71,15 +71,20 @@ fn start_probes(h: HWND) {
     if spawned.is_err() { probes(|p| p.busy = false); }
 }
 
-/// The menu of an Apps folder entry: open, run as administrator when it can, add to Start, pin in search.
-pub(crate) fn app_menu(admin: bool) -> Vec<usize> {
-    if admin { vec![0, 1, 4, 5] } else { vec![0, 4, 5] }
+/// The menu of an Apps folder entry: open, optional elevation and path copying, add to Start, pin in search.
+pub(crate) fn app_menu(admin: bool, copy: bool) -> Vec<usize> {
+    let mut items = vec![0];
+    if admin { items.push(1); }
+    if copy { items.push(3); }
+    items.extend([4, 5]);
+    items
 }
 
 /// Adds the elevation item to an open menu that was shown before the answer came. The highlighted item stays the same.
 fn offer_admin(m: &mut MenuSt) -> bool {
-    if m.items != app_menu(false) { return false; }
-    m.items = app_menu(true);
+    let copy = m.items.contains(&3);
+    if m.items != app_menu(false, copy) { return false; }
+    m.items = app_menu(true, copy);
     m.len = m.items.len();
     if m.hot > 0 { m.hot += 1; }
     true
@@ -123,7 +128,8 @@ pub(crate) unsafe fn open_admin(h: HWND, p: &str) {
     if quick::split(p).is_none() {
         recent::remember(p);
     }
-    ShellExecuteW(null_mut(), wide("runas").as_ptr(), wide(p).as_ptr(), null(), null(), SW_SHOWNORMAL);
+    let p = p.to_string();
+    std::thread::spawn(move || launch_admin(&p));
 }
 
 /// Acts on an Enter whose rows are on screen.
@@ -193,17 +199,39 @@ mod tests {
 
     #[test]
     fn app_menu_offers_elevation_only_when_supported() {
-        assert_eq!(app_menu(true), [0, 1, 4, 5]);
-        assert_eq!(app_menu(false), [0, 4, 5]);
+        assert_eq!(app_menu(true, false), [0, 1, 4, 5]);
+        assert_eq!(app_menu(false, false), [0, 4, 5]);
+    }
+
+    #[test]
+    fn app_menu_offers_copy_as_path_only_when_a_path_resolves() {
+        assert_eq!(app_menu(false, true), [0, 3, 4, 5]);
+        assert_eq!(app_menu(true, true), [0, 1, 3, 4, 5]);
+        assert_eq!(app_menu(false, false), [0, 4, 5]);
     }
 
     #[test]
     fn a_late_answer_keeps_the_highlighted_menu_item() {
-        let items = app_menu(false);
-        let mut m = MenuSt { len: items.len(), items, x: 0, y: 0, hot: 1, path: String::new(), f: 1.0 };
-        assert!(offer_admin(&mut m));
-        assert_eq!((m.len, m.items[m.hot]), (4, 4));
-        assert!(!offer_admin(&mut m), "once");
+        for (row, grown) in [
+            (r"shell:AppsFolder\C:\Tools\x.exe", vec![0, 1, 3, 4, 5]),
+            (r"shell:AppsFolder\Microsoft.WindowsTerminal_8wekyb3d8bbwe!App", vec![0, 1, 4, 5]),
+        ] {
+            let (items, _) = row_menu(false, row, None);
+            let mut m = MenuSt { len: items.len(), items, x: 0, y: 0, hot: 1, path: row.to_string(), f: 1.0 };
+            let hot_item = m.items[m.hot];
+            assert!(offer_admin(&mut m));
+            assert_eq!(m.items, grown);
+            assert_eq!(m.len, grown.len());
+            assert_eq!(m.items[m.hot], hot_item, "the highlighted item follows {row}");
+            assert!(!offer_admin(&mut m), "once");
+        }
+    }
+
+    #[test]
+    fn offer_admin_rejects_a_file_menu() {
+        let items: Vec<usize> = (0..menu_labels().len()).collect();
+        let mut m = MenuSt { len: items.len(), items, x: 0, y: 0, hot: 0, path: String::new(), f: 1.0 };
+        assert!(!offer_admin(&mut m));
     }
 
     #[test]

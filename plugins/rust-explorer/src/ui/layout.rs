@@ -47,7 +47,7 @@ pub(crate) fn win11_chrome() -> bool {
 fn separate_address(cw: i32) -> bool { cw < sc(1100) }
 
 pub(crate) fn chrome_height_for(cw: i32, win11: bool) -> i32 {
-    sc(CHROME_H) + if win11 || separate_address(cw) { sc(44) } else { 0 }
+    sc(CHROME_H) + if win11 || separate_address(cw) { sc(31) } else { 0 }
 }
 
 pub(crate) fn chrome_height(cw: i32) -> i32 {
@@ -61,8 +61,8 @@ pub(crate) fn layout(cw: i32, n: usize) -> Layout {
 pub(crate) fn layout_for(cw: i32, n: usize, win11: bool) -> Layout {
     let active = ST.with(|s| s.try_borrow().map_or(0, |s| s.active));
     let TabStrip { tabs, close, prev: tabs_prev, next: tabs_next, plus, first: tab_first, visible: tab_visible } = layout_tabs(cw, n, active);
-    let (by0, by1, bs) = (sc(44), sc(80), sc(36));
-    let gap = sc(4);
+    let (by0, by1, bs) = (sc(31), sc(59), sc(28));
+    let gap = sc(3);
     let step = bs + gap;
     let pad = sc(12).min(((cw - bs) / 2).max(0));
     let hidden = rc(0, 0, 0, 0);
@@ -89,7 +89,7 @@ pub(crate) fn layout_for(cw: i32, n: usize, win11: bool) -> Layout {
         let pill = rc(pill_left, by0, pill_right.max(pill_left), by1);
 
         // Row 3: Command bar (+ New and file actions on left; View, Details, More on right).
-        let (cy0, cy1) = (sc(CHROME_H), chrome_height_for(cw, true) - sc(8));
+        let (cy0, cy1) = (sc(CHROME_H), chrome_height_for(cw, true) - sc(3));
         let cmd_slots = (cw - 2 * pad + gap) / step;
         let mut right = cw - pad;
         let mut take_cmd_right = |priority| {
@@ -158,7 +158,7 @@ pub(crate) fn layout_for(cw: i32, n: usize, win11: bool) -> Layout {
     };
     let pill = if separate_address(cw) {
         let left = sc(12).min(cw / 2);
-        rc(left, sc(CHROME_H), cw - left, chrome_height_for(cw, false) - sc(8))
+        rc(left, sc(CHROME_H), cw - left, chrome_height_for(cw, false) - sc(3))
     } else {
         rc(cmds.last().map_or(start, |r| r.right + sc(8)), by0, search.left - sc(8), by1)
     };
@@ -225,7 +225,7 @@ pub unsafe fn remote_tab_drag(h: HWND, sx: i32, sy: i32) -> Option<usize> {
     ScreenToClient(chrome, &mut p);
     let mut cr: RECT = std::mem::zeroed();
     GetClientRect(chrome, &mut cr);
-    let slot = if p.y >= 0 && p.y < sc(40) { tab_gap(&layout(cr.right, n).tabs, p.x) } else { n };
+    let slot = if p.y >= 0 && p.y < sc(TAB_ROW_H) { tab_gap(&layout(cr.right, n).tabs, p.x) } else { n };
     if REMOTE_HOVER.replace(Some(slot)) != Some(slot) { InvalidateRect(chrome, ptr::null(), 0); }
     Some(slot)
 }
@@ -286,11 +286,11 @@ pub fn place_edit(chrome: HWND) {
         let p = layout(r.right, n.max(1)).pill;
         let eh = sc(20);
         let right_pad = if asking() || searching() {
-            scope_chip_metrics(chrome, &dir).map_or(sc(16), |(_, w)| w + sc(16))
+            scope_chip_metrics(chrome, &dir).map_or(sc(14), |(_, w)| w + sc(14))
         } else {
-            sc(16)
+            sc(14)
         };
-        MoveWindow(edit, p.left + sc(40), (p.top + p.bottom - eh) / 2, (p.right - p.left - sc(40) - right_pad).max(0), eh, 1);
+        MoveWindow(edit, p.left + sc(34), (p.top + p.bottom - eh) / 2, (p.right - p.left - sc(34) - right_pad).max(0), eh, 1);
         if GetFocus() != edit && !crate::edits::keep_edit_open() { ShowWindow(edit, SW_HIDE); } // the path parts are painted instead until the pill is clicked
     }
 }

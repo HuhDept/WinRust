@@ -164,6 +164,7 @@ pub(super) fn run_quick_menu(
     let mut next_custom_id = MENU_CUSTOM_CTX_BASE;
     let mut spots = Vec::new();
     let mut send_to_entries: Vec<send_to::SendToEntry> = Vec::new();
+    let mut lan_qr_added = false;
 
     unsafe {
         let m = CreatePopupMenu();
@@ -210,7 +211,10 @@ pub(super) fn run_quick_menu(
                         cm::Item::Paste => add(MENU_PASTE, "\u{E77F}", cm::Item::Paste.label()),
                         cm::Item::CopyPath => add(MENU_COPY_PATH, "\u{E71B}", copy_path_label()),
                         cm::Item::SendTo => send_to_entries = send_to::append_submenu(target, paths),
-                        cm::Item::Share => share_entries = share::append_submenu(target, paths),
+                        cm::Item::Share => {
+                            share_entries = share::append_submenu(target, paths);
+                            if lan_qr::enabled() { add(MENU_LAN_QR, "\u{ED14}", lan_qr::label()); lan_qr_added = true; }
+                        }
                         cm::Item::Goto => goto_entries = goto::append_submenu(target, paths, None),
                         cm::Item::Shortcut => add(MENU_SHORTCUT, "\u{E71B}", create_shortcut_label()),
                         cm::Item::SendToDesktop => add(MENU_SHORTCUT_DESKTOP, "\u{E71B}", send_to_desktop_label()),
@@ -247,6 +251,11 @@ pub(super) fn run_quick_menu(
         }
         let choices = cm::load_extensions();
         let extensions = sh::append_quick_extensions(h, paths, &choices, m, &mut added_any);
+        if lan_qr::enabled() && !lan_qr_added {
+            if added_any { menu::sep(m); }
+            menu::item(m, MENU_LAN_QR as usize, "\u{ED14}", lan_qr::label(), false);
+            added_any = true;
+        }
         if pinned_props {
             if added_any { menu::sep(m); }
             menu::item(m, MENU_PROPERTIES as usize, "\u{E946}", properties_label(), false);

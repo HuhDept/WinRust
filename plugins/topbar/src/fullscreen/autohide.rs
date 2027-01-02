@@ -13,6 +13,7 @@ pub(crate) struct KeepOpen {
     pub(crate) tray_overflow_open: bool, // Hidden tray icons overflow (TRAYFLY)
     pub(crate) tray_menu_open: bool,    // Classic #32768 menu (tray / shell context menu)
     pub(crate) preview_open: bool,      // Taskbar window previews (PVWND)
+    pub(crate) switcher_open: bool,     // Alt+Tab switcher open while bar was already shown
     pub(crate) settings_open: bool,     // Bar Settings window
     pub(crate) dragging: bool,          // Active taskbar button or tray icon drag
 }
@@ -26,6 +27,7 @@ impl KeepOpen {
             || self.tray_overflow_open
             || self.tray_menu_open
             || self.preview_open
+            || self.switcher_open
             || self.settings_open
             || self.dragging
     }
@@ -196,8 +198,9 @@ pub(crate) unsafe fn primary_keep_open(pt: POINT, pointer_over_bar: bool) -> Kee
         tray_overflow_open: popups::tray_flyout_on_primary(),
         tray_menu_open: BAR_P.get() > 0.0 && classic_menu_on(hmon),
         preview_open: thumbs::preview_open_on_primary(),
+        switcher_open: BAR_P.get() > 0.0 && crate::switcher::switcher_open(),
         settings_open: settings::is_open(),
-        dragging: BUTTON_DRAG.with_borrow(|d| d.is_some()) || TRAY_DRAG.with_borrow(|d| d.is_some()),
+        dragging: crate::side_resize::active(BAR.load(Relaxed) as HWND) || BUTTON_DRAG.with_borrow(|d| d.is_some()) || TRAY_DRAG.with_borrow(|d| d.is_some()),
     }
 }
 
@@ -218,6 +221,28 @@ pub(crate) unsafe fn keep_bar_awake() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn visible_switcher_only_keeps_a_bar_that_is_already_shown() {
+        unsafe {
+            let sw = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, wide("STATIC").as_ptr(), null(),
+                WS_POPUP | WS_VISIBLE, 0, 0, 0, 0, null_mut(), null_mut(), GetModuleHandleW(null()), null());
+            assert!(!sw.is_null());
+            let visible = IsWindowVisible(sw) != 0;
+            let previous_sw = SWWND.replace(sw);
+            let previous_p = BAR_P.replace(0.0);
+            let pt = POINT { x: 0, y: 0 };
+            let hidden = primary_keep_open(pt, false).switcher_open;
+            BAR_P.set(1.0);
+            let shown = primary_keep_open(pt, false).switcher_open;
+            BAR_P.set(previous_p);
+            SWWND.set(previous_sw);
+            DestroyWindow(sw);
+            assert!(visible);
+            assert!(!hidden);
+            assert!(shown);
+        }
+    }
 
     #[test]
     fn an_alert_keeps_the_bar_with_its_button_visible_between_blinks() {
@@ -275,6 +300,7 @@ mod tests {
             KeepOpen { tray_overflow_open: true, ..Default::default() }, // Hidden tray icons overflow
             KeepOpen { tray_menu_open: true, ..Default::default() },     // #32768 context menu
             KeepOpen { preview_open: true, ..Default::default() },       // Window previews (PVWND)
+            KeepOpen { switcher_open: true, ..Default::default() },      // Alt+Tab switcher over already-shown bar
             KeepOpen { settings_open: true, ..Default::default() },      // Bar Settings
             KeepOpen { dragging: true, ..Default::default() },           // Button or tray drag
             KeepOpen { pointer_over_popup: true, ..Default::default() }, // Pointer physically over popup

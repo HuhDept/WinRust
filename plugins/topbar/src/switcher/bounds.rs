@@ -9,8 +9,8 @@ const MIN_SWITCHER_SPAN: i32 = 120;
 /// Computes the unobstructed area on `mon` for laying out and centering the Alt+Tab grid.
 ///
 /// Starts from `work` intersected with `mon` (falling back to `mon` only if `work` is corrupt or
-/// smaller than `MIN_SWITCHER_SPAN`), then trims each standing non-auto-hidden bar on its explicit
-/// edge. If trimming collapses an axis below `MIN_SWITCHER_SPAN`, that axis resets to `base_work`
+/// smaller than `MIN_SWITCHER_SPAN`), then trims each standing visible bar on its explicit edge.
+/// If trimming collapses an axis below `MIN_SWITCHER_SPAN`, that axis resets to `base_work`
 /// rather than discarding Explorer/third-party `rcWork`.
 pub(crate) fn switcher_area(mon: RECT, work: RECT, standing_bars: &[(Edge, RECT)]) -> RECT {
     let mw = mon.right - mon.left;
@@ -123,11 +123,10 @@ pub(crate) unsafe fn resolve_switcher_area(mon_handle: HMONITOR) -> Option<RECT>
     let mon_arr = [mon.left, mon.top, mon.right, mon.bottom];
     let bmon = crate::barmon::hmon();
     let is_primary = (!bmon.is_null() && mon_handle == bmon) || (bmon.is_null() && mon_arr == crate::barmon::rect());
-    let main_hide = i18n::style::autohide_mode();
     let mut bars = Vec::new();
-    if is_primary && main_hide != i18n::style::AutoHide::Always {
+    if is_primary {
         let bar = BAR.load(Relaxed) as HWND;
-        if !bar.is_null() && IsWindowVisible(bar) != 0 && !fullscreen::primary_demoted() && bar_target() > 0.0 {
+        if !bar.is_null() && IsWindowVisible(bar) != 0 && !fullscreen::primary_demoted() && BAR_P.get() > 0.0 && bar_target() > 0.0 {
             bars.push((second::current_edge(), fullscreen::primary_bar_rect()));
         }
     }
@@ -135,14 +134,7 @@ pub(crate) unsafe fn resolve_switcher_area(mon_handle: HMONITOR) -> Option<RECT>
         if m != mon_arr {
             continue;
         }
-        let sec_hide = if second::is_extra(w) || is_primary {
-            main_hide
-        } else {
-            second::own_autohide_mode(m)
-        };
-        if sec_hide != i18n::style::AutoHide::Always
-            && let Some(r) = second::standing_rect(w)
-        {
+        if let Some(r) = second::standing_rect(w) {
             bars.push((second::edge_of(w), r));
         }
     }

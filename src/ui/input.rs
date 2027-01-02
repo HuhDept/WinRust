@@ -61,7 +61,7 @@ pub(crate) unsafe fn hit(hwnd: HWND, lp: isize) -> Option<usize> {
             if !st.upd && n_inst && winrust_common::shortcuts::tool_exe().is_some() && inside(shortcuts_box()) {
                 return Some(ID_SHORTCUTS);
             }
-            if !st.upd && !n_inst && inside(wide_link_box()) {
+            if trial_component(st.upd).is_some() && inside(wide_link_box()) {
                 return Some(ID_TRY);
             }
             if inside(back_box()) {
@@ -146,7 +146,7 @@ pub(crate) unsafe fn click(hwnd: HWND, id: usize) {
         }
         (0, ID_UPD_PAGE) => { open_update_page(); repaint(); }
         (0, ID_MAIN) if !UPD_ONLY.get() && diff() == (vec![], vec![]) && any_stale() => { open_update_page(); repaint(); }
-        (0, ID_TRY) => {
+        (0, ID_TRY) if trial_component(UPD_ONLY.get()).is_some() => {
             match env::current_exe().and_then(|e| Command::new(e).arg("try").spawn()) {
                 Ok(_) => { ShowWindow(hwnd, SW_MINIMIZE); }
                 Err(e) => *MSG.lock().unwrap() = (trf!("installer.error_4", e = e), false),
