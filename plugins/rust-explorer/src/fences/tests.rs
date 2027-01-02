@@ -16,27 +16,6 @@
     fn titles(f: &Fence) -> Vec<String> { f.sheets.iter().map(|s| s.title.clone()).collect() }
 
     #[test]
-    fn dragging_items_to_another_fence_moves_their_names() {
-        let names = |f: &Fence, s: usize| f.sheets[s].items.clone();
-        let mut fences = vec![fence_with(&["a", "b", "c"]), fence_with(&["x", "b"])];
-        // before "x" in the other fence; "b" is already there, so it only leaves the source
-        assert_eq!(move_items(&mut fences, 0, &[1, 0], 1, 0, Some(0)), 2);
-        assert_eq!(names(&fences[0], 0), ["c"]);
-        assert_eq!(names(&fences[1], 0), ["a", "x", "b"]);
-        // the same sheet, a sheet that is not there and a folder mirror take nothing
-        assert_eq!(move_items(&mut fences, 0, &[0], 0, 0, None), 0);
-        assert_eq!(move_items(&mut fences, 0, &[0], 1, 5, None), 0);
-        fences[1].sheets.push(Sheet::new("tab"));
-        fences[1].sheets[1].folder = Some(std::path::PathBuf::from("C:\\x"));
-        assert_eq!(move_items(&mut fences, 0, &[0], 1, 1, None), 0);
-        assert_eq!(names(&fences[0], 0), ["c"]);
-        // another tab of the same fence, appended
-        fences[1].sheets[1].folder = None;
-        assert_eq!(move_items(&mut fences, 1, &[0], 1, 1, None), 1);
-        assert_eq!(names(&fences[1], 1), ["a"]);
-    }
-
-    #[test]
     fn only_a_tab_itself_is_a_drop_tab() {
         ui::set_dpi(96);
         let widths = tab_widths(&fence_titles(&["A", "B"]).sheets, 400);
@@ -168,8 +147,10 @@
     #[test]
     fn drop_slots_use_tab_centres_and_tear_off_fences_stay_on_screen() {
         ui::set_dpi(96);
-        let widths = tab_widths(&fence_titles(&["Write Paper", "A", "Notes"]).sheets, 600);
-        assert_eq!(widths, [134, 64, 74]);
+        let sheets = fence_titles(&["Write Paper", "A", "Notes"]);
+        let widths = tab_widths(&sheets.sheets, 600);
+        assert!(widths.iter().all(|&w| w >= sc(64)));
+        assert!(widths[0] > widths[1]);
         let centre = |k: usize| plus_left(&widths[..k]) + widths[k] / 2;
         assert_eq!(tab_insert_slot(0, &widths), 0);
         assert_eq!(tab_insert_slot(centre(0), &widths), 0);
@@ -225,16 +206,34 @@
         ui::set_dpi(96);
         let (tab, gap) = (sc(64), sc(TAB_GAP));
         let control_inset = sc(PLUS_W) + sc(PLUS_TRAILING_GAP) + sc(24) + sc(EDGE).max(6).max(sc(TITLE_INSET));
-        assert_eq!(min_fence_width(1), sc(TITLE_INSET) + tab + gap + control_inset);
-        assert_eq!(min_fence_width(5), sc(TITLE_INSET) + 5 * (tab + gap) + control_inset);
-        assert_eq!(min_fence_width(5) - min_fence_width(4), tab + gap);
+        let mut one = fence_titles(&["A"]);
+        let mut four = fence_titles(&["A", "B", "C", "D"]);
+        let mut five = fence_titles(&["A", "B", "C", "D", "E"]);
+        for f in [&mut one, &mut four, &mut five] {
+            for s in &mut f.sheets { s.scale = 100; s.view = View::Icons; }
+        }
+        let pad2 = 2 * sc(PAD);
+        let cw = sc(82);
+        let snapped = |n: i32| {
+            let title = sc(TITLE_INSET) + n * (tab + gap) + control_inset;
+            let floor = title.max(pad2 + 2 * cw);
+            let cols = ((floor - pad2 + cw - 1) / cw).max(2);
+            pad2 + cols * cw
+        };
+        // one sheet: the title bar minimum and the two-icon-column minimum both apply, rounded up to whole columns
+        assert_eq!(min_fence_width(&one.sheets, 0), snapped(1));
+        assert_eq!(min_fence_width(&five.sheets, 0), snapped(5));
+        // widening the minimum adds exactly one more usable icon column, never a dead right-hand strip
+        assert_eq!(min_fence_width(&five.sheets, 0) - min_fence_width(&four.sheets, 0), cw);
+        assert_eq!((min_fence_width(&five.sheets, 0) - pad2) % cw, 0);
         // at the minimum width the "+" is followed by one whole "+"-width of blank, grabbable title bar before the grip
         assert_eq!(PLUS_TRAILING_GAP, PLUS_W);
-        assert_eq!(plus_left(&[sc(64); 5]) + sc(PLUS_W) + sc(PLUS_TRAILING_GAP), min_fence_width(5) - sc(TITLE_INSET) - sc(24));
-        assert!(plus_left(&[sc(64); 5]) + sc(PLUS_W) < min_fence_width(5) - sc(TITLE_INSET) - sc(24));
+        let min_five = min_fence_width(&five.sheets, 0);
+        assert!(plus_left(&[sc(64); 5]) + sc(PLUS_W) + sc(PLUS_TRAILING_GAP) <= min_five - sc(TITLE_INSET) - sc(24));
+        assert!(plus_left(&[sc(64); 5]) + sc(PLUS_W) < min_five - sc(TITLE_INSET) - sc(24));
         ui::set_dpi(192);
         assert_eq!(plus_left(&[sc(64); 5]), 696);
-        assert_eq!(min_fence_width(5), 856); // old width + the lock-button reserve at 200%
+        assert_eq!(min_fence_width(&five.sheets, 0), 1016); // title bar rounded up to whole 164 px icon columns
     }
 
     #[test]
@@ -244,13 +243,14 @@
         for k in 0..5 { s.push_str(&format!("sheet\t{k}\titems\ticons\t100\n")); }
         let fences = load_text(&s);
         assert_eq!(fences.len(), 1);
-        assert_eq!(fences[0].w, min_fence_width(5));
+        assert_eq!(fences[0].w, min_fence_width(&fences[0].sheets, fences[0].active));
         assert_eq!(fences[0].h, min_fence_height());
         assert!(min_fence_height() >= title_h() + sc(PAD) * 2 + sc(ROW) * 3);
     }
 
     #[test]
     fn fences_survive_a_save_load_round_trip() {
+        ui::set_dpi(96);
         let mut s = Sheet::new("资料");
         s.folder = Some(PathBuf::from(r"D:\docs"));
         s.view = View::List;
@@ -258,10 +258,11 @@
         let mut f = fence_with(&["微信.lnk", "报告.docx"]);
         f.x = 12; f.y = 34; f.w = 400; f.h = 300;
         f.sheets.push(s);
+        let expected_w = snap_fence_width(&f.sheets, f.active, 400);
         let back = load_text(&save_text(&[f]));
         assert_eq!(back.len(), 1);
         let f = &back[0];
-        assert_eq!((f.x, f.y, f.w, f.h), (12, 34, 400, 300));
+        assert_eq!((f.x, f.y, f.w, f.h), (12, 34, expected_w, 300));
         assert_eq!(f.sheets.len(), 2);
         assert_eq!(f.sheets[0].items, ["微信.lnk", "报告.docx"]);
         assert_eq!(f.sheets[0].scale, desktop::desktop_scale()); // a new sheet starts at the desktop's size
@@ -701,8 +702,10 @@
         assert_eq!(item_at(tail, &sh, live, 9), Some(8), "the paint width resolves the tail icon to itself");
         assert_eq!(item_at(tail, &sh, stale, 9), Some(5), "a stale saved width opens another file: the double click must hit-test the live client width");
         // sorting "healed" the drift through fit_min_width, snapping the fence to its 6-tab minimum: exactly 992 px at 192 DPI
-        assert_eq!(min_fence_width(6), 992);
-        assert!(stale < min_fence_width(6) && min_fence_width(6) < live, "the minimum sits between the stale and the live width, so the sort both healed the click and resized the fence");
+        let mut six = fence_titles(&["A", "B", "C", "D", "E", "F"]);
+        for s in &mut six.sheets { s.scale = 125; s.view = View::Icons; }
+        assert_eq!(min_fence_width(&six.sheets, 0), 992);
+        assert!(stale < min_fence_width(&six.sheets, 0) && min_fence_width(&six.sheets, 0) < live, "the minimum sits between the stale and the live width, so the sort both healed the click and resized the fence");
     }
 
     #[test]

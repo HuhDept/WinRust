@@ -16,7 +16,7 @@ fn zip_data(hwnd: HWND, paths: &[PathBuf]) -> Option<IDataObject> {
 pub fn try_zip_drag(h: *mut c_void, list: *mut c_void, paths: &[PathBuf]) -> Option<Result<()>> {
     let hwnd = HWND(h);
     let data = zip_data(hwnd, paths)?;
-    Some(super::drop_util::drag_object(hwnd, list, &data, DROPEFFECT_COPY))
+    Some(super::drop_util::drag_object(hwnd, list, &data, DROPEFFECT_COPY).map(|_| ()))
 }
 
 #[test]

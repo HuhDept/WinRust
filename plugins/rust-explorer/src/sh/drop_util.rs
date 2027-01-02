@@ -21,19 +21,19 @@ impl IDropSource_Impl for PlainDropSource_Impl {
 
 /// Starts an OLE drag of `paths`. A non-null `list` supplies the shell's default drag image; desktop icon drags
 /// pass null and draw their own live, snapped target preview.
-pub fn drag(h: *mut c_void, list: *mut c_void, paths: &[PathBuf]) -> Result<()> {
+pub fn drag(h: *mut c_void, list: *mut c_void, paths: &[PathBuf]) -> Result<DROPEFFECT> {
     let hwnd = HWND(h);
     let data = drag_data(hwnd, paths)?;
     drag_object(hwnd, list, &data, DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK)
 }
 
-pub(super) fn drag_object(hwnd: HWND, list: *mut c_void, data: &IDataObject, allowed: DROPEFFECT) -> Result<()> {
+pub(super) fn drag_object(hwnd: HWND, list: *mut c_void, data: &IDataObject, allowed: DROPEFFECT) -> Result<DROPEFFECT> {
     unsafe {
         if list.is_null() {
             let src: IDropSource = PlainDropSource.into();
             let mut eff = DROPEFFECT_NONE;
             DoDragDrop(data, &src, allowed, &mut eff).ok()?;
-            return Ok(());
+            return Ok(eff);
         }
         if let Ok(helper) = CoCreateInstance::<_, IDragSourceHelper>(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER) {
             let mut pt = POINT::default();
@@ -48,8 +48,7 @@ pub(super) fn drag_object(hwnd: HWND, list: *mut c_void, data: &IDataObject, all
             };
             let _ = helper.InitializeFromWindow(Some(HWND(list)), ppt, data);
         }
-        SHDoDragDrop(Some(hwnd), data, None, allowed)?;
-        Ok(())
+        SHDoDragDrop(Some(hwnd), data, None, allowed)
     }
 }
 

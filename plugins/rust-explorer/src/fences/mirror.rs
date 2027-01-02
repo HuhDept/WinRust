@@ -91,23 +91,25 @@ fn poll_sheet_folder(sheet: &mut Sheet) -> bool {
 }
 
 /// Initial load and explicit drops need an immediate listing even before a notification arrives.
-pub(crate) fn refresh_folder_sheets() {
-    update_folder_sheets(refresh_sheet_folder);
-}
+pub(crate) fn refresh_folder_sheets() { refresh_orders(true); }
 
-pub(crate) fn poll_folder_sheets() {
-    update_folder_sheets(poll_sheet_folder);
-}
+pub(crate) fn poll_folder_sheets() { refresh_orders(false); }
 
-fn update_folder_sheets(refresh: fn(&mut Sheet) -> bool) {
+// On the two-second look timer, unchanged name/type orders need no per-file
+// metadata or sorting. Time and size can change without a new directory entry.
+fn refresh_orders(force: bool) {
     let mut changed = vec![];
     if let Ok(mut fences) = FENCES.lock() {
         for f in fences.iter_mut() {
             let mut dirty = false;
             let mut active_changed = false;
             for (k, sh) in f.sheets.iter_mut().enumerate() {
-                if sh.folder.is_none() { continue; }
-                if refresh(sh) {
+                let refreshed = sh.folder.is_some() && if force { refresh_sheet_folder(sh) } else { poll_sheet_folder(sh) };
+                let sorted = sh.sort.is_some_and(|(col, _)| {
+                    (force || refreshed || matches!(col, 1 | 3)) && sort_sheet_items(sh, col)
+                });
+                if k == f.active { sh.clamp_scroll(f.w, f.h); }
+                if refreshed || sorted {
                     dirty = true;
                     if k == f.active { active_changed = true; }
                 }
@@ -136,7 +138,10 @@ pub(crate) fn prune_missing_item_members() {
                 sh.items.retain(|name| dirs.iter().any(|d| d.join(name).exists()));
                 if sh.items.len() != before {
                     dirty = true;
-                    if k == f.active { active_changed = true; }
+                    if k == f.active {
+                        sh.clamp_scroll(f.w, f.h);
+                        active_changed = true;
+                    }
                 }
             }
             if active_changed { f.sel.borrow_mut().clear(); }
@@ -147,21 +152,22 @@ pub(crate) fn prune_missing_item_members() {
 }
 
 /// Sorts a sheet's items in place with the same `listing::sort_rows` rules and real file metadata as the desktop's
-/// right-click "Sort icons by …" commands: folders first, ascending, by name / modification time / size. For mirrors
+/// right-click "Sort icons by …" commands: folders first, by name / time / type / size. For mirrors
 /// this starts from the live folder metadata; for storage sheets from the real desktop files. True when order changed.
 pub(crate) fn sort_sheet_items(sheet: &mut Sheet, col: usize) -> bool {
     if sheet.items.len() < 2 { return false; }
     let before = sheet.items.clone();
+    let roots = sheet.folder.clone().map_or_else(sh::desktop_dirs, |d| vec![d]);
     let mut rows: Vec<Row> = sheet.items.iter().map(|name| {
         let path = item_path(sheet, name);
-        let md = fs::metadata(&path).ok();
+        let md = roots.iter().find_map(|d| fs::metadata(d.join(name)).ok());
         let dir = md.as_ref().is_some_and(|m| m.is_dir());
         let size = if dir { SIZE_UNKNOWN } else { md.as_ref().map_or(0, |m| m.len()) };
         let time = md.as_ref().map_or(0, |m| m.last_write_time());
         let avail = crate::availability::state_at(&path, md.as_ref().map_or(0, |m| m.file_attributes()));
         Row { avail, display_date: None, name: name.clone(), dir, size, time, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 }
     }).collect();
-    crate::listing::sort_rows(&mut rows, col, true, None);
+    crate::listing::sort_rows(&mut rows, col, sheet.sort.is_none_or(|(_, asc)| asc), None);
     sheet.items = rows.into_iter().map(|r| r.name).collect();
     let changed = sheet.items != before;
     // A sort that produced no movement still materializes the chosen order for a mirror whose runtime list had not
@@ -205,7 +211,7 @@ mod tests {
         let dir = env::temp_dir().join(format!("rx-fence-kind-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        let sh = Sheet { title: "test".into(), items: vec!["photos.2024".into()], folder: Some(dir.clone()), watch: None, view: View::Icons, first_row: 0, scale: 100 };
+        let sh = Sheet { id: next_sheet_id(), title: "test".into(), items: vec!["photos.2024".into()], folder: Some(dir.clone()), watch: None, view: View::Icons, sort: None, first_row: 0, scale: 100 };
         let item = dir.join("photos.2024");
         fs::write(&item, "x").unwrap();
         assert_eq!(item_path_and_kind(&sh, "photos.2024"), (item.clone(), false));
@@ -214,6 +220,23 @@ mod tests {
         assert_eq!(item_path_and_kind(&sh, "photos.2024"), (item.clone(), true));
         let _ = fs::remove_dir_all(&dir);
     }
+}
+
+#[test]
+fn type_order_is_saved_per_sheet_and_applied_to_new_items() {
+    let mut v = load_text("fence\t0\t0\t400\t300\nsheet\tA\titems\ticons\t100\nsheet\tB\titems\ticons\t100\n");
+    v[0].sheets[0].sort = Some((2, false));
+    let mut v = load_text(&save_text(&v));
+    assert_eq!(v[0].sheets[1].sort, None);
+    let s = &mut v[0].sheets[0];
+    assert_eq!(s.sort, Some((2, false)));
+    s.items = vec!["A2.txt".into(), "b.mp3".into(), "A10.TXT".into()];
+    sort_sheet_items(s, 2);
+    let first = s.items.clone();
+    assert_ne!(first[1], "b.mp3");
+    s.sort = Some((2, true));
+    sort_sheet_items(s, 2);
+    assert_eq!(s.items, first.into_iter().rev().collect::<Vec<_>>());
 }
 
 #[cfg(test)]

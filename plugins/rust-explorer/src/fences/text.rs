@@ -8,6 +8,7 @@ thread_local! {
     static MDL2_FONT: std::cell::RefCell<(u32, isize)> = const { std::cell::RefCell::new((u32::MAX, 0)) };
     static FENCE_LINE_H: std::cell::RefCell<std::collections::HashMap<isize, i32>> = std::cell::RefCell::new(std::collections::HashMap::new());
     static WRAPPED_ICON_LABELS: std::cell::RefCell<std::collections::HashMap<(String, i32, usize, isize), Vec<String>>> = std::cell::RefCell::new(std::collections::HashMap::new());
+    static TAB_TITLE_WIDTHS: std::cell::RefCell<std::collections::HashMap<(String, u32, u32), i32>> = std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
 /// The label height in pixels at the scale in force: the desktop's is measured on the primary monitor.
@@ -25,6 +26,25 @@ pub(crate) unsafe fn measure_fence_text(dc: HDC, s: &str) -> (i32, i32) {
         SelectObject(dc, old);
         size
     }
+}
+
+/// The painted width of a sheet title in fence pixels (cached per title, DPI generation and scale).
+pub(crate) unsafe fn tab_title_width(s: &str) -> i32 {
+    let key = (s.to_string(), ui::dpi_gen(), ui::scale().to_bits());
+    if let Some(w) = TAB_TITLE_WIDTHS.with_borrow(|m| m.get(&key).copied()) { return w; }
+    let dc = unsafe { GetDC(ptr::null_mut()) };
+    let w = if dc.is_null() {
+        sc(s.chars().count() as i32 * 8)
+    } else {
+        let width = unsafe { measure_fence_text(dc, s) }.0;
+        unsafe { ReleaseDC(ptr::null_mut(), dc) };
+        width
+    };
+    TAB_TITLE_WIDTHS.with_borrow_mut(|m| {
+        if m.len() >= 512 { m.clear(); }
+        m.insert(key, w);
+    });
+    w
 }
 
 pub(crate) unsafe fn fence_line_height(dc: HDC) -> i32 {

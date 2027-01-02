@@ -86,6 +86,7 @@ pub(crate) fn delete_in_background(h: HWND, paths: &[PathBuf]) {
         return;
     }
     let Some(asked) = ask_delete::confirm(h, paths) else { return };
+    crate::fences::history::remember(paths);
     if !jobs::recycle_delete(h as isize, paths.to_vec(), asked) { super::run::warn_busy(h); }
 }
 

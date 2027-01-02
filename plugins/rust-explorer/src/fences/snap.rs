@@ -83,11 +83,21 @@ pub(crate) unsafe fn handle_fence_sizing(h: HWND, i: usize, wp: WPARAM, lp: LPAR
     if lp == 0 { return 0; }
     unsafe {
         let r = &mut *(lp as *mut RECT);
-        let sheets = FENCES.lock().map(|f| f.get(i).map(|f| f.sheets.len()).unwrap_or(1)).unwrap_or(1);
-        let min_w = min_fence_width(sheets);
+        let (min_w, cw) = FENCES.lock().ok().and_then(|f| f.get(i).map(|f| {
+            (min_fence_width(&f.sheets, f.active), icon_grid_metrics(f.sheets.get(f.active)).map(|(cw, _)| cw))
+        })).unwrap_or_else(|| (min_fence_width(&[], 0), None));
         let min_h = min_fence_height();
         let (xs, ys) = snap_targets_for(i, r);
         snap_sizing_rect(r, wp as u32, &xs, &ys, sc(SNAP_THRESHOLD), min_w, min_h);
+        // Keep the body an exact number of icon columns instead of leaving a dead strip on the right.
+        if let Some(cw) = cw {
+            let w = r.right - r.left;
+            let snapped = snap_width_to_columns(w, cw).max(min_w);
+            if snapped != w {
+                if matches!(wp as u32, WMSZ_LEFT | WMSZ_TOPLEFT | WMSZ_BOTTOMLEFT) { r.left = r.right - snapped; }
+                else { r.right = r.left + snapped; }
+            }
+        }
         // Present the new pixels and geometry together before Windows stretches the old bitmap.
         let mut old: RECT = std::mem::zeroed();
         if GetWindowRect(h, &mut old) != 0 && (old.right - old.left, old.bottom - old.top) != (r.right - r.left, r.bottom - r.top) {

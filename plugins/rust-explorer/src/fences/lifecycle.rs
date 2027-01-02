@@ -32,9 +32,11 @@ fn load() -> bool {
 /// The initial position is a virtual-screen point: the menu passes screen coordinates and `show` creates an owned popup.
 fn new_fence(n: usize, at: Option<Option<POINT>>) -> Fence {
     let pt = at.flatten().unwrap_or(POINT { x: sc(160), y: sc(120) });
-    let (fw, fh) = (sc(320), sc(260));
+    let fh = sc(260);
     let title = tr!("rust_explorer.fence").to_string();
-    Fence { sheets: vec![Sheet::new(&format!("{title} {}", n + 1))], active: 0, x: pt.x, y: pt.y, w: fw, h: fh, locked: false, hwnd: std::cell::Cell::new(0), sel: std::cell::RefCell::new(Selection::default()) }
+    let sheets = vec![Sheet::new(&format!("{title} {}", n + 1))];
+    let fw = snap_fence_width(&sheets, 0, sc(320));
+    Fence { sheets, active: 0, x: pt.x, y: pt.y, w: fw, h: fh, locked: false, hwnd: std::cell::Cell::new(0), sel: std::cell::RefCell::new(Selection::default()) }
 }
 
 /// The background menu's "New fence": an empty items sheet near the pointer.

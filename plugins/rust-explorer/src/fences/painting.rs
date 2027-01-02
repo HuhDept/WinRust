@@ -18,6 +18,7 @@ pub(crate) unsafe fn paint_at(h: HWND, i: usize, bounds: RECT) {
     unsafe {
     let c = colors();
     let drag = SHEET_DRAG.lock().ok().and_then(|d| *d).filter(|d| d.dragging);
+    let item_tab_target = ITEM_DRAG.lock().ok().and_then(|d| *d).filter(|d| d.dragging).and_then(|d| d.tab_target);
     let marquee = MARQUEE.lock().ok().and_then(|m| *m).filter(|m| m.fence == i);
     let Ok(mut fences) = FENCES.lock() else { return };
     let Some(f) = fences.get_mut(i) else { return };
@@ -40,6 +41,9 @@ pub(crate) unsafe fn paint_at(h: HWND, i: usize, bounds: RECT) {
         let picked = drag.is_some_and(|d| d.fence == i && d.from == k);
         let active = k == f.active;
         surf.fill_round(tab, tab_fill_argb(&c, body_a, setting, active, multi, picked), sc(4));
+        if item_tab_target == Some((i, k)) {
+            surf.fill_round(tab, desk_icons::argb(120, c.accent), sc(4));
+        }
         if let Some(ind) = tab_indicator_rect(tab, multi, active, picked) {
             surf.fill_round(ind, desk_icons::argb(235, c.accent), (ind.bottom - ind.top) / 2);
         } else if active && !picked && fence_active_cue(body_a) {
@@ -256,16 +260,7 @@ pub(crate) unsafe fn paint_at(h: HWND, i: usize, bounds: RECT) {
     }
     // Rubber-band outline and translucent accent fill are drawn last, above icons and labels.
     if let Some(m) = marquee {
-        let r = RECT { left: m.start.x.min(m.current.x), top: m.start.y.min(m.current.y), right: m.start.x.max(m.current.x), bottom: m.start.y.max(m.current.y) };
-        if r.right > r.left && r.bottom > r.top {
-            let edge = sc(1).max(1);
-            surf.fill_round(r, desk_icons::argb((body_a / 5).max(28), c.accent), 0);
-            let stroke = desk_icons::argb(255, c.accent);
-            surf.fill_round(RECT { right: r.right, bottom: r.top + edge, ..r }, stroke, 0);
-            surf.fill_round(RECT { top: r.bottom - edge, ..r }, stroke, 0);
-            surf.fill_round(RECT { right: r.left + edge, ..r }, stroke, 0);
-            surf.fill_round(RECT { left: r.right - edge, ..r }, stroke, 0);
-        }
+        paint_marquee(&mut surf, body_a, &c, m);
     }
     // UpdateLayeredWindow can synchronously deliver WM_SIZE, which also locks FENCES.
     drop(fences);

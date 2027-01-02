@@ -24,6 +24,19 @@ pub(crate) unsafe fn context_menu(h: HWND, i: usize, pt: POINT) {
     unsafe {
     let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
     GetClientRect(h, &mut rc);
+    // Right-clicking a sheet tab targets that sheet (like clicking it): the menu's Rename/Delete act on the active tab.
+    if pt.y < title_h()
+        && let Some(k) = FENCES.lock().ok().and_then(|f| f.get(i).map(|f| tab_at(pt, &tab_widths(&f.sheets, rc.right)))).flatten()
+    {
+        close_tab_edit(true);
+        let switched = FENCES.lock().ok().is_some_and(|mut f| f.get_mut(i).is_some_and(|f| {
+            let switched = f.active != k;
+            f.active = k;
+            f.sel.borrow_mut().clear();
+            switched
+        }));
+        if switched { fit_min_width(h, i); save(); }
+    }
     let n = FENCES.lock().ok().and_then(|f| f.get(i).and_then(|f| f.sheets.get(f.active)).map(|s| s.items.len())).unwrap_or(0);
     let mut sp = pt; ClientToScreen(h, &mut sp);
     match FENCES.lock().ok().and_then(|f| f.get(i).and_then(|f| f.sheets.get(f.active)).and_then(|sh| item_at(pt, sh, rc.right, n))) {

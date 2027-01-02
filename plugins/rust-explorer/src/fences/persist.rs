@@ -25,6 +25,7 @@ pub(crate) fn save_text(fences: &[Fence]) -> String {
                     for i in &sh.items { s.push_str(&format!("item\t{}\n", i.replace('\t', " "))); }
                 }
             }
+            if let Some((col, asc)) = sh.sort { s.push_str(&format!("sort\t{col}\t{asc}\n")); }
         }
     }
     s
@@ -70,7 +71,12 @@ pub(crate) fn load_text(s: &str) -> Vec<Fence> {
                     (None, f.get(3).copied().unwrap_or("icons"), f.get(4).copied().unwrap_or("100"))
                 };
                 let view = if view_s == "list" { View::List } else { View::Icons };
-                last.sheets.push(Sheet { title: f[1].into(), items: vec![], folder, watch: None, view, first_row: 0, scale: parse_scale(scale_s) });
+                last.sheets.push(Sheet { id: next_sheet_id(), title: f[1].into(), items: vec![], folder, watch: None, view, sort: None, first_row: 0, scale: parse_scale(scale_s) });
+            }
+            "sort" if f.len() == 3 => {
+                if let Some(sh) = out.last_mut().and_then(|(f, _)| f.sheets.last_mut()) {
+                    sh.sort = f[1].parse::<usize>().ok().filter(|&col| col < 4).zip(f[2].parse().ok());
+                }
             }
             "item" if f.len() == 2 => {
                 let Some((last, _)) = out.last_mut() else { continue };
@@ -83,8 +89,8 @@ pub(crate) fn load_text(s: &str) -> Vec<Fence> {
     out.into_iter().map(|(mut f, saved)| {
         // files from before the active tab was saved kept the old behaviour (the last sheet); a stale index is clamped
         f.active = saved.unwrap_or(f.sheets.len() - 1).min(f.sheets.len() - 1);
-        // saved by an older build (or with fewer tabs): never come back narrower than its title controls
-        f.w = f.w.max(min_fence_width(f.sheets.len()));
+        // saved by an older build (or at an arbitrary width): come back on an exact column boundary
+        f.w = snap_fence_width(&f.sheets, f.active, f.w);
         // Mapping now defaults the tab title to the folder's own name. Migrate mirrors saved by earlier builds while
         // their title is still the generated blank-sheet name ("Fence 6" / "收纳格 6"); custom names are preserved.
         for sh in &mut f.sheets {

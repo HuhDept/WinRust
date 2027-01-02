@@ -65,7 +65,7 @@ pub(crate) fn press_item(i: usize, k: usize, ctrl: bool, shift: bool) -> Option<
             }
             changed.push(f.hwnd.get());
             if can_drag {
-                pending = Some(ItemDrag { fence: i, item: k, start_x: 0, start_y: 0, dragging: false, collapse_on_up: collapse, target: None });
+                pending = Some(ItemDrag { fence: i, item: k, start_x: 0, start_y: 0, dragging: false, collapse_on_up: collapse, target: None, tab_target: None });
             }
         }
     }
@@ -117,6 +117,9 @@ pub(crate) fn release_names(items: &mut Vec<String>, indices: &[usize]) -> usize
 /// Releases selected names from the active items sheet. Their files never left the desktop folder, so removing the
 /// names from the fence makes the icons reappear on the desktop. Folder mirrors are left untouched.
 pub(crate) fn release_items(h: HWND, i: usize, indices: &[usize]) -> bool {
+    let before = history::snapshot();
+    let names: Vec<_> = sheet_menu::selected_item_paths(i, indices).0.iter()
+        .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned())).collect();
     let mut removed = 0usize;
     if let Ok(mut fences) = FENCES.lock()
         && let Some(f) = fences.get_mut(i) {
@@ -127,6 +130,7 @@ pub(crate) fn release_items(h: HWND, i: usize, indices: &[usize]) -> bool {
             if removed > 0 { f.sel.borrow_mut().clear(); }
         }
     if removed > 0 {
+        history::record(before, &names, None);
         save();
         unsafe { InvalidateRect(h, ptr::null(), 0); reload_desktop(h); }
     }

@@ -46,6 +46,12 @@ pub(crate) fn fence_drop_effect(allowed: u32, accepted: bool) -> DROPEFFECT {
     if accepted { DROPEFFECT(allowed & DROPEFFECT_COPY.0) } else { DROPEFFECT_NONE }
 }
 
+fn direct_action(keys: MODIFIERKEYS_FLAGS, allowed: u32) -> Option<DropAction> {
+    let copy = keys.0 & windows::Win32::System::SystemServices::MK_CONTROL.0 != 0;
+    let action = if copy || !DropAction::Move.allowed(allowed) { DropAction::Copy } else { DropAction::Move };
+    action.allowed(allowed).then_some(action)
+}
+
 impl FenceDrop {
     /// The place in `FENCES` now: when a fence goes, those behind it move up, and only their windows are told.
     fn fence(&self) -> usize { unsafe { GetWindowLongPtrW(self.hwnd as HWND, GWLP_USERDATA) as usize } }
@@ -100,34 +106,24 @@ impl FenceDrop {
 }
 
 impl IDropTarget_Impl for FenceDrop_Impl {
-    fn DragEnter(&self, o: windows::core::Ref<'_, IDataObject>, _k: MODIFIERKEYS_FLAGS, pt: &POINTL, e: *mut DROPEFFECT) -> windows::core::Result<()> {
-        let allowed = unsafe { (*e).0 };
-        unsafe { *e = DROPEFFECT_NONE };
+    fn DragEnter(&self, o: windows::core::Ref<'_, IDataObject>, keys: MODIFIERKEYS_FLAGS, pt: &POINTL, e: *mut DROPEFFECT) -> windows::core::Result<()> {
         if let Some(old) = drop_choice::close_all() { invalidate_fence(old); }
-        let names = self.desktop_names(o.ok()?);
-        *self.sheet_items.borrow_mut() = names;
-        if let Some((folder, anchor, p)) = self.target_at(pt)
-            && drop_choice::begin(self.fence(), folder, anchor, p, allowed) { drop_choice::show_window(self.fence()); return Ok(()); }
-        let accepted = !self.pending_names().is_empty();
-        unsafe { *e = fence_drop_effect(allowed, accepted) };
-        Ok(())
+        *self.sheet_items.borrow_mut() = self.desktop_names(o.ok()?);
+        self.DragOver(keys, pt, e)
     }
-    fn DragOver(&self, _k: MODIFIERKEYS_FLAGS, pt: &POINTL, e: *mut DROPEFFECT) -> windows::core::Result<()> {
-        if let Some(menu) = drop_choice::state(self.fence()) {
-            // Still over the fence (a menu row would be its own drop target): a sweep onto another folder
-            // re-targets the floating menu at once. No effect until the pointer is on a menu row.
-            if let Some((folder, anchor, p)) = self.target_at(pt)
-                && folder != menu.folder && drop_choice::begin(self.fence(), folder, anchor, p, menu.allowed) { drop_choice::show_window(self.fence()); }
-            if let Some(menu) = drop_choice::state(self.fence())
-                && menu.hot.is_some() && drop_choice::set_hot(self.fence(), None) { drop_choice::invalidate_window(); }
-            unsafe { *e = DROPEFFECT_NONE };
-            return Ok(());
+    fn DragOver(&self, keys: MODIFIERKEYS_FLAGS, pt: &POINTL, e: *mut DROPEFFECT) -> windows::core::Result<()> {
+        let menu = drop_choice::state(self.fence());
+        let allowed = menu.as_ref().map_or_else(|| unsafe { (*e).0 }, |m| m.allowed);
+        if let Some((folder, anchor, p)) = self.target_at(pt) {
+            if menu.as_ref().is_none_or(|m| m.folder != folder) && drop_choice::begin(self.fence(), folder, anchor, p, allowed) {
+                drop_choice::show_window(self.fence());
+            }
+            if drop_choice::set_hot(self.fence(), None) { drop_choice::invalidate_window(); }
+            unsafe { *e = direct_action(keys, allowed).map_or(DROPEFFECT_NONE, |a| a.effect()) };
+        } else {
+            if menu.is_some() { drop_choice::close(self.fence()); }
+            unsafe { *e = fence_drop_effect(allowed, !self.pending_names().is_empty()) };
         }
-        let allowed = unsafe { (*e).0 };
-        if let Some((folder, anchor, p)) = self.target_at(pt)
-            && drop_choice::begin(self.fence(), folder, anchor, p, allowed) { drop_choice::show_window(self.fence()); unsafe { *e = DROPEFFECT_NONE }; return Ok(()); }
-        let accepted = !self.pending_names().is_empty();
-        unsafe { *e = fence_drop_effect(allowed, accepted) };
         Ok(())
     }
     fn DragLeave(&self) -> windows::core::Result<()> {
@@ -140,11 +136,18 @@ impl IDropTarget_Impl for FenceDrop_Impl {
         *self.sheet_items.borrow_mut() = vec![];
         Ok(())
     }
-    fn Drop(&self, o: windows::core::Ref<'_, IDataObject>, _k: MODIFIERKEYS_FLAGS, _pt: &POINTL, e: *mut DROPEFFECT) -> windows::core::Result<()> {
-        if drop_choice::state(self.fence()).is_some() {
-            // Releasing on the fence itself (not on a menu row) is a no-op.
+    fn Drop(&self, o: windows::core::Ref<'_, IDataObject>, keys: MODIFIERKEYS_FLAGS, pt: &POINTL, e: *mut DROPEFFECT) -> windows::core::Result<()> {
+        crate::desk::claim_drop();
+        if let Some(mut menu) = drop_choice::state(self.fence()) {
             drop_choice::close(self.fence());
             self.sheet_items.borrow_mut().clear();
+            unsafe { *e = DROPEFFECT_NONE };
+            if let Some((folder, _, _)) = self.target_at(pt) {
+                menu.folder = folder;
+                if let Some(action) = direct_action(keys, menu.allowed) {
+                    unsafe { *e = run_choice(o.ok()?, &menu, action); }
+                }
+            }
             return Ok(());
         }
         let allowed = unsafe { (*e).0 };
@@ -153,15 +156,18 @@ impl IDropTarget_Impl for FenceDrop_Impl {
         // Only accept a drop the source offered as COPY. The sheet is an organizational reference: no file is moved,
         // copied or deleted, and an allowed MOVE-only drag is refused rather than accepted under a false effect.
         if names.is_empty() || allowed & DROPEFFECT_COPY.0 == 0 { self.sheet_items.borrow_mut().clear(); return Ok(()); }
+        let before = history::snapshot();
         let mut took = false;
         let hwnd = FENCES.lock().ok().and_then(|f| f.get(self.fence()).map(|f| f.hwnd.get()));
         if let Ok(mut f) = FENCES.lock()
             && let Some(s) = f.get_mut(self.fence()).and_then(|f| f.sheets.get_mut(f.active)).filter(|s| s.dir().is_none()) {
-                for n in names { if !s.items.contains(&n) { s.items.push(n); took = true; } }
+                for n in &names { if !s.items.contains(n) && s.items.len() < MAX_ITEMS { s.items.push(n.clone()); took = true; } }
                 if took { unsafe { *e = fence_drop_effect(allowed, true) }; }
             }
         self.sheet_items.borrow_mut().clear();
         if took {
+            history::record(before, &names, None);
+            refresh_folder_sheets();
             save();
             // the fence shows the new items at once and the desktop hides them (the drop itself repaints nothing)
             if let Some(hwnd) = hwnd.filter(|h| *h != 0) {
@@ -227,6 +233,7 @@ impl IDropTarget_Impl for ChoiceDrop_Impl {
         drop_choice::close_all(); Ok(())
     }
     fn Drop(&self, o: windows::core::Ref<'_, IDataObject>, _k: MODIFIERKEYS_FLAGS, pt: &POINTL, e: *mut DROPEFFECT) -> windows::core::Result<()> {
+        crate::desk::claim_drop();
         unsafe { *e = DROPEFFECT_NONE };
         let Some(menu) = drop_choice::current() else { return Ok(()) };
         let screen = POINT { x: pt.x, y: pt.y };
@@ -237,6 +244,16 @@ impl IDropTarget_Impl for ChoiceDrop_Impl {
         }
         Ok(())
     }
+}
+
+#[test]
+fn direct_drop_honours_copy_intent_and_source_permissions() {
+    use windows::Win32::System::{Ole::DROPEFFECT_MOVE, SystemServices::MK_CONTROL};
+    let both = DROPEFFECT_COPY.0 | DROPEFFECT_MOVE.0;
+    assert_eq!(direct_action(MK_CONTROL, both), Some(DropAction::Copy));
+    assert_eq!(direct_action(MK_CONTROL, DROPEFFECT_MOVE.0), None);
+    assert_eq!(direct_action(MODIFIERKEYS_FLAGS(0), both), Some(DropAction::Move));
+    assert_eq!(direct_action(MODIFIERKEYS_FLAGS(0), DROPEFFECT_COPY.0), Some(DropAction::Copy));
 }
 
 pub(super) fn register_choice_drop(hwnd: HWND) {

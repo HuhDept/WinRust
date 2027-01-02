@@ -41,8 +41,6 @@ pub(crate) fn fence_under(screen: POINT) -> Option<usize> {
     None
 }
 
-pub(crate) fn over_any_fence(screen: POINT) -> bool { fence_under(screen).is_some() }
-
 /// Where a dragged selection would land if released at `client` over this same fence, or None when the pointer is
 /// outside it, over its title/blank without an item index, or over one of the dragged items (no-op).
 pub(crate) fn item_reorder_target(i: usize, client: POINT, screen: POINT) -> Option<usize> {
@@ -67,6 +65,7 @@ pub(crate) fn reorder_items_at(h: HWND, i: usize, target: usize) -> bool {
         let selected = f.sel.borrow().items.clone();
         let sh = f.sheets.get_mut(active)?;
         let new_sel = reorder_selected_items(&mut sh.items, &selected, target)?;
+        sh.sort = None;
         let mut sel = f.sel.borrow_mut();
         sel.items = new_sel.clone();
         sel.anchor = new_sel.first().copied();
@@ -79,9 +78,31 @@ pub(crate) fn reorder_items_at(h: HWND, i: usize, target: usize) -> bool {
     true
 }
 
+/// The sheet tab under a screen point that can receive items dragged from `src_f`: any other sheet tab in the same
+/// fence, or any sheet tab in another fence. Returns None when occluded by another window or over the active source tab.
+pub(crate) fn item_tab_target(src_f: usize, screen: POINT) -> Option<(usize, usize)> {
+    let k = fence_under(screen)?;
+    let hit = unsafe { GetAncestor(WindowFromPoint(screen), GA_ROOT) };
+    let (hwnd, active, widths, w) = FENCES.lock().ok().and_then(|v| {
+        let f = v.get(k)?;
+        let hw = f.hwnd.get();
+        if hw == 0 { return None; }
+        let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        unsafe { GetClientRect(hw as *mut _, &mut rc) };
+        let w = rc.right - rc.left;
+        Some((hw, f.active, tab_widths(&f.sheets, w), w))
+    })?;
+    if hit.is_null() || hwnd != hit as isize || w <= 0 { return None; }
+    let mut pt = screen;
+    unsafe { ScreenToClient(hwnd as *mut _, &mut pt) };
+    let sheet = tab_at(pt, &widths)?;
+    (k != src_f || sheet != active).then_some((k, sheet))
+}
+
 /// A left-move while an item press is captured: until the system drag threshold it is still a click; after it the
-/// whole selection can be dropped on an unselected cell of this sheet to change its order, or dragged to bare desktop
-/// to release membership. The target cell gets an accent preview; dragged icons keep their dimmed selected highlight.
+/// whole selection can be dropped on an unselected cell of this sheet to change its order, on another sheet tab to
+/// move/copy items there, or dragged to bare desktop to release membership. The target cell gets an accent preview;
+/// dragged icons keep their dimmed selected highlight.
 pub(crate) unsafe fn update_item_drag_move(h: HWND, i: usize, lp: LPARAM) -> bool {
     let pt = mouse_point(lp);
     let mut sp = pt;
@@ -98,15 +119,26 @@ pub(crate) unsafe fn update_item_drag_move(h: HWND, i: usize, lp: LPARAM) -> boo
         } else { (false, true) }
     };
     let target = if dragging { item_reorder_target(i, pt, sp) } else { None };
-    let changed = {
+    let tab_target = if dragging { item_tab_target(i, sp) } else { None };
+    let (changed, prev_tab) = {
         let mut g = ITEM_DRAG.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(d) = g.as_mut() {
-            if d.target != target { d.target = target; true } else { false }
-        } else { false }
+            let prev = d.tab_target;
+            if d.target != target || d.tab_target != tab_target {
+                d.target = target;
+                d.tab_target = tab_target;
+                (true, prev)
+            } else { (false, prev) }
+        } else { (false, None) }
     };
     if started { trace(&format!("items fence{i} drag started")); }
-    if started || changed { invalidate_fence(i); }
-    if changed { trace(&format!("items fence{i} reorder target {target:?}")); }
+    if started || changed {
+        invalidate_fence(i);
+        for (f, _) in [prev_tab, tab_target].into_iter().flatten() {
+            if f != i { invalidate_fence(f); }
+        }
+    }
+    if changed { trace(&format!("items fence{i} reorder target {target:?} tab {tab_target:?}")); }
     unsafe { SetCursor(LoadCursorW(ptr::null_mut(), IDC_SIZEALL)); }
     true
 }
@@ -125,23 +157,21 @@ pub(crate) fn over_open_desktop(point: POINT) -> bool {
     }
 }
 
-/// Ends a dragged selection. Releasing on another fence or tab moves it there; outside every fence and over the open desktop removes those names from the
-/// items sheet; their files were never moved, so the desktop icons simply reappear. Anything else cancels the drag.
-pub(crate) fn finish_item_drag(h: HWND, i: usize, drop: POINT) -> bool {
-    let items_sheet = FENCES.lock().ok().and_then(|f| f.get(i).and_then(|f| f.sheets.get(f.active)).map(|s| s.dir().is_none())).unwrap_or(false);
-    if !items_sheet {
-        invalidate_fence(i);
-        trace(&format!("items fence{i} drag outside ignored for a folder mirror (files stay in their folder)"));
-        return false;
-    }
-    if move_to_fence(i, drop) { return true; }
-    if over_any_fence(drop) || !over_open_desktop(drop) {
-        invalidate_fence(i);
-        trace(&format!("items fence{i} drag cancelled (not released on bare desktop)"));
-        return false;
-    }
-    let selected = selection_indices(i);
-    let released = release_items(h, i, &selected);
-    trace(&format!("items fence{i} released {} selected item(s) to the desktop", selected.len()));
-    released
+/// Repaint even when the destination rejects the drop, to clear the drag highlight.
+pub(crate) fn finish_item_drag(h: HWND, i: usize, drop: POINT) {
+    invalidate_fence(i);
+    transfer::drop_items(h, i, drop);
+}
+
+/// Rubber-band outline and translucent accent fill, drawn above icons and labels.
+pub(crate) fn paint_marquee(surf: &mut Surface, body_a: u8, c: &Colors, m: Marquee) {
+    let r = RECT { left: m.start.x.min(m.current.x), top: m.start.y.min(m.current.y), right: m.start.x.max(m.current.x), bottom: m.start.y.max(m.current.y) };
+    if r.right <= r.left || r.bottom <= r.top { return; }
+    let edge = sc(1).max(1);
+    surf.fill_round(r, desk_icons::argb((body_a / 5).max(28), c.accent), 0);
+    let stroke = desk_icons::argb(255, c.accent);
+    surf.fill_round(RECT { right: r.right, bottom: r.top + edge, ..r }, stroke, 0);
+    surf.fill_round(RECT { top: r.bottom - edge, ..r }, stroke, 0);
+    surf.fill_round(RECT { right: r.left + edge, ..r }, stroke, 0);
+    surf.fill_round(RECT { left: r.right - edge, ..r }, stroke, 0);
 }
