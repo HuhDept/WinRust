@@ -293,6 +293,8 @@
 "rust_settings.display_system" = "顯示與系統"
 "rust_settings.system_controls" = "系統控制"
 "rust_settings.network_devices" = "網路與裝置"
+"rust_settings.auto_connect" = "自動連線"
+"rust_settings.could_not_change_auto_connect" = "無法變更自動連線設定：{}"
 "rust_settings.recommended" = "（建議）"
 "rust_settings.not_connected_3" = "未連線"
 "rust_settings.no_adapter" = "無介面卡"

@@ -3,7 +3,7 @@
 use super::{Client, Sec, connect, forget, open_all, reason_text, same_iface, wide};
 use std::ptr::{null, null_mut};
 use windows_sys::{
-    Win32::{Foundation::ERROR_ACCESS_DENIED, NetworkManagement::WiFi::*},
+    Win32::{Foundation::{ERROR_ACCESS_DENIED, ERROR_INVALID_DATA}, NetworkManagement::WiFi::*},
     core::GUID,
 };
 
@@ -87,6 +87,59 @@ pub fn saved(profile: &str, iface: Option<&GUID>) -> Option<GUID> {
     Some(guid)
 }
 
+fn read_profile_xml(h: &Client, g: &GUID, name: &str) -> Result<String, u32> {
+    let mut xml = null_mut();
+    let rc = unsafe { WlanGetProfile(h.0, g, wide(name).as_ptr(), null(), &mut xml, null_mut(), null_mut()) };
+    if rc != 0 || xml.is_null() {
+        if !xml.is_null() {
+            unsafe { WlanFreeMemory(xml as _) };
+        }
+        return Err(if rc == 0 { ERROR_INVALID_DATA } else { rc });
+    }
+    let mut len = 0usize;
+    while unsafe { *xml.add(len) } != 0 {
+        len += 1;
+    }
+    let profile = String::from_utf16_lossy(unsafe { core::slice::from_raw_parts(xml, len) });
+    unsafe { WlanFreeMemory(xml as _) };
+    Ok(profile)
+}
+
+fn auto_connect_in_xml(xml: &str) -> Option<bool> {
+    match winrust_common::wifi::xml_tag(xml, "connectionMode").trim() {
+        "auto" => Some(true),
+        "manual" => Some(false),
+        _ => None,
+    }
+}
+
+fn with_auto_connect(xml: &str, enabled: bool) -> Option<String> {
+    const OPEN: &str = "<connectionMode>";
+    const CLOSE: &str = "</connectionMode>";
+    if xml.match_indices(OPEN).count() != 1 || xml.match_indices(CLOSE).count() != 1 {
+        return None;
+    }
+    let start = xml.find(OPEN)? + OPEN.len();
+    let end = start + xml[start..].find(CLOSE)?;
+    auto_connect_in_xml(xml)?;
+    Some(format!("{}{}{}", &xml[..start], if enabled { "auto" } else { "manual" }, &xml[end..]))
+}
+
+pub(super) unsafe fn auto_connect(h: &Client, g: &GUID, profile: &str) -> Option<bool> {
+    let xml = read_profile_xml(h, g, profile).ok()?;
+    auto_connect_in_xml(&xml)
+}
+
+pub(super) unsafe fn set_auto_connect(h: &Client, g: &GUID, profile: &str, enabled: bool) -> Result<(), String> {
+    let xml = read_profile_xml(h, g, profile).map_err(|code| trf!("rust_settings.code", code))?;
+    let updated = with_auto_connect(&xml, enabled)
+        .ok_or_else(|| trf!("rust_settings.code", ERROR_INVALID_DATA))?;
+    let updated = wide(&updated);
+    let mut reason = 0u32;
+    let rc = unsafe { WlanSetProfile(h.0, g, 0, updated.as_ptr(), null(), 1, null(), &mut reason) };
+    if rc == 0 { Ok(()) } else { Err(super::reason_text(reason)) }
+}
+
 /// The handle and the adapter to use: `iface` when it is still there, else the first one.
 fn pick(iface: Option<&GUID>) -> Option<(Client, GUID)> {
     let (c, guids) = open_all()?;
@@ -137,4 +190,28 @@ pub fn add_eap_and_connect(ssid: &str, raw: &[u8], auth: &str, user: &str, pass:
         return Err(tr!("rust_settings.could_not_start_connecting").into());
     }
     Ok(ssid.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{auto_connect_in_xml, with_auto_connect};
+
+    #[test]
+    fn connection_mode_can_be_read_and_toggled_without_changing_other_profile_data() {
+        let xml = "<WLANProfile><name>home</name><connectionMode>manual</connectionMode><MSM><security>kept</security></MSM></WLANProfile>";
+        assert_eq!(auto_connect_in_xml(xml), Some(false));
+        let enabled = with_auto_connect(xml, true).unwrap();
+        assert_eq!(auto_connect_in_xml(&enabled), Some(true));
+        assert!(enabled.contains("<name>home</name><connectionMode>auto</connectionMode><MSM><security>kept</security></MSM>"));
+        let disabled = with_auto_connect(&enabled, false).unwrap();
+        assert_eq!(auto_connect_in_xml(&disabled), Some(false));
+    }
+
+    #[test]
+    fn unknown_or_ambiguous_connection_modes_are_not_treated_as_manual() {
+        assert_eq!(auto_connect_in_xml("<connectionMode>auto</connectionMode>"), Some(true));
+        assert_eq!(auto_connect_in_xml("<connectionMode>on-demand</connectionMode>"), None);
+        assert_eq!(with_auto_connect("<connectionMode>on-demand</connectionMode>", true), None);
+        assert_eq!(with_auto_connect("<connectionMode>manual</connectionMode><connectionMode>auto</connectionMode>", false), None);
+    }
 }

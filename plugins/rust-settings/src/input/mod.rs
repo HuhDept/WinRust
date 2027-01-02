@@ -84,6 +84,7 @@ pub(super) fn click(x: i32, y: i32, cw: i32, ch: i32) -> Option<Act> {
                 Some(Act::Flip(key, name, if on { 1 - on_when } else { *on_when }))
             }
             Row::Wifi(n, _) => Some(Act::Wifi(n.clone())),
+            Row::WifiAuto(n) => n.auto_connect.map(|_| Act::Cmd(Cmd::WifiAutoConnect(n.clone()))),
             Row::Menu(e) => menu::click(e, x, cw, a.dpi),
             Row::Detail(d) => menu::click_detail(d),
             Row::Optional(cmd, ..) => Some(Act::Cmd(cmd.clone())),

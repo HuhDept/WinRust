@@ -26,6 +26,8 @@ pub(crate) enum Row {
     /// A visible Wi-Fi network and its status text: a click connects (asking for a password when it has no profile),
     /// a right click disconnects or forgets a saved one.
     Wifi(wifi::Net, String),
+    /// The automatic-connection setting for one saved Wi-Fi profile.
+    WifiAuto(wifi::Net),
     /// A non-clickable status row of the Default apps page: label, status text, colour (green check: done).
     State(String, String, Tone),
     /// A right-click menu extension: its switch blocks or unblocks the CLSID; a click elsewhere expands its details.
@@ -180,6 +182,7 @@ pub(crate) enum Cmd {
     BtStop,
     Portal,
     DisconnectWifi(wifi::Net), // drops the active WLAN connection of the network's adapter
+    WifiAutoConnect(wifi::Net),
     AppsSort,
     BtFiles(&'static str), // fsquirt.exe -send / -receive
     Check,

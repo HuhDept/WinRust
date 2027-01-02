@@ -293,6 +293,8 @@
 "rust_settings.display_system" = "Ekran i system"
 "rust_settings.system_controls" = "Sterowanie systemem"
 "rust_settings.network_devices" = "Sieć i urządzenia"
+"rust_settings.auto_connect" = "Łącz automatycznie"
+"rust_settings.could_not_change_auto_connect" = "Nie można zmienić automatycznego łączenia: {}"
 "rust_settings.recommended" = " (zalecane)"
 "rust_settings.not_connected_3" = "Nie połączono"
 "rust_settings.no_adapter" = "brak karty"

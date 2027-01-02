@@ -282,6 +282,8 @@
 "rust_settings.display_system" = "العرض والنظام"
 "rust_settings.system_controls" = "عناصر التحكم في النظام"
 "rust_settings.network_devices" = "الشبكة والأجهزة"
+"rust_settings.auto_connect" = "الاتصال تلقائيًا"
+"rust_settings.could_not_change_auto_connect" = "تعذّر تغيير الاتصال التلقائي: {}"
 "rust_settings.recommended" = " (موصى به)"
 "rust_settings.not_connected_3" = "غير متصل"
 "rust_settings.no_adapter" = "لا يوجد محوّل"

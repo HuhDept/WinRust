@@ -11,6 +11,7 @@ pub(super) fn label(row: &Row) -> Option<&str> {
         Row::Toggle { label, .. } | Row::Info(label, _) | Row::Progress(label, _) | Row::Cycle(label, ..) | Row::Slider(label, ..) | Row::Item(label, ..) | Row::Switch(label, ..) | Row::State(label, ..) | Row::Header(label) => Some(label),
         Row::Adapter(ad, _) => Some(&ad.name),
         Row::Wifi(n, _) => Some(&n.ssid),
+        Row::WifiAuto(_) => Some(tr!("rust_settings.auto_connect")),
         Row::Menu(e) => Some(&e.name),
         Row::CtxMenuItem(_, _, _, label, _) => Some(label),
         Row::CtxMenuMore => None,

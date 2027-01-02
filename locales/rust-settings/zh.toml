@@ -293,6 +293,8 @@
 "rust_settings.display_system" = "显示与系统"
 "rust_settings.system_controls" = "系统控制"
 "rust_settings.network_devices" = "网络和设备"
+"rust_settings.auto_connect" = "自动连接"
+"rust_settings.could_not_change_auto_connect" = "无法更改自动连接设置：{}"
 "rust_settings.recommended" = "（推荐）"
 "rust_settings.not_connected_3" = "未连接"
 "rust_settings.no_adapter" = "无适配器"

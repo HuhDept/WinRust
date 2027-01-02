@@ -70,6 +70,14 @@ fn same_look(a: &Row, b: &Row) -> bool {
         (Row::Wifi(x, note), Row::Wifi(y, now)) => {
             (&x.ssid, bars(x.quality), x.connected, x.sec, x.profile.is_some(), note) == (&y.ssid, bars(y.quality), y.connected, y.sec, y.profile.is_some(), now)
         }
+        (Row::WifiAuto(x), Row::WifiAuto(y)) => {
+            (&x.ssid, &x.profile, x.auto_connect) == (&y.ssid, &y.profile, y.auto_connect)
+                && match (&x.profile_iface, &y.profile_iface) {
+                    (Some(a), Some(b)) => wifi::same_iface(a, b),
+                    (None, None) => true,
+                    _ => false,
+                }
+        }
         (Row::Arrange(k), Row::Arrange(j)) => k == j, // its displays are `App::layout`
         (Row::CtxMenuItem(i, s, f, l, c), Row::CtxMenuItem(j, t, g, m, d)) => (i, s, f, l, c) == (j, t, g, m, d),
         (Row::CtxMenuMore, Row::CtxMenuMore) => true,

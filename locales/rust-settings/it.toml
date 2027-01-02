@@ -293,6 +293,7 @@
 "rust_settings.display_system" = "Schermo e sistema"
 "rust_settings.system_controls" = "Controlli di sistema"
 "rust_settings.network_devices" = "Rete e dispositivi"
+"rust_settings.auto_connect" = "Connect automatically"
 "rust_settings.recommended" = " (Consigliato)"
 "rust_settings.not_connected_3" = "Non connesso"
 "rust_settings.no_adapter" = "nessuna scheda"

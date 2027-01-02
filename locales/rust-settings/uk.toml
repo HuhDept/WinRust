@@ -293,6 +293,8 @@
 "rust_settings.display_system" = "Екран і система"
 "rust_settings.system_controls" = "Керування системою"
 "rust_settings.network_devices" = "Мережа та пристрої"
+"rust_settings.auto_connect" = "Підключатися автоматично"
+"rust_settings.could_not_change_auto_connect" = "Не вдалося змінити автоматичне підключення: {}"
 "rust_settings.recommended" = " (рекомендовано)"
 "rust_settings.not_connected_3" = "Не підключено"
 "rust_settings.no_adapter" = "немає адаптера"
