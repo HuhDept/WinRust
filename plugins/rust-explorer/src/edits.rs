@@ -3,12 +3,21 @@
 
 use super::*;
 use std::cell::Cell;
-use winrust_common::edits::{CTRL_BACKSPACE, delete_word};
+use winrust_common::edits::{CTRL_BACKSPACE, EditFlags, delete_word, handle_msg, set_cue_banner};
 
 thread_local! {
     /// True while the address/search edit control lost focus to another thread/process (e.g. Win+V, Ditto, IME)
     /// rather than an internal explorer control, so external paste tools can return focus and paste into it.
     static KEEP_EDIT_OPEN: Cell<bool> = const { Cell::new(false) };
+}
+
+/// True when focus is moving outside this Explorer top-level window (null, another process via
+/// `AttachThreadInput` such as Ditto, or another top-level window).
+pub(crate) unsafe fn is_external_focus_target(control: HWND, next_focus: HWND) -> bool {
+    if next_focus.is_null() { return true; }
+    let own_root = unsafe { GetAncestor(control, GA_ROOT) };
+    let next_root = unsafe { GetAncestor(next_focus, GA_ROOT) };
+    own_root.is_null() || next_root != own_root
 }
 
 pub(crate) fn keep_edit_open() -> bool { KEEP_EDIT_OPEN.get() }
@@ -27,7 +36,7 @@ pub(crate) fn close_if_inactive() {
     if !edit.is_null() && unsafe { GetFocus() } != edit {
         ui::set_asking(false);
         unsafe {
-            SendMessageW(edit, 0x1501, 0, w("").as_ptr() as isize);
+            set_cue_banner(edit, "", false);
             ShowWindow(edit, SW_HIDE);
             if !bar.is_null() { InvalidateRect(bar, ptr::null(), 0); }
         }
@@ -41,7 +50,7 @@ pub(super) fn address_focus() {
     if ui::asking() || ui::searching() {
         ui::set_asking(false);
         unsafe {
-            SendMessageW(edit, 0x1501, 0, w("").as_ptr() as isize); // clear the search cue even if focus stays
+            set_cue_banner(edit, "", false); // clear the search cue even if focus stays
             SetWindowTextW(edit, w(&address_text(&cur_dir())).as_ptr());
             InvalidateRect(bar, ptr::null(), 0);
         }
@@ -65,8 +74,8 @@ pub(crate) fn show_search_scope() -> bool {
 /// Updates the address box's search cue text and width for the active search scope.
 pub(super) fn update_search_hint() {
     let (edit, tab) = ST.with_borrow(|st| (st.edit, st.tab));
-    let hint = w(&search_hint(ui::search_scope(), &cur_dir()));
-    unsafe { SendMessageW(edit, 0x1501, 1, hint.as_ptr() as isize) }; // EM_SETCUEBANNER, shown while focused too
+    let hint = search_hint(ui::search_scope(), &cur_dir());
+    unsafe { set_cue_banner(edit, &hint, true) }; // shown while focused too
     ui::place_edit(tab);
     unsafe { InvalidateRect(tab, ptr::null(), 0) };
 }
@@ -138,25 +147,38 @@ pub(super) fn drag_log(s: &str) {
     if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(p) { let _ = writeln!(f, "{s}"); }
 }
 
-/// Rename box subclass: Ctrl+Backspace plus layered-desktop refresh while typing.
+/// Rename box subclass: Ctrl+Backspace, icon-view auto-expand/scroll, plus layered-desktop refresh while typing.
 pub(super) unsafe extern "system" fn label_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         if m == WM_WINDOWPOSCHANGING {
             ui::clamp_rename_pos(lp);
         }
+        if m == WM_MOUSEWHEEL && !desk() {
+            let delta = ((wp >> 16) & 0xFFFF) as i16;
+            if ui::scroll_thumb_rename(h, delta) { return 0; }
+        }
         if m == WM_CHAR && wp == CTRL_BACKSPACE {
             delete_word(h);
             if desk() { desk_alpha::request_render(ST.with_borrow(|st| st.list)); }
+            else { ui::sync_thumb_rename_rect(h); }
             return 0;
         }
         if m == WM_LABEL_FULL {
             // the thumbnail view shows a shortened label: replace what the list put in the box with the whole name
             let (name, sel) = wm::LABEL_FULL.take(wp);
             SetWindowTextW(h, name.as_ptr());
+            if !desk() { ui::sync_thumb_rename_rect(h); }
             SendMessageW(h, EM_SETSEL, 0, sel as isize);
+            SendMessageW(h, 0x00B7 /* EM_SCROLLCARET */, 0, 0);
             return 1;
         }
+        if m == WM_DESTROY && !desk() {
+            ui::clear_thumb_rename();
+        }
         let r = CallWindowProcW(std::mem::transmute::<isize, WNDPROC>(LABEL_OLD.load(std::sync::atomic::Ordering::Relaxed)), h, m, wp, lp);
+        if !desk() && matches!(m, WM_CHAR | WM_PASTE | WM_CUT | WM_CLEAR | WM_UNDO | WM_KEYUP) {
+            ui::sync_thumb_rename_rect(h);
+        }
         if desk() && (matches!(m, WM_CHAR | WM_KEYDOWN | WM_KEYUP | WM_PASTE | WM_CUT | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_LBUTTONDBLCLK | WM_MOUSEMOVE) || m == 0x00B1 /* EM_SETSEL */) {
             HideCaret(h);
             desk_alpha::reset_blink();
@@ -166,16 +188,18 @@ pub(super) unsafe extern "system" fn label_proc(h: HWND, m: u32, wp: WPARAM, lp:
     }
 }
 
+unsafe fn address_key(h: HWND, vk: u16) -> bool {
+    unsafe { PostMessageW(GetAncestor(h, GA_ROOT), WM_GO, vk as usize, 0); }
+    true
+}
+
 /// Address bar subclass: Enter / Esc go to the main window, everything else is the normal edit control.
 pub(super) unsafe extern "system" fn edit_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         if m == WM_SETFOCUS { KEEP_EDIT_OPEN.set(false); }
-        if m == WM_KILLFOCUS { KEEP_EDIT_OPEN.set(wp == 0); }
-        if matches!(wp, 13 | 27) && matches!(m, WM_KEYDOWN | WM_CHAR) {
-            if m == WM_KEYDOWN { PostMessageW(GetAncestor(h, GA_ROOT), WM_GO, wp, 0); }
-            return 0; // WM_CHAR swallowed so there is no beep
-        }
-        if m == WM_CHAR && wp == CTRL_BACKSPACE { delete_word(h); return 0; }
+        if m == WM_KILLFOCUS { KEEP_EDIT_OPEN.set(is_external_focus_target(h, wp as HWND)); }
+        let flags = EditFlags::FORWARD_ENTER_ESC | EditFlags::CTRL_A | EditFlags::CTRL_BACKSPACE;
+        if let Some(r) = handle_msg(h, m, wp, lp, flags, Some(address_key)) { return r; }
         CallWindowProcW(std::mem::transmute::<isize, WNDPROC>(EDIT_OLD.load(std::sync::atomic::Ordering::Relaxed)), h, m, wp, lp)
     }
 }
@@ -191,19 +215,26 @@ mod external_focus_tests {
             let bar = CreateWindowExW(0, w("STATIC").as_ptr(), ptr::null(), WS_POPUP, 0, 0, 600, 100, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
             let edit = CreateWindowExW(0, w("EDIT").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE, 0, 0, 400, 24, bar, ptr::null_mut(), inst, ptr::null());
             let other = CreateWindowExW(0, w("STATIC").as_ptr(), ptr::null(), WS_CHILD, 0, 30, 100, 24, bar, ptr::null_mut(), inst, ptr::null());
+            let foreign = CreateWindowExW(0, w("STATIC").as_ptr(), ptr::null(), WS_POPUP, 0, 0, 200, 100, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
+            let foreign_child = CreateWindowExW(0, w("LISTBOX").as_ptr(), ptr::null(), WS_CHILD, 0, 0, 180, 80, foreign, ptr::null_mut(), inst, ptr::null());
             EDIT_OLD.store(SetWindowLongPtrW(edit, GWLP_WNDPROC, edit_proc as *const () as isize), std::sync::atomic::Ordering::Relaxed);
             ST.with_borrow_mut(|st| { st.edit = edit; st.tab = bar; });
 
             SendMessageW(edit, WM_KILLFOCUS, 0, 0);
-            assert!(keep_edit_open(), "external process (Win+V/Ditto) must preserve edit box");
+            assert!(keep_edit_open(), "external process (Win+V/Ditto) with null wParam must preserve edit box");
             SendMessageW(edit, WM_KILLFOCUS, other as usize, 0);
             assert!(!keep_edit_open(), "internal focus change must close edit box");
-            SendMessageW(edit, WM_KILLFOCUS, 0, 0);
-            assert!(keep_edit_open());
+            SendMessageW(edit, WM_KILLFOCUS, foreign as usize, 0);
+            assert!(keep_edit_open(), "external top-level window via AttachThreadInput must preserve edit box");
+            SendMessageW(edit, WM_KILLFOCUS, other as usize, 0);
+            assert!(!keep_edit_open());
+            SendMessageW(edit, WM_KILLFOCUS, foreign_child as usize, 0);
+            assert!(keep_edit_open(), "external child control via AttachThreadInput (e.g. Ditto list) must preserve edit box");
             close_if_inactive();
             assert!(!keep_edit_open());
             assert_eq!(IsWindowVisible(edit), 0);
 
+            DestroyWindow(foreign);
             DestroyWindow(bar);
         }
     }

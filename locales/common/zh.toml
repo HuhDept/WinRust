@@ -285,7 +285,7 @@
 "common_lib.ctx_calc_size" = "计算文件夹大小"
 "common_lib.ctx_checksum" = "SHA-256 校验和"
 "common_lib.ctx_properties" = "属性"
-"common_lib.mod_store" = "????"
+"common_lib.mod_store" = "模组商店"
 "common_lib.screenshot" = "截图工具"
 "common_lib.ctx_print" = "打印"
 "common_lib.ctx_rotate_left" = "向左旋转"

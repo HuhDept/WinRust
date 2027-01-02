@@ -584,6 +584,7 @@
 "topbar.app_icons" = "App icons"
 "topbar.icon_contrast_correction" = "Icon contrast correction"
 "topbar.only_single_colour_icons_are_adjusted" = "Only single-colour icons are adjusted"
+"topbar.windows_10_app_buttons" = "Windows 10 app buttons"
 "topbar.app_attention" = "App attention"
 "topbar.steady" = "Steady"
 "topbar.blink" = "Blink"

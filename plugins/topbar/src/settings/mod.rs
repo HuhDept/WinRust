@@ -133,7 +133,7 @@ use reset::*;
 use rows::*;
 use screenshots::*;
 
-pub(crate) use dialogs::{ask_color, pick_file};
+pub(crate) use dialogs::{ask_color, pick_file, pick_file_dir};
 pub(crate) use screenshots::record_key;
 pub(crate) use wnd::{bar_settings, is_open};
 

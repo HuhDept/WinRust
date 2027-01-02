@@ -584,6 +584,7 @@
 "topbar.app_icons" = "Ikony aplikacji"
 "topbar.icon_contrast_correction" = "Korekcja kontrastu ikon"
 "topbar.only_single_colour_icons_are_adjusted" = "Dostosowywane są tylko ikony jednokolorowe"
+"topbar.windows_10_app_buttons" = "Przyciski aplikacji Windows 10"
 "topbar.app_attention" = "Aplikacje wymagające uwagi"
 "topbar.steady" = "Stałe"
 "topbar.blink" = "Miganie"

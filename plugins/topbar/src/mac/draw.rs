@@ -10,7 +10,7 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     let _l = liquid::Span::new("    layout");
     let l = layout(cr.right);
     if !second::lent() {
-        tray::note_notify_span(argus::tray_start(l.apps.0, l.sys.0), l.clock.1, cr.right, false);
+        tray::note_notify_span(argus::tray_start(l.apps.0, l.wid.0, l.sys.0), l.clock.1, cr.right, false);
     }
     drop(_l);
     let fg = GetForegroundWindow();

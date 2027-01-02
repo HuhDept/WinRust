@@ -6,6 +6,38 @@ use windows_sys::Win32::Graphics::Gdi::{EnumDisplayMonitors, HMONITOR, MONITORIN
 thread_local! {
     static MON: Cell<[i32; 4]> = const { Cell::new([0, 0, 0, 0]) }; // chosen monitor [left, top, right, bottom]; 0 = not read yet
     static OTHERS: RefCell<Vec<[i32; 4]>> = const { RefCell::new(Vec::new()) }; // other monitors, refreshed in apply()
+    static SCREEN_PX: Cell<(i32, i32)> = const { Cell::new((0, 0)) }; // monitor size while another monitor's bar paints
+}
+static MAIN_SCREEN_PX: [std::sync::atomic::AtomicI32; 2] = [std::sync::atomic::AtomicI32::new(0), std::sync::atomic::AtomicI32::new(0)];
+
+/// Stores the main bar monitor's physical size so worker threads sizing icons use the same screen.
+fn set_screen_px(w: i32, h: i32) {
+    MAIN_SCREEN_PX[0].store(w, Relaxed);
+    MAIN_SCREEN_PX[1].store(h, Relaxed);
+}
+
+/// Runs `f` with the physical size of the monitor whose bar is being drawn. Secondary bars call this from their
+/// per-monitor paint wrapper so auto icon sizes follow that monitor.
+pub(crate) fn with_screen_px<R>(rect: [i32; 4], f: impl FnOnce() -> R) -> R {
+    let next = (rect[2] - rect[0], rect[3] - rect[1]);
+    let prev = SCREEN_PX.replace(if next.0 > 0 && next.1 > 0 { next } else { (0, 0) });
+    let out = f();
+    SCREEN_PX.set(prev);
+    out
+}
+
+/// Physical width and height of the monitor whose bar is being sized or painted. Falls back to the main bar's monitor.
+pub(crate) fn screen_px() -> (i32, i32) {
+    let own = SCREEN_PX.get();
+    if own.0 > 0 && own.1 > 0 {
+        return own;
+    }
+    let shared = (MAIN_SCREEN_PX[0].load(Relaxed), MAIN_SCREEN_PX[1].load(Relaxed));
+    if shared.0 > 0 && shared.1 > 0 {
+        return shared;
+    }
+    let r = rect();
+    (r[2] - r[0], r[3] - r[1])
 }
 
 pub(crate) fn file() -> PathBuf {
@@ -46,6 +78,7 @@ pub(crate) unsafe fn all() -> Vec<(String, [i32; 4], bool)> {
 pub(crate) fn apply() -> bool {
     let mons = unsafe { all() };
     let r = pick(chosen().as_deref(), &mons).unwrap_or_else(|| unsafe { [0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)] });
+    set_screen_px(r[2] - r[0], r[3] - r[1]);
     OTHERS.with_borrow_mut(|o| {
         o.clear();
         o.extend(mons.iter().map(|m| m.1).filter(|&m| m != r));
@@ -67,7 +100,9 @@ pub(crate) fn set_chosen(dev: &str) {
     let _ = if dev.is_empty() { winrust_common::user_fs::remove_file(file()) } else { winrust_common::user_fs::write(file(), dev) };
     apply();
     unsafe {
-        crate::apply_main_scale(crate::main_bar_scale());
+        if !crate::apply_main_scale(crate::main_bar_scale()) {
+            crate::apps::reload_icons();
+        }
         crate::island::update();
     }
 }

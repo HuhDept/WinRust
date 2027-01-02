@@ -25,6 +25,7 @@ extern crate winrust_common;
 use winrust_common as i18n;
 use winrust_common::style::{Style, card, icon_ink, on_accent, pal, rgb, style, ui_face};
 mod app_icon; // the app-icon size rule, pure so it can be tested on any host
+mod icon_auto; // auto icon sizes from the monitor resolution, pure and host-tested
 mod clip;
 mod rec; // screen recording into an MP4 file
 mod icon_contrast;
@@ -109,6 +110,7 @@ mod dim;
 mod fullscreen;
 mod activate;
 mod attention;
+mod message_icon;
 mod frame;
 mod paint;
 mod progress; // an app's progress on its button
@@ -129,6 +131,7 @@ mod swipes; // Windows' own swipe setting and the part the bar takes over, pure 
 mod touchpad; // the touchpad swipes taken over from Explorer: its setting, Raw Input, acting on a swipe
 mod bar;
 mod layout_state;
+mod side_resize;
 mod menu_dismiss; // dismissing foreign tray menus on empty bar clicks (#4209)
 mod startup;
 mod start_program; // the program Start opens instead of ours

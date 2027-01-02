@@ -274,6 +274,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
     }
     if matches!(paths, [p] if p.is_file()) { extra.push((MENU_CHECKSUM, checksum::label())); }
     if matches!(paths, [p] if eject::can_eject(p)) { extra.push((MENU_EJECT, eject::label())); }
+    if !paths.is_empty() && lan_qr::enabled() { extra.push((MENU_LAN_QR, lan_qr::label())); }
     let shell_extra: Vec<(u32, &str)> = if jobs::busy() || paths.iter().any(sh::is_portable) { Vec::new() } else {
         extra.iter().copied().filter(|&(id, _)| !matches!(id, MENU_SHORTCUT_DESKTOP | MENU_ZIP | MENU_TERM | MENU_EJECT)).collect()
     };
@@ -316,10 +317,11 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
             for p in &paths[..paths.len().min(MOST)] { run_verb(h, p, "print"); }
         }
         Ok(sh::MenuChoice::Custom(id @ (MENU_ROTATE_LEFT | MENU_ROTATE_RIGHT))) => {
-            image_rotate::rotate_images(paths.to_vec(), id == MENU_ROTATE_RIGHT);
+            image_rotate::rotate_images(h, paths.to_vec(), id == MENU_ROTATE_RIGHT);
         }
         Ok(sh::MenuChoice::Custom(id @ (MENU_CUT | MENU_COPY))) => if let Err(e) = sh::clip_set(h, paths, id == MENU_CUT) { warn(h, &e.message()) },
         Ok(sh::MenuChoice::Custom(MENU_COPY_PATH)) => if let Err(e) = sh::clip_text(h, &path_text(paths)) { warn(h, &e.message()) },
+        Ok(sh::MenuChoice::Custom(MENU_LAN_QR)) => lan_qr::launch_selection(h, dir, own, paths),
         Ok(sh::MenuChoice::Custom(MENU_DELETE)) | Ok(sh::MenuChoice::Delete) => {
             if unsafe { GetKeyState(0x10) } < 0 { delete_permanently(h, paths, true); } else { delete_key(h, paths); }
         }

@@ -25,7 +25,7 @@ mod discover;
 mod winfilter;
 
 pub(crate) use alt_tab::alt_tab_windows;
-pub(crate) use exe::{exe_of, exe_raw, owner_title, collect, hidden_window_of, app_has_tray_icon, expand_env, lnk_path, read_link, lnk_target};
+pub(crate) use exe::{exe_of, exe_raw, owner_title, proxy_aumid, collect, hidden_window_of, app_has_tray_icon, expand_env, lnk_path, read_link, lnk_target};
 pub(crate) use discover::{collect_app_windows, forget_tracked_window, note_tracked_window, top_level_windows};
 pub(crate) use winfilter::{hidden_pin_action, PinAction};
 use exe::resolve_cmd;

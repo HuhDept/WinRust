@@ -189,6 +189,12 @@ pub(super) fn target(open: bool, hud: bool, rest: u32, timer: bool, covered: boo
     }
 }
 
+/// Where a clock `clock` px wide starts at the right end of a pill `w` px wide, and where what stands before it ends.
+pub(super) fn beside_clock(w: i32, clock: i32, zoom: f32) -> (i32, i32) {
+    let left = w - isc(12, zoom) - clock;
+    (left, left - isc(8, zoom))
+}
+
 /// The height the mods' widget row adds to the open island without a player.
 pub(super) const MOD_ROW: f32 = 34.0;
 

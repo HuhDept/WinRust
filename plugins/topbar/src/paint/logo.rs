@@ -91,7 +91,8 @@ pub(crate) fn navigation_px(r: RECT) -> Option<i32> {
 /// The size of glyph buttons on this bar: "Use Icons" follows the Icons percentage of the app icon size (#3763).
 pub(crate) fn glyph_px(r: RECT) -> Option<i32> {
     let icons = i18n::style::icon_size();
-    let app = app_icon::logical(i18n::style::bar_size(), icons, opt(Opt::AppIconPx));
+    let (w, h) = crate::barmon::screen_px();
+    let app = app_icon::logical(i18n::style::bar_size(), icons, opt(Opt::AppIconPx), w, h, display_scale());
     app_icon::glyph_px(opt(Opt::NavigationIconPx), app, icons, display_scale(), (r.right - r.left).min(r.bottom - r.top))
 }
 

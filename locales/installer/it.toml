@@ -2,7 +2,7 @@
 "installer.unknown_plugin" = "plugin sconosciuto: {n}"
 "installer.could_not_write_the_install_preview" = "Impossibile scrivere l'anteprima dell'installazione: {error}"
 "installer.language" = "Lingua: {}"
-"installer.usage_plugin_launcher_list_install_plugi" = "uso: plugin-launcher list | install <plugin>...|all [--wintools <list>] --yes | update <plugin>|all [--wintools <list>] | uninstall <plugin> | rollback --yes [--settings] | try [minuti] [--lang en|ru|ja|pt|zh|cs|es|de|fr|tr|zh-TW|ko|uk|ar|pl|it]"
+"installer.usage_plugin_launcher_list_install_plugi" = "uso: plugin-launcher list | install <plugin>...|all [--wintools <list>] --yes | update <plugin>|all [--wintools <list>] | uninstall <plugin> | rollback --yes [--settings] | try [minuti] [--lang en|ru|ja|pt|zh|cs|es|de|fr|tr|zh-TW|ko|uk|ar|pl|id|nl|it|lo]"
 "installer.stub" = "non implementato"
 "installer.installed" = "installato"
 "installer.not_installed" = "non installato"

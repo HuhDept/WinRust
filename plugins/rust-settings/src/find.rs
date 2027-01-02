@@ -3,7 +3,7 @@
 //! from the system. The programs on the Apps page have that page's own field; the rows of the Security sub-pages are read only there, so the search knows those by their titles.
 
 use super::*;
-use windows_sys::Win32::Globalization::{NormalizationD, NormalizeString};
+use winrust_common::settings::index::{fold, rank};
 
 /// What a row is called; None for the pictures (they are found by the header above them).
 pub(super) fn label(row: &Row) -> Option<&str> {
@@ -20,40 +20,6 @@ pub(super) fn label(row: &Row) -> Option<&str> {
         Row::PowerOrder => Some(topbar_opts::position_ui::power_order_title()),
         Row::Detail(_) | Row::Arrange(_) | Row::Styles(_) | Row::Walls(..) | Row::Swatches(_) | Row::Preview(_) | Row::BarPreview(..) | Row::BarPosition(_) | Row::BarMenuItem(..) => None,
     }
-}
-
-/// `text` as the search compares it: lower case, and Latin letters without their accents, so "energia" finds "Energía".
-/// Other scripts stay as they are: "й" is a letter of its own, not an accented "и".
-fn fold(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.to_lowercase().chars() {
-        if ('\u{300}'..='\u{36f}').contains(&c) && out.ends_with(|p: char| p.is_ascii_alphabetic()) {
-            continue; // an accent written as a mark of its own
-        }
-        out.push(latin_base(c).unwrap_or(c));
-    }
-    out
-}
-
-/// The Latin letter `c` is an accented form of.
-fn latin_base(c: char) -> Option<char> {
-    if c.is_ascii() {
-        return None;
-    }
-    let (mut from, mut parts) = ([0u16; 2], [0u16; 8]);
-    let from = c.encode_utf16(&mut from);
-    let n = unsafe { NormalizeString(NormalizationD, from.as_ptr(), from.len() as i32, parts.as_mut_ptr(), parts.len() as i32) };
-    (n > 0).then(|| char::from_u32(parts[0] as u32)).flatten().filter(char::is_ascii_alphabetic)
-}
-
-/// How well a row answers the words: 1 all of them are in its label, 2 the section or the page has the others, None not at all.
-fn rank(words: &[&str], label: &str, section: &str, page: &str) -> Option<u8> {
-    let (label, around) = (fold(label), fold(&format!("{section} {page}")));
-    let own = words.iter().filter(|w| label.contains(**w)).count();
-    if own == words.len() {
-        return Some(1);
-    }
-    (own > 0 && words.iter().all(|w| label.contains(w) || around.contains(w))).then_some(2)
 }
 
 /// Ranks a row by its label (1 or 2) or, failing that, by its hint text (3).
@@ -151,6 +117,21 @@ pub(super) fn place(rows: &[Row], section: &str, name: &str) -> Option<usize> {
     other
 }
 
+thread_local! { static FOLLOW: std::cell::Cell<bool> = const { std::cell::Cell::new(false) } } // until the user does something, see `follow`
+
+/// Scrolls to the row a result opened. Again after every read of the page: what a thread reads (networks, brightness) comes
+/// after the page is open, with the row itself or above it.
+pub(super) fn follow(a: &mut App) {
+    if !FOLLOW.get() || a.home { return; }
+    let (Some((section, name)), Some(p)) = (&a.found, a.pages.get(a.page)) else { return };
+    if let Some(i) = place(&p.rows, section, name) {
+        a.scroll = row_top(&p.rows, i.saturating_sub(1)); // the row above it, often its header, shows too
+    }
+}
+
+/// The user scrolls, clicks or types: the page stays where it is from now on.
+pub(super) fn let_go() { FOLLOW.set(false); }
+
 /// Opens the page of a result with its row in view and marked.
 pub(super) unsafe fn open(hwnd: HWND, hit: Hit) {
     let Hit { page, card, section, name } = hit;
@@ -167,13 +148,9 @@ pub(super) unsafe fn open(hwnd: HWND, hit: Hit) {
             if card.is_empty() { return; }
         }
         APP.with_borrow_mut(|a| {
-            if !name.is_empty() {
-                let top = a.pages.get(page).and_then(|p| place(&p.rows, &section, &name).map(|i| row_top(&p.rows, i.saturating_sub(1))));
-                if let Some(top) = top {
-                    a.scroll = top; // the row above it, often its header, shows too
-                    a.found = Some((section, name));
-                }
-            }
+            a.found = (!name.is_empty()).then_some((section, name));
+            FOLLOW.set(true);
+            follow(a);
         });
         fx::FX.with_borrow_mut(|f| f.jump());
         clamp_scroll(hwnd, 0);
@@ -316,6 +293,27 @@ mod tests {
         assert_eq!((place(rows, "Output", "Volume"), place(rows, "Input", "Volume")), (Some(1), Some(3)));
         assert_eq!(place(rows, "Renamed", "Volume"), Some(1));
         assert_eq!((place(rows, "", "Input"), place(rows, "Input", "Gone"), place(rows, "", "")), (Some(2), None, None));
+    }
+
+    #[test]
+    fn a_row_read_after_its_page_opened_is_followed_until_the_user_does_something() {
+        let wanted = ("Output".to_string(), "Volume".to_string());
+        let mut a = App { pages: pages(), page: 1, found: Some(wanted), ..App::default() };
+        let info = |s: &str| Row::Info(s.into(), String::new());
+        let late = std::mem::take(&mut a.pages[1].rows);
+        FOLLOW.set(true);
+        follow(&mut a);
+        assert_eq!(a.scroll, 0, "not read yet");
+        a.pages[1].rows = [Row::Header("Networks".into()), info("one")].into_iter().chain(late).collect();
+        follow(&mut a);
+        assert_eq!(a.scroll, row_top(&a.pages[1].rows, 2), "the header above it shows too");
+        a.pages[1].rows.insert(1, info("two"));
+        follow(&mut a);
+        assert_eq!(a.scroll, 3 * ROW_H);
+        let_go();
+        a.pages[1].rows.remove(1);
+        follow(&mut a);
+        assert_eq!(a.scroll, 3 * ROW_H);
     }
 
     #[test]

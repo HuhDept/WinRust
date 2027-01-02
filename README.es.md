@@ -29,7 +29,7 @@
   <a href="CODE_SIGNING.md">Política de firma de código</a>
 </p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <b>Español</b> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.de.md">Deutsch</a> · <a href="README.lo.md">ພາສາລາວ</a></p>
+<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <b>Español</b> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.de.md">Deutsch</a> · <a href="README.lo.md">ພາສາລາວ</a> · <a href="README.ar.md">العربية</a></p>
 
 <p align="center"><img src="docs/screenshots/taskbar.webp" alt="Escritorio de WinRust con el estilo Normal: Rust Explorer y Configuración sobre un fondo azul y naranja, con la barra en la parte inferior mostrando iconos de aplicaciones, CPU y memoria" width="100%"></p>
 
@@ -97,7 +97,7 @@
 2. Ejecútalo como administrador.
 3. La ventana es un pequeño escritorio: cada ventana que hay en él, y también la barra de tareas, es un componente. Haz clic en los que quieras y pulsa **Instalar**. En un sistema sin WinRust, el análisis de disco, el visor de fotos y Configuración ya vienen marcados: no sustituyen ni quitan nada de Windows. Haz clic en un componente instalado para quitarlo. Antes de sustituir o quitar algo de Windows, el instalador indica qué va a cambiar y pregunta. Los componentes se instalan en el orden correcto; si uno falla o se omite, los demás continúan, y cada ventana muestra su propio resultado al final.
 
-**Prueba antes:** si no hay nada instalado, la ventana ofrece **Probar 15 minutos sin instalar**: la barra, Inicio y la configuración rápida se ejecutan desde una carpeta temporal, después se cierran y vuelve la barra de tareas de Windows. No se instala nada.
+**Prueba antes:** si no hay nada instalado, selecciona el componente de la barra de tareas para mostrar **Probar 15 minutos sin instalar**: la barra, Inicio y la configuración rápida se ejecutan desde una carpeta temporal, después se cierran y vuelve la barra de tareas de Windows. No se instala nada.
 
 <details>
 <summary><b>Actualizaciones, idioma y más notas sobre la instalación</b></summary>

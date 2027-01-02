@@ -29,7 +29,7 @@
   <a href="CODE_SIGNING.md">Code signing policy</a>
 </p>
 
-<p align="center"><a href="README.md">English</a> · <b>Русский</b> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.de.md">Deutsch</a> · <a href="README.lo.md">ພາສາລາວ</a></p>
+<p align="center"><a href="README.md">English</a> · <b>Русский</b> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.de.md">Deutsch</a> · <a href="README.lo.md">ພາສາລາວ</a> · <a href="README.ar.md">العربية</a></p>
 
 <p align="center"><img src="docs/screenshots/taskbar.webp" alt="Рабочий стол WinRust в стиле «Обычный»: Rust Explorer и Параметры на сине-оранжевых обоях, внизу панель со значками программ, загрузкой ЦП и памяти" width="100%"></p>
 
@@ -93,7 +93,7 @@
 2. Запустите от имени администратора.
 3. Окно установщика это маленький рабочий стол: каждое окно на нём и панель задач это компонент. Щёлкните по нужным и нажмите **Установить**. На системе без WinRust уже выбраны анализ диска, просмотр фото и параметры: они ничего в Windows не заменяют и не удаляют. Щёлкните по установленному компоненту, чтобы удалить его. Прежде чем что-то в Windows заменить или удалить, установщик покажет, что изменится, и спросит. Компоненты ставятся в правильном порядке; упавший или пропущенный не останавливает остальные, а в конце каждое окно показывает свой результат.
 
-**Сначала попробовать:** пока ничего не установлено, в окне есть **Попробовать 15 минут без установки**: панель, «Пуск» и быстрые настройки работают из временной папки, потом закрываются, и панель задач Windows возвращается. Ничего не устанавливается.
+**Сначала попробовать:** пока ничего не установлено, выберите компонент панели задач, чтобы в окне появилась ссылка **Попробовать 15 минут без установки**: панель, «Пуск» и быстрые настройки работают из временной папки, потом закрываются, и панель задач Windows возвращается. Ничего не устанавливается.
 
 <details>
 <summary><b>Обновления, язык и другие заметки об установке</b></summary>
