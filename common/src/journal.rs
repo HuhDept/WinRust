@@ -55,12 +55,26 @@ impl Entry {
     }
 }
 
-/// Every entry, oldest first. Returns the one-based line number if a record is malformed or incomplete.
+/// Every entry, oldest first. Returns the one-based line number if a complete record is malformed.
+/// A BOM and blank lines are ignored, and an incomplete final line is dropped: a crash during
+/// append can tear the tail, and the intact entries before it must still roll back.
 pub fn parse_all(text: &str) -> Result<Vec<Entry>, usize> {
-    text.split_inclusive('\n')
-        .enumerate()
-        .map(|(i, line)| line.strip_suffix('\n').and_then(Entry::parse).ok_or(i + 1))
-        .collect()
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let mut entries = Vec::new();
+    for (i, line) in text.split_inclusive('\n').enumerate() {
+        let Some(line) = line.strip_suffix('\n') else {
+            // final line without a newline: keep it only if it is a complete record
+            if let Some(e) = Entry::parse(line) {
+                entries.push(e);
+            }
+            break;
+        };
+        if line.trim_end_matches('\r').is_empty() {
+            continue;
+        }
+        entries.push(Entry::parse(line).ok_or(i + 1)?);
+    }
+    Ok(entries)
 }
 
 /// `sc config` start mode from a service's Start and DelayedAutostart values. None = boot/system driver or unknown: never touched.
@@ -102,7 +116,20 @@ mod tests {
     fn rejects_the_entire_journal_when_a_record_is_invalid_or_incomplete() {
         assert_eq!(parse_all("reg|K|V|-\r\ngarbage\nsvc|S|auto\n"), Err(2));
         assert_eq!(parse_all("svc|S|boot\n"), Err(1));
-        assert_eq!(parse_all("svc|S|auto\nreg|K|V|REG_SZ|partial"), Err(2));
+    }
+
+    #[test]
+    fn torn_tail_blank_lines_and_bom_do_not_block_rollback() {
+        // crash mid-append: the incomplete final line is dropped, intact entries stay
+        assert_eq!(parse_all("svc|S|auto\nreg|K|V|REG_SZ"), Ok(vec![Entry::Svc { name: "S".into(), mode: "auto".into() }]));
+        assert_eq!(parse_all("svc|S|auto\nreg|K|V"), Ok(vec![Entry::Svc { name: "S".into(), mode: "auto".into() }]));
+        // a complete final line without a trailing newline is kept
+        assert_eq!(parse_all("svc|S|auto"), Ok(vec![Entry::Svc { name: "S".into(), mode: "auto".into() }]));
+        // blank lines and a BOM (Notepad) are ignored
+        assert_eq!(parse_all("\u{feff}svc|S|auto\n\n\r\nreg|K|V|-\n"), Ok(vec![
+            Entry::Svc { name: "S".into(), mode: "auto".into() },
+            Entry::Reg { key: "K".into(), name: "V".into(), old: None },
+        ]));
     }
 
     #[test]
