@@ -11,12 +11,14 @@ thread_local! {
     static QUERY_ANCHOR: Cell<Option<usize>> = const { Cell::new(None) }; // fixed end of a Shift selection
     static QUERY_STOPS: RefCell<Vec<(usize, i32)>> = const { RefCell::new(Vec::new()) }; // painted UTF-8 boundaries and x positions
     static QUERY_MOUSE_DRAG: Cell<bool> = const { Cell::new(false) };
+    static OPEN_LISTS: Cell<u32> = const { Cell::new(0) };
     static ANCHOR: Cell<Option<(i32, i32, i32)>> = const { Cell::new(None) };
 }
 
 pub(super) fn reset() {
     PREEDIT.set(String::new());
     ANCHOR.set(None);
+    OPEN_LISTS.set(0);
     reset_query_caret();
 }
 
@@ -30,6 +32,23 @@ unsafe fn read(ctx: HIMC, kind: IME_COMPOSITION_STRING) -> Option<String> {
     Some(String::from_utf16_lossy(&buf[..n as usize / 2]))
 }
 
+// IMN_OPENCANDIDATE supplies a bit mask, not a list index. IMM accepts
+// candidate forms for lists 0 through 3.
+fn candidate_indices(mask: u32) -> impl Iterator<Item = u32> {
+    (0..4).filter(move |&index| mask & (1 << index) != 0)
+}
+
+unsafe fn position_candidates(ctx: HIMC, pt: POINT, area: RECT, mask: u32) {
+    for index in candidate_indices(mask) {
+        ImmSetCandidateWindow(ctx, &CANDIDATEFORM { dwIndex: index, dwStyle: CFS_EXCLUDE, ptCurrentPos: pt, rcArea: area });
+    }
+}
+
+fn candidate_mask() -> u32 {
+    // Before the first notification, give the default list an anchor.
+    match OPEN_LISTS.get() { 0 => 1, mask => mask }
+}
+
 unsafe fn position(hw: HWND) {
     let Some((x, y, bottom)) = ANCHOR.get() else { return };
     if hw.is_null() || GetFocus() != hw { return }
@@ -39,7 +58,7 @@ unsafe fn position(hw: HWND) {
     let pt = POINT { x, y };
     let area = RECT { left: x, top: y, right: x + 1, bottom };
     ImmSetCompositionWindow(ctx, &COMPOSITIONFORM { dwStyle: CFS_POINT, ptCurrentPos: pt, rcArea: area });
-    ImmSetCandidateWindow(ctx, &CANDIDATEFORM { dwIndex: 0, dwStyle: CFS_EXCLUDE, ptCurrentPos: pt, rcArea: area });
+    position_candidates(ctx, pt, area, candidate_mask());
     ImmReleaseContext(hw, ctx);
 }
 
@@ -221,6 +240,17 @@ pub(super) unsafe fn message(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Opti
             return None;
         }
         WM_IME_SETCONTEXT => return Some(DefWindowProcW(hw, msg, wp, lp & !(ISC_SHOWUICOMPOSITIONWINDOW as isize))),
+        WM_IME_NOTIFY if wp == IMN_OPENCANDIDATE as usize => {
+            // Reapply the anchor when the list opens even if the caret hasn't
+            // moved. Leave the actual candidate UI to DefWindowProc.
+            OPEN_LISTS.set(OPEN_LISTS.get() | (lp as u32 & 0xf));
+            position(hw);
+            return None;
+        }
+        WM_IME_NOTIFY if wp == IMN_CLOSECANDIDATE as usize => {
+            OPEN_LISTS.set(OPEN_LISTS.get() & !(lp as u32));
+            return None;
+        }
         WM_IME_STARTCOMPOSITION => {
             PREEDIT.set(String::new());
             position(hw);
@@ -242,7 +272,10 @@ pub(super) unsafe fn message(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Opti
             }
             // Consumed the result here. DefWindowProc would send it again as WM_CHAR.
         }
-        WM_IME_ENDCOMPOSITION => PREEDIT.set(String::new()),
+        WM_IME_ENDCOMPOSITION => {
+            OPEN_LISTS.set(0);
+            PREEDIT.set(String::new());
+        }
         _ => return None,
     }
     InvalidateRect(hw, null(), 0);
@@ -326,6 +359,33 @@ unsafe fn paint_dir(dc: HDC, query: &str, field: RECT, rtl: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn candidate_lists_follow_the_caret_until_closed() {
+        reset();
+        assert_eq!(candidate_mask(), 1);
+        unsafe {
+            let notify = |code: u32, mask| message(null_mut(), WM_IME_NOTIFY, code as usize, mask);
+            assert_eq!(notify(IMN_OPENCANDIDATE, 2), None);
+            assert_eq!(notify(IMN_OPENCANDIDATE, 8), None);
+            assert_eq!(candidate_mask(), 10);
+            assert_eq!(notify(IMN_CLOSECANDIDATE, 2), None);
+            assert_eq!(candidate_mask(), 8);
+            assert_eq!(notify(IMN_CLOSECANDIDATE, 8), None);
+            assert_eq!(candidate_mask(), 1);
+            assert_eq!(notify(IMN_OPENCANDIDATE, 4), None);
+        }
+        reset();
+        assert_eq!(candidate_mask(), 1);
+    }
+
+    #[test]
+    fn candidate_lists_follow_the_open_notification() {
+        assert_eq!(candidate_indices(1).collect::<Vec<_>>(), [0]);
+        assert_eq!(candidate_indices(0b1010).collect::<Vec<_>>(), [1, 3]);
+        assert_eq!(candidate_indices(0x10).count(), 0);
+        assert_eq!(candidate_indices(0).count(), 0);
+    }
 
 
     #[test]
