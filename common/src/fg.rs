@@ -15,7 +15,7 @@ use windows_sys::Win32::{
     UI::{
         Input::KeyboardAndMouse::SetFocus,
         WindowsAndMessaging::{
-            BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, IsHungAppWindow, SMTO_ABORTIFHUNG, SW_RESTORE, SendMessageTimeoutW, SetForegroundWindow, ShowWindow, SwitchToThisWindow,
+            BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, IsHungAppWindow, IsIconic, SMTO_ABORTIFHUNG, SW_RESTORE, SendMessageTimeoutW, SetForegroundWindow, ShowWindow, ShowWindowAsync, SwitchToThisWindow,
         },
     },
 };
@@ -63,9 +63,10 @@ pub fn force(h: HWND) {
     }
 }
 
-/// Asks DWM to skip the minimize/maximize/restore transition for `h` while this guard lives. Chromium/Electron
-/// windows can otherwise stay off screen for 600–1000 ms after a taskbar restore; with the transition disabled the
-/// restored frame is on screen in ~80 ms. Dropping the guard puts the window back on DWM's normal transitions.
+/// Asks DWM to skip the minimize/maximize/restore transition for `h` while this guard lives.
+/// Do not apply this to foreign windows during restore: toggling `DWMWA_TRANSITIONS_FORCEDISABLED` across another
+/// process's restore disrupts DirectComposition/WebView2/Chromium frame presentation (#4835, #4912). Reserve it
+/// for our own windows when suppressing DWM transitions is explicitly required.
 pub struct NoTransitions {
     h: HWND,
     active: bool,
@@ -95,39 +96,91 @@ impl Drop for NoTransitions {
     }
 }
 
-/// Restores a minimized window and brings it to the front. `SwitchToThisWindow` is what Alt+Tab uses: it activates and
-/// restores in one step, but it returns before the window is actually in front, so the caller used to follow it with
-/// `force()` at once. Here the restore is confirmed first, and `force` is only the fallback for a window that stays behind.
+/// Whether `target_tid` belongs to the calling thread `me`.
+fn is_own_thread(me: u32, target_tid: u32) -> bool {
+    target_tid != 0 && target_tid == me
+}
+
+/// Fallback restore action after `SwitchToThisWindow` when activation did not immediately settle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FallbackRestore {
+    None,
+    Sync,
+    Async,
+}
+
+/// Chooses the `SW_RESTORE` fallback after `SwitchToThisWindow`: only when the window neither took foreground
+/// nor unminimized (a fullscreen game that already took focus may still be mid-mode-switch and must not be
+/// disrupted, #5597). Uses `ShowWindowAsync` when the target is hung so callers on UI threads never stall.
+fn fallback_restore_mode(fg_matched: bool, still_iconic: bool, hung: bool) -> FallbackRestore {
+    if fg_matched || !still_iconic {
+        FallbackRestore::None
+    } else if hung {
+        FallbackRestore::Async
+    } else {
+        FallbackRestore::Sync
+    }
+}
+
+/// Restores a minimized window and brings it to the front. `SwitchToThisWindow` is what Alt+Tab and the taskbar
+/// use: it activates and posts `SC_RESTORE` in one step. Calling `ShowWindow(SW_RESTORE)` first causes exclusive
+/// fullscreen games to lose focus and minimize again (#5597), bypasses `SC_RESTORE` for WebView2/WinForms (#4912),
+/// and un-maximizes already-visible maximized windows. `ShowWindow(SW_RESTORE)` and `force` run only as fallbacks
+/// if the window stays behind and iconic.
 pub fn force_restore(h: HWND) {
     if h.is_null() {
         return;
     }
-    let _no_transitions = NoTransitions::new(h);
     unsafe {
-        ShowWindow(h, SW_RESTORE);
+        let me = GetCurrentThreadId();
+        let target_tid = GetWindowThreadProcessId(h, std::ptr::null_mut());
+        if is_own_thread(me, target_tid) {
+            if IsIconic(h) != 0 {
+                ShowWindow(h, SW_RESTORE);
+            }
+            force(h);
+            return;
+        }
         SwitchToThisWindow(h, 1);
-        // the activation is asynchronous: wait for it, but never for more than ~120 ms (a window that is still starting)
+        // the activation and SC_RESTORE are asynchronous: wait for them, but never for more than ~120 ms
         for _ in 0..12 {
-            if GetForegroundWindow() == h {
-                SetFocus(h);
+            if GetForegroundWindow() == h && IsIconic(h) == 0 {
                 return;
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let fg_matched = GetForegroundWindow() == h;
+        if fg_matched {
+            return;
+        }
+        match fallback_restore_mode(fg_matched, IsIconic(h) != 0, IsHungAppWindow(h) != 0) {
+            FallbackRestore::Sync => { ShowWindow(h, SW_RESTORE); }
+            FallbackRestore::Async => { ShowWindowAsync(h, SW_RESTORE); }
+            FallbackRestore::None => {}
         }
         force(h);
     }
 }
 
-/// `force_restore` without the wait: the restore and the activation are left to land on their own, and `force` only
+/// `force_restore` without the wait: `SwitchToThisWindow` activates and posts `SC_RESTORE`, and `force` only
 /// steps in at once when the window stayed behind. For a caller that cannot put its thread to sleep for up to
 /// ~120 ms — the bar while a drag rests on one of its buttons (#265): the app has to come up that instant.
 pub fn force_restore_async(h: HWND) {
     if h.is_null() {
         return;
     }
-    let _no_transitions = NoTransitions::new(h);
     unsafe {
-        ShowWindow(h, SW_RESTORE);
+        let me = GetCurrentThreadId();
+        let target_tid = GetWindowThreadProcessId(h, std::ptr::null_mut());
+        if is_own_thread(me, target_tid) {
+            if IsIconic(h) != 0 {
+                ShowWindow(h, SW_RESTORE);
+            }
+            if GetForegroundWindow() != h {
+                force(h);
+            }
+            return;
+        }
         SwitchToThisWindow(h, 1);
         if GetForegroundWindow() != h {
             force(h);
@@ -146,7 +199,7 @@ pub fn take_foreground(h: HWND) {
 
 #[cfg(test)]
 mod tests {
-    use super::should_attach;
+    use super::{FallbackRestore, fallback_restore_mode, is_own_thread, should_attach};
 
     #[test]
     fn wm_force_is_a_private_message() {
@@ -172,5 +225,27 @@ mod tests {
     #[test]
     fn should_attach_skips_hung_foreground() {
         assert!(!should_attach(100, 200, true));
+    }
+
+    #[test]
+    fn is_own_thread_matches_only_nonzero_same_tid() {
+        assert!(is_own_thread(42, 42));
+        assert!(!is_own_thread(42, 43));
+        assert!(!is_own_thread(42, 0));
+        assert!(!is_own_thread(0, 0));
+    }
+
+    #[test]
+    fn restore_fallback_only_runs_when_unfocused_and_still_iconic() {
+        // Exclusive fullscreen game already took foreground while re-entering fullscreen (#5597): never call SW_RESTORE.
+        assert_eq!(fallback_restore_mode(true, true, false), FallbackRestore::None);
+        assert_eq!(fallback_restore_mode(true, true, true), FallbackRestore::None);
+        assert_eq!(fallback_restore_mode(true, false, false), FallbackRestore::None);
+        // Visible (possibly maximized) window that did not take focus yet: never call SW_RESTORE (would un-maximize).
+        assert_eq!(fallback_restore_mode(false, false, false), FallbackRestore::None);
+        assert_eq!(fallback_restore_mode(false, false, true), FallbackRestore::None);
+        // Genuinely stuck minimized window that ignored SwitchToThisWindow: sync if responsive, async if hung.
+        assert_eq!(fallback_restore_mode(false, true, false), FallbackRestore::Sync);
+        assert_eq!(fallback_restore_mode(false, true, true), FallbackRestore::Async);
     }
 }

@@ -8,26 +8,31 @@ use super::*;
 mod focus;
 pub(crate) mod here;
 mod launch;
+mod restore;
 mod switch;
 mod unpark;
 mod wheel;
 
-pub(crate) use focus::{PROBE_TAG, SYNTH_TAG, force_fg, clear_toggle, toggle_window, minimize, note_minimize, bring, bring_fast, restore_card, bring_group, click_group, key_input, tap_e8, masked_release};
+pub(crate) use focus::{PROBE_TAG, SYNTH_TAG, force_fg, clear_toggle, toggle_window, minimize, note_minimize, bring, bring_fast, bring_group, click_group, key_input, tap_e8, masked_release};
+pub(crate) use restore::{activate_card, restore_card};
 #[cfg(test)]
 pub(crate) use focus::synth_tag;
 pub(crate) use switch::invalidate as invalidate_switches;
-pub(crate) use unpark::{needs_restore, parked};
+pub(crate) use unpark::needs_restore;
+#[cfg(test)]
+pub(crate) use unpark::parked;
 pub(crate) use launch::{close_window, shift_click, launch_instance, open, open_settings_shortcut, open_game_bar, activate_request, activate_here, activate_app, open_uri_request, open_uri_here, open_uri, packaged};
 pub(crate) use wheel::{wheel_cycle, wheel_window, wheel_window_enabled, wheel_window_mode};
 #[cfg(test)]
 use launch::{GAME_BAR_AUMID, GAME_BAR_URI, instance_click, direct_app, run_game_bar, shortcut_target_id};
 
 #[cfg(test)]
+// the unpark fallbacks share the process-wide minimize epoch, so tests that trigger them must not run concurrently
+pub(crate) static UNPARK_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(test)]
 mod tests {
     use super::*;
-
-    // the unpark fallbacks share the process-wide minimize epoch, so these tests must not run concurrently
-    static UNPARK_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     #[test]
     fn rapid_clicks_alternate_minimize_and_restore_without_lockout() {
@@ -161,41 +166,60 @@ mod tests {
     fn a_parked_wpf_window_takes_the_maximize_path() {
         use unpark::{RestorePlan, restore_plan};
         // Visual Studio parks at (-32000,-32000) without WS_MINIMIZE, keeping flags=2, showCmd=3 (#4134)
-        assert_eq!(restore_plan(false, true, false, 0x0002, 3, true), RestorePlan::Maximize);
+        assert_eq!(restore_plan(false, true, false, 0x0002, 3, true, false), RestorePlan::Maximize);
         // placement flags can be lost while showCmd still asks for maximized
-        assert_eq!(restore_plan(false, true, false, 0, 3, true), RestorePlan::Maximize);
+        assert_eq!(restore_plan(false, true, false, 0, 3, true, false), RestorePlan::Maximize);
     }
 
     #[test]
     fn a_parked_restored_window_takes_the_restore_path() {
         use unpark::{RestorePlan, restore_plan};
         // minimized while restored, then parked off-screen: SetWindowPlacement with SW_SHOWNORMAL must move it back
-        assert_eq!(restore_plan(false, true, false, 0, 1, true), RestorePlan::Restore);
-        assert_eq!(restore_plan(false, true, false, 0, 2, true), RestorePlan::Restore);
-        assert_eq!(restore_plan(true, true, false, 0, 1, true), RestorePlan::Restore);
-        assert_eq!(restore_plan(true, true, true, 0, 2, false), RestorePlan::Restore); // no placement to apply
+        assert_eq!(restore_plan(false, true, false, 0, 1, true, false), RestorePlan::Restore);
+        assert_eq!(restore_plan(false, true, false, 0, 2, true, false), RestorePlan::Restore);
+        assert_eq!(restore_plan(true, true, false, 0, 1, true, false), RestorePlan::Restore);
+        // iconic window remembered as maximized still restores maximized even if GetWindowPlacement failed
+        assert_eq!(restore_plan(true, true, true, 0, 2, false, false), RestorePlan::Maximize);
+        // non-iconic parked window with no placement data falls back to Restore
+        assert_eq!(restore_plan(false, true, true, 0, 3, false, false), RestorePlan::Restore);
+        // iconic window with stale showCmd=3 but neither WPF_RESTORETOMAXIMIZED nor WAS_MAX is not forced maximized
+        assert_eq!(restore_plan(true, true, false, 0, 3, true, false), RestorePlan::Restore);
+        // shrunk bare fullscreen game (#3496) takes Restore when parked off-screen, never Maximize
+        assert_eq!(restore_plan(false, true, true, 0x0002, 3, true, true), RestorePlan::Restore);
+        // iconic WAS_MAX / WPF_RESTORETOMAXIMIZED windows are never demoted out of Maximize (#268)
+        assert_eq!(restore_plan(true, true, true, 0, 2, true, true), RestorePlan::Maximize);
+        assert_eq!(restore_plan(true, true, false, 0x0002, 2, true, true), RestorePlan::Maximize);
+        // framed Visual Studio / browser that previously entered fullscreen still unparks maximized (shrunk_fullscreen=false)
+        assert_eq!(restore_plan(false, true, false, 0x0002, 3, true, false), RestorePlan::Maximize);
     }
 
     #[test]
     fn normal_restore_and_maximize_paths_are_unchanged() {
         use unpark::{RestorePlan, restore_plan};
-        assert_eq!(restore_plan(false, false, false, 0, 1, true), RestorePlan::Foreground);
-        assert_eq!(restore_plan(false, false, false, 0x0002, 3, true), RestorePlan::Foreground); // visible maximized
-        assert_eq!(restore_plan(true, false, false, 0x0002, 2, true), RestorePlan::Maximize);
-        assert_eq!(restore_plan(true, false, true, 0, 2, true), RestorePlan::Maximize);
-        assert_eq!(restore_plan(true, false, false, 0, 1, true), RestorePlan::Restore);
-        assert_eq!(restore_plan(true, true, false, 0x0002, 2, true), RestorePlan::Maximize);
+        assert_eq!(restore_plan(false, false, false, 0, 1, true, false), RestorePlan::Foreground);
+        assert_eq!(restore_plan(false, false, false, 0x0002, 3, true, false), RestorePlan::Foreground); // visible maximized
+        assert_eq!(restore_plan(true, false, false, 0x0002, 2, true, false), RestorePlan::Maximize);
+        assert_eq!(restore_plan(true, false, true, 0, 2, true, false), RestorePlan::Maximize);
+        assert_eq!(restore_plan(true, false, false, 0, 1, true, false), RestorePlan::Restore);
+        assert_eq!(restore_plan(true, true, false, 0x0002, 2, true, false), RestorePlan::Maximize);
     }
 
     #[test]
-    fn placing_a_window_only_clamps_off_monitor_normal_rects() {
+    fn placing_a_window_only_unparks_non_iconic_windows_with_usable_normal_rects() {
         use unpark::placement_action;
-        assert_eq!(placement_action(false, true, false, false), (false, false)); // GetWindowPlacement failed
-        assert_eq!(placement_action(false, true, false, true), (false, false));
-        assert_eq!(placement_action(true, true, true, false), (false, false)); // ordinary minimized spanning monitors
-        assert_eq!(placement_action(true, true, true, true), (true, true)); // minimized on a gone monitor
-        assert_eq!(placement_action(false, true, true, false), (true, false)); // parked non-max on-monitor rect: no clamp
-        assert_eq!(placement_action(false, true, true, true), (true, true)); // parked with off-monitor normal rect
+        assert_eq!(placement_action(false, true, false, false, true, false), (false, false)); // GetWindowPlacement failed
+        assert_eq!(placement_action(false, true, false, true, true, false), (false, false));
+        // ordinary minimized windows never go through pre-emptive SetWindowPlacement (#4835)
+        assert_eq!(placement_action(true, true, true, false, true, false), (false, false));
+        assert_eq!(placement_action(true, true, true, true, true, false), (false, false));
+        assert_eq!(placement_action(true, true, true, true, false, false), (false, false));
+        // genuinely parked non-iconic WPF window (#4134)
+        assert_eq!(placement_action(false, true, true, false, true, false), (true, false)); // on-monitor normal rect: no clamp
+        assert_eq!(placement_action(false, true, true, true, true, false), (true, true)); // off-monitor usable normal rect: clamp
+        // degenerate/tiny normal rect or shrunk fullscreen game: skip pre-emptive SetWindowPlacement (#4835, #3496)
+        assert_eq!(placement_action(false, true, true, true, false, false), (false, false));
+        assert_eq!(placement_action(false, true, true, false, false, false), (false, false));
+        assert_eq!(placement_action(false, true, true, true, true, true), (false, false));
     }
 
     #[test]
@@ -286,6 +310,78 @@ mod tests {
             assert!(!parked(w));
             assert!(!needs_restore(w));
             DestroyWindow(w);
+        }
+    }
+
+    #[test]
+    fn restore_card_on_minimized_maximized_window_restores_maximized_without_shrinking_to_a_strip() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{DispatchMessageW, MSG, PM_REMOVE, PeekMessageW};
+        let _guard = UNPARK_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        unsafe {
+            let w = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, wide("STATIC").as_ptr(), null(), WS_OVERLAPPEDWINDOW, 40, 40, 480, 320, null_mut(), null_mut(), GetModuleHandleW(null()), null());
+            assert!(!w.is_null());
+            let mut wp: WINDOWPLACEMENT = zeroed();
+            wp.length = size_of::<WINDOWPLACEMENT>() as u32;
+            assert!(GetWindowPlacement(w, &mut wp) != 0);
+            wp.flags = 0x0002; // WPF_RESTORETOMAXIMIZED
+            wp.showCmd = 2; // SW_SHOWMINIMIZED
+            wp.rcNormalPosition = RECT { left: 40, top: 40, right: 520, bottom: 360 };
+            assert!(SetWindowPlacement(w, &wp) != 0);
+            assert!(IsIconic(w) != 0);
+            restore_card(w);
+            for _ in 0..50 {
+                let mut msg: MSG = zeroed();
+                while PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) != 0 { DispatchMessageW(&msg); }
+                if IsIconic(w) == 0 && IsZoomed(w) != 0 { break; }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            let restored_max = IsIconic(w) == 0 && IsZoomed(w) != 0;
+            let mut r: RECT = zeroed();
+            GetWindowRect(w, &mut r);
+            let mut after: WINDOWPLACEMENT = zeroed();
+            after.length = size_of::<WINDOWPLACEMENT>() as u32;
+            assert!(GetWindowPlacement(w, &mut after) != 0);
+            DestroyWindow(w);
+            assert!(restored_max, "restore_card must restore a WPF_RESTORETOMAXIMIZED window straight to maximized");
+            assert!(!unpark::is_degenerate_rect(r), "restored rect must not collapse into a tiny strip: {:?}", (r.left, r.top, r.right, r.bottom));
+            assert!(!unpark::is_degenerate_rect(after.rcNormalPosition), "normal rect must remain intact");
+        }
+    }
+
+    #[test]
+    fn place_parked_for_maximized_window_does_not_bake_a_tiny_strip_into_normal_rect() {
+        let _guard = UNPARK_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        unsafe {
+            let w = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, wide("STATIC").as_ptr(), null(), WS_OVERLAPPEDWINDOW, 0, 0, 300, 200, null_mut(), null_mut(), GetModuleHandleW(null()), null());
+            assert!(!w.is_null());
+            SetWindowPos(w, null_mut(), -32000, -32000, 237, 39, SWP_NOZORDER | SWP_NOACTIVATE);
+            assert!(parked(w));
+            unpark::place_parked(w, 3); // SW_SHOWMAXIMIZED
+            let mut wp: WINDOWPLACEMENT = zeroed();
+            wp.length = size_of::<WINDOWPLACEMENT>() as u32;
+            assert!(GetWindowPlacement(w, &mut wp) != 0);
+            let zoomed = IsZoomed(w) != 0;
+            let still_parked = parked(w);
+            DestroyWindow(w);
+            assert!(!still_parked);
+            assert!(zoomed);
+            assert!(!unpark::is_degenerate_rect(wp.rcNormalPosition), "maximized normal rect must not be a tiny strip: {:?}", (wp.rcNormalPosition.left, wp.rcNormalPosition.top, wp.rcNormalPosition.right, wp.rcNormalPosition.bottom));
+        }
+    }
+
+    #[test]
+    fn bring_ex_foreground_clears_stale_remembered_maximized_state() {
+        let _guard = UNPARK_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        unsafe {
+            let w = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, wide("STATIC").as_ptr(), null(), WS_OVERLAPPEDWINDOW, 40, 40, 320, 240, null_mut(), null_mut(), GetModuleHandleW(null()), null());
+            assert!(!w.is_null());
+            focus::set_maximized(w, true);
+            assert!(focus::has_maximized(w));
+            // `w` is already on-monitor and non-iconic, so `bring_ex` takes `RestorePlan::Foreground` and must clear stale WAS_MAX.
+            restore::bring_ex(w, true, false, None);
+            let still_max = focus::has_maximized(w);
+            DestroyWindow(w);
+            assert!(!still_max, "RestorePlan::Foreground must clear stale WAS_MAX left by an AsyncShow fallback");
         }
     }
 }

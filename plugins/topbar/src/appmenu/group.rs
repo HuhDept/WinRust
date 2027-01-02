@@ -66,6 +66,7 @@ mod tests {
     #[test]
     fn restore_all_keeps_every_minimized_and_parked_window() {
         use windows_sys::Win32::UI::WindowsAndMessaging::{DispatchMessageW, MSG, PM_REMOVE, PeekMessageW};
+        let _guard = crate::activate::UNPARK_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         unsafe {
             let make = || CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, wide("STATIC").as_ptr(), null(), WS_OVERLAPPEDWINDOW, 0, 0, 300, 200, null_mut(), null_mut(), GetModuleHandleW(null()), null());
             let ws = [make(), make(), make()];

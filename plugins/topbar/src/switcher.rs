@@ -188,13 +188,8 @@ unsafe fn switch_to_card(w: HWND) {
     let mut pid = 0;
     GetWindowThreadProcessId(target, &mut pid);
     if pid != 0 { AllowSetForegroundWindow(pid); }
-    // Keep slow cross-thread restores off the bar thread. Windows preserves
-    // WPF_RESTORETOMAXIMIZED, and the bar remembers windows it minimized itself.
-    if crate::activate::needs_restore(w) { restore_card(w); }
-    if target != w && crate::activate::needs_restore(target) { restore_card(target); }
-    if SetForegroundWindow(target) == 0 || crate::activate::parked(target) {
-        bring(target); // also unparks a window SetForegroundWindow accepted while invisible (#4134)
-    }
+    if target != w && crate::activate::needs_restore(w) { restore_card(w); }
+    crate::activate::activate_card(target);
 }
 
 /// A `WM_ACTIVATE (WA_INACTIVE)` closes the grid only once it is open and has taken the foreground: the churn of
