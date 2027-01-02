@@ -75,6 +75,34 @@ unsafe fn taskbar_monitors() -> Vec<[i32; 4]> {
     }).collect()
 }
 
+/// True when another program's window stands in the room between `current` and `want` (see `workarea::holds_strip`).
+unsafe fn strip_held(want: [i32; 4], current: [i32; 4]) -> bool {
+    struct Look { want: [i32; 4], current: [i32; 4], held: bool }
+    unsafe extern "system" fn each(w: HWND, lp: LPARAM) -> i32 {
+        let look = &mut *(lp as *mut Look);
+        let mut r: RECT = zeroed();
+        if IsWindowVisible(w) == 0 || IsIconic(w) != 0 || GetWindowRect(w, &mut r) == 0 { return 1; }
+        look.held = workarea::holds_strip(look.want, look.current, [r.left, r.top, r.right, r.bottom]) && crate::fullscreen::dwm_cloaked(w) == 0;
+        i32::from(!look.held)
+    }
+    let mut look = Look { want, current, held: false };
+    EnumWindows(Some(each), &mut look as *mut Look as LPARAM);
+    look.held
+}
+
+/// Monitors that keep Explorer's own taskbar but lost more room than it takes: (work area to give back, current one).
+/// Explorer does not recalculate such a stale area by itself, and it shrinks every maximized window there (#5705).
+unsafe fn stale_native_areas(barred: &[[i32; 4]]) -> Vec<([i32; 4], [i32; 4])> {
+    let bars: Vec<[i32; 4]> = tray().into_iter().filter(|&t| !t.is_null() && IsWindowVisible(t) != 0).filter_map(|t| {
+        let mut r: RECT = zeroed();
+        (GetWindowRect(t, &mut r) != 0).then_some([r.left, r.top, r.right, r.bottom])
+    }).collect();
+    monitors().into_iter().filter(|(m, ..)| !barred.contains(m)).filter_map(|(m, w, _)| {
+        let want = bars.iter().find_map(|&b| workarea::native_work_lost(m, b, w))?;
+        (!strip_held(want, w)).then_some((want, w))
+    }).collect()
+}
+
 /// Monitors other than the bar's own that get no WinRust bar and no visible Explorer taskbar, with their current work
 /// area. Their work area must be the whole monitor: a stale smaller area would shrink their maximized windows.
 unsafe fn free_work_areas(barred: &[[i32; 4]]) -> Vec<([i32; 4], [i32; 4])> {
@@ -127,7 +155,7 @@ pub(crate) unsafe fn drifted(primary: Option<([i32; 4], [i32; 4])>) -> bool {
         let on = enabled();
         let barred: Vec<[i32; 4]> = all.iter().filter(|(.., d)| on && !hidden_display(&list, d)).map(|&(m, ..)| m).collect();
         let taskbars = taskbar_monitors();
-        let others: Vec<_> = all.into_iter().filter_map(|(m, w, _)| {
+        let mut others: Vec<_> = all.into_iter().filter_map(|(m, w, _)| {
             if barred.contains(&m) {
                 let own = work_edge(m, strip(m, real_bar(m), edge), edge);
                 if crate::placement::explorer_appbar::manages_monitor(m) {
@@ -139,6 +167,7 @@ pub(crate) unsafe fn drifted(primary: Option<([i32; 4], [i32; 4])>) -> bool {
             else if workarea::free_monitor(m, &barred, &taskbars) { Some((tray::appbar::work_for(m, m), w)) }
             else { None }
         }).collect();
+        others.extend(stale_native_areas(&barred));
         workarea::pairs_drifted(primary, &others)
     })
 }
@@ -170,6 +199,7 @@ pub(crate) unsafe fn repair_work_areas() {
             let want = tray::appbar::work_for(m, m);
             if current != want { set_work_area(rect(want)); }
         }
+        for (want, _) in stale_native_areas(&barred) { set_work_area(rect(want)); }
     });
 }
 

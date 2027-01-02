@@ -4,7 +4,7 @@ use super::rules::{back_to_own_window, cloaked_on_other_desktop, is_capture_wind
 use super::rules::is_capture_overlay;
 use windows_sys::Win32::Graphics::Dwm::DWMWA_CLOAKED;
 
-unsafe fn dwm_cloaked(w: HWND) -> u32 {
+pub(crate) unsafe fn dwm_cloaked(w: HWND) -> u32 {
     let mut cloaked = 0u32;
     if DwmGetWindowAttribute(w, DWMWA_CLOAKED as u32, &mut cloaked as *mut _ as *mut _, 4) == 0 { cloaked } else { 0 }
 }

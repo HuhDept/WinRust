@@ -179,12 +179,75 @@ pub(crate) fn free_monitor(monitor: [i32; 4], barred: &[[i32; 4]], taskbars: &[[
     !barred.contains(&monitor) && !taskbars.contains(&monitor)
 }
 
+/// The whole work area of a monitor that keeps Explorer's own taskbar `bar`, when `current` is a stale smaller one inside
+/// it (#5705). `None` when nothing is missing, or when the taskbar does not lie flush along an edge (auto-hidden, sliding).
+/// It only ever gives room back: a larger work area is Explorer's business.
+pub(crate) fn native_work_lost(m: [i32; 4], bar: [i32; 4], current: [i32; 4]) -> Option<[i32; 4]> {
+    let (wide, tall) = (bar[0] == m[0] && bar[2] == m[2], bar[1] == m[1] && bar[3] == m[3]);
+    let edge = match (wide, tall) {
+        (true, false) if bar[3] == m[3] => Edge::Bottom,
+        (true, false) if bar[1] == m[1] => Edge::Top,
+        (false, true) if bar[0] == m[0] => Edge::Left,
+        (false, true) if bar[2] == m[2] => Edge::Right,
+        _ => return None,
+    };
+    let want = work_edge(m, strip_on_edge(m, bar, edge), edge);
+    let inside = current[0] >= want[0] && current[1] >= want[1] && current[2] <= want[2] && current[3] <= want[3];
+    (want[0] < want[2] && want[1] < want[3] && inside && current != want).then_some(want)
+}
+
+/// True when window `w` stands in the room between `current` and `want`, clear of `current`: most likely another
+/// program's AppBar that reserved it. Explorer does not tell which AppBars it has.
+pub(crate) fn holds_strip(want: [i32; 4], current: [i32; 4], w: [i32; 4]) -> bool {
+    let meets = |a: [i32; 4]| w[0].max(a[0]) < w[2].min(a[2]) && w[1].max(a[1]) < w[3].min(a[3]);
+    meets(want) && !meets(current)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     const MAIN: [i32; 4] = [0, 0, 1920, 1200];
     const SIDE: [i32; 4] = [1920, 0, 3840, 1280];
+
+    // 24" 1920x1080 primary at (0, 0), 27" 2560x1440 at (1920, 203) with Explorer's own 48 px taskbar (#5705)
+    const OFFSET: [i32; 4] = [1920, 203, 4480, 1643];
+    const OFFSET_BAR: [i32; 4] = [1920, 1595, 4480, 1643];
+    const OFFSET_WORK: [i32; 4] = [1920, 203, 4480, 1595];
+    const OFFSET_STALE: [i32; 4] = [1920, 203, 4480, 1344];
+
+    #[test]
+    fn stale_work_area_beside_a_native_taskbar_is_given_back() {
+        assert_eq!(native_work_lost(OFFSET, OFFSET_BAR, OFFSET_STALE), Some(OFFSET_WORK));
+        assert_eq!(native_work_lost(OFFSET, OFFSET_BAR, OFFSET_WORK), None);
+        // never takes room away: Explorer has not reserved its strip (yet), or the area reaches past it on one side
+        assert_eq!(native_work_lost(OFFSET, OFFSET_BAR, OFFSET), None);
+        assert_eq!(native_work_lost(OFFSET, OFFSET_BAR, [1920, 300, 4480, 1643]), None);
+        // auto-hidden down to 2 px below the edge, and halfway through its slide
+        assert_eq!(native_work_lost(OFFSET, [1920, 1641, 4480, 1689], OFFSET_STALE), None);
+        assert_eq!(native_work_lost(OFFSET, [1920, 1620, 4480, 1668], OFFSET_STALE), None);
+        assert_eq!(native_work_lost(OFFSET, OFFSET, OFFSET_STALE), None);
+    }
+
+    #[test]
+    fn native_taskbar_is_recognized_on_every_edge() {
+        for edge in [Edge::Top, Edge::Bottom, Edge::Left, Edge::Right] {
+            let want = work_edge(OFFSET, 48, edge);
+            let stale = [want[0] + 10, want[1] + 10, want[2] - 10, want[3] - 10];
+            assert_eq!(native_work_lost(OFFSET, bar_rect_edge(OFFSET, 48, edge), stale), Some(want), "{edge:?}");
+        }
+    }
+
+    #[test]
+    fn only_a_window_standing_in_the_missing_room_holds_it() {
+        let holds = |w| holds_strip(OFFSET_WORK, OFFSET_STALE, w);
+        assert!(holds([1920, 1344, 4480, 1595])); // another program's AppBar above the taskbar
+        assert!(holds([2900, 1500, 3500, 1595])); // a dock narrower than its strip
+        assert!(!holds(OFFSET_BAR)); // the taskbar itself
+        assert!(!holds([1912, 195, 4488, 1352])); // a window maximized to the stale area, with its 8 px frame
+        assert!(!holds([2000, 1200, 2600, 1500])); // an ordinary window across the border
+        assert!(!holds([0, 1032, 1920, 1080])); // the bar on the other monitor
+    }
 
     #[test]
     fn bar_and_work_follow_the_edge() {
