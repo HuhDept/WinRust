@@ -315,6 +315,7 @@ pub(super) unsafe fn activate(h: HWND, p: PathBuf, is_dir: bool) {
         },
         _ => p,
     };
+    if !is_dir && !sh::is_portable(&p) && crate::openwith::always::open(h, &p) { return winrust_common::files::add_to_recent(&p); } // "Always open … with"
     let zip = (!is_dir && jobs::is_archive(&p) && p.is_file()).then(|| zip_open(desk(), zip_default_app()));
     if is_bin(&p) { let _ = std::process::Command::new(env::current_exe().unwrap_or_default()).arg("--bin").spawn(); }
     else if is_dir && desk() { folder::open_desk_folder(h, p) }

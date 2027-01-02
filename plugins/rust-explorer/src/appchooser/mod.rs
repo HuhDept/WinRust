@@ -215,8 +215,9 @@ pub(super) unsafe fn centred(owner: HWND, w: i32, h: i32) -> (i32, i32) {
     (((r.left + r.right - w) / 2).clamp(a.left, (a.right - w).max(a.left)), ((r.top + r.bottom - h) / 2).clamp(a.top, (a.bottom - h).max(a.top)))
 }
 
-/// "Choose another app on this PC…": the window; what is picked in it runs after it closes. Modal: `h` is disabled meanwhile.
-pub(super) unsafe fn choose(h: HWND, file: &Path) {
+/// "Choose another app on this PC…": the window; what is picked in it runs after it closes, and with `always` it opens every
+/// file of this type from then on. Modal: `h` is disabled meanwhile.
+pub(super) unsafe fn choose(h: HWND, file: &Path, always: bool) {
     let first: Vec<App> = merge(vec![enum_handlers(file, ASSOC_FILTER_RECOMMENDED).into_iter().map(|(a, _)| a).collect()]);
     let inbox = Arc::new(Mutex::new(None));
     let (inst, class) = (GetModuleHandleW(ptr::null()), w("RxChooseApp"));
@@ -231,7 +232,10 @@ pub(super) unsafe fn choose(h: HWND, file: &Path) {
     AdjustWindowRectEx(&mut r, style, 0, ex);
     let (ww, wh) = (r.right - r.left, r.bottom - r.top);
     let (x, y) = centred(owner, ww, wh);
-    let title = w(tr!("rust_explorer.choose_an_app"));
+    let title = match file.extension().filter(|_| always) {
+        Some(ext) => w(&trf!("rust_explorer.always_open_with", ext.to_string_lossy().to_lowercase())),
+        None => w(tr!("rust_explorer.choose_an_app")),
+    };
     let win = CreateWindowExW(ex, class.as_ptr(), title.as_ptr(), style, x, y, ww, wh, owner, ptr::null_mut(), inst, ptr::null());
     if win.is_null() {
         CH.set(None);
@@ -273,8 +277,9 @@ pub(super) unsafe fn choose(h: HWND, file: &Path) {
     let Some(done) = CH.take() else { return };
     for b in done.icons.into_values().filter(|b| !b.is_null()) { DeleteObject(b as _); }
     DeleteObject(pill as _);
+    if let Some(Out::App(app)) = &done.out && always { super::openwith::always::set(h, file, Some(app)); }
     match done.out {
-        Some(Out::Browse) => run_other(h, file),
+        Some(Out::Browse) => run_other(h, file, always),
         Some(Out::App(a)) if a.program => run_exe(h, &a.exe, file),
         Some(Out::App(a)) => match find_handler(file, &a) {
             Some(handler) => if let Err(e) = run_handler(&handler, file) { warn(h, &e.message()); },

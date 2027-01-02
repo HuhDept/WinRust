@@ -12,7 +12,11 @@ use windows::{
 };
 use windows_sys::Win32::Graphics::Gdi::{BITMAPINFO, BITMAPINFOHEADER, BI_RGB, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, HBITMAP, SelectObject};
 
+pub(crate) mod always;
+
 const MENU_OTHER: i32 = 0x7000; // "Choose another app…"; the handlers are 1, 2, 3…
+const ALWAYS: i32 = 0x1000; // added to an ID: the same choice in the "Always open … with" submenu
+const ALWAYS_NOT: i32 = MENU_OTHER + ALWAYS + 1; // and what Windows has for the type again
 
 /// What the list shows: the indexes of `found` ((name, exe) of each handler) in the order of the menu. Handlers without a name are
 /// left out; the same name, or the same program under two names, comes once. By name, not by how Windows happened to list them.
@@ -91,6 +95,10 @@ pub(super) unsafe fn take(p: PWSTR) -> String {
 #[derive(Clone)]
 pub(super) struct App { pub name: String, pub exe: String, pub icon: Option<(String, i32)>, pub program: bool }
 
+impl App {
+    fn same(&self, other: &App) -> bool { self.program == other.program && self.name.trim() == other.name.trim() && self.exe.eq_ignore_ascii_case(&other.exe) }
+}
+
 /// `items` in the order of the menu, see `menu_order`; `key` gives the name and the exe of one.
 pub(super) fn ordered<T>(items: Vec<T>, key: impl Fn(&T) -> (&str, &str)) -> Vec<T> {
     let keys: Vec<(String, String)> = items.iter().map(|i| { let (n, e) = key(i); (n.to_string(), e.to_string()) }).collect();
@@ -118,8 +126,8 @@ pub(super) unsafe fn enum_handlers(file: &Path, filter: ASSOC_FILTER) -> Vec<(Ap
 }
 
 /// The programs registered for the file's type, without duplicates, in the order of the menu.
-unsafe fn handlers(file: &Path) -> Vec<(String, Option<(String, i32)>, IAssocHandler)> {
-    ordered(enum_handlers(file, ASSOC_FILTER_RECOMMENDED), |(a, _)| (&a.name, &a.exe)).into_iter().map(|(a, h)| (a.name, a.icon, h)).collect()
+unsafe fn handlers(file: &Path) -> Vec<(App, IAssocHandler)> {
+    ordered(enum_handlers(file, ASSOC_FILTER_RECOMMENDED), |(a, _)| (&a.name, &a.exe))
 }
 
 /// The handler object of `app` (found again by name and exe: the lists of the chooser carry only text).
@@ -135,9 +143,13 @@ pub(super) unsafe fn run_handler(handler: &IAssocHandler, file: &Path) -> window
 
 /// "Choose another app on this PC…": a program picked in a file dialog gets the file as its argument. A program that asks for more
 /// rights shows the usual UAC prompt (ShellExecute), nothing here elevates by itself.
-pub(super) unsafe fn run_other(h: HWND, file: &Path) {
+pub(super) unsafe fn run_other(h: HWND, file: &Path, always: bool) {
     let Some(path) = pick_program(h) else { return };
     if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) {
+        if always {
+            let name = path.file_stem().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+            always::set(h, file, Some(&App { name, exe: path.to_string_lossy().into_owned(), icon: None, program: true }));
+        }
         run_exe(h, &path.to_string_lossy(), file);
     } else {
         cant_start(h, &path.to_string_lossy());
@@ -173,9 +185,11 @@ pub(super) fn cant_start(h: HWND, what: &str) {
 }
 
 /// "Open with…" for one file. Windows' picker first (when Explorer is the shell); without Explorer our own list at the pointer.
+/// A type with a program of its own here gets our list too: only that one shows the choice and takes it back.
 /// Windows' own picker (`OpenWith.exe -Embedding`) returns > 32 without showing a window when Explorer is not the shell (#3559, #3710).
 pub(crate) fn open_with(h: HWND, file: &Path) {
-    if winrust_common::settings::explorer_ready() {
+    let chosen = always::get(file);
+    if chosen.is_none() && winrust_common::settings::explorer_ready() {
         let before = sh::top_windows();
         let r = unsafe { ShellExecuteW(h, w("openas").as_ptr(), w(&file.to_string_lossy()).as_ptr(), ptr::null(), ptr::null(), SW_SHOWNORMAL) } as usize;
         if r > 32 {
@@ -187,18 +201,37 @@ pub(crate) fn open_with(h: HWND, file: &Path) {
         let found = handlers(file);
         let m = CreatePopupMenu();
         let mut bitmaps: Vec<HBITMAP> = vec![];
-        for (i, (name, icon, _)) in found.iter().enumerate() {
-            let bitmap = icon.as_ref().map_or(ptr::null_mut(), |(f, index)| icon_bitmap(f, *index));
-            if bitmap.is_null() { menu::item(m, i + 1, "\u{E7AC}", name, false); } else { menu::item_icon(m, i + 1, name, bitmap); bitmaps.push(bitmap); }
+        let mut list = |m: HMENU, base: usize, on: Option<&App>| {
+            for (i, (app, _)) in found.iter().enumerate() {
+                let (id, name) = (base + i + 1, &*app.name);
+                let bitmap = app.icon.as_ref().map_or(ptr::null_mut(), |(f, index)| icon_bitmap(f, *index));
+                if on.is_some_and(|on| on.same(app)) { menu::item(m, id, "\u{E73E}", name, true); }
+                else if bitmap.is_null() { menu::item(m, id, "\u{E7AC}", name, false); }
+                else { menu::item_icon(m, id, name, bitmap); }
+                if !bitmap.is_null() { bitmaps.push(bitmap); }
+            }
+            if !found.is_empty() { menu::sep(m); }
+            menu::item(m, base + MENU_OTHER as usize, "\u{E712}", tr!("rust_explorer.choose_another_app_on_this_pc"), false);
+        };
+        list(m, 0, None);
+        if let Some(kind) = always::kind(file) {
+            let sub = CreatePopupMenu();
+            // a program from the chooser is none of the type's own
+            if let Some(app) = chosen.as_ref().filter(|c| !found.iter().any(|(a, _)| c.same(a))) { menu::item_state(sub, 0, &app.name, true, true); }
+            list(sub, ALWAYS as usize, chosen.as_ref());
+            if chosen.is_some() { menu::item(sub, ALWAYS_NOT as usize, "\u{E7A7}", tr!("rust_explorer.open_with_as_windows_does"), false); }
+            menu::submenu(m, "\u{E718}", &trf!("rust_explorer.always_open_with", kind), sub);
         }
-        if !found.is_empty() { menu::sep(m); }
-        menu::item(m, MENU_OTHER as usize, "\u{E712}", tr!("rust_explorer.choose_another_app_on_this_pc"), false);
         let id = menu::track_at(h, m, None);
         for b in bitmaps { DeleteObject(b as _); }
-        match id {
-            MENU_OTHER => appchooser::choose(h, file),
+        if id == ALWAYS_NOT { return always::set(h, file, None); }
+        let always = id > ALWAYS && id <= ALWAYS + found.len() as i32 || id == ALWAYS + MENU_OTHER;
+        match if always { id - ALWAYS } else { id } {
+            MENU_OTHER => appchooser::choose(h, file, always),
             i if i >= 1 && (i as usize) <= found.len() => {
-                if let Err(e) = run_handler(&found[i as usize - 1].2, file) { warn(h, &e.message()); }
+                let (app, handler) = &found[i as usize - 1];
+                if always { always::set(h, file, Some(app)); }
+                if let Err(e) = run_handler(handler, file) { warn(h, &e.message()); }
             }
             _ => {}
         }
