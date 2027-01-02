@@ -49,8 +49,15 @@ fn layout(g: &Grid, names: &[String], dir: &Path, home: Option<&str>, theirs: &T
         let Some((cell, fits)) = g.nth_cell(p, theirs.cell) else { continue };
         if fits && taken.insert(cell) { placed.push((cell, name.as_str())); } else { later.push((cell, name.as_str())); }
     }
+    let mut overflow = g.overflow_cells();
+    let mut full = false;
     for (want, name) in later {
-        let cell = g.fallback(&taken, Some(want));
+        let cell = if full {
+            overflow.find(|c| !taken.contains(c)).unwrap_or_else(|| g.overflow(&taken))
+        } else {
+            g.fallback(&taken, Some(want))
+        };
+        if g.loose_cell(cell).is_none() { full = true; }
         taken.insert(cell);
         placed.push((cell, name));
     }
@@ -152,6 +159,17 @@ mod tests {
         assert_eq!(key(r"C:\Users\Public\Desktop\App.lnk", dir, home), r"c:\users\public\desktop\app.lnk");
         assert_eq!(key(BIN, dir, home), BIN.to_lowercase());
         assert_eq!(key(r"C:\Users\u", dir, home), "::{59031a47-3f72-44a7-89c5-5595fe6b30ee}");
+    }
+
+    #[test]
+    fn excess_explorer_icons_omit_offscreen_overflow_from_imported_layout() {
+        let g = grid((100, 90), &[(0, 0, 200, 180)]); // 4 cells
+        let v = run(&g, &[
+            ("a.lnk", mid(0, 0)), ("b.lnk", mid(0, 1)), ("c.lnk", mid(1, 0)),
+            ("d.lnk", mid(1, 1)), ("e.lnk", mid(2, 0)), ("f.lnk", mid(2, 1)),
+        ]);
+        assert_eq!(v.len(), 4);
+        assert!(v.values().all(|&p| g.loose_cell(p).is_some()));
     }
 
     #[test]

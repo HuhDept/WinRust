@@ -167,24 +167,23 @@ impl Grid {
     pub(super) fn free(&self, taken: &HashSet<(i32, i32)>, want: Option<(&Area, (i32, i32))>) -> (i32, i32) {
         self.near(taken, want.map(|(a, w)| (a, w, true)))
     }
-    /// First free virtual cell past the rightmost monitor edge when every on-screen cell is taken.
+    /// Virtual cells in columns past the rightmost monitor edge when every on-screen cell is taken.
     /// Keeps overflow icons from stacking on `(0, 0)` while staying clear of any right-docked taskbar strip.
-    pub(super) fn overflow(&self, taken: &HashSet<(i32, i32)>) -> (i32, i32) {
+    pub(super) fn overflow_cells(&self) -> impl Iterator<Item = (i32, i32)> {
+        const OVERFLOW_MARGIN_COLS: i32 = 4;
         let a = self.areas.first().expect("the primary monitor");
-        let (cx, cy) = (a.cx.max(1), a.cy.max(1));
-        let max_r = self.areas.iter().map(|area| area.r).max().unwrap_or(a.r);
-        let rows = (a.b.saturating_sub(a.oy) / cy).max(1);
-        let base_x = max_r.saturating_add(cx.saturating_mul(4));
-        for col in 0i32.. {
-            let Some(x) = col.checked_mul(cx).and_then(|dx| base_x.checked_add(dx)) else { break; };
-            for row in 0..rows {
-                let c = (x, a.oy.saturating_add(row.saturating_mul(cy)));
-                if !taken.contains(&c) {
-                    return c;
-                }
-            }
-        }
-        (base_x, a.oy)
+        let (cx, cy, oy) = (a.cx.max(1), a.cy.max(1), a.oy);
+        let max_r = self.areas.iter().map(|area| area.r).fold(a.r, i32::max);
+        let rows = (a.b.saturating_sub(oy) / cy).max(1);
+        let base_x = max_r.saturating_add(cx.saturating_mul(OVERFLOW_MARGIN_COLS));
+        (0i32..)
+            .map_while(move |col| col.checked_mul(cx).and_then(|dx| base_x.checked_add(dx)))
+            .flat_map(move |x| (0..rows).map(move |row| (x, oy.saturating_add(row.saturating_mul(cy)))))
+    }
+    /// First free virtual cell past the rightmost monitor edge when every on-screen cell is taken.
+    pub(super) fn overflow(&self, taken: &HashSet<(i32, i32)>) -> (i32, i32) {
+        self.overflow_cells().find(|c| !taken.contains(c))
+            .unwrap_or_else(|| self.overflow_cells().next().expect("at least one overflow cell"))
     }
     /// `free` with a choice, the third part of the wish: stay on monitor `a` while it has a free cell, or take the nearest
     /// free cell on any monitor, as main does for a new item made at a click and for an icon that lost its place (#1763).

@@ -65,15 +65,21 @@ pub(super) fn plan_later(
 
     let mut placements = Vec::with_capacity(order.len());
     let mut new_entries = Vec::new();
+    let mut overflow = grid.overflow_cells();
+    let mut full = false;
     for i in order {
-        let cell = if let Some((_, pt)) = pending.filter(|_| is_pending(i)) {
+        let cell = if full {
+            overflow.find(|c| !taken.contains(c)).unwrap_or_else(|| grid.overflow(taken))
+        } else if let Some((_, pt)) = pending.filter(|_| is_pending(i)) {
             grid.near(taken, Some((grid.area(pt), click_cell(grid, pt), false)))
         } else {
             grid.fallback(taken, old.get(&names[i]).copied())
         };
+        let on_screen = grid.loose_cell(cell).is_some();
+        if !on_screen { full = true; }
         taken.insert(cell);
         placements.push((i, cell));
-        if !old.contains_key(&names[i]) && grid.cells.contains(&cell) {
+        if !old.contains_key(&names[i]) && on_screen {
             new_entries.push((names[i].clone(), cell));
         }
     }
