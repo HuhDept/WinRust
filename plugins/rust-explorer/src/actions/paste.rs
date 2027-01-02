@@ -65,11 +65,16 @@ thread_local! {
 fn direct_copy(paths: &[PathBuf], dir: &Path, cut: bool) -> bool {
     // our copier leaves folder links out (no loops): one copied on its own goes to the shell, which copies what it shows
     if !cut && paths.iter().any(|p| jobs::is_folder_link(p)) { return false; }
-    !(cut && paths.iter().all(|p| jobs::same_volume(p, dir))) && jobs::can_fast_copy(paths, dir) && !jobs::clashes(paths, dir) && jobs::writable(dir)
+    !shell_move_needed(paths, dir, cut) && jobs::can_fast_copy(paths, dir) && !jobs::clashes(paths, dir) && jobs::writable(dir)
+}
+
+// Let the shell rename same-volume items even when other selected items need a cross-volume move.
+fn shell_move_needed(paths: &[PathBuf], dir: &Path, cut: bool) -> bool {
+    cut && paths.iter().any(|p| jobs::same_volume(p, dir))
 }
 
 /// Starts a copy or move without blocking the UI thread: clean local copies/cross-volume moves use our parallel copier
-/// (`jobs::copy`); conflicts, same-volume moves, folder links, protected folders and portable devices run `IFileOperation`
+/// (`jobs::copy`); conflicts, moves containing same-volume items, folder links, protected folders and portable devices run `IFileOperation`
 /// on a background STA worker thread (`shell_transfer`). Returns `true` if a transfer was started or queued.
 pub(crate) fn start_transfer(
     h: HWND,
@@ -216,6 +221,14 @@ pub(crate) fn drain_queued(h: HWND) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mixed_volume_moves_keep_same_volume_items_on_the_shell_path() {
+        let paths = [PathBuf::from(r"C:\one"), PathBuf::from(r"D:\two")];
+        assert!(shell_move_needed(&paths, Path::new(r"D:\dest"), true));
+        assert!(!shell_move_needed(&paths, Path::new(r"E:\dest"), true));
+        assert!(!shell_move_needed(&paths, Path::new(r"D:\dest"), false));
+    }
 
     #[test]
     fn a_folder_link_is_not_left_to_our_copier() {
