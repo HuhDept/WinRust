@@ -8,6 +8,7 @@ use std::{
 mod channel;
 mod close;
 mod dev_prefs;
+mod notification_state;
 mod notify;
 pub mod owned;
 mod paths;
@@ -35,6 +36,7 @@ pub use dev_prefs::{
     write_dev_progress_in, write_dev_progress_owned,
 };
 
+pub use notification_state::{defer_update_notification, is_fullscreen_or_busy};
 pub use notify::{
     DevLaunchPlan, DevNoticeAction, UpdateNotice, filter_stable_release,
     filter_stable_release_for, format_notice_uri, format_updater_args, parse_dev_uri,
@@ -56,7 +58,7 @@ pub use transition::{
 pub use transition::write_atomic;
 pub use updates::{
     RELEASE_BASE, RELEASES_FIT_CPU, check_latest_unelevated, friendly_update_error,
-    is_fullscreen_or_busy, is_up_to_date, latest_stable_version, no_release_for_cpu,
+    is_up_to_date, latest_stable_version, no_release_for_cpu,
     parse_apply_uri, parse_manifest_version, parse_ver, stable_installer_asset,
     stable_installer_asset_for, stable_manifest_names, stable_manifest_names_for, up_to_date,
 };

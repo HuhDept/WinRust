@@ -148,9 +148,7 @@ fn remind(version: &str, again: Option<std::time::Duration>) {
 }
 
 /// Launches the fullscreen-safe update popup (`WinRust Updater.exe --notify <ver>`).
-/// From an interactive session it checks `is_fullscreen_or_busy()` first; from Session 0 (SYSTEM)
-/// it launches into the active console user's session so the popup itself checks fullscreen state there.
-/// False when nobody saw it.
+/// The popup checks fullscreen state in the interactive session and reports whether it was shown.
 pub(crate) fn notify_user_update(version: &str) -> bool {
     let exe = {
         let s = self_exe();
@@ -172,14 +170,28 @@ pub(crate) fn notify_user_update(version: &str) -> bool {
         ProcessIdToSessionId(std::process::id(), &mut my_session) != 0
     };
     if ok && my_session != 0 {
-        return !i18n::install::is_fullscreen_or_busy() && Command::new(exe).args(["--notify", version]).creation_flags(0x0800_0000).spawn().is_ok();
+        use std::os::windows::io::AsRawHandle;
+        if i18n::install::defer_update_notification() {
+            return false;
+        }
+        return Command::new(exe).args(["--notify", version]).creation_flags(0x0800_0000).spawn()
+            .is_ok_and(|child| notify_was_shown(child.as_raw_handle()));
     }
     // Session 0 (SYSTEM watcher): launch inside the active console user's session.
     spawn_notify_in_console_session(&exe, version)
 }
 
-/// Exit code of `--notify` when a fullscreen program kept the popup away.
+/// Exit code of `--notify` when the notice was deferred or could not be shown.
 pub(crate) const NOTIFY_SUPPRESSED: u32 = 3;
+
+fn notify_was_shown(process: HANDLE) -> bool {
+    use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
+    let mut code = 0;
+    unsafe {
+        // The custom popup closes after 20 seconds.
+        WaitForSingleObject(process, 60_000) == WAIT_OBJECT_0 && GetExitCodeProcess(process, &mut code) != 0 && code == 0
+    }
+}
 
 pub(super) fn spawn_notify_in_console_session(exe: &Path, version: &str) -> bool {
     use windows_sys::Win32::{
@@ -187,7 +199,7 @@ pub(super) fn spawn_notify_in_console_session(exe: &Path, version: &str) -> bool
         System::{
             Environment::{CreateEnvironmentBlock, DestroyEnvironmentBlock},
             RemoteDesktop::{WTSGetActiveConsoleSessionId, WTSQueryUserToken},
-            Threading::{CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT, CreateProcessAsUserW, GetExitCodeProcess, PROCESS_INFORMATION, STARTUPINFOW, WaitForSingleObject},
+            Threading::{CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT, CreateProcessAsUserW, PROCESS_INFORMATION, STARTUPINFOW},
         },
     };
     unsafe {
@@ -236,11 +248,9 @@ pub(super) fn spawn_notify_in_console_session(exe: &Path, version: &str) -> bool
         if !started {
             return false;
         }
-        let mut code = 0;
-        WaitForSingleObject(pi.hProcess, 60_000); // the popup closes itself after 20 s
-        GetExitCodeProcess(pi.hProcess, &mut code);
+        let shown = notify_was_shown(pi.hProcess);
         CloseHandle(pi.hProcess);
         CloseHandle(pi.hThread);
-        code != NOTIFY_SUPPRESSED
+        shown
     }
 }

@@ -303,7 +303,7 @@ fn eligible(h: HWND) -> bool {
 }
 
 /// The desktop itself (Explorer's, or the rust-explorer one, which also registers as "Progman") must never be minimized.
-fn is_desktop(h: HWND) -> bool {
+pub(crate) fn is_desktop(h: HWND) -> bool {
     let mut cls = [0u16; 32];
     let n = unsafe { GetClassNameW(h, cls.as_mut_ptr(), cls.len() as i32) } as usize;
     is_desktop_class(&String::from_utf16_lossy(&cls[..n]))

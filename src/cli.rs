@@ -249,7 +249,7 @@ pub(crate) fn cli(args: &[String]) -> i32 {
             let online = internet_online();
             let ver = tracked_version();
             let comps: Vec<&str> = i18n::install::installed_components().into_iter().map(|(id, _)| id).collect();
-            let busy = i18n::install::is_fullscreen_or_busy();
+            let busy = i18n::install::defer_update_notification();
             let res = if online { probe_latest() } else { Ok(None) };
             say(&format!("online={online} metered={} fullscreen_busy={busy} installed={ver} components={comps:?} probe={res:?}", metered()));
             Ok(String::new())
@@ -257,7 +257,7 @@ pub(crate) fn cli(args: &[String]) -> i32 {
         #[cfg(debug_assertions)]
         ["--debug-notify"] => {
             let shown = notify_ui::show("v0.8.8", false);
-            say(&format!("debug-notify: shown={shown} (false means suppressed due to fullscreen/busy mode)"));
+            say(&format!("debug-notify: shown={shown}"));
             Ok(String::new())
         }
         #[cfg(debug_assertions)]
