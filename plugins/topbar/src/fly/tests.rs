@@ -471,6 +471,31 @@ mod fly_tests {
     }
 
     #[test]
+    fn language_button_toggles_only_its_picker() {
+        let _guard = START_PANEL_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        unsafe {
+            SetProcessDPIAware();
+            init(GetModuleHandleW(null()));
+            assert!(crate::tip_text(crate::LANG).is_empty());
+            super::menu(200, None, vec![super::MItem::new("Other")], |_| {});
+            let other = FH.get();
+            let click = || crate::click(crate::LANG, true, false);
+            click();
+            assert!(is_open(Kind::Menu) && !FH.get().is_null() && FH.get() != other);
+            super::MHEAD.with_borrow(|head| {
+                let (_, glyph, title, _) = head.as_ref().unwrap();
+                assert_eq!((*glyph, title.as_str()), ("\u{E765}", "Язык"));
+            });
+            super::MITEMS.with_borrow(|items| assert!(items.last().unwrap().settings_footer));
+            click();
+            assert!(!is_open(Kind::Menu));
+            click();
+            assert!(is_open(Kind::Menu));
+            close_now();
+        }
+    }
+
+    #[test]
     fn repeated_menu_replaces_previous_window_cleanly_and_dismisses_on_esc() {
         use super::*;
         struct Reset { prev_bar: isize, bar: HWND }

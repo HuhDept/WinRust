@@ -59,11 +59,19 @@ thread_local! {
 }
 use windows_sys::Win32::{System::SystemServices::LANG_CHINESE, UI::Input::Ime::ImmGetDefaultIMEWnd};
 
+pub(super) unsafe fn installed() -> Vec<HKL> {
+    let count = GetKeyboardLayoutList(0, null_mut()).max(0);
+    let mut list = vec![null_mut(); count as usize];
+    if count > 0 {
+        let written = GetKeyboardLayoutList(count, list.as_mut_ptr());
+        list.truncate(written.clamp(0, count) as usize);
+    }
+    list
+}
+
 /// The installed keyboard layouts and the one the app in front uses.
 pub(crate) unsafe fn layouts() -> (Vec<HKL>, HKL) {
-    let mut l: [HKL; 32] = [null_mut(); 32];
-    let n = GetKeyboardLayoutList(32, l.as_mut_ptr()).clamp(0, 32) as usize;
-    (l[..n].to_vec(), GetKeyboardLayout(input_thread(app_window())))
+    (installed(), GetKeyboardLayout(input_thread(app_window())))
 }
 
 /// The thread whose layout window `w` types with. A console window reports the thread of the program inside it, which has no

@@ -81,6 +81,12 @@ pub(in crate::fly::draw) unsafe fn paint_menu(dc: HDC, k: Kind, w: i32, f_txt: H
                 if it.sep {
                     fill(dc, RECT { left: rc.left + sc(6), top: rc.top - sc(5), right: rc.right - sc(6), bottom: rc.top - sc(5) + 1 }, pal().line, 0);
                 }
+                if it.settings_footer {
+                    g(*a, *rc, pal().bg, mix(pal().bg, pal().text, 0.05), sc(10));
+                    SelectObject(dc, f_txt);
+                    text(dc, &it.label, *rc, pal().accent, DT_CENTER);
+                    continue;
+                }
                 let col = if it.danger { BAD } else { pal().text };
                 if !it.sub.is_empty() {
                     let row = RECT { top: rc.top + sc(1), bottom: rc.bottom - sc(1), ..*rc };

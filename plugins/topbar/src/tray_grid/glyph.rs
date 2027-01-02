@@ -221,8 +221,7 @@ pub(super) fn fit_optical_rect(
 }
 
 /// Draws a system status glyph fitted into the shared DPI-only grid box along its optical em-square axis.
-pub(crate) unsafe fn ink_glyph(dc: HDC, s: &str, cell: RECT, color: u32) -> (i32, i32) {
-    let (bw, bh) = metrics().glyph_box();
+pub(crate) unsafe fn ink_glyph(dc: HDC, s: &str, cell: RECT, color: u32, (bw, bh): (i32, i32)) -> (i32, i32) {
     let scale = display_scale();
     let cell_w = (cell.right - cell.left).max(1);
     let cell_h = (cell.bottom - cell.top).max(1);

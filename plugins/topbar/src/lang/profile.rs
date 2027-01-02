@@ -19,7 +19,7 @@ thread_local! {
     static MANAGER: Option<ITfInputProcessorProfileMgr> = unsafe {
         CoCreateInstance(&CLSID_TF_InputProcessorProfiles, None, CLSCTX_INPROC_SERVER).ok()
     };
-    static CURRENT: RefCell<Option<Indicator>> = const { RefCell::new(None) };
+    static CURRENT: Cell<Option<Profile>> = const { Cell::new(None) };
 }
 
 impl Profile {
@@ -87,20 +87,9 @@ pub(super) unsafe fn enabled(lang: u16) -> Vec<Profile> {
     tips
 }
 
-struct Indicator {
-    tip: Profile,
-    name: String,
-}
-
 pub(super) unsafe fn update(layout: HKL) -> bool {
     let tip = active(layout);
-    if CURRENT.with_borrow(|old| old.as_ref().map(|i| i.tip)) == tip { return false }
-    CURRENT.set(tip.map(|tip| Indicator { tip, name: tip.name() }));
-    true
-}
-
-pub(crate) fn current_name() -> String {
-    CURRENT.with_borrow(|i| i.as_ref().map(|i| i.name.clone())).unwrap_or_else(|| unsafe { layout_names(layouts().1).0 })
+    CURRENT.replace(tip) != tip
 }
 
 /// Draws the input language label as plain ink-centered text (never Windows' full-bleed square IME HICON,
