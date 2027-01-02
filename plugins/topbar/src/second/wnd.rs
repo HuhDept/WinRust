@@ -209,7 +209,8 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
         WM_LBUTTONUP if floats(hwnd) => dock_mouse::release_at(hwnd, x),
         WM_LBUTTONDOWN | WM_MBUTTONDOWN if floats(hwnd) => dock_mouse::press_at(hwnd, x, msg, wp),
         WM_RBUTTONDOWN if floats(hwnd) => dock_mouse::right_click(hwnd, x),
-        WM_RBUTTONUP if floats(hwnd) => {}
+        WM_RBUTTONUP if floats(hwnd) => dock_mouse::release_right_at(hwnd, x),
+        WM_CAPTURECHANGED if floats(hwnd) => dock_mouse::cancel_right(hwnd),
         WM_MOUSEMOVE => {
             if crate::dim::amount(hwnd) > 0 {
                 crate::dim::wake(BAR.load(Relaxed) as HWND);

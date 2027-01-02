@@ -7,6 +7,7 @@ use crate::{BELL, TASKVIEW, VOL_I};
 
 thread_local! {
     static HELD: RefCell<Option<(isize, String)>> = const { RefCell::new(None) }; // the tray icon pressed, and on which dock
+    static RHELD: Cell<Option<(isize, usize, u32, [u8; 16])>> = const { Cell::new(None) }; // (dock hwnd, icon hwnd, uid, guid) awaiting WM_RBUTTONUP
 }
 
 /// The panel, menu or tray flyout a click here opened comes to this dock: the main dock's code opens it at the main one.
@@ -22,6 +23,7 @@ unsafe fn bring_here(hwnd: HWND, h: i32, cx: i32) {
 pub(super) unsafe fn press_at(hwnd: HWND, x: i32, msg: u32, wp: WPARAM) {
     let h = hit(hwnd, x);
     HELD.set(None);
+    cancel_right(hwnd);
     if h == NONE {
         if msg == WM_LBUTTONDOWN && fly::any_open() { fly::close(); }
         return;
@@ -47,11 +49,32 @@ pub(super) unsafe fn release_at(hwnd: HWND, x: i32) {
     }
 }
 
+pub(super) unsafe fn cancel_right(hwnd: HWND) {
+    if RHELD.take().is_some() && GetCapture() == hwnd {
+        ReleaseCapture();
+    }
+}
+
+pub(super) unsafe fn release_right_at(hwnd: HWND, x: i32) {
+    let Some((on, icon_hwnd, uid, guid)) = RHELD.take() else { return };
+    if GetCapture() == hwnd { ReleaseCapture(); }
+    let h = hit(hwnd, x);
+    if on == hwnd as isize && tray::tray_owner(h) == Some((icon_hwnd, uid, guid)) {
+        click(h, false, false);
+    }
+}
+
 pub(super) unsafe fn right_click(hwnd: HWND, x: i32) {
     let h = hit(hwnd, x);
     let cx = button_cx(hwnd, h).unwrap_or_else(|| screen_x(hwnd, x));
+    cancel_right(hwnd);
     if h != NONE {
         press(hwnd, h);
+    }
+    if let Some(owner) = tray::tray_owner(h) {
+        RHELD.set(Some((hwnd as isize, owner.0, owner.1, owner.2)));
+        SetCapture(hwnd);
+        return;
     }
     match h {
         NONE => fly::context_menu(cx),

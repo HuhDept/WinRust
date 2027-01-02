@@ -160,7 +160,7 @@ pub(crate) unsafe fn fly_toggle() {
         super::fly_wnd::hide_tray_flyout(w);
         return;
     }
-    TRAY_MENU_OWNER.set(0);
+    super::fly_wnd::clear_tray_menu();
     FHOT.set(-1);
     FLY_OVER.set((null_mut(), 0));
     let (x, y, fw, fh) = fly_layout(w, now_ms());

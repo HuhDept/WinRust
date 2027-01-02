@@ -1,62 +1,12 @@
-//! topbar: tray icon clicks, bar vs overflow ordering, and persisted overflow order.
+//! topbar: bar vs overflow tray icon ordering and persisted overflow order.
 
 use super::*;
+pub(super) use super::click::post_icon_at;
+#[cfg(test)]
+pub(super) use super::click::packed_position;
 
 thread_local! {
     pub(super) static OVER_ORDER: RefCell<OverflowOrder> = RefCell::new(OverflowOrder::read(appdata_file("topbar-overflow-order.txt")));
-    static LAST_CLICK: Cell<(usize, u32, u32)> = const { Cell::new((0, 0, 0)) }; // (icon window, icon id, tick) of the last left click
-}
-
-
-pub(super) fn packed_position(pt: POINT) -> usize {
-    ((pt.x as u32 & 0xffff) | (pt.y as u32) << 16) as usize
-}
-
-pub(super) unsafe fn post_icon(hwnd: HWND, uid: u32, cb: u32, ver: u32, ev: u32) {
-    let mut pt = POINT::default();
-    if ver >= 4 { GetCursorPos(&mut pt); }
-    post_icon_at(hwnd, uid, cb, ver, ev, pt);
-}
-
-pub(super) unsafe fn post_icon_at(hwnd: HWND, uid: u32, cb: u32, ver: u32, ev: u32, pt: POINT) {
-    if ver >= 4 {
-        PostMessageW(hwnd, cb, packed_position(pt), (ev | (uid & 0xffff) << 16) as isize);
-    } else {
-        PostMessageW(hwnd, cb, uid as usize, ev as isize);
-    }
-}
-
-/// Posts the same messages explorer would for a click on the icon; the app shows its own window or menu.
-pub(crate) unsafe fn tray_click(t: (HWND, u32, u32, u32), left: bool) {
-    let (hwnd, uid, cb, ver) = t;
-    if cb == 0 || hwnd.is_null() {
-        return;
-    }
-    let mut pid = 0u32;
-    GetWindowThreadProcessId(hwnd, &mut pid);
-    AllowSetForegroundWindow(pid); // so the app can bring its popup menu to the front
-    let post = |ev| post_icon(hwnd, uid, cb, ver, ev);
-    // what Explorer sends: the raw button messages always, plus NIN_SELECT / WM_CONTEXTMENU from version 3 on
-    // (Explorer sends these for version 3 icons too, and icons that only show their menu on WM_CONTEXTMENU missed
-    // the right click when it was sent only for version 4). Many apps open only on the button-up or the double click
-    // (Steam), so NIN_SELECT alone left them dead (#115).
-    let now = windows_sys::Win32::System::SystemInformation::GetTickCount();
-    let prev = if left { LAST_CLICK.replace((hwnd as usize, uid, now)) } else { (0, 0, 0) };
-    let double = left && (prev.0, prev.1) == (hwnd as usize, uid) && now.wrapping_sub(prev.2) <= GetDoubleClickTime();
-    if double {
-        LAST_CLICK.set((0, 0, 0)); // a third click starts a new pair
-    }
-    match (left, ver >= 3) {
-        (true, v3) => {
-            [WM_LBUTTONDOWN, WM_LBUTTONUP].into_iter().for_each(post);
-            if v3 { post(0x400); } // NIN_SELECT
-            if double { post(WM_LBUTTONDBLCLK); }
-        }
-        (false, v3) => {
-            [WM_RBUTTONDOWN, WM_RBUTTONUP].into_iter().for_each(post);
-            if v3 { post(WM_CONTEXTMENU); }
-        }
-    }
 }
 
 fn with_tray<R>(f: impl FnOnce(&[TIcon], &[String], bool) -> R) -> R {

@@ -5,6 +5,13 @@ use crate::*;
 
 thread_local! {
     static WHEEL_REST: Cell<(i32, i32)> = const { Cell::new((NONE, 0)) }; // see wheel_steps
+    static TRAY_RPRESS: Cell<Option<(usize, u32, [u8; 16])>> = const { Cell::new(None) }; // tray icon (hwnd, uid, guid) awaiting WM_RBUTTONUP
+}
+
+unsafe fn cancel_tray_rpress(hwnd: HWND) {
+    if TRAY_RPRESS.take().is_some() && GetCapture() == hwnd {
+        ReleaseCapture();
+    }
 }
 
 /// Whole notches (up is positive) a wheel message completes. A touchpad or a free-spinning wheel sends many messages of less
@@ -186,9 +193,23 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
         }
         WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN => {
             tray::hover::leave(hwnd);
+            cancel_tray_rpress(hwnd);
             let x = (lp & 0xffff) as i16 as i32;
             let y = (lp >> 16) as i16 as i32;
             let h = hit(hwnd, x, y);
+            // Fire tray right-click menus on WM_RBUTTONUP (matching Explorer and second/wnd.rs) so the
+            // physical button is released before Qt tracks its popup menu (#5127).
+            if msg == WM_RBUTTONDOWN
+                && let Some(owner) = tray::tray_owner(h)
+            {
+                TRAY_RPRESS.set(Some(owner));
+                SetCapture(hwnd);
+                hide_tip(hwnd);
+                thumbs::hide_preview();
+                press(h);
+                InvalidateRect(hwnd, null(), 0);
+                return;
+            }
             if msg == WM_LBUTTONDOWN
                 && let Some(button) = button_key(h) {
                     if fly::any_open() { fly::close(); }
@@ -257,7 +278,17 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
                 InvalidateRect(hwnd, null(), 0);
             }
         }
-        WM_CAPTURECHANGED => { TRAY_DRAG.take(); if BUTTON_DRAG.take().is_some_and(|d| d.moved) { save_button_order(); } }
+        WM_RBUTTONUP => {
+            if let Some(pressed) = TRAY_RPRESS.take() {
+                if GetCapture() == hwnd { ReleaseCapture(); }
+                let h = hit(hwnd, (lp & 0xffff) as i16 as i32, (lp >> 16) as i16 as i32);
+                if tray::tray_owner(h) == Some(pressed) {
+                    click(h, false, false);
+                    InvalidateRect(hwnd, null(), 0);
+                }
+            }
+        }
+        WM_CAPTURECHANGED => { TRAY_DRAG.take(); cancel_tray_rpress(hwnd); if BUTTON_DRAG.take().is_some_and(|d| d.moved) { save_button_order(); } }
         _ => {}
     }
 }

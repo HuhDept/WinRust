@@ -55,7 +55,7 @@ mod tray_flyout_tests {
             let at = (sc(18) << 16 | sc(18)) as LPARAM;
             for (click, release) in [(WM_LBUTTONDOWN, WM_LBUTTONUP), (WM_RBUTTONDOWN, WM_RBUTTONUP)] {
                 fly_proc(flyout, click, 0, at);
-                if click == WM_LBUTTONDOWN { fly_proc(flyout, WM_LBUTTONUP, 0, at); }
+                fly_proc(flyout, release, 0, at);
                 assert_ne!(IsWindowVisible(flyout), 0);
                 let mut message = MSG::default();
                 assert_ne!(PeekMessageW(&mut message, owner, CALLBACK, CALLBACK, PM_REMOVE), 0);
@@ -73,6 +73,7 @@ mod tray_flyout_tests {
             assert_eq!(IsWindowVisible(flyout), 0);
             ShowWindow(flyout, SW_SHOWNA);
             fly_proc(flyout, WM_RBUTTONDOWN, 0, at);
+            fly_proc(flyout, WM_RBUTTONUP, 0, at);
             tray_foreground_changed(owner, pid);
             assert_ne!(IsWindowVisible(flyout), 0);
             tray_foreground_changed(owner, 0); // a foreground change outside the app's menu
