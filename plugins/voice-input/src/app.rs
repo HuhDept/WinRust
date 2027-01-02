@@ -25,7 +25,7 @@ impl State {
             fade_done: false,
             last_tick: None,
             scope: dot_scope::Scope::new(),
-            level: 0.0,
+            level: -120.0,
         }
     }
 

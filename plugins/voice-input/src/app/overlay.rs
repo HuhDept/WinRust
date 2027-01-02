@@ -107,7 +107,7 @@ pub(super) fn animate(hwnd: Handle) {
         }
         let input = match &mut s.session {
             Session::Recording(rec, _) => rec.level(),
-            _ => 0.0,
+            _ => -120.0,
         };
         s.level = input;
         !matches!(s.session, Session::Idle) || !s.fade_done

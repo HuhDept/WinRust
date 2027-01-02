@@ -120,7 +120,6 @@ pub(crate) fn render(
 
     for py in 0..pixel_h {
         let ly = (py as f32 + 0.5) * inv_scale - cy;
-        let scanline = if py % 2 == 0 { 1.0 } else { 0.92 };
 
         for px in 0..pixel_w {
             let lx = (px as f32 + 0.5) * inv_scale - cx;
@@ -173,7 +172,7 @@ pub(crate) fn render(
                             let row_falloff = 1.0 - 0.7 * sstep(0.35, 0.95, dcy.abs() / half_h.max(1.0));
                             let floor_a = 0.07 * row_falloff * frame.presence;
                             let gamma = 0.9 * (1.4 - 0.4 * fresh);
-                            let alpha = (floor_a + (0.96 - floor_a) * power.powf(gamma)) * mask * scanline;
+                            let alpha = (floor_a + (0.96 - floor_a) * power.powf(gamma)) * mask;
 
                             let size_boost = 1.0 + (0.82 + 0.18 * fresh - 1.0) * sstep(0.03, 0.2, power);
                             let dot_r = (0.25 + 0.17 * power.powf(0.6)) * size_boost * PITCH;
@@ -211,7 +210,7 @@ mod tests {
     #[test]
     fn idle_and_recording_render_premultiplied_alpha() {
         let mut scope = dot_scope::Scope::new();
-        let idle_frame = scope.step(1.0 / 60.0, 0.0);
+        let idle_frame = scope.step(1.0 / 60.0, -120.0);
         let idle = render(62, 62, 1.0, Mode::Idle, BUTTON as f32, BUTTON as f32, idle_frame, &scope.dots);
         assert_eq!(idle.len(), 62 * 62);
         // Corner should be nearly transparent (outside shadow).
@@ -222,10 +221,10 @@ mod tests {
         scope.set_phase(dot_scope::Phase::Recording);
         let mut f = idle_frame;
         for _ in 0..15 {
-            f = scope.step(1.0 / 60.0, 0.8);
+            f = scope.step(1.0 / 60.0, -20.0);
         }
-        let rec = render(172, 60, 1.0, Mode::Recording, f.width, PILL_H as f32, f, &scope.dots);
-        assert_eq!(rec.len(), 172 * 60);
+        let rec = render(136, 50, 1.0, Mode::Recording, f.width, PILL_H as f32, f, &scope.dots);
+        assert_eq!(rec.len(), 136 * 50);
         // Active recording should have warm orange pixels (R > G > B).
         let has_orange = rec.iter().any(|&px| {
             let r = (px >> 16) & 0xff;

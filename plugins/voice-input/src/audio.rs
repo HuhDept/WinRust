@@ -97,7 +97,7 @@ impl Recording {
         if unsafe { waveInOpen(&mut h, u32::MAX, &f, 0, 0, 0) } != 0 {
             return Err(t!("Микрофон недоступен", "Microphone unavailable", tw: "麥克風無法使用", zh: "麦克风不可用").into());
         }
-        let mut rec = Self { h, blocks: VecDeque::new(), data: Vec::new(), level: 0.0, failed: false };
+        let mut rec = Self { h, blocks: VecDeque::new(), data: Vec::new(), level: -120.0, failed: false };
         let size = size_of::<Header>() as u32;
         for _ in 0..BLOCK_COUNT {
             let mut block = Block::new();
@@ -179,9 +179,9 @@ fn pcm_level(bytes: &[u8]) -> f32 {
         energy += sample * sample;
         count += 1;
     }
-    if count == 0 || energy == 0.0 { return 0.0; }
-    let db = 20.0 * (energy / count as f64).sqrt().log10();
-    ((db + 55.0) / 43.0).clamp(0.0, 1.0) as f32
+    if count == 0 { return -120.0; }
+    let rms = (energy / count as f64).sqrt() as f32;
+    20.0 * (rms.max(0.0) + 1e-6).log10()
 }
 
 #[cfg(test)]
@@ -197,11 +197,10 @@ mod tests {
     #[test]
     fn rms_tracks_signal_and_ignores_silence() {
         let signal = |v: i16| v.to_le_bytes().repeat(100);
-        assert_eq!(pcm_level(&[]), 0.0);
-        assert_eq!(pcm_level(&signal(0)), 0.0);
-        assert_eq!(pcm_level(&signal(1)), 0.0);
+        assert_eq!(pcm_level(&[]), -120.0);
+        assert_eq!(pcm_level(&signal(0)), -120.0);
         assert!(pcm_level(&signal(1000)) > pcm_level(&signal(100)));
-        assert!(pcm_level(&signal(30000)) > 0.95);
-        assert_eq!(pcm_level(&[1]), 0.0);
+        assert!(pcm_level(&signal(30000)) > -2.0);
+        assert_eq!(pcm_level(&[1]), -120.0);
     }
 }

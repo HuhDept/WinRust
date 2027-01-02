@@ -1,28 +1,39 @@
 //! Braided phosphor dot-matrix oscilloscope ported from Hex (MIT License).
 //! Source: https://github.com/anomalyco/hex (src/rune_hud/dot_scope.rs, scope.rs)
 
+mod auto_level;
 pub(crate) mod spring;
+mod trace;
 
 use std::f32::consts::TAU;
 
+use auto_level::AutoLevel;
+use spring::{FADE, MORPH, Spring};
+use trace::{Envelope, SPATIAL, STEP, Scan, Trace, Voice, pass_position, smoothstep};
+
 pub(crate) const COLS: usize = 43;
 pub(crate) const ROWS: usize = 9;
-pub(crate) const PITCH: f32 = 3.1;
-pub(crate) const RECORDING_W: f32 = 148.0;
-pub(crate) const PROCESSING_W: f32 = 100.0;
-pub(crate) const PILL_H: f32 = 36.0;
+pub(crate) const PITCH: f32 = 2.6;
+pub(crate) const RECORDING_W: f32 = 112.0;
+pub(crate) const PROCESSING_W: f32 = 76.0;
+pub(crate) const PILL_H: f32 = 26.0;
 
-const STEP_DT: f32 = 1.0 / 240.0;
-const BASE_HISTORY_HZ: f32 = 150.0;
-const RESPONSE_HZ: f32 = 6.5;
-const RELEASE_S: f32 = 0.15;
-const BRAID_SPEED: f32 = 1.0;
-const HELIX_CYCLES: f32 = 1.6;
+const SAMPLES_PER_COLUMN: usize = 3;
+const SAMPLES: usize = (COLS - 1) * SAMPLES_PER_COLUMN + 1;
+const START_WIDTH: f32 = 30.0;
+const ENTER: f32 = 0.42;
+const PHOSPHOR_HEAD: f32 = 0.15;
 const PHOSPHOR: f32 = 0.6;
+const BREATH_PERIOD: f32 = 5.5;
+const WORK_HELIX: f32 = 2.6;
+const FLOW_SPACING: f32 = 0.7;
+const CARRIER_REST: f32 = 0.14;
+const HELIX_CYCLES: f32 = 1.6;
+const HISTORY_SPEED: f32 = 150.0;
 const SHIMMER_PASS: f32 = 0.55;
 const SHIMMER: f32 = 1.0;
 
-/// Warm amber-orange CRT phosphor palette (sRGB 0..1).
+/// Warm amber-orange phosphor palette (sRGB 0..1).
 pub(crate) const RECORDING_BASE: [f32; 3] = [1.0, 0.54, 0.08];
 pub(crate) const RECORDING_CORE: [f32; 3] = [1.0, 0.80, 0.36];
 pub(crate) const PROCESSING_BASE: [f32; 3] = [0.95, 0.46, 0.10];
@@ -43,71 +54,55 @@ pub(crate) struct Frame {
     pub(crate) glow: f32,
 }
 
-struct Voice {
-    env: f32,
-    phase: f32,
-    braid: f32,
-    history: [f32; COLS],
-    head: usize,
-    tick: f32,
-}
-
-impl Voice {
-    fn new() -> Self {
-        Self { env: 0.0, phase: 0.0, braid: 0.0, history: [0.0; COLS], head: 0, tick: 0.0 }
-    }
-
-    fn reset(&mut self) {
-        *self = Self::new();
-    }
-
-    fn step(&mut self, dt: f32, loudness: f32) {
-        let target = loudness.clamp(0.0, 1.0);
-        let rate = if target > self.env {
-            RESPONSE_HZ * 3.0
-        } else {
-            1.0 / RELEASE_S
-        };
-        self.env += (target - self.env) * (1.0 - (-dt * rate).exp());
-        self.phase = (self.phase + dt * (1.8 + 4.8 * self.env)) % TAU;
-        self.braid = (self.braid + dt * BRAID_SPEED * (0.9 + 1.4 * self.env)) % TAU;
-
-        self.tick += dt * BASE_HISTORY_HZ;
-        while self.tick >= 1.0 {
-            self.tick -= 1.0;
-            self.head = (self.head + 1) % COLS;
-            self.history[self.head] = self.env;
-        }
-    }
-
-    fn column_energy(&self, col: usize, center: f32) -> f32 {
-        let dist = ((col as f32 - center).abs()).round() as usize;
-        let idx = (self.head + COLS - (dist % COLS)) % COLS;
-        self.history[idx]
-    }
-}
-
 pub(crate) struct Scope {
     phase: Phase,
-    voice: Voice,
-    width_spring: spring::Spring,
-    proc_spring: spring::Spring,
-    work_t: f32,
-    work_mix: f32,
-    accum: f32,
+    elapsed: f32,
+    flow_offset: f32,
+    flow_turn: f32,
+    auto: AutoLevel,
+    voices: [Voice; 2],
+    traces: [Trace; 2],
+    live: f32,
+    carrier: f32,
+    time: f32,
+    steps: u64,
+    pending: f32,
+    head: [[f32; COLS * ROWS]; 2],
+    tail: [[f32; COLS * ROWS]; 2],
+    ys: [[f32; SAMPLES]; 2],
+    brightness: [[f32; SAMPLES]; 2],
+    grid: f32,
+    width: Spring,
+    cool: Spring,
     pub(crate) dots: [[f32; 2]; COLS * ROWS],
 }
 
 impl Scope {
     pub(crate) fn new() -> Self {
+        Self::with_auto(AutoLevel::default())
+    }
+
+    fn with_auto(auto: AutoLevel) -> Self {
         Self {
             phase: Phase::Idle,
-            voice: Voice::new(),
-            width_spring: spring::Spring::new(RECORDING_W),
-            proc_spring: spring::Spring::new(0.0),
-            work_t: 0.0,
-            work_mix: 0.0,
-            accum: 0.0,
+            elapsed: 0.0,
+            flow_offset: 0.0,
+            flow_turn: 0.0,
+            auto,
+            voices: [Voice::default(); 2],
+            traces: [Trace::new([0.1, 1.7, 3.3, 4.6]), Trace::new([2.4, 0.6, 5.1, 1.9])],
+            live: 0.0,
+            carrier: 0.0,
+            time: 0.0,
+            steps: 0,
+            pending: 0.0,
+            head: [[0.0; COLS * ROWS]; 2],
+            tail: [[0.0; COLS * ROWS]; 2],
+            ys: [[0.0; SAMPLES]; 2],
+            brightness: [[0.0; SAMPLES]; 2],
+            grid: 0.0,
+            width: Spring::at(START_WIDTH),
+            cool: Spring::at(0.0),
             dots: [[0.0, 0.0]; COLS * ROWS],
         }
     }
@@ -119,109 +114,197 @@ impl Scope {
         match next {
             Phase::Recording => {
                 if self.phase == Phase::Idle {
-                    self.voice.reset();
-                    self.dots.fill([0.0, 0.0]);
-                    self.width_spring.snap(RECORDING_W);
-                    self.proc_spring.snap(0.0);
-                    self.work_mix = 0.0;
+                    let auto = self.auto;
+                    *self = Self::with_auto(auto);
                 }
-                self.width_spring.set_target(RECORDING_W);
-                self.proc_spring.set_target(0.0);
+                self.phase = Phase::Recording;
+                self.elapsed = 0.0;
             }
             Phase::Processing => {
-                self.width_spring.set_target(PROCESSING_W);
-                self.proc_spring.set_target(1.0);
+                self.flow_offset = -self.width.x / 2.0 - 4.0;
+                self.phase = Phase::Processing;
+                self.elapsed = 0.0;
             }
             Phase::Idle => {
-                self.voice.reset();
-                self.dots.fill([0.0, 0.0]);
-                self.work_mix = 0.0;
+                let auto = self.auto;
+                *self = Self::with_auto(auto);
             }
         }
-        self.phase = next;
     }
 
-    pub(crate) fn step(&mut self, dt: f32, loudness: f32) -> Frame {
-        let dt = dt.clamp(0.0, 0.05);
-        self.width_spring.step(dt, spring::Spec::MORPH);
-        self.proc_spring.step(dt, spring::Spec::MORPH);
-
-        self.accum += dt;
-        let mut steps = 0;
-        while self.accum >= STEP_DT && steps < 16 {
-            self.accum -= STEP_DT;
-            self.step_fixed(loudness);
-            steps += 1;
+    pub(crate) fn step(&mut self, dt: f32, loudness_db: f32) -> Frame {
+        if self.phase == Phase::Idle {
+            return Frame { width: RECORDING_W, presence: 0.0, processing: 0.0, glow: 0.0 };
         }
-
-        let processing = self.proc_spring.value().clamp(0.0, 1.0);
-        let glow = (0.35 + 0.65 * self.voice.env).max(0.45 * processing);
+        self.pending += dt.clamp(0.0, 0.25);
+        while self.pending >= STEP {
+            self.pending -= STEP;
+            self.step_fixed(loudness_db);
+        }
         Frame {
-            width: self.width_spring.value().clamp(PROCESSING_W * 0.85, RECORDING_W * 1.08),
-            presence: if self.phase == Phase::Idle { 0.0 } else { 1.0 },
-            processing,
-            glow,
+            width: self.width.x.max(PILL_H),
+            presence: self.grid,
+            processing: self.cool.x.clamp(0.0, 1.0),
+            glow: (self.traces[0].glow + self.traces[1].glow) * 0.5,
         }
     }
 
-    fn step_fixed(&mut self, loudness: f32) {
-        let input = if self.phase == Phase::Recording { loudness } else { 0.0 };
-        self.voice.step(STEP_DT, input);
+    fn flow_spacing() -> f32 { FLOW_SPACING * PROCESSING_W }
+    fn flow_speed() -> f32 { Self::flow_spacing() / (2.0 * SHIMMER_PASS) }
+    fn flow_turn_hz(&self) -> f32 { Self::flow_speed() * HELIX_CYCLES / self.width.x.max(1.0) }
 
-        let target_work = if self.phase == Phase::Processing { 1.0 } else { 0.0 };
-        self.work_mix += (target_work - self.work_mix) * (1.0 - (-STEP_DT * 9.0).exp());
-        self.work_t = (self.work_t + STEP_DT) % 100.0;
+    fn step_fixed(&mut self, loudness_db: f32) {
+        let h = STEP;
+        let recording = self.phase == Phase::Recording;
+        let level = if recording { self.auto.step(loudness_db, h).clamp(0.0, 1.0) } else { 0.0 };
+        self.voices[0].step(level, h);
+        self.voices[1].step(level * 0.85, h);
+        let live_target = if recording { 1.0 } else { 0.0 };
+        self.live += (live_target - self.live) * (1.0 - (-h / 0.55).exp());
+        for (trace, voice) in self.traces.iter_mut().zip(&self.voices) {
+            trace.tick(voice, self.live, h);
+        }
+        let energy = self.voices[0].energy.max(self.voices[1].energy);
+        let working = self.phase == Phase::Processing;
+        self.flow_turn += ((if working { 1.0 } else { 0.0 }) - self.flow_turn) * (1.0 - (-h / 0.25).exp());
+        if working {
+            self.flow_offset += Self::flow_speed() * h;
+        }
+        let rest = CARRIER_REST + 0.22 * energy;
+        let turn = rest + (self.flow_turn_hz() - rest) * self.flow_turn;
+        self.carrier = (self.carrier + h * TAU * turn) % TAU;
 
-        let decay = (-STEP_DT / (0.04 + 0.14 * PHOSPHOR)).exp();
-        let fresh_decay = (-STEP_DT / 0.055).exp();
-        let half_c = (COLS as f32 - 1.0) * 0.5;
-        let half_r = (ROWS as f32 - 1.0) * 0.5;
+        let target_w = if recording { RECORDING_W } else { PROCESSING_W };
+        let target_cool = if working { 1.0 } else { 0.0 };
+        self.width.step_to(target_w, MORPH, h);
+        self.cool.step_to(target_cool, FADE, h);
 
-        let shimmer_x = ((self.work_t / SHIMMER_PASS) % 1.45) - 0.22;
+        self.elapsed += h;
+        self.time += h;
+        self.steps += 1;
+        if self.steps.is_multiple_of(2) {
+            self.beam(2.0 * h);
+        }
+    }
 
-        for row in 0..ROWS {
-            let yn = (row as f32 - half_r) / half_r.max(1.0);
-            for col in 0..COLS {
-                let u = col as f32 / (COLS - 1) as f32;
-                let xn = (col as f32 - half_c) / half_c.max(1.0);
-                let edge_fade = (1.0 - (xn * xn).powf(2.2)).clamp(0.0, 1.0);
+    fn scan(&self, width: f32) -> Scan {
+        let e = self.elapsed;
+        if self.phase == Phase::Processing {
+            let enter = smoothstep(0.0, 0.35, e);
+            Scan {
+                helix: 1.0 + (WORK_HELIX - 1.0) * enter,
+                grid: 1.0,
+                envelope: Envelope::Work {
+                    offset: self.flow_offset,
+                    spacing: Self::flow_spacing(),
+                    head: 2.5 * smoothstep(0.05, 0.3, e) * SHIMMER,
+                    swell: 0.9 * enter,
+                },
+            }
+        } else {
+            Scan {
+                helix: 1.0,
+                grid: (e / 0.3).min(1.0),
+                envelope: Envelope::Enter {
+                    reach: (width / 2.0 + 12.0) * pass_position(e / ENTER),
+                    head: 2.8 * (1.0 - smoothstep(0.08, ENTER, e)),
+                    unfold: smoothstep(0.0, 0.1, e),
+                },
+            }
+        }
+    }
 
-                // Recording: braided double-helix oscilloscope strands driven by speech history.
-                let col_e = self.voice.column_energy(col, half_c);
-                let amp = (0.14 + 0.82 * col_e.powf(0.75)) * (0.28 + 0.72 * edge_fade);
-                let theta = xn * HELIX_CYCLES * std::f32::consts::PI;
-                let y_a = amp * (theta + self.voice.braid).sin();
-                let y_b = amp * (-theta + self.voice.braid * 1.13 + 1.05).sin();
-                let y_c = amp * 0.55 * (theta * 1.7 - self.voice.phase).sin();
+    fn beam(&mut self, hb: f32) {
+        let width = self.width.x.max(PILL_H);
+        let scan = self.scan(width);
+        self.grid = scan.grid;
+        let mid = (ROWS as f32 - 1.0) / 2.0;
+        let half = mid - 0.55;
+        let breath = 0.5 + 0.5 * (self.time * TAU / BREATH_PERIOD).sin();
+        let rest = (0.55 + 0.35 * breath) * (0.4 + 0.6 * self.live) * scan.helix;
+        let half_width = width / 2.0;
 
-                let sigma = 0.26 + 0.16 * col_e;
-                let inv_2s2 = 0.5 / (sigma * sigma);
-                let d_a = (-(yn - y_a).powi(2) * inv_2s2).exp();
-                let d_b = (-(yn - y_b).powi(2) * inv_2s2).exp();
-                let d_c = 0.55 * (-(yn - y_c).powi(2) * inv_2s2).exp();
-                let voice_p = (d_a.max(d_b).max(d_c)) * (0.22 + 0.88 * col_e.powf(0.55)) * edge_fade;
+        for k in 0..2 {
+            let trace = &self.traces[k];
+            let sign = if k == 0 { 1.0 } else { -1.0 };
+            let ys = &mut self.ys[k];
+            let brightness = &mut self.brightness[k];
+            for s in 0..SAMPLES {
+                let x = (s as f32 / SAMPLES_PER_COLUMN as f32 - (COLS as f32 - 1.0) / 2.0) * PITCH;
+                if x.abs() > half_width {
+                    ys[s] = mid;
+                    brightness[s] = 0.0;
+                    continue;
+                }
+                let (amplitude, bright, swell) = scan.at(x);
+                let own = x.abs();
+                let xn = (x + half_width) / width;
+                let ends = smoothstep(-half_width + 3.0, -half_width + 17.0, x)
+                    .min(smoothstep(-half_width + 3.0, -half_width + 17.0, -x));
+                let reach = 1.0 - 0.8 * smoothstep(14.0, half_width, own);
+                let delay = own / HISTORY_SPEED;
+                let a = trace.past(delay, 0);
+                let mut spread = 0.0;
+                for (c, (spatial, phase)) in SPATIAL.iter().zip(trace.phases).enumerate() {
+                    spread += trace.past(delay, 1 + c) * (TAU * spatial * xn - phase).sin();
+                }
+                let helix = (rest + swell + half * 0.55 * a * reach)
+                    * (TAU * HELIX_CYCLES * xn - self.carrier).sin();
+                let y = half * ((helix + half * 0.7 * spread * reach) / half).tanh() * ends * amplitude;
+                ys[s] = mid - sign * y;
+                let spatial = (0.3 + 0.7 * (a * 1.8).min(1.0)) * (0.45 + 0.55 * ends);
+                brightness[s] = spatial * amplitude + 0.36 * (bright - amplitude).max(0.0);
+            }
+            for s in 0..SAMPLES {
+                let slope = (ys[(s + 1).min(SAMPLES - 1)] - ys[s.saturating_sub(1)])
+                    * SAMPLES_PER_COLUMN as f32
+                    / 2.0;
+                brightness[s] *= 1.0 - 0.55 + 0.55 / (1.0 + 0.22 * slope * slope).sqrt();
+            }
+        }
 
-                // Processing: warm amber scanning wave across the narrowed pill.
-                let scan_dist = (u - shimmer_x).abs();
-                let scan_band = (-scan_dist * scan_dist / 0.018).exp();
-                let wave_y = 0.36 * (xn * 4.2 - self.work_t * 5.2).sin();
-                let wave_band = (-(yn - wave_y).powi(2) / 0.22).exp();
-                let work_p = ((0.18 + 0.82 * scan_band * SHIMMER) * wave_band * edge_fade).clamp(0.0, 1.0);
-
-                let target_p = voice_p * (1.0 - self.work_mix) + work_p * self.work_mix;
-                let idx = row * COLS + col;
-                let [prev_p, prev_f] = self.dots[idx];
-                let power = if target_p >= prev_p {
-                    target_p
-                } else {
-                    (prev_p * decay).max(target_p)
-                };
-                let fresh = if target_p > prev_p + 0.02 {
-                    1.0
-                } else {
-                    (prev_f * fresh_decay).clamp(0.0, 1.0)
-                };
-                self.dots[idx] = [power.clamp(0.0, 1.0), fresh];
+        let head_keep = (-hb / PHOSPHOR_HEAD).exp();
+        let tail_keep = (-hb / PHOSPHOR).exp();
+        let dx = 1.0 / SAMPLES_PER_COLUMN as f32;
+        for i in 0..COLS {
+            let s0 = i.saturating_sub(3) * SAMPLES_PER_COLUMN;
+            let s1 = ((i + 3) * SAMPLES_PER_COLUMN).min(SAMPLES - 1);
+            for j in 0..ROWS {
+                let n = j * COLS + i;
+                let (mut now, mut total) = (0.0, 0.0);
+                let mut lit = [0.0; 2];
+                for (k, lit) in lit.iter_mut().enumerate() {
+                    let ys = &self.ys[k];
+                    let mut best = f32::MAX;
+                    let mut nearest = i * SAMPLES_PER_COLUMN;
+                    for s in s0..s1 {
+                        let ay = ys[s];
+                        let dy = ys[s + 1] - ay;
+                        let px = i as f32 - s as f32 * dx;
+                        let py = j as f32 - ay;
+                        let t = ((px * dx + py * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+                        let (ex, ey) = (px - t * dx, py - t * dy);
+                        let d2 = ex * ex + ey * ey;
+                        if d2 < best {
+                            best = d2;
+                            nearest = s;
+                        }
+                    }
+                    let b = self.brightness[k][nearest];
+                    let on_beam = (-best / 0.25).exp();
+                    let instant = (on_beam + 0.5 * (-best.sqrt() / 0.8).exp()).min(1.2) * b;
+                    let core = on_beam * b;
+                    let head = &mut self.head[k][n];
+                    *head = (*head * head_keep).max(core);
+                    let tail = &mut self.tail[k][n];
+                    *tail = (*tail * tail_keep).max(core);
+                    let light = instant.max(*head).max(0.55 * *tail);
+                    *lit = light;
+                    now += instant;
+                    total += light;
+                }
+                let power = 1.0 - (1.0 - lit[0].min(1.0)) * (1.0 - lit[1].min(1.0));
+                self.dots[n] = [power.clamp(0.0, 1.0), (now / total.max(1e-4)).min(1.0)];
             }
         }
     }
@@ -235,18 +318,16 @@ mod tests {
     fn scope_reacts_to_voice_and_morphs_for_processing() {
         let mut scope = Scope::new();
         scope.set_phase(Phase::Recording);
-        let quiet = scope.step(1.0 / 60.0, 0.0);
-        assert_eq!(quiet.presence, 1.0);
-        for _ in 0..20 {
-            scope.step(1.0 / 60.0, 0.85);
+        for _ in 0..90 {
+            scope.step(1.0 / 60.0, -24.0);
         }
-        let max_power = scope.dots.iter().map(|d| d[0]).fold(0.0f32, f32::max);
-        assert!(max_power > 0.5, "expected bright dots on loud voice, got {max_power}");
+        let lit: f32 = scope.dots.iter().map(|d| d[0]).sum();
+        assert!(lit > 20.0, "expected active braided trace on speech, got {lit}");
 
         scope.set_phase(Phase::Processing);
         let mut f = Frame { width: RECORDING_W, presence: 1.0, processing: 0.0, glow: 0.0 };
         for _ in 0..90 {
-            f = scope.step(1.0 / 60.0, 0.0);
+            f = scope.step(1.0 / 60.0, -120.0);
         }
         assert!((f.width - PROCESSING_W).abs() < 2.0, "expected narrowed processing width, got {}", f.width);
         assert!(f.processing > 0.9);
