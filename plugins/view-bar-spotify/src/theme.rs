@@ -11,7 +11,7 @@ pub struct Theme { pub bg: Rgb, pub line: Rgb, pub hover: Rgb, pub accent: Rgb, 
 const NAMES: [&str; 6] = ["bg", "line", "hover", "accent", "text", "dim"];
 
 // paleta de cada estilo do WinRust: bg, line, hover, accent, text, dim
-const PALETTES: [(&str, [u32; 6]); 13] = [
+const PALETTES: [(&str, [u32; 6]); 16] = [
     ("normal", [0x161618, 0x2E2E32, 0x242428, 0x0A84FF, 0xF5F5F7, 0x8E8E93]),
     ("terminal", [0x080B09, 0x1E3023, 0x101C14, 0x4ADE80, 0xCCE8D4, 0x62846C]),
     ("dock", [0x111219, 0x282A38, 0x1D1F2A, 0x7C86FF, 0xF0F1F6, 0x8A8EA0]),
@@ -25,9 +25,20 @@ const PALETTES: [(&str, [u32; 6]); 13] = [
     ("win11-dark", [0x202020, 0x3B3B3B, 0x2A2A2A, 0x60CDFF, 0xFFFFFF, 0x9D9D9D]),
     ("oxid", [0x1E1E20, 0x3E3E42, 0x323236, 0x0A84FF, 0xF2F2F7, 0x98989E]),
     ("oxid-light", [0xECEEF2, 0xCCCED4, 0xE0E2E7, 0x007AFF, 0x1C1C1E, 0x62646C]),
+    ("sakura", [0xFDF0F5, 0xF3CDDC, 0xF9E2EC, 0xD63379, 0x3A1828, 0x8E5C70]),
+    ("lagoon", [0x061E22, 0x184A50, 0x0C3036, 0x2DD4BF, 0xE2FAF7, 0x80B0B2]),
+    ("caelestia", [0x131318, 0x464650, 0x1F1F25, 0xBEC2FF, 0xE5E1E9, 0xC7C5D0]), // antes das cores do papel de parede
 ];
 
 fn palette(name: &str) -> Option<[Rgb; 6]> { PALETTES.iter().find(|p| p.0 == name).map(|p| p.1.map(rgb)) }
+#[cfg(test)]
+#[test]
+fn cada_estilo_do_winrust_tem_paleta() {
+    let nomes = include_str!("../../../common/src/style/mod.rs").split_once("pub fn name(self)").unwrap().1.split_once("pub fn title").unwrap().0;
+    let nomes: Vec<&str> = nomes.split("=> \"").skip(1).filter_map(|s| s.split('"').next()).collect();
+    assert!(nomes.len() >= 15);
+    for n in nomes { assert!(palette(n).is_some(), "{n}") }
+}
 fn rgb(v: u32) -> Rgb { Rgb((v >> 16) as u8, (v >> 8) as u8, v as u8) }
 
 fn read(file: &str) -> String {
