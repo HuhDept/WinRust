@@ -302,7 +302,9 @@ pub(crate) fn sort_and_regroup(st: &mut State, col: usize, asc: bool) -> usize {
         sort_rows(&mut st.rows, col, asc, by);
         st.groups = group_titles(&st.rows, by);
     }
-    st.hidden = insert_headers(&mut st.rows, &st.groups, &st.collapsed);
+    // as in `load_rows`: the grouped picture view draws its headings itself, and the List view has none
+    let no_headers = st.grouped_icons || st.thumbs && viewmode::list();
+    st.hidden = if no_headers { vec![] } else { insert_headers(&mut st.rows, &st.groups, &st.collapsed) };
     st.rows.iter_mut().filter(|r| r.thumb == -1).for_each(|r| r.thumb = -2); // asked for by its old number
     st.labels.clear();
     st.rows.len()
