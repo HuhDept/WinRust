@@ -1,141 +1,100 @@
 //! Single-line editing shared by settings search, look names, import codes and screenshot prefixes.
 use super::*;
-use std::{collections::VecDeque, ops::Range};
+use std::{ops::{Deref, DerefMut}, time::{Duration, Instant}};
+use winrust_common::text_field::TextField;
 
 #[derive(Default)]
 pub(super) struct Line {
-    pub(super) text: String,
-    caret: usize,
-    anchor: usize,
-    undo: VecDeque<(String, usize, usize)>,
-    high: Option<u16>,
-    offset: i32,
+    field: TextField,
     stops: Vec<(usize, i32)>, // UTF-8 boundary and client x at the last paint
+    last_click: Option<(Instant, i32)>,
+}
+
+impl Deref for Line {
+    type Target = TextField;
+    fn deref(&self) -> &Self::Target { &self.field }
+}
+
+impl DerefMut for Line {
+    fn deref_mut(&mut self) -> &mut Self::Target { &mut self.field }
 }
 
 impl Line {
     pub(super) fn selected(text: String) -> Self {
-        Self { caret: text.len(), text, ..Self::default() }
+        Self { field: TextField::selected(text), ..Self::default() }
     }
 
-    fn range(&self) -> Range<usize> {
-        self.anchor.min(self.caret)..self.anchor.max(self.caret)
-    }
-
-    pub(super) fn collapse(&mut self) {
-        self.anchor = self.caret;
-    }
-
-    fn position(&mut self, to: usize, extend: bool) {
-        self.caret = to;
-        if !extend {
-            self.collapse();
-        }
-    }
-
-    fn step(&self, right: bool) -> usize {
-        if right {
-            self.text[self.caret..].chars().next().map_or(self.caret, |c| self.caret + c.len_utf8())
-        } else {
-            self.text[..self.caret].char_indices().next_back().map_or(0, |(i, _)| i)
-        }
-    }
-
-    fn replace(&mut self, range: Range<usize>, value: &str, limit: usize) {
-        let used = self.text[..range.start].chars().count() + self.text[range.end..].chars().count();
-        let add: String = value.chars().filter(|c| !c.is_control()).take(limit.saturating_sub(used)).collect();
-        if range.is_empty() && add.is_empty() {
-            return;
-        }
-        if self.undo.len() == 64 {
-            self.undo.pop_front();
-        }
-        self.undo.push_back((self.text.clone(), self.caret, self.anchor));
-        self.text.replace_range(range.clone(), &add);
-        self.position(range.start + add.len(), false);
-        self.stops.clear();
-    }
-
-    fn undo(&mut self) {
-        if let Some((text, caret, anchor)) = self.undo.pop_back() {
-            (self.text, self.caret, self.anchor) = (text, caret, anchor);
+    pub(super) fn character(&mut self, unit: u16, limit: usize) {
+        if self.field.push_utf16(unit, limit) {
             self.stops.clear();
         }
     }
 
-    pub(super) fn character(&mut self, unit: u16, limit: usize) {
-        if (0xd800..=0xdbff).contains(&unit) {
-            self.high = Some(unit);
-            return;
-        }
-        let units = self.high.take().filter(|_| (0xdc00..=0xdfff).contains(&unit)).into_iter().chain([unit]);
-        let Some(Ok(c)) = char::decode_utf16(units).next() else { return };
-        if !c.is_control() {
-            self.replace(self.range(), c.encode_utf8(&mut [0; 4]), limit);
-        }
-    }
-
     fn paste(&mut self, pasted: &str, mode: Option<FieldMode>, limit: usize) {
-        let add = match mode {
-            Some(FieldMode::Import) => pasted.chars().filter(|c| !c.is_whitespace() && !c.is_control()).collect(),
-            _ => pasted.replace(['\t', '\r', '\n'], " "),
-        };
-        if add.chars().any(|c| !c.is_control()) {
-            self.replace(self.range(), &add, limit);
+        if self.field.paste(pasted, matches!(mode, Some(FieldMode::Import)), limit) {
+            self.stops.clear();
         }
     }
 
     fn copy(&mut self, cut: bool, write: impl FnOnce(&str) -> bool) {
-        let range = self.range();
-        if !range.is_empty() && write(&self.text[range.clone()]) && cut {
-            self.replace(range, "", 0);
+        if self.field.copy_with(cut, write) && cut {
+            self.stops.clear();
         }
     }
 
     pub(super) unsafe fn key(&mut self, h: HWND, vk: u16, mode: Option<FieldMode>, limit: usize) -> bool {
         let ctrl = GetKeyState(VK_CONTROL as i32) < 0 && GetKeyState(VK_MENU as i32) >= 0;
         let shift = GetKeyState(VK_SHIFT as i32) < 0;
-        let mut range = self.range();
         match vk {
-            VK_LEFT | VK_RIGHT | VK_HOME | VK_END => {
-                let to = match vk {
-                    VK_HOME => 0,
-                    VK_END => self.text.len(),
-                    VK_LEFT if !shift && !range.is_empty() => range.start,
-                    VK_RIGHT if !shift && !range.is_empty() => range.end,
-                    _ => self.step(vk == VK_RIGHT),
-                };
-                self.position(to, shift);
-            }
-            VK_BACK | VK_DELETE => {
-                if range.is_empty() {
-                    if vk == VK_BACK {
-                        range.start = self.step(false);
-                    } else {
-                        range.end = self.step(true);
-                    }
+            VK_LEFT => self.field.move_left(ctrl, shift),
+            VK_RIGHT => self.field.move_right(ctrl, shift),
+            VK_HOME => self.field.move_home(shift),
+            VK_END => self.field.move_end(shift),
+            VK_BACK => {
+                if self.field.delete_back(ctrl, limit) {
+                    self.stops.clear();
                 }
-                self.replace(range, "", limit);
             }
-            VK_A if ctrl => {
-                self.anchor = 0;
-                self.caret = self.text.len();
+            VK_DELETE => {
+                if self.field.delete_forward(ctrl, limit) {
+                    self.stops.clear();
+                }
             }
+            VK_A if ctrl => self.field.select_all(),
             VK_C | VK_X if ctrl => self.copy(vk == VK_X, |s| hist::set_text(h, s)),
             VK_V if ctrl => {
                 if let Some(pasted) = hist::get_text_capped(h, 2048) {
                     self.paste(&pasted, mode, limit);
                 }
             }
-            VK_Z if ctrl => self.undo(),
+            VK_Z if ctrl => {
+                if self.field.undo() {
+                    self.stops.clear();
+                }
+            }
             _ => return false,
         }
         true
     }
 
     pub(super) fn point(&mut self, x: i32, extend: bool) {
-        if let Some(&(to, _)) = self.stops.iter().min_by_key(|&&(_, px)| (px - x).abs()) {
-            self.position(to, extend);
+        if let Some(to) = TextField::nearest_boundary(&self.stops, x) {
+            self.field.set_position(to, extend);
+            if !extend {
+                let (dbl_ms, slop) = unsafe {
+                    (
+                        windows_sys::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime() as u64,
+                        (GetSystemMetrics(SM_CXDOUBLECLK) / 2).max(2),
+                    )
+                };
+                let now = Instant::now();
+                if self.last_click.is_some_and(|(t, lx)| now.duration_since(t) <= Duration::from_millis(dbl_ms) && (x - lx).abs() <= slop) {
+                    self.field.select_word();
+                    self.last_click = None;
+                } else {
+                    self.last_click = Some((now, x));
+                }
+            }
         }
     }
 
@@ -143,23 +102,23 @@ impl Line {
     // but a mouse press must land on a whole character, including a surrogate pair.
     pub(super) unsafe fn draw(&mut self, dc: HDC, rect: RECT) {
         let p = pal();
-        let units: Vec<u16> = self.text.encode_utf16().collect();
+        let units: Vec<u16> = self.field.text.encode_utf16().collect();
         let mut dx = vec![0; units.len() + 1];
         if !units.is_empty() {
             GetTextExtentExPointW(dc, units.as_ptr(), units.len() as i32, i32::MAX, null_mut(), dx[1..].as_mut_ptr(), &mut SIZE::default());
         }
         self.stops.clear();
         let mut n = 0;
-        for (i, c) in self.text.char_indices() {
+        for (i, c) in self.field.text.char_indices() {
             self.stops.push((i, dx[n]));
             n += c.len_utf16();
         }
-        self.stops.push((self.text.len(), dx[n]));
+        self.stops.push((self.field.text.len(), dx[n]));
         let at = |i| self.stops.iter().find(|(b, _)| *b == i).map_or(0, |&(_, x)| x);
-        let (a, b) = (at(self.anchor), at(self.caret));
+        let (a, b) = (at(self.field.anchor), at(self.field.caret));
         let room = (rect.right - rect.left - sc(2)).max(1);
-        self.offset = self.offset.min(b).max(b - room).min((dx[n] - room).max(0));
-        let x = rect.left - self.offset;
+        let offset = self.field.update_scroll(b, dx[n], room);
+        let x = rect.left - offset;
         for (_, px) in &mut self.stops {
             *px += x;
         }
@@ -216,8 +175,8 @@ mod tests {
         line.paste(&"ü".repeat(1024), Some(FieldMode::Import), 1024);
         assert_eq!(line.text.chars().count(), 1024);
         let mut name = Line::selected("中".repeat(60));
-        name.position(3, false);
-        name.position(6, true);
+        name.set_position(3, false);
+        name.set_position(6, true);
         name.paste("XY", Some(FieldMode::Rename(0)), 60);
         assert_eq!(name.text, format!("中X{}", "中".repeat(58)));
     }
@@ -238,5 +197,18 @@ mod tests {
             q.undo();
             assert!(q.text.is_empty());
         });
+    }
+
+    #[test]
+    fn double_click_and_word_navigation_use_shared_core() {
+        let mut line = Line::selected("alpha beta".into());
+        line.stops = vec![(0, 0), (5, 30), (6, 36), (10, 60)];
+        line.point(10, false);
+        line.point(10, false);
+        assert_eq!(line.selected_text(), "alpha");
+        line.delete_back(true, 64);
+        assert_eq!(line.text, " beta");
+        line.undo();
+        assert_eq!(line.text, "alpha beta");
     }
 }
