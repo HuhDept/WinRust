@@ -2,6 +2,7 @@
 //! (split out of main.rs; shares its items through `super::*`).
 
 use super::*;
+mod desktop;
 
 unsafe fn init_dpi_awareness() {
     let _ = winrust_common::dpi::per_monitor_aware_v2();
@@ -172,7 +173,14 @@ pub(super) fn run() {
             return; // already running
         }
         // our Shell_TrayWnd up before Explorer's kept a sign-in Explorer from becoming the shell (no Settings, no Win+I)
-        winrust_common::settings::wait_for_explorer(std::time::Duration::from_secs(45));
+        let explorer_up = winrust_common::settings::wait_for_explorer(std::time::Duration::from_secs(45));
+        // Explorer creates Shell_TrayWnd early (~0.6 s at sign-in) while the input desktop is still Winlogon.
+        // Taking over Shell_TrayWnd or hiding Explorer's taskbar before switching to Default stalls Winlogon
+        // TermSrv notification 14 for ~30 s (#5006). Only wait when Explorer owns the shell (rs-shell waits for
+        // topbar before signalling ShellReadyEvent itself).
+        if explorer_up && !desktop::wait_for_default(desktop::DEFAULT_DESKTOP_WAIT).should_continue() {
+            return;
+        }
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         ensure_hide_minimized();
         let (mut gtok, mut gin): (usize, GdiplusStartupInput) = (0, zeroed());
@@ -227,7 +235,7 @@ pub(super) fn run() {
         }
         // window events for the shell (minimize target, HSHELL_FLASH): also next to explorer, whose taskbar we hide
         RegisterShellHookWindow(hwnd);
-        hide_taskbar();
+        hide_taskbar(hwnd);
         lang::init(hwnd); refresh_lang();
         listen_unlock(hwnd);
         place(hwnd);

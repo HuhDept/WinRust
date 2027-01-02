@@ -77,7 +77,7 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `panels.rs` | multi-panel profile model and `%APPDATA%\topbar-panels.txt` persistence for simultaneous extra panels on other edges of the main bar's monitor (pure, host-tested; UI in `settings/rows_panels.rs`). |
 | `pinmatch.rs` | Which pin a window belongs to: the rule that puts a window on a pinned button, kept apart from the Win32 code |
 | `pins.rs` | pinned apps: load, pin, unpin, drop a file on the bar. |
-| `placement/` | the work area and how windows fit around the bar (`mod.rs`, `fit.rs`, `unlock.rs`, `explorer_appbar.rs`: direct Explorer `Shell_TrayWnd` AppBar registration for native Windows snapping). |
+| `placement/` | the work area and how windows fit around the bar (`mod.rs`, `fit.rs`, `unlock.rs`, `explorer_appbar.rs` + `explorer_appbar/state.rs`: direct Explorer `Shell_TrayWnd` AppBar registration, busy/hung backoff state, and taskbar state queries). |
 | `popups.rs` + `popups/` | the small flyout popup and the hover tooltips (`bright_osd.rs`, `desk_osd.rs`, `fly_wnd.rs`, `notice.rs`, `notice_draw.rs`, `overflow.rs`, `tip_wnd.rs`, `vol_osd.rs`). |
 | `power.rs` | the power button, its menus and the keys in front of the pins. |
 | `preview_material.rs` | Per-pixel background for the two window preview popups. A normal DWM window, rather than a layered window, kee |
@@ -101,7 +101,7 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `tiler/` | automatic tiling while switched on (Win+Alt+Y): `layout.rs` (geometry) and `store.rs` (the saved file) are pure, `places.rs` which window goes where, `windows.rs` is the Win32 side (excludes `#32770` and WSLg/RemoteApp `RAIL_WINDOW`, and restores saved placements on `topbar --restore` when no live bar is running), `actions.rs` the keys and drags, `anim.rs` its own thread that glides windows (Hyprland's curve; off with Windows' animation effects, where multi-window relayouts batch through `BeginDeferWindowPos`..`EndDeferWindowPos` on the worker thread with async `SetWindowPos` fallback for hung/UIPI windows), `ring.rs` the gradient ring around the tile in front, `mod.rs` the state and layout. Synced from `refresh_buttons`; puts every window back when switched off, on bar close, or on `--restore`. `%APPDATA%\topbar-tiler.txt` keeps the switch, layout and places from before tiling. |
 | `snip.rs` | which capture hotkey the bar takes for itself |
 | `start_pins/` | Start menu Pinned Start Apps and Pinned Groups: pure data model, persistence, and drop-zone math (tested on the host). |
-| `startup.rs` | process startup, CLI modes (`--restore`, `--caelestia-restore`, `--shot`, `--clip`, `--preview`), and main message loop. |
+| `startup.rs` + `startup/desktop.rs` | process startup, interactive `Default` input-desktop wait at logon (`desktop.rs`), CLI modes (`--restore`, `--caelestia-restore`, `--shot`, `--clip`, `--preview`), and main message loop. |
 | `start_program.rs` | the program that Start and the Win key open instead of our Start (a setting). |
 | `status/` | volume, battery, network and other status readings |
 | `swipes.rs` | Windows' own three-finger swipe setting and the directions the bar takes over from Explorer; the backup file and how a run that was killed is recovered (pure, tested). |

@@ -81,3 +81,105 @@ fn shared_appbar_rejects_zero_target_pid() {
     let buf = [0u8; APPBAR_DATA_V2_SIZE as usize];
     assert!(unsafe { SharedAppBar::new(&buf, 0) }.is_none());
 }
+
+#[test]
+fn pack_appbar_msg_full_roundtrips_lparam_for_setstate() {
+    let state = (ABS_AUTOHIDE | ABS_ALWAYSONTOP) as i64;
+    let d = pack_appbar_msg_full(0x42, 0, 0, [0; 4], state, ABM_SETSTATE, 0, 777);
+    let parsed = crate::tray::appbar::parse_appbar_msg(&d).expect("valid APPBARMSGDATAV2");
+    assert_eq!(parsed.hwnd, 0x42);
+    assert_eq!(parsed.lparam, state);
+    assert_eq!(parsed.message, ABM_SETSTATE);
+    assert_eq!(parsed.shared, 0);
+    assert_eq!(parsed.pid, 777);
+}
+
+#[test]
+fn slots_busy_cooldown_tracks_timeout_and_resets_on_response_or_tray_change() {
+    let mut s = Slots::default();
+    let m1 = [0, 0, 2560, 1600];
+    s.sync_tray(100);
+    s.insert(1, m1);
+    assert!(s.tracks_hwnd(1));
+    assert!(s.tracks_monitor(m1));
+    assert!(!s.manages_hwnd(1));
+    assert!(!s.is_busy(1_000));
+
+    s.note_timeout(1_000);
+    assert!(s.is_busy(1_000));
+    assert!(s.is_busy(1_000 + BUSY_COOLDOWN_MS - 1));
+    assert!(!s.is_busy(1_000 + BUSY_COOLDOWN_MS));
+    // Registration stays intact across timeout (no ABM_REMOVE).
+    assert!(s.tracks_hwnd(1));
+
+    s.note_responsive();
+    assert!(!s.is_busy(1_000));
+
+    s.note_timeout(5_000);
+    assert!(s.is_busy(5_500));
+    // New Explorer Shell_TrayWnd clears both stale bars and busy cooldown.
+    s.sync_tray(200);
+    assert!(!s.is_busy(5_500));
+    assert!(!s.tracks_hwnd(1));
+}
+
+#[test]
+fn sync_result_skips_spi_on_applied_and_transient_timeout_only() {
+    assert!(SyncResult::Applied([0, 1537, 2560, 1600]).skips_spi());
+    assert!(SyncResult::TimedOut.skips_spi());
+    assert!(!SyncResult::HungFallback.skips_spi());
+    assert!(!SyncResult::NoExplorer.skips_spi());
+    assert!(!SyncResult::Rejected.skips_spi());
+}
+
+#[test]
+fn consecutive_timeouts_allow_spi_fallback_without_dropping_slots_until_responsive() {
+    let mut s = Slots::default();
+    let m1 = [0, 0, 2560, 1600];
+    s.sync_tray(100);
+    s.insert(1, m1);
+
+    // Timeouts 1 and 2 stay in transient TimedOut mode (skips SPI_SETWORKAREA).
+    for i in 1..FALLBACK_AFTER_TIMEOUTS {
+        s.note_timeout(u64::from(i) * BUSY_COOLDOWN_MS);
+        assert!(!s.allows_spi_fallback());
+        assert_eq!(s.timeout_result(), SyncResult::TimedOut);
+        assert!(s.tracks_hwnd(1));
+    }
+
+    // Timeout #3 enters HungFallback so SPI_SETWORKAREA can repair without ABM_REMOVE.
+    s.note_timeout(u64::from(FALLBACK_AFTER_TIMEOUTS) * BUSY_COOLDOWN_MS);
+    assert!(s.allows_spi_fallback());
+    assert_eq!(s.timeout_result(), SyncResult::HungFallback);
+    assert!(!s.timeout_result().skips_spi());
+    assert!(s.tracks_hwnd(1));
+
+    // Once Explorer responds again, consecutive timeout count and fallback reset.
+    s.note_responsive();
+    assert!(!s.allows_spi_fallback());
+    assert_eq!(s.timeout_result(), SyncResult::TimedOut);
+
+    // New Explorer tray HWND also clears hung fallback state.
+    for i in 1..=FALLBACK_AFTER_TIMEOUTS {
+        s.note_timeout(10_000 + u64::from(i) * BUSY_COOLDOWN_MS);
+    }
+    assert!(s.allows_spi_fallback());
+    s.sync_tray(200);
+    assert!(!s.allows_spi_fallback());
+}
+
+#[test]
+fn taskbar_state_timeout_uses_full_budget_for_set_and_forced_reads() {
+    assert_eq!(taskbar_state_timeout_ms(false, false), STATE_TIMEOUT_MS);
+    assert_eq!(taskbar_state_timeout_ms(false, true), TIMEOUT_MS);
+    assert_eq!(taskbar_state_timeout_ms(true, false), TIMEOUT_MS);
+    assert_eq!(taskbar_state_timeout_ms(true, true), TIMEOUT_MS);
+}
+
+#[test]
+fn send_flags_never_set_smto_block() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SMTO_ABORTIFHUNG, SMTO_BLOCK, SMTO_ERRORONEXIT};
+    assert_eq!(SEND_FLAGS & SMTO_BLOCK, 0, "SMTO_BLOCK deadlocks against Explorer's SPIF_SENDCHANGE");
+    assert_ne!(SEND_FLAGS & SMTO_ABORTIFHUNG, 0);
+    assert_ne!(SEND_FLAGS & SMTO_ERRORONEXIT, 0);
+}

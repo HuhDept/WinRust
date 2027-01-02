@@ -35,7 +35,7 @@ pub(crate) unsafe fn unlock_look(hwnd: HWND) {
         Some(&ms) => _ = SetTimer(hwnd, UNLOCK_TIMER, ms, None),
         None => _ = KillTimer(hwnd, UNLOCK_TIMER),
     }
-    if work_area_drifted() {
+    if !FULLSCREEN.load(Relaxed) && work_area_drifted() {
         fix_work_area_drift(hwnd);
     }
     hide_taskbar_if_shown();

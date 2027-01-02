@@ -155,6 +155,86 @@ pub(crate) fn finish_reconcile_slot(slots: &mut HashMap<isize, RehideSlot>, hwnd
     }
 }
 
+/// Updates re-hide state after confirming a taskbar is hidden or visible. When `hidden && !mode_checked`,
+/// preserves `mode_recheck = true` (without arming a 50 ms timer) so the next sweep re-verifies taskbar mode.
+pub(crate) fn finish_reconcile_slot_with_mode(
+    slots: &mut HashMap<isize, RehideSlot>,
+    hwnd: isize,
+    now: u64,
+    hidden: bool,
+    mode_checked: bool,
+) {
+    if hidden && !mode_checked {
+        let s = slots.entry(hwnd).or_insert(RehideSlot {
+            window_start: now,
+            count: 0,
+            in_flight_until: 0,
+            retry_after: 0,
+            recheck_due: None,
+            fail_count: 0,
+            mode_recheck: true,
+        });
+        s.recheck_due = None;
+        s.fail_count = 0;
+        s.retry_after = 0;
+        s.mode_recheck = true;
+        return;
+    }
+    finish_reconcile_slot(slots, hwnd, hidden);
+}
+
+/// Updates re-hide backoff state after a non-blocking `ShowWindowAsync(SW_HIDE)` reconcile step.
+/// Avoids synchronous `ShowWindow` stalls on Explorer while bounding timer retries when Explorer
+/// refuses to keep the window hidden.
+pub(crate) fn finish_async_reconcile_slot(
+    slots: &mut HashMap<isize, RehideSlot>,
+    hwnd: isize,
+    now: u64,
+    submitted: bool,
+    hidden: bool,
+    from_timer: bool,
+    mode_checked: bool,
+) {
+    if hidden {
+        finish_reconcile_slot_with_mode(slots, hwnd, now, true, mode_checked);
+        return;
+    }
+    let s = slots.entry(hwnd).or_insert(RehideSlot {
+        window_start: now,
+        count: 0,
+        in_flight_until: 0,
+        retry_after: 0,
+        recheck_due: None,
+        fail_count: 0,
+        mode_recheck: false,
+    });
+    if !submitted || from_timer {
+        s.fail_count = s.fail_count.saturating_add(1);
+        match rehide_backoff_delay(s.fail_count) {
+            Some(delay) => {
+                let due = now.saturating_add(delay);
+                s.retry_after = due;
+                s.recheck_due = Some(due);
+                s.mode_recheck = !mode_checked;
+            }
+            None => {
+                s.retry_after = u64::MAX;
+                s.recheck_due = None;
+                s.mode_recheck = true;
+            }
+        }
+    } else if s.retry_after == u64::MAX {
+        s.recheck_due = None;
+        s.mode_recheck = true;
+    } else {
+        s.mode_recheck = !mode_checked;
+        s.in_flight_until = now.saturating_add(REHIDE_DEDUPE_MS);
+        if s.recheck_due.is_none_or(|d| d <= now) {
+            s.recheck_due = Some(now.saturating_add(REHIDE_RECHECK_MS));
+        }
+    }
+}
+
 pub(crate) fn defer_due_rechecks(slots: &mut HashMap<isize, RehideSlot>, now: u64) {
     let next = now.saturating_add(REHIDE_RECHECK_MS);
     for s in slots.values_mut() {
@@ -387,5 +467,64 @@ mod tests {
         assert_eq!(earliest_recheck_due(&slots), Some(1_090));
         assert_eq!(plan_timer_sync(None, earliest_recheck_due(&slots), 1_050, false), TimerSync::Arm { due: 1_090, delay_ms: 40 });
         assert!(should_reconcile_on_timer(slots.get(&secondary).copied(), 1_090, true));
+    }
+
+    #[test]
+    fn async_reconcile_schedules_verify_and_backs_off_when_taskbar_stays_visible() {
+        let mut slots = HashMap::new();
+        let primary = 100isize;
+        // Initial sweep/hide submits ShowWindowAsync while window has not yet flipped to hidden.
+        finish_async_reconcile_slot(&mut slots, primary, 1_000, true, false, false, true);
+        let s = slots.get(&primary).unwrap();
+        assert_eq!((s.recheck_due, s.fail_count, s.retry_after, s.mode_recheck), (Some(1_050), 0, 0, false));
+
+        // Timer recheck sees it still visible -> backs off 200 -> 500 -> 1000 -> exhausted (u64::MAX).
+        finish_async_reconcile_slot(&mut slots, primary, 1_050, true, false, true, true);
+        assert_eq!(slots.get(&primary).unwrap().recheck_due, Some(1_250));
+        finish_async_reconcile_slot(&mut slots, primary, 1_250, true, false, true, true);
+        assert_eq!(slots.get(&primary).unwrap().recheck_due, Some(1_750));
+        finish_async_reconcile_slot(&mut slots, primary, 1_750, true, false, true, true);
+        assert_eq!(slots.get(&primary).unwrap().recheck_due, Some(2_750));
+        finish_async_reconcile_slot(&mut slots, primary, 2_750, true, false, true, true);
+        let s = slots.get(&primary).unwrap();
+        assert_eq!((s.recheck_due, s.retry_after, s.mode_recheck), (None, u64::MAX, true));
+
+        // Sweep retrying an exhausted slot does not re-arm the fast 50 ms timer.
+        finish_async_reconcile_slot(&mut slots, primary, 4_000, true, false, false, true);
+        let s = slots.get(&primary).unwrap();
+        assert_eq!((s.recheck_due, s.retry_after, s.mode_recheck), (None, u64::MAX, true));
+
+        // Once the window actually hides with mode verified, the slot resets cleanly.
+        finish_async_reconcile_slot(&mut slots, primary, 5_000, true, true, false, true);
+        let s = slots.get(&primary).unwrap();
+        assert_eq!((s.recheck_due, s.fail_count, s.retry_after, s.mode_recheck), (None, 0, 0, false));
+    }
+
+    #[test]
+    fn non_timer_reconcile_refreshes_expired_recheck_due_and_preserves_unchecked_mode() {
+        let mut slots = HashMap::new();
+        let primary = 100isize;
+        // Expired recheck_due (e.g., from before a timer fired) must advance to now + 50 ms, not 1 ms.
+        finish_async_reconcile_slot(&mut slots, primary, 1_000, true, false, false, true);
+        assert_eq!(slots.get(&primary).unwrap().recheck_due, Some(1_050));
+        finish_async_reconcile_slot(&mut slots, primary, 2_000, true, false, false, false);
+        let s = slots.get(&primary).unwrap();
+        assert_eq!((s.recheck_due, s.mode_recheck), (Some(2_050), true));
+        assert_eq!(plan_timer_sync(None, earliest_recheck_due(&slots), 2_000, false), TimerSync::Arm { due: 2_050, delay_ms: 50 });
+
+        // Future recheck_due is preserved without shortening or extending it.
+        finish_async_reconcile_slot(&mut slots, primary, 2_010, true, false, false, true);
+        assert_eq!(slots.get(&primary).unwrap().recheck_due, Some(2_050));
+
+        // Hidden window whose mode probe was skipped on busy/timeout keeps mode_recheck for the next sweep
+        // without leaving a fast 50 ms timer armed.
+        finish_reconcile_slot_with_mode(&mut slots, primary, 2_050, true, false);
+        let s = slots.get(&primary).unwrap();
+        assert_eq!((s.recheck_due, s.fail_count, s.retry_after, s.mode_recheck), (None, 0, 0, true));
+        assert!(should_reconcile_on_sweep(Some(*s), 3_000, false));
+
+        // Once the next sweep verifies mode, mode_recheck clears.
+        finish_reconcile_slot_with_mode(&mut slots, primary, 3_000, true, true);
+        assert!(!slots.get(&primary).unwrap().mode_recheck);
     }
 }
