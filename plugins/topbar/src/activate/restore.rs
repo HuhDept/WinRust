@@ -173,10 +173,12 @@ pub(super) unsafe fn bring_ex(w: HWND, fast: bool, shrunk_fs: bool, epoch: Optio
             );
         }
         RestorePlan::Foreground => {
-            // Clear any stale `WAS_MAX` left over when `activate_card`'s `AsyncShow` finished before this fallback ran.
-            if has_maximized(w) { set_maximized(w, false); }
-            if !is_foreground_or_owned(w) && switch::is_active(epoch) {
-                ensure_foreground(w, epoch);
+            if switch::is_active(epoch) {
+                // Clear any stale `WAS_MAX` left over when `activate_card`'s `AsyncShow` finished before this fallback ran.
+                if has_maximized(w) { set_maximized(w, false); }
+                if !is_foreground_or_owned(w) {
+                    ensure_foreground(w, epoch);
+                }
             }
         }
     }
