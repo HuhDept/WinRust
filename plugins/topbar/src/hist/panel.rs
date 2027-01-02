@@ -119,6 +119,13 @@ pub(super) unsafe fn ensure_visible(sel: usize) {
     });
 }
 
+/// True when `target` is valid and no longer the foreground window.
+/// Since the clipboard panel is `WS_EX_NOACTIVATE`, the target usually still holds foreground focus;
+/// skipping redundant `force_fg` avoids input-queue churn that can collapse address-bar edit controls.
+pub(super) fn needs_foreground_restore(fg: HWND, target: HWND) -> bool {
+    !target.is_null() && fg != target
+}
+
 pub(super) unsafe fn paste_index(idx: usize) {
     let picked = HIST.with_borrow(|v| v.get(idx).cloned());
     let ctx = PANEL.with_borrow(|p| p.as_ref().map(|s| (s.bar, s.target)));
@@ -126,7 +133,9 @@ pub(super) unsafe fn paste_index(idx: usize) {
     if let (Some(entry), Some((bar, target))) = (picked, ctx)
         && set_entry(bar, &entry) {
             if !target.is_null() {
-                crate::force_fg(target);
+                if needs_foreground_restore(GetForegroundWindow(), target) {
+                    crate::force_fg(target);
+                }
                 crate::keys(&[VK_CONTROL, b'V' as u16]);
             }
             HIST.with_borrow_mut(|v| store::push(v, entry.content)); // the newest again: `on_update` leaves our own copy alone

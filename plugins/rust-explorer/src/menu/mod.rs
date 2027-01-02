@@ -86,6 +86,11 @@ pub unsafe fn item(m: HMENU, id: usize, glyph: &'static str, label: &str, checke
     insert(m, id, label, glyph, checked, false, std::ptr::null_mut());
 }
 
+/// A plain row with no glyph and optional disabled state, for commands copied from a shell extension.
+pub unsafe fn item_state(m: HMENU, id: usize, label: &str, checked: bool, off: bool) {
+    insert_as(m, id, label, "", checked, false, std::ptr::null_mut(), off);
+}
+
 /// An item whose key is shown in the label itself, e.g. "删除(D)": pressing D while the menu is open picks the row.
 /// Unlike the Shell's "&" mnemonics this does not touch the label, so a "&" in text still shows as written.
 pub unsafe fn item_key(m: HMENU, id: usize, glyph: &'static str, label: &str, key: char) {

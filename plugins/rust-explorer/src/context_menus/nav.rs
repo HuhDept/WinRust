@@ -39,6 +39,7 @@ fn quick_nav_menu(h: HWND, path: &Path, pinned: bool, onedrive: Option<(u32, &st
         let add = |id: u32, glyph: &'static str, label: &str| menu::item(m, id as usize, glyph, label, false);
         add(MENU_OPEN, "\u{E8E5}", open_label());
         if (real || portable || is_home(path)) && !desk() { add(MENU_OPEN_TAB, "\u{E8A9}", open_tab_label()); }
+        if real && super::eject::can_eject(path) { add(MENU_EJECT, "\u{E898}", super::eject::label()); }
         if pinned { add(MENU_PIN, "\u{E718}", pins::Action::Unpin.label()); }
         if let Some((id, label)) = onedrive { add(id, "\u{E753}", label); }
         let _spots = real.then(|| labels::append(m, path));
@@ -103,6 +104,7 @@ pub(crate) fn nav_menu(h: HWND, path: PathBuf, pinned_row: bool, row: usize, at:
     match picked {
         Ok(sh::MenuChoice::Custom(MENU_OPEN)) => open_nav(h, &path),
         Ok(sh::MenuChoice::Custom(MENU_OPEN_TAB)) => tab_open(path.clone()),
+        Ok(sh::MenuChoice::Custom(MENU_EJECT)) => super::eject::eject(h, &path),
         Ok(sh::MenuChoice::Custom(MENU_LABEL)) => labels::ask(h, &path, Some(at)),
         Ok(sh::MenuChoice::Custom(id)) if labels::is_color(id) => labels::pick(h, &path, id),
         Ok(sh::MenuChoice::Custom(MENU_PIN)) => edit_pin(h, &path, pins::Action::Unpin),

@@ -225,11 +225,13 @@ pub(crate) unsafe fn begin_rename(h: HWND, p: &str) {
         let name = p.rsplit('\\').next().unwrap_or(p);
         s.saved = std::mem::replace(&mut s.text, name.encode_utf16().collect());
         s.rename = Some(p.to_string());
+        s.hot_filter = None;
         s.pending_input = None;
         s.reset_edit(true);
         s.caret = true;
+        s.th = target_height(s);
     });
-    InvalidateRect(h, null(), 0);
+    start_anim(h);
 }
 
 pub(crate) unsafe fn end_rename(h: HWND, renamed_to: Option<String>) {
@@ -242,11 +244,12 @@ pub(crate) unsafe fn end_rename(h: HWND, renamed_to: Option<String>) {
         s.text = std::mem::take(&mut s.saved);
         s.pending_input = None;
         s.reset_edit(false);
+        s.th = target_height(s);
     });
     if st(|s| s.stale) {
         refresh(h); // the rename stopped the query of the typed text
     }
-    InvalidateRect(h, null(), 0);
+    start_anim(h);
 }
 
 pub(crate) unsafe fn finish_rename(h: HWND) {

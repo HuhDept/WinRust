@@ -1,8 +1,8 @@
 //! topbar: main bar window procedure.
 //! (split out of main.rs; shares its items through `super::*`).
-
 use crate::*;
 pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if let Some(result) = side_resize::input(hwnd, msg, lp) { return result; }
     if msg == SNIP && matches!(wp, 0 | 1 | 3 | 6) { clip::hint::dismiss(); }
     if matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONUP) { drop_target::bar_press(msg == WM_LBUTTONDOWN); } // a held click of our own is no file drag
     if matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONUP | WM_MBUTTONDOWN) { here::pressed(hwnd); }
@@ -31,7 +31,7 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             i18n::style::broadcast();
         }
     }
-    if (msg == WM_THEMECHANGED || (msg == WM_SETTINGCHANGE && wp == 0)) && i18n::style::refresh_windows_look() {
+    if (msg == WM_THEMECHANGED || msg == 0x0320 || (msg == WM_SETTINGCHANGE && wp == 0)) && i18n::style::refresh_windows_look() {
         // A saved look can change the bar's shape and opacity too, not just its RGB palette.
         winrust_common::dwrite::invalidate_formats();
         icon_contrast::clear_cache(); tray_grid::invalidate();
@@ -109,7 +109,7 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             dim::wake(hwnd);
             // a game can sit topmost over a bar that never hid: raise the bar with the flyout that owns it
             let (main, all) = fullscreen::raise_bars_for(fly::open_kind(), fly::open_on(crate::barmon::hmon()));
-            if main { SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
+            if main { fullscreen::raise_bar_topmost(hwnd); }
             if all { crate::second::raise(); }
         }
         WIN_START => {
@@ -269,7 +269,7 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             }
             second::release(); paint::start_icon::release();
             release_host(hwnd); touchpad::give_back(); system_theme::restore_at_exit();
-            show_taskbar(OLD_STATE.get());
+            show_taskbar(Some(OLD_STATE.get()));
             forget_taskbar_state();
             rec::finish(); // a recording's file does not play until it is closed
             announce(); // icons go back to explorer's tray
@@ -293,6 +293,7 @@ unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
     let vals = options::opt_vals();
     let old = std::array::from_fn::<u32, { OPTS.len() }, _>(|i| vals[i].swap(next[i], Relaxed));
     let diff = |o: Opt| old[o as usize] != next[o as usize];
+    let width_changed = side_resize::reload();
     let clock_changed = settings::clock_format::reload();
     if clock_changed { clear_clock_prefs(); }
     let start_icon_changed = paint::start_icon::reload(); snap::reload_stick(); tiler::reload();
@@ -312,5 +313,5 @@ unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
     if diff(Opt::NeverCombine) || diff(Opt::SideTitles) || diff(Opt::AppIconPx) || diff(Opt::JoinCopies) { refresh_buttons(); }
     if diff(Opt::NotifySide) || diff(Opt::NoToasts) || diff(Opt::FloatDock) { notify_ui::on_theme_changed(); }
     sync_glass_diffs(&old, &next); second::invalidate();
-    if motion_changed || second::follow_settings() | clock_changed | start_icon_changed | moved || old != next { relook(true); }
+    if second::follow_settings() || motion_changed || clock_changed || start_icon_changed || moved || width_changed || old != next { relook(true); }
 }

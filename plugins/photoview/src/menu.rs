@@ -13,7 +13,7 @@ use windows_sys::Win32::{
 use winrust_common::{live_wallpaper, shortcuts::{self, Action}, tr, wallpaper};
 
 /// The file on screen. The previous picture stays there while the next one decodes: nothing may be done with one not shown yet.
-fn shown() -> Option<PathBuf> {
+pub(crate) fn shown() -> Option<PathBuf> {
     APP.with_borrow(|a| a.files.get(a.idx).filter(|_| a.note != "...").cloned())
 }
 
@@ -87,34 +87,46 @@ pub(crate) fn open(hwnd: HWND, lp: LPARAM) {
     let folder = tr!("photoview.menu.open_location");
     let background = tr!("photoview.menu.set_wallpaper");
     let show = tr!("photoview.menu.slideshow");
+    let rename = tr!("photoview.menu.rename");
+    let dbl_full = tr!("photoview.menu.dblclick_fullscreen");
+    let single = tr!("photoview.menu.single_instance");
+    let crop = tr!("photoview.menu.crop");
     let full = if full::on() {
         tr!("photoview.menu.exit_fullscreen")
     } else {
         tr!("photoview.menu.fullscreen")
     };
-    // None: a line between two groups; `false`: greyed without a picture
+    // None: a line between two groups; (action, label, enabled, checked)
     let items = [
-        Some((KeyAction::Copy, copy.to_string(), true)),
-        Some((KeyAction::Print, own(Action::PhotoPrint), picture)),
-        Some((KeyAction::Reveal, folder.to_string(), true)),
-        Some((KeyAction::Background, background.to_string(), picture)),
+        Some((KeyAction::Copy, copy.to_string(), true, false)),
+        Some((KeyAction::Print, own(Action::PhotoPrint), picture, false)),
+        Some((KeyAction::Reveal, folder.to_string(), true, false)),
+        Some((KeyAction::Background, background.to_string(), picture, false)),
         None,
-        Some((KeyAction::ActualSize, own(Action::PhotoActualSize), picture)),
-        Some((KeyAction::Fit, own(Action::PhotoFit), picture)),
-        Some((KeyAction::Rotate(true), own(Action::PhotoRotateCw), picture)),
-        Some((KeyAction::Rotate(false), own(Action::PhotoRotateCcw), picture)),
-        Some((KeyAction::Slides, show.to_string(), slides::possible())),
-        Some((KeyAction::FullScreen, full.to_string(), true)),
+        Some((KeyAction::ActualSize, own(Action::PhotoActualSize), picture, false)),
+        Some((KeyAction::Fit, own(Action::PhotoFit), picture, false)),
+        Some((KeyAction::Rotate(true), own(Action::PhotoRotateCw), picture, false)),
+        Some((KeyAction::Rotate(false), own(Action::PhotoRotateCcw), picture, false)),
+        Some((KeyAction::Crop, crop.to_string(), picture, false)),
+        Some((KeyAction::Slides, show.to_string(), slides::possible(), false)),
+        Some((KeyAction::FullScreen, full.to_string(), true, false)),
         None,
-        Some((KeyAction::Delete, own(Action::PhotoDelete), true)),
+        Some((KeyAction::ToggleDblClickFullscreen, dbl_full.to_string(), true, crate::prefs::dblclick_fullscreen())),
+        Some((KeyAction::ToggleSingleInstance, single.to_string(), true, crate::prefs::single_instance())),
+        None,
+        Some((KeyAction::Rename, rename.to_string(), true, false)),
+        Some((KeyAction::Delete, own(Action::PhotoDelete), true, false)),
     ];
     let cmd = unsafe {
         let m = CreatePopupMenu();
         for (i, item) in items.iter().enumerate() {
             match item {
-                Some((_, label, on)) => AppendMenuW(m, MF_STRING | if *on { 0 } else { MF_GRAYED }, i + 1, wide(label).as_ptr()),
-                None => AppendMenuW(m, MF_SEPARATOR, 0, null()),
-            };
+                Some((_, label, on, checked)) => {
+                    let flags = MF_STRING | if *on { 0 } else { MF_GRAYED } | if *checked { MF_CHECKED } else { 0 };
+                    AppendMenuW(m, flags, i + 1, wide(label).as_ptr());
+                }
+                None => { AppendMenuW(m, MF_SEPARATOR, 0, null()); }
+            }
         }
         let cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd, null());
         DestroyMenu(m);

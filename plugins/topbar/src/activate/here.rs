@@ -48,9 +48,7 @@ unsafe fn target() -> Option<[i32; 4]> {
 
 /// The windows on the taskbar now.
 unsafe fn windows() -> Vec<HWND> {
-    let mut v: Vec<HWND> = Vec::new();
-    EnumWindows(Some(collect), &mut v as *mut _ as LPARAM);
-    v
+    apps::collect_app_windows()
 }
 
 fn ticks(t: FILETIME) -> u64 {

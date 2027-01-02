@@ -191,11 +191,10 @@ pub(crate) unsafe fn app_has_tray_icon(exe: &str, pid: u32) -> bool {
 /// nothing appears (#1193). Message sinks, tray helper windows, overlays and tiny placeholders are skipped and the
 /// best real app frame wins; the caller decides launch vs. show (see `hidden_pin_action`).
 pub(crate) unsafe fn hidden_window_of(exe: &str) -> Option<(HWND, bool)> {
-    struct Find { exe: String, best: Option<(u64, HWND, bool)> }
-    unsafe extern "system" fn find(h: HWND, lp: LPARAM) -> i32 {
-        let f = &mut *(lp as *mut Find);
-        if IsWindowVisible(h) != 0 || exe_of(h) != f.exe {
-            return 1;
+    let mut best: Option<(u64, HWND, bool)> = None;
+    for h in super::top_level_windows() {
+        if IsWindowVisible(h) != 0 || exe_of(h) != exe {
+            continue;
         }
         let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
         let mut cloaked = 0u32;
@@ -228,17 +227,14 @@ pub(crate) unsafe fn hidden_window_of(exe: &str) -> Option<(HWND, bool)> {
             height,
             hung: IsHungAppWindow(h) != 0,
         };
-        let Some(score) = hidden_app_score(&facts) else { return 1; };
+        let Some(score) = hidden_app_score(&facts) else { continue; };
         let tray_main = is_tray_main_window(&facts);
-        if !tray_main && !super::shown::was_shown(h) { return 1; } // a helper form the app never shows
-        if f.best.is_none_or(|(best, _, _)| score > best) {
-            f.best = Some((score, h, tray_main));
+        if !tray_main && !super::shown::was_shown(h) { continue; } // a helper form the app never shows
+        if best.is_none_or(|(b, _, _)| score > b) {
+            best = Some((score, h, tray_main));
         }
-        1
     }
-    let mut f = Find { exe: exe.to_string(), best: None };
-    EnumWindows(Some(find), &mut f as *mut _ as LPARAM);
-    f.best.map(|(_, h, tray_main)| (h, tray_main))
+    best.map(|(_, h, tray_main)| (h, tray_main))
 }
 
 /// "%windir%\explorer.exe" -> "C:\Windows\explorer.exe" (unknown variables stay as they are).

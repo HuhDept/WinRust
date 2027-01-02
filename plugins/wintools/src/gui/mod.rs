@@ -166,6 +166,24 @@ unsafe extern "system" fn closing_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM
     unsafe { DefSubclassProc(h, msg, wp, lp) }
 }
 
+thread_local! {
+    /// The one modeless dialog of this tool, if it is open (the notepad Find box).
+    static MODELESS: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };
+}
+
+/// Registers `h` as the modeless dialog whose keys the message loop routes through the
+/// dialog manager (Tab, Enter as the default button, Esc as IDCANCEL).
+pub fn modeless(h: HWND) {
+    MODELESS.set(h as isize);
+}
+
+/// Forgets the modeless dialog when it is destroyed; a stale handle must not eat keys.
+pub fn modeless_gone(h: HWND) {
+    if MODELESS.get() == h as isize {
+        MODELESS.set(0);
+    }
+}
+
 /// Shows the window and pumps messages. `keys`: (Ctrl held, virtual key, command id) sent to the window as WM_COMMAND.
 pub fn run(main: HWND, keys: &[(bool, u16, usize)]) {
     set_identity(main);
@@ -176,6 +194,10 @@ pub fn run(main: HWND, keys: &[(bool, u16, usize)]) {
         ShowWindow(main, show);
         let mut m: MSG = std::mem::zeroed();
         while winrust_common::msg::next(&mut m) {
+            let dialog = MODELESS.get() as HWND;
+            if !dialog.is_null() && GetAncestor(m.hwnd, GA_ROOT) == dialog && IsDialogMessageW(dialog, &m) != 0 {
+                continue;
+            }
             let ctrl = GetKeyState(VK_CONTROL as i32) < 0 && GetKeyState(VK_MENU as i32) >= 0; // AltGr is Ctrl+Alt: it types letters
             if m.message == WM_KEYDOWN && GetAncestor(m.hwnd, GA_ROOT) == main {
                 // Ctrl+Shift+letter or Tab is a shortcut of its own; a digit or a sign needs Shift in some layouts

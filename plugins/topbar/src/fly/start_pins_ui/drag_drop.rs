@@ -3,9 +3,11 @@
 use super::*;
 use super::nav::{activate_pin_item};
 use super::group::{pt_in_rect};
-use super::drag::{seed_tile_glide, tile_glide_current, top_drop_hit};
+use super::drag::{kill_pin_reorder_timer, mac_fav_drop_target, seed_tile_glide, tile_glide_current, top_drop_hit, win7_pin_drop_target};
+use super::layout::pin_slot_rect;
 
 pub(in crate::fly) unsafe fn finish_pin_drag(hw: HWND, d: PinDrag, x: i32, y: i32) {
+    kill_pin_reorder_timer(hw);
     if d.active {
         ReleaseCapture();
     }
@@ -28,6 +30,10 @@ pub(in crate::fly) unsafe fn finish_pin_drag(hw: HWND, d: PinDrag, x: i32, y: i3
                     return;
                 }
             }
+            PinDragSrc::MacFav { ai, .. } => {
+                run_act(Act::Fav(ai), zeroed(), 0);
+                return;
+            }
         }
         if FLY.get().is_some() {
             InvalidateRect(hw, null(), 0);
@@ -38,13 +44,21 @@ pub(in crate::fly) unsafe fn finish_pin_drag(hw: HWND, d: PinDrag, x: i32, y: i3
     let now = std::time::Instant::now();
     match d.src {
         PinDragSrc::Top(from) => {
+            if crate::start_win7() {
+                let mut layout = lock_pins();
+                let changed = win7_pin_drop_target(layout.items.len(), SCROLL_Y.get(), h, (x, y))
+                    .is_some_and(|to| to != from && layout.reorder_top(from, to));
+                if changed || d.dirty {
+                    save_pins(&layout);
+                }
+                if FLY.get().is_some() {
+                    InvalidateRect(hw, null(), 0);
+                }
+                return;
+            }
             let mut layout = lock_pins();
             let sy = SCROLL_Y.get();
-            let cw = (w - 24) / GRID_COLS as i32;
-            let slot_rect = |idx: usize| -> RECT {
-                let (c, row) = ((idx % GRID_COLS) as i32, (idx / GRID_COLS) as i32);
-                start_node_rect(12 + c * cw, START_HEADER_H + row * PIN_H, 12 + (c + 1) * cw, START_HEADER_H + (row + 1) * PIN_H, sy)
-            };
+            let slot_rect = |idx: usize| -> RECT { pin_slot_rect(w, idx, sy) };
             let old_pos: Vec<(String, f32, f32)> = layout.items.iter().enumerate().map(|(i, item)| {
                 let key = pin_item_glide_key(item);
                 let rc = slot_rect(i);
@@ -145,6 +159,14 @@ pub(in crate::fly) unsafe fn finish_pin_drag(hw: HWND, d: PinDrag, x: i32, y: i3
                 if dissolved {
                     close_pin_group(hw, false);
                 }
+            }
+        }
+        PinDragSrc::MacFav { pin_idx, .. } => {
+            let target = mac_fav_drop_target(fw, (x, y));
+            let mut layout = lock_pins();
+            let changed = target.is_some_and(|to| to != pin_idx && layout.reorder_top(pin_idx, to));
+            if changed || d.dirty {
+                save_pins(&layout);
             }
         }
     }
