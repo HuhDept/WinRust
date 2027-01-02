@@ -84,17 +84,18 @@ struct Shaped {
     hwnd: usize,
     w: i32,
     h: i32,
+    dpi: u32,
     square: bool,
 }
 
 thread_local! {
-    static SHAPED: Cell<[Shaped; 8]> = const { Cell::new([Shaped { hwnd: 0, w: 0, h: 0, square: false }; 8]) };
+    static SHAPED: Cell<[Shaped; 8]> = const { Cell::new([Shaped { hwnd: 0, w: 0, h: 0, dpi: 0, square: false }; 8]) };
     static FONTS: RefCell<FontCache> = RefCell::new(FontCache::new());
 }
 
 /// Drops cached popup-window corner shapes and fonts so theme/style switches apply immediately.
 pub fn invalidate() {
-    SHAPED.set([Shaped { hwnd: 0, w: 0, h: 0, square: false }; 8]);
+    SHAPED.set([Shaped { hwnd: 0, w: 0, h: 0, dpi: 0, square: false }; 8]);
     FONTS.with_borrow_mut(FontCache::clear);
 }
 
@@ -120,6 +121,7 @@ unsafe extern "system" fn visit(hwnd: HWND, lp: LPARAM) -> i32 {
 /// every menu, submenus included, is a `#32768` window of this thread.
 unsafe fn shape() {
     use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+    let dpi = super::popup_dpi();
     let square = winrust_common::style::style().square();
     let mut f = Found { hwnds: [ptr::null_mut(); 8], n: 0 };
     EnumThreadWindows(GetCurrentThreadId(), Some(visit), &mut f as *mut Found as LPARAM);
@@ -128,12 +130,12 @@ unsafe fn shape() {
         GetWindowRect(hwnd, &mut r);
         let (w, h) = (r.right - r.left, r.bottom - r.top);
         if w < 8 || h < 8 { continue }
-        if SHAPED.with(|c| c.get()).iter().any(|s| s.hwnd == hwnd as usize && s.w == w && s.h == h && s.square == square) { continue }
+        if SHAPED.with(|c| c.get()).iter().any(|s| s.hwnd == hwnd as usize && s.w == w && s.h == h && s.dpi == dpi && s.square == square) { continue }
         chrome::trim(hwnd, w, h); // clip the light theme frame and apply square or rounded corners
         SHAPED.with(|c| {
             let mut a = c.get();
             a.rotate_left(1);
-            a[7] = Shaped { hwnd: hwnd as usize, w, h, square };
+            a[7] = Shaped { hwnd: hwnd as usize, w, h, dpi, square };
             c.set(a);
         });
     }
