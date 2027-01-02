@@ -29,7 +29,7 @@
   <a href="CODE_SIGNING.md">Code signing policy</a>
 </p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <b>简体中文</b> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.de.md">Deutsch</a> · <a href="README.lo.md">ພາສາລາວ</a></p>
+<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <b>简体中文</b> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.de.md">Deutsch</a> · <a href="README.lo.md">ພາສາລາວ</a> · <a href="README.ar.md">العربية</a></p>
 
 <p align="center"><img src="docs/screenshots/taskbar.webp" alt="正常主题下的 WinRust 桌面：蓝橙色壁纸上的 Rust Explorer 和设置，底部任务栏显示应用图标、CPU 与内存" width="100%"></p>
 
@@ -93,7 +93,7 @@
 2. 以管理员身份运行它。
 3. 安装窗口是一个小桌面：上面的每个窗口以及任务栏都是一个组件。点击想要的组件，然后按 **安装**。在没有 WinRust 的系统上，磁盘分析、图片查看器和设置已预先选中：它们不替换也不删除 Windows 的任何东西。点击已安装的组件即可移除它。在替换或删除 Windows 的任何东西之前，安装程序会说明将更改什么并询问。组件会按正确顺序安装；某个失败或被跳过不会中断其它组件，最后每个窗口都会显示自己的结果。
 
-**先试用：** 尚未安装任何组件时，窗口中有 **免安装试用 15 分钟**：任务栏、开始菜单和快速设置从临时文件夹运行，结束后关闭，Windows 任务栏恢复。不会安装任何东西。
+**先试用：** 尚未安装任何组件时，选中任务栏组件后窗口中显示 **免安装试用 15 分钟**：任务栏、开始菜单和快速设置从临时文件夹运行，结束后关闭，Windows 任务栏恢复。不会安装任何东西。
 
 <details>
 <summary><b>更新、语言与更多安装说明</b></summary>

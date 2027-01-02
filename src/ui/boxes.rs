@@ -73,7 +73,7 @@ pub(crate) fn shortcuts_box() -> Box4 {
     [PAD + 190.0, LINK_T, PAD + 340.0, LINK_T + LINK_H]
 }
 
-/// The only link of its page: "Try for 15 minutes" while nothing is installed, "WinRust Notepad as default…" when done.
+/// The taskbar trial link when selected and nothing is installed, or "WinRust Notepad as default…" when done.
 pub(crate) fn wide_link_box() -> Box4 {
     [PAD, LINK_T, lang_box()[0] - 10.0, LINK_T + LINK_H]
 }

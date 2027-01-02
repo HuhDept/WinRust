@@ -54,7 +54,8 @@ mod tests {
         unsafe {
             let (class, title) = (wide("STATIC"), wide("Addonfrm"));
             let style = WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_MINIMIZEBOX;
-            let h = CreateWindowExW(0, class.as_ptr(), title.as_ptr(), style, 152, 152, 343, 170, null_mut(), null_mut(), null_mut(), null());
+            // WS_EX_APPWINDOW ranks it above the hidden windows of tests that run at the same time in this process
+            let h = CreateWindowExW(WS_EX_APPWINDOW, class.as_ptr(), title.as_ptr(), style, 152, 152, 343, 170, null_mut(), null_mut(), null_mut(), null());
             assert!(!h.is_null());
             let exe = exe_of(h);
             assert!(hidden_window_of(&exe).is_none_or(|(w, _)| w != h), "never on screen");

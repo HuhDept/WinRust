@@ -13,6 +13,8 @@ use super::{
     menu_util::{MenuChoice, MenuHandler, MenuMessages, command_verb_offset, hide_shell_open_location, hide_shell_pins, hide_shell_start_pins, insert_extra_items, insert_selection_extras, is_plain_command, query_shell_menu_range},
 };
 
+pub(super) mod new_menu_client;
+
 pub(super) const SINGLE_FIRST: u32 = 1;
 pub(super) const SINGLE_LAST: u32 = 0x7FFF;
 pub(super) const PRIMARY_FIRST: u32 = 1;
@@ -267,6 +269,7 @@ struct BgFolderSite {
     folder: IShellFolder,
     item: IShellItem,
     items: IShellItemArray,
+    new_menu_client: Option<INewMenuClient>,
 }
 
 impl IServiceProvider_Impl for BgFolderSite_Impl {
@@ -274,6 +277,14 @@ impl IServiceProvider_Impl for BgFolderSite_Impl {
         unsafe {
             if ppv.is_null() { return Err(E_POINTER.into()); }
             *ppv = ptr::null_mut();
+            // SID_SNewMenuClient is IID_INewMenuClient in the SDK. Return only the requested interface.
+            if guidservice.as_ref() == Some(&INewMenuClient::IID) {
+                return match (&self.new_menu_client, riid.as_ref()) {
+                    (Some(client), Some(iid)) if *iid == INewMenuClient::IID => client.query(iid, ppv).ok(),
+                    _ => Err(E_NOINTERFACE.into()),
+                };
+            }
+            if riid.as_ref() == Some(&INewMenuClient::IID) { return Err(E_NOINTERFACE.into()); }
             let wants_fv = (!riid.is_null() && *riid == IFolderView::IID)
                 || (!guidservice.is_null() && *guidservice == IFolderView::IID);
             if wants_fv {
@@ -333,7 +344,7 @@ impl Drop for BgSiteGuard {
 /// Binds a real filesystem directory to Windows' native folder background `IContextMenu`
 /// (`HKCR\Directory\Background\shell` and `shellex\ContextMenuHandlers`, #2882),
 /// attaching an `IFolderView` site so cascading `ExtendedSubCommandsKey` / `Sharing` submenus populate.
-pub(super) unsafe fn folder_bg_context_menu(hwnd: HWND, dir: &Path) -> Result<(IContextMenu, BgSiteGuard)> {
+pub(super) unsafe fn folder_bg_context_menu(hwnd: HWND, dir: &Path, new_menu_client: Option<INewMenuClient>) -> Result<(IContextMenu, BgSiteGuard)> {
     let dir_buf = dir.to_path_buf();
     unsafe {
         let shell_item = item(&dir_buf)?;
@@ -341,7 +352,7 @@ pub(super) unsafe fn folder_bg_context_menu(hwnd: HWND, dir: &Path) -> Result<(I
         let cm: IContextMenu = folder.CreateViewObject(hwnd)?;
         let guard = match (cm.cast::<IObjectWithSite>(), SHCreateShellItemArrayFromShellItem(&shell_item)) {
             (Ok(ows), Ok(items)) => {
-                let site: IUnknown = BgFolderSite { folder, item: shell_item, items }.into();
+                let site: IUnknown = BgFolderSite { folder, item: shell_item, items, new_menu_client }.into();
                 if ows.SetSite(&site).is_ok() { BgSiteGuard(Some(ows)) } else { BgSiteGuard::none() }
             }
             _ => BgSiteGuard::none(),
@@ -360,7 +371,7 @@ pub(super) unsafe fn desktop_bg_context_menu(hwnd: HWND) -> Result<IContextMenu>
 /// (secondary `0x4000..=0x7FFF`) so right-clicking the desktop shows both custom folder handlers
 /// and desktop-only actions (Display settings, Personalize, GPU panels).
 pub(super) unsafe fn desktop_combined_context_menus(hwnd: HWND, dir: &Path) -> Result<ContextMenus> {
-    match (unsafe { folder_bg_context_menu(hwnd, dir) }, unsafe { desktop_bg_context_menu(hwnd) }) {
+    match (unsafe { folder_bg_context_menu(hwnd, dir, None) }, unsafe { desktop_bg_context_menu(hwnd) }) {
         (Ok((primary, site)), Ok(secondary)) => Ok(ContextMenus { primary, _primary_site: site, secondary: Some(secondary) }),
         (Ok((primary, site)), Err(_)) => Ok(ContextMenus::single(primary, site)),
         (Err(_), Ok(primary)) => Ok(ContextMenus::single(primary, BgSiteGuard::none())),
@@ -403,6 +414,40 @@ mod tests {
         },
     };
     use super::super::menu_util::insert_extra_items;
+
+    #[test]
+    fn new_menu_service_returns_the_typed_adapter_only_for_its_iid() {
+        unsafe {
+            CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().unwrap();
+            let dir = std::env::current_dir().unwrap();
+            let item = item(&dir).unwrap();
+            let folder = item.BindToHandler(None, &BHID_SFObject).unwrap();
+            let items = SHCreateShellItemArrayFromShellItem(&item).unwrap();
+            let pidl = SHGetIDListFromObject(&item).unwrap();
+            let capture = new_menu_client::NewMenuClient::new();
+            let client: INewMenuClient = capture.to_interface();
+            let site: IServiceProvider = BgFolderSite { folder, item, items, new_menu_client: Some(client.clone()) }.into();
+            let queried: INewMenuClient = site.QueryService(&INewMenuClient::IID).unwrap();
+            assert_eq!(queried.cast::<IUnknown>().unwrap(), client.cast::<IUnknown>().unwrap());
+            assert_eq!(site.QueryService::<INewMenuClient>(&IFolderView::IID).unwrap_err().code(), E_NOINTERFACE);
+            assert_eq!(queried.IncludeItems().unwrap(), NMCII_ITEMS.0 | NMCII_FOLDERS.0);
+            assert_eq!(site.cast::<INewMenuClient>().unwrap_err().code(), E_NOINTERFACE);
+            assert_eq!(site.QueryService::<IFolderView>(&INewMenuClient::IID).unwrap_err().code(), E_NOINTERFACE);
+            let view: IFolderView = site.QueryService(&IFolderView::IID).unwrap();
+            assert_eq!(view.cast::<IUnknown>().unwrap(), site.cast::<IUnknown>().unwrap());
+            drop((view, site, client));
+            // The returned interface owns its reference. Reproduce both calls with a real absolute PIDL.
+            let resolved = capture.invoke(|| {
+                queried.SelectAndEditItem(pidl, 0x04).unwrap();
+                queried.SelectAndEditItem(pidl, 0x07).unwrap();
+                S_OK
+            });
+            windows::Win32::System::Com::CoTaskMemFree(Some(pidl.cast()));
+            assert_eq!(fs::canonicalize(resolved.unwrap()).unwrap(), fs::canonicalize(dir).unwrap());
+            drop((queried, capture));
+            CoUninitialize();
+        }
+    }
 
     #[test]
     fn resolve_shell_cmd_dispatches_disjoint_ranges_and_rejects_custom_ids() {
@@ -475,7 +520,7 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
 
         let (count, after_extra, last_id) = unsafe {
-            let (cm, _site) = folder_bg_context_menu(HWND::default(), &dir).unwrap();
+            let (cm, _site) = folder_bg_context_menu(HWND::default(), &dir, None).unwrap();
             let menu = CreatePopupMenu().unwrap();
             let loaded = cm.QueryContextMenu(menu, 0, 1, 0x7FFF, CMF_NORMAL | CMF_EXPLORE);
             let count = GetMenuItemCount(Some(menu));
@@ -503,7 +548,7 @@ mod tests {
         fs::create_dir_all(&dir).unwrap();
 
         let (submenus_checked, empty_after_init) = unsafe {
-            let (cm, _site) = folder_bg_context_menu(HWND::default(), &dir).unwrap();
+            let (cm, _site) = folder_bg_context_menu(HWND::default(), &dir, None).unwrap();
             let cm2: IContextMenu2 = cm.cast().unwrap();
             let menu = CreatePopupMenu().unwrap();
             cm.QueryContextMenu(menu, 0, 1, 0x7FFF, CMF_NORMAL | CMF_EXPLORE).ok().unwrap();
@@ -535,7 +580,7 @@ mod tests {
         super::super::init();
         let missing = std::env::temp_dir().join(format!("rx-folder-bg-missing-{}", std::process::id()));
         let _ = fs::remove_dir_all(&missing);
-        let res = unsafe { folder_bg_context_menu(HWND::default(), &missing) };
+        let res = unsafe { folder_bg_context_menu(HWND::default(), &missing, None) };
         assert!(res.is_err());
     }
 }

@@ -19,3 +19,11 @@ pub(super) fn outcome(ok: bool) -> &'static str {
         tr!("rust_search.could_not_start_indexing_check")
     }
 }
+
+pub(super) fn recover(drives: &str) -> String {
+    trf!("rust_search.check_index", drives = drives)
+}
+
+pub(super) fn resume(d: char) -> String {
+    trf!("rust_search.resume_index", d = d)
+}

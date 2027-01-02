@@ -251,6 +251,11 @@ pub(super) unsafe fn message(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Opti
 
 /// Use the selected font and actual field rectangle in both Start styles.
 pub(super) unsafe fn paint(dc: HDC, query: &str, field: RECT) -> bool {
+    // only the calendar is mirrored for Arabic, Start is not
+    paint_dir(dc, query, field, FLY.get() == Some(Kind::Cal) && cal_rtl())
+}
+
+unsafe fn paint_dir(dc: HDC, query: &str, field: RECT, rtl: bool) -> bool {
     let preedit = PREEDIT.with_borrow(Clone::clone);
     let selected = selection(query);
     let at = query_caret(query);
@@ -269,25 +274,31 @@ pub(super) unsafe fn paint(dc: HDC, query: &str, field: RECT) -> bool {
         let sub = String::from_utf16_lossy(&line[..n]);
         measure(&sub)
     };
-    let caret = width(cursor);
-    let x = field.left.min(field.right - caret - sc(2));
+    let flags = DT_SINGLELINE | DT_NOPREFIX | DT_VCENTER | if rtl { DT_RTLREADING | DT_RIGHT } else { 0 };
+    // the text's rectangle, moved so that the caret stays inside the field
+    let span = if rtl { width(len).max(field.right - field.left) } else { 0 };
+    let at_unit = |n: usize| if rtl { winrust_common::dwrite::caret_x_in(dc, &full_str, n, span, flags).unwrap_or(span) } else { width(n) };
+    let caret = at_unit(cursor);
+    let x = if rtl { (field.right - span).max(field.left + sc(2) - caret) } else { field.left.min(field.right - caret - sc(2)) };
+    let pos = |n: usize| x + at_unit(n);
     if len != 0 {
         let saved = SaveDC(dc);
         IntersectClipRect(dc, field.left, field.top, field.right, field.bottom);
-        let rc = RECT { left: x, ..field };
+        let rc = RECT { left: x, right: if rtl { x + span } else { field.right }, ..field };
         if let Some((a, b)) = selected.filter(|_| preedit.is_empty()) {
-            let left = x + width(query[..a].encode_utf16().count());
-            let right = x + width(query[..b].encode_utf16().count());
-            fill_selection(dc, RECT { left, top: field.top + sc(4), right, bottom: field.bottom - sc(4) }, field);
+            // ponytail: one span between the two ends; a selection over mixed directions needs HitTestTextRange
+            let (a, b) = (pos(query[..a].encode_utf16().count()), pos(query[..b].encode_utf16().count()));
+            fill_selection(dc, RECT { left: a.min(b), top: field.top + sc(4), right: a.max(b), bottom: field.bottom - sc(4) }, field);
         }
-        winrust_common::dwrite::draw_text_clipped(dc, &full_str, rc, field, pal().text, DT_SINGLELINE | DT_NOPREFIX | DT_VCENTER);
+        winrust_common::dwrite::draw_text_clipped(dc, &full_str, rc, field, pal().text, flags);
         if !preedit.is_empty() {
             let y = field.bottom - sc(8);
-            fill(dc, RECT { left: (x + width(base)).max(field.left), top: y, right: (x + width(preedit_end)).min(field.right), bottom: y + 1 }, pal().accent, 0);
+            let (a, b) = (pos(base), pos(preedit_end));
+            fill(dc, RECT { left: a.min(b).max(field.left), top: y, right: a.max(b).min(field.right), bottom: y + 1 }, pal().accent, 0);
         }
         RestoreDC(dc, saved);
     }
-    let cx = x + caret + sc(1);
+    let cx = x + caret + if rtl { -sc(2) } else { sc(1) };
     let top = field.top + sc(8);
     let bottom = field.bottom - sc(8);
     let visible = if FLY.get() == Some(Kind::Start) { search_caret::paint(field) } else { CARET_ON.get() };
@@ -473,6 +484,30 @@ mod tests {
             let end = ANCHOR.get().unwrap();
             assert!(end.0 > mid.0 && end.0 < field.right);
             assert!(QUERY.with_borrow(String::is_empty));
+            reset();
+            DeleteDC(dc);
+        }
+    }
+
+    #[test]
+    fn rtl_field_starts_at_the_right_and_grows_leftwards() {
+        reset();
+        SELALL.set(false);
+        unsafe {
+            let dc = CreateCompatibleDC(null_mut());
+            let field = r(64, 20, 420, 56);
+            let caret = |text: &str| {
+                paint_dir(dc, text, field, true);
+                ANCHOR.get().unwrap().0
+            };
+            let empty = caret("");
+            assert!(empty >= field.right - sc(3) && empty <= field.right);
+            let arabic = caret("\u{645}\u{631}\u{62d}\u{628}\u{627}");
+            assert!(arabic < empty - sc(8) && arabic > field.left);
+            // digits read left to right even in a right-to-left field: the caret stays after them, at the edge
+            assert!(caret("15:30") >= field.right - sc(3));
+            let long = caret(&"\u{645}\u{631}\u{62d}\u{628}\u{627} ".repeat(40));
+            assert!(long >= field.left && long < empty);
             reset();
             DeleteDC(dc);
         }

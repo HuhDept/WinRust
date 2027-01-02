@@ -56,8 +56,11 @@ pub(super) unsafe fn kill_pin_reorder_timer(hw: HWND) {
     }
 }
 
-pub(in crate::fly) fn drag_crossed(down: (i32, i32), cur: (i32, i32)) -> bool {
+pub(in crate::fly) fn drag_crossed(down: (i32, i32), cur: (i32, i32), system: Option<(i32, i32)>) -> bool {
     let (dx, dy) = (cur.0 - down.0, cur.1 - down.1);
+    if let Some((x, y)) = system {
+        return dx.abs() >= x || dy.abs() >= y;
+    }
     let lim = sc(6);
     dx * dx + dy * dy >= lim * lim
 }

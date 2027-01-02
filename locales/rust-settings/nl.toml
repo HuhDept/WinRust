@@ -369,7 +369,6 @@
 "rust_settings.other_network" = "Ander netwerk…"
 "rust_settings.mobile_hotspot" = "Mobiele hotspot"
 "rust_settings.share_the_internet_over_wi_fi" = "Internet delen via Wi-Fi"
-"rust_settings.hotspot_no_internet_connection_to_share" = "Hotspot: geen internetverbinding om te delen"
 "rust_settings.network_name" = "Netwerknaam"
 "rust_settings.network_password" = "Netwerkwachtwoord"
 "rust_settings.last_error" = "Laatste fout"
@@ -1232,3 +1231,5 @@
 "rust_settings.ctx_ext_quick_submenu" = "Submenu"
 "rust_settings.ctx_use_more" = "Compact menu Meer acties gebruiken"
 "rust_settings.ctx_more_hint" = "Items hieronder verschijnen in het submenu Meer acties. Verplaats rijen boven deze lijn om ze in het hoofdmenu te zetten."
+"rust_settings.two_column_start_like_windows_7" = "Start met twee kolommen, zoals Windows 7"
+"rust_settings.overrides_the_other_start_layout_settin" = "Overschrijft de andere Start-indelingsinstellingen terwijl dit aan staat"

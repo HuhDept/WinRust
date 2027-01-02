@@ -76,7 +76,10 @@ pub(crate) fn missing() -> Report {
     let Some(rules) = exclude_file().and_then(|p| exclusions(&p)) else { return Report::default() };
     let Ok(_com) = com() else { return Report::default() };
     let Ok(folder) = root() else { return Report::default() };
-    let task = |d| unsafe { folder.GetTask(&BSTR::from(format!("rs-search-{d}"))) }.map(|_| ());
+    let task = |d| unsafe {
+        let t = folder.GetTask(&BSTR::from(format!("rs-search-{d}")))?;
+        Ok(t.State()? == windows::Win32::System::TaskScheduler::TASK_STATE_READY)
+    };
     missing_from(drive_letters(), &rules, task, pipe_status, supported)
 }
 
@@ -88,24 +91,30 @@ fn exclusions(path: &std::path::Path) -> Option<Vec<Exclude>> {
 #[derive(Default)]
 pub(crate) struct Report {
     pub drives: Vec<char>,
+    pub offline: Vec<char>,
     pub needs_install: bool,
 }
 
-fn missing_from(drives: Vec<char>, rules: &[Exclude], task: impl Fn(char) -> Result<()>, pipe: impl Fn(char) -> u32, supported: impl Fn(char) -> bool) -> Report {
+fn missing_from(drives: Vec<char>, rules: &[Exclude], task: impl Fn(char) -> Result<bool>, pipe: impl Fn(char) -> u32, supported: impl Fn(char) -> bool) -> Report {
     // In particular, a normal user can get E_ACCESSDENIED for a registered SYSTEM task.
-    // Don't wake mounted disks unless both the task and the service are known absent.
+    // Check inaccessible tasks again after consent and elevation.
     let mut report = Report::default();
     let mut installed = false;
     for d in drives {
-        match task(d) {
-            Ok(()) => installed = true,
+        let eligible = match task(d) {
+            Ok(ready) => ready,
             Err(e) if e.code() == HRESULT::from_win32(ERROR_FILE_NOT_FOUND) => {
                 if !rules.iter().any(|r| r.hides_drive(d)) && pipe(d) == ERROR_FILE_NOT_FOUND && supported(d) {
                     report.drives.push(d);
                 }
+                continue;
             }
-            Err(e) if e.code() == windows::Win32::Foundation::E_ACCESSDENIED => installed = true,
-            Err(_) => {}
+            Err(e) if e.code() == windows::Win32::Foundation::E_ACCESSDENIED => true,
+            Err(_) => continue,
+        };
+        installed = true;
+        if eligible && !rules.iter().any(|r| r.hides_drive(d)) && pipe(d) == ERROR_FILE_NOT_FOUND && supported(d) {
+            report.offline.push(d);
         }
     }
     // With no existing task the elevated helper cannot verify who should have access to the pipe.
@@ -135,7 +144,7 @@ mod tests {
         let mounted = drive_letters();
         // Exercise real absent tasks and pipes without unmounting any volume.
         let free = ('A'..='Z').filter(|d| !mounted.contains(d)).collect();
-        let task = |d| unsafe { folder.GetTask(&BSTR::from(format!("rs-search-{d}"))) }.map(|_| ());
+        let task = |d| unsafe { folder.GetTask(&BSTR::from(format!("rs-search-{d}"))) }.map(|_| false);
         let absent = missing_from(free, &[], task, pipe_status, |_| true).drives;
         assert!(absent.iter().all(|&d| !supported(d) && !offered.contains(&d)));
         let volumes: Vec<_> = mounted.into_iter().filter(|&d| supported(d)).collect();
@@ -165,13 +174,14 @@ mod tests {
     fn offers_only_the_missing_volume_even_when_other_drives_are_indexed() {
         let rules = parse_excludes("d:\\build\ne:\\");
         let task = |d| match d {
-            'A' => Ok(()), // includes a disabled task or one still loading its index
+            'A' => Ok(false), // includes a disabled task or one still loading its index
             'B' => Err(Error::from(HRESULT::from_win32(ERROR_ACCESS_DENIED))),
             'C' => Err(Error::from(HRESULT::from_win32(ERROR_PATH_NOT_FOUND))),
             _ => Err(Error::from(HRESULT::from_win32(ERROR_FILE_NOT_FOUND))),
         };
         let pipe = |d| match d {
-            'A'..='C' => panic!("registered or inaccessible tasks need no pipe probe"),
+            'A' | 'C' => panic!("disabled or unknown tasks need no pipe probe"),
+            'B' => ERROR_FILE_NOT_FOUND,
             'E' => panic!("excluded drives should not be probed"),
             'F' => ERROR_SUCCESS,
             'G' => ERROR_PIPE_BUSY,
@@ -180,6 +190,7 @@ mod tests {
             _ => ERROR_FILE_NOT_FOUND,
         };
         let drives = missing_from(('A'..='J').collect(), &rules, task, pipe, |d| d != 'J');
+        assert_eq!(drives.offline, ['B']);
         assert_eq!(drives.drives, ['D']);
         assert!(!drives.needs_install);
     }
@@ -190,5 +201,20 @@ mod tests {
         let report = missing_from(vec!['C', 'D'], &[], absent, |_| ERROR_FILE_NOT_FOUND, |_| true);
         assert_eq!(report.drives, ['C', 'D']);
         assert!(report.needs_install);
+    }
+
+    #[test]
+    fn recovery_only_checks_ready_tasks_on_included_volumes_without_a_service() {
+        let rules = parse_excludes("d:\\");
+        let task = |d| Ok(d != 'A');
+        let pipe = |d| match d {
+            'A' | 'D' => panic!("not eligible"),
+            'B' => ERROR_SUCCESS,
+            'C' => ERROR_ACCESS_DENIED,
+            _ => ERROR_FILE_NOT_FOUND,
+        };
+        let report = missing_from(('A'..='F').collect(), &rules, task, pipe, |d| d != 'F');
+        assert_eq!(report.offline, ['E']);
+        assert!(report.drives.is_empty());
     }
 }

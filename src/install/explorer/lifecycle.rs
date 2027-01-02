@@ -2,6 +2,7 @@
 use super::*;
 
 pub(crate) fn rx_install() -> Result<(), String> {
+    RX_SELF_HANDLED.store(false, Relaxed);
     let replace_shell = rx_will_replace_shell(bar_dir().join("topbar.exe").is_file());
     // Honor a GPO-pinned shell: do not replace Explorer when an administrator has set a custom user interface.
     if replace_shell && winrust_common::policy::shell_is_gpo_managed(&winrust_common::policy::read_shell_policy()) {
@@ -11,19 +12,55 @@ pub(crate) fn rx_install() -> Result<(), String> {
     // An older installation may already have applied the tweaks without saving the originals.
     let has_snapshot = AUTO_RESTART_SHELL.load(trim_read)?.is_some();
     let setup_pending = trim_read(RX_SETUP_PENDING)? == Some(1);
-    let first_shell_setup = replace_shell && (setup_pending || (!rx_dir().join("rs-shell.exe").is_file() && !has_snapshot));
+    let retired_file_exists = upgrade_backup_dir(&rx_dir()).join(UPGRADE_RETIRED_FILE).is_file();
+    let upgrade_pending_state = PendingState::from_dword(trim_read(RX_UPGRADE_PENDING)?)
+        .with_retired_marker(retired_file_exists);
+    let upgrade_pending = replace_shell && upgrade_pending_state == PendingState::Active;
+    let first_shell_setup = replace_shell && (setup_pending || (!upgrade_pending && !rx_dir().join("rs-shell.exe").is_file() && !has_snapshot));
+    let kind = if first_shell_setup { InstallKind::Fresh } else { InstallKind::Upgrade };
     let session_sid = init()?.sid.as_str();
     let saved_sid = winrust_common::reg::get_text(RX_STATE, RX_USER_SID);
     let sid = folder_backup::resolve_target_sid(saved_sid.as_deref(), &export_sids(), Some(session_sid))
         .ok_or_else(mismatched_exports_msg)?;
     let sid = sid.as_str();
     ensure_user_hive_loaded(sid)?;
+    // Fail fast BEFORE staging binaries, touching pending markers, or stopping existing processes
+    // when Explorer replacement is requested while the user explicitly disabled the `topbar` task.
+    let want_shell = replace_shell && want_explorer_replacement(sid);
+    if want_shell {
+        match is_topbar_user_disabled(sid) {
+            Ok(true) => {
+                RX_SELF_HANDLED.store(true, Relaxed);
+                // Fresh install: write nothing at all (no binaries, pending markers, or Winlogon\Shell).
+                // Existing install / pending recovery: keep binaries untouched and restore usable Explorer fallback
+                // (clears Winlogon\Shell, unblocks Start menu, writes Paused=1 without setting TaskDisabled).
+                if kind == InstallKind::Upgrade || has_snapshot || setup_pending || upgrade_pending {
+                    let _ = clear_user_our_winlogon_shell(sid);
+                    ensure_explorer_fallback(sid, true);
+                }
+                return Err(tr!("installer.topbar_task_disabled_by_user_retry").into());
+            }
+            Ok(false) => {}
+            Err(e) => {
+                RX_SELF_HANDLED.store(true, Relaxed);
+                return Err(format!("topbar resume: {e}"));
+            }
+        }
+    }
     let need: &[&str] = if replace_shell { &["rust-explorer.exe", "rs-shell.exe"] } else { &["rust-explorer.exe"] };
+    let prior = if replace_shell { Some(PriorShell::capture_or_reuse(sid, kind, upgrade_pending_state)?) } else { None };
     let mut stopped = false;
+    let (mut touched_shell, mut auto_restart_written, mut service_trimmed) = (false, false, false);
+    let mut topbar_prep = TopbarPrepOutcome::NotPaused;
+    let mut topbar_prep_err: Option<String> = None;
     let r = with_payload(need, |d| {
         // an antivirus may delete a freshly unpacked exe: find out before the running copies are stopped
         for &n in need {
             staged(&d.join(n))?;
+        }
+        if replace_shell && kind == InstallKind::Upgrade && !upgrade_pending {
+            reg_create_key(RX_STATE)?;
+            trim_write(RX_UPGRADE_PENDING, UPGRADE_PENDING_ACTIVE)?;
         }
         if replace_shell {
             let _ = run("taskkill", &["/f", "/im", "rs-shell.exe"]);
@@ -39,6 +76,7 @@ pub(crate) fn rx_install() -> Result<(), String> {
         put(&d.join("rust-explorer.exe"), &fm)?;
         if replace_shell {
             put(&d.join("rs-shell.exe"), &sh)?;
+            verify_active_exe(&sh)?;
         }
         backup_folder_bindings(sid)?;
         // Save the baseline after staging the files, immediately before the first shell change.
@@ -48,6 +86,9 @@ pub(crate) fn rx_install() -> Result<(), String> {
         if !winrust_common::reg::set_text(RX_STATE, RX_USER_SID, sid) {
             return Err(trf!("installer.could_not_save_the_user_sid", RX_STATE = RX_STATE, RX_USER_SID = RX_USER_SID));
         }
+        if replace_shell {
+            touched_shell = true;
+        }
         for k in RX_FOLDERS {
             let key = i18n::reg::for_user(k, sid);
             let c = format!(r"{key}\command");
@@ -56,37 +97,153 @@ pub(crate) fn rx_install() -> Result<(), String> {
         }
         // the bar's Start panel and the search list Start Menu shortcuts only: without one rust-explorer has no entry (and no icon) there
         soft(tr!("installer.start_menu_shortcut_rust_explorer_was_no"), shortcut(&start_lnk("Rust Explorer"), &fm, ""));
-        if replace_shell {
-            let task_ok = register_shell_launch(sid, &sh, first_shell_setup)?;
-            if first_shell_setup || has_snapshot {
-                trim_write(AUTO_RESTART_SHELL.target, 0)?;
-            } else {
-                WARN.lock().unwrap().push(MISSING_AUTO_RESTART_BACKUP.get().into());
-            }
-            give_back_services();
-            if first_shell_setup {
-                apply_service_trim();
-                remove_dword(RX_SETUP_PENDING)?;
-            }
-            launch_installed_overlay(&sh, task_ok);
+        if !replace_shell {
+            return Ok(None);
         }
-        Ok(())
+        // Phase 1: if topbar was paused by fallback, bring its process and window up BEFORE rs-shell --overlay
+        // so bar_up() succeeds while TOPBAR_PAUSE_KEY (Paused=1, backups, IFEO mask) stays intact until both are healthy.
+        match prepare_topbar_for_overlay(sid) {
+            Ok(prep) => topbar_prep = prep,
+            Err(e) => {
+                topbar_prep_err = Some(e);
+                return Ok(None);
+            }
+        }
+        if user_disabled_blocks_shell_replace(matches!(topbar_prep, TopbarPrepOutcome::RespectUserDisabled), want_explorer_replacement(sid)) {
+            topbar_prep_err = Some(tr!("installer.topbar_task_disabled_by_user_retry").into());
+            return Ok(None);
+        }
+        let mode = prepare_shell_launch(sid, &sh, first_shell_setup)?;
+        if mode != LaunchMode::DirectShell {
+            verify_active_shell(sid, &sh, mode)?;
+        }
+        if first_shell_setup || has_snapshot {
+            trim_write(AUTO_RESTART_SHELL.target, 0)?;
+            auto_restart_written = true;
+        } else {
+            WARN.lock().unwrap().push(MISSING_AUTO_RESTART_BACKUP.get().into());
+        }
+        give_back_services();
+        if first_shell_setup {
+            apply_service_trim();
+            service_trimmed = true;
+        }
+        let dispatched = launch_installed_overlay(&sh, mode == LaunchMode::OverlayTask);
+        // For DirectShell, launch and confirm `--overlay` BEFORE writing Winlogon\Shell because
+        // `rs-shell.exe --overlay` exits immediately when Winlogon\Shell already names rs-shell.exe.
+        let startup = confirm_overlay_started(sid, &sh, mode, mode != LaunchMode::DirectShell, dispatched, 20)?;
+        if should_commit_direct_shell(mode, startup) {
+            commit_direct_shell(sid)?;
+            verify_active_shell(sid, &sh, mode)?;
+        }
+        if should_cleanup_after_install(startup) && first_shell_setup {
+            remove_dword(RX_SETUP_PENDING)?;
+        }
+        Ok(Some(startup))
     });
-    // An update that failed after the overlay was stopped (the antivirus took the new rs-shell.exe, a registry write was
-    // denied): start the installed one again instead of leaving the session without its desktop until the next sign-in.
-    if r.is_err() && stopped && replace_shell && !first_shell_setup && rx_dir().join("rs-shell.exe").is_file()
-        && crate::task::run("rs-overlay").is_err()
-        && !winrust_common::launch::session_user_args(&rx_dir().join("rs-shell.exe"), &["--overlay"])
-    {
-        let _ = Command::new(winrust_common::launch::system_program("explorer.exe")).arg(rx_lnk()).spawn();
+    if let Some(e) = topbar_prep_err {
+        RX_SELF_HANDLED.store(true, Relaxed);
+        let fb = fallback_after_topbar_resume_failure(sid, first_shell_setup, auto_restart_written, service_trimmed, has_snapshot);
+        let tail = match fb {
+            Ok(()) => tr!("installer.shell_config_restored").to_string(),
+            Err(fe) => trf!("installer.shell_config_restore_failed", error = fe),
+        };
+        return Err(format!("topbar resume: {e} {tail}"));
     }
-    r
+    match r {
+        Ok(None) => Ok(()),
+        Ok(Some(StartupOutcome::Running)) => {
+            let prior = prior.expect("prior captured when replace_shell is true");
+            let retire = prior.clear_retry_state();
+            if let Err(e) = &retire {
+                // Backup could not be durably retired: preserve TOPBAR_PAUSE_KEY and avoid outer uninstall of confirmed v2.
+                RX_SELF_HANDLED.store(true, Relaxed);
+                return Err(trf!("installer.upgrade_backup_retire_failed", error = e));
+            }
+            if let Ok(RetryCleanup::RetiredPendingSweep(e)) = retire {
+                soft("upgrade backup", Err(e));
+            }
+            if let Err(e) = finalize_topbar_resume(sid, topbar_prep) {
+                RX_SELF_HANDLED.store(true, Relaxed);
+                let fb = fallback_after_topbar_resume_failure(sid, first_shell_setup, auto_restart_written, service_trimmed, has_snapshot);
+                let tail = match fb {
+                    Ok(()) => tr!("installer.shell_config_restored").to_string(),
+                    Err(fe) => trf!("installer.shell_config_restore_failed", error = fe),
+                };
+                return Err(format!("topbar resume: {e} {tail}"));
+            }
+            Ok(())
+        }
+        Ok(Some(StartupOutcome::DelayedPending)) => {
+            // Preserve pending markers, files, and upgrade backups; prevent outer install_plugin() from uninstalling.
+            RX_SELF_HANDLED.store(true, Relaxed);
+            ensure_explorer_fallback(sid, true);
+            Err(if kind == InstallKind::Upgrade {
+                tr!("installer.upgrade_start_delayed_pending").into()
+            } else {
+                tr!("installer.install_start_delayed_pending").into()
+            })
+        }
+        Err(err) if replace_shell && should_recover(kind, touched_shell, stopped, rx_dir().join("rs-shell.exe").is_file(), has_snapshot) => {
+            let prior = prior.expect("prior captured when replace_shell is true");
+            RX_SELF_HANDLED.store(true, Relaxed);
+            let plan = recovery_plan(kind, prior.has_prior_shell());
+            let mut restore_prep = TopbarPrepOutcome::NotPaused;
+            let rb = run_recovery(
+                plan,
+                || prior.restore(auto_restart_written, &mut restore_prep),
+                || rollback_fresh(sid, first_shell_setup, auto_restart_written, service_trimmed, has_snapshot),
+            );
+            finalize_recovery(
+                &rb,
+                || match prior.clear_retry_state() {
+                    Ok(RetryCleanup::Cleared) => {}
+                    Ok(RetryCleanup::RetiredPendingSweep(e)) | Err(e) => soft("upgrade backup", Err(e)),
+                },
+                || ensure_explorer_fallback(sid, true),
+            );
+            if matches!(rb, Ok(RecoveryOutcome::PreviousShellRestored))
+                && let Err(e) = finalize_topbar_resume(sid, restore_prep)
+            {
+                let fb = fallback_after_topbar_resume_failure(sid, first_shell_setup, auto_restart_written, service_trimmed, has_snapshot);
+                let tail = match fb {
+                    Ok(()) => tr!("installer.shell_config_restored").to_string(),
+                    Err(fe) => trf!("installer.shell_config_restore_failed", error = fe),
+                };
+                return Err(format!("{err} topbar resume: {e} {tail}"));
+            }
+            match rb {
+                Ok(RecoveryOutcome::PreviousShellRestored) => Err(format!("{err} {}", tr!("installer.upgrade_previous_shell_restored"))),
+                Ok(RecoveryOutcome::PreviousShellDelayed) => Err(format!("{err} {}", tr!("installer.upgrade_previous_shell_delayed"))),
+                Ok(RecoveryOutcome::ExplorerRestored) => Err(format!("{err} {}", tr!("installer.shell_config_restored"))),
+                Ok(RecoveryOutcome::ExplorerRestoredAfterUpgradeFailure(up_err)) => Err(format!("{err} {}", trf!("installer.upgrade_previous_shell_restore_failed", error = up_err))),
+                Err(re) => Err(format!("{err} {}", trf!("installer.shell_config_restore_failed", error = re))),
+            }
+        }
+        Err(err) => {
+            if matches!(topbar_prep, TopbarPrepOutcome::Ready(_)) {
+                ensure_explorer_fallback(sid, true);
+            }
+            if let Some(prior) = prior && should_cleanup_on_unrecovered_error(prior.is_reused()) {
+                match prior.clear_retry_state() {
+                    Ok(RetryCleanup::Cleared) => {}
+                    Ok(RetryCleanup::RetiredPendingSweep(e)) | Err(e) => soft("upgrade backup", Err(e)),
+                }
+            }
+            Err(err)
+        }
+    }
+}
+
+fn want_explorer_replacement(sid: &str) -> bool {
+    let gpo_managed = winrust_common::policy::shell_is_gpo_managed(&winrust_common::policy::read_shell_policy());
+    let switch_key = i18n::reg::for_user(RX_SWITCH, sid);
+    !gpo_managed
+        && winrust_common::reg::get_dword(&switch_key, "ReplaceExplorer").unwrap_or(1) == 1
+        && winrust_common::reg::get_dword(&switch_key, "NativeDesktop") != Some(1)
 }
 
 fn backup_folder_bindings(sid: &str) -> Result<(), String> {
-    // folders and drives opened by other programs, the desktop, Win+R: rust-explorer. DelegateExecute is emptied on purpose:
-    // while it is set, Windows ignores the command and uses Explorer's built-in handler.
-    // Another file manager's verbs (Directory Opus, Total Commander) are exported first, once, and imported back on uninstall.
     for (i, k) in RX_FOLDERS.iter().enumerate() {
         let bak = rx_folders_bak(i);
         let exists = bak.try_exists().map_err(|e| format!("{}: {e}", bak.display()))?;
@@ -94,7 +251,6 @@ fn backup_folder_bindings(sid: &str) -> Result<(), String> {
             if !exists {
                 export_folder_binding(&i18n::reg::for_user(k, sid), &bak)?;
             }
-            // Check the same format and scope that uninstall requires before replacing a binding.
             let bytes = fs::read(&bak).map_err(|e| format!("{}: {e}", bak.display()))?;
             let verb = k.strip_prefix("HKCU\\").expect("per-user folder binding");
             folder_backup::retarget(&bytes, sid, verb).map_err(|e| format!("{}: {e}", bak.display()))?;
@@ -103,10 +259,9 @@ fn backup_folder_bindings(sid: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn register_shell_launch(sid: &str, sh: &Path, first_setup: bool) -> Result<bool, String> {
+fn prepare_shell_launch(sid: &str, sh: &Path, first_setup: bool) -> Result<LaunchMode, String> {
     let run_key = i18n::reg::for_user(RUN_KEY, sid);
     let switch_key = i18n::reg::for_user(RX_SWITCH, sid);
-    // on by default, but an update keeps the user's choice: turning it off in the gear menu must survive a reinstall
     if first_setup || winrust_common::reg::get_dword(&switch_key, "ReplaceExplorer").is_none() {
         reg_add_dword(&switch_key, "ReplaceExplorer", 1)?;
     }
@@ -114,51 +269,47 @@ fn register_shell_launch(sid: &str, sh: &Path, first_setup: bool) -> Result<bool
     let want_shell = !gpo_managed
         && winrust_common::reg::get_dword(&switch_key, "ReplaceExplorer") == Some(1)
         && winrust_common::reg::get_dword(&switch_key, "NativeDesktop") != Some(1);
-    // Register per-user HKCU\...\Winlogon\Shell so Winlogon starts rs-shell directly without Explorer flashing on logon.
-    // Never touch HKLM\...\Winlogon\Shell; use --overlay if GPO pins the shell, ReplaceExplorer is off, NativeDesktop is on, or another custom shell is set.
-    let shell_set = if want_shell {
-        set_user_winlogon_shell(sid, sh)?
-    } else {
-        let _ = clear_user_our_winlogon_shell(sid);
-        false
-    };
-    let task_ok = if shell_set {
-        let _ = crate::task::delete("rs-overlay");
-        let _ = reg_del_val(&run_key, "rs-overlay");
-        false
-    } else {
-        let ok = crate::task::Task { name: "rs-overlay", exe: sh, args: "--overlay", user: Some(sid), highest: false, when: crate::task::When::Logon }.register().is_ok();
-        if ok {
-            let _ = reg_del_val(&run_key, "rs-overlay");
-        } else {
-            WARN.lock().unwrap().push(tr!("installer.rs_overlay_task_was_not_created_it_start").into());
-            reg_add_str(&run_key, "rs-overlay", &format!("\"{}\" --overlay", sh.display()))?;
-        }
-        ok
-    };
-    // Record per-user HKCU\...\Winlogon\Shell in Journal so uninstall restores the exact prior state.
     let j = rx_journal()?;
-    if shell_set {
-        let wl_key = i18n::reg::for_user(HKCU_WINLOGON, sid);
-        let sh_path = expanded_shell_path(&rx_dir())?;
-        j.set_reg(&wl_key, "Shell", "REG_SZ", &format!("\"{sh_path}\""))?;
-    } else if !want_shell {
+    let wl_key = i18n::reg::for_user(HKCU_WINLOGON, sid);
+    if want_shell {
+        // Temporarily clear our own prior Winlogon\Shell so launching `--overlay` works on upgrades too.
+        clear_user_our_winlogon_shell(sid)?;
+        let existing = i18n::reg::get_text(&wl_key, "Shell");
+        let exists = i18n::reg::exists(&wl_key, Some("Shell"));
+        if !(existing.is_none() && exists) && folder_backup::can_set_winlogon_shell(existing.as_deref(), &sh.to_string_lossy()) {
+            return Ok(LaunchMode::DirectShell);
+        }
+    } else {
+        clear_user_our_winlogon_shell(sid)?;
         j.give_back()?;
     }
-    Ok(task_ok)
+    if (crate::task::Task { name: "rs-overlay", exe: sh, args: "--overlay", user: Some(sid), highest: false, when: crate::task::When::Logon }).register().is_ok() {
+        soft("rs-overlay", reg_del_val(&run_key, "rs-overlay"));
+        Ok(LaunchMode::OverlayTask)
+    } else {
+        WARN.lock().unwrap().push(tr!("installer.rs_overlay_task_was_not_created_it_start").into());
+        reg_add_str(&run_key, "rs-overlay", &format!("\"{}\" --overlay", sh.display()))?;
+        Ok(LaunchMode::OverlayRun)
+    }
 }
 
-fn launch_installed_overlay(sh: &Path, task_ok: bool) {
-    // Start rs-shell --overlay for the current live session using the session user's normal token (next logon uses Winlogon\Shell);
-    // `explorer.exe <shortcut>` is only the last-resort fallback.
+fn commit_direct_shell(sid: &str) -> Result<(), String> {
+    let run_key = i18n::reg::for_user(RUN_KEY, sid);
+    let wl_key = i18n::reg::for_user(HKCU_WINLOGON, sid);
+    let j = rx_journal()?;
+    let sh_path = expanded_shell_path(&rx_dir())?;
+    // Record the pre-existing Winlogon\Shell value in the journal before overwriting it.
+    j.set_reg(&wl_key, "Shell", "REG_SZ", &format!("\"{sh_path}\""))?;
+    soft("rs-overlay", crate::task::delete_if_present("rs-overlay"));
+    soft("rs-overlay", reg_del_val(&run_key, "rs-overlay"));
+    Ok(())
+}
+
+fn launch_installed_overlay(sh: &Path, task_ok: bool) -> bool {
     let lnk = rx_lnk();
     let _ = fs::create_dir_all(lnk.parent().unwrap());
     soft(tr!("installer.overlay_is_not_running_now_it_starts_at"), shortcut(&lnk, sh, "--overlay"));
-    if !(task_ok && crate::task::run("rs-overlay").is_ok())
-        && !winrust_common::launch::session_user_args(sh, &["--overlay"])
-    {
-        let _ = Command::new(winrust_common::launch::system_program("explorer.exe")).arg(&lnk).spawn();
-    }
+    dispatch_overlay(sh, task_ok)
 }
 
 pub(crate) fn rx_uninstall() -> Result<(), String> {
@@ -240,8 +391,10 @@ pub(crate) fn rx_uninstall() -> Result<(), String> {
         let _ = fs::remove_file(rx_lnk());
     }
     let _ = fs::remove_file(start_lnk("Rust Explorer"));
-    // The directory can predate setup. Keep the snapshot for retry if an owned file is busy.
     super::super::owned::remove(&rx_dir(), &tool_files("rust-explorer")?)?;
+    if shell_replaced {
+        remove_upgrade_backup(&rx_dir())?;
+    }
     let remove_snapshot = reg_del_tree(RX_STATE);
     if has_snapshot || saved_sid.is_some() {
         remove_snapshot?;
@@ -250,29 +403,4 @@ pub(crate) fn rx_uninstall() -> Result<(), String> {
         j.finish_if(!rx_dir().join("rs-shell.exe").is_file());
     }
     Ok(())
-}
-
-fn restore_folders(backup_probe: Result<bool, String>, mut skip_sids: Vec<String>, target_sid: Option<&str>) -> Result<(), String> {
-    match backup_probe {
-        Err(e) => Err(e),
-        Ok(has_backup) if target_sid.is_none() && skip_sids.is_empty() && has_backup => {
-            // Unparseable or legacy HKCU backups exist without a known user SID; keep bindings and backups intact.
-            Err(init().err().unwrap_or_else(mismatched_exports_msg))
-        }
-        Ok(_) => {
-            let mut errs = Vec::new();
-            if let Some(sid) = target_sid {
-                skip_sids.push(sid.to_string());
-                if let Err(e) = restore_folder_bindings(sid) {
-                    errs.push(e);
-                }
-            } else if !skip_sids.is_empty() {
-                errs.push(mismatched_exports_msg());
-            }
-            if let Err(e) = clear_remaining_our_bindings(&skip_sids) {
-                errs.push(e);
-            }
-            if errs.is_empty() { Ok(()) } else { Err(errs.join("; ")) }
-        }
-    }
 }
