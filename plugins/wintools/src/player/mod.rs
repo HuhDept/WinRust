@@ -84,6 +84,15 @@ mod tests {
     }
 
     #[test]
+    fn signs_followed_by_a_space_are_no_subtitle_tags() {
+        let text = |line: &str| srt(&format!("00:00:01,000 --> 00:00:02,000\n{line}"))[0].2.clone();
+        for line in ["5 < 6 and 7 > 3", "a { b } c", "<", "x <"] {
+            assert_eq!(text(line), line);
+        }
+        assert_eq!(text("1 < 2 <i>or</i> 3 > 2"), "1 < 2 or 3 > 2");
+    }
+
+    #[test]
     fn current_row_tracks_file_and_list_changes() {
         use super::state::{CURRENT, Track, set_current, set_list};
 
