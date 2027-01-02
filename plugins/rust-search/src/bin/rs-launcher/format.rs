@@ -141,6 +141,12 @@ pub(crate) fn count_text(n: usize, ru: (&str, &str, &str), en: &str, ja: &str, z
             "registry entry" => "ລາຍການ registry",
             _ => "ຜົນລັບ",
         }),
+        winrust_common::Lang::Vi => format!("{n} {}", match en {
+            "file" => "tệp",
+            "item" => "mục",
+            "registry entry" => "mục registry",
+            _ => "kết quả",
+        }),
         winrust_common::Lang::En | winrust_common::Lang::Cs => count_en(n, en),
     }
 }
