@@ -21,7 +21,7 @@ impl DerefMut for Line {
 
 impl Line {
     pub(super) fn selected(text: String) -> Self {
-        Self { field: TextField::from_parts(text, None), ..Self::default() }
+        Self { field: TextField::selected(text), ..Self::default() }
     }
 
     pub(super) fn character(&mut self, unit: u16, limit: usize) {
