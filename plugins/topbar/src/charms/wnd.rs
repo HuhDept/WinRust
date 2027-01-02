@@ -66,6 +66,15 @@ unsafe extern "system" fn owner_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     }
 }
 
+/// Whether the Windows 8 Charms bar or clock toast may be shown or raised to `HWND_TOPMOST`.
+pub(crate) fn should_raise_charms_topmost(fullscreen: bool, metro_full: bool) -> bool {
+    !fullscreen && !metro_full
+}
+
+fn charms_allowed_now() -> bool {
+    should_raise_charms_topmost(crate::FULLSCREEN.load(Relaxed), crate::fly::metro_fullscreen_open())
+}
+
 /// Creates (or moves) the Charms bar window on `monitor`.
 unsafe fn place_bar(monitor: (i32, i32, i32, i32)) -> HWND {
     let scale = crate::startup::main_bar_scale();
@@ -93,7 +102,8 @@ unsafe fn place_bar(monitor: (i32, i32, i32, i32)) -> HWND {
         HWND_BAR.store(bar as isize, Relaxed);
         bar
     } else {
-        SetWindowPos(existing, HWND_TOPMOST, r - w, t, w, h, SWP_NOACTIVATE);
+        let (after, z) = if charms_allowed_now() { (HWND_TOPMOST, 0) } else { (null_mut(), SWP_NOZORDER) };
+        SetWindowPos(existing, after, r - w, t, w, h, z | SWP_NOACTIVATE);
         existing
     }
 }
@@ -338,6 +348,10 @@ pub fn arm_poll() {
 
 /// Opens the Charms bar on the remembered monitor (or the one under the pointer).
 pub fn show() {
+    if !charms_allowed_now() {
+        hide();
+        return;
+    }
     unsafe {
         let mut p: POINT = zeroed();
         GetCursorPos(&mut p);
@@ -383,6 +397,10 @@ pub fn is_open() -> bool {
 
 /// Shows the clock toast in the bottom-left corner for a few seconds.
 pub fn show_toast() {
+    if !charms_allowed_now() {
+        hide_toast();
+        return;
+    }
     unsafe {
         let mut p: POINT = zeroed();
         GetCursorPos(&mut p);
@@ -399,7 +417,8 @@ pub fn show_toast() {
             HWND_TOAST.store(w as isize, Relaxed);
             w
         } else {
-            SetWindowPos(existing, HWND_TOPMOST, l, t, r - l, b - t, SWP_NOACTIVATE);
+            let (after, z) = if charms_allowed_now() { (HWND_TOPMOST, 0) } else { (null_mut(), SWP_NOZORDER) };
+            SetWindowPos(existing, after, l, t, r - l, b - t, z | SWP_NOACTIVATE);
             existing
         };
         ShowWindow(toast, SW_SHOWNOACTIVATE);
@@ -413,5 +432,18 @@ fn hide_toast() {
         if !t.is_null() {
             ShowWindow(t, SW_HIDE);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::should_raise_charms_topmost;
+
+    #[test]
+    fn should_raise_charms_topmost_respects_fullscreen_and_metro_full() {
+        assert!(should_raise_charms_topmost(false, false));
+        assert!(!should_raise_charms_topmost(true, false));
+        assert!(!should_raise_charms_topmost(false, true));
+        assert!(!should_raise_charms_topmost(true, true));
     }
 }
