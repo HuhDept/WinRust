@@ -337,6 +337,11 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             return wnd_mouse::on_mouse(hw, msg, wp, lp, k, x, y);
         }
         WM_CONTEXTMENU if k == Kind::Mixer && lp == -1 => mixer::context::keyboard(hw),
+        WM_INPUTLANGCHANGE if matches!(k, Kind::Cal | Kind::Mixer) => {
+            let result = DefWindowProcW(hw, msg, wp, lp);
+            crate::lang::refresh_lang();
+            return result;
+        }
         WM_KEYDOWN | WM_CHAR => {
             return wnd_key::on_key(hw, msg, wp, lp, k);
         }

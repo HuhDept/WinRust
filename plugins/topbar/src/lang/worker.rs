@@ -9,12 +9,27 @@ pub(super) unsafe fn focused_window(tid: u32, fallback: HWND) -> HWND {
     if GetGUIThreadInfo(tid, &mut gi) != 0 && !gi.hwndFocus.is_null() { gi.hwndFocus } else { fallback }
 }
 
+// Alt+Shift changes the foreground thread's layout. A calendar or
+// mixer owns focus even when no text field is being edited.
+fn tracks_flyout(kind: Option<fly::Kind>, text_input: bool) -> bool {
+    text_input || matches!(kind, Some(fly::Kind::Cal | fly::Kind::Mixer))
+}
+
+#[test]
+fn language_follows_the_focused_panel() {
+    assert!(tracks_flyout(Some(fly::Kind::Cal), false));
+    assert!(tracks_flyout(Some(fly::Kind::Mixer), false));
+    assert!(tracks_flyout(Some(fly::Kind::Start), true));
+    assert!(!tracks_flyout(Some(fly::Kind::Menu), false));
+    assert!(!tracks_flyout(None, false));
+}
+
 pub(crate) unsafe fn lang_target() -> HWND {
     let app = app_window();
     let mut pid = 0;
     let thread = GetWindowThreadProcessId(GetForegroundWindow(), &mut pid);
     // The native Run dialog has its own thread; menus on the bar thread keep the app's input state.
-    let tid = if pid != std::process::id() || thread != GetCurrentThreadId() || fly::has_text_input() { 0 } else { GetWindowThreadProcessId(app, null_mut()) };
+    let tid = if pid != std::process::id() || thread != GetCurrentThreadId() || tracks_flyout(fly::open_kind(), fly::has_text_input()) { 0 } else { GetWindowThreadProcessId(app, null_mut()) };
     focused_window(tid, app)
 }
 
