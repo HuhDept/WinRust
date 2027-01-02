@@ -305,6 +305,7 @@ mod tests {
         assert!(can_leave_job(true, unsplit_elevated_allowed(&policy(CallerTokenKind::UnsplitElevated, &[Some(true), Some(true)])), true));
         assert!(!can_leave_job(true, unsplit_elevated_allowed(&policy(CallerTokenKind::UnsplitElevated, &[Some(false), Some(true)])), true));
         assert!(!can_leave_job(true, unsplit_elevated_allowed(&policy(CallerTokenKind::SplitElevated, &[Some(true), Some(true)])), true));
+        assert!(!can_leave_job(true, unsplit_elevated_allowed(&policy(CallerTokenKind::ServiceAccount, &[Some(true), Some(true)])), true));
         assert!(!can_leave_job(true, unsplit_elevated_allowed(&policy(CallerTokenKind::NotAdmin, &[Some(true), Some(true)])), true));
 
         // Donor elevation must match exactly (fail-closed on None or mismatch).

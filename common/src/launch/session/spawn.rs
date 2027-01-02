@@ -212,8 +212,8 @@ unsafe fn spawn_current_user(cmdline: &str, explicit_dir: Option<&[u16]>, wait_m
         Foundation::HANDLE,
         Security::{TOKEN_DUPLICATE, TOKEN_QUERY},
         System::Threading::{
-            CREATE_UNICODE_ENVIRONMENT, CreateProcessW, GetCurrentProcess, OpenProcessToken, PROCESS_INFORMATION,
-            STARTUPINFOW, WaitForSingleObject,
+            CREATE_NEW_CONSOLE, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, GetCurrentProcess, OpenProcessToken,
+            PROCESS_INFORMATION, STARTUPINFOW, WaitForSingleObject,
         },
     };
     unsafe {
@@ -222,7 +222,7 @@ unsafe fn spawn_current_user(cmdline: &str, explicit_dir: Option<&[u16]>, wait_m
         let mut has_env = false;
         let mut profile_dir = None;
         if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY | TOKEN_DUPLICATE, &mut tok) != 0 && !tok.is_null() {
-            has_env = CreateEnvironmentBlock(&mut env, tok, 0) != 0;
+            has_env = CreateEnvironmentBlock(&mut env, tok, 0) != 0 && !env.is_null();
             if explicit_dir.is_none() {
                 profile_dir = token_profile_dir(tok);
             }
@@ -230,7 +230,7 @@ unsafe fn spawn_current_user(cmdline: &str, explicit_dir: Option<&[u16]>, wait_m
         }
         let env_ptr = if has_env { env } else { std::ptr::null_mut() };
         let dir_ptr = explicit_dir.or(profile_dir.as_deref()).map_or(std::ptr::null(), |d| d.as_ptr());
-        let flags = if has_env { CREATE_UNICODE_ENVIRONMENT } else { 0 };
+        let flags = CREATE_NEW_CONSOLE | if has_env { CREATE_UNICODE_ENVIRONMENT } else { 0 };
         let mut si: STARTUPINFOW = std::mem::zeroed();
         si.cb = size_of::<STARTUPINFOW>() as u32;
         let mut pi: PROCESS_INFORMATION = std::mem::zeroed();
@@ -267,11 +267,11 @@ pub(in crate::launch) unsafe fn spawn_with_token(
         si.cb = size_of::<STARTUPINFOW>() as u32;
         let mut pi: PROCESS_INFORMATION = std::mem::zeroed();
         let mut env: *mut core::ffi::c_void = std::ptr::null_mut();
-        let has_env = CreateEnvironmentBlock(&mut env, prim, 0) != 0;
+        let has_env = CreateEnvironmentBlock(&mut env, prim, 0) != 0 && !env.is_null();
         let env_ptr = if has_env { env } else { std::ptr::null_mut() };
         let profile_dir = explicit_dir.is_none().then(|| token_profile_dir(prim)).flatten();
         let dir_ptr = explicit_dir.or(profile_dir.as_deref()).map_or(std::ptr::null(), |d| d.as_ptr());
-        let flags = CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED;
+        let flags = CREATE_SUSPENDED | if has_env { CREATE_UNICODE_ENVIRONMENT } else { 0 };
         let mut cmd = wide(cmdline);
         let mut ok = CreateProcessAsUserW(prim, std::ptr::null(), cmd.as_mut_ptr(), std::ptr::null(), std::ptr::null(), 0, flags, env_ptr, dir_ptr, &si, &mut pi) != 0;
         if !ok {

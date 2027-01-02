@@ -8,13 +8,14 @@
 //!
 //! [`program`] starts those the way Explorer would. From an elevated caller (the bar runs as admin, so does the installer)
 //! the program gets the session's own token, borrowed from sihost.exe (or Explorer): a non-elevated token whenever the
-//! session has one, so it can still ask UAC for more. Only when every session donor is elevated — UAC off, or an
-//! administrator account that is never filtered (the built-in Administrator with Admin Approval Mode off), where the
-//! desktop itself runs programs elevated — is the elevated token used. `runas /trustlevel:0x20000` made a "basic user"
-//! token out of the caller's admin one instead, and UAC cannot raise that: an app opened from the bar that asked for
-//! admin rights got a copy without them, quietly (WinRust Disk relaunched itself that way forever). Elevated callers
-//! only fall back to `runas /trustlevel` when no session token can be borrowed; unelevated callers start executables
-//! directly (with ShellExecuteW for apps that ask UAC).
+//! session has one, so it can still ask UAC for more. Only when [`unsplit_elevated_desktop`] holds — UAC off
+//! (`EnableLUA = 0`), or the built-in Administrator with Admin Approval Mode off (`FilterAdministratorToken` absent or
+//! `0`), where the desktop itself runs programs elevated — is an elevated donor or the caller's own unsplit token used
+//! (returning `FailedNoFallback` on failure, never `runas /trustlevel:0x20000`). `runas /trustlevel:0x20000` made a
+//! "basic user" token out of the caller's admin one instead, and UAC cannot raise that: an app opened from the bar that
+//! asked for admin rights got a copy without them, quietly (WinRust Disk relaunched itself that way forever). Split-token
+//! elevated callers only fall back to `runas /trustlevel` when no session token can be borrowed; unelevated callers start
+//! executables directly (with ShellExecuteW for apps that ask UAC).
 
 mod as_user;
 mod env;
@@ -71,9 +72,10 @@ pub fn args() -> impl Iterator<Item = String> {
 
 #[derive(Debug, PartialEq, Eq)]
 enum ProgramAction {
-    /// Elevated launch through the session token: a non-elevated donor whenever one exists, an elevated donor only when
-    /// every donor is elevated (the desktop itself runs elevated), then `runas /trustlevel:0x20000` (never
-    /// `ShellExecuteW`).
+    /// Elevated launch through the session token: a non-elevated donor whenever one exists, an elevated donor or the
+    /// caller's own unsplit token only when [`unsplit_elevated_desktop`] holds (returning `FailedNoFallback` on failure,
+    /// never `runas /trustlevel:0x20000`), and `runas /trustlevel:0x20000` only in split-token sessions when no session
+    /// token can be borrowed (never `ShellExecuteW`).
     SessionToken { cmdline: String, cwd: Option<std::path::PathBuf> },
     /// Elevated fallback for non-program targets: hand off to `explorer.exe` via `executable_args`.
     Explorer { exe: String, target: String },
@@ -128,14 +130,12 @@ fn plan_program(target: &str, is_elevated: bool) -> Option<ProgramAction> {
 }
 
 /// Starts a program with the session's token, without a UAC prompt: true when something was started. The token is the
-/// desktop user's normal non-elevated token whenever a donor exists, and the elevated donor only when every session donor
-/// is elevated (UAC off, or an administrator account that is never filtered), where the desktop itself runs programs
-/// elevated.
-/// From an elevated caller every target stays in the session user's token (a non-elevated donor whenever one exists;
-/// an elevated one only when every donor is elevated, i.e. the desktop runs elevated too): `.cpl` goes through
-/// `control.exe`, scripts through `cmd.exe`, executables directly via the session user token (falling back to
-/// `runas /trustlevel:0x20000`), any other target through `explorer.exe` via [`executable_args`], and a UIAccess exe
-/// (osk.exe, which only the shell can start) through a temporary shortcut handed to `explorer.exe`
+/// desktop user's normal non-elevated token whenever a donor exists, and the desktop's elevated token (donor or
+/// caller's unsplit token, never `runas /trustlevel:0x20000`) only when [`unsplit_elevated_desktop`] holds.
+/// From an elevated caller every target stays in the session user's token: `.cpl` goes through `control.exe`, scripts
+/// through `cmd.exe`, executables directly via the session user token (falling back to `runas /trustlevel:0x20000` only
+/// on split-token sessions, never on `FailedNoFallback`), any other target through `explorer.exe` via [`executable_args`],
+/// and a UIAccess exe (osk.exe, which only the shell can start) through a temporary shortcut handed to `explorer.exe`
 /// ([`uiaccess::shell_start_exe`]) — never direct elevated `ShellExecuteW`.
 /// `control.exe appwiz.cpl` finds the applet in System32 and hosts it the way the Run box does; a bare `.cpl` file
 /// handed to ShellExecuteW has no "open" verb on Windows 11 (SE_ERR_NOASSOC, returns 31), so it is mapped to `control.exe`.
@@ -151,7 +151,8 @@ pub fn program(target: &str) -> bool {
 }
 
 /// Starts an executable with arguments using the session's token: non-elevated whenever a session donor has a
-/// non-elevated token, otherwise the desktop's own elevated token when every donor is elevated.
+/// non-elevated token, otherwise the desktop's elevated token only when [`unsplit_elevated_desktop`] holds (never
+/// falling back to `runas /trustlevel:0x20000` on `FailedNoFallback`).
 pub fn executable_args(exe: &Path, args: &[&str]) -> bool {
     use std::process::Stdio;
     if manifest::ui_access_exe(exe) {
@@ -277,7 +278,7 @@ fn shortcut_dir(shortcut: &str) -> Option<std::path::PathBuf> {
 
 /// Opens `files` with the program `exe` (and the `args` its shortcut passes), as a drop on its taskbar button does, using the
 /// session's token: from an elevated bar the app must not come up elevated with a file that was dragged in from a normal
-/// window unless every session donor is elevated and the desktop itself runs elevated. True when something was started.
+/// window unless [`unsplit_elevated_desktop`] holds. True when something was started.
 pub fn open_files_with(exe: &str, args: &str, files: &[String]) -> bool {
     let mut started = false;
     for line in file_command_lines(exe, args, files) {

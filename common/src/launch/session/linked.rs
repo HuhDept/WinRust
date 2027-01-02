@@ -78,7 +78,7 @@ fn token_integrity_rid(tok: HANDLE) -> Option<u32> {
 /// True when `tok` belongs to the expected non-elevated logon session, is not elevated, is not
 /// restricted (rejects `runas /trustlevel:0x20000` and restricted sandboxes), is not an
 /// AppContainer, and runs at Medium integrity.
-pub(super) fn is_clean_medium_session_token(tok: HANDLE, expected_auth_id: (u32, i32)) -> bool {
+pub(in crate::launch) fn is_clean_medium_session_token(tok: HANDLE, expected_auth_id: (u32, i32)) -> bool {
     use windows_sys::Win32::Security::{GetTokenInformation, IsTokenRestricted, TokenIsAppContainer};
     if token_authentication_id(tok) != Some(expected_auth_id) || token_elevation(tok) != Some(false) {
         return false;
@@ -126,7 +126,7 @@ pub(super) fn linked_non_elevated_auth_id() -> Option<(u32, i32)> {
 /// Returns `(expected_auth_id, candidate_pids)` for non-elevated, unrestricted, medium-integrity
 /// processes in the current session matching this elevated process's linked non-elevated logon
 /// session, ordered with standard Windows user-session hosts first.
-pub(super) fn linked_session_donors() -> Option<((u32, i32), Vec<u32>)> {
+pub(in crate::launch) fn linked_session_donors() -> Option<((u32, i32), Vec<u32>)> {
     use windows_sys::Win32::{
         Security::TOKEN_QUERY,
         System::{

@@ -31,26 +31,48 @@ pub(in crate::launch) enum CallerTokenKind {
     /// Not an effective administrator (`IsUserAnAdmin() == false`): standard user, limited split token,
     /// or a restricted "basic user" token whose Administrators SID is deny-only.
     NotAdmin,
+    /// Built-in Windows service account (`SYSTEM` `S-1-5-18`, `LOCAL SERVICE` `S-1-5-19`,
+    /// `NETWORK SERVICE` `S-1-5-20`): never an interactive desktop user.
+    ServiceAccount,
     /// Elevated half of a split UAC token (`TokenElevationTypeFull` with `IsUserAnAdmin() == true`).
     SplitElevated,
-    /// Unsplit elevated administrator token (`TokenElevationTypeDefault` with `IsUserAnAdmin() == true`):
-    /// `EnableLUA = 0` or built-in Administrator with Admin Approval Mode disabled.
+    /// Unsplit elevated administrator token (`TokenElevationTypeDefault` with `IsUserAnAdmin() == true`
+    /// and a non-service SID): `EnableLUA = 0` or built-in Administrator with Admin Approval Mode disabled.
     UnsplitElevated,
-    /// Effective administrator whose elevation type could not be verified (fail-closed).
+    /// Effective administrator whose elevation type or user SID could not be verified (fail-closed).
     UnknownElevated,
 }
 
-/// Pure classifier mapping `(IsUserAnAdmin, TokenElevationType)` to [`CallerTokenKind`].
-pub(in crate::launch) fn classify_caller_token(is_admin: bool, elevation_type: Option<i32>) -> CallerTokenKind {
+/// Pure classifier mapping `(IsUserAnAdmin, TokenElevationType, is_service_account)` to [`CallerTokenKind`].
+/// Service accounts (`S-1-5-18`, `S-1-5-19`, `S-1-5-20`) are rejected before admin/elevation checks;
+/// an unreadable SID (`is_service_account == None`) fails closed to [`CallerTokenKind::UnknownElevated`].
+pub(in crate::launch) fn classify_caller_token(
+    is_admin: bool,
+    elevation_type: Option<i32>,
+    is_service_account: Option<bool>,
+) -> CallerTokenKind {
     use windows_sys::Win32::Security::{TokenElevationTypeDefault, TokenElevationTypeFull};
+    if is_service_account == Some(true) {
+        return CallerTokenKind::ServiceAccount;
+    }
     if !is_admin {
         return CallerTokenKind::NotAdmin;
+    }
+    if is_service_account.is_none() {
+        return CallerTokenKind::UnknownElevated;
     }
     match elevation_type {
         Some(t) if t == TokenElevationTypeFull => CallerTokenKind::SplitElevated,
         Some(t) if t == TokenElevationTypeDefault => CallerTokenKind::UnsplitElevated,
         _ => CallerTokenKind::UnknownElevated,
     }
+}
+
+/// True when the SID is a Windows built-in service account: `LocalSystem` (`S-1-5-18`),
+/// `LOCAL SERVICE` (`S-1-5-19`), or `NETWORK SERVICE` (`S-1-5-20`).
+pub(in crate::launch) fn is_service_account_sid_parts(authority: [u8; 6], sub_authorities: &[u32]) -> bool {
+    const NT_AUTHORITY: [u8; 6] = [0, 0, 0, 0, 0, 5];
+    authority == NT_AUTHORITY && matches!(sub_authorities, [18] | [19] | [20])
 }
 
 /// True when the SID is a local or domain built-in Administrator (`S-1-5-21-...-500`).
@@ -71,14 +93,16 @@ pub(in crate::launch) fn is_uac_disabled_value(enable_lua: Option<u32>) -> bool 
     enable_lua == Some(0)
 }
 
-/// True when `FilterAdministratorToken` explicitly enables Admin Approval Mode for the built-in Administrator.
-/// `None` / `Some(0)` match Windows' default (unfiltered built-in Administrator); only consulted after the kernel
-/// has already confirmed [`CallerTokenKind::UnsplitElevated`].
+/// True when `FilterAdministratorToken` explicitly enables Admin Approval Mode for the built-in Administrator
+/// (any non-zero DWORD, matching Windows policy semantics). `None` / `Some(0)` match Windows' default
+/// (unfiltered built-in Administrator); only consulted after the kernel has already confirmed
+/// [`CallerTokenKind::UnsplitElevated`].
 pub(in crate::launch) fn is_admin_token_filtered_value(filter_admin_token: Option<u32>) -> bool {
-    filter_admin_token == Some(1)
+    matches!(filter_admin_token, Some(v) if v != 0)
 }
 
 /// Case-insensitive Unicode match between caller's `(domain, user)` and the interactive session's `(domain, user)`.
+/// Requires both usernames and both domains to be non-empty so cross-domain username collisions fail closed.
 pub(in crate::launch) fn same_session_account(
     caller_domain: &str,
     caller_user: &str,
@@ -87,12 +111,14 @@ pub(in crate::launch) fn same_session_account(
 ) -> bool {
     let cu = caller_user.trim();
     let su = session_user.trim();
-    if cu.is_empty() || su.is_empty() || cu.to_lowercase() != su.to_lowercase() {
-        return false;
-    }
     let cd = caller_domain.trim();
     let sd = session_domain.trim();
-    sd.is_empty() || cd.is_empty() || cd.to_lowercase() == sd.to_lowercase()
+    !cu.is_empty()
+        && !su.is_empty()
+        && !cd.is_empty()
+        && !sd.is_empty()
+        && cu.to_lowercase() == su.to_lowercase()
+        && cd.to_lowercase() == sd.to_lowercase()
 }
 
 /// Pure inputs to the session launch policy.
@@ -123,15 +149,16 @@ pub(in crate::launch) enum DonorToken {
 /// rights (matching stock Explorer) rather than falling back to `runas /trustlevel:0x20000`.
 ///
 /// Fail-closed invariants:
-/// - Requires [`CallerTokenKind::UnsplitElevated`] (`IsUserAnAdmin() == true` and `TokenElevationTypeDefault`):
-///   a split-token UAC administrator (`TokenElevationTypeFull`), non-admin, or unknown token can NEVER pass.
+/// - Requires [`CallerTokenKind::UnsplitElevated`] (`IsUserAnAdmin() == true`, `TokenElevationTypeDefault`,
+///   and non-service SID): split-token UAC admins (`TokenElevationTypeFull`), service accounts (`SYSTEM`,
+///   `LOCAL SERVICE`, `NETWORK SERVICE`), non-admins, and unknown tokens can NEVER pass.
 /// - Any confirmed non-elevated donor (`Some(false)`) immediately returns `false` (protects split UAC, mixed
 ///   sessions, and standard-user desktops with Over-the-Shoulder UAC / `runas /user:Admin`).
-/// - A confirmed session-user mismatch (`caller_matches_session_user == Some(false)`) immediately returns `false`
-///   (blocks cross-user escalation even if donors are missing/unreadable, and blocks `SYSTEM`).
+/// - Requires `caller_matches_session_user == Some(true)` BEFORE consulting donor elevations or policy
+///   (blocks cross-user escalation and ensures WTS/`LookupAccount*` failures always fail closed).
 /// - Otherwise allowed when every primary donor is confirmed elevated (non-empty, all `Some(true)`), OR when
-///   `caller_matches_session_user == Some(true)` and OS policy confirms unsplit admin operation (`EnableLUA == 0`,
-///   or built-in Administrator RID 500 with `FilterAdministratorToken != 1`).
+///   OS policy confirms unsplit admin operation (`EnableLUA == 0`, or built-in Administrator RID 500 with
+///   `FilterAdministratorToken` absent or `0`).
 pub(in crate::launch) fn unsplit_elevated_allowed(policy: &SessionPolicy<'_>) -> bool {
     if policy.caller != CallerTokenKind::UnsplitElevated {
         return false;
@@ -139,18 +166,13 @@ pub(in crate::launch) fn unsplit_elevated_allowed(policy: &SessionPolicy<'_>) ->
     if policy.donor_elevations.contains(&Some(false)) {
         return false;
     }
-    if policy.caller_matches_session_user == Some(false) {
+    if policy.caller_matches_session_user != Some(true) {
         return false;
     }
     let all_donors_elevated = !policy.donor_elevations.is_empty()
         && policy.donor_elevations.iter().all(|e| *e == Some(true));
-    if all_donors_elevated {
-        return true;
-    }
-    if policy.caller_matches_session_user != Some(true) {
-        return false;
-    }
-    is_uac_disabled_value(policy.enable_lua)
+    all_donors_elevated
+        || is_uac_disabled_value(policy.enable_lua)
         || (policy.caller_is_builtin_admin && !is_admin_token_filtered_value(policy.filter_admin_token))
 }
 
@@ -184,15 +206,34 @@ mod tests {
     }
 
     #[test]
-    fn caller_token_classification_distinguishes_split_unsplit_and_non_admin() {
-        assert_eq!(classify_caller_token(false, Some(TokenElevationTypeDefault)), CallerTokenKind::NotAdmin);
-        assert_eq!(classify_caller_token(false, Some(TokenElevationTypeLimited)), CallerTokenKind::NotAdmin);
-        assert_eq!(classify_caller_token(false, Some(TokenElevationTypeFull)), CallerTokenKind::NotAdmin); // basic-user token
-        assert_eq!(classify_caller_token(false, None), CallerTokenKind::NotAdmin);
-        assert_eq!(classify_caller_token(true, Some(TokenElevationTypeFull)), CallerTokenKind::SplitElevated);
-        assert_eq!(classify_caller_token(true, Some(TokenElevationTypeDefault)), CallerTokenKind::UnsplitElevated);
-        assert_eq!(classify_caller_token(true, Some(TokenElevationTypeLimited)), CallerTokenKind::UnknownElevated);
-        assert_eq!(classify_caller_token(true, None), CallerTokenKind::UnknownElevated);
+    fn caller_token_classification_distinguishes_split_unsplit_service_and_non_admin() {
+        assert_eq!(classify_caller_token(false, Some(TokenElevationTypeDefault), Some(false)), CallerTokenKind::NotAdmin);
+        assert_eq!(classify_caller_token(false, Some(TokenElevationTypeLimited), Some(false)), CallerTokenKind::NotAdmin);
+        assert_eq!(classify_caller_token(false, Some(TokenElevationTypeFull), Some(false)), CallerTokenKind::NotAdmin); // basic-user token
+        assert_eq!(classify_caller_token(false, None, Some(false)), CallerTokenKind::NotAdmin);
+        assert_eq!(classify_caller_token(false, Some(TokenElevationTypeDefault), None), CallerTokenKind::NotAdmin);
+        assert_eq!(classify_caller_token(true, Some(TokenElevationTypeDefault), Some(true)), CallerTokenKind::ServiceAccount); // SYSTEM
+        assert_eq!(classify_caller_token(false, Some(TokenElevationTypeDefault), Some(true)), CallerTokenKind::ServiceAccount); // LOCAL/NETWORK SERVICE
+        assert_eq!(classify_caller_token(true, Some(TokenElevationTypeFull), Some(true)), CallerTokenKind::ServiceAccount);
+        assert_eq!(classify_caller_token(true, Some(TokenElevationTypeDefault), None), CallerTokenKind::UnknownElevated); // unreadable SID fails closed
+        assert_eq!(classify_caller_token(true, Some(TokenElevationTypeFull), Some(false)), CallerTokenKind::SplitElevated);
+        assert_eq!(classify_caller_token(true, Some(TokenElevationTypeDefault), Some(false)), CallerTokenKind::UnsplitElevated);
+        assert_eq!(classify_caller_token(true, Some(TokenElevationTypeLimited), Some(false)), CallerTokenKind::UnknownElevated);
+        assert_eq!(classify_caller_token(true, None, Some(false)), CallerTokenKind::UnknownElevated);
+    }
+
+    #[test]
+    fn service_account_sid_matches_system_local_and_network_service_only() {
+        let nt = [0, 0, 0, 0, 0, 5];
+        assert!(is_service_account_sid_parts(nt, &[18]), "SYSTEM S-1-5-18");
+        assert!(is_service_account_sid_parts(nt, &[19]), "LOCAL SERVICE S-1-5-19");
+        assert!(is_service_account_sid_parts(nt, &[20]), "NETWORK SERVICE S-1-5-20");
+        assert!(!is_service_account_sid_parts(nt, &[21, 111, 222, 333, 500]), "built-in Admin");
+        assert!(!is_service_account_sid_parts(nt, &[21, 111, 222, 333, 1001]), "regular user");
+        assert!(!is_service_account_sid_parts(nt, &[32, 544]), "BUILTIN\\Administrators");
+        assert!(!is_service_account_sid_parts(nt, &[18, 1]), "extra sub-authority");
+        assert!(!is_service_account_sid_parts(nt, &[]), "empty");
+        assert!(!is_service_account_sid_parts([0, 0, 0, 0, 0, 1], &[18]), "wrong authority");
     }
 
     #[test]
@@ -207,13 +248,16 @@ mod tests {
     }
 
     #[test]
-    fn session_account_matching_handles_unicode_case_and_empty_values() {
+    fn session_account_matching_requires_non_empty_domains_and_handles_unicode_case() {
         assert!(same_session_account("PC", "Administrator", "pc", "administrator"));
         assert!(same_session_account("PC", "Администратор", "PC", "администратор"));
-        assert!(same_session_account("PC", "Alice", "", "Alice"));
-        assert!(same_session_account("", "Alice", "PC", "Alice"));
+        // Empty domains must NEVER wildcard-match (prevents CORP\Alice vs PC01\Alice collision).
+        assert!(!same_session_account("CORP", "Alice", "", "Alice"));
+        assert!(!same_session_account("", "Alice", "PC01", "Alice"));
+        assert!(!same_session_account("   ", "Alice", "PC01", "Alice"));
+        assert!(!same_session_account("CORP", "Alice", "   ", "Alice"));
         assert!(!same_session_account("PC", "Administrator", "PC", "Alice"));
-        assert!(!same_session_account("CORP", "Alice", "OTHER", "Alice"));
+        assert!(!same_session_account("CORP", "Alice", "PC01", "Alice"));
         assert!(!same_session_account("PC", "Administrator", "PC", ""));
         assert!(!same_session_account("PC", "", "PC", "Administrator"));
     }
@@ -259,7 +303,7 @@ mod tests {
         assert!(!unsplit_elevated_allowed(&with_donor));
         assert_eq!(donor_token_choice(&with_donor), DonorToken::Unelevated);
 
-        // Even if sihost/explorer are missing or unreadable, session-user mismatch blocks elevation.
+        // Even if sihost/explorer are missing, unreadable, or elevated, session-user mismatch blocks elevation.
         for donors in [&[][..], &[None][..], &[Some(true)][..]] {
             let mut p = base_policy(CallerTokenKind::UnsplitElevated, donors);
             p.enable_lua = Some(0);
@@ -271,6 +315,12 @@ mod tests {
 
     #[test]
     fn builtin_administrator_respects_filter_administrator_token() {
+        assert!(!is_admin_token_filtered_value(None));
+        assert!(!is_admin_token_filtered_value(Some(0)));
+        assert!(is_admin_token_filtered_value(Some(1)));
+        assert!(is_admin_token_filtered_value(Some(2)));
+        assert!(is_admin_token_filtered_value(Some(u32::MAX)));
+
         // FilterAdministratorToken = 0 or absent (Windows default): unsplit elevated desktop, even if donors missing.
         for filter in [None, Some(0)] {
             for donors in [&[Some(true)][..], &[][..], &[None][..], &[Some(true), None][..]] {
@@ -282,21 +332,23 @@ mod tests {
                 assert_eq!(donor_token_choice(&p), DonorToken::Elevated);
             }
         }
-        // FilterAdministratorToken = 1 (Admin Approval Mode ON): Windows splits the token (SplitElevated + medium donor).
-        let mut filtered_split = base_policy(CallerTokenKind::SplitElevated, &[Some(false)]);
-        filtered_split.enable_lua = Some(1);
-        filtered_split.filter_admin_token = Some(1);
-        filtered_split.caller_is_builtin_admin = true;
-        assert!(!unsplit_elevated_allowed(&filtered_split));
-        assert_eq!(donor_token_choice(&filtered_split), DonorToken::Unelevated);
+        // Any non-zero FilterAdministratorToken (1, 2, ...) enables Admin Approval Mode.
+        for filter in [Some(1), Some(2)] {
+            let mut filtered_split = base_policy(CallerTokenKind::SplitElevated, &[Some(false)]);
+            filtered_split.enable_lua = Some(1);
+            filtered_split.filter_admin_token = filter;
+            filtered_split.caller_is_builtin_admin = true;
+            assert!(!unsplit_elevated_allowed(&filtered_split));
+            assert_eq!(donor_token_choice(&filtered_split), DonorToken::Unelevated);
 
-        // Defense-in-depth: FilterAdministratorToken = 1 with missing donors fails closed even for UnsplitElevated.
-        let mut filtered_missing = base_policy(CallerTokenKind::UnsplitElevated, &[]);
-        filtered_missing.enable_lua = Some(1);
-        filtered_missing.filter_admin_token = Some(1);
-        filtered_missing.caller_is_builtin_admin = true;
-        assert!(!unsplit_elevated_allowed(&filtered_missing));
-        assert_eq!(donor_token_choice(&filtered_missing), DonorToken::None);
+            // Defense-in-depth: non-zero FilterAdministratorToken with missing donors fails closed even for UnsplitElevated.
+            let mut filtered_missing = base_policy(CallerTokenKind::UnsplitElevated, &[]);
+            filtered_missing.enable_lua = Some(1);
+            filtered_missing.filter_admin_token = filter;
+            filtered_missing.caller_is_builtin_admin = true;
+            assert!(!unsplit_elevated_allowed(&filtered_missing), "filter={filter:?}");
+            assert_eq!(donor_token_choice(&filtered_missing), DonorToken::None);
+        }
 
         // OTS UAC as built-in Admin on a standard user's desktop never escalates.
         for donors in [&[Some(false)][..], &[][..], &[None][..], &[Some(true)][..]] {
@@ -310,28 +362,38 @@ mod tests {
     }
 
     #[test]
-    fn missing_or_unreadable_registry_values_and_unknown_tokens_fail_safe() {
+    fn missing_or_unreadable_registry_values_service_accounts_and_unknown_identity_fail_safe() {
         // Missing/unreadable EnableLUA with empty donors fails closed for a non-builtin admin.
         let mut missing_lua = base_policy(CallerTokenKind::UnsplitElevated, &[]);
         missing_lua.enable_lua = None;
         assert!(!unsplit_elevated_allowed(&missing_lua));
         assert_eq!(donor_token_choice(&missing_lua), DonorToken::None);
 
-        // Missing WTS session match with empty/unreadable donors fails closed even when EnableLUA = 0.
-        for donors in [&[][..], &[None][..], &[Some(true), None][..]] {
+        // Missing/unreadable EnableLUA with confirmed elevated donors AND verified session user stays allowed.
+        let mut missing_lua_confirmed = base_policy(CallerTokenKind::UnsplitElevated, &[Some(true)]);
+        missing_lua_confirmed.enable_lua = None;
+        assert!(unsplit_elevated_allowed(&missing_lua_confirmed));
+        assert_eq!(donor_token_choice(&missing_lua_confirmed), DonorToken::Elevated);
+
+        // Missing WTS session match (None) ALWAYS fails closed — even with confirmed elevated donors,
+        // EnableLUA = 0, and built-in Administrator!
+        for donors in [&[Some(true)][..], &[Some(true), Some(true)][..], &[][..], &[None][..], &[Some(true), None][..]] {
             let mut unknown_user = base_policy(CallerTokenKind::UnsplitElevated, donors);
             unknown_user.enable_lua = Some(0);
+            unknown_user.caller_is_builtin_admin = true;
             unknown_user.caller_matches_session_user = None;
             assert!(!unsplit_elevated_allowed(&unknown_user), "donors={donors:?}");
             assert_eq!(donor_token_choice(&unknown_user), DonorToken::None);
         }
 
-        // Unknown elevation type and non-admin callers fail closed.
-        for caller in [CallerTokenKind::NotAdmin, CallerTokenKind::UnknownElevated] {
+        // Service accounts (SYSTEM / LOCAL SERVICE / NETWORK SERVICE), unknown elevation, and non-admin callers
+        // ALWAYS fail closed even with elevated donors, EnableLUA = 0, and caller_matches_session_user = Some(true).
+        for caller in [CallerTokenKind::ServiceAccount, CallerTokenKind::NotAdmin, CallerTokenKind::UnknownElevated] {
             let mut p = base_policy(caller, &[Some(true), Some(true)]);
             p.enable_lua = Some(0);
             p.caller_is_builtin_admin = true;
-            assert!(!unsplit_elevated_allowed(&p));
+            p.caller_matches_session_user = Some(true);
+            assert!(!unsplit_elevated_allowed(&p), "caller={caller:?}");
             assert_eq!(donor_token_choice(&p), DonorToken::None);
         }
 

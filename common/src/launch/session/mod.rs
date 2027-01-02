@@ -3,8 +3,8 @@
 //! A program started from the desktop runs with the token of sihost.exe (or Explorer when it is missing): a non-elevated
 //! one whenever the session has one, so an elevated bar or installer does not hand admin rights to the apps it opens.
 //! When the desktop itself runs unsplit elevated — UAC turned off (`EnableLUA = 0`), or the built-in Administrator with
-//! Admin Approval Mode off (`FilterAdministratorToken != 1`) — programs get the desktop's elevated token instead of
-//! falling back to `runas /trustlevel:0x20000`.
+//! Admin Approval Mode off (`FilterAdministratorToken` absent or `0`) — programs get the desktop's elevated token instead
+//! of falling back to `runas /trustlevel:0x20000`.
 
 use super::SessionWaitOutcome;
 use std::path::Path;
@@ -19,6 +19,7 @@ pub(super) use donor::{donor_elevations, is_uac_disabled_value, unsplit_elevated
 #[cfg(test)]
 pub(super) use donor::{CallerTokenKind, SessionPolicy};
 pub(super) use identity::{current_session_policy, enable_lua};
+pub(super) use linked::{is_clean_medium_session_token, linked_session_donors};
 pub(super) use spawn::{as_session_user_result, as_session_user_wait_outcome};
 #[cfg(test)]
 pub(super) use spawn::spawn_with_token;
@@ -101,8 +102,8 @@ pub fn has_session_user_token() -> bool {
 
 /// True when this process is an unsplit elevated administrator in an elevated desktop session:
 /// UAC off (`EnableLUA = 0`), or the built-in Administrator with Admin Approval Mode off
-/// (`FilterAdministratorToken != 1`), where stock Explorer itself runs programs elevated.
-/// Fail-closed for split-token UAC administrators, standard-user desktops, and unreadable states.
+/// (`FilterAdministratorToken` absent or `0`), where stock Explorer itself runs programs elevated.
+/// Fail-closed for split-token UAC administrators, service accounts, standard-user desktops, and unreadable states.
 pub fn unsplit_elevated_desktop() -> bool {
     let elevations = donor_elevations(&session_donors());
     unsplit_elevated_for(super::elevated(), &elevations)
