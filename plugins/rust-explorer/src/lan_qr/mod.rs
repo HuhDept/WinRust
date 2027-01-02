@@ -189,7 +189,7 @@ pub fn start(paths: &[PathBuf], save_dir: PathBuf, owner_hwnd: isize) -> Result<
                 continue;
             }
             let s = Arc::clone(&sess_bg);
-            if std::thread::spawn(move || {
+            if std::thread::Builder::new().name("rx-lan-conn".into()).spawn(move || {
                 handle_client(stream, &s);
                 s.active_conns.fetch_sub(1, Relaxed);
             }).is_err() {
