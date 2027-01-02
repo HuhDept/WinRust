@@ -87,8 +87,24 @@ pub(crate) fn restore_launcher(target: &Path, backup: PathBuf) -> Result<(), Str
     fs::rename(&backup, target).map_err(|e| format!("{}: {e}", backup.display()))
 }
 
+/// `fs::copy` and `fs::rename` follow a symlink or junction, so a link planted at a target or at its `.new` stage would
+/// make the swap write through it with our rights (SYSTEM when the scheduled task runs it). Refuse one instead.
+/// Only the final component is checked: a link higher up (the install folder itself) is the installer's own layout.
+fn no_reparse(p: &Path) -> Result<(), String> {
+    match fs::symlink_metadata(p) {
+        Ok(m) if m.file_type().is_symlink() => Err(format!("{}: a link, not swapped", p.display())),
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(format!("{}: {e}", p.display())),
+    }
+}
+
 fn swap_with_backups<'a>(new: &Path, targets: &'a [PathBuf]) -> Result<Vec<(&'a PathBuf, PathBuf)>, String> {
     let err = |p: &Path, e: std::io::Error| format!("{}: {e}", p.display());
+    for t in targets {
+        no_reparse(t)?;
+        no_reparse(&with_ext(t, "new"))?;
+    }
     for t in targets {
         let stage = with_ext(t, "new");
         if let Err(e) = fs::copy(new, &stage) {
@@ -355,6 +371,32 @@ mod tests {
         assert!(restore_launcher(&t, backup).is_err());
         assert_eq!(fs::read_to_string(&t).unwrap(), "v3");
         assert_eq!(fs::read_to_string(&older).unwrap(), "v1");
+    }
+
+    #[test]
+    fn a_link_at_a_target_or_its_stage_is_never_written_through() {
+        let d = dir("reparse");
+        assert!(no_reparse(&d.join("missing.exe")).is_ok(), "nothing there: nothing to refuse");
+        let plain = d.join("plain.exe");
+        fs::write(&plain, "file").unwrap();
+        assert!(no_reparse(&plain).is_ok());
+        let elsewhere = d.join("elsewhere.bin");
+        fs::write(&elsewhere, "untouched").unwrap();
+        let Ok(()) = std::os::windows::fs::symlink_file(&elsewhere, &d.join("link.exe")) else {
+            eprintln!("no symlink privilege here: the link half of this guard is not tested on this machine");
+            return;
+        };
+        assert!(no_reparse(&d.join("link.exe")).is_err());
+        let n = d.join("staged.exe");
+        fs::write(&n, "new").unwrap();
+        assert!(swap_all(&n, &[d.join("link.exe")]).is_err());
+        assert_eq!(fs::read_to_string(&elsewhere).unwrap(), "untouched");
+        let t = d.join("app.exe");
+        fs::write(&t, "installed").unwrap();
+        std::os::windows::fs::symlink_file(&elsewhere, &with_ext(&t, "new")).unwrap();
+        assert!(swap_all(&n, std::slice::from_ref(&t)).is_err());
+        assert_eq!(fs::read_to_string(&elsewhere).unwrap(), "untouched");
+        assert_eq!(fs::read_to_string(&t).unwrap(), "installed");
     }
 
     #[test]
