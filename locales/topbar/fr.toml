@@ -654,6 +654,7 @@
 "topbar.show_desktop_shortcut_win_d" = "Raccourci Afficher le bureau (Win+D)"
 "topbar.all_monitors" = "Tous les écrans"
 "topbar.primary_monitor_only" = "Écran principal uniquement"
+"topbar.search_primary_monitor_only" = "Rechercher : écran principal seulement"
 "topbar.widgets" = "Widgets"
 "topbar.processor_load" = "Charge du processeur"
 "topbar.memory_in_use" = "Mémoire utilisée"

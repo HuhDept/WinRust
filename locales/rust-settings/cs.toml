@@ -1044,6 +1044,7 @@
 "rust_settings.shortcuts_defaults" = "Zkratky a výchozí"
 "rust_settings.win_i_opens_windows_settings" = "Win+I otevírá Nastavení Windows"
 "rust_settings.win_d_primary_monitor_only" = "Win+D: pouze hlavní monitor"
+"rust_settings.search_primary_monitor_only" = "Hledat: pouze hlavní monitor"
 "rust_settings.performance_widgets" = "Widgety výkonu"
 "rust_settings.processor_load" = "Vytížení procesoru"
 "rust_settings.memory_in_use" = "Využití paměti"

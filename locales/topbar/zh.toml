@@ -665,6 +665,7 @@
 "topbar.show_desktop_shortcut_win_d" = "显示桌面快捷键 (Win+D)"
 "topbar.all_monitors" = "所有显示器"
 "topbar.primary_monitor_only" = "仅主显示器"
+"topbar.search_primary_monitor_only" = "搜索：仅主显示器"
 "topbar.widgets" = "小组件"
 "topbar.processor_load" = "处理器占用"
 "topbar.memory_in_use" = "内存占用"

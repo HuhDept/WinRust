@@ -668,6 +668,7 @@
 "topbar.show_desktop_shortcut_win_d" = "Sneltoets 'Bureaublad weergeven' (Win+D)"
 "topbar.all_monitors" = "Alle monitors"
 "topbar.primary_monitor_only" = "Alleen hoofdmonitor"
+"topbar.search_primary_monitor_only" = "Zoeken: alleen hoofdmonitor"
 "topbar.widgets" = "Widgets"
 "topbar.processor_load" = "Processorbelasting"
 "topbar.memory_in_use" = "Geheugen in gebruik"

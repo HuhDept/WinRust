@@ -241,6 +241,7 @@
 "topbar.show_desktop_shortcut_win_d" = "Zkratka Zobrazit plochu (Win+D)"
 "topbar.all_monitors" = "Všechny monitory"
 "topbar.primary_monitor_only" = "Jen hlavní monitor"
+"topbar.search_primary_monitor_only" = "Hledat: pouze hlavní monitor"
 "topbar.main_monitor" = "Hlavní monitor"
 "topbar.open_a_new_instance" = "otevřít novou instanci"
 "topbar.start_button_on_other_monitors" = "Tlačítko Start na ostatních monitorech"

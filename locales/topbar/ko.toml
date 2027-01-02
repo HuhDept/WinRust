@@ -387,6 +387,7 @@
 "topbar.show_desktop_shortcut_win_d" = "바탕 화면 보기 단축키 (Win+D)"
 "topbar.all_monitors" = "모든 모니터"
 "topbar.primary_monitor_only" = "주 모니터만"
+"topbar.search_primary_monitor_only" = "검색: 주 모니터만 적용"
 "topbar.widgets" = "위젯"
 "topbar.processor_load" = "CPU 사용량"
 "topbar.memory_in_use" = "메모리 사용량"

@@ -947,6 +947,7 @@
 "rust_settings.shortcuts_defaults" = "ショートカットと既定"
 "rust_settings.win_i_opens_windows_settings" = "Win+I で Windows 設定を開く"
 "rust_settings.win_d_primary_monitor_only" = "Win+D: メインモニターのみ"
+"rust_settings.search_primary_monitor_only" = "検索: メインモニターのみ"
 "rust_settings.performance_widgets" = "パフォーマンス ウィジェット"
 "rust_settings.processor_load" = "CPU 使用率"
 "rust_settings.memory_in_use" = "メモリ使用率"

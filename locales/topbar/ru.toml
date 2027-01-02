@@ -668,6 +668,7 @@
 "topbar.show_desktop_shortcut_win_d" = "Сочетание Win+D (рабочий стол)"
 "topbar.all_monitors" = "Все мониторы"
 "topbar.primary_monitor_only" = "Только основной монитор"
+"topbar.search_primary_monitor_only" = "Поиск: только основной монитор"
 "topbar.widgets" = "Виджеты"
 "topbar.processor_load" = "Загрузка процессора"
 "topbar.memory_in_use" = "Занятая память"

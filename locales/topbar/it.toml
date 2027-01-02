@@ -668,6 +668,7 @@
 "topbar.show_desktop_shortcut_win_d" = "Scorciatoia Mostra desktop (Win+D)"
 "topbar.all_monitors" = "Tutti i monitor"
 "topbar.primary_monitor_only" = "Solo monitor principale"
+"topbar.search_primary_monitor_only" = "Cerca: solo monitor principale"
 "topbar.widgets" = "Widget"
 "topbar.processor_load" = "Carico del processore"
 "topbar.memory_in_use" = "Memoria in uso"

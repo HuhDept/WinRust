@@ -988,6 +988,7 @@
 "rust_settings.shortcuts_defaults" = "Kısayollar ve varsayılanlar"
 "rust_settings.win_i_opens_windows_settings" = "Win+I, Windows Ayarları'nı açar"
 "rust_settings.win_d_primary_monitor_only" = "Win+D: yalnızca birincil ekran"
+"rust_settings.search_primary_monitor_only" = "Ara: yalnızca birincil ekran"
 "rust_settings.performance_widgets" = "Performans öğeleri"
 "rust_settings.processor_load" = "İşlemci yükü"
 "rust_settings.memory_in_use" = "Kullanılan bellek"

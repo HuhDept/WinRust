@@ -611,6 +611,7 @@
 "topbar.show_desktop_shortcut_win_d" = "Atalho Mostrar área de trabalho (Win+D)"
 "topbar.all_monitors" = "Todos os monitores"
 "topbar.primary_monitor_only" = "Apenas o monitor principal"
+"topbar.search_primary_monitor_only" = "Pesquisar: apenas monitor principal"
 "topbar.widgets" = "Widgets"
 "topbar.processor_load" = "Uso do processador"
 "topbar.memory_in_use" = "Memória em uso"

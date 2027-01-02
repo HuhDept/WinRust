@@ -668,6 +668,7 @@
 "topbar.show_desktop_shortcut_win_d" = "Tastenkürzel Desktop anzeigen (Win+D)"
 "topbar.all_monitors" = "Alle Monitore"
 "topbar.primary_monitor_only" = "Nur Hauptmonitor"
+"topbar.search_primary_monitor_only" = "Suchen: nur Hauptmonitor"
 "topbar.widgets" = "Widgets"
 "topbar.processor_load" = "Prozessorauslastung"
 "topbar.memory_in_use" = "Belegter Arbeitsspeicher"

@@ -950,6 +950,7 @@
 "rust_settings.shortcuts_defaults" = "الاختصارات والإعدادات الافتراضية"
 "rust_settings.win_i_opens_windows_settings" = "يفتح Win+I إعدادات Windows"
 "rust_settings.win_d_primary_monitor_only" = "Win+D: الشاشة الأساسية فقط"
+"rust_settings.search_primary_monitor_only" = "البحث: الشاشة الأساسية فقط"
 "rust_settings.performance_widgets" = "أدوات الأداء"
 "rust_settings.processor_load" = "حِمل المعالج"
 "rust_settings.memory_in_use" = "الذاكرة قيد الاستخدام"

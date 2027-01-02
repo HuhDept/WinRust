@@ -989,6 +989,7 @@
 "rust_settings.shortcuts_defaults" = "Sneltoetsen en standaardinstellingen"
 "rust_settings.win_i_opens_windows_settings" = "Win+I opent Windows-instellingen"
 "rust_settings.win_d_primary_monitor_only" = "Win+D: alleen hoofdmonitor"
+"rust_settings.search_primary_monitor_only" = "Zoeken: alleen hoofdmonitor"
 "rust_settings.performance_widgets" = "Prestatiewidgets"
 "rust_settings.processor_load" = "Processorbelasting"
 "rust_settings.memory_in_use" = "Geheugen in gebruik"

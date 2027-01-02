@@ -280,6 +280,8 @@ pub(super) unsafe fn buttons_rows() -> Vec<Row> {
         choice(tr!("topbar.show_desktop_shortcut_win_d"),
             &[(false, tr!("topbar.all_monitors").to_string()), (true, tr!("topbar.primary_monitor_only").to_string())],
             winrust_common::desktop::primary_only(), winrust_common::desktop::set_primary_only),
+        toggle(tr!("topbar.search_primary_monitor_only"), winrust_common::search::on_primary_monitor(),
+            || winrust_common::search::set_on_primary_monitor(!winrust_common::search::on_primary_monitor())),
         head(tr!("topbar.widgets")),
         choice(tr!("topbar.processor_load"), &cpu, crate::opt(Opt::CpuWidget), |v| {
             crate::set_opt(Opt::CpuWidget, v); crate::widgets::poll(); relook(true);

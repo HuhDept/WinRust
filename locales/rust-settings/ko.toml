@@ -1072,6 +1072,7 @@
 "rust_settings.shortcuts_defaults" = "단축키 및 기본값"
 "rust_settings.win_i_opens_windows_settings" = "Win+I로 Windows 설정 열기"
 "rust_settings.win_d_primary_monitor_only" = "Win+D: 주 모니터만 적용"
+"rust_settings.search_primary_monitor_only" = "검색: 주 모니터만 적용"
 "rust_settings.performance_widgets" = "성능 위젯"
 "rust_settings.processor_load" = "프로세서 사용률"
 "rust_settings.memory_in_use" = "사용 중인 메모리"

@@ -668,6 +668,7 @@
 "topbar.show_desktop_shortcut_win_d" = "顯示桌面快速鍵 (Win+D)"
 "topbar.all_monitors" = "所有顯示器"
 "topbar.primary_monitor_only" = "僅主要顯示器"
+"topbar.search_primary_monitor_only" = "搜尋：僅主要顯示器"
 "topbar.widgets" = "小工具"
 "topbar.processor_load" = "處理器使用率"
 "topbar.memory_in_use" = "記憶體使用率"
