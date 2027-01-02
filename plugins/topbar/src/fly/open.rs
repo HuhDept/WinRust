@@ -156,6 +156,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
             let bar_top_y = if at_top() { mt } else { mb - bh - dock_gap() };
             let room = if vert() { sh - sc(16) } else if at_top() { sh - bh - sc(16) } else { bar_top_y - mt - sc(16) };
             BAR_ROOM.set(room.max(1));
+            if k == Kind::Start { start_size::place(sw - sc(16) - if vert() { bh } else { 0 }); }
             let (w, h) = size(k);
             let (w, h) = (sc(w), sc(h));
             let x = if vert() {

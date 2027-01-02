@@ -226,6 +226,7 @@ pub(crate) unsafe fn preview_type(q: &str) {
     QUERY.set(q.to_string());
     ime::reset_query_caret();
     QUERY_GEN.set(QUERY_GEN.get().wrapping_add(1));
+    if opt(Opt::NoStartSearch) != 0 { wnd::request_start_resize(); }
     InvalidateRect(FH.get(), null(), 0);
 }
 

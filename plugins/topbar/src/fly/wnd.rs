@@ -3,6 +3,13 @@
 use super::*;
 
 pub(super) const FLY_DISMISS: u32 = WM_APP + 22;
+const START_RESIZE: u32 = WM_APP + 23;
+
+/// Saving a drag or a pin can hold the pin lock. Read the final layout on Start's next message.
+pub(super) fn request_start_resize() {
+    let hw = start_hwnd();
+    if !hw.is_null() { unsafe { PostMessageW(hw, START_RESIZE, 0, 0); } }
+}
 
 thread_local! {
     static NOFG_HOOK: Cell<HHOOK> = const { Cell::new(null_mut()) };
@@ -85,7 +92,14 @@ pub(crate) unsafe fn on_external_foreground() {
 pub(super) unsafe extern "system" fn proc(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let dpi = windows_sys::Win32::UI::HiDpi::GetDpiForWindow(hw);
     let scale = SCALE.replace(if dpi == 0 { SCALE.get() } else { dpi as f32 / 96.0 });
+    // An empty search box can be hidden. Only its visibility transitions affect the height.
+    let watch = matches!(msg, WM_CHAR | WM_KEYDOWN | WM_IME_STARTCOMPOSITION | WM_IME_COMPOSITION | WM_IME_ENDCOMPOSITION | WM_KILLFOCUS)
+        && hw == FH.get() && is_open(Kind::Start) && opt(Opt::NoStartSearch) != 0;
+    let search = watch && show_start_search();
     let r = proc_at(hw, msg, wp, lp);
+    if watch && hw == FH.get() && is_open(Kind::Start) && search != show_start_search() {
+        request_start_resize();
+    }
     SCALE.set(scale);
     r
 }
@@ -191,6 +205,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             resize_state_panel(hw, k);
             InvalidateRect(hw, null(), 0);
         }
+        START_RESIZE if k == Kind::Start => start_size::refresh(hw),
         WM_PAINT => paint(hw, k),
         WM_ERASEBKGND => return 1,
         WM_APP_ICON => {
@@ -229,6 +244,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 // an uninstalled app's pins are gone: an open group or a drag may point at another tile now
                 PINNED_GEN.set(PINNED_GEN.get().wrapping_add(1));
                 sync_start_after_pin_change(true);
+                start_size::refresh(hw);
             }
             InvalidateRect(hw, null(), 0);
         }

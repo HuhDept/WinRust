@@ -127,11 +127,11 @@ fn fav_full() -> i32 { if fav_show() { FAV_H + FAV_ROW * (fav_rows() - 1) } else
 // The macOS style's Start: narrower, rows a little lower, the list led by the recent apps under a caption, and a
 // column of places and tools at its right while nothing is typed.
 /// Start's width in logical px.
-pub(in crate::fly) fn start_w() -> i32 { if crate::start_win7() { win7::WIN7_W } else if crate::mac() { 500 } else { 560 + phone::panel_w() } }
+pub(in crate::fly) fn start_w() -> i32 { if crate::start_win7() { win7::WIN7_W } else if crate::mac() { 500 } else { start_size::width() + phone::panel_w() } }
 /// One row of the list.
 pub(super) fn row_h() -> i32 { if crate::mac() { 36 } else { 40 } }
 /// Start's height below its app list.
-pub(in crate::fly) fn foot() -> i32 { if crate::mac() { 72 } else { START_FOOT } }
+pub(in crate::fly) fn foot() -> i32 { if crate::mac() { 72 } else { start_size::footer() } }
 /// The caption over the list ("Recent", "All apps").
 pub(in crate::fly) fn cap_h() -> i32 { if crate::mac() && QUERY.with_borrow(|q| q.is_empty()) { CAP_H } else { 0 } }
 pub(super) const CAP_H: i32 = 26;
@@ -240,6 +240,8 @@ pub(in crate::fly) fn start_h() -> i32 {
         let hi = room.min(win7::WIN7_MAX_H);
         return hi.max(win7::WIN7_MIN_H.min(hi)).max(1);
     }
+    // Placement only enables fitted sizing for the Windows-style Start menu.
+    if let Some(height) = start_size::height(room) { return height; }
     if crate::mac() {
         // as tall as its favourites and eight rows under their caption need (ten links fit beside those); the same
         // while a search is typed

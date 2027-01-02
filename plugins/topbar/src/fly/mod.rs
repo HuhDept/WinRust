@@ -4,6 +4,7 @@ mod appicons;
 mod start;
 mod start_drag;
 mod start_pins_ui;
+mod start_size;
 mod radio;
 mod bt;
 mod detail_header;
@@ -249,7 +250,6 @@ pub(crate) unsafe fn open_on(m: windows_sys::Win32::Graphics::Gdi::HMONITOR) -> 
 
 pub(crate) fn current_hwnd() -> Option<HWND> { let h = FH.get(); (!h.is_null() && FLY.get().is_some()).then_some(h) }
 
-#[cfg(test)]
 pub(crate) fn start_hwnd() -> HWND { START_HW.load(Acquire) as HWND }
 
 pub(super) unsafe fn invalidate() {
