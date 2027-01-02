@@ -915,6 +915,7 @@
 "rust_settings.mod_store_banner_in_start" = "لافتة متجر الإضافات في قائمة ابدأ"
 "rust_settings.start_as_a_grid_windows_11_style" = "قائمة ابدأ كشبكة (بأسلوب Windows 11)"
 "rust_settings.grid_layout_for_pinned_apps_instead_of_a" = "تخطيط شبكي للتطبيقات المثبّتة بدل القائمة"
+"rust_settings.two_column_start_is_on_the_grid_applies" = "قائمة ابدأ بعمودين مفعّلة؛ الشبكة تنطبق على قائمة ابدأ العادية"
 "rust_settings.recent_apps_in_start" = "التطبيقات الحديثة في قائمة ابدأ"
 "rust_settings.only_apps_launched_from_winrust_start_tu" = "التطبيقات المشغّلة من قائمة ابدأ في WinRust فقط؛ الإيقاف يمسح السجل"
 "rust_settings.app_list_like_windows_start" = "قائمة تطبيقات مثل قائمة ابدأ في Windows"

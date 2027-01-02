@@ -367,6 +367,7 @@
 "topbar.mod_store_banner_in_start" = "시작 메뉴의 모드 스토어 배너"
 "topbar.two_column_start_like_windows_7" = "Windows 7 스타일 2열 시작 메뉴"
 "topbar.on_with_the_windows_7_style" = "Windows 7 스타일에서 켜짐"
+"topbar.two_column_start_is_on_the_grid_applies" = "2열 시작 메뉴가 켜져 있습니다. 격자는 일반 시작 메뉴에 적용됩니다"
 "topbar.app_list_like_windows_start" = "Windows 시작 메뉴와 같은 앱 목록"
 "topbar.keyboard_layout_label_eng_deu" = "키보드 레이아웃 표시 (한, ENG…)"
 "topbar.show_the_input_language_switcher_on_the" = "작업 표시줄에 입력 언어 전환기를 표시합니다. 숨겨도 Win+Space로 언어를 전환할 수 있습니다"

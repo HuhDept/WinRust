@@ -633,6 +633,7 @@
 "topbar.start_as_a_grid_like_windows_11" = "开始菜单网格布局，如同 Windows 11"
 "topbar.two_column_start_like_windows_7" = "双栏开始菜单，如同 Windows 7"
 "topbar.on_with_the_windows_7_style" = "Windows 7 风格下已启用"
+"topbar.two_column_start_is_on_the_grid_applies" = "双栏开始菜单已启用；网格布局适用于普通开始菜单"
 "topbar.recent_apps_in_start" = "开始菜单的最近应用"
 "topbar.off_7" = "关闭"
 "topbar.horizontal_icons" = "横排图标"

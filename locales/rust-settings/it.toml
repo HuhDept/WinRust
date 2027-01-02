@@ -944,6 +944,7 @@
 "rust_settings.mod_store_banner_in_start" = "Banner Mod store in Start"
 "rust_settings.start_as_a_grid_windows_11_style" = "Start a griglia (stile Windows 11)"
 "rust_settings.grid_layout_for_pinned_apps_instead_of_a" = "Layout a griglia per le app aggiunte invece di un elenco"
+"rust_settings.two_column_start_is_on_the_grid_applies" = "Start a due colonne è attivo; la griglia si applica allo Start normale"
 "rust_settings.recent_apps_in_start" = "App recenti in Start"
 "rust_settings.only_apps_launched_from_winrust_start_tu" = "Solo app avviate da Start di WinRust; disattivarlo cancella la cronologia"
 "rust_settings.app_list_like_windows_start" = "Elenco app come Start di Windows"

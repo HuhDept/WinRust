@@ -901,6 +901,7 @@
 "rust_settings.mod_store_banner_in_start" = "スタートの MOD ストア バナー"
 "rust_settings.start_as_a_grid_windows_11_style" = "スタートをグリッド表示 (Windows 11 風)"
 "rust_settings.grid_layout_for_pinned_apps_instead_of_a" = "ピン留めアプリをグリッドで表示"
+"rust_settings.two_column_start_is_on_the_grid_applies" = "2 列スタートメニューが有効です。グリッドは通常のスタートに適用されます"
 "rust_settings.only_apps_launched_from_winrust_start_tu" = "このスタートから開いたアプリのみ（オフで履歴消去）"
 "rust_settings.app_list_like_windows_start" = "Windows と同じアプリ一覧"
 "rust_settings.hides_extra_start_folders_manuals_and_un" = "余分なフォルダー・説明書・アンインストーラーを隠す"

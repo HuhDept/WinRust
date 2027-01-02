@@ -944,6 +944,7 @@
 "rust_settings.mod_store_banner_in_start" = "Banner toko mod di Mulai"
 "rust_settings.start_as_a_grid_windows_11_style" = "Mulai sebagai kisi (gaya Windows 11)"
 "rust_settings.grid_layout_for_pinned_apps_instead_of_a" = "Tata letak kisi untuk aplikasi tersemat, bukan daftar"
+"rust_settings.two_column_start_is_on_the_grid_applies" = "Mulai dua kolom aktif; kisi berlaku untuk Mulai biasa"
 "rust_settings.recent_apps_in_start" = "Aplikasi terbaru di Mulai"
 "rust_settings.only_apps_launched_from_winrust_start_tu" = "Hanya aplikasi yang dibuka dari Mulai WinRust; mematikan akan menghapus riwayat"
 "rust_settings.app_list_like_windows_start" = "Daftar aplikasi seperti Mulai Windows"

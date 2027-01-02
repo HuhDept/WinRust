@@ -584,6 +584,7 @@
 "topbar.start_as_a_grid_like_windows_11" = "Iniciar em grade, como no Windows 11"
 "topbar.two_column_start_like_windows_7" = "Iniciar em duas colunas, como no Windows 7"
 "topbar.on_with_the_windows_7_style" = "ativo com o estilo Windows 7"
+"topbar.two_column_start_is_on_the_grid_applies" = "Iniciar em duas colunas está ativo; a grade se aplica ao Iniciar normal"
 "topbar.app_list_like_windows_start" = "Lista de apps como no Iniciar do Windows"
 "topbar.system_tray" = "Bandeja do sistema"
 "topbar.discord_s_unread_count" = "Contagem de não lidas do Discord"

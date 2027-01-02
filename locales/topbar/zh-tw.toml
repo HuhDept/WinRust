@@ -635,6 +635,7 @@
 "topbar.start_as_a_grid_like_windows_11" = "「開始」功能表以格狀顯示，如同 Windows 11"
 "topbar.two_column_start_like_windows_7" = "雙欄「開始」功能表，如同 Windows 7"
 "topbar.on_with_the_windows_7_style" = "Windows 7 風格下已啟用"
+"topbar.two_column_start_is_on_the_grid_applies" = "雙欄「開始」功能表已啟用；格狀顯示適用於一般「開始」功能表"
 "topbar.recent_apps_in_start" = "開始功能表的最近應用程式"
 "topbar.off_7" = "關閉"
 "topbar.horizontal_icons" = "橫排圖示"

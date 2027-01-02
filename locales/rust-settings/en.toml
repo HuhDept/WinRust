@@ -944,6 +944,7 @@
 "rust_settings.mod_store_banner_in_start" = "Mod store banner in Start"
 "rust_settings.start_as_a_grid_windows_11_style" = "Start as a grid (Windows 11 style)"
 "rust_settings.grid_layout_for_pinned_apps_instead_of_a" = "Grid layout for pinned apps instead of a list"
+"rust_settings.two_column_start_is_on_the_grid_applies" = "Two-column Start is on; the grid applies to the regular Start"
 "rust_settings.recent_apps_in_start" = "Recent apps in Start"
 "rust_settings.only_apps_launched_from_winrust_start_tu" = "Only apps launched from WinRust Start; turning off clears history"
 "rust_settings.app_list_like_windows_start" = "App list like Windows' Start"
