@@ -215,7 +215,7 @@ pub(crate) const OPTS: [(Opt, &str); 140] = [
     (Opt::NoClock, "topbar-no-clock.txt"), // 1: no clock on the primary bar
     (Opt::WheelWindow, "topbar-wheel-window.txt"), // wheel over an app's button (#1927): 0 off, 1 max/restore/min, 2 minimize/original state
     (Opt::NoChargeAnim, "topbar-no-charge-animation.txt"), // 1: the battery stands still while charging, its level with a bolt (#1508)
-    (Opt::StartProgram, "topbar-start-program.txt"), // the program Start opens instead of ours, a command line (not a number like the others)
+    (Opt::StartProgram, i18n::start_program::FILE), // the program Start opens instead of ours, a command line (not a number like the others)
     (Opt::PrtScWindows, "topbar-prtsc-windows.txt"), // 1: PrtSc opens Windows' Snipping Tool instead of our own capture (#1054)
     (Opt::PreviewDelay, "topbar-preview-delay.txt"), // how long the pointer rests on a button before its previews or tip: 0 normal, 1 short, 2 long (#1644)
     (Opt::DockSpace, "topbar-dock-space.txt"), // 1: windows stop above the floating dock instead of reaching under it (#1604)

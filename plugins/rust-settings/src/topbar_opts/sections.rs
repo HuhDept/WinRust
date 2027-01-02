@@ -149,6 +149,7 @@ pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
         ], Some(toast_mode_index(read_opt(NO_TOASTS_FILE)))),
         37 => (vec![tr!("rust_settings.wheel_off").into(), tr!("rust_settings.wheel_minimize_original").into(), tr!("rust_settings.wheel_max_restore_min").into()], Some(wheel_window_index(read_opt("topbar-wheel-window.txt")))),
         38 => (vec![tr!("rust_settings.off_12").into(), tr!("rust_settings.k_1_hour").into(), tr!("rust_settings.k_12_hours").into(), tr!("rust_settings.k_24_hours").into(), tr!("rust_settings.k_72_hours").into()], Some(shot_autoupload_index(read_opt(super::SHOT_AUTOUPLOAD_FILE)))),
+        43 => super::start_program::choices(),
         _ => super::motion_opts::choices(id).or_else(|| super::editors::extra_choices(id)).unwrap_or((vec![], None)),
     }
 }
@@ -195,6 +196,7 @@ pub(super) fn choose(owner: HWND, id: u8, i: usize) {
         35 => write_opt("topbar-never-combine.txt", i.min(2) as u32, 0),
         37 => write_opt("topbar-wheel-window.txt", wheel_window_value(i), 0),
         38 => { if let Some(d) = appdata_dir() { super::set_shot_autoupload_in(&d, shot_autoupload_value(i)); } reload_topbar(0); }
+        43 => super::start_program::choose(owner, i),
         _ => if !super::motion_opts::choose(id, i) { super::editors::extra_choose(id, i); }
     }
 }
