@@ -3,6 +3,8 @@
 use super::*;
 
 pub(crate) mod checks;
+pub(crate) mod thumb_card;
+pub(crate) use thumb_card::{draw_expanded_selected_label, invalidate_expanded_if_needed, invalidate_expanded_label};
 
 /// `NMLVCUSTOMDRAW.dwItemType` constants from Win32 `commctrl.h`.
 pub(crate) const LVCDI_ITEM: u32 = 0x0000_0000;
@@ -310,7 +312,8 @@ pub(crate) unsafe fn fade_cut_labels(list: HWND, dc: HDC, clip: RECT, items: &[u
 }
 
 /// Custom-draw handler for the ungrouped icon/thumbnail/list view: ignores layout/measurement notifications and
-/// active transitions, collects genuinely painted items, and paints overlays once on completed surface POSTPAINT.
+/// active transitions, paints crisp rounded thumbnail cards with real marquee gutters in `LV_VIEW_ICON`,
+/// collects genuinely painted items, and paints overlays + expanded labels once on completed surface POSTPAINT.
 pub(crate) unsafe fn icon_list_draw(cd: &NMLVCUSTOMDRAW) -> LRESULT {
     let list = cd.nmcd.hdr.hwndFrom;
     if in_layout(list) { return CDRF_DODEFAULT as isize; }
@@ -323,6 +326,9 @@ pub(crate) unsafe fn icon_list_draw(cd: &NMLVCUSTOMDRAW) -> LRESULT {
         CDDS_ITEMPREPAINT => {
             if cd.dwItemType == LVCDI_ITEM {
                 record_painted_item(list, cd.nmcd.hdc, cd.nmcd.dwItemSpec);
+                if let Some(res) = thumb_card::draw_thumb_item(list, cd, false) {
+                    return res;
+                }
                 opaque_selected_backing(list, cd);
             }
             CDRF_DODEFAULT as isize
@@ -336,10 +342,13 @@ pub(crate) unsafe fn icon_list_draw(cd: &NMLVCUSTOMDRAW) -> LRESULT {
             let clip = clip_rect(cd.nmcd.hdc, cr);
             #[cfg(test)]
             record_test_overlay_pass(items.len());
-            fade_cut_labels(list, cd.nmcd.hdc, clip, &items);
+            if SendMessageW(list, LVM_GETVIEW, 0, 0) as u32 != LV_VIEW_ICON {
+                fade_cut_labels(list, cd.nmcd.hdc, clip, &items);
+            }
             draw_link_arrows_for(list, cd.nmcd.hdc, cr, clip, false, &items);
             if !desk() && type_badges::on() { type_badges::draw_for(list, cd.nmcd.hdc, cr, clip, &items); }
             checks::draw_for(list, cd.nmcd.hdc, cr, clip, &items);
+            draw_expanded_selected_label(list, cd.nmcd.hdc, cr, clip, false);
             if let Some(mr) = marquee_rect_for(list) { draw_marquee(cd.nmcd.hdc, cr, mr); }
             CDRF_DODEFAULT as isize
         }

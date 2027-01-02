@@ -45,11 +45,13 @@ pub use pad::pad_group;
 pub use menu_util::{menu_msg, MenuChoice};
 pub(crate) use menu_util::{top_windows, keep_on_screen};
 
-pub use menu::{show, is_busy};
+pub use menu::{show, is_busy, menu_active_for};
 pub(crate) use quick_ext::{QuickExtensions, append_quick_extensions};
 pub use bg_menu::{ShellEntry, show_desktop_bg, show_folder_bg};
 #[cfg(test)]
 pub use menu::menu_dump;
+#[cfg(test)]
+pub(crate) use menu::set_test_menu_owner;
 
 pub use drop_util::{drag, takes_files, open_with_files, create_shortcut, write_shortcut};
 pub use drop_async::end_async_drop;

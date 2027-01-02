@@ -18,10 +18,17 @@ pub(crate) fn pt_in_rect(r: RECT, pt: POINT) -> bool {
     pt.x >= r.left && pt.x < r.right && pt.y >= r.top && pt.y < r.bottom
 }
 
-/// Visible painted rectangle of a grid item: This PC drive tiles paint an inset rounded card;
-/// native Explorer-themed icon/thumbnail items highlight their full `LVIR_BOUNDS`.
+/// Visible painted rectangle of a grid item: This PC drive tiles paint `grid_card_rect`; `LV_VIEW_ICON`
+/// thumbnail cards paint `thumb_card_rect` (inset horizontally by half of `grid_gap_x` so the gap between
+/// adjacent thumbnails stays open for marquee drag-selection); Small Icons / List use full `LVIR_BOUNDS`.
 pub(crate) unsafe fn grid_item_rect(h: HWND, item: RECT) -> RECT {
-    if drive_tiles::on(h) { grid_card_rect(item) } else { item }
+    if drive_tiles::on(h) {
+        grid_card_rect(item)
+    } else if SendMessageW(h, LVM_GETVIEW, 0, 0) as u32 == LV_VIEW_ICON {
+        thumb_card_rect(item)
+    } else {
+        item
+    }
 }
 
 unsafe fn native_hit(h: HWND, pt: POINT) -> isize {
@@ -127,7 +134,7 @@ pub(crate) unsafe fn grid_item_at(h: HWND, cr: RECT, pt: POINT) -> Option<usize>
 pub(crate) unsafe fn grouped_icon_item_at(h: HWND, cr: RECT, pt: POINT) -> Option<usize> {
     if !pt_in_rect(cr, pt) || heading_at(h, pt.x, pt.y).is_some() { return None; }
     if let Ok(i) = usize::try_from(native_hit(h, pt))
-        && let Some(r) = item_bounds(h, i) && pt_in_rect(r, pt) {
+        && let Some(r) = item_bounds(h, i) && pt_in_rect(grid_item_rect(h, r), pt) {
             return Some(i);
         }
     let Ok(n) = usize::try_from(SendMessageW(h, LVM_GETITEMCOUNT, 0, 0)) else { return None };
@@ -283,8 +290,9 @@ mod tests {
             DefWindowProcW(h, m, wp, lp)
         }
 
+        let _spacing = compact::TESTING.lock().unwrap_or_else(|e| e.into_inner());
         unsafe {
-            init_scale();
+            set_dpi(96);
             InitCommonControlsEx(&INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_LISTVIEW_CLASSES });
             let inst = GetModuleHandleW(ptr::null());
             let cls = w("RustExplorerGridHitTest");
@@ -331,19 +339,29 @@ mod tests {
             assert_ne!(SendMessageW(list, LVM_GETITEMRECT, 1, &mut bounds as *mut _ as isize), 0);
             assert_ne!(SendMessageW(list, LVM_GETITEMRECT, 1, &mut icon as *mut _ as isize), 0);
 
-            // 1. Edge pixel inside LVIR_BOUNDS (within the old GRID_CARD_X inset) must hit item 1, NOT HTTRANSPARENT.
-            let edge = POINT { x: bounds.left + 1, y: (icon.top + icon.bottom) / 2 };
+            // 1. Edge pixel inside the visible card (`grid_item_rect`) hits item 1, while the horizontal marquee
+            // gutter outside the card (`bounds.left + 1`) passes through as HTTRANSPARENT so drag-selection starts easily.
+            let card = grid_item_rect(list, bounds);
+            assert!(card.left > bounds.left, "thumbnail card must leave a horizontal marquee gutter");
+            let gutter = POINT { x: bounds.left + 1, y: (icon.top + icon.bottom) / 2 };
+            assert_eq!(grid_item_at(list, cr, gutter), None);
+            let mut gscr = gutter;
+            ClientToScreen(list, &mut gscr);
+            let gnc = SendMessageW(list, WM_NCHITTEST, 0, ((gscr.y as u16 as isize) << 16) | (gscr.x as u16 as isize));
+            assert_eq!(gnc, HTTRANSPARENT as isize, "gap between adjacent thumbnail cards must pass through for marquee drag");
+
+            let edge = POINT { x: card.left + 1, y: (icon.top + icon.bottom) / 2 };
             assert_eq!(grid_item_at(list, cr, edge), Some(1));
             let mut scr = edge;
             ClientToScreen(list, &mut scr);
             let nc = SendMessageW(list, WM_NCHITTEST, 0, ((scr.y as u16 as isize) << 16) | (scr.x as u16 as isize));
-            assert_eq!(nc, HTCLIENT as isize, "edge of visible LVIR_BOUNDS must not fall through to parent bg_menu");
+            assert_eq!(nc, HTCLIENT as isize, "edge of visible card must not fall through to parent bg_menu");
 
-            // 2. Find an interior padding pixel inside LVIR_BOUNDS where native LVM_HITTEST returns -1
+            // 2. Find an interior padding pixel inside the visible card where native LVM_HITTEST returns -1
             // (e.g. beside the icon or between icon and label).
             let mut pad_pt = None;
-            for y in bounds.top..bounds.bottom {
-                for x in bounds.left..bounds.right {
+            for y in card.top..card.bottom {
+                for x in card.left..card.right {
                     let p = POINT { x, y };
                     if native_hit(list, p) < 0 {
                         pad_pt = Some(p);
@@ -377,6 +395,7 @@ mod tests {
             ST.with_borrow_mut(|s| { s.main_list = ptr::null_mut(); s.list = ptr::null_mut(); s.thumbs = false; });
             DestroyWindow(host);
             ImageList_Destroy(il);
+            init_scale();
         }
     }
 
@@ -409,8 +428,9 @@ mod tests {
             DefWindowProcW(h, m, wp, lp)
         }
 
+        let _spacing = compact::TESTING.lock().unwrap_or_else(|e| e.into_inner());
         unsafe {
-            init_scale();
+            set_dpi(96);
             InitCommonControlsEx(&INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_LISTVIEW_CLASSES });
             let inst = GetModuleHandleW(ptr::null());
             let cls = w("RustExplorerScrolledGridDblClkTest");
@@ -460,9 +480,10 @@ mod tests {
             assert_ne!(SendMessageW(list, LVM_GETITEMRECT, target, &mut ri as *mut _ as isize), 0);
             assert_ne!(SendMessageW(list, LVM_GETITEMRECT, target, &mut rl as *mut _ as isize), 0);
 
+            let card = grid_item_rect(list, rb);
             let mut pad_pt = None;
-            for y in rb.top..rb.bottom {
-                for x in rb.left..rb.right {
+            for y in card.top..card.bottom {
+                for x in card.left..card.right {
                     let p = POINT { x, y };
                     if native_hit(list, p) < 0 {
                         pad_pt = Some(p);
@@ -505,6 +526,7 @@ mod tests {
             ST.with_borrow_mut(|s| { s.main_list = ptr::null_mut(); s.list = ptr::null_mut(); s.thumbs = false; });
             DestroyWindow(host);
             ImageList_Destroy(il);
+            init_scale();
         }
     }
 
@@ -529,8 +551,9 @@ mod tests {
             DefWindowProcW(h, m, wp, lp)
         }
 
+        let _spacing = compact::TESTING.lock().unwrap_or_else(|e| e.into_inner());
         unsafe {
-            init_scale();
+            set_dpi(96);
             InitCommonControlsEx(&INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_LISTVIEW_CLASSES });
             let inst = GetModuleHandleW(ptr::null());
             let cls = w("RustExplorerGroupedPaddingDblClkTest");
@@ -588,9 +611,10 @@ mod tests {
             let mut cr: RECT = std::mem::zeroed();
             GetClientRect(list, &mut cr);
             let rb = item_bounds(list, 1).expect("grouped item 1 bounds");
+            let card = grid_item_rect(list, rb);
             let mut pad_pt = None;
-            for y in rb.top..rb.bottom {
-                for x in rb.left..rb.right {
+            for y in card.top..card.bottom {
+                for x in card.left..card.right {
                     let p = POINT { x, y };
                     if native_hit(list, p) < 0 && heading_at(list, p.x, p.y).is_none() {
                         pad_pt = Some(p);
@@ -619,6 +643,7 @@ mod tests {
             ST.with_borrow_mut(|s| { s.glist = ptr::null_mut(); s.list = ptr::null_mut(); s.thumbs = false; s.grouped_icons = false; s.groups.clear(); });
             DestroyWindow(host);
             ImageList_Destroy(il);
+            init_scale();
         }
     }
 }

@@ -7,9 +7,9 @@ pub const DETAILS_ROW_H: i32 = 40; // details row pitch: the row card plus its t
 pub(crate) const CARD_X: i32 = 6; // margin on both sides of a details row card
 pub(crate) const CARD_TOP: i32 = 6; // margin above each details row card, also under the header
 pub(crate) const CARD_BOTTOM: i32 = 2; // margin below each details row card (8 px between two cards)
-pub(crate) const GRID_GAP_X: i32 = 12; // extra margin between thumbnail grid cells
-pub(crate) const GRID_GAP_Y: i32 = 6; // extra margin between thumbnail grid rows
-pub(crate) const GRID_CARD_X: i32 = 6; // margin between a grid item card and its cell side
+pub(crate) const GRID_GAP_X: i32 = 16; // empty horizontal channel between adjacent thumbnail cards for marquee drag
+pub(crate) const GRID_GAP_Y: i32 = 14; // empty vertical channel between thumbnail rows for marquee drag
+pub(crate) const GRID_CARD_X: i32 = 8; // horizontal inset of a drive tile / thumbnail card inside its cell
 pub(crate) const GRID_CARD_TOP: i32 = 2; // margin above a grid item card
 pub(crate) const GRID_CARD_BOTTOM: i32 = 2; // margin below a grid item card
 
@@ -25,8 +25,16 @@ pub fn row_height(list: HWND, on: bool) {
     }
 }
 
-/// Room per thumbnail across: the picture plus a bounded margin so high-DPI icon cells stay proportionate.
-pub(crate) fn thumb_cell_w() -> i32 { (thumb() + sc(18).min(48)).max(sc(72).min(152)) }
+/// Room per thumbnail across: scales proportionally with DPI (no raw physical-pixel cap that squeezes
+/// 200%/300% 4K monitors) and guarantees at least 108 DIP so Medium icons fit typical names (even in
+/// wider CJK UI fonts like Microsoft YaHei UI) cleanly on one line.
+pub(crate) fn thumb_cell_w() -> i32 { (thumb() + sc(28)).max(sc(108)) }
+
+/// Inner horizontal padding inside a thumbnail card on each side of its label.
+pub(crate) fn thumb_label_pad_x() -> i32 { sc(4) }
+
+/// Exact label wrap width inside a thumbnail card (`thumb_cell_w() - 2 * thumb_label_pad_x()`).
+pub(crate) fn thumb_text_w() -> i32 { (thumb_cell_w() - thumb_label_pad_x() * 2).max(sc(24)) }
 
 /// Thumbnail cells of the grouped icon view: thumb() px for the picture plus `GROUP_HEAD_PAD` blank pixels above it
 /// for the date heading, and room for two lines of the list's current font, at any DPI.
@@ -35,10 +43,8 @@ pub(crate) fn thumb_cell_w() -> i32 { (thumb() + sc(18).min(48)).max(sc(72).min(
 pub(crate) unsafe fn thumb_spacing(list: HWND) {
     if SendMessageW(list, LVM_GETVIEW, 0, 0) as u32 != LV_VIEW_ICON { return; }
     let _g = overlays::layout_guard(list);
-    // the plain thumbnail grid gets a gap between its cells; labels keep their own wrap width
-    let grid = ST.with(|c| c.try_borrow().is_ok_and(|st| st.thumbs && st.main_list == list && st.glist != list));
     let spacing = compact::cur();
-    let cx = thumb_cell_w() + if grid { sc(spacing.grid_gap_x) } else { 0 };
+    let cx = thumb_cell_w() + sc(spacing.grid_gap_x);
     let dc = GetDC(list);
     let old = SelectObject(dc, SendMessageW(list, WM_GETFONT, 0, 0) as HGDIOBJ);
     let mut tm: TEXTMETRICW = std::mem::zeroed();
@@ -53,7 +59,7 @@ pub(crate) unsafe fn thumb_spacing(list: HWND) {
     }
     // the grouped icon view's pictures carry extra top padding for its date heading rows
     let pad = if ST.with(|c| c.try_borrow().is_ok_and(|st| st.glist == list)) { sc(GROUP_HEAD_PAD) } else { 0 };
-    let cy = thumb() + pad + line_h * 2 + sc(spacing.label_gap) + if grid { sc(spacing.grid_gap_y) } else { 0 };
+    let cy = thumb() + pad + line_h * 2 + sc(spacing.label_gap) + sc(spacing.grid_gap_y);
     let want = ((cy as isize) << 16) | cx as isize;
     if put(list, LVM_GETITEMSPACING, 0, 0) != want {
         put(list, LVM_SETICONSPACING, 0, want);
@@ -61,80 +67,11 @@ pub(crate) unsafe fn thumb_spacing(list: HWND) {
     }
 }
 
-/// Label under a thumbnail: `name` wrapped to at most two lines of the list font, with a trailing ellipsis when it
-/// does not fit. Called for visible items only.
-pub(crate) unsafe fn thumb_label(list: HWND, name: &str) -> String {
-    let cx = thumb_cell_w();
-    let dc = GetDC(list);
-    let old = SelectObject(dc, SendMessageW(list, WM_GETFONT, 0, 0) as HGDIOBJ);
-    let mut tm: TEXTMETRICW = std::mem::zeroed();
-    GetTextMetricsW(dc, &mut tm);
-    let line_h = (tm.tmHeight + tm.tmExternalLeading).max(1);
-    let (label, _) = fit_label(dc, name, cx - 4, line_h);
-    SelectObject(dc, old);
-    ReleaseDC(list, dc);
-    label
-}
-
-/// Rows `s` takes at `width`, wrapped by the list's own rule (DrawText with DT_WORDBREAK). DrawText does not split a
-/// word with no break in it: `label_width` tells whether such a line overflows the cell.
-pub(crate) unsafe fn label_lines(dc: HDC, s: &str, width: i32, line_h: i32) -> i32 {
-    let mut r = RECT { left: 0, top: 0, right: width.max(1), bottom: 0 };
-    DrawTextW(dc, w(s).as_ptr(), -1, &mut r, DT_CALCRECT | DT_WORDBREAK | DT_NOPREFIX);
-    ((r.bottom - r.top + line_h / 2) / line_h).max(1)
-}
-
 /// Width `s` takes on a single line.
 pub(crate) unsafe fn label_width(dc: HDC, s: &str) -> i32 {
     let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
     DrawTextW(dc, w(s).as_ptr(), -1, &mut r, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
     r.right - r.left
-}
-
-/// Longest prefix of `chars` whose width fits `width` (binary search: a prefix is never wider than a longer one).
-pub(crate) unsafe fn fit_prefix(dc: HDC, chars: &[char], width: i32, ellipsis: bool) -> usize {
-    let build = |k: usize| { let mut t: String = chars[..k].iter().collect(); if ellipsis { t.push('…'); } t };
-    let (mut lo, mut hi) = (0usize, chars.len());
-    while lo < hi {
-        let mid = (lo + hi).div_ceil(2);
-        if label_width(dc, &build(mid)) <= width { lo = mid; } else { hi = mid - 1; }
-    }
-    lo
-}
-
-/// `(label under the thumbnail, takes two lines)`: `s` itself while it wraps into at most two lines, else its longest
-/// prefix that still fits with a trailing ellipsis. A single word wider than the cell is split over two lines with a
-/// hard line break (the list breaks only at spaces), with an ellipsis when even two lines are not enough.
-pub(crate) unsafe fn fit_label(dc: HDC, s: &str, width: i32, line_h: i32) -> (String, bool) {
-    let n = label_lines(dc, s, width, line_h);
-    if n == 1 {
-        if label_width(dc, s) <= width { return (s.to_string(), false); }
-        let chars: Vec<char> = s.chars().collect();
-        let k = fit_prefix(dc, &chars, width, false);
-        let rest = &chars[k..];
-        let mut t: String = chars[..k].iter().collect();
-        t.push('\n');
-        if label_width(dc, &rest.iter().collect::<String>()) <= width {
-            t.extend(rest);
-        } else {
-            let k2 = fit_prefix(dc, rest, width, true);
-            t.extend(&rest[..k2]);
-            t.push('…');
-        }
-        return (t, true);
-    }
-    if n <= 2 { return (s.to_string(), true); }
-    let chars: Vec<char> = s.chars().collect();
-    let (mut lo, mut hi) = (0usize, chars.len());
-    while lo < hi {
-        let mid = (lo + hi).div_ceil(2);
-        let mut t: String = chars[..mid].iter().collect();
-        t.push('…');
-        if label_lines(dc, &t, width, line_h) <= 2 { lo = mid; } else { hi = mid - 1; }
-    }
-    let mut t: String = chars[..lo].iter().collect();
-    t.push('…');
-    (t, true)
 }
 
 #[derive(Clone, Copy)]
@@ -147,7 +84,6 @@ struct ThumbRenameAnchor {
     max_w: i32,
     multiline: bool,
 }
-
 thread_local! {
     pub(crate) static ROWHOT: Cell<isize> = const { Cell::new(-1) }; // list row under the pointer
     pub(crate) static HDRHOT: Cell<isize> = const { Cell::new(-1) }; // date heading under the pointer in the grouped icon view
@@ -291,6 +227,7 @@ pub unsafe fn scroll_thumb_rename(edit: HWND, wheel_delta: i16) -> bool {
 
 /// Aligns and styles the native SysListView32 rename EDIT control to match list_draw's custom row layout.
 pub unsafe fn begin_rename(list: HWND, edit: HWND, item: usize, is_dir: bool, name: &str) {
+    invalidate_expanded_label(list);
     let (drives, thumbs) = ST.with(|c| c.try_borrow().map_or((false, true), |s| (this_pc(&s.dir) && !searching(), s.thumbs)));
     // The list fills the box from display_label (which may hide the extension) after LVN_BEGINLABELEDIT returns:
     // in every view, including Details, replace that text with the real name and select only its stem.

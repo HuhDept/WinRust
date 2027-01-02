@@ -149,7 +149,20 @@ fn wait_menu_event(done_ev: windows_sys::Win32::Foundation::HANDLE, ready: &std:
     }
 }
 
+static MENU_OWNER: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+
 pub fn is_busy() -> bool { SHELL_MENU_BUSY.load(std::sync::atomic::Ordering::Relaxed) }
+
+/// True while our off-thread Shell context menu host (`RxShellMenuHost`) temporarily holds foreground
+/// activation for `main`, so `SysListView32` keeps expanded thumbnail labels and focused selection intact.
+pub fn menu_active_for(main: *mut c_void) -> bool {
+    !main.is_null() && MENU_OWNER.load(std::sync::atomic::Ordering::Relaxed) == main as isize
+}
+
+#[cfg(test)]
+pub(crate) fn set_test_menu_owner(main: *mut c_void) {
+    MENU_OWNER.store(main as isize, std::sync::atomic::Ordering::Relaxed);
+}
 
 pub fn show(h: *mut c_void, paths: &[PathBuf], extra: &[(u32, &str)], at: Option<windows_sys::Win32::Foundation::POINT>, undoable: bool) -> Result<MenuChoice> {
     show_target(h, MenuTarget::Selection(paths.to_vec()), extra, at, undoable)
@@ -207,6 +220,31 @@ pub(super) fn show_target(h: *mut c_void, target: MenuTarget, extra: &[(u32, &st
             MenuTarget::FolderBg(dir) => crate::listing::NativeNewItem::origin(dir),
             _ => None,
         };
+
+        struct MenuFocusGuard(isize);
+        impl Drop for MenuFocusGuard {
+            fn drop(&mut self) {
+                MENU_OWNER.store(0, std::sync::atomic::Ordering::Relaxed);
+                let list = crate::ST.with(|c| c.try_borrow().map_or(std::ptr::null_mut(), |s| s.list));
+                if !list.is_null()
+                    && unsafe {
+                        windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow() != self.0 as _
+                            && windows_sys::Win32::UI::Input::KeyboardAndMouse::GetFocus() != list
+                    }
+                {
+                    unsafe {
+                        windows_sys::Win32::UI::WindowsAndMessaging::SendMessageW(
+                            list,
+                            windows_sys::Win32::UI::WindowsAndMessaging::WM_KILLFOCUS,
+                            0,
+                            0,
+                        );
+                    }
+                }
+            }
+        }
+        MENU_OWNER.store(main_raw, Relaxed);
+        let _focus_guard = MenuFocusGuard(main_raw);
         let spawned = std::thread::Builder::new().name("rx-shell-menu".into()).spawn(move || {
             struct OleGuard(bool);
             impl Drop for OleGuard { fn drop(&mut self) { if self.0 { unsafe { OleUninitialize(); } } } }

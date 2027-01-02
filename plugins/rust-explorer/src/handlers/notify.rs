@@ -16,7 +16,21 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                     if hdr { return 1; }
                 }
             }
-            LVN_ITEMCHANGED | LVN_ODSTATECHANGED => { ui::trim_pending_shift(nm.hwndFrom); ui::status_dirty(h); details::refresh(); if desk() { desk_alpha::request_render(list); } }
+            LVN_ITEMCHANGED | LVN_ODSTATECHANGED => {
+                ui::trim_pending_shift(nm.hwndFrom);
+                ui::invalidate_expanded_label(nm.hwndFrom);
+                ui::status_dirty(h);
+                details::refresh();
+                if desk() {
+                    desk_alpha::request_render(list);
+                } else if nm.code == LVN_ITEMCHANGED && ST.with_borrow(|st| st.thumbs && !st.grouped_icons && !viewmode::compact_icon()) {
+                    let lv = &*(lp as *const NMLISTVIEW);
+                    if lv.uChanged & LVIF_STATE != 0 && (lv.uNewState ^ lv.uOldState) & (LVIS_SELECTED | LVIS_FOCUSED) != 0 {
+                        // Selection/focus flips between full untruncated label and compact 2-line label: redraw cleanly.
+                        InvalidateRect(nm.hwndFrom, ptr::null(), 0);
+                    }
+                }
+            }
             LVN_GETDISPINFOW if nm.hwndFrom == list => {
                 let it = &mut (*(lp as *mut NMLVDISPINFOW)).item;
                 // a request that arrives while ST is borrowed is skipped; icon extraction runs outside the borrow (#722)
@@ -34,10 +48,19 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                             0 if r.hdr => r.name[1..].to_string(),
                             _ if r.hdr => String::new(),
                             0 if *thumbs && !viewmode::compact_icon() => {
-                                // thumbnail labels are built only for the items the list asks for (visible ones)
-                                if labels.len() != n { labels.resize(n, String::new()); }
-                                if labels[i].is_empty() { labels[i] = ui::thumb_label(list, &display_label(&r.name, false, full_paths, r.dir)); }
-                                labels[i].clone()
+                                let full = display_label(&r.name, false, full_paths, r.dir);
+                                // Only the focused selected thumbnail expands to show the complete filename
+                                // (matching `draw_expanded_selected_label`); unselected items stay compact at 2 lines.
+                                let cur = SendMessageW(list, LVM_GETITEMSTATE, i, (LVIS_SELECTED | LVIS_FOCUSED) as isize) as u32;
+                                let both = LVIS_SELECTED | LVIS_FOCUSED;
+                                let expanded = (cur & both) == both || (it.state & both) == both;
+                                if expanded {
+                                    ui::thumb_expanded_label(list, &full)
+                                } else {
+                                    if labels.len() != n { labels.resize(n, String::new()); }
+                                    if labels[i].is_empty() { labels[i] = ui::thumb_label(list, &full); }
+                                    labels[i].clone()
+                                }
                             },
                             0 => display_label(&r.name, desk(), full_paths, r.dir),
                             1 => date_text(r.shown_time()),
@@ -378,5 +401,78 @@ mod tests {
         assert_eq!(typed_row(0, "c"), 0);
         ui::DRIVES.take();
         show("", &[]);
+    }
+
+    #[test]
+    fn selected_thumbnail_shows_full_name_and_keeps_expanded_during_shell_menu() {
+        let _lock = wm::LISTING_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        unsafe {
+            InitCommonControlsEx(&INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_LISTVIEW_CLASSES });
+            let inst = GetModuleHandleW(ptr::null());
+            let host = CreateWindowExW(0, w("STATIC").as_ptr(), ptr::null(), WS_POPUP, 0, 0, 480, 320, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
+            let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | LVS_ICON | LVS_OWNERDATA | LVS_SHOWSELALWAYS, 0, 0, 460, 300, host, ptr::null_mut(), inst, ptr::null());
+            assert!(!host.is_null() && !list.is_null());
+            SetWindowSubclass(list, Some(ui::list_sub), 1, 0);
+            let long_name = "[SweetSub&EnkanRec&VCB-Studio] Magia Record [02][Ma10p_1080p][x265_flac].mkv";
+            let prev = ST.with_borrow_mut(|st| {
+                let old = (st.dir.clone(), std::mem::take(&mut st.rows), std::mem::take(&mut st.labels), st.list, st.main_list, st.thumbs);
+                st.dir = PathBuf::from(r"D:\Videos");
+                st.rows = vec![Row { avail: 0, display_date: None, name: long_name.to_string(), dir: false, size: 0, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 }];
+                st.list = list;
+                st.main_list = list;
+                st.thumbs = true;
+                old
+            });
+            put(list, LVM_SETITEMCOUNT, 1, 0);
+
+            let query_text = |selected_flag: u32| -> String {
+                let mut buf = [0u16; 260];
+                let mut di: NMLVDISPINFOW = std::mem::zeroed();
+                di.hdr.hwndFrom = list;
+                di.hdr.code = LVN_GETDISPINFOW;
+                di.item.iItem = 0;
+                di.item.iSubItem = 0;
+                di.item.mask = LVIF_TEXT;
+                di.item.state = selected_flag;
+                di.item.pszText = buf.as_mut_ptr();
+                di.item.cchTextMax = buf.len() as i32;
+                on_notify(host, &mut di as *mut _ as LPARAM);
+                wstr(buf.as_ptr())
+            };
+
+            let want = display_label(long_name, false, false, false);
+            let compact = query_text(0);
+            assert!(compact.ends_with('…'), "unselected long thumbnail should stay compact with ellipsis, got {compact:?}");
+            assert_ne!(compact, want);
+
+            let mut sel: LVITEMW = std::mem::zeroed();
+            sel.stateMask = LVIS_SELECTED | LVIS_FOCUSED;
+            sel.state = LVIS_SELECTED | LVIS_FOCUSED;
+            put(list, LVM_SETITEMSTATE, 0, &sel as *const _ as isize);
+
+            let expanded = query_text(0);
+            assert!(!expanded.ends_with('…'), "selected thumbnail must not truncate with ellipsis, got {expanded:?}");
+            let rejoined: String = expanded.lines().collect::<Vec<_>>().join("");
+            let want_flat: String = want.chars().filter(|c| !c.is_whitespace()).collect();
+            let got_flat: String = rejoined.chars().filter(|c| !c.is_whitespace()).collect();
+            assert_eq!(got_flat, want_flat, "selected thumbnail must expose every character of full display name");
+
+            // While our off-thread Shell context menu host holds focus for `host`, WM_KILLFOCUS is suppressed on `list`.
+            sh::set_test_menu_owner(host as _);
+            assert!(sh::menu_active_for(host as _));
+            assert_eq!(SendMessageW(list, WM_KILLFOCUS, 0, 0), 0);
+            sh::set_test_menu_owner(ptr::null_mut());
+            assert!(!sh::menu_active_for(host as _));
+
+            ST.with_borrow_mut(|st| {
+                st.dir = prev.0;
+                st.rows = prev.1;
+                st.labels = prev.2;
+                st.list = prev.3;
+                st.main_list = prev.4;
+                st.thumbs = prev.5;
+            });
+            DestroyWindow(host);
+        }
     }
 }

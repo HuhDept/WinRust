@@ -42,8 +42,9 @@ unsafe fn wheel_in_drag(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
 /// Column header, drawn by hand: bar colour, white / dim title, a sort arrow on the sorted column. The header reports its
 /// custom draw to its parent, the list, so the hook sits on the list.
 pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id: usize, _data: usize) -> LRESULT {
-    if matches!(m, WM_SIZE | WM_VSCROLL | LVM_SCROLL | LVM_SETGROUPINFO | LVM_SETGROUPMETRICS | LVM_INSERTGROUP | LVM_REMOVEGROUP | LVM_REMOVEALLGROUPS | LVM_DELETEALLITEMS | LVM_SETVIEW) {
+    if matches!(m, WM_SIZE | WM_VSCROLL | WM_HSCROLL | WM_MOUSEWHEEL | LVM_SCROLL | LVM_SETGROUPINFO | LVM_SETGROUPMETRICS | LVM_INSERTGROUP | LVM_REMOVEGROUP | LVM_REMOVEALLGROUPS | LVM_DELETEALLITEMS | LVM_SETVIEW) {
         invalidate_heading_cache();
+        invalidate_expanded_label(h);
     }
     if m == WM_SIZE && viewmode::compact_icon() {
         let result = DefSubclassProc(h, m, wp, lp);
@@ -57,6 +58,7 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
             reset_hover();
             reset_empty_click();
             invalidate_heading_cache();
+            invalidate_expanded_label(h);
             if marquee_active(h) { finish_margin_drag(h, true, None); }
         }
         let result = DefSubclassProc(h, m, wp, lp);
@@ -185,9 +187,13 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
         let (mx, my) = ((lp & 0xFFFF) as i16 as i32, ((lp >> 16) & 0xFFFF) as i16 as i32);
         let pt = POINT { x: mx, y: my };
         ht.pt = pt;
-        let mut i = SendMessageW(h, LVM_HITTEST, 0, &mut ht as *mut _ as isize);
         let mut cr: RECT = std::mem::zeroed();
         GetClientRect(h, &mut cr);
+        let mut i = if !custom_rows(h) && SendMessageW(h, LVM_GETVIEW, 0, 0) as u32 == LV_VIEW_ICON {
+            icon_grid_item_at(h, cr, pt).map_or(-1, |idx| idx as isize)
+        } else {
+            SendMessageW(h, LVM_HITTEST, 0, &mut ht as *mut _ as isize)
+        };
         if custom_rows(h) && !point_on_row(h, cr, pt) {
             i = -1; // the space around the cards is margin, not a row
         }
@@ -220,6 +226,7 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
         if moved {
             redraw_row(h, old);
             redraw_row(h, i);
+            invalidate_expanded_if_needed(h);
         } else if old_chev != new_chev_hot && i >= 0 && custom_rows(h) {
             moved = true;
             redraw_row(h, i);
@@ -239,9 +246,16 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
     } else if m == WM_MOUSELEAVE {
         HDR_CHEV_HOT.set(false);
         redraw_row(h, ROWHOT.replace(-1));
+        invalidate_expanded_if_needed(h);
         let old_hb = HDRHOT.replace(-1);
         if old_hb != -1 { invalidate_heading(h, old_hb); }
-    } else if m == WM_SETFOCUS || m == WM_KILLFOCUS {
+    } else if m == WM_KILLFOCUS {
+        if !desk() && crate::sh::menu_active_for(GetParent(h) as _) {
+            return 0; // off-thread Shell menu host took focus temporarily: preserve expanded thumbnail label and highlight
+        }
+        invalidate_expanded_label(h);
+        InvalidateRect(h, ptr::null(), 0); // the selection is accent-coloured only while the list has the focus
+    } else if m == WM_SETFOCUS {
         InvalidateRect(h, ptr::null(), 0); // the selection is accent-coloured only while the list has the focus
     }
     if m == WM_NOTIFY {

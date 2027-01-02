@@ -9,6 +9,8 @@ use windows_sys::Win32::{Graphics::Gdi::*, System::SystemInformation::GetTickCou
 mod dialog_dpi;
 mod frame;
 mod thumb_rename;
+mod thumb_wrap;
+pub(crate) use thumb_wrap::*;
 mod list_draw;
 mod overlays;
 pub(crate) mod zebra;

@@ -277,6 +277,11 @@ pub(crate) unsafe fn heading_at(list: HWND, x: i32, y: i32) -> Option<usize> {
     heading_band_at(list, x, y).map(|(b, _)| b)
 }
 
+/// Top edge of the first visible group heading below `y`, if any (so an expanded selected label never paints across it).
+pub(crate) unsafe fn next_heading_top_after(list: HWND, y: i32) -> Option<i32> {
+    heading_bands(list, false).into_iter().map(|(_, r, _, _)| r.top).filter(|&t| t > y).min()
+}
+
 /// Invalidates only the heading band of group `b` on `list` (avoids full-list repaints on heading hover changes).
 pub(crate) unsafe fn invalidate_heading(list: HWND, b: isize) {
     if b < 0 || list.is_null() { return; }
@@ -329,7 +334,8 @@ unsafe fn draw_bounded_label(list: HWND, cd: &NMLVCUSTOMDRAW) {
     label.bottom = band.top;
     // The draw flags can still say selected after Ctrl+Space leaves only keyboard focus.
     let selected = SendMessageW(list, LVM_GETITEMSTATE, i, LVIS_SELECTED as isize) as u32 & LVIS_SELECTED != 0;
-    fill_rect_solid(dc, &label, card_bg(selected, false, GetFocus() == list));
+    let focused = GetFocus() == list || crate::sh::menu_active_for(GetParent(list) as _);
+    fill_rect_solid(dc, &label, card_bg(selected, false, focused));
     SetTextColor(dc, pal().text);
     SetBkMode(dc, TRANSPARENT as i32);
     DrawTextW(dc, name.as_ptr(), len as i32, &mut label, DT_NOPREFIX | DT_CENTER | DT_WORDBREAK | DT_EDITCONTROL | DT_END_ELLIPSIS);
@@ -352,6 +358,9 @@ pub(crate) unsafe fn grouped_icons_draw(lp: LPARAM) -> LRESULT {
         CDDS_ITEMPREPAINT => {
             if cd.dwItemType == overlays::LVCDI_ITEM {
                 overlays::record_painted_item(list, cd.nmcd.hdc, cd.nmcd.dwItemSpec);
+                if let Some(res) = overlays::thumb_card::draw_thumb_item(list, cd, true) {
+                    return res;
+                }
                 if cd.nmcd.uItemState & CDIS_FOCUS != 0 && SendMessageW(list, LVM_GETVIEW, 0, 0) as u32 == LV_VIEW_ICON {
                     // A focused label can grow past the next heading. Limit both the backing and the native
                     // paint to this group, keeping the usual wrapped text and the full item name (#4359).
@@ -397,10 +406,13 @@ pub(crate) unsafe fn grouped_icons_draw(lp: LPARAM) -> LRESULT {
                 let is_hot = hot == b as isize;
                 draw_group_heading(dc, full_band, &title, folded, is_hot, is_hot && chev_hot, group_heading_geom(full_band, 0, 0));
             }
-            overlays::fade_cut_labels(list, dc, clip, &items);
+            if SendMessageW(list, LVM_GETVIEW, 0, 0) as u32 != LV_VIEW_ICON {
+                overlays::fade_cut_labels(list, dc, clip, &items);
+            }
             overlays::draw_link_arrows_for(list, dc, cr, clip, false, &items);
             if !desk() && type_badges::on() { type_badges::draw_for(list, dc, cr, clip, &items); }
             checks::draw_for(list, dc, cr, clip, &items);
+            overlays::draw_expanded_selected_label(list, dc, cr, clip, true);
             RestoreDC(dc, saved);
             CDRF_DODEFAULT as isize
         }
