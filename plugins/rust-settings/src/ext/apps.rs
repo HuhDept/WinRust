@@ -1,6 +1,7 @@
 //! Installed programs registry enumeration, icon extraction, and uninstallation.
 
 use crate::sys::{self, wide};
+use super::app_inventory::{Stamp, UNINSTALL_ROOTS, inventory_stamp};
 use std::{
     path::Path,
     ptr::{null, null_mut},
@@ -121,10 +122,8 @@ pub(super) fn programs() -> Vec<App> {
     impl Drop for Key {
         fn drop(&mut self) { unsafe { RegCloseKey(self.0) }; }
     }
-    let base = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall";
-    let wow = r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall";
     let mut out: Vec<App> = vec![];
-    for (root, path) in [(HKEY_LOCAL_MACHINE, base), (HKEY_LOCAL_MACHINE, wow), (HKEY_CURRENT_USER, base)] {
+    for (root, path) in UNINSTALL_ROOTS {
         for sub in sys::subkeys(root, path) {
             let mut h = null_mut();
             let path = wide(&format!(r"{path}\{sub}"));
@@ -145,38 +144,78 @@ pub(super) fn programs() -> Vec<App> {
     out
 }
 
-/// The number of the last read and its list, until the page takes it.
-pub(super) type Read = (u32, Option<Vec<App>>);
-static READ: Mutex<Read> = Mutex::new((0, None));
+/// The latest read and the inventory stamp it was based on, until the page takes its result.
+#[derive(Default)]
+pub(super) struct Read {
+    generation: u32,
+    pub(super) list: Option<Vec<App>>,
+    stamp: Option<Stamp>,
+    running: bool,
+}
+static READ: Mutex<Read> = Mutex::new(Read { generation: 0, list: None, stamp: None, running: false });
 
 pub(super) fn begin_read(read: &Mutex<Read>) -> u32 {
     let mut r = read.lock().unwrap();
-    *r = (r.0.wrapping_add(1), None);
-    r.0
+    *r = Read { generation: r.generation.wrapping_add(1), running: true, ..Read::default() };
+    r.generation
 }
 
-/// Keeps `list` unless the page was opened again since read `n` began.
-pub(super) fn finish_read(read: &Mutex<Read>, n: u32, list: Vec<App>) -> bool {
+/// Never queue another periodic check while a read is running or its result has not been consumed.
+pub(super) fn begin_poll(read: &Mutex<Read>) -> Option<(u32, Option<Stamp>)> {
     let mut r = read.lock().unwrap();
-    let last = r.0 == n;
-    if last { r.1 = Some(list); }
-    last
+    if r.running || r.list.is_some() { return None; }
+    r.running = true;
+    Some((r.generation, r.stamp.clone()))
+}
+
+/// Keeps the result unless the page was opened again since read n began.
+pub(super) fn finish_read(read: &Mutex<Read>, n: u32, list: Vec<App>, stamp: Option<Stamp>) -> bool {
+    let mut r = read.lock().unwrap();
+    if r.generation != n { return false; }
+    (r.list, r.stamp, r.running) = (Some(list), stamp, false);
+    true
+}
+
+pub(super) fn finish_poll(read: &Mutex<Read>, n: u32) {
+    let mut r = read.lock().unwrap();
+    if r.generation == n { r.running = false; }
 }
 
 /// Reads the programs in a thread: hundreds of registry keys and a look at every icon's file would hold up the window (#2183).
 pub fn read_programs(done: impl FnOnce() + Send + 'static) {
     let n = begin_read(&READ);
     std::thread::spawn(move || {
-        if finish_read(&READ, n, programs()) {
-            done();
-        }
+        // Take the stamp before enumeration, so a change while reading is noticed by the next poll.
+        let stamp = inventory_stamp();
+        if finish_read(&READ, n, programs(), stamp) { done(); }
     });
 }
 
-/// The list `read_programs` has read, once.
-pub fn take_programs() -> Option<Vec<App>> {
-    READ.lock().unwrap().1.take()
+/// Only a changed, successfully read stamp requires the expensive program and icon enumeration.
+pub(super) fn poll_inventory(read: &Mutex<Read>, n: u32, last: Option<Stamp>,
+    stamp: impl FnOnce() -> Option<Stamp>, load: impl FnOnce() -> Vec<App>) -> bool {
+    let stamp = stamp();
+    if stamp.is_some() && stamp != last {
+        finish_read(read, n, load(), stamp)
+    } else {
+        finish_poll(read, n);
+        false
+    }
 }
+
+/// On an idle Apps page check entry names/timestamps off-thread; do not inspect icon paths again until something changes.
+pub fn poll_programs(done: impl FnOnce() + Send + 'static) {
+    let Some((n, last)) = begin_poll(&READ) else { return };
+    std::thread::spawn(move || {
+        if poll_inventory(&READ, n, last, inventory_stamp, programs) { done(); }
+    });
+}
+
+/// A result can arrive while the page is busy; let its next idle timer consume it.
+pub fn programs_ready() -> bool { READ.lock().unwrap().list.is_some() }
+
+/// The list read_programs or poll_programs has read, once.
+pub fn take_programs() -> Option<Vec<App>> { READ.lock().unwrap().list.take() }
 
 pub(super) fn split_uninstall_cmd(cmd: &str) -> (String, String) {
     let trimmed = cmd.trim();
