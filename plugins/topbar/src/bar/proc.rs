@@ -238,7 +238,7 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             barmon::apply(); // the chosen monitor may have come, gone or moved
             island::update();
             if !apply_main_scale(main_bar_scale()) {
-                second::clear_icons();
+                reload_icons(); // the resolution changed at the same scale: auto icon sizes may have moved
             }
             hide_taskbar_if_shown();
             place(hwnd); fs_update(hwnd); // display mode changes can turn exclusive fullscreen on/off in place (Alt+Enter)
@@ -316,7 +316,12 @@ unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
     if diff(Opt::CpuWidget) || diff(Opt::MemWidget) || diff(Opt::GpuWidget) || diff(Opt::VramWidget) || diff(Opt::NetWidget) || diff(Opt::CompactStats) { widgets::poll(); }
     if diff(Opt::AppIconPx) || diff(Opt::IconHover) { reload_icons(); }
     let moved = barmon::apply(); // another monitor for the main bar
-    if moved { apply_main_scale(main_bar_scale()); refresh_windows(); }
+    if moved {
+        if !apply_main_scale(main_bar_scale()) {
+            reload_icons(); // another monitor with a different resolution at the same scale
+        }
+        refresh_windows();
+    }
     if hint == 1 { island::preview_size(next[Opt::IslandAlertSize as usize]); } else { island::update(); }
     if diff(Opt::NeverCombine) || diff(Opt::SideTitles) || diff(Opt::AppIconPx) || diff(Opt::JoinCopies) { refresh_buttons(); }
     if diff(Opt::NotifySide) || diff(Opt::NoToasts) || diff(Opt::FloatDock) { notify_ui::on_theme_changed(); }

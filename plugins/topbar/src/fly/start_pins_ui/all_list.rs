@@ -277,10 +277,10 @@ mod tests {
 
         // Compact taskbar settings (bar_size=3 very small, icon_size=60) produce 16 px on the taskbar,
         // while Start menu icons remain full 32 / 28 / 24 logical px.
-        assert_eq!(crate::app_icon::logical(3, 60, 0), 16);
-        assert!(s100.pin > crate::app_icon::logical(3, 60, 0));
-        assert!(s100.recent > crate::app_icon::logical(3, 60, 0));
-        assert!(s100.list > crate::app_icon::logical(3, 60, 0));
+        assert_eq!(crate::app_icon::logical(3, 60, 0, 1920, 1080, 1.0), 16);
+        assert!(s100.pin > crate::app_icon::logical(3, 60, 0, 1920, 1080, 1.0));
+        assert!(s100.recent > crate::app_icon::logical(3, 60, 0, 1920, 1080, 1.0));
+        assert!(s100.list > crate::app_icon::logical(3, 60, 0, 1920, 1080, 1.0));
 
         // Icon + top/bottom margins + label room stay cleanly inside each cell at 100%, 125%, and 150% DPI.
         for scale in [1.0f32, 1.25, 1.5] {

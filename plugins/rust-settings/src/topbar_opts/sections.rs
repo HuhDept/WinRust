@@ -25,7 +25,7 @@ fn power_orders() -> Vec<String> {
 }
 
 const APP_ICON_PX: [u32; 6] = [0, 16, 20, 24, 28, 32];
-const TRAY_ICON_PX: [u32; 4] = [0, 18, 20, 22];
+const TRAY_ICON_PX: [u32; 5] = [0, 16, 18, 20, 22];
 const HIDE_DELAYS: [u32; 5] = [1, 500, 1000, 2000, 5000];
 const TEXT_PCTS: [u32; 4] = [85, 100, 110, 125];
 const ISLAND_SIZES: [u32; 5] = [1, 0, 2, 3, 4];
@@ -77,7 +77,12 @@ pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
             let cur = read_opt("topbar-navigation-icon-px.txt");
             (v, idx(&APP_ICON_PX, if APP_ICON_PX.contains(&cur) { cur } else { 0 }))
         }
-        7 => (["16 px", "18 px", "20 px", "22 px"].into_iter().map(Into::into).collect(), idx(&TRAY_ICON_PX, read_opt("topbar-tray-icon-px.txt"))),
+        7 => {
+            let mut v = vec![tr!("rust_settings.auto_3").into()];
+            v.extend(TRAY_ICON_PX[1..].iter().map(|px| format!("{px} px")));
+            let cur = read_opt("topbar-tray-icon-px.txt");
+            (v, idx(&TRAY_ICON_PX, if TRAY_ICON_PX.contains(&cur) { cur } else { 0 }))
+        }
         8 => {
             let mut v = vec![tr!("rust_settings.auto_3").into()];
             v.extend(APP_ICON_PX[1..].iter().map(|px| format!("{px} px")));
