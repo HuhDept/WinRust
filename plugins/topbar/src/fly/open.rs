@@ -55,7 +55,6 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
         ime::reset();
         QUERY.set(String::new());
         QUERY_GEN.set(QUERY_GEN.get().wrapping_add(1));
-        SELALL.set(false);
         SCROLL.set(0);
         SCROLL_Y.set(0);
         reset_rail_scroll();
@@ -253,8 +252,12 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
         }
         drop(_old);
         if FH.get() != hw || IsWindow(hw) == 0 { return; }
-        if activate && !quiet && GetForegroundWindow() != hw {
-            unfocused_watch();
+        if activate && !quiet {
+            crate::run::sync_lang_toggle();
+            crate::lang::sync_flyout_open();
+            if GetForegroundWindow() != hw {
+                unfocused_watch();
+            }
         }
         crate::liquid::note("open: focused");
         if matches!(k, Kind::Quick | Kind::Wifi | Kind::Bt | Kind::Night | Kind::Mixer | Kind::Brightness | Kind::Cal) {

@@ -984,6 +984,7 @@
 "topbar.empty_answer_from_the_server" = "порожня відповідь від сервера"
 "topbar.uploading_the_screenshot" = "Завантаження знімка екрана…"
 "topbar.tray_overflow_hint" = "Підказка в області прихованих значків"
+"topbar.rs_shell_missing_recovery" = "Файл rs-shell.exe відсутній. Можливо, його видалив антивірус (наприклад, Microsoft Defender).\n\nWinRust вимкнув заміну Провідника та відновив Провідник Windows, щоб робочий стіл і програми автозапуску продовжували працювати.\n\nЩоб знову користуватися робочим столом WinRust, відновіть rs-shell.exe або перевстановіть WinRust."
 "topbar.side_bar_navigation_buttons" = "Кнопки навігації на бічній панелі"
 "topbar.row_on_wide_bars" = "У ряд на широкій панелі"
 "topbar.always_in_rows" = "Завжди в ряд"

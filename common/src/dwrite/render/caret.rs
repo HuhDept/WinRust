@@ -100,6 +100,39 @@ pub unsafe fn caret_x_in(dc: HDC, text: &str, at: usize, width: i32, flags: u32)
     })
 }
 
+/// Returns `(utf8_byte_offset, x_px)` for every character boundary in `text` (including `text.len()`)
+/// using a single DirectWrite `IDWriteTextLayout`. Returns `None` if DirectWrite is unavailable.
+///
+/// # Safety
+/// `dc` must be a valid Win32 device context for the duration of the call.
+pub unsafe fn caret_stops(dc: HDC, text: &str, flags: u32) -> Option<Vec<(usize, i32)>> {
+    if text.is_empty() {
+        return Some(vec![(0, 0)]);
+    }
+    let norm_flags = single_line_flags(flags);
+    let parsed = parse_flags(norm_flags);
+    let spec = unsafe { active_font(dc) }?;
+    let key = FormatKey::new(spec, parsed);
+    let utf16: Vec<u16> = text.encode_utf16().collect();
+    with_engine(|slot| {
+        let eng = slot.as_mut()?;
+        let fmt = unsafe { eng.format(key) }?.clone();
+        let layout = unsafe { eng.dw.CreateTextLayout(&utf16, &fmt, 100_000.0, 100_000.0) }.ok()?;
+        let mut stops = Vec::with_capacity(text.chars().count() + 1);
+        let mut u16_pos = 0u32;
+        for (byte_idx, ch) in text.char_indices() {
+            let (mut px, mut py, mut htm) = (0.0f32, 0.0f32, DWRITE_HIT_TEST_METRICS::default());
+            unsafe { layout.HitTestTextPosition(u16_pos, false, &mut px, &mut py, &mut htm) }.ok()?;
+            stops.push((byte_idx, px.round().max(0.0) as i32));
+            u16_pos = u16_pos.saturating_add(ch.len_utf16() as u32);
+        }
+        let (mut px, mut py, mut htm) = (0.0f32, 0.0f32, DWRITE_HIT_TEST_METRICS::default());
+        unsafe { layout.HitTestTextPosition(u16_pos, false, &mut px, &mut py, &mut htm) }.ok()?;
+        stops.push((text.len(), px.round().max(0.0) as i32));
+        Some(stops)
+    })
+}
+
 /// Maps a horizontal pixel offset `x` (relative to the text origin) to the nearest character
 /// caret index (`0..=text.chars().count()`) via DirectWrite `IDWriteTextLayout::HitTestPoint`.
 /// Falls back to GDI `DrawTextW(DT_CALCRECT)` midpoint scanning if DirectWrite is unavailable.

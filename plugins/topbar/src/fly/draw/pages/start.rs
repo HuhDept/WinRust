@@ -51,9 +51,11 @@ pub(in crate::fly::draw) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32
     let sy = SCROLL_Y.get();
     let layout = start_layout(cw);
     let f = &layout.filtered;
-    let pin_items = lock_pins().items.clone();
+    let pin_items = if layout.pin_count > 0 || drag_on { lock_pins().items.clone() } else { Vec::new() };
     let drop_preview = active_drag.and_then(|d| pin_drop_preview(cw, d));
-    warm_pin_names(&pin_items);
+    if !pin_items.is_empty() {
+        warm_pin_names(&pin_items);
+    }
     let apps = lock_apps();
     let chosen = CHOSEN.get();
     let saved = SaveDC(dc);

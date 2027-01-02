@@ -119,6 +119,8 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 _ => {}
             }
             unfocused_unwatch();
+            crate::lang::cancel_flyout_chord(BAR.load(Relaxed) as HWND);
+            crate::lang::refresh_lang();
         } else if FH.get().is_null() {
             unfocused_unwatch();
         }
@@ -154,7 +156,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         return DefWindowProcW(hw, msg, wp, lp);
     };
     if k == Kind::Start && let Some(result) = search_caret::message(hw, msg, wp, lp) { return result; }
-    if ((k == Kind::Start && GROUP_RENAME.with_borrow(|r| r.is_none())) || (k == Kind::Cal && cal_reminders_on()))
+    if (k == Kind::Start || (k == Kind::Cal && cal_reminders_on()) || (k == Kind::Wifi && PASS.with_borrow(|p| p.is_some())))
         && let Some(result) = ime::message(hw, msg, wp, lp)
     {
         return result;
@@ -337,6 +339,11 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             return wnd_mouse::on_mouse(hw, msg, wp, lp, k, x, y);
         }
         WM_CONTEXTMENU if k == Kind::Mixer && lp == -1 => mixer::context::keyboard(hw),
+        WM_INPUTLANGCHANGE => {
+            let r = DefWindowProcW(hw, msg, wp, lp);
+            crate::lang::on_flyout_lang_change(BAR.load(Relaxed) as HWND, lp as HKL);
+            return r;
+        }
         WM_KEYDOWN | WM_CHAR => {
             return wnd_key::on_key(hw, msg, wp, lp, k);
         }

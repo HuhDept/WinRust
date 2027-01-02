@@ -984,6 +984,7 @@
 "topbar.ocr_copy_all" = "複製所有文字"
 "topbar.ocr_back" = "返回"
 "topbar.tray_overflow_hint" = "在隱藏的系統匣圖示中顯示操作提示"
+"topbar.rs_shell_missing_recovery" = "找不到 rs-shell.exe。您的防毒軟體（例如 Microsoft Defender）可能已將其移除。\n\nWinRust 已關閉檔案總管取代功能並還原 Windows 檔案總管，讓您的桌面與開機啟動應用程式維持正常運作。\n\n若要再次使用 WinRust 桌面，請還原 rs-shell.exe 或重新安裝 WinRust。"
 "topbar.side_bar_navigation_buttons" = "側邊欄導覽按鈕"
 "topbar.row_on_wide_bars" = "寬工作列橫向排列"
 "topbar.always_in_rows" = "始終按列排列"

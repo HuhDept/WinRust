@@ -1,9 +1,11 @@
 use super::*;
 use super::layouts::{Choice, choices, keyboard_tag, klid_of, lang_short_of, language_name};
-use super::worker::{focused_window};
+use super::worker::{focused_window, forward_lang_to_app};
 
 const MENU_PICK_TIMER: usize = 11;
 const MENU_PICK_TIMEOUT_MS: u64 = 750;
+const FLYOUT_CHORD_TIMER: usize = 12;
+const FLYOUT_CHORD_DELAY_MS: u32 = 35;
 
 #[derive(Clone, Copy)]
 struct MenuTarget {
@@ -36,6 +38,7 @@ struct MenuPick {
 
 thread_local! {
     static MENU_PICK: Cell<Option<MenuPick>> = const { Cell::new(None) };
+    static PENDING_CHORD: Cell<Option<(HWND, usize)>> = const { Cell::new(None) };
 }
 
 unsafe fn stop_menu_pick(bar: HWND) {
@@ -207,6 +210,9 @@ pub(crate) unsafe fn next_lang(bar: HWND, back: bool) {
             // ActivateProfile failed: arm timer 7 so the layout request is retried, or Explorer's switcher takes the key
             set_lang(bar, next);
         }
+        if own && next != cur.0 && fly::lang_mode().is_some_and(fly::FlyoutLangMode::forwards_to_app) {
+            forward_lang_to_app(next);
+        }
         refresh_lang();
     } else if own {
         ActivateKeyboardLayout(next, 0);
@@ -214,4 +220,69 @@ pub(crate) unsafe fn next_lang(bar: HWND, back: bool) {
     } else {
         set_lang(bar, next);
     }
+}
+
+/// Pure decision for whether the delayed flyout chord fallback should trigger `next_lang`.
+/// Returns true only when the same flyout is still open and Windows did not already change our layout.
+pub(super) fn should_run_flyout_chord_fallback(
+    pending_flyout: isize,
+    current_flyout: isize,
+    before_hkl: usize,
+    current_hkl: usize,
+    can_switch: bool,
+) -> bool {
+    pending_flyout != 0
+        && pending_flyout == current_flyout
+        && before_hkl != 0
+        && current_hkl == before_hkl
+        && can_switch
+}
+
+/// Cancels any pending flyout Alt+Shift / Ctrl+Shift fallback timer.
+pub(crate) unsafe fn cancel_flyout_chord(bar: HWND) {
+    if !bar.is_null() {
+        KillTimer(bar, FLYOUT_CHORD_TIMER);
+    }
+    PENDING_CHORD.set(None);
+}
+
+/// Schedules a short fallback after a clean Alt+Shift / Ctrl+Shift chord while a flyout is open.
+/// If Windows switches the layout natively (sending `WM_INPUTLANGCHANGE`), the fallback cancels itself
+/// to avoid double-switching; if Windows drops the chord, the fallback switches via `next_lang`.
+pub(crate) unsafe fn flyout_chord_fallback(bar: HWND, before_hkl: usize) {
+    cancel_flyout_chord(bar);
+    let Some(hw) = fly::open_window() else { return };
+    if before_hkl == 0 || !CAN_SWITCH.load(Relaxed) {
+        return;
+    }
+    let current = GetKeyboardLayout(0);
+    if current as usize != before_hkl {
+        on_flyout_lang_change(bar, current);
+        return;
+    }
+    PENDING_CHORD.set(Some((hw, before_hkl)));
+    if SetTimer(bar, FLYOUT_CHORD_TIMER, FLYOUT_CHORD_DELAY_MS, Some(flyout_chord_tick)) == 0 {
+        PENDING_CHORD.set(None);
+    }
+}
+
+unsafe extern "system" fn flyout_chord_tick(bar: HWND, _: u32, _: usize, _: u32) {
+    let pending = PENDING_CHORD.replace(None);
+    KillTimer(bar, FLYOUT_CHORD_TIMER);
+    let Some((hw, before_hkl)) = pending else { return };
+    let current_flyout = fly::open_window().map_or(0, |w| w as isize);
+    let current_hkl = GetKeyboardLayout(0) as usize;
+    if should_run_flyout_chord_fallback(hw as isize, current_flyout, before_hkl, current_hkl, CAN_SWITCH.load(Relaxed)) {
+        next_lang(bar, false);
+    }
+}
+
+/// Reacts to `WM_INPUTLANGCHANGE` on the active flyout: cancels any pending chord fallback,
+/// forwards to `app_window()` for non-typing panels, and refreshes the taskbar indicator immediately.
+pub(crate) unsafe fn on_flyout_lang_change(bar: HWND, hkl: HKL) {
+    cancel_flyout_chord(bar);
+    if !hkl.is_null() && fly::lang_mode().is_some_and(fly::FlyoutLangMode::forwards_to_app) {
+        forward_lang_to_app(hkl);
+    }
+    refresh_lang();
 }

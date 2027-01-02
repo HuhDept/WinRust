@@ -247,6 +247,7 @@ pub(super) fn remote_win(taken: bool, win: bool, down: bool, repeat: bool, alone
 /// Updates `REMOTE_FG` and `SENDINPUT_BLOCKED` on the UI thread so `kb_hook` never queries process or window state.
 pub(crate) unsafe fn update_remote_fg(fg: HWND) {
     sync_help();
+    sync_lang_toggle();
     BLOCK_F1.store(false, Relaxed);
     STUCK_DROP_STREAK.store(0, Relaxed);
     init_synth();

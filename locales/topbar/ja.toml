@@ -984,6 +984,7 @@
 "topbar.search_emoji" = "絵文字を検索"
 "topbar.search_symbols" = "記号を検索"
 "topbar.tray_overflow_hint" = "隠れたトレイアイコンに操作ヒントを表示"
+"topbar.rs_shell_missing_recovery" = "rs-shell.exe が見つかりません。ウイルス対策ソフト（Microsoft Defender など）によって削除された可能性があります。\n\nデスクトップとスタートアップアプリが引き続き動作するよう、WinRust は Explorer の置き換えをオフにして Windows Explorer を復元しました。\n\nWinRust のデスクトップを再び使うには、rs-shell.exe を復元するか WinRust を再インストールしてください。"
 "topbar.side_bar_navigation_buttons" = "サイドバーのナビゲーションボタン"
 "topbar.row_on_wide_bars" = "幅広バーで横並び"
 "topbar.always_in_rows" = "常に横並び"

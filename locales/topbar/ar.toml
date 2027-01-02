@@ -984,6 +984,7 @@
 "topbar.volume_opens_a_compact_slider_network_op" = "الصوت يفتح منزلقاً مضغوطاً، الشبكة تفتح Wi-Fi، البطارية و Win+A تفتحان الإعدادات السريعة"
 "topbar.auto_2" = "تلقائي"
 "topbar.tray_overflow_hint" = "إظهار التعليمات في الأيقونات المخفية"
+"topbar.rs_shell_missing_recovery" = "الملف rs-shell.exe مفقود. ربما أزاله برنامج مكافحة الفيروسات (مثل Microsoft Defender).\n\nأوقف WinRust استبدال المستكشف واستعاد مستكشف Windows حتى يظل سطح المكتب وتطبيقات بدء التشغيل تعمل.\n\nلاستخدام سطح مكتب WinRust مرة أخرى، استعد rs-shell.exe أو أعد تثبيت WinRust."
 "topbar.side_bar_navigation_buttons" = "أزرار التنقل في الشريط الجانبي"
 "topbar.row_on_wide_bars" = "في صفوف على الأشرطة العريضة"
 "topbar.always_in_rows" = "دائماً في صفوف"

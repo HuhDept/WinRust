@@ -984,6 +984,7 @@
 "topbar.ocr_copy_all" = "Копировать весь текст"
 "topbar.ocr_back" = "Назад"
 "topbar.tray_overflow_hint" = "Подсказка в области скрытых значков"
+"topbar.rs_shell_missing_recovery" = "Файл rs-shell.exe отсутствует. Возможно, его удалил антивирус (например, Microsoft Defender).\n\nWinRust отключил замену Проводника и восстановил Проводник Windows, чтобы рабочий стол и программы автозагрузки продолжали работать.\n\nЧтобы снова использовать рабочий стол WinRust, восстановите rs-shell.exe или переустановите WinRust."
 "topbar.side_bar_navigation_buttons" = "Кнопки навигации на боковой панели"
 "topbar.row_on_wide_bars" = "В ряд на широкой панели"
 "topbar.always_in_rows" = "Всегда в ряд"

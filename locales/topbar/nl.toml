@@ -986,6 +986,7 @@
 
 "topbar.automatically_upload_screenshots_hint" = "Upload schermafbeeldingen direct en kopieer de link naar het klembord."
 "topbar.tray_overflow_hint" = "Instructies bij verborgen systeemvakpictogrammen tonen"
+"topbar.rs_shell_missing_recovery" = "rs-shell.exe ontbreekt. Uw antivirusprogramma (zoals Microsoft Defender) heeft het mogelijk verwijderd.\n\nWinRust heeft de Explorer-vervanging uitgeschakeld en Windows Verkenner hersteld zodat uw bureaublad en opstart-apps blijven werken.\n\nHerstel rs-shell.exe of installeer WinRust opnieuw om het bureaublad van WinRust weer te gebruiken."
 "topbar.side_bar_navigation_buttons" = "Navigatieknoppen op de balk aan de zijkant"
 "topbar.row_on_wide_bars" = "Op een rij bij brede balken"
 "topbar.always_in_rows" = "Altijd in rijen"

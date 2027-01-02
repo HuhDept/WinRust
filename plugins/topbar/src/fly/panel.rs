@@ -32,6 +32,12 @@ fn detach_active() -> HWND {
     FLY_HW.store(0, Release);
     READ_TARGET.store(0, Relaxed);
     RECLAIM_TRIES.set(0);
+    if !h.is_null() {
+        unsafe {
+            crate::lang::cancel_flyout_chord(BAR.load(Relaxed) as HWND);
+            crate::lang::refresh_lang();
+        }
+    }
     h
 }
 

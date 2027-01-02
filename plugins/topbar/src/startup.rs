@@ -171,6 +171,7 @@ pub(super) fn run() {
         if m.is_null() || GetLastError() == ERROR_ALREADY_EXISTS || !FindWindowW(wide("topbar").as_ptr(), null()).is_null() {
             return; // already running
         }
+        shell_recovery::recover_if_missing();
         // our Shell_TrayWnd up before Explorer's kept a sign-in Explorer from becoming the shell (no Settings, no Win+I)
         winrust_common::settings::wait_for_explorer(std::time::Duration::from_secs(45));
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
@@ -239,6 +240,7 @@ pub(super) fn run() {
         SetTimer(hwnd, 1, 1000, None); // status poll; windows come from win_event
         lang::sync_poll_rate(hwnd); // arm LANG_TIMER only for a Chinese/Japanese IME or active elevated drag
         BAR.store(hwnd as isize, Relaxed);
+        BAR_TID.store(windows_sys::Win32::System::Threading::GetCurrentThreadId(), Relaxed);
         refresh_rtaskmgr_installed();
         touchpad::start(hwnd); // the three-finger swipes Explorer cannot do (or does with its own switcher) without its taskbar
         i18n::shortcuts::allow_broadcast(hwnd as _); // the bar may run elevated, rust-shortcuts does not

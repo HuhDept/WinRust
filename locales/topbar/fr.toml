@@ -984,6 +984,7 @@
 "topbar.empty_answer_from_the_server" = "réponse vide du serveur"
 "topbar.uploading_the_screenshot" = "Envoi de la capture d'écran…"
 "topbar.tray_overflow_hint" = "Afficher les instructions des icônes masquées"
+"topbar.rs_shell_missing_recovery" = "rs-shell.exe est introuvable. Votre antivirus (comme Microsoft Defender) l'a peut-être supprimé.\n\nWinRust a désactivé le remplacement de l'Explorateur et restauré l'Explorateur Windows afin que votre bureau et vos applications au démarrage continuent de fonctionner.\n\nPour utiliser à nouveau le bureau WinRust, restaurez rs-shell.exe ou réinstallez WinRust."
 "topbar.side_bar_navigation_buttons" = "Boutons de navigation sur la barre latérale"
 "topbar.row_on_wide_bars" = "En ligne sur les barres larges"
 "topbar.always_in_rows" = "Toujours en lignes"
