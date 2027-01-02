@@ -537,3 +537,4 @@
 "rust_explorer.rotate_too_large" = "Зображення завелике для повороту."
 "rust_explorer.rotate_multi_frame" = "Багатосторінкові та анімовані зображення не можна повернути."
 "rust_explorer.mail_client_failed" = "Не вдалося надіслати через поштовий клієнт (помилка MAPI {})."
+"rust_explorer.desktop_options" = "Параметри робочого столу"

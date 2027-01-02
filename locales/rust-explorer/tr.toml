@@ -537,3 +537,4 @@
 "rust_explorer.rotate_too_large" = "Görüntü döndürülemeyecek kadar büyük."
 "rust_explorer.rotate_multi_frame" = "Çok sayfalı veya animasyonlu görüntüler döndürülemez."
 "rust_explorer.mail_client_failed" = "Posta istemcisi üzerinden gönderilemedi (MAPI hatası {})."
+"rust_explorer.desktop_options" = "Masaüstü seçenekleri"

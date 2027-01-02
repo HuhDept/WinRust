@@ -537,3 +537,4 @@
 "rust_explorer.rotate_too_large" = "L’image est trop grande pour être pivotée."
 "rust_explorer.rotate_multi_frame" = "Les images multipages ou animées ne peuvent pas être pivotées."
 "rust_explorer.mail_client_failed" = "Impossible d’envoyer via le client de messagerie (erreur MAPI {})."
+"rust_explorer.desktop_options" = "Options du bureau"
