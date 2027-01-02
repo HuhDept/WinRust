@@ -34,10 +34,18 @@ impl Videos {
 pub fn apple(title: &str, artist: &str) -> Result<String> {
     let mut geo = [0u16; 8];
     unsafe { GetUserDefaultGeoName(&mut geo) };
-    let country = if geo[0] >= 65 && geo[1] >= 65 && geo[2] == 0 { String::from_utf16_lossy(&geo[..2]) } else { "US".into() };
-    let ask = format!("https://itunes.apple.com/search?country={country}&media=musicVideo&entity=musicVideo&limit=25&term={}", Uri::EscapeComponent(&HSTRING::from(format!("{} {artist}", short(title))))?.to_string_lossy());
-    let text = HttpClient::new()?.GetStringAsync(&Uri::CreateUri(&HSTRING::from(ask))?)?.join()?;
-    pick(&text.to_string_lossy(), title, artist)
+    let local = if geo[0] >= 65 && geo[1] >= 65 && geo[2] == 0 { String::from_utf16_lossy(&geo[..2]) } else { "US".into() };
+    // В локальном магазине не всегда есть клип (лицензии по странам): пробуем магазин США, если не нашли.
+    let client = HttpClient::new()?;
+    let term = Uri::EscapeComponent(&HSTRING::from(format!("{} {artist}", short(title))))?.to_string_lossy().to_string();
+    let mut found = String::new();
+    for country in if local == "US" { vec![local] } else { vec![local, "US".into()] } {
+        let ask = format!("https://itunes.apple.com/search?country={country}&media=musicVideo&entity=musicVideo&limit=25&term={term}");
+        let text = client.GetStringAsync(&Uri::CreateUri(&HSTRING::from(ask))?)?.join()?;
+        found = pick(&text.to_string_lossy(), title, artist)?;
+        if !found.is_empty() { break }
+    }
+    Ok(found)
 }
 
 fn pick(json: &str, title: &str, artist: &str) -> Result<String> {
@@ -65,7 +73,7 @@ fn pick(json: &str, title: &str, artist: &str) -> Result<String> {
 }
 
 /// Titulo sem o que nao muda a gravacao: participacoes, "clipe oficial", ano da remasterizacao. Remix e ao vivo ficam: sao outra gravacao.
-fn short(s: &str) -> String {
+pub(crate) fn short(s: &str) -> String {
     const OUT: [&str; 13] = ["feat", "ft", "with", "com", "official", "oficial", "clipe oficial", "vídeo", "video", "music video", "4k", "hd", "explicit"];
     const KEEP: [&str; 7] = ["remix", "mix", "live", "ao vivo", "acoustic", "acústico", "acústica"];
     let word = |t: &str, w: &str| t.match_indices(w).any(|(i, _)| !t[..i].ends_with(char::is_alphanumeric) && !t[i + w.len()..].starts_with(char::is_alphanumeric));
@@ -86,7 +94,7 @@ fn short(s: &str) -> String {
 }
 
 /// So letras e numeros, minusculos e sem acento.
-fn plain(s: &str) -> String {
+pub(crate) fn plain(s: &str) -> String {
     let u: Vec<u16> = s.to_lowercase().encode_utf16().collect();
     let mut b = vec![0u16; u.len() * 4 + 16];
     let n = unsafe { NormalizeString(NormalizationD, &u, Some(&mut b)) };

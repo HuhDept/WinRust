@@ -1,6 +1,6 @@
 //! O que esta tocando, lido uma vez so para todas as barras, em uma tarefa separada.
 //! O Windows avisa quando algo muda; sem aviso, nada roda.
-use crate::{cover, settings, theme::Rgb};
+use crate::{art, cover, dotify, settings, theme::Rgb};
 use std::{sync::{Arc, Mutex, OnceLock, mpsc::*}, time::{Duration, Instant}};
 use windows::{
     Foundation::TypedEventHandler, Media::{Control::*, MediaPlaybackAutoRepeatMode as Repeating},
@@ -30,6 +30,10 @@ pub struct Snap {
 
 impl Snap {
     pub fn spotify(&self) -> bool { self.id.as_deref().is_none_or(is_spotify) }
+    /// Основной плеер (Spotify или Dotify): приоритет, обложка и превью как у Spotify.
+    pub fn primary(&self) -> bool { self.id.as_deref().is_none_or(is_primary) }
+    /// У Dotify Beta (id по имени exe) есть своя командная строка: shuffle, repeat, seek и показ окна.
+    pub fn dotify_cli(&self) -> bool { self.id.as_deref().is_some_and(is_dotify_cli) }
 
     /// 0 a 1: quanto da musica ja tocou agora; 0 quando nao ha duracao (ao vivo).
     pub fn part(&self) -> f64 {
@@ -37,12 +41,15 @@ impl Snap {
         let run = if self.playing { (now() - self.at) as f64 * self.rate } else { 0.0 };
         ((self.position as f64 + run) / self.end as f64).clamp(0.0, 1.0)
     }
+    pub fn position_now(&self, at: i64) -> i64 { ((self.position as f64 + if self.playing { (at - self.at) as f64 * self.rate } else { 0.0 }).clamp(0.0, self.end.max(0) as f64)) as i64 }
+    pub fn seek_to(&mut self, to: i64, at: i64) { (self.position, self.at) = (to, at) }
 
     /// Nome do processo do player atual, para o volume e para trazer a janela; None se nao der para saber.
     pub fn process(&self) -> Option<String> {
         let id = self.id.as_deref()?;
         let low = id.to_lowercase();
         if is_spotify(id) && !testing() { return Some("Spotify".into()) }
+        if is_dotify(id) && !testing() && !low.ends_with(".exe") { return Some("dotify".into()) }
         for (key, name) in [("opera", "opera"), ("chrome", "chrome"), ("edge", "msedge"), ("brave", "brave"), ("firefox", "firefox"), ("308046b0af4a39cb", "firefox"), ("vivaldi", "vivaldi"), ("zunemusic", "Microsoft.Media.Player")] {
             if low.contains(key) { return Some(name.into()) }
         }
@@ -51,7 +58,7 @@ impl Snap {
 }
 
 pub enum Do { Toggle, Prev, Next, Shuffle, Repeat, Seek(f64), Again }
-enum Msg { State, Track, List, Do(Do) }
+pub(crate) enum Msg { State, Track, List, Do(Do), Art(String, Option<art::Pic>) }
 
 static NOW: Mutex<Option<Arc<Snap>>> = Mutex::new(None);
 static SEND: OnceLock<Sender<Msg>> = OnceLock::new();
@@ -62,7 +69,23 @@ pub fn send(d: Do) { if let Some(s) = SEND.get() { let _ = s.send(Msg::Do(d)); }
 /// Os testes nunca mexem nos players de verdade.
 pub fn testing() -> bool { std::env::var_os("VIEWBAR_TESTE").is_some() }
 fn is_spotify(id: &str) -> bool { id.to_lowercase().contains("spotify") }
-fn ours(id: &str) -> bool { if testing() { id == "SpotifyTest.exe" || id == "OtherTest.exe" } else { settings::others() || is_spotify(id) } }
+/// Dotify приходит в Windows как `com.dotify.app` или по имени exe (`dotify-beta.exe`).
+fn is_dotify(id: &str) -> bool { id.to_lowercase().contains("dotify") }
+fn is_dotify_cli(id: &str) -> bool { is_dotify(id) && id.to_lowercase().ends_with(".exe") }
+fn is_primary(id: &str) -> bool { is_spotify(id) || is_dotify(id) }
+fn ours(id: &str) -> bool { if testing() { matches!(id, "SpotifyTest.exe" | "OtherTest.exe" | "DotifyTest.exe") } else { settings::others() || is_primary(id) } }
+
+/// Порядок: играющий основной плеер (Spotify, затем Dotify), другой играющий, последний выбранный, основной на паузе.
+fn rank(ids: &[(&str, bool)], last: Option<&str>) -> Option<usize> {
+    let on = || (0..ids.len()).filter(|&i| ids[i].1);
+    on().find(|&i| is_spotify(ids[i].0))
+        .or_else(|| on().find(|&i| is_primary(ids[i].0)))
+        .or_else(|| on().find(|&i| last == Some(ids[i].0)))
+        .or_else(|| on().next())
+        .or_else(|| (0..ids.len()).find(|&i| last == Some(ids[i].0)))
+        .or_else(|| (0..ids.len()).find(|&i| is_spotify(ids[i].0)))
+        .or_else(|| (0..ids.len()).find(|&i| is_primary(ids[i].0)))
+}
 
 fn now() -> i64 { let f = unsafe { GetSystemTimeAsFileTime() }; ((f.dwHighDateTime as i64) << 32) | f.dwLowDateTime as i64 }
 
@@ -79,7 +102,7 @@ macro_rules! wait {
     }};
 }
 
-struct Reader { manager: Manager, all: Vec<(Session, String, [i64; 3])>, id: Option<String>, owner: Option<String>, name: String, read: bool, list: bool, seek: i64, again: Option<Instant>, snap: Snap, size: u32 }
+struct Reader { manager: Manager, all: Vec<(Session, String, [i64; 3])>, id: Option<String>, owner: Option<String>, name: String, read: bool, list: bool, seek: i64, again: Option<Instant>, art: art::Lookup, dot: dotify::Dotify, snap: Snap, size: u32 }
 
 /// changed(true) quando a musica ou a capa mudou.
 pub fn start(cover_size: u32, changed: impl Fn(bool) + Send + 'static) {
@@ -92,7 +115,7 @@ pub fn start(cover_size: u32, changed: impl Fn(bool) + Send + 'static) {
         };
         let t = tx.clone();
         let _ = manager.SessionsChanged(&TypedEventHandler::new(move |_, _| { let _ = t.send(Msg::List); Ok(()) }));
-        let mut r = Reader { manager, all: vec![], id: None, owner: None, name: String::new(), read: true, list: true, seek: 0, again: None, snap: Snap::default(), size: cover_size };
+        let mut r = Reader { manager, all: vec![], id: None, owner: None, name: String::new(), read: true, list: true, seek: 0, again: None, art: art::Lookup::new(), dot: dotify::Dotify::default(), snap: Snap::default(), size: cover_size };
         loop {
             let track = r.refresh(&tx);
             *NOW.lock().unwrap() = Some(Arc::new(r.snap.clone()));
@@ -122,6 +145,7 @@ impl Reader {
             Msg::Track => self.read = true,
             Msg::List => { self.read = true; self.list = true }
             Msg::Do(d) => { let _ = self.act(d); }
+            Msg::Art(k, pic) => self.art.finish(&k, pic),
         }
     }
 
@@ -134,6 +158,10 @@ impl Reader {
             Do::Toggle => wait!(s.TryTogglePlayPauseAsync()),
             Do::Prev => wait!(s.TrySkipPreviousAsync()),
             Do::Next => wait!(s.TrySkipNextAsync()),
+            // В медиа-контроле Dotify нет shuffle, repeat и seek: это делают его CLI-команды.
+            Do::Shuffle if self.snap.dotify_cli() => { self.dot.cycle_shuffle(&mut self.snap); return Ok(()) }
+            Do::Repeat if self.snap.dotify_cli() => { self.dot.cycle_repeat(&mut self.snap); return Ok(()) }
+            Do::Seek(part) if self.snap.dotify_cli() => { self.dot.seek(&mut self.snap, part, now(), &mut self.seek); return Ok(()) }
             Do::Shuffle => wait!(s.TryChangeShuffleActiveAsync(!self.snap.shuffle)),
             Do::Repeat => wait!(s.TryChangeAutoRepeatModeAsync(match self.snap.repeat { Repeat::Off => Repeating::List, Repeat::All => Repeating::Track, Repeat::One => Repeating::None })),
             Do::Seek(part) => {
@@ -179,14 +207,15 @@ impl Reader {
         let ids: Vec<String> = self.manager.GetSessions()?.into_iter().filter_map(|s| s.SourceAppUserModelId().ok()).map(|s| s.to_string_lossy()).collect();
         if self.list || !ids.iter().eq(self.all.iter().map(|s| &s.1)) { self.watch(tx)?; self.list = false }
 
-        // Spotify tocando; outro player tocando; o que tocou por ultimo; Spotify parado
+        // Порядок выбора: играющий Spotify; играющий Dotify; другой играющий плеер; последний выбранный; основной на паузе
         let live = |s: &Session| s.GetPlaybackInfo().and_then(|i| i.PlaybackStatus()).is_ok_and(|p| p == Status::Playing);
         let mine: Vec<_> = self.all.iter().filter(|s| ours(&s.1)).map(|s| (s.0.clone(), s.1.clone(), live(&s.0))).collect();
-        let last = |s: &&(Session, String, bool)| Some(&s.1) == self.id.as_ref();
-        let on = || mine.iter().filter(|s| s.2);
-        let next = on().find(|s| is_spotify(&s.1)).or(on().find(last)).or(on().next()).or(mine.iter().find(last)).or(mine.iter().find(|s| is_spotify(&s.1))).cloned();
+        let ids: Vec<(&str, bool)> = mine.iter().map(|s| (s.1.as_str(), s.2)).collect();
+        let next = rank(&ids, self.id.as_deref()).map(|i| mine[i].clone());
         let id = next.as_ref().map(|s| s.1.clone());
         if id != self.id { (self.read, self.seek) = (true, 0) }
+        let dotify = id.as_deref().is_some_and(is_dotify_cli);
+        let dotify_local = id.as_deref().is_some_and(is_dotify);
         let n = &mut self.snap;
         let mut track = false;
         // o titulo e a capa de um player nunca ficam no lugar dos de outro
@@ -205,6 +234,11 @@ impl Reader {
         n.repeat = match i.AutoRepeatMode().and_then(|r| r.Value()) { Ok(Repeating::List) => Repeat::All, Ok(Repeating::Track) => Repeat::One, _ => Repeat::Off };
         let c = i.Controls()?;
         (n.can_shuffle, n.can_repeat, n.can_prev, n.can_next, n.can_seek) = (c.IsShuffleEnabled()?, c.IsRepeatEnabled()?, c.IsPreviousEnabled()?, c.IsNextEnabled()?, c.IsPlaybackPositionEnabled()?);
+        if dotify {
+            (n.shuffle, n.can_shuffle) = (self.dot.on(), true);
+            (n.repeat, n.can_repeat) = (self.dot.repeat_mode(), true);
+            n.can_seek = true;
+        }
         if n.playing { n.last_play = Some(Instant::now()) }
         let t = s.GetTimelineProperties()?;
         let at = t.LastUpdatedTime()?.universal_time;
@@ -213,6 +247,12 @@ impl Reader {
         if self.read {
             self.read = false;
             match self.read_track(&s) { Ok(t) => track |= t, Err(_) => self.read = true } // sem titulo agora: tenta de novo no proximo aviso
+        }
+        // Если плеер не дал обложку (Dotify её не присылает): ищем в Apple, а для Dotify — ещё и в его кэше.
+        if self.snap.cover.is_none() && !self.snap.title.is_empty() && let Some(pic) = self.art.get(&self.snap.title, &self.snap.artist, self.size, tx, dotify_local) {
+            self.snap.color = pic.vivid();
+            self.snap.cover = Some(pic);
+            track = true;
         }
         if track { self.snap.track += 1 }
         Ok(track)
@@ -249,4 +289,43 @@ fn read_cover(p: &GlobalSystemMediaTransportControlsSessionMediaProperties, size
 pub fn clock(t: i64) -> String {
     let s = t / 10_000_000;
     if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dotify_is_a_main_player_like_spotify() {
+        for id in ["com.dotify.app", "Dotify.exe", "Dotify"] { assert!(is_dotify(id) && is_primary(id), "{id}") }
+        for id in ["Spotify.exe", "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify"] { assert!(!is_dotify(id) && is_spotify(id) && is_primary(id), "{id}") }
+        for id in ["chrome.exe", "msedge.exe", "308046B0AF4A39CB"] { assert!(!is_primary(id), "{id}") }
+    }
+
+    #[test]
+    fn dotify_process_is_dotify() {
+        let snap = |id: &str| Snap { id: Some(id.into()), ..Default::default() };
+        assert_eq!(snap("com.dotify.app").process().as_deref(), Some("dotify"));
+        assert_eq!(snap("dotify-beta.exe").process().as_deref(), Some("dotify-beta"));
+        assert_eq!(snap("Dotify.exe").process().as_deref(), Some("Dotify"));
+        assert_eq!(snap("Spotify.exe").process().as_deref(), Some("Spotify"));
+        assert_eq!(snap("chrome.exe").process().as_deref(), Some("chrome"));
+        assert!(snap("com.dotify.app").primary() && !snap("com.dotify.app").spotify());
+        assert!(snap("dotify-beta.exe").dotify_cli());
+        assert!(!snap("com.dotify.app").dotify_cli() && !snap("Spotify.exe").dotify_cli());
+    }
+
+    #[test]
+    fn rank_puts_main_players_first() {
+        // Играющий Dotify важнее играющего браузера
+        assert_eq!(rank(&[("chrome.exe", true), ("com.dotify.app", true), ("Other.exe", true)], None), Some(1));
+        // На паузе Dotify равнозначен Spotify
+        assert_eq!(rank(&[("Other.exe", false), ("com.dotify.app", false)], None), Some(1));
+        // Играют и Spotify, и Dotify: выбирается Spotify, как раньше
+        assert_eq!(rank(&[("com.dotify.app", true), ("Spotify.exe", true)], None), Some(1));
+        // Ничего не играет: остаётся последний выбранный
+        assert_eq!(rank(&[("Spotify.exe", false), ("chrome.exe", false)], Some("chrome.exe")), Some(1));
+        // Ни одного известного плеера
+        assert_eq!(rank(&[], None), None);
+    }
 }

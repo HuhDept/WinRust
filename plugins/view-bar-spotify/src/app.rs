@@ -1,5 +1,5 @@
 //! Liga tudo: janelas, avisos do Windows, atalhos e o que cada item do menu faz.
-use crate::{backdrop, bars, cover, customize, design::*, follow, gfx::*, hotkeys, media::{self, Snap}, settings, theme::{self, Rgb, Theme}, volume, widget::*};
+use crate::{backdrop, bars, cover, customize, design::*, dotify, follow, gfx::*, hotkeys, media::{self, Snap}, settings, theme::{self, Rgb, Theme}, volume, widget::*};
 use std::{cell::RefCell, process::{Child, Command}, sync::{Arc, atomic::{AtomicIsize, Ordering::Relaxed}}, time::{Duration, Instant}};
 use windows::{Win32::{Foundation::*, Graphics::{Direct2D::*, Gdi::*}, System::{LibraryLoader::GetModuleHandleW, Threading::*}, UI::{Controls::WM_MOUSELEAVE, Input::KeyboardAndMouse::*, Shell::ShellExecuteW, WindowsAndMessaging::*}}, core::*};
 
@@ -96,7 +96,8 @@ impl App {
     pub fn open_card(&mut self, w: usize) { self.card.borrow_mut().owner.replace(w); }
 
     pub fn open_player(&self) {
-        if self.m.spotify() { link(w!("spotify:")) } else if let Some(p) = self.m.process() { bars::focus(&p) }
+        if self.m.spotify() { link(w!("spotify:")) } else if let Some(p) = self.m.process()
+            && !bars::focus(&p) && !(self.m.dotify_cli() && dotify::run(&p, &["--show"])) { bars::wake(&p) }
     }
 
     fn change_volume(&self, step: f32) {
