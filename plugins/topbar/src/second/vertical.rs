@@ -191,6 +191,7 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
             let away = crate::opt(crate::Opt::OwnMonitor) != 0 && if extra { b.mon != 0 } else { b.mon == 0 };
             let act = !away && b.wins.contains(&fg);
             let att = !act && flash_phase() && flashing_in(&b.wins);
+            hv(i as i32, hot == i as i32); // under the active or flashing colour too, or an old hover would fade out after it
             if att {
                 fill(dc, r, mix(pal().bg, pal().accent, 0.4), rad);
             } else if act {
@@ -250,7 +251,7 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
     if side.tray {
         let cell = |k| tray_cell(cr, &side, k);
         let c0 = cell(0);
-        glow(dc, CHEV, hot == CHEV, c0, pal().bg, tray::hover::color(), sc(8));
+        glow(dc, TAPP, hot == CHEV, c0, pal().bg, tray::hover::color(), sc(8));
         let chev_s = crate::tray_grid::glyph_px_for_dpi(crate::display_scale(), (crate::tray_grid::metrics().glyph_box().1 / 2).max(5));
         chevron(dc, (c0.left + c0.right) / 2, (c0.top + c0.bottom) / 2, chev_s, if left { 90.0 } else { 270.0 }, if titles { icon_ink() } else { pal().dim });
         let size = sc(crate::tray::tray_px());

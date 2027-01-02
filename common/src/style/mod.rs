@@ -23,6 +23,7 @@ mod palette;
 mod screens;
 mod storage;
 mod themes;
+mod windows_accent;
 mod windows_looks;
 mod classic;
 pub use classic::finish;

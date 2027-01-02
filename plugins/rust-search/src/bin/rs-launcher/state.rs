@@ -15,6 +15,16 @@ pub(crate) fn c_bg() -> Rgb {
 pub(crate) fn c_border() -> Rgb {
     cr(pal().line)
 }
+pub(crate) fn card_outline_for(bg: u32, text: u32, light: bool) -> Rgb {
+    cr(mixc(bg, text, if light { 0.31 } else { 0.37 }))
+}
+pub(crate) fn card_outline_color() -> Rgb {
+    card_outline_for(pal().bg, pal().text, style().light())
+}
+/// Fall back to region clipping and a painted outline when DWM cannot round corners (Windows 10).
+pub(crate) fn use_region_fallback(dwm_hr: i32, square: bool) -> bool {
+    dwm_hr != 0 && !square
+}
 pub(crate) fn c_sel() -> Rgb {
     cr(pal().active)
 }
@@ -62,6 +72,7 @@ pub(crate) const F_HINT: usize = 4;
 pub(crate) struct St {
     pub(crate) scale: f32,
     pub(crate) round_with_region: bool, // DWM could not round the corners (Windows 10): clip with a region instead
+    pub(crate) last_rgn: Option<(i32, i32, i32)>, // last (w, hgt, r) passed to SetWindowRgn on Windows 10
     pub(crate) fonts: [isize; 5],
     pub(crate) edit: editor::Edit,
     pub(crate) text: Vec<u16>,
@@ -72,6 +83,8 @@ pub(crate) struct St {
     pub(crate) checking_drives: bool,
     pub(crate) room: i32,
     pub(crate) recent: bool, // `results` is the search history (empty query), not an answer to a query
+    pub(crate) filter: filter::Filter,
+    pub(crate) hot_filter: Option<filter::Filter>,
     pub(crate) top: usize, // first visible result
     pub(crate) sel: usize,
     pub(crate) stale: bool, // the text changed, `results` still belong to the old one
@@ -189,9 +202,9 @@ pub(crate) fn labels(path: &str) -> (String, String) {
 
 /// (title, subtitle) for a Run mode row.
 pub(crate) fn run_labels(line: &str, src: Option<run::Src>) -> (String, String) {
-    use winrust_common::{t, tr};
+    use winrust_common::tr;
     let desc = |i: usize| {
-        winrust_common::tables::extra(run::KNOWN[i].2, t!(run::KNOWN[i].1, run::KNOWN[i].2, ja: run::KNOWN[i].3, pt: run::KNOWN[i].4, zh: run::KNOWN[i].5, es: run::KNOWN[i].6))
+        winrust_common::tables::pick_es(run::KNOWN[i].1, run::KNOWN[i].2, run::KNOWN[i].3, run::KNOWN[i].4, run::KNOWN[i].5, run::KNOWN[i].6)
     };
     let known = run::describe(line).map(desc); // a typed or recent command we know gets its description too
     match src {
@@ -208,12 +221,13 @@ pub(crate) fn run_labels(line: &str, src: Option<run::Src>) -> (String, String) 
 
 pub(crate) fn target_height(s: &St) -> f32 {
     let p = |v: i32| v as f32 * s.scale;
+    let fh = filter::bar_h(s);
     let rows = s.results.len().clamp(1, drives::rows(s)) as i32;
-    let base = p(history_h(s)) + if s.text.is_empty() && s.results.is_empty() { p(INPUT_H) } else { p(INPUT_H + PAD + rows * ROW_H + if s.results.is_empty() { PAD } else { FOOT_H }) };
+    let base = p(history_h(s) + fh) + if s.text.is_empty() && s.results.is_empty() { p(INPUT_H) } else { p(INPUT_H + PAD + rows * ROW_H + if s.results.is_empty() { PAD } else { FOOT_H }) };
     if s.purge.is_some() {
         p(history_h(s)+INPUT_H + PAD + PANEL_H)
     } else if let Some(m) = &s.menu {
-        base.max(p(history_h(s)+INPUT_H + PAD + MENU_PAD * 2 + m.len as i32 * MENU_ITEM_H + 6))
+        base.max(p(history_h(s)+INPUT_H + fh + PAD + MENU_PAD * 2 + m.len as i32 * MENU_ITEM_H + 6))
     } else {
         base + if drives::visible(s) { p(FOOT_H + PAD) } else { 0.0 }
     }
@@ -261,10 +275,16 @@ mod tests {
             s.missing = vec!['D'];
             assert!(target_height(&s) >= normal + FOOT_H as f32 * s.scale);
             s.run = true;
-            assert_eq!(target_height(&s), normal);
+            let run_with_missing = target_height(&s);
+            s.missing.clear();
+            assert_eq!(run_with_missing, target_height(&s));
+            s.missing = vec!['D'];
             s.run = false;
             s.rename = Some("Budget.xlsb.lnk".into());
-            assert_eq!(target_height(&s), normal);
+            let rename_with_missing = target_height(&s);
+            s.missing.clear();
+            assert_eq!(rename_with_missing, target_height(&s));
+            s.missing = vec!['D'];
             s.rename = None;
             s.text.clear();
             let recent = target_height(&s);
@@ -321,5 +341,21 @@ mod tests {
     fn a_hidden_or_already_closing_card_is_left_alone() {
         assert!(!close_after_deactivate(false, 1.0, false));
         assert!(!close_after_deactivate(true, 0.0, false));
+    }
+
+    #[test]
+    fn card_outline_mixes_with_light_and_dark_contrast() {
+        assert_eq!(card_outline_for(0x0000_0000, 0x00ff_ffff, true), cr(mixc(0x0000_0000, 0x00ff_ffff, 0.31)));
+        assert_eq!(card_outline_for(0x0000_0000, 0x00ff_ffff, false), cr(mixc(0x0000_0000, 0x00ff_ffff, 0.37)));
+        assert_eq!(card_outline_for(0x0020_4060, 0x0020_4060, true), cr(0x0020_4060));
+        assert_eq!(card_outline_for(0x0020_4060, 0x0020_4060, false), cr(0x0020_4060));
+    }
+
+    #[test]
+    fn region_fallback_and_painted_outline_only_when_dwm_cannot_round() {
+        assert!(!use_region_fallback(0, false), "Win11 rounded: DWM owns corners and border");
+        assert!(!use_region_fallback(0, true), "Win11 square: DWM owns border");
+        assert!(use_region_fallback(-1, false), "Win10 rounded: fall back to region and painted outline");
+        assert!(!use_region_fallback(-1, true), "Win10 square: no region clip");
     }
 }

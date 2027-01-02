@@ -93,6 +93,17 @@ pub(super) unsafe fn layout_cards(pv: HWND, cards: Vec<PreviewCard>, cx: i32, bt
 }
 
 unsafe fn layout_with_media(pv: HWND, cards: Vec<PreviewCard>, cx: i32, media: Vec<bool>, tb: Vec<Vec<TbButton>>, btns: Vec<i32>) {
+    // Over another monitor's bar the whole layout must run at that monitor's scale: `cx` is in the bar's real pixels and
+    // `sc()` has to match them, or the cards land at the wrong size and offset on mixed-DPI setups (#3652).
+    let bar = PV_BAR.get();
+    if bar.is_null() {
+        layout_with_media_inner(pv, cards, cx, media, tb, btns);
+    } else {
+        crate::second::at_monitor(bar, || layout_with_media_inner(pv, cards, cx, media, tb, btns));
+    }
+}
+
+unsafe fn layout_with_media_inner(pv: HWND, cards: Vec<PreviewCard>, cx: i32, media: Vec<bool>, tb: Vec<Vec<TbButton>>, btns: Vec<i32>) {
     let group_n = cards.iter().filter(|c| c.is_group()).count();
     let win_n = cards.len() - group_n;
     let pad = sc(GAP);
@@ -180,7 +191,9 @@ pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
         WM_PAINT => {
             let epoch = PV_GEN.get();
             let mut state = PV.take();
-            paint_pv(hwnd, &state);
+            // over another monitor's bar the whole frame is drawn at that monitor's scale (#3652)
+            let bar = PV_BAR.get();
+            if bar.is_null() { paint_pv(hwnd, &state); } else { crate::second::at_monitor(bar, || paint_pv(hwnd, &state)); }
             if PV_GEN.get() == epoch {
                 PV.set(state);
             } else {

@@ -161,7 +161,7 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
         let x = tb.left + st.bat.0;
         let (bw, bh) = (st.bat.1, st.bat.2);
         let by = mid - bh / 2;
-        if !crate::status::themes::battery(dc, x + bw/2, mid, bw, battery_color(pct, ac, SAVER.load(Relaxed), mark)) {
+        if !(opt(Opt::SystemIcons) != 0 && crate::status::themes::battery(dc, x + bw/2, mid, bw, battery_color(pct, ac, SAVER.load(Relaxed), mark))) {
             let g = canvas(dc);
             if !g.is_null() {
                 let mut pen: *mut GpPen = null_mut();
@@ -183,6 +183,9 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
                 GdipDeletePath(nub);
                 GdipDeleteBrush(br as *mut GpBrush);
                 GdipDeleteGraphics(g);
+                if ac {
+                    bolt(dc, crate::paint::inner_bolt_rect(RECT { left: x, top: by, right: x + bw, bottom: by + bh }, sc(2).max(2)));
+                }
             }
         }
         if st.pct >= 0 {

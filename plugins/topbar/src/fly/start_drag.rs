@@ -99,7 +99,7 @@ pub(super) unsafe fn primary_button_held() -> bool {
 pub(super) fn forget() { PRESS.take(); }
 
 unsafe fn end_press(hw: HWND, sortable: bool) {
-    if sortable { cancel_pin_drag(false); }
+    if sortable { cancel_pin_drag(hw, false); }
     if GetCapture() == hw { ReleaseCapture(); }
 }
 
@@ -117,7 +117,7 @@ pub(super) unsafe fn press(hw: HWND, act: Act, down: (i32, i32)) -> bool {
     let dpi = GetDpiForWindow(hw);
     let limit = (GetSystemMetricsForDpi(SM_CXDRAG, dpi).max(1), GetSystemMetricsForDpi(SM_CYDRAG, dpi).max(1));
     let sortable = if let Act::PinItem(idx) = act && !crate::start_win7() {
-        PIN_DRAG.set(Some(PinDrag { src: PinDragSrc::Top(idx), down, cur: down, active: false, dirty: false }));
+        PIN_DRAG.set(Some(PinDrag { src: PinDragSrc::Top(idx), down, cur: down, active: false, dirty: false, pending_reorder: None }));
         true
     } else {
         false

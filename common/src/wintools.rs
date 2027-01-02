@@ -62,7 +62,7 @@ impl WtTool {
     /// Localized app name for the current UI language (without the `"WinRust"` brand prefix/suffix).
     pub fn label(self) -> &'static str {
         let (ru, en) = self.ru_en();
-        strip_brand(crate::tables::extra(en, crate::t!(ru, en)))
+        strip_brand(crate::tables::pick_ru(ru, en))
     }
 
     /// Localized app name for an explicit language (useful for tests across all languages).
@@ -220,14 +220,13 @@ pub fn load_installed() -> WtSelection { load_from(&selection_path()) }
 
 /// Load the selection file next to the running `wintools.exe`, falling back to `Program Files\wintools\enabled-tools.txt`.
 pub fn load_beside_exe() -> WtSelection {
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent() {
             let p = dir.join(SELECTION_FILE);
             if p.is_file() {
                 return load_from(&p);
             }
         }
-    }
     load_installed()
 }
 

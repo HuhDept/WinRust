@@ -44,7 +44,7 @@ fn a_sections_reset_covers_the_options_its_rows_set() {
     let reset = include_str!("reset.rs");
     // one section's arm of `reset_section`: from its number to the next one's
     let arm = |n: usize| reset.split(&format!("\n        {n} => ")).nth(1).unwrap().split(&format!("\n        {} => ", n + 1)).next().unwrap();
-    let missed: Vec<&str> = [(0, "FlatBar"), (0, "NoTrayLine"), (2, "NavigationIconPx"), (3, "NoStartSearch"), (3, "StartWin7"), (3, "StartRecent"), (3, "HideStartPower"), (3, "NoBarHibernate"), (3, "NoBatteryPct"), (3, "VramWidget"), (3, "NoDeviceBattery"), (4, "SkipEndConfirm"), (4, "DragCancel"), (4, "NoEmoji"), (4, "NoVolKeys"), (4, "NoWinNum"), (4, "IgnoreDoubleWin"), (4, "WheelVolIcon"), (4, "WheelBright"), (4, "NoAlwaysOnTopBorder"), (5, "IslandRest"), (6, "RecNoSound"), (2, "HideSlide"), (2, "StartLogo"), (3, "ClassicFlyouts"), (10, "CalClock"), (10, "CalNoReminders"), (10, "CalNoNotifs"), (5, "IslandSize"), (5, "IslandOpacity"), (6, "RecAutoCopy"), (6, "PrtScPrimary")]
+    let missed: Vec<&str> = [(0, "FlatBar"), (0, "NoTrayLine"), (2, "NavigationIconPx"), (3, "NoStartSearch"), (3, "StartWin7"), (3, "StartRecent"), (3, "HideStartPower"), (3, "NoBarHibernate"), (3, "NoBatteryPct"), (3, "VramWidget"), (3, "NoDeviceBattery"), (4, "SkipEndConfirm"), (4, "DragCancel"), (4, "NoEmoji"), (4, "NoVolKeys"), (4, "NoWinNum"), (4, "IgnoreDoubleWin"), (4, "WheelWindow"), (4, "WheelVolIcon"), (4, "WheelBright"), (4, "NoAlwaysOnTopBorder"), (5, "IslandRest"), (6, "RecNoSound"), (2, "HideSlide"), (2, "StartLogo"), (3, "ClassicFlyouts"), (10, "CalClock"), (10, "CalNoReminders"), (10, "CalNoNotifs"), (5, "IslandSize"), (5, "IslandOpacity"), (6, "RecAutoCopy"), (6, "PrtScPrimary"), (6, "ShotAutoUpload")]
         .into_iter()
         .filter(|&(s, o)| !arm(s).contains(&format!("Opt::{o}")))
         .map(|(_, o)| o)
@@ -269,9 +269,9 @@ fn start_logo_option_and_choices_stay_consistent() {
 fn combine_option_is_a_three_way_choice() {
     assert_eq!(crate::OPTS[Opt::NeverCombine as usize].1, "topbar-never-combine.txt");
     let page = unsafe { rows(3) };
-    let row = page.iter().find(|r| r.label == "Не группировать окна").expect("combine picker");
+    let row = page.iter().find(|r| r.label == "Кнопки панели задач").expect("combine picker");
     let Kind::Choice(values, selected) = &row.kind else { panic!("expected combine choices") };
-    assert_eq!(values, &["Выкл. (объединять)", "Заголовки", "Значки"]);
+    assert_eq!(values, &["Объединить в одну кнопку", "Раздельно, с заголовками", "Раздельно, только значки"]);
     assert!(selected.is_some_and(|i| i < values.len()));
 }
 
@@ -336,4 +336,62 @@ fn wheel_brightness_option_has_stable_filename_and_settings_row() {
     let page = unsafe { rows(4) };
     let row = page.iter().find(|r| r.label == "Колесо на левой половине панели меняет яркость").expect("wheel brightness toggle");
     assert!(matches!(row.kind, Kind::Toggle(_)));
+}
+
+#[test]
+fn no_wheel_cycle_option_has_stable_filename_and_settings_row() {
+    assert_eq!(crate::OPTS[Opt::NoWheelCycle as usize].1, "topbar-no-wheel-cycle.txt");
+    let page = unsafe { rows(4) };
+    let row = page.iter().find(|r| r.label == tr!("topbar.wheel_cycle_windows")).expect("wheel cycle toggle");
+    assert!(matches!(row.kind, Kind::Toggle(_)));
+    assert_eq!(row.hint, tr!("topbar.wheel_cycle_windows_hint"));
+}
+
+#[test]
+fn shot_auto_upload_option_has_stable_filename() {
+    assert_eq!(crate::OPTS[Opt::ShotAutoUpload as usize].1, "topbar-shot-autoupload.txt");
+}
+
+#[test]
+fn wheel_window_row_offers_off_min_original_and_max_restore_min() {
+    assert_eq!(crate::OPTS[Opt::WheelWindow as usize].1, "topbar-wheel-window.txt");
+    let page = unsafe { rows(4) };
+    let row = page.iter().find(|r| r.label == "Колесо над кнопкой").expect("wheel over button choice");
+    let Kind::Choice(values, selected) = &row.kind else { panic!("expected wheel window choices") };
+    assert_eq!(values, &["Выкл.", "Свернуть / Вернуть", "Макс. / Обычн. / Мин."]);
+    assert!(selected.is_some());
+}
+
+#[test]
+fn shot_auto_upload_row_sits_below_auto_copy_with_five_choices() {
+    assert_eq!(crate::OPTS[Opt::ShotAutoUpload as usize].1, "topbar-shot-autoupload.txt");
+    let page = unsafe { rows(6) };
+    let copy_idx = page.iter().position(|r| r.label == tr!("topbar.automatically_copy_screenshots")).expect("auto-copy toggle");
+    let upload_row = &page[copy_idx + 1];
+    assert_eq!(upload_row.label, tr!("topbar.automatically_upload_screenshots"));
+    let Kind::Choice(values, selected) = &upload_row.kind else { panic!("expected auto-upload choices") };
+    assert_eq!(values, &[
+        tr!("topbar.off_11"),
+        tr!("topbar.k_1_hour"),
+        tr!("topbar.k_12_hours"),
+        tr!("topbar.k_24_hours"),
+        tr!("topbar.k_72_hours"),
+    ]);
+    assert!(selected.is_some_and(|i| i < 5));
+}
+
+#[test]
+fn shot_auto_upload_round_trips_and_enforces_mutual_exclusion() {
+    for v in 0..=4u32 {
+        assert_eq!(shot_auto_upload_value(v), v);
+    }
+    assert_eq!(shot_auto_upload_value(5), 0);
+    assert_eq!(shot_auto_upload_value(u32::MAX), 0);
+    assert_eq!(apply_shot_auto_upload(true, 1), (false, 1));
+    assert_eq!(apply_shot_auto_upload(true, 4), (false, 4));
+    assert_eq!(apply_shot_auto_upload(true, 0), (true, 0));
+    assert_eq!(apply_shot_auto_upload(true, 99), (true, 0));
+    assert_eq!(apply_shot_auto_copy(false, 3), (true, 0));
+    assert_eq!(apply_shot_auto_copy(true, 0), (false, 0));
+    assert_eq!(apply_shot_auto_copy(true, 2), (false, 2));
 }

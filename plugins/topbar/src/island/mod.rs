@@ -24,6 +24,7 @@ mod feed;
 mod gfx;
 mod layout;
 mod screens;
+mod seek;
 mod surface;
 mod tick;
 mod wnd;
@@ -164,6 +165,8 @@ struct State {
     hover: bool,      // the pointer opened it (after resting on the edge) and is still there
     pinned: bool,     // a click keeps it open, for PIN_MS
     block: bool,      // a right click or a still pointer closed it: it stays closed until the pointer has left
+    seek_drag: bool,  // the media timeline is being dragged; keep the island open and send the position on release
+    seek_rect: RECT,  // the timeline's last hit rectangle in window px
     enter: u64,       // when the pointer came into the island's zone (0: it is not there)
     left: u64,        // when it left
     pt: (i32, i32),   // where the pointer was last seen on the island
@@ -200,7 +203,7 @@ struct State {
 thread_local! {
     static ST: RefCell<State> = const { RefCell::new(State {
         hwnd: null_mut(), w: 0.0, h: 0.0, vw: 0.0, vh: 0.0, alpha: 0.0, hover: false, pinned: false, block: false, enter: 0, left: 0, pt: (0, 0), moved: 0,
-        hot: None, hot_f: 0.0, hud: None, fg: null_mut(), fg_set: false, had_media: false, media_kept: None, media_gone: 0, track: String::new(), phase: 0.0, shown: false, through: true, dirty: false, last_frame: None, last_draw: 0,
+        hot: None, hot_f: 0.0, hud: None, fg: null_mut(), fg_set: false, had_media: false, media_kept: None, media_gone: 0, seek_drag: false, seek_rect: RECT { left: 0, top: 0, right: 0, bottom: 0 }, track: String::new(), phase: 0.0, shown: false, through: true, dirty: false, last_frame: None, last_draw: 0,
         last_poll: 0, last_watch: 0, last_top: 0, burst: 0, timer_end: 0, vol: None, out: String::new(), ac: None, bright: None,
         last_bright: 0, out_until: 0,
     }) };

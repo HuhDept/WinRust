@@ -167,14 +167,6 @@ pub(super) fn hot_pass() -> String {
     hotspot::state().pass
 }
 
-pub(super) fn screen_text() -> String {
-    power::timeout_text(power::Timeout::Screen)
-}
-
-pub(super) fn sleep_text() -> String {
-    power::timeout_text(power::Timeout::Sleep)
-}
-
 /// The Wi-Fi switch: None (drawn disabled) without an adapter or with the hardware switch off.
 pub(super) fn radio_on() -> Option<bool> {
     RADIO.get().filter(|r| r.1).map(|r| r.0)

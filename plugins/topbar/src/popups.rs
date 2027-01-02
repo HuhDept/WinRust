@@ -53,8 +53,8 @@ pub(super) unsafe fn tip_text(h: i32) -> String {
         BELL => tr!("topbar.notifications_2").into(),
         POW_R | POW_S | POW_H => crate::power_name(h).into(),
         KEYB => tr!("topbar.touch_keyboard").into(),
-        0 => t!("Пуск", "Start", ar: "ابدأ", ja: "スタート", pt: "Iniciar", de: "Start", fr: "Démarrer", tr: "Başlat", ko: "시작", tw: "開始", zh: "开始", es: "Iniciar", uk: "Пуск", pl: "Start").into(),
-        TAPP => t!("Скрытые значки", "Hidden icons", ar: "الأيقونات المخفية", ja: "隠れているアイコン", pt: "Ícones ocultos", de: "Ausgeblendete Symbole", fr: "Icônes cachées", tr: "Gizli simgeler", ko: "숨겨진 아이콘", tw: "隱藏的圖示", zh: "隐藏的图标", es: "Iconos ocultos", uk: "Приховані значки", pl: "Ukryte ikony").into(),
+        0 => tr!("topbar.start_3").into(),
+        TAPP => tr!("topbar.hidden_icons").into(),
         GEAR if crate::winrust_settings().is_some() => tr!("topbar.winrust_settings").into(),
         GEAR => tr!("topbar.bar_settings").into(),
         SHOWDESK => tr!("topbar.show_desktop").into(),
@@ -88,7 +88,7 @@ pub(super) unsafe fn tip_text(h: i32) -> String {
             s
         }
         BAT_I => match BAT.get() {
-            (p, ac) if p >= 0 => tf!("Батарея {p}%{}", "Battery {p}%{}", ar: "البطارية {p}%{}", ja: "バッテリー {p}%{}", pt: "Bateria {p}%{}", zh: "电量 {p}%{}", de: "Akku {p} %{}", fr: "Batterie {p}\u{00A0}%{}", tr: "Pil %{p}{}", ko: "배터리 {p}%{}", tw: "電量 {p}%{}", uk: "Батарея {p}%{}", es: "Batería {p}%{}", pl: "Bateria {p}%{}", if ac { t!(" · от сети", " · plugged in", ar: " · موصول بالشاحن", ja: " · 電源接続", pt: " · na tomada", zh: " · 已接通电源", de: " · Netzbetrieb", fr: " · sur secteur", tr: " · fişe takılı", ko: " · 전원 연결됨", tw: " · 已接上電源", uk: " · від мережі", es: " · con corriente", pl: " · podłączono zasilacz") } else { "" }),
+            (p, ac) if p >= 0 => trf!("topbar.battery_p", if ac { tr!("topbar.plugged_in") } else { "" }, p = p),
             _ => String::new(),
         },
         t if t > TAPP && t < TAPP + 100 => bar_idx().get((t - TAPP - 1) as usize).and_then(|&i| TAPPS.with_borrow(|t| t.get(i).map(|i| i.tip.clone()))).unwrap_or_default(),
@@ -112,7 +112,7 @@ pub(super) fn vol_tip() -> String {
     match VOL.get() {
         (v, false) if v >= 0 => trf!("topbar.volume", v = v),
         (_, true) => tr!("topbar.muted_2").into(),
-        _ => t!("Громкость", "Volume", ar: "مستوى الصوت", ja: "音量", pt: "Volume", de: "Lautstärke", fr: "Volume", tr: "Ses", ko: "볼륨", tw: "音量", zh: "音量", es: "Volumen", uk: "Гучність", pl: "Głośność").into(),
+        _ => tr!("topbar.volume_2").into(),
     }
 }
 

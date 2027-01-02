@@ -280,7 +280,7 @@ pub(crate) unsafe fn pinned_page_option_changed() {
     }
     close_start_letters();
     close_pin_group(FH.get(), false);
-    cancel_pin_drag(true);
+    cancel_pin_drag(FH.get(), true);
     clamp_start_scroll(size(Kind::Start).0);
     invalidate();
 }

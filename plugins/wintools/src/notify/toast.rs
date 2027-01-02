@@ -234,11 +234,10 @@ pub(super) unsafe extern "system" fn toast_proc(h: HWND, msg: u32, wp: WPARAM, l
         }
         WM_LBUTTONUP => {
             let Some((hot, open)) = CARD.with_borrow(|c| c.as_ref().map(|c| (hit(c, draw::point(lp)), c.open.clone()))) else { return 0 };
-            if hot != Hot::Close {
-                if let Some(o) = open {
+            if hot != Hot::Close
+                && let Some(o) = open {
                     open_target(h, &o);
                 }
-            }
             leave(h);
         }
         WM_DESTROY => unsafe { PostQuitMessage(0) },

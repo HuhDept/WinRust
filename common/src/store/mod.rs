@@ -121,11 +121,10 @@ impl Manifest {
                 return Err("empty screenshot path".into());
             }
         }
-        if let Some(v) = &self.video {
-            if !v.starts_with("https://") {
+        if let Some(v) = &self.video
+            && !v.starts_with("https://") {
                 return Err("video must be an https URL".into());
             }
-        }
         for p in &self.permissions {
             if p.trim().is_empty() {
                 return Err("empty permission".into());

@@ -31,10 +31,6 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
             }
             0
         }
-        WM_HOTKEY if wp == 3 => {
-            store_win::open(h); // id 3: the topbar's Start banner opens the mod store window
-            0
-        }
         WM_HOTKEY => {
             // id 1 / 4: our search (Alt+Space, Win+S); 2: the topbar asks for Run mode (Win+R). The same key again closes, the other switches.
             let run = wp == 2;
@@ -104,9 +100,13 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
             mods_rt::clipboard_changed(); // WM_CLIPBOARDUPDATE: a mod listens to `on clipboard`
             0
         }
-        WM_MODGOT => {
-            let got = *Box::from_raw(lp as *mut ModGot);
-            mod_got(h, got);
+        mods::WM_VERIFIED => {
+            load_mods(h);
+            0
+        }
+        winrust_common::mods::WM_MODS_CHANGED => {
+            reload_verified_cache();
+            load_mods(h);
             0
         }
         WM_PURGE => {
@@ -216,13 +216,17 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
                     }
                 }
                 VK_TAB if !ctrl && st(|s| s.rename.is_none()) => {
-                    let count = st(|s| completion(&String::from_utf16_lossy(&s.text)));
+                    let rev = GetKeyState(VK_SHIFT as i32) < 0;
+                    let count = if rev { 0 } else { st(|s| completion(&String::from_utf16_lossy(&s.text))) };
                     if count > 0 {
                         st(|s| {
                             s.text.extend(std::iter::repeat_n(b')' as u16, count));
                             s.reset_edit(false);
                         });
                         text_changed(h);
+                    } else if st(|s| filter::visible(s)) {
+                        let next = st(|s| filter::cycle(s.filter, rev));
+                        set_filter(h, next);
                     }
                 }
                 _ => return 0,
@@ -303,7 +307,7 @@ unsafe fn open_selected_menu(h: HWND) {
     finish_ime(h);
     let (row, x, y) = st(|s| {
         let p = |v: i32| (v as f32 * s.scale).round() as i32;
-        (s.sel, p(W / 3), p(history_h(s) + INPUT_H + PAD + (s.sel.saturating_sub(s.top)) as i32 * ROW_H + ROW_H / 2))
+        (s.sel, p(W / 3), p(history_h(s) + INPUT_H + filter::bar_h(s) + PAD + (s.sel.saturating_sub(s.top)) as i32 * ROW_H + ROW_H / 2))
     });
     if st(|s| s.rename.is_none() && s.purge.is_none() && s.results.get(row).is_some_and(|r| s.run || quick::split(r).is_none())) { open_menu(h, row, x, y); }
 }

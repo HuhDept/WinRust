@@ -241,22 +241,20 @@ pub(super) fn detect_gcm_with_context(ctx: Result<AuthContext, DevError>, runner
     }
     let cfg_out = runner.run("git", &["config", "--get-all", "credential.helper"], None, None).map_err(|_| DevError::GcmMissing)?;
     let helper = check_helper_list(&String::from_utf8_lossy(&cfg_out.stdout), true)?.ok_or(DevError::GcmMissing)?;
-    if let Ok(url_out) = runner.run("git", &["config", "--get-all", "credential.https://github.com.helper"], None, None) {
-        if url_out.success {
+    if let Ok(url_out) = runner.run("git", &["config", "--get-all", "credential.https://github.com.helper"], None, None)
+        && url_out.success {
             let _ = check_helper_list(&String::from_utf8_lossy(&url_out.stdout), false)?;
         }
-    }
     Ok(GcmStatus { git_version, gcm_version, credential_helper: helper })
 }
 
 fn extract_password_line(stdout: &[u8]) -> Option<Vec<u8>> {
     for line in stdout.split(|&b| b == b'\n') {
         let trimmed = line.strip_suffix(b"\r").unwrap_or(line);
-        if let Some(rest) = trimmed.strip_prefix(b"password=") {
-            if !rest.is_empty() {
+        if let Some(rest) = trimmed.strip_prefix(b"password=")
+            && !rest.is_empty() {
                 return Some(rest.to_vec());
             }
-        }
     }
     None
 }

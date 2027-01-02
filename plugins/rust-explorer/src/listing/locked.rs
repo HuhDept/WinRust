@@ -10,7 +10,7 @@ pub(super) fn is_locked(raw_err: Option<i32>) -> bool {
 
 /// Only spawned when opening `dir` already failed with `FVE_E_LOCKED_VOLUME` (no extra thread or re-read for ordinary errors).
 pub(super) fn ask(h: HWND, dir: PathBuf, request: u32) {
-    let Some(sys) = menus::system32().filter(|_| dir.is_absolute()) else { return };
+    let Some(sys) = context_menus::system32().filter(|_| dir.is_absolute()) else { return };
     let hw = h as isize;
     std::thread::spawn(move || {
         let drive: PathBuf = dir.components().take(2).collect(); // `V:\`

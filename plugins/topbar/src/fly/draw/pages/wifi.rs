@@ -35,10 +35,13 @@ pub(in crate::fly::draw) unsafe fn paint_wifi(dc: HDC, k: Kind, w: i32, f_txt: H
             Some((note, pal().dim))
         } else if !NET_READY.get() {
             None
+        } else if matches!(state, Link::NoInternet(_)) {
+            Some((tr!("topbar.connected_no_internet").to_string(), WARN))
+        } else if NO_ACCESS.get() && NETS.with_borrow(|n| !n.is_empty()) {
+            Some((tr!("topbar.location_is_off_for_desktop_apps_in_wind").to_string(), pal().dim))
         } else {
             match state {
-                Link::Wifi(_) => None,
-                Link::NoInternet(_) => Some((tr!("topbar.connected_no_internet").to_string(), WARN)),
+                Link::Wifi(_) | Link::NoInternet(_) => None,
                 Link::Cable => Some((tr!("topbar.online_over_a_cable").into(), pal().dim)),
                 Link::Offline if on => Some((tr!("topbar.not_connected").into(), pal().dim)),
                 Link::Offline => Some((tr!("topbar.turned_off").into(), pal().dim)),
@@ -55,7 +58,7 @@ pub(in crate::fly::draw) unsafe fn paint_wifi(dc: HDC, k: Kind, w: i32, f_txt: H
         text(dc, "Wi‑Fi", r(hdr.title[0], hdr.title[1], hdr.title[2], hdr.title[3]), pal().text, DT_LEFT);
         if let (Some((s, c)), Some([l, t, ri, b])) = (&sub, hdr.sub) {
             SelectObject(dc, f_small);
-            text(dc, s, r(l, t, ri, b), *c, DT_LEFT);
+            text(dc, s, r(l, t, ri, b), *c, DT_LEFT | DT_END_ELLIPSIS);
         }
         // refresh: the arrow turns while Windows looks for networks
         if let Some([l, t, ri, b]) = hdr.scan {

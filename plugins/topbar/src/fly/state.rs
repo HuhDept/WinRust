@@ -242,7 +242,7 @@ pub(super) unsafe fn query_changed(hw: HWND) {
     close_start_letters();
     close_pin_group(hw, false);
     POWER_MENU.set(false);
-    cancel_pin_drag(true);
+    cancel_pin_drag(hw, true);
     QUERY_GEN.set(QUERY_GEN.get().wrapping_add(1));
     SCROLL.set(0);
     SCROLL_Y.set(0);

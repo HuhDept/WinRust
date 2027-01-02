@@ -157,14 +157,13 @@ pub fn parse(text: &str) -> Settings {
             }
             "colw" => {
                 // «страница:ширина,ширина,...»
-                if let Some((p, ws)) = v.split_once(':') {
-                    if let Ok(p) = p.parse::<usize>() {
+                if let Some((p, ws)) = v.split_once(':')
+                    && let Ok(p) = p.parse::<usize>() {
                         let w: Vec<f64> = ws.split(',').map(|x| x.parse().ok().filter(|w| (0.0..=10_000.0).contains(w)).unwrap_or(0.0)).collect();
                         if w.iter().any(|w| *w > 0.0) {
                             s.colw.insert(p, w);
                         }
                     }
-                }
             }
             "cols" => {
                 if let Some((Ok(p), o)) = v.split_once(':').map(|(p, o)| (p.parse(), order::parse(o))) {
@@ -173,9 +172,9 @@ pub fn parse(text: &str) -> Settings {
             }
             "rule" => {
                 let p: Vec<&str> = v.split('|').collect();
-                if let [name, cpu, secs, act, hits, ref rest @ ..] = p[..] {
-                    if rest.len() <= 1 {
-                        if let (Ok(cpu), Ok(secs)) = (cpu.parse::<f32>(), secs.parse()) {
+                if let [name, cpu, secs, act, hits, ref rest @ ..] = p[..]
+                    && rest.len() <= 1
+                        && let (Ok(cpu), Ok(secs)) = (cpu.parse::<f32>(), secs.parse()) {
                             if !cpu.is_finite() || cpu < 0.0 {
                                 continue; // a rule that never holds, or always
                             }
@@ -199,8 +198,6 @@ pub fn parse(text: &str) -> Settings {
                                 enabled: rest.first().is_none_or(|v| *v == "1"),
                             });
                         }
-                    }
-                }
             }
             _ => {}
         }

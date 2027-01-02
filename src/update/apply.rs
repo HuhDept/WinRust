@@ -3,7 +3,7 @@ use super::*;
 
 /// Leftovers of earlier swaps whose program has exited since.
 pub(super) fn sweep() {
-    let names = PAYLOAD.iter().map(|(n, _)| *n).chain(["WinRust.exe"]);
+    let names = PAYLOAD.iter().map(|(n, _)| *n).chain(i18n::install::stable_installer_asset());
     for t in names.flat_map(targets) {
         swap::sweep_target(&t, true);
     }
@@ -106,7 +106,7 @@ pub(crate) fn autoupdate(approved: Option<&str>) -> Result<String, String> {
     fs::create_dir_all(&work).map_err(|e| format!("{}: {e}", work.display()))?;
     let version_before = fs::read_to_string(version_file()).unwrap_or_default();
     let r = check(&work, approved);
-    let swapped_self = r.as_ref().is_ok_and(|m| m.contains("WinRust.exe"));
+    let swapped_self = i18n::install::stable_installer_asset().is_some_and(|a| r.as_ref().is_ok_and(|m| m.contains(a)));
     let version_after = fs::read_to_string(version_file()).unwrap_or_default();
     if swapped_self {
         sync_arp_version(&version_after);

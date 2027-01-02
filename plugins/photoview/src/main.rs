@@ -12,11 +12,16 @@ mod album;
 mod anim;
 mod buttons;
 mod cache;
+mod crop;
+mod crop_save;
 mod decode;
 mod frame;
 mod full;
 mod menu;
+mod prefs;
 mod print;
+mod rename;
+mod single;
 mod render;
 mod slides;
 mod wndproc;
@@ -59,6 +64,9 @@ pub(crate) struct App {
     pub(crate) zoom: Option<f64>, // None = fit
     pub(crate) off: (f64, f64),
     pub(crate) drag: Option<(i32, i32)>,
+    pub(crate) mbutton_down: bool,
+    pub(crate) rbutton_wheeled: bool,
+    pub(crate) rwheel_acc: i32,
     pub(crate) font: isize,
     pub(crate) dpi: i32,
     pub(crate) small: cache::Scaled, // the picture (or visible slice) scaled by WIC, kept while it matches
@@ -82,7 +90,7 @@ pub(crate) fn open(hwnd: HWND, path: &Path) {
     open_with_order(hwnd, path, None);
 }
 
-fn open_with_order(hwnd: HWND, path: &Path, order: Option<&[String]>) {
+pub(crate) fn open_with_order(hwnd: HWND, path: &Path, order: Option<&[String]>) {
     // a bare name from a command line: it has no folder to list, and the Recycle Bin takes full paths only
     let path = &std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     let folder = path.is_dir(); // dropped, or given on the command line: its first picture is shown
@@ -107,6 +115,7 @@ fn open_with_order(hwnd: HWND, path: &Path, order: Option<&[String]>) {
 }
 
 pub(crate) fn load(hwnd: HWND) {
+    crop::cancel(hwnd);
     render::cancel_hq(hwnd);
     let found = APP.with_borrow_mut(|a| {
         (a.zoom, a.off) = (None, (0.0, 0.0));
@@ -215,7 +224,7 @@ pub(crate) fn title(hwnd: HWND) {
                 let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                 let size = img.as_ref().map_or(String::new(), |i| format!("  {}x{}", i.w, i.h));
                 let zoom = view(a, rc.right as f64, rc.bottom as f64).map_or(String::new(), |(z, _, _)| format!("  {} %", (z * 100.0).round()));
-                format!("{name}  ({}/{}){size}{zoom}  - {}", a.idx + 1, a.files.len(), winrust_common::tr!("photoview.title"))
+                format!("{name}  ({}/{}){size}{zoom}", a.idx + 1, a.files.len())
             }
             _ => winrust_common::tr!("photoview.title").into(),
         };
@@ -233,6 +242,14 @@ pub(crate) fn title(hwnd: HWND) {
 
 
 fn main() {
+    let mut args = std::env::args_os().skip(1);
+    let initial = args.next().map(PathBuf::from);
+    let order = if initial.is_some() && args.next().is_some_and(|arg| arg == winrust_common::photo_order::FLAG) {
+        winrust_common::photo_order::read(std::io::stdin().lock())
+    } else { None };
+    if single::forward_if_running(initial.as_deref(), order.as_deref()) {
+        return;
+    }
     unsafe {
         decode::com_init_sta();
         SetProcessDPIAware();
@@ -245,12 +262,8 @@ fn main() {
         winrust_common::icons::apply(hwnd, 1);
         frame::apply(hwnd);
         ShowWindow(hwnd, winrust_common::window_memory::restore(hwnd, "photoview"));
-        let mut args = std::env::args_os().skip(1);
-        if let Some(p) = args.next() {
-            let order = if args.next().is_some_and(|arg| arg == winrust_common::photo_order::FLAG) {
-                winrust_common::photo_order::read(std::io::stdin().lock())
-            } else { None };
-            open_with_order(hwnd, Path::new(&p), order.as_deref());
+        if let Some(p) = initial {
+            open_with_order(hwnd, &p, order.as_deref());
         }
         let mut m: MSG = std::mem::zeroed();
         while winrust_common::msg::next(&mut m) {
@@ -267,6 +280,28 @@ mod tests {
     use std::ptr::null_mut;
     use windows_sys::Win32::{Graphics::Gdi::*, UI::Input::KeyboardAndMouse::*};
     use winrust_common::shortcuts::{defaults, Action, Shortcut};
+
+
+    #[test]
+    fn open_picture_title_omits_program_suffix() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::*;
+        let class = crate::wide("STATIC");
+        let hwnd = unsafe { CreateWindowExW(0, class.as_ptr(), crate::wide("").as_ptr(), WS_OVERLAPPED, 0, 0, 200, 200, null_mut(), null_mut(), null_mut(), std::ptr::null()) };
+        assert!(!hwnd.is_null());
+        crate::APP.with_borrow_mut(|a| {
+            a.files = vec![std::path::PathBuf::from(r"C:\pics\sample.jpg")];
+            a.idx = 0;
+            a.img = Some(std::sync::Arc::new(crate::decode::Img { w: 100, h: 50, bgra: vec![] }));
+            a.last_title.clear();
+        });
+        crate::title(hwnd);
+        let mut text = [0u16; 128];
+        let n = unsafe { GetWindowTextW(hwnd, text.as_mut_ptr(), text.len() as i32) } as usize;
+        unsafe { DestroyWindow(hwnd) };
+        let got = String::from_utf16_lossy(&text[..n]);
+        assert!(got.starts_with("sample.jpg  (1/1)  100x50"), "unexpected title: {got}");
+        assert!(!got.contains(" - "), "title should not append program suffix: {got}");
+    }
 
     #[test]
     fn a_folder_without_pictures_gets_the_plain_title() {
@@ -303,7 +338,7 @@ mod tests {
         }
         assert_eq!(photo_key_action(&t, VK_F11 as u32, 0), Some(KeyAction::FullScreen));
         assert_eq!(photo_key_action(&t, b'C' as u32, winrust_common::shortcuts::MOD_CONTROL), Some(KeyAction::Copy));
-        assert_eq!(photo_key_action(&t, b'C' as u32, 0), None);
+        assert_eq!(photo_key_action(&t, b'C' as u32, 0), Some(KeyAction::Crop));
 
         // Rebinding another tool to PgDn / PgUp / 0 does not disable PhotoView's keys
         let mut other = t;
