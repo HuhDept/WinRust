@@ -63,6 +63,7 @@ impl GroupRename {
 pub(super) enum PinDragSrc {
     Top(usize),
     Member { group: usize, member: usize },
+    MacFav { ai: usize, pin_idx: usize },
 }
 
 #[derive(Clone, Copy)]
@@ -152,11 +153,11 @@ pub(in crate::fly) use rail::{active_rail, letter_at, rail_jump_target, rail_scr
 pub(in crate::fly) use all_list::{row_text_bounds, start_icon_sizes};
 use all_list::START_LIST_ICON_PX;
 pub(in crate::fly) use layout::{visible_pin_count, clamp_start_scroll, clip_to_vp, max_scroll_y, start_layout, start_node_rect, start_vp_bottom};
-pub(in crate::fly) use names::{app_name_for_path, resolve_uwp_pin_name, warm_pin_names};
+pub(in crate::fly) use names::{app_name_for_path, resolve_uwp_pin_name, strip_apps_folder_prefix, warm_pin_names};
 pub(in crate::fly) use nav::{activate_start_sel, launch_path, move_start_sel, open_pin_group_at};
 pub(in crate::fly) use letters::{close_start_letters, jump_to_letter, paint_start_letters, start_content_rects, start_letters_active, toggle_start_letters};
 pub(in crate::fly) use group::{activate_pin_group_sel, char_byte_idx, close_pin_group, end_group_rename_drag, group_card_rect, group_member_rect, group_rename_text_x, group_title_rect, group_visible_rows, move_pin_group_sel, open_group_snapshot, reset_caret_timer, scroll_pin_group};
 pub(in crate::fly) use rename::{commit_group_rename, handle_group_rename_char, handle_group_rename_key, handle_group_rename_move, start_group_rename};
-pub(in crate::fly) use drag::{cancel_pin_drag, clear_tile_glide, drag_crossed, group_member_glide_key, live_pin_drag, on_pin_reorder_timer, pin_drop_preview, pin_item_glide_key, tile_glide_offset};
+pub(in crate::fly) use drag::{cancel_pin_drag, clear_tile_glide, drag_crossed, group_member_glide_key, live_pin_drag, mac_fav_pin_index, mac_fav_tile_rect, on_pin_reorder_timer, pin_drop_preview, pin_item_glide_key, tile_glide_offset};
 pub(in crate::fly) use drag_drop::{finish_pin_drag};
 pub(in crate::fly) use drag::sync_start_after_pin_change;

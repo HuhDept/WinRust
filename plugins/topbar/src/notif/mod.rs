@@ -1,5 +1,5 @@
 //! Notifications under the calendar (#126): Windows keeps them; `UserNotificationListener` reads and dismisses them.
-//! Uses incremental `(Id, CreationTime)` parsing, lock-free WinRT reads, pre-read WAL stamps, and coalesced retries.
+//! Uses incremental `(Id, CreationTime)` parsing, lock-free WinRT reads, post-read WAL stamps, and bounded retries.
 
 pub(crate) mod activate; // documented app-notification activation and fallbacks
 pub(crate) mod state; // pure deduplication, backoff, batch sizing, and QUNS gating
@@ -130,9 +130,9 @@ fn check_due(from_event: bool) -> (bool, bool, u32) {
         None => (true, false, 0),
         Some(s) if from_event => {
             let age = s.at.elapsed();
-            let due = s.due_for_event(age);
-            let rem = state::EVENT_MIN_GAP.saturating_sub(age).as_millis() as u32;
-            (due, age >= state::RECONCILE_FLOOR, rem.max(1))
+            // A consumed event needs neither a read nor a deferred wake.
+            let Some(wait) = s.event_delay(stamp(), age) else { return (false, false, 0); };
+            (wait.is_zero(), age >= state::RECONCILE_FLOOR, (wait.as_millis() as u32).max(1))
         }
         Some(s) => {
             let age = s.at.elapsed();
@@ -141,19 +141,19 @@ fn check_due(from_event: bool) -> (bool, bool, u32) {
     }
 }
 
-/// Runs `read()` outside `LAST_SNAP` and stores the pre-read `stamp()` so mid-read WAL appends are never absorbed unseen.
+/// Keep WinRT outside LAST_SNAP. Compare both sides so the listener's writes can't feed the watcher.
 fn refresh_list_inner(force: bool, from_event: bool) -> Option<ReadStats> {
-    let (_, floor_due, _) = check_due(from_event);
-    if !force && !from_event && !check_due(false).0 { return None; }
+    let (due, floor_due, _) = check_due(from_event);
+    if !force && !due { return None; }
     let files_before = stamp();
     let (next, stats) = read(force || floor_due);
+    let files_after = stamp();
     let mut list = LIST.lock().unwrap_or_else(|e| e.into_inner());
     let unchanged = if stats.read_err_hr.is_some() { true } else { *list == next };
     if stats.read_err_hr.is_none() { *list = next; } // preserve cached LIST across transient RPC errors
     drop(list);
     let mut last = LAST_SNAP.lock().unwrap_or_else(|e| e.into_inner());
-    let delay = Snapshot::next_delay(last.as_ref(), unchanged);
-    *last = Some(Snapshot { files: files_before, at: Instant::now(), delay });
+    *last = Some(Snapshot::completed(last.as_ref(), files_before, files_after, unchanged, from_event));
     Some(stats)
 }
 
@@ -193,6 +193,11 @@ pub fn welcome() -> bool { !crate::quiet::on() && quns_allows_toast(current_quns
 fn poll_inner(pop: bool, from_event: bool, src: &'static str, origin: Instant) -> PollOutcome {
     let (due, _, gap_rem) = check_due(from_event);
     if !due {
+        if from_event && gap_rem == 0 {
+            // Drop the pending wake as well. Otherwise dropping BusyGuard can re-arm the echo.
+            RETRY.lock().unwrap_or_else(|e| e.into_inner()).take_started();
+            return PollOutcome::Disabled;
+        }
         if from_event {
             let earliest = RETRY.lock().unwrap_or_else(|e| e.into_inner()).defer_gap(origin);
             return PollOutcome::Deferred { retry_in_ms: gap_rem, first: earliest };

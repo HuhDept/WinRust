@@ -79,6 +79,27 @@ pub unsafe fn caret_x(dc: HDC, text: &str, char_idx: usize, flags: u32) -> i32 {
     r.right
 }
 
+/// Where the caret stands after the first `at` UTF-16 units of one line of `text`, from the left edge of a layout `width`
+/// wide. A prefix width is not enough once the text runs right to left. `None` without DirectWrite.
+///
+/// # Safety
+/// `dc` must be a valid Win32 device context for the duration of the call.
+pub unsafe fn caret_x_in(dc: HDC, text: &str, at: usize, width: i32, flags: u32) -> Option<i32> {
+    let spec = unsafe { active_font(dc) }?;
+    let key = FormatKey::new(spec, parse_flags(flags));
+    let utf16: Vec<u16> = text.encode_utf16().collect();
+    // the far side of the unit before the caret: digits typed into a right-to-left line keep it after them
+    let (unit, trailing) = if at == 0 { (0, false) } else { (at.min(utf16.len()) - usize::from(!utf16.is_empty()), true) };
+    with_engine(|slot| {
+        let eng = slot.as_mut()?;
+        let fmt = unsafe { eng.format(key) }?.clone();
+        let layout = unsafe { eng.dw.CreateTextLayout(&utf16, &fmt, width as f32, 100_000.0) }.ok()?;
+        let (mut x, mut y, mut m) = (0.0, 0.0, DWRITE_HIT_TEST_METRICS::default());
+        unsafe { layout.HitTestTextPosition(unit as u32, trailing, &mut x, &mut y, &mut m) }.ok()?;
+        Some(x.round() as i32)
+    })
+}
+
 /// Maps a horizontal pixel offset `x` (relative to the text origin) to the nearest character
 /// caret index (`0..=text.chars().count()`) via DirectWrite `IDWriteTextLayout::HitTestPoint`.
 /// Falls back to GDI `DrawTextW(DT_CALCRECT)` midpoint scanning if DirectWrite is unavailable.

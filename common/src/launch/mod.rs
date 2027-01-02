@@ -36,8 +36,25 @@ pub use session::{all_session_donors_elevated, has_session_user_token};
 pub use url::{is_safe_http_url, url};
 
 use paths::{args_cmdline, cpl_target, exe_target, explorer_select_arg, ext_of, line_params, script_line, shortcut_line};
-use session::{as_session_user, as_session_user_wait};
+use session::{as_session_user, as_session_user_wait_outcome};
 use std::{path::Path, process::Command};
+use windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
+
+/// Gives the program being started the right to take the foreground from us. An elevated component (the bar, the task
+/// manager) starts desktop programs with the user's token; Windows refuses their SetForegroundWindow unless the current
+/// foreground process hands the right over first, leaving the new window behind whatever was in front.
+fn allow_foreground_handoff() {
+    unsafe { AllowSetForegroundWindow(u32::MAX); } // ASFW_ANY
+}
+
+/// Distinguishes a process that launched and exited, launched and timed out (or wait failed),
+/// or failed to launch so callers never spawn a duplicate copy after a timeout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SessionWaitOutcome {
+    Exited,
+    TimedOut,
+    NotLaunched,
+}
 
 /// CreateProcessW flag: no console window for the helper.
 pub const NO_WINDOW: u32 = 0x0800_0000;
@@ -133,11 +150,16 @@ fn plan_program(target: &str, is_elevated: bool) -> Option<ProgramAction> {
 pub fn program(target: &str) -> bool {
     match plan_program(target, elevated()) {
         None => false,
-        Some(ProgramAction::SessionToken { cmdline, cwd }) => as_session_user(&cmdline, cwd.as_deref()) || runas_basic(&cmdline, cwd.as_deref()),
-        Some(ProgramAction::Explorer { exe, target }) => executable_args(Path::new(&exe), &[target.as_str()]),
-        Some(ProgramAction::CreateProcessOrShell { cmdline, target, cwd }) => create_process(&cmdline, cwd.as_deref()) || shell_execute(&target),
-        Some(ProgramAction::ShellExecute { file, args }) => shell_execute_args(&file, &args),
-        Some(ProgramAction::UiAccess { exe }) => uiaccess::shell_start_exe(Path::new(&exe), ""),
+        Some(action) => {
+            allow_foreground_handoff();
+            match action {
+                ProgramAction::SessionToken { cmdline, cwd } => as_session_user(&cmdline, cwd.as_deref()) || runas_basic(&cmdline, cwd.as_deref()),
+                ProgramAction::Explorer { exe, target } => executable_args(Path::new(&exe), &[target.as_str()]),
+                ProgramAction::CreateProcessOrShell { cmdline, target, cwd } => create_process(&cmdline, cwd.as_deref()) || shell_execute(&target),
+                ProgramAction::ShellExecute { file, args } => shell_execute_args(&file, &args),
+                ProgramAction::UiAccess { exe } => uiaccess::shell_start_exe(Path::new(&exe), ""),
+            }
+        }
     }
 }
 
@@ -145,6 +167,7 @@ pub fn program(target: &str) -> bool {
 /// non-elevated token, otherwise the desktop's own elevated token when every donor is elevated.
 pub fn executable_args(exe: &Path, args: &[&str]) -> bool {
     use std::process::Stdio;
+    allow_foreground_handoff();
     if manifest::ui_access_exe(exe) {
         return uiaccess::shell_start_exe(exe, &line_params(&args_cmdline(exe, args)));
     }
@@ -165,32 +188,39 @@ pub fn executable_args(exe: &Path, args: &[&str]) -> bool {
 /// own settings. From an elevated caller, false when nothing could be started as that user.
 pub fn session_user_args(exe: &Path, args: &[&str]) -> bool {
     if elevated() {
+        allow_foreground_handoff();
         return as_session_user(&args_cmdline(exe, args), exe_dir(exe).as_deref());
     }
     executable_args(exe, args)
 }
 
 /// Starts `exe` with `args` as the signed-in session user and waits up to `timeout` for it to finish.
-pub fn session_user_args_wait(exe: &Path, args: &[&str], timeout: std::time::Duration) -> bool {
+pub fn session_user_args_wait_outcome(exe: &Path, args: &[&str], timeout: std::time::Duration) -> SessionWaitOutcome {
     use std::process::Stdio;
     let ms = timeout.as_millis().min(u32::MAX as u128) as u32;
     if elevated() {
-        return as_session_user_wait(&args_cmdline(exe, args), exe_dir(exe).as_deref(), Some(ms));
+        return as_session_user_wait_outcome(&args_cmdline(exe, args), exe_dir(exe).as_deref(), Some(ms));
     }
     let mut c = Command::new(exe);
     c.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     if let Some(d) = exe_dir(exe) {
         c.current_dir(d);
     }
-    let Ok(mut child) = c.spawn() else { return false };
+    let Ok(mut child) = c.spawn() else { return SessionWaitOutcome::NotLaunched };
     let deadline = std::time::Instant::now() + timeout;
     loop {
-        if child.try_wait().ok().flatten().is_some() || std::time::Instant::now() >= deadline {
-            break;
+        if child.try_wait().ok().flatten().is_some() {
+            return SessionWaitOutcome::Exited;
+        }
+        if std::time::Instant::now() >= deadline {
+            return SessionWaitOutcome::TimedOut;
         }
         std::thread::sleep(std::time::Duration::from_millis(25));
     }
-    true
+}
+
+pub fn session_user_args_wait(exe: &Path, args: &[&str], timeout: std::time::Duration) -> bool {
+    matches!(session_user_args_wait_outcome(exe, args, timeout), SessionWaitOutcome::Exited)
 }
 
 /// Opens `path` selected in Windows Explorer using the desktop user's normal token.

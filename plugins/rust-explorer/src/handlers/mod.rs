@@ -28,7 +28,7 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
             // the chrome (tabs, toolbar, address pill) is one painted window; the address box is a real edit inside its pill
             tab = CreateWindowExW(0, w("RxChrome").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN, 0, 0, 0, 0, h, 0 as _, inst, ptr::null());
             ui::nav_init(CreateWindowExW(0, w("RxNav").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE, 0, 0, 0, 0, h, 0 as _, inst, ptr::null()));
-            edit = CreateWindowExW(0, w("EDIT").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL as u32, 0, 0, 0, 0, tab, 0 as _, inst, ptr::null());
+            edit = CreateWindowExW(0, w("EDIT").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | (ES_AUTOHSCROLL | ES_NOHIDESEL) as u32, 0, 0, 0, 0, tab, 0 as _, inst, ptr::null());
             EDIT_OLD.store(SetWindowLongPtrW(edit, GWLP_WNDPROC, edit_proc as *const () as isize), std::sync::atomic::Ordering::Relaxed);
         }
         let view = if desk() { desk::LIST_VIEW } else { LVS_REPORT };
@@ -40,6 +40,7 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
         let il = SHGetFileInfoW(w("C:\\").as_ptr(), 0, &mut fi, size_of::<SHFILEINFOW>() as u32, SHGFI_SYSICONINDEX | SHGFI_SMALLICON);
         put(list, LVM_SETIMAGELIST, LVSIL_SMALL as usize, il as isize);
         if desk() {
+            desk::shell_hint::mark_desktop_non_rude(h);
             SetWindowTheme(list, w("Explorer").as_ptr(), ptr::null()); // modern translucent selection instead of classic solid blue
             apply_icon_size(list);
             desktop::shadow::init();
@@ -68,7 +69,7 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
             put(list, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, himl);
             sh::start_thumbs(h as isize);
             THUMBS.store(thumbs, Relaxed);
-            compact::set(compact_marker().exists());
+            compact::load();
             ui::checks::load();
             load_show_hidden();
             ST.with_borrow_mut(|st| { st.himl = himl; st.thumbs = thumbs; });
@@ -107,6 +108,9 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
         // OLE finds the parent through transparent list margins or the live desktop wallpaper.
         let _ = sh::register_drop(h as _, h as isize);
         if desk() {
+            let m = show_hidden_changed_msg();
+            if m != WM_NULL { ChangeWindowMessageFilterEx(h, m, MSGFLT_ALLOW, ptr::null_mut()); } // also from standard folder windows
+            load_show_hidden();
             load(h, sh::desktop_dirs().into_iter().next().unwrap_or_default());
             use windows::Win32::UI::Shell::{FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Music, FOLDERID_Pictures, FOLDERID_Videos};
             let mut dirs: Vec<PathBuf> = [&FOLDERID_Desktop, &FOLDERID_Downloads, &FOLDERID_Documents, &FOLDERID_Pictures, &FOLDERID_Music, &FOLDERID_Videos].iter().filter_map(|id| sh::known_dir(id)).collect();

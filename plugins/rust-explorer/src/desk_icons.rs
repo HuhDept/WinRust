@@ -96,6 +96,11 @@ pub(crate) unsafe fn shil_px(shil: i32) -> i32 {
     SHGetImageList::<IImageList>(shil).and_then(|il| il.GetIconSize(&mut cx, &mut cy)).map_or(48, |_| cx)
 }
 
+/// True when an extracted 32-bit ARGB icon bitmap contains at least one visible (non-transparent) pixel.
+pub fn has_visible_pixels(argb: &[u32]) -> bool {
+    argb.iter().any(|&p| (p >> 24) > 8)
+}
+
 unsafe fn build_scaled(idx: i32, px: i32) -> Option<(Box<[u32]>, *mut GpBitmap)> {
     let px = px.max(1);
     let want = choose_shil(px);
@@ -108,11 +113,24 @@ unsafe fn build_scaled(idx: i32, px: i32) -> Option<(Box<[u32]>, *mut GpBitmap)>
     if hi.is_null() { return None; }
     let mut ext = extract_hicon(hi);
     DestroyIcon(hi);
-    if want == SHIL_JUMBO as i32 && ext.as_ref().is_some_and(|(w, h, a)| is_jumbo_corner_icon(*w, *h, a, shil_px(SHIL_EXTRALARGE as i32))) {
-        let fb = shil_icon(SHIL_EXTRALARGE as i32, idx);
-        if !fb.is_null() { if let Some(e2) = extract_hicon(fb) { ext = Some(e2); } DestroyIcon(fb); }
+    let xl_px = if want == SHIL_JUMBO as i32 { shil_px(SHIL_EXTRALARGE as i32) } else { 0 };
+    let bad_jumbo = want == SHIL_JUMBO as i32
+        && ext.as_ref().is_none_or(|(w, h, a)| !has_visible_pixels(a) || is_jumbo_corner_icon(*w, *h, a, xl_px));
+    if bad_jumbo {
+        for fallback_shil in [SHIL_EXTRALARGE as i32, SHIL_LARGE as i32] {
+            let fb = shil_icon(fallback_shil, idx);
+            if !fb.is_null() {
+                let e2 = extract_hicon(fb);
+                DestroyIcon(fb);
+                if let Some((w, h, a)) = e2 && has_visible_pixels(&a) {
+                    ext = Some((w, h, a));
+                    break;
+                }
+            }
+        }
     }
     let (sw, sh, src_px) = ext?;
+    if !has_visible_pixels(&src_px) { return None; }
     scale_to_px(sw, sh, src_px, px)
 }
 
@@ -292,5 +310,15 @@ mod tests {
     #[test]
     fn colorref_converts_to_argb() {
         assert_eq!(argb(0x80, 0x0033_2211), 0x8011_2233);
+    }
+
+    #[test]
+    fn visible_pixel_check_rejects_blank_or_invisible_alpha_buffers() {
+        assert!(!has_visible_pixels(&[]));
+        assert!(!has_visible_pixels(&[0x0000_0000; 64]));
+        assert!(!has_visible_pixels(&[0x08FF_FFFF; 16]));
+        let mut buf = vec![0u32; 64];
+        buf[20] = 0x0911_2233;
+        assert!(has_visible_pixels(&buf));
     }
 }

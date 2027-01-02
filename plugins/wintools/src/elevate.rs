@@ -24,7 +24,7 @@ fn auto_elevate_tool(tool: &str) -> Option<&'static str> {
 /// Whether `tool` should auto-elevate on startup given the current process token, compat layer, and arguments.
 fn should_auto_elevate(tool: &str, args: &[String], kind: Option<TOKEN_ELEVATION_TYPE>, compat: &str) -> bool {
     auto_elevate_tool(tool).is_some()
-        && !args.iter().any(|a| a == NO_ELEVATE_FLAG)
+        && !args.iter().any(|a| is_sentinel(a))
         && can_elevate(kind, compat)
 }
 
@@ -91,7 +91,7 @@ fn relaunch_params(tool: &str, args: &[String]) -> String {
     let mut parts = Vec::with_capacity(args.len() + 2);
     parts.push(tool.to_string());
     for arg in args {
-        if arg != NO_ELEVATE_FLAG {
+        if !is_sentinel(arg) {
             parts.push(quote_win_arg(arg));
         }
     }
@@ -99,10 +99,21 @@ fn relaunch_params(tool: &str, args: &[String]) -> String {
     parts.join(" ")
 }
 
+/// True when `arg` is the internal elevation loop-guard sentinel.
+pub(crate) fn is_sentinel(arg: &str) -> bool {
+    arg == NO_ELEVATE_FLAG
+}
+
+/// True when this process is an internal elevated relaunch (`<tool> ... --no-elevate`),
+/// so startup dispatch ignores the sentinel during IFEO routing while keeping it for `maybe_elevate`.
+pub(crate) fn is_relaunch(tool: &str, args: &[String]) -> bool {
+    auto_elevate_tool(tool).is_some() && args.iter().any(|a| is_sentinel(a))
+}
+
 /// Removes the internal loop-guard sentinel from `args` for auto-elevate tools so handlers never see it.
 pub(crate) fn strip_sentinel(tool: &str, args: &mut Vec<String>) {
     if auto_elevate_tool(tool).is_some() {
-        args.retain(|a| a != NO_ELEVATE_FLAG);
+        args.retain(|a| !is_sentinel(a));
     }
 }
 
@@ -160,5 +171,15 @@ mod tests {
         let mut note_args = vec![NO_ELEVATE_FLAG.to_string()];
         strip_sentinel("notepad", &mut note_args);
         assert_eq!(note_args, vec![NO_ELEVATE_FLAG.to_string()]);
+    }
+
+    #[test]
+    fn is_relaunch_matches_only_auto_elevate_sentinel_relaunches() {
+        assert!(is_relaunch("regedit", &[NO_ELEVATE_FLAG.into()]));
+        assert!(is_relaunch("Regedit", &["/m".into(), NO_ELEVATE_FLAG.into()]));
+        assert!(!is_relaunch("regedit", &[]));
+        assert!(!is_relaunch("regedit.exe", &[NO_ELEVATE_FLAG.into()]));
+        assert!(!is_relaunch(r"C:\Windows\regedit.exe", &[NO_ELEVATE_FLAG.into()]));
+        assert!(!is_relaunch("notepad", &[NO_ELEVATE_FLAG.into()]));
     }
 }

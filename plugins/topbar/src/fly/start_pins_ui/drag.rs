@@ -56,10 +56,50 @@ pub(super) unsafe fn kill_pin_reorder_timer(hw: HWND) {
     }
 }
 
-pub(in crate::fly) fn drag_crossed(down: (i32, i32), cur: (i32, i32)) -> bool {
+pub(in crate::fly) fn drag_crossed(down: (i32, i32), cur: (i32, i32), system: Option<(i32, i32)>) -> bool {
     let (dx, dy) = (cur.0 - down.0, cur.1 - down.1);
+    if let Some((x, y)) = system {
+        return dx.abs() >= x || dy.abs() >= y;
+    }
     let lim = sc(6);
     dx * dx + dy * dy >= lim * lim
+}
+
+pub(in crate::fly) fn mac_fav_tile_rect(w: i32, j: usize) -> RECT {
+    let tw = (w - 32) / FAV_N as i32;
+    let (c, top) = ((j % FAV_N) as i32, fav_y() + FAV_ROW * (j / FAV_N) as i32);
+    r(16 + tw * c, top + 2, 16 + tw * (c + 1), top + FAV_H - 8)
+}
+
+pub(super) fn mac_fav_pin_index_in(layout: &crate::start_pins::PinLayout, path: &str) -> Option<usize> {
+    layout.items.iter().position(|item| match item {
+        crate::start_pins::StartItem::App(p) => same_start_app(p, path),
+        crate::start_pins::StartItem::Group { .. } => false,
+    })
+}
+
+pub(in crate::fly) fn mac_fav_pin_index(ai: usize) -> Option<usize> {
+    let path = lock_apps().get(ai)?.path_str.clone();
+    let layout = lock_pins();
+    mac_fav_pin_index_in(&layout, &path)
+}
+
+pub(super) fn win7_pin_drop_target(pin_n: usize, sy: i32, h: i32, pt: (i32, i32)) -> Option<usize> {
+    for i in 0..pin_n {
+        if let Some(rc) = win7::row_clip(win7::left_row(i, sy), h)
+            && pt_in_rect(rc, pt.0, pt.1) {
+                return Some(i);
+            }
+    }
+    None
+}
+
+pub(super) fn mac_fav_drop_target(w: i32, pt: (i32, i32)) -> Option<usize> {
+    let favs = favorites();
+    let target_ai = favs.iter().enumerate().find_map(|(j, &ai)| {
+        pt_in_rect(mac_fav_tile_rect(w, j), pt.0, pt.1).then_some(ai)
+    })?;
+    mac_fav_pin_index(target_ai)
 }
 
 pub(super) fn top_drop_hit(pin_layout: &crate::start_pins::PinLayout, w: i32, from: usize, pt: (i32, i32)) -> Option<(usize, crate::start_pins::DropAction, RECT)> {
@@ -193,6 +233,20 @@ unsafe fn live_pin_drag_step(hw: HWND, d: &mut PinDrag, timer_armed: bool) -> bo
     let w = phone::content_w(fw);
     match d.src {
         PinDragSrc::Top(from) => {
+            if crate::start_win7() {
+                let mut layout = lock_pins();
+                let Some(to) = win7_pin_drop_target(layout.items.len(), SCROLL_Y.get(), h, d.cur) else {
+                    return false;
+                };
+                if to == from || !layout.reorder_top(from, to) {
+                    return false;
+                }
+                d.src = PinDragSrc::Top(to);
+                d.dirty = true;
+                SEL.set(to);
+                PINNED_GEN.set(PINNED_GEN.get().wrapping_add(1));
+                return true;
+            }
             let mut layout = lock_pins();
             let dragged_is_group = matches!(layout.items.get(from), Some(crate::start_pins::StartItem::Group { .. }));
             let candidate = match top_drop_hit(&layout, w, from, d.cur) {
@@ -299,6 +353,22 @@ unsafe fn live_pin_drag_step(hw: HWND, d: &mut PinDrag, timer_armed: bool) -> bo
             }
             true
         }
+        PinDragSrc::MacFav { ai, pin_idx } => {
+            let Some(to) = mac_fav_drop_target(fw, d.cur) else {
+                return false;
+            };
+            if to == pin_idx {
+                return false;
+            }
+            let mut layout = lock_pins();
+            if !layout.reorder_top(pin_idx, to) {
+                return false;
+            }
+            d.src = PinDragSrc::MacFav { ai, pin_idx: to };
+            d.dirty = true;
+            PINNED_GEN.set(PINNED_GEN.get().wrapping_add(1));
+            true
+        }
     }
 }
 
@@ -337,6 +407,24 @@ mod dwell_tests {
         assert_eq!(evaluate_reorder_dwell(&mut pending, None, false, true, t0 + Duration::from_millis(120)), ReorderDwell::Disarm);
         assert!(pending.is_none());
         assert_eq!(evaluate_reorder_dwell(&mut pending, Some(3), true, true, t0), ReorderDwell::Commit(3));
+    }
+
+    #[test]
+    fn win7_drop_target_matches_visible_pinned_rows() {
+        let r0 = win7::left_row(0, 0);
+        let r1 = win7::left_row(1, 0);
+        let cx = (r0.left + r0.right) / 2;
+        assert_eq!(win7_pin_drop_target(2, 0, win7::WIN7_MAX_H, (cx, (r0.top + r0.bottom) / 2)), Some(0));
+        assert_eq!(win7_pin_drop_target(2, 0, win7::WIN7_MAX_H, (cx, (r1.top + r1.bottom) / 2)), Some(1));
+        assert_eq!(win7_pin_drop_target(2, 0, win7::WIN7_MAX_H, (r0.right + 20, (r0.top + r0.bottom) / 2)), None);
+    }
+
+    #[test]
+    fn mac_fav_pin_index_matches_top_level_apps_only() {
+        let layout = crate::start_pins::PinLayout::parse("C:\\Tools\\One.exe\n[Group]\n  C:\\Tools\\Two.exe\n  C:\\Tools\\Three.exe\nC:\\Tools\\Four.exe\n");
+        assert_eq!(mac_fav_pin_index_in(&layout, "c:\\tools\\one.exe"), Some(0));
+        assert_eq!(mac_fav_pin_index_in(&layout, "C:\\Tools\\Two.exe"), None);
+        assert_eq!(mac_fav_pin_index_in(&layout, "C:\\Tools\\Four.exe"), Some(2));
     }
 }
 

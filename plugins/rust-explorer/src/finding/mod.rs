@@ -89,10 +89,13 @@ fn search_title(q: &str, n: usize, where_: &str, more: &str, live: bool) -> Stri
     }
 }
 
-fn prepare_search_list(h: HWND, q: &str, rows: Vec<Row>, where_: &str, more: &str, live: bool) {
+fn prepare_search_list(h: HWND, q: &str, mut rows: Vec<Row>, where_: &str, more: &str, live: bool) {
     SEARCH_LIVE.store(live, Relaxed);
     ui::set_search(Some(q.to_string()));
     drop_waiting(None);
+    if SORT_COL.load(Relaxed) == listing::PATH_COL && ui::search_paths() {
+        sort_rows(&mut rows, listing::PATH_COL, SORT_ASC.load(Relaxed), None);
+    }
     show_title(h, q, rows.len(), where_, more, live);
     unsafe { InvalidateRect(ST.with_borrow(|st| st.tab), ptr::null(), 0) };
     // search hits are a flat list on the virtual list, also when the folder behind them is grouped in the icon view
@@ -109,7 +112,8 @@ fn prepare_search_list(h: HWND, q: &str, rows: Vec<Row>, where_: &str, more: &st
     cancel_dir_sizes();
     let n = rows.len();
     let list = ST.with_borrow_mut(|st| {
-        if st.grouped_icons { st.list = st.main_list; st.grouped_icons = false; st.hidden = Vec::new(); }
+        if st.grouped_icons { st.list = st.main_list; st.grouped_icons = false; }
+        st.hidden.clear(); // sorting the hits must not bring back folded rows of the folder behind them
         st.rows = rows;
         st.labels.clear();
         st.list
@@ -161,6 +165,10 @@ pub(super) fn on_search_step(h: HWND, step: SearchStep) {
     if first || step.done { unsafe { ui::measure_columns(list, true) }; }
     if step.done {
         SEARCH_LIVE.store(false, Relaxed);
+        // A Path click while the walk was streaming sorted only the hits already on screen.
+        if SORT_COL.load(Relaxed) == listing::PATH_COL {
+            sort_column(h, list, listing::PATH_COL, SORT_ASC.load(Relaxed));
+        }
         let more = local_search_note(&step.q, step.cut, step.flipped);
         show_title(h, &step.q, n, &step.where_, &more, false);
         unsafe { InvalidateRect(list, ptr::null(), 1) };

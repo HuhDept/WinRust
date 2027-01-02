@@ -132,26 +132,30 @@ pub(crate) fn menu_hit(x: i32, y: i32) -> Option<Option<usize>> {
     })
 }
 
+/// The menu items of a search row and the Apps folder id to probe while its elevation answer is unknown: run mode
+/// keeps its own menu, an Apps folder entry offers elevation when the probe said yes and copy as path when the row
+/// resolves to a program path, any other row every action. path_text can ask the shell for a known folder, so
+/// callers run this outside the state borrow (window messages re-enter the proc there, see state.rs).
+pub(crate) fn row_menu(run_mode: bool, row: &str, admin: Option<bool>) -> (Vec<usize>, Option<String>) {
+    if run_mode { return ((0..run::menu_len(row)).collect(), None); }
+    let Some(id) = winrust_common::apps::id_of(row) else { return ((0..menu_labels().len()).collect(), None) };
+    (app_menu(admin == Some(true), path_text(row).is_some()), admin.is_none().then(|| id.to_string()))
+}
+
 pub(crate) unsafe fn open_menu(h: HWND, row: usize, x: i32, y: i32) {
-    let mut unknown = None;
-    st(|s| {
-        if let Some(path) = s.results.get(row).cloned() {
-            s.sel = row;
-            s.enter = None; // the user went on with the mouse
-            let items: Vec<usize> = if s.run {
-                (0..run::menu_len(&path)).collect()
-            } else if let Some(id) = winrust_common::apps::id_of(&path) {
-                let admin = known_admin(id);
-                if admin.is_none() { unknown = Some(id.to_string()); }
-                app_menu(admin == Some(true))
-            } else {
-                (0..menu_labels().len()).collect()
-            };
-            s.menu = Some(MenuSt { x, y, hot: 0, path, len: items.len(), items, f: 0.0 });
-            s.th = target_height(s); // room for the menu even under a single result
-        }
+    let (path, run_mode) = st(|s| (s.results.get(row).cloned(), s.run));
+    let Some(path) = path else { start_anim(h); return };
+    let (items, probe) = row_menu(run_mode, &path, winrust_common::apps::id_of(&path).and_then(known_admin));
+    let opened = st(|s| {
+        // Resolution can re-enter the proc and re-read the rows or flip the mode: open only what was asked for.
+        if s.run != run_mode || s.results.get(row) != Some(&path) || s.rename.is_some() || s.purge.is_some() { return false; }
+        s.sel = row;
+        s.enter = None; // the user went on with the mouse
+        s.menu = Some(MenuSt { x, y, hot: 0, path, len: items.len(), items, f: 0.0 });
+        s.th = target_height(s); // room for the menu even under a single result
+        true
     });
-    if let Some(id) = unknown { probe_first(h, &id); }
+    if opened && let Some(id) = probe { probe_first(h, &id); }
     start_anim(h);
 }
 
@@ -175,7 +179,7 @@ pub(crate) unsafe fn run_menu(h: HWND, i: usize) {
         0 => open(h, false),
         1 => open_admin(h, &p),
         2 => open(h, true),
-        3 => set_clip(&format!("\"{p}\"")), // quoted, as Explorer writes it (#847)
+        3 => if let Some(text) = path_text(&p) { set_clip(&text); },
         4 => start_toggle(&p),
         5 => match winrust_common::search::toggle_pin(&p) {
             Ok(_) => {
@@ -317,7 +321,7 @@ pub(crate) unsafe fn remove(h: HWND, p: &str, purge: bool) {
 
 #[cfg(test)]
 mod tests {
-    use super::{same_pin, toggled};
+    use super::*;
 
     const LIST: &str = "C:\\a.lnk\n[Tools]\n  C:\\b.lnk\n  C:\\c.lnk\n  C:\\d.lnk\nC:\\e.lnk";
 
@@ -335,6 +339,21 @@ mod tests {
         assert_eq!(toggled(two, r"C:\b.lnk"), "C:\\c.lnk\nC:\\e.lnk");
         assert_eq!(toggled("[Tools]\n  C:\\b.lnk", r"C:\b.lnk"), "");
         assert_eq!(toggled("[One]\n  C:\\b.lnk\n  C:\\c.lnk\n[Two]\n  C:\\f.lnk\n  C:\\g.lnk", r"C:\g.lnk"), "[One]\n  C:\\b.lnk\n  C:\\c.lnk\nC:\\f.lnk");
+    }
+
+    #[test]
+    fn a_row_menu_offers_copy_as_path_only_when_the_row_resolves_to_a_path() {
+        assert_eq!(row_menu(false, r"shell:AppsFolder\C:\Tools\x.exe", None),
+            (vec![0, 3, 4, 5], Some(r"C:\Tools\x.exe".to_string())));
+        assert_eq!(row_menu(false, r"shell:AppsFolder\C:\Tools\x.exe", Some(true)), (vec![0, 1, 3, 4, 5], None));
+        let store = r"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App";
+        assert_eq!(row_menu(false, store, None),
+            (vec![0, 4, 5], Some("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App".to_string())));
+        assert_eq!(row_menu(false, store, Some(false)), (vec![0, 4, 5], None));
+        assert_eq!(row_menu(false, r"shell:AppsFolder\Microsoft.WindowsTerminal_8wekyb3d8bbwe!App", Some(true)),
+            (vec![0, 1, 4, 5], None));
+        assert_eq!(row_menu(false, r"C:\Docs\a.txt", None), ((0..menu_labels().len()).collect::<Vec<_>>(), None));
+        assert_eq!(row_menu(true, r"C:\Docs\a.txt", None), ((0..run::menu_len(r"C:\Docs\a.txt")).collect::<Vec<_>>(), None));
     }
 
     #[test]

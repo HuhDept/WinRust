@@ -78,6 +78,7 @@ pub(super) fn click(x: i32, y: i32, cw: i32, ch: i32) -> Option<Act> {
             Row::PowerOrder => Some(Act::PowerPill(x)),
             Row::BarMenuItem(ci, _, first) => Some(Act::BarMenuChip(*ci, *first, x)),
             Row::CtxMenuItem(idx, _, first, _, _) => Some(Act::CtxMenuChip(*idx, *first, x)),
+            Row::CtxMenuMore => None,
             Row::Toggle { key, name, on_when, default, .. } => {
                 let on = is_on(sys::dword(HKEY_CURRENT_USER, key, name), *on_when, *default);
                 Some(Act::Flip(key, name, if on { 1 - on_when } else { *on_when }))
@@ -190,6 +191,7 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
         }
         Op::BarFlag(id) => topbar_opts::toggle_flag(id),
         Op::ExplorerFlag(id) => explorer_opts::toggle(id),
+        Op::CtxOpt(id) => menu::custom_ui::toggle_opt(id),
         Op::Terminal => {
             use winrust_common::terminal;
             let done = if terminal::enabled() {

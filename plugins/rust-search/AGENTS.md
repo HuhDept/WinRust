@@ -25,7 +25,7 @@ service, or the journal is not read up to its end), it walks the folder after th
 | `battery.rs` | "Pause indexing on battery": holds the service's scans, journal tailing and snapshot writes while on battery; queries are still answered |
 | `watch.rs` | breaks off a pipe client that sends no request or does not read its answer |
 | `common.rs` | NTFS drive list and helpers shared by both programs |
-| `quick.rs` | instant rows above file results: calculator, Windows tools and settings by name |
+| `quick.rs` | instant rows above file results: calculator, Windows tools and settings by name, single settings of rust-settings (`common/src/settings/index.rs`) |
 | `recent.rs` | search history |
 | `run.rs`, `run/suggest.rs` | Run mode (Win+R through topbar), history, and suggestion ranking |
 | `regsweep.rs` | registry traces of a deleted file: scan, back up to a `.reg`, then delete |

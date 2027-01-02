@@ -73,7 +73,7 @@ pub(crate) fn shell_wait_ms(inp: ShellWaitInput) -> u32 {
 /// Inputs for steady-state `overlay.rs::overlay_watch()`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct OverlayWaitInput {
-    pub(crate) bar: TargetState,
+    pub(crate) bar: Option<TargetState>,
     pub(crate) desktop: Option<TargetState>,
     pub(crate) runtime: Option<TargetState>,
     pub(crate) stray_explorer_watch: bool,
@@ -88,7 +88,7 @@ pub(crate) struct OverlayWaitInput {
 /// Next wait duration in milliseconds for steady-state `overlay.rs::overlay_watch()`.
 pub(crate) fn overlay_wait_ms(inp: &OverlayWaitInput) -> u32 {
     let mut ms = MAX_WAIT_MS;
-    if inp.bar != TargetState::Handle || inp.bar_misses > 0 {
+    if matches!(inp.bar, Some(TargetState::Missing | TargetState::Fallback)) || inp.bar_misses > 0 {
         ms = ms.min(STEADY_FALLBACK_MS);
     }
     if matches!(inp.desktop, Some(TargetState::Missing | TargetState::Fallback)) || inp.desk_misses > 0 {
@@ -207,7 +207,7 @@ mod tests {
     #[test]
     fn overlay_wait_caps_at_60s_and_honors_earliest_deadline() {
         let base = OverlayWaitInput {
-            bar: TargetState::Handle,
+            bar: Some(TargetState::Handle),
             desktop: Some(TargetState::Handle),
             runtime: None,
             stray_explorer_watch: false,
@@ -219,11 +219,12 @@ mod tests {
             desk_misses: 0,
         };
         assert_eq!(overlay_wait_ms(&base), MAX_WAIT_MS);
+        assert_eq!(overlay_wait_ms(&OverlayWaitInput { bar: None, ..base }), MAX_WAIT_MS);
         // While Settings holds the lent mutex, cap wait at 3 s so releasing it is noticed promptly.
         assert_eq!(overlay_wait_ms(&OverlayWaitInput { explorer_lent: true, ..base }), STEADY_FALLBACK_MS);
 
         // Elevated topbar (ACCESS_DENIED) falls back to 3 s bounded polling.
-        assert_eq!(overlay_wait_ms(&OverlayWaitInput { bar: TargetState::Fallback, ..base }), STEADY_FALLBACK_MS);
+        assert_eq!(overlay_wait_ms(&OverlayWaitInput { bar: Some(TargetState::Fallback), ..base }), STEADY_FALLBACK_MS);
 
         // Night Light boundary in 12 s wakes in 12 s when all handles are held.
         assert_eq!(overlay_wait_ms(&OverlayWaitInput { night_light_ms: Some(12_000), ..base }), 12_000);

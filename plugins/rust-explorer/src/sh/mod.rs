@@ -19,10 +19,16 @@ mod menu_util;
 #[allow(clippy::duplicate_mod)]
 mod menu;
 mod ole_pump;
+mod quick_ext;
+mod modern_ext;
+mod modern_icon;
+mod modern_render;
 mod bg_menu;
 mod drop_async;
 mod drop_menu;
 mod drop_util;
+mod zip_drag;
+pub use zip_drag::try_zip_drag;
 mod drop;
 mod tab_drop;
 
@@ -42,6 +48,7 @@ pub use menu_util::{menu_msg, MenuChoice};
 pub(crate) use menu_util::{top_windows, keep_on_screen};
 
 pub use menu::{show, is_busy};
+pub(crate) use quick_ext::{QuickExtensions, append_quick_extensions};
 pub use bg_menu::{ShellEntry, show_desktop_bg, show_folder_bg};
 #[cfg(test)]
 pub use menu::menu_dump;

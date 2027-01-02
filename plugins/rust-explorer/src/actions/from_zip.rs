@@ -47,7 +47,7 @@ pub(super) fn taken_by_job(h: HWND, paths: &[PathBuf], open: bool) -> bool {
     true
 }
 
-/// A drag needs the files on disk before it starts, and taking much out of an archive froze the window (#3529): the job
+/// Fallback when the Shell cannot supply virtual files. Large synchronous extractions froze the window (#3529): the job
 /// takes it out to the clipboard instead, and the user is told to paste.
 pub(crate) fn drag_taken_by_job(h: HWND, paths: &[PathBuf]) -> bool {
     let busy = jobs::busy(); // then the job is refused with its own words

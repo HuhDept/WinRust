@@ -740,7 +740,10 @@ mod heading_tests {
             let glist = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | LVS_ICON | LVS_SHAREIMAGELISTS, 0, 0, 820, 760, h, ptr::null_mut(), inst, ptr::null());
             let himl = ImageList_Create(32, 32, ILC_COLOR32, 4, 4);
             SendMessageW(glist, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, himl as isize);
-            // Five groups of 72: G0 tail visible above the folded G1, seed block in G2, G4 head
+            // The viewport and icons have fixed pixel sizes. Set the grid in the
+            // same units so both edge groups fit even at high display scaling.
+            SendMessageW(glist, LVM_SETICONSPACING, 0, (76 << 16) | 76);
+            // G0 tail visible above the folded G1, seed block in G2, G4 head
             // visible below the folded G3 — apart stays true whichever outside group folds.
             for (i, title) in ["Group0", "Group1", "Group2", "Group3", "Group4"].iter().enumerate() {
                 let mut text = w(title);
@@ -782,7 +785,9 @@ mod heading_tests {
             assert_ne!(SendMessageW(glist, LVM_ISITEMVISIBLE, 71, 0), 0, "group 0 tail must be visible");
             assert_ne!(SendMessageW(glist, LVM_ISITEMVISIBLE, 170, 0), 0, "the seed must be visible");
             assert_ne!(SendMessageW(glist, LVM_ISITEMVISIBLE, 252, 0), 0, "group 4 head must be visible");
-            let pitch = SendMessageW(glist, LVM_GETITEMSPACING, 1, 0) & 0xFFFF;
+            // Place the same seed near the top on the next scroll. The small
+            // icon spacing is unrelated to the large-icon group geometry.
+            let seed_scroll = (rect_of(170).top - 40) as isize;
             let mut st = sample_state(r"C:\Groups", &["f"; 432]).into_inner();
             st.list = glist;
             st.glist = glist;
@@ -808,11 +813,12 @@ mod heading_tests {
             thumbq::THUMBS.prune_era(crate::wm::LISTING.bump());
             thumbq::THUMBS.look_at(snap1.0, snap1.1, true);
             set_thumb(top_visible_g0, -2);
-            SendMessageW(glist, LVM_SCROLL, 0, pitch);
+            SendMessageW(glist, LVM_SCROLL, 0, seed_scroll);
             assert_eq!(SendMessageW(glist, LVM_ISITEMVISIBLE, top_visible_g0, 0), 0, "the scroll took the top group-0 row offscreen");
             set_thumb(252, -2);
             MoveWindow(glist, 0, 0, 820, 300, 1); // shrink: the group-4 head leaves the screen, the range changes
             assert_eq!(SendMessageW(glist, LVM_ISITEMVISIBLE, 252, 0), 0, "the resize took the group-4 head offscreen");
+            assert_ne!(SendMessageW(glist, LVM_ISITEMVISIBLE, 170, 0), 0, "the seed stayed on screen");
             handlers::look_at_row(h, 170);
             let snap2 = thumbq::THUMBS.view_snapshot().0;
             assert_ne!(snap2, snap1, "the scroll changed the measured range (generation bump at the same seed)");
@@ -982,16 +988,16 @@ mod new_button_tests {
                 ST.with_borrow_mut(|st| st.dir = PathBuf::from(dir));
                 let boundary = sc(1100);
                 for cw in [sc(520), sc(760), boundary - 1] {
-                    let l = layout(cw, 3);
+                    let l = layout_for(cw, 3, false);
                     assert_eq!((l.pill.left, l.pill.right), (sc(12), cw - sc(12)));
                     assert!(l.pill.top > l.search.bottom);
-                    assert_eq!(l.pill.bottom - l.pill.top, sc(36));
-                    assert_eq!(l.pill.bottom + sc(8), chrome_height(cw));
+                    assert_eq!(l.pill.bottom - l.pill.top, sc(28));
+                    assert_eq!(l.pill.bottom + sc(3), chrome_height_for(cw, false));
                 }
-                let wide = layout(boundary, 3);
+                let wide = layout_for(boundary, 3, false);
                 assert_eq!(wide.pill.top, wide.search.top);
                 assert!(wide.pill.right < wide.search.left);
-                assert_eq!(chrome_height(boundary), sc(CHROME_H));
+                assert_eq!(chrome_height_for(boundary, false), sc(CHROME_H));
             }
         }
         set_dpi(96);
@@ -1004,7 +1010,7 @@ mod new_button_tests {
             set_dpi(dpi);
             for width in [150, 220, 260, 300, 340, 420, 449, 450, 760, 900, 980, 1099, 1100] {
                 let cw = sc(width);
-                let l = layout(cw, 1);
+                let l = layout_for(cw, 1, false);
                 assert!(l.more.right > l.more.left && l.back.right > l.back.left);
                 if width < 340 { assert_eq!(l.new.right, 0); }
                 for (i, r) in l.cmds.iter().enumerate() {
@@ -1128,16 +1134,17 @@ mod tab_overflow_tests {
                 let cw = sc(width_dip);
                 set_tabs(n, 0);
                 let l = layout(cw, n);
-                let tw = ((cw - sc(12) * 2 - sc(36)) / n as i32 - sc(4)).clamp(sc(44), sc(220));
+                let m = TabMetrics::current();
+                let tw = ((cw - m.pad * 2 - m.reserve_w) / n as i32 - m.gap).clamp(m.min_w, m.max_w);
                 assert_eq!((l.tab_first, l.tab_visible), (0, n), "dpi={dpi} w={width_dip} n={n}");
                 assert_eq!((l.tabs_prev.right, l.tabs_next.right), (0, 0));
                 assert!(!l.can_prev() && !l.can_next());
                 for i in 0..n {
-                    let left = sc(12) + i as i32 * (tw + sc(4));
+                    let left = m.pad + i as i32 * (tw + m.gap);
                     assert_eq!((l.tabs[i].left, l.tabs[i].right), (left, left + tw));
                 }
-                let px = l.tabs[n - 1].right + sc(4);
-                assert_eq!((l.plus.left, l.plus.right), (px, px + sc(26)));
+                let px = l.tabs[n - 1].right + m.gap;
+                assert_eq!((l.plus.left, l.plus.right), (px, px + m.plus_w));
                 assert!(l.plus.right <= cw - sc(12));
             }
         }
@@ -1260,5 +1267,41 @@ mod tab_overflow_tests {
         assert_eq!(tip_of(TAB + first_vis as i32), format!(r"C:\tab-{first_vis}"));
         set_tabs(0, 0);
         reset_tab_scroll();
+    }
+
+    #[test]
+    fn win11_chrome_places_address_above_command_bar_without_overlap() {
+        for dpi in [96, 144] {
+            set_dpi(dpi);
+            assert_eq!(chrome_height_for(sc(1400), true), sc(CHROME_H) + sc(31));
+            assert_eq!(chrome_height_for(sc(640), true), sc(CHROME_H) + sc(31));
+            for width in [200, 420, 720, 1000, 1400] {
+                let cw = sc(width);
+                let l = layout_for(cw, 2, true);
+                assert!(l.pill.right >= l.pill.left && l.pill.right <= cw, "pill bounds at w={width} dpi={dpi}");
+                if l.back.right > l.back.left {
+                    assert_eq!(l.pill.top, l.back.top, "address pill shares row 2 with nav buttons");
+                    assert!(l.back.right <= l.pill.left);
+                }
+                if l.search.right > l.search.left {
+                    assert_eq!(l.pill.top, l.search.top, "search shares row 2 with address pill");
+                    assert!(l.pill.right <= l.search.left);
+                }
+                // Command bar sits strictly below the address bar on row 3.
+                for r in [&l.new, &l.view, &l.side, &l.more].into_iter().chain(l.cmds.iter()) {
+                    if r.right > r.left {
+                        assert!(r.top >= l.pill.bottom, "command bar below address bar at w={width} dpi={dpi}");
+                        assert!(r.left >= 0 && r.right <= cw, "command bar in bounds at w={width} dpi={dpi}");
+                    }
+                }
+                let row3: Vec<RECT> = [&l.new, &l.view, &l.side, &l.more].into_iter().chain(l.cmds.iter()).copied().filter(|r| r.right > r.left).collect();
+                for (i, a) in row3.iter().enumerate() {
+                    for b in &row3[i + 1..] {
+                        assert!(a.right <= b.left || b.right <= a.left, "row 3 overlap at w={width} dpi={dpi}: ({},{},{},{}) vs ({},{},{},{})", a.left, a.top, a.right, a.bottom, b.left, b.top, b.right, b.bottom);
+                    }
+                }
+            }
+        }
+        set_dpi(96);
     }
 }
