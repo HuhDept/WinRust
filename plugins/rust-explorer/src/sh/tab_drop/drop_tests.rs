@@ -2,6 +2,7 @@ use std::{cell::Cell, path::PathBuf, rc::Rc};
 use windows::{core::*, Win32::{Foundation::*, System::{Com::IDataObject, Ole::*, SystemServices::MODIFIERKEYS_FLAGS}, UI::Shell::{IDropTargetHelper, IDropTargetHelper_Impl}}};
 
 mod virtual_files;
+pub(in crate::sh) mod rejected_images;
 
 #[test]
 fn only_programs_take_dropped_files() {
