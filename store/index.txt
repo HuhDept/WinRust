@@ -1,3 +1,4 @@
 # WinRust Store index: approved projects only.
 # file | commit | sha256 | name | category | author | repo
+View-Bar-Yandex-Music-v1.2.0-win-x64.zip | 7aed936da9c1732a7faf706fbe9e3bcadfd7949e | 5f7fbb8852d09adb990c7b8da920637dd334e2d3d30ace4ff73d42fafb4fca4a | View Bar Yandex Music | Mods | KA6AH550 | KA6AH550/view-bar-yandex-music
 deskgrid.zip | 29dea153ffdede06bda128717e1d958e992edc91 | f7dadce8bd1841f1457c9b33a364027cc949702b8c3490519433e16309708271 | DeskGrid | Apps | Kavin-Amudhan | Kavin-Amudhan/DeskGrid
