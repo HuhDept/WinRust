@@ -9,14 +9,13 @@ const ROUND: f32 = 30.0;
 /// Tira "(feat. ...)", "- Remastered" e parecidos, que so diminuiriam a letra.
 fn short(title: &str) -> String {
     let mut s = String::new();
-    let mut close = None;
+    let mut depth = 0; // "(Remix [Extended])" so acaba no ultimo parentese
     let chars: Vec<char> = title.chars().collect();
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
-        if close.is_none() && (c == '(' || c == '[') && chars[i..].iter().any(|c| matches!(c, ')' | ']')) { close = Some(()); while s.ends_with(' ') { s.pop(); } }
-        if close.is_none() { s.push(c) }
-        if matches!(c, ')' | ']') { close = None }
+        if (c == '(' || c == '[') && chars[i..].iter().any(|c| matches!(c, ')' | ']')) { depth += 1; while depth == 1 && s.ends_with(' ') { s.pop(); } }
+        if depth == 0 { s.push(c) } else if matches!(c, ')' | ']') { depth -= 1 }
         i += 1;
     }
     for dash in [" - ", " – "] { if let Some(p) = s.find(dash) { s.truncate(p) } }
@@ -140,6 +139,8 @@ mod tests {
         assert_eq!(short("Midnight Circuit (Extended Mix)"), "Midnight Circuit");
         assert_eq!(short("Song [feat. X] - 2011 Remastered"), "Song");
         assert_eq!(short("(You)"), "(You)");
+        assert_eq!(short("Song (Remix [Extended])"), "Song");
+        assert_eq!(short("Song (feat. X (Y)) Two"), "Song Two");
         assert!(short(&"palavra ".repeat(12)).chars().count() <= 44);
     }
     #[test]
