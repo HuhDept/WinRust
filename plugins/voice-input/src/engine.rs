@@ -10,12 +10,6 @@ struct CachedModels {
 
 static CACHE: Mutex<Option<CachedModels>> = Mutex::new(None);
 
-pub fn clear_cache() {
-    if let Ok(mut guard) = CACHE.lock() {
-        *guard = None;
-    }
-}
-
 pub fn pcm16_le_to_f32(samples: &[u8]) -> Result<Vec<f32>, String> {
     if !samples.len().is_multiple_of(2) {
         return Err(t!(

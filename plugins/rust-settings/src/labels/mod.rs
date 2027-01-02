@@ -32,6 +32,9 @@ pub(super) fn page_for(arg: &str) -> usize {
 pub(super) fn page_for_with(arg: &str, has_topbar: bool) -> usize {
     let a = arg.to_ascii_lowercase();
     // "ms-settings:defaultapps" also contains another page's word "apps"
+    if a.contains("voice") {
+        return 1;
+    }
     if a.contains("defaultapps") {
         return DEFAULT_APPS_PAGE;
     }

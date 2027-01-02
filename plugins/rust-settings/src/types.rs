@@ -127,6 +127,7 @@ pub(crate) enum Op {
     HotName, // asks for the hotspot's network name
     HotPass, // asks for the hotspot's password
     UiLang, // the language of every WinRust program
+    VoiceLang,
     MiniButton,
     Look(u8), Aurora, Terminal, // WinRust look settings (look.rs), the Aurora backdrop toggle (glass/back.rs), the WinRust look in Windows Terminal
     Appearance(crate::look::Appearance),
@@ -232,6 +233,8 @@ pub(crate) enum Cmd {
     CopyWindowsInfo(String),
     /// Copies only the displayed processor and memory from About.
     CopyHardwareInfo(String),
+    VoiceDownload,
+    VoiceRemove,
 }
 pub(crate) struct Page {
     pub(crate) title: String,

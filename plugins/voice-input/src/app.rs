@@ -1,9 +1,7 @@
-mod motion;
 mod overlay;
 mod session;
-use crate::{accessibility, audio::Recording, engine, native::*, settings};
-use overlay::{animate, animation_phase, layout};
-pub(crate) use session::View;
+use crate::{accessibility, audio::Recording, dot_scope, engine, native::*, settings};
+use overlay::{animate, layout};
 use session::Session;
 use std::cell::RefCell;
 use std::time::Instant;
@@ -13,10 +11,24 @@ struct State {
     focus: Option<accessibility::Focused>,
     shown_at: Option<Instant>,
     fade_done: bool,
-    motion: motion::Motion,
+    last_tick: Option<Instant>,
+    scope: dot_scope::Scope,
     level: f32,
 }
+
 impl State {
+    fn new() -> Self {
+        Self {
+            session: Session::Idle,
+            focus: None,
+            shown_at: None,
+            fade_done: false,
+            last_tick: None,
+            scope: dot_scope::Scope::new(),
+            level: 0.0,
+        }
+    }
+
     fn refresh(&mut self, current: impl FnOnce() -> Option<accessibility::Focused>) {
         if matches!(self.session, Session::Idle) {
             self.focus = current();
@@ -29,10 +41,7 @@ impl State {
 }
 
 thread_local! {
-    static STATE: RefCell<State> = const { RefCell::new(State {
-        session: Session::Idle, focus: None, shown_at: None, fade_done: false,
-        motion: motion::Motion::new(), level: 0.0
-    }) };
+    static STATE: RefCell<State> = RefCell::new(State::new());
 }
 
 fn alert(s: &str) {
@@ -111,7 +120,7 @@ unsafe extern "system" fn wnd(
     unsafe {
         if m == winrust_common::style::msg() {
             winrust_common::style::reload();
-            InvalidateRect(h, std::ptr::null(), 0);
+            layout(h, false);
             return 0;
         }
         match m {
@@ -125,11 +134,18 @@ unsafe extern "system" fn wnd(
                 }
                 0
             }
-            0x205 | 0x8020 => {
+            0x205 => {
+                let idle = STATE.with(|s| matches!(s.borrow().session, Session::Idle));
+                if idle {
+                    settings::show_menu(h);
+                }
+                0
+            }
+            0x8020 => {
                 let idle = STATE.with(|s| matches!(s.borrow().session, Session::Idle));
                 if idle {
                     ShowWindow(h, 0);
-                    settings::show();
+                    settings::open();
                 }
                 0
             }
@@ -140,7 +156,7 @@ unsafe extern "system" fn wnd(
                 }
                 if crate::catalog::selection().is_none() {
                     ShowWindow(h, 0);
-                    settings::show();
+                    settings::open();
                     return 0;
                 }
                 let current = accessibility::editable();
@@ -186,11 +202,9 @@ unsafe extern "system" fn wnd(
                 0
             }
             0x0f => {
-                let (view, level) = STATE.with(|s| {
-                    s.try_borrow()
-                        .map_or((View::Idle, 0.0), |s| (s.session.view(Instant::now()), s.level))
-                });
-                crate::theme::paint_overlay(h, &view, animation_phase(), level);
+                let mut p = Paint::default();
+                BeginPaint(h, &mut p);
+                EndPaint(h, &p);
                 0
             }
             0x02e0 => {
@@ -209,10 +223,14 @@ unsafe extern "system" fn wnd(
 pub fn run() {
     unsafe {
         let settings_only = winrust_common::launch::args().any(|a| a == "--settings");
+        if settings_only {
+            settings::open();
+            return;
+        }
         let mutex = CreateMutexW(
             std::ptr::null_mut(),
             0,
-            wide("Local\\WinRustVoiceInput").as_ptr(),
+            wide(r"Local\WinRustVoiceInput").as_ptr(),
         );
         let already_running = GetLastError() == 183;
         if already_running {
@@ -238,8 +256,8 @@ pub fn run() {
             0x80000000,
             0,
             0,
-            40,
-            40,
+            62,
+            62,
             0,
             0,
             inst,
@@ -250,16 +268,14 @@ pub fn run() {
             return;
         }
         SetTimer(h, 1, 400, 0);
-        SetTimer(h, 2, 33, 0);
-        if settings_only || crate::catalog::selection().is_none() {
-            settings::show();
+        SetTimer(h, 2, 16, 0);
+        if crate::catalog::selection().is_none() {
+            settings::open();
         }
         let mut msg = Msg::default();
         while winrust_common::msg::next(&mut msg) {
-            if !settings::dialog_message(&mut msg) {
-                TranslateMessage(&msg);
-                DispatchMessageW(&msg);
-            }
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
         }
         if mutex != 0 {
             CloseHandle(mutex);
@@ -273,14 +289,7 @@ mod tests {
 
     #[test]
     fn focus_change_resize_and_loss_replace_the_entire_snapshot() {
-        let mut state = State {
-            session: Session::Idle,
-            focus: None,
-            shown_at: None,
-            fade_done: false,
-            motion: motion::Motion::new(),
-            level: 0.0,
-        };
+        let mut state = State::new();
         let field = |id, bounds| {
             Some(accessibility::Focused {
                 target: (1, id),

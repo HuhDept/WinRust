@@ -50,19 +50,13 @@ unsafe extern "system" {
     pub fn PostMessageW(h: Handle, m: u32, w: usize, l: isize) -> i32;
     pub fn PostQuitMessage(code: i32);
     pub fn MessageBoxW(h: Handle, text: *const u16, title: *const u16, flags: u32) -> i32;
-    pub fn InvalidateRect(h: Handle, rect: *const Rect, erase: i32) -> i32;
     pub fn BeginPaint(h: Handle, paint: *mut Paint) -> Handle;
     pub fn EndPaint(h: Handle, paint: *const Paint) -> i32;
-    pub fn DrawTextW(dc: Handle, s: *const u16, n: i32, rect: *mut Rect, flags: u32) -> i32;
-    pub fn SetWindowTextW(h: Handle, s: *const u16) -> i32;
 }
 pub use windows_sys::Win32::Graphics::Gdi::PAINTSTRUCT as Paint;
 #[link(name = "gdi32")]
 unsafe extern "system" {
-    pub fn CreateSolidBrush(color: u32) -> Handle;
     pub fn DeleteObject(obj: Handle) -> i32;
-    pub fn SetTextColor(dc: Handle, color: u32) -> u32;
-    pub fn SetBkMode(dc: Handle, mode: i32) -> i32;
 }
 #[link(name = "kernel32")]
 unsafe extern "system" {
@@ -74,16 +68,12 @@ pub fn wide(s: &str) -> Vec<u16> {
 
 #[link(name = "user32")]
 unsafe extern "system" {
-    pub fn SendMessageW(h: Handle, m: u32, w: usize, l: isize) -> isize;
-    pub fn EnableWindow(h: Handle, enable: i32) -> i32;
     pub fn IsWindowVisible(h: Handle) -> i32;
-    pub fn IsDialogMessageW(h: Handle, msg: *mut Msg) -> i32;
     pub fn SetForegroundWindow(h: Handle) -> i32;
     pub fn FindWindowW(class: *const u16, title: *const u16) -> Handle;
 }
 #[link(name = "gdi32")]
 unsafe extern "system" {
-    pub fn GetStockObject(index: i32) -> Handle;
 }
 #[link(name = "kernel32")]
 unsafe extern "system" {
@@ -94,8 +84,6 @@ unsafe extern "system" {
 
 #[link(name = "user32")]
 unsafe extern "system" {
-    pub fn GetWindowTextLengthW(h: Handle) -> i32;
-    pub fn GetWindowTextW(h: Handle, text: *mut u16, max: i32) -> i32;
 }
 
 #[link(name = "user32")]

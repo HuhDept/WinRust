@@ -27,19 +27,9 @@ pub fn load() {
 
 pub fn choice() -> usize { CHOICE.load(Relaxed) as usize }
 
+#[cfg(test)]
 pub fn labels() -> impl Iterator<Item = &'static str> {
     std::iter::once("WinRust").chain(LANGUAGES.iter().map(|(lang, _)| lang.name()))
-}
-
-pub fn save(index: usize) -> Result<(), String> {
-    let code = if index == 0 { "auto" } else {
-        LANGUAGES.get(index - 1).ok_or("Invalid language")?.1
-    };
-    let path = path()?;
-    std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
-    std::fs::write(path, code).map_err(|e| e.to_string())?;
-    CHOICE.store(index as u8, Relaxed);
-    Ok(())
 }
 
 pub fn lang() -> Lang {

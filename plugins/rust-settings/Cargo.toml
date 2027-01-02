@@ -5,6 +5,7 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 
 [dependencies]
+flate2 = "1"
 windows-collections = "0.3"
 winrust-picker = { path = "../rust-explorer/picker" }
 winrust-common = { path = "../../common", features = ["ed25519-dalek", "audio", "radios", "dwrite", "caelestia", "packaged-contextmenu"] }

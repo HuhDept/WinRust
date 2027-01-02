@@ -1,5 +1,3 @@
-use winrust_common::Lang;
-
 pub fn display_name(code: &str) -> &'static str {
     match code {
         "af" => "Afrikaans",
@@ -78,26 +76,5 @@ pub fn display_name(code: &str) -> &'static str {
         "zh-Hans" => "Chinese (Simplified)",
         "zh-Hant" => "Chinese (Traditional)",
         _ => "Unknown",
-    }
-}
-
-pub fn default_code_for_ui_lang(lang: Lang) -> &'static str {
-    match lang {
-        Lang::En => "en",
-        Lang::Ru => "ru",
-        Lang::Ja => "ja",
-        Lang::Pt => "pt",
-        Lang::Zh => "zh-Hans",
-        Lang::ZhTw => "zh-Hant",
-        Lang::Cs => "cs",
-        Lang::Es => "es",
-        Lang::De => "de",
-        Lang::Fr => "fr",
-        Lang::Tr => "tr",
-        Lang::Ko => "ko",
-        Lang::Uk => "uk",
-        Lang::Ar => "ar",
-        Lang::Pl => "pl",
-        _ => "en",
     }
 }

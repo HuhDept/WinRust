@@ -17,7 +17,7 @@ mod app;
 mod audio;
 mod catalog;
 mod catalog_names;
-mod download;
+mod dot_scope;
 mod engine;
 #[cfg(windows)]
 mod mailbox;

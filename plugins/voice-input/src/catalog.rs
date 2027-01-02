@@ -150,10 +150,7 @@ pub fn is_installed_in(root: &Path, entry: &LanguageEntry) -> bool {
     non_empty_file(&vad_path(root)) && non_empty_file(&pack_path(root, entry))
 }
 
-pub fn is_installed(entry: &LanguageEntry) -> bool {
-    root().is_ok_and(|r| is_installed_in(&r, entry))
-}
-
+#[cfg(test)]
 pub fn installed_languages_in(root: &Path) -> Vec<&'static LanguageEntry> {
     languages().iter().filter(|e| is_installed_in(root, e)).collect()
 }
@@ -168,6 +165,7 @@ pub fn selection() -> Option<&'static LanguageEntry> {
     root().ok().and_then(|r| selection_in(&r))
 }
 
+#[cfg(test)]
 fn write_atomic_text(path: &Path, contents: &str) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -184,6 +182,7 @@ fn write_atomic_text(path: &Path, contents: &str) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(test)]
 pub fn select_in(root: &Path, code: &str) -> Result<&'static LanguageEntry, String> {
     let entry = find_language(code).ok_or_else(|| {
         t!("Неподдерживаемый язык", "Unsupported language", tw: "不支援的語言", zh: "不支持的语言").to_owned()
@@ -195,10 +194,7 @@ pub fn select_in(root: &Path, code: &str) -> Result<&'static LanguageEntry, Stri
     Ok(entry)
 }
 
-pub fn select(code: &str) -> Result<&'static LanguageEntry, String> {
-    select_in(&root()?, code)
-}
-
+#[cfg(test)]
 pub fn remove_in(root: &Path, code: &str) -> Result<(), String> {
     let entry = find_language(code).ok_or_else(|| {
         t!("Неподдерживаемый язык", "Unsupported language", tw: "不支援的語言", zh: "不支持的语言").to_owned()
@@ -224,15 +220,6 @@ pub fn remove_in(root: &Path, code: &str) -> Result<(), String> {
         let _ = fs::remove_file(vad_path(root));
     }
     Ok(())
-}
-
-pub fn remove(code: &str) -> Result<(), String> {
-    remove_in(&root()?, code)
-}
-
-pub fn suggested_default_language() -> &'static LanguageEntry {
-    let code = catalog_names::default_code_for_ui_lang(crate::ui_language::lang());
-    find_language(code).or_else(|| find_language("en")).expect("en in catalog")
 }
 
 #[cfg(test)]

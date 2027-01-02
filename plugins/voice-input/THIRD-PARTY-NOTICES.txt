@@ -32,3 +32,10 @@ Third-Party Notices for WinRust Voice Input
    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
    SOFTWARE.
+
+3. Hex (Dot Scope oscilloscope & spring simulation)
+   Repository: https://github.com/anomalyco/hex
+   License: MIT License
+
+   Portions of src/dot_scope/ and src/theme/art.rs are adapted from Hex's
+   MIT-licensed dot-scope HUD and spring simulation.

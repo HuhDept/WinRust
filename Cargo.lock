@@ -2589,6 +2589,7 @@ name = "rust-settings"
 version = "0.1.0"
 dependencies = [
  "embed-resource",
+ "flate2",
  "windows 0.62.2",
  "windows-collections 0.3.2",
  "windows-sys 0.61.2",
@@ -3357,7 +3358,6 @@ name = "voice-input"
 version = "0.2.0"
 dependencies = [
  "embed-resource",
- "flate2",
  "serde",
  "serde_json",
  "tinyasr",

@@ -1,6 +1,7 @@
 use crate::audio::{LIMIT_SECONDS, MIN_BYTES};
 use std::time::Instant;
 
+#[cfg(test)]
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum View {
     Idle,
@@ -16,6 +17,7 @@ pub(super) enum Session<R> {
 }
 
 impl<R> Session<R> {
+    #[cfg(test)]
     pub(super) fn view(&self, now: Instant) -> View {
         match self {
             Self::Idle => View::Idle,

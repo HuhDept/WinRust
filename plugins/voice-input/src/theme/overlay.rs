@@ -1,6 +1,7 @@
-use super::*;
 use super::art::{self, Mode};
-use crate::app::View;
+use crate::dot_scope;
+use crate::native::*;
+use std::ffi::c_void;
 
 #[repr(C)]
 struct BitmapHeader {
@@ -17,58 +18,112 @@ struct BitmapHeader {
     colors_important: u32,
 }
 
-#[link(name = "gdi32")]
-unsafe extern "system" {
-    fn StretchDIBits(dc: Handle, x: i32, y: i32, w: i32, h: i32,
-        sx: i32, sy: i32, sw: i32, sh: i32, bits: *const u32,
-        info: *const BitmapHeader, usage: u32, op: u32) -> i32;
+#[repr(C)]
+struct Size {
+    cx: i32,
+    cy: i32,
 }
+
+#[repr(C)]
+struct BlendFunction {
+    blend_op: u8,
+    blend_flags: u8,
+    source_constant_alpha: u8,
+    alpha_format: u8,
+}
+
 #[link(name = "user32")]
 unsafe extern "system" {
-    fn SetWindowRgn(hwnd: Handle, region: Handle, redraw: i32) -> i32;
+    fn GetDC(hwnd: Handle) -> Handle;
+    fn ReleaseDC(hwnd: Handle, dc: Handle) -> i32;
+    fn UpdateLayeredWindow(
+        hwnd: Handle,
+        dst_dc: Handle,
+        dst_pt: *const Point,
+        size: *const Size,
+        src_dc: Handle,
+        src_pt: *const Point,
+        key: u32,
+        blend: *const BlendFunction,
+        flags: u32,
+    ) -> i32;
 }
 
-pub(crate) fn overlay_shape(hwnd: Handle, width: i32, height: i32) {
-    unsafe {
-        let region = CreateRoundRectRgn(0, 0, width, height, height, height);
-        if SetWindowRgn(hwnd, region, 1) == 0 { DeleteObject(region); }
+#[link(name = "gdi32")]
+unsafe extern "system" {
+    fn CreateCompatibleDC(dc: Handle) -> Handle;
+    fn DeleteDC(dc: Handle) -> i32;
+    fn CreateDIBSection(
+        dc: Handle,
+        info: *const BitmapHeader,
+        usage: u32,
+        bits: *mut *mut c_void,
+        section: Handle,
+        offset: u32,
+    ) -> Handle;
+    fn SelectObject(dc: Handle, obj: Handle) -> Handle;
+}
+
+pub(crate) fn present_overlay(
+    hwnd: Handle,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+    scale_factor: f32,
+    mode: Mode,
+    pill_w: f32,
+    pill_h: f32,
+    frame: dot_scope::Frame,
+    dots: &[[f32; 2]; dot_scope::COLS * dot_scope::ROWS],
+    opacity: u8,
+) {
+    if w <= 0 || h <= 0 {
+        return;
     }
-}
-
-pub(crate) fn paint_overlay(hwnd: Handle, view: &View, phase: f32, level: f32) {
+    let pixels = art::render(w, h, scale_factor, mode, pill_w, pill_h, frame, dots);
+    let info = BitmapHeader {
+        size: std::mem::size_of::<BitmapHeader>() as u32,
+        width: w,
+        height: -h,
+        planes: 1,
+        bit_count: 32,
+        compression: 0,
+        size_image: 0,
+        x_ppm: 0,
+        y_ppm: 0,
+        colors_used: 0,
+        colors_important: 0,
+    };
     unsafe {
-        let mut client = Rect::default();
-        GetClientRect(hwnd, &mut client);
-        let (w, h) = (client.right, client.bottom);
-        if w <= 0 || h <= 0 { return; }
-        let mode = match view {
-            View::Idle => Mode::Idle,
-            View::Recording { near_limit: true, .. } => Mode::Warning,
-            View::Recording { .. } => Mode::Recording,
-            View::Processing => Mode::Processing,
-        };
-        let pixels = art::render(w, h, mode, phase, level);
-        let info = BitmapHeader {
-            size: std::mem::size_of::<BitmapHeader>() as u32,
-            width: w, height: -h, planes: 1, bit_count: 32, compression: 0,
-            size_image: 0, x_ppm: 0, y_ppm: 0, colors_used: 0, colors_important: 0,
-        };
-        let mut p = Paint::default();
-        let dc = BeginPaint(hwnd, &mut p);
-        StretchDIBits(dc, 0, 0, w, h, 0, 0, w, h, pixels.as_ptr(), &info, 0, 0x00cc0020);
-        if w >= h * 5 / 2 {
-            let d = dpi(hwnd);
-            let s = |n| scale(d, n);
-            let label = match view {
-                View::Idle => None,
-                View::Recording { elapsed, .. } => Some(elapsed.as_str()),
-                View::Processing => Some(t!("Обработка", "Processing", tw: "辨識中", zh: "处理中")),
-            };
-            if let Some(label) = label {
-                text(dc, label, rect(s(5), 0, s(82), h), resources(d).small,
-                    pal().text, 0x1 | 0x4 | 0x20);
-            }
+        let screen_dc = GetDC(0);
+        if screen_dc == 0 {
+            return;
         }
-        EndPaint(hwnd, &p);
+        let mem_dc = CreateCompatibleDC(screen_dc);
+        if mem_dc != 0 {
+            let mut bits: *mut c_void = std::ptr::null_mut();
+            let bmp = CreateDIBSection(mem_dc, &info, 0, &mut bits, 0, 0);
+            if bmp != 0 && !bits.is_null() {
+                std::ptr::copy_nonoverlapping(pixels.as_ptr(), bits.cast::<u32>(), pixels.len());
+                let old = SelectObject(mem_dc, bmp);
+                let dst_pt = Point { x, y };
+                let src_pt = Point { x: 0, y: 0 };
+                let size = Size { cx: w, cy: h };
+                let blend = BlendFunction {
+                    blend_op: 0,
+                    blend_flags: 0,
+                    source_constant_alpha: opacity,
+                    alpha_format: 1, // AC_SRC_ALPHA
+                };
+                UpdateLayeredWindow(hwnd, screen_dc, &dst_pt, &size, mem_dc, &src_pt, 0, &blend, 2);
+                SelectObject(mem_dc, old);
+                DeleteObject(bmp);
+            } else if bmp != 0 {
+                DeleteObject(bmp);
+            }
+            DeleteDC(mem_dc);
+        }
+        ReleaseDC(0, screen_dc);
     }
 }

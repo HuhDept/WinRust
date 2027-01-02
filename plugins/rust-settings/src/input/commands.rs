@@ -234,6 +234,8 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                         }
                     }
                     Cmd::WinRustUpdate => check_winrust_for_channel(),
+                    Cmd::VoiceDownload => crate::voice_input::download(),
+                    Cmd::VoiceRemove => crate::voice_input::remove(),
                     Cmd::WinRustApply(ver) => run_winrust_apply(ver.clone()),
                     Cmd::WinRustRestart(id) => run_winrust_restart(Some(id)),
                     Cmd::WinRustRestartAll => run_winrust_restart(None),

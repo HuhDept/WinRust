@@ -1,48 +1,98 @@
 use super::*;
-
-#[link(name = "user32")]
-unsafe extern "system" {
-    fn SetLayeredWindowAttributes(hwnd: Handle, key: u32, alpha: u8, flags: u32) -> i32;
-}
+use crate::dot_scope;
+use crate::theme::art::Mode;
 
 pub(super) fn layout(hwnd: Handle, refresh: bool) {
-    let (position, width, height, newly_shown) = STATE.with(|s| {
+    let now = Instant::now();
+    let render_args = STATE.with(|s| {
         let mut s = s.borrow_mut();
-        if refresh { s.refresh(accessibility::editable); }
+        if refresh {
+            s.refresh(accessibility::editable);
+        }
         let d = crate::theme::dpi(hwnd);
-        let height = crate::theme::scale(d, crate::theme::BUTTON);
-        let full_width = crate::theme::scale(d, crate::theme::EXPANDED);
-        let expanded_position = s.focus.as_ref()
-            .and_then(|f| accessibility::fit_to_monitor(f, full_width, height));
-        let now = Instant::now();
-        let expanded = !matches!(s.session, Session::Idle);
-        s.motion.aim(expanded && expanded_position.is_some(), now);
-        let width = crate::theme::scale(d, s.motion.width(now).round() as i32).max(height);
-        // Keep the microphone fixed at the right edge of the fitted panel.
-        // Every intermediate rectangle stays inside the safe expanded area.
-        let position = if let Some((x, y)) = expanded_position {
-            Some(((x + full_width - width, y), width))
-        } else {
-            s.focus.as_ref().and_then(|f| accessibility::fit_to_monitor(f, height, height))
-                .map(|pos| (pos, height))
+        let scale_f = d as f32 / 96.0;
+        let pad = crate::theme::scale(d, crate::theme::SHADOW_PAD);
+
+        let phase = match s.session {
+            Session::Idle => dot_scope::Phase::Idle,
+            Session::Recording(..) => dot_scope::Phase::Recording,
+            Session::Processing | Session::Exiting => dot_scope::Phase::Processing,
         };
-        let newly_shown = position.is_some() && s.shown_at.is_none();
-        if newly_shown { s.shown_at = Some(Instant::now()); s.fade_done = false; }
-        if position.is_none() { s.shown_at = None; }
-        let (position, width) = position.map_or((None, height), |(p, w)| (Some(p), w));
-        (position, width, height, newly_shown)
-    });
-    unsafe {
-        if let Some((x, y)) = position {
-            if newly_shown { SetLayeredWindowAttributes(hwnd, 0, 0, 2); }
-            let mut old = Rect::default();
-            let known = GetWindowRect(hwnd, &mut old) != 0;
-            let resized = !known || old.right - old.left != width || old.bottom - old.top != height;
-            if resized || newly_shown { crate::theme::overlay_shape(hwnd, width, height); }
-            if resized || newly_shown || old.left != x || old.top != y {
-                SetWindowPos(hwnd, -1, x, y, width, height, 0x0010 | 0x0040);
+        s.scope.set_phase(phase);
+        let dt = s
+            .last_tick
+            .replace(now)
+            .map_or(1.0 / 60.0, |prev| now.duration_since(prev).as_secs_f32());
+        let level = s.level;
+        let frame = s.scope.step(dt, level);
+
+        let (mode, pill_w, pill_h) = match phase {
+            dot_scope::Phase::Idle => (Mode::Idle, crate::theme::BUTTON as f32, crate::theme::BUTTON as f32),
+            dot_scope::Phase::Recording => (Mode::Recording, frame.width, crate::theme::PILL_H as f32),
+            dot_scope::Phase::Processing => (Mode::Processing, frame.width, crate::theme::PILL_H as f32),
+        };
+
+        let content_w = (pill_w * scale_f).round() as i32;
+        let content_h = (pill_h * scale_f).round() as i32;
+        let full_w = crate::theme::scale(d, crate::theme::PILL_W);
+        let full_h = crate::theme::scale(d, crate::theme::BUTTON.max(crate::theme::PILL_H));
+
+        let pos = s.focus.as_ref().and_then(|f| {
+            if let Some((fx, fy)) = accessibility::fit_to_monitor(f, full_w, full_h) {
+                Some((fx + full_w - content_w, fy + (full_h - content_h) / 2))
+            } else {
+                accessibility::fit_to_monitor(f, content_w, content_h)
             }
-            InvalidateRect(hwnd, std::ptr::null(), 0);
+        });
+
+        let newly_shown = pos.is_some() && s.shown_at.is_none();
+        if newly_shown {
+            s.shown_at = Some(now);
+            s.fade_done = false;
+        }
+        if pos.is_none() {
+            s.shown_at = None;
+            s.fade_done = false;
+        }
+        let opacity = s.shown_at.map_or(0u8, |shown| {
+            if s.fade_done {
+                255
+            } else {
+                let ms = now.duration_since(shown).as_millis();
+                if ms >= 180 {
+                    s.fade_done = true;
+                    255
+                } else {
+                    let t = ms as f32 / 180.0;
+                    (255.0 * (1.0 - (1.0 - t).powi(3))) as u8
+                }
+            }
+        });
+
+        pos.map(|(x, y)| {
+            (
+                x - pad,
+                y - pad,
+                content_w + pad * 2,
+                content_h + pad * 2,
+                scale_f,
+                mode,
+                pill_w,
+                pill_h,
+                frame,
+                s.scope.dots,
+                opacity,
+                newly_shown,
+            )
+        })
+    });
+
+    unsafe {
+        if let Some((x, y, w, h, scale_f, mode, pill_w, pill_h, frame, dots, opacity, newly_shown)) = render_args {
+            crate::theme::present_overlay(hwnd, x, y, w, h, scale_f, mode, pill_w, pill_h, frame, &dots, opacity);
+            if newly_shown {
+                SetWindowPos(hwnd, -1, x, y, w, h, 0x0010 | 0x0040 | 0x0001 | 0x0002);
+            }
         } else {
             ShowWindow(hwnd, 0);
         }
@@ -50,37 +100,19 @@ pub(super) fn layout(hwnd: Handle, refresh: bool) {
 }
 
 pub(super) fn animate(hwnd: Handle) {
-    let now = Instant::now();
-    let (alpha, active, moving) = STATE.with(|s| {
+    let should_draw = STATE.with(|s| {
         let mut s = s.borrow_mut();
+        if s.shown_at.is_none() {
+            return false;
+        }
         let input = match &mut s.session {
             Session::Recording(rec, _) => rec.level(),
             _ => 0.0,
         };
-        let gain = if input > s.level { 0.65 } else { 0.22 };
-        s.level += (input - s.level) * gain;
-        if s.level < 0.005 { s.level = 0.0; }
-        let alpha = s.shown_at.and_then(|shown| {
-            if s.fade_done { return None; }
-            let ms = now.duration_since(shown).as_millis();
-            if ms >= 220 {
-                s.fade_done = true;
-                Some(255)
-            } else {
-                let t = ms as f32 / 220.0;
-                Some((255.0 * (1.0 - (1.0 - t).powi(3))) as u8)
-            }
-        });
-        (alpha, s.shown_at.is_some() && !matches!(s.session, Session::Idle),
-            s.shown_at.is_some() && s.motion.running(now))
+        s.level = input;
+        !matches!(s.session, Session::Idle) || !s.fade_done
     });
-    if moving { layout(hwnd, false); }
-    unsafe {
-        if let Some(alpha) = alpha { SetLayeredWindowAttributes(hwnd, 0, alpha, 2); }
-        if active { InvalidateRect(hwnd, std::ptr::null(), 0); }
+    if should_draw {
+        layout(hwnd, false);
     }
-}
-pub(super) fn animation_phase() -> f32 {
-    static CLOCK: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
-    CLOCK.get_or_init(Instant::now).elapsed().as_secs_f32() % 10.0
 }
