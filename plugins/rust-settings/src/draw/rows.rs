@@ -323,13 +323,12 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                     }
                     ink.body(14.5, label, lab, t.fg, DT_LEFT);
                     let (v, measured) = match value(i, row) {
-                        Some(Value::Kelvin(Some(k))) => (Some(winrust_common::night_light::fraction(k)), format!("{k} K")),
                         Some(Value::Level(v)) => (v, percent_text(v)),
                         _ => (None, percent_text(None)),
                     };
                     let colors = if matches!(dial, Dial::Bright) { glass::blue(&t) } else { glass::sound(&t) };
                     glass::with_canvas(mem, |g| glass::slider(g, l, rt, (r.top + r.bottom) / 2, v, colors, &t, a.dpi));
-                    ink.body(if matches!(dial, Dial::Night) { 13.0 } else { 14.5 }, &measured, RECT { left: l - p(64), right: l - p(16), ..inner }, t.dim, DT_RIGHT);
+                    ink.body(14.5, &measured, RECT { left: l - p(64), right: l - p(16), ..inner }, t.dim, DT_RIGHT);
                 }
             }
         }

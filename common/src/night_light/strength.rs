@@ -6,6 +6,11 @@ pub(super) fn kelvin(percent: u32) -> u32 {
     6500 - 53 * percent.min(100)
 }
 
+/// The strength from 0 to 100, as Windows' own slider counts it.
+pub fn percent(k: u32) -> u32 {
+    (fraction(k) * 100.0).round() as u32
+}
+
 pub fn fraction(k: u32) -> f32 {
     (6500 - k.clamp(1200, 6500)) as f32 / 5300.0
 }
@@ -107,9 +112,11 @@ mod tests {
         for level in 0..=100 {
             assert_eq!(edit(&mut d, kelvin(level), false, 0), Some(true));
             assert_eq!(read(&d), Some(kelvin(level)));
+            assert_eq!(percent(kelvin(level)), level);
         }
         assert_eq!(&d[15..], &before[15..]);
         assert_eq!((kelvin(0), kelvin(50), kelvin(100)), (6500, 3850, 1200));
+        assert_eq!((percent(6500), percent(4000), percent(1200)), (0, 47, 100));
     }
 
     #[test]

@@ -6,7 +6,7 @@ mod strength;
 mod tests;
 
 pub use preview::{end_drag, lock as try_edit, set_level, shutdown};
-pub use strength::fraction;
+pub use strength::{fraction, percent};
 #[cfg(not(test))]
 use crate::{install::settings_installed, reg, settings::explorer_shell, windows_build};
 #[cfg(test)]
