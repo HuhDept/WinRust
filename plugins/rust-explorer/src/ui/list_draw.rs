@@ -240,9 +240,12 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             let row_r = rc(0, r.top, cr.right, r.bottom);
             fill_rect_solid(dc, &row_r, row_bg);
             if hdr {
-                // a group heading: a chevron (folded / unfolded) and its name in the accent colour, never highlighted
+                // a group heading: left chevron folds, title/middle selects all items in the group
                 let folded = ST.with_borrow(|st| st.collapsed.contains(&name[1..]));
-                draw_group_heading(dc, rc(r.left, r.top, right, r.bottom), &name[1..], folded, ROWHOT.get() == i as isize);
+                let area = rc(r.left, r.top, right, r.bottom);
+                let is_hot = ROWHOT.get() == i as isize;
+                let geom = details_heading_geom(list, area);
+                draw_group_heading(dc, area, &name[1..], folded, is_hot, is_hot && HDR_CHEV_HOT.get(), geom);
                 return CDRF_SKIPDEFAULT as isize;
             }
             let sel = SendMessageW(list, LVM_GETITEMSTATE, i, (LVIS_SELECTED | LVIS_DROPHILITED) as isize) as u32 & (LVIS_SELECTED | LVIS_DROPHILITED) != 0; // or a drag is over it
@@ -295,8 +298,8 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             text(dc, &kind, rc(x[2] + sc(CELL_LEFT), pill.top, x[3] - sc(CELL_RIGHT), pill.bottom), dim, DT_LEFT | DT_END_ELLIPSIS);
             if cw[3] > 0 {
                 let value = if drives { Some(drive_text(&name, 3)) } else if size != SIZE_UNKNOWN {
-                    Some(size_text(size))
-                } else if is_dir { smart::preview(&name) } else { None };
+                    Some(size_format::details(size))
+                } else if is_dir { smart::preview_column(&name) } else { None };
                 if let Some(value) = value { text(dc, &value, size_cell(RECT { right: x[4].min(pill.right), ..pill }, cw[3]), dim, DT_RIGHT); }
             }
             if cw[4] > 0 {

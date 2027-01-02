@@ -138,7 +138,10 @@ pub(crate) unsafe fn footer(ui: &Ui, s: &State, hover: Option<usize>) {
                 ui.text(tr!("installer.shortcuts"), shortcuts_box(), 13.0, 600, link(ID_SHORTCUTS), left);
             }
         }
-        0 => ui.text(tr!("installer.try_for_15_minutes_without_installing"), wide_link_box(), 13.0, 600, link(ID_TRY), left),
+        0 => if let Some(i) = trial_component(s.upd) {
+            let label = format!("{}: {}", PLUGINS[i].title.get(), tr!("installer.try_for_15_minutes_without_installing"));
+            ui.text(&label, wide_link_box(), 13.0, 600, link(ID_TRY), left);
+        },
         3 if show_default_link() => ui.text(tr!("installer.make_winrust_notepad_the_default_app"), wide_link_box(), 13.0, 600, link(ID_DEFAULT_APPS), left),
         _ => {}
     }

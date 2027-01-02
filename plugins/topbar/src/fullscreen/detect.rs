@@ -25,6 +25,29 @@ unsafe fn front_of_another_program(w: HWND, fg: HWND) -> Option<u64> {
     (!fg.is_null() && IsWindowVisible(fg) != 0 && IsIconic(fg) == 0 && theirs != mine).then(|| now.saturating_sub(since))
 }
 
+/// True while WinRust's own snipping overlay is open or an external fullscreen screen-capture overlay holds focus.
+pub(crate) unsafe fn capture_overlay_active() -> bool {
+    if crate::clip::running() {
+        return true;
+    }
+    let fg = GetForegroundWindow();
+    if fg.is_null() || IsWindowVisible(fg) == 0 || IsIconic(fg) != 0 || dwm_cloaked(fg) != 0 {
+        return false;
+    }
+    let mut mi: MONITORINFO = zeroed();
+    mi.cbSize = size_of::<MONITORINFO>() as u32;
+    if GetMonitorInfoW(MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST), &mut mi) == 0 {
+        return false;
+    }
+    let style = GetWindowLongW(fg, GWL_STYLE) as u32;
+    if !window_covers_monitor(fg, mi.rcMonitor, style, IsZoomed(fg) != 0) {
+        return false;
+    }
+    let exs = GetWindowLongW(fg, GWL_EXSTYLE) as u32;
+    let exe = exe_of(fg);
+    is_capture_window(&exe, style, exs, || !GetWindow(fg, GW_OWNER).is_null())
+}
+
 /// True when the foreground window covers whole the monitor of the bar (game, F11 video, presentation).
 /// A maximized window does not: the bar's reserved strip keeps it below the bar.
 pub(crate) unsafe fn fullscreen_now(bar: HWND) -> bool {

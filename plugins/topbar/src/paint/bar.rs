@@ -131,12 +131,15 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
             let r = RECT { left: x, top, right: x + bw, bottom: bot };
             let labeled = show_labels() && i > 0 && !b.wins.is_empty() && bw > l.bw + sc(16);
             let act = b.wins.contains(&fg);
-            let att = !act && flash_phase() && flashing_in(&b.wins); // flashing: blinks until it is activated (#129)
+            let att = !act && crate::paint::win10::attention(&b.wins); // flashing: blinks until it is activated (#129)
             let hot_here = hot == i as i32;
             // icon hover growth on the center buttons: Start grows alone, apps grow with their neighbours
             let (iscale, th) = if lifted { (1.0, 1.0) } else if i == 0 { icon_scale(0, hot_here) } else { dock_scale(i as i32, hot, n as i32) };
             let (ta, tp) = (hv(2000 + i as i32, act), press_t(i as i32));
-            if th > 0.01 || ta > 0.01 || tp > 0.0 {
+            let classic = i != 0 && crate::paint::win10::enabled();
+            if classic {
+                crate::paint::win10::draw(dc, r, cr, crate::second::current_edge(), &b.wins, (th > 0.01 || tp > 0.0, act, att));
+            } else if th > 0.01 || ta > 0.01 || tp > 0.0 {
                 let base = if labeled { mix(pal().bg, pal().text, 0.05) } else { pal().bg };
                 fill(dc, r, mix(mix(mix(base, pal().hover, th), active_bg, ta), pal().accent, 0.5 * tp), rad);
             } else if labeled || win98 || (win7_aero() && !b.wins.is_empty()) {
@@ -144,7 +147,7 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
                 let base = if win98 { pal().bg } else { mix(pal().bg, pal().text, 0.05) };
                 fill(dc, r, base, rad);
             }
-            if att {
+            if att && !classic {
                 fill(dc, r, mix(pal().bg, pal().accent, 0.4), rad);
             }
             if i == 0 {
@@ -166,7 +169,7 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
                 let ix = x + pl;
                 task_icon(dc, ic, ix, mid - isz / 2 - sc(1) - (sc(1) as f32 * th) as i32, isz, att, &b.wins);
                 let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
-                let tc = if act || att { pal().text } else if min { mix(pal().dim, pal().text, 0.3) } else { mix(pal().text, pal().dim, 0.15) };
+                let tc = if classic && att { crate::paint::win10::INK } else if act || att { pal().text } else if min { mix(pal().dim, pal().text, 0.3) } else { mix(pal().text, pal().dim, 0.15) };
                 text(dc, &b.title, RECT { left: x + pl + base_isz as i32 + gl, top, right: x + bw - pl, bottom: bot - sc(2) }, tc, DT_LEFT);
                 let pw = sc(8) + (sc(16) as f32 * ta) as i32;
                 let py = bot - mark_gap;

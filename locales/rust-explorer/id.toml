@@ -434,6 +434,7 @@
 "rust_explorer.optical_drive" = "Drive optik"
 "rust_explorer.ram_disk" = "Disk RAM"
 "rust_explorer.size_columns_to_fit" = "Sesuaikan lebar kolom"
+"rust_explorer.size_in_kb" = "Tampilkan ukuran dalam KB di Rincian"
 "rust_explorer.today_2" = "Hari ini, {}"
 "rust_explorer.yesterday_2" = "Kemarin, {}"
 "rust_explorer.loading_3" = "Memuat…"

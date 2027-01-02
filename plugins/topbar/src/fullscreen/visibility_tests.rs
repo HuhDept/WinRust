@@ -114,3 +114,11 @@ fn needs_self_heal_helper_matches_reconciler() {
     assert!(needs_self_heal(false, true, true, false, 0.0, false));
     assert!(!needs_self_heal(false, false, false, true, 1.0, false));
 }
+
+#[test]
+fn bar_zorder_flag_suppresses_topmost_raise_during_capture() {
+    assert_eq!(bar_zorder_flag(true, false), 0);
+    assert_eq!(bar_zorder_flag(true, true), super::super::SWP_NOZORDER);
+    assert_eq!(bar_zorder_flag(false, false), super::super::SWP_NOZORDER);
+    assert_eq!(bar_zorder_flag(false, true), super::super::SWP_NOZORDER);
+}

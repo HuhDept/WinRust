@@ -120,7 +120,9 @@ fn cache() -> &'static Mutex<Cache> {
 
 fn reindex(c: &mut Cache) { c.index = c.v.iter().enumerate().map(|(i, f)| (norm(&f.path), i)).collect(); }
 
+/// None in unit tests, as if there were no file: the folders saved on the developer's PC must not decide them (#5496).
 fn stamp(f: &Path) -> Option<(u64, u64)> {
+    if cfg!(test) { return None; }
     let m = fs::metadata(f).ok()?;
     Some((m.len(), m.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_nanos() as u64))
 }
@@ -135,6 +137,7 @@ fn read() -> Option<Vec<Folder>> {
 }
 
 fn write(v: &[Folder]) -> std::io::Result<()> {
+    if cfg!(test) { return Ok(()); } // nor do the folders of the tests go into the developer's file
     let f = file();
     let tmp = f.with_file_name(format!("folders.{}.tmp", std::process::id()));
     fs::create_dir_all(f.parent().unwrap_or(&f))?;
@@ -220,6 +223,7 @@ pub(super) fn changed_is(lp: isize, dir: &Path) -> bool { (!this_pc(dir) && lp =
 
 /// The view for folders with no entry of their own: the global value before the per-folder migration.
 pub(super) fn default_view() -> (bool, i32) {
+    if cfg!(test) { return (false, 64); } // not the view saved on the developer's PC (#5496)
     static DEFAULT: OnceLock<(bool, i32)> = OnceLock::new();
     *DEFAULT.get_or_init(|| (thumbs_marker().exists(), saved_thumb_size()))
 }

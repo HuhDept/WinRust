@@ -51,6 +51,15 @@ pub(crate) fn label() -> &'static str {
     tr!("rust_explorer.size_columns_to_fit")
 }
 
+/// Flips the option and clears the fitted Name width without touching the real config file: the state
+/// part of toggle plus a clean slate, for tests.
+#[cfg(test)]
+pub(crate) fn set_on_for_test(v: bool) {
+    INIT.get_or_init(|| ());
+    ON.store(v, Relaxed);
+    WIDTH.set((0, false));
+}
+
 /// Name's width when `fits` px fit its names; `keep` leaves a width the user dragged alone.
 fn wanted(old: (i32, bool), fits: i32, keep: bool) -> (i32, bool) { if keep && old.1 { old } else { (fits, false) } }
 

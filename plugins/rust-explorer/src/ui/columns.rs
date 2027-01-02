@@ -168,17 +168,22 @@ pub(crate) fn resized(cur: [i32; 5], mins: [i32; 5], k: usize, target: i32) -> O
     Some(next)
 }
 
-/// The list is wide enough for every column minimum, so the user can resize the columns.
+/// The list is wide enough for every shown column minimum, so the user can resize the columns.
+/// A column the layout already hid (width 0) cannot be dragged: its minimum must not lock the shown ones.
 pub(crate) unsafe fn columns_resizable(list: HWND) -> bool {
     let mut cr: RECT = std::mem::zeroed();
     GetClientRect(list, &mut cr);
     let min = COL_MIN.with(|c| c.get());
-    min != [0; 4] && columns_right(cr.right) >= sc(200) + min.iter().sum::<i32>()
+    let w = widths_now(list);
+    let shown: i32 = (0..4).map(|k| if w[k + 1] > 0 { min[k] } else { 0 }).sum();
+    min != [0; 4] && columns_right(cr.right) >= sc(200) + shown
 }
 
-/// `cur` with no column but Name below its minimum; Name gives the room.
+/// `cur` with no shown column but Name below its minimum; Name gives the room.
+/// A column hidden at width 0 keeps a zero minimum: a drag must not reopen it.
 pub(crate) fn grown(cur: [i32; 5], min: [i32; 4]) -> [i32; 5] {
-    let rest = [cur[1].max(min[0]), cur[2].max(min[1]), cur[3].max(min[2]), cur[4].max(min[3])];
+    let raise = |j: usize| if cur[j + 1] == 0 { 0 } else { min[j] };
+    let rest = [cur[1].max(raise(0)), cur[2].max(raise(1)), cur[3].max(raise(2)), cur[4].max(raise(3))];
     [cur.iter().sum::<i32>() - rest.iter().sum::<i32>(), rest[0], rest[1], rest[2], rest[3]]
 }
 
@@ -226,10 +231,11 @@ pub unsafe fn measure_columns(list: HWND, keep: bool) {
         // The expensive date/type sampling is bounded. Size can be determined
         // from the format and the largest number, even after 2,000 subfolders.
         if !drives {
-            for example in ["1024 KB", "1024.0 MB", "9999.99 GB"] { fit(2, example); }
+            fit(2, "1024 KB");
+            if !size_format::on() { for example in ["1024.0 MB", "9999.99 GB"] { fit(2, example); } }
             if cloud { for ex in [crate::availability::ONLINE, crate::availability::LOCAL, crate::availability::ALWAYS] { fit(3, crate::availability::text(ex)); } }
             if let Some(size) = st.rows.iter().filter(|r| !r.hdr && r.size != SIZE_UNKNOWN).map(|r| r.size).max() {
-                fit(2, &size_text(size));
+                fit(2, &size_format::details(size));
             }
         }
         let mut has_rows = false;
@@ -279,7 +285,7 @@ pub unsafe fn folder_size_fits(list: HWND, size: u64) {
     let dc = GetDC(list);
     let f = list_fonts().1 as HFONT; // the cached detail font: one of these arrives per folder
     let old = SelectObject(dc, f as HGDIOBJ);
-    let width = cell_width(dc, &size_text(size), size_inset()).min(sc(280));
+    let width = cell_width(dc, &size_format::details(size), size_inset()).min(sc(280));
     SelectObject(dc, old);
     ReleaseDC(list, dc);
     let mut min = COL_MIN.with(|c| c.get());

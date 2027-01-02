@@ -132,10 +132,12 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                 } else if k == Kind::Start && start_drag::press(hw, a, (x, y)) {
                     return 0;
                 } else if let Act::PinItem(idx) = a {
-                    if crate::start_win7() {
-                        run_act(a, rc, x);
+                    PIN_DRAG.set(Some(PinDrag { src: PinDragSrc::Top(idx), down: (x, y), cur: (x, y), active: false, dirty: false, pending_reorder: None }));
+                } else if let Act::Fav(ai) = a {
+                    if let Some(pin_idx) = mac_fav_pin_index(ai) {
+                        PIN_DRAG.set(Some(PinDrag { src: PinDragSrc::MacFav { ai, pin_idx }, down: (x, y), cur: (x, y), active: false, dirty: false, pending_reorder: None }));
                     } else {
-                        PIN_DRAG.set(Some(PinDrag { src: PinDragSrc::Top(idx), down: (x, y), cur: (x, y), active: false, dirty: false, pending_reorder: None }));
+                        run_act(a, rc, x);
                     }
                 } else if let Act::PinGroupMember(member) = a {
                     commit_group_rename(hw);

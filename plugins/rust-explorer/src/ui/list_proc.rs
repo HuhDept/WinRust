@@ -111,13 +111,51 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
     }
     if matches!(m, WM_LBUTTONDOWN | WM_LBUTTONDBLCLK) && checks::press(h, POINT { x: lp as i16 as i32, y: ((lp >> 16) & 0xFFFF) as i16 as i32 }) { return 0; }
     if m == WM_LBUTTONDOWN || m == WM_LBUTTONDBLCLK || m == WM_LBUTTONUP {
-        // grouped icon view: a date heading (chevron, name or the rest of its band) folds its group on one click
         let (x, y) = ((lp & 0xFFFF) as i16 as i32, ((lp >> 16) & 0xFFFF) as i16 as i32);
+        // Grouped icon view: left chevron folds/unfolds; clicking title/middle selects all files in that group.
         if ST.with(|c| c.try_borrow().is_ok_and(|st| st.grouped_icons && st.glist == h))
-            && let Some(b) = heading_at(h, x, y) {
-                if m == WM_LBUTTONDOWN { SetFocus(h); toggle_icon_group(h, b); }
-                return 0; // the second press of a double click must not fold it back
+            && let Some((b, band)) = heading_band_at(h, x, y)
+        {
+            if m == WM_LBUTTONDOWN {
+                let geom = group_heading_geom(band, 0, 0);
+                if group_heading_hit_is_fold(&geom, x) {
+                    SetFocus(h);
+                    toggle_icon_group(h, b);
+                } else {
+                    let ctrl = windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyState(windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_CONTROL as i32) < 0;
+                    crate::select_icon_group(GetParent(h), h, b, ctrl);
+                }
             }
+            return 0; // the second press of a double click must not fold it back
+        }
+        // Details view: group heading chevron folds/unfolds; clicking title/middle selects all files in that group.
+        if custom_rows(h) {
+            let mut ht: LVHITTESTINFO = std::mem::zeroed();
+            ht.pt = POINT { x, y };
+            let hit = SendMessageW(h, LVM_HITTEST, 0, &mut ht as *mut _ as isize);
+            let hdr_bucket = usize::try_from(hit).ok().and_then(|i| {
+                ST.with(|c| c.try_borrow().ok().and_then(|st| st.rows.get(i).filter(|r| r.hdr).map(|r| (i, r.grp as usize))))
+            });
+            if let Some((row_idx, b)) = hdr_bucket {
+                if m == WM_LBUTTONDOWN {
+                    let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
+                    let mut cr: RECT = std::mem::zeroed();
+                    GetClientRect(h, &mut cr);
+                    if SendMessageW(h, LVM_GETITEMRECT, row_idx, &mut r as *mut _ as isize) != 0 {
+                        let area = rc(r.left, r.top, fitted::rows_right(h, cr.right), r.bottom);
+                        let geom = details_heading_geom(h, area);
+                        if group_heading_hit_is_fold(&geom, x) {
+                            SetFocus(h);
+                            toggle_collapse(GetParent(h), b);
+                        } else {
+                            let ctrl = windows_sys::Win32::UI::Input::KeyboardAndMouse::GetKeyState(windows_sys::Win32::UI::Input::KeyboardAndMouse::VK_CONTROL as i32) < 0;
+                            crate::select_details_group(GetParent(h), b, ctrl);
+                        }
+                    }
+                }
+                return 0;
+            }
+        }
         // touch double-taps in margins/gaps can still reach SysListView32; ignore if outside every card (#1292)
         if m == WM_LBUTTONDBLCLK {
             let mut cr: RECT = std::mem::zeroed();
@@ -148,23 +186,50 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
         let pt = POINT { x: mx, y: my };
         ht.pt = pt;
         let mut i = SendMessageW(h, LVM_HITTEST, 0, &mut ht as *mut _ as isize);
-        if custom_rows(h) {
-            let mut cr: RECT = std::mem::zeroed();
-            GetClientRect(h, &mut cr);
-            if !point_on_row(h, cr, pt) { i = -1; } // the space around the cards is margin, not a row
+        let mut cr: RECT = std::mem::zeroed();
+        GetClientRect(h, &mut cr);
+        if custom_rows(h) && !point_on_row(h, cr, pt) {
+            i = -1; // the space around the cards is margin, not a row
         }
+        let mut new_chev_hot = false;
+        let grouped = ST.with(|c| c.try_borrow().is_ok_and(|st| st.grouped_icons && st.glist == h));
+        let hb = if grouped {
+            if let Some((b, band)) = heading_band_at(h, mx, my) {
+                new_chev_hot = group_heading_hit_is_fold(&group_heading_geom(band, 0, 0), mx);
+                b as isize
+            } else {
+                -1
+            }
+        } else {
+            if custom_rows(h) && let Ok(idx) = usize::try_from(i) {
+                let is_hdr = ST.with(|c| c.try_borrow().ok().and_then(|st| st.rows.get(idx).map(|r| r.hdr)).unwrap_or(false));
+                if is_hdr {
+                    let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
+                    if SendMessageW(h, LVM_GETITEMRECT, idx, &mut r as *mut _ as isize) != 0 {
+                        let area = rc(r.left, r.top, fitted::rows_right(h, cr.right), r.bottom);
+                        new_chev_hot = group_heading_hit_is_fold(&details_heading_geom(h, area), mx);
+                    }
+                }
+            }
+            -1
+        };
         let old = ROWHOT.replace(i);
+        let old_hb = HDRHOT.replace(hb);
+        let old_chev = HDR_CHEV_HOT.replace(new_chev_hot);
         let mut moved = old != i;
         if moved {
             redraw_row(h, old);
             redraw_row(h, i);
+        } else if old_chev != new_chev_hot && i >= 0 && custom_rows(h) {
+            moved = true;
+            redraw_row(h, i);
         }
-        // date heading under the pointer in the grouped icon view (same soft highlight as the details headings)
-        let hb = if ST.with(|c| c.try_borrow().is_ok_and(|st| st.grouped_icons && st.glist == h)) { heading_at(h, mx, my).map_or(-1, |b| b as isize) } else { -1 };
-        let old_hb = HDRHOT.replace(hb);
         if old_hb != hb {
             moved = true;
             invalidate_heading(h, old_hb);
+            invalidate_heading(h, hb);
+        } else if old_chev != new_chev_hot && hb >= 0 {
+            moved = true;
             invalidate_heading(h, hb);
         }
         if moved {
@@ -172,6 +237,7 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
             TrackMouseEvent(&mut tme);
         }
     } else if m == WM_MOUSELEAVE {
+        HDR_CHEV_HOT.set(false);
         redraw_row(h, ROWHOT.replace(-1));
         let old_hb = HDRHOT.replace(-1);
         if old_hb != -1 { invalidate_heading(h, old_hb); }

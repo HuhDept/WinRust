@@ -117,7 +117,7 @@ pub(crate) fn date_text(ft: u64) -> String {
     }
 }
 
-/// Rows of `dir`, folders first. Desktop mode merges the public desktop (absolute names) and hides hidden files.
+/// Rows of `dir`, folders first. Desktop mode merges the public desktop (absolute names) and follows the same hidden-file settings.
 /// None = `dir` itself is unreadable. The rows carry their group; headings are added by the caller.
 pub(crate) fn rows_of(dir: &PathBuf) -> Option<Vec<Row>> { rows_sorted(dir, (SORT_COL.load(Relaxed), SORT_ASC.load(Relaxed))) }
 
@@ -188,7 +188,7 @@ fn read_sorted(dir: &PathBuf, (col, asc): (usize, bool), complete: bool) -> Resu
             };
             let m = e.metadata().ok();
             // a link's own marks count, not its target's: "Documents and Settings" is hidden, Users is not
-            let shown = !desk() && SHOW_HIDDEN.load(Relaxed);
+            let shown = SHOW_HIDDEN.load(Relaxed);
             if m.as_ref().is_some_and(|m| concealed(m.file_attributes(), shown, SHOW_SYSTEM.load(Relaxed))) { continue; }
             let m = if m.as_ref().is_none_or(|m| m.is_symlink() || (m.file_attributes() & 0x400 != 0)) {
                 fs::metadata(e.path()).ok().or(m)
@@ -296,4 +296,24 @@ pub(crate) fn desk_rows_changed() -> bool {
     let dir = cur_dir();
     let Some(fresh) = rows_of(&dir) else { return true };
     rows_changed_from(&dir, &fresh)
+}
+
+#[test]
+fn a_link_to_a_folder_is_a_folder_also_when_its_target_is_gone() {
+    use std::os::windows::process::CommandExt;
+    let d = env::temp_dir().join(format!("rx-linkrows-{}", std::process::id()));
+    let (shown, real, gone) = (d.join("shown"), d.join("real"), d.join("gone"));
+    for dir in [&shown, &real, &gone] { fs::create_dir_all(dir).unwrap(); }
+    fs::write(shown.join("a file"), "x").unwrap();
+    for (name, to) in [("link", &real), ("broken", &gone)] {
+        let ok = std::process::Command::new("cmd").creation_flags(0x0800_0000).args(["/c", "mklink", "/J"]).arg(shown.join(name)).arg(to).output().unwrap().status.success();
+        assert!(ok, "mklink /J");
+    }
+    fs::remove_dir(&gone).unwrap();
+    let rows = rows_sorted_res(&shown, (0, true)).map(|rows| rows.into_iter().map(|r| (r.name, r.dir, r.size)).collect::<Vec<_>>());
+    let inside = ["link", "broken"].map(|name| rows_sorted_res(&shown.join(name), (0, true)).is_ok());
+    for name in ["link", "broken"] { fs::remove_dir(shown.join(name)).unwrap(); } // the links first: never through them
+    fs::remove_dir_all(&d).unwrap();
+    assert_eq!(rows, Ok(vec![("broken".into(), true, SIZE_UNKNOWN), ("link".into(), true, SIZE_UNKNOWN), ("a file".into(), false, 1)]));
+    assert_eq!(inside, [true, false], "opening the broken one fails, and that is told");
 }

@@ -414,6 +414,7 @@
 "rust_explorer.optical_drive" = "Optik sürücü"
 "rust_explorer.ram_disk" = "RAM diski"
 "rust_explorer.size_columns_to_fit" = "Sütunları sığacak şekilde boyutlandır"
+"rust_explorer.size_in_kb" = "Ayrıntılar görünümünde boyutları KB olarak göster"
 "rust_explorer.today_2" = "Bugün, {}"
 "rust_explorer.yesterday_2" = "Dün, {}"
 "rust_explorer.loading_3" = "Yükleniyor…"

@@ -36,7 +36,7 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                                 if labels.len() != n { labels.resize(n, String::new()); }
                                 if labels[i].is_empty() { labels[i] = ui::thumb_label(list, &display_label(&r.name, false, full_paths, r.dir)); }
                                 labels[i].clone()
-                            }, 0 => display_label(&r.name, desk(), full_paths, r.dir), 1 => date_text(r.shown_time()), 2 => type_text(&r.name, r.dir), 3 if r.size != SIZE_UNKNOWN => size_text(r.size), 4 => crate::availability::text(r.avail).to_string(), _ => String::new() } };
+                            }, 0 => display_label(&r.name, desk(), full_paths, r.dir), 1 => date_text(r.shown_time()), 2 => type_text(&r.name, r.dir), 3 if r.size != SIZE_UNKNOWN => size_format::details(r.size), 4 => crate::availability::text(r.avail).to_string(), _ => String::new() } };
                         let u: Vec<u16> = s.encode_utf16().take(utf16_prefix_len(&s, it.cchTextMax as usize - 1)).collect();
                         ptr::copy_nonoverlapping(u.as_ptr(), it.pszText, u.len());
                         *it.pszText.add(u.len()) = 0;
@@ -105,11 +105,7 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
             NM_CLICK | NM_DBLCLK if nm.hwndFrom == list && !desk() => {
                 let a = &*(lp as *const NMITEMACTIVATE);
                 if a.iItem >= 0 {
-                    // a click on a date heading folds or unfolds its group (details view; the icon view's groups do this themselves)
-                    if nm.code == NM_CLICK {
-                        let b = ST.with_borrow(|st| usize::try_from(a.iItem).ok().and_then(|i| st.rows.get(i)).filter(|r| r.hdr).map(|r| r.grp as usize));
-                        if let Some(b) = b { toggle_collapse(h, b); return 1; }
-                    }
+                    // Details group headings are handled directly in list_proc WM_LBUTTONDOWN (chevron folds, title selects group).
                 } else if nm.code == NM_DBLCLK && !ui::in_grouped_margin_press() && ui::empty_click_up_enabled() {
                     // A deliberate double click on empty space goes up, even when files open with one click (#5405).
                     PostMessageW(h, WM_NAV, 4, 0);
@@ -143,6 +139,10 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                     }
                 }
                 let (_, _, paths) = selected();
+                if let Some(result) = sh::try_zip_drag(h, list as _, &paths) {
+                    if let Err(e) = result { warn(h, &e.message()); }
+                    return 0;
+                }
                 if drag_taken_by_job(h, &paths) { return 0; }
                 let paths = match real_paths(&paths) { Ok(p) => p, Err(e) => { warn(h, &e); return 0; } }; // out of a zip: real files first
                 drag_log(&format!("BEGINDRAG desk={} selected={}", desk(), paths.len()));

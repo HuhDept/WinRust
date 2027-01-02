@@ -22,8 +22,8 @@ mod type_name;
 
 use super::*;
 pub(super) use group::{
-    bucket, bucket_refresh, group_titles, insert_headers, number_types, sort_and_regroup, toggle_collapse,
-    toggle_icon_group,
+    bucket, bucket_refresh, group_titles, insert_headers, number_types, select_details_group,
+    select_icon_group, sort_and_regroup, toggle_collapse, toggle_icon_group,
 };
 #[cfg(test)]
 pub(super) use group::{bucket_of_day, BCTX, BucketCtx};
@@ -47,11 +47,11 @@ pub(super) fn sort_by<T, K: Ord>(v: &mut [T], asc: bool, key: impl Fn(&T) -> K) 
 }
 
 /// Key of the Type column, as Explorer orders it: Windows' registered type name in locale-aware order, then
-/// the extension (case-blind, so .txt and .TXT are one type), then the name in Windows' logical order.
+/// the extension (case-blind, so .txt and .TXT are one type; folders have none), then the name in Windows' logical order.
 pub(super) fn type_key(name: &str, dir: bool) -> (Vec<u8>, String, Vec<u8>) {
     let file = name.rsplit('\\').next().unwrap_or(name);
     let ext = match file.rsplit_once('.') {
-        Some((stem, e)) if !stem.is_empty() && !e.is_empty() => e.to_uppercase(),
+        Some((stem, e)) if !dir && !stem.is_empty() && !e.is_empty() => e.to_uppercase(),
         _ => String::new(),
     };
     (name_key(&type_text(name, dir)), ext, name_key(file))

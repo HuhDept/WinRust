@@ -416,6 +416,7 @@
 "rust_explorer.optical_drive" = "光学ドライブ"
 "rust_explorer.ram_disk" = "RAM ディスク"
 "rust_explorer.size_columns_to_fit" = "列のサイズを内容に合わせる"
+"rust_explorer.size_in_kb" = "詳細表示でサイズを KB で表示"
 "rust_explorer.today_2" = "今日 {}"
 "rust_explorer.yesterday_2" = "昨日 {}"
 "rust_explorer.loading_3" = "読み込み中…"

@@ -74,7 +74,7 @@ const WM_AGENT: u32 = WM_APP + 44; // Claude Code said something (agent::pipe)
 // sizes in logical px (width, height)
 const NUB: (f32, f32) = (36.0, 4.0); // at rest
 const COMPACT: (f32, f32) = (92.0, 24.0); // the clock (when asked for), a running timer
-const COMPACT_WIDE: (f32, f32) = (172.0, 24.0); // the clock pill while music plays: the equalizer and the title
+const COMPACT_WIDE: (f32, f32) = (220.0, 24.0); // the clock pill while music plays: the equalizer, the title and the clock
 const COMPACT_STATS: (f32, f32) = (300.0, 24.0); // the clock pill with the PC's stats (IslandStats)
 const HUD: (f32, f32) = (196.0, 28.0); // a change, shown for a moment
 const EXPANDED: (f32, f32) = (304.0, 106.0); // with a player: track, position, controls
@@ -301,6 +301,19 @@ mod tests {
         assert_eq!(target(false, false, 1, false, false, true), Size::Compact); // the stats show even with nothing at rest
         assert_eq!(target(false, false, 1, false, true, true), Size::Hidden); // not on a maximized window's title bar
         assert_eq!(target(false, false, 1, false, true, false), Size::Hidden);
+    }
+
+    #[test]
+    fn the_clock_leaves_room_for_the_track() {
+        for &(_, pct) in &SIZES {
+            let zoom = pct as f32 / 100.0;
+            let w = isc(COMPACT_WIDE.0 as i32, zoom);
+            for clock in [34, 56, 78] { // 18:05, 6:05 PM, 10:45:30 PM
+                let (left, before) = beside_clock(w, isc(clock, zoom), zoom);
+                assert!(before < left && left + isc(clock, zoom) < w, "{pct}%: the clock fits");
+                assert!(before - isc(38, zoom) >= isc(70, zoom), "{pct}%: the title keeps some room");
+            }
+        }
     }
 
     #[test]
