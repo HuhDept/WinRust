@@ -423,6 +423,7 @@
 "rust_explorer.no_computers_found_network_discovery_may" = "Bilgisayar bulunamadı. Ağ bulma kapalı olabilir"
 "rust_explorer.this_folder_is_empty" = "Bu klasör boş"
 "rust_explorer.colored_icons_in_the_left_pane" = "Sol bölmede renkli simgeler"
+"rust_explorer.compressed_and_encrypted_files_in_color" = "Sıkıştırılmış ve şifrelenmiş dosyalar renkli"
 "rust_explorer.drives_2" = "Sürücüler"
 "rust_explorer.network_2" = "Ağ"
 "rust_explorer.network_computers" = "Ağdaki bilgisayarlar"

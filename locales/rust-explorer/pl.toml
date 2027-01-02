@@ -443,6 +443,7 @@
 "rust_explorer.no_computers_found_network_discovery_may" = "Nie znaleziono komputerów. Odnajdowanie sieci może być wyłączone"
 "rust_explorer.this_folder_is_empty" = "Ten folder jest pusty"
 "rust_explorer.colored_icons_in_the_left_pane" = "Kolorowe ikony w lewym panelu"
+"rust_explorer.compressed_and_encrypted_files_in_color" = "Skompresowane i zaszyfrowane pliki w kolorze"
 "rust_explorer.drives_2" = "Dyski"
 "rust_explorer.network_2" = "Sieć"
 "rust_explorer.network_computers" = "Komputery w sieci"

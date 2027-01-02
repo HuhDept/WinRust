@@ -123,6 +123,7 @@ pub(super) fn properties(path: &PathBuf) {
         let _ = sh::portable_properties(ptr::null_mut(), path);
         return;
     }
+    ntfs_marks::watch(std::slice::from_ref(path));
     let (f, v) = (w(&path.to_string_lossy()), w("properties"));
     let mut sei: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
     sei.cbSize = size_of::<SHELLEXECUTEINFOW>() as u32;
@@ -136,6 +137,7 @@ pub(super) fn properties_many(h: HWND, paths: &[PathBuf]) {
         [] => {}
         [one] => properties(one),
         many => {
+            ntfs_marks::watch(many);
             if let Ok(data) = sh::data_object_for(h, many) {
                 let _ = unsafe { windows::Win32::UI::Shell::SHMultiFileProperties(&data, 0) };
             }

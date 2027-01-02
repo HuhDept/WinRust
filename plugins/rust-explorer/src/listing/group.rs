@@ -127,7 +127,7 @@ pub(crate) fn insert_headers(rows: &mut Vec<Row>, titles: &[String], collapsed: 
         r.grp = b as i32;
         if last != Some(b) {
             last = Some(b);
-            out.push(Row { avail: 0, display_date: None, name: format!("?{}", titles[b]), dir: false, size: 0, time: 0, created: 0, duration: None, icon: -1, thumb: -1, hdr: true, grp: b as i32 });
+            out.push(Row { avail: 0, ntfs: 0, display_date: None, name: format!("?{}", titles[b]), dir: false, size: 0, time: 0, created: 0, duration: None, icon: -1, thumb: -1, hdr: true, grp: b as i32 });
         }
         if collapsed.contains(&titles[b]) { hidden[b].push(r); } else { out.push(r); }
     }
@@ -143,7 +143,7 @@ fn take_group(rows: &mut Vec<Row>, b: usize) -> Vec<Row> {
 
 #[test]
 fn take_group_moves_only_the_group_rows_and_keeps_both_orders() {
-    let row = |name: &str, hdr, grp| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 0, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr, grp };
+    let row = |name: &str, hdr, grp| Row { avail: 0, ntfs: 0, display_date: None, name: name.into(), dir: false, size: 0, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr, grp };
     let mut rows = vec![row("Today", true, 0), row("a", false, 0), row("Old", true, 7), row("b", false, 7), row("c", false, 0), row("d", false, 7), row("e", false, -1)];
     let moved = take_group(&mut rows, 7);
     let names = |v: &[Row]| v.iter().map(|r| r.name.clone()).collect::<Vec<_>>();
@@ -314,7 +314,7 @@ mod tests {
 
     #[test]
     fn hits_of_a_search_from_home_are_sorted_without_its_headings() {
-        let hit = |name: &str| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 1, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 };
+        let hit = |name: &str| Row { avail: 0, ntfs: 0, display_date: None, name: name.into(), dir: false, size: 1, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 };
         let sorted = |query: Option<&str>| {
             ui::set_search(query.map(String::from));
             ST.with_borrow_mut(|st| {
@@ -336,7 +336,7 @@ mod tests {
             let inst = windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(ptr::null());
             let host = CreateWindowExW(0, w("STATIC").as_ptr(), ptr::null(), WS_POPUP, 0, 0, 320, 240, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
             let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | LVS_REPORT | LVS_OWNERDATA, 0, 0, 300, 220, host, ptr::null_mut(), inst, ptr::null());
-            let mk = |name: &str, hdr, grp| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 1, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr, grp };
+            let mk = |name: &str, hdr, grp| Row { avail: 0, ntfs: 0, display_date: None, name: name.into(), dir: false, size: 1, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr, grp };
             ST.with_borrow_mut(|st| {
                 st.list = list;
                 st.main_list = list;

@@ -443,6 +443,7 @@
 "rust_explorer.no_computers_found_network_discovery_may" = "Tidak ada komputer ditemukan. Penemuan jaringan mungkin mati"
 "rust_explorer.this_folder_is_empty" = "Folder ini kosong"
 "rust_explorer.colored_icons_in_the_left_pane" = "Ikon berwarna di panel kiri"
+"rust_explorer.compressed_and_encrypted_files_in_color" = "File terkompresi dan terenkripsi berwarna"
 "rust_explorer.drives_2" = "Drive"
 "rust_explorer.network_2" = "Jaringan"
 "rust_explorer.network_computers" = "Komputer jaringan"

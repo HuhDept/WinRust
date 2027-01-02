@@ -3,7 +3,7 @@ use super::*;
 use std::sync::{OnceLock, atomic::AtomicU8};
 use windows_sys::Win32::Foundation::SYSTEMTIME;
 
-pub(super) const FIRST: usize = viewmode::CHECKS + 1;
+pub(super) const FIRST: usize = viewmode::NTFS_MARKS + 1;
 pub(super) const LAST: usize = FIRST + 3; // toggle Today / Yesterday separately from the order
 const ABSOLUTE: u8 = 4;
 static FORMAT: AtomicU8 = AtomicU8::new(0);
@@ -115,7 +115,7 @@ mod tests {
     #[test]
     fn each_menu_order_retains_time_and_relative_choice() {
         let stamp = SYSTEMTIME { wYear: 2026, wMonth: 11, wDay: 8, wHour: 3, wMinute: 7, ..Default::default() };
-        const { assert!(FIRST > viewmode::CHECKS && LAST < ownstyle::FIRST); }
+        const { assert!(FIRST > viewmode::NTFS_MARKS && LAST < ownstyle::FIRST); }
         for (i, expected) in ["2026-11-08 03:07", "08.11.2026 03:07", "11/08/2026 03:07"].iter().enumerate() {
             let f = Format::default().picked(FIRST + i).unwrap();
             let abs = f.picked(LAST).unwrap();

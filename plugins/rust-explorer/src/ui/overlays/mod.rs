@@ -254,6 +254,59 @@ pub(crate) unsafe fn opaque_selected_backing(list: HWND, cd: &NMLVCUSTOMDRAW) {
     }
 }
 
+/// The NTFS mark's colour of item `i` — compressed blue, encrypted green — selected or not, and `None`
+/// when the row carries no mark, is a heading, or the View menu switch is off.
+pub(crate) unsafe fn ntfs_mark_ink(i: usize) -> Option<u32> {
+    let mark = ST.with(|c| {
+        let Ok(s) = c.try_borrow() else { return ntfs_marks::NONE };
+        s.rows.get(i).filter(|r| !r.hdr).map_or(ntfs_marks::NONE, |r| r.ntfs)
+    });
+    ntfs_marks::shown_ink(mark, winrust_common::style::style().light())
+}
+
+/// The name colour of item `i` for the icon views' `clrText`: the NTFS mark's colour and `None` when the
+/// row keeps the usual text: no mark, a heading, or selected. Callers set it as `clrText` before the native
+/// paint draws the label. A selected label is left to `mark_selected_labels`: the Explorer theme draws
+/// selected labels from its own highlight palette and ignores `clrText` (#4358).
+pub(crate) unsafe fn ntfs_row_ink(list: HWND, i: usize) -> Option<u32> {
+    let sel = (SendMessageW(list, LVM_GETITEMSTATE, i, (LVIS_SELECTED | LVIS_DROPHILITED) as isize) as u32) & (LVIS_SELECTED | LVIS_DROPHILITED) != 0; // or a drag is over it
+    if sel { return None; }
+    ntfs_mark_ink(i)
+}
+
+/// Recolours the labels of selected compressed and encrypted items in the icon views: the theme paints a
+/// selected label from its highlight palette and ignores `clrText`, so the mark's ink goes over the
+/// already-painted label — the sampled selection fill stands in for the native text first (no white
+/// bleeding through), then the name is drawn in the ink with the bounded label's flags. A label a group
+/// heading clips is left to `draw_bounded_label`, which recolours it itself.
+pub(crate) unsafe fn mark_selected_labels(list: HWND, dc: HDC, clip: RECT, items: &[usize]) {
+    if desk() || items.is_empty() { return; }
+    for &i in items {
+        let sel = (SendMessageW(list, LVM_GETITEMSTATE, i, (LVIS_SELECTED | LVIS_DROPHILITED) as isize) as u32) & (LVIS_SELECTED | LVIS_DROPHILITED) != 0;
+        if !sel { continue; }
+        let Some(ink) = ntfs_mark_ink(i) else { continue };
+        let mut lr = RECT { left: LVIR_LABEL as i32, ..std::mem::zeroed() };
+        if SendMessageW(list, LVM_GETITEMRECT, i, &mut lr as *mut _ as isize) == 0 || !rects_intersect(lr, clip) { continue; }
+        if super::groups::label_under_heading(list, i) { continue; }
+        let Some(bg) = painted_background(dc, lr) else { continue };
+        let mut name = [0u16; 260];
+        let mut item: LVITEMW = std::mem::zeroed();
+        item.pszText = name.as_mut_ptr();
+        item.cchTextMax = name.len() as i32;
+        let len = SendMessageW(list, LVM_GETITEMTEXTW, i, &mut item as *mut _ as isize);
+        if len <= 0 { continue; }
+        let saved = SaveDC(dc);
+        if saved == 0 { continue; }
+        fill_rect_solid(dc, &lr, bg);
+        SelectObject(dc, SendMessageW(list, WM_GETFONT, 0, 0) as _);
+        SetTextColor(dc, ink);
+        SetBkMode(dc, TRANSPARENT as i32);
+        let mut tr = lr;
+        DrawTextW(dc, name.as_ptr(), len as i32, &mut tr, DT_NOPREFIX | DT_CENTER | DT_WORDBREAK | DT_EDITCONTROL | DT_END_ELLIPSIS);
+        RestoreDC(dc, saved);
+    }
+}
+
 /// The dominant colour of `r`'s painted label area. A grid strictly inside `r` (which is already inset from
 /// `LVIR_LABEL`) stays within the selection fill, and the majority keeps glyphs or stray edge pixels from
 /// hijacking the wash colour, whatever the theme picked for selected text.
@@ -311,7 +364,7 @@ pub(crate) unsafe fn fade_cut_labels(list: HWND, dc: HDC, clip: RECT, items: &[u
 
 /// Custom-draw handler for the ungrouped icon/thumbnail/list view: ignores layout/measurement notifications and
 /// active transitions, collects genuinely painted items, and paints overlays once on completed surface POSTPAINT.
-pub(crate) unsafe fn icon_list_draw(cd: &NMLVCUSTOMDRAW) -> LRESULT {
+pub(crate) unsafe fn icon_list_draw(cd: &mut NMLVCUSTOMDRAW) -> LRESULT {
     let list = cd.nmcd.hdr.hwndFrom;
     if in_layout(list) { return CDRF_DODEFAULT as isize; }
     match cd.nmcd.dwDrawStage {
@@ -324,6 +377,8 @@ pub(crate) unsafe fn icon_list_draw(cd: &NMLVCUSTOMDRAW) -> LRESULT {
             if cd.dwItemType == LVCDI_ITEM {
                 record_painted_item(list, cd.nmcd.hdc, cd.nmcd.dwItemSpec);
                 opaque_selected_backing(list, cd);
+                // compressed and encrypted names take Explorer's colours in the icon views too
+                if let Some(ink) = ntfs_row_ink(list, cd.nmcd.dwItemSpec) { cd.clrText = ink; }
             }
             CDRF_DODEFAULT as isize
         }
@@ -336,6 +391,7 @@ pub(crate) unsafe fn icon_list_draw(cd: &NMLVCUSTOMDRAW) -> LRESULT {
             let clip = clip_rect(cd.nmcd.hdc, cr);
             #[cfg(test)]
             record_test_overlay_pass(items.len());
+            mark_selected_labels(list, cd.nmcd.hdc, clip, &items);
             fade_cut_labels(list, cd.nmcd.hdc, clip, &items);
             draw_link_arrows_for(list, cd.nmcd.hdc, cr, clip, false, &items);
             if !desk() && type_badges::on() { type_badges::draw_for(list, cd.nmcd.hdc, cr, clip, &items); }

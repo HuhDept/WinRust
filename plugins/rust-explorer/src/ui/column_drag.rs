@@ -205,8 +205,8 @@ mod tests {
             let old = (st.dir.clone(), std::mem::take(&mut st.rows), st.list, st.main_list, st.thumbs);
             st.dir = PathBuf::from(dir);
             st.rows = vec![
-                Row { avail: if cloud { 1 } else { 0 }, display_date: None, name: "alpha".into(), dir: false, size: 1024, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 },
-                Row { avail: 0, display_date: None, name: "beta_folder".into(), dir: true, size: SIZE_UNKNOWN, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 },
+                Row { avail: if cloud { 1 } else { 0 }, ntfs: 0, display_date: None, name: "alpha".into(), dir: false, size: 1024, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 },
+                Row { avail: 0, ntfs: 0, display_date: None, name: "beta_folder".into(), dir: true, size: SIZE_UNKNOWN, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 },
             ];
             st.list = list;
             st.main_list = list;

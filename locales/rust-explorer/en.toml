@@ -443,6 +443,7 @@
 "rust_explorer.no_computers_found_network_discovery_may" = "No computers found. Network discovery may be turned off"
 "rust_explorer.this_folder_is_empty" = "This folder is empty"
 "rust_explorer.colored_icons_in_the_left_pane" = "Colored icons in the left pane"
+"rust_explorer.compressed_and_encrypted_files_in_color" = "Compressed and encrypted files in color"
 "rust_explorer.drives_2" = "Drives"
 "rust_explorer.network_2" = "Network"
 "rust_explorer.network_computers" = "Network computers"

@@ -439,6 +439,7 @@
 "rust_explorer.details" = "التفاصيل"
 "rust_explorer.apply_to_all_folders" = "تطبيق على كل المجلدات"
 "rust_explorer.decrease_space_between_items_compact_vie" = "تقليل المسافة بين العناصر (عرض مضغوط)"
+"rust_explorer.compressed_and_encrypted_files_in_color" = "الملفات المضغوطة والمشفرة بالألوان"
 "rust_explorer.compressed_data_ends_too_early" = "تنتهي البيانات المضغوطة مبكرًا جدًا"
 "rust_explorer.oversubscribed_huffman_code" = "رمز Huffman مفرط التحديد"
 "rust_explorer.bad_huffman_code" = "رمز Huffman غير صالح"

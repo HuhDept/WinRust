@@ -425,6 +425,7 @@
 "rust_explorer.no_computers_found_network_discovery_may" = "Aucun ordinateur trouvé. La découverte de réseau est peut-être désactivée"
 "rust_explorer.this_folder_is_empty" = "Ce dossier est vide"
 "rust_explorer.colored_icons_in_the_left_pane" = "Icônes en couleur dans le volet gauche"
+"rust_explorer.compressed_and_encrypted_files_in_color" = "Fichiers compressés et chiffrés en couleur"
 "rust_explorer.drives_2" = "Lecteurs"
 "rust_explorer.network_2" = "Réseau"
 "rust_explorer.network_computers" = "Ordinateurs du réseau"

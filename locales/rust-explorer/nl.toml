@@ -443,6 +443,7 @@
 "rust_explorer.no_computers_found_network_discovery_may" = "Geen computers gevonden. Mogelijk is netwerkdetectie uitgeschakeld"
 "rust_explorer.this_folder_is_empty" = "Deze map is leeg"
 "rust_explorer.colored_icons_in_the_left_pane" = "Gekleurde pictogrammen in het linkerdeelvenster"
+"rust_explorer.compressed_and_encrypted_files_in_color" = "Samengeperste en versleutelde bestanden in kleur"
 "rust_explorer.drives_2" = "Stations"
 "rust_explorer.network_2" = "Netwerk"
 "rust_explorer.network_computers" = "Netwerkcomputers"

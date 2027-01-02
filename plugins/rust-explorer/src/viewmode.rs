@@ -35,6 +35,8 @@ pub(super) const SHORT_TITLE: usize = SHORTCUT_ARROWS + 1;
 pub(super) const SIZE_KB: usize = SHORT_TITLE + 1;
 /// Menu id of "Item check boxes" (#2759).
 pub(super) const CHECKS: usize = SIZE_KB + 1;
+/// Menu id of "Compressed and encrypted files in color".
+pub(super) const NTFS_MARKS: usize = CHECKS + 1;
 /// Picture sizes of the named icon views, in logical pixels.
 const VIEWS: [i32; 4] = [256, 96, 48, SMALL];
 
@@ -87,6 +89,7 @@ pub(super) unsafe fn append(m: HMENU) {
         menu::sep(m);
         menu::item(m, COMPACT_VIEW, "\u{E8A9}", compact_label(), compact::on());
         menu::item(m, CHECKS, "\u{E73A}", ui::checks::label(), ui::checks::on());
+        menu::item(m, NTFS_MARKS, "\u{E790}", ntfs_marks::label(), ntfs_marks::shown());
         menu::item(m, ZEBRA_ROWS, "\u{E700}", ui::zebra::label(), ui::zebra::on());
         menu::item(m, FIT_COLUMNS, "\u{E90C}", ui::fitted::label(), ui::fitted::on());
         if !desk() { menu::item(m, SIZE_KB, "\u{E90C}", tr!("rust_explorer.size_in_kb"), size_format::on()); }
@@ -126,6 +129,7 @@ pub(super) fn pick(h: HWND, id: usize) {
     if id == FIT_COLUMNS { return ui::fitted::toggle(); }
     if id == SIZE_KB { return size_format::toggle(h); }
     if id == CHECKS { return ui::checks::toggle(); }
+    if id == NTFS_MARKS { return ntfs_marks::toggle(); }
     if id == TYPE_BADGES { return ui::type_badges::toggle(h); }
     if id == ICONS_ONLY { return icons_only::flip(h); }
     if id == SHORTCUT_ARROWS { return desk_arrow::flip(h); }
@@ -159,11 +163,12 @@ mod tests {
 
     #[test]
     fn view_menu_ids_are_covered_and_disjoint_from_ownstyle() {
-        let range = FIRST..=CHECKS;
-        for id in [FIRST, LIST, DETAILS, APPLY_ALL, COMPACT_VIEW, ZEBRA_ROWS, SMOOTH_SCROLL, NAV_ICONS, FIT_COLUMNS, TYPE_BADGES, ICONS_ONLY, SHORTCUT_ARROWS, SHORT_TITLE, SIZE_KB, CHECKS] {
-            assert!(range.contains(&id), "{id} must stay inside FIRST..=CHECKS");
+        let range = FIRST..=NTFS_MARKS;
+        for id in [FIRST, LIST, DETAILS, APPLY_ALL, COMPACT_VIEW, ZEBRA_ROWS, SMOOTH_SCROLL, NAV_ICONS, FIT_COLUMNS, TYPE_BADGES, ICONS_ONLY, SHORTCUT_ARROWS, SHORT_TITLE, SIZE_KB, CHECKS, NTFS_MARKS] {
+            assert!(range.contains(&id), "{id} must stay inside FIRST..=NTFS_MARKS");
         }
-        const { assert!(CHECKS < ownstyle::FIRST, "View menu ids must stay below ownstyle::FIRST") };
+        const { assert!(NTFS_MARKS < ownstyle::FIRST, "View menu ids must stay below ownstyle::FIRST") };
+        const { assert!(NTFS_MARKS < date_format::FIRST, "The NTFS switch must not share an id with the date-format submenu") };
         const { assert!(FIRST >= 100, "View menu ids must not collide with folder menu ids 1..=99") };
     }
 }

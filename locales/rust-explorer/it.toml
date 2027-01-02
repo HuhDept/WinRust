@@ -443,6 +443,7 @@
 "rust_explorer.no_computers_found_network_discovery_may" = "Nessun computer trovato. L'individuazione della rete potrebbe essere disattivata"
 "rust_explorer.this_folder_is_empty" = "Questa cartella è vuota"
 "rust_explorer.colored_icons_in_the_left_pane" = "Icone colorate nel riquadro sinistro"
+"rust_explorer.compressed_and_encrypted_files_in_color" = "File compressi e crittografati in colore"
 "rust_explorer.drives_2" = "Unità"
 "rust_explorer.network_2" = "Rete"
 "rust_explorer.network_computers" = "Computer in rete"

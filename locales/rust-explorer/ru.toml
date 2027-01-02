@@ -443,6 +443,7 @@
 "rust_explorer.no_computers_found_network_discovery_may" = "Компьютеры не найдены. Возможно, сетевое обнаружение выключено"
 "rust_explorer.this_folder_is_empty" = "Эта папка пуста"
 "rust_explorer.colored_icons_in_the_left_pane" = "Цветные значки в левой панели"
+"rust_explorer.compressed_and_encrypted_files_in_color" = "Сжатые и зашифрованные файлы цветным текстом"
 "rust_explorer.drives_2" = "Диски"
 "rust_explorer.network_2" = "Сеть"
 "rust_explorer.network_computers" = "Компьютеры в сети"

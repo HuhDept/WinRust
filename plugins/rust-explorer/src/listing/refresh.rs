@@ -274,8 +274,8 @@ pub(super) unsafe fn changed(h: HWND, mut c: Changed) { unsafe {
 mod tests {
     use super::*;
 
-    fn row(name: &str, size: u64, thumb: i32) -> Row { Row { avail: 0, display_date: None, name: name.into(), dir: false, size, time: size, created: 0, duration: None, icon: -1, thumb, hdr: false, grp: -1 } }
-    fn folder(name: &str, time: u64, avail: u8) -> Row { Row { avail, display_date: None, name: name.into(), dir: true, size: SIZE_UNKNOWN, time, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 } }
+    fn row(name: &str, size: u64, thumb: i32) -> Row { Row { avail: 0, ntfs: 0, display_date: None, name: name.into(), dir: false, size, time: size, created: 0, duration: None, icon: -1, thumb, hdr: false, grp: -1 } }
+    fn folder(name: &str, time: u64, avail: u8) -> Row { Row { avail, ntfs: 0, display_date: None, name: name.into(), dir: true, size: SIZE_UNKNOWN, time, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 } }
 
     #[test]
     fn a_file_written_in_place_changes_where_it_stands() {

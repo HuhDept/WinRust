@@ -83,15 +83,15 @@ pub(crate) fn remote(p: &Path) -> bool {
     p.to_string_lossy().starts_with(r"\\") || unsafe { windows_sys::Win32::Storage::FileSystem::GetDriveTypeW(w(&root.to_string_lossy()).as_ptr()) } == 4 // DRIVE_REMOTE
 }
 
-/// The files that are still there, with their size. Folders are left out.
-fn existing(found: Vec<(PathBuf, u64)>) -> Vec<(PathBuf, u64, u64)> {
-    found.into_iter().filter_map(|(p, opened)| fs::metadata(&p).ok().filter(|m| m.is_file()).map(|m| (p, opened, m.len()))).take(MOST).collect()
+/// The files that are still there, with their size and attribute word. Folders are left out.
+fn existing(found: Vec<(PathBuf, u64)>) -> Vec<(PathBuf, u64, u64, u32)> {
+    found.into_iter().filter_map(|(p, opened)| fs::metadata(&p).ok().filter(|m| m.is_file()).map(|m| (p, opened, m.len(), m.file_attributes()))).take(MOST).collect()
 }
 
-fn rows_from(mut found: Vec<(PathBuf, u64, u64)>) -> Vec<Row> {
+fn rows_from(mut found: Vec<(PathBuf, u64, u64, u32)>) -> Vec<Row> {
     found.sort_by_key(|f| std::cmp::Reverse(f.1));
     found.truncate(MOST);
-    found.into_iter().map(|(p, time, size)| Row { avail: 0, display_date: None, name: p.to_string_lossy().into_owned(), dir: false, size, time, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect()
+    found.into_iter().map(|(p, time, size, attrs)| Row { avail: 0, ntfs: ntfs_marks::state(attrs), display_date: None, name: p.to_string_lossy().into_owned(), dir: false, size, time, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect()
 }
 
 /// Local recent files for the Home page (skips offline remote paths so opening a new tab never stalls).

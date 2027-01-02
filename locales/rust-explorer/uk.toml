@@ -418,6 +418,7 @@
 "rust_explorer.no_computers_found_network_discovery_may" = "Комп'ютери не знайдено. Можливо, мережеве виявлення вимкнено"
 "rust_explorer.this_folder_is_empty" = "Ця тека порожня"
 "rust_explorer.colored_icons_in_the_left_pane" = "Кольорові значки на лівій панелі"
+"rust_explorer.compressed_and_encrypted_files_in_color" = "Стиснені та зашифровані файли кольоровим текстом"
 "rust_explorer.drives_2" = "Диски"
 "rust_explorer.network_2" = "Мережа"
 "rust_explorer.network_computers" = "Комп'ютери в мережі"
