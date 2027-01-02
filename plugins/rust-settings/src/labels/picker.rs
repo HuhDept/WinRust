@@ -10,6 +10,32 @@ pub(crate) fn listed(op: Op) -> bool {
         || (matches!(op, Op::Topology) && display::connected() > 1)
 }
 
+#[test]
+fn combo_menu_stays_aligned_and_inside_the_window() {
+    for dpi in [96, 106, 120, 144, 168, 192] {
+        let p = |x| x * dpi / 96;
+        for w in [680, 1010] {
+            let (left, right) = col(p(w), dpi);
+            for y in [100, 370] {
+                let at = combo_rect(RECT { left, right, top: p(y), bottom: p(y + ROW_H) }, dpi);
+                let mut a = App { dpi, ..App::default() };
+                a.pick = Some(Pick { keyboard: false, op: Op::OutDev, row: 1, at, items: vec!["Speakers".into(), "Headphones".into()],
+                    cur: None, hover: None, top: 0, visible: 2, t0: std::time::Instant::now() });
+                let (r, n, down) = pick_geom(&a, p(w), p(440)).unwrap();
+                assert_eq!((r.left, r.right, n, down), (at.left, at.right, 2, y == 100));
+                assert!(r.top > 0 && r.bottom < p(440));
+                let hit = |offset| pick_item(&a, p(w), p(440), r.left + p(control::TEXT_PAD), r.top + offset);
+                let edge = |i| p(popup::PAD + i * PICK_ROW);
+                assert_eq!(hit(edge(0) - 1), None);
+                assert_eq!(hit(edge(1) - 1), Some(0));
+                assert_eq!(hit(edge(1)), Some(1));
+                assert_eq!(hit(edge(2) - 1), Some(1));
+                assert_eq!(hit(edge(2)), None);
+            }
+        }
+    }
+}
+
 /// The values a list offers and the index of the current one. None when there is nothing to choose.
 pub(crate) fn choices(op: Op) -> Option<(Vec<String>, Option<usize>)> {
     let list = match op {
@@ -175,10 +201,32 @@ pub(crate) unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
     }
 }
 
+/// Limit the viewport to whole rows so a long menu never covers its trigger.
+fn visible_rows(at: RECT, height: i32, dpi: i32, total: usize) -> usize {
+    let p = |v| v * dpi / 96;
+    let room = at.top.max(height - at.bottom) - p(popup::GAP) - p(popup::VIEW_MARGIN);
+    (1..=total.min(PICK_MAX)).rev().find(|&n| p(2 * popup::PAD + PICK_ROW * n as i32) <= room).unwrap_or(1)
+}
+
 pub(crate) unsafe fn open_pick(hwnd: HWND, op: Op, row: usize, at: RECT) {
     let Some((items, cur)) = choices(op) else { return };
-    let top = cur.unwrap_or(0).saturating_sub(PICK_MAX / 2).min(items.len().saturating_sub(PICK_MAX));
-    APP.with_borrow_mut(|a| a.pick = Some(Pick { op, row, at, items, cur, hover: cur, top, t0: std::time::Instant::now() }));
+    let (dpi, font) = APP.with_borrow(|a| (a.dpi, a.fonts[0]));
+    if items.is_empty() { return; }
+    let mut bounds = RECT::default();
+    unsafe { GetClientRect(hwnd, &mut bounds) };
+    let visible = visible_rows(at, bounds.bottom, dpi, items.len());
+    let top = cur.unwrap_or(0).saturating_sub(visible / 2).min(items.len().saturating_sub(visible));
+    let mut at = at;
+    // Measure once on open. Long device names may widen the menu to the left.
+    unsafe {
+        let dc = CreateCompatibleDC(null_mut());
+        if !dc.is_null() {
+            let width = items.iter().map(|s| text_width(dc, font, s)).max().unwrap_or(0) + popup::EXTRA_W * dpi / 96;
+            at.left = at.left.min(at.right - width);
+            DeleteDC(dc);
+        }
+    }
+    APP.with_borrow_mut(|a| a.pick = Some(Pick { keyboard: a.keyed == Some(row), op, row, at, items, cur, hover: cur, top, visible, t0: std::time::Instant::now() }));
     unsafe { SetFocus(hwnd) }; // its keys go to the list, not to a search field
     if winrust_common::motion::enabled() {
         unsafe { SetTimer(hwnd, 4, frame::frame_interval_ms(frame::display_refresh_hz(hwnd)), None) };
@@ -188,20 +236,39 @@ pub(crate) unsafe fn open_pick(hwnd: HWND, op: Op, row: usize, at: RECT) {
 /// Where the open list sits (device px), how many items show, and whether it opens downward from its row.
 pub(crate) fn pick_geom(a: &App, cw: i32, ch: i32) -> Option<(RECT, usize, bool)> {
     let pk = a.pick.as_ref()?;
-    let p = |v: i32| (v as f64 * (a.dpi as f64 / 96.0)) as i32;
-    let n = pk.items.len().min(PICK_MAX);
+    let p = |v: i32| v * a.dpi / 96;
+    let n = pk.visible;
     let at = pk.at;
-    let (w, h) = ((at.right - at.left).clamp(p(200).min(cw), p(330)), p(12 + PICK_ROW * n as i32));
-    let left = at.right - w;
-    let down = at.bottom + h + p(12) <= ch || at.top - h < p(12);
-    let top = if down { at.bottom + p(4) } else { at.top - h - p(4) };
+    let (w, h) = ((at.right - at.left).clamp(p(popup::MIN_W).min(cw), p(popup::MAX_W).min(cw)), p(2 * popup::PAD + PICK_ROW * n as i32));
+    let left = (at.right - w).clamp(0, cw - w);
+    let down = at.bottom + h + p(popup::GAP) + p(popup::VIEW_MARGIN) <= ch || at.top - h - p(popup::GAP) < p(popup::VIEW_MARGIN);
+    let top = (if down { at.bottom + p(popup::GAP) } else { at.top - h - p(popup::GAP) }).clamp(p(popup::PAD), (ch - h - p(popup::PAD)).max(p(popup::PAD)));
     Some((RECT { left, top, right: left + w, bottom: top + h }, n, down))
 }
 
 /// The list item under (x, y), as an index into its items.
 pub(crate) fn pick_item(a: &App, cw: i32, ch: i32, x: i32, y: i32) -> Option<usize> {
     let (r, n, _) = pick_geom(a, cw, ch)?;
-    let row = a.dpi * PICK_ROW / 96;
-    let pad = a.dpi * 6 / 96;
-    (x >= r.left && x < r.right && y >= r.top + pad && y < r.top + pad + row * n as i32).then(|| a.pick.as_ref().unwrap().top + ((y - r.top - pad) / row) as usize)
+    if x < r.left || x >= r.right { return None; }
+    let first = a.pick.as_ref()?.top;
+    let edge = |i| r.top + popup::item_edge(i, a.dpi);
+    (0..n).find(|&i| (edge(i)..edge(i + 1)).contains(&y)).map(|i| first + i)
+}
+
+#[test]
+fn long_menus_fit_beside_their_trigger_at_minimum_height() {
+    for dpi in [96, 106, 120, 144, 168, 192] {
+        let p = |v| v * dpi / 96;
+        for y in (HEAD..=440 - FIELD_H).step_by(3) {
+            let at = RECT { left: p(400), right: p(610), top: p(y), bottom: p(y + FIELD_H) };
+            let visible = visible_rows(at, p(440), dpi, 30);
+            let pk = Pick { keyboard: false, op: Op::UiLang, row: 0, at, items: vec![String::new(); 30],
+                cur: None, hover: None, top: 30 - visible, visible, t0: std::time::Instant::now() };
+            let a = App { dpi, pick: Some(pk), ..App::default() };
+            let (r, n, _) = pick_geom(&a, p(680), p(440)).unwrap();
+            assert!(r.bottom + p(popup::GAP) <= at.top || r.top >= at.bottom + p(popup::GAP));
+            assert!(r.top >= 0 && r.bottom <= p(440) && n <= PICK_MAX);
+            assert_eq!(pick_item(&a, p(680), p(440), r.left + p(20), r.top + popup::item_edge(n, dpi) - 1), Some(29));
+        }
+    }
 }

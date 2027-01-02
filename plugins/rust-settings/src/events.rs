@@ -4,6 +4,16 @@ use crate::*;
 use std::ptr::null;
 use winrust_common::touch::WM_GESTURE;
 
+/// Never let Enter apply an invisible old selection after a wheel or touch scroll.
+fn scroll_pick(pk: &mut Pick, steps: i32) {
+    let max = pk.items.len().saturating_sub(pk.visible);
+    let top = pk.top.saturating_add_signed(steps as isize).min(max);
+    if top != pk.top {
+        pk.hover = pk.hover.and_then(|i| i.checked_sub(pk.top)).filter(|&i| i < pk.visible).map(|i| top + i);
+        pk.top = top;
+    }
+}
+
 /// Scrolls the open list, the sidebar or the page.
 pub(crate) unsafe fn on_wheel(hwnd: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
@@ -12,8 +22,7 @@ pub(crate) unsafe fn on_wheel(hwnd: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
             let by = fx::FX.with_borrow_mut(|f| f.wheel_by((wp >> 16) as i16, 1));
             APP.with_borrow_mut(|a| {
                 if let Some(pk) = a.pick.as_mut() {
-                    let max = pk.items.len().saturating_sub(PICK_MAX);
-                    pk.top = pk.top.saturating_add_signed(by as isize).min(max);
+                    scroll_pick(pk, by);
                 }
             });
             InvalidateRect(hwnd, null(), 0);
@@ -29,7 +38,7 @@ pub(crate) unsafe fn on_wheel(hwnd: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
         if on_sidebar {
             let mut rc: RECT = std::mem::zeroed();
             GetClientRect(hwnd, &mut rc);
-            let step = fx::FX.with_borrow_mut(|f| f.wheel_by(delta, sidebar::NAV_H));
+            let step = fx::FX.with_borrow_mut(|f| f.wheel_by(delta, sidebar::NAV_STEP));
             APP.with_borrow_mut(|a| {
                 let max = sidebar::max_scroll(&sidebar::entries(&a.pages, &a.nav_query), rc.bottom * 96 / a.dpi.max(1));
                 a.nav_scroll = (a.nav_scroll + step).clamp(0, max);
@@ -50,17 +59,12 @@ pub(crate) unsafe fn on_wheel(hwnd: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
 pub(crate) unsafe fn on_gesture(hwnd: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         if APP.with_borrow(|a| a.pick.is_some()) {
-            let step = (28 * APP.with_borrow(|a| a.dpi.max(96)) / 96).max(1);
+            let step = (PICK_ROW * APP.with_borrow(|a| a.dpi.max(96)) / 96).max(1);
             return if let Some(steps) = winrust_common::touch::vertical_pan_steps(hwnd, lp, step) {
                 if steps != 0 {
                     APP.with_borrow_mut(|a| {
                         if let Some(pk) = a.pick.as_mut() {
-                            let max = pk.items.len().saturating_sub(PICK_MAX);
-                            pk.top = if steps < 0 {
-                                pk.top.saturating_sub(steps.unsigned_abs() as usize)
-                            } else {
-                                (pk.top + steps as usize).min(max)
-                            };
+                            scroll_pick(pk, steps);
                         }
                     });
                     InvalidateRect(hwnd, null(), 0);
@@ -139,7 +143,7 @@ pub(crate) unsafe fn cancel_night_drag(hwnd: HWND) {
 /// The mouse went to another window in the middle of a drag (Alt+Tab, a message): the drag ends, and a display goes back.
 pub(crate) unsafe fn on_capture_lost(hwnd: HWND) -> LRESULT {
     winrust_common::night_light::end_drag();
-    let held = APP.with_borrow_mut(|a| [a.drag.take().is_some(), a.thumb.take().is_some(), a.arr.take().is_some()].contains(&true));
+    let held = APP.with_borrow_mut(|a| [a.drag.take().is_some(), a.thumb.take().is_some(), a.nav_thumb.take().is_some(), a.arr.take().is_some()].contains(&true));
     if held {
         unsafe { InvalidateRect(hwnd, null(), 0) };
     }
@@ -151,6 +155,7 @@ pub(crate) unsafe fn on_lbuttonup(hwnd: HWND) -> LRESULT {
     winrust_common::night_light::end_drag();
     unsafe {
         let dropped = APP.with_borrow_mut(|a| {
+            if a.nav_thumb.take().is_some() || a.drag.is_some() { InvalidateRect(hwnd, null(), 0); }
             (a.drag, a.thumb) = (None, None);
             a.arr.take().map(|d| (d, a.layout.clone()))
         });
@@ -198,4 +203,15 @@ mod tests {
             assert!(!should_periodic_wifi_scan(false, false, NET_PAGE, tick));
         }
     }
+}
+
+#[test]
+fn scrolling_a_short_menu_never_confirms_an_invisible_item() {
+    let mut pk = Pick { keyboard: true, op: Op::UiLang, row: 0, at: RECT::default(),
+        items: vec![String::new(); 15], cur: Some(1), hover: Some(1), top: 0, visible: 4,
+        t0: std::time::Instant::now() };
+    scroll_pick(&mut pk, 30);
+    assert_eq!((pk.top, pk.hover, pk.cur), (11, Some(12), Some(1)));
+    scroll_pick(&mut pk, -30);
+    assert_eq!((pk.top, pk.hover), (0, Some(1)));
 }

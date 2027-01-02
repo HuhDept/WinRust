@@ -139,10 +139,12 @@ pub(crate) enum Badge {
     Plain(String),
     Ok,
     Warn,
+    External,
 }
 
 pub(crate) fn badge(page: usize) -> Option<Badge> {
     match page {
+        SHORTCUTS_PAGE => Some(Badge::External),
         NET_PAGE => SNAP.with_borrow(|s| s.net.as_ref().map(|n| if n.good { Badge::Good(connected_text().into()) } else { Badge::Warn })),
         BT_PAGE => {
             let n = bt::connected_count();

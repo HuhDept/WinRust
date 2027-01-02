@@ -78,7 +78,7 @@ pub(crate) fn click_row(x: i32, right: i32, dpi: i32, cat_idx: u8, is_first: boo
     let Some(&item) = bm::CATALOG.get(cat_idx as usize) else { return false };
     let p = |v: i32| v * dpi / 96;
     let r = RECT { left: 0, top: 0, right: 0, bottom: p(ROW_H) };
-    let Some(act) = (0..4).find(|&k| { let cr = chip_rect(k, right - p(18), r, dpi); x >= cr.left && x < cr.right }) else { return false };
+    let Some(act) = (0..4).find(|&k| { let cr = chip_rect(k, right - p(FORM_PAD), r, dpi); x >= cr.left && x < cr.right }) else { return false };
     if act == 2 && is_first { return false; }
     let mut entries = order();
     apply_chip(&mut entries, item, act as u8);
@@ -90,10 +90,8 @@ pub(crate) unsafe fn paint_row(dc: HDC, ink: &mut Ink, r: RECT, cat_idx: u8, sep
     let Some(&item) = bm::CATALOG.get(cat_idx as usize) else { return };
     let p = |v: i32| v * dpi / 96;
     let rd = |v: i32| if t.square { 0 } else { p(v) };
-    let inner = RECT { left: r.left + p(18), right: r.right - p(18), ..r };
+    let inner = RECT { left: r.left + p(FORM_PAD), right: r.right - p(FORM_PAD), ..r };
     let first_chip = chip_rect(0, inner.right, r, dpi);
-    let pill_bg = if t.light { mix(t.card, t.fg, 0.08) } else { mix(t.card, t.fg, 0.13) };
-    let pill_bd = mix(t.fg, t.card, 0.68);
     let glyphs = ["\u{E74A}", "\u{E74B}", "\u{E738}", "\u{E711}"];
     unsafe {
         glass::with_canvas(dc, |g| {
@@ -104,17 +102,15 @@ pub(crate) unsafe fn paint_row(dc: HDC, ink: &mut Ink, r: RECT, cat_idx: u8, sep
                 let cr = chip_rect(k, inner.right, r, dpi);
                 let active = k == 2 && sep;
                 let off = k == 2 && is_first;
-                let bd = if active { t.accent } else if k == 3 { mix(pill_bd, st::BAD, 0.35) } else { pill_bd };
-                let bg = if active { mix(pill_bg, t.accent, 0.28) } else { pill_bg };
-                glass::fill_rounded_on(g, cr, bd, if off { 0.22 } else if active { 0.9 } else { 0.55 }, rd(12));
-                glass::fill_rounded_on(g, RECT { left: cr.left + 1, top: cr.top + 1, right: cr.right - 1, bottom: cr.bottom - 1 }, bg, if off { 0.45 } else { 0.96 }, rd(10));
+                let bg = if active { t.accent } else { t.field() };
+                glass::fill_rounded_on(g, cr, bg, if off { 0.45 } else { 1.0 }, rd(diameter::CONTROL));
             }
         });
-        ink.body(14.0, &bm::label(item, st::bar_opacity()), RECT { left: inner.left, right: (first_chip.left - p(12)).max(inner.left), ..r }, t.fg, DT_LEFT);
+        ink.body(type_scale::LINK, &bm::label(item, st::bar_opacity()), RECT { left: inner.left, right: (first_chip.left - p(space::CONTROL)).max(inner.left), ..r }, t.fg, DT_LEFT);
         for (k, g) in glyphs.iter().enumerate() {
             let cr = chip_rect(k, inner.right, r, dpi);
-            let fg = if k == 2 && is_first { mix(t.dim, t.card, 0.45) } else if k == 2 && sep { t.accent } else if k == 3 { st::BAD } else { t.fg };
-            ink.icon(11.0, g, cr, fg, DT_CENTER);
+            let fg = if k == 2 && is_first { mix(t.dim, t.card, 0.45) } else if k == 2 && sep { t.on_accent } else if k == 3 { t.bad } else { t.fg };
+            ink.icon(glyph_size::SMALL, g, cr, fg, DT_CENTER);
         }
     }
 }

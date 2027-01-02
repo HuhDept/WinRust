@@ -23,7 +23,7 @@ fn card_title_fonts(dpi: i32) -> [isize; TITLE_SIZES.len()] {
         }
         let mut next = [0isize; TITLE_SIZES.len()];
         for (i, size) in TITLE_SIZES.iter().enumerate() {
-            next[i] = unsafe { CreateFontW(-((size * dpi as f32 / 96.0).round() as i32), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, wide(face).as_ptr()) as isize };
+            next[i] = unsafe { CreateFontW(-((size * dpi as f32 / 96.0).round() as i32), 0, 0, 0, type_scale::SEMIBOLD, 0, 0, 0, 1, 0, 0, 5, 0, wide(face).as_ptr()) as isize };
         }
         *d = dpi;
         cached_face.clear();
@@ -54,10 +54,6 @@ unsafe fn wrapped_lines(dc: HDC, font: isize, s: &str, width: i32, max_height: i
     }
 }
 
-pub(crate) fn subtitle() -> &'static str {
-    tr!("rust_settings.see_what_s_happening_with_the_security_a")
-}
-
 /// The cards; the header above them is the window's own. `scroll` in device px.
 pub(crate) unsafe fn paint_home(dc: HDC, a: &App, t: &Theme, cw: i32, ch: i32, scroll: i32) {
     let p = |v: i32| v * a.dpi / 96;
@@ -76,12 +72,10 @@ pub(crate) unsafe fn paint_home(dc: HDC, a: &App, t: &Theme, cw: i32, ch: i32, s
             }
             let hot = a.hover == Some(i);
             glass::with_canvas(dc, |g| {
-                glass::card(g, r, t, rd(28));
-                if hot {
-                    glass::chosen(g, r, t, rd(28));
-                }
+                if hot { glass::fill_rounded_on(g, r, t.fg, 0.06, rd(diameter::CONTROL)); }
+                glass::fill_rounded_on(g, RECT { top: r.bottom - 1, ..r }, t.fg, 0.10, 0);
             });
-            draw_card_art(dc, r, i, c.badge, matches!(c.target, CardTarget::Uri(_)), a.dpi, t.card, glyph, if hot { t.accent } else { hint });
+            draw_card_art(dc, r, i, c.badge, matches!(c.target, CardTarget::Uri(_)), a.dpi, t.bg, glyph, if hot { t.accent } else { hint });
 
             // Title (13.5px Semibold, fixed 2-line slot so every subtitle aligns horizontally across the row).
             // A localized title that needs a third line steps down `TITLE_SIZES` and, failing that, is cut behind

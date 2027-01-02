@@ -1,5 +1,8 @@
 # rust-settings
 
+Use the design roles in `../../common/src/ui/tokens.rs` for shared dimensions, type and surface treatments.
+See [Settings design tokens](../../docs/settings-design.md) and [dialog review](../../docs/settings-dialogs.md) for the review checklist and interactive fixtures.
+
 Settings app: Win+I and the bar menus open it instead of Windows Settings (so it works without Explorer). Test with
 `scripts\check.ps1 -p rust-settings`; look at it with `scripts\shot-window.ps1 rust-settings out.png`.
 It changes real system state (display mode, volume, Wi-Fi, services): run it only for a safe look, not to try risky pages.
@@ -14,7 +17,7 @@ documented Win32 or WinRT calls only: no `reg.exe`, no shell, no strings run as 
 | `overview/` (`mod`, `layout`, `state`, `paint`) | the first view: cards with the most used controls, on live data read in a thread |
 | `sidebar.rs`, `chrome.rs` | the sidebar with its search and badges; the window's own caption buttons and scroll thumb |
 | `glass/` (`mod`, `back`), `fx.rs`, `frame.rs` | cards, sliders and switches, the backdrop behind them; animations and their pacing |
-| `draw/` (`mod`, `paint`, `ink`, `rows`, `values`, `same`, `popups`, `cache`, `video`) | colours (`theme`) and shapes, one frame, its texts, page rows, their cached values, whether a refresh changes what is drawn, bottom bar and open list, GDI caches |
+| `draw/` (`mod`, `paint`, `rows`, `values`, `same`, `popups`, `cache`, `video`) | colours (`theme`) and shapes, one frame, its texts, page rows, their cached values, whether a refresh changes what is drawn, bottom bar and open list, GDI caches |
 | `bright.rs` | brightness of the selected display (its own panel, or DDC/CI for a monitor on a cable) |
 | `handlers.rs`, `input/` (`mod`, `nav`, `commands`) | window-procedure helpers; clicks, navigation, and command dispatch |
 | `labels/` (`mod`, `picker`), `pick_keys.rs`, `prompts.rs`, `fields.rs` | formatted values, `ms-settings:` routing, and dropdown picker; its keys; text prompt and Wi-Fi dialogs; the text fields' key handling |

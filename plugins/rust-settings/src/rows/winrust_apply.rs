@@ -276,7 +276,7 @@ pub(crate) fn run_winrust(args: &'static str) {
             Ok(_) => None,
         };
         if let Some(msg) = notice {
-            unsafe { MessageBoxW(std::ptr::null_mut(), wide(msg).as_ptr(), wide("WinRust").as_ptr(), MB_ICONWARNING) };
+            crate::confirm::notice("WinRust", msg);
         }
         ping();
     });

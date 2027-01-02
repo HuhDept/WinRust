@@ -36,7 +36,7 @@ pub(crate) fn title() -> &'static str {
 fn save(key: &str, value: u32) {
     if !reg::set_dword(KEY, key, value) {
         let msg = tr!("rust_settings.could_not_save_setting");
-        unsafe { MessageBoxW(std::ptr::null_mut(), wide(msg).as_ptr(), wide(title()).as_ptr(), MB_ICONERROR); }
+        crate::confirm::notice(title(), msg);
     }
 }
 

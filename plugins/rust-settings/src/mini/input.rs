@@ -15,7 +15,6 @@ unsafe fn menu(hwnd: HWND, lp: LPARAM) {
         let p = PREF.get();
         let labels = labels();
         for (i,key,checked) in [(SHOW_ALL,"\tF2",!p.hide_all),(FULL,"\tCtrl+M",false),(EXIT,"\tEsc",false)] {
-            if i==FULL { AppendMenuW(menu,MF_SEPARATOR,0,null()); }
             let label = format!("{}{}",labels[i-EXIT],key);
             AppendMenuW(menu,if checked { MF_CHECKED } else { MF_STRING },i,wide(&label).as_ptr());
         }
@@ -24,7 +23,7 @@ unsafe fn menu(hwnd: HWND, lp: LPARAM) {
             GetWindowRect(hwnd,&mut r);
             ((r.left+r.right)/2,(r.top+r.bottom)/2)
         } else { xy(lp) };
-        let cmd = TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTBUTTON,x,y,0,hwnd,null());
+        let cmd = context_popup::track(hwnd, menu, TPM_RETURNCMD|TPM_NONOTIFY|TPM_RIGHTBUTTON, x, y);
         DestroyMenu(menu);
         if cmd > 0 && active() { run(hwnd,cmd as usize); }
     }
@@ -35,6 +34,7 @@ unsafe fn run(hwnd: HWND, id: usize) {
         match id {
             EXIT => { PostMessageW(hwnd,WM_CLOSE,0,0); }
             FULL => window::expand(hwnd,None),
+            SHORTCUTS_PAGE => shortcut_link::open(None),
             SHOW_ALL => {
                 let p = PREF.get();
                 save(Prefs { hide_all: !p.hide_all, ..p });

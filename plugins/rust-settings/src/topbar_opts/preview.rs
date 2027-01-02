@@ -106,13 +106,13 @@ fn frame_tag() -> &'static str {
 pub(crate) unsafe fn paint(dc: HDC, ink: &mut Ink, r: RECT, kind: u8, t: &Theme, dpi: i32) {
     let p = |v: i32| v * dpi / 96;
     let rd = |v: i32| if t.square { 0 } else { p(v) };
-    let box_r = RECT { left: r.left + p(16), top: r.top + p(12), right: r.right - p(16), bottom: r.bottom - p(12) };
+    let box_r = RECT { left: r.left, top: r.top + p(12), right: r.right, bottom: r.bottom - p(12) };
     let bg = if t.light { mix(t.bg, rgb(255, 255, 255), 0.35) } else { mix(t.bg, rgb(0, 0, 0), 0.25) };
     unsafe {
         glass::with_canvas(dc, |g| {
-            glass::fill_rounded_on(g, box_r, bg, 0.85, rd(18));
+            if kind != 1 { glass::fill_rounded_on(g, box_r, bg, 0.85, rd(18)); }
         });
-        ink.body(11.5, frame_tag(), RECT { left: box_r.left + p(14), top: box_r.top + p(6), right: box_r.left + p(140), bottom: box_r.top + p(24) }, t.dim, DT_LEFT);
+        ink.body(type_scale::PREVIEW_LABEL, frame_tag(), RECT { left: box_r.left + p(FORM_PAD), top: box_r.top + p(6), right: box_r.left + p(140), bottom: box_r.top + p(24) }, t.dim, DT_LEFT);
         match kind {
             0 => paint_clock(dc, ink, box_r, t, &p, &rd),
             1 => paint_island(dc, ink, box_r, t, &p, &rd),
@@ -135,15 +135,14 @@ unsafe fn paint_clock(dc: HDC, ink: &mut Ink, b: RECT, t: &Theme, p: &dyn Fn(i32
     unsafe {
         glass::with_canvas(dc, |g| {
             glass::fill_rounded_on(g, pill, t.card, if hidden { 0.45 } else { 0.92 }, rd(18));
-            glass::fill_rounded_on(g, RECT { bottom: pill.top + 1, ..pill }, t.fg, 0.08, 0);
         });
         if hidden {
-            ink.body(12.5, tr!("rust_settings.hidden_on_taskbar"), pill, t.dim, DT_CENTER);
+            ink.body(type_scale::HELPER, tr!("rust_settings.hidden_on_taskbar"), pill, t.dim, DT_CENTER);
         } else if bot_s.is_empty() {
-            ink.bold(15.0, &top_s, pill, t.fg, DT_CENTER);
+            ink.bold(type_scale::CLOCK, &top_s, pill, t.fg, DT_CENTER);
         } else {
-            ink.bold(15.0, &top_s, RECT { top: pill.top + p(4), bottom: pill.top + p(26), ..pill }, t.fg, DT_CENTER);
-            ink.body(12.0, &bot_s, RECT { top: pill.top + p(24), bottom: pill.bottom - p(4), ..pill }, t.dim, DT_CENTER);
+            ink.bold(type_scale::CLOCK, &top_s, RECT { top: pill.top + p(4), bottom: pill.top + p(26), ..pill }, t.fg, DT_CENTER);
+            ink.body(type_scale::CAPTION, &bot_s, RECT { top: pill.top + p(24), bottom: pill.bottom - p(4), ..pill }, t.dim, DT_CENTER);
         }
     }
 }
@@ -160,7 +159,7 @@ unsafe fn paint_island(dc: HDC, ink: &mut Ink, b: RECT, t: &Theme, p: &dyn Fn(i3
         _ => sys_t,
     };
     let cx = (b.left + b.right) / 2;
-    let scr = RECT { left: b.left + p(28), top: b.top + p(26), right: b.right - p(28), bottom: b.bottom - p(10) };
+    let scr = RECT { left: b.left, top: b.top + p(28), right: b.right, bottom: b.bottom };
     let (notch_t, on_t, w_t) = fx::FX.with_borrow_mut(|f| (
         f.preview(1, notch as u8 as f32, 16.0),
         f.preview(0, on as u8 as f32, 16.0),
@@ -171,19 +170,16 @@ unsafe fn paint_island(dc: HDC, ink: &mut Ink, b: RECT, t: &Theme, p: &dyn Fn(i3
     let ph = p((26.0 * sz).round() as i32);
     let top = scr.top + (p(7) as f32 * (1.0 - notch_t)).round() as i32;
     let pill = RECT { left: cx - pw / 2, top, right: cx + pw / 2, bottom: top + ph };
-    let pill_col = if on_t > 0.05 { mix(mix(t.fg, t.card, 0.72), rgb(14, 15, 19), on_t) } else { mix(t.fg, t.card, 0.72) };
-    let edge_col = if t.light { mix(t.fg, t.card, 0.55) } else { mix(t.fg, t.bg, 0.75) };
+    let pill_col = if on && on_t > 0.05 { mix(mix(t.fg, t.card, 0.72), rgb(14, 15, 19), on_t) } else { mix(t.fg, t.card, 0.72) };
     let island_op = super::editors::resolve_island_opacity(st::bar_opacity(), read_opt(super::editors::ISLAND_OPACITY_FILE), st::bar_style() == st::Style::Mac);
-    let pill_alpha = if on { (island_op as f32 / 100.0).clamp(0.0, 0.98) } else { 0.75 };
+    let pill_alpha = if on { (island_op as f32 / 100.0).clamp(0.0, 0.98) } else { 0.50 };
     let ink_col = if on && island_op < 35 && t.light { t.fg } else { rgb(255, 255, 255) };
     unsafe {
         if on {
-            ink.body(11.5, &format!("{island_op}%"), RECT { left: b.right - p(80), top: b.top + p(6), right: b.right - p(14), bottom: b.top + p(24) }, t.dim, DT_RIGHT);
+            ink.body(type_scale::PREVIEW_LABEL, &format!("{island_op}%"), RECT { left: b.right - p(80), top: b.top + p(6), right: b.right - p(FORM_PAD), bottom: b.top + p(24) }, t.dim, DT_RIGHT);
         }
         glass::with_canvas(dc, |g| {
-            glass::fill_rounded_on(g, scr, t.card, 0.6, rd(12));
-            glass::fill_rounded_on(g, RECT { left: scr.left - 1, top: scr.top - 1, right: scr.right + 1, bottom: scr.bottom + 1 }, edge_col, 0.35, rd(12));
-            glass::fill_rounded_on(g, scr, t.card, 0.92, rd(12));
+            glass::fill_rounded_on(g, scr, t.group(), 1.0, rd(12));
             if pill_alpha > 0.01 {
                 glass::fill_rounded_on(g, pill, pill_col, pill_alpha, rd(if notch { 14 } else { ph }));
                 if notch {
@@ -200,9 +196,9 @@ unsafe fn paint_island(dc: HDC, ink: &mut Ink, b: RECT, t: &Theme, p: &dyn Fn(i3
             }
         });
         if on && rest == 2 {
-            ink.bold(12.0, &island_time, RECT { left: pill.left + p(18), ..pill }, ink_col, DT_CENTER);
+            ink.bold(type_scale::CAPTION, &island_time, RECT { left: pill.left + p(18), ..pill }, ink_col, DT_CENTER);
         } else if !on {
-            ink.body(11.5, tr!("rust_settings.off_7"), pill, t.fg, DT_CENTER);
+            ink.body(type_scale::PREVIEW_LABEL, tr!("rust_settings.off_7"), pill, t.fg, DT_CENTER);
         }
     }
 }
@@ -238,7 +234,7 @@ unsafe fn paint_bar(dc: HDC, ink: &mut Ink, b: RECT, t: &Theme, p: &dyn Fn(i32) 
     let bar = RECT { left: cx - bar_w / 2, top, right: cx + bar_w / 2, bottom: top + bh };
     let colors = [rgb(10, 132, 255), rgb(255, 159, 10), rgb(48, 209, 88), rgb(191, 90, 242)];
     unsafe {
-        ink.body(11.5, &format!("{side_txt} · {}%", st::bar_opacity()), RECT { left: b.right - p(140), top: b.top + p(6), right: b.right - p(14), bottom: b.top + p(24) }, t.dim, DT_RIGHT);
+        ink.body(type_scale::PREVIEW_LABEL, &format!("{side_txt} · {}%", st::bar_opacity()), RECT { left: b.right - p(140), top: b.top + p(6), right: b.right - p(14), bottom: b.top + p(24) }, t.dim, DT_RIGHT);
         glass::with_canvas(dc, |g| {
             glass::fill_rounded_on(g, bar, t.card, alpha, rd(if fit { 18 } else { 10 }));
             for (i, c) in colors.iter().enumerate() {

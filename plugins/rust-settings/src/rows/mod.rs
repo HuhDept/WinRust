@@ -16,7 +16,7 @@ mod winrust_channel_io;
 mod winrust_dev_install;
 mod winrust_updates;
 
-pub(super) use layout::{max_scroll, reveal_open_menu, row_at, row_height, row_top, row_tops};
+pub(super) use layout::{standalone, max_scroll, reveal_open_menu, row_at, row_height, row_top, row_tops};
 
 pub(super) use devices::{
     bars, bt_rows, display_rows, hinted, network_rows, power_rows, sound_rows, toggle_row, wifi_offline,
@@ -24,7 +24,7 @@ pub(super) use devices::{
 pub(super) use pages::{drive_used_text, page_visible, page_visible_with, pages, pages_for, topbar_installed};
 #[cfg(test)]
 pub(super) use system::{apps_rows, fallback_unmatched_auto_query};
-pub(super) use system::{dynamic, filter_apps, menu_rows, normalize_app_query, shortcuts_rows, wu_rows, wu_status};
+pub(super) use system::{dynamic, filter_apps, menu_rows, normalize_app_query, wu_rows, wu_status};
 pub(super) use winrust_apply::{run_winrust, run_winrust_apply, run_winrust_restart};
 pub(super) use winrust_channel::{
     download_dev_build, handle_dev_notice, retry_dev_plugin_refresh, toggle_dev_channel,
@@ -52,7 +52,9 @@ mod tests {
         let asked = std::cell::RefCell::new(vec![]);
         pages::pages_for(|page| { asked.borrow_mut().push(page); false });
         let asked = asked.into_inner();
-        assert!(asked.is_sorted_by(|a, b| a < b) && asked.last() == Some(&ABOUT_PAGE), "{asked:?}");
+        // The two app lists are populated live on navigation.
+        let expected: Vec<_> = (0..PAGE_KEYS.len()).filter(|i| !matches!(*i, APPS_PAGE | DEFAULT_APPS_PAGE)).collect();
+        assert_eq!(asked, expected);
     }
 
     #[test]

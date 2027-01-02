@@ -7,7 +7,7 @@ use winrust_common::style::{self as st, ALL, AUTOHIDES, CORNERS, ICON_SIZES, OPA
 mod appearance;
 pub(crate) mod caelestia;
 pub(crate) mod colors;
-pub(crate) use appearance::{Appearance, appearance_rows};
+pub(crate) use appearance::{Appearance, appearance_rows, effects_hint};
 
 /// The gallery: GALLERY_COLS cards a line, each line two rows tall.
 pub(super) const GALLERY_COLS: usize = 4;
@@ -20,15 +20,11 @@ fn write_denied_note() {
     note(tr!("rust_settings.this_setting_cannot_be_written_yet_updat").to_string());
 }
 
-fn aurora_switch() -> Option<bool> {
-    st::atmos::current().is_none().then(glass::aurora_enabled)
-}
-
 fn terminal_switch() -> Option<bool> {
     Some(winrust_common::terminal::enabled())
 }
 
-/// The Aurora backdrop toggle, icon variant, corner and wintools theme rows on Personalization (`Op::Aurora`, `Op::Look(7..=10)`).
+/// Icon, corner and tool preferences for Personalization.
 pub(super) fn personal_rows() -> Vec<Row> {
     fn row(label: &str, value: fn() -> String, id: u8) -> Row {
         Row::Cycle(label.into(), value, Op::Look(id))
@@ -36,27 +32,18 @@ pub(super) fn personal_rows() -> Vec<Row> {
     vec![
         Row::Hint(
             Box::new(Row::Switch(
-                tr!("rust_settings.aurora_background").into(),
-                aurora_switch,
-                Op::Aurora,
-            )),
-            tr!("rust_settings.turn_off_for_a_solid_background_from_you").into(),
-        ),
-        Row::Hint(
-            Box::new(Row::Switch(
                 tr!("rust_settings.winrust_look_in_terminal").into(),
                 terminal_switch,
                 Op::Terminal,
             )),
-            tr!("rust_settings.windows_terminal_theme_colors_for_cmd_an").into(),
+            tr!("rust_settings.restart_terminal_to_apply_the_colors").into(),
         ),
         rows::hinted(row(tr!("rust_settings.app_icons"), value::<7>, 7),
-            tr!("rust_settings.icon_style_used_across_winrust_tools_and")),
+            tr!("rust_settings.applies_to_winrust_tools_and_the")),
         row(tr!("rust_settings.rust_explorer_icon"), value::<10>, 10),
         rows::hinted(row(tr!("rust_settings.corners"), value::<8>, 8),
-            tr!("rust_settings.corner_rounding_for_the_taskbar_popups_a")),
-        rows::hinted(row(tr!("rust_settings.theme_of_notepad_and_the_other_tools"), value::<9>, 9),
-            tr!("rust_settings.match_the_winrust_bar_style_or_follow_wi")),
+            tr!("rust_settings.applies_to_the_taskbar_popups_and")),
+        row(tr!("rust_settings.theme_of_notepad_and_the_other_tools"), value::<9>, 9),
     ]
 }
 
@@ -75,15 +62,13 @@ pub(super) fn topbar_core_rows() -> Vec<Row> {
         Row::BarPosition(0),
         Row::BarPosition(1),
         Row::Header(tr!("rust_settings.appearance_behavior").into()),
-        hinted(row(tr!("rust_settings.hide_the_bar_until_needed"), value::<1>, 1),
-            tr!("rust_settings.under_windows_hides_the_bar_only_when_a")),
+        row(tr!("rust_settings.auto_hide_taskbar"), value::<1>, 1),
         row(tr!("rust_settings.bar_size"), value::<2>, 2),
-        hinted(row(tr!("rust_settings.icon_size"), value::<3>, 3),
-            tr!("rust_settings.scales_all_bar_icons_as_a_percentage")),
+        row(tr!("rust_settings.icon_size"), value::<3>, 3),
         row(tr!("rust_settings.bar_opacity"), value::<4>, 4),
         Row::Switch(st::click_through_label().into(), topbar_opts::flag_fn::<114>, Op::BarFlag(114)),
-        hinted(Row::Switch(tr!("rust_settings.opaque_when_a_window_is_maximized").into(), topbar_opts::flag_fn::<109>, Op::BarFlag(109)), tr!("rust_settings.turns_the_bar_fully_opaque_while_a_windo")),
-        hinted(Row::Switch(tr!("rust_settings.hide_the_line_before_the_tray").into(), topbar_opts::flag_fn::<110>, Op::BarFlag(110)), tr!("rust_settings.removes_the_thin_line_between_the_app_bu")),
+        hinted(Row::Switch(tr!("rust_settings.opaque_when_a_window_is_maximized").into(), topbar_opts::flag_fn::<109>, Op::BarFlag(109)), tr!("rust_settings.applies_on_the_same_display")),
+        Row::Switch(tr!("rust_settings.hide_the_line_before_the_tray").into(), topbar_opts::flag_fn::<110>, Op::BarFlag(110)),
         row(tr!("rust_settings.app_buttons"), value::<5>, 5),
         row(tr!("rust_settings.start_button"), value::<6>, 6),
     ]
@@ -98,7 +83,7 @@ fn value<const N: u8>() -> String {
 pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
     let off = || tr!("rust_settings.off_2").to_string();
     let always = || tr!("rust_settings.always").to_string();
-    let pct = |v: &[u8]| v.iter().map(|v| format!("{v} %")).collect::<Vec<_>>();
+    let pct = |v: &[u8]| v.iter().map(|v| if lang!() == winrust_common::Lang::En { format!("{v}%") } else { format!("{v} %") }).collect::<Vec<_>>();
     match id {
         0 => (vec![
             tr!("rust_settings.bottom").into(),
@@ -106,7 +91,7 @@ pub(super) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
             tr!("rust_settings.left").into(),
             tr!("rust_settings.right").into(),
         ], SIDES.iter().position(|&s| s == if st::tiling_top() { st::Side::Top } else { st::side() })),
-        1 => (vec![off(), tr!("rust_settings.under_windows").into(), always()], AUTOHIDES.iter().position(|&h| h == st::autohide_mode())),
+        1 => (vec![off(), tr!("rust_settings.on_overlap").into(), always()], AUTOHIDES.iter().position(|&h| h == st::autohide_mode())),
         2 => (vec![
             tr!("rust_settings.very_small").into(),
             tr!("rust_settings.small").into(),
@@ -269,7 +254,7 @@ pub(super) unsafe fn card(dc: HDC, ink: &mut Ink, r: RECT, i: usize, t: &Theme, 
             draw::shape(dc, RECT { left: x, top: bar.top + p(3), right: x + p(7), bottom: bar.bottom - p(2) }, c, corner(3));
         }
         let name = RECT { left: r.left, top: view.bottom + p(4), right: r.right, bottom: r.bottom };
-        ink.body(12.0, s.title(), name, if s == st::style() { t.fg } else { t.dim }, DT_CENTER);
+        ink.body(type_scale::CAPTION, s.title(), name, if s == st::style() { t.fg } else { t.dim }, DT_CENTER);
     }
 }
 
@@ -285,7 +270,7 @@ pub(super) unsafe fn swatches(dc: HDC, ink: &mut Ink, r: RECT, t: &Theme, dpi: i
             draw::shape(dc, dot(21), if mine[i] != u32::MAX { t.accent } else { t.sep }, p(42));
             draw::shape(dc, dot(19), t.card, p(38));
             draw::shape(dc, dot(16), c, p(32));
-            ink.body(12.0, color_name(i), RECT { left: cx - step / 2, top: r.top + p(64), right: cx + step / 2, bottom: r.top + p(90) }, t.dim, DT_CENTER);
+            ink.body(type_scale::CAPTION, color_name(i), RECT { left: cx - step / 2, top: r.top + p(64), right: cx + step / 2, bottom: r.top + p(90) }, t.dim, DT_CENTER);
         }
     }
 }
@@ -327,9 +312,7 @@ mod tests {
     }
 
     #[test]
-    fn personal_rows_includes_aurora_switch() {
-        let rows = personal_rows();
-        assert!(rows.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::Aurora)))));
-        assert!(rows.iter().any(|r| find::label(r) == Some("Фон «Аврора»")));
+    fn settings_use_solid_backgrounds_without_a_gradient_toggle() {
+        assert!(!personal_rows().iter().any(|r| find::label(r) == Some("Фон «Аврора»")));
     }
 }

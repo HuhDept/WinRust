@@ -58,7 +58,6 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         if msg == winrust_common::style::msg() {
             winrust_common::style::reload(); // the style or UI font changed: repaint in it
-            glass::reload_aurora();
             frame(hwnd);
             winrust_common::icons::apply(hwnd, 1);
             if look::colors::sync() | look::caelestia::sync() {
@@ -66,18 +65,19 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 fx::FX.with_borrow_mut(|f| f.jump());
             }
             sync_ui_font_row(hwnd);
+            display::sync_fields(hwnd);
             return 0;
         }
         if msg == winrust_common::shortcuts::msg() {
             winrust_common::shortcuts::reload();
-            if APP.with_borrow(|a| a.page == SHORTCUTS_PAGE) {
-                refresh_page(hwnd);
-            } else {
-                InvalidateRect(hwnd, null(), 0);
-            }
+            InvalidateRect(hwnd, null(), 0);
             return 0;
         }
         match msg {
+            WM_ACTIVATE if wp & 0xffff == WA_INACTIVE as usize => {
+                if APP.with_borrow_mut(|a| a.pick.take().is_some()) { InvalidateRect(hwnd, null(), 0); }
+                DefWindowProcW(hwnd, msg, wp, lp)
+            }
             WM_PAINT => {
                 paint(hwnd);
                 0
@@ -106,7 +106,12 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 InvalidateRect(hwnd, null(), 0);
                 0
             }
-            WM_SIZE | WM_SETTINGCHANGE => {
+            WM_SIZE | WM_SETTINGCHANGE | WM_SYSCOLORCHANGE | WM_THEMECHANGED => {
+                if msg != WM_SIZE {
+                    accessibility::refresh();
+                    frame(hwnd);
+                }
+                display::fit_text(hwnd);
                 APP.with_borrow_mut(|a| a.pick = None);
                 clamp_scroll(hwnd, 0);
                 place_edits(hwnd, APP.with_borrow(|a| a.dpi));
@@ -151,12 +156,13 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             WM_CTLCOLOREDIT => {
                 let t = theme();
                 SetTextColor(wp as HDC, t.fg);
-                let bg = if matches!(GetDlgCtrlID(lp as HWND), APP_SEARCH | sidebar::NAV_SEARCH) { t.card } else { t.bg };
+                let bg = if GetDlgCtrlID(lp as HWND) == PROMPT_EDIT { t.banner_field() } else { t.field() };
                 SetBkColor(wp as HDC, bg);
                 SetDCBrushColor(wp as HDC, bg);
                 GetStockObject(DC_BRUSH) as LRESULT
             }
             WM_EDIT_KEY => {
+                if lp == 0 || !APP.with_borrow(|a| a.edit == lp) { return 0; }
                 if wp == VK_RETURN as usize {
                     submit_prompt(hwnd);
                 } else {
@@ -254,7 +260,7 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 0
             }
             WM_TIMER if wp == 4 => {
-                if APP.with_borrow(|a| a.pick.as_ref().is_none_or(|pk| pk.t0.elapsed().as_millis() > 220)) {
+                if APP.with_borrow(|a| a.pick.as_ref().is_none_or(|pk| pk.t0.elapsed().as_millis() > u128::from(popup::OPEN_MS + 40))) {
                     KillTimer(hwnd, 4);
                 } else {
                     winrust_common::frames::next(hwnd, 4);
@@ -298,6 +304,8 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 wifi_menu(hwnd, (lp & 0xFFFF) as i16 as i32, (lp >> 16) as i16 as i32);
                 0
             }
+            WM_KEYDOWN if lp & (1 << 30) != 0 && matches!(wp as u16, VK_SPACE | VK_RETURN)
+                && APP.with_borrow(|a| !a.home && a.page == MENU_PAGE) => 0,
             WM_KEYDOWN => on_keydown(hwnd, wp),
             // Alt+Left and the back button of a mouse or keyboard go back like Backspace, as in the Settings of Windows
             WM_SYSKEYDOWN if wp == VK_LEFT as usize => on_keydown(hwnd, VK_BACK as usize),

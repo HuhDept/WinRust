@@ -35,6 +35,10 @@ fn theme_name() -> String {
     preset.checked_sub(1).and_then(|i| NAMES.get(i)).copied().unwrap_or_else(original).into()
 }
 
+pub(crate) fn effects_hint() -> &'static str {
+    tr!("rust_settings.switch_themes_to_enable_effects")
+}
+
 fn percent(v: impl std::fmt::Display) -> String {
     if atmos::current().is_some() { format!("{v} %") } else { "—".into() }
 }

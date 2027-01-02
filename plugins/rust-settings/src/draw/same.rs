@@ -57,6 +57,8 @@ fn same_look(a: &Row, b: &Row) -> bool {
     match (a, b) {
         (Row::Header(x), Row::Header(y)) => x == y,
         (Row::Info(l, v), Row::Info(m, w)) => (l, v) == (m, w),
+        (Row::Drive { label: l, value: v, free: f, total: t }, Row::Drive { label: m, value: w, free: g, total: u }) =>
+            (l, v, f, t) == (m, w, g, u),
         (Row::Progress(l, v), Row::Progress(m, w)) => (l, v) == (m, w),
         (Row::State(l, v, s), Row::State(m, w, t)) => (l, v, kind(s)) == (m, w, kind(t)),
         (Row::Toggle { label: l, key: k, name: n, .. }, Row::Toggle { label: m, key: j, name: o, .. }) => (l, k, n) == (m, j, o),

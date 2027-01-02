@@ -29,13 +29,13 @@ pub(super) unsafe fn walls_row(mem: HDC, a: &App, t: &Theme, ink: &mut Ink, r: R
             if own {
                 // on a plate of its own: the picture below can have any colour
                 let bin = live::trash(view, a.dpi);
-                shape(mem, bin, if armed { winrust_common::style::BAD } else { rgb(32, 32, 32) }, rd(8));
-                ink.icon(13.0, "\u{E74D}", bin, rgb(255, 255, 255), DT_CENTER);
+                shape(mem, bin, if armed { t.bad } else { t.field() }, rd(8));
+                ink.icon(glyph_size::CHECK, "\u{E74D}", bin, if armed { t.bg } else { t.fg }, DT_CENTER);
             }
             let under = RECT { left: view.left, top: view.bottom + p(3), right: view.right, bottom: top + p(ROW_H * 2) };
             let again = tr!("rust_settings.click_again_2");
-            let (title, color) = if armed { (again, winrust_common::style::BAD) } else { (v.title.as_str(), if chosen { t.fg } else { t.dim }) };
-            ink.body(12.0, title, under, color, DT_CENTER);
+            let (title, color) = if armed { (again, t.bad) } else { (v.title.as_str(), if chosen { t.fg } else { t.dim }) };
+            ink.body(type_scale::CAPTION, title, under, color, DT_CENTER);
         }
         ink.clip = whole;
         RestoreDC(mem, sv);

@@ -223,7 +223,7 @@ pub(crate) fn rows() -> Vec<Row> {
 
 /// Opens the picture picker and applies the chosen image to the lock screen on a background thread.
 pub(crate) fn choose(hwnd: HWND) {
-    if let Some(file) = sys::pick_file(hwnd, &backdrop::image_filter()) {
+    if let Some(file) = crate::media_picker::choose(hwnd, crate::media_picker::Media::Picture) {
         set_from_path(PathBuf::from(file));
     }
 }

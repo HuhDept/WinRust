@@ -106,7 +106,7 @@ pub(crate) fn click_row(x: i32, right: i32, dpi: i32, entry_idx: usize, is_first
     let p = |v: i32| v * dpi / 96;
     let r = RECT { left: 0, top: 0, right: 0, bottom: p(ROW_H) };
     let Some(act) = (0..4).find(|&k| {
-        let cr = chip_rect(k, right - p(18), r, dpi);
+        let cr = chip_rect(k, right - p(FORM_PAD), r, dpi);
         x >= cr.left && x < cr.right
     }) else {
         return false;
@@ -159,7 +159,7 @@ pub(crate) unsafe fn paint_row(
     let p = |v: i32| v * dpi / 96;
     let rd = |v: i32| if t.square { 0 } else { p(v) };
     let b = p(1).max(1);
-    let inner = RECT { left: r.left + p(18), right: r.right - p(18), ..r };
+    let inner = RECT { left: r.left + p(FORM_PAD), right: r.right - p(FORM_PAD), ..r };
     let first_chip = chip_rect(0, inner.right, r, dpi);
     let pill_bg = if t.light { mix(t.card, t.fg, 0.08) } else { mix(t.card, t.fg, 0.13) };
     let pill_bd = mix(t.fg, t.card, 0.68);
@@ -191,7 +191,7 @@ pub(crate) unsafe fn paint_row(
         } else {
             label.to_string()
         };
-        ink.body(14.0, &display, RECT { left: inner.left, right: text_right, ..r }, t.fg, DT_LEFT);
+        ink.body(type_scale::BODY, &display, RECT { left: inner.left, right: text_right, ..r }, t.fg, DT_LEFT);
         for (k, g) in glyphs.iter().enumerate() {
             let cr = chip_rect(k, inner.right, r, dpi);
             let fg = if k == 2 && is_first {
@@ -203,7 +203,7 @@ pub(crate) unsafe fn paint_row(
             } else {
                 t.fg
             };
-            ink.icon(11.0, g, cr, fg, DT_CENTER);
+            ink.icon(glyph_size::SMALL, g, cr, fg, DT_CENTER);
         }
     }
 }
@@ -215,8 +215,8 @@ pub(crate) unsafe fn paint_more_row(dc: HDC, ink: &mut Ink, r: RECT, inner: RECT
             glass::fill_rounded_on(g, RECT { left: inner.left, right: inner.right, top: r.bottom - p(5), bottom: r.bottom - p(4) }, t.fg, 0.12, p(1));
         });
     }
-    ink.bold(14.0, tr!("common_lib.ctx_more_actions"), RECT { top: r.top + p(8), bottom: r.top + p(29), ..inner }, t.accent, DT_LEFT);
-    ink.body(12.0, tr!("rust_settings.ctx_more_hint"), RECT { top: r.top + p(28), bottom: r.bottom - p(5), ..inner }, t.dim, DT_LEFT);
+    ink.bold(type_scale::BODY, tr!("common_lib.ctx_more_actions"), RECT { top: r.top + p(8), bottom: r.top + p(29), ..inner }, t.accent, DT_LEFT);
+    ink.body(type_scale::HELPER, tr!("rust_settings.ctx_more_hint"), RECT { top: r.top + p(28), bottom: r.bottom - p(5), ..inner }, t.dim, DT_LEFT);
 }
 
 pub(crate) fn run_action(hwnd: HWND, id: u8) -> Option<String> {

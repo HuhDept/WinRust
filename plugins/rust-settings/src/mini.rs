@@ -25,6 +25,7 @@ const OPEN_WANTED: u32 = WM_APP + 0x515;
 const PROP: &str = "WinRust.Settings.Mini.v2";
 
 #[derive(Clone,Copy,Default,Debug,PartialEq,Eq)]
+// Preserve the old hide-button flag when an older version shares the preference file.
 struct Prefs { hide_all: bool, hide_button: bool, mini: bool }
 
 impl Prefs {
@@ -79,19 +80,6 @@ fn persist(p: Prefs) -> std::io::Result<()> {
 fn save(p: Prefs) {
     PREF.set(p);
     let _ = persist(p);
-}
-
-pub(crate) fn button_visible() -> bool { !PREF.get().hide_button }
-
-pub(crate) fn toggle_button() {
-    let p = PREF.get();
-    let next = Prefs { hide_button: !p.hide_button, ..p };
-    if persist(next).is_ok() {
-        PREF.set(next);
-        APP.with_borrow_mut(|a| a.nav_hover = None);
-    } else {
-        note(tr!("rust_settings.could_not_save_the_settings_view").into());
-    }
 }
 
 pub(crate) fn active() -> bool { ACTIVE.get() }

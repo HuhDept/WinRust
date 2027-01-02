@@ -1,14 +1,11 @@
-//! rust-settings: the window's glass. The picture behind everything (computed once per size and style, then only copied),
-//! the translucent cards on it, sliders, and fading things back into that picture.
+//! Shared painting helpers for fields, focus, switches and sliders.
 
 use super::*;
 use windows_sys::Win32::Graphics::GdiPlus::*;
-use winrust_common::style::{self, Style};
+use winrust_common::style;
 
 mod back;
-pub(super) use back::{aurora_enabled, backdrop, dib, fade, reload_aurora, set_aurora_enabled, solid_base_color, use_aurora, write_backdrop_pixels};
-
-const WHITE: u32 = 0xFF_FFFF;
+pub(super) use back::{backdrop, dib, fade};
 
 pub(super) use style::argb;
 
@@ -86,25 +83,6 @@ pub(super) unsafe fn fill_rounded_on(g: *mut GpGraphics, r: RECT, color: u32, a:
     }
 }
 
-/// A rounded rect with a left-to-right (`across`) or top-to-bottom gradient of two ARGB colours.
-unsafe fn gradient(g: *mut GpGraphics, r: RECT, from: u32, to: u32, d: i32, across: bool) {
-    if r.right <= r.left || r.bottom <= r.top {
-        return;
-    }
-    unsafe {
-        let (x, y, w, h) = (r.left as f32, r.top as f32, (r.right - r.left) as f32, (r.bottom - r.top) as f32);
-        let end = if across { PointF { X: x + w, Y: y } } else { PointF { X: x, Y: y + h } };
-        let mut br = null_mut();
-        if GdipCreateLineBrush(&PointF { X: x, Y: y }, &end, from, to, WrapModeTileFlipXY, &mut br) != Ok || br.is_null() {
-            return;
-        }
-        let path = rounded(x, y, w, h, d as f32);
-        GdipFillPath(g, br as *mut GpBrush, path);
-        GdipDeletePath(path);
-        GdipDeleteBrush(br as *mut GpBrush);
-    }
-}
-
 pub(super) unsafe fn outline(g: *mut GpGraphics, r: RECT, color: u32, a: f32, width: f32, d: i32) {
     unsafe {
         let mut pen = null_mut();
@@ -119,99 +97,54 @@ pub(super) unsafe fn outline(g: *mut GpGraphics, r: RECT, color: u32, a: f32, wi
     }
 }
 
-/// A card on the picture. Glass: a white film, denser at the top, with a hairline edge; other styles get their own surface.
-pub(super) unsafe fn card(g: *mut GpGraphics, r: RECT, t: &Theme, d: i32) {
-    unsafe {
-        if t.themed {
-            // Leave the cached grain visible across the entire card, even when scrolling.
-            fill_rounded_on(g, r, t.card, 0.18, d);
-            outline(g, r, t.fg, 0.10, 1.0, d);
-        } else if !t.glass {
-            fill_rounded_on(g, r, t.card, 1.0, d);
-            outline(g, r, t.sep, 1.0, 1.0, d);
-        } else if t.light {
-            gradient(g, r, argb(WHITE, 0.78), argb(WHITE, 0.62), d, false);
-            outline(g, r, 0, 0.09, 1.0, d);
-        } else {
-            gradient(g, r, argb(WHITE, 0.125), argb(WHITE, 0.07), d, false);
-            outline(g, r, WHITE, 0.17, 1.0, d);
-        }
-    }
-}
-
 /// A field, a button or a tile inside a card; `lit` 0..1 brightens it under the pointer.
 pub(super) unsafe fn field(g: *mut GpGraphics, r: RECT, t: &Theme, d: i32, lit: f32) {
+    unsafe { fill_rounded_on(g, r, mix(t.field(), t.fg, 0.04 * lit), 1.0, d); }
+}
+
+/// The open field and popup share one opaque fill over different backgrounds.
+pub(super) unsafe fn combo(g: *mut GpGraphics, r: RECT, t: &Theme, dpi: i32) {
+    let d = if t.square { 0 } else { diameter::CONTROL * dpi / 96 };
+    unsafe { fill_rounded_on(g, r, t.field(), 1.0, d); }
+}
+
+/// A native edit sits on the same field surface as a dropdown.
+pub(super) unsafe fn edit_surface(g: *mut GpGraphics, r: RECT, t: &Theme, dpi: i32, focused: bool) {
+    unsafe { edit_on(g, r, t, dpi, focused, t.field()); }
+}
+
+pub(super) unsafe fn edit_on(g: *mut GpGraphics, r: RECT, t: &Theme, dpi: i32, focused: bool, bg: u32) {
     unsafe {
-        if t.themed {
-            fill_rounded_on(g, r, t.bg, 0.22, d);
-            fill_rounded_on(g, r, t.accent, 0.13 * lit, d);
-            return outline(g, r, t.fg, 0.14 + 0.13 * lit, 1.0, d);
+        fill_rounded_on(g, r, bg, 1.0, if t.square { 0 } else { diameter::CONTROL*dpi/96 });
+        if focused {
+            let inset = space::TIGHT * dpi / 96;
+            let line = (text_entry::UNDERLINE * dpi / 96).max(1);
+            let mark = RECT { left: r.left + inset, right: r.right - inset, top: r.bottom - line, ..r };
+            fill_rounded_on(g, mark, t.accent, 1.0, if t.square { 0 } else { line });
         }
-        fill_rounded_on(g, r, t.fg, if t.light { 0.045 } else { 0.085 } + 0.06 * lit, d);
-        outline(g, r, t.fg, 0.12 + 0.14 * lit, 1.0, d);
     }
 }
 
-/// The chosen thing (a page in the sidebar, a segment, a status that is fine): a tinted film with a glowing edge.
-pub(super) unsafe fn chosen(g: *mut GpGraphics, r: RECT, t: &Theme, d: i32) {
-    let glow = if t.light { t.accent } else { mix(t.accent, WHITE, 0.35) };
-    unsafe {
-        if t.themed {
-            fill_rounded_on(g, r, t.accent, 0.15, d);
-            return outline(g, r, t.accent, 0.55, 1.0, d);
-        }
-        if !t.square {
-            // the edge glows outwards
-            for (k, a) in [(3, 0.05), (2, 0.08), (1, 0.12)] {
-                fill_rounded_on(g, RECT { left: r.left - k, top: r.top - k, right: r.right + k, bottom: r.bottom + k }, glow, a, d + 2 * k);
-            }
-        }
-        gradient(g, r, argb(mix(t.accent, WHITE, 0.5), 0.26), argb(t.accent, 0.20), d, false);
-        outline(g, r, glow, 0.85, 1.3, d);
-    }
-}
-
-/// Only the edge of a selection. The glass behind the list stays transparent.
-pub(super) unsafe fn menu_edge(g:*mut GpGraphics, r:RECT, t:&Theme, d:i32, dpi:i32) {
-    if !t.glass || t.square { return; }
-    let glow = if t.light { t.accent } else { mix(t.accent, WHITE, 0.35) };
-    let scale = dpi as f32 / 96.;
-    unsafe {
-        for (k,a) in [(3,0.055),(2,0.09),(1,0.17)] {
-            let k = (k as f32 * scale).round() as i32;
-            let ring = RECT { left:r.left-k,top:r.top-k,right:r.right+k,bottom:r.bottom+k };
-            outline(g,ring,glow,a,1.5*scale,d+2*k);
-        }
-        outline(g,r,glow,if t.light {0.50} else {0.70},scale.max(1.25),d);
-    }
-}
-
-/// A slider from `l` to `r` (device px) at height `cy`, filled to `v` in the two colours; without a value only its track.
-pub(super) unsafe fn slider(g: *mut GpGraphics, l: i32, r: i32, cy: i32, v: Option<f32>, colors: (u32, u32), t: &Theme, dpi: i32) {
+/// A slider from `l` to `r` (device px) at height `cy`, filled to `v` in the accent colour; without a value only its track.
+pub(super) unsafe fn slider(g: *mut GpGraphics, l: i32, r: i32, cy: i32, v: Option<f32>, t: &Theme, dpi: i32, hot: bool, held: bool) {
     let p = |v: i32| v * dpi / 96;
-    let (h, rd) = (p(6), |v: i32| if t.square { 0 } else { v });
+    let (h, rd) = (p(control::TRACK_H), |v: i32| if t.square { 0 } else { v });
     let bar = RECT { left: l, top: cy - h / 2, right: r, bottom: cy - h / 2 + h };
     unsafe {
-        fill_rounded_on(g, bar, t.fg, 0.16, rd(h));
+        fill_rounded_on(g, bar, t.track(), 1.0, rd(h));
         let Some(v) = v else { return };
-        let x = l + ((r - l) as f32 * v.clamp(0.0, 1.0)) as i32;
+        let x = l + ((r - l) as f32 * v.clamp(0.0, 1.0)).round() as i32;
         let disc = |rad: i32, color: u32, a: f32| fill_rounded_on(g, RECT { left: x - rad, top: cy - rad, right: x + rad, bottom: cy + rad }, color, a, rd(rad * 2));
-        if t.themed {
-            fill_rounded_on(g, RECT { right: x, ..bar }, t.accent, 1.0, rd(h));
-            disc(p(9), t.card, 1.0);
-            return disc(p(7), t.fg, 1.0);
-        }
-        gradient(g, RECT { right: x, ..bar }, argb(colors.0, 1.0), argb(colors.1, 1.0), rd(h), true);
-        disc(p(13), colors.1, 0.22);
-        disc(p(10), WHITE, 0.92);
-        disc(p(9), colors.1, 1.0);
+        fill_rounded_on(g, RECT { right: x, ..bar }, t.accent, 1.0, rd(h));
+        disc(p(control::THUMB_RADIUS), t.group(), 1.0);
+        disc(p(if held { control::THUMB_HELD } else if hot { control::THUMB_HOT } else { control::THUMB_NORMAL }), t.accent, 1.0);
     }
 }
 
 /// A switch that ends at `right`; `at` 0 (off) .. 1 (on), None: disabled. `warm`: the night light's amber knob.
 pub(super) unsafe fn switch(g: *mut GpGraphics, right: i32, cy: i32, at: Option<f32>, t: &Theme, dpi: i32, warm: bool) {
     let p = |v: i32| v * dpi / 96;
-    let (w, h, rd) = (p(42), p(24), |v: i32| if t.square { 0 } else { v });
+    let (w, h, rd) = (p(control::SWITCH_W), p(control::SWITCH_H), |v: i32| if t.square { 0 } else { v });
     let r = RECT { left: right - w, top: cy - h / 2, right, bottom: cy - h / 2 + h };
     unsafe {
         let Some(at) = at else {
@@ -219,30 +152,13 @@ pub(super) unsafe fn switch(g: *mut GpGraphics, right: i32, cy: i32, at: Option<
             let k = RECT { left: r.left + p(2), top: r.top + p(2), right: r.left + h - p(2), bottom: r.bottom - p(2) };
             return fill_rounded_on(g, k, t.fg, 0.25, rd(h - p(4)));
         };
-        if t.themed {
-            let x = r.left + p(4) + ((w - h) as f32 * at) as i32;
-            let knob = RECT { left: x, top: r.top + p(4), right: x + h - p(8), bottom: r.bottom - p(4) };
-            fill_rounded_on(g, r, t.accent, at, rd(h));
-            outline(g, r, mix(t.dim, t.accent, at), 1.0, 1.0, rd(h));
-            return fill_rounded_on(g, knob, mix(t.dim, t.bg, at), 1.0, rd(h - p(8)));
-        }
-        fill_rounded_on(g, r, t.fg, 0.2 * (1.0 - at), rd(h));
-        let end = if warm { rgb(255, 205, 140) } else { blue(t).1 };
-        gradient(g, r, argb(t.accent, at), argb(mix(t.accent, end, if warm { 0.75 } else { 0.35 }), at), rd(h), true);
-        let x = r.left + p(2) + ((w - h) as f32 * at) as i32;
-        let knob = if warm { mix(WHITE, rgb(255, 232, 196), at) } else { WHITE };
-        fill_rounded_on(g, RECT { left: x, top: r.top + p(2), right: x + h - p(4), bottom: r.bottom - p(2) }, knob, 1.0, rd(h - p(4)));
+        let active = if warm && !t.contrast { if t.light { rgb(158, 88, 16) } else { rgb(235, 162, 80) } } else { t.accent };
+        let x = r.left + p(control::SWITCH_INSET) + ((w - h) as f32 * at) as i32;
+        let track = mix(t.track(), active, at);
+        fill_rounded_on(g, r, track, 1.0, rd(h));
+        let knob = winrust_common::ui::legible(t.bg, track, surface::CONTROL_TARGET);
+        fill_rounded_on(g, RECT { left: x, top: r.top + p(control::SWITCH_INSET), right: x + h - p(2 * control::SWITCH_INSET), bottom: r.bottom - p(control::SWITCH_INSET) }, knob, 1.0, rd(h - p(2 * control::SWITCH_INSET)));
     }
-}
-
-/// The colours of the sound's sliders: indigo to lilac, the style's own accent on the square ones.
-pub(super) fn sound(t: &Theme) -> (u32, u32) {
-    if t.square { blue(t) } else { (rgb(112, 112, 242), rgb(196, 170, 255)) }
-}
-
-/// The colours of the screen's slider and of a switch that is on.
-pub(super) fn blue(t: &Theme) -> (u32, u32) {
-    (t.accent, mix(t.accent, if t.glass { rgb(200, 245, 255) } else { WHITE }, 0.65))
 }
 
 #[cfg(test)]

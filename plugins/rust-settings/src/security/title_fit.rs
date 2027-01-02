@@ -5,7 +5,7 @@ use std::borrow::Cow;
 
 /// Card title sizes in logical px, largest first. The first is the normal title size; a localized title that wraps to
 /// more than `MAX_LINES` lines steps down the ladder until it fits.
-pub(super) const TITLE_SIZES: [f32; 6] = [13.5, 12.5, 11.5, 10.5, 10.0, 9.0];
+pub(super) use crate::tokens::type_scale::SECURITY_TITLE as TITLE_SIZES;
 
 /// Lines a card title may use: the slot above the subtitle holds two.
 pub(super) const MAX_LINES: i32 = 2;

@@ -8,12 +8,14 @@ use winrust_common::settings::index::{fold, rank};
 /// What a row is called; None for the pictures (they are found by the header above them).
 pub(super) fn label(row: &Row) -> Option<&str> {
     match row {
-        Row::Toggle { label, .. } | Row::Info(label, _) | Row::Progress(label, _) | Row::Cycle(label, ..) | Row::Slider(label, ..) | Row::Item(label, ..) | Row::Switch(label, ..) | Row::State(label, ..) | Row::Header(label) => Some(label),
+        Row::Toggle { label, .. } | Row::Info(label, _) | Row::Drive { label, .. } | Row::Progress(label, _) | Row::Cycle(label, ..) | Row::Slider(label, ..) | Row::Item(label, ..) | Row::Switch(label, ..) | Row::State(label, ..) | Row::Header(label) => Some(label),
         Row::Adapter(ad, _) => Some(&ad.name),
         Row::Wifi(n, _) => Some(&n.ssid),
         Row::Menu(e) => Some(&e.name),
         Row::CtxMenuItem(_, _, _, label, _) => Some(label),
         Row::CtxMenuMore => None,
+        Row::MenuGroup(g, ..) => Some(g.title()),
+        Row::MenuGap => None,
         Row::Optional(_, title, _) => Some(title),
         Row::Hint(inner, _) => label(inner),
         Row::Reveal(_, shown, inner) => shown.then(|| label(inner)).flatten(),
@@ -24,7 +26,14 @@ pub(super) fn label(row: &Row) -> Option<&str> {
 
 /// Ranks a row by its label (1 or 2) or, failing that, by its hint text (3).
 fn row_rank(words: &[&str], row: &Row, name: &str, section: &str, page: &str) -> Option<u8> {
-    let hint = if let Row::Hint(_, text) = row { text.as_str() } else { "" };
+    let hint = match row {
+        Row::Hint(_, text) => text.as_str(),
+        Row::Menu(e) => {
+            if rank(words, &e.registered, section, page).is_some() { return Some(1); }
+            &e.subtitle
+        }
+        _ => "",
+    };
     rank(words, name, section, page).or_else(|| {
         if hint.is_empty() {
             return None;
@@ -83,16 +92,21 @@ pub(super) fn hits_with(pages: &[Page], query: &str, visible: impl Fn(usize) -> 
             continue;
         }
         let mut section = "";
-        for row in &pg.rows {
+        for row in pg.rows.iter().flat_map(|row| {
+            let hidden = match row { Row::MenuGroup(_, _, children) => children.as_slice(), _ => &[] };
+            std::iter::once(row).chain(hidden)
+        }) {
             let Some(l) = label(row) else { continue };
-            if matches!(row, Row::Header(_)) {
+            if matches!(row, Row::Header(_) | Row::MenuGroup(..)) {
                 section = "";
             }
             if let Some(n) = row_rank(&words, row, l, section, &pg.title) {
                 hits.push((n, Hit { page, card: String::new(), section: section.into(), name: l.into() }));
             }
-            if let Row::Header(h) = row {
-                section = h;
+            match row {
+                Row::Header(h) => section = h,
+                Row::MenuGroup(group, ..) => section = group.title(),
+                _ => {}
             }
         }
     }
@@ -110,8 +124,10 @@ pub(super) fn place(rows: &[Row], section: &str, name: &str) -> Option<usize> {
             }
             other = other.or(Some(i));
         }
-        if let Row::Header(h) = row {
-            at = h;
+        match row {
+            Row::Header(h) => at = h,
+            Row::MenuGroup(group, ..) => at = group.title(),
+            _ => {}
         }
     }
     other
@@ -136,6 +152,10 @@ pub(super) fn let_go() { FOLLOW.set(false); }
 pub(super) unsafe fn open(hwnd: HWND, hit: Hit) {
     let Hit { page, card, section, name } = hit;
     unsafe {
+        if page == SHORTCUTS_PAGE {
+            return shortcut_link::open(shortcut_link::target(&section, &name));
+        }
+        if page == MENU_PAGE { menu::Group::reveal(&section); }
         goto(hwnd, page); // reads the page's rows: the found one may be at another place now
         if page == SECURITY_PAGE {
             security::open_view(&name);
@@ -309,11 +329,12 @@ mod tests {
         assert_eq!(a.scroll, row_top(&a.pages[1].rows, 2), "the header above it shows too");
         a.pages[1].rows.insert(1, info("two"));
         follow(&mut a);
-        assert_eq!(a.scroll, 3 * ROW_H);
+        let moved = 3 * ROW_H + 2 * GROUP_EDGE;
+        assert_eq!(a.scroll, moved, "the preceding section includes its outer padding");
         let_go();
         a.pages[1].rows.remove(1);
         follow(&mut a);
-        assert_eq!(a.scroll, 3 * ROW_H);
+        assert_eq!(a.scroll, moved);
     }
 
     #[test]
@@ -337,6 +358,7 @@ mod tests {
         ]);
         let combined = hits_with(&v, "display motion", |_| true);
         assert_eq!(combined, [Hit { page: 0, card: String::new(), section: "Selected display".into(), name: "Refresh rate".into() }]);
+        assert_eq!(hits_with(&v, "selected motion", |_| true), combined);
         assert_eq!(place(&v[0].rows, "Selected display", "Refresh rate"), Some(1));
     }
 

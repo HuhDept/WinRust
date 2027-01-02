@@ -52,7 +52,7 @@ pub(super) fn clear_in(appdata: &Path) {
     }
 }
 
-pub(super) fn icon_filter() -> String {
+pub(crate) fn icon_filter() -> String {
     format!(
         "{}\0*.ico;*.png;*.bmp;*.jpg;*.jpeg;*.gif",
         tr!("rust_settings.images")
@@ -61,7 +61,7 @@ pub(super) fn icon_filter() -> String {
 
 /// Opens the native file picker, copies the chosen image into AppData, and switches Start logo to Custom (3).
 pub(super) fn pick_and_apply(owner: HWND) {
-    let Some(picked) = sys::pick_file(owner, &icon_filter()) else { return; };
+    let Some(picked) = media_picker::choose(owner, media_picker::Media::StartIcon) else { return; };
     let Some(dir) = super::appdata_dir() else { return; };
     if copy_into(&dir, Path::new(&picked)).is_ok() {
         super::write_opt("topbar-start-icon.txt", 3, 0);

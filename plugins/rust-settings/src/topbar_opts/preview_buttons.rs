@@ -90,24 +90,24 @@ pub(super) unsafe fn paint_buttons(dc: HDC, ink: &mut Ink, b: RECT, t: &Theme, p
         });
         for (rr, tag, col) in drawn {
             match tag {
-                "ST" => ink.icon(11.0, "\u{E8A9}", rr, col, DT_CENTER),
-                "SC" => ink.icon(11.0, "\u{E721}", rr, col, DT_CENTER),
-                "SW" => { ink.icon(10.5, "\u{E721}", RECT { left: rr.left + p(5), right: rr.left + p(21), ..rr }, col, DT_CENTER); ink.body(9.5, tr!("rust_settings.search"), RECT { left: rr.left + p(21), right: rr.right - p(4), ..rr }, t.dim, DT_LEFT); }
-                "TV" => ink.icon(11.0, "\u{E7C4}", rr, col, DT_CENTER),
-                "RB" => ink.icon(11.0, "\u{E74D}", rr, col, DT_CENTER),
-                _ => ink.icon(10.5, "\u{E737}", rr, col, DT_CENTER),
+                "ST" => ink.icon(glyph_size::SMALL, "\u{E8A9}", rr, col, DT_CENTER),
+                "SC" => ink.icon(glyph_size::SMALL, "\u{E721}", rr, col, DT_CENTER),
+                "SW" => { ink.icon(glyph_size::PREVIEW, "\u{E721}", RECT { left: rr.left + p(5), right: rr.left + p(21), ..rr }, col, DT_CENTER); ink.body(type_scale::PREVIEW, tr!("rust_settings.search"), RECT { left: rr.left + p(21), right: rr.right - p(4), ..rr }, t.dim, DT_LEFT); }
+                "TV" => ink.icon(glyph_size::SMALL, "\u{E7C4}", rr, col, DT_CENTER),
+                "RB" => ink.icon(glyph_size::SMALL, "\u{E74D}", rr, col, DT_CENTER),
+                _ => ink.icon(glyph_size::PREVIEW, "\u{E737}", rr, col, DT_CENTER),
             }
         }
-        for (sr, g) in sys_icons { ink.icon(10.5, g, sr, t.fg, DT_CENTER); }
-        for (cr, g, col) in pwr { ink.icon(10.0, g, cr, col, DT_CENTER); }
+        for (sr, g) in sys_icons { ink.icon(glyph_size::PREVIEW, g, sr, t.fg, DT_CENTER); }
+        for (cr, g, col) in pwr { ink.icon(glyph_size::CAPTION, g, cr, col, DT_CENTER); }
         for (wr, kind) in wids {
             match kind {
-                0 => ink.body(9.5, "Net", wr, t.fg, DT_CENTER),
-                1 => ink.body(9.5, "GPU", wr, t.fg, DT_CENTER),
-                6 => ink.body(9.5, "VRAM", wr, t.fg, DT_CENTER),
-                2 => ink.body(9.5, "RAM", wr, t.fg, DT_CENTER),
-                3 => ink.body(9.5, "CPU%", wr, t.fg, DT_CENTER),
-                5 => { ink.body(8.5, "CPU", RECT { top: wr.top + p(1), bottom: cy + p(1), ..wr }, t.fg, DT_CENTER); ink.body(8.5, "RAM", RECT { top: cy - p(1), bottom: wr.bottom - p(1), ..wr }, t.dim, DT_CENTER); }
+                0 => ink.body(type_scale::PREVIEW, "Net", wr, t.fg, DT_CENTER),
+                1 => ink.body(type_scale::PREVIEW, "GPU", wr, t.fg, DT_CENTER),
+                6 => ink.body(type_scale::PREVIEW, "VRAM", wr, t.fg, DT_CENTER),
+                2 => ink.body(type_scale::PREVIEW, "RAM", wr, t.fg, DT_CENTER),
+                3 => ink.body(type_scale::PREVIEW, "CPU%", wr, t.fg, DT_CENTER),
+                5 => { ink.body(type_scale::PREVIEW_SMALL, "CPU", RECT { top: wr.top + p(1), bottom: cy + p(1), ..wr }, t.fg, DT_CENTER); ink.body(type_scale::PREVIEW_SMALL, "RAM", RECT { top: cy - p(1), bottom: wr.bottom - p(1), ..wr }, t.dim, DT_CENTER); }
                 _ => {}
             }
         }

@@ -166,7 +166,7 @@ mod wmi;
 pub(super) use cards::{all_good, cards_hold, card_at, card_count, card_rect, click_card, home_max_scroll, stale};
 pub(super) use defender::{add_exclusion, defender, open_uri, remove_exclusion, restore, toggle, toggle_defender};
 pub(super) use ops::run_cli;
-pub(super) use paint::{paint_home, subtitle};
+pub(super) use paint::paint_home;
 pub(super) use rows::{on_label, rows};
 pub(super) use status::{edge_smartscreen_on, pua_on};
 

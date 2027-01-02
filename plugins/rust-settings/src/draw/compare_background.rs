@@ -43,7 +43,7 @@ fn profile_wheel() {
             let mut ink = Ink::new(view, 1.0);
             APP.with_borrow(|a| {
                 paint_rows(dc, a, t, view, pos, None, &mut ink);
-                ink.flush(dc, row, a);
+                ink.flush(dc, row, a.dpi, &a.fonts);
             });
             GdiFlush();
             let pixels = snapshot();

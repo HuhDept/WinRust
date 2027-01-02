@@ -90,40 +90,11 @@ pub fn subkeys(root: HKEY, key: &str) -> Vec<String> {
     out
 }
 
-/// Single-file wallpaper selection. Keep the system dialog available as a fallback.
-pub fn pick_file(owner: HWND, filter: &str) -> Option<String> {
-    winrust_picker::choose(owner, filter, || native_file(owner, filter).map(Into::into))
-        .map(|p| p.to_string_lossy().into_owned())
-}
+pub(crate) use crate::color_picker::pick_color;
 
-fn native_file(owner: HWND, filter: &str) -> Option<String> {
-    use windows_sys::Win32::UI::Controls::Dialogs::{GetOpenFileNameW, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST, OPENFILENAMEW};
-    let mut file = [0u16; 1024];
-    let filter: Vec<u16> = format!("{filter}\0\0").encode_utf16().collect();
-    let mut ofn: OPENFILENAMEW = unsafe { std::mem::zeroed() };
-    ofn.lStructSize = size_of::<OPENFILENAMEW>() as u32;
-    ofn.hwndOwner = owner;
-    ofn.lpstrFilter = filter.as_ptr();
-    ofn.lpstrFile = file.as_mut_ptr();
-    ofn.nMaxFile = file.len() as u32;
-    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-    (unsafe { GetOpenFileNameW(&mut ofn) } != 0).then(|| String::from_utf16_lossy(&file[..file.iter().position(|&c| c == 0).unwrap_or(0)]))
-}
-
-/// Windows' color dialog, starting at `start`. None when cancelled.
-pub fn pick_color(owner: HWND, start: u32) -> Option<u32> {
-    use windows_sys::Win32::UI::Controls::Dialogs::{CC_FULLOPEN, CC_RGBINIT, CHOOSECOLORW, ChooseColorW};
-    let mut own = [0x00FF_FFFFu32; 16];
-    let mut cc: CHOOSECOLORW = unsafe { std::mem::zeroed() };
-    cc.lStructSize = size_of::<CHOOSECOLORW>() as u32;
-    cc.hwndOwner = owner;
-    cc.rgbResult = start;
-    cc.lpCustColors = own.as_mut_ptr();
-    cc.Flags = CC_RGBINIT | CC_FULLOPEN;
-    (unsafe { ChooseColorW(&mut cc) } != 0).then_some(cc.rgbResult)
-}
-
-/// A folder on disk. None when cancelled.
+/// A filesystem folder, using the same native and recovery paths as media.
 pub fn pick_folder(owner: HWND) -> Option<String> {
-    winrust_picker::choose_folder(owner, None, None).map(|p| p.to_string_lossy().into_owned())
+    winrust_picker::choose_folder_with(owner, None, None, || {
+        crate::media_picker::choose(owner, crate::media_picker::Media::Folder).map(Into::into)
+    }).map(|p| p.to_string_lossy().into_owned())
 }

@@ -1,34 +1,25 @@
-//! The Settings header shares its hit targets with the window drag area.
+//! Sidebar title and the icon column shared by the title, search, navigation and profile.
 
 use super::*;
 
-/// Layout and both hit tests share the same rectangles, including the former gap.
-pub(super) fn header(dpi: i32, show_mini: bool) -> (RECT, Option<RECT>) {
+pub(super) fn header(dpi: i32) -> RECT {
     let p = |v: i32| v * dpi / 96;
-    let logo = RECT { left: p(16), top: p(16), right: p(if show_mini { SIDE - 66 } else { SIDE - 16 }), bottom: p(72) };
-    let button = show_mini.then(|| RECT { left: p(SIDE - 60), right: p(SIDE - 16), ..logo });
-    (logo, button)
+    RECT { left: p(space::PANEL), top: p(space::SMALL), right: p(SIDE - space::PANEL), bottom: p(50) }
 }
 
-pub(crate) fn header_at(dpi: i32, show_mini: bool, x: i32, y: i32) -> Option<Nav> {
-    let (logo, button) = header(dpi, show_mini);
-    let within = |r: RECT| x >= r.left && x < r.right && y >= r.top && y < r.bottom;
-    if button.is_some_and(within) { Some(Nav::Mini) }
-    else { within(logo).then_some(Nav::Logo) }
+pub(super) fn icon_slot(row: RECT, dpi: i32) -> RECT {
+    RECT { right: row.left + tokens::nav::ICON_SLOT * dpi / 96, ..row }
 }
 
-pub(super) fn labels(ink: &mut Ink, lg: RECT, mini: Option<RECT>, dpi: i32, t: &Theme) {
+pub(super) fn avatar(row: RECT, dpi: i32) -> RECT {
     let p = |v: i32| v * dpi / 96;
-    ink.icon(17.0, "\u{E713}", RECT { left: lg.left + p(10), top: lg.top + p(12), right: lg.left + p(42), bottom: lg.top + p(44) }, t.on_accent, DT_CENTER);
-    if let Some(rect) = mini { mini_label(ink, rect, dpi, t); }
-    let tx = lg.left + p(48);
-    ink.bold(14.0, tr!("rust_settings.settings_2"), RECT { left: tx, top: lg.top + p(9), right: lg.right - p(8), bottom: lg.top + p(29) }, t.fg, DT_LEFT);
-    ink.body(12.0, tr!("rust_settings.system_overview"), RECT { left: tx, top: lg.top + p(28), right: lg.right - p(8), bottom: lg.top + p(47) }, t.dim, DT_LEFT);
+    let cx = (row.left + icon_slot(row, dpi).right) / 2;
+    RECT { left: cx - p(11), top: row.top + p(5), right: cx + p(11), bottom: row.bottom - p(5) }
 }
 
-fn mini_label(ink: &mut Ink, mini: RECT, dpi: i32, t: &Theme) {
+pub(super) fn labels(ink: &mut Ink, lg: RECT, dpi: i32, t: &Theme) {
     let p = |v: i32| v * dpi / 96;
-    let mini_ink = if t.light || t.square { t.fg } else { mix(t.accent, t.fg, 0.35) };
-    ink.icon(17.0, "\u{E8E2}", RECT { top: mini.top + p(7), bottom: mini.top + p(31), ..mini }, mini_ink, DT_CENTER);
-    ink.bold(11.0, tr!("rust_settings.mini"), RECT { top: mini.top + p(30), bottom: mini.bottom - p(6), ..mini }, t.fg, DT_CENTER);
+    let slot = icon_slot(lg, dpi);
+    ink.icon(glyph_size::TILE, "\u{E713}", slot, t.accent, DT_CENTER);
+    ink.bold(type_scale::APP_TITLE, tr!("rust_settings.settings_2"), RECT { left: slot.right, right: lg.right - p(space::COMPACT), ..lg }, t.fg, DT_LEFT);
 }
