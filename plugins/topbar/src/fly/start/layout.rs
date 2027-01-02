@@ -102,6 +102,9 @@ pub(in crate::fly) fn start_kbd_rect(w: i32) -> RECT {
 
 /// The editable part of Start's owner-drawn search row, in physical pixels.
 pub(in crate::fly) fn start_search_rect(w: i32, h: i32) -> Option<RECT> {
+    if crate::start_metro() {
+        return crate::fly::metro::layout::search_field_rect(w, crate::fly::metro::hit::search_active());
+    }
     if !show_start_search() { return None; }
     if crate::start_win7() {
         let sr = crate::fly::win7::search_rect(h);

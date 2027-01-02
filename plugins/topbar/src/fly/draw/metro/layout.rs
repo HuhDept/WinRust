@@ -123,6 +123,14 @@ pub(crate) fn header_layout(w: i32, search_active: bool) -> HeaderLayout {
     HeaderLayout { title, search_btn, power_btn, search_bar }
 }
 
+/// Editable search field rect for Metro Start in physical px (`None` while the search bar is hidden,
+/// so header `Search` and `Power` buttons are never overlapped by the Start search hit-test).
+pub(crate) fn search_field_rect(w: i32, search_on: bool) -> Option<RECT> {
+    let sb = header_layout(w, search_on).search_bar?;
+    let src = sb.to_phys();
+    Some(RECT { left: src.left + sc(40), top: src.top, right: src.right - sc(10), bottom: src.bottom })
+}
+
 pub(crate) fn viewport_top(w: i32, search_active: bool) -> i32 {
     let hh = header_h(w);
     if search_active { hh + SEARCH_BAR_H + SEARCH_BAR_GAP } else { hh + 4 }
@@ -422,6 +430,22 @@ mod tests {
             assert_eq!(next_all_apps_slot(&nodes, 1, VK_UP), Some(0));
             assert_eq!(next_all_apps_slot(&nodes, 0, VK_RIGHT), Some(3));
             assert_eq!(next_all_apps_slot(&nodes, 3, VK_LEFT), Some(0));
+        }
+    }
+
+    #[test]
+    fn metro_search_field_rect_never_overlaps_header_buttons() {
+        let intersects = |a: RECT, b: RECT| a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+        for w in [METRO_W, 1920] {
+            assert!(search_field_rect(w, false).is_none());
+            let hdr = header_layout(w, true);
+            let field = search_field_rect(w, true).expect("active search field rect");
+            let sb = hdr.search_bar.unwrap().to_phys();
+            assert_eq!(field.top, sb.top);
+            assert_eq!(field.bottom, sb.bottom);
+            assert!(field.top >= sc(header_h(w)));
+            assert!(!intersects(field, hdr.search_btn.to_phys()), "search field overlaps search_btn at w={w}");
+            assert!(!intersects(field, hdr.power_btn.to_phys()), "search field overlaps power_btn at w={w}");
         }
     }
 
