@@ -4,6 +4,7 @@
 use std::{cell::RefCell, ptr::null, rc::Rc};
 
 pub mod app_out;
+pub mod mono;
 pub use winrust_common::audio::{Dev, default_name, devices, set_default};
 use winrust_common::audio::{default_device, filter_app_volumes, render_sessions};
 use windows::Win32::{
