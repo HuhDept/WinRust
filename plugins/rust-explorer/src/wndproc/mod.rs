@@ -50,12 +50,11 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 ui::dark_mode();
                 desk_alpha::clear_label_cache(); fences::refresh_look(h);
                 let list = ST.with_borrow(|st| st.list);
-                if !list.is_null() {
-                    if style_changed {
+                if !list.is_null()
+                    && style_changed {
                         set_desktop_spacing(list);
                         place_desk_list(list);
                     }
-                }
                 if windows_changed { follow_wallpaper(h); }
                 redraw_desktop(h);
             } else {

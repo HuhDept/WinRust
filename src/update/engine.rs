@@ -224,13 +224,11 @@ pub(crate) fn check_release_with_policy(
         // Record the previous release in plugins.txt before advancing version.txt so an interrupted first Stage 2
         // does not leave plugins.txt missing and make installed_version() report the new launcher version (#3314).
         let pfile = cfg.home.join("plugins.txt");
-        if fs::read_to_string(&pfile).ok().is_none_or(|s| s.trim().is_empty()) {
-            if let (Some(prev), Some(prev_v)) = (recorded_text.as_deref(), recorded.as_deref()) {
-                if prev_v < new_v.as_slice() {
+        if fs::read_to_string(&pfile).ok().is_none_or(|s| s.trim().is_empty())
+            && let (Some(prev), Some(prev_v)) = (recorded_text.as_deref(), recorded.as_deref())
+                && prev_v < new_v.as_slice() {
                     fs::write(&pfile, prev).map_err(|e| format!("{msg}; plugins.txt: {e}"))?;
                 }
-            }
-        }
         fs::write(&vfile, &m.version).map_err(|e| format!("{msg}; version.txt: {e}"))?; // failed files are retried: the version is recorded only when all went through
         Ok(msg)
     } else {

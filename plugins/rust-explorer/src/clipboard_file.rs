@@ -62,9 +62,8 @@ unsafe fn image(bitmap: HANDLE) -> Option<Vec<u8>> {
 #[allow(unsafe_op_in_unsafe_fn)]
 unsafe fn content() -> Option<(String, Vec<u8>)> {
     let bitmap = if enabled("PasteImage") { GetClipboardData(BITMAP) } else { ptr::null_mut() };
-    if !bitmap.is_null() {
-        if let Some(bytes) = image(bitmap) { return Some((".png".into(), bytes)); }
-    }
+    if !bitmap.is_null()
+        && let Some(bytes) = image(bitmap) { return Some((".png".into(), bytes)); }
     if !enabled("PasteText") { return None; }
     let block = GetClipboardData(TEXT);
     if block.is_null() { return None; }

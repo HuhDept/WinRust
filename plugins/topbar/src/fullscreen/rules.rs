@@ -53,6 +53,12 @@ pub(crate) fn cloaked_on_other_desktop(cloaked: u32) -> bool {
     cloaked & DWM_CLOAKED_SHELL != 0
 }
 
+/// Clears the tracked fullscreen window when it was destroyed, restored with a window frame,
+/// or cloaked onto another virtual desktop so stale handles never keep the bar hidden (#5193).
+pub(crate) fn should_clear_fs_wnd(is_valid_window: bool, same_fg_with_frame: bool, cloaked_other_desktop: bool) -> bool {
+    !is_valid_window || same_fg_with_frame || cloaked_other_desktop
+}
+
 /// WinEvent notifications that require a fullscreen re-check for the tracked fullscreen window (#3990):
 /// EVENT_OBJECT_CLOAKED (0x8017) fires as soon as Windows cloaks a fullscreen window on a virtual desktop switch.
 pub(crate) fn win_event_checks_fullscreen(ev: u32, w: isize, fs_wnd: isize) -> bool {
@@ -122,7 +128,7 @@ mod tests {
     use super::{
         FgSample, cloaked_on_other_desktop, fg_needs_exclusive_sample, flyout_holds_bar,
         is_capture_window, needs_fs_poll, raise_bars_for, shell_hook_checks_fullscreen,
-        win_event_checks_fullscreen, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+        should_clear_fs_wnd, win_event_checks_fullscreen, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
         WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_THICKFRAME,
     };
     use crate::fly::Kind;
@@ -174,6 +180,14 @@ mod tests {
         assert!(needs_fs_poll(false, false, false, false, true));
         assert!(needs_fs_poll(true, false, false, false, false));
         assert!(!needs_fs_poll(false, false, false, false, false));
+    }
+
+    #[test]
+    fn stale_fs_wnd_clears_on_destroy_frame_or_cloak() {
+        assert!(should_clear_fs_wnd(false, false, false));
+        assert!(should_clear_fs_wnd(true, true, false));
+        assert!(should_clear_fs_wnd(true, false, true));
+        assert!(!should_clear_fs_wnd(true, false, false));
     }
 
     #[test]

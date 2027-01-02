@@ -379,3 +379,4 @@
 "installer.demo_complete_nothing_changed_on_disk" = "Demo ukończone ({version}) — nic nie zmieniono na dysku"
 "installer.update_complete" = "Aktualizacja ukończona"
 "installer.already_replaced_by_another_program_left" = "już zastąpione przez inny program, pozostawiono bez zmian"
+"installer.folder_only_warning" = "Foldery i dyski będą otwierane w rust-explorer zamiast w Eksploratorze (przez rejestr). Pasek zadań i pulpit Windows pozostaną bez zmian. Odinstalowanie przywróci powiązania."

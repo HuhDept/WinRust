@@ -224,11 +224,10 @@ pub(super) unsafe fn draw(lp: LPARAM) -> LRESULT {
             let Some((name, from, deleted, size, mut icon, fetch)) = row else { return CDRF_DODEFAULT as isize };
             if let Some((orig, dir)) = fetch {
                 icon = icon_of(&orig, dir);
-                ITEMS.with(|c| if let Ok(mut v) = c.try_borrow_mut() {
-                    if let Some(it) = v.get_mut(i).filter(|it| it.orig == orig && it.dir == dir && it.icon < 0) {
+                ITEMS.with(|c| if let Ok(mut v) = c.try_borrow_mut()
+                    && let Some(it) = v.get_mut(i).filter(|it| it.orig == orig && it.dir == dir && it.icon < 0) {
                         it.icon = icon;
-                    }
-                });
+                    });
             }
             let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
             put(list, LVM_GETITEMRECT, i, &mut r as *mut _ as isize);
