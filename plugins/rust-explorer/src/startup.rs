@@ -3,6 +3,7 @@
 
 use super::*;
 
+pub(crate) mod session;
 pub(crate) mod start_dir;
 mod select;
 pub(crate) use select::{drain_pending_select, on_select_msg, on_tab_select, select_row, shell_select};
@@ -20,7 +21,7 @@ pub(super) fn stop_for_forwarding() -> bool {
         winrust_common::launch::uac_disabled() || winrust_common::launch::all_session_donors_elevated(),
         winrust_common::launch::args().skip(1),
         |args| {
-        env::current_exe().is_ok_and(|exe| winrust_common::launch::executable_args(&exe, args))
+        env::current_exe().is_ok_and(|exe| winrust_common::launch::session_user_args(&exe, args))
         },
     ) {
         Forward::Continue => false,
@@ -60,8 +61,8 @@ fn forward_file_window_with(admin: Option<bool>, elevated_desktop: bool, args: i
     }
     // UAC off, or an administrator account that is never filtered: every session token is elevated and the forwarded
     // child keeps admin rights (#3769), so it would stop at the mark below. Open the folder in this process, as Windows'
-    // Explorer does there. With a non-elevated session donor keep forwarding even when the launch fails: the basic-user
-    // fallback still applies then.
+    // Explorer does there. Otherwise forward with `session_user_args` (never `runas /trustlevel:0x20000`, which creates
+    // a restricted Basic User token that permanently breaks UAC elevation, #5161).
     if elevated_desktop { return Forward::Continue; }
     let args: Vec<_> = args.collect();
     // A marked child that still has admin rights must neither keep running nor retry the handoff.
@@ -78,6 +79,11 @@ pub(super) fn start_target() -> (PathBuf, Option<String>) {
 }
 
 fn start_args() -> impl Iterator<Item = String> { winrust_common::launch::args().skip(1).filter(|a| a != FORWARDED) }
+
+/// True when the launch command line explicitly named a folder, file, or shell namespace.
+pub(crate) fn has_explicit_target() -> bool {
+    namespace_target().is_some() || !parse_start_path_with(start_args(), Path::new("")).0.as_os_str().is_empty()
+}
 
 /// The path on the command line as it stands: whether it is a file or a folder is not asked, a disk may take long to tell.
 pub(super) fn start_path() -> PathBuf { parse_start_path_with(start_args(), &start_dir::loading_start_dir()).0 }

@@ -49,6 +49,8 @@ pub(crate) fn rx_disable_shell_overlay() -> Result<(), String> {
         (Err(e1), Err(e2)) => Err(format!("{e1}; {e2}")),
     };
     let _ = run("taskkill", &["/f", "/im", "rs-shell.exe"]);
+    // Stop rs-desktop (Progman) before starting Explorer so Explorer can reclaim GetShellWindow() (#5485).
+    winrust_common::proc::kill_desktop(&rx_dir().join("rust-explorer.exe"));
     winrust_common::settings::ensure_explorer_shell();
     let mut errs = Vec::new();
     for r in [auto_restart_restore.map(|_| ()), shell_restore, service_restore] {

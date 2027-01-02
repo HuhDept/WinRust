@@ -40,13 +40,14 @@ pub(super) unsafe fn on_hover_change(hwnd: HWND, h: i32) {
 
 /// The previews of the windows behind the button the pointer rests on (#2550), or Search's tip.
 pub(super) unsafe fn show(hwnd: HWND) {
-    if HOT.get() == (hwnd, SEARCH) && !floats(hwnd) && !fly::any_open() {
+    if fly::any_open() || crate::fullscreen::capture_overlay_active() {
+        clear_scrub(hwnd);
+        return;
+    }
+    if HOT.get() == (hwnd, SEARCH) && !floats(hwnd) {
         return search::tip(hwnd);
     }
     let Some(h) = preview_target(hwnd, HOT.get()) else { return };
-    if fly::any_open() {
-        return;
-    }
     let cx = at_monitor(hwnd, || if floats(hwnd) { dock::button_cx(hwnd, h) } else { button_cx(hwnd, h) });
     if cx.is_some_and(|cx| crate::thumbs::show_preview_on(hwnd, h, cx)) {
         SCRUB_BAR.set(hwnd);

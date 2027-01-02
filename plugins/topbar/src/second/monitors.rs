@@ -221,6 +221,7 @@ pub(crate) unsafe fn sync() {
                 }
             });
         }
+        let z = crate::fullscreen::bar_zorder_flag(true, crate::fullscreen::capture_overlay_active());
         for (w, m) in bars() {
             if let Some(panel) = extra_of(w) {
                 dock_anim::forget(w);
@@ -246,7 +247,7 @@ pub(crate) unsafe fn sync() {
             apply_opacity(w);
             let b = real_bar(m);
             let (px, py) = if pill::floats() { dock_anim::sync_home(w, b, m[3], IsWindowVisible(w) != 0) } else { (b[0], b[1]) };
-            SetWindowPos(w, HWND_TOPMOST, px, py, b[2] - b[0], b[3] - b[1], SWP_NOACTIVATE);
+            SetWindowPos(w, HWND_TOPMOST, px, py, b[2] - b[0], b[3] - b[1], SWP_NOACTIVATE | z);
             crate::placement::round_dock(w, b[2] - b[0], b[3] - b[1]);
             let s = strip(m, b, edge);
             let skip_spi = if crate::placement::explorer_appbar::enabled() {
@@ -303,6 +304,7 @@ pub(crate) unsafe fn update(main: HWND) {
         let active_extra = crate::panels::active(main_edge);
         let delay = crate::fullscreen::hide_delay();
         let now = crate::now_ms();
+        let capture = crate::fullscreen::capture_overlay_active();
         for (w, m) in list {
             let shown = IsWindowVisible(w) != 0;
             let extra = extra_of(w);
@@ -311,7 +313,7 @@ pub(crate) unsafe fn update(main: HWND) {
             let b = if floats { dock::stands(w) } else if let Some(p) = extra { real_bar_extra(m, p, main_edge, &active_extra) } else { real_bar(m) };
             let hmon = MonitorFromPoint(POINT { x: (m[0] + m[2]) / 2, y: (m[1] + m[3]) / 2 }, MONITOR_DEFAULTTONEAREST);
             let edge_px = { let (mut dx, mut dy) = (96u32, 96u32); GetDpiForMonitor(hmon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy); let s = SCALE.replace(dx as f32 / 96.0); let px = crate::edge::edge_px(); SCALE.set(s); px };
-            let over = if dock { dock::over(m, b, (pt.x, pt.y), shown) || crate::shelf::under_at(w as isize, m, pt) } else { workarea::over_edge(m, if floats { pill::reach(m, b) } else { b }, (pt.x, pt.y), shown, edge, edge_px) };
+            let over = !capture && if dock { dock::over(m, b, (pt.x, pt.y), shown) || crate::shelf::under_at(w as isize, m, pt) } else { workarea::over_edge(m, if floats { pill::reach(m, b) } else { b }, (pt.x, pt.y), shown, edge, edge_px) };
             let id = crate::mon_id(hmon);
             let hide_mode = if extra.is_some() { i18n::style::autohide_mode() } else { own::lend(id, |_, _| i18n::style::autohide_mode()) };
             let hides = match hide_mode {

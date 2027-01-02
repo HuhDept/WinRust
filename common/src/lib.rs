@@ -83,6 +83,8 @@ pub mod store;
 pub mod style;
 pub mod tables;
 pub mod terminal;
+#[cfg(feature = "task-scheduler")]
+pub mod topbar_task;
 pub mod touch;
 pub mod tweaks;
 pub mod usage;

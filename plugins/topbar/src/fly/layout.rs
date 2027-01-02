@@ -236,10 +236,8 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                 v.extend(power_rects(cw, h));
                 if show_start_kbd() { v.push((start_kbd_rect(cw), Act::Keyboard)); } // inside the search field, at its right end
                 if fav_on() {
-                    let tw = (cw - 32) / FAV_N as i32;
                     v.extend(favorites().into_iter().enumerate().map(|(j, ai)| {
-                        let (c, top) = ((j % FAV_N) as i32, fav_y() + FAV_ROW * (j / FAV_N) as i32);
-                        (r(16 + tw * c, top + 2, 16 + tw * (c + 1), top + FAV_H - 8), Act::Fav(ai))
+                        (mac_fav_tile_rect(cw, j), Act::Fav(ai))
                     }));
                 }
                 if !crate::mac() && QUERY.with_borrow(|q| q.is_empty())

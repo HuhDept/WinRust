@@ -2,10 +2,12 @@ use crate::autostart::{
     AUTOSTART_DONE, autostart, claim_autostart, expected_autostart, fallback_commands, same_session, store,
     missing_autostart, record_running, session_value, start_night_light,
 };
-use crate::overlay_boot::{Handoff, claim_supervisor, desktop_window, start_topbar_fast};
+use crate::desktop_restore::{recover_explorer_shell, recovery_label, restore_native_taskbars_if_topbar_backup, show_native_taskbars};
+use crate::overlay_boot::{Handoff, TopbarStart, claim_supervisor, desktop_window, start_topbar_fast};
 use crate::restarts::{PAUSE, Restarts, still_starting};
 use crate::schedule;
 use crate::shell::{bar_running, bar_up, dir, find_exe, find_explorer_exe, hotkey_loop, log, watch_stray_windows};
+use winrust_common::topbar_task::{DisabledPolicy, disabled_policy};
 use crate::{NO_WINDOW, quiet};
 use std::{
     os::windows::process::CommandExt,
@@ -92,7 +94,23 @@ pub(crate) fn overlay() {
     let wp = thread::spawn(|| winrust_common::wallpaper::bmp(false)); // the BMP the desktop window paints; the system wallpaper stays Explorer's
     start_night_light();
     schedule::apply(); // the Night Light schedule saved in rust-settings (#1831), also at logon
-    start_topbar_fast();
+    let mut supervise_bar = true;
+    if let Some(why) = topbar_unavailable_reason(start_topbar_fast()) {
+        log(&format!("overlay: {why}"));
+        match disabled_policy(replace) {
+            DisabledPolicy::KeepDesktopOnly => {
+                let _ = restore_native_taskbars_if_topbar_backup();
+                log("overlay: keeping Explorer and desktop without bar supervision");
+                supervise_bar = false;
+            }
+            DisabledPolicy::FallbackToExplorer => {
+                show_native_taskbars();
+                let ok = recover_explorer_shell();
+                log(&format!("overlay: {why}, {}", recovery_label(ok)));
+                return;
+            }
+        }
+    }
     // Win+I / Win+E / Win+D live in reshell: its Run entry may be missing (another account's HKCU), and without it Explorer's own Win+I
     // fails once the shell is gone. A second copy exits at once (one hook per session).
     let hk = find_exe("reshell.exe");
@@ -106,16 +124,16 @@ pub(crate) fn overlay() {
     }
     if replace {
         // Explorer is being replaced: this thread watches, the main one owns Win+D / Win+E
-        thread::spawn(move || overlay_watch(policy, desktop, up));
+        thread::spawn(move || overlay_watch(policy, desktop, up, supervise_bar));
         hotkey_loop();
     } else {
-        overlay_watch(policy, desktop, up);
+        overlay_watch(policy, desktop, up, supervise_bar);
     }
 }
 
 /// Keeps topbar and the desktop alive. With `replace` it also ends the shell Explorer once both are up, and gives it back
 /// (so the user is never left without a shell) if the bar will not stay up.
-fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool) {
+fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool, mut supervise_bar: bool) {
     let replace = policy.replace;
     let mut native_retry = Instant::now();
     let (mut misses, mut dmiss, mut killed) = (0, 0, false);
@@ -151,6 +169,7 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
                 desk_rest.saturating_duration_since(now).as_millis().min(u128::from(u32::MAX)) as u32
             });
             watcher.wait(
+                supervise_bar,
                 policy.custom_desktop && desktop.exists() && !lent_now && now >= desk_rest,
                 replace && killed && !lent_now,
                 replace && killed && !lent_now,
@@ -247,34 +266,61 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool)
                 kill_shell_explorer();
             }
         }
-        let up_now = bar_up();
-        if up_now {
-            missing = None;
-        } else if !wake.bar_exited {
-            let since = *missing.get_or_insert_with(Instant::now);
-            if still_starting(since, Instant::now(), bar_running) {
-                misses = misses.saturating_add(1).min(2);
-                continue;
-            }
-        }
-        match crate::watch::plan::step_bar(up_now, wake.bar_exited, &mut misses, 2, || bar.allow(Instant::now())) {
-            crate::watch::plan::BarAction::Ok | crate::watch::plan::BarAction::Wait => {}
-            crate::watch::plan::BarAction::Respawn => {
+        if supervise_bar {
+            let up_now = bar_up();
+            if up_now {
                 missing = None;
-                log("topbar respawn via scheduled task"); // a failed start counts as one of the tries
-                start_topbar_fast();
+            } else if !wake.bar_exited {
+                let since = *missing.get_or_insert_with(Instant::now);
+                if still_starting(since, Instant::now(), bar_running) {
+                    misses = misses.saturating_add(1).min(2);
+                    continue;
+                }
             }
-            crate::watch::plan::BarAction::RestoreAndExit => {
-                // the bar will not stay up: give the system's taskbar (and, if we ended it, Explorer) back and stop
-                restore_and_exit(
-                    replace,
-                    || { let _ = quiet(find_exe("topbar.exe")).arg("--restore").creation_flags(NO_WINDOW).status(); },
-                    start_shell_explorer,
-                    || log("overlay: topbar keeps dying, system shell restored"),
-                    std::process::exit,
-                );
+            match crate::watch::plan::step_bar(up_now, wake.bar_exited, &mut misses, 2, || bar.allow(Instant::now())) {
+                crate::watch::plan::BarAction::Ok | crate::watch::plan::BarAction::Wait => {}
+                crate::watch::plan::BarAction::Respawn => {
+                    missing = None;
+                    log("topbar respawn requested"); // a failed start counts as one of the tries
+                    if let Some(why) = topbar_unavailable_reason(start_topbar_fast()) {
+                        match disabled_policy(replace) {
+                            DisabledPolicy::KeepDesktopOnly => {
+                                let _ = restore_native_taskbars_if_topbar_backup();
+                                log(&format!("overlay: {why}, stopping bar supervision"));
+                                supervise_bar = false;
+                            }
+                            DisabledPolicy::FallbackToExplorer => {
+                                restore_and_exit(
+                                    replace,
+                                    show_native_taskbars,
+                                    recover_explorer_shell,
+                                    |ok| log(&format!("overlay: {why}, {}", recovery_label(ok))),
+                                    std::process::exit,
+                                );
+                            }
+                        }
+                    }
+                }
+                crate::watch::plan::BarAction::RestoreAndExit => {
+                    // the bar will not stay up: give the system's taskbar (and, if we ended it, Explorer) back and stop
+                    restore_and_exit(
+                        replace,
+                        || { let _ = quiet(find_exe("topbar.exe")).arg("--restore").creation_flags(NO_WINDOW).status(); },
+                        recover_explorer_shell,
+                        |ok| log(&format!("overlay: topbar keeps dying, {}", recovery_label(ok))),
+                        std::process::exit,
+                    );
+                }
             }
         }
+    }
+}
+
+fn topbar_unavailable_reason(start: TopbarStart) -> Option<String> {
+    match start {
+        TopbarStart::StartedOrRunning => None,
+        TopbarStart::Skipped(reason) => Some(format!("topbar skipped ({reason:?})")),
+        TopbarStart::SpawnFailed => Some("topbar spawn failed".to_string()),
     }
 }
 
@@ -285,8 +331,17 @@ fn should_check_app_runtime(replace: bool, killed: bool, explorer_lent: impl FnO
 }
 
 /// Restores the taskbar (and Explorer when replaced) and exits the process so `hotkey_loop()` does not stay alive (#2725).
-fn restore_and_exit<R>(replace: bool, restore_bar: impl FnOnce(), restore_shell: impl FnOnce(), on_done: impl FnOnce(), exit: impl FnOnce(i32) -> R) -> R {
-    restore_bar(); if replace { restore_shell(); } on_done(); exit(0)
+fn restore_and_exit<R>(
+    replace: bool,
+    restore_bar: impl FnOnce(),
+    restore_shell: impl FnOnce() -> bool,
+    on_done: impl FnOnce(bool),
+    exit: impl FnOnce(i32) -> R,
+) -> R {
+    restore_bar();
+    let ok = if replace { restore_shell() } else { true };
+    on_done(ok);
+    exit(0)
 }
 
 /// Windows will not start a shell from a folder the user can write to (a boot from %LOCALAPPDATA% fell back to explorer),
@@ -322,17 +377,31 @@ mod tests {
     use std::cell::RefCell;
 
     #[test]
+    fn recovery_label_distinguishes_confirmed_from_unconfirmed() {
+        assert_eq!(super::recovery_label(true), "explorer shell restored");
+        assert_eq!(super::recovery_label(false), "explorer shell recovery unconfirmed");
+    }
+
+    #[test]
     fn restore_and_exit_stops_process_after_restoring_shell_when_replacing() {
         let steps = RefCell::new(Vec::new());
         let code = restore_and_exit(
             true,
             || steps.borrow_mut().push("topbar"),
-            || steps.borrow_mut().push("explorer"),
-            || steps.borrow_mut().push("log"),
+            || { steps.borrow_mut().push("explorer"); true },
+            |ok| { assert!(ok); steps.borrow_mut().push("log"); },
             |c| { steps.borrow_mut().push("exit"); c },
         );
         assert_eq!(code, 0);
         assert_eq!(*steps.borrow(), vec!["topbar", "explorer", "log", "exit"]);
+    }
+
+    #[test]
+    fn restore_and_exit_reports_unconfirmed_when_explorer_check_fails() {
+        let seen = RefCell::new(None);
+        let code = restore_and_exit(true, || {}, || false, |ok| *seen.borrow_mut() = Some(ok), |c| c);
+        assert_eq!(code, 0);
+        assert_eq!(*seen.borrow(), Some(false));
     }
 
     #[test]
@@ -341,8 +410,8 @@ mod tests {
         let code = restore_and_exit(
             false,
             || steps.borrow_mut().push("topbar"),
-            || steps.borrow_mut().push("explorer"),
-            || steps.borrow_mut().push("log"),
+            || { steps.borrow_mut().push("explorer"); true },
+            |ok| { assert!(ok); steps.borrow_mut().push("log"); },
             |c| { steps.borrow_mut().push("exit"); c },
         );
         assert_eq!(code, 0);

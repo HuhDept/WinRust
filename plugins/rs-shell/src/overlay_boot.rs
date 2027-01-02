@@ -1,8 +1,8 @@
 //! Shell and overlay share a single watchdog and the same topbar startup path.
 
 use crate::shell::{bar_up, find_exe, log, wide};
-use crate::{NO_WINDOW, quiet};
-use std::os::windows::process::CommandExt;
+use crate::quiet;
+use winrust_common::topbar_task::{LaunchAction, SkipReason, is_paused, precheck_blocks_direct_shell, probe_topbar_policy, try_start_topbar_task};
 use windows_sys::Win32::{
     Foundation::HWND,
     UI::WindowsAndMessaging::{FindWindowW, IsWindowVisible, SendMessageTimeoutW, SMTO_ABORTIFHUNG, SMTO_ERRORONEXIT, WM_NULL},
@@ -67,14 +67,66 @@ fn claim_named(name: &str, held: &std::sync::OnceLock<isize>) -> bool {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TopbarStart {
+    StartedOrRunning,
+    Skipped(SkipReason),
+    SpawnFailed,
+}
+
+pub(crate) fn spawn_outcome(already_up: bool, spawned: bool) -> TopbarStart {
+    if already_up || spawned {
+        TopbarStart::StartedOrRunning
+    } else {
+        TopbarStart::SpawnFailed
+    }
+}
+
+/// Checks without launching whether policy (or a missing `topbar.exe` when no task exists) blocks DirectShell startup.
+/// Returns `(reason, persist_fallback)`: transient `Paused`/`Inaccessible` skips hand off without setting `ShellFallback=1`.
+pub(crate) fn precheck_direct_shell_block() -> Option<(&'static str, bool)> {
+    let paused = is_paused();
+    let out = probe_topbar_policy(paused);
+    let topbar_exists = find_exe("topbar.exe").is_file();
+    log(&format!(
+        "topbar precheck -> paused={paused} task={:?} hr={:?} exe={topbar_exists} action={:?}",
+        out.task_state, out.query_hr, out.action
+    ));
+    if !precheck_blocks_direct_shell(out.action, topbar_exists) {
+        return None;
+    }
+    match out.action {
+        LaunchAction::Skip(SkipReason::Paused) => Some(("paused", false)),
+        LaunchAction::Skip(SkipReason::Disabled) => Some(("disabled", true)),
+        LaunchAction::Skip(SkipReason::Inaccessible) => Some(("inaccessible", false)),
+        LaunchAction::DirectSpawn => Some(("topbar.exe missing", true)),
+        LaunchAction::RunTask => None,
+    }
+}
+
 /// Starts the elevated topbar via its registered scheduled task. `rs-shell` runs non-elevated (from HKCU Run), and a
 /// non-elevated `rs-shell` can trigger the user's HighestAvailable task without a UAC prompt (verified on this system).
-pub(crate) fn start_topbar_fast() {
-    if bar_up() { return; }
-    let task_ok = quiet("schtasks.exe").args(["/Run", "/TN", "topbar"]).creation_flags(NO_WINDOW).status().map(|s| s.success()).unwrap_or(false);
-    log(&format!("topbar scheduled task run -> {task_ok}"));
-    if !task_ok && !bar_up() {
-        log(&format!("topbar spawn -> {:?}", quiet(find_exe("topbar.exe")).spawn().map(|_| ())));
+pub(crate) fn start_topbar_fast() -> TopbarStart {
+    if bar_up() { return TopbarStart::StartedOrRunning; }
+    let paused = is_paused();
+    let out = try_start_topbar_task(paused);
+    log(&format!("topbar policy -> paused={paused} task={:?} hr={:?} run_hr={:?} action={:?}", out.task_state, out.query_hr, out.run_hr, out.action));
+    match out.action {
+        LaunchAction::Skip(reason) => TopbarStart::Skipped(reason),
+        LaunchAction::DirectSpawn => {
+            if bar_up() {
+                return TopbarStart::StartedOrRunning;
+            }
+            let label = if out.run_hr.is_some() { "topbar spawn" } else { "topbar spawn (no task)" };
+            let r = quiet(find_exe("topbar.exe")).spawn().map(|_| ());
+            let ok = r.is_ok();
+            log(&format!("{label} -> {r:?}"));
+            spawn_outcome(bar_up(), ok)
+        }
+        LaunchAction::RunTask => {
+            log("topbar scheduled task run -> true");
+            TopbarStart::StartedOrRunning
+        }
     }
 }
 
@@ -103,6 +155,15 @@ mod tests {
         assert!(!handoff.observe(1, true, || true));
         assert!(!handoff.observe(1, true, || true));
         assert!(handoff.observe(1, true, || true));
+    }
+
+    #[test]
+    fn spawn_outcome_distinguishes_dispatch_failure_from_startup() {
+        use super::{TopbarStart, spawn_outcome};
+        assert_eq!(spawn_outcome(false, false), TopbarStart::SpawnFailed);
+        assert_eq!(spawn_outcome(false, true), TopbarStart::StartedOrRunning);
+        assert_eq!(spawn_outcome(true, false), TopbarStart::StartedOrRunning);
+        assert_eq!(spawn_outcome(true, true), TopbarStart::StartedOrRunning);
     }
 
     #[test]
