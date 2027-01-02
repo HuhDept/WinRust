@@ -153,6 +153,11 @@ pub(super) fn is_apps_folder(path: &str) -> bool {
     path.get(..17).is_some_and(|p| p.eq_ignore_ascii_case(r"shell:appsfolder\"))
 }
 
+/// Whether `path` names a packaged (Store, MSIX) app in the AppsFolder: only their ids are `<package family>!<app>`.
+pub(super) fn is_packaged_app(path: &str) -> bool {
+    is_apps_folder(path) && path.contains('!')
+}
+
 fn load_icon_at_size<T>(px: i32, mut load: impl FnMut(i32) -> Option<T>) -> Option<T> {
     load(px).or_else(|| if px > 48 { load(48) } else { None })
 }
@@ -171,15 +176,17 @@ pub(crate) unsafe fn item_icon(path: &str, px: i32) -> HICON {
     let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(wide(path).as_ptr()), None) else { return null_mut() };
     let Ok(f) = item.cast::<IShellItemImageFactory>() else { return null_mut() };
     load_icon_at_size(px, |size| {
-        let icon = item_icon_at(&f, size, is_apps_folder(path));
+        let icon = item_icon_at(&f, size, is_apps_folder(path), is_packaged_app(path));
         (!icon.is_null()).then_some(icon)
     }).unwrap_or(null_mut())
 }
 
-unsafe fn item_icon_at(f: &windows::Win32::UI::Shell::IShellItemImageFactory, px: i32, apps_folder: bool) -> HICON {
+unsafe fn item_icon_at(f: &windows::Win32::UI::Shell::IShellItemImageFactory, px: i32, apps_folder: bool, packaged: bool) -> HICON {
     use windows::Win32::{Foundation::SIZE, UI::Shell::{SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY, SIIGBF_RESIZETOFIT}};
     let size = SIZE { cx: px, cy: px };
-    let img = f.GetImage(size, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK).or_else(|e| {
+    // Windows 10 fills the transparent parts of a packaged app's icon with its tile colour when SIIGBF_ICONONLY is set.
+    let flags = if packaged { SIIGBF_BIGGERSIZEOK } else { SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK };
+    let img = f.GetImage(size, flags).or_else(|e| {
         if apps_folder { f.GetImage(size, SIIGBF_RESIZETOFIT) } else { Err(e) }
     });
     let Ok(bmp) = img else { return null_mut() };
