@@ -349,17 +349,47 @@ mod tests {
         }
     }
 
+    /// A file that is removed when the test ends, a failed one too.
+    struct TempFile(std::path::PathBuf);
+
+    impl Drop for TempFile {
+        fn drop(&mut self) {
+            let start = std::time::Instant::now();
+            while let Err(e) = std::fs::remove_file(&self.0) {
+                if e.raw_os_error() != Some(32) || start.elapsed().as_secs() >= 30 {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+        }
+    }
+
+    /// Runs `action` again while another program has the file open, such as an antivirus that scans a new exe.
+    fn once_free<T>(mut action: impl FnMut() -> std::io::Result<T>) -> T {
+        const ERROR_SHARING_VIOLATION: i32 = 32;
+        let start = std::time::Instant::now();
+        loop {
+            match action() {
+                Err(e) if e.raw_os_error() == Some(ERROR_SHARING_VIOLATION) && start.elapsed().as_secs() < 30 => {
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+                done => return done.unwrap(),
+            }
+        }
+    }
+
     #[test]
     fn a_file_that_cannot_be_read_is_no_bad_signature() {
         use std::os::windows::fs::OpenOptionsExt;
         let f = std::env::temp_dir().join(format!("rtaskmgr-sig-{}.exe", std::process::id()));
+        let _cleanup = TempFile(f.clone());
         std::fs::copy(std::env::current_exe().unwrap(), &f).unwrap();
         let path = f.display().to_string();
         assert_eq!(verify(&path), Sig::Unsigned);
-        let held = std::fs::OpenOptions::new().read(true).share_mode(0).open(&f).unwrap();
+        let held = once_free(|| std::fs::OpenOptions::new().read(true).share_mode(0).open(&f));
         assert_eq!(verify(&path), Sig::Unknown, "in use by another program");
         drop(held);
-        std::fs::remove_file(&f).unwrap();
+        once_free(|| std::fs::remove_file(&f));
         assert_eq!(verify(&path), Sig::Unknown, "gone");
         assert_eq!(verdict(0x80070005), Sig::Unknown);
         // changed after signing, not trusted, expired
