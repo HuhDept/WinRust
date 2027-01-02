@@ -201,10 +201,8 @@ pub(super) fn pause_topbar_and_restore_explorer(sid: &str, restore_auto_restart:
     }
     winrust_common::settings::ensure_explorer_shell();
     if bar.is_file() {
-        let restored = winrust_common::launch::session_user_args_wait(&bar, &["--restore"], Duration::from_secs(10));
-        if !restored
-            && let Err(e) = run(&bar.to_string_lossy(), &["--restore"])
-        {
+        let outcome = winrust_common::launch::session_user_args_wait_outcome(&bar, &["--restore"], Duration::from_secs(10));
+        if let Err(e) = resolve_restore_outcome(outcome, || run(&bar.to_string_lossy(), &["--restore"])) {
             log(&format!("rust-explorer: topbar --restore failed during fallback: {e}"));
         }
     }
@@ -272,8 +270,13 @@ fn keep_native_desktop_usable_after_resume_failure(sid: &str, bar: &Path, plan: 
     }
     let _ = crate::task::stop_if_present("topbar");
     let _ = kill_and_confirm(bar);
-    if bar.is_file() {
-        let _ = winrust_common::launch::session_user_args_wait(bar, &["--restore"], Duration::from_secs(10));
+    if bar.is_file()
+        && matches!(
+            winrust_common::launch::session_user_args_wait_outcome(bar, &["--restore"], Duration::from_secs(10)),
+            winrust_common::launch::SessionWaitOutcome::TimedOut
+        )
+    {
+        log("rust-explorer: topbar --restore timed out after failed resume");
     }
     if !tray_visible() {
         show_explorer_taskbars_and_announce();

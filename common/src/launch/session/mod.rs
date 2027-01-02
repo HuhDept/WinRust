@@ -6,6 +6,7 @@
 //! filtered (the built-in Administrator with Admin Approval Mode off) — the desktop runs programs elevated too, so then
 //! a program gets the elevated token, as from Explorer.
 
+use super::SessionWaitOutcome;
 use std::path::Path;
 use windows_sys::Win32::Foundation::CloseHandle;
 
@@ -161,17 +162,41 @@ fn enable_privilege(name: &str) {
     }
 }
 
-/// Starts a program under a session donor. Inside a closed job, parent-process spawning runs first so the child escapes
-/// the job; outside a closed job, direct token spawning runs first and falls back to parent-process spawning when
-/// token duplication or process creation fails, avoiding `runas /trustlevel:0x20000` (which strips admin rights
-/// permanently so UAC cannot elevate tools like `sysdm.cpl`, #3907).
-#[allow(clippy::if_same_then_else)] // branches differ in short-circuit call order
-fn spawn_for_donor(leave: bool, mut via_parent: impl FnMut() -> bool, mut via_token: impl FnMut() -> bool) -> bool {
-    if leave {
-        via_parent() || via_token()
+/// Maps a `WaitForSingleObject` return value after spawn: only `WAIT_OBJECT_0` (0) confirms exit;
+/// `WAIT_TIMEOUT` and `WAIT_FAILED` return `TimedOut` so callers never launch a duplicate copy.
+pub(super) fn decode_wait_outcome(wait_status: u32) -> SessionWaitOutcome {
+    if wait_status == 0 {
+        SessionWaitOutcome::Exited
     } else {
-        via_token() || via_parent()
+        SessionWaitOutcome::TimedOut
     }
+}
+
+/// Tries each donor in order, stopping immediately on `Exited` OR `TimedOut` so a timed-out child
+/// never triggers a duplicate launch on a later donor.
+fn try_wait_donors<I: IntoIterator>(items: I, mut attempt: impl FnMut(I::Item) -> SessionWaitOutcome) -> SessionWaitOutcome {
+    for item in items {
+        match attempt(item) {
+            SessionWaitOutcome::NotLaunched => {}
+            done => return done,
+        }
+    }
+    SessionWaitOutcome::NotLaunched
+}
+
+/// Starts a program under a session donor. Inside a closed job, parent-process spawning runs first so the child escapes
+/// the job; outside a closed job, direct token spawning runs first and falls back to parent-process spawning only when
+/// launch fails (`NotLaunched`), avoiding duplicate launches on timeout and `runas /trustlevel:0x20000` (#3907).
+fn spawn_for_donor(
+    leave: bool,
+    mut via_parent: impl FnMut() -> SessionWaitOutcome,
+    mut via_token: impl FnMut() -> SessionWaitOutcome,
+) -> SessionWaitOutcome {
+    let first = if leave { via_parent() } else { via_token() };
+    if first != SessionWaitOutcome::NotLaunched {
+        return first;
+    }
+    if leave { via_token() } else { via_parent() }
 }
 
 /// Starts cmdline with the token of the session's own shell host (sihost.exe, or Explorer when it is missing): the
@@ -184,12 +209,12 @@ fn spawn_for_donor(leave: bool, mut via_parent: impl FnMut() -> bool, mut via_to
 /// parent-process spawning under the donor when token spawning fails (#3907), and passes the target user's own
 /// environment block. False when nothing was started.
 pub(super) fn as_session_user(cmdline: &str, cwd: Option<&Path>) -> bool {
-    as_session_user_wait(cmdline, cwd, None)
+    as_session_user_wait_outcome(cmdline, cwd, None) != SessionWaitOutcome::NotLaunched
 }
 
-/// Starts `cmdline` as the session user and, when `wait_ms` is `Some(ms)` and a direct process handle was obtained,
-/// waits up to `ms` milliseconds for the child to exit before returning.
-pub(super) fn as_session_user_wait(cmdline: &str, cwd: Option<&Path>, wait_ms: Option<u32>) -> bool {
+/// Starts `cmdline` as the session user and, when `wait_ms` is `Some(ms)`, waits up to `ms` milliseconds
+/// for the launched child to exit, distinguishing `Exited`, `TimedOut`, and `NotLaunched`.
+pub(super) fn as_session_user_wait_outcome(cmdline: &str, cwd: Option<&Path>, wait_ms: Option<u32>) -> SessionWaitOutcome {
     static PRIVS: std::sync::Once = std::sync::Once::new();
     PRIVS.call_once(|| {
         enable_privilege("SeAssignPrimaryTokenPrivilege");
@@ -204,30 +229,31 @@ pub(super) fn as_session_user_wait(cmdline: &str, cwd: Option<&Path>, wait_ms: O
     let explicit_dir = cwd_wide(cwd);
     unsafe {
         if choice != DonorToken::None {
-            for (&pid, &elevation) in donor_pids.iter().zip(&elevations) {
+            let primary = try_wait_donors(donor_pids.iter().zip(&elevations), |(&pid, &elevation)| {
                 if choice == DonorToken::Elevated {
-                    if elevation == Some(true) && super::job::start_outside(pid, cmdline, true, cwd, true) {
-                        return true;
+                    if elevation == Some(true) {
+                        super::job::start_outside_wait(pid, cmdline, true, cwd, true, wait_ms)
+                    } else {
+                        SessionWaitOutcome::NotLaunched
                     }
-                    continue;
+                } else if elevation == Some(false) {
+                    try_unelevated_donor(pid, cmdline, cwd, explicit_dir.as_deref(), leave, wait_ms, None)
+                } else {
+                    SessionWaitOutcome::NotLaunched
                 }
-                if elevation == Some(false)
-                    && try_unelevated_donor(pid, cmdline, cwd, explicit_dir.as_deref(), leave, wait_ms, None)
-                {
-                    return true;
-                }
+            });
+            if primary != SessionWaitOutcome::NotLaunched {
+                return primary;
             }
         }
         if linked::linked_token_fallback_allowed(caller_elevated, choice)
             && let Some((auth_id, fallback_pids)) = linked::linked_session_donors()
         {
-            for pid in fallback_pids {
-                if try_unelevated_donor(pid, cmdline, cwd, explicit_dir.as_deref(), leave, wait_ms, Some(auth_id)) {
-                    return true;
-                }
-            }
+            return try_wait_donors(fallback_pids, |pid| {
+                try_unelevated_donor(pid, cmdline, cwd, explicit_dir.as_deref(), leave, wait_ms, Some(auth_id))
+            });
         }
-        false
+        SessionWaitOutcome::NotLaunched
     }
 }
 
@@ -239,7 +265,7 @@ unsafe fn try_unelevated_donor(
     leave: bool,
     wait_ms: Option<u32>,
     expected_auth_id: Option<(u32, i32)>,
-) -> bool {
+) -> SessionWaitOutcome {
     use windows_sys::Win32::{
         Foundation::HANDLE,
         Security::{DuplicateTokenEx, SecurityImpersonation, TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE, TOKEN_QUERY, TokenPrimary},
@@ -253,7 +279,7 @@ unsafe fn try_unelevated_donor(
             p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         }
         if p.is_null() {
-            return false;
+            return SessionWaitOutcome::NotLaunched;
         }
         let mut tok: HANDLE = std::ptr::null_mut();
         let got = OpenProcessToken(p, TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_ASSIGN_PRIMARY, &mut tok) != 0;
@@ -267,13 +293,13 @@ unsafe fn try_unelevated_donor(
                 };
                 if !clean {
                     CloseHandle(p);
-                    return false;
+                    return SessionWaitOutcome::NotLaunched;
                 }
             }
             // Fall back to parent-process spawn, which only needs TOKEN_QUERY on the donor.
-            let started = super::job::start_under_parent(pid, cmdline, true, cwd, false, leave);
+            let outcome = super::job::start_under_parent_wait(pid, cmdline, true, cwd, false, leave, wait_ms);
             CloseHandle(p);
-            return started;
+            return outcome;
         }
         let valid = match expected_auth_id {
             Some(auth_id) => linked::is_clean_medium_session_token(tok, auth_id),
@@ -282,33 +308,31 @@ unsafe fn try_unelevated_donor(
         if !valid {
             CloseHandle(tok);
             CloseHandle(p);
-            return false;
+            return SessionWaitOutcome::NotLaunched;
         }
-        let started = spawn_for_donor(
+        let outcome = spawn_for_donor(
             leave,
-            || super::job::start_under_parent(pid, cmdline, true, cwd, false, leave),
+            || super::job::start_under_parent_wait(pid, cmdline, true, cwd, false, leave, wait_ms),
             || {
                 let mut prim: HANDLE = std::ptr::null_mut();
                 if DuplicateTokenEx(tok, MAXIMUM_ALLOWED, std::ptr::null(), SecurityImpersonation, TokenPrimary, &mut prim) == 0 {
-                    return false;
+                    return SessionWaitOutcome::NotLaunched;
                 }
                 let started = spawn_with_token(p, prim, cmdline, explicit_dir);
                 CloseHandle(prim);
                 if let Some(pi) = started {
-                    if let Some(ms) = wait_ms {
-                        WaitForSingleObject(pi.hProcess, ms);
-                    }
+                    let outcome = wait_ms.map_or(SessionWaitOutcome::Exited, |ms| decode_wait_outcome(WaitForSingleObject(pi.hProcess, ms)));
                     CloseHandle(pi.hProcess);
                     CloseHandle(pi.hThread);
-                    true
+                    outcome
                 } else {
-                    false
+                    SessionWaitOutcome::NotLaunched
                 }
             },
         );
         CloseHandle(tok);
         CloseHandle(p);
-        started
+        outcome
     }
 }
 
@@ -353,7 +377,7 @@ pub(super) unsafe fn spawn_with_token(
 
 #[cfg(test)]
 mod tests {
-    use super::{cwd_wide, spawn_for_donor, token_profile_dir};
+    use super::{SessionWaitOutcome, cwd_wide, spawn_for_donor, token_profile_dir};
     use std::cell::RefCell;
     use std::path::Path;
     use windows_sys::Win32::{
@@ -389,32 +413,86 @@ mod tests {
     #[test]
     fn spawn_for_donor_orders_parent_and_token_paths_by_job_state() {
         let order = RefCell::new(Vec::new());
-        let record = |name: &'static str, ok: bool| {
+        let record = |name: &'static str, out: SessionWaitOutcome| {
             order.borrow_mut().push(name);
-            ok
+            out
         };
 
-        assert!(spawn_for_donor(true, || record("parent", true), || record("token", true)));
+        assert_eq!(
+            spawn_for_donor(true, || record("parent", SessionWaitOutcome::Exited), || record("token", SessionWaitOutcome::Exited)),
+            SessionWaitOutcome::Exited
+        );
         assert_eq!(*order.borrow(), ["parent"]);
 
         order.borrow_mut().clear();
-        assert!(spawn_for_donor(true, || record("parent", false), || record("token", true)));
+        assert_eq!(
+            spawn_for_donor(true, || record("parent", SessionWaitOutcome::NotLaunched), || record("token", SessionWaitOutcome::Exited)),
+            SessionWaitOutcome::Exited
+        );
         assert_eq!(*order.borrow(), ["parent", "token"]);
 
         order.borrow_mut().clear();
-        assert!(!spawn_for_donor(true, || record("parent", false), || record("token", false)));
+        assert_eq!(
+            spawn_for_donor(true, || record("parent", SessionWaitOutcome::NotLaunched), || record("token", SessionWaitOutcome::NotLaunched)),
+            SessionWaitOutcome::NotLaunched
+        );
         assert_eq!(*order.borrow(), ["parent", "token"]);
 
         order.borrow_mut().clear();
-        assert!(spawn_for_donor(false, || record("parent", true), || record("token", true)));
+        assert_eq!(
+            spawn_for_donor(false, || record("parent", SessionWaitOutcome::Exited), || record("token", SessionWaitOutcome::Exited)),
+            SessionWaitOutcome::Exited
+        );
         assert_eq!(*order.borrow(), ["token"]);
 
         order.borrow_mut().clear();
-        assert!(spawn_for_donor(false, || record("parent", true), || record("token", false)));
+        assert_eq!(
+            spawn_for_donor(false, || record("parent", SessionWaitOutcome::Exited), || record("token", SessionWaitOutcome::NotLaunched)),
+            SessionWaitOutcome::Exited
+        );
         assert_eq!(*order.borrow(), ["token", "parent"]);
 
         order.borrow_mut().clear();
-        assert!(!spawn_for_donor(false, || record("parent", false), || record("token", false)));
+        assert_eq!(
+            spawn_for_donor(false, || record("parent", SessionWaitOutcome::NotLaunched), || record("token", SessionWaitOutcome::NotLaunched)),
+            SessionWaitOutcome::NotLaunched
+        );
         assert_eq!(*order.borrow(), ["token", "parent"]);
+    }
+
+    #[test]
+    fn timeout_stops_donor_and_branch_retries_without_duplicate_launch() {
+        assert_eq!(super::decode_wait_outcome(0), SessionWaitOutcome::Exited);
+        assert_eq!(super::decode_wait_outcome(0x102), SessionWaitOutcome::TimedOut);
+        assert_eq!(super::decode_wait_outcome(u32::MAX), SessionWaitOutcome::TimedOut);
+
+        let calls = RefCell::new(Vec::new());
+        let out = spawn_for_donor(
+            false,
+            || { calls.borrow_mut().push("parent"); SessionWaitOutcome::Exited },
+            || { calls.borrow_mut().push("token"); SessionWaitOutcome::TimedOut },
+        );
+        assert_eq!(out, SessionWaitOutcome::TimedOut);
+        assert_eq!(*calls.borrow(), ["token"]);
+
+        let donors = RefCell::new(Vec::new());
+        let res = super::try_wait_donors([1u32, 2, 3], |pid| {
+            donors.borrow_mut().push(pid);
+            match pid {
+                1 => SessionWaitOutcome::NotLaunched,
+                2 => SessionWaitOutcome::TimedOut,
+                _ => SessionWaitOutcome::Exited,
+            }
+        });
+        assert_eq!(res, SessionWaitOutcome::TimedOut);
+        assert_eq!(*donors.borrow(), [1, 2]);
+
+        let donors_ok = RefCell::new(Vec::new());
+        let res_ok = super::try_wait_donors([10u32, 20], |pid| {
+            donors_ok.borrow_mut().push(pid);
+            if pid == 10 { SessionWaitOutcome::NotLaunched } else { SessionWaitOutcome::Exited }
+        });
+        assert_eq!(res_ok, SessionWaitOutcome::Exited);
+        assert_eq!(*donors_ok.borrow(), [10, 20]);
     }
 }
