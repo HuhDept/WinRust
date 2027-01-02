@@ -943,6 +943,7 @@
 "rust_settings.mod_store_banner_in_start" = "「開始」功能表中的模組商店橫幅"
 "rust_settings.start_as_a_grid_windows_11_style" = "格狀開始功能表 (Windows 11)"
 "rust_settings.grid_layout_for_pinned_apps_instead_of_a" = "以格狀顯示釘選應用程式"
+"rust_settings.two_column_start_is_on_the_grid_applies" = "雙欄「開始」功能表已啟用；格狀顯示適用於一般「開始」功能表"
 "rust_settings.recent_apps_in_start" = "開始功能表的最近應用程式"
 "rust_settings.only_apps_launched_from_winrust_start_tu" = "僅記錄從此選單開啟的應用；關閉時清除"
 "rust_settings.app_list_like_windows_start" = "與 Windows 一致的應用程式清單"

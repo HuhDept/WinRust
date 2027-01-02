@@ -979,6 +979,7 @@
 "topbar.ask_before_shut_down_restart_sleep_and_h" = "السؤال قبل إيقاف التشغيل وإعادة التشغيل والسكون والإسبات"
 "topbar.two_column_start_like_windows_7" = "قائمة ابدأ بعمودين مثل Windows 7"
 "topbar.on_with_the_windows_7_style" = "مفعّل مع نمط Windows 7"
+"topbar.two_column_start_is_on_the_grid_applies" = "قائمة ابدأ بعمودين مفعّلة؛ الشبكة تنطبق على قائمة ابدأ العادية"
 "topbar.separate_volume_network_flyouts_windows" = "نوافذ منبثقة منفصلة للصوت والشبكة (Windows 10)"
 "topbar.volume_opens_a_compact_slider_network_op" = "الصوت يفتح منزلقاً مضغوطاً، الشبكة تفتح Wi-Fi، البطارية و Win+A تفتحان الإعدادات السريعة"
 "topbar.auto_2" = "تلقائي"

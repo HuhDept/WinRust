@@ -583,6 +583,7 @@
 "topbar.start_as_a_grid_like_windows_11" = "スタートをグリッド表示 (Windows 11 風)"
 "topbar.two_column_start_like_windows_7" = "2 列スタートメニュー (Windows 7 風)"
 "topbar.on_with_the_windows_7_style" = "Windows 7 スタイルで有効"
+"topbar.two_column_start_is_on_the_grid_applies" = "2 列スタートメニューが有効です。グリッドは通常のスタートに適用されます"
 "topbar.app_list_like_windows_start" = "Windows のスタートと同じアプリ一覧"
 "topbar.system_tray" = "システム トレイ"
 "topbar.discord_s_unread_count" = "Discord の未読数"

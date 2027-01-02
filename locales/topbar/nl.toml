@@ -634,6 +634,7 @@
 "topbar.start_as_a_grid_like_windows_11" = "Start als raster, zoals in Windows 11"
 "topbar.two_column_start_like_windows_7" = "Start met twee kolommen, zoals in Windows 7"
 "topbar.on_with_the_windows_7_style" = "aan bij de stijl Windows 7"
+"topbar.two_column_start_is_on_the_grid_applies" = "Start met twee kolommen staat aan; het raster geldt voor het gewone Start"
 "topbar.recent_apps_in_start" = "Recente apps in Start"
 "topbar.off_7" = "Uit"
 "topbar.horizontal_icons" = "Horizontale pictogrammen"

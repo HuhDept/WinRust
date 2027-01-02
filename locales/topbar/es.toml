@@ -630,6 +630,7 @@
 "topbar.start_as_a_grid_like_windows_11" = "Inicio en cuadrícula, como Windows 11"
 "topbar.two_column_start_like_windows_7" = "Inicio de dos columnas, como Windows 7"
 "topbar.on_with_the_windows_7_style" = "activo con el estilo Windows 7"
+"topbar.two_column_start_is_on_the_grid_applies" = "Inicio de dos columnas está activo; la cuadrícula se aplica al Inicio normal"
 "topbar.recent_apps_in_start" = "Aplicaciones recientes en Inicio"
 "topbar.off_7" = "Desactivado"
 "topbar.horizontal_icons" = "Iconos horizontales"

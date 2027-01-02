@@ -1045,6 +1045,7 @@
 "rust_settings.mod_store_banner_in_start" = "시작 메뉴의 모드 스토어 배너"
 "rust_settings.start_as_a_grid_windows_11_style" = "격자형 시작 메뉴 (Windows 11 스타일)"
 "rust_settings.grid_layout_for_pinned_apps_instead_of_a" = "고정된 앱을 목록 대신 격자 레이아웃으로 표시"
+"rust_settings.two_column_start_is_on_the_grid_applies" = "2열 시작 메뉴가 켜져 있습니다. 격자는 일반 시작 메뉴에 적용됩니다"
 "rust_settings.recent_apps_in_start" = "시작 메뉴의 최근 앱"
 "rust_settings.only_apps_launched_from_winrust_start_tu" = "WinRust 시작 메뉴에서 실행한 앱만 표시됩니다. 끄면 기록이 지워집니다"
 "rust_settings.app_list_like_windows_start" = "Windows 시작 메뉴와 같은 앱 목록"

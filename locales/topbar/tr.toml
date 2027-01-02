@@ -615,6 +615,7 @@
 "topbar.start_as_a_grid_like_windows_11" = "Windows 11 gibi ızgara biçiminde Başlat"
 "topbar.two_column_start_like_windows_7" = "Windows 7 gibi iki sütunlu Başlat"
 "topbar.on_with_the_windows_7_style" = "Windows 7 stiliyle etkin"
+"topbar.two_column_start_is_on_the_grid_applies" = "İki sütunlu Başlat etkin; ızgara normal Başlat için geçerlidir"
 "topbar.recent_apps_in_start" = "Başlat'ta son kullanılan uygulamalar"
 "topbar.off_7" = "Kapalı"
 "topbar.horizontal_icons" = "Yatay simgeler"

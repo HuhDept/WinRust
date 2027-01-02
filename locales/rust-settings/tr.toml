@@ -940,6 +940,7 @@
 "rust_settings.mod_store_banner_in_start" = "Başlat'ta mod mağazası afişi"
 "rust_settings.start_as_a_grid_windows_11_style" = "Izgara biçiminde Başlat (Windows 11 stili)"
 "rust_settings.grid_layout_for_pinned_apps_instead_of_a" = "Sabitlenen uygulamalar liste yerine ızgarada"
+"rust_settings.two_column_start_is_on_the_grid_applies" = "İki sütunlu Başlat etkin; ızgara normal Başlat için geçerlidir"
 "rust_settings.recent_apps_in_start" = "Başlat'ta son kullanılan uygulamalar"
 "rust_settings.only_apps_launched_from_winrust_start_tu" = "Yalnızca WinRust Başlat'tan açılanlar; kapatmak geçmişi siler"
 "rust_settings.app_list_like_windows_start" = "Windows Başlat'taki gibi uygulama listesi"

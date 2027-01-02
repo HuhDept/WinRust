@@ -634,6 +634,7 @@
 "topbar.start_as_a_grid_like_windows_11" = "Startmenü als Raster, wie Windows 11"
 "topbar.two_column_start_like_windows_7" = "Zweispaltiges Startmenü, wie Windows 7"
 "topbar.on_with_the_windows_7_style" = "im Windows-7-Stil aktiv"
+"topbar.two_column_start_is_on_the_grid_applies" = "Zweispaltiges Startmenü ist aktiv; das Raster gilt für das reguläre Startmenü"
 "topbar.recent_apps_in_start" = "Zuletzt verwendete Apps im Startmenü"
 "topbar.off_7" = "Aus"
 "topbar.horizontal_icons" = "Symbole nebeneinander"
