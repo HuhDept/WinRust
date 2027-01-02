@@ -17,12 +17,16 @@ unsafe fn for_each_wlan(mut f: impl FnMut(HANDLE, &windows_sys::core::GUID)) {
     WlanCloseHandle(h, null());
 }
 
+unsafe fn open_wlan() -> Result<HANDLE, u32> {
+    if !winrust_common::wlan_api() { return Err(windows_sys::Win32::Foundation::ERROR_MOD_NOT_FOUND); }
+    let (mut h, mut ver) = (null_mut(), 0u32);
+    let rc = WlanOpenHandle(2, null(), &mut ver, &mut h);
+    if rc == 0 { Ok(h) } else { Err(rc) }
+}
+
 /// Runs `f` with an open WLAN handle for the adapter `g`.
 pub(in crate::fly) unsafe fn with_iface<T>(g: &windows_sys::core::GUID, f: impl FnOnce(HANDLE, &windows_sys::core::GUID) -> T) -> Option<T> {
-    let (mut h, mut ver) = (null_mut(), 0u32);
-    if !winrust_common::wlan_api() || WlanOpenHandle(2, null(), &mut ver, &mut h) != 0 {
-        return None;
-    }
+    let h = open_wlan().ok()?;
     let r = f(h, g);
     WlanCloseHandle(h, null());
     Some(r)
@@ -158,23 +162,26 @@ pub(in crate::fly) unsafe fn apply_networks(n: NetworkSnapshot) {
     NETS.set(n.nets);
     NO_ACCESS.set(n.denied);
     set_wlan_radio(n.radio);
+    if n.radio == Some(false) { CONNECTING.set(None); }
     NET_READY.set(true);
-    // the joining animation ends when the network shows up as connected, or gives up after 25 s
-    if let Some((ssid, t0, g)) = CONNECTING.with_borrow(|c| c.clone()) {
-        if NETS.with_borrow(|n| n.iter().any(|n| n.connected && n.ssid == ssid && same_adapter(&n.g, &g))) {
-            CONNECTING.set(None);
-            NOTE.set(String::new());
-        } else if now_ms().saturating_sub(t0) > 25_000 {
-            CONNECTING.set(None);
-            NOTE.set(trf!("topbar.could_not_connect_to", ssid = ssid));
-        }
-    }
+    NETS.with_borrow(|nets| connection::reconcile(nets));
 }
 
-pub(in crate::fly) unsafe fn start_connecting(ssid: &str, g: &windows_sys::core::GUID) {
-    CONNECTING.set(Some((ssid.to_string(), now_ms(), *g)));
-    NOTE.set(String::new());
+pub(super) fn connection_failed(ssid: &str) {
+    NOTE.set(trf!("topbar.could_not_connect_to", ssid = ssid));
+}
+
+fn submission(attempt: Attempt, result: Result<(), u32>) -> Result<(), u32> {
+    connection::clear_failure();
+    if result.is_ok() {
+        CONNECTING.set(Some(attempt));
+        NOTE.set(String::new());
+    } else {
+        CONNECTING.set(None);
+        attempt.failed();
+    }
     networks_changed();
+    result
 }
 
 /// Deletes the saved profile of `ssid` (Windows drops the connection if it is the current one).
@@ -187,13 +194,17 @@ pub(in crate::fly) unsafe fn forget(ssid: &str) {
     networks_changed();
 }
 
-pub(in crate::fly) unsafe fn wifi_connect(profile: &str, g: &windows_sys::core::GUID) {
+pub(super) unsafe fn wifi_connect(profile: &str, ssid: &str, g: &windows_sys::core::GUID) -> Result<(), u32> {
     winrust_common::portal::clear();
     let p = wide(profile);
-    with_iface(g, |h, g| {
+    let mut attempt = Attempt::new(profile, ssid, g);
+    let result = open_wlan().and_then(|h| {
+        attempt.watch(h);
         let params = WLAN_CONNECTION_PARAMETERS { wlanConnectionMode: wlan_connection_mode_profile, strProfile: p.as_ptr(), pDot11Ssid: null_mut(), pDesiredBssidList: null_mut(), dot11BssType: dot11_BSS_type_any, dwFlags: 0 };
-        WlanConnect(h, g, &params, null());
+        let rc = WlanConnect(h, g, &params, null());
+        if rc == 0 { Ok(()) } else { Err(rc) }
     });
+    submission(attempt, result)
 }
 
 fn esc(s: &str) -> String {
@@ -230,9 +241,9 @@ pub(in crate::fly) unsafe fn wifi_join(n: &Net, pass: &str, g: &windows_sys::cor
     let overwrite = n.can_reenter_password(g);
     let ok = with_iface(g, |h, g| WlanSetProfile(h, g, 0, x.as_ptr(), null(), overwrite.into(), null_mut(), &mut reason) == 0).unwrap_or(false);
     if ok {
-        wifi_connect(&n.ssid, g);
-        start_connecting(&n.ssid, g);
+        let _ = wifi_connect(&n.ssid, &n.ssid, g);
     } else {
+        CONNECTING.set(None);
         NOTE.set(tr!("topbar.could_not_save_the_network_wrong_passwor").into());
     }
 }
@@ -263,6 +274,7 @@ pub(in crate::fly) fn wifi_rows() -> (Vec<(i32, i32)>, Option<i32>, i32) {
 
 /// Wi-Fi radio on/off (the Wi-Fi tile), software radio of every adapter (first PHY of each).
 pub(in crate::fly) unsafe fn wifi_radio(on: bool) {
+    if !on { CONNECTING.set(None); }
     note_wifi_switch(); // the panel keeps its size briefly, so a rapid second press still hits the switch (#4473)
     NET_READ.with_borrow_mut(ReadSlot::invalidate);
     if wlan_radio_on().is_some() {
@@ -278,6 +290,34 @@ unsafe fn wifi_radio_wlan(on: bool) {
         let s = WLAN_PHY_RADIO_STATE { dwPhyIndex: 0, dot11SoftwareRadioState: if on { dot11_radio_state_on } else { dot11_radio_state_off }, dot11HardwareRadioState: dot11_radio_state_on };
         WlanSetInterface(h, g, wlan_intf_opcode_radio_state, size_of::<WLAN_PHY_RADIO_STATE>() as u32, &s as *const _ as *const _, null());
     });
+}
+
+#[cfg(test)]
+mod submission_tests {
+    use super::*;
+
+    #[test]
+    fn wifi_rejection_preserves_the_error_and_clears_any_previous_attempt() {
+        let g = windows_sys::core::GUID::from_u128(1);
+        for error in [5, 87, 1168] {
+            assert_eq!(submission(Attempt::new("old", "old", &g), Ok(())), Ok(()));
+            assert!(CONNECTING.with_borrow(Option::is_some));
+            assert_eq!(submission(Attempt::new("new", "new", &g), Err(error)), Err(error));
+            assert!(CONNECTING.with_borrow(Option::is_none));
+            assert!(NOTE.take().contains("new"));
+        }
+    }
+
+    #[test]
+    #[ignore = "requires Windows WLAN AutoConfig"]
+    fn wifi_native_rejection_never_starts_the_animation() {
+        let g = windows_sys::core::GUID::from_u128(0);
+        let result = unsafe { wifi_connect("WinRust-invalid-interface", "probe", &g) };
+        eprintln!("zero GUID submission: {result:?}");
+        assert!(result.is_err());
+        assert!(CONNECTING.with_borrow(Option::is_none));
+        assert!(NOTE.take().contains("probe"));
+    }
 }
 
 #[cfg(test)]

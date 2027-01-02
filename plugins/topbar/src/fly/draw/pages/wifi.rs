@@ -90,7 +90,6 @@ pub(in crate::fly::draw) unsafe fn paint_wifi(dc: HDC, k: Kind, w: i32, f_txt: H
             text(dc, tr!("topbar.enter_connect_esc_cancel"), r(18, 136, w - 18, 156), pal().dim, DT_LEFT);
         } else {
             let (rows, label, _) = wifi_rows();
-            let joining = CONNECTING.with_borrow(|c| c.as_ref().map(|c| c.0.clone()));
             let age = now_ms().saturating_sub(T0.get()) as f32;
             let now = now_ms();
             NETS.with_borrow(|nets| {
@@ -121,7 +120,7 @@ pub(in crate::fly::draw) unsafe fn paint_wifi(dc: HDC, k: Kind, w: i32, f_txt: H
                         BUSY.set(true);
                     }
                     let ink = |c: u32| mix(card, c, t);
-                    let busy = joining.as_deref() == Some(n.ssid.as_str());
+                    let busy = CONNECTING.with_borrow(|a| a.as_ref().is_some_and(|a| a.matches(n)));
                     if n.connected {
                         surface(dc, rc, card, sc(14));
                     } else if others.last() != Some(&i) {

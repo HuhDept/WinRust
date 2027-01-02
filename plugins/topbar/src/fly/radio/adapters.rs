@@ -96,8 +96,7 @@ pub(in crate::fly) unsafe fn join_with(i: usize, way: usize) {
     let found = NETS.with_borrow(|n| n.get(i).and_then(|n| Some((n.ways.get(way)?.clone(), n.auth, n.secure, n.ssid.clone()))));
     let Some((Way { g, profile, .. }, auth, secure, ssid)) = found else { return };
     if let Some(p) = profile {
-        wifi_connect(&p, &g);
-        start_connecting(&ssid, &g);
+        let _ = super::wlan::wifi_connect(&p, &ssid, &g);
     } else if !secure {
         NETS.with_borrow(|l| wifi_join(&l[i], "", &g));
     } else if matches!(auth, 4 | 7 | 9) {
