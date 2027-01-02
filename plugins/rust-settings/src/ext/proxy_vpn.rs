@@ -55,6 +55,12 @@ pub struct Vpn {
     pub on: bool,
 }
 
+/// rasapi32.dll exists: without it there are no VPNs, and a call into it would end the process.
+fn ras_api() -> bool {
+    static OK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *OK.get_or_init(|| !winrust_common::load_system_dll("rasapi32.dll").is_null()) // stays loaded for the delay-load stubs
+}
+
 fn user_pbk() -> Option<String> {
     let p = std::path::PathBuf::from(std::env::var_os("APPDATA")?).join(r"Microsoft\Network\Connections\Pbk\rasphone.pbk");
     p.is_file().then(|| p.to_string_lossy().into_owned())
@@ -96,6 +102,7 @@ fn active() -> Vec<(String, HRASCONN)> {
 
 /// The VPN profiles of this PC (Settings' VPN list and the classic ones) and whether each is connected.
 pub fn vpns() -> Vec<Vpn> {
+    if !ras_api() { return vec![]; }
     let on = active();
     let mut out: Vec<Vpn> = vec![];
     for (pbk, names) in [(None, entries(None)), (user_pbk(), user_pbk().map_or(vec![], |p| entries(Some(&p))))] {
@@ -149,6 +156,7 @@ pub fn dial(name: &str, pbk: Option<&str>) -> Result<(), String> {
 
 /// Hangs up the connection of that profile.
 pub fn hang_up(name: &str) -> bool {
+    if !ras_api() { return false; }
     let Some((_, h)) = active().into_iter().find(|c| c.0 == name) else { return false };
     unsafe { RasHangUpW(h) == 0 }
 }

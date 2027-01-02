@@ -104,6 +104,9 @@ fn main() -> windows_core::Result<()> {
         if GetLastError() == ERROR_ALREADY_EXISTS {
             return Ok(()); // the running one follows the settings file
         }
+        if winrust_common::load_system_dll("mfplat.dll").is_null() {
+            return Ok(()); // this Windows plays no videos
+        }
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
         MFStartup(MF_VERSION, MFSTARTUP_FULL)?;

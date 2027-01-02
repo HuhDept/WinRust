@@ -151,6 +151,16 @@ mod tests {
     }
 }
 
+#[cfg(all(test, target_env = "msvc"))]
+mod start_tests {
+    #[test]
+    fn settings_starts_without_the_vpn_dll() {
+        let needed = winrust_common::needed_dlls();
+        assert!(needed.iter().any(|d| d == "kernel32.dll"), "{needed:?}");
+        assert!(!needed.iter().any(|d| d == "rasapi32.dll"), "{needed:?}");
+    }
+}
+
 #[cfg(test)]
 mod live {
     use super::*;
