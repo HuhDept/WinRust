@@ -33,6 +33,7 @@ mod default_apps;
 mod disk;
 mod display;
 mod events;
+mod export;
 use events::*;
 mod ext;
 mod fields;
@@ -160,7 +161,10 @@ fn main() {
             std::process::exit(if k.parse().is_ok_and(ext::set_night) { 0 } else { 1 });
         }
     let arg1 = args.get(1).map(String::as_str);
-    let start = start_page(arg1);
+    // a search outside this window opens one setting
+    let wanted = args.get(2).filter(|_| arg1 == Some(winrust_common::settings::index::SETTING_ARG)).map(String::as_str);
+    let hit = wanted.and_then(export::wanted);
+    let start = hit.as_ref().map(|h| h.page).or_else(|| start_page(arg1.filter(|_| wanted.is_none())));
     let app_query = start_app_query(start, args.get(2).map(String::as_str));
     let find_bt = start == Some(BT_PAGE) && args.get(2).is_some_and(|a| a == "--find");
     let class = wide("WinRustSettings");
@@ -176,7 +180,7 @@ fn main() {
             let starting = !h.is_null() && GetLastError() == ERROR_ALREADY_EXISTS;
             let guard = (!h.is_null()).then(|| OwnedHandle::from_raw_handle(h));
             let old = FindWindowW(class.as_ptr(), null());
-            if !old.is_null() && mini::reuse(old, start, app_query.as_deref(), find_bt) { return; }
+            if !old.is_null() && mini::reuse(old, start, app_query.as_deref(), find_bt, wanted) { return; }
             if starting && old.is_null() { return; } // two quick clicks before the first window exists
             guard
         }
@@ -236,6 +240,9 @@ fn main() {
             if dev_action.is_some() { rows::handle_dev_notice(); }
             if let Some(q) = app_query.as_deref() {
                 apply_app_query(hwnd, q);
+            }
+            if let Some(hit) = hit {
+                find::open(hwnd, hit);
             }
         }
         let has_modal = APP.with_borrow(|a| a.prompt.is_some() || a.pick.is_some());

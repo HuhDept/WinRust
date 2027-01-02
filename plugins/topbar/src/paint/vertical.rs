@@ -14,7 +14,7 @@ pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     }
     let [f_txt, f_small, f_glyph, f_bold] = fonts;
     let l = client_layout(cr);
-    tray::note_notify_span(argus::tray_start(l.apps.0, l.sys.0), l.clock.1, cr.bottom, true);
+    tray::note_notify_span(argus::tray_start(l.apps.0, l.wid.0, l.sys.0), l.clock.1, cr.bottom, true);
     let fg = GetForegroundWindow();
     let (lft, rgt) = (sc(6), cr.right - sc(6));
     let cx = (lft + rgt) / 2;
@@ -32,17 +32,20 @@ pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             let r = cell(y, l.bw);
             let mid = y + l.bw / 2;
             let act = b.wins.contains(&fg);
-            let att = !act && flash_phase() && flashing_in(&b.wins); // flashing: blinks until it is activated (#129)
+            let att = !act && crate::paint::win10::attention(&b.wins); // flashing: blinks until it is activated (#129)
             // icon hover growth on the center buttons: Start grows alone, apps grow with their neighbours
             let n = PRIMARY_N.get() as i32;
             let (iscale, th) = if i == 0 { icon_scale(0, hot == 0) } else { dock_scale(i as i32, hot, n) };
             let ta = hv(2000 + i as i32, act);
             let tp = press_t(i as i32);
             let rest = side_button_bg(titles && i != 0 && !b.wins.is_empty());
-            if rest != pal().bg || th > 0.01 || ta > 0.01 || tp > 0.0 {
+            let classic = i != 0 && crate::paint::win10::enabled();
+            if classic {
+                crate::paint::win10::draw(dc, r, cr, crate::second::current_edge(), &b.wins, (th > 0.01 || tp > 0.0, act, att));
+            } else if rest != pal().bg || th > 0.01 || ta > 0.01 || tp > 0.0 {
                 fill(dc, r, mix(mix(mix(rest, pal().hover, th), active_bg, ta), pal().accent, 0.5 * tp), bar_btn_rad());
             }
-            if att {
+            if att && !classic {
                 fill(dc, r, mix(pal().bg, pal().accent, 0.4), sc(8));
             }
             if i == 0 {
@@ -73,7 +76,7 @@ pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
             task_icon(dc, ic, rr.left, rr.top, isz, att, &b.wins);
             if titles && !b.wins.is_empty() {
                 let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
-                let tc = if act || att { pal().text } else if min { mix(pal().dim, pal().text, 0.3) } else { mix(pal().text, pal().dim, 0.15) };
+                let tc = if classic && att { crate::paint::win10::INK } else if act || att { pal().text } else if min { mix(pal().dim, pal().text, 0.3) } else { mix(pal().text, pal().dim, 0.15) };
                 SelectObject(dc, f_txt);
                 text(dc, &b.title, RECT { left: lft + pl + full + gl, right: rgt - pl, ..r }, tc, DT_LEFT);
             }
@@ -100,7 +103,7 @@ pub(super) unsafe fn paint_vert(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
         let c = tray_cell(0);
         glow(dc, TAPP, hot == TAPP, c, pal().bg, pal().hover, sc(8));
         let turn = hv(TF_KEY, IsWindowVisible(TRAYFLY.get()) != 0);
-        let chev_s = tray_grid::glyph_px_for_dpi(display_scale(), (tray_grid::metrics().glyph_box().1 / 2).max(5));
+        let chev_s = tray_grid::glyph_px_for_dpi(display_scale(), tray_grid::metrics().chevron_half());
         chevron(dc, (c.left + c.right) / 2, (c.top + c.bottom) / 2, chev_s, if left { 90.0 } else { 270.0 } + 180.0 * turn, mix(icon_ink(), pal().accent, turn));
     }
     SelectObject(dc, f_txt);

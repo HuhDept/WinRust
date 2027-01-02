@@ -11,6 +11,7 @@ pub(crate) fn save_text(fences: &[Fence]) -> String {
         s.push_str(&format!("fence\t{}\t{}\t{}\t{}\n", f.x, f.y, f.w, f.h));
         // its own line so builds before the active-tab memory keep reading this file (they ignore unknown lines)
         s.push_str(&format!("active\t{}\n", f.active));
+        if f.locked { s.push_str("locked\t1\n"); }
         for sh in &f.sheets {
             let title = sh.title.replace('\t', " ");
             match &sh.folder {
@@ -49,11 +50,15 @@ pub(crate) fn load_text(s: &str) -> Vec<Fence> {
         match f[0] {
             "fence" if f.len() == 5 => {
                 let n = |i: usize| f[i].parse::<i32>().unwrap_or(0);
-                out.push((Fence { sheets: vec![], active: 0, x: n(1), y: n(2), w: n(3), h: n(4).max(min_fence_height()), hwnd: std::cell::Cell::new(0), sel: std::cell::RefCell::new(Selection::default()) }, None));
+                out.push((Fence { sheets: vec![], active: 0, x: n(1), y: n(2), w: n(3), h: n(4).max(min_fence_height()), locked: false, hwnd: std::cell::Cell::new(0), sel: std::cell::RefCell::new(Selection::default()) }, None));
             }
             "active" if f.len() == 2 => {
                 let Some((_, saved)) = out.last_mut() else { continue };
                 *saved = Some(f[1].parse::<usize>().unwrap_or(0));
+            }
+            "locked" if f.len() == 2 => {
+                let Some((last, _)) = out.last_mut() else { continue };
+                last.locked = f[1].trim() == "1";
             }
             "sheet" if f.len() >= 5 => {
                 let Some((last, _)) = out.last_mut() else { continue };
@@ -65,7 +70,7 @@ pub(crate) fn load_text(s: &str) -> Vec<Fence> {
                     (None, f.get(3).copied().unwrap_or("icons"), f.get(4).copied().unwrap_or("100"))
                 };
                 let view = if view_s == "list" { View::List } else { View::Icons };
-                last.sheets.push(Sheet { title: f[1].into(), items: vec![], folder, watch: None, view, scale: parse_scale(scale_s) });
+                last.sheets.push(Sheet { title: f[1].into(), items: vec![], folder, watch: None, view, first_row: 0, scale: parse_scale(scale_s) });
             }
             "item" if f.len() == 2 => {
                 let Some((last, _)) = out.last_mut() else { continue };

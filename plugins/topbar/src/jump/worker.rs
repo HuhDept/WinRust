@@ -34,6 +34,12 @@ pub(super) fn ask(exe: &str) -> Vec<Group> {
     }
 }
 
+// Steam's window belongs to steamwebhelper.exe, but its recent games and tasks launch steam.exe.
+// Use the same client as pinning does, keeping the file check on the worker.
+fn list_exe(exe: String, is_file: impl FnOnce(&str) -> bool) -> String {
+    crate::pins::steam_client(&exe, is_file).unwrap_or(exe)
+}
+
 fn serve(rx: &Receiver<Ask>) {
     unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED); }
     let Some(dir) = super::dir() else { return };
@@ -43,7 +49,8 @@ fn serve(rx: &Receiver<Ask>) {
         // only the newest menu is still open
         while let Ok(newer) = rx.try_recv() { ask = newer; }
         index.refresh();
-        let found = index.find(&ask.exe, || { next = rx.try_recv().ok(); next.is_some() });
+        let exe = list_exe(ask.exe, |p| Path::new(p).is_file());
+        let found = index.find(&exe, || { next = rx.try_recv().ok(); next.is_some() });
         if let Some(groups) = found { let _ = ask.reply.try_send(groups); }
         // the rest of the folder, while no menu asks
         while next.is_none() && index.read_one() { next = rx.try_recv().ok(); }
@@ -155,6 +162,17 @@ pub(super) fn programs(d: &[u8]) -> Box<[String]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn steam_helper_uses_the_installed_clients_jump_list() {
+        let helper = r"d:\steam\bin\cef\cef.win64\steamwebhelper.exe";
+        let client = r"d:\steam\steam.exe";
+        assert_eq!(list_exe(helper.into(), |p| p == client), client);
+        assert_eq!(list_exe(helper.into(), |_| false), helper);
+        for exe in [client, r"d:\steam\steamapps\common\game\steamwebhelper.exe", r"c:\apps\browser.exe"] {
+            assert_eq!(list_exe(exe.into(), |_| panic!("unexpected file check")), exe);
+        }
+    }
 
     fn utf16(s: &str) -> Vec<u8> { s.encode_utf16().flat_map(|c| c.to_le_bytes()).collect() }
 

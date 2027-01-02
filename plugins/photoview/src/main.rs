@@ -23,7 +23,9 @@ mod print;
 mod rename;
 mod single;
 mod render;
+mod settings_ui;
 mod slides;
+mod titlebar;
 mod wndproc;
 use std::{
     cell::RefCell,
@@ -75,6 +77,8 @@ pub(crate) struct App {
     pub(crate) immediate_hq: bool, // refine right away on open/fit/rotate instead of waiting for zoom/pan settle
     pub(crate) scratch: Vec<u8>,   // reused buffer for cropped DIB blits and fast downsampled previews
     pub(crate) last_title: String,
+    pub(crate) file_bytes: Option<u64>,
+    pub(crate) prefs: prefs::Prefs,
 }
 thread_local! { pub(crate) static APP: RefCell<App> = RefCell::new(App::default()) }
 
@@ -114,15 +118,26 @@ pub(crate) fn open_with_order(hwnd: HWND, path: &Path, order: Option<&[String]>)
     load(hwnd);
 }
 
+pub(crate) fn canvas_dims(hwnd: HWND) -> (f64, f64, f64) {
+    let mut rc: RECT = unsafe { std::mem::zeroed() };
+    unsafe { GetClientRect(hwnd, &mut rc) };
+    let top = titlebar::height(hwnd) as f64;
+    let cw = (rc.right as f64).max(1.0);
+    let ch = (rc.bottom as f64 - top).max(1.0);
+    (top, cw, ch)
+}
+
 pub(crate) fn load(hwnd: HWND) {
     crop::cancel(hwnd);
     render::cancel_hq(hwnd);
     let found = APP.with_borrow_mut(|a| {
-        (a.zoom, a.off) = (None, (0.0, 0.0));
+        if !a.prefs.keep_zoom { a.zoom = None; }
+        a.off = (0.0, 0.0);
         a.small.clear();
         a.immediate_hq = true;
         a.note = "...".into();
         a.shown_stamp = None;
+        a.file_bytes = a.files.get(a.idx).and_then(|p| std::fs::metadata(p).ok().map(|m| m.len()));
         a.files.get(a.idx).is_some()
     });
     GEN.fetch_add(1, Relaxed); // also drops a decode still running for a picture that is gone
@@ -139,7 +154,7 @@ pub(crate) fn start_decode(hwnd: HWND) {
     if DECODING.load(Relaxed) >= 2 {
         return; // the one that finishes next starts the newest
     }
-    let Some(path) = APP.with_borrow(|a| a.files.get(a.idx).cloned()) else { return };
+    let Some((path, bg)) = APP.with_borrow(|a| a.files.get(a.idx).cloned().map(|p| (p, prefs::canvas_bgr(&a.prefs)))) else { return };
     let g = GEN.load(Relaxed);
     if STARTED.swap(g, Relaxed) == g {
         return; // already on its way: a second copy would arrive later and undo a turn made meanwhile
@@ -149,10 +164,10 @@ pub(crate) fn start_decode(hwnd: HWND) {
     std::thread::spawn(move || {
         decode::com_init();
         let (stamp, cached) = ahead::picture(ahead, &path);
-        let r = cached.map_or_else(|| decode::decode_with_alpha(&path.to_string_lossy(), BG, decode::MAX_PIXELS).map_err(|e| e.message()), Ok);
+        let r = cached.map_or_else(|| decode::decode_with_alpha(&path.to_string_lossy(), bg, decode::MAX_PIXELS).map_err(|e| e.message()), Ok);
         let loaded: ahead::Loaded = (g, stamp, r);
         unsafe { PostMessageW(h as HWND, WM_IMG, 0, Box::into_raw(Box::new(loaded)) as isize) };
-        anim::play(h, g, &path, BG);
+        anim::play(h, g, &path, bg);
     });
 }
 
@@ -168,20 +183,20 @@ pub(crate) fn zoom_at(a: &mut App, p: (f64, f64), z2: f64, cw: f64, ch: f64) {
 
 /// One step of the wheel or of a key: `k` times closer, with what is under `p` staying there.
 pub(crate) fn zoom_by(hwnd: HWND, p: (f64, f64), k: f64) {
-    let mut rc: RECT = unsafe { std::mem::zeroed() };
-    unsafe { GetClientRect(hwnd, &mut rc) };
-    let (cw, ch) = (rc.right as f64, rc.bottom as f64);
+    let (top, cw, ch) = canvas_dims(hwnd);
+    let p = (p.0, (p.1 - top).max(0.0));
     render::cancel_hq(hwnd);
     APP.with_borrow_mut(|a| {
         a.immediate_hq = false;
         if let (Some(i), Some((z, x, y))) = (&a.img, view(a, cw, ch)) {
             let fit = (cw / i.w as f64).min(ch / i.h as f64);
-            let z2 = render::zoomed(z, k, fit);
+            let free = a.prefs.free_zoom;
+            let z2 = render::zoomed_with(z, k, fit, free);
             // keep the image point under the cursor where it is
             let (u, v) = ((p.0 - x) / z, (p.1 - y) / z);
             a.off = (p.0 - u * z2 - (cw - i.w as f64 * z2) / 2.0, p.1 - v * z2 - (ch - i.h as f64 * z2) / 2.0);
             a.zoom = Some(z2);
-            if k < 1.0 && z2 <= fit.min(1.0) {
+            if !free && k < 1.0 && z2 <= fit.min(1.0) {
                 (a.zoom, a.off) = (None, (0.0, 0.0)); // back at the fitted size: centred again, and it follows the window
             }
         }
@@ -214,19 +229,29 @@ pub(crate) fn kept(off: f64, size: f64, area: f64) -> f64 {
     off.clamp(-most, most)
 }
 
-/// File, place in the folder, size and the zoom it is shown at.
+/// File, place in the folder, dimensions, file size, zoom, and optional path.
 pub(crate) fn title(hwnd: HWND) {
-    let mut rc: RECT = unsafe { std::mem::zeroed() };
-    unsafe { GetClientRect(hwnd, &mut rc) };
+    let (_, cw, ch) = canvas_dims(hwnd);
     let update = APP.with_borrow_mut(|a| {
+        let app_name = winrust_common::tr!("photoview.title");
         let t = match (a.files.get(a.idx), &a.img) {
             (Some(p), img) => {
                 let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                let size = img.as_ref().map_or(String::new(), |i| format!("  {}x{}", i.w, i.h));
-                let zoom = view(a, rc.right as f64, rc.bottom as f64).map_or(String::new(), |(z, _, _)| format!("  {} %", (z * 100.0).round()));
-                format!("{name}  ({}/{}){size}{zoom}", a.idx + 1, a.files.len())
+                let dims = img.as_ref().map_or(String::new(), |i| format!("  {}x{}", i.w, i.h));
+                let fsize = if a.prefs.show_file_size {
+                    a.file_bytes.map_or(String::new(), |b| format!("  {}", prefs::format_file_size(b)))
+                } else {
+                    String::new()
+                };
+                let zoom = view(a, cw, ch).map_or(String::new(), |(z, _, _)| format!("  {} %", (z * 100.0).round()));
+                let dir = if a.prefs.show_path {
+                    p.parent().map_or(String::new(), |d| format!("  ·  {}", prefs::compact_path(d, 54)))
+                } else {
+                    String::new()
+                };
+                format!("{name}  ({}/{}){dims}{fsize}{zoom}{dir}", a.idx + 1, a.files.len())
             }
-            _ => winrust_common::tr!("photoview.title").into(),
+            _ => app_name.into(),
         };
         if t == a.last_title {
             None
@@ -236,7 +261,13 @@ pub(crate) fn title(hwnd: HWND) {
         }
     });
     if let Some(t) = update {
-        unsafe { SetWindowTextW(hwnd, wide(&t).as_ptr()) };
+        unsafe {
+            SetWindowTextW(hwnd, wide(&t).as_ptr());
+            let mut rc: RECT = std::mem::zeroed();
+            GetClientRect(hwnd, &mut rc);
+            rc.bottom = titlebar::height(hwnd);
+            if rc.bottom > 0 { InvalidateRect(hwnd, &rc, 0); }
+        }
     }
 }
 
@@ -252,7 +283,7 @@ fn main() {
     }
     unsafe {
         decode::com_init_sta();
-        SetProcessDPIAware();
+        winrust_common::dpi::per_monitor_aware_v2();
         let (inst, class) = (GetModuleHandleW(null()), wide("WinRustPhoto"));
         let wc = WNDCLASSW { style: CS_DBLCLKS, lpfnWndProc: Some(wndproc::proc), cbClsExtra: 0, cbWndExtra: 0, hInstance: inst, hIcon: null_mut(), hCursor: LoadCursorW(null_mut(), IDC_ARROW), hbrBackground: null_mut(), lpszMenuName: null(), lpszClassName: class.as_ptr() };
         RegisterClassW(&wc);
@@ -526,6 +557,10 @@ mod tests {
         assert_eq!(zoomed(0.5, 0.5, 0.4), 0.4);
         assert_eq!(zoomed(1.0, 0.5, 3.0), 1.0);
         assert_eq!(zoomed(8.0, 10.0, 0.4), 32.0);
+        // Unlocked free zoom lets a large image shrink well below its fitted scale (e.g. 86% -> 5%)
+        assert!((zoomed_with(0.86, 0.5, 0.86, true) - 0.43).abs() < 1e-9);
+        assert_eq!(zoomed_with(0.08, 0.5, 0.86, true), MIN_FREE_ZOOM);
+        assert_eq!(zoomed_with(16.0, 3.0, 0.86, true), 32.0);
     }
 
     #[test]

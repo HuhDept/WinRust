@@ -59,7 +59,7 @@ unsafe fn windows_in_front() -> impl Iterator<Item = HWND> {
 
 /// Smart auto-hide: the window in front on the bar's monitor is maximized or reaches under the bar (#458).
 pub(crate) unsafe fn front_covers(bar_wnd: HWND, bar: [i32; 4]) -> bool {
-    let fg = GetForegroundWindow();
+    let fg = crate::switcher::foreground_app();
     // The main bar and secondary docks slide off screen and can cross onto an adjacent display, so use each bar's
     // own stored monitor rather than MonitorFromWindow when available.
     let monitor = if bar_wnd == BAR.load(Relaxed) as HWND { crate::barmon::hmon() } else { second::monitor_of(bar_wnd).unwrap_or_else(|| MonitorFromWindow(bar_wnd, MONITOR_DEFAULTTONEAREST)) };

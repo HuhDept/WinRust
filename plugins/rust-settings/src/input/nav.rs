@@ -73,6 +73,7 @@ unsafe fn show_page(hwnd: HWND, repaint: bool) {
                 if let Some(p) = a.pages.get_mut(page) {
                     p.rows = rows;
                 }
+                if !same { find::follow(a); }
                 // the overview and the pages of cards light up a card, not a row
                 let cards = a.home || a.page == SECURITY_PAGE && security::is_home() || a.page == TOPBAR_PAGE && topbar_opts::is_home();
                 a.hover = a.hover.filter(|&i| cards || a.pages.get(a.page).is_some_and(|p| i < p.rows.len()));
