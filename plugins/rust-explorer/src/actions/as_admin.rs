@@ -6,7 +6,7 @@ use super::*;
 /// Explorer does, and a copy takes the access rights of its new folder. Ok(false): the user said no, or the shell has
 /// shown its own message.
 pub(super) fn create(path: &Path, folder: bool, fill: &mut impl FnMut(&mut fs::File) -> std::io::Result<()>) -> Result<bool, String> {
-    let owner = unsafe { GetParent(ST.with_borrow(|st| st.list)) };
+    let owner = unsafe { window_for(ST.with_borrow(|st| st.list)) };
     create_with(path, folder, fill, |from, to| sh::copy_as(owner, from, to))
 }
 

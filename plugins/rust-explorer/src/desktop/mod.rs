@@ -72,7 +72,7 @@ pub(super) fn is_bin(p: &std::path::Path) -> bool { p.file_name().is_some_and(|n
 /// The desktop's 2 s timer: the bin icon turns empty / full when its contents change, whoever emptied or filled it.
 pub(super) fn follow_bin(list: HWND) {
     if bin_hidden() { return; }
-    unsafe { wake_bin_worker(GetParent(list), false); }
+    unsafe { wake_bin_worker(window_for(list), false); }
     show_bin(list);
 }
 
@@ -271,10 +271,18 @@ pub(super) fn set_icons_hidden(hide: bool) {
     if hide { if let Some(d) = m.parent() { let _ = fs::create_dir_all(d); } let _ = fs::write(&m, "1"); } else { let _ = fs::remove_file(&m); }
     let list = ST.with_borrow(|st| st.list);
     unsafe {
-        if !hide { place_desk_list(list); }
-        ShowWindow(list, if hide { SW_HIDE } else { SW_SHOW });
-        desk::check_live(GetParent(list), list);
-        if !hide { desk_alpha::request_render(list); }
+        if !hide {
+            let surface = desk_alpha::surface_hwnd(list);
+            place_desk_list(list);
+            if surface != list { ShowWindow(surface, SW_SHOWNOACTIVATE); }
+            ShowWindow(list, SW_SHOW);
+            desk_alpha::invalidate_wallpaper(list);
+            desk::check_live(window_for(list), list);
+            desk_alpha::request_render(list);
+        } else {
+            ShowWindow(list, SW_HIDE);
+            desk::check_live(window_for(list), list);
+        }
     }
 }
 
@@ -307,8 +315,8 @@ pub(super) fn claim_desktop_instance() -> Option<DesktopGuard> {
     {
         return None;
     }
-    claim_named_desktop_mutex(r"Local\WinRust-RustExplorer-Desktop").filter(|_| unsafe {
-        FindWindowW(w("Progman").as_ptr(), w("rs-desktop").as_ptr()).is_null()
+    claim_named_desktop_mutex(r"Local\WinRust-RustExplorer-Desktop").filter(|_| {
+        winrust_common::desktop::find_winrust_desktop().is_null()
     })
 }
 

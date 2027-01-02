@@ -12,7 +12,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             if (wp & 0xffff) != WA_INACTIVE as usize { ui::nav_refresh_pins(); } else { ui::dismiss_tip(); }
         }
         if desk() && m != WM_NULL && m == desk::shell_hint::taskbar_created_msg() {
-            desk::shell_hint::mark_desktop_not_fullscreen(h);
+            desk::on_taskbar_created(h);
             return 0;
         }
         if desk() && m != WM_NULL && m == desktop::shadow::changed_msg() {
@@ -125,7 +125,8 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                     apply_icon_size(ST.with_borrow(|st| st.list));
                     reload_wall(); // monitors came, went or changed resolution: each one gets its picture again
                     let (vx, vy, vw, vh) = virt();
-                    SetWindowPos(h, HWND_BOTTOM, vx, vy, vw, vh, SWP_NOACTIVATE); // WM_SIZE lays out
+                    SetWindowPos(h, HWND_BOTTOM, vx, vy, vw, vh, SWP_NOACTIVATE);
+                    desk::size_workerw(h, vw, vh); // sync w_host/w_wall even when (vx, vy) changed without changing (vw, vh)
                     desk_alpha::invalidate_wallpaper(ST.with_borrow(|st| st.list));
                     redraw_desktop(h);
                 } else if wp == SPI_SETDESKWALLPAPER as usize || (wp == 0 && is_desktop_setting(lp)) {
@@ -164,7 +165,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 if desk() {
                     if wp == SIZE_MINIMIZED as usize { ShowWindow(h, SW_SHOWNOACTIVATE); return 0; } // else a lone "rs-desktop" title bar (#3423)
                     place_desk_list(list);
-                    desk::size_workerw(cw, ch); desk::check_live(h, list);
+                    desk::size_workerw(h, cw, ch); desk::check_live(h, list);
                 } else {
                     static WAS_MINIMIZED: AtomicBool = AtomicBool::new(false);
                     ui::layout_children(cw, ch);
@@ -217,10 +218,12 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             0x0219 if !desk() && matches!(wp, 0x0007 | 0x8000 | 0x8004) => { navigate::ejected::device_event(h, wp, lp); SetTimer(h, 9, 400, None); 1 }
             WM_ERASEBKGND if desk() && desk::erase(wp as _, h) => 1,
             WM_WINDOWPOSCHANGING if desk() => { // the desktop never rises above other windows
-                let wp = &mut *(lp as *mut WINDOWPOS);
-                wp.hwndInsertAfter = HWND_BOTTOM;
-                wp.flags |= SWP_NOACTIVATE;
+                desk::on_windowposchanging(h, lp as *mut WINDOWPOS);
                 0
+            }
+            WM_WINDOWPOSCHANGED if desk() => {
+                desk::on_windowposchanged(h, lp as *const WINDOWPOS);
+                DefWindowProcW(h, m, wp, lp)
             }
             WM_DRAWITEM | WM_MEASUREITEM if menu::message(h, m, lp) => 1,
             WM_INITMENUPOPUP => {
@@ -292,6 +295,10 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             }
             WM_GO => events::on_go(h, wp),
             WM_CONTEXTMENU if desk() => {
+                desk::defer_context_menu(h, wp, lp);
+                0
+            }
+            wm::WM_DESK_CONTEXTMENU if desk() => {
                 desk::context_menu(h, ST.with_borrow(|st| st.list), lp);
                 0
             }
@@ -331,7 +338,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             // offers to shut down; DefWindowProcW would destroy the desktop, wallpaper and icons included (#189)
             WM_CLOSE if desk() => { power::ask(); 0 }
             WM_CLOSE if defer_job_close(h) => 0,
-            WM_DESTROY => { if desk() { desk::shell_hint::clear_desktop_non_rude(h); } fences::trace("chrome WM_DESTROY (main window destroyed -> quit)"); navigate::zoom::flush_zoom_save(h); ui::smooth_scroll::cancel_all(); wm::NETWORK_NAV.bump(); wm::LISTING.bump(); OWNER_ALIVE.store(false, Relaxed); lan_qr::signal_close_all(); cancel_dir_sizes(); rowicons::clear_inbox(); listing::pictures::clear_inbox(); listing::pictures::clear_caches(); thumbicons::clear_cache(); if !desk() && GetWindowLongW(h, GWL_STYLE) as u32 & WS_OVERLAPPEDWINDOW != 0 { save_place(h); startup::session::save_if_enabled(); } clipcue::leave(h); crate::shell_badges::stop(h); shellwin::revoke(); PostQuitMessage(0); 0 }
+            WM_DESTROY => { if desk() { RemovePropW(h, w(winrust_common::desktop::DESKTOP_PROP).as_ptr()); desk::shell_hint::clear_desktop_non_rude(h); desk::destroy_hosts(); } fences::trace("chrome WM_DESTROY (main window destroyed -> quit)"); navigate::zoom::flush_zoom_save(h); ui::smooth_scroll::cancel_all(); wm::NETWORK_NAV.bump(); wm::LISTING.bump(); OWNER_ALIVE.store(false, Relaxed); lan_qr::signal_close_all(); cancel_dir_sizes(); rowicons::clear_inbox(); listing::pictures::clear_inbox(); listing::pictures::clear_caches(); thumbicons::clear_cache(); if !desk() && GetWindowLongW(h, GWL_STYLE) as u32 & WS_OVERLAPPEDWINDOW != 0 { save_place(h); startup::session::save_if_enabled(); } clipcue::leave(h); crate::shell_badges::stop(h); shellwin::revoke(); PostQuitMessage(0); 0 }
             _ => DefWindowProcW(h, m, wp, lp),
         }
     }

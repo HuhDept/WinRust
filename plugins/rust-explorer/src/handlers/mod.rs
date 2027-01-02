@@ -34,13 +34,35 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
         let view = if desk() { desk::LIST_VIEW } else { LVS_REPORT };
         let mut glist: HWND = ptr::null_mut();
         let mut ghiml: isize = 0;
-        let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | view | if desk() { 0 } else { LVS_OWNERDATA } | LVS_EDITLABELS | LVS_SHOWSELALWAYS | LVS_SHAREIMAGELISTS, 0, 0, 0, 0, h, 0 as _, inst, ptr::null());
+        let mut defview: HWND = ptr::null_mut();
+        let mut dv_parent: HWND = h;
+        let (list_parent, list_title) = if desk() {
+            desk::set_progman_hwnd(h);
+            SetPropW(h, w(winrust_common::desktop::DESKTOP_PROP).as_ptr(), 1 as _);
+            desk::shell_hint::mark_desktop_non_rude(h);
+            desk::init_hosts(h);
+            dv_parent = desk::defview_parent(h);
+            // Match Windows Explorer's Progman/WorkerW -> SHELLDLL_DefView -> SysListView32("FolderView") tree (#4706).
+            defview = CreateWindowExW(
+                0, w("SHELLDLL_DefView").as_ptr(), ptr::null(),
+                WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS,
+                0, 0, 0, 0, dv_parent, 0 as _, inst, ptr::null(),
+            );
+            desk::set_defview_hwnd(defview);
+            (if defview.is_null() { h } else { defview }, Some(w("FolderView")))
+        } else {
+            (h, None)
+        };
+        let list_title_ptr = list_title.as_ref().map_or(ptr::null(), |s| s.as_ptr());
+        let list = CreateWindowExW(0, w("SysListView32").as_ptr(), list_title_ptr, WS_CHILD | WS_VISIBLE | view | if desk() { 0 } else { LVS_OWNERDATA } | LVS_EDITLABELS | LVS_SHOWSELALWAYS | LVS_SHAREIMAGELISTS, 0, 0, 0, 0, list_parent, 0 as _, inst, ptr::null());
         put(list, LVM_SETEXTENDEDLISTVIEWSTYLE, 0, (LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER) as isize);
         let mut fi: SHFILEINFOW = std::mem::zeroed();
         let il = SHGetFileInfoW(w("C:\\").as_ptr(), 0, &mut fi, size_of::<SHFILEINFOW>() as u32, SHGFI_SYSICONINDEX | SHGFI_SMALLICON);
         put(list, LVM_SETIMAGELIST, LVSIL_SMALL as usize, il as isize);
         if desk() {
-            desk::shell_hint::mark_desktop_non_rude(h);
+            if winrust_common::desktop::desktop_topology() == winrust_common::desktop::DesktopTopology::Raised {
+                desk::ensure_raised_workerw(h);
+            }
             SetWindowTheme(list, w("Explorer").as_ptr(), ptr::null()); // modern translucent selection instead of classic solid blue
             apply_icon_size(list);
             desktop::shadow::init();
@@ -52,8 +74,6 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
             put(list, LVM_SETTEXTCOLOR, 0, 0x00FF_FFFF);
             desk_alpha::attach(list);
             reload_wall();
-            // like explorer's desktop: wallpaper apps look for a SHELLDLL_DefView under Progman
-            CreateWindowExW(WS_EX_LAYERED, w("SHELLDLL_DefView").as_ptr(), ptr::null(), WS_CHILD, 0, 0, 0, 0, h, 0 as _, inst, ptr::null());
             watch_desktop(h as isize);
             fences::start_hang_watchdog(h as isize); // dumps the process if the UI thread ever hangs
             fences::load_and_show(h); // the saved fences appear with the desktop
@@ -101,12 +121,17 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
         clipcue::listen(h); // cut / copied files wait with a cue (#681)
         crate::shell_badges::listen(h); // overlay badges follow shell image-list changes
         let _ = sh::register_drop(list as _, h as isize);
+        if !defview.is_null() { let _ = sh::register_drop(defview as _, h as isize); }
         if !glist.is_null() { let _ = sh::register_drop(glist as _, h as isize); }
         if !desk() { let _ = sh::register_drop(ui::nav_window() as _, h as isize); } // drops onto the left pane's folders
         if !desk() { let _ = sh::register_tab_drop(tab as _, h as isize); } // files dropped onto a tab go to its folder
-        if desk() && icons_hidden() { ShowWindow(list, SW_HIDE); }
+        if desk() && icons_hidden() {
+            ShowWindow(list, SW_HIDE);
+            if !defview.is_null() { ShowWindow(defview, SW_HIDE); }
+        }
         // OLE finds the parent through transparent list margins or the live desktop wallpaper.
         let _ = sh::register_drop(h as _, h as isize);
+        if desk() && dv_parent != h && !dv_parent.is_null() { let _ = sh::register_drop(dv_parent as _, h as isize); }
         if desk() {
             let m = show_hidden_changed_msg();
             if m != WM_NULL { ChangeWindowMessageFilterEx(h, m, MSGFLT_ALLOW, ptr::null_mut()); } // also from standard folder windows

@@ -175,31 +175,68 @@ fn next_live_state(
     if now.saturating_duration_since(start) < grace { (true, Some(start)) } else { (false, None) }
 }
 
-/// Switches the icon list between layered live-wallpaper mode and direct static-wallpaper painting.
-/// Only invalidates `list` on exit because `DESKTOP_STYLE` sets `WS_CLIPCHILDREN` and `list` already owns the icon surface.
+/// Returns the HWND that owns the `WS_EX_LAYERED` surface for `list`: its `SHELLDLL_DefView` parent
+/// on the desktop (matching Windows 11 24H2+ Explorer so `SysListView32` stays a plain child inside
+/// `SHELLDLL_DefView`), or `list` itself when `list` is hosted directly in unit tests.
+pub(crate) unsafe fn surface_hwnd(list: HWND) -> HWND {
+    if list.is_null() { return list; }
+    let parent = GetParent(list);
+    if !parent.is_null() {
+        let mut cls = [0u16; 32];
+        let n = GetClassNameW(parent, cls.as_mut_ptr(), cls.len() as i32) as usize;
+        if cls[..n].iter().copied().eq("SHELLDLL_DefView".encode_utf16()) {
+            return parent;
+        }
+    }
+    list
+}
+
+/// Switches the icon surface (`SHELLDLL_DefView` on the desktop, else `list`) between layered
+/// live-wallpaper mode and direct static-wallpaper painting. While `list` is hidden, `wallpaper_input`
+/// owns `SHELLDLL_DefView`'s visibility and ULW surface so `set_live` only records state.
 pub unsafe fn set_live(list: HWND, active: bool, cutouts: Vec<RECT>) {
     let was = LIVE_MODE.get();
     let now = std::time::Instant::now();
     let (next_live, since) = next_live_state(was, active, LIVE_EXIT_SINCE.get(), now, LIVE_EXIT_GRACE);
     LIVE_EXIT_SINCE.set(since);
-    let changed = STATE.with_borrow_mut(|s| {
+    let state_changed = STATE.with_borrow_mut(|s| {
         let ch = was != next_live || !rects_eq(&s.cutouts, &cutouts);
         s.cutouts = cutouts;
         s.pending = false;
         ch
     });
     LIVE_MODE.set(next_live);
-    if !changed { return; }
+    let list_visible = !list.is_null() && (GetWindowLongW(list, GWL_STYLE) as u32 & WS_VISIBLE) != 0;
+    if !list_visible {
+        if state_changed { mark_surface_dirty(); }
+        return;
+    }
+    let surface = surface_hwnd(list);
+    let ex = GetWindowLongPtrW(surface, GWL_EXSTYLE);
+    let surface_layered = (ex & WS_EX_LAYERED as isize) != 0;
+    let surface_lwa = surface_layered
+        && windows_sys::Win32::UI::WindowsAndMessaging::GetLayeredWindowAttributes(
+            surface, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(),
+        ) != 0;
+    let surface_visible = (GetWindowLongW(surface, GWL_STYLE) as u32 & WS_VISIBLE) != 0;
+    let need_sync = state_changed || surface_layered != next_live || surface_lwa || !surface_visible || SURFACE_DIRTY.get();
+    if !need_sync { return; }
     mark_surface_dirty();
-    let ex = GetWindowLongPtrW(list, GWL_EXSTYLE);
+    if surface != list {
+        let lex = GetWindowLongPtrW(list, GWL_EXSTYLE);
+        if (lex & WS_EX_LAYERED as isize) != 0 {
+            SetWindowLongPtrW(list, GWL_EXSTYLE, lex & !(WS_EX_LAYERED as isize));
+        }
+    }
+    if !surface_visible { ShowWindow(surface, SW_SHOWNOACTIVATE); }
     if next_live {
-        if !was {
-            if (ex & WS_EX_LAYERED as isize) != 0 { SetWindowLongPtrW(list, GWL_EXSTYLE, ex & !(WS_EX_LAYERED as isize)); }
-            SetWindowLongPtrW(list, GWL_EXSTYLE, ex | WS_EX_LAYERED as isize);
+        if !was || !surface_layered || surface_lwa {
+            if surface_layered { SetWindowLongPtrW(surface, GWL_EXSTYLE, ex & !(WS_EX_LAYERED as isize)); }
+            SetWindowLongPtrW(surface, GWL_EXSTYLE, ex | WS_EX_LAYERED as isize);
         }
         render_core(list, None, None);
     } else {
-        SetWindowLongPtrW(list, GWL_EXSTYLE, ex & !(WS_EX_LAYERED as isize));
+        if surface_layered { SetWindowLongPtrW(surface, GWL_EXSTYLE, ex & !(WS_EX_LAYERED as isize)); }
         render_core(list, None, None);
         InvalidateRect(list, ptr::null(), 0);
     }
@@ -253,8 +290,9 @@ pub unsafe fn attach(list: HWND) {
 /// scrollbars creates a `UpdateLayeredWindow -> WM_SIZE -> shrink` loop that collapses the desktop to a tiny speck).
 pub(super) unsafe fn surface_extent(list: HWND, live: bool) -> (i32, i32) {
     if live {
+        let target = surface_hwnd(list);
         let mut wr: RECT = std::mem::zeroed();
-        if GetWindowRect(list, &mut wr) == 0 { return (0, 0); }
+        if GetWindowRect(target, &mut wr) == 0 { return (0, 0); }
         (wr.right - wr.left, wr.bottom - wr.top)
     } else {
         let mut cr: RECT = std::mem::zeroed();
@@ -264,78 +302,119 @@ pub(super) unsafe fn surface_extent(list: HWND, live: bool) -> (i32, i32) {
 }
 
 #[cfg(test)]
-#[test]
-fn label_bitmaps_are_cached_per_monitor_dpi() {
-    crate::ui::gdiplus_start();
-    unsafe {
-        let px96 = super::font::label_font_px_for_dpi(96);
-        let px192 = super::font::label_font_px_for_dpi(192);
-        let px240 = super::font::label_font_px_for_dpi(240);
-        assert!((px192 - px96 * 2.0).abs() <= 1.0, "200% must roughly double 100%: {} -> {}", px96, px192);
-        assert!((px240 - px96 * 2.5).abs() <= 1.0, "250% must be 2.5x 100%: {} -> {}", px96, px240);
-        clear_label_cache();
-        let a = ensure_label("示例应用", 120, px96, 2, 96).expect("96 DPI label");
-        let b = ensure_label("示例应用", 120, px192, 2, 192).expect("192 DPI label");
-        let c = ensure_label("示例应用", 120, px240, 2, 240).expect("240 DPI label");
-        assert!(a.1 > 0 && b.1 > 0 && c.1 > 0);
-        assert_eq!(LABELS.with_borrow(|m| m.keys().filter(|k| k.dpi == 96 || k.dpi == 192 || k.dpi == 240).count()), 3, "each monitor DPI needs its own cached bitmap");
-        clear_label_cache();
-        assert!(LABELS.with_borrow(|m| m.is_empty()));
-    }
-}
+mod tests {
+    use super::*;
 
-#[test]
-fn last_row_uses_the_rendered_two_line_height_after_a_dpi_switch() {
-    unsafe {
-        let initial = crate::ui::sc(96) as u32;
-        for (dpi, height) in [(192, 1704), (96, 1032), (144, 1368), (96, 1032), (192, 1704)] {
-            crate::ui::set_dpi(dpi);
+    #[test]
+    fn label_bitmaps_are_cached_per_monitor_dpi() {
+        crate::ui::gdiplus_start();
+        unsafe {
+            let px96 = super::super::font::label_font_px_for_dpi(96);
+            let px192 = super::super::font::label_font_px_for_dpi(192);
+            let px240 = super::super::font::label_font_px_for_dpi(240);
+            assert!((px192 - px96 * 2.0).abs() <= 1.0, "200% must roughly double 100%: {} -> {}", px96, px192);
+            assert!((px240 - px96 * 2.5).abs() <= 1.0, "250% must be 2.5x 100%: {} -> {}", px96, px240);
             clear_label_cache();
-            let px = |v: i32| (v * dpi as i32 + 48) / 96;
-            let lf = desktop_logfont_for_dpi(dpi);
-            let text = gdi_text_mask(&lf, "A long desktop label to wrap over two lines", px(64), 2, 4).unwrap();
-            let line = gdi_text_mask(&lf, "Ag", px(64), 1, 4).unwrap().3;
-            assert_eq!(text.3, 2 * line);
-            let usable = height - px(8) - px(4);
-            let minimum = px(48) + px(5) + text.3 + px(2);
-            let pitch = crate::desktop::readable_row_spacing(usable, px(98), minimum);
-            let y = px(8) + (usable / pitch - 1) * pitch;
-            let (_, _, top) = super::compute_tile_rect(px(40), y, px(48), px(80), text.3,
-                px(6), px(5), px(6), px(1920), height);
-            assert!(top + text.3 <= height, "label clipped at {dpi} DPI");
+            let a = ensure_label("示例应用", 120, px96, 2, 96).expect("96 DPI label");
+            let b = ensure_label("示例应用", 120, px192, 2, 192).expect("192 DPI label");
+            let c = ensure_label("示例应用", 120, px240, 2, 240).expect("240 DPI label");
+            assert!(a.1 > 0 && b.1 > 0 && c.1 > 0);
+            assert_eq!(LABELS.with_borrow(|m| m.keys().filter(|k| k.dpi == 96 || k.dpi == 192 || k.dpi == 240).count()), 3, "each monitor DPI needs its own cached bitmap");
+            clear_label_cache();
+            assert!(LABELS.with_borrow(|m| m.is_empty()));
         }
-        crate::ui::set_dpi(initial);
-        clear_label_cache();
     }
-}
 
-#[cfg(test)]
-#[test]
-fn live_exit_hysteresis_absorbs_transient_drop() {
-    let t0 = std::time::Instant::now();
-    let t1 = t0 + std::time::Duration::from_millis(150);
-    let t2 = t0 + std::time::Duration::from_millis(2000);
-    let t3 = t0 + std::time::Duration::from_millis(2600);
-    assert_eq!(next_live_state(false, false, None, t0, LIVE_EXIT_GRACE), (false, None));
-    assert_eq!(next_live_state(false, true, None, t0, LIVE_EXIT_GRACE), (true, None));
-    // First miss starts grace window; still stays live at 150ms and 2000ms.
-    assert_eq!(next_live_state(true, false, None, t0, LIVE_EXIT_GRACE), (true, Some(t0)));
-    assert_eq!(next_live_state(true, false, Some(t0), t1, LIVE_EXIT_GRACE), (true, Some(t0)));
-    assert_eq!(next_live_state(true, false, Some(t0), t2, LIVE_EXIT_GRACE), (true, Some(t0)));
-    // Recovery clears grace window.
-    assert_eq!(next_live_state(true, true, Some(t0), t2, LIVE_EXIT_GRACE), (true, None));
-    // Sustained drop past grace exits live mode.
-    assert_eq!(next_live_state(true, false, Some(t0), t3, LIVE_EXIT_GRACE), (false, None));
-}
+    #[test]
+    fn last_row_uses_the_rendered_two_line_height_after_a_dpi_switch() {
+        unsafe {
+            let initial = crate::ui::sc(96) as u32;
+            for (dpi, height) in [(192, 1704), (96, 1032), (144, 1368), (96, 1032), (192, 1704)] {
+                crate::ui::set_dpi(dpi);
+                clear_label_cache();
+                let px = |v: i32| (v * dpi as i32 + 48) / 96;
+                let lf = desktop_logfont_for_dpi(dpi);
+                let text = gdi_text_mask(&lf, "A long desktop label to wrap over two lines", px(64), 2, 4).unwrap();
+                let line = gdi_text_mask(&lf, "Ag", px(64), 1, 4).unwrap().3;
+                assert_eq!(text.3, 2 * line);
+                let usable = height - px(8) - px(4);
+                let minimum = px(48) + px(5) + text.3 + px(2);
+                let pitch = crate::desktop::readable_row_spacing(usable, px(98), minimum);
+                let y = px(8) + (usable / pitch - 1) * pitch;
+                let (_, _, top) = super::super::compute_tile_rect(px(40), y, px(48), px(80), text.3,
+                    px(6), px(5), px(6), px(1920), height);
+                assert!(top + text.3 <= height, "label clipped at {dpi} DPI");
+            }
+            crate::ui::set_dpi(initial);
+            clear_label_cache();
+        }
+    }
 
-#[cfg(test)]
-#[test]
-fn evict_cutoff_drops_oldest_quarter_and_keeps_recent() {
-    let mut ticks: Vec<u64> = (1..=512).rev().collect();
-    let cut = evict_cutoff(&mut ticks, 128);
-    let kept: Vec<u64> = (1..=512).filter(|&t| t > cut).collect();
-    assert_eq!(cut, 129);
-    assert_eq!(kept.len(), 383);
-    assert_eq!(kept[0], 130);
-    assert_eq!(*kept.last().unwrap(), 512);
+    #[test]
+    fn live_exit_hysteresis_absorbs_transient_drop() {
+        let t0 = std::time::Instant::now();
+        let t1 = t0 + std::time::Duration::from_millis(150);
+        let t2 = t0 + std::time::Duration::from_millis(2000);
+        let t3 = t0 + std::time::Duration::from_millis(2600);
+        assert_eq!(next_live_state(false, false, None, t0, LIVE_EXIT_GRACE), (false, None));
+        assert_eq!(next_live_state(false, true, None, t0, LIVE_EXIT_GRACE), (true, None));
+        // First miss starts grace window; still stays live at 150ms and 2000ms.
+        assert_eq!(next_live_state(true, false, None, t0, LIVE_EXIT_GRACE), (true, Some(t0)));
+        assert_eq!(next_live_state(true, false, Some(t0), t1, LIVE_EXIT_GRACE), (true, Some(t0)));
+        assert_eq!(next_live_state(true, false, Some(t0), t2, LIVE_EXIT_GRACE), (true, Some(t0)));
+        // Recovery clears grace window.
+        assert_eq!(next_live_state(true, true, Some(t0), t2, LIVE_EXIT_GRACE), (true, None));
+        // Sustained drop past grace exits live mode.
+        assert_eq!(next_live_state(true, false, Some(t0), t3, LIVE_EXIT_GRACE), (false, None));
+    }
+
+    #[test]
+    fn evict_cutoff_drops_oldest_quarter_and_keeps_recent() {
+        let mut ticks: Vec<u64> = (1..=512).rev().collect();
+        let cut = evict_cutoff(&mut ticks, 128);
+        let kept: Vec<u64> = (1..=512).filter(|&t| t > cut).collect();
+        assert_eq!(cut, 129);
+        assert_eq!(kept.len(), 383);
+        assert_eq!(kept[0], 130);
+        assert_eq!(*kept.last().unwrap(), 512);
+    }
+
+    #[test]
+    fn set_live_recovers_hidden_defview_and_external_lwa_attributes() {
+        use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GetLayeredWindowAttributes, LWA_ALPHA, SetLayeredWindowAttributes};
+        unsafe {
+            InitCommonControlsEx(&INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_LISTVIEW_CLASSES });
+            let inst = GetModuleHandleW(ptr::null());
+            let dv_cls = crate::w("SHELLDLL_DefView");
+            RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(DefWindowProcW), hInstance: inst, lpszClassName: dv_cls.as_ptr(), ..std::mem::zeroed() });
+            let pm = CreateWindowExW(WS_EX_TOOLWINDOW, crate::w("STATIC").as_ptr(), ptr::null(), WS_POPUP, -32000, -32000, 120, 120, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
+            let dv = CreateWindowExW(0, dv_cls.as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN, 0, 0, 120, 120, pm, ptr::null_mut(), inst, ptr::null());
+            let lv = CreateWindowExW(0, crate::w("SysListView32").as_ptr(), crate::w("FolderView").as_ptr(), WS_CHILD | WS_VISIBLE, 0, 0, 120, 120, dv, ptr::null_mut(), inst, ptr::null());
+            assert!(!pm.is_null() && !dv.is_null() && !lv.is_null());
+
+            // Enter live mode cleanly first, then simulate steady state (SURFACE_DIRTY = false).
+            LIVE_MODE.set(false);
+            LIVE_EXIT_SINCE.set(None);
+            set_live(lv, true, vec![]);
+            SURFACE_DIRTY.set(false);
+
+            // External hide of SHELLDLL_DefView while SysListView32 keeps WS_VISIBLE + external LWA attributes.
+            ShowWindow(dv, SW_HIDE);
+            assert_eq!(GetWindowLongW(dv, GWL_STYLE) as u32 & WS_VISIBLE, 0);
+            assert_ne!(SetLayeredWindowAttributes(dv, 0, 128, LWA_ALPHA), 0);
+            assert_ne!(GetLayeredWindowAttributes(dv, ptr::null_mut(), ptr::null_mut(), ptr::null_mut()), 0);
+
+            // Even with state_changed == false and SURFACE_DIRTY == false, set_live must self-heal both.
+            set_live(lv, true, vec![]);
+            assert_ne!(GetWindowLongW(dv, GWL_STYLE) as u32 & WS_VISIBLE, 0, "SHELLDLL_DefView must be re-shown");
+            assert_ne!(GetWindowLongW(dv, GWL_EXSTYLE) as u32 & WS_EX_LAYERED, 0, "SHELLDLL_DefView must stay WS_EX_LAYERED");
+            assert_eq!(GetLayeredWindowAttributes(dv, ptr::null_mut(), ptr::null_mut(), ptr::null_mut()), 0, "external LWA must be cleared via WS_EX_LAYERED toggle");
+
+            LIVE_MODE.set(false);
+            LIVE_EXIT_SINCE.set(None);
+            SURFACE_DIRTY.set(false);
+            DestroyWindow(pm);
+        }
+    }
 }

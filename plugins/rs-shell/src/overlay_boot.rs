@@ -2,14 +2,77 @@
 
 use crate::shell::{bar_up, find_exe, log, wide};
 use crate::quiet;
+use std::{thread, time::{Duration, Instant}};
 use winrust_common::topbar_task::{LaunchAction, SkipReason, is_paused, precheck_blocks_direct_shell, probe_topbar_policy, try_start_topbar_task};
 use windows_sys::Win32::{
     Foundation::HWND,
-    UI::WindowsAndMessaging::{FindWindowW, IsWindowVisible, SendMessageTimeoutW, SMTO_ABORTIFHUNG, SMTO_ERRORONEXIT, WM_NULL},
+    UI::WindowsAndMessaging::{IsWindowVisible, SendMessageTimeoutW, SMTO_ABORTIFHUNG, SMTO_ERRORONEXIT, WM_NULL},
 };
 
 pub(crate) fn desktop_window() -> HWND {
-    unsafe { FindWindowW(wide("Progman").as_ptr(), wide("rs-desktop").as_ptr()) }
+    winrust_common::desktop::find_winrust_desktop()
+}
+
+pub(crate) fn sink_app_runtime_below_desktop() -> bool {
+    let d = desktop_window();
+    if d.is_null() { return false; }
+    let mut saw = winrust_common::desktop::sink_shell_app_runtime_below(d);
+    let host = winrust_common::desktop::find_wallpaper_host(d);
+    if !host.is_null() {
+        saw |= winrust_common::desktop::sink_shell_app_runtime_below(host);
+    }
+    saw
+}
+
+/// Ensures our desktop's `WorkerW` host exists and sits above `ShellAppRuntime.exe`'s `Progman`
+/// before live-wallpaper apps attach or re-attach (#1232).
+pub(crate) fn prepare_desktop_for_wallpapers() -> bool {
+    let d = desktop_window();
+    if d.is_null() { return false; }
+    let mut res: usize = 0;
+    unsafe { SendMessageTimeoutW(d, 0x052C, 0xD, 1, SMTO_ABORTIFHUNG, 1000, &mut res) };
+    let _ = sink_app_runtime_below_desktop();
+    true
+}
+
+/// Waits briefly after spawning `ShellAppRuntime.exe` until its `Progman` appears and is sunk below our desktop,
+/// so `TaskbarCreated` never wakes live-wallpaper apps while `ShellAppRuntime`'s `Progman` is still on top.
+pub(crate) fn wait_and_sink_app_runtime(max: Duration) {
+    let start = Instant::now();
+    while start.elapsed() < max {
+        if sink_app_runtime_below_desktop() {
+            return;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    let _ = sink_app_runtime_below_desktop();
+}
+
+/// `ShellAppRuntime.exe` creates its own `Progman` asynchronously after spawn; re-sink it a few times.
+pub(crate) fn sink_app_runtime_soon() {
+    thread::spawn(|| {
+        for ms in [150u64, 500, 1500] {
+            thread::sleep(Duration::from_millis(ms));
+            let _ = sink_app_runtime_below_desktop();
+        }
+    });
+}
+
+pub(crate) fn notify_running_wallpapers() {
+    let n = winrust_common::desktop::notify_wallpaper_apps_shell_ready();
+    if n > 0 { log(&format!("notified {n} live-wallpaper window(s) of shell ready")); }
+}
+
+pub(crate) fn wait_for_desktop_ready(max: Duration) -> bool {
+    let start = Instant::now();
+    while start.elapsed() < max {
+        let d = desktop_window();
+        if !d.is_null() && unsafe { IsWindowVisible(d) != 0 } {
+            return prepare_desktop_for_wallpapers();
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    prepare_desktop_for_wallpapers()
 }
 
 /// A hidden Progman counts as present for respawn, but not for ending Explorer (#3356).

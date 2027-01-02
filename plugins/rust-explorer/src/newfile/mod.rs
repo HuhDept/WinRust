@@ -175,7 +175,7 @@ pub(super) fn create_kind(dir: &PathBuf, kind: &Kind) -> Option<String> {
         Ok(name) => name,
         Err(e) => {
             let list = ST.with_borrow(|st| st.list);
-            warn(unsafe { GetParent(list) }, &e);
+            warn(unsafe { window_for(list) }, &e);
             None
         }
     }

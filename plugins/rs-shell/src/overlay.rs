@@ -3,7 +3,7 @@ use crate::autostart::{
     missing_autostart, record_running, session_value, start_night_light,
 };
 use crate::desktop_restore::{recover_explorer_shell, recovery_label, restore_native_taskbars_if_topbar_backup, show_native_taskbars};
-use crate::overlay_boot::{Handoff, TopbarStart, claim_supervisor, desktop_window, start_topbar_fast};
+use crate::overlay_boot::{self, Handoff, TopbarStart, claim_supervisor, desktop_window, start_topbar_fast};
 use crate::restarts::{PAUSE, Restarts, still_starting};
 use crate::schedule;
 use crate::shell::{bar_running, bar_up, dir, find_exe, find_explorer_exe, hotkey_loop, log, watch_stray_windows};
@@ -49,13 +49,21 @@ fn kill_shell_explorer() {
 
 /// Store apps (Settings, Calculator) need the immersive shell services Explorer hosted (#242). ShellAppRuntime provides them
 /// without an Explorer shell and must run with the desktop user's normal token: an elevated copy breaks UWP COM activation.
-pub(crate) fn start_app_runtime() {
-    if winrust_common::settings::explorer_shell() { return; } // any other shell window (the topbar's, our desktop's) hosts no Store apps
-    let Some(root) = std::env::var_os("SystemRoot") else { return };
+/// Returns `true` when a new `ShellAppRuntime.exe` instance was spawned.
+pub(crate) fn start_app_runtime() -> bool {
+    if winrust_common::settings::explorer_shell() { return false; } // any other shell window (the topbar's, our desktop's) hosts no Store apps
+    let Some(root) = std::env::var_os("SystemRoot") else { return false };
     let runtime = PathBuf::from(root).join(r"System32\ShellAppRuntime.exe");
-    if !runtime.exists() || winrust_common::proc::pids("ShellAppRuntime.exe").into_iter().any(same_session) { return; }
+    if !runtime.exists() { return false; }
+    if winrust_common::proc::pids("ShellAppRuntime.exe").into_iter().any(same_session) {
+        let _ = overlay_boot::sink_app_runtime_below_desktop();
+        return false;
+    }
     winrust_common::settings::suppress_runtime_run();
-    log(&format!("ShellAppRuntime spawn (user token) -> {}", winrust_common::launch::executable_args(&runtime, &[])));
+    let ok = winrust_common::launch::executable_args(&runtime, &[]);
+    log(&format!("ShellAppRuntime spawn (user token) -> {ok}"));
+    if ok { overlay_boot::sink_app_runtime_soon(); }
+    ok
 }
 
 /// Gives the user Explorer back (with a normal, not elevated, token: the shell must never run elevated).
@@ -200,14 +208,9 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool,
                 killed = true;
                 // Also with no Explorer to end: one that never became the shell ran no Run entry (#2954).
                 thread::sleep(Duration::from_millis(600));
-                // Pre-create rs-desktop's WorkerW before any autostart app runs so a live wallpaper app finds
-                // its host window on the first try.
-                let progman = desktop_window();
-                if !progman.is_null() {
-                    use windows_sys::Win32::UI::WindowsAndMessaging::{SendMessageTimeoutW, SMTO_ABORTIFHUNG};
-                    let mut res: usize = 0;
-                    unsafe { SendMessageTimeoutW(progman, 0x052C, 0xD, 1, SMTO_ABORTIFHUNG, 1000, &mut res) };
-                }
+                // Pre-create our desktop's WorkerW host and sink ShellAppRuntime before autostart apps run so live
+                // wallpaper apps find their host window on the first try (#1232).
+                let _ = overlay_boot::prepare_desktop_for_wallpapers();
                 let markers = claim_autostart();
                 log(&format!("autostart markers: {markers:?}"));
                 let processes = winrust_common::proc::list();
@@ -217,9 +220,13 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool,
                 // Start the runtime at handoff before replay for capture clients too, unless Settings
                 // has borrowed Explorer and no Store task needs it.
                 if !pending.is_empty() || !winrust_common::settings::explorer_lent() {
-                    start_app_runtime();
+                    if start_app_runtime() {
+                        overlay_boot::wait_and_sink_app_runtime(Duration::from_millis(800));
+                    }
                     runtime_check = Some(Instant::now());
                 }
+                let _ = overlay_boot::sink_app_runtime_below_desktop();
+                overlay_boot::notify_running_wallpapers();
                 // Keep the heavy launches 800 ms apart on one worker, even on Store-only sign-ins.
                 if !missing_cmds.is_empty() || !pending.is_empty() {
                     let tasks = std::mem::take(&mut pending);

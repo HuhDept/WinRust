@@ -4,6 +4,15 @@ pub(crate) static DESKTOP: AtomicBool = AtomicBool::new(false);
 pub(crate) fn desk() -> bool { DESKTOP.load(Relaxed) }
 pub(crate) static OWNER_ALIVE: AtomicBool = AtomicBool::new(true);
 pub(crate) fn owner_alive() -> bool { OWNER_ALIVE.load(Relaxed) }
+/// Main window owning `h`: on the desktop always returns `Progman` (even when `h` lives under
+/// `SHELLDLL_DefView` or `ClassicWorkerW`'s top-level `w_host`), else `GetAncestor(h, GA_ROOT)`.
+pub(crate) unsafe fn window_for(h: HWND) -> HWND {
+    if desk() {
+        let pm = desk::progman_hwnd();
+        if !pm.is_null() { return pm; }
+    }
+    if h.is_null() { ptr::null_mut() } else { unsafe { GetAncestor(h, GA_ROOT) } }
+}
 pub(crate) const CLR_NONE: isize = 0xFFFF_FFFF; // list background / text background: let the parent's wallpaper show through
 thread_local! { pub(crate) static WALL: std::cell::Cell<(isize, i32, i32)> = const { std::cell::Cell::new((0, 0, 0)) }; } // (HBITMAP, w, h)
 /// The virtual screen (every monitor): x, y, width, height. The desktop window covers it so each monitor gets its wallpaper.

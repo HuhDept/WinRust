@@ -181,7 +181,8 @@ impl IDropTarget_Impl for DropT_Impl {
         self.right.set(k.contains(MK_RBUTTON));
         unsafe {
             self.offer(k, pt, e);
-            let on_desk_list = self.own == crate::ST.with_borrow(|st| st.list as isize);
+            let on_desk_list = self.own == crate::ST.with_borrow(|st| st.list as isize)
+                || (crate::desk() && self.own == crate::desk::defview_hwnd() as isize);
             let use_helper = should_use_drop_helper(crate::desk::dragging(), on_desk_list) && self.helper.is_some();
             self.helper_active.set(use_helper && obj.is_some());
             if use_helper && let (Some(h), Ok(obj)) = (&self.helper, o.ok()) {
@@ -192,7 +193,9 @@ impl IDropTarget_Impl for DropT_Impl {
         Ok(())
     }
     fn DragOver(&self, k: MODIFIERKEYS_FLAGS, pt: &POINTL, e: *mut DROPEFFECT) -> Result<()> {
-        if crate::desk::dragging() && self.own == crate::ST.with_borrow(|st| st.list as isize) {
+        let on_desk_list = self.own == crate::ST.with_borrow(|st| st.list as isize)
+            || (crate::desk() && self.own == crate::desk::defview_hwnd() as isize);
+        if crate::desk::dragging() && on_desk_list {
             crate::desk::drag_update_preview_at((pt.x, pt.y));
         }
         unsafe {
@@ -206,7 +209,9 @@ impl IDropTarget_Impl for DropT_Impl {
         self.unlight();
         if crate::desk::dragging() {
             let list = crate::ST.with_borrow(|st| st.list);
-            if self.own == list as isize { crate::desk::hide_preview_ghost(list); }
+            if self.own == list as isize || (crate::desk() && self.own == crate::desk::defview_hwnd() as isize) {
+                crate::desk::hide_preview_ghost(list);
+            }
         }
         self.dragged.take();
         self.finish_input();

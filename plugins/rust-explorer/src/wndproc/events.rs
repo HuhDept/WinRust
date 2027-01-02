@@ -24,7 +24,7 @@ pub(crate) unsafe fn dispatch_loop_key(msg: &MSG, list: HWND) -> bool {
         let mods = winrust_common::shortcuts::current_mods();
         // A held NewWindow key auto-repeats (lParam bit 30): swallow the repeats so each one does not spawn another window.
         if handlers::swallow_new_window_repeat(&winrust_common::shortcuts::snapshot(), msg.wParam as u32, mods, desk(), msg.lParam & (1 << 30) != 0) { return true; }
-        if handlers::handle_list_key(GetAncestor(msg.hwnd, GA_ROOT), msg.wParam as u32, mods) {
+        if handlers::handle_list_key(window_for(msg.hwnd), msg.wParam as u32, mods) {
             return true;
         }
         if msg.message == WM_SYSKEYDOWN && !desk() && msg.wParam == 0x26 {

@@ -65,6 +65,7 @@ pub(crate) const WM_DRIVES: u32 = WM_APP + 63; // background drive + OneDrive sc
 pub(crate) const WM_ROTATE: u32 = WM_APP + 64; // image rotate worker -> UI: wp = Box<Vec<(PathBuf, reason)>> failures
 pub(crate) const WM_QR_PENDING: u32 = WM_APP + 65; // lan_qr upload -> QR popup: staged upload awaiting PC confirmation
 pub(crate) const WM_QR_SAVE_DONE: u32 = WM_APP + 66; // lan_qr async save worker -> QR popup: save batch finished
+pub(crate) const WM_DESK_CONTEXTMENU: u32 = WM_APP + 67; // deferred desktop context menu so cross-process WM_CONTEXTMENU replies immediately
 
 /// Typed handle for a `WM_APP` message whose `WPARAM` carries an owned `Box<T>`.
 pub(crate) struct Msg<T> {
@@ -342,6 +343,7 @@ mod tests {
             ("WM_ROTATE", WM_ROTATE),
             ("WM_QR_PENDING", WM_QR_PENDING),
             ("WM_QR_SAVE_DONE", WM_QR_SAVE_DONE),
+            ("WM_DESK_CONTEXTMENU", WM_DESK_CONTEXTMENU),
         ];
         let mut seen = HashSet::new();
         for &(name, id) in ids {

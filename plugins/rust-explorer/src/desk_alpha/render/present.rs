@@ -22,14 +22,15 @@ impl Surface {
 
     pub(super) unsafe fn present(&self, list: HWND, live: bool, r: RECT, dc: Option<PaintDc>, screen_valid: bool) -> bool {
         if live {
+            let target = super::surface_hwnd(list);
             let (pt0, sz) = (POINT { x: 0, y: 0 }, SIZE { cx: self.w, cy: self.h });
             let bf = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
             let partial = r.left > 0 || r.top > 0 || r.right < self.w || r.bottom < self.h;
             let (x, y) = desk::list_offset();
             let dst = POINT { x, y };
             let ulwi = UPDATELAYEREDWINDOWINFO { cbSize: std::mem::size_of::<UPDATELAYEREDWINDOWINFO>() as u32, hdcDst: ptr::null_mut(), pptDst: &dst, psize: &sz, hdcSrc: self.dc, pptSrc: &pt0, crKey: 0, pblend: &bf, dwFlags: ULW_ALPHA, prcDirty: &r };
-            return (partial && UpdateLayeredWindowIndirect(list, &ulwi) != 0)
-                || UpdateLayeredWindow(list, ptr::null_mut(), &dst, &sz, self.dc, &pt0, 0, &bf, ULW_ALPHA) != 0;
+            return (partial && UpdateLayeredWindowIndirect(target, &ulwi) != 0)
+                || UpdateLayeredWindow(target, ptr::null_mut(), &dst, &sz, self.dc, &pt0, 0, &bf, ULW_ALPHA) != 0;
         }
         let hdc = match dc {
             Some(PaintDc::Window(hdc, _) | PaintDc::Print(hdc)) => hdc,

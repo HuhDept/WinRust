@@ -29,7 +29,80 @@ fn refresh(desktop: HWND) { unsafe { SendMessageTimeoutW(desktop, 0x052C, WPARAM
 fn screen() -> (i32, i32) { unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) } }
 
 /// A area de trabalho do WinRust; sem ela nao ha onde abrir.
-pub fn desktop() -> Option<HWND> { unsafe { FindWindowW(w!("Progman"), w!("rs-desktop")).ok() } }
+pub fn desktop() -> Option<HWND> {
+    unsafe {
+        let mut cur = None;
+        for _ in 0..4096 {
+            let Ok(h) = FindWindowExW(None, cur, w!("Progman"), PCWSTR::null()) else { break };
+            if !GetPropW(h, w!("WinRustDesktop")).0.is_null() { return Some(h); }
+            cur = Some(h);
+        }
+        FindWindowW(w!("Progman"), w!("rs-desktop")).ok()
+    }
+}
+
+/// Pure PID-scoped selection for classic `WorkerW` wallpaper hosts: prefers the first non-null
+/// `WorkerW` sibling after a `SHELLDLL_DefView` host matching `target_pid`, falling back to another
+/// PID only if none matched, and never stopping on null `WorkerW` entries.
+fn select_toplevel_workerw(target_pid: u32, candidates: impl IntoIterator<Item = (u32, isize)>) -> Option<isize> {
+    let mut fallback = None;
+    for (top_pid, ww) in candidates {
+        if ww == 0 { continue; }
+        if target_pid == 0 || top_pid == target_pid { return Some(ww); }
+        if fallback.is_none() { fallback = Some(ww); }
+    }
+    fallback
+}
+
+fn desktop_workerw(desktop: HWND) -> Option<HWND> {
+    if let Some(ww) = child(desktop, w!("WorkerW"), PCWSTR::null()) { return Some(ww); }
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(desktop, Some(&mut pid)) };
+    struct Search { pid: u32, candidates: Vec<(u32, isize)> }
+    unsafe extern "system" fn cb(top: HWND, lp: LPARAM) -> BOOL {
+        let s = unsafe { &mut *(lp.0 as *mut Search) };
+        if child(top, w!("SHELLDLL_DefView"), PCWSTR::null()).is_some() {
+            let ww = unsafe { FindWindowExW(None, Some(top), w!("WorkerW"), PCWSTR::null()) }.map_or(0, |h| h.0 as isize);
+            let mut p = 0u32;
+            unsafe { GetWindowThreadProcessId(top, Some(&mut p)) };
+            s.candidates.push((p, ww));
+            if ww != 0 && (s.pid == 0 || p == s.pid) { return false.into(); }
+        }
+        true.into()
+    }
+    let mut s = Search { pid, candidates: Vec::new() };
+    let _ = unsafe { EnumWindows(Some(cb), LPARAM(&mut s as *mut Search as isize)) };
+    select_toplevel_workerw(pid, s.candidates).map(|h| HWND(h as _))
+}
+
+fn desktop_list(desktop: HWND) -> Option<HWND> {
+    if let Some(dv) = child(desktop, w!("SHELLDLL_DefView"), PCWSTR::null())
+        && let Some(lv) = child(dv, w!("SysListView32"), PCWSTR::null())
+    {
+        return Some(lv);
+    }
+    if let Some(lv) = child(desktop, w!("SysListView32"), PCWSTR::null()) { return Some(lv); }
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(desktop, Some(&mut pid)) };
+    if pid == 0 { return None; }
+    struct Search { pid: u32, found: HWND }
+    unsafe extern "system" fn cb(top: HWND, lp: LPARAM) -> BOOL {
+        let s = unsafe { &mut *(lp.0 as *mut Search) };
+        let mut p = 0u32;
+        unsafe { GetWindowThreadProcessId(top, Some(&mut p)) };
+        if p == s.pid
+            && let Some(dv) = child(top, w!("SHELLDLL_DefView"), PCWSTR::null())
+            && let Some(lv) = child(dv, w!("SysListView32"), PCWSTR::null())
+        {
+            s.found = lv;
+            return false.into();
+        }
+        true.into()
+    }
+    let mut s = Search { pid, found: HWND::default() };
+    let _ = unsafe { EnumWindows(Some(cb), LPARAM(&mut s as *mut Search as isize)) };
+    (!s.found.0.is_null()).then_some(s.found)
+}
 
 pub fn run(pid: u32) -> Result<()> {
     unsafe {
@@ -37,7 +110,7 @@ pub fn run(pid: u32) -> Result<()> {
         let inst: HINSTANCE = GetModuleHandleW(None)?.into();
         RegisterClassW(&WNDCLASSW { style: CS_DBLCLKS, lpfnWndProc: Some(proc), hInstance: inst, lpszClassName: CLASS, hbrBackground: HBRUSH(GetStockObject(BLACK_BRUSH).0), ..Default::default() });
         refresh(desktop);
-        let Some(host) = child(desktop, w!("WorkerW"), PCWSTR::null()) else { return Ok(()) };
+        let Some(host) = desktop_workerw(desktop) else { return Ok(()) };
         let (wide, high) = screen();
         let mut origin = POINT::default(); // canto do monitor principal dentro da area de trabalho
         let _ = ScreenToClient(host, &mut origin);
@@ -51,7 +124,7 @@ pub fn run(pid: u32) -> Result<()> {
         let target = gpu.place(picture)?;
         gpu.move_to(None, &target)?;
         let mut scene = Scene::new(&gpu)?;
-        scene.middle = child(desktop, w!("SysListView32"), PCWSTR::null()).is_none_or(|h| !IsWindowVisible(h).as_bool()); // sem icones, fica no meio
+        scene.middle = desktop_list(desktop).is_none_or(|h| !IsWindowVisible(h).as_bool()); // sem icones, fica no meio
         let design = Design::load();
         scene.apply(&gpu, design.clone());
         scene.show_clock();
@@ -254,7 +327,9 @@ impl Back {
             (0..54).any(|i| {
                 let (x, y) = (i % 9, i / 9);
                 let h = WindowFromPoint(POINT { x: (2 * x + 1) * self.wide / 18, y: (2 * y + 1) * (self.high - 40) / 12 });
-                !h.is_invalid() && GetAncestor(h, GA_ROOT) == self.desktop
+                if h.is_invalid() { return false; }
+                let root = GetAncestor(h, GA_ROOT);
+                root == self.desktop || root == self.host || child(root, w!("SHELLDLL_DefView"), PCWSTR::null()).is_some()
             })
         }
     }
@@ -269,5 +344,21 @@ impl Back {
             "estado" => { let m = media::snap(); println!("ESTADO {} | tocando {} | aleatorio {} | repetir {:?} | parte {:.2} | espelho {} | previa {:?} | coberto {}", m.title, m.playing, m.shuffle, m.repeat, m.part(), self.mirror.on(), self.clip.image().map(|i| (i.0.w, i.0.h, i.1)), self.covered) }
             l => if let Some(f) = l.strip_prefix("foto ") { self.photo = Some(f.into()); self.scene.move_to(self.scene.centre) },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::select_toplevel_workerw;
+
+    #[test]
+    fn toplevel_workerw_prefers_desktop_pid_when_two_defview_trees_coexist() {
+        // Explorer (PID 200) sits above rust-explorer (PID 100); even if Explorer has a sibling WorkerW
+        // (or a null one), rust-explorer's matching PID must win.
+        assert_eq!(select_toplevel_workerw(100, [(200, 0x2000), (100, 0x1000)]), Some(0x1000));
+        assert_eq!(select_toplevel_workerw(100, [(200, 0), (100, 0x1000)]), Some(0x1000));
+        assert_eq!(select_toplevel_workerw(100, [(100, 0), (200, 0x2000), (100, 0x1001)]), Some(0x1001));
+        assert_eq!(select_toplevel_workerw(100, [(200, 0x2000)]), Some(0x2000));
+        assert_eq!(select_toplevel_workerw(100, [(200, 0), (100, 0)]), None);
     }
 }
