@@ -300,7 +300,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
                 return;
             }
             id if goto::is_goto_id(id) => { goto::execute(h, id, &goto_entries, paths); return; }
-            id if send_to::is_send_to_id(id) => { send_to::execute(h, id, &send_to, paths); return; }
+            id if send_to::is_send_to_id(id) => { send_to::execute(h, id, &send_to, paths, own); return; }
             id if custom::is_custom_id(id) => { custom::execute(h, id, &custom_choices, paths, here); return; }
             id => Ok(sh::MenuChoice::Custom(id)),
         }

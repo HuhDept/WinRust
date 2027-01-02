@@ -232,7 +232,20 @@ pub(crate) unsafe fn append_submenu(parent_menu: HMENU, paths: &[PathBuf]) -> Ve
 
 pub(crate) fn is_send_to_id(id: u32) -> bool { (MENU_SENDTO_BASE..=MENU_SENDTO_MAX).contains(&id) }
 
-pub(crate) fn execute(h: HWND, id: u32, entries: &[SendToEntry], paths: &[PathBuf]) {
+/// Where the archive of `paths` goes: into `own`, the folder they are shown in, as with "Compress to ZIP". A chosen folder is
+/// packed, so its archive cannot go inside it.
+fn zip_target(own: &Path, paths: &[PathBuf]) -> Option<PathBuf> {
+    let first = paths.first()?;
+    if own.as_os_str().is_empty() { return None; }
+    let base = if paths.len() == 1 {
+        if first.is_dir() { first.file_name() } else { first.file_stem() }
+            .map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Archive".into())
+    } else { "Archive".into() };
+    Some(jobs::free_name(own, &format!("{base}.zip"), false))
+}
+
+/// `own`: the folder the chosen items are shown in.
+pub(crate) fn execute(h: HWND, id: u32, entries: &[SendToEntry], paths: &[PathBuf], own: &Path) {
     let Some(entry) = entries.iter().find(|e| e.id == id) else { return };
     match &entry.action {
         SendToAction::Link { target, working_dir, args } => {
@@ -244,14 +257,7 @@ pub(crate) fn execute(h: HWND, id: u32, entries: &[SendToEntry], paths: &[PathBu
         }
         SendToAction::DesktopShortcut => crate::shortcuts_on_desktop(h, paths),
         SendToAction::Zip => {
-            let Some(first) = paths.first() else { return };
-            let dir = if first.is_dir() { first.as_path() } else { first.parent().unwrap_or(Path::new("")) };
-            if dir.as_os_str().is_empty() { return; }
-            let base = if paths.len() == 1 {
-                if first.is_dir() { first.file_name() } else { first.file_stem() }
-                    .map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Archive".into())
-            } else { "Archive".into() };
-            let dest = jobs::free_name(dir, &format!("{base}.zip"), false);
+            let Some(dest) = zip_target(own, paths) else { return };
             jobs::zip(h as isize, paths.to_vec(), dest);
         }
         SendToAction::MailRecipient => send_mail(paths),
@@ -263,13 +269,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn zipped_folder_names_follow_single_item_names() {
-        let zip = |p: &str| {
-            let first = Path::new(p);
-            if first.is_dir() { first.file_name() } else { first.file_stem() }.map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
-        };
-        assert_eq!(zip(r"C:\a\Report.docx"), "Report");
-        assert_eq!(zip(r"C:\a\Photos"), "Photos");
+    fn a_zipped_folder_lands_beside_the_folder_it_packs() {
+        let own = std::env::temp_dir().join(format!("winrust-send-to-zip-{}", std::process::id()));
+        let (photos, report) = (own.join("Photos.2026"), own.join("Report.docx"));
+        std::fs::create_dir_all(&photos).unwrap();
+        std::fs::write(&report, "x").unwrap();
+        let target = |paths: &[&PathBuf]| zip_target(&own, &paths.iter().map(|p| p.to_path_buf()).collect::<Vec<_>>());
+        let got = [target(&[&photos]), target(&[&report]), target(&[&photos, &report]), target(&[])];
+        std::fs::remove_dir_all(&own).unwrap();
+        assert_eq!(got, [Some(own.join("Photos.2026.zip")), Some(own.join("Report.zip")), Some(own.join("Archive.zip")), None]);
     }
 
     #[test]
