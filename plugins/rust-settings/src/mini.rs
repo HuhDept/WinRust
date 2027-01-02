@@ -250,7 +250,7 @@ pub(crate) unsafe fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Op
             WM_DISPLAYCHANGE | WM_SETTINGCHANGE => {
                 if !SWITCHING.get() && IsIconic(hwnd)==0 { window::resize(hwnd); }
             }
-            WM_TIMER if wp==2 || wp==FILL_TIMER => {}
+            WM_TIMER if wp==2 || wp==FILL_TIMER || wp==LIST_TIMER => {}
             WM_REFRESH => {
                 // Keep asynchronous results, without rebuilding a hidden overview.
                 if let Some(note) = bt::take_note() {

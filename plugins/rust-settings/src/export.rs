@@ -7,7 +7,7 @@ use winrust_common::settings::index::{self, Entry};
 /// Whether the row is a setting whose name is the same on every computer.
 fn is_setting(row: &Row) -> bool {
     match row {
-        Row::Hint(inner, _) => is_setting(inner),
+        Row::Hint(inner, _) | Row::Reveal(_, _, inner) => is_setting(inner), // a hidden one has no label
         Row::Cycle(_, _, op) => !matches!(op, Op::AppOut(_)),
         Row::Slider(_, dial, _) => !matches!(dial, Dial::Sound(audio::Src::App(_))),
         Row::Toggle { .. } | Row::Switch(..) | Row::PowerOrder => true,
@@ -33,9 +33,9 @@ fn settings_of(page: usize, title: &str, card: &str, rows: &[Row], out: &mut Vec
     }
 }
 
-fn entries(pages: &[Page], visible: impl Fn(usize) -> bool) -> Vec<Entry> {
+fn entries<'a>(pages: impl IntoIterator<Item = &'a Page>, visible: impl Fn(usize) -> bool) -> Vec<Entry> {
     let mut out = vec![];
-    for (i, pg) in pages.iter().enumerate().filter(|(i, _)| visible(*i)) {
+    for (i, pg) in pages.into_iter().enumerate().filter(|(i, _)| visible(*i)) {
         match i {
             SECURITY_PAGE => cards(i, &pg.title, security::view_titles(), &mut out),
             TOPBAR_PAGE => topbar_opts::with_index(|all| {
@@ -57,11 +57,31 @@ fn cards(page: usize, title: &str, names: Vec<String>, out: &mut Vec<Entry>) {
     out.extend(names.into_iter().map(|name| Entry { page: PAGE_KEYS[page][0].into(), title: title.into(), name, ..Entry::default() }));
 }
 
-/// Writes the list, once every page has its rows.
+/// The pages with rows that threads read: these reach only the page on screen, so the list reads the pages again.
+const LATE: [usize; 4] = [0, 2, NET_PAGE, BT_PAGE];
+
+/// Writes the list in two seconds, once every page has its rows: a monitor, the radios and the hotspot answer later than that.
+/// What only their own page asks for is asked for here.
+pub(super) unsafe fn soon(hwnd: HWND) {
+    if bright::level().is_none() { bright::refresh(ping_page); }
+    if power_cache::power_snapshot().is_none() { power_cache::refresh_power(ping_page); }
+    if hotspot::state().on.is_none() { hotspot::refresh(ping_page); }
+    if bt::state().bt.is_none() { bt::refresh(ping_page); }
+    unsafe { SetTimer(hwnd, LIST_TIMER, 2000, None) };
+}
+
 pub(super) fn save() {
     topbar_opts::refresh_index(); // read again: the language may be another one
-    let (list, lang) = (APP.with_borrow(|a| entries(&a.pages, page_visible)), lang!());
+    let (now, lang) = (pages_for(|i| LATE.contains(&i)), lang!());
+    let Some(list) = APP.with_borrow(|a| list(&a.pages, &now, page_visible)) else { return };
     std::thread::spawn(move || _ = index::save(lang, &list)); // the disk may be slow
+}
+
+/// The settings of `pages`, those of the late ones as they are `now`. None: the titles differ, so the language is another one
+/// since `pages` were read (switched by another program, or lang.txt could not be written) and the list would mix the two.
+fn list(pages: &[Page], now: &[Page], visible: impl Fn(usize) -> bool) -> Option<Vec<Entry>> {
+    if !pages.iter().map(|p| &p.title).eq(now.iter().map(|p| &p.title)) { return None; }
+    Some(entries(pages.iter().zip(now).enumerate().map(|(i, (old, new))| if LATE.contains(&i) { new } else { old }), visible))
 }
 
 /// The setting another program asks for with its line of the list.
@@ -110,6 +130,15 @@ mod tests {
         assert!(list.iter().filter(|e| e.card.is_empty()).count() == topbar_opts::card_count());
         assert!(list.iter().any(|e| !e.card.is_empty()));
         assert!(entries(&pages, |_| false).is_empty());
+    }
+
+    #[test]
+    fn the_list_takes_late_rows_as_they_are_now_and_never_mixes_two_languages() {
+        let page = |title: &str, name: &str| Page { title: title.into(), rows: vec![Row::Cycle(name.into(), text, Op::Hz)] };
+        let pages = [page("Display", "old"), page("Sound", "Volume")];
+        let names = |now: &[Page]| list(&pages, now, |_| true).map(|l| l.into_iter().map(|e| e.name).collect::<Vec<_>>());
+        assert_eq!(names(&[page("Display", "Brightness"), page("Sound", "")]), Some(vec!["Brightness".to_string(), "Volume".to_string()]));
+        assert_eq!(names(&[page("Affichage", "Luminosité"), page("Son", "")]), None);
     }
 
     #[test]

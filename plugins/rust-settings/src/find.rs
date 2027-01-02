@@ -117,6 +117,21 @@ pub(super) fn place(rows: &[Row], section: &str, name: &str) -> Option<usize> {
     other
 }
 
+thread_local! { static FOLLOW: std::cell::Cell<bool> = const { std::cell::Cell::new(false) } } // until the user does something, see `follow`
+
+/// Scrolls to the row a result opened. Again after every read of the page: what a thread reads (networks, brightness) comes
+/// after the page is open, with the row itself or above it.
+pub(super) fn follow(a: &mut App) {
+    if !FOLLOW.get() || a.home { return; }
+    let (Some((section, name)), Some(p)) = (&a.found, a.pages.get(a.page)) else { return };
+    if let Some(i) = place(&p.rows, section, name) {
+        a.scroll = row_top(&p.rows, i.saturating_sub(1)); // the row above it, often its header, shows too
+    }
+}
+
+/// The user scrolls, clicks or types: the page stays where it is from now on.
+pub(super) fn let_go() { FOLLOW.set(false); }
+
 /// Opens the page of a result with its row in view and marked.
 pub(super) unsafe fn open(hwnd: HWND, hit: Hit) {
     let Hit { page, card, section, name } = hit;
@@ -133,13 +148,9 @@ pub(super) unsafe fn open(hwnd: HWND, hit: Hit) {
             if card.is_empty() { return; }
         }
         APP.with_borrow_mut(|a| {
-            if !name.is_empty() {
-                let top = a.pages.get(page).and_then(|p| place(&p.rows, &section, &name).map(|i| row_top(&p.rows, i.saturating_sub(1))));
-                if let Some(top) = top {
-                    a.scroll = top; // the row above it, often its header, shows too
-                    a.found = Some((section, name));
-                }
-            }
+            a.found = (!name.is_empty()).then_some((section, name));
+            FOLLOW.set(true);
+            follow(a);
         });
         fx::FX.with_borrow_mut(|f| f.jump());
         clamp_scroll(hwnd, 0);
@@ -282,6 +293,27 @@ mod tests {
         assert_eq!((place(rows, "Output", "Volume"), place(rows, "Input", "Volume")), (Some(1), Some(3)));
         assert_eq!(place(rows, "Renamed", "Volume"), Some(1));
         assert_eq!((place(rows, "", "Input"), place(rows, "Input", "Gone"), place(rows, "", "")), (Some(2), None, None));
+    }
+
+    #[test]
+    fn a_row_read_after_its_page_opened_is_followed_until_the_user_does_something() {
+        let wanted = ("Output".to_string(), "Volume".to_string());
+        let mut a = App { pages: pages(), page: 1, found: Some(wanted), ..App::default() };
+        let info = |s: &str| Row::Info(s.into(), String::new());
+        let late = std::mem::take(&mut a.pages[1].rows);
+        FOLLOW.set(true);
+        follow(&mut a);
+        assert_eq!(a.scroll, 0, "not read yet");
+        a.pages[1].rows = [Row::Header("Networks".into()), info("one")].into_iter().chain(late).collect();
+        follow(&mut a);
+        assert_eq!(a.scroll, row_top(&a.pages[1].rows, 2), "the header above it shows too");
+        a.pages[1].rows.insert(1, info("two"));
+        follow(&mut a);
+        assert_eq!(a.scroll, 3 * ROW_H);
+        let_go();
+        a.pages[1].rows.remove(1);
+        follow(&mut a);
+        assert_eq!(a.scroll, 3 * ROW_H);
     }
 
     #[test]
