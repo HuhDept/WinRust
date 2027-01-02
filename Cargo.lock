@@ -2557,6 +2557,7 @@ dependencies = [
 name = "rust-explorer"
 version = "0.1.0"
 dependencies = [
+ "crc32fast",
  "embed-resource",
  "sevenz-rust2",
  "windows 0.62.2",

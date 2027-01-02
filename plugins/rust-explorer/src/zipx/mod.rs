@@ -1,58 +1,18 @@
-//! Our own ZIP: CRC-32, inflate, deflate (LZ77 + dynamic Huffman) and the container with ZIP64. No crates.
+//! Our own ZIP: inflate, deflate (LZ77 + dynamic Huffman) and the container with ZIP64. The CRC-32 is a crate's, for the
+//! processor's own instructions; the 7z reader brings it along anyway.
 //! shortcuts: encrypted entries and methods other than stored / deflate are refused (upgrade when someone needs them); a sample
 //! with random-looking bytes is stored without trying to compress it, so a repeated random block would not be squeezed.
-use std::io::{Read, Write};
+use std::io::Read;
 #[cfg(test)]
 use std::{fs, io, path::{Path, PathBuf}, time::{Duration, UNIX_EPOCH}};
 
 // ---------- CRC-32 ----------
 
-const fn crc_tables() -> [[u32; 256]; 8] {
-    let mut t = [[0u32; 256]; 8];
-    let mut i = 0;
-    while i < 256 {
-        let mut c = i as u32;
-        let mut k = 0;
-        while k < 8 {
-            c = if c & 1 != 0 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
-            k += 1;
-        }
-        t[0][i] = c;
-        i += 1;
-    }
-    let mut i = 0;
-    while i < 256 {
-        let mut s = 1;
-        while s < 8 {
-            t[s][i] = (t[s - 1][i] >> 8) ^ t[0][(t[s - 1][i] & 0xFF) as usize];
-            s += 1;
-        }
-        i += 1;
-    }
-    t
-}
-static CRC: [[u32; 256]; 8] = crc_tables();
-
 /// CRC-32 of `data` continuing `crc` (start with 0).
 pub fn crc32(crc: u32, data: &[u8]) -> u32 {
-    let mut c = !crc;
-    let mut ch = data.chunks_exact(8);
-    for b in &mut ch {
-        let lo = u32::from_le_bytes([b[0], b[1], b[2], b[3]]) ^ c;
-        let hi = u32::from_le_bytes([b[4], b[5], b[6], b[7]]);
-        c = CRC[7][(lo & 0xFF) as usize]
-            ^ CRC[6][((lo >> 8) & 0xFF) as usize]
-            ^ CRC[5][((lo >> 16) & 0xFF) as usize]
-            ^ CRC[4][(lo >> 24) as usize]
-            ^ CRC[3][(hi & 0xFF) as usize]
-            ^ CRC[2][((hi >> 8) & 0xFF) as usize]
-            ^ CRC[1][((hi >> 16) & 0xFF) as usize]
-            ^ CRC[0][(hi >> 24) as usize];
-    }
-    for &b in ch.remainder() {
-        c = CRC[0][((c ^ b as u32) & 0xFF) as usize] ^ (c >> 8);
-    }
-    !c
+    let mut h = crc32fast::Hasher::new_with_initial(crc);
+    h.update(data);
+    h.finalize()
 }
 
 // ---------- shared deflate tables ----------
@@ -221,7 +181,9 @@ mod tests {
                     want.push(want[want.len() - dist]);
                 }
                 let mut got = start.clone();
-                copy_match(&mut got, dist, len);
+                got.resize(start.len() + 258 + 48, 0); // it may write on behind the end
+                copy_match(&mut got, start.len(), dist, len);
+                got.truncate(start.len() + len);
                 assert_eq!(got, want, "dist {dist}, len {len}");
             }
         }
@@ -315,6 +277,115 @@ mod tests {
         assert!(extract(&d.join("bad.zip"), &d.join("out"), |_| {}, |_| true).is_err());
         assert!(extract(&d.join("a.txt"), &d.join("out2"), |_| {}, |_| true).is_err(), "not an archive");
         let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn codes_longer_than_the_table_are_read() {
+        // each byte value twice as often as the one before: codes of up to 15 bits, the table has 11
+        let mut d: Vec<u8> = (0..17u8).flat_map(|k| std::iter::repeat_n(k * 15, 1 << k)).collect();
+        let (mut s, n) = (7u32, d.len());
+        for i in (1..n).rev() {
+            s = s.wrapping_mul(1664525).wrapping_add(1013904223);
+            d.swap(i, (s >> 8) as usize % (i + 1));
+        }
+        round(&d);
+    }
+
+    #[test]
+    fn cut_off_and_damaged_data_is_an_error_not_a_crash() {
+        struct Drops<'a>(&'a [u8]); // gives a few bytes at a time
+        impl Read for Drops<'_> {
+            fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
+                let n = b.len().min(self.0.len()).min(7);
+                b[..n].copy_from_slice(&self.0[..n]);
+                self.0 = &self.0[n..];
+                Ok(n)
+            }
+        }
+        let fixed = b"\x4b\x4c\x24\x0e\x24\x25\xa7\x20\x23\x00"; // 40 times "a", 5 times "bcd" with the fixed code
+        for z in [deflate(&sample(3000, 41)), deflate(&noise(900)), fixed.to_vec()] {
+            let mut want = vec![];
+            inflate(&z[..], &mut want, &mut |_| true).unwrap();
+            let mut got = vec![];
+            inflate(Drops(&z), &mut got, &mut |_| true).unwrap();
+            assert!(!want.is_empty() && got == want);
+            for n in 0..z.len() {
+                assert!(inflate(&z[..n], &mut io::sink(), &mut |_| true).is_err(), "{n} of {} bytes", z.len());
+            }
+            for bit in 0..z.len() * 8 {
+                let mut bad = z.clone();
+                bad[bit / 8] ^= 1 << (bit % 8);
+                let _ = inflate(&bad[..], &mut io::sink(), &mut |_| true);
+            }
+        }
+    }
+
+    /// Packs `files` (name, content) into `d`/o.zip.
+    fn packed(d: &Path, files: &[(String, Vec<u8>)]) -> PathBuf {
+        let mut w = Writer::new(fs::File::create(d.join("o.zip")).unwrap());
+        for (name, data) in files { w.add_prepared(prepare_bytes(name.clone(), d, data.clone())).unwrap(); }
+        w.finish().unwrap();
+        d.join("o.zip")
+    }
+
+    #[test]
+    fn several_files_are_unpacked_at_the_same_time() {
+        use std::{collections::HashSet, sync::{Condvar, Mutex}};
+        let d = tmp("parallel");
+        let files: Vec<_> = (0..4).map(|i| (format!("{i}/{i}.txt"), sample(1000, i))).collect();
+        let (seen, more) = (Mutex::new(HashSet::new()), Condvar::new());
+        // each thread stops in its first file until another one has come as far
+        let step = |_| {
+            let mut seen = seen.lock().unwrap();
+            seen.insert(std::thread::current().id());
+            more.notify_all();
+            !more.wait_timeout_while(seen, Duration::from_secs(20), |s| s.len() < 2).unwrap().1.timed_out()
+        };
+        read::unpack(&packed(&d, &files), &d.join("out"), None, 2, |_| {}, step, &mut Made::default()).unwrap();
+        for (name, data) in &files { assert!(fs::read(d.join("out").join(name)).unwrap() == *data, "{name}"); }
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn names_that_differ_in_case_get_numbers_in_the_archives_order() {
+        let d = tmp("case");
+        let files: Vec<_> = ["a.txt", "b.txt", "A.txt", "a.TXT", "c.txt"].into_iter().map(|n| (n.to_string(), n.as_bytes().to_vec())).collect();
+        read::unpack(&packed(&d, &files), &d.join("out"), None, 4, |_| {}, |_| true, &mut Made::default()).unwrap();
+        for (file, was) in [("a.txt", "a.txt"), ("A (2).txt", "A.txt"), ("a (3).TXT", "a.TXT"), ("b.txt", "b.txt"), ("c.txt", "c.txt")] {
+            assert_eq!(fs::read_to_string(d.join("out").join(file)).unwrap(), was, "{file}");
+        }
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn everything_before_a_bad_file_is_unpacked() {
+        let d = tmp("before_bad");
+        let mut files: Vec<_> = (0..40).map(|i| (format!("{}/{i}.txt", i % 7), sample(3000, i))).collect();
+        files[25].1 = noise(3000); // stored as it is, so the damage is one wrong byte
+        let z = packed(&d, &files);
+        let mut b = fs::read(&z).unwrap();
+        let at = b.windows(64).position(|w| *w == files[25].1[..64]).unwrap();
+        b[at] ^= 1;
+        fs::write(&z, b).unwrap();
+        let e = read::unpack(&z, &d.join("out"), None, 4, |_| {}, |_| true, &mut Made::default()).unwrap_err();
+        assert!(e.starts_with("4/25.txt: "), "{e}");
+        for (name, data) in &files[..25] { assert!(fs::read(d.join("out").join(name)).unwrap() == *data, "{name}"); }
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn cancelling_takes_back_all_that_was_unpacked() {
+        use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+        let d = tmp("cancel_many");
+        let files: Vec<_> = (0..60).map(|i| (format!("{}/sub/{i}.txt", i % 9), sample(3000, i))).collect();
+        let calls = AtomicU32::new(0);
+        let (mut made, out) = (Made::default(), d.join("out"));
+        let r = read::unpack(&packed(&d, &files), &out, None, 4, |_| {}, |_| calls.fetch_add(1, Relaxed) < 20, &mut made);
+        assert_eq!(r, Err("cancelled".to_string()));
+        assert!(fs::read_dir(&out).unwrap().count() > 0);
+        made.remove();
+        assert!(!out.exists());
+        fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
@@ -508,10 +579,11 @@ mod tests {
         let mut w = Writer::new(fs::File::create(d.join("o.zip")).unwrap());
         w.add_prepared(prepare("a.txt".into(), &d.join("a.txt")).unwrap()).unwrap();
         w.finish().unwrap();
-        let (mut total, mut seen) = (0, 0);
-        let r = extract(&d.join("o.zip"), &d.join("out"), |t| total = t, |n| { seen += n; false });
+        let (mut total, seen) = (0, std::sync::atomic::AtomicU64::new(0));
+        let r = extract(&d.join("o.zip"), &d.join("out"), |t| total = t, |n| { seen.fetch_add(n, std::sync::atomic::Ordering::Relaxed); false });
         assert_eq!(r, Err("cancelled".to_string()));
         assert_eq!(total, 3_000_000);
+        let seen = seen.into_inner();
         assert!(seen > 0 && seen < 3_000_000);
         let mut w = Writer::new(fs::File::create(d.join("p.zip")).unwrap());
         let e = w.add_stream("a.txt".into(), &d.join("a.txt"), |_| false).unwrap_err();

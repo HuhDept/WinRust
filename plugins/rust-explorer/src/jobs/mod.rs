@@ -145,6 +145,12 @@ fn foreground_io() {
     unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END) };
 }
 
+/// For threads that help a foreground job with the processor's work: the windows of all programs go first.
+pub(crate) fn behind_the_window() {
+    use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
+    unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL) };
+}
+
 /// What the progress dialog shows: operation, current file, counts, speed and remaining time.
 #[derive(Clone)]
 pub struct Snapshot {
@@ -270,7 +276,7 @@ use delete::{recycle_with};
 #[cfg(test)]
 use under::Under;
 pub use volume::{copy};
-pub(crate) use volume::{clear_seek_cache, drive_slot, seek_penalty, long_path};
+pub(crate) use volume::{clear_seek_cache, io_threads, drive_slot, seek_penalty, long_path};
 #[cfg(test)]
 use volume::{BIG, SEEK_CACHE, copy_file, copy_product};
 pub use walk::{free_name, can_fast_copy, clashes, is_folder_link, writable, same_volume};

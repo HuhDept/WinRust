@@ -83,7 +83,7 @@ pub(super) fn separate_disks(a: &Path, b: &Path) -> bool {
 /// spinning disk, four within one SSD, two when a probe could not tell, and the usual up-to-8 only when both ends are
 /// separate SSDs. A failed probe must never turn a slow disk into 8 parallel I/O
 /// streams, which is what made moving a big folder freeze the window and the taskbar.
-pub(super) fn io_threads(from: &[PathBuf], to: Option<&Path>) -> usize {
+pub(crate) fn io_threads(from: &[PathBuf], to: Option<&Path>) -> usize {
     let probes: Vec<Option<bool>> = from.iter().map(|p| seek_probe(p)).collect();
     let dest = to.map(seek_probe);
     if probes.contains(&Some(true)) || dest == Some(Some(true)) {

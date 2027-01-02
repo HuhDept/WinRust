@@ -1,4 +1,4 @@
-use super::*; use super::pick::chosen; use super::inflate::{bad, inflate}; use super::names::decode_name; use super::write::{U32_MAX, from_dos, set_mtime}; use std::{fs, io::{self, BufWriter, Read, Seek, SeekFrom}, path::{Component, Path, PathBuf}, time::{UNIX_EPOCH}};
+use super::*; use super::pick::chosen; use super::inflate::{bad, Inflater}; use super::names::decode_name; use super::write::{U32_MAX, from_dos, set_mtime}; use std::{collections::HashSet, fs, io::{self, Read, Seek, SeekFrom}, path::{Component, Path, PathBuf}, sync::{Mutex, MutexGuard, atomic::{AtomicBool, Ordering::Relaxed}, mpsc}, time::{SystemTime, UNIX_EPOCH}};
 // ---------- ZIP container: reading ----------
 
 use std::borrow::Cow;
@@ -173,7 +173,7 @@ pub fn dos_to_filetime(t: (u16, u16)) -> u64 {
 
 /// Unpacks the archive into `out` (created) and gives files and folders their stored times. Stops at the first bad entry.
 /// `total` is told the unpacked size of everything up front; `step` the bytes written in each step (false = stop, "cancelled").
-pub fn extract(archive: &Path, out: &Path, total: impl FnOnce(u64), step: impl FnMut(u64) -> bool) -> Result<(), String> {
+pub fn extract(archive: &Path, out: &Path, total: impl FnOnce(u64), step: impl Fn(u64) -> bool + Sync) -> Result<(), String> {
     extract_where(archive, out, None, total, step)
 }
 
@@ -184,7 +184,7 @@ pub fn extract_some(archive: &Path, names: &[String], out: &Path) -> Result<(), 
 }
 
 /// `extract_some` with progress: `total` gets the unpacked size once, `step` every chunk (false cancels).
-pub fn extract_some_with(archive: &Path, names: &[String], out: &Path, total: impl FnOnce(u64), step: impl FnMut(u64) -> bool) -> Result<(), String> {
+pub fn extract_some_with(archive: &Path, names: &[String], out: &Path, total: impl FnOnce(u64), step: impl Fn(u64) -> bool + Sync) -> Result<(), String> {
     if !super::browse::is_zip(archive) {
         return if super::browse::is_7z(archive) {
             super::browse::extract_some_7z(archive, names, out, total, step)
@@ -195,80 +195,175 @@ pub fn extract_some_with(archive: &Path, names: &[String], out: &Path, total: im
     extract_where(archive, out, Some(names), total, step)
 }
 
-fn extract_where(archive: &Path, out: &Path, names: Option<&[String]>, total: impl FnOnce(u64), step: impl FnMut(u64) -> bool) -> Result<(), String> {
+fn extract_where(archive: &Path, out: &Path, names: Option<&[String]>, total: impl FnOnce(u64), step: impl Fn(u64) -> bool + Sync) -> Result<(), String> {
     let mut made = Made::default();
-    let r = unpack(archive, out, names, total, step, &mut made);
+    let threads = match crate::jobs::io_threads(&[archive.to_path_buf()], Some(out)) {
+        few @ 1..=2 => few, // a spinning disk, or nobody knows
+        _ => std::thread::available_parallelism().map_or(4, |n| n.get()).min(8), // unpacking is work for the processor too
+    };
+    let r = unpack(archive, out, names, threads, total, step, &mut made);
     if r.as_ref().is_err_and(|e| e == "cancelled") { made.remove(); }
     r
 }
 
-fn unpack(archive: &Path, out: &Path, names: Option<&[String]>, total: impl FnOnce(u64), mut step: impl FnMut(u64) -> bool, made: &mut Made) -> Result<(), String> {
+pub(super) fn unpack(archive: &Path, out: &Path, names: Option<&[String]>, threads: usize, total: impl FnOnce(u64), step: impl Fn(u64) -> bool + Sync, made: &mut Made) -> Result<(), String> {
     let mut f = fs::File::open(archive).map_err(|e| e.to_string())?;
     let mut entries = vec![];
     chosen(&mut f, names, |name, e| entries.push((name, e))).map_err(|e| e.to_string())?;
     made.add(out);
     fs::create_dir_all(out).map_err(|e| e.to_string())?;
     total(entries.iter().map(|(_, e)| e.usize).sum());
+    let (queue, files) = mpsc::channel();
+    let work = Work { mark: super::mark::of(archive), step, made: Mutex::new(made), files: Mutex::new(files), cancelled: false.into(), failed: Mutex::new(None) };
+    let mut again = vec![]; // files whose name, case aside, an earlier one has: one after the other, each gets the next number
     let mut dirs = vec![];
-    let mark = super::mark::of(archive);
-    for (name, e) in entries {
-        let Some(path) = safe_path(out, &name)? else { continue };
-        if name.ends_with('/') || name.ends_with('\\') {
-            made.add(&path);
-            fs::create_dir_all(&path).map_err(|x| format!("{name}: {x}"))?;
-            dirs.push((path, from_dos(e.time)));
-            continue;
+    let planned = std::thread::scope(|s| {
+        for _ in 1..threads.min(entries.len()) {
+            let Ok(f) = fs::File::open(archive) else { break }; // each its own: the place to read from belongs to the handle
+            let work = &work;
+            s.spawn(move || {
+                crate::jobs::behind_the_window();
+                work.run(f);
+            });
         }
-        if e.flags & 1 != 0 {
-            return Err(format!("{name}: {}", winrust_common::tr!("rust_explorer.encrypted_entries_are_not_supported")));
+        // This thread makes the folders while the others unpack already, then it helps them. What stands before a bad entry
+        // is still unpacked.
+        let planned = work.plan(out, entries, queue, &mut again, &mut dirs);
+        work.run(f);
+        planned
+    });
+    work.result()?;
+    let mut f = fs::File::open(archive).map_err(|e| e.to_string())?;
+    let mut inflater = Inflater::new();
+    for file in &again { work.unpack_file(&mut f, file, &mut inflater)?; }
+    planned?;
+    for (p, t) in dirs.into_iter().rev().filter_map(|(p, t)| Some((p, t?))) {
+        set_mtime(&p, t); // last and deepest first: writing into a folder changes its time
+    }
+    Ok(())
+}
+
+/// An entry that is a file, and where it goes.
+struct Packed {
+    name: String,
+    e: Entry,
+    path: PathBuf,
+}
+
+/// What the threads that unpack one archive share.
+struct Work<'a, S> {
+    mark: Option<String>,
+    step: S,
+    made: Mutex<&'a mut Made>,
+    files: Mutex<mpsc::Receiver<(usize, Packed)>>, // in the archive's order, numbered
+    cancelled: AtomicBool,
+    failed: Mutex<Option<(usize, String)>>, // the first bad file in the archive's order; no new one is begun then
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl<S: Fn(u64) -> bool + Sync> Work<'_, S> {
+    fn stopped(&self) -> bool {
+        self.cancelled.load(Relaxed) || lock(&self.failed).is_some()
+    }
+
+    fn result(&self) -> Result<(), String> {
+        if self.cancelled.load(Relaxed) { return Err("cancelled".into()); }
+        lock(&self.failed).take().map_or(Ok(()), |(_, e)| Err(e))
+    }
+
+    fn step(&self, n: u64) -> bool {
+        let go_on = !self.cancelled.load(Relaxed) && (self.step)(n);
+        if !go_on { self.cancelled.store(true, Relaxed); }
+        go_on
+    }
+
+    /// Makes the folders and queues the files.
+    fn plan(&self, out: &Path, entries: Vec<(String, Entry)>, queue: mpsc::Sender<(usize, Packed)>, again: &mut Vec<Packed>, dirs: &mut Vec<(PathBuf, Option<SystemTime>)>) -> Result<(), String> {
+        let mut there = HashSet::from([out.to_path_buf()]);
+        let mut taken = HashSet::new();
+        for (i, (name, e)) in entries.into_iter().enumerate() {
+            if self.stopped() { break; }
+            let Some(path) = safe_path(out, &name)? else { continue };
+            let is_dir = name.ends_with('/') || name.ends_with('\\');
+            let dir = if is_dir { &path } else { path.parent().unwrap_or(out) };
+            let missing: Vec<_> = dir.ancestors().take_while(|d| !there.contains(*d)).map(Path::to_path_buf).collect();
+            for d in missing.into_iter().rev() {
+                match fs::create_dir(&d) {
+                    Ok(()) => lock(&self.made).note(d.clone()),
+                    Err(_) if d.is_dir() => {} // not ours
+                    Err(x) => return Err(format!("{name}: {x}")),
+                }
+                there.insert(d);
+            }
+            if is_dir {
+                dirs.push((path, from_dos(e.time)));
+                continue;
+            }
+            if e.flags & 1 != 0 {
+                return Err(format!("{name}: {}", winrust_common::tr!("rust_explorer.encrypted_entries_are_not_supported")));
+            }
+            let first = taken.insert(path.to_string_lossy().to_lowercase());
+            let file = Packed { name, e, path };
+            if first { let _ = queue.send((i, file)); } else { again.push(file); }
         }
+        Ok(())
+    }
+
+    /// Unpacks queued files until no more come.
+    fn run(&self, mut f: fs::File) {
+        let mut inflater = Inflater::new();
+        loop {
+            let next = lock(&self.files).recv(); // not in the loop's head: the lock would last as long as its body
+            let Ok((i, file)) = next else { return };
+            if self.stopped() { return; }
+            if let Err(e) = self.unpack_file(&mut f, &file, &mut inflater) {
+                let mut failed = lock(&self.failed);
+                if failed.as_ref().is_none_or(|(first, _)| i < *first) { *failed = Some((i, e)); }
+                return;
+            }
+        }
+    }
+
+    fn unpack_file(&self, f: &mut fs::File, file: &Packed, inflater: &mut Inflater) -> Result<(), String> {
+        let Packed { name, e, path } = file;
         let ctx = |x: io::Error| if x.kind() == io::ErrorKind::Interrupted { "cancelled".to_string() } else { format!("{name}: {x}") };
-        let lh = read_at(&mut f, e.offset, 30).map_err(ctx)?;
+        let lh = read_at(f, e.offset, 30).map_err(ctx)?;
         if u32_at(&lh, 0) != 0x0403_4b50 {
             return Err(format!("{name}: {}", winrust_common::tr!("rust_explorer.broken_local_header")));
         }
         let data = e.offset + 30 + u16_at(&lh, 26) as u64 + u16_at(&lh, 28) as u64;
         f.seek(SeekFrom::Start(data)).map_err(ctx)?;
-        let path = unused(path);
-        made.add(&path);
-        if let Some(d) = path.parent() {
-            fs::create_dir_all(d).map_err(ctx)?;
-        }
-        let mut w = BufWriter::with_capacity(1 << 20, fs::File::create(&path).map_err(ctx)?);
-        if let Some(m) = &mark { super::mark::put(&path, m); } // before set_modified: it changes the time
-        let src = io::BufReader::with_capacity(1 << 16, (&mut f).take(e.csize));
+        let (mut w, path) = create(path).map_err(ctx)?;
+        if let Some(m) = &self.mark { super::mark::put(&path, m); } // before set_modified: it changes the time
+        lock(&self.made).note(path);
+        let src = f.take(e.csize);
+        let mut step = |n| self.step(n);
         let (crc, size) = match e.method {
-            0 => {
-                let mut src = src;
-                let (mut crc, mut n, mut buf) = (0u32, 0u64, vec![0u8; 1 << 16]);
-                loop {
-                    let k = src.read(&mut buf).map_err(ctx)?;
-                    if k == 0 {
-                        break;
-                    }
-                    crc = crc32(crc, &buf[..k]);
-                    n += k as u64;
-                    w.write_all(&buf[..k]).map_err(ctx)?;
-                    if !step(k as u64) {
-                        return Err("cancelled".into());
-                    }
-                }
-                (crc, n)
-            }
-            8 => inflate(src, &mut w, &mut step).map_err(ctx)?,
+            0 => inflater.copy(src, &mut w, &mut step).map_err(ctx)?,
+            8 => inflater.run(src, &mut w, &mut step).map_err(ctx)?,
             m => return Err(format!("{name}: {}", winrust_common::trf!("rust_explorer.compression_method_is_not_supported", m = m))),
         };
-        let file = w.into_inner().map_err(|x| ctx(x.into_error()))?;
         if let Some(t) = from_dos(e.time) {
-            let _ = file.set_modified(t);
+            let _ = w.set_modified(t);
         }
-        drop(file);
+        drop(w);
         if crc != e.crc || size != e.usize {
             return Err(format!("{name}: {}", winrust_common::tr!("rust_explorer.the_data_is_damaged_checksum_or_size_dif")));
         }
+        Ok(())
     }
-    for (p, t) in dirs.into_iter().rev().filter_map(|(p, t)| Some((p, t?))) {
-        set_mtime(&p, t); // last and deepest first: writing into a folder changes its time
+}
+
+/// A new file: under another name when this one is taken, by an entry Windows takes for the same or by another program.
+fn create(path: &Path) -> io::Result<(fs::File, PathBuf)> {
+    let mut at = path.to_path_buf();
+    loop {
+        match fs::File::create_new(&at) {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && at.is_file() => at = unused(path.to_path_buf()),
+            r => return r.map(|f| (f, at)),
+        }
     }
-    Ok(())
 }

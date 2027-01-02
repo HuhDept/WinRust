@@ -13,6 +13,9 @@ impl Made {
         self.0.extend(missing);
     }
 
+    /// `path` was created just now, in a folder that was there or is noted already.
+    pub(super) fn note(&mut self, path: PathBuf) { self.0.push(path); }
+
     /// Deepest first; a folder that holds anything else stays.
     pub fn remove(self) {
         for p in self.0.into_iter().rev() {
