@@ -1,6 +1,6 @@
 //! rust-explorer: formatting, reading, diffing, and refreshing folder rows.
 
-use super::{auto_sizes_marker, group_by, pictures, sort_and_regroup, sort_rows};
+use super::{auto_sizes_marker, fill_icon_groups_at, group_by, pictures, sort_and_regroup, sort_rows, sync_group_state};
 use crate::*;
 
 /// A Shift-click moves the focus but leaves the start of the range on the last plain click.
@@ -33,15 +33,77 @@ fn shift_anchor_stays_on_the_plain_click_even_when_focus_moves_and_a_header_has_
     assert_eq!(anchor.indices(&rows[..1]), (None, None));
 }
 
-/// The list is sorted by `col` (Size or Availability) and its values keep arriving: sort again. Nothing to do in the
-/// thumbnail views, where those columns are not listed. False = a name box is open; its row must not move, so the
-/// caller tries again later.
+/// The list is sorted by `col` (Size, Availability or Length) and its values keep arriving: sort again. Nothing to do in the
+/// thumbnail views for the first two, which are not listed there; Length has no column and is offered in every view.
+/// False = a name box is open; its row must not move, so the caller tries again later.
 pub(crate) fn resort_by_column(list: HWND, col: usize) -> bool {
-    if ST.with_borrow(|st| st.thumbs || st.grouped_icons) { return true; }
+    let (pictures, grouped) = ST.with_borrow(|st| (st.thumbs || st.grouped_icons, st.grouped_icons));
+    if pictures && col != sort_extra::DURATION_COL { return true; }
     if unsafe { SendMessageW(list, LVM_GETEDITCONTROL, 0, 0) } != 0 { return false; }
+    let keep = if grouped { super::select::chosen() } else { vec![] };
+    sync_group_state(); // a group folded meanwhile stays folded
     let n = resort(list, col, SORT_ASC.load(Relaxed));
+    if pictures {
+        if !search_live() { pictures::renumber(); } // as in `sort_column`: it would stop the search
+        if grouped {
+            let mut at = POINT { x: 0, y: 0 };
+            let y = (put(list, LVM_GETORIGIN, 0, &mut at as *mut _ as isize) != 0).then_some(at.y);
+            unsafe {
+                fill_icon_groups_at(list, y); // its items are its own copies, without a selection afterwards
+                super::select::set_selection(&keep, false);
+            }
+        } else if !viewmode::list() {
+            unsafe { ui::thumb_spacing(list) }; // rows moved: fit their labels again
+        }
+    }
     if n > 0 { put(list, LVM_REDRAWITEMS, 0, n as isize - 1); }
     true
+}
+
+#[test]
+fn lengths_that_arrive_late_sort_the_picture_views_too() {
+    use windows_sys::Win32::UI::Controls::*;
+    let _list_lock = wm::LISTING_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let film = |name: &str, duration| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 1, time: 0, created: 0, duration: Some(duration), icon: -1, thumb: -2, hdr: false, grp: 0 };
+    let order = || ST.with_borrow(|st| st.rows.iter().map(|r| r.name.rsplit('\\').next().unwrap().to_string()).collect::<Vec<_>>());
+    unsafe {
+        InitCommonControlsEx(&INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_LISTVIEW_CLASSES });
+        for grouped in [false, true] {
+            let style = WS_POPUP | LVS_ICON | if grouped { LVS_SHAREIMAGELISTS } else { LVS_OWNERDATA };
+            let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), style, 0, 0, 800, 500, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), ptr::null());
+            assert!(!list.is_null());
+            ST.with_borrow_mut(|st| {
+                (st.list, st.thumbs, st.grouped_icons, st.dir) = (list, true, grouped, if grouped { HOME } else { r"C:\LengthSortTest" }.into()); // Home has headings in a test too
+                if grouped { st.glist = list; } else { st.main_list = list; }
+                st.rows = vec![film(r"C:\Films\a.mp4", 9), film(r"C:\Films\b.mp4", 1), film(r"C:\Films\c.mp4", 5)];
+                st.groups = if grouped { home::group_titles() } else { vec![] };
+            });
+            if grouped { fill_icon_groups_at(list, None); } else { put(list, LVM_SETITEMCOUNT, 3, 0); }
+            let mut chosen: LVITEMW = std::mem::zeroed();
+            (chosen.state, chosen.stateMask) = (LVIS_SELECTED, LVIS_SELECTED);
+            put(list, LVM_SETITEMSTATE, 0, &chosen as *const _ as isize);
+
+            assert!(resort_by_column(list, 3) && resort_by_column(list, 4));
+            assert_eq!(order(), ["a.mp4", "b.mp4", "c.mp4"], "size and availability are not listed there");
+            assert!(resort_by_column(list, sort_extra::DURATION_COL));
+            assert_eq!(order(), ["b.mp4", "c.mp4", "a.mp4"], "grouped: {grouped}");
+            let selected = [0, 1, 2].map(|i| put(list, LVM_GETITEMSTATE, i, LVIS_SELECTED as isize) != 0);
+            assert_eq!(selected, [false, false, true], "a.mp4 stays chosen, grouped: {grouped}");
+            if grouped {
+                let mut text = [0u16; 32];
+                let mut item: LVITEMW = std::mem::zeroed();
+                (item.pszText, item.cchTextMax) = (text.as_mut_ptr(), 32);
+                put(list, LVM_GETITEMTEXTW, 0, &mut item as *mut _ as isize);
+                assert!(wstr(text.as_ptr()).rsplit('\\').next().unwrap().starts_with('b'), "the list's own items moved as well");
+            }
+            ST.with_borrow_mut(|st| {
+                (st.list, st.main_list, st.glist, st.thumbs, st.grouped_icons) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), false, false);
+                st.rows.clear();
+                st.groups.clear();
+            });
+            DestroyWindow(list);
+        }
+    }
 }
 
 /// Sorts the rows with the selection and the focus kept on the same items (by name), so the chosen rows stay chosen when
