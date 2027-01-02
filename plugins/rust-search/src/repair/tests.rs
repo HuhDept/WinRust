@@ -72,3 +72,13 @@ fn registration_race_or_start_failure_is_reported_without_retrying() {
         assert_eq!(result.unwrap_err(), error);
     }
 }
+
+#[test]
+fn restart_only_a_matching_idle_index() {
+    let valid = (EXE.to_string(), format!("-d X --serve --allow {SID}"));
+    assert!(restartable(&valid, EXE, 'X', SID, true));
+    assert!(!restartable(&valid, EXE, 'X', SID, false));
+    assert!(!restartable(&valid, EXE, 'D', SID, true));
+    assert!(!restartable(&valid, EXE, 'X', "S-1-5-18", true));
+    assert!(!restartable(&valid, "other.exe", 'X', SID, true));
+}

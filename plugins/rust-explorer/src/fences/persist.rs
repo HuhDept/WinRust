@@ -11,6 +11,7 @@ pub(crate) fn save_text(fences: &[Fence]) -> String {
         s.push_str(&format!("fence\t{}\t{}\t{}\t{}\n", f.x, f.y, f.w, f.h));
         // its own line so builds before the active-tab memory keep reading this file (they ignore unknown lines)
         s.push_str(&format!("active\t{}\n", f.active));
+        if f.locked { s.push_str("locked\t1\n"); }
         for sh in &f.sheets {
             let title = sh.title.replace('\t', " ");
             match &sh.folder {
@@ -49,11 +50,15 @@ pub(crate) fn load_text(s: &str) -> Vec<Fence> {
         match f[0] {
             "fence" if f.len() == 5 => {
                 let n = |i: usize| f[i].parse::<i32>().unwrap_or(0);
-                out.push((Fence { sheets: vec![], active: 0, x: n(1), y: n(2), w: n(3), h: n(4).max(sc(80)), hwnd: std::cell::Cell::new(0), sel: std::cell::RefCell::new(Selection::default()) }, None));
+                out.push((Fence { sheets: vec![], active: 0, x: n(1), y: n(2), w: n(3), h: n(4).max(min_fence_height()), locked: false, hwnd: std::cell::Cell::new(0), sel: std::cell::RefCell::new(Selection::default()) }, None));
             }
             "active" if f.len() == 2 => {
                 let Some((_, saved)) = out.last_mut() else { continue };
                 *saved = Some(f[1].parse::<usize>().unwrap_or(0));
+            }
+            "locked" if f.len() == 2 => {
+                let Some((last, _)) = out.last_mut() else { continue };
+                last.locked = f[1].trim() == "1";
             }
             "sheet" if f.len() >= 5 => {
                 let Some((last, _)) = out.last_mut() else { continue };
@@ -65,11 +70,11 @@ pub(crate) fn load_text(s: &str) -> Vec<Fence> {
                     (None, f.get(3).copied().unwrap_or("icons"), f.get(4).copied().unwrap_or("100"))
                 };
                 let view = if view_s == "list" { View::List } else { View::Icons };
-                last.sheets.push(Sheet { title: f[1].into(), items: vec![], folder, watch: None, view, scale: parse_scale(scale_s) });
+                last.sheets.push(Sheet { title: f[1].into(), items: vec![], folder, watch: None, view, first_row: 0, scale: parse_scale(scale_s) });
             }
             "item" if f.len() == 2 => {
                 let Some((last, _)) = out.last_mut() else { continue };
-                if let Some(sh) = last.sheets.last_mut() { if sh.items.len() < MAX_ITEMS { sh.items.push(f[1].into()); } }
+                if let Some(sh) = last.sheets.last_mut() && sh.items.len() < MAX_ITEMS { sh.items.push(f[1].into()); }
             }
             _ => {}
         }
@@ -83,21 +88,23 @@ pub(crate) fn load_text(s: &str) -> Vec<Fence> {
         // Mapping now defaults the tab title to the folder's own name. Migrate mirrors saved by earlier builds while
         // their title is still the generated blank-sheet name ("Fence 6" / "收纳格 6"); custom names are preserved.
         for sh in &mut f.sheets {
-            if let Some(folder) = sh.folder.as_deref() {
-                if looks_auto_sheet_title(&sh.title) {
-                    if let Some(name) = folder_sheet_title(folder) { sh.title = name; }
-                }
-            }
+            if let Some(folder) = sh.folder.as_deref()
+                && looks_auto_sheet_title(&sh.title)
+                    && let Some(name) = folder_sheet_title(folder) { sh.title = name; }
         }
         f
     }).collect()
 }
 
-/// True for the names generated when adding a blank sheet (`<Fence word> <number>`), so a mirror created before the
-/// default-title behavior can be renamed on load without overwriting a name the user chose deliberately.
+/// True for the names generated when adding a blank sheet (`<Icon group word> <number>`, or the legacy words), so a
+/// mirror created before the default-title behavior can be renamed on load without overwriting a name the user chose deliberately.
 pub(crate) fn looks_auto_sheet_title(title: &str) -> bool {
     let Some((prefix, number)) = title.rsplit_once(' ') else { return false };
-    !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()) && matches!(prefix.to_lowercase().as_str(), "fence" | "вкладка" | "фенс" | "收纳格" | "收納格")
+    if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) { return false; }
+    let prefix = prefix.to_lowercase();
+    matches!(prefix.as_str(), "fence" | "icon group" | "вкладка" | "фенс" | "收纳格" | "收納格")
+        || prefix == tr!("rust_explorer.fence").to_lowercase()
+        || prefix == tr!("rust_explorer.fence_2").to_lowercase()
 }
 
 /// The text of the fences file, empty before the first fence. None = the file is there but cannot be read now: it must not be

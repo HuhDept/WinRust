@@ -22,14 +22,17 @@ impl IDropSource_Impl for PlainDropSource_Impl {
 /// Starts an OLE drag of `paths`. A non-null `list` supplies the shell's default drag image; desktop icon drags
 /// pass null and draw their own live, snapped target preview.
 pub fn drag(h: *mut c_void, list: *mut c_void, paths: &[PathBuf]) -> Result<()> {
+    let hwnd = HWND(h);
+    let data = drag_data(hwnd, paths)?;
+    drag_object(hwnd, list, &data, DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK)
+}
+
+pub(super) fn drag_object(hwnd: HWND, list: *mut c_void, data: &IDataObject, allowed: DROPEFFECT) -> Result<()> {
     unsafe {
-        let hwnd = HWND(h);
-        let data = drag_data(hwnd, paths)?;
-        let allowed = DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK;
         if list.is_null() {
             let src: IDropSource = PlainDropSource.into();
             let mut eff = DROPEFFECT_NONE;
-            DoDragDrop(&data, &src, allowed, &mut eff).ok()?;
+            DoDragDrop(data, &src, allowed, &mut eff).ok()?;
             return Ok(());
         }
         if let Ok(helper) = CoCreateInstance::<_, IDragSourceHelper>(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER) {
@@ -43,9 +46,9 @@ pub fn drag(h: *mut c_void, list: *mut c_void, paths: &[PathBuf]) -> Result<()> 
             } else {
                 None
             };
-            let _ = helper.InitializeFromWindow(Some(HWND(list)), ppt, &data);
+            let _ = helper.InitializeFromWindow(Some(HWND(list)), ppt, data);
         }
-        SHDoDragDrop(Some(hwnd), &data, None, allowed)?;
+        SHDoDragDrop(Some(hwnd), data, None, allowed)?;
         Ok(())
     }
 }
@@ -135,8 +138,8 @@ fn run_virtual_drop_worker(job: VirtualDropJob) -> crate::actions::ShellTransfer
 
 pub(super) fn drop_virtual_folder(main: isize, data: &IDataObject, dir: &PathBuf, pt: POINTL, keys: MODIFIERKEYS_FLAGS, allowed: DROPEFFECT) -> Result<DROPEFFECT> {
     let eff_hint = virtual_drop_effect(allowed);
-    if main != 0 && eff_hint != DROPEFFECT_NONE {
-        if let Some(async_id) = super::drop_async::begin_async_drop(Some(data), eff_hint) {
+    if main != 0 && eff_hint != DROPEFFECT_NONE
+        && let Some(async_id) = super::drop_async::begin_async_drop(Some(data), eff_hint) {
             match super::drop_async::MarshaledDataObject::marshal(data) {
                 Ok(marshaled) => {
                     let pidls = super::portable::marshal_portable(&[], dir);
@@ -155,7 +158,6 @@ pub(super) fn drop_virtual_folder(main: isize, data: &IDataObject, dir: &PathBuf
                 Err(_) => super::drop_async::end_async_drop(Some(async_id), false),
             }
         }
-    }
     let h = HWND(main as *mut c_void);
     let eff = drop_virtual_folder_sync(h, data, dir, pt, keys, allowed)?;
     if eff != DROPEFFECT_NONE { crate::undo::record_unsupported(); }
@@ -179,7 +181,7 @@ pub(super) fn hdrop_paths(o: &IDataObject) -> Result<Vec<PathBuf>> {
     }
 }
 
-fn drag_data(hwnd: HWND, paths: &[PathBuf]) -> Result<IDataObject> {
+pub(super) fn drag_data(hwnd: HWND, paths: &[PathBuf]) -> Result<IDataObject> {
     let data: IDataObject = ui(hwnd, paths)?;
     // Advertise async drop capability so Shell targets (including right-drag CFSFolder) transfer off our UI thread.
     if let Ok(cap) = data.cast::<IDataObjectAsyncCapability>() {

@@ -206,6 +206,12 @@ pub(crate) fn run_shell() {
         start_shell_explorer();
         std::process::exit(0);
     }
+    // Check topbar policy and executable presence before spawning ShellAppRuntime, rs-desktop, autostart, or RunOnce (#5233).
+    if !bar_up() && !bar_running()
+        && let Some((reason, persist)) = crate::overlay_boot::precheck_direct_shell_block()
+    {
+        fallback_to_explorer_and_exit(false, persist, &format!("shell: topbar skipped before desktop ({reason})"));
+    }
     start_app_runtime();
     watch_stray_windows(true); // Explorer is gone here: keep its dialogs on screen (#191) and park minimized stubs by event
     // without explorer a minimized window is drawn as a little caption stub on the desktop (apps started with
@@ -229,7 +235,17 @@ pub(crate) fn run_shell() {
     thread::sleep(Duration::from_secs(4)); // topbar may already have been started by its own Run entry
     set_wallpaper();
     // Prefer the installed task, just like overlay mode. User-mode installs fall back to a direct launch.
-    crate::overlay_boot::start_topbar_fast();
+    if !bar_running() {
+        match crate::overlay_boot::start_topbar_fast() {
+            crate::overlay_boot::TopbarStart::StartedOrRunning => {}
+            crate::overlay_boot::TopbarStart::Skipped(reason) => {
+                fallback_to_explorer_and_exit(false, should_persist_fallback(reason), &format!("shell: topbar skipped ({reason:?})"));
+            }
+            crate::overlay_boot::TopbarStart::SpawnFailed => {
+                fallback_to_explorer_and_exit(false, true, "shell: topbar spawn failed");
+            }
+        }
+    }
     let hotkeys = find_exe("reshell.exe"); // lives in topbar's folder, not ours
     if hotkeys.exists() { log(&format!("reshell spawn -> {:?}", quiet(&hotkeys).spawn().map(|_| ()))); }
     // Wait briefly for topbar to come up before dismissing the Winlogon logon screen.
@@ -243,34 +259,26 @@ pub(crate) fn run_shell() {
     hotkey_loop();
 }
 
-/// Nothing the system accepted for a hotkey slot yet (a packed shortcut is at most 0x000F_FFFF: `Shortcut::pack` keeps
-/// 4 bits of modifiers and 16 of virtual key).
-pub(crate) const NEVER_APPLIED: u32 = u32::MAX;
-
-/// Whether a hotkey slot whose last *accepted* shortcut is `applied` must try `want` again (`false` = the system already
-/// holds that shortcut). `applied` is what `RegisterHotKey` accepted, never merely what was requested: when the overlay
-/// starts next to an Explorer that is still the shell, Explorer holds Win+D and Win+E, so `RegisterHotKey` fails with
-/// ERROR_HOTKEY_ALREADY_REGISTERED (1409, seen on Windows 11 26300). The overlay ends Explorer shortly after, so the 30 s
-/// timer has to try again instead of treating the failed call as done (#1829).
-pub(crate) fn wants_hotkey(applied: u32, want: u32) -> bool {
-    applied != want
-}
-
-/// The state to keep after one try: the shortcut the system accepted (`ok`), else the one applied before, so the next
-/// tick retries. A disabled shortcut needs no `RegisterHotKey` call and counts as accepted.
-pub(crate) fn hotkey_applied(applied: u32, want: u32, ok: bool) -> u32 {
-    if ok { want } else { applied }
-}
-
 /// Show desktop (default Win+D) and the file manager (Win+E) for sessions where Explorer is not the shell; the keys are the
 /// configurable ones (rust-shortcuts) and follow a change at once. Never returns.
 pub(crate) fn hotkey_loop() {
     use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
     use winrust_common::shortcuts::{self as sc, Action};
-    use windows_sys::Win32::{Foundation::{LPARAM, WPARAM, HWND as H}, System::LibraryLoader::GetModuleHandleW, UI::Input::KeyboardAndMouse::UnregisterHotKey};
-    // what the system accepted per slot, not what was asked for: a failed RegisterHotKey stays pending and is retried on the
-    // 30 s timer (once per slot per tick, no faster) until Explorer has let go of Win+D / Win+E
-    static APPLIED: [AtomicU32; 2] = [const { AtomicU32::new(NEVER_APPLIED) }; 2];
+    use crate::hotkey_plan::{effective_files, reconcile, current_message};
+    use windows_sys::Win32::{Foundation::{LPARAM, WPARAM, HWND as H, GetLastError, ERROR_HOTKEY_NOT_REGISTERED}, System::LibraryLoader::GetModuleHandleW, UI::Input::KeyboardAndMouse::UnregisterHotKey};
+    const ACTIONS: [Action; 2] = [Action::ShellShowDesktop, Action::ShellOpenFiles];
+    // Actual registrations, not the last requested binding. Zero means no shortcut is registered.
+    static APPLIED: [AtomicU32; 2] = [const { AtomicU32::new(0) }; 2];
+    fn desired(a: Action) -> sc::Shortcut {
+        let s = sc::cached(a);
+        if a == Action::ShellOpenFiles {
+            // If replacement was turned off since this shell started, leave default Win+E to other programs.
+            // A user's explicit remap (and the legacy standalone shell with no switch) keeps working.
+            let off = winrust_common::reg::get_dword(r"HKCU\Software\rs-shell", "ReplaceExplorer") == Some(0);
+            return sc::Shortcut::unpack(effective_files(s.pack(), a.default().pack(), off));
+        }
+        s
+    }
     unsafe extern "system" fn proc(h: H, m: u32, w: WPARAM, l: LPARAM) -> isize {
         if m == winrust_common::shortcuts::msg() || m == WM_TIMER {
             winrust_common::shortcuts::reload();
@@ -280,17 +288,14 @@ pub(crate) fn hotkey_loop() {
         unsafe { DefWindowProcW(h, m, w, l) }
     }
     unsafe fn sync(h: H) {
-        for (idx, (id, a)) in [(1, Action::ShellShowDesktop), (2, Action::ShellOpenFiles)].into_iter().enumerate() {
-            let s = sc::get(a);
-            let want = s.pack();
+        for (idx, a) in ACTIONS.into_iter().enumerate() {
+            let id = idx as i32 + 1;
+            let s = desired(a);
             let applied = APPLIED[idx].load(Relaxed);
-            if !wants_hotkey(applied, want) {
-                continue;
-            }
-            unsafe { UnregisterHotKey(h, id) };
-            // a disabled shortcut needs no call; one still held elsewhere (Explorer while it is the shell) fails and is retried
-            let ok = s.is_none() || unsafe { RegisterHotKey(h, id, s.mods | MOD_NOREPEAT, s.vk) } != 0;
-            APPLIED[idx].store(hotkey_applied(applied, want, ok), Relaxed);
+            APPLIED[idx].store(reconcile(applied, s.pack(),
+                || unsafe { UnregisterHotKey(h, id) != 0 || GetLastError() == ERROR_HOTKEY_NOT_REGISTERED },
+                || unsafe { RegisterHotKey(h, id, s.mods | MOD_NOREPEAT, s.vk) != 0 },
+            ), Relaxed);
         }
     }
     unsafe {
@@ -301,17 +306,26 @@ pub(crate) fn hotkey_loop() {
         let win = CreateWindowExW(WS_EX_TOOLWINDOW, cls.as_ptr(), ptr::null(), WS_POPUP, 0, 0, 0, 0, ptr::null_mut(), ptr::null_mut(), hi, ptr::null());
         winrust_common::shortcuts::allow_broadcast(win as _);
         SetTimer(win, 1, 30_000, None);
+        sc::reload();
         sync(win);
         let mut m: MSG = std::mem::zeroed();
         while winrust_common::msg::next(&mut m) {
-            match (m.message == WM_HOTKEY).then_some(m.wParam) {
-                Some(1) => winrust_common::desktop::toggle_shortcut(), // primary-only when the user opted in
-                Some(2) => {
-                    let fm = find_explorer_exe().unwrap_or_else(|| "explorer.exe".into());
-                    let _ = quiet(fm).spawn();
+            if m.message == WM_HOTKEY && m.hwnd == win && matches!(m.wParam, 1 | 2) {
+                let idx = m.wParam - 1;
+                // A queued WM_HOTKEY can arrive ahead of the settings broadcast. Read the current setting
+                // before dispatching, and release a now-disabled registration instead of launching its old action.
+                sc::reload();
+                let want = desired(ACTIONS[idx]).pack();
+                if APPLIED[idx].load(Relaxed) != want { sync(win); }
+                if current_message(APPLIED[idx].load(Relaxed), want, m.lParam as u32) {
+                    if idx == 0 {
+                        winrust_common::desktop::toggle_shortcut(); // primary-only when the user opted in
+                    } else {
+                        let fm = find_explorer_exe().unwrap_or_else(|| "explorer.exe".into());
+                        let _ = quiet(fm).spawn();
+                    }
                 }
-                _ => { TranslateMessage(&m); DispatchMessageW(&m); }
-            }
+            } else { TranslateMessage(&m); DispatchMessageW(&m); }
         }
     }
 }
@@ -319,6 +333,28 @@ pub(crate) fn hotkey_loop() {
 /// Bounds the supervisor wait to 1 s when the minimized-window WinEvent hooks are not active so periodic `EnumWindows(park)` still runs.
 pub(crate) fn park_poll_wait_ms(base_ms: u32, hooks_active: bool) -> u32 {
     if hooks_active { base_ms } else { base_ms.min(1_000) }
+}
+
+fn should_persist_fallback(reason: winrust_common::topbar_task::SkipReason) -> bool {
+    matches!(reason, winrust_common::topbar_task::SkipReason::Disabled)
+}
+
+fn fallback_to_explorer_and_exit(restore_bar: bool, persist_fallback: bool, reason: &str) -> ! {
+    // Hand the session to explorer and clear any custom Winlogon\Shell. Only set ShellFallback=1 on
+    // persistent failures/disabled policy so a transient pause or Task Scheduler glitch does not stick.
+    if restore_bar {
+        let _ = quiet(find_exe("topbar.exe")).arg("--restore").creation_flags(NO_WINDOW).status();
+    }
+    let desk_ok = crate::desktop_restore::stop_rs_desktop();
+    if persist_fallback {
+        let _ = winrust_common::reg::set_dword(r"HKCU\Software\rs-shell", "ShellFallback", 1);
+    }
+    let r = winrust_common::proc::start_shell_explorer_fallback();
+    let confirmed = r.is_ok() && crate::desktop_restore::wait_for_explorer_shell_and_tray(Duration::from_secs(10));
+    log(&format!("explorer fallback shell started -> {:?} desktop_stopped={desk_ok} confirmed={confirmed}", r.as_ref().map(|_| ())));
+    log(&format!("{reason}, {}", crate::desktop_restore::recovery_label(confirmed)));
+    signal_winlogon_shell_ready();
+    std::process::exit(0);
 }
 
 /// Keeps topbar alive via `WaitForMultipleObjects` on its process handle (0% CPU at rest and instant recovery when
@@ -355,18 +391,19 @@ pub(crate) fn supervise() {
             BarAction::Ok | BarAction::Wait => {}
             BarAction::Respawn => {
                 missing = None;
-                crate::overlay_boot::start_topbar_fast();
+                match crate::overlay_boot::start_topbar_fast() {
+                    crate::overlay_boot::TopbarStart::StartedOrRunning => {}
+                    crate::overlay_boot::TopbarStart::Skipped(reason) => {
+                        fallback_to_explorer_and_exit(false, should_persist_fallback(reason), &format!("shell: topbar skipped ({reason:?})"));
+                    }
+                    crate::overlay_boot::TopbarStart::SpawnFailed => {
+                        fallback_to_explorer_and_exit(false, true, "shell: topbar spawn failed");
+                    }
+                }
                 unsafe { EnumWindows(Some(park), 0) };
             }
             BarAction::RestoreAndExit => {
-                log("shell: topbar keeps dying, system shell restored");
-                // topbar will not stay up: hand the session to explorer, clear any custom Winlogon\Shell, and mark fallback
-                // per-user so the installer and settings toggle do not re-arm the failing shell on the next update.
-                let _ = quiet(find_exe("topbar.exe")).arg("--restore").creation_flags(NO_WINDOW).status();
-                let _ = winrust_common::reg::set_dword(r"HKCU\Software\rs-shell", "ShellFallback", 1);
-                let r = winrust_common::proc::start_shell_explorer_fallback();
-                log(&format!("explorer fallback shell started -> {:?}", r.map(|_| ())));
-                std::process::exit(0);
+                fallback_to_explorer_and_exit(true, true, "shell: topbar keeps dying");
             }
         }
     }
@@ -375,7 +412,6 @@ pub(crate) fn supervise() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use winrust_common::shortcuts::{Action, NONE};
 
     #[test]
     fn safe_mode_detects_clean_boot_values() {
@@ -401,35 +437,11 @@ mod tests {
     }
 
     #[test]
-    fn a_hotkey_explorer_still_holds_is_retried_until_it_takes() {
-        let win_e = Action::ShellOpenFiles.default().pack();
-        let mut applied = NEVER_APPLIED;
-        // overlay start while Explorer is the shell and holds Win+E: RegisterHotKey fails with error 1409
-        assert!(wants_hotkey(applied, win_e));
-        applied = hotkey_applied(applied, win_e, false);
-        assert_eq!(applied, NEVER_APPLIED, "a failed call must not be remembered as applied");
-        // every 30 s tick keeps trying while Explorer runs ...
-        for _ in 0..3 {
-            assert!(wants_hotkey(applied, win_e), "still pending");
-            applied = hotkey_applied(applied, win_e, false);
-        }
-        // ... and once Explorer has ended, the next tick registers it and the slot then stays quiet
-        assert!(wants_hotkey(applied, win_e));
-        applied = hotkey_applied(applied, win_e, true);
-        assert!(!wants_hotkey(applied, win_e));
-        // a shortcut the user changes is tried at once
-        let win_d = Action::ShellShowDesktop.default().pack();
-        assert!(wants_hotkey(applied, win_d));
-        // turning it off unregisters without a RegisterHotKey call (ok) and is not retried
-        let off = NONE.pack();
-        assert!(wants_hotkey(applied, off));
-        applied = hotkey_applied(applied, off, true);
-        assert!(!wants_hotkey(applied, off));
-        // turning it back on is tried again
-        assert!(wants_hotkey(applied, win_e));
-        // a shortcut another program now owns keeps its pending state instead of being dropped
-        assert_eq!(hotkey_applied(win_e, win_d, false), win_e);
-        assert!(wants_hotkey(hotkey_applied(win_e, win_d, false), win_d));
+    fn only_disabled_skip_persists_shell_fallback() {
+        use winrust_common::topbar_task::SkipReason;
+        assert!(should_persist_fallback(SkipReason::Disabled));
+        assert!(!should_persist_fallback(SkipReason::Paused));
+        assert!(!should_persist_fallback(SkipReason::Inaccessible));
     }
 
     #[test]

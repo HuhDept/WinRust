@@ -173,7 +173,7 @@ pub(crate) fn active_version() -> Option<String> {
 
 /// Returns `true` when `row` corresponds to `entry`.
 pub(crate) fn matches_row(entry: Entry, row: &Row) -> bool {
-    let row = match row { Row::Hint(inner, _) => inner.as_ref(), r => r };
+    let row = match row { Row::Hint(inner, _) | Row::Reveal(_, _, inner) => inner.as_ref(), r => r };
     match entry.target {
         Target::AdaptiveBrightness => matches!(row, Row::Switch(_, _, Op::AdaptiveBrightness)),
         Target::MoreSound => matches!(row, Row::Item(_, _, Cmd::ControlApplet("mmsys.cpl"))),

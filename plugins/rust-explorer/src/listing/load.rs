@@ -133,12 +133,12 @@ pub(super) fn load_rows(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTim
         for row in rows.iter_mut().filter(|r| r.dir && !r.hdr) { row.size = SIZE_UNKNOWN; }
     }
     let groups = if home_page { home::group_titles() } else { group_titles(&rows, by) };
-    let _frozen = (!same && !desk()).then(|| ui::freeze(h)).flatten(); // another folder comes up in one piece
+    let _frozen = (!desk()).then(|| ui::freeze(h)).flatten(); // keep column layout and item count atomic with zero width flash
     let mut hidden = if grouped_icons || list_mode { vec![] } else { insert_headers(&mut rows, &groups, &collapsed) };
     SEEN_CHANGE.set(seen);
     if !desk() { before_load(same); } else { crate::shell_badges::forget_answers(); }
     ABSORB_POLLS.set(0);
-    if !desk() { unsafe { SetWindowTextW(h, w(&address_text(&dir)).as_ptr()) }; }
+    if !desk() { unsafe { SetWindowTextW(h, w(&title_path::text(&dir, title_path::short())).as_ptr()) }; }
     // Capture grouped icon scroll origin BEFORE list_view/LVM_SETVIEW can reset it (#3611).
     let keep_group_y = if !desk() && same && grouped_icons && old_active == ST.with_borrow(|st| st.glist) {
         let mut p = POINT { x: 0, y: 0 };

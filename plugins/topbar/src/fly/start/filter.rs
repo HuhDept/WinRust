@@ -265,11 +265,10 @@ pub(in crate::fly) fn enter_choice(pointer_inside: bool, hover: Option<EnterHove
             None => {}
         }
     }
-    if !chosen {
-        if let Some(i) = first_favorite {
+    if !chosen
+        && let Some(i) = first_favorite {
             return EnterTarget::Favorite(i);
         }
-    }
     EnterTarget::Row(selected)
 }
 

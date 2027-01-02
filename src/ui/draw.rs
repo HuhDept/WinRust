@@ -93,7 +93,7 @@ impl Ui {
         SetTextColor(self.dc, color);
         SetBkMode(self.dc, TRANSPARENT as i32);
         let mut r = RECT { left: self.px(b[0]), top: self.px(b[1]), right: self.px(b[2]), bottom: self.px(b[3]) };
-        DrawTextW(self.dc, wide(s).as_ptr(), -1, &mut r, flags | DT_NOPREFIX);
+        DrawTextW(self.dc, wide(&winrust_common::bidi::display(s)).as_ptr(), -1, &mut r, flags | DT_NOPREFIX);
         SelectObject(self.dc, of);
         DeleteObject(f);
     }
@@ -145,9 +145,11 @@ pub(crate) fn tile_color(name: &str) -> u32 {
         "rtaskmgr-win32" => rgb(48, 209, 88),
         "topbar" => rgb(94, 92, 230),
         "rust-explorer" | "rust-explorer-app" => rgb(255, 159, 10),
+        "winrust-shot" => rgb(255, 105, 97),
         "wiztree" => rgb(191, 90, 242),
         "photoview" => rgb(255, 55, 95),
         "rust-shortcuts" => rgb(50, 173, 230),
+        "mod-store" => rgb(175, 82, 222),
         "wintools" => rgb(48, 176, 199),
         "debloat" => rgb(100, 210, 255),
         "purge" => rgb(255, 69, 58),

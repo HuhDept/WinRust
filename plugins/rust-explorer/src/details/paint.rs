@@ -9,12 +9,11 @@ pub(super) unsafe fn copy_selection(h: HWND) -> bool {
         let (a, b) = (a.min(s.text.len()), b.min(s.text.len()));
         (a < b).then(|| s.text[a..b].iter().collect::<String>())
     }));
-    if let Some(t) = text {
-        if !t.is_empty() {
+    if let Some(t) = text
+        && !t.is_empty() {
             let _ = sh::clip_text(h as _, &t);
             return true;
         }
-    }
     false
 }
 
@@ -76,12 +75,12 @@ pub(super) unsafe fn paint(h: HWND) {
     // capped and narrows with it; other files show their 48 DIP type icon
     if info.pic {
         match geo.shown {
-            Shown::Image(b) => paint_image(dc, b as HBITMAP, geo.pad, geo.pad, geo.pic_w, geo.pic_h),
-            Shown::Failed => paint_icon(dc, info.icon, geo.pad, geo.pad, geo.icon_px),
+            Shown::Image(b) => paint_image(dc, b as HBITMAP, geo.pad, geo.top_pad, geo.pic_w, geo.pic_h),
+            Shown::Failed => paint_icon(dc, info.icon, geo.pad, geo.top_pad, geo.icon_px),
             Shown::Pending => {}
         }
     } else {
-        paint_icon(dc, info.icon, geo.pad, geo.pad, geo.icon_px);
+        paint_icon(dc, info.icon, geo.pad, geo.top_pad, geo.icon_px);
     }
 
     let mut layout = build_layout(dc, &info, &geo);
@@ -159,7 +158,8 @@ pub(super) unsafe fn paint(h: HWND) {
     let edge = if info.can_props { pal().line } else { ui::mix(pal().line, pal().bg, 0.4) };
     ui::fill(dc, btn, ui::mix(edge, pal().text, 0.18 * t), sc(8));
     let inner = RECT { left: btn.left + 1, top: btn.top + 1, right: btn.right - 1, bottom: btn.bottom - 1 };
-    let base = if info.can_props { ui::mix(ui::mix(ui::pill(), pal().hover, t), pal().accent, 0.35 * p) } else { ui::mix(ui::pill(), pal().bg, 0.3) };
+    let hover_bg = ui::chrome_hover_color(ui::pill(), winrust_common::style::style().light(), pal().accent, pal().hover);
+    let base = if info.can_props { ui::mix(ui::mix(ui::pill(), hover_bg, t), pal().accent, 0.35 * p) } else { ui::mix(ui::pill(), pal().bg, 0.3) };
     ui::fill(dc, inner, base, sc(7));
     ui::text(dc, properties_label(), btn, if info.can_props { pal().text } else { ui::off() }, DT_CENTER);
     drop(layout);

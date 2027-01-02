@@ -28,9 +28,8 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
         WM_ERASEBKGND => 1,
         WM_SIZE => { InvalidateRect(h, ptr::null(), 0); 0 }
         WM_TIMER if wp == TIMER_DRAG => {
-            if let Some(dip) = PENDING.take() {
-                if W_CUR.get() != dip { W_CUR.set(dip); ui::relayout_pane(h); }
-            }
+            if let Some(dip) = PENDING.take()
+                && W_CUR.get() != dip { W_CUR.set(dip); ui::relayout_pane(h); }
             if DRAG.get().is_some() { winrust_common::frames::next(h, TIMER_DRAG); }
             0
         }
@@ -186,9 +185,8 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
                 if select_all(h) { InvalidateRect(h, ptr::null(), 0); }
                 return 0;
             }
-            if ctrl && vk == 0x43 /* C */ {
-                if copy_selection(h) { return 0; }
-            }
+            if ctrl && vk == 0x43 /* C */
+                && copy_selection(h) { return 0; }
             if vk == VK_ESCAPE {
                 if clear_selection() { InvalidateRect(h, ptr::null(), 0); }
                 return 0;
@@ -211,8 +209,8 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             PREVIEW_GEN.fetch_add(1, Ord::Relaxed); // a decode still on its way is stale now
             PREVIEW_ASKED.with_borrow_mut(|a| *a = None);
             if let Some(old) = PREVIEW.with_borrow_mut(|p| p.take()) { drop_bitmap(old.bmp); }
-            if let Ok(mut d) = PREVIEW_DONE.lock() { if let Some(old) = d.take() { drop_bitmap(old.bmp); } }
-            ICON.with_borrow_mut(|c| { if let Some((_, _, old)) = c.take() { if old != 0 { DeleteObject(old as HGDIOBJ); } } });
+            if let Ok(mut d) = PREVIEW_DONE.lock() && let Some(old) = d.take() { drop_bitmap(old.bmp); }
+            ICON.with_borrow_mut(|c| { if let Some((_, _, old)) = c.take() && old != 0 { DeleteObject(old as HGDIOBJ); } });
             0
         }
         _ => DefWindowProcW(h, m, wp, lp),

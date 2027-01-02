@@ -81,9 +81,8 @@ mod tests {
         use std::ptr::{null, null_mut};
         unsafe extern "system" fn proc(h: HWND, m: u32, w: usize, l: isize) -> isize {
             unsafe {
-                if GetWindowLongPtrW(h, GWLP_USERDATA) != 0 {
-                    if let Some(result) = message(h, m, w, l) { return result; }
-                }
+                if GetWindowLongPtrW(h, GWLP_USERDATA) != 0
+                    && let Some(result) = message(h, m, w, l) { return result; }
                 DefWindowProcW(h, m, w, l)
             }
         }

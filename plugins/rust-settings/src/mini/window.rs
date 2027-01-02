@@ -131,6 +131,7 @@ pub(super) unsafe fn collapse(hwnd: HWND, remember: bool) {
         BACK.set(false);
         KillTimer(hwnd,2);
         KillTimer(hwnd,FILL_TIMER);
+        KillTimer(hwnd,LIST_TIMER);
         frame::set_animating(hwnd,60,false);
         motion::reset();
         resize(hwnd);

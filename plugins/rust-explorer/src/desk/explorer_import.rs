@@ -9,8 +9,8 @@ use winrust_common::deskicons;
 /// At sign-in Explorer may still be building its desktop; ours is not on screen until this is over.
 const WAIT: Duration = Duration::from_secs(5);
 
-/// Explorer's desktop: its cell size, and each icon's parsing name and the middle of its cell, in screen px.
-struct Theirs { cell: (i32, i32), icons: Vec<(String, (i32, i32))> }
+/// Explorer's desktop: its cell and icon sizes, and each icon's parsing name and the middle of its cell, in screen px.
+struct Theirs { cell: (i32, i32), icon: i32, icons: Vec<(String, (i32, i32))> }
 
 /// The layout to save for our icons. None: Explorer is not running or did not answer, the icons get a fresh grid.
 pub(crate) fn first_run(list: HWND) -> Option<String> {
@@ -25,10 +25,19 @@ pub(crate) fn first_run(list: HWND) -> Option<String> {
         }
     });
     let mut theirs = rx.recv_timeout(WAIT).ok()?;
+    adopt_icon_size(theirs.icon); // before the grid: the places below are mapped onto the adopted size's cells
     let g = Grid::of(list);
     let ((vx, vy, ..), off) = (virt(), list_offset());
     for (_, p) in &mut theirs.icons { *p = (p.0 - vx - g.o.0 - off.0, p.1 - vy - g.o.1 - off.1); }
     layout(&g, &names(), sh::desktop_dirs().first()?, desk_sys::home_row().as_deref(), &theirs)
+}
+
+/// A first run with no desktop size of its own keeps Explorer's, instead of jumping to Medium: someone who had
+/// Small icons there should not find them half again as big here. A size chosen before (the file, or the old
+/// `small-icons` marker) is never overwritten. Explorer's number is taken for screen px, as the places are.
+fn adopt_icon_size(icon: i32) {
+    if desktop_scale_file().exists() || small_marker().exists() { return; }
+    if let Some(preset) = desk_metrics::explorer_icon_preset(icon as f32 / ui::scale()) { set_desktop_scale(preset); }
 }
 
 /// What Explorer calls the row `name`: files by their full path, the user folder by its CLSID.
@@ -94,7 +103,7 @@ unsafe fn ask_explorer() -> windows::core::Result<Theirs> {
             }
             CoTaskMemFree(Some(id as *const ITEMIDLIST as *const _));
         }
-        Ok(Theirs { cell: (cell.x, cell.y), icons })
+        Ok(Theirs { cell: (cell.x, cell.y), icon, icons })
     }
 }
 
@@ -110,7 +119,7 @@ mod tests {
     /// The middle of Explorer's cell in a column and row, with 75x97 cells.
     fn mid(col: i32, row: i32) -> (i32, i32) { (col * 75 + 37, row * 97 + 50) }
     fn run(g: &Grid, icons: &[(&str, (i32, i32))]) -> HashMap<String, (i32, i32)> {
-        let theirs = Theirs { cell: (75, 97), icons: icons.iter().map(|(n, p)| (Path::new(DIR).join(n).to_string_lossy().into_owned(), *p)).collect() };
+        let theirs = Theirs { cell: (75, 97), icon: 48, icons: icons.iter().map(|(n, p)| (Path::new(DIR).join(n).to_string_lossy().into_owned(), *p)).collect() };
         let names: Vec<String> = icons.iter().map(|(n, _)| n.to_string()).collect();
         let text = layout(g, &names, Path::new(DIR), Some(r"C:\Users\u"), &theirs).unwrap();
         assert!(layouts::is_valid(&text));
@@ -156,9 +165,9 @@ mod tests {
     #[test]
     fn nothing_known_leaves_the_icons_to_a_fresh_grid() {
         let g = grid((100, 90), &[(0, 0, 300, 270)]);
-        let theirs = Theirs { cell: (75, 97), icons: vec![(r"C:\other\x.lnk".into(), (10, 10))] };
+        let theirs = Theirs { cell: (75, 97), icon: 48, icons: vec![(r"C:\other\x.lnk".into(), (10, 10))] };
         assert!(layout(&g, &["a.lnk".into()], Path::new(DIR), None, &theirs).is_none());
-        assert!(layout(&g, &["a.lnk".into()], Path::new(DIR), None, &Theirs { cell: (0, 0), icons: vec![] }).is_none());
+        assert!(layout(&g, &["a.lnk".into()], Path::new(DIR), None, &Theirs { cell: (0, 0), icon: 0, icons: vec![] }).is_none());
     }
 
     /// Reads the real desktop and changes nothing: `cargo test -p rust-explorer real_desktop -- --ignored --nocapture`.
@@ -182,7 +191,7 @@ mod tests {
             let p = at[&key(f[2], &dirs[0], None)];
             (f[0].parse::<i32>().unwrap() / 78, f[1].parse::<i32>().unwrap() / 98) == (p.0 / theirs.cell.0, p.1 / theirs.cell.1)
         }).count();
-        println!("Explorer {} icons, cell {:?}; ours {} rows, {} placed, {same} in the same column and row, {unknown} not matched",
-            theirs.icons.len(), theirs.cell, names.len(), text.lines().count());
+        println!("Explorer {} icons, icon {}, cell {:?}; ours {} rows, {} placed, {same} in the same column and row, {unknown} not matched",
+            theirs.icons.len(), theirs.icon, theirs.cell, names.len(), text.lines().count());
     }
 }

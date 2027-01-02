@@ -1,4 +1,4 @@
-use super::icons::{battery_color, charge_moves};
+use super::battery::{battery_color, battery_fill_width, charge_moves, inner_bolt_rect};
 use super::surface::{FrameBuf, frame_buffer, present, replace_dc_bitmap, take_background};
 use crate::BG_SNAP;
 use std::cell::Cell;
@@ -29,6 +29,35 @@ fn the_battery_moves_only_while_charging_with_the_animation_on() {
     assert!(!charge_moves(80, false, false, false)); // on battery
     assert!(!charge_moves(-1, true, true, false)); // no battery
     assert!((-1..=100).all(|pct| !charge_moves(pct, true, true, true))); // the animation is off
+}
+
+#[test]
+fn inner_bolt_rect_stays_inside_battery_casing() {
+    use windows_sys::Win32::Foundation::RECT;
+    for (bw, bh, inset) in [(17, 11, 1), (26, 16, 2), (34, 22, 2)] {
+        let casing = RECT { left: 10, top: 20, right: 10 + bw, bottom: 20 + bh };
+        let bolt = inner_bolt_rect(casing, inset);
+        assert!(bolt.left >= casing.left + inset);
+        assert!(bolt.right <= casing.right - inset);
+        assert!(bolt.top >= casing.top + inset);
+        assert!(bolt.bottom <= casing.bottom - inset);
+        assert!(bolt.right > bolt.left && bolt.bottom > bolt.top);
+    }
+    // Degenerate tiny or empty boxes never invert coordinates.
+    for (bw, bh) in [(0, 0), (2, 2), (4, 1)] {
+        let casing = RECT { left: 5, top: 5, right: 5 + bw, bottom: 5 + bh };
+        let bolt = inner_bolt_rect(casing, 2);
+        assert!(bolt.left <= bolt.right && bolt.top <= bolt.bottom);
+    }
+}
+
+#[test]
+fn battery_fill_width_keeps_low_nonzero_levels_visible() {
+    assert_eq!(battery_fill_width(12, 0), 0);
+    assert_eq!(battery_fill_width(12, -1), 0);
+    assert_eq!(battery_fill_width(12, 1), 1);
+    assert_eq!(battery_fill_width(12, 100), 12);
+    assert_eq!(battery_fill_width(0, 50), 0);
 }
 
 #[test]

@@ -58,9 +58,11 @@ fn find(back: bool) -> bool {
     false
 }
 
-pub(super) fn search(back: bool) {
+/// `owner` takes the not-found box: the editor window from F3, the Find dialog from
+/// itself, so whichever the user is pressing keys in is disabled while the box is up.
+pub(super) fn search(back: bool, owner: HWND) {
     if !find(back) {
-        info(main_h(), tr!("wintools.not_found"));
+        info(owner, tr!("wintools.not_found"));
     }
 }
 

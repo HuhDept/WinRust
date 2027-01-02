@@ -11,13 +11,13 @@ use winrust_common::{style, tr, trf};
 use windows_sys::Win32::Graphics::Gdi::*;
 
 /// The title bar height: the label font plus its padding, so the tab text never clips (a fixed 30 DIP cut taller UI fonts).
-fn title_h() -> i32 { unsafe { label_px() }.round() as i32 + sc(16) }
+fn title_h() -> i32 { (unsafe { label_px() }.round() as i32 + sc(16)).max(sc(34)) }
 const EDGE: i32 = 6; // the resize grip along each edge, DIP
 const PAD: i32 = 8; // the gap around the items, DIP
 const ROW: i32 = 22; // a list row, DIP
-const TITLE_INSET: i32 = 6; // the gap before the first tab and after the last title control, DIP
-const TAB_GAP: i32 = 2; // the gap between title controls, DIP
-const PLUS_W: i32 = 22; // the "+" button width, DIP
+const TITLE_INSET: i32 = 8; // the gap before the first tab and after the last title control, DIP
+const TAB_GAP: i32 = 4; // the gap between title controls, DIP
+const PLUS_W: i32 = 24; // the "+" button width, DIP
 /// Extra blank title-bar width after the "+" at the minimum fence width, equal to one "+" button. It is not a
 /// control: it is grabbable move space so a fence packed with tabs can still be dragged without hitting a tab or "+".
 const PLUS_TRAILING_GAP: i32 = PLUS_W;
@@ -44,14 +44,15 @@ pub(crate) struct Sheet {
     folder: Option<PathBuf>,
     watch: Option<mirror::FolderWatch>,
     view: View,
+    first_row: usize,
     scale: u32, // the icon size as a desktop size preset in percent (75/85/100/125): the same steps as the desktop's
 }
 
 impl Sheet {
-    fn new(title: &str) -> Sheet { Sheet { title: title.into(), items: vec![], folder: None, watch: None, view: View::Icons, scale: desktop::desktop_scale() } }
+    fn new(title: &str) -> Sheet { Sheet { title: title.into(), items: vec![], folder: None, watch: None, view: View::Icons, first_row: 0, scale: desktop::desktop_scale() } }
     fn dir(&self) -> Option<&PathBuf> { self.folder.as_ref() }
-    /// The icon size in DIP: the desktop's own icon size for the sheet's preset (a new fence starts at the desktop's).
-    fn px(&self) -> i32 { crate::desk_metrics::desktop_metrics(self.scale).0 }
+    /// The icon size in DIP: the fence uses the desktop preset with room for two caption lines.
+    fn px(&self) -> i32 { fence_metrics(self.scale).0 }
 }
 
 /// Multi-selection of the active sheet's items (runtime only). `items` is sorted and unique; `anchor` remembers the
@@ -86,6 +87,7 @@ pub(crate) struct Fence {
     sheets: Vec<Sheet>,
     active: usize,
     x: i32, y: i32, w: i32, h: i32, // the place in virtual-screen coordinates
+    locked: bool,
     hwnd: std::cell::Cell<isize>,
     sel: std::cell::RefCell<Selection>, // selected items of the active sheet, runtime only
 }
@@ -128,12 +130,11 @@ pub(super) fn start_hang_watchdog(chrome: isize) {
 pub(crate) fn trace(msg: &str) {
     let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
     let line = format!("{ms} {msg}\n");
-    if let Some(dir) = env::var_os("APPDATA") {
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(PathBuf::from(dir).join(r"WinRust\fence-trace.log")) {
+    if let Some(dir) = env::var_os("APPDATA")
+        && let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(PathBuf::from(dir).join(r"WinRust\fence-trace.log")) {
             use std::io::Write as _;
             let _ = f.write_all(line.as_bytes());
         }
-    }
 }
 // a title-bar move or an edge resize in progress: (fence window, mode, start point, start rect)
 static TRACK: Mutex<Option<(isize, u8, i32, i32, i32, i32, i32)>> = Mutex::new(None); // mode 0 move, 1 size
@@ -191,6 +192,9 @@ mod lifecycle;
 mod fence_opacity;
 mod layout;
 mod snap;
+mod lock;
+mod tabs;
+mod grid;
 mod mirror;
 mod surface;
 mod painting;
@@ -215,6 +219,9 @@ pub(crate) use lifecycle::*;
 pub(crate) use fence_opacity::*;
 pub(crate) use layout::*;
 pub(crate) use snap::*;
+pub(crate) use lock::*;
+pub(crate) use tabs::*;
+pub(crate) use grid::*;
 pub(crate) use mirror::*;
 pub(crate) use surface::*;
 pub(crate) use painting::*;

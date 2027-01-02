@@ -85,7 +85,7 @@ pub(crate) fn sort_column(h: HWND, list: HWND, c: usize, asc: bool) {
     SORT_ASC.store(asc, Relaxed);
     if !desk() && !ui::searching() { folders::remember_sort(h, &cur_dir()); }
     let n = resort(list, c, asc);
-    unsafe { ui::measure_columns(list, true) }; // the sort arrow moved: keep the widths the user set, widen if the arrow needs it
+    // Sort-arrow width is reserved up front in measure_columns, so clicking a column header never jumps column widths.
     unsafe { InvalidateRect(put(list, LVM_GETHEADER, 0, 0) as HWND, ptr::null(), 0) }; // the header repaints only the clicked column by itself
     // a new era would also stop a search still streaming in
     if !search_live() { pictures::renumber(); }
@@ -94,14 +94,6 @@ pub(crate) fn sort_column(h: HWND, list: HWND, c: usize, asc: bool) {
     if c == 3 && !desk() { calc_dir_folder_sizes(h, true, None); }
     if c == sort_extra::DURATION_COL && !desk() { sort_extra::ensure_durations(h); }
     if !desk() { unsafe { ui::status_dirty(h) }; } // it names the sort order
-}
-
-/// Explorer's "Type" column in short form: "File folder", "TXT file", "File".
-pub(crate) fn type_text(name: &str, dir: bool) -> String {
-    if dir && name.starts_with(r"\\") && unc_server(Path::new(name)).is_some() { return tr!("rust_explorer.computer").into(); }
-    if dir { return tr!("rust_explorer.file_folder").into(); }
-    let file = name.rsplit('\\').next().unwrap_or(name);
-    match file.rsplit_once('.') { Some((stem, e)) if !stem.is_empty() && !e.is_empty() => trf!("rust_explorer.file", e.to_uppercase()), _ => tr!("rust_explorer.file_2").into() }
 }
 
 /// Explorer shows file sizes in KB; the bigger ones read better in MB / GB / TB.
@@ -125,7 +117,7 @@ pub(crate) fn date_text(ft: u64) -> String {
     }
 }
 
-/// Rows of `dir`, folders first. Desktop mode merges the public desktop (absolute names) and hides hidden files.
+/// Rows of `dir`, folders first. Desktop mode merges the public desktop (absolute names) and follows the same hidden-file settings.
 /// None = `dir` itself is unreadable. The rows carry their group; headings are added by the caller.
 pub(crate) fn rows_of(dir: &PathBuf) -> Option<Vec<Row>> { rows_sorted(dir, (SORT_COL.load(Relaxed), SORT_ASC.load(Relaxed))) }
 
@@ -171,13 +163,12 @@ fn read_sorted(dir: &PathBuf, (col, asc): (usize, bool), complete: bool) -> Resu
     if sh::is_portable(dir) {
         return Ok(rows_from_portable(sh::portable_rows(dir).ok_or(None)?, (col, asc)));
     }
-    if !desk() && !complete {
-        if let Some((arc, inner)) = zipx::split_zip(dir) { // inside a .zip: its entries are the rows
+    if !desk() && !complete
+        && let Some((arc, inner)) = zipx::split_zip(dir) { // inside a .zip: its entries are the rows
             let mut rows: Vec<Row> = zipx::list_dir(&arc, &inner).map_err(|_| None)?.into_iter().map(|i| Row { avail: 0, display_date: None, name: i.name, dir: i.dir, size: if i.dir { SIZE_UNKNOWN } else { i.size }, time: i.time, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
             sort_rows(&mut rows, col, asc, by);
             return Ok(rows);
         }
-    }
     let mut dirs = vec![dir.clone()];
     if desk() { dirs.extend(sh::desktop_dirs().into_iter().skip(1)); }
     // The desktop's system rows (user folder, This PC, Network, Recycle Bin, Control Panel) are pinned on top in a
@@ -197,7 +188,7 @@ fn read_sorted(dir: &PathBuf, (col, asc): (usize, bool), complete: bool) -> Resu
             };
             let m = e.metadata().ok();
             // a link's own marks count, not its target's: "Documents and Settings" is hidden, Users is not
-            let shown = !desk() && SHOW_HIDDEN.load(Relaxed);
+            let shown = SHOW_HIDDEN.load(Relaxed);
             if m.as_ref().is_some_and(|m| concealed(m.file_attributes(), shown, SHOW_SYSTEM.load(Relaxed))) { continue; }
             let m = if m.as_ref().is_none_or(|m| m.is_symlink() || (m.file_attributes() & 0x400 != 0)) {
                 fs::metadata(e.path()).ok().or(m)
@@ -284,8 +275,9 @@ pub(crate) fn maybe_auto_calc_folder_sizes(h: HWND, dir: &Path) {
     let root = is_drive_root(dir);
     let indexed = root && !journal && everything_sizes_enabled()
         && super::poll::network_path(dir, ui::known_local_drive) == Some(false);
+    let by_size = SORT_COL.load(Relaxed) == 3;
     if should_auto_calc_folder_sizes(
-        journal || auto_sizes_marker().exists(),
+        journal || by_size || auto_sizes_marker().exists(),
         thumbs,
         minimized,
         ui::searching(),
@@ -294,7 +286,7 @@ pub(crate) fn maybe_auto_calc_folder_sizes(h: HWND, dir: &Path) {
         indexed,
     ) {
         // The journal validates on demand. Never arm a recursive watcher on a drive root.
-        if journal || root { calc_dir_folder_sizes(h, true, Some(AUTO_SIZE_MAX_DIRS)); }
+        if journal || root || by_size { calc_dir_folder_sizes(h, true, Some(AUTO_SIZE_MAX_DIRS)); }
         else { super::size_watch::start(h, dir); }
     }
 }
@@ -305,4 +297,24 @@ pub(crate) fn desk_rows_changed() -> bool {
     let dir = cur_dir();
     let Some(fresh) = rows_of(&dir) else { return true };
     rows_changed_from(&dir, &fresh)
+}
+
+#[test]
+fn a_link_to_a_folder_is_a_folder_also_when_its_target_is_gone() {
+    use std::os::windows::process::CommandExt;
+    let d = env::temp_dir().join(format!("rx-linkrows-{}", std::process::id()));
+    let (shown, real, gone) = (d.join("shown"), d.join("real"), d.join("gone"));
+    for dir in [&shown, &real, &gone] { fs::create_dir_all(dir).unwrap(); }
+    fs::write(shown.join("a file"), "x").unwrap();
+    for (name, to) in [("link", &real), ("broken", &gone)] {
+        let ok = std::process::Command::new("cmd").creation_flags(0x0800_0000).args(["/c", "mklink", "/J"]).arg(shown.join(name)).arg(to).output().unwrap().status.success();
+        assert!(ok, "mklink /J");
+    }
+    fs::remove_dir(&gone).unwrap();
+    let rows = rows_sorted_res(&shown, (0, true)).map(|rows| rows.into_iter().map(|r| (r.name, r.dir, r.size)).collect::<Vec<_>>());
+    let inside = ["link", "broken"].map(|name| rows_sorted_res(&shown.join(name), (0, true)).is_ok());
+    for name in ["link", "broken"] { fs::remove_dir(shown.join(name)).unwrap(); } // the links first: never through them
+    fs::remove_dir_all(&d).unwrap();
+    assert_eq!(rows, Ok(vec![("broken".into(), true, SIZE_UNKNOWN), ("link".into(), true, SIZE_UNKNOWN), ("a file".into(), false, 1)]));
+    assert_eq!(inside, [true, false], "opening the broken one fails, and that is told");
 }

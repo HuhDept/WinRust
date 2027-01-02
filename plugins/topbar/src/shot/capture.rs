@@ -122,13 +122,42 @@ pub(crate) fn folder(c: &shotcfg::Cfg) -> PathBuf {
     if c.folder.is_empty() { user_folder(&FOLDERID_Pictures, "Pictures").join("Screenshots") } else { PathBuf::from(&c.folder) }
 }
 
+/// File extension for `Opt::ShotFormat` (0 = png, 1 = jpg, 2 = webp).
+pub(crate) fn format_ext(format_opt: u32) -> &'static str {
+    ["png", "jpg", "webp"][format_opt.min(2) as usize]
+}
+
+/// Currently configured screenshot file extension (`Opt::ShotFormat`).
+pub(crate) fn configured_ext() -> &'static str {
+    format_ext(opt(Opt::ShotFormat))
+}
+
+/// Save-as dialog `(filter, default_ext, default_name)` with the configured format listed first.
+pub(crate) fn save_dialog_spec(format_opt: u32) -> (&'static str, &'static str, &'static str) {
+    match format_opt.min(2) {
+        1 => ("JPG (*.jpg)\0*.jpg\0PNG (*.png)\0*.png\0WEBP (*.webp)\0*.webp\0", "jpg", "WinRust.jpg"),
+        2 => ("WEBP (*.webp)\0*.webp\0PNG (*.png)\0*.png\0JPG (*.jpg)\0*.jpg\0", "webp", "WinRust.webp"),
+        _ => ("PNG (*.png)\0*.png\0JPG (*.jpg)\0*.jpg\0WEBP (*.webp)\0*.webp\0", "png", "WinRust.png"),
+    }
+}
+
+/// Encoder format for a chosen save path, falling back to `fallback` when the extension is absent or unsupported.
+pub(crate) fn encode_ext_for_path(path: &std::path::Path, fallback: &'static str) -> &'static str {
+    match path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).as_deref() {
+        Some("png") => "png",
+        Some("jpg" | "jpeg") => "jpg",
+        Some("webp") => "webp",
+        _ => fallback,
+    }
+}
+
 /// Writes `bmp` to the screenshots folder using the configured name template and format; keeps `bmp` alive.
 /// Returns the file's path when it was written. `app`: what %window stands for.
 pub(crate) unsafe fn save_file(bmp: HBITMAP, app: &str) -> Option<String> {
     let mut t: SYSTEMTIME = zeroed();
     GetLocalTime(&mut t);
     let c = cfg();
-    let ext = ["png", "jpg", "webp"][opt(Opt::ShotFormat).min(2) as usize];
+    let ext = configured_ext();
     let dir = folder(&c);
     let _ = winrust_common::user_fs::create_dir_all(&dir);
     let stem = shotcfg::file_name(&c.name, [t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond], app);
@@ -159,6 +188,47 @@ pub(crate) unsafe fn save_bitmap(bmp: HBITMAP, app: &str, file: bool) -> Option<
     }
     // posted: the bar says it after whatever the caller says about a None
     shotcfg::outcome(disk, saved, clip, false).unwrap_or_else(|on_clipboard| {
+        PostMessageW(BAR.load(Relaxed) as HWND, SNIP, 12, on_clipboard as isize);
+        None
+    })
+}
+
+/// Save As from the snipping overlay: the usual save dialog starting in the screenshots folder with the
+/// template name, encoded in the format the chosen extension asks for. Clipboard as `save_bitmap` does.
+/// Cancelling loses the capture: the overlay is already gone by the time the dialog opens.
+pub(crate) unsafe fn save_bitmap_as(bmp: HBITMAP, app: &str) -> Option<String> {
+    use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, SetClipboardData};
+    let mut t: SYSTEMTIME = zeroed();
+    GetLocalTime(&mut t);
+    let c = cfg();
+    let ext = configured_ext();
+    let dir = folder(&c);
+    let _ = winrust_common::user_fs::create_dir_all(&dir);
+    let stem = shotcfg::file_name(&c.name, [t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond], app);
+    let default = unique_path(&dir, &stem, ext);
+    let default = default.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let (filter, _, _) = save_dialog_spec(opt(Opt::ShotFormat));
+    let Some(chosen) = crate::settings::pick_file_dir(BAR.load(Relaxed) as HWND, true, filter, ext, &default, Some(&dir)) else {
+        DeleteObject(bmp);
+        return None;
+    };
+    let path = PathBuf::from(&chosen);
+    let saved = if encode(bmp, &path, encode_ext_for_path(&path, ext)) {
+        winrust_common::files::add_to_recent(&path);
+        chosen
+    } else {
+        String::new()
+    };
+    let mut clip = false;
+    if opt(Opt::ShotNoClip) == 0 && crate::hist::open_clipboard(BAR.load(Relaxed) as HWND) {
+        EmptyClipboard();
+        clip = !SetClipboardData(2, bmp as _).is_null(); // CF_BITMAP: the clipboard owns the bitmap from here on
+        CloseClipboard();
+    }
+    if !clip {
+        DeleteObject(bmp);
+    }
+    shotcfg::outcome(true, saved, clip, false).unwrap_or_else(|on_clipboard| {
         PostMessageW(BAR.load(Relaxed) as HWND, SNIP, 12, on_clipboard as isize);
         None
     })
@@ -312,4 +382,27 @@ fn a_picture_is_written_in_every_format_and_replaces_the_old_one() {
     }
     assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3, "nothing is left beside them");
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(test)]
+#[test]
+fn shot_format_helpers_cover_all_formats_and_path_extensions() {
+    use std::path::Path;
+    assert_eq!(format_ext(0), "png");
+    assert_eq!(format_ext(1), "jpg");
+    assert_eq!(format_ext(2), "webp");
+    assert_eq!(format_ext(99), "webp");
+
+    let (jf, je, jn) = save_dialog_spec(1);
+    assert!(jf.starts_with("JPG (*.jpg)\0*.jpg\0"));
+    assert_eq!((je, jn), ("jpg", "WinRust.jpg"));
+    assert_eq!(save_dialog_spec(0).1, "png");
+    assert_eq!(save_dialog_spec(2).1, "webp");
+
+    assert_eq!(encode_ext_for_path(Path::new("a.JPG"), "png"), "jpg");
+    assert_eq!(encode_ext_for_path(Path::new("a.jpeg"), "png"), "jpg");
+    assert_eq!(encode_ext_for_path(Path::new("a.webp"), "jpg"), "webp");
+    assert_eq!(encode_ext_for_path(Path::new("a.png"), "jpg"), "png");
+    assert_eq!(encode_ext_for_path(Path::new("a.bmp"), "jpg"), "jpg");
+    assert_eq!(encode_ext_for_path(Path::new("noext"), "webp"), "webp");
 }

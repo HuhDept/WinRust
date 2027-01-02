@@ -28,10 +28,85 @@ pub fn dir() -> Option<PathBuf> {
 
 /// Every mod line of every file, files in name order. Bad lines are skipped.
 pub fn load() -> Vec<Mod> {
+    load_with(|_, _| true)
+}
+
+/// Like `load`, but only files whose name and text `keep` accepts.
+pub fn load_with(keep: impl Fn(&str, &str) -> bool) -> Vec<Mod> {
     let Some(d) = dir() else { return vec![] };
     let mut files: Vec<PathBuf> = std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("txt"))).collect();
     files.sort();
-    files.iter().filter_map(|f| std::fs::read_to_string(f).ok()).flat_map(|t| parse(&t)).collect()
+    files
+        .iter()
+        .filter_map(|f| {
+            let name = f.file_name()?.to_string_lossy().into_owned();
+            let text = std::fs::read_to_string(f).ok()?;
+            keep(&name, &text).then(|| parse(&text))
+        })
+        .flatten()
+        .collect()
+}
+
+/// How a mod got into the mods folder: `true` for a store install that carried a moderator's check, `false` for a
+/// store install without one. Hand-added files have no record.
+pub fn origins_path() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(|a| PathBuf::from(a).join(r"WinRust\mods-installed.txt"))
+}
+
+fn parse_origins(text: &str) -> Vec<(String, bool)> {
+    text.lines()
+        .filter_map(|l| {
+            let (file, checked) = l.split_once('\t')?;
+            match checked.trim() {
+                "checked" => Some((file.trim().to_string(), true)),
+                "unchecked" => Some((file.trim().to_string(), false)),
+                _ => None,
+            }
+        })
+        .filter(|(f, _)| safe_file(f))
+        .collect()
+}
+
+fn format_origins(v: &[(String, bool)]) -> String {
+    let mut s = String::from("# installed by the mod store: file, checked by a moderator\n");
+    for (f, checked) in v {
+        s.push_str(&format!("{f}\t{}\n", if *checked { "checked" } else { "unchecked" }));
+    }
+    s
+}
+
+/// The recorded origins of the installed store mods.
+pub fn origins() -> Vec<(String, bool)> {
+    origins_path().and_then(|p| std::fs::read_to_string(p).ok()).map(|t| parse_origins(&t)).unwrap_or_default()
+}
+
+fn write_origins(v: &[(String, bool)]) {
+    let Some(p) = origins_path() else { return };
+    if let Some(d) = p.parent() {
+        let _ = std::fs::create_dir_all(d);
+        let _ = crate::style::write_atomic(d, "mods-installed.txt", &format_origins(v));
+    }
+}
+
+/// Records how `file` was installed, replacing an older line.
+pub fn set_origin(file: &str, checked: bool) {
+    if !safe_file(file) {
+        return;
+    }
+    let mut v = origins();
+    v.retain(|(f, _)| !f.eq_ignore_ascii_case(file));
+    v.push((file.to_string(), checked));
+    write_origins(&v);
+}
+
+/// Drops the record of `file` (when the user removes it).
+pub fn clear_origin(file: &str) {
+    let mut v = origins();
+    let before = v.len();
+    v.retain(|(f, _)| !f.eq_ignore_ascii_case(file));
+    if v.len() != before {
+        write_origins(&v);
+    }
 }
 
 pub fn parse(text: &str) -> Vec<Mod> {
@@ -108,8 +183,9 @@ pub fn fetch(url: &str) -> Option<String> {
     use std::os::windows::process::CommandExt;
     let curl = PathBuf::from(std::env::var("SystemRoot").unwrap_or(r"C:\Windows".into())).join(r"System32\curl.exe");
     // -q first: the user's .curlrc would be read with our rights, and it can name a file to write.
-    // -g: no {a,b} / [1-9] globbing; no redirects: both would reach hosts a mod did not declare
-    let o = std::process::Command::new(curl).args(["-q", "-fsSLg", "--max-redirs", "0", "--max-time", "15", "--proto", "=https", url]).args(crate::proxy::curl_args()).creation_flags(0x0800_0000).output().ok()?;
+    // -g: no {a,b} / [1-9] globbing; no redirects: both would reach hosts a mod did not declare.
+    // --proto-redir states the redirect policy explicitly, as fetch_bytes and the updater do.
+    let o = std::process::Command::new(curl).args(["-q", "-fsSLg", "--max-redirs", "0", "--max-time", "15", "--proto", "=https", "--proto-redir", "=https", url]).args(crate::proxy::curl_args()).creation_flags(0x0800_0000).output().ok()?;
     o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
 }
 
@@ -147,6 +223,9 @@ pub fn installed(file: &str) -> bool {
 }
 
 pub mod parts;
+
+/// Posted to rs-launcher's hidden window after the standalone store installed, updated or removed a mod.
+pub const WM_MODS_CHANGED: u32 = 0x8000 + 22;
 
 pub const WIDGETS_FILE: &str = "widgets.txt";
 pub const MAX_WIDGETS: usize = 6;
@@ -314,6 +393,14 @@ mod tests {
             .collect();
         let _ = std::fs::remove_dir_all(&d);
         assert!(leftovers.is_empty(), "leftover tmp files: {leftovers:?}");
+    }
+
+    #[test]
+    fn origins_round_trip_and_skip_bad_names() {
+        let v = vec![("a.rhai".to_string(), true), ("b.txt".to_string(), false)];
+        assert_eq!(parse_origins(&format_origins(&v)), v);
+        assert_eq!(parse_origins("../x\tyes\na.rhai\tchecked\nb.txt\tunchecked\n"), vec![("a.rhai".to_string(), true), ("b.txt".to_string(), false)]);
+        assert_eq!(format_origins(&v), "# installed by the mod store: file, checked by a moderator\na.rhai\tchecked\nb.txt\tunchecked\n");
     }
 
     #[test]

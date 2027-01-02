@@ -24,7 +24,7 @@ pub(super) unsafe fn open_prompt(hwnd: HWND, pr: Prompt) {
         let key = matches!(pr, Prompt::Key(..) | Prompt::EapPass(..) | Prompt::HotPass);
         let limit = match pr {
             Prompt::Ssid => 32,
-            Prompt::Proxy(_) => 300,
+            Prompt::Proxy(_) | Prompt::CtxCustom => 300,
             Prompt::EapUser(_) => 64,
             Prompt::HotName => 32,
             Prompt::HotPass => 63,
@@ -33,7 +33,7 @@ pub(super) unsafe fn open_prompt(hwnd: HWND, pr: Prompt) {
         let mut rc: RECT = std::mem::zeroed();
         GetClientRect(hwnd, &mut rc);
         let (dpi, font) = APP.with_borrow(|a| (a.dpi, a.fonts[0]));
-        let (_, e) = bar(rc.right, rc.bottom, dpi);
+        let e = prompt_field(rc.right, rc.bottom, dpi);
         let style = WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL as u32 | if key { ES_PASSWORD as u32 } else { 0 };
         let ed = CreateWindowExW(0, wide("EDIT").as_ptr(), null(), style, e.left, e.top, e.right - e.left, e.bottom - e.top, hwnd, null_mut(), GetModuleHandleW(null()), null());
         if ed.is_null() {
@@ -41,13 +41,11 @@ pub(super) unsafe fn open_prompt(hwnd: HWND, pr: Prompt) {
         }
         SendMessageW(ed, WM_SETFONT, font as usize, 0);
         SendMessageW(ed, EM_LIMITTEXT, limit, 0);
-        SendMessageW(ed, EM_SETMARGINS, 3, (6 * dpi / 96 * 0x10001) as isize); // left and right
-        if let Prompt::Dns(prefill) | Prompt::Ipv4(prefill) = &pr {
-            if !prefill.is_empty() {
+        if let Prompt::Dns(prefill) | Prompt::Ipv4(prefill) = &pr
+            && !prefill.is_empty() {
                 SetWindowTextW(ed, wide(prefill).as_ptr());
                 SendMessageW(ed, EM_SETSEL, 0, -1);
             }
-        }
         EDIT_PROC.store(SetWindowLongPtrW(ed, GWLP_WNDPROC, edit_proc as *const () as isize), std::sync::atomic::Ordering::Relaxed);
         SetFocus(ed);
         APP.with_borrow_mut(|a| (a.prompt, a.edit, a.msg) = (Some(pr), ed as isize, None));
@@ -166,6 +164,7 @@ pub(super) unsafe fn submit_prompt(hwnd: HWND) {
                 }
             }
             Some(Prompt::NightSchedule) => match ext::submit_schedule(&s) { Ok(()) => { close_prompt(hwnd); refresh_page(hwnd); } Err(m) => APP.with_borrow_mut(|a| (a.prompt, a.msg) = (Some(Prompt::NightSchedule), Some(m))) },
+            Some(Prompt::CtxCustom) => match menu::custom_ui::submit_custom(&s) { Ok(m) => { close_prompt(hwnd); APP.with_borrow_mut(|a| a.msg = Some(m)); refresh_page(hwnd); } Err(m) => APP.with_borrow_mut(|a| (a.prompt, a.msg) = (Some(Prompt::CtxCustom), Some(m))) },
             Some(Prompt::Dns(prefill)) => match net::dns::submit_custom(&s) {
                 Ok(msg) => {
                     close_prompt(hwnd);

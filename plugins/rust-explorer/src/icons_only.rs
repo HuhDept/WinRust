@@ -47,13 +47,9 @@ pub(crate) fn msg() -> u32 {
 }
 
 fn broadcast() {
-    static SHELL_STATE: [u16; 11] = [
-        b'S' as u16, b'h' as u16, b'e' as u16, b'l' as u16, b'l' as u16,
-        b'S' as u16, b't' as u16, b'a' as u16, b't' as u16, b'e' as u16, 0,
-    ];
     let m = msg();
     if m != 0 { unsafe { PostMessageW(HWND_BROADCAST, m, 0, 0); } }
-    unsafe { SendNotifyMessageW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, SHELL_STATE.as_ptr() as LPARAM); }
+    crate::broadcast_shell_state();
 }
 
 /// Applies a changed IconsOnly state to this window: drops cached thumbnails, rebuilds icon-view image lists

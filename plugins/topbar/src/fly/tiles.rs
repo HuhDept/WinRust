@@ -57,6 +57,10 @@ pub(super) fn visible_order(order: [u8; TILES as usize], caps: TileCaps) -> Vec<
 }
 
 pub(super) fn visible_tiles() -> Vec<u8> {
+    fold::visible(all_tiles())
+}
+
+pub(super) fn all_tiles() -> Vec<u8> {
     visible_order(order(), tile_caps())
 }
 
@@ -114,7 +118,7 @@ pub(super) fn round_rows(visible_count: usize) -> i32 {
 
 /// The first slider's row.
 pub(super) fn sl_top() -> i32 {
-    if crate::mac() { Q_ROUND_Y + Q_ROUND.1 * round_rows(visible_tiles().len()) + 6 } else { 16 + TILE_DY * tile_rows_for(visible_tiles().len()) + 4 }
+    if crate::mac() { Q_ROUND_Y + Q_ROUND.1 * round_rows(visible_tiles().len()) + 6 } else { fold::slider_top() }
 }
 
 /// Width and height of the tile in grid place `p`, unscaled.
@@ -192,11 +196,10 @@ thread_local! {
 
 pub(super) fn order() -> [u8; TILES as usize] {
     let oxid = crate::mac();
-    if ORDER_OXID.get() == Some(oxid) {
-        if let Some(o) = ORDER.get() {
+    if ORDER_OXID.get() == Some(oxid)
+        && let Some(o) = ORDER.get() {
             return o;
         }
-    }
     let saved = std::fs::read_to_string(order_file()).unwrap_or_default();
     let o = if oxid { order_from(&saved, Q_ORDER) } else { parse_order(&saved) };
     ORDER.set(Some(o));

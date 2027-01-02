@@ -40,7 +40,7 @@ pub use radios::{refresh, take_radio_denied, wifi_radio, bluetooth, airplane, ha
 pub use rotation::{rotation_lock, rotation_supported, toggle_rotation_lock};
 pub use system::{energy_saver, set_energy_saver, sticky_keys, filter_keys, set_keys, running, accessibility_on, hotspot, set_hotspot};
 pub use night_light::toggle_night_light;
-pub use media::{Media, wall_ms, MEDIA, media, refresh_media, seek};
+pub use media::{Media, wall_ms, MEDIA, media, refresh_media, seek, seek_preview, set_seeking};
 pub(crate) use media::{read_media, media_matches_app, command_line as media_command_line, ART_DATA, ART};
 mod source;
 pub(crate) use source::open_source;
@@ -178,6 +178,15 @@ mod tests {
         assert!(wifi_available(None, -2));
         assert!(bluetooth_available(-2));
         assert!(airplane_available(-2));
+    }
+
+    #[test]
+    fn switching_the_last_radio_off_by_its_own_tile_is_not_airplane_mode() {
+        use super::radios::airplane_state;
+        assert_eq!(airplane_state(false, false, false), 1); // the airplane tile, a key or Windows itself
+        assert_eq!(airplane_state(false, false, true), 0); // #4501
+        assert_eq!(airplane_state(false, true, false), 0);
+        assert_eq!(airplane_state(true, false, true), -1, "no radios: no tile");
     }
 
     #[test]

@@ -29,8 +29,12 @@ pub(super) const TYPE_BADGES: usize = FIT_COLUMNS + 1;
 pub(super) const ICONS_ONLY: usize = TYPE_BADGES + 1;
 /// Menu id of "Shortcut arrows" (#3949).
 pub(super) const SHORTCUT_ARROWS: usize = ICONS_ONLY + 1;
+/// Menu id of the folder-window title preference.
+pub(super) const SHORT_TITLE: usize = SHORTCUT_ARROWS + 1;
+/// Menu id of "Show sizes in KB in Details".
+pub(super) const SIZE_KB: usize = SHORT_TITLE + 1;
 /// Menu id of "Item check boxes" (#2759).
-pub(super) const CHECKS: usize = SHORTCUT_ARROWS + 1;
+pub(super) const CHECKS: usize = SIZE_KB + 1;
 /// Picture sizes of the named icon views, in logical pixels.
 const VIEWS: [i32; 4] = [256, 96, 48, SMALL];
 
@@ -85,11 +89,13 @@ pub(super) unsafe fn append(m: HMENU) {
         menu::item(m, CHECKS, "\u{E73A}", ui::checks::label(), ui::checks::on());
         menu::item(m, ZEBRA_ROWS, "\u{E700}", ui::zebra::label(), ui::zebra::on());
         menu::item(m, FIT_COLUMNS, "\u{E90C}", ui::fitted::label(), ui::fitted::on());
+        if !desk() { menu::item(m, SIZE_KB, "\u{E90C}", tr!("rust_explorer.size_in_kb"), size_format::on()); }
         menu::item(m, SMOOTH_SCROLL, "\u{E962}", ui::smooth_scroll::label(), ui::smooth_scroll::on());
         menu::item(m, NAV_ICONS, "\u{E790}", ui::nav_icons::label(), ui::nav_icons::on());
         menu::item(m, TYPE_BADGES, "\u{EB9F}", ui::type_badges::label(), ui::type_badges::on());
         menu::item(m, ICONS_ONLY, "\u{E8A5}", icons_only::label(), icons_only::on());
         menu::item(m, SHORTCUT_ARROWS, "\u{E8A7}", desk_arrow::label(), desk_arrow::shown());
+        if !desk() { menu::item(m, SHORT_TITLE, "\u{E8A7}", title_path::label(), title_path::short()); }
         date_format::append(m);
         ownstyle::append(m);
     }
@@ -118,10 +124,12 @@ pub(super) fn pick(h: HWND, id: usize) {
     if id == SMOOTH_SCROLL { return ui::smooth_scroll::toggle(); }
     if id == NAV_ICONS { return ui::nav_icons::toggle(); }
     if id == FIT_COLUMNS { return ui::fitted::toggle(); }
+    if id == SIZE_KB { return size_format::toggle(h); }
     if id == CHECKS { return ui::checks::toggle(); }
     if id == TYPE_BADGES { return ui::type_badges::toggle(h); }
     if id == ICONS_ONLY { return icons_only::flip(h); }
     if id == SHORTCUT_ARROWS { return desk_arrow::flip(h); }
+    if id == SHORT_TITLE { return title_path::toggle(h); }
     match id.checked_sub(FIRST).and_then(|i| VIEWS.get(i)) {
         Some(&size) => set_thumb_size(h, size),
         None => set_thumbs(h, false),
@@ -152,7 +160,7 @@ mod tests {
     #[test]
     fn view_menu_ids_are_covered_and_disjoint_from_ownstyle() {
         let range = FIRST..=CHECKS;
-        for id in [FIRST, LIST, DETAILS, APPLY_ALL, COMPACT_VIEW, ZEBRA_ROWS, SMOOTH_SCROLL, NAV_ICONS, FIT_COLUMNS, TYPE_BADGES, ICONS_ONLY, SHORTCUT_ARROWS, CHECKS] {
+        for id in [FIRST, LIST, DETAILS, APPLY_ALL, COMPACT_VIEW, ZEBRA_ROWS, SMOOTH_SCROLL, NAV_ICONS, FIT_COLUMNS, TYPE_BADGES, ICONS_ONLY, SHORTCUT_ARROWS, SHORT_TITLE, SIZE_KB, CHECKS] {
             assert!(range.contains(&id), "{id} must stay inside FIRST..=CHECKS");
         }
         const { assert!(CHECKS < ownstyle::FIRST, "View menu ids must stay below ownstyle::FIRST") };

@@ -160,9 +160,8 @@ impl Choices {
         if !can_create(&dir) { return true; }
         let made = create_kind(&dir, k);
         if let Some(ref name) = made {
-            if desk() {
-                if let Some(pt) = at { desk::expect_new_at(name, pt); }
-            }
+            if desk()
+                && let Some(pt) = at { desk::expect_new_at(name, pt); }
             reload_then(h, || rename_new(made));
         }
         true
@@ -208,6 +207,19 @@ use registry::parse_action;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn built_in_folder_and_shortcut_return_the_name_for_inline_rename() {
+        let d = env::temp_dir().join(format!("rx-new-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        fs::create_dir(&d).unwrap();
+        let folder = Kind { label: "Folder".into(), ext: String::new(), base: new_folder_label().into(), action: Action::Directory };
+        // Ctrl+Shift+N and the built-in New menu still return the actual names for rename_new.
+        assert_eq!(new_entry(&d, new_folder_label(), true).unwrap().as_deref(), Some(new_folder_label()));
+        let next = new_entry_name(new_folder_label(), true, 2);
+        assert_eq!(try_create_kind(&d, &folder).unwrap(), Some(next.clone()));
+        assert!(d.join(next).is_dir());
+        fs::remove_dir_all(d).unwrap();
+    }
 
     #[test]
     fn registered_files_keep_contents_and_never_overwrite() {
