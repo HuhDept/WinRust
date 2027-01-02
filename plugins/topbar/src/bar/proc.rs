@@ -121,9 +121,12 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             if all { crate::second::raise(); }
         }
         WIN_START => {
-            // wp 1: the program chosen for Start did not start
-            if wp == WIN_ALONE_START && start_program::win_opens_search(opt(Opt::WinSearch), fly::is_open(fly::Kind::Start)) { search_click(hwnd); }
-            else if wp == 1 || !start_program::open_chosen() { fly::toggle(fly::Kind::Start) }
+            use winrust_common::startmenu::WinKey;
+            let key = if wp == WIN_ALONE_START { start_program::win_key(opt(Opt::WinKey), fly::is_open(fly::Kind::Start)) } else { WinKey::Start };
+            // wp 1: the chosen program did not start
+            if key == WinKey::Search { search_click(hwnd); }
+            else if key == WinKey::Program && start_program::open(&start_program::WIN_KEY) {}
+            else if wp == 1 || !start_program::open(&start_program::START) { fly::toggle(fly::Kind::Start) }
             dim::wake(hwnd);
         }
         ALT_TAB => { dim::wake(hwnd); alt_tab(wp == 1, lp == 1); }

@@ -88,7 +88,6 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (117, "topbar-icon-hover.txt", false), // icons in the center grow under the pointer
     (125, "topbar-show-desktop-button.txt", false), // show-desktop strip on styles without Win7's own
     (126, "topbar-start-win7.txt", false), // 1: Start uses the two-column Windows 7 layout in any style (#5349)
-    (127, winrust_common::startmenu::WIN_SEARCH_FILE, false), // 1: the Win key on its own opens search (#1646)
 ];
 fn appdata_dir() -> Option<PathBuf> { std::env::var_os("APPDATA").map(PathBuf::from) }
 fn read_opt_in(dir: &std::path::Path, name: &str) -> Option<u32> {
@@ -690,17 +689,6 @@ mod tests {
         assert_eq!(read_opt_in(&dir, "topbar-wheel-window.txt"), None);
         assert!(!dir.join("topbar-wheel-window.txt").exists());
         std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn win_key_search_defaults_off_and_appears_in_windows() {
-        use winrust_common::startmenu;
-        assert!(FLAGS.contains(&(127, startmenu::WIN_SEARCH_FILE, false)));
-        assert_eq!(FLAGS.iter().filter(|f| f.0 == 127).count(), 1);
-        let windows = sections::rows_for(cards::TopbarView::Windows);
-        assert!(windows.iter().any(|r| matches!(r, Row::Hint(inner, hint)
-            if hint == startmenu::win_search_hint() && matches!(inner.as_ref(),
-                Row::Switch(label, _, Op::BarFlag(127)) if label == startmenu::win_search_label()))));
     }
 
     #[test]
