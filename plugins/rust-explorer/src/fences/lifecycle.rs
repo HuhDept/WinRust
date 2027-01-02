@@ -82,31 +82,55 @@ pub(crate) fn show(h: HWND, i: usize) {
         lower_fence(hwnd);
         register_drop(hwnd as isize);
         if let Ok(f) = FENCES.lock() && let Some(f) = f.get(i) { f.hwnd.set(hwnd as isize); }
-        apply_opacity(hwnd);
+        apply_opacity(hwnd, false);
     }
 }
 
-/// The fence background opacity reaches the fence through its own paint (the body's alpha), so a change just
-/// repaints it. A see-through body also gets what is behind it blurred (frosted glass); an opaque one has
-/// nothing to blur, and a fence set fully transparent has nothing to blur either (see `fence_blur_enabled`).
-/// Called from `show()` and from every `refresh_look()` — the desktop's 2 s timer, a style change, and the
-/// background-opacity menu. The blur and corner attributes are reapplied on each call, as since #4312: while
-/// following the bar, the glass state can flip on any tick when the bar crosses 100 %, and reapplying is two
-/// attribute calls per fence per tick. Reading the choice here does no file IO (memory after its one load).
-pub(crate) fn apply_opacity(hwnd: HWND) {
-    let glass = fence_blur_enabled(fence_opacity_setting(), style::bar_opacity());
-    // Windows 11 rounds the window like the body's painted corners, or the blur would show square ones; 1 = square
-    let corner: i32 = if glass { DWMWCP_ROUND } else { DWMWCP_DONOTROUND };
-    unsafe {
-        style::set_blur(hwnd, glass);
-        DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE as u32, (&raw const corner).cast(), size_of::<i32>() as u32);
-        InvalidateRect(hwnd, ptr::null(), 0);
-    }
+/// Cache the last painted inputs per window. Reapplying blur every two seconds can
+/// flash a layered window even when the bitmap and the glass mode are unchanged.
+#[derive(Clone, Copy, PartialEq)]
+struct Look {
+    opacity: u8,
+    glass: bool,
+    palette: [u32; 4],
 }
 
-/// Every fence takes the current colours and background opacity (the bar's, while a fence follows it): the
-/// desktop's 2 s tick calls it, and the background menu calls it after the opacity choice changes.
-pub(crate) fn refresh_look(h: HWND) {
+thread_local! {
+    static LOOKS: std::cell::RefCell<std::collections::HashMap<isize, Look>> = std::cell::RefCell::default();
+}
+
+pub(crate) fn forget_look(h: HWND) {
+    LOOKS.with_borrow_mut(|looks| { looks.remove(&(h as isize)); });
+}
+
+fn apply_opacity(hwnd: HWND, force_paint: bool) {
+    let (setting, bar) = (fence_opacity_setting(), style::bar_opacity());
+    let p = style::pal();
+    let look = Look {
+        opacity: effective_fence_opacity_for(setting, bar),
+        glass: fence_blur_enabled(setting, bar),
+        palette: [p.bg, p.text, p.dim, p.accent],
+    };
+    update_look(hwnd, look, force_paint);
+}
+
+fn update_look(hwnd: HWND, look: Look, force_paint: bool) {
+    let old = LOOKS.with_borrow_mut(|looks| looks.insert(hwnd as isize, look));
+    if old.is_none_or(|prev| prev.glass != look.glass) {
+        let corner: i32 = if look.glass { DWMWCP_ROUND } else { DWMWCP_DONOTROUND };
+        unsafe {
+            style::set_blur(hwnd, look.glass);
+            DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE as u32, (&raw const corner).cast(), size_of::<i32>() as u32);
+        }
+    }
+    if force_paint || old != Some(look) { unsafe { InvalidateRect(hwnd, ptr::null(), 0); } }
+}
+
+/// Explicit changes (including file extension visibility) may affect more than colours.
+pub(crate) fn refresh_look(h: HWND) { refresh(h, true); }
+pub(crate) fn poll_look(h: HWND) { refresh(h, false); }
+
+fn refresh(h: HWND, force_paint: bool) {
     if load() { // their file could not be read at the start
         show_missing(h);
         unsafe { PostMessageW(h, WM_DESKCHANGED, 0, 0) }; // their icons leave the open desktop
@@ -114,7 +138,7 @@ pub(crate) fn refresh_look(h: HWND) {
     poll_folder_sheets();
     prune_missing_item_members(); // Shell delete/cut/rename from an item menu removes or renames the real desktop file
     let hwnds: Vec<isize> = FENCES.lock().map(|f| f.iter().map(|f| f.hwnd.get()).collect()).unwrap_or_default();
-    for hwnd in hwnds { if hwnd != 0 { lower_fence(hwnd as *mut _); apply_opacity(hwnd as *mut _); } }
+    for hwnd in hwnds { if hwnd != 0 { lower_fence(hwnd as *mut _); apply_opacity(hwnd as *mut _, force_paint); } }
 }
 
 // (the former self-probe on the 2 s timer is gone: the UI thread probing itself proved nothing; the independent
@@ -142,6 +166,27 @@ pub(crate) fn reload_desktop(h: HWND) { unsafe { let owner = GetWindow(h, GW_OWN
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn idle_tick_does_not_repaint_an_unchanged_fence() {
+        unsafe {
+            let h = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, w("STATIC").as_ptr(), ptr::null(), WS_POPUP | WS_VISIBLE,
+                -90000, -90000, 100, 100, ptr::null_mut(), ptr::null_mut(), GetModuleHandleW(ptr::null()), ptr::null());
+            assert!(!h.is_null()); ValidateRect(h, ptr::null());
+            apply_opacity(h, false);
+            let first = GetUpdateRect(h, ptr::null_mut(), 0);
+            ValidateRect(h, ptr::null());
+            apply_opacity(h, false);
+            let idle = GetUpdateRect(h, ptr::null_mut(), 0);
+            apply_opacity(h, true);
+            let explicit = GetUpdateRect(h, ptr::null_mut(), 0);
+            forget_look(h);
+            DestroyWindow(h);
+            assert_ne!(explicit, 0);
+            assert_ne!(first, 0);
+            assert_eq!(idle, 0);
+        }
+    }
+
 
     #[test]
     fn new_fences_keep_screen_coordinates_through_persistence() {

@@ -282,7 +282,7 @@ unsafe fn fence_message(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             0
         }
         WM_SYSCOMMAND if (wp & 0xFFF0) == SC_MINIMIZE as usize => 0,
-        WM_DESTROY => { trace("fence destroy"); let _ = RevokeDragDrop(windows::Win32::Foundation::HWND(h)); 0 }
+        WM_DESTROY => { forget_look(h); trace("fence destroy"); let _ = RevokeDragDrop(windows::Win32::Foundation::HWND(h)); 0 }
         _ => DefWindowProcW(h, m, wp, lp),
     }
     }
