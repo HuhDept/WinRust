@@ -11,6 +11,7 @@ pub(crate) enum TopbarView {
     Position,
     Buttons,
     Windows,
+    Mixer,
     Shots,
     Clock,
     More,
@@ -18,12 +19,13 @@ pub(crate) enum TopbarView {
     BarMenu,
 }
 
-const VIEWS: [TopbarView; 9] = [
+const VIEWS: [TopbarView; 10] = [
     TopbarView::Taskbar,
     TopbarView::Island,
     TopbarView::Position,
     TopbarView::Buttons,
     TopbarView::Windows,
+    TopbarView::Mixer,
     TopbarView::Shots,
     TopbarView::Clock,
     TopbarView::More,
@@ -75,6 +77,9 @@ fn card_meta(v: TopbarView) -> (&'static str, u32, String, String) {
         TopbarView::Windows => ("\u{E7F4}", rgb(88, 86, 214),
             tr!("rust_settings.windows_alerts").into(),
             tr!("rust_settings.monitors_previews_wheel_alt_tab_and_noti").into()),
+        TopbarView::Mixer => ("\u{E767}", rgb(255, 112, 67),
+            tr!("rust_settings.mixer").into(),
+            tr!("rust_settings.mixer_about").into()),
         TopbarView::Shots => ("\u{E722}", rgb(255, 55, 95),
             tr!("rust_settings.screenshots").into(),
             tr!("rust_settings.prtsc_hotkey_magnifier_format_and_sound").into()),

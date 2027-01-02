@@ -8,7 +8,7 @@ use winrust_common::settings::index::{self, Entry};
 fn is_setting(row: &Row) -> bool {
     match row {
         Row::Hint(inner, _) | Row::Reveal(_, _, inner) => is_setting(inner), // a hidden one has no label
-        Row::Cycle(_, _, op) => !matches!(op, Op::AppOut(_)),
+        Row::Cycle(_, _, op) => !matches!(op, Op::AppOut(_) | Op::MixerDev(_)),
         Row::Slider(_, dial, _) => !matches!(dial, Dial::Sound(audio::Src::App(_))),
         Row::Toggle { .. } | Row::Switch(..) | Row::PowerOrder => true,
         Row::Item(_, _, cmd) => match cmd {

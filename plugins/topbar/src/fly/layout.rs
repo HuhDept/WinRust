@@ -121,7 +121,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
             v.push((r(12, h - 44, w - 12, h - 8), Act::Settings("ms-settings:bluetooth")));
             v
         }
-        Kind::Mixer => mixer::mixer_rects(),
+        Kind::Mixer => [mixer::mixer_rects(), ctx_rects()].concat(), // last: on top of the rows
         Kind::Brightness => displays::display_rects(),
         Kind::Menu => {
             let rows = menu_rows().0;

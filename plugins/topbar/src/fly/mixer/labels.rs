@@ -56,6 +56,34 @@ pub(in crate::fly) fn error() -> &'static str {
     tr!("topbar.check_the_device_or_app")
 }
 
+pub(in crate::fly) fn hide() -> &'static str {
+    tr!("topbar.hide")
+}
+
+pub(in crate::fly) fn show() -> &'static str {
+    tr!("topbar.show")
+}
+
+pub(in crate::fly) fn hidden() -> &'static str {
+    tr!("topbar.mixer_hidden_from_the_list")
+}
+
+pub(super) fn show_hidden(n: usize) -> String {
+    trf!("topbar.mixer_show_hidden_devices", n = n)
+}
+
+pub(super) fn leave_hidden_out() -> &'static str {
+    tr!("topbar.mixer_leave_hidden_devices_out")
+}
+
+pub(super) fn all_outputs() -> &'static str {
+    tr!("topbar.mixer_all_outputs")
+}
+
+pub(super) fn all_inputs() -> &'static str {
+    tr!("topbar.mixer_all_inputs")
+}
+
 pub(super) fn rename() -> &'static str {
     tr!("topbar.rename")
 }

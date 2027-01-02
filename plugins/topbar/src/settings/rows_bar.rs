@@ -168,6 +168,20 @@ pub(super) fn hide_slide_row() -> Row {
     ], crate::anim::slide_speed(), |v| crate::set_opt(Opt::HideSlide, v as u32))
 }
 
+/// What the first page has beside the apps, and the order of the parts where there is more than one.
+fn mixer_first_page() -> Vec<Row> {
+    use winrust_common::audio::parts::{FIRST_PAGES, Part, first_page, first_page_at, offered};
+    let page = crate::opt(Opt::MixerOutputs);
+    let names = [tr!("topbar.mixer_compact"), tr!("topbar.mixer_main_volume"), tr!("topbar.mixer_outputs"), tr!("topbar.mixer_inputs"), tr!("topbar.mixer_outputs_and_inputs")];
+    let pages: Vec<(u32, String)> = FIRST_PAGES.into_iter().zip(names.map(String::from)).collect();
+    let mut rows = vec![choice(tr!("topbar.mixer_first_page"), &pages, FIRST_PAGES[first_page_at(page)], |v| crate::set_opt(Opt::MixerOutputs, v)).hint(tr!("topbar.mixer_first_page_hint"))];
+    let (orders, at) = offered(first_page(page), crate::opt(Opt::MixerOrder));
+    let name = |p: &Part| match p { Part::Outputs => tr!("topbar.mixer_outputs"), Part::Inputs => tr!("topbar.mixer_inputs"), Part::Apps => tr!("topbar.apps") };
+    let list: Vec<(u32, String)> = orders.iter().map(|(n, parts)| (*n, parts.iter().map(name).collect::<Vec<_>>().join(" → "))).collect();
+    if list.len() > 1 { rows.push(choice(tr!("topbar.mixer_order"), &list, list[at].0, |v| crate::set_opt(Opt::MixerOrder, v)).hint(tr!("topbar.mixer_order_hint"))); }
+    rows
+}
+
 pub(super) unsafe fn buttons_rows() -> Vec<Row> {
     use i18n::style as st;
     let tb = |f: fn()| move || {
@@ -259,6 +273,11 @@ pub(super) unsafe fn buttons_rows() -> Vec<Row> {
         toggle(tr!("topbar.battery_percentage"), crate::opt(Opt::NoBatteryPct) == 0, tb(|| flip(Opt::NoBatteryPct))),
         toggle(tr!("topbar.connected_device_batteries"), crate::opt(Opt::NoDeviceBattery) == 0, tb(|| flip(Opt::NoDeviceBattery))).hint(tr!("topbar.bluetooth_mice_headphones_keyboards_cont")),
         toggle(tr!("topbar.separate_volume_network_flyouts_windows"), crate::opt(Opt::ClassicFlyouts) != 0, tb(|| flip(Opt::ClassicFlyouts))).hint(tr!("topbar.volume_opens_a_compact_slider_network_op")),
+    ]);
+    rows.extend(mixer_first_page());
+    rows.extend([
+        toggle(tr!("topbar.mixer_short_names"), crate::opt(Opt::MixerShortNames) != 0, || flip(Opt::MixerShortNames)).hint(tr!("topbar.mixer_short_names_hint")),
+        toggle(tr!("topbar.mixer_always_show_hidden"), crate::opt(Opt::MixerShowHidden) != 0, || flip(Opt::MixerShowHidden)).hint(tr!("topbar.mixer_always_show_hidden_hint")),
         // Windows 10's "Always show all icons" is its default, Windows 11's per-icon choices seed the list instead
         toggle(tr!("topbar.every_tray_icon_on_the_bar"), st::tray_all(), tb(|| st::set_tray_all(!st::tray_all()))),
         toggle(tr!("topbar.tray_overflow_hint"), crate::opt(Opt::NoTrayOverflowHint) == 0, tb(|| {

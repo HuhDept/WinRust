@@ -1,7 +1,9 @@
 //! Core Audio endpoint selection shared by Settings and the bar. The caller initializes COM.
 #![allow(non_snake_case)] // the method names of the COM interface below
 pub mod app_out;
+pub mod hidden;
 pub mod name;
+pub mod parts;
 use std::ffi::c_void;
 use windows::{
     Win32::{
@@ -25,6 +27,7 @@ pub fn default_device(mic: bool) -> Option<IMMDevice> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EndpointState { Active, Disabled, Unplugged, Missing }
+
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Endpoint {

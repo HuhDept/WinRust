@@ -44,7 +44,8 @@ pub(super) unsafe fn reset_section(h: HWND, s: usize) {
             st::set_align_left(!i18n::win11());
             st::set_start_left(false);
             st::set_tray_all(false);
-            off!(Opt::StartProgram, Opt::StartFirst, Opt::NeverCombine, Opt::NoSearch, Opt::SearchPill, Opt::NoTaskView, Opt::NoStore, Opt::StartGrid, Opt::StartWin7, Opt::StartAll, Opt::NoDiscordCount, Opt::Keyboard, Opt::NoLang, Opt::NoNet, Opt::NoSound, Opt::ClassicFlyouts, Opt::NoBatteryPct, Opt::NoDeviceBattery, Opt::NoGear, Opt::NoStartPins, Opt::RecycleBin, Opt::PowerOrder, Opt::NoBarHibernate, Opt::NoPowerConfirm, Opt::CpuWidget, Opt::MemWidget, Opt::GpuWidget, Opt::VramWidget, Opt::NetWidget, Opt::CompactStats, Opt::NoStartSearch, Opt::StartRecent, Opt::HideStartPower, Opt::ShowDeskButton, Opt::NoTrayOverflowHint, Opt::IconHover, Opt::HoverSize);
+            crate::fly::hidden_sound::forget();
+            off!(Opt::StartProgram, Opt::StartFirst, Opt::NeverCombine, Opt::NoSearch, Opt::SearchPill, Opt::NoTaskView, Opt::NoStore, Opt::StartGrid, Opt::StartWin7, Opt::StartAll, Opt::NoDiscordCount, Opt::Keyboard, Opt::NoLang, Opt::NoNet, Opt::NoSound, Opt::ClassicFlyouts, Opt::MixerOutputs, Opt::MixerShowHidden, Opt::MixerOrder, Opt::MixerShortNames, Opt::NoBatteryPct, Opt::NoDeviceBattery, Opt::NoGear, Opt::NoStartPins, Opt::RecycleBin, Opt::PowerOrder, Opt::NoBarHibernate, Opt::NoPowerConfirm, Opt::CpuWidget, Opt::MemWidget, Opt::GpuWidget, Opt::VramWidget, Opt::NetWidget, Opt::CompactStats, Opt::NoStartSearch, Opt::StartRecent, Opt::HideStartPower, Opt::ShowDeskButton, Opt::NoTrayOverflowHint, Opt::IconHover, Opt::HoverSize);
             crate::set_power_shown(true);
             refresh_buttons();
             second::invalidate();
@@ -106,6 +107,7 @@ pub(super) unsafe fn reset_everything() {
     crate::side_resize::save_width(0);
     crate::OPTS.iter().for_each(|o| crate::set_opt(o.0, 0));
     crate::paint::start_icon::clear();
+    crate::fly::hidden_sound::forget();
     crate::barmon::set_chosen("");
     crate::set_power_shown(true);
     crate::set_stick(false);

@@ -220,27 +220,7 @@ pub(in crate::fly::draw) unsafe fn paint_wifi(dc: HDC, k: Kind, w: i32, f_txt: H
             SelectObject(dc, f_txt);
             text(dc, "VPN", vr, pal().accent, DT_CENTER);
         }
-        // the right-click menu unfolds downward from where it was opened (drawn whole with animation effects off)
-        if let Some((ssid, ag, mx, my, t0)) = CTX.with_borrow(|c| c.clone()) {
-            let items = ctx_items(&ssid, &ag);
-            let t = if winrust_common::motion::enabled() { ease((now_ms().saturating_sub(t0) as f32 / 150.0).min(1.0)) } else { 1.0 };
-            if t < 1.0 {
-                BUSY.set(true);
-            }
-            winrust_common::dwrite::flush_text_frame();
-            let full = sc(12 + CTX_ROW * items.len() as i32);
-            let mr = RECT { left: mx, top: my, right: mx + sc(ctx_w(&items)), bottom: my + (full as f32 * (0.4 + 0.6 * t)) as i32 };
-            fill(dc, RECT { left: mr.left - 1, top: mr.top + sc(2), right: mr.right + 1, bottom: mr.bottom + sc(4) }, mix(pal().bg, 0, if style().light() { 0.12 } else { 0.5 }), sc(14));
-            surface(dc, mr, card, sc(12));
-            for ((ir, a), (label, what)) in ctx_rects().iter().zip(&items) {
-                if ir.bottom > mr.bottom - sc(4) {
-                    break; // still unfolding
-                }
-                g(*a, *ir, card, if *what == 2 { mix(card, BAD, 0.12) } else { mix(card, pal().text, 0.06) }, sc(8));
-                SelectObject(dc, f_txt);
-                text(dc, label, RECT { left: ir.left + sc(12), ..*ir }, if *what == 2 { BAD } else { pal().text }, DT_LEFT);
-            }
-        }
+        paint_ctx(dc, [f_txt, f_gs], card, &g);
 }
 
 #[cfg(test)]

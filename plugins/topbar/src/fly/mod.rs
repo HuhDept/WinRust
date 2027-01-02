@@ -11,7 +11,7 @@ mod displays;
 mod cal_keys;
 mod cal_wheel;
 mod mixer;
-pub(crate) use mixer::prefetch as read_mixer_ahead;
+pub(crate) use mixer::{hidden as hidden_sound, prefetch as read_mixer_ahead};
 mod phone;
 mod calendar;
 mod cal_clock;
@@ -109,6 +109,7 @@ enum Act {
     Mixer, // the button after the volume slider: built-in Volume Mixer flyout
     MixerBack,
     MixerOutputs,
+    MixerDevice(u64), // one of the devices listed on the mixer's first page
     MixerPage(mixer::devices::Page),
     Endpoint(u64, mixer::devices::Change),
     AppMute(u64),

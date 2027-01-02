@@ -33,6 +33,7 @@ enum Source {
     Switch(fn() -> Option<bool>),
     Text(fn() -> String),
     AppOut(u32),
+    MixerDev(u64),
     Level(Dial),
 }
 
@@ -44,6 +45,7 @@ impl Source {
             Row::Toggle { key, name, on_when, default, .. } => Source::Toggle { key, name, on_when: *on_when, default: *default },
             Row::Switch(_, read, _) => Source::Switch(*read),
             Row::Cycle(_, _, Op::AppOut(pid)) => Source::AppOut(*pid),
+            Row::Cycle(_, _, Op::MixerDev(k)) => Source::MixerDev(*k),
             Row::Cycle(_, read, _) => Source::Text(*read),
             Row::Slider(_, dial, _) => Source::Level(*dial),
             _ => return None,
@@ -56,6 +58,7 @@ impl Source {
             Source::Switch(read) => Value::Switch(read()),
             Source::Text(read) => Value::Text(read().into()),
             Source::AppOut(pid) => Value::Text(audio::app_out::text(pid).into()),
+            Source::MixerDev(k) => Value::Text(topbar_opts::mixer::text(k).into()),
             Source::Level(Dial::Night) => Value::Kelvin(winrust_common::night_light::temperature()),
             Source::Level(dial) => Value::Level(dial.level()),
         }
