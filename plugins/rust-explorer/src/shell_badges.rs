@@ -705,7 +705,7 @@ mod tests {
         ]);
 
         let mk = |name: &str, icon: i32, hdr: bool| crate::Row {
-            avail: 0, display_date: None, name: name.into(), dir: true, size: 0, time: 0, created: 0, duration: None, icon, thumb: -1, hdr, grp: -1,
+            avail: 0, ntfs: 0, display_date: None, name: name.into(), dir: true, size: 0, time: 0, created: 0, duration: None, icon, thumb: -1, hdr, grp: -1,
         };
         let mut rows = vec![mk(r"C:\", 12, false), mk(r"D:\", -1, false), mk(&phone.to_string_lossy(), -1, false)];
         let mut hidden: Vec<Vec<crate::Row>> = Vec::new();

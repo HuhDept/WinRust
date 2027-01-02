@@ -336,7 +336,7 @@ mod tests {
             let inst = windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(ptr::null());
             let host = CreateWindowExW(0, w("STATIC").as_ptr(), ptr::null(), WS_POPUP, 0, 0, 320, 240, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
             let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | LVS_REPORT | LVS_OWNERDATA, 0, 0, 300, 220, host, ptr::null_mut(), inst, ptr::null());
-            let mk = |name: &str, hdr, grp| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 1, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr, grp };
+            let mk = |name: &str, hdr, grp| Row { avail: 0, ntfs: 0, display_date: None, name: name.into(), dir: false, size: 1, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr, grp };
             ST.with_borrow_mut(|st| {
                 st.list = list;
                 st.main_list = list;

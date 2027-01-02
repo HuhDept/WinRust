@@ -220,22 +220,11 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             let row = ST.with(|c| {
                 let st = c.try_borrow().ok()?;
                 let r = st.rows.get(i)?;
-<<<<<<< HEAD
-                let fetch = (r.icon < 0 && !r.hdr).then(|| (st.dir.clone(), r.name.clone(), r.dir));
-                Some((r.name.clone(), r.dir, r.shown_time(), r.size, r.avail, r.ntfs, r.icon, r.hdr, fetch))
-            });
-            let Some((name, is_dir, time, size, avail, ntfs, mut icon, hdr, fetch)) = row else { return CDRF_DODEFAULT as isize };
-            if let Some((dir, fname, fdir)) = fetch {
-                icon = icon_soon(GetParent(list), &dir, i, &fname, fdir);
-            }
-            let clip = if hdr || !clipcue::any() { clipcue::NONE } else { clipcue::state(&ST.with_borrow(|st| crate::exact::row_path(&st.dir, &name))) };
-=======
                 Some((r.clone(), (r.icon < 0 && !r.hdr).then(|| st.dir.clone())))
             });
             let Some((row, fetch)) = row else { return CDRF_DODEFAULT as isize };
             let icon = if let Some(dir) = fetch { icon_soon(GetParent(list), &dir, i, &row.name, row.dir) } else { row.icon };
             let clip = if row.hdr || !clipcue::any() { clipcue::NONE } else { clipcue::state(&ST.with_borrow(|st| crate::exact::row_path(&st.dir, &row.name))) };
->>>>>>> origin/main
             let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
             SendMessageW(list, LVM_GETITEMRECT, i, &mut r as *mut _ as isize);
             let right = fitted::rows_right(list, cr.right);
@@ -284,16 +273,11 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
                 fill(dc, frame, pal().line, sc(5));
                 fill(dc, rc(frame.left + 1, frame.top + 1, frame.right - 1, frame.bottom - 1), self::pill(), sc(4));
                 fill(dc, rc(frame.left + 1, frame.bottom - sc(2), frame.right - 1, frame.bottom), pal().accent, sc(2));
-<<<<<<< HEAD
-            } else if seen(rc(x[0], r.top, x[1], r.bottom)) {
+            } else if seen(rc(r.left, r.top, name_end, r.bottom)) {
                 // compressed and encrypted names take Explorer's colours, selected rows included:
                 // Explorer keeps the mark colour on a selection, and the soft tint stays readable
-                let name_ink = ntfs_marks::shown_ink(ntfs, winrust_common::style::style().light()).unwrap_or(pal().text);
-                text(dc, &shown, rc(x[0] + icon_x() + iw + sc(12), pill.top, x[1] - sc(8), pill.bottom), clipcue::ink(name_ink, card, clip), DT_LEFT);
-=======
-            } else if seen(rc(r.left, r.top, name_end, r.bottom)) {
-                text(dc, &shown, rc(r.left + icon_x() + iw + sc(12), pill.top, name_end - sc(8), pill.bottom), clipcue::ink(pal().text, card, clip), DT_LEFT);
->>>>>>> origin/main
+                let name_ink = ntfs_marks::shown_ink(row.ntfs, winrust_common::style::style().light()).unwrap_or(pal().text);
+                text(dc, &shown, rc(r.left + icon_x() + iw + sc(12), pill.top, name_end - sc(8), pill.bottom), clipcue::ink(name_ink, card, clip), DT_LEFT);
             }
             SelectObject(dc, f_det as HFONT);
             let dim = clipcue::ink(if sel { mix(pal().dim, pal().text, 0.45) } else { pal().dim }, card, clip);
