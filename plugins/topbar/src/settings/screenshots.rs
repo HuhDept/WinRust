@@ -95,6 +95,7 @@ fn key_row(index: usize) -> Row {
 const SHOT_TEMPLATE: &str = "\
 # WinRust screenshots. Save the file and the next screenshot uses it.
 # folder = D:\\Screenshots
+# folder: %Y %m %d %H %M %S, %% (e.g. D:\\Screenshots\\%Y-%m for a month subfolder)
 # name: %Y %m %d %H %M %S, %window (the program in front), %%
 name = Screenshot %Y-%m-%d %H-%M-%S
 ";
@@ -146,6 +147,9 @@ pub(super) fn apply_shot_auto_upload(auto_copy: bool, v: u32) -> (bool, u32) {
 /// The "Screenshots" section.
 pub(super) unsafe fn shot_rows() -> Vec<Row> {
     let c = shot::cfg();
+    let mut t: SYSTEMTIME = zeroed();
+    GetLocalTime(&mut t);
+    let now = [t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond];
     let on = |o: Opt| crate::opt(o) == 0;
     let mut v = vec![
         head(tr!("topbar.hotkey")),
@@ -200,7 +204,7 @@ pub(super) unsafe fn shot_rows() -> Vec<Row> {
         Row::new(tr!("topbar.folder"), Kind::Action, |_| {
             if let Some(path) = winrust_picker::choose_folder(WIN.get(), None, None)
                 && let Some(text) = shot_text() { let _ = winrust_common::user_fs::write(shot::cfg_file(), shotcfg::with_line(&text, "folder", &path.to_string_lossy())); }
-        }).hint(shot::folder(&c).to_string_lossy()),
+        }).hint(shot::folder(&c, now).to_string_lossy()),
     ];
     names::rows(&mut v, &c.name);
     v.extend([

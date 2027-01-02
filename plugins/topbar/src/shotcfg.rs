@@ -1,4 +1,4 @@
-//! topbar: the screenshot settings that are text (topbar-shot.txt), the file name template and the capture hotkey.
+//! topbar: the screenshot settings that are text (topbar-shot.txt), the file and folder templates and the capture hotkey.
 //! No window and no network here, so all of it is tested on the host.
 
 /// `%APPDATA%\topbar-shot.txt`: `key = value` lines, `#` comments. Unknown keys are left alone.
@@ -61,16 +61,15 @@ pub(crate) fn with_line(text: &str, key: &str, value: &str) -> String {
     out.join("\r\n") + "\r\n"
 }
 
-/// The file name (no extension) of the template: %Y %m %d %H %M %S, %window (the program in front), %% a percent sign.
-/// `t`: year, month, day, hour, minute, second. Characters a file name cannot hold become `_`.
-pub(crate) fn file_name(template: &str, t: [u16; 6], window: &str) -> String {
-    let template = if template.is_empty() { DEFAULT_NAME } else { template };
+/// Replaces the date placeholders %Y %m %d %H %M %S and %% in a screenshot template; `window` also replaces %window.
+/// `t`: year, month, day, hour, minute, second.
+fn expand(template: &str, t: [u16; 6], window: Option<&str>) -> String {
     let mut out = String::new();
     let mut rest = template;
     while let Some(at) = rest.find('%') {
         out += &rest[..at];
         rest = &rest[at + 1..];
-        if let Some(r) = rest.strip_prefix("window") {
+        if let Some(window) = window && let Some(r) = rest.strip_prefix("window") {
             out += window;
             rest = r;
             continue;
@@ -88,6 +87,19 @@ pub(crate) fn file_name(template: &str, t: [u16; 6], window: &str) -> String {
         }
     }
     out += rest;
+    out
+}
+
+/// The folder of the template: %Y %m %d %H %M %S and %% are replaced, path separators stay (`D:\Shots\%Y-%m`).
+pub(crate) fn folder(template: &str, t: [u16; 6]) -> String {
+    expand(template, t, None)
+}
+
+/// The file name (no extension) of the template: %Y %m %d %H %M %S, %window (the program in front), %% a percent sign.
+/// `t`: year, month, day, hour, minute, second. Characters a file name cannot hold become `_`.
+pub(crate) fn file_name(template: &str, t: [u16; 6], window: &str) -> String {
+    let template = if template.is_empty() { DEFAULT_NAME } else { template };
+    let out = expand(template, t, Some(window));
     let out: String = out.chars().map(|c| if c.is_control() || r#"\/:*?"<>|"#.contains(c) { '_' } else { c }).take(150).collect();
     let out = out.trim().trim_end_matches('.').to_string(); // Windows drops these, and ".." must not remain
     if out.is_empty() { "Screenshot".to_string() } else { out }
@@ -184,6 +196,14 @@ mod tests {
         assert_eq!(file_name(r"..\..\a:b %q %% %", T, ""), ".._.._a_b %q % %");
         assert_eq!(file_name("..", T, ""), "Screenshot");
         assert_eq!(file_name("%window", T, "a/b"), "a_b");
+    }
+
+    #[test]
+    fn folder_templates() {
+        assert_eq!(folder(r"D:\Screenshots\%Y-%m", T), r"D:\Screenshots\2026-12");
+        assert_eq!(folder(r"\\server\share\%Y\%m-%d\%H%M%S", T), r"\\server\share\2026\12-17\155100");
+        assert_eq!(folder(r"D:\100%%\%q\%", T), r"D:\100%\%q\%");
+        assert_eq!(folder(r"D:\Shots\%window\%Y", T), r"D:\Shots\%window\2026");
     }
 
     #[test]
