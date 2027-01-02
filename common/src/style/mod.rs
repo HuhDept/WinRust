@@ -28,10 +28,12 @@ mod own;
 mod palette;
 pub mod presets;
 pub mod resolve;
+pub mod resolved_cache;
 mod screens;
 pub mod spec;
 mod storage;
 pub mod sys_ctx;
+pub mod sys_signals;
 mod themes;
 pub mod tokens_io;
 mod tokens_map;
@@ -45,6 +47,7 @@ mod style_tests;
 pub use classic::finish;
 
 pub use aurora::{argb, argb_u8, aurora_pixels, colorref_to_rgb};
+#[allow(deprecated)]
 pub use backdrop::{backdrop, set_blur, set_glass};
 pub use bar::{
     AUTOHIDES, AutoHide, BAR_SIZES, ICON_SIZES, OPACITIES, SIDES, Side, align_left,
@@ -55,63 +58,30 @@ pub use bar::{
     try_set_icon_size, try_set_side, try_set_start_left,
 };
 pub use chrome_glyphs::{ChromeGlyph, GlyphPrimitive, align_stroke_coord, build_chrome_glyph, snap_stroke_px};
-pub use color::{
-    AccentRamp, AeroBalances, ArgbU32, ColorRef, CompositeAlphaSpace, ContrastClass,
-    ExtendedPalette, InterpolationSpace, LeafPaletteOverrides, LinearPremulF32, Rgba8,
-    SeedPaletteInput, SrgbPremul8, check_pair, contrast_ratio, linear_to_srgb_u8, mix_rgba,
-    premul_channel, relative_luminance, srgb_u8_to_linear, worst_case_on_material,
-};
-pub use notify::{bar_settings_msg, broadcast, msg, reload};
+pub use color::{AccentRamp, AeroBalances, ArgbU32, ColorRef, CompositeAlphaSpace, ContrastClass, ExtendedPalette, InterpolationSpace, LeafPaletteOverrides, LinearPremulF32, Rgba8, SeedPaletteInput, SrgbPremul8, check_pair, contrast_ratio, linear_to_srgb_u8, mix_rgba, premul_channel, relative_luminance, remap_accent_for_contrast, remap_accent_on_translucent, srgb_u8_to_linear, worst_case_on_material};
+pub use notify::{allow_theme_reload_uipi, bar_settings_msg, broadcast, broadcast_theme_reload, is_theme_change_msg, msg, pack_generation, reload, theme_reload_msg, unpack_generation};
 pub use corners::{CORNERS, Corners, corners, try_set_corners};
-pub use dwm::{dark_title_bar_attr, set_dark_title_bar};
+pub use dwm::{dark_title_bar_attr, set_dark_title_bar, set_window_border_color, set_window_caption_color, set_window_corner_preference, set_window_text_color};
 pub use era_variants::{ClassicEra, ClassicEraProfile, EraVariant, profile_for_variant};
 pub use font_probe::icon_face_for;
-pub use fonts::{
-    custom_ui_font, icon_face, load_private_fonts, mac_face, sans_face,
-    set_custom_ui_font, system_font_substitute, ui_face, ui_face_for,
-};
-pub use glass::{
-    DOCK_HEIGHTS, DOCK_ICONS, GLASS_DEFAULT, GlassCfg, START_LINKS, START_LINKS_DEFAULT,
-    dock_apps, dock_seen, dock_side, dock_sizes, glass_cfg, glass_file, glass_text, mac_light,
-    nearest_size, parse_glass, save_glass, set_dock_apps, set_dock_seen, start_links, welcome_due,
-    welcome_due_of, welcome_file, welcome_seen, windows_apps_light,
-};
-pub use menus::{
-    MENU_CORNER_D, MENU_GLYPH_PX, MENU_HOVER_R, MENU_ICON_PX, MENU_ICON_SLOT, MENU_INNER_PAD,
-    MENU_OUTER_MARGIN, MENU_RIGHT_SLOT, MENU_ROW_H, MENU_SEP_H, MENU_SEP_INSET, MenuMetrics,
-    high_contrast, menu_metrics, menu_metrics_for, menus, set_menu_theme, uxtheme_mode,
-};
+pub use fonts::{custom_ui_font, icon_face, load_private_fonts, mac_face, sans_face, set_custom_ui_font, system_font_substitute, ui_face, ui_face_for};
+pub use glass::{DOCK_HEIGHTS, DOCK_ICONS, GLASS_DEFAULT, GlassCfg, START_LINKS, START_LINKS_DEFAULT, dock_apps, dock_seen, dock_side, dock_sizes, glass_cfg, glass_file, glass_text, mac_light, nearest_size, parse_glass, save_glass, set_dock_apps, set_dock_seen, start_links, welcome_due, welcome_due_of, welcome_file, welcome_seen, windows_apps_light};
+pub use menus::{MENU_CORNER_D, MENU_GLYPH_PX, MENU_HOVER_R, MENU_ICON_PX, MENU_ICON_SLOT, MENU_INNER_PAD, MENU_OUTER_MARGIN, MENU_RIGHT_SLOT, MENU_ROW_H, MENU_SEP_H, MENU_SEP_INSET, MenuMetrics, high_contrast, menu_metrics, menu_metrics_for, menus, set_menu_theme, uxtheme_mode};
 pub use own::{OwnStyle, set_own_style, tools_style, try_set_tools_style};
-pub use overrides_io::{
-    LegacySnapshot, keep_overrides_on_preset_switch, migrate_from_legacy, parse_overrides,
-    resolved, resolved_arc, resolved_bar, resolved_bar_arc, serialize_overrides,
-    try_reset_overrides_to_preset, try_set_keep_overrides_on_preset_switch, try_update_overrides,
-    user_overrides,
-};
-pub use palette::{
-    BAD, COLOR_NAMES, GOOD, MAC_LIGHT, PALS, Pal, WARN, card, custom_colors, icon_ink, mix, on_accent, pal,
-    reset_custom, rgb, set_custom_color, try_reset_custom, try_set_custom_color,
-};
+pub use overrides_io::{LegacySnapshot, keep_overrides_on_preset_switch, migrate_from_legacy, parse_overrides, resolved, resolved_arc, resolved_bar, resolved_bar_arc, serialize_overrides, try_reset_overrides_to_preset, try_set_keep_overrides_on_preset_switch, try_update_overrides, user_overrides};
+pub use palette::{BAD, COLOR_NAMES, GOOD, MAC_LIGHT, PALS, Pal, WARN, card, custom_colors, icon_ink, mix, on_accent, pal, reset_custom, rgb, set_custom_color, try_reset_custom, try_set_custom_color};
 pub use presets::preset_for;
 pub use resolve::{ResolveContext, is_overridden, resolve, resolve_with_ctx, switch_preset_overrides};
+pub use resolved_cache::{WindowThemeCache, current_resolved_theme, current_theme_generation, publish_resolved_theme, with_resolved_theme};
+pub use sys_signals::{NonClientMetricsDip, SystemThemeSignals};
+pub use windows_accent::{AccentPalette8, abgr_to_colorref, parse_accent_palette_bytes, read_accent_color_inactive, read_accent_palette};
 pub use screens::{Parts, ScreenDock, bar_screens, lend, save_screen_dock, screen_dock, screen_docks, shared_cfg, shared_parts};
-pub use spec::{
-    AccentSource, BackdropKind, BarLayoutMode, BarLayoutSpec, BarSurfaceKind, CardAnchor, ChromeKind, ChromeSpec,
-    CornerMode, FontSpec, IconLook, LabelCombineMode, OnAccentMode, PaletteSource, PaletteSpec,
-    ResolvedTheme, SearchMode, ShellExtras, StartLogoKind, StartMenuKind, StartMenuSpec,
-    SurfaceSpec, ThemePreset, ToolsPlacement, UserOverrides,
-};
+pub use spec::{AccentSource, BackdropKind, BarLayoutMode, BarLayoutSpec, BarSurfaceKind, CardAnchor, ChromeKind, ChromeSpec, CornerMode, FontSpec, IconLook, LabelCombineMode, OnAccentMode, PaletteSource, PaletteSpec, ResolvedTheme, SearchMode, ShellExtras, StartLogoKind, StartMenuKind, StartMenuSpec, SurfaceSpec, ThemePreset, ToolsPlacement, UserOverrides};
 pub use storage::{SHARED_FILES, data_dir, data_file, is_writable, write_atomic_bytes};
-pub use sys_ctx::{
-    MaterialTier, SystemHighContrastPalette, SystemThemeContext, effective_tier,
-    ensure_system_theme_listener, refresh_system_theme_context, system_theme_context,
-    system_theme_generation,
-};
+pub use sys_ctx::{MaterialTier, SystemHighContrastPalette, SystemThemeContext, effective_tier, ensure_system_theme_listener, refresh_system_theme_context, system_theme_context, system_theme_generation};
 pub use themes::{Theme, reset_all, save_themes, themes, themes_from_text, themes_text};
 pub use typography::{TextRenderPolicy, TypeScale, TypeStyle, TypographyRole, pick_installed_family};
-pub use windows_looks::{
-    WindowsLooks, following_windows, refresh_windows_look, set_windows_looks, windows_looks,
-};
+pub use windows_looks::{WindowsLooks, following_windows, refresh_windows_look, set_windows_looks, windows_looks};
 
 use bar::{clear_tray_all, invalidate_all as invalidate_bar, invalidate_opacity};
 use cache::{Cached, CachedU8, Flag, now_ms, stale};

@@ -98,6 +98,7 @@ pub(crate) fn apply_opacity(hwnd: HWND) {
     // Windows 11 rounds the window like the body's painted corners, or the blur would show square ones; 1 = square
     let corner: i32 = if glass { DWMWCP_ROUND } else { DWMWCP_DONOTROUND };
     unsafe {
+        #[allow(deprecated)]
         style::set_blur(hwnd, glass);
         DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE as u32, (&raw const corner).cast(), size_of::<i32>() as u32);
         InvalidateRect(hwnd, ptr::null(), 0);

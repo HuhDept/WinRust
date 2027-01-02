@@ -194,6 +194,48 @@ impl GpuDeviceState {
     }
 }
 
+/// RAII frame guard enforcing the Direct2D invariant: `EndDraw` is NEVER invoked unless
+/// `BeginDraw` succeeded, even on early returns or panics.
+pub struct RenderFrameGuard<E: FnOnce()> {
+    began: bool,
+    end_draw: Option<E>,
+}
+
+impl<E: FnOnce()> RenderFrameGuard<E> {
+    /// Runs `begin_draw`; only arms `end_draw` when `begin_draw` returns `Ok(())`.
+    pub fn try_begin<Err>(begin_draw: impl FnOnce() -> Result<(), Err>, end_draw: E) -> Result<Self, Err> {
+        begin_draw()?;
+        Ok(Self { began: true, end_draw: Some(end_draw) })
+    }
+
+    /// Returns `true` while a matching `EndDraw` call is still pending.
+    #[inline]
+    pub const fn is_active(&self) -> bool {
+        self.began && self.end_draw.is_some()
+    }
+
+    /// Finishes the frame explicitly, invoking `EndDraw` at most once.
+    pub fn finish(mut self) {
+        if self.began
+            && let Some(end) = self.end_draw.take()
+        {
+            self.began = false;
+            end();
+        }
+    }
+}
+
+impl<E: FnOnce()> Drop for RenderFrameGuard<E> {
+    fn drop(&mut self) {
+        if self.began
+            && let Some(end) = self.end_draw.take()
+        {
+            self.began = false;
+            end();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -273,5 +315,26 @@ mod tests {
         assert!(SurfaceComposition::DCompLayered.requires_no_redirection_bitmap());
         assert_eq!(SurfaceComposition::for_window(true), SurfaceComposition::HybridGdiClient);
         assert!(!SurfaceComposition::HybridGdiClient.requires_no_redirection_bitmap());
+    }
+
+    #[test]
+    fn render_frame_guard_never_calls_end_draw_when_begin_draw_fails() {
+        use std::cell::Cell;
+        let ended = Cell::new(0u32);
+        let failed = RenderFrameGuard::try_begin(|| Err("device lost"), || ended.set(ended.get() + 1));
+        assert!(failed.is_err());
+        assert_eq!(ended.get(), 0, "EndDraw must never be called after BeginDraw failure");
+
+        {
+            let guard = RenderFrameGuard::try_begin::<()>(|| Ok(()), || ended.set(ended.get() + 1)).unwrap();
+            assert!(guard.is_active());
+            guard.finish();
+        }
+        assert_eq!(ended.get(), 1, "explicit finish must invoke EndDraw exactly once");
+
+        {
+            let _guard = RenderFrameGuard::try_begin::<()>(|| Ok(()), || ended.set(ended.get() + 1)).unwrap();
+        }
+        assert_eq!(ended.get(), 2, "Drop must invoke EndDraw exactly once on scope exit");
     }
 }

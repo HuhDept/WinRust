@@ -29,6 +29,12 @@ pub fn contrast_ratio(a: Rgba8, b: Rgba8) -> f32 {
 pub enum ContrastClass {
     /// Body text, active labels, and semantic status text (`>= 4.5`).
     PrimaryActiveSemantic,
+    /// Normal body text (`>= 4.5`, WCAG 2.1 1.4.3).
+    TextNormal,
+    /// Non-text UI components and graphical indicators (`>= 3.0`, WCAG 2.1 1.4.11).
+    NonTextUi,
+    /// Keyboard focus indicators (`>= 3.0` contrast + `>= 2 DIP` perimeter, WCAG 2.2 2.4.13).
+    FocusAppearance,
     /// Large headings / display text (`>= 3.0`).
     LargeDisplay,
     /// High-contrast accessibility target (`>= 7.0`).
@@ -43,11 +49,20 @@ impl ContrastClass {
     #[inline]
     pub const fn min_ratio(self) -> f32 {
         match self {
-            Self::PrimaryActiveSemantic => 4.5,
-            Self::LargeDisplay => 3.0,
+            Self::PrimaryActiveSemantic | Self::TextNormal => 4.5,
+            Self::NonTextUi | Self::FocusAppearance | Self::LargeDisplay => 3.0,
             Self::HighContrastPreview => 7.0,
             Self::DisabledInactivePlaceholder => 1.3,
             Self::AeroTitleWithGlow => 4.5,
+        }
+    }
+
+    /// Minimum focus-ring perimeter thickness in logical DIPs when required by WCAG 2.2 2.4.13.
+    #[inline]
+    pub const fn min_perimeter_dip(self) -> Option<u32> {
+        match self {
+            Self::FocusAppearance => Some(2),
+            _ => None,
         }
     }
 }

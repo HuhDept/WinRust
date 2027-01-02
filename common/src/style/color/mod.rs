@@ -1,11 +1,13 @@
 //! Colour engine: strongly-typed colour spaces, sRGB/linear compositing, `ExtendedPalette`, and WCAG validation.
 
 mod blend;
+mod contrast_remap;
 mod palette_ext;
 mod types;
 mod wcag;
 
 pub use blend::{AccentRamp, AeroBalances, LeafPaletteOverrides, SeedPaletteInput, mix_rgba};
+pub use contrast_remap::{remap_accent_for_contrast, remap_accent_on_translucent};
 pub use palette_ext::ExtendedPalette;
 pub use types::{
     ArgbU32, ColorRef, CompositeAlphaSpace, InterpolationSpace, LinearPremulF32, Rgba8,

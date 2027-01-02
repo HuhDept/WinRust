@@ -72,7 +72,7 @@ pub fn gc_old_generations(dir: &Path, current_gen: u64) {
             continue;
         };
         if let Ok(file_gen) = num.parse::<u64>() && file_gen < keep_from {
-            let _ = fs::remove_file(entry.path());
+            let _ = crate::user_fs::remove_file(entry.path());
         }
     }
 }
@@ -80,15 +80,15 @@ pub fn gc_old_generations(dir: &Path, current_gen: u64) {
 /// Writes `mica_v1.<generation>.tmp`, flushes with `sync_all`, renames to `mica_v1.<generation>.bin`, and runs GC.
 pub fn publish_mica_cache_in_dir(dir: &Path, generation: u64, encoded: &[u8]) -> std::io::Result<PathBuf> {
     let _guard = acquire_writer_mutex();
-    fs::create_dir_all(dir)?;
+    crate::user_fs::create_dir_all(dir)?;
     let tmp = dir.join(format!("mica_v1.{generation}.tmp"));
     let final_path = dir.join(cache_file_name(generation));
-    {
+    crate::user_fs::run(|| {
         let mut f = File::create(&tmp)?;
         f.write_all(encoded)?;
-        f.sync_all()?;
-    }
-    fs::rename(&tmp, &final_path)?;
+        f.sync_all()
+    })?;
+    crate::user_fs::rename(&tmp, &final_path)?;
     gc_old_generations(dir, generation);
     Ok(final_path)
 }

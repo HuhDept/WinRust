@@ -28,10 +28,9 @@ use windows_sys::{
         },
         UI::WindowsAndMessaging::{
             CreateWindowExW, DEVICE_NOTIFY_WINDOW_HANDLE, DefWindowProcW, DispatchMessageW,
-            GetMessageW, GetSystemMetrics, MSG, RegisterClassW, SM_REMOTESESSION,
-            SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW, WM_DWMCOLORIZATIONCOLORCHANGED,
-            WM_POWERBROADCAST, WM_SETTINGCHANGE, WM_THEMECHANGED, WM_WTSSESSION_CHANGE, WNDCLASSW,
-            WS_OVERLAPPED,
+            GetMessageW, GetSystemMetrics, InSendMessage, MSG, PostMessageW, RegisterClassW,
+            SM_REMOTESESSION, SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW, WM_APP,
+            WM_POWERBROADCAST, WM_WTSSESSION_CHANGE, WNDCLASSW, WS_OVERLAPPED,
         },
     },
 };
@@ -220,16 +219,23 @@ pub fn refresh_if_theme_changed() -> bool {
     true
 }
 
+const WM_DEFERRED_THEME_REFRESH: u32 = WM_APP + 0x41;
+
 unsafe extern "system" fn listener_wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    match msg {
-        WM_SETTINGCHANGE
-        | WM_DWMCOLORIZATIONCOLORCHANGED
-        | WM_THEMECHANGED
-        | WM_POWERBROADCAST
-        | WM_WTSSESSION_CHANGE => {
+    if msg == WM_DEFERRED_THEME_REFRESH {
+        refresh_if_theme_changed();
+        return 0;
+    }
+    if super::notify::is_theme_change_msg(msg, wp, lp)
+        || matches!(msg, WM_POWERBROADCAST | WM_WTSSESSION_CHANGE)
+    {
+        // Defer COM/registry/disk refresh when invoked inside an inter-thread SendMessage
+        // to avoid RPC_E_CANTCALLOUT_ININPUTSYNCCALL (0x8001010D).
+        if unsafe { InSendMessage() } != 0 {
+            let _ = unsafe { PostMessageW(hwnd, WM_DEFERRED_THEME_REFRESH, 0, 0) };
+        } else {
             refresh_if_theme_changed();
         }
-        _ => {}
     }
     unsafe { DefWindowProcW(hwnd, msg, wp, lp) }
 }
@@ -270,6 +276,7 @@ pub fn ensure_system_theme_listener() {
                 if hwnd.is_null() {
                     return;
                 }
+                super::notify::allow_theme_reload_uipi(hwnd);
                 let _ = RegisterPowerSettingNotification(
                     hwnd,
                     &GUID_POWER_SAVING_STATUS,

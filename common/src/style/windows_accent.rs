@@ -1,9 +1,78 @@
 //! Windows DWM accent color sync for the Windows 11 light and dark styles.
-use super::{mix, now_ms, rgb};
+use super::{color::ColorRef, mix, now_ms, rgb};
 use std::sync::Mutex;
+use windows_sys::Win32::System::Registry::REG_BINARY;
 
 const DWM_KEY: &str = r"HKCU\Software\Microsoft\Windows\DWM";
+const ACCENT_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Accent";
 const MISSING: u32 = 0;
+
+/// Windows 8-tone `Explorer\Accent\AccentPalette`:
+/// `[Light3, Light2, Light1, Accent, Dark1, Dark2, Dark3, Reserved]`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct AccentPalette8 {
+    pub tones: [ColorRef; 8],
+}
+
+impl AccentPalette8 {
+    /// Primary accent tone (slot 3).
+    #[inline]
+    pub const fn accent(self) -> ColorRef {
+        self.tones[3]
+    }
+}
+
+/// Converts a DWM ABGR DWORD (`0xAABBGGRR`) to a `ColorRef` (`0x00BBGGRR`), returning `None` if RGB is 0.
+pub fn abgr_to_colorref(abgr: u32) -> Option<ColorRef> {
+    let rgb24 = abgr & 0x00FF_FFFF;
+    (rgb24 != 0).then(|| ColorRef::from_raw(rgb24))
+}
+
+/// Synthesizes an 8-tone luminance ramp around `base` when `AccentPalette` is absent or malformed.
+pub fn fallback_accent_palette(base: ColorRef) -> AccentPalette8 {
+    let b = base.raw();
+    let white = rgb(255, 255, 255);
+    let black = rgb(0, 0, 0);
+    AccentPalette8 {
+        tones: [
+            ColorRef::from_raw(mix(b, white, 0.62)),
+            ColorRef::from_raw(mix(b, white, 0.42)),
+            ColorRef::from_raw(mix(b, white, 0.22)),
+            base,
+            ColorRef::from_raw(mix(b, black, 0.20)),
+            ColorRef::from_raw(mix(b, black, 0.40)),
+            ColorRef::from_raw(mix(b, black, 0.60)),
+            ColorRef::from_raw(0),
+        ],
+    }
+}
+
+/// Parses the 32-byte `AccentPalette` binary (`8 × [R, G, B, 0]`).
+/// Falls back to a luminance-derived 8-tone ramp when `bytes.len() != 32` and `fallback_base` is provided.
+pub fn parse_accent_palette_bytes(bytes: &[u8], fallback_base: Option<ColorRef>) -> Option<AccentPalette8> {
+    if bytes.len() != 32 {
+        return fallback_base.map(fallback_accent_palette);
+    }
+    let mut tones = [ColorRef::from_raw(0); 8];
+    for (i, chunk) in bytes.chunks_exact(4).enumerate() {
+        tones[i] = ColorRef::from_rgb(chunk[0], chunk[1], chunk[2]);
+    }
+    Some(AccentPalette8 { tones })
+}
+
+/// Reads `HKCU\...\Explorer\Accent\AccentPalette` (32-byte `REG_BINARY`), falling back to DWM `AccentColor`.
+pub fn read_accent_palette() -> Option<AccentPalette8> {
+    let fallback_base = crate::reg::get_dword(DWM_KEY, "AccentColor").and_then(abgr_to_colorref);
+    match crate::reg::raw(ACCENT_KEY, Some("AccentPalette")) {
+        Some((ty, bytes)) if ty == REG_BINARY => parse_accent_palette_bytes(&bytes, fallback_base),
+        _ => fallback_base.map(fallback_accent_palette),
+    }
+}
+
+/// Reads `HKCU\Software\Microsoft\Windows\DWM\AccentColorInactive` (ABGR) as a `ColorRef`.
+pub fn read_accent_color_inactive() -> Option<ColorRef> {
+    crate::reg::get_dword(DWM_KEY, "AccentColorInactive").and_then(abgr_to_colorref)
+}
 
 static CACHE: Mutex<(u32, u64)> = Mutex::new((MISSING, 0));
 

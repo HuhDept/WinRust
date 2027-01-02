@@ -1,16 +1,11 @@
 //! Chrome Lite (Red-Team M6): native OS window frame enhanced with DWM attributes
 //! `19`/`20`, `33`, `34`, `35`, and `36` for hybrid apps with Win32 child HWNDs.
 
-use crate::style::{CornerMode, ResolvedTheme, color::ColorRef, set_dark_title_bar};
-use windows_sys::Win32::{
-    Foundation::HWND,
-    Graphics::Dwm::DwmSetWindowAttribute,
+use crate::style::{
+    CornerMode, ResolvedTheme, color::ColorRef, set_dark_title_bar, set_window_border_color,
+    set_window_caption_color, set_window_corner_preference, set_window_text_color,
 };
-
-const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
-const DWMWA_BORDER_COLOR: u32 = 34;
-const DWMWA_CAPTION_COLOR: u32 = 35;
-const DWMWA_TEXT_COLOR: u32 = 36;
+use windows_sys::Win32::Foundation::HWND;
 
 /// `DWMWCP_DONOTROUND` (Win11 SDK).
 pub const DWMWCP_DONOTROUND: u32 = 1;
@@ -59,18 +54,10 @@ pub fn apply_chrome_lite_attrs(hwnd: isize, attrs: &ChromeLiteAttrs) {
     }
     // DWM 19 (Win10 1809–1909) or 20 (Win10 2004+ / Win11)
     set_dark_title_bar(hwnd, attrs.dark_mode);
-    let pairs = [
-        (DWMWA_WINDOW_CORNER_PREFERENCE, attrs.corner_preference),
-        (DWMWA_BORDER_COLOR, attrs.border_color.raw()),
-        (DWMWA_CAPTION_COLOR, attrs.caption_color.raw()),
-        (DWMWA_TEXT_COLOR, attrs.text_color.raw()),
-    ];
-    for (attr, val) in pairs {
-        unsafe {
-            // Win10 1809–22H2 returns E_INVALIDARG for attrs 33..=36; ignore silently.
-            let _ = DwmSetWindowAttribute(hwnd, attr, (&raw const val).cast(), size_of::<u32>() as u32);
-        }
-    }
+    set_window_corner_preference(hwnd, attrs.corner_preference);
+    set_window_border_color(hwnd, attrs.border_color.raw());
+    set_window_caption_color(hwnd, attrs.caption_color.raw());
+    set_window_text_color(hwnd, attrs.text_color.raw());
 }
 
 #[cfg(test)]

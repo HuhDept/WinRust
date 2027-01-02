@@ -146,9 +146,11 @@ pub(super) fn hash(i: i32, j: i32, salt: u32) -> f32 {
     (x & 0xFFFF) as f32 / 65535.0
 }
 
+/// Legacy acrylic blur helper. Prefer `winrust_common::materials::apply_os_backdrop`.
 ///
 /// # Safety
 /// `hwnd` must be a valid, live window handle for the duration of this call.
+#[deprecated(note = "use winrust_common::materials::apply_os_backdrop instead")]
 pub unsafe fn set_glass(hwnd: windows_sys::Win32::Foundation::HWND, tint: u32, alpha: Option<u8>) {
     // ACCENT_ENABLE_ACRYLICBLURBEHIND (4) takes an ABGR tint; ACCENT_DISABLED (0) takes the glass away
     let (r, g, b) = (tint & 255, (tint >> 8) & 255, (tint >> 16) & 255);
@@ -158,27 +160,23 @@ pub unsafe fn set_glass(hwnd: windows_sys::Win32::Foundation::HWND, tint: u32, a
     }
 }
 
-/// A plain blur of what is behind the window, without acrylic's tint: for a window that paints its own translucent
-/// body. `false` takes it away.
+/// Legacy plain blur helper. Prefer `winrust_common::materials::apply_os_backdrop`.
 ///
 /// # Safety
 /// `hwnd` must be a valid, live window handle for the duration of this call.
+#[deprecated(note = "use winrust_common::materials::apply_os_backdrop instead")]
 pub unsafe fn set_blur(hwnd: windows_sys::Win32::Foundation::HWND, on: bool) {
     unsafe { set_accent(hwnd, if on { 3 } else { 0 }, 0, 0) }; // ACCENT_ENABLE_BLURBEHIND (3)
 }
 
 unsafe fn set_accent(hwnd: windows_sys::Win32::Foundation::HWND, state: u32, flags: u32, color: u32) {
-    use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
     #[repr(C)]
     struct Accent { state: u32, flags: u32, color: u32, anim: u32 }
     #[repr(C)]
     struct Data { attr: u32, data: *mut Accent, size: usize }
-    type Swca = unsafe extern "system" fn(windows_sys::Win32::Foundation::HWND, *mut Data) -> i32;
-    let u: Vec<u16> = "user32.dll\0".encode_utf16().collect();
-    let Some(f) = (unsafe { GetProcAddress(GetModuleHandleW(u.as_ptr()), c"SetWindowCompositionAttribute".as_ptr() as *const u8) }) else { return };
-    let f: Swca = unsafe { std::mem::transmute(f) };
+    let Some(f) = crate::materials::load_backdrop_dlls().set_window_composition_attribute else { return };
     let mut a = Accent { state, flags, color, anim: 0 };
     let mut d = Data { attr: 19 /* WCA_ACCENT_POLICY */, data: &mut a, size: std::mem::size_of::<Accent>() };
-    unsafe { f(hwnd, &mut d) };
+    unsafe { f(hwnd, (&raw mut d).cast()) };
 }
 

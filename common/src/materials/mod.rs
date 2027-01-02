@@ -9,8 +9,8 @@ pub mod render_passes;
 
 pub use backdrop_os::{BackdropRequest, OsBackdropAction, apply_os_backdrop, select_os_backdrop};
 pub use device::{
-    DeviceFaultReason, DeviceFaultTracker, FaultAction, GpuDeviceState, ResizePlan,
-    SurfaceComposition,
+    DeviceFaultReason, DeviceFaultTracker, FaultAction, GpuDeviceState, RenderFrameGuard,
+    ResizePlan, SurfaceComposition,
 };
 pub use loader::{
     BackdropDlls, LoadedGpuDlls, is_hardware_driver_type, load_backdrop_dlls, load_gpu_dlls,
