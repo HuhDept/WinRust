@@ -285,7 +285,7 @@ fn read_native_new(h: HWND, origin: NativeNewItem, edit: Option<PathBuf>, retry:
 
 fn native_new_read(h: HWND, a: NativeNewRead) {
     if !a.origin.can_reload(h) || a.read.dir != cur_dir() { return; }
-    let Read { dir, seen, sort, rows, .. } = a.read;
+    let Read { dir, seen, sort, rows, file_ids, .. } = a.read;
     if !wm::LISTING.is_live(a.listing) {
         // A poll can publish the new item before this read returns. Never replace its newer rows.
         if let Some(path) = a.edit {
@@ -295,7 +295,7 @@ fn native_new_read(h: HWND, a: NativeNewRead) {
         return refresh::request_rescan(a.origin.request);
     }
     let Ok(rows) = rows else { refresh::request_rescan(a.origin.request); return };
-    load_read(h, dir, seen, sort, rows);
+    load_read(h, dir, seen, sort, rows, file_ids);
     if let Some(path) = a.edit { a.origin.rename(h, &path); }
 }
 

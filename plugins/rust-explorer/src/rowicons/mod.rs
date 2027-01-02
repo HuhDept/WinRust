@@ -266,11 +266,10 @@ pub(super) unsafe fn drain(h: HWND) {
             }
             Found::ResetRow { era, epoch, dir, i, name, is_dir } => {
                 if !wm::LISTING.is_live(era) || epoch != cur_gen { continue; }
-                ST.with_borrow_mut(|st| if st.dir == dir {
-                    if let Some(r) = st.rows.get_mut(i).filter(|r| !r.hdr && r.dir == is_dir && r.name == name && r.icon == ICON_ASKED) {
+                ST.with_borrow_mut(|st| if st.dir == dir
+                    && let Some(r) = st.rows.get_mut(i).filter(|r| !r.hdr && r.dir == is_dir && r.name == name && r.icon == ICON_ASKED) {
                         r.icon = -1;
-                    }
-                });
+                    });
                 processed += 1;
             }
         }

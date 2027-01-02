@@ -37,7 +37,7 @@ fn with_view(test: impl FnOnce(HWND, HWND, HWND)) {
 }
 
 fn read_rows(name: &str) -> Read {
-    Read { dir: cur_dir(), seen: None, sort: (0, true), rows: Ok(vec![row(name.into(), None)]), gone: false, portable: None }
+    Read { dir: cur_dir(), seen: None, sort: (0, true), rows: Ok(vec![row(name.into(), None)]), file_ids: None, gone: false, portable: None }
 }
 
 fn native(name: &str) -> Answer {
