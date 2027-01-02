@@ -167,6 +167,24 @@ impl Grid {
     pub(super) fn free(&self, taken: &HashSet<(i32, i32)>, want: Option<(&Area, (i32, i32))>) -> (i32, i32) {
         self.near(taken, want.map(|(a, w)| (a, w, true)))
     }
+    /// Virtual cells in columns past the rightmost monitor edge when every on-screen cell is taken.
+    /// Keeps overflow icons from stacking on `(0, 0)` while staying clear of any right-docked taskbar strip.
+    pub(super) fn overflow_cells(&self) -> impl Iterator<Item = (i32, i32)> {
+        const OVERFLOW_MARGIN_COLS: i32 = 4;
+        let a = self.areas.first().expect("the primary monitor");
+        let (cx, cy, oy) = (a.cx.max(1), a.cy.max(1), a.oy);
+        let max_r = self.areas.iter().map(|area| area.r).fold(a.r, i32::max);
+        let rows = (a.b.saturating_sub(oy) / cy).max(1);
+        let base_x = max_r.saturating_add(cx.saturating_mul(OVERFLOW_MARGIN_COLS));
+        (0i32..)
+            .map_while(move |col| col.checked_mul(cx).and_then(|dx| base_x.checked_add(dx)))
+            .flat_map(move |x| (0..rows).map(move |row| (x, oy.saturating_add(row.saturating_mul(cy)))))
+    }
+    /// First free virtual cell past the rightmost monitor edge when every on-screen cell is taken.
+    pub(super) fn overflow(&self, taken: &HashSet<(i32, i32)>) -> (i32, i32) {
+        self.overflow_cells().find(|c| !taken.contains(c))
+            .unwrap_or_else(|| self.overflow_cells().next().expect("at least one overflow cell"))
+    }
     /// `free` with a choice, the third part of the wish: stay on monitor `a` while it has a free cell, or take the nearest
     /// free cell on any monitor, as main does for a new item made at a click and for an icon that lost its place (#1763).
     /// Both are counted in the cells of `a`; every last column counts as its own monitor's lattice has it.
@@ -181,7 +199,7 @@ impl Grid {
             }
             None => all.next(),
         }
-        .unwrap_or((0, 0))
+        .unwrap_or_else(|| self.overflow(taken))
     }
     /// The cell for an icon that cannot have its saved place: the free cell nearest to it (#1763). While the monitor of
     /// that place is there and has a free cell, on that monitor (after a scale change two icons can share a cell of the
@@ -758,5 +776,21 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn overflow_places_excess_icons_in_unique_offscreen_columns() {
+        let g = same_scale(&[(0, 0, 200, 180), (200, 0, 400, 180)]);
+        let mut taken: HashSet<_> = g.cells.iter().copied().collect();
+        let mut extra = Vec::new();
+        for _ in 0..5 {
+            let c = g.free(&taken, None);
+            assert!(c.0 >= 400 + 400, "overflow cell {c:?} must stay past the rightmost monitor");
+            assert_ne!(c, (0, 0), "overflow must never stack on the top-left cell");
+            assert!(g.loose_cell(c).is_none(), "overflow cell {c:?} must not count as on-screen");
+            assert!(taken.insert(c), "every overflow cell must be unique");
+            extra.push(c);
+        }
+        assert_eq!(extra, vec![(800, 0), (800, 90), (900, 0), (900, 90), (1000, 0)]);
     }
 }

@@ -117,14 +117,28 @@ fn tail_order(queue: &[String], chosen_sorted: &[String]) -> Vec<String> {
     out
 }
 
+/// Order non-special, non-pinned icons by their on-screen grid slot first, followed by off-screen overflow order.
+fn queue_order(grid: &Grid, items: &[(String, (i32, i32))], pins: &HashMap<String, (i32, i32)>) -> Vec<String> {
+    let mut v: Vec<((u8, usize, i32, i32), String)> = items.iter()
+        .filter(|(name, _)| !special(name) && !pins.contains_key(name))
+        .map(|(name, p)| {
+            let key = grid.cell(*p)
+                .and_then(|c| grid.cells.iter().position(|x| x == &c))
+                .map_or((1, 0, p.0, p.1), |slot| (0, slot, 0, 0));
+            (key, name.clone())
+        })
+        .collect();
+    v.sort_by_key(|(key, _)| *key);
+    v.into_iter().map(|(_, name)| name).collect()
+}
+
 /// The queue order as it is in the layout now (by grid slot), not as the last rule would order it.
 fn queue_from_layout(list: HWND, names: &[String], grid: &Grid, pins: &HashMap<String, (i32, i32)>) -> Vec<String> {
-    let mut v: Vec<(usize, String)> = names.iter().enumerate()
+    let items: Vec<(String, (i32, i32))> = names.iter().enumerate()
         .filter(|(_, name)| !special(name) && !pins.contains_key(*name))
-        .filter_map(|(i, name)| grid.cell(pos(list, grid, i)).and_then(|c| grid.cells.iter().position(|x| x == &c)).map(|slot| (slot, name.clone())))
+        .map(|(i, name)| (name.clone(), pos(list, grid, i)))
         .collect();
-    v.sort_by_key(|(slot, _)| *slot);
-    v.into_iter().map(|(_, name)| name).collect()
+    queue_order(grid, &items, pins)
 }
 
 /// Fixed cells do not take part in the queue: system icons (their current slot) and outliers.
@@ -137,11 +151,9 @@ fn fixed_cells(list: HWND, names: &[String], grid: &Grid, pins: &HashMap<String,
     out
 }
 
-fn queue_targets(grid: &Grid, queue: &[String], fixed: &HashSet<(i32, i32)>) -> Option<HashMap<String, (i32, i32)>> {
-    let mut free = grid.cells.iter().copied().filter(|c| !fixed.contains(c));
-    let mut out = HashMap::new();
-    for name in queue { out.insert(name.clone(), free.next()?); }
-    Some(out)
+fn queue_targets(grid: &Grid, queue: &[String], fixed: &HashSet<(i32, i32)>) -> HashMap<String, (i32, i32)> {
+    let mut free = grid.cells.iter().copied().chain(grid.overflow_cells()).filter(|c| !fixed.contains(c));
+    queue.iter().filter_map(|name| Some((name.clone(), free.next()?))).collect()
 }
 
 fn write_targets(list: HWND, names: &[String], grid: &Grid, targets: &HashMap<String, (i32, i32)>) -> bool {
@@ -184,8 +196,8 @@ pub(crate) fn after_reload(list: HWND) {
         sorted_queue(&rows, p.rule, &p.pins)
     };
     let fixed = fixed_cells(list, &names, &grid, &p.pins);
-    if let Some(targets) = queue_targets(&grid, &queue, &fixed)
-        && write_targets(list, &names, &grid, &targets) { save(list); }
+    let targets = queue_targets(&grid, &queue, &fixed);
+    if write_targets(list, &names, &grid, &targets) { save(list); }
 }
 
 /// Finish a drag while auto-sort is on. A drop on the tail appends; any other blank drop pins the selected outliers.
@@ -218,7 +230,7 @@ pub(super) fn after_drop(list: HWND, selected: &[usize], targets: &[(i32, i32)])
         for (&i, &cell) in selected.iter().zip(targets) { p.pins.insert(names[i].clone(), cell); }
     }
     let fixed = fixed_cells(list, &names, &grid, &p.pins);
-    let Some(mut dest) = queue_targets(&grid, &queue, &fixed) else { return false; };
+    let mut dest = queue_targets(&grid, &queue, &fixed);
     if !tail_hit { for (&i, &cell) in selected.iter().zip(targets) { dest.insert(names[i].clone(), cell); } }
     let changed = write_targets(list, &names, &grid, &dest);
     if tail_hit { p.manual = true; }
@@ -291,7 +303,7 @@ pub(super) fn after_insert(list: HWND, selected: &[usize], boundary: usize) -> b
     queue.splice(at..at, sorted);
     for name in &chosen { p.pins.remove(name); }
     let fixed = fixed_cells(list, &names, &grid, &p.pins);
-    let Some(dest) = queue_targets(&grid, &queue, &fixed) else { return false; };
+    let dest = queue_targets(&grid, &queue, &fixed);
     let changed = write_targets(list, &names, &grid, &dest);
     p.manual = true;
     store(&p);
@@ -348,7 +360,7 @@ mod tests {
 
     #[test]
     fn the_queue_goes_on_in_the_cells_of_the_next_monitor() {
-        let got = queue_targets(&grid(Some(1.5)), &names("A B C D E F G H I J K L"), &HashSet::new()).unwrap();
+        let got = queue_targets(&grid(Some(1.5)), &names("A B C D E F G H I J K L"), &HashSet::new());
         for (n, c) in [("I", (200, 180)), ("J", (300, 12)), ("K", (300, 147)), ("L", (450, 12))] { assert_eq!(got[n], c); }
     }
 
@@ -365,7 +377,7 @@ mod tests {
     fn queue_slots_skip_system_and_outlier_cells() {
         let g = grid(None);
         let occupied = HashSet::from([(0, 0), (100, 90)]);
-        let got = queue_targets(&g, &names("A B C D E F G"), &occupied).unwrap();
+        let got = queue_targets(&g, &names("A B C D E F G"), &occupied);
         let want = [("A", (0, 90)), ("B", (0, 180)), ("C", (100, 0)), ("D", (100, 180)), ("E", (200, 0)), ("F", (200, 90)), ("G", (200, 180))];
         for (n, c) in want { assert_eq!(got[n], c); }
     }
@@ -385,5 +397,24 @@ mod tests {
         assert!(special(winrust_common::THIS_PC));
         if let Some(home) = std::env::var_os("USERPROFILE") { assert!(special(&home.to_string_lossy())); }
         assert!(!special("notes.txt"));
+    }
+
+    #[test]
+    fn queue_targets_overflows_past_full_grid_without_overlap() {
+        let g = grid(None); // 9 cells
+        let q = names("A B C D E F G H I J K L");
+        let got = queue_targets(&g, &q, &HashSet::new());
+        assert_eq!(got.len(), 12);
+        let unique: HashSet<_> = got.values().copied().collect();
+        assert_eq!(unique.len(), 12);
+        for n in ["J", "K", "L"] {
+            assert!(g.loose_cell(got[n]).is_none(), "{n} should overflow off-screen");
+        }
+        // manual queue preserves overflow icons in column-major order so they flow back on-screen when space frees up
+        let remaining: Vec<(String, (i32, i32))> = q.iter().skip(1).map(|n| (n.clone(), got[n])).collect();
+        let ordered = queue_order(&g, &remaining, &HashMap::new());
+        assert_eq!(ordered, names("B C D E F G H I J K L"));
+        let reflow = queue_targets(&g, &ordered, &HashSet::new());
+        assert!(g.loose_cell(reflow["J"]).is_some(), "J should flow back on-screen when a cell opens");
     }
 }
