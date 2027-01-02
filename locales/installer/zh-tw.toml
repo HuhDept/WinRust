@@ -2,7 +2,7 @@
 "installer.unknown_plugin" = "未知的外掛程式：{n}"
 "installer.could_not_write_the_install_preview" = "無法輸出安裝預覽：{error}"
 "installer.language" = "語言：{}"
-"installer.usage_plugin_launcher_list_install_plugi" = "用法：plugin-launcher list | install <外掛程式>...|all [--wintools <清單>] --yes | update <外掛程式>|all [--wintools <清單>] | uninstall <外掛程式> | rollback --yes [--settings] | try [分鐘] [--lang en|ru|ja|pt|zh|cs|es|de|fr|tr|zh-TW|ko|uk|ar|pl]"
+"installer.usage_plugin_launcher_list_install_plugi" = "用法：plugin-launcher list | install <外掛程式>...|all [--wintools <清單>] --yes | update <外掛程式>|all [--wintools <清單>] | uninstall <外掛程式> | rollback --yes [--settings] | try [分鐘] [--lang en|ru|ja|pt|zh|cs|es|de|fr|tr|zh-TW|ko|uk|ar|pl|id|nl|it|lo]"
 "installer.stub" = "預留位置"
 "installer.installed" = "已安裝"
 "installer.not_installed" = "未安裝"

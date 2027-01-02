@@ -13,7 +13,7 @@ pub(crate) mod custom_ui;
 mod ui;
 
 use crate::sys;
-use std::{cell::RefCell, collections::HashMap};
+use std::{cell::RefCell, collections::{HashMap, HashSet}};
 use windows_sys::Win32::{Foundation::ERROR_SUCCESS, System::Registry::*};
 use winrust_common::contextmenu as cm;
 
@@ -154,6 +154,35 @@ pub fn entries() -> Vec<Entry> {
             placement: placements.get(&clsid.to_ascii_lowercase()).copied(),
         }
     }).collect();
+    let mut packaged_seen: HashSet<String> = HashSet::new();
+    for command in cm::all_packaged_commands() {
+        let clsid = command.clsid.clone();
+        if seen.contains_key(&clsid) || !packaged_seen.insert(clsid.clone()) { continue; }
+        if blocked(HKEY_LOCAL_MACHINE, &clsid) { continue; }
+        let name = [command.display_name.as_str(), command.static_display_name.as_deref().unwrap_or(""), command.package_full_name.as_str(), clsid.as_str()]
+            .into_iter()
+            .find(|s| !s.is_empty())
+            .unwrap_or(&clsid)
+            .to_string();
+        let mut details = Vec::new();
+        if let Some(feature) = known::describe(&clsid) {
+            details.push(Detail::Info(tr!("rust_settings.function").into(), feature.to_string()));
+        }
+        if !command.package_full_name.is_empty() {
+            details.push(Detail::Info(tr!("rust_settings.server_package").into(), command.package_full_name.clone()));
+        }
+        details.push(Detail::Info(tr!("rust_settings.registry_key").into(), format!(r"HKCR\PackagedCom\ClassIndex\{clsid}")));
+        out.push(Entry {
+            name: name.clone(),
+            subtitle: tr!("rust_settings.packaged_app").to_string(),
+            details,
+            clsid: clsid.clone(),
+            on: !blocked(HKEY_CURRENT_USER, &clsid),
+            cloud: known::is_cloud_storage(&clsid, &name, "", "", &command.package_full_name),
+            builtin: false,
+            placement: placements.get(&clsid.to_ascii_lowercase()).copied(),
+        });
+    }
     out.sort_by_key(|e| e.name.to_lowercase());
     out
 }

@@ -1227,6 +1227,7 @@
 "rust_settings.ctx_ext_quick_submenu" = "Sous-menu"
 "rust_settings.ctx_use_more" = "Utiliser le menu compact Plus d'actions"
 "rust_settings.ctx_more_hint" = "Les éléments ci-dessous apparaissent dans le sous-menu Plus d'actions. Déplacez les lignes au-dessus de cette ligne pour les mettre dans le menu principal."
+"rust_settings.packaged_app" = "Application empaquetée"
 "rust_settings.taskbar_transparency" = "Transparence de la barre des tâches"
 "rust_settings.taskbar_transparency_hint" = "Rendre l'arrière-plan de la barre des tâches translucide"
 "rust_settings.taskbar_opacity" = "Opacité de la barre des tâches"

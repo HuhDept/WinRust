@@ -1227,6 +1227,7 @@
 "rust_settings.ctx_ext_quick_submenu" = "Untermenü"
 "rust_settings.ctx_use_more" = "Kompaktes Menü „Weitere Aktionen“ verwenden"
 "rust_settings.ctx_more_hint" = "Einträge unterhalb erscheinen im Untermenü „Weitere Aktionen“. Verschieben Sie Zeilen über diese Linie, um sie ins Hauptmenü zu setzen."
+"rust_settings.packaged_app" = "Paketierte App"
 "rust_settings.taskbar_transparency" = "Taskleisten-Transparenz"
 "rust_settings.taskbar_transparency_hint" = "Hintergrund der Taskleiste durchscheinend machen"
 "rust_settings.taskbar_opacity" = "Taskleisten-Deckkraft"

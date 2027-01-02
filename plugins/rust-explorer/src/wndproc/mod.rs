@@ -319,6 +319,12 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             wm::WM_PORTABLE_DEVICES => { let (scan_id, result) = wm::PORTABLE_DEVICES.take(wp); ui::on_portable_devices(h, scan_id, result); 0 }
             wm::WM_DRIVES => { let (scan_id, drives, onedrive) = wm::DRIVES.take(wp); ui::on_drives(h, scan_id, drives, onedrive); 0 }
             wm::WM_NAV_TREE => { let (generation, key, dirs) = wm::NAV_TREE.take(wp); ui::on_nav_tree(generation, key, dirs); 0 }
+            wm::WM_ROTATE => {
+                let failures = wm::ROTATE.take(wp);
+                let text = failures.iter().map(|(path, reason)| trf!("rust_explorer.couldn_t_rotate", path.display(), reason)).collect::<Vec<_>>().join("\n");
+                actions::warn(h, &text);
+                0
+            }
             desk::SPAWN_WORKERW if desk() => { desk::spawn_workerw(h); 0 }
             WM_TIMER => events::on_timer(h, wp).unwrap_or_else(|| DefWindowProcW(h, m, wp, lp)),
             // Alt+F4 on the desktop or its icon list (Windows passes it up to us) ends up here. Like Explorer's desktop it

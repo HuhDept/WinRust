@@ -1227,6 +1227,7 @@
 "rust_settings.ctx_ext_quick_submenu" = "Alt menü"
 "rust_settings.ctx_use_more" = "Kompakt Diğer eylemler menüsünü kullan"
 "rust_settings.ctx_more_hint" = "Aşağıdaki öğeler Diğer eylemler alt menüsünde görünür. Ana menüye almak için satırları bu çizginin üstüne taşıyın."
+"rust_settings.packaged_app" = "Paketlenmiş uygulama"
 "rust_settings.taskbar_transparency" = "Görev çubuğu saydamlığı"
 "rust_settings.taskbar_transparency_hint" = "Görev çubuğu arka planını yarı saydam yap"
 "rust_settings.taskbar_opacity" = "Görev çubuğu opaklığı"

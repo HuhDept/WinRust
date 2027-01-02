@@ -1227,6 +1227,7 @@
 "rust_settings.ctx_ext_quick_submenu" = "子菜单"
 "rust_settings.ctx_use_more" = "使用精简的“更多操作”菜单"
 "rust_settings.ctx_more_hint" = "下方项目会显示在“更多操作”子菜单中。若要将行放回主菜单，请将其移到这条线上方。"
+"rust_settings.packaged_app" = "打包应用"
 "rust_settings.taskbar_transparency" = "任务栏透明度"
 "rust_settings.taskbar_transparency_hint" = "使任务栏背景呈半透明效果"
 "rust_settings.taskbar_opacity" = "任务栏不透明度"

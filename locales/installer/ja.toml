@@ -1,6 +1,6 @@
 "installer.unknown_plugin" = "不明なプラグイン: {n}"
 "installer.language" = "言語: {}"
-"installer.usage_plugin_launcher_list_install_plugi" = "使い方: plugin-launcher list | install <プラグイン>...|all [--wintools <一覧>] --yes | update <プラグイン>|all | uninstall <プラグイン> | rollback --yes [--settings] [--lang en|ru|ja|pt|zh|cs|es|de|fr|tr|zh-TW|ko|uk|ar|pl]"
+"installer.usage_plugin_launcher_list_install_plugi" = "使い方: plugin-launcher list | install <プラグイン>...|all [--wintools <一覧>] --yes | update <プラグイン>|all | uninstall <プラグイン> | rollback --yes [--settings] [--lang en|ru|ja|pt|zh|cs|es|de|fr|tr|zh-TW|ko|uk|ar|pl|id|nl|it|lo]"
 "installer.stub" = "未実装"
 "installer.installed" = "インストール済み"
 "installer.not_installed" = "未インストール"

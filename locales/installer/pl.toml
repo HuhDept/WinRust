@@ -2,7 +2,7 @@
 "installer.unknown_plugin" = "nieznana wtyczka: {n}"
 "installer.could_not_write_the_install_preview" = "Nie udało się zapisać podglądu instalacji: {error}"
 "installer.language" = "Język: {}"
-"installer.usage_plugin_launcher_list_install_plugi" = "użycie: plugin-launcher list | install <plugin>...|all [--wintools <lista>] --yes | update <plugin>|all [--wintools <lista>] | uninstall <plugin> | rollback --yes [--settings] | try [minuty] [--lang en|ru|ja|pt|zh|cs|es|de|fr|tr|zh-TW|ko|uk|ar|pl]"
+"installer.usage_plugin_launcher_list_install_plugi" = "użycie: plugin-launcher list | install <plugin>...|all [--wintools <lista>] --yes | update <plugin>|all [--wintools <lista>] | uninstall <plugin> | rollback --yes [--settings] | try [minuty] [--lang en|ru|ja|pt|zh|cs|es|de|fr|tr|zh-TW|ko|uk|ar|pl|id|nl|it|lo]"
 "installer.stub" = "atrapa"
 "installer.installed" = "zainstalowano"
 "installer.not_installed" = "nie zainstalowano"
