@@ -64,9 +64,9 @@ pub fn pal() -> &'static Pal {
     if let Some(t) = super::atmos::current() { return &t.pal; }
     let mut resolved = super::resolved().pal;
     let s = super::style();
-    if matches!(s, super::Style::Win11Light | super::Style::Win11Dark)
+    if super::is_win11_style(s)
         && super::custom_colors().is_none_or(|o| o[4] == u32::MAX)
-        && let Some(acc) = super::windows_accent::current(s == super::Style::Win11Light) {
+        && let Some(acc) = super::windows_accent::current(s.light()) {
         resolved.accent = acc;
     }
     if let Some(p) = PALS.iter().find(|&&p| p == resolved) {
@@ -236,7 +236,7 @@ pub fn card() -> u32 {
 /// Text and glyphs drawn on an accent fill.
 pub fn on_accent() -> u32 {
     let p = pal();
-    if matches!(super::style(), super::Style::Win11Light | super::Style::Win11Dark) {
+    if super::is_win11_style(super::style()) {
         return on_win11_accent(p.accent);
     }
     let r = super::resolved();

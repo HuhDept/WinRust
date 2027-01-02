@@ -3,8 +3,9 @@ use super::*;
 use crate::workarea::Edge;
 
 pub(crate) fn enabled() -> bool {
-    opt(Opt::Win10Buttons) != 0 && !mac() && !win7() && style() != i18n::style::Style::Win98
-        && !winrust_common::style::caelestia()
+    opt(Opt::Win10Buttons) != 0 && !mac() && !win7()
+        && i18n::style::resolved_bar().bar_surface != i18n::style::BarSurfaceKind::Win98Bevel
+        && !caelestia_bar()
 }
 
 // COLORREF (BGR). Windows 10 at 175% uses a muted orange tile and a brighter four-pixel edge.

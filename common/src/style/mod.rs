@@ -241,6 +241,16 @@ pub fn caelestia() -> bool {
     bar_style() == Style::Caelestia
 }
 
+/// Whether `s` is one of the two Windows 11 appearance presets.
+pub fn is_win11_style(s: Style) -> bool {
+    s == ALL[9] || s == ALL[10]
+}
+
+/// Built-in Windows 11 light or dark palette.
+pub fn win11_pal(light: bool) -> Pal {
+    PALS[if light { 9 } else { 10 }]
+}
+
 /// The style this program shows: the shared one, unless it has its own (`set_own_style`).
 pub fn style() -> Style {
     own::active().unwrap_or_else(bar_style)
