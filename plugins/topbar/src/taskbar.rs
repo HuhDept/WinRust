@@ -87,14 +87,14 @@ unsafe fn sync_recheck_timer(bar: HWND, now: u64) {
 }
 
 unsafe fn reconcile_one_taskbar(t: HWND, now: u64, from_timer: bool) {
-    ask_state(t, replacement_mode(second::enabled(), OLD_STATE.get()), false);
+    let mode_checked = ask_state(t, replacement_mode(second::enabled(), OLD_STATE.get()), false);
     if IsWindowVisible(t) == 0 {
-        REHIDE_SLOTS.with_borrow_mut(|slots| finish_reconcile_slot(slots, t as isize, true));
+        REHIDE_SLOTS.with_borrow_mut(|slots| finish_reconcile_slot_with_mode(slots, t as isize, now, true, mode_checked));
         return;
     }
     let ok = ShowWindowAsync(t, SW_HIDE) != 0;
     let hidden = IsWindowVisible(t) == 0;
-    REHIDE_SLOTS.with_borrow_mut(|slots| finish_async_reconcile_slot(slots, t as isize, now, ok, hidden, from_timer));
+    REHIDE_SLOTS.with_borrow_mut(|slots| finish_async_reconcile_slot(slots, t as isize, now, ok, hidden, from_timer, mode_checked));
 }
 
 unsafe fn reconcile_eligible_taskbars(bar: HWND, now: u64, allow_exhausted: bool, from_timer: bool) {
@@ -187,30 +187,38 @@ pub(crate) fn state_query_action(current: Option<usize>, want: usize, asked: Opt
 }
 
 /// Puts taskbar `hwnd` into the mode `want`, asking Explorer once for a state it does not take.
-unsafe fn ask_state(hwnd: HWND, want: usize, force: bool) {
-    let cur = placement::explorer_appbar::get_taskbar_state(hwnd, force);
+/// Returns `true` when Explorer's state was actually verified/applied, and `false` when IPC skipped or timed out.
+unsafe fn ask_state(hwnd: HWND, want: usize, force: bool) -> bool {
+    let Some(cur) = placement::explorer_appbar::get_taskbar_state(hwnd, force) else {
+        return false;
+    };
     let asked = ASKED.with_borrow(|m| m.get(&(hwnd as isize)).copied());
-    match state_query_action(cur, want, asked) {
-        StateQueryAction::Skip => {}
+    match state_query_action(Some(cur), want, asked) {
+        StateQueryAction::Skip => true,
         StateQueryAction::ClearAsked => {
             ASKED.with_borrow_mut(|m| { m.remove(&(hwnd as isize)); }); // it took it: a later change may be asked again
+            true
         }
         StateQueryAction::Set(s) => {
             if placement::explorer_appbar::set_taskbar_state(hwnd, s, force) {
                 ASKED.with_borrow_mut(|m| { m.insert(hwnd as isize, s); });
+                true
+            } else {
+                false
             }
         }
     }
 }
 /// Hides Explorer's taskbars the bar replaces. With a bar on every monitor it puts each of them in auto-hide first
 /// (#1778); Explorer shares auto-hide across displays, so in primary-only mode it keeps the user's saved mode (#4764).
-pub(super) unsafe fn hide_taskbar() {
+pub(super) unsafe fn hide_taskbar(bar: HWND) {
     sync_cache_identity();
     let targets = ours_to_hide();
     REHIDE_SLOTS.with_borrow_mut(|slots| slots.retain(|k, _| targets.iter().any(|&t| t as isize == *k)));
     let now = now_ms();
     for t in targets { reconcile_one_taskbar(t, now, false); }
-    sync_recheck_timer(BAR.load(Relaxed) as HWND, now_ms());
+    let timer_bar = if !bar.is_null() { bar } else { BAR.load(Relaxed) as HWND };
+    sync_recheck_timer(timer_bar, now_ms());
 }
 /// Gives one taskbar window the user's mode back and shows it: on the way out, and on a monitor that no longer gets our bar.
 pub(super) unsafe fn give_back(hwnd: HWND, state: usize) {
@@ -218,7 +226,7 @@ pub(super) unsafe fn give_back(hwnd: HWND, state: usize) {
     sync_recheck_timer(BAR.load(Relaxed) as HWND, now_ms());
     {
         let _guard = RestoreGuard::enter();
-        ask_state(hwnd, state, true);
+        let _ = ask_state(hwnd, state, true);
         ShowWindow(hwnd, SW_SHOWNA);
     }
     sync_recheck_timer(BAR.load(Relaxed) as HWND, now_ms());

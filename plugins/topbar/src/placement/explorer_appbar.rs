@@ -13,9 +13,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::SMTO_ERRORONEXIT;
 
 mod state;
 #[cfg(test)]
-use state::{APPBAR_DATA_V2_SIZE, BUSY_COOLDOWN_MS, Slots};
+use state::{APPBAR_DATA_V2_SIZE, BUSY_COOLDOWN_MS, FALLBACK_AFTER_TIMEOUTS, STATE_TIMEOUT_MS, Slots, TIMEOUT_MS, taskbar_state_timeout_ms};
 #[cfg(not(test))]
-use state::{APPBAR_DATA_V2_SIZE, Slots};
+use state::{APPBAR_DATA_V2_SIZE, Slots, TIMEOUT_MS, taskbar_state_timeout_ms};
 pub(crate) use state::{
     SyncResult, clamp_queried_rect, edge_code, edge_rect, pack_appbar_msg, pack_appbar_msg_full,
     strip_intact, work_excluding_bar,
@@ -26,8 +26,6 @@ type ShLockShared = unsafe extern "system" fn(HANDLE, u32) -> *mut core::ffi::c_
 type ShUnlockShared = unsafe extern "system" fn(*mut core::ffi::c_void) -> i32;
 type ShFreeShared = unsafe extern "system" fn(HANDLE, u32) -> i32;
 
-const TIMEOUT_MS: u32 = 300;
-const STATE_TIMEOUT_MS: u32 = 150;
 // Never pass SMTO_BLOCK: Explorer's ABM_SETPOS / ABM_SETSTATE synchronously broadcasts
 // WM_SETTINGCHANGE back to topbar's windows, which deadlocks our UI thread under SMTO_BLOCK (#5006).
 // Incoming WM_SETTINGCHANGE / ABN_POSCHANGED are safely short-circuited by `PlacementGuard`.
@@ -135,9 +133,21 @@ unsafe fn live_tray() -> Option<HWND> {
 
 pub(crate) unsafe fn has_live_tray() -> bool { live_tray().is_some() }
 
-unsafe fn note_timeout() {
+/// True while a live Explorer `Shell_TrayWnd` is in busy cooldown after an IPC timeout.
+pub(crate) unsafe fn is_busy() -> bool {
+    let Some(tray) = live_tray() else { return false; };
     let now = now_ms();
-    SLOTS.with_borrow_mut(|s| s.note_timeout(now));
+    SLOTS.with_borrow_mut(|s| { s.sync_tray(tray as isize); s.is_busy(now) })
+}
+
+/// True once Explorer has timed out across `FALLBACK_AFTER_TIMEOUTS` consecutive cooldown cycles.
+pub(crate) fn allows_spi_fallback() -> bool {
+    SLOTS.with_borrow(Slots::allows_spi_fallback)
+}
+
+unsafe fn note_timeout() -> SyncResult {
+    let now = now_ms();
+    SLOTS.with_borrow_mut(|s| { s.note_timeout(now); s.timeout_result() })
 }
 
 unsafe fn note_responsive() {
@@ -151,12 +161,12 @@ unsafe fn ensure_registered(tray: HWND, hwnd: HWND, callback: u32, mon: [i32; 4]
     // If the bar was previously registered via a stale entry, remove once and retry ABM_NEW cleanly.
     let res = match send_simple(tray, hwnd, callback, ABM_NEW) {
         SendOutcome::Ok(r) if r != 0 => RegisterOutcome::Ok,
-        SendOutcome::TimedOut => { note_timeout(); RegisterOutcome::TimedOut }
+        SendOutcome::TimedOut => { let _ = note_timeout(); RegisterOutcome::TimedOut }
         SendOutcome::Ok(_) | SendOutcome::Failed => match send_simple(tray, hwnd, 0, ABM_REMOVE) {
-            SendOutcome::TimedOut => { note_timeout(); RegisterOutcome::TimedOut }
+            SendOutcome::TimedOut => { let _ = note_timeout(); RegisterOutcome::TimedOut }
             SendOutcome::Ok(r) if r != 0 => match send_simple(tray, hwnd, callback, ABM_NEW) {
                 SendOutcome::Ok(r) if r != 0 => RegisterOutcome::Ok,
-                SendOutcome::TimedOut => { note_timeout(); RegisterOutcome::TimedOut }
+                SendOutcome::TimedOut => { let _ = note_timeout(); RegisterOutcome::TimedOut }
                 SendOutcome::Ok(_) | SendOutcome::Failed => RegisterOutcome::Rejected,
             },
             SendOutcome::Ok(_) | SendOutcome::Failed => RegisterOutcome::Rejected,
@@ -174,18 +184,19 @@ pub(crate) unsafe fn sync_bar(hwnd: HWND, callback: u32, mon: [i32; 4], edge: wo
     if !enabled() || hwnd.is_null() || strip <= 0 { return SyncResult::Rejected; }
     let Some(tray) = live_tray() else { return SyncResult::NoExplorer; };
     let now = now_ms();
-    if SLOTS.with_borrow_mut(|s| { s.sync_tray(tray as isize); s.is_busy(now) }) {
-        return SyncResult::TimedOut;
+    if let Some(busy_res) = SLOTS.with_borrow_mut(|s| { s.sync_tray(tray as isize); s.is_busy(now).then(|| s.timeout_result()) }) {
+        return busy_res;
     }
+    let _guard = PlacementGuard::enter();
     match ensure_registered(tray, hwnd, callback, mon) {
         RegisterOutcome::Ok => {}
-        RegisterOutcome::TimedOut => return SyncResult::TimedOut,
+        RegisterOutcome::TimedOut => return SLOTS.with_borrow(Slots::timeout_result),
         RegisterOutcome::Rejected => return SyncResult::Rejected,
     }
     let code = edge_code(edge);
     let queried = match send_with_shared(tray, hwnd, callback, code, edge_rect(mon, edge, strip), ABM_QUERYPOS) {
         SharedOutcome::Ok(rc) => { note_responsive(); rc }
-        SharedOutcome::TimedOut => { note_timeout(); return SyncResult::TimedOut; }
+        SharedOutcome::TimedOut => return note_timeout(),
         SharedOutcome::Rejected => return SyncResult::Rejected,
     };
     let want = clamp_queried_rect(mon, edge, strip, queried);
@@ -200,7 +211,7 @@ pub(crate) unsafe fn sync_bar(hwnd: HWND, callback: u32, mon: [i32; 4], edge: wo
         SharedOutcome::Ok(rc) => { note_responsive(); rc }
         // Never send ABM_REMOVE on timeout: Explorer may still be finishing ABM_SETPOS, and removing
         // it right after would bounce rcWork back to full screen and stack another 300 ms stall (#5006).
-        SharedOutcome::TimedOut => { note_timeout(); return SyncResult::TimedOut; }
+        SharedOutcome::TimedOut => return note_timeout(),
         SharedOutcome::Rejected => {
             let _ = send_simple(tray, hwnd, 0, ABM_REMOVE);
             SLOTS.with_borrow_mut(|s| { s.remove(hwnd as isize); });
@@ -214,34 +225,34 @@ pub(crate) unsafe fn sync_bar(hwnd: HWND, callback: u32, mon: [i32; 4], edge: wo
 
 /// Queries Explorer's taskbar state (`ABM_GETSTATE`) directly, returning `None` on timeout or error
 /// so callers never misread a timeout as mode `0` and trigger spurious `ABM_SETSTATE` toggles.
-/// Set `force = true` on startup/restore so the busy cooldown never skips saving or restoring state.
+/// Set `force = true` on startup/restore to bypass busy cooldown and use the full 300 ms timeout.
 pub(crate) unsafe fn get_taskbar_state(target: HWND, force: bool) -> Option<usize> {
     let tray = live_tray()?;
     let now = now_ms();
-    if !force && SLOTS.with_borrow_mut(|s| { s.sync_tray(tray as isize); s.is_busy(now) }) {
+    if SLOTS.with_borrow_mut(|s| { s.sync_tray(tray as isize); !force && s.is_busy(now) }) {
         return None;
     }
     let buf = pack_appbar_msg_full(target as usize as u32, 0, 0, [0; 4], 0, ABM_GETSTATE, 0, std::process::id());
-    match send_raw(tray, target, &buf, STATE_TIMEOUT_MS) {
+    match send_raw(tray, target, &buf, taskbar_state_timeout_ms(false, force)) {
         SendOutcome::Ok(state) => { note_responsive(); Some(state) }
-        SendOutcome::TimedOut => { note_timeout(); None }
+        SendOutcome::TimedOut => { let _ = note_timeout(); None }
         SendOutcome::Failed => None,
     }
 }
 
-/// Sets Explorer's taskbar state (`ABM_SETSTATE`) directly. Set `force = true` on shutdown/restore so
-/// the busy cooldown never skips restoring the user's taskbar mode.
+/// Sets Explorer's taskbar state (`ABM_SETSTATE`) directly with the full 300 ms timeout. Set
+/// `force = true` on shutdown/restore so the busy cooldown never skips restoring the user's mode.
 pub(crate) unsafe fn set_taskbar_state(target: HWND, state: usize, force: bool) -> bool {
     let Some(tray) = live_tray() else { return false; };
     let now = now_ms();
-    if !force && SLOTS.with_borrow_mut(|s| { s.sync_tray(tray as isize); s.is_busy(now) }) {
+    if SLOTS.with_borrow_mut(|s| { s.sync_tray(tray as isize); !force && s.is_busy(now) }) {
         return false;
     }
     let _guard = PlacementGuard::enter();
     let buf = pack_appbar_msg_full(target as usize as u32, 0, 0, [0; 4], state as i64, ABM_SETSTATE, 0, std::process::id());
-    match send_raw(tray, target, &buf, STATE_TIMEOUT_MS) {
+    match send_raw(tray, target, &buf, taskbar_state_timeout_ms(true, force)) {
         SendOutcome::Ok(_) => { note_responsive(); true }
-        SendOutcome::TimedOut => { note_timeout(); false }
+        SendOutcome::TimedOut => { let _ = note_timeout(); false }
         SendOutcome::Failed => false,
     }
 }
@@ -260,7 +271,11 @@ pub(crate) unsafe fn remove(hwnd: HWND) -> bool {
 
 /// Unregisters every tracked bar (primary and secondary) from Explorer.
 pub(crate) unsafe fn remove_all() {
-    let (tray, bars) = SLOTS.with_borrow_mut(|s| { let t = s.tray as HWND; s.tray = 0; s.busy_until = 0; (t, std::mem::take(&mut s.bars)) });
+    let (tray, bars) = SLOTS.with_borrow_mut(|s| {
+        let t = s.tray as HWND;
+        s.tray = 0; s.busy_until = 0; s.consecutive_timeouts = 0;
+        (t, std::mem::take(&mut s.bars))
+    });
     if !tray.is_null() && IsWindow(tray) != 0 {
         let _guard = PlacementGuard::enter();
         for slot in bars { let _ = send_simple(tray, slot.hwnd as HWND, 0, ABM_REMOVE); }

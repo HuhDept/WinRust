@@ -4,7 +4,17 @@
 use super::*;
 
 pub(crate) const APPBAR_DATA_V2_SIZE: u32 = 0x28;
+pub(crate) const TIMEOUT_MS: u32 = 300;
+pub(crate) const STATE_TIMEOUT_MS: u32 = 150;
 pub(crate) const BUSY_COOLDOWN_MS: u64 = 2_000;
+pub(crate) const FALLBACK_AFTER_TIMEOUTS: u32 = 3;
+
+/// Timeout for direct `ABM_GETSTATE` / `ABM_SETSTATE` IPC. `ABM_SETSTATE` writes `StuckRects3`
+/// and broadcasts `SPI_SETWORKAREA` synchronously, and forced startup/restore reads must not
+/// prematurely fail, so both use the full 300 ms budget; only periodic `ABM_GETSTATE` polls use 150 ms.
+pub(crate) fn taskbar_state_timeout_ms(is_set: bool, force: bool) -> u32 {
+    if is_set || force { TIMEOUT_MS } else { STATE_TIMEOUT_MS }
+}
 
 /// Result of attempting to synchronize a bar strip directly with Explorer's `Shell_TrayWnd`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -13,15 +23,19 @@ pub(crate) enum SyncResult {
     Applied([i32; 4]),
     /// Explorer's `Shell_TrayWnd` is absent (e.g. `rs-shell`); caller should apply `SPI_SETWORKAREA`.
     NoExplorer,
-    /// Explorer is running, but IPC timed out or is in cooldown. Registration is preserved without
-    /// sending `ABM_REMOVE`, and the caller should avoid fighting Explorer with `SPI_SETWORKAREA`.
+    /// Explorer timed out transiently or is in busy cooldown. Registration is preserved without
+    /// sending `ABM_REMOVE`, and the caller skips `SPI_SETWORKAREA` to avoid fighting Explorer.
     TimedOut,
+    /// Explorer stayed unresponsive across `FALLBACK_AFTER_TIMEOUTS` consecutive cooldown cycles.
+    /// Registration is still preserved (no `ABM_REMOVE`), and the caller may apply non-destructive
+    /// `SPI_SETWORKAREA` fallback until Explorer responds again.
+    HungFallback,
     /// Explorer explicitly rejected registration/positioning (or shared memory alloc failed).
     Rejected,
 }
 
 impl SyncResult {
-    /// True when the caller should skip raw `SPI_SETWORKAREA` (Explorer accepted it or may still be applying it).
+    /// True when the caller should skip raw `SPI_SETWORKAREA` (Explorer accepted it or had only a transient stall).
     pub(crate) fn skips_spi(self) -> bool {
         matches!(self, Self::Applied(_) | Self::TimedOut)
     }
@@ -39,6 +53,7 @@ pub(super) struct Slots {
     pub(super) tray: isize,
     pub(super) bars: Vec<BarSlot>,
     pub(super) busy_until: u64,
+    pub(super) consecutive_timeouts: u32,
 }
 
 impl Slots {
@@ -47,6 +62,7 @@ impl Slots {
             self.tray = tray;
             self.bars.clear();
             self.busy_until = 0;
+            self.consecutive_timeouts = 0;
         }
     }
 
@@ -56,10 +72,20 @@ impl Slots {
 
     pub(super) fn note_timeout(&mut self, now: u64) {
         self.busy_until = now.saturating_add(BUSY_COOLDOWN_MS);
+        self.consecutive_timeouts = self.consecutive_timeouts.saturating_add(1);
     }
 
     pub(super) fn note_responsive(&mut self) {
         self.busy_until = 0;
+        self.consecutive_timeouts = 0;
+    }
+
+    pub(super) fn allows_spi_fallback(&self) -> bool {
+        self.consecutive_timeouts >= FALLBACK_AFTER_TIMEOUTS
+    }
+
+    pub(super) fn timeout_result(&self) -> SyncResult {
+        if self.allows_spi_fallback() { SyncResult::HungFallback } else { SyncResult::TimedOut }
     }
 
     pub(super) fn has(&self, hwnd: isize) -> bool {

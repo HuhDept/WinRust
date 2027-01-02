@@ -124,11 +124,56 @@ fn slots_busy_cooldown_tracks_timeout_and_resets_on_response_or_tray_change() {
 }
 
 #[test]
-fn sync_result_skips_spi_on_applied_and_timeout_only() {
+fn sync_result_skips_spi_on_applied_and_transient_timeout_only() {
     assert!(SyncResult::Applied([0, 1537, 2560, 1600]).skips_spi());
     assert!(SyncResult::TimedOut.skips_spi());
+    assert!(!SyncResult::HungFallback.skips_spi());
     assert!(!SyncResult::NoExplorer.skips_spi());
     assert!(!SyncResult::Rejected.skips_spi());
+}
+
+#[test]
+fn consecutive_timeouts_allow_spi_fallback_without_dropping_slots_until_responsive() {
+    let mut s = Slots::default();
+    let m1 = [0, 0, 2560, 1600];
+    s.sync_tray(100);
+    s.insert(1, m1);
+
+    // Timeouts 1 and 2 stay in transient TimedOut mode (skips SPI_SETWORKAREA).
+    for i in 1..FALLBACK_AFTER_TIMEOUTS {
+        s.note_timeout(u64::from(i) * BUSY_COOLDOWN_MS);
+        assert!(!s.allows_spi_fallback());
+        assert_eq!(s.timeout_result(), SyncResult::TimedOut);
+        assert!(s.tracks_hwnd(1));
+    }
+
+    // Timeout #3 enters HungFallback so SPI_SETWORKAREA can repair without ABM_REMOVE.
+    s.note_timeout(u64::from(FALLBACK_AFTER_TIMEOUTS) * BUSY_COOLDOWN_MS);
+    assert!(s.allows_spi_fallback());
+    assert_eq!(s.timeout_result(), SyncResult::HungFallback);
+    assert!(!s.timeout_result().skips_spi());
+    assert!(s.tracks_hwnd(1));
+
+    // Once Explorer responds again, consecutive timeout count and fallback reset.
+    s.note_responsive();
+    assert!(!s.allows_spi_fallback());
+    assert_eq!(s.timeout_result(), SyncResult::TimedOut);
+
+    // New Explorer tray HWND also clears hung fallback state.
+    for i in 1..=FALLBACK_AFTER_TIMEOUTS {
+        s.note_timeout(10_000 + u64::from(i) * BUSY_COOLDOWN_MS);
+    }
+    assert!(s.allows_spi_fallback());
+    s.sync_tray(200);
+    assert!(!s.allows_spi_fallback());
+}
+
+#[test]
+fn taskbar_state_timeout_uses_full_budget_for_set_and_forced_reads() {
+    assert_eq!(taskbar_state_timeout_ms(false, false), STATE_TIMEOUT_MS);
+    assert_eq!(taskbar_state_timeout_ms(false, true), TIMEOUT_MS);
+    assert_eq!(taskbar_state_timeout_ms(true, false), TIMEOUT_MS);
+    assert_eq!(taskbar_state_timeout_ms(true, true), TIMEOUT_MS);
 }
 
 #[test]

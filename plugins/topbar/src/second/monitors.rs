@@ -143,6 +143,41 @@ pub(crate) unsafe fn drifted(primary: Option<([i32; 4], [i32; 4])>) -> bool {
     })
 }
 
+/// True when an active extra panel's reserved edge strip on `mon` is missing from `current_work`.
+fn extra_panel_strip_lost(mon: [i32; 4], edge: workarea::Edge, strip: i32, current_work: [i32; 4]) -> bool {
+    strip > 0 && !crate::placement::explorer_appbar::strip_intact(mon, work_edge(mon, strip, edge), current_work)
+}
+
+/// Repairs lost work-area strips for extra panels on the main monitor without repainting or re-styling.
+unsafe fn repair_extra_panels(main_edge: workarea::Edge) {
+    let main_mon = crate::barmon::rect();
+    let want_extra = crate::panels::active(main_edge);
+    let extras: Vec<_> = bars().into_iter().filter_map(|(w, m)| extra_of(w).map(|p| (w, m, p))).collect();
+    if extras.len() != want_extra.len() || extras.iter().any(|(_, m, p)| *m != main_mon || !want_extra.iter().any(|w| w.edge == p.edge)) {
+        sync();
+        return;
+    }
+    if extras.is_empty() || i18n::style::autohide() { return; }
+    let mut mi: MONITORINFO = zeroed();
+    mi.cbSize = size_of::<MONITORINFO>() as u32;
+    if GetMonitorInfoW(MonitorFromRect(&rect(main_mon), MONITOR_DEFAULTTONEAREST), &mut mi) == 0 { return; }
+    let current = [mi.rcWork.left, mi.rcWork.top, mi.rcWork.right, mi.rcWork.bottom];
+    let mut need_spi = false;
+    for (w, m, panel) in extras {
+        let b = real_bar_extra(m, panel, main_edge, &want_extra);
+        let s = workarea::strip_on_edge(m, b, panel.edge);
+        if !extra_panel_strip_lost(m, panel.edge, s, current) { continue; }
+        if crate::placement::explorer_appbar::enabled() && crate::placement::explorer_appbar::has_live_tray() {
+            crate::placement::explorer_appbar::invalidate_pos(w);
+            if crate::placement::explorer_appbar::sync_bar(w, CALLBACK, m, panel.edge, s).skips_spi() { continue; }
+        }
+        need_spi = true;
+    }
+    if need_spi {
+        set_work_area(rect(tray::appbar::work_for(main_mon, crate::placement::own_work_for(main_mon))));
+    }
+}
+
 /// Repair lost strips without changing z-order or repainting bars on unaffected monitors.
 pub(crate) unsafe fn repair_work_areas() {
     let _guard = crate::placement::PlacementGuard::enter();
@@ -170,6 +205,7 @@ pub(crate) unsafe fn repair_work_areas() {
             let want = tray::appbar::work_for(m, m);
             if current != want { set_work_area(rect(want)); }
         }
+        repair_extra_panels(edge);
     });
 }
 
@@ -395,7 +431,25 @@ pub(crate) unsafe fn restore_work_areas() {
 
 #[cfg(test)]
 mod tests {
+    use super::extra_panel_strip_lost;
     use crate::fullscreen::AutoHideState;
+    use crate::workarea::Edge;
+
+    #[test]
+    fn extra_panel_strip_lost_detects_missing_extra_edge_only() {
+        let mon = [0, 0, 2560, 1600];
+        // Bottom main bar intact (1537) + Top extra panel intact (40).
+        assert!(!extra_panel_strip_lost(mon, Edge::Top, 40, [0, 40, 2560, 1537]));
+        // Main bottom bar intact, but Top extra panel strip lost -> must repair.
+        assert!(extra_panel_strip_lost(mon, Edge::Top, 40, [0, 0, 2560, 1537]));
+        // Both strips lost -> must repair.
+        assert!(extra_panel_strip_lost(mon, Edge::Top, 40, mon));
+        // Left extra panel strip lost while top/bottom intact -> must repair.
+        assert!(extra_panel_strip_lost(mon, Edge::Left, 48, [0, 40, 2560, 1537]));
+        assert!(!extra_panel_strip_lost(mon, Edge::Left, 48, [48, 40, 2560, 1537]));
+        // Zero strip (autohide) never reports lost.
+        assert!(!extra_panel_strip_lost(mon, Edge::Top, 0, mon));
+    }
 
     #[test]
     fn a_bar_waits_out_the_hide_delay_but_never_comes_back_by_itself() {

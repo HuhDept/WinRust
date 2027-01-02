@@ -80,7 +80,7 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         // also our own announce(): act only when explorer's taskbar is a new window or PID (explorer restarted / came back)
         if !CLOSING.load(Relaxed) && taskbar::explorer_changed() {
             reset_drift_gate(); appbar_new(hwnd);
-            hide_taskbar(); place(hwnd);
+            hide_taskbar(hwnd); place(hwnd);
         }
         return 0;
     }

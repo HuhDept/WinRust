@@ -86,13 +86,18 @@ pub(super) unsafe fn place(hwnd: HWND) {
         match explorer_appbar::sync_bar(hwnd, CALLBACK, mon, edge, strip) {
             explorer_appbar::SyncResult::Applied(rc) => (explorer_appbar::work_excluding_bar(mon, edge, rc), true),
             explorer_appbar::SyncResult::TimedOut => (workarea::work_edge(mon, strip, edge), true),
-            explorer_appbar::SyncResult::NoExplorer | explorer_appbar::SyncResult::Rejected => (workarea::work_edge(mon, strip, edge), false),
+            explorer_appbar::SyncResult::HungFallback
+            | explorer_appbar::SyncResult::NoExplorer
+            | explorer_appbar::SyncResult::Rejected => (workarea::work_edge(mon, strip, edge), false),
         }
     } else if explorer_appbar::enabled() {
         (mon, explorer_appbar::remove(hwnd))
     } else {
         (workarea::work_edge(mon, strip, edge), false)
     };
+    // Without SMTO_BLOCK, a re-entrant WM_DISPLAYCHANGE / WM_DPICHANGED during Explorer IPC may have
+    // already re-placed the bar on the new monitor rect; bail instead of overwriting it with stale geometry.
+    if barmon::rect() != mon { return; }
     let (own, work) = update_cached_work(mon, edge, own_main);
     if !skip_spi {
         set_work_area(work);
@@ -223,21 +228,33 @@ fn main_work_drifted(pair: Option<([i32; 4], [i32; 4])>) -> bool {
 
 /// Repairs only the main monitor's drifted work area without re-applying opacity, DWM glass, region, or repainting.
 unsafe fn repair_main_work_area(hwnd: HWND) {
-    if hwnd.is_null() || !main_work_drifted(main_work_pair()) {
+    let Some((want, cur)) = main_work_pair() else { return; };
+    if hwnd.is_null() || !main_work_drifted(Some((want, cur))) {
         return;
     }
     let mon = barmon::rect();
     let (edge, strip) = main_edge_and_strip();
     if explorer_appbar::enabled() && strip > 0 && explorer_appbar::has_live_tray() {
+        // When only an extra panel on the main monitor lost its strip, `second::repair_work_areas()` repairs it.
+        if explorer_appbar::tracks_hwnd(hwnd)
+            && explorer_appbar::strip_intact(mon, workarea::work_edge(mon, strip, edge), cur)
+        {
+            return;
+        }
         explorer_appbar::invalidate_pos(hwnd);
         match explorer_appbar::sync_bar(hwnd, CALLBACK, mon, edge, strip) {
             explorer_appbar::SyncResult::Applied(rc) => {
-                update_cached_work(mon, edge, explorer_appbar::work_excluding_bar(mon, edge, rc));
+                if barmon::rect() == mon {
+                    update_cached_work(mon, edge, explorer_appbar::work_excluding_bar(mon, edge, rc));
+                }
                 return;
             }
             explorer_appbar::SyncResult::TimedOut => return,
-            explorer_appbar::SyncResult::NoExplorer | explorer_appbar::SyncResult::Rejected => {}
+            explorer_appbar::SyncResult::HungFallback
+            | explorer_appbar::SyncResult::NoExplorer
+            | explorer_appbar::SyncResult::Rejected => {}
         }
+        if barmon::rect() != mon { return; }
     }
     if let Some(want) = cached_work(BAR_WORK.get()) {
         set_work_area(want);
@@ -301,7 +318,14 @@ pub(super) fn drift_gate((last, n): (u64, u32), now: u64) -> ((u64, u32), bool) 
     }
 }
 
+fn should_defer_drift_fix(explorer_enabled: bool, explorer_busy: bool, allows_spi_fallback: bool) -> bool {
+    explorer_enabled && explorer_busy && !allows_spi_fallback
+}
+
 pub(super) unsafe fn may_fix_drift() -> bool {
+    if should_defer_drift_fix(explorer_appbar::enabled(), explorer_appbar::is_busy(), explorer_appbar::allows_spi_fallback()) {
+        return false;
+    }
     let (next, ok) = drift_gate(DRIFT_GATE.get(), now_ms());
     DRIFT_GATE.set(next);
     ok
@@ -365,6 +389,10 @@ mod tests {
         assert!(!main_work_drifted(None));
         assert!(!main_work_drifted(Some(([0, 0, 2560, 1537], [0, 0, 2560, 1537]))));
         assert!(main_work_drifted(Some(([0, 0, 2560, 1537], [0, 0, 2560, 1600]))));
+        assert!(should_defer_drift_fix(true, true, false));
+        assert!(!should_defer_drift_fix(true, false, false));
+        assert!(!should_defer_drift_fix(true, true, true));
+        assert!(!should_defer_drift_fix(false, true, false));
     }
 
     #[test]
