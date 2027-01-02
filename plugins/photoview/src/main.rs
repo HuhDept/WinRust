@@ -160,7 +160,7 @@ pub(crate) fn start_decode(hwnd: HWND) {
         return; // already on its way: a second copy would arrive later and undo a turn made meanwhile
     }
     DECODING.fetch_add(1, Relaxed);
-    let (h, ahead) = (hwnd as isize, ahead::take(&path));
+    let (h, ahead) = (hwnd as isize, ahead::take(&path, bg));
     std::thread::spawn(move || {
         decode::com_init();
         let (stamp, cached) = ahead::picture(ahead, &path);
