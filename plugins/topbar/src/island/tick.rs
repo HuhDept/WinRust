@@ -10,7 +10,7 @@ pub(super) unsafe fn watch(t: u64) {
         let rang = s.timer_end != 0 && t >= s.timer_end;
         if rang {
             s.timer_end = 0;
-            s.flash(G_TIMER, t!("Таймер закончился", "Timer finished", ar: "انتهى المؤقّت", tw: "計時器時間到", zh: "计时结束", es: "Temporizador terminado", uk: "Таймер завершився", fr: "Minuteur terminé", de: "Timer abgelaufen", tr: "Zamanlayıcı bitti", pl: "Minutnik zakończony").to_string(), -1, 6000);
+            s.flash(G_TIMER, tr!("topbar.timer_finished").to_string(), -1, 6000);
         }
         rang
     });
@@ -39,7 +39,7 @@ pub(super) unsafe fn watch(t: u64) {
         sync_volume(s, vol, name);
         let plugged = pct >= 0 && s.ac.is_some_and(|a| a != ac);
         if plugged && !open {
-            let what = if ac { t!("Заряжается", "Charging", ar: "جارٍ الشحن", tw: "充電中", zh: "正在充电", es: "Cargando", uk: "Заряджається", fr: "En charge", de: "Wird geladen", tr: "Şarj oluyor", pl: "Ładowanie") } else { t!("От батареи", "On battery", ar: "على البطارية", tw: "使用電池", zh: "使用电池", es: "Con batería", uk: "Від батареї", fr: "Sur batterie", de: "Akkubetrieb", tr: "Pilde", pl: "Na baterii") };
+            let what = if ac { tr!("topbar.charging") } else { tr!("topbar.on_battery") };
             s.flash(if ac { "\u{E83E}" } else { "\u{E83F}" }, format!("{what} {pct}%"), -1, 2400);
         }
         if pct >= 0 {
@@ -74,13 +74,14 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
     }
     let cov = covered();
     let show = alerting();
-    let (hwnd, moving, draw, alert) = ST.with_borrow_mut(|s| {
+    let (hwnd, moving, draw, alert, rest) = ST.with_borrow_mut(|s| {
         let open = s.hover || s.pinned;
         if let Some(m) = shown.as_ref() {
             s.had_media = true;
             s.media_gone = 0;
             s.media_kept = Some(m.clone());
         } else if s.had_media {
+            s.end_seek(); // the player closed or the track ended: nothing is left to drag
             if s.media_gone == 0 {
                 s.media_gone = t;
             }
@@ -113,18 +114,25 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
             s.dirty = true;
         }
         let timer = s.timer_end != 0;
-        let mut size = if on() {
-            target(s.hover || s.pinned, s.hud.is_some(), rest_mode(), timer, cov, stats())
-        } else if s.hud.is_some() {
-            Size::Hud
-        } else {
-            Size::Hidden
+        let asking = agent::lock().card.is_some();
+        let busy = on() && !timer && !cov && agent::status(t).is_some();
+        let size_of = |open: bool, hud: bool| {
+            let size = if on() {
+                target(open, hud, rest_mode(), timer, cov, stats())
+            } else if hud {
+                Size::Hud
+            } else {
+                Size::Hidden
+            };
+            if asking {
+                Size::Card // it asks: over everything
+            } else if busy && matches!(size, Size::Nub | Size::Compact | Size::Hidden) {
+                Size::Agent
+            } else {
+                size
+            }
         };
-        if agent::lock().card.is_some() {
-            size = Size::Card; // it asks: over everything
-        } else if matches!(size, Size::Nub | Size::Compact | Size::Hidden) && on() && !timer && !cov && agent::status(t).is_some() {
-            size = Size::Agent;
-        }
+        let size = size_of(s.hover || s.pinned || s.seek_drag, s.hud.is_some());
         let wide = playing && !timer;
         let mods = size == Size::Expanded && !has_media && crate::widgets::has_mod_lines();
         let (tw, th) = dims(size, wide, has_media, mods);
@@ -133,12 +141,14 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
         let at = std::time::Instant::now();
         let dt = s.last_frame.replace(at).map_or(0.016, |last| (at - last).as_secs_f32().clamp(0.001, 0.05)) * speed();
         let animate = winrust_common::motion::enabled();
-        let ta = match size {
-            _ if stays_away(screen, s.hud.as_ref().is_some_and(|h| h.key)) => 0.0,
+        let away = stays_away(screen, s.hud.as_ref().is_some_and(|h| h.key));
+        let alpha_of = |size: Size| match size {
+            _ if away => 0.0,
             Size::Hidden => 0.0,
             Size::Nub => NUB_ALPHA,
             _ => 1.0,
         };
+        let ta = alpha_of(size);
         let hot_target = if s.hot.is_some() { 1.0 } else { 0.0 };
         if animate {
             (s.w, s.vw) = spring(s.w, s.vw, tw, dt);
@@ -151,8 +161,8 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
             if (s.hot_f - hot_target).abs() < 0.01 {
                 s.hot_f = hot_target;
             }
-            if playing {
-                s.phase += dt;
+            if playing || s.seek_drag {
+                s.phase += dt; // the equalizer and the dragged timeline's wave share the clock
             }
         } else {
             // with Windows' animation effects off it is there at its new size and opacity at once
@@ -163,10 +173,20 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
         let settled = (s.w - tw).abs() < 0.3 && (s.h - th).abs() < 0.3 && s.vw.abs() < 1.0 && s.vh.abs() < 1.0 && s.alpha == ta;
         if settled {
             (s.w, s.h, s.vw, s.vh) = (tw, th, 0.0, 0.0);
+            if !s.active.is_null() && !s.hover && !s.pinned && !s.seek_drag {
+                (s.active, s.dirty) = (null_mut(), true); // closed again: one picture for every monitor
+            }
+        }
+        // the other monitors' islands rest while this one is open: drawn when it opens, then for the clock and the equalizer
+        let rest = !s.active.is_null() && screens::mirrored() && t.saturating_sub(s.last_rest) >= if animate && wide { 50 } else { 1000 };
+        if rest {
+            let size = size_of(false, false);
+            let (w, h) = dims(size, wide, has_media, false);
+            (s.rest, s.last_rest) = (Shape { w, h, alpha: alpha_of(size), ..Shape::NONE }, t);
         }
         let hot_moving = s.hot_f != hot_target;
         // the equalizer moves in the clock pill while music plays; an open island is drawn while the pointer is on it anyway
-        let animating = !settled || hot_moving || (animate && wide && size == Size::Compact && s.alpha > 0.0);
+        let animating = !settled || hot_moving || (s.seek_drag && animate) || (animate && wide && size == Size::Compact && s.alpha > 0.0);
         // at rest the clock and the countdown are drawn once a second; the line never changes (drawn again now and
         // then all the same: the colours or the screen's scale may have)
         let every = if matches!(size, Size::Nub | Size::Hidden) { 10_000 } else { 1000 };
@@ -175,10 +195,11 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
             s.last_draw = t;
             s.dirty = false;
         }
-        (s.hwnd, animating, draw, size == Size::Hud)
+        (s.hwnd, animating, draw, size == Size::Hud, rest)
     });
     let alpha = ST.with_borrow(|s| s.alpha);
     if alpha <= 0.0 {
+        ST.with_borrow_mut(State::end_seek); // hidden: a drag that is still flagged would keep the island open
         if ST.with_borrow(|s| s.shown) {
             screens::hide(hwnd);
             ST.with_borrow_mut(|s| s.shown = false);
@@ -186,7 +207,10 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
         return moving;
     }
     if draw {
-        render(hwnd, shown.as_ref(), alert);
+        render(hwnd, shown.as_ref(), alert, false);
+    }
+    if rest {
+        render(hwnd, shown.as_ref(), false, true);
     }
     moving
 }
@@ -216,7 +240,7 @@ pub(super) fn sync_volume(s: &mut State, vol: Option<(i32, bool)>, name: String)
     } else if s.vol.is_some_and(|old| old != v) {
         if !open {
             if v.1 {
-                s.answer(G_MUTE, t!("Без звука", "Muted", ar: "مكتوم", tw: "已靜音", zh: "已静音", es: "Silenciado", uk: "Без звуку", fr: "Son coupé", de: "Stumm", tr: "Ses kapalı", pl: "Wyciszono").to_string(), -1, 1600);
+                s.answer(G_MUTE, tr!("topbar.muted").to_string(), -1, 1600);
             } else {
                 s.answer(vol_glyph(v.0), String::new(), v.0, 1600);
             }
@@ -264,13 +288,22 @@ mod tests {
 
     fn fresh_state() -> State {
         State {
-            hwnd: null_mut(), w: 0.0, h: 0.0, vw: 0.0, vh: 0.0, alpha: 0.0, hover: false, pinned: false, block: false,
-            fg: null_mut(), fg_set: false, had_media: false, media_kept: None, media_gone: 0,
+            hwnd: null_mut(), active: null_mut(), rest: Shape::NONE, last_rest: 0, w: 0.0, h: 0.0, vw: 0.0, vh: 0.0, alpha: 0.0, hover: false, pinned: false, block: false,
+            fg: null_mut(), fg_set: false, had_media: false, media_kept: None, media_gone: 0, seek_drag: false, seek_rect: RECT { left: 0, top: 0, right: 0, bottom: 0 },
             enter: 0, left: 0, pt: (0, 0), moved: 0, hot: None, hot_f: 0.0, hud: None, track: String::new(), phase: 0.0,
             shown: false, through: true, dirty: false, last_frame: None, last_draw: 0, last_poll: 0, last_watch: 0,
             last_top: 0, burst: 0, timer_end: 0, vol: None, out: String::new(), ac: None, bright: None,
             last_bright: 0, out_until: 0,
         }
+    }
+
+    #[test]
+    fn folding_ends_a_timeline_drag() {
+        let mut s = fresh_state();
+        s.seek_drag = true;
+        s.fold();
+        assert!(!s.seek_drag, "folding must clear the drag so the island can close");
+        assert!(s.block);
     }
 
     #[test]

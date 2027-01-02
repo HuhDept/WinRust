@@ -25,6 +25,7 @@ extern crate winrust_common;
 use winrust_common as i18n;
 use winrust_common::style::{Style, card, icon_ink, on_accent, pal, rgb, style, ui_face};
 mod app_icon; // the app-icon size rule, pure so it can be tested on any host
+mod icon_auto; // auto icon sizes from the monitor resolution, pure and host-tested
 mod clip;
 mod rec; // screen recording into an MP4 file
 mod icon_contrast;
@@ -67,10 +68,7 @@ mod start_prefs; // live Start layout/grouping preferences shared with rust-sett
 mod start_index; // locale-aware first-letter index and navigation arithmetic (pure, tested)
 mod loose; // which loose .exe files rust-search finds become Start rows: pure, testable on the host
 mod dropopen; // what a drop on an app's button does: pure, testable on the host
-mod notif; // notifications under the calendar
-mod notif_activate; // documented app-notification activation and fallbacks
-mod notif_state; // pure deduplication, backoff, batch sizing, and QUNS gating
-mod notif_watch; // event-driven wpndatabase watcher + metadata-only timing log
+mod notif; // notifications under the calendar, activation, state, and wpndatabase watcher
 mod notify_ui; // unified adaptive theme-aware notification cards
 mod lowbat; // the low battery notice without Explorer: once a level, the rule is pure
 mod quiet; // "Do not disturb"
@@ -112,6 +110,7 @@ mod dim;
 mod fullscreen;
 mod activate;
 mod attention;
+mod message_icon;
 mod frame;
 mod paint;
 mod progress; // an app's progress on its button
@@ -130,14 +129,10 @@ mod gesture; // three-finger touchpad swipes: the rule, pure (host-tested)
 mod ptp; // a precision touchpad's reports put together into frames in mm, pure (host-tested)
 mod swipes; // Windows' own swipe setting and the part the bar takes over, pure (host-tested)
 mod touchpad; // the touchpad swipes taken over from Explorer: its setting, Raw Input, acting on a swipe
-mod bar_state;
+mod bar;
 mod layout_state;
-mod bar_click;
-mod bar_proc;
-mod bar_timer;
-mod bar_input;
+mod side_resize;
 mod menu_dismiss; // dismissing foreign tray menus on empty bar clicks (#4209)
-mod bar_wheel;
 mod startup;
 mod start_program; // the program Start opens instead of ours
 #[cfg(test)]
@@ -162,10 +157,10 @@ pub(crate) use clock::*;
 use appmenu::*;
 pub(crate) use launch::*;
 pub(crate) use snap::*;
-pub(crate) use bar_state::*;
+pub(crate) use bar::state::*;
 use layout_state::*;
-use bar_click::*;
-use bar_proc::*;
+use bar::click::*;
+use bar::proc::*;
 pub(crate) use startup::{apply_main_scale, main_bar_scale};
 use {tray::*, link::*, status::*, run::*, shot::*, lang::*, settings::*};
 use grouping::{group_key, is_host};

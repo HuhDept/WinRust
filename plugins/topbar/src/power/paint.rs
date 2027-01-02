@@ -4,8 +4,10 @@ pub(crate) const SEARCH_GLYPH: &str = "\u{E721}";
 
 /// Draws the power buttons; `cell(start, len)` is the button's rectangle along the bar.
 pub(crate) unsafe fn paint_power(dc: HDC, l: &Layout, hot: i32, f_glyph: HFONT, cell: impl Fn(i32, i32) -> RECT) {
-    let button_font = if mac_dock() { f_glyph } else if winrust_common::style::caelestia() { symbol_font(sc(16), f_glyph) } else { navigation_font(cell(0, sc(32)), f_glyph) };
-    SelectObject(dc, button_font);
+    // Power buttons belong to the taskbar's tray end, not to app buttons: their icons follow the tray icon size.
+    let tray_px = if mac_dock() || winrust_common::style::caelestia() { None } else {
+        Some(crate::tray_grid::glyph_px_for_dpi(display_scale(), crate::tray_grid::metrics().icon))
+    };
     for (i, &k) in power_keys().iter().enumerate() {
         let rc = cell(l.power.0 + i as i32 * sc(32), sc(32));
         if style().glass() {
@@ -21,9 +23,26 @@ pub(crate) unsafe fn paint_power(dc: HDC, l: &Layout, hot: i32, f_glyph: HFONT, 
             crate::paint::symbol(dc, (rc.left + rc.right) / 2, (rc.top + rc.bottom) / 2, crate::paint::symbol_px(), shape, if k == KEYB { crate::paint::secondary() } else { mix(BAD, pal().text, 0.25) });
             continue;
         }
-        text(dc, match k { POW_R => "\u{E777}", POW_S => "\u{E7E8}", POW_H => hibernate_glyph(), _ => "\u{E765}" }, rc, icon_ink(), DT_CENTER);
+        let glyph = match k { POW_R => "\u{E777}", POW_S => "\u{E7E8}", POW_H => hibernate_glyph(), _ => "\u{E765}" };
+        let glyph_px = tray_px.map(|px| power_glyph_px(k, px));
+        if !mac_dock()
+            && let Some(side) = glyph_px
+            && crate::tray_grid::ink_glyph_sized(dc, glyph, rc, side, side, icon_ink()).is_some()
+        {
+            continue;
+        }
+        let font = if mac_dock() { f_glyph } else { glyph_px.map_or(f_glyph, |px| symbol_font(px, f_glyph)) };
+        SelectObject(dc, font);
+        text(dc, glyph, rc, icon_ink(), DT_CENTER);
     }
     SelectObject(dc, f_glyph);
+}
+
+/// Optical mask size for a power glyph, in pixels, for a tray icon size of `px`. The Segoe Fluent power ring
+/// (U+E7E8) is 15/16 of its em box; the restart and hibernate rings fill their box. Scaling those two to 15/16
+/// keeps all three rings the same diameter as the surrounding tray icons.
+fn power_glyph_px(key: i32, px: i32) -> i32 {
+    if matches!(key, POW_R | POW_H) { (px * 15 + 8) / 16 } else { px }
 }
 
 /// The tools in the Win7 dropdown, in order: the ones switched on in the settings (Search, Task View, Recycle Bin, gear).
@@ -92,7 +111,7 @@ unsafe fn symbol_font(px: i32, fallback: HFONT) -> HFONT {
 }
 
 /// The `glyph` of a one-slot button in `cell`, over its highlight.
-pub(crate) unsafe fn lead_icon(dc: HDC, glyph: &str, cell: RECT, hot: bool, f_glyph: HFONT) {
+pub(crate) unsafe fn lead_icon(dc: HDC, glyph: &str, cell: RECT, hot: bool, f_glyph: HFONT, scale: f32) {
     if winrust_common::style::caelestia() {
         use crate::paint::symbols;
         let shape = match glyph {
@@ -106,7 +125,7 @@ pub(crate) unsafe fn lead_icon(dc: HDC, glyph: &str, cell: RECT, hot: bool, f_gl
         return;
     }
     SelectObject(dc, navigation_font(cell, f_glyph));
-    text(dc, glyph, cell, if hot { icon_ink() } else { mix(pal().dim, icon_ink(), 0.5) }, DT_CENTER);
+    text_scaled(dc, glyph, cell, if hot { icon_ink() } else { mix(pal().dim, icon_ink(), 0.5) }, DT_CENTER, scale);
     SelectObject(dc, f_glyph);
 }
 
@@ -119,7 +138,7 @@ pub(crate) unsafe fn search_field(dc: HDC, rc: RECT, f_glyph: HFONT) {
     let at = RECT { left: rc.left + sc(38), right: rc.right - sc(8), ..rc };
     match fly::typed().filter(|q| !q.is_empty()) {
         Some(q) => text(dc, &pill_text(&q), at, pal().text, DT_LEFT),
-        None => text(dc, t!("Поиск", "Search", ar: "البحث", ja: "検索", pt: "Pesquisar", zh: "搜索", es: "Buscar", de: "Suche", fr: "Recherche", tr: "Ara", tw: "搜尋", ko: "검색", uk: "Пошук", pl: "Szukaj"), at, pal().dim, DT_LEFT),
+        None => text(dc, tr!("topbar.search_3"), at, pal().dim, DT_LEFT),
     }
     SelectObject(dc, f_glyph);
 }
@@ -154,6 +173,22 @@ pub(crate) unsafe fn paint_lead(dc: HDC, l: &Layout, hot: i32, f_glyph: HFONT, c
         }
         let rc = cell(at, len);
         glow(dc, k, hot == k, rc, pal().bg, pal().hover, sc(8));
-        lead_icon(dc, glyph, rc, hot == k, f_glyph);
+        let (scale, _) = icon_scale(k, hot == k);
+        lead_icon(dc, glyph, rc, hot == k, f_glyph, scale);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn restart_glyph_is_optically_smaller_than_the_power_glyph() {
+        assert_eq!(power_glyph_px(POW_R, 22), 21);
+        assert_eq!(power_glyph_px(POW_H, 22), 21);
+        assert_eq!(power_glyph_px(POW_S, 22), 22);
+        assert_eq!(power_glyph_px(KEYB, 22), 22);
+        assert_eq!(power_glyph_px(POW_R, 16), 15);
+        assert_eq!(power_glyph_px(POW_R, 24), 23);
     }
 }

@@ -6,7 +6,7 @@ pub enum Provider { Official, HuggingFace, Alhoster, AltHoster, GitHubMirror }
 
 pub fn labels() -> [&'static str; 6] {
     [
-        t!("Авто · официальные и резервные источники", "Auto · official and fallback sources", tw: "自動 · 官方及備用來源"),
+        t!("Авто · официальные и резервные источники", "Auto · official and fallback sources", tw: "自動 · 官方及備用來源", zh: "自动 · 官方和备用来源"),
         t!("Официальные источники", "Official sources", tw: "官方來源", zh: "官方来源"),
         "Hugging Face",
         "Alhoster",
@@ -25,7 +25,7 @@ pub struct Config {
 impl Config {
     pub fn from_fields(index: usize, alhoster: &str, alt_hoster: &str) -> Result<Self, String> {
         if index >= labels().len() {
-            return Err(t!("Неизвестный источник", "Unknown source", tw: "未知的來源").into());
+            return Err(t!("Неизвестный источник", "Unknown source", tw: "未知的來源", zh: "未知来源").into());
         }
         let normalize = |s: &str| s.trim().trim_end_matches('/').to_owned();
         let alhoster = normalize(alhoster);
@@ -34,10 +34,10 @@ impl Config {
             if !base.is_empty() { validate_base(base)?; }
         }
         if index == 3 && alhoster.is_empty() {
-            return Err(t!("Для Alhoster укажите базовый HTTPS URL", "Enter a base HTTPS URL for Alhoster", tw: "請輸入 Alhoster 的 HTTPS 基底網址").into());
+            return Err(t!("Для Alhoster укажите базовый HTTPS URL", "Enter a base HTTPS URL for Alhoster", tw: "請輸入 Alhoster 的 HTTPS 基底網址", zh: "请输入 Alhoster 的 HTTPS 基础网址").into());
         }
         if index == 4 && alt_hoster.is_empty() {
-            return Err(t!("Для AltHoster укажите базовый HTTPS URL", "Enter a base HTTPS URL for AltHoster", tw: "請輸入 AltHoster 的 HTTPS 基底網址").into());
+            return Err(t!("Для AltHoster укажите базовый HTTPS URL", "Enter a base HTTPS URL for AltHoster", tw: "請輸入 AltHoster 的 HTTPS 基底網址", zh: "请输入 AltHoster 的 HTTPS 基础网址").into());
         }
         Ok(Self { index, alhoster, alt_hoster })
     }
@@ -115,7 +115,7 @@ impl Provider {
     }
 }
 fn validate_base(base: &str) -> Result<(), String> {
-    let invalid = || t!("Укажите базовый HTTPS URL без логина, параметров и фрагмента", "Enter a base HTTPS URL without credentials, parameters or a fragment", tw: "請輸入不含認證資訊、參數或片段的 HTTPS 基底網址").to_owned();
+    let invalid = || t!("Укажите базовый HTTPS URL без логина, параметров и фрагмента", "Enter a base HTTPS URL without credentials, parameters or a fragment", tw: "請輸入不含認證資訊、參數或片段的 HTTPS 基底網址", zh: "请输入不含凭据、参数或片段的 HTTPS 基础网址").to_owned();
     let rest = base.strip_prefix("https://").ok_or_else(invalid)?;
     let (authority, path) = rest.split_once('/').unwrap_or((rest, ""));
     let (host, port) = match authority.split_once(':') {

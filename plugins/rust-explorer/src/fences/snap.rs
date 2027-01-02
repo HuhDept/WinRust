@@ -79,15 +79,20 @@ pub(crate) unsafe fn snap_targets_for(idx: usize, r: &RECT) -> (Vec<i32>, Vec<i3
 }
 
 /// Handles `WM_SIZING` by snapping the actively dragged edge(s) to sibling fences and monitor work-area edges.
-pub(crate) unsafe fn handle_fence_sizing(i: usize, wp: WPARAM, lp: LPARAM) -> LRESULT {
+pub(crate) unsafe fn handle_fence_sizing(h: HWND, i: usize, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if lp == 0 { return 0; }
     unsafe {
         let r = &mut *(lp as *mut RECT);
         let sheets = FENCES.lock().map(|f| f.get(i).map(|f| f.sheets.len()).unwrap_or(1)).unwrap_or(1);
         let min_w = min_fence_width(sheets);
-        let min_h = title_h() + sc(PAD) * 2;
+        let min_h = min_fence_height();
         let (xs, ys) = snap_targets_for(i, r);
         snap_sizing_rect(r, wp as u32, &xs, &ys, sc(SNAP_THRESHOLD), min_w, min_h);
+        // Present the new pixels and geometry together before Windows stretches the old bitmap.
+        let mut old: RECT = std::mem::zeroed();
+        if GetWindowRect(h, &mut old) != 0 && (old.right - old.left, old.bottom - old.top) != (r.right - r.left, r.bottom - r.top) {
+            paint_at(h, i, *r);
+        }
     }
     1
 }

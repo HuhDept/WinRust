@@ -62,7 +62,7 @@ pub(crate) fn paint_overlay(hwnd: Handle, view: &View, phase: f32, level: f32) {
             let label = match view {
                 View::Idle => None,
                 View::Recording { elapsed, .. } => Some(elapsed.as_str()),
-                View::Processing => Some(t!("Обработка", "Processing", tw: "辨識中")),
+                View::Processing => Some(t!("Обработка", "Processing", tw: "辨識中", zh: "处理中")),
             };
             if let Some(label) = label {
                 text(dc, label, rect(s(5), 0, s(82), h), resources(d).small,

@@ -106,19 +106,24 @@ thread_local! {
     static BAR_HERE: std::cell::Cell<Option<(std::time::Instant, usize, Option<bool>)>> = const { std::cell::Cell::new(None) };
 }
 
-/// The taskbar switch of the selected display: None (drawn disabled) on the main display, which always keeps its bar.
+/// The taskbar switch of the selected display: None (drawn disabled) on the display that hosts topbar's main
+/// bar (the Windows main display, or the "Bar's monitor" choice), which always keeps its bar.
 pub(super) fn bar_here_on() -> Option<bool> {
     let sel = display::selected_index();
     if let Some(c) = BAR_HERE.get().filter(|c| c.1 == sel && c.0.elapsed().as_millis() < 500) {
         return c.2;
     }
-    let on = display::selected_key().map(|k| !winrust_common::bar_displays::listed(&winrust_common::bar_displays::list(), &k));
+    let on = if display::selected_hosts_bar() {
+        None
+    } else {
+        display::selected_key().map(|k| !winrust_common::bar_displays::listed(&winrust_common::bar_displays::list(), &k))
+    };
     BAR_HERE.set(Some((std::time::Instant::now(), sel, on)));
     on
 }
 
 /// The switch was flipped: read it again at the next paint.
-pub(super) fn bar_here_changed() {
+pub(crate) fn bar_here_changed() {
     BAR_HERE.set(None);
 }
 
@@ -165,14 +170,6 @@ pub(super) fn hot_name() -> String {
 
 pub(super) fn hot_pass() -> String {
     hotspot::state().pass
-}
-
-pub(super) fn screen_text() -> String {
-    power::timeout_text(power::Timeout::Screen)
-}
-
-pub(super) fn sleep_text() -> String {
-    power::timeout_text(power::Timeout::Sleep)
 }
 
 /// The Wi-Fi switch: None (drawn disabled) without an adapter or with the hardware switch off.

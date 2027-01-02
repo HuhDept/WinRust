@@ -14,9 +14,8 @@ pub(crate) fn fill_known_sizes(dir: &Path, rows: &mut [Row]) {
     let Ok(sizes) = sizes().lock() else { return };
     if sizes.is_empty() { return; }
     for r in rows.iter_mut().filter(|r| r.dir && !r.hdr && r.size == SIZE_UNKNOWN) {
-        if let Some(&(then, bytes)) = sizes.get(&crate::exact::row_path(dir, &r.name)) {
-            if then == r.time { r.size = bytes; }
-        }
+        if let Some(&(then, bytes)) = sizes.get(&crate::exact::row_path(dir, &r.name))
+            && then == r.time { r.size = bytes; }
     }
 }
 

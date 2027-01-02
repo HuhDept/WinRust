@@ -2,6 +2,7 @@
 //! (split out of main.rs; shares its items through `super::*`).
 
 use super::*;
+mod hover; pub(crate) use hover::{GrowEdge, bar_edge, cap_scale, dock_scale, grow_rect_from_edge, hv, icon_scale, paint_compact_app};
 
 // the dock answers the pointer: in in a fifth of a second, out in a seventh (WinRust's bar keeps its calmer pace).
 // The wall-clock slide keeps these per style: same curve, the durations the two styles always had.
@@ -86,28 +87,6 @@ pub(super) unsafe fn now_ms() -> u64 {
     CLOCK_BASE_MS + CLOCK_EPOCH.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64
 }
 
-/// Eased 0..1 hover value of one element: glides toward `on` (1) / off (0) instead of jumping. Sets BUSY while it moves,
-/// the painter then schedules another frame. With Windows' animation effects off it is there at once.
-pub(super) unsafe fn hv(key: i32, on: bool) -> f32 {
-    let target = if on { 1.0 } else { 0.0 };
-    if !winrust_common::motion::enabled() {
-        return target;
-    }
-    let now = now_ms();
-    let v = HV.with_borrow_mut(|m| {
-        let e = m.entry(key).or_insert((0.0, now));
-        let dt = now.saturating_sub(e.1).min(50) as f32; // a long pause must not make the first frame jump
-        e.1 = now;
-        let (up, down) = if mac() { (85.0, 150.0) } else { (130.0, 180.0) };
-        e.0 = if e.0 < target { (e.0 + dt / up).min(target) } else { (e.0 - dt / down).max(target) };
-        e.0
-    });
-    if v != target {
-        BUSY.set(true);
-    }
-    ease(v)
-}
-
 /// Rounded highlight that fades in and out; `from` is the colour it sits on. A click also flashes it in the accent colour.
 pub(super) unsafe fn glow(dc: HDC, key: i32, on: bool, r: RECT, from: u32, to: u32, rad: i32) {
     // The notification area is a single selection. Never retain a trail across cells.
@@ -186,9 +165,9 @@ pub(super) fn should_start_slide(active: Option<BarSlide>, cur: f32, target: f32
     cur != target && !active.is_some_and(|s| s.target == target)
 }
 
-/// Re-assert `HWND_TOPMOST` once when revealing from hidden or reversing mid-hide, never while hiding or fullscreen.
-pub(super) fn should_raise_on_step(shown: bool, p: f32, target: f32, first_step: bool, fullscreen: bool) -> bool {
-    !fullscreen && p > 0.0 && (shown || (target > 0.0 && first_step))
+/// Re-assert `HWND_TOPMOST` once when revealing from hidden or reversing mid-hide, never while hiding, fullscreen, or capturing.
+pub(super) fn should_raise_on_step(shown: bool, p: f32, target: f32, first_step: bool, fullscreen: bool, capture_active: bool) -> bool {
+    !fullscreen && !capture_active && p > 0.0 && (shown || (target > 0.0 && first_step))
 }
 
 unsafe fn set_hi_res_timer(on: bool) {
@@ -229,7 +208,8 @@ pub(super) unsafe fn bar_anim(hwnd: HWND) {
             if target > 0.0 && IsWindowVisible(hwnd) == 0 {
                 ShowWindow(hwnd, SW_SHOWNOACTIVATE);
                 let (px, py) = bar_pos();
-                SetWindowPos(hwnd, HWND_TOPMOST, px, py, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | if FULLSCREEN.load(Relaxed) { SWP_NOZORDER } else { 0 });
+                let z = fullscreen::bar_zorder_flag(!FULLSCREEN.load(Relaxed), fullscreen::capture_overlay_active());
+                SetWindowPos(hwnd, HWND_TOPMOST, px, py, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | z);
                 InvalidateRect(hwnd, null(), 0);
             }
         } else if bar_slide_overdue() { bar_step(hwnd); }
@@ -270,7 +250,7 @@ pub(super) unsafe fn bar_step(hwnd: HWND) {
         // on top of the other topmost windows only when it comes back, and never while a fullscreen window is up:
         // raising the bar there knocks it out of fullscreen, which then tries again — the bar flapping in and out
         // for no reason (the flicker reports). Sliding away never raises it.
-        let raise = should_raise_on_step(shown, p, target, slide.last_pos.is_none(), FULLSCREEN.load(Relaxed));
+        let raise = should_raise_on_step(shown, p, target, slide.last_pos.is_none(), FULLSCREEN.load(Relaxed), fullscreen::capture_overlay_active());
         SetWindowPos(hwnd, HWND_TOPMOST, px, py, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | if raise { 0 } else { SWP_NOZORDER });
         slide.last_pos = Some((px, py));
     }
@@ -294,8 +274,22 @@ pub(super) unsafe fn bar_step(hwnd: HWND) {
         finish_bar_slide(hwnd);
         InvalidateRect(hwnd, null(), 0); // a bar first painted off screen got no WM_PAINT: per-pixel it would stay blank
         if p == 0.0 {
-            ShowWindow(hwnd, SW_HIDE); // not just moved away: a hidden bar cannot cover a game
+            let fs = FULLSCREEN.load(Relaxed);
+            let excl = fs && fullscreen::is_exclusive_fs();
+            let act = fullscreen::reconcile_monitor(fullscreen::MonitorSnapshot {
+                covered: fs,
+                revealed: fullscreen::bar_revealed(),
+                autohide_wants_hide: !fs && (i18n::style::autohide() || mac_dock()) && DESK_HIDE.load(Relaxed),
+                exclusive_d3d: excl,
+                bar_visible: IsWindowVisible(hwnd) != 0 && !fullscreen::primary_demoted(),
+                bar_at_pos: false,
+                bar_p: 0.0,
+                sliding: false,
+            });
+            fullscreen::apply_primary_method(hwnd, act.method);
             mac::corner_hide();
+        } else if IsWindowVisible(hwnd) == 0 || fullscreen::primary_demoted() {
+            fullscreen::apply_primary_method(hwnd, fullscreen::HideMethod::Topmost);
         }
     } else {
         BAR_SLIDE.set(Some(slide));
@@ -375,16 +369,17 @@ mod tests {
     }
 
     #[test]
-    fn reveal_raises_topmost_once_and_never_while_hiding_or_fullscreen() {
+    fn reveal_raises_topmost_once_and_never_while_hiding_fullscreen_or_capturing() {
         // Hidden bar revealed: raises on first visible frame, not on later frames.
-        assert!(should_raise_on_step(true, 0.1, 1.0, true, false));
-        assert!(!should_raise_on_step(false, 0.5, 1.0, false, false));
+        assert!(should_raise_on_step(true, 0.1, 1.0, true, false, false));
+        assert!(!should_raise_on_step(false, 0.5, 1.0, false, false, false));
         // Reversing mid-hide (still visible): raises once on the first reversal step.
-        assert!(should_raise_on_step(false, 0.4, 1.0, true, false));
+        assert!(should_raise_on_step(false, 0.4, 1.0, true, false, false));
         // Same-millisecond step before p > 0 never raises off-screen.
-        assert!(!should_raise_on_step(false, 0.0, 1.0, true, false));
-        // Sliding away or fullscreen never raises.
-        assert!(!should_raise_on_step(false, 0.5, 0.0, true, false));
-        assert!(!should_raise_on_step(true, 0.5, 1.0, true, true));
+        assert!(!should_raise_on_step(false, 0.0, 1.0, true, false, false));
+        // Sliding away, fullscreen, or active screen capture never raises.
+        assert!(!should_raise_on_step(false, 0.5, 0.0, true, false, false));
+        assert!(!should_raise_on_step(true, 0.5, 1.0, true, true, false));
+        assert!(!should_raise_on_step(true, 0.5, 1.0, true, false, true));
     }
 }

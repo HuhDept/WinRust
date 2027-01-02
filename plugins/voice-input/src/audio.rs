@@ -95,24 +95,24 @@ impl Recording {
         };
         let mut h = 0;
         if unsafe { waveInOpen(&mut h, u32::MAX, &f, 0, 0, 0) } != 0 {
-            return Err(t!("Microphone unavailable", "Microphone unavailable", tw: "麥克風無法使用").into());
+            return Err(t!("Microphone unavailable", "Microphone unavailable", tw: "麥克風無法使用", zh: "麦克风不可用").into());
         }
         let mut rec = Self { h, blocks: VecDeque::new(), data: Vec::new(), level: 0.0, failed: false };
         let size = size_of::<Header>() as u32;
         for _ in 0..BLOCK_COUNT {
             let mut block = Block::new();
             if unsafe { waveInPrepareHeader(h, block.header(), size) } != 0 {
-                return Err(t!("Cannot prepare audio", "Cannot prepare audio", tw: "無法準備音訊").into());
+                return Err(t!("Cannot prepare audio", "Cannot prepare audio", tw: "無法準備音訊", zh: "无法准备音频").into());
             }
             let added = unsafe { waveInAddBuffer(h, block.header(), size) } == 0;
             block.queued = added;
             rec.blocks.push_back(block);
             if !added {
-                return Err(t!("Cannot prepare audio", "Cannot prepare audio", tw: "無法準備音訊").into());
+                return Err(t!("Cannot prepare audio", "Cannot prepare audio", tw: "無法準備音訊", zh: "无法准备音频").into());
             }
         }
         if unsafe { waveInStart(h) } != 0 {
-            return Err(t!("Cannot start microphone", "Cannot start microphone", tw: "無法啟動麥克風").into());
+            return Err(t!("Cannot start microphone", "Cannot start microphone", tw: "無法啟動麥克風", zh: "无法启动麦克风").into());
         }
         Ok(rec)
     }

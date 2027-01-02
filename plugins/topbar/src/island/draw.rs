@@ -47,13 +47,18 @@ pub(crate) fn composite_island_pixel(bg: u32, fg: u32, bg_alpha: u8, mask: u8, a
     (a << 24) | (r << 16) | (g << 8) | b
 }
 
-/// Draws the island into a 32-bit top-down DIB and hands it to the layered window.
-pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: bool) {
-    let (lw, lh, alpha, phase, hot, hot_f, timer_end) = ST.with_borrow(|s| (s.w, s.h, s.alpha, s.phase, s.hot, s.hot_f, s.timer_end));
+/// Draws the island into a 32-bit top-down DIB and hands it to the layered windows: `resting` is the picture of the
+/// monitors whose island stays shut while another one is open.
+pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: bool, resting: bool) {
+    let (shape, phase, timer_end, active) = ST.with_borrow(|s| {
+        (if resting { s.rest } else { Shape { w: s.w, h: s.h, alpha: s.alpha, hot: s.hot, hot_f: s.hot_f } }, s.phase, s.timer_end, s.active)
+    });
+    let Shape { w: lw, h: lh, alpha, hot, hot_f } = shape;
     let dash = winrust_common::style::caelestia() && lh > (COMPACT.1 + EXPANDED_IDLE.1) / 2.0;
     let zoom = if alert { alert_scale() } else if dash { 1.0 } else { island_scale() };
     let scaled = |px: i32| isc(px, zoom);
-    let hud = ST.with_borrow(|s| s.hud.as_ref().map(|h| (h.glyph, h.text.clone(), h.level)));
+    let drag = ST.with_borrow(|s| s.seek_drag);
+    let hud = ST.with_borrow(|s| s.hud.as_ref().filter(|_| !resting).map(|h| (h.glyph, h.text.clone(), h.level)));
     let (w, h) = (sc(lw.round() as i32).max(2), sc(lh.round() as i32).max(2));
     let gap = top_y() - crate::barmon::top();
 
@@ -91,7 +96,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
     gp_rounded(dc, inset, iy, w as f32 - 2.0 * inset, ih, (radius - 2.0 * inset).max(1.0), notched, 0xFF00_0000 | dib(bg));
     let see = resolve_island_opacity(i18n::style::bar_opacity(), crate::opt(Opt::IslandOpacity), crate::mac());
     let bg_a = opacity_to_alpha(see);
-    let interactive = ST.with_borrow(|s| !s.through);
+    let interactive = !resting && ST.with_borrow(|s| !s.through);
     let eff_bg_a = if interactive { bg_a.max(1) } else { bg_a };
     let mut bg_snap = Vec::new();
     if bg_a < 255 {
@@ -105,7 +110,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
     let fonts = island_fonts(zoom);
     let top_pad = if notch() { scaled(NOTCH_EXTRA as i32) } else { 0 };
     let mid = top_pad + (h - top_pad) / 2;
-    let (time, _) = clock_texts();
+    let time = clock_time();
     let timer = timer_end != 0;
     let left_ms = timer_end.saturating_sub(now()) as i64 + 999;
     let asking = agent::lock().card.is_some();
@@ -123,12 +128,12 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
         // what the button under the pointer does, in the place of the second line
         let label: Option<String> = match hot {
             Some(Btn::Seek) => m.filter(|m| m.len > 0).map(|m| format!("{} / {}", mmss(pos_now(m)), mmss(m.len))),
-            Some(Btn::Source) => Some(t!("Открыть плеер", "Open the player", ar: "فتح المشغّل", tw: "開啟播放器", zh: "打开播放器", es: "Abrir el reproductor", uk: "Відкрити плеєр", cs: "Otevřít přehrávač", fr: "Ouvrir le lecteur", de: "Player öffnen", tr: "Oynatıcıyı aç", ja: "プレーヤーを開く", pt: "Abrir o player", ko: "플레이어 열기", pl: "Otwórz odtwarzacz").to_string()),
-            Some(Btn::Mute) => Some(if muted { t!("Включить звук", "Unmute", ar: "إلغاء كتم الصوت", tw: "取消靜音", zh: "取消静音", es: "Activar sonido", uk: "Увімкнути звук", fr: "Réactiver le son", de: "Ton ein", tr: "Sesi aç", pl: "Wyłącz wyciszenie") } else { t!("Выключить звук", "Mute", ar: "كتم الصوت", tw: "靜音", zh: "静音", es: "Silenciar", uk: "Вимкнути звук", fr: "Couper le son", de: "Ton aus", tr: "Sesi kapat", pl: "Wycisz") }.to_string()),
-            Some(Btn::Output) => Some(OUTPUT_NAME.with_borrow(|n| if n.is_empty() { t!("Устройство звука", "Sound output", ar: "إخراج الصوت", tw: "音效輸出", zh: "声音输出", es: "Salida de sonido", uk: "Пристрій виведення звуку", fr: "Sortie audio", de: "Audioausgabe", tr: "Ses çıkışı", pl: "Wyjście dźwięku").to_string() } else { n.clone() })),
-            Some(Btn::Shot) => Some(t!("Снимок экрана", "Screenshot", ar: "لقطة الشاشة", tw: "截圖", zh: "截图", es: "Captura de pantalla", uk: "Знімок екрана", fr: "Capture d’écran", de: "Bildschirmfoto", tr: "Ekran görüntüsü", pl: "Zrzut ekranu").to_string()),
-            Some(Btn::Timer) if timer => Some(t!("+5 мин, правый клик — стоп", "+5 min, right click stops", ar: "+5 دقائق، النقر بزر الماوس الأيمن يوقف", tw: "+5 分鐘，按右鍵停止", zh: "增加 5 分钟，右键停止", es: "+5 min, clic derecho detiene", uk: "+5 хв, права кнопка — стоп", fr: "+5 min, clic droit pour arrêter", de: "+5 Min., Rechtsklick beendet", tr: "+5 dk, sağ tık durdurur", pl: "+5 min, prawy przycisk zatrzymuje").to_string()),
-            Some(Btn::Timer) => Some(t!("Таймер: 5 мин", "Timer: 5 min", ar: "المؤقّت: 5 دقائق", tw: "計時器：5 分鐘", zh: "计时 5 分钟", es: "Temporizador: 5 min", uk: "Таймер: 5 хв", fr: "Minuteur : 5 min", de: "Timer: 5 Min.", tr: "Zamanlayıcı: 5 dk", pl: "Minutnik: 5 min").to_string()),
+            Some(Btn::Source) => Some(tr!("topbar.open_the_player").to_string()),
+            Some(Btn::Mute) => Some(if muted { tr!("topbar.unmute") } else { tr!("topbar.mute") }.to_string()),
+            Some(Btn::Output) => Some(OUTPUT_NAME.with_borrow(|n| if n.is_empty() { tr!("topbar.sound_output").to_string() } else { n.clone() })),
+            Some(Btn::Shot) => Some(tr!("topbar.screenshot").to_string()),
+            Some(Btn::Timer) if timer => Some(tr!("topbar.k_5_min_right_click_stops").to_string()),
+            Some(Btn::Timer) => Some(tr!("topbar.timer_5_min").to_string()),
             _ => None,
         };
         match m {
@@ -143,7 +148,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
                 text(dc, G_NOTE, art, accent, DT_CENTER);
                 let right = w - scaled(if m.playing { 44 } else { 16 });
                 SelectObject(dc, fonts.title);
-                let title = if m.title.is_empty() { t!("Без названия", "Untitled", ar: "بلا عنوان", ja: "タイトルなし", pt: "Sem título", zh: "无标题", es: "Sin título", de: "Ohne Titel", fr: "Sans titre", tr: "Başlıksız", tw: "未命名", uk: "Без назви", pl: "Bez tytułu") } else { &m.title };
+                let title = if m.title.is_empty() { tr!("topbar.untitled_2") } else { &m.title };
                 text(dc, title, RECT { left: scaled(60), top: y(12), right, bottom: y(31) }, white, DT_LEFT);
                 SelectObject(dc, fonts.small);
                 text(dc, label.as_deref().unwrap_or(&m.artist), RECT { left: scaled(60), top: y(31), right, bottom: y(47) }, dim, DT_LEFT);
@@ -203,11 +208,8 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
                     Btn::Date | Btn::Source => {} // drawn with their lines above
                     Btn::Seek => {
                         let Some(m) = m.filter(|m| m.len > 0) else { continue };
-                        let (cy, th) = ((r.top + r.bottom) / 2, scaled((3.0 + 2.0 * hk).round() as i32).max(2));
-                        let bar = RECT { left: r.left, top: cy - th / 2, right: r.right, bottom: cy - th / 2 + th };
-                        round_fill(dc, bar, wash(0.18), th as f32);
-                        let x = r.left + ((r.right - r.left) as i64 * pos_now(m) / m.len) as i32;
-                        round_fill(dc, RECT { right: x.max(r.left + th), ..bar }, mix(wash(0.85), accent, hk), th as f32);
+                        let frac = (pos_now(m) as f64 / m.len as f64) as f32;
+                        seek_track(dc, *r, frac, crate::opt(Opt::SeekStyle), hk, wash(0.18), mix(wash(0.85), accent, hk), phase, drag);
                     }
                     Btn::Play => {
                         round_fill(dc, *r, mix(accent, white, 0.15 * hk), d);
@@ -241,6 +243,13 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
         }
         }
     } else if h > scaled(16) {
+        // the clock at the right end of a pill that shows something else first; returns where that has to end
+        let clock_right = || {
+            let (left, before) = beside_clock(w, text_size(dc, fonts.semi, &time).0, zoom);
+            SelectObject(dc, fonts.semi);
+            text(dc, &time, RECT { left, top: top_pad, right: w, bottom: h }, white, DT_LEFT);
+            before
+        };
         if let Some((glyph, line1, level)) = hud {
             SelectObject(dc, fonts.glyph);
             text(dc, glyph, RECT { left: scaled(9), top: top_pad, right: scaled(33), bottom: h }, white, DT_CENTER);
@@ -264,13 +273,16 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
             text(dc, &mmss(left_ms), RECT { left: scaled(30), top: top_pad, right: w - scaled(10), bottom: h }, white, DT_CENTER);
         } else if let Some(line) = status.filter(|_| lw > (COMPACT.0 + COMPACT_STATS.0) * zoom / 2.0) {
             round_fill(dc, RECT { left: scaled(12), top: mid - scaled(4), right: scaled(20), bottom: mid + scaled(4) }, accent, scaled(8) as f32);
+            // only where the pill would show the clock without a session
+            let right = if rest_mode() == 2 || stats() { clock_right() } else { w - scaled(12) };
             SelectObject(dc, fonts.small);
-            text(dc, &line, RECT { left: scaled(28), top: top_pad, right: w - scaled(12), bottom: h }, white, DT_LEFT);
+            text(dc, &line, RECT { left: scaled(28), top: top_pad, right, bottom: h }, white, DT_LEFT);
         } else if let Some(m) = m.filter(|m| m.playing) {
-            // the clock pill with music: the equalizer on the left, the title on the right
+            // the clock pill with music: the equalizer, the title, the clock
             equalizer(dc, scaled(12), mid, phase, accent, zoom);
+            let right = clock_right();
             SelectObject(dc, fonts.small);
-            text(dc, &m.title, RECT { left: scaled(38), top: top_pad, right: w - scaled(12), bottom: h }, white, DT_LEFT);
+            text(dc, &m.title, RECT { left: scaled(38), top: top_pad, right, bottom: h }, white, DT_LEFT);
         } else if stats() && lw > (COMPACT.0 + COMPACT_STATS.0) * zoom / 2.0 {
             // the clock, then the processor, the memory and the network
             SelectObject(dc, fonts.semi);
@@ -301,6 +313,9 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
     let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
     let (size, src) = (SIZE { cx: w, cy: h }, POINT { x: 0, y: 0 });
     screens::each(hwnd, |surface, area| {
+        if screens::takes(active, surface) == resting {
+            return;
+        }
         let dst = screens::origin(area, w, gap);
         UpdateLayeredWindow(surface, screen, &dst, &size, dc, &src, 0, &blend, ULW_ALPHA);
         if IsWindowVisible(surface) == 0 {

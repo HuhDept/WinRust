@@ -35,6 +35,8 @@ pub(in crate::fly) fn refresh_phys_kbd() {
     PHYS_KBD.set(unsafe { has_physical_keyboard() });
 }
 
+pub(super) fn phys_kbd() -> bool { PHYS_KBD.get() }
+
 unsafe fn has_physical_keyboard() -> bool {
     use windows_sys::Win32::UI::Input::{GetRawInputDeviceInfoW, GetRawInputDeviceList, RAWINPUTDEVICELIST, RIDI_DEVICENAME, RIM_TYPEKEYBOARD};
     use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CONVERTIBLESLATEMODE};

@@ -26,7 +26,13 @@ fn system_action(user: &str, logon: TASK_LOGON_TYPE, count: i32) -> bool {
 // Read structured properties: text in a task description must not count as a matching action.
 fn sibling(folder: &ITaskFolder, name: &str) -> windows::core::Result<Option<(String, String)>> {
     unsafe {
-        let definition = folder.GetTask(&BSTR::from(name))?.Definition()?;
+        task_action(&folder.GetTask(&BSTR::from(name))?)
+    }
+}
+
+fn task_action(task: &windows::Win32::System::TaskScheduler::IRegisteredTask) -> windows::core::Result<Option<(String, String)>> {
+    unsafe {
+        let definition = task.Definition()?;
         let principal = definition.Principal()?;
         let actions = definition.Actions()?;
         let (mut user, mut logon, mut count) = (BSTR::new(), TASK_LOGON_TYPE::default(), 0);
@@ -78,7 +84,7 @@ fn add_one(drive: char, sid: &str, exe: &str, lookup: impl Fn(&str) -> Option<(S
     create(&format!("{}-{drive}", install::TASK), &task_xml(exe, drive, sid), TASK_CREATE.0)
 }
 
-pub(crate) fn add(drive: char, sid: &str) -> Result<(), String> {
+pub(crate) fn add(drive: char, sid: &str, resume: bool) -> Result<(), String> {
     use std::os::windows::fs::MetadataExt;
 
     let installed = install::install_dir().join("rs.exe");
@@ -91,6 +97,20 @@ pub(crate) fn add(drive: char, sid: &str) -> Result<(), String> {
     let exe = installed.to_str().ok_or_else(|| error(ERROR_INVALID_PARAMETER))?;
     let _com = coverage::com().map_err(|e| e.to_string())?;
     let folder = coverage::root().map_err(|e| e.to_string())?;
+    if resume {
+        let name = format!("{}-{drive}", install::TASK);
+        let fail = || error(ERROR_ACCESS_DENIED);
+        if !coverage::missing().offline.contains(&drive) {
+            return Err(fail());
+        }
+        let task = unsafe { folder.GetTask(&BSTR::from(&name)) }.map_err(|_| fail())?;
+        let action = task_action(&task).ok().flatten().ok_or_else(fail)?;
+        let ready = unsafe { task.State() }.is_ok_and(|s| s == windows::Win32::System::TaskScheduler::TASK_STATE_READY);
+        if !restartable(&action, exe, drive, sid, ready) {
+            return Err(fail());
+        }
+        return unsafe { task.Run(&VARIANT::default()) }.map(|_| ()).map_err(|e| e.to_string());
+    }
     add_one(drive, sid, exe, |name| sibling(&folder, name).ok().flatten(), || coverage::missing().drives, |name, xml, flags| {
         let v = VARIANT::default();
         unsafe {
@@ -104,3 +124,7 @@ pub(crate) fn add(drive: char, sid: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests;
+
+fn restartable(action: &(String, String), exe: &str, drive: char, sid: &str, ready: bool) -> bool {
+    ready && action.0.eq_ignore_ascii_case(exe) && action.1 == format!("-d {drive} --serve --allow {sid}")
+}

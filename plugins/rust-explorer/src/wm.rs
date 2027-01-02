@@ -60,6 +60,11 @@ pub(crate) const WM_SIZE_RESULTS: u32 = WM_APP + 58; // a batch of folder sizes 
 pub(crate) const WM_SHELL_BADGES: u32 = WM_APP + 59; // shell associations or overlay images changed: drop badge caches
 pub(crate) const WM_PORTABLE_DEVICES: u32 = WM_APP + 60; // background portable device scan -> UI: wp = Box<(u32, Vec<PortableDevice>, Vec<(PathBuf, PortablePidl)>)>
 pub(crate) const WM_NAV_TREE: u32 = WM_APP + 61; // background nav-tree child scan -> UI: wp = Box<(u32, String, Vec<PathBuf>)>
+pub(crate) const WM_BIN_ICON: u32 = WM_APP + 62; // bin worker -> desktop: full/empty icon changed
+pub(crate) const WM_DRIVES: u32 = WM_APP + 63; // background drive + OneDrive scan -> UI: wp = Box<(u32, Vec<ui::Drive>, Vec<PathBuf>)>
+pub(crate) const WM_ROTATE: u32 = WM_APP + 64; // image rotate worker -> UI: wp = Box<Vec<(PathBuf, reason)>> failures
+pub(crate) const WM_QR_PENDING: u32 = WM_APP + 65; // lan_qr upload -> QR popup: staged upload awaiting PC confirmation
+pub(crate) const WM_QR_SAVE_DONE: u32 = WM_APP + 66; // lan_qr async save worker -> QR popup: save batch finished
 
 /// Typed handle for a `WM_APP` message whose `WPARAM` carries an owned `Box<T>`.
 pub(crate) struct Msg<T> {
@@ -122,6 +127,8 @@ pub(crate) const SHELL_TRANSFER: Msg<crate::actions::ShellTransferDone> = Msg::n
 pub(crate) const DROP_TRANSFER: Msg<crate::actions::DropTransfer> = Msg::new(WM_DROP_TRANSFER);
 pub(crate) const PORTABLE_DEVICES: Msg<(u32, Option<crate::sh::PortableScan>)> = Msg::new(WM_PORTABLE_DEVICES);
 pub(crate) const NAV_TREE: Msg<(u32, String, Vec<PathBuf>)> = Msg::new(WM_NAV_TREE);
+pub(crate) const DRIVES: Msg<(u32, Vec<crate::ui::Drive>, Vec<PathBuf>)> = Msg::new(WM_DRIVES);
+pub(crate) const ROTATE: Msg<Vec<(PathBuf, String)>> = Msg::new(WM_ROTATE);
 
 /// Wrapping generation counter shared between UI state and background workers.
 pub(crate) struct Epoch(AtomicU32);
@@ -331,6 +338,10 @@ mod tests {
             ("WM_SHELL_BADGES", WM_SHELL_BADGES),
             ("WM_PORTABLE_DEVICES", WM_PORTABLE_DEVICES),
             ("WM_NAV_TREE", WM_NAV_TREE),
+            ("WM_DRIVES", WM_DRIVES),
+            ("WM_ROTATE", WM_ROTATE),
+            ("WM_QR_PENDING", WM_QR_PENDING),
+            ("WM_QR_SAVE_DONE", WM_QR_SAVE_DONE),
         ];
         let mut seen = HashSet::new();
         for &(name, id) in ids {

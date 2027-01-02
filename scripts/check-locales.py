@@ -11,6 +11,7 @@ from pathlib import Path
 def extract_placeholders(text: str) -> tuple[int, set[str]]:
     """Return (positional_count, named_placeholders) or raise ValueError on bad braces."""
     positional = 0
+    indexed_max = 0
     named: set[str] = set()
     i = 0
     n = len(text)
@@ -27,6 +28,8 @@ def extract_placeholders(text: str) -> tuple[int, set[str]]:
             name = inner.split(":", 1)[0]
             if name == "":
                 positional += 1
+            elif name.isdigit():
+                indexed_max = max(indexed_max, int(name) + 1)
             else:
                 named.add(name)
             i = end + 1
@@ -37,7 +40,7 @@ def extract_placeholders(text: str) -> tuple[int, set[str]]:
             raise ValueError(f"unmatched '}}' in {text!r}")
         else:
             i += 1
-    return positional, named
+    return max(positional, indexed_max), named
 
 
 def load_catalog(path: Path) -> dict[str, str]:

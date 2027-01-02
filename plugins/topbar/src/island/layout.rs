@@ -7,6 +7,15 @@ impl State {
     pub(super) fn fold(&mut self) {
         (self.hover, self.pinned, self.block) = (false, false, true);
         self.hud = None;
+        self.end_seek();
+    }
+    /// Ends a timeline drag without sending anything to the player: the island is folding or hiding, so the
+    /// previewed position must not stay and `SEEKING` must release the media poll (#review).
+    pub(super) fn end_seek(&mut self) {
+        if self.seek_drag {
+            self.seek_drag = false;
+            crate::quick::set_seeking(false);
+        }
     }
     pub(super) fn flash(&mut self, glyph: &'static str, text: String, level: i32, ms: u64) {
         self.hud = Some(Hud { glyph, text, level, until: now() + ms, paused: None, key: false });
@@ -161,6 +170,7 @@ pub(super) fn foreground_switched(opened: isize, now: isize) -> bool {
 
 /// Which size the island wants now. Pure, so the rules have tests. `open`: the pointer opened it or a click keeps it
 /// open; `hud`: it has a change to show; `rest`: the setting (rest_mode); `covered`: a maximized window is under it.
+#[allow(clippy::if_same_then_else)] // separate branches document timer vs stats precedence
 pub(super) fn target(open: bool, hud: bool, rest: u32, timer: bool, covered: bool, stats: bool) -> Size {
     if open {
         Size::Expanded
@@ -177,6 +187,12 @@ pub(super) fn target(open: bool, hud: bool, rest: u32, timer: bool, covered: boo
             _ => Size::Nub, // also the clock pill over a maximized window: it would sit on the title bar or the tabs
         }
     }
+}
+
+/// Where a clock `clock` px wide starts at the right end of a pill `w` px wide, and where what stands before it ends.
+pub(super) fn beside_clock(w: i32, clock: i32, zoom: f32) -> (i32, i32) {
+    let left = w - isc(12, zoom) - clock;
+    (left, left - isc(8, zoom))
 }
 
 /// The height the mods' widget row adds to the open island without a player.

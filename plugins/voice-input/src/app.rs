@@ -37,7 +37,7 @@ thread_local! {
 
 fn alert(s: &str) {
     unsafe {
-        MessageBoxW(0, wide(s).as_ptr(), wide(t!("Voice Input", "Voice Input", tw: "語音輸入")).as_ptr(), 0x10);
+        MessageBoxW(0, wide(s).as_ptr(), wide(t!("Voice Input", "Voice Input", tw: "語音輸入", zh: "语音输入")).as_ptr(), 0x10);
     }
 }
 fn insert(text: &str) {
@@ -60,7 +60,7 @@ static RESULTS: crate::mailbox::Mailbox<Result<String, String>> = crate::mailbox
 fn transcribe(hwnd: Handle, samples: Vec<u8>) {
     std::thread::spawn(move || {
         let result = std::panic::catch_unwind(|| vosk::transcribe(&samples))
-            .unwrap_or_else(|_| Err(t!("Ошибка распознавания Vosk", "Vosk recognition failed", tw: "Vosk 語音辨識失敗").into()));
+            .unwrap_or_else(|_| Err(t!("Ошибка распознавания Vosk", "Vosk recognition failed", tw: "Vosk 語音辨識失敗", zh: "Vosk 识别失败").into()));
         RESULTS.post(hwnd, 0x8001, result);
     });
 }
@@ -150,7 +150,7 @@ unsafe extern "system" fn wnd(h: windows_sys::Win32::Foundation::HWND, m: u32, w
                         if STATE.with(|s| s.borrow().same_target(current.as_ref())) {
                             insert(&t)
                         } else {
-                            alert(t!("Фокус изменился. Текст не вставлен.", "Focus changed. Text was not inserted.", tw: "輸入焦點已變更。未插入文字。"));
+                            alert(t!("Фокус изменился. Текст не вставлен.", "Focus changed. Text was not inserted.", tw: "輸入焦點已變更。未插入文字。", zh: "输入焦点已更改，未插入文本。"));
                         }
                     }
                     Ok(_) => (),
@@ -198,7 +198,7 @@ pub fn run() {
         let inst = GetModuleHandleW(std::ptr::null());
         let name = wide("WinRustVoiceInput");
         if register_class(name.as_ptr(), wnd, inst, application_icon(inst), 0) == 0 {
-            alert(t!("Cannot register window", "Cannot register window", tw: "無法註冊視窗類別"));
+            alert(t!("Cannot register window", "Cannot register window", tw: "無法註冊視窗類別", zh: "无法注册窗口"));
             return;
         }
         let h = CreateWindowExW(
@@ -216,7 +216,7 @@ pub fn run() {
             std::ptr::null_mut(),
         );
         if h == 0 {
-            alert(t!("Cannot create window", "Cannot create window", tw: "無法建立視窗"));
+            alert(t!("Cannot create window", "Cannot create window", tw: "無法建立視窗", zh: "无法创建窗口"));
             return;
         }
         SetTimer(h, 1, 400, 0);

@@ -10,7 +10,7 @@ pub(crate) unsafe fn win_meta(w: HWND) -> (String, HICON) {
     let aumid = match win_aumid(w) {
         id if !id.is_empty() => id,
         id if is_app_frame(&exe_of(w)) => store_frame_aumid(w, "").map_or(id, |s| s.to_lowercase()),
-        id => id,
+        _ => proxy_aumid(w, pid),
     };
     let v = (aumid.clone(), win_icon(w, &aumid));
     META.with_borrow_mut(|m| {
@@ -161,7 +161,7 @@ pub(crate) fn refresh_status() {
         let mac_bell = mac_dock() && i18n::style::glass_cfg().bell;
         notif::set_pop_allowed(pop);
         if should_poll_notifs(pop, mac_bell) {
-            notif_watch::ensure_started();
+            crate::notif::watch::ensure_started();
             if n % 4 == 1 {
                 notif::poll(pop);
             }

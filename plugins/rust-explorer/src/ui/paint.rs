@@ -89,13 +89,27 @@ pub(crate) unsafe fn text(dc: HDC, s: &str, mut r: RECT, c: u32, flags: u32) {
     thread_local! { static WIDE: RefCell<Vec<u16>> = RefCell::new(Vec::with_capacity(128)); }
     WIDE.with_borrow_mut(|buf| {
         buf.clear();
-        buf.extend(s.encode_utf16());
+        buf.extend(winrust_common::bidi::display(s).encode_utf16());
         DrawTextW(dc, buf.as_ptr(), buf.len() as i32, &mut r, flags | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
     });
 }
 
 /// The colour of an error: a red that reads on a light and on a dark window.
 pub(crate) fn error_red() -> u32 { mix(winrust_common::style::rgb(224, 48, 48), pal().text, 0.25) }
+
+/// High-visibility hover surface for top chrome and toolbar controls:
+/// in Light mode uses the standard Windows accent highlight (`mix(base, accent, 0.22)`) so hovered/clicked
+/// elements read clearly instead of washing out pale grey; in Dark mode keeps `fallback`.
+pub(crate) fn chrome_hover_color(base: u32, light: bool, accent: u32, fallback: u32) -> u32 {
+    if light { mix(base, accent, 0.22) } else { fallback }
+}
+
+/// High-contrast hover surface for address-bar breadcrumbs and search chips sitting on `pill()`:
+/// in Light mode uses the standard Windows accent tint (`mix(base, accent, 0.24)`) instead of washing out
+/// lighter than `pill()`; in Dark mode lifts cleanly toward text.
+pub(crate) fn crumb_hover_color(base: u32, light: bool, accent: u32, text: u32) -> u32 {
+    if light { mix(base, accent, 0.24) } else { mix(base, text, 0.14) }
+}
 
 /// A rounded highlight that eases in on hover and flashes in the accent colour on click; `base` is what it sits on.
 pub(crate) unsafe fn glow(dc: HDC, key: i32, r: RECT, base: u32, to: u32, rad: i32, on: bool) {
@@ -125,7 +139,9 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
     SetBkMode(dc, TRANSPARENT as i32);
     let l = layout(cr.right, labels.len());
     let hot = HOT.get();
-    let (f_txt, f_glyph, f_small, f_chip) = (kept_font(13, 400, ui_face()) as HFONT, kept_font(16, 400, winrust_common::style::icon_face()) as HFONT, kept_font(12, 400, winrust_common::style::icon_face()) as HFONT, kept_font(12, 400, ui_face()) as HFONT);
+    let light = winrust_common::style::style().light();
+    let bar_hover = chrome_hover_color(pal().bg, light, pal().accent, pal().hover);
+    let (f_txt, f_glyph, f_small, f_chip) = (kept_font(13, 400, ui_face()) as HFONT, kept_font(14, 400, winrust_common::style::icon_face()) as HFONT, kept_font(12, 400, winrust_common::style::icon_face()) as HFONT, kept_font(12, 400, ui_face()) as HFONT);
     let of = SelectObject(dc, f_txt);
 
     // tabs
@@ -135,23 +151,26 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
         let on = i == active;
         let (th, ta) = (hv(TAB + i as i32, hot == TAB + i as i32 || hot == CLOSE + i as i32), hv(TAB_ACTIVE + i as i32, on));
         let p = press_t(TAB + i as i32);
-        let base = mix(mix(mix(pal().bg, pal().hover, th), pal().active, ta), pal().accent, 0.35 * p);
+        let base = mix(mix(mix(pal().bg, bar_hover, th), pal().active, ta), pal().accent, 0.35 * p);
         let (picked, pulled) = drag.map_or((false, false), |d| (d.from == i, d.from == i && d.outside && (l.tabs.len() > 1 || !d.target.is_null())));
         // the dragged tab is dimmed in its old place (or lit while it is being pulled out into a new window)
         fill(dc, *t, if pulled { mix(base, pal().accent, 0.45) } else if picked { mix(base, pal().bg, 0.55) } else { base }, sc(8));
         if ta > 0.01 {
             let half = sc(12).min((t.right - t.left) / 2);
             let cx = (t.left + t.right) / 2;
-            fill(dc, rc(cx - half, t.bottom - sc(3), cx + half, t.bottom), mix(pal().active, pal().accent, ta), sc(3));
+            fill(dc, rc(cx - half, t.bottom - sc(2), cx + half, t.bottom), mix(pal().active, pal().accent, ta), sc(2));
         }
         let close = l.close[i];
         let (mut text_r, has_spot) = tab_caption(*t, close, colors[i].is_some());
         nav_icons::draw_tab_icon(dc, hwnd, &tab_dirs[i], *t, close, colors[i], ta, f_small, &mut text_r, has_spot);
         SelectObject(dc, f_txt);
-        if text_r.right > text_r.left { text(dc, &labels[i], text_r, mix(pal().dim, pal().text, ta.max(th)), DT_LEFT); }
+        if text_r.right > text_r.left {
+            text(dc, &labels[i], rc(text_r.left, text_r.top - sc(1), text_r.right, text_r.bottom - sc(1)), mix(pal().dim, pal().text, ta.max(th)), DT_LEFT);
+        }
         if l.close[i].right > 0 && (on || th > 0.05) {
             let c = l.close[i];
-            glow(dc, CLOSE + i as i32, c, mix(pal().bg, pal().active, ta), pal().hover, sc(6), hot == CLOSE + i as i32);
+            let close_base = mix(pal().bg, pal().active, ta);
+            glow(dc, CLOSE + i as i32, c, close_base, chrome_hover_color(close_base, light, pal().accent, pal().hover), sc(6), hot == CLOSE + i as i32);
             SelectObject(dc, f_small);
             text(dc, "\u{E711}", c, mix(pal().dim, pal().text, if hot == CLOSE + i as i32 { 1.0 } else { 0.4 }), DT_CENTER);
         }
@@ -161,27 +180,26 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
     let local = drag.filter(|d| !d.outside && l.tabs.len() > 1);
     if let Some(slot) = local.map(|d| d.slot).or(REMOTE_HOVER.get()) {
         let gx = tab_gap_x(&l.tabs, slot, sc(12), sc(2));
-        fill(dc, rc(gx - sc(5), sc(12), gx + sc(5), sc(32)), mix(pal().bg, pal().accent, 0.28), sc(5));
+        fill(dc, rc(gx - sc(4), sc(6), gx + sc(4), sc(26)), mix(pal().bg, pal().accent, 0.28), sc(4));
     }
-    if let Some(d) = local {
-        if let (Some(from_t), Some(from_label)) = (l.tabs.get(d.from), labels.get(d.from)) {
+    if let Some(d) = local
+        && let (Some(from_t), Some(from_label)) = (l.tabs.get(d.from), labels.get(d.from)) {
             let gw = (from_t.right - from_t.left).clamp(sc(76), sc(180));
             let gl = (d.x - gw / 2).clamp(sc(8), (cr.right - sc(8) - gw).max(sc(8)));
-            let g = rc(gl, sc(11), gl + gw, sc(33));
+            let g = rc(gl, sc(5), gl + gw, sc(27));
             fill(dc, g, pal().accent, sc(8));
             fill(dc, rc(g.left + 1, g.top + 1, g.right - 1, g.bottom - 1), mix(pal().active, pal().accent, 0.10), sc(7));
             SelectObject(dc, f_txt);
             text(dc, from_label, rc(g.left + sc(10), g.top, g.right - sc(10), g.bottom), pal().text, DT_LEFT);
         }
-    }
     SelectObject(dc, f_small);
     for (k, r, g, enabled) in [(TABS_PREV, l.tabs_prev, "\u{E76B}", l.can_prev()), (TABS_NEXT, l.tabs_next, "\u{E76C}", l.can_next())] {
         if r.right <= r.left { continue; }
-        if enabled { glow(dc, k, r, pal().bg, pal().hover, sc(6), hot == k); }
+        if enabled { glow(dc, k, r, pal().bg, bar_hover, sc(6), hot == k); }
         text(dc, g, r, if enabled { mix(pal().dim, pal().text, if hot == k { 1.0 } else { 0.4 }) } else { off() }, DT_CENTER);
     }
     if l.plus.right > l.plus.left {
-        glow(dc, PLUS, l.plus, pal().bg, pal().hover, sc(6), hot == PLUS);
+        glow(dc, PLUS, l.plus, pal().bg, bar_hover, sc(6), hot == PLUS);
         text(dc, "\u{E710}", l.plus, pal().dim, DT_CENTER);
     }
 
@@ -189,7 +207,7 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
     SelectObject(dc, f_glyph);
     for (k, r, g, enabled) in [(BACK, l.back, "\u{E72B}", can_back), (FWD, l.fwd, "\u{E72A}", can_fwd), (UP, l.up, "\u{E74A}", true), (RELOAD, l.reload, "\u{E72C}", true), (SEARCH, l.search, "\u{E721}", true), (VIEW, l.view, if thumbs { "\u{E80A}" } else { "\u{E8FD}" }, true), (MORE, l.more, "\u{E712}", true)] {
         if r.right <= r.left { continue; }
-        if enabled { glow(dc, k, r, pal().bg, pal().hover, sc(8), hot == k); }
+        if enabled { glow(dc, k, r, pal().bg, bar_hover, sc(8), hot == k); }
         text(dc, g, r, if enabled { pal().text } else { off() }, DT_CENTER);
     }
     // the details pane toggle: lit while the pane is shown
@@ -197,13 +215,13 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
         let side_on = crate::details::enabled();
         let side_base = if side_on { mix(pal().bg, pal().accent, 0.16) } else { pal().bg };
         if side_on { fill(dc, l.side, side_base, sc(8)); }
-        glow(dc, SIDE, l.side, side_base, pal().hover, sc(8), hot == SIDE);
+        glow(dc, SIDE, l.side, side_base, chrome_hover_color(side_base, light, pal().accent, pal().hover), sc(8), hot == SIDE);
         text(dc, "\u{E946}", l.side, if side_on { pal().accent } else { pal().text }, DT_CENTER);
     }
 
     // New button with its drop-down chevron
     if l.new.right > l.new.left {
-        glow(dc, NEW, l.new, pal().bg, pal().hover, sc(8), hot == NEW);
+        glow(dc, NEW, l.new, pal().bg, bar_hover, sc(8), hot == NEW);
         SelectObject(dc, f_glyph);
         text(dc, "\u{E710}", rc(l.new.left + sc(10), l.new.top, l.new.left + sc(26), l.new.bottom), pal().text, DT_CENTER);
         if l.new.right - l.new.left > sc(36) {
@@ -216,24 +234,24 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
     }
 
     for (i, r) in l.cmds.iter().enumerate() {
-        glow(dc, CMD + i as i32, *r, pal().bg, pal().hover, sc(8), hot == CMD + i as i32);
+        glow(dc, CMD + i as i32, *r, pal().bg, bar_hover, sc(8), hot == CMD + i as i32);
         text(dc, CMD_GLYPHS[i], *r, pal().text, DT_CENTER);
     }
 
     // address pill: accent outline while it is being edited (keep open when an external popup like Win+V/Ditto took focus)
     let edit_open = !edit.is_null() && (GetFocus() == edit || crate::edits::keep_edit_open());
     let f = hv(2000, edit_open);
-    fill(dc, l.pill, mix(pal().line, pal().accent, f), sc(18));
-    fill(dc, rc(l.pill.left + 1, l.pill.top + 1, l.pill.right - 1, l.pill.bottom - 1), pill(), sc(17));
+    fill(dc, l.pill, mix(pal().line, pal().accent, f), sc(14));
+    fill(dc, rc(l.pill.left + 1, l.pill.top + 1, l.pill.right - 1, l.pill.bottom - 1), pill(), sc(13));
     SelectObject(dc, f_glyph);
     let searching = SEARCHING.with_borrow(|s| s.clone());
-    text(dc, if recent() && !asking() { "\u{E823}" } else if searching.is_some() || asking() { "\u{E721}" } else { "\u{E838}" }, rc(l.pill.left + sc(10), l.pill.top, l.pill.left + sc(38), l.pill.bottom), mix(pal().dim, pal().accent, f), DT_CENTER);
+    text(dc, if recent() && !asking() { "\u{E823}" } else if searching.is_some() || asking() { "\u{E721}" } else { "\u{E838}" }, rc(l.pill.left + sc(7), l.pill.top, l.pill.left + sc(33), l.pill.bottom), mix(pal().dim, pal().accent, f), DT_CENTER);
     let sr = if let Some((chip_label, chip_w)) = scope_chip_metrics(hwnd, &dir) {
-        let sr = rc((l.pill.right - sc(6) - chip_w).max(l.pill.left + sc(44)), l.pill.top + sc(5), l.pill.right - sc(6), l.pill.bottom - sc(5));
+        let sr = rc((l.pill.right - sc(4) - chip_w).max(l.pill.left + sc(38)), l.pill.top + sc(2), l.pill.right - sc(4), l.pill.bottom - sc(2));
         SCOPE_RECT.set(sr);
         let chip_base = mix(pill(), pal().text, 0.08);
         fill(dc, sr, chip_base, sc(8));
-        glow(dc, SCOPE, sr, chip_base, pal().hover, sc(8), hot == SCOPE);
+        glow(dc, SCOPE, sr, chip_base, crumb_hover_color(chip_base, light, pal().accent, pal().text), sc(8), hot == SCOPE);
         SelectObject(dc, f_chip);
         text(dc, &chip_label, sr, if hot == SCOPE { pal().text } else { pal().accent }, DT_CENTER);
         sr
@@ -244,12 +262,12 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
     };
     // not being edited: the path as clickable parts, like Windows 11 Explorer ("C: > Users > me"); the edit box is hidden
     if !edit_open {
-        let (x0, x1) = (l.pill.left + sc(40), if sr.right > sr.left { sr.left - sc(8) } else { l.pill.right - sc(24) });
-        let (t, b) = (l.pill.top + sc(5), l.pill.bottom - sc(5));
+        let (x0, x1) = (l.pill.left + sc(34), if sr.right > sr.left { sr.left - sc(6) } else { l.pill.right - sc(24) });
+        let (t, b) = (l.pill.top + sc(2), l.pill.bottom - sc(2));
         if let Some(q) = &searching {
             clear_breadcrumbs();
             SelectObject(dc, f_txt);
-            text(dc, &if recent() { recent_label().to_string() } else { tf!("Результаты для «{q}»", "Results for \u{201C}{q}\u{201D}", ar: "نتائج “{q}”", ja: "「{q}」の検索結果", pt: "Resultados para \u{201C}{q}\u{201D}", zh: "“{q}”的搜索结果", es: "Resultados de «{q}»", de: "Ergebnisse für „{q}“", fr: "Résultats pour « {q} »", tr: "\u{201C}{q}\u{201D} için sonuçlar", tw: "「{q}」的搜尋結果", uk: "Результати для «{q}»", pl: "Wyniki dla „{q}”") }, rc(x0 + sc(6), l.pill.top, x1.max(x0 + sc(6)), l.pill.bottom), pal().accent, DT_LEFT);
+            text(dc, &if recent() { recent_label().to_string() } else { trf!("rust_explorer.results_for", q = q) }, rc(x0 + sc(6), l.pill.top, x1.max(x0 + sc(6)), l.pill.bottom), pal().accent, DT_LEFT);
         } else {
             paint_breadcrumbs(dc, &dir, x0, x1, t, b, hot, f_txt, f_small);
         }
@@ -257,9 +275,36 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
         clear_breadcrumbs();
     }
 
+    if win11_chrome() {
+        let y = sc(CHROME_H - 2);
+        fill(dc, rc(0, y, cr.right, y + 1), pal().line, 0);
+    }
     fill(dc, rc(0, cr.bottom - 1, cr.right, cr.bottom), pal().line, 0); // hairline under the chrome
     FRAME.with(|f| f.show(wdc, &cr));
     SelectObject(dc, of);
     if BUSY.get() { winrust_common::frames::next(hwnd, 4); } else { KillTimer(hwnd, 4); }
     EndPaint(hwnd, &ps);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn light_mode_chrome_and_crumb_hover_use_visible_accent_tint() {
+        let r = |c: u32| (c & 0xFF) as i32;
+        let b = |c: u32| ((c >> 16) & 0xFF) as i32;
+        let win11_accent = winrust_common::style::rgb(0, 103, 192);
+        let light_pill = winrust_common::style::rgb(229, 229, 229);
+        let light_bg = winrust_common::style::rgb(243, 243, 243);
+        let light_crumb = crumb_hover_color(light_pill, true, win11_accent, winrust_common::style::rgb(26, 26, 26));
+        assert!(b(light_crumb) - r(light_crumb) >= 35 && r(light_crumb) <= r(light_pill) - 40);
+
+        let light_bar = chrome_hover_color(light_bg, true, win11_accent, winrust_common::style::rgb(234, 234, 234));
+        assert!(b(light_bar) - r(light_bar) >= 35);
+
+        let dark_crumb = crumb_hover_color(0x0020_2020, false, winrust_common::style::rgb(96, 205, 255), 0x00F3_F3F3);
+        assert!(r(dark_crumb) >= r(0x0020_2020) + 20);
+        assert_eq!(chrome_hover_color(0x0020_2020, false, winrust_common::style::rgb(96, 205, 255), 0x002A_2A2A), 0x002A_2A2A);
+    }
 }

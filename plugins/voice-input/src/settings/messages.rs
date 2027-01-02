@@ -4,12 +4,12 @@ static PROGRESS: Mailbox<String> = Mailbox::new();
 static DONE: Mailbox<Result<(), String>> = Mailbox::new();
 
 fn relabel(w: &mut Window) {
-    set(w.hwnd, t!("Voice Input — настройки", "Voice Input — settings", tw: "語音輸入 — 設定"));
+    set(w.hwnd, t!("Voice Input — настройки", "Voice Input — settings", tw: "語音輸入 — 設定", zh: "语音输入 — 设置"));
     for (id, label) in [
-        (DOWNLOAD, t!("Скачать", "Download", tw: "下載")),
-        (USE, t!("Использовать", "Use", tw: "使用")),
-        (CLOSE, t!("Закрыть", "Close", tw: "關閉")),
-        (EXIT, t!("Выход", "Exit", tw: "結束")),
+        (DOWNLOAD, t!("Скачать", "Download", tw: "下載", zh: "下载")),
+        (USE, t!("Использовать", "Use", tw: "使用", zh: "使用")),
+        (CLOSE, t!("Закрыть", "Close", tw: "關閉", zh: "关闭")),
+        (EXIT, t!("Выход", "Exit", tw: "結束", zh: "退出")),
     ] {
         set(unsafe { GetDlgItem(w.hwnd, id as i32) }, label);
     }
@@ -185,7 +185,7 @@ pub(super) unsafe extern "system" fn wnd(h: windows_sys::Win32::Foundation::HWND
                     }
                     refresh(w, false);
                     if let Err(e) = result {
-                        set(w.status, &tf!("Ошибка: {}", "Error: {}", tw: "錯誤：{}", e));
+                        set(w.status, &tf!("Ошибка: {}", "Error: {}", tw: "錯誤：{}", zh: "错误：{}", e));
                     }
                 }
             });

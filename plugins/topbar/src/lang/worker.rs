@@ -70,6 +70,12 @@ pub(crate) fn lang_retry(before: usize, now: usize, asked: isize, current: isize
     }
 }
 
+/// The app's top-level window, when it is asked at once besides the window with the focus: some apps only listen there
+/// (#4852). With a system switcher the wait of timer 7 stays, as that one comes to help then.
+pub(super) fn top_asked_too(focused: isize, top: isize, system_switcher: bool) -> Option<isize> {
+    (!system_switcher && top != focused).then_some(top)
+}
+
 /// Asks the app in front to switch to layout `next` (the bar's own thread cannot change another app's language).
 pub(crate) unsafe fn set_lang(bar: HWND, next: HKL) {
     let w = app_window();
@@ -77,6 +83,9 @@ pub(crate) unsafe fn set_lang(bar: HWND, next: HKL) {
     let cur = GetKeyboardLayout(tid);
     let target = focused_window(tid, w);
     PostMessageW(target, WM_INPUTLANGCHANGEREQUEST, 0, next as isize);
+    if let Some(top) = top_asked_too(target as isize, w as isize, system_switcher()) {
+        PostMessageW(top as HWND, WM_INPUTLANGCHANGEREQUEST, 0, next as isize); // names the layout: twice does no harm
+    }
     LANG_TRY.set((tid, cur as usize, next as usize, target as isize));
     SetTimer(bar, 7, 250, None);
 }
@@ -124,7 +133,7 @@ pub(crate) fn fast_poll_active() -> bool {
     LANG_POLL.get().is_some()
 }
 
-/// Fast IME polling is only useful while the label the timer refreshes is shown (the same condition `bar_timer` uses).
+/// Fast IME polling is only useful while the label the timer refreshes is shown (the same condition `bar::timer` uses).
 pub(super) fn fast_poll_ime(layout: HKL, label_shown: bool) -> bool {
     is_ime_layout(layout) && label_shown
 }

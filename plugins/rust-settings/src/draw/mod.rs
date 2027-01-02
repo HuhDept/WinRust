@@ -75,7 +75,7 @@ pub(super) fn theme() -> Theme {
 /// a GDI+ graphics per call keeps the order with the GDI text in between and follows the DC's clip.
 pub(super) unsafe fn shape(dc: HDC, r: RECT, color: u32, d: i32) {
     unsafe {
-        if d <= 0 {
+        if d <= 0 && !wheel::transparent(dc) {
             let b = CreateSolidBrush(color);
             FillRect(dc, &r, b);
             DeleteObject(b as _);
@@ -127,6 +127,7 @@ pub(super) fn col(cw: i32, dpi: i32) -> (i32, i32) {
 /// The rows include a margin for antialiasing. The damage also covers both positions of the thumb.
 #[derive(Clone, Copy)]
 struct ScrollArea {
+    client: (i32, i32),
     rows: RECT,
     damage: RECT,
 }
@@ -137,7 +138,7 @@ impl ScrollArea {
         let (left, right) = col(cw, dpi);
         if left <= p(SIDE + 8) || right > cw - p(16) || ch <= p(HEAD) { return None; }
         let rows = RECT { left: left - p(8), top: p(HEAD), right: right + p(8), bottom: ch };
-        Some(Self { rows, damage: RECT { right: cw, ..rows } })
+        Some(Self { client: (cw, ch), rows, damage: RECT { right: cw, ..rows } })
     }
 
     unsafe fn clip(self, mem: HDC) -> bool {
@@ -200,12 +201,6 @@ pub(super) fn arr_box(a: &App, cw: i32) -> Option<RECT> {
     Some(RECT { left: cl + p(16), top: top + p(10), right: cr - p(16), bottom: top + p(ROW_H * 4) - p(10) })
 }
 
-fn window_alpha(themed: bool, transparency: u8) -> u8 {
-    if !themed { return 255; }
-    let percent = transparency.min(winrust_common::style::atmos::MAX_TRANSPARENCY);
-    (255 * (100 - u32::from(percent)) / 100) as u8
-}
-
 /// Dark or light borders, the border's colour and round corners (Windows 11; older Windows ignores the calls).
 pub(super) fn frame_color(t:&Theme) -> u32 {
     mix(t.bg,t.fg,if t.light {0.2} else {0.32})
@@ -223,14 +218,19 @@ pub(super) unsafe fn frame(hwnd: HWND) {
     let corner = if compact || t.square { DWMWCP_DONOTROUND } else { DWMWCP_ROUND };
     set(DWMWA_WINDOW_CORNER_PREFERENCE,corner as u32);
     // The Settings window starts opaque. Remove layering again when the preset is disabled.
-    let alpha = window_alpha(t.themed, winrust_common::style::atmos::config().transparency);
+    let alpha = winrust_common::style::transparency::config().effective_settings_alpha(t.themed, winrust_common::style::atmos::config().transparency);
     unsafe {
         let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
         let opaque = ex & !WS_EX_LAYERED;
-        let next = if alpha < 255 { opaque | WS_EX_LAYERED } else { opaque };
+        let mut next = if alpha < 255 { opaque | WS_EX_LAYERED } else { opaque };
         if ex != next { SetWindowLongW(hwnd, GWL_EXSTYLE, next as i32); }
         if alpha < 255 && SetLayeredWindowAttributes(hwnd, 0, alpha, LWA_ALPHA) == 0 {
+            next = opaque;
             SetWindowLongW(hwnd, GWL_EXSTYLE, opaque as i32);
+        }
+        if ex != next {
+            SetWindowPos(hwnd, null_mut(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+            RedrawWindow(hwnd, null(), null_mut(), RDW_ERASE | RDW_INVALIDATE | RDW_FRAME | RDW_ALLCHILDREN);
         }
     }
 }
@@ -282,6 +282,7 @@ mod rows;
 mod same;
 mod values;
 mod video;
+pub(super) mod wheel;
 
 pub(super) use cache::clear_caches;
 #[cfg(test)]
@@ -298,11 +299,12 @@ mod tests {
 
     #[test]
     fn transparency_is_opt_in_and_never_hides_the_window() {
-        assert_eq!(window_alpha(false, 35), 255);
-        assert_eq!(window_alpha(true, 0), 255);
-        assert_eq!(window_alpha(true, 20), 204);
-        assert_eq!(window_alpha(true, 35), 165);
-        assert_eq!(window_alpha(true, 255), 165);
+        let cfg = winrust_common::style::transparency::TransparencyCfg::default();
+        assert_eq!(cfg.effective_settings_alpha(false, 35), 255);
+        assert_eq!(cfg.effective_settings_alpha(true, 0), 255);
+        assert_eq!(cfg.effective_settings_alpha(true, 20), 204);
+        assert_eq!(cfg.effective_settings_alpha(true, 35), 165);
+        assert_eq!(cfg.effective_settings_alpha(true, 255), 165);
     }
 
     #[test]

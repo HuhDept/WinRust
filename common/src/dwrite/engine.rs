@@ -15,7 +15,7 @@ use windows::Win32::Graphics::Direct2D::{
 };
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_ITALIC,
-    DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
+    DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_READING_DIRECTION_RIGHT_TO_LEFT,
     DWRITE_PARAGRAPH_ALIGNMENT_FAR, DWRITE_PARAGRAPH_ALIGNMENT_NEAR, DWRITE_TEXT_ALIGNMENT_CENTER,
     DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_TRIMMING,
     DWRITE_TRIMMING_GRANULARITY_CHARACTER, DWRITE_WORD_WRAPPING_NO_WRAP, DWRITE_WORD_WRAPPING_WRAP,
@@ -123,6 +123,9 @@ impl Engine {
             )
         }
         .ok()?;
+        if key.rtl {
+            let _ = unsafe { fmt.SetReadingDirection(DWRITE_READING_DIRECTION_RIGHT_TO_LEFT) };
+        }
         let _ = unsafe {
             fmt.SetTextAlignment(match key.h_align {
                 1 => DWRITE_TEXT_ALIGNMENT_CENTER,
@@ -144,8 +147,8 @@ impl Engine {
                 DWRITE_WORD_WRAPPING_NO_WRAP
             })
         };
-        if key.ellipsis {
-            if let Ok(sign) = unsafe { self.dw.CreateEllipsisTrimmingSign(&fmt) } {
+        if key.ellipsis
+            && let Ok(sign) = unsafe { self.dw.CreateEllipsisTrimmingSign(&fmt) } {
                 let trim = DWRITE_TRIMMING {
                     granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER,
                     delimiter: 0,
@@ -153,7 +156,6 @@ impl Engine {
                 };
                 let _ = unsafe { fmt.SetTrimming(&trim, &sign) };
             }
-        }
         Some(self.formats.entry(key).or_insert(fmt))
     }
 }

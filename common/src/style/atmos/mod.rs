@@ -2,7 +2,7 @@
 //! custom colours, UI font, bar geometry or an app's own style.
 use super::{Pal, Style, rgb};
 use std::{cell::RefCell, io, path::PathBuf, sync::{OnceLock, atomic::{AtomicU32, Ordering::Relaxed}}};
-use windows_sys::Win32::{Foundation::{HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0},
+use windows_sys::Win32::{Foundation::{HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0, WAIT_TIMEOUT},
     Storage::FileSystem::{FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE,
         FindCloseChangeNotification, FindFirstChangeNotificationW, FindNextChangeNotification},
     System::Threading::WaitForSingleObject};
@@ -148,12 +148,17 @@ pub fn changed() -> bool {
     thread_local! { static WATCH: RefCell<Option<Watch>> = const { RefCell::new(None) }; }
     WATCH.with_borrow_mut(|guard| {
         if let Some(w) = guard {
-            if unsafe { WaitForSingleObject(w.0, 0) } != WAIT_OBJECT_0 { return false; }
-            if unsafe { FindNextChangeNotification(w.0) } == 0 { *guard = None; }
+            match unsafe { WaitForSingleObject(w.0, 0) } {
+                WAIT_TIMEOUT => return false,
+                WAIT_OBJECT_0 => {
+                    if unsafe { FindNextChangeNotification(w.0) } == 0 { *guard = None; }
+                }
+                _ => *guard = None,
+            }
         } else {
             *guard = watch();
         }
-        read() != config()
+        read() != config() || super::transparency::disk_changed()
     })
 }
 

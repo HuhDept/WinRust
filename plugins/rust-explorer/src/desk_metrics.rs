@@ -15,6 +15,18 @@ pub(crate) fn desktop_metrics(scale: u32) -> (i32, i32, i32) {
     }
 }
 
+/// The desktop size preset nearest Explorer's icon size in DIP, for a first run that has no size of its own yet.
+/// Explorer can go far past our Large (96 DIP, or 256 with Ctrl+scroll); those clamp to 125. Ties go up.
+pub(crate) fn explorer_icon_preset(icon_dip: f32) -> Option<u32> {
+    if !icon_dip.is_finite() || icon_dip <= 0.0 { return None; }
+    Some(match icon_dip {
+        v if v < 36.0 => 75,
+        v if v < 44.0 => 85,
+        v if v < 56.0 => 100,
+        _ => 125,
+    })
+}
+
 /// Label font size in px from the system icon font height `base_h`.
 ///
 /// `base_h` is the shell's own icon title LOGFONT height (e.g. 12 at 100% DPI, 15 at 125%), so it
@@ -72,6 +84,18 @@ mod tests {
         assert_eq!(desktop_metrics(125), (64, 92, 114));
         // an unknown value falls back to the default instead of a tiny icon
         assert_eq!(desktop_metrics(37), (48, 78, 98));
+    }
+
+    #[test]
+    fn explorers_icon_size_maps_to_the_nearest_preset() {
+        // the presets themselves, and Explorer sizes below Small or past Large clamp to the ends
+        assert_eq!([16.0, 32.0, 40.0, 48.0, 64.0, 96.0, 256.0].map(explorer_icon_preset),
+            [Some(75), Some(75), Some(85), Some(100), Some(125), Some(125), Some(125)]);
+        // the midpoints between presets go up
+        assert_eq!([35.9, 36.0, 43.9, 44.0, 55.9, 56.0].map(explorer_icon_preset),
+            [Some(75), Some(85), Some(85), Some(100), Some(100), Some(125)]);
+        // no answer from Explorer adopts nothing
+        assert_eq!([0.0, -48.0, f32::NAN, f32::INFINITY].map(explorer_icon_preset), [None; 4]);
     }
 
     #[test]

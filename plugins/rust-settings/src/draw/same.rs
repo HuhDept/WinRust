@@ -71,7 +71,10 @@ fn same_look(a: &Row, b: &Row) -> bool {
             (&x.ssid, bars(x.quality), x.connected, x.sec, x.profile.is_some(), note) == (&y.ssid, bars(y.quality), y.connected, y.sec, y.profile.is_some(), now)
         }
         (Row::Arrange(k), Row::Arrange(j)) => k == j, // its displays are `App::layout`
+        (Row::CtxMenuItem(i, s, f, l, c), Row::CtxMenuItem(j, t, g, m, d)) => (i, s, f, l, c) == (j, t, g, m, d),
+        (Row::CtxMenuMore, Row::CtxMenuMore) => true,
         (Row::Hint(x, h), Row::Hint(y, i)) => h == i && same_look(x, y),
+        (Row::Reveal(k, s, x), Row::Reveal(j, t, y)) => k == j && s == t && same_look(x, y),
         _ => false,
     }
 }
@@ -81,7 +84,7 @@ fn same_cmd(a: &Cmd, b: &Cmd) -> bool {
     match (a, b) {
         (Cmd::Vpn(x), Cmd::Vpn(y)) => x.on == y.on,
         (Cmd::BtDevice(x), Cmd::BtDevice(y)) => x == y,
-        (Cmd::BtScan(x), Cmd::BtScan(y)) | (Cmd::DefaultApps(_, x), Cmd::DefaultApps(_, y)) => x == y,
+        (Cmd::DefaultApps(_, x), Cmd::DefaultApps(_, y)) => x == y,
         (Cmd::Uninstall(..), _) => false, // has a picture
         _ => std::mem::discriminant(a) == std::mem::discriminant(b),
     }

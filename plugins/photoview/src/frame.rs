@@ -1,28 +1,38 @@
+use crate::{APP, prefs, titlebar};
 use windows_sys::Win32::{
     Foundation::HWND,
-    Graphics::{Dwm::{DwmSetWindowAttribute, DWMWA_CAPTION_COLOR, DWMWA_COLOR_DEFAULT, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE}, Gdi::{RedrawWindow, RDW_FRAME, RDW_INVALIDATE}},
+    Graphics::{
+        Dwm::{DwmSetWindowAttribute, DWMWA_CAPTION_COLOR, DWMWA_COLOR_DEFAULT, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE},
+        Gdi::{RedrawWindow, RDW_FRAME, RDW_INVALIDATE},
+    },
+    UI::WindowsAndMessaging::{HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos},
 };
 
-/// The viewer keeps a neutral canvas for photos; the native frame follows WinRust.
+/// Applies DWM dark/light frame attributes, custom titlebar frame extension, menu theme,
+/// and Always-on-Top state matching the active theme preference.
 pub(super) fn apply(hwnd: HWND) {
+    let p = APP.with_borrow(|a| a.prefs);
     let (dark, caption, text) = if winrust_common::style::high_contrast() {
-        // Leave the caption and its buttons to Windows when a contrast theme is active.
         (false, DWMWA_COLOR_DEFAULT, DWMWA_COLOR_DEFAULT)
     } else {
-        let p = winrust_common::style::pal();
-        (!winrust_common::style::style().light(), p.bg, p.text)
+        let (is_dark, pal) = prefs::effective_theme(&p);
+        (is_dark, pal.bg, pal.text)
     };
     let set = |attr: i32, value: u32| unsafe { DwmSetWindowAttribute(hwnd, attr as u32, (&raw const value).cast(), size_of::<u32>() as u32) };
     set(DWMWA_USE_IMMERSIVE_DARK_MODE, u32::from(dark));
-    // The immersive flag alone can keep a light caption when Windows uses Light.
-    // Older Windows without explicit caption colors retains its own native frame.
     set(DWMWA_CAPTION_COLOR, caption);
     set(DWMWA_TEXT_COLOR, text);
-    winrust_common::style::menus(); // the right-click menu follows too
+    titlebar::extend_frame(hwnd);
+    winrust_common::style::set_menu_theme(dark);
+    unsafe {
+        let z = if p.always_on_top { HWND_TOPMOST } else { HWND_NOTOPMOST };
+        SetWindowPos(hwnd, z, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
 }
 
 pub(super) fn refresh(hwnd: HWND) {
     winrust_common::style::reload();
+    winrust_common::style::refresh_windows_look();
     apply(hwnd);
     unsafe { RedrawWindow(hwnd, std::ptr::null(), std::ptr::null_mut(), RDW_FRAME | RDW_INVALIDATE) };
 }

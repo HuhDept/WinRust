@@ -17,7 +17,7 @@ pub(super) unsafe fn create() -> Option<Window> {
         let hwnd = CreateWindowExW(
             0,
             class.as_ptr(),
-            wide(t!("Voice Input — настройки", "Voice Input — settings", tw: "語音輸入 — 設定")).as_ptr(),
+            wide(t!("Voice Input — настройки", "Voice Input — settings", tw: "語音輸入 — 設定", zh: "语音输入 — 设置")).as_ptr(),
             style,
             i32::MIN,
             i32::MIN,
@@ -49,11 +49,11 @@ pub(super) unsafe fn create() -> Option<Window> {
         }
         let detail = control(hwnd, "STATIC", "", 0, DETAIL);
         let status = control(hwnd, "STATIC", "", 0, STATUS);
-        let download = control(hwnd, "BUTTON", t!("Скачать", "Download", tw: "下載"), 0x0001000b, DOWNLOAD);
-        let apply = control(hwnd, "BUTTON", t!("Использовать", "Use", tw: "使用"), 0x0001000b, USE);
+        let download = control(hwnd, "BUTTON", t!("Скачать", "Download", tw: "下載", zh: "下载"), 0x0001000b, DOWNLOAD);
+        let apply = control(hwnd, "BUTTON", t!("Использовать", "Use", tw: "使用", zh: "使用"), 0x0001000b, USE);
         control(hwnd, "BUTTON", "Hugging Face…", 0x0001000b, HF);
-        control(hwnd, "BUTTON", t!("Закрыть", "Close", tw: "關閉"), 0x0001000b, CLOSE);
-        let exit = control(hwnd, "BUTTON", t!("Выход", "Exit", tw: "結束"), 0x0001000b, EXIT);
+        control(hwnd, "BUTTON", t!("Закрыть", "Close", tw: "關閉", zh: "关闭"), 0x0001000b, CLOSE);
+        let exit = control(hwnd, "BUTTON", t!("Выход", "Exit", tw: "結束", zh: "退出"), 0x0001000b, EXIT);
         layout(hwnd);
         let index = catalog::selection()
             .and_then(|(m, _)| catalog::MODELS.iter().position(|v| v.id == m.id))

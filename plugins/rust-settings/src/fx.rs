@@ -4,6 +4,9 @@
 use super::*;
 use std::{collections::HashMap, time::Instant};
 
+/// Shared conditional-row reveal duration, in seconds.
+pub(super) const REVEAL_SECS: f32 = 0.18;
+
 #[derive(Default)]
 pub(super) struct Fx {
     frame: Option<Instant>,
@@ -14,12 +17,14 @@ pub(super) struct Fx {
     back: f32,
     pub back_hover: bool,
     switches: HashMap<usize, f32>,
+    reveals: HashMap<u32, winrust_common::motion::Reveal>,
     scroll: f32,
     jump: bool, // the next frame shows the scroll position at once, see `jump`
     wheel: f32, // the part of a wheel step smaller than a pixel
     rest: f32,  // the same for the open list and the sidebar
     previews: [f32; 14], // smooth preview floats (56 bytes, zero idle CPU when settled)
     preview_init: u16,
+    reorder: HashMap<usize, (f32, f32)>, // context menu entry index -> (row offset, accent flash)
     moving: bool,
     dt: f32,
     still: bool, // Windows' "animation effects" are off
@@ -27,8 +32,12 @@ pub(super) struct Fx {
 
 thread_local! { pub(super) static FX: RefCell<Fx> = RefCell::new(Fx::default()) }
 
+pub(super) fn reveal_progress(key: u32, shown: bool) -> f32 {
+    FX.with_borrow(|f| f.reveal_progress(key, shown))
+}
+
 pub(super) fn ease_out(t: f32) -> f32 {
-    1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
+    winrust_common::motion::ease_out(t)
 }
 
 /// `v` closer to `target`, by the same amount per second at any frame rate; snaps when close.
@@ -47,6 +56,13 @@ impl Fx {
         self.moving = false;
         self.still = !winrust_common::motion::enabled();
         self.shown.get_or_insert(now);
+        let (dt, still) = (self.dt, self.still);
+        let mut moving = self.moving;
+        for r in self.reveals.values_mut() {
+            r.step(dt, REVEAL_SECS, !still);
+            moving |= !r.settled();
+        }
+        self.moving = moving;
     }
     /// Nothing moves any more: the next animation starts with one ordinary step.
     pub(super) fn idle(&mut self) {
@@ -66,6 +82,8 @@ impl Fx {
         self.ready = false;
         self.row = (None, 0.0);
         self.switches.clear();
+        self.reveals.clear();
+        self.reorder.clear();
         (self.scroll, self.back_hover, self.preview_init) = (0.0, false, 0);
     }
     /// Smoothly animates a preview float (`0..14`); initializes to `target` on first frame and stops requesting frames once settled.
@@ -110,13 +128,65 @@ impl Fx {
         if std::mem::take(&mut self.jump) {
             self.scroll = target as f32;
         }
-        self.scroll = self.step(self.scroll, target as f32, 14.0);
+        // Once both positions round to the same physical pixel the remaining
+        // exponential tail cannot change the image. Preserve other active effects.
+        let next = if self.still { target as f32 } else { approach(self.scroll, target as f32, self.dt, 14.0) };
+        self.scroll = if next.round() as i32 == target { target as f32 } else { next };
+        self.moving |= self.scroll != target as f32;
         self.scroll.round() as i32
     }
     /// The rows follow a dragged scrollbar thumb at once instead of gliding after it.
     pub(super) fn jump(&mut self) {
         self.jump = true;
     }
+    /// Records a swap between `old_idx` and `new_idx` moving by `delta_rows` (-1 for up, +1 for down).
+    pub(super) fn reorder_swap(&mut self, old_idx: usize, new_idx: usize, delta_rows: f32) {
+        if !winrust_common::motion::enabled() {
+            self.reorder.clear();
+            return;
+        }
+        let prev_moved = self.reorder.remove(&old_idx).map_or(0.0, |v| v.0);
+        let (prev_other, other_flash) = self.reorder.remove(&new_idx).unwrap_or((0.0, 0.0));
+        self.reorder.insert(new_idx, (prev_moved - delta_rows, 1.0));
+        self.reorder.insert(old_idx, (prev_other + delta_rows, other_flash));
+    }
+    /// Advances and returns `(offset_in_rows, flash_0_to_1)` for a reordered entry, pruning settled entries.
+    pub(super) fn reorder_step(&mut self, entry_idx: usize) -> (f32, f32) {
+        let Some(&(off, flash)) = self.reorder.get(&entry_idx) else { return (0.0, 0.0) };
+        let next_off = self.step(off, 0.0, 16.0);
+        let next_flash = self.step(flash, 0.0, 5.5);
+        if next_off == 0.0 && next_flash == 0.0 {
+            self.reorder.remove(&entry_idx);
+        } else {
+            self.reorder.insert(entry_idx, (next_off, next_flash));
+        }
+        (next_off, next_flash)
+    }
+    pub(super) fn reorder_clear(&mut self) {
+        self.reorder.clear();
+    }
+    /// Updates the targets of conditional rows wrapped in `Row::Reveal`; rows absent from the new page are dropped.
+    pub(super) fn sync_reveals(&mut self, rows: &[Row]) {
+        let mut keys = Vec::new();
+        for row in rows {
+            let Row::Reveal(key, shown, _) = row else { continue };
+            keys.push(*key);
+            let r = self.reveals.entry(*key).or_insert_with(|| winrust_common::motion::Reveal::new(*shown));
+            r.set(*shown);
+            if self.still {
+                r.snap(*shown);
+            } else if !r.settled() {
+                self.moving = true;
+            }
+        }
+        self.reveals.retain(|k, _| keys.contains(k));
+    }
+
+    /// How far conditional row `key` is expanded (0..1); the last known value while it animates.
+    pub(super) fn reveal_progress(&self, key: u32, shown: bool) -> f32 {
+        self.reveals.get(&key).map_or(shown as u8 as f32, |r| r.progress())
+    }
+
     /// How far (logical px) a wheel step of `delta` scrolls; touchpads send many tiny ones, so fractions add up.
     pub(super) fn wheel(&mut self, delta: i16) -> i32 {
         self.wheel -= delta as f32 * 100.0 / 120.0;
@@ -166,6 +236,19 @@ mod tests {
     }
 
     #[test]
+    fn reveal_target_changes_start_from_the_current_progress_and_prune_missing_rows() {
+        let info = || Box::new(Row::Info("x".into(), "y".into()));
+        let mut fx = Fx::default();
+        fx.sync_reveals(&[Row::Reveal(77, false, info())]);
+        assert_eq!(fx.reveal_progress(77, false), 0.0);
+        fx.sync_reveals(&[Row::Reveal(77, true, info())]);
+        assert_eq!(fx.reveal_progress(77, true), 0.0, "opening starts where the row was");
+        fx.reveals.get_mut(&77).unwrap().snap(false);
+        fx.sync_reveals(&[Row::Info("gone".into(), String::new())]);
+        assert!(fx.reveals.is_empty());
+    }
+
+    #[test]
     fn a_touchpad_moves_the_open_list_by_whole_notches() {
         let mut fx = Fx::default();
         assert_eq!((0..8).map(|_| fx.wheel_by(-15, 1)).sum::<i32>(), 1);
@@ -180,6 +263,25 @@ mod tests {
     }
 
     #[test]
+    fn scroll_stops_at_first_matching_pixel_at_any_refresh_rate() {
+        for hz in [60, 120, 144, 165, 240, 360] {
+            let mut fx = Fx { dt: 1.0 / hz as f32, ..Fx::default() };
+            for target in [150, 0, 1, 0] {
+                for _ in 0..hz {
+                    fx.moving = false;
+                    if fx.scroll(target) == target { break; }
+                    assert!(fx.moving());
+                }
+                assert_eq!(fx.scroll, target as f32);
+                assert!(!fx.moving());
+                fx.moving = true;
+                fx.scroll(target);
+                assert!(fx.moving());
+            }
+        }
+    }
+
+    #[test]
     fn a_long_scroll_stops_requesting_frames() {
         let mut fx = Fx { dt: 0.016, ..Fx::default() };
         for _ in 0..200 {
@@ -191,6 +293,24 @@ mod tests {
         }
         assert_eq!(fx.scroll, 80_000.0);
         assert!(!fx.moving());
+    }
+
+    #[test]
+    fn reorder_swap_glides_and_settles_cleanly() {
+        let mut fx = Fx { dt: 0.016, ..Fx::default() };
+        fx.reorder.insert(4, (1.0, 1.0));
+        fx.reorder.insert(5, (-1.0, 0.0));
+        let (off, flash) = fx.reorder_step(4);
+        assert!(off > 0.0 && off < 1.0 && flash > 0.0 && flash < 1.0 && fx.moving());
+        for _ in 0..200 {
+            fx.moving = false;
+            fx.reorder_step(4);
+            fx.reorder_step(5);
+            if !fx.moving() {
+                break;
+            }
+        }
+        assert!(!fx.moving() && fx.reorder.is_empty());
     }
 
     #[test]

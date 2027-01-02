@@ -101,7 +101,7 @@ pub(crate) fn deliver(h: HWND, era: u32) {
         ui::status_dirty(h);
         ui::folder_size_fits(main, max);
         if SORT_COL.load(Relaxed) == 3 {
-            SetTimer(h, RESORT_TIMER, 120, None);
+            SetTimer(h, RESORT_TIMER, 750, None);
         }
     }
     details::refresh();
@@ -114,7 +114,7 @@ pub(super) fn values(era: u32) -> Vec<(u64, isize)> {
 
 #[test]
 fn estimate_replaces_an_older_exact_size_only_for_the_same_row() {
-    let mut r = Row { avail: 0, name: "x".into(), time: 1, display_date: None, dir: true, hdr: false, grp: 0, icon: -1, thumb: -1, size: 50 };
+    let mut r = Row { avail: 0, name: "x".into(), time: 1, display_date: None, dir: true, hdr: false, grp: 0, created: 0, duration: None, icon: -1, thumb: -1, size: 50 };
     let mut rows = Rows::new();
     rows.insert("x".into(), Value { time: 2, bytes: 70, estimate: true });
     assert_eq!(apply(&rows, &mut r), None);

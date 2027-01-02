@@ -7,23 +7,51 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 static ON: AtomicBool = AtomicBool::new(false);
 /// Present: folder windows show check boxes, as last picked.
 fn marker() -> std::path::PathBuf { crate::compact_marker().with_file_name("folder-checks") }
-pub(crate) fn load() { ON.store(marker().exists(), Relaxed); }
+fn read_effective() -> bool {
+    crate::parse_flag_reg(
+        winrust_common::reg::get_dword(crate::EXPLORER_ADV_KEY, "AutoCheckSelect"),
+        marker().exists(),
+    )
+}
+
+pub(crate) fn load() { ON.store(read_effective(), Relaxed); }
+
+/// Re-reads `Explorer\Advanced\AutoCheckSelect`; returns whether item check boxes changed.
+pub(crate) fn reload() -> bool {
+    let now = read_effective();
+    ON.swap(now, Relaxed) != now
+}
+
 #[cfg(test)]
 pub(crate) fn set(on: bool) { ON.store(on, Relaxed); }
 pub(crate) fn on() -> bool { ON.load(Relaxed) }
 
-/// Remembers the choice for the next windows; this one shows it at once.
-pub(crate) fn toggle() {
-    crate::flip_marker(&marker());
-    load();
+pub(crate) fn apply() {
     let (main, grouped) = ST.with_borrow(|st| (st.main_list, st.glist));
     for l in [main, grouped] {
+        if l.is_null() { continue; }
         let hdr = unsafe { SendMessageW(l, LVM_GETHEADER, 0, 0) } as HWND;
         for h in [l, hdr].into_iter().filter(|h| !h.is_null()) { unsafe { InvalidateRect(h, ptr::null(), 0) }; }
     }
 }
 
-pub(crate) fn label() -> &'static str { t!("Флажки элементов", "Item check boxes", ja: "項目チェック ボックス", pt: "Caixas de seleção de item", zh: "项目复选框", es: "Casillas de elemento", de: "Elementkontrollkästchen", fr: "Cases à cocher des éléments", tr: "Öğe onay kutuları", tw: "項目核取方塊", ko: "항목 확인란", uk: "Прапорці елементів", ar: "مربعات اختيار العناصر", pl: "Pola wyboru elementów") }
+/// Remembers the choice for the next windows; this one shows it at once.
+pub(crate) fn toggle() {
+    let next = !on();
+    ON.store(next, Relaxed);
+    let f = marker();
+    if next {
+        if let Some(d) = f.parent() { let _ = std::fs::create_dir_all(d); }
+        let _ = std::fs::write(&f, "");
+    } else {
+        let _ = std::fs::remove_file(&f);
+    }
+    let _ = winrust_common::reg::set_dword(crate::EXPLORER_ADV_KEY, "AutoCheckSelect", u32::from(next));
+    apply();
+    crate::broadcast_shell_state();
+}
+
+pub(crate) fn label() -> &'static str { tr!("rust_explorer.item_check_boxes") }
 
 const PX: i32 = 16;
 
@@ -42,7 +70,9 @@ unsafe fn of(list: HWND, i: usize, cr: RECT) -> Option<RECT> {
         if SendMessageW(list, LVM_GETITEMRECT, i, &mut r as *mut _ as isize) == 0 { return None; }
         return Some(row_box(r.left, card_rect(r, fitted::rows_right(list, cr.right))));
     }
-    let r = picture(list, i, cr)?;
+    let mut r = RECT { left: LVIR_ICON as i32, ..std::mem::zeroed() };
+    if SendMessageW(list, LVM_GETITEMRECT, i, &mut r as *mut _ as isize) == 0 || !rects_intersect(r, cr) { return None; }
+    if r.bottom.saturating_sub(r.top).saturating_sub(r.right.saturating_sub(r.left)) > 2 { r.top = r.bottom - (r.right - r.left); }
     let (x, y) = (r.left + sc(GRID_CARD_X), r.top + sc(GRID_CARD_TOP)); // on the card: a press beside it goes to the window
     Some(rc(x, y, x + sc(PX), y + sc(PX)))
 }

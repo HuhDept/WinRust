@@ -69,6 +69,9 @@ thread_local! {
 pub(crate) fn preview(name: &str) -> Option<String> {
     PREVIEWS.with_borrow(|p| p.get(name).map(|&n| format!("≈ {}", size_text(n))))
 }
+pub(crate) fn preview_column(name: &str) -> Option<String> {
+    PREVIEWS.with_borrow(|p| p.get(name).map(|&n| format!("≈ {}", crate::size_format::details(n))))
+}
 pub(crate) fn note(name: &str, value: Option<u64>) {
     PREVIEWS.with_borrow_mut(|p| {
         if let Some(n) = value {
@@ -123,11 +126,10 @@ fn worker() {
             (r, q.session.take())
         };
         let idx = store::location().and_then(|base| run(&r, session, &base));
-        if let Ok(mut q) = QUEUE.lock() {
-            if !cancelled(r.era) {
+        if let Ok(mut q) = QUEUE.lock()
+            && !cancelled(r.era) {
                 q.session = idx;
             }
-        }
     }
 }
 

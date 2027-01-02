@@ -3,14 +3,19 @@
 //! Our entries carry the data "WinRust": uninstalling rust-settings removes exactly those (src/install/tools.rs).
 //! shortcut: only COM handlers (7-Zip, antivirus, cloud drives...), not the plain "shell\verb" entries; add them if asked.
 
+pub(crate) const QUICK_PILL_RIGHT: i32 = 80;
+pub(crate) const QUICK_PILL_W: i32 = 116;
+
 mod detail;
 mod installed;
 mod known;
+pub(crate) mod custom_ui;
 mod ui;
 
 use crate::sys;
-use std::{cell::RefCell, collections::HashMap};
+use std::{cell::RefCell, collections::{HashMap, HashSet}};
 use windows_sys::Win32::{Foundation::ERROR_SUCCESS, System::Registry::*};
+use winrust_common::contextmenu as cm;
 
 pub use detail::Detail;
 pub(crate) use ui::{click, click_detail};
@@ -59,16 +64,14 @@ fn display_name(key: &str, clsid: &str, module_path: &str, label: Option<&str>, 
         sys::string(HKEY_CLASSES_ROOT, &format!(r"CLSID\{}", id), "").filter(|s| !s.is_empty()).unwrap_or_else(|| key.to_string())
     } else { key.to_string() };
     // a third-party module's own description reads better than "HRShell" / "AABdzCtx"; Windows' modules keep the key name
-    if !module_path.is_empty() && !detail::is_system_path(module_path) {
-        if let Some(name) = label { return name.to_string(); }
-    }
+    if !module_path.is_empty() && !detail::is_system_path(module_path)
+        && let Some(name) = label { return name.to_string(); }
     if !base.is_empty() && !base.starts_with('{') { return base; }
     if !program.is_empty() { return program.to_string(); }
-    if !module_path.is_empty() {
-        if let Some(stem) = std::path::Path::new(module_path).file_stem().and_then(|s| s.to_str()).filter(|s| !s.is_empty()) {
+    if !module_path.is_empty()
+        && let Some(stem) = std::path::Path::new(module_path).file_stem().and_then(|s| s.to_str()).filter(|s| !s.is_empty()) {
             return stem.to_string();
         }
-    }
     if base.is_empty() { clsid.to_string() } else { base }
 }
 
@@ -102,13 +105,25 @@ pub struct Entry {
     pub subtitle: String,
     pub clsid: String,
     pub on: bool,
+    pub cloud: bool,
+    pub builtin: bool,
+    pub placement: Option<cm::ExtensionPlacement>,
     pub details: Vec<Detail>,
+}
+
+/// Cycles where an app extension appears in the quick menu (Off, In menu, Submenu).
+pub(crate) fn cycle_placement(clsid: &str, cloud: bool) {
+    if let Err(e) = cm::cycle_extension_placement(clsid, cloud) {
+        crate::input::note(e.to_string());
+    }
 }
 
 /// Every handler once, by name. The ones blocked for all users (HKLM) are left out: they can't be turned on from here.
 pub fn entries() -> Vec<Entry> {
     let mut seen: HashMap<String, String> = HashMap::new();
     let mut order: Vec<String> = vec![];
+    let placements: HashMap<String, cm::ExtensionPlacement> = cm::load_extensions()
+        .into_iter().map(|c| (c.clsid.to_ascii_lowercase(), c.placement)).collect();
     for r in ROOTS {
         let base = format!(r"{r}\shellex\ContextMenuHandlers");
         for key in sys::subkeys(HKEY_CLASSES_ROOT, &base) {
@@ -134,8 +149,40 @@ pub fn entries() -> Vec<Entry> {
             details: detail::details(&facts),
             clsid: clsid.clone(),
             on: !blocked(HKEY_CURRENT_USER, &clsid),
+            cloud: known::is_cloud_storage(&clsid, &facts.name, &facts.program, &facts.path, &facts.package),
+            builtin: !facts.path.is_empty() && detail::is_system_path(&facts.path),
+            placement: placements.get(&clsid.to_ascii_lowercase()).copied(),
         }
     }).collect();
+    let mut packaged_seen: HashSet<String> = HashSet::new();
+    for command in cm::all_packaged_commands() {
+        let clsid = command.clsid.clone();
+        if seen.contains_key(&clsid) || !packaged_seen.insert(clsid.clone()) { continue; }
+        if blocked(HKEY_LOCAL_MACHINE, &clsid) { continue; }
+        let name = [command.display_name.as_str(), command.static_display_name.as_deref().unwrap_or(""), command.package_full_name.as_str(), clsid.as_str()]
+            .into_iter()
+            .find(|s| !s.is_empty())
+            .unwrap_or(&clsid)
+            .to_string();
+        let mut details = Vec::new();
+        if let Some(feature) = known::describe(&clsid) {
+            details.push(Detail::Info(tr!("rust_settings.function").into(), feature.to_string()));
+        }
+        if !command.package_full_name.is_empty() {
+            details.push(Detail::Info(tr!("rust_settings.server_package").into(), command.package_full_name.clone()));
+        }
+        details.push(Detail::Info(tr!("rust_settings.registry_key").into(), format!(r"HKCR\PackagedCom\ClassIndex\{clsid}")));
+        out.push(Entry {
+            name: name.clone(),
+            subtitle: tr!("rust_settings.packaged_app").to_string(),
+            details,
+            clsid: clsid.clone(),
+            on: !blocked(HKEY_CURRENT_USER, &clsid),
+            cloud: known::is_cloud_storage(&clsid, &name, "", "", &command.package_full_name),
+            builtin: false,
+            placement: placements.get(&clsid.to_ascii_lowercase()).copied(),
+        });
+    }
     out.sort_by_key(|e| e.name.to_lowercase());
     out
 }

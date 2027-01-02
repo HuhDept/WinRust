@@ -2,6 +2,7 @@
 // (+ brightness), calendar. One popup window; what it shows depends on `Kind`.
 mod appicons;
 mod start;
+mod start_drag;
 mod start_pins_ui;
 mod radio;
 mod bt;
@@ -16,6 +17,7 @@ mod calendar;
 mod cal_clock;
 mod quick_time;
 mod tiles;
+mod fold;
 pub(crate) mod menus; // the bar's right-click menu; its labels are shown in the settings' Bar menu page too
 mod admin;
 mod uninstall;
@@ -122,6 +124,7 @@ enum Act {
     WifiSwitch,
     WifiScan, // look for networks again
     Tile(u8),
+    ExpandQuick,
     WifiMore,
     NightMore,
     NightBack,
@@ -279,7 +282,7 @@ pub(crate) unsafe fn pinned_page_option_changed() {
     }
     close_start_letters();
     close_pin_group(FH.get(), false);
-    cancel_pin_drag(true);
+    cancel_pin_drag(FH.get(), true);
     clamp_start_scroll(size(Kind::Start).0);
     invalidate();
 }

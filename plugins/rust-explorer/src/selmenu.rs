@@ -13,16 +13,16 @@ pub(super) unsafe fn append(m: HMENU) {
     let any = ST.with_borrow(|st| st.rows.iter().any(|r| !r.hdr));
     let selected = put(list, LVM_GETSELECTEDCOUNT, 0, 0) > 0;
     let rows = [
-        (ALL, any, "\u{E8B3}", format!("{}\tCtrl+A", t!("Выделить все", "Select all", ar: "تحديد الكل", ja: "すべて選択", pt: "Selecionar tudo", zh: "全选", cs: "Vybrat vše", es: "Seleccionar todo", de: "Alles auswählen", fr: "Sélectionner tout", tr: "Tümünü seç", tw: "全選", ko: "모두 선택", uk: "Виділити все", pl: "Zaznacz wszystko"))),
-        (NONE, selected, "\u{E8E6}", t!("Снять выделение", "Select none", ar: "إلغاء التحديد", ja: "選択解除", pt: "Limpar seleção", zh: "全部取消", cs: "Zrušit výběr", es: "No seleccionar nada", de: "Nichts auswählen", fr: "Ne rien sélectionner", tr: "Hiçbirini seçme", tw: "全部不選", ko: "선택 안 함", uk: "Зняти виділення", pl: "Usuń zaznaczenie").to_string()),
-        (INVERT, any, "\u{E8AB}", t!("Обратить выделение", "Invert selection", ar: "عكس التحديد", ja: "選択の切り替え", pt: "Inverter seleção", zh: "反向选择", cs: "Invertovat výběr", es: "Invertir selección", de: "Auswahl umkehren", fr: "Inverser la sélection", tr: "Seçimi ters çevir", tw: "反向選擇", ko: "선택 영역 반전", uk: "Обернути виділення", pl: "Odwróć zaznaczenie").to_string()),
+        (ALL, any, "\u{E8B3}", format!("{}\tCtrl+A", tr!("rust_explorer.select_all"))),
+        (NONE, selected, "\u{E8E6}", tr!("rust_explorer.select_none").to_string()),
+        (INVERT, any, "\u{E8AB}", tr!("rust_explorer.invert_selection").to_string()),
     ];
     unsafe {
         let sub = CreatePopupMenu();
         for (id, live, glyph, label) in rows {
             if live { menu::item(sub, id, glyph, &label, false) } else { menu::item_off(sub, id, glyph, &label) }
         }
-        menu::submenu(m, "\u{E762}", t!("Выделение", "Select", ar: "تحديد", ja: "選択", pt: "Selecionar", zh: "选择", cs: "Vybrat", es: "Seleccionar", de: "Auswählen", fr: "Sélection", tr: "Seç", tw: "選取", ko: "선택", uk: "Виділення", pl: "Zaznaczanie"), sub);
+        menu::submenu(m, "\u{E762}", tr!("rust_explorer.select"), sub);
     }
 }
 
@@ -57,7 +57,7 @@ mod tests {
             let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_POPUP | LVS_REPORT | LVS_OWNERDATA, 0, 0, 300, 200, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
             ST.with_borrow_mut(|st| {
                 st.list = list;
-                st.rows = (0..4).map(|i| Row { avail: 0, display_date: None, name: format!("f{i}"), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: i == 0, grp: 0 }).collect();
+                st.rows = (0..4).map(|i| Row { avail: 0, display_date: None, name: format!("f{i}"), dir: false, size: 0, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: i == 0, grp: 0 }).collect();
             });
             put(list, LVM_SETITEMCOUNT, 4, 0);
             let selected = || [1, 2, 3].map(|i| put(list, LVM_GETITEMSTATE, i, LVIS_SELECTED as isize) != 0);

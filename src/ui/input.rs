@@ -19,13 +19,11 @@ pub(crate) unsafe fn hit(hwnd: HWND, lp: isize) -> Option<usize> {
     if BUSY.load(Relaxed) {
         return None;
     }
-    if VIEW_MODE.get() == ViewMode::Desktop {
-        if let Some(pi) = INFO_OPEN.get() {
-            if let Some(h) = hit_popover(pi, inside) {
+    if VIEW_MODE.get() == ViewMode::Desktop
+        && let Some(pi) = INFO_OPEN.get()
+            && let Some(h) = hit_popover(pi, inside) {
                 return Some(h);
             }
-        }
-    }
     if inside(lang_box()) {
         return Some(ID_LANG);
     }
@@ -63,7 +61,7 @@ pub(crate) unsafe fn hit(hwnd: HWND, lp: isize) -> Option<usize> {
             if !st.upd && n_inst && winrust_common::shortcuts::tool_exe().is_some() && inside(shortcuts_box()) {
                 return Some(ID_SHORTCUTS);
             }
-            if !st.upd && !n_inst && inside(wide_link_box()) {
+            if trial_component(st.upd).is_some() && inside(wide_link_box()) {
                 return Some(ID_TRY);
             }
             if inside(back_box()) {
@@ -97,19 +95,11 @@ fn toggle_component(i: usize) {
     }
     MSG.lock().unwrap().0.clear();
     let on = if PLUGINS[i].name == "wintools" { wt_toggle_bundle() } else { !SELECTED[i].fetch_xor(true, Relaxed) };
-    if on {
-        if let Some(other) = exclusive_with(PLUGINS[i].name).and_then(|n| PLUGINS.iter().position(|p| p.name == n)) {
-            if SELECTED[other].swap(false, Relaxed) && DRAGGED.get().is_some_and(|(_, dragged, _)| dragged == other) {
-                DRAGGED.set(None);
-            }
-        }
+    if on
+        && let Some(other) = exclusive_with(PLUGINS[i].name).and_then(|n| PLUGINS.iter().position(|p| p.name == n))
+    {
+        SELECTED[other].store(false, Relaxed);
     }
-    let link = linked(PLUGINS[i].name, on).and_then(|(other, v)| Some((PLUGINS.iter().position(|p| p.name == other)?, v)));
-    let (set, memory) = drag(DRAGGED.get(), i, link, |o| SELECTED[o].load(Relaxed));
-    if let Some((o, v)) = set {
-        SELECTED[o].store(v, Relaxed);
-    }
-    DRAGGED.set(memory);
     if current_preset() != Some(Preset::Ltsc) {
         LTSC_NOTE.set(false);
     }
@@ -156,7 +146,7 @@ pub(crate) unsafe fn click(hwnd: HWND, id: usize) {
         }
         (0, ID_UPD_PAGE) => { open_update_page(); repaint(); }
         (0, ID_MAIN) if !UPD_ONLY.get() && diff() == (vec![], vec![]) && any_stale() => { open_update_page(); repaint(); }
-        (0, ID_TRY) => {
+        (0, ID_TRY) if trial_component(UPD_ONLY.get()).is_some() => {
             match env::current_exe().and_then(|e| Command::new(e).arg("try").spawn()) {
                 Ok(_) => { ShowWindow(hwnd, SW_MINIMIZE); }
                 Err(e) => *MSG.lock().unwrap() = (trf!("installer.error_4", e = e), false),

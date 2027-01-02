@@ -13,13 +13,18 @@ use std::sync::atomic::AtomicU32;
 use std::time::{Duration, Instant, SystemTime};
 
 /// A fresh snapshot of the folder on screen; `print`: of its files' sizes and times.
-pub(crate) struct Changed { view: View, now: Option<SystemTime>, rows: Vec<Row>, network: bool, print: u64 }
+pub(crate) struct Changed { view: View, now: Option<SystemTime>, rows: Vec<Row>, network: bool, print: u64, rescan: Option<u32> }
 
 thread_local! {
     static LAST_NETWORK_SCAN: Cell<Option<Instant>> = const { Cell::new(None) };
     static LAST_LOOK: Cell<Option<Instant>> = const { Cell::new(None) }; // when the local folder was last read for files changed in place
+    static RESCAN: Cell<Option<u32>> = const { Cell::new(None) };
     static SHOWN: Cell<(u32, u64)> = const { Cell::new((0, 0)) }; // the listing and the `print` its rows were compared with last
 }
+/// A skipped Shell snapshot needs a full name comparison, even on a volume with coarse timestamps.
+/// Tag the poll with the skipped request so an earlier poll cannot clear a later invalidation.
+pub(super) fn request_rescan(request: u32) { RESCAN.set(Some(request)); }
+
 static LOOK_MS: AtomicU32 = AtomicU32::new(0); // how long reading the folder took then
 
 /// A file written in place leaves the folder's own time alone, so its size and date show only when the folder is read again:
@@ -45,13 +50,13 @@ pub(super) fn gone(dir: &Path) -> bool {
 }
 
 /// A local poll job dispatched to the single reusable poll worker so timer 11 does not spawn a new OS thread every 1.5s.
-struct LocalPoll { _guard: ScanGuard<'static>, view: View, look: bool, shown: (u32, u64), hw: isize, seen: Option<SystemTime> }
+struct LocalPoll { _guard: ScanGuard<'static>, view: View, look: bool, shown: (u32, u64), rescan: Option<u32>, hw: isize, seen: Option<SystemTime> }
 
 fn run_local_poll(job: LocalPoll) {
-    let LocalPoll { _guard, view, look, shown, hw, seen } = job;
+    let LocalPoll { _guard, view, look, shown, rescan, hw, seen } = job;
     if !wm::LISTING.is_live(view.era) { return; }
     let start = Instant::now();
-    let Some((now, rows)) = snapshot(false, look, seen, || changed_at(&view.dir), || rows_sorted(&view.dir, view.sort)) else {
+    let Some((now, rows)) = snapshot(false, look || rescan.is_some(), seen, || changed_at(&view.dir), || rows_sorted(&view.dir, view.sort)) else {
         if !gone(&view.dir) { return; }
         std::thread::sleep(Duration::from_secs(1)); // a build can delete its folder only to make it again
         if gone(&view.dir) && wm::LISTING.is_live(view.era) { let _ = wm::ROWS.post(hw, Answer::Gone(view)); }
@@ -59,9 +64,9 @@ fn run_local_poll(job: LocalPoll) {
     };
     LOOK_MS.store(start.elapsed().as_millis() as u32, Relaxed);
     let print = print_of(&rows);
-    if now == seen && shown == (view.era, print) { return; } // the usual case: nothing happened
+    if rescan.is_none() && now == seen && shown == (view.era, print) { return; } // the usual case: nothing happened
     if wm::LISTING.is_live(view.era) {
-        let _ = wm::ROWS.post(hw, Answer::Changed(Changed { view, now, rows, network: false, print }));
+        let _ = wm::ROWS.post(hw, Answer::Changed(Changed { view, now, rows, network: false, print, rescan }));
     }
 }
 
@@ -92,6 +97,8 @@ pub(crate) unsafe fn refresh_if_changed(h: HWND) { unsafe {
         if showing_drives() || dir.parent().is_none() { details::refresh(); }
     }
     if ui::searching() || no_folder(&dir) || sh::is_portable(&dir) || unc_server(&dir).is_some() { return; }
+    let rescan = RESCAN.get();
+    if rescan.is_some() && super::native_new::editing(h) { return; }
     let Some(network) = network_path(&dir, ui::known_local_drive) else { return; };
     let now = Instant::now();
     if network && !network_due(LAST_NETWORK_SCAN.get(), now) { return; }
@@ -111,7 +118,7 @@ pub(crate) unsafe fn refresh_if_changed(h: HWND) { unsafe {
     let view = View { era: wm::LISTING.current(), dir, sort: sorted_by() };
     let (hw, seen) = (h as isize, SEEN_CHANGE.get());
     if !network {
-        send_local_poll(LocalPoll { _guard: guard, view, look, shown, hw, seen });
+        send_local_poll(LocalPoll { _guard: guard, view, look, shown, rescan, hw, seen });
         return;
     }
     let _ = std::thread::Builder::new().spawn(move || {
@@ -125,7 +132,7 @@ pub(crate) unsafe fn refresh_if_changed(h: HWND) { unsafe {
         };
         let print = print_of(&rows);
         if wm::LISTING.is_live(view.era) {
-            let _ = wm::ROWS.post(hw, Answer::Changed(Changed { view, now, rows, network: true, print }));
+            let _ = wm::ROWS.post(hw, Answer::Changed(Changed { view, now, rows, network: true, print, rescan }));
         }
     });
 }}
@@ -159,11 +166,11 @@ fn update(st: &mut State, fresh: &[Row]) -> (Vec<usize>, bool) {
             avail_changed = true;
             return true;
         }
-        if (f.size, f.time, f.avail) == (r.size, r.time, r.avail) { return false; }
-        let media = (f.size, f.time) != (r.size, r.time);
+        if (f.size, f.time, f.created, f.avail) == (r.size, r.time, r.created, r.avail) { return false; }
+        let media = (f.size, f.time, f.created) != (r.size, r.time, r.created);
         if f.avail != r.avail { avail_changed = true; r.avail = f.avail; }
         if !media { return true; }
-        (r.size, r.time, r.display_date) = (f.size, f.time, f.display_date);
+        (r.size, r.time, r.created, r.display_date, r.duration) = (f.size, f.time, f.created, f.display_date, None);
         if r.thumb >= 0 { free.push(r.thumb); }
         r.thumb = -2; // another picture
         dirty_paths.push(crate::exact::row_path(&dir, &r.name));
@@ -206,20 +213,34 @@ pub(super) unsafe fn leave(h: HWND, view: View) { unsafe {
     front(h, above(&view.dir), Box::new(|| ()));
 }}
 
+#[cfg(test)]
+pub(super) fn rescan_result(rows: Vec<Row>) -> Answer {
+    assert!(RESCAN.get().is_some());
+    poll_result(rows, SEEN_CHANGE.get())
+}
+
+#[cfg(test)]
+pub(super) fn poll_result(rows: Vec<Row>, now: Option<SystemTime>) -> Answer {
+    let view = View { era: wm::LISTING.current(), dir: cur_dir(), sort: sorted_by() };
+    Answer::Changed(Changed { view, now, print: print_of(&rows), rows, network: false, rescan: RESCAN.get() })
+}
+
 pub(super) unsafe fn changed(h: HWND, mut c: Changed) { unsafe {
     // the window went on while the folder was read: the next tick looks again
     let current = ST.with_borrow(|st| c.view.matches(wm::LISTING.current(), &st.dir, sorted_by()));
     if !current || RENAMING.load(Relaxed) || jobs::busy() || ui::searching() { return; }
-    if !c.network && c.now == SEEN_CHANGE.get() {
+    if c.rescan != RESCAN.get() { return; }
+    if c.rescan.is_none() && !c.network && c.now == SEEN_CHANGE.get() {
         SHOWN.set((c.view.era, c.print));
         return take_in_place(h, &c.rows);
     }
-    if !c.network && ABSORB_POLLS.get() > 0 && same_names(&c.rows) { // our own rename's folder time landing late: take it, do not reload
+    if c.rescan.is_none() && !c.network && ABSORB_POLLS.get() > 0 && same_names(&c.rows) { // our own rename's folder time landing late: take it, do not reload
         ABSORB_POLLS.set(ABSORB_POLLS.get() - 1);
         SEEN_CHANGE.set(c.now);
         return;
     }
-    if in_use(ST.with_borrow(|st| st.list)) { return; } // the next tick
+    if super::native_new::editing(h) || in_use(ST.with_borrow(|st| st.list)) { return; } // the next tick
+    RESCAN.set(None);
     fill_known_sizes(&c.view.dir, &mut c.rows); // folder sizes that arrived since
     // A folder's write time can move without changing any visible row (hidden/temp files, metadata noise);
     // skipping reload avoids wiping thumbnails and restarting folder-size walks every 1.5 s.
@@ -253,8 +274,8 @@ pub(super) unsafe fn changed(h: HWND, mut c: Changed) { unsafe {
 mod tests {
     use super::*;
 
-    fn row(name: &str, size: u64, thumb: i32) -> Row { Row { avail: 0, display_date: None, name: name.into(), dir: false, size, time: size, icon: -1, thumb, hdr: false, grp: -1 } }
-    fn folder(name: &str, time: u64, avail: u8) -> Row { Row { avail, display_date: None, name: name.into(), dir: true, size: SIZE_UNKNOWN, time, icon: -1, thumb: -2, hdr: false, grp: -1 } }
+    fn row(name: &str, size: u64, thumb: i32) -> Row { Row { avail: 0, display_date: None, name: name.into(), dir: false, size, time: size, created: 0, duration: None, icon: -1, thumb, hdr: false, grp: -1 } }
+    fn folder(name: &str, time: u64, avail: u8) -> Row { Row { avail, display_date: None, name: name.into(), dir: true, size: SIZE_UNKNOWN, time, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 } }
 
     #[test]
     fn a_file_written_in_place_changes_where_it_stands() {

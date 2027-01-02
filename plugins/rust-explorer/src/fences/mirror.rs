@@ -36,7 +36,7 @@ impl Drop for FolderWatch {
 
 /// Generated title of a blank items sheet at 1-based tab position `n`, shared by "+", the New sheet menu item and
 /// conversion of a folder mirror back to an ordinary storage sheet.
-pub(crate) fn default_sheet_title(n: usize) -> String { format!("{} {}", t!("Вкладка", "Fence", de: "Fence", zh: "收纳格", es: "Valla", tw: "收納格", pl: "Zagroda"), n) }
+pub(crate) fn default_sheet_title(n: usize) -> String { format!("{} {}", tr!("rust_explorer.fence_2"), n) }
 
 /// Default tab title for a newly mapped folder: its own final path component (e.g. `示例资料`), so the mirror is
 /// recognizable without the user renaming the blank sheet first. Drive roots have no file name and keep the title.
@@ -51,7 +51,10 @@ pub(crate) fn folder_sheet_title(folder: &Path) -> Option<String> {
 pub(crate) fn folder_names(folder: &Path) -> Option<Vec<String>> {
     let rd = fs::read_dir(folder).ok()?;
     let mut names = Vec::new();
-    for entry in rd { names.push(entry.ok()?.file_name().to_string_lossy().into_owned()); }
+    for entry in rd {
+        let name = entry.ok()?.file_name().to_string_lossy().into_owned();
+        if !name.eq_ignore_ascii_case("desktop.ini") { names.push(name); }
+    }
     names.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()).then_with(|| a.cmp(b)));
     Some(names)
 }
@@ -149,15 +152,16 @@ pub(crate) fn prune_missing_item_members() {
 pub(crate) fn sort_sheet_items(sheet: &mut Sheet, col: usize) -> bool {
     if sheet.items.len() < 2 { return false; }
     let before = sheet.items.clone();
-    let mut rows: Vec<Row> = sheet.items.iter().map(|name| {
-        let path = item_path(sheet, name);
-        let md = fs::metadata(&path).ok();
-        let dir = md.as_ref().is_some_and(|m| m.is_dir());
-        let size = if dir { SIZE_UNKNOWN } else { md.as_ref().map_or(0, |m| m.len()) };
-        let time = md.as_ref().map_or(0, |m| m.last_write_time());
-        let avail = crate::availability::state_at(&path, md.as_ref().map_or(0, |m| m.file_attributes()));
-        Row { avail, display_date: None, name: name.clone(), dir, size, time, icon: -1, thumb: -2, hdr: false, grp: -1 }
-    }).collect();
+    let mut rows: Vec<Row> = crate::availability::with_exposed_placeholders(|| {
+        sheet.items.iter().map(|name| {
+            let path = item_path(sheet, name);
+            let (md, avail) = crate::availability::resolve_entry(&path, exact::symlink_metadata(&path).ok());
+            let dir = md.as_ref().is_some_and(|m| m.is_dir());
+            let size = if dir { SIZE_UNKNOWN } else { md.as_ref().map_or(0, |m| m.len()) };
+            let time = md.as_ref().map_or(0, |m| m.last_write_time());
+            Row { avail, display_date: None, name: name.clone(), dir, size, time, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 }
+        }).collect()
+    });
     crate::listing::sort_rows(&mut rows, col, true, None);
     sheet.items = rows.into_iter().map(|r| r.name).collect();
     let changed = sheet.items != before;
@@ -202,7 +206,7 @@ mod tests {
         let dir = env::temp_dir().join(format!("rx-fence-kind-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        let sh = Sheet { title: "test".into(), items: vec!["photos.2024".into()], folder: Some(dir.clone()), watch: None, view: View::Icons, scale: 100 };
+        let sh = Sheet { title: "test".into(), items: vec!["photos.2024".into()], folder: Some(dir.clone()), watch: None, view: View::Icons, first_row: 0, scale: 100 };
         let item = dir.join("photos.2024");
         fs::write(&item, "x").unwrap();
         assert_eq!(item_path_and_kind(&sh, "photos.2024"), (item.clone(), false));

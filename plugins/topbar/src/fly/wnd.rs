@@ -56,7 +56,10 @@ pub(super) unsafe fn unfocused_unwatch() {
 }
 
 unsafe fn defer_close_for_drag(hw: HWND, k: Kind) -> bool {
-    if k == Kind::Start && OPEN_PIN_GROUP.get().is_none() && GetAsyncKeyState(VK_LBUTTON as i32) < 0 {
+    if start_drag::active(hw) {
+        return true;
+    }
+    if k == Kind::Start && OPEN_PIN_GROUP.get().is_none() && start_drag::primary_button_held() {
         // Poll every 30ms so drag-onto-Start works while regular clicks dismiss right after mouse-up.
         SetTimer(hw, 6, 30, None);
         return true;
@@ -103,6 +106,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             winrust_common::night_light::end_drag();
         }
         if hw == FH.get() {
+            start_drag::forget();
             FH.set(null_mut()); RECLAIM_TRIES.set(0); WIFI_RESIZE_UNTIL.set(0);
             START_HW.store(0, Release); READ_TARGET.store(0, Relaxed);
             match FLY.replace(None) {
@@ -176,7 +180,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         RADIOS_CHANGED if matches!(k, Kind::Quick | Kind::Bt | Kind::Wifi) => {
             if crate::quick::take_radio_denied() {
                 // the radio refused the switch, it was not lost: say so and show the page that holds the setting
-                NOTE.set(t!("Windows не разрешает приложениям управлять радио, открываю параметры", "Windows does not let apps control radios, opening Settings", ar: "لا يسمح Windows للتطبيقات بالتحكم في أجهزة الراديو، جارٍ فتح الإعدادات", ja: "Windows がアプリによる無線の操作を許可していません。設定を開きます", pt: "O Windows não permite que aplicativos controlem os rádios, abrindo as Configurações", zh: "Windows 不允许应用控制无线电，正在打开设置", es: "Windows no permite que las aplicaciones controlen las radios; abriendo Configuración", de: "Windows lässt Apps Funkverbindungen nicht steuern, Einstellungen werden geöffnet", fr: "Windows n’autorise pas les applications à contrôler les radios, ouverture des Paramètres", tr: "Windows uygulamaların telsizleri denetlemesine izin vermiyor, Ayarlar açılıyor", tw: "Windows 不允許應用程式控制無線電，正在開啟設定", uk: "Windows не дозволяє програмам керувати радіомодулями, відкриваю параметри", pl: "Windows nie pozwala aplikacjom sterować modułami radiowymi, otwieranie Ustawień").into());
+                NOTE.set(tr!("topbar.windows_does_not_let_apps_control_radios").into());
                 open(&wide("ms-settings:privacy-radios"));
                 close();
                 return 0;
@@ -228,7 +232,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             }
             InvalidateRect(hw, null(), 0);
         }
-        FLY_DISMISS => close(),
+        FLY_DISMISS if !start_drag::active(hw) => close(),
         WM_ACTIVATE if wp & 0xffff != 0 && GetFocus() != hw && !PREVIEW.load(Relaxed) => {
             unfocused_unwatch();
             SetFocus(hw); // owner-drawn fields have no child edit control: activation may not focus them (#1744)
@@ -251,7 +255,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             }
         }
         WM_TIMER if wp == 6 => {
-            if GetAsyncKeyState(VK_LBUTTON as i32) >= 0 {
+            if !start_drag::active(hw) && !start_drag::primary_button_held() {
                 KillTimer(hw, 6);
                 if GetForegroundWindow() != hw {
                     close();
@@ -259,6 +263,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             }
         }
         WM_TIMER if wp == RECLAIM_TIMER => {
+            if start_drag::active(hw) { return 0; }
             if FLY.get() != Some(k) || FH.get() != hw {
                 KillTimer(hw, RECLAIM_TIMER);
                 RECLAIM_TRIES.set(0);
@@ -268,7 +273,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             if fg == hw {
                 KillTimer(hw, RECLAIM_TIMER);
                 RECLAIM_TRIES.set(0);
-            } else if (crate::run::is_stock_start(fg) || now_ms().saturating_sub(T0.get()) < 200) && RECLAIM_TRIES.get() > 0 {
+            } else if crate::run::is_stock_start(fg) && RECLAIM_TRIES.get() > 0 { // only Windows' own Start is pushed away; Win+V and other windows keep focus, Start closes
                 RECLAIM_TRIES.set(RECLAIM_TRIES.get() - 1);
                 force_fg(hw);
             } else {
@@ -284,6 +289,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             CARET_ON.set(!CARET_ON.get());
             InvalidateRect(hw, null(), 0);
         }
+        WM_TIMER if wp == PIN_REORDER_TIMER_ID => on_pin_reorder_timer(hw),
         WM_TIMER => {
             if k == Kind::Cal {
                 if cal_notifs_on() { crate::notif::refresh(); }
@@ -300,6 +306,10 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             InvalidateRect(hw, null(), 0);
         }
         WM_MOUSELEAVE if k == Kind::Start => start_bar::left(hw),
+        WM_CANCELMODE if k == Kind::Start => {
+            start_drag::cancel(hw);
+            return DefWindowProcW(hw, msg, wp, lp);
+        }
         windows_sys::Win32::UI::WindowsAndMessaging::WM_KILLFOCUS |
         windows_sys::Win32::UI::WindowsAndMessaging::WM_CANCELMODE if k == Kind::Night => {
             DRAG.set(0);
@@ -308,10 +318,11 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             return DefWindowProcW(hw, msg, wp, lp);
         }
         WM_CAPTURECHANGED => {
+            start_drag::forget();
             ime::mouse_up();
             if DRAG.replace(0) == DRAG_NIGHT { winrust_common::night_light::end_drag(); }
             end_group_rename_drag();
-            cancel_pin_drag(false);
+            cancel_pin_drag(hw, false);
             start_bar::forget();
             TILE_GRAB.set(None); // the button came up elsewhere: the tile must not stay stuck to the pointer
             mixer::cancel_drag();

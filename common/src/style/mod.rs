@@ -10,6 +10,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{HWND_BROADCAST, PostMessageW, 
 mod aurora;
 mod backdrop;
 pub mod atmos;
+pub mod transparency;
 mod bar;
 mod cache;
 mod corners;
@@ -23,6 +24,7 @@ mod palette;
 mod screens;
 mod storage;
 mod themes;
+mod windows_accent;
 mod windows_looks;
 mod classic;
 pub use classic::finish;
@@ -189,6 +191,7 @@ fn store(s: Style) {
 /// Re-read every cached value on the next call (invoked when another program broadcasts a look change).
 pub fn reload() {
     atmos::reload();
+    transparency::reload();
     invalidate_bar();
     invalidate_glass();
     screens::invalidate();

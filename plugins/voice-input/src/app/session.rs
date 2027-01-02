@@ -47,7 +47,7 @@ impl<R> Session<R> {
             let Self::Recording(rec, _) = std::mem::replace(self, Self::Idle) else { unreachable!() };
             let samples = finish(rec);
             if samples.len() < MIN_BYTES {
-                return Err(t!("Запись слишком короткая", "Recording is too short", tw: "錄音時間太短").into());
+                return Err(t!("Запись слишком короткая", "Recording is too short", tw: "錄音時間太短", zh: "录音太短").into());
             }
             *self = Self::Processing;
             return Ok(Some(samples));

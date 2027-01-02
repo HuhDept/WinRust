@@ -34,13 +34,13 @@ pub fn transcribe(samples: &[u8]) -> Result<String, String> {
     if let Some(model) = crate::hf::active() {
         let runtime = catalog::package_path(catalog::RUNTIME)?;
         if !catalog::installed_at(&runtime, catalog::RUNTIME, true) {
-            return Err(t!("Скачайте выбранную модель", "Download the selected model", tw: "請下載所選的模型").into());
+            return Err(t!("Скачайте выбранную модель", "Download the selected model", tw: "請下載所選的模型", zh: "请下载所选模型").into());
         }
         let path = crate::hf::model_path(&model).map_err(|_| t!(
             "Проверка целостности модели не пройдена", "Model integrity check failed", tw: "模型完整性檢查失敗", zh: "模型完整性检查失败"))?;
         return model.artifact.engine.adapter().transcribe(&path, samples);
     }
-    let (model, language) = catalog::selection().ok_or(t!("Выберите модель в настройках", "Select a model in settings", tw: "請在設定中選取模型"))?;
+    let (model, language) = catalog::selection().ok_or(t!("Выберите модель в настройках", "Select a model in settings", tw: "請在設定中選取模型", zh: "请在设置中选择模型"))?;
     if model.engine == catalog::Engine::Whisper {
         return crate::whisper::transcribe(&catalog::root()?, model, &language, samples);
     }

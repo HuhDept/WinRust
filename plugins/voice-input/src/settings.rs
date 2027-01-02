@@ -99,7 +99,7 @@ fn language(w: &Window) -> String {
 fn read_text(hwnd: Handle) -> Result<String, String> {
     let len = unsafe { GetWindowTextLengthW(hwnd) };
     if len > 2048 {
-        return Err(t!("Слишком длинный URL", "The URL is too long", tw: "網址過長").into());
+        return Err(t!("Слишком длинный URL", "The URL is too long", tw: "網址過長", zh: "网址过长").into());
     }
     let mut buf = vec![0u16; len.max(0) as usize + 1];
     let count = unsafe { GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32) };
@@ -114,18 +114,18 @@ fn provider_config(w: &Window) -> Result<providers::Config, String> {
 }
 fn active_text() -> String {
     if let Some(model) = crate::hf::active() {
-        return tf!("Активна: {} · {}", "Active: {} · {}", tw: "使用中：{} · {}",
+        return tf!("Активна: {} · {}", "Active: {} · {}", tw: "使用中：{} · {}", zh: "使用中：{} · {}",
             model.artifact.repo, model.artifact.license);
     }
     catalog::selection().map_or_else(
-        || t!("Модель не выбрана", "No model selected", tw: "尚未選取模型").into(),
+        || t!("Модель не выбрана", "No model selected", tw: "尚未選取模型", zh: "未选择模型").into(),
         |(m, l)| {
             tf!(
                 "Активна: {} · {}", "Active: {} · {}",
                 tw: "使用中：{} · {}", zh: "使用中：{} · {}",
                 m.id,
                 if l == "auto" {
-                    t!("авто", "auto", tw: "自動").into()
+                    t!("авто", "auto", tw: "自動", zh: "自动").into()
                 } else {
                     catalog::language_name(&l).to_owned()
                 }
@@ -147,7 +147,7 @@ fn refresh(w: &mut Window, reset_languages: bool) {
             add(
                 w.language,
                 if lang == "auto" {
-                    t!("Автоопределение", "Auto detect", tw: "自動偵測")
+                    t!("Автоопределение", "Auto detect", tw: "自動偵測", zh: "自动检测")
                 } else {
                     catalog::language_name(lang)
                 },
@@ -186,18 +186,18 @@ fn refresh(w: &mut Window, reset_languages: bool) {
     enable(w.download, !w.downloading && !installed);
     enable(w.apply, !w.downloading && installed && !active);
     if w.downloading {
-        set(w.status, t!("Скачивание…", "Downloading…", tw: "下載中…"));
+        set(w.status, t!("Скачивание…", "Downloading…", tw: "下載中…", zh: "正在下载…"));
     } else {
         set(
             w.status,
             &format!(
                 "{} · {}",
                 if installed {
-                    t!("Скачано", "Downloaded", tw: "已下載")
+                    t!("Скачано", "Downloaded", tw: "已下載", zh: "已下载")
                 } else if catalog::damaged(model) {
-                    t!("Повреждено · скачайте снова", "Damaged · download again", tw: "已損毀 · 請重新下載")
+                    t!("Повреждено · скачайте снова", "Damaged · download again", tw: "已損毀 · 請重新下載", zh: "已损坏 · 重新下载")
                 } else {
-                    t!("Не скачано", "Not downloaded", tw: "尚未下載")
+                    t!("Не скачано", "Not downloaded", tw: "尚未下載", zh: "未下载")
                 },
                 active_text()
             ),
@@ -250,12 +250,11 @@ pub fn dialog_message(msg: &mut Msg) -> bool {
 }
 fn save_config() {
     WINDOW.with(|s| {
-        if let Ok(slot) = s.try_borrow() {
-            if let Some(w) = slot.as_ref() {
-                if let Ok(config) = provider_config(w) {
-                    let _ = config.save();
-                }
-            }
+        if let Ok(slot) = s.try_borrow()
+            && let Some(w) = slot.as_ref()
+            && let Ok(config) = provider_config(w)
+        {
+            let _ = config.save();
         }
     });
 }

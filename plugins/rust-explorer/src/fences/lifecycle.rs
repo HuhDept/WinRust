@@ -33,8 +33,8 @@ fn load() -> bool {
 fn new_fence(n: usize, at: Option<Option<POINT>>) -> Fence {
     let pt = at.flatten().unwrap_or(POINT { x: sc(160), y: sc(120) });
     let (fw, fh) = (sc(320), sc(260));
-    let title = t!("Группа", "Fence", ja: "収納", pt: "Cerca", zh: "收纳格", es: "Valla", de: "Fence", fr: "Fence", tr: "Çit", tw: "收納格", ko: "펜스", pl: "Zagroda").to_string();
-    Fence { sheets: vec![Sheet::new(&format!("{title} {}", n + 1))], active: 0, x: pt.x, y: pt.y, w: fw, h: fh, hwnd: std::cell::Cell::new(0), sel: std::cell::RefCell::new(Selection::default()) }
+    let title = tr!("rust_explorer.fence").to_string();
+    Fence { sheets: vec![Sheet::new(&format!("{title} {}", n + 1))], active: 0, x: pt.x, y: pt.y, w: fw, h: fh, locked: false, hwnd: std::cell::Cell::new(0), sel: std::cell::RefCell::new(Selection::default()) }
 }
 
 /// The background menu's "New fence": an empty items sheet near the pointer.
@@ -64,7 +64,7 @@ pub(crate) fn show(h: HWND, i: usize) {
     register_class();
     let (fx, fy, fw, fh, title) = FENCES.lock().map(|f| {
         let f = &f[i];
-        (f.x, f.y, f.w, f.h, format!("fence {i}"))
+        (f.x, f.y, f.w, f.h, format!("icon group {i}"))
     }).unwrap_or((0, 0, 0, 0, String::new()));
     let (fx, fy) = shown_at(fx, fy, fw, fh);
     let inst = unsafe { GetModuleHandleW(ptr::null()) };
@@ -74,14 +74,14 @@ pub(crate) fn show(h: HWND, i: usize) {
     // Activatable: the inline rename box needs the keyboard,
     // and a WS_EX_NOACTIVATE host loses the focus the moment the box takes it.
     let hwnd = unsafe {
-        CreateWindowExW(WS_EX_LAYERED, w("WinRustFence").as_ptr(), w(&title).as_ptr(), WS_POPUP | WS_VISIBLE,
+        CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW, w("WinRustFence").as_ptr(), w(&title).as_ptr(), WS_POPUP | WS_VISIBLE,
             fx, fy, fw, fh, h, ptr::null_mut(), inst, ptr::null())
     };
     if !hwnd.is_null() {
         unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, i as isize) };
         lower_fence(hwnd);
         register_drop(hwnd as isize);
-        if let Ok(f) = FENCES.lock() { if let Some(f) = f.get(i) { f.hwnd.set(hwnd as isize); } }
+        if let Ok(f) = FENCES.lock() && let Some(f) = f.get(i) { f.hwnd.set(hwnd as isize); }
         apply_opacity(hwnd);
     }
 }
@@ -114,7 +114,7 @@ pub(crate) fn refresh_look(h: HWND) {
     poll_folder_sheets();
     prune_missing_item_members(); // Shell delete/cut/rename from an item menu removes or renames the real desktop file
     let hwnds: Vec<isize> = FENCES.lock().map(|f| f.iter().map(|f| f.hwnd.get()).collect()).unwrap_or_default();
-    for hwnd in hwnds { if hwnd != 0 { lower_fence(hwnd as *mut _); apply_opacity(hwnd as *mut _); unsafe { InvalidateRect(hwnd as *mut _, ptr::null(), 0) }; } }
+    for hwnd in hwnds { if hwnd != 0 { lower_fence(hwnd as *mut _); apply_opacity(hwnd as *mut _); } }
 }
 
 // (the former self-probe on the 2 s timer is gone: the UI thread probing itself proved nothing; the independent

@@ -25,7 +25,7 @@ impl RangeAnchor {
 
 #[test]
 fn shift_anchor_stays_on_the_plain_click_even_when_focus_moves_and_a_header_has_the_same_name() {
-    let row = |name: &str, hdr| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -1, hdr, grp: -1 };
+    let row = |name: &str, hdr| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 0, time: 0, created: 0, duration: None, icon: -1, thumb: -1, hdr, grp: -1 };
     let anchor = RangeAnchor { focus: Some("last".into()), mark: Some("first".into()) };
     let rows = [row("first", true), row("last", false), row("middle", false), row("first", false)];
     assert_eq!(anchor.indices(&rows), (Some(1), Some(3)));
@@ -85,22 +85,15 @@ pub(crate) fn sort_column(h: HWND, list: HWND, c: usize, asc: bool) {
     SORT_ASC.store(asc, Relaxed);
     if !desk() && !ui::searching() { folders::remember_sort(h, &cur_dir()); }
     let n = resort(list, c, asc);
-    unsafe { ui::measure_columns(list, true) }; // the sort arrow moved: keep the widths the user set, widen if the arrow needs it
+    // Sort-arrow width is reserved up front in measure_columns, so clicking a column header never jumps column widths.
     unsafe { InvalidateRect(put(list, LVM_GETHEADER, 0, 0) as HWND, ptr::null(), 0) }; // the header repaints only the clicked column by itself
     // a new era would also stop a search still streaming in
     if !search_live() { pictures::renumber(); }
     if ST.with_borrow(|st| st.thumbs) && !viewmode::list() { unsafe { ui::thumb_spacing(list) }; } // rows moved: fit their labels again
     put(list, LVM_REDRAWITEMS, 0, n as isize - 1);
     if c == 3 && !desk() { calc_dir_folder_sizes(h, true, None); }
+    if c == sort_extra::DURATION_COL && !desk() { sort_extra::ensure_durations(h); }
     if !desk() { unsafe { ui::status_dirty(h) }; } // it names the sort order
-}
-
-/// Explorer's "Type" column in short form: "File folder", "TXT file", "File".
-pub(crate) fn type_text(name: &str, dir: bool) -> String {
-    if dir && name.starts_with(r"\\") && unc_server(Path::new(name)).is_some() { return t!("Компьютер", "Computer", ar: "كمبيوتر", ja: "コンピューター", pt: "Computador", zh: "计算机", cs: "Počítač", es: "Equipo", de: "Computer", fr: "Ordinateur", tr: "Bilgisayar", tw: "電腦", ko: "컴퓨터", uk: "Комп'ютер", pl: "Komputer").into(); }
-    if dir { return t!("Папка с файлами", "File folder", ar: "مجلد ملفات", ja: "ファイル フォルダー", pt: "Pasta de arquivos", zh: "文件夹", es: "Carpeta de archivos", de: "Dateiordner", fr: "Dossier", tr: "Dosya klasörü", tw: "檔案資料夾", uk: "Тека з файлами", pl: "Folder plików").into(); }
-    let file = name.rsplit('\\').next().unwrap_or(name);
-    match file.rsplit_once('.') { Some((stem, e)) if !stem.is_empty() && !e.is_empty() => tf!("Файл {}", "{} file", ar: "ملف {}", ja: "{} ファイル", pt: "Arquivo {}", zh: "{} 文件", es: "Archivo {}", de: "{}-Datei", fr: "{} fichier", tr: "{} dosyası", tw: "{} 檔案", uk: "Файл {}", pl: "Plik {}", e.to_uppercase()), _ => t!("Файл", "File", ar: "ملف", ja: "ファイル", pt: "Arquivo", zh: "文件", es: "Archivo", de: "Datei", fr: "Fichier", tr: "Dosya", tw: "檔案", uk: "Файл", pl: "Plik").into() }
 }
 
 /// Explorer shows file sizes in KB; the bigger ones read better in MB / GB / TB.
@@ -124,7 +117,7 @@ pub(crate) fn date_text(ft: u64) -> String {
     }
 }
 
-/// Rows of `dir`, folders first. Desktop mode merges the public desktop (absolute names) and hides hidden files.
+/// Rows of `dir`, folders first. Desktop mode merges the public desktop (absolute names) and follows the same hidden-file settings.
 /// None = `dir` itself is unreadable. The rows carry their group; headings are added by the caller.
 pub(crate) fn rows_of(dir: &PathBuf) -> Option<Vec<Row>> { rows_sorted(dir, (SORT_COL.load(Relaxed), SORT_ASC.load(Relaxed))) }
 
@@ -147,7 +140,7 @@ pub(super) fn rows_sorted_complete(dir: &PathBuf, order: (usize, bool)) -> Optio
 pub(super) fn rows_from_portable(items: Vec<(String, bool, Option<u64>)>, (col, asc): (usize, bool)) -> Vec<Row> {
     let mut rows: Vec<Row> = items.into_iter().map(|(name, folder, size)| Row {
         avail: 0, display_date: None, name, dir: folder, size: size.unwrap_or(SIZE_UNKNOWN),
-        time: 0, icon: -1, thumb: -2, hdr: false, grp: -1,
+        time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1,
     }).collect();
     sort_rows(&mut rows, col, asc, None);
     rows
@@ -157,12 +150,12 @@ fn read_sorted(dir: &PathBuf, (col, asc): (usize, bool), complete: bool) -> Resu
     if this_pc(dir) { return Ok(ui::drive_rows()); }
     if is_home(dir) { return Ok(home::rows()); }
     if is_network(dir) {
-        let mut rows: Vec<Row> = computers().ok_or(None)?.into_iter().map(|name| Row { avail: 0, display_date: None, name, dir: true, size: SIZE_UNKNOWN, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
+        let mut rows: Vec<Row> = computers().ok_or(None)?.into_iter().map(|name| Row { avail: 0, display_date: None, name, dir: true, size: SIZE_UNKNOWN, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
         sort_rows(&mut rows, col, asc, None);
         return Ok(rows);
     }
     if let Some(server) = unc_server(dir) { // bare \\server: its shares, like Explorer's network computer
-        let mut rows: Vec<Row> = shares_of_cached(&server).ok_or(None)?.into_iter().map(|name| Row { avail: 0, display_date: None, name, dir: true, size: SIZE_UNKNOWN, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
+        let mut rows: Vec<Row> = shares_of_cached(&server).ok_or(None)?.into_iter().map(|name| Row { avail: 0, display_date: None, name, dir: true, size: SIZE_UNKNOWN, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
         sort_rows(&mut rows, col, asc, None);
         return Ok(rows);
     }
@@ -170,47 +163,46 @@ fn read_sorted(dir: &PathBuf, (col, asc): (usize, bool), complete: bool) -> Resu
     if sh::is_portable(dir) {
         return Ok(rows_from_portable(sh::portable_rows(dir).ok_or(None)?, (col, asc)));
     }
-    if !desk() && !complete {
-        if let Some((arc, inner)) = zipx::split_zip(dir) { // inside a .zip: its entries are the rows
-            let mut rows: Vec<Row> = zipx::list_dir(&arc, &inner).map_err(|_| None)?.into_iter().map(|i| Row { avail: 0, display_date: None, name: i.name, dir: i.dir, size: if i.dir { SIZE_UNKNOWN } else { i.size }, time: zipx::dos_to_filetime(i.time), icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
+    if !desk() && !complete
+        && let Some((arc, inner)) = zipx::split_zip(dir) { // inside a .zip: its entries are the rows
+            let mut rows: Vec<Row> = zipx::list_dir(&arc, &inner).map_err(|_| None)?.into_iter().map(|i| Row { avail: 0, display_date: None, name: i.name, dir: i.dir, size: if i.dir { SIZE_UNKNOWN } else { i.size }, time: i.time, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
             sort_rows(&mut rows, col, asc, by);
             return Ok(rows);
         }
-    }
     let mut dirs = vec![dir.clone()];
     if desk() { dirs.extend(sh::desktop_dirs().into_iter().skip(1)); }
     // The desktop's system rows (user folder, This PC, Network, Recycle Bin, Control Panel) are pinned on top in a
     // fixed order, separate from the desktop's own rows; desk_sys gathers them from Windows' desktop-icon settings.
     let mut rows = vec![];
-    for (n, d) in dirs.iter().enumerate() {
-        let rd = match exact::read_dir(d) {
-            Ok(rd) => rd,
-            Err(e) if n == 0 => return Err(e.raw_os_error()),
-            Err(_) => continue,
-        };
-        for entry in rd {
-            let e = match entry {
-                Ok(e) => e,
-                Err(e) if complete => return Err(e.raw_os_error()),
+    availability::with_exposed_placeholders(|| -> Result<(), Option<i32>> {
+        for (n, d) in dirs.iter().enumerate() {
+            let rd = match exact::read_dir(d) {
+                Ok(rd) => rd,
+                Err(e) if n == 0 => return Err(e.raw_os_error()),
                 Err(_) => continue,
             };
-            let m = e.metadata().ok();
-            // a link's own marks count, not its target's: "Documents and Settings" is hidden, Users is not
-            let shown = !desk() && SHOW_HIDDEN.load(Relaxed);
-            if m.as_ref().is_some_and(|m| concealed(m.file_attributes(), shown, SHOW_SYSTEM.load(Relaxed))) { continue; }
-            let m = if m.as_ref().is_none_or(|m| m.is_symlink() || (m.file_attributes() & 0x400 != 0)) {
-                fs::metadata(e.path()).ok().or(m)
-            } else {
-                m
-            };
-            let path = e.path();
-            let name = if n == 0 { exact::show_name(&e.file_name()) } else { exact::show_name(path.as_os_str()) };
-            rows.push(row_at(name, &path, m.as_ref()));
+            for entry in rd {
+                let e = match entry {
+                    Ok(e) => e,
+                    Err(e) if complete => return Err(e.raw_os_error()),
+                    Err(_) => continue,
+                };
+                let m = e.metadata().ok();
+                // a link's own marks count, not its target's: "Documents and Settings" is hidden, Users is not
+                let shown = SHOW_HIDDEN.load(Relaxed);
+                if m.as_ref().is_some_and(|m| concealed(m.file_attributes(), shown, SHOW_SYSTEM.load(Relaxed))) { continue; }
+                let path = e.path();
+                let (m, avail) = availability::resolve_entry(&path, m);
+                let name = if n == 0 { exact::show_name(&e.file_name()) } else { exact::show_name(path.as_os_str()) };
+                rows.push(row_with_avail(name, m.as_ref(), avail));
+            }
         }
-    }
+        Ok(())
+    })?;
     if desk() { let fenced = fences::fenced_names(); rows.retain(|r| !fenced.contains(&r.name) && !Path::new(&r.name).file_name().is_some_and(|n| fenced.contains(&*n.to_string_lossy()))); } // a fence hides the names it holds (public-desktop rows carry their full path)
     if !desk() { folder_dates::apply(dir, &mut rows); }
     if !desk() { fill_known_sizes(dir, &mut rows); } // sizes found earlier this session: a tab opened again shows them at once
+    if !desk() && col == sort_extra::DURATION_COL { sort_extra::fill_cached(dir, &mut rows); }
     sort_rows(&mut rows, col, asc, by);
     if desk() { rows.splice(0..0, special_desktop_rows()); } // the pinned system rows (desk_sys.rs), whatever the sort
     Ok(rows)
@@ -224,7 +216,7 @@ pub(crate) fn changed_at(dir: &Path) -> Option<std::time::SystemTime> {
 }
 
 fn row_eq(a: &Row, b: &Row) -> bool {
-    a.name == b.name && a.dir == b.dir && a.size == b.size && a.time == b.time && a.avail == b.avail && a.display_date == b.display_date && a.grp == b.grp
+    a.name == b.name && a.dir == b.dir && a.size == b.size && a.time == b.time && a.created == b.created && a.duration == b.duration && a.avail == b.avail && a.display_date == b.display_date && a.grp == b.grp
 }
 
 #[cfg(test)]
@@ -282,8 +274,9 @@ pub(crate) fn maybe_auto_calc_folder_sizes(h: HWND, dir: &Path) {
     let root = is_drive_root(dir);
     let indexed = root && !journal && everything_sizes_enabled()
         && super::poll::network_path(dir, ui::known_local_drive) == Some(false);
+    let by_size = SORT_COL.load(Relaxed) == 3;
     if should_auto_calc_folder_sizes(
-        journal || auto_sizes_marker().exists(),
+        journal || by_size || auto_sizes_marker().exists(),
         thumbs,
         minimized,
         ui::searching(),
@@ -292,7 +285,7 @@ pub(crate) fn maybe_auto_calc_folder_sizes(h: HWND, dir: &Path) {
         indexed,
     ) {
         // The journal validates on demand. Never arm a recursive watcher on a drive root.
-        if journal || root { calc_dir_folder_sizes(h, true, Some(AUTO_SIZE_MAX_DIRS)); }
+        if journal || root || by_size { calc_dir_folder_sizes(h, true, Some(AUTO_SIZE_MAX_DIRS)); }
         else { super::size_watch::start(h, dir); }
     }
 }
@@ -303,4 +296,24 @@ pub(crate) fn desk_rows_changed() -> bool {
     let dir = cur_dir();
     let Some(fresh) = rows_of(&dir) else { return true };
     rows_changed_from(&dir, &fresh)
+}
+
+#[test]
+fn a_link_to_a_folder_is_a_folder_also_when_its_target_is_gone() {
+    use std::os::windows::process::CommandExt;
+    let d = env::temp_dir().join(format!("rx-linkrows-{}", std::process::id()));
+    let (shown, real, gone) = (d.join("shown"), d.join("real"), d.join("gone"));
+    for dir in [&shown, &real, &gone] { fs::create_dir_all(dir).unwrap(); }
+    fs::write(shown.join("a file"), "x").unwrap();
+    for (name, to) in [("link", &real), ("broken", &gone)] {
+        let ok = std::process::Command::new("cmd").creation_flags(0x0800_0000).args(["/c", "mklink", "/J"]).arg(shown.join(name)).arg(to).output().unwrap().status.success();
+        assert!(ok, "mklink /J");
+    }
+    fs::remove_dir(&gone).unwrap();
+    let rows = rows_sorted_res(&shown, (0, true)).map(|rows| rows.into_iter().map(|r| (r.name, r.dir, r.size)).collect::<Vec<_>>());
+    let inside = ["link", "broken"].map(|name| rows_sorted_res(&shown.join(name), (0, true)).is_ok());
+    for name in ["link", "broken"] { fs::remove_dir(shown.join(name)).unwrap(); } // the links first: never through them
+    fs::remove_dir_all(&d).unwrap();
+    assert_eq!(rows, Ok(vec![("broken".into(), true, SIZE_UNKNOWN), ("link".into(), true, SIZE_UNKNOWN), ("a file".into(), false, 1)]));
+    assert_eq!(inside, [true, false], "opening the broken one fails, and that is told");
 }

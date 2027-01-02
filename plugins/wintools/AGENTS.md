@@ -21,4 +21,4 @@ registry. Do not run those paths to try a change; test pure logic only. Every re
 | `events.rs`, `events/copy.rs`, `events/message.rs`, `events/rows.rs`, `events/saved.rs` | event log viewer, an event on the clipboard and the right-click menu, the publisher's text of an event, what a row shows and sorting by a column, saved logs |
 | `player/` | audio and video through Media Foundation (MFPlay): `mod.rs`, `delete.rs`, `gdip.rs`, `icons.rs`, `layout.rs`, `media.rs`, `paint.rs`, `playlist.rs`, `state.rs`, `wndproc.rs` |
 | `notify/` | `notify <title> <text> [--open <file or link>]` card and history (`mod.rs`, `centre.rs`, `history.rs`, `toast.rs`) |
-| `redirect.rs`, `redirect/highest.rs` | standing in for Windows programs (IFEO); passing `highestAvailable` programs (mmc.exe, regedit.exe) on elevated |
+| `elevate.rs`, `redirect.rs`, `redirect/highest.rs` | shared on-demand UAC elevation policy (keeping `app.manifest` as `asInvoker`); standing in for Windows programs (IFEO); passing `highestAvailable` programs (mmc.exe, regedit.exe) on elevated |

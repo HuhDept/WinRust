@@ -10,7 +10,7 @@ fn unique_stage(parent: &Path) -> Result<PathBuf, String> {
 
 fn extract(archive: &Path, output: &Path, file: File) -> Result<(), String> {
     if !catalog::check_file(archive, file.bytes, Some(file.sha256)) {
-        return Err(t!("Контрольная сумма SHA-256 не совпадает", "SHA-256 checksum does not match", tw: "SHA-256 校驗碼不符").into());
+        return Err(t!("Контрольная сумма SHA-256 не совпадает", "SHA-256 checksum does not match", tw: "SHA-256 校驗碼不符", zh: "SHA-256 校验值不匹配").into());
     }
     let input = fs::File::open(archive).map_err(|e| e.to_string())?;
     let mut zip = zip::ZipArchive::new(input).map_err(|e| e.to_string())?;
@@ -20,7 +20,7 @@ fn extract(archive: &Path, output: &Path, file: File) -> Result<(), String> {
         let entry = zip.by_index(index).map_err(|e| e.to_string())?;
         let name = entry.name().map_err(|e| e.to_string())?;
         if !name.starts_with(&prefix) || name.contains('\\') || entry.enclosed_name().is_none() {
-            return Err(t!("Недопустимый или повреждённый архив", "Invalid or damaged archive", tw: "封存檔無效或已損毀").into());
+            return Err(t!("Недопустимый или повреждённый архив", "Invalid or damaged archive", tw: "封存檔無效或已損毀", zh: "压缩包无效或已损坏").into());
         }
         if entry.is_dir() { continue; }
         let relative = &name[prefix.len()..];
@@ -31,22 +31,22 @@ fn extract(archive: &Path, output: &Path, file: File) -> Result<(), String> {
             continue;
         }
         if !seen.insert(relative.to_owned()) || !file.members.iter().any(|m| m.path == relative) {
-            return Err(t!("Недопустимый или повреждённый архив", "Invalid or damaged archive", tw: "封存檔無效或已損毀").into());
+            return Err(t!("Недопустимый или повреждённый архив", "Invalid or damaged archive", tw: "封存檔無效或已損毀", zh: "压缩包无效或已损坏").into());
         }
     }
-    if seen.len() != file.members.len() { return Err(t!("Недопустимый или повреждённый архив", "Invalid or damaged archive", tw: "封存檔無效或已損毀").into()); }
+    if seen.len() != file.members.len() { return Err(t!("Недопустимый или повреждённый архив", "Invalid or damaged archive", tw: "封存檔無效或已損毀", zh: "压缩包无效或已损坏").into()); }
     fs::create_dir(output).map_err(|e| e.to_string())?;
     for member in file.members {
         let name = format!("{prefix}{}", member.path);
         let entry = zip.by_name(&name).map_err(|e| e.to_string())?;
-        if entry.size() != member.bytes { return Err(t!("Недопустимый или повреждённый архив", "Invalid or damaged archive", tw: "封存檔無效或已損毀").into()); }
+        if entry.size() != member.bytes { return Err(t!("Недопустимый или повреждённый архив", "Invalid or damaged archive", tw: "封存檔無效或已損毀", zh: "压缩包无效或已损坏").into()); }
         let dest = output.join(member.path);
         if let Some(parent) = dest.parent() { fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
         let mut target = fs::OpenOptions::new().write(true).create_new(true).open(&dest).map_err(|e| e.to_string())?;
         let n = io::copy(&mut entry.take(member.bytes + 1), &mut target).map_err(|e| e.to_string())?;
         drop(target);
         if n != member.bytes || !catalog::check_file(&dest, member.bytes, Some(member.sha256)) {
-            return Err(t!("Недопустимый или повреждённый архив", "Invalid or damaged archive", tw: "封存檔無效或已損毀").into());
+            return Err(t!("Недопустимый или повреждённый архив", "Invalid or damaged archive", tw: "封存檔無效或已損毀", zh: "压缩包无效或已损坏").into());
         }
     }
     fs::write(output.join(".verified"), file.sha256).map_err(|e| e.to_string())
@@ -70,7 +70,7 @@ fn extract_weight(source: &Path, output: &Path, file: File) -> Result<(), String
 fn install(file: File, config: &Config, progress: &mut impl FnMut(&str)) -> Result<(), String> {
     if catalog::installed(file)? { return Ok(()); }
     let dest = catalog::package_path(file)?;
-    let parent = dest.parent().ok_or(t!("Недопустимый путь к пакету", "Invalid package path", tw: "套件路徑無效"))?;
+    let parent = dest.parent().ok_or(t!("Недопустимый путь к пакету", "Invalid package path", tw: "套件路徑無效", zh: "软件包路径无效"))?;
     fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     let stage = unique_stage(parent)?;
     let result = (|| {
@@ -80,7 +80,7 @@ fn install(file: File, config: &Config, progress: &mut impl FnMut(&str)) -> Resu
         for provider in config.order() {
             let Some(url) = config.url(provider, file) else { continue };
             let _ = fs::remove_file(&archive);
-            progress(&tf!("{} · {} · скачивание…", "{} · {} · downloading…", tw: "{} · {} · 下載中…", file.name, provider.label()));
+            progress(&tf!("{} · {} · скачивание…", "{} · {} · downloading…", tw: "{} · {} · 下載中…", zh: "{} · {} · 正在下载…", file.name, provider.label()));
             let mut cmd = Command::new(winrust_common::launch::system_program("curl.exe"));
             #[cfg(windows)]
             {
@@ -101,7 +101,7 @@ fn install(file: File, config: &Config, progress: &mut impl FnMut(&str)) -> Resu
             errors.push(format!("{} ({:?})", provider.label(), status.code()));
         }
         if !downloaded {
-            return Err(tf!("Не удалось скачать {}. {}", "Could not download {}. {}", tw: "無法下載 {}。{}", file.name, errors.join(", ")));
+            return Err(tf!("Не удалось скачать {}. {}", "Could not download {}. {}", tw: "無法下載 {}。{}", zh: "无法下载 {}。{}", file.name, errors.join(", ")));
         }
         let payload = stage.join("payload");
         if whisper_catalog::is_weight(file) { extract_weight(&archive, &payload, file)?; }

@@ -25,11 +25,10 @@ pub(super) fn svc_display(d: &Data, pid: u32) -> Option<String> {
 }
 
 pub(super) fn child_name(d: &Data, p: &Proc) -> String {
-    if p.name.eq_ignore_ascii_case("svchost.exe") {
-        if let Some(s) = svc_display(d, p.pid) {
+    if p.name.eq_ignore_ascii_case("svchost.exe")
+        && let Some(s) = svc_display(d, p.pid) {
             return trf!("rtaskmgr.service_host_2", s = s);
         }
-    }
     if let Some(t) = &p.title {
         return t.clone();
     }
@@ -95,6 +94,14 @@ pub(super) fn proc_row(d: &Data, key: String, depth: u8, name: String, members: 
     }
 }
 
+
+/// Group by the executable path already collected by the sampler; no additional filesystem lookup.
+pub(super) fn process_group_key(p: &Proc) -> String {
+    match p.exe.as_deref().filter(|e| !e.is_empty()) {
+        Some(path) => format!("image:{}", path.replace('/', "\\").to_lowercase()),
+        None => group_key(&p.name),
+    }
+}
 
 pub(super) fn is_webview(p: &Proc) -> bool {
     p.name.eq_ignore_ascii_case("msedgewebview2.exe")

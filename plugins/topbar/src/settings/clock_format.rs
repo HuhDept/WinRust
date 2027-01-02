@@ -36,7 +36,7 @@ fn save(f: Format) {
     let flags = f.seconds as u8 | (f.weekday as u8) << 1 | (f.inline as u8) << 2 | (f.date_first as u8) << 3 | (f.week as u8) << 4;
     let path = path();
     if path.is_none_or(|p| winrust_common::user_fs::write(p, [1, f.hour, f.date, flags]).is_err()) {
-        unsafe { MessageBoxW(WIN.get(), wide(t!("Не удалось сохранить", "Could not save", ar: "تعذّر الحفظ", tw: "無法儲存", zh: "无法保存", ja: "保存できません", ko: "저장 실패", de: "Speichern fehlgeschlagen", fr: "Échec de l’enregistrement", es: "Error al guardar", pt: "Falha ao salvar", cs: "Nelze uložit", tr: "Kaydedilemedi", uk: "Не вдалося зберегти", pl: "Nie udało się zapisać")).as_ptr(), wide(label()).as_ptr(), MB_ICONERROR); }
+        unsafe { MessageBoxW(WIN.get(), wide(tr!("topbar.could_not_save")).as_ptr(), wide(label()).as_ptr(), MB_ICONERROR); }
         return;
     }
     CURRENT.set(f);
@@ -64,7 +64,7 @@ fn localized(t: &SYSTEMTIME, pattern: &str, date: bool) -> String {
 
 /// "W52", short enough for the bar, as the user's language writes it.
 pub(crate) fn week_label(n: i32) -> String {
-    tf!("нед. {n}", "W{n}", ar: "W{n}", tw: "第{n}週", zh: "第{n}周", ja: "第{n}週", ko: "{n}주차", de: "KW {n}", fr: "S{n}", es: "sem. {n}", pt: "sem. {n}", cs: "{n}. týden", tr: "{n}. hafta", uk: "тиж. {n}", pl: "tydz. {n}")
+    trf!("topbar.w", n = n)
 }
 
 fn week_of(t: &SYSTEMTIME) -> i32 {
@@ -79,14 +79,19 @@ pub(crate) fn week(t: &SYSTEMTIME) -> Option<i32> {
 pub(crate) fn shows_week() -> bool { CURRENT.get().week }
 
 impl Format {
-    fn render(self, t: &SYSTEMTIME, (mut time, mut date): (String, String)) -> (String, String) {
-        let (y, m, d) = (t.wYear, t.wMonth, t.wDay);
+    fn time(self, t: &SYSTEMTIME, mut time: String) -> String {
         if self.hour == 12 {
             time = localized(t, if self.seconds { "hh:mm:ss tt" } else { "hh:mm tt" }, false);
         } else if self.hour == 24 {
             time = format!("{:02}:{:02}", t.wHour, t.wMinute);
             if self.seconds { time.push_str(&format!(":{:02}", t.wSecond)); }
         }
+        time
+    }
+
+    fn render(self, t: &SYSTEMTIME, (time, mut date): (String, String)) -> (String, String) {
+        let (y, m, d) = (t.wYear, t.wMonth, t.wDay);
+        let mut time = self.time(t, time);
         date = match self.date {
             1 => format!("{y:04}-{m:02}-{d:02}"),
             2 => format!("{d:02}/{m:02}/{y:04}"),
@@ -106,6 +111,11 @@ pub(crate) fn render(t: &SYSTEMTIME, original: (String, String), side: bool) -> 
     // On a narrow side bar the single line is drawn turned along the bar (see paint/side_clock.rs); on a wide side bar
     // with titles, and on a horizontal bar, it stays horizontal. No reason to drop the option on the side bar any more.
     Format { week: f.week && !side, inline: f.inline, ..f }.render(t, original)
+}
+
+/// The clock label alone, independent of the taskbar's date order or single-line layout.
+pub(crate) fn render_time(t: &SYSTEMTIME, original: String) -> String {
+    CURRENT.get().time(t, original)
 }
 
 // The width reservation follows the displayed format, not the live digits.
@@ -134,40 +144,40 @@ pub(crate) fn seconds() -> bool {
 }
 
 pub(super) fn label() -> &'static str {
-    t!("Часы", "Clock", ar: "الساعة", tw: "時鐘", zh: "时钟", ja: "時計", ko: "시계", de: "Uhr", fr: "Horloge", es: "Reloj", pt: "Relógio", cs: "Hodiny", tr: "Saat", uk: "Годинник", pl: "Zegar")
+    tr!("topbar.clock")
 }
 
 pub(super) fn rows() -> Vec<Row> {
     let f = CURRENT.get();
-    let system = t!("Системный", "System default", ar: "افتراضي النظام", tw: "系統預設", zh: "系统默认", ja: "システム既定", ko: "시스템 기본값", de: "Systemstandard", fr: "Système", es: "Predeterminado", pt: "Padrão", cs: "Výchozí", tr: "Sistem", uk: "Системний", pl: "Domyślny systemowy");
+    let system = tr!("topbar.system_default_2");
     let (a, b) = unsafe { clock_texts() };
     let hidden = crate::opt(Opt::NoClock) != 0;
-    let preview = if hidden { t!("Часы скрыты на панели", "Clock hidden on the taskbar", ar: "الساعة مخفية على شريط المهام", zh: "任务栏上的时钟已隐藏", tw: "工作列上的時鐘已隱藏", es: "Reloj oculto en la barra", ja: "タスクバーの時計は非表示です", pt: "Relógio oculto na barra", uk: "Годинник приховано на панелі", fr: "Horloge masquée sur la barre des tâches", de: "Uhr in der Taskleiste ausgeblendet", tr: "Saat görev çubuğunda gizli", pl: "Zegar ukryty na pasku zadań").into() } else if b.is_empty() { a } else { format!("{a}\n{b}") };
+    let preview = if hidden { tr!("topbar.clock_hidden_on_the_taskbar").into() } else if b.is_empty() { a } else { format!("{a}\n{b}") };
     let mut rows = vec![
-        head(t!("Пример", "Preview", ar: "معاينة", tw: "預覽", zh: "预览", ja: "プレビュー", ko: "미리 보기", de: "Vorschau", fr: "Aperçu", es: "Vista previa", pt: "Prévia", cs: "Náhled", tr: "Önizleme", uk: "Перегляд", pl: "Podgląd")),
+        head(tr!("topbar.preview")),
         Row::new(preview, Kind::Note, |_| {}),
-        toggle(t!("Показывать часы на панели", "Show clock on the taskbar", ar: "إظهار الساعة على شريط المهام", zh: "在任务栏显示时钟", tw: "在工作列顯示時鐘", es: "Mostrar el reloj en la barra", ja: "タスクバーに時計を表示", pt: "Mostrar relógio na barra", uk: "Показувати годинник на панелі", fr: "Afficher l’horloge sur la barre des tâches", de: "Uhr in der Taskleiste anzeigen", tr: "Saati görev çubuğunda göster", pl: "Pokazuj zegar na pasku zadań"), !hidden, || {
+        toggle(tr!("topbar.show_clock_on_the_taskbar"), !hidden, || {
             flip(Opt::NoClock);
             unsafe { relook(true); }
         }),
-        choice(t!("Время", "Time", ar: "الوقت", tw: "時間", zh: "时间", ja: "時刻", ko: "시간", de: "Zeit", fr: "Heure", es: "Hora", pt: "Hora", cs: "Čas", tr: "Zaman", uk: "Час", pl: "Czas"), &[(0, system.into()), (12, "12 h".into()), (24, "24 h".into())], f.hour,
+        choice(tr!("topbar.time"), &[(0, system.into()), (12, "12 h".into()), (24, "24 h".into())], f.hour,
             move |hour| save(Format { hour, ..f })),
-        choice(t!("Дата", "Date", ar: "التاريخ", tw: "日期", zh: "日期", ja: "日付", ko: "날짜", de: "Datum", fr: "Date", es: "Fecha", pt: "Data", cs: "Datum", tr: "Tarih", uk: "Дата", pl: "Data"), &[(0, system.into()), (1, "Y-M-D".into()), (2, "D/M/Y".into()), (3, t!("ROC (Миньго)", "ROC (Minguo)", ar: "ROC (Minguo)", tw: "民國", zh: "民国", ja: "民国", ko: "ROC", de: "ROC", fr: "ROC", es: "ROC (Minguo)", pt: "ROC (Minguo)", cs: "ROC", tr: "ROC", uk: "ROC (Міньґо)", pl: "ROC (Minguo)").into())], f.date,
+        choice(tr!("topbar.date"), &[(0, system.into()), (1, "Y-M-D".into()), (2, "D/M/Y".into()), (3, tr!("topbar.roc_minguo").into())], f.date,
             move |date| save(Format { date, ..f })),
     ];
     if f.hour != 0 {
-        rows.push(toggle(t!("Секунды", "Seconds", ar: "الثواني", tw: "顯示秒數", zh: "显示秒数", ja: "秒を表示", ko: "초 표시", de: "Sekunden", fr: "Secondes", es: "Segundos", pt: "Segundos", cs: "Sekundy", tr: "Saniye", uk: "Секунди", pl: "Sekundy"), f.seconds, move || save(Format { seconds: !f.seconds, ..f })));
+        rows.push(toggle(tr!("topbar.seconds"), f.seconds, move || save(Format { seconds: !f.seconds, ..f })));
     }
     rows.extend([
-        toggle(t!("День недели", "Weekday", ar: "يوم الأسبوع", tw: "顯示星期", zh: "显示星期", ja: "曜日", ko: "요일", de: "Wochentag", fr: "Jour de la semaine", es: "Día de la semana", pt: "Dia da semana", cs: "Den v týdnu", tr: "Haftanın günü", uk: "День тижня", pl: "Dzień tygodnia"), f.weekday, move || save(Format { weekday: !f.weekday, ..f })),
-        toggle(t!("Номер недели", "Week number", ar: "رقم الأسبوع", tw: "顯示週數", zh: "显示周数", ja: "週番号", ko: "주 번호", de: "Kalenderwoche", fr: "Numéro de semaine", es: "Número de semana", pt: "Número da semana", cs: "Číslo týdne", tr: "Hafta numarası", uk: "Номер тижня", pl: "Numer tygodnia"), f.week, move || save(Format { week: !f.week, ..f })),
-        toggle(t!("Сначала дата", "Date first", ar: "التاريخ أولًا", tw: "日期在前", zh: "日期在前", ja: "日付を先に表示", ko: "날짜 먼저", de: "Datum zuerst", fr: "Date en premier", es: "Fecha primero", pt: "Data primeiro", cs: "Nejdříve datum", tr: "Önce tarih", uk: "Спочатку дата", pl: "Najpierw data"), f.date_first, move || save(Format { date_first: !f.date_first, ..f })),
-        toggle(t!("В одну строку", "Single line", ar: "سطر واحد", tw: "合併成一行", zh: "合并为一行", ja: "1 行で表示", ko: "한 줄", de: "Eine Zeile", fr: "Une ligne", es: "Una línea", pt: "Uma linha", cs: "Jeden řádek", tr: "Tek satır", uk: "Один рядок", pl: "Jeden wiersz"), f.inline, move || save(Format { inline: !f.inline, ..f })),
-        head(t!("Календарь", "Calendar", ja: "カレンダー", pt: "Calendário", zh: "日历", cs: "Kalendář", es: "Calendario", de: "Kalender", fr: "Calendrier", tr: "Takvim", tw: "行事曆", ko: "달력", uk: "Календар", pl: "Kalendarz")),
-        toggle(t!("Крупные часы с секундами в календаре", "Live clock with seconds in calendar", ja: "カレンダーに秒付きデジタル時計を表示", pt: "Relógio ao vivo com segundos no calendário", zh: "在日历顶部显示带秒的实时时钟", cs: "Živé hodiny se sekundami v kalendáři", es: "Reloj en vivo con segundos en el calendario", de: "Große Live-Uhr mit Sekunden im Kalender", fr: "Horloge en direct avec secondes dans le calendrier", tr: "Takvimde saniyeli canlı saat", tw: "在行事曆頂部顯示含秒數的即時時鐘", ko: "달력에 초가 포함된 실시간 시계 표시", uk: "Великий живий годинник із секундами в календарі", pl: "Zegar z sekundami w kalendarzu"), crate::opt(Opt::CalClock) != 0, || flip(Opt::CalClock)),
-        toggle(t!("Скрыть напоминания в календаре", "Hide reminders in calendar", ja: "カレンダーのリマインダーを非表示", pt: "Ocultar lembretes no calendário", zh: "隐藏日历中的提醒", cs: "Skrýt připomenutí v kalendáři", es: "Ocultar recordatorios en el calendario", de: "Erinnerungen im Kalender ausblenden", fr: "Masquer les rappels dans le calendrier", tr: "Takvimde anımsatıcıları gizle", tw: "隱藏行事曆中的提醒", ko: "달력에서 알림(리마인더) 숨기기", uk: "Приховати нагадування в календарі", pl: "Ukryj przypomnienia w kalendarzu"), crate::opt(Opt::CalNoReminders) != 0, || flip(Opt::CalNoReminders)),
-        toggle(t!("Скрыть уведомления в календаре", "Hide notifications in calendar", ja: "カレンダーの通知を非表示", pt: "Ocultar notificações no calendário", zh: "隐藏日历中的通知", cs: "Skrýt oznámení v kalendáři", es: "Ocultar notificaciones en el calendario", de: "Benachrichtigungen im Kalender ausblenden", fr: "Masquer les notifications dans le calendrier", tr: "Takvimde bildirimleri gizle", tw: "隱藏行事曆中的通知", ko: "달력에서 알림 센터 숨기기", uk: "Приховати сповіщення в календарі", pl: "Ukryj powiadomienia w kalendarzu"), crate::opt(Opt::CalNoNotifs) != 0, || flip(Opt::CalNoNotifs)),
-        toggle(t!("Плавная смена месяцев в календаре", "Months glide in the calendar", ar: "انتقال سلس بين الأشهر في التقويم", ja: "カレンダーの月をなめらかに切り替える", pt: "Os meses deslizam no calendário", zh: "日历月份平滑切换", es: "Los meses se deslizan en el calendario", de: "Sanfter Monatswechsel im Kalender", fr: "Les mois glissent dans le calendrier", tr: "Takvimde aylar kayarak geçsin", tw: "日曆月份平滑切換", ko: "달력의 월을 부드럽게 전환", uk: "Плавна зміна місяців у календарі", pl: "Płynne przewijanie miesięcy w kalendarzu"), opt(Opt::CalJump) == 0, || flip(Opt::CalJump)),
+        toggle(tr!("topbar.weekday"), f.weekday, move || save(Format { weekday: !f.weekday, ..f })),
+        toggle(tr!("topbar.week_number"), f.week, move || save(Format { week: !f.week, ..f })),
+        toggle(tr!("topbar.date_first"), f.date_first, move || save(Format { date_first: !f.date_first, ..f })),
+        toggle(tr!("topbar.single_line"), f.inline, move || save(Format { inline: !f.inline, ..f })),
+        head(tr!("topbar.calendar")),
+        toggle(tr!("topbar.live_clock_with_seconds_in_calendar"), crate::opt(Opt::CalClock) != 0, || flip(Opt::CalClock)),
+        toggle(tr!("topbar.hide_reminders_in_calendar"), crate::opt(Opt::CalNoReminders) != 0, || flip(Opt::CalNoReminders)),
+        toggle(tr!("topbar.hide_notifications_in_calendar"), crate::opt(Opt::CalNoNotifs) != 0, || flip(Opt::CalNoNotifs)),
+        toggle(tr!("topbar.months_glide_in_the_calendar"), opt(Opt::CalJump) == 0, || flip(Opt::CalJump)),
     ]);
     rows
 }
@@ -246,6 +256,34 @@ mod tests {
         assert_eq!(render(&t, old, true), ("08:12".into(), "date".into()));
     }
 
+    #[test]
+    fn island_time_is_independent_of_taskbar_layout() {
+        let mut t: SYSTEMTIME = unsafe { zeroed() };
+        (t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond) = (2026, 12, 31, 9, 8, 7);
+        let original = ("system time".to_string(), "system date".to_string());
+        let old = CURRENT.get();
+        for hour in [0, 12, 24] {
+            for seconds in [false, true] {
+                let base = Format { hour, date: 1, seconds, ..Format::default() };
+                let expected = base.time(&t, original.0.clone());
+                if hour == 0 { assert_eq!(expected, original.0); }
+                if hour == 24 { assert_eq!(expected, if seconds { "09:08:07" } else { "09:08" }); }
+                if hour == 12 { assert!(expected.contains(if seconds { "09:08:07" } else { "09:08" })); }
+                for date_first in [false, true] {
+                    for inline in [false, true] {
+                        let f = Format { date_first, inline, ..base };
+                        CURRENT.set(f);
+                        assert_eq!(render_time(&t, original.0.clone()), expected);
+                        let date = "2026-12-31".to_string();
+                        let (first, second) = if date_first { (date, expected.clone()) } else { (expected.clone(), date) };
+                        let pair = if inline { (format!("{first}  {second}"), String::new()) } else { (first, second) };
+                        assert_eq!(render(&t, original.clone(), false), pair);
+                    }
+                }
+            }
+        }
+        CURRENT.set(old);
+    }
     #[test]
     fn default_and_compact() {
         let t = unsafe { std::mem::zeroed() };

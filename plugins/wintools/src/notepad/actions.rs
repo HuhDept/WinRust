@@ -68,8 +68,8 @@ pub(super) fn choose_font() {
     c.lStructSize = size_of::<CHOOSEFONTW>() as u32;
     c.hwndOwner = main_h();
     c.lpLogFont = &mut lf;
-    c.Flags = CF_SCREENFONTS | CF_INITTOLOGFONTSTRUCT;
-    if unsafe { ChooseFontW(&mut c) } != 0 && set_editor_font(lf) {
+    c.Flags = CF_SCREENFONTS | CF_INITTOLOGFONTSTRUCT | CF_NOVERTFONTS;
+    if unsafe { ChooseFontW(&mut c) } != 0 && super::face::horizontal_face(&mut lf) && set_editor_font(lf) {
         super::face::keep(&lf);
     }
 }
@@ -113,13 +113,9 @@ pub(super) fn command(id: usize) {
         3 => { save(false); }
         4 => { save(true); }
         5 => close_all(),
-        6 => {
-            if ask_find() {
-                moves::search(false);
-            }
-        }
-        7 => moves::search(unsafe { GetKeyState(VK_SHIFT as i32) } < 0), // Shift+F3 comes as F3
-        25 => moves::search(true),
+        6 => super::find::open(),
+        7 => moves::search(unsafe { GetKeyState(VK_SHIFT as i32) } < 0, main_h()), // Shift+F3 comes as F3
+        25 => moves::search(true, main_h()),
         26 => moves::go_to_line(),
         27 => moves::insert_now(),
         8 => { send(edit(), EM_SETSEL, 0, -1); }
@@ -227,8 +223,8 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                     sync_view_menu();
                 }
                 drop_menu(id - MENUS);
-            } else if code == BN_CLICKED {
-                if let Some(i) = tab_index(lp) {
+            } else if code == BN_CLICKED
+                && let Some(i) = tab_index(lp) {
                     // the cross at the tab's right end closes it
                     let mut at = POINT { x: 0, y: 0 };
                     unsafe {
@@ -242,7 +238,6 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                         close_tab(i);
                     }
                 }
-            }
         }
         WM_COMMAND => command(wp & 0xffff),
         WM_PARENTNOTIFY if wp as u32 & 0xffff == WM_MBUTTONDOWN => {

@@ -253,7 +253,7 @@ unsafe extern "system" fn window_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM,
         return 0;
     }
     // Windows' light or dark mode changed: only the first window asked sees it, so that one tells the rest, itself too
-    if (msg == WM_THEMECHANGED || (msg == WM_SETTINGCHANGE && wp == 0)) && style::refresh_windows_look() {
+    if (msg == WM_THEMECHANGED || msg == 0x0320 || (msg == WM_SETTINGCHANGE && wp == 0)) && style::refresh_windows_look() {
         unsafe { EnumThreadWindows(GetCurrentThreadId(), Some(post_restyle), 0) };
     }
     unsafe {

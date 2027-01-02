@@ -108,8 +108,8 @@ pub(super) unsafe fn on_dirsize(h: HWND, wp: WPARAM) -> LRESULT {
             if let Some(i) = row { put(list, LVM_REDRAWITEMS, i, i as isize); }
             if !desk() && !ui::searching() {
                 ui::folder_size_fits(main, n);
-                // sorted by Size: sort again once the burst of sizes settles, with the same items selected
-                if SORT_COL.load(Relaxed) == 3 { SetTimer(h, RESORT_TIMER, 120, None); }
+                // sorted by Size: debounce resort until the burst of folder sizes settles so rows don't jump repeatedly
+                if SORT_COL.load(Relaxed) == 3 { SetTimer(h, RESORT_TIMER, 750, None); }
             }
             details::refresh();
         }
@@ -127,6 +127,7 @@ pub(super) unsafe fn on_go(h: HWND, wp: WPARAM) -> LRESULT {
         let query = if ui::asking() { Some(text.trim_start_matches('?')) } else { text.strip_prefix('?') };
         if let Some(q) = query {
             if !q.trim().is_empty() { search(h, q.trim()); SetFocus(list); return 0; } // keep the query in the bar
+            if ui::search_paths() { nav(h, true); } // submitting a cleared query leaves the hits just like Back
         } else if is_this_pc_address(text) || text.eq_ignore_ascii_case(pc_label()) {
             load(h, THIS_PC.into());
         } else if is_home_address(text) || text.eq_ignore_ascii_case(home_label()) {
@@ -186,7 +187,7 @@ pub(super) unsafe fn on_timer(h: HWND, wp: WPARAM) -> Option<LRESULT> {
                 KillTimer(h, RESORT_TIMER);
                 let col = SORT_COL.load(Relaxed);
                 // a name box was open: try again shortly
-                if matches!(col, 3 | 4) && !resort_by_column(ST.with_borrow(|st| st.list), col) { SetTimer(h, RESORT_TIMER, 300, None); }
+                if matches!(col, 3 | 4 | 6) && !resort_by_column(ST.with_borrow(|st| st.list), col) { SetTimer(h, RESORT_TIMER, 300, None); }
                 return Some(0);
             }
             _ => {}

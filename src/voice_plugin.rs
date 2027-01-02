@@ -20,7 +20,7 @@ mod tests {
 
     #[test]
     fn registry_text_is_translated() {
-        let languages = [Lang::Cs, Lang::Es, Lang::De, Lang::Fr, Lang::Tr, Lang::ZhTw, Lang::Ko, Lang::Uk, Lang::Ar, Lang::Pl];
+        let languages = [Lang::Ru, Lang::Ja, Lang::Pt, Lang::Zh, Lang::Cs, Lang::Es, Lang::De, Lang::Fr, Lang::Tr, Lang::ZhTw, Lang::Ko, Lang::Uk, Lang::Ar, Lang::Pl, Lang::Id, Lang::Nl, Lang::It, Lang::Lo];
         for lang in languages {
             for text in [VOICE_PLUGIN.title.1, VOICE_PLUGIN.desc.1, VOICE_PLUGIN.warn.1] {
                 assert!(tables::text(lang, text).is_some(), "{lang:?}: {text}");

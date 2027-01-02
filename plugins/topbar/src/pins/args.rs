@@ -3,7 +3,7 @@
 use super::*;
 
 /// Steam's store window belongs to its CEF helper. Only the client can start a fresh session.
-fn steam_client(exe: &str, is_file: impl FnOnce(&str) -> bool) -> Option<String> {
+pub(crate) fn steam_client(exe: &str, is_file: impl FnOnce(&str) -> bool) -> Option<String> {
     let helper = exe.strip_suffix(r"\steamwebhelper.exe")?;
     let (root, _) = helper.rsplit_once(r"\bin\cef\")?;
     let client = format!(r"{root}\steam.exe");

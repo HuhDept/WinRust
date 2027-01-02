@@ -7,7 +7,7 @@ use super::*;
 use super::workarea::{bar_rect_edge, work_edge};
 #[cfg(test)]
 use super::workarea::{bar_rect, work};
-use windows_sys::Win32::Graphics::Gdi::{EnumDisplayMonitors, HMONITOR, MONITORINFOEXW, MonitorFromPoint};
+use windows_sys::Win32::Graphics::Gdi::{EnumDisplayMonitors, HMONITOR, MONITORINFO, MONITORINFOEXW, MonitorFromPoint};
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI, SetThreadDpiAwarenessContext};
 
 mod dock; // the Oxid dock on these monitors
@@ -155,14 +155,22 @@ pub(super) const PER_MONITOR_V2: isize = -4; // DPI_AWARENESS_CONTEXT_PER_MONITO
 /// Runs `f` as the bar window `hwnd` of one monitor: per-monitor aware, so a pixel is a real pixel and `sc` scales by that
 /// monitor's own DPI. The window used to be drawn at the primary monitor's scale and stretched by Windows, which made a
 /// portrait monitor at 175 % soft and its icons and spacing differ from the main bar; drawn natively it is as sharp as that.
-pub(super) unsafe fn at_monitor<R>(hwnd: HWND, f: impl FnOnce() -> R) -> R {
+pub(crate) unsafe fn at_monitor<R>(hwnd: HWND, f: impl FnOnce() -> R) -> R {
     let ctx = SetThreadDpiAwarenessContext(PER_MONITOR_V2 as _);
     let dpi = GetDpiForWindow(hwnd);
     let scale = SCALE.replace(if dpi == 0 { SCALE.get() } else { dpi as f32 / 96.0 });
     if DEPTH.replace(DEPTH.get() + 1) == 0 {
         BASE.set(scale);
     }
-    let out = f();
+    let mut mi: MONITORINFO = zeroed();
+    mi.cbSize = size_of::<MONITORINFO>() as u32;
+    let mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+    let screen = if !mon.is_null() && GetMonitorInfoW(mon, &mut mi) != 0 {
+        [mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right, mi.rcMonitor.bottom]
+    } else {
+        crate::barmon::rect()
+    };
+    let out = crate::barmon::with_screen_px(screen, f);
     DEPTH.set(DEPTH.get() - 1);
     SCALE.set(scale);
     SetThreadDpiAwarenessContext(ctx);
@@ -316,6 +324,9 @@ pub(super) fn button_box(b: [i32; 4], c: i32, vert: bool) -> RECT {
 }
 
 pub(crate) unsafe fn raise() {
+    if crate::fullscreen::capture_overlay_active() {
+        return;
+    }
     for (w, _) in bars() {
         if IsWindowVisible(w) != 0 {
             SetWindowPos(w, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);

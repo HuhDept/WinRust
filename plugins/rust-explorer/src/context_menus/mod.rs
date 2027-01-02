@@ -1,0 +1,385 @@
+//! rust-explorer: the context menus and "open terminal here".
+//! (split out of main.rs; shares its items through `super::*`).
+
+use super::*;
+
+mod custom;
+pub(crate) mod eject;
+mod image_rotate;
+mod launch;
+mod nav;
+mod send_to;
+pub(crate) mod terminals;
+pub(super) use launch::*;
+pub(super) use nav::*;
+
+/// The toolbar's New menu. `at`: the screen point under the button (None: at the pointer).
+pub(super) fn new_menu(h: HWND, at: Option<POINT>) {
+    unsafe {
+        let m = CreatePopupMenu();
+        let choices = newfile::populate(m);
+        let id = menu::track_at(h, m, at);
+        choices.run(h, id);
+    }
+}
+
+/// The menu for rows inside a zip. They are no shell items, so this is a small menu of our own.
+pub(super) fn zip_menu(h: HWND, paths: &[PathBuf], at: Option<POINT>) {
+    let id = unsafe {
+        let m = CreatePopupMenu();
+        let items = [
+            (1usize, "\u{E8E5}", tr!("rust_explorer.open_2")),
+            (2, "\u{E8C8}", tr!("rust_explorer.copy_3")),
+            (3, "\u{E896}", tr!("rust_explorer.extract_here")),
+        ];
+        for (i, glyph, label) in items { menu::item(m, i, glyph, label, false); }
+        menu::track_at(h, m, at)
+    };
+    let Some((arc, names)) = zip_names(paths) else { return };
+    match id {
+        1 => if let [p] = paths {
+            let is_dir = ST.with_borrow(|st| st.rows.iter().any(|r| r.dir && crate::exact::row_path(&st.dir, &r.name) == *p));
+            unsafe { activate(h, p.clone(), is_dir) };
+        },
+        2 => copy_paths(h, paths, false),
+        3 => {
+            // next to the archive, in a new folder named after it
+            let Some(parent) = arc.parent() else { return };
+            let out = jobs::free_name(parent, &jobs::archive_stem(&arc), true);
+            jobs::extract_names(h as isize, arc, names, out);
+        }
+        _ => {}
+    }
+}
+
+
+/// The short menu for the selection: WinRust's own, ordered by `%APPDATA%\WinRust\context-menu.txt`.
+fn quick_menu(
+    h: HWND,
+    paths: &[PathBuf],
+    extra: &[(u32, &str)],
+    shortcut: bool,
+    at: Option<POINT>,
+) -> (u32, Vec<share::ShareEntry>, Vec<goto::GotoEntry>, Vec<custom::CustomChoice>, Vec<send_to::SendToEntry>, sh::QuickExtensions) {
+    custom::run_quick_menu(h, paths, extra, shortcut, at)
+}
+
+pub(super) fn rename_label() -> &'static str { tr!("rust_explorer.rename") }
+
+/// Windows 10's Delete row: the Chinese menus show its key as "(D)"; pressing D while the menu is open deletes.
+pub(super) fn delete_label() -> &'static str { tr!("rust_explorer.delete") }
+
+/// WinRust's own Start pins cover shortcut and program entries; the bar reloads its list when Start opens.
+fn is_start_pin_candidate(path: &Path) -> bool {
+    path.is_file() && path.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk") || e.eq_ignore_ascii_case("exe"))
+}
+
+fn start_pin_label(path: &Path) -> &'static str {
+    if start_pins::is_pinned(path) {
+        tr!("rust_explorer.unpin_from_start")
+    } else {
+        tr!("rust_explorer.pin_to_start")
+    }
+}
+
+/// The switch in the folder menu and in the desktop's View menu (#1425).
+pub(super) fn full_menu_label() -> &'static str {
+    tr!("rust_explorer.show_the_full_windows_menu_on_right_clic")
+}
+
+/// (offers "Run as administrator", offers "Edit"), by extension: the types Windows registers those verbs for.
+fn script_verbs(path: &Path) -> (bool, bool) {
+    let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    let script = matches!(ext.as_str(), "bat" | "cmd" | "ps1");
+    (matches!(ext.as_str(), "bat" | "cmd" | "exe" | "msc"), script)
+}
+
+fn run_verb(h: HWND, path: &Path, verb: &str) {
+    let (f, v) = (w(&path.to_string_lossy()), w(verb));
+    let dir = path.parent().map(|d| w(&d.to_string_lossy()));
+    let mut sei: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
+    sei.cbSize = size_of::<SHELLEXECUTEINFOW>() as u32;
+    if is_lnk(path) { sei.fMask = SEE_MASK_INVOKEIDLIST; } // resolve shell-link context verbs
+    sei.hwnd = h;
+    sei.lpVerb = v.as_ptr(); sei.lpFile = f.as_ptr(); sei.nShow = SW_SHOWNORMAL;
+    sei.lpDirectory = dir.as_ref().map_or(ptr::null(), |d| d.as_ptr());
+    unsafe { ShellExecuteExW(&mut sei) }; // failures and a refused UAC prompt are reported by the Shell itself
+}
+
+/// "Run with PowerShell": Windows 11 registers the verb as "Windows.PowerShell.Run", Windows 10 as the .ps1
+/// ProgID's shell key "0" — there the Windows 11 name has no registration and the Shell reports a
+/// file-association error (#4809).
+fn run_ps(h: HWND, path: &Path) {
+    let verb = ps_run_verb(verb_probed(path, "Windows.PowerShell.Run"), verb_probed(path, "0"));
+    run_verb(h, path, verb);
+}
+
+/// Checks whether every selected file has a registered Shell "print" verb (deduplicating extensions).
+pub(super) fn can_print_paths(paths: &[PathBuf]) -> bool {
+    if paths.is_empty() || paths.len() > MOST || !paths.iter().all(|p| p.is_file()) {
+        return false;
+    }
+    let mut checked = std::collections::HashSet::new();
+    for p in paths {
+        let Some(ext) = p.extension().and_then(|e| e.to_str()) else { return false };
+        let key = ext.to_ascii_lowercase();
+        if checked.insert(key) && !matches!(verb_probed(p, "print"), VerbProbe::Found) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Whether the Shell's association data for a file type answers for a verb: found, confirmed absent, or not answerable.
+enum VerbProbe { Found, Missing, Unreadable }
+
+/// Asks the Shell, by the selected file's leading-dot extension (the documented form, as rust-settings resolves
+/// defaults), what a verb would run — the effective ProgID included, so a re-associated file type answers with its
+/// current verbs (#4809). Sized in two calls like default_apps' `resolved_exe`.
+fn verb_probed(path: &Path, verb: &str) -> VerbProbe {
+    let (ext, v) = (w(&format!(".{}", path.extension().map(|e| e.to_string_lossy()).unwrap_or_default())), w(verb));
+    let mut len = 0u32;
+    let hr = unsafe { AssocQueryStringW(ASSOCF_NONE, ASSOCSTR_COMMAND, ext.as_ptr(), v.as_ptr(), ptr::null_mut(), &mut len) };
+    if hr != 0 && hr != 1 { return classified(hr, None); }
+    if !sized(len) { return VerbProbe::Unreadable; }
+    let mut buf = vec![0u16; len as usize];
+    let hr = unsafe { AssocQueryStringW(ASSOCF_NONE, ASSOCSTR_COMMAND, ext.as_ptr(), v.as_ptr(), buf.as_mut_ptr(), &mut len) };
+    let command = String::from_utf16_lossy(&buf[..buf.iter().position(|&c| c == 0).unwrap_or(buf.len())]);
+    classified(hr, Some(command.as_str()))
+}
+
+/// The command length the Shell sized, within the cap default_apps reads with: none or oversized is no answer.
+fn sized(len: u32) -> bool { matches!(len, 1..=4096) }
+
+/// A verb is registered only when the Shell read a non-empty command for it; the two not-found codes confirm the
+/// verb is not registered; anything else — an empty command, a failed read — is no answer to switch verbs on.
+fn classified(hr: i32, command: Option<&str>) -> VerbProbe {
+    if hr == 0 && command.is_some_and(|c| !c.is_empty()) { return VerbProbe::Found }
+    if confirmed_absent(hr) { return VerbProbe::Missing }
+    VerbProbe::Unreadable
+}
+
+/// The two codes the Shell answers with when a file type has no such verb.
+fn confirmed_absent(hr: i32) -> bool {
+    hr == (0x8007_0000 | ERROR_NO_ASSOCIATION) as i32 || hr == (0x8007_0000 | ERROR_FILE_NOT_FOUND) as i32
+}
+
+/// The verb to pass to ShellExecute: only a "0" the file's own association confirms switches away from
+/// "Windows.PowerShell.Run", the verb this menu always used; an unreadable answer is no proof of absence.
+fn ps_run_verb(ps_run: VerbProbe, zero: VerbProbe) -> &'static str {
+    if matches!((ps_run, zero), (VerbProbe::Missing, VerbProbe::Found)) { "0" } else { "Windows.PowerShell.Run" }
+}
+
+#[cfg(test)]
+#[test]
+fn the_ps_run_verb_switches_only_on_a_confirmed_registration() {
+    use VerbProbe::{Found, Missing, Unreadable};
+    assert_eq!(ps_run_verb(Found, Found), "Windows.PowerShell.Run");
+    assert_eq!(ps_run_verb(Found, Missing), "Windows.PowerShell.Run"); // a customized ProgID with the verb: keep it
+    assert_eq!(ps_run_verb(Found, Unreadable), "Windows.PowerShell.Run");
+    assert_eq!(ps_run_verb(Missing, Found), "0"); // Windows 10: the ProgID's shell key "0"
+    assert_eq!(ps_run_verb(Missing, Missing), "Windows.PowerShell.Run"); // neither confirmed: keep the old verb
+    assert_eq!(ps_run_verb(Missing, Unreadable), "Windows.PowerShell.Run");
+    assert_eq!(ps_run_verb(Unreadable, Found), "Windows.PowerShell.Run"); // unreadable is not absence
+    assert_eq!(ps_run_verb(Unreadable, Missing), "Windows.PowerShell.Run");
+    assert_eq!(ps_run_verb(Unreadable, Unreadable), "Windows.PowerShell.Run");
+}
+
+#[cfg(test)]
+#[test]
+fn classification_follows_the_shells_answer() {
+    use VerbProbe::{Found, Missing, Unreadable};
+    let (no_assoc, not_found) = ((0x8007_0000 | ERROR_NO_ASSOCIATION) as i32, (0x8007_0000 | ERROR_FILE_NOT_FOUND) as i32);
+    assert!(matches!(classified(no_assoc, None), Missing)); // the sizing call already knows the verb is not registered
+    assert!(matches!(classified(not_found, None), Missing));
+    assert!(matches!(classified(0, Some(r"powershell.exe -file %1")), Found));
+    assert!(matches!(classified(0, Some("")), Unreadable)); // an empty command is no registration
+    assert!(matches!(classified(1, Some("sized but the read failed")), Unreadable)); // S_FALSE from the read call
+    assert!(matches!(classified((0x8007_0000 | ERROR_INSUFFICIENT_BUFFER) as i32, Some("")), Unreadable));
+    assert!(matches!(classified(E_FAIL, None), Unreadable));
+    assert!(sized(1) && sized(4096) && !sized(0) && !sized(4097));
+}
+
+#[cfg(test)]
+#[test]
+fn the_shell_answers_for_the_effective_association() {
+    sh::init();
+    // a verb no file type registers probes as absent
+    assert!(matches!(verb_probed(Path::new("x.ps1"), "WinRust.NoSuchVerb4809"), VerbProbe::Missing));
+    // the Shell's own way to run a program: a positive control no app choice removes
+    assert!(matches!(verb_probed(Path::new("x.exe"), "open"), VerbProbe::Found));
+}
+
+/// The folder `item` is worked on in. A search hit lies anywhere, not in `dir`, the folder the search started from. Elsewhere it
+/// stays `dir`: the desktop also shows the public desktop's items, whose own folder needs an administrator.
+fn item_folder<'a>(dir: &'a Path, item: &'a Path, searching: bool) -> &'a Path {
+    if searching { item.parent().unwrap_or(dir) } else { dir }
+}
+
+#[cfg(test)]
+#[test]
+fn a_search_hit_is_worked_on_in_its_own_folder() {
+    let (root, hit) = (Path::new(r"C:\"), Path::new(r"C:\Users\me\Downloads\photos.zip"));
+    assert_eq!(item_folder(root, hit, true), Path::new(r"C:\Users\me\Downloads"));
+    assert_eq!(item_folder(Path::new(THIS_PC), hit, true), Path::new(r"C:\Users\me\Downloads"));
+    let (desktop, public) = (Path::new(r"C:\Users\me\Desktop"), Path::new(r"C:\Users\Public\Desktop\tool.zip"));
+    assert_eq!(item_folder(desktop, public, false), desktop);
+}
+
+/// The menu for the selection: the short one first, the shell's own behind "Show more options".
+pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT>) {
+    if zipx::split_zip(dir).is_some() { return zip_menu(h, paths, at); }
+    let searching = ui::searching();
+    let own = paths.first().map_or(dir, |p| item_folder(dir, p, searching));
+    let here = match paths { [p] if p.is_dir() => p.as_path(), _ => own };
+    let custom_terms = if console_dir(here) { terminals::load_entries() } else { Vec::new() };
+    let screens = match paths { [p] if is_wallpaper_image(p) => screen_wallpaper_items(), _ => Vec::new() };
+    let mut extra = vec![
+        (MENU_CMD, cmd_label()),
+        (MENU_ZIP, tr!("rust_explorer.compress_to_zip")),
+    ];
+    if can_make_shortcuts(paths, dir) { extra.insert(0, (MENU_SHORTCUT_DESKTOP, send_to_desktop_label())); }
+    if !desk() && matches!(paths, [p] if p.is_dir()) { extra.insert(0, (MENU_OPEN_TAB, open_tab_label())); }
+    if !paths.is_empty() && code().is_some() && (paths.len() == 1 || paths.iter().all(|p| p.is_file())) {
+        extra.insert(1, (MENU_CODE, code_label()));
+    }
+    let loc_target = location_target(dir, paths, searching, ui::recent());
+    if loc_target.is_some() {
+        let mut loc = vec![(MENU_LOCATION, open_location_label())];
+        if !desk() { loc.push((MENU_LOCATION_WIN, open_location_new_window_label())); }
+        let idx = extra.iter().position(|(id, _)| *id == MENU_OPEN_TAB).map_or(0, |i| i + 1);
+        extra.splice(idx..idx, loc);
+    }
+    if console_dir(here) {
+        for e in custom_terms.iter().rev() { extra.insert(1, (e.id, e.terminal.label.as_str())); }
+        if wt().is_some() { extra.insert(1, (MENU_TERM, term_label())); }
+        extra.splice(1..1, [(MENU_CMD_ADMIN, cmd_admin_label()), (MENU_PS_ADMIN, ps_admin_label())]);
+    } else {
+        extra.retain(|(id, _)| *id != MENU_CMD);
+    }
+    if paths.iter().all(|p| p.is_file() && jobs::is_archive(p)) {
+        extra.insert(0, (MENU_EXTRACT, tr!("rust_explorer.extract_here")));
+    }
+    // the shell menu has no Rename here (it needs the shell's own folder view to answer it): the same command as F2
+    if !paths.is_empty() { extra.push((MENU_RENAME, rename_label())); }
+    // the shell's "Set as desktop background" needs Explorer's own verb handler (#571)
+    if let [p] = paths && is_wallpaper_image(p) { extra.push((MENU_WALLPAPER, tr!("rust_explorer.set_as_desktop_background"))); }
+    extra.extend(screens.iter().map(|(id, label)| (*id, label.as_str())));
+    let pin = match paths { [path] => ui::pin_action(path), _ => None };
+    if let Some(action) = pin { extra.push((MENU_PIN, action.label())); }
+    if let [path] = paths && is_start_pin_candidate(path) { extra.push((MENU_START_PIN, start_pin_label(path))); }
+    if matches!(paths, [p] if p.is_dir()) { extra.push((MENU_LABEL, labels::menu_label())); }
+    if can_calc_folder_sizes(dir) && ST.with_borrow(|st| !folder_names_for(dir, &st.rows, paths).is_empty()) {
+        extra.push((MENU_CALC_SIZE, calc_size_label()));
+    }
+    if matches!(paths, [p] if p.is_file()) { extra.push((MENU_CHECKSUM, checksum::label())); }
+    if matches!(paths, [p] if eject::can_eject(p)) { extra.push((MENU_EJECT, eject::label())); }
+    if !paths.is_empty() && lan_qr::enabled() { extra.push((MENU_LAN_QR, lan_qr::label())); }
+    let shell_extra: Vec<(u32, &str)> = if jobs::busy() || paths.iter().any(sh::is_portable) { Vec::new() } else {
+        extra.iter().copied().filter(|&(id, _)| !matches!(id, MENU_SHORTCUT_DESKTOP | MENU_ZIP | MENU_TERM | MENU_EJECT)).collect()
+    };
+    let extra = if jobs::busy() || paths.iter().any(sh::is_portable) { &[][..] } else { &extra[..] };
+    // where the click was: the long menu opens at the same spot as the short one
+    let at = at.or_else(|| unsafe {
+        let mut pt: POINT = std::mem::zeroed();
+        GetCursorPos(&mut pt);
+        Some(pt)
+    });
+    // Native Windows menu: keep Shell's layout clean and only inject Explorer-equivalent items unavailable outside IShellView.
+    let mut extensions = sh::QuickExtensions::default();
+    let picked = if extra.is_empty() || unsafe { GetKeyState(0x10) } < 0 || full_menu_marker().exists() {
+        sh::show(h, paths, &shell_extra, at, true)
+    } else {
+        let (id, share_entries, goto_entries, custom_choices, send_to, ext) = quick_menu(h, paths, extra, can_make_shortcuts(paths, dir), at);
+        extensions = ext;
+        match id {
+            0 => return,
+            MENU_MORE => sh::show(h, paths, &shell_extra, at, true),
+            id if share::is_share_id(id) => {
+                share::execute(h, id, &share_entries, paths);
+                return;
+            }
+            id if goto::is_goto_id(id) => { goto::execute(h, id, &goto_entries, paths); return; }
+            id if send_to::is_send_to_id(id) => { send_to::execute(h, id, &send_to, paths); return; }
+            id if custom::is_custom_id(id) => { custom::execute(h, id, &custom_choices, paths, here); return; }
+            id => Ok(sh::MenuChoice::Custom(id)),
+        }
+    };
+    match picked {
+        Ok(sh::MenuChoice::Custom(MENU_OPEN)) => unsafe { open_all(h, paths.iter().map(|p| (p.clone(), p.is_dir())).collect(), false) },
+        Ok(sh::MenuChoice::Custom(MENU_OPEN_TAB)) => if let [p] = paths { tab_open(p.clone()); },
+        Ok(sh::MenuChoice::Custom(MENU_EJECT)) => if let [p] = paths { eject::eject(h, p); },
+        Ok(sh::MenuChoice::Custom(MENU_OPEN_WITH)) => openwith::open_with(h, &paths[0]),
+        Ok(sh::MenuChoice::Custom(MENU_RUNAS)) => crate::actions::run_admin(h, &paths[0], None),
+        Ok(sh::MenuChoice::Custom(MENU_EDIT)) => run_verb(h, &paths[0], "edit"),
+        Ok(sh::MenuChoice::Custom(MENU_PS_RUN)) => run_ps(h, &paths[0]),
+        Ok(sh::MenuChoice::Custom(MENU_PRINT)) => {
+            for p in &paths[..paths.len().min(MOST)] { run_verb(h, p, "print"); }
+        }
+        Ok(sh::MenuChoice::Custom(id @ (MENU_ROTATE_LEFT | MENU_ROTATE_RIGHT))) => {
+            image_rotate::rotate_images(h, paths.to_vec(), id == MENU_ROTATE_RIGHT);
+        }
+        Ok(sh::MenuChoice::Custom(id @ (MENU_CUT | MENU_COPY))) => if let Err(e) = sh::clip_set(h, paths, id == MENU_CUT) { warn(h, &e.message()) },
+        Ok(sh::MenuChoice::Custom(MENU_COPY_PATH)) => if let Err(e) = sh::clip_text(h, &path_text(paths)) { warn(h, &e.message()) },
+        Ok(sh::MenuChoice::Custom(MENU_LAN_QR)) => lan_qr::launch_selection(h, dir, own, paths),
+        Ok(sh::MenuChoice::Custom(MENU_DELETE)) | Ok(sh::MenuChoice::Delete) => {
+            if unsafe { GetKeyState(0x10) } < 0 { delete_permanently(h, paths, true); } else { delete_key(h, paths); }
+        }
+        Ok(sh::MenuChoice::Paste) => {
+            let target = match sh::paste_target(dir, paths) { Ok(p) => p, Err(e) => return warn(h, &e.message()) };
+            paste_here(h, &target.to_owned());
+        }
+        Ok(sh::MenuChoice::Custom(MENU_PASTE)) => match sh::paste_target(dir, paths) {
+            Ok(target) => paste_here(h, &target.to_owned()),
+            Err(e) => warn(h, &e.message()),
+        },
+        Ok(sh::MenuChoice::Shell { mutates }) => {
+            if mutates { record_unsupported(); }
+            after_job(h);
+        }
+        Ok(sh::MenuChoice::Custom(MENU_LOCATION)) => if let Some(t) = loc_target {
+            if desk() { show_in_folder(&t) } else { open_location_in_tab(h, &t) }
+        },
+        Ok(sh::MenuChoice::Custom(MENU_LOCATION_WIN)) => if let Some(t) = loc_target { show_in_new_window(&t) },
+        Ok(sh::MenuChoice::Custom(MENU_CALC_SIZE)) => {
+            let items = ST.with_borrow(|st| folder_names_for(dir, &st.rows, paths));
+            if !items.is_empty() { folder_sizes(h, dir.to_path_buf(), items, None); }
+        }
+        Ok(sh::MenuChoice::Custom(MENU_CHECKSUM)) => checksum::start(paths[0].clone()),
+        Ok(sh::MenuChoice::Custom(MENU_SHORTCUT)) => {
+            let made = make_shortcuts(h, paths, dir);
+            reload_then(h, move || if !desk() && !made.is_empty() { unsafe { select_paths(&made) } });
+        }
+        Ok(sh::MenuChoice::Custom(MENU_SHORTCUT_DESKTOP)) => shortcuts_on_desktop(h, paths),
+        Ok(sh::MenuChoice::Custom(MENU_PROPERTIES)) => properties_many(h, paths),
+        Ok(sh::MenuChoice::Custom(MENU_WALLPAPER)) => set_wallpaper(h, &paths[0]),
+        Ok(sh::MenuChoice::Custom(id)) if screens.iter().any(|s| s.0 == id) => set_screen_wallpaper(h, (id - MENU_WALLPAPER_SCREEN) as usize, &paths[0]),
+        Ok(sh::MenuChoice::Custom(MENU_CMD)) => open_cmd(here),
+        Ok(sh::MenuChoice::Custom(MENU_TERM)) => open_term(h, here),
+        Ok(sh::MenuChoice::Custom(id)) if terminals::handle_id(h, id, &custom_terms, here) => {},
+        Ok(sh::MenuChoice::Custom(MENU_CMD_ADMIN)) => open_admin(h, here, false),
+        Ok(sh::MenuChoice::Custom(MENU_PS_ADMIN)) => open_admin(h, here, true),
+        Ok(sh::MenuChoice::Custom(MENU_CODE)) => open_code(h, paths),
+        Ok(sh::MenuChoice::Custom(MENU_PIN)) => { if let Some(action) = pin { edit_pin(h, &paths[0], action); } }
+        Ok(sh::MenuChoice::Custom(MENU_START_PIN)) => {
+            if let Err(e) = start_pins::toggle(&paths[0]) { warn(h, &e); }
+        }
+        Ok(sh::MenuChoice::Custom(MENU_LABEL)) => labels::ask(h, &paths[0], at),
+        Ok(sh::MenuChoice::Custom(id)) if labels::is_color(id) => labels::pick(h, &paths[0], id),
+        Ok(sh::MenuChoice::Custom(id)) if extensions.is_extension_id(id) => {
+            extensions.invoke(id, h, at, Some(here));
+            record_unsupported();
+            after_job(h);
+        }
+        Ok(sh::MenuChoice::Custom(MENU_RENAME)) | Ok(sh::MenuChoice::Rename) => batch_rename::start(h),
+        Ok(sh::MenuChoice::Custom(MENU_ZIP)) => {
+            let base = if paths.len() == 1 { (if paths[0].is_dir() { paths[0].file_name() } else { paths[0].file_stem() }).unwrap_or_default().to_string_lossy().into_owned() } else { own.file_name().map_or("Archive".into(), |n| n.to_string_lossy().into_owned()) };
+            let dest = jobs::free_name(own, &format!("{base}.zip"), false);
+            jobs::zip(h as isize, paths.to_vec(), dest);
+        }
+        Ok(sh::MenuChoice::Custom(MENU_EXTRACT)) => _ = jobs::extract(h as isize, paths.iter().map(|p| (p.clone(), item_folder(dir, p, searching).to_path_buf())).collect()),
+        Ok(sh::MenuChoice::EmptyBin) => recycle::empty_from_menu(h),
+        Ok(sh::MenuChoice::Dismissed) | Err(_) => {} // keep the selection when no command ran
+        _ => after_job(h),
+    }
+}

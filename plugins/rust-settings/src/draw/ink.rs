@@ -69,7 +69,12 @@ impl Ink {
             };
             dwrite::Run { text: &w.s, face, weight, px: px(w.px), flags: how(w), rect: w.r, clip: w.clip, color: w.color, alpha: w.alpha }
         }).collect();
-        if unsafe { dwrite::draw_runs(dc, bounds, &runs) } {
+        let alpha = super::wheel::transparent(dc);
+        if unsafe { dwrite::draw_layer(dc, bounds, &runs, alpha) } {
+            return;
+        }
+        if alpha {
+            super::wheel::failed();
             return;
         }
         for w in &words {
@@ -87,7 +92,7 @@ impl Ink {
                     SetBkMode(dc, TRANSPARENT as _);
                     SetTextColor(dc, w.color);
                     let mut wr = w.r;
-                    DrawTextW(dc, wide(&w.s).as_ptr(), -1, &mut wr, w.flags | DT_NOPREFIX | DT_END_ELLIPSIS);
+                    DrawTextW(dc, wide(&winrust_common::bidi::display(&w.s)).as_ptr(), -1, &mut wr, w.flags | DT_NOPREFIX | DT_END_ELLIPSIS);
                 } else {
                     text(dc, a.fonts[font], &w.s, w.r, w.color, w.flags);
                 }

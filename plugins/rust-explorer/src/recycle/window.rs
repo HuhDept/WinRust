@@ -26,7 +26,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
         return 0;
     }
     let style_changed = m == winrust_common::style::msg() || (m == WM_SETTINGCHANGE && wp == SPI_SETNONCLIENTMETRICS as usize);
-    let windows_changed = (m == WM_THEMECHANGED || (m == WM_SETTINGCHANGE && wp == 0))
+    let windows_changed = (m == WM_THEMECHANGED || m == 0x0320 || (m == WM_SETTINGCHANGE && wp == 0))
         && winrust_common::style::refresh_windows_look();
     if style_changed || windows_changed {
         // the topbar switched the WinRust style: new colours and fonts now, like the file manager
@@ -169,7 +169,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             if !selected().is_empty() {
                 let pm = CreatePopupMenu();
                 menu::item(pm, RESTORE, "\u{E7A7}", label(RESTORE), false);
-                menu::item(pm, DELETE, "\u{E74D}", t!("Удалить навсегда", "Delete permanently", ja: "完全に削除", pt: "Excluir permanentemente", zh: "永久删除", es: "Eliminar permanentemente", de: "Endgültig löschen", fr: "Supprimer définitivement", tr: "Kalıcı olarak sil", tw: "永久刪除", uk: "Видалити остаточно", ar: "حذف نهائي", pl: "Usuń trwale"), false);
+                menu::item(pm, DELETE, "\u{E74D}", tr!("rust_explorer.delete_permanently"), false);
                 let id = menu::track_at(h, pm, (lp as i32 == -1).then(|| crate::handlers::under_selected(LIST.get()).1));
                 if id > 0 { command(h, id as usize); }
             }

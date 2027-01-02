@@ -6,7 +6,7 @@ use crate::*;
 /// Rows whose value is picked from a list (the others act on a click). Screen modes need a second screen.
 pub(crate) fn listed(op: Op) -> bool {
     if let Op::Appearance(setting) = op { return setting.listed(); }
-    matches!(op, Op::Res | Op::Hz | Op::Orient | Op::Scale | Op::Monitor | Op::Plan | Op::PowerMode | Op::Screen | Op::Sleep | Op::Lid { .. } | Op::SaverAt | Op::OutDev | Op::InDev | Op::AppOut(_) | Op::UiLang | Op::CaelestiaMode | Op::Look(_) | Op::BarOpt(_) | Op::ExplorerOpt(_) | Op::PictureScreen | Op::PictureFit | Op::LiveScreen | Op::DnsAdapter | Op::DnsPreset | Op::IpMode)
+    matches!(op, Op::Res | Op::Hz | Op::Orient | Op::Scale | Op::Monitor | Op::Plan | Op::PowerMode | Op::Screen | Op::Sleep | Op::Lid { .. } | Op::SaverAt | Op::OutDev | Op::InDev | Op::AppOut(_) | Op::UiLang | Op::CaelestiaMode | Op::Look(_) | Op::TransparencyOpacity(_) | Op::BarOpt(_) | Op::ExplorerOpt(_) | Op::PictureScreen | Op::PictureFit | Op::LiveScreen | Op::DnsAdapter | Op::DnsPreset | Op::IpMode)
         || (matches!(op, Op::Topology) && display::connected() > 1)
 }
 
@@ -17,6 +17,7 @@ pub(crate) fn choices(op: Op) -> Option<(Vec<String>, Option<usize>)> {
         Op::Look(id) => look::choices(id),
         Op::CaelestiaMode => look::caelestia::choices(),
         Op::Appearance(setting) => return setting.choices(),
+        Op::TransparencyOpacity(part) => look::transparency::choices(part),
         Op::BarOpt(id) => topbar_opts::choices(id),
         Op::ExplorerOpt(0) => explorer_opts::extension_choices(),
         Op::PictureScreen => backdrop::choices(),
@@ -79,11 +80,10 @@ pub(crate) unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
             }
         }
         (Op::Hz, Some(c)) => {
-            if let Some(&hz) = display::rates_at(&modes, c).get(i) {
-                if hz != c.hz && display::apply(display::Mode { hz, ..c }, false) {
+            if let Some(&hz) = display::rates_at(&modes, c).get(i)
+                && hz != c.hz && display::apply(display::Mode { hz, ..c }, false) {
                     confirm();
                 }
-            }
         }
         (Op::Orient, _) if display::orientation() != Some(i as u32) && display::set_orientation(i as u32, false) => confirm(),
         (Op::Scale, _) => {
@@ -97,6 +97,7 @@ pub(crate) unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
             bright::refresh(ping);
         },
         (Op::Look(id), _) => look::choose(id, i),
+        (Op::TransparencyOpacity(part), _) => unsafe { look::transparency::choose(hwnd, part, i) },
         (Op::CaelestiaMode, _) => look::caelestia::choose(i),
         (Op::BarOpt(id), _) => topbar_opts::choose(hwnd, id, i),
         (Op::ExplorerOpt(0), _) => explorer_opts::choose_extension(i),
@@ -104,20 +105,20 @@ pub(crate) unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
         (Op::PictureFit, _) if !backdrop::pick_fit(i) => note(tr!("rust_settings.could_not_change_the_wallpaper_fit").into()),
         (Op::LiveScreen, _) => live::pick_screen(i),
         (Op::UiLang, _) => {
-            if let Some(&l) = LANGS.get(i) {
-                if l != lang!() {
+            if let Some(&l) = LANGS.get(i)
+                && l != lang!() {
                     let written = winrust_common::set_lang(l);
                     // the titles and rows of this window are read again right away; the other programs follow the broadcast
                     let p = pages(); // outside the borrow, as in refresh_page
                     APP.with_borrow_mut(|a| a.pages = p);
                     unsafe { refresh_page(hwnd) };
+                    unsafe { SetTimer(hwnd, FILL_TIMER, 10, None) }; // ends with the list for the other searches, in the new language
                     note(if written {
                         tr!("rust_settings.language_changed_in_every_winrust_progra")
                     } else {
                         tr!("rust_settings.only_this_window_switched_programdata_wi")
                     }.to_string());
                 }
-            }
         }
         (Op::Topology, _) => {
             if display::Topo::ALL.get(i).is_some_and(|&t| display::set_topology_to(t)) {
@@ -132,13 +133,37 @@ pub(crate) unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
         (Op::AppOut(pid), _) if !audio::app_out::choose(pid, i) => note(tr!("rust_settings.could_not_change_the_app_s_output_device").to_string()),
         (Op::Plan, _) => {
             power::set_plan(i);
-            unsafe { refresh_page(hwnd) }; // the plan decides whether a power mode can be chosen
+            power_cache::changed(ping_page);
         }
-        (Op::PowerMode, _) if !power_mode::choose(i) => note(tr!("rust_settings.could_not_change_the_power_mode").into()),
-        (Op::Lid { battery, actions }, _) if !actions.apply(battery, i) => note(tr!("rust_settings.could_not_apply_the_lid_close_action").into()),
-        (Op::SaverAt, _) if !power::set_saver_at(i) => note(tr!("rust_settings.could_not_change_the_energy_saver_level").into()),
-        (Op::Screen, _) => power::set_timeout(power::Timeout::Screen, i),
-        (Op::Sleep, _) => power::set_timeout(power::Timeout::Sleep, i),
+        (Op::PowerMode, _) => {
+            if power_mode::choose(i) {
+                power_cache::changed(ping_page);
+            } else {
+                note(tr!("rust_settings.could_not_change_the_power_mode").into());
+            }
+        }
+        (Op::Lid { battery, actions }, _) => {
+            if actions.apply(battery, i) {
+                power_cache::changed(ping_page);
+            } else {
+                note(tr!("rust_settings.could_not_apply_the_lid_close_action").into());
+            }
+        }
+        (Op::SaverAt, _) => {
+            if power::set_saver_at(i) {
+                power_cache::changed(ping_page);
+            } else {
+                note(tr!("rust_settings.could_not_change_the_energy_saver_level").into());
+            }
+        }
+        (Op::Screen, _) => {
+            power::set_timeout(power::Timeout::Screen, i);
+            power_cache::changed(ping_page);
+        }
+        (Op::Sleep, _) => {
+            power::set_timeout(power::Timeout::Sleep, i);
+            power_cache::changed(ping_page);
+        }
         (Op::DnsAdapter, _) => {
             net::dns::select_adapter(i);
             unsafe { refresh_page(hwnd) };
@@ -146,6 +171,9 @@ pub(crate) unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
         (Op::DnsPreset, _) => unsafe { net::dns::choose_preset(hwnd, i) },
         (Op::IpMode, _) => unsafe { net::ip::choose_mode(hwnd, i) },
         _ => {}
+    }
+    if matches!(op, Op::BarOpt(40)) {
+        unsafe { refresh_page(hwnd) };
     }
 }
 

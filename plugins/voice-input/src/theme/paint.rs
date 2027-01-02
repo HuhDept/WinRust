@@ -119,7 +119,7 @@ pub(crate) fn paint(hwnd: Handle) {
         DeleteObject(pen);
         text(
             dc,
-            t!("Voice Input", "Voice Input", tw: "語音輸入"),
+            t!("Voice Input", "Voice Input", tw: "語音輸入", zh: "语音输入"),
             r(85, 16, 600, 52),
             f.title,
             pal().text,
@@ -133,7 +133,7 @@ pub(crate) fn paint(hwnd: Handle) {
             pal().dim,
             0x20 | 0x04,
         );
-        text(dc, t!("Язык интерфейса", "Interface language", tw: "介面語言"),
+        text(dc, t!("Язык интерфейса", "Interface language", tw: "介面語言", zh: "界面语言"),
             r(500, 10, 680, 32), f.small, pal().dim, 0x20 | 0x04);
         glass(
             dc,
@@ -153,7 +153,7 @@ pub(crate) fn paint(hwnd: Handle) {
         );
         text(
             dc,
-            t!("Модель распознавания", "Recognition model", tw: "辨識模型"),
+            t!("Модель распознавания", "Recognition model", tw: "辨識模型", zh: "识别模型"),
             r(44, 104, 660, 132),
             f.heading,
             pal().text,
@@ -161,7 +161,7 @@ pub(crate) fn paint(hwnd: Handle) {
         );
         text(
             dc,
-            t!("Модель", "Model", tw: "模型"),
+            t!("Модель", "Model", tw: "模型", zh: "模型"),
             r(44, 134, 440, 154),
             f.small,
             pal().dim,
@@ -169,7 +169,7 @@ pub(crate) fn paint(hwnd: Handle) {
         );
         text(
             dc,
-            t!("Язык диктовки", "Dictation language", tw: "聽寫語言"),
+            t!("Язык диктовки", "Dictation language", tw: "聽寫語言", zh: "听写语言"),
             r(467, 134, 670, 154),
             f.small,
             pal().dim,
@@ -177,7 +177,7 @@ pub(crate) fn paint(hwnd: Handle) {
         );
         text(
             dc,
-            t!("Загрузка моделей", "Model downloads", tw: "模型下載"),
+            t!("Загрузка моделей", "Model downloads", tw: "模型下載", zh: "模型下载"),
             r(44, 264, 670, 292),
             f.heading,
             pal().text,
@@ -185,7 +185,7 @@ pub(crate) fn paint(hwnd: Handle) {
         );
         text(
             dc,
-            t!("Источник", "Source", tw: "來源"),
+            t!("Источник", "Source", tw: "來源", zh: "来源"),
             r(44, 295, 670, 314),
             f.small,
             pal().dim,
@@ -193,7 +193,7 @@ pub(crate) fn paint(hwnd: Handle) {
         );
         text(
             dc,
-            t!("Alhoster · HTTPS URL", "Alhoster · HTTPS URL", tw: "Alhoster · HTTPS 網址"),
+            t!("Alhoster · HTTPS URL", "Alhoster · HTTPS URL", tw: "Alhoster · HTTPS 網址", zh: "Alhoster · HTTPS 地址"),
             r(44, 350, 670, 369),
             f.small,
             pal().dim,
@@ -201,7 +201,7 @@ pub(crate) fn paint(hwnd: Handle) {
         );
         text(
             dc,
-            t!("AltHoster · HTTPS URL", "AltHoster · HTTPS URL", tw: "AltHoster · HTTPS 網址"),
+            t!("AltHoster · HTTPS URL", "AltHoster · HTTPS URL", tw: "AltHoster · HTTPS 網址", zh: "AltHoster · HTTPS 地址"),
             r(44, 405, 670, 424),
             f.small,
             pal().dim,

@@ -298,7 +298,7 @@ mod tests {
     use cache::merge_ranges;
     use inbox::{ReadyThumb, inbox_stats, push_test_ready};
 
-    fn row(name: &str, time: u64, thumb: i32) -> Row { Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 1, time, icon: -1, thumb, hdr: false, grp: -1 } }
+    fn row(name: &str, time: u64, thumb: i32) -> Row { Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 1, time, created: 0, duration: None, icon: -1, thumb, hdr: false, grp: -1 } }
 
     #[test]
     fn unchanged_files_keep_their_pictures_and_the_other_places_are_free() {
@@ -577,7 +577,7 @@ mod tests {
         let mut filled = 0;
         while thumbq::THUMBS.push_admitted(thumbq::Ask { era, cgen: cg, row: 0, path: dir.join("vis0.png"), make: false, time: 1, size: 1 }, || wm::LISTING.current()) { filled += 1; }
         assert!(filled > 0, "the queue filled to its cap");
-        let row = |name: &str, thumb: i32| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 1, time: 1, icon: -1, thumb, hdr: false, grp: -1 };
+        let row = |name: &str, thumb: i32| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 1, time: 1, created: 0, duration: None, icon: -1, thumb, hdr: false, grp: -1 };
         let prev = ST.with_borrow_mut(|st| {
             let old = (st.dir.clone(), std::mem::take(&mut st.rows), st.thumbs, st.list);
             st.dir = dir.clone();
@@ -656,7 +656,7 @@ mod tests {
         assert!(filled > 0, "the queue filled to its cap");
         let _done = thumbq::THUMBS.next(|| wm::LISTING.current());
         thumbq::THUMBS.release(); // one slot free: admission now depends only on the bounce skip
-        let row = |name: &str, thumb: i32| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 1, time: 1, icon: -1, thumb, hdr: false, grp: -1 };
+        let row = |name: &str, thumb: i32| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 1, time: 1, created: 0, duration: None, icon: -1, thumb, hdr: false, grp: -1 };
         let prev = ST.with_borrow_mut(|st| {
             let old = (st.dir.clone(), std::mem::take(&mut st.rows), st.thumbs, st.list);
             st.dir = dir.clone();
@@ -700,7 +700,7 @@ mod tests {
         let mut filled = 0;
         while thumbq::THUMBS.push_admitted(thumbq::Ask { era, cgen: cg, row: 0, path: dir.join("vis0.png"), make: false, time: 1, size: 1 }, || wm::LISTING.current()) { filled += 1; }
         assert!(filled > 0, "the queue filled to its cap");
-        let row = |name: &str, thumb: i32| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 1, time: 1, icon: -1, thumb, hdr: false, grp: -1 };
+        let row = |name: &str, thumb: i32| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 1, time: 1, created: 0, duration: None, icon: -1, thumb, hdr: false, grp: -1 };
         let prev = ST.with_borrow_mut(|st| {
             let old = (st.dir.clone(), std::mem::take(&mut st.rows), st.thumbs, st.list);
             st.dir = dir.clone();
@@ -769,7 +769,7 @@ mod tests {
         thumbq::THUMBS.look_at(0, 1, false);
         thumbq::THUMBS.prune_era(era);
         while thumbq::THUMBS.push_admitted(thumbq::Ask { era, cgen: cg, row: 0, path: dir.join("vis0.png"), make: false, time: 1, size: 1 }, || wm::LISTING.current()) {}
-        let row = |name: &str, thumb: i32| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 1, time: 1, icon: -1, thumb, hdr: false, grp: -1 };
+        let row = |name: &str, thumb: i32| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 1, time: 1, created: 0, duration: None, icon: -1, thumb, hdr: false, grp: -1 };
         let prev = ST.with_borrow_mut(|st| {
             let old = (st.dir.clone(), std::mem::take(&mut st.rows), st.thumbs, st.list);
             st.dir = dir.clone();
