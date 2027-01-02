@@ -32,7 +32,7 @@ fn busy_tray_does_not_block_taskbar_list() {
         assert!(!band.is_null() && band != host, "task band failed to start");
         assert_ne!(GetWindowThreadProcessId(band, null_mut()), GetCurrentThreadId());
         // An external close request must not detach the published receiver.
-        SendMessageW(band, WM_CLOSE, 0, 0);
+        assert_ne!(SendMessageTimeoutW(band, WM_CLOSE, 0, 0, SMTO_ABORTIFHUNG, 2000, null_mut()), 0);
         assert_ne!(IsWindow(band), 0);
         let (ready, initialized) = mpsc::sync_channel(0);
         let (tx, rx) = mpsc::channel();
@@ -55,10 +55,11 @@ fn busy_tray_does_not_block_taskbar_list() {
             drop(list);
             CoUninitialize();
         });
-        // COM startup can contend with unrelated shell tests. Start the deadline
-        // only once HrInit has completed, with the tray still not pumping.
+        // Test the dependency, not machine speed: the client must finish before
+        // the UI pumps even one message. The timeout only bounds a failed test
+        // on shared CI machines where other desktop tests can delay shell32.
         initialized.recv_timeout(Duration::from_secs(8)).expect("COM initialization");
-        let early = rx.recv_timeout(Duration::from_millis(500));
+        let early = rx.recv_timeout(Duration::from_secs(5));
         let mut m = zeroed();
         let end = Instant::now() + Duration::from_secs(3);
         let mut events = Vec::new();
