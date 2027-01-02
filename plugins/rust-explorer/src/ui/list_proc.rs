@@ -85,6 +85,18 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
     if m == WM_DESTROY { clear_grid_rclick(); }
     if m == WM_RBUTTONDOWN && grid_hit::on_rbutton_down(h, lp) { return 0; }
     if m == WM_RBUTTONUP && grid_hit::on_rbutton_up(h, lp) { return 0; }
+    if m == WM_NCLBUTTONDOWN && hscroll::on_nc_lbutton_down(h, wp, lp) { return 0; }
+    if m == WM_MOUSEMOVE && hscroll::on_mouse_move(h) { return 0; }
+    if matches!(m, WM_LBUTTONUP | WM_CAPTURECHANGED | WM_CANCELMODE | WM_DESTROY)
+        && hscroll::end_drag(h, matches!(m, WM_LBUTTONUP | WM_CANCELMODE))
+        && m != WM_DESTROY { return 0; }
+    if m == WM_HSCROLL {
+        let res = DefSubclassProc(h, m, wp, lp);
+        InvalidateRect(h, ptr::null(), 0);
+        let hdr = SendMessageW(h, LVM_GETHEADER, 0, 0) as HWND;
+        if !hdr.is_null() { InvalidateRect(hdr, ptr::null(), 0); }
+        return res;
+    }
     if m == WM_MOUSEWHEEL && marquee_active(h) { smooth_scroll::cancel(h); return wheel_in_drag(h, wp, lp); }
     if m == WM_MOUSEWHEEL && smooth_scroll::on_wheel(h, wp) { return 0; }
     if (m == WM_MOUSEMOVE || m == WM_LBUTTONUP || m == WM_CAPTURECHANGED) && marquee_active(h) {

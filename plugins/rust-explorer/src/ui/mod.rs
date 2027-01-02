@@ -17,6 +17,7 @@ pub(crate) mod type_badges;
 mod groups;
 mod columns;
 mod column_drag;
+pub(crate) mod hscroll_drag;
 mod marquee;
 mod grid_hit;
 mod range_sel;
@@ -55,6 +56,7 @@ pub(crate) use groups::*;
 pub use columns::{drive_columns, fit_browser_columns, fit_columns, folder_size_fits, measure_columns};
 pub(crate) use columns::*;
 pub(crate) use column_drag::*;
+pub(crate) use hscroll_drag as hscroll;
 pub use marquee::{forward_margin_press, over_list_area};
 pub(crate) use marquee::*;
 pub(crate) use grid_hit::*;
@@ -98,7 +100,8 @@ pub fn off() -> u32 { mix(pal().dim, pal().bg, 0.45) }
 
 pub const CHROME_H: i32 = 88;
 pub const STATUS_H: i32 = 26;
-pub(crate) const LIST_MARGIN: i32 = 32; // before Name and at the right edge of grouped icon views
+pub(crate) const LIST_MARGIN: i32 = 32; // right-edge marquee strip of grouped icon views
+pub(crate) const LIST_LEFT_MARGIN: i32 = 0; // list starts flush with nav splitter so the bottom horizontal scrollbar has no left notch
 
 pub(crate) const WM_MOUSELEAVE: u32 = 0x02A3; // not exported under the enabled features
 
@@ -219,8 +222,8 @@ pub fn set_dpi(dpi: u32) {
 }
 
 pub fn sc(v: i32) -> i32 { (v as f32 * SCALE.get()).round() as i32 }
-/// The gap between the navigation pane and the file list, in pixels.
-pub(crate) fn list_margin() -> i32 { sc(LIST_MARGIN) }
+/// The external gap between the navigation pane and the file list, in pixels (0 so the horizontal scrollbar spans flush).
+pub(crate) fn list_margin() -> i32 { sc(LIST_LEFT_MARGIN) }
 /// The window's DPI scale factor (1.0 at 96 DPI).
 pub(crate) fn scale() -> f32 { SCALE.get() }
 

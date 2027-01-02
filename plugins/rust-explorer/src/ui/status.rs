@@ -5,11 +5,13 @@ use winrust_common::{backbuf::BackBuffer, tr, trf};
 /// Repaints the strip left of the list. The main window draws it, with a piece of the header when the list shows details,
 /// so a list that changes its view leaves the old piece there.
 pub(crate) unsafe fn margin_dirty(list: HWND) {
+    let margin = list_margin();
+    if margin <= 0 { return; }
     let parent = GetParent(list);
     let mut r: RECT = std::mem::zeroed();
     if parent.is_null() || GetClientRect(list, &mut r) == 0 { return; }
     MapWindowPoints(list, parent, &mut r as *mut RECT as *mut POINT, 2);
-    InvalidateRect(parent, &rc(r.left - sc(LIST_MARGIN), r.top, r.left, r.bottom), 0);
+    InvalidateRect(parent, &rc(r.left - margin, r.top, r.left, r.bottom), 0);
 }
 
 /// Item / selection counts and the sort order, along the bottom edge.
@@ -34,8 +36,9 @@ pub unsafe fn paint_status(h: HWND) {
             nw = p.x.max(0);
         }
     }
-    if bottom > top {
-        let right = nw + sc(LIST_MARGIN);
+    let margin = list_margin();
+    if bottom > top && margin > 0 {
+        let right = nw + margin;
         fill(dc, rc(nw, top, right, bottom), listbg(), 0);
         let list = ST.with(|c| c.try_borrow().ok().map_or(ptr::null_mut(), |s| s.list));
         let hdr: HWND = if list.is_null() { ptr::null_mut() } else { SendMessageW(list, LVM_GETHEADER, 0, 0) as HWND };

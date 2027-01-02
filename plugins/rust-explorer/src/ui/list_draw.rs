@@ -178,9 +178,9 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             let n = SendMessageW(list, LVM_GETITEMCOUNT, 0, 0);
             clear_below_rows(list, dc, cr, n);
             // The Explorer list theme draws column lines in the body, but the rows painted above cover them. Draw the
-            // dividers over the whole body so they pass over the rows too, aligned with the header separators.
+            // dividers over the whole body so they pass over the rows too, aligned with the scrolled header separators.
             let cw = get_metrics().1;
-            let mut x = 0;
+            let mut x = -hscroll::scroll_pos_x(list);
             for w in cw {
                 x += w;
                 if x > 1 && x < cr.right { fill(dc, rc(x - 1, top, x, cr.bottom), pal().line, 0); }
@@ -235,6 +235,8 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
             SendMessageW(list, LVM_GETITEMRECT, i, &mut r as *mut _ as isize);
             let right = fitted::rows_right(list, cr.right);
+            let (_, cw, himl, iw, ih) = get_metrics();
+            let row_w = right.max(cw.iter().sum::<i32>());
             let base = listbg();
             let row_bg = zebra::stripe_bg(base, winrust_common::style::style().light(), zebra::on(), i, hdr);
             let row_r = rc(0, r.top, cr.right, r.bottom);
@@ -242,7 +244,7 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             if hdr {
                 // a group heading: left chevron folds, title/middle selects all items in the group
                 let folded = ST.with_borrow(|st| st.collapsed.contains(&name[1..]));
-                let area = rc(r.left, r.top, right, r.bottom);
+                let area = rc(r.left, r.top, r.left + row_w, r.bottom);
                 let is_hot = ROWHOT.get() == i as isize;
                 let geom = details_heading_geom(list, area);
                 draw_group_heading(dc, area, &name[1..], folded, is_hot, is_hot && HDR_CHEV_HOT.get(), geom);
@@ -252,7 +254,7 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             let hot = ROWHOT.get() == i as isize;
             let focus = GetFocus() == list;
             let spacing = compact::cur();
-            let pill = rc(sc(CARD_X), r.top + sc(spacing.card_top), right - sc(CARD_X), r.bottom - sc(spacing.card_bottom));
+            let pill = rc(r.left + sc(CARD_X), r.top + sc(spacing.card_top), r.left + row_w - sc(CARD_X), r.bottom - sc(spacing.card_bottom));
             let bg = card_bg(sel, hot, focus);
             let card = if bg != base { bg } else { row_bg };
             if clip == clipcue::COPY {
@@ -263,7 +265,6 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             if sel { fill(dc, rc(pill.left, pill.top + sc(8), pill.left + sc(3), pill.bottom - sc(8)), if focus { pal().accent } else { pal().dim }, sc(3)); }
             if checks::on() && !drives && (sel || hot) { checks::draw(dc, checks::row_box(r.left, pill), sel); }
             // columns from the header widths cached in CDDS_PREPAINT (left of the row = minus the horizontal scroll)
-            let (_, cw, himl, iw, ih) = get_metrics();
             let x = [r.left, r.left + cw[0], r.left + cw[0] + cw[1], r.left + cw[0] + cw[1] + cw[2], r.left + cw[0] + cw[1] + cw[2] + cw[3]];
             let seen = |r: RECT| RectVisible(dc, &r) != 0; // a dragged divider repaints only what is right of it
             let icon_seen = icon >= 0 && seen(rc(0, r.top, x[0] + icon_x() + iw, r.bottom));

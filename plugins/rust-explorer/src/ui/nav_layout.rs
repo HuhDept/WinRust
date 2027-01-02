@@ -2,6 +2,11 @@
 use super::*;
 use super::nav_pins::NAV;
 
+/// Left X coordinate of the file list relative to the main window (flush against the navigation splitter).
+pub(crate) fn list_left_x(nav_w: i32) -> i32 {
+    nav_w + list_margin()
+}
+
 /// Moves only `nav` and the file list views atomically (used during sidebar drag without repainting `chrome`).
 pub(crate) unsafe fn layout_nav_and_list(cw: i32, ch: i32) {
     let (active_list, main_list, glist) = ST.with(|c| c.try_borrow().map_or((ptr::null_mut(), ptr::null_mut(), ptr::null_mut()), |s| (s.list, s.main_list, s.glist)));
@@ -20,13 +25,13 @@ pub(crate) unsafe fn layout_nav_and_list(cw: i32, ch: i32) {
     }
     let mut nw = if cw > sc(760) { sc(clamp_nav_w(nav_w_vis().round() as i32, cw, SCALE.get())) } else { 0 };
     if nw > 0 && !main_list.is_null() {
-        let max_nw = (cw - rest - nc_w - sc(80) - sc(LIST_MARGIN)).max(sc(NAV_MIN_W));
+        let max_nw = (cw - rest - nc_w - sc(80) - list_margin()).max(sc(NAV_MIN_W));
         nw = nw.min(max_nw);
     }
     let h = (ch - top - status).max(0);
-    let lx = nw + sc(LIST_MARGIN);
+    let lx = list_left_x(nw);
     let side = crate::details::window();
-    let dw = crate::details::pane_w((cw - sc(LIST_MARGIN)).max(0), nw);
+    let dw = crate::details::pane_w((cw - list_margin()).max(0), nw);
     let new_list_w = (cw - lx - dw).max(0);
     let new_client_w = (new_list_w - nc_w).max(0);
     let live = NAV_DRAG.get().is_some() || NAV_ANIM_ON.get() || crate::details::dragging();
@@ -177,6 +182,16 @@ pub(crate) fn nav_row_at(y: i32) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn list_starts_flush_with_navigation_splitter() {
+        for dpi in [96, 144, 192] {
+            set_dpi(dpi);
+            assert_eq!(list_left_x(0), 0);
+            assert_eq!(list_left_x(240), 240);
+        }
+        set_dpi(96);
+    }
 
     #[test]
     fn drives_keep_their_capacity_and_click_area_in_folders_and_this_pc() {

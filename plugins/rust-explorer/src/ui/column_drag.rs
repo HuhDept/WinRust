@@ -84,7 +84,10 @@ unsafe fn paint(h: HWND) -> bool {
     let wdc = BeginPaint(h, &mut ps);
     let dc = PICTURE.with(|p| p.get(wdc, cr.right, cr.bottom));
     if !dc.is_null() {
+        fill_rect_solid(dc, &cr, pal().bg);
+        let old_f = SelectObject(dc, kept_font(13, 400, ui_face()) as HFONT as HGDIOBJ);
         DefSubclassProc(h, WM_PRINTCLIENT, dc as usize, PRF_CLIENT as isize);
+        SelectObject(dc, old_f);
         PICTURE.with(|p| p.show(wdc, &cr));
     }
     EndPaint(h, &ps);

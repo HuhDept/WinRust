@@ -13,7 +13,7 @@ pub unsafe fn over_list_area(list: HWND, lp: LPARAM) -> bool {
     if list.is_null() { return false; }
     let mut r: RECT = std::mem::zeroed();
     if GetWindowRect(list, &mut r) == 0 { return false; }
-    let margin = if desk() { 0 } else { sc(LIST_MARGIN) };
+    let margin = if desk() { 0 } else { list_margin() };
     in_list_area(r, lp as i16 as i32, ((lp >> 16) & 0xFFFF) as i16 as i32, margin)
 }
 
@@ -81,7 +81,7 @@ pub(crate) unsafe fn grid_view(h: HWND) -> bool {
 
 /// The visible card of a detail row; the space around it is a margin.
 pub(crate) fn card_rect(item: RECT, right: i32) -> RECT {
-    rc(sc(CARD_X), item.top + sc(compact::cur().card_top), right - sc(CARD_X), item.bottom - sc(compact::cur().card_bottom))
+    rc(item.left + sc(CARD_X), item.top + sc(compact::cur().card_top), item.left + right - sc(CARD_X), item.bottom - sc(compact::cur().card_bottom))
 }
 
 /// The visible card of a thumbnail grid item; the space around it is a margin.
@@ -97,7 +97,10 @@ pub(crate) unsafe fn point_on_row(h: HWND, cr: RECT, pt: POINT) -> bool {
     let i = SendMessageW(h, LVM_HITTEST, 0, &mut ht as *mut _ as isize);
     let Some(i) = usize::try_from(i).ok() else { return false };
     let hdr = ST.with(|c| c.try_borrow().ok().and_then(|s| s.rows.get(i).map(|r| r.hdr)).unwrap_or(false));
-    if hdr { return pt.x >= 0 && pt.x < fitted::rows_right(h, cr.right); }
+    if hdr {
+        let scroll_x = hscroll::scroll_pos_x(h);
+        return pt.x >= -scroll_x && pt.x < fitted::rows_right(h, cr.right) - scroll_x;
+    }
     let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
     if SendMessageW(h, LVM_GETITEMRECT, i, &mut r as *mut _ as isize) == 0 { return false; }
     let card = card_rect(r, fitted::rows_right(h, cr.right));
@@ -122,13 +125,14 @@ pub(crate) unsafe fn invalidate_marquee(h: HWND, r: RECT) {
         let d = RECT { left: r.left - 2, top: r.top - 2, right: r.right + 2, bottom: r.bottom + 2 };
         InvalidateRect(h, &d, 0);
         // the strip left of the list belongs to the main window: repaint the part of the box that lies in it
-        let parent = GetParent(h);
+        let margin = list_margin();
+        let parent = if margin > 0 { GetParent(h) } else { ptr::null_mut() };
         if !parent.is_null() {
             let mut o = POINT { x: 0, y: 0 };
             MapWindowPoints(h, parent, &mut o, 1);
             let mut m = r;
             MapWindowPoints(h, parent, &mut m as *mut RECT as *mut POINT, 2);
-            let strip = rc(o.x - sc(LIST_MARGIN), m.top, o.x, m.bottom);
+            let strip = rc(o.x - margin, m.top, o.x, m.bottom);
             let inter = rc(m.left.max(strip.left), m.top.max(strip.top), m.right.min(strip.right), m.bottom.min(strip.bottom));
             if inter.right > inter.left && inter.bottom > inter.top {
                 let ir = RECT { left: inter.left - 2, top: inter.top - 2, right: inter.right + 2, bottom: inter.bottom + 2 };

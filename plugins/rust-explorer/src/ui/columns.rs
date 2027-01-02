@@ -281,7 +281,7 @@ pub unsafe fn measure_columns(list: HWND, keep: bool) {
 /// A folder size arrived from the background walk: widen the Size column (and its minimum) when the new value
 /// needs more room than any value before it, so folder sizes are never cut off.
 pub unsafe fn folder_size_fits(list: HWND, size: u64) {
-    if list.is_null() || COL_MIN.with(|c| c.get()) == [0; 4] { return; }
+    if list.is_null() || hscroll::active() || COL_MIN.with(|c| c.get()) == [0; 4] { return; }
     let dc = GetDC(list);
     let f = list_fonts().1 as HFONT; // the cached detail font: one of these arrives per folder
     let old = SelectObject(dc, f as HGDIOBJ);
