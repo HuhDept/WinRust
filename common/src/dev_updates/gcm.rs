@@ -179,16 +179,50 @@ impl CmdRunner for SystemCmdRunner {
     }
 }
 
+fn first_unquoted_token(s: &str) -> String {
+    let mut tok = String::new();
+    let mut chars = s.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '\\' {
+            let mut run = 1usize;
+            while chars.peek() == Some(&'\\') {
+                chars.next();
+                run += 1;
+            }
+            if chars.peek().is_some_and(|next| next.is_whitespace()) {
+                if run % 2 == 1 {
+                    // Odd backslash run escapes the following whitespace character.
+                    tok.extend(std::iter::repeat_n('\\', run - 1));
+                    tok.push(chars.next().unwrap());
+                } else {
+                    // Even backslash run represents literal backslashes; whitespace ends the token.
+                    tok.extend(std::iter::repeat_n('\\', run));
+                    break;
+                }
+            } else {
+                tok.extend(std::iter::repeat_n('\\', run));
+            }
+        } else if ch.is_whitespace() {
+            break;
+        } else {
+            tok.push(ch);
+        }
+    }
+    tok
+}
+
 // Advisory check only: `request_token` invokes `git credential-manager get` directly and never runs configured helpers.
 pub(super) fn is_gcm_helper(line: &str) -> bool {
     let s = line.trim();
     let s = s.strip_prefix('!').unwrap_or(s).trim_start();
+    let owned: String;
     let tok = if let Some(rest) = s.strip_prefix('"') {
         rest.split('"').next().unwrap_or("")
     } else if let Some(rest) = s.strip_prefix('\'') {
         rest.split('\'').next().unwrap_or("")
     } else {
-        s.split_whitespace().next().unwrap_or("")
+        owned = first_unquoted_token(s);
+        &owned
     };
     let name = tok.rsplit(['/', '\\']).next().unwrap_or("").to_ascii_lowercase();
     matches!(name.as_str(), "manager" | "manager-core" | "git-credential-manager" | "git-credential-manager.exe" | "git-credential-manager-core" | "git-credential-manager-core.exe")
@@ -241,6 +275,7 @@ pub(super) fn detect_gcm_with_context(ctx: Result<AuthContext, DevError>, runner
     }
     let cfg_out = runner.run("git", &["config", "--get-all", "credential.helper"], None, None).map_err(|_| DevError::GcmMissing)?;
     let helper = check_helper_list(&String::from_utf8_lossy(&cfg_out.stdout), true)?.ok_or(DevError::GcmMissing)?;
+    // Intentionally fail closed if a GitHub-scoped helper override points to a non-GCM helper (e.g. `gh.exe`).
     if let Ok(url_out) = runner.run("git", &["config", "--get-all", "credential.https://github.com.helper"], None, None)
         && url_out.success {
             let _ = check_helper_list(&String::from_utf8_lossy(&url_out.stdout), false)?;
