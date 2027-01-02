@@ -55,7 +55,6 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
         ime::reset();
         QUERY.set(String::new());
         QUERY_GEN.set(QUERY_GEN.get().wrapping_add(1));
-        SELALL.set(false);
         SCROLL.set(0);
         SCROLL_Y.set(0);
         reset_rail_scroll();
