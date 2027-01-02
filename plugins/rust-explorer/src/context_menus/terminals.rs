@@ -280,7 +280,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn goto_commands_do_not_intercept_terminal_actions() {
+    fn goto_commands_do_not_intercept_other_actions() {
         for id in MENU_CUSTOM_TERM_BASE..=MENU_CUSTOM_TERM_EDIT {
             assert!(!crate::goto::is_goto_id(id));
         }
@@ -289,8 +289,12 @@ mod tests {
             assert!(!crate::goto::is_goto_id(id), "custom action {id:#x} overlaps Go To");
         }
         let base = crate::goto::MENU_GOTO_BASE;
-        assert!(crate::goto::is_goto_id(base));
-        assert!(crate::goto::is_goto_id(base + 511));
+        for id in base..=base + 511 {
+            assert!(crate::goto::is_goto_id(id));
+            assert!(!crate::context_menus::send_to::is_send_to_id(id), "Send to action {id:#x} overlaps Go To");
+            assert!(!crate::share::is_share_id(id), "Share action {id:#x} overlaps Go To");
+        }
+        assert!(!crate::goto::is_goto_id(base - 1));
         assert!(!crate::goto::is_goto_id(base + 512));
     }
 
