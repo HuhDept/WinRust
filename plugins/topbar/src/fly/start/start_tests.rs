@@ -51,6 +51,14 @@ fn kbd_button_visibility_and_search_row_symmetry() {
     assert!(!is_physical_kbd_name(r"\\?\ROOT#TabTip#0000"));
     assert!(!is_physical_kbd_name(r"\\?\ROOT#VirtualKeyboard#0000"));
     assert!(!is_physical_kbd_name(""));
+}
+
+#[test]
+fn a_field_brings_up_the_touch_keyboard_only_without_a_physical_one_and_never_closes_it() {
+    use super::field_needs_touch_keyboard;
+    assert!(field_needs_touch_keyboard(false, || false));
+    assert!(!field_needs_touch_keyboard(false, || true), "it is a switch: open must stay open");
+    assert!(!field_needs_touch_keyboard(true, || unreachable!("not asked with a physical keyboard")));
     let (mag, fld, kbd) = mac_search_rects(500, true);
     let kbd = kbd.unwrap();
     assert_eq!(mag[0], 500 - kbd[2]); // matching left and right outer gutters

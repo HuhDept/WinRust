@@ -100,9 +100,7 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                 reset_start_wheel();
                 SEL.set(0);
                 CHOSEN.set(false);
-            } else if k == Kind::Mixer && mixer::on_escape() {
-                return 0;
-            } else if k == Kind::Brightness && displays::on_escape() {
+            } else if (k == Kind::Mixer && mixer::on_escape()) || (k == Kind::Brightness && displays::on_escape()) {
                 return 0;
             } else if k == Kind::Menu && MBACK.with_borrow(|a| a.is_some()) {
                 run_menu_back();
@@ -149,7 +147,7 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
         }
         WM_KEYDOWN if !(k != Kind::Start || crate::start_mac() || start_letters_active() || crate::start_win7() && POWER_MENU.get())
             && matches!(wp as u16, VK_DOWN | VK_UP | VK_LEFT | VK_RIGHT) => {
-            if move_start_sel(size(Kind::Start).0, wp) {
+            if move_start_sel(phone::content_w(size(Kind::Start).0), wp) {
                 InvalidateRect(hw, null(), 0);
             }
         }
@@ -236,7 +234,7 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                             return 0;
                         }
                     } else if !crate::start_mac() {
-                        if activate_start_sel(size(Kind::Start).0) {
+                        if activate_start_sel(phone::content_w(size(Kind::Start).0)) {
                             return 0;
                         }
                     } else {
@@ -251,12 +249,11 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                         if clip.is_some() { break }
                         std::thread::sleep(std::time::Duration::from_millis(20));
                     }
-                    if let Some(clip) = clip {
-                        if ime::query_paste(&clip) {
+                    if let Some(clip) = clip
+                        && ime::query_paste(&clip) {
                             CHOSEN.set(false);
                             query_changed(hw);
                         }
-                    }
                 } else {
                     if ime::query_char(c) {
                         CHOSEN.set(false);

@@ -6,7 +6,7 @@ use super::*;
 mod glyph;
 mod paint;
 
-pub(crate) use glyph::{ink_glyph, ink_text, invalidate, metrics};
+pub(crate) use glyph::{ink_glyph, ink_glyph_sized, ink_text, invalidate, metrics};
 pub(crate) use paint::{paint_system_h, paint_system_v};
 
 pub(crate) const SYS_LANG_FULL: i32 = 42;
@@ -51,8 +51,14 @@ impl Grid {
     }
 
     /// Logical `(width, height)` box into which every status glyph's ink bounds are uniformly fitted.
+    /// The height follows the chosen tray icon size; the extra width fits wide glyphs such as Wi-Fi arcs.
     pub(crate) fn glyph_box(self) -> (i32, i32) {
-        (self.icon + 4, (self.icon * 11 / 16).max(11))
+        (self.icon + 4, self.icon)
+    }
+
+    /// Half-width of the tray chevron arrow in logical px: grows gently with the tray icon size.
+    pub(crate) fn chevron_half(self) -> i32 {
+        ((self.icon * 5 + 8) / 16).max(5)
     }
 
     /// Total logical length of the system status group for the visible items.
@@ -125,7 +131,7 @@ pub(crate) fn bat_glyph(pct: i32, ac: bool) -> &'static str {
     ];
     const CHARGE: [&str; 11] = [
         "\u{E85A}", "\u{E85B}", "\u{E85C}", "\u{E85D}", "\u{E85E}", "\u{E85F}",
-        "\u{E860}", "\u{E861}", "\u{E862}", "\u{E863}", "\u{EA93}",
+        "\u{E860}", "\u{E861}", "\u{E862}", "\u{E862}", "\u{EA93}",
     ];
     let step = ((pct.clamp(0, 100) + 5) / 10).min(10) as usize;
     if ac { CHARGE[step] } else { DISCHARGE[step] }
@@ -143,7 +149,8 @@ mod tests {
         assert_eq!(g.lang, SYS_LANG_FULL);
         assert_eq!(g.bat, 24 + 4 + 30);
         assert_eq!(g.dev, g.bat);
-        assert_eq!(g.glyph_box(), (20, 11));
+        assert_eq!(g.glyph_box(), (20, 16));
+        assert_eq!(g.chevron_half(), 5);
 
         // Single-character IME mode markers ("中" / "英" / "あ" / "ア" / "ｱ" / "A") share the uniform icon slot horizontally.
         for mark in ["中", "英", "あ", "ア", "ｱ", "A"] {
@@ -159,7 +166,8 @@ mod tests {
         assert_eq!((lo.icon, lo.slot, lo.pct), (16, 24, 20));
         let hi = Grid::new(32, 48, "ENG", false, true);
         assert_eq!((hi.icon, hi.slot, hi.pct), (22, 30, 48));
-        assert_eq!(hi.glyph_box(), (26, 15));
+        assert_eq!(hi.glyph_box(), (26, 22));
+        assert_eq!(hi.chevron_half(), 7);
 
         // Hiding the PC battery percentage collapses the battery slot to the icon slot on both orientations.
         let no_pct_h = Grid::new(16, 30, "ENG", false, false);
@@ -180,9 +188,9 @@ mod tests {
         assert!(large_text.bat > small_text.bat);
 
         let (bw, bh) = small_text.glyph_box();
-        assert_eq!((glyph_px_for_dpi(1.0, bw), glyph_px_for_dpi(1.0, bh)), (20, 11));
-        assert_eq!((glyph_px_for_dpi(1.5, bw), glyph_px_for_dpi(1.5, bh)), (30, 17));
-        assert_eq!((glyph_px_for_dpi(2.0, bw), glyph_px_for_dpi(2.0, bh)), (40, 22));
+        assert_eq!((glyph_px_for_dpi(1.0, bw), glyph_px_for_dpi(1.0, bh)), (20, 16));
+        assert_eq!((glyph_px_for_dpi(1.5, bw), glyph_px_for_dpi(1.5, bh)), (30, 24));
+        assert_eq!((glyph_px_for_dpi(2.0, bw), glyph_px_for_dpi(2.0, bh)), (40, 32));
     }
 
     #[test]
@@ -238,6 +246,11 @@ mod tests {
         assert_eq!(bat_glyph(50, false), "\u{E855}");
         assert_eq!(bat_glyph(100, false), "\u{E83F}");
         assert_eq!(bat_glyph(0, true), "\u{E85A}");
+        assert_eq!(bat_glyph(74, true), "\u{E861}");
+        assert_eq!(bat_glyph(84, true), "\u{E862}");
+        assert_eq!(bat_glyph(85, true), "\u{E862}");
+        assert_eq!(bat_glyph(94, true), "\u{E862}");
+        assert_eq!(bat_glyph(95, true), "\u{EA93}");
         assert_eq!(bat_glyph(100, true), "\u{EA93}");
 
         // Verify Windows icon font produces real ink masks and valid optical rects for every status glyph.

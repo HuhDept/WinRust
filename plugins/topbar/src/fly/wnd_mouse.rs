@@ -5,7 +5,7 @@ use super::*;
 /// Opens the menu of a power button of Start over the click at `at`: beside the bar of the monitor Start is on.
 unsafe fn power_menu_at(hw: HWND, mut at: POINT, open: impl FnOnce(i32)) {
     let monitor = MonitorFromWindow(hw, MONITOR_DEFAULTTONEAREST);
-    let bar = crate::second::bars().into_iter().map(|(b, _)| b).find(|&b| MonitorFromWindow(b, MONITOR_DEFAULTTONEAREST) == monitor);
+    let bar = crate::second::bars().into_iter().map(|(b, _)| b).find(|&b| !crate::second::is_extra(b) && MonitorFromWindow(b, MONITOR_DEFAULTTONEAREST) == monitor);
     match bar {
         Some(bar) => {
             crate::second::at_monitor(bar, || ClientToScreen(hw, &mut at));
@@ -21,8 +21,24 @@ unsafe fn power_menu_at(hw: HWND, mut at: POINT, open: impl FnOnce(i32)) {
 }
 
 pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind, x: i32, y: i32) -> LRESULT {
+    if k == Kind::Start && start_drag::active(hw) && matches!(msg, WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_RBUTTONUP) {
+        return 0;
+    }
     match msg {
         WM_MOUSEMOVE => {
+            if k == Kind::Start && start_drag::mouse_move(hw, wp & 1 != 0, (x, y)) {
+                return 0;
+            }
+            if k == Kind::Start && ime::mouse_dragging() {
+                if wp & 1 != 0 {
+                    ime::mouse_move(x);
+                    InvalidateRect(hw, null(), 0);
+                } else {
+                    ime::mouse_up();
+                    if GetCapture() == hw { ReleaseCapture(); }
+                }
+                return 0;
+            }
             if start_bar::drag(hw, y, wp & 1 != 0) {
                 return 0;
             }
@@ -39,15 +55,15 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                     }
                 } else {
                     d.cur = (x, y);
-                    let started = !d.active && drag_crossed(d.down, d.cur);
+                    let started = !d.active && drag_crossed(d.down, d.cur, None);
                     if started {
                         d.active = true;
                     }
                     if d.active {
-                        live_pin_drag(&mut d);
+                        live_pin_drag(hw, &mut d);
                     }
                     PIN_DRAG.set(Some(d));
-                    if started {
+                    if started && GetCapture() != hw {
                         SetCapture(hw); // after PIN_DRAG.set so synchronous WM_CAPTURECHANGED is never overwritten
                     }
                     if d.active {
@@ -94,6 +110,16 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
             if k == Kind::Start && start_letters_active() && !matches!(hit, Some((_, Act::JumpLetter(_)))) {
                 close_start_letters(); // a click beside the letter grid closes it
             }
+            if k == Kind::Start {
+                let (w, h) = size(Kind::Start);
+                if start_search_rect(w, h).is_some_and(|rc| x >= rc.left && x < rc.right && y >= rc.top && y < rc.bottom) {
+                    if needs_focus_on_start_click(GetFocus(), hw, PREVIEW.load(Relaxed)) { crate::force_fg(hw); }
+                    ime::mouse_down(x);
+                    SetCapture(hw);
+                    InvalidateRect(hw, null(), 0);
+                    return 0;
+                }
+            }
             if CTX.with_borrow(|c| c.is_some()) && !matches!(hit, Some((_, Act::Ctx(_)))) {
                 CTX.set(None); // a click beside the open menu only closes it
             } else if let Some((rc, a)) = hit {
@@ -103,16 +129,20 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                     SetCapture(hw);
                 } else if a == Act::StartScroll {
                     start_bar::press(hw, y);
+                } else if k == Kind::Start && start_drag::press(hw, a, (x, y)) {
+                    return 0;
                 } else if let Act::PinItem(idx) = a {
-                    if crate::start_win7() {
-                        run_act(a, rc, x);
+                    PIN_DRAG.set(Some(PinDrag { src: PinDragSrc::Top(idx), down: (x, y), cur: (x, y), active: false, dirty: false, pending_reorder: None }));
+                } else if let Act::Fav(ai) = a {
+                    if let Some(pin_idx) = mac_fav_pin_index(ai) {
+                        PIN_DRAG.set(Some(PinDrag { src: PinDragSrc::MacFav { ai, pin_idx }, down: (x, y), cur: (x, y), active: false, dirty: false, pending_reorder: None }));
                     } else {
-                        PIN_DRAG.set(Some(PinDrag { src: PinDragSrc::Top(idx), down: (x, y), cur: (x, y), active: false, dirty: false }));
+                        run_act(a, rc, x);
                     }
                 } else if let Act::PinGroupMember(member) = a {
                     commit_group_rename(hw);
                     if let Some(og) = OPEN_PIN_GROUP.get() {
-                        PIN_DRAG.set(Some(PinDrag { src: PinDragSrc::Member { group: og.idx, member }, down: (x, y), cur: (x, y), active: false, dirty: false }));
+                        PIN_DRAG.set(Some(PinDrag { src: PinDragSrc::Member { group: og.idx, member }, down: (x, y), cur: (x, y), active: false, dirty: false, pending_reorder: None }));
                     }
                 } else {
                     if let Act::StartLetter(i) = a { start_bar::press_letter(hw, i, rc); }
@@ -175,13 +205,21 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
         }
         // a middle click on a window's row closes that window, as on a bar button (#401)
         WM_MBUTTONUP if k == Kind::Menu => {
-            if let Some((rc, Act::Menu(i) | Act::MenuClose(i))) = act_at(k, x, y) {
-                if MITEMS.with_borrow(|m| m.get(i as usize).is_some_and(|it| it.close)) {
+            if let Some((rc, Act::Menu(i) | Act::MenuClose(i))) = act_at(k, x, y)
+                && MITEMS.with_borrow(|m| m.get(i as usize).is_some_and(|it| it.close)) {
                     run_act(Act::MenuClose(i), rc, x);
                 }
-            }
         }
         WM_LBUTTONUP => {
+            if k == Kind::Start && start_drag::release(hw, (x, y)) {
+                return 0;
+            }
+            if k == Kind::Start && ime::mouse_dragging() {
+                ime::mouse_up();
+                if GetCapture() == hw { ReleaseCapture(); }
+                InvalidateRect(hw, null(), 0);
+                return 0;
+            }
             let letter = start_bar::held_letter().is_some();
             if start_bar::release(hw) {
                 if letter { OVER.set(act_at(k, x, y).map(|(_, a)| a)); }
@@ -236,7 +274,7 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
             if k == Kind::Cal {
                 if !cal_wheel::month_wheel(hw, POINT { x, y }, wp) { wheel_notes(hw, POINT { x, y }, delta); }
             } else if k == Kind::Volume {
-                let steps = crate::bar_input::wheel_notches(i32::MIN, wp);
+                let steps = crate::bar::input::wheel_notches(i32::MIN, wp);
                 if steps != 0 { add_volume(2 * steps); InvalidateRect(hw, null(), 0); repaint_bar(); }
             } else if k == Kind::Mixer {
                 mixer::wheel(hw, delta);
@@ -259,6 +297,7 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
             return DefWindowProcW(hw, msg, wp, lp);
         }
         winrust_common::touch::WM_GESTURE if k == Kind::Start => {
+            start_drag::cancel(hw);
             let step = crate::sc(28).max(1);
             if crate::start_mac() {
                 if let Some(steps) = winrust_common::touch::vertical_pan_steps(hw, lp, step) {
@@ -298,7 +337,7 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                 return 0;
             } else if let Some(dy) = winrust_common::touch::vertical_pan_logical(hw, lp, crate::sc(96).max(96) as u32) {
                 if dy != 0 {
-                    let max_y = max_scroll_y(start_layout(size(Kind::Start).0).content_h);
+                    let max_y = max_scroll_y(start_layout(phone::content_w(size(Kind::Start).0)).content_h);
                     SCROLL_Y.set(SCROLL_Y.get().saturating_add(dy).clamp(0, max_y));
                     clear_tile_glide();
                     InvalidateRect(hw, null(), 0);

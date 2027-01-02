@@ -37,7 +37,7 @@ pub(super) fn divider_x() -> i32 { sc(MARGIN + LEFT_W + GAP / 2) }
 pub(crate) fn list_end() -> i32 { MARGIN + LEFT_W + GAP / 2 }
 
 /// The search box rect at the bottom of the left column, above the footer.
-pub(super) fn search_rect(h: i32) -> RECT {
+pub(crate) fn search_rect(h: i32) -> RECT {
     let bottom = sc(content_bottom(h));
     RECT { left: sc(MARGIN), top: bottom - sc(SEARCH_H), right: sc(MARGIN + LEFT_W), bottom }
 }

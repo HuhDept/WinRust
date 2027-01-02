@@ -61,14 +61,23 @@ unsafe fn selection_pixels(s: &St) -> Option<(Vec<u8>, i32, i32)> {
 pub(super) enum CompleteKind {
     Copy,
     AutoCopy,
+    AutoUpload(crate::shotup::Expiry),
     Save,
+    SaveAs,
     Edit,
     Pin,
     Upload(crate::shotup::Expiry),
 }
 
-pub(super) fn auto_copy_on(video: bool) -> bool {
-    crate::shot::auto_copy::should_auto_copy(crate::opt(crate::Opt::ShotAutoCopy) != 0, video)
+pub(super) fn auto_complete_kind(video: bool) -> Option<CompleteKind> {
+    match crate::shot::auto_copy::resolve_auto_action(
+        crate::opt(crate::Opt::ShotAutoCopy) != 0,
+        crate::opt(crate::Opt::ShotAutoUpload),
+        video,
+    )? {
+        crate::shot::auto_copy::AutoAction::Copy => Some(CompleteKind::AutoCopy),
+        crate::shot::auto_copy::AutoAction::Upload(e) => Some(CompleteKind::AutoUpload(e)),
+    }
 }
 
 pub(super) unsafe fn complete(hw: HWND, kind: CompleteKind) {
@@ -80,9 +89,10 @@ pub(super) unsafe fn complete(hw: HWND, kind: CompleteKind) {
     DestroyWindow(hw); // dismiss the dimmed overlay immediately before disk I/O or editor launch
     match kind {
         // its notice also says when the clipboard refused the picture, and offers to try again
-        CompleteKind::Copy | CompleteKind::AutoCopy => { crate::shot::auto_copy::finish(piece); }
-        CompleteKind::Save => {
-            if let Some(path) = crate::save_bitmap(piece, &app, true) {
+        CompleteKind::Copy | CompleteKind::AutoCopy => { crate::shot::auto_copy::finish(piece, &app); }
+        CompleteKind::Save | CompleteKind::SaveAs => {
+            let saved = if matches!(kind, CompleteKind::SaveAs) { crate::shot::save_bitmap_as(piece, &app) } else { crate::save_bitmap(piece, &app, true) };
+            if let Some(path) = saved {
                 if let Ok(mut d) = DONE.lock() {
                     *d = Some(path);
                 }
@@ -91,15 +101,22 @@ pub(super) unsafe fn complete(hw: HWND, kind: CompleteKind) {
         }
         CompleteKind::Edit => {
             // "To a file" is off: the editor still needs one, written before the clipboard takes the bitmap
+            let ext = crate::shot::configured_ext();
             let temp = (crate::opt(crate::Opt::ShotNoFile) != 0)
-                .then(|| std::env::temp_dir().join(format!("Screenshot {}.png", std::time::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_millis()))))
-                .filter(|p| crate::encode(piece, p, "png"));
+                .then(|| std::env::temp_dir().join(format!("Screenshot {}.{ext}", std::time::UNIX_EPOCH.elapsed().map_or(0, |d| d.as_millis()))))
+                .filter(|p| crate::encode(piece, p, ext));
             if let Some(path) = crate::shotcfg::edit_file(crate::save_bitmap(piece, &app, false), temp) {
                 crate::open_editor(&path);
             }
         }
         CompleteKind::Pin => pin::spawn_pinned_window(piece, vx + r.left, vy + r.top, r.w(), r.h()),
         CompleteKind::Upload(expiry) => crate::upload_bitmap(piece, &app, expiry),
+        CompleteKind::AutoUpload(expiry) => {
+            if crate::shot::auto_copy::wants_file(crate::opt(crate::Opt::ShotNoFile)) {
+                let _ = crate::shot::save_file(piece, &app);
+            }
+            crate::upload_bitmap(piece, &app, expiry);
+        }
     }
 }
 
@@ -116,10 +133,8 @@ pub(super) unsafe fn set_video(hw: HWND, video: bool) {
         s.video = video;
         s.video_anim = Some(Instant::now());
         text_tool::commit(s);
-        s.tool = None;
-        s.tool_anim = None;
-        menu::dismiss(s);
-        s.close_upload();
+        s.tool = None; s.tool_anim = None; s.ocr = None; text::cancel_overlay();
+        menu::dismiss(s); s.close_upload();
         if s.mode == Mode::Full { s.sel = Some(full_rect(s)); }
         if s.sel.is_some() { s.sel_bar_at = Some(Instant::now()); }
     });
@@ -150,12 +165,8 @@ pub(super) unsafe fn set_mode(hw: HWND, mode: Mode) {
             start_anim = true;
         }
         s.mode = mode;
-        s.tool = None;
-        s.tool_anim = None;
-        s.hover_sel = None;
-        s.hover_ink = None;
-        menu::dismiss(s);
-        s.close_upload();
+        s.tool = None; s.tool_anim = None; s.ocr = None; text::cancel_overlay();
+        s.hover_sel = None; s.hover_ink = None; menu::dismiss(s); s.close_upload();
         s.sel_pressed = false;
         s.sel_press_anim = None;
         s.strokes.clear();
@@ -207,11 +218,8 @@ pub(super) unsafe fn handle_sel_action(hw: HWND, act: SelAction) {
                     s.strokes.clear();
                     s.undone.clear();
                     s.active_stroke = None;
-                    s.tool = None;
-                    s.tool_anim = None;
-                    s.hover_sel = None;
-                    s.hover_ink = None;
-                    s.close_upload();
+                    s.tool = None; s.tool_anim = None; s.ocr = None; text::cancel_overlay();
+                    s.hover_sel = None; s.hover_ink = None; s.close_upload();
                     s.sel_pressed = false;
                     s.sel_press_anim = None;
                 }
@@ -233,14 +241,22 @@ pub(super) unsafe fn handle_sel_action(hw: HWND, act: SelAction) {
         }
         SelAction::Copy => complete(hw, CompleteKind::Copy),
         SelAction::Save => complete(hw, CompleteKind::Save),
+        SelAction::SaveAs => complete(hw, CompleteKind::SaveAs),
         SelAction::Edit => complete(hw, CompleteKind::Edit),
         SelAction::Scroll => scroll::start(hw),
         SelAction::Pin => complete(hw, CompleteKind::Pin),
         SelAction::Ocr => {
-            let pixels = ST.with_borrow(|slot| slot.as_ref().and_then(|s| unsafe { selection_pixels(s) }));
-            DestroyWindow(hw);
+            let pixels = ST.with_borrow_mut(|slot| {
+                let s = slot.as_mut()?;
+                text_tool::commit(s);
+                let px = unsafe { selection_pixels(s) }?;
+                s.tool = None; s.tool_anim = None; s.close_upload();
+                s.ocr = Some(ocr_ui::OcrState::loading());
+                Some(px)
+            });
             if let Some((px, w, h)) = pixels {
-                text::start(crate::BAR.load(Relaxed) as HWND, w, h, px);
+                text::start_overlay(hw, w, h, px);
+                InvalidateRect(hw, null(), 0);
             }
         }
     }
@@ -250,7 +266,6 @@ pub(super) unsafe fn handle_sel_action(hw: HWND, act: SelAction) {
 pub(crate) unsafe fn text_notice(bar: HWND) {
     text::notice(bar);
 }
-
 
 fn transfer(from: &mut Vec<ink::Mark>, to: &mut Vec<ink::Mark>) -> bool {
     let Some(stroke) = from.pop() else { return false };

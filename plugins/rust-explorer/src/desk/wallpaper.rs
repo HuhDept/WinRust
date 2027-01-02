@@ -1,6 +1,11 @@
 use crate::*;
 use super::{DRAG_FROM, WORKERW, work_area};
-use super::wallpaper_we::{WPE_ADOPTED, adopt_wpe_wall, ensure_wpe_pair, hide_wpe_host, layout_wpe_wall};
+use super::wallpaper_input::wallpaper_input;
+use super::wallpaper_we::{
+    WPE_ADOPTED, adopt_wpe_wall, enforce_wpe_anchor_exstyle, ensure_wpe_pair, hide_wpe_host, layout_wpe_wall,
+    repair_wpe_anchor_if_needed, request_wpe_anchor, should_ensure_wpe_pair, wpe_anchor_requested, wpe_running_at_boot,
+    wpe_toggling_layered,
+};
 pub use super::wallpaper_we::defview_proc;
 use std::cell::Cell;
 use windows_sys::Win32::Graphics::Gdi::{BeginPaint, EndPaint, FillRect, HDC, PAINTSTRUCT, ScreenToClient};
@@ -9,6 +14,7 @@ use windows_sys::Win32::Graphics::Gdi::{BeginPaint, EndPaint, FillRect, HDC, PAI
 const WPE_FAST_POLLS: u8 = 120;
 
 pub unsafe fn spawn_workerw(h: HWND) {
+    request_wpe_anchor();
     ensure_wpe_pair();
     WPE_POLL_LEFT.set(WPE_FAST_POLLS);
     if WORKERW.get() != 0 && IsWindow(WORKERW.get() as HWND) != 0 { SetTimer(h, 9, 150, None); return; }
@@ -21,43 +27,6 @@ pub unsafe fn spawn_workerw(h: HWND) {
         WORKERW.set(ww as isize);
     }
     SetTimer(h, 9, 150, None);
-}
-
-/// A web wallpaper can consume right clicks when hiding the desktop list exposes WorkerW.
-/// Use our otherwise empty DefView as a nearly transparent hit surface, like the live icon list.
-/// Only cover wallpaper monitors, leaving smaller interactive widgets and uncovered screens alone.
-unsafe fn wallpaper_input(h: HWND, list: HWND, screens: &[RECT], widgets: &[RECT]) {
-    use windows_sys::Win32::Graphics::Gdi::{DeleteObject, SetWindowRgn};
-    let view = FindWindowExW(h, ptr::null_mut(), w("SHELLDLL_DefView").as_ptr(), ptr::null());
-    if view.is_null() { return; }
-    if screens.is_empty() || GetWindowLongW(list, GWL_STYLE) as u32 & WS_VISIBLE != 0 {
-        if IsWindowVisible(view) != 0 { ShowWindow(view, SW_HIDE); }
-        return;
-    }
-    let region = wallpaper_region(screens, widgets);
-    if region.is_null() { return; }
-    let mut rc = RECT::default();
-    GetClientRect(h, &mut rc);
-    if SetWindowRgn(view, region, 0) == 0 { DeleteObject(region); return; }
-    if SetLayeredWindowAttributes(view, 0, 1, LWA_ALPHA) != 0 {
-        SetWindowPos(view, HWND_TOP, 0, 0, rc.right, rc.bottom, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-    }
-}
-
-pub(super) unsafe fn wallpaper_region(screens: &[RECT], widgets: &[RECT]) -> windows_sys::Win32::Graphics::Gdi::HRGN {
-    use windows_sys::Win32::Graphics::Gdi::{CombineRgn, CreateRectRgn, CreateRectRgnIndirect, DeleteObject, RGN_DIFF, RGN_OR};
-    let region = CreateRectRgn(0, 0, 0, 0);
-    if region.is_null() { return ptr::null_mut(); }
-    for (rects, op) in [(screens, RGN_OR), (widgets, RGN_DIFF)] {
-        for r in rects {
-            let part = CreateRectRgnIndirect(r);
-            if part.is_null() { DeleteObject(region); return ptr::null_mut(); }
-            let ok = CombineRgn(region, region, part, op);
-            DeleteObject(part);
-            if ok == 0 { DeleteObject(region); return ptr::null_mut(); }
-        }
-    }
-    region
 }
 
 unsafe fn web_wallpaper(child: HWND) -> bool {
@@ -100,22 +69,38 @@ pub unsafe fn check_live(h: HWND, list: HWND) {
     let mons = super::wall::monitors(vx, vy);
     let (mut live, mut cutouts, mut screens) = (false, vec![], vec![]);
 
-    // Wallpaper Engine (Win10): keep a top-level anchor pair ready for WE, and once WE has placed its
-    // wallpaper in w_wall, fold w_wall in under the icon list so WE's picture wins over our static image.
+    // Wallpaper Engine (Win10): create the top-level anchor pair lazily (only after 0x052C or when
+    // wallpaper32/64.exe is running), and once WE has placed its wallpaper in w_wall, fold w_wall in under
+    // the icon list so WE's picture wins over our static image.
     let adopted = WPE_ADOPTED.get() as HWND;
     // Container lifetime = the folded-in w_wall HWND still exists under rs-desktop. Do NOT tie it to has_wpe_content:
     // WE briefly hides its renderer child when switching wallpapers, and treating that as "adoption lost" spawned extra
     // top-level pairs and dropped the adopted wall tracking.
     let adopted_alive = !adopted.is_null() && IsWindow(adopted) != 0 && GetParent(adopted) == h;
-    if !adopted_alive {
-        if !adopted.is_null() { WPE_POLL_LEFT.set(WPE_FAST_POLLS); }
-        WPE_ADOPTED.set(0);
-        ensure_wpe_pair();
-    } else {
+    let wpe_active = if adopted_alive {
         hide_wpe_host();
+        true
+    } else {
+        if !adopted.is_null() {
+            request_wpe_anchor();
+            WPE_POLL_LEFT.set(WPE_FAST_POLLS);
+        }
+        WPE_ADOPTED.set(0);
+        let req = wpe_anchor_requested();
+        let need = should_ensure_wpe_pair(req, !req && wpe_running_at_boot());
+        if need {
+            if !req {
+                request_wpe_anchor();
+                WPE_POLL_LEFT.set(WPE_FAST_POLLS);
+            }
+            ensure_wpe_pair();
+        }
+        need
+    };
+    if wpe_active {
+        adopt_wpe_wall(h, list);
+        layout_wpe_wall(h, list);
     }
-    adopt_wpe_wall(h, list);
-    layout_wpe_wall(h, list);
 
     let ww = WORKERW.get() as HWND;
     scan_live_host(ww, h, &mons, &mut live, &mut cutouts, &mut screens);
@@ -131,7 +116,7 @@ pub unsafe fn check_live(h: HWND, list: HWND) {
     wallpaper_input(h, list, &screens, &cutouts);
     let (dx, dy) = list_offset();
     for r in &mut cutouts { r.left -= dx; r.right -= dx; r.top -= dy; r.bottom -= dy; }
-    desk_alpha::set_live(h, list, live, cutouts);
+    desk_alpha::set_live(list, live, cutouts);
 }
 
 /// The desktop's static picture background. false = none to paint.
@@ -190,8 +175,12 @@ pub unsafe fn context_menu(h: HWND, list: HWND, lp: LPARAM) {
         bg_menu(h, Some(at));
     } else if let Some(name) = ST.with_borrow(|st| st.rows.get(row as usize).map(|r| r.name.clone())).filter(|n| is_special_row(n)) {
         // the namespace rows and the home folder: the Shell's own menu on the address; the bin's "properties" answers from ShellExecuteEx (#1106)
-        match sh::show(h, &[PathBuf::from(&name)], &[], Some(at), false) {
-            Ok(sh::MenuChoice::Custom(MENU_PROPERTIES)) => properties(&PathBuf::from(&name)),
+        let path = PathBuf::from(&name);
+        let one = std::slice::from_ref(&path);
+        let extra: Vec<(u32, &str)> = can_shortcut_to_desktop(one).then_some((MENU_SHORTCUT_DESKTOP, send_to_desktop_label())).into_iter().collect();
+        match sh::show(h, one, &extra, Some(at), false) {
+            Ok(sh::MenuChoice::Custom(MENU_PROPERTIES)) => properties(&path),
+            Ok(sh::MenuChoice::Custom(MENU_SHORTCUT_DESKTOP)) => crate::shortcuts_on_desktop(h, one),
             Ok(sh::MenuChoice::EmptyBin) => recycle::empty_from_menu(h),
             _ => {}
         }
@@ -209,6 +198,40 @@ pub unsafe fn context_menu(h: HWND, list: HWND, lp: LPARAM) {
 
 /// WorkerW without a wallpaper in it shows the picture wallpaper, like the desktop behind it.
 pub unsafe extern "system" fn workerw_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        HTTRANSPARENT, MA_NOACTIVATEANDEAT, STYLESTRUCT, WINDOWPOS, WM_MOUSEACTIVATE, WM_NCHITTEST,
+        WM_STYLECHANGED, WM_STYLECHANGING, WM_WINDOWPOSCHANGING,
+    };
+    let top_anchor = GetParent(h).is_null();
+    if top_anchor {
+        match m {
+            WM_NCHITTEST => return HTTRANSPARENT as LRESULT,
+            WM_MOUSEACTIVATE => return MA_NOACTIVATEANDEAT as LRESULT,
+            WM_STYLECHANGING if wp == GWL_EXSTYLE as WPARAM && lp != 0 && !wpe_toggling_layered() => {
+                let ss = &mut *(lp as *mut STYLESTRUCT);
+                ss.styleNew = enforce_wpe_anchor_exstyle(ss.styleNew);
+            }
+            WM_STYLECHANGED if wp == GWL_EXSTYLE as WPARAM && !wpe_toggling_layered() => {
+                repair_wpe_anchor_if_needed(h);
+            }
+            WM_WINDOWPOSCHANGING if lp != 0 => {
+                let pos = &mut *(lp as *mut WINDOWPOS);
+                pos.flags |= SWP_NOACTIVATE;
+                if pos.flags & SWP_NOZORDER == 0 {
+                    pos.hwndInsertAfter = HWND_BOTTOM;
+                }
+            }
+            WM_ERASEBKGND => return 1,
+            WM_PAINT => {
+                // Validate without painting: DefWindowProc must never fill a top-level anchor's redirection surface with a solid brush.
+                let mut ps: PAINTSTRUCT = std::mem::zeroed();
+                BeginPaint(h, &mut ps);
+                EndPaint(h, &ps);
+                return 0;
+            }
+            _ => {}
+        }
+    }
     // the arrow over the desktop: neither this window nor a live wallpaper's window in it (Wallpaper Engine's) has a
     // cursor of its own, so the one left from the logon (the hourglass) stayed there for good
     if m == WM_SETCURSOR && (lp & 0xffff) as u32 == HTCLIENT {
@@ -216,19 +239,9 @@ pub unsafe extern "system" fn workerw_proc(h: HWND, m: u32, wp: WPARAM, lp: LPAR
         return 1;
     }
     if m == WM_ERASEBKGND {
-        // Top-level anchor WorkerWs (rs-wpe-host / rs-wpe-wall) are layered alpha-0 stand-ins for WE only:
-        // never paint the static wallpaper onto them. Only the child WorkerW under rs-desktop paints WALL.
-        if GetParent(h).is_null() { return 1; }
         let (bmp, cw, ch) = WALL.get();
         if bmp != 0 { wall::paint(wp as _, bmp, cw, ch); } else { let mut r: RECT = std::mem::zeroed(); GetClientRect(h, &mut r); FillRect(wp as _, &r, windows_sys::Win32::Graphics::Gdi::GetSysColorBrush(1) as _); }
         return 1;
-    }
-    if m == WM_PAINT && GetParent(h).is_null() {
-        // Validate without painting: DefWindowProc must never fill a top-level anchor's redirection surface with a solid brush.
-        let mut ps: PAINTSTRUCT = std::mem::zeroed();
-        BeginPaint(h, &mut ps);
-        EndPaint(h, &ps);
-        return 0;
     }
     DefWindowProcW(h, m, wp, lp)
 }

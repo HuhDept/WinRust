@@ -2,6 +2,7 @@
 // (+ brightness), calendar. One popup window; what it shows depends on `Kind`.
 mod appicons;
 mod start;
+mod start_drag;
 mod start_pins_ui;
 mod radio;
 mod bt;
@@ -11,10 +12,12 @@ mod cal_keys;
 mod cal_wheel;
 mod mixer;
 pub(crate) use mixer::prefetch as read_mixer_ahead;
+mod phone;
 mod calendar;
 mod cal_clock;
 mod quick_time;
 mod tiles;
+mod fold;
 pub(crate) mod menus; // the bar's right-click menu; its labels are shown in the settings' Bar menu page too
 mod admin;
 mod uninstall;
@@ -24,6 +27,7 @@ mod draw;
 pub(crate) use draw::win7;
 mod hover;
 mod ime;
+mod search_caret;
 mod reads;
 mod rem_rows;
 mod actions;
@@ -113,11 +117,14 @@ enum Act {
     BrightPanel, // the button after the general brightness slider: display brightness flyout
     BrightBack,
     DisplaySlide(isize),
+    PhoneSend,
+    PhonePhotos,
     Mute,
     WifiBack,
     WifiSwitch,
     WifiScan, // look for networks again
     Tile(u8),
+    ExpandQuick,
     WifiMore,
     NightMore,
     NightBack,
@@ -179,12 +186,14 @@ const WIFI_CHANGED: u32 = WM_APP + 2;
 const BRIGHTNESS_CHANGED: u32 = WM_APP + 3;
 const RADIOS_CHANGED: u32 = WM_APP + 4;
 const BT_CHANGED: u32 = WM_APP + 5;
+const PHONE_STATUS_CHANGED: u32 = WM_APP + 6;
 static BT_NOTE: Mutex<Option<String>> = Mutex::new(None);
 static READ_TARGET: AtomicIsize = AtomicIsize::new(0);
 const ROWS: usize = 10;
 const WM_APP_ICON: u32 = WM_APP + 20;
 const ICON_TIMER: usize = 7; // icons that finished loading are shown together, not with a repaint each
 const RECLAIM_TIMER: usize = 8; // reclaims focus from stock Start when it briefly steals activation
+const WIFI_RESIZE_TIMER: usize = 10; // applies a Wi-Fi panel resize deferred after a switch press (#4473)
 const WM_APP_APPS: u32 = WM_APP + 21;
 /// Start's height below its app list: the gap and the power buttons.
 const START_FOOT: i32 = 112;
@@ -273,7 +282,7 @@ pub(crate) unsafe fn pinned_page_option_changed() {
     }
     close_start_letters();
     close_pin_group(FH.get(), false);
-    cancel_pin_drag(true);
+    cancel_pin_drag(FH.get(), true);
     clamp_start_scroll(size(Kind::Start).0);
     invalidate();
 }

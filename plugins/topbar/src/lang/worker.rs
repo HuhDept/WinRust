@@ -70,6 +70,12 @@ pub(crate) fn lang_retry(before: usize, now: usize, asked: isize, current: isize
     }
 }
 
+/// The app's top-level window, when it is asked at once besides the window with the focus: some apps only listen there
+/// (#4852). With a system switcher the wait of timer 7 stays, as that one comes to help then.
+pub(super) fn top_asked_too(focused: isize, top: isize, system_switcher: bool) -> Option<isize> {
+    (!system_switcher && top != focused).then_some(top)
+}
+
 /// Asks the app in front to switch to layout `next` (the bar's own thread cannot change another app's language).
 pub(crate) unsafe fn set_lang(bar: HWND, next: HKL) {
     let w = app_window();
@@ -77,6 +83,9 @@ pub(crate) unsafe fn set_lang(bar: HWND, next: HKL) {
     let cur = GetKeyboardLayout(tid);
     let target = focused_window(tid, w);
     PostMessageW(target, WM_INPUTLANGCHANGEREQUEST, 0, next as isize);
+    if let Some(top) = top_asked_too(target as isize, w as isize, system_switcher()) {
+        PostMessageW(top as HWND, WM_INPUTLANGCHANGEREQUEST, 0, next as isize); // names the layout: twice does no harm
+    }
     LANG_TRY.set((tid, cur as usize, next as usize, target as isize));
     SetTimer(bar, 7, 250, None);
 }
@@ -112,27 +121,34 @@ pub(crate) fn is_ime_layout(layout: HKL) -> bool {
     lang == LANG_CHINESE as usize || lang == LANG_JAPANESE as usize
 }
 
-/// LANG_TIMER's period. Shift / Alt+` switch a Chinese or Japanese IME mode without changing the layout or the focus, and
-/// an active drag hover on an elevated bar follows the held mouse: only those need the 80 ms tick; idle rests at 500 ms.
+/// LANG_TIMER's fast period. Only a Chinese/Japanese IME or an active elevated drag needs the 80 ms tick;
+/// at idle `LANG_TIMER` is killed and the 1 s bar timer handles layout, drag-start, and brightness checks.
 pub(crate) const LANG_FAST_MS: u32 = 80;
-pub(crate) const LANG_IDLE_MS: u32 = 500;
-pub(crate) fn poll_ms(ime: bool, drag_active: bool) -> u32 {
-    if ime || drag_active { LANG_FAST_MS } else { LANG_IDLE_MS }
+pub(crate) fn poll_ms(ime: bool, drag_active: bool) -> Option<u32> {
+    (ime || drag_active).then_some(LANG_FAST_MS)
 }
 
-/// Fast IME polling is only useful while the label the timer refreshes is shown (the same condition `bar_timer` uses).
+/// True while the fast 80 ms `LANG_TIMER` is armed.
+pub(crate) fn fast_poll_active() -> bool {
+    LANG_POLL.get().is_some()
+}
+
+/// Fast IME polling is only useful while the label the timer refreshes is shown (the same condition `bar::timer` uses).
 pub(super) fn fast_poll_ime(layout: HKL, label_shown: bool) -> bool {
     is_ime_layout(layout) && label_shown
 }
 
-/// Adjusts `LANG_TIMER` between fast (80 ms) and idle (500 ms) cadences without re-arming when unchanged.
+/// Arms `LANG_TIMER` at 80 ms only when IME or elevated drag needs it; kills it at idle to avoid 500 ms wakeups.
 pub(crate) unsafe fn sync_poll_rate(bar: HWND) {
     let target = lang_target();
     let layout = GetKeyboardLayout(input_thread(target));
-    let shown = opt(Opt::NoLang) == 0 || mac_dock();
+    let shown = opt(Opt::NoLang) == 0;
     let ms = poll_ms(fast_poll_ime(layout, shown), drop_target::drag_active());
     if LANG_POLL.replace(ms) != ms {
-        SetTimer(bar, LANG_TIMER, ms, None);
+        match ms {
+            Some(period) => { SetTimer(bar, LANG_TIMER, period, None); }
+            None => { KillTimer(bar, LANG_TIMER); }
+        }
     }
 }
 
@@ -203,10 +219,13 @@ pub(crate) unsafe fn lang_ready(bar: HWND) {
     };
     let target = lang_target();
     let layout = GetKeyboardLayout(input_thread(target));
-    let shown = opt(Opt::NoLang) == 0 || mac_dock();
+    let shown = opt(Opt::NoLang) == 0;
     let ms = poll_ms(fast_poll_ime(layout, shown), drop_target::drag_active());
     if LANG_POLL.replace(ms) != ms {
-        SetTimer(bar, LANG_TIMER, ms, None);
+        match ms {
+            Some(period) => { SetTimer(bar, LANG_TIMER, period, None); }
+            None => { KillTimer(bar, LANG_TIMER); }
+        }
     }
     let source = (result.0, result.1);
     if source != (target as isize, layout as isize) {
@@ -224,7 +243,7 @@ pub(crate) unsafe fn lang_ready(bar: HWND) {
 thread_local! {
     pub(crate) static LANG_LABEL: RefCell<String> = const { RefCell::new(String::new()) };
     pub(super) static LANG_SOURCE: Cell<Option<(isize, isize)>> = const { Cell::new(None) };
-    static LANG_POLL: Cell<u32> = const { Cell::new(LANG_IDLE_MS) }; // the period LANG_TIMER runs at
+    static LANG_POLL: Cell<Option<u32>> = const { Cell::new(None) }; // active LANG_TIMER period, or None when idle
     static LANG_MISSES: Cell<u32> = const { Cell::new(0) }; // consecutive label-less queries for LANG_SOURCE
     pub(crate) static SIG: Cell<(u64, u32)> = const { Cell::new((0, 0)) }; // (hash of the last painted state, ticks since the last repaint)
 }

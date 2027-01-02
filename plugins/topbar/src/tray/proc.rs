@@ -131,24 +131,21 @@ fn notify_state(explorer: usize, fullscreen: bool, quiet: bool, exclusive: bool)
 }
 
 pub(crate) unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if msg == WM_NCDESTROY { super::taskband::uninstall(hwnd); }
     if msg == super::delivery::SHARED_DELIVERY && super::delivery::release(lp) {
         return 0;
     }
-    if msg == SET_OVERLAY {
-        set_overlay(wp as HWND, lp as HICON);
+    if msg == super::taskband::DRAIN {
+        super::taskband::drain(hwnd, wp as HWND);
+        return 0;
+    }
+    if super::taskband::BORROWED.contains(&msg) {
+        // Direct sends and the low-resource fallback already run on the UI thread.
+        if let Some(update) = crate::thumbs::thumbbar::Update::capture(wp as HWND, msg, lp) { update.apply(); }
         return 0;
     }
     if msg == progress::SET_VALUE || msg == progress::SET_STATE {
         progress::receive(msg, wp as HWND, lp);
-        return 0;
-    }
-    if msg == THUMBBAR_ADD || msg == THUMBBAR_UPDATE {
-        // the app's own buttons under its preview (#1813); S_OK either way, as the taskbar answers
-        crate::thumbs::thumbbar::receive(wp as HWND, lp, msg == THUMBBAR_ADD);
-        return 0;
-    }
-    if msg == THUMBBAR_SET_IMAGELIST {
-        crate::thumbs::thumbbar::receive_imagelist(wp as HWND, lp);
         return 0;
     }
     if msg != 0 && msg == SH_MSG.get() {
@@ -174,22 +171,20 @@ pub(crate) unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wp: WPARAM,
         if c.dw == 1 && c.cb as usize >= TRAY_DATA && !c.p.is_null() {
             let (ok, changed) = tray_msg(std::slice::from_raw_parts(c.p, c.cb as usize));
             if changed {
-                second::invalidate(); // the icons kept on the other monitors' bars
-                crate::icon_contrast::clear_cache(); // replaced or removed icons may free handles the next icon reuses
                 let bar = BAR.load(Relaxed) as HWND;
+                if !bar.is_null() {
+                    super::repaint_if_changed(bar, false); // and the other monitors' bars: only for an icon that one of them shows
+                }
                 if IsWindowVisible(TRAYFLY.get()) != 0 {
                     fly_refresh(); // startup apps can add another row while the overflow is open
-                } else if !bar.is_null() {
-                    super::repaint_if_changed(bar, false);
                 }
             }
             return ok as LRESULT;
         }
-        if c.dw == 3 && c.cb >= 40 && !c.p.is_null() {
-            if let Some(r) = icon_rect(std::slice::from_raw_parts(c.p, c.cb as usize)) {
+        if c.dw == 3 && c.cb >= 40 && !c.p.is_null()
+            && let Some(r) = icon_rect(std::slice::from_raw_parts(c.p, c.cb as usize)) {
                 return r;
             }
-        }
         // SHAppBarMessage (our own bar's work-area reservation, ABM_SETSTATE...) also goes to "Shell_TrayWnd": hand it to explorer's
         // with a timeout: a hung explorer must not freeze the bar. Without explorer's taskbar (rs-shell), answer the bar position
         // ourselves: nobody else does.

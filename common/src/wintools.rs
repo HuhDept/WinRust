@@ -1,7 +1,6 @@
 //! Per-app selection inside the `wintools` bundle: shared by the installer (GUI, CLI, install/reconfigure)
 //! and `wintools.exe` (IFEO redirect filtering for shared hosts like `mmc.exe`).
 use crate::assoc::{WT_REPLACES, WT_TYPES};
-use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 /// File stored alongside `wintools.exe` listing the enabled tool IDs (one per line).
@@ -62,7 +61,7 @@ impl WtTool {
     /// Localized app name for the current UI language (without the `"WinRust"` brand prefix/suffix).
     pub fn label(self) -> &'static str {
         let (ru, en) = self.ru_en();
-        strip_brand(crate::tables::extra(en, crate::t!(ru, en)))
+        strip_brand(crate::tables::pick_ru(ru, en))
     }
 
     /// Localized app name for an explicit language (useful for tests across all languages).
@@ -139,6 +138,7 @@ impl WtSelection {
 
     /// Parse a saved `enabled-tools.txt` (newline/comma/whitespace separated).
     pub fn parse_saved(text: &str) -> Self {
+        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
         let mut sel = Self::EMPTY;
         for token in text.split(|c: char| c.is_whitespace() || c == ',').map(str::trim).filter(|s| !s.is_empty()) {
             if token.eq_ignore_ascii_case("all") {
@@ -206,11 +206,14 @@ pub fn selection_path() -> PathBuf {
     PathBuf::from(crate::launch::program_files_dir()).join("wintools").join(SELECTION_FILE)
 }
 
-/// Load a saved selection from `path`. If the file does not exist (legacy install), defaults to [`WtSelection::ALL`].
+/// Load a saved selection from `path`. A missing, unreadable, empty or all-unknown file (a torn save can leave
+/// it empty) defaults to [`WtSelection::ALL`], never to an empty selection: an empty selection uninstalls.
 pub fn load_from(path: &Path) -> WtSelection {
     match std::fs::read_to_string(path) {
-        Ok(text) => WtSelection::parse_saved(&text),
-        Err(e) if e.kind() == ErrorKind::NotFound => WtSelection::ALL,
+        Ok(text) => {
+            let sel = WtSelection::parse_saved(&text);
+            if sel.is_empty() { WtSelection::ALL } else { sel }
+        }
         Err(_) => WtSelection::ALL,
     }
 }
@@ -220,23 +223,28 @@ pub fn load_installed() -> WtSelection { load_from(&selection_path()) }
 
 /// Load the selection file next to the running `wintools.exe`, falling back to `Program Files\wintools\enabled-tools.txt`.
 pub fn load_beside_exe() -> WtSelection {
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent() {
             let p = dir.join(SELECTION_FILE);
             if p.is_file() {
                 return load_from(&p);
             }
         }
-    }
     load_installed()
 }
 
-/// Persist `sel` to `path` (creating parent directories if needed).
+/// Persist `sel` to `path` (creating parent directories if needed). Written to a temp file and renamed over
+/// `path`, so a torn save cannot leave an empty selection file behind.
 pub fn save_to(path: &Path, sel: WtSelection) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    std::fs::write(path, sel.format_lines()).map_err(|e| e.to_string())
+    let tmp = path.with_extension(format!("txt.tmp-{}", std::process::id()));
+    std::fs::write(&tmp, sel.format_lines()).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        e.to_string()
+    })
 }
 
 #[cfg(test)]
@@ -343,6 +351,16 @@ mod tests {
         let path = dir.join(SELECTION_FILE);
 
         assert_eq!(load_from(&path), WtSelection::ALL);
+
+        // An empty or all-unknown file (a torn save) must not read as an empty selection: that uninstalls.
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&path, "").unwrap();
+        assert_eq!(load_from(&path), WtSelection::ALL);
+        std::fs::write(&path, "unknown-tool\n").unwrap();
+        assert_eq!(load_from(&path), WtSelection::ALL);
+        // A BOM must not eat the first tool.
+        std::fs::write(&path, "\u{feff}notepad\ncalc\n").unwrap();
+        assert_eq!(load_from(&path), WtSelection::EMPTY.with(WtTool::Notepad, true).with(WtTool::Calc, true));
 
         let sub = WtSelection::EMPTY.with(WtTool::Notepad, true).with(WtTool::Calc, true);
         save_to(&path, sub).unwrap();

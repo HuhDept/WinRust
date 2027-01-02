@@ -25,7 +25,7 @@ pub(crate) struct Session {
 static SESSION: OnceLock<Result<Session, String>> = OnceLock::new();
 
 /// The SID of a process's user (PROCESS_QUERY_LIMITED_INFORMATION + TOKEN_QUERY are enough, no admin needed).
-fn process_sid(pid: u32) -> Option<String> {
+pub(crate) fn process_sid(pid: u32) -> Option<String> {
     unsafe {
         let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         if h.is_null() {
@@ -52,6 +52,17 @@ fn process_sid(pid: u32) -> Option<String> {
     }
 }
 
+/// The Windows session ID of `pid`, or `None` when inaccessible.
+pub(crate) fn process_session_id(pid: u32) -> Option<u32> {
+    let mut session = 0u32;
+    (unsafe { ProcessIdToSessionId(pid, &mut session) } != 0).then_some(session)
+}
+
+/// The Windows session ID of the installer process, or `None` when unavailable.
+pub(crate) fn current_session_id() -> Option<u32> {
+    process_session_id(unsafe { GetCurrentProcessId() })
+}
+
 /// "DOMAIN\user" of a session, straight from the terminal-services session table: no process list, no WMI, and it
 /// answers in sessions where enumerating processes is restricted or the shell is not a process we know.
 fn wts_user(session: u32) -> Option<String> {
@@ -75,7 +86,7 @@ fn wts_user(session: u32) -> Option<String> {
 }
 
 /// The SID of an account name ("DOMAIN\user" or "user").
-fn name_sid(account: &str) -> Option<String> {
+pub(crate) fn name_sid(account: &str) -> Option<String> {
     let name = wide(account);
     unsafe {
         let mut sid = [0u8; 68]; // SECURITY_MAX_SID_SIZE
@@ -109,11 +120,10 @@ fn shell_sid(session: u32) -> Option<String> {
             if let Some(rank) = NAMES.iter().position(|n| n.eq_ignore_ascii_case(&name)) {
                 let mut s = 0u32;
                 let same = ProcessIdToSessionId(e.th32ProcessID, &mut s) != 0 && s == session;
-                if let Some(sid) = process_sid(e.th32ProcessID) {
-                    if better_shell_candidate(rank, same, best.as_ref().map(|(r, bs, _)| (*r, *bs))) {
+                if let Some(sid) = process_sid(e.th32ProcessID)
+                    && better_shell_candidate(rank, same, best.as_ref().map(|(r, bs, _)| (*r, *bs))) {
                         best = Some((rank, same, sid));
                     }
-                }
             }
             more = Process32NextW(snap, &mut e) != 0;
         }
@@ -129,11 +139,11 @@ fn detect() -> Result<Session, String> {
         // The session table first: it is a query about the session, not an enumeration, so it answers even where
         // walking the process list does not (a restricted token, an unreachable WMI, an unknown shell executable).
         let sid = wts_user(session).and_then(|a| name_sid(&a)).or_else(|| shell_sid(session));
-        let token = process_sid(GetCurrentProcessId()).ok_or_else(|| t!("не удалось прочитать SID учётной записи установщика", "could not read the installer's own account SID", ar: "تعذر قراءة SID لحساب المثبّت نفسه", ja: "インストーラーのアカウント SID を読み取れませんでした", pt: "não foi possível ler o SID da conta do instalador", zh: "无法读取安装程序自身账户的 SID", es: "no se pudo leer el SID de la cuenta del propio instalador", de: "Die SID des Installationskontos konnte nicht gelesen werden", fr: "impossible de lire le SID du compte de l’installeur", tr: "Yükleyicinin kendi hesap SID’sini okuyamadı", tw: "無法讀取安裝程式自身帳戶的 SID", uk: "не вдалося прочитати SID облікового запису інсталятора", pl: "nie udało się odczytać SID konta instalatora").to_string())?;
+        let token = process_sid(GetCurrentProcessId()).ok_or_else(|| tr!("installer.could_not_read_the_installer_s_own_accou").to_string())?;
         // Neither way worked: change nothing, since the elevated account may be another admin's (init_soft lets uninstall go on).
-        let sid = sid.ok_or_else(|| t!("не удалось определить пользователя сеанса", "could not determine the signed-in user", ar: "تعذر تحديد المستخدم المسجّل دخوله", ja: "サインイン中のユーザーを特定できませんでした", pt: "não foi possível identificar o usuário conectado", zh: "无法确定登录用户", es: "no se pudo determinar el usuario que inició sesión", de: "Der angemeldete Benutzer konnte nicht ermittelt werden", fr: "impossible de déterminer l’utilisateur connecté", tr: "Oturum açmış kullanıcı belirlenemedi", tw: "無法判斷已登入的使用者", uk: "не вдалося визначити користувача сеансу", pl: "nie udało się ustalić zalogowanego użytkownika").to_string())?;
+        let sid = sid.ok_or_else(|| tr!("installer.could_not_determine_the_signed_in_user").to_string())?;
         if matches!(sid.as_str(), "S-1-5-18" | "S-1-5-19" | "S-1-5-20") {
-            return Err(t!("оболочка сеанса запущена не от обычного пользователя (SYSTEM или служба)", "the session shell does not run as a normal user (SYSTEM or a service)", ar: "لا تعمل صدفة الجلسة كمستخدم عادي (SYSTEM أو خدمة)", ja: "セッションのシェルが通常のユーザーとして実行されていません (SYSTEM またはサービス)", pt: "o shell da sessão não roda como um usuário comum (SYSTEM ou um serviço)", zh: "会话外壳未以普通用户身份运行（SYSTEM 或服务）", es: "el shell de la sesión no se ejecuta como un usuario normal (SYSTEM o un servicio)", de: "Die Sitzungs-Shell läuft nicht als normaler Benutzer (SYSTEM oder ein Dienst)", fr: "l’interpréteur de commandes de la session ne s’exécute pas sous un compte utilisateur normal (SYSTEM ou service)", tr: "Oturum kabuğu normal kullanıcı olarak çalışmıyor (SYSTEM veya bir hizmet)", tw: "工作階段殼層並非以一般使用者身分執行（而是 SYSTEM 或服務）", uk: "оболонка сеансу запущена не від звичайного користувача (SYSTEM або служба)", pl: "powłoka sesji nie działa jako zwykły użytkownik (SYSTEM lub usługa)").into());
+            return Err(tr!("installer.the_session_shell_does_not_run_as_a_norm").into());
         }
         Ok(Session { other: sid != token, sid })
     }
@@ -153,7 +163,7 @@ pub(crate) fn init() -> Result<&'static Session, String> {
 /// account's own HKCU is used and the failure becomes a warning.
 pub(crate) fn init_soft() {
     if let Err(e) = init() {
-        soft(t!("пользователь сеанса не определён, настройки пользователя убираются у текущей учётной записи", "signed-in user unknown, per-user settings are removed from the current account", ar: "المستخدم المسجّل دخوله غير معروف، وتُزال الإعدادات الخاصة بالمستخدم من الحساب الحالي", ja: "サインイン中のユーザーが不明なため、ユーザーごとの設定は現在のアカウントから削除されます", pt: "usuário conectado desconhecido; as configurações por usuário são removidas da conta atual", zh: "登录用户未知，将从当前账户移除用户设置", es: "usuario de la sesión desconocido; la configuración por usuario se quita de la cuenta actual", de: "Angemeldeter Benutzer unbekannt, die benutzerbezogenen Einstellungen werden aus dem aktuellen Konto entfernt", fr: "utilisateur connecté inconnu : les paramètres propres à l’utilisateur sont supprimés du compte actuel", tr: "Oturum açmış kullanıcı bilinmiyor; kullanıcıya özel ayarlar mevcut hesaptan kaldırılıyor", tw: "未知的登入使用者，將從目前帳戶移除個別使用者設定", uk: "користувача сеансу не визначено, налаштування користувача прибираються з поточного облікового запису", pl: "zalogowany użytkownik nieznany, ustawienia użytkownika są usuwane z bieżącego konta"), Err(e));
+        soft(tr!("installer.signed_in_user_unknown_per_user_settings"), Err(e));
     }
 }
 

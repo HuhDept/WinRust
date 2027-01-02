@@ -2,7 +2,8 @@ use super::*;
 
 // ---------- painting ----------
 
-/// The fence's colours follow the bar: the bar's background colour and the bar's opacity. The sheet tabs sit on it
+/// The fence's colours follow the bar's background colour; its background opacity is the fence's own choice
+/// (see fence_opacity), which follows the bar only until the user sets one. The sheet tabs sit on it
 /// with a lifted tint (grey on a dark bar, white on a light one) so they read against the body; the text is the
 /// theme's own text colour, which is white in dark mode and black in light mode.
 pub(crate) struct Colors { pub(crate) body: u32, pub(crate) tab: u32, pub(crate) tab_active: u32, pub(crate) accent: u32, pub(crate) text: u32, pub(crate) dim: u32, pub(crate) line: u32, pub(crate) dark: bool }
@@ -26,11 +27,13 @@ pub(crate) fn colors() -> Colors {
 }
 
 /// ARGB fill for a sheet tab pill. In multi-sheet fences the active tab gets a stronger alpha lift so it remains
-/// immediately readable even on translucent fences, while inactive tabs step back softly.
-pub(crate) fn tab_fill_argb(c: &Colors, body_a: u8, active: bool, multi: bool, picked: bool) -> u32 {
+/// immediately readable even on translucent fences, while inactive tabs step back softly. The one exception is a
+/// fence set to its own 0 %: there every tab background is tint-free (the indicator and bold label still mark the
+/// active tab). While following the bar the lift is unchanged, including at a fully transparent bar.
+pub(crate) fn tab_fill_argb(c: &Colors, body_a: u8, setting: Option<u8>, active: bool, multi: bool, picked: bool) -> u32 {
     let tint = if active { c.tab_active } else { c.tab };
-    if picked { return desk_icons::argb((body_a / 4).max(1), tint); }
-    let a = if active && multi {
+    if picked { return desk_icons::argb(fence_drag_alpha(body_a), tint); }
+    let a = if active && multi && setting != Some(0) {
         body_a.saturating_add(90).clamp(140, 235)
     } else if !active && multi {
         if body_a == 0 { 0 } else { ((body_a as u32 * 2) / 3).max(16) as u8 }
@@ -58,13 +61,24 @@ pub(crate) fn tab_indicator_rect(tab: RECT, multi: bool, active: bool, picked: b
 }
 
 /// Alpha mask for an icon shadow. Dark surfaces keep a near-black shadow for depth; light surfaces use a much lighter
-/// neutral-gray drop shadow so colored icons do not acquire a heavy black outline. Text never uses this mask anymore:
-/// DirectWrite draws crisp glyphs directly, while any underlay behind them only blurs the edges.
+/// neutral-gray drop shadow so colored icons do not acquire a heavy black outline. Icons use this mask at every
+/// opacity; text uses `text_shadow_pixels` only, and only on a translucent body (see `fence_text_shadow`).
 pub(crate) fn icon_shadow_pixels(pixels: &[u32], dark: bool) -> Vec<u32> {
     const GRAY: u32 = 0x0080_8080;
     pixels.iter().map(|p| {
         let a = (p >> 24) & 255;
         if a == 0 { 0 } else if dark { (a / 2) << 24 } else { (((a * 64 + 127) / 255) << 24) | GRAY }
+    }).collect()
+}
+
+/// The glyph coverage of a text scratch recolored as a halo: black behind light text, white behind dark text,
+/// each glyph pixel keeping its own alpha so antialiased edges fade into the halo. The painter stamps this mask
+/// one pixel to every side under the text itself (see `fence_text_shadow`), which keeps the glyph readable on a
+/// wallpaper of either shade showing through a transparent fence.
+pub(crate) fn text_shadow_pixels(pixels: &[u32], light_text: bool) -> Vec<u32> {
+    pixels.iter().map(|p| {
+        let a = (p >> 24) & 255;
+        if a == 0 { 0 } else if light_text { a << 24 } else { (a << 24) | 0x00FF_FFFF }
     }).collect()
 }
 
@@ -207,16 +221,69 @@ impl Drop for Scratch {
 /// Decodes the signed client x/y packed into a mouse message's lParam. Both halves must be extracted independently.
 pub(crate) fn mouse_point(lp: LPARAM) -> POINT { POINT { x: lp as i16 as i32, y: (lp >> 16) as i16 as i32 } }
 
-/// Keeps a fence just above its desktop owner but below every ordinary application window. An owned popup can be
-/// raised by activation/focus on its own. `HWND_BOTTOM` joins the owner's z-order group, so it must NOT be combined
-/// with `SWP_NOOWNERZORDER`: that placed the popup below the desktop and made it disappear. Windows needs a second
-/// pass when the popup was previously below its owner; verify the adjacency and retry until the desktop is next below.
-pub(crate) fn lower_fence(h: HWND) {
+/// Returns true for Windows desktop/taskbar shell window classes that should be skipped when scanning Z-order.
+pub(crate) fn is_shell_window_class(utf16: &[u16]) -> bool {
+    let name = String::from_utf16_lossy(utf16);
+    matches!(name.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
+}
+
+/// Finds the lowest visible non-desktop, non-sibling-fence application window currently below `h` (before reaching
+/// its desktop `owner`). Returns `None` if `h` is already below every ordinary application window.
+pub(crate) fn lowest_app_below(h: HWND) -> Option<HWND> {
     unsafe {
         let owner = GetWindow(h, GW_OWNER);
-        for _ in 0..2 {
-            let _ = SetWindowPos(h, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-            if !owner.is_null() && GetWindow(h, GW_HWNDNEXT) == owner { break; }
+        let mut cur = GetWindow(h, GW_HWNDNEXT);
+        let mut lowest_app: Option<HWND> = None;
+        let mut steps = 0;
+        while !cur.is_null() && steps < 256 {
+            if !owner.is_null() && cur == owner { break; }
+            if IsWindowVisible(cur) != 0 {
+                let cur_owner = GetWindow(cur, GW_OWNER);
+                let same_desktop_group = (!owner.is_null() && cur_owner == owner) || cur_owner == h;
+                if !same_desktop_group {
+                    let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+                    if GetWindowRect(cur, &mut rc) != 0 && rc.right > rc.left && rc.bottom > rc.top {
+                        let mut cls = [0u16; 32];
+                        let n = GetClassNameW(cur, cls.as_mut_ptr(), cls.len() as i32);
+                        if !is_shell_window_class(&cls[..n.max(0) as usize]) {
+                            lowest_app = Some(cur);
+                        }
+                    }
+                }
+            }
+            cur = GetWindow(cur, GW_HWNDNEXT);
+            steps += 1;
+        }
+        lowest_app
+    }
+}
+
+/// Keeps a fence just above its desktop owner and below every ordinary application window without calling
+/// `HWND_BOTTOM`, which can make DWM momentarily drop an owned popup behind the desktop for a frame before bouncing
+/// it back above its owner (causing periodic flicker).
+pub(crate) fn lower_fence(h: HWND) {
+    if let Some(target) = lowest_app_below(h) {
+        unsafe {
+            let _ = SetWindowPos(h, target, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         }
     }
+}
+
+/// Clamps a `WM_WINDOWPOSCHANGING` z-order change to sit directly behind the lowest app below `h` (or keeps the
+/// current z-order when none exists) so DWM never momentarily drops the fence behind the desktop.
+pub(crate) unsafe fn clamp_fence_zorder(h: HWND, lp: LPARAM) {
+    if lp == 0 { return; }
+    unsafe {
+        let pos = &mut *(lp as *mut WINDOWPOS);
+        if pos.flags & SWP_NOZORDER == 0 {
+            if let Some(target) = lowest_app_below(h) { pos.hwndInsertAfter = target; }
+            else { pos.flags |= SWP_NOZORDER; }
+        }
+    }
+}
+
+/// Repaints a layered fence immediately on `WM_SIZE` only when its dimensions actually changed, then validates the
+/// region so no redundant follow-up `WM_PAINT` fires.
+pub(crate) unsafe fn sync_fence_size(h: HWND, i: usize, wp: WPARAM, lp: LPARAM) {
+    if note_size(h, i, wp, lp) && !PRESENTING.get() { unsafe { paint(h, i); ValidateRect(h, ptr::null()); } }
 }

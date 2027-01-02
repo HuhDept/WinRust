@@ -198,17 +198,17 @@ pub(crate) fn bar_install() -> Result<(), String> {
         if user_task("topbar", &dst, "", true, crate::task::When::Logon).is_ok() && crate::task::run("topbar").is_ok() {
             let _ = reg_del_val(RUN_KEY, "topbar");
         } else {
-            WARN.lock().unwrap().push(t!("задача topbar не создана: запуск через Run, без прав администратора", "topbar task was not created: it starts via Run, without administrator rights", ar: "لم تُنشأ مهمة topbar: فهي تبدأ عبر Run، دون صلاحيات المسؤول", ja: "topbar タスクを作成できませんでした: 管理者権限なしで Run 経由で起動します", pt: "a tarefa topbar não foi criada: ela inicia pelo Run, sem direitos de administrador", zh: "topbar 计划任务未创建：它将通过 Run 启动，没有管理员权限", es: "no se creó la tarea topbar: se inicia mediante Run, sin permisos de administrador", de: "Aufgabe topbar wurde nicht erstellt: Start über Run, ohne Administratorrechte", fr: "la tâche topbar n’a pas été créée : elle démarre via Run, sans droits d’administrateur", tr: "topbar görevi oluşturulamadı: yönetici izni olmadan Çalıştır üzerinden başlayacak", tw: "未建立 topbar 排程工作：它將透過 Run 機碼啟動，且不具系統管理員權限", uk: "завдання topbar не створено: запуск через Run, без прав адміністратора", pl: "nie utworzono zadania topbar: uruchamia się przez Run, bez uprawnień administratora").into());
+            WARN.lock().unwrap().push(tr!("installer.topbar_task_was_not_created_it_starts_vi").into());
             reg_add_str(RUN_KEY, "topbar", &format!("\"{}\"", dst.display()))?;
             let _ = winrust_common::launch::program(&dst.to_string_lossy()); // normal user token, like rs-launcher
         }
+        clear_topbar_pause_state();
         lyrics_install(d);
-        if feeds_hidden() {
-            if let Ok(j) = topbar_journal() {
+        if feeds_hidden()
+            && let Ok(j) = topbar_journal() {
                 soft("feeds-policy", apply_feeds_policy(&j));
             }
-        }
-        soft(t!("профиль PowerShell не записан", "PowerShell profile was not written", ar: "لم يُكتب ملف تعريف PowerShell", ja: "PowerShell プロファイルを書き込めませんでした", pt: "o perfil do PowerShell não foi gravado", zh: "PowerShell 配置文件未写入", es: "no se escribió el perfil de PowerShell", de: "Das PowerShell-Profil wurde nicht geschrieben", fr: "le profil PowerShell n’a pas été écrit", tr: "PowerShell profili yazılamadı", tw: "未寫入 PowerShell 設定檔", uk: "профіль PowerShell не записано", pl: "nie zapisano profilu PowerShell"), profile_install()); // a shell nicety, must not fail the bar install
+        soft(tr!("installer.powershell_profile_was_not_written"), profile_install()); // a shell nicety, must not fail the bar install
         Ok(())
     })
 }
@@ -225,22 +225,11 @@ fn unblock_start() {
 }
 
 pub(crate) fn bar_uninstall() -> Result<(), String> {
-    if rx_installed() {
-        return Err(t!(
-            "сначала удалите замену Проводника (rust-explorer): без topbar и Explorer в системе не останется панели",
-            "uninstall the Explorer replacement (rust-explorer) first: without topbar and Explorer there will be no bar",
-            ar: "أزل بديل مستكشف الملفات (rust-explorer) أولًا: بدون topbar وExplorer لن يبقى أي شريط",
-            ja: "先にエクスプローラーの置き換え (rust-explorer) をアンインストールしてください: topbar と Explorer の両方がないとバーがなくなります",
-            pt: "desinstale primeiro a substituição do Explorer (rust-explorer): sem topbar e Explorer não haverá barra",
-            zh: "请先卸载资源管理器替换组件（rust-explorer）：没有 topbar 和 Explorer 将没有任务栏",
-            es: "desinstala primero el reemplazo del Explorador (rust-explorer): sin topbar ni Explorer no quedará ninguna barra",
-            de: "deinstallieren Sie zuerst den Explorer-Ersatz (rust-explorer): ohne topbar und Explorer gibt es keine Leiste",
-            fr: "désinstallez d’abord le remplacement de l’Explorateur (rust-explorer) : sans topbar ni Explorateur, il n’y aura plus de barre",
-            tr: "önce Explorer değişimini (rust-explorer) kaldırın: topbar ve Explorer olmadan çubuk kalmaz",
-            tw: "請先解除安裝檔案總管取代元件（rust-explorer）：沒有 topbar 與 Explorer 將沒有工作列",
-            uk: "спочатку видаліть заміну Провідника (rust-explorer): без topbar і Explorer у системі не лишиться панелі",
-            pl: "najpierw odinstaluj zamiennik Eksploratora (rust-explorer): bez topbar i Eksploratora w systemie nie będzie paska"
-        ).into());
+    // Teardown order: stop rs-shell & rs-desktop first (prevents watchdog respawning topbar),
+    // then stop topbar and wait for exit, and ONLY THEN start Explorer so topbar cannot flip
+    // Explorer's new Shell_TrayWnd into auto-hide before --restore (#5485, #5563).
+    if rx_shell_replaced() {
+        rx_stop_shell_overlay()?;
     }
     let journal = topbar_journal().ok();
     let feeds_restored = match journal.as_ref() {
@@ -261,6 +250,19 @@ pub(crate) fn bar_uninstall() -> Result<(), String> {
     let _ = crate::task::delete("reshell");
     let _ = run("taskkill", &["/f", "/im", "reshell.exe"]);
     let _ = run("taskkill", &["/f", "/im", "topbar.exe"]);
+    let mut tb_alive = !winrust_common::proc::pids("topbar.exe").is_empty();
+    for _ in 0..20 {
+        if !tb_alive {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        tb_alive = !winrust_common::proc::pids("topbar.exe").is_empty();
+    }
+    let tb_stop = if tb_alive {
+        Err("topbar.exe did not exit before restoring Windows Explorer".into())
+    } else {
+        Ok(())
+    };
     winrust_common::calm::wake_all(); // the bar was the one to wake the programs it had slowed
     // give Windows back the light/dark setting the Caelestia style changed
     let bar = bar_dir().join("topbar.exe");
@@ -299,17 +301,46 @@ pub(crate) fn bar_uninstall() -> Result<(), String> {
     soft("PowerShell profile", profile_uninstall());
     // Hook settings must not keep pointing to an exe that is about to go. Runs as the session user (their settings.json).
     let exe = bar_dir().join("topbar.exe");
-    if exe.is_file() {
-        let _ = winrust_common::launch::session_user_args_wait(&exe, &["--claude-hooks", "off"], std::time::Duration::from_secs(5));
+    if exe.is_file()
+        && matches!(
+            winrust_common::launch::session_user_args_wait_outcome(&exe, &["--claude-hooks", "off"], std::time::Duration::from_secs(5)),
+            winrust_common::launch::SessionWaitOutcome::TimedOut
+        )
+    {
+        WARN.lock().unwrap().push("topbar --claude-hooks off timed out".into());
+    }
+    if tb_stop.is_ok() {
+        winrust_common::settings::ensure_explorer_shell();
     }
     let exe = bar_dir().join("topbar.exe"); // a killed bar cannot restore the taskbar itself
-    let r = if exe.is_file() { run(exe.to_str().unwrap(), &["--restore"]) } else { Ok(()) };
-    if !rx_dir().join("rust-explorer.exe").is_file() {
-        winrust_common::settings::ensure_explorer_shell(); // with rust-explorer still there, rs-shell keeps the session
+    let restore_res = if exe.is_file() {
+        resolve_restore_outcome(
+            winrust_common::launch::session_user_args_wait_outcome(&exe, &["--restore"], std::time::Duration::from_secs(10)),
+            || run(exe.to_str().unwrap(), &["--restore"]),
+        )
+    } else {
+        Ok(())
+    };
+    let mut explorer_ok = winrust_common::settings::explorer_ready();
+    let mut tray_vis = native_tray_visible();
+    for attempt in 0..20 {
+        if explorer_ok && tray_vis {
+            break;
+        }
+        if explorer_ok && !tray_vis && matches!(attempt, 0 | 10) {
+            show_native_tray_and_announce();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        explorer_ok = winrust_common::settings::explorer_ready();
+        tray_vis = native_tray_visible();
     }
-    let r = r.and_then(|()| tool_remove("topbar")); // a failed restore keeps the exe, so the uninstall can be repeated
+    let recovery_res = verify_native_shell_recovery(tb_stop, restore_res, explorer_ok, tray_vis);
+    let r = recovery_res.and_then(|()| tool_remove("topbar")); // keep topbar.exe on failure so uninstall can be retried
     if let Some(ref j) = journal {
         j.finish_if(feeds_restored && r.is_ok() && !bar_dir().join("topbar.exe").is_file());
+    }
+    if r.is_ok() {
+        clear_topbar_pause_state();
     }
     cleaner_release(tm_dir().join("rtaskmgr-win32.exe").is_file());
     r

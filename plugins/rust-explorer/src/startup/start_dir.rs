@@ -12,7 +12,8 @@ pub(crate) const THIS_PC_ID: usize = FIRST + 1;
 pub(crate) const HOME: usize = FIRST + 2;
 pub(crate) const CURRENT: usize = FIRST + 3;
 pub(crate) const CHOOSE: usize = FIRST + 4;
-pub(crate) const LAST: usize = CHOOSE;
+pub(crate) const RESTORE_TABS: usize = FIRST + 5;
+pub(crate) const LAST: usize = RESTORE_TABS;
 
 fn file() -> Option<PathBuf> {
     env::var_os("APPDATA")
@@ -127,19 +128,19 @@ fn can_use_current(dir: &Path) -> bool {
 }
 
 fn title() -> &'static str {
-    t!("Стартовая папка", "Start folder", ja: "起動フォルダー", pt: "Pasta inicial", zh: "启动文件夹", cs: "Výchozí složka", es: "Carpeta inicial", de: "Startordner", fr: "Dossier de démarrage", tr: "Başlangıç klasörü", tw: "啟動資料夾", ko: "시작 폴더", uk: "Стартова тека", pl: "Folder startowy")
+    tr!("rust_explorer.start_folder")
 }
 
 fn default_c_label() -> &'static str {
-    t!("C:\\ (по умолчанию)", "C:\\ (default)", ja: "C:\\ (既定)", pt: "C:\\ (padrão)", zh: "C:\\（默认）", cs: "C:\\ (výchozí)", es: "C:\\ (predeterminado)", de: "C:\\ (Standard)", fr: "C:\\ (par défaut)", tr: "C:\\ (varsayılan)", tw: "C:\\（預設）", ko: "C:\\ (기본값)", uk: "C:\\ (за замовчуванням)", pl: "C:\\ (domyślnie)")
+    tr!("rust_explorer.c_default")
 }
 
 fn current_label() -> &'static str {
-    t!("Использовать текущую папку", "Use current folder", ja: "現在のフォルダーを使う", pt: "Usar pasta atual", zh: "使用当前文件夹", cs: "Použít aktuální složku", es: "Usar la carpeta actual", de: "Aktuellen Ordner verwenden", fr: "Utiliser le dossier actuel", tr: "Geçerli klasörü kullan", tw: "使用目前資料夾", ko: "현재 폴더 사용", uk: "Використати поточну теку", pl: "Użyj bieżącego folderu")
+    tr!("rust_explorer.use_current_folder")
 }
 
 fn choose_label() -> &'static str {
-    t!("Выбрать папку…", "Choose folder…", ja: "フォルダーを選択…", pt: "Escolher pasta…", zh: "选择文件夹…", cs: "Vybrat složku…", es: "Elegir carpeta…", de: "Ordner auswählen …", fr: "Choisir un dossier…", tr: "Klasör seç…", tw: "選擇資料夾…", ko: "폴더 선택…", uk: "Обрати теку…", pl: "Wybierz folder…")
+    tr!("rust_explorer.choose_folder")
 }
 
 /// Adds the "Start folder" submenu to `parent`, ticking the active default opening path.
@@ -164,6 +165,8 @@ pub(crate) unsafe fn append(parent: HMENU, cur: &Path) {
         menu::item_off(sub, CURRENT, "\u{E8B7}", current_label());
     }
     menu::item(sub, CHOOSE, "\u{E838}", choose_label(), is_custom && !is_cur);
+    menu::sep(sub);
+    menu::item(sub, RESTORE_TABS, "\u{E81C}", tr!("rust_explorer.restore_previous_tabs_on_startup"), super::session::enabled());
     menu::submenu(parent, "\u{E80F}", title(), sub);
 }
 
@@ -205,6 +208,7 @@ pub(crate) fn pick(h: HWND, id: usize, cur: &Path) {
                 save(h, Some(&norm.to_string_lossy()));
             }
         }
+        RESTORE_TABS => super::session::toggle(),
         _ => {}
     }
 }
@@ -331,7 +335,7 @@ mod tests {
     #[test]
     fn menu_ids_do_not_overlap_any_existing_bg_menu_ranges() {
         let ours = FIRST..=LAST;
-        assert_eq!(ours.clone().count(), 5);
+        assert_eq!(ours.clone().count(), 6);
         // bg_menu direct items (including PR #2922's 67), viewmode, ownstyle, layouts, app_menu, newfile
         let taken: &[std::ops::RangeInclusive<usize>] = &[
             1..=69,

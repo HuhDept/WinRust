@@ -17,21 +17,7 @@ mod ui;
 mod update;
 mod updater_ui;
 use {cli::*, install::*, selection::*, ui::*, update::*};
-use std::{
-    cell::Cell,
-    env, fs,
-    io::Write,
-    mem::{size_of, zeroed},
-    os::windows::process::CommandExt,
-    path::{Path, PathBuf},
-    process::Command,
-    ptr::{null, null_mut},
-    sync::{
-        Mutex,
-        atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed},
-    },
-    thread,
-};
+use std::{cell::Cell, env, fs, io::Write, mem::{size_of, zeroed}, os::windows::process::CommandExt, path::{Path, PathBuf}, process::Command, ptr::{null, null_mut}, sync::{Mutex, atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed}}, thread};
 use windows_sys::Win32::{
     Foundation::*,
     Graphics::{
@@ -66,7 +52,7 @@ const fn rgb(r: u8, g: u8, b: u8) -> u32 {
 struct Tr(&'static str, &'static str, &'static str, &'static str, &'static str);
 impl Tr {
     fn get(&self) -> &'static str {
-        i18n::tables::extra(self.1, t!(self.0, self.1, ja: self.2, pt: self.3, zh: self.4))
+        i18n::tables::pick(self.0, self.1, self.2, self.3, self.4)
     }
 }
 
@@ -128,11 +114,11 @@ const PLUGINS: &[Plugin] = &[
         name: RUST_EXPLORER,
         title: Tr("Замена Проводника", "Explorer replacement", "エクスプローラーの置き換え", "Substituir o Explorer", "替换资源管理器"),
         group: SHELL,
-        desc: Tr("Файловый менеджер на Rust вместо Проводника: папки и диски открываются в нём (Win+E тоже), рабочий стол рисует он сам. Обычный explorer.exe как оболочка ОТКЛЮЧАЕТСЯ. Нужен topbar.", "A Rust file manager instead of Explorer: folders and drives open in it (Win+E too), and it draws the desktop itself. The regular explorer.exe as the shell is DISABLED. Requires topbar.", "エクスプローラーの代わりの Rust 製ファイル マネージャー: フォルダーとドライブはこちらで開き (Win+E も)、デスクトップも自分で描画します。シェルとしての通常の explorer.exe は無効になります。topbar が必要です。", "Um gerenciador de arquivos em Rust no lugar do Explorer: pastas e unidades abrem nele (Win+E também) e ele desenha a área de trabalho. O explorer.exe comum como shell é DESATIVADO. Requer a topbar.", "取代资源管理器的 Rust 文件管理器：文件夹和驱动器（包括 Win+E）都在它里面打开，桌面也由它绘制。作为外壳的常规 explorer.exe 会被停用。需要 topbar。"),
-        warn: Tr("ОБЫЧНЫЙ Explorer будет ОТКЛЮЧЁН: после установки панель задач, рабочий стол и окна папок дают topbar и rust-explorer. Сначала установите topbar, без него не будет панели. Ещё для экономии RAM отключается служба InventorySvc, службы svchost объединяются (полностью после перезагрузки); удаление плагина вернёт их. Если что-то пойдёт не так: Ctrl+Alt+Del, Диспетчер задач, Запустить новую задачу, explorer.exe; затем удалите плагин.", "The REGULAR Explorer will be DISABLED: after install, topbar and rust-explorer provide the taskbar, the desktop and folder windows. Install topbar first, without it there will be no bar. To save RAM the InventorySvc service is also disabled, and svchost services are merged (fully after a reboot); uninstalling the plugin restores them. If something goes wrong: Ctrl+Alt+Del, Task Manager, Run new task, explorer.exe; then uninstall the plugin.", "通常のエクスプローラーが無効になります: インストール後は topbar と rust-explorer がタスクバー、デスクトップ、フォルダー ウィンドウを提供します。先に topbar をインストールしてください。ないとバーが表示されません。メモリ節約のため、サービス InventorySvc も無効になり、svchost のサービスは統合されます (完全に反映されるのは再起動後)。プラグインをアンインストールすると元に戻ります。問題が起きたら: Ctrl+Alt+Del、タスク マネージャー、新しいタスクの実行、explorer.exe の順に操作し、その後プラグインをアンインストールしてください。", "O Explorer COMUM será DESATIVADO: depois da instalação, a topbar e o rust-explorer fornecem a barra de tarefas, a área de trabalho e as janelas de pastas. Instale a topbar primeiro; sem ela não haverá barra. Para economizar RAM, o serviço InventorySvc também é desativado e os serviços do svchost são unidos (totalmente após reiniciar); desinstalar o plugin os restaura. Se algo der errado: Ctrl+Alt+Del, Gerenciador de Tarefas, Executar nova tarefa, explorer.exe; depois desinstale o plugin.", "常规资源管理器将被停用：安装后，任务栏、桌面和文件夹窗口都由 topbar 和 rust-explorer 提供。请先安装 topbar，没有它就没有任务栏。为了省内存，还会停用 InventorySvc 服务，并合并 svchost 服务（重启后完全生效）；卸载插件会把它们恢复。如果出了问题：按 Ctrl+Alt+Del，打开任务管理器，运行新任务，输入 explorer.exe；然后卸载这个插件。"),
+        desc: Tr("Файловый менеджер на Rust вместо Проводника: папки и диски открываются в нём. Без topbar заменяются только окна папок (панель задач Windows остаётся); вместе с topbar заменяется и оболочка explorer.exe.", "A Rust file manager instead of Explorer: folders and drives open in it. Without topbar only folder windows are replaced (the Windows taskbar stays); with topbar it also replaces the explorer.exe shell.", "エクスプローラーの代わりの Rust 製ファイル マネージャー: フォルダーとドライブはこちらで開きます。topbar なしではフォルダー ウィンドウのみ置き換わり (Windows タスクバーはそのまま)、topbar があるとシェルも置き換わります。", "Um gerenciador de arquivos em Rust no lugar do Explorer: pastas e unidades abrem nele. Sem a topbar só as janelas de pastas mudam (a barra de tarefas do Windows fica); com a topbar ele também substitui o shell.", "取代资源管理器的 Rust 文件管理器：文件夹和驱动器都在它里面打开。不装 topbar 时只替换文件夹窗口（保留 Windows 任务栏）；与 topbar 一起安装时还会替换 explorer.exe 外壳。"),
+        warn: Tr("С topbar обычный Explorer как оболочка будет ОТКЛЮЧЁН (панель задач, рабочий стол и окна папок дают topbar и rust-explorer, отключается InventorySvc и объединяются службы svchost; удаление плагина вернёт их). Без topbar заменяются только привязки папок и дисков, панель задач Windows не трогается. Если что-то пойдёт не так: Ctrl+Alt+Del, Диспетчер задач, Запустить новую задачу, explorer.exe; затем удалите плагин.", "With topbar, regular Explorer as the shell is DISABLED (topbar and rust-explorer provide the taskbar, desktop and folder windows; InventorySvc is disabled and svchost services are merged; uninstalling restores them). Without topbar, only folder and drive bindings are replaced and the Windows taskbar stays untouched. If something goes wrong: Ctrl+Alt+Del, Task Manager, Run new task, explorer.exe; then uninstall the plugin.", "topbar がある場合、シェルとしての通常のエクスプローラーは無効になります (topbar と rust-explorer がタスクバー、デスクトップ、フォルダー ウィンドウを提供し、InventorySvc 無効化と svchost 統合も行われます。削除で元に戻ります)。topbar がない場合はフォルダーとドライブの関連付けのみ置き換わり、Windows タスクバーはそのままです。問題が起きたら: Ctrl+Alt+Del、タスク マネージャー、新しいタスクの実行、explorer.exe の後、プラグインを削除してください。", "Com a topbar, o Explorer comum como shell é DESATIVADO (topbar e rust-explorer fornecem barra de tarefas, área de trabalho e janelas de pastas; InventorySvc é desativado e svchost é unido; desinstalar restaura tudo). Sem a topbar, apenas as associações de pastas e unidades mudam e a barra de tarefas do Windows permanece intacta. Se algo der errado: Ctrl+Alt+Del, Gerenciador de Tarefas, Executar nova tarefa, explorer.exe; depois desinstale o plugin.", "安装 topbar 时，常规资源管理器外壳将被停用（任务栏、桌面和文件夹窗口由 topbar 和 rust-explorer 提供，并停用 InventorySvc 及合并 svchost 服务；卸载会恢复）。不装 topbar 时只替换文件夹和驱动器关联，Windows 任务栏保持不变。如果出了问题：按 Ctrl+Alt+Del，打开任务管理器，运行新任务，输入 explorer.exe；然后卸载插件。"),
         installed: rx_installed,
         actions: Some((rx_install, rx_uninstall)),
-        settings: false,
+        settings: true,
         bulk: true,
         glyph: "\u{E8B7}", // folder
     },
@@ -185,6 +171,18 @@ const PLUGINS: &[Plugin] = &[
         glyph: "\u{E765}", // keyboard
     },
     Plugin {
+        name: "mod-store",
+        title: Tr("Магазин модов", "Mod store", "Mod ストア", "Loja de mods", "模组商店"),
+        group: APPS,
+        desc: Tr("Отдельное приложение для просмотра, установки и обновления модов WinRust. Моды выполняет компонент «Поиск файлов» (rust-search).", "A standalone app to browse, install and update WinRust mods. Mods are run by the File search component (rust-search).", "WinRust の Mod を閲覧・インストール・更新する独立したアプリです。Mod の実行は「ファイル検索」(rust-search) が行います。", "Um app separado para ver, instalar e atualizar mods do WinRust. Os mods são executados pelo componente Pesquisa de arquivos (rust-search).", "用于浏览、安装和更新 WinRust 模组的独立应用。模组由「文件搜索」(rust-search) 组件运行。"),
+        warn: Tr("?????? ?????????? ?? ????????: ???? ? Program Files ? ????? ?WinRust Mod Store? ? ???? ????. ???? ???????? ? ????? mods ? APPDATA WinRust.", "Nothing in the system is changed: a file in Program Files and a 'WinRust Mod Store' Start menu shortcut. Mods live in the WinRust APPDATA mods folder.", "??????????????: Program Files ???????????? ??????WinRust Mod Store?????????????Mod ? APPDATA ? WinRust mods ?????????????", "Nada no sistema ? alterado: um arquivo em Arquivos de Programas e um atalho 'WinRust Mod Store' no menu Iniciar. Os mods ficam na pasta mods do APPDATA do WinRust.", "?????????????? Program Files ????????????WinRust Mod Store??????????????? APPDATA ? WinRust mods ?????"),
+        installed: || ms_dir().join("mod-store.exe").is_file(),
+        actions: Some((ms_install, ms_uninstall)),
+        settings: false,
+        bulk: true,
+        glyph: "\u{E719}", // store
+    },
+    Plugin {
         name: "rust-explorer-app",
         title: Tr("Файловый менеджер", "File manager", "ファイル マネージャー", "Gerenciador de arquivos", "文件管理器"),
         group: APPS,
@@ -195,6 +193,18 @@ const PLUGINS: &[Plugin] = &[
         settings: false,
         bulk: false, // an extra: never part of "install everything"
         glyph: "\u{E8B7}", // folder
+    },
+    Plugin {
+        name: "winrust-shot",
+        title: Tr("Скриншоты", "Screenshot", "スクリーンショット", "Captura de tela", "截图工具"),
+        group: APPS,
+        desc: Tr("Инструмент скриншотов и записи экрана отдельно от topbar: ярлык «WinRust Screenshot» в меню Пуск. Панель задач Windows не трогается.", "Standalone screenshot and screen-recording clipper without topbar: a 'WinRust Screenshot' Start menu shortcut. The Windows taskbar is not touched.", "topbar なしで使える単独のスクリーンショットと画面録画ツール: スタート メニューに「WinRust Screenshot」ショートカットを追加します。Windows タスクバーは変更しません。", "Ferramenta independente de captura e gravação de tela sem a topbar: um atalho 'WinRust Screenshot' no menu Iniciar. A barra de tarefas do Windows não muda.", "不依赖 topbar 的独立截图与录屏工具：在开始菜单中添加「WinRust Screenshot」快捷方式，不改动 Windows 任务栏。"),
+        warn: Tr("Ничего системного не меняется: файл в Program Files и ярлык «WinRust Screenshot» в меню Пуск.", "Nothing in the system changes: a file in Program Files and a 'WinRust Screenshot' Start menu shortcut.", "システムは何も変更しません: Program Files のファイルとスタート メニューの「WinRust Screenshot」ショートカットだけです。", "Nada no sistema muda: um arquivo em Arquivos de Programas e um atalho 'WinRust Screenshot' no menu Iniciar.", "不更改任何系统设置：仅在 Program Files 中放置文件并添加「WinRust Screenshot」开始菜单快捷方式。"),
+        installed: || shot_dir().join(SHOT_EXE).is_file(),
+        actions: Some((shot_install, shot_uninstall)),
+        settings: false,
+        bulk: false, // an extra: never part of "install everything"
+        glyph: "\u{E722}", // camera
     },
     Plugin {
         name: "wintools",

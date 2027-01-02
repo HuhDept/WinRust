@@ -10,7 +10,7 @@ pub(crate) fn is_overlay_app(p: &str) -> bool {
 pub(crate) unsafe fn open(h: HWND, reveal: bool) {
     if st(|s| s.run) {
         let Some(line) = st(|s| s.results.get(s.sel).cloned()) else { return };
-        return run_selected(h, &line, reveal && GetKeyState(VK_SHIFT as i32) < 0); // Ctrl+Shift+Enter
+        return run_selected(h, &line, false);
     }
     let Some(p) = st(|s| if s.rename.is_some() { None } else { s.results.get(s.sel).cloned() }) else { return };
     AllowSetForegroundWindow(u32::MAX); // while we are still in front: what opens may come to the front (#272)
@@ -98,6 +98,42 @@ pub(crate) fn launch_row(mut p: String) -> bool {
     }
 }
 
+/// Starts a file as administrator. For a worker thread with COM, which the shell asks for before it resolves a shortcut (#4344).
+pub(crate) fn launch_admin(p: &str) -> bool {
+    use windows_sys::Win32::UI::Shell::{SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW};
+    let error = unsafe {
+        let _com = ComStaGuard::enter();
+        let (verb, file) = (wide("runas"), wide(p));
+        let mut ei: SHELLEXECUTEINFOW = zeroed();
+        ei.cbSize = size_of::<SHELLEXECUTEINFOW>() as u32;
+        // NOASYNC: this thread ends right after. NO_UI only drops the shell's error box, which ours replaces.
+        ei.fMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+        ei.lpVerb = verb.as_ptr();
+        ei.lpFile = file.as_ptr();
+        ei.nShow = SW_SHOWNORMAL;
+        if ShellExecuteExW(&mut ei) != 0 {
+            return true;
+        }
+        GetLastError()
+    };
+    admin_failed(p, error);
+    false
+}
+
+/// Says why an elevated start failed. A declined UAC prompt is the user's own choice and stays quiet.
+fn admin_failed(file: &str, error: u32) {
+    if let Some(text) = admin_error(file, error) {
+        note(&text, MB_ICONERROR);
+    }
+}
+
+fn admin_error(file: &str, error: u32) -> Option<String> {
+    (error != ERROR_CANCELLED).then(|| {
+        let why = std::io::Error::from_raw_os_error(error as i32);
+        winrust_common::trf!("rust_search.cannot_run_as_administrator", file, why)
+    })
+}
+
 /// Run mode: starts the selected row (the typed text unless another row was picked), from the user's folder
 /// like the Windows Run box. Only what started goes into the history.
 pub(crate) unsafe fn run_selected(h: HWND, line: &str, admin: bool) {
@@ -111,13 +147,22 @@ pub(crate) unsafe fn run_selected(h: HWND, line: &str, admin: bool) {
 }
 
 pub(crate) fn command_parts(line: &str) -> (String, String) {
-    run::split_cmd(&run::expand(line), |p| std::path::Path::new(p).exists())
+    let (mut file, args) = run::split_cmd(&run::expand(line), |p| std::path::Path::new(p).exists());
+    if args.is_empty() {
+        run::drive_root(&mut file);
+    }
+    (file, args)
 }
 
 /// Only interactive Run supplies a line to try as an app name if the shell cannot find the command.
 pub(crate) unsafe fn start_cmd(file: String, args: String, admin: bool, line: Option<&str>) -> bool {
     use windows_sys::Win32::UI::Shell::{SEE_MASK_FLAG_NO_UI, SHELLEXECUTEINFOW, ShellExecuteExW};
     if !admin && args.is_empty() && winrust_common::open_this_pc(&file) {
+        return true;
+    }
+    let trimmed = file.trim();
+    if !admin && args.is_empty() && trimmed.to_ascii_lowercase().starts_with("ms-settings:") && !trimmed.chars().any(|c| c.is_control() || c.is_whitespace() || c == '"') {
+        winrust_common::settings::open_native(trimmed);
         return true;
     }
     let (file, args) = run::control_applet(file, args);
@@ -145,8 +190,8 @@ pub(crate) unsafe fn start_cmd(file: String, args: String, admin: bool, line: Op
         return true;
     }
     let error = GetLastError();
-    if error != ERROR_CANCELLED && admin {
-        note(&format!("{file}\n{}", std::io::Error::from_raw_os_error(error as i32)), MB_ICONERROR);
+    if admin {
+        admin_failed(&file, error);
     } else if error != ERROR_CANCELLED {
         if let Some(line) = line.filter(|_| error == ERROR_FILE_NOT_FOUND) {
             let line = line.to_string();
@@ -165,7 +210,7 @@ pub(crate) unsafe fn start_cmd(file: String, args: String, admin: bool, line: Op
 }
 
 pub(crate) fn not_found(file: &str) {
-    note(&winrust_common::tf!("Не удалось найти «{}». Проверьте имя и попробуйте ещё раз.", "Windows cannot find '{}'. Make sure you typed the name correctly, and then try again.", ja: "Windows が '{}' を見つけられません。名前が正しいか確認して、もう一度お試しください。", pt: "O Windows não encontrou '{}'. Verifique se digitou o nome corretamente e tente novamente.", zh: "Windows 找不到“{}”。请检查名称拼写是否正确，然后重试。", es: "Windows no encuentra «{}». Asegúrate de que escribiste bien el nombre y vuelve a intentarlo.", de: "Windows kann „{}“ nicht finden. Stellen Sie sicher, dass Sie den Namen richtig eingegeben haben, und versuchen Sie es erneut.", fr: "Windows ne trouve pas « {} ». Vérifiez que le nom est correct, puis réessayez.", tr: "Windows '{}' öğesini bulamıyor. Adı doğru yazdığınızdan emin olup tekrar deneyin.", tw: "Windows 找不到「{}」。請確定您輸入的名稱正確，然後再試一次。", uk: "Не вдалося знайти «{}». Перевірте ім'я та спробуйте ще раз.", ar: "لا يستطيع Windows العثور على '{}'. تأكد من كتابة الاسم بصورة صحيحة، ثم حاول مرة أخرى.", pl: "System Windows nie może odnaleźć „{}”. Upewnij się, że nazwa została wpisana poprawnie, i spróbuj ponownie.", file), MB_ICONERROR);
+    note(&winrust_common::trf!("rust_search.windows_cannot_find_make_sure", file), MB_ICONERROR);
 }
 
 // What the moderator signed: file → SHA-256 of the checked copy (filled by store_catalog, read when installing).
@@ -173,6 +218,7 @@ pub(crate) fn not_found(file: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    mod drive_root;
 
     #[test]
     fn overlay_app_detects_xbox_game_bar_only() {
@@ -180,6 +226,13 @@ mod tests {
         assert!(is_overlay_app(r"SHELL:APPSFOLDER\microsoft.xboxgamingoverlay_8wekyb3d8bbwe!app"));
         assert!(!is_overlay_app(r"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"));
         assert!(!is_overlay_app(r"C:\Windows\notepad.exe"));
+    }
+
+    #[test]
+    fn a_failed_elevation_is_reported_unless_the_prompt_was_declined() {
+        assert_eq!(admin_error(r"C:\x.exe", ERROR_CANCELLED), None);
+        let text = admin_error(r"C:\x.exe", 1155).unwrap(); // ERROR_NO_ASSOCIATION
+        assert!(text.contains(r"C:\x.exe") && text.contains("1155"), "{text}");
     }
 
     #[test]

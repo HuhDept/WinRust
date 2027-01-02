@@ -118,6 +118,18 @@ impl Grid {
             || (i64::from(x) + i64::from(a.cx / 2) <= i64::from(a.r)
                 && i64::from(y) + i64::from(a.cy / 2) <= i64::from(a.b)))).then_some((x, y))
     }
+    /// The cell in the same column and row, on the same monitor, as the point `p` in another grid with `cell` px cells;
+    /// false: there is no such column or row, the cell is the nearest one. None: the monitor has no cells.
+    pub(super) fn nth_cell(&self, p: (i32, i32), cell: (i32, i32)) -> Option<((i32, i32), bool)> {
+        let a = self.area(p);
+        let own = || self.cells.iter().filter(|c| a.distance(**c) == 0);
+        let mut xs: Vec<i32> = own().map(|c| c.0).collect();
+        let mut ys: Vec<i32> = own().map(|c| c.1).collect();
+        for v in [&mut xs, &mut ys] { v.sort_unstable(); v.dedup(); }
+        let (col, row) = (((p.0 - a.l) / cell.0).max(0) as usize, ((p.1 - a.t) / cell.1).max(0) as usize);
+        let c = (*xs.get(col).or(xs.last())?, *ys.get(row).or(ys.last())?);
+        Some((c, col < xs.len() && row < ys.len()))
+    }
     /// A partial right column can still work, but a saved row must leave room for its label.
     pub(super) fn visible_cell(&self, p: (i32, i32), minimum: i32) -> Option<(i32, i32)> {
         self.loose_cell(p).filter(|&c| {

@@ -30,35 +30,35 @@ pub(crate) fn set_channel(channel: UpdateChannel) -> Result<String, String> {
     if channel == UpdateChannel::Developer {
         let _ = run("reg", &["delete", ARP, "/v", DEV_WAIT_BASELINE_VALUE, "/f"]);
         if let Err(e) = dev_install::sync_watch_task() { log(&format!("set_channel sync_watch_task: {e}")); }
-        return Ok(t!("Канал обновлений: Developer", "Update channel: Developer", ar: "قناة التحديث: المطور", ja: "更新チャンネル: 開発者", pt: "Canal de atualização: Desenvolvedor", zh: "更新频道：开发者", cs: "Kanál aktualizací: Vývojář", es: "Canal de actualización: Desarrollador", de: "Update-Kanal: Entwickler", fr: "Canal de mise à jour : Développeur", tr: "Güncelleme kanalı: Geliştirici", tw: "更新頻道：開發者", ko: "업데이트 채널: 개발자", uk: "Канал оновлень: Developer", pl: "Kanał aktualizacji: Deweloper").into());
+        return Ok(tr!("installer.update_channel_developer").into());
     }
     if let Err(e) = dev_install::sync_watch_task() { log(&format!("set_channel sync_watch_task: {e}")); }
-    Ok(t!("Канал обновлений: Stable", "Update channel: Stable", ar: "قناة التحديث: مستقر", ja: "更新チャンネル: 安定版", pt: "Canal de atualização: Estável", zh: "更新频道：稳定版", cs: "Kanál aktualizací: Stable", es: "Canal de actualización: Estable", de: "Update-Kanal: Stable", fr: "Canal de mise à jour : Stable", tr: "Güncelleme kanalı: Kararlı", tw: "更新頻道：穩定版", ko: "업데이트 채널: 안정판", uk: "Канал оновлень: Stable", pl: "Kanał aktualizacji: Stable").into())
+    Ok(tr!("installer.update_channel_stable").into())
 }
 
 /// Switches channel back to Stable without downgrading, waiting until a Stable release newer than `baseline`.
 pub(crate) fn wait_for_next_stable(baseline: &str) -> Result<String, String> {
     if ver(baseline.trim()).is_none() {
-        return Err(tf!("Неверная версия Stable: {baseline}", "Invalid Stable version: {baseline}", ar: "إصدار مستقر غير صالح: {baseline}", ja: "無効な安定版バージョン: {baseline}", pt: "Versão Estável inválida: {baseline}", zh: "无效的稳定版版本：{baseline}", cs: "Neplatná verze Stable: {baseline}", es: "Versión Estable no válida: {baseline}", de: "Ungültige Stable-Version: {baseline}", fr: "Version Stable non valide : {baseline}", tr: "Geçersiz Kararlı sürüm: {baseline}", tw: "無效的穩定版版本：{baseline}", ko: "잘못된 안정판 버전: {baseline}", uk: "Неправильна версія Stable: {baseline}", pl: "Nieprawidłowa wersja Stable: {baseline}"));
+        return Err(trf!("installer.invalid_stable_version", baseline = baseline));
     }
     run("reg", &["add", ARP, "/v", UPDATE_CHANNEL_VALUE, "/t", "REG_DWORD", "/d", "0", "/f"])?;
     run("reg", &["add", ARP, "/v", DEV_WAIT_BASELINE_VALUE, "/t", "REG_SZ", "/d", baseline.trim(), "/f"])?;
     if let Err(e) = dev_install::sync_watch_task() { log(&format!("wait_for_next_stable sync_watch_task: {e}")); }
     let _ = write_dev_update_state(now_secs(), None, &format!("Waiting for Stable newer than {}", baseline.trim()));
-    Ok(tf!("Ожидание следующего стабильного выпуска после {}", "Waiting for next Stable release after {}", ar: "بانتظار الإصدار المستقر التالي بعد {}", ja: "{} の次の安定版リリースを待機中", pt: "Aguardando próxima versão Estável após {}", zh: "正在等待 {} 之后的下一个稳定版", cs: "Čekání na další vydání Stable po {}", es: "Esperando la próxima versión Estable tras {}", de: "Warten auf nächstes Stable-Release nach {}", fr: "En attente de la prochaine version Stable après {}", tr: "{} sonrasındaki Kararlı sürüm bekleniyor", tw: "將等待 {} 之後的下一個穩定版發行", ko: "{} 이후 다음 안정판 릴리스 대기 중", uk: "Очікування наступного стабільного випуску після {}", pl: "Oczekiwanie na kolejne wydanie Stable po {}", baseline.trim()))
+    Ok(trf!("installer.waiting_for_next_stable_release_after", baseline.trim()))
 }
 
 /// Explicitly restores the owner-signed official Stable release (`approved_ver`).
 /// Allows same-version or older Stable restoration ONLY here, keeping full Ed25519 + SHA-256 verification mandatory.
 pub(crate) fn return_to_stable(approved_ver: &str) -> Result<String, String> {
     if ver(approved_ver.trim()).is_none() {
-        return Err(tf!("Неверная версия Stable: {approved_ver}", "Invalid Stable version: {approved_ver}", ar: "إصدار مستقر غير صالح: {approved_ver}", ja: "無効な安定版バージョン: {approved_ver}", pt: "Versão Estável inválida: {approved_ver}", zh: "无效的稳定版版本：{approved_ver}", cs: "Neplatná verze Stable: {approved_ver}", es: "Versión Estable no válida: {approved_ver}", de: "Ungültige Stable-Version: {approved_ver}", fr: "Version Stable non valide : {approved_ver}", tr: "Geçersiz Kararlı sürüm: {approved_ver}", tw: "無效的穩定版版本：{approved_ver}", ko: "잘못된 안정판 버전: {approved_ver}", uk: "Неправильна версія Stable: {approved_ver}", pl: "Nieprawidłowa wersja Stable: {approved_ver}"));
+        return Err(trf!("installer.invalid_stable_version_2", approved_ver = approved_ver));
     }
     if !i18n::install::RELEASES_FIT_CPU {
         return Err(i18n::install::no_release_for_cpu());
     }
     let Some(lock) = UpdateLock::acquire() else {
-        return Err(t!("обновление уже выполняется", "autoupdate: already running", ar: "التحديث التلقائي: يعمل بالفعل", ja: "自動更新: 実行中です", pt: "autoupdate: já em execução", zh: "自动更新：正在运行", cs: "autoaktualizace: již běží", es: "actualización automática: ya está en ejecución", de: "Auto-Update: läuft bereits", fr: "mise à jour automatique : déjà en cours", tr: "otomatik güncelleme: zaten çalışıyor", tw: "自動更新：正在執行中", ko: "자동 업데이트: 이미 실행 중", uk: "автооновлення: уже виконується", pl: "autoaktualizacja: już działa").into());
+        return Err(tr!("installer.autoupdate_already_running_2").into());
     };
     sweep();
     let work = home().join(format!("update-{}", std::process::id()));
@@ -66,7 +66,7 @@ pub(crate) fn return_to_stable(approved_ver: &str) -> Result<String, String> {
     fs::create_dir_all(&work).map_err(|e| format!("{}: {e}", work.display()))?;
     let cfg = ReleaseConfig { base: BASE, approved: Some(approved_ver.trim()), work: &work, home: &home(), running_own: None, key: KEY };
     let r = engine::check_release_with_restore(&cfg, true, &CurlTransport, &targets, &put);
-    let swapped_self = r.as_ref().is_ok_and(|m| m.contains("WinRust.exe"));
+    let swapped_self = i18n::install::stable_installer_asset().is_some_and(|a| r.as_ref().is_ok_and(|m| m.contains(a)));
     if swapped_self {
         sync_arp_version(approved_ver.trim());
     }

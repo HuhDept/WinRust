@@ -88,11 +88,10 @@ fn stop_with_arg(exe: &str, arg: &'static str) -> Vec<SavedProc> {
     let pids: Vec<u32> = proc::pids(exe).into_iter().filter(|&p| proc::cmdline(p).is_some_and(|c| c.contains(arg))).collect();
     let mut saved: Vec<SavedProc> = Vec::new();
     for &p in &pids {
-        if let Some(path) = proc::exe_path(p).map(PathBuf::from) {
-            if !saved.iter().any(|s| s.exe.to_string_lossy().eq_ignore_ascii_case(&path.to_string_lossy())) {
+        if let Some(path) = proc::exe_path(p).map(PathBuf::from)
+            && !saved.iter().any(|s| s.exe.to_string_lossy().eq_ignore_ascii_case(&path.to_string_lossy())) {
                 saved.push(SavedProc { exe: path, arg });
             }
-        }
         proc::kill(p);
     }
     wait_exit(&pids, std::time::Duration::from_secs(3));
@@ -157,7 +156,7 @@ pub(crate) fn close_bar() {
     let bar = BAR.load(Relaxed);
     // Only an explicit Yes may hand the shell back. No is the default even
     // when the user confirms a menu selection with a repeated Enter key.
-    let prompt = t!("Закрыть панель WinRust и вернуть панель задач Windows?", "Close the WinRust bar and restore the Windows taskbar?", ar: "هل تريد إغلاق شريط WinRust واستعادة شريط مهام Windows؟", ja: "WinRust バーを閉じて Windows のタスクバーに戻しますか？", pt: "Fechar a barra do WinRust e restaurar a barra de tarefas do Windows?", zh: "关闭 WinRust 栏并恢复 Windows 任务栏吗？", es: "¿Cerrar la barra de WinRust y restaurar la barra de tareas de Windows?", de: "WinRust-Leiste schließen und die Windows-Taskleiste wiederherstellen?", fr: "Fermer la barre WinRust et rétablir la barre des tâches Windows ?", tr: "WinRust çubuğu kapatılsın ve Windows görev çubuğu geri yüklensin mi?", tw: "關閉 WinRust 列並還原 Windows 工作列嗎？", uk: "Закрити панель WinRust і повернути панель завдань Windows?", pl: "Zamknąć pasek WinRust i przywrócić pasek zadań Windows?");
+    let prompt = tr!("topbar.close_the_winrust_bar_and_restore_the_wi");
     let answer = unsafe {
         MessageBoxW(bar as HWND, wide(prompt).as_ptr(), wide("WinRust").as_ptr(),
             MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_SETFOREGROUND)

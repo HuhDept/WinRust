@@ -14,14 +14,14 @@ thread_local! {
 /// The date headings of "Group by date", in bucket order: shown above the rows of each group.
 fn bucket_name(i: usize) -> &'static str {
     [
-        t!("Сегодня", "Today", ar: "اليوم", ja: "今日", pt: "Hoje", zh: "今天", es: "Hoy", de: "Heute", fr: "Aujourd’hui", tr: "Bugün", tw: "今天", uk: "Сьогодні", pl: "Dzisiaj"),
-        t!("Вчера", "Yesterday", ar: "أمس", ja: "昨日", pt: "Ontem", zh: "昨天", es: "Ayer", de: "Gestern", fr: "Hier", tr: "Dün", tw: "昨天", uk: "Учора", pl: "Wczoraj"),
-        t!("Ранее на этой неделе", "Earlier this week", ar: "في وقت سابق من هذا الأسبوع", ja: "今週", pt: "No início desta semana", zh: "本周早些时候", es: "Anteriormente esta semana", de: "Anfang der Woche", fr: "Plus tôt cette semaine", tr: "Bu hafta", tw: "本週較早", uk: "Раніше цього тижня", pl: "Wcześniej w tym tygodniu"),
-        t!("На прошлой неделе", "Last week", ar: "الأسبوع الماضي", ja: "先週", pt: "Semana passada", zh: "上周", es: "La semana pasada", de: "Letzte Woche", fr: "La semaine dernière", tr: "Geçen hafta", tw: "上週", uk: "Минулого тижня", pl: "W zeszłym tygodniu"),
-        t!("Ранее в этом месяце", "Earlier this month", ar: "في وقت سابق من هذا الشهر", ja: "今月", pt: "No início deste mês", zh: "本月早些时候", es: "Anteriormente este mes", de: "Anfang des Monats", fr: "Plus tôt ce mois-ci", tr: "Bu ay", tw: "本月較早", uk: "Раніше цього місяця", pl: "Wcześniej w tym miesiącu"),
-        t!("В прошлом месяце", "Last month", ar: "الشهر الماضي", ja: "先月", pt: "Mês passado", zh: "上个月", es: "El mes pasado", de: "Letzter Monat", fr: "Le mois dernier", tr: "Geçen ay", tw: "上個月", uk: "Минулого місяця", pl: "W zeszłym miesiącu"),
-        t!("Ранее в этом году", "Earlier this year", ar: "في وقت سابق من هذا العام", ja: "今年", pt: "No início deste ano", zh: "今年早些时候", es: "Anteriormente este año", de: "Anfang des Jahres", fr: "Plus tôt cette année", tr: "Bu yıl", tw: "今年較早", uk: "Раніше цього року", pl: "Wcześniej w tym roku"),
-        t!("Давно", "A long time ago", ar: "منذ زمن طويل", ja: "ずっと前", pt: "Há muito tempo", zh: "很久以前", es: "Hace mucho tiempo", de: "Vor langer Zeit", fr: "Il y a longtemps", tr: "Uzun zaman önce", tw: "很久以前", uk: "Давно", pl: "Dawno temu"),
+        tr!("rust_explorer.today"),
+        tr!("rust_explorer.yesterday"),
+        tr!("rust_explorer.earlier_this_week"),
+        tr!("rust_explorer.last_week"),
+        tr!("rust_explorer.earlier_this_month"),
+        tr!("rust_explorer.last_month"),
+        tr!("rust_explorer.earlier_this_year"),
+        tr!("rust_explorer.a_long_time_ago"),
     ][i]
 }
 
@@ -127,7 +127,7 @@ pub(crate) fn insert_headers(rows: &mut Vec<Row>, titles: &[String], collapsed: 
         r.grp = b as i32;
         if last != Some(b) {
             last = Some(b);
-            out.push(Row { avail: 0, display_date: None, name: format!("?{}", titles[b]), dir: false, size: 0, time: 0, icon: -1, thumb: -1, hdr: true, grp: b as i32 });
+            out.push(Row { avail: 0, display_date: None, name: format!("?{}", titles[b]), dir: false, size: 0, time: 0, created: 0, duration: None, icon: -1, thumb: -1, hdr: true, grp: b as i32 });
         }
         if collapsed.contains(&titles[b]) { hidden[b].push(r); } else { out.push(r); }
     }
@@ -143,7 +143,7 @@ fn take_group(rows: &mut Vec<Row>, b: usize) -> Vec<Row> {
 
 #[test]
 fn take_group_moves_only_the_group_rows_and_keeps_both_orders() {
-    let row = |name: &str, hdr, grp| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr, grp };
+    let row = |name: &str, hdr, grp| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 0, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr, grp };
     let mut rows = vec![row("Today", true, 0), row("a", false, 0), row("Old", true, 7), row("b", false, 7), row("c", false, 0), row("d", false, 7), row("e", false, -1)];
     let moved = take_group(&mut rows, 7);
     let names = |v: &[Row]| v.iter().map(|r| r.name.clone()).collect::<Vec<_>>();
@@ -206,6 +206,90 @@ pub(crate) fn toggle_icon_group(list: HWND, b: usize) {
     }
 }
 
+/// Selects all items belonging to group `b` in Details view (unfolding the group first if collapsed, like Windows
+/// Explorer). With `additive` (Ctrl held), adds the group to the existing selection, or toggles the group off when
+/// every item in it is already selected.
+pub(crate) fn select_details_group(h: HWND, b: usize, additive: bool) {
+    if ST.with_borrow(|st| b >= st.groups.len() || b >= st.hidden.len()) { return; }
+    let (list, unfolded_count, indices) = ST.with_borrow_mut(|st| {
+        let mut unfolded = None;
+        if st.collapsed.remove(&st.groups[b]) {
+            if let Some(pos) = st.rows.iter().position(|r| r.hdr && r.grp as usize == b) {
+                let hidden = std::mem::take(&mut st.hidden[b]);
+                st.rows.splice(pos + 1..pos + 1, hidden);
+            }
+            unfolded = Some(st.rows.len());
+        }
+        let indices: Vec<usize> = st.rows.iter().enumerate()
+            .filter(|(_, r)| !r.hdr && r.grp == b as i32)
+            .map(|(i, _)| i)
+            .collect();
+        (st.list, unfolded, indices)
+    });
+    if list.is_null() { return; }
+    unsafe {
+        SetFocus(list);
+        if let Some(n) = unfolded_count {
+            put(list, LVM_SETITEMCOUNT, n, 2); // LVSICF_NOSCROLL
+        }
+        apply_group_selection(list, &indices, additive);
+        InvalidateRect(list, ptr::null(), 0);
+        ui::status_dirty(h);
+        details::refresh();
+    }
+}
+
+/// Selects all items belonging to group `b` in Grouped Icon view (expanding it first if collapsed).
+pub(crate) fn select_icon_group(h: HWND, list: HWND, b: usize, additive: bool) {
+    if ST.with_borrow(|st| b >= st.groups.len()) { return; }
+    let (was_folded, indices) = ST.with_borrow_mut(|st| {
+        let was_folded = st.collapsed.remove(&st.groups[b]);
+        let max_b = st.groups.len().saturating_sub(1);
+        let indices: Vec<usize> = st.rows.iter().filter(|r| !r.hdr).enumerate()
+            .filter(|(_, r)| (r.grp.max(0) as usize).min(max_b) == b)
+            .map(|(i, _)| i)
+            .collect();
+        (was_folded, indices)
+    });
+    unsafe {
+        SetFocus(list);
+        if was_folded {
+            let _g = ui::layout_guard(list);
+            let mut g: LVGROUP = std::mem::zeroed();
+            g.cbSize = size_of::<LVGROUP>() as u32;
+            g.mask = LVGF_STATE;
+            g.iGroupId = b as i32 + 1;
+            g.stateMask = LVGS_COLLAPSED;
+            g.state = LVGS_COLLAPSIBLE;
+            put(list, LVM_SETGROUPINFO, b + 1, &g as *const _ as isize);
+            ui::invalidate_heading_cache();
+        }
+        apply_group_selection(list, &indices, additive);
+        InvalidateRect(list, ptr::null(), 0);
+        ui::status_dirty(h);
+        details::refresh();
+    }
+}
+
+unsafe fn apply_group_selection(list: HWND, indices: &[usize], additive: bool) {
+    let mut it: LVITEMW = unsafe { std::mem::zeroed() };
+    if !additive {
+        it.stateMask = LVIS_SELECTED | LVIS_FOCUSED;
+        put(list, LVM_SETITEMSTATE, usize::MAX, &it as *const _ as isize);
+    }
+    if indices.is_empty() { return; }
+    let all_selected = additive && indices.iter().all(|&i| put(list, LVM_GETITEMSTATE, i, LVIS_SELECTED as isize) != 0);
+    let want = if all_selected { 0 } else { LVIS_SELECTED };
+    for (n, &i) in indices.iter().enumerate() {
+        it.stateMask = LVIS_SELECTED | if n == 0 && want != 0 { LVIS_FOCUSED } else { 0 };
+        it.state = want | if n == 0 && want != 0 { LVIS_FOCUSED } else { 0 };
+        put(list, LVM_SETITEMSTATE, i, &it as *const _ as isize);
+    }
+    if want != 0 {
+        put(list, LVM_SETSELECTIONMARK, 0, indices[0] as isize);
+    }
+}
+
 /// Sorts the rows for a column click, keeping folded groups folded and the rows of folded groups in the sort.
 pub(crate) fn sort_and_regroup(st: &mut State, col: usize, asc: bool) -> usize {
     for v in st.hidden.iter_mut() { st.rows.append(v); }
@@ -230,7 +314,7 @@ mod tests {
 
     #[test]
     fn hits_of_a_search_from_home_are_sorted_without_its_headings() {
-        let hit = |name: &str| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 1, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 };
+        let hit = |name: &str| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 1, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 };
         let sorted = |query: Option<&str>| {
             ui::set_search(query.map(String::from));
             ST.with_borrow_mut(|st| {
@@ -243,5 +327,42 @@ mod tests {
         };
         assert_eq!(sorted(Some("txt")), (2, vec![r"C:\a.txt".into(), r"C:\b.txt".into()]));
         assert_eq!(sorted(None).0, 1, "Home itself keeps its folded heading");
+    }
+
+    #[test]
+    fn select_details_group_unfolds_selects_and_ctrl_toggles_group_items() {
+        unsafe {
+            InitCommonControlsEx(&INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_LISTVIEW_CLASSES });
+            let inst = windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(ptr::null());
+            let host = CreateWindowExW(0, w("STATIC").as_ptr(), ptr::null(), WS_POPUP, 0, 0, 320, 240, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
+            let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | LVS_REPORT | LVS_OWNERDATA, 0, 0, 300, 220, host, ptr::null_mut(), inst, ptr::null());
+            let mk = |name: &str, hdr, grp| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 1, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr, grp };
+            ST.with_borrow_mut(|st| {
+                st.list = list;
+                st.main_list = list;
+                st.groups = vec!["Today".into(), "Yesterday".into()];
+                st.collapsed = ["Today".into()].into();
+                st.rows = vec![mk("?Today", true, 0), mk("?Yesterday", true, 1), mk("y.txt", false, 1)];
+                st.hidden = vec![vec![mk("t1.txt", false, 0), mk("t2.txt", false, 0)], vec![]];
+            });
+            put(list, LVM_SETITEMCOUNT, 3, 0);
+            let sel = || (0..ST.with_borrow(|s| s.rows.len())).filter(|&i| put(list, LVM_GETITEMSTATE, i, LVIS_SELECTED as isize) != 0).collect::<Vec<_>>();
+
+            // Clicking Today's title unfolds Today and selects only t1.txt (row 1) and t2.txt (row 2).
+            select_details_group(host, 0, false);
+            assert!(ST.with_borrow(|st| !st.collapsed.contains("Today")));
+            assert_eq!(sel(), vec![1, 2]);
+
+            // Ctrl-clicking Yesterday adds y.txt (row 4) to the selection.
+            select_details_group(host, 1, true);
+            assert_eq!(sel(), vec![1, 2, 4]);
+
+            // Ctrl-clicking Today again toggles Today's items off, leaving Yesterday selected.
+            select_details_group(host, 0, true);
+            assert_eq!(sel(), vec![4]);
+
+            ST.with_borrow_mut(|st| { st.list = ptr::null_mut(); st.main_list = ptr::null_mut(); st.rows.clear(); st.groups.clear(); st.hidden.clear(); st.collapsed.clear(); });
+            DestroyWindow(host);
+        }
     }
 }

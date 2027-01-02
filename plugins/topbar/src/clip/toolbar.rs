@@ -7,6 +7,7 @@ pub(super) const BUTTONS: &[(&str, SelAction)] = &[
     ("box", SelAction::Tool(Tool::Rect)),
     ("ellipse", SelAction::Tool(Tool::Ellipse)),
     ("arrow", SelAction::Tool(Tool::Arrow)),
+    ("line", SelAction::Tool(Tool::Line)),
     ("type", SelAction::Tool(Tool::Text)),
     ("blur", SelAction::Tool(Tool::Blur)),
     ("redact", SelAction::Tool(Tool::Redact)),
@@ -14,6 +15,7 @@ pub(super) const BUTTONS: &[(&str, SelAction)] = &[
     ("pin", SelAction::Pin),
     ("edit", SelAction::Edit),
     ("save", SelAction::Save),
+    ("save_as", SelAction::SaveAs),
     ("upload", SelAction::Upload),
     ("ocr", SelAction::Ocr),
     ("copy", SelAction::Copy),
@@ -104,6 +106,10 @@ mod tests {
         assert!(order.contains(&(SelAction::Ocr, false)));
         assert!(order.contains(&(SelAction::Tool(Tool::Text), true)));
         assert_eq!(order.len(), BUTTONS.len());
+        assert!(order.contains(&(SelAction::Tool(Tool::Line), true)));
+        let hidden = parse("-line arrow");
+        assert!(hidden.contains(&(SelAction::Tool(Tool::Line), false)));
+        assert_eq!(parse(&encode(&hidden)), hidden);
         assert_eq!(parse(&encode(&order)), order);
     }
 }

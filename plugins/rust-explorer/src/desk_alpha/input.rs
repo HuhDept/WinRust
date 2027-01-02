@@ -135,8 +135,17 @@ unsafe fn tile_lbutton_down(h: HWND, wp: WPARAM, pt: POINT, idx: usize) {
             nmlv.ptAction = pt;
             SendMessageW(parent, WM_NOTIFY, id_from, &mut nmlv as *mut _ as isize);
         }
-    } else if collapse_on_click {
-        apply_selection(h, &[idx], idx, Some(idx));
+    } else {
+        if collapse_on_click {
+            apply_selection(h, &[idx], idx, Some(idx));
+        }
+        // DragDetect returns 0 on release OR on ESC while still held; activate only on an actual unmodified release.
+        let released = GetKeyState(VK_LBUTTON as i32) >= 0;
+        let mods_clear = !ctrl && !shift && GetKeyState(VK_CONTROL as i32) >= 0 && GetKeyState(VK_SHIFT as i32) >= 0;
+        if released && mods_clear && crate::actions::single_click() {
+            let keys = if GetKeyState(VK_MENU as i32) < 0 { LVKF_ALT } else { 0 };
+            super::hit::send_activate(h, pt, idx as isize, keys);
+        }
     }
     if IsWindow(h) != 0 {
         request_render(h);
@@ -186,12 +195,12 @@ pub(super) unsafe extern "system" fn desk_list_sub(h: HWND, m: u32, wp: WPARAM, 
             let hdc = BeginPaint(h, &mut ps);
             if LIVE_MODE.get() { EndPaint(h, &ps); render_core(h, None, None); }
             else {
-                if !hdc.is_null() { render_core(h, None, Some(hdc)); }
+                if !hdc.is_null() { render_core(h, None, Some(render::PaintDc::Window(hdc, ps.rcPaint))); }
                 EndPaint(h, &ps);
             }
             return 0;
         }
-        WM_PRINTCLIENT if !LIVE_MODE.get() => { if !(wp as HDC).is_null() { render_core(h, None, Some(wp as HDC)); } return 0; }
+        WM_PRINTCLIENT if !LIVE_MODE.get() => { if !(wp as HDC).is_null() { render_core(h, None, Some(render::PaintDc::Print(wp as HDC))); } return 0; }
         WM_DESK_RENDER => { STATE.with_borrow_mut(|s| s.pending = false); render_core(h, None, None); return 0; }
         m if m == crate::rowicons::WM_ICON => { crate::rowicons::drain(h); return 0; }
         WM_TIMER if wp == crate::rowicons::DRAIN_TIMER => { crate::rowicons::drain(h); return 0; }

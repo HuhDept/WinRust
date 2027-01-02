@@ -49,6 +49,8 @@ pub(crate) use settings::{
     sync_updater_presence, tracked_version, updater_sync,
 };
 pub(crate) use release_targets::StaleCheck;
+#[cfg(debug_assertions)]
+pub(crate) use watch::metered;
 pub(crate) use watch::{
-    NEWER, autoupdate_watch, current, internet_online, look_for_update, metered, NOTIFY_SUPPRESSED,
+    NEWER, autoupdate_watch, current, internet_online, look_for_update, NOTIFY_SUPPRESSED,
 };

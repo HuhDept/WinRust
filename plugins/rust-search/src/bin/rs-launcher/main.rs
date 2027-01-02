@@ -1,6 +1,7 @@
 // Alt+Space opens a search card; results come from the `rs --serve` services (one pipe per drive).
 // Type to search, Up/Down or Ctrl+K/Ctrl+J (configurable) to pick, Enter to open, Shift+Enter for the
-// context menu, Ctrl+Enter to show in Explorer, Ctrl+Shift+C to copy the path, Esc to close.
+// context menu, Ctrl+Enter to show in Explorer, Ctrl+Shift+Enter or Win+Shift+Enter to run as administrator,
+// Ctrl+Shift+C to copy the path, Esc to close.
 // `rs-launcher --autostart` registers it to start at logon.
 //
 // Everything is drawn by hand into one back buffer (GDI+ for the anti-aliased shapes, GDI for ClearType
@@ -17,16 +18,14 @@ mod drives;
 mod regsweep;
 #[path = "../../run.rs"]
 mod run;
+#[path = "../../place.rs"]
+mod place;
 #[path = "../../quick.rs"]
 mod quick;
 #[path = "../../script.rs"]
 mod script;
 #[path = "../../signed.rs"]
 mod signed;
-#[path = "../../store_win.rs"]
-mod store_win;
-#[path = "../../mod_settings_win.rs"]
-mod mod_settings_win;
 #[path = "../../store_scroll.rs"]
 mod store_scroll;
 #[path = "../../store_input.rs"]
@@ -76,10 +75,13 @@ use windows_sys::Win32::{
 
 use winrust_common::content;
 use winrust_common::style::{pal, style, ui_face};
+mod admin;
+mod filter;
 mod format;
 mod hotkeys;
 mod ime;
 mod input;
+mod caret;
 mod keys;
 mod launch;
 mod lifecycle;
@@ -91,6 +93,7 @@ mod render;
 mod render_purge;
 mod state;
 mod wndproc;
+use admin::*;
 use format::*;
 use hotkeys::*;
 use ime::*;
@@ -152,7 +155,7 @@ fn main() {
         if !FindWindowW(cls.as_ptr(), null()).is_null() { return; } // already running
         let main = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST, cls.as_ptr(), wide(launcher_title()).as_ptr(), WS_POPUP, 0, 0, 10, 10, null_mut(), null_mut(), hi, null());
         if main.is_null() {
-            let msg = wide(&winrust_common::tf!("cannot create window (error {})", "cannot create window (error {})", ar: "تعذر إنشاء النافذة (الخطأ {})", zh: "无法创建搜索窗口（错误代码 {}）", es: "no se puede crear la ventana (error {})", tw: "無法建立視窗（錯誤 {}）", uk: "не вдалося створити вікно (помилка {})", fr: "impossible de créer la fenêtre (erreur {})", de: "Fenster kann nicht erstellt werden (Fehler {})", tr: "pencere oluşturulamadı (hata {})", pl: "nie można utworzyć okna (błąd {})", GetLastError()));
+            let msg = wide(&winrust_common::trf!("rust_search.cannot_create_window_error", GetLastError()));
             MessageBoxW(null_mut(), msg.as_ptr(), wide(launcher_title()).as_ptr(), MB_ICONERROR);
             return;
         }
@@ -167,8 +170,16 @@ fn main() {
             // the bar's search button, Win+R and the mods still need this process; the key is taken over once it is free
             warn_key_taken();
         }
+        mods::init_verified();
         load_mods(main);
         run_startups(&st(|s| s.mods.clone()));
+        // Check the signed list again in the background: a mod withdrawn or changed since the last start is dropped.
+        let hw = main as isize;
+        std::thread::spawn(move || {
+            if mods::refresh_verified() {
+                PostMessageW(hw as HWND, mods::WM_VERIFIED, 0, 0);
+            }
+        });
         // Unified shell/search guard: shares a named mutex with topbar so only one WinEvent hook and 30 s sweep runs.
         // Watches IFEO changes and KeepWindowsSearch live, and targets the build-appropriate Search host process.
         std::thread::spawn(winrust_common::shell_block::guard_loop);

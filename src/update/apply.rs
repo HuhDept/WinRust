@@ -3,7 +3,7 @@ use super::*;
 
 /// Leftovers of earlier swaps whose program has exited since.
 pub(super) fn sweep() {
-    let names = PAYLOAD.iter().map(|(n, _)| *n).chain(["WinRust.exe"]);
+    let names = PAYLOAD.iter().map(|(n, _)| *n).chain(i18n::install::stable_installer_asset());
     for t in names.flat_map(targets) {
         swap::sweep_target(&t, true);
     }
@@ -59,7 +59,7 @@ pub(super) fn run_self_apply() -> Result<String, String> {
 
 /// The answer of `autoupdate` and `autoupdate apply` when another run holds the UpdateLock.
 fn already_running() -> String {
-    t!("обновление уже выполняется", "autoupdate: already running", ar: "التحديث التلقائي: يعمل بالفعل", ja: "自動更新: 実行中です", pt: "autoupdate: já em execução", zh: "自动更新：正在运行", es: "actualización automática: ya está en ejecución", tw: "自動更新：正在執行中", uk: "автооновлення: уже виконується", de: "Auto-Update: läuft bereits", pl: "autoaktualizacja: już działa").into()
+    tr!("installer.autoupdate_already_running").into()
 }
 
 /// Stage 2 invoked synchronously by a freshly swapped `WinRust.exe` so embedded plugins apply right away.
@@ -88,7 +88,7 @@ pub(crate) fn autoupdate_apply() -> Result<String, String> {
 /// Only the version explicitly approved by the user may override the scheduled update preference.
 pub(crate) fn autoupdate(approved: Option<&str>) -> Result<String, String> {
     if approved.is_none() && !autoupdate_enabled() {
-        return Ok(t!("автообновление отключено", "autoupdate: disabled", ar: "التحديث التلقائي: معطّل", ja: "自動更新: 無効", pt: "autoupdate: desativado", zh: "自动更新：已禁用", es: "autoupdate: desactivado", tw: "自動更新：已停用", uk: "автооновлення: вимкнено", de: "autoupdate: deaktiviert", pl: "autoaktualizacja: wyłączona").into());
+        return Ok(tr!("installer.autoupdate_disabled").into());
     }
     let Some(lock) = UpdateLock::acquire() else {
         return Ok(already_running());
@@ -106,7 +106,7 @@ pub(crate) fn autoupdate(approved: Option<&str>) -> Result<String, String> {
     fs::create_dir_all(&work).map_err(|e| format!("{}: {e}", work.display()))?;
     let version_before = fs::read_to_string(version_file()).unwrap_or_default();
     let r = check(&work, approved);
-    let swapped_self = r.as_ref().is_ok_and(|m| m.contains("WinRust.exe"));
+    let swapped_self = i18n::install::stable_installer_asset().is_some_and(|a| r.as_ref().is_ok_and(|m| m.contains(a)));
     let version_after = fs::read_to_string(version_file()).unwrap_or_default();
     if swapped_self {
         sync_arp_version(&version_after);
@@ -161,7 +161,7 @@ pub(crate) fn autoupdate(approved: Option<&str>) -> Result<String, String> {
         match r {
             Ok(m) if m.is_empty() => {}
             Ok(m) => log(&format!("autoupdate: {m}")),
-            Err(e) => log(&tf!("autoupdate: ОШИБКА {e}", "autoupdate: ERROR {e}", ar: "التحديث التلقائي: خطأ {e}", ja: "自動更新: エラー {e}", pt: "autoupdate: ERRO {e}", zh: "autoupdate: 错误 {e}", es: "actualización automática: ERROR {e}", de: "autoupdate: FEHLER {e}", fr: "mise à jour automatique : ERREUR {e}", tr: "autoupdate: HATA {e}", tw: "autoupdate：錯誤 {e}", uk: "autoupdate: ПОМИЛКА {e}", pl: "autoaktualizacja: BŁĄD {e}")),
+            Err(e) => log(&trf!("installer.autoupdate_error", e = e)),
         }
     }
     let outcome = combine_outcomes(r, own);

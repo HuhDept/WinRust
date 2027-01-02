@@ -1,6 +1,5 @@
 //! Running component staleness detection and restart helpers.
-use super::{component_label, installed_components};
-use crate::tf;
+use super::{component_exe_paths, component_label, installed_components};
 use std::{fs, path::{Path, PathBuf}};
 
 /// Runtime status of an installed WinRust component relative to the latest check and running processes.
@@ -11,26 +10,6 @@ pub enum CompState {
     RestartNeeded,
 }
 
-/// Returns the executable paths belonging to a component id under `%ProgramFiles%`.
-pub fn component_exe_paths(id: &str) -> Vec<PathBuf> {
-    let pf = PathBuf::from(crate::launch::program_files_dir());
-    match id {
-        "topbar" => vec![pf.join(r"topbar\topbar.exe"), pf.join(r"topbar\reshell.exe"), pf.join(r"topbar\oxid-settings.exe"), pf.join(r"topbar\rusty-lyrics.exe")],
-        "rust-explorer" => vec![pf.join(r"rust-explorer\rs-shell.exe"), pf.join(r"rust-explorer\rust-explorer.exe")],
-        "rust-explorer-app" => vec![pf.join(r"winrust-files\rs-files.exe")],
-        "rust-search" => vec![pf.join(r"rs-search\rs-launcher.exe"), pf.join(r"rs-search\rs.exe")],
-        "rtaskmgr-win32" => vec![pf.join(r"rtaskmgr\rtaskmgr-win32.exe")],
-        "rust-settings" => vec![pf.join(r"rust-settings\rust-settings.exe"), pf.join(r"rust-settings\rs-wallpaper.exe")],
-        "rust-shortcuts" => vec![pf.join(r"rust-shortcuts\rust-shortcuts.exe")],
-        "photoview" => vec![pf.join(r"photoview\photoview.exe")],
-        "wiztree" => vec![pf.join(r"winrust-disk\wiztree.exe")],
-        "wintools" => vec![pf.join(r"wintools\wintools.exe")],
-        "debloat" => vec![pf.join(r"debloat\debloat.exe")],
-        "purge" => vec![pf.join(r"purge\purge.exe")],
-        _ => vec![],
-    }
-}
-
 pub fn matches_exe_or_old(proc_path_lower: &str, target_lower: &str) -> bool {
     proc_path_lower == target_lower || proc_path_lower.starts_with(&format!("{target_lower}.old"))
 }
@@ -39,11 +18,10 @@ pub fn is_running_stale(proc_path_lower: &str, target_lower: &str, created_100ns
     if proc_path_lower.starts_with(&format!("{target_lower}.old")) {
         return true;
     }
-    if proc_path_lower == target_lower {
-        if let (Some(c), Some(m)) = (created_100ns, file_mtime_100ns) {
+    if proc_path_lower == target_lower
+        && let (Some(c), Some(m)) = (created_100ns, file_mtime_100ns) {
             return c.saturating_add(10_000_000) < m;
         }
-    }
     false
 }
 
@@ -170,7 +148,8 @@ pub fn restart_stale_component(
             }
         }
         if id == "rust-explorer" {
-            need_overlay = true;
+            let sh = PathBuf::from(crate::launch::program_files_dir()).join(r"rust-explorer\rs-shell.exe");
+            need_overlay = sh.is_file();
         } else if id == "rust-search" && target.ends_with(r"\rs.exe") {
             need_rs_search = true;
         } else if path.is_file() {
@@ -184,7 +163,7 @@ pub fn restart_stale_component(
                     night_light = crate::reg::get_dword(r"HKCU\Software\WinRust\NightLight", "Kelvin").is_some_and(|k| k > 0).then(|| path.clone());
                     (None, !windows.is_empty())
                 }
-                "oxid-settings.exe" | "photoview.exe" | "debloat.exe" | "purge.exe" => (None, false),
+                "oxid-settings.exe" | "photoview.exe" | "debloat.exe" | "purge.exe" | "rs-shot.exe" => (None, false),
                 _ => (None, true),
             };
             if should_relaunch {
@@ -240,20 +219,7 @@ pub fn restart_stale_component(
         let target = path.to_string_lossy().to_lowercase();
         let mtime = file_mtime_100ns(path);
         if still_procs.iter().any(|(pid, p, created)| *pid != my_pid && is_running_stale(p, &target, *created, mtime)) {
-            return Err(tf!(
-                "{} всё ещё запущен в старой версии",
-                "{} is still running the old version", ar: "{} لا يزال يعمل بالإصدار القديم",
-                ja: "{} は古いバージョンのまま実行中です",
-                pt: "{} ainda está executando a versão antiga",
-                zh: "{} 仍在运行旧版本",
-                es: "{} sigue ejecutando la versión anterior",
-                de: "{} läuft noch in der alten Version",
-                fr: "{} exécute toujours l’ancienne version",
-                tr: "{} hâlâ eski sürümü çalıştırıyor",
-                tw: "{} 仍在執行舊版本",
-                ko: "{}이(가) 아직 이전 버전으로 실행 중입니다", uk: "{} усе ще працює у старій версії", pl: "{} nadal działa w starej wersji",
-                component_label(id)
-            ));
+            return Err(trf!("common_lib.is_still_running_the_old_version", component_label(id)));
         }
     }
     Ok(())
@@ -299,18 +265,3 @@ pub fn restart_all_stale_components(
     }
     if errs.is_empty() { Ok(restarted) } else { Err(errs.join("; ")) }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn rust_settings_component_tracks_wallpaper_player() {
-        let pf = PathBuf::from(crate::launch::program_files_dir());
-        assert_eq!(
-            component_exe_paths("rust-settings"),
-            vec![pf.join(r"rust-settings\rust-settings.exe"), pf.join(r"rust-settings\rs-wallpaper.exe")]
-        );
-    }
-}
-

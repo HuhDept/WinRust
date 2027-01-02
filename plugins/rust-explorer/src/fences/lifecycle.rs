@@ -5,6 +5,8 @@ use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_WINDOW_CORN
 
 /// Called once the desktop window exists: shows the saved fences (and reads their file the first time).
 pub(crate) fn load_and_show(h: HWND) {
+    // the background opacity choice is read once, here, so no paint ever touches its file
+    let _ = fence_opacity_setting();
     load();
     refresh_folder_sheets(); // a mirror sheet's items are a runtime cache of its saved folder; fill it before painting
     prune_missing_item_members();
@@ -31,8 +33,8 @@ fn load() -> bool {
 fn new_fence(n: usize, at: Option<Option<POINT>>) -> Fence {
     let pt = at.flatten().unwrap_or(POINT { x: sc(160), y: sc(120) });
     let (fw, fh) = (sc(320), sc(260));
-    let title = t!("Группа", "Fence", ja: "収納", pt: "Cerca", zh: "收纳格", es: "Valla", de: "Fence", fr: "Fence", tr: "Çit", tw: "收納格", ko: "펜스", pl: "Zagroda").to_string();
-    Fence { sheets: vec![Sheet::new(&format!("{title} {}", n + 1))], active: 0, x: pt.x, y: pt.y, w: fw, h: fh, hwnd: std::cell::Cell::new(0), sel: std::cell::RefCell::new(Selection::default()) }
+    let title = tr!("rust_explorer.fence").to_string();
+    Fence { sheets: vec![Sheet::new(&format!("{title} {}", n + 1))], active: 0, x: pt.x, y: pt.y, w: fw, h: fh, locked: false, hwnd: std::cell::Cell::new(0), sel: std::cell::RefCell::new(Selection::default()) }
 }
 
 /// The background menu's "New fence": an empty items sheet near the pointer.
@@ -62,31 +64,37 @@ pub(crate) fn show(h: HWND, i: usize) {
     register_class();
     let (fx, fy, fw, fh, title) = FENCES.lock().map(|f| {
         let f = &f[i];
-        (f.x, f.y, f.w, f.h, format!("fence {i}"))
+        (f.x, f.y, f.w, f.h, format!("icon group {i}"))
     }).unwrap_or((0, 0, 0, 0, String::new()));
     let (fx, fy) = shown_at(fx, fy, fw, fh);
     let inst = unsafe { GetModuleHandleW(ptr::null()) };
     // an owned popup, not a child: the owner contract keeps the fence above the desktop (whose own reloads raise the
     // full-screen icon list and would fight a sibling) and below every normal application window, like Fences does.
-    // Layered: the body's alpha follows the bar's opacity. Activatable: the inline rename box needs the keyboard,
+    // Layered: the body's alpha is the fence background opacity (its own choice, or the bar's while following it).
+    // Activatable: the inline rename box needs the keyboard,
     // and a WS_EX_NOACTIVATE host loses the focus the moment the box takes it.
     let hwnd = unsafe {
-        CreateWindowExW(WS_EX_LAYERED, w("WinRustFence").as_ptr(), w(&title).as_ptr(), WS_POPUP | WS_VISIBLE,
+        CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW, w("WinRustFence").as_ptr(), w(&title).as_ptr(), WS_POPUP | WS_VISIBLE,
             fx, fy, fw, fh, h, ptr::null_mut(), inst, ptr::null())
     };
     if !hwnd.is_null() {
         unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, i as isize) };
         lower_fence(hwnd);
         register_drop(hwnd as isize);
-        if let Ok(f) = FENCES.lock() { if let Some(f) = f.get(i) { f.hwnd.set(hwnd as isize); } }
+        if let Ok(f) = FENCES.lock() && let Some(f) = f.get(i) { f.hwnd.set(hwnd as isize); }
         apply_opacity(hwnd);
     }
 }
 
-/// The bar's opacity reaches the fence through its own paint (the body's alpha), so a change just repaints it.
-/// A see-through body also gets what is behind it blurred (frosted glass); an opaque one has nothing to blur.
+/// The fence background opacity reaches the fence through its own paint (the body's alpha), so a change just
+/// repaints it. A see-through body also gets what is behind it blurred (frosted glass); an opaque one has
+/// nothing to blur, and a fence set fully transparent has nothing to blur either (see `fence_blur_enabled`).
+/// Called from `show()` and from every `refresh_look()` — the desktop's 2 s timer, a style change, and the
+/// background-opacity menu. The blur and corner attributes are reapplied on each call, as since #4312: while
+/// following the bar, the glass state can flip on any tick when the bar crosses 100 %, and reapplying is two
+/// attribute calls per fence per tick. Reading the choice here does no file IO (memory after its one load).
 pub(crate) fn apply_opacity(hwnd: HWND) {
-    let glass = style::bar_opacity() < 100;
+    let glass = fence_blur_enabled(fence_opacity_setting(), style::bar_opacity());
     // Windows 11 rounds the window like the body's painted corners, or the blur would show square ones; 1 = square
     let corner: i32 = if glass { DWMWCP_ROUND } else { DWMWCP_DONOTROUND };
     unsafe {
@@ -96,7 +104,8 @@ pub(crate) fn apply_opacity(hwnd: HWND) {
     }
 }
 
-/// Every fence takes the bar's current opacity and colour: the desktop's 2 s tick calls it.
+/// Every fence takes the current colours and background opacity (the bar's, while a fence follows it): the
+/// desktop's 2 s tick calls it, and the background menu calls it after the opacity choice changes.
 pub(crate) fn refresh_look(h: HWND) {
     if load() { // their file could not be read at the start
         show_missing(h);
@@ -105,7 +114,7 @@ pub(crate) fn refresh_look(h: HWND) {
     poll_folder_sheets();
     prune_missing_item_members(); // Shell delete/cut/rename from an item menu removes or renames the real desktop file
     let hwnds: Vec<isize> = FENCES.lock().map(|f| f.iter().map(|f| f.hwnd.get()).collect()).unwrap_or_default();
-    for hwnd in hwnds { if hwnd != 0 { lower_fence(hwnd as *mut _); apply_opacity(hwnd as *mut _); unsafe { InvalidateRect(hwnd as *mut _, ptr::null(), 0) }; } }
+    for hwnd in hwnds { if hwnd != 0 { lower_fence(hwnd as *mut _); apply_opacity(hwnd as *mut _); } }
 }
 
 // (the former self-probe on the 2 s timer is gone: the UI thread probing itself proved nothing; the independent

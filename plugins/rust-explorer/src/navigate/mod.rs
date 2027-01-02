@@ -59,12 +59,11 @@ fn run_address_cmd(h: HWND, raw: &str, dir: &Path) -> bool {
     } else {
         env::var_os("USERPROFILE").map(PathBuf::from).filter(|p| p.is_dir())
     };
-    if exe.eq_ignore_ascii_case("cmd") && args.is_empty() {
-        if let Some(d) = cwd.as_deref() {
+    if exe.eq_ignore_ascii_case("cmd") && args.is_empty()
+        && let Some(d) = cwd.as_deref() {
             open_cmd(d);
             return true;
         }
-    }
     let (verb, file, params) = (w("open"), w(exe), w(args));
     let cwd_w = cwd.as_deref().map(|d| w(&d.to_string_lossy()));
     let mut sei: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
@@ -125,9 +124,13 @@ pub(crate) fn own_icon_type(ext: &str) -> bool {
 
 /// The icon of a type of file, or of a plain folder: only the name is looked at.
 pub(super) fn general_icon(name: &str, dir: bool) -> i32 {
+    use windows_sys::Win32::UI::Shell::{SIID_DOCASSOC, SIID_DOCNOASSOC, SIID_ZIPFILE};
     let mut fi: SHFILEINFOW = unsafe { std::mem::zeroed() };
     let attr = if dir { 0x10 } else { 0x80 }; // DIRECTORY / NORMAL
-    unsafe { SHGetFileInfoW(w(name).as_ptr(), attr, &mut fi, size_of::<SHFILEINFOW>() as u32, SHGFI_SYSICONINDEX | SHGFI_SMALLICON | SHGFI_USEFILEATTRIBUTES) };
+    let ok = unsafe { SHGetFileInfoW(w(name).as_ptr(), attr, &mut fi, size_of::<SHFILEINFOW>() as u32, SHGFI_SYSICONINDEX | SHGFI_SMALLICON | SHGFI_USEFILEATTRIBUTES) } != 0;
+    if !dir && zipx::is_archive_icon_ext(name) {
+        return zipx::resolve_archive_icon(ok, fi.iIcon, ui::stock_icon(SIID_DOCNOASSOC), ui::stock_icon(SIID_DOCASSOC), ui::stock_icon(SIID_ZIPFILE));
+    }
     fi.iIcon
 }
 /// System image-list index. Extension-based (no disk access) except for files that carry their own icon.
@@ -211,19 +214,20 @@ fn strip_link_ext(name: &str) -> &str {
 
 /// Display text of a row: shortcuts always hide their `.lnk` / `.url` / `.pif` extension (matching Explorer),
 /// and desktop rows also reduce public-desktop paths to the file name and localize the Recycle Bin.
-pub(super) fn shown_name(name: &str, desktop: bool) -> String {
+pub(super) fn shown_name(name: &str, desktop: bool, is_dir: bool) -> String {
     let full_paths = ui::searching() || ST.with(|c| c.try_borrow().is_ok_and(|st| is_home(&st.dir)));
-    display_label(name, desktop, full_paths)
+    display_label(name, desktop, full_paths, is_dir)
 }
 
 /// The text of a row: the file name alone on the desktop, Home, and for search results (their rows carry whole paths),
-/// the row's own name otherwise.
-pub(crate) fn display_label(name: &str, desktop: bool, search: bool) -> String {
-    if desktop && name == BIN { return t!("Корзина", "Recycle Bin", ar: "سلة المحذوفات", ja: "ごみ箱", pt: "Lixeira", zh: "回收站", es: "Papelera de reciclaje", de: "Papierkorb", fr: "Corbeille", tr: "Geri Dönüşüm Kutusu", tw: "資源回收筒", ko: "휴지통", uk: "Кошик", pl: "Kosz").to_string(); }
-    if desktop { if let Some(n) = crate::display_name(name) { return n; } } // the other namespace rows (desk_sys.rs)
+/// the row's own name otherwise. Follows Windows' `HideFileExt` (or the user's override) for files, never folders.
+pub(crate) fn display_label(name: &str, desktop: bool, search: bool, is_dir: bool) -> String {
+    if desktop && name == BIN { return tr!("rust_explorer.recycle_bin").to_string(); }
+    if desktop && let Some(n) = crate::display_name(name) { return n; } // the other namespace rows (desk_sys.rs)
     // the file name of a `&str` path is a part of it, so `to_str` cannot fail: one copy, made after the extension is cut
     let shown = if desktop || search { std::path::Path::new(name).file_name().and_then(|n| n.to_str()).unwrap_or(name) } else { name.strip_prefix(r"\\").unwrap_or(name) }; // a computer of the Network page
-    if desktop { strip_link_ext(shown) } else { shown }.to_string()
+    let shown = if desktop { strip_link_ext(shown) } else { shown };
+    hide_ext::visible(shown, is_dir).to_string()
 }
 
 /// Whether `name`, lowercased, begins with `lower` (already lowercase). Only as much of `name` is lowercased as `lower`
@@ -266,15 +270,15 @@ mod typed; pub(super) use typed::typed_path;
 mod view;
 pub(crate) mod zoom;
 pub(super) use closed::{Closed, has_closed_tabs, tab_open_front, tab_put_back, tab_reopen};
-pub(super) use tabs::{moved_active, parse_tab_move, tab_close, tab_close_at, tab_detach, tab_drop_index, tab_give, tab_insert, tab_menu_cmd, tab_move, tab_new, tab_open, tab_select, tab_show};
-pub(super) use view::{apply_folder_view, repitch_details, replace_normal_imagelist, rescale_thumbs, set_list, set_thumb_size, set_thumbs, toggle_compact, toggle_view, zoom};
+pub(super) use tabs::{moved_active, parse_tab_move, tab_close, tab_close_at, tab_detach, tab_drop_index, tab_give, tab_insert, tab_menu_cmd, tab_move, tab_new, tab_new_window, tab_open, tab_select, tab_show};
+pub(super) use view::{apply_compact, apply_folder_view, repitch_details, replace_normal_imagelist, rescale_thumbs, set_list, set_thumb_size, set_thumbs, toggle_compact, toggle_view, zoom};
 
 #[cfg(test)]
 pub(super) fn sample_state(dir: &str, names: &[&str]) -> RefCell<State> {
     RefCell::new(State {
         list: ptr::null_mut(), main_list: ptr::null_mut(), glist: ptr::null_mut(), grouped_icons: false, groups: vec![], collapsed: Default::default(), hidden: vec![], ghiml: 0, tab: ptr::null_mut(), edit: ptr::null_mut(),
         dir: PathBuf::from(dir), labels: vec![],
-        rows: names.iter().map(|&n| Row { avail: 0, display_date: None, name: n.into(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect(),
+        rows: names.iter().map(|&n| Row { avail: 0, display_date: None, name: n.into(), dir: false, size: 0, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect(),
         thumbs: false, himl: 0, tabs: vec![], active: 0, hist: Hist::default(),
     })
 }
@@ -380,6 +384,7 @@ mod icon_reentrancy_tests {
 #[cfg(test)]
 mod name_tests {
     use super::{display_label, starts_with_lower};
+    use crate::hide_ext;
 
     #[test]
     fn prefix_match_agrees_with_lowercasing_the_whole_name() {
@@ -395,20 +400,70 @@ mod name_tests {
 
     #[test]
     fn only_desktop_labels_hide_the_shortcut_extension() {
-        assert_eq!(display_label(r"C:\Users\Public\Desktop\Steam.lnk", true, false), "Steam");
-        assert_eq!(display_label(r"C:\x\Steam.lnk", false, false), r"C:\x\Steam.lnk");
-        assert_eq!(display_label(r"C:\", true, false), r"C:\"); // no file name: the whole text
-        assert_eq!(display_label(r"C:\x\.lnk", true, false), ".lnk");
+        let _h = hide_ext::force_for_test(hide_ext::ExtMode::Show, false);
+        assert_eq!(display_label(r"C:\Users\Public\Desktop\Steam.lnk", true, false, false), "Steam");
+        assert_eq!(display_label(r"C:\x\Steam.lnk", false, false, false), r"C:\x\Steam.lnk");
+        assert_eq!(display_label(r"C:\", true, false, false), r"C:\"); // no file name: the whole text
+        assert_eq!(display_label(r"C:\x\.lnk", true, false, false), ".lnk");
     }
 
     #[test]
     fn search_results_show_the_file_name_not_the_whole_path() {
+        let _h = hide_ext::force_for_test(hide_ext::ExtMode::Show, false);
         // search rows carry absolute paths (finding.rs): the column shows the last part
-        assert_eq!(display_label(r"C:\Users\me\Documents\report.txt", false, true), "report.txt");
-        assert_eq!(display_label(r"C:\Users\me\Downloads\tool.lnk", false, true), "tool.lnk");
+        assert_eq!(display_label(r"C:\Users\me\Documents\report.txt", false, true, false), "report.txt");
+        assert_eq!(display_label(r"C:\Users\me\Downloads\tool.lnk", false, true, false), "tool.lnk");
         // a folder listing keeps its own row names
-        assert_eq!(display_label("report.txt", false, false), "report.txt");
+        assert_eq!(display_label("report.txt", false, false, false), "report.txt");
         // the desktop shortens too
-        assert_eq!(display_label("report.txt", true, false), "report.txt");
+        assert_eq!(display_label("report.txt", true, false, false), "report.txt");
+    }
+
+    #[test]
+    fn explicit_always_hide_applies_to_files_but_not_folders() {
+        let _h = hide_ext::force_for_test(hide_ext::ExtMode::Hide, false);
+        assert_eq!(display_label("report.txt", false, false, false), "report");
+        assert_eq!(display_label("data.xyz123", false, false, false), "data"); // unregistered too, by explicit choice
+        assert_eq!(display_label(r"C:\Users\me\Documents\report.txt", false, true, false), "report");
+        assert_eq!(display_label("Steam.lnk", false, false, false), "Steam");
+        assert_eq!(display_label(r"C:\Users\Public\Desktop\Steam.lnk", true, false, false), "Steam");
+        assert_eq!(display_label("Notes.txt", true, false, false), "Notes");
+        assert_eq!(display_label("version.1.2", false, false, true), "version.1.2");
+        assert_eq!(display_label(".gitignore", false, false, false), ".gitignore");
+        assert_eq!(display_label(super::super::BIN, true, false, false), "Корзина");
+    }
+
+    #[test]
+    fn archive_icon_fallback_replaces_blank_doc_and_preserves_custom_app_icons() {
+        use crate::zipx::{is_archive_icon_ext, resolve_archive_icon};
+        for name in ["a.zip", "B.RAR", "c.7z", "d.tar.gz", "e.tgz", "f.txz", "g.tzst", r"C:\x\h.cab"] {
+            assert!(is_archive_icon_ext(name), "{name}");
+        }
+        for name in ["a.txt", "zip", "folder.zip\\", "photo.png", ".gitignore"] {
+            assert!(!is_archive_icon_ext(name), "{name}");
+        }
+        // Blank / unassociated / failed lookups fall back to SIID_ZIPFILE (105).
+        assert_eq!(resolve_archive_icon(false, 0, 0, 1, 105), 105);
+        assert_eq!(resolve_archive_icon(true, -1, 0, 1, 105), 105);
+        assert_eq!(resolve_archive_icon(true, 0, 0, 1, 105), 105);
+        assert_eq!(resolve_archive_icon(true, 1, 0, 1, 105), 105);
+        // Custom archiver icon (e.g. WinRAR / 7-Zip) is kept intact.
+        assert_eq!(resolve_archive_icon(true, 42, 0, 1, 105), 42);
+        // If SIID_ZIPFILE itself is unavailable, keep original index.
+        assert_eq!(resolve_archive_icon(true, 0, 0, 1, -1), 0);
+    }
+
+    #[test]
+    fn archive_general_icons_never_return_blank_doc_icon() {
+        use windows_sys::Win32::UI::Shell::SIID_DOCNOASSOC;
+        let _com = unsafe { crate::actions::ComGuard::init_sta() };
+        let no_assoc = crate::ui::stock_icon(SIID_DOCNOASSOC);
+        for name in ["x.zip", "x.rar", "x.7z", "x.tar"] {
+            let icon = super::general_icon(name, false);
+            assert!(icon >= 0, "{name} should have a valid icon index");
+            if no_assoc >= 0 {
+                assert_ne!(icon, no_assoc, "{name} must not fall back to SIID_DOCNOASSOC");
+            }
+        }
     }
 }

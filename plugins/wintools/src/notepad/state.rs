@@ -6,7 +6,7 @@ use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
 use windows_sys::Win32::Graphics::Gdi::*;
-use winrust_common::{Lang, lang, style::pal, tf};
+use winrust_common::{Lang, lang, style::pal, trf};
 
 #[derive(Clone)]
 pub(super) struct Doc {
@@ -106,7 +106,7 @@ pub(super) fn untitled_for(l: Lang) -> &'static str {
     match l {
         Lang::Ru => "Без имени", Lang::En => "Untitled", Lang::Ja => "無題", Lang::Pt => "Sem título",
         Lang::Zh => "无标题", Lang::Cs => "Bez názvu", Lang::Es => "Sin título", Lang::De => "Unbenannt",
-        Lang::Fr => "Sans titre", Lang::Tr => "Adsız", Lang::ZhTw => "未命名", Lang::Ko => "제목 없음", Lang::Uk => "Без імені", Lang::Ar => "بلا عنوان", Lang::Pl => "Bez tytułu",
+        Lang::Fr => "Sans titre", Lang::Tr => "Adsız", Lang::ZhTw => "未命名", Lang::Ko => "제목 없음", Lang::Uk => "Без імені", Lang::Ar => "بلا عنوان", Lang::Pl => "Bez tytułu", Lang::Id => "Tanpa judul", Lang::Nl => "Naamloos", Lang::It => "Senza titolo", Lang::Lo => "ບໍ່ມີຊື່",
     }
 }
 
@@ -114,7 +114,7 @@ pub(super) fn app_title_for(l: Lang) -> &'static str {
     match l {
         Lang::Ru => "Блокнот", Lang::En => "Notepad", Lang::Ja => "メモ帳", Lang::Pt => "Bloco de Notas",
         Lang::Zh => "记事本", Lang::Cs => "Poznámkový blok", Lang::Es => "Bloc de notas", Lang::De => "Editor",
-        Lang::Fr => "Bloc-notes", Lang::Tr => "Not Defteri", Lang::ZhTw => "記事本", Lang::Ko => "메모장", Lang::Uk => "Блокнот", Lang::Ar => "المفكرة", Lang::Pl => "Notatnik",
+        Lang::Fr => "Bloc-notes", Lang::Tr => "Not Defteri", Lang::ZhTw => "記事本", Lang::Ko => "메모장", Lang::Uk => "Блокнот", Lang::Ar => "المفكرة", Lang::Pl => "Notatnik", Lang::Id => "Notepad", Lang::Nl => "Kladblok", Lang::It => "Blocco note", Lang::Lo => "ບັນທຶກຂໍ້ຄວາມ",
     }
 }
 
@@ -238,7 +238,7 @@ pub(super) fn status_parts() -> Option<[String; 5]> {
     let (line, col) = place_of(e, sel.cpMax);
     let n = length(e);
     let (enc, eol) = format::names(d.enc, d.lf);
-    Some([tf!("Стр {}, стлб {}", "Ln {}, Col {}", ar: "Ln {}، Col {}", ja: "{} 行、{} 列", pt: "Ln {}, Col {}", ar: "Ln {}، Col {}", zh: "第 {} 行，第 {} 列", cs: "Ř {}, Sl {}", tw: "第 {} 行，第 {} 欄", ko: "줄 {}, 열 {}", uk: "Ряд {}, стп {}", es: "Lín {}, Col {}", fr: "Ln {}, Col {}", ar: "Ln {}، Col {}", de: "Zeile {}, Spalte {}", tr: "St {}, Stn {}", pl: "Wrsz {}, Kol {}", line + 1, col + 1), tf!("Символов: {n}", "{n} characters", ar: "{n} حرفًا", ja: "{n} 文字", pt: "{n} caracteres", zh: "{n} 个字符", cs: "{n} znaků", tw: "{n} 個字元", ko: "{n}자", uk: "Символів: {n}", es: "{n} caracteres", fr: "{n} caractères", de: "{n} Zeichen", tr: "{n} karakter", pl: "Znaki: {n}"), format!("{}%", ZOOM.get()), eol.into(), enc.into()])
+    Some([trf!("wintools.ln_col", line + 1, col + 1), trf!("wintools.characters", n = n), format!("{}%", ZOOM.get()), eol.into(), enc.into()])
 }
 
 pub(super) fn status_redraw() {

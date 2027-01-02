@@ -28,6 +28,7 @@ pub(super) struct TileCaps {
     pub airplane: bool,
     pub hotspot: bool,
     pub vpn: bool,
+    pub rotation: bool,
 }
 
 pub(super) fn tile_caps() -> TileCaps {
@@ -38,6 +39,7 @@ pub(super) fn tile_caps() -> TileCaps {
         hotspot: crate::quick::has_hotspot(),
         // not on the glass panel: its row of round switches has room for five
         vpn: crate::quick::has_vpn() && !crate::mac(),
+        rotation: crate::quick::rotation_supported(),
     }
 }
 
@@ -49,11 +51,16 @@ pub(super) fn visible_order(order: [u8; TILES as usize], caps: TileCaps) -> Vec<
         2 => caps.airplane,
         6 => caps.hotspot,
         9 => caps.vpn,
+        12 => caps.rotation,
         _ => true,
     }).collect()
 }
 
 pub(super) fn visible_tiles() -> Vec<u8> {
+    fold::visible(all_tiles())
+}
+
+pub(super) fn all_tiles() -> Vec<u8> {
     visible_order(order(), tile_caps())
 }
 
@@ -96,8 +103,8 @@ const Q_ROUND: (i32, i32) = (76, 80);
 const Q_ROUND_Y: i32 = QM + 2 * (60 + 8) + 2;
 const Q_OUT: i32 = 40; // the sound output's row under the volume slider
 /// The order when nothing was moved: Wi-Fi, Bluetooth, the hotspot and airplane mode wide; then energy saver, night
-/// light, accessibility, live captions and projecting.
-const Q_ORDER: [u8; TILES as usize] = [0, 1, 6, 2, 4, 7, 3, 5, 8, 9, 10, 11];
+/// light, accessibility, live captions, projecting, VPN, Windows mode, do not disturb and rotation lock.
+const Q_ORDER: [u8; TILES as usize] = [0, 1, 6, 2, 4, 7, 3, 5, 8, 9, 10, 11, 12];
 
 /// The sound output's capsule in the glass panel: `y` is the top of its row, right under the volume slider.
 pub(super) fn out_row(w: i32, y: i32) -> RECT {
@@ -111,7 +118,7 @@ pub(super) fn round_rows(visible_count: usize) -> i32 {
 
 /// The first slider's row.
 pub(super) fn sl_top() -> i32 {
-    if crate::mac() { Q_ROUND_Y + Q_ROUND.1 * round_rows(visible_tiles().len()) + 6 } else { 16 + TILE_DY * tile_rows_for(visible_tiles().len()) + 4 }
+    if crate::mac() { Q_ROUND_Y + Q_ROUND.1 * round_rows(visible_tiles().len()) + 6 } else { fold::slider_top() }
 }
 
 /// Width and height of the tile in grid place `p`, unscaled.
@@ -189,11 +196,10 @@ thread_local! {
 
 pub(super) fn order() -> [u8; TILES as usize] {
     let oxid = crate::mac();
-    if ORDER_OXID.get() == Some(oxid) {
-        if let Some(o) = ORDER.get() {
+    if ORDER_OXID.get() == Some(oxid)
+        && let Some(o) = ORDER.get() {
             return o;
         }
-    }
     let saved = std::fs::read_to_string(order_file()).unwrap_or_default();
     let o = if oxid { order_from(&saved, Q_ORDER) } else { parse_order(&saved) };
     ORDER.set(Some(o));

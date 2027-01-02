@@ -100,6 +100,8 @@ fn rev_bits(mut c: u32, n: u32) -> u32 {
 }
 
 
+mod browse;
+pub(crate) use browse::{is_archive_icon_ext, pick_rel, resolve_archive_icon};
 mod deflate;
 mod huffman;
 mod inflate;
@@ -115,7 +117,7 @@ mod write;
 use deflate::{deflate, CHUNK};
 #[cfg(test)]
 use inflate::{copy_match, inflate};
-pub use read::{list_dir, safe_path, split_zip, dos_to_filetime, extract, extract_some, extract_some_with};
+pub use read::{list_dir, safe_path, split_zip, extract, extract_some, extract_some_with};
 pub(crate) use write::set_mtime;
 pub use write::{Prepared, prepare_bytes, Writer, dos_time};
 #[cfg(test)]
@@ -267,6 +269,29 @@ mod tests {
             assert_eq!(fs::read(d.join(n)).unwrap(), fs::read(d.join("back/dir").join(n)).unwrap(), "{n}");
         }
         let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_directory_longer_than_the_archive_is_not_reserved() {
+        // 22 bytes: an end record claiming a 1 GB central directory at the start of the file
+        let mut v = vec![0u8; 22];
+        v[..4].copy_from_slice(&0x0605_4b50u32.to_le_bytes());
+        v[12..16].copy_from_slice(&0x3FFF_FFFFu32.to_le_bytes());
+        struct Spy(std::io::Cursor<Vec<u8>>, usize); // the largest buffer any read was given
+        impl Read for Spy {
+            fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+                self.1 = self.1.max(b.len());
+                self.0.read(b)
+            }
+        }
+        impl std::io::Seek for Spy {
+            fn seek(&mut self, p: std::io::SeekFrom) -> std::io::Result<u64> {
+                self.0.seek(p)
+            }
+        }
+        let mut spy = Spy(std::io::Cursor::new(v), 0);
+        assert!(read::central_directory(&mut spy, |_, _| {}).is_err());
+        assert!(spy.1 < 1 << 20, "a read was given {} bytes", spy.1);
     }
 
     #[test]
@@ -506,7 +531,7 @@ mod tests {
         w.finish().unwrap();
         let rows = list_dir(&z, "/root/").unwrap();
         assert_eq!(rows.len(), 1);
-        assert_eq!((rows[0].name.as_str(), rows[0].dir, rows[0].time), ("café", true, (2, 0x21)));
+        assert_eq!((rows[0].name.as_str(), rows[0].dir, rows[0].time), ("café", true, read::dos_to_filetime((2, 0x21))));
         assert_eq!(list_dir(&z, "root/café").unwrap().len(), 2);
         let _ = fs::remove_dir_all(&d);
     }
@@ -638,5 +663,36 @@ mod tests {
             assert_eq!(fs::read_to_string(d.join("out").join(n)).unwrap(), "x", "{n}");
         }
         fs::remove_dir_all(&d).unwrap();
+    }
+    #[test]
+    fn sevenz_browses_sizes_and_extracts_selected_entries() {
+        let d = tmp("7z-browse");
+        let a = d.join("pack.7z");
+        let mut w = sevenz_rust2::ArchiveWriter::create(&a).unwrap();
+        w.push_archive_entry(sevenz_rust2::ArchiveEntry::new_file("top.txt"), Some(&b"hello"[..])).unwrap();
+        w.push_archive_entry(sevenz_rust2::ArchiveEntry::new_file("dir/sub/deep.txt"), Some(&b"world!"[..])).unwrap();
+        w.push_archive_entry(sevenz_rust2::ArchiveEntry::new_file("other.bin"), Some(&b"ignored"[..])).unwrap();
+        w.finish().unwrap();
+
+        assert_eq!(split_zip(&a), Some((a.clone(), String::new())));
+        assert_eq!(split_zip(&a.join("dir").join("sub")), Some((a.clone(), "dir/sub".to_string())));
+
+        let names = |inner: &str| list_dir(&a, inner).unwrap().into_iter().map(|i| format!("{}{}", i.name, if i.dir { "/" } else { "" })).collect::<Vec<_>>();
+        assert_eq!(names(""), ["dir/", "other.bin", "top.txt"]);
+        assert_eq!(names("dir"), ["sub/"]);
+        assert_eq!(names("dir/sub"), ["deep.txt"]);
+        assert_eq!(list_dir(&a, "dir/sub").unwrap()[0].size, 6);
+        assert_eq!(size_of(&a, &["dir/sub/deep.txt".into(), "top.txt".into()]), 11);
+
+        let o1 = d.join("o1");
+        extract_some(&a, &["dir/sub/deep.txt".into()], &o1).unwrap();
+        assert_eq!(fs::read(o1.join("deep.txt")).unwrap(), b"world!");
+        assert!(!o1.join("top.txt").exists());
+
+        let o2 = d.join("o2");
+        extract_some(&a, &["dir".into()], &o2).unwrap();
+        assert_eq!(fs::read(o2.join("dir").join("sub").join("deep.txt")).unwrap(), b"world!");
+        assert!(!o2.join("other.bin").exists());
+        fs::remove_dir_all(d).unwrap();
     }
 }

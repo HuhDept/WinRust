@@ -3,6 +3,26 @@ use super::*;
 use std::cell::{Cell, RefCell};
 use std::path::Path;
 
+mod onedrive;
+
+/// Cached OneDrive mount roots populated by the background drive-inventory worker so the UI thread
+/// never probes OneDrive directories synchronously during startup or sidebar rebuilds.
+pub fn onedrive_roots() -> Vec<PathBuf> {
+    ONEDRIVE_ROOTS.with_borrow(|roots| roots.clone())
+}
+
+pub(crate) fn scan_onedrive_roots() -> Vec<PathBuf> {
+    onedrive::roots()
+}
+
+pub(crate) fn set_onedrive_roots(roots: Vec<PathBuf>) -> bool {
+    ONEDRIVE_ROOTS.with_borrow_mut(|prev| {
+        if *prev == roots { return false; }
+        *prev = roots;
+        true
+    })
+}
+
 // ---------- navigation pane (left): quick access folders and the drives, like Explorer's ----------
 
 pub const NAV_W: i32 = 232;
@@ -18,7 +38,7 @@ pub(crate) fn clamp_nav_w(dip: i32, cw: i32, scale: f32) -> i32 {
 }
 
 #[derive(PartialEq)]
-pub(crate) struct NavItem { pub(crate) title: String, pub(crate) path: PathBuf, pub(crate) glyph: &'static str, pub(crate) cap: Option<(u64, u64)>, pub(crate) sec: Option<Section> } // empty path = section heading (`sec` says which); cap = (free, total) bytes of a drive
+pub(crate) struct NavItem { pub(crate) title: String, pub(crate) path: PathBuf, pub(crate) glyph: &'static str, pub(crate) cap: Option<(u64, u64)>, pub(crate) sec: Option<Section>, pub(crate) depth: u8 } // empty path = section heading (`sec` says which); cap = (free, total) bytes of a drive
 
 pub(crate) const NAV_DRIVE: i32 = 52; // a drive row also shows how full it is
 
@@ -34,6 +54,7 @@ thread_local! {
     pub(crate) static NAVPINHOT: Cell<bool> = const { Cell::new(false) }; // a folder is dragged over the pane: light "Quick access"
     pub(crate) static NAVSCROLL: Cell<i32> = const { Cell::new(0) }; // px the pane is scrolled down (many drives, #326)
     pub(crate) static KNOWN_FOLDERS: std::cell::OnceCell<Vec<pins::KnownFolder>> = const { std::cell::OnceCell::new() };
+    pub(crate) static ONEDRIVE_ROOTS: RefCell<Vec<PathBuf>> = const { RefCell::new(Vec::new()) };
     pub(crate) static PIN_COUNT: Cell<usize> = const { Cell::new(0) };
     pub(crate) static NAVDRAG: Cell<Option<(usize, i32, bool)>> = const { Cell::new(None) }; // a pin pressed: (its row, y at the press, being dragged)
     pub(crate) static NAVGAP: Cell<Option<usize>> = const { Cell::new(None) }; // the gap between pins a dragged one would land in
@@ -83,7 +104,7 @@ pub(crate) unsafe fn nav_on_grip(h: HWND, x: i32) -> bool {
 /// The Home row: its menu offers "Show OneDrive in Quick access" while that row is hidden.
 pub const HOME_ROW: usize = 1;
 pub(crate) const FIRST_PIN: usize = HOME_ROW + 1; // after the Quick access heading and Home
-/// The fixed OneDrive row's glyph; pinned rows never use it, so it tells that row apart from a pin of the same folder.
+/// A synced OneDrive root, whether it is pinned or automatically shown.
 pub(crate) const ONEDRIVE_GLYPH: &str = "\u{E753}";
 
 pub(crate) fn is_pin(i: usize) -> bool {
@@ -153,17 +174,41 @@ pub(crate) fn drag_gap(y: i32, range: std::ops::Range<usize>) -> usize {
     })
 }
 
-pub(crate) fn pin_rows() -> Vec<NavItem> {
+pub(crate) fn quick_rows() -> (Vec<NavItem>, usize) {
     KNOWN_FOLDERS.with(|cell| {
         let folders = cell.get_or_init(pins::known_folders);
-        pins::load(folders).into_iter().map(|path| {
-            let glyph = match folders.iter().find(|f| pins::same_path(&f.path, &path)) {
-                Some(f) => f.glyph,
-                None => if path.to_string_lossy().starts_with(r"\\") { "\u{E8CE}" } else { "\u{E718}" },
-            };
-            NavItem { title: pins::title(&path, folders), path, glyph, cap: None, sec: None }
-        }).collect()
+        quick_rows_for(pins::load(folders), folders, &onedrive_roots(), onedrive_hidden())
     })
+}
+
+/// Keep actual pins in their original order and let them win over duplicate automatic rows.
+fn quick_rows_for(paths: Vec<PathBuf>, folders: &[pins::KnownFolder], roots: &[PathBuf], hidden: bool) -> (Vec<NavItem>, usize) {
+    let mut rows: Vec<_> = paths.into_iter().map(|path| {
+        if let Some(root) = roots.iter().find(|root| pins::same_path(root, &path)) {
+            return cloud_row(path, root);
+        }
+        let glyph = match folders.iter().find(|f| pins::same_path(&f.path, &path)) {
+            Some(f) => f.glyph,
+            None => if path.to_string_lossy().starts_with(r"\\") { "\u{E8CE}" } else { "\u{E718}" },
+        };
+        NavItem { title: pins::title(&path, folders), path, glyph, cap: None, sec: None, depth: 0 }
+    }).collect();
+    let count = rows.len();
+    if !hidden {
+        for root in roots {
+            if !rows.iter().any(|it| pins::same_path(&it.path, root)) { rows.push(cloud_row(root.clone(), root)); }
+        }
+    }
+    (rows, count)
+}
+
+fn cloud_row(path: PathBuf, registered: &Path) -> NavItem {
+    let title = pins::title(registered, &[]);
+    NavItem { title, path, glyph: ONEDRIVE_GLYPH, cap: None, sec: None, depth: 0 }
+}
+
+pub fn is_automatic_onedrive_row(i: usize) -> bool {
+    !is_pin(i) && NAV.with_borrow(|nav| nav.get(i).is_some_and(|it| it.glyph == ONEDRIVE_GLYPH))
 }
 
 pub fn pin_action(path: &Path) -> Option<pins::Action> {
@@ -181,10 +226,7 @@ pub fn save_pin_place(path: &Path, to: usize) -> std::io::Result<()> {
     KNOWN_FOLDERS.with(|cell| pins::move_to(path, to, cell.get_or_init(pins::known_folders)))
 }
 
-/// The OneDrive folder, when OneDrive is set up for this user.
-pub fn onedrive() -> Option<PathBuf> { env::var_os("OneDrive").map(PathBuf::from).filter(|p| p.is_dir()) }
-
-/// "Hide from Quick access" on the OneDrive row is a marker file, shared by every window and kept across restarts.
+/// "Hide OneDrive from Quick access" hides automatic rows, not manually pinned folders; the marker is shared across windows.
 pub(crate) fn onedrive_marker() -> PathBuf {
     PathBuf::from(env::var_os("APPDATA").unwrap_or_default()).join(r"WinRust\quick-access-onedrive-hidden.txt")
 }
@@ -215,20 +257,23 @@ pub fn nav_refresh_pins() {
         return;
     }
     if section_folded(Section::Quick) { return; } // the Quick access rows are hidden: nothing in them shows, hides or moves
-    // another window hid or showed the OneDrive row: rebuild the pane (only the fixed row counts, not a pin of that folder);
-    // so does Windows' switch for recent items
-    let (shown, files) = NAV.with_borrow(|nav| (nav.iter().any(|x| x.glyph == ONEDRIVE_GLYPH), nav.iter().any(|x| x.path.as_os_str() == RECENT)));
-    if shown != (onedrive().is_some() && !onedrive_hidden()) || files != recent_allowed() { nav_refresh(); return; }
-    let rows = pin_rows();
+    // The recent row changes independently. Rebuild that separately; refresh pins and automatic OneDrive rows together.
+    let files = NAV.with_borrow(|nav| nav.iter().any(|x| x.path.as_os_str() == RECENT));
+    if files != recent_allowed() { nav_refresh(); return; }
+    let (rows, pin_count) = quick_rows();
     let changed = NAV.with_borrow_mut(|nav| {
-        let range = FIRST_PIN..FIRST_PIN + PIN_COUNT.get();
+        let pin_end = FIRST_PIN + PIN_COUNT.get();
+        let Some(tail) = nav.get(pin_end..) else { return false; };
+        let end = pin_end + tail.iter().take_while(|it| it.glyph == ONEDRIVE_GLYPH).count();
+        let range = FIRST_PIN..end;
         let Some(old) = nav.get(range.clone()) else { return false; };
-        if old == rows { return false; }
-        PIN_COUNT.set(rows.len());
+        if old == rows && PIN_COUNT.get() == pin_count { return false; }
+        PIN_COUNT.set(pin_count);
         nav.splice(range, rows);
         true
     });
     if changed {
+        nav_icons::ask_again();
         cancel_nav_drag();
         NAVHOT.set(-1);
         unsafe { nav_scroll(NAVWND.get() as HWND, 0); }
@@ -263,4 +308,41 @@ pub fn nav_pin_hot(on: bool) {
 /// Lights the item a drag is over (-1: none).
 pub fn nav_hot(i: i32) {
     if NAVHOT.replace(i) != i { nav_dirty(); }
+    nav_tree::update_hover_expand(i);
+}
+
+#[cfg(test)]
+mod cloud_tests {
+    use super::*;
+
+    #[test]
+    fn one_row_per_root_with_pins_ahead_of_automatic_rows_and_cloud_names() {
+        let home = PathBuf::from(r"C:\Demo\OneDrive");
+        let work = PathBuf::from(r"C:\Demo\OneDrive - Example");
+        let other = PathBuf::from(r"C:\Demo\OneDrive - 测试");
+        let ordinary = PathBuf::from(r"C:\Demo\Docs");
+        let roots = [home.clone(), work.clone(), other.clone()];
+        let pinned_work = PathBuf::from(r"c:\demo\onedrive - Example");
+        let pins = vec![ordinary.clone(), pinned_work.clone()];
+        let (rows, n) = quick_rows_for(pins.clone(), &[], &roots, false);
+        assert_eq!(n, 2);
+        assert_eq!(rows.len(), 4);
+        assert_eq!((&rows[0].path, &rows[1].path, &rows[2].path, &rows[3].path),
+            (&ordinary, &pinned_work, &home, &other));
+        assert_eq!(rows[1].glyph, ONEDRIVE_GLYPH);
+        assert_eq!(rows[1].title, "OneDrive - Example");
+        assert_eq!(rows[2].title, "OneDrive");
+        assert_eq!(rows[3].title, "OneDrive - 测试");
+        assert!(rows[1..].iter().all(|r| r.glyph == ONEDRIVE_GLYPH));
+
+        let (hidden, count) = quick_rows_for(pins, &[], &roots, true);
+        assert_eq!(count, 2);
+        assert_eq!(hidden.len(), 2);
+        assert_eq!(hidden[1].glyph, ONEDRIVE_GLYPH);
+
+        let (unpinned, count) = quick_rows_for(vec![ordinary], &[], &roots, false);
+        assert_eq!(count, 1);
+        assert_eq!(unpinned.len(), 4);
+        assert_eq!(unpinned[2].path, work);
+    }
 }

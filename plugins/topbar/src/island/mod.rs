@@ -24,6 +24,7 @@ mod feed;
 mod gfx;
 mod layout;
 mod screens;
+mod seek;
 mod surface;
 mod tick;
 mod wnd;
@@ -68,6 +69,7 @@ fn mod_expanded() -> bool {
     crate::opt(Opt::NoIslandModExpanded) == 0 && crate::widgets::has_mod_lines_open()
 }
 const GRACE_MS: u64 = 220; // and may leave an open island this long without closing it
+const MEDIA_GRACE_MS: u64 = 1500; // an open island keeps its player controls across a transient missing session
 const IDLE_MS: u64 = 5000; // a pointer that lies still on the open island this long closes it: a player hides the pointer where it was left
 const PIN_MS: u64 = 10_000; // a click keeps it open this long after the pointer last moved on it, or left
 const WM_MEDIA: u32 = WM_APP + 41; // a media event came in: show it now
@@ -78,7 +80,7 @@ const WM_AGENT: u32 = WM_APP + 44; // Claude Code said something (agent::pipe)
 // sizes in logical px (width, height)
 const NUB: (f32, f32) = (36.0, 4.0); // at rest
 const COMPACT: (f32, f32) = (92.0, 24.0); // the clock (when asked for), a running timer
-const COMPACT_WIDE: (f32, f32) = (172.0, 24.0); // the clock pill while music plays: the equalizer and the title
+const COMPACT_WIDE: (f32, f32) = (220.0, 24.0); // the clock pill while music plays: the equalizer, the title and the clock
 const COMPACT_STATS: (f32, f32) = (300.0, 24.0); // the clock pill with the PC's stats (IslandStats)
 const HUD: (f32, f32) = (196.0, 28.0); // a change, shown for a moment
 const EXPANDED: (f32, f32) = (304.0, 106.0); // with a player: track, position, controls
@@ -159,8 +161,25 @@ impl Hud {
     }
 }
 
+/// One picture of the island: its size in logical px, its opacity and the button under the pointer.
+#[derive(Clone, Copy)]
+struct Shape {
+    w: f32,
+    h: f32,
+    alpha: f32,
+    hot: Option<Btn>,
+    hot_f: f32,
+}
+
+impl Shape {
+    const NONE: Self = Self { w: 0.0, h: 0.0, alpha: 0.0, hot: None, hot_f: 0.0 };
+}
+
 struct State {
     hwnd: HWND,
+    active: HWND,     // the surface the pointer opened, until it has closed again; null: every monitor shows the same
+    rest: Shape,      // what the other surfaces show meanwhile
+    last_rest: u64,   // when they were last drawn
     // the animated shape: current and velocity of width and height, logical px
     w: f32,
     h: f32,
@@ -170,6 +189,8 @@ struct State {
     hover: bool,      // the pointer opened it (after resting on the edge) and is still there
     pinned: bool,     // a click keeps it open, for PIN_MS
     block: bool,      // a right click or a still pointer closed it: it stays closed until the pointer has left
+    seek_drag: bool,  // the media timeline is being dragged; keep the island open and send the position on release
+    seek_rect: RECT,  // the timeline's last hit rectangle in window px
     enter: u64,       // when the pointer came into the island's zone (0: it is not there)
     left: u64,        // when it left
     pt: (i32, i32),   // where the pointer was last seen on the island
@@ -180,6 +201,8 @@ struct State {
     fg: HWND,        // foreground window when the island opened; a switch folds it back to rest
     fg_set: bool,    // `fg` was recorded (it may legitimately be zero on the desktop)
     had_media: bool, // a player was showing on the last step: its session ending folds the island back too
+    media_kept: Option<crate::quick::Media>, // last player seen: shown briefly while an open island waits for the next track
+    media_gone: u64, // tick the live session first went missing (0: it is live or nothing was shown)
     track: String, // the last title seen, to notice a new one
     phase: f32,    // the equalizer's animation clock
     shown: bool,
@@ -203,8 +226,8 @@ struct State {
 
 thread_local! {
     static ST: RefCell<State> = const { RefCell::new(State {
-        hwnd: null_mut(), w: 0.0, h: 0.0, vw: 0.0, vh: 0.0, alpha: 0.0, hover: false, pinned: false, block: false, enter: 0, left: 0, pt: (0, 0), moved: 0,
-        hot: None, hot_f: 0.0, hud: None, fg: null_mut(), fg_set: false, had_media: false, track: String::new(), phase: 0.0, shown: false, through: true, dirty: false, last_frame: None, last_draw: 0,
+        hwnd: null_mut(), active: null_mut(), rest: Shape::NONE, last_rest: 0, w: 0.0, h: 0.0, vw: 0.0, vh: 0.0, alpha: 0.0, hover: false, pinned: false, block: false, enter: 0, left: 0, pt: (0, 0), moved: 0,
+        hot: None, hot_f: 0.0, hud: None, fg: null_mut(), fg_set: false, had_media: false, media_kept: None, media_gone: 0, seek_drag: false, seek_rect: RECT { left: 0, top: 0, right: 0, bottom: 0 }, track: String::new(), phase: 0.0, shown: false, through: true, dirty: false, last_frame: None, last_draw: 0,
         last_poll: 0, last_watch: 0, last_top: 0, burst: 0, timer_end: 0, vol: None, out: String::new(), ac: None, bright: None,
         last_bright: 0, out_until: 0,
     }) };
@@ -221,13 +244,20 @@ mod tests {
 
     #[test]
     fn hovering_preserves_the_remaining_alert_time() {
-        let mut hud = Hud { glyph: "", text: String::new(), level: -1, until: 300, paused: None, key: false };
+        let mut hud = Hud { glyph: "", text: String::new(), level: -1, until: 300, paused: None, key: false, accent: None };
         hud.hold(250, true);
         hud.hold(720, true);
         assert!(!hud.expired(720));
         hud.hold(800, false);
         assert!(!hud.expired(849));
         assert!(hud.expired(850));
+    }
+
+    #[test]
+    fn transient_media_loss_keeps_an_open_island_for_a_short_grace() {
+        assert!(media_grace(true, 1000, 2499));
+        assert!(!media_grace(true, 1000, 2500));
+        assert!(!media_grace(false, 1000, 1000));
     }
 
     #[test]
@@ -295,6 +325,19 @@ mod tests {
         assert_eq!(target(false, false, 1, false, false, true), Size::Compact); // the stats show even with nothing at rest
         assert_eq!(target(false, false, 1, false, true, true), Size::Hidden); // not on a maximized window's title bar
         assert_eq!(target(false, false, 1, false, true, false), Size::Hidden);
+    }
+
+    #[test]
+    fn the_clock_leaves_room_for_the_track() {
+        for &(_, pct) in &SIZES {
+            let zoom = pct as f32 / 100.0;
+            let w = isc(COMPACT_WIDE.0 as i32, zoom);
+            for clock in [34, 56, 78] { // 18:05, 6:05 PM, 10:45:30 PM
+                let (left, before) = beside_clock(w, isc(clock, zoom), zoom);
+                assert!(before < left && left + isc(clock, zoom) < w, "{pct}%: the clock fits");
+                assert!(before - isc(38, zoom) >= isc(70, zoom), "{pct}%: the title keeps some room");
+            }
+        }
     }
 
     #[test]

@@ -13,12 +13,12 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 const WAIT: std::time::Duration = std::time::Duration::from_millis(60);
 
 /// What the reader sends back in `WM_ROWS`.
-pub(crate) enum Answer { Opened(Opened), Again(Again), Changed(refresh::Changed), Gone(View), Recent(finding::Recent), Found(finding::Found) }
+pub(crate) enum Answer { NativeNewItem(NativeNewItem, Option<PathBuf>), NativeNewRead(NativeNewRead), Opened(Opened), Again(Again), Changed(refresh::Changed), Gone(View), Recent(finding::Recent), Found(finding::Found), Durations(sort_extra::FoundDurations) }
 
 /// Where the rows of a folder go: the tab on screen (`trail`: by Back or Forward), a closed tab that comes back, or tab `Tab`,
 /// which is shown once they are there. `Start`: the window's first folder, with the row to select; `Front`: the tab in front, whose
 /// own rows are not on screen yet.
-enum To { Here { trail: bool }, Reopen(Closed), Tab(usize), Start(Option<String>), Front }
+enum To { Here { trail: bool }, Reopen(Closed), Tab(usize), Start(Option<String>, Option<startup::session::Restored>), Front }
 
 /// A folder that was read; `sort`: the order the rows are in. `gone`: there is no such folder any more.
 type PortableHydrate = (Vec<(PathBuf, sh::PortablePidl)>, Option<Vec<sh::PortableDevice>>);
@@ -31,20 +31,45 @@ pub(crate) struct Opened { request: u32, to: To, read: Read }
 /// The rows of the folder on screen, asked for by `reload`. `search`: hits were on screen then, the folder takes their place.
 pub(crate) struct Again { request: u32, search: bool, read: Read }
 
+/// A native Shell New reload belongs to its originating view, independently of ordinary reload callbacks.
+pub(crate) struct NativeNewRead { listing: u32, retry: bool, origin: NativeNewItem, edit: Option<PathBuf>, read: Read }
+
+/// Coalesced callbacks belong to the latest ordinary read. A Shell command can wait only in that view.
+struct PendingReload {
+    request: u32,
+    dir: PathBuf,
+    search: bool,
+    tab: Option<u32>,
+    nav: u32,
+    callbacks: Vec<Box<dyn FnOnce()>>,
+}
+
+impl PendingReload {
+    fn current(&self) -> bool {
+        self.nav == wm::NETWORK_NAV.current() && self.search == ui::searching()
+            && ST.with_borrow(|st| self.dir == st.dir && self.tab == st.tabs.get(st.active).map(|t| t.id))
+    }
+}
+
 type Then = (u32, Box<dyn FnOnce()>);
 thread_local! {
     static OPENED: RefCell<Option<Then>> = const { RefCell::new(None) }; // what follows once the folder with this request is shown
-    static RELOADED: RefCell<Vec<Then>> = const { RefCell::new(Vec::new()) }; // the same for the reloads still being read
-    static RELOADS: Cell<u32> = const { Cell::new(0) };
+    static RELOADED: RefCell<Option<PendingReload>> = const { RefCell::new(None) };
+    // The Shell worker reserves a place in the same order before releasing the menu's UI thread.
+    static RELOADS: std::sync::Arc<wm::Epoch> = std::sync::Arc::new(wm::Epoch::new());
     static LOADING: Cell<Option<u32>> = const { Cell::new(None) }; // the request whose folder the empty list is waiting for
 }
+
+pub(super) fn reload_order() -> std::sync::Arc<wm::Epoch> { RELOADS.with(std::sync::Arc::clone) }
 
 /// The list is empty because its folder is still being read.
 pub(crate) fn loading() -> bool { LOADING.get().is_some() }
 /// The list shows a folder's rows now.
 pub(super) fn loaded() { LOADING.set(None); }
+#[cfg(test)]
+pub(super) fn set_loading_for_test(req: Option<u32>) { LOADING.set(req); }
 
-/// Reads `dir` in its own order; on a worker.
+/// Reads `dir` in its own order.
 fn read(dir: PathBuf, portable_pidl: Option<sh::PortablePidl>) -> Read {
     if sh::is_portable(&dir) {
         let sort = folders::for_dir(&dir).0;
@@ -129,15 +154,15 @@ pub(crate) fn go_tab(h: HWND, i: usize, then: impl FnOnce() + 'static) {
 pub(crate) fn start(h: HWND) {
     let request = wm::NETWORK_NAV.bump();
     let work = move || {
-        let (dir, pick) = window_target();
+        let (dir, pick, restored) = startup::session::startup_plan();
         let dir = folder_path::normalize(dir);
         let read = if ui_only(&dir) { Read { dir, seen: None, sort: (0, true), rows: Err(None), gone: false, portable: None } } else { read(dir, None) };
-        Opened { request, to: To::Start(pick), read }
+        Opened { request, to: To::Start(pick, restored), read }
     };
     match on_worker(h, work, Answer::Opened) {
         Ok(Some(o)) => opened(h, o),
         Ok(None) => { show_loading(h, folder_path::normalize(start_path())); LOADING.set(Some(request)); }
-        Err(()) => load(h, window_target().0),
+        Err(()) => { let (dir, _, restored) = startup::session::startup_plan(); if let Some(s) = restored { startup::session::apply(s); } load(h, dir); }
     }
 }
 
@@ -187,9 +212,8 @@ pub(crate) fn reload_kept(h: HWND) {
 pub(crate) fn reload_then(h: HWND, then: impl FnOnce() + 'static) {
     let dir = cur_dir();
     if ui_only(&dir) { load(h, dir); return then(); }
-    let (request, search) = (RELOADS.get().wrapping_add(1), ui::searching());
-    RELOADS.set(request);
-    RELOADED.with_borrow_mut(|v| v.push((request, Box::new(then))));
+    let request = queue_reload(Box::new(then));
+    let search = ui::searching();
     let portable_pidl = sh::marshal_portable_dir(&dir);
     match on_worker(h, { let dir = dir.clone(); move || Again { request, search, read: read(dir, portable_pidl) } }, Answer::Again) {
         Ok(Some(a)) => again(h, a),
@@ -198,12 +222,26 @@ pub(crate) fn reload_then(h: HWND, then: impl FnOnce() + 'static) {
     }
 }
 
-/// What the reloads up to now were waited for.
-fn reloaded() { for (_, then) in RELOADED.take() { then(); } }
+fn queue_reload(then: Box<dyn FnOnce()>) -> u32 {
+    let request = RELOADS.with(|order| order.bump());
+    let mut callbacks = RELOADED.take().map(|p| p.callbacks).unwrap_or_default();
+    callbacks.push(then);
+    let tab = ST.with_borrow(|st| st.tabs.get(st.active).map(|t| t.id));
+    RELOADED.set(Some(PendingReload { request, dir: cur_dir(), search: ui::searching(), tab, nav: wm::NETWORK_NAV.current(), callbacks }));
+    request
+}
+
+/// Only an ordinary answer can drain ordinary callbacks, including coalesced requests.
+fn reloaded() {
+    if let Some(p) = RELOADED.take() { for then in p.callbacks { then(); } }
+}
 
 fn again(h: HWND, a: Again) {
-    if a.request != RELOADS.get() { return; } // a newer one is on its way, it runs what follows this one too
-    if a.read.dir != folder_path::normalize(cur_dir()) || a.search != ui::searching() { RELOADED.take(); return; }
+    let current = RELOADED.with_borrow(|p| p.as_ref().filter(|p| p.request == a.request).map(PendingReload::current));
+    let Some(current) = current else { return };
+    // A newer native operation in another tab can own the same directory without waiting for this read.
+    let overtaken = !current && !RELOADS.with(|order| order.is_live(a.request));
+    if overtaken || a.read.dir != folder_path::normalize(cur_dir()) || a.search != ui::searching() { RELOADED.take(); return; }
     let Read { dir, seen, sort, rows, portable, .. } = a.read;
     if let Ok(rows) = rows {
         hydrate_portable(portable);
@@ -217,14 +255,59 @@ fn again(h: HWND, a: Again) {
     reloaded();
 }
 
+fn reload_native_new(h: HWND, origin: NativeNewItem, edit: Option<PathBuf>) {
+    if !origin.can_reload(h) { return; }
+    RELOADED.with(|queue| {
+        let mut pending = queue.borrow_mut();
+        if let Some(p) = pending.as_mut().filter(|p| p.current()) {
+            p.callbacks.push(Box::new(move || reload_native_new(h, origin, edit)));
+            return;
+        }
+        drop(pending);
+        read_native_new(h, origin, edit, false);
+    });
+}
+
+fn read_native_new(h: HWND, origin: NativeNewItem, edit: Option<PathBuf>, retry: bool) {
+    let dir = cur_dir();
+    if ui_only(&dir) { return; }
+    let request = origin.request;
+    let listing = wm::LISTING.current();
+    let work = move || NativeNewRead { listing, retry, origin, edit, read: read(dir, None) };
+    match on_worker(h, work, Answer::NativeNewRead) {
+        Ok(Some(a)) => native_new_read(h, a),
+        Ok(None) => {}
+        Err(()) => refresh::request_rescan(request),
+    }
+}
+
+fn native_new_read(h: HWND, a: NativeNewRead) {
+    if !a.origin.can_reload(h) || a.read.dir != cur_dir() { return; }
+    let Read { dir, seen, sort, rows, .. } = a.read;
+    if !wm::LISTING.is_live(a.listing) {
+        // A poll can publish the new item before this read returns. Never replace its newer rows.
+        if let Some(path) = a.edit {
+            if a.origin.rename(h, &path) { return; }
+            if !a.retry && a.origin.eligible(h) { return read_native_new(h, a.origin, Some(path), true); }
+        }
+        return refresh::request_rescan(a.origin.request);
+    }
+    let Ok(rows) = rows else { refresh::request_rescan(a.origin.request); return };
+    load_read(h, dir, seen, sort, rows);
+    if let Some(path) = a.edit { a.origin.rename(h, &path); }
+}
+
 pub(crate) fn answered(h: HWND, a: Answer) {
     match a {
+        Answer::NativeNewItem(origin, edit) => reload_native_new(h, origin, edit),
+        Answer::NativeNewRead(a) => native_new_read(h, a),
         Answer::Opened(o) => opened(h, o),
         Answer::Again(a) => again(h, a),
         Answer::Changed(c) => unsafe { refresh::changed(h, c) },
         Answer::Gone(view) => unsafe { refresh::leave(h, view) },
         Answer::Recent(r) => finding::recent_answered(h, r),
         Answer::Found(f) => finding::drives_searched(h, f),
+        Answer::Durations(d) => sort_extra::apply_durations(h, d),
     }
 }
 
@@ -237,7 +320,11 @@ fn opened(h: HWND, o: Opened) {
     let live = wm::NETWORK_NAV.is_live(o.request) || LOADING.get() == Some(o.request); // an empty list takes its rows in any case
     let Read { dir, seen, sort, rows, gone, portable } = o.read;
     if live && rows.is_ok() { hydrate_portable(portable); }
-    match (o.to, rows) {
+    let to = match o.to {
+        To::Start(pick, Some(s)) if live => { startup::session::apply(s); To::Start(pick, None) }
+        other => other,
+    };
+    match (to, rows) {
         (To::Reopen(closed), Ok(rows)) if live => navigate::tab_put_back(closed, || show_folder(h, dir, seen, rows, sort)),
         (To::Reopen(closed), Ok(_)) => tab_insert(h, closed.at, dir, false), // the user went on meanwhile: the tab comes back behind
         (To::Reopen(_), Err(_)) if live => tab_reopen(h), // gone: the tab closed before it
@@ -257,13 +344,13 @@ fn opened(h: HWND, o: Opened) {
         }
         (To::Tab(_) | To::Reopen(_), Err(_)) => return,
         (To::Front, Ok(rows)) => show_folder(h, dir, seen, rows, sort),
-        (To::Start(pick), Ok(rows)) => {
+        (To::Start(pick, _), Ok(rows)) => {
             show_folder(h, dir, seen, rows, sort);
             // the list can still be 0x0 here, so scrolling to the row now is lost: select it once the window is shown and sized
             if let Some(name) = pick { let _ = wm::SELECT.post(h as isize, name); }
         }
-        (To::Start(_), Err(_)) if ui_only(&dir) => return front(h, dir, Box::new(|| ())),
-        (To::Start(_) | To::Front, Err(err)) => {
+        (To::Start(_, _), Err(_)) if ui_only(&dir) => return front(h, dir, Box::new(|| ())),
+        (To::Start(_, _) | To::Front, Err(err)) => {
             front(h, above(&dir), then_of(o.request));
             if locked::is_locked(err) { locked::ask(h, dir, wm::NETWORK_NAV.current()); }
             return;
@@ -344,7 +431,7 @@ mod tests {
     fn failed_refresh_after_cache_clear_unstrands_pending_thumbnails_and_icons() {
         let _list_lock = wm::LISTING_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = PathBuf::from(r"C:\FailedRefresh");
-        let row = |name: &str, thumb: i32, icon: i32| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 1, time: 1, icon, thumb, hdr: false, grp: -1 };
+        let row = |name: &str, thumb: i32, icon: i32| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 1, time: 1, created: 0, duration: None, icon, thumb, hdr: false, grp: -1 };
         let prev = ST.with_borrow_mut(|st| {
             let old = (st.dir.clone(), std::mem::take(&mut st.rows), st.list);
             st.dir = dir.clone();
@@ -358,13 +445,14 @@ mod tests {
         });
         rowicons::refresh_types();
         super::pictures::clear_caches();
-        let req = RELOADS.get().wrapping_add(1);
-        RELOADS.set(req);
+        let (send, result) = std::sync::mpsc::channel();
+        let req = queue_reload(Box::new(move || send.send(()).unwrap()));
         again(ptr::null_mut(), Again {
             request: req,
             search: false,
             read: Read { dir: folder_path::normalize(dir), seen: None, sort: (0, true), rows: Err(Some(5)), gone: false, portable: None },
         });
+        result.try_recv().expect("ordinary callbacks still run after a read error");
         ST.with_borrow(|st| {
             assert_eq!(st.rows[0].thumb, -2, "pending row must not remain stranded at -1");
             assert_eq!(st.rows[0].icon, -1, "in-flight icon must not remain stranded at ICON_ASKED");
@@ -374,3 +462,6 @@ mod tests {
         ST.with_borrow_mut(|st| { st.dir = prev.0; st.rows = prev.1; st.list = prev.2; });
     }
 }
+
+#[cfg(test)]
+mod native_new_tests;

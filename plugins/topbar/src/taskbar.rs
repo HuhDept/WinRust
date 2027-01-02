@@ -87,7 +87,7 @@ unsafe fn sync_recheck_timer(bar: HWND, now: u64) {
 }
 
 unsafe fn reconcile_one_taskbar(t: HWND) {
-    ask_state(t, ABS_AUTOHIDE as usize);
+    ask_state(t, replacement_mode(second::enabled(), OLD_STATE.get()));
     if IsWindowVisible(t) != 0 { ShowWindow(t, SW_HIDE); }
     let hidden = IsWindowVisible(t) == 0;
     REHIDE_SLOTS.with_borrow_mut(|slots| finish_reconcile_slot(slots, t as isize, hidden));
@@ -160,6 +160,11 @@ pub(super) unsafe fn set_state(hwnd: HWND, state: usize) {
 }
 /// The mode bits of a taskbar state: always on top and auto-hide. Explorer may answer with other bits set as well.
 pub(crate) fn mode_bits(state: usize) -> usize { state & (ABS_ALWAYSONTOP as usize | ABS_AUTOHIDE as usize) }
+/// The mode to ask a replaced Explorer taskbar for: auto-hide when we replace the taskbars on every monitor (#1778),
+/// otherwise the user's saved mode, because Explorer shares auto-hide across displays (#4764).
+pub(crate) fn replacement_mode(all_monitors: bool, saved: usize) -> usize {
+    if all_monitors { ABS_AUTOHIDE as usize } else { mode_bits(saved) }
+}
 /// The state to send a taskbar to give it `want`: `None` when it reports that mode already, or when the very same state
 /// was asked of it before and did not take (#1778).
 pub(crate) fn state_to_set(current: usize, want: usize, asked: Option<usize>) -> Option<usize> {
@@ -181,7 +186,8 @@ unsafe fn ask_state(hwnd: HWND, want: usize) {
         ASKED.with_borrow_mut(|m| { m.remove(&(hwnd as isize)); }); // it took it: a later change may be asked again
     }
 }
-/// Hides Explorer's taskbars the bar replaces, and puts each of them in auto-hide first (#1778).
+/// Hides Explorer's taskbars the bar replaces. With a bar on every monitor it puts each of them in auto-hide first
+/// (#1778); Explorer shares auto-hide across displays, so in primary-only mode it keeps the user's saved mode (#4764).
 pub(super) unsafe fn hide_taskbar() {
     sync_cache_identity();
     let targets = ours_to_hide();
@@ -219,7 +225,7 @@ pub(super) unsafe fn remember_taskbar_state() -> usize {
     let s = SHAppBarMessage(ABM_GETSTATE, &mut ab);
     let _ = winrust_common::user_fs::write(taskbar_state_file(), s.to_string()); s
 }
-pub(super) unsafe fn show_taskbar(state: usize) {
+pub(super) unsafe fn show_taskbar(state: Option<usize>) {
     let _guard = RestoreGuard::enter();
     clear_pending_state();
     match tray_state() {
@@ -232,12 +238,20 @@ pub(super) unsafe fn show_taskbar(state: usize) {
         }
         winrust_common::settings::ShellTray::Valid(_) => {
             for t in tray().into_iter().filter(|t| !t.is_null()) {
-                give_back(t, state);
+                match state {
+                    Some(s) => give_back(t, s),
+                    None => {
+                        REHIDE_SLOTS.with_borrow_mut(|m| { m.remove(&(t as isize)); });
+                        ShowWindow(t, SW_SHOWNA);
+                    }
+                }
             }
         }
     }
 }
 /// `--restore`: what a killed bar left behind. Its strips go first, as when the bar closes (#2244).
+/// Only overwrite Explorer's auto-hide state when a saved state file exists, so fresh `install topbar`
+/// calling `--restore` never wipes a user's existing auto-hide preference before `remember_taskbar_state()`.
 pub(super) unsafe fn restore_taskbar() {
     let saved = saved_taskbar_state();
     if saved.is_some() || matches!(tray_state(), winrust_common::settings::ShellTray::NotFound) {
@@ -245,7 +259,7 @@ pub(super) unsafe fn restore_taskbar() {
         set_work_area(RECT { left: l, top: t, right: r, bottom: b });
         second::restore_work_areas();
     }
-    show_taskbar(saved.unwrap_or(ABS_ALWAYSONTOP as usize));
+    show_taskbar(saved);
     forget_taskbar_state();
 }
 // explorer re-shows its taskbar on hover / restart; hide it again
@@ -286,6 +300,14 @@ mod tests {
         assert_eq!(mode_bits(ALWAYS), ALWAYS);
         assert_eq!(mode_bits(ALWAYS | AUTOHIDE), ALWAYS | AUTOHIDE);
         assert_eq!(mode_bits(AUTOHIDE | 0x100), AUTOHIDE); // other bits Explorer may keep are not the mode
+    }
+
+    #[test]
+    fn primary_only_preserves_explorer_mode() {
+        for saved in [0, ALWAYS, AUTOHIDE, ALWAYS | AUTOHIDE] {
+            assert_eq!(replacement_mode(false, saved), mode_bits(saved));
+            assert_eq!(replacement_mode(true, saved), AUTOHIDE);
+        }
     }
 
     #[test]

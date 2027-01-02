@@ -163,7 +163,7 @@ fn devices(class: winapi::shared::guiddef::GUID) -> Vec<Device> {
                 let w: Vec<u16> = desc.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).collect();
                 let at = bus_address(u32::from_le_bytes(bus), address);
                 let (b, a) = (at.0, address.unwrap_or(0));
-                let location = address.map(|_| tf!("PCI-шина {b}, устройство {}, функция {}", "PCI bus {b}, device {}, function {}", ar: "ناقل PCI {b}، الجهاز {}، الوظيفة {}", ja: "PCI バス {b}、デバイス {}、機能 {}", pt: "Barramento PCI {b}, dispositivo {}, função {}", zh: "PCI 总线 {b}，设备 {}，功能 {}", es: "Bus PCI {b}, dispositivo {}, función {}", de: "PCI-Bus {b}, Gerät {}, Funktion {}", fr: "Bus PCI {b}, périphérique {}, fonction {}", tr: "PCI veri yolu {b}, aygıt {}, işlev {}", tw: "PCI 匯流排 {b}、裝置 {}、函式 {}", uk: "PCI-шина {b}, пристрій {}, функція {}", pl: "magistrala PCI {b}, urządzenie {}, funkcja {}", (a >> 16) & 0xFFFF, a & 0xFFFF));
+                let location = address.map(|_| trf!("rtaskmgr.pci_bus_device_function", (a >> 16) & 0xFFFF, a & 0xFFFF, b = b));
                 out.push((String::from_utf16_lossy(&w), at, location.unwrap_or_default()));
             }
         }

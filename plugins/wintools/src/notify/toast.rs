@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use std::ptr::{null, null_mut};
 use std::time::Instant;
 use windows_sys::Win32::Graphics::{Dwm::DwmSetWindowAttribute, Gdi::*};
-use winrust_common::{style::pal, t};
+use winrust_common::{style::pal, tr};
 
 pub(super) const WIDTH: i32 = 364;
 pub(super) const LIFE_MS: f32 = 6500.0;
@@ -104,7 +104,7 @@ pub(super) fn paint_card(dc: HDC, r: RECT, c: &Card) {
         let ink = draw::on(p.accent);
         let fill = if c.hot == Hot::Button { anim::mix(p.accent, ink, 0.14) } else { p.accent };
         draw::round(dc, &b, px(10), fill, None);
-        draw::text(dc, t!("Открыть", "Open", ar: "فتح", zh: "打开", tw: "開啟", uk: "Відкрити", es: "Abrir", fr: "Ouvrir", de: "Öffnen", tr: "Aç", pl: "Otwórz"), b, ink, &Font::new("Segoe UI", 10, 600), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        draw::text(dc, tr!("wintools.open"), b, ink, &Font::new("Segoe UI", 10, 600), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     }
     // the time left, shrinking; it waits while the pointer is over the card
     let bar = RECT { top: r.bottom - px(3), ..r };
@@ -234,11 +234,10 @@ pub(super) unsafe extern "system" fn toast_proc(h: HWND, msg: u32, wp: WPARAM, l
         }
         WM_LBUTTONUP => {
             let Some((hot, open)) = CARD.with_borrow(|c| c.as_ref().map(|c| (hit(c, draw::point(lp)), c.open.clone()))) else { return 0 };
-            if hot != Hot::Close {
-                if let Some(o) = open {
+            if hot != Hot::Close
+                && let Some(o) = open {
                     open_target(h, &o);
                 }
-            }
             leave(h);
         }
         WM_DESTROY => unsafe { PostQuitMessage(0) },

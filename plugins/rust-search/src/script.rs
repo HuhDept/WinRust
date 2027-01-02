@@ -24,7 +24,7 @@ use std::{
     path::PathBuf,
     sync::{Arc, Mutex},
 };
-use winrust_common::{t, tf};
+use winrust_common::{tr, trf};
 
 type Res<T> = Result<T, Box<EvalAltResult>>;
 
@@ -231,6 +231,7 @@ pub fn header<'a>(src: &'a str, key: &str) -> Option<&'a str> {
 }
 
 /// What "New mod" in the store writes: a working mod that shows every kind of block, ready to edit.
+#[cfg(test)]
 pub const TEMPLATE: &str = r#"// name: My mod
 // author: your-github-name
 // description: what it does, in one short line

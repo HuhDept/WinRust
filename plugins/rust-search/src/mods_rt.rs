@@ -3,7 +3,7 @@
 //! Hooks and timers exist only while a loaded mod needs them, so a setup without mods costs nothing.
 use super::*;
 use script::{Host, Script};
-use winrust_common::tf;
+use winrust_common::trf;
 use std::{
     sync::{Arc, Mutex, atomic::{AtomicIsize, Ordering::Relaxed}},
     time::{Duration, Instant},
@@ -88,7 +88,6 @@ fn write_widgets() {
 /// After the mods (re)load: timers, hooks and listeners for what the loaded mods use, nothing else.
 pub unsafe fn reset(h: HWND) {
     MAIN.store(h as isize, Relaxed);
-    crate::mod_settings_win::start_background_updater();
     let all = scripts();
     let now = Instant::now();
     let (mut every, mut at, mut widgets, mut expand) = (vec![], vec![], vec![], vec![]);

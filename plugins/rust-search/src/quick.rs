@@ -1,11 +1,13 @@
 //! Instant rows of the search card, shown above the file results: a calculator, Windows tools and settings by name, the
-//! commands of the user's mods, `kill <name>` for running programs. A row is one string
+//! commands of the user's mods, single settings of WinRust Settings, `kill <name>` for running programs. A row is one string
 //! "\u{1}title\u{1}subtitle\u{1}glyph\u{1}action" so it travels in the same list as the file paths.
-use winrust_common::{mods::{self, Mod}, t, tf};
+use winrust_common::{mods::{self, Mod}, tr, trf};
 
 pub const TAG: char = '\u{1}';
 /// The command of a script mod's hotkey or search command: "rhai:<script>:<h|c><index>" (rs-launcher calls the closure).
 pub const SCRIPT: &str = "rhai:";
+/// Opens WinRust Settings on one setting: "setting:<its line of the list>".
+pub const SETTING: &str = "setting:";
 
 pub fn row(title: &str, sub: &str, glyph: &str, act: &str) -> String {
     // the fields come from mods too: a TAG inside one would shift the next into the action
@@ -48,22 +50,22 @@ fn answers_direct<F: FnOnce() -> Vec<(u32, String)>>(q: &str, mods: &[Mod], proc
         return v;
     }
     if ["issue", "report", "баг", "ошибка", "проблема", "issue"].contains(&ql.as_str()) {
-        v.push(row(t!("Сообщить о проблеме", "Report an issue", ar: "الإبلاغ عن مشكلة", ja: "問題を報告", pt: "Reportar problema", zh: "报告问题", cs: "Nahlásit problém", es: "Informar de un problema", de: "Problem melden", fr: "Signaler un problème", tr: "Sorun bildir", tw: "回報問題", ko: "문제 신고", uk: "Повідомити про проблему", pl: "Zgłoś problem"), t!("Откроет GitHub с заполненным шаблоном", "Opens GitHub with a filled-in template", ar: "يفتح GitHub مع قالب معبّأ", ja: "テンプレート付きで GitHub を開く", pt: "Abre o GitHub com um modelo preenchido", zh: "打开 GitHub 并填写模板", cs: "Otevře GitHub s předvyplněnou šablonou", es: "Abre GitHub con una plantilla rellenada", de: "Öffnet GitHub mit einer ausgefüllten Vorlage", fr: "Ouvre GitHub avec un modèle prérempli", tr: "GitHub’ı doldurulmuş bir şablonla açar", tw: "開啟 GitHub 並填入範本", ko: "채워진 템플릿으로 GitHub를 엽니다", uk: "Відкриє GitHub із заповненим шаблоном", pl: "Otwiera GitHub z wypełnionym szablonem"), "\u{E90F}", "issue"));
+        v.push(row(tr!("rust_search.report_an_issue_2"), tr!("rust_search.opens_github_with_a_filled"), "\u{E90F}", "issue"));
         return v;
     }
     if ["app", "apps", "приложение", "приложения", "магазин приложений"].contains(&ql.as_str()) {
-        v.push(row(t!("Магазин приложений", "App store", ar: "متجر التطبيقات", ja: "アプリストア", pt: "Loja de apps", zh: "应用商店", cs: "Obchod s aplikacemi", es: "Tienda de apps", de: "App-Store", fr: "Boutique d’applications", tr: "Uygulama mağazası", tw: "應用程式商店", ko: "앱 스토어", uk: "Магазин застосунків", pl: "Sklep z aplikacjami"), t!("Одобренные проекты WinRust", "Approved WinRust projects", ar: "مشاريع WinRust المعتمدة", ja: "承認済み WinRust プロジェクト", pt: "Projetos WinRust aprovados", zh: "已批准的 WinRust 项目", cs: "Schválené projekty WinRust", es: "Proyectos aprobados de WinRust", de: "Freigegebene WinRust-Projekte", fr: "Projets WinRust approuvés", tr: "Onaylanmış WinRust projeleri", tw: "已核准的 WinRust 專案", ko: "승인된 WinRust 프로젝트", uk: "Схвалені проєкти WinRust", pl: "Zatwierdzone projekty WinRust"), "\u{E719}", "apps"));
+        v.push(row(tr!("rust_search.app_store"), tr!("rust_search.approved_winrust_projects"), "\u{E719}", "apps"));
         return v;
     }
     if let Some(x) = calc(q) {
         let s = if winrust_common::numbers::decimal_comma() { num(x).replace('.', ",") } else { num(x) }; // as it may be typed
-        v.push(row(&format!("= {s}"), t!("Калькулятор · ↵ результат · Shift+↵ выражение", "Calculator · ↵ copy · Shift+↵ copy equation", ar: "الآلة الحاسبة · ↵ نسخ · Shift+↵ نسخ المعادلة", zh: "计算器 · ↵ 复制 · Shift+↵ 复制算式", tw: "小算盤 · ↵ 複製 · Shift+↵ 複製算式", ja: "電卓 · ↵ コピー · Shift+↵ 式をコピー", pt: "Calculadora · ↵ copiar · Shift+↵ copiar equação", cs: "Kalkulačka · ↵ kopírovat · Shift+↵ kopírovat výraz", es: "Calculadora · ↵ copiar · Shift+↵ copiar operación", de: "Rechner · ↵ kopieren · Shift+↵ Gleichung kopieren", fr: "Calculatrice · ↵ copier · Shift+↵ copier le calcul", tr: "Hesap makinesi · ↵ kopyala · Shift+↵ işlemi kopyala", ko: "계산기 · ↵ 복사 · Shift+↵ 수식 복사", uk: "Калькулятор · ↵ результат · Shift+↵ вираз", pl: "Kalkulator · ↵ kopiuj · Shift+↵ kopiuj działanie"), "\u{E8EF}", &format!("copy:{s}")));
+        v.push(row(&format!("= {s}"), tr!("rust_search.calculator_copy_shift_copy_equation"), "\u{E8EF}", &format!("copy:{s}")));
     }
     if let Some(name) = ql.strip_prefix("kill ").map(str::trim).filter(|n| !n.is_empty()) {
         let mut p: Vec<(u32, String)> = procs.take().map(|f| f()).unwrap_or_default().into_iter().filter(|(pid, n)| *pid > 4 && n.to_lowercase().contains(name)).collect();
         p.sort_by_key(|a| a.1.to_lowercase());
         for (pid, n) in p.into_iter().take(6) {
-            v.push(row(&tf!("Завершить {n}", "End {n}", ar: "إنهاء {n}", ja: "{n} を終了", pt: "Encerrar {n}", zh: "结束 {n}", es: "Finalizar {n}", de: "{n} beenden", fr: "Fin {n}", tr: "{n} işlemini sonlandır", tw: "結束 {n}", uk: "Завершити {n}", pl: "Zakończ {n}"), &format!("PID {pid}"), "\u{E711}", &format!("kill:{pid}")));
+            v.push(row(&trf!("rust_search.end", n = n), &format!("PID {pid}"), "\u{E711}", &format!("kill:{pid}")));
         }
         return v;
     }
@@ -80,7 +82,7 @@ fn answers_direct<F: FnOnce() -> Vec<(u32, String)>>(q: &str, mods: &[Mod], proc
         if let Mod::Command { name, cmd } = m {
             if name.to_lowercase().contains(&ql) {
                 let shown = if cmd.starts_with(SCRIPT) { "" } else { cmd.as_str() }; // a script mod's command is its own name
-                v.push(row(name, &tf!("Мод  ·  {shown}", "Mod  ·  {shown}", ar: "إضافة  ·  {shown}", ja: "MOD  ·  {shown}", pt: "Mod  ·  {shown}", zh: "模组  ·  {shown}", es: "Mod  ·  {shown}", tr: "Mod · {shown}", tw: "模組  ·  {shown}", uk: "Мод  ·  {shown}", de: "Mod  ·  {shown}", pl: "Mod  ·  {shown}"), "\u{EA86}", &format!("run:{cmd}")));
+                v.push(row(name, &trf!("rust_search.mod_2", shown = shown), "\u{EA86}", &format!("run:{cmd}")));
             }
         }
     }
@@ -111,7 +113,9 @@ fn answers_direct<F: FnOnce() -> Vec<(u32, String)>>(q: &str, mods: &[Mod], proc
         .chain(crate::run::KNOWN.iter().chain(SETTINGS).filter(|k| settings_home.is_none_or(|home| k.0 != home.0)))
         .filter(|k| !(ours && replaced(k.0) && !k.0.starts_with(&ql))).filter(|k| {
         let d = description(k).to_lowercase();
-        d.contains(&ql) || (!short_ideographs && (k.2.to_lowercase().contains(&ql) || k.0.to_lowercase().starts_with(&ql)))
+        d.contains(&ql)
+            || (k.0 == "ms-settings:" && winrust_common::apps::is_native_settings_alias(&ql, lang))
+            || (!short_ideographs && (k.2.to_lowercase().contains(&ql) || k.0.to_lowercase().starts_with(&ql)))
     });
     for k in known.take(3) {
         v.push(row(description(k), k.0, "\u{E756}", &format!("run:{}", k.0)));
@@ -119,18 +123,35 @@ fn answers_direct<F: FnOnce() -> Vec<(u32, String)>>(q: &str, mods: &[Mod], proc
     v
 }
 
-/// A store action: (install?, checked by a moderator?, file) from "modadd:v:file" / "moddel:u:file" (the store window).
-pub fn store_act(act: &str) -> Option<(bool, bool, &str)> {
-    let (add, rest) = act.strip_prefix("modadd:").map(|r| (true, r)).or_else(|| act.strip_prefix("moddel:").map(|r| (false, r)))?;
-    let (v, file) = rest.split_once(':')?;
-    Some((add, v == "v", file))
+/// Rows of single settings of WinRust Settings, by name; also when they are typed in the wrong keyboard layout.
+pub fn settings(q: &str) -> Vec<String> {
+    use winrust_common::{search::flip_layout, settings::index};
+    if !long_enough(q) {
+        return vec![];
+    }
+    let list = index::load(winrust_common::lang!());
+    let mut found = index::find(list.clone(), q, 3);
+    if found.is_empty() {
+        found = index::find(list, &flip_layout(q), 3);
+    }
+    found.iter().map(setting_row).collect()
+}
+
+/// Three characters, or two of a script that writes a word with them (Chinese, Japanese, Korean).
+fn long_enough(q: &str) -> bool {
+    let n = q.trim().chars().count();
+    n > 2 || n == 2 && q.trim().chars().all(|c| c >= '\u{2e80}')
+}
+
+fn setting_row(e: &winrust_common::settings::index::Entry) -> String {
+    row(&e.name, &e.place(), "\u{E713}", &format!("{SETTING}{}", e.line()))
 }
 
 /// "mods" in the search card: the store opens in its own window; the folder and the how-to are one Enter away too.
 fn store_rows(v: &mut Vec<String>) {
-    v.push(row(t!("Открыть магазин модов", "Open the mod store", ar: "فتح متجر الإضافات", ja: "MOD ストアを開く", pt: "Abrir a loja de mods", zh: "打开模组商店", es: "Abrir la tienda de mods", de: "Mod-Store öffnen", fr: "Ouvrir la boutique de mods", tr: "Mod mağazasını aç", tw: "開啟模組商店", uk: "Відкрити магазин модів", pl: "Otwórz sklep z modami"), t!("Фишки от сообщества, проверенные модератором", "Features from the community, checked by a moderator", ar: "ميزات من المجتمع، فحصها مشرف", ja: "コミュニティ製の機能、モデレーター確認済み", pt: "Recursos da comunidade, verificados por um moderador", zh: "社区制作的功能，经审核员审核", es: "Funciones de la comunidad, revisadas por un moderador", de: "Funktionen aus der Community, von einem Moderator geprüft", fr: "Fonctionnalités proposées par la communauté et vérifiées par un modérateur", tr: "Topluluk özellikleri, moderatör kontrolünden geçmiş", tw: "社群製作的功能，經審核員審查", uk: "Фішки від спільноти, перевірені модератором", pl: "Funkcje od społeczności, sprawdzone przez moderatora"), "\u{E719}", "store"));
-    v.push(row(t!("Папка модов", "Mods folder", ar: "مجلد الإضافات", ja: "MOD フォルダー", pt: "Pasta de mods", zh: "模组文件夹", es: "Carpeta de mods", de: "Mods-Ordner", fr: "Dossier des mods", tr: "Mod klasörü", tw: "模組資料夾", uk: "Тека модів", pl: "Folder modów"), r"%APPDATA%\WinRust\mods", "\u{E838}", "mods"));
-    v.push(row(t!("Сделать свой мод", "Make your own mod", ar: "إنشاء إضافتك الخاصة", ja: "自分の MOD を作る", pt: "Criar seu próprio mod", zh: "制作自己的模组", es: "Crea tu propio mod", de: "Eigenen Mod erstellen", fr: "Créez votre propre mod", tr: "Kendi modunu yap", tw: "製作自己的模組", uk: "Створити власний мод", pl: "Zrób własnego moda"), t!("Формат и как добавить его в магазин", "The format and how to add it to the store", ar: "التنسيق وكيفية إضافته إلى المتجر", ja: "形式とストアへの追加方法", pt: "O formato e como adicioná-lo à loja", zh: "格式以及如何加入商店", es: "El formato y cómo añadirlo a la tienda", de: "Das Format und wie man ihn zum Store hinzufügt", fr: "Le format et la procédure pour l’ajouter à la boutique", tr: "Biçim ve mağazaya ekleme rehberi", tw: "格式與如何新增至商店", uk: "Формат і як додати його до крамниці", pl: "Format i sposób dodania do sklepu"), "\u{E70F}", &format!("run:{}", mods::HOWTO)));
+    v.push(row(tr!("rust_search.open_the_mod_store"), tr!("rust_search.features_from_the_community_checked"), "\u{E719}", "store"));
+    v.push(row(tr!("rust_search.mods_folder"), r"%APPDATA%\WinRust\mods", "\u{E838}", "mods"));
+    v.push(row(tr!("rust_search.make_your_own_mod"), tr!("rust_search.the_format_and_how_to"), "\u{E70F}", &format!("run:{}", mods::HOWTO)));
 }
 
 /// Normalize calculator input without changing the original search query.
@@ -321,6 +342,17 @@ mod tests {
     }
 
     #[test]
+    fn a_setting_shows_where_it_is_and_opens_by_its_line() {
+        use winrust_common::settings::index::Entry;
+        let e = Entry { page: "display".into(), title: "Display".into(), card: String::new(), section: "Colour".into(), name: "Night light".into() };
+        let r = setting_row(&e);
+        let (title, sub, _, act) = split(&r).unwrap();
+        assert_eq!((title, sub), ("Night light", "Display  ·  Colour"));
+        assert_eq!(act.strip_prefix(SETTING).and_then(Entry::parse), Some(e));
+        assert!(["son", "声音", "звук"].into_iter().all(long_enough) && ![" so ", "зв", "声", ""].into_iter().any(long_enough));
+    }
+
+    #[test]
     fn two_ideograph_localized_tool_queries() {
         use winrust_common::Lang;
         let simplified = "\u{7ec8}\u{7aef}";
@@ -336,7 +368,10 @@ mod tests {
             assert_eq!(actions(q, lang).first(), Some(&(title.to_owned(), action.to_owned())), "query {q:?}");
         };
         assert_top("设置", Lang::Zh, "Windows 设置", "run:ms-settings:");
+        assert_top("系统设置", Lang::Zh, "Windows 设置", "run:ms-settings:");
         assert_top("設定", Lang::ZhTw, "Windows 設定", "run:ms-settings:");
+        assert!(actions("系統設定", Lang::ZhTw).contains(&("Windows 設定".to_owned(), "run:ms-settings:".to_owned())), "query \"系統設定\"");
+        assert_top("system settings", Lang::En, "Windows Settings", "run:ms-settings:");
         assert_top("语言", Lang::Zh, "语言和区域", "run:ms-settings:regionlanguage");
         assert_top("語言", Lang::ZhTw, "語言與地區", "run:ms-settings:regionlanguage");
         assert_top("时区", Lang::Zh, "日期和时间、时区", "run:ms-settings:dateandtime");
@@ -346,6 +381,8 @@ mod tests {
         assert_top("電卓", Lang::Ja, "電卓", "run:calc");
         assert_top("time zone", Lang::En, "Date and time, time zone", "run:ms-settings:dateandtime");
         assert!(actions(simplified, Lang::En).is_empty(), "match labels in the active locale only");
+        assert!(actions("系统设置", Lang::En).is_empty(), "reject non-active-locale Settings alias");
+        assert!(actions("系", Lang::Zh).is_empty(), "reject single-ideograph Settings fragment");
         assert!(actions("시각", Lang::En).is_empty(), "this is not a general short-query expansion");
         assert!(actions("Ter", Lang::Zh).iter().any(|(_, action)| action == "run:wt"));
         assert!(actions("te", Lang::En).is_empty(), "do not expand short Latin queries");
@@ -364,8 +401,6 @@ mod tests {
         assert!(!acts("modem").contains(&"store".to_string()), "only the whole word opens the store");
         assert!(!acts("store hours").contains(&"store".to_string()), "a longer query looks for a file");
         assert_ne!(acts("report 2024"), acts("report"));
-        assert_eq!(store_act("moddel:v:a.rhai"), Some((false, true, "a.rhai")));
-        assert_eq!(store_act("run:x"), None);
     }
 
     #[test]

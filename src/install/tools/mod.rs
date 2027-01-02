@@ -65,6 +65,10 @@ pub(crate) fn ks_dir() -> PathBuf {
     program_files().join("rust-shortcuts")
 }
 
+pub(crate) fn ms_dir() -> PathBuf {
+    program_files().join("mod-store")
+}
+
 pub(crate) fn pu_dir() -> PathBuf {
     program_files().join("purge")
 }
@@ -81,7 +85,7 @@ pub(crate) fn tool_install(exe: &str, dir: &Path, lnk: Option<&str>) -> Result<(
         fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         put(&d.join(exe), &dst)?;
         if let Some(n) = lnk {
-            soft(&tf!("ярлык «{n}» в меню Пуск не создан, поиск его не увидит", "Start menu shortcut '{n}' was not created, search will not find it", ar: "لم يُنشأ اختصار قائمة ابدأ '{n}'، فلن يجده البحث", ja: "スタート メニューのショートカット '{n}' を作成できませんでした。検索で見つかりません", pt: "O atalho '{n}' do menu Iniciar não foi criado; a pesquisa não o encontrará", zh: "开始菜单快捷方式「{n}」未创建，搜索将找不到它", es: "no se creó el acceso directo «{n}» del menú Inicio; la búsqueda no lo encontrará", de: "Die Startmenü-Verknüpfung „{n}“ wurde nicht erstellt, die Suche findet sie nicht", fr: "le raccourci « {n} » du menu Démarrer n’a pas été créé ; il ne sera pas trouvé par la recherche", tr: "Başlat menüsünde '{n}' kısayolu oluşturulamadı; aramada görünmeyecek", tw: "未建立「開始」功能表捷徑「{n}」，搜尋將找不到它", uk: "ярлик «{n}» у меню «Пуск» не створено, пошук його не побачить", pl: "nie utworzono skrótu „{n}” w menu Start, wyszukiwanie go nie znajdzie"), shortcut(&start_lnk(n), &dst, ""));
+            soft(&trf!("installer.start_menu_shortcut_was_not_created_sear_2", n = n), shortcut(&start_lnk(n), &dst, ""));
         }
         Ok(())
     })
@@ -118,7 +122,9 @@ pub(crate) fn tool_link(name: &str) -> Option<PathBuf> {
     let label = match name {
         "rust-settings" => "WinRust Settings",
         "rust-shortcuts" => "WinRust Shortcuts",
+        "mod-store" => "WinRust Mod Store",
         "rust-explorer-app" => "WinRust Explorer",
+        "winrust-shot" => "WinRust Screenshot",
         "wiztree" => "WinRust Disk",
         "photoview" => "Photo viewer",
         _ => return None,

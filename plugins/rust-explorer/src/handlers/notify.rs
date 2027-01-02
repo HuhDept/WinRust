@@ -29,14 +29,24 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                     let n = rows.len();
                     let r = rows.get_mut(i)?;
                     if it.mask & LVIF_TEXT != 0 && it.cchTextMax > 0 {
-                        let s = if drives { ui::drive_text(&r.name, it.iSubItem) }
-                            else if r.hdr { if it.iSubItem == 0 { r.name[1..].to_string() } else { String::new() } }
-                            else { match it.iSubItem { 0 if *thumbs && !viewmode::compact_icon() => {
+                        let s = match it.iSubItem {
+                            col if drives => ui::drive_text(&r.name, col),
+                            0 if r.hdr => r.name[1..].to_string(),
+                            _ if r.hdr => String::new(),
+                            0 if *thumbs && !viewmode::compact_icon() => {
                                 // thumbnail labels are built only for the items the list asks for (visible ones)
                                 if labels.len() != n { labels.resize(n, String::new()); }
-                                if labels[i].is_empty() { labels[i] = ui::thumb_label(list, &display_label(&r.name, false, full_paths)); }
+                                if labels[i].is_empty() { labels[i] = ui::thumb_label(list, &display_label(&r.name, false, full_paths, r.dir)); }
                                 labels[i].clone()
-                            }, 0 => display_label(&r.name, desk(), full_paths), 1 => date_text(r.shown_time()), 2 => type_text(&r.name, r.dir), 3 if r.size != SIZE_UNKNOWN => size_text(r.size), 4 => crate::availability::text(r.avail).to_string(), _ => String::new() } };
+                            },
+                            0 => display_label(&r.name, desk(), full_paths, r.dir),
+                            1 => date_text(r.shown_time()),
+                            2 => type_text(&r.name, r.dir),
+                            3 if r.size != SIZE_UNKNOWN => size_format::details(r.size),
+                            4 => crate::availability::text(r.avail).to_string(),
+                            col if col as usize == ui::PATH_ITEM && ui::search_paths() => listing::hit_parent(&r.name).to_string(),
+                            _ => String::new(),
+                        };
                         let u: Vec<u16> = s.encode_utf16().take(utf16_prefix_len(&s, it.cchTextMax as usize - 1)).collect();
                         ptr::copy_nonoverlapping(u.as_ptr(), it.pszText, u.len());
                         *it.pszText.add(u.len()) = 0;
@@ -94,7 +104,7 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                     let drives = this_pc(&st.dir) && !ui::searching(); // a drive is found by its label and by its letter
                     let full_paths = ui::searching() || is_home(&st.dir);
                     find_row(st.rows.len(), start, &typed, |i| st.rows.get(i).filter(|r| !r.hdr).into_iter()
-                        .flat_map(move |r| [Some(display_label(&r.name, desk(), full_paths)), drives.then(|| ui::drive_text(&r.name, 0))]).flatten())
+                        .flat_map(move |r| [Some(display_label(&r.name, desk(), full_paths, r.dir)), drives.then(|| ui::drive_text(&r.name, 0))]).flatten())
                 }));
                 return hit.map_or(-1, |i| i as LRESULT);
             }
@@ -105,13 +115,9 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
             NM_CLICK | NM_DBLCLK if nm.hwndFrom == list && !desk() => {
                 let a = &*(lp as *const NMITEMACTIVATE);
                 if a.iItem >= 0 {
-                    // a click on a date heading folds or unfolds its group (details view; the icon view's groups do this themselves)
-                    if nm.code == NM_CLICK {
-                        let b = ST.with_borrow(|st| usize::try_from(a.iItem).ok().and_then(|i| st.rows.get(i)).filter(|r| r.hdr).map(|r| r.grp as usize));
-                        if let Some(b) = b { toggle_collapse(h, b); return 1; }
-                    }
-                } else if (nm.code == NM_CLICK) == single_click() && !(nm.code == NM_CLICK && ui::in_grouped_margin_press()) {
-                    // a double click on empty space (a single one in single-click mode) goes up one folder, like QTTabBar (#139)
+                    // Details group headings are handled directly in list_proc WM_LBUTTONDOWN (chevron folds, title selects group).
+                } else if nm.code == NM_DBLCLK && !ui::in_grouped_margin_press() && ui::empty_click_up_enabled() {
+                    // A deliberate double click on empty space goes up, even when files open with one click (#5405).
                     PostMessageW(h, WM_NAV, 4, 0);
                 }
             }
@@ -124,7 +130,8 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
             }
             LVN_COLUMNCLICK => {
                 if showing_drives() { return 0; } // volumes stay in drive-letter order
-                let c = (*(lp as *const NMLISTVIEW)).iSubItem as usize;
+                let c = ui::sort_id((*(lp as *const NMLISTVIEW)).iSubItem as usize);
+                if c == listing::PATH_COL && !ui::search_paths() { return 0; }
                 let asc = if SORT_COL.load(Relaxed) == c { !SORT_ASC.load(Relaxed) } else { true };
                 sort_column(h, list, c, asc);
             }
@@ -143,6 +150,10 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                     }
                 }
                 let (_, _, paths) = selected();
+                if let Some(result) = sh::try_zip_drag(h, list as _, &paths) {
+                    if let Err(e) = result { warn(h, &e.message()); }
+                    return 0;
+                }
                 if drag_taken_by_job(h, &paths) { return 0; }
                 let paths = match real_paths(&paths) { Ok(p) => p, Err(e) => { warn(h, &e); return 0; } }; // out of a zip: real files first
                 drag_log(&format!("BEGINDRAG desk={} selected={}", desk(), paths.len()));
@@ -187,12 +198,11 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                         if desk() { desk_alpha::begin_rename(list, e, i, is_dir, &name); } // widen the box for the full name (#682)
                         else { ui::begin_rename(list, e, i, is_dir, &name); }
                     }
-                    if let Some((at, for_name, typed)) = RETRY.with_borrow_mut(|r| r.take()) {
-                        if idx == Some(at) && orig.as_deref() == Some(for_name.as_str()) {
+                    if let Some((at, for_name, typed)) = RETRY.with_borrow_mut(|r| r.take())
+                        && idx == Some(at) && orig.as_deref() == Some(for_name.as_str()) {
                             // a refused rename reopening (#683): the typed text back in, selected to fix; posted so it lands after begin_rename's own label and selection
                             let _ = wm::LABEL_FULL.post(e as isize, (w(&typed), usize::MAX)); // usize::MAX: select it all
                         }
-                    }
                 }
                 if desk() { desk_alpha::request_render(list); }
             }
@@ -213,8 +223,8 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                             RETRY.with_borrow_mut(|r| *r = Some((i, orig, new)));
                             PostMessageW(h, WM_RETRY, 0, 0);
                         }
-                    } else if !new.is_empty() {
-                        if let Some((_, dir, old, is_dir)) = row {
+                    } else if !new.is_empty()
+                        && let Some((_, dir, old, is_dir)) = row {
                             let from = exact::row_path(&dir, &old);
                             let new = ui::keep_link_ext(&from, new);
                             let old_file = from.file_name().map(exact::show_name).unwrap_or_default();
@@ -236,7 +246,6 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                                 }
                             }
                         }
-                    }
                 }
                 if desk() { desk_alpha::request_render(list); }
             }
@@ -251,10 +260,19 @@ unsafe fn list_menu(h: HWND, i: isize, at: POINT) {
     if showing_drives() {
         if let Some(drive) = drive_at(i) {
             let menu = CreatePopupMenu();
-            menu::item(menu, 1, "\u{E838}", t!("Открыть", "Open", ar: "فتح", ja: "開く", pt: "Abrir", zh: "打开", es: "Abrir", de: "Öffnen", fr: "Ouvrir", tr: "Aç", tw: "開啟", ko: "열기", uk: "Відкрити", pl: "Otwórz"), false);
+            menu::item(menu, 1, "\u{E838}", tr!("rust_explorer.open_2"), false);
             menu::item(menu, 3, "\u{E8A7}", open_tab_label(), false);
-            menu::item(menu, 2, "\u{E946}", t!("Свойства", "Properties", ar: "خصائص", ja: "プロパティ", pt: "Propriedades", zh: "属性", es: "Propiedades", de: "Eigenschaften", fr: "Propriétés", tr: "Özellikler", tw: "內容", uk: "Властивості", pl: "Właściwości"), false);
-            match menu::track(h, menu) { 1 => go(h, drive), 3 => tab_open(drive), 2 => properties(&drive), _ => {} }
+            if context_menus::eject::can_eject(&drive) {
+                menu::item(menu, 4, "\u{E898}", context_menus::eject::label(), false);
+            }
+            menu::item(menu, 2, "\u{E946}", tr!("rust_explorer.properties"), false);
+            match menu::track(h, menu) {
+                1 => go(h, drive),
+                3 => tab_open(drive),
+                4 => context_menus::eject::eject(h, &drive),
+                2 => properties(&drive),
+                _ => {}
+            }
         } else { bg_menu(h, Some(at)); }
         return;
     }
@@ -298,8 +316,44 @@ mod tests {
     fn show(dir: &str, names: &[&str]) {
         ST.with_borrow_mut(|st| {
             st.dir = PathBuf::from(dir);
-            st.rows = names.iter().map(|n| Row { avail: 0, display_date: None, name: n.to_string(), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
+            st.rows = names.iter().map(|n| Row { avail: 0, display_date: None, name: n.to_string(), dir: false, size: 0, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 }).collect();
         });
+    }
+
+    #[test]
+    fn search_paths_are_parent_directories_and_sort_independently_of_names() {
+        let cell = |i, column: usize| {
+            let mut buf = [0u16; 1024];
+            let mut info = NMLVDISPINFOW::default();
+            info.hdr.code = LVN_GETDISPINFOW;
+            info.item.mask = LVIF_TEXT;
+            info.item.iItem = i;
+            info.item.iSubItem = column as i32;
+            info.item.pszText = buf.as_mut_ptr();
+            info.item.cchTextMax = buf.len() as i32;
+            unsafe {
+                on_notify(ptr::null_mut(), &mut info as *mut _ as LPARAM);
+                wstr(buf.as_ptr())
+            }
+        };
+        let long = format!(r"D:\{}\中文", "资料".repeat(140));
+        show(THIS_PC, &[r"C:\B\report", r"C:\A\report", r"C:\report", &format!(r"{long}\report"), r"\\nas\share\work\report"]);
+        ui::set_search(Some("report".into()));
+        ST.with_borrow_mut(|s| s.rows[3].dir = true);
+        for (i, dir) in [r"C:\B", r"C:\A", r"C:\", &long, r"\\nas\share\work"].iter().enumerate() {
+            assert_eq!(cell(i as i32, 0), "report");
+            assert_eq!(cell(i as i32, ui::PATH_ITEM), *dir);
+        }
+        show(THIS_PC, &[r"C:\B\a", r"C:\A\z", r"C:\A\a"]);
+        for (asc, first) in [(true, r"C:\A"), (false, r"C:\B")] {
+            ST.with_borrow_mut(|s| sort_rows(&mut s.rows, ui::sort_id(ui::PATH_ITEM), asc, None));
+            assert_eq!(cell(0, ui::PATH_ITEM), first);
+            assert_eq!(cell(0, 0), "a");
+        }
+        ui::set_search(None);
+        show(r"C:\A", &["report"]);
+        assert_eq!(cell(0, ui::PATH_ITEM), "");
+        show("", &[]);
     }
 
     #[test]

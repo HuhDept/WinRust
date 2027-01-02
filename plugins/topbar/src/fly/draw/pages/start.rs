@@ -6,23 +6,24 @@ use super::start_rail::draw_start_letter_rail;
 #[allow(clippy::too_many_arguments)]
 pub(in crate::fly::draw) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32, f_txt: HFONT, f_small: HFONT, f_glyph: HFONT, f_semi: HFONT, f_title: HFONT, f_label: HFONT) {
     let card = card();
+    let cw = phone::content_w(w);
     let icons = start_icon_sizes();
     let over = OVER.get();
     let hot = |a: Act| over == Some(a);
     let g = |a: Act, rc: RECT, from: u32, to: u32, rad: i32| glow(dc, rc.top * 4096 + rc.left + 1_000_000, hot(a), rc, from, to, rad);
     let q = QUERY.with_borrow(|q| q.clone());
-    if show_start_search() && RectVisible(dc, &r(0, 0, w, start_top())) != 0 {
+    if show_start_search() && RectVisible(dc, &r(0, 0, cw, start_top())) != 0 {
         // Search bar
-        surface(dc, r(20, 20, w - 20, 56), card, sc(36));
+        surface(dc, r(20, 20, cw - 20, 56), card, sc(36));
         SelectObject(dc, f_glyph);
         text(dc, "\u{E721}", r(28, 20, 56, 56), pal().dim, DT_CENTER);
         SelectObject(dc, f_txt);
-        let field = r(64, 20, if show_start_kbd() { w - 64 } else { w - 28 }, 56);
+        let field = r(64, 20, if show_start_kbd() { cw - 64 } else { cw - 28 }, 56);
         if !ime::paint(dc, &q, field) {
-            text(dc, t!("Введите для поиска", "Type to search apps", ja: "アプリを検索", pt: "Digite para pesquisar apps", zh: "输入以搜索应用", es: "Escribe para buscar aplicaciones", de: "Tippen, um Apps zu suchen", fr: "Saisissez du texte pour rechercher des applications", tr: "Uygulama aramak için yazın", tw: "輸入以搜尋應用程式", uk: "Введіть для пошуку програм", ar: "اكتب للبحث في التطبيقات", pl: "Pisz, aby wyszukać aplikacje"), field, pal().dim, DT_LEFT);
+            text(dc, tr!("topbar.type_to_search_apps"), field, pal().dim, DT_LEFT);
         }
         if show_start_kbd() {
-            let (kr, ka) = (r(w - 58, 24, w - 26, 52), Act::Keyboard);
+            let (kr, ka) = (r(cw - 58, 24, cw - 26, 52), Act::Keyboard);
             g(ka, kr, card, mix(card, pal().text, 0.1), sc(14));
             SelectObject(dc, f_glyph);
             text(dc, "\u{E765}", kr, if hot(ka) { icon_ink() } else { pal().dim }, DT_CENTER);
@@ -30,61 +31,70 @@ pub(in crate::fly::draw) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32
         }
     }
     // Optional mod store banner
-    if store_on() { draw_store_banner(dc, w, card, hot(Act::Store), f_glyph, f_txt, f_small); }
+    if store_on() { draw_store_banner(dc, cw, card, hot(Act::Store), f_glyph, f_txt, f_small); }
     let vp_top = list_y();
     let vp_bot = start_vp_bottom();
     let hov = subtle_hover();
     // Before APPS is locked: paint_start_letters lays out the list and acquires APPS.
     if start_letters_active() {
         let saved = SaveDC(dc);
-        IntersectClipRect(dc, 0, sc(vp_top), sc(w), sc(vp_bot));
-        paint_start_letters(dc, w, over, hov, f_title, f_semi, f_txt);
+        IntersectClipRect(dc, 0, sc(vp_top), sc(cw), sc(vp_bot));
+        paint_start_letters(dc, cw, over, hov, f_title, f_semi, f_txt);
         RestoreDC(dc, saved);
-        if RectVisible(dc, &r(0, vp_bot, w, h)) != 0 { draw_start_footer(dc, w, h, f_glyph, f_small, over); }
+        if RectVisible(dc, &r(0, vp_bot, cw, h)) != 0 { draw_start_footer(dc, cw, h, f_glyph, f_small, over); }
+        if phone::panel_on() { paint_phone_panel(dc, w, h, card, over, f_glyph, f_txt, f_small, f_semi); }
         return;
     }
 
     let active_drag = PIN_DRAG.get().filter(|d| d.active);
     let drag_on = active_drag.is_some();
     let sy = SCROLL_Y.get();
-    let layout = start_layout(w);
+    let layout = start_layout(cw);
     let f = &layout.filtered;
     let pin_items = lock_pins().items.clone();
-    let drop_preview = active_drag.and_then(|d| pin_drop_preview(w, d));
+    let drop_preview = active_drag.and_then(|d| pin_drop_preview(cw, d));
     warm_pin_names(&pin_items);
     let apps = lock_apps();
     let chosen = CHOSEN.get();
     let saved = SaveDC(dc);
-    IntersectClipRect(dc, 0, sc(vp_top), sc(w), sc(vp_bot));
+    IntersectClipRect(dc, 0, sc(vp_top), sc(cw), sc(vp_bot));
 
     if layout.pin_count == 0 && layout.app_count == 0 {
         if q.is_empty() {
-            text(dc, t!("Здесь пока пусто", "Nothing here yet", ja: "まだ何もありません", pt: "Nada aqui ainda", zh: "这里还什么都没有", es: "Todavía no hay nada aquí", de: "Hier ist noch nichts", fr: "Rien pour le moment", tr: "Şimdilik burada bir şey yok", tw: "這裡還沒有任何項目", uk: "Тут поки порожньо", ar: "لا شيء هنا بعد", pl: "Na razie nic tu nie ma"), r(24, vp_top + START_HEADER_H, w - 24, vp_top + START_HEADER_H + 30), pal().text, DT_LEFT);
-            text(dc, t!("Перетащите приложение или файл на кнопку «Пуск», чтобы добавить", "Drag an app or file onto the Start button to add it", ja: "スタート ボタンにアプリやファイルをドラッグして追加します", pt: "Arraste um app ou arquivo para o botão Iniciar para adicionar", zh: "把应用或文件拖到“开始”按钮即可添加", es: "Arrastra una aplicación o un archivo al botón Inicio para agregarlo", de: "Ziehen Sie eine App oder Datei auf die Start-Schaltfläche, um sie hinzuzufügen", fr: "Faites glisser une application ou un fichier sur le bouton Démarrer pour l’ajouter", tr: "Eklemek için bir uygulamayı veya dosyayı Başlat düğmesine sürükleyin", tw: "將應用程式或檔案拖曳到「開始」按鈕即可新增", uk: "Перетягніть програму або файл на кнопку «Пуск», щоб додати", ar: "اسحب تطبيقًا أو ملفًا إلى زر ابدأ لإضافته", pl: "Przeciągnij aplikację lub plik na przycisk Start, aby je dodać"), r(24, vp_top + START_HEADER_H + 30, w - 24, vp_top + START_HEADER_H + 58), pal().dim, DT_LEFT);
-            text(dc, t!("Или найдите приложение и добавьте его из меню по правой кнопке", "Or search an app and right-click it → Add to Start", ja: "またはアプリを検索し、右クリックして「スタートに追加」を選びます", pt: "Ou pesquise um app e use o menu do botão direito → Adicionar ao Iniciar", zh: "或者搜索应用，右键点击 → 添加到开始菜单", es: "O busca una aplicación y haz clic derecho → Agregar a Inicio", de: "Oder suchen Sie eine App und klicken Sie mit der rechten Maustaste darauf → Zu Start hinzufügen", fr: "Ou recherchez une application et faites un clic droit dessus → Ajouter à Démarrer", tr: "Ya da uygulamayı ara ve sağ tıkla → Başlat'a ekle", tw: "或搜尋應用程式並按一下右鍵 → 新增至「開始」", uk: "Або знайдіть програму та клацніть її правою кнопкою → Додати до Пуску", ar: "أو ابحث عن تطبيق وانقر عليه بزر الفأرة الأيمن ← إضافة إلى ابدأ", pl: "Albo wyszukaj aplikację i kliknij ją prawym przyciskiem → Dodaj do menu Start"), r(24, vp_top + START_HEADER_H + 58, w - 24, vp_top + START_HEADER_H + 86), pal().dim, DT_LEFT);
+            text(dc, tr!("topbar.nothing_here_yet_2"), r(24, vp_top + START_HEADER_H, cw - 24, vp_top + START_HEADER_H + 30), pal().text, DT_LEFT);
+            text(dc, tr!("topbar.drag_an_app_or_file_onto_the_start_butto"), r(24, vp_top + START_HEADER_H + 30, cw - 24, vp_top + START_HEADER_H + 58), pal().dim, DT_LEFT);
+            text(dc, tr!("topbar.or_search_an_app_and_right_click_it_add"), r(24, vp_top + START_HEADER_H + 58, cw - 24, vp_top + START_HEADER_H + 86), pal().dim, DT_LEFT);
         } else {
-            text(dc, t!("Приложения не найдены", "No apps found", ar: "لم يتم العثور على تطبيقات", ja: "アプリが見つかりません", pt: "Nenhum app encontrado", zh: "未找到应用", es: "No se encontraron aplicaciones", de: "Keine Apps gefunden", fr: "Aucune application trouvée", tr: "Uygulama bulunamadı", tw: "找不到應用程式", uk: "Програми не знайдено", pl: "Nie znaleziono aplikacji"), r(24, vp_top, w - 24, vp_top + 40), pal().dim, DT_LEFT);
+            text(dc, tr!("topbar.no_apps_found"), r(24, vp_top, cw - 24, vp_top + 40), pal().dim, DT_LEFT);
         }
     }
 
     let now = std::time::Instant::now();
     for (node_idx, node) in layout.nodes.iter().enumerate() {
         match node {
-            StartNode::SectionHeader { text: heading, top, bottom } => {
-                let rc = start_node_rect(24, *top + 2, w - 24, *bottom - 6, sy);
+            StartNode::SectionHeader { text: heading, top, bottom, hint } => {
+                let rc = start_node_rect(24, *top + 2, cw - 24, *bottom - 6, sy);
                 if RectVisible(dc, &rc) != 0 {
                     SelectObject(dc, f_semi);
                     text(dc, heading, rc, pal().text, DT_LEFT);
+                    if let Some((label, right)) = hint {
+                        let width = winrust_common::dwrite::measure_text(dc, heading, 0, DT_SINGLELINE | DT_NOPREFIX).0;
+                        let area = RECT { left: rc.left + width + sc(12), right: sc(*right), ..rc };
+                        if area.left < area.right {
+                            SelectObject(dc, f_small);
+                            text(dc, label, area, pal().dim, DT_LEFT);
+                        }
+                    }
                     SelectObject(dc, f_txt);
                 }
             }
             StartNode::LetterHeader { label, top, bottom } => {
-                let row_rc = start_node_rect(12, *top, w - 12, *bottom, sy);
+                let row_rc = start_node_rect(12, *top, cw - 12, *bottom, sy);
                 if RectVisible(dc, &row_rc) != 0 {
                     let is_hot = !drag_on && over == Some(Act::LetterHeader(node_idx));
                     row_glow(dc, 5_000_000 + node_idx as i32, is_hot, row_rc, pal().bg, hov, sc(6));
                     SelectObject(dc, f_label);
-                    text(dc, label, start_node_rect(24, *top, w - 24, *bottom, sy), pal().text, DT_LEFT);
+                    text(dc, label, start_node_rect(24, *top, cw - 24, *bottom, sy), pal().text, DT_LEFT);
                     SelectObject(dc, f_txt);
                 }
             }
@@ -162,30 +172,62 @@ pub(in crate::fly::draw) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32
                     SelectObject(dc, f_txt);
                     continue;
                 }
-                let kind = if sel && !q.is_empty() { "Enter ↵" } else if app.is_store { t!("Приложение", "App", ar: "تطبيق", ja: "アプリ", pt: "App", ar: "تطبيق", zh: "应用", es: "Aplicación", fr: "Application", tr: "Uygulama", tw: "應用程式", uk: "Програма", de: "App", pl: "Aplikacja") } else { "" };
+                let kind = if sel && !q.is_empty() { "Enter ↵" } else if app.is_store { tr!("topbar.app") } else { "" };
                 draw_list_row_text(dc, rc, rc.left + sc(46), &app.name, kind, f_txt, f_small);
             }
         }
     }
 
-    if let Some((target, crate::start_pins::DropAction::StackOn(_), target_rc)) = drop_preview {
-        if active_drag.is_some_and(|d| d.src != PinDragSrc::Top(target)) {
+    if let Some((target, crate::start_pins::DropAction::StackOn(_), target_rc)) = drop_preview
+        && active_drag.is_some_and(|d| d.src != PinDragSrc::Top(target)) {
             draw_stack_on_outline(dc, target_rc);
         }
-    }
 
     RestoreDC(dc, saved);
-    draw_start_letter_rail(dc, w, &layout, sy, vp_top, vp_bot, card, f_txt, f_semi, f_small, over);
-    if RectVisible(dc, &r(0, vp_bot, w, h)) != 0 {
-        draw_start_footer(dc, w, h, f_glyph, f_small, over);
+    draw_start_letter_rail(dc, cw, &layout, sy, vp_top, vp_bot, card, f_txt, f_semi, f_small, over);
+    if RectVisible(dc, &r(0, vp_bot, cw, h)) != 0 {
+        draw_start_footer(dc, cw, h, f_glyph, f_small, over);
     }
 
     if q.is_empty() {
-        paint_open_group(dc, w, h, &apps, card, f_small, f_txt, f_title, icons.pin, active_drag);
+        paint_open_group(dc, cw, h, &apps, card, f_small, f_txt, f_title, icons.pin, active_drag);
         if let Some(d) = active_drag {
             draw_drag_ghost(dc, d, &pin_items, &apps, card, f_small, f_txt, icons.pin);
         }
     }
+    if phone::panel_on() {
+        paint_phone_panel(dc, w, h, card, over, f_glyph, f_txt, f_small, f_semi);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn paint_phone_panel(dc: HDC, w: i32, h: i32, card: u32, over: Option<Act>, f_glyph: HFONT, f_txt: HFONT, f_small: HFONT, f_semi: HFONT) {
+    let rect = phone::panel_rect(w, h);
+    surface(dc, rect, mix(card, pal().text, 0.04), sc(18));
+    let Some(phone) = phone::find() else { return };
+    let x0 = w - phone::PANEL_W;
+    let badge = r(x0 + 16, 28, x0 + 60, 72);
+    fill(dc, badge, mix(card, pal().accent, 0.18), sc(22));
+    SelectObject(dc, f_glyph);
+    text(dc, "\u{E8EA}", badge, pal().accent, DT_CENTER);
+    SelectObject(dc, f_semi);
+    text(dc, &phone.name, r(x0 + 72, 28, w - 18, 52), pal().text, DT_LEFT | DT_END_ELLIPSIS);
+    SelectObject(dc, f_small);
+    text(dc, tr!("topbar.phone"), r(x0 + 72, 50, w - 18, 70), pal().dim, DT_LEFT);
+    for (rc, act, glyph, label) in [
+        (phone::send_rect(w, h), Act::PhoneSend, "\u{E724}", tr!("topbar.send_file")),
+        (phone::photos_rect(w, h), Act::PhonePhotos, "\u{E91B}", tr!("topbar.phone_photos")),
+    ] {
+        let hot = over == Some(act);
+        let base = mix(card, pal().text, if hot { 0.14 } else { 0.06 });
+        fill(dc, rc, base, sc(12));
+        SelectObject(dc, f_glyph);
+        text(dc, glyph, RECT { left: rc.left + sc(12), right: rc.left + sc(44), ..rc }, pal().accent, DT_CENTER);
+        SelectObject(dc, f_txt);
+        text(dc, label, RECT { left: rc.left + sc(48), right: rc.right - sc(8), ..rc }, pal().text, DT_LEFT | DT_END_ELLIPSIS);
+    }
+    SelectObject(dc, f_small);
+    text(dc, &phone::status(), r(x0 + 16, 236, w - 16, h - 24), pal().dim, DT_LEFT | DT_TOP | DT_WORDBREAK | DT_END_ELLIPSIS);
 }
 
 #[cfg(test)]
@@ -296,13 +338,11 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(25));
             }
             let timed_out = status.is_none();
-            if timed_out {
-                if let Err(err) = child.kill() {
-                    if child.try_wait().unwrap().is_none() {
+            if timed_out
+                && let Err(err) = child.kill()
+                    && child.try_wait().unwrap().is_none() {
                         panic!("failed to terminate timed-out child test: {err}");
                     }
-                }
-            }
             let status = status.unwrap_or_else(|| child.wait().unwrap());
             let stdout = String::from_utf8_lossy(&out_reader.join().unwrap()).into_owned();
             let stderr = String::from_utf8_lossy(&err_reader.join().unwrap()).into_owned();

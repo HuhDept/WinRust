@@ -6,7 +6,7 @@
 // ByteOn Stats v2.0 — WinRust mod edition of ByteOn.
 // Mod guide: https://github.com/HuhDept/WinRust/blob/main/mods/README.md
 //
-// Settings metadata for WinRust's native Mod Settings UI (also editable directly in byteon-stats.ini):
+// Settings metadata for the settings window of the mod store (also editable directly in byteon-stats.ini):
 // @setting show_cpu        | Show CPU pill            | bool   |
 // @setting show_cpu_temp   | Show CPU temperature     | bool   |
 // @setting show_cpu_power  | Show CPU power (W)       | bool   |
@@ -75,6 +75,38 @@
 // @setting gpu_tint        | Fixed GPU color override | color  |
 // @setting vram_tint       | Fixed VRAM color override| color  |
 // @setting cpu_graph       | Legacy CPU graph switch  | bool   |
+//
+// Several settings at once, and the colours shown next to a palette:
+// @preset Gamer | show_cpu=true,show_ram=true,show_gpu=true,show_vram=true,show_net=true,show_battery=false,view_mode=icons,compact_labels=true,palette=cyber,color_smooth=true,cpu_style=graph,ram_style=meter,gpu_style=graph,gpu_idle_hide=false,vram_style=ring,net_unit=Mb/s,net_hide_idle=false,sustained_warn_sec=30
+// @preset Minimal | show_cpu=true,show_ram=true,show_gpu=false,show_vram=false,show_net=false,show_battery=true,view_mode=compact,compact_labels=true,palette=nord,color_smooth=true,cpu_style=meter,ram_style=meter,battery_low=20,charge_limit_alert=80
+// @preset Laptop | show_cpu=true,show_ram=true,show_gpu=true,show_vram=false,show_net=true,show_battery=true,view_mode=icons,compact_labels=true,palette=catppuccin,color_smooth=true,gpu_idle_hide=true,net_hide_idle=true,net_show_zero=false,eco_on_battery=true,battery_low=20,charge_limit_alert=80
+// @swatch palette | traffic | #30D158,#FFD60A,#FF9F0A,#FF453A
+// @swatch palette | cyber | #00F5D4,#00BBF9,#9B5DE5,#F15BB5
+// @swatch palette | ocean | #2EC4B6,#3A86FF,#8338EC,#FF006E
+// @swatch palette | pastel | #80ED99,#FFE66D,#FFAD60,#FF6B6B
+// @swatch palette | sunset | #FFD166,#F78C6B,#EF476F,#D90429
+// @swatch palette | nord | #A3BE8C,#EBCB8B,#D08770,#BF616A
+// @swatch palette | dracula | #50FA7B,#F1FA8C,#FFB86C,#FF5555
+// @swatch palette | catppuccin | #A6E3A1,#F9E2AF,#FAB387,#F38BA8
+// @swatch palette | solarized | #859900,#B58900,#CB4B16,#DC322F
+// @swatch palette | high_contrast | #00FF66,#FFFF00,#FF8800,#FF2222
+// @swatch palette | heat | #3B82F6,#14B8A6,#FACC15,#EF4444
+// @swatch palette | colorblind | #0072B2,#56B4E9,#E69F00,#D55E00
+// @swatch palette | emerald | #10B981,#34D399,#FBBF24,#EF4444
+// @swatch palette | crimson | #F4A261,#E76F51,#E63946,#9D0208
+// @swatch palette | gruvbox | #B8BB26,#FABD2F,#FE8019,#FB4934
+// @swatch palette | tokyo_night | #9ECE6A,#E0AF68,#FF9E64,#F7768E
+// @swatch palette | rose_pine | #9CCFD8,#F6C177,#EA9A97,#EB6F92
+// @swatch palette | monokai | #A6E22E,#E6DB74,#FD971F,#F92672
+// @swatch palette | one_dark | #98C379,#E5C07B,#D19A66,#E06C75
+// @swatch palette | everforest | #A7C080,#DBBC7F,#E69875,#E67E80
+// @swatch palette | aura | #61FFCA,#FFCA85,#FF8F40,#FF6767
+// @swatch palette | synthwave | #36F9F6,#FEDE5D,#FF8B39,#FE4450
+// @swatch palette | kanagawa | #76946A,#DCA561,#FFA066,#C34043
+// @swatch palette | nightfox | #81B29A,#DBC074,#F4A261,#C94F6D
+// @swatch palette | ayu | #7FD962,#FFB454,#F29668,#F07178
+// @swatch palette | horizon | #27D797,#FAC29A,#F09383,#E95678
+// @swatch palette | material | #C3E88D,#FFCB6B,#F78C6C,#F07178
 
 fn clamp_int(v, lo, hi) {
     if v < lo { lo } else if v > hi { hi } else { v }

@@ -105,7 +105,7 @@ pub(crate) fn group_tools(group: ToolGroup, order: &[(SelAction, bool)]) -> Vec<
 }
 
 /// Floating selection action bar positioned below `sel` (flips above if near the bottom edge).
-/// Photo mode uses compact icon-only buttons with Shapes (Box/Ellipse/Arrow) and Privacy (Blur/Redact)
+/// Photo mode uses compact icon-only buttons with Shapes (Box/Ellipse/Arrow/Line) and Privacy (Blur/Redact)
 /// grouped into dropdown menus, showing button names in a hover tooltip. Video mode stays labeled.
 pub(crate) fn selection_layout(
     sel: Rect, bounds: Rect, top_bar: Rect, video: bool, has_undo: bool, scale: f32, order: &[(SelAction, bool)],
@@ -134,6 +134,7 @@ pub(crate) fn selection_layout(
             (SelAction::Pin, false),
             (SelAction::Edit, false),
             (SelAction::Save, false),
+            (SelAction::SaveAs, false),
             (SelAction::Upload, false),
             (SelAction::Ocr, false),
             (SelAction::Copy, true),

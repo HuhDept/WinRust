@@ -34,12 +34,11 @@ unsafe fn cursor_origin(pw: i32, ph: i32) -> (i32, i32) {
 
 pub(super) unsafe fn close_panel() {
     PANEL_HW.store(0, Ordering::SeqCst);
-    if let Some(st) = PANEL.take() {
-        if !st.hwnd.is_null() {
+    if let Some(st) = PANEL.take()
+        && !st.hwnd.is_null() {
             KillTimer(st.hwnd, CLOSE_TIMER);
             DestroyWindow(st.hwnd);
         }
-    }
 }
 
 /// Was a mouse button pressed since the last call? Also one already up again: a tap on a touchpad is shorter than the timer.
@@ -120,19 +119,27 @@ pub(super) unsafe fn ensure_visible(sel: usize) {
     });
 }
 
+/// True when `target` is valid and no longer the foreground window.
+/// Since the clipboard panel is `WS_EX_NOACTIVATE`, the target usually still holds foreground focus;
+/// skipping redundant `force_fg` avoids input-queue churn that can collapse address-bar edit controls.
+pub(super) fn needs_foreground_restore(fg: HWND, target: HWND) -> bool {
+    !target.is_null() && fg != target
+}
+
 pub(super) unsafe fn paste_index(idx: usize) {
     let picked = HIST.with_borrow(|v| v.get(idx).cloned());
     let ctx = PANEL.with_borrow(|p| p.as_ref().map(|s| (s.bar, s.target)));
     close_panel();
-    if let (Some(entry), Some((bar, target))) = (picked, ctx) {
-        if set_entry(bar, &entry) {
+    if let (Some(entry), Some((bar, target))) = (picked, ctx)
+        && set_entry(bar, &entry) {
             if !target.is_null() {
-                crate::force_fg(target);
+                if needs_foreground_restore(GetForegroundWindow(), target) {
+                    crate::force_fg(target);
+                }
                 crate::keys(&[VK_CONTROL, b'V' as u16]);
             }
             HIST.with_borrow_mut(|v| store::push(v, entry.content)); // the newest again: `on_update` leaves our own copy alone
         }
-    }
 }
 
 /// Win+V: opens (or toggles closed) the Windows 11-style clipboard history panel near the mouse cursor.

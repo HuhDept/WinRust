@@ -2,6 +2,17 @@ use crate::*;
 
 pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     winrust_common::launch::refresh_env(m, lp);
+    match m {
+        WM_SETCURSOR if lp & 0xffff == HTCLIENT as isize && caret::text_pointer(h) => return 1,
+        WM_KILLFOCUS => {
+            KillTimer(h, T_CARET);
+            st(|s| s.caret = false);
+            InvalidateRect(h, null(), 0);
+        }
+        WM_SETFOCUS | WM_CHAR | WM_KEYDOWN | WM_LBUTTONDOWN | WM_LBUTTONDBLCLK
+            | WM_IME_COMPOSITION | WM_SETTINGCHANGE if IsWindowVisible(h) != 0 && GetFocus() == h => caret::restart(h),
+        _ => {}
+    }
     if m == winrust_common::style::msg() {
         winrust_common::style::reload();
         SetWindowTextW(h, wide(launcher_title()).as_ptr());
@@ -13,27 +24,11 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
         reload_hotkeys(h);
         return 0;
     }
-    let open_mod_settings_msg = {
-        static M: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
-        *M.get_or_init(|| RegisterWindowMessageW(wide("WinRustOpenModSettings").as_ptr()))
-    };
-    if m != 0 && m == open_mod_settings_msg {
-        mod_settings_win::open_default(h);
-        return 0;
-    }
     match m {
         WM_HOTKEY if wp >= MOD_KEY0 as usize => {
             if let Some(cmd) = st(|s| s.mod_keys.get(wp - MOD_KEY0 as usize).cloned()) {
                 run_mod_cmd(&cmd);
             }
-            0
-        }
-        WM_HOTKEY if wp == 3 => {
-            store_win::open(h); // id 3: the topbar's Start banner opens the mod store window
-            0
-        }
-        WM_HOTKEY if wp == 5 => {
-            mod_settings_win::open_default(h); // id 5: topbar right-click menu opens Mod Settings
             0
         }
         WM_HOTKEY => {
@@ -105,9 +100,13 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
             mods_rt::clipboard_changed(); // WM_CLIPBOARDUPDATE: a mod listens to `on clipboard`
             0
         }
-        WM_MODGOT => {
-            let got = *Box::from_raw(lp as *mut ModGot);
-            mod_got(h, got);
+        mods::WM_VERIFIED => {
+            load_mods(h);
+            0
+        }
+        winrust_common::mods::WM_MODS_CHANGED => {
+            reload_verified_cache();
+            load_mods(h);
             0
         }
         WM_PURGE => {
@@ -152,8 +151,7 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
                 match wp as u16 {
                     VK_ESCAPE => close_menu(h),
                     VK_RETURN if lp & (1 << 30) == 0 => {
-                        let admin = st(|s| s.run) && GetKeyState(VK_CONTROL as i32) < 0 && GetKeyState(VK_SHIFT as i32) < 0;
-                        run_menu(h, if admin { 1 } else { st(|s| s.menu.as_ref().map_or(0, |m| m.hot)) });
+                        if Enter::of(mods) == Enter::Admin { menu_admin(h) } else { run_menu(h, st(|s| s.menu.as_ref().map_or(0, |m| m.hot))) }
                     }
                     _ if nav.is_some_and(|k| k.dir() != 0) => {
                         let delta = nav.unwrap().dir();
@@ -178,7 +176,8 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
                     return 0;
                 }
                 VK_RETURN => {
-                    if st(|s| s.rename.is_some()) { finish_rename(h) } else if let Some(ctrl) = st(|s| s.press_enter(ctrl, Instant::now())) { open(h, ctrl) }
+                    let how = Enter::of(mods);
+                    if st(|s| s.rename.is_some()) { finish_rename(h) } else if (how != Enter::Admin || lp & (1 << 30) == 0) && let Some(how) = st(|s| s.press_enter(how, Instant::now())) { enter_selected(h, how) }
                 }
                 _ if nav == Some(NavKey::Down) => move_sel(1),
                 _ if nav == Some(NavKey::Up) => move_sel(-1),
@@ -217,13 +216,17 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
                     }
                 }
                 VK_TAB if !ctrl && st(|s| s.rename.is_none()) => {
-                    let count = st(|s| completion(&String::from_utf16_lossy(&s.text)));
+                    let rev = GetKeyState(VK_SHIFT as i32) < 0;
+                    let count = if rev { 0 } else { st(|s| completion(&String::from_utf16_lossy(&s.text))) };
                     if count > 0 {
                         st(|s| {
                             s.text.extend(std::iter::repeat_n(b')' as u16, count));
                             s.reset_edit(false);
                         });
                         text_changed(h);
+                    } else if st(|s| filter::visible(s)) {
+                        let next = st(|s| filter::cycle(s.filter, rev));
+                        set_filter(h, next);
                     }
                 }
                 _ => return 0,
@@ -244,6 +247,7 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
         }
         WM_FOLDER => { folder_read(h); 0 }
         WM_GONE => { drop_gone(h); 0 }
+        WM_ADMIN => { admin_probed(h); 0 }
         WM_RESULTS => {
             let a = ANSWER.lock().unwrap().take();
             // drop answers to queries the user has typed past, or that arrive after the card closed
@@ -251,7 +255,7 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
                 if seq == QUERY_SEQ.load(std::sync::atomic::Ordering::SeqCst) && st(|s| s.ta > 0.0 && s.rename.is_none()) {
                     let enter = st(|s| s.waiting_enter(Instant::now()));
                     apply_results(h, res);
-                    if let Some(ctrl) = enter { open(h, ctrl) }
+                    if let Some(how) = enter { enter_selected(h, how) }
                 }
             }
             0
@@ -303,7 +307,7 @@ unsafe fn open_selected_menu(h: HWND) {
     finish_ime(h);
     let (row, x, y) = st(|s| {
         let p = |v: i32| (v as f32 * s.scale).round() as i32;
-        (s.sel, p(W / 3), p(history_h(s) + INPUT_H + PAD + (s.sel.saturating_sub(s.top)) as i32 * ROW_H + ROW_H / 2))
+        (s.sel, p(W / 3), p(history_h(s) + INPUT_H + filter::bar_h(s) + PAD + (s.sel.saturating_sub(s.top)) as i32 * ROW_H + ROW_H / 2))
     });
     if st(|s| s.rename.is_none() && s.purge.is_none() && s.results.get(row).is_some_and(|r| s.run || quick::split(r).is_none())) { open_menu(h, row, x, y); }
 }

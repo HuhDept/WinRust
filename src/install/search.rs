@@ -52,7 +52,7 @@ pub(crate) fn keep_windows_search() -> bool {
 
 /// What the component says instead of its usual text (which promises to switch Windows' search off) while that one is kept.
 pub(crate) fn kept_text(plugin: &str) -> Option<&'static str> {
-    (plugin == "rust-search" && keep_windows_search()).then(|| t!("Быстрый поиск файлов по NTFS (Alt+Space). Поиск Windows остаётся включённым рядом с ним: так выбрано в настройках компонента.", "Fast NTFS file search (Alt+Space). Windows' own search stays on next to it, as chosen in this component's settings.", ar: "بحث سريع عن ملفات NTFS (Alt+Space). يبقى بحث Windows نفسه يعمل بجانبه، كما اخترت في إعدادات هذا المكوّن.", ja: "NTFS の高速ファイル検索 (Alt+Space)。このコンポーネントの設定により、Windows 検索も有効のままになります。", pt: "Pesquisa rápida de arquivos em NTFS (Alt+Space). A pesquisa do Windows continua ativa ao lado dela, como escolhido nas configurações deste componente.", zh: "基于 NTFS 的快速文件搜索（Alt+Space）。按照此组件的设置，Windows 自带的搜索同时保持启用。", es: "Búsqueda rápida de archivos en NTFS (Alt+Espacio). La búsqueda de Windows sigue activa junto a ella, según la configuración de este componente.", de: "Schnelle NTFS-Dateisuche (Alt+Space). Die Windows-Suche bleibt daneben eingeschaltet, wie in den Einstellungen dieser Komponente gewählt.", fr: "Recherche rapide de fichiers NTFS (Alt+Espace). La recherche Windows reste active à côté, comme choisi dans les paramètres de ce composant.", tr: "Hızlı NTFS dosya araması (Alt+Space). Bu bileşenin ayarlarında seçildiği gibi Windows araması da açık kalır.", tw: "基於 NTFS 的快速檔案搜尋（Alt+Space）。依照此元件的設定，Windows 內建的搜尋會同時保持啟用。", ko: "빠른 NTFS 파일 검색(Alt+Space). 이 구성 요소의 설정에 따라 Windows 검색도 계속 켜져 있습니다.", uk: "Швидкий пошук файлів по NTFS (Alt+Space). Пошук Windows лишається ввімкненим поруч із ним: так вибрано в налаштуваннях компонента.", pl: "Szybkie wyszukiwanie plików NTFS (Alt+Spacja). Wyszukiwanie Windows pozostaje obok niego włączone, zgodnie z ustawieniami tego składnika."))
+    (plugin == "rust-search" && keep_windows_search()).then(|| tr!("installer.fast_ntfs_file_search_alt_space_windows"))
 }
 
 /// Turns the switch. With the search installed Windows changes at once; else the next install reads it. The choice is stored
@@ -75,13 +75,24 @@ pub(crate) fn set_keep_windows_search(keep: bool) -> Result<(), String> {
     Ok(())
 }
 
+pub(crate) use winrust_common::search::pause_on_battery;
+
+/// The second switch: background indexing waits while the PC runs on battery (#4667). The running services follow the
+/// value by themselves.
+pub(crate) fn set_pause_on_battery(pause: bool) -> Result<(), String> {
+    use winrust_common::search::{BATTERY_KEY, BATTERY_VAL};
+    reg_add_dword(BATTERY_KEY, BATTERY_VAL, u32::from(pause))?;
+    log(&format!("rust-search: {BATTERY_VAL}={}", pause as u8));
+    Ok(())
+}
+
 /// Windows Search off, every old value in the journal first.
 fn block_windows_search(j: &Journal) -> Result<(), String> {
     if has_wsearch() {
         j.set_svc("WSearch", "disabled")?;
         let _ = i18n::svc::stop("WSearch");
     } else {
-        WARN.lock().unwrap().push(t!("службы Windows Search (WSearch) нет в этой системе: шаг пропущен", "the Windows Search service (WSearch) does not exist on this system: step skipped", ar: "خدمة Windows Search (WSearch) غير موجودة في هذا النظام: تم تخطي الخطوة", ja: "Windows Search サービス (WSearch) がこのシステムに存在しません: 手順をスキップしました", pt: "o serviço Pesquisa do Windows (WSearch) não existe neste sistema: etapa ignorada", zh: "此系统上不存在 Windows Search 服务（WSearch）：已跳过该步骤", es: "el servicio Búsqueda de Windows (WSearch) no existe en este sistema: paso omitido", de: "Der Windows-Suchdienst (WSearch) existiert auf diesem System nicht: Schritt übersprungen", fr: "le service Windows Search (WSearch) n’existe pas sur ce système : étape ignorée", tr: "Bu sistemde Windows Arama hizmeti (WSearch) mevcut değil: adım atlandı", tw: "此系統上不存在 Windows Search 服務（WSearch）：已略過此步驟", uk: "служби Windows Search (WSearch) немає в цій системі: крок пропущено", pl: "usługa Windows Search (WSearch) nie istnieje w tym systemie: pominięto krok").into());
+        WARN.lock().unwrap().push(tr!("installer.the_windows_search_service_wsearch_does").into());
     }
     // The Start/Win+S search UI host (SearchUI.exe / SearchApp.exe / SearchHost.exe depending on Windows build) is not a service,
     // so it gets the same IFEO trick as taskmgr: Windows runs `cmd /c exit` instead.

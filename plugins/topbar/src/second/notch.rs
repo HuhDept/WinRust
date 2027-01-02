@@ -6,6 +6,9 @@ use crate::shelf;
 
 /// Shows, moves or hides the notch of the dock `w` for where that dock is now.
 pub(crate) unsafe fn notch(w: HWND) {
+    if !crate::mac_dock() {
+        return; // only an Oxid dock leaves one
+    }
     let Some((_, m)) = bars().into_iter().find(|b| b.0 == w) else { return };
     // how far it stands (0: it is down), and whether a fullscreen window took it away
     let (p, full) = dock_anim::ANIMS.with_borrow(|a| a.get(&(w as isize)).map(|a| (a.p, a.fullscreen))).unwrap_or((1.0, false));

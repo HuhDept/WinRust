@@ -67,9 +67,9 @@ pub(crate) fn free_text((free, total): (u64, u64)) -> String {
     let gb = |b: u64| b as f64 / 1_073_741_824.0;
     // whole gigabytes would read "0 GB", or a number of four digits
     if free < 1 << 30 || !(10 << 30..1 << 40).contains(&total) {
-        tf!("{} свободно из {}", "{} free of {}", ar: "{} حرة من {}", ja: "{} 空き / {}", pt: "{} livres de {}", zh: "{} 可用，共 {}", es: "{} libres de {}", de: "{} frei von {}", fr: "{} libres sur {}", tr: "{} boş / {}", tw: "可用 {}，共 {}", uk: "{} вільно з {}", pl: "{} wolne z {}", size_text(free), size_text(total))
+        trf!("rust_explorer.free_of", size_text(free), size_text(total))
     } else {
-        tf!("Свободно {} ГБ из {} ГБ", "{} GB free of {} GB", ar: "{} GB حرة من {} GB", ja: "空き {} GB / {} GB", pt: "{} GB livres de {} GB", zh: "可用 {} GB，共 {} GB", es: "{} GB libres de {} GB", de: "{} GB frei von {} GB", fr: "{} Go libres sur {} Go", tr: "{} GB boş / {} GB", tw: "可用 {} GB，共 {} GB", uk: "Вільно {} ГБ із {} ГБ", pl: "{} GB wolne z {} GB", format!("{:.0}", gb(free)), format!("{:.0}", gb(total)))
+        trf!("rust_explorer.gb_free_of_gb", format!("{:.0}", gb(free)), format!("{:.0}", gb(total)))
     }
 }
 
@@ -86,7 +86,13 @@ pub(crate) unsafe fn draw(cd: &NMLVCUSTOMDRAW) -> LRESULT {
         }
         CDDS_ITEMPREPAINT => {
             let row = ST.with(|c| c.try_borrow().ok().and_then(|s| s.rows.get(i).map(|r| (r.name.clone(), r.icon))));
-            let Some((name, icon)) = row else { return CDRF_DODEFAULT as isize };
+            let Some((name, raw_icon)) = row else { return CDRF_DODEFAULT as isize };
+            let icon = resolve_tile_icon(&name, raw_icon);
+            if raw_icon < 0 && icon >= 0 {
+                let _ = ST.with(|c| c.try_borrow_mut().map(|mut s| {
+                    if let Some(r) = s.rows.get_mut(i) && r.name == name { r.icon = icon; }
+                }));
+            }
             let t = tile(view_size());
             let mut r = RECT { left: LVIR_ICON as i32, ..std::mem::zeroed() };
             SendMessageW(list, LVM_GETITEMRECT, i, &mut r as *mut _ as isize);
@@ -96,14 +102,15 @@ pub(crate) unsafe fn draw(cd: &NMLVCUSTOMDRAW) -> LRESULT {
             FillRect(dc, &cell, b);
             DeleteObject(b);
             let sel = SendMessageW(list, LVM_GETITEMSTATE, i, (LVIS_SELECTED | LVIS_DROPHILITED) as isize) != 0; // or a drag is over it
-            draw_tile(dc, grid_card_rect(cell), t, &name, icon, card_bg(sel, ROWHOT.get() == i as isize, GetFocus() == list));
+            let hot = ROWHOT.get() == i as isize;
+            draw_tile(dc, grid_card_rect(cell), t, &name, icon, card_bg(sel, hot, GetFocus() == list), hot);
             CDRF_SKIPDEFAULT as isize
         }
         _ => CDRF_DODEFAULT as isize,
     }
 }
 
-unsafe fn draw_tile(dc: HDC, card: RECT, t: Tile, root: &str, icon: i32, back: u32) {
+unsafe fn draw_tile(dc: HDC, card: RECT, t: Tile, root: &str, icon: i32, back: u32, hot: bool) {
     let Some((title, kind, cap)) = drive_info(root) else { return };
     if back != listbg() { fill(dc, card, back, sc(10)); }
     let (pad, px) = (sc(PAD), sc(t.icon));
@@ -118,7 +125,8 @@ unsafe fn draw_tile(dc: HDC, card: RECT, t: Tile, root: &str, icon: i32, back: u
     let (right, align) = (card.right - pad, if t.beside { DT_LEFT } else { DT_CENTER });
     let (f_name, f_note) = list_fonts();
     SetBkMode(dc, TRANSPARENT as i32);
-    let old = SelectObject(dc, f_name as HFONT);
+    let name_font = list_name_font(f_name, hot);
+    let old = SelectObject(dc, name_font as HFONT);
     text(dc, &title, rc(left, y, right, y + sc(TITLE_H)), pal().text, align);
     y += sc(TITLE_H);
     if let Some(cap) = cap {
@@ -131,13 +139,25 @@ unsafe fn draw_tile(dc: HDC, card: RECT, t: Tile, root: &str, icon: i32, back: u
     SelectObject(dc, old);
 }
 
+/// Resolves a drive tile's system image-list index, recovering from `DRIVES`/`DEVICES` (or stock drive icon)
+/// if `row.icon` was cleared (e.g. during a shell image-list refresh).
+fn resolve_tile_icon(root: &str, icon: i32) -> i32 {
+    if icon >= 0 { return icon; }
+    let cached = drive_row_icon(root);
+    if cached >= 0 { cached } else { stock_icon(SIID_DRIVEFIXED) }
+}
+
 /// The system image list's icon `idx` at `px` pixels, from its sharpest source.
 unsafe fn draw_icon(dc: HDC, idx: i32, x: i32, y: i32, px: i32) {
     let (bmp, mut g) = (crate::desk_icons::ensure_cached(idx, px), ptr::null_mut());
-    if !bmp.is_null() && GdipCreateFromHDC(dc, &mut g) == 0 && !g.is_null() {
-        GdipDrawImageRectI(g, bmp as *mut GpImage, x, y, px, px);
+    let drawn = if !bmp.is_null() && GdipCreateFromHDC(dc, &mut g) == 0 && !g.is_null() {
+        let ok = GdipDrawImageRectI(g, bmp as *mut GpImage, x, y, px, px) == 0;
         GdipDeleteGraphics(g);
-    } else if idx >= 0 {
+        ok
+    } else {
+        false
+    };
+    if !drawn && idx >= 0 {
         ImageList_Draw(small_icons() as _, idx, dc, x, y, ILD_TRANSPARENT);
     }
 }
@@ -145,6 +165,23 @@ unsafe fn draw_icon(dc: HDC, idx: i32, x: i32, y: i32, px: i32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resolve_tile_icon_recovers_from_drives_and_devices_when_row_icon_is_cleared() {
+        let old_drives = DRIVES.take();
+        let old_devs = DEVICES.take();
+        let phone = PathBuf::from(crate::sh::PORTABLE).join("XPLORE 6");
+        DRIVES.set(vec![Drive { root: r"C:\".into(), title: "Charlie (C:)".into(), kind: "Local disk", cap: None, icon: SIID_DRIVEFIXED, sys: 42 }]);
+        DEVICES.set(vec![crate::sh::PortableDevice { name: "XPLORE 6".into(), path: phone.clone(), icon: 77 }]);
+
+        assert_eq!(resolve_tile_icon(r"C:\", 99), 99, "existing valid icon stays untouched");
+        assert_eq!(resolve_tile_icon(r"C:\", -1), 42, "cleared drive row recovers from DRIVES");
+        assert_eq!(resolve_tile_icon(&phone.to_string_lossy(), -1), 77, "cleared portable device recovers from DEVICES");
+        assert!(resolve_tile_icon(r"Z:\", -1) >= 0, "unknown drive falls back to stock fixed-drive icon");
+
+        DRIVES.set(old_drives);
+        DEVICES.set(old_devs);
+    }
 
     #[test]
     fn every_view_size_has_a_tile_that_holds_its_icon_and_text() {

@@ -245,7 +245,7 @@ unsafe extern "system" fn post_restyle(h: HWND, _: LPARAM) -> i32 {
 }
 
 mod paint;
-use paint::{draw_button, draw_menu, edge_proc, header_proc, measure_menu};
+use paint::{cover_menu_line, draw_button, draw_menu, edge_proc, header_proc, measure_menu};
 
 unsafe extern "system" fn window_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _: usize, _: usize) -> LRESULT {
     if msg == style::msg() {
@@ -253,7 +253,7 @@ unsafe extern "system" fn window_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM,
         return 0;
     }
     // Windows' light or dark mode changed: only the first window asked sees it, so that one tells the rest, itself too
-    if (msg == WM_THEMECHANGED || (msg == WM_SETTINGCHANGE && wp == 0)) && style::refresh_windows_look() {
+    if (msg == WM_THEMECHANGED || msg == 0x0320 || (msg == WM_SETTINGCHANGE && wp == 0)) && style::refresh_windows_look() {
         unsafe { EnumThreadWindows(GetCurrentThreadId(), Some(post_restyle), 0) };
     }
     unsafe {
@@ -264,10 +264,21 @@ unsafe extern "system" fn window_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM,
                 FillRect(wp as HDC, &r, brush());
                 return 1;
             }
+            WM_CTLCOLOREDIT if is_search(lp as HWND) => {
+                SetTextColor(wp as HDC, pal().text);
+                SetBkColor(wp as HDC, search_back());
+                SetDCBrushColor(wp as HDC, search_back());
+                return GetStockObject(DC_BRUSH) as LRESULT;
+            }
             WM_CTLCOLOREDIT | WM_CTLCOLORSTATIC | WM_CTLCOLORLISTBOX | WM_CTLCOLORBTN => {
                 SetTextColor(wp as HDC, pal().text);
                 SetBkColor(wp as HDC, pal().bg);
                 return brush() as LRESULT;
+            }
+            WM_NCPAINT | WM_NCACTIVATE => {
+                let done = DefSubclassProc(h, msg, wp, lp);
+                cover_menu_line(h);
+                return done;
             }
             WM_MEASUREITEM if (*(lp as *const MEASUREITEMSTRUCT)).CtlType == ODT_MENU => {
                 measure_menu(h, &mut *(lp as *mut MEASUREITEMSTRUCT));

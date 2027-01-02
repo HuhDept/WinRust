@@ -32,10 +32,12 @@ struct TextFrame {
     dc: HDC, bounds: WRECT, premul: bool, labels: Vec<Label>,
 }
 
+mod caret;
 mod frame;
 mod runs;
+pub use caret::{caret_x, caret_x_in, hit_test_x};
 pub use frame::{begin_text_frame, finish_text_frame, flush_text_frame};
-pub use runs::{Run, draw_runs, draw_text_batch};
+pub use runs::{Run, draw_layer, draw_runs, draw_text_batch};
 
 unsafe fn active_font(dc: HDC) -> Option<FontSpec> {
     let hfont = unsafe { GetCurrentObject(dc, OBJ_FONT as u32) };
@@ -96,6 +98,7 @@ pub unsafe fn draw_text_clipped(
     if text.is_empty() || r.right <= r.left || r.bottom <= r.top || clip.right <= clip.left || clip.bottom <= clip.top {
         return true;
     }
+    let text = &*crate::bidi::display(text);
     let Some(spec) = (unsafe { active_font(dc) }) else {
         unsafe { gdi_fallback(dc, text, r, color, flags) };
         return false;
@@ -181,6 +184,7 @@ pub unsafe fn measure_text(dc: HDC, text: &str, max_w: i32, flags: u32) -> (i32,
     if text.is_empty() {
         return (0, 0);
     }
+    let text = &*crate::bidi::display(text);
     let parsed = parse_flags(flags);
     let measured = unsafe { active_font(dc) }.and_then(|spec| {
         let key = FormatKey::new(spec, parsed);

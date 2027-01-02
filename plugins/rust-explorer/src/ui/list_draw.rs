@@ -2,7 +2,7 @@
 use super::*;
 use std::path::Path;
 use windows_sys::Win32::{UI::Input::KeyboardAndMouse::{GetFocus}};
-use winrust_common::{lang, Lang, t, tf};
+use winrust_common::{lang, Lang, tr, trf};
 
 /// Today's and yesterday's local date texts, the days `friendly_date_in` names. Made once for a batch of rows, so a
 /// batch converts each row's time once instead of three times.
@@ -33,23 +33,26 @@ pub(crate) fn friendly_date_in(s: String, days: &Days) -> String {
     if !crate::date_format::current().relative() { return s; }
     let (today, yest) = (&days.today, &days.yest);
     match s.get(..10) {
-        Some(d) if s.len() >= 16 && today.get(..10) == Some(d) => tf!("Сегодня, {}", "Today, {}", ar: "اليوم، {}", ja: "今日 {}", pt: "Hoje, {}", zh: "今天 {}", es: "Hoy, {}", de: "Heute, {}", fr: "Aujourd’hui, {}", tr: "Bugün, {}", tw: "今天 {}", uk: "Сьогодні, {}", pl: "Dzisiaj, {}", &s[11..]),
-        Some(d) if s.len() >= 16 && yest.get(..10) == Some(d) => tf!("Вчера, {}", "Yesterday, {}", ar: "أمس، {}", ja: "昨日 {}", pt: "Ontem, {}", zh: "昨天 {}", es: "Ayer, {}", de: "Gestern, {}", fr: "Hier, {}", tr: "Dün, {}", tw: "昨天 {}", uk: "Учора, {}", pl: "Wczoraj, {}", &s[11..]),
+        Some(d) if s.len() >= 16 && today.get(..10) == Some(d) => trf!("rust_explorer.today_2", &s[11..]),
+        Some(d) if s.len() >= 16 && yest.get(..10) == Some(d) => trf!("rust_explorer.yesterday_2", &s[11..]),
         _ => s,
     }
 }
 
 /// "3 items" with the right plural: the status line counts rows and the selection.
 pub(crate) fn items_text(k: usize) -> String {
-    match lang!() {
-        Lang::Ru => match (k % 10, k % 100) {
-            (1, x) if x != 11 => format!("{k} объект"),
-            (2..=4, x) if !(12..=14).contains(&x) => format!("{k} объекта"),
+    use winrust_common::plural::{PluralForm, category};
+    let lang = lang!();
+    let form = category(lang, k as u64);
+    match lang {
+        Lang::Ru => match form {
+            PluralForm::One => format!("{k} объект"),
+            PluralForm::Few => format!("{k} объекта"),
             _ => format!("{k} объектов"),
         },
-        Lang::Uk => match (k % 10, k % 100) {
-            (1, x) if x != 11 => format!("{k} об'єкт"),
-            (2..=4, x) if !(12..=14).contains(&x) => format!("{k} об'єкти"),
+        Lang::Uk => match form {
+            PluralForm::One => format!("{k} об'єкт"),
+            PluralForm::Few => format!("{k} об'єкти"),
             _ => format!("{k} об'єктів"),
         },
         Lang::Ja => format!("{k} 個の項目"),
@@ -61,18 +64,22 @@ pub(crate) fn items_text(k: usize) -> String {
         Lang::Fr => format!("{k} élément{}", if k == 1 { "" } else { "s" }),
         Lang::De => format!("{k} Element{}", if k == 1 { "" } else { "e" }),
         Lang::Es => format!("{k} elemento{}", if k == 1 { "" } else { "s" }),
-        Lang::Pl => match (k, k % 10, k % 100) {
-            (1, _, _) => format!("{k} element"),
-            (_, 2..=4, x) if !(12..=14).contains(&x) => format!("{k} elementy"),
+        Lang::Pl => match form {
+            PluralForm::One => format!("{k} element"),
+            PluralForm::Few => format!("{k} elementy"),
             _ => format!("{k} elementów"),
         },
-        Lang::Ar => match (k, k % 100) {
-            (1, _) => format!("{k} عنصر"),
-            (2, _) => format!("{k} عنصران"),
-            (_, 3..=10) => format!("{k} عناصر"),
-            (_, 11..=99) => format!("{k} عنصرًا"),
-            _ => format!("{k} عنصر"),
+        Lang::Ar => match form {
+            PluralForm::One => format!("{k} عنصر"),
+            PluralForm::Two => format!("{k} عنصران"),
+            PluralForm::Few => format!("{k} عناصر"),
+            PluralForm::Many => format!("{k} عنصرًا"),
+            PluralForm::Zero | PluralForm::Other => format!("{k} عنصر"),
         },
+        Lang::Id => format!("{k} item"),
+        Lang::Nl => format!("{k} item{}", if k == 1 { "" } else { "s" }),
+        Lang::It => format!("{k} element{}", if k == 1 { "o" } else { "i" }),
+        Lang::Lo => format!("{k} ລາຍການ"),
         Lang::En | Lang::Cs => format!("{k} item{}", if k == 1 { "" } else { "s" }),
     }
 }
@@ -100,11 +107,11 @@ pub(crate) unsafe fn clear_below_rows(list: HWND, dc: HDC, cr: RECT, count: isiz
 }
 
 /// The name a details row shows for `name`: of a search hit, which is an absolute path, only the file name.
-pub(crate) fn row_title(name: &str, drives: bool) -> String {
+pub(crate) fn row_title(name: &str, drives: bool, is_dir: bool) -> String {
     if drives { return drive_text(name, 0); }
     let p = Path::new(name);
     let file = if p.is_absolute() { p.file_name().map(|n| n.to_string_lossy()) } else { None };
-    crate::shown_name(file.as_deref().unwrap_or(name), false)
+    crate::shown_name(file.as_deref().unwrap_or(name), false, is_dir)
 }
 
 /// Width of the usage bar in This PC's "Free space" column.
@@ -134,16 +141,12 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
     let mut cr: RECT = std::mem::zeroed();
     GetClientRect(list, &mut cr);
     thread_local! {
-        static LIST_METRICS: Cell<(isize, [i32; 5], isize, i32, i32)> = const { Cell::new((0, [0; 5], 0, 0, 0)) };
+        static LIST_METRICS: Cell<(isize, Widths, isize, i32, i32)> = const { Cell::new((0, [0; 6], 0, 0, 0)) };
     }
     let fetch_metrics = || {
-        let cw = [
-            SendMessageW(list, LVM_GETCOLUMNWIDTH, 0, 0) as i32,
-            SendMessageW(list, LVM_GETCOLUMNWIDTH, 1, 0) as i32,
-            SendMessageW(list, LVM_GETCOLUMNWIDTH, 2, 0) as i32,
-            SendMessageW(list, LVM_GETCOLUMNWIDTH, 3, 0) as i32,
-            SendMessageW(list, LVM_GETCOLUMNWIDTH, 4, 0) as i32,
-        ];
+        // Always reserve the Path slot in the paint snapshot so header and rows share one set of edges.
+        let mut cw = widths_now(list);
+        if !search_paths() { cw[1..].rotate_right(1); }
         let himl = SendMessageW(list, LVM_GETIMAGELIST, LVSIL_SMALL as usize, 0);
         let (mut iw, mut ih) = (0, 0);
         ImageList_GetIconSize(himl as _, &mut iw, &mut ih);
@@ -187,17 +190,17 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
                 text(dc, "\u{E8B7}", rc(0, mid - sc(40), cr.right, mid + sc(10)), mix(listbg(), pal().dim, 0.5), DT_CENTER);
                 SelectObject(dc, f_txt);
                 let msg = if crate::listing::loading() {
-                    t!("Загрузка…", "Loading…", ja: "読み込み中…", pt: "Carregando…", zh: "正在加载…", cs: "Načítání…", es: "Cargando…", de: "Wird geladen…", fr: "Chargement…", tr: "Yükleniyor…", tw: "載入中…", ko: "불러오는 중…", uk: "Завантаження…", ar: "جارٍ التحميل…", pl: "Ładowanie…")
+                    tr!("rust_explorer.loading_3")
                 } else if SEARCHING.with_borrow(|s| s.is_some()) {
                     if crate::finding::search_live() {
-                        t!("Поиск…", "Searching…", ar: "جارٍ البحث…", ja: "検索中…", pt: "Procurando…", zh: "正在搜索…", es: "Buscando…", de: "Suche…", fr: "Recherche en cours…", tr: "Aranıyor…", tw: "搜尋中…", ko: "검색 중…", uk: "Пошук…", pl: "Wyszukiwanie…")
+                        tr!("rust_explorer.searching")
                     } else {
-                        t!("Ничего не найдено", "Nothing found", ar: "لم يتم العثور على شيء", ja: "何も見つかりません", pt: "Nada encontrado", zh: "未找到任何内容", es: "No se encontró nada", de: "Nichts gefunden", fr: "Aucun résultat", tr: "Bir şey bulunamadı", tw: "找不到任何項目", ko: "검색 결과가 없습니다", uk: "Нічого не знайдено", pl: "Nic nie znaleziono")
+                        tr!("rust_explorer.nothing_found")
                     }
                 } else if ST.with(|c| c.try_borrow().is_ok_and(|s| crate::is_network(&s.dir))) {
-                    t!("Компьютеры не найдены. Возможно, сетевое обнаружение выключено", "No computers found. Network discovery may be turned off", ar: "لم يتم العثور على أجهزة كمبيوتر. قد يكون اكتشاف الشبكة متوقفًا", ja: "コンピューターが見つかりません。ネットワーク探索が無効になっている可能性があります", pt: "Nenhum computador encontrado. A descoberta de rede pode estar desativada", zh: "未找到计算机。网络发现可能已关闭", cs: "Nebyly nalezeny žádné počítače. Zjišťování sítě může být vypnuté", es: "No se encontraron equipos. Es posible que la detección de redes esté desactivada", de: "Keine Computer gefunden. Die Netzwerkerkennung ist möglicherweise ausgeschaltet", fr: "Aucun ordinateur trouvé. La découverte de réseau est peut-être désactivée", tr: "Bilgisayar bulunamadı. Ağ bulma kapalı olabilir", tw: "找不到電腦。網路探索可能已關閉", ko: "컴퓨터를 찾을 수 없습니다. 네트워크 검색이 꺼져 있을 수 있습니다", uk: "Комп'ютери не знайдено. Можливо, мережеве виявлення вимкнено", pl: "Nie znaleziono komputerów. Odnajdowanie sieci może być wyłączone")
+                    tr!("rust_explorer.no_computers_found_network_discovery_may")
                 } else {
-                    t!("Эта папка пуста", "This folder is empty", ar: "هذا المجلد فارغ", ja: "このフォルダーは空です", pt: "Esta pasta está vazia", zh: "此文件夹为空", es: "Esta carpeta está vacía", de: "Dieser Ordner ist leer", fr: "Ce dossier est vide", tr: "Bu klasör boş", tw: "此資料夾是空的", ko: "이 폴더는 비어 있습니다", uk: "Ця тека порожня", pl: "Ten folder jest pusty")
+                    tr!("rust_explorer.this_folder_is_empty")
                 };
                 text(dc, msg, rc(0, mid + sc(14), cr.right, mid + sc(40)), pal().dim, DT_CENTER);
                 SelectObject(dc, of);
@@ -217,25 +220,25 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             let row = ST.with(|c| {
                 let st = c.try_borrow().ok()?;
                 let r = st.rows.get(i)?;
-                let fetch = (r.icon < 0 && !r.hdr).then(|| (st.dir.clone(), r.name.clone(), r.dir));
-                Some((r.name.clone(), r.dir, r.shown_time(), r.size, r.avail, r.icon, r.hdr, fetch))
+                Some((r.clone(), (r.icon < 0 && !r.hdr).then(|| st.dir.clone())))
             });
-            let Some((name, is_dir, time, size, avail, mut icon, hdr, fetch)) = row else { return CDRF_DODEFAULT as isize };
-            if let Some((dir, fname, fdir)) = fetch {
-                icon = icon_soon(GetParent(list), &dir, i, &fname, fdir);
-            }
-            let clip = if hdr || !clipcue::any() { clipcue::NONE } else { clipcue::state(&ST.with_borrow(|st| crate::exact::row_path(&st.dir, &name))) };
+            let Some((row, fetch)) = row else { return CDRF_DODEFAULT as isize };
+            let icon = if let Some(dir) = fetch { icon_soon(GetParent(list), &dir, i, &row.name, row.dir) } else { row.icon };
+            let clip = if row.hdr || !clipcue::any() { clipcue::NONE } else { clipcue::state(&ST.with_borrow(|st| crate::exact::row_path(&st.dir, &row.name))) };
             let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
             SendMessageW(list, LVM_GETITEMRECT, i, &mut r as *mut _ as isize);
             let right = fitted::rows_right(list, cr.right);
             let base = listbg();
-            let row_bg = zebra::stripe_bg(base, winrust_common::style::style().light(), zebra::on(), i, hdr);
+            let row_bg = zebra::stripe_bg(base, winrust_common::style::style().light(), zebra::on(), i, row.hdr);
             let row_r = rc(0, r.top, cr.right, r.bottom);
             fill_rect_solid(dc, &row_r, row_bg);
-            if hdr {
-                // a group heading: a chevron (folded / unfolded) and its name in the accent colour, never highlighted
-                let folded = ST.with_borrow(|st| st.collapsed.contains(&name[1..]));
-                draw_group_heading(dc, rc(r.left, r.top, right, r.bottom), &name[1..], folded, ROWHOT.get() == i as isize);
+            if row.hdr {
+                // a group heading: left chevron folds, title/middle selects all items in the group
+                let folded = ST.with_borrow(|st| st.collapsed.contains(&row.name[1..]));
+                let area = rc(r.left, r.top, right, r.bottom);
+                let is_hot = ROWHOT.get() == i as isize;
+                let geom = details_heading_geom(list, area);
+                draw_group_heading(dc, area, &row.name[1..], folded, is_hot, is_hot && HDR_CHEV_HOT.get(), geom);
                 return CDRF_SKIPDEFAULT as isize;
             }
             let sel = SendMessageW(list, LVM_GETITEMSTATE, i, (LVIS_SELECTED | LVIS_DROPHILITED) as isize) as u32 & (LVIS_SELECTED | LVIS_DROPHILITED) != 0; // or a drag is over it
@@ -254,47 +257,28 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             if checks::on() && !drives && (sel || hot) { checks::draw(dc, checks::row_box(r.left, pill), sel); }
             // columns from the header widths cached in CDDS_PREPAINT (left of the row = minus the horizontal scroll)
             let (_, cw, himl, iw, ih) = get_metrics();
-            let x = [r.left, r.left + cw[0], r.left + cw[0] + cw[1], r.left + cw[0] + cw[1] + cw[2], r.left + cw[0] + cw[1] + cw[2] + cw[3]];
+            let name_end = r.left + cw[0];
             let seen = |r: RECT| RectVisible(dc, &r) != 0; // a dragged divider repaints only what is right of it
-            let icon_seen = icon >= 0 && seen(rc(0, r.top, x[0] + icon_x() + iw, r.bottom));
-            if icon_seen && clip == clipcue::CUT { draw_dimmed(himl, icon, dc, x[0] + icon_x(), (pill.top + pill.bottom - ih) / 2, iw, ih); } // a cut file waits half-faded, like in Explorer
-            else if icon_seen { ImageList_Draw(himl as _, icon, dc, x[0] + icon_x(), (pill.top + pill.bottom - ih) / 2, ILD_TRANSPARENT); }
+            let icon_seen = icon >= 0 && seen(rc(0, r.top, r.left + icon_x() + iw, r.bottom));
+            if icon_seen && clip == clipcue::CUT { draw_dimmed(himl, icon, dc, r.left + icon_x(), (pill.top + pill.bottom - ih) / 2, iw, ih); } // a cut file waits half-faded, like in Explorer
+            else if icon_seen { ImageList_Draw(himl as _, icon, dc, r.left + icon_x(), (pill.top + pill.bottom - ih) / 2, ILD_TRANSPARENT); }
             let (f_name, f_det) = list_fonts();
             SetBkMode(dc, TRANSPARENT as i32);
-            let of = SelectObject(dc, f_name as HFONT);
-            let shown = row_title(&name, drives);
+            let name_font = list_name_font(f_name, hot);
+            let of = SelectObject(dc, name_font as HFONT);
+            let shown = row_title(&row.name, drives, row.dir);
             if EDIT_ROW.get() == i as isize {
                 let er = EDIT_RECT.get();
                 let frame = rc(er.left - sc(5), er.top - sc(3), er.right + sc(5), er.bottom + sc(3));
                 fill(dc, frame, pal().line, sc(5));
                 fill(dc, rc(frame.left + 1, frame.top + 1, frame.right - 1, frame.bottom - 1), self::pill(), sc(4));
                 fill(dc, rc(frame.left + 1, frame.bottom - sc(2), frame.right - 1, frame.bottom), pal().accent, sc(2));
-            } else if seen(rc(x[0], r.top, x[1], r.bottom)) {
-                text(dc, &shown, rc(x[0] + icon_x() + iw + sc(12), pill.top, x[1] - sc(8), pill.bottom), clipcue::ink(pal().text, card, clip), DT_LEFT);
+            } else if seen(rc(r.left, r.top, name_end, r.bottom)) {
+                text(dc, &shown, rc(r.left + icon_x() + iw + sc(12), pill.top, name_end - sc(8), pill.bottom), clipcue::ink(pal().text, card, clip), DT_LEFT);
             }
             SelectObject(dc, f_det as HFONT);
             let dim = clipcue::ink(if sel { mix(pal().dim, pal().text, 0.45) } else { pal().dim }, card, clip);
-            let details = if drives { drive_text(&name, 1) } else { friendly_date(time) };
-            text(dc, &details, rc(x[1] + sc(CELL_LEFT), pill.top, x[2] - sc(CELL_RIGHT), pill.bottom), dim, DT_LEFT);
-            if let Some(cap) = if drives { drive_info(&name).and_then(|d| d.2) } else { None } {
-                // how full the drive is, right of its free space; a column too narrow for both keeps the number
-                let (right, mid) = (x[2] - sc(10), (pill.top + pill.bottom) / 2);
-                if x[1] + sc(20) + label_width(dc, &details) <= right - sc(USAGE_W) {
-                    usage_bar(dc, rc(right - sc(USAGE_W), mid - sc(3), right, mid - sc(3) + sc(7)), card, cap);
-                }
-            }
-            let kind = if drives { drive_text(&name, 2) } else { type_text(&name, is_dir) };
-            text(dc, &kind, rc(x[2] + sc(CELL_LEFT), pill.top, x[3] - sc(CELL_RIGHT), pill.bottom), dim, DT_LEFT | DT_PATH_ELLIPSIS);
-            if cw[3] > 0 {
-                let value = if drives { Some(drive_text(&name, 3)) } else if size != SIZE_UNKNOWN {
-                    Some(size_text(size))
-                } else if is_dir { smart::preview(&name) } else { None };
-                if let Some(value) = value { text(dc, &value, size_cell(RECT { right: x[4].min(pill.right), ..pill }, cw[3]), dim, DT_RIGHT); }
-            }
-            if cw[4] > 0 {
-                let av = crate::availability::text(avail);
-                if !av.is_empty() { text(dc, av, rc(x[4] + sc(CELL_LEFT), pill.top, x[4] + cw[4] - sc(CELL_RIGHT), pill.bottom), dim, DT_LEFT | DT_END_ELLIPSIS); }
-            }
+            columns::draw_details(dc, pill, name_end, cw, &row, drives, (dim, card));
             SelectObject(dc, of);
             CDRF_SKIPDEFAULT as isize
         }

@@ -2,7 +2,7 @@
 use super::{Evt, field};
 use std::{cell::Cell, cmp::Ordering, ptr::null};
 use windows_sys::Win32::{Foundation::{FILETIME, SYSTEMTIME}, System::Time::*};
-use winrust_common::t;
+use winrust_common::tr;
 
 const TIME: usize = 1;
 thread_local!(static SORT: Cell<(usize, bool)> = const { Cell::new((TIME, false)) }); // column, ascending; the newest event first
@@ -59,11 +59,11 @@ pub(super) fn local_time(s: &str) -> String {
 
 pub(super) fn level(n: &str) -> &'static str {
     match n {
-        "1" => t!("Критический", "Critical", ar: "حرج", zh: "关键", tw: "重大", uk: "Критичний", es: "Crítico", fr: "Critique", de: "Kritisch", tr: "Kritik", pl: "Krytyczny"),
-        "2" => t!("Ошибка", "Error", ar: "خطأ", zh: "错误", tw: "錯誤", uk: "Помилка", es: "Error", fr: "Erreur", de: "Fehler", tr: "Hata", pl: "Błąd"),
-        "3" => t!("Предупреждение", "Warning", ar: "تحذير", zh: "警告", tw: "警告", uk: "Попередження", es: "Advertencia", fr: "Avertissement", de: "Warnung", tr: "Uyarı", pl: "Ostrzeżenie"),
-        "5" => t!("Подробно", "Verbose", ar: "مفصّل", zh: "详细", tw: "詳細", uk: "Докладно", es: "Detallado", fr: "Commentaires", de: "Ausführlich", tr: "Ayrıntılı", pl: "Pełne"),
-        _ => t!("Сведения", "Information", ar: "المعلومات", zh: "信息", tw: "資訊", uk: "Відомості", es: "Información", fr: "Informations", de: "Informationen", tr: "Bilgi", pl: "Informacje"),
+        "1" => tr!("wintools.critical"),
+        "2" => tr!("wintools.error"),
+        "3" => tr!("wintools.warning"),
+        "5" => tr!("wintools.verbose"),
+        _ => tr!("wintools.information"),
     }
 }
 

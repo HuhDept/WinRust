@@ -65,11 +65,10 @@ pub(crate) fn show(raw_id: &str, ignore_fullscreen: bool) -> bool {
     if !ignore_fullscreen && i18n::install::is_fullscreen_or_busy() {
         return false;
     }
-    if !bar_dir().join("topbar.exe").is_file() {
-        if show_windows_toast(&notice).is_ok() {
+    if !bar_dir().join("topbar.exe").is_file()
+        && show_windows_toast(&notice).is_ok() {
             return true;
         }
-    }
     show_custom_popup(&notice);
     true
 }

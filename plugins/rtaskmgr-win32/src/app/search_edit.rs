@@ -3,8 +3,8 @@ use std::ptr::{null, null_mut};
 use winapi::{shared::windef::{HFONT, HWND}, um::winuser::*};
 use winrust_common::Lang;
 
-/// Horizontal padding inside the search box: 10 logical px on the left, 34 on the right for the icon, plus edit margins.
-pub(crate) const SEARCH_PAD_LOGICAL: f64 = 58.0;
+/// Horizontal padding inside the search box: 12 logical px on the left, 34 on the right for the icon, plus edit margins.
+pub(crate) const SEARCH_PAD_LOGICAL: f64 = (2 * super::tok::control::TEXT_PAD + super::tok::control::ICON_SLOT) as f64;
 pub(crate) const SEARCH_MIN_LOGICAL: f64 = 160.0;
 pub(crate) const SEARCH_MAX_LOGICAL: f64 = 440.0;
 
@@ -24,7 +24,11 @@ pub(crate) fn search_placeholder_for(l: Lang) -> &'static str {
         Lang::Ko => "이름, 게시자 또는 PID를 입력하여 검색",
         Lang::Uk => "Введіть назву, видавця або PID для пошуку",
         Lang::Ar => "اكتب اسمًا أو ناشرًا أو PID للبحث",
+        Lang::Lo => "ພິມຊື່, ຜູ້ຜະລິດ ຫຼື PID ເພື່ອຊອກຫາ",
         Lang::Pl => "Wpisz nazwę, wydawcę lub PID, aby wyszukać",
+        Lang::Id => "Ketik nama, penerbit, atau PID untuk mencari",
+        Lang::Nl => "Typ een naam, uitgever of PID om te zoeken",
+        Lang::It => "Digita un nome, un editore o un PID per cercare",
     }
 }
 
@@ -44,7 +48,11 @@ pub(crate) fn search_short_placeholder_for(l: Lang) -> &'static str {
         Lang::Ko => "검색…",
         Lang::Uk => "Пошук…",
         Lang::Ar => "بحث…",
+        Lang::Lo => "ຊອກຫາ…",
         Lang::Pl => "Szukaj…",
+        Lang::Id => "Cari…",
+        Lang::Nl => "Zoeken…",
+        Lang::It => "Cerca…",
     }
 }
 
@@ -81,7 +89,7 @@ pub(crate) fn new_search_edit(parent: HWND, cue: &str, font: Option<HFONT>) -> n
     } else {
         edit.set_font(nwg::Font::global_default().as_ref());
     }
-    edit.set_placeholder_text(Some(cue));
+    edit.set_placeholder_text(Some(&winrust_common::bidi::display(cue)));
     edit
 }
 
@@ -92,9 +100,10 @@ mod tests {
     use winapi::shared::windef::RECT;
     use winapi::um::wingdi::{CreateBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, SelectObject};
 
-    const ALL_LANGS: [Lang; 14] = [
+    const ALL_LANGS: [Lang; 19] = [
         Lang::En, Lang::Ru, Lang::Ja, Lang::Pt, Lang::Zh, Lang::Cs, Lang::Es,
-        Lang::De, Lang::Fr, Lang::Tr, Lang::ZhTw, Lang::Ko, Lang::Uk, Lang::Pl,
+        Lang::De, Lang::Fr, Lang::Tr, Lang::ZhTw, Lang::Ko, Lang::Uk, Lang::Ar,
+        Lang::Pl, Lang::Id, Lang::Nl, Lang::It, Lang::Lo,
     ];
 
     #[test]
@@ -139,7 +148,7 @@ mod tests {
                 let dc = CreateCompatibleDC(null_mut());
                 let bmp = CreateBitmap(16, 16, 1, 32, null_mut());
                 let old = SelectObject(dc, bmp as _);
-                let g = G { dc, seen: std::ptr::null_mut(), s: scale, th: theme(true), fonts: &fonts };
+                let g = G { dc, seen: std::ptr::null_mut(), s: scale, th: theme(true), gdiplus: &crate::ui::GdiPlus::start(), fonts: &fonts };
                 let pad = (SEARCH_PAD_LOGICAL * scale).round() as i32;
                 for l in ALL_LANGS {
                     let full = search_placeholder_for(l);

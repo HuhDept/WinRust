@@ -29,7 +29,7 @@ mod nav_tests {
         let _spacing = crate::compact::TESTING.lock().unwrap_or_else(|e| e.into_inner());
         set_dpi(96);
         NAVSCROLL.set(0);
-        let item = |path: &str, glyph: &'static str| NavItem { title: path.into(), path: path.into(), glyph, cap: None, sec: None };
+        let item = |path: &str, glyph: &'static str| NavItem { title: path.into(), path: path.into(), glyph, cap: None, sec: None, depth: 0 };
         NAV.with_borrow_mut(|n| *n = vec![
             item("", ""), // 0: Quick access heading
             item(r"C:\Users\me", "\u{E80F}"), // 1: Home
@@ -63,7 +63,7 @@ mod nav_tests {
 
 #[cfg(test)]
 mod rename_tests {
-    use super::{has_invalid_name_chars, stem_utf16_len};
+    use super::{has_invalid_name_chars, rename_box, stem_utf16_len};
 
     #[test]
     fn selects_stem_for_files_and_full_name_for_dirs_and_dotfiles() {
@@ -74,6 +74,30 @@ mod rename_tests {
         assert_eq!(stem_utf16_len("v0.8.3", true), 6);
         assert_eq!(stem_utf16_len("新建文档.txt", false), 4);
         assert_eq!(stem_utf16_len(r"C:\v1.0\report.pdf", false), 6); // a search hit
+    }
+
+    #[test]
+    fn hidden_extensions_never_reach_the_rename_edit_or_its_commit() {
+        use crate::hide_ext::{ExtMode, force_for_test};
+        use crate::navigate::display_label;
+        let _h = force_for_test(ExtMode::Hide, false);
+        assert_eq!(display_label("report.txt", false, false, false), "report");
+        assert_eq!(display_label(r"C:\d\report.txt", false, true, false), "report");
+        for (row, is_dir, want_text, want_stem) in [
+            ("report.txt", false, "report.txt", 6),
+            (r"C:\Users\me\Documents\report.txt", false, "report.txt", 6),
+            ("照片 😀.txt", false, "照片 😀.txt", 5), // 😀 takes two UTF-16 code units
+            ("photos.2024", true, "photos.2024", 11),
+            (".gitignore", false, ".gitignore", 10),
+            ("Steam.lnk", false, "Steam.lnk", 5),
+        ] {
+            let (text, stem) = rename_box(row, is_dir);
+            assert_eq!((text.as_str(), stem), (want_text, want_stem), "{row:?}");
+            let dot = want_text.rfind('.').filter(|&i| i > 0);
+            let stem_text = if is_dir { want_text } else { dot.map_or(want_text, |i| &want_text[..i]) };
+            let selected: Vec<u16> = text.encode_utf16().take(stem).collect();
+            assert_eq!(selected, stem_text.encode_utf16().collect::<Vec<_>>(), "{row:?}");
+        }
     }
 
     #[test]
@@ -214,11 +238,11 @@ mod heading_tests {
             wc.lpszClassName = cls.as_ptr();
             RegisterClassW(&wc);
             let h = CreateWindowExW(0, cls.as_ptr(), ptr::null(), WS_POPUP, 0, 0, 900, 600, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
-            let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | LVS_ICON, 0, 0, 800, 500, h, ptr::null_mut(), inst, ptr::null());
+            let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | LVS_ICON | LVS_SHAREIMAGELISTS, 0, 0, 800, 500, h, ptr::null_mut(), inst, ptr::null());
             let gl = ImageList_Create(thumb(), thumb(), ILC_COLOR32, 4, 4);
             SendMessageW(list, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, gl as isize);
             ST.with_borrow_mut(|st| st.groups = vec!["Today".into(), "Yesterday".into()]);
-            ST.with_borrow_mut(|st| st.rows = (0..400).map(|i| crate::Row { avail: 0, display_date: None, name: format!("f{i}"), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: false, grp: i / 200 }).collect());
+            ST.with_borrow_mut(|st| st.rows = (0..400).map(|i| crate::Row { avail: 0, display_date: None, name: format!("f{i}"), dir: false, size: 0, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: i / 200 }).collect());
             let paint = || {
                 let screen = GetDC(ptr::null_mut());
                 let dc = CreateCompatibleDC(screen);
@@ -293,7 +317,7 @@ mod heading_tests {
             SendMessageW(list, LVM_INSERTCOLUMNW, 0, &col as *const _ as isize);
             ST.with_borrow_mut(|st| {
                 (st.main_list, st.thumbs, st.dir) = (list, false, "C:\\x".into());
-                st.rows = (0..3).map(|i| crate::Row { avail: 0, display_date: None, name: format!("f{i}"), dir: false, size: 0, time: 0, icon: -1, thumb: -2, hdr: i == 2, grp: -1 }).collect();
+                st.rows = (0..3).map(|i| crate::Row { avail: 0, display_date: None, name: format!("f{i}"), dir: false, size: 0, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: i == 2, grp: -1 }).collect();
             });
             SendMessageW(list, LVM_SETITEMCOUNT, 3, 0);
             let selected = || [0, 1, 2].map(|i| SendMessageW(list, LVM_GETITEMSTATE, i, LVIS_SELECTED as isize) != 0);
@@ -457,7 +481,7 @@ mod heading_tests {
             let rows: Vec<crate::Row> = (0..600).map(|i| crate::Row { avail: 0,
                 display_date: None,
                 name: if i % 3 == 0 { format!("link_{i}.lnk") } else { format!("doc_{i}.txt") },
-                dir: false, size: 128, time: 0, icon: -1, thumb: -2, hdr: false, grp: i / 150,
+                dir: false, size: 128, time: 0, created: 0, duration: None, icon: -1, thumb: -2, hdr: false, grp: i / 150,
             }).collect();
             let prev = ST.with_borrow_mut(|st| {
                 let old = (st.dir.clone(), std::mem::take(&mut st.rows), std::mem::take(&mut st.groups), st.list, st.main_list, st.glist, st.thumbs, st.grouped_icons);
@@ -712,11 +736,14 @@ mod heading_tests {
         unsafe {
             init_scale();
             let inst = GetModuleHandleW(ptr::null());
-            let h = CreateWindowExW(0, w("STATIC").as_ptr(), ptr::null(), WS_POPUP, 0, 0, 900, 820, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
+            let h = CreateWindowExW(0, w("STATIC").as_ptr(), ptr::null(), WS_POPUP, 0, 0, 900, 1020, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
             let glist = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | WS_VISIBLE | LVS_ICON | LVS_SHAREIMAGELISTS, 0, 0, 820, 760, h, ptr::null_mut(), inst, ptr::null());
             let himl = ImageList_Create(32, 32, ILC_COLOR32, 4, 4);
             SendMessageW(glist, LVM_SETIMAGELIST, LVSIL_NORMAL as usize, himl as isize);
-            // Five groups of 72: G0 tail visible above the folded G1, seed block in G2, G4 head
+            // The viewport and icons have fixed pixel sizes. Set the grid in the
+            // same units so both edge groups fit even at high display scaling.
+            SendMessageW(glist, LVM_SETICONSPACING, 0, (76 << 16) | 76);
+            // G0 tail visible above the folded G1, seed block in G2, G4 head
             // visible below the folded G3 — apart stays true whichever outside group folds.
             for (i, title) in ["Group0", "Group1", "Group2", "Group3", "Group4"].iter().enumerate() {
                 let mut text = w(title);
@@ -730,13 +757,23 @@ mod heading_tests {
                 g.state = LVGS_COLLAPSIBLE | if i == 1 || i == 3 { LVGS_COLLAPSED } else { 0 };
                 SendMessageW(glist, LVM_INSERTGROUP, usize::MAX, &g as *const _ as isize);
             }
-            for i in 0..360usize {
+            // Extra content above group 0 leaves room to restore the seed's scroll position
+            // after folding, even when Windows clamps the list's scroll offset.
+            let mut prefix_title = w("Prefix");
+            let mut prefix: LVGROUP = std::mem::zeroed();
+            prefix.cbSize = size_of::<LVGROUP>() as u32;
+            prefix.mask = LVGF_HEADER | LVGF_GROUPID;
+            prefix.pszHeader = prefix_title.as_mut_ptr();
+            prefix.cchHeader = 6;
+            prefix.iGroupId = 6;
+            SendMessageW(glist, LVM_INSERTGROUP, 0, &prefix as *const _ as isize);
+            for i in 0..432usize {
                 let mut text = w(&format!("f{i}"));
                 let mut it: LVITEMW = std::mem::zeroed();
                 it.mask = LVIF_TEXT | LVIF_GROUPID | LVIF_IMAGE;
                 it.iItem = i as i32;
                 it.pszText = text.as_mut_ptr();
-                it.iGroupId = match i { 0..72 => 1, 72..144 => 2, 144..192 => 3, 192..252 => 4, _ => 5 };
+                it.iGroupId = match i { 0..72 => 1, 72..144 => 2, 144..192 => 3, 192..252 => 4, 252..360 => 5, _ => 6 };
                 it.iImage = I_IMAGENONE;
                 SendMessageW(glist, LVM_INSERTITEMW, 0, &it as *const _ as isize);
             }
@@ -748,13 +785,15 @@ mod heading_tests {
             assert_ne!(SendMessageW(glist, LVM_ISITEMVISIBLE, 71, 0), 0, "group 0 tail must be visible");
             assert_ne!(SendMessageW(glist, LVM_ISITEMVISIBLE, 170, 0), 0, "the seed must be visible");
             assert_ne!(SendMessageW(glist, LVM_ISITEMVISIBLE, 252, 0), 0, "group 4 head must be visible");
-            let pitch = SendMessageW(glist, LVM_GETITEMSPACING, 1, 0) & 0xFFFF;
-            let mut st = sample_state(r"C:\Groups", &["f"; 360]).into_inner();
+            // Place the same seed near the top on the next scroll. The small
+            // icon spacing is unrelated to the large-icon group geometry.
+            let seed_scroll = (rect_of(170).top - 40) as isize;
+            let mut st = sample_state(r"C:\Groups", &["f"; 432]).into_inner();
             st.list = glist;
             st.glist = glist;
             st.thumbs = true;
             st.grouped_icons = true;
-            st.groups = vec!["Group0".into(), "Group1".into(), "Group2".into(), "Group3".into(), "Group4".into()];
+            st.groups = vec!["Group0".into(), "Group1".into(), "Group2".into(), "Group3".into(), "Group4".into(), "Prefix".into()];
             st.collapsed.insert("Group1".into());
             st.collapsed.insert("Group3".into());
             for r in &mut st.rows { r.thumb = -2; }
@@ -774,11 +813,12 @@ mod heading_tests {
             thumbq::THUMBS.prune_era(crate::wm::LISTING.bump());
             thumbq::THUMBS.look_at(snap1.0, snap1.1, true);
             set_thumb(top_visible_g0, -2);
-            SendMessageW(glist, LVM_SCROLL, 0, pitch);
+            SendMessageW(glist, LVM_SCROLL, 0, seed_scroll);
             assert_eq!(SendMessageW(glist, LVM_ISITEMVISIBLE, top_visible_g0, 0), 0, "the scroll took the top group-0 row offscreen");
             set_thumb(252, -2);
             MoveWindow(glist, 0, 0, 820, 300, 1); // shrink: the group-4 head leaves the screen, the range changes
             assert_eq!(SendMessageW(glist, LVM_ISITEMVISIBLE, 252, 0), 0, "the resize took the group-4 head offscreen");
+            assert_ne!(SendMessageW(glist, LVM_ISITEMVISIBLE, 170, 0), 0, "the seed stayed on screen");
             handlers::look_at_row(h, 170);
             let snap2 = thumbq::THUMBS.view_snapshot().0;
             assert_ne!(snap2, snap1, "the scroll changed the measured range (generation bump at the same seed)");
@@ -788,7 +828,10 @@ mod heading_tests {
             // Fold group 0: its tail leaves the screen; scroll compensates by the seed item's own
             // displacement so the seed block lands back at the same range, and group 4 keeps the
             // screen split. Seed, (first, last), apart, and n unchanged — only the fold moves.
-            MoveWindow(glist, 0, 0, 820, 760, 1);
+            MoveWindow(glist, 0, 0, 820, 960, 1);
+            SendMessageW(glist, LVM_SCROLL, 0, (rect_of(71).top - 40) as isize);
+            assert_ne!(SendMessageW(glist, LVM_ISITEMVISIBLE, 71, 0), 0, "group 0 tail visible before folding");
+            assert_ne!(SendMessageW(glist, LVM_ISITEMVISIBLE, 252, 0), 0, "group 4 head visible before folding");
             handlers::look_at_row(h, 170);
             let snap3 = thumbq::THUMBS.view_snapshot().0;
             thumbq::THUMBS.prune_era(crate::wm::LISTING.bump());
@@ -945,16 +988,16 @@ mod new_button_tests {
                 ST.with_borrow_mut(|st| st.dir = PathBuf::from(dir));
                 let boundary = sc(1100);
                 for cw in [sc(520), sc(760), boundary - 1] {
-                    let l = layout(cw, 3);
+                    let l = layout_for(cw, 3, false);
                     assert_eq!((l.pill.left, l.pill.right), (sc(12), cw - sc(12)));
                     assert!(l.pill.top > l.search.bottom);
-                    assert_eq!(l.pill.bottom - l.pill.top, sc(36));
-                    assert_eq!(l.pill.bottom + sc(8), chrome_height(cw));
+                    assert_eq!(l.pill.bottom - l.pill.top, sc(28));
+                    assert_eq!(l.pill.bottom + sc(3), chrome_height_for(cw, false));
                 }
-                let wide = layout(boundary, 3);
+                let wide = layout_for(boundary, 3, false);
                 assert_eq!(wide.pill.top, wide.search.top);
                 assert!(wide.pill.right < wide.search.left);
-                assert_eq!(chrome_height(boundary), sc(CHROME_H));
+                assert_eq!(chrome_height_for(boundary, false), sc(CHROME_H));
             }
         }
         set_dpi(96);
@@ -967,7 +1010,7 @@ mod new_button_tests {
             set_dpi(dpi);
             for width in [150, 220, 260, 300, 340, 420, 449, 450, 760, 900, 980, 1099, 1100] {
                 let cw = sc(width);
-                let l = layout(cw, 1);
+                let l = layout_for(cw, 1, false);
                 assert!(l.more.right > l.more.left && l.back.right > l.back.left);
                 if width < 340 { assert_eq!(l.new.right, 0); }
                 for (i, r) in l.cmds.iter().enumerate() {
@@ -1091,16 +1134,17 @@ mod tab_overflow_tests {
                 let cw = sc(width_dip);
                 set_tabs(n, 0);
                 let l = layout(cw, n);
-                let tw = ((cw - sc(12) * 2 - sc(36)) / n as i32 - sc(4)).clamp(sc(44), sc(220));
+                let m = TabMetrics::current();
+                let tw = ((cw - m.pad * 2 - m.reserve_w) / n as i32 - m.gap).clamp(m.min_w, m.max_w);
                 assert_eq!((l.tab_first, l.tab_visible), (0, n), "dpi={dpi} w={width_dip} n={n}");
                 assert_eq!((l.tabs_prev.right, l.tabs_next.right), (0, 0));
                 assert!(!l.can_prev() && !l.can_next());
                 for i in 0..n {
-                    let left = sc(12) + i as i32 * (tw + sc(4));
+                    let left = m.pad + i as i32 * (tw + m.gap);
                     assert_eq!((l.tabs[i].left, l.tabs[i].right), (left, left + tw));
                 }
-                let px = l.tabs[n - 1].right + sc(4);
-                assert_eq!((l.plus.left, l.plus.right), (px, px + sc(26)));
+                let px = l.tabs[n - 1].right + m.gap;
+                assert_eq!((l.plus.left, l.plus.right), (px, px + m.plus_w));
                 assert!(l.plus.right <= cw - sc(12));
             }
         }
@@ -1116,7 +1160,7 @@ mod tab_overflow_tests {
             for width_dip in [0, 40, 80, 120, 150, 220, 300, 400, 520, 760, 790, 900, 1200] {
                 let cw = sc(width_dip);
                 for n in [0, 1, 2, 3, 15, 16, 17, 30, 120] {
-                    let actives: &[usize] = if n == 0 { &[0] } else if n == 1 { &[0] } else { &[0, n / 2, n - 1] };
+                    let actives: &[usize] = if n <= 1 { &[0] } else { &[0, n / 2, n - 1] };
                     for &active in actives {
                         reset_tab_scroll();
                         set_tabs(n, active);
@@ -1223,5 +1267,41 @@ mod tab_overflow_tests {
         assert_eq!(tip_of(TAB + first_vis as i32), format!(r"C:\tab-{first_vis}"));
         set_tabs(0, 0);
         reset_tab_scroll();
+    }
+
+    #[test]
+    fn win11_chrome_places_address_above_command_bar_without_overlap() {
+        for dpi in [96, 144] {
+            set_dpi(dpi);
+            assert_eq!(chrome_height_for(sc(1400), true), sc(CHROME_H) + sc(31));
+            assert_eq!(chrome_height_for(sc(640), true), sc(CHROME_H) + sc(31));
+            for width in [200, 420, 720, 1000, 1400] {
+                let cw = sc(width);
+                let l = layout_for(cw, 2, true);
+                assert!(l.pill.right >= l.pill.left && l.pill.right <= cw, "pill bounds at w={width} dpi={dpi}");
+                if l.back.right > l.back.left {
+                    assert_eq!(l.pill.top, l.back.top, "address pill shares row 2 with nav buttons");
+                    assert!(l.back.right <= l.pill.left);
+                }
+                if l.search.right > l.search.left {
+                    assert_eq!(l.pill.top, l.search.top, "search shares row 2 with address pill");
+                    assert!(l.pill.right <= l.search.left);
+                }
+                // Command bar sits strictly below the address bar on row 3.
+                for r in [&l.new, &l.view, &l.side, &l.more].into_iter().chain(l.cmds.iter()) {
+                    if r.right > r.left {
+                        assert!(r.top >= l.pill.bottom, "command bar below address bar at w={width} dpi={dpi}");
+                        assert!(r.left >= 0 && r.right <= cw, "command bar in bounds at w={width} dpi={dpi}");
+                    }
+                }
+                let row3: Vec<RECT> = [&l.new, &l.view, &l.side, &l.more].into_iter().chain(l.cmds.iter()).copied().filter(|r| r.right > r.left).collect();
+                for (i, a) in row3.iter().enumerate() {
+                    for b in &row3[i + 1..] {
+                        assert!(a.right <= b.left || b.right <= a.left, "row 3 overlap at w={width} dpi={dpi}: ({},{},{},{}) vs ({},{},{},{})", a.left, a.top, a.right, a.bottom, b.left, b.top, b.right, b.bottom);
+                    }
+                }
+            }
+        }
+        set_dpi(96);
     }
 }

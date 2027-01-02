@@ -121,11 +121,10 @@ impl Manifest {
                 return Err("empty screenshot path".into());
             }
         }
-        if let Some(v) = &self.video {
-            if !v.starts_with("https://") {
+        if let Some(v) = &self.video
+            && !v.starts_with("https://") {
                 return Err("video must be an https URL".into());
             }
-        }
         for p in &self.permissions {
             if p.trim().is_empty() {
                 return Err("empty permission".into());
@@ -141,6 +140,21 @@ fn parse_string(value: &str) -> Result<String, String> {
         return Err(format!("expected a quoted string, got: {v}"));
     }
     let inner = &v[1..v.len() - 1];
+    // The closing quote must be the first unescaped one: `"a" "b"` is two strings,
+    // not one string holding `a" "b`, and a trailing backslash escapes the closing quote.
+    let mut escaped = false;
+    for c in inner.chars() {
+        if escaped {
+            escaped = false;
+        } else if c == '\\' {
+            escaped = true;
+        } else if c == '"' {
+            return Err(format!("expected a quoted string, got: {v}"));
+        }
+    }
+    if escaped {
+        return Err(format!("expected a quoted string, got: {v}"));
+    }
     Ok(unescape(inner))
 }
 
@@ -264,6 +278,16 @@ permissions = ["network"]
         let mut bad2 = m.clone();
         bad2.category = "Nope".into();
         assert!(bad2.validate().is_err());
+    }
+
+    #[test]
+    fn a_manifest_string_ends_at_its_closing_quote() {
+        let with_name = |name: &str| Manifest::parse(&SAMPLE.replace("\"Deskpet\"", name));
+        assert_eq!(with_name("\"Desk pet\"").unwrap().name, "Desk pet");
+        assert_eq!(with_name(r#""Desk \"pet\"""#).unwrap().name, "Desk \"pet\"");
+        for bad in [r#""Desk" "pet""#, r#""Desk" trailing ""#, r#""Desk\""#] {
+            assert!(with_name(bad).is_err(), "accepted {bad}");
+        }
     }
 
     #[test]

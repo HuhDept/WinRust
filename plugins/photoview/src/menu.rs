@@ -10,10 +10,10 @@ use windows_sys::Win32::{
         WindowsAndMessaging::*,
     },
 };
-use winrust_common::{live_wallpaper, shortcuts::{self, Action}, t, wallpaper};
+use winrust_common::{live_wallpaper, shortcuts::{self, Action}, tr, wallpaper};
 
 /// The file on screen. The previous picture stays there while the next one decodes: nothing may be done with one not shown yet.
-fn shown() -> Option<PathBuf> {
+pub(crate) fn shown() -> Option<PathBuf> {
     APP.with_borrow(|a| a.files.get(a.idx).filter(|_| a.note != "...").cloned())
 }
 
@@ -83,38 +83,57 @@ pub(crate) fn open(hwnd: HWND, lp: LPARAM) {
         let key = shortcuts::get(a);
         if key.is_none() { a.label().to_string() } else { format!("{}\t{}", a.label(), key.format()) }
     };
-    let copy = t!("Копировать\tCtrl+C", "Copy\tCtrl+C", ja: "コピー\tCtrl+C", pt: "Copiar\tCtrl+C", zh: "复制\tCtrl+C", es: "Copiar\tCtrl+C", de: "Kopieren\tStrg+C", fr: "Copier\tCtrl+C", tr: "Kopyala\tCtrl+C", tw: "複製\tCtrl+C", uk: "Копіювати\tCtrl+C", ar: "نسخ\tCtrl+C", pl: "Kopiuj\tCtrl+C");
-    let folder = t!("Открыть расположение файла", "Open file location", ja: "ファイルの場所を開く", pt: "Abrir local do arquivo", zh: "打开文件所在的位置", es: "Abrir ubicación del archivo", de: "Dateispeicherort öffnen", fr: "Ouvrir l’emplacement du fichier", tr: "Dosya konumunu aç", tw: "開啟檔案位置", uk: "Відкрити розташування файлу", ar: "فتح موقع الملف", pl: "Otwórz lokalizację pliku");
-    let background = t!("Сделать фоновым изображением рабочего стола", "Set as desktop background", ar: "تعيين كخلفية لسطح المكتب", ja: "デスクトップの背景に設定", pt: "Definir como plano de fundo da área de trabalho", zh: "设置为桌面背景", es: "Establecer como fondo de escritorio", de: "Als Desktophintergrund festlegen", fr: "Choisir comme arrière-plan du Bureau", tr: "Masaüstü arka planı olarak ayarla", tw: "設定為桌面背景", uk: "Зробити фоновим зображенням робочого стола", pl: "Ustaw jako tło pulpitu");
-    let show = t!("Слайд-шоу\tF5", "Slide show\tF5", ar: "عرض الشرائح\tF5", ja: "スライド ショー\tF5", pt: "Apresentação de slides\tF5", zh: "幻灯片放映\tF5", cs: "Prezentace\tF5", es: "Presentación\tF5", de: "Diashow\tF5", fr: "Diaporama\tF5", tr: "Slayt gösterisi\tF5", tw: "投影片放映\tF5", ko: "슬라이드 쇼\tF5", uk: "Слайд-шоу\tF5", pl: "Pokaz slajdów\tF5");
+    let copy = tr!("photoview.menu.copy");
+    let folder = tr!("photoview.menu.open_location");
+    let background = tr!("photoview.menu.set_wallpaper");
+    let show = tr!("photoview.menu.slideshow");
+    let rename = tr!("photoview.menu.rename");
+    let dbl_full = tr!("photoview.menu.dblclick_fullscreen");
+    let single = tr!("photoview.menu.single_instance");
+    let crop = tr!("photoview.menu.crop");
     let full = if full::on() {
-        t!("Выйти из полноэкранного режима\tF11", "Exit full screen\tF11", ja: "全画面表示を終了\tF11", pt: "Sair da tela cheia\tF11", zh: "退出全屏\tF11", cs: "Ukončit režim celé obrazovky\tF11", es: "Salir de pantalla completa\tF11", de: "Vollbild beenden\tF11", fr: "Quitter le plein écran\tF11", tr: "Tam ekrandan çık\tF11", tw: "結束全螢幕\tF11", ko: "전체 화면 종료\tF11", uk: "Вийти з повноекранного режиму\tF11", pl: "Zamknij pełny ekran\tF11")
+        tr!("photoview.menu.exit_fullscreen")
     } else {
-        t!("Во весь экран\tF11", "Full screen\tF11", ja: "全画面表示\tF11", pt: "Tela cheia\tF11", zh: "全屏\tF11", cs: "Celá obrazovka\tF11", es: "Pantalla completa\tF11", de: "Vollbild\tF11", fr: "Plein écran\tF11", tr: "Tam ekran\tF11", tw: "全螢幕\tF11", ko: "전체 화면\tF11", uk: "На весь екран\tF11", pl: "Pełny ekran\tF11")
+        tr!("photoview.menu.fullscreen")
     };
-    // None: a line between two groups; `false`: greyed without a picture
+    let zoom200 = tr!("photoview.menu.zoom_200");
+    let free_zoom_lbl = tr!("photoview.menu.free_zoom");
+    let settings_lbl = tr!("photoview.menu.settings");
+    let free_on = APP.with_borrow(|a| a.prefs.free_zoom);
+    // None: a line between two groups; (action, label, enabled, checked)
     let items = [
-        Some((KeyAction::Copy, copy.to_string(), true)),
-        Some((KeyAction::Print, own(Action::PhotoPrint), picture)),
-        Some((KeyAction::Reveal, folder.to_string(), true)),
-        Some((KeyAction::Background, background.to_string(), picture)),
+        Some((KeyAction::Copy, copy.to_string(), true, false)),
+        Some((KeyAction::Print, own(Action::PhotoPrint), picture, false)),
+        Some((KeyAction::Reveal, folder.to_string(), true, false)),
+        Some((KeyAction::Background, background.to_string(), picture, false)),
         None,
-        Some((KeyAction::ActualSize, own(Action::PhotoActualSize), picture)),
-        Some((KeyAction::Fit, own(Action::PhotoFit), picture)),
-        Some((KeyAction::Rotate(true), own(Action::PhotoRotateCw), picture)),
-        Some((KeyAction::Rotate(false), own(Action::PhotoRotateCcw), picture)),
-        Some((KeyAction::Slides, show.to_string(), slides::possible())),
-        Some((KeyAction::FullScreen, full.to_string(), true)),
+        Some((KeyAction::Fit, own(Action::PhotoFit), picture, false)),
+        Some((KeyAction::ActualSize, own(Action::PhotoActualSize), picture, false)),
+        Some((KeyAction::Zoom200, zoom200.to_string(), picture, false)),
+        Some((KeyAction::ToggleFreeZoom, free_zoom_lbl.to_string(), true, free_on)),
+        Some((KeyAction::Rotate(true), own(Action::PhotoRotateCw), picture, false)),
+        Some((KeyAction::Rotate(false), own(Action::PhotoRotateCcw), picture, false)),
+        Some((KeyAction::Crop, crop.to_string(), picture, false)),
+        Some((KeyAction::Slides, show.to_string(), slides::possible(), false)),
+        Some((KeyAction::FullScreen, full.to_string(), true, false)),
         None,
-        Some((KeyAction::Delete, own(Action::PhotoDelete), true)),
+        Some((KeyAction::ToggleDblClickFullscreen, dbl_full.to_string(), true, crate::prefs::dblclick_fullscreen())),
+        Some((KeyAction::ToggleSingleInstance, single.to_string(), true, crate::prefs::single_instance())),
+        Some((KeyAction::Settings, settings_lbl.to_string(), true, false)),
+        None,
+        Some((KeyAction::Rename, rename.to_string(), true, false)),
+        Some((KeyAction::Delete, own(Action::PhotoDelete), true, false)),
     ];
     let cmd = unsafe {
         let m = CreatePopupMenu();
         for (i, item) in items.iter().enumerate() {
             match item {
-                Some((_, label, on)) => AppendMenuW(m, MF_STRING | if *on { 0 } else { MF_GRAYED }, i + 1, wide(label).as_ptr()),
-                None => AppendMenuW(m, MF_SEPARATOR, 0, null()),
-            };
+                Some((_, label, on, checked)) => {
+                    let flags = MF_STRING | if *on { 0 } else { MF_GRAYED } | if *checked { MF_CHECKED } else { 0 };
+                    AppendMenuW(m, flags, i + 1, wide(label).as_ptr());
+                }
+                None => { AppendMenuW(m, MF_SEPARATOR, 0, null()); }
+            }
         }
         let cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd, null());
         DestroyMenu(m);

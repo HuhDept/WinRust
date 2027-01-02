@@ -3,7 +3,7 @@
 //! CREATE_BREAKAWAY_FROM_JOB (Mod Organizer 2, some game launchers) got "access denied" (#2203). No task setting avoids it,
 //! and CreateProcessWithTokenW stays in the caller's job; a process created as a child of sihost.exe is in none.
 
-use super::{elevated, session::session_donors};
+use super::{elevated, session::{donor_elevations, elevated_donor_allowed, session_donors}};
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::{
     Foundation::{CloseHandle, HANDLE},
@@ -18,18 +18,23 @@ use windows_sys::Win32::{
         Threading::{
             CREATE_NEW_CONSOLE, CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT, GetCurrentProcess,
             InitializeProcThreadAttributeList, OpenProcess, OpenProcessToken, PROC_THREAD_ATTRIBUTE_PARENT_PROCESS, PROCESS_CREATE_PROCESS, PROCESS_INFORMATION,
-            PROCESS_QUERY_LIMITED_INFORMATION, ResumeThread, STARTUPINFOEXW, UpdateProcThreadAttribute,
+            PROCESS_QUERY_LIMITED_INFORMATION, ResumeThread, STARTUPINFOEXW, UpdateProcThreadAttribute, WaitForSingleObject,
         },
     },
 };
 
 /// Starts this program again outside the scheduled task's job, with the same command line: true when the caller has to
-/// exit and leave the work to the new copy. False outside such a job, and for an elevated process while UAC is on (the
-/// copy would lose its admin rights). When UAC is off (`EnableLUA = 0`), the session's `sihost.exe` / `explorer.exe`
-/// share the same elevated token, so an elevated caller can relaunch outside the job without losing rights (#3662).
+/// exit and leave the work to the new copy. False outside such a job, and for an elevated process when no elevated
+/// session donor exists (the copy would lose its admin rights). When UAC is off (`EnableLUA = 0`), or every session
+/// donor is elevated (the built-in Administrator with Admin Approval Mode off), the session's `sihost.exe` /
+/// `explorer.exe` share the caller's admin rights, so an elevated caller can relaunch outside the job without losing
+/// them (#3662).
 pub fn leave_job() -> bool {
     let caller_elevated = elevated();
-    if !can_leave_job(caller_elevated, uac_disabled(), closed()) {
+    let donors = session_donors();
+    let elevations = donor_elevations(&donors);
+    let donor_elevated = elevated_donor_allowed(caller_elevated, &elevations);
+    if !can_leave_job(caller_elevated, donor_elevated, closed()) {
         return false;
     }
     let line = unsafe {
@@ -37,7 +42,8 @@ pub fn leave_job() -> bool {
         let len = (0..).take_while(|&i| *p.add(i) != 0).count();
         String::from_utf16_lossy(std::slice::from_raw_parts(p, len))
     };
-    session_donors().into_iter().any(|pid| start_outside(pid, &line, false, None, caller_elevated))
+    donors.into_iter().zip(elevations).filter_map(|(pid, elevation)| (elevation == Some(caller_elevated)).then_some(pid))
+        .any(|pid| start_outside(pid, &line, false, None, caller_elevated))
 }
 
 /// True when UAC is explicitly disabled (`EnableLUA = 0`). Missing or unreadable values stay false (fail-closed).
@@ -45,8 +51,8 @@ pub fn uac_disabled() -> bool {
     crate::reg::get_dword(r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System", "EnableLUA") == Some(0)
 }
 
-pub(super) fn can_leave_job(caller_elevated: bool, uac_off: bool, in_closed_job: bool) -> bool {
-    in_closed_job && (!caller_elevated || uac_off)
+pub(super) fn can_leave_job(caller_elevated: bool, elevated_donor: bool, in_closed_job: bool) -> bool {
+    in_closed_job && (!caller_elevated || elevated_donor)
 }
 
 /// Ensures `start_outside` never drops an elevated caller's rights or escalates an unelevated caller.
@@ -84,18 +90,19 @@ pub(super) fn closed() -> bool {
 /// CreateProcessWithTokenW gives one (a fresh environment, the user's folder, its own console); our own copy keeps ours,
 /// without a console window. False when nothing was started, when `host` is in a job itself (unless `require_outside_job`
 /// is false), or when `host`'s token elevation does not match `want_elevated`.
-pub(super) fn start_under_parent(
+pub(super) fn start_under_parent_wait(
     host: u32,
     line: &str,
     app: bool,
     cwd: Option<&std::path::Path>,
     want_elevated: bool,
     require_outside_job: bool,
-) -> bool {
+    wait_ms: Option<u32>,
+) -> super::SessionWaitOutcome {
     unsafe {
         let parent = OpenProcess(PROCESS_CREATE_PROCESS | PROCESS_QUERY_LIMITED_INFORMATION | READ_CONTROL, 0, host);
         if parent.is_null() {
-            return false;
+            return super::SessionWaitOutcome::NotLaunched;
         }
         let mut inside = 0;
         let donor_in_job = (IsProcessInJob(parent, null_mut(), &mut inside) != 0).then_some(inside != 0);
@@ -111,17 +118,34 @@ pub(super) fn start_under_parent(
             None
         };
         CloseHandle(parent);
+        let outcome = match (&started, wait_ms) {
+            (Some(pi), Some(ms)) => super::session::decode_wait_outcome(WaitForSingleObject(pi.hProcess, ms)),
+            (Some(_), None) => super::SessionWaitOutcome::Exited,
+            (None, _) => super::SessionWaitOutcome::NotLaunched,
+        };
         if let Some(pi) = &started {
             CloseHandle(pi.hProcess);
             CloseHandle(pi.hThread);
         }
-        started.is_some()
+        outcome
     }
 }
 
 /// Starts `line` as a child of `host`, requiring `host` to be outside any job object.
 pub(super) fn start_outside(host: u32, line: &str, app: bool, cwd: Option<&std::path::Path>, want_elevated: bool) -> bool {
-    start_under_parent(host, line, app, cwd, want_elevated, true)
+    start_under_parent_wait(host, line, app, cwd, want_elevated, true, None) != super::SessionWaitOutcome::NotLaunched
+}
+
+/// Starts `line` as a child of `host` outside any job object, optionally waiting up to `wait_ms` for exit.
+pub(super) fn start_outside_wait(
+    host: u32,
+    line: &str,
+    app: bool,
+    cwd: Option<&std::path::Path>,
+    want_elevated: bool,
+    wait_ms: Option<u32>,
+) -> super::SessionWaitOutcome {
+    start_under_parent_wait(host, line, app, cwd, want_elevated, true, wait_ms)
 }
 
 /// Gives the new program the access rules `parent` has. A process created under another parent or token gets that one's token,
@@ -263,18 +287,26 @@ mod tests {
     }
 
     #[test]
-    fn leave_job_policy_allows_elevated_relaunch_only_when_uac_is_off_and_donor_matches() {
-        // Not in a closed job: never relaunch regardless of elevation or UAC setting.
+    fn leave_job_policy_allows_elevated_relaunch_only_with_an_elevated_donor() {
+        // Not in a closed job: never relaunch regardless of elevation or donor token.
         for caller_elev in [false, true] {
-            for uac_off in [false, true] {
-                assert!(!can_leave_job(caller_elev, uac_off, false));
+            for donor_elevated in [false, true] {
+                assert!(!can_leave_job(caller_elev, donor_elevated, false));
             }
         }
-        // In a closed job: unelevated callers always escape; elevated callers only when UAC is disabled.
+        // In a closed job: unelevated callers always escape; elevated callers only when the session donor is elevated
+        // too (UAC off, or an unfiltered administrator such as the built-in Administrator with AAM off).
         assert!(can_leave_job(false, false, true));
         assert!(can_leave_job(false, true, true));
         assert!(!can_leave_job(true, false, true));
         assert!(can_leave_job(true, true, true));
+
+        // The condition is the shared session decision, not just EnableLUA = 0: an unfiltered administrator token
+        // (every donor elevated) allows the elevated relaunch; a medium donor next to an elevated one forbids it.
+        use super::super::session::elevated_donor_allowed;
+        assert!(can_leave_job(true, elevated_donor_allowed(true, &[Some(true), Some(true)]), true));
+        assert!(!can_leave_job(true, elevated_donor_allowed(true, &[Some(false), Some(true)]), true));
+        assert!(!can_leave_job(true, elevated_donor_allowed(false, &[Some(true), Some(true)]), true));
 
         // Donor elevation must match exactly (fail-closed on None or mismatch).
         assert!(can_spawn_under(false, Some(false)));

@@ -4,7 +4,7 @@ Mods add your own features to WinRust: hotkeys, search commands, timers, reactio
 
 ## The mod store
 
-Open Start: **Mod store** is pinned at the top and opens the store window (typing `mods` in the search card, Alt+Space / Win+S, opens it too). Every mod in this folder is a card, checked ones first; the tabs show all, checked or installed mods, and typing searches names, descriptions and authors:
+Open Start: **Mod store** is pinned at the top and opens the standalone **WinRust Mod Store** app (typing `mods` in the search card, Alt+Space / Win+S, opens it too). Every mod in this folder is a card, checked ones first; the tabs show all, checked or installed mods, and typing searches names, descriptions and authors:
 
 - **✓ Checked by a moderator**: a WinRust moderator reviewed this exact file and signed it. WinRust verifies the signature and the file's hash before installing; a file changed after the review loses the mark and is refused.
 - **Not checked**: in the catalog but not reviewed yet. You are warned before installing.
@@ -81,6 +81,18 @@ widget "Pulse" 2.sec {
 
 At most 8 parts; an unknown part is left out. Each part map (or the top-level `#{ draw: [...], color: "#30D158" }` map) may include an optional `color` (`#RRGGBB`, `#RGB`, or a standard name like `green`, `yellow`, `orange`, `red`, `cyan`, `blue`). Without `color`, shapes and texts use the bar's theme colours.
 
+### Settings
+
+The mod store shows what a mod asks for with `setting(key, default)` in a window of its own. Comments in the mod say how:
+
+| Comment | |
+|---|---|
+| `// @setting warn \| Warn at \| int \| 0..100` | the label, the kind (`bool`, `int`, `enum`, `color`, `text`) and the options: a range for `int`, `a,b,c` for `enum` |
+| `// @preset Small \| show_cpu=true,warn=90` | several settings at once, picked at the top of the window |
+| `// @swatch look \| ocean \| #2EC4B6,#3A86FF` | colours shown next to an option of an `enum` |
+
+A setting without a comment gets a control that fits its value.
+
 ### Functions
 
 | Function | | Permission |
@@ -88,7 +100,7 @@ At most 8 parts; an unknown part is left out. Each part map (or the top-level `#
 | `say(text)`, `say(title, text)` | a message box | |
 | `open(target)` | a web page (`https://...`), a Settings page (`ms-settings:...`), a shell folder (`shell:Downloads`, a name only), a folder or a safe document/media file. Never a program, installer or script: returns `false`. When a mod also declares `clipboard`, `windows`, `system` or `net:`, web URLs must be `https://` to a host listed in `net:` | |
 | `now()`, `today()`, `time()` | `"2026-11-29 12:34:56"`, `"2026-11-29"`, `"12:34"` | |
-| `setting(key, default)` | a value the user can change: the store's settings button opens a lightweight settings UI (and can open the raw `.ini` file). Optional `// @setting key \| Label \| bool\|enum\|int\|color\|text \| options` comments give labels and controls. Values come back as the kind of `default` (number, `true` / `false`, array, map, or text). Where a number or `true` / `false` is expected and the user wrote something else, it stays text | |
+| `setting(key, default)` | a value the user can change: the store's settings button opens the mod's settings window (see [Settings](#settings)). Values come back as the kind of `default` (number, `true` / `false`, array, map, or text). Where a number or `true` / `false` is expected and the user wrote something else, it stays text | |
 | `save(key, value)`, `load(key, default)` | the mod's own memory, kept between restarts; `load` goes by the kind of `default` too | |
 | `print(x)` | a line in the mod's log | |
 | `copy(text)`, `paste()` | the clipboard | `clipboard` |

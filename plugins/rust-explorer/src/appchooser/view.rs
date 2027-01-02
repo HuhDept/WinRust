@@ -37,7 +37,7 @@ unsafe fn blit(dc: HDC, bmp: HBITMAP, slot: RECT) {
     DeleteDC(src);
 }
 
-fn browse_label() -> &'static str { t!("Найти приложение на этом компьютере…", "Browse for an app on this PC…", ar: "استعراض بحثًا عن تطبيق على هذا الكمبيوتر…", ja: "この PC でアプリを探す…", pt: "Procurar um aplicativo neste PC…", zh: "在这台电脑上查找应用…", es: "Buscar una aplicación en este equipo…", de: "Auf diesem PC nach einer App suchen …", fr: "Rechercher une application sur ce PC…", tr: "Bu bilgisayarda uygulama ara…", tw: "在此電腦上尋找應用程式…", uk: "Знайти програму на цьому комп'ютері…", pl: "Wyszukaj aplikację na tym komputerze…") }
+fn browse_label() -> &'static str { tr!("rust_explorer.browse_for_an_app_on_this_pc") }
 
 unsafe fn draw(dc: HDC, cr: RECT, c: &mut Ch) {
     let l = lay(cr.right, cr.bottom);
@@ -50,7 +50,7 @@ unsafe fn draw(dc: HDC, cr: RECT, c: &mut Ch) {
     SelectObject(dc, font as _);
     let (vis, n) = (visible(&l), c.shown.len());
     if n == 0 {
-        let msg = if c.loading { t!("Загрузка…", "Loading…", ar: "جارٍ التحميل…", ja: "読み込み中…", pt: "Carregando…", zh: "正在加载…", es: "Cargando…", de: "Wird geladen …", fr: "Chargement…", tr: "Yükleniyor…", tw: "載入中…", uk: "Завантаження…", pl: "Ładowanie…") } else { t!("Приложения не найдены", "No apps found", ar: "لم يتم العثور على تطبيقات", ja: "アプリが見つかりません", pt: "Nenhum aplicativo encontrado", zh: "未找到应用", es: "No se encontraron aplicaciones", de: "Keine Apps gefunden", fr: "Aucune application trouvée", tr: "Uygulama bulunamadı", tw: "找不到應用程式", uk: "Програми не знайдено", pl: "Nie znaleziono aplikacji") };
+        let msg = if c.loading { tr!("rust_explorer.loading_2") } else { tr!("rust_explorer.no_apps_found") };
         ui::text(dc, msg, RECT { bottom: l.list.top + l.row * 2, ..l.list }, pal().dim, DT_CENTER);
     }
     IntersectClipRect(dc, l.list.left, l.list.top, l.list.right, l.list.bottom);

@@ -17,8 +17,8 @@ pub(super) fn place(mut list: Vec<usize>, n: usize, after_start: bool) -> Vec<us
 }
 
 /// `list` with Search as the settings want it. Start in the corner of the primary bar comes before Search there, and here.
-pub(super) fn placed(list: Vec<usize>) -> Vec<usize> {
-    let n = if opt(Opt::SecondNoSearch) == 0 { search_slots() } else { 0 };
+pub(super) fn placed_for(list: Vec<usize>, show_search: bool) -> Vec<usize> {
+    let n = if show_search { search_slots() } else { 0 };
     place(list, n, opt(Opt::StartFirst) != 0 || i18n::style::start_left())
 }
 
@@ -34,8 +34,11 @@ pub(super) fn span(list: &[usize], slots: &[(i32, i32)]) -> Option<(i32, i32)> {
 pub(super) unsafe fn paint(dc: HDC, r: RECT, hot: bool, f_glyph: HFONT) {
     let font = SelectObject(dc, f_glyph);
     let wide = search_slots() > 1;
-    if hot { fill(dc, r, pal().hover, if wide { sc(16) } else { bar_btn_rad() }); }
-    if wide { crate::search_field(dc, r, f_glyph) } else { crate::lead_icon(dc, crate::SEARCH_GLYPH, r, hot, f_glyph) }
+    glow(dc, SEARCH, hot, r, pal().bg, pal().hover, if wide { sc(16) } else { bar_btn_rad() });
+    if wide { crate::search_field(dc, r, f_glyph) } else {
+        let (scale, _) = icon_scale(crate::SEARCH, hot);
+        crate::lead_icon(dc, crate::SEARCH_GLYPH, r, hot, f_glyph, scale)
+    }
     SelectObject(dc, font);
 }
 
@@ -44,26 +47,32 @@ unsafe fn bounds(hwnd: HWND) -> Option<RECT> {
     let mut c: RECT = zeroed();
     if GetClientRect(hwnd, &mut c) == 0 { return None; }
     let list = shown(hwnd);
-    let axis = if vert() { c.bottom } else { c.right };
-    let (at, len) = span(&list, &slots(axis, &list, right(hwnd).0.width()))?;
-    Some(if vert() { RECT { top: at, bottom: at + len, ..c } } else { RECT { left: at, right: at + len, ..c } })
+    let is_v = edge_of(hwnd).is_vert();
+    let axis = if is_v { c.bottom } else { c.right };
+    let (at, len) = span(&list, &slots_for(hwnd, axis, &list, right(hwnd).0.width()))?;
+    Some(if is_v { RECT { top: at, bottom: at + len, ..c } } else { RECT { left: at, right: at + len, ..c } })
 }
 
 pub(super) unsafe fn tip(hwnd: HWND) {
     at_monitor(hwnd, || if let Some(r) = bounds(hwnd) { tray::hover::start(hwnd, None, SEARCH, r) });
 }
 
-/// The primary bar's click. The search card opens on the monitor of the pointer by itself; Start is brought to this bar.
+/// Keep the originating bar for the built-in fallback, including after a cold launcher start.
 pub(super) unsafe fn open(hwnd: HWND) {
-    click(SEARCH, true, false);
+    crate::clear_toggle();
+    crate::search_click(hwnd);
+}
+
+pub(crate) unsafe fn position_fallback(hwnd: HWND) {
     let field = if search_slots() > 1 { at_monitor(hwnd, || {
         let mut b: RECT = zeroed();
         GetWindowRect(hwnd, &mut b);
         bounds(hwnd).map(|r| b.left + r.left)
     }) } else { None };
+    let top = edge_of(hwnd) == workarea::Edge::Top;
     match field {
-        Some(x) => fly::move_over_second_pill(hwnd, x, at_top()),
-        None => fly::move_to_bar(fly::Kind::Start, hwnd, at_top()),
+        Some(x) => fly::move_over_second_pill(hwnd, x, top),
+        None => fly::move_to_bar(fly::Kind::Start, hwnd, top),
     }
 }
 

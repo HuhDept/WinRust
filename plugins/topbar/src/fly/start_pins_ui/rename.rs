@@ -5,9 +5,9 @@ use super::group::{group_rename_hit_char};
 use super::group::{reset_caret_timer, stop_caret_timer};
 
 pub(in crate::fly) unsafe fn start_group_rename(hw: HWND, title_rc: RECT, x: i32) {
-    let existing = GROUP_RENAME.with_borrow(|slot| slot.as_ref().map(|r| r.buf.clone()));
-    if let Some(buf) = existing {
-        let hit = group_rename_hit_char(hw, title_rc, &buf, x);
+    let existing = GROUP_RENAME.with_borrow(|slot| slot.as_ref().map(|r| (r.buf.clone(), r.cursor)));
+    if let Some((buf, cur)) = existing {
+        let hit = group_rename_hit_char(hw, title_rc, &buf, Some(cur), x);
         GROUP_RENAME.with_borrow_mut(|slot| {
             if let Some(r) = slot.as_mut() {
                 r.cursor = hit;
@@ -20,7 +20,7 @@ pub(in crate::fly) unsafe fn start_group_rename(hw: HWND, title_rc: RECT, x: i32
         return;
     }
     if let Some((_, name, _)) = open_group_snapshot() {
-        let hit = group_rename_hit_char(hw, title_rc, &name, x);
+        let hit = group_rename_hit_char(hw, title_rc, &name, None, x);
         GROUP_RENAME.set(Some(GroupRename { buf: name, cursor: hit, anchor: hit, dragging: true }));
         reset_caret_timer(hw);
         SetCapture(hw);
@@ -51,10 +51,11 @@ pub(in crate::fly) unsafe fn handle_group_rename_move(hw: HWND, wp: WPARAM, x: i
     if (wp & 1) == 0 /* MK_LBUTTON */ {
         end_group_rename_drag();
     } else if let Some((_, _, members)) = open_group_snapshot() {
-        let (sw, sh) = size(Kind::Start);
+        let (fw, sh) = size(Kind::Start);
+        let sw = phone::content_w(fw);
         let title_rc = group_title_rect(group_card_rect(sw, sh, members.len()));
-        let buf = GROUP_RENAME.with_borrow(|slot| slot.as_ref().map(|r| r.buf.clone()).unwrap_or_default());
-        let hit = group_rename_hit_char(hw, title_rc, &buf, x);
+        let (buf, cur) = GROUP_RENAME.with_borrow(|slot| slot.as_ref().map(|r| (r.buf.clone(), r.cursor)).unwrap_or_default());
+        let hit = group_rename_hit_char(hw, title_rc, &buf, Some(cur), x);
         GROUP_RENAME.with_borrow_mut(|slot| {
             if let Some(r) = slot.as_mut() {
                 r.cursor = hit;
@@ -193,18 +194,17 @@ pub(in crate::fly) unsafe fn handle_group_rename_char(hw: HWND, c: u32) {
             }
         } // Ctrl+V
         8 => GROUP_RENAME.with_borrow_mut(|slot| {
-            if let Some(r) = slot.as_mut() {
-                if !r.delete_sel() && r.cursor > 0 {
+            if let Some(r) = slot.as_mut()
+                && !r.delete_sel() && r.cursor > 0 {
                     let b = char_byte_idx(&r.buf, r.cursor - 1);
                     r.buf.remove(b);
                     r.cursor -= 1;
                     r.anchor = r.cursor;
                 }
-            }
         }),
         127 => GROUP_RENAME.with_borrow_mut(|slot| {
-            if let Some(r) = slot.as_mut() {
-                if !r.delete_sel() && r.cursor > 0 {
+            if let Some(r) = slot.as_mut()
+                && !r.delete_sel() && r.cursor > 0 {
                     let end_b = char_byte_idx(&r.buf, r.cursor);
                     let head = &r.buf[..end_b];
                     let t = head.trim_end().len();
@@ -214,7 +214,6 @@ pub(in crate::fly) unsafe fn handle_group_rename_char(hw: HWND, c: u32) {
                     r.cursor -= removed;
                     r.anchor = r.cursor;
                 }
-            }
         }),
         _ => {
             if let Some(ch) = char::from_u32(c).filter(|&ch| c >= 32 && !matches!(ch, '[' | ']')) {

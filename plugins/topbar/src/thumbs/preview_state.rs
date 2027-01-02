@@ -40,7 +40,7 @@ pub(super) struct PvState {
     pub(super) media: Vec<bool>,
     pub(super) media_hot: Option<(usize, u8)>,
     pub(super) tb: Vec<Vec<TbButton>>,
-    pub(super) btns: Vec<i32>, // per card, the app button it stands for; empty: the classic one-button preview
+    pub(super) btns: Vec<i32>, // per card, the app button it stands for; always parallel to `cards`
     pub(super) cx: i32, // the button's screen x or y, before the popup is clamped to its monitor
 }
 
@@ -174,6 +174,12 @@ pub(super) fn pv_window_hwnds(cards: &[PreviewCard]) -> Vec<HWND> {
     cards.iter().filter_map(PreviewCard::window_hwnd).collect()
 }
 
+/// The room for the cards on a `w` x `h` screen, `edge` kept free of them: rows over a horizontal bar, one column beside
+/// a side bar (a second one only when they would get too small).
+pub(super) fn pv_room(vert: bool, w: i32, h: i32, cw: i32, edge: i32) -> (i32, i32) {
+    if vert { (cw, h - edge) } else { (w - edge, h / 2) }
+}
+
 /// Pure layout for preview popup cards: group cards (if any) on top, optional horizontal divider, window cards below.
 /// Returns `(card_rects, sep_y, total_w, total_h)` with `pad` included on all four sides.
 pub(super) fn layout_pv_rects(group_n: usize, win_n: usize, aw: i32, ah: i32, cw: i32, group_ch: i32, win_ch: i32, gap: i32, pad: i32) -> (Vec<RECT>, Option<i32>, i32, i32) {
@@ -242,7 +248,7 @@ pub(super) unsafe fn group_title(members: &[(HWND, RECT)]) -> String {
             names.push(name);
         }
     }
-    let base = t!("Группа", "Group", ar: "مجموعة", ja: "グループ", pt: "Grupo", zh: "组", es: "Grupo", tw: "群組", uk: "Група", fr: "Groupe", de: "Gruppe", tr: "Grup", pl: "Grupa");
+    let base = tr!("topbar.group_2");
     if names.is_empty() {
         format!("{base} ({})", members.len())
     } else if names.len() == 1 {

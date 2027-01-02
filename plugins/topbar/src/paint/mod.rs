@@ -12,9 +12,12 @@ pub(crate) mod symbols;
 pub(crate) use caelestia::{secondary, symbol, symbol_px, window_label, STATUS_SLOT};
 pub(crate) use winrust_common::style::caelestia_ini::setting;
 mod bar;
+mod battery;
+mod gaps;
 mod frosted;
 mod icons;
 mod logo;
+mod scaled;
 mod scope;
 mod side_clock;
 mod side_clock_rot;
@@ -23,6 +26,7 @@ mod strip;
 mod surface;
 mod vertical;
 mod win7;
+pub(crate) mod win10;
 #[cfg(test)]
 mod paint_tests;
 
@@ -33,18 +37,19 @@ thread_local! {
     static FRAME: Cell<surface::FrameBuf> = const { Cell::new(surface::FrameBuf::EMPTY) }; // reusable offscreen back buffer
 }
 
-pub(crate) use bar::paint;
+pub(crate) use bar::{paint, row as bar_row};
 pub(crate) use vertical::side_button_bg;
+pub(crate) use battery::{CHARGING, SAVER, battery_color, battery_icon, battery_moves, bolt, inner_bolt_rect};
 pub(crate) use icons::{
-    CHARGING, SAVER, app_mark, app_pill, battery_color, battery_level, battery_moves, bolt, clear_exe_icons, fill, icon_of, mark_colors, set_mark_color,
-    task_icon, text, tray_attention,
+    app_mark, app_pill, clear_exe_icons, fill, icon_of, mark_colors, set_mark_color, task_icon, text, tray_attention,
 };
 pub(crate) use logo::{StartLogoStyle, glyph_px, start_logo};
+pub(crate) use scaled::text_scaled;
 pub(crate) use side_clock::{NARROW_PAD_X, paint_vert_clock, side_clock_rect, vert_clock_h};
 pub(crate) use strip::{draw_widgets, invalidate_widgets};
 pub(crate) use atmosphere::sync_opaque_maximized;
 pub(crate) use surface::{
-    FrameBuf, back_buffer, bar_alpha, bar_alpha_for, bar_btn_inset, bar_btn_rad,
+    FrameBuf, back_buffer, bar_alpha, bar_alpha_for, bar_background, bar_btn_inset, bar_btn_rad,
     bar_compact_icon, bar_fonts, bar_label_pad, bar_mark_gap, composite_pixel, frame_buffer, key_of, layer, present, take_background,
 };
 pub(crate) use win7::win7_layer;

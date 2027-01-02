@@ -4,13 +4,30 @@
 use super::cache::program_icon;
 use super::*;
 
-/// The label, subtitle and expand arrow of a right-click menu handler; its switch is drawn by the caller.
-pub(crate) fn menu_row(ink: &mut Ink, e: &menu::Entry, r: RECT, inner: RECT, t: &Theme, p: &dyn Fn(i32) -> i32) {
+/// The label, subtitle, quick-menu placement pill and expand arrow of a right-click menu handler; its switch is drawn by the caller.
+pub(crate) fn menu_row(mem: HDC, ink: &mut Ink, e: &menu::Entry, r: RECT, inner: RECT, t: &Theme, p: &dyn Fn(i32) -> i32) {
     let open = menu::is_open(&e.clsid);
-    let lr = RECT { right: inner.right - p(78), ..inner };
+    let quick_right = crate::menu::QUICK_PILL_RIGHT;
+    let quick_w = crate::menu::QUICK_PILL_W;
+    let lr = RECT { right: inner.right - p(quick_right + quick_w + 8), ..inner };
     row_label(ink, &e.name, Some(&e.subtitle), r, lr, t.fg, t.dim, p);
     let arrow = RECT { left: inner.right - p(74), right: inner.right - p(50), ..inner };
     ink.icon(13.0, if open { "\u{E70D}" } else { "\u{E76C}" }, arrow, if open { t.accent } else { t.dim }, DT_CENTER);
+    let placement = if e.on { e.placement } else { None };
+    let (quick_label, quick_on) = match placement {
+        None => (tr!("rust_settings.ctx_ext_quick_off"), false),
+        Some(winrust_common::contextmenu::ExtensionPlacement::InMenu) => (tr!("rust_settings.ctx_ext_quick_menu"), true),
+        Some(_) => (tr!("rust_settings.ctx_ext_quick_submenu"), true),
+    };
+    let pr = RECT {
+        left: inner.right - p(quick_right + quick_w),
+        right: inner.right - p(quick_right),
+        top: (r.top + r.bottom) / 2 - p(13),
+        bottom: (r.top + r.bottom) / 2 + p(13),
+    };
+    let rd = if t.square { 0 } else { p(13) };
+    unsafe { glass::with_canvas(mem, |g| glass::field(g, pr, t, rd, if quick_on { 1.0 } else { 0.0 })); }
+    ink.body(12.5, quick_label, pr, if quick_on { t.accent } else { t.dim }, DT_CENTER);
 }
 
 /// One indented, compact detail line under an expanded handler: a muted label on the left, its value on the right;
@@ -58,7 +75,7 @@ pub(crate) unsafe fn paint_item(mem: HDC, ink: &mut Ink, a: &App, t: &Theme, r: 
     }
     let bt = if let Cmd::BtDevice(id) = cmd { Some(id.as_str()) } else { None };
     let armed = a.armed.as_deref() == Some(bt.unwrap_or(label)); // two devices can have one name
-    let value = if armed { t!("Нажмите ещё раз", "Click again", ar: "انقر مرة أخرى", ja: "もう一度クリック", pt: "Clique de novo", zh: "再次点击", es: "Haz clic de nuevo", de: "Erneut klicken", fr: "Cliquez à nouveau", tr: "Tekrar tıkla", tw: "再按一下", uk: "Натисніть ще раз", pl: "Kliknij ponownie").to_string() } else { value.to_string() };
+    let value = if armed { tr!("rust_settings.click_again").to_string() } else { value.to_string() };
     let reveal = bt.is_some() || matches!(cmd, Cmd::Reveal(_));
     let btn = p(SIDE_BTN);
     let avail = (inner.right - inner.left - if reveal { btn + p(26) } else { p(38) }).max(0);
@@ -67,7 +84,7 @@ pub(crate) unsafe fn paint_item(mem: HDC, ink: &mut Ink, a: &App, t: &Theme, r: 
     let lr = RECT { right: if hint.is_some() { (inner.right - if reveal { btn + p(16) } else { p(28) } - vw).max(inner.left + lw) } else { inner.left + lw }, ..inner };
     row_label(ink, label, hint, r, lr, if armed { t.bad } else { t.fg }, t.dim, p);
     let default = match cmd { Cmd::DefaultApps(_, done) => Some(*done), _ => None };
-    let color = if armed { t.bad } else if default == Some(true) { sidebar::good(t) } else if default == Some(false) || matches!(cmd, Cmd::Portal) || matches!(cmd, Cmd::Vpn(v) if v.on) || value == t!("Подключено", "Connected", ar: "متصل", ja: "接続済み", pt: "Conectado", zh: "已连接", cs: "Připojeno", es: "Conectado", de: "Verbunden", fr: "Connecté", tr: "Bağlı", tw: "已連線", ko: "연결됨", uk: "Підключено", pl: "Połączono") { t.accent } else { t.dim };
+    let color = if armed { t.bad } else if default == Some(true) { sidebar::good(t) } else if default == Some(false) || matches!(cmd, Cmd::Portal) || matches!(cmd, Cmd::Vpn(v) if v.on) || value == tr!("rust_settings.connected") { t.accent } else { t.dim };
     let value_right = inner.right - if reveal { btn + p(12) } else { p(22) };
     if is_new {
         unsafe { paint_new_chip(mem, ink, a, t, r, inner.left, value_right - vw - p(8), label, hint.is_some(), p) };
@@ -77,9 +94,9 @@ pub(crate) unsafe fn paint_item(mem: HDC, ink: &mut Ink, a: &App, t: &Theme, r: 
         let (glyph, color) = if bt.is_none() { ("\u{E8B7}", t.fg) } else { ("\u{E74D}", if armed { t.bad } else { t.dim }) };
         unsafe { side_button(ink, mem, r, inner.right, t, a.dpi, glyph, color) };
     } else {
-        // an unfolded list points down; a finished default shows a check; a row that still needs setup keeps the arrow
         let (glyph, icon_ink) = match default {
-            _ if matches!(cmd, Cmd::BtScan(true)) => ("\u{E70D}", t.dim),
+            _ if matches!(cmd, Cmd::BtStop) => ("\u{E711}", t.dim),
+            _ if matches!(cmd, Cmd::BtScan) => (if bt::picker_open() { "\u{E72C}" } else { "\u{E710}" }, t.accent),
             Some(true) => ("\u{E73E}", color),
             Some(false) => ("\u{E76C}", color),
             None => ("\u{E76C}", t.dim),

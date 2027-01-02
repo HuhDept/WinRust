@@ -136,6 +136,7 @@ fn worker(jobs: &Jobs, label: &str) -> (Vec<WalkEnt>, Vec<u8>) {
             }
         };
         let Some((dir, path)) = task else { break };
+        if jobs.low_io { battery::wait(); }
         children.clear();
         let h = unsafe {
             CreateFileW(path.as_ptr(), FILE_LIST_DIRECTORY, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, ptr::null(), OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, ptr::null_mut())

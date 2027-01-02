@@ -42,13 +42,13 @@ pub(crate) unsafe fn lnk_icon(lnk: &[u16], target: &str) -> HICON {
     if !ic.is_null() {
         return ic;
     }
-    let ic = item_icon(&resolve_cmd(&wstr_of(lnk)), icon_px());
+    let ic = item_icon(&resolve_cmd(&wstr_of(lnk)), icon_load_px());
     if !ic.is_null() {
         return ic;
     }
     let mut icon: HICON = null_mut();
     if !target.is_empty() {
-        let ic = item_icon(target, icon_px());
+        let ic = item_icon(target, icon_load_px());
         if !ic.is_null() {
             return ic;
         }
@@ -71,7 +71,7 @@ pub(super) unsafe fn msix_exe_icon(exe: &str, known: impl FnOnce() -> String) ->
     let names = if known.trim().to_lowercase().starts_with(&format!("{family}!")) { vec![] } else { exe_names(exe) };
     let list = || fly::apps_folder();
     let Some(id) = APP_IDS.with(|ids| family_app_id(ids, &family, &known, &names, list)) else { return null_mut() };
-    item_icon(&format!(r"shell:AppsFolder\{id}"), icon_px())
+    item_icon(&format!(r"shell:AppsFolder\{id}"), icon_load_px())
 }
 
 /// The Apps folder listing, (display name, app id), shared by the icon loads of one `reload_icons` pass: None outside
@@ -122,8 +122,18 @@ pub(super) fn with_app_ids<R>(ids: &AppIds, f: impl FnOnce() -> R) -> R {
     f()
 }
 
-/// Size app icons are drawn at. Icons are loaded at exactly this size:
-/// a 32 px icon stretched by DrawIconEx comes out jagged.
+/// Size icons are loaded at: twice the drawn size while hover growth is on, so the 110-130 % growth downsamples a crisp
+/// source instead of blurring an upscaled one. With hover growth off the normal drawn size is enough.
+pub(crate) fn icon_load_px() -> i32 {
+    let drawn = icon_px();
+    if opt(Opt::IconHover) == 0 { drawn } else { hover_source_px(drawn) }
+}
+
+fn hover_source_px(drawn_px: i32) -> i32 {
+    drawn_px.max(1).saturating_mul(2)
+}
+
+/// Size app icons are drawn at. Icons are loaded larger via `icon_load_px` and drawn with smooth downscaling.
 pub(crate) fn icon_px() -> i32 {
     if mac_dock() {
         return mac::icon_load_px();
@@ -153,6 +163,10 @@ pub(crate) unsafe fn item_icon(path: &str, px: i32) -> HICON {
     use windows::Win32::UI::Shell::{IShellItem, IShellItemImageFactory, SHCreateItemFromParsingName};
     if px <= 0 {
         return null_mut();
+    }
+    let new = super::icon_watch::replaced_icon(path, px);
+    if !new.is_null() {
+        return new;
     }
     let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(wide(path).as_ptr()), None) else { return null_mut() };
     let Ok(f) = item.cast::<IShellItemImageFactory>() else { return null_mut() };
@@ -218,7 +232,7 @@ pub(crate) unsafe fn chosen_manager_icon(exe: &str) -> HICON {
         return null_mut();
     }
     match winrust_common::icons::explorer_source(exe) {
-        Some((file, index)) => relaunch_icon(&format!("{file},{index}"), icon_px()),
+        Some((file, index)) => relaunch_icon(&format!("{file},{index}"), icon_load_px()),
         None => null_mut(),
     }
 }
@@ -268,6 +282,15 @@ unsafe fn reload_icons_now() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hover_source_is_large_enough_for_the_largest_growth() {
+        for drawn in [16, 24, 32, 48] {
+            let source = hover_source_px(drawn);
+            assert!(source >= drawn);
+            assert!((source as f32) >= drawn as f32 * 1.3);
+        }
+    }
 
     #[test]
     fn an_unavailable_large_icon_retries_at_48_only_once() {

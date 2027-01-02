@@ -19,6 +19,8 @@ fn read_opt_file(name: &str) -> Option<u32> {
 const ISLAND_REST_LINE: u32 = 0;
 const ISLAND_REST_PILL: u32 = 2;
 
+fn preview_glass_setting(stored: Option<u32>) -> u32 { stored.unwrap_or(1) }
+
 /// Maps legacy Dynamic Island files onto `Opt::IslandRest` when `topbar-island-rest.txt` is absent.
 /// `set_opt` deletes files when set to 0, so on real upgrades legacy flags are absent or non-zero:
 /// `IslandSlim` (1) folded the island into a thin line at rest, while `IslandKeepOpen` (1) without
@@ -40,6 +42,8 @@ pub(super) fn opt_vals() -> &'static [std::sync::atomic::AtomicU32; OPTS.len()] 
     OPT_VALS.get_or_init(|| {
         let raw = OPTS.map(|(_, f)| read_opt_file(f));
         let mut vals = raw.map(|v| v.unwrap_or(0));
+        // A missing setting uses the translucent Windows-style preview; retain explicit choices.
+        vals[Opt::PreviewGlass as usize] = preview_glass_setting(raw[Opt::PreviewGlass as usize]);
         vals[Opt::IslandRest as usize] = resolve_island_rest(
             raw[Opt::IslandRest as usize],
             raw[Opt::IslandSlim as usize],
@@ -140,6 +144,14 @@ pub(crate) fn button_mode() -> ButtonMode {
     ButtonMode::from_opt(opt(Opt::NeverCombine))
 }
 
+/// PrtSc captures Windows' primary display only (not the bar's monitor); unset captures the whole desktop (#3813).
+pub(crate) fn prtsc_primary() -> bool {
+    prtsc_primary_of(opt(Opt::PrtScPrimary))
+}
+pub(crate) fn prtsc_primary_of(set: u32) -> bool {
+    set != 0
+}
+
 pub(crate) fn uncombine() -> bool {
     button_mode() != ButtonMode::Combined || side_titles()
 }
@@ -174,7 +186,7 @@ pub(crate) fn set_opt(o: Opt, v: u32) {
         return;
     }
     opt_vals()[o as usize].store(v, Relaxed);
-    if matches!(o, Opt::Attention) {
+    if matches!(o, Opt::Attention | Opt::Win10Buttons) {
         let bar = BAR.load(Relaxed) as HWND;
         if !bar.is_null() { unsafe { PostMessageW(bar, ATTENTION_CHANGED, 0, 0); } }
     }
@@ -183,7 +195,7 @@ pub(crate) fn set_opt(o: Opt, v: u32) {
         if !bar.is_null() { unsafe { PostMessageW(bar, DIM_CHANGED, 0, 0); } }
     }
     let f = appdata_file(OPTS[o as usize].1);
-    let _ = if v == 0 { winrust_common::user_fs::remove_file(f) } else { winrust_common::user_fs::write(f, v.to_string()) };
+    let _ = if v == 0 && !matches!(o, Opt::PreviewGlass) { winrust_common::user_fs::remove_file(f) } else { winrust_common::user_fs::write(f, v.to_string()) };
     sync_glass_opt(o, v);
     if matches!(o, Opt::NoDeviceBattery) { devbat::on_opt_change(v != 0); }
     if matches!(o, Opt::StartProgram) { start_program::forget(); }
@@ -294,11 +306,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn preview_glass_defaults_on_and_respects_the_saved_choice() {
+        assert_eq!([None, Some(0), Some(1)].map(preview_glass_setting), [1, 0, 1]);
+    }
+
+    #[test]
     fn screenshot_region_is_opt_in_and_style_independent() {
         assert!(!prtsc_region_of(0)); // the documented default is the whole screen for every style
         assert!(prtsc_region_of(1));
         assert!(!prtsc_region_of(2));
         assert!(!prtsc_region_of(u32::MAX));
+    }
+
+    #[test]
+    fn primary_display_capture_is_opt_in() {
+        assert!(!prtsc_primary_of(0)); // the default stays the whole desktop
+        assert!(prtsc_primary_of(1));
+        assert!(prtsc_primary_of(u32::MAX));
     }
 
     #[test]

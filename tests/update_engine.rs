@@ -59,8 +59,9 @@ fn build_release(base: &str, version: &str, assets: &[(&str, &[u8])]) -> (FakeTr
         files.insert(format!("{base}/download/{version}/{}", name.replace(' ', ".")), body.to_vec());
     }
     let sig = hex(&key.sign(manifest_text.as_bytes()).to_bytes());
-    files.insert(format!("{base}/latest/download/manifest.txt"), manifest_text.into_bytes());
-    files.insert(format!("{base}/latest/download/manifest.sig"), sig.into_bytes());
+    let (manifest_name, sig_name) = winrust_common::install::stable_manifest_names().unwrap();
+    files.insert(format!("{base}/latest/download/{manifest_name}"), manifest_text.into_bytes());
+    files.insert(format!("{base}/latest/download/{sig_name}"), sig.into_bytes());
     (FakeTransport { files }, hex(key.verifying_key().as_bytes()))
 }
 
@@ -135,6 +136,35 @@ fn a_missing_installed_copy_is_put_in_place() {
     fs::write(&new, b"new").unwrap();
     place_own(&new, &dst, &copy_place).unwrap();
     assert_eq!(fs::read(&dst).unwrap(), b"new");
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// An antivirus took WinRust.exe and an older installer put its own copy there: the next check has to bring the newer
+/// release back, also for the plugins that installer has put in.
+#[test]
+fn an_older_installer_in_place_of_a_missing_exe_is_updated_again() {
+    use winrust_common::install::{plugins_refresh_pending_in, record_own_release_in, write_plugin_markers_in};
+    let root = temp_root("older-installer");
+    let (work, home) = (root.join("work"), root.join("home"));
+    fs::create_dir_all(&work).unwrap();
+    fs::create_dir_all(&home).unwrap();
+    fs::write(home.join("version.txt"), "v0.9.1").unwrap();
+    write_plugin_markers_in(&home, "v0.9.1", "stable:v0.9.1").unwrap();
+    let (installer, exe) = (root.join("installer.exe"), home.join("WinRust.exe"));
+    fs::write(&installer, b"0.9.0").unwrap();
+    place_own(&installer, &exe, &copy_place).unwrap();
+    record_own_release_in(&home, "v0.9.0").unwrap();
+    assert!(!plugins_refresh_pending_in(&home, "v0.9.0"), "the older installer must not put its plugins over newer ones");
+
+    let base = "https://example.test/releases";
+    let asset = winrust_common::install::stable_installer_asset().unwrap();
+    let (transport, pubkey) = build_release(base, "v0.9.1", &[(asset, b"0.9.1")]);
+    let resolve = |name: &str| if name == asset { vec![exe.clone()] } else { vec![] };
+    let cfg = ReleaseConfig { base, work: &work, home: &home, running_own: Some(&[0, 9, 0]), key: &pubkey, approved: None };
+    check_release(&cfg, &transport, &resolve, &copy_place).unwrap();
+    assert_eq!(fs::read(&exe).unwrap(), b"0.9.1");
+    assert_eq!(fs::read_to_string(home.join("version.txt")).unwrap(), "v0.9.1");
+    assert!(plugins_refresh_pending_in(&home, "v0.9.1"), "the plugins are looked at again");
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -349,8 +379,9 @@ fn first_upgrade_seeds_plugins_marker_before_advancing_version_txt() {
     fs::write(bar.join("WinRust.exe"), b"old-self").unwrap();
 
     let base = "https://example.test/releases";
-    let (transport, pubkey) = build_release(base, "v0.9.0", &[("WinRust.exe", b"new-self")]);
-    let resolve = |name: &str| if name == "WinRust.exe" { vec![bar.join(name)] } else { vec![] };
+    let asset = winrust_common::install::stable_installer_asset().unwrap();
+    let (transport, pubkey) = build_release(base, "v0.9.0", &[(asset, b"new-self")]);
+    let resolve = |name: &str| if name == asset { vec![bar.join("WinRust.exe")] } else { vec![] };
     let cfg = ReleaseConfig { base, work: &work, home: &home, running_own: None, key: &pubkey, approved: None };
     check_release(&cfg, &transport, &resolve, &copy_place).unwrap();
     assert_eq!(fs::read_to_string(home.join("version.txt")).unwrap(), "v0.9.0");
@@ -365,9 +396,9 @@ fn first_upgrade_seeds_plugins_marker_before_advancing_version_txt() {
     assert_eq!(fs::read_to_string(home.join("plugins.txt")).unwrap(), "v0.8.8");
 
     // Failed target copy must not seed plugins.txt when version.txt does not advance.
-    let (fail_transport, fail_key) = build_release(base, "v0.9.1", &[("WinRust.exe", b"expected")]);
+    let (fail_transport, fail_key) = build_release(base, "v0.9.1", &[(asset, b"expected")]);
     let mut bad = FakeTransport { files: fail_transport.files };
-    bad.files.insert(format!("{base}/download/v0.9.1/WinRust.exe"), b"tampered".to_vec());
+    bad.files.insert(format!("{base}/download/v0.9.1/{asset}"), b"tampered".to_vec());
     fs::write(home.join("version.txt"), "v0.9.0").unwrap();
     let _ = fs::remove_file(home.join("plugins.txt"));
     let cfg = ReleaseConfig { base, work: &work, home: &home, running_own: None, key: &fail_key, approved: None };
@@ -387,7 +418,8 @@ fn explicit_stable_restore_keeps_ed25519_mandatory() {
     let target = root.join("WinRust.exe");
     fs::write(&target, b"dev-bytes").unwrap();
     let base = "https://example.test/releases";
-    let (transport, key) = build_release(base, "v0.8.9", &[("WinRust.exe", b"stable-bytes")]);
+    let asset = winrust_common::install::stable_installer_asset().unwrap();
+    let (transport, key) = build_release(base, "v0.8.9", &[(asset, b"stable-bytes")]);
     let cfg = ReleaseConfig { base, work: &work, home: &home, running_own: None, key: &key, approved: Some("v0.8.9") };
 
     // Normal Stable check treats same version as up to date.
@@ -422,7 +454,8 @@ fn wait_for_next_stable_allows_equal_semver_over_dev_build_but_refuses_downgrade
     let target = root.join("WinRust.exe");
     fs::write(&target, b"dev-090").unwrap();
     let base = "https://example.test/releases";
-    let (transport, key) = build_release(base, "v0.9.0", &[("WinRust.exe", b"stable-090")]);
+    let asset = winrust_common::install::stable_installer_asset().unwrap();
+    let (transport, key) = build_release(base, "v0.9.0", &[(asset, b"stable-090")]);
 
     // Probe allows equal semver only when allow_equal = true.
     assert_eq!(engine::available_version_for(base, &work, &key, "v0.9.0", false, &transport).unwrap(), None);
@@ -435,13 +468,35 @@ fn wait_for_next_stable_allows_equal_semver_over_dev_build_but_refuses_downgrade
     assert_eq!(fs::read(&target).unwrap(), b"dev-090");
 
     let replaced = engine::check_release_with_policy(&cfg, false, Some("v0.8.10"), &transport, &|_| vec![target.clone()], &copy_place).unwrap();
-    assert!(replaced.contains("WinRust.exe"));
+    assert!(replaced.contains(asset));
     assert_eq!(fs::read(&target).unwrap(), b"stable-090");
 
     // Older Stable v0.8.9 is still refused as Rollback even with a wait baseline of v0.8.8.
-    let (old_transport, old_key) = build_release(base, "v0.8.9", &[("WinRust.exe", b"old-089")]);
+    let (old_transport, old_key) = build_release(base, "v0.8.9", &[(asset, b"old-089")]);
     let old_cfg = ReleaseConfig { key: &old_key, ..cfg };
     assert!(engine::check_release_with_policy(&old_cfg, false, Some("v0.8.8"), &old_transport, &|_| vec![target.clone()], &copy_place).is_err());
     assert_eq!(fs::read(&target).unwrap(), b"stable-090");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn cross_arch_manifest_is_rejected_without_advancing_version() {
+    let root = temp_root("cross-arch");
+    let (work, home) = (root.join("work"), root.join("home"));
+    fs::create_dir_all(&work).unwrap();
+    fs::create_dir_all(&home).unwrap();
+    fs::write(home.join("version.txt"), "v0.9.1").unwrap();
+
+    let other_asset = if winrust_common::install::stable_installer_asset() == Some("WinRust.exe") {
+        "WinRust-arm64.exe"
+    } else {
+        "WinRust.exe"
+    };
+    let base = "https://example.test/releases";
+    let (transport, key) = build_release(base, "v0.9.2", &[(other_asset, b"wrong-arch")]);
+    let cfg = ReleaseConfig { base, work: &work, home: &home, running_own: None, key: &key, approved: None };
+    assert!(available_version(base, &work, &key, "v0.9.1", &transport).is_err());
+    assert!(check_release(&cfg, &transport, &|_| vec![], &copy_place).is_err());
+    assert_eq!(fs::read_to_string(home.join("version.txt")).unwrap(), "v0.9.1");
     let _ = fs::remove_dir_all(&root);
 }

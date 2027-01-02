@@ -131,6 +131,21 @@ pub fn write_plugin_markers_in(home_dir: &Path, own_ver: &str, marker: &str) -> 
     write_atomic(&format!(".plugins-build-{pid}.tmp"), plugins_build_file_in(home_dir), "plugins-build.txt", marker.trim())
 }
 
+/// Records `own_ver` once its installer has put its own exe at `WinRust.exe`. A newer release can still be recorded then:
+/// that exe was gone (an antivirus takes it), and the updater would go on calling the older copy up to date. The plugins
+/// count as this release too, so the next update looks at each of them. None is replaced here.
+pub fn record_own_release_in(home_dir: &Path, own_ver: &str) -> Result<(), String> {
+    let own = own_ver.trim();
+    let read = |f: &str| fs::read_to_string(home_dir.join(f)).unwrap_or_default();
+    if read("version.txt").trim() != own {
+        fs::write(home_dir.join("version.txt"), own).map_err(|e| e.to_string())?;
+    }
+    if parse_ver(read("plugins.txt").trim()).zip(parse_ver(own)).is_some_and(|(plugins, own)| plugins > own) {
+        write_plugin_markers_in(home_dir, own, &plugin_build_marker(None, own))?;
+    }
+    Ok(())
+}
+
 #[derive(Debug, PartialEq, Eq)]
 enum MarkerRead {
     Absent,
@@ -185,11 +200,10 @@ pub fn run_stage2_with_dev_backup_in(
         bak_f.is_file()
     };
     let restore_if_needed = |err: String| -> String {
-        if had_backup && bak_f.is_file() && !dev_f.is_file() {
-            if let Err(re) = fs::rename(&bak_f, &dev_f) {
+        if had_backup && bak_f.is_file() && !dev_f.is_file()
+            && let Err(re) = fs::rename(&bak_f, &dev_f) {
                 return format!("{err}; restore dev-build.txt: {re}");
             }
-        }
         err
     };
     let pending_ver = pending.version.trim();

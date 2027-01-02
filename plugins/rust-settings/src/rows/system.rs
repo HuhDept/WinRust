@@ -42,15 +42,15 @@ pub(crate) fn fallback_unmatched_auto_query(a: &mut App, apps: &[ext::App]) -> b
 pub(crate) fn apps_rows(apps: &[ext::App], query: &str, order: AppOrder) -> Vec<Row> {
     let mut list: Vec<_> = apps.iter().filter(|a| query.is_empty() || a.search_name.contains(query)).collect();
     let count = if query.is_empty() { apps.len().to_string() } else { format!("{} / {}", list.len(), apps.len()) };
-    let mut rows = vec![Row::Header(tf!("Установленные программы: {}", "Installed programs: {}", ja: "インストール済みのプログラム: {}", pt: "Programas instalados: {}", zh: "已安装程序：{}", es: "Programas instalados: {}", de: "Installierte Programme: {}", fr: "Programmes installés\u{00a0}: {}", tr: "Kurulu programlar: {}", tw: "已安裝程式：{}", uk: "Установлені програми: {}", ar: "البرامج المثبّتة: {}", pl: "Zainstalowane programy: {}", count))];
+    let mut rows = vec![Row::Header(trf!("rust_settings.installed_programs", count))];
     let label = match order {
-        AppOrder::Date => t!("по дате установки", "install date", ja: "インストール日", pt: "data de instalação", zh: "安装日期", es: "fecha de instalación", de: "Installationsdatum", fr: "date d’installation", tr: "kurulum tarihi", tw: "安裝日期", uk: "за датою встановлення", ar: "تاريخ التثبيت", pl: "data instalacji"),
-        AppOrder::Size => t!("по размеру", "size", ja: "サイズ", pt: "tamanho", zh: "大小", es: "tamaño", de: "Größe", fr: "taille", tr: "boyut", tw: "大小", uk: "за розміром", ar: "الحجم", pl: "rozmiar"),
-        AppOrder::Name => t!("по имени", "name", ja: "名前", pt: "nome", zh: "名称", es: "nombre", de: "Name", fr: "nom", tr: "ad", tw: "名稱", uk: "за назвою", ar: "الاسم", pl: "nazwa"),
+        AppOrder::Date => tr!("rust_settings.install_date"),
+        AppOrder::Size => tr!("rust_settings.size"),
+        AppOrder::Name => tr!("rust_settings.name"),
     };
-    rows.push(Row::Item(t!("Сортировка", "Sort by", ja: "並べ替え", pt: "Classificar por", zh: "排序方式", es: "Ordenar por", de: "Sortieren nach", fr: "Trier par", tr: "Sırala", tw: "排序方式", uk: "Сортування", ar: "فرز حسب", pl: "Sortuj według").into(), label.into(), Cmd::AppsSort));
+    rows.push(Row::Item(tr!("rust_settings.sort_by").into(), label.into(), Cmd::AppsSort));
     if list.is_empty() && !query.is_empty() {
-        rows.push(Row::Info(t!("Ничего не найдено", "No matching apps", ar: "لا توجد تطبيقات مطابقة", ja: "該当するアプリはありません", pt: "Nenhum aplicativo encontrado", zh: "没有匹配的应用", es: "No se encontraron aplicaciones", de: "Keine passenden Apps", fr: "Aucune application trouvée", tr: "Eşleşen uygulama yok", tw: "沒有符合的應用程式", ko: "일치하는 앱 없음", uk: "Нічого не знайдено", pl: "Brak pasujących aplikacji").into(), String::new()));
+        rows.push(Row::Info(tr!("rust_settings.no_matching_apps").into(), String::new()));
     }
     match order {
         AppOrder::Name => {} // the list comes sorted by name
@@ -65,10 +65,10 @@ pub(crate) fn apps_rows(apps: &[ext::App], query: &str, order: AppOrder) -> Vec<
 pub(crate) fn wu_status(s: &wu::State) -> String {
     match (&s.busy, &s.found) {
         (Some(b), _) => b.clone(),
-        (_, None) => t!("Ещё не проверялось", "Not checked yet", ar: "لم يُتحقق بعد", ja: "まだ確認していません", pt: "Ainda não verificado", zh: "尚未检查", es: "Aún sin comprobar", de: "Noch nicht geprüft", fr: "Pas encore vérifié", tr: "Henüz kontrol edilmedi", tw: "尚未檢查", uk: "Ще не перевірялося", pl: "Jeszcze nie sprawdzono").into(),
-        (_, Some(f)) if wu::available(f) == 0 && !f.is_empty() => tf!("Всё установлено, необязательных: {}", "Up to date, optional updates: {}", ar: "محدّث، التحديثات الاختيارية: {}", ja: "最新の状態です (オプション: {})", pt: "Atualizado, opcionais: {}", zh: "已是最新，可选更新：{}", cs: "Aktuální, volitelné: {}", es: "Al día, opcionales: {}", de: "Auf dem neuesten Stand, optional: {}", fr: "À jour, facultatives\u{00a0}: {}", tr: "Güncel, isteğe bağlı: {}", tw: "已是最新狀態，選用更新：{}", ko: "최신 상태, 선택적 업데이트: {}", uk: "Усе встановлено, необов'язкових: {}", pl: "Aktualne, opcjonalne: {}", f.len()),
-        (_, Some(f)) if wu::available(f) == 0 => t!("Всё установлено", "Up to date", ar: "محدّث", ja: "最新の状態です", pt: "Atualizado", zh: "已是最新", es: "Al día", de: "Auf dem neuesten Stand", fr: "À jour", tr: "Güncel", tw: "已是最新狀態", uk: "Усе встановлено", pl: "Aktualne").into(),
-        (_, Some(f)) => tf!("Доступно обновлений: {}", "Updates available: {}", ar: "التحديثات المتوفرة: {}", ja: "利用可能な更新プログラム: {}", pt: "Atualizações disponíveis: {}", zh: "可用更新：{}", es: "Actualizaciones disponibles: {}", de: "Verfügbare Updates: {}", fr: "Mises à jour disponibles\u{00a0}: {}", tr: "Mevcut güncellemeler: {}", tw: "有可用更新：{}", uk: "Доступно оновлень: {}", pl: "Dostępne aktualizacje: {}", wu::available(f)),
+        (_, None) => tr!("rust_settings.not_checked_yet").into(),
+        (_, Some(f)) if wu::available(f) == 0 && !f.is_empty() => trf!("rust_settings.up_to_date_optional_updates", f.len()),
+        (_, Some(f)) if wu::available(f) == 0 => tr!("rust_settings.up_to_date").into(),
+        (_, Some(f)) => trf!("rust_settings.updates_available", wu::available(f)),
     }
 }
 
@@ -79,35 +79,35 @@ pub(crate) fn wu_rows() -> Vec<Row> {
 fn wu_rows_of(s: &wu::State) -> Vec<Row> {
     let found = s.found.clone().unwrap_or_default();
     let status = wu_status(s);
-    let mut rows = vec![Row::Header(t!("Центр обновления Windows", "Windows Update", ar: "Windows Update", ja: "Windows Update", pt: "Windows Update", zh: "Windows 更新", es: "Windows Update", tw: "Windows Update", uk: "Центр оновлення Windows", fr: "Windows Update", de: "Windows Update", tr: "Windows Update", pl: "Windows Update").into()), Row::Info(t!("Состояние", "Status", ar: "الحالة", ja: "状態", pt: "Status", zh: "状态", es: "Estado", fr: "État", tr: "Durum", tw: "狀態", uk: "Стан", de: "Status", pl: "Stan").into(), status)];
+    let mut rows = vec![Row::Header(tr!("rust_settings.windows_update_2").into()), Row::Info(tr!("rust_settings.status").into(), status)];
     if !s.note.is_empty() {
-        rows.push(Row::Info(t!("Результат", "Result", ar: "النتيجة", ja: "結果", pt: "Resultado", zh: "结果", es: "Resultado", de: "Ergebnis", fr: "Résultat", tr: "Sonuç", tw: "結果", uk: "Результат", pl: "Wynik").into(), s.note.clone()));
+        rows.push(Row::Info(tr!("rust_settings.result").into(), s.note.clone()));
     }
     for (f, o) in &s.results {
         rows.push(Row::Hint(Box::new(Row::State(f.title.clone(), o.text().into(), if o.installed() { Tone::Good } else { Tone::Todo })), o.why()));
     }
     // the ones that failed just now stand above, with the reason
     for f in found.iter().filter(|f| !f.optional && !s.results.iter().any(|(r, _)| r.id == f.id)) {
-        rows.push(Row::Info(t!("Обновление", "Update", ar: "التحديث", ja: "更新", pt: "Atualizar", zh: "更新", es: "Actualizar", fr: "Mettre à jour", tr: "Güncelle", tw: "更新", uk: "Оновлення", de: "Update", pl: "Aktualizacja").into(), f.title.clone()));
+        rows.push(Row::Info(tr!("rust_settings.update").into(), f.title.clone()));
     }
     let idle = s.busy.is_none();
     let optional = found.iter().filter(|f| f.optional).count();
     if idle {
-        rows.push(Row::Item(t!("Проверить наличие обновлений", "Check for updates", ar: "التحقق من وجود تحديثات", ja: "更新プログラムのチェック", pt: "Verificar atualizações", zh: "检查更新", es: "Buscar actualizaciones", de: "Nach Updates suchen", fr: "Rechercher des mises à jour", tr: "Güncellemeleri denetle", tw: "檢查更新", uk: "Перевірити наявність оновлень", pl: "Sprawdź aktualizacje").into(), String::new(), Cmd::Check));
+        rows.push(Row::Item(tr!("rust_settings.check_for_updates").into(), String::new(), Cmd::Check));
         if wu::available(&found) > 0 {
-            rows.push(Row::Item(t!("Скачать и установить", "Download and install", ar: "التنزيل والتثبيت", ja: "ダウンロードしてインストール", pt: "Baixar e instalar", zh: "下载并安装", es: "Descargar e instalar", de: "Herunterladen und installieren", fr: "Télécharger et installer", tr: "İndir ve yükle", tw: "下載並安裝", uk: "Завантажити та встановити", pl: "Pobierz i zainstaluj").into(), t!("нужны права администратора", "needs administrator rights", ar: "يحتاج إلى حقوق المسؤول", ja: "管理者権限が必要です", pt: "requer direitos de administrador", zh: "需要管理员权限", es: "necesita permisos de administrador", de: "erfordert Administratorrechte", fr: "droits d’administrateur requis", tr: "yönetici izni gerekiyor", tw: "需要系統管理員權限", uk: "потрібні права адміністратора", pl: "wymaga uprawnień administratora").into(), Cmd::Install(wu::Which::Available)));
+            rows.push(Row::Item(tr!("rust_settings.download_and_install").into(), tr!("rust_settings.needs_administrator_rights").into(), Cmd::Install(wu::Which::Available)));
         }
         // with no optional update "Download and install" already takes everything
         if optional > 0 {
-            rows.push(Row::Item(t!("Установить всё сейчас", "Install all now", ar: "تثبيت الكل الآن", ja: "今すぐすべてインストール", pt: "Instalar tudo agora", zh: "立即全部安装", cs: "Nainstalovat vše nyní", es: "Instalar todo ahora", de: "Jetzt alle installieren", fr: "Tout installer maintenant", tr: "Tümünü şimdi yükle", tw: "立即全部安裝", ko: "지금 모두 설치", uk: "Установити все зараз", pl: "Zainstaluj wszystko teraz").into(), tf!("обновлений: {}, вместе с необязательными", "updates: {}, including the optional ones", ar: "التحديثات: {}، بما فيها الاختيارية", ja: "更新プログラム: {} (オプションを含む)", pt: "atualizações: {}, incluindo as opcionais", zh: "更新：{}（包括可选更新）", cs: "aktualizace: {}, včetně volitelných", es: "actualizaciones: {}, incluidas las opcionales", de: "Updates: {}, einschließlich der optionalen", fr: "mises à jour : {}, facultatives comprises", tr: "güncellemeler: {}, isteğe bağlı olanlar dahil", tw: "更新：{}（包括選用更新）", ko: "업데이트: {}(선택적 업데이트 포함)", uk: "оновлень: {}, разом із необов'язковими", pl: "aktualizacje: {}, łącznie z opcjonalnymi", found.len()), Cmd::Install(wu::Which::All)));
+            rows.push(Row::Item(tr!("rust_settings.install_all_now").into(), trf!("rust_settings.updates_including_the_optional_ones", found.len()), Cmd::Install(wu::Which::All)));
         }
     }
     if optional > 1 {
-        rows.push(Row::Optional(Cmd::PickAllUpdates, t!("Выбрать все необязательные обновления", "Select all optional updates", ar: "تحديد كل التحديثات الاختيارية", ja: "オプションの更新プログラムをすべて選択", pt: "Selecionar todas as atualizações opcionais", zh: "选择所有可选更新", cs: "Vybrat všechny volitelné aktualizace", es: "Seleccionar todas las actualizaciones opcionales", de: "Alle optionalen Updates auswählen", fr: "Sélectionner toutes les mises à jour facultatives", tr: "Tüm isteğe bağlı güncellemeleri seç", tw: "選取所有選用更新", ko: "선택적 업데이트 모두 선택", uk: "Вибрати всі необов'язкові оновлення", pl: "Zaznacz wszystkie aktualizacje opcjonalne").into(), s.all_picked()));
+        rows.push(Row::Optional(Cmd::PickAllUpdates, tr!("rust_settings.select_all_optional_updates").into(), s.all_picked()));
     }
     // the optional ones, as the Settings app's "Optional updates": nothing is picked until the user picks it
     let group = |driver: bool| found.iter().filter(move |f| f.optional && f.driver == driver);
-    for (driver, name) in [(true, t!("Обновления драйверов", "Driver updates", ar: "تحديثات برامج التشغيل", ja: "ドライバー更新プログラム", pt: "Atualizações de driver", zh: "驱动程序更新", es: "Actualizaciones de controladores", tw: "驅動程式更新", uk: "Оновлення драйверів", fr: "Mises à jour de pilotes", de: "Treiberupdates", tr: "Sürücü güncellemeleri", pl: "Aktualizacje sterowników")), (false, t!("Другие обновления", "Other updates", ar: "تحديثات أخرى", ja: "その他の更新プログラム", pt: "Outras atualizações", zh: "其他更新", es: "Otras actualizaciones", tw: "其他更新", uk: "Інші оновлення", fr: "Autres mises à jour", de: "Andere Updates", tr: "Diğer güncellemeler", pl: "Inne aktualizacje"))] {
+    for (driver, name) in [(true, tr!("rust_settings.driver_updates")), (false, tr!("rust_settings.other_updates"))] {
         let n = group(driver).count();
         if n > 0 {
             rows.push(Row::Header(format!("{name} ({n})")));
@@ -116,22 +116,18 @@ fn wu_rows_of(s: &wu::State) -> Vec<Row> {
     }
     if idle && optional > 0 {
         let picked = s.picked.len();
-        let label = t!("Установить выбранные", "Install selected", ar: "تثبيت المحدد", ja: "選択した項目をインストール", pt: "Instalar selecionadas", zh: "安装所选更新", es: "Instalar seleccionadas", tw: "安裝所選項目", uk: "Установити вибрані", fr: "Installer la sélection", de: "Ausgewählte installieren", tr: "Seçilenleri yükle", pl: "Zainstaluj wybrane");
+        let label = tr!("rust_settings.install_selected");
         rows.push(if picked == 0 {
-            Row::Info(label.into(), t!("отметьте нужные обновления", "select the updates you want", ja: "インストールする更新プログラムを選択してください", pt: "selecione as atualizações desejadas", zh: "选择要安装的更新", es: "selecciona las actualizaciones que quieras", tw: "勾選您要安裝的更新", uk: "виберіть потрібні оновлення", ar: "حدّد التحديثات التي تريدها", fr: "sélectionnez les mises à jour voulues", de: "wählen Sie die gewünschten Updates aus", tr: "istediğiniz güncellemeleri seçin", pl: "wybierz aktualizacje, które chcesz zainstalować").into())
+            Row::Info(label.into(), tr!("rust_settings.select_the_updates_you_want").into())
         } else {
-            Row::Item(label.into(), tf!("выбрано: {}", "selected: {}", ar: "المحدد: {}", ja: "選択: {}", pt: "selecionadas: {}", zh: "已选择：{}", es: "seleccionadas: {}", tw: "已選取：{}", uk: "вибрано: {}", fr: "sélection : {}", de: "ausgewählt: {}", tr: "seçilen: {}", pl: "wybrano: {}", picked), Cmd::Install(wu::Which::Picked))
+            Row::Item(label.into(), trf!("rust_settings.selected", picked), Cmd::Install(wu::Which::Picked))
         });
     }
     rows
 }
 
-pub(crate) fn menu_rows() -> Vec<Row> {
-    let mut rows = vec![
-        Row::Header(t!("Пункты программ в меню правой кнопки", "What programs add to the right-click menu", ar: "ما تضيفه البرامج إلى قائمة النقر بزر الماوس الأيمن", ja: "プログラムが右クリック メニューに追加する項目", pt: "O que os programas adicionam ao menu do botão direito", zh: "程序添加到右键菜单的项目", es: "Lo que los programas añaden al menú contextual", de: "Was Programme zum Rechtsklick-Menü hinzufügen", fr: "Quels programmes ajoutent des éléments au menu contextuel", tr: "Programların sağ tık menüsüne ekledikleri", tw: "程式新增至右鍵選單的項目", uk: "Пункти програм у меню правої кнопки", pl: "Co programy dodają do menu prawego przycisku").into()),
-        Row::Info(t!("Когда подействует", "Takes effect", ar: "يسري مفعوله", ja: "反映されるタイミング", pt: "Quando vale", zh: "生效时间", es: "Se aplica", de: "Wirksam", fr: "Prise en compte", tr: "Şu zaman uygulanır", tw: "生效時機", uk: "Коли подіє", pl: "Kiedy zadziała").into(), t!("после перезапуска проводника или входа", "after the file manager restarts or you sign in again", ar: "بعد إعادة تشغيل مدير الملفات أو تسجيل الدخول مرة أخرى", ja: "ファイル マネージャーの再起動か再サインイン後", pt: "após reiniciar o gerenciador de arquivos ou entrar de novo", zh: "重启文件管理器或重新登录后", es: "cuando se reinicia el administrador de archivos o vuelves a iniciar sesión", de: "nach einem Neustart des Dateimanagers oder erneuter Anmeldung", fr: "après le redémarrage du gestionnaire de fichiers ou une nouvelle ouverture de session", tr: "dosya yöneticisi yeniden başlayınca veya tekrar oturum açınca", tw: "重新啟動檔案管理器或重新登入後", uk: "після перезапуску Провідника або повторного входу", pl: "po ponownym uruchomieniu menedżera plików lub ponownym zalogowaniu").into()),
-    ];
-    for e in menu::entries() {
+fn push_menu_entries(rows: &mut Vec<Row>, entries: Vec<menu::Entry>) {
+    for e in entries {
         let open = menu::is_open(&e.clsid);
         let details = e.details.clone();
         rows.push(Row::Menu(e));
@@ -139,6 +135,36 @@ pub(crate) fn menu_rows() -> Vec<Row> {
             rows.extend(details.into_iter().map(Row::Detail));
         }
     }
+}
+
+pub(crate) fn menu_rows() -> Vec<Row> {
+    let mut rows = menu::custom_ui::rows();
+    let entries = menu::entries().into_iter().map(|mut e| {
+        if !e.on { e.placement = None; }
+        e
+    }).collect::<Vec<_>>();
+    let (cloud, rest): (Vec<_>, Vec<_>) = entries.into_iter().partition(|e| e.cloud);
+    let (builtin, apps): (Vec<_>, Vec<_>) = rest.into_iter().partition(|e| e.builtin);
+    let mut noted = false;
+    let mut push_section = |header: &str, entries: Vec<menu::Entry>| {
+        if entries.is_empty() { return; }
+        rows.push(Row::Header(header.into()));
+        if !noted {
+            rows.push(Row::Info(
+                tr!("rust_settings.takes_effect").into(),
+                tr!("rust_settings.after_the_file_manager_restarts_or_you_s").into(),
+            ));
+            rows.push(Row::Info(
+                tr!("rust_settings.ctx_ext_quick").into(),
+                tr!("rust_settings.ctx_ext_quick_hint").into(),
+            ));
+            noted = true;
+        }
+        push_menu_entries(&mut rows, entries);
+    };
+    push_section(tr!("rust_settings.ctx_cloud_storage"), cloud);
+    push_section(tr!("rust_settings.ctx_app_extensions"), apps);
+    push_section(tr!("rust_settings.ctx_windows_extensions"), builtin);
     rows
 }
 
@@ -147,25 +173,25 @@ pub(crate) fn shortcuts_rows() -> Vec<Row> {
     let installed = sc::tool_exe().is_some();
     let custom = sc::ALL.iter().filter(|&&a| sc::get(a) != a.default()).count();
     let status = if custom == 0 {
-        t!("По умолчанию", "Defaults", ar: "الافتراضيات", ja: "既定", pt: "Padrão", zh: "默认", es: "Predeterminados", tw: "預設", uk: "За замовчуванням", fr: "Valeurs par défaut", de: "Standardwerte", tr: "Varsayılanlar", pl: "Domyślne").into()
+        tr!("rust_settings.defaults").into()
     } else {
-        tf!("Изменено: {}", "Modified: {}", ar: "تاريخ التعديل: {}", ja: "変更: {}", pt: "Alterados: {}", zh: "已修改：{}", es: "Modificados: {}", tw: "已修改：{}", uk: "Змінено: {}", fr: "Modifiés : {}", de: "Geändert: {}", tr: "Değiştirilen: {}", pl: "Zmienione: {}", custom)
+        trf!("rust_settings.modified", custom)
     };
     let action_label = if installed {
-        t!("Открыть настройку клавиш…", "Open WinRust Shortcuts…", ar: "فتح اختصارات WinRust…", ja: "ショートカット設定を開く…", pt: "Abrir Atalhos da WinRust…", zh: "打开快捷键设置工具…", es: "Abrir Atajos de WinRust…", tw: "開啟 WinRust 快速鍵…", uk: "Відкрити налаштування клавіш…", fr: "Ouvrir les raccourcis WinRust…", de: "WinRust-Tastenkürzel öffnen…", tr: "WinRust Kısayolları'nı aç…", pl: "Otwórz Skróty WinRust…")
+        tr!("rust_settings.open_winrust_shortcuts")
     } else {
-        t!("Открыть shortcuts.txt в Блокноте…", "Edit shortcuts.txt in Notepad…", ar: "تحرير shortcuts.txt في Notepad…", ja: "メモ帳で shortcuts.txt を編集…", pt: "Editar shortcuts.txt no Bloco de Notas…", zh: "用记事本编辑 shortcuts.txt…", es: "Editar shortcuts.txt en el Bloc de notas…", tw: "以記事本編輯 shortcuts.txt…", uk: "Відкрити shortcuts.txt у Блокноті…", fr: "Modifier shortcuts.txt dans le Bloc-notes…", de: "shortcuts.txt im Editor bearbeiten…", tr: "shortcuts.txt dosyasını Not Defteri'nde düzenle…", pl: "Edytuj shortcuts.txt w Notatniku…")
+        tr!("rust_settings.edit_shortcuts_txt_in_notepad")
     };
     let mut rows = vec![
         Row::Item(action_label.into(), status, Cmd::OpenShortcuts(None)),
         Row::Info(
-            t!("Когда подействует", "Takes effect", ar: "يسري مفعوله", ja: "反映されるタイミング", pt: "Quando vale", zh: "生效时间", es: "Cuándo surte efecto", tw: "生效時機", uk: "Коли подіє", fr: "Prise en compte", de: "Wirksam", tr: "Şu zaman uygulanır", pl: "Kiedy zadziała").into(),
-            t!("сразу в запущенных инструментах, перезапуск не нужен", "immediately in running tools, no restart needed", ar: "فورًا في الأدوات قيد التشغيل، دون حاجة إلى إعادة التشغيل", ja: "実行中のツールに即座に反映（再起動不要）", pt: "imediatamente nas ferramentas abertas, sem reiniciar", zh: "在运行中的工具里立即生效，无需重启", es: "inmediatamente en las herramientas abiertas, sin reiniciar", tw: "立即套用至執行中的工具，無需重新啟動", uk: "одразу в запущених інструментах, перезапуск не потрібен", fr: "immédiate dans les programmes ouverts, sans redémarrage", de: "sofort in laufenden Programmen, ohne Neustart", tr: "çalışan programlarda hemen, yeniden başlatmaya gerek yok", pl: "od razu w działających narzędziach, bez ponownego uruchamiania").into(),
+            tr!("rust_settings.takes_effect_2").into(),
+            tr!("rust_settings.immediately_in_running_tools_no_restart").into(),
         ),
     ];
     let tools: Vec<_> = TOOLS.into_iter().filter(|t| t.is_installed()).collect();
     if tools.is_empty() {
-        rows.push(Row::Info(t!("Установленные инструменты", "Installed tools", ar: "الأدوات المثبّتة", ja: "インストール済みツール", pt: "Ferramentas instaladas", zh: "已安装工具", es: "Herramientas instaladas", tw: "已安裝的工具", uk: "Установлені інструменти", fr: "Programmes installés", de: "Installierte Programme", tr: "Yüklü programlar", pl: "Zainstalowane narzędzia").into(), t!("Не найдены", "None found", ar: "لم يُعثر على شيء", ja: "見つかりません", pt: "Nenhuma encontrada", zh: "未找到", es: "No se encontró ninguna", tw: "找不到項目", uk: "Не знайдено", fr: "Aucun trouvé", de: "Keine gefunden", tr: "Bulunamadı", pl: "Nie znaleziono").into()));
+        rows.push(Row::Info(tr!("rust_settings.installed_tools").into(), tr!("rust_settings.none_found").into()));
         return rows;
     }
     for tool in tools {
@@ -190,7 +216,7 @@ pub(crate) fn dynamic(page: usize, apps: &mut Option<Vec<ext::App>>) -> Option<V
         APPS_PAGE => {
             if let Some(list) = ext::take_programs() { *apps = Some(list); }
             let Some(list) = apps else {
-                return Some(vec![Row::Header(t!("Загрузка…", "Loading…", ar: "جارٍ التحميل…", ja: "読み込み中…", pt: "Carregando…", zh: "正在加载…", es: "Cargando…", de: "Wird geladen …", fr: "Chargement…", tr: "Yükleniyor…", tw: "載入中…", ko: "불러오는 중…", uk: "Завантаження…", pl: "Ładowanie…").into())]);
+                return Some(vec![Row::Header(tr!("rust_settings.loading").into())]);
             };
             if APP.with_borrow_mut(|a| fallback_unmatched_auto_query(a, list)) {
                 let h = MAIN.load(std::sync::atomic::Ordering::Relaxed) as HWND;

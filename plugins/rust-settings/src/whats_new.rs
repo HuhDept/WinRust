@@ -173,7 +173,7 @@ pub(crate) fn active_version() -> Option<String> {
 
 /// Returns `true` when `row` corresponds to `entry`.
 pub(crate) fn matches_row(entry: Entry, row: &Row) -> bool {
-    let row = match row { Row::Hint(inner, _) => inner.as_ref(), r => r };
+    let row = match row { Row::Hint(inner, _) | Row::Reveal(_, _, inner) => inner.as_ref(), r => r };
     match entry.target {
         Target::AdaptiveBrightness => matches!(row, Row::Switch(_, _, Op::AdaptiveBrightness)),
         Target::MoreSound => matches!(row, Row::Item(_, _, Cmd::ControlApplet("mmsys.cpl"))),
@@ -189,26 +189,26 @@ pub(crate) fn is_row_new(page: usize, row: &Row) -> bool {
 
 pub(crate) fn card_title() -> String {
     if let Some(ver) = active_version() {
-        tf!("Новое в обновлении {}", "New in this update ({})", ar: "الجديد في هذا التحديث ({})", ja: "このアップデートの最新情報 ({})", pt: "Novidades desta atualização ({})", zh: "本次更新新增 ({})", cs: "Novinky v této aktualizaci ({})", es: "Novedades de esta actualización ({})", de: "Neu in diesem Update ({})", fr: "Nouveautés de cette mise à jour ({})", tr: "Bu güncellemedeki yenilikler ({})", tw: "本次更新內容 ({})", ko: "이번 업데이트의 새 기능 ({})", uk: "Нове в цьому оновленні ({})", pl: "Nowości w tej aktualizacji ({})", ver)
+        trf!("rust_settings.new_in_this_update", ver)
     } else {
-        t!("Новое в этом обновлении", "New in this update", ar: "الجديد في هذا التحديث", ja: "このアップデートの最新情報", pt: "Novidades desta atualização", zh: "本次更新新增", cs: "Novinky v této aktualizaci", es: "Novedades de esta actualización", de: "Neu in diesem Update", fr: "Nouveautés de cette mise à jour", tr: "Bu güncellemedeki yenilikler", tw: "本次更新內容", ko: "이번 업데이트의 새 기능", uk: "Нове в цьому оновленні", pl: "Nowości w tej aktualizacji").into()
+        tr!("rust_settings.new_in_this_update_2").into()
     }
 }
 
 pub(crate) fn dismiss_label() -> &'static str {
-    t!("Скрыть", "Dismiss", ar: "إغلاق", ja: "閉じる", pt: "Dispensar", zh: "关闭", cs: "Zavřít", es: "Descartar", de: "Ausblenden", fr: "Masquer", tr: "Kapat", tw: "關閉", ko: "닫기", uk: "Приховати", pl: "Ukryj")
+    tr!("rust_settings.dismiss")
 }
 
 pub(crate) fn new_chip_label() -> &'static str {
-    t!("Новое", "New", ar: "جديد", ja: "新着", pt: "Novo", zh: "新功能", cs: "Nové", es: "Nuevo", de: "Neu", fr: "Nouveau", tr: "Yeni", tw: "新功能", ko: "새 기능", uk: "Нове", pl: "Nowe")
+    tr!("rust_settings.new")
 }
 
 pub(crate) fn entry_title(target: Target) -> &'static str {
     match target {
-        Target::AdaptiveBrightness => t!("Адаптивная яркость", "Adaptive brightness", ar: "السطوع التكيفي", ja: "自動明るさ調整", pt: "Brilho adaptável", zh: "自适应亮度", cs: "Adaptivní jas", es: "Brillo adaptable", de: "Adaptive Helligkeit", fr: "Luminosité adaptative", tr: "Uyarlanabilir parlaklık", tw: "自動調整亮度", ko: "적응형 밝기", uk: "Адаптивна яскравість", pl: "Jasność adaptacyjna"),
-        Target::MoreSound => t!("Дополнительные параметры звука", "More sound settings", ar: "المزيد من إعدادات الصوت", ja: "サウンドの詳細設定", pt: "Mais configurações de som", zh: "更多声音设置", cs: "Další nastavení zvuku", es: "Más opciones de sonido", de: "Weitere Soundeinstellungen", fr: "Autres paramètres audio", tr: "Diğer ses ayarları", tw: "更多音效設定", ko: "추가 소리 설정", uk: "Додаткові параметри звуку", pl: "Więcej ustawień dźwięku"),
-        Target::DnsServer => t!("DNS-сервер", "DNS server", ar: "خادم DNS", ja: "DNS サーバー", pt: "Servidor DNS", zh: "DNS 服务器", cs: "Server DNS", es: "Servidor DNS", de: "DNS-Server", fr: "Serveur DNS", tr: "DNS sunucusu", tw: "DNS 伺服器", ko: "DNS 서버", uk: "DNS-сервер", pl: "Serwer DNS"),
-        Target::DevChannel => t!("Канал разработчика", "Developer channel", ar: "قناة المطورين", ja: "開発者チャネル", pt: "Canal de desenvolvedor", zh: "开发者频道", cs: "Vývojářský kanál", es: "Canal de desarrolladores", de: "Entwicklerkanal", fr: "Canal développeur", tr: "Geliştirici kanalı", tw: "開發者頻道", ko: "개발자 채널", uk: "Канал розробника", pl: "Kanał deweloperski"),
+        Target::AdaptiveBrightness => tr!("rust_settings.adaptive_brightness_2"),
+        Target::MoreSound => tr!("rust_settings.more_sound_settings_2"),
+        Target::DnsServer => tr!("rust_settings.dns_server"),
+        Target::DevChannel => tr!("rust_settings.developer_channel"),
     }
 }
 

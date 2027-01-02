@@ -7,12 +7,12 @@ pub(in crate::fly::draw) unsafe fn cached_icon(wpath: &[u16], px: i32) -> HICON 
     ICONS.with_borrow_mut(|m| {
         if let Some(&ic) = m.get(wpath) {
             if ic.is_null() && ICON_RETRY.with_borrow_mut(|r| r.insert(wpath.to_vec())) {
-                enqueue_icon(wpath.to_vec(), load_px);
+                enqueue_icon(wpath.to_vec(), load_px, true);
             }
             ic
         } else {
             m.insert(wpath.to_vec(), null_mut());
-            enqueue_icon(wpath.to_vec(), load_px);
+            enqueue_icon(wpath.to_vec(), load_px, true);
             null_mut()
         }
     })
@@ -29,12 +29,6 @@ pub(super) fn tile_inset(rc: RECT) -> RECT {
 
 pub(super) fn subtle_hover() -> u32 {
     if style().light() { mix(pal().bg, pal().dim, 0.09) } else { mix(pal().bg, pal().text, 0.06) }
-}
-
-pub(super) fn accent_argb(alpha: u32) -> u32 {
-    let ac = pal().accent;
-    let rgb = (ac & 255) << 16 | (ac & 0xFF00) | (ac >> 16 & 255);
-    (alpha << 24) | rgb
 }
 
 pub(super) unsafe fn draw_stack_on_outline(dc: HDC, target_rc: RECT) {
@@ -77,9 +71,9 @@ pub(super) unsafe fn draw_store_banner(dc: HDC, w: i32, card: u32, hot: bool, f_
     SelectObject(dc, f_glyph);
     text(dc, "\u{E719}", RECT { left: sr.left + sc(14), right: sr.left + sc(46), ..sr }, pal().accent, DT_CENTER);
     SelectObject(dc, f_txt);
-    text(dc, t!("Магазин модов", "Mod store", ja: "MOD ストア", pt: "Loja de mods", zh: "模组商店", es: "Tienda de mods", de: "Mod-Store", fr: "Boutique de mods", tr: "Mod mağazası", tw: "模組商店", uk: "Магазин модів", pl: "Sklep z modami"), RECT { left: sr.left + sc(56), top: sr.top + sc(6), right: sr.right - sc(40), bottom: sr.top + sc(28) }, pal().text, DT_LEFT);
+    text(dc, tr!("topbar.mod_store_2"), RECT { left: sr.left + sc(56), top: sr.top + sc(6), right: sr.right - sc(40), bottom: sr.top + sc(28) }, pal().text, DT_LEFT);
     SelectObject(dc, f_small);
-    text(dc, t!("Фишки от сообщества, проверенные модератором", "Features from the community, checked by a moderator", ja: "コミュニティ製の機能、モデレーター確認済み", pt: "Recursos da comunidade, verificados por um moderador", zh: "社区制作的功能，经审核员审核", es: "Funciones de la comunidad, revisadas por un moderador", de: "Funktionen aus der Community, von einem Moderator geprüft", fr: "Fonctionnalités proposées par la communauté et vérifiées par un modérateur", tr: "Topluluk özellikleri, moderatör kontrolünden geçmiş", tw: "社群製作的功能，經審核員審查", uk: "Фішки від спільноти, перевірені модератором", pl: "Funkcje od społeczności, sprawdzone przez moderatora"), RECT { left: sr.left + sc(56), top: sr.top + sc(27), right: sr.right - sc(40), bottom: sr.bottom - sc(6) }, pal().dim, DT_LEFT);
+    text(dc, tr!("topbar.features_from_the_community_checked_by_a"), RECT { left: sr.left + sc(56), top: sr.top + sc(27), right: sr.right - sc(40), bottom: sr.bottom - sc(6) }, pal().dim, DT_LEFT);
     SelectObject(dc, f_txt);
     text(dc, "›", RECT { left: sr.right - sc(36), right: sr.right - sc(12), ..sr }, pal().dim, DT_CENTER);
 }
@@ -131,6 +125,7 @@ pub(super) unsafe fn draw_drag_ghost(dc: HDC, d: PinDrag, pin_items: &[crate::st
             crate::start_pins::StartItem::Group { apps, .. } => apps.get(member).map(|p| crate::start_pins::StartItem::App(p.clone())),
             _ => None,
         }),
+        PinDragSrc::MacFav { .. } => None,
     };
     let Some(item) = dragged_item else { return };
     // Read live cursor position at paint time so the held icon tracks the pointer without queue lag.
@@ -176,7 +171,7 @@ pub(super) unsafe fn draw_start_footer(dc: HDC, w: i32, h: i32, f_glyph: HFONT, 
     }
     SelectObject(dc, f_small);
     let note = NOTE.with_borrow(|n| n.clone());
-    let hint = power_hint(over, CONFIRM.get(), &note, || std::env::var("USERNAME").unwrap_or_default());
+    let hint = power_hint(over, CONFIRM.get(), &note, || i18n::account::display_name().to_string());
     let (room, ink) = if asks_power() { (274, pal().text) } else { (16 + 44 * n + 8, pal().dim) }; // what the buttons take
     let mut label = r(24, h - 52, w - room, h - 12);
     if !asks_power() && i18n::style::atmos::current().is_some() && i18n::style::atmos::config().scenery {

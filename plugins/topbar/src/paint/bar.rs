@@ -58,171 +58,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         break 'horiz;
     }
     winrust_common::dwrite::begin_text_frame(dc, cr.right, h); // the dock and the vertical bar see to their own
-    let l = layout(cr.right);
-    let fg = GetForegroundWindow();
-    let inset = bar_btn_inset();
-    let (top, bot) = (inset, h - inset);
-    let mid = (top + bot) / 2;
-    let cell = |x: i32, w: i32| RECT { left: x, top, right: x + w, bottom: bot };
-    // a button being dragged follows the pointer (drawn last, on top); the others glide to their slots
-    let dragging = BUTTON_DRAG.with_borrow(|d| d.as_ref().filter(|d| d.moved).map(|d| (d.button.clone(), d.cur_x - d.grab)));
-    let pv = thumbs::pv_hot_on(BAR.load(Relaxed) as HWND);
-    let hot = if dragging.is_some() { -1 } else if pv != NONE { pv } else { HOT.get() };
-    let active_bg = mix(pal().active, pal().accent, 0.12); // the focused app's button: a hint of the accent, not plain grey
-    let rad = bar_btn_rad();
-    let win98 = style() == i18n::style::Style::Win98;
-    let mark_gap = bar_mark_gap();
-
-    paint_lead(dc, &l, hot, f_glyph, cell);
-
-    // Start, pinned apps, open windows (center)
-    SelectObject(dc, f_txt);
-    BTNS.with_borrow(|btns| {
-        let n = btns.len().min(PRIMARY_N.get());
-        // Hover and clock repaints normally find every app already at its target.
-        let settled = dragging.is_none() && SLIDE.with_borrow(|slides| PINS.with_borrow(|pins| {
-            row_settled(&btns[..n], pins, slides, |i| l.btn_pos(i))
-        }));
-        let keys: Vec<Option<DragButton>> = if settled { Vec::new() } else {
-            glide_frame(); (0..n).map(|i| if i == 0 { None } else { key_for_button(&btns[i]) }).collect()
-        };
-        let last = dragging.as_ref().and_then(|(d, _)| keys.iter().position(|k| k.as_ref() == Some(d)));
-        for i in (0..n).filter(|&i| Some(i) != last).chain(last) {
-            let b = &btns[i];
-            let lifted = dragging.as_ref().is_some_and(|(d, _)| keys[i].as_ref() == Some(d));
-            if lifted { winrust_common::dwrite::flush_text_frame(); }
-            let x = if lifted {
-                let x = dragging.as_ref().map_or(0, |d| d.1).clamp(l.x0, (l.apps.0 - l.bw).max(l.x0));
-                SLIDE.with_borrow_mut(|v| if let Some(e) = v.iter_mut().find(|(k, _)| Some(k) == keys[i].as_ref()) { e.1 = x as f32 }); // dropping glides from here
-                x
-            } else if settled || i == 0 { l.btn_pos(i as i32) } else { slide_x(&keys[i], l.btn_pos(i as i32)) };
-            let bw = l.btn_width(i as i32);
-            let r = RECT { left: x, top, right: x + bw, bottom: bot };
-            let labeled = show_labels() && i > 0 && !b.wins.is_empty() && bw > l.bw + sc(16);
-            let act = b.wins.contains(&fg);
-            let att = !act && flash_phase() && flashing_in(&b.wins); // flashing: blinks until it is activated (#129)
-            let (th, ta, tp) = (if lifted { 1.0 } else { hv(i as i32, hot == i as i32) }, hv(2000 + i as i32, act), press_t(i as i32));
-            if th > 0.01 || ta > 0.01 || tp > 0.0 {
-                let base = if labeled { mix(pal().bg, pal().text, 0.05) } else { pal().bg };
-                fill(dc, r, mix(mix(mix(base, pal().hover, th), active_bg, ta), pal().accent, 0.5 * tp), rad);
-            } else if labeled || win98 || (win7_aero() && !b.wins.is_empty()) {
-                // 98 buttons are always raised; 7 puts a glass tile under every running app
-                let base = if win98 { pal().bg } else { mix(pal().bg, pal().text, 0.05) };
-                fill(dc, r, base, rad);
-            }
-            if att {
-                fill(dc, r, mix(pal().bg, pal().accent, 0.4), rad);
-            }
-            if i == 0 {
-                // Windows logo in four tiles, lit from the top left; grows a little on hover, squeezes on click
-                start_logo(dc, r, th, tp);
-                continue;
-            }
-            let ic = match b.pin {
-                Some(p) => PINS.with_borrow(|pins| pins.get(p).map_or(null_mut(), |p| p.icon)),
-                None => b.icon,
-            };
-            let ic = if ic.is_null() { b.wins.first().map_or(ic, |&w| icon_of(w)) } else { ic }; // a pin whose icon failed to load (#91)
-            if labeled {
-                let isz = (icon_px().min(labeled_icon_cap()).min((bot - top - sc(8)).max(sc(12))) as f32 * (1.0 - 0.10 * tp)) as i32;
-                let (pl, gl) = bar_label_pad();
-                let ix = x + pl;
-                task_icon(dc, ic, ix, mid - isz / 2 - sc(1) - (sc(1) as f32 * th) as i32, isz, att, &b.wins);
-                let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
-                let tc = if act || att { pal().text } else if min { mix(pal().dim, pal().text, 0.3) } else { mix(pal().text, pal().dim, 0.15) };
-                text(dc, &b.title, RECT { left: ix + isz + gl, top, right: x + bw - pl, bottom: bot - sc(2) }, tc, DT_LEFT);
-                let pw = sc(8) + (sc(16) as f32 * ta) as i32;
-                let py = bot - mark_gap;
-                let col = if act || att { pal().accent } else if min { mix(pal().dim, pal().bg, 0.45) } else { pal().dim };
-                app_mark(dc, RECT { left: x + (bw - pw) / 2, top: py, right: x + (bw + pw) / 2, bottom: py + sc(3) }, bw, &b.wins, col, act || att, false);
-            } else {
-                // squeezes a little on click, lifts a pixel on hover; the size itself never changes
-                let want = bar_compact_icon();
-                let isz = (want.min(bw - sc(6)).min(bot - top - sc(4)) as f32 * (1.0 - 0.10 * tp)) as i32;
-                task_icon(dc, ic, x + (bw - isz) / 2, mid - isz / 2 - sc(2) - (sc(1) as f32 * th) as i32, isz, att, &b.wins);
-                if !b.wins.is_empty() {
-                    let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
-                    let pw = sc(6) + (sc(12) as f32 * ta) as i32; // the running-app pill stretches when its window is active
-                    let py = bot - mark_gap;
-                    let col = if act || att { pal().accent } else if min { mix(pal().dim, pal().bg, 0.45) } else { pal().dim };
-                    app_pill(dc, RECT { left: x + (bw - pw) / 2, top: py, right: x + (bw + pw) / 2, bottom: py + sc(3) }, bw, &b.wins, col, act || att);
-                }
-            }
-        }
-        if !settled {
-            SLIDE.with_borrow_mut(|v| {
-                v.retain(|(k, _)| keys.iter().any(|x| x.as_ref() == Some(k)));
-                // Restore slot order after a drag so the next settled frame can zip the rows.
-                if dragging.is_none() { v.sort_unstable_by(|a, b| a.1.total_cmp(&b.1)); }
-            });
-        }
-    });
-
-    // a hairline between the app buttons and the tray side
-    if crate::opt(Opt::NoTrayLine) == 0 {
-        fill(dc, RECT { left: l.apps.0 - sc(5), top: mid - sc(9), right: l.apps.0 - sc(5) + 1, bottom: mid + sc(9) }, pal().line, 0);
-    }
-
-    if win98 { // the notification area is one sunken field
-        fill(dc, RECT { left: l.apps.0 - sc(2), top, right: l.clock.1, bottom: bot }, mix(pal().bg, 0, 0.06), rad);
-    }
-
-    // tray apps
-    let has_chevron = tray::chevron_shown();
-    if has_chevron {
-        glow(dc, TAPP, hot == TAPP, cell(l.apps.0, sc(24)), pal().bg, pal().hover, sc(8));
-        SelectObject(dc, f_glyph);
-        let open_tf = IsWindowVisible(TRAYFLY.get()) != 0;
-        let turn = hv(TF_KEY, open_tf); // the chevron turns over as the flyout opens, and back
-        let cc = cell(l.apps.0, sc(24));
-        let chev_s = tray_grid::glyph_px_for_dpi(display_scale(), (tray_grid::metrics().glyph_box().1 / 2).max(5));
-        chevron(dc, (cc.left + cc.right) / 2, mid, chev_s, if at_top() { 180.0 } else { 0.0 } + 180.0 * turn, mix(icon_ink(), pal().accent, turn));
-    }
-    SelectObject(dc, f_txt);
-    let bar = bar_idx();
-    TAPPS.with_borrow(|t| {
-        for (k, &ix) in bar.iter().enumerate() {
-            let (id, ti) = (k + 1, &t[ix]);
-            let x = l.apps.0 + tray::tray_slot(k, has_chevron) as i32 * sc(24);
-            glow(dc, TAPP + id as i32, hot == TAPP + id as i32, cell(x, sc(24)), pal().bg, pal().hover, sc(8));
-            if !ti.icon.is_null() {
-                let r = tray::main_icon_bounds(cr, x);
-                let size = r.right - r.left;
-                icon_contrast::draw_tray(dc, r.left, r.top, ti.icon, size);
-                tray_attention(dc, ix, r.left, r.top, size);
-            }
-        }
-    });
-
-    draw_widgets(dc, &l, top, bot, alpha);
-    argus::place_tray(l.sys.0, l.sys.1, top, bot); // the tray stand-in Argus measures its strip's place from
-    tray::note_notify_span(argus::tray_start(l.apps.0, l.sys.0), l.clock.1, cr.right, false);
-    // system group: language on its own, then one pill for wifi + volume + battery (like Windows 11: they open one panel)
-    paint_power(dc, &l, hot, f_glyph, |s, len| RECT { left: s, top, right: s + len, bottom: bot });
-    tray_grid::paint_system_h(dc, &l, hot, top, bot, f_txt, f_bold);
-
-    // time (semibold) over the date (dimmed); the cell is as wide as the wider line, so both get the same air
-    if l.clock.1 > l.clock.0 {
-        let cb = cell(l.clock.0, l.clock.1 - l.clock.0);
-        glow(dc, CLOCK, hot == CLOCK || fly::is_open(fly::Kind::Cal) && !fly::month_only(), cb, pal().bg, pal().hover, sc(8));
-        let (tm, dt) = clock_texts();
-        SelectObject(dc, f_bold);
-        text(dc, &tm, RECT { left: cb.left, top: cb.top, right: cb.right, bottom: if dt.is_empty() { cb.bottom } else { mid + sc(1) } }, pal().text, DT_CENTER);
-        SelectObject(dc, f_small);
-        text(dc, &dt, RECT { left: cb.left, top: mid - sc(1), right: cb.right, bottom: cb.bottom }, mix(pal().dim, pal().text, 0.35), DT_CENTER);
-    }
-    // Windows 7: the show-desktop strip at the bar's right end — layout() reserves sc(showdesk_w()) right of the
-    // clock, and hit() sends a click there to SHOWDESK (#87's sliver, now wide enough to aim at)
-    if win7() && !vert() {
-        let sd = RECT { left: l.showdesk_x, top, right: cr.right, bottom: bot };
-        let t = hv(SHOWDESK, hot == SHOWDESK);
-        let p = pal();
-        if t > 0.01 {
-            fill(dc, sd, mix(mix(p.bg, p.text, 0.06), p.hover, t), 0);
-        }
-        let (hw, hx) = (sc(1).max(1), sd.left - sc(1).max(1));
-        fill(dc, RECT { left: hx, top, right: hx + hw, bottom: bot }, mix(p.bg, p.line, 0.6 + 0.4 * t), 0);
-    }
+    row(dc, cr, [f_txt, f_small, f_glyph, f_bold], alpha);
     winrust_common::dwrite::finish_text_frame();
     }
 
@@ -245,6 +81,188 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         SetTimer(hwnd, 9, CHARGE_STEP_MS as u32, None);
     } else { KillTimer(hwnd, 9); }
     EndPaint(hwnd, &ps);
+}
+
+/// The row of a horizontal bar that is no Oxid dock: the gear, Start, Search, the apps, the tray, the widgets, the system
+/// group and the clock. The main bar's, and a floating dock's on another monitor (second/dock.rs).
+pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
+    let [f_txt, f_small, f_glyph, f_bold] = fonts;
+    let h = cr.bottom;
+    let lent = second::lent(); // another monitor's dock: nothing is dragged there, and the main bar's own places stay its own
+    let l = layout(cr.right);
+    let fg = GetForegroundWindow();
+    let inset = bar_btn_inset();
+    let (top, bot) = (inset, h - inset);
+    let mid = (top + bot) / 2;
+    let cell = |x: i32, w: i32| RECT { left: x, top, right: x + w, bottom: bot };
+    // a button being dragged follows the pointer (drawn last, on top); the others glide to their slots
+    let dragging = if lent { None } else { BUTTON_DRAG.with_borrow(|d| d.as_ref().filter(|d| d.moved).map(|d| (d.button.clone(), d.cur_x - d.grab))) };
+    let pv = if lent { NONE } else { thumbs::pv_hot_on(BAR.load(Relaxed) as HWND) };
+    let hot = if dragging.is_some() { -1 } else if pv != NONE { pv } else { HOT.get() };
+    let active_bg = mix(pal().active, pal().accent, 0.12); // the focused app's button: a hint of the accent, not plain grey
+    let rad = bar_btn_rad();
+    let win98 = style() == i18n::style::Style::Win98;
+    let mark_gap = bar_mark_gap();
+
+    paint_lead(dc, &l, hot, f_glyph, cell);
+
+    // Start, pinned apps, open windows (center)
+    SelectObject(dc, f_txt);
+    BTNS.with_borrow(|btns| {
+        let n = btns.len().min(PRIMARY_N.get());
+        // Hover and clock repaints normally find every app already at its target.
+        let settled = lent || dragging.is_none() && SLIDE.with_borrow(|slides| PINS.with_borrow(|pins| {
+            row_settled(&btns[..n], pins, slides, |i| l.btn_pos(i))
+        }));
+        let keys: Vec<Option<DragButton>> = if settled { Vec::new() } else {
+            glide_frame(); (0..n).map(|i| if i == 0 { None } else { key_for_button(&btns[i]) }).collect()
+        };
+        let last = dragging.as_ref().and_then(|(d, _)| keys.iter().position(|k| k.as_ref() == Some(d)));
+        for i in (0..n).filter(|&i| Some(i) != last).chain(last) {
+            let b = &btns[i];
+            let lifted = dragging.as_ref().is_some_and(|(d, _)| keys[i].as_ref() == Some(d));
+            if lifted { winrust_common::dwrite::flush_text_frame(); }
+            let x = if lifted {
+                let x = dragging.as_ref().map_or(0, |d| d.1).clamp(l.x0, (l.apps.0.min(l.wid.0) - l.bw).max(l.x0));
+                SLIDE.with_borrow_mut(|v| if let Some(e) = v.iter_mut().find(|(k, _)| Some(k) == keys[i].as_ref()) { e.1 = x as f32 }); // dropping glides from here
+                x
+            } else if settled || i == 0 { l.btn_pos(i as i32) } else { slide_x(&keys[i], l.btn_pos(i as i32)) };
+            let bw = l.btn_width(i as i32);
+            let r = RECT { left: x, top, right: x + bw, bottom: bot };
+            let labeled = show_labels() && i > 0 && !b.wins.is_empty() && bw > l.bw + sc(16);
+            let act = b.wins.contains(&fg);
+            let att = !act && crate::paint::win10::attention(&b.wins); // flashing: blinks until it is activated (#129)
+            let hot_here = hot == i as i32;
+            // icon hover growth on the center buttons: Start grows alone, apps grow with their neighbours
+            let (iscale, th) = if lifted { (1.0, 1.0) } else if i == 0 { icon_scale(0, hot_here) } else { dock_scale(i as i32, hot, n as i32) };
+            let (ta, tp) = (hv(2000 + i as i32, act), press_t(i as i32));
+            let classic = i != 0 && crate::paint::win10::enabled();
+            if classic {
+                crate::paint::win10::draw(dc, r, cr, crate::second::current_edge(), &b.wins, (th > 0.01 || tp > 0.0, act, att));
+            } else if th > 0.01 || ta > 0.01 || tp > 0.0 {
+                let base = if labeled { mix(pal().bg, pal().text, 0.05) } else { pal().bg };
+                fill(dc, r, mix(mix(mix(base, pal().hover, th), active_bg, ta), pal().accent, 0.5 * tp), rad);
+            } else if labeled || win98 || (win7_aero() && !b.wins.is_empty()) {
+                // 98 buttons are always raised; 7 puts a glass tile under every running app
+                let base = if win98 { pal().bg } else { mix(pal().bg, pal().text, 0.05) };
+                fill(dc, r, base, rad);
+            }
+            if att && !classic {
+                fill(dc, r, mix(pal().bg, pal().accent, 0.4), rad);
+            }
+            if i == 0 {
+                // Windows logo in four tiles, lit from the top left; grows a little on hover, squeezes on click
+                let edge = bar_edge();
+                start_logo(dc, grow_rect_from_edge(r, cap_scale(r, iscale, edge, cr.right, h), edge), th, tp);
+                continue;
+            }
+            let ic = match b.pin {
+                Some(p) => PINS.with_borrow(|pins| pins.get(p).map_or(null_mut(), |p| p.icon)),
+                None => b.icon,
+            };
+            let ic = if ic.is_null() { b.wins.first().map_or(ic, |&w| icon_of(w)) } else { ic }; // a pin whose icon failed to load (#91)
+            if labeled {
+                // a labeled pane keeps its icon size: the title sits right next to it
+                let base_isz = icon_px().min(labeled_icon_cap()).min((bot - top - sc(8)).max(sc(12))) as f32 * (1.0 - 0.10 * tp);
+                let isz = base_isz as i32;
+                let (pl, gl) = bar_label_pad();
+                let ix = x + pl;
+                task_icon(dc, ic, ix, mid - isz / 2 - sc(1) - (sc(1) as f32 * th) as i32, isz, att, &b.wins);
+                let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
+                let tc = if classic && att { crate::paint::win10::INK } else if act || att { pal().text } else if min { mix(pal().dim, pal().text, 0.3) } else { mix(pal().text, pal().dim, 0.15) };
+                text(dc, &b.title, RECT { left: x + pl + base_isz as i32 + gl, top, right: x + bw - pl, bottom: bot - sc(2) }, tc, DT_LEFT);
+                let pw = sc(8) + (sc(16) as f32 * ta) as i32;
+                let py = bot - mark_gap;
+                let col = if act || att { pal().accent } else if min { mix(pal().dim, pal().bg, 0.45) } else { pal().dim };
+                app_mark(dc, RECT { left: x + (bw - pw) / 2, top: py, right: x + (bw + pw) / 2, bottom: py + sc(3) }, bw, &b.wins, col, act || att, false);
+            } else {
+                paint_compact_app(dc, ic, x, bw, mid, top, bot, iscale, tp, att, &b.wins, cr.right, h);
+                if !b.wins.is_empty() {
+                    let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
+                    let pw = sc(6) + (sc(12) as f32 * ta) as i32; // the running-app pill stretches when its window is active
+                    let py = bot - mark_gap;
+                    let col = if act || att { pal().accent } else if min { mix(pal().dim, pal().bg, 0.45) } else { pal().dim };
+                    app_pill(dc, RECT { left: x + (bw - pw) / 2, top: py, right: x + (bw + pw) / 2, bottom: py + sc(3) }, bw, &b.wins, col, act || att);
+                }
+            }
+        }
+        if !settled {
+            SLIDE.with_borrow_mut(|v| {
+                v.retain(|(k, _)| keys.iter().any(|x| x.as_ref() == Some(k)));
+                // Restore slot order after a drag so the next settled frame can zip the rows.
+                if dragging.is_none() { v.sort_unstable_by(|a, b| a.1.total_cmp(&b.1)); }
+            });
+        }
+    });
+
+    // a hairline between the app buttons and the tray side
+    if crate::opt(Opt::NoTrayLine) == 0 {
+        let divider = argus::tray_divider(l.apps.0, l.wid.0);
+        fill(dc, RECT { left: divider, top: mid - sc(9), right: divider + 1, bottom: mid + sc(9) }, pal().line, 0);
+    }
+
+    if win98 { // the notification area is one sunken field
+        fill(dc, RECT { left: l.apps.0 - sc(2), top, right: l.clock.1, bottom: bot }, mix(pal().bg, 0, 0.06), rad);
+    }
+
+    // tray apps
+    let has_chevron = tray::chevron_shown();
+    if has_chevron {
+        glow(dc, TAPP, hot == TAPP, cell(l.apps.0, sc(24)), pal().bg, pal().hover, sc(8));
+        SelectObject(dc, f_glyph);
+        let open_tf = IsWindowVisible(TRAYFLY.get()) != 0;
+        let turn = hv(TF_KEY, open_tf); // the chevron turns over as the flyout opens, and back
+        let cc = cell(l.apps.0, sc(24));
+        let chev_s = tray_grid::glyph_px_for_dpi(display_scale(), tray_grid::metrics().chevron_half());
+        chevron(dc, (cc.left + cc.right) / 2, mid, chev_s, if at_top() { 180.0 } else { 0.0 } + 180.0 * turn, mix(icon_ink(), pal().accent, turn));
+    }
+    SelectObject(dc, f_txt);
+    let bar = bar_idx();
+    TAPPS.with_borrow(|t| {
+        for (k, &ix) in bar.iter().enumerate() {
+            let (id, ti) = (k + 1, &t[ix]);
+            let x = l.apps.0 + tray::tray_slot(k, has_chevron) as i32 * sc(24);
+            glow(dc, TAPP + id as i32, hot == TAPP + id as i32, cell(x, sc(24)), pal().bg, pal().hover, sc(8));
+            if !ti.icon.is_null() {
+                let r = tray::main_icon_bounds(cr, x);
+                let size = r.right - r.left;
+                icon_contrast::draw_tray(dc, r.left, r.top, ti.icon, size);
+                tray_attention(dc, ix, r.left, r.top, size);
+            }
+        }
+    });
+
+    draw_widgets(dc, &l, top, bot, alpha);
+    if !lent {
+        argus::place_tray(l.sys.0, l.sys.1, top, bot); // the tray stand-in Argus measures its strip's place from
+        tray::note_notify_span(argus::tray_start(l.apps.0, l.wid.0, l.sys.0), l.clock.1, cr.right, false);
+    }
+    // system group: language on its own, then one pill for wifi + volume + battery (like Windows 11: they open one panel)
+    paint_power(dc, &l, hot, f_glyph, |s, len| RECT { left: s, top, right: s + len, bottom: bot });
+    tray_grid::paint_system_h(dc, &l, hot, top, bot, f_txt, f_bold);
+
+    // time (semibold) over the date (dimmed); the cell is as wide as the wider line, so both get the same air
+    if l.clock.1 > l.clock.0 {
+        let cb = cell(l.clock.0, l.clock.1 - l.clock.0);
+        glow(dc, CLOCK, hot == CLOCK || fly::is_open(fly::Kind::Cal) && !fly::month_only(), cb, pal().bg, pal().hover, sc(8));
+        let (tm, dt) = clock_texts();
+        SelectObject(dc, f_bold);
+        text(dc, &tm, RECT { left: cb.left, top: cb.top, right: cb.right, bottom: if dt.is_empty() { cb.bottom } else { mid + sc(1) } }, pal().text, DT_CENTER);
+        SelectObject(dc, f_small);
+        text(dc, &dt, RECT { left: cb.left, top: mid - sc(1), right: cb.right, bottom: cb.bottom }, mix(pal().dim, pal().text, 0.35), DT_CENTER);
+    }
+    // The show-desktop strip at the bar's right end: layout() reserves sc(showdesk_w()) right of the clock, and hit()
+    // sends a click there to SHOWDESK (#87's sliver; Windows 7 has it always, other styles opt in via Opt::ShowDeskButton).
+    if showdesk_strip() {
+        let sd = RECT { left: l.showdesk_x, top, right: cr.right, bottom: bot };
+        let t = hv(SHOWDESK, hot == SHOWDESK);
+        let p = pal();
+        if t > 0.01 {
+            fill(dc, sd, mix(mix(p.bg, p.text, 0.06), p.hover, t), 0);
+        }
+        let (hw, hx) = (sc(1).max(1), sd.left - sc(1).max(1));
+        fill(dc, RECT { left: hx, top, right: hx + hw, bottom: bot }, mix(p.bg, p.line, 0.6 + 0.4 * t), 0);
+    }
 }
 
 /// Compare borrowed identities in slot order, skipping Start. Even a fractional offset

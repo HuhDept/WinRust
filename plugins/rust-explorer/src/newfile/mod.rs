@@ -55,7 +55,7 @@ fn invalidate_cache() {
 /// Every registered "New" type, sorted by its display name, behind the built-in New folder.
 pub(super) fn kinds() -> Vec<Kind> {
     let mut out = vec![Kind { ext: String::new(), label: new_folder_label().into(), base: new_folder_label().into(), action: Action::Directory }];
-    let new_word = t!("Новый", "New", ar: "جديد", ja: "新しい", pt: "Novo", zh: "新建", es: "Nuevo", de: "Neu", fr: "Nouveau", tr: "Yeni", tw: "新增", uk: "Новий", pl: "Nowy");
+    let new_word = tr!("rust_explorer.new_2");
     let raw = raw_kinds();
     let has_txt = raw.iter().any(|r| r.ext.eq_ignore_ascii_case(".txt"));
     let mut files: Vec<Kind> = raw.iter().map(|r| Kind {
@@ -125,10 +125,10 @@ pub(super) unsafe fn populate(new: HMENU) -> Choices {
             menu::item_icon(new, id, &label, bmp);
             new_icons.push(bmp);
         }
-        if i == 0 { menu::item(new, NEW_SHORTCUT_ID as usize, "\u{E71B}", t!("Ярлык…", "Shortcut…", ar: "اختصار…", ja: "ショートカット…", pt: "Atalho…", zh: "快捷方式…", es: "Acceso directo…", de: "Verknüpfung…", fr: "Raccourci…", tr: "Kısayol…", tw: "捷徑…", ko: "바로 가기…", uk: "Ярлик…", pl: "Skrót…"), false); }
+        if i == 0 { menu::item(new, NEW_SHORTCUT_ID as usize, "\u{E71B}", tr!("rust_explorer.shortcut"), false); }
     }
     menu::sep(new);
-    menu::item(new, NEW_TYPE_ID as usize, "\u{E710}", t!("Добавить тип файла…", "Add new file type…", ar: "إضافة نوع ملف جديد…", ja: "ファイルの種類を追加…", pt: "Adicionar tipo de arquivo…", zh: "新建文件类型…", es: "Agregar tipo de archivo…", de: "Dateityp hinzufügen…", fr: "Ajouter un type de fichier…", tr: "Dosya türü ekle…", tw: "新增檔案類型…", uk: "Додати новий тип файлу…", pl: "Dodaj nowy typ pliku…"), false);
+    menu::item(new, NEW_TYPE_ID as usize, "\u{E710}", tr!("rust_explorer.add_new_file_type"), false);
     Choices { kinds: new_kinds, icons: new_icons }
 }
 
@@ -160,9 +160,8 @@ impl Choices {
         if !can_create(&dir) { return true; }
         let made = create_kind(&dir, k);
         if let Some(ref name) = made {
-            if desk() {
-                if let Some(pt) = at { desk::expect_new_at(name, pt); }
-            }
+            if desk()
+                && let Some(pt) = at { desk::expect_new_at(name, pt); }
             reload_then(h, || rename_new(made));
         }
         true
@@ -208,6 +207,19 @@ use registry::parse_action;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn built_in_folder_and_shortcut_return_the_name_for_inline_rename() {
+        let d = env::temp_dir().join(format!("rx-new-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        fs::create_dir(&d).unwrap();
+        let folder = Kind { label: "Folder".into(), ext: String::new(), base: new_folder_label().into(), action: Action::Directory };
+        // Ctrl+Shift+N and the built-in New menu still return the actual names for rename_new.
+        assert_eq!(new_entry(&d, new_folder_label(), true).unwrap().as_deref(), Some(new_folder_label()));
+        let next = new_entry_name(new_folder_label(), true, 2);
+        assert_eq!(try_create_kind(&d, &folder).unwrap(), Some(next.clone()));
+        assert!(d.join(next).is_dir());
+        fs::remove_dir_all(d).unwrap();
+    }
 
     #[test]
     fn registered_files_keep_contents_and_never_overwrite() {

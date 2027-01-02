@@ -42,7 +42,8 @@ unsafe fn draw_text_w(dc: HDC, chars: &[u16], r: RECT, color: u32, flags: u32) {
     SetBkColor(dc, pal().bg);
     SetTextColor(dc, color);
     let mut rc = r;
-    DrawTextW(dc, chars.as_ptr(), chars.len() as i32, &mut rc, flags | DT_SINGLELINE | DT_VCENTER);
+    let shown: Vec<u16> = winrust_common::bidi::display(&String::from_utf16_lossy(chars)).encode_utf16().collect();
+    DrawTextW(dc, shown.as_ptr(), shown.len() as i32, &mut rc, flags | DT_SINGLELINE | DT_VCENTER);
 }
 
 unsafe fn draw_text_str(dc: HDC, s: &str, r: RECT, color: u32, flags: u32) {

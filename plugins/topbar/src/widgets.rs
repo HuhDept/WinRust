@@ -68,10 +68,10 @@ pub(crate) fn island_compact_logical_width() -> f32 {
     };
     let rev = MOD_GEN.load(std::sync::atomic::Ordering::Relaxed);
     let key = key_of((rev, scale.to_bits(), winrust_common::style::sans_face(), crate::island::island_font_pct(), max_w.to_bits()));
-    if let Some((k, w)) = *CACHE.lock().unwrap() {
-        if k == key {
-            return w;
-        }
+    if let Some((k, w)) = *CACHE.lock().unwrap()
+        && k == key
+    {
+        return w;
     }
     let measured = unsafe {
         let f_small = crate::island::mod_font(1.0);
@@ -107,7 +107,7 @@ static TIMES: Mutex<(u64, u64)> = Mutex::new((0, 0)); // (idle, total) processor
 /// Percent busy between two (idle, total) readings.
 fn busy(was: (u64, u64), now: (u64, u64)) -> u64 {
     let (idle, total) = (now.0.saturating_sub(was.0), now.1.saturating_sub(was.1));
-    if total == 0 { 0 } else { (total.saturating_sub(idle) * 100 + total / 2) / total }
+    (total.saturating_sub(idle) * 100 + total / 2).checked_div(total).unwrap_or(0)
 }
 
 fn net_text(mode: u32) -> String {
@@ -384,8 +384,8 @@ mod tests {
 
     #[test]
     fn caps() {
-        let many = (0..9).map(|i| format!("w{i}")).collect::<Vec<_>>().join("\n");
-        assert_eq!(super::parse(&many).len(), 6);
+        let many = (0..13).map(|i| format!("w{i}")).collect::<Vec<_>>().join("\n");
+        assert_eq!(super::parse(&many).len(), 10);
         assert_eq!(super::parse(&"x".repeat(80))[0].chars().count(), 40);
         assert_eq!(super::parse("\n  \nCPU 5%\n"), vec!["CPU 5%"]);
     }

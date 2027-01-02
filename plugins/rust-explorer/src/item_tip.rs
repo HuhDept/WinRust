@@ -10,7 +10,7 @@ use windows_sys::Win32::{
     UI::WindowsAndMessaging::*,
 };
 use crate::{SIZE_UNKNOWN, ST, date_text, display_label, is_home, size_text, this_pc, type_text, ui::{self, fill, font, pal, rc, sc}, w};
-use winrust_common::{style::ui_face, t};
+use winrust_common::{style::ui_face, tr};
 
 const MAX_W_DIP: i32 = 380;
 const PAD_X: i32 = 10;
@@ -28,10 +28,10 @@ thread_local! {
     static CONTENT: RefCell<TipContent> = const { RefCell::new(TipContent { title: String::new(), details: String::new() }) };
 }
 
-fn type_label() -> &'static str { t!("Тип", "Type", ar: "النوع", ja: "種類", pt: "Tipo", zh: "项目类型", es: "Tipo", de: "Typ", fr: "Type", tr: "Tür", tw: "項目類型", ko: "유형", uk: "Тип", pl: "Typ") }
-fn size_label() -> &'static str { t!("Размер", "Size", ar: "الحجم", ja: "サイズ", pt: "Tamanho", zh: "大小", es: "Tamaño", de: "Größe", fr: "Taille", tr: "Boyut", tw: "大小", ko: "크기", uk: "Розмір", pl: "Rozmiar") }
-fn modified_label() -> &'static str { t!("Дата изменения", "Date modified", ar: "تاريخ التعديل", ja: "更新日時", pt: "Data de modificação", zh: "修改日期", es: "Fecha de modificación", de: "Änderungsdatum", fr: "Date de modification", tr: "Değiştirilme tarihi", tw: "修改日期", ko: "수정한 날짜", uk: "Дата змінення", pl: "Data modyfikacji") }
-fn location_label() -> &'static str { t!("Расположение", "Location", ar: "الموقع", ja: "場所", pt: "Local", zh: "位置", es: "Ubicación", de: "Speicherort", fr: "Emplacement", tr: "Konum", tw: "位置", ko: "위치", uk: "Розташування", pl: "Lokalizacja") }
+fn type_label() -> &'static str { tr!("rust_explorer.type_4") }
+fn size_label() -> &'static str { tr!("rust_explorer.size_3") }
+fn modified_label() -> &'static str { tr!("rust_explorer.date_modified_3") }
+fn location_label() -> &'static str { tr!("rust_explorer.location") }
 
 pub(crate) fn format_item_tip(
     title: &str,
@@ -50,7 +50,8 @@ pub(crate) fn format_item_tip(
 }
 
 fn content_for_row(row: usize) -> Option<TipContent> {
-    ST.with(|c| {
+    enum RowTip { Ready(TipContent), File { title: String, name: String, dir: bool, size: Option<String>, modified: String, loc: Option<String> } }
+    let tip = ST.with(|c| {
         let st = c.try_borrow().ok()?;
         let r = st.rows.get(row)?;
         if r.hdr { return None; }
@@ -63,18 +64,25 @@ fn content_for_row(row: usize) -> Option<TipContent> {
                 lines.push(format!("{}: {}", ui::free_label(), size_text(free)));
                 lines.push(format!("{}: {}", size_label(), size_text(total)));
             }
-            return Some(TipContent { title, details: lines.join("\n") });
+            return Some(RowTip::Ready(TipContent { title, details: lines.join("\n") }));
         }
         let full_paths = ui::searching() || is_home(&st.dir);
-        let title = display_label(&r.name, false, full_paths);
-        let kind = type_text(&r.name, r.dir);
+        let title = display_label(&r.name, false, full_paths, r.dir);
         let size = (r.size != SIZE_UNKNOWN).then(|| size_text(r.size));
         let modified = date_text(r.shown_time());
         let loc = full_paths.then(|| {
             Path::new(&r.name).parent().map(|p| p.to_string_lossy().into_owned())
         }).flatten();
-        format_item_tip(&title, &kind, size, &modified, loc.as_deref())
-    })
+        Some(RowTip::File { title, name: r.name.clone(), dir: r.dir, size, modified, loc })
+    })?;
+    match tip {
+        RowTip::Ready(content) => Some(content),
+        // Resolve type_text outside ST borrow so a cache miss cannot re-enter ST through SHGetFileInfoW.
+        RowTip::File { title, name, dir, size, modified, loc } => {
+            let kind = type_text(&name, dir);
+            format_item_tip(&title, &kind, size, &modified, loc.as_deref())
+        }
+    }
 }
 
 /// Top-left of a `w x h` tooltip near pointer `(x, y)` inside monitor work area `a`,

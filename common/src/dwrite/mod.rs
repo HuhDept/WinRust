@@ -11,7 +11,7 @@ mod render;
 
 pub use engine::{PremultipliedGuard, invalidate_formats, premultiplied_scope};
 pub use glyphs::missing_glyphs;
-pub use render::{Run, begin_text_frame, draw_runs, finish_text_frame, flush_text_frame, draw_text, draw_text_batch, draw_text_clipped, measure_text};
+pub use render::{Run, begin_text_frame, caret_x, caret_x_in, draw_layer, draw_runs, draw_text, draw_text_batch, draw_text_clipped, finish_text_frame, flush_text_frame, hit_test_x, measure_text};
 
 // Win32 DT_* bit values used for flag parsing (kept as constants so pure tests stay platform-neutral).
 const FLAG_CENTER: u32 = 0x0001;
@@ -22,6 +22,7 @@ const FLAG_WORDBREAK: u32 = 0x0010;
 const FLAG_SINGLELINE: u32 = 0x0020;
 const FLAG_NOCLIP: u32 = 0x0100;
 const FLAG_END_ELLIPSIS: u32 = 0x8000;
+const FLAG_RTLREADING: u32 = 0x2_0000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct ParsedFlags {
@@ -30,12 +31,17 @@ pub(crate) struct ParsedFlags {
     pub(crate) word_break: bool,
     pub(crate) ellipsis: bool,
     pub(crate) no_clip: bool,
+    pub(crate) rtl: bool,
 }
 
 pub(crate) fn parse_flags(flags: u32) -> ParsedFlags {
+    let rtl = flags & FLAG_RTLREADING != 0;
+    // 2 is DirectWrite's trailing side: the right one, or the left one in a right-to-left paragraph
     let h_align = match flags & (FLAG_CENTER | FLAG_RIGHT) {
         FLAG_CENTER => 1,
-        FLAG_RIGHT => 2,
+        FLAG_RIGHT if !rtl => 2,
+        FLAG_RIGHT => 0,
+        _ if rtl => 2,
         _ => 0,
     };
     let single = flags & FLAG_SINGLELINE != 0;
@@ -56,6 +62,7 @@ pub(crate) fn parse_flags(flags: u32) -> ParsedFlags {
         word_break,
         ellipsis: flags & FLAG_END_ELLIPSIS != 0,
         no_clip: flags & FLAG_NOCLIP != 0,
+        rtl,
     }
 }
 
@@ -92,6 +99,7 @@ pub(super) struct FormatKey {
     pub(super) v_align: u8,
     pub(super) word_break: bool,
     pub(super) ellipsis: bool,
+    pub(super) rtl: bool,
 }
 
 impl FormatKey {
@@ -103,6 +111,7 @@ impl FormatKey {
             v_align: flags.v_align,
             word_break: flags.word_break,
             ellipsis: flags.ellipsis,
+            rtl: flags.rtl,
         }
     }
 }
@@ -136,6 +145,13 @@ mod tests {
         assert!(w.word_break);
         assert!(!w.ellipsis);
         assert!(w.no_clip);
+    }
+
+    #[test]
+    fn right_to_left_reading_keeps_the_asked_side() {
+        assert_eq!(parse_flags(FLAG_RIGHT | FLAG_RTLREADING).h_align, 0);
+        assert_eq!(parse_flags(FLAG_RTLREADING).h_align, 2);
+        assert_eq!(parse_flags(FLAG_CENTER | FLAG_RTLREADING).h_align, 1);
     }
 
     #[test]

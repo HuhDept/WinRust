@@ -31,7 +31,7 @@ mod tests {
             let mut stroke = Stroke::begin(tool, (100, 100));
             stroke.extend_even(p);
             match stroke {
-                Stroke::Rect(_, b) | Stroke::Ellipse(_, b) | Stroke::Arrow(_, b) => b,
+                Stroke::Rect(_, b) | Stroke::Ellipse(_, b) | Stroke::Arrow(_, b) | Stroke::Line(_, b) => b,
                 Stroke::Pen(v) => v[1],
                 _ => unreachable!(),
             }
@@ -43,6 +43,14 @@ mod tests {
         assert_eq!(to(Tool::Arrow, (110, 20)), (100, 20));
         assert_eq!(to(Tool::Arrow, (200, 150)), (200, 200)); // 27 degrees: the diagonal
         assert_eq!(to(Tool::Arrow, (100, 100)), (100, 100));
+        for p in [(200, 130), (110, 20), (200, 150), (20, 150), (20, 20), (180, 20), (100, 100)] {
+            assert_eq!(to(Tool::Line, p), to(Tool::Arrow, p));
+        }
+        let mut line = Stroke::begin(Tool::Line, (100, 100));
+        line.extend_even((200, 130));
+        assert!(matches!(line, Stroke::Line((100, 100), (200, 100))));
+        line.extend((200, 130));
+        assert!(matches!(line, Stroke::Line((100, 100), (200, 130))));
         assert_eq!(to(Tool::Pen, (160, 130)), (160, 130)); // drawn as it is
     }
 
@@ -68,13 +76,18 @@ mod tests {
         let top = top_bar_layout(bounds, 1.0).bar;
         let sel = Rect { left: 200, top: 200, right: 900, bottom: 500 };
         let bar = sel_bar_layout(sel, bounds, top, false, true, 1.0);
-        assert!(bar.bar.w() < 530, "icon-only bar should stay compact, got {}", bar.bar.w());
+        // 554 = 12 padding + 472 buttons + 44 gaps + 26 separators; the bound keeps the same 12px slack
+        // the bar had before Save As added one 36px icon pitch (32 button + 4 gap) to the old 518.
+        assert!(bar.bar.w() < 566, "icon-only bar should stay compact, got {}", bar.bar.w());
         assert_eq!(sel_tool_rect(&bar, Tool::Pen).unwrap().w(), 32);
         assert_eq!(bar.items.iter().find(|(a, _)| *a == SelAction::Copy).unwrap().1.w(), 32);
         let shapes = sel_tool_rect(&bar, Tool::Rect).unwrap();
         assert_eq!(shapes.w(), 44);
         assert_eq!(sel_tool_rect(&bar, Tool::Ellipse), Some(shapes));
         assert_eq!(sel_tool_rect(&bar, Tool::Arrow), Some(shapes));
+        assert_eq!(sel_tool_rect(&bar, Tool::Line), Some(shapes));
+        assert!(group_tools(ToolGroup::Shapes, &[]).contains(&Tool::Line));
+        assert!(!group_tools(ToolGroup::Shapes, &[(SelAction::Tool(Tool::Line), false)]).contains(&Tool::Line));
         let privacy = sel_tool_rect(&bar, Tool::Blur).unwrap();
         assert_eq!(privacy.w(), 44);
         assert_eq!(sel_tool_rect(&bar, Tool::Redact), Some(privacy));
@@ -110,6 +123,14 @@ mod tests {
     }
 
     #[test]
+    fn top_bar_stays_clear_of_top_taskbar_work_area() {
+        let work = Rect { left: 0, top: 48, right: 1920, bottom: 1080 };
+        let tb = top_bar_layout(work, 1.0);
+        assert!(tb.bar.top >= work.top, "top bar {:?} overlaps top taskbar strip above {}", tb.bar, work.top);
+        assert_eq!(tb.bar.top, work.top + 14);
+    }
+
+    #[test]
     fn video_offers_sound_microphone_and_record_only() {
         let bounds = Rect { left: 0, top: 0, right: 1280, bottom: 720 };
         let tb = top_bar_layout(bounds, 1.0);
@@ -134,9 +155,9 @@ mod tests {
         let mid = Rect { left: 200, top: 200, right: 600, bottom: 400 };
         let sb_no_undo = sel_bar_layout(mid, bounds, tb.bar, false, false, 1.0);
         let sb_with_undo = sel_bar_layout(mid, bounds, tb.bar, false, true, 1.0);
-        assert_eq!(sb_no_undo.items.len(), crate::clip::toolbar::BUTTONS.len() - 2);
+        assert_eq!(sb_no_undo.items.len(), 13);
         assert!(!sb_no_undo.items.iter().any(|(a, _)| *a == SelAction::Undo));
-        assert_eq!(sb_with_undo.items.len(), crate::clip::toolbar::BUTTONS.len() - 1);
+        assert_eq!(sb_with_undo.items.len(), 14);
         assert!(sb_with_undo.items.iter().any(|(a, _)| *a == SelAction::Undo));
         assert!(sb_no_undo.bar.top > mid.bottom && !sb_no_undo.above);
         let oval = sel_tool_rect(&sb_with_undo, Tool::Ellipse).unwrap();
@@ -146,7 +167,7 @@ mod tests {
         assert!(pos(SelAction::Group(ToolGroup::Shapes)) < pos(SelAction::Tool(Tool::Text)));
         assert!(pos(SelAction::Tool(Tool::Text)) < pos(SelAction::Group(ToolGroup::Privacy)));
         assert!(pos(SelAction::Group(ToolGroup::Privacy)) < pos(SelAction::Scroll));
-        assert!(pos(SelAction::Save) < pos(SelAction::Upload) && pos(SelAction::Upload) < pos(SelAction::Ocr) && pos(SelAction::Ocr) < pos(SelAction::Copy));
+        assert!(pos(SelAction::Save) < pos(SelAction::SaveAs) && pos(SelAction::SaveAs) < pos(SelAction::Upload) && pos(SelAction::Upload) < pos(SelAction::Ocr) && pos(SelAction::Ocr) < pos(SelAction::Copy));
 
         let low = Rect { left: 10, top: 500, right: 200, bottom: 710 };
         let sb_low = sel_bar_layout(low, bounds, tb.bar, false, true, 1.0);

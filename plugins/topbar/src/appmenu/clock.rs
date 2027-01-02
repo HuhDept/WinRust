@@ -8,8 +8,10 @@ pub(crate) fn wstr_of(w: &[u16]) -> String {
 
 /// "1 окно", "3 окна", "5 окон"; "1 window", "2 windows"; "3 个窗口" (no plural in Chinese).
 pub(crate) fn windows_ru(n: usize) -> String {
-    use i18n::Lang;
-    let w = match lang!() {
+    use i18n::{Lang, plural::{PluralForm, category}};
+    let lang = lang!();
+    let form = category(lang, n as u64);
+    let w = match lang {
         Lang::En | Lang::Cs => if n == 1 { "window" } else { "windows" },
         Lang::Pt => if n == 1 { "janela" } else { "janelas" },
         Lang::Ja => "ウィンドウ",
@@ -20,21 +22,25 @@ pub(crate) fn windows_ru(n: usize) -> String {
         Lang::Fr => if n == 1 { "fenêtre" } else { "fenêtres" },
         Lang::De => "Fenster",
         Lang::Es => if n == 1 { "ventana" } else { "ventanas" },
-        Lang::Ru => match (n % 10, n % 100) {
-            (1, x) if x != 11 => "окно",
-            (2..=4, x) if !(12..=14).contains(&x) => "окна",
+        Lang::Ru => match form {
+            PluralForm::One => "окно",
+            PluralForm::Few => "окна",
             _ => "окон",
         },
-        Lang::Uk => match (n % 10, n % 100) {
-            (1, x) if x != 11 => "вікно",
-            (2..=4, x) if !(12..=14).contains(&x) => "вікна",
+        Lang::Uk => match form {
+            PluralForm::One => "вікно",
+            PluralForm::Few => "вікна",
             _ => "вікон",
         },
-        Lang::Pl => match (n, n % 10, n % 100) {
-            (1, _, _) => "okno",
-            (_, 2..=4, x) if !(12..=14).contains(&x) => "okna",
+        Lang::Pl => match form {
+            PluralForm::One => "okno",
+            PluralForm::Few => "okna",
             _ => "okien",
         },
+        Lang::Id => "jendela",
+        Lang::Nl => if n == 1 { "venster" } else { "vensters" },
+        Lang::It => if n == 1 { "finestra" } else { "finestre" },
+        Lang::Lo => "ໜ້າຕ່າງ",
         Lang::Ar => return windows_ar(n),
     };
     format!("{n} {w}")
@@ -42,12 +48,13 @@ pub(crate) fn windows_ru(n: usize) -> String {
 
 /// One and two are said by the noun itself, so Arabic drops the digit for them.
 fn windows_ar(n: usize) -> String {
-    let w = match (n, n % 100) {
-        (1, _) => return "نافذة واحدة".into(),
-        (2, _) => return "نافذتان".into(),
-        (_, 3..=10) => "نوافذ",
-        (_, 11..=99) => "نافذةً",
-        _ => "نافذة",
+    use i18n::{Lang, plural::{PluralForm, category}};
+    let w = match category(Lang::Ar, n as u64) {
+        PluralForm::One => return "نافذة واحدة".into(),
+        PluralForm::Two => return "نافذتان".into(),
+        PluralForm::Few => "نوافذ",
+        PluralForm::Many => "نافذةً",
+        PluralForm::Zero | PluralForm::Other => "نافذة",
     };
     format!("{n} {w}")
 }
@@ -55,11 +62,11 @@ fn windows_ar(n: usize) -> String {
 /// Right-click menu of the clock: the date and time and the notification settings (#126), opening at screen x `cx`.
 pub(crate) unsafe fn clock_menu(cx: i32) {
     let mut items = vec![
-        fly::MItem::new(t!("Настройка даты и времени", "Adjust date and time", ar: "ضبط التاريخ والوقت", ja: "日付と時刻を調整する", pt: "Ajustar data e hora", es: "Ajustar fecha y hora", de: "Datum und Uhrzeit anpassen", fr: "Régler la date et l’heure", tr: "Tarih ve saati ayarla", tw: "調整日期和時間", zh: "调整日期和时间", uk: "Налаштування дати й часу", pl: "Dostosuj datę i godzinę")),
-        fly::MItem::new(t!("Параметры уведомлений", "Notification settings", ar: "إعدادات الإشعارات", ja: "通知の設定", pt: "Configurações de notificação", es: "Configuración de notificaciones", de: "Benachrichtigungseinstellungen", fr: "Paramètres des notifications", tr: "Bildirim ayarları", tw: "通知設定", zh: "通知设置", uk: "Параметри сповіщень", pl: "Ustawienia powiadomień")),
+        fly::MItem::new(tr!("topbar.adjust_date_and_time")),
+        fly::MItem::new(tr!("topbar.notification_settings")),
     ];
     if !mac() {
-        items.push(fly::MItem::new(t!("Показывать секунды", "Show seconds", ar: "إظهار الثواني", ja: "秒を表示", pt: "Mostrar segundos", zh: "显示秒数", es: "Mostrar segundos", de: "Sekunden anzeigen", fr: "Afficher les secondes", tr: "Saniyeleri göster", tw: "顯示秒數", ko: "초 표시", uk: "Показувати секунди", pl: "Pokaż sekundy")).on(settings::clock_format::seconds()));
+        items.push(fly::MItem::new(tr!("topbar.show_seconds")).on(settings::clock_format::seconds()));
     }
     fly::menu(cx, None, items, |i| {
         if i == 0 {

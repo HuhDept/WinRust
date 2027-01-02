@@ -96,7 +96,7 @@ mod group_tests {
 mod fly_tests {
     #[test]
     fn flyout_timer_ids_are_distinct() {
-        let mut ids = [1, 2, 3, 6, super::ICON_TIMER, super::RECLAIM_TIMER, super::CARET_TIMER_ID];
+        let mut ids = [1, 2, 3, 6, super::ICON_TIMER, super::RECLAIM_TIMER, super::search_caret::TIMER, super::CARET_TIMER_ID, super::WIFI_RESIZE_TIMER, super::PIN_REORDER_TIMER_ID];
         ids.sort_unstable();
         for w in ids.windows(2) {
             assert_ne!(w[0], w[1], "duplicate flyout timer id {}", w[0]);
@@ -202,6 +202,7 @@ mod fly_tests {
     fn dismissing_a_menu_drops_its_launcher_and_picking_runs_once() {
         use super::{close, pick_menu, MPICK};
         use std::rc::Rc;
+        let _guard = START_PANEL_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let seen = Rc::new(std::cell::Cell::new(0));
         for choose in [false, true] {
             let value = seen.clone();
@@ -303,8 +304,9 @@ mod fly_tests {
 
     /// The Win button always opens Start: a press right after a close is not dropped, and a state left saying "open" with no
     /// window behind it (CreateWindowExW failed) does not turn the button into a close-only no-op.
-    // Both live Start-panel tests share process-global START_HW and Win32 foreground state.
-    static START_PANEL_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    // Tests that open or close a live Start or menu share process-global START_HW, Win32 foreground state and the bar the
+    // change is posted to.
+    pub(super) static START_PANEL_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     #[test]
     fn win_button_always_opens_start() {
@@ -376,6 +378,7 @@ mod fly_tests {
     #[test]
     fn oxid_close_destroys_window_immediately_without_ghost() {
         use super::*;
+        let _guard = START_PANEL_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         unsafe {
             let class = crate::wide("STATIC");
             let make = || CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, class.as_ptr(), null(), WS_POPUP, -32000, -32000, 10, 10, null_mut(), null_mut(), GetModuleHandleW(null()), null());
@@ -474,6 +477,7 @@ mod fly_tests {
         impl Drop for Reset {
             fn drop(&mut self) {
                 super::close_now();
+                PREVIEW.store(false, std::sync::atomic::Ordering::Relaxed);
                 crate::BAR.store(self.prev_bar, std::sync::atomic::Ordering::Relaxed);
                 unsafe { DestroyWindow(self.bar) };
             }
@@ -489,6 +493,7 @@ mod fly_tests {
             assert!(!bar.is_null() && IsWindow(bar) != 0);
             let prev_bar = crate::BAR.swap(bar as isize, std::sync::atomic::Ordering::Relaxed);
             let _reset = Reset { prev_bar, bar };
+            PREVIEW.store(true, std::sync::atomic::Ordering::Relaxed); // another program or test may take the focus: stay open
             let drain = || {
                 let mut n = 0;
                 let mut msg: MSG = std::mem::zeroed();
@@ -579,6 +584,9 @@ mod tile_tests {
     fn night_arrow_and_slider_have_separate_targets_at_each_scale() {
         let old = QUICK_CACHE.get();
         QUICK_CACHE.set(QuickState { night_k: Some(2500), ..old });
+        // Night light can be below the first six tiles.
+        let room = BAR_ROOM.replace(0);
+        fold::expand_for_test();
         let scale = SCALE.get();
         for dpi in [1.0, 1.25, 1.5, 2.0] {
             SCALE.set(dpi);
@@ -600,17 +608,19 @@ mod tile_tests {
         }
         SCALE.set(scale);
         QUICK_CACHE.set(old);
+        fold::reset();
+        BAR_ROOM.set(room);
     }
 
     #[test]
     fn saved_order_survives_junk_and_moves() {
-        assert_eq!(parse_order(""), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
-        assert_eq!(parse_order("2 2 99 x 0"), [2, 0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+        assert_eq!(parse_order(""), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+        assert_eq!(parse_order("2 2 99 x 0"), [2, 0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
         // an order saved before the VPN tile came keeps its places, the newer tiles last
-        assert_eq!(parse_order("8 7 6 5 4 3 2 1 0"), [8, 7, 6, 5, 4, 3, 2, 1, 0, 9, 10, 11]);
+        assert_eq!(parse_order("8 7 6 5 4 3 2 1 0"), [8, 7, 6, 5, 4, 3, 2, 1, 0, 9, 10, 11, 12]);
         let o = parse_order("");
-        assert_eq!(moved(o, 0, 2), [1, 2, 0, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
-        assert_eq!(moved(o, 8, 0), [8, 0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11]);
+        assert_eq!(moved(o, 0, 2), [1, 2, 0, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+        assert_eq!(moved(o, 8, 0), [8, 0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12]);
         assert_eq!(moved(o, 4, 4), o);
     }
 
@@ -757,16 +767,16 @@ mod tile_tests {
     #[test]
     fn visible_order_hides_missing_radios_and_preserves_saved_order() {
         let base = parse_order("");
-        let none = TileCaps { wifi: false, bluetooth: false, airplane: false, hotspot: false, vpn: false };
+        let none = TileCaps { wifi: false, bluetooth: false, airplane: false, hotspot: false, vpn: false, rotation: false };
         let vis = visible_order(base, none);
         assert_eq!(vis, vec![3, 4, 5, 7, 8, 10, 11]);
         assert_eq!(tile_rows_for(vis.len()), 3);
         // Reordering visible tiles preserves hidden IDs so plugging in a USB adapter restores them.
         let reordered = moved(base, 8, 3);
         assert_eq!(visible_order(reordered, none), vec![8, 3, 4, 5, 7, 10, 11]);
-        assert_eq!(visible_order(reordered, TileCaps { wifi: true, bluetooth: false, airplane: true, hotspot: true, vpn: false }), vec![0, 2, 8, 3, 4, 5, 6, 7, 10, 11]);
-        // the VPN tile shows only where there is a VPN to switch
-        assert_eq!(visible_order(base, TileCaps { wifi: true, bluetooth: true, airplane: true, hotspot: true, vpn: true }), (0..12).collect::<Vec<u8>>());
+        assert_eq!(visible_order(reordered, TileCaps { wifi: true, bluetooth: false, airplane: true, hotspot: true, vpn: false, rotation: false }), vec![0, 2, 8, 3, 4, 5, 6, 7, 10, 11]);
+        // the VPN tile shows only where there is a VPN to switch, and rotation lock only with an orientation sensor
+        assert_eq!(visible_order(base, TileCaps { wifi: true, bluetooth: true, airplane: true, hotspot: true, vpn: true, rotation: true }), (0..13).collect::<Vec<u8>>());
         assert_eq!(tile_rows_for(10), 4);
         assert_eq!(tile_rows_for(9), 3);
         // the glass panel: four wide ones, the rest round, five a row
@@ -914,6 +924,101 @@ mod disconnect_tests {
     }
 
     #[test]
+    fn wifi_resize_quiet_covers_double_click_and_repeated_toggles_extend() {
+        let prev_until = WIFI_RESIZE_UNTIL.replace(0);
+        assert_eq!(wifi_resize_quiet_ms(500), 800);
+        assert_eq!(wifi_resize_quiet_ms(1_200), 1_200);
+        assert!(!wifi_resize_deferred(1_000, 0), "no switch press: nothing deferred");
+
+        defer_wifi_resize(1_000, 500);
+        let until = WIFI_RESIZE_UNTIL.get();
+        assert_eq!(until, 1_800);
+        assert!(wifi_resize_deferred(1_000, until));
+        assert!(wifi_resize_deferred(1_799, until));
+        assert!(!wifi_resize_deferred(1_800, until), "the quiet interval expires on its own, no refresh needed");
+
+        // a repeated toggle restarts the interval instead of letting the first expiry resize
+        defer_wifi_resize(1_500, 500);
+        let until = WIFI_RESIZE_UNTIL.get();
+        assert_eq!(until, 2_300);
+        assert!(wifi_resize_deferred(1_900, until), "repeated toggles must not bypass the deferral");
+        assert!(!wifi_resize_deferred(2_300, until));
+
+        WIFI_RESIZE_UNTIL.set(prev_until);
+    }
+
+    #[test]
+    fn wifi_panel_geometry_stays_put_until_quiet_interval_expires() {
+        let prev_wifi = WIFI.replace(-1);
+        let prev_nets = NETS.replace(Vec::new());
+        let prev_until = WIFI_RESIZE_UNTIL.replace(0);
+        let prev_pass = PASS.replace(None);
+
+        let g = 0x2222_2222_2222_2222_2222_2222_2222_2222u128;
+        // unconnected rows are unsaved networks on one adapter: joining one with an unsupported
+        // (enterprise) auth type is what opens Settings (actions_panel Net arm -> join_with)
+        let make_nets = || {
+            let mut nets: Vec<Net> = (0..7).map(|i| net(&format!("net{i}"), i == 0, g)).collect();
+            for n in nets.iter_mut().skip(1) {
+                n.profile = None;
+                n.ways = vec![Way { g: n.g, name: String::new(), profile: None }];
+            }
+            nets
+        };
+        let (sw, _) = rects(Kind::Wifi).into_iter().find(|(_, a)| *a == Act::WifiSwitch).unwrap();
+        let (cx, cy) = ((sw.left + sw.right) / 2, (sw.top + sw.bottom) / 2);
+
+        // growth: Wi-Fi off (compact panel), the switch turns it on and the networks come back
+        let h_small = size(Kind::Wifi).1;
+        defer_wifi_resize(1_000, 500); // what wifi_radio does on the actual switch action
+        NETS.set(make_nets());
+        let h_large = size(Kind::Wifi).1;
+        assert!(h_large > h_small);
+        // deferred: the window keeps its old size and place, so the cursor's client point is
+        // unchanged and still on the switch (paint and hit tests use the same rects in the
+        // old-sized window: clipped when grown, blank below when shrunk)
+        assert!(wifi_resize_deferred(1_200, WIFI_RESIZE_UNTIL.get()));
+        assert!(
+            act_at(Kind::Wifi, cx, cy).is_some_and(|(_, a)| a == Act::WifiSwitch),
+            "second press during the quiet interval still hits the switch"
+        );
+        // expired by time alone, no new refresh: the bottom-anchored panel grows upward and the
+        // same screen point is now down among the network rows (the original #4473 misroute)
+        assert!(!wifi_resize_deferred(1_800, WIFI_RESIZE_UNTIL.get()));
+        let cy_grown = cy + (sc(h_large) - sc(h_small));
+        let displaced = act_at(Kind::Wifi, cx, cy_grown).map(|(_, a)| a);
+        assert!(matches!(displaced, Some(Act::Net(_))), "after expiry the old point lands on a network row");
+        if let Some(Act::Net(i)) = displaced {
+            let settings_capable = NETS.with_borrow(|ns| {
+                let n = &ns[i];
+                !n.connected && n.ways.len() == 1 && n.secure && n.profile.is_none() && n.ways[0].profile.is_none() && !matches!(n.auth, 1 | 4 | 7 | 9)
+            });
+            assert!(settings_capable, "joining the displaced row takes the ms-settings:network-wifi fallback");
+        }
+
+        // shrink: Wi-Fi on (tall panel), the switch turns it off and the networks go away
+        defer_wifi_resize(2_000, 500);
+        NETS.set(Vec::new());
+        let h_small2 = size(Kind::Wifi).1;
+        assert!(h_small2 < h_large);
+        assert!(wifi_resize_deferred(2_200, WIFI_RESIZE_UNTIL.get()));
+        assert!(
+            act_at(Kind::Wifi, cx, cy).is_some_and(|(_, a)| a == Act::WifiSwitch),
+            "shrink deferred: second press still hits the switch"
+        );
+        // expired: the panel shrinks downward-anchored, the old switch point is above the window
+        // and a press there never reaches the panel at all
+        assert!(!wifi_resize_deferred(2_800, WIFI_RESIZE_UNTIL.get()));
+        let cy_shrunk = cy - (sc(h_large) - sc(h_small2));
+        assert!(act_at(Kind::Wifi, cx, cy_shrunk).is_none(), "after a shrink the old switch point is outside the panel");
+
+        NETS.set(prev_nets);
+        WIFI.set(prev_wifi);
+        WIFI_RESIZE_UNTIL.set(prev_until);
+        PASS.set(prev_pass);
+    }
+
+    #[test]
     fn wifi_rows_expand_connected_card_when_portal_link_is_shown() {
         let a = 0x1111_1111_1111_1111_1111_1111_1111_1111u128;
         let nets = [net("campus", true, a), net("guest", false, a)];
@@ -1039,6 +1144,7 @@ mod classic_flyout_tests {
         assert!(!panel::ghost_overdue(1_000, 1_499));
         assert!(panel::ghost_overdue(1_000, 1_500));
         assert!(panel::ghost_overdue(1_000, 30_000));
+        let _guard = fly_tests::START_PANEL_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         unsafe {
             init(GetModuleHandleW(null()));
             let cls = wide("topbar_fly");

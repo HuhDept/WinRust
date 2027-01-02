@@ -125,11 +125,10 @@ fn query_shell_apps_folder_name(aumid: &str) -> Option<String> {
 /// If `allow_shell` is true and the AUMID is not cached yet, queries the Shell once and caches the result.
 fn lookup_apps_folder_name(aumid: &str, allow_shell: bool) -> Option<String> {
     let key = aumid.to_lowercase();
-    if let Ok(guard) = APP_NAMES.try_lock() {
-        if let Some(name) = guard.as_ref().and_then(|(_, ids)| ids.get(&key)).cloned() {
+    if let Ok(guard) = APP_NAMES.try_lock()
+        && let Some(name) = guard.as_ref().and_then(|(_, ids)| ids.get(&key)).cloned() {
             return Some(name);
         }
-    }
     if let Some(cached) = shell_pin_cache().lock().unwrap_or_else(|e| e.into_inner()).get(&key).cloned() {
         return cached;
     }

@@ -38,16 +38,16 @@ fn value() -> Option<String> {
 }
 
 /// Whether Windows is set to a solid colour (`BackgroundType` 1): there is no picture, and Explorer's cached
-/// TranscodedWallpaper is only the last picture and must not come back.
-fn solid_color() -> bool {
+/// TranscodedWallpaper or a leftover WallPaper path must not come back.
+pub fn solid_color() -> bool {
     crate::reg::get_dword(BACKGROUND, "BackgroundType") == Some(1)
 }
 
-/// The picture to show: the WallPaper value, else Explorer's own decoded copy (Spotlight, slideshow and a moved or deleted
-/// source still leave it). None = a solid colour.
+/// The picture to show: None when Windows is in solid-colour mode, else the WallPaper value, else Explorer's own
+/// decoded copy (Spotlight, slideshow and a moved or deleted source still leave it).
 fn pick_source(value: Option<PathBuf>, transcoded: Option<PathBuf>, solid: bool, exists: impl Fn(&Path) -> bool) -> Option<PathBuf> {
-    if let Some(p) = value.filter(|p| exists(p)) { return Some(p); }
     if solid { return None; }
+    if let Some(p) = value.filter(|p| exists(p)) { return Some(p); }
     transcoded.filter(|p| exists(p))
 }
 
@@ -141,11 +141,10 @@ pub fn set_fit(fit: Fit) -> bool {
 
 /// Tells Windows (when Explorer is the shell) and `rust-explorer` (when it is the desktop) to re-apply the wallpaper fit.
 fn notify_fit_change() {
-    if let Some(p) = value().filter(|p| Path::new(p).is_file()) {
-        if set(&p) {
+    if let Some(p) = value().filter(|p| Path::new(p).is_file())
+        && set(&p) {
             return;
         }
-    }
     // No regular WallPaper file (e.g. per-monitor overrides or transcoded fallback) or SPI failed:
     // broadcast WM_SETTINGCHANGE(SPI_SETDESKWALLPAPER) on a worker thread so rust-explorer reloads immediately.
     std::thread::spawn(|| {
@@ -158,8 +157,12 @@ fn notify_fit_change() {
 /// Sets the Windows desktop wallpaper to the given image file (any format GDI+ decodes).
 pub fn set(path: &str) -> bool {
     use windows_sys::Win32::UI::WindowsAndMessaging::{SPI_SETDESKWALLPAPER, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SystemParametersInfoW};
+    let was_solid = !path.is_empty() && solid_color();
+    if was_solid { crate::reg::set_dword(BACKGROUND, "BackgroundType", 0); }
     let w = wide(path);
-    unsafe { SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, w.as_ptr() as *mut _, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE) != 0 }
+    let ok = unsafe { SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, w.as_ptr() as *mut _, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE) != 0 };
+    if !ok && was_solid { crate::reg::set_dword(BACKGROUND, "BackgroundType", 1); }
+    ok
 }
 
 /// Changes when another picture is chosen or the current one is rewritten.
@@ -193,9 +196,9 @@ pub fn slideshow() -> bool {
     crate::reg::get_dword(BACKGROUND, "BackgroundType") == Some(2)
 }
 
-/// The user chose one picture: the slideshow must not replace it at its next turn (#1934).
+/// The user chose one picture: leave slideshow or solid-colour mode so the picture is shown (#1934, #4693).
 pub fn end_slideshow() {
-    if slideshow() { crate::reg::set_dword(BACKGROUND, "BackgroundType", 0); }
+    if slideshow() || solid_color() { crate::reg::set_dword(BACKGROUND, "BackgroundType", 0); }
 }
 
 /// What the desktop shows: the common picture, then each screen's own, with the time each file was written.
@@ -315,7 +318,8 @@ mod tests {
         let any = |_: &Path| true;
         assert_eq!(pick_source(None, transcoded.clone(), true, any), None); // BackgroundType 1: solid colour, not the cached old picture
         assert_eq!(pick_source(None, transcoded.clone(), false, any), transcoded); // Spotlight or slideshow may use the cached copy
-        assert_eq!(pick_source(picture.clone(), transcoded.clone(), true, any), picture); // a real WallPaper value (e.g. our solid BMP) wins
+        assert_eq!(pick_source(picture.clone(), transcoded.clone(), true, any), None); // BackgroundType 1 wins over a stale WallPaper path (#4693)
+        assert_eq!(pick_source(picture.clone(), transcoded.clone(), false, any), picture); // picture mode uses WallPaper
         let only_transcoded = |p: &Path| p == Path::new(r"C:\trans");
         let gone = Some(PathBuf::from(r"C:\gone.jpg"));
         let cached = Some(PathBuf::from(r"C:\trans"));

@@ -7,6 +7,15 @@ impl State {
     pub(super) fn fold(&mut self) {
         (self.hover, self.pinned, self.block) = (false, false, true);
         self.hud = None;
+        self.end_seek();
+    }
+    /// Ends a timeline drag without sending anything to the player: the island is folding or hiding, so the
+    /// previewed position must not stay and `SEEKING` must release the media poll (#review).
+    pub(super) fn end_seek(&mut self) {
+        if self.seek_drag {
+            self.seek_drag = false;
+            crate::quick::set_seeking(false);
+        }
     }
     pub(super) fn flash(&mut self, glyph: &'static str, text: String, level: i32, ms: u64) {
         self.flash_styled(glyph, text, level, ms, None);
@@ -154,6 +163,11 @@ pub(super) fn stays_away(screen: Screen, key: bool) -> bool {
     }
 }
 
+/// An open island keeps its last player controls across a brief missing media session between tracks.
+pub(super) fn media_grace(open: bool, gone_since: u64, now: u64) -> bool {
+    open && now.saturating_sub(gone_since) < MEDIA_GRACE_MS
+}
+
 /// Does the open island stay open? `over`: the pointer is on it; `quiet`: ms since the pointer last moved there, or
 /// since it left; `pinned`: a click asked to keep it. Nothing keeps it open for good.
 pub(super) fn stays_open(over: bool, quiet: u64, pinned: bool) -> bool {
@@ -177,6 +191,7 @@ pub(super) fn target(open: bool, hud: bool, rest: u32, timer: bool, covered: boo
 
 /// Like `target`, also promoting the minimized pill to `Size::Compact` when mod widgets are enabled for it (unless
 /// the user explicitly set `rest == 1` "Hidden" or a maximized window covers the top edge).
+#[allow(clippy::if_same_then_else)] // separate branches document timer vs stats precedence
 pub(super) fn target_with_mods(open: bool, hud: bool, rest: u32, timer: bool, covered: bool, stats: bool, mod_compact: bool) -> Size {
     if open {
         Size::Expanded
@@ -193,6 +208,12 @@ pub(super) fn target_with_mods(open: bool, hud: bool, rest: u32, timer: bool, co
             _ => Size::Nub, // also the clock pill over a maximized window: it would sit on the title bar or the tabs
         }
     }
+}
+
+/// Where a clock `clock` px wide starts at the right end of a pill `w` px wide, and where what stands before it ends.
+pub(super) fn beside_clock(w: i32, clock: i32, zoom: f32) -> (i32, i32) {
+    let left = w - isc(12, zoom) - clock;
+    (left, left - isc(8, zoom))
 }
 
 /// The height the mods' widget row adds to the open island without a player.

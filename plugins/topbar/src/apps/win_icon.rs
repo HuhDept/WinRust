@@ -19,7 +19,7 @@ pub(crate) unsafe fn win_icon(w: HWND, aumid: &str) -> HICON {
     // two profiles of one app (Claude Desktop, browser profiles) then look apart, without a pin for each
     let res = win_relaunch_icon(w);
     if !res.is_empty() {
-        let ic = cached_exe_icon(&format!("relaunch:{res}"), || relaunch_icon(&res, icon_px()));
+        let ic = cached_exe_icon(&format!("relaunch:{res}"), || relaunch_icon(&res, icon_load_px()));
         if !ic.is_null() {
             return ic;
         }
@@ -74,7 +74,7 @@ pub(crate) unsafe fn win_icon(w: HWND, aumid: &str) -> HICON {
     let key = if aumid.is_empty() { exe_l } else { format!("{exe_l}|{}", aumid.to_lowercase()) };
     let ic = cached_exe_icon(&key, || {
         let ic = msix_exe_icon(&exe, || aumid.to_string());
-        if ic.is_null() { item_icon(&exe, icon_px()) } else { ic }
+        if ic.is_null() { item_icon(&exe, icon_load_px()) } else { ic }
     });
     if ic.is_null() { own(w) } else { ic }
 }
@@ -198,7 +198,7 @@ unsafe fn app_id_icon(pid: u32) -> HICON {
 
 /// Icon of the app a window's AppUserModelID names, from its Start menu entry, cached by id: null if the shell has none.
 unsafe fn app_aumid_icon(aumid: &str) -> HICON {
-    let px = icon_px();
+    let px = icon_load_px();
     let key = format!("aumid:{}", aumid.to_lowercase());
     cached_aumid_icon(&key, px, || item_icon(&format!(r"shell:AppsFolder\{aumid}"), px))
 }

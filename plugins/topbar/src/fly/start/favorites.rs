@@ -29,16 +29,22 @@ pub(in crate::fly) fn favs_lead() -> bool {
 /// Start's quick access in the macOS style: the apps pinned to Start, then the ones opened most. As many rows of
 /// six as the settings ask for (two unless changed); more pins than those hold open further rows, up to four
 /// (indices into APPS; folders are left out).
+fn favorites_cache_valid(now: u64, cached_at: u64, apps_len: usize, cached_len: usize, pin_gen: u64, cached_gen: u64) -> bool {
+    now.saturating_sub(cached_at) < 400 && apps_len == cached_len && pin_gen == cached_gen
+}
+
 pub(in crate::fly) fn favorites() -> Vec<usize> {
     // asked for on every layout and every pointer move: worked out a few times a second at most
-    thread_local! { static LAST: RefCell<(u64, usize, Vec<usize>)> = const { RefCell::new((0, 0, Vec::new())) }; }
+    thread_local! { static LAST: RefCell<(u64, usize, u64, Vec<usize>)> = const { RefCell::new((0, 0, 0, Vec::new())) }; }
     let n = APPS.lock().unwrap().len();
+    let pin_gen = PINNED_GEN.get();
     let now = unsafe { now_ms() };
-    if let Some(v) = LAST.with_borrow(|l| (now.saturating_sub(l.0) < 400 && l.1 == n).then(|| l.2.clone())) {
+    if let Some(v) = LAST.with_borrow(|l| favorites_cache_valid(now, l.0, n, l.1, pin_gen, l.2).then(|| l.3.clone())) {
         return v;
     }
     let v = favorites_now();
-    LAST.set((now, n, v.clone()));
+    let n_after = APPS.lock().unwrap().len();
+    LAST.set((now, n_after, pin_gen, v.clone()));
     v
 }
 
@@ -51,7 +57,8 @@ pub(super) fn pin_name(p: &str) -> String {
     let stem = std::path::Path::new(p).file_stem().unwrap_or_default().to_string_lossy().to_string();
     let plain: String = stem.chars().take(1).flat_map(char::to_uppercase).chain(stem.chars().skip(1)).collect();
     if !p.to_lowercase().ends_with(".exe") {
-        return winrust_common::tables::start_name(&plain).to_owned();
+        return winrust_common::apps::system_label(p, winrust_common::lang())
+            .unwrap_or_else(|| winrust_common::tables::start_name(&plain)).to_owned();
     }
     let exe = p.to_lowercase();
     let known = unsafe { crate::mac::real_name(&exe, null_mut(), "") };
@@ -114,4 +121,17 @@ fn favorites_now() -> Vec<usize> {
     let want = (i18n::style::glass_cfg().rows as usize).max(kept_pins.div_ceil(FAV_N));
     v.truncate(want.clamp(1, FAV_ROWS.min(fit)) * FAV_N);
     v
+}
+
+#[cfg(test)]
+mod cache_tests {
+    use super::favorites_cache_valid;
+
+    #[test]
+    fn favorites_cache_invalidates_when_pins_change() {
+        assert!(favorites_cache_valid(150, 100, 10, 10, 3, 3));
+        assert!(!favorites_cache_valid(150, 100, 10, 10, 4, 3));
+        assert!(!favorites_cache_valid(150, 100, 11, 10, 3, 3));
+        assert!(!favorites_cache_valid(500, 100, 10, 10, 3, 3));
+    }
 }

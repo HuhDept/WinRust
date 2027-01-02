@@ -4,7 +4,7 @@ use std::{
     io::ErrorKind,
     path::{Path, PathBuf},
 };
-use winrust_common::tf;
+use winrust_common::trf;
 
 use super::{manifest, swap};
 use manifest::{Manifest, VersionAction, sha256_hex, ver, version_action, verify};
@@ -98,12 +98,18 @@ pub(crate) fn place_own(me: &Path, dst: &Path, place_missing: &impl Fn(&Path, &P
 }
 
 fn fetch_manifest(base: &str, work: &Path, key: &str, transport: &impl ReleaseTransport) -> Result<Manifest, String> {
-    let (mt, ms) = (work.join("manifest.txt"), work.join("manifest.sig"));
-    transport.fetch(&format!("{base}/latest/download/manifest.txt"), &mt)?;
-    transport.fetch(&format!("{base}/latest/download/manifest.sig"), &ms)?;
+    let (txt, sig_name) = winrust_common::install::stable_manifest_names().ok_or_else(winrust_common::install::no_release_for_cpu)?;
+    let (mt, ms) = (work.join(txt), work.join(sig_name));
+    transport.fetch(&format!("{base}/latest/download/{txt}"), &mt)?;
+    transport.fetch(&format!("{base}/latest/download/{sig_name}"), &ms)?;
     let text = fs::read(&mt).map_err(|e| e.to_string())?;
     let sig = fs::read_to_string(&ms).map_err(|e| e.to_string())?;
-    verify(&text, &sig, key)
+    let m = verify(&text, &sig, key)?;
+    let own = winrust_common::install::stable_installer_asset();
+    if m.files.iter().any(|(_, n)| matches!(n.as_str(), "WinRust.exe" | "WinRust-arm64.exe") && Some(n.as_str()) != own) {
+        return Err("manifest targets a different CPU architecture".into());
+    }
+    Ok(m)
 }
 
 /// Fetches and verifies the latest signed manifest, returning its version string when newer than `current_ver`
@@ -117,7 +123,7 @@ pub(crate) fn available_version_for(
     transport: &impl ReleaseTransport,
 ) -> Result<Option<String>, String> {
     let m = fetch_manifest(base, work, key, transport)?;
-    let parse = |v: &str| ver(v).ok_or_else(|| tf!("Неверная версия: {v}", "Invalid version: {v}", ar: "إصدار غير صالح: {v}", tw: "無法辨識版本 {v}", uk: "Неправильна версія: {v}", es: "Versión no válida: {v}", de: "Ungültige Version: {v}", pl: "Nieprawidłowa wersja: {v}"));
+    let parse = |v: &str| ver(v).ok_or_else(|| trf!("installer.invalid_version", v = v));
     let (mv, cv) = (parse(&m.version)?, parse(current_ver)?);
     let ok = if allow_equal { mv >= cv } else { mv > cv };
     Ok(ok.then_some(m.version))
@@ -160,7 +166,7 @@ pub(crate) fn check_release_with_policy(
 ) -> Result<String, String> {
     let m = fetch_manifest(cfg.base, cfg.work, cfg.key, transport)?;
     if cfg.approved.is_some_and(|v| v != m.version) {
-        return Err(winrust_common::t!("Версия изменилась. Проверьте снова.", "Release changed. Check again.", ar: "تغيّر الإصدار. تحقق مرة أخرى.", tw: "可用的版本已變更，請重新檢查更新。", uk: "Версія змінилася. Перевірте ще раз.", es: "La versión publicada cambió. Compruebe de nuevo.", de: "Die Version hat sich geändert. Bitte erneut prüfen.", pl: "Wydanie się zmieniło. Sprawdź ponownie.").into());
+        return Err(winrust_common::tr!("installer.release_changed_check_again").into());
     }
     // Only a newer release replaces anything: an older signed manifest is a rollback attack, an equal one would
     // overwrite a local build of the same version. Explicit Stable restore bypasses only this version gate;
@@ -173,7 +179,7 @@ pub(crate) fn check_release_with_policy(
     if !explicit_restore {
         match version_action(&new_v, recorded.as_deref(), cfg.running_own) {
             VersionAction::Rollback => {
-                return Err(tf!("{}: релиз старше установленного, отказ", "{}: older than the installed release, refused", ar: "{}: أقدم من الإصدار المثبّت، رُفض", ja: "{}: インストール済みのリリースより古いため拒否しました", pt: "{}: mais antiga que a versão instalada, recusada", zh: "{}：比已安装的版本旧，已拒绝", es: "{}: es anterior a la versión instalada, rechazada", de: "{}: Version älter als die installierte, abgelehnt", fr: "{} : version antérieure à celle installée, mise à jour refusée", tr: "{}: kurulu sürümden eski; reddedildi", tw: "{}：版本舊於目前已安裝的發行版本，已拒絕", uk: "{}: реліз старіший за встановлений, відмова", pl: "{}: starsze niż zainstalowane wydanie, odrzucono", m.version));
+                return Err(trf!("installer.older_than_the_installed_release_refused", m.version));
             }
             VersionAction::UpToDate => {
                 let wait_replaces_dev = wait_baseline.is_some_and(|b| {
@@ -209,7 +215,7 @@ pub(crate) fn check_release_with_policy(
         // GitHub turns spaces in asset names into dots
         let got = transport.fetch(&format!("{}/download/{}/{}", cfg.base, m.version, name.replace(' ', ".")), &tmp).and_then(|_| {
             let b = fs::read(&tmp).map_err(|e| e.to_string())?;
-            if sha256_hex(&b) == *sha { Ok(()) } else { Err(tf!("{name}: хеш не совпадает с манифестом", "{name}: hash does not match the manifest", ar: "{name}: لا تتطابق البصمة مع البيان", ja: "{name}: ハッシュがマニフェストと一致しません", pt: "{name}: o hash não corresponde ao manifesto", zh: "{name}：哈希与清单不匹配", es: "{name}: el hash no coincide con el manifiesto", de: "{name}: Hash stimmt nicht mit dem Manifest überein", fr: "{name} : le hachage ne correspond pas au manifeste", tr: "{name}: hash değeri manifestoyla uyuşmuyor", tw: "{name}：雜湊值與資訊清單不符", uk: "{name}: хеш не збігається з маніфестом", pl: "{name}: suma kontrolna nie zgadza się z manifestem")) }
+            if sha256_hex(&b) == *sha { Ok(()) } else { Err(trf!("installer.hash_does_not_match_the_manifest", name = name)) }
         });
         match got.and_then(|_| apply_targets(&tmp, &stale, place_missing)) {
             Ok(()) => done.push(name.as_str()),
@@ -219,18 +225,16 @@ pub(crate) fn check_release_with_policy(
     if done.is_empty() && !errs.is_empty() {
         return Err(format!("{}: {}", m.version, errs.join("; ")));
     }
-    let msg = if done.is_empty() { winrust_common::install::up_to_date(&m.version) } else { tf!("{}: обновлено {}", "{}: updated {}", ar: "{}: حُدّث {}", ja: "{}: {} を更新しました", pt: "{}: atualizado {}", zh: "{}：已更新 {}", es: "{}: actualizado {}", de: "{}: {} aktualisiert", fr: "{} : {} mis à jour", tr: "{}: {} güncellendi", tw: "{}：已更新 {}", uk: "{}: оновлено {}", pl: "{}: zaktualizowano {}", m.version, done.join(", ")) };
+    let msg = if done.is_empty() { winrust_common::install::up_to_date(&m.version) } else { trf!("installer.updated_3", m.version, done.join(", ")) };
     if errs.is_empty() {
         // Record the previous release in plugins.txt before advancing version.txt so an interrupted first Stage 2
         // does not leave plugins.txt missing and make installed_version() report the new launcher version (#3314).
         let pfile = cfg.home.join("plugins.txt");
-        if fs::read_to_string(&pfile).ok().is_none_or(|s| s.trim().is_empty()) {
-            if let (Some(prev), Some(prev_v)) = (recorded_text.as_deref(), recorded.as_deref()) {
-                if prev_v < new_v.as_slice() {
+        if fs::read_to_string(&pfile).ok().is_none_or(|s| s.trim().is_empty())
+            && let (Some(prev), Some(prev_v)) = (recorded_text.as_deref(), recorded.as_deref())
+                && prev_v < new_v.as_slice() {
                     fs::write(&pfile, prev).map_err(|e| format!("{msg}; plugins.txt: {e}"))?;
                 }
-            }
-        }
         fs::write(&vfile, &m.version).map_err(|e| format!("{msg}; version.txt: {e}"))?; // failed files are retried: the version is recorded only when all went through
         Ok(msg)
     } else {
@@ -279,7 +283,7 @@ pub(crate) fn apply_embedded(
         Some(Err(e)) => errs.push(e.clone()),
         _ => {}
     }
-    let msg = if done.is_empty() { String::new() } else { tf!("{own}: обновлено {}", "{own}: updated {}", ar: "{own}: حُدّث {}", ja: "{own}: {} を更新しました", pt: "{own}: atualizado {}", zh: "{own}：已更新 {}", es: "{own}: actualizado {}", de: "{own}: {} aktualisiert", fr: "{own} : {} mis à jour", tr: "{own}: {} güncellendi", tw: "{own}：已更新 {}", uk: "{own}: оновлено {}", pl: "{own}: zaktualizowano {}", done.join(", ")) };
+    let msg = if done.is_empty() { String::new() } else { trf!("installer.updated_4", done.join(", "), own = own) };
     if errs.is_empty() {
         if widget.is_some() { // else the next run looks again
             if let Err(e) = write_markers() {
