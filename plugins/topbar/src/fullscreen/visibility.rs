@@ -1,10 +1,10 @@
 //! Pure per-monitor bar visibility state machine and self-healing reconciler.
 //!
 //! Replaces scattered hide decisions with one deterministic transition function shared by
-//! primary and secondary bars. Normal and borderless fullscreen demotes the bar in Z-order
-//! (leaving it visible so a missed exit event cannot strand it invisible); confirmed
-//! exclusive Direct3D fullscreen may use `SW_HIDE`. Whenever nothing live covers the monitor
-//! and auto-hide does not want it hidden, the reconciler enforces visibility unconditionally.
+//! primary and secondary bars. Covered fullscreen monitors hide the bar cleanly with `SW_HIDE`
+//! so borderless, F11, UWP, Electron, and exclusive D3D apps never fight Z-order with the bar.
+//! Whenever nothing live covers the monitor and auto-hide does not want it hidden, the
+//! reconciler enforces visibility unconditionally and self-heals any stuck-hidden bar.
 
 /// Logical visibility state of a taskbar on one monitor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -20,8 +20,9 @@ pub(crate) enum HideMethod {
     /// Normal topmost band, on screen.
     Topmost,
     /// Keep the window visible, drop it behind the fullscreen window in Z-order.
+    #[allow(dead_code)]
     DemoteZOrder,
-    /// Hide the window completely (`SW_HIDE`); reserved for exclusive D3D fullscreen.
+    /// Hide the window completely (`SW_HIDE`) while covered or auto-hidden.
     HideWindow,
 }
 
@@ -69,14 +70,10 @@ pub(crate) struct ReconcileAction {
 /// `force_show`, `force_place`, and `raise_topmost` are set to self-heal immediately.
 pub(crate) fn reconcile_monitor(snap: MonitorSnapshot) -> ReconcileAction {
     if snap.covered && !snap.revealed {
-        let method = if snap.exclusive_d3d {
-            HideMethod::HideWindow
-        } else {
-            HideMethod::DemoteZOrder
-        };
+        let _ = snap.exclusive_d3d;
         return ReconcileAction {
             state: BarVisibility::Covered,
-            method,
+            method: HideMethod::HideWindow,
             force_show: false,
             force_place: false,
             pause_effects: true,
