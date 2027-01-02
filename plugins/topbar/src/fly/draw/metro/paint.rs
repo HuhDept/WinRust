@@ -111,7 +111,7 @@ pub(crate) unsafe fn paint_start_metro(
     if list_mode {
         paint_all_apps_body(dc, w, vp_top, vp_bot, sy, &entries, &f, &apps, !q_empty, chosen, sel, over, &mp, f_txt, f_semi);
     } else {
-        paint_tiles_body(dc, w, vp_top, vp_bot, sy, &pin_items, &f, &apps, chosen, sel, over, &mp, f_small, f_txt);
+        paint_tiles_body(dc, w, vp_top, vp_bot, sy, &pin_items, &f, &apps, chosen, sel, over, &mp, f_small, f_txt, f_glyph);
     }
     RestoreDC(dc, saved);
 

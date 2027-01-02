@@ -25,6 +25,20 @@ pub(crate) fn metro_pin_count() -> usize {
     visible_pin_count(true)
 }
 
+/// Pure helper: maps a Metro Tiles slot to `None` (Desktop tile at slot 0) or `Some(idx)` (0-based pin/app index).
+pub(crate) fn tile_slot_target(slot: usize) -> Option<usize> {
+    slot.checked_sub(1)
+}
+
+/// Pure helper: returns the hit-test `Act` for a Metro Tiles slot (`0` is always `Act::MetroDesktop`).
+pub(super) fn tile_slot_act(slot: usize, is_pin: bool) -> Act {
+    match tile_slot_target(slot) {
+        None => Act::MetroDesktop,
+        Some(idx) if is_pin => Act::PinItem(idx),
+        Some(idx) => Act::App(idx),
+    }
+}
+
 /// Total selectable items in the current Metro view.
 pub(crate) fn metro_item_count() -> usize {
     if showing_list() {
@@ -34,7 +48,8 @@ pub(crate) fn metro_item_count() -> usize {
     } else {
         let pins = metro_pin_count();
         let cap = fallback_tile_cap(size(Kind::Start).0);
-        if pins > 0 { pins } else { filtered().len().min(cap) }
+        let base = if pins > 0 { pins } else { filtered().len().min(cap) };
+        base + 1
     }
 }
 
@@ -80,8 +95,8 @@ pub(crate) fn content_height(w: i32) -> i32 {
         layout_all_apps(w, &entries, search_mode).1
     } else {
         let pins = metro_pin_count();
-        let count = if pins > 0 { pins } else { filtered().len().min(fallback_tile_cap(w)) };
-        layout_tiles(w, count, pins > 0).1
+        let base = if pins > 0 { pins } else { filtered().len().min(fallback_tile_cap(w)) };
+        layout_tiles(w, base + 1, pins > 0).1
     }
 }
 
@@ -113,12 +128,11 @@ pub(in crate::fly) fn metro_rects(w: i32, h: i32) -> Vec<(RECT, Act)> {
         }
     } else {
         let pins = metro_pin_count();
-        let (count, is_pin) = if pins > 0 { (pins, true) } else { (filtered().len().min(fallback_tile_cap(w)), false) };
-        let (tiles, _) = layout_tiles(w, count, is_pin);
+        let (base, is_pin) = if pins > 0 { (pins, true) } else { (filtered().len().min(fallback_tile_cap(w)), false) };
+        let (tiles, _) = layout_tiles(w, base + 1, is_pin);
         for t in tiles {
             if let Some(vis) = t.rc.shifted_y(vp_top - sy).clip_y(vp_top, vp_bot) {
-                let act = if t.is_pin { Act::PinItem(t.index) } else { Act::App(t.index) };
-                v.push((vis.to_phys(), act));
+                v.push((vis.to_phys(), tile_slot_act(t.slot, t.is_pin)));
             }
         }
     }
@@ -254,30 +268,37 @@ pub(crate) unsafe fn metro_activate_sel(w: i32) -> bool {
         return false;
     }
     let sel = SEL.get().min(total - 1);
-    if !showing_list() && metro_pin_count() > 0 {
-        let item = lock_pins().items.get(sel).cloned();
-        match item {
-            Some(crate::start_pins::StartItem::App(path)) => {
-                launch_path(&path);
-                true
+    if !showing_list() {
+        let Some(idx) = tile_slot_target(sel) else {
+            POWER_MENU.set(false);
+            close();
+            return true;
+        };
+        if metro_pin_count() > 0 {
+            let item = lock_pins().items.get(idx).cloned();
+            match item {
+                Some(crate::start_pins::StartItem::App(path)) => {
+                    launch_path(&path);
+                    true
+                }
+                Some(crate::start_pins::StartItem::Group { .. }) => {
+                    let (tiles, _) = layout_tiles(w, total, true);
+                    let vp_top = viewport_top(w, search_active());
+                    let from = tiles
+                        .get(sel)
+                        .map(|t| t.rc.shifted_y(vp_top - SCROLL_Y.get()).to_phys())
+                        .unwrap_or_else(|| r(w / 2 - 60, vp_top, w / 2 + 60, vp_top + TILE_H));
+                    open_pin_group_at(idx, from);
+                    false
+                }
+                None => false,
             }
-            Some(crate::start_pins::StartItem::Group { .. }) => {
-                let (tiles, _) = layout_tiles(w, total, true);
-                let vp_top = viewport_top(w, search_active());
-                let from = tiles
-                    .get(sel)
-                    .map(|t| t.rc.shifted_y(vp_top - SCROLL_Y.get()).to_phys())
-                    .unwrap_or_else(|| r(w / 2 - 60, vp_top, w / 2 + 60, vp_top + TILE_H));
-                open_pin_group_at(sel, from);
-                false
-            }
-            None => false,
+        } else {
+            launch(idx)
         }
-    } else if showing_list() {
+    } else {
         let entries = all_apps_entries();
         entries.get(sel).is_some_and(|&(fidx, _)| launch(fidx))
-    } else {
-        launch(sel)
     }
 }
 
@@ -334,5 +355,31 @@ mod tests {
         // Active search preserves relevance order without skipping or re-sorting.
         let search = build_all_apps_entries(&raw, 2, false);
         assert_eq!(search, raw);
+    }
+
+    #[test]
+    fn desktop_tile_is_always_slot_zero_in_tiles_view_and_absent_in_all_apps() {
+        reset_state();
+        QUERY.set(String::new());
+        SCROLL_Y.set(0);
+        // Even with 0 pins and 0 apps, Tiles view always includes the Desktop tile at slot 0.
+        assert!(!showing_list());
+        assert_eq!(tile_slot_target(0), None);
+        assert_eq!(tile_slot_target(1), Some(0));
+        assert!(tile_slot_act(0, true) == Act::MetroDesktop);
+        assert!(tile_slot_act(0, false) == Act::MetroDesktop);
+        assert!(tile_slot_act(1, true) == Act::PinItem(0));
+        assert!(tile_slot_act(1, false) == Act::App(0));
+
+        assert!(metro_item_count() >= 1);
+        let rects = metro_rects(METRO_W, METRO_MIN_H);
+        assert!(rects.iter().any(|(_, a)| *a == Act::MetroDesktop));
+
+        // In All Apps view, the Desktop tile is not present.
+        assert!(toggle_all_apps());
+        assert!(showing_list());
+        let list_rects = metro_rects(METRO_W, METRO_MIN_H);
+        assert!(!list_rects.iter().any(|(_, a)| *a == Act::MetroDesktop));
+        reset_state();
     }
 }

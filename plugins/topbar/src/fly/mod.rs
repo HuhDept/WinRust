@@ -175,6 +175,7 @@ enum Act {
     PowerNo,     // ...and no
     MetroToggleView, // Metro Start: bottom-left ↓ / ↑ button toggling Tiles and All Apps
     MetroSearch,     // Metro Start: top-right magnifying glass button toggling the search bar
+    MetroDesktop,    // Metro Start: Desktop tile returning to the desktop (closes Start)
     Media(u8),  // quick settings' player: 0 previous, 1 play / pause, 2 next
     Keyboard,   // the on-screen keyboard button in the Start search field
     Store,      // the mod store banner, always at the top of Start

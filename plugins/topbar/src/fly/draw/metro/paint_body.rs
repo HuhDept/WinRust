@@ -2,7 +2,7 @@
 //! Tiles grid and All Apps / Search body painting for the Windows 8.1 Metro Start menu.
 
 use super::*;
-use super::hit::metro_pin_count;
+use super::hit::{metro_pin_count, tile_slot_act, tile_slot_target};
 use super::layout::{AllAppsNode, fallback_tile_cap, layout_all_apps, layout_tiles, side_margin};
 
 #[allow(clippy::too_many_arguments)]
@@ -21,15 +21,11 @@ pub(super) unsafe fn paint_tiles_body(
     mp: &MetroPalette,
     f_small: HFONT,
     f_txt: HFONT,
+    f_glyph: HFONT,
 ) {
     let pins = metro_pin_count().min(pin_items.len());
-    let (count, is_pin) = if pins > 0 { (pins, true) } else { (f.len().min(fallback_tile_cap(w)), false) };
-    if count == 0 {
-        let m = side_margin(w);
-        SelectObject(dc, f_txt);
-        text(dc, tr!("topbar.metro_nothing_here"), r(m, vp_top + 12, w - m, vp_top + 48), mp.dim, DT_LEFT);
-        return;
-    }
+    let (base, is_pin) = if pins > 0 { (pins, true) } else { (f.len().min(fallback_tile_cap(w)), false) };
+    let count = base + 1;
     let (tiles, _) = layout_tiles(w, count, is_pin);
     let px = sc(36);
     let white = METRO_TEXT;
@@ -39,11 +35,20 @@ pub(super) unsafe fn paint_tiles_body(
             continue;
         }
         let rc = shifted.to_phys();
-        let act = if t.is_pin { Act::PinItem(t.index) } else { Act::App(t.index) };
+        let act = tile_slot_act(t.slot, t.is_pin);
         let is_hot = over == Some(act);
         let is_sel = chosen && sel == t.slot;
+        let Some(idx) = tile_slot_target(t.slot) else {
+            let grad = tile_gradient("winrust:desktop", mp.accent);
+            draw_metro_tile_frame(dc, rc, grad, is_hot, is_sel);
+            SelectObject(dc, f_glyph);
+            let gr = RECT { left: rc.left, top: rc.top + sc(8), right: rc.right, bottom: rc.bottom - sc(24) };
+            text(dc, "\u{E7F4}", gr, white, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            draw_metro_tile_label(dc, rc, tr!("topbar.desktop"), white, f_small);
+            continue;
+        };
         if t.is_pin {
-            let Some(item) = pin_items.get(t.index) else { continue };
+            let Some(item) = pin_items.get(idx) else { continue };
             let seed = match item {
                 crate::start_pins::StartItem::App(path) => path.as_str(),
                 crate::start_pins::StartItem::Group { name, .. } => name.as_str(),
@@ -67,7 +72,7 @@ pub(super) unsafe fn paint_tiles_body(
                 }
             }
         } else {
-            let Some(app) = f.get(t.index).and_then(|&ai| apps.get(ai)) else { continue };
+            let Some(app) = f.get(idx).and_then(|&ai| apps.get(ai)) else { continue };
             let grad = tile_gradient(&app.path_str, mp.accent);
             draw_metro_tile_frame(dc, rc, grad, is_hot, is_sel);
             let ic = cached_icon(&app.path, px);
