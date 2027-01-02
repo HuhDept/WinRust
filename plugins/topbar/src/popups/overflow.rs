@@ -15,7 +15,17 @@ impl FlyPress {
 }
 
 pub(super) unsafe fn cancel_fly_press(hwnd: HWND) {
+    tray::drag::put_down();
     if FLY_PRESS.take().is_some() && GetCapture() == hwnd { ReleaseCapture(); }
+}
+
+fn press_key(press: FlyPress) -> Option<String> {
+    TAPPS.with_borrow(|t| t.iter().find(|t| (t.hwnd, t.uid, t.guid) == press.owner).map(|t| t.key.clone()))
+}
+
+/// The pointer carries the icon once it is over the bar, which would take it.
+pub(super) unsafe fn carry_fly_press(press: FlyPress) {
+    if let Some(key) = press_key(press) { tray::drag::carry(&key, press.dragged && tray::drag::over_bar()); }
 }
 
 pub(super) fn fly_hint(empty: bool) -> &'static str {
@@ -261,6 +271,16 @@ pub(super) fn fly_cell_at(lp: LPARAM, n: usize) -> i32 {
 pub(super) unsafe fn release_fly_press(hwnd: HWND, lp: LPARAM, press: FlyPress) {
     if GetCapture() != hwnd { return; }
     ReleaseCapture();
+    tray::drag::put_down();
+    if press.moved(lp) && tray::drag::over_bar() {
+        if let Some(key) = press_key(press) {
+            let place = tray::drag::key_under_pointer(); // before the new icon moves the others
+            toggle_shown(&key);
+            if let Some(place) = place { tray::drag_shown(&key, &place); }
+            fly_refresh();
+        }
+        return;
+    }
     let hidden = over_idx();
     let Some(&target) = hidden.get(fly_cell_at(lp, hidden.len()) as usize) else { return };
     let owner = |t: &TIcon| (t.hwnd, t.uid, t.guid);

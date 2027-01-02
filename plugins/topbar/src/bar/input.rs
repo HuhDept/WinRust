@@ -101,6 +101,7 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
             }
             let x = (lp & 0xffff) as i16 as i32;
             let y = (lp >> 16) as i16 as i32;
+            if let Some(key) = TRAY_DRAG.with_borrow(|d| d.clone()) { tray::drag::carry(&key, tray::drag::hides_at(hwnd, hit(hwnd, x, y))); }
             let dragging = BUTTON_DRAG.with_borrow(|d| d.as_ref().is_some_and(|d| d.moved));
             let h = if dragging { NONE } else { hit(hwnd, x, y) };
             let moving = BUTTON_DRAG.with_borrow_mut(|d| d.as_mut()?.track(x, y, || button_key(h)));
@@ -188,6 +189,10 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
             tray::hover::leave(hwnd);
             let x = (lp & 0xffff) as i16 as i32;
             let y = (lp >> 16) as i16 as i32;
+            if msg != WM_LBUTTONDOWN && TRAY_DRAG.with_borrow(|d| d.is_some()) { // another button: the icon stays where it was
+                ReleaseCapture();
+                return;
+            }
             let h = hit(hwnd, x, y);
             if msg == WM_LBUTTONDOWN
                 && let Some(button) = button_key(h) {
@@ -235,7 +240,13 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
         WM_LBUTTONUP => {
             if let Some(key) = TRAY_DRAG.take() {
                 ReleaseCapture();
+                tray::drag::put_down();
                 let h = hit(hwnd, (lp & 0xffff) as i16 as i32, (lp >> 16) as i16 as i32);
+                if tray::drag::hides_at(hwnd, h) {
+                    hide_shown(&key);
+                    fly_refresh();
+                    return;
+                }
                 if let Some(target) = tray_key(h) {
                     if target == key { click(h, true, false); } else { drag_shown(&key, &target); }
                     InvalidateRect(hwnd, null(), 0);
@@ -257,7 +268,7 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
                 InvalidateRect(hwnd, null(), 0);
             }
         }
-        WM_CAPTURECHANGED => { TRAY_DRAG.take(); if BUTTON_DRAG.take().is_some_and(|d| d.moved) { save_button_order(); } }
+        WM_CAPTURECHANGED => { TRAY_DRAG.take(); tray::drag::put_down(); if BUTTON_DRAG.take().is_some_and(|d| d.moved) { save_button_order(); } }
         _ => {}
     }
 }

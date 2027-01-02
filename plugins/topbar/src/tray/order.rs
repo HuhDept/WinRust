@@ -261,6 +261,25 @@ pub(crate) fn reset_shown() {
     OVER_ORDER.with_borrow_mut(|order| { let _ = winrust_common::user_fs::remove_file(&order.file); order.keys.clear(); });
 }
 
+/// What stays on the bar once `key` is hidden: the choices made before, and every other icon that is on it now.
+pub(super) fn without(mut shown: Vec<String>, on_bar: impl IntoIterator<Item = String>, key: &str) -> Vec<String> {
+    for k in on_bar {
+        if !shown.contains(&k) { shown.push(k); }
+    }
+    shown.retain(|k| k != key);
+    shown
+}
+
+/// Puts an icon of the bar into the flyout. "Every tray icon on the bar" has no flyout: that goes off, and the others stay.
+pub(crate) fn hide_shown(key: &str) {
+    let on_bar: Vec<String> = TAPPS.with_borrow(|t| bar_idx().into_iter().map(|i| t[i].key.clone()).collect());
+    let cur = without(SHOWN.with_borrow(|s| s.clone()).unwrap_or_default(), on_bar, key);
+    if show_all_icons() { i18n::style::set_tray_all(false); }
+    let _ = winrust_common::user_fs::write(appdata_file("topbar-tray.txt"), cur.join("\n"));
+    SHOWN.set(Some(cur));
+    unsafe { second::invalidate(); }
+}
+
 pub(crate) fn toggle_shown(key: &str) {
     let mut cur = SHOWN.with_borrow(|s| s.clone()).unwrap_or_else(|| TAPPS.with_borrow(|t| bar_idx().into_iter().map(|i| t[i].key.clone()).collect()));
     flip_shown(&mut cur, key);
