@@ -122,7 +122,7 @@ impl CurlTransport {
             .map_err(|e| i18n::install::friendly_update_error(&e.to_string()))?;
         let code = String::from_utf8_lossy(&o.stdout).trim().parse::<u16>().unwrap_or(0);
         let stderr = String::from_utf8_lossy(&o.stderr);
-        if code == 404 {
+        if o.status.success() && code == 404 {
             let _ = fs::remove_file(dst);
             return Ok(404);
         }

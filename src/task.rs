@@ -112,6 +112,18 @@ pub fn launches(name: &str, exe: &Path) -> bool {
     xml.is_ok_and(|s| s.to_string().to_lowercase().contains(&command.to_lowercase()))
 }
 
+/// Like [`launches`], and also checks that the task is currently enabled so callers never kill a running
+/// process expecting a disabled scheduled task to restart it.
+pub fn launches_enabled(name: &str, exe: &Path) -> bool {
+    let Ok(folder) = root() else { return false };
+    let Ok(task) = (unsafe { folder.GetTask(&BSTR::from(name)) }) else { return false };
+    if unsafe { task.Enabled() }.ok() != Some(VARIANT_TRUE) {
+        return false;
+    }
+    let command = format!("<Command>{}</Command>", esc(&exe.to_string_lossy()));
+    unsafe { task.Xml() }.is_ok_and(|s| s.to_string().to_lowercase().contains(&command.to_lowercase()))
+}
+
 /// Verifies a registered logon task's COM enabled flag and XML contract.
 pub fn verify_logon_task(
     name: &str,

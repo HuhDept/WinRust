@@ -28,13 +28,37 @@ pub(super) fn clear_previous_backup() {
 
 /// Captures a verified snapshot of currently installed binaries into `%ProgramFiles%\WinRust\previous`
 /// right before the first file of `to_version` is swapped into place.
-/// Skips snapshotting (and clears any existing backup) when `from_version` is listed in `revoked.txt`.
+/// Checks every installed version signal (`tracked_version()`, raw `version.txt`, and `current()` when
+/// running from installed `self_exe()`): if any is revoked, clears any existing backup and skips capture.
+/// Also skips snapshotting when `from_version == to_version` on Stable (no dev build).
 pub(super) fn snapshot_before_update(to_version: &str) -> Result<(), String> {
     let from_version = tracked_version();
-    if i18n::install::is_version_in_list(&from_version, &i18n::install::read_revoked_versions()) {
-        clear_previous_backup();
-        log(&format!("autoupdate: skipped backup of revoked version {from_version}"));
-        return Ok(());
+    let version_txt = fs::read_to_string(version_file()).ok();
+    let running_self = env::current_exe()
+        .ok()
+        .and_then(|p| p.canonicalize().ok())
+        .zip(self_exe().canonicalize().ok())
+        .is_some_and(|(me, own)| me == own)
+        .then_some(current());
+    let has_dev = i18n::install::installed_dev_build().is_some();
+    let revoked = i18n::install::read_revoked_versions();
+    match snapshot::plan_snapshot_before_update(
+        &from_version,
+        version_txt.as_deref(),
+        running_self,
+        to_version,
+        has_dev,
+        &revoked,
+    ) {
+        snapshot::PreUpdateSnapshotPlan::ClearRevoked(rev) => {
+            clear_previous_backup();
+            log(&format!("autoupdate: skipped backup of revoked version {rev}"));
+            return Ok(());
+        }
+        snapshot::PreUpdateSnapshotPlan::SkipSameVersion => {
+            return Ok(());
+        }
+        snapshot::PreUpdateSnapshotPlan::Capture => {}
     }
     let has_shell = bar_dir().join("topbar.exe").is_file();
     let initial = if has_shell { BackupHealth::Pending } else { BackupHealth::Verified };
@@ -87,14 +111,18 @@ fn aged_fresh_topbar_pids() -> Vec<u32> {
     )
 }
 
-/// Marks a pending post-update snapshot as verified once a fresh non-stale `topbar.exe` has been continuously
-/// alive for at least 5 seconds (zero sleep cost, rejects brand-new crash-looping PIDs).
+/// Marks a pending post-update snapshot as verified once Stage 2 plugin refresh is complete and a fresh
+/// non-stale `topbar.exe` has been continuously alive for at least 5 seconds (zero sleep cost).
 pub(super) fn check_pending_health_on_watch() {
+    if i18n::install::plugins_refresh_pending() {
+        return;
+    }
     let Some(info) = i18n::install::previous_backup_info() else { return };
     if info.health != BackupHealth::Pending {
         return;
     }
-    if !aged_fresh_topbar_pids().is_empty() {
+    let aged = aged_fresh_topbar_pids();
+    if health::can_mark_passive_verified(false, &aged) {
         let _ = snapshot::set_snapshot_health_in(&home(), BackupHealth::Verified);
         let _ = i18n::install::clear_blocked_version_in(&home());
         log(&format!("autoupdate: marked {} shell health verified", info.to_version));
@@ -112,7 +140,7 @@ fn acquire_lock_retry() -> Option<UpdateLock> {
 }
 
 pub(super) fn has_topbar_scheduled_task() -> bool {
-    crate::task::launches("topbar", &bar_dir().join("topbar.exe"))
+    crate::task::launches_enabled("topbar", &bar_dir().join("topbar.exe"))
 }
 
 fn restart_topbar_after_restore() {
@@ -158,7 +186,8 @@ pub(super) fn verify_post_update_shell_or_restore(
         return Ok(());
     }
     let Some(task_started) = topbar_restarted else {
-        if !aged_fresh_topbar_pids().is_empty() {
+        let pending_refresh = i18n::install::plugins_refresh_pending();
+        if !pending_refresh && health::can_mark_passive_verified(false, &aged_fresh_topbar_pids()) {
             let _ = snapshot::set_snapshot_health_in(&home(), BackupHealth::Verified);
             let _ = i18n::install::clear_blocked_version_in(&home());
         }

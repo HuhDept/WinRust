@@ -233,18 +233,9 @@ pub fn friendly_update_error(raw: &str) -> String {
     raw.trim().to_string()
 }
 
-fn fetch_text_http(url: &str) -> Result<(u16, String), String> {
-    use std::os::windows::process::CommandExt;
-    let out = std::process::Command::new(crate::launch::system_program("curl.exe"))
-        .args(["-q", "-sSL", "--retry", "1", "--max-time", "15", "-w", "\n__HTTP__%{http_code}", url])
-        .args(crate::proxy::curl_args())
-        .creation_flags(0x0800_0000)
-        .output()
-        .map_err(|e| friendly_update_error(&e.to_string()))?;
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    let (body, code) = stdout.rsplit_once("\n__HTTP__").map_or((stdout.as_ref(), 0), |(b, c)| (b, c.trim().parse::<u16>().unwrap_or(0)));
-    if code == 404 {
+fn classify_http_response(ok: bool, stdout: &str, stderr: &str) -> Result<(u16, String), String> {
+    let (body, code) = stdout.rsplit_once("\n__HTTP__").map_or((stdout, 0), |(b, c)| (b, c.trim().parse::<u16>().unwrap_or(0)));
+    if ok && code == 404 {
         return Ok((404, String::new()));
     }
     if code == 429 || code == 403 {
@@ -253,11 +244,22 @@ fn fetch_text_http(url: &str) -> Result<(u16, String), String> {
     if code >= 500 {
         return Err(friendly_update_error(&format!("HTTP {code}")));
     }
-    if !out.status.success() || (code != 0 && code >= 400) {
+    if !ok || (code != 0 && code >= 400) {
         let msg = if !stderr.trim().is_empty() { stderr.trim().to_string() } else { format!("HTTP {code} {body}") };
         return Err(friendly_update_error(&msg));
     }
     Ok((code, body.to_string()))
+}
+
+fn fetch_text_http(url: &str) -> Result<(u16, String), String> {
+    use std::os::windows::process::CommandExt;
+    let out = std::process::Command::new(crate::launch::system_program("curl.exe"))
+        .args(["-q", "-sSL", "--proto", "=https", "--proto-redir", "=https", "--retry", "1", "--max-time", "15", "-w", "\n__HTTP__%{http_code}", url])
+        .args(crate::proxy::curl_args())
+        .creation_flags(0x0800_0000)
+        .output()
+        .map_err(|e| friendly_update_error(&e.to_string()))?;
+    classify_http_response(out.status.success(), &String::from_utf8_lossy(&out.stdout), &String::from_utf8_lossy(&out.stderr))
 }
 
 fn latest_stable_policy() -> Result<ReleasePolicy, String> {
@@ -404,6 +406,14 @@ mod tests {
             evaluate_unelevated_offer(&normal, "v0.9.2", &[], None, false, UpdateChannel::Stable),
             Some(LatestStableCheck { version: "v0.9.3".into(), replaces_revoked: false })
         );
+    }
+
+    #[test]
+    fn classify_http_response_requires_success_status_for_404_not_found() {
+        assert_eq!(classify_http_response(true, "Not Found\n__HTTP__404", ""), Ok((404, String::new())));
+        assert!(classify_http_response(false, "partial\n__HTTP__404", "curl: (56) recv failure").is_err());
+        assert_eq!(classify_http_response(true, "ok\n__HTTP__200", ""), Ok((200, "ok".into())));
+        assert!(classify_http_response(true, "err\n__HTTP__503", "").is_err());
     }
 }
 

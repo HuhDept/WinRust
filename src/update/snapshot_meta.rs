@@ -1,7 +1,46 @@
 //! Metadata parsing, formatting, and relative-path validation for previous-version snapshots.
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, fs, path::Path};
-use winrust_common::install::{BackupHealth, owned, parse_ver};
+use winrust_common::install::{BackupHealth, is_version_in_list, owned, parse_ver};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum PreUpdateSnapshotPlan {
+    /// Any installed version signal is revoked: clear any existing snapshot and skip backing up.
+    ClearRevoked(String),
+    /// Same version is already installed on Stable (no dev build): skip snapshot.
+    SkipSameVersion,
+    /// Proceed with capturing a verified snapshot of the currently installed binaries.
+    Capture,
+}
+
+/// Pure decision helper for pre-update snapshot capture:
+/// - Checks all installed version signals (`tracked_ver`, raw `version.txt`, and `running_self_ver`)
+///   against `revoked`; if ANY is revoked, returns `ClearRevoked` so partial/mixed revoked installs are
+///   never captured into `previous/`.
+/// - Skips snapshotting when `tracked_ver == to_version` on Stable (no dev build installed).
+pub(crate) fn plan_snapshot_before_update(
+    tracked_ver: &str,
+    version_txt: Option<&str>,
+    running_self_ver: Option<&str>,
+    to_version: &str,
+    has_dev_build: bool,
+    revoked: &[String],
+) -> PreUpdateSnapshotPlan {
+    for cand in [Some(tracked_ver), version_txt, running_self_ver].into_iter().flatten() {
+        let c = cand.trim();
+        if !c.is_empty() && is_version_in_list(c, revoked) {
+            return PreUpdateSnapshotPlan::ClearRevoked(c.to_string());
+        }
+    }
+    if !has_dev_build
+        && parse_ver(tracked_ver.trim())
+            .zip(parse_ver(to_version.trim()))
+            .is_some_and(|(from, to)| from == to)
+    {
+        return PreUpdateSnapshotPlan::SkipSameVersion;
+    }
+    PreUpdateSnapshotPlan::Capture
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct SnapshotEntry {

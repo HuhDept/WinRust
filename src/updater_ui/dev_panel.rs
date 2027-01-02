@@ -260,6 +260,7 @@ fn spawn_install_dev(hwnd: HWND, st: Arc<Mutex<State>>, expected_sha: String, ru
         s.mutating = false;
         s.prog_active = false;
         s.components = comps;
+        s.prev_backup = i18n::install::previous_backup_info();
         super::workers::apply_restart_state(&mut s, stale);
         s.retry_refresh = pending;
         match res {

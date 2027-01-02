@@ -85,6 +85,12 @@ pub(crate) fn fresh_target_pids_aged(
         .collect()
 }
 
+/// Watch-time / passive health verification requires no pending Stage 2 plugin refresh and at least one
+/// aged fresh target PID so a pending backup is never marked Verified before Stage 2 updates `topbar.exe`.
+pub(crate) fn can_mark_passive_verified(plugins_refresh_pending: bool, aged_fresh_pids: &[u32]) -> bool {
+    !plugins_refresh_pending && !aged_fresh_pids.is_empty()
+}
+
 /// Observes a freshly restarted shell process across `cfg` polls.
 /// Never short-circuits on `task_started == false`: if `rs-shell` already respawned a fresh `topbar.exe` during the
 /// restart gap (causing Task Scheduler `IgnoreNew` to return `SCHED_E_ALREADY_RUNNING`), a stable fresh PID still
@@ -247,5 +253,8 @@ mod tests {
             p == t && c.zip(m).is_some_and(|(c, m)| c + 10_000_000 < m)
         });
         assert_eq!(aged, vec![2]);
+        assert!(!can_mark_passive_verified(true, &aged), "pending Stage 2 refresh must block passive verification");
+        assert!(!can_mark_passive_verified(false, &[]));
+        assert!(can_mark_passive_verified(false, &aged));
     }
 }

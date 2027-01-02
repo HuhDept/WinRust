@@ -213,7 +213,8 @@ pub(crate) fn run_winrust_apply(version: String) {
 
 /// Restarts one stale component (or all stale components when `id` is `None`) silently in-place from Settings.
 pub(crate) fn run_winrust_restart(id: Option<&'static str>) {
-    let latest = current_wr_state().latest; // an update found before stays on offer
+    let cur = current_wr_state(); // an update found before (including revocation downgrade flag) stays on offer
+    let (latest, replaces_revoked) = (cur.latest, cur.replaces_revoked);
     {
         let mut g = WR_CHECK.lock().unwrap();
         if g.as_ref().is_some_and(|c| c.busy) {
@@ -223,7 +224,7 @@ pub(crate) fn run_winrust_restart(id: Option<&'static str>) {
         *g = Some(WrCheck {
             busy: true,
             is_error: false,
-            replaces_revoked: false,
+            replaces_revoked,
             prog_label: Some(msg.clone()),
             prog_pct: 40,
             latest: latest.clone(),
@@ -255,7 +256,7 @@ pub(crate) fn run_winrust_restart(id: Option<&'static str>) {
             Err(ElevatedErr::Canceled) => WrCheck {
                 busy: false,
                 is_error: true,
-                replaces_revoked: false,
+                replaces_revoked,
                 prog_label: None,
                 prog_pct: 0,
                 latest,
@@ -264,7 +265,7 @@ pub(crate) fn run_winrust_restart(id: Option<&'static str>) {
             Ok(0) if !target_still_stale => WrCheck {
                 busy: false,
                 is_error: false,
-                replaces_revoked: false,
+                replaces_revoked,
                 prog_label: None,
                 prog_pct: 100,
                 latest,
@@ -273,7 +274,7 @@ pub(crate) fn run_winrust_restart(id: Option<&'static str>) {
             _ => WrCheck {
                 busy: false,
                 is_error: true,
-                replaces_revoked: false,
+                replaces_revoked,
                 prog_label: None,
                 prog_pct: 0,
                 latest,

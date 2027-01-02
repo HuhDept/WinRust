@@ -14,7 +14,7 @@ use winrust_common::install::{
 
 #[path = "snapshot_meta.rs"]
 mod meta;
-pub(crate) use meta::is_temp_snapshot_dir;
+pub(crate) use meta::{PreUpdateSnapshotPlan, is_temp_snapshot_dir, plan_snapshot_before_update};
 use meta::{
     SnapshotEntry, SnapshotRecord, check_plain_ancestors, format_snapshot_meta, is_plain_file,
     norm_ver, parse_snapshot_meta, sha256_file, validate_rel_exe_path, verify_snapshot_files,
@@ -499,5 +499,40 @@ mod tests {
         assert_eq!(fs::read(real_dir.join("topbar.exe")).unwrap(), b"outside-exe");
         let _ = fs::remove_dir(&junc);
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn plan_snapshot_blocks_mixed_revoked_signals_and_same_version_stable_noop() {
+        let rev = vec!["v0.9.2".to_string()];
+        // Tracked version itself revoked -> clear.
+        assert_eq!(
+            plan_snapshot_before_update("v0.9.2", Some("v0.9.2"), Some("v0.9.2"), "v0.9.1", false, &rev),
+            PreUpdateSnapshotPlan::ClearRevoked("v0.9.2".into())
+        );
+        // Mixed partial Stage 2: plugins.txt (tracked) is v0.9.1 while version.txt is revoked v0.9.2 -> clear!
+        assert_eq!(
+            plan_snapshot_before_update("v0.9.1", Some("v0.9.2"), Some("v0.9.1"), "v0.9.3", false, &rev),
+            PreUpdateSnapshotPlan::ClearRevoked("v0.9.2".into())
+        );
+        // Mixed partial Stage 1: version.txt is v0.9.1 while running installed WinRust.exe is revoked v0.9.2 -> clear!
+        assert_eq!(
+            plan_snapshot_before_update("v0.9.1", Some("v0.9.1"), Some("v0.9.2"), "v0.9.3", false, &rev),
+            PreUpdateSnapshotPlan::ClearRevoked("v0.9.2".into())
+        );
+        // Same-version Stable repair (no dev build) skips snapshotting.
+        assert_eq!(
+            plan_snapshot_before_update("v0.9.1", Some("v0.9.1"), Some("v0.9.1"), "v0.9.1", false, &rev),
+            PreUpdateSnapshotPlan::SkipSameVersion
+        );
+        // Same-semver Stable replacing an installed dev build still captures a snapshot.
+        assert_eq!(
+            plan_snapshot_before_update("v0.9.1", Some("v0.9.1"), Some("v0.9.1"), "v0.9.1", true, &rev),
+            PreUpdateSnapshotPlan::Capture
+        );
+        // Normal upgrade from non-revoked v0.9.1 -> v0.9.3 captures a snapshot.
+        assert_eq!(
+            plan_snapshot_before_update("v0.9.1", Some("v0.9.1"), Some("v0.9.1"), "v0.9.3", false, &rev),
+            PreUpdateSnapshotPlan::Capture
+        );
     }
 }
