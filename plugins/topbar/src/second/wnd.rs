@@ -69,10 +69,11 @@ pub(super) unsafe fn press_button(hwnd: HWND, i: i32, msg: u32, wp: WPARAM) {
                             here::bring_here(w);
                         }
                 }
-                // idle here but maybe open elsewhere: launch, and never touch that monitor's windows
+                // idle here: its windows on another monitor come to the front, else it starts
                 WM_LBUTTONDOWN | WM_MBUTTONDOWN if wins.is_empty() && crate::opt(crate::Opt::OwnMonitor) != 0 => {
                     if msg == WM_LBUTTONDOWN {
                         let pin = BTNS.with_borrow(|b| b.get(i as usize).and_then(|b| b.pin));
+                        if crate::click_elsewhere(pin) { return; }
                         if let Some(l) = pin.and_then(|p| PINS.with_borrow(|v| v.get(p).map(|x| x.lnk.clone()))) {
                             crate::open(&l);
                         }

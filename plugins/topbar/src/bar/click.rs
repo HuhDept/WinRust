@@ -101,6 +101,7 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
             match (wins.first(), left) {
                 // not running: launch the pinned app (a Store app may have updated since the pins were loaded)
                 (None, true) => {
+                    if click_elsewhere(pin) { return; }
                     clear_toggle();
                     let launch = PINS.with_borrow_mut(|pins| pin.and_then(|i| pins.get_mut(i)).map(|p| {
                         if !p.file_manager {
@@ -174,6 +175,29 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
         }
         _ => {}
     }
+}
+
+/// The windows of the pin `pin` on every monitor.
+fn pin_windows(buttons: &[Btn], pin: Option<usize>) -> Vec<HWND> {
+    buttons.iter().filter(|b| pin.is_some() && b.pin == pin).flat_map(|b| b.wins.iter().copied()).collect()
+}
+
+/// A click on a pin with no window on this bar's monitor: its windows on another one come to the front, as on a bar that
+/// lists them all. False when it has none: the app starts.
+pub(crate) unsafe fn click_elsewhere(pin: Option<usize>) -> bool {
+    let wins = BTNS.with_borrow(|b| pin_windows(b, pin));
+    let fg = GetForegroundWindow();
+    match wins[..] {
+        [] => return false,
+        [w] => toggle_window(w, fg, fg == w && !crate::activate::needs_restore(fg)),
+        _ => {
+            clear_toggle();
+            if !click_group(&wins) && let Some(w) = crate::buttons::next_in_group(&wins, fg) {
+                here::bring_here(w);
+            }
+        }
+    }
+    true
 }
 
 /// A grouped button's cached list can miss a foreground window the app just made or swapped (#2211).
@@ -251,6 +275,16 @@ mod window_click_tests {
 
     fn button(w: HWND, mon: isize) -> Btn {
         Btn { pin: None, wins: vec![w], icon: null_mut(), mon, title: String::new() }
+    }
+
+    #[test]
+    fn a_pin_finds_its_windows_on_the_other_monitors() {
+        let wins = |n: &[usize]| n.iter().map(|&w| w as HWND).collect::<Vec<_>>();
+        let pinned = |pin, mon, w: &[usize]| Btn { pin, wins: wins(w), ..button(null_mut(), mon) };
+        let row = [pinned(Some(0), 0, &[]), pinned(Some(1), 0, &[]), pinned(Some(0), 7, &[1, 2]), pinned(None, 7, &[3])];
+        assert_eq!(pin_windows(&row, Some(0)), wins(&[1, 2]));
+        assert!(pin_windows(&row, Some(1)).is_empty()); // not running: the click starts it
+        assert!(pin_windows(&row, None).is_empty()); // never the windows of an unpinned app
     }
 
     #[test]
