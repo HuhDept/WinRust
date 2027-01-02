@@ -530,4 +530,4 @@
 "rust_explorer.quick_cloud_storage" = "雲端儲存空間"
 "rust_explorer.folder_options" = "資料夾選項"
 "rust_explorer.more_actions" = "更多動作"
-"rust_explorer.mail_client_failed" = "無法啟動郵件用戶端 (MAPI 錯誤 {})。"
+"rust_explorer.mail_client_failed" = "無法透過郵件用戶端傳送 (MAPI 錯誤 {})。"

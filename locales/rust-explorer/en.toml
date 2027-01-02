@@ -530,4 +530,4 @@
 "rust_explorer.quick_cloud_storage" = "Cloud storage"
 "rust_explorer.folder_options" = "Folder options"
 "rust_explorer.more_actions" = "More actions"
-"rust_explorer.mail_client_failed" = "The mail client could not be started (MAPI error {})."
+"rust_explorer.mail_client_failed" = "Could not send via the mail client (MAPI error {})."

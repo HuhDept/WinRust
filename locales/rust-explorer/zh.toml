@@ -530,4 +530,4 @@
 "rust_explorer.quick_cloud_storage" = "云存储"
 "rust_explorer.folder_options" = "文件夹选项"
 "rust_explorer.more_actions" = "更多操作"
-"rust_explorer.mail_client_failed" = "无法启动邮件客户端 (MAPI 错误 {})。"
+"rust_explorer.mail_client_failed" = "无法通过邮件客户端发送 (MAPI 错误 {})。"

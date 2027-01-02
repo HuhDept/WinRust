@@ -530,4 +530,4 @@
 "rust_explorer.quick_cloud_storage" = "Stockage cloud"
 "rust_explorer.folder_options" = "Options du dossier"
 "rust_explorer.more_actions" = "Plus d'actions"
-"rust_explorer.mail_client_failed" = "Le client de messagerie n’a pas pu démarrer (erreur MAPI {})."
+"rust_explorer.mail_client_failed" = "Impossible d’envoyer via le client de messagerie (erreur MAPI {})."

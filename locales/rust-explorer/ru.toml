@@ -530,4 +530,4 @@
 "rust_explorer.quick_cloud_storage" = "Облачные хранилища"
 "rust_explorer.folder_options" = "Параметры папки"
 "rust_explorer.more_actions" = "Другие действия"
-"rust_explorer.mail_client_failed" = "Не удалось запустить почтовый клиент (ошибка MAPI {})."
+"rust_explorer.mail_client_failed" = "Не удалось отправить через почтовый клиент (ошибка MAPI {})."

@@ -530,4 +530,4 @@
 "rust_explorer.quick_cloud_storage" = "クラウドストレージ"
 "rust_explorer.folder_options" = "フォルダー オプション"
 "rust_explorer.more_actions" = "その他の操作"
-"rust_explorer.mail_client_failed" = "メール クライアントを起動できませんでした (MAPI エラー {})。"
+"rust_explorer.mail_client_failed" = "メール クライアント経由で送信できませんでした (MAPI エラー {})。"
