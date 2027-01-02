@@ -15,7 +15,7 @@ The file manager, Recycle Bin and desktop. `main.rs` wires modules, re-exports s
 | `desk_arrow.rs` | Shortcut arrow overlay (`imageres.dll` icon 163 / Windows `Shell Icons` value 29), visibility toggle (`no-shortcut-arrows`), and cross-window live broadcast (#3778, #3949). |
 | `desk_icons.rs` | High-DPI desktop shell icon extraction (SHIL_LARGE / EXTRALARGE / JUMBO with GDI+ bicubic scaling) and translucent drag ghost bitmaps. |
 | `desk_metrics.rs` | Desktop icon metrics: the icon size, the grid cell and the label font, in DIP. |
-| `desktop/` | the desktop: icon options and its background menu (`menu.rs` bridges WinRust's desktop menu with Windows' native desktop background menu via `MENU_MORE` / `MENU_BG_FULL`, keeping `New icon group` (`MENU_NEW_FENCE`) and reloading on mutating Shell verbs). |
+| `desktop/` | the desktop: icon options and its background menu (`empty_space.rs` puts the menu of empty space together, in the order of `desktop-menu.txt` / `folder-menu.txt`; `menu.rs` runs it and bridges WinRust's desktop menu with Windows' native desktop background menu via `MENU_MORE` / `MENU_BG_FULL`, keeping `New icon group` (`MENU_NEW_FENCE`) and reloading on mutating Shell verbs). |
 | `details/` | the details pane on the right of the list (`mod.rs`, `snapshot.rs`, `layout.rs`, `paint.rs`, `window.rs`). |
 | `edits.rs` | the subclassed edit boxes. |
 | `exact.rs` | std::fs for files whose name an ordinary path cannot say (`foo.`, `nul`): file jobs use it as `fs`; a row's file is `row_path`, never `dir.join(name)`. |
@@ -36,7 +36,7 @@ The file manager, Recycle Bin and desktop. `main.rs` wires modules, re-exports s
 | `main_helpers.rs` | `namespace_target`, `bin_wanted`, `focus_is_text_input`, `toggle_fullscreen`. |
 | `main_tests.rs` | unit tests moved out of `main.rs`. |
 | `context_menus/` | context menu builders, nav-pane Quick access pin helpers, and terminal/console launchers (`mod.rs`, `custom.rs` for `%APPDATA%\WinRust\context-menu.txt` order/custom actions and configured app extension submenus, `eject.rs`, `image_rotate.rs`, `launch.rs`, `nav.rs`, `send_to.rs`, `terminals.rs`). Kept separate from `menu/`, which only handles popup rendering. |
-| `menu/` | owner-draw native popup menu rendering, PNG mask assets, and `#32768` frame trim (`mod.rs`, `assets.rs`, `chrome.rs`, `draw.rs`). Kept separate from `context_menus/`, which builds commands and menus. |
+| `menu/` | owner-draw native popup menu rendering, PNG mask assets, and `#32768` frame trim (`mod.rs`, `assets.rs`, `chrome.rs`, `draw.rs`, `row.rs` = buttons side by side). Kept separate from `context_menus/`, which builds commands and menus. |
 | `navigate/` | going to folders, the address bar, tabs, views and drive names (`mod.rs`, `view.rs`, `zoom.rs` = frame-paced Ctrl+wheel zoom, `tabs.rs`, `scrolls.rs`, `targets.rs` = names of the places and what is above each, `typed.rs` makes a full path of what is typed there (`..`, `Sub`, `shell:startup`), `ejected.rs` closes the tabs of an ejected drive). |
 | `newfile/` | "New" submenu: registry ShellNew file types with their icons, plus "Shortcut…" (`shortcut.rs`, #1888) and "New file type…". |
 | `openwith.rs` | "Open with…" (#667): Windows' picker when Explorer is the shell, else our own list of the file type's programs (`IAssocHandler`) and "Choose another app…". |

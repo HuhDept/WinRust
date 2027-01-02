@@ -68,6 +68,54 @@ pub(crate) fn execute(h: HWND, id: u32, choices: &[CustomChoice], paths: &[PathB
     }
 }
 
+/// Runs an entry of the menu of empty space (`cm::Menu`): without arguments just the program, else with those of the folder.
+pub(crate) fn execute_here(h: HWND, id: u32, choices: &[CustomChoice], dir: &Path) {
+    let Some(CustomChoice { item, .. }) = choices.iter().find(|c| c.id == id) else { return };
+    let exe = resolve_exe(&item.exe);
+    if item.args.trim().is_empty() {
+        if !winrust_common::launch::new_instance(&exe.to_string_lossy(), "", "") { warn(h, &exe.to_string_lossy()); }
+        return;
+    }
+    let (path, name) = (dir.to_string_lossy(), dir.file_name().unwrap_or_default().to_string_lossy());
+    if let Err(e) = Command::new(&exe).args(cm::expand_args(&item.args, &path, &path, &name)).current_dir(dir).spawn() {
+        warn(h, &e.to_string());
+    }
+}
+
+/// The command, the icon and the name of an action that is one item, never a submenu or several items (`Item::can_be_icon`).
+fn command(item: cm::Item) -> Option<(u32, &'static str, &'static str)> {
+    use cm::Item::*;
+    Some(match item {
+        Open => (MENU_OPEN, "\u{E8E5}", open_label()),
+        RunAs => (MENU_RUNAS, "\u{E7EF}", tr!("rust_explorer.run_as_administrator")),
+        Edit => (MENU_EDIT, "\u{E70F}", tr!("rust_explorer.edit_2")),
+        RunPs => (MENU_PS_RUN, "\u{E756}", tr!("rust_explorer.run_with_powershell")),
+        OpenTab => (MENU_OPEN_TAB, "\u{E8A7}", item.label()),
+        OpenWith => (MENU_OPEN_WITH, "\u{E7AC}", tr!("rust_explorer.open_with")),
+        Eject => (MENU_EJECT, "\u{E898}", item.label()),
+        Print => (MENU_PRINT, "\u{E749}", item.label()),
+        RotateLeft => (MENU_ROTATE_LEFT, "\u{E7A7}", item.label()),
+        RotateRight => (MENU_ROTATE_RIGHT, "\u{E7AD}", item.label()),
+        Cut => (MENU_CUT, "\u{E8C6}", tr!("rust_explorer.cut")),
+        Copy => (MENU_COPY, "\u{E8C8}", tr!("rust_explorer.copy_3")),
+        Paste => (MENU_PASTE, "\u{E77F}", item.label()),
+        CopyPath => (MENU_COPY_PATH, "\u{E71B}", copy_path_label()),
+        Shortcut => (MENU_SHORTCUT, "\u{E71B}", create_shortcut_label()),
+        SendToDesktop => (MENU_SHORTCUT_DESKTOP, "\u{E71B}", send_to_desktop_label()),
+        Rename => (MENU_RENAME, "\u{E8AC}", rename_label()),
+        Delete => (MENU_DELETE, "\u{E74D}", delete_label()),
+        Extract => (MENU_EXTRACT, "\u{E896}", item.label()),
+        Zip => (MENU_ZIP, "\u{E8B7}", item.label()),
+        Code => (MENU_CODE, "\u{E943}", item.label()),
+        Pin => (MENU_PIN, "\u{E718}", item.label()),
+        StartPin => (MENU_START_PIN, "\u{E718}", item.label()),
+        CalcSize => (MENU_CALC_SIZE, "\u{E9D9}", item.label()),
+        Checksum => (MENU_CHECKSUM, "\u{E928}", item.label()),
+        Properties => (MENU_PROPERTIES, "\u{E946}", properties_label()),
+        _ => return None,
+    })
+}
+
 /// Builds and tracks WinRust's quick right-click menu in the user's configured order and layout options.
 pub(super) fn run_quick_menu(
     h: HWND,
@@ -77,7 +125,6 @@ pub(super) fn run_quick_menu(
     at: Option<POINT>,
 ) -> (u32, Vec<share::ShareEntry>, Vec<goto::GotoEntry>, Vec<CustomChoice>, Vec<send_to::SendToEntry>, sh::QuickExtensions) {
     let cfg = cm::load_config();
-    let entries = &cfg.entries;
     let single = paths.len() == 1;
     let has_file = paths.iter().any(|p| p.is_file());
     let has_dir = paths.iter().any(|p| p.is_dir());
@@ -103,7 +150,7 @@ pub(super) fn run_quick_menu(
     let can_paste = single && has_dir && sh::can_paste();
 
     let applicable = |e: &cm::Entry| match e {
-        cm::Entry::Sep => false,
+        cm::Entry::Sep | cm::Entry::Icons => false,
         cm::Entry::More => true,
         cm::Entry::Custom(c) => c.scope.matches(has_file, has_dir),
         cm::Entry::Builtin(item) => match item {
@@ -132,32 +179,11 @@ pub(super) fn run_quick_menu(
             cm::Item::Label => has_id(MENU_LABEL),
             cm::Item::CalcSize => has_id(MENU_CALC_SIZE),
             cm::Item::Checksum => has_id(MENU_CHECKSUM),
+            _ => false, // of the menu of empty space
         },
     };
 
-    let visible = cm::shown(entries, applicable);
-    let (mut main_vis, mut more_vis) = (Vec::new(), Vec::new());
-    let mut in_more = false;
-    for (idx, sep) in visible {
-        if matches!(entries[idx], cm::Entry::More) {
-            in_more = true;
-        } else if in_more {
-            more_vis.push((idx, sep));
-        } else {
-            main_vis.push((idx, sep));
-        }
-    }
-    let mut pinned_props = false;
-    if cfg.properties_bottom {
-        for list in [&mut main_vis, &mut more_vis] {
-            if let Some(pos) = list.iter().position(|&(idx, _)| matches!(entries[idx], cm::Entry::Builtin(cm::Item::Properties))) {
-                let (_, had_sep) = list.remove(pos);
-                if had_sep && let Some(next) = list.get_mut(pos) { next.1 = true; }
-                pinned_props = true;
-                break;
-            }
-        }
-    }
+    let parts = cfg.parts(applicable);
     let mut share_entries = Vec::new();
     let mut goto_entries = Vec::new();
     let mut custom_choices = Vec::new();
@@ -168,11 +194,11 @@ pub(super) fn run_quick_menu(
 
     unsafe {
         let m = CreatePopupMenu();
-        let mut add_items = |target: HMENU, list: &[(usize, bool)], added: &mut bool| {
+        let mut add_items = |target: HMENU, list: &[(&cm::Entry, bool)], added: &mut bool| {
             let mut pending_sep = false;
-            for (idx, sep_above) in list {
+            for (entry, sep_above) in list {
                 if *sep_above { pending_sep = true; }
-                if matches!(entries[*idx], cm::Entry::Custom(_)) && next_custom_id > MENU_CUSTOM_CTX_MAX { continue; }
+                if matches!(entry, cm::Entry::Custom(_)) && next_custom_id > MENU_CUSTOM_CTX_MAX { continue; }
                 if pending_sep && *added { menu::sep(target); }
                 pending_sep = false;
                 *added = true;
@@ -180,68 +206,59 @@ pub(super) fn run_quick_menu(
                 let reuse = |id: u32, glyph: &'static str| {
                     if let Some(&(_, label)) = extra.iter().find(|e| e.0 == id) { add(id, glyph, label); }
                 };
-                match &entries[*idx] {
-                    cm::Entry::Sep | cm::Entry::More => {}
+                match entry {
+                    cm::Entry::Sep | cm::Entry::Icons | cm::Entry::More => {}
                     cm::Entry::Custom(c) => {
                         add(next_custom_id, "\u{E737}", &c.label);
                         custom_choices.push(CustomChoice { id: next_custom_id, item: c.clone() });
                         next_custom_id += 1;
                     }
                     cm::Entry::Builtin(item) => match item {
-                        cm::Item::Open => add(MENU_OPEN, "\u{E8E5}", open_label()),
-                        cm::Item::RunAs => add(MENU_RUNAS, "\u{E7EF}", tr!("rust_explorer.run_as_administrator")),
-                        cm::Item::Edit => add(MENU_EDIT, "\u{E70F}", tr!("rust_explorer.edit_2")),
-                        cm::Item::RunPs => add(MENU_PS_RUN, "\u{E756}", tr!("rust_explorer.run_with_powershell")),
-                        cm::Item::OpenTab => reuse(MENU_OPEN_TAB, "\u{E8A7}"),
-                        cm::Item::OpenWith => add(MENU_OPEN_WITH, "\u{E7AC}", tr!("rust_explorer.open_with")),
-                        cm::Item::Eject => reuse(MENU_EJECT, "\u{E898}"),
                         cm::Item::Wallpaper => {
                             reuse(MENU_WALLPAPER, "\u{E7F4}");
                             for i in 0..WALLPAPER_SCREENS as u32 { reuse(MENU_WALLPAPER_SCREEN + i, "\u{E7F4}"); }
                         }
-                        cm::Item::Print => add(MENU_PRINT, "\u{E749}", cm::Item::Print.label()),
-                        cm::Item::RotateLeft => add(MENU_ROTATE_LEFT, "\u{E7A7}", cm::Item::RotateLeft.label()),
-                        cm::Item::RotateRight => add(MENU_ROTATE_RIGHT, "\u{E7AD}", cm::Item::RotateRight.label()),
                         cm::Item::Location => {
                             reuse(MENU_LOCATION, "\u{E838}");
                             reuse(MENU_LOCATION_WIN, "\u{E8A7}");
                         }
-                        cm::Item::Cut => add(MENU_CUT, "\u{E8C6}", tr!("rust_explorer.cut")),
-                        cm::Item::Copy => add(MENU_COPY, "\u{E8C8}", tr!("rust_explorer.copy_3")),
-                        cm::Item::Paste => add(MENU_PASTE, "\u{E77F}", cm::Item::Paste.label()),
-                        cm::Item::CopyPath => add(MENU_COPY_PATH, "\u{E71B}", copy_path_label()),
                         cm::Item::SendTo => send_to_entries = send_to::append_submenu(target, paths),
                         cm::Item::Share => {
                             share_entries = share::append_submenu(target, paths);
                             if lan_qr::enabled() { add(MENU_LAN_QR, "\u{ED14}", lan_qr::label()); lan_qr_added = true; }
                         }
                         cm::Item::Goto => goto_entries = goto::append_submenu(target, paths, None),
-                        cm::Item::Shortcut => add(MENU_SHORTCUT, "\u{E71B}", create_shortcut_label()),
-                        cm::Item::SendToDesktop => add(MENU_SHORTCUT_DESKTOP, "\u{E71B}", send_to_desktop_label()),
-                        cm::Item::Rename => reuse(MENU_RENAME, "\u{E8AC}"),
                         cm::Item::Delete => menu::item_key(target, MENU_DELETE as usize, "\u{E74D}", delete_label(), 'D'),
-                        cm::Item::Extract => reuse(MENU_EXTRACT, "\u{E896}"),
-                        cm::Item::Zip => reuse(MENU_ZIP, "\u{E8B7}"),
                         cm::Item::Terminal => {
                             reuse(if has_id(MENU_TERM) { MENU_TERM } else { MENU_CMD }, "\u{E756}");
                             for &(id, label) in extra { if terminals::is_custom_term_id(id) { add(id, "\u{E756}", label); } }
                         }
-                        cm::Item::Code => reuse(MENU_CODE, "\u{E943}"),
-                        cm::Item::Pin => reuse(MENU_PIN, "\u{E718}"),
-                        cm::Item::StartPin => reuse(MENU_START_PIN, "\u{E718}"),
                         cm::Item::Label => spots.push(labels::append(target, &paths[0])),
-                        cm::Item::CalcSize => reuse(MENU_CALC_SIZE, "\u{E9D9}"),
-                        cm::Item::Checksum => reuse(MENU_CHECKSUM, "\u{E928}"),
-                        cm::Item::Properties => add(MENU_PROPERTIES, "\u{E946}", properties_label()),
+                        item => if let Some((id, glyph, name)) = command(*item) {
+                            add(id, glyph, extra.iter().find(|e| e.0 == id).map_or(name, |e| e.1));
+                        },
                     },
                 }
             }
         };
+        // What cannot be done now is greyed out, so that every icon keeps its place. Paste goes into the selected folder, and
+        // next to anything else (`sh::paste_target`).
+        let button = |e: &cm::Entry| {
+            let cm::Entry::Builtin(item) = e else { return None };
+            let (id, glyph, label) = command(*item)?;
+            let can = if *item == cm::Item::Paste { sh::can_paste() } else { applicable(e) };
+            Some(menu::Button { id, glyph, label, key: (*item == cm::Item::Delete).then_some('D'), off: !can })
+        };
+        let row: Vec<_> = parts.icons.iter().filter_map(button).take(cm::MOST_ICONS).collect();
+        if !row.is_empty() {
+            menu::buttons(m, row);
+            menu::sep(m); // something always follows: "Show more options" when there is nothing else
+        }
         let mut added_any = false;
-        add_items(m, &main_vis, &mut added_any);
+        add_items(m, &parts.main, &mut added_any);
         let more_sub = CreatePopupMenu();
         let mut more_added = false;
-        add_items(more_sub, &more_vis, &mut more_added);
+        add_items(more_sub, &parts.more, &mut more_added);
         if more_added {
             if added_any { menu::sep(m); }
             menu::submenu(m, "\u{E712}", tr!("common_lib.ctx_more_actions"), more_sub);
@@ -256,13 +273,13 @@ pub(super) fn run_quick_menu(
             menu::item(m, MENU_LAN_QR as usize, "\u{ED14}", lan_qr::label(), false);
             added_any = true;
         }
-        if pinned_props {
+        if parts.properties {
             if added_any { menu::sep(m); }
             menu::item(m, MENU_PROPERTIES as usize, "\u{E946}", properties_label(), false);
             added_any = true;
         }
         if cfg.show_more_options || !added_any {
-            if !pinned_props && added_any { menu::sep(m); }
+            if !parts.properties && added_any { menu::sep(m); }
             menu::item(m, MENU_MORE as usize, "\u{E712}", more_label(), false);
         }
         let picked = menu::track_at(h, m, at) as u32;

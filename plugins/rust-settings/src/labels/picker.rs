@@ -6,7 +6,7 @@ use crate::*;
 /// Rows whose value is picked from a list (the others act on a click). Screen modes need a second screen.
 pub(crate) fn listed(op: Op) -> bool {
     if let Op::Appearance(setting) = op { return setting.listed(); }
-    matches!(op, Op::Res | Op::Hz | Op::Orient | Op::Scale | Op::Monitor | Op::Plan | Op::PowerMode | Op::Screen | Op::Sleep | Op::Lid { .. } | Op::SaverAt | Op::OutDev | Op::InDev | Op::AppOut(_) | Op::UiLang | Op::CaelestiaMode | Op::Look(_) | Op::BarOpt(_) | Op::ExplorerOpt(_) | Op::PictureScreen | Op::PictureFit | Op::LiveScreen | Op::DnsAdapter | Op::DnsPreset | Op::IpMode)
+    matches!(op, Op::Res | Op::Hz | Op::Orient | Op::Scale | Op::Monitor | Op::Plan | Op::PowerMode | Op::Screen | Op::Sleep | Op::Lid { .. } | Op::SaverAt | Op::OutDev | Op::InDev | Op::AppOut(_) | Op::UiLang | Op::CaelestiaMode | Op::Look(_) | Op::BarOpt(_) | Op::ExplorerOpt(_) | Op::CtxMenu | Op::PictureScreen | Op::PictureFit | Op::LiveScreen | Op::DnsAdapter | Op::DnsPreset | Op::IpMode)
         || (matches!(op, Op::Topology) && display::connected() > 1)
 }
 
@@ -19,6 +19,7 @@ pub(crate) fn choices(op: Op) -> Option<(Vec<String>, Option<usize>)> {
         Op::Appearance(setting) => return setting.choices(),
         Op::BarOpt(id) => topbar_opts::choices(id),
         Op::ExplorerOpt(0) => explorer_opts::extension_choices(),
+        Op::CtxMenu => menu::custom_ui::menus(),
         Op::PictureScreen => backdrop::choices(),
         Op::PictureFit => backdrop::fit_choices(),
         Op::LiveScreen => live::screen_choices(),
@@ -99,6 +100,10 @@ pub(crate) unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
         (Op::CaelestiaMode, _) => look::caelestia::choose(i),
         (Op::BarOpt(id), _) => topbar_opts::choose(hwnd, id, i),
         (Op::ExplorerOpt(0), _) => explorer_opts::choose_extension(i),
+        (Op::CtxMenu, _) => {
+            menu::custom_ui::choose_menu(i);
+            unsafe { refresh_page(hwnd) };
+        }
         (Op::PictureScreen, _) => backdrop::pick(i),
         (Op::PictureFit, _) if !backdrop::pick_fit(i) => note(tr!("rust_settings.could_not_change_the_wallpaper_fit").into()),
         (Op::LiveScreen, _) => live::pick_screen(i),

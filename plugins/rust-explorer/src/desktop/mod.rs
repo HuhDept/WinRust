@@ -7,6 +7,7 @@ mod background;
 pub(super) use background::*;
 
 mod app_menu;
+mod empty_space;
 mod menu;
 mod shell_bg;
 pub(crate) mod shadow;

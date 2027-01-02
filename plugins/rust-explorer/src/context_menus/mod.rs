@@ -3,7 +3,7 @@
 
 use super::*;
 
-mod custom;
+pub(crate) mod custom;
 pub(crate) mod eject;
 mod image_rotate;
 mod launch;
