@@ -179,8 +179,9 @@ pub(super) unsafe fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Op
 /// in the system accent colour — magenta or purple under many themes — until the program hands it
 /// its own colours. Measuring the frame again runs `WM_NCCALCSIZE` through `calc_size`, which takes
 /// the caption's place for the page, so the one caption left is the one `paint_buttons` draws.
-pub(super) fn own_caption(hwnd: HWND, t: &Theme) {
-    winrust_common::style::claim_caption(hwnd, t.bg, t.fg);
+pub(super) fn own_caption(hwnd: HWND, _t: &Theme) {
+    let p = style::resolved().extended_palette;
+    winrust_common::style::claim_caption(hwnd, p.titlebar_active_bg.to_colorref().raw(), p.titlebar_active_fg.to_colorref().raw());
     if unsafe { IsWindowVisible(hwnd) != 0 } { winrust_common::style::recompute_frame(hwnd); }
 }
 

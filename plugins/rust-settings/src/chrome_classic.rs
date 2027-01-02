@@ -94,7 +94,7 @@ pub(crate) fn has_classic_titlebar(r: &ResolvedTheme) -> bool {
 pub(crate) fn resolve_chrome_visual(r: &ResolvedTheme, state: WindowThemeState) -> ChromeVisualSpec {
     let cluster_style = cluster_style_for(r);
     let p = &r.extended_palette;
-    let (titlebar_bg, titlebar_fg) = if state.active { (p.titlebar_active_bg, p.titlebar_active_fg) } else { (p.titlebar_inactive_bg, p.titlebar_inactive_fg) };
+    let (titlebar_bg, mut titlebar_fg) = if state.active { (p.titlebar_active_bg, p.titlebar_active_fg) } else { (p.titlebar_inactive_bg, p.titlebar_inactive_fg) };
     let mut close_colors = cluster_style.close_colors(p);
     if cluster_style == CaptionClusterStyle::XpJewels {
         close_colors.close_default_bg = Rgba8::opaque(0xDE, 0x5C, 0x2F);
@@ -102,6 +102,9 @@ pub(crate) fn resolve_chrome_visual(r: &ResolvedTheme, state: WindowThemeState) 
         close_colors = CaptionButtonColors { close_default_bg: Rgba8::opaque(0xD5, 0x4F, 0x36), close_hover_bg: Rgba8::opaque(0xD4, 0x28, 0x09), close_hover_glow: Rgba8::opaque(0xE6, 0x8E, 0x75) };
     }
     let luna_variant = (cluster_style == CaptionClusterStyle::XpJewels).then(|| luna_variant_for(r));
+    if state.active && luna_variant == Some(LunaVariant::Blue) {
+        titlebar_fg = Rgba8::opaque(255, 255, 255);
+    }
     let border_color = if let Some(lv) = luna_variant {
         if state.active {
             sample_vertical_srgb(LunaGradientParams::for_variant(lv).stops, 1.0)
@@ -379,6 +382,7 @@ mod tests {
         assert_eq!(xp_act.close_colors.close_default_bg, Rgba8::opaque(0xDE, 0x5C, 0x2F));
         assert_eq!(xp_act.border_px, 3);
         assert!(xp_act.luna_variant.is_some());
+        assert_eq!(xp_act.titlebar_fg, Rgba8::opaque(255, 255, 255));
         assert_ne!(xp_act.titlebar_bg, xp_inact.titlebar_bg);
         assert_ne!(xp_act.border_color, xp_inact.border_color);
         assert!(has_classic_titlebar(&xp_r));
