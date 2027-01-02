@@ -2,9 +2,9 @@
 
 use super::*;
 use super::layout::{
-    AllAppsNode, LRect, all_apps_cols, fallback_tile_cap, footer_layout, header_layout,
-    layout_all_apps, layout_tiles, max_scroll, power_menu_rect, power_menu_row, power_menu_rows,
-    tile_cols, viewport_bottom, viewport_h, viewport_top,
+    AllAppsNode, LRect, fallback_tile_cap, footer_layout, header_layout, layout_all_apps,
+    layout_tiles, max_scroll, next_all_apps_slot, power_menu_rect, power_menu_row,
+    power_menu_rows, tile_cols, viewport_bottom, viewport_h, viewport_top,
 };
 
 /// Whether Metro is currently showing the All Apps / Search list rather than the Tiles grid.
@@ -220,17 +220,21 @@ pub(crate) fn metro_move_sel(w: i32, h: i32, wp: usize) -> bool {
     }
     let key = wp as u16;
     let list_mode = showing_list();
-    let cols = if list_mode {
-        let search_mode = QUERY.with_borrow(|q| !q.is_empty());
-        all_apps_cols(w, search_mode)
-    } else {
-        tile_cols(w)
-    };
     let was_chosen = CHOSEN.get();
     let cur = if was_chosen { SEL.get().min(total - 1) } else { 0 };
+    let list_layout = list_mode.then(|| {
+        let entries = all_apps_entries();
+        let search_mode = QUERY.with_borrow(|q| !q.is_empty());
+        layout_all_apps(w, &entries, search_mode)
+    });
     let next = if was_chosen {
-        let Some(n) = next_grid_index(cur, total, cols, key) else { return false };
-        n
+        if let Some((ref nodes, _)) = list_layout {
+            let Some(n) = next_all_apps_slot(nodes, cur, key) else { return false };
+            n
+        } else {
+            let Some(n) = next_grid_index(cur, total, tile_cols(w), key) else { return false };
+            n
+        }
     } else if matches!(key, VK_DOWN | VK_RIGHT) {
         0
     } else if matches!(key, VK_UP | VK_LEFT) {
@@ -242,10 +246,7 @@ pub(crate) fn metro_move_sel(w: i32, h: i32, wp: usize) -> bool {
     CHOSEN.set(true);
 
     let vp_h = viewport_h(w, h, search_active());
-    let (item_top, item_bot, content_h) = if list_mode {
-        let entries = all_apps_entries();
-        let search_mode = QUERY.with_borrow(|q| !q.is_empty());
-        let (nodes, ch) = layout_all_apps(w, &entries, search_mode);
+    let (item_top, item_bot, content_h) = if let Some((nodes, ch)) = list_layout {
         let rc = nodes.into_iter().find_map(|n| match n {
             AllAppsNode::App { slot, rc, .. } if slot == next => Some(rc),
             _ => None,

@@ -224,40 +224,83 @@ pub(crate) fn layout_all_apps(w: i32, entries: &[(usize, String)], search_mode: 
     let avail_w = (w - 2 * m).max(100);
     let cols = all_apps_cols(w, false);
     let col_w = ((avail_w - (cols as i32 - 1) * APP_COL_GAP) / cols as i32).max(80);
-    let mut col = 0usize;
-    let mut last_bucket: Option<&str> = None;
+    let mut groups: Vec<(&str, Vec<(usize, usize)>)> = Vec::new();
     for (slot, (fidx, bucket)) in entries.iter().enumerate() {
-        if last_bucket != Some(bucket.as_str()) {
-            if col > 0 {
-                y += APP_ROW_H;
-                col = 0;
-            }
-            if last_bucket.is_some() {
-                y += LETTER_GAP;
-            }
-            nodes.push(AllAppsNode::Letter {
-                label: bucket.clone(),
-                rc: LRect::new(m, y, m + LETTER_BOX, y + LETTER_BOX),
-            });
-            y += LETTER_BOX + 4;
-            last_bucket = Some(bucket.as_str());
+        if let Some(last) = groups.last_mut()
+            && last.0 == bucket.as_str()
+        {
+            last.1.push((slot, *fidx));
+        } else {
+            groups.push((bucket.as_str(), vec![(slot, *fidx)]));
+        }
+    }
+    let group_h = |count: usize| LETTER_BOX + 4 + count as i32 * APP_ROW_H;
+    let total_h: i32 = groups.iter().map(|(_, items)| group_h(items.len()) + LETTER_GAP).sum();
+    let target_h = (total_h / cols as i32).max(LETTER_BOX + 4 + APP_ROW_H);
+
+    let mut col = 0usize;
+    let mut y = 0i32;
+    let mut max_y = 0i32;
+    for (bucket, items) in groups {
+        let gh = group_h(items.len());
+        if y > 0 && col + 1 < cols && y + LETTER_GAP + gh > target_h {
+            max_y = max_y.max(y);
+            col += 1;
+            y = 0;
+        } else if y > 0 {
+            y += LETTER_GAP;
         }
         let left = m + col as i32 * (col_w + APP_COL_GAP);
-        nodes.push(AllAppsNode::App {
-            filtered_idx: *fidx,
-            slot,
-            rc: LRect::new(left, y, left + col_w, y + APP_ROW_H),
+        nodes.push(AllAppsNode::Letter {
+            label: bucket.to_string(),
+            rc: LRect::new(left, y, left + LETTER_BOX, y + LETTER_BOX),
         });
-        col += 1;
-        if col >= cols {
-            col = 0;
+        y += LETTER_BOX + 4;
+        for (slot, fidx) in items {
+            nodes.push(AllAppsNode::App {
+                filtered_idx: fidx,
+                slot,
+                rc: LRect::new(left, y, left + col_w, y + APP_ROW_H),
+            });
             y += APP_ROW_H;
         }
     }
-    if col > 0 {
-        y += APP_ROW_H;
+    max_y = max_y.max(y);
+    (nodes, max_y + 8)
+}
+
+/// Pure arrow-key step in the vertical-column All Apps / Search layout.
+pub(crate) fn next_all_apps_slot(nodes: &[AllAppsNode], cur: usize, key: u16) -> Option<usize> {
+    let apps: Vec<(usize, LRect)> = nodes
+        .iter()
+        .filter_map(|n| match n {
+            AllAppsNode::App { slot, rc, .. } => Some((*slot, *rc)),
+            AllAppsNode::Letter { .. } => None,
+        })
+        .collect();
+    if apps.is_empty() {
+        return None;
     }
-    (nodes, y + 8)
+    let cur = cur.min(apps.len() - 1);
+    match key {
+        VK_UP => Some(cur.saturating_sub(1)),
+        VK_DOWN => Some((cur + 1).min(apps.len() - 1)),
+        VK_LEFT | VK_RIGHT => {
+            let cur_rc = apps.iter().find(|(s, _)| *s == cur)?.1;
+            let cur_cy = (cur_rc.top + cur_rc.bottom) / 2;
+            let target_x = if key == VK_RIGHT {
+                apps.iter().filter(|(_, r)| r.left > cur_rc.left).map(|(_, r)| r.left).min()
+            } else {
+                apps.iter().filter(|(_, r)| r.left < cur_rc.left).map(|(_, r)| r.left).max()
+            };
+            let Some(tx) = target_x else { return Some(cur) };
+            apps.iter()
+                .filter(|(_, r)| r.left == tx)
+                .min_by_key(|(_, r)| (((r.top + r.bottom) / 2) - cur_cy).abs())
+                .map(|(s, _)| *s)
+        }
+        _ => None,
+    }
 }
 
 pub(crate) fn max_scroll(content_h: i32, vp_h: i32) -> i32 {
@@ -348,6 +391,38 @@ mod tests {
         let (snodes, sh) = layout_all_apps(1920, &entries, true);
         assert_eq!(snodes.len(), 8);
         assert_eq!(sh, 8 * APP_ROW_H + 8);
+    }
+
+    #[test]
+    fn all_apps_stacks_same_letter_vertically_in_columns() {
+        let entries = vec![
+            (0, "E".to_string()),
+            (1, "E".to_string()),
+            (2, "E".to_string()),
+            (3, "F".to_string()),
+            (4, "F".to_string()),
+        ];
+        for w in [METRO_W, 1366, 1920] {
+            let (nodes, _) = layout_all_apps(w, &entries, false);
+            let apps: Vec<LRect> = nodes.iter().filter_map(|n| match n {
+                AllAppsNode::App { rc, .. } => Some(*rc),
+                _ => None,
+            }).collect();
+            assert_eq!(apps.len(), 5);
+            // All apps under "E" share the same vertical column (x) with strictly increasing y.
+            assert_eq!(apps[0].left, apps[1].left);
+            assert_eq!(apps[1].left, apps[2].left);
+            assert!(apps[1].top > apps[0].top);
+            assert!(apps[2].top > apps[1].top);
+            // All apps under "F" also stack vertically in a single column.
+            assert_eq!(apps[3].left, apps[4].left);
+            assert!(apps[4].top > apps[3].top);
+            // Vertical navigation moves down within the column, right moves to the next column.
+            assert_eq!(next_all_apps_slot(&nodes, 0, VK_DOWN), Some(1));
+            assert_eq!(next_all_apps_slot(&nodes, 1, VK_UP), Some(0));
+            assert_eq!(next_all_apps_slot(&nodes, 0, VK_RIGHT), Some(3));
+            assert_eq!(next_all_apps_slot(&nodes, 3, VK_LEFT), Some(0));
+        }
     }
 
     #[test]
