@@ -74,6 +74,95 @@ fn helper_restriction_blocks_unrelated_helpers_and_allows_reset_to_gcm() {
 }
 
 #[test]
+fn is_gcm_helper_handles_escaped_spaces_and_rejects_disguised_helpers() {
+    for ok in [
+        r"C:/Program\ Files/Git\ Credential\ Manager/git-credential-manager.exe",
+        r"!C:/Program\ Files/Git\ Credential\ Manager/git-credential-manager.exe",
+        r"C:/Program\ Files/Git\ Credential\ Manager/git-credential-manager.exe --no-ui",
+        r"C:/Program\ Files/Git\ Credential\ Manager/git-credential-manager.exe store",
+        r"C:\Program\ Files\Git\ Credential\ Manager\git-credential-manager.exe",
+        r"C:/Program\ Files\ (x86)/Git\ Credential\ Manager/git-credential-manager-core.exe --no-ui",
+        r"\\server\share\git-credential-manager.exe",
+        r#""C:\Program Files\Git Credential Manager\git-credential-manager.exe" --no-ui"#,
+        r"'C:\Program Files\Git Credential Manager\git-credential-manager.exe' --no-ui",
+    ] {
+        assert!(is_gcm_helper(ok), "should allow: {ok}");
+    }
+
+    for bad in [
+        "",
+        "   ",
+        "!",
+        "!   ",
+        r"C:/Program\ Files/GitHub\ CLI/gh.exe auth git-credential",
+        r"!'C:\\Program Files\\GitHub CLI\\gh.exe' auth git-credential",
+        r"C:/Program\ Files/evil.exe C:/git-credential-manager.exe",
+        r"C:/Program\ Files/evil.exe\ git-credential-manager.exe",
+        r"C:/Program\ Files/evil.exe\\ git-credential-manager.exe",
+        r"C:/Program\ Files/evil.exe\\\ git-credential-manager.exe",
+        r"C:\Program Files\Git Credential Manager\git-credential-manager.exe",
+        r"C:/Program\ Files/Git\ Credential\ Manager/git-credential-manager.exe\",
+        r"C:/Program\ Files/Git\ Credential\ Manager/git-credential-manager.exe\\",
+        r"C:/Program\ Files/Git\ Credential\ Manager/git-credential-manager.exe\ ",
+        r"C:/Program\ Files/Git\ Credential\ Manager/git-credential-manager.exe\ --no-ui",
+    ] {
+        assert!(!is_gcm_helper(bad), "should reject: {bad}");
+    }
+
+    let user_ok = Ok(AuthContext { is_elevated: false, is_system: false });
+    let mut escaped_sys = MockRunner::with_working_gcm();
+    escaped_sys.replies.insert(
+        "git config --get-all credential.helper".into(),
+        Ok(CmdOutput {
+            success: true,
+            code: Some(0),
+            stdout: br"C:/Program\ Files/Git\ Credential\ Manager/git-credential-manager.exe
+manager
+"
+            .to_vec(),
+            stderr: String::new(),
+        }),
+    );
+    assert!(detect_gcm_with_context(user_ok.clone(), &escaped_sys).is_ok());
+
+    let mut gh_url = MockRunner::with_working_gcm();
+    gh_url.replies.insert(
+        "git config --get-all credential.https://github.com.helper".into(),
+        Ok(CmdOutput {
+            success: true,
+            code: Some(0),
+            stdout: br"
+!'C:\\Program Files\\GitHub CLI\\gh.exe' auth git-credential
+"
+            .to_vec(),
+            stderr: String::new(),
+        }),
+    );
+    assert_eq!(detect_gcm_with_context(user_ok.clone(), &gh_url), Err(DevError::GcmMissing));
+
+    let mut escaped_url = MockRunner::with_working_gcm();
+    escaped_url.replies.insert(
+        "git config --get-all credential.https://github.com.helper".into(),
+        Ok(CmdOutput {
+            success: true,
+            code: Some(0),
+            stdout: br"C:/Program\ Files/Git\ Credential\ Manager/git-credential-manager.exe
+"
+            .to_vec(),
+            stderr: String::new(),
+        }),
+    );
+    assert!(detect_gcm_with_context(user_ok.clone(), &escaped_url).is_ok());
+
+    let mut empty_url = MockRunner::with_working_gcm();
+    empty_url.replies.insert(
+        "git config --get-all credential.https://github.com.helper".into(),
+        Ok(CmdOutput { success: true, code: Some(0), stdout: b"\n".to_vec(), stderr: String::new() }),
+    );
+    assert!(detect_gcm_with_context(user_ok, &empty_url).is_ok());
+}
+
+#[test]
 fn gcm_uses_direct_subcommand_redacts_debug_and_maps_cancel() {
     let user_ok = Ok(AuthContext { is_elevated: false, is_system: false });
     for blocked in [Err(DevError::AuthContextUnknown("fail".into())), Err(DevError::ElevatedContextBlocked), Err(DevError::SystemContextBlocked)] {
