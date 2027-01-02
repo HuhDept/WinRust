@@ -221,7 +221,10 @@ pub(crate) unsafe fn sync() {
                 }
             });
         }
-        let z = crate::fullscreen::bar_zorder_flag(true, crate::fullscreen::capture_overlay_active());
+        let main_hw = BAR.load(Relaxed) as HWND;
+        let covered = fullscreen_monitors(main_hw);
+        let revealed = crate::fullscreen::bar_revealed();
+        let capture = crate::fullscreen::capture_overlay_active();
         for (w, m) in bars() {
             if let Some(panel) = extra_of(w) {
                 dock_anim::forget(w);
@@ -247,6 +250,7 @@ pub(crate) unsafe fn sync() {
             apply_opacity(w);
             let b = real_bar(m);
             let (px, py) = if pill::floats() { dock_anim::sync_home(w, b, m[3], IsWindowVisible(w) != 0) } else { (b[0], b[1]) };
+            let z = sync_zorder_flag(covered.contains(&m), revealed, capture);
             SetWindowPos(w, HWND_TOPMOST, px, py, b[2] - b[0], b[3] - b[1], SWP_NOACTIVATE | z);
             crate::placement::round_dock(w, b[2] - b[0], b[3] - b[1]);
             let s = strip(m, b, edge);
@@ -396,9 +400,26 @@ pub(crate) unsafe fn restore_work_areas() {
     per_monitor(|| for m in others() { set_work_area(rect(tray::appbar::work_for(m, m))); });
 }
 
+/// Z-order flag for placing a secondary bar during `sync()`: suppresses `HWND_TOPMOST` when
+/// that monitor is covered by a fullscreen window (unless revealed) or a capture overlay is active.
+fn sync_zorder_flag(monitor_covered: bool, revealed: bool, capture_active: bool) -> u32 {
+    crate::fullscreen::bar_zorder_flag(!(monitor_covered && !revealed), capture_active)
+}
+
 #[cfg(test)]
 mod tests {
+    use super::sync_zorder_flag;
     use crate::fullscreen::AutoHideState;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SWP_NOZORDER;
+
+    #[test]
+    fn sync_zorder_flag_suppresses_topmost_on_covered_monitor() {
+        assert_eq!(sync_zorder_flag(false, false, false), 0);
+        assert_eq!(sync_zorder_flag(true, false, false), SWP_NOZORDER);
+        assert_eq!(sync_zorder_flag(true, true, false), 0);
+        assert_eq!(sync_zorder_flag(false, false, true), SWP_NOZORDER);
+        assert_eq!(sync_zorder_flag(true, true, true), SWP_NOZORDER);
+    }
 
     #[test]
     fn a_bar_waits_out_the_hide_delay_but_never_comes_back_by_itself() {

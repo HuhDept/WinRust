@@ -14,10 +14,10 @@ fn base_visible() -> MonitorSnapshot {
 }
 
 #[test]
-fn borderless_fullscreen_demotes_z_order_and_pauses_effects() {
+fn borderless_fullscreen_hides_window_and_pauses_effects() {
     let act = reconcile_monitor(MonitorSnapshot { covered: true, ..base_visible() });
     assert_eq!(act.state, BarVisibility::Covered);
-    assert_eq!(act.method, HideMethod::DemoteZOrder);
+    assert_eq!(act.method, HideMethod::HideWindow);
     assert!(act.pause_effects);
     assert!(!act.raise_topmost);
     assert!(!act.force_show);
