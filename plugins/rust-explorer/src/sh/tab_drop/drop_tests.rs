@@ -61,7 +61,7 @@ fn a_drop_that_changes_nothing_is_skipped() {
 fn ctrl_copies_and_shift_moves_like_explorer() {
     let (c, d) = (PathBuf::from(r"C:\a\x.txt"), PathBuf::from(r"D:\b"));
     let any = windows::Win32::System::Ole::DROPEFFECT(windows::Win32::System::Ole::DROPEFFECT_COPY.0 | windows::Win32::System::Ole::DROPEFFECT_MOVE.0);
-    let effect = |keys, to: &PathBuf| super::super::drop::transfer(windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS(keys), any, std::slice::from_ref(&c), to);
+    let effect = |keys, to: &PathBuf| super::super::drop::transfer(windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS(keys), any, std::slice::from_ref(&c), to, false);
     let copies = |keys, to: &PathBuf| effect(keys, to) == windows::Win32::System::Ole::DROPEFFECT_COPY;
     assert!(copies(0, &d)); // another drive copies
     assert!(!copies(0, &PathBuf::from(r"C:\b"))); // the same drive moves
@@ -149,7 +149,7 @@ fn tab_drop_clears_preview_when_virtual_file_drop_fails() {
     let mut pt = RawPoint { x: (tab.left + tab.right) / 2, y: (tab.top + tab.bottom) / 2 };
     assert_ne!(unsafe { ClientToScreen(chrome, &mut pt) }, 0);
     assert_failed_virtual_drop(&dir.0, true, POINTL { x: pt.x, y: pt.y }, |helper| {
-        super::TabDrop { main: 0, chrome: chrome as isize, dragged: Default::default(), right: Default::default(),
+        super::TabDrop { main: 0, chrome: chrome as isize, dragged: Default::default(), right: Default::default(), async_ok: Default::default(),
             virtual_files: Default::default(), helper: Some(helper), helper_active: Default::default() }.into()
     });
 }

@@ -82,13 +82,32 @@ pub(super) fn clean_old(root: &Path, now: std::time::SystemTime) {
 
 /// `paths` as files on disk: unchanged, or taken out of the archive they are in first.
 pub(crate) fn real_paths(paths: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
+    drag_paths(paths).map(|(p, _)| p)
+}
+
+/// `paths` for a drag, and whether they are fresh extracts from an archive (then the drag may only copy:
+/// the extracted files are a temporary cache, not the user's originals).
+pub(crate) fn drag_paths(paths: &[PathBuf]) -> Result<(Vec<PathBuf>, bool), String> {
     match zip_names(paths) {
-        Some((arc, names)) => materialize(&arc, &names),
-        None => Ok(paths.to_vec()),
+        Some((arc, names)) => Ok((materialize(&arc, &names)?, true)),
+        None => Ok((paths.to_vec(), false)),
     }
 }
 
 /// Such a job is done: the file opens, or the files are on the clipboard.
 pub(crate) fn taken(h: HWND, mut files: Vec<PathBuf>, open: bool) {
     if open { unsafe { activate(h, files.remove(0), false) } } else if let Err(e) = sh::clip_set(h, &files, false) { warn(h, &e.message()) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ordinary_paths_are_not_marked_as_archive_extracts() {
+        let ordinary = vec![PathBuf::from(r"C:\Users\me\note.txt")];
+        let (out, extract) = drag_paths(&ordinary).unwrap();
+        assert_eq!(out, ordinary);
+        assert!(!extract);
+    }
 }

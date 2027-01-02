@@ -13,6 +13,19 @@ pub(crate) fn drop_return_effect(copy: bool, eff: DROPEFFECT) -> DROPEFFECT {
     if copy { eff } else { DROPEFFECT_NONE }
 }
 
+/// Whether the drag source advertises OLE's async drop handshake (`IDataObjectAsyncCapability`).
+pub(crate) fn async_capable(o: &IDataObject) -> bool {
+    let Ok(cap) = o.cast::<IDataObjectAsyncCapability>() else { return false };
+    unsafe { cap.GetAsyncMode().is_ok_and(|b| b.as_bool()) }
+}
+
+/// A drag whose files only exist while `IDropTarget::Drop` runs: the source extracted them into its own
+/// temp folder and did not opt into the async handshake, so it deletes that folder the moment Drop
+/// returns. Such a drag must be copied (never moved), and its files are staged before Drop returns.
+pub(crate) fn ephemeral_source(async_ok: bool, paths: &[PathBuf]) -> bool {
+    !async_ok && paths.iter().any(|p| super::drop_util::is_extraction_temp(p))
+}
+
 pub(super) fn begin_async_drop(o: Option<&IDataObject>, eff: DROPEFFECT) -> Option<u64> {
     let cap: IDataObjectAsyncCapability = o?.cast().ok()?;
     let async_mode = unsafe { cap.GetAsyncMode().ok()?.as_bool() };
@@ -78,6 +91,10 @@ pub fn end_async_drop(id: Option<u64>, ok: bool) {
 
 /// Hands a dropped file transfer to `target`'s UI loop and returns immediately so neither the drag source (`SHDoDragDrop`)
 /// nor the drop target (`IDropTarget::Drop`) blocks on file I/O.
+///
+/// An `ephemeral` drop cannot wait for the UI loop: its source deletes the files as soon as Drop returns.
+/// Those are copied first into our own staging folder (`%TEMP%\WinRust-drop`), and the regular transfer
+/// asks its conflict prompts later on staged paths that outlive the drag.
 pub(crate) fn dispatch_drop(
     target: isize,
     o: Option<&IDataObject>,
@@ -86,14 +103,47 @@ pub(crate) fn dispatch_drop(
     cut: bool,
     eff: DROPEFFECT,
     after: crate::actions::AfterTransfer,
+    ephemeral: bool,
 ) -> DROPEFFECT {
-    let async_drop = begin_async_drop(o, eff);
-    let transfer = crate::actions::DropTransfer { paths, dir, cut, async_drop, after };
+    let extraction = paths.iter().any(|p| super::drop_util::is_extraction_temp(p));
+    // A source that advertises async support is only safe if StartOperation actually succeeds:
+    // if the handshake fails, an extraction temp still disappears when Drop returns.
+    let async_drop = if ephemeral { None } else { begin_async_drop(o, eff) };
+    if ephemeral || (async_drop.is_none() && extraction) {
+        if let Some(id) = async_drop { end_async_drop(Some(id), false); }
+        return stage_copy(target, &paths, dir, after);
+    }
+    let transfer = crate::actions::DropTransfer { paths, dir, cut, async_drop, after, cleanup: None };
     if crate::wm::DROP_TRANSFER.post(target, transfer).is_ok() {
         drop_return_effect(!cut, eff)
     } else {
         end_async_drop(async_drop, false);
         DROPEFFECT_NONE
+    }
+}
+
+/// Copies the drop into our staging folder before returning: the source deletes its extraction as
+/// soon as Drop returns, so the staged copy is always a copy (never a move) and reports COPY.
+fn stage_copy(target: isize, paths: &[PathBuf], dir: PathBuf, after: crate::actions::AfterTransfer) -> DROPEFFECT {
+    match crate::actions::stage(paths) {
+        Ok(staged) => {
+            let transfer = crate::actions::DropTransfer { paths: staged.paths, dir, cut: false, async_drop: None, after, cleanup: Some(staged.cleanup) };
+            match crate::wm::DROP_TRANSFER.post(target, transfer) {
+                Ok(()) => DROPEFFECT_COPY,
+                Err(transfer) => {
+                    crate::actions::cleanup_stage(transfer.cleanup);
+                    DROPEFFECT_NONE
+                }
+            }
+        }
+        Err(e) => {
+            let id = crate::actions::register_external(crate::actions::AfterTransfer::Refresh, None);
+            let done = crate::actions::external_done(id, false, false, Some(e));
+            if crate::wm::SHELL_TRANSFER.post(target, done).is_err() {
+                crate::actions::cancel_external(id);
+            }
+            DROPEFFECT_NONE
+        }
     }
 }
 
@@ -105,6 +155,7 @@ mod async_drop_tests {
     #[implement(IDataObject, IDataObjectAsyncCapability)]
     struct MockAsyncData {
         async_mode: bool,
+        start_fails: bool,
         started: Arc<Mutex<u32>>,
         ended: Arc<Mutex<Vec<(HRESULT, u32)>>>,
     }
@@ -126,7 +177,7 @@ mod async_drop_tests {
         fn GetAsyncMode(&self) -> Result<BOOL> { Ok(BOOL::from(self.async_mode)) }
         fn StartOperation(&self, _: Ref<'_, IBindCtx>) -> Result<()> {
             *self.started.lock().unwrap() += 1;
-            Ok(())
+            if self.start_fails { Err(E_FAIL.into()) } else { Ok(()) }
         }
         fn InOperation(&self) -> Result<BOOL> { Ok(BOOL::from(true)) }
         fn EndOperation(&self, hresult: HRESULT, _: Ref<'_, IBindCtx>, dweffects: u32) -> Result<()> {
@@ -148,10 +199,10 @@ mod async_drop_tests {
 
         let started = Arc::new(Mutex::new(0u32));
         let ended = Arc::new(Mutex::new(Vec::new()));
-        let obj: IDataObject = MockAsyncData { async_mode: true, started: started.clone(), ended: ended.clone() }.into();
+        let obj: IDataObject = MockAsyncData { async_mode: true, start_fails: false, started: started.clone(), ended: ended.clone() }.into();
 
         // Failed post (null HWND) immediately ends the async operation with E_FAIL and returns NONE.
-        let eff = dispatch_drop(0, Some(&obj), vec![PathBuf::from(r"C:\a.txt")], PathBuf::from(r"C:\dst"), false, DROPEFFECT_COPY, crate::actions::AfterTransfer::Refresh);
+        let eff = dispatch_drop(0, Some(&obj), vec![PathBuf::from(r"C:\a.txt")], PathBuf::from(r"C:\dst"), false, DROPEFFECT_COPY, crate::actions::AfterTransfer::Refresh, false);
         assert_eq!(eff, DROPEFFECT_NONE);
         assert_eq!(*started.lock().unwrap(), 1);
         assert_eq!(*ended.lock().unwrap(), vec![(E_FAIL, DROPEFFECT_NONE.0)]);
@@ -172,7 +223,7 @@ mod async_drop_tests {
         };
         assert!(!hwnd.is_null());
 
-        let eff = dispatch_drop(hwnd as isize, Some(&obj), vec![PathBuf::from(r"C:\a.txt")], PathBuf::from(r"C:\dst"), true, DROPEFFECT_MOVE, crate::actions::AfterTransfer::Refresh);
+        let eff = dispatch_drop(hwnd as isize, Some(&obj), vec![PathBuf::from(r"C:\a.txt")], PathBuf::from(r"C:\dst"), true, DROPEFFECT_MOVE, crate::actions::AfterTransfer::Refresh, false);
         assert_eq!(eff, DROPEFFECT_NONE, "move drop reports NONE (optimized move)");
         assert_eq!(*started.lock().unwrap(), 2);
         assert_eq!(ended.lock().unwrap().len(), 1, "EndOperation waits for background transfer completion");
@@ -182,8 +233,123 @@ mod async_drop_tests {
         let drop_req = unsafe { crate::wm::DROP_TRANSFER.take(msg.wParam) };
         assert!(drop_req.cut);
         assert!(drop_req.async_drop.is_some());
+        assert!(drop_req.cleanup.is_none());
         end_async_drop(drop_req.async_drop, true);
         assert_eq!(ended.lock().unwrap().last().copied(), Some((S_OK, DROPEFFECT_MOVE.0)));
+        unsafe { DestroyWindow(hwnd) };
+    }
+
+    #[test]
+    fn ephemeral_sources_are_extraction_temps_without_async_support() {
+        let dir = std::env::temp_dir().join(format!("WinRust-zip-test{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let extract = dir.join("a.txt");
+        std::fs::write(&extract, b"x").unwrap();
+        let ordinary = PathBuf::from(r"C:\Users\me\note.txt");
+        assert!(ephemeral_source(false, std::slice::from_ref(&extract)));
+        assert!(!ephemeral_source(true, std::slice::from_ref(&extract)), "async sources keep their files until EndOperation");
+        assert!(!ephemeral_source(false, std::slice::from_ref(&ordinary)));
+        assert!(!ephemeral_source(false, &[]));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ephemeral_drop_stages_before_returning_and_cleans_up() {
+        use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+        use windows_sys::Win32::UI::WindowsAndMessaging::*;
+
+        let cls = crate::w("RxEphemeralDropTestWnd");
+        let inst = unsafe { GetModuleHandleW(std::ptr::null()) };
+        unsafe {
+            RegisterClassW(&WNDCLASSW {
+                lpfnWndProc: Some(DefWindowProcW),
+                hInstance: inst,
+                lpszClassName: cls.as_ptr(),
+                ..std::mem::zeroed()
+            });
+        }
+        let hwnd = unsafe {
+            CreateWindowExW(0, cls.as_ptr(), std::ptr::null(), 0, 0, 0, 0, 0, HWND_MESSAGE, std::ptr::null_mut(), inst, std::ptr::null())
+        };
+        assert!(!hwnd.is_null());
+
+        let base = std::env::temp_dir().join(format!("rx-ephemeral-src-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let src = base.join("from archive.txt");
+        std::fs::write(&src, b"staged payload").unwrap();
+
+        let eff = dispatch_drop(hwnd as isize, None, vec![src.clone()], PathBuf::from(r"C:\dst"), false, DROPEFFECT_COPY, crate::actions::AfterTransfer::Refresh, true);
+        assert_eq!(eff, DROPEFFECT_COPY, "an ephemeral copy reports COPY so the source keeps its own copy");
+        // The source removes its temp folder right after Drop returns.
+        std::fs::remove_dir_all(&base).unwrap();
+
+        let mut msg: MSG = unsafe { std::mem::zeroed() };
+        assert_ne!(unsafe { PeekMessageW(&mut msg, hwnd, crate::wm::WM_DROP_TRANSFER, crate::wm::WM_DROP_TRANSFER, PM_REMOVE) }, 0);
+        let drop_req = unsafe { crate::wm::DROP_TRANSFER.take(msg.wParam) };
+        assert!(!drop_req.cut);
+        assert!(drop_req.async_drop.is_none(), "no async handshake for a source that does not honour it");
+        assert!(drop_req.cleanup.is_some());
+        assert_eq!(drop_req.paths.len(), 1);
+        assert_ne!(drop_req.paths[0], src);
+        assert_eq!(std::fs::read(&drop_req.paths[0]).unwrap(), b"staged payload");
+        let staged = drop_req.paths[0].clone();
+        crate::actions::cleanup_stage(drop_req.cleanup);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while staged.exists() && std::time::Instant::now() < deadline { std::thread::sleep(std::time::Duration::from_millis(20)); }
+        assert!(!staged.exists(), "staging folder is removed once the transfer is done");
+        unsafe { DestroyWindow(hwnd) };
+    }
+
+    #[test]
+    fn failed_start_operation_on_an_extraction_temp_stages_a_copy() {
+        use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+        use windows_sys::Win32::UI::WindowsAndMessaging::*;
+
+        let started = Arc::new(Mutex::new(0u32));
+        let ended = Arc::new(Mutex::new(Vec::new()));
+        let obj: IDataObject = MockAsyncData { async_mode: true, start_fails: true, started: started.clone(), ended: ended.clone() }.into();
+        assert!(async_capable(&obj), "the source advertises async support");
+
+        let cls = crate::w("RxFailedAsyncDropTestWnd");
+        let inst = unsafe { GetModuleHandleW(std::ptr::null()) };
+        unsafe {
+            RegisterClassW(&WNDCLASSW {
+                lpfnWndProc: Some(DefWindowProcW),
+                hInstance: inst,
+                lpszClassName: cls.as_ptr(),
+                ..std::mem::zeroed()
+            });
+        }
+        let hwnd = unsafe {
+            CreateWindowExW(0, cls.as_ptr(), std::ptr::null(), 0, 0, 0, 0, 0, HWND_MESSAGE, std::ptr::null_mut(), inst, std::ptr::null())
+        };
+        assert!(!hwnd.is_null());
+
+        let dir = std::env::temp_dir().join(format!("7zFAILED{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("payload.bin");
+        std::fs::write(&src, b"must survive").unwrap();
+        // Even when the caller resolved MOVE (cut=true) or a move-only drag arrives, staging always copies.
+        let eff = dispatch_drop(hwnd as isize, Some(&obj), vec![src.clone()], PathBuf::from(r"C:\dst"), true, DROPEFFECT_MOVE, crate::actions::AfterTransfer::Refresh, false);
+        assert_eq!(eff, DROPEFFECT_COPY, "a failed async handshake falls back to a staged copy");
+        assert_eq!(*started.lock().unwrap(), 1);
+        assert!(ended.lock().unwrap().is_empty(), "StartOperation failed, so there is nothing to end");
+
+        let mut msg: MSG = unsafe { std::mem::zeroed() };
+        assert_ne!(unsafe { PeekMessageW(&mut msg, hwnd, crate::wm::WM_DROP_TRANSFER, crate::wm::WM_DROP_TRANSFER, PM_REMOVE) }, 0);
+        let drop_req = unsafe { crate::wm::DROP_TRANSFER.take(msg.wParam) };
+        assert!(!drop_req.cut, "staged data is never moved out of the staging folder");
+        assert!(drop_req.async_drop.is_none());
+        assert!(drop_req.cleanup.is_some());
+        assert_eq!(std::fs::read(&drop_req.paths[0]).unwrap(), b"must survive");
+        let staged = drop_req.paths[0].clone();
+        crate::actions::cleanup_stage(drop_req.cleanup);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while staged.exists() && std::time::Instant::now() < deadline { std::thread::sleep(std::time::Duration::from_millis(20)); }
+        assert!(!staged.exists());
+        let _ = std::fs::remove_dir_all(&dir);
         unsafe { DestroyWindow(hwnd) };
     }
 }

@@ -44,6 +44,10 @@ fn portable_right_drop_menu(main: isize, pt: &POINTL, allowed: DROPEFFECT) -> DR
 pub(super) fn ask(main: isize, o: &IDataObject, paths: &[PathBuf], pt: &POINTL, allowed: DROPEFFECT, to: &Path) -> Result<DROPEFFECT> {
     let dest_buf = to.to_path_buf();
     if super::portable::is_portable(&dest_buf) && !paths.is_empty() {
+        // A source without OLE's async handshake deletes its extraction when the drag ends: those files
+        // are never moved, not even by choice.
+        let ephemeral = super::drop_async::ephemeral_source(super::drop_async::async_capable(o), paths);
+        let allowed = if ephemeral { DROPEFFECT(allowed.0 & !DROPEFFECT_MOVE.0) } else { allowed };
         let choice = portable_right_drop_menu(main, pt, allowed);
         if choice == DROPEFFECT_NONE { return Ok(DROPEFFECT_NONE); }
         let cut = choice == DROPEFFECT_MOVE;
@@ -57,6 +61,7 @@ pub(super) fn ask(main: isize, o: &IDataObject, paths: &[PathBuf], pt: &POINTL, 
             cut,
             choice,
             crate::actions::AfterTransfer::Refresh,
+            ephemeral,
         ));
     }
     let h = HWND(main as *mut c_void);

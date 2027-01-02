@@ -6,12 +6,17 @@ mod background;
 pub(super) mod lifetime;
 
 #[implement(IDropTarget)]
-struct DropT { main: isize, own: isize, dragged: std::cell::RefCell<Vec<PathBuf>>, pin: std::cell::Cell<bool>, pin_ok: std::cell::Cell<bool>, lit: std::cell::Cell<isize>, right: std::cell::Cell<bool>, helper: Option<IDropTargetHelper>, helper_active: std::cell::Cell<bool>, virtual_files: std::cell::Cell<bool>, data: std::cell::RefCell<Option<IDataObject>>, orig_desc: std::cell::RefCell<Option<Vec<u8>>>, desc_set: std::cell::Cell<bool> }
+struct DropT { main: isize, own: isize, dragged: std::cell::RefCell<Vec<PathBuf>>, pin: std::cell::Cell<bool>, pin_ok: std::cell::Cell<bool>, lit: std::cell::Cell<isize>, right: std::cell::Cell<bool>, async_ok: std::cell::Cell<bool>, helper: Option<IDropTargetHelper>, helper_active: std::cell::Cell<bool>, virtual_files: std::cell::Cell<bool>, data: std::cell::RefCell<Option<IDataObject>>, orig_desc: std::cell::RefCell<Option<Vec<u8>>>, desc_set: std::cell::Cell<bool> }
 
 /// 桌面图标拖回桌面列表时禁用 `IDropTargetHelper`，只保留桌面自绘的半透明吸附预览，避免叠加白底浮动图。
 fn should_use_drop_helper(desk_dragging: bool, on_desk_list: bool) -> bool { !(desk_dragging && on_desk_list) }
 
-pub(super) fn transfer(keys: MODIFIERKEYS_FLAGS, allowed: DROPEFFECT, paths: &[PathBuf], to: &std::path::Path) -> DROPEFFECT {
+/// `ephemeral`: the dragged files come from an archive viewer's temp extraction that disappears when the
+/// drag ends (and the source has no async drop handshake), so a drag from there is always a copy.
+pub(super) fn transfer(keys: MODIFIERKEYS_FLAGS, allowed: DROPEFFECT, paths: &[PathBuf], to: &std::path::Path, ephemeral: bool) -> DROPEFFECT {
+    // Even a move-only drag (or Shift) from a temp extraction must copy: staging always copies, so
+    // report COPY consistently instead of a MOVE the source would delete its files for.
+    if ephemeral { return DROPEFFECT_COPY; }
     DROPEFFECT(crate::drop_effect::choose(keys.0, allowed.0, paths, to))
 }
 
@@ -157,7 +162,11 @@ impl DropT {
                     let link = DROPEFFECT(crate::drop_effect::shortcut(k.0, (*e).0));
                     if self.virtual_files.get() { virtual_drop_effect(*e) }
                     else if link != DROPEFFECT_NONE { link }
-                    else { transfer(k, *e, &self.dragged.borrow(), &to) }
+                    else {
+                        let dragged = self.dragged.borrow();
+                        let ephemeral = super::drop_async::ephemeral_source(self.async_ok.get(), &dragged);
+                        transfer(k, *e, &dragged, &to, ephemeral)
+                    }
                 }
                 }
             }
@@ -170,6 +179,7 @@ impl IDropTarget_Impl for DropT_Impl {
         let has_hdrop = o.ok().is_ok_and(has_hdrop_format);
         let paths = if has_hdrop { o.ok().and_then(hdrop_paths).unwrap_or_default() } else { Vec::new() };
         let obj = o.ok().ok();
+        self.async_ok.set(obj.is_some_and(super::drop_async::async_capable));
         *self.data.borrow_mut() = obj.cloned();
         *self.orig_desc.borrow_mut() = obj.and_then(super::drop_util::take_drop_description);
         self.desc_set.set(false);
@@ -314,7 +324,8 @@ impl IDropTarget_Impl for DropT_Impl {
             }
             return Ok(());
         }
-        let eff = transfer(k, allowed, &paths, &to);
+        let ephemeral = super::drop_async::ephemeral_source(self.async_ok.get(), &paths);
+        let eff = transfer(k, allowed, &paths, &to, ephemeral);
         let copy = eff == DROPEFFECT_COPY;
         let paths = to_do(paths, &to, copy);
         if paths.is_empty() || eff == DROPEFFECT_NONE {
@@ -322,7 +333,7 @@ impl IDropTarget_Impl for DropT_Impl {
             return Ok(());
         }
         preview.finish(eff);
-        unsafe { *e = super::drop_async::dispatch_drop(self.main, o.ok().ok(), paths, to, !copy, eff, crate::actions::AfterTransfer::Refresh) };
+        unsafe { *e = super::drop_async::dispatch_drop(self.main, o.ok().ok(), paths, to, !copy, eff, crate::actions::AfterTransfer::Refresh, ephemeral) };
         Ok(())
     }
 }
@@ -340,7 +351,7 @@ pub(super) fn restore_dropped(main: isize, paths: &[PathBuf], to: &Path) -> Resu
 
 pub fn register_drop(list: *mut c_void, main: isize) -> Result<()> {
     let helper = unsafe { CoCreateInstance::<_, IDropTargetHelper>(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER).ok() };
-    let t: IDropTarget = DropT { main, own: list as isize, dragged: Default::default(), pin: Default::default(), pin_ok: Default::default(), lit: std::cell::Cell::new(-1), right: Default::default(), helper, helper_active: std::cell::Cell::new(false), virtual_files: Default::default(), data: Default::default(), orig_desc: Default::default(), desc_set: Default::default() }.into();
+    let t: IDropTarget = DropT { main, own: list as isize, dragged: Default::default(), pin: Default::default(), pin_ok: Default::default(), lit: std::cell::Cell::new(-1), right: Default::default(), async_ok: Default::default(), helper, helper_active: std::cell::Cell::new(false), virtual_files: Default::default(), data: Default::default(), orig_desc: Default::default(), desc_set: Default::default() }.into();
     lifetime::register(HWND(list), &t)
 }
 
@@ -365,10 +376,37 @@ mod drop_helper_tests {
         assert_failed_virtual_drop(&dest, false, POINTL::default(), |helper| {
             // A nonzero owner skips the parent and navigation hit tests without needing a window.
             DropT { main: 0, own: 1, dragged: Default::default(), pin: Default::default(), pin_ok: Default::default(),
-                lit: std::cell::Cell::new(-1), right: Default::default(), helper: Some(helper), helper_active: Default::default(),
+                lit: std::cell::Cell::new(-1), right: Default::default(), async_ok: Default::default(), helper: Some(helper), helper_active: Default::default(),
                 virtual_files: Default::default(), data: Default::default(), orig_desc: Default::default(),
                 desc_set: Default::default() }.into()
         });
+    }
+}
+
+#[cfg(test)]
+mod drop_effect_tests {
+    use super::*;
+
+    #[test]
+    fn a_drag_out_of_a_temp_extraction_always_copies() {
+        let allowed = DROPEFFECT_COPY | DROPEFFECT_MOVE;
+        let temp = std::env::temp_dir();
+        let extract = temp.join("WinRust-zip").join("1-0").join("rx-extract.txt");
+        let eff = transfer(MODIFIERKEYS_FLAGS(0), allowed, std::slice::from_ref(&extract), &temp, true);
+        assert_eq!(eff.0, DROPEFFECT_COPY.0, "an ephemeral source's temp extract must be copied, not moved");
+        let eff = transfer(MODIFIERKEYS_FLAGS(4), allowed, std::slice::from_ref(&extract), &temp, true);
+        assert_eq!(eff.0, DROPEFFECT_COPY.0, "Shift must not turn an ephemeral extract into a move");
+        let eff = transfer(MODIFIERKEYS_FLAGS(0), DROPEFFECT_MOVE, std::slice::from_ref(&extract), &temp, true);
+        assert_eq!(eff.0, DROPEFFECT_COPY.0, "a move-only drag from an ephemeral extract still copies");
+
+        // an async-capable source (WinRust's own zip view) keeps its extracts until EndOperation
+        let eff = transfer(MODIFIERKEYS_FLAGS(0), allowed, std::slice::from_ref(&extract), &temp, false);
+        assert_eq!(eff.0, DROPEFFECT_MOVE.0);
+
+        let root = temp.components().next().unwrap().as_os_str().to_string_lossy().into_owned();
+        let ordinary = PathBuf::from(format!("{root}\\Windows\\rx-ordinary.txt"));
+        let eff = transfer(MODIFIERKEYS_FLAGS(0), allowed, &[ordinary], std::path::Path::new(&format!("{root}\\out")), false);
+        assert_eq!(eff.0, DROPEFFECT_MOVE.0, "ordinary files on one drive still move by default");
     }
 }
 
