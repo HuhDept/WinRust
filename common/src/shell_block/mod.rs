@@ -104,24 +104,33 @@ pub(super) fn active_guard_mask() -> u8 {
 }
 
 /// Pure check: whether `exe_path` (full path or basename) is currently blocked by WinRust's shell/search IFEO rules.
+/// Rejects non-guardable executables before touching any registry callback.
 pub fn is_exe_blocked_with(
     build: u32,
     keep_windows_search: bool,
     exe_path: &str,
-    get_debugger: impl FnMut(&str) -> Option<String>,
+    mut get_debugger: impl FnMut(&str) -> Option<String>,
 ) -> bool {
     let file = exe_path.rsplit(['\\', '/']).next().unwrap_or(exe_path);
-    if file.is_empty() {
+    let Some(slot) = (!file.is_empty()).then(|| matches_guard_slot(build, ALL_MASK | SEARCH_BIT, file)).flatten() else {
         return false;
+    };
+    if slot == 4 {
+        !keep_windows_search && get_debugger(search_host_exe(build)).is_some_and(|d| is_search_block_debugger(&d))
+    } else {
+        shell_exes_for_build(build).get(slot).is_some_and(|exe| get_debugger(exe).is_some_and(|d| is_noop_debugger(&d)))
     }
-    let mask = guard_mask_for_build(build, keep_windows_search, get_debugger);
-    matches_guard_slot(build, mask, file).is_some()
 }
 
 /// Whether `exe_path` (full path or basename) is currently blocked by WinRust's shell/search IFEO entries.
 pub fn is_exe_blocked(exe_path: &str) -> bool {
-    let keep = crate::reg::get_dword(KEEP_SEARCH_KEY, KEEP_SEARCH_VAL) == Some(1);
-    is_exe_blocked_with(crate::windows_build(), keep, exe_path, debugger)
+    let file = exe_path.rsplit(['\\', '/']).next().unwrap_or(exe_path);
+    let build = crate::windows_build();
+    let Some(slot) = (!file.is_empty()).then(|| matches_guard_slot(build, ALL_MASK | SEARCH_BIT, file)).flatten() else {
+        return false;
+    };
+    let keep = slot == 4 && crate::reg::get_dword(KEEP_SEARCH_KEY, KEEP_SEARCH_VAL) == Some(1);
+    is_exe_blocked_with(build, keep, file, debugger)
 }
 
 /// Live bitmask of `SHELL_EXES` currently blocked with our IFEO `Debugger`.
@@ -335,8 +344,8 @@ mod tests {
         assert!(is_exe_blocked_with(26300, true, start, blocked));
         assert!(is_exe_blocked_with(26300, false, search, blocked));
         assert!(!is_exe_blocked_with(26300, true, search, blocked));
-        assert!(!is_exe_blocked_with(26300, false, r"C:\Windows\explorer.exe", blocked));
-        assert!(!is_exe_blocked_with(26300, false, "", blocked));
+        assert!(!is_exe_blocked_with(26300, false, r"C:\Windows\explorer.exe", |_| panic!("must not query")));
+        assert!(!is_exe_blocked_with(26300, false, "", |_| panic!("must not query")));
     }
 
     #[test]

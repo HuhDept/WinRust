@@ -23,6 +23,7 @@ static TILE_VK: AtomicU32 = AtomicU32::new(0);
 static WIN_DOWN: AtomicU8 = AtomicU8::new(0); // LWin 1, RWin 2, from every event the hook sees
 static ALT_DOWN: AtomicU8 = AtomicU8::new(0); // LAlt 1, RAlt 2, from every event the hook sees
 static SWALLOWED_WIN: AtomicU8 = AtomicU8::new(0); // LWin 1, RWin 2 swallowed at key-down when SendInput was blocked
+static UNSTICK_WIN: AtomicU8 = AtomicU8::new(0); // LWin 1, RWin 2 passed through because Windows already held it stuck down (#3152)
 static SWALLOWED_L: AtomicBool = AtomicBool::new(false);
 static CHORD_NEEDS_E8: AtomicBool = AtomicBool::new(false);
 static WIN_SESSION: AtomicU64 = AtomicU64::new(0);
@@ -38,7 +39,7 @@ thread_local! {
 }
 
 pub(crate) use desktops::run_box;
-pub(crate) use synth::{allow_fg, init_synth, is_start_menu_exe, is_stock_start, is_stock_start_exe, launcher_hwnd, suppressing_stock_start, update_remote_fg};
+pub(crate) use synth::{allow_fg, init_synth, is_start_menu_exe, is_stock_start, is_stock_start_exe, launcher_hwnd, reconcile_win_on_focus, suppressing_stock_start, update_remote_fg};
 pub(crate) use desktops::{default_desktop_name, desktops_menu, index_in, step_desktops};
 pub(crate) use hook::kb_hook;
 

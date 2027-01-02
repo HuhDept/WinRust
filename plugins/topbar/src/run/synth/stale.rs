@@ -62,14 +62,45 @@ pub(in crate::run) unsafe fn live_fg_blocks_synth() -> bool {
     fg_blocks_synth(pid)
 }
 
-/// Clears stale `WIN_DOWN` bits on a fresh `Win` key-down when Windows reports those keys up and `topbar` did not
-/// swallow their press (lost release on UAC / Secure Desktop / hook timeout), while keeping genuine auto-repeats
-/// and multi-Win holds intact (#5205).
-pub(in crate::run) fn reconcile_win_down(prev: u8, vk: u32, down: bool, swallowed_win: u8, sys_win: u8) -> u8 {
-    if !down || prev == 0 || !matches!(vk as u16, VK_LWIN | VK_RWIN) {
+const WIN_STALE_GAP_MS: u64 = 1200;
+static LAST_WIN_DOWN_MS: AtomicU64 = AtomicU64::new(0);
+
+/// Clears stale `WIN_DOWN` bits on a fresh `Win` key-down after a dropped release without a foreground switch,
+/// while skipping remote desktops (`remote_fg`), active hardware/AHK auto-repeats (`!timed_out`), swallowed presses,
+/// and physically held Win keys (#5205).
+pub(in crate::run) fn reconcile_win_down(
+    prev: u8,
+    vk: u32,
+    down: bool,
+    swallowed_win: u8,
+    sys_win: u8,
+    remote_fg: bool,
+    timed_out: bool,
+) -> u8 {
+    if !down || prev == 0 || remote_fg || !timed_out || !matches!(vk as u16, VK_LWIN | VK_RWIN) {
         return prev;
     }
     prev & (swallowed_win | sys_win)
+}
+
+/// Passively reconciles stale `WIN_DOWN` off the `WH_KEYBOARD_LL` thread on focus switches and session unlock (#5205).
+pub(crate) unsafe fn reconcile_win_on_focus() {
+    if REMOTE_FG.load(Relaxed) || SWALLOWED_WIN.load(Relaxed) != 0 {
+        return;
+    }
+    let seen = WIN_DOWN.load(Relaxed);
+    if seen == 0 {
+        return;
+    }
+    let sys_win = (GetAsyncKeyState(VK_LWIN as i32) < 0) as u8 | ((GetAsyncKeyState(VK_RWIN as i32) < 0) as u8) << 1;
+    if let Some(reset) = win_reset_if_stale(seen, sys_win) {
+        WIN_DOWN.store(reset.win_down, Relaxed);
+        WIN_ALONE.store(reset.win_alone, Relaxed);
+        WIN_HELD.store(reset.win_held, Relaxed);
+        UNSTICK_WIN.store(0, Relaxed);
+        CHORD_NEEDS_E8.store(false, Relaxed);
+        LAST_WIN_DOWN_MS.store(0, Relaxed);
+    }
 }
 
 /// Runs a `RecoverRelease` on `kb-synth`: skips `SendInput` if the key already cleared or was re-pressed, or if
@@ -130,15 +161,27 @@ fn note_swallowed_key(vk: u32) {
 /// Returns `((prev_win, next_win), swallowed)`.
 pub(in crate::run) unsafe fn track_win_key(vk: u32, down: bool, own_synth: bool) -> ((u8, u8), bool) {
     let raw_prev = WIN_DOWN.load(Relaxed);
-    let prev = if !own_synth && down && raw_prev != 0 && matches!(vk as u16, VK_LWIN | VK_RWIN) {
-        let sys = (GetAsyncKeyState(VK_LWIN as i32) < 0) as u8 | ((GetAsyncKeyState(VK_RWIN as i32) < 0) as u8) << 1;
-        reconcile_win_down(raw_prev, vk, down, SWALLOWED_WIN.load(Relaxed), sys)
+    let is_win = matches!(vk as u16, VK_LWIN | VK_RWIN);
+    let prev = if !own_synth && down && is_win {
+        let now = now_ms();
+        let last = LAST_WIN_DOWN_MS.swap(now, Relaxed);
+        let timed_out = last != 0 && now.saturating_sub(last) >= WIN_STALE_GAP_MS;
+        let remote_fg = REMOTE_FG.load(Relaxed);
+        if raw_prev != 0 && !remote_fg && timed_out {
+            let sys = (GetAsyncKeyState(VK_LWIN as i32) < 0) as u8 | ((GetAsyncKeyState(VK_RWIN as i32) < 0) as u8) << 1;
+            reconcile_win_down(raw_prev, vk, down, SWALLOWED_WIN.load(Relaxed), sys, remote_fg, timed_out)
+        } else {
+            raw_prev
+        }
     } else {
         raw_prev
     };
     let next = win_down_after(prev, vk, down);
     if next != raw_prev || prev != raw_prev {
         WIN_DOWN.store(next, Relaxed);
+        if next == 0 {
+            LAST_WIN_DOWN_MS.store(0, Relaxed);
+        }
         if vk == b'L' as u32 && down {
             WIN_ALONE.store(false, Relaxed); // Win+L release goes to the Secure Desktop
         }
@@ -171,7 +214,9 @@ pub(in crate::run) unsafe fn track_win_key(vk: u32, down: bool, own_synth: bool)
         WIN_ALONE.store(reset.win_alone, Relaxed);
         WIN_HELD.store(reset.win_held, Relaxed);
         SWALLOWED_WIN.store(reset.swallowed_win, Relaxed);
+        UNSTICK_WIN.store(0, Relaxed);
         CHORD_NEEDS_E8.store(false, Relaxed);
+        LAST_WIN_DOWN_MS.store(0, Relaxed);
         if reset.clear_swallowed_keys {
             SWALLOWED_KEYS.with_borrow_mut(|keys| keys.clear());
         }
@@ -252,6 +297,7 @@ pub(in crate::run) fn recover_alt_modifiers(
 /// Proactively releases any Win/Alt key stuck down in Windows once focus moves to an unblocked local window,
 /// so mouse clicks (e.g. Chrome Alt+Click downloading HTML, #3152) never stay broken before the next keypress.
 pub(in crate::run) unsafe fn recover_stuck_modifiers() {
+    reconcile_win_on_focus();
     if REMOTE_FG.load(Relaxed) || SENDINPUT_BLOCKED.load(Relaxed) {
         return;
     }

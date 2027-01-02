@@ -45,16 +45,6 @@ pub(crate) unsafe fn open_taskmgr() {
     }
 }
 
-pub(super) unsafe extern "system" fn find_launcher(h: HWND, lp: LPARAM) -> i32 {
-    let mut cls = [0u16; 32];
-    let n = GetClassNameW(h, cls.as_mut_ptr(), 32).max(0) as usize;
-    if String::from_utf16_lossy(&cls[..n]) == "rs_launcher" {
-        *(lp as *mut HWND) = h;
-        return 0;
-    }
-    1
-}
-
 /// Asks the running rs-launcher to show itself by sending the message its Alt+Space hotkey produces.
 /// False if the launcher is absent or its window disappeared before the request could be posted.
 pub(super) unsafe fn open_launcher() -> bool {

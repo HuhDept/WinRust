@@ -182,21 +182,11 @@ impl GuardRuntime {
 
     fn disarm(&mut self) {
         unsafe {
-            if !self.hook.is_null() {
-                UnhookWinEvent(self.hook);
-                self.hook = null_mut();
+            for h in [&mut self.hook, &mut self.fg_hook] {
+                if !h.is_null() { UnhookWinEvent(*h); *h = null_mut(); }
             }
-            if !self.fg_hook.is_null() {
-                UnhookWinEvent(self.fg_hook);
-                self.fg_hook = null_mut();
-            }
-            if self.sweep_timer != 0 {
-                KillTimer(null_mut(), self.sweep_timer);
-                self.sweep_timer = 0;
-            }
-            if self.followup_timer != 0 {
-                KillTimer(null_mut(), self.followup_timer);
-                self.followup_timer = 0;
+            for t in [&mut self.sweep_timer, &mut self.followup_timer] {
+                if *t != 0 { KillTimer(null_mut(), *t); *t = 0; }
             }
         }
     }

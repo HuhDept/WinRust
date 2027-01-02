@@ -312,40 +312,53 @@ pub(super) fn should_swallow_on_recovery(queued: bool, vk: u32) -> bool {
     queued && !sc::is_modifier_vk(vk) && !is_lock_key(vk)
 }
 
-/// Swallow a fresh `Win` down when `SendInput` is blocked and Explorer is running (so stock Start cannot be
-/// masked), unless Windows already considers that `Win` key stuck down (#3152). When Explorer is absent (#3941),
-/// never swallow `Win` so third-party `Win+` shortcuts (e.g. PowerToys `Win+Ctrl+T`) keep seeing the real key.
-pub(super) fn should_swallow_win_down(blocked: bool, sys_down: bool, explorer_up: bool) -> bool {
-    explorer_up && blocked && !sys_down
+/// Swallow a fresh `Win` down when `SendInput` is blocked (so `0xE8` cannot mask lone `Win` on release) and
+/// Windows does not already hold that `Win` key stuck down (`!sys_down`, #3152):
+/// - on a normal desktop (`!fullscreen`), swallow regardless of `explorer_up` so `DOWN` + `UP` are cleanly paired
+///   under both Explorer and `ReplaceExplorer=1` (`ShellAppRuntime`, #5205); normal unblocked windows still have
+///   `blocked == false`, so third-party `Win+` chords (e.g. PowerToys `Win+Ctrl+T`, #3941) keep seeing the real key;
+/// - in fullscreen, swallow only while Explorer is running so protected games without Explorer keep passing through.
+pub(super) fn should_swallow_win_down(blocked: bool, sys_down: bool, explorer_up: bool, fullscreen: bool) -> bool {
+    blocked && !sys_down && (explorer_up || !fullscreen)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum WinUpAction {
-    /// Leave the real release to the OS, fullscreen game, or remote desktop without opening WinRust Start.
+    /// Leave the real release to the OS, fullscreen game, remote desktop, or `#3152` unstick tap without opening Start.
     Pass,
-    /// Open WinRust Start and swallow the real release so Windows' native Start menu cannot open.
+    /// Open WinRust Start and let the real release pass so `VK_LWIN`/`VK_RWIN` is never left stuck down in `win32k`
+    /// when `WM_KEYDOWN` was not swallowed and no synthetic release was queued (#3152, #5205).
+    OpenAndPass,
+    /// Open WinRust Start and swallow the real release (valid ONLY when `WM_KEYDOWN` was swallowed or `kb-synth`
+    /// queued `[0xE8, Win-up]`).
     OpenAndSwallow,
 }
 
-/// Decides how a lone `Win` release is handled:
+/// Decides how a lone `Win` release is handled while upholding the strict `WH_KEYBOARD_LL` down/up pairing invariant:
 /// - over a remote desktop (`remote_fg`), pass through cleanly;
-/// - if `WM_KEYDOWN` was swallowed by `topbar` or `kb-synth` queued `[0xE8, Win-up]`, swallow `WM_KEYUP` and open our Start;
-/// - if `SendInput` is blocked (`!queued`), keep the fullscreen game exception (`fullscreen` -> `Pass`),
-///   otherwise swallow the orphan `WM_KEYUP` and open our Start so Windows cannot trigger native Start or relaunch
-///   `explorer.exe` — including when Explorer is absent (`ReplaceExplorer = 1` with `ShellAppRuntime`, #5205).
+/// - ONLY when `WM_KEYDOWN` was swallowed (`swallowed_down`) or `kb-synth` queued `[0xE8, Win-up]` (`queued`),
+///   swallow `WM_KEYUP` and open WinRust Start (`OpenAndSwallow`);
+/// - otherwise (`!swallowed_down && !queued`), NEVER swallow hardware `WM_KEYUP` (which would strand `Win` stuck down):
+///   pass silently on fullscreen games or `#3152` unstick taps (`fullscreen || unstick_tap` -> `Pass`), else open
+///   WinRust Start while letting hardware `WM_KEYUP` pass (`OpenAndPass`), relying on `HSHELL_TASKMAN`/`SC_TASKLIST`,
+///   stock-Start dismissal, and `shell_block` foreground kill as backstops (#5205).
 pub(super) fn lone_win_up_action(
     swallowed_down: bool,
     queued: bool,
     fullscreen: bool,
     remote_fg: bool,
+    unstick_tap: bool,
 ) -> WinUpAction {
     if remote_fg {
         return WinUpAction::Pass;
     }
-    if swallowed_down || queued || !fullscreen {
+    if swallowed_down || queued {
         return WinUpAction::OpenAndSwallow;
     }
-    WinUpAction::Pass
+    if fullscreen || unstick_tap {
+        return WinUpAction::Pass;
+    }
+    WinUpAction::OpenAndPass
 }
 
 /// Synthetic mask events that mark `Win` as used by a chord (`0xE8` key-down used by Windows/WinRust, or `0xFF`
@@ -401,21 +414,22 @@ fn a_held_win_shortcut_acts_once_per_press() {
 }
 
 #[test]
-fn lone_win_up_suppresses_native_start_when_sendinput_blocked_and_keeps_fullscreen_remote_exceptions() {
-    // SENDINPUT_BLOCKED (queued == false) after swallowed key-down: swallow key-up and open WinRust Start (never native).
-    assert_eq!(lone_win_up_action(true, false, false, false), WinUpAction::OpenAndSwallow);
-    assert_eq!(lone_win_up_action(true, false, true, false), WinUpAction::OpenAndSwallow);
+fn lone_win_up_never_swallows_unpaired_release_and_keeps_fullscreen_remote_unstick_exceptions() {
+    // Paired swallow (WM_KEYDOWN was swallowed) or queued synthetic [0xE8, Win-up]: swallow real release and open Start.
+    assert_eq!(lone_win_up_action(true, false, false, false, false), WinUpAction::OpenAndSwallow);
+    assert_eq!(lone_win_up_action(true, false, true, false, false), WinUpAction::OpenAndSwallow);
+    assert_eq!(lone_win_up_action(false, true, false, false, false), WinUpAction::OpenAndSwallow);
+    assert_eq!(lone_win_up_action(false, true, true, false, false), WinUpAction::OpenAndSwallow);
 
-    // SENDINPUT_BLOCKED on normal desktop (with or without Explorer, #5205): swallow orphan key-up and open WinRust Start.
-    assert_eq!(lone_win_up_action(false, false, false, false), WinUpAction::OpenAndSwallow);
+    // Unpaired release (!swallowed_down && !queued): NEVER swallow hardware WM_KEYUP (would strand Win down in win32k).
+    assert_eq!(lone_win_up_action(false, false, false, false, false), WinUpAction::OpenAndPass);
+    // #3152 unstick tap (sys_down was true at key-down): pass hardware WM_KEYUP cleanly without opening Start.
+    assert_eq!(lone_win_up_action(false, false, false, false, true), WinUpAction::Pass);
+    assert_eq!(lone_win_up_action(false, false, true, false, true), WinUpAction::Pass);
 
-    // Fullscreen game with SendInput blocked and unswallowed down, or any remote desktop: pass cleanly.
-    assert_eq!(lone_win_up_action(false, false, true, false), WinUpAction::Pass);
-    assert_eq!(lone_win_up_action(false, false, false, true), WinUpAction::Pass);
-    assert_eq!(lone_win_up_action(false, true, false, true), WinUpAction::Pass);
-    assert_eq!(lone_win_up_action(true, false, false, true), WinUpAction::Pass);
-
-    // Normal unblocked kb-synth queues [0xE8, Win-up] -> swallow real release and open WinRust Start.
-    assert_eq!(lone_win_up_action(false, true, false, false), WinUpAction::OpenAndSwallow);
-    assert_eq!(lone_win_up_action(false, true, true, false), WinUpAction::OpenAndSwallow);
+    // Fullscreen game with unswallowed down and no queued release, or any remote desktop: pass cleanly.
+    assert_eq!(lone_win_up_action(false, false, true, false, false), WinUpAction::Pass);
+    assert_eq!(lone_win_up_action(false, false, false, true, false), WinUpAction::Pass);
+    assert_eq!(lone_win_up_action(false, true, false, true, false), WinUpAction::Pass);
+    assert_eq!(lone_win_up_action(true, false, false, true, false), WinUpAction::Pass);
 }

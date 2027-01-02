@@ -61,7 +61,7 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
                 crate::run::start_key::TasklistAction::Pass => return 0,
                 crate::run::start_key::TasklistAction::Swallow => return 1,
                 crate::run::start_key::TasklistAction::OpenAndSwallow => {
-                    PostMessageW(hwnd, WIN_START, 0, 0);
+                    crate::run::start_key::post_start();
                     return 1;
                 }
             }
@@ -133,7 +133,7 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
                 crate::run::start_key::TasklistAction::Pass => return DefWindowProcW(hwnd, msg, wp, lp),
                 crate::run::start_key::TasklistAction::Swallow => return 0,
                 crate::run::start_key::TasklistAction::OpenAndSwallow => {
-                    PostMessageW(hwnd, WIN_START, 0, 0);
+                    crate::run::start_key::post_start();
                     return 0;
                 }
             }

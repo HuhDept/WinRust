@@ -2,8 +2,10 @@
 
 use super::*;
 mod stale;
-pub(super) use stale::{exec_recover_release, live_fg_blocks_synth, recover_stuck_modifiers, track_alt_key, track_win_key};
-pub(crate) use stale::fg_blocks_synth;
+pub(super) use stale::{
+    exec_recover_release, live_fg_blocks_synth, modifier_tracked_down, recover_stuck_modifiers, track_alt_key, track_win_key,
+};
+pub(crate) use stale::{fg_blocks_synth, reconcile_win_on_focus};
 #[cfg(test)]
 pub(super) use stale::{reconcile_win_down, recover_alt_modifiers, should_release_stuck_alt, track_alt_state};
 
@@ -78,11 +80,16 @@ pub(crate) fn init_synth() {
                         },
                         |vk, ext| {
                             if is_recover { return exec_recover_release(vk, ext); }
-                            if live_fg_blocks_synth() {
-                                record(false, false, suppress_on_fail);
-                                return false;
-                            }
-                            let ok = masked_release(vk, ext);
+                            // Hardware WM_KEYUP was already swallowed by kb_hook: always attempt masked_release so we
+                            // never strand VK_LWIN/VK_RWIN down on a false-positive TOKEN_QUERY denial; only trip
+                            // SENDINPUT_BLOCKED if SendInput fails or silently drops under live UIPI (#5205).
+                            let sent = masked_release(vk, ext);
+                            let silent_uipi_drop = sent
+                                && matches!(vk, VK_LWIN | VK_RWIN)
+                                && GetAsyncKeyState(vk as i32) < 0
+                                && !modifier_tracked_down(vk)
+                                && live_fg_blocks_synth();
+                            let ok = sent && !silent_uipi_drop;
                             record(ok, false, suppress_on_fail);
                             ok
                         },
@@ -144,7 +151,7 @@ pub(super) unsafe fn queue_enter_switch(bar: HWND) {
 }
 
 pub(super) fn should_probe_win(fullscreen: bool, blocked: bool, already_down: bool, explorer_up: bool) -> bool {
-    explorer_up && !already_down && (fullscreen || blocked)
+    !already_down && if explorer_up { fullscreen || blocked } else { blocked && !fullscreen }
 }
 
 pub(super) fn arm_suppress(now: u64, sent: bool, fullscreen: bool) -> u64 {
@@ -157,13 +164,13 @@ pub(crate) unsafe fn suppressing_stock_start() -> bool {
 
 /// True when `exe_path` belongs to Windows' native Start menu host (`StartMenuExperienceHost.exe`).
 pub(crate) fn is_start_menu_exe(exe_path: &str) -> bool {
-    let file = exe_path.rsplit('\\').next().unwrap_or(exe_path);
+    let file = exe_path.rsplit(['\\', '/']).next().unwrap_or(exe_path);
     file.eq_ignore_ascii_case("startmenuexperiencehost.exe")
 }
 
 /// True when `exe_path` belongs to Windows' native Start menu or Search host (Windows 10/11).
 pub(crate) fn is_stock_start_exe(exe_path: &str) -> bool {
-    let file = exe_path.rsplit('\\').next().unwrap_or(exe_path);
+    let file = exe_path.rsplit(['\\', '/']).next().unwrap_or(exe_path);
     is_start_menu_exe(file)
         || file.eq_ignore_ascii_case("searchapp.exe")
         || file.eq_ignore_ascii_case("searchui.exe")
@@ -175,9 +182,7 @@ pub(crate) unsafe fn is_stock_start(w: HWND) -> bool {
 }
 
 pub(crate) unsafe fn launcher_hwnd() -> HWND {
-    let mut h: HWND = null_mut();
-    EnumWindows(Some(find_launcher), &mut h as *mut _ as LPARAM);
-    h
+    FindWindowW(wide("rs_launcher").as_ptr(), null())
 }
 
 pub(crate) unsafe fn allow_fg(w: HWND) {
@@ -211,7 +216,7 @@ pub(super) unsafe fn dispatch_touchpad_gesture(g: super::hook_match::TouchpadGes
     match g {
         super::hook_match::TouchpadGesture::Search => {
             let h = launcher_hwnd();
-            if h.is_null() { PostMessageW(BAR.load(Relaxed) as HWND, WIN_START, 0, 0); } else { show_launcher(h, LAUNCHER_SEARCH); }
+            if h.is_null() { start_key::post_start(); } else { show_launcher(h, LAUNCHER_SEARCH); }
         }
         super::hook_match::TouchpadGesture::ShowDesktop => { crate::shared::spawn(winrust_common::desktop::toggle_shortcut); }
         super::hook_match::TouchpadGesture::TaskView => { PostMessageW(BAR.load(Relaxed) as HWND, WIN_TAB, 0, 0); }

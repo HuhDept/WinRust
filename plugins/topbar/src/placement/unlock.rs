@@ -22,6 +22,7 @@ pub(crate) unsafe fn listen_unlock(hwnd: HWND) {
 /// back once things are quiet: one correction each, so a real fight with Explorer (#312) still ends.
 pub(crate) unsafe fn session_changed(hwnd: HWND, event: u32) {
     if event == WTS_SESSION_UNLOCK {
+        crate::run::reconcile_win_on_focus();
         reset_drift_gate();
         LOOK.set(0);
         SetTimer(hwnd, UNLOCK_TIMER, LOOKS[0], None);

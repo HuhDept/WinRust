@@ -207,10 +207,7 @@ pub(crate) unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wp: WPARAM,
             crate::run::start_key::TasklistAction::Pass => {}
             crate::run::start_key::TasklistAction::Swallow => return 0,
             crate::run::start_key::TasklistAction::OpenAndSwallow => {
-                let bar = BAR.load(Relaxed) as HWND;
-                if !bar.is_null() {
-                    PostMessageW(bar, WIN_START, 0, 0);
-                }
+                crate::run::start_key::post_start();
                 return 0;
             }
         }
