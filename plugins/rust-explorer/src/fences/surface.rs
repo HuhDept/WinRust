@@ -221,16 +221,69 @@ impl Drop for Scratch {
 /// Decodes the signed client x/y packed into a mouse message's lParam. Both halves must be extracted independently.
 pub(crate) fn mouse_point(lp: LPARAM) -> POINT { POINT { x: lp as i16 as i32, y: (lp >> 16) as i16 as i32 } }
 
-/// Keeps a fence just above its desktop owner but below every ordinary application window. An owned popup can be
-/// raised by activation/focus on its own. `HWND_BOTTOM` joins the owner's z-order group, so it must NOT be combined
-/// with `SWP_NOOWNERZORDER`: that placed the popup below the desktop and made it disappear. Windows needs a second
-/// pass when the popup was previously below its owner; verify the adjacency and retry until the desktop is next below.
-pub(crate) fn lower_fence(h: HWND) {
+/// Returns true for Windows desktop/taskbar shell window classes that should be skipped when scanning Z-order.
+pub(crate) fn is_shell_window_class(utf16: &[u16]) -> bool {
+    let name = String::from_utf16_lossy(utf16);
+    matches!(name.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
+}
+
+/// Finds the lowest visible non-desktop, non-sibling-fence application window currently below `h` (before reaching
+/// its desktop `owner`). Returns `None` if `h` is already below every ordinary application window.
+pub(crate) fn lowest_app_below(h: HWND) -> Option<HWND> {
     unsafe {
         let owner = GetWindow(h, GW_OWNER);
-        for _ in 0..2 {
-            let _ = SetWindowPos(h, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-            if !owner.is_null() && GetWindow(h, GW_HWNDNEXT) == owner { break; }
+        let mut cur = GetWindow(h, GW_HWNDNEXT);
+        let mut lowest_app: Option<HWND> = None;
+        let mut steps = 0;
+        while !cur.is_null() && steps < 256 {
+            if !owner.is_null() && cur == owner { break; }
+            if IsWindowVisible(cur) != 0 {
+                let cur_owner = GetWindow(cur, GW_OWNER);
+                let same_desktop_group = (!owner.is_null() && cur_owner == owner) || cur_owner == h;
+                if !same_desktop_group {
+                    let mut rc = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+                    if GetWindowRect(cur, &mut rc) != 0 && rc.right > rc.left && rc.bottom > rc.top {
+                        let mut cls = [0u16; 32];
+                        let n = GetClassNameW(cur, cls.as_mut_ptr(), cls.len() as i32);
+                        if !is_shell_window_class(&cls[..n.max(0) as usize]) {
+                            lowest_app = Some(cur);
+                        }
+                    }
+                }
+            }
+            cur = GetWindow(cur, GW_HWNDNEXT);
+            steps += 1;
+        }
+        lowest_app
+    }
+}
+
+/// Keeps a fence just above its desktop owner and below every ordinary application window without calling
+/// `HWND_BOTTOM`, which can make DWM momentarily drop an owned popup behind the desktop for a frame before bouncing
+/// it back above its owner (causing periodic flicker).
+pub(crate) fn lower_fence(h: HWND) {
+    if let Some(target) = lowest_app_below(h) {
+        unsafe {
+            let _ = SetWindowPos(h, target, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         }
     }
+}
+
+/// Clamps a `WM_WINDOWPOSCHANGING` z-order change to sit directly behind the lowest app below `h` (or keeps the
+/// current z-order when none exists) so DWM never momentarily drops the fence behind the desktop.
+pub(crate) unsafe fn clamp_fence_zorder(h: HWND, lp: LPARAM) {
+    if lp == 0 { return; }
+    unsafe {
+        let pos = &mut *(lp as *mut WINDOWPOS);
+        if pos.flags & SWP_NOZORDER == 0 {
+            if let Some(target) = lowest_app_below(h) { pos.hwndInsertAfter = target; }
+            else { pos.flags |= SWP_NOZORDER; }
+        }
+    }
+}
+
+/// Repaints a layered fence immediately on `WM_SIZE` only when its dimensions actually changed, then validates the
+/// region so no redundant follow-up `WM_PAINT` fires.
+pub(crate) unsafe fn sync_fence_size(h: HWND, i: usize, wp: WPARAM, lp: LPARAM) {
+    if note_size(h, i, wp, lp) && !PRESENTING.get() { unsafe { paint(h, i); ValidateRect(h, ptr::null()); } }
 }

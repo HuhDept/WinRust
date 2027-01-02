@@ -98,12 +98,18 @@ pub(crate) fn place_own(me: &Path, dst: &Path, place_missing: &impl Fn(&Path, &P
 }
 
 fn fetch_manifest(base: &str, work: &Path, key: &str, transport: &impl ReleaseTransport) -> Result<Manifest, String> {
-    let (mt, ms) = (work.join("manifest.txt"), work.join("manifest.sig"));
-    transport.fetch(&format!("{base}/latest/download/manifest.txt"), &mt)?;
-    transport.fetch(&format!("{base}/latest/download/manifest.sig"), &ms)?;
+    let (txt, sig_name) = winrust_common::install::stable_manifest_names().ok_or_else(winrust_common::install::no_release_for_cpu)?;
+    let (mt, ms) = (work.join(txt), work.join(sig_name));
+    transport.fetch(&format!("{base}/latest/download/{txt}"), &mt)?;
+    transport.fetch(&format!("{base}/latest/download/{sig_name}"), &ms)?;
     let text = fs::read(&mt).map_err(|e| e.to_string())?;
     let sig = fs::read_to_string(&ms).map_err(|e| e.to_string())?;
-    verify(&text, &sig, key)
+    let m = verify(&text, &sig, key)?;
+    let own = winrust_common::install::stable_installer_asset();
+    if m.files.iter().any(|(_, n)| matches!(n.as_str(), "WinRust.exe" | "WinRust-arm64.exe") && Some(n.as_str()) != own) {
+        return Err("manifest targets a different CPU architecture".into());
+    }
+    Ok(m)
 }
 
 /// Fetches and verifies the latest signed manifest, returning its version string when newer than `current_ver`
@@ -224,13 +230,11 @@ pub(crate) fn check_release_with_policy(
         // Record the previous release in plugins.txt before advancing version.txt so an interrupted first Stage 2
         // does not leave plugins.txt missing and make installed_version() report the new launcher version (#3314).
         let pfile = cfg.home.join("plugins.txt");
-        if fs::read_to_string(&pfile).ok().is_none_or(|s| s.trim().is_empty()) {
-            if let (Some(prev), Some(prev_v)) = (recorded_text.as_deref(), recorded.as_deref()) {
-                if prev_v < new_v.as_slice() {
+        if fs::read_to_string(&pfile).ok().is_none_or(|s| s.trim().is_empty())
+            && let (Some(prev), Some(prev_v)) = (recorded_text.as_deref(), recorded.as_deref())
+                && prev_v < new_v.as_slice() {
                     fs::write(&pfile, prev).map_err(|e| format!("{msg}; plugins.txt: {e}"))?;
                 }
-            }
-        }
         fs::write(&vfile, &m.version).map_err(|e| format!("{msg}; version.txt: {e}"))?; // failed files are retried: the version is recorded only when all went through
         Ok(msg)
     } else {

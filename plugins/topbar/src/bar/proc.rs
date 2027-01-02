@@ -31,7 +31,7 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             i18n::style::broadcast();
         }
     }
-    if (msg == WM_THEMECHANGED || (msg == WM_SETTINGCHANGE && wp == 0)) && i18n::style::refresh_windows_look() {
+    if (msg == WM_THEMECHANGED || msg == 0x0320 || (msg == WM_SETTINGCHANGE && wp == 0)) && i18n::style::refresh_windows_look() {
         // A saved look can change the bar's shape and opacity too, not just its RGB palette.
         winrust_common::dwrite::invalidate_formats();
         icon_contrast::clear_cache(); tray_grid::invalidate();
@@ -109,7 +109,7 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             dim::wake(hwnd);
             // a game can sit topmost over a bar that never hid: raise the bar with the flyout that owns it
             let (main, all) = fullscreen::raise_bars_for(fly::open_kind(), fly::open_on(crate::barmon::hmon()));
-            if main { SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
+            if main { fullscreen::raise_bar_topmost(hwnd); }
             if all { crate::second::raise(); }
         }
         WIN_START => {
@@ -199,8 +199,8 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         CALLBACK => {
             if wp == ABN_FULLSCREENAPP as usize {
                 fs_update(hwnd);
-            } else if wp == ABN_POSCHANGED as usize && (placement::explorer_appbar::manages_hwnd(hwnd) || work_area_drifted()) && may_fix_drift() {
-                placement::explorer_appbar::invalidate_pos(hwnd); place(hwnd);
+            } else if wp == ABN_POSCHANGED as usize && (BAR_SCREEN.get() != barmon::rect() || work_area_drifted()) && may_fix_drift() {
+                fix_work_area_drift(hwnd);
             }
         }
         WM_DPICHANGED => {
@@ -269,7 +269,7 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             }
             second::release(); paint::start_icon::release();
             release_host(hwnd); touchpad::give_back(); system_theme::restore_at_exit();
-            show_taskbar(OLD_STATE.get());
+            show_taskbar(Some(OLD_STATE.get()));
             forget_taskbar_state();
             rec::finish(); // a recording's file does not play until it is closed
             announce(); // icons go back to explorer's tray
@@ -281,6 +281,10 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
 }
 
 unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
+    let motion_before = winrust_common::motion::enabled();
+    winrust_common::motion::refresh();
+    let motion_after = winrust_common::motion::enabled();
+    let motion_changed = motion_before != motion_after;
     let rd = |f: &str| std::fs::read_to_string(options::appdata_file(f)).ok().and_then(|s| s.trim().parse::<u32>().ok());
     let raw = OPTS.map(|(_, f)| rd(f));
     let mut next = raw.map(|v| v.unwrap_or(0));
@@ -301,12 +305,12 @@ unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
     if diff(Opt::NoEmoji) && next[Opt::NoEmoji as usize] != 0 { emoji::close(); }
     if diff(Opt::NoDeviceBattery) { devbat::on_opt_change(next[Opt::NoDeviceBattery as usize] != 0); }
     if diff(Opt::CpuWidget) || diff(Opt::MemWidget) || diff(Opt::GpuWidget) || diff(Opt::VramWidget) || diff(Opt::NetWidget) || diff(Opt::CompactStats) { widgets::poll(); }
-    if diff(Opt::AppIconPx) { reload_icons(); }
+    if diff(Opt::AppIconPx) || diff(Opt::IconHover) { reload_icons(); }
     let moved = barmon::apply(); // another monitor for the main bar
     if moved { apply_main_scale(main_bar_scale()); refresh_windows(); }
     if hint == 1 { island::preview_size(next[Opt::IslandAlertSize as usize]); } else { island::update(); }
     if diff(Opt::NeverCombine) || diff(Opt::SideTitles) || diff(Opt::AppIconPx) || diff(Opt::JoinCopies) { refresh_buttons(); }
     if diff(Opt::NotifySide) || diff(Opt::NoToasts) || diff(Opt::FloatDock) { notify_ui::on_theme_changed(); }
     sync_glass_diffs(&old, &next); second::invalidate();
-    if second::follow_settings() | clock_changed | start_icon_changed | moved || old != next { relook(true); }
+    if motion_changed || second::follow_settings() | clock_changed | start_icon_changed | moved || old != next { relook(true); }
 }

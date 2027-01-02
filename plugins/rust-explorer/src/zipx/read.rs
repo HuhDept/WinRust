@@ -127,51 +127,37 @@ pub fn safe_path(out: &Path, name: &str) -> Result<Option<PathBuf>, String> {
     Ok(any.then_some(p))
 }
 
-/// One row of an archive browsed like a folder.
+/// One row of an archive browsed like a folder (`time`: Windows FILETIME ticks, 0 for none).
 pub struct Item {
     pub name: String,
     pub dir: bool,
     pub size: u64,
-    pub time: (u16, u16),
+    pub time: u64,
 }
 
 /// What is directly inside the folder `inner` ('/' separated, "" = the top) of the archive. Folders that exist only as a part
 /// of a file's path are listed too.
 pub fn list_dir(archive: &Path, inner: &str) -> Result<Vec<Item>, String> {
-    let mut f = fs::File::open(archive).map_err(|e| e.to_string())?;
-    let prefix = if inner.is_empty() { String::new() } else { format!("{}/", inner.trim_matches('/')) };
-    let mut rows = std::collections::BTreeMap::<String, _>::new();
-    central_directory(&mut f, |name, e| {
-        let normalized;
-        let name = if name.contains('\\') {
-            normalized = name.replace('\\', "/");
-            normalized.as_str()
-        } else { name.as_ref() };
-        let (path, direct) = entry_path(name);
-        let Some(rest) = path.strip_prefix(&prefix) else { return };
-        let mut parts = rest.splitn(2, '/');
-        let Some(first) = parts.next().filter(|n| !n.is_empty()) else { return };
-        let (dir, size, time, exact) = match rows.get_mut(first) {
-            Some(row) => row,
-            None => rows.entry(first.to_owned()).or_insert((false, 0, (0, 0x21), false)),
+    if !super::browse::is_zip(archive) {
+        return if super::browse::is_7z(archive) {
+            super::browse::list_7z(archive, inner)
+        } else {
+            super::browse::list_tar_rar(archive, inner)
         };
-        if let Some(s) = parts.next() {
-            *dir = true;
-            if s.trim_end_matches('/').is_empty() { *time = e.time; }
-        } else if direct || !*exact {
-            *exact = direct;
-            *size = e.usize;
-            *time = e.time;
-        }
+    }
+    let mut f = fs::File::open(archive).map_err(|e| e.to_string())?;
+    let mut listing = super::browse::DirListing::new(inner);
+    central_directory(&mut f, |name, e| {
+        listing.add(name.as_ref(), false, e.usize, dos_to_filetime(e.time));
     }).map_err(|e| e.to_string())?;
-    Ok(rows.into_iter().map(|(name, (dir, size, time, _))| Item { name, dir, size, time }).collect())
+    Ok(listing.finish())
 }
 
-/// `C:\a\b.zip\x\y` -> (`C:\a\b.zip`, "x/y"): a path that goes into a .zip FILE (so it is no real folder path). The
-/// archive itself gives ("", ...).
+/// `C:\a\b.zip\x\y` -> (`C:\a\b.zip`, "x/y"): a path that goes into a supported archive FILE (so it is no real folder path).
+/// The archive itself gives ("", ...).
 pub fn split_zip(p: &Path) -> Option<(PathBuf, String)> {
     let anc: Vec<&Path> = p.ancestors().collect();
-    let a = anc.iter().rev().find(|a| a.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) && a.is_file())?;
+    let a = anc.iter().rev().find(|a| crate::jobs::is_archive(a) && a.is_file())?;
     let inner = p.strip_prefix(a).ok()?.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/");
     Some((a.to_path_buf(), inner))
 }
@@ -195,6 +181,13 @@ pub fn extract_some(archive: &Path, names: &[String], out: &Path) -> Result<(), 
 
 /// `extract_some` with progress: `total` gets the unpacked size once, `step` every chunk (false cancels).
 pub fn extract_some_with(archive: &Path, names: &[String], out: &Path, total: impl FnOnce(u64), step: impl FnMut(u64) -> bool) -> Result<(), String> {
+    if !super::browse::is_zip(archive) {
+        return if super::browse::is_7z(archive) {
+            super::browse::extract_some_7z(archive, names, out, total, step)
+        } else {
+            super::browse::extract_some_tar_rar(archive, names, out, total, step)
+        };
+    }
     extract_where(archive, out, Some(names), total, step)
 }
 

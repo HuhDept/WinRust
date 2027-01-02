@@ -51,13 +51,18 @@ pub(in crate::fly::draw) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn 
     }
     // quick access: the favourites as tiles, a hairline under them
     if fav_on() {
+        let drag_ai = PIN_DRAG.get().filter(|d| d.active).and_then(|d| match d.src {
+            PinDragSrc::MacFav { ai, .. } => Some(ai),
+            _ => None,
+        });
         let names: Vec<(String, Vec<u16>)> = { let a = APPS.lock().unwrap(); rs.iter().filter_map(|(_, x)| if let Act::Fav(i) = x { a.get(*i).map(|e| (e.name.clone(), e.path.clone())) } else { None }).collect() };
         let mut n = 0;
         for (rc, a) in &rs {
-            let Act::Fav(_) = *a else { continue };
+            let Act::Fav(ai) = *a else { continue };
             let Some(app) = names.get(n) else { break };
             n += 1;
-            crate::mac::wash(dc, *rc, if hot(*a) { 0.09 } else { 0.0 }, sc(14));
+            let wash = if drag_ai == Some(ai) { 0.18 } else if drag_ai.is_none() && hot(*a) { 0.09 } else { 0.0 };
+            crate::mac::wash(dc, *rc, wash, sc(14));
             let sz = sc(44);
             let ic = ICONS.with_borrow_mut(|m| *m.entry(app.1.clone()).or_insert_with(|| lnk_icon_at(&app.1, sz.max(sc(48)).max(icon_px()))));
             let ix = (rc.left + rc.right - sz) / 2;
@@ -98,7 +103,7 @@ pub(in crate::fly::draw) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn 
             SelectObject(dc, f_link);
             text(dc, glyph, RECT { left: rc.left + sc(6), right: rc.left + sc(28), ..rc }, if hot(*a) { icon_ink() } else { mix(icon_ink(), pal().dim, 0.6) }, DT_CENTER);
             SelectObject(dc, f_small);
-            text(dc, winrust_common::tables::extra(en, t!(ru, en, ja: ja, pt: pt, zh: zh)), RECT { left: rc.left + sc(34), right: rc.right - sc(4), ..rc }, if hot(*a) { pal().text } else { mix(pal().text, pal().dim, 0.25) }, DT_LEFT | DT_END_ELLIPSIS);
+            text(dc, winrust_common::tables::pick(ru, en, ja, pt, zh), RECT { left: rc.left + sc(34), right: rc.right - sc(4), ..rc }, if hot(*a) { pal().text } else { mix(pal().text, pal().dim, 0.25) }, DT_LEFT | DT_END_ELLIPSIS);
         }
         SelectObject(dc, f_txt);
         DeleteObject(f_link);

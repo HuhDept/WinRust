@@ -113,6 +113,11 @@ fn start_app_query(start: Option<usize>, arg: Option<&str>) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
+/// Whether cold launch in full mode should auto-focus the sidebar search field.
+fn should_autofocus_search(mini_active: bool, has_app_query: bool, has_modal: bool) -> bool {
+    !mini_active && !has_app_query && !has_modal
+}
+
 fn main() {
     winrust_common::crash::log_panics("rust-settings");
     let args: Vec<String> = winrust_common::launch::args().collect();
@@ -150,11 +155,10 @@ fn main() {
         return ext::night_helper(); // the colour filter's background process, see ext.rs
     }
     // the bar's quick settings tile switches the same filter as the Display page
-    if let [_, cmd, k] = &args[..] {
-        if cmd == "--nightset" {
+    if let [_, cmd, k] = &args[..]
+        && cmd == "--nightset" {
             std::process::exit(if k.parse().is_ok_and(ext::set_night) { 0 } else { 1 });
         }
-    }
     let arg1 = args.get(1).map(String::as_str);
     let start = start_page(arg1);
     let app_query = start_app_query(start, args.get(2).map(String::as_str));
@@ -218,14 +222,13 @@ fn main() {
         UpdateWindow(hwnd);
         // Win+I is handled by the bar's keyboard hook, so showing alone may not grant focus (#3417).
         winrust_common::fg::force(hwnd);
-        if let Some(ver) = apply_ver {
-            if winrust_common::install::filter_stable_release(
+        if let Some(ver) = apply_ver
+            && winrust_common::install::filter_stable_release(
                 Some(ver.clone()), winrust_common::install::installed_version().as_deref(),
                 winrust_common::install::dev_wait_baseline().as_deref(), winrust_common::install::update_channel(),
             ).is_some() {
                 run_winrust_apply(ver);
             }
-        }
         if !mini::active() { overview::refresh(); bt::refresh(ping); }
         if let Some(page) = start {
             goto(hwnd, page); // reads the page fresh and starts what it needs (a Wi-Fi scan, the Bluetooth lists)
@@ -234,6 +237,10 @@ fn main() {
             if let Some(q) = app_query.as_deref() {
                 apply_app_query(hwnd, q);
             }
+        }
+        let has_modal = APP.with_borrow(|a| a.prompt.is_some() || a.pick.is_some());
+        if should_autofocus_search(mini::active(), app_query.is_some(), has_modal) {
+            sidebar::focus_search(hwnd);
         }
         if !mini::active() { SetTimer(hwnd, 2, 4000, None); SetTimer(hwnd, FILL_TIMER, 10, None); }
         let mut m: MSG = std::mem::zeroed();
@@ -421,5 +428,14 @@ mod tests {
         filter_apps(&mut c, "Portable Tool");
         assert!(!fallback_unmatched_auto_query(&mut c, &apps));
         assert_eq!(c.app_query, "portable tool");
+    }
+
+    #[test]
+    fn cold_launch_autofocus_search_requires_full_mode_without_app_query_or_modal() {
+        assert!(should_autofocus_search(false, false, false));
+        assert!(!should_autofocus_search(true, false, false));
+        assert!(!should_autofocus_search(false, true, false));
+        assert!(!should_autofocus_search(false, false, true));
+        assert!(!should_autofocus_search(true, true, true));
     }
 }

@@ -247,6 +247,96 @@ pub struct TextEngine {
     /// shows from the last frame is no longer valid.
     pub(crate) atlas_reset: bool,
     grown: bool,
+    all_system_fonts_loaded: bool,
+}
+
+/// System font database and chosen interface families loaded off the main thread.
+pub(crate) struct LoadedFonts {
+    db: fontdb::Database,
+    sans: String,
+    mono: String,
+    all_system_fonts_loaded: bool,
+}
+
+fn pick_families(db: &fontdb::Database) -> (String, String) {
+    let has = |name: &str| db.faces().any(|f| f.families.iter().any(|x| x.0 == name));
+    let pick = |names: &[&str]| names.iter().find(|n| has(n)).map(|n| (*n).to_string());
+    // The platform's own interface font, so text matches other native apps.
+    let sans = pick(&[
+        "SF Pro Text",
+        ".SF NS",
+        "Inter",
+        "Segoe UI Variable",
+        "Segoe UI",
+        "Cantarell",
+        "Noto Sans",
+        "DejaVu Sans",
+        "Arial",
+    ])
+    .unwrap_or_else(|| "sans-serif".into());
+    let mono = pick(&[
+        "SF Mono",
+        "Cascadia Mono",
+        "Consolas",
+        "JetBrains Mono",
+        "Menlo",
+        "DejaVu Sans Mono",
+    ])
+    .unwrap_or_else(|| "monospace".into());
+    (sans, mono)
+}
+
+#[cfg(windows)]
+fn load_windows_core_fonts(db: &mut fontdb::Database) {
+    let windir = std::env::var_os("WINDIR")
+        .filter(|v| !v.is_empty())
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from(r"C:\Windows"));
+    let fonts_dir = windir.join("Fonts");
+    const SYSTEM_FONTS: &[&str] = &[
+        "InterVariable.ttf",
+        "Inter-Regular.ttf",
+        "Inter-Medium.ttf",
+        "Inter-SemiBold.ttf",
+        "Inter-Bold.ttf",
+        "SegUIVar.ttf",
+        "segoeui.ttf",
+        "segoeuib.ttf",
+        "segoeuii.ttf",
+        "segoeuiz.ttf",
+        "segoeuil.ttf",
+        "segoeuisl.ttf",
+        "seguisb.ttf",
+        "seguisbi.ttf",
+        "CascadiaMono.ttf",
+        "consola.ttf",
+        "consolab.ttf",
+        "consolai.ttf",
+        "consolaz.ttf",
+        "seguiemj.ttf",
+        "seguisym.ttf",
+        "arial.ttf",
+    ];
+    for name in SYSTEM_FONTS {
+        let _ = db.load_font_file(fonts_dir.join(name));
+    }
+    if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
+        let user_fonts = std::path::PathBuf::from(local_app_data)
+            .join("Microsoft")
+            .join("Windows")
+            .join("Fonts");
+        const USER_FONTS: &[&str] = &[
+            "InterVariable.ttf",
+            "Inter-Regular.ttf",
+            "Inter-Medium.ttf",
+            "Inter-SemiBold.ttf",
+            "Inter-Bold.ttf",
+            "CascadiaMono.ttf",
+        ];
+        for name in USER_FONTS {
+            let _ = db.load_font_file(user_fonts.join(name));
+        }
+    }
 }
 
 impl Default for TextEngine {
@@ -256,36 +346,41 @@ impl Default for TextEngine {
 }
 
 impl TextEngine {
-    /// Loads the system fonts and picks the interface font of the platform.
-    pub fn new() -> Self {
+    /// Loads the platform fonts into a `Send` bundle so windowed startup can
+    /// overlap font discovery with GPU initialization.
+    pub(crate) fn load_fonts() -> LoadedFonts {
         let mut db = fontdb::Database::new();
-        db.load_system_fonts();
-        let has =
-            |db: &fontdb::Database, name: &str| db.faces().any(|f| f.families.iter().any(|x| x.0 == name));
-        let pick =
-            |db: &fontdb::Database, names: &[&str]| names.iter().find(|n| has(db, n)).map(|n| n.to_string());
-        // The platform's own interface font, so text matches other native apps.
-        let sans = pick(
-            &db,
-            &[
-                "SF Pro Text",
-                ".SF NS",
-                "Inter",
-                "Segoe UI Variable",
-                "Segoe UI",
-                "Cantarell",
-                "Noto Sans",
-                "DejaVu Sans",
-                "Arial",
-            ],
-        )
-        .unwrap_or_else(|| "sans-serif".into());
-        let mono = pick(
-            &db,
-            &["SF Mono", "Cascadia Mono", "Consolas", "JetBrains Mono", "Menlo", "DejaVu Sans Mono"],
-        )
-        .unwrap_or_else(|| "monospace".into());
-        let mut fonts = FontSystem::new_with_locale_and_db("en-US".into(), db);
+        #[cfg(windows)]
+        let all_system_fonts_loaded = {
+            load_windows_core_fonts(&mut db);
+            let (sans, mono) = pick_families(&db);
+            if db.is_empty() || sans == "sans-serif" || mono == "monospace" {
+                db.load_system_fonts();
+                true
+            } else {
+                false
+            }
+        };
+        #[cfg(not(windows))]
+        let all_system_fonts_loaded = {
+            db.load_system_fonts();
+            true
+        };
+        let (sans, mono) = pick_families(&db);
+        LoadedFonts { db, sans, mono, all_system_fonts_loaded }
+    }
+
+    pub(crate) fn empty() -> Self {
+        Self::from_loaded(LoadedFonts {
+            db: fontdb::Database::new(),
+            sans: "sans-serif".into(),
+            mono: "monospace".into(),
+            all_system_fonts_loaded: false,
+        })
+    }
+
+    pub(crate) fn from_loaded(loaded: LoadedFonts) -> Self {
+        let mut fonts = FontSystem::new_with_locale_and_db("en-US".into(), loaded.db);
         let buffer = Buffer::new(&mut fonts, Metrics::new(16.0, 20.0));
         Self {
             fonts,
@@ -296,8 +391,8 @@ impl TextEngine {
             shelf: Shelf::new(ATLAS_SIZE),
             sprite_shelf: Shelf::new(SPRITE_ATLAS_SIZE),
             uploads: Vec::new(),
-            sans,
-            mono,
+            sans: loaded.sans,
+            mono: loaded.mono,
             frame: 0,
             full: false,
             fresh: false,
@@ -307,7 +402,22 @@ impl TextEngine {
             atlas_size: ATLAS_SIZE,
             atlas_reset: false,
             grown: false,
+            all_system_fonts_loaded: loaded.all_system_fonts_loaded,
         }
+    }
+
+    pub(crate) fn install_loaded(&mut self, loaded: LoadedFonts) {
+        self.fonts = FontSystem::new_with_locale_and_db("en-US".into(), loaded.db);
+        self.buffer = Buffer::new(&mut self.fonts, Metrics::new(16.0, 20.0));
+        self.sans = loaded.sans;
+        self.mono = loaded.mono;
+        self.all_system_fonts_loaded = loaded.all_system_fonts_loaded;
+        self.layouts.clear();
+    }
+
+    /// Loads the system fonts and picks the interface font of the platform.
+    pub fn new() -> Self {
+        Self::from_loaded(Self::load_fonts())
     }
 
     /// Adds a font file. Its family becomes available by name.
@@ -393,6 +503,12 @@ impl TextEngine {
         b.set_size(st.wrap.map(|w| w * ppp), None);
         b.set_text(text, &attrs, Shaping::Advanced, align);
         b.shape_until_scroll(&mut self.fonts, false);
+        if !self.all_system_fonts_loaded && needs_system_font_fallback(b, text) {
+            self.all_system_fonts_loaded = true;
+            self.fonts.db_mut().load_system_fonts();
+            b.set_text(text, &attrs, Shaping::Advanced, align);
+            b.shape_until_scroll(&mut self.fonts, false);
+        }
 
         // Byte offset of each source line in the full text.
         let line_start = source_line_starts(text);
@@ -560,8 +676,36 @@ fn source_line_starts(text: &str) -> Vec<usize> {
     starts
 }
 
+fn needs_system_font_fallback(buffer: &Buffer, text: &str) -> bool {
+    buffer.layout_runs().any(|r| r.glyphs.iter().any(|g| g.glyph_id == 0))
+        || (!text.trim().is_empty() && buffer.layout_runs().all(|r| r.glyphs.is_empty()))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn pick_families_falls_back_on_empty_database() {
+        let db = fontdb::Database::new();
+        let (sans, mono) = pick_families(&db);
+        assert_eq!(sans, "sans-serif");
+        assert_eq!(mono, "monospace");
+    }
+
+    #[test]
+    fn empty_text_engine_installs_loaded_fonts() {
+        let mut t = TextEngine::empty();
+        assert_eq!(t.sans, "sans-serif");
+        assert_eq!(t.mono, "monospace");
+        let loaded = TextEngine::load_fonts();
+        let expected_sans = loaded.sans.clone();
+        let expected_mono = loaded.mono.clone();
+        t.install_loaded(loaded);
+        assert_eq!(t.sans, expected_sans);
+        assert_eq!(t.mono, expected_mono);
+        let l = t.layout("Hello", &TextStyle::new(16.0));
+        assert!(!l.glyphs.is_empty());
+    }
+
     use super::*;
 
     #[test]

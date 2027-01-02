@@ -5,7 +5,7 @@
 //! Only a window that already exists when the app calls is found: when there is none, Windows starts the folder's handler and
 //! waits 20 s for a window of its own that never comes. So the always-running desktop process also registers stand-ins for
 //! the common folders (Downloads...); their `SelectItem` opens a real window on the file.
-use std::{cell::RefCell, ffi::c_void, os::windows::ffi::OsStrExt, path::{Path, PathBuf}, sync::Mutex};
+use std::{cell::RefCell, ffi::c_void, os::windows::ffi::OsStrExt, path::{Path, PathBuf}, sync::{Arc, Mutex, OnceLock}};
 use windows::{core::*, Win32::{Foundation::*, System::{Com::*, Ole::*, Variant::*}, UI::{Controls::*, Shell::{Common::ITEMIDLIST, *}, WindowsAndMessaging::*}}};
 
 struct Reg { sw: IShellWindows, cookie: i32, live: bool, desktop_pidl: bool } // live: the window whose folder changes (not a stand-in)
@@ -102,8 +102,49 @@ fn publish_both(dir: &Path, publish: impl FnMut(bool) -> bool, notify: impl FnOn
     published == [true, true]
 }
 
-pub fn navigated(hwnd: isize, dir: &Path) -> bool {
-    if crate::desk() || hwnd == 0 { return false; }
+#[derive(Default)]
+struct WorkerState {
+    pending: Option<(isize, PathBuf)>,
+    revoke: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum WorkerAction {
+    Idle,
+    Navigate(isize, PathBuf),
+    Revoke,
+}
+
+impl WorkerState {
+    fn queue_navigate(&mut self, hwnd: isize, dir: PathBuf) {
+        self.pending = Some((hwnd, dir));
+    }
+
+    fn queue_revoke(&mut self) {
+        self.pending = None;
+        self.revoke = true;
+    }
+
+    fn take_work(&mut self) -> WorkerAction {
+        if self.revoke {
+            self.revoke = false;
+            WorkerAction::Revoke
+        } else if let Some((hwnd, dir)) = self.pending.take() {
+            WorkerAction::Navigate(hwnd, dir)
+        } else {
+            WorkerAction::Idle
+        }
+    }
+}
+
+struct ShellWorker {
+    state: Arc<Mutex<WorkerState>>,
+    event: isize, // auto-reset Win32 event HANDLE, valid for process lifetime
+}
+
+static WORKER: OnceLock<Option<ShellWorker>> = OnceLock::new();
+
+fn publish_live(hwnd: isize, dir: &Path) -> bool {
     publish_both(dir, |desktop_pidl| {
         // Take just this live registration out while calling COM. Leave resident stand-ins alone.
         let live = REG.with_borrow_mut(|rs| rs.iter().position(|r| r.live && r.desktop_pidl == desktop_pidl).map(|i| rs.swap_remove(i)));
@@ -118,8 +159,115 @@ pub fn navigated(hwnd: isize, dir: &Path) -> bool {
     }, || pulse_registered(hwnd))
 }
 
-pub(super) fn revoke() {
+fn worker() -> Option<&'static ShellWorker> {
+    WORKER.get_or_init(|| {
+        use windows_sys::Win32::{
+            Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0, WAIT_TIMEOUT},
+            System::Threading::{CreateEventW, INFINITE},
+            UI::WindowsAndMessaging::{
+                DispatchMessageW, IsWindow, MSG, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx,
+                PM_REMOVE, PeekMessageW, QS_ALLINPUT, TranslateMessage,
+            },
+        };
+        const RETRY_MS: u32 = 2_000;
+        const MAX_RETRIES: u8 = 3;
+        let ev = unsafe { CreateEventW(std::ptr::null(), 0, 0, std::ptr::null()) };
+        if ev.is_null() { return None; }
+        let state = Arc::new(Mutex::new(WorkerState::default()));
+        let worker_state = state.clone();
+        let ev_raw = ev as isize;
+        let spawned = std::thread::Builder::new().name("shellwin".into()).spawn(move || {
+            let _com = unsafe { crate::actions::ComGuard::init_sta() };
+            // Declared after `_com` so COM proxies in `REG` always revoke before `CoUninitialize`, even on unwind.
+            struct RevokeOnDrop;
+            impl Drop for RevokeOnDrop {
+                fn drop(&mut self) { revoke_local(); }
+            }
+            let _revoke = RevokeOnDrop;
+            let event = ev_raw as HANDLE;
+            let mut retry: Option<(isize, PathBuf, u8)> = None;
+            loop {
+                unsafe {
+                    let mut msg: MSG = std::mem::zeroed();
+                    while PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
+                        TranslateMessage(&msg);
+                        DispatchMessageW(&msg);
+                    }
+                }
+                let action = worker_state.lock().unwrap_or_else(|e| e.into_inner()).take_work();
+                match action {
+                    WorkerAction::Revoke => {
+                        retry = None;
+                        revoke_local();
+                        continue;
+                    }
+                    WorkerAction::Navigate(hwnd, dir) => {
+                        retry = None;
+                        if unsafe { IsWindow(hwnd as _) } == 0 {
+                            revoke_local();
+                            continue;
+                        }
+                        let ok = publish_live(hwnd, &dir);
+                        let revoked = worker_state.lock().unwrap_or_else(|e| e.into_inner()).revoke;
+                        if revoked || unsafe { IsWindow(hwnd as _) } == 0 {
+                            revoke_local();
+                        } else if !ok {
+                            retry = Some((hwnd, dir, MAX_RETRIES));
+                        }
+                        continue;
+                    }
+                    WorkerAction::Idle => {}
+                }
+                let timeout = if retry.is_some() { RETRY_MS } else { INFINITE };
+                let wait = unsafe { MsgWaitForMultipleObjectsEx(1, &event, timeout, QS_ALLINPUT, MWMO_INPUTAVAILABLE) };
+                if wait == WAIT_TIMEOUT {
+                    if let Some((hwnd, dir, left)) = retry.take() {
+                        if left > 0 && unsafe { IsWindow(hwnd as _) } != 0 {
+                            let ok = publish_live(hwnd, &dir);
+                            let revoked = worker_state.lock().unwrap_or_else(|e| e.into_inner()).revoke;
+                            if revoked || unsafe { IsWindow(hwnd as _) } == 0 {
+                                revoke_local();
+                            } else if !ok && left > 1 {
+                                retry = Some((hwnd, dir, left - 1));
+                            }
+                        } else {
+                            revoke_local();
+                        }
+                    }
+                } else if wait != WAIT_OBJECT_0 && wait != WAIT_OBJECT_0 + 1 {
+                    break;
+                }
+            }
+        });
+        if spawned.is_err() {
+            unsafe { CloseHandle(ev); }
+            return None;
+        }
+        Some(ShellWorker { state, event: ev_raw })
+    }).as_ref()
+}
+
+/// Enqueues an `IShellWindows` navigation update onto the dedicated STA worker thread so out-of-proc
+/// Shell COM activation never stalls the UI thread on startup or folder navigation.
+/// Returns `true` when the update is enqueued; transient publish failures are retried by the worker.
+pub fn navigated(hwnd: isize, dir: &Path) -> bool {
+    if crate::desk() || hwnd == 0 { return false; }
+    let Some(w) = worker() else { return false; };
+    w.state.lock().unwrap_or_else(|e| e.into_inner()).queue_navigate(hwnd, dir.to_path_buf());
+    unsafe { windows_sys::Win32::System::Threading::SetEvent(w.event as windows_sys::Win32::Foundation::HANDLE); }
+    true
+}
+
+fn revoke_local() {
     for r in REG.take() { unsafe { let _ = r.sw.Revoke(r.cookie); } }
+}
+
+pub(super) fn revoke() {
+    revoke_local();
+    if let Some(Some(w)) = WORKER.get() {
+        w.state.lock().unwrap_or_else(|e| e.into_inner()).queue_revoke();
+        unsafe { windows_sys::Win32::System::Threading::SetEvent(w.event as windows_sys::Win32::Foundation::HANDLE); }
+    }
 }
 
 #[implement(IWebBrowser2, IServiceProvider)]
@@ -337,5 +485,24 @@ mod tests {
         assert!(!notified);
         assert_eq!(super::DIR.lock().unwrap().as_str(), r"C:\Registered");
         *super::DIR.lock().unwrap() = prev;
+    }
+
+    #[test]
+    fn worker_state_coalesces_navigations_and_prioritizes_revoke() {
+        use super::{WorkerAction, WorkerState};
+        use std::path::PathBuf;
+        let mut s = WorkerState::default();
+        assert_eq!(s.take_work(), WorkerAction::Idle);
+        s.queue_navigate(1, PathBuf::from(r"C:\First"));
+        s.queue_navigate(1, PathBuf::from(r"C:\Second"));
+        assert_eq!(s.take_work(), WorkerAction::Navigate(1, PathBuf::from(r"C:\Second")));
+        assert_eq!(s.take_work(), WorkerAction::Idle);
+
+        s.queue_navigate(1, PathBuf::from(r"C:\Stale"));
+        s.queue_revoke();
+        s.queue_navigate(2, PathBuf::from(r"C:\Fresh"));
+        assert_eq!(s.take_work(), WorkerAction::Revoke);
+        assert_eq!(s.take_work(), WorkerAction::Navigate(2, PathBuf::from(r"C:\Fresh")));
+        assert_eq!(s.take_work(), WorkerAction::Idle);
     }
 }

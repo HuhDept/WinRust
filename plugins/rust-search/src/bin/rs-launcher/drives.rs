@@ -23,7 +23,7 @@ pub(super) fn visible(s: &St) -> bool {
 /// On short work areas scroll the results, keeping the action inside the card even at high DPI.
 pub(super) fn rows(s: &St) -> usize {
     if !visible(s) || s.room <= 0 { return MAX_ROWS; }
-    let fixed = history_h(s) + INPUT_H + 2 * (PAD + FOOT_H);
+    let fixed = history_h(s) + INPUT_H + filter::bar_h(s) + 2 * (PAD + FOOT_H);
     (((s.room as f32 / s.scale) as i32 - fixed) / ROW_H).clamp(1, MAX_ROWS as i32) as usize
 }
 

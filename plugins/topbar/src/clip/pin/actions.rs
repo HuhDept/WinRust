@@ -25,11 +25,10 @@ unsafe fn paste() {
         if !raw.is_null() { bmp = CopyImage(raw, IMAGE_BITMAP, 0, 0, LR_CREATEDIBSECTION); }
         CloseClipboard();
     }
-    if bmp.is_null() {
-        if let Some(text) = crate::hist::get_text_capped(bar, 8192).filter(|s| !s.trim().is_empty()) {
+    if bmp.is_null()
+        && let Some(text) = crate::hist::get_text_capped(bar, 8192).filter(|s| !s.trim().is_empty()) {
             bmp = render_text(&text);
         }
-    }
     if bmp.is_null() { PostMessageW(bar, crate::SNIP, 9, 0); return; }
     let mut b: BITMAP = zeroed();
     GetObjectW(bmp, size_of::<BITMAP>() as _, (&mut b as *mut BITMAP).cast());
@@ -180,10 +179,15 @@ pub(super) unsafe fn command(h: HWND, id: usize) {
             let copy = CopyImage((*(GetWindowLongPtrW(h, GWLP_USERDATA) as *const PinState)).bmp, IMAGE_BITMAP, 0, 0, LR_CREATEDIBSECTION);
             if !copy.is_null() && crate::copy_bitmap(copy) { crate::shot::success(""); }
         }
-        2 => if let Some(path) = crate::settings::pick_file(h, true, "PNG (*.png)\0*.png\0", "png", "WinRust.png") {
-            let ptr = GetWindowLongPtrW(h, GWLP_USERDATA) as *const PinState;
-            if !ptr.is_null() && crate::shot::encode((*ptr).bmp, std::path::Path::new(&path), "png") { crate::shot::success(&path); }
-        },
+        2 => {
+            let (filter, def_ext, def_name) = crate::shot::save_dialog_spec(crate::opt(crate::Opt::ShotFormat));
+            if let Some(path) = crate::settings::pick_file(h, true, filter, def_ext, def_name) {
+                let ptr = GetWindowLongPtrW(h, GWLP_USERDATA) as *const PinState;
+                let target = std::path::Path::new(&path);
+                let ext = crate::shot::encode_ext_for_path(target, def_ext);
+                if !ptr.is_null() && crate::shot::encode((*ptr).bmp, target, ext) { crate::shot::success(&path); }
+            }
+        }
         3..=5 | 12 => zoom(h, id),
         6 => opacity(h, 0),
         14 => opacity(h, -1),
