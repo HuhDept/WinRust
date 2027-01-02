@@ -2,7 +2,7 @@
 
 <h1 align="center">WinRust</h1>
 
-<p align="center"><b>Windows Anda, minus the bloat.</b><br>Taskbar, File Explorer, pencarian file dan Task Manager dibangun ulang dalam Rust: asli, kecil dan cepat.</p>
+<p align="center"><b>Windows Anda, tanpa pembengkakan.</b><br>Taskbar, File Explorer, pencarian file dan Task Manager dibangun ulang dalam Rust: asli, kecil dan cepat.</p>
 
 <p align="center">
   <a href="https://github.com/HuhDept/WinRust/releases/latest"><img src="https://img.shields.io/github/v/release/HuhDept/WinRust?style=for-the-badge&logo=github&label=release&color=B7410E" alt="Latest release"></a>
@@ -29,9 +29,9 @@
   <a href="CODE_SIGNING.md">Kebijakan penandatanganan kode</a>
 </p>
 
-<p align="center"><b>English</b> · <a href="README.id.md">Bahasa Indonesia</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.de.md">Deutsch</a></p>
+<p align="center">English · <b>Bahasa Indonesia</b> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.de.md">Deutsch</a></p>
 
-<p align="center"><img src="docs/screenshots/taskbar.webp" alt="Desktop WinRust gaya Normal: Rust Explorer dan Settings atas wallpaper biru dan orange, dengan batcher di bawah berisi ikon aplikasi, CPU dan memori" width="100%"></p>
+<p align="center"><img src="docs/screenshots/taskbar.webp" alt="Desktop WinRust gaya Normal: Rust Explorer dan Settings atas wallpaper biru dan orange, dengan taskbar di bawah berisi ikon aplikasi, CPU dan memori" width="100%"></p>
 
 > [!WARNING]
 > **Baca dulu.** WinRust mematikan Windows Search, menyembunyikan taskbar, dan bisa memakai Explorer sebagai shell. Executable-nya belum ditandatangani, jadi SmartScreen akan memperingatkan. Instalator mencoba membuat restore point dulu (Windows hanya membuatnya bila System Protection aktif, paling sekali dalam 24 jam), jadi coba di mesin cadangan atau VM dulu.
@@ -73,7 +73,7 @@
 </tr>
 <tr>
 <td width="33%" valign="top"><b>Bisa dibalik</b><br>Setiap nilai disimpan sebelum berubah dan dikembalikan saat uninstall. Satu tombol menghapus semuanya.</td>
-<td width="33%" valign="top"><b>Milik Anda</b><br>Tiga belas gaya plus tampilan tersimpan, termasuk dock Liquid Glass Oxid (BETA), warna apa pun, batcher di tipe mana pun, 15 bahasa.</td>
+<td width="33%" valign="top"><b>Milik Anda</b><br>Tiga belas gaya plus tampilan tersimpan, termasuk dock Liquid Glass Oxid (BETA), warna apa pun, taskbar di tipe mana pun, 15 bahasa.</td>
 <td width="33%" valign="top"><b>Bersama</b><br>Bantuan, ide dan setup dalam English dan Russian di <a href="https://discord.gg/5H4r7kBsxP">Discord</a>.</td>
 </tr>
 </table>
@@ -97,7 +97,7 @@
 2. Jalankan sebagai administrator.
 3. Jendelanya adalah desktop kecil: di dalamnya, setiap jendela dan taskbar adalah komponen. Klik komponen yang Anda mau dan tekan **Install**. Pada sistem tanpa WinRust, analisis disk, pemutar foto dan Settings sudah dipilih: mereka menggantikan dan menghapus apa pun di Windows. Klik komponen yang sudah terpasang untuk menghapusnya. Sebelum sesuatu di Windows diganti atau dihapus, instalator menjelaskan apa yang akan berubah dan meminta konfirmasi. Komponen dipasang urut yang benar; yang gagal atau dilewati tidak menghentikan yang lain, dan setiap jendela menampilkan hasilnya sendiri di akhir.
 
-**Coba dulu:** dengan belum ada yang terpasang, jendela punya **Coba 15 menit tanpa instalasi**: batcher, Start dan quick settings berjalan dari folder sementara, lalu tutup dan taskbar Windows kembali. Tidak ada yang dipasang.
+**Coba dulu:** dengan belum ada yang terpasang, jendela punya **Coba 15 menit tanpa instalasi**: taskbar, Start dan quick settings berjalan dari folder sementara, lalu tutup dan taskbar Windows kembali. Tidak ada yang dipasang.
 
 <details>
 <summary><b>Pembaruan, bahasa, dan catatan instal lain</b></summary>
@@ -108,11 +108,11 @@ Jika UAC meminta **kata sandi administrator lain**, pengaturan per pengguna (ent
 
 **Pembaruan otomatis:** setelah instalasi pertama, tugas terjadwal `WinRust-update` (berjalan sebagai SYSTEM, tanpa UAC) mengecek rilis terbaru saat boot dan setiap jam saat online (dan memicu pembersihan kuarantina 30 hari `rs-du` di latar). Ia mengunduh `WinRust.exe` baru (dan program apa pun yang dipasang rilis sendiri), memeriksa setiap file terhadap manifest yang ditandatangani dengan kunci proyek (rilis yang dimodifikasi atau tidak ditandatangani ditolak); lalu `WinRust.exe` baru menggantikan program terpasang yang berbeda dari yang dibawanya. Hanya file yang sudah terpasang yang diganti. Program yang berjalan beralih ke versi baru saat berikutnya dijalankan (masuk kembali atau reboot). Pada koneksi meteran (hotspot HP, misalnya), ia bertanya sebelum mengunduh rilis. Log: `%ProgramData%\plugin-launcher\install.log` (baris `autoupdate:`). Untuk mematikannya, nonaktifkan tugas `WinRust-update` di Task Scheduler; **Hapus WinRust** menghapusnya.
 
-**Rilis developer ter-merger:** setiap push ke `main` mengunggah artefak **`WinRust`** (x64) dan **`WinRust-arm64`** di **Actions → `build`** kalau Anda ingin perbaikan sebelum rilis berikutnya. Anda juga bisa mengaktifkan **Receive developer builds** (mati by default) di **WinRust Settings → WinRust Updates** atau **WinRust Updater**. Pengecekannya anonim. Dengan Developer auto-update aktif dan Notify mati, WinRust memasang build terverifikasi dan bertanda tangan otomatis. Unggahan Actions yang tidak bertanda tangan memakai Git Credential Manager tanpa elevasi dan meminta konfirmasi tiap instalasi. Anda bisa kembali ke Stable atau menunggu rilis berikutnya.
+**Rilis developer ter-merger:** setiap push ke `main` mengunggah artefak **`WinRust`** (x64) dan **`WinRust-arm64`** di **Actions → `build`** kalau Anda ingin perbaikan sebelum rilis berikutnya. Anda juga bisa mengaktifkan **Receive developer builds** (mati secara default) di **WinRust Settings → WinRust Updates** atau **WinRust Updater**. Pengecekannya anonim. Dengan Developer auto-update aktif dan Notify mati, WinRust memasang build terverifikasi dan bertanda tangan otomatis. Unggahan Actions yang tidak bertanda tangan memakai Git Credential Manager tanpa elevasi dan meminta konfirmasi tiap instalasi. Anda bisa kembali ke Stable atau menunggu rilis berikutnya.
 
 **Pembaruan manual:** unduh `WinRust.exe` baru dari halaman rilis, jalankan sebagai administrator dan tekan **Update…** di halaman pertama (muncul kalau ada komponen terpasang yang berbeda dari instalator): komponen yang berbeda ditandai, lewati yang tetap seperti sebelumnya, tekan **Update**. Setting dan nilai Windows asli yang tersimpan tetap.
 
-Instalator berbahasa English. Di kirinya ada tarik-down bahasa — English, Русский, 日本語, Português (Brasil), 简体中文, Čeština, Español, Deutsch, Français, Türkçe, 繁體中文（台灣）, 한국어, Українська, العربية, Polski (teks tanpa terjemahan tampil dalam English); daftar yang sama ada di belakang gear pada batcher (**Bar settings → Language**), dan rust-settings memikirkannya di halaman Personalization (**Interface language**). Pilihan disimpan di `%ProgramData%\WinRust\lang.txt` (`en`, `ru`, `ja`, `pt`, `zh`, `cs`, `es`, `de`, `fr`, `tr`, `zh-TW`, `ko`, `uk`, `ar`, `pl`); setiap program WinRust yang berjalan bert bahasa dalam satu detik, tanpa restart (jendela yang membuat teks saat dibuka, seperti menu atau judul kolom, menampilkan bahasa baru pada pembukaan berikutnya).
+Instalator berbahasa English. Di kirinya ada tarik-down bahasa — English, Русский, 日本語, Português (Brasil), 简体中文, Čeština, Español, Deutsch, Français, Türkçe, 繁體中文（台灣）, 한국어, Українська, العربية, Polski (teks tanpa terjemahan tampil dalam English); daftar yang sama ada di belakang gear pada taskbar (**Bar settings → Language**), dan rust-settings memikirkannya di halaman Personalization (**Interface language**). Pilihan disimpan di `%ProgramData%\WinRust\lang.txt` (`en`, `ru`, `ja`, `pt`, `zh`, `cs`, `es`, `de`, `fr`, `tr`, `zh-TW`, `ko`, `uk`, `ar`, `pl`); setiap program WinRust yang berjalan bert bahasa dalam satu detik, tanpa restart (jendela yang membuat teks saat dibuka, seperti menu atau judul kolom, menampilkan bahasa baru pada pembukaan berikutnya).
 
 </details>
 
@@ -147,7 +147,7 @@ Saat uninstall, `rust-explorer` mengembalikan nilai startup service dan ambang p
 <summary><b>rust-search</b> · Pencarian file di semua drive NTFS, Alt+Space</summary>
 <br>
 
-Dengan topbar, Win+R membuka mode Run-nya: riwayat, completi folder (Tab), Ctrl+Shift+Enter menjalankan sebagai administrator. Win+S membuka pencarian; Win+Q menutup jendela aktif (dapat diatur). Baris instan di atas file: kalkulator (`2+2*2`, Enter menyalin), alat dan setting Windows berdasarkan nama, `kill <name>` menghentikan program, perintah mod Anda. **Toko mod** ditempel di atas Start (atau ketik `mods`): mod komunitas dalam bahasa mod WinRust (hotkey, perintah pencarian, timer, reaksi ke window / baterai / clipboard, widget di batcher, perluasan teks; terisolasi, dengan izin ditampilkan sebelum dipasang), tandai **✓ Checked by a moderator** setelah ditinjau dan ditandatangani ([buatan sendiri](mods/README.md)). Agar folder tidak masuk hasil, daftarkan di `%APPDATA%\WinRust\search-exclude.txt`, satu per baris: `D:\Builds` (folder itu dan isinya), `W:` (seluruh drive) atau `node_modules` (file atau folder dengan nama itu di mana pun); pencarian berikutnya memakai file itu. Untuk berhenti mengindeks drive, nonaktifkan tugas `rs-search-<huruf>` di Task Scheduler (admin): instalasi dan pembaruan mempertahankan pemnonaktifan. Pencarian dalam file memakai `text:frase *.rs C:\folder` (ekstensi dan folder opsional; default: profil Anda): membaca teks biasa, PDF dan dokumen Office, file yang baru berubah lebih dulu. Tidak ada indeks latar: pencarian pertama membaca file dan bisa memakan menit (antivirus memindai tiap file saat dibuka), yang berikut detik. Yang dipelajari disimpan di `%LOCALAPPDATA%\rs-search\content.bin`beberapa ratos MB untuk ratusan ribu file.
+Dengan topbar, Win+R membuka mode Run-nya: riwayat, completi folder (Tab), Ctrl+Shift+Enter menjalankan sebagai administrator. Win+S membuka pencarian; Win+Q menutup jendela aktif (dapat diatur). Baris instan di atas file: kalkulator (`2+2*2`, Enter menyalin), alat dan pengaturan Windows berdasarkan nama, `kill <name>` menghentikan program, perintah mod Anda. **Toko mod** ditempel di atas Start (atau ketik `mods`): mod komunitas dalam bahasa mod WinRust (hotkey, perintah pencarian, timer, reaksi ke window / baterai / clipboard, widget di taskbar, perluasan teks; terisolasi, dengan izin ditampilkan sebelum dipasang), tandai **✓ Checked by a moderator** setelah ditinjau dan ditandatangani ([buatan sendiri](mods/README.md)). Agar folder tidak masuk hasil, daftarkan di `%APPDATA%\WinRust\search-exclude.txt`, satu per baris: `D:\Builds` (folder itu dan isinya), `W:` (seluruh drive) atau `node_modules` (file atau folder dengan nama itu di mana pun); pencarian berikutnya memakai file itu. Untuk berhenti mengindeks drive, nonaktifkan tugas `rs-search-<huruf>` di Task Scheduler (admin): instalasi dan pembaruan mempertahankan status nonaktifannya. Pencarian dalam file memakai `text:frase *.rs C:\folder` (ekstensi dan folder opsional; default: profil Anda): membaca teks biasa, PDF dan dokumen Office, file yang baru berubah lebih dulu. Tidak ada indeks latar: pencarian pertama membaca file dan bisa memakan menit (antivirus memindai tiap file saat dibuka), yang berikut detik. Yang dipelajari disimpan di `%LOCALAPPDATA%\rs-search\content.bin` (beberapa ratusan MB untuk ratusan ribu file.
 
 **Yang diubah di Windows:** layanan Windows Search dimatikan, SearchHost.exe diblokir, kotak pencarian taskbar disembunyikan
 
@@ -162,12 +162,12 @@ Dengan topbar, Win+R membuka mode Run-nya: riwayat, completi folder (Tab), Ctrl+
 </details>
 
 <details>
-<summary><b>topbar</b> · Bateraya gaya Windows 11: window, jam, volume, menu</summary>
+<summary><b>topbar</b> · taskbar gaya Windows 11: window, jam, volume, menu</summary>
 <br>
 
-Notifikasi pop-up tanpa Explorer; Search, Task View dan gear bisa disembunyikan; kolom pencarian lebar, ukuran teks dan tombol keyboard sentuh. Opsi baru: bar aplikasi di tengah; setiap bateraya hanya menampilkan window monitornya; pratinjau saat klik untuk beberapa window; PrtSc menangkap wilayah; tanpa Alt+Tab hover atau banner toko. Klik pada notifikasi menampilkan teks penuh, dan daftar jaringan punya tombol VPN. Sejak v0.8.7: pratinjau snap saat men-drag, Win+arrows tanpa Explorer, desktop virtual dari tombol Task View, jump list aplikasi, file yang dijatuhkan pada tombol aplikasi terbuka di situ, tile VPN dan mixer volume di quick settings, kalender di bawah tanggal island, konfirmasi sebelum lock, tidur atau matikan, tombol Recycle Bin dan widget GPU opsional, ukuran ikon tray dan jarak ikon. Win+Shift+S membuka toolbar: tangkap wilayah, window atau layar penuh, sebagai tangkapan layar atau video; Win+Shift+R memulai dan menghentikan perekaman (MP4 dengan suara komputer dan, bila Anda mengaktifkannya, mikrofon, di `Videos\Screen Recordings`).
+Notifikasi pop-up tanpa Explorer; Search, Task View dan gear bisa disembunyikan; kolom pencarian lebar, ukuran teks dan tombol keyboard sentuh. Opsi baru: bar aplikasi di tengah; setiap taskbar hanya menampilkan window monitornya; pratinjau saat klik untuk beberapa window; PrtSc menangkap wilayah; tanpa Alt+Tab hover atau banner toko. Klik pada notifikasi menampilkan teks penuh, dan daftar jaringan punya tombol VPN. Sejak v0.8.7: pratinjau snap saat men-drag, Win+arrows tanpa Explorer, desktop virtual dari tombol Task View, jump list aplikasi, file yang dijatuhkan pada tombol aplikasi terbuka di situ, tile VPN dan mixer volume di quick settings, kalender di bawah tanggal island, konfirmasi sebelum lock, tidur atau matikan, tombol Recycle Bin dan widget GPU opsional, ukuran ikon tray dan jarak ikon. Win+Shift+S membuka toolbar: tangkap wilayah, window atau layar penuh, sebagai tangkapan layar atau video; Win+Shift+R memulai dan menghentikan perekaman (MP4 dengan suara komputer dan, bila Anda mengaktifkannya, mikrofon, di `Videos\Screen Recordings`).
 
-**Yang diubah di Windows:** taskbar bawaan disembunyikan. Juga menginstal **reshell** (hotkey: Win+Ctrl+1/2/3 dan Win+\` pindah desktop (Win+1..9,0 / Win+Shift+1..9,0 membuka tombol aplikasi batcher), Win+D menampilkan desktop, Win+I membuka Settings, Win+E pengelola file; membatalkannya jika batcher mati), **rs-du**, dan blok di profil PowerShell Anda (`zoxide`, `grep`=rg, `ll`=eza, `cat`=bat; tidak apa-apa kalau tidak ada). Kalau **rust-settings** juga terpasang, **Bar settings** membuka halaman **Topbar** di dalam Settings WinRust (tata letak 8-kartu, pratinjau hidup, editor menu Bar asli, dan toggle visibilitas jam/ikon suara). Tanpa **rust-settings**, gear (atau **Bar settings** pada menu klik-kanan batcher) membuka jendela setting mandiri dengan bagian di kiri: Tema dan warna (gaya, warna apa pun batcher dan jendela WinRust, opacitas batcher), Tampilan tersimpan (simpan tampilan sendiri dan pindah di antara mereka), Posisi dan ukuran (tepi bawah / atas / kiri / kanan, auto-hide, ukuran batcher, ikon dan teks), Tombol di batcher (tengah atau di ujung kiri seperti Windows 10, Start di pojok kiri jauh, tombol apa yang ditampilkan), Windows dan notifikasi (snap, tiling, batcher di setiap monitor, Alt+Tab), Bahasa dan Reset; perubahan berlaku langsung, keyboard juga bekerja (panah, Enter, Tab, Esc). Tombol aplikasi diurutkan dengan drag. Juga: Start mengelompokkan aplikasi sesuai folder menu Start (aplikasi terkunci tetap di atas, sisanya tetap tercantum); dengan kolom pencarian lebar aktif, Anda mengetik langsung di sana dan hasilnya terbuka di atasnya; widget CPU dan memori bawaan; batcher setiap monitor tambahan bisa menampilkan ikon tray sendiri; klik tengah saat men-drag window mengirimkannya ke monitor berikutnya. Juga menginstal [View Bar Spotify](plugins/view-bar-spotify/README.md), widget now-playing di batcher (`viewbar` membukanya, `viewbar off` menutupnya).
+**Yang diubah di Windows:** taskbar bawaan disembunyikan. Juga menginstal **reshell** (hotkey: Win+Ctrl+1/2/3 dan Win+\` pindah desktop (Win+1..9,0 / Win+Shift+1..9,0 membuka tombol aplikasi taskbar), Win+D menampilkan desktop, Win+I membuka Settings, Win+E pengelola file; membatalkannya jika taskbar mati), **rs-du**, dan blok di profil PowerShell Anda (`zoxide`, `grep`=rg, `ll`=eza, `cat`=bat; tidak apa-apa kalau tidak ada). Kalau **rust-settings** juga terpasang, **Bar settings** membuka halaman **Topbar** di dalam Settings WinRust (tata letak 8-kartu, pratinjau hidup, editor menu Bar asli, dan toggle visibilitas jam/ikon suara). Tanpa **rust-settings**, gear (atau **Bar settings** pada menu klik-kanan taskbar) membuka jendela setting mandiri dengan bagian di kiri: Tema dan warna (gaya, warna apa pun taskbar dan jendela WinRust, opacitas taskbar), Tampilan tersimpan (simpan tampilan sendiri dan pindah di antara mereka), Posisi dan ukuran (tepi bawah / atas / kiri / kanan, auto-hide, ukuran taskbar, ikon dan teks), Tombol di taskbar (tengah atau di ujung kiri seperti Windows 10, Start di pojok kiri jauh, tombol apa yang ditampilkan), Windows dan notifikasi (snap, tiling, taskbar di setiap monitor, Alt+Tab), Bahasa dan Reset; perubahan berlaku langsung, keyboard juga bekerja (panah, Enter, Tab, Esc). Tombol aplikasi diurutkan dengan drag. Juga: Start mengelompokkan aplikasi sesuai folder menu Start (aplikasi terkunci tetap di atas, sisanya tetap tercantum); dengan kolom pencarian lebar aktif, Anda mengetik langsung di sana dan hasilnya terbuka di atasnya; widget CPU dan memori bawaan; taskbar setiap monitor tambahan bisa menampilkan ikon tray sendiri; klik tengah saat men-drag window mengirimkannya ke monitor berikutnya. Juga menginstal [View Bar Spotify](plugins/view-bar-spotify/README.md), widget now-playing di taskbar (`viewbar` membukanya, `viewbar off` menutupnya).
 
 </details>
 
@@ -175,7 +175,7 @@ Notifikasi pop-up tanpa Explorer; Search, Task View dan gear bisa disembunyikan;
 <summary><b>rust-explorer</b> · Pengelola file dengan tab, dan desktop</summary>
 <br>
 
-Recycle Bin, WSL dan OneDrive di panel kiri; Open in Terminal / VS Code; opsional semua folder dalam satu jendela; file menyalin ke dan dari ponsel. F11 layar penuh, Ctrl+Y ulang, menghapus ke Recycle Bin di latar, daftar share `\\server`, menyematkan folder jaringan, menyimpan dan memulihkan tata letak ikon desktop, menu drag tombol kanan (dengan konfirmasi untuk Recycle Bin dan executable), dan permintaan unlock BitLocker untuk drive terkunci. Fence desktop mengelompokkan ikon desktop ke panel dengan tab: klik-kanan ruang kosong di desktop dan pilih **New fence**, jatuhkan ikon ke atasnya (folder menanyakan salin atau pindah) atau keluarkan lagi, dan arahkan tab ke folder untuk menampilkan isinya langsung. Menu fence sendiri mengubah ikon / daftar, ukuran ikon dan pengurutan; **Dissolve fence** mengembalikan ikonnya ke desktop. Tata letaknya disimpan di `%APPDATA%\WinRust\fences.txt` dan mengikuti tema serta opacitas batcher; `rust-explorer --import-fences <file> --preview` mengimpor tata letak yang sudah Anda punya ([formatnya](docs/fences-import.md)).
+Recycle Bin, WSL dan OneDrive di panel kiri; Open in Terminal / VS Code; opsional semua folder dalam satu jendela; file menyalin ke dan dari ponsel. F11 layar penuh, Ctrl+Y ulang, menghapus ke Recycle Bin di latar, daftar share `\\server`, menyematkan folder jaringan, menyimpan dan memulihkan tata letak ikon desktop, menu drag tombol kanan (dengan konfirmasi untuk Recycle Bin dan executable), dan permintaan unlock BitLocker untuk drive terkunci. Fence desktop mengelompokkan ikon desktop ke panel dengan tab: klik-kanan ruang kosong di desktop dan pilih **New fence**, jatuhkan ikon ke atasnya (folder menanyakan salin atau pindah) atau keluarkan lagi, dan arahkan tab ke folder untuk menampilkan isinya langsung. Menu fence sendiri mengubah ikon / daftar, ukuran ikon dan pengurutan; **Dissolve fence** mengembalikan ikonnya ke desktop. Tata letaknya disimpan di `%APPDATA%\WinRust\fences.txt` dan mengikuti tema serta opacitas taskbar; `rust-explorer --import-fences <file> --preview` mengimpor tata letak yang sudah Anda punya ([formatnya](docs/fences-import.md)).
 
 **Yang diubah di Windows:** Folder dan drive membukanya; **Explorer berhenti menjadi shell** (kembali sendiri jika topbar gagal). Pada instalasi baru, menyesuaikan setelan startup InventorySvc dan DoSvc, dan ambang pengelompokan svchost, bila nilainya bisa dicadangkan. Copier-nya sendiri (banyak file sekaligus di SSD, unbuffered untuk file besar, progres di baris status) dan **Compress to ZIP** tombol klik-kanan (semua inti) / **Extract here** (ZIP dan 7z), mesin ZIP kami; file `.zip` dibuka seperti folder (jelajahi, keluarkan salinan, buka file darinya). "Show in folder" dari program lain memilih file (untuk folder umum: Downloads, Documents, Desktop, Pictures, Music, Videos dan yang disematkan, juga tanpa jendela terbuka); tombol back / forward mouse berfungsi; klik-kanan desktop untuk menyembunyikan atau mengeskala ikon dan teksnya, atau untuk setelan Display dan Personalize; menu desktop dan folder juga membuka cmd atau PowerShell sebagai administrator di folder itu; ponsel dan kamera muncul di bawah Perangkat portabel (jelajahi, buka file). Butuh topbar
 
@@ -223,7 +223,7 @@ Settings dalam Rust: tampilan (resolusi, refresh rate), suara (volume), rencana 
 
 **Terminal dengan tampilan WinRust:** sakelar di Personalization memberi cmd dan PowerShell di Windows Terminal warna gaya Anda dan membuat cmd terbuka dengan logo serta ringkasan sistem (melalui nilai AutoRun-nya; mematikan sakelar menghapusnya).
 
-**Yang diubah di Windows:** Tidak ada, selain file dan shortcut. Win+I dan menu batcher membuka jendela ini alih-alih Settings Windows (hanya beberapa halaman langka yang masih membuka yang sistem)
+**Yang diubah di Windows:** Tidak ada, selain file dan shortcut. Win+I dan menu taskbar membuka jendela ini alih-alih Settings Windows (hanya beberapa halaman langka yang masih membuka yang sistem)
 
 </details>
 
@@ -255,27 +255,27 @@ Menghapus sampah terpakai seperti Tiny11: Clipchamp, News, Weather, overlay Xbox
 
 </details>
 
-Di desktop WinRust, klik-kanan ruang kosong dan nyalakan **Use WinRust theme for icon menus** agar tingkat atas menu konteks ikon mengikuti tampilan aktif. Ini mati by default dan berlaku saat menu berikutnya dibuka. Perintah shell dan submenu ekstensi tetap perilaku aslinya; ekstensi yang menggambar itemnya sendiri tetap menggambar.
+Di desktop WinRust, klik-kanan ruang kosong dan nyalakan **Use WinRust theme for icon menus** agar tingkat atas menu konteks ikon mengikuti tampilan aktif. Ini matikan secara default dan berlaku saat menu berikutnya dibuka. Perintah shell dan submenu ekstensi tetap perilaku aslinya; ekstensi yang menggambar itemnya sendiri tetap menggambar.
 
 Setiap perubahan kecuali `purge` bisa dibalik: uninstall mengembalikan nilai yang ada sebelumnya.
 
 ## Gaya
 
-Gear di ujung kiri batcher membuka **Bar settings**; gaya yang dipilih di halaman **Theme**-nya berlaku langsung untuk batcher, pengelola file (rust-explorer) dan jendela pencarian (Alt+Space):
+Gear di ujung kiri taskbar membuka **Bar settings**; gaya yang dipilih di halaman **Theme**-nya berlaku langsung untuk taskbar, pengelola file (rust-explorer) dan jendela pencarian (Alt+Space):
 
 <table>
 <tr>
-<td width="33%" valign="top"><img src="docs/screenshots/styles/normal.webp" alt="Normal"><br><b>Normal</b><br><sub>Biru Windows 11, batcher di bawah</sub></td>
+<td width="33%" valign="top"><img src="docs/screenshots/styles/normal.webp" alt="Normal"><br><b>Normal</b><br><sub>Biru Windows 11, taskbar di bawah</sub></td>
 <td width="33%" valign="top"><img src="docs/screenshots/styles/terminal.webp" alt="Terminal"><br><b>Terminal</b><br><sub>Hijau di hitam, Consolas, sudut kotak</sub></td>
-<td width="33%" valign="top"><img src="docs/screenshots/styles/dock.webp" alt="Floating dock"><br><b>Floating dock</b><br><sub>Batcher berbentuk pil di tengah; jendela maksimal dapat layar penuh, dock mengelus di atasnya dan kembali ke tipe bawah</sub></td>
+<td width="33%" valign="top"><img src="docs/screenshots/styles/dock.webp" alt="Floating dock"><br><b>Floating dock</b><br><sub>taskbar berbentuk pil di tengah; jendela maksimal dapat layar penuh, dock mengelus di atasnya dan kembali ke tipe bawah</sub></td>
 </tr>
 <tr>
-<td width="33%" valign="top"><img src="docs/screenshots/styles/tiling.webp" alt="Tiling"><br><b>Tiling</b><br><sub>Batcher tipis di atas, aksen amber, rounded seperti Normal; "Tile the windows" meletakkan jendela terbuka berdampingan</sub></td>
-<td width="33%" valign="top"><img src="docs/screenshots/styles/road.webp" alt="White road"><br><b>White road</b><br><sub>Ivory terang dengan emas: segitiga low-poly samar, sebagian ditarik emas, di belakang batcher, panelnya dan rust-settings</sub></td>
-<td width="33%" valign="top"><img src="docs/screenshots/styles/ruby.webp" alt="Ruby"><br><b>Ruby</b><br><sub>Garnet dalam dengan aksen ruby terang: gradien halus atas-bawah dengan gloss lembut, di belakang batcher dan panelnya</sub></td>
+<td width="33%" valign="top"><img src="docs/screenshots/styles/tiling.webp" alt="Tiling"><br><b>Tiling</b><br><sub>taskbar tipis di atas, aksen amber, rounded seperti Normal; "Tile the windows" meletakkan jendela terbuka berdampingan</sub></td>
+<td width="33%" valign="top"><img src="docs/screenshots/styles/road.webp" alt="White road"><br><b>White road</b><br><sub>Ivory terang dengan emas: segitiga low-poly samar, sebagian ditarik emas, di belakang taskbar, panelnya dan rust-settings</sub></td>
+<td width="33%" valign="top"><img src="docs/screenshots/styles/ruby.webp" alt="Ruby"><br><b>Ruby</b><br><sub>Garnet dalam dengan aksen ruby terang: gradien halus atas-bawah dengan gloss lembut, di belakang taskbar dan panelnya</sub></td>
 </tr>
 <tr>
-<td width="33%" valign="top"><img src="docs/screenshots/styles/win98.webp" alt="Windows 98"><br><b>Windows 98</b> (BETA)<br><sub>Abu klasik dengan aksen navy, sudut kotak, Tahoma. Bevel 3D di batcher dan Explorer</sub></td>
+<td width="33%" valign="top"><img src="docs/screenshots/styles/win98.webp" alt="Windows 98"><br><b>Windows 98</b> (BETA)<br><sub>Abu klasik dengan aksen navy, sudut kotak, Tahoma. Bevel 3D di taskbar dan Explorer</sub></td>
 <td width="33%" valign="top"><img src="docs/screenshots/styles/win7.webp" alt="Windows 7"><br><b>Windows 7</b><br><sub>Kaca biru gaya Aero dengan teks putih</sub></td>
 <td width="33%" valign="top"><img src="docs/screenshots/styles/win11-light.webp" alt="Windows 11 Light"><br><b>Windows 11 Light</b><br><sub>Abu-abu terang Windows 11 dengan aksen biru</sub></td>
 </tr>
@@ -289,14 +289,14 @@ Gear di ujung kiri batcher membuka **Bar settings**; gaya yang dipilih di halama
 </tr>
 </table>
 
-**Caelestia** memindahkan batcher ke kiri dalam bingkai layar bulat, warna berasal dari wallpaper. Selama dipilih, **Settings → Personalization** menawarkan **Dynamic Color Scheme** (Auto, Light atau Dark). Setiap program WinRust yang menampilkan gaya mengambil warna ini, dengan atau tanpa batcher; batcher juga mengubah Windows agar sepadan. Untuk mengganti ikon aplikasi di batcher ini, letakkan SVG di `%LOCALAPPDATA%\caelestia-icons\` dengan nama sesuai executable aplikasi (`code.exe` memakai `code.svg`); hanya elemen `<path>` yang dibaca, dan ditarik dalam warna aksen. File PNG juga berfungsi.
+**Caelestia** memindahkan taskbar ke kiri dalam bingkai layar bulat, warna berasal dari wallpaper. Selama dipilih, **Settings → Personalization** menawarkan **Dynamic Color Scheme** (Auto, Light atau Dark). Setiap program WinRust yang menampilkan gaya mengambil warna ini, dengan atau tanpa taskbar; taskbar juga mengubah Windows agar sepadan. Untuk mengganti ikon aplikasi di taskbar ini, letakkan SVG di `%LOCALAPPDATA%\caelestia-icons\` dengan nama sesuai executable aplikasi (`code.exe` memakai `code.svg`); hanya elemen `<path>` yang dibaca, dan ditarik dalam warna aksen. File PNG juga berfungsi.
 
 <details>
 <summary><b>Tampilan tersimpan, file tema, dan pratinjau transparansi</b></summary>
 
-Jendela setting juga menetapkan posisi batcher (bawah, atas, kiri atau kanan: baterai sisi menampilkan hanya ikon dan panel membuka di sampingnya), ukuran ikon, dan auto-hide. Win+Alt+T menjalankan tiling jendela yang terbuka.
+Jendela setting juga menetapkan posisi taskbar (bawah, atas, kiri atau kanan: baterai sisi menampilkan hanya ikon dan panel membuka di sampingnya), ukuran ikon, dan auto-hide. Win+Alt+T menjalankan tiling jendela yang terbuka.
 
-Untuk mengubah tampilan bersama Windows, buka **Saved looks → Follow Windows** dan pilih tampilan tersimpan untuk **Light** dan **Dark**. WinRust memakai mode **aplikasi** Windows, termasuk saat Windows memakai mode aplikasi dan sistem berbeda. **Use the fixed look** memulihkan setting manual Anda sebelumnya. Memilih tema atau menerapkan tampilan langsung juga keluar dari berpindah otomatis.
+Untuk mengubah tampilan bersama Windows, buka **Saved looks → Follow Windows** dan pilih tampilan tersimpan untuk **Light** dan **Dark**. WinRust memakai mode **aplikasi** Windows, termasuk saat Windows memakai mode aplikasi dan sistem berbeda. **Use the fixed look** memulihkan pengaturan manual Anda sebelumnya. Memilih tema atau menerapkan tampilan langsung juga keluar dari berpindah otomatis.
 
 File opsional `%ProgramData%\WinRust\windows-looks.txt` berisi `light=<nama tampilan tersimpan>` dan `dark=<nama tampilan tersimpan>`, satu per baris. Pasangan yang tak lengkap atau tampilan yang terhapus menjaga tampilan tetap. Perubahan mode Windows tidak menulis tampilan tersimpan atau file tampilan manual.
 
@@ -304,9 +304,9 @@ Pilihan disimpan di `%ProgramData%\WinRust\style.txt`.
 
 Untuk dock floating teal, tambahkan dua baris dari [Mist Teal](assets/themes/mist-teal.txt) ke `%ProgramData%\WinRust\themes.txt` (file teks UTF-8). Buka **Bar settings → Saved looks** dan pilih **Mist Teal Light** atau **Mist Teal Dark**.
 
-[Resource colors](assets/themes/resource-colors.txt) menambahkan sepuluh lainnya dengan cara yang sama: **Resource Blue**, **Purple**, **Green**, **Amber** dan **Red**, masing-masing di Light dan Dark. Ada satu warna untuk setiap resource sebuah PC: CPU, memori, disk, jaringan dan GPU. Mereka mewarnai batcher, pengelola file, pencarian dan alat seperti Notepad dan Calculator; Task Manager memakai warnanya sendiri. Untuk tampilan milik Anda, salin satu baris dan ubah nama serta nilai `RRGGBB`-nya.
+[Resource colors](assets/themes/resource-colors.txt) menambahkan sepuluh lainnya dengan cara yang sama: **Resource Blue**, **Purple**, **Green**, **Amber** dan **Red**, masing-masing di Light dan Dark. Ada satu warna untuk setiap resource sebuah PC: CPU, memori, disk, jaringan dan GPU. Mereka mewarnai taskbar, pengelola file, pencarian dan alat seperti Notepad dan Calculator; Task Manager memakai warnanya sendiri. Untuk tampilan milik Anda, salin satu baris dan ubah nama serta nilai `RRGGBB`-nya.
 
-Nyalakan **Transparent preview background** di setting batcher (bagian transparansi) membuat tepi pratinjau jendela Alt+Tab dan taskbar translucent. Kartu jendela, judul dan thumbnail live tetap tidak tembus. Opsi ini mati by default dan independen dari **Bar opacity**.
+Nyalakan **Transparent preview background** di pengaturan taskbar (bagian transparansi) membuat tepi pratinjau jendela Alt+Tab dan taskbar translucent. Kartu jendela, judul dan thumbnail live tetap tidak tembus. Opsi ini mati secara default dan independen dari **Bar opacity**.
 
 </details>
 
@@ -337,7 +337,7 @@ Singkatnya: **61–99% lebih cepat atau lebih kecil di uji ukuran/kecepatan, set
 | Sama, plus indeks pencarian (53 MB) | 366 MB | 99 MB | **3,7×** · 73% lebih sedikit |
 | Ukuran biner pengelola file (sekarang dengan ZIP dan 7z di dalam) | 3.280 KB | 1.284 KB | **2,6×** · 61% lebih kecil |
 | Ukuran biner Task Manager | 5.791 KB | 1.186 KB | **4,9×** · 80% lebih kecil |
-| CPU idle batcher (topbar setelah optimalisasi, % dari satu inti) | 0,00–0,10% (explorer) | 0,05–0,10% | sebanding dengan Explorer |
+| CPU idle taskbar (topbar setelah optimalisasi, % dari satu inti) | 0,00–0,10% (explorer) | 0,05–0,10% | sebanding dengan Explorer |
 | Salin 5.000 file kecil, ~160 MB (rust-explorer: IFileOperation, mesin Explorer, vs copier miliknya) | 16,3 s | 2,3 s | **7×** · 86% lebih cepat |
 | Salin satu file 1 GB (sama) | 0,58 s | 0,60 s | setara |
 | Kompres 5.000 file yang sama ke ZIP (`Compress-Archive` vs Compress to ZIP rust-explorer) | 48,4 s | 0,75 s | **64×** · 98% lebih cepat |
@@ -355,7 +355,7 @@ Program yang tetap berjalan, sebelum dan sesudah rework event-driven v0.5.7, di 
 | rs-shell | 2,1 ms/s (0,21%) | 0 | 1,2 MB | 1,3 MB | 95 | 102 |
 | rs (layanan indeks pencarian) | 0 | 0,26 ms/s | 59,6 MB | 56,7 MB | 70 | 70 |
 
-Yang berubah: batcher mengikuti event window alih-alih menyebut setiap window dua kali per detik, dan menggambar background-nya sekali alih-alih tiap frame; rs-launcher berhenti memperbarui daftar proses seluruhnya tiap 2 s; rs-shell berhenti memulai reg.exe dan mengambil petakan proses. Baris CPU idle di tabel di atas diukur cara lain, sebelum pekerjaan ini.
+Yang berubah: taskbar mengikuti event window alih-alih menyebut setiap window dua kali per detik, dan menggambar background-nya sekali alih-alih tiap frame; rs-launcher berhenti memperbarui daftar proses seluruhnya tiap 2 s; rs-shell berhenti memulai reg.exe dan mengambil petakan proses. Baris CPU idle di tabel di atas diukur cara lain, sebelum pekerjaan ini.
 
 </details>
 
