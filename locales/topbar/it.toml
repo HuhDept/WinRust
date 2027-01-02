@@ -716,6 +716,8 @@
 "topbar.clicking_a_button_with_several_windows_s" = "Il clic su un pulsante con più finestre mostra le anteprime"
 "topbar.default_mode_only" = "solo in modalità Predefinito"
 "topbar.delay_before_previews_and_tips" = "Ritardo prima di anteprime e suggerimenti"
+"topbar.peek_full_window_when_hovering_a_preview_card" = "Mostra la finestra a schermo intero al passaggio su una scheda di anteprima"
+"topbar.like_windows_aero_peek" = "come Aero Peek di Windows"
 "topbar.drag_to_reorder_window_previews" = "Trascina per riordinare le anteprime delle finestre"
 "topbar.grouped_icon_click" = "Clic su un'icona raggruppata"
 "topbar.middle_click_on_a_button" = "Clic centrale su un pulsante"

@@ -716,6 +716,8 @@
 "topbar.clicking_a_button_with_several_windows_s" = "Ein Klick auf eine Schaltfläche mit mehreren Fenstern zeigt Vorschauen"
 "topbar.default_mode_only" = "nur im Standardmodus"
 "topbar.delay_before_previews_and_tips" = "Verzögerung vor Vorschauen und Tipps"
+"topbar.peek_full_window_when_hovering_a_preview_card" = "Fenster beim Zeigen auf eine Vorschaukarte in voller Größe anzeigen"
+"topbar.like_windows_aero_peek" = "wie Windows Aero Peek"
 "topbar.drag_to_reorder_window_previews" = "Fenstervorschauen durch Ziehen anordnen"
 "topbar.grouped_icon_click" = "Klick auf Gruppensymbol"
 "topbar.middle_click_on_a_button" = "Mittelklick auf eine Schaltfläche"

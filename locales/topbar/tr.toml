@@ -694,6 +694,8 @@
 "topbar.clicking_a_button_with_several_windows_s" = "Birden çok penceresi olan düğmeye tıklayınca önizlemeleri göster"
 "topbar.default_mode_only" = "yalnızca Varsayılan modda"
 "topbar.delay_before_previews_and_tips" = "Önizleme ve ipuçlarından önceki gecikme"
+"topbar.peek_full_window_when_hovering_a_preview_card" = "Önizleme kartının üzerine gelince pencereyi tam boyutta göster"
+"topbar.like_windows_aero_peek" = "Windows Aero Peek gibi"
 "topbar.drag_to_reorder_window_previews" = "Pencere önizlemelerini sürükleyerek sırala"
 "topbar.grouped_icon_click" = "Gruplanmış simge tıklaması"
 "topbar.middle_click_on_a_button" = "Düğmeye orta tıklama"

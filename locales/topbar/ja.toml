@@ -657,6 +657,8 @@
 "topbar.clicking_a_button_with_several_windows_s" = "複数ウィンドウのボタンをクリックするとプレビュー"
 "topbar.default_mode_only" = "既定モードのみ"
 "topbar.delay_before_previews_and_tips" = "プレビューとヒントの表示待ち時間"
+"topbar.peek_full_window_when_hovering_a_preview_card" = "プレビューカードに重ねてウィンドウを原寸プレビュー"
+"topbar.like_windows_aero_peek" = "Windows の Aero Peek のように表示"
 "topbar.grouped_icon_click" = "グループアイコンのクリック"
 "topbar.middle_click_on_a_button" = "ボタンの中クリック"
 "topbar.open_new_instance" = "アプリの新しいウィンドウを開く"

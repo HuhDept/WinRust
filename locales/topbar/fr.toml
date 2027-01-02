@@ -702,6 +702,8 @@
 "topbar.clicking_a_button_with_several_windows_s" = "Cliquer sur un bouton associé à plusieurs fenêtres affiche leurs aperçus"
 "topbar.default_mode_only" = "mode Par défaut uniquement"
 "topbar.delay_before_previews_and_tips" = "Délai avant les aperçus et info-bulles"
+"topbar.peek_full_window_when_hovering_a_preview_card" = "Afficher la fenêtre en taille réelle au survol d’un aperçu"
+"topbar.like_windows_aero_peek" = "comme Aero Peek de Windows"
 "topbar.drag_to_reorder_window_previews" = "Réorganiser les aperçus de fenêtres en les faisant glisser"
 "topbar.grouped_icon_click" = "Clic sur icône groupée"
 "topbar.middle_click_on_a_button" = "Clic du milieu sur un bouton"

@@ -980,6 +980,8 @@
 "rust_settings.clicking_a_multi_window_button_shows_pre" = "複数ウィンドウのボタンでプレビュー表示"
 "rust_settings.applies_when_grouped_icon_click_is_defau" = "「既定 (プレビュー)」選択時のみ"
 "rust_settings.delay_before_previews_and_tips" = "プレビューとヒントの遅延"
+"rust_settings.peek_full_window_when_hovering_a_preview_card" = "プレビューカードに重ねてウィンドウを原寸プレビュー"
+"rust_settings.like_windows_aero_peek_shows_the_live_window" = "Windows の Aero Peek のように、ポインターが離れるまでライブウィンドウを最前面に表示します。"
 "rust_settings.middle_click_on_a_button" = "ボタンの中クリック"
 "rust_settings.wheel_over_a_button" = "ボタン上のホイール"
 "rust_settings.wheel_off" = "オフ"

@@ -668,6 +668,8 @@
 "topbar.clicking_a_button_with_several_windows_s" = "Клацання по кнопці з кількома вікнами показує мініатюри"
 "topbar.default_mode_only" = "лише в типовому режимі"
 "topbar.delay_before_previews_and_tips" = "Затримка перед мініатюрами й підказками"
+"topbar.peek_full_window_when_hovering_a_preview_card" = "Повнорозмірний перегляд вікна при наведенні на прев’ю"
+"topbar.like_windows_aero_peek" = "як Windows Aero Peek"
 "topbar.grouped_icon_click" = "Клацання по групі вікон"
 "topbar.middle_click_on_a_button" = "Середній клік по кнопці"
 "topbar.open_new_instance" = "Нове вікно програми"

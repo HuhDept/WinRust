@@ -657,6 +657,8 @@
 "topbar.clicking_a_button_with_several_windows_s" = "Clicar num botão com várias janelas mostra miniaturas"
 "topbar.default_mode_only" = "apenas no modo Padrão"
 "topbar.delay_before_previews_and_tips" = "Atraso antes das miniaturas e dicas"
+"topbar.peek_full_window_when_hovering_a_preview_card" = "Mostrar janela em tamanho real ao passar sobre a miniatura"
+"topbar.like_windows_aero_peek" = "como o Aero Peek do Windows"
 "topbar.grouped_icon_click" = "Clique em ícone agrupado"
 "topbar.middle_click_on_a_button" = "Clique do meio num botão"
 "topbar.open_new_instance" = "Abrir nova instância"

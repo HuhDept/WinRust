@@ -1024,6 +1024,8 @@
 "rust_settings.clicking_a_multi_window_button_shows_pre" = "Clicking a multi-window button shows previews"
 "rust_settings.applies_when_grouped_icon_click_is_defau" = "Applies when Grouped icon click is Default"
 "rust_settings.delay_before_previews_and_tips" = "Delay before previews and tips"
+"rust_settings.peek_full_window_when_hovering_a_preview_card" = "Peek full window when hovering a preview card"
+"rust_settings.like_windows_aero_peek_shows_the_live_window" = "Like Windows Aero Peek: shows the live window above others until the pointer leaves."
 "rust_settings.middle_click_on_a_button" = "Middle click on a button"
 "rust_settings.wheel_over_a_button" = "Wheel over a button"
 "rust_settings.wheel_off" = "Off"

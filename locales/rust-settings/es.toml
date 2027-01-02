@@ -1020,6 +1020,8 @@
 "rust_settings.clicking_a_multi_window_button_shows_pre" = "Clic en botón con varias ventanas muestra vistas previas"
 "rust_settings.applies_when_grouped_icon_click_is_defau" = "Se aplica en modo Por defecto"
 "rust_settings.delay_before_previews_and_tips" = "Retraso de vistas previas y sugerencias"
+"rust_settings.peek_full_window_when_hovering_a_preview_card" = "Ver la ventana a tamaño completo al pasar sobre su vista previa"
+"rust_settings.like_windows_aero_peek_shows_the_live_window" = "Como Aero Peek de Windows: muestra la ventana en vivo sobre las demás hasta que sale el puntero."
 "rust_settings.middle_click_on_a_button" = "Clic central en un botón"
 "rust_settings.wheel_over_a_button" = "Rueda sobre un botón"
 "rust_settings.wheel_off" = "Desactivado"

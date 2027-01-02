@@ -50,7 +50,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (34, "topbar-second-no-pins.txt", true),
     (35, "topbar-second-no-tray.txt", true),
     (36, "topbar-second-no-clock.txt", true),
-    (37, "topbar-menu-click.txt", true),
+    (37, "topbar-menu-click.txt", true), (119, "topbar-preview-peek.txt", false), // 119: preview peek (#4471)
     (39, "topbar-no-kill.txt", true),
     (115, winrust_common::barmenu::SKIP_END_CONFIRM_FILE, true),
     (40, "topbar-big-alttab.txt", false),
@@ -512,6 +512,21 @@ mod tests {
         write_opt_in(&dir, "topbar-start-icon.txt", 0);
         assert_eq!(read_opt_in(&dir, "topbar-start-icon.txt"), None);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn preview_peek_flag_is_unique_defaults_off_and_exposed_on_windows_page() {
+        let mut seen = std::collections::HashSet::new();
+        for &(id, _, _) in FLAGS {
+            assert!(seen.insert(id), "duplicate flag id {id}");
+        }
+        assert!(FLAGS.contains(&(119, "topbar-preview-peek.txt", false)));
+        assert!(!(START_POWER_FLAG_BASE..=96).contains(&119));
+        assert_ne!(119, tiler::FLAG);
+        assert_ne!(119, motion_opts::ANIMATIONS_FLAG);
+        assert!(editors::extra_flag_state(119).is_none());
+        let windows = sections::rows_for(cards::TopbarView::Windows);
+        assert!(windows.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::BarFlag(119))))));
     }
 
     #[test]

@@ -1020,6 +1020,8 @@
 "rust_settings.clicking_a_multi_window_button_shows_pre" = "Un clic sur un bouton de plusieurs fenêtres montre les aperçus"
 "rust_settings.applies_when_grouped_icon_click_is_defau" = "S’applique quand « Clic sur icône groupée » est sur Par défaut"
 "rust_settings.delay_before_previews_and_tips" = "Délai avant les aperçus et info-bulles"
+"rust_settings.peek_full_window_when_hovering_a_preview_card" = "Afficher la fenêtre en taille réelle au survol d’un aperçu"
+"rust_settings.like_windows_aero_peek_shows_the_live_window" = "Comme Aero Peek de Windows : affiche la fenêtre en direct au-dessus des autres jusqu’au départ du pointeur."
 "rust_settings.middle_click_on_a_button" = "Clic du milieu sur un bouton"
 "rust_settings.wheel_over_a_button" = "Molette sur un bouton"
 "rust_settings.wheel_off" = "Désactivé"

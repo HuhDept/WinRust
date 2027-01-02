@@ -716,6 +716,8 @@
 "topbar.clicking_a_button_with_several_windows_s" = "Клик по кнопке с несколькими окнами показывает превью"
 "topbar.default_mode_only" = "только в обычном режиме"
 "topbar.delay_before_previews_and_tips" = "Задержка перед превью и подсказками"
+"topbar.peek_full_window_when_hovering_a_preview_card" = "Полноразмерный просмотр окна при наведении на превью"
+"topbar.like_windows_aero_peek" = "как Aero Peek в Windows"
 "topbar.drag_to_reorder_window_previews" = "Перетаскивать миниатюры окон в группе"
 "topbar.grouped_icon_click" = "Клик по группе окон"
 "topbar.middle_click_on_a_button" = "Средний клик по кнопке"

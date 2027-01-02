@@ -977,6 +977,8 @@
 "rust_settings.clicking_a_multi_window_button_shows_pre" = "Clicar em botão com várias janelas mostra prévias"
 "rust_settings.applies_when_grouped_icon_click_is_defau" = "Aplica-se no modo Padrão"
 "rust_settings.delay_before_previews_and_tips" = "Atraso de prévias e dicas"
+"rust_settings.peek_full_window_when_hovering_a_preview_card" = "Mostrar janela em tamanho real ao passar sobre a miniatura"
+"rust_settings.like_windows_aero_peek_shows_the_live_window" = "Como o Aero Peek do Windows: mostra a janela ao vivo acima das outras até o ponteiro sair."
 "rust_settings.middle_click_on_a_button" = "Clique do meio num botão"
 "rust_settings.wheel_over_a_button" = "Roda do mouse sobre um botão"
 "rust_settings.wheel_off" = "Desligado"

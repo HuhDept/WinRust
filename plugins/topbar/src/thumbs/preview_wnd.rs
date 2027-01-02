@@ -121,6 +121,7 @@ unsafe fn layout_with_media_inner(pv: HWND, cards: Vec<PreviewCard>, cx: i32, me
     let mut old = PV.take();
     let epoch = PV_GEN.get().wrapping_add(1);
     PV_GEN.set(epoch);
+    peek::cancel(pv);
     release_pv(&mut old);
     SetWindowRgn(pv, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(18), rr(18)), 1);
     if let Some((bar, _)) = other {
@@ -166,6 +167,7 @@ pub(crate) unsafe fn hide_preview() {
     let was_open = PV_BTN.get() != NONE || (!PVWND.get().is_null() && IsWindowVisible(PVWND.get()) != 0);
     if DRAG_CARD.take().is_some() && GetCapture() == PVWND.get() { ReleaseCapture(); }
     let pv = PVWND.get();
+    peek::cancel(pv);
     if !pv.is_null() && IsWindowVisible(pv) != 0 {
         KillTimer(pv, 1);
         ShowWindow(pv, SW_HIDE);
@@ -225,9 +227,13 @@ pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
                 InvalidateRect(hwnd, null(), 0);
             }
         }
-        WM_LBUTTONDOWN => super::preview_state::begin_drag(hwnd, x, y),
+        WM_LBUTTONDOWN => {
+            peek::cancel(hwnd);
+            super::preview_state::begin_drag(hwnd, x, y);
+        }
         WM_CAPTURECHANGED | WM_CANCELMODE => {
             DRAG_CARD.set(None);
+            peek::cancel(hwnd);
             if msg == WM_CANCELMODE && GetCapture() == hwnd { ReleaseCapture(); }
         }
         WM_MOUSEMOVE => {
@@ -254,8 +260,11 @@ pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
                 let bar = if PV_BAR.get().is_null() { BAR.load(Relaxed) as HWND } else { PV_BAR.get() };
                 if !bar.is_null() { InvalidateRect(bar, null(), 0); }
             }
+            let peek_sel = new_sel.filter(|_| !on_x && new_mh.is_none() && DRAG_CARD.get().is_none());
+            peek::hover(hwnd, peek_sel);
         }
         WM_LBUTTONUP | WM_MBUTTONUP => release(hwnd, msg, x, y),
+        WM_TIMER if wp == peek::TIMER => peek::on_timer(hwnd),
         WM_TIMER if wp == 1 => {
             if DRAG_CARD.get().is_some() && GetCapture() == hwnd { return 0; }
             let mut pt = POINT { x: 0, y: 0 };
@@ -263,6 +272,7 @@ pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
             let mut wr: RECT = zeroed();
             GetWindowRect(hwnd, &mut wr);
             let inside = pt.x >= wr.left && pt.x < wr.right && pt.y >= wr.top && pt.y < wr.bottom;
+            if !inside { peek::hover(hwnd, None); }
             let hold = PV_HOLD.get();
             let input = HoldInput {
                 inside,

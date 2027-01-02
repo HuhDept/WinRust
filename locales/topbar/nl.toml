@@ -716,6 +716,8 @@
 "topbar.clicking_a_button_with_several_windows_s" = "Klikken op een knop met meerdere vensters toont voorbeelden"
 "topbar.default_mode_only" = "Alleen in standaardmodus"
 "topbar.delay_before_previews_and_tips" = "Vertraging voor venstervoorbeelden en knopinfo"
+"topbar.peek_full_window_when_hovering_a_preview_card" = "Volledig venster tonen bij zweven over een voorbeeldkaart"
+"topbar.like_windows_aero_peek" = "zoals Windows Aero Peek"
 "topbar.drag_to_reorder_window_previews" = "Venstervoorbeelden slepen om te ordenen"
 "topbar.grouped_icon_click" = "Klik op gegroepeerd pictogram"
 "topbar.middle_click_on_a_button" = "Middelklik op een knop"

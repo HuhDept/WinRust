@@ -716,6 +716,8 @@
 "topbar.clicking_a_button_with_several_windows_s" = "按一下包含多個視窗的按鈕時顯示預覽"
 "topbar.default_mode_only" = "僅預設模式生效"
 "topbar.delay_before_previews_and_tips" = "預覽和提示的顯示延遲"
+"topbar.peek_full_window_when_hovering_a_preview_card" = "游標停留在預覽卡片上時以原尺寸預覽視窗"
+"topbar.like_windows_aero_peek" = "類似 Windows Aero Peek"
 "topbar.drag_to_reorder_window_previews" = "拖曳以重新排列視窗預覽"
 "topbar.grouped_icon_click" = "按一下群組圖示"
 "topbar.middle_click_on_a_button" = "在按鈕上按中鍵"
