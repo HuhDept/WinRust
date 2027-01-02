@@ -19,6 +19,17 @@ pub fn ignore_double_win_hint() -> &'static str {
     tr!("common_lib.a_single_tap_opens_start_after_300_ms")
 }
 
+/// 1: the Win key on its own opens the search card instead of Start.
+pub const WIN_SEARCH_FILE: &str = "topbar-win-search.txt";
+
+pub fn win_search_label() -> &'static str {
+    tr!("common_lib.the_windows_key_opens_search")
+}
+
+pub fn win_search_hint() -> &'static str {
+    tr!("common_lib.pressed_on_its_own_start_stays_on_its_button")
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StartLayout {
     List,

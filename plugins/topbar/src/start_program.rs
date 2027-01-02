@@ -58,9 +58,22 @@ pub(crate) unsafe fn open_chosen() -> bool {
     })
 }
 
+/// Whether the Win key on its own opens the search card (topbar-win-search.txt). An open Start is closed by the key as ever.
+pub(crate) fn win_opens_search(choice: u32, start_open: bool) -> bool {
+    choice == 1 && !start_open
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn win_opens_search_only_when_chosen_and_start_is_closed() {
+        assert!(!win_opens_search(0, false)); // the default: Start
+        assert!(win_opens_search(1, false));
+        assert!(!win_opens_search(1, true)); // the key closes an open Start
+        assert!(!win_opens_search(7, false)); // a damaged file: the default
+    }
 
     #[test]
     fn a_command_line_gives_the_program_and_its_arguments() {

@@ -122,7 +122,8 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         }
         WIN_START => {
             // wp 1: the program chosen for Start did not start
-            if wp == 1 || !start_program::open_chosen() { fly::toggle(fly::Kind::Start) }
+            if wp == WIN_ALONE_START && start_program::win_opens_search(opt(Opt::WinSearch), fly::is_open(fly::Kind::Start)) { search_click(hwnd); }
+            else if wp == 1 || !start_program::open_chosen() { fly::toggle(fly::Kind::Start) }
             dim::wake(hwnd);
         }
         ALT_TAB => { dim::wake(hwnd); alt_tab(wp == 1, lp == 1); }

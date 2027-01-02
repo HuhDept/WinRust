@@ -147,6 +147,7 @@ fn windows_rows() -> Vec<Row> {
             tr!("rust_settings.turn_off_to_use_windows_built_in_emoji_p")),
         sw_h::<85>(tr!("rust_settings.the_bar_handles_the_volume_keys"),
             tr!("rust_settings.turn_off_to_let_volume2_and_other_progra")),
+        sw_h::<127>(winrust_common::startmenu::win_search_label(), winrust_common::startmenu::win_search_hint()),
         sw_h::<112>(winrust_common::startmenu::ignore_double_win_label(), winrust_common::startmenu::ignore_double_win_hint()),
         sw_h::<100>(tr!("rust_settings.win_1_9_open_the_bar_s_apps"),
             tr!("rust_settings.turn_off_to_let_komorebi_and_other_progr")),

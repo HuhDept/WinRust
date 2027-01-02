@@ -46,6 +46,8 @@ pub(super) unsafe fn windows_rows() -> Vec<Row> {
     toggle(tr!("topbar.the_bar_handles_the_volume_keys"), crate::opt(Opt::NoVolKeys) == 0, || flip(Opt::NoVolKeys)),
     toggle(tr!("topbar.win_1_9_0_open_the_bar_s_apps"), crate::opt(Opt::NoWinNum) == 0, || flip(Opt::NoWinNum))
         .hint(format!("Win+Shift+1…9,0 — {}", tr!("topbar.open_a_new_instance"))),
+    toggle(i18n::startmenu::win_search_label(), crate::opt(Opt::WinSearch) != 0, || flip(Opt::WinSearch))
+        .hint(i18n::startmenu::win_search_hint()),
     toggle(i18n::startmenu::ignore_double_win_label(), crate::opt(Opt::IgnoreDoubleWin) != 0, || flip(Opt::IgnoreDoubleWin))
         .hint(i18n::startmenu::ignore_double_win_hint()),
     Row::new(tr!("topbar.keyboard_shortcuts"), Kind::Action, |_| {
