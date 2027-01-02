@@ -4,12 +4,24 @@ use super::*;
 use super::draw::fill_selection;
 use windows_sys::Win32::UI::Input::Ime::*;
 
+#[derive(Clone, PartialEq, Eq)]
+struct StopsKey {
+    query: String,
+    preedit: String,
+    at: usize,
+    x: i32,
+    scale_bits: u32,
+    mac: bool,
+    rtl: bool,
+}
+
 thread_local! {
     static PREEDIT: RefCell<String> = const { RefCell::new(String::new()) };
     static CURSOR: Cell<usize> = const { Cell::new(0) }; // UTF-16 units
     static QUERY_CARET: Cell<Option<usize>> = const { Cell::new(None) }; // UTF-8 byte offset, None at the end
     static QUERY_ANCHOR: Cell<Option<usize>> = const { Cell::new(None) }; // fixed end of a Shift selection
     static QUERY_STOPS: RefCell<Vec<(usize, i32)>> = const { RefCell::new(Vec::new()) }; // painted UTF-8 boundaries and x positions
+    static QUERY_STOPS_KEY: RefCell<Option<StopsKey>> = const { RefCell::new(None) };
     static QUERY_MOUSE_DRAG: Cell<bool> = const { Cell::new(false) };
     static ANCHOR: Cell<Option<(i32, i32, i32)>> = const { Cell::new(None) };
 }
@@ -48,6 +60,68 @@ pub(super) fn reset_query_caret() {
     QUERY_ANCHOR.set(None);
     QUERY_MOUSE_DRAG.set(false);
     QUERY_STOPS.with_borrow_mut(Vec::clear);
+    QUERY_STOPS_KEY.set(None);
+}
+
+/// Updates cached character x-stops incrementally on append/backspace/unchanged repaints so typing
+/// and caret blinks avoid rebuilding a DirectWrite text layout per character prefix.
+fn update_stops(
+    stops: &mut Vec<(usize, i32)>,
+    cache: &mut Option<StopsKey>,
+    key: StopsKey,
+    end_w: Option<i32>,
+    mut measure_prefix: impl FnMut(usize) -> i32,
+) {
+    if cache.as_ref() == Some(&key) {
+        return;
+    }
+    if key.preedit.is_empty()
+        && !key.rtl
+        && let Some(prev) = cache.as_ref()
+        && prev.preedit.is_empty()
+        && !prev.rtl
+        && prev.scale_bits == key.scale_bits
+        && prev.mac == key.mac
+        && !stops.is_empty()
+    {
+        let dx = key.x - prev.x;
+        if key.query == prev.query {
+            if dx != 0 {
+                for (_, px) in stops.iter_mut() { *px += dx; }
+            }
+            *cache = Some(key);
+            return;
+        }
+        if key.query.starts_with(&prev.query) {
+            if dx != 0 {
+                for (_, px) in stops.iter_mut() { *px += dx; }
+            }
+            let base = prev.query.len();
+            for (off, _) in key.query[base..].char_indices().skip(1) {
+                let i = base + off;
+                stops.push((i, key.x + measure_prefix(i)));
+            }
+            let total = end_w.unwrap_or_else(|| measure_prefix(key.query.len()));
+            stops.push((key.query.len(), key.x + total));
+            *cache = Some(key);
+            return;
+        }
+        if prev.query.starts_with(&key.query) {
+            stops.retain(|(i, _)| *i <= key.query.len());
+            if dx != 0 {
+                for (_, px) in stops.iter_mut() { *px += dx; }
+            }
+            *cache = Some(key);
+            return;
+        }
+    }
+    stops.clear();
+    for (i, _) in key.query.char_indices() {
+        stops.push((i, key.x + measure_prefix(i)));
+    }
+    let total = end_w.unwrap_or_else(|| measure_prefix(key.query.len()));
+    stops.push((key.query.len(), key.x + total));
+    *cache = Some(key);
 }
 
 /// Begin a mouse edit in the owner-drawn search field. `paint` supplies the exact
@@ -238,7 +312,9 @@ pub(super) unsafe fn message(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Opti
             if flags & GCS_RESULTSTR != 0 && result.is_none() { return None }
             if compose(result, preedit, cursor) && FLY.get() != Some(Kind::Cal) {
                 query_changed(hw);
-                repaint_bar();
+                if crate::search_slots() > 1 {
+                    repaint_bar();
+                }
             }
             // Consumed the result here. DefWindowProc would send it again as WM_CHAR.
         }
@@ -246,6 +322,9 @@ pub(super) unsafe fn message(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Opti
         _ => return None,
     }
     InvalidateRect(hw, null(), 0);
+    if FLY.get() == Some(Kind::Start) {
+        wnd_key::flush_start_paint(hw);
+    }
     Some(0)
 }
 
@@ -305,20 +384,18 @@ unsafe fn paint_dir(dc: HDC, query: &str, field: RECT, rtl: bool) -> bool {
     if visible { fill(dc, RECT { left: cx, top, right: cx + sc(if crate::start_mac() { 2 } else { 1 }).max(1), bottom }, pal().accent, 0); }
     let anchor = (cx, top, bottom);
     if ANCHOR.replace(Some(anchor)) != Some(anchor) { position(FH.get()); }
+    let end_w = (preedit.is_empty() && !rtl && at == query.len()).then_some(caret);
+    let key = StopsKey { query: query.to_string(), preedit: preedit.clone(), at, x, scale_bits: SCALE.get().to_bits(), mac: crate::start_mac(), rtl };
     QUERY_STOPS.with_borrow_mut(|stops| {
-        stops.clear();
-        for (i, _) in query.char_indices() {
-            let rendered = if preedit.is_empty() || i <= at {
-                width(query[..i].encode_utf16().count())
-            } else {
-                width(query[..at].encode_utf16().count())
-                    + measure(&preedit)
-                    + measure(&query[at..i])
-            };
-            stops.push((i, x + rendered));
-        }
-        let rendered = if preedit.is_empty() { width(query.encode_utf16().count()) } else { width(query[..at].encode_utf16().count()) + measure(&preedit) + measure(&query[at..]) };
-        stops.push((query.len(), x + rendered));
+        QUERY_STOPS_KEY.with_borrow_mut(|cache| {
+            update_stops(stops, cache, key, end_w, |i| {
+                if preedit.is_empty() || i <= at {
+                    width(query[..i].encode_utf16().count())
+                } else {
+                    width(query[..at].encode_utf16().count()) + measure(&preedit) + measure(&query[at..i])
+                }
+            });
+        });
     });
     len != 0
 }
@@ -533,5 +610,44 @@ mod tests {
         assert!(REM_TEXT.with_borrow(|t| t.ends_with("中文")));
         FLY.set(None);
         reset();
+    }
+
+    #[test]
+    fn stops_cache_updates_incrementally_on_append_backspace_and_blink() {
+        let mut stops = Vec::new();
+        let mut cache = None;
+        let mut calls = 0usize;
+        let mk = |q: &str, x: i32| StopsKey {
+            query: q.into(),
+            preedit: String::new(),
+            at: q.len(),
+            x,
+            scale_bits: 1.0f32.to_bits(),
+            mac: false,
+            rtl: false,
+        };
+        let measure = |q: &str, i: usize, calls: &mut usize| -> i32 {
+            *calls += 1;
+            q[..i].chars().count() as i32 * 10
+        };
+        // Empty initial paint
+        update_stops(&mut stops, &mut cache, mk("", 64), Some(0), |i| measure("", i, &mut calls));
+        assert_eq!(stops, vec![(0, 64)]);
+        assert_eq!(calls, 0);
+        // Append one char at end: uses end_w directly, 0 prefix measure calls
+        update_stops(&mut stops, &mut cache, mk("a", 64), Some(10), |i| measure("a", i, &mut calls));
+        assert_eq!(stops, vec![(0, 64), (1, 74)]);
+        assert_eq!(calls, 0);
+        // Append another char while scrolled left by 4 px: shifts existing stops, 0 measure calls
+        update_stops(&mut stops, &mut cache, mk("ab", 60), Some(20), |i| measure("ab", i, &mut calls));
+        assert_eq!(stops, vec![(0, 60), (1, 70), (2, 80)]);
+        assert_eq!(calls, 0);
+        // Caret blink (same key): 0 measure calls
+        update_stops(&mut stops, &mut cache, mk("ab", 60), Some(20), |i| measure("ab", i, &mut calls));
+        assert_eq!(calls, 0);
+        // Backspace at end: truncates without measuring
+        update_stops(&mut stops, &mut cache, mk("a", 64), Some(10), |i| measure("a", i, &mut calls));
+        assert_eq!(stops, vec![(0, 64), (1, 74)]);
+        assert_eq!(calls, 0);
     }
 }

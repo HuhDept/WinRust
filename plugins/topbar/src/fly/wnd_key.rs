@@ -69,6 +69,17 @@ fn an_emoji_is_typed_in_two_halves() {
     assert_eq!((typed_char(0xD83D), typed_char(b'b'.into())), (None, Some('b' as u32)));
 }
 
+/// Repaints Start right away when no further keystrokes are queued, keeping typing out from behind bar timers/WinEvents.
+pub(super) unsafe fn flush_start_paint(hw: HWND) {
+    let mut next: MSG = zeroed();
+    if PeekMessageW(&mut next, hw, WM_CHAR, WM_CHAR, PM_NOREMOVE) == 0
+        && PeekMessageW(&mut next, hw, WM_KEYDOWN, WM_KEYDOWN, PM_NOREMOVE) == 0
+        && PeekMessageW(&mut next, hw, WM_IME_COMPOSITION, WM_IME_COMPOSITION, PM_NOREMOVE) == 0
+    {
+        UpdateWindow(hw);
+    }
+}
+
 pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind) -> LRESULT {
     match msg {
         WM_KEYDOWN if wp as u16 == VK_ESCAPE => {
@@ -110,7 +121,12 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                 return 0;
             }
             InvalidateRect(hw, null(), 0);
-            repaint_bar();
+            if k != Kind::Start || crate::search_slots() > 1 {
+                repaint_bar();
+            }
+            if k == Kind::Start {
+                flush_start_paint(hw);
+            }
         }
         WM_KEYDOWN if k == Kind::Cal && cal_keys::press(hw, wp as u16) => {}
         WM_KEYDOWN if k == Kind::Volume => {
@@ -139,11 +155,16 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
             if ime::composing() {
                 return DefWindowProcW(hw, msg, wp, lp);
             }
-            if ime::query_key(wp as u16, GetKeyState(VK_SHIFT as i32) < 0) {
+            let changed = ime::query_key(wp as u16, GetKeyState(VK_SHIFT as i32) < 0);
+            if changed {
                 CHOSEN.set(false);
                 query_changed(hw);
             }
             InvalidateRect(hw, null(), 0);
+            if changed && crate::search_slots() > 1 {
+                repaint_bar();
+            }
+            flush_start_paint(hw);
         }
         WM_KEYDOWN if !(k != Kind::Start || crate::start_mac() || start_letters_active() || crate::start_win7() && POWER_MENU.get())
             && matches!(wp as u16, VK_DOWN | VK_UP | VK_LEFT | VK_RIGHT) => {
@@ -221,6 +242,7 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                     return 0;
                 }
             } else if k == Kind::Start {
+                let mut changed = false;
                 if c == 13 {
                     if crate::start_win7() && POWER_MENU.get() {
                         POWER_MENU.set(false); // Enter closes the power menu, it does not launch a row behind it
@@ -253,13 +275,19 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                         && ime::query_paste(&clip) {
                             CHOSEN.set(false);
                             query_changed(hw);
+                            changed = true;
                         }
-                } else {
-                    if ime::query_char(c) {
-                        CHOSEN.set(false);
-                        query_changed(hw);
-                    }
+                } else if ime::query_char(c) {
+                    CHOSEN.set(false);
+                    query_changed(hw);
+                    changed = true;
                 }
+                InvalidateRect(hw, null(), 0);
+                if changed && crate::search_slots() > 1 {
+                    repaint_bar();
+                }
+                flush_start_paint(hw);
+                return 0;
             }
             InvalidateRect(hw, null(), 0);
             repaint_bar();
