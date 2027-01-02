@@ -455,6 +455,8 @@
 "rust_search.report_an_issue" = "Segnala un problema"
 "rust_search.issue_from_winrust_app_store" = "Segnalazione dallo store delle app WinRust"
 "rust_search.reinstall_rust_search" = "Reinstalla rust-search"
+"rust_search.check_index" = "Controlla gli indici di ricerca: {drives}"
+"rust_search.resume_index" = "Avviare l'attività di ricerca esistente per {d}:? Le attività disabilitate resteranno disabilitate."
 "rust_search.not_indexed" = "Non indicizzate: {drives}"
 "rust_search.create_a_system_task_to" = "Creare un'attività di sistema per indicizzare i nomi dei file su {d}: ora e a ogni avvio di Windows?"
 "rust_search.task_started_search_again_in" = "Attività avviata. Riprova a cercare tra qualche minuto."

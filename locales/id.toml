@@ -455,6 +455,8 @@
 "rust_search.report_an_issue" = "Laporkan masalah"
 "rust_search.issue_from_winrust_app_store" = "Laporan dari toko aplikasi WinRust"
 "rust_search.reinstall_rust_search" = "Pasang ulang rust-search"
+"rust_search.check_index" = "Periksa indeks pencarian: {drives}"
+"rust_search.resume_index" = "Mulai tugas pencarian yang sudah ada untuk {d}:? Tugas yang dinonaktifkan akan tetap dinonaktifkan."
 "rust_search.not_indexed" = "Tidak terindeks: {drives}"
 "rust_search.create_a_system_task_to" = "Buat tugas sistem untuk mengindeks nama file di {d}: sekarang dan setiap Windows mulai?"
 "rust_search.task_started_search_again_in" = "Tugas dimulai. Cari lagi dalam beberapa menit."

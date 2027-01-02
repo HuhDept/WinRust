@@ -455,6 +455,8 @@
 "rust_search.report_an_issue" = "Een probleem melden"
 "rust_search.issue_from_winrust_app_store" = "Probleem vanuit de WinRust-appstore"
 "rust_search.reinstall_rust_search" = "Installeer rust-search opnieuw"
+"rust_search.check_index" = "Zoekindexen controleren: {drives}"
+"rust_search.resume_index" = "De bestaande zoektaak voor {d}: starten? Uitgeschakelde taken blijven uitgeschakeld."
 "rust_search.not_indexed" = "Niet geïndexeerd: {drives}"
 "rust_search.create_a_system_task_to" = "Een systeemtaak maken om bestandsnamen te indexeren op {d}: nu en telkens als Windows opstart?"
 "rust_search.task_started_search_again_in" = "Taak gestart. Zoek over een paar minuten opnieuw."
