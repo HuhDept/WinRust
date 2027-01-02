@@ -985,3 +985,4 @@
 "topbar.auto_2" = "تلقائي"
 
 "topbar.tray_overflow_hint" = "إظهار التعليمات في الأيقونات المخفية"
+"topbar.rs_shell_missing_recovery" = "الملف rs-shell.exe مفقود. ربما أزاله برنامج مكافحة الفيروسات (مثل Microsoft Defender).\n\nأوقف WinRust استبدال المستكشف واستعاد مستكشف Windows حتى يظل سطح المكتب وتطبيقات بدء التشغيل تعمل.\n\nلاستخدام سطح مكتب WinRust مرة أخرى، استعد rs-shell.exe أو أعد تثبيت WinRust."

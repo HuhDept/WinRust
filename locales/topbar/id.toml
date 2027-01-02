@@ -986,3 +986,4 @@
 
 "topbar.automatically_upload_screenshots_hint" = "Segera unggah tangkapan layar dan salin tautannya ke papan klip."
 "topbar.tray_overflow_hint" = "Tampilkan petunjuk pada ikon baki tersembunyi"
+"topbar.rs_shell_missing_recovery" = "rs-shell.exe tidak ditemukan. Antivirus Anda (seperti Microsoft Defender) mungkin telah menghapusnya.\n\nWinRust menonaktifkan penggantian Explorer dan memulihkan Windows Explorer agar desktop dan aplikasi startup tetap berfungsi.\n\nUntuk menggunakan desktop WinRust lagi, pulihkan rs-shell.exe atau instal ulang WinRust."

@@ -985,3 +985,4 @@
 "topbar.search_symbols" = "Pesquisar símbolos"
 
 "topbar.tray_overflow_hint" = "Mostrar instruções nos ícones ocultos"
+"topbar.rs_shell_missing_recovery" = "rs-shell.exe está ausente. Seu antivírus (como o Microsoft Defender) pode tê-lo removido.\n\nO WinRust desativou a substituição do Explorer e restaurou o Windows Explorer para que sua área de trabalho e seus aplicativos de inicialização continuem funcionando.\n\nPara usar a área de trabalho do WinRust novamente, restaure rs-shell.exe ou reinstale o WinRust."

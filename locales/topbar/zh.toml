@@ -985,3 +985,4 @@
 "topbar.uploading_the_screenshot" = "正在上传截图…"
 
 "topbar.tray_overflow_hint" = "在隐藏的托盘图标中显示操作提示"
+"topbar.rs_shell_missing_recovery" = "找不到 rs-shell.exe。您的杀毒软件（例如 Microsoft Defender）可能已将其移除。\n\nWinRust 已关闭资源管理器替换并恢复 Windows 资源管理器，以确保桌面和开机启动应用继续正常工作。\n\n如需再次使用 WinRust 桌面，请恢复 rs-shell.exe 或重新安装 WinRust。"

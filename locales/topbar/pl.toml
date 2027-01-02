@@ -985,3 +985,4 @@
 "topbar.ocr_back" = "Wstecz"
 
 "topbar.tray_overflow_hint" = "Pokaż wskazówki przy ukrytych ikonach"
+"topbar.rs_shell_missing_recovery" = "Brak pliku rs-shell.exe. Twój program antywirusowy (np. Microsoft Defender) mógł go usunąć.\n\nWinRust wyłączył zastępowanie Eksploratora i przywrócił Eksplorator Windows, aby pulpit i aplikacje autostartu nadal działały.\n\nAby ponownie korzystać z pulpitu WinRust, przywróć plik rs-shell.exe lub zainstaluj WinRust ponownie."
