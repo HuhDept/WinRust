@@ -185,6 +185,20 @@ pub(super) fn switch_label(several: bool, language: String, method: impl FnOnce(
     if several { Some(method()).filter(|m| !m.is_empty()).unwrap_or(language) } else { language }
 }
 
+// The dock notch only shows a short tag. Two keyboards can share that
+// tag, and the notch can be configured to omit the language altogether.
+fn needs_switch_notice(hidden: bool, notch_label: bool, several: bool) -> bool {
+    hidden && (!notch_label || several)
+}
+
+#[test]
+fn hidden_bar_needs_a_visible_unambiguous_label() {
+    assert!(needs_switch_notice(true, false, false));
+    assert!(needs_switch_notice(true, true, true));
+    assert!(!needs_switch_notice(true, true, false));
+    assert!(!needs_switch_notice(false, false, true));
+}
+
 /// The next layout (or the previous one with `back`, Win+Shift+Space) for the app in front.
 pub(crate) unsafe fn next_lang(bar: HWND, back: bool) {
     let own = own_foreground(); // our Start in front: switch this thread (app_window() is the app behind it)
@@ -195,8 +209,11 @@ pub(crate) unsafe fn next_lang(bar: HWND, back: bool) {
     let i = l.iter().position(|&k| k == cur);
     let n = l.len();
     let (next, tip) = l[match (i, back) { (Some(i), false) => (i + 1) % n, (Some(i), true) => (i + n - 1) % n, (None, _) => 0 }];
-    if BAR_P.get() <= 0.0 && crate::shelf::top().is_none() { // the dock's notch names the language itself
-        let several = l.iter().filter(|o| o.0 as u16 == next as u16).count() > 1;
+    let hidden = DESK_HIDE.load(Relaxed) || BAR_P.get() <= 0.0;
+    let several = l.iter().filter(|o| o.0 as u16 == next as u16).count() > 1;
+    let notch_label = crate::shelf::top().is_some() && opt(Opt::NoLang) == 0
+        && LANG_LABEL.with_borrow(|label| !crate::shelf::short_lang(label).is_empty());
+    if needs_switch_notice(hidden, notch_label, several) {
         let method = || tip.map_or_else(|| layout_names(next).0, |t| t.name());
         crate::island::language(switch_label(several, language_name(next as u16), method));
     }
