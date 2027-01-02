@@ -127,6 +127,7 @@ mod jump; // the apps' own jump lists in the right-click menu
 mod gesture; // three-finger touchpad swipes: the rule, pure (host-tested)
 mod ptp; // a precision touchpad's reports put together into frames in mm, pure (host-tested)
 mod swipes; // Windows' own swipe setting and the part the bar takes over, pure (host-tested)
+mod touchkb; // the touch keyboard button: the touch keyboard, else osk
 mod touchpad; // the touchpad swipes taken over from Explorer: its setting, Raw Input, acting on a swipe
 mod bar;
 mod layout_state;

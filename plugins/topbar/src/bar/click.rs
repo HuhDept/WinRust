@@ -50,7 +50,7 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
         POW_R | POW_S | POW_H if left => power_click(h),
         POW_R if !mid => bar_restart_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), POW_R)),
         POW_S | POW_H if !mid => power_hide_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), h)),
-        KEYB if left => fly::touch_keyboard(),
+        KEYB if left => touchkb::toggle(),
         TRASH if left => { open(&wide("shell:RecycleBinFolder")); }
         TRASH => {
             let items = vec![fly::MItem::new(tr!("topbar.empty_recycle_bin"))];
