@@ -8,6 +8,7 @@ use super::*;
 mod focus;
 pub(crate) mod here;
 mod launch;
+pub(crate) mod launch_guard;
 mod switch;
 mod unpark;
 mod wheel;

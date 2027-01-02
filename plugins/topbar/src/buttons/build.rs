@@ -189,6 +189,7 @@ pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
         btns.extend(rest);
     });
     let mut primary = btns.len();
+    let mut primary_monitor = None;
     if opt(Opt::OwnMonitor) != 0 && second::enabled() {
         // Asked by geometry, never by the bar window's current monitor: a bar that slides away (fullscreen, auto-hide)
         // can end up at the other monitor's edge, which made the secondary bar think it had no windows (pins only).
@@ -198,8 +199,10 @@ pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
             m if m == main || second::has_bar(m) => m,
             _ => main,
         };
+        primary_monitor = Some(main);
         (btns, primary) = by_monitor(btns, main, of);
     }
+    launch_guard::refreshed(&btns, primary_monitor, &anchors);
     PRIMARY_N.set(primary);
     btns
 }
