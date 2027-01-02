@@ -89,6 +89,8 @@
 "rust_settings.no_internet_connection_to_share" = "共有できるインターネット接続がありません"
 "rust_settings.uninstalling" = "「{}」をアンインストールしています"
 "rust_settings.could_not_start_uninstalling" = "「{}」のアンインストールを開始できませんでした"
+"rust_settings.uninstall_store_app" = "「{}」をアンインストールしますか?\nアプリとそのデータがこのアカウントから削除されます。"
+"rust_settings.could_not_uninstall" = "「{}」をアンインストールできませんでした。\n\n{}"
 "rust_settings.video_removed" = "動画を削除しました"
 "rust_settings.vpn_disconnected" = "VPN「{}」を切断しました"
 "rust_settings.connecting_to" = "「{}」に接続中…"

@@ -1,5 +1,6 @@
 //! Installed programs registry enumeration, icon extraction, and uninstallation.
 
+use super::store_apps;
 use crate::sys::{self, wide};
 use std::{
     path::Path,
@@ -11,11 +12,14 @@ use windows_sys::Win32::{
     System::Registry::{HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE},
 };
 
+#[derive(Clone, PartialEq)]
 pub struct App {
     pub name: String,
     pub search_name: String,
     pub version: String,
     pub uninstall: String,
+    /// The package family of a Store app, which has no uninstall command.
+    pub store: Option<String>,
     pub date: String, // "YYYYMMDD", empty when the program did not say
     pub kb: u32,
     /// InstallLocation as registered (may hold %VARS% or quotes); measured in a thread when EstimatedSize is missing.
@@ -137,12 +141,18 @@ pub(super) fn programs() -> Vec<App> {
             }
             if !out.iter().any(|a| a.name == name) {
                 let icon = app_icon(key.0, "", &sub, &cmd);
-                out.push(App { date: sys::string(key.0, "", "InstallDate").unwrap_or_default(), kb: sys::dword(key.0, "", "EstimatedSize").unwrap_or(0), location: sys::string_long(key.0, "", "InstallLocation").unwrap_or_default(), version: sys::string_long(key.0, "", "DisplayVersion").unwrap_or_default(), search_name: name.to_lowercase(), name, uninstall: removal_cmd(cmd, &sub), icon });
+                out.push(App { store: None, date: sys::string(key.0, "", "InstallDate").unwrap_or_default(), kb: sys::dword(key.0, "", "EstimatedSize").unwrap_or(0), location: sys::string_long(key.0, "", "InstallLocation").unwrap_or_default(), version: sys::string_long(key.0, "", "DisplayVersion").unwrap_or_default(), search_name: name.to_lowercase(), name, uninstall: removal_cmd(cmd, &sub), icon });
             }
         }
     }
-    out.sort_by(|a, b| a.search_name.cmp(&b.search_name));
     out
+}
+
+/// Programs and Store apps in one list, by name.
+pub(super) fn merged(mut list: Vec<App>, store: Vec<App>) -> Vec<App> {
+    list.extend(store);
+    list.sort_by(|a, b| a.search_name.cmp(&b.search_name));
+    list
 }
 
 /// The number of the last read and its list, until the page takes it.
@@ -164,10 +174,18 @@ pub(super) fn finish_read(read: &Mutex<Read>, n: u32, list: Vec<App>) -> bool {
 }
 
 /// Reads the programs in a thread: hundreds of registry keys and a look at every icon's file would hold up the window (#2183).
-pub fn read_programs(done: impl FnOnce() + Send + 'static) {
+/// Windows takes seconds to list its Store apps, so the programs show first, with the Store apps of the last visit.
+pub fn read_programs(done: impl Fn() + Send + 'static) {
     let n = begin_read(&READ);
     std::thread::spawn(move || {
-        if finish_read(&READ, n, programs()) {
+        let (list, last) = (programs(), store_apps::last());
+        if !finish_read(&READ, n, merged(list.clone(), last.clone())) {
+            return;
+        }
+        done();
+        let Some(store) = store_apps::read().filter(|s| *s != last) else { return };
+        if finish_read(&READ, n, merged(list, store.clone())) {
+            store_apps::keep(store);
             done();
         }
     });

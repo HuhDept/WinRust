@@ -89,7 +89,7 @@ fn supported(row: &Row) -> bool {
         Row::Hint(row, _) | Row::Reveal(_, _, row) => supported(row),
         // These painters can copy opaque GDI bitmaps without an alpha channel.
         Row::Preview(_) | Row::Walls(..) | Row::Styles(_) | Row::Swatches(_) | Row::Arrange(_)
-        | Row::Slider(_, _, Some(_)) | Row::Item(_, _, Cmd::Uninstall(..))
+        | Row::Slider(_, _, Some(_)) | Row::Item(_, _, Cmd::Uninstall(..) | Cmd::RemoveStoreApp(..))
         | Row::BarPreview(..) | Row::BarPosition(_) => false,
         _ => true,
     }
@@ -214,6 +214,7 @@ mod tests {
         assert!(!supported(&Row::BarPreview(0, 0)));
         assert!(!supported(&Row::BarPosition(0)));
         assert!(!supported(&Row::Item("App".into(), String::new(), Cmd::Uninstall("rm".into(), None))));
+        assert!(!supported(&Row::Item("App".into(), String::new(), Cmd::RemoveStoreApp("App_1".into(), None))));
         assert!(!supported(&Row::Hint(Box::new(Row::Preview(0)), "tip".into())));
     }
 

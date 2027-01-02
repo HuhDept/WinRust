@@ -89,6 +89,8 @@
 "rust_settings.no_internet_connection_to_share" = "沒有可分享的網際網路連線"
 "rust_settings.uninstalling" = "正在解除安裝「{}」"
 "rust_settings.could_not_start_uninstalling" = "無法開始解除安裝「{}」"
+"rust_settings.uninstall_store_app" = "要解除安裝「{}」嗎？\n應用程式及其資料將從您的帳戶中移除。"
+"rust_settings.could_not_uninstall" = "無法解除安裝「{}」。\n\n{}"
 "rust_settings.video_removed" = "影片已移除"
 "rust_settings.vpn_disconnected" = "VPN「{}」已中斷連線"
 "rust_settings.connecting_to" = "正在連線至「{}”…"

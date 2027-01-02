@@ -89,6 +89,8 @@
 "rust_settings.no_internet_connection_to_share" = "Paylaşılacak internet bağlantısı yok"
 "rust_settings.uninstalling" = "\"{}\" kaldırılıyor"
 "rust_settings.could_not_start_uninstalling" = "\"{}\" kaldırma işlemi başlatılamadı"
+"rust_settings.uninstall_store_app" = "\"{}\" kaldırılsın mı?\nUygulama ve verileri hesabınızdan kaldırılacak."
+"rust_settings.could_not_uninstall" = "\"{}\" kaldırılamadı.\n\n{}"
 "rust_settings.video_removed" = "Video kaldırıldı"
 "rust_settings.vpn_disconnected" = "VPN \"{}\" bağlantısı kesildi"
 "rust_settings.connecting_to" = "\"{}\" ağına bağlanılıyor…"

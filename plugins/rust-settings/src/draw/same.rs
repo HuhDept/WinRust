@@ -85,7 +85,7 @@ fn same_cmd(a: &Cmd, b: &Cmd) -> bool {
         (Cmd::Vpn(x), Cmd::Vpn(y)) => x.on == y.on,
         (Cmd::BtDevice(x), Cmd::BtDevice(y)) => x == y,
         (Cmd::DefaultApps(_, x), Cmd::DefaultApps(_, y)) => x == y,
-        (Cmd::Uninstall(..), _) => false, // has a picture
+        (Cmd::Uninstall(..) | Cmd::RemoveStoreApp(..), _) => false, // has a picture
         _ => std::mem::discriminant(a) == std::mem::discriminant(b),
     }
 }
@@ -109,6 +109,8 @@ mod tests {
         assert!(!same_look(&Row::Cycle("a".into(), text, Op::Res), &Row::Cycle("a".into(), text, Op::Nop)));
         assert!(!same_look(&Row::Cycle("a".into(), text, Op::Mute), &Row::Switch("a".into(), off, Op::Mute)));
         assert!(!same_look(&Row::Progress("a".into(), 1), &Row::Progress("a".into(), 2)));
+        let store = |family: &str| Row::Item("a".into(), String::new(), Cmd::RemoveStoreApp(family.into(), None));
+        assert!(!same_look(&store("a_1"), &store("b_1")));
     }
 
     #[test]

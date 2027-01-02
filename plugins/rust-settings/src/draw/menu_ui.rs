@@ -66,7 +66,7 @@ pub(crate) unsafe fn side_button(ink: &mut Ink, mem: HDC, r: RECT, right: i32, t
 /// arrow of a clickable row, a check for a default, or the button of a reveal row (folder) or of a paired device (trash can).
 pub(crate) unsafe fn paint_item(mem: HDC, ink: &mut Ink, a: &App, t: &Theme, r: RECT, inner: RECT, hint: Option<&str>, is_new: bool, label: &str, value: &str, cmd: &Cmd, p: &dyn Fn(i32) -> i32) {
     let mut inner = inner;
-    if let Cmd::Uninstall(_, src) = cmd {
+    if let Cmd::Uninstall(_, src) | Cmd::RemoveStoreApp(_, src) = cmd {
         // the program's icon on the left, as in Windows' list
         let sz = p(24);
         let ic = unsafe { program_icon(src, sz) };
@@ -74,7 +74,7 @@ pub(crate) unsafe fn paint_item(mem: HDC, ink: &mut Ink, a: &App, t: &Theme, r: 
         inner.left += sz + p(12);
     }
     let bt = if let Cmd::BtDevice(id) = cmd { Some(id.as_str()) } else { None };
-    let armed = a.armed.as_deref() == Some(bt.unwrap_or(label)); // two devices can have one name
+    let armed = a.armed.as_deref() == Some(bt.unwrap_or(label)) && !matches!(cmd, Cmd::RemoveStoreApp(..)); // two devices can have one name
     let value = if armed { tr!("rust_settings.click_again").to_string() } else { value.to_string() };
     let reveal = bt.is_some() || matches!(cmd, Cmd::Reveal(_));
     let btn = p(SIDE_BTN);

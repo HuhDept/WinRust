@@ -89,6 +89,8 @@
 "rust_settings.no_internet_connection_to_share" = "No hay conexión a internet para compartir"
 "rust_settings.uninstalling" = "Desinstalando «{}»"
 "rust_settings.could_not_start_uninstalling" = "No se pudo iniciar la desinstalación de «{}»"
+"rust_settings.uninstall_store_app" = "¿Desinstalar «{}»?\nLa aplicación y sus datos se quitarán de tu cuenta."
+"rust_settings.could_not_uninstall" = "No se pudo desinstalar «{}».\n\n{}"
 "rust_settings.video_removed" = "Vídeo eliminado"
 "rust_settings.vpn_disconnected" = "VPN «{}» desconectada"
 "rust_settings.connecting_to" = "Conectando a «{}»…"

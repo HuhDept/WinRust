@@ -280,6 +280,7 @@ mod paint;
 mod popups;
 mod rows;
 mod same;
+mod store_icon;
 mod values;
 mod video;
 pub(super) mod wheel;

@@ -9,7 +9,7 @@ use std::{
 use windows_sys::Win32::{Foundation::*, UI::WindowsAndMessaging::{IDYES, MB_DEFBUTTON2, MB_ICONWARNING, MB_SETFOREGROUND, MB_YESNO, MessageBoxW}};
 
 /// Do not run or report a cleanup unless the user explicitly answered Yes.
-fn after_confirmation(answer: i32, run: impl FnOnce() -> bool) -> bool {
+pub(super) fn after_confirmation(answer: i32, run: impl FnOnce() -> bool) -> bool {
     answer == IDYES && run()
 }
 

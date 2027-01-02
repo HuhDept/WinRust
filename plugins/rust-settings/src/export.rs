@@ -103,7 +103,7 @@ mod tests {
         for private in [
             Row::Info("x".into(), "y".into()), Row::Header("x".into()), Row::Cycle("x".into(), text, Op::AppOut(4)),
             Row::Slider("x".into(), Dial::Sound(audio::Src::App(4)), None), item(Cmd::BtDevice("x".into())), item(Cmd::BarAction(10)),
-            item(Cmd::Uninstall("x".into(), None)), item(Cmd::RemoveVideo("x".into())), item(Cmd::RemoveExclusion("x".into())),
+            item(Cmd::Uninstall("x".into(), None)), item(Cmd::RemoveStoreApp("x_1".into(), None)), item(Cmd::RemoveVideo("x".into())), item(Cmd::RemoveExclusion("x".into())),
         ] {
             assert!(!is_setting(&private));
             assert!(!is_setting(&Row::Hint(Box::new(private), "hint".into())));

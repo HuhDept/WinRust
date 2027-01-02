@@ -267,7 +267,7 @@ mod tests {
     fn program(name: &str, date: &str) -> ext::App {
         ext::App {
             name: name.into(), search_name: name.to_lowercase(), date: date.into(),
-            uninstall: format!("remove {name}"), version: String::new(), kb: 0, location: String::new(), icon: None,
+            uninstall: format!("remove {name}"), store: None, version: String::new(), kb: 0, location: String::new(), icon: None,
         }
     }
 
@@ -283,6 +283,15 @@ mod tests {
             assert!(matches!(&rows[0], Row::Header(s) if s.contains("2 / 3")));
             assert!(matches!(&rows[2], Row::Item(name, _, Cmd::Uninstall(cmd, _)) if name == first && cmd == &format!("remove {first}")));
         }
+    }
+
+    #[test]
+    fn a_store_app_is_removed_by_its_family() {
+        let mut app = program("Outlook", "");
+        app.store = Some("Olk_1".into());
+        let rows = apps_rows(&[program("Outlook", ""), app], "", AppOrder::Name);
+        assert!(matches!(&rows[2], Row::Item(_, _, Cmd::Uninstall(cmd, _)) if cmd == "remove Outlook"));
+        assert!(matches!(&rows[3], Row::Item(_, _, Cmd::RemoveStoreApp(family, _)) if family == "Olk_1"));
     }
 
     #[test]

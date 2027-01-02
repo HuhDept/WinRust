@@ -426,6 +426,8 @@
 "rust_settings.no_internet_connection_to_share" = "Žádné připojení k internetu ke sdílení"
 "rust_settings.uninstalling" = "Odinstalace \"{}\""
 "rust_settings.could_not_start_uninstalling" = "Nepodařilo se spustit odinstalaci \"{}\""
+"rust_settings.uninstall_store_app" = "Odinstalovat „{}“?\nAplikace a její data budou odebrány z vašeho účtu."
+"rust_settings.could_not_uninstall" = "„{}“ se nepodařilo odinstalovat.\n\n{}"
 "rust_settings.vpn_disconnected" = "VPN \"{}\" odpojena"
 "rust_settings.connecting_to" = "Připojování k \"{}\"…"
 "rust_settings.vpn_connected" = "VPN \"{}\" připojena"

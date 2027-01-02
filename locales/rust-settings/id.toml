@@ -89,6 +89,8 @@
 "rust_settings.no_internet_connection_to_share" = "Tidak ada koneksi internet untuk dibagikan"
 "rust_settings.uninstalling" = "Menghapus instalasi \"{}\""
 "rust_settings.could_not_start_uninstalling" = "Tidak dapat memulai penghapusan instalasi \"{}\""
+"rust_settings.uninstall_store_app" = "Hapus instalasi \"{}\"?\nAplikasi dan datanya akan dihapus dari akun Anda."
+"rust_settings.could_not_uninstall" = "Tidak dapat menghapus instalasi \"{}\".\n\n{}"
 "rust_settings.video_removed" = "Video dihapus"
 "rust_settings.vpn_disconnected" = "VPN \"{}\" terputus"
 "rust_settings.connecting_to" = "Menghubungkan ke \"{}\"…"
