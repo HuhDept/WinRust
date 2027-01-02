@@ -130,7 +130,7 @@ pub(crate) unsafe fn drifted(primary: Option<([i32; 4], [i32; 4])>) -> bool {
         let others: Vec<_> = all.into_iter().filter_map(|(m, w, _)| {
             if barred.contains(&m) {
                 let own = work_edge(m, strip(m, real_bar(m), edge), edge);
-                if crate::placement::explorer_appbar::manages_monitor(m) {
+                if crate::placement::explorer_appbar::tracks_monitor(m) {
                     (!crate::placement::explorer_appbar::strip_intact(m, own, w)).then_some((own, w))
                 } else {
                     Some((tray::appbar::work_for(m, own), w))
@@ -145,6 +145,7 @@ pub(crate) unsafe fn drifted(primary: Option<([i32; 4], [i32; 4])>) -> bool {
 
 /// Repair lost strips without changing z-order or repainting bars on unaffected monitors.
 pub(crate) unsafe fn repair_work_areas() {
+    let _guard = crate::placement::PlacementGuard::enter();
     per_monitor(|| {
         let edge = current_edge();
         let list = if enabled() { with_bar() } else { Vec::new() };
@@ -153,18 +154,17 @@ pub(crate) unsafe fn repair_work_areas() {
         for (m, current) in list {
             let s = strip(m, real_bar(m), edge);
             let own = work_edge(m, s, edge);
-            if crate::placement::explorer_appbar::manages_monitor(m) {
-                if !crate::placement::explorer_appbar::strip_intact(m, own, current) {
-                    if let Some((w, _)) = bars().into_iter().find(|b| b.1 == m) {
-                        crate::placement::explorer_appbar::invalidate_pos(w);
-                        if s > 0 && crate::placement::explorer_appbar::sync_bar(w, CALLBACK, m, edge, s).is_some() { continue; }
-                    }
-                    set_work_area(rect(tray::appbar::work_for(m, own)));
-                }
-                continue;
-            }
+            let tracked = crate::placement::explorer_appbar::tracks_monitor(m);
             let want = tray::appbar::work_for(m, own);
-            if current != want { set_work_area(rect(want)); }
+            let lost = if tracked { !crate::placement::explorer_appbar::strip_intact(m, own, current) } else { current != want };
+            if !lost { continue; }
+            if s > 0 && crate::placement::explorer_appbar::has_live_tray()
+                && let Some((w, _)) = bars().into_iter().find(|b| !is_extra(b.0) && b.1 == m)
+            {
+                crate::placement::explorer_appbar::invalidate_pos(w);
+                if crate::placement::explorer_appbar::sync_bar(w, CALLBACK, m, edge, s).skips_spi() { continue; }
+            }
+            set_work_area(rect(want));
         }
         for (m, current) in free_work_areas(&barred) {
             let want = tray::appbar::work_for(m, m);
@@ -175,6 +175,7 @@ pub(crate) unsafe fn repair_work_areas() {
 
 /// Creates, moves or removes the bars to match the monitors and settings. Called whenever the main bar is placed.
 pub(crate) unsafe fn sync() {
+    let _guard = crate::placement::PlacementGuard::enter();
     per_monitor(|| {
         APPLIED.set(Some(hidden()));
         own::forget_keys();
@@ -230,8 +231,8 @@ pub(crate) unsafe fn sync() {
                 SetWindowPos(w, HWND_TOPMOST, b[0], b[1], b[2] - b[0], b[3] - b[1], SWP_NOACTIVATE | SWP_NOZORDER);
                 if crate::placement::explorer_appbar::enabled() {
                     let s = if i18n::style::autohide() { 0 } else { workarea::strip_on_edge(m, b, panel.edge) };
-                    let ok = if s > 0 { crate::placement::explorer_appbar::sync_bar(w, CALLBACK, m, panel.edge, s).is_some() } else { crate::placement::explorer_appbar::remove(w) };
-                    if !ok { set_work_area(rect(tray::appbar::work_for(m, crate::placement::own_work_for(m)))); }
+                    let skip_spi = if s > 0 { crate::placement::explorer_appbar::sync_bar(w, CALLBACK, m, panel.edge, s).skips_spi() } else { crate::placement::explorer_appbar::remove(w) };
+                    if !skip_spi { set_work_area(rect(tray::appbar::work_for(m, crate::placement::own_work_for(m)))); }
                 }
                 InvalidateRect(w, null(), 0);
                 continue;
@@ -250,7 +251,7 @@ pub(crate) unsafe fn sync() {
             crate::placement::round_dock(w, b[2] - b[0], b[3] - b[1]);
             let s = strip(m, b, edge);
             let skip_spi = if crate::placement::explorer_appbar::enabled() {
-                if s > 0 { crate::placement::explorer_appbar::sync_bar(w, CALLBACK, m, edge, s).is_some() } else { crate::placement::explorer_appbar::remove(w) }
+                if s > 0 { crate::placement::explorer_appbar::sync_bar(w, CALLBACK, m, edge, s).skips_spi() } else { crate::placement::explorer_appbar::remove(w) }
             } else { false };
             if !skip_spi { set_work_area(rect(tray::appbar::work_for(m, work_edge(m, s, edge)))); }
             InvalidateRect(w, null(), 0);

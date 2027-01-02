@@ -120,6 +120,16 @@ pub(super) fn taskband(skip: &mut Vec<HWND>, code: WPARAM, w: HWND, alive: impl 
 /// How SHQueryUserNotificationState asks the taskbar whether the user may be disturbed; the answer is a QUNS_ value. Left
 /// unanswered it says 0, and programs (this bar too, see `notif::welcome`) then keep their notifications to themselves.
 pub(super) const NOTIFY_STATE: u32 = 0x4EF;
+const NOTIFY_TIMEOUT_MS: u32 = 50;
+const NOTIFY_COOLDOWN_MS: u64 = 1_500;
+
+thread_local! {
+    static NOTIFY_BUSY: Cell<(isize, u64)> = const { Cell::new((0, 0)) };
+}
+
+fn should_forward_notify_state(busy_tray: isize, busy_until: u64, other: isize, now: u64) -> bool {
+    other != 0 && !(busy_tray == other && now < busy_until)
+}
 
 fn notify_state(explorer: usize, fullscreen: bool, quiet: bool, exclusive: bool) -> LRESULT {
     match explorer {
@@ -163,9 +173,18 @@ pub(crate) unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wp: WPARAM,
         return 0;
     }
     if msg == NOTIFY_STATE {
+        use windows_sys::Win32::Foundation::{ERROR_TIMEOUT, GetLastError, SetLastError};
+        use windows_sys::Win32::UI::WindowsAndMessaging::SMTO_ERRORONEXIT;
         let (other, mut said) = (find_other("Shell_TrayWnd"), 0usize);
-        if !other.is_null() {
-            SendMessageTimeoutW(other, msg, wp, lp, SMTO_ABORTIFHUNG, 300, &mut said);
+        let now = now_ms();
+        let (busy_tray, busy_until) = NOTIFY_BUSY.get();
+        if should_forward_notify_state(busy_tray, busy_until, other as isize, now) {
+            SetLastError(0);
+            if SendMessageTimeoutW(other, msg, wp, lp, SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT, NOTIFY_TIMEOUT_MS, &mut said) != 0 {
+                NOTIFY_BUSY.set((0, 0));
+            } else if GetLastError() == ERROR_TIMEOUT {
+                NOTIFY_BUSY.set((other as isize, now.saturating_add(NOTIFY_COOLDOWN_MS)));
+            }
         }
         return notify_state(said, FULLSCREEN.load(Relaxed), quiet::on(), cached_exclusive_ownership());
     }
@@ -193,8 +212,9 @@ pub(crate) unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wp: WPARAM,
         // ourselves: nobody else does.
         let other = find_other("Shell_TrayWnd");
         if !other.is_null() {
+            use windows_sys::Win32::UI::WindowsAndMessaging::SMTO_ERRORONEXIT;
             let mut r = 0usize;
-            SendMessageTimeoutW(other, msg, wp, lp, SMTO_ABORTIFHUNG, 300, &mut r);
+            SendMessageTimeoutW(other, msg, wp, lp, SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT, 300, &mut r);
             return r as LRESULT;
         }
         if c.dw == 0 && c.cb >= 0x34 && !c.p.is_null() {
@@ -224,5 +244,15 @@ mod tests {
         assert!(msgs.contains(&NOTIFY_STATE));
         assert!(msgs.contains(&WM_COPYDATA));
         assert!(msgs.contains(&0xC123));
+    }
+
+    #[test]
+    fn notify_state_cooldown_skips_repeat_forward_until_expiry_or_new_tray() {
+        assert!(!should_forward_notify_state(0, 0, 0, 1_000));
+        assert!(should_forward_notify_state(0, 0, 100, 1_000));
+        assert!(!should_forward_notify_state(100, 2_500, 100, 1_000));
+        assert!(!should_forward_notify_state(100, 2_500, 100, 2_499));
+        assert!(should_forward_notify_state(100, 2_500, 100, 2_500));
+        assert!(should_forward_notify_state(100, 2_500, 200, 1_100));
     }
 }

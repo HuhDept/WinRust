@@ -1,127 +1,45 @@
-//! Direct `WM_COPYDATA` (`APPBARMSGDATAV2`) AppBar registration with Explorer's `Shell_TrayWnd` (#3875).
+//! Direct `WM_COPYDATA` (`APPBARMSGDATAV2`) AppBar registration and taskbar state queries with
+//! Explorer's `Shell_TrayWnd` (#3875, #5006).
 //! Bypasses `SHAppBarMessage` (which routes to topbar's own `Shell_TrayWnd` first) so native Windows
-//! snapping sees every bar's reserved strip without `SPI_SETWORKAREA` workarounds.
+//! snapping sees every bar's reserved strip without `SPI_SETWORKAREA` workarounds or `SMTO_BLOCK`
+//! cross-process deadlocks.
 
 use super::*;
 use std::sync::OnceLock;
 use windows_sys::Win32::Foundation::{ERROR_TIMEOUT, GetLastError, SetLastError};
-use windows_sys::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
 use windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
-use windows_sys::Win32::UI::WindowsAndMessaging::{SMTO_BLOCK, SMTO_ERRORONEXIT};
+use windows_sys::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
+use windows_sys::Win32::UI::WindowsAndMessaging::SMTO_ERRORONEXIT;
+
+mod state;
+#[cfg(test)]
+use state::{APPBAR_DATA_V2_SIZE, BUSY_COOLDOWN_MS, Slots};
+#[cfg(not(test))]
+use state::{APPBAR_DATA_V2_SIZE, Slots};
+pub(crate) use state::{
+    SyncResult, clamp_queried_rect, edge_code, edge_rect, pack_appbar_msg, pack_appbar_msg_full,
+    strip_intact, work_excluding_bar,
+};
 
 type ShAllocShared = unsafe extern "system" fn(*const core::ffi::c_void, u32, u32) -> HANDLE;
 type ShLockShared = unsafe extern "system" fn(HANDLE, u32) -> *mut core::ffi::c_void;
 type ShUnlockShared = unsafe extern "system" fn(*mut core::ffi::c_void) -> i32;
 type ShFreeShared = unsafe extern "system" fn(HANDLE, u32) -> i32;
 
-const APPBAR_DATA_V2_SIZE: u32 = 0x28;
 const TIMEOUT_MS: u32 = 300;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct BarSlot { hwnd: isize, mon: [i32; 4], last_pos: Option<(u32, [i32; 4])> }
-
-#[derive(Default)]
-struct Slots { tray: isize, bars: Vec<BarSlot> }
-
-impl Slots {
-    fn sync_tray(&mut self, tray: isize) { if self.tray != tray { self.tray = tray; self.bars.clear(); } }
-    fn has(&self, hwnd: isize) -> bool { self.bars.iter().any(|b| b.hwnd == hwnd) }
-    fn insert(&mut self, hwnd: isize, mon: [i32; 4]) {
-        if let Some(slot) = self.bars.iter_mut().find(|b| b.hwnd == hwnd) { slot.mon = mon; }
-        else { self.bars.push(BarSlot { hwnd, mon, last_pos: None }); }
-    }
-    fn last_pos(&self, hwnd: isize) -> Option<(u32, [i32; 4])> { self.bars.iter().find(|b| b.hwnd == hwnd).and_then(|b| b.last_pos) }
-    fn set_pos(&mut self, hwnd: isize, mon: [i32; 4], pos: (u32, [i32; 4])) {
-        if let Some(slot) = self.bars.iter_mut().find(|b| b.hwnd == hwnd) { slot.mon = mon; slot.last_pos = Some(pos); }
-    }
-    fn invalidate_pos(&mut self, hwnd: isize) {
-        if let Some(slot) = self.bars.iter_mut().find(|b| b.hwnd == hwnd) { slot.last_pos = None; }
-    }
-    fn remove(&mut self, hwnd: isize) -> bool {
-        let before = self.bars.len();
-        self.bars.retain(|b| b.hwnd != hwnd);
-        self.bars.len() != before
-    }
-    fn manages_hwnd(&self, hwnd: isize) -> bool { self.bars.iter().any(|b| b.hwnd == hwnd && b.last_pos.is_some()) }
-    fn manages_monitor(&self, mon: [i32; 4]) -> bool { self.bars.iter().any(|b| b.mon == mon && b.last_pos.is_some()) }
-}
+const STATE_TIMEOUT_MS: u32 = 150;
+// Never pass SMTO_BLOCK: Explorer's ABM_SETPOS / ABM_SETSTATE synchronously broadcasts
+// WM_SETTINGCHANGE back to topbar's windows, which deadlocks our UI thread under SMTO_BLOCK (#5006).
+// Incoming WM_SETTINGCHANGE / ABN_POSCHANGED are safely short-circuited by `PlacementGuard`.
+const SEND_FLAGS: u32 = SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT;
 
 thread_local! {
     static SLOTS: RefCell<Slots> = RefCell::new(Slots::default());
 }
 
 /// Always on so primary and secondary bars register directly with Explorer (#5052).
-/// Falls back to `SHAppBarMessage` / `SPI_SETWORKAREA`; `Opt::WinSnap` only suspends drag snapping.
+/// Falls back to `SPI_SETWORKAREA`; `Opt::WinSnap` only suspends drag snapping.
 pub(crate) fn enabled() -> bool { true }
-
-pub(crate) fn edge_code(edge: workarea::Edge) -> u32 {
-    match edge {
-        workarea::Edge::Left => ABE_LEFT,
-        workarea::Edge::Top => ABE_TOP,
-        workarea::Edge::Right => ABE_RIGHT,
-        workarea::Edge::Bottom => ABE_BOTTOM,
-    }
-}
-
-/// Work area on `mon` excluding the applied AppBar strip `rc` on `edge`.
-pub(crate) fn work_excluding_bar([mx, my, mr, mb]: [i32; 4], edge: workarea::Edge, rc: [i32; 4]) -> [i32; 4] {
-    match edge {
-        workarea::Edge::Left => [rc[2], my, mr, mb],
-        workarea::Edge::Right => [mx, my, rc[0], mb],
-        workarea::Edge::Top => [mx, rc[3], mr, mb],
-        workarea::Edge::Bottom => [mx, my, mr, rc[1]],
-    }
-}
-
-/// True when `cur_work` still respects every edge that `own_work` carved out of `mon`
-/// (third-party AppBars may shrink `cur_work` further without counting as drift).
-pub(crate) fn strip_intact(mon: [i32; 4], own_work: [i32; 4], cur_work: [i32; 4]) -> bool {
-    (own_work[0] <= mon[0] || cur_work[0] >= own_work[0])
-        && (own_work[1] <= mon[1] || cur_work[1] >= own_work[1])
-        && (own_work[2] >= mon[2] || cur_work[2] <= own_work[2])
-        && (own_work[3] >= mon[3] || cur_work[3] <= own_work[3])
-}
-
-/// Initial requested AppBar strip rectangle on `mon` for `edge` and thickness `strip`.
-pub(crate) fn edge_rect([mx, my, mr, mb]: [i32; 4], edge: workarea::Edge, strip: i32) -> [i32; 4] {
-    let s = strip.max(0);
-    match edge {
-        workarea::Edge::Left => [mx, my, (mx + s).min(mr), mb],
-        workarea::Edge::Right => [(mr - s).max(mx), my, mr, mb],
-        workarea::Edge::Top => [mx, my, mr, (my + s).min(mb)],
-        workarea::Edge::Bottom => [mx, (mb - s).max(my), mr, mb],
-    }
-}
-
-/// Applies `sane_edge` clamping to Explorer's `ABM_QUERYPOS` reply and restores exact `strip` thickness.
-pub(crate) fn clamp_queried_rect([mx, my, mr, mb]: [i32; 4], edge: workarea::Edge, strip: i32, q: [i32; 4]) -> [i32; 4] {
-    let (cx, cy, s) = ((mr - mx).max(0), (mb - my).max(0), strip.max(0));
-    match edge {
-        workarea::Edge::Left => { let l = mx + sane_edge(q[0] - mx, cx); [l, my, (l + s).min(mr), mb] }
-        workarea::Edge::Right => { let r = mr - sane_edge(mr - q[2], cx); [(r - s).max(mx), my, r, mb] }
-        workarea::Edge::Top => { let t = my + sane_edge(q[1] - my, cy); [mx, t, mr, (t + s).min(mb)] }
-        workarea::Edge::Bottom => { let b = mb - sane_edge(mb - q[3], cy); [mx, (b - s).max(my), mr, b] }
-    }
-}
-
-/// Packs `APPBARMSGDATAV2` in native pointer-width layout (0x40 bytes on 64-bit, 0x38 bytes on 32-bit).
-pub(crate) fn pack_appbar_msg(hwnd: u32, callback: u32, edge: u32, rc: [i32; 4], message: u32, shared: usize, pid: u32) -> Vec<u8> {
-    let mut d = vec![0u8; if size_of::<usize>() >= 8 { 0x40 } else { 0x38 }];
-    d[0x00..0x04].copy_from_slice(&APPBAR_DATA_V2_SIZE.to_le_bytes());
-    d[0x04..0x08].copy_from_slice(&hwnd.to_le_bytes());
-    d[0x08..0x0C].copy_from_slice(&callback.to_le_bytes());
-    d[0x0C..0x10].copy_from_slice(&edge.to_le_bytes());
-    for (i, v) in rc.into_iter().enumerate() { d[0x10 + i * 4..0x14 + i * 4].copy_from_slice(&v.to_le_bytes()); }
-    d[0x28..0x2C].copy_from_slice(&message.to_le_bytes());
-    if size_of::<usize>() >= 8 {
-        d[0x30..0x38].copy_from_slice(&(shared as u64).to_le_bytes());
-        d[0x38..0x3C].copy_from_slice(&pid.to_le_bytes());
-    } else {
-        d[0x2C..0x30].copy_from_slice(&(shared as u32).to_le_bytes());
-        d[0x30..0x34].copy_from_slice(&pid.to_le_bytes());
-    }
-    d
-}
 
 fn shlwapi_fns() -> Option<(ShAllocShared, ShLockShared, ShUnlockShared, ShFreeShared)> {
     static FNS: OnceLock<Option<(ShAllocShared, ShLockShared, ShUnlockShared, ShFreeShared)>> = OnceLock::new();
@@ -170,14 +88,20 @@ impl Drop for SharedAppBar {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum SendOutcome { Ok, Failed, TimedOut }
+enum SendOutcome { Ok(usize), Failed, TimedOut }
 
-unsafe fn send_raw(tray: HWND, hwnd: HWND, buf: &[u8]) -> SendOutcome {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SharedOutcome { Ok([i32; 4]), Rejected, TimedOut }
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RegisterOutcome { Ok, Rejected, TimedOut }
+
+unsafe fn send_raw(tray: HWND, hwnd: HWND, buf: &[u8], timeout_ms: u32) -> SendOutcome {
     let cd = COPYDATASTRUCT { dwData: 0, cbData: buf.len() as u32, lpData: buf.as_ptr() as *mut _ };
     let mut res = 0usize;
     SetLastError(0);
-    if SendMessageTimeoutW(tray, WM_COPYDATA, hwnd as WPARAM, &cd as *const COPYDATASTRUCT as LPARAM, SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT, TIMEOUT_MS, &mut res) != 0 {
-        if res != 0 { SendOutcome::Ok } else { SendOutcome::Failed }
+    if SendMessageTimeoutW(tray, WM_COPYDATA, hwnd as WPARAM, &cd as *const COPYDATASTRUCT as LPARAM, SEND_FLAGS, timeout_ms, &mut res) != 0 {
+        SendOutcome::Ok(res)
     } else if GetLastError() == ERROR_TIMEOUT {
         SendOutcome::TimedOut
     } else {
@@ -185,21 +109,22 @@ unsafe fn send_raw(tray: HWND, hwnd: HWND, buf: &[u8]) -> SendOutcome {
     }
 }
 
-unsafe fn send_simple_outcome(tray: HWND, hwnd: HWND, callback: u32, message: u32) -> SendOutcome {
+unsafe fn send_simple(tray: HWND, hwnd: HWND, callback: u32, message: u32) -> SendOutcome {
     let buf = pack_appbar_msg(hwnd as usize as u32, callback, 0, [0; 4], message, 0, std::process::id());
-    send_raw(tray, hwnd, &buf)
+    send_raw(tray, hwnd, &buf, TIMEOUT_MS)
 }
-unsafe fn send_simple(tray: HWND, hwnd: HWND, callback: u32, message: u32) -> bool { send_simple_outcome(tray, hwnd, callback, message) == SendOutcome::Ok }
 
-unsafe fn send_with_shared(tray: HWND, hwnd: HWND, callback: u32, edge: u32, rc: [i32; 4], message: u32) -> Option<[i32; 4]> {
+unsafe fn send_with_shared(tray: HWND, hwnd: HWND, callback: u32, edge: u32, rc: [i32; 4], message: u32) -> SharedOutcome {
     let init = pack_appbar_msg(hwnd as usize as u32, callback, edge, rc, message, 0, 0);
-    let shared = SharedAppBar::new(&init[..APPBAR_DATA_V2_SIZE as usize], pid_of(tray))?;
+    let Some(shared) = SharedAppBar::new(&init[..APPBAR_DATA_V2_SIZE as usize], pid_of(tray)) else {
+        return SharedOutcome::Rejected;
+    };
     let buf = pack_appbar_msg(hwnd as usize as u32, callback, edge, rc, message, shared.handle as usize, shared.owner_pid);
-    match send_raw(tray, hwnd, &buf) {
-        SendOutcome::Ok => shared.read_rc(),
+    match send_raw(tray, hwnd, &buf, TIMEOUT_MS) {
+        SendOutcome::Ok(res) if res != 0 => shared.read_rc().map_or(SharedOutcome::Rejected, SharedOutcome::Ok),
         // Explorer may still be reading or writing the shared handle after a timeout; avoid freeing it underneath.
-        SendOutcome::TimedOut => { std::mem::forget(shared); None }
-        SendOutcome::Failed => None,
+        SendOutcome::TimedOut => { std::mem::forget(shared); SharedOutcome::TimedOut }
+        SendOutcome::Ok(_) | SendOutcome::Failed => SharedOutcome::Rejected,
     }
 }
 
@@ -208,42 +133,117 @@ unsafe fn live_tray() -> Option<HWND> {
     (!tray.is_null() && IsWindow(tray) != 0).then_some(tray)
 }
 
-unsafe fn ensure_registered(tray: HWND, hwnd: HWND, callback: u32, mon: [i32; 4]) -> bool {
-    if SLOTS.with_borrow_mut(|s| { s.sync_tray(tray as isize); s.has(hwnd as isize) }) { return true; }
-    // If the bar was previously registered via legacy SHAppBarMessage,
-    // remove the stale entry once and retry ABM_NEW cleanly.
-    let ok = match send_simple_outcome(tray, hwnd, callback, ABM_NEW) {
-        SendOutcome::Ok => true, SendOutcome::TimedOut => false,
-        SendOutcome::Failed => send_simple(tray, hwnd, 0, ABM_REMOVE) && send_simple(tray, hwnd, callback, ABM_NEW),
+pub(crate) unsafe fn has_live_tray() -> bool { live_tray().is_some() }
+
+unsafe fn note_timeout() {
+    let now = now_ms();
+    SLOTS.with_borrow_mut(|s| s.note_timeout(now));
+}
+
+unsafe fn note_responsive() {
+    SLOTS.with_borrow_mut(Slots::note_responsive);
+}
+
+unsafe fn ensure_registered(tray: HWND, hwnd: HWND, callback: u32, mon: [i32; 4]) -> RegisterOutcome {
+    if SLOTS.with_borrow_mut(|s| { s.sync_tray(tray as isize); s.has(hwnd as isize) }) {
+        return RegisterOutcome::Ok;
+    }
+    // If the bar was previously registered via a stale entry, remove once and retry ABM_NEW cleanly.
+    let res = match send_simple(tray, hwnd, callback, ABM_NEW) {
+        SendOutcome::Ok(r) if r != 0 => RegisterOutcome::Ok,
+        SendOutcome::TimedOut => { note_timeout(); RegisterOutcome::TimedOut }
+        SendOutcome::Ok(_) | SendOutcome::Failed => match send_simple(tray, hwnd, 0, ABM_REMOVE) {
+            SendOutcome::TimedOut => { note_timeout(); RegisterOutcome::TimedOut }
+            SendOutcome::Ok(r) if r != 0 => match send_simple(tray, hwnd, callback, ABM_NEW) {
+                SendOutcome::Ok(r) if r != 0 => RegisterOutcome::Ok,
+                SendOutcome::TimedOut => { note_timeout(); RegisterOutcome::TimedOut }
+                SendOutcome::Ok(_) | SendOutcome::Failed => RegisterOutcome::Rejected,
+            },
+            SendOutcome::Ok(_) | SendOutcome::Failed => RegisterOutcome::Rejected,
+        },
     };
-    if ok { SLOTS.with_borrow_mut(|s| s.insert(hwnd as isize, mon)); }
-    ok
+    if res == RegisterOutcome::Ok {
+        note_responsive();
+        SLOTS.with_borrow_mut(|s| s.insert(hwnd as isize, mon));
+    }
+    res
 }
 
 /// Registers (if needed) and positions `hwnd` directly with Explorer's `Shell_TrayWnd`.
-/// Returns `Some(applied_bar_rect)` on success, or `None` when Explorer is absent or rejects the call.
-pub(crate) unsafe fn sync_bar(hwnd: HWND, callback: u32, mon: [i32; 4], edge: workarea::Edge, strip: i32) -> Option<[i32; 4]> {
-    if !enabled() || hwnd.is_null() || strip <= 0 { return None; }
-    let tray = live_tray()?;
-    if !ensure_registered(tray, hwnd, callback, mon) { return None; }
+pub(crate) unsafe fn sync_bar(hwnd: HWND, callback: u32, mon: [i32; 4], edge: workarea::Edge, strip: i32) -> SyncResult {
+    if !enabled() || hwnd.is_null() || strip <= 0 { return SyncResult::Rejected; }
+    let Some(tray) = live_tray() else { return SyncResult::NoExplorer; };
+    let now = now_ms();
+    if SLOTS.with_borrow_mut(|s| { s.sync_tray(tray as isize); s.is_busy(now) }) {
+        return SyncResult::TimedOut;
+    }
+    match ensure_registered(tray, hwnd, callback, mon) {
+        RegisterOutcome::Ok => {}
+        RegisterOutcome::TimedOut => return SyncResult::TimedOut,
+        RegisterOutcome::Rejected => return SyncResult::Rejected,
+    }
     let code = edge_code(edge);
-    let queried = send_with_shared(tray, hwnd, callback, code, edge_rect(mon, edge, strip), ABM_QUERYPOS)?;
+    let queried = match send_with_shared(tray, hwnd, callback, code, edge_rect(mon, edge, strip), ABM_QUERYPOS) {
+        SharedOutcome::Ok(rc) => { note_responsive(); rc }
+        SharedOutcome::TimedOut => { note_timeout(); return SyncResult::TimedOut; }
+        SharedOutcome::Rejected => return SyncResult::Rejected,
+    };
     let want = clamp_queried_rect(mon, edge, strip, queried);
     let own_work = work_excluding_bar(mon, edge, want);
     if SLOTS.with_borrow(|s| s.last_pos(hwnd as isize)) == Some((code, want))
         && current_work_area(mon).is_some_and(|cur| strip_intact(mon, own_work, cur))
     {
         SLOTS.with_borrow_mut(|s| s.set_pos(hwnd as isize, mon, (code, want)));
-        return Some(want);
+        return SyncResult::Applied(want);
     }
-    let Some(applied) = send_with_shared(tray, hwnd, callback, code, want, ABM_SETPOS) else {
-        let _ = send_simple(tray, hwnd, 0, ABM_REMOVE);
-        SLOTS.with_borrow_mut(|s| { s.remove(hwnd as isize); });
-        return None;
+    let applied = match send_with_shared(tray, hwnd, callback, code, want, ABM_SETPOS) {
+        SharedOutcome::Ok(rc) => { note_responsive(); rc }
+        // Never send ABM_REMOVE on timeout: Explorer may still be finishing ABM_SETPOS, and removing
+        // it right after would bounce rcWork back to full screen and stack another 300 ms stall (#5006).
+        SharedOutcome::TimedOut => { note_timeout(); return SyncResult::TimedOut; }
+        SharedOutcome::Rejected => {
+            let _ = send_simple(tray, hwnd, 0, ABM_REMOVE);
+            SLOTS.with_borrow_mut(|s| { s.remove(hwnd as isize); });
+            return SyncResult::Rejected;
+        }
     };
     let final_rc = clamp_queried_rect(mon, edge, strip, applied);
     SLOTS.with_borrow_mut(|s| s.set_pos(hwnd as isize, mon, (code, final_rc)));
-    Some(final_rc)
+    SyncResult::Applied(final_rc)
+}
+
+/// Queries Explorer's taskbar state (`ABM_GETSTATE`) directly, returning `None` on timeout or error
+/// so callers never misread a timeout as mode `0` and trigger spurious `ABM_SETSTATE` toggles.
+/// Set `force = true` on startup/restore so the busy cooldown never skips saving or restoring state.
+pub(crate) unsafe fn get_taskbar_state(target: HWND, force: bool) -> Option<usize> {
+    let tray = live_tray()?;
+    let now = now_ms();
+    if !force && SLOTS.with_borrow_mut(|s| { s.sync_tray(tray as isize); s.is_busy(now) }) {
+        return None;
+    }
+    let buf = pack_appbar_msg_full(target as usize as u32, 0, 0, [0; 4], 0, ABM_GETSTATE, 0, std::process::id());
+    match send_raw(tray, target, &buf, STATE_TIMEOUT_MS) {
+        SendOutcome::Ok(state) => { note_responsive(); Some(state) }
+        SendOutcome::TimedOut => { note_timeout(); None }
+        SendOutcome::Failed => None,
+    }
+}
+
+/// Sets Explorer's taskbar state (`ABM_SETSTATE`) directly. Set `force = true` on shutdown/restore so
+/// the busy cooldown never skips restoring the user's taskbar mode.
+pub(crate) unsafe fn set_taskbar_state(target: HWND, state: usize, force: bool) -> bool {
+    let Some(tray) = live_tray() else { return false; };
+    let now = now_ms();
+    if !force && SLOTS.with_borrow_mut(|s| { s.sync_tray(tray as isize); s.is_busy(now) }) {
+        return false;
+    }
+    let _guard = PlacementGuard::enter();
+    let buf = pack_appbar_msg_full(target as usize as u32, 0, 0, [0; 4], state as i64, ABM_SETSTATE, 0, std::process::id());
+    match send_raw(tray, target, &buf, STATE_TIMEOUT_MS) {
+        SendOutcome::Ok(_) => { note_responsive(); true }
+        SendOutcome::TimedOut => { note_timeout(); false }
+        SendOutcome::Failed => false,
+    }
 }
 
 /// Unregisters `hwnd` directly from Explorer if tracked. Returns `true` if `hwnd` was managed by Explorer.
@@ -251,6 +251,7 @@ pub(crate) unsafe fn remove(hwnd: HWND) -> bool {
     if hwnd.is_null() { return false; }
     let (tray, was) = SLOTS.with_borrow_mut(|s| (s.tray as HWND, s.remove(hwnd as isize)));
     if was && !tray.is_null() && IsWindow(tray) != 0 {
+        let _guard = PlacementGuard::enter();
         let _ = send_simple(tray, hwnd, 0, ABM_REMOVE);
         return true;
     }
@@ -259,8 +260,9 @@ pub(crate) unsafe fn remove(hwnd: HWND) -> bool {
 
 /// Unregisters every tracked bar (primary and secondary) from Explorer.
 pub(crate) unsafe fn remove_all() {
-    let (tray, bars) = SLOTS.with_borrow_mut(|s| { let t = s.tray as HWND; s.tray = 0; (t, std::mem::take(&mut s.bars)) });
+    let (tray, bars) = SLOTS.with_borrow_mut(|s| { let t = s.tray as HWND; s.tray = 0; s.busy_until = 0; (t, std::mem::take(&mut s.bars)) });
     if !tray.is_null() && IsWindow(tray) != 0 {
+        let _guard = PlacementGuard::enter();
         for slot in bars { let _ = send_simple(tray, slot.hwnd as HWND, 0, ABM_REMOVE); }
     }
 }
@@ -285,12 +287,12 @@ unsafe fn tracked_tray_alive() -> bool {
     !tray.is_null() && IsWindow(tray) != 0
 }
 
-pub(crate) unsafe fn manages_hwnd(hwnd: HWND) -> bool {
-    enabled() && !hwnd.is_null() && tracked_tray_alive() && SLOTS.with_borrow(|s| s.manages_hwnd(hwnd as isize))
+pub(crate) unsafe fn tracks_hwnd(hwnd: HWND) -> bool {
+    enabled() && !hwnd.is_null() && tracked_tray_alive() && SLOTS.with_borrow(|s| s.tracks_hwnd(hwnd as isize))
 }
 
-pub(crate) unsafe fn manages_monitor(mon: [i32; 4]) -> bool {
-    enabled() && tracked_tray_alive() && SLOTS.with_borrow(|s| s.manages_monitor(mon))
+pub(crate) unsafe fn tracks_monitor(mon: [i32; 4]) -> bool {
+    enabled() && tracked_tray_alive() && SLOTS.with_borrow(|s| s.tracks_monitor(mon))
 }
 
 #[cfg(test)]

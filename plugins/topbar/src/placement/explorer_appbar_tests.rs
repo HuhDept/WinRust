@@ -81,3 +81,60 @@ fn shared_appbar_rejects_zero_target_pid() {
     let buf = [0u8; APPBAR_DATA_V2_SIZE as usize];
     assert!(unsafe { SharedAppBar::new(&buf, 0) }.is_none());
 }
+
+#[test]
+fn pack_appbar_msg_full_roundtrips_lparam_for_setstate() {
+    let state = (ABS_AUTOHIDE | ABS_ALWAYSONTOP) as i64;
+    let d = pack_appbar_msg_full(0x42, 0, 0, [0; 4], state, ABM_SETSTATE, 0, 777);
+    let parsed = crate::tray::appbar::parse_appbar_msg(&d).expect("valid APPBARMSGDATAV2");
+    assert_eq!(parsed.hwnd, 0x42);
+    assert_eq!(parsed.lparam, state);
+    assert_eq!(parsed.message, ABM_SETSTATE);
+    assert_eq!(parsed.shared, 0);
+    assert_eq!(parsed.pid, 777);
+}
+
+#[test]
+fn slots_busy_cooldown_tracks_timeout_and_resets_on_response_or_tray_change() {
+    let mut s = Slots::default();
+    let m1 = [0, 0, 2560, 1600];
+    s.sync_tray(100);
+    s.insert(1, m1);
+    assert!(s.tracks_hwnd(1));
+    assert!(s.tracks_monitor(m1));
+    assert!(!s.manages_hwnd(1));
+    assert!(!s.is_busy(1_000));
+
+    s.note_timeout(1_000);
+    assert!(s.is_busy(1_000));
+    assert!(s.is_busy(1_000 + BUSY_COOLDOWN_MS - 1));
+    assert!(!s.is_busy(1_000 + BUSY_COOLDOWN_MS));
+    // Registration stays intact across timeout (no ABM_REMOVE).
+    assert!(s.tracks_hwnd(1));
+
+    s.note_responsive();
+    assert!(!s.is_busy(1_000));
+
+    s.note_timeout(5_000);
+    assert!(s.is_busy(5_500));
+    // New Explorer Shell_TrayWnd clears both stale bars and busy cooldown.
+    s.sync_tray(200);
+    assert!(!s.is_busy(5_500));
+    assert!(!s.tracks_hwnd(1));
+}
+
+#[test]
+fn sync_result_skips_spi_on_applied_and_timeout_only() {
+    assert!(SyncResult::Applied([0, 1537, 2560, 1600]).skips_spi());
+    assert!(SyncResult::TimedOut.skips_spi());
+    assert!(!SyncResult::NoExplorer.skips_spi());
+    assert!(!SyncResult::Rejected.skips_spi());
+}
+
+#[test]
+fn send_flags_never_set_smto_block() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SMTO_ABORTIFHUNG, SMTO_BLOCK, SMTO_ERRORONEXIT};
+    assert_eq!(SEND_FLAGS & SMTO_BLOCK, 0, "SMTO_BLOCK deadlocks against Explorer's SPIF_SENDCHANGE");
+    assert_ne!(SEND_FLAGS & SMTO_ABORTIFHUNG, 0);
+    assert_ne!(SEND_FLAGS & SMTO_ERRORONEXIT, 0);
+}

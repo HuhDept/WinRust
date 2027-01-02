@@ -199,7 +199,12 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         CALLBACK => {
             if wp == ABN_FULLSCREENAPP as usize {
                 fs_update(hwnd);
-            } else if wp == ABN_POSCHANGED as usize && (BAR_SCREEN.get() != barmon::rect() || work_area_drifted()) && may_fix_drift() {
+            } else if wp == ABN_POSCHANGED as usize
+                && !placement::in_placement()
+                && !FULLSCREEN.load(Relaxed)
+                && (BAR_SCREEN.get() != barmon::rect() || work_area_drifted())
+                && may_fix_drift()
+            {
                 fix_work_area_drift(hwnd);
             }
         }
@@ -243,8 +248,9 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             SetTimer(hwnd, 43, 700, None);
         }
         WM_SETTINGCHANGE if wp == SPI_SETWORKAREA as usize => {
+            if placement::in_placement() { return 0; }
             hide_taskbar_if_shown();
-            if work_area_drifted() && may_fix_drift() { fix_work_area_drift(hwnd); }
+            if !FULLSCREEN.load(Relaxed) && work_area_drifted() && may_fix_drift() { fix_work_area_drift(hwnd); }
         }
         // ensure_hide_minimized uses fWinIni = 0 and checks ARW_HIDE first, so this never re-enters.
         WM_SETTINGCHANGE if startup::is_window_metrics_change(wp, lp) && !EXPLORER_UP.load(Relaxed) => {

@@ -283,7 +283,9 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
                 popups::poll_brightness_osd();
                 lang::sync_poll_rate(hwnd);
             }
-            if work_area_drifted() { if may_fix_drift() { fix_work_area_drift(hwnd); } } else { note_work_area_healthy(); }
+            if !FULLSCREEN.load(Relaxed) {
+                if work_area_drifted() { if may_fix_drift() { fix_work_area_drift(hwnd); } } else { note_work_area_healthy(); }
+            }
             if wp == 1 { keep_maximized_clear_of_bar(GetForegroundWindow()); }
             if !fly::any_open() { notify_ui::flush_pending(); }
             refresh_status();
