@@ -1130,11 +1130,12 @@ mod tab_overflow_tests {
         for dpi in [96, 120, 144, 192] {
             set_dpi(dpi);
             reset_tab_scroll();
-            for (width_dip, n) in [(790, 1), (790, 5), (790, 15), (1200, 1), (1200, 10), (150, 1), (150, 2)] {
+            for (width_dip, n) in [(940, 1), (940, 5), (940, 15), (1200, 1), (1200, 10), (300, 1), (300, 2)] {
                 let cw = sc(width_dip);
+                let sw = tab_strip_width(cw);
                 set_tabs(n, 0);
                 let l = layout(cw, n);
-                let tw = ((cw - sc(12) * 2 - sc(36)) / n as i32 - sc(4)).clamp(sc(44), sc(220));
+                let tw = ((sw - sc(12) * 2 - sc(36)) / n as i32 - sc(4)).clamp(sc(44), sc(220));
                 assert_eq!((l.tab_first, l.tab_visible), (0, n), "dpi={dpi} w={width_dip} n={n}");
                 assert_eq!((l.tabs_prev.right, l.tabs_next.right), (0, 0));
                 assert!(!l.can_prev() && !l.can_next());
@@ -1144,7 +1145,8 @@ mod tab_overflow_tests {
                 }
                 let px = l.tabs[n - 1].right + sc(4);
                 assert_eq!((l.plus.left, l.plus.right), (px, px + sc(26)));
-                assert!(l.plus.right <= cw - sc(12));
+                assert!(l.plus.right <= sw - sc(12));
+                assert!(l.cap_min.left >= sw + sc(6) && l.cap_close.right == cw);
             }
         }
         set_tabs(0, 0);
@@ -1203,7 +1205,13 @@ mod tab_overflow_tests {
                             assert!(key_rect(&l, TABS_NEXT).is_none());
                         }
                         parts.push(l.plus);
-                        // All visible tab-row items stay within [0, cw] and are strictly pairwise disjoint left-to-right.
+                        for (k, r) in [(CAP_MIN, l.cap_min), (CAP_MAX, l.cap_max), (CAP_CLOSE, l.cap_close)] {
+                            if r.right > r.left {
+                                assert_eq!(hit(&l, (r.left + r.right) / 2, (r.top + r.bottom) / 2), k);
+                                parts.push(r);
+                            }
+                        }
+                        // All visible tab-row items (including integrated caption buttons) stay within [0, cw] and are strictly pairwise disjoint left-to-right.
                         let mut prev_right = 0;
                         for r in parts {
                             assert!(r.left >= prev_right && r.right > r.left && r.right <= cw, "overlap or clip: dpi={dpi} cw={cw} n={n} prev_right={prev_right} r=({}, {})", r.left, r.right);

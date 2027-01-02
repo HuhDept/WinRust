@@ -529,3 +529,6 @@
 "rust_explorer.folder_options" = "خيارات المجلد"
 "rust_explorer.more_actions" = "المزيد من الإجراءات"
 "rust_explorer.size_in_kb" = "عرض الأحجام بالكيلوبايت في عرض التفاصيل"
+"rust_explorer.caption_minimize" = "تصغير"
+"rust_explorer.caption_maximize" = "تكبير"
+"rust_explorer.caption_restore_down" = "استعادة للأسفل"

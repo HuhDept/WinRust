@@ -529,3 +529,6 @@
 "rust_explorer.quick_cloud_storage" = "Pamięć w chmurze"
 "rust_explorer.folder_options" = "Opcje folderu"
 "rust_explorer.more_actions" = "Więcej działań"
+"rust_explorer.caption_minimize" = "Minimalizuj"
+"rust_explorer.caption_maximize" = "Maksymalizuj"
+"rust_explorer.caption_restore_down" = "Przywróć w dół"

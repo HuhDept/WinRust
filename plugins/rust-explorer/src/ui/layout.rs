@@ -5,7 +5,7 @@ use windows_sys::Win32::{UI::Input::KeyboardAndMouse::{GetFocus}};
 
 // ---------- layout and hit testing ----------
 
-pub(crate) struct Layout { pub(crate) tabs: Vec<RECT>, pub(crate) close: Vec<RECT>, pub(crate) tabs_prev: RECT, pub(crate) tabs_next: RECT, pub(crate) tab_first: usize, pub(crate) tab_visible: usize, pub(crate) plus: RECT, pub(crate) back: RECT, pub(crate) fwd: RECT, pub(crate) up: RECT, pub(crate) reload: RECT, pub(crate) new: RECT, pub(crate) pill: RECT, pub(crate) search: RECT, pub(crate) view: RECT, pub(crate) side: RECT, pub(crate) more: RECT, pub(crate) cmds: Vec<RECT> }
+pub(crate) struct Layout { pub(crate) tabs: Vec<RECT>, pub(crate) close: Vec<RECT>, pub(crate) tabs_prev: RECT, pub(crate) tabs_next: RECT, pub(crate) tab_first: usize, pub(crate) tab_visible: usize, pub(crate) plus: RECT, pub(crate) cap_min: RECT, pub(crate) cap_max: RECT, pub(crate) cap_close: RECT, pub(crate) back: RECT, pub(crate) fwd: RECT, pub(crate) up: RECT, pub(crate) reload: RECT, pub(crate) new: RECT, pub(crate) pill: RECT, pub(crate) search: RECT, pub(crate) view: RECT, pub(crate) side: RECT, pub(crate) more: RECT, pub(crate) cmds: Vec<RECT> }
 
 impl Layout {
     pub(crate) fn can_prev(&self) -> bool { self.tabs_prev.right > self.tabs_prev.left && self.tab_first > 0 }
@@ -60,8 +60,9 @@ pub(crate) fn layout(cw: i32, n: usize) -> Layout {
 
 pub(crate) fn layout_for(cw: i32, n: usize, win11: bool) -> Layout {
     let active = ST.with(|s| s.try_borrow().map_or(0, |s| s.active));
+    let (cap_min, cap_max, cap_close, _) = caption_layout(cw);
     let TabStrip { tabs, close, prev: tabs_prev, next: tabs_next, plus, first: tab_first, visible: tab_visible } = layout_tabs(cw, n, active);
-    let (by0, by1, bs) = (sc(44), sc(80), sc(36));
+    let (by0, by1, bs) = (sc(38), sc(74), sc(36));
     let gap = sc(4);
     let step = bs + gap;
     let pad = sc(12).min(((cw - bs) / 2).max(0));
@@ -114,7 +115,7 @@ pub(crate) fn layout_for(cw: i32, n: usize, win11: bool) -> Layout {
                 rc(x, cy0, x + bs, cy1)
             }).take_while(|r| r.right <= limit).collect()
         };
-        return Layout { tabs, close, tabs_prev, tabs_next, tab_first, tab_visible, plus, back, fwd, up, reload, new, pill, search, view, side, more, cmds };
+        return Layout { tabs, close, tabs_prev, tabs_next, tab_first, tab_visible, plus, cap_min, cap_max, cap_close, back, fwd, up, reload, new, pill, search, view, side, more, cmds };
     }
 
     let slots = (cw - 2 * pad + gap) / step;
@@ -162,7 +163,7 @@ pub(crate) fn layout_for(cw: i32, n: usize, win11: bool) -> Layout {
     } else {
         rc(cmds.last().map_or(start, |r| r.right + sc(8)), by0, search.left - sc(8), by1)
     };
-    Layout { tabs, close, tabs_prev, tabs_next, tab_first, tab_visible, plus, back, fwd, up, reload, new, pill, search, view, side, more, cmds }
+    Layout { tabs, close, tabs_prev, tabs_next, tab_first, tab_visible, plus, cap_min, cap_max, cap_close, back, fwd, up, reload, new, pill, search, view, side, more, cmds }
 }
 
 pub(crate) fn inside(r: &RECT, x: i32, y: i32) -> bool { x >= r.left && x < r.right && y >= r.top && y < r.bottom }
@@ -225,7 +226,7 @@ pub unsafe fn remote_tab_drag(h: HWND, sx: i32, sy: i32) -> Option<usize> {
     ScreenToClient(chrome, &mut p);
     let mut cr: RECT = std::mem::zeroed();
     GetClientRect(chrome, &mut cr);
-    let slot = if p.y >= 0 && p.y < sc(40) { tab_gap(&layout(cr.right, n).tabs, p.x) } else { n };
+    let slot = if p.y >= 0 && p.y < sc(TAB_BAR_H) { tab_gap(&layout(cr.right, n).tabs, p.x) } else { n };
     if REMOTE_HOVER.replace(Some(slot)) != Some(slot) { InvalidateRect(chrome, ptr::null(), 0); }
     Some(slot)
 }
@@ -240,7 +241,7 @@ pub unsafe fn clear_remote_tab_drag(_h: HWND) {
 pub(crate) fn hit(l: &Layout, x: i32, y: i32) -> i32 {
     for (i, c) in l.close.iter().enumerate() { if inside(c, x, y) { return CLOSE + i as i32; } }
     for (i, t) in l.tabs.iter().enumerate() { if inside(t, x, y) { return TAB + i as i32; } }
-    for (k, r) in [(BACK, &l.back), (FWD, &l.fwd), (UP, &l.up), (RELOAD, &l.reload), (NEW, &l.new), (SEARCH, &l.search), (VIEW, &l.view), (SIDE, &l.side), (MORE, &l.more), (TABS_PREV, &l.tabs_prev), (TABS_NEXT, &l.tabs_next), (PLUS, &l.plus)] {
+    for (k, r) in [(CAP_MIN, &l.cap_min), (CAP_MAX, &l.cap_max), (CAP_CLOSE, &l.cap_close), (BACK, &l.back), (FWD, &l.fwd), (UP, &l.up), (RELOAD, &l.reload), (NEW, &l.new), (SEARCH, &l.search), (VIEW, &l.view), (SIDE, &l.side), (MORE, &l.more), (TABS_PREV, &l.tabs_prev), (TABS_NEXT, &l.tabs_next), (PLUS, &l.plus)] {
         if inside(r, x, y) { return k; }
     }
     for (i, r) in l.cmds.iter().enumerate() { if inside(r, x, y) { return CMD + i as i32; } }

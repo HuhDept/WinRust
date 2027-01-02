@@ -30,6 +30,7 @@ mod tips;
 mod chrome;
 mod chrome_menu;
 mod breadcrumbs;
+mod titlebar;
 mod nav_pins;
 mod drives;
 mod nav_sections;
@@ -86,6 +87,8 @@ pub(crate) use nav_tree::*;
 pub(crate) use chrome::proc;
 pub use breadcrumbs::{crumb_at_client, crumb_path};
 pub(crate) use breadcrumbs::*;
+pub use titlebar::extend_titlebar_frame;
+pub(crate) use titlebar::*;
 
 // The colours come from the WinRust style the topbar gear picks (normal, terminal, dock, tiling): the same palette as the bar.
 pub use winrust_common::style::{pal, ui_face};
@@ -96,7 +99,7 @@ pub fn listbg() -> u32 { if own_bg() { pal().bg } else if winrust_common::style:
 pub fn pill() -> u32 { if own_bg() || winrust_common::style::style().light() { mix(pal().bg, pal().text, 0.06) } else { mix(pal().bg, 0, 0.35) } }
 pub fn off() -> u32 { mix(pal().dim, pal().bg, 0.45) }
 
-pub const CHROME_H: i32 = 88;
+pub const CHROME_H: i32 = 80;
 pub const STATUS_H: i32 = 26;
 pub(crate) const LIST_MARGIN: i32 = 32; // before Name and at the right edge of grouped icon views
 
@@ -197,7 +200,6 @@ thread_local! {
     pub(crate) static NEW_W: Cell<i32> = const { Cell::new(0) }; // width of the New button at this DPI and font
     pub(crate) static TABDRAG: Cell<Option<TabDrag>> = const { Cell::new(None) }; // a tab pressed on the bar: dragging reorders it, dragging out opens a window
     pub(crate) static REMOTE_HOVER: Cell<Option<usize>> = const { Cell::new(None) }; // slot shown while a tab dragged from another explorer window is over this one
-
 }
 
 pub(crate) fn dpi_gen() -> u32 { DPI_GEN.get() }
@@ -285,9 +287,7 @@ pub(crate) fn kept_font(px: i32, weight: i32, face: &'static str) -> isize {
     KEPT.with_borrow_mut(|k| *k.entry((height, weight, face)).or_insert_with(|| font_px(height, weight, face)))
 }
 
-pub fn font(px: i32, weight: i32, face: &str) -> isize {
-    font_px(sc(px), weight, face)
-}
+pub fn font(px: i32, weight: i32, face: &str) -> isize { font_px(sc(px), weight, face) }
 
 pub(super) fn font_ul(px: i32, weight: i32, face: &str) -> isize {
     font_px_ul(sc(px), weight, true, face)

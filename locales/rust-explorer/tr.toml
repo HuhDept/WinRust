@@ -529,3 +529,6 @@
 "rust_explorer.quick_cloud_storage" = "Bulut depolama"
 "rust_explorer.folder_options" = "Klasör seçenekleri"
 "rust_explorer.more_actions" = "Diğer eylemler"
+"rust_explorer.caption_minimize" = "Simge durumuna küçült"
+"rust_explorer.caption_maximize" = "Ekranı kapla"
+"rust_explorer.caption_restore_down" = "Aşağı geri yükle"

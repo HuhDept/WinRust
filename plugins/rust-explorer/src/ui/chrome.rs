@@ -43,6 +43,7 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
     match m {
         WM_PAINT => paint_chrome(h),
         WM_ERASEBKGND => return 1,
+        WM_NCHITTEST => return titlebar::chrome_nchittest(h, x, y, layout_now),
         WM_SIZE => { hide_tip(h); place_edit(h); InvalidateRect(h, ptr::null(), 0); } // the pill and the tabs re-flow: repaint it all
         WM_TIMER if wp == 4 => { InvalidateRect(h, ptr::null(), 0); }
         WM_TIMER if wp == TIP_TIMER => { KillTimer(h, TIP_TIMER); show_tip(h, HOT.get()); }
@@ -55,7 +56,7 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
                     GetClientRect(h, &mut cr);
                     d.x = x;
                     d.slot = tab_gap(&l.tabs, x);
-                    d.outside = x < 0 || x >= cr.right || y < 0 || y >= sc(40);
+                    d.outside = x < 0 || x >= tab_strip_width(cr.right) || y < 0 || y >= sc(TAB_BAR_H);
                     // over another explorer window? then that window shows the gap and takes the tab on release
                     let mut sp = POINT { x, y };
                     ClientToScreen(h, &mut sp);
@@ -143,6 +144,7 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
             }
             crate::edits::close_if_inactive();
             let left_click = matches!(m, WM_LBUTTONDOWN | WM_LBUTTONDBLCLK);
+            if titlebar::caption_press(h, m, k) { return 0; }
             if k == TABS_PREV || k == TABS_NEXT {
                 if left_click {
                     let (n, active) = ST.with(|c| c.try_borrow().map_or((1, 0), |s| (s.tabs.len(), s.active)));
@@ -179,7 +181,7 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
             if wp & 0x0008 != 0 { return 0; } // Ctrl+wheel zooms the folder view
             let mut pt = POINT { x, y };
             ScreenToClient(h, &mut pt);
-            if pt.y < 0 || pt.y >= sc(40) { return 0; }
+            if pt.y < 0 || pt.y >= sc(TAB_BAR_H) { return 0; }
             let mut cr: RECT = std::mem::zeroed();
             GetClientRect(h, &mut cr);
             let (n, active) = ST.with(|c| c.try_borrow().map_or((1, 0), |s| (s.tabs.len(), s.active)));
@@ -192,6 +194,7 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
             }
         }
         WM_LBUTTONUP => {
+            if titlebar::caption_release(h, x, y, layout_now) { return 0; }
             if let Some(d) = TABDRAG.take() {
                 if GetCapture() == h { ReleaseCapture(); }
                 HOT.set(NONE);
@@ -215,7 +218,7 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
                 let l = layout_now();
                 let mut cr: RECT = std::mem::zeroed();
                 GetClientRect(h, &mut cr);
-                let outside = x < 0 || x >= cr.right || y < 0 || y >= sc(40);
+                let outside = x < 0 || x >= tab_strip_width(cr.right) || y < 0 || y >= sc(TAB_BAR_H);
                 if outside {
                     // pulled out of the tab bar: the tab opens in a new explorer window
                     if l.tabs.len() > 1 { PostMessageW(GetParent(h), WM_UI, 28, d.from as isize); }
@@ -228,6 +231,7 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
         }
         // the capture went elsewhere (Alt+Tab, a popup): the drag is called off
         WM_CAPTURECHANGED => {
+            titlebar::caption_cancel();
             if let Some(d) = TABDRAG.take() {
                 send_tab_leave(d.target);
                 hide_tip(h);

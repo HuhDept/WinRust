@@ -529,3 +529,6 @@
 "rust_explorer.quick_cloud_storage" = "云存储"
 "rust_explorer.folder_options" = "文件夹选项"
 "rust_explorer.more_actions" = "更多操作"
+"rust_explorer.caption_minimize" = "最小化"
+"rust_explorer.caption_maximize" = "最大化"
+"rust_explorer.caption_restore_down" = "向下还原"

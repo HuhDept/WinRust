@@ -529,3 +529,6 @@
 "rust_explorer.quick_cloud_storage" = "Penyimpanan cloud"
 "rust_explorer.folder_options" = "Opsi folder"
 "rust_explorer.more_actions" = "Tindakan lainnya"
+"rust_explorer.caption_minimize" = "Perkecil"
+"rust_explorer.caption_maximize" = "Perbesar"
+"rust_explorer.caption_restore_down" = "Pulihkan"

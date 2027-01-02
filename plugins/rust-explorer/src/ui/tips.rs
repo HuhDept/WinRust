@@ -23,6 +23,9 @@ pub(crate) fn tip_text(k: i32) -> &'static str {
         TABS_PREV => tr!("rust_explorer.previous_tabs"),
         TABS_NEXT => tr!("rust_explorer.next_tabs"),
         PLUS => tr!("rust_explorer.new_tab"),
+        CAP_MIN => tr!("rust_explorer.caption_minimize"),
+        CAP_MAX => tr!("rust_explorer.caption_maximize"),
+        CAP_CLOSE => tr!("rust_explorer.close"),
         k if (CMD..CMD_END).contains(&k) => [
             tr!("rust_explorer.cut_2"),
             tr!("rust_explorer.copy_4"),
@@ -39,6 +42,12 @@ pub(crate) fn tip_text(k: i32) -> &'static str {
 /// The tooltip of element `k`: a tab says which folder it is, its name is often cut or the same as another tab's.
 pub(crate) fn tip_of(k: i32) -> String {
     if let Some(t) = crumb_tip(k) { return t; }
+    if k == CAP_MAX {
+        let zoomed = ST.with(|c| c.try_borrow().ok().and_then(|s| (!s.tab.is_null()).then(|| unsafe { IsZoomed(GetParent(s.tab)) != 0 }))).unwrap_or(false);
+        if zoomed {
+            return tr!("rust_explorer.caption_restore_down").to_owned();
+        }
+    }
     let dir = usize::try_from(k - TAB).ok().filter(|_| k < CLOSE).and_then(|i| ST.with(|c| c.try_borrow().ok().and_then(|st| st.tabs.get(i).map(|t| t.dir.clone()))));
     dir.map_or_else(|| tip_text(k).to_owned(), |d| if d.is_absolute() { d.display().to_string() } else { String::new() }) // This PC and a phone have no path
 }
@@ -51,6 +60,9 @@ pub(crate) fn key_rect(l: &Layout, k: i32) -> Option<RECT> {
         TABS_PREV => (l.tabs_prev.right > l.tabs_prev.left).then_some(l.tabs_prev),
         TABS_NEXT => (l.tabs_next.right > l.tabs_next.left).then_some(l.tabs_next),
         PLUS => (l.plus.right > l.plus.left).then_some(l.plus),
+        CAP_MIN => (l.cap_min.right > l.cap_min.left).then_some(l.cap_min),
+        CAP_MAX => (l.cap_max.right > l.cap_max.left).then_some(l.cap_max),
+        CAP_CLOSE => (l.cap_close.right > l.cap_close.left).then_some(l.cap_close),
         SCOPE => { let r = SCOPE_RECT.get(); (r.right > r.left).then_some(r) }
         k if (CMD..CMD_END).contains(&k) => l.cmds.get((k - CMD) as usize).copied(),
         k if (TAB..CLOSE).contains(&k) => l.tabs.get((k - TAB) as usize).copied().filter(|r| r.right > r.left),

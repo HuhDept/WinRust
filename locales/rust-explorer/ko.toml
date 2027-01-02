@@ -529,3 +529,6 @@
 "rust_explorer.quick_cloud_storage" = "클라우드 저장소"
 "rust_explorer.folder_options" = "폴더 옵션"
 "rust_explorer.more_actions" = "추가 작업"
+"rust_explorer.caption_minimize" = "최소화"
+"rust_explorer.caption_maximize" = "최대화"
+"rust_explorer.caption_restore_down" = "이전 크기로 복원"

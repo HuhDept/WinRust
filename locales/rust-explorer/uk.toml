@@ -529,3 +529,6 @@
 "rust_explorer.quick_cloud_storage" = "Хмарні сховища"
 "rust_explorer.folder_options" = "Параметри папки"
 "rust_explorer.more_actions" = "Більше дій"
+"rust_explorer.caption_minimize" = "Згорнути"
+"rust_explorer.caption_maximize" = "Розгорнути"
+"rust_explorer.caption_restore_down" = "Відновити"

@@ -529,3 +529,6 @@
 "rust_explorer.quick_cloud_storage" = "Stockage cloud"
 "rust_explorer.folder_options" = "Options du dossier"
 "rust_explorer.more_actions" = "Plus d'actions"
+"rust_explorer.caption_minimize" = "Réduire"
+"rust_explorer.caption_maximize" = "Agrandir"
+"rust_explorer.caption_restore_down" = "Niveau inférieur"

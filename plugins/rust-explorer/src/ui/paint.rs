@@ -178,13 +178,14 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
     let local = drag.filter(|d| !d.outside && l.tabs.len() > 1);
     if let Some(slot) = local.map(|d| d.slot).or(REMOTE_HOVER.get()) {
         let gx = tab_gap_x(&l.tabs, slot, sc(12), sc(2));
-        fill(dc, rc(gx - sc(5), sc(12), gx + sc(5), sc(32)), mix(pal().bg, pal().accent, 0.28), sc(5));
+        fill(dc, rc(gx - sc(4), sc(8), gx + sc(4), sc(30)), mix(pal().bg, pal().accent, 0.28), sc(4));
     }
     if let Some(d) = local
         && let (Some(from_t), Some(from_label)) = (l.tabs.get(d.from), labels.get(d.from)) {
             let gw = (from_t.right - from_t.left).clamp(sc(76), sc(180));
-            let gl = (d.x - gw / 2).clamp(sc(8), (cr.right - sc(8) - gw).max(sc(8)));
-            let g = rc(gl, sc(11), gl + gw, sc(33));
+            let limit = tab_strip_width(cr.right);
+            let gl = (d.x - gw / 2).clamp(sc(12), (limit - sc(12) - gw).max(sc(12)));
+            let g = rc(gl, sc(8), gl + gw, sc(32));
             fill(dc, g, pal().accent, sc(8));
             fill(dc, rc(g.left + 1, g.top + 1, g.right - 1, g.bottom - 1), mix(pal().active, pal().accent, 0.10), sc(7));
             SelectObject(dc, f_txt);
@@ -200,6 +201,7 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
         glow(dc, PLUS, l.plus, pal().bg, bar_hover, sc(6), hot == PLUS);
         text(dc, "\u{E710}", l.plus, pal().dim, DT_CENTER);
     }
+    titlebar::paint_caption_buttons(dc, hwnd, &l, hot);
 
     // toolbar buttons
     SelectObject(dc, f_glyph);

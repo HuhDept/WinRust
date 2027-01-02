@@ -529,3 +529,6 @@
 "rust_explorer.quick_cloud_storage" = "Armazenamento em nuvem"
 "rust_explorer.folder_options" = "Opções da pasta"
 "rust_explorer.more_actions" = "Mais ações"
+"rust_explorer.caption_minimize" = "Minimizar"
+"rust_explorer.caption_maximize" = "Maximizar"
+"rust_explorer.caption_restore_down" = "Restaurar"

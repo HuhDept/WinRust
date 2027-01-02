@@ -529,3 +529,6 @@
 "rust_explorer.quick_cloud_storage" = "Cloud-Speicher"
 "rust_explorer.folder_options" = "Ordneroptionen"
 "rust_explorer.more_actions" = "Weitere Aktionen"
+"rust_explorer.caption_minimize" = "Minimieren"
+"rust_explorer.caption_maximize" = "Maximieren"
+"rust_explorer.caption_restore_down" = "Verkleinern"

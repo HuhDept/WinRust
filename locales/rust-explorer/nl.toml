@@ -529,3 +529,6 @@
 "rust_explorer.quick_cloud_storage" = "Cloudopslag"
 "rust_explorer.folder_options" = "Mapopties"
 "rust_explorer.more_actions" = "Meer acties"
+"rust_explorer.caption_minimize" = "Minimaliseren"
+"rust_explorer.caption_maximize" = "Maximaliseren"
+"rust_explorer.caption_restore_down" = "Vorig formaat"
