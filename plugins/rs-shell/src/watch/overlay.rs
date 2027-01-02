@@ -1,9 +1,9 @@
 //! Steady-state handle set for `overlay.rs::overlay_watch()`.
 
 use super::{
-    ProcHandle, RegWatch, StopEvent, open_pid,
-    plan::{OverlayWaitInput, TargetState, WaitOutcome, overlay_wait_ms},
-    sync_window_handle, wait_handles,
+    ProcHandle, RegWatch, StopEvent,
+    plan::{OverlayWaitInput, WaitOutcome, overlay_wait_ms},
+    sync_runtime_handle, sync_window_handle, wait_handles,
 };
 
 /// Which supervised process handle signaled during `OverlayWatch::wait`.
@@ -38,6 +38,7 @@ impl OverlayWatch {
         explorer_lent: bool,
         native_retry_ms: Option<u32>,
         desk_rest_ms: Option<u32>,
+        rt_retry_ms: Option<u32>,
         bar_misses: u32,
         desk_misses: u32,
     ) -> OverlayWake {
@@ -76,6 +77,7 @@ impl OverlayWatch {
             explorer_lent,
             native_retry_ms,
             desk_rest_ms,
+            rt_retry_ms,
             night_light_ms: crate::schedule::ms_until_next_change(),
             bar_misses,
             desk_misses,
@@ -91,15 +93,4 @@ impl OverlayWatch {
         }
         wake
     }
-}
-
-fn sync_runtime_handle(slot: &mut Option<ProcHandle>) -> TargetState {
-    if slot.is_some() {
-        return TargetState::Handle;
-    }
-    let Some(pid) = winrust_common::proc::pids("ShellAppRuntime.exe").into_iter().find(|&p| crate::autostart::same_session(p)) else {
-        return TargetState::Missing;
-    };
-    *slot = open_pid(pid);
-    if slot.is_some() { TargetState::Handle } else { TargetState::Fallback }
 }

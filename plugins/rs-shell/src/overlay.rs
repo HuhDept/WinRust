@@ -1,10 +1,11 @@
 use crate::autostart::{
-    AUTOSTART_DONE, autostart, claim_autostart, expected_autostart, fallback_commands, same_session, store,
+    AUTOSTART_DONE, autostart, claim_autostart, expected_autostart, fallback_commands, store,
     missing_autostart, record_running, session_value, start_night_light,
 };
 use crate::desktop_restore::{recover_explorer_shell, recovery_label, restore_native_taskbars_if_topbar_backup, show_native_taskbars};
 use crate::overlay_boot::{Handoff, TopbarStart, claim_supervisor, desktop_window, start_topbar_fast};
 use crate::restarts::{PAUSE, Restarts, still_starting};
+use crate::runtime::{RuntimeSupervisor, ensure_desktop_switch_event, runtime_available, wait_for_explorer_shell_clear};
 use crate::schedule;
 use crate::shell::{bar_running, bar_up, dir, find_exe, find_explorer_exe, hotkey_loop, log, watch_stray_windows};
 use winrust_common::topbar_task::{DisabledPolicy, disabled_policy};
@@ -45,17 +46,6 @@ impl DesktopPolicy {
 fn kill_shell_explorer() {
     let n = winrust_common::proc::kill_shell_explorers();
     log(&format!("explorer shell stopped: {n}"));
-}
-
-/// Store apps (Settings, Calculator) need the immersive shell services Explorer hosted (#242). ShellAppRuntime provides them
-/// without an Explorer shell and must run with the desktop user's normal token: an elevated copy breaks UWP COM activation.
-pub(crate) fn start_app_runtime() {
-    if winrust_common::settings::explorer_shell() { return; } // any other shell window (the topbar's, our desktop's) hosts no Store apps
-    let Some(root) = std::env::var_os("SystemRoot") else { return };
-    let runtime = PathBuf::from(root).join(r"System32\ShellAppRuntime.exe");
-    if !runtime.exists() || winrust_common::proc::pids("ShellAppRuntime.exe").into_iter().any(same_session) { return; }
-    winrust_common::settings::suppress_runtime_run();
-    log(&format!("ShellAppRuntime spawn (user token) -> {}", winrust_common::launch::executable_args(&runtime, &[])));
 }
 
 /// Gives the user Explorer back (with a normal, not elevated, token: the shell must never run elevated).
@@ -139,7 +129,7 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool,
     let (mut misses, mut dmiss, mut killed) = (0, 0, false);
     let mut missing = None; // since when the bar has no window
     let mut handoff = Handoff::default();
-    let mut runtime_check: Option<Instant> = None;
+    let mut runtime_sup = RuntimeSupervisor::default();
     let began = Instant::now();
     let (mut bar, mut desk, mut desk_rest) = (Restarts::new(began), Restarts::new(began), began); // desk_rest: no desktop is started before
     let (mut list, expected) = if replace {
@@ -156,12 +146,16 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool,
     loop {
         // Poll every second until the handoff so the bar and the desktop only need ~3 s of stable checks before
         // Explorer is ended; after that wait on process handles + Night Light registry notifications.
+        let mut lent_released = false;
         let wake = if replace && !killed {
             thread::sleep(Duration::from_secs(1));
             crate::watch::OverlayWake::default()
         } else {
             let now = Instant::now();
             let lent_now = winrust_common::settings::explorer_lent();
+            if replace && killed {
+                lent_released = runtime_sup.observe_lent(lent_now);
+            }
             let native_retry_ms = (!policy.custom_desktop).then(|| {
                 Duration::from_secs(15).saturating_sub(native_retry.elapsed()).as_millis().min(u128::from(u32::MAX)) as u32
             });
@@ -171,11 +165,12 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool,
             watcher.wait(
                 supervise_bar,
                 policy.custom_desktop && desktop.exists() && !lent_now && now >= desk_rest,
-                replace && killed && !lent_now,
+                replace && killed && !lent_now && runtime_available(),
                 replace && killed && !lent_now,
                 lent_now,
                 native_retry_ms,
                 desk_rest_ms,
+                runtime_sup.next_retry_ms(now, lent_now),
                 misses,
                 dmiss,
             )
@@ -200,6 +195,12 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool,
                 killed = true;
                 // Also with no Explorer to end: one that never became the shell ran no Run entry (#2954).
                 thread::sleep(Duration::from_millis(600));
+                if !wait_for_explorer_shell_clear() {
+                    log("handoff: explorer shell window still active after wait");
+                }
+                if !ensure_desktop_switch_event() {
+                    log("handoff: failed to signal ShellDesktopSwitchEvent");
+                }
                 // Pre-create rs-desktop's WorkerW before any autostart app runs so a live wallpaper app finds
                 // its host window on the first try.
                 let progman = desktop_window();
@@ -214,11 +215,10 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool,
                 record_running(&mut seen_procs, &processes);
                 store::observe(&mut pending, &processes);
                 let missing_cmds = fallback_commands(std::mem::take(&mut list), &seen_procs, markers);
-                // Start the runtime at handoff before replay for capture clients too, unless Settings
-                // has borrowed Explorer and no Store task needs it.
+                // Start the runtime at handoff before replay for capture clients and TextInputHost IME (#1120),
+                // unless Settings has borrowed Explorer and no Store task needs it.
                 if !pending.is_empty() || !winrust_common::settings::explorer_lent() {
-                    start_app_runtime();
-                    runtime_check = Some(Instant::now());
+                    runtime_sup.ensure_now(Instant::now());
                 }
                 // Keep the heavy launches 800 ms apart on one worker, even on Store-only sign-ins.
                 if !missing_cmds.is_empty() || !pending.is_empty() {
@@ -227,17 +227,6 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool,
                 }
                 crate::runonce::start_hkcu_run_once(replace);
             }
-        }
-        // The runtime can exit later, leaving Snipping Tool's clipboard formats without image data.
-        // Only check after handoff (`killed`): calling `start_app_runtime` before handoff writes `RunStuffHasBeenRun`,
-        // which would skip Explorer's Run entries if the overlay exits or restores before handoff (#5411).
-        // Keep a minimum 5 s cooldown even on early runtime handle exit so a crashing ShellAppRuntime never spin-loops.
-        let rt_cooldown = if wake.rt_exited { Duration::from_secs(5) } else { Duration::from_secs(30) };
-        if runtime_check.is_none_or(|last| last.elapsed() >= rt_cooldown)
-            && should_check_app_runtime(replace, killed, winrust_common::settings::explorer_lent)
-        {
-            start_app_runtime();
-            runtime_check = Some(Instant::now());
         }
         // after we ended Explorer, a shell Explorer is back only because Settings needs it (common/src/settings.rs ends our
         // desktop for that and brings it back when Settings closes): a desktop raised under it leaves Store apps cloaked
@@ -256,14 +245,33 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool,
                 log(&format!("desktop respawn (user token) -> {ok}"));
             }
         }
-        // After we ended the shell Explorer, a stray one may come back (Settings, an app, or a restart). End it again,
-        // unless it is only lent by Settings. Kill promptly (no long cooldown) so a stray never stays visible for more
-        // than one 3 s poll tick; the tick itself bounds how often we act.
+        // After we ended the shell Explorer, a stray one may come back (Settings, an app, or a restart). End it again
+        // before ticking ShellAppRuntime so the runtime check sees a clear shell window rather than burning its 5 s cooldown.
         if replace && killed && !winrust_common::settings::explorer_lent() {
             let explorers = winrust_common::proc::shell_explorers();
             if !explorers.is_empty() {
                 log(&format!("stray shell explorer detected: {}", explorers.len()));
                 kill_shell_explorer();
+                if !wait_for_explorer_shell_clear() {
+                    log("stray explorer: shell window still active after wait");
+                }
+                runtime_sup.note_explorer_cleared();
+            }
+        }
+        // The runtime can exit later, leaving Snipping Tool clipboard formats and modern IME (TextInputHost) dead.
+        // Only check after handoff (`killed`): calling `start_app_runtime` before handoff writes `RunStuffHasBeenRun`,
+        // which would skip Explorer's Run entries if the overlay exits or restores before handoff (#5411).
+        if replace && killed {
+            let lent_after = winrust_common::settings::explorer_lent();
+            lent_released |= runtime_sup.observe_lent(lent_after);
+            if wake.rt_exited {
+                runtime_sup.note_exited();
+            }
+            if should_check_app_runtime(replace, killed, || lent_after) {
+                if lent_released && !wait_for_explorer_shell_clear() {
+                    log("overlay: explorer shell window still active after Settings release");
+                }
+                runtime_sup.tick(Instant::now());
             }
         }
         if supervise_bar {

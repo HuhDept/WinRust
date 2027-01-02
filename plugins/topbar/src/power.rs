@@ -16,7 +16,7 @@ pub(crate) use paint::{paint_power, tools_keys, lead_icon, lead_keys, paint_lead
 #[cfg(test)]
 use actions::{pill_keys};
 #[cfg(test)]
-use close::{CloseEnv, CloseOutcome, SavedProc, close_bar_with};
+use close::{CloseEnv, CloseOutcome, SavedProc, close_bar_with, rs_shell_supervisor_arg, saved_proc_args};
 
 #[cfg(test)]
 mod tests {
@@ -230,6 +230,37 @@ mod tests {
         let mut env = FakeCloseEnv::new(vec![false], true);
         assert_eq!(close_bar_with(&mut env, 3), CloseOutcome::RolledBack);
         assert_eq!(env.log, ["stop_overlay", "release_host", "stop_desktop", "start_explorer", "sleep", "sleep", "cleanup_failed_explorer", "respawn:--desktop", "respawn:--overlay", "restore_host"]);
+    }
+
+    #[test]
+    fn detects_both_overlay_and_winlogon_shell_rs_shell_supervisors() {
+        let exe = r"C:\Program Files\rust-explorer\rs-shell.exe";
+        assert_eq!(rs_shell_supervisor_arg(r#""C:\Program Files\rust-explorer\rs-shell.exe""#, Some(exe)), Some(""));
+        assert_eq!(rs_shell_supervisor_arg(r#""C:\Program Files\rust-explorer\rs-shell.exe" --overlay"#, Some(exe)), Some("--overlay"));
+        assert_eq!(rs_shell_supervisor_arg(r#""C:\Program Files\rust-explorer\rs-shell.exe" "--overlay""#, Some(exe)), Some("--overlay"));
+        assert_eq!(rs_shell_supervisor_arg(r"C:\Program Files\rust-explorer\rs-shell.exe", Some(exe)), Some(""));
+        assert_eq!(rs_shell_supervisor_arg(r"C:\Program Files\rust-explorer\rs-shell.exe --overlay", Some(exe)), Some("--overlay"));
+        assert_eq!(rs_shell_supervisor_arg(r#"C:\Program Files\rust-explorer\rs-shell.exe "--overlay""#, Some(exe)), Some("--overlay"));
+        assert_eq!(rs_shell_supervisor_arg("rs-shell.exe", None), Some(""));
+        assert_eq!(rs_shell_supervisor_arg("rs-shell.exe --overlay", None), Some("--overlay"));
+        assert_eq!(rs_shell_supervisor_arg(r#"rs-shell.exe "--overlay""#, None), Some("--overlay"));
+        // Empty/whitespace cmdlines, quoted empty args, extra args, and short-lived CLI commands must be ignored.
+        assert_eq!(rs_shell_supervisor_arg("", Some(exe)), None);
+        assert_eq!(rs_shell_supervisor_arg("   ", Some(exe)), None);
+        assert_eq!(rs_shell_supervisor_arg(r#""""#, Some(exe)), None);
+        assert_eq!(rs_shell_supervisor_arg(&format!(r#""{exe}" """#), Some(exe)), None);
+        assert_eq!(rs_shell_supervisor_arg(&format!(r#""{exe}" --overlay --extra"#), Some(exe)), None);
+        assert_eq!(rs_shell_supervisor_arg(&format!(r#""{exe}" "--overlay" --extra"#), Some(exe)), None);
+        for cli in ["--dry-run", "--enable", "--disable"] {
+            assert_eq!(rs_shell_supervisor_arg(&format!(r#""{exe}" {cli}"#), Some(exe)), None);
+        }
+        assert_eq!(saved_proc_args(""), Vec::<&str>::new());
+        assert_eq!(saved_proc_args("--overlay"), vec!["--overlay"]);
+        // Rollback in Winlogon shell mode preserves bare rs-shell.exe respawn.
+        let mut env = FakeCloseEnv::new(vec![false], false);
+        env.overlay = vec![SavedProc { exe: PathBuf::from(exe), arg: "" }];
+        assert_eq!(close_bar_with(&mut env, 5), CloseOutcome::RolledBack);
+        assert_eq!(env.log, ["stop_overlay", "release_host", "stop_desktop", "start_explorer", "cleanup_failed_explorer", "respawn:--desktop", "respawn:", "restore_host"]);
     }
 
     #[test]

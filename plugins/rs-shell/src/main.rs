@@ -20,6 +20,7 @@ mod overlay;
 mod overlay_boot;
 mod restarts;
 mod runonce;
+mod runtime;
 mod schedule;
 mod shell;
 mod watch;

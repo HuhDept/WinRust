@@ -142,6 +142,21 @@ pub(crate) fn sync_window_handle(slot: &mut Option<ProcHandle>, hwnd: HWND) -> T
     if slot.is_some() { TargetState::Handle } else { TargetState::Fallback }
 }
 
+/// Refreshes a cached `SYNCHRONIZE` handle for `ShellAppRuntime.exe` in the current session.
+pub(crate) fn sync_runtime_handle(slot: &mut Option<ProcHandle>) -> TargetState {
+    if slot.is_some() {
+        return TargetState::Handle;
+    }
+    let Some(pid) = winrust_common::proc::pids(crate::runtime::RUNTIME_EXE)
+        .into_iter()
+        .find(|&p| crate::autostart::same_session(p))
+    else {
+        return TargetState::Missing;
+    };
+    *slot = open_pid(pid);
+    if slot.is_some() { TargetState::Handle } else { TargetState::Fallback }
+}
+
 /// Watches `HKCU\Software\WinRust\NightLight` (or falls back to `HKCU\Software\WinRust` with subtree if the
 /// NightLight subkey does not exist yet). Never creates any registry key.
 pub(crate) struct RegWatch {

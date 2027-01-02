@@ -83,6 +83,64 @@ fn wait_exit(pids: &[u32], max: std::time::Duration) {
     }
 }
 
+fn cmdline_rest<'a>(cmdline: &'a str, exe_path: Option<&str>) -> Option<&'a str> {
+    let trimmed = cmdline.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if trimmed.starts_with('"') {
+        return winrust_common::proc::split_exe(trimmed).filter(|(exe, _)| !exe.is_empty()).map(|(_, rest)| rest);
+    }
+    if let Some(path) = exe_path {
+        let len = path.len();
+        if trimmed.get(..len).is_some_and(|p| p.eq_ignore_ascii_case(path)) {
+            let after = &trimmed[len..];
+            if after.is_empty() || after.starts_with(char::is_whitespace) {
+                return Some(after.trim());
+            }
+        }
+    }
+    winrust_common::proc::split_exe(trimmed).filter(|(exe, _)| !exe.is_empty()).map(|(_, rest)| rest)
+}
+
+/// Returns the supervisor argument for a running `rs-shell.exe` command line (`Some("--overlay")` or `Some("")` for
+/// direct Winlogon shell mode), ignoring short-lived CLI commands (`--dry-run`, `--enable`, `--disable`).
+pub(super) fn rs_shell_supervisor_arg(cmdline: &str, exe_path: Option<&str>) -> Option<&'static str> {
+    let rest = cmdline_rest(cmdline, exe_path)?.trim();
+    if rest.is_empty() {
+        return Some("");
+    }
+    match winrust_common::proc::split_exe(rest) {
+        Some(("--overlay", "")) => Some("--overlay"),
+        _ => None,
+    }
+}
+
+pub(super) fn saved_proc_args(arg: &'static str) -> Vec<&'static str> {
+    if arg.is_empty() { Vec::new() } else { vec![arg] }
+}
+
+fn stop_rs_shell_supervisors() -> Vec<SavedProc> {
+    use winrust_common::proc;
+    let mut pids = Vec::new();
+    let mut saved: Vec<SavedProc> = Vec::new();
+    for p in proc::pids("rs-shell.exe") {
+        let path = proc::exe_path(p);
+        let Some(arg) = proc::cmdline(p).and_then(|c| rs_shell_supervisor_arg(&c, path.as_deref())) else {
+            continue;
+        };
+        pids.push(p);
+        if let Some(exe) = path.map(PathBuf::from)
+            && !saved.iter().any(|s| s.arg == arg && s.exe.to_string_lossy().eq_ignore_ascii_case(&exe.to_string_lossy()))
+        {
+            saved.push(SavedProc { exe, arg });
+        }
+        proc::kill(p);
+    }
+    wait_exit(&pids, std::time::Duration::from_secs(3));
+    saved
+}
+
 fn stop_with_arg(exe: &str, arg: &'static str) -> Vec<SavedProc> {
     use winrust_common::proc;
     let pids: Vec<u32> = proc::pids(exe).into_iter().filter(|&p| proc::cmdline(p).is_some_and(|c| c.contains(arg))).collect();
@@ -107,7 +165,7 @@ impl CloseEnv for RealCloseEnv {
         winrust_common::settings::explorer_ready()
     }
     fn stop_overlay(&mut self) -> Vec<SavedProc> {
-        stop_with_arg("rs-shell.exe", "--overlay")
+        stop_rs_shell_supervisors()
     }
     fn release_host(&mut self) {
         unsafe { SendMessageW(self.bar, CLOSE_HOST, 0, 0); }
@@ -135,7 +193,8 @@ impl CloseEnv for RealCloseEnv {
     }
     fn respawn(&mut self, procs: &[SavedProc]) {
         for p in procs {
-            let _ = winrust_common::launch::executable_args(&p.exe, &[p.arg]);
+            let args = saved_proc_args(p.arg);
+            let _ = winrust_common::launch::executable_args(&p.exe, &args);
         }
     }
     fn restore_host(&mut self) {

@@ -26,17 +26,26 @@ Related issue: [#1120](https://github.com/HuhDept/WinRust/issues/1120) (open).
 
 ### Affected setup
 
-- Windows 10 Pro 21H2, build 19044, x64
-- WinRust v0.8.8
+- Windows 10 (1809–22H2, e.g. 21H2 build 19044 and 22H2 build 19045, x64) where `ShellAppRuntime.exe` is absent
 - `rust-explorer` installed with **Replace Explorer** enabled, alongside `topbar`,
   `rust-search`, `rtaskmgr-win32`, `rust-settings`, `rust-shortcuts`, `photoview`
 
-### Symptom
+### Symptom and root cause
 
 After `explorer.exe` is stopped and `rust-explorer` owns the desktop, the modern
 TextInputHost-based Microsoft Pinyin candidate list does not appear anywhere in the
 system (reproduced in Notepad and other apps): the preedit underline shows, but the
 candidate popup never opens.
+
+Modern CJK IME candidate rendering runs out-of-process in `TextInputHost.exe`
+(`WindowsInternal.ComposableShell.Experiences.TextInput.InputApp` on Windows 10 1809–1909),
+whose `InputApp.dll!HostProcessWatchdog` watches `GetShellWindow()` and terminates when the
+shell window owner exits, and whose `CandidateControlPage` requires `twinui.pcshell.dll`'s
+`TouchKeyboardExperienceManager` (hosted inside an Immersive Shell process using
+Microsoft-signed `CreateWindowInBand` APIs). On Windows 11, `rs-shell` launches and
+supervises `ShellAppRuntime.exe` (and keeps `ShellDesktopSwitchEvent` signaled) to host the
+Immersive Shell without `explorer.exe`. On Windows 10 builds without `ShellAppRuntime.exe`,
+no standalone Windows Immersive Shell host exists once `explorer.exe` exits.
 
 ### Workaround 1 — switch Microsoft Pinyin back to the legacy engine
 
@@ -69,6 +78,8 @@ window as pending a clean sign-in regression test.
 
 ### Status
 
-Upstream fix is still pending. This page records the observed environment and the
-workarounds that verified on that machine; it does not change any IME preference by
-itself.
+On Windows 11 (where `ShellAppRuntime.exe` ships), `rs-shell` launches and supervises
+`ShellAppRuntime.exe` and keeps `ShellDesktopSwitchEvent` signaled across both Winlogon
+shell and overlay modes so `TextInputHost.exe` stays available without `explorer.exe`.
+On Windows 10 builds without `ShellAppRuntime.exe`, this remains an OS limitation
+requiring one of the workarounds above; WinRust does not modify IME policy keys by itself.
