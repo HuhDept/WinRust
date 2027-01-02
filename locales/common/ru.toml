@@ -293,3 +293,5 @@
 "common_lib.ctx_send_to" = "Отправить"
 "common_lib.ctx_paste" = "Вставить"
 "common_lib.ctx_more_actions" = "Другие действия"
+"common.already_used_by" = "Уже используется: {} · {}"
+"common.shortcuts_changed_try_again" = "Сочетания изменились. Повторите попытку."

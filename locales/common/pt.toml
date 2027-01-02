@@ -293,3 +293,5 @@
 "common_lib.ctx_send_to" = "Enviar para"
 "common_lib.ctx_paste" = "Colar"
 "common_lib.ctx_more_actions" = "Mais ações"
+"common.already_used_by" = "Em uso por {} · {}"
+"common.shortcuts_changed_try_again" = "Os atalhos mudaram. Tente novamente."

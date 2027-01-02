@@ -185,6 +185,10 @@ fn lock_save() -> Result<SaveLock, String> {
 /// runs under a cross-process lock, so a writer that saves between our read and our replace cannot be lost.
 /// The 1-second cached read path for keyboard hooks is unchanged.
 fn save(edit: impl FnOnce(&mut Table)) -> Result<(), String> {
+    try_save(|t| { edit(t); Ok(()) })
+}
+
+fn try_save(edit: impl FnOnce(&mut Table) -> Result<(), String>) -> Result<(), String> {
     let f = file().ok_or("no APPDATA")?;
     let _lock = lock_save()?;
     let on_disk = match std::fs::read_to_string(&f) {
@@ -193,7 +197,7 @@ fn save(edit: impl FnOnce(&mut Table)) -> Result<(), String> {
         Err(e) => return Err(format!("{}: {e}", f.display())),
     };
     let mut t = parse_table(&on_disk);
-    edit(&mut t);
+    edit(&mut t)?;
     save_full(&f, &t)?;
     store(&t);
     unsafe { PostMessageW(HWND_BROADCAST, msg(), 0, 0) };
@@ -202,6 +206,23 @@ fn save(edit: impl FnOnce(&mut Table)) -> Result<(), String> {
 
 pub fn set(a: Action, s: Shortcut) -> Result<(), String> {
     save(|t| t[a as usize] = s)
+}
+
+/// Only restore the changes the user reviewed, in a single locked write.
+pub fn reset_selected(actions: &[Action], expected: &Table) -> Result<(), String> {
+    if actions.is_empty() { return Ok(()); }
+    try_save(|t| {
+        if *t != *expected {
+            return Err(crate::tr!("common.shortcuts_changed_try_again").into());
+        }
+        for &act in actions { t[act as usize] = act.default(); }
+        for &act in actions {
+            if let Some(other) = super::conflict_for(act, act.default(), t, act.tool().is_installed()) {
+                return Err(trf!("common.already_used_by", other.tool().name(), other.label()));
+            }
+        }
+        Ok(())
+    })
 }
 
 pub fn reset_tool(tool: Tool) -> Result<(), String> {

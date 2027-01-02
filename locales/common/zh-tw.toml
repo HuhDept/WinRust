@@ -293,3 +293,5 @@
 "common_lib.ctx_send_to" = "傳送到"
 "common_lib.ctx_paste" = "貼上"
 "common_lib.ctx_more_actions" = "更多動作"
+"common.already_used_by" = "已由 {} · {} 使用"
+"common.shortcuts_changed_try_again" = "快速鍵已變更，請重試。"
