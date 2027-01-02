@@ -168,7 +168,7 @@ pub fn snapshot(list: HWND) -> (String, Vec<String>) {
     let g = Grid::of(list);
     let icons: Vec<_> = names.iter().enumerate().map(|(i, n)| (pos(list, &g, i), n.as_str())).collect();
     let (old, _) = saved(&g);
-    let lines = place::layout_text(&icons, |p, n| old.get(n).and_then(|&s| g.loose_cell(s)) == Some(p));
+    let lines = place::layout_text(&g, &icons, |p, n| old.get(n).and_then(|&s| g.loose_cell(s)) == Some(p));
     (lines, names)
 }
 

@@ -73,22 +73,23 @@ pub(super) fn plan_later(
         };
         taken.insert(cell);
         placements.push((i, cell));
-        if !old.contains_key(&names[i]) {
+        if !old.contains_key(&names[i]) && grid.cells.contains(&cell) {
             new_entries.push((names[i].clone(), cell));
         }
     }
     LaterPlan { placements, new_entries, only_new }
 }
 
-/// The saved form of a layout. A full desktop stacks the icons that no longer fit on the first cell, and the store refuses
-/// a layout where two share a position: only one is written for each, the icon that has it saved (`owns`) or else the first.
-pub(super) fn layout_text(icons: &[((i32, i32), &str)], owns: impl Fn((i32, i32), &str) -> bool) -> String {
+/// The saved form of a layout. Off-screen overflow cells are omitted so they do not pollute saved positions or
+/// trigger temporary-fit heuristics, and duplicate cells keep only the icon that owns the cell (or else the first).
+pub(super) fn layout_text(grid: &Grid, icons: &[((i32, i32), &str)], owns: impl Fn((i32, i32), &str) -> bool) -> String {
     let mut kept: HashMap<(i32, i32), usize> = HashMap::new();
     for (i, &(p, n)) in icons.iter().enumerate() {
+        if grid.loose_cell(p).is_none() { continue; }
         let k = kept.entry(p).or_insert(i);
         if *k != i && !owns(p, icons[*k].1) && owns(p, n) { *k = i; }
     }
-    icons.iter().enumerate().filter(|(i, (p, _))| kept[p] == *i).map(|(_, ((x, y), n))| format!("{x}\t{y}\t{n}\n")).collect()
+    icons.iter().enumerate().filter(|(i, (p, _))| kept.get(p) == Some(i)).map(|(_, ((x, y), n))| format!("{x}\t{y}\t{n}\n")).collect()
 }
 
 #[cfg(test)]
@@ -106,12 +107,17 @@ mod tests {
         let g = grid((0, 0, 200, 180)); // four cells
         let names: Vec<String> = (0..7).map(|i| format!("file {i}.txt")).collect();
         let mut taken = HashSet::new();
-        let icons: Vec<_> = names.iter().map(|n| { let c = g.free(&taken, None); taken.insert(c); (c, n.as_str()) }).collect();
-        let text = layout_text(&icons, |_, _| false);
+        let plan = plan_later(&g, &names, &HashMap::new(), &(0..7).collect::<Vec<_>>(), &mut taken, None);
+        assert_eq!(plan.new_entries.len(), 4, "overflow icons must not be appended as saved positions");
+        let unique: HashSet<_> = plan.placements.iter().map(|&(_, c)| c).collect();
+        assert_eq!(unique.len(), 7, "overflow icons must not overlap (0, 0) or each other");
+        let icons: Vec<_> = plan.placements.iter().map(|&(i, c)| (c, names[i].as_str())).collect();
+        let text = layout_text(&g, &icons, |_, _| false);
         assert_eq!(text, "0\t0\tfile 0.txt\n0\t90\tfile 1.txt\n100\t0\tfile 2.txt\n100\t90\tfile 3.txt\n");
         assert!(crate::layouts::is_valid(&text));
-        // the first cell is saved for an icon further down the list: those stacked on it do not take its place
-        let text = layout_text(&icons, |p, n| p == (0, 0) && n == "file 5.txt");
+        // if two on-screen icons ever share a cell, the one that already owns it wins
+        let dup = [((0, 0), "file 0.txt"), ((0, 90), "file 1.txt"), ((100, 0), "file 2.txt"), ((100, 90), "file 3.txt"), ((0, 0), "file 5.txt")];
+        let text = layout_text(&g, &dup, |p, n| p == (0, 0) && n == "file 5.txt");
         assert_eq!(text, "0\t90\tfile 1.txt\n100\t0\tfile 2.txt\n100\t90\tfile 3.txt\n0\t0\tfile 5.txt\n");
         assert!(crate::layouts::is_valid(&text));
     }

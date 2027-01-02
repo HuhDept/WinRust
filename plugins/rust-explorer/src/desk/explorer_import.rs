@@ -54,7 +54,8 @@ fn layout(g: &Grid, names: &[String], dir: &Path, home: Option<&str>, theirs: &T
         taken.insert(cell);
         placed.push((cell, name));
     }
-    (!placed.is_empty()).then(|| place::layout_text(&placed, |_, _| false))
+    let text = place::layout_text(g, &placed, |_, _| false);
+    (!text.is_empty()).then_some(text)
 }
 
 fn read() -> Option<Theirs> {

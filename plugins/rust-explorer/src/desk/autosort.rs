@@ -138,9 +138,14 @@ fn fixed_cells(list: HWND, names: &[String], grid: &Grid, pins: &HashMap<String,
 }
 
 fn queue_targets(grid: &Grid, queue: &[String], fixed: &HashSet<(i32, i32)>) -> Option<HashMap<String, (i32, i32)>> {
+    let mut used = fixed.clone();
     let mut free = grid.cells.iter().copied().filter(|c| !fixed.contains(c));
     let mut out = HashMap::new();
-    for name in queue { out.insert(name.clone(), free.next()?); }
+    for name in queue {
+        let cell = free.next().unwrap_or_else(|| grid.overflow(&used));
+        used.insert(cell);
+        out.insert(name.clone(), cell);
+    }
     Some(out)
 }
 
@@ -385,5 +390,18 @@ mod tests {
         assert!(special(winrust_common::THIS_PC));
         if let Some(home) = std::env::var_os("USERPROFILE") { assert!(special(&home.to_string_lossy())); }
         assert!(!special("notes.txt"));
+    }
+
+    #[test]
+    fn queue_targets_overflows_past_full_grid_without_overlap() {
+        let g = grid(None); // 9 cells
+        let q = names("A B C D E F G H I J K L");
+        let got = queue_targets(&g, &q, &HashSet::new()).unwrap();
+        assert_eq!(got.len(), 12);
+        let unique: HashSet<_> = got.values().copied().collect();
+        assert_eq!(unique.len(), 12);
+        for n in ["J", "K", "L"] {
+            assert!(g.loose_cell(got[n]).is_none(), "{n} should overflow off-screen");
+        }
     }
 }
