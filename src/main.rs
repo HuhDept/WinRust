@@ -16,6 +16,7 @@ mod task;
 mod ui;
 mod update;
 mod updater_ui;
+mod voice_plugin;
 use {cli::*, install::*, selection::*, ui::*, update::*};
 use std::{cell::Cell, env, fs, io::Write, mem::{size_of, zeroed}, os::windows::process::CommandExt, path::{Path, PathBuf}, process::Command, ptr::{null, null_mut}, sync::{Mutex, atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed}}, thread};
 use windows_sys::Win32::{
@@ -158,6 +159,7 @@ const PLUGINS: &[Plugin] = &[
         bulk: true,
         glyph: "\u{E713}", // settings
     },
+    voice_plugin::VOICE_PLUGIN,
     Plugin {
         name: "rust-shortcuts",
         title: Tr("Горячие клавиши", "Shortcuts", "ショートカット", "Atalhos", "快捷键设置"),

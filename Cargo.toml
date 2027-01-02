@@ -10,6 +10,10 @@ path = "src/main.rs"
 test = false # the embedded manifest demands admin: a test exe could not start from a normal shell
 
 [[test]]
+name = "voice-input-lifecycle"
+path = "tests/voice_input_lifecycle.rs"
+
+[[test]]
 name = "install-owned"
 path = "common/src/install/owned.rs"
 
@@ -149,6 +153,7 @@ members = [
     "plugins/purge",
     "plugins/rust-settings",
     "plugins/rust-shortcuts",
+    "plugins/voice-input",
     "plugins/mod-store",
     "plugins/wintools",
     "plugins/oxid-settings",
