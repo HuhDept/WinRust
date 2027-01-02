@@ -3,6 +3,8 @@
 
 use super::*;
 
+mod theme;
+
 thread_local! {
     pub(super) static WALL_STAMP: std::cell::RefCell<Option<winrust_common::wallpaper::Stamps>> = const { std::cell::RefCell::new(None) };
     static WALL_FIT: std::cell::Cell<Option<wall::Fit>> = const { std::cell::Cell::new(None) }; // how WALL was laid out
@@ -76,6 +78,7 @@ pub(super) fn follow_wallpaper(h: HWND) {
         let list = ST.with_borrow(|st| st.list);
         unsafe { desk_alpha::invalidate_wallpaper(list); redraw_desktop(h); }
     }
+    theme::poll();
 }
 
 /// Where the file manager window was when it last closed: %APPDATA%\rust-explorer\window.txt, `max|normal left top right bottom`

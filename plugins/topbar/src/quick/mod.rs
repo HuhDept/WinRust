@@ -6,24 +6,16 @@ use windows::Devices::Radios::{Radio, RadioKind, RadioState};
 use winrust_common::radios::switch;
 use windows_sys::Win32::UI::{Accessibility::*, WindowsAndMessaging::*};
 
-const PERSONALIZE: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
-const THEME_KEYS: [&str; 2] = ["AppsUseLightTheme", "SystemUsesLightTheme"];
-
-pub(crate) fn windows_light() -> [bool; 2] {
-    THEME_KEYS.map(|key| winrust_common::reg::get_dword(PERSONALIZE, key).unwrap_or(1) != 0)
-}
+pub(crate) use winrust_common::style::windows_theme::windows_light;
 
 /// This is the system Colors switch. A mixed theme toggles according to the apps setting.
 pub(crate) fn toggle_windows_theme() -> bool {
-    let [apps, _] = windows_light();
-    let light = !apps;
-    let set = |i: usize, value: bool| winrust_common::reg::set_dword(PERSONALIZE, THEME_KEYS[i], value as u32);
-    if !set(0, light) { return false; }
-    if !set(1, light) {
-        set(0, apps);
-        return false;
+    use winrust_common::style::windows_theme;
+    match windows_theme::set_light(!windows_theme::apps_light()) {
+        Ok(true) => { crate::shared::spawn(windows_theme::broadcast); }
+        Ok(false) => {}
+        Err(_) => return false,
     }
-    crate::shared::spawn(crate::system_theme::broadcast_theme_change);
     true
 }
 

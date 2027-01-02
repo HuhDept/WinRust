@@ -9,6 +9,7 @@ mod download;
 mod image;
 pub(super) mod link;
 pub(super) mod lock;
+pub(super) mod theme;
 
 fn not_saved(e: impl std::fmt::Display) -> String {
     trf!("rust_settings.could_not_save_the_picture", e)

@@ -183,6 +183,7 @@ pub(crate) fn pages_for(build: impl Fn(usize) -> bool) -> Vec<Page> {
                 Row::Cycle(tr!("rust_settings.solid_color").into(), wall::color_text, Op::DeskColor),
             ]);
             rows.extend(wall::link::rows());
+            rows.extend(wall::theme::rows());
             rows.extend(wall::lock::rows());
                 rows.extend(live::rows());
                 rows

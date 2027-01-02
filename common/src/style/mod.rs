@@ -26,6 +26,7 @@ mod storage;
 mod themes;
 mod windows_accent;
 mod windows_looks;
+pub mod windows_theme;
 mod classic;
 pub use classic::finish;
 
