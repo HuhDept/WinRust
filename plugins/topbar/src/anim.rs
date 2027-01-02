@@ -91,7 +91,7 @@ pub(super) unsafe fn now_ms() -> u64 {
 pub(super) unsafe fn glow(dc: HDC, key: i32, on: bool, r: RECT, from: u32, to: u32, rad: i32) {
     // The notification area is a single selection. Never retain a trail across cells.
     let tray = (TAPP..TAPP + 100).contains(&key);
-    let to = if tray || matches!(key, LANG | CLOCK | BELL) { crate::tray::hover::color() } else { to };
+    let to = if tray || matches!(key, LANG | CLOCK | BELL | KEYB) { crate::tray::hover::color() } else { to };
     // a menu lights the row under the pointer at once, as Windows' menus do: a fade left a trail that looked like lag
     let menu = key >= 1_000_000 && fly::is_open(fly::Kind::Menu);
     let t = if tray || menu { on as u8 as f32 } else { hv(key, on) };

@@ -81,6 +81,34 @@ mod tests {
             let small = draw(16);
             let large = draw(32);
             let reset = draw(0);
+
+            // The touch keyboard on its own: the size of the network and volume icons whatever the taskbar buttons' is, and
+            // their plain gray under the pointer.
+            let profile = PathBuf::from(std::env::var_os("APPDATA").unwrap());
+            std::fs::create_dir_all(&profile).unwrap();
+            set_power_shown(false);
+            set(Opt::Keyboard, 1);
+            assert_eq!(power_keys(), [KEYB]);
+            let keyboard = |px, hot| {
+                set(Opt::NavigationIconPx, px);
+                fill(dc, client, pal().bg, 0);
+                paint_power(dc, &l, hot, f, cell);
+                let ink = (304..336).filter(|&x| (14..42).any(|y| GetPixel(dc, x, y) != GetPixel(dc, 320, 8))).count();
+                (ink, GetPixel(dc, 320, 8))
+            };
+            let plain = |c| { fill(dc, client, c, 0); GetPixel(dc, 320, 8) };
+            let (bare, gray) = (plain(pal().bg), plain(tray::hover::color()));
+            let lone = keyboard(16, NONE);
+            assert!(lone.0 > 0, "no keyboard icon");
+            assert_eq!(lone.1, bare);
+            assert_eq!(keyboard(32, NONE), lone);
+            let mut over = keyboard(32, KEYB);
+            for _ in 0..40 {
+                if over.1 == gray { break; } // the highlight fades in
+                std::thread::sleep(std::time::Duration::from_millis(20));
+                over = keyboard(32, KEYB);
+            }
+            assert_eq!(over.1, gray);
             SelectObject(dc, prev);
             SelectObject(dc, old);
             DeleteObject(bitmap);
