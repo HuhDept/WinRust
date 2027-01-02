@@ -6,6 +6,8 @@ pub(crate) const SEARCH_GLYPH: &str = "\u{E721}";
 pub(crate) unsafe fn paint_power(dc: HDC, l: &Layout, hot: i32, f_glyph: HFONT, cell: impl Fn(i32, i32) -> RECT) {
     let button_font = if mac_dock() { f_glyph } else if winrust_common::style::caelestia() { symbol_font(sc(16), f_glyph) } else { navigation_font(cell(0, sc(32)), f_glyph) };
     SelectObject(dc, button_font);
+    // on its own the touch keyboard stands with the network and volume icons, not with Restart and Shut down: their size
+    let alone = power_keys() == [KEYB] && !mac_dock();
     for (i, &k) in power_keys().iter().enumerate() {
         let rc = cell(l.power.0 + i as i32 * sc(32), sc(32));
         if style().glass() {
@@ -19,6 +21,10 @@ pub(crate) unsafe fn paint_power(dc: HDC, l: &Layout, hot: i32, f_glyph: HFONT, 
         if winrust_common::style::caelestia() {
             let shape = if k == KEYB { crate::paint::symbols::KEYBOARD } else { crate::paint::symbols::POWER_SETTINGS_NEW };
             crate::paint::symbol(dc, (rc.left + rc.right) / 2, (rc.top + rc.bottom) / 2, crate::paint::symbol_px(), shape, if k == KEYB { crate::paint::secondary() } else { mix(BAD, pal().text, 0.25) });
+            continue;
+        }
+        if alone {
+            crate::tray_grid::ink_glyph(dc, "\u{E765}", rc, pal().text);
             continue;
         }
         text(dc, match k { POW_R => "\u{E777}", POW_S => "\u{E7E8}", POW_H => hibernate_glyph(), _ => "\u{E765}" }, rc, icon_ink(), DT_CENTER);
