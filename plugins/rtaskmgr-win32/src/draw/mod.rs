@@ -17,7 +17,7 @@ mod table;
 pub use perf_names::conn_name;
 pub use perf_items::perf_items_for;
 pub use table::name_x;
-pub use perf_layout::{PerfItem, PerfKind, graph_span, perf_kinds, perf_layout, perf_metrics, tile_cols};
+pub use perf_layout::{PerfItem, PerfKind, graph_span, perf_device, perf_kinds, perf_layout, perf_metrics, perf_place, tile_cols};
 use perf_layout::mem_dimm_facts;
 pub use perf_view::{GLayout, GraphSpec};
 
@@ -241,6 +241,29 @@ mod tests {
             temp: Some(55.0),
             series: Default::default(),
         }
+    }
+
+    #[test]
+    fn the_chosen_disk_stays_chosen_when_another_comes_or_goes() {
+        let mut d = Data::new(crate::store::Settings::default());
+        let pool = |number, members: &[u32]| PoolState { disk_number: Some(number), letters: "P:".into(), members: members.to_vec(), ..Default::default() };
+        let after = |d: &mut Data, sel, disks: &[u32], pools: Vec<PoolState>| {
+            let device = perf_device(d, sel).unwrap();
+            (d.disks, d.pools) = (disks.iter().map(|&n| disk(n, "")).collect(), pools);
+            perf_place(d, &device)
+        };
+        d.disks = [0, 1, 2, 3].map(|n| disk(n, "")).into();
+        assert_eq!(after(&mut d, PerfKind::Disk(2), &[0, 2, 3], vec![]), PerfKind::Disk(1), "disk 1 was pulled out");
+        assert_eq!(after(&mut d, PerfKind::Disk(1), &[0, 1, 2, 3], vec![]), PerfKind::Disk(2), "and came back");
+        assert_eq!(after(&mut d, PerfKind::Disk(2), &[0, 1, 3], vec![]), PerfKind::Cpu, "the chosen one went");
+        d.pools = vec![pool(9, &[3]), pool(8, &[0, 1])];
+        assert_eq!(after(&mut d, PerfKind::Pool(1), &[0, 1], vec![pool(8, &[0, 1])]), PerfKind::Pool(0));
+        assert_eq!(after(&mut d, PerfKind::PoolMember(0, 1), &[1], vec![pool(7, &[]), pool(8, &[1])]), PerfKind::PoolMember(1, 0));
+        d.nics = vec![nic("a"), nic("b")];
+        let device = perf_device(&d, PerfKind::Nic(1)).unwrap();
+        d.nics.remove(0);
+        assert_eq!(perf_place(&d, &device), PerfKind::Nic(0));
+        assert!([PerfKind::Cpu, PerfKind::Mem, PerfKind::Gpu(0), PerfKind::Disk(9)].iter().all(|&k| perf_device(&d, k).is_none()));
     }
 
     #[test]
