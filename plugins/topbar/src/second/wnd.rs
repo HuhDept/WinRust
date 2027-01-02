@@ -161,6 +161,9 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
         tray::hover::leave(hwnd);
         KillTimer(hwnd, PREVIEW_TIMER);
     }
+    if msg == WM_DESTROY {
+        crate::layout_export::clear(hwnd);
+    }
     if matches!(msg, WM_LBUTTONDOWN | WM_MBUTTONDOWN | WM_RBUTTONDOWN) { crate::thumbs::hide_preview(); }
     if let Some(result) = crate::side_resize::input(hwnd, msg, lp) { return result; }
     if matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONUP | WM_MBUTTONDOWN) { here::pressed(hwnd); }

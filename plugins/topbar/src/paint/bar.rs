@@ -51,14 +51,14 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     if mac_dock() {
         {
             let _c = liquid::Span::new("  bar-content");
-            mac::paint(dc, cr, [f_txt, f_small, f_glyph, f_bold]);
+            mac::paint(hwnd, dc, cr, [f_txt, f_small, f_glyph, f_bold]);
         }
         let _w = liquid::Span::new("  bar-follow");
         mac::follow_width(hwnd);
         break 'horiz;
     }
     winrust_common::dwrite::begin_text_frame(dc, cr.right, h); // the dock and the vertical bar see to their own
-    row(dc, cr, [f_txt, f_small, f_glyph, f_bold], alpha);
+    row(hwnd, dc, cr, [f_txt, f_small, f_glyph, f_bold], alpha);
     winrust_common::dwrite::finish_text_frame();
     }
 
@@ -85,7 +85,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
 
 /// The row of a horizontal bar that is no Oxid dock: the gear, Start, Search, the apps, the tray, the widgets, the system
 /// group and the clock. The main bar's, and a floating dock's on another monitor (second/dock.rs).
-pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
+pub(crate) unsafe fn row(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
     let [f_txt, f_small, f_glyph, f_bold] = fonts;
     let h = cr.bottom;
     let lent = second::lent(); // another monitor's dock: nothing is dragged there, and the main bar's own places stay its own
@@ -233,10 +233,14 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
     });
 
     draw_widgets(dc, &l, top, bot, alpha);
+    let tray_x = argus::tray_start(l.apps.0, l.wid.0, l.sys.0);
+    let gear_right = if gear_on_bar() { l.gear_x + sc(GEAR_X.1) } else { 0 };
+    let icons_end = l.icons_end(primary_n() as i32, i18n::style::start_left(), gear_right);
     if !lent {
         argus::place_tray(l.sys.0, l.sys.1, top, bot); // the tray stand-in Argus measures its strip's place from
-        tray::note_notify_span(argus::tray_start(l.apps.0, l.wid.0, l.sys.0), l.clock.1, cr.right, false);
+        tray::note_notify_span(tray_x, l.clock.1, cr.right, false);
     }
+    layout_export::publish(hwnd, tray_x, icons_end);
     // system group: language on its own, then one pill for wifi + volume + battery (like Windows 11: they open one panel)
     paint_power(dc, &l, hot, f_glyph, |s, len| RECT { left: s, top, right: s + len, bottom: bot });
     tray_grid::paint_system_h(dc, &l, hot, top, bot, f_txt, f_bold);

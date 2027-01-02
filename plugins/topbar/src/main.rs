@@ -130,6 +130,7 @@ mod ptp; // a precision touchpad's reports put together into frames in mm, pure 
 mod swipes; // Windows' own swipe setting and the part the bar takes over, pure (host-tested)
 mod touchpad; // the touchpad swipes taken over from Explorer: its setting, Raw Input, acting on a swipe
 mod bar;
+mod layout_export;
 mod layout_state;
 mod side_resize;
 mod menu_dismiss; // dismissing foreign tray menus on empty bar clicks (#4209)

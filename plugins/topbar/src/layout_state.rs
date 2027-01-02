@@ -68,6 +68,29 @@ impl Layout {
         let first = opt(Opt::StartFirst) != 0 && !i18n::style::start_left();
         lead_keys().iter().position(|&k| k == key).map(|i| self.x0 + (i as i32 + first as i32) * (self.bw + self.gap))
     }
+
+    /// Right edge (client X) of the rightmost bar button (app, Start, Search/Task View, or gear).
+    pub(crate) fn icons_end(&self, count: i32, start_left: bool, gear_right: i32) -> i32 {
+        let mut end = gear_right.max(0);
+        if start_left {
+            end = end.max(self.start_x + self.btn_width(0));
+        }
+        if !self.btn_x.is_empty() {
+            for (&x, &w) in self.btn_x.iter().zip(&self.btn_w).take(count.max(0) as usize) {
+                end = end.max(x + w);
+            }
+            if self.lead > 0 {
+                let slots = self.lead + i32::from(!start_left);
+                end = end.max(self.x0 + slots * (self.bw + self.gap) - self.gap);
+            }
+        } else {
+            let slots = (count + self.lead - i32::from(start_left)).max(0);
+            if slots > 0 {
+                end = end.max(self.x0 + slots * (self.bw + self.gap) - self.gap);
+            }
+        }
+        end.clamp(0, self.apps.0.max(0))
+    }
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -307,4 +330,33 @@ pub(crate) fn flashing_where(wins: &[HWND], lit: impl Fn(HWND) -> bool) -> bool 
 pub(crate) fn tray_flashing(ix: usize) -> bool {
     let pid = TAPPS.with_borrow(|t| t.get(ix).map_or(0, |ti| unsafe { pid_of(ti.hwnd) }));
     pid != 0 && FLASH.with_borrow(|f| f.iter().any(|&w| unsafe { pid_of(w) } == pid))
+}
+
+#[cfg(test)]
+mod layout_icons_end_tests {
+    use super::*;
+
+    fn sample_layout(apps0: i32) -> Layout {
+        Layout {
+            gear_x: 6, start_x: 500, x0: 500, bw: 40, gap: 4,
+            power: (0, 0), apps: (apps0, apps0), sys: (apps0, apps0), wid: (apps0, apps0),
+            clock: (apps0, apps0), showdesk_x: apps0, btn_x: Vec::new(), btn_w: Vec::new(), edge: false, lead: 1,
+        }
+    }
+
+    #[test]
+    fn computes_right_edge_for_icon_only_labeled_and_start_left_rows() {
+        let l = sample_layout(1500);
+        // 4 buttons (Start + 3 apps) + 1 lead (Search) = 5 slots: 500 + 5*44 - 4 = 716
+        assert_eq!(l.icons_end(4, false, 34), 716);
+        // start_left removes Start from the centered group (4 slots left: 500 + 4*44 - 4 = 672)
+        let mut sl = sample_layout(1500);
+        sl.start_x = 6;
+        assert_eq!(sl.icons_end(4, true, 78), 672);
+        // labeled row uses btn_x + btn_w and clamps to apps.0
+        let mut lab = sample_layout(800);
+        lab.btn_x = vec![500, 588, 720];
+        lab.btn_w = vec![40, 128, 128];
+        assert_eq!(lab.icons_end(3, false, 0), 800);
+    }
 }

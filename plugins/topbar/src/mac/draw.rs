@@ -3,7 +3,7 @@
 use super::*;
 
 /// Paints the bar over its glass.
-pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
+pub(crate) unsafe fn paint(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     let [f_txt, f_small, f_glyph, _] = fonts;
     let h = cr.bottom;
     winrust_common::dwrite::begin_text_frame(dc, cr.right, h); // one pass for all the labels: each on its own cost 2 ms
@@ -103,6 +103,7 @@ pub(crate) unsafe fn paint(dc: HDC, cr: RECT, fonts: [HFONT; 4]) {
     });
     RestoreDC(dc, saved);
     let apps_right = if n > 1 { (a0 + (n - 1) * l.bw).min(apps_limit) } else { a0 - divider_room() };
+    layout_export::publish(hwnd, argus::tray_start(l.apps.0, l.wid.0, l.sys.0), apps_right.max(0));
     if crate::opt(crate::Opt::NoTrayLine) == 0 { divider(dc, apps_right + divider_room() / 2, h); }
 
     drop(_a);

@@ -1,32 +1,54 @@
 //! How wide a widget's pill is (pure, tested): the widest a built-in text gets, and where each part of a drawn mod
 //! widget goes along its pill. The parts and their line format are `winrust_common::mods::parts`; `draw.rs` paints them.
 
+use std::borrow::Cow;
 use winrust_common::mods::parts::Part;
 
-/// The widest a built-in pill can get: a percentage is 0..100, so "CPU 100%" needs the room "CPU 9%" gets as well.
-pub(super) fn sample(s: &str) -> &str {
-    // only a bare reading: a mod's "CPU 4% · RAM 38%" was measured as "CPU 100%" and cut
-    let reading = |name: &str| s.strip_prefix(name).and_then(|v| v.strip_suffix('%')).is_some_and(|v| v.parse::<u8>().is_ok());
+/// Replaces each percentage `0..=100` with `100%` so a widget pill keeps its width as readings change.
+fn widen_percents(s: &str) -> Cow<'_, str> {
+    let bytes = s.as_bytes();
+    let mut out: Option<String> = None;
+    let mut last = 0;
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i].is_ascii_digit() && (i == 0 || !bytes[i - 1].is_ascii_digit()) {
+            let start = i;
+            while i < bytes.len() && bytes[i].is_ascii_digit() {
+                i += 1;
+            }
+            if i < bytes.len() && bytes[i] == b'%' && &s[start..i] != "100" && s[start..i].parse::<u8>().is_ok_and(|v| v <= 100) {
+                let buf = out.get_or_insert_with(|| String::with_capacity(s.len() + 4));
+                buf.push_str(&s[last..start]);
+                buf.push_str("100");
+                last = i;
+            }
+        } else {
+            i += 1;
+        }
+    }
+    match out {
+        Some(mut buf) => {
+            buf.push_str(&s[last..]);
+            Cow::Owned(buf)
+        }
+        None => Cow::Borrowed(s),
+    }
+}
+
+/// The widest a widget text gets: percentages `0..=100` are widened to `100%` so a pill keeps its width across readings.
+pub(super) fn sample(s: &str) -> Cow<'_, str> {
     if s.contains('\n') {
-        "CPU 100%\nRAM 100%" // the compact pill: each of its lines is measured at its own widest
-    } else if reading("CPU ") {
-        "CPU 100%"
-    } else if reading("RAM ") {
-        "RAM 100%"
-    } else if reading("GPU ") {
-        "GPU 100%"
-    } else if reading("VRAM ") {
-        "VRAM 100%"
+        Cow::Borrowed("CPU 100%\nRAM 100%") // the compact pill: each of its lines is measured at its own widest
     } else if s.starts_with('↓') {
-        if s.contains("Mb/s") {
+        Cow::Borrowed(if s.contains("Mb/s") {
             "↓9999Mb/s ↑9999Mb/s"
         } else if s.contains("MB/s") {
             "↓999MB/s ↑999MB/s"
         } else {
             "↓999M ↑999M"
-        }
+        })
     } else {
-        s // a mod's own text: no pattern to widen it to, the latch below keeps it from wobbling
+        widen_percents(s)
     }
 }
 
@@ -87,12 +109,16 @@ mod tests {
     }
 
     #[test]
-    fn a_mods_longer_text_keeps_its_own_width() {
+    fn percentages_are_widened_without_truncating_mod_text() {
         assert_eq!(sample("CPU 4%"), "CPU 100%");
-        assert_eq!(sample("CPU 4% · RAM 38%"), "CPU 4% · RAM 38%");
-        assert_eq!(sample("RAM 90% !"), "RAM 90% !");
+        assert_eq!(sample("CPU 4% · RAM 38%"), "CPU 100% · RAM 100%");
+        assert_eq!(sample("RAM 90% !"), "RAM 100% !");
         assert_eq!(sample("VRAM 7%"), "VRAM 100%");
-        assert_eq!(sample("VRAM 90% !"), "VRAM 90% !");
+        assert_eq!(sample("VRAM 90% !"), "VRAM 100% !");
+        assert_eq!(sample("80% LOW"), "100% LOW");
+        assert_eq!(sample("100%"), "100%");
+        assert_eq!(sample("12:30"), "12:30");
+        assert_eq!(sample("120%"), "120%");
     }
 
     #[test]
