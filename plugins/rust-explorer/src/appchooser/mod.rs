@@ -194,6 +194,12 @@ unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
 /// The search field: the keys that move the list go to the window; typing stays here.
 unsafe extern "system" fn edit_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, _id: usize, _data: usize) -> LRESULT {
     match m {
+        WM_SETFOCUS | WM_KILLFOCUS if winrust_common::style::atmos::unified_windows() => {
+            let parent = GetParent(h);
+            if !parent.is_null() {
+                InvalidateRect(parent, &view::lay_of(parent).pill, 0);
+            }
+        }
         WM_KEYDOWN if matches!(wp as u16, VK_UP | VK_DOWN | VK_PRIOR | VK_NEXT | VK_RETURN | VK_ESCAPE) => { SendMessageW(GetParent(h), WM_KEYSTEP, wp, 0); return 0; }
         WM_CHAR if wp == 13 || wp == 27 => return 0, // no beep
         WM_CHAR if wp == winrust_common::edits::CTRL_BACKSPACE => { winrust_common::edits::delete_word(h); return 0; }

@@ -155,8 +155,8 @@ pub unsafe fn set_glass(hwnd: windows_sys::Win32::Foundation::HWND, tint: u32, a
     // ACCENT_ENABLE_ACRYLICBLURBEHIND (4) takes an ABGR tint; ACCENT_DISABLED (0) takes the glass away
     let (r, g, b) = (tint & 255, (tint >> 8) & 255, (tint >> 16) & 255);
     match alpha {
-        Some(al) => unsafe { set_accent(hwnd, 4, 2, (al as u32) << 24 | b << 16 | g << 8 | r) },
-        None => unsafe { set_accent(hwnd, 0, 0, 0) },
+        Some(al) => unsafe { set_accent(hwnd, 4, 2, (al as u32) << 24 | b << 16 | g << 8 | r); },
+        None => unsafe { set_accent(hwnd, 0, 0, 0); },
     }
 }
 
@@ -169,7 +169,11 @@ pub unsafe fn set_blur(hwnd: windows_sys::Win32::Foundation::HWND, on: bool) {
     unsafe { set_accent(hwnd, if on { 3 } else { 0 }, 0, 0) }; // ACCENT_ENABLE_BLURBEHIND (3)
 }
 
-unsafe fn set_accent(hwnd: windows_sys::Win32::Foundation::HWND, state: u32, flags: u32, color: u32) {
+pub(super) unsafe fn frost(hwnd: windows_sys::Win32::Foundation::HWND, tint: u32, alpha: u8) -> bool {
+    unsafe { set_accent(hwnd, 4, 0, (alpha as u32) << 24 | tint) }
+}
+
+unsafe fn set_accent(hwnd: windows_sys::Win32::Foundation::HWND, state: u32, flags: u32, color: u32) -> bool {
     use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
     #[repr(C)]
     struct Accent { state: u32, flags: u32, color: u32, anim: u32 }
@@ -177,10 +181,10 @@ unsafe fn set_accent(hwnd: windows_sys::Win32::Foundation::HWND, state: u32, fla
     struct Data { attr: u32, data: *mut Accent, size: usize }
     type Swca = unsafe extern "system" fn(windows_sys::Win32::Foundation::HWND, *mut Data) -> i32;
     let u: Vec<u16> = "user32.dll\0".encode_utf16().collect();
-    let Some(f) = (unsafe { GetProcAddress(GetModuleHandleW(u.as_ptr()), c"SetWindowCompositionAttribute".as_ptr() as *const u8) }) else { return };
+    let Some(f) = (unsafe { GetProcAddress(GetModuleHandleW(u.as_ptr()), c"SetWindowCompositionAttribute".as_ptr() as *const u8) }) else { return false };
     let f: Swca = unsafe { std::mem::transmute(f) };
     let mut a = Accent { state, flags, color, anim: 0 };
     let mut d = Data { attr: 19 /* WCA_ACCENT_POLICY */, data: &mut a, size: std::mem::size_of::<Accent>() };
-    unsafe { f(hwnd, &mut d) };
+    unsafe { f(hwnd, &mut d) != 0 }
 }
 

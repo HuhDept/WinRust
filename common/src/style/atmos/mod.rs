@@ -1,12 +1,17 @@
 //! Optional, per-user palettes for the Normal shell. Never overwrite style.txt,
 //! custom colours, UI font, bar geometry or an app's own style.
 use super::{Pal, Style, rgb};
-use std::{cell::RefCell, io, path::PathBuf, sync::{OnceLock, atomic::{AtomicU32, Ordering::Relaxed}}};
+use std::{cell::RefCell, io, path::PathBuf, sync::{OnceLock, atomic::{AtomicU64, Ordering::Relaxed}}};
 use windows_sys::Win32::{Foundation::{HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0},
     Storage::FileSystem::{FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE,
         FindCloseChangeNotification, FindFirstChangeNotificationW, FindNextChangeNotification},
     System::Threading::WaitForSingleObject};
+pub mod frost;
+pub mod unified;
+pub use unified::unified_windows;
 mod paper;
+pub mod system;
+pub mod caption_tip;
 mod bitmap;
 mod scenery;
 pub use paper::fill;
@@ -23,30 +28,39 @@ pub struct Config {
     pub scenery: bool,
     /// Percent of the desktop showing through, 0 means fully opaque.
     pub transparency: u8,
-    /// Percent of the original texture amplitude. Stored in the high 16 bits.
+    /// Percent of the original texture amplitude.
     pub grain: u16,
+    pub frost: u8,
+    pub adaptation: Option<u8>,
+    pub unified: bool,
 }
 impl Default for Config {
     fn default() -> Self {
-        Self { preset: 0, scenery: true, transparency: 0, grain: 25 }
+        Self { preset: 0, scenery: true, transparency: 0, grain: 25, frost: 0, adaptation: None, unified: false }
     }
 }
 
 impl Config {
-    fn pack(self) -> u32 {
-        u32::from(self.preset) | (u32::from(self.scenery) << 7)
-            | (u32::from(self.transparency) << 8) | (u32::from(self.grain) << 16)
+    fn pack(self) -> u64 {
+        u64::from(self.preset) | (u64::from(self.scenery) << 7)
+            | (u64::from(self.transparency) << 8) | (u64::from(self.grain) << 16)
+            | (u64::from(self.frost) << 32) | (u64::from(self.adaptation.unwrap_or(255)) << 40)
+            | (u64::from(self.unified) << 48)
     }
-    fn unpack(v: u32) -> Self {
+    fn unpack(v: u64) -> Self {
+        let a = (v >> 40) as u8;
         Self { preset: (v & 63) as u8, scenery: v & 128 != 0,
-            transparency: (v >> 8) as u8, grain: (v >> 16) as u16 }
+            transparency: (v >> 8) as u8, grain: (v >> 16) as u16,
+            frost: (v >> 32) as u8, adaptation: (a != 255).then_some(a), unified: v & (1 << 48) != 0 }
     }
     fn valid(self) -> bool {
         self.preset as usize <= NAMES.len() && self.transparency <= MAX_TRANSPARENCY && self.grain <= MAX_GRAIN
+            && self.frost <= 100 && self.adaptation.is_none_or(|a| a <= 100)
     }
     fn text(self) -> String {
-        format!("theme={}\nscenery={}\ntransparency={}\ngrain={}\n",
-            self.preset, self.scenery, self.transparency, self.grain)
+        format!("theme={}\nscenery={}\ntransparency={}\ngrain={}\nfrost={}\nadaptation={}\nunified={}\n",
+            self.preset, self.scenery, self.transparency, self.grain, self.frost,
+            self.adaptation.map_or_else(|| "auto".into(), |a| a.to_string()), self.unified)
     }
     fn parse(s: &str) -> Option<Self> {
         let mut c = Self::default();
@@ -56,6 +70,9 @@ impl Config {
                 "theme" => c.preset = val.parse().ok()?,
                 "scenery" => c.scenery = val.parse().ok()?,
                 "transparency" => c.transparency = val.parse().ok()?,
+                "frost" => c.frost = val.parse().ok()?,
+                "unified" => c.unified = val.parse().ok()?,
+                "adaptation" => c.adaptation = if val == "auto" { None } else { Some(val.parse().ok()?) },
                 "grain" => c.grain = val.parse().ok()?,
                 _ => {}
             }
@@ -107,17 +124,21 @@ fn read() -> Config {
     };
     load().unwrap_or_default()
 }
-fn slot() -> &'static AtomicU32 {
-    static CONFIG: OnceLock<AtomicU32> = OnceLock::new();
-    CONFIG.get_or_init(|| AtomicU32::new(read().pack()))
+fn slot() -> &'static AtomicU64 {
+    static CONFIG: OnceLock<AtomicU64> = OnceLock::new();
+    CONFIG.get_or_init(|| AtomicU64::new(read().pack()))
 }
 pub fn config() -> Config { Config::unpack(slot().load(Relaxed)) }
 pub fn current() -> Option<&'static Theme> {
+    if system::hide_explorer() { return None; }
+    raw_theme()
+}
+fn raw_theme() -> Option<&'static Theme> {
     let id = config().preset.checked_sub(1)?;
     if super::style() != Style::Normal { return None; }
     THEMES.get(id as usize)
 }
-pub(super) fn reload() { slot().store(read().pack(), Relaxed); }
+pub(super) fn reload() { system::reload(); slot().store(read().pack(), Relaxed); }
 pub fn set_config(c: Config) -> io::Result<()> {
     if !c.valid() { return Err(io::Error::from(io::ErrorKind::InvalidInput)); }
     let file = path().ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
@@ -168,11 +189,25 @@ mod tests {
         }
     }
     #[test]
+    fn old_glass_settings_stay_opt_in_and_explicit_zero_survives() {
+        let c = Config::parse("theme=5\ntransparency=18\ngrain=480").unwrap();
+        assert_eq!((c.frost, c.adaptation, c.unified), (0, None, false));
+        for adaptation in [None, Some(0), Some(77), Some(100)] {
+            let cfg = Config { adaptation, frost:100, unified:true, ..c };
+            assert_eq!(Config::unpack(cfg.pack()), cfg);
+            assert_eq!(Config::parse(&cfg.text()), Some(cfg));
+        }
+        for bad in ["frost=101", "adaptation=-1", "adaptation=101", "unified=yes"] {
+            assert!(Config::parse(bad).is_none());
+        }
+    }
+
+    #[test]
     fn settings_round_trip_and_preserve_inactive_choices() {
         for preset in 0..=NAMES.len() as u8 {
             for scenery in [false,true] {
                 for grain in [0, 100, 255, 256, 300, 500] {
-                    let c = Config { preset, scenery, transparency: 35, grain };
+                    let c = Config { preset, scenery, transparency: 35, grain, frost: 79, adaptation: Some(0), unified: true };
                     assert_eq!(Config::unpack(c.pack()), c);
                     assert_eq!(Config::parse(&c.text()), Some(c));
                     let legacy = format!("pixels=true\n{}", c.text());

@@ -291,7 +291,7 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 }
                 0
             }
-            WM_LBUTTONUP => on_lbuttonup(hwnd),
+            WM_LBUTTONUP => on_lbuttonup(hwnd, lp),
             WM_CAPTURECHANGED => on_capture_lost(hwnd),
             WM_LBUTTONDOWN => on_lbuttondown(hwnd, lp),
             WM_RBUTTONUP => {

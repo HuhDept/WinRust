@@ -77,7 +77,7 @@ unsafe fn paint_sidebar(hwnd: HWND, dc: HDC, rc: RECT, update: RECT) -> bool {
                 ink.flush(mem, update, a);
             });
         }
-        let copied = clipped && BitBlt(dc, 0, 0, update.right, update.bottom, mem, 0, 0, SRCCOPY) != 0;
+        let copied = clipped && winrust_common::style::atmos::frost::present(WindowFromDC(dc),dc,mem,RECT { left:0, top:0, ..update });
         SelectObject(mem, old);
         DeleteDC(mem);
         copied
@@ -110,7 +110,7 @@ unsafe fn present_ready(dc: HDC, rc: RECT) -> Option<(u32, bool, bool)> {
         let mem = CreateCompatibleDC(dc);
         if mem.is_null() { return None; }
         let old = SelectObject(mem, bmp);
-        let copied = !old.is_null() && BitBlt(dc, 0, 0, cw, ch, mem, 0, 0, SRCCOPY) != 0;
+        let copied = !old.is_null() && winrust_common::style::atmos::frost::present(WindowFromDC(dc),dc,mem,rc);
         if !old.is_null() { SelectObject(mem, old); }
         DeleteDC(mem);
         copied.then_some((hz, false, true))
@@ -243,7 +243,7 @@ unsafe fn render(hwnd: HWND, dc: HDC, rc: RECT, zoomed: bool, present: bool, ban
         });
         let pulse = mini::flash(mem, rc);
         let r = band.map_or(rc, |b| b.damage);
-        let copied = !present || BitBlt(dc, r.left, r.top, r.right - r.left, r.bottom - r.top, mem, r.left, r.top, SRCCOPY) != 0;
+        let copied = !present || winrust_common::style::atmos::frost::present(WindowFromDC(dc),dc,mem,r);
         SelectObject(mem, old);
         DeleteDC(mem);
         (hz, pulse, copied)

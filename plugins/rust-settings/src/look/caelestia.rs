@@ -51,7 +51,7 @@ fn set(rows: &mut Vec<Row>, on: bool) -> bool {
     let at = rows.iter().position(ours);
     match (on, at) {
         (true, None) => {
-            let after = rows.iter().position(|r| matches!(r, Row::Cycle(_, _, Op::Appearance(super::Appearance::Grain))));
+            let after = rows.iter().position(|r| matches!(r, Row::Slider(_, crate::Dial::Surface(super::levels::Level::Adaptation), _)));
             let Some(after) = after else { return false };
             rows.insert(after + 1, row());
         }

@@ -149,7 +149,14 @@ pub(crate) unsafe fn start_drag(hwnd: HWND, dial: Dial, l: i32, r: i32, x: i32) 
         return; // no such device: the bar is only a track
     }
     dial.set(slider_value(x, l, r), true);
-    APP.with_borrow_mut(|a| a.drag = Some(Drag { dial, l, r }));
+    APP.with_borrow_mut(|a| a.drag = Some(Drag { dial, l, r, x }));
+    if let Dial::Surface(_) = dial {
+        APP.with_borrow_mut(|a| {
+            let at = a.pages.get(a.page).and_then(|p| p.rows.iter()
+                .position(|r| matches!(r, Row::Slider(_, d, _) if *d == dial)));
+            (a.hover, a.keyed) = (at, at);
+        });
+    }
     unsafe { SetCapture(hwnd) };
 }
 

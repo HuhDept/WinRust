@@ -147,14 +147,25 @@ pub(crate) unsafe fn on_capture_lost(hwnd: HWND) -> LRESULT {
 }
 
 /// Lets go of a slider, the scroll thumb or a display of the arrangement picture.
-pub(crate) unsafe fn on_lbuttonup(hwnd: HWND) -> LRESULT {
+pub(crate) unsafe fn on_lbuttonup(hwnd: HWND, lp: LPARAM) -> LRESULT {
+    let level = APP.with_borrow(|a| {
+        let d = a.drag.as_ref()?;
+        let Dial::Surface(s) = d.dial else { return None };
+        Some((s, look::levels::fraction(lp as i16 as i32, d.l, d.r)))
+    });
     winrust_common::night_light::end_drag();
     unsafe {
         let dropped = APP.with_borrow_mut(|a| {
             (a.drag, a.thumb) = (None, None);
             a.arr.take().map(|d| (d, a.layout.clone()))
         });
+        let owned = GetCapture() == hwnd;
         ReleaseCapture(); // sends WM_CAPTURECHANGED at once: what is dropped is taken before it
+        if let Some((s, v)) = level {
+            if owned { s.commit(v); }
+            stale();
+            InvalidateRect(hwnd, null(), 0);
+        }
         if let Some((d, mons)) = dropped {
             let m = mons[d.idx];
             if d.moved {

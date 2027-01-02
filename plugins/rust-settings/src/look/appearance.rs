@@ -3,24 +3,33 @@ use crate::{Op, Row, note};
 use winrust_common::style::{self as st, Style, atmos::{self, Config, NAMES}};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Appearance { Theme, Landscape, Transparency, Grain }
+pub(crate) enum Appearance { Theme, Landscape, Unified, Icons, Explorer, FolderColor }
 use Appearance::*;
 
-// Preserve the original fine steps and all previous selections, then offer
-// stronger levels without making the user scroll through 100 entries.
-fn grain_levels() -> impl Iterator<Item = u16> {
-    (0..=100).step_by(5).chain((125..=atmos::MAX_GRAIN).step_by(25))
-}
-
 pub(crate) fn appearance_rows() -> Vec<Row> {
+    let [transparency, frost, grain, adaptation] = super::levels::rows();
     vec![
         Row::Header(tr!("rust_settings.winrust_appearance").into()),
         Row::Cycle(tr!("rust_settings.theme").into(), theme_name, Op::Appearance(Theme)),
         Row::Cycle(tr!("rust_settings.winrust_style").into(), || st::style().title().into(), Op::Gallery),
         Row::Switch(tr!("rust_settings.pixel_landscape").into(), || atmos::current().map(|_| atmos::config().scenery), Op::Appearance(Landscape)),
-        Row::Cycle(tr!("rust_settings.transparency").into(), || percent(atmos::config().transparency), Op::Appearance(Transparency)),
-        Row::Cycle(tr!("rust_settings.glass_grain").into(), || percent(atmos::config().grain), Op::Appearance(Grain)),
+        transparency, frost, grain, adaptation,
+        Row::Header(tr!("rust_settings.system_appearance").into()),
+        Row::Switch(tr!("rust_settings.themed_icons").into(),
+            || atmos::current().map(|_| atmos::system::options().icons), Op::Appearance(Icons)),
+        Row::Cycle(tr!("rust_settings.folder_color").into(),
+            folder_label, Op::Appearance(FolderColor)),
+        Row::Switch(tr!("rust_settings.explorer_theme").into(),
+            || atmos::current().map(|_| atmos::system::options().explorer), Op::Appearance(Explorer)),
+        Row::Switch(tr!("rust_settings.unified_windows").into(),
+            || atmos::current().map(|_| atmos::config().unified), Op::Appearance(Unified)),
     ]
+}
+
+fn folder_label() -> String {
+    if !FolderColor.listed() { return "—".into(); }
+    let i = atmos::system::options().folder as usize;
+    i.checked_sub(1).and_then(|i| NAMES.get(i)).copied().unwrap_or_else(original).into()
 }
 
 fn original() -> &'static str {
@@ -35,15 +44,11 @@ fn theme_name() -> String {
     preset.checked_sub(1).and_then(|i| NAMES.get(i)).copied().unwrap_or_else(original).into()
 }
 
-fn percent(v: impl std::fmt::Display) -> String {
-    if atmos::current().is_some() { format!("{v} %") } else { "—".into() }
-}
-
 impl Appearance {
     pub(crate) fn listed(self) -> bool {
         match self {
             Theme => st::style() == Style::Normal,
-            Transparency | Grain => atmos::current().is_some(),
+            FolderColor => atmos::current().is_some() && atmos::system::options().icons,
             _ => false,
         }
     }
@@ -54,9 +59,8 @@ impl Appearance {
                 let labels = std::iter::once(original()).chain(NAMES).map(String::from).collect();
                 Some((labels, Some(cfg.preset as usize)))
             }
-            Transparency => Some(((0..=atmos::MAX_TRANSPARENCY).map(|v| format!("{v} %")).collect(), Some(cfg.transparency as usize))),
-            Grain => Some((grain_levels().map(|v| format!("{v} %")).collect(), grain_levels().position(|v| v == cfg.grain))),
-            Landscape => None,
+            FolderColor => Some((std::iter::once(original()).chain(NAMES).map(String::from).collect(), Some(atmos::system::options().folder as usize))),
+            Landscape | Icons | Explorer | Unified => None,
         }
     }
 
@@ -69,8 +73,7 @@ impl Appearance {
         if self != Theme && cfg.preset == 0 { return None; }
         match (self, index) {
             (Theme, Some(i)) if i <= NAMES.len() => cfg.preset = i as u8,
-            (Transparency, Some(i)) if i <= atmos::MAX_TRANSPARENCY as usize => cfg.transparency = i as u8,
-            (Grain, Some(i)) => cfg.grain = grain_levels().nth(i)?,
+            (Unified, None) => cfg.unified = !cfg.unified,
             (Landscape, None) => cfg.scenery = !cfg.scenery,
             _ => return None,
         }
@@ -83,10 +86,25 @@ impl Appearance {
             note(theme_name());
             return;
         }
+        if matches!(self, Icons | Explorer | FolderColor) && atmos::current().is_some() {
+            let mut opt=atmos::system::options();
+            match (self,index) {
+                (Icons, None) => opt.icons = !opt.icons,
+                (Explorer, None) => opt.explorer = !opt.explorer,
+                (FolderColor,Some(i)) if opt.icons && i<=NAMES.len()=>opt.folder=i as u8,
+                _=>return,
+            }
+            if atmos::system::save(opt).is_err() { note(tr!("rust_settings.could_not_save_winrust_appearance_settin").into()); }
+            return;
+        }
         let Some(next) = self.change(atmos::config(), index) else {
             note(tr!("rust_settings.choose_a_winrust_theme_first").into());
             return;
         };
+        Self::save(next);
+    }
+
+    pub(super) fn save(next: Config) {
         if atmos::set_config(next).is_err() {
             note(tr!("rust_settings.could_not_save_winrust_appearance_settin").into());
         }
@@ -116,29 +134,21 @@ mod tests {
         let cfg = Config { preset: 4, transparency: 15, grain: 60, ..Config::default() };
         let off = Theme.change(cfg, Some(0)).unwrap();
         assert_eq!(off.preset, 0);
-        assert!(Transparency.change(off, Some(0)).is_none());
-        assert!(Grain.change(off, Some(0)).is_none());
         assert!(Landscape.change(off, None).is_none());
         assert_eq!(Theme.change(off, Some(4)), Some(cfg));
     }
 
     #[test]
-    fn picker_ranges_and_selected_indices_round_trip() {
+    fn theme_picker_and_inline_levels_coexist() {
         let cfg = Config { preset: 1, ..Config::default() };
-        for (setting, len) in [(Theme, NAMES.len() + 1), (Transparency, 36), (Grain, 37)] {
-            let (options, _) = setting.picker(cfg).unwrap();
-            assert_eq!(options.len(), len);
-            for i in 0..len {
-                let changed = setting.change(cfg, Some(i)).unwrap();
-                assert_eq!(setting.picker(changed).unwrap().1, Some(i));
-                if setting == Transparency { assert_eq!(changed.transparency as usize, i); }
-                if setting == Grain {
-                    let value = if i <= 20 { i*5 } else { 100+(i-20)*25 };
-                    assert_eq!(changed.grain as usize, value);
-                    assert_eq!(options.get(i), Some(&format!("{value} %")));
-                }
-            }
-            assert!(setting.change(cfg, Some(len)).is_none());
+        let rows = appearance_rows();
+        assert!(rows[4..8].iter().all(|r| matches!(r, Row::Slider(_, crate::Dial::Surface(_), _))));
+        for i in 0..=NAMES.len() {
+            let changed = Theme.change(cfg, Some(i)).unwrap();
+            assert_eq!(Theme.picker(changed).unwrap().1, Some(i));
         }
+        assert!(Theme.change(cfg, Some(NAMES.len()+1)).is_none());
+        assert!(Unified.change(cfg, None).unwrap().unified);
+        assert!(Unified.change(Config::default(), None).is_none());
     }
 }
