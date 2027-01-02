@@ -25,6 +25,7 @@ apps = ["dep:windows", "dep:windows-core", "windows/Win32_Foundation", "windows/
 # Keep Win32 frame code opt-in for apps that draw their own caption.
 ui = []
 dwrite = ["dep:windows", "dep:windows-core", "windows/Win32_Foundation", "windows/Win32_Graphics_Gdi", "windows/Win32_Graphics_Direct2D", "windows/Win32_Graphics_Direct2D_Common", "windows/Win32_Graphics_DirectWrite", "windows/Win32_Graphics_Dxgi_Common"]
+packaged-contextmenu = ["dep:windows", "dep:windows-core", "windows/Foundation", "windows/Foundation_Collections", "windows/Win32_System_WinRT"]
 task-scheduler = ["dep:windows", "windows/Win32_Foundation", "windows/Win32_System_Com", "windows/Win32_System_Ole", "windows/Win32_System_TaskScheduler", "windows/Win32_System_Variant"]
 
 [lib]

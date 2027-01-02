@@ -2,12 +2,18 @@
 //! Used by both `rust-explorer` (rendering/running the right-click menu) and `rust-settings` (customizing it).
 
 mod extensions;
+#[cfg(feature = "packaged-contextmenu")]
+mod packaged;
 mod store;
 
 use crate::tr;
 pub use extensions::{
     ExtensionChoice, ExtensionPlacement, canonical_clsid, cycle_extension_placement, extension_placement,
     extensions_path, load_extensions, parse_extensions, save_extensions, serialize_extensions, set_extension_placement,
+};
+#[cfg(feature = "packaged-contextmenu")]
+pub use packaged::{
+    PackagedCommand, all_packaged_commands, commands_for_item_type, commands_for_selection, is_packaged_extension,
 };
 pub use store::{
     config_path, load, load_config, parse, parse_config, parse_custom_line, reset, save,

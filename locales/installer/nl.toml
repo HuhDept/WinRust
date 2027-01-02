@@ -2,7 +2,7 @@
 "installer.unknown_plugin" = "onbekende plugin: {n}"
 "installer.could_not_write_the_install_preview" = "Kan het installatievoorbeeld niet schrijven: {error}"
 "installer.language" = "Taal: {}"
-"installer.usage_plugin_launcher_list_install_plugi" = "gebruik: plugin-launcher list | install <plugin>...|all [--wintools <list>] --yes | update <plugin>|all [--wintools <list>] | uninstall <plugin> | rollback --yes [--settings] | try [minuten] [--lang en|ru|ja|pt|zh|cs|es|de|fr|tr|zh-TW|ko|uk|ar|pl|nl]"
+"installer.usage_plugin_launcher_list_install_plugi" = "gebruik: plugin-launcher list | install <plugin>...|all [--wintools <list>] --yes | update <plugin>|all [--wintools <list>] | uninstall <plugin> | rollback --yes [--settings] | try [minuten] [--lang en|ru|ja|pt|zh|cs|es|de|fr|tr|zh-TW|ko|uk|ar|pl|id|nl|it|lo]"
 "installer.stub" = "nog niet beschikbaar"
 "installer.installed" = "geïnstalleerd"
 "installer.not_installed" = "niet geïnstalleerd"

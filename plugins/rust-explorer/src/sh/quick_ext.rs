@@ -6,16 +6,17 @@ use windows::{
     core::{GUID, Interface},
     Win32::{
         Foundation::{HWND as WinHwnd, POINT},
-        System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance},
+        System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, IDataObject},
         UI::{
-            Shell::{CMF_NORMAL, IContextMenu, IShellExtInit},
+            Shell::{CMF_NORMAL, IContextMenu, IShellExtInit, IShellItemArray},
             WindowsAndMessaging::*,
         },
     },
 };
 use windows_sys::Win32::{Foundation::{HWND, POINT as SysPoint}, UI::WindowsAndMessaging::HMENU as SysMenu};
-use winrust_common::contextmenu::{ExtensionChoice, ExtensionPlacement};
+use winrust_common::contextmenu::{ExtensionChoice, ExtensionPlacement, PackagedCommand};
 use crate::menu;
+use super::modern_ext;
 
 use super::menu_util::{CMIC_MASK_ASYNCOK, invoke_shell_verb_offset, populate_submenus, query_shell_menu_range};
 
@@ -33,22 +34,26 @@ struct QuickHandler {
 #[derive(Default)]
 pub(crate) struct QuickExtensions {
     handlers: Vec<QuickHandler>,
+    modern: modern_ext::ModernCommands,
 }
 
 impl QuickExtensions {
     pub(crate) fn is_extension_id(&self, id: u32) -> bool {
-        self.handlers.iter().any(|h| (h.first..=h.last).contains(&id))
+        self.handlers.iter().any(|h| (h.first..=h.last).contains(&id)) || self.modern.is_id(id)
     }
 
     pub(crate) fn invoke(&self, id: u32, hwnd: HWND, at: Option<SysPoint>, dir: Option<&Path>) {
-        let Some(handler) = self.handlers.iter().find(|h| (h.first..=h.last).contains(&id)) else { return };
-        let offset = (id - handler.first) as usize;
-        let pt = at.map(|p| POINT { x: p.x, y: p.y }).unwrap_or_else(|| {
-            let mut pt = POINT::default();
-            unsafe { let _ = GetCursorPos(&mut pt); }
-            pt
-        });
-        let _ = unsafe { invoke_shell_verb_offset(&handler.cm, WinHwnd(hwnd), offset, pt, CMIC_MASK_ASYNCOK, dir) };
+        if let Some(handler) = self.handlers.iter().find(|h| (h.first..=h.last).contains(&id)) {
+            let offset = (id - handler.first) as usize;
+            let pt = at.map(|p| POINT { x: p.x, y: p.y }).unwrap_or_else(|| {
+                let mut pt = POINT::default();
+                unsafe { let _ = GetCursorPos(&mut pt); }
+                pt
+            });
+            let _ = unsafe { invoke_shell_verb_offset(&handler.cm, WinHwnd(hwnd), offset, pt, CMIC_MASK_ASYNCOK, dir) };
+            return;
+        }
+        self.modern.invoke(id);
     }
 }
 
@@ -63,11 +68,13 @@ pub(crate) fn append_quick_extensions(
     let mut out = QuickExtensions::default();
     if paths.is_empty() || choices.is_empty() { return out; }
     let top = HMENU(top_raw);
-    let data = match super::data_object_for(hwnd, paths) { Ok(d) => d, Err(_) => return out };
     let Ok(app_sub) = (unsafe { CreatePopupMenu() }) else { return out };
     let Ok(cloud_sub) = (unsafe { CreatePopupMenu() }) else { unsafe { let _ = DestroyMenu(app_sub); } return out; };
     let (mut app_any, mut cloud_any) = (false, false);
     let mut index = 0usize;
+    let mut data: Option<IDataObject> = None;
+    let mut selection: Option<IShellItemArray> = None;
+    let mut packaged: Option<Vec<PackagedCommand>> = None;
 
     for choice in choices {
         if index >= MAX_EXT_HANDLERS { break; }
@@ -76,10 +83,58 @@ pub(crate) fn append_quick_extensions(
         let Some(guid) = guid_of(&clsid) else { continue };
         let first = EXT_ID_BASE + index as u32 * EXT_ID_STRIDE;
         let last = first + EXT_ID_STRIDE - 1;
+
+        if winrust_common::contextmenu::is_packaged_extension(&clsid) {
+            if packaged.is_none() {
+                let groups: Vec<Vec<String>> = paths.iter().map(|p| modern_ext::item_types_for_path(p)).collect();
+                packaged = Some(winrust_common::contextmenu::commands_for_selection(&groups));
+            }
+            let regs: Vec<&PackagedCommand> = packaged.as_ref()
+                .map(|all| all.iter().filter(|c| c.clsid.eq_ignore_ascii_case(&clsid)).collect())
+                .unwrap_or_default();
+            if regs.is_empty() { continue; }
+            if selection.is_none() { selection = modern_ext::shell_item_array(paths); }
+            let Some(sel) = selection.as_ref() else { continue };
+            let rows = modern_ext::collect(sel, &regs);
+            if rows.is_empty() { continue; }
+            let name = regs.iter()
+                .find_map(|c| (!c.display_name.is_empty()).then(|| c.display_name.clone()))
+                .or_else(|| regs.iter().find_map(|c| c.static_display_name.clone()))
+                .or_else(|| regs.first().map(|c| c.verb.clone()))
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| clsid.clone());
+            if choice.placement == ExtensionPlacement::InMenu {
+                if *added_any { unsafe { menu::sep(top.0); } }
+                let mut next = first;
+                if out.modern.append(top, rows, &mut next, last) == 0 { continue; }
+                *added_any = true;
+                index += 1;
+            } else {
+                let Ok(handler_menu) = (unsafe { CreatePopupMenu() }) else { continue };
+                let mut next = first;
+                if out.modern.append(handler_menu, rows, &mut next, last) == 0 {
+                    unsafe { let _ = DestroyMenu(handler_menu); }
+                    continue;
+                }
+                let is_cloud = choice.placement == ExtensionPlacement::CloudSubmenu;
+                if is_cloud {
+                    unsafe { menu::submenu(cloud_sub.0, "", &name, handler_menu.0); }
+                    cloud_any = true;
+                } else {
+                    unsafe { menu::submenu(app_sub.0, "", &name, handler_menu.0); }
+                    app_any = true;
+                }
+                index += 1;
+            }
+            continue;
+        }
+
+        if data.is_none() { data = super::data_object_for(hwnd, paths).ok(); }
+        let Some(data) = data.as_ref() else { continue };
         let Ok(cm) = (unsafe { CoCreateInstance::<_, IContextMenu>(&guid, None, CLSCTX_INPROC_SERVER) }) else { continue };
         let init = (|| -> windows::core::Result<()> {
             let init: IShellExtInit = cm.cast()?;
-            unsafe { init.Initialize(None, &data, None) }
+            unsafe { init.Initialize(None, data, None) }
         })();
         if init.is_err() { continue; }
         let Ok(temp) = (unsafe { CreatePopupMenu() }) else { continue };
@@ -153,7 +208,7 @@ fn blocked(clsid: &str) -> bool {
     )
 }
 
-fn guid_of(clsid: &str) -> Option<GUID> {
+pub(super) fn guid_of(clsid: &str) -> Option<GUID> {
     let hex = clsid.trim().strip_prefix('{')?.strip_suffix('}')?.replace('-', "");
     (hex.len() == 32).then(|| u128::from_str_radix(&hex, 16).ok()).flatten().map(GUID::from_u128)
 }

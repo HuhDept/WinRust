@@ -272,6 +272,29 @@ mod tests {
     }
 
     #[test]
+    fn a_directory_longer_than_the_archive_is_not_reserved() {
+        // 22 bytes: an end record claiming a 1 GB central directory at the start of the file
+        let mut v = vec![0u8; 22];
+        v[..4].copy_from_slice(&0x0605_4b50u32.to_le_bytes());
+        v[12..16].copy_from_slice(&0x3FFF_FFFFu32.to_le_bytes());
+        struct Spy(std::io::Cursor<Vec<u8>>, usize); // the largest buffer any read was given
+        impl Read for Spy {
+            fn read(&mut self, b: &mut [u8]) -> std::io::Result<usize> {
+                self.1 = self.1.max(b.len());
+                self.0.read(b)
+            }
+        }
+        impl std::io::Seek for Spy {
+            fn seek(&mut self, p: std::io::SeekFrom) -> std::io::Result<u64> {
+                self.0.seek(p)
+            }
+        }
+        let mut spy = Spy(std::io::Cursor::new(v), 0);
+        assert!(read::central_directory(&mut spy, |_, _| {}).is_err());
+        assert!(spy.1 < 1 << 20, "a read was given {} bytes", spy.1);
+    }
+
+    #[test]
     fn rejects_zip_slip_and_damage() {
         let o = Path::new(r"C:\x\out");
         assert!(safe_path(o, "../evil.txt").is_err());

@@ -62,7 +62,7 @@ pub(super) unsafe fn handle_rclick(h: HWND, l: &Layout, x: i32, y: i32) {
         }
         return;
     }
-    if y >= sc(40) && k == NONE && !inside(&l.pill, x, y) {
+    if y >= sc(TAB_ROW_H) && k == NONE && !inside(&l.pill, x, y) {
         PostMessageW(root, WM_UI, 23, 0);
     }
 }

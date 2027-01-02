@@ -141,7 +141,7 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
     let hot = HOT.get();
     let light = winrust_common::style::style().light();
     let bar_hover = chrome_hover_color(pal().bg, light, pal().accent, pal().hover);
-    let (f_txt, f_glyph, f_small, f_chip) = (kept_font(13, 400, ui_face()) as HFONT, kept_font(16, 400, winrust_common::style::icon_face()) as HFONT, kept_font(12, 400, winrust_common::style::icon_face()) as HFONT, kept_font(12, 400, ui_face()) as HFONT);
+    let (f_txt, f_glyph, f_small, f_chip) = (kept_font(13, 400, ui_face()) as HFONT, kept_font(14, 400, winrust_common::style::icon_face()) as HFONT, kept_font(12, 400, winrust_common::style::icon_face()) as HFONT, kept_font(12, 400, ui_face()) as HFONT);
     let of = SelectObject(dc, f_txt);
 
     // tabs
@@ -158,13 +158,15 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
         if ta > 0.01 {
             let half = sc(12).min((t.right - t.left) / 2);
             let cx = (t.left + t.right) / 2;
-            fill(dc, rc(cx - half, t.bottom - sc(3), cx + half, t.bottom), mix(pal().active, pal().accent, ta), sc(3));
+            fill(dc, rc(cx - half, t.bottom - sc(2), cx + half, t.bottom), mix(pal().active, pal().accent, ta), sc(2));
         }
         let close = l.close[i];
         let (mut text_r, has_spot) = tab_caption(*t, close, colors[i].is_some());
         nav_icons::draw_tab_icon(dc, hwnd, &tab_dirs[i], *t, close, colors[i], ta, f_small, &mut text_r, has_spot);
         SelectObject(dc, f_txt);
-        if text_r.right > text_r.left { text(dc, &labels[i], text_r, mix(pal().dim, pal().text, ta.max(th)), DT_LEFT); }
+        if text_r.right > text_r.left {
+            text(dc, &labels[i], rc(text_r.left, text_r.top - sc(1), text_r.right, text_r.bottom - sc(1)), mix(pal().dim, pal().text, ta.max(th)), DT_LEFT);
+        }
         if l.close[i].right > 0 && (on || th > 0.05) {
             let c = l.close[i];
             let close_base = mix(pal().bg, pal().active, ta);
@@ -178,13 +180,13 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
     let local = drag.filter(|d| !d.outside && l.tabs.len() > 1);
     if let Some(slot) = local.map(|d| d.slot).or(REMOTE_HOVER.get()) {
         let gx = tab_gap_x(&l.tabs, slot, sc(12), sc(2));
-        fill(dc, rc(gx - sc(5), sc(12), gx + sc(5), sc(32)), mix(pal().bg, pal().accent, 0.28), sc(5));
+        fill(dc, rc(gx - sc(4), sc(6), gx + sc(4), sc(26)), mix(pal().bg, pal().accent, 0.28), sc(4));
     }
     if let Some(d) = local
         && let (Some(from_t), Some(from_label)) = (l.tabs.get(d.from), labels.get(d.from)) {
             let gw = (from_t.right - from_t.left).clamp(sc(76), sc(180));
             let gl = (d.x - gw / 2).clamp(sc(8), (cr.right - sc(8) - gw).max(sc(8)));
-            let g = rc(gl, sc(11), gl + gw, sc(33));
+            let g = rc(gl, sc(5), gl + gw, sc(27));
             fill(dc, g, pal().accent, sc(8));
             fill(dc, rc(g.left + 1, g.top + 1, g.right - 1, g.bottom - 1), mix(pal().active, pal().accent, 0.10), sc(7));
             SelectObject(dc, f_txt);
@@ -239,13 +241,13 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
     // address pill: accent outline while it is being edited (keep open when an external popup like Win+V/Ditto took focus)
     let edit_open = !edit.is_null() && (GetFocus() == edit || crate::edits::keep_edit_open());
     let f = hv(2000, edit_open);
-    fill(dc, l.pill, mix(pal().line, pal().accent, f), sc(18));
-    fill(dc, rc(l.pill.left + 1, l.pill.top + 1, l.pill.right - 1, l.pill.bottom - 1), pill(), sc(17));
+    fill(dc, l.pill, mix(pal().line, pal().accent, f), sc(14));
+    fill(dc, rc(l.pill.left + 1, l.pill.top + 1, l.pill.right - 1, l.pill.bottom - 1), pill(), sc(13));
     SelectObject(dc, f_glyph);
     let searching = SEARCHING.with_borrow(|s| s.clone());
-    text(dc, if recent() && !asking() { "\u{E823}" } else if searching.is_some() || asking() { "\u{E721}" } else { "\u{E838}" }, rc(l.pill.left + sc(10), l.pill.top, l.pill.left + sc(38), l.pill.bottom), mix(pal().dim, pal().accent, f), DT_CENTER);
+    text(dc, if recent() && !asking() { "\u{E823}" } else if searching.is_some() || asking() { "\u{E721}" } else { "\u{E838}" }, rc(l.pill.left + sc(7), l.pill.top, l.pill.left + sc(33), l.pill.bottom), mix(pal().dim, pal().accent, f), DT_CENTER);
     let sr = if let Some((chip_label, chip_w)) = scope_chip_metrics(hwnd, &dir) {
-        let sr = rc((l.pill.right - sc(6) - chip_w).max(l.pill.left + sc(44)), l.pill.top + sc(5), l.pill.right - sc(6), l.pill.bottom - sc(5));
+        let sr = rc((l.pill.right - sc(4) - chip_w).max(l.pill.left + sc(38)), l.pill.top + sc(2), l.pill.right - sc(4), l.pill.bottom - sc(2));
         SCOPE_RECT.set(sr);
         let chip_base = mix(pill(), pal().text, 0.08);
         fill(dc, sr, chip_base, sc(8));
@@ -260,8 +262,8 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
     };
     // not being edited: the path as clickable parts, like Windows 11 Explorer ("C: > Users > me"); the edit box is hidden
     if !edit_open {
-        let (x0, x1) = (l.pill.left + sc(40), if sr.right > sr.left { sr.left - sc(8) } else { l.pill.right - sc(24) });
-        let (t, b) = (l.pill.top + sc(5), l.pill.bottom - sc(5));
+        let (x0, x1) = (l.pill.left + sc(34), if sr.right > sr.left { sr.left - sc(6) } else { l.pill.right - sc(24) });
+        let (t, b) = (l.pill.top + sc(2), l.pill.bottom - sc(2));
         if let Some(q) = &searching {
             clear_breadcrumbs();
             SelectObject(dc, f_txt);
@@ -274,7 +276,7 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
     }
 
     if win11_chrome() {
-        let y = sc(CHROME_H - 4);
+        let y = sc(CHROME_H - 2);
         fill(dc, rc(0, y, cr.right, y + 1), pal().line, 0);
     }
     fill(dc, rc(0, cr.bottom - 1, cr.right, cr.bottom), pal().line, 0); // hairline under the chrome

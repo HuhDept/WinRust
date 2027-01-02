@@ -346,7 +346,7 @@
 "installer.update_complete" = "Mise à jour terminée"
 "installer.usage_plugin_launcher_install_plugin_all" = "Utilisation : plugin-launcher install <plugin>...|all [--wintools <list>] --dry-run --json"
 "installer.could_not_write_the_install_preview" = "Impossible d'écrire l'aperçu d'installation : {error}"
-"installer.usage_plugin_launcher_list_install_plugi" = "utilisation : plugin-launcher list | install <plugin>...|all [--wintools <list>] --yes | update <plugin>|all [--wintools <list>] | uninstall <plugin> | rollback --yes [--settings] | try [minutes] [--lang en|ru|ja|pt|zh|cs|es|de|fr|tr|zh-TW|ko|uk|ar|pl]"
+"installer.usage_plugin_launcher_list_install_plugi" = "utilisation : plugin-launcher list | install <plugin>...|all [--wintools <list>] --yes | update <plugin>|all [--wintools <list>] | uninstall <plugin> | rollback --yes [--settings] | try [minutes] [--lang en|ru|ja|pt|zh|cs|es|de|fr|tr|zh-TW|ko|uk|ar|pl|id|nl|it|lo]"
 "installer.uninstall_first_it_needs" = "désinstallez d'abord {} : cela nécessite {n}"
 "installer.install_winrust_over_this_replaces_local" = "Installer WinRust {new} par-dessus {old} ? Cela remplace les compilations locales."
 "installer.expected_a_utf_16_registry_export" = "export de registre UTF-16 attendu"

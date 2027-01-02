@@ -240,9 +240,9 @@ pub(crate) unsafe fn paint_breadcrumbs(
         let color = if i == last || is_drop { pal().text } else { mix(pal().dim, pal().text, if hot == CRUMB + i as i32 { 1.0 } else { 0.35 }) };
         if truncated {
             let pad = sc(6).min((r.right - r.left) / 4);
-            text(dc, label, rc(r.left + pad, r.top, (r.right - pad).max(r.left), r.bottom), color, DT_LEFT);
+            text(dc, label, rc(r.left + pad, r.top - sc(1), (r.right - pad).max(r.left), r.bottom - sc(1)), color, DT_LEFT);
         } else {
-            text(dc, label, r, color, DT_CENTER);
+            text(dc, label, rc(r.left, r.top - sc(1), r.right, r.bottom - sc(1)), color, DT_CENTER);
         }
         bar.crumbs.push(VisibleCrumb { rect: r, path: path.clone(), full_label: label.clone(), truncated });
         x = r.right;

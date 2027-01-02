@@ -316,7 +316,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
             for p in &paths[..paths.len().min(MOST)] { run_verb(h, p, "print"); }
         }
         Ok(sh::MenuChoice::Custom(id @ (MENU_ROTATE_LEFT | MENU_ROTATE_RIGHT))) => {
-            image_rotate::rotate_images(paths.to_vec(), id == MENU_ROTATE_RIGHT);
+            image_rotate::rotate_images(h, paths.to_vec(), id == MENU_ROTATE_RIGHT);
         }
         Ok(sh::MenuChoice::Custom(id @ (MENU_CUT | MENU_COPY))) => if let Err(e) = sh::clip_set(h, paths, id == MENU_CUT) { warn(h, &e.message()) },
         Ok(sh::MenuChoice::Custom(MENU_COPY_PATH)) => if let Err(e) = sh::clip_text(h, &path_text(paths)) { warn(h, &e.message()) },
