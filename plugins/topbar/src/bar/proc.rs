@@ -1,8 +1,8 @@
 //! topbar: main bar window procedure.
 //! (split out of main.rs; shares its items through `super::*`).
-
 use crate::*;
 pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if let Some(result) = side_resize::input(hwnd, msg, lp) { return result; }
     if msg == SNIP && matches!(wp, 0 | 1 | 3 | 6) { clip::hint::dismiss(); }
     if matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONUP) { drop_target::bar_press(msg == WM_LBUTTONDOWN); } // a held click of our own is no file drag
     if matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONUP | WM_MBUTTONDOWN) { here::pressed(hwnd); }
@@ -60,6 +60,13 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         match wp {
             0x8006 => {
                 FLASH.with_borrow_mut(|f| if !f.contains(&w) { f.push(w) }); // HSHELL_FLASH
+                message_icon::refresh(w);
+            }
+            6 if FLASH.with_borrow(|f| f.contains(&w)) => {
+                // HSHELL_REDRAW: the window icon can change after the first flash.
+                message_icon::refresh(w);
+                redraw_attention(hwnd);
+                return 0;
             }
             4 | 0x8004 => {
                 // HSHELL_WINDOWACTIVATED / RUDEAPPACTIVATED: clear the flash of this window AND of hidden windows
@@ -70,6 +77,7 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             2 => FLASH.with_borrow_mut(|f| f.retain(|&x| x != w)), // destroyed
             _ => return 0,
         }
+        message_icon::prune();
         sync_attention(hwnd);
         // A flash reveals an auto-hidden bar at once, not on the 250 ms poll: the popup that asked for
         // attention can take the foreground and clear its flash before the poll ever sees it (#4962).
@@ -109,7 +117,7 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             dim::wake(hwnd);
             // a game can sit topmost over a bar that never hid: raise the bar with the flyout that owns it
             let (main, all) = fullscreen::raise_bars_for(fly::open_kind(), fly::open_on(crate::barmon::hmon()));
-            if main { SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
+            if main { fullscreen::raise_bar_topmost(hwnd); }
             if all { crate::second::raise(); }
         }
         WIN_START => {
@@ -269,7 +277,7 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             }
             second::release(); paint::start_icon::release();
             release_host(hwnd); touchpad::give_back(); system_theme::restore_at_exit();
-            show_taskbar(OLD_STATE.get());
+            show_taskbar(Some(OLD_STATE.get()));
             forget_taskbar_state();
             rec::finish(); // a recording's file does not play until it is closed
             announce(); // icons go back to explorer's tray

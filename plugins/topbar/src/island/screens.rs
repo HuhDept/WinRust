@@ -38,6 +38,16 @@ pub(super) fn each(host: HWND, mut visit: impl FnMut(HWND, [i32; 4])) {
     });
 }
 
+/// The island also stands on other monitors.
+pub(super) fn mirrored() -> bool {
+    MIRRORS.with_borrow(|list| !list.is_empty())
+}
+
+/// Whether `surface` takes the open shape: the island opens only where the pointer is, and with no `active` one all show the same.
+pub(super) fn takes(active: HWND, surface: HWND) -> bool {
+    active.is_null() || active == surface
+}
+
 pub(super) unsafe fn hide(host: HWND) {
     each(host, |h, _| { ShowWindow(h, SW_HIDE); });
 }
@@ -49,6 +59,13 @@ pub(super) fn origin(area: [i32; 4], width: i32, gap: i32) -> POINT {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_island_under_the_pointer_opens() {
+        let (a, b) = (1usize as HWND, 2usize as HWND);
+        assert!(takes(a, a) && !takes(a, b));
+        assert!(takes(null_mut(), a) && takes(null_mut(), b)); // alerts and cards show on every monitor
+    }
 
     #[test]
     fn island_is_centered_relative_to_each_monitor() {

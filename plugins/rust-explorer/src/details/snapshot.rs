@@ -153,11 +153,12 @@ pub(super) fn snapshot() -> Info {
 
 /// The Properties button: a fixed-width button at the bottom left, whatever the pane width.
 pub(super) fn btn_rect(cr: RECT) -> RECT {
-    let pad = sc(16);
+    let pad_x = sc(PAD_X_DIP);
+    let pad_y = sc(PAD_Y_DIP);
     let bh = sc(32);
-    let top = (cr.bottom - pad - bh).max(pad);
-    let right = (pad + sc(BTN_W_DIP)).min(cr.right - pad);
-    RECT { left: pad, top, right, bottom: top + bh }
+    let top = (cr.bottom - pad_y - bh).max(pad_y);
+    let right = (pad_x + sc(BTN_W_DIP)).min(cr.right - pad_x);
+    RECT { left: pad_x, top, right, bottom: top + bh }
 }
 
 /// The built-in HBITMAP of image-list icon `icon` at `px` pixels (cached for the one shown, uncached in desk_icons).

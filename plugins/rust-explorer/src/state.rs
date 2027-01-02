@@ -2,6 +2,8 @@ use super::*;
 
 pub(crate) static DESKTOP: AtomicBool = AtomicBool::new(false);
 pub(crate) fn desk() -> bool { DESKTOP.load(Relaxed) }
+pub(crate) static OWNER_ALIVE: AtomicBool = AtomicBool::new(true);
+pub(crate) fn owner_alive() -> bool { OWNER_ALIVE.load(Relaxed) }
 pub(crate) const CLR_NONE: isize = 0xFFFF_FFFF; // list background / text background: let the parent's wallpaper show through
 thread_local! { pub(crate) static WALL: std::cell::Cell<(isize, i32, i32)> = const { std::cell::Cell::new((0, 0, 0)) }; } // (HBITMAP, w, h)
 /// The virtual screen (every monitor): x, y, width, height. The desktop window covers it so each monitor gets its wallpaper.
@@ -89,9 +91,12 @@ impl Hist {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TabScroll { DetailsTop(i32), IconY(i32) }
 
-pub(crate) struct Tab { pub(crate) dir: PathBuf, pub(crate) scroll: Option<TabScroll>, pub(crate) selected: Option<Vec<PathBuf>> }
+pub(crate) struct Tab { pub(crate) id: u32, pub(crate) dir: PathBuf, pub(crate) scroll: Option<TabScroll>, pub(crate) selected: Option<Vec<PathBuf>> }
 impl Tab {
-    pub(crate) fn new(dir: PathBuf) -> Self { Self { dir, scroll: None, selected: None } }
+    pub(crate) fn new(dir: PathBuf) -> Self {
+        static NEXT: wm::Epoch = wm::Epoch::new();
+        Self { id: NEXT.bump(), dir, scroll: None, selected: None }
+    }
 
     pub(crate) fn set_dir(&mut self, dir: PathBuf) {
         if self.dir != dir { self.scroll = None; self.selected = None; }
@@ -106,7 +111,7 @@ thread_local! {
 pub(crate) static SORT_COL: AtomicUsize = AtomicUsize::new(0); // 0 name, 1 modified, 2 type, 3 size, 4 availability, 5 created, 6 duration
 pub(crate) static SORT_ASC: AtomicBool = AtomicBool::new(true);
 pub(crate) static SHOW_HIDDEN: AtomicBool = AtomicBool::new(false); // Ctrl+H
-/// Present: folder windows show hidden files, as last picked (Ctrl+H or folder menu).
+/// Present: folder windows and the desktop show hidden files, as last picked (Ctrl+H or folder menu).
 pub(crate) fn show_hidden_marker() -> PathBuf { mixed_marker().with_file_name("show-hidden") }
 
 pub(crate) fn write_show_hidden_marker(path: &Path, on: bool) {
@@ -166,10 +171,21 @@ pub(crate) fn reload_show_hidden() -> bool {
     (SHOW_HIDDEN.swap(hidden, Relaxed) != hidden) | (SHOW_SYSTEM.swap(system, Relaxed) != system)
 }
 
+pub(crate) fn show_hidden_changed_msg() -> u32 {
+    static MSG: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *MSG.get_or_init(|| unsafe { RegisterWindowMessageW(w("WinRustShowHiddenChanged").as_ptr()) })
+}
+
+fn broadcast_show_hidden_changed() {
+    let m = show_hidden_changed_msg();
+    if m != WM_NULL { unsafe { PostMessageW(HWND_BROADCAST, m, 0, 0); } }
+}
+
 pub(crate) fn toggle_show_hidden() {
     let on = toggle_show_hidden_at(&SHOW_HIDDEN, &show_hidden_marker());
     let _ = winrust_common::reg::set_dword(EXPLORER_ADV_KEY, "Hidden", if on { 1 } else { 2 });
     broadcast_shell_state();
+    broadcast_show_hidden_changed();
 }
 
 /// Among the hidden files also Windows' own protected ones (pagefile.sys, $RECYCLE.BIN, #2580).
@@ -181,6 +197,7 @@ pub(crate) fn toggle_show_system() {
     let on = toggle_show_hidden_at(&SHOW_SYSTEM, &show_system_marker());
     let _ = winrust_common::reg::set_dword(EXPLORER_ADV_KEY, "ShowSuperHidden", u32::from(on));
     broadcast_shell_state();
+    broadcast_show_hidden_changed();
 }
 
 /// Is an entry with these attributes left out? "Hidden" and "system" together mark a protected file, as in Explorer;
@@ -189,12 +206,33 @@ pub(crate) fn concealed(attributes: u32, show_hidden: bool, show_system: bool) -
     let (hidden, system) = (attributes & 2 != 0, attributes & 4 != 0); // FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_SYSTEM
     hidden && !(show_hidden && (show_system || !system))
 }
+
+#[cfg(test)]
+#[test]
+fn reloading_both_markers_updates_hidden_and_protected_visibility() {
+    let dir = env::temp_dir().join(format!("rx-reload-hidden-{}", std::process::id()));
+    let (hidden_marker, system_marker) = (dir.join("show-hidden"), dir.join("show-system"));
+    let (hidden, system) = (AtomicBool::new(false), AtomicBool::new(false));
+    for (show_hidden, show_system) in [(true, false), (true, true), (false, true), (false, false)] {
+        write_show_hidden_marker(&hidden_marker, show_hidden);
+        write_show_hidden_marker(&system_marker, show_system);
+        load_show_hidden_from(&hidden, &hidden_marker);
+        load_show_hidden_from(&system, &system_marker);
+        let (hidden, system) = (hidden.load(Relaxed), system.load(Relaxed));
+        assert_eq!(concealed(0x2, hidden, system), !show_hidden);
+        assert_eq!(concealed(0x6, hidden, system), !(show_hidden && show_system));
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
 pub(crate) static NAV: AtomicBool = AtomicBool::new(false); // loading from the back / forward trail: do not record it again
 pub(crate) const TAB_MAGIC: usize = 0x5258_5441; // WM_COPYDATA's dwData for it
 pub(crate) const TAB_MOVE_MAGIC: usize = 0x5258_544D; // WM_COPYDATA's dwData for the folder of a moved tab: "slot\0folder"
 
+/// `m`: for a link what it leads to, or the link itself if that cannot be read. A link to a folder is a folder in both cases:
+/// opened as a file it would go to Windows, not to this window (#5408).
 fn row_fields(name: String, m: Option<&fs::Metadata>, avail: u8) -> Row {
-    let dir = m.is_some_and(|m| m.is_dir());
+    let dir = m.is_some_and(|m| m.is_dir() || std::os::windows::fs::FileTypeExt::is_symlink_dir(&m.file_type()));
     Row { avail, display_date: None, name, dir, size: if dir && !desk() { SIZE_UNKNOWN } else { m.map_or(0, |m| m.len()) }, time: m.map_or(0, |m| m.last_write_time()), created: m.map_or(0, |m| m.creation_time()), duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 }
 }
 
@@ -256,6 +294,7 @@ pub(crate) const MENU_PRINT: u32 = 0x9023;
 pub(crate) const MENU_ROTATE_LEFT: u32 = 0x9024;
 pub(crate) const MENU_ROTATE_RIGHT: u32 = 0x9025;
 pub(crate) const MENU_PASTE: u32 = 0x9026;
+pub(crate) const MENU_LAN_QR: u32 = 0x9028;
 pub(crate) const MENU_COLOR: u32 = 0x9030; // and the next seven: labels.rs
 pub(crate) const MENU_WALLPAPER_SCREEN: u32 = 0x9040; // + the screen's index, for up to WALLPAPER_SCREENS of them
 pub(crate) const WALLPAPER_SCREENS: usize = 8;

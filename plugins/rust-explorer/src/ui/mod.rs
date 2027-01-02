@@ -46,7 +46,7 @@ mod tests;
 pub(crate) use dialog_dpi::*;
 pub(crate) use frame::freeze;
 pub use frame::{dark_mode, dark_title, show_painted, restyle, style_browser_list, style_list};
-pub use thumb_rename::{DETAILS_ROW_H, ROW_H, begin_rename, clamp_rename_pos, end_rename, row_height};
+pub use thumb_rename::{DETAILS_ROW_H, ROW_H, begin_rename, clamp_rename_pos, clear_thumb_rename, end_rename, row_height, scroll_thumb_rename, sync_thumb_rename_rect};
 pub(crate) use thumb_rename::*;
 pub use list_draw::{list_draw};
 pub(crate) use list_draw::*;
@@ -96,7 +96,8 @@ pub fn listbg() -> u32 { if own_bg() { pal().bg } else if winrust_common::style:
 pub fn pill() -> u32 { if own_bg() || winrust_common::style::style().light() { mix(pal().bg, pal().text, 0.06) } else { mix(pal().bg, 0, 0.35) } }
 pub fn off() -> u32 { mix(pal().dim, pal().bg, 0.45) }
 
-pub const CHROME_H: i32 = 88;
+pub const CHROME_H: i32 = 62;
+pub(crate) const TAB_ROW_H: i32 = 30;
 pub const STATUS_H: i32 = 26;
 pub(crate) const LIST_MARGIN: i32 = 32; // before Name and at the right edge of grouped icon views
 

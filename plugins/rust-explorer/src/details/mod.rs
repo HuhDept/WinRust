@@ -19,11 +19,13 @@ const WM_MOUSELEAVE: u32 = 0x02A3; // not exported under the enabled features
 const TIMER_DRAG: usize = 1; // coalesces pointer moves into one layout step per screen frame while the grip is dragged
 use crate::wm::WM_PREVIEW;
 
-const W_DIP: i32 = 300; // default pane width
-const MIN_W_DIP: i32 = 220; // narrowest the pane gets before the window is too narrow to show it
+const W_DIP: i32 = 260; // default pane width
+const MIN_W_DIP: i32 = 180; // narrowest the pane gets before the window is too narrow to show it
 const MAX_W_DIP: i32 = 480; // widest a drag can make it (same as the navigation pane)
 const LIST_MIN_DIP: i32 = 220; // the file list keeps at least this much width
 const GRIP_DIP: i32 = 6; // left-edge drag zone in DIP
+pub(super) const PAD_X_DIP: i32 = 10; // compact left/right content margin (DIP)
+pub(super) const PAD_Y_DIP: i32 = 12; // top/bottom content margin (DIP)
 const BTN_W_DIP: i32 = 120; // the Properties button keeps this width whatever the pane width is
 const ICON_DIP: i32 = 48; // square of a type icon
 const PIC_H_DIP: i32 = 168; // tallest the picture preview area gets (its width follows the pane)

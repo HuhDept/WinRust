@@ -106,15 +106,19 @@ pub fn set_extension_placement(clsid: &str, placement: Option<ExtensionPlacement
     save_extensions(&choices)
 }
 
-/// Cycles Off -> In menu -> Submenu -> Off. Cloud extensions use the Cloud storage submenu.
+/// Cycles Off -> Submenu -> In menu -> Off. Cloud extensions use the Cloud storage submenu.
 pub fn cycle_extension_placement(clsid: &str, cloud: bool) -> std::io::Result<Option<ExtensionPlacement>> {
-    let next = match extension_placement(clsid) {
-        None => Some(ExtensionPlacement::InMenu),
-        Some(ExtensionPlacement::InMenu) => Some(if cloud { ExtensionPlacement::CloudSubmenu } else { ExtensionPlacement::Submenu }),
-        Some(ExtensionPlacement::Submenu | ExtensionPlacement::CloudSubmenu) => None,
-    };
+    let next = next_placement(extension_placement(clsid), cloud);
     set_extension_placement(clsid, next)?;
     Ok(next)
+}
+
+fn next_placement(current: Option<ExtensionPlacement>, cloud: bool) -> Option<ExtensionPlacement> {
+    match current {
+        None => Some(if cloud { ExtensionPlacement::CloudSubmenu } else { ExtensionPlacement::Submenu }),
+        Some(ExtensionPlacement::Submenu | ExtensionPlacement::CloudSubmenu) => Some(ExtensionPlacement::InMenu),
+        Some(ExtensionPlacement::InMenu) => None,
+    }
 }
 
 #[cfg(test)]
@@ -138,6 +142,16 @@ mod tests {
         assert_eq!(choices[0], ExtensionChoice { clsid: "{11111111-2222-3333-4444-555555555555}".into(), placement: ExtensionPlacement::CloudSubmenu });
         assert_eq!(choices[1], ExtensionChoice { clsid: ID.into(), placement: ExtensionPlacement::InMenu });
         assert_eq!(parse_extensions(&serialize_extensions(&choices)), choices);
+    }
+
+    #[test]
+    fn placement_cycles_off_submenu_menu_off() {
+        assert_eq!(next_placement(None, false), Some(ExtensionPlacement::Submenu));
+        assert_eq!(next_placement(Some(ExtensionPlacement::Submenu), false), Some(ExtensionPlacement::InMenu));
+        assert_eq!(next_placement(Some(ExtensionPlacement::InMenu), false), None);
+        assert_eq!(next_placement(None, true), Some(ExtensionPlacement::CloudSubmenu));
+        assert_eq!(next_placement(Some(ExtensionPlacement::CloudSubmenu), true), Some(ExtensionPlacement::InMenu));
+        assert_eq!(next_placement(Some(ExtensionPlacement::InMenu), true), None);
     }
 
     #[test]

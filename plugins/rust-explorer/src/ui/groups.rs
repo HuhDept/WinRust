@@ -18,6 +18,7 @@ struct HeadingCache {
 thread_local! {
     static HEADING_GEN: Cell<u32> = const { Cell::new(1) };
     static HEADING_CACHE: RefCell<Option<HeadingCache>> = const { RefCell::new(None) };
+    pub(crate) static HDR_CHEV_HOT: Cell<bool> = const { Cell::new(false) }; // pointer is over the fold chevron zone of the hot heading
     pub(crate) static COL_W: Cell<[i32; 4]> = const { Cell::new([0; 4]) }; // current widths of Date modified, Type, Size, Availability (0: not measured yet)
     pub(crate) static COL_MIN: Cell<[i32; 4]> = const { Cell::new([0; 4]) }; // their smallest widths: the header and the widest value must fit
 }
@@ -26,6 +27,7 @@ thread_local! {
 pub(crate) fn invalidate_heading_cache() {
     HEADING_GEN.set(HEADING_GEN.get().wrapping_add(1).max(1));
     HEADING_CACHE.with_borrow_mut(|c| *c = None);
+    HDR_CHEV_HOT.set(false);
 }
 
 /// True when `list`'s actual native ListView mode is Small Icons (never trusts a stale global atomic mid-transition).
@@ -201,9 +203,78 @@ pub(crate) fn heading_rows(mut found: Vec<(usize, i32, bool, i32)>, right: i32, 
     out
 }
 
+/// Layout geometry of a group heading row: a generous left fold chevron hit zone and a title/body zone
+/// (whose left edge aligns with file names in Details view) that selects all files in the group on click.
+#[derive(Clone, Copy)]
+pub(crate) struct GroupHeadingGeom {
+    pub(crate) chev_rect: RECT,
+    pub(crate) chev_hit_right: i32,
+    pub(crate) title_x: i32,
+    pub(crate) line_left: i32,
+    pub(crate) line_right: i32,
+}
+
+/// Computes heading geometry for `area`.
+/// In Details view (`icon_w > 0`), `title_x` aligns with the filename start (`icon_left + icon_w + sc(12)`)
+/// and the chevron centers over the icon column (`icon_left + icon_w / 2`); in Grouped Icon view
+/// (`icon_w == 0`), the title shifts slightly right (`+48` DIP) with a generous left fold target.
+pub(crate) fn group_heading_geom(area: RECT, icon_left: i32, icon_w: i32) -> GroupHeadingGeom {
+    let band_b = (area.bottom - 1).max(area.top);
+    let (chev_cx, title_x, line_left, line_right) = if icon_w > 0 {
+        (
+            area.left + icon_left + icon_w / 2,
+            area.left + icon_left + icon_w + sc(12),
+            area.left + sc(CARD_X),
+            (area.right - sc(CARD_X)).max(area.left + sc(CARD_X)),
+        )
+    } else {
+        (
+            area.left + sc(24),
+            area.left + sc(48),
+            area.left + sc(16),
+            (area.right - sc(16)).max(area.left + sc(16)),
+        )
+    };
+    let chev_half = sc(12).max(10);
+    let chev_hit_right = (title_x - sc(4)).max(chev_cx + chev_half);
+    let chev_h = (band_b - area.top - sc(4)).clamp(sc(18), sc(24));
+    let chev_top = area.top + ((band_b - area.top) - chev_h) / 2;
+    GroupHeadingGeom {
+        chev_rect: rc((chev_cx - chev_half).max(area.left), chev_top, chev_cx + chev_half, chev_top + chev_h),
+        chev_hit_right,
+        title_x,
+        line_left,
+        line_right,
+    }
+}
+
+/// True when horizontal coordinate `x` falls inside the left fold/unfold chevron zone of `geom`.
+/// Clicking anywhere to the right of `chev_hit_right` selects all items in the group instead of folding it.
+#[inline]
+pub(crate) fn group_heading_hit_is_fold(geom: &GroupHeadingGeom, x: i32) -> bool {
+    x < geom.chev_hit_right
+}
+
+/// Computes Details-view group heading geometry aligned to `list`'s small icon column and filename start.
+pub(crate) unsafe fn details_heading_geom(list: HWND, area: RECT) -> GroupHeadingGeom {
+    let himl = SendMessageW(list, LVM_GETIMAGELIST, LVSIL_SMALL as usize, 0);
+    let (mut iw, mut ih) = (0, 0);
+    if himl != 0 { ImageList_GetIconSize(himl as _, &mut iw, &mut ih); }
+    if iw <= 0 { iw = sc(16); }
+    group_heading_geom(area, icon_x(), iw)
+}
+
+/// Returns `(bucket, full_band)` for the grouped icon heading at client point `(x, y)`, if any.
+pub(crate) unsafe fn heading_band_at(list: HWND, x: i32, y: i32) -> Option<(usize, RECT)> {
+    heading_bands(list, false)
+        .into_iter()
+        .find(|(_, band, _, _)| y >= band.top && y < band.bottom && x >= band.left && x < band.right)
+        .map(|(b, band, full_h, _)| (b, rc(band.left, band.top, band.right, band.top + full_h)))
+}
+
 /// Number of the group whose heading is at client point `(x, y)` of the grouped icon list, if any.
 pub(crate) unsafe fn heading_at(list: HWND, x: i32, y: i32) -> Option<usize> {
-    heading_bands(list, false).into_iter().find(|(_, band, _, _)| y >= band.top && y < band.bottom && x >= band.left && x < band.right).map(|(b, _, _, _)| b)
+    heading_band_at(list, x, y).map(|(b, _)| b)
 }
 
 /// Invalidates only the heading band of group `b` on `list` (avoids full-list repaints on heading hover changes).
@@ -217,23 +288,24 @@ pub(crate) unsafe fn invalidate_heading(list: HWND, b: isize) {
 }
 
 /// Paints a group heading in one style for both views: a chevron (folded / unfolded), the title in the accent colour,
-/// a hairline underneath and the soft hover tint. Uses the full logical heading rectangle `area` so partial clipping
-/// at the viewport edge never shifts the chevron, text, or separator line during scrolling.
-pub(crate) unsafe fn draw_group_heading(dc: HDC, area: RECT, title: &str, folded: bool, hot: bool) {
+/// a hairline underneath and the soft hover tint (with an extra pill over the chevron when hovering the fold zone).
+/// Uses the full logical heading rectangle `area` so partial clipping at the viewport edge never shifts the chevron,
+/// text, or separator line during scrolling.
+pub(crate) unsafe fn draw_group_heading(dc: HDC, area: RECT, title: &str, folded: bool, hot: bool, chev_hot: bool, geom: GroupHeadingGeom) {
     let bg = listbg();
     fill_rect_solid(dc, &area, bg);
     if hot { fill(dc, area, mix(bg, pal().text, 0.055), 0); }
+    if chev_hot { fill(dc, geom.chev_rect, mix(bg, pal().text, 0.13), sc(5)); }
     SetBkMode(dc, TRANSPARENT as i32);
-    let h = area.bottom - area.top;
-    let x0 = area.left + sc(14);
+    let band_b = (area.bottom - 1).max(area.top);
     let glyph = kept_font(11, 400, winrust_common::style::icon_face()) as HFONT;
     let ofg = SelectObject(dc, glyph);
-    text(dc, if folded { "\u{E76C}" } else { "\u{E70D}" }, rc(x0, area.top + sc(7).min((h - sc(23)).max(0)), x0 + sc(18), area.bottom), pal().dim, DT_LEFT);
+    text(dc, if folded { "\u{E76C}" } else { "\u{E70D}" }, geom.chev_rect, if chev_hot { pal().text } else { pal().dim }, DT_CENTER);
     SelectObject(dc, ofg);
     let of = SelectObject(dc, list_fonts().0 as HFONT);
-    text(dc, title, rc(x0 + sc(20), area.top + sc(8).min((h - sc(22)).max(0)), area.right, area.bottom), pal().accent, DT_LEFT);
+    text(dc, title, rc(geom.title_x, area.top - sc(1), area.right, band_b - sc(1)), pal().accent, DT_LEFT);
     SelectObject(dc, of);
-    fill(dc, rc(area.left + sc(16), area.bottom - 1, area.right - sc(16), area.bottom), pal().line, 0);
+    fill(dc, rc(geom.line_left, area.bottom - 1, geom.line_right, area.bottom), pal().line, 0);
 }
 
 /// Replace the clipped portion of an expanded label with complete lines and an ellipsis.
@@ -317,11 +389,13 @@ pub(crate) unsafe fn grouped_icons_draw(lp: LPARAM) -> LRESULT {
             let saved = SaveDC(dc);
             IntersectClipRect(dc, clip.left, clip.top, clip.right, clip.bottom);
             let hot = HDRHOT.get();
+            let chev_hot = HDR_CHEV_HOT.get();
             for (b, vis_band, full_h, folded) in heading_bands(list, true) {
                 if !overlays::rects_intersect(vis_band, clip) { continue; }
                 let full_band = rc(vis_band.left, vis_band.top, vis_band.right, vis_band.top + full_h);
                 let title = ST.with(|c| c.try_borrow().ok().and_then(|s| s.groups.get(b).cloned())).unwrap_or_default();
-                draw_group_heading(dc, full_band, &title, folded, hot == b as isize);
+                let is_hot = hot == b as isize;
+                draw_group_heading(dc, full_band, &title, folded, is_hot, is_hot && chev_hot, group_heading_geom(full_band, 0, 0));
             }
             overlays::fade_cut_labels(list, dc, clip, &items);
             overlays::draw_link_arrows_for(list, dc, cr, clip, false, &items);
@@ -345,4 +419,34 @@ pub(crate) unsafe fn draw_dimmed(himl: isize, icon: i32, dc: HDC, x: i32, y: i32
     SelectObject(mdc, old);
     DeleteObject(bmp);
     DeleteDC(mdc);
+}
+
+#[cfg(test)]
+mod geom_tests {
+    use super::*;
+
+    #[test]
+    fn details_group_heading_aligns_title_with_filenames_and_splits_fold_from_select() {
+        set_dpi(96);
+        let area = rc(0, 0, 800, 32);
+        let iw = 16;
+        let g = group_heading_geom(area, icon_x(), iw);
+        // Title aligns exactly with Details filename start (`icon_x() + iw + sc(12)`).
+        assert_eq!(g.title_x, icon_x() + iw + sc(12));
+        // Chevron centers over the icon column and has a wide left hit zone.
+        assert_eq!((g.chev_rect.left + g.chev_rect.right) / 2, icon_x() + iw / 2);
+        assert!(g.chev_hit_right < g.title_x);
+        assert!(group_heading_hit_is_fold(&g, 0));
+        assert!(group_heading_hit_is_fold(&g, icon_x() + iw / 2));
+        assert!(group_heading_hit_is_fold(&g, g.chev_hit_right - 1));
+        // Clicking the title or anything right of it selects the group instead of folding.
+        assert!(!group_heading_hit_is_fold(&g, g.title_x));
+        assert!(!group_heading_hit_is_fold(&g, 400));
+
+        // Grouped icon view also splits left chevron from title/body.
+        let gi = group_heading_geom(area, 0, 0);
+        assert_eq!(gi.title_x, sc(48));
+        assert!(group_heading_hit_is_fold(&gi, sc(24)));
+        assert!(!group_heading_hit_is_fold(&gi, gi.title_x));
+    }
 }

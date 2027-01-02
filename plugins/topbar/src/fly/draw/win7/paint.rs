@@ -44,11 +44,15 @@ pub(crate) unsafe fn paint_start_win7(dc: HDC, _k: Kind, w: i32, h: i32, f_txt: 
     let saved = SaveDC(dc);
     IntersectClipRect(dc, clip.left, clip.top, clip.right, clip.bottom);
     SelectObject(dc, f_txt);
+    let drag_pin = PIN_DRAG.get().filter(|d| d.active).and_then(|d| match d.src {
+        PinDragSrc::Top(idx) => Some(idx),
+        _ => None,
+    });
     for i in 0..pin_n {
         let Some(rc) = row_clip(left_row(i, sy), h) else { continue };
         let item = &pin_items[i];
-        let sel = SEL.get() == i;
-        let is_hot = over == Some(Act::PinItem(i));
+        let sel = drag_pin == Some(i) || (drag_pin.is_none() && SEL.get() == i);
+        let is_hot = drag_pin.is_none() && over == Some(Act::PinItem(i));
         draw_row(dc, rc, sel, is_hot, p);
         draw_pinned_item(dc, rc, item, apps.as_ref(), f_txt, f_glyph);
     }

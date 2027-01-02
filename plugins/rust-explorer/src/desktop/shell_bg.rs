@@ -110,6 +110,8 @@ pub(super) unsafe fn try_shell_bg(h: HWND, dir: &Path, desktop: bool, at: Option
         Ok(sh::MenuChoice::Custom(id)) if terminals::handle_id(h, id, &custom_terms, dir) => {}
         Ok(sh::MenuChoice::Custom(id)) if id == MENU_PROPERTIES => properties(&dir.to_path_buf()),
         Ok(sh::MenuChoice::Custom(id)) if desktop => handle_desktop_custom(h, dir, id, at),
+        // The Shell worker posts one refresh after the native New command finishes.
+        Ok(sh::MenuChoice::NativeNewItem) => record_unsupported(),
         Ok(sh::MenuChoice::Paste) => { paste(h, &dir.to_path_buf()); reload(h); }
         Ok(sh::MenuChoice::Shell { mutates }) if should_reload_after_shell(desktop, mutates) => {
             if mutates { record_unsupported(); }

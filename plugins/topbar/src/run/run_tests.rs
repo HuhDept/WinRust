@@ -613,6 +613,11 @@ fn shell_hotkeys_follow_config_including_terminal() {
     let mut off = t;
     off[Action::ShellOpenTerminal as usize] = NONE;
     assert_eq!(match_shell_hook(&off, MOD_WIN, b'T' as u32), None);
+    off[Action::ShellOpenFiles as usize] = NONE;
+    assert_eq!(match_shell_hook(&off, MOD_WIN, b'E' as u32), None);
+    custom[Action::ShellOpenFiles as usize] = Shortcut::new(MOD_CONTROL | MOD_ALT, b'E' as u32);
+    assert_eq!(match_shell_hook(&custom, MOD_WIN, b'E' as u32), None);
+    assert_eq!(match_shell_hook(&custom, MOD_CONTROL | MOD_ALT, b'E' as u32), Some(ShellHook::Files));
 
     use super::hook_match::owns_shell_hook;
     assert!(owns_shell_hook(ShellHook::Files, false, false)); // a remapped shortcut is still ours

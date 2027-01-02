@@ -128,6 +128,29 @@ pub(crate) fn needs_self_heal(
 }
 
 
+/// Returns `SWP_NOZORDER` when raising is disabled or a screen-capture overlay is active,
+/// preventing taskbars from jumping above an active snipping overlay.
+/// Use this when `SetWindowPos` still moves, resizes, or shows the bar; use `raise_bar_topmost` for Z-order-only raises.
+pub(crate) fn bar_zorder_flag(raise: bool, capture_active: bool) -> u32 {
+    if raise && !capture_active { 0 } else { super::SWP_NOZORDER }
+}
+
+/// Raises a bar window to `HWND_TOPMOST` (Z-order only) unless a screen-capture overlay is currently active.
+pub(crate) unsafe fn raise_bar_topmost(hwnd: super::HWND) {
+    if super::capture_overlay_active() {
+        return;
+    }
+    super::SetWindowPos(
+        hwnd,
+        super::HWND_TOPMOST,
+        0,
+        0,
+        0,
+        0,
+        super::SWP_NOMOVE | super::SWP_NOSIZE | super::SWP_NOACTIVATE,
+    );
+}
+
 /// Applies the chosen `HideMethod` to a bar window without taking focus.
 pub(crate) unsafe fn apply_hide_method(hwnd: super::HWND, method: HideMethod) {
     match method {
@@ -146,6 +169,7 @@ pub(crate) unsafe fn apply_hide_method(hwnd: super::HWND, method: HideMethod) {
             );
         }
         HideMethod::Topmost => {
+            let z = bar_zorder_flag(true, super::capture_overlay_active());
             super::SetWindowPos(
                 hwnd,
                 super::HWND_TOPMOST,
@@ -153,7 +177,7 @@ pub(crate) unsafe fn apply_hide_method(hwnd: super::HWND, method: HideMethod) {
                 0,
                 0,
                 0,
-                super::SWP_NOMOVE | super::SWP_NOSIZE | super::SWP_NOACTIVATE | super::SWP_SHOWWINDOW,
+                super::SWP_NOMOVE | super::SWP_NOSIZE | super::SWP_NOACTIVATE | super::SWP_SHOWWINDOW | z,
             );
         }
     }
