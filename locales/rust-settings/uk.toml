@@ -89,6 +89,8 @@
 "rust_settings.no_internet_connection_to_share" = "Немає підключення до інтернету для роздачі"
 "rust_settings.uninstalling" = "Запущено видалення «{}»"
 "rust_settings.could_not_start_uninstalling" = "Не вдалося запустити видалення «{}»"
+"rust_settings.uninstall_store_app" = "Видалити «{}»?\nПрограму та її дані буде видалено для вашого облікового запису."
+"rust_settings.could_not_uninstall" = "Не вдалося видалити «{}».\n\n{}"
 "rust_settings.video_removed" = "Відео видалено"
 "rust_settings.vpn_disconnected" = "VPN «{}» відключено"
 "rust_settings.connecting_to" = "Підключення до «{}»…"

@@ -80,6 +80,8 @@
 "rust_settings.no_internet_connection_to_share" = "لا يوجد اتصال إنترنت لمشاركته"
 "rust_settings.uninstalling" = "جارٍ إلغاء تثبيت \"{}\""
 "rust_settings.could_not_start_uninstalling" = "تعذر بدء إلغاء تثبيت \"{}\""
+"rust_settings.uninstall_store_app" = "إلغاء تثبيت \"{}\"؟\nستتم إزالة التطبيق وبياناته لحسابك."
+"rust_settings.could_not_uninstall" = "تعذّر إلغاء تثبيت \"{}\".\n\n{}"
 "rust_settings.video_removed" = "أُزيل الفيديو"
 "rust_settings.vpn_disconnected" = "انقطع اتصال VPN \"{}\""
 "rust_settings.connecting_to" = "جارٍ الاتصال بـ\"{}\"…"

@@ -89,6 +89,8 @@
 "rust_settings.no_internet_connection_to_share" = "Geen internetverbinding om te delen"
 "rust_settings.uninstalling" = "Verwijderen van \"{}\" gestart"
 "rust_settings.could_not_start_uninstalling" = "Kan het verwijderen van \"{}\" niet starten"
+"rust_settings.uninstall_store_app" = "\"{}\" verwijderen?\nDe app en de bijbehorende gegevens worden uit je account verwijderd."
+"rust_settings.could_not_uninstall" = "Kan \"{}\" niet verwijderen.\n\n{}"
 "rust_settings.video_removed" = "Video verwijderd"
 "rust_settings.vpn_disconnected" = "VPN \"{}\" verbroken"
 "rust_settings.connecting_to" = "Verbinding maken met \"{}\"…"

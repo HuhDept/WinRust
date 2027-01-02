@@ -726,6 +726,8 @@
 "rust_settings.no_internet_connection_to_share" = "공유할 인터넷 연결이 없습니다"
 "rust_settings.uninstalling" = "\"{}\" 제거 중"
 "rust_settings.could_not_start_uninstalling" = "\"{}\" 제거를 시작할 수 없음"
+"rust_settings.uninstall_store_app" = "\"{}\"을(를) 제거할까요?\n앱과 앱 데이터가 이 계정에서 제거됩니다."
+"rust_settings.could_not_uninstall" = "\"{}\"을(를) 제거하지 못했습니다.\n\n{}"
 "rust_settings.vpn_disconnected" = "VPN \"{}\" 연결 끊김"
 "rust_settings.connecting_to" = "\"{}\"에 연결 중…"
 "rust_settings.vpn_connected" = "VPN \"{}\" 연결됨"

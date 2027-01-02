@@ -53,6 +53,12 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                     say(if ext::uninstall(&c) { trf!("rust_settings.uninstalling", label) } else { trf!("rust_settings.could_not_start_uninstalling", label) });
                 }
             }
+            // Windows asks nothing for these and their data goes too: a question of our own instead of a second click
+            Cmd::RemoveStoreApp(family, _) => {
+                if ext::remove_store_app(hwnd, label, family, ping) {
+                    say(trf!("rust_settings.uninstalling", label));
+                }
+            }
             // many drivers at once
             Cmd::Install(wu::Which::All) => {
                 if once_more(label) {
@@ -301,7 +307,7 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                             say(tr!("rust_settings.could_not_open_adapter_status").into());
                         }
                     }
-                    Cmd::Uninstall(..) | Cmd::BtDevice(_) | Cmd::BtRemove(_) | Cmd::Restore(_) | Cmd::RemoveExclusion(_) | Cmd::RemoveVideo(_) => {}
+                    Cmd::Uninstall(..) | Cmd::RemoveStoreApp(..) | Cmd::BtDevice(_) | Cmd::BtRemove(_) | Cmd::Restore(_) | Cmd::RemoveExclusion(_) | Cmd::RemoveVideo(_) => {}
                 }
             }
         }

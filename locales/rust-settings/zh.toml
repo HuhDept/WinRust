@@ -89,6 +89,8 @@
 "rust_settings.no_internet_connection_to_share" = "没有可共享的互联网连接"
 "rust_settings.uninstalling" = "正在卸载“{}”"
 "rust_settings.could_not_start_uninstalling" = "无法开始卸载“{}”"
+"rust_settings.uninstall_store_app" = "要卸载“{}”吗？\n将从你的帐户中删除该应用及其数据。"
+"rust_settings.could_not_uninstall" = "无法卸载“{}”。\n\n{}"
 "rust_settings.video_removed" = "视频已删除"
 "rust_settings.vpn_disconnected" = "VPN“{}”已断开"
 "rust_settings.connecting_to" = "正在连接“{}”…"

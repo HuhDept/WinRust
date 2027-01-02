@@ -89,6 +89,8 @@
 "rust_settings.no_internet_connection_to_share" = "Нет подключения к интернету для раздачи"
 "rust_settings.uninstalling" = "Запущено удаление «{}»"
 "rust_settings.could_not_start_uninstalling" = "Не удалось запустить удаление «{}»"
+"rust_settings.uninstall_store_app" = "Удалить «{}»?\nПриложение и его данные будут удалены для вашей учётной записи."
+"rust_settings.could_not_uninstall" = "Не удалось удалить «{}».\n\n{}"
 "rust_settings.video_removed" = "Видео удалено"
 "rust_settings.vpn_disconnected" = "VPN «{}» отключён"
 "rust_settings.connecting_to" = "Подключение к «{}»…"

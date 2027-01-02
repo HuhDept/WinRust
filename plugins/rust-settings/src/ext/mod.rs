@@ -6,6 +6,7 @@ mod cleanup;
 mod night;
 mod proxy_vpn;
 mod sched;
+mod store_apps;
 
 pub use app_sizes::{kb_of as app_kb, measure as measure_app_sizes};
 pub use apps::{App, read_programs, take_programs, uninstall};
@@ -16,6 +17,7 @@ pub use proxy_vpn::{
     valid_proxy, vpns,
 };
 pub use sched::{schedule_text, submit_schedule};
+pub use store_apps::remove_store_app;
 
 pub(super) fn utf16(s: &[u16]) -> String {
     let n = s.iter().position(|&c| c == 0).unwrap_or(s.len());

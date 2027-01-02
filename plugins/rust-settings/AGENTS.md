@@ -5,7 +5,9 @@ Settings app: Win+I and the bar menus open it instead of Windows Settings (so it
 It changes real system state (display mode, volume, Wi-Fi, services): run it only for a safe look, not to try risky pages.
 
 The window is `main.rs` (module wiring and entry) plus `types.rs`, `state.rs`, `wndproc.rs`, and feature modules that use
-documented Win32 or WinRT calls only: no `reg.exe`, no shell, no strings run as commands.
+documented Win32 or WinRT calls only: no `reg.exe`, no shell, no strings run as commands. An
+exception is `ext/store_apps.rs`, which lists and removes Store apps through PowerShell, like the bar's `fly/uninstall.rs`; only a
+checked package family goes into that command.
 
 | File or directory under `src/` | What |
 |---|---|
@@ -14,7 +16,7 @@ documented Win32 or WinRT calls only: no `reg.exe`, no shell, no strings run as 
 | `overview/` (`mod`, `layout`, `state`, `paint`) | the first view: cards with the most used controls, on live data read in a thread |
 | `sidebar.rs`, `chrome.rs` | the sidebar with its search and badges; the window's own caption buttons and scroll thumb |
 | `glass/` (`mod`, `back`), `fx.rs`, `frame.rs` | cards, sliders and switches, the backdrop behind them; animations and their pacing |
-| `draw/` (`mod`, `paint`, `ink`, `rows`, `values`, `same`, `popups`, `cache`, `video`) | colours (`theme`) and shapes, one frame, its texts, page rows, their cached values, whether a refresh changes what is drawn, bottom bar and open list, GDI caches |
+| `draw/` (`mod`, `paint`, `ink`, `rows`, `values`, `same`, `popups`, `cache`, `store_icon`, `video`) | colours (`theme`) and shapes, one frame, its texts, page rows, their cached values, whether a refresh changes what is drawn, bottom bar and open list, GDI caches, icons of Store apps |
 | `bright.rs` | brightness of the selected display (its own panel, or DDC/CI for a monitor on a cable) |
 | `handlers.rs`, `input/` (`mod`, `nav`, `commands`) | window-procedure helpers; clicks, navigation, and command dispatch |
 | `labels/` (`mod`, `picker`), `pick_keys.rs`, `prompts.rs`, `fields.rs` | formatted values, `ms-settings:` routing, and dropdown picker; its keys; text prompt and Wi-Fi dialogs; the text fields' key handling |
@@ -33,7 +35,7 @@ documented Win32 or WinRT calls only: no `reg.exe`, no shell, no strings run as 
 | `wall/` (`mod`, `link`, `address`, `download`, `image`) | a solid color as the wallpaper and keeping a picture as the wallpaper; the rows for wallpaper sites and a copied link; which addresses may be opened; the download (WinINet); whether the picture is complete |
 | `backdrop.rs` | the desktop picture, on every display or on one |
 | `live/` (`mod`, `engine`, `grid`, `remove`) | local video wallpapers and Wallpaper Engine Workshop integration (played by `plugins/rs-wallpaper`) |
-| `ext/` (`mod`, `proxy_vpn`, `cleanup`, `night`, `apps`, `app_sizes`), `menu.rs`, `menu/custom_ui.rs` | proxy, VPN, disk cleanup, night light, installed apps and sizes; Explorer quick context menu editor and right-click shell extensions |
+| `ext/` (`mod`, `proxy_vpn`, `cleanup`, `night`, `apps`, `app_sizes`, `store_apps`), `menu.rs`, `menu/custom_ui.rs` | proxy, VPN, disk cleanup, night light, installed programs, Store apps and sizes; Explorer quick context menu editor and right-click shell extensions |
 
 A frame draws its shapes first and all its texts in one pass at the end (`Ink`): every Direct2D pass copies the whole window, so
 do not call `text()` per row. Values of the rows on screen are cached between frames; `stale()` drops them after every message
