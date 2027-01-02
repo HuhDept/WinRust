@@ -1,0 +1,40 @@
+{
+  "exceptions": [
+    {
+      "id": "RUSTSEC-2026-0724",
+      "aliases": ["GHSA-pw6x-mf6v-82h4"],
+      "package": "zbus",
+      "version": "5.19.0",
+      "lockfiles": ["Cargo.lock"],
+      "affected_targets": ["unix"],
+      "not_affected_targets": ["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"],
+      "fixed_in": ["5.19.1", "6.9.0"],
+      "reason": "Pulled in only via rust-glass -> accesskit_winit 0.34.3 -> accesskit_unix 0.24.2 (Unix AT-SPI/D-Bus backend). Verified unreachable on x86_64-pc-windows-msvc and aarch64-pc-windows-msvc with `cargo tree --locked --workspace -i zbus --target <triple>`. Re-evaluate when updating rust-glass/accesskit_winit.",
+      "review_by": "2027-03-31"
+    },
+    {
+      "id": "RUSTSEC-2026-0740",
+      "aliases": ["GHSA-v9rf-3vmw-55xv", "RUSTSEC-2026-0741"],
+      "package": "zbus",
+      "version": "5.19.0",
+      "lockfiles": ["Cargo.lock"],
+      "affected_targets": ["unix"],
+      "not_affected_targets": ["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"],
+      "fixed_in": ["5.19.2", "6.10.0"],
+      "reason": "Pulled in only via rust-glass -> accesskit_winit 0.34.3 -> accesskit_unix 0.24.2 (Unix AT-SPI/D-Bus backend). Verified unreachable on x86_64-pc-windows-msvc and aarch64-pc-windows-msvc with `cargo tree --locked --workspace -i zbus --target <triple>`. Re-evaluate when updating rust-glass/accesskit_winit.",
+      "review_by": "2027-03-31"
+    },
+    {
+      "id": "RUSTSEC-2026-0741",
+      "aliases": ["GHSA-v9rf-3vmw-55xv", "RUSTSEC-2026-0740"],
+      "package": "zvariant",
+      "version": "5.15.1",
+      "lockfiles": ["Cargo.lock"],
+      "affected_targets": ["unix"],
+      "not_affected_targets": ["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"],
+      "fixed_in": ["5.15.2"],
+      "reason": "Pulled in only via rust-glass -> accesskit_winit 0.34.3 -> accesskit_unix 0.24.2 -> accesskit_atspi_common 0.21.2 (Unix AT-SPI/D-Bus backend). Verified unreachable on x86_64-pc-windows-msvc and aarch64-pc-windows-msvc with `cargo tree --locked --workspace -i zvariant --target <triple>`. Re-evaluate when updating rust-glass/accesskit_winit.",
+      "review_by": "2027-03-31"
+    }
+  ]
+}
