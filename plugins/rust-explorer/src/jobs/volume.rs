@@ -79,7 +79,7 @@ pub(super) fn separate_disks(a: &Path, b: &Path) -> bool {
     apart(disks_of(a).as_deref(), disks_of(b).as_deref())
 }
 
-/// How many copy/delete threads the disks can take without starving the rest of the machine: one at a time on a
+/// How many worker threads the disks can take for copy, delete, or archive unpacking without starving the rest of the machine: one at a time on a
 /// spinning disk, four within one SSD, two when a probe could not tell, and the usual up-to-8 only when both ends are
 /// separate SSDs. A failed probe must never turn a slow disk into 8 parallel I/O
 /// streams, which is what made moving a big folder freeze the window and the taskbar.

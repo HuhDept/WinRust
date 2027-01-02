@@ -138,8 +138,8 @@ fn background_io() {
     unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) };
 }
 
-/// Takes a job thread out of background mode again. For a job that is one call into the shell: on a busy PC a background
-/// thread gets next to no CPU, and the dialog of a one-file delete stayed open long after the file was gone.
+/// Takes a job thread out of background mode again. Used for one-call shell jobs (like Recycle Bin deletes, which stalled
+/// on a busy PC) and archive extraction, where background I/O throttling makes unpacking much slower than other tools.
 fn foreground_io() {
     use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_END};
     unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END) };

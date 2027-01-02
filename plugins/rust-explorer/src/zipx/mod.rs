@@ -63,8 +63,10 @@ fn rev_bits(mut c: u32, n: u32) -> u32 {
 mod browse;
 pub(crate) use browse::{is_archive_icon_ext, pick_rel, resolve_archive_icon};
 mod deflate;
+mod extract;
 mod huffman;
 mod inflate;
+mod inflate_table;
 mod made;
 pub use made::Made;
 pub(crate) mod mark;
@@ -77,7 +79,8 @@ mod write;
 use deflate::{deflate, CHUNK};
 #[cfg(test)]
 use inflate::{copy_match, inflate};
-pub use read::{list_dir, safe_path, split_zip, extract, extract_some, extract_some_with};
+pub use extract::{extract, extract_some, extract_some_with};
+pub use read::{list_dir, safe_path, split_zip};
 pub(crate) use write::set_mtime;
 pub use write::{Prepared, prepare_bytes, Writer, dos_time};
 #[cfg(test)]
@@ -341,7 +344,7 @@ mod tests {
             more.notify_all();
             !more.wait_timeout_while(seen, Duration::from_secs(20), |s| s.len() < 2).unwrap().1.timed_out()
         };
-        read::unpack(&packed(&d, &files), &d.join("out"), None, 2, |_| {}, step, &mut Made::default()).unwrap();
+        extract::unpack(&packed(&d, &files), &d.join("out"), None, 2, |_| {}, step, &mut Made::default()).unwrap();
         for (name, data) in &files { assert!(fs::read(d.join("out").join(name)).unwrap() == *data, "{name}"); }
         fs::remove_dir_all(&d).unwrap();
     }
@@ -350,7 +353,7 @@ mod tests {
     fn names_that_differ_in_case_get_numbers_in_the_archives_order() {
         let d = tmp("case");
         let files: Vec<_> = ["a.txt", "b.txt", "A.txt", "a.TXT", "c.txt"].into_iter().map(|n| (n.to_string(), n.as_bytes().to_vec())).collect();
-        read::unpack(&packed(&d, &files), &d.join("out"), None, 4, |_| {}, |_| true, &mut Made::default()).unwrap();
+        extract::unpack(&packed(&d, &files), &d.join("out"), None, 4, |_| {}, |_| true, &mut Made::default()).unwrap();
         for (file, was) in [("a.txt", "a.txt"), ("A (2).txt", "A.txt"), ("a (3).TXT", "a.TXT"), ("b.txt", "b.txt"), ("c.txt", "c.txt")] {
             assert_eq!(fs::read_to_string(d.join("out").join(file)).unwrap(), was, "{file}");
         }
@@ -367,10 +370,92 @@ mod tests {
         let at = b.windows(64).position(|w| *w == files[25].1[..64]).unwrap();
         b[at] ^= 1;
         fs::write(&z, b).unwrap();
-        let e = read::unpack(&z, &d.join("out"), None, 4, |_| {}, |_| true, &mut Made::default()).unwrap_err();
+        let e = extract::unpack(&z, &d.join("out"), None, 4, |_| {}, |_| true, &mut Made::default()).unwrap_err();
         assert!(e.starts_with("4/25.txt: "), "{e}");
         for (name, data) in &files[..25] { assert!(fs::read(d.join("out").join(name)).unwrap() == *data, "{name}"); }
         fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn case_duplicate_before_a_bad_file_is_still_unpacked() {
+        let d = tmp("case_before_bad");
+        let files = vec![
+            ("a.txt".to_string(), b"first".to_vec()),
+            ("A.txt".to_string(), b"second".to_vec()),
+            ("bad.txt".to_string(), noise(3000)),
+            ("a.TXT".to_string(), b"after".to_vec()),
+        ];
+        let z = packed(&d, &files);
+        let mut b = fs::read(&z).unwrap();
+        let at = b.windows(64).position(|w| *w == files[2].1[..64]).unwrap();
+        b[at] ^= 1;
+        fs::write(&z, b).unwrap();
+        let e = extract::unpack(&z, &d.join("out"), None, 4, |_| {}, |_| true, &mut Made::default()).unwrap_err();
+        assert!(e.starts_with("bad.txt: "), "{e}");
+        assert_eq!(fs::read_to_string(d.join("out/a.txt")).unwrap(), "first");
+        assert_eq!(fs::read_to_string(d.join("out/A (2).txt")).unwrap(), "second");
+        assert!(!d.join("out/a (3).TXT").exists());
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn tiny_stored_blocks_flush_without_overflow() {
+        fn push_stored(dst: &mut Vec<u8>, chunk: &[u8], last: bool) {
+            dst.push(u8::from(last));
+            let len = chunk.len() as u16;
+            dst.extend_from_slice(&len.to_le_bytes());
+            dst.extend_from_slice(&(!len).to_le_bytes());
+            dst.extend_from_slice(chunk);
+        }
+        // Many 5-byte stored blocks totaling more than OUT + OUT_ROOM
+        let blocks = inflate::OUT / 5 + 200;
+        let mut z = Vec::with_capacity(blocks * 10);
+        let mut want = Vec::with_capacity(blocks * 5);
+        for i in 0..blocks {
+            let chunk = [(i & 0xFF) as u8, ((i >> 8) & 0xFF) as u8, b'x', b'y', b'z'];
+            push_stored(&mut z, &chunk, i + 1 == blocks);
+            want.extend_from_slice(&chunk);
+        }
+        let mut got = Vec::new();
+        let (crc, total) = inflate(&z[..], &mut got, &mut |_| true).unwrap();
+        assert_eq!((total, crc), (want.len() as u64, crc32(0, &want)));
+        assert_eq!(got, want);
+
+        // A fixed-Huffman block ending past OUT followed by tiny 5-byte stored blocks
+        let mut bw = huffman::BitW { acc: 0, n: 0 };
+        let mut z2 = Vec::new();
+        bw.put(&mut z2, 0, 1); // BFINAL = 0
+        bw.put(&mut z2, 1, 2); // BTYPE = 01 (fixed Huffman)
+        bw.put(&mut z2, rev_bits(0x30 + b'a' as u32, 8), 8); // literal 'a'
+        let reps = inflate::OUT / 258 + 1;
+        let len258 = rev_bits(197, 8); // symbol 285 -> length 258, 0 extra bits
+        for _ in 0..reps {
+            bw.put(&mut z2, len258, 8);
+            bw.put(&mut z2, 0, 5); // distance 1
+        }
+        bw.put(&mut z2, 0, 7); // end-of-block (symbol 256)
+        // First stored block header starts immediately after the EOB bits
+        bw.put(&mut z2, 0, 1); // BFINAL = 0
+        bw.put(&mut z2, 0, 2); // BTYPE = 00
+        bw.align(&mut z2);
+        let tail_blocks = 100usize;
+        let mut want2 = vec![b'a'; 1 + reps * 258];
+        for i in 0..tail_blocks {
+            let chunk = [b'0' + (i % 10) as u8; 5];
+            if i == 0 {
+                let len = chunk.len() as u16;
+                z2.extend_from_slice(&len.to_le_bytes());
+                z2.extend_from_slice(&(!len).to_le_bytes());
+                z2.extend_from_slice(&chunk);
+            } else {
+                push_stored(&mut z2, &chunk, i + 1 == tail_blocks);
+            }
+            want2.extend_from_slice(&chunk);
+        }
+        let mut got2 = Vec::new();
+        let (crc2, total2) = inflate(&z2[..], &mut got2, &mut |_| true).unwrap();
+        assert_eq!((total2, crc2), (want2.len() as u64, crc32(0, &want2)));
+        assert_eq!(got2, want2);
     }
 
     #[test]
@@ -380,7 +465,7 @@ mod tests {
         let files: Vec<_> = (0..60).map(|i| (format!("{}/sub/{i}.txt", i % 9), sample(3000, i))).collect();
         let calls = AtomicU32::new(0);
         let (mut made, out) = (Made::default(), d.join("out"));
-        let r = read::unpack(&packed(&d, &files), &out, None, 4, |_| {}, |_| calls.fetch_add(1, Relaxed) < 20, &mut made);
+        let r = extract::unpack(&packed(&d, &files), &out, None, 4, |_| {}, |_| calls.fetch_add(1, Relaxed) < 20, &mut made);
         assert_eq!(r, Err("cancelled".to_string()));
         assert!(fs::read_dir(&out).unwrap().count() > 0);
         made.remove();
