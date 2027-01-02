@@ -284,6 +284,7 @@
 "common_lib.ctx_label" = "Farbetikett"
 "common_lib.ctx_calc_size" = "Ordnergröße berechnen"
 "common_lib.ctx_checksum" = "SHA-256-Prüfsumme"
+"common_lib.ctx_unblock" = "Zulassen"
 "common_lib.ctx_properties" = "Eigenschaften"
 "common_lib.mod_store" = "Mod-Store"
 "common_lib.screenshot" = "Screenshot"

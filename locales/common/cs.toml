@@ -116,6 +116,7 @@
 "common_lib.ctx_label" = "Barevný štítek"
 "common_lib.ctx_calc_size" = "Spočítat velikost složky"
 "common_lib.ctx_checksum" = "Kontrolní součet SHA-256"
+"common_lib.ctx_unblock" = "Odblokovat"
 "common_lib.ctx_properties" = "Vlastnosti"
 "common_lib.cascade_windows" = "Okna na sebe"
 "common_lib.show_windows_stacked" = "Zobrazit okna nad sebou"

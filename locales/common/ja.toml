@@ -284,6 +284,7 @@
 "common_lib.ctx_label" = "カラーラベル"
 "common_lib.ctx_calc_size" = "フォルダーサイズを計算"
 "common_lib.ctx_checksum" = "SHA-256 チェックサム"
+"common_lib.ctx_unblock" = "ブロック解除"
 "common_lib.ctx_properties" = "プロパティ"
 "common_lib.mod_store" = "Mod ストア"
 "common_lib.screenshot" = "スクリーンショット"

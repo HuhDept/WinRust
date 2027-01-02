@@ -284,6 +284,7 @@
 "common_lib.ctx_label" = "Колірна мітка"
 "common_lib.ctx_calc_size" = "Обчислити розмір папки"
 "common_lib.ctx_checksum" = "Контрольна сума SHA-256"
+"common_lib.ctx_unblock" = "Розблокувати"
 "common_lib.ctx_properties" = "Властивості"
 "common_lib.mod_store" = "Магазин модів"
 "common_lib.screenshot" = "Знімки екрана"

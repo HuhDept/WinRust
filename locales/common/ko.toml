@@ -284,6 +284,7 @@
 "common_lib.ctx_label" = "색상 레이블"
 "common_lib.ctx_calc_size" = "폴더 크기 계산"
 "common_lib.ctx_checksum" = "SHA-256 체크섬"
+"common_lib.ctx_unblock" = "차단 해제"
 "common_lib.ctx_properties" = "속성"
 "common_lib.mod_store" = "모드 스토어"
 "common_lib.screenshot" = "스크린샷"

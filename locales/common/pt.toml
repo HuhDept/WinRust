@@ -284,6 +284,7 @@
 "common_lib.ctx_label" = "Etiqueta de cor"
 "common_lib.ctx_calc_size" = "Calcular tamanho da pasta"
 "common_lib.ctx_checksum" = "Soma de verificação SHA-256"
+"common_lib.ctx_unblock" = "Desbloquear"
 "common_lib.ctx_properties" = "Propriedades"
 "common_lib.mod_store" = "Loja de mods"
 "common_lib.screenshot" = "Captura de tela"

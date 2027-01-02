@@ -284,6 +284,7 @@
 "common_lib.ctx_label" = "تسمية لونية"
 "common_lib.ctx_calc_size" = "حساب حجم المجلد"
 "common_lib.ctx_checksum" = "مجموع اختبار SHA-256"
+"common_lib.ctx_unblock" = "إلغاء الحظر"
 "common_lib.ctx_properties" = "خصائص"
 "common_lib.mod_store" = "متجر الإضافات"
 "common_lib.screenshot" = "لقطة شاشة"

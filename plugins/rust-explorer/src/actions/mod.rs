@@ -245,6 +245,7 @@ pub(super) fn rename_new(name: Option<String>) {
 // dialogs and undo, but never wait for PerformOperations in the browser's message loop.
 
 mod as_admin;
+pub(crate) mod unblock;
 mod folder;
 pub(super) use folder::{folder_program, folder_program_label, switch_folder_program};
 mod from_zip;
@@ -315,6 +316,8 @@ pub(super) unsafe fn activate(h: HWND, p: PathBuf, is_dir: bool) {
         },
         _ => p,
     };
+    // Opening and previewing never touch the Mark of the Web: Windows keeps its origin warning until the user picks
+    // the explicit "Unblock" action in the item menu.
     let zip = (!is_dir && jobs::is_archive(&p) && p.is_file()).then(|| zip_open(desk(), zip_default_app()));
     if is_bin(&p) { let _ = std::process::Command::new(env::current_exe().unwrap_or_default()).arg("--bin").spawn(); }
     else if is_dir && desk() { folder::open_desk_folder(h, p) }
@@ -458,6 +461,17 @@ mod new_entry_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn opening_a_file_never_unblocks_it() {
+        // The normal open path must not remove the Mark of the Web (`Zone.Identifier`): only the explicit Unblock
+        // action calls `mark::unblock`. Keep this guard so a silent unblock cannot return to activate().
+        let src = include_str!("mod.rs");
+        let start = src.find("pub(super) unsafe fn activate").unwrap();
+        let end = src[start..].find("\nfn shell_open(").unwrap() + start;
+        let activate = &src[start..end];
+        assert!(!activate.contains("unblock") && !activate.contains("Zone.Identifier"));
+    }
 
     #[test]
     fn home_itself_has_no_properties_but_real_items_keep_their_verb() {

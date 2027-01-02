@@ -132,6 +132,7 @@ pub(super) fn run_quick_menu(
             cm::Item::Label => has_id(MENU_LABEL),
             cm::Item::CalcSize => has_id(MENU_CALC_SIZE),
             cm::Item::Checksum => has_id(MENU_CHECKSUM),
+            cm::Item::Unblock => has_id(MENU_UNBLOCK),
         },
     };
 
@@ -232,6 +233,7 @@ pub(super) fn run_quick_menu(
                         cm::Item::Label => spots.push(labels::append(target, &paths[0])),
                         cm::Item::CalcSize => reuse(MENU_CALC_SIZE, "\u{E9D9}"),
                         cm::Item::Checksum => reuse(MENU_CHECKSUM, "\u{E928}"),
+                        cm::Item::Unblock => reuse(MENU_UNBLOCK, "\u{E785}"),
                         cm::Item::Properties => add(MENU_PROPERTIES, "\u{E946}", properties_label()),
                     },
                 }

@@ -284,6 +284,7 @@
 "common_lib.ctx_label" = "颜色标签"
 "common_lib.ctx_calc_size" = "计算文件夹大小"
 "common_lib.ctx_checksum" = "SHA-256 校验和"
+"common_lib.ctx_unblock" = "解除锁定"
 "common_lib.ctx_properties" = "属性"
 "common_lib.mod_store" = "模组商店"
 "common_lib.screenshot" = "截图工具"

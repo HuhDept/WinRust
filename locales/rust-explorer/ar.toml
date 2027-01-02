@@ -467,6 +467,9 @@
 
 "rust_explorer.folder_name_only_in_title" = "إظهار اسم المجلد فقط في شريط العنوان"
 "rust_explorer.couldn_t_open" = "تعذر فتح “{}”"
+"rust_explorer.unblocked" = "تم إلغاء حظر “{}”."
+"rust_explorer.couldn_t_unblock" = "تعذر إلغاء حظر “{}”: {}"
+"rust_explorer.the_file_has_no_mark_of_the_web" = "الملف لا يحتوي على علامة Mark of the Web"
 "rust_explorer.control_panel" = "لوحة التحكم"
 "rust_explorer.network" = "الشبكة"
 "rust_explorer.dynamic_auto_sort" = "فرز تلقائي ديناميكي"

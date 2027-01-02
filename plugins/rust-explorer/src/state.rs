@@ -287,6 +287,7 @@ pub(crate) const MENU_SHORTCUT_DESKTOP: u32 = 0x9038;
 pub(crate) const MENU_BG_FULL: u32 = 0x9039;
 pub(crate) const MENU_NEW_FENCE: u32 = 0x903B;
 pub(crate) const MENU_CHECKSUM: u32 = 0x901F;
+pub(crate) const MENU_UNBLOCK: u32 = 0x9029;
 pub(crate) const MENU_LABEL: u32 = 0x9020;
 pub(crate) const MENU_PS_RUN: u32 = 0x9021;
 pub(crate) const MENU_LOCATION_WIN: u32 = 0x9022;

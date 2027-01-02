@@ -284,6 +284,7 @@
 "common_lib.ctx_label" = "Etykieta koloru"
 "common_lib.ctx_calc_size" = "Oblicz rozmiar folderu"
 "common_lib.ctx_checksum" = "Suma kontrolna SHA-256"
+"common_lib.ctx_unblock" = "Odblokuj"
 "common_lib.ctx_properties" = "Właściwości"
 "common_lib.mod_store" = "Sklep z modami"
 "common_lib.screenshot" = "Zrzuty ekranu"
