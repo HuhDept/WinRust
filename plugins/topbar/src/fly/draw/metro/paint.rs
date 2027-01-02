@@ -28,7 +28,12 @@ pub(crate) unsafe fn paint_start_metro(
     let q_empty = q.is_empty();
     let p = pal();
     let mp = metro_palette(p, style().light());
-    let (pw, ph) = (sc(w), sc(h));
+    let mut cr: RECT = zeroed();
+    let (pw, ph) = if !FH.get().is_null() && GetClientRect(FH.get(), &mut cr) != 0 && cr.right > 0 && cr.bottom > 0 {
+        (cr.right, cr.bottom)
+    } else {
+        (sc(w), sc(h))
+    };
     let t = sc(1).max(1);
 
     // Flat Metro background (0 px corners); add crisp 1 px border in floating panel mode.

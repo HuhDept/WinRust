@@ -238,6 +238,15 @@ pub(super) unsafe fn place_at_bar(k: Kind, bar_hwnd: HWND, bar: RECT, top: bool)
     settle(k, x, y, w, h);
 }
 
+/// Disables Windows 11 DWM rounded corners and outer border when fullscreen Metro Start is shown,
+/// so the window covers every physical pixel of the monitor without gaps or rims.
+pub(super) unsafe fn apply_metro_full_dwm(hw: HWND) {
+    let square: i32 = 1; // DWMWCP_DONOTROUND
+    let _ = windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute(hw, 33, &square as *const i32 as _, 4);
+    let none: u32 = 0xFFFF_FFFE; // DWMWA_COLOR_NONE
+    let _ = windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute(hw, 34, &none as *const u32 as _, 4);
+}
+
 /// The open panel's window at its place (x, y) on another monitor, in that monitor's size.
 pub(super) unsafe fn settle(k: Kind, x: i32, y: i32, w: i32, h: i32) {
     let hw = FH.get();
@@ -250,6 +259,7 @@ pub(super) unsafe fn settle(k: Kind, x: i32, y: i32, w: i32, h: i32) {
         let rgn = if k == Kind::Start && crate::start_win7() { start_region(w, h) } else if k == Kind::Start && crate::start_metro() { CreateRectRgn(0, 0, w, h) } else { CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(winrust_common::style::MENU_CORNER_D), rr(winrust_common::style::MENU_CORNER_D)) };
         SetWindowRgn(hw, rgn, 1);
     }
+    if full { apply_metro_full_dwm(hw); }
     InvalidateRect(hw, null(), 0);
 }
 
@@ -298,7 +308,25 @@ pub(super) fn wifi_resize_deferred(now: u64, until: u64) -> bool {
 
 /// Preserve the monitor and the edge the flyout was attached to, including during its slide-in.
 pub(super) unsafe fn resize_state_panel(hw: HWND, k: Kind) {
-    let (w, h) = (sc(size(k).0), sc(size(k).1));
+    let full = settle_asserts_topmost(k, crate::start_metro_full());
+    let (w, h) = if full {
+        let mut mi: MONITORINFO = zeroed();
+        mi.cbSize = size_of::<MONITORINFO>() as u32;
+        if GetMonitorInfoW(MonitorFromWindow(hw, MONITOR_DEFAULTTONEAREST), &mut mi) != 0 {
+            let (ml, mt, sw, sh, lw, lh) = metro_full_geometry(
+                [mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right, mi.rcMonitor.bottom],
+                SCALE.get(),
+            );
+            metro::set_screen_logical(lw, lh);
+            FIN.set((ml, mt));
+            FIN_TOP.set(true);
+            (sw, sh)
+        } else {
+            (sc(size(k).0), sc(size(k).1))
+        }
+    } else {
+        (sc(size(k).0), sc(size(k).1))
+    };
     let mut r: RECT = zeroed();
     if GetClientRect(hw, &mut r) == 0 || (r.right, r.bottom) == (w, h) { return; }
     if k == Kind::Wifi {
@@ -321,12 +349,14 @@ pub(super) unsafe fn resize_state_panel(hw: HWND, k: Kind) {
     FIN.set((x, y));
     // the glass does not rise as it fades in, and cuts its own corners (liquid.rs)
     let glass = fly_glass(k);
-    let offset = if glass || (k == Kind::Start && crate::start_metro_full()) || !winrust_common::motion::enabled() { 0 } else { ((1.0 - opening_opacity(now_ms())) * sc(14) as f32) as i32 };
-    SetWindowPos(hw, null_mut(), x, y + offset, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+    let offset = if glass || full || !winrust_common::motion::enabled() { 0 } else { ((1.0 - opening_opacity(now_ms())) * sc(14) as f32) as i32 };
+    let (after, z) = if full { (HWND_TOPMOST, 0) } else { (null_mut(), SWP_NOZORDER) };
+    SetWindowPos(hw, after, x, y + offset, w, h, z | SWP_NOACTIVATE);
     if !glass {
         let rgn = if k == Kind::Start && crate::start_metro() { CreateRectRgn(0, 0, w, h) } else { CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(winrust_common::style::MENU_CORNER_D), rr(winrust_common::style::MENU_CORNER_D)) };
         SetWindowRgn(hw, rgn, 1);
     }
+    if full { apply_metro_full_dwm(hw); }
 }
 
 pub(super) unsafe fn begin_state_reads(hw: HWND, k: Kind) {
