@@ -159,6 +159,7 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         WIN_EMOJI => { emoji::show(); dim::wake(hwnd); }
         0x031D => hist::on_update(hwnd), // WM_CLIPBOARDUPDATE
         hist::READ => hist::read_done(),
+        NEXT_LANG if wp == 2 => lang::flyout_chord_fallback(hwnd, lp as usize),
         NEXT_LANG => next_lang(hwnd, wp == 1),
         TILE_WINDOWS => tile_windows(), TILER => tiler::command(wp), HDR_DONE => quick::hdr_notice(hwnd, wp), ALWAYS_ON_TOP => always_on_top::toggle_foreground(hwnd),
         ALT_UP if wp == 2 => alt_close(SW.with_borrow(|(_, i)| *i)), ALT_UP => alt_done(wp == 1),

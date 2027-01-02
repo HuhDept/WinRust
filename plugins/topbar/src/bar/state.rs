@@ -54,6 +54,7 @@ pub(crate) static HOT_TASKVIEW: AtomicBool = AtomicBool::new(false); // pointer 
 pub(crate) static FULLSCREEN: AtomicBool = AtomicBool::new(false);
 pub(crate) static DESK_HIDE: AtomicBool = AtomicBool::new(false); // the desktop in front and the pointer away from the bar for 2 s
 pub(crate) static BAR: AtomicIsize = AtomicIsize::new(0); // the bar window, for the hook thread
+pub(crate) static BAR_TID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0); // bar/flyout UI thread id, for hook layout snapshots
 pub(crate) static OWN_APPBAR: AtomicIsize = AtomicIsize::new(0); // bar being registered via ABM_NEW, before BAR is stored
 pub(crate) static HOST_HWND: AtomicIsize = AtomicIsize::new(0); // our Shell_TrayWnd host, readable from any thread
 pub(crate) static CLOSING: AtomicBool = AtomicBool::new(false); // close_bar handoff to Explorer is in progress
@@ -65,7 +66,7 @@ pub(crate) const VOLUME_READ: u32 = WM_APP + 29; // posted by poll_volume's thre
 pub(crate) const BRIGHTNESS_READ: u32 = WM_APP + 30; // posted by poll_brightness_osd's thread: panel brightness and AC state
 pub(crate) const DESKTOP_CHANGED: u32 = WM_APP + 31; // posted by desk_osd watcher when the active virtual desktop changes
 pub(crate) const BRIGHTNESS_SET: u32 = WM_APP + 32; // posted by bar::wheel's worker: wheel brightness level (0..=100)
-pub(crate) const NEXT_LANG: u32 = WM_APP + 16; // posted by the keyboard hook: Win+Space (wp 1 = Shift held: previous layout)
+pub(crate) const NEXT_LANG: u32 = WM_APP + 16; // posted by the keyboard hook: Win+Space (wp 1 = Shift held; wp 2 = flyout Alt+Shift/Ctrl+Shift fallback with before-HKL in lp)
 pub(crate) const FLASH_TIMER: usize = 47; // the blink of a window asking for attention
 pub(crate) const DIM_TIMER: usize = 49; // idle taskbar dimming fade and hover poll
 pub(crate) const DIM_CHANGED: u32 = WM_APP + 28; // dim settings updated
