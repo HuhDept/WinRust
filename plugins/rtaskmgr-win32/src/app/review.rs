@@ -262,4 +262,38 @@ fn render_pages() {
     }
 }
 
+
+// Isolated synthetic process list; renders the production Processes page, never the live desktop.
+#[test]
+#[ignore = "offscreen grouping review image"]
+fn render_same_name_processes() {
+    let dir = std::path::Path::new("../../target/taskmgr-review");
+    std::fs::create_dir_all(dir).unwrap();
+    let a = fixture(1.0);
+    let mut d = a.data.borrow_mut();
+    let proc = |pid, ppid, name: &str, exe: &str| Proc {
+        pid, ppid, name: name.into(), exe: Some(exe.into()), cmd: String::new(), start_time: 0,
+        cpu: 1.5, avg: 0.0, mem: 128 << 20, commit: 0, disk: 0.0, net: 0.0, gpu: 0.0,
+        reasons: vec![], title: None, user: String::new(),
+    };
+    d.procs = vec![
+        proc(1, 0, "opera.exe", r"C:\Example\Opera\opera.exe"),
+        proc(2, 0, "opera.exe", r"C:\Example\Opera\opera.exe"),
+        proc(3, 0, "opera.exe", r"C:\Example\Opera GX\opera.exe"),
+        proc(4, 1, "msedgewebview2.exe", r"C:\Example\Edge\msedgewebview2.exe"),
+    ];
+    let mut ui = Ui::new(Page::Processes, &d.cfg);
+    ui.nav_open = true;
+    ui.th = theme(false);
+    a.ui.borrow_mut().th = ui.th;
+    ui.rows = build_rows(&d, &BuildCtx { page: Page::Processes, search: "", expanded: &ui.expanded, sort: (0, false) });
+    let (w, h) = (1100, 540);
+    let pixels = render(&a, w, h, |g| {
+        let lay = a.compute_layout(g, &ui, &d, w, h);
+        a.draw_page(g, &ui, &d, &lay, false);
+    });
+    let bytes: Vec<u8> = pixels.into_iter().flat_map(u32::to_le_bytes).collect();
+    std::fs::write(dir.join("grouping-5582.bgra"), bytes).unwrap();
+}
+
 mod interaction;
