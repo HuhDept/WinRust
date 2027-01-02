@@ -1226,3 +1226,4 @@
 "rust_settings.ctx_ext_quick_submenu" = "하위 메뉴"
 "rust_settings.ctx_use_more" = "간단한 '추가 작업' 메뉴 사용"
 "rust_settings.ctx_more_hint" = "아래 항목은 '추가 작업' 하위 메뉴에 표시됩니다. 기본 메뉴로 옮기려면 이 선 위로 행을 이동하세요."
+"rust_settings.packaged_app" = "??? ?"

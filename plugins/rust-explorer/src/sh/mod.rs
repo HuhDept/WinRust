@@ -20,6 +20,7 @@ mod menu_util;
 mod menu;
 mod ole_pump;
 mod quick_ext;
+mod modern_ext;
 mod bg_menu;
 mod drop_async;
 mod drop_menu;

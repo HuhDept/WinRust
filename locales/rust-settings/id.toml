@@ -1232,3 +1232,4 @@
 "rust_settings.ctx_ext_quick_submenu" = "Submenu"
 "rust_settings.ctx_use_more" = "Gunakan menu ringkas Tindakan lainnya"
 "rust_settings.ctx_more_hint" = "Item di bawah tampil di submenu Tindakan lainnya. Pindahkan baris ke atas garis ini untuk memasukkannya ke menu utama."
+"rust_settings.packaged_app" = "Aplikasi terpaket"

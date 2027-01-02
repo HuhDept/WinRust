@@ -1226,3 +1226,4 @@
 "rust_settings.ctx_ext_quick_submenu" = "Podmenu"
 "rust_settings.ctx_use_more" = "Użyj kompaktowego menu Więcej działań"
 "rust_settings.ctx_more_hint" = "Pozycje poniżej pojawiają się w podmenu Więcej działań. Przenieś wiersze powyżej tej linii, aby trafiły do menu głównego."
+"rust_settings.packaged_app" = "Aplikacja spakowana"

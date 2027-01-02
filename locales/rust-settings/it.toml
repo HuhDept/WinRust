@@ -1232,3 +1232,4 @@
 "rust_settings.ctx_ext_quick_submenu" = "Sottomenu"
 "rust_settings.ctx_use_more" = "Usa menu compatto Altre azioni"
 "rust_settings.ctx_more_hint" = "Le voci sotto compaiono nel sottomenu Altre azioni. Sposta le righe sopra questa linea per metterle nel menu principale."
+"rust_settings.packaged_app" = "App in pacchetto"
