@@ -24,7 +24,15 @@ pub fn srt(text: &str) -> Vec<Cue> {
         }
         out + rest
     };
-    text.replace('\r', "").split("\n\n").filter_map(|block| {
+    let text = text.replace('\r', "");
+    let mut lines: Vec<&str> = text.lines().collect();
+    // a line of spaces ends a subtitle too, when the next one follows: its time, or its number and time
+    for i in 0..lines.len() {
+        if lines[i].trim().is_empty() && lines[i + 1..].iter().take(2).any(|l| l.contains("-->")) {
+            lines[i] = "";
+        }
+    }
+    lines.join("\n").split("\n\n").filter_map(|block| {
         let mut lines = block.lines().skip_while(|l| !l.contains("-->"));
         let (a, b) = lines.next()?.split_once("-->")?;
         let body = lines.map(plain).collect::<Vec<_>>().join("\r\n");

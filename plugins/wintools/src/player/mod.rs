@@ -84,6 +84,17 @@ mod tests {
     }
 
     #[test]
+    fn a_line_of_spaces_also_ends_a_subtitle() {
+        let cue = |s: i64, text: &str| (s * TICKS, (s + 1) * TICKS, text.to_string());
+        for blank in ["", " ", "\t ", "\u{a0}"] {
+            let text = format!("1\r\n00:00:01,000 --> 00:00:02,000\r\na\r\n{blank}\r\n2\r\n00:00:03,000 --> 00:00:04,000\r\nb\r\n{blank}\r\n00:00:05,000 --> 00:00:06,000\r\nc\r\n{blank}\r\n");
+            assert_eq!(srt(&text).iter().map(|c| (c.0, c.1, c.2.trim_end().to_string())).collect::<Vec<_>>(), [cue(1, "a"), cue(3, "b"), cue(5, "c")], "{blank:?}");
+        }
+        // inside a subtitle it only moves the text down
+        assert_eq!(srt("1\n00:00:01,000 --> 00:00:02,000\na\n \nb\nc"), [cue(1, "a\r\n \r\nb\r\nc")]);
+    }
+
+    #[test]
     fn current_row_tracks_file_and_list_changes() {
         use super::state::{CURRENT, Track, set_current, set_list};
 
