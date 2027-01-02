@@ -1,6 +1,7 @@
 //! Security sub-page row builders (Threats, Firewall, App & Browser, Device, History).
 
-use super::defender::{def_snapshot, read_defender, read_threats};
+use super::defender::{def_snapshot, read_defender};
+use super::history::{History, State, read_threats};
 use super::ops::{hvci_needs_restart, is_admin};
 use super::status::{
     cfa_on, edge_pua_on, edge_smartscreen_on, fw_domain, fw_private, fw_public, health, hvci_on,
@@ -143,11 +144,12 @@ pub(crate) fn rows() -> Vec<Row> {
                 Row::Header(tr!("rust_settings.recent_detections_2").into()),
             ];
             match &*THREATS.lock().unwrap() {
-                Some(list) if list.is_empty() => rows.push(Row::Info(tr!("rust_settings.no_threats_found").into(), String::new())),
-                Some(list) => {
+                Some(History::Unavailable) => rows.push(Row::Info(tr!("rust_settings.protection_history_unavailable").into(), String::new())),
+                Some(History::List(list)) if list.is_empty() => rows.push(Row::Info(tr!("rust_settings.no_threats_found").into(), String::new())),
+                Some(History::List(list)) => {
                     for th in list {
-                        let value = format!("{}  ·  {}", th.date, th.action);
-                        rows.push(if th.quarantined {
+                        let value = if th.date.is_empty() { th.state.label().into() } else { format!("{}  ·  {}", th.date, th.state.label()) };
+                        rows.push(if th.state == State::Quarantined && !th.path.is_empty() {
                             let file = th.path.rsplit('\\').next().unwrap_or("");
                             Row::Item(format!("{}  ·  {file}", th.name), value, Cmd::Restore(th.path.clone()))
                         } else {
@@ -160,7 +162,7 @@ pub(crate) fn rows() -> Vec<Row> {
                 }
                 None => {
                     read_threats();
-                    rows.push(Row::Info(tr!("rust_settings.reading_the_log").into(), String::new()));
+                    rows.push(Row::Info(tr!("rust_settings.loading").into(), String::new()));
                 }
             }
             rows

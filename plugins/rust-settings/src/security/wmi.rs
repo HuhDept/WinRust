@@ -34,6 +34,25 @@ pub(super) fn wmi_first(svc: &windows::Win32::System::Wmi::IWbemServices, wql: &
     }
 }
 
+/// Every object of the query; None when the provider refuses it or fails on the way.
+pub(super) fn wmi_all(svc: &windows::Win32::System::Wmi::IWbemServices, wql: &str) -> Option<Vec<windows::Win32::System::Wmi::IWbemClassObject>> {
+    use windows::{
+        Win32::System::Wmi::{WBEM_FLAG_FORWARD_ONLY, WBEM_FLAG_RETURN_IMMEDIATELY, WBEM_INFINITE},
+        core::BSTR,
+    };
+    unsafe {
+        let e = svc.ExecQuery(&BSTR::from("WQL"), &BSTR::from(wql), WBEM_FLAG_FORWARD_ONLY | WBEM_FLAG_RETURN_IMMEDIATELY, None).ok()?;
+        let mut out = vec![];
+        loop {
+            let mut objs = [None];
+            let mut n = 0;
+            e.Next(WBEM_INFINITE, &mut objs, &mut n).ok().ok()?;
+            let [Some(o)] = objs else { return Some(out) };
+            out.push(o);
+        }
+    }
+}
+
 pub(super) fn wmi_get(o: &windows::Win32::System::Wmi::IWbemClassObject, prop: &str) -> Option<windows::Win32::System::Variant::VARIANT> {
     use windows::Win32::System::Variant::VARIANT;
     let mut v = VARIANT::default();

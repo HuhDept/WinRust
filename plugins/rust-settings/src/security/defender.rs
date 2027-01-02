@@ -1,4 +1,4 @@
-//! Defender state/threat polling, toggle actions, exclusions, and restore commands.
+//! Defender state polling, toggle actions, exclusions, and restore commands.
 
 use super::ops::{
     dispatch_op, hvci_needs_restart, is_defender_uri, is_hvci_running_services, quote_win_arg,
@@ -55,46 +55,6 @@ pub(super) fn read_defender() {
 pub(super) fn def_snapshot() -> Option<DefState> {
     DEF.lock().unwrap().clone()
 }
-
-/// The newest detections out of `wevtutil ... /f:xml` (newest event first; one detection logs several events).
-pub(super) fn parse(xml: &str) -> Vec<Threat> {
-    let (mut seen, mut out) = (vec![], vec![]);
-    for event in xml.split("<Event ").skip(1) {
-        let data = |name: &str| {
-            let start = format!("<Data Name='{name}'>");
-            let v = event.split_once(&start).and_then(|x| x.1.split_once("</Data>")).map_or("", |x| x.0);
-            v.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&apos;", "'").replace("&amp;", "&")
-        };
-        let id = data("Detection ID");
-        if id.is_empty() || seen.contains(&id) || out.len() == 8 {
-            continue;
-        }
-        seen.push(id);
-        let date: String = data("Detection Time").chars().take(10).collect();
-        let path = data("Path");
-        // one detection may list several things ("file:_a; process:_..."): the first is the file
-        let first = path.split("; ").next().unwrap_or("");
-        out.push(Threat { name: data("Threat Name"), date, action: data("Action Name"), quarantined: data("Action ID") == "2", path: first.split_once(":_").map_or(first, |x| x.1).to_string() });
-    }
-    out
-}
-
-pub(super) fn read_threats() {
-    if READING.swap(true, SeqCst) {
-        return;
-    }
-    std::thread::spawn(|| {
-        use std::os::windows::process::CommandExt;
-        let exe = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_default()).join(r"System32\wevtutil.exe");
-        let args = ["qe", "Microsoft-Windows-Windows Defender/Operational", "/q:*[System[(EventID=1116 or EventID=1117)]]", "/c:100", "/rd:true", "/f:xml", "/uni:true"];
-        let xml = std::process::Command::new(exe).args(args).creation_flags(NO_WINDOW).output().map_or_else(|_| vec![], |o| o.stdout);
-        let wide: Vec<u16> = xml.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
-        *THREATS.lock().unwrap() = Some(parse(&String::from_utf16_lossy(&wide)));
-        READING.store(false, SeqCst);
-        ping();
-    });
-}
-
 
 pub(crate) fn open_uri(hwnd: HWND, uri: &str) {
     if !is_defender_uri(uri) {

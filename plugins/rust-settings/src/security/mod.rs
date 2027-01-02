@@ -14,7 +14,7 @@ use std::{
 
 static BUSY: AtomicBool = AtomicBool::new(false);
 /// The threat history; None until it is read (again).
-static THREATS: Mutex<Option<Vec<Threat>>> = Mutex::new(None);
+static THREATS: Mutex<Option<history::History>> = Mutex::new(None);
 static READING: AtomicBool = AtomicBool::new(false);
 /// Cached Defender status & preferences; None until read on a background thread.
 static DEF: Mutex<Option<DefState>> = Mutex::new(None);
@@ -88,15 +88,6 @@ struct DefState {
     exclusions: Option<Vec<String>>,
 }
 
-#[derive(Debug, PartialEq)]
-struct Threat {
-    name: String,
-    date: String,
-    action: String,
-    quarantined: bool,
-    path: String,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum SecOp {
     Firewall { profile: u8, on: bool }, // 1 domain, 2 private, 4 public
@@ -155,6 +146,7 @@ pub(super) fn forget() {
 
 mod cards;
 mod defender;
+mod history;
 mod icons;
 mod ops;
 mod paint;
@@ -174,17 +166,7 @@ pub(super) use status::{edge_smartscreen_on, pua_on};
 mod tests {
     use super::*;
     use super::cards::*;
-    use super::defender::*;
     use super::ops::*;
-
-    #[test]
-    fn one_row_per_detection_with_its_latest_action() {
-        let event = |id: &str, action: &str| format!("<Event xmlns='x'><EventData><Data Name='Detection ID'>{id}</Data><Data Name='Detection Time'>2026-12-10T13:31:22Z</Data><Data Name='Threat Name'>Trojan:A&amp;B</Data><Data Name='Path'>file:_C:\\x.dll</Data><Data Name='Action Name'>{action}</Data><Data Name='Action ID'>2</Data></EventData></Event>");
-        let got = parse(&(event("1", "Quarantine") + &event("1", "Not Applicable") + &event("2", "Remove")));
-        assert_eq!(got.len(), 2);
-        assert_eq!(got[0], Threat { name: "Trojan:A&B".into(), date: "2026-12-10".into(), action: "Quarantine".into(), quarantined: true, path: r"C:\x.dll".into() });
-        assert!(parse("").is_empty());
-    }
 
     #[test]
     fn parse_op_accepts_only_allowlisted_ops_and_ranges() {

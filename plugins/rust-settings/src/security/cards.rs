@@ -1,6 +1,7 @@
 //! Security home grid: card definitions, responsive layout, hit-testing, and clicks.
 
-use super::defender::{def_snapshot, open_uri, read_defender, read_threats};
+use super::defender::{def_snapshot, open_uri, read_defender};
+use super::history::{History, State, read_threats};
 use super::ops::hvci_needs_restart;
 use super::status::{
     fw_domain, fw_private, fw_public, health_code, hvci_on, hvci_running, smartscreen_on,
@@ -36,11 +37,11 @@ pub(super) fn shown_cards() -> Rc<Vec<CardInfo>> {
     c
 }
 
-/// No card asks for attention (old entries of the history aside); None until Defender has answered.
+/// No card asks for attention; None until Defender has answered.
 pub(crate) fn all_good() -> Option<bool> {
     let list = cards();
     def_snapshot()?;
-    Some(!list.iter().any(|c| c.badge == Badge::Warn && c.target != CardTarget::View(SecView::History)))
+    Some(!list.iter().any(|c| c.badge == Badge::Warn))
 }
 
 pub(super) fn cards() -> Vec<CardInfo> {
@@ -78,9 +79,9 @@ pub(super) fn cards() -> Vec<CardInfo> {
     };
     let threats = THREATS.lock().unwrap();
     let (hist_badge, hist_sub) = match threats.as_ref() {
-        Some(list) if list.is_empty() => (Badge::Ok, recent_detections_text(0)),
-        Some(list) => (Badge::Warn, recent_detections_text(list.len())),
-        None => (Badge::None, tr!("rust_settings.view_latest_protection_actions").to_string()),
+        Some(History::List(list)) if list.iter().any(|t| t.state == State::Active) => (Badge::Warn, tr!("rust_settings.action_needed").to_string()),
+        Some(History::List(list)) => (Badge::Ok, recent_detections_text(list.len())),
+        Some(History::Unavailable) | None => (Badge::None, tr!("rust_settings.view_latest_protection_actions").to_string()),
     };
     let ok_sub = tr!("rust_settings.no_action_needed");
     vec![
