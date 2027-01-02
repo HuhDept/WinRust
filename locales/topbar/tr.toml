@@ -985,3 +985,4 @@
 "topbar.uploading_the_screenshot" = "Ekran görüntüsü yükleniyor…"
 
 "topbar.tray_overflow_hint" = "Gizli tepsi simgelerinde yönergeleri göster"
+"topbar.rs_shell_missing_recovery" = "rs-shell.exe bulunamıyor. Antivirüs yazılımınız (Microsoft Defender gibi) bunu kaldırmış olabilir.\n\nMasaüstünüzün ve başlangıç uygulamalarınızın çalışmaya devam etmesi için WinRust, Gezgin değişimini kapattı ve Windows Gezgini'ni geri yükledi.\n\nWinRust masaüstünü yeniden kullanmak için rs-shell.exe dosyasını geri yükleyin veya WinRust'ı yeniden kurun."

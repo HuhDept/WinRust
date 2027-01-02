@@ -985,3 +985,4 @@
 "topbar.undo_show_windows_stacked" = "창 세로로 쌓기 취소"
 
 "topbar.tray_overflow_hint" = "숨겨진 트레이 아이콘에 안내 표시"
+"topbar.rs_shell_missing_recovery" = "rs-shell.exe를 찾을 수 없습니다. 백신 프로그램(예: Microsoft Defender)이 제거했을 수 있습니다.\n\n바탕 화면과 시작 프로그램이 계속 작동하도록 WinRust가 탐색기 대체를 끄고 Windows 탐색기를 복원했습니다.\n\nWinRust 바탕 화면을 다시 사용하려면 rs-shell.exe를 복원하거나 WinRust를 다시 설치하세요."

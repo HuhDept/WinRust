@@ -985,3 +985,4 @@
 "topbar.volume_2" = "Hlasitost"
 
 "topbar.tray_overflow_hint" = "Zobrazit pokyny u skrytých ikon"
+"topbar.rs_shell_missing_recovery" = "Soubor rs-shell.exe chybí. Možná ho odstranil váš antivirový program (například Microsoft Defender).\n\nWinRust vypnul nahrazení Průzkumníka a obnovil Průzkumníka Windows, aby vaše plocha a aplikace po spuštění dál fungovaly.\n\nPokud chcete znovu používat plochu WinRust, obnovte rs-shell.exe nebo přeinstalujte WinRust."
