@@ -27,7 +27,7 @@ mod tests {
     const WIN_E: u32 = (8 << 16) | b'E' as u32;
     const CUSTOM: u32 = (3 << 16) | b'E' as u32;
     const WIN_D: u32 = (8 << 16) | b'D' as u32;
-    const fn message(chord: u32) -> u32 { (chord << 16) | (chord >> 16) }
+    const fn message(chord: u32) -> u32 { chord.rotate_right(16) }
 
     #[test]
     fn disabled_default_yields_but_explicit_remap_still_works() {
