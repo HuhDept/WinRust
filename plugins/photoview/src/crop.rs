@@ -1,6 +1,6 @@
 //! Interactive crop overlay with free-angle rotation (Nomacs-style: drag to select, drag outside to rotate).
 use crate::{
-    APP,
+    APP, canvas_dims,
     crop_save::{CropRect, save_crop},
     view, wide,
 };
@@ -84,12 +84,13 @@ fn client_size(hwnd: HWND) -> (f64, f64) {
     (rc.right as f64, rc.bottom as f64)
 }
 
+/// A point of the window in pixels of the picture, which is laid out below the title bar.
 fn screen_to_img(hwnd: HWND, sx: i32, sy: i32) -> Option<(f64, f64, f64, i32, i32)> {
-    let (cw, ch) = client_size(hwnd);
+    let (top, cw, ch) = canvas_dims(hwnd);
     APP.with_borrow(|a| {
         let i = a.img.as_ref()?;
         let (z, vx, vy) = view(a, cw, ch)?;
-        Some(((sx as f64 - vx) / z, (sy as f64 - vy) / z, z, i.w, i.h))
+        Some(((sx as f64 - vx) / z, (sy as f64 - top - vy) / z, z, i.w, i.h))
     })
 }
 
@@ -296,15 +297,15 @@ pub(crate) fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LR
     }
 }
 
-/// Draws the darkened crop scrim, rotated selection frame, corner handles, and status hint.
-pub(crate) unsafe fn draw(mem: HDC, cw: i32, ch: i32) {
+/// Draws the darkened crop scrim, rotated selection frame, corner handles, and status hint. `top`: height of the title bar.
+pub(crate) unsafe fn draw(mem: HDC, cw: i32, ch: i32, top: i32) {
     let (is_active, rect) = CROP.with_borrow(|c| (c.active, c.rect));
     if !is_active {
         return;
     }
     let Some((z, vx, vy, dpi, font)) = APP.with_borrow(|a| {
-        let (z, vx, vy) = view(a, cw as f64, ch as f64)?;
-        Some((z, vx, vy, a.dpi.max(96), a.font))
+        let (z, vx, vy) = view(a, cw as f64, (ch - top).max(1) as f64)?;
+        Some((z, vx, vy + top as f64, a.dpi.max(96), a.font))
     }) else {
         return;
     };
@@ -365,7 +366,7 @@ pub(crate) unsafe fn draw(mem: HDC, cw: i32, ch: i32) {
         DrawTextW(mem, wide_hud.as_ptr(), -1, &mut trc, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
         let pw = (trc.right - trc.left + pad * 2).min(cw - pad * 2).max(0);
         let px0 = (cw - pw) / 2;
-        let py0 = 12 * dpi / 96;
+        let py0 = top + 12 * dpi / 96;
         if pw > 0 {
         let pill_bg = CreateSolidBrush(0x0024_2222);
         let pill_rc = RECT { left: px0, top: py0, right: px0 + pw, bottom: py0 + pill_h };
@@ -427,6 +428,24 @@ mod tests {
             let next = corners[(i + 1) % 4];
             assert_eq!(hit_test(r, (x + next.0) * 0.5, (y + next.1) * 0.5, 5.0), Hit::Edge(i));
         }
+    }
+
+    #[test]
+    fn the_pointer_marks_what_is_under_it_below_the_title_bar() {
+        // never shown; the picture is placed by the size of a real window
+        let hwnd = unsafe { CreateWindowExW(0, wide("STATIC").as_ptr(), wide("").as_ptr(), WS_POPUP, 0, 0, 800, 600, null_mut(), null_mut(), null_mut(), null()) };
+        assert!(!hwnd.is_null());
+        for (w, h) in [(3000, 4000), (4000, 2000), (100, 50)] {
+            APP.with_borrow_mut(|a| a.img = Some(std::sync::Arc::new(crate::decode::Img { w, h, bgra: vec![] })));
+            let (top, cw, ch) = canvas_dims(hwnd);
+            let (z, x, y) = APP.with_borrow(|a| view(a, cw, ch)).unwrap();
+            for (ix, iy) in [(0.0, 0.0), (w as f64, h as f64)] {
+                let (gx, gy, ..) = screen_to_img(hwnd, (x + ix * z).round() as i32, (top + y + iy * z).round() as i32).unwrap();
+                assert!((gx - ix).abs() <= 1.0 / z && (gy - iy).abs() <= 1.0 / z, "{w}x{h}: {ix},{iy} became {gx},{gy}");
+            }
+        }
+        APP.with_borrow_mut(|a| a.img = None);
+        unsafe { DestroyWindow(hwnd) };
     }
 
     #[test]
