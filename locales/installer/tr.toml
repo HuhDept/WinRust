@@ -346,7 +346,7 @@
 "installer.update_complete" = "Güncelleme tamamlandı"
 "installer.usage_plugin_launcher_install_plugin_all" = "Kullanım: plugin-launcher install <plugin>...|all [--wintools <list>] --dry-run --json"
 "installer.could_not_write_the_install_preview" = "Kurulum önizlemesi yazılamadı: {error}"
-"installer.usage_plugin_launcher_list_install_plugi" = "kullanım: plugin-launcher list | install <plugin>...|all [--wintools <list>] --yes | update <plugin>|all [--wintools <list>] | uninstall <plugin> | rollback --yes [--settings] | try [minutes] [--lang en|ru|ja|pt|zh|cs|es|de|fr|tr|zh-TW|ko|uk|ar|pl]"
+"installer.usage_plugin_launcher_list_install_plugi" = "kullanım: plugin-launcher list | install <plugin>...|all [--wintools <list>] --yes | update <plugin>|all [--wintools <list>] | uninstall <plugin> | rollback --yes [--settings] | try [minutes] [--lang en|ru|ja|pt|zh|cs|es|de|fr|tr|zh-TW|ko|uk|ar|pl|id|nl|it|lo]"
 "installer.stub" = "taslak"
 "installer.uninstall_first_it_needs" = "önce {} kaldırın: {n} gerektiriyor"
 "installer.install_winrust_over_this_replaces_local" = "WinRust {new}, {old} üzerine kurulsun mu? Bu işlem yerel derlemelerin yerini alır."

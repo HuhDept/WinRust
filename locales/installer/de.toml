@@ -2,7 +2,7 @@
 "installer.unknown_plugin" = "unbekanntes Plugin: {n}"
 "installer.could_not_write_the_install_preview" = "Installationsvorschau konnte nicht geschrieben werden: {error}"
 "installer.language" = "Sprache: {}"
-"installer.usage_plugin_launcher_list_install_plugi" = "Verwendung: plugin-launcher list | install <Plugin>...|all [--wintools <Liste>] --yes | update <Plugin>|all [--wintools <Liste>] | uninstall <Plugin> | rollback --yes [--settings] | try [Minuten] [--lang en|ru|ja|pt|zh|cs|es|de|fr|tr|zh-TW|ko|uk|ar|pl]"
+"installer.usage_plugin_launcher_list_install_plugi" = "Verwendung: plugin-launcher list | install <Plugin>...|all [--wintools <Liste>] --yes | update <Plugin>|all [--wintools <Liste>] | uninstall <Plugin> | rollback --yes [--settings] | try [Minuten] [--lang en|ru|ja|pt|zh|cs|es|de|fr|tr|zh-TW|ko|uk|ar|pl|id|nl|it|lo]"
 "installer.stub" = "Platzhalter"
 "installer.installed" = "installiert"
 "installer.not_installed" = "nicht installiert"

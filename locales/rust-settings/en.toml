@@ -1225,5 +1225,5 @@
 "rust_settings.ctx_ext_quick_off" = "Off"
 "rust_settings.ctx_ext_quick_menu" = "In menu"
 "rust_settings.ctx_ext_quick_submenu" = "Submenu"
-"rust_settings.ctx_use_more" = "Use compact More actions menu"
 "rust_settings.ctx_more_hint" = "Items below appear in the More actions submenu. Move rows above this line to put them in the main menu."
+"rust_settings.packaged_app" = "Packaged app"

@@ -154,6 +154,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         menu::item(sort, 12, "\u{E7C3}", tr!("rust_explorer.sort_icons_by_type"), false);
         menu::item(sort, 10, "\u{E9D9}", tr!("rust_explorer.sort_icons_by_size"), false);
         menu::submenu(m, "\u{E8CB}", tr!("rust_explorer.sort_by"), sort);
+
         let view = CreatePopupMenu();
         let sizes = CreatePopupMenu();
         // Explorer's three names, plus the step between that only we have
@@ -175,28 +176,35 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         menu::item(view, 69, "\u{E8CB}", tr!("rust_explorer.dynamic_auto_sort"), desk::autosort::enabled());
         let lbl = if icons_hidden() { tr!("rust_explorer.show_desktop_icons") } else { tr!("rust_explorer.hide_desktop_icons") };
         menu::item(view, 7, "\u{E7B3}", lbl, false);
-        menu::item(view, 45, "\u{E74D}", tr!("rust_explorer.show_recycle_bin"), bin_shown());
-        menu::item(view, 68, "\u{E7F4}", tr!("rust_explorer.show_system_icons"), system_icons_shown());
-        menu::item(view, 63, "\u{E74D}", ask_delete::label(), ask_delete::on());
-        menu::item(view, 70, "\u{E74D}", ask_delete::permanent_default_label(), ask_delete::permanent_default_yes());
         menu::item(view, viewmode::ICONS_ONLY, "\u{E8A5}", icons_only::label(), icons_only::on());
         menu::item(view, viewmode::SHORTCUT_ARROWS, "\u{E8A7}", desk_arrow::label(), desk_arrow::shown());
-        menu::item(view, 44, "\u{E790}", tr!("rust_explorer.use_winrust_theme_for_icon_menus"), desktop_menu_theme().exists());
-        let program = folder_program();
-        menu::item(view, 64, "\u{E8B7}", &folder_program_label(program.as_deref()), program.is_some());
-        menu::item(view, 57, "\u{E712}", full_menu_label(), full_menu_marker().exists());
         menu::submenu(m, "\u{E890}", tr!("rust_explorer.view"), view);
+
         layouts_menu.append(m, layouts::Store::local());
         apps.append(m);
         menu::sep(m);
         menu::item(m, 4, "\u{E72C}", tr!("rust_explorer.refresh"), false);
-        if disk.is_some() { menu::item(m, 6, "\u{EDA2}", tr!("rust_explorer.disk_usage_winrust_disk"), false); }
+
+        let more = CreatePopupMenu();
+        menu::item(more, 56, "\u{E710}", new_fence_label(), false);
+        if disk.is_some() { menu::item(more, 6, "\u{EDA2}", tr!("rust_explorer.disk_usage_winrust_disk"), false); }
+        menu::item(more, 35, "\u{E7F4}", tr!("rust_explorer.display_settings"), false);
+        menu::item(more, 36, "\u{E771}", tr!("rust_explorer.personalize"), false);
+        menu::submenu(m, "\u{E712}", tr!("rust_explorer.more_actions"), more);
+
+        let options = CreatePopupMenu();
+        menu::item(options, 45, "\u{E74D}", tr!("rust_explorer.show_recycle_bin"), bin_shown());
+        menu::item(options, 68, "\u{E7F4}", tr!("rust_explorer.show_system_icons"), system_icons_shown());
+        menu::item(options, 63, "\u{E74D}", ask_delete::label(), ask_delete::on());
+        menu::item(options, 70, "\u{E74D}", ask_delete::permanent_default_label(), ask_delete::permanent_default_yes());
+        menu::item(options, 44, "\u{E790}", tr!("rust_explorer.use_winrust_theme_for_icon_menus"), desktop_menu_theme().exists());
+        let program = folder_program();
+        menu::item(options, 64, "\u{E8B7}", &folder_program_label(program.as_deref()), program.is_some());
+        menu::item(options, 57, "\u{E712}", full_menu_label(), full_menu_marker().exists());
+        menu::submenu(m, "\u{E713}", tr!("rust_explorer.desktop_options"), options);
+
+        menu::sep(m);
         menu::item(m, 5, "\u{E946}", tr!("rust_explorer.properties"), false);
-        menu::sep(m);
-        menu::item(m, 56, "\u{E710}", new_fence_label(), false);
-        menu::sep(m);
-        menu::item(m, 35, "\u{E7F4}", tr!("rust_explorer.display_settings"), false);
-        menu::item(m, 36, "\u{E771}", tr!("rust_explorer.personalize"), false);
         menu::sep(m);
         menu::item(m, MENU_MORE as usize, "\u{E712}", more_label(), false);
     }

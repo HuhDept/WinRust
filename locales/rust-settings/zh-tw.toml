@@ -1225,5 +1225,5 @@
 "rust_settings.ctx_ext_quick_off" = "關閉"
 "rust_settings.ctx_ext_quick_menu" = "功能表中"
 "rust_settings.ctx_ext_quick_submenu" = "子功能表"
-"rust_settings.ctx_use_more" = "使用精簡的「更多動作」功能表"
 "rust_settings.ctx_more_hint" = "下方項目會顯示在「更多動作」子功能表中。若要放回主功能表，請將列移到這條線上方。"
+"rust_settings.packaged_app" = "封裝應用程式"

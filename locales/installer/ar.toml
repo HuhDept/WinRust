@@ -1,7 +1,7 @@
 "installer.unknown_plugin" = "مكوّن إضافي غير معروف: {n}"
 "installer.could_not_write_the_install_preview" = "تعذر كتابة معاينة التثبيت: {error}"
 "installer.language" = "اللغة: {}"
-"installer.usage_plugin_launcher_list_install_plugi" = "الاستخدام: plugin-launcher list | install <plugin>...|all [--wintools <list>] --yes | update <plugin>|all [--wintools <list>] | uninstall <plugin> | rollback --yes [--settings] | try [minutes] [--lang en|ru|ja|pt|zh|cs|es|de|fr|tr|zh-TW|ko|uk|ar|pl]"
+"installer.usage_plugin_launcher_list_install_plugi" = "الاستخدام: plugin-launcher list | install <plugin>...|all [--wintools <list>] --yes | update <plugin>|all [--wintools <list>] | uninstall <plugin> | rollback --yes [--settings] | try [minutes] [--lang en|ru|ja|pt|zh|cs|es|de|fr|tr|zh-TW|ko|uk|ar|pl|id|nl|it|lo]"
 "installer.stub" = "بديل مؤقت"
 "installer.installed" = "مثبّت"
 "installer.not_installed" = "غير مثبّت"

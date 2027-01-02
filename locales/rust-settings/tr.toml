@@ -1225,5 +1225,5 @@
 "rust_settings.ctx_ext_quick_off" = "Kapalı"
 "rust_settings.ctx_ext_quick_menu" = "Menüde"
 "rust_settings.ctx_ext_quick_submenu" = "Alt menü"
-"rust_settings.ctx_use_more" = "Kompakt Diğer eylemler menüsünü kullan"
 "rust_settings.ctx_more_hint" = "Aşağıdaki öğeler Diğer eylemler alt menüsünde görünür. Ana menüye almak için satırları bu çizginin üstüne taşıyın."
+"rust_settings.packaged_app" = "Paketlenmiş uygulama"

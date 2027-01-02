@@ -223,7 +223,7 @@
 "installer.usage_plugin_launcher_install_plugin_all" = "사용법: plugin-launcher install <plugin>...|all [--wintools <list>] --dry-run --json"
 "installer.unknown_plugin" = "알 수 없는 플러그인: {n}"
 "installer.could_not_write_the_install_preview" = "설치 미리 보기를 쓸 수 없습니다: {error}"
-"installer.usage_plugin_launcher_list_install_plugi" = "사용법: plugin-launcher list | install <plugin>...|all [--wintools <list>] --yes | update <plugin>|all [--wintools <list>] | uninstall <plugin> | rollback --yes [--settings] | try [minutes] [--lang en|ru|ja|pt|zh|cs|es|de|fr|tr|zh-TW|ko|uk|ar|pl]"
+"installer.usage_plugin_launcher_list_install_plugi" = "사용법: plugin-launcher list | install <plugin>...|all [--wintools <list>] --yes | update <plugin>|all [--wintools <list>] | uninstall <plugin> | rollback --yes [--settings] | try [minutes] [--lang en|ru|ja|pt|zh|cs|es|de|fr|tr|zh-TW|ko|uk|ar|pl|id|nl|it|lo]"
 "installer.stub" = "스텁"
 "installer.installed" = "설치됨"
 "installer.not_installed" = "설치되지 않음"

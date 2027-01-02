@@ -2,7 +2,7 @@
 "installer.unknown_plugin" = "невідомий плагін: {n}"
 "installer.could_not_write_the_install_preview" = "Не вдалося записати попередній перегляд установлення: {error}"
 "installer.language" = "Мова: {}"
-"installer.usage_plugin_launcher_list_install_plugi" = "використання: plugin-launcher list | install <плагін>...|all [--wintools <список>] --yes | update <плагін>|all [--wintools <список>] | uninstall <плагін> | rollback --yes [--settings] | try [хвилин] [--lang en|ru|ja|pt|zh|cs|es|de|fr|tr|zh-TW|ko|uk|ar|pl]"
+"installer.usage_plugin_launcher_list_install_plugi" = "використання: plugin-launcher list | install <плагін>...|all [--wintools <список>] --yes | update <плагін>|all [--wintools <список>] | uninstall <плагін> | rollback --yes [--settings] | try [хвилин] [--lang en|ru|ja|pt|zh|cs|es|de|fr|tr|zh-TW|ko|uk|ar|pl|id|nl|it|lo]"
 "installer.stub" = "заглушка"
 "installer.installed" = "установлено"
 "installer.not_installed" = "не встановлено"
