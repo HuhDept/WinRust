@@ -269,7 +269,7 @@ impl Parser<'_> {
 /// f64 holds exactly is shown rounded, not with digits that are wrong.
 fn num(x: f64) -> String {
     let a = x.abs();
-    if a != 0.0 && (a < 1e-4 || a > 9_007_199_254_740_991.0) {
+    if a != 0.0 && !(1e-4..=9_007_199_254_740_991.0).contains(&a) {
         let s = format!("{:e}", format!("{x:.14e}").parse().unwrap_or(x));
         return s.replace('e', "*10^");
     }
