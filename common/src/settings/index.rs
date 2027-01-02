@@ -72,6 +72,17 @@ pub fn rank(words: &[&str], label: &str, section: &str, page: &str) -> Option<u8
     (own > 0 && words.iter().all(|w| label.contains(w) || around.contains(w))).then_some(2)
 }
 
+fn label_matches_typo1(words: &[&str], label: &str) -> bool {
+    let folded = fold(label);
+    words.iter().all(|w| {
+        folded.contains(*w)
+            || (w.chars().count() >= 4
+                && folded
+                    .split(|c: char| !c.is_alphanumeric())
+                    .any(|part| !part.is_empty() && crate::apps::is_typo1_ci(part, w)))
+    })
+}
+
 /// The settings that answer `query`, the closest first, `max` at most.
 pub fn find(entries: Vec<Entry>, query: &str, max: usize) -> Vec<Entry> {
     let query = fold(query);
@@ -79,7 +90,17 @@ pub fn find(entries: Vec<Entry>, query: &str, max: usize) -> Vec<Entry> {
     if words.is_empty() {
         return vec![];
     }
-    let mut hits: Vec<(u8, Entry)> = entries.into_iter().filter_map(|e| Some((rank(&words, &e.name, &format!("{} {}", e.card, e.section), &e.title)?, e))).collect();
+    let mut hits: Vec<(u8, Entry)> = entries
+        .iter()
+        .filter_map(|e| Some((rank(&words, &e.name, &format!("{} {}", e.card, e.section), &e.title)?, e.clone())))
+        .collect();
+    if hits.is_empty() {
+        hits = entries
+            .into_iter()
+            .filter(|e| label_matches_typo1(&words, &e.name))
+            .map(|e| (3, e))
+            .collect();
+    }
     hits.sort_by_key(|h| h.0); // stable: the order of the pages stays
     hits.into_iter().take(max).map(|h| h.1).collect()
 }

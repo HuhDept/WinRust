@@ -29,6 +29,40 @@ pub(crate) fn full_path(idx: &Index, drive: char, mut rec: u32) -> String {
     format!("{drive}:\\{}", parts.join("\\"))
 }
 
+/// Bounded 1-typo check on a file name for an already-lowercase query of 4+ chars.
+/// Prefilters with the pigeonhole principle (one half must match verbatim) so misses stay fast.
+fn typo1_name_matches(name: &str, t: &str) -> bool {
+    let tc = t.chars().count();
+    if tc < 4 {
+        return false;
+    }
+    if t.is_ascii() && name.is_ascii() {
+        if name.len() + 1 < t.len() {
+            return false;
+        }
+        let mid = t.len() / 2;
+        if !contains_ci(name, &t[..mid]) && !contains_ci(name, &t[mid..]) {
+            return false;
+        }
+    }
+    let lower = name.to_lowercase();
+    if lower.chars().count() + 1 < tc {
+        return false;
+    }
+    let stem = strip_app_ext(&lower);
+    if winrust_common::apps::is_typo1_ci(stem, t) || winrust_common::apps::is_typo1_ci(&lower, t) {
+        return true;
+    }
+    stem.split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .any(|w| {
+            winrust_common::apps::is_typo1_ci(w, t)
+                || w.char_indices()
+                    .nth(tc)
+                    .is_some_and(|(end, _)| winrust_common::apps::is_typo1_ci(&w[..end], t))
+        })
+}
+
 /// Case-insensitive `name.contains(t)` for an already-lowercase `t`. Names are scanned millions of times
 /// per query, so the ASCII case (nearly all names) must not allocate.
 pub(crate) fn contains_ci(name: &str, t: &str) -> bool {
@@ -155,6 +189,36 @@ pub(crate) fn query_page(idx: &Index, drive: char, terms: &[String], rules: &[Ex
         let (rank, stem) = hit_key(n, rank_by);
         Some((places.kind(rec, n), rank, stem, rec))
     });
+    // Fallback 1: for multi-word plain queries that match no single file name, let terms match the parent folder name too
+    // (requiring at least one term in the file name itself so a folder name does not dump all of its files).
+    if hits.is_empty() && wild.is_empty() && plain.len() > 1 {
+        hits = idx.par_filter_map(|rec, n| {
+            let parent_name = idx.get(rec).and_then(|(p, _)| idx.get(p)).map(|(_, pn)| pn)?;
+            let mut in_name = false;
+            for t in &plain {
+                if term_matches(n, t) {
+                    in_name = true;
+                } else if !term_matches(parent_name, t) {
+                    return None;
+                }
+            }
+            if !in_name || (!rules.is_empty() && !folders.shows(rec)) {
+                return None;
+            }
+            let (rank, stem) = hit_key(n, rank_by);
+            Some((places.kind(rec, n), rank.saturating_add(3), stem, rec))
+        });
+    }
+    // Fallback 2: when exact and parent-folder passes find nothing, run a bounded 1-typo check on plain 4+ char terms.
+    if hits.is_empty() && wild.is_empty() && !plain.is_empty() && plain.iter().all(|t| !t.starts_with('*') && t.chars().count() >= 4) {
+        hits = idx.par_filter_map(|rec, n| {
+            if !plain.iter().all(|t| term_matches(n, t) || typo1_name_matches(n, t)) || (!rules.is_empty() && !folders.shows(rec)) {
+                return None;
+            }
+            let (rank, stem) = hit_key(n, rank_by);
+            Some((places.kind(rec, n), rank.saturating_add(4), stem, rec))
+        });
+    }
     let total = hits.len();
     if offset >= total { return (Vec::new(), total); }
     let first = first_answer(&hits);
@@ -296,5 +360,21 @@ mod hit_key_tests {
                 assert_eq!(hit_key(n, t), lowered(n, t), "{n:?} {t:?}");
             }
         }
+    }
+
+    #[test]
+    fn multi_word_parent_folder_and_typo_fallbacks_work() {
+        let mut idx = Index::new();
+        idx.insert(1, 0, "Taxes");
+        idx.insert(2, 1, "report.pdf");
+        idx.insert(3, 0, "Discord.exe");
+        let find = |q: &str| -> Vec<String> {
+            let terms: Vec<String> = q.split_whitespace().map(str::to_lowercase).collect();
+            query(&idx, 'C', &terms, &[]).0.into_iter().map(|p| p[3..].to_string()).collect()
+        };
+        assert_eq!(find("taxes report"), vec![r"Taxes\report.pdf".to_string()]);
+        assert_eq!(find("discrod"), vec!["Discord.exe".to_string()]);
+        // Short queries never trigger typo fallback
+        assert!(find("dsc").is_empty());
     }
 }
