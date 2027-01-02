@@ -62,9 +62,13 @@ pub(super) unsafe fn align(bar: HWND, m: HWND, origin: POINT, w: i32, h: i32, sy
 pub(super) unsafe fn detach(m: HWND, target: HWND) {
     let slot = SLOT.get();
     if slot.is_null() { return; }
-    if GetParent(m) == slot && SetParent(m, target).is_null() { return; }
-    SLOT.set(null_mut());
     LAST.set(None);
+    if GetParent(m) == slot {
+        // SetParent preserves the screen position. Undo our translation first when Argus switches sides.
+        SetWindowPos(slot, null_mut(), 0, 0, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        if SetParent(m, target).is_null() { return; }
+    }
+    SLOT.set(null_mut());
     DestroyWindow(slot);
 }
 
@@ -81,6 +85,42 @@ mod tests {
         }
         assert_eq!(position(0, 2235, 84, 5, 186), None);
         assert_eq!(position(2043, 230, 84, 5, 186), None);
+    }
+
+    #[test]
+    fn moving_the_strip_to_the_left_releases_the_tray_and_undoes_the_offset() {
+        unsafe {
+            // Hidden windows only. The offset moves a tray-side strip past the middle of a narrow bar.
+            let hi = GetModuleHandleW(null());
+            let bar = CreateWindowExW(0, wide("STATIC").as_ptr(), null(), WS_POPUP, 30, 20, 800, 80, null_mut(), null_mut(), hi, null());
+            let m = CreateWindowExW(0, wide("STATIC").as_ptr(), null(), WS_CHILD, 520, 0, 140, 60, bar, null_mut(), hi, null());
+            assert!(!m.is_null());
+            ARGUS.set(m as isize);
+            HOME.set(bar as isize);
+            TRAY_KEY.set((480, 0, 800, 80));
+            align(bar, m, POINT { x: 520, y: 0 }, 140, 60, 480).unwrap();
+            follow(bar, m);
+            assert!(AT_TRAY.get());
+            assert!(SPAN.get() >= 140);
+            SetWindowPos(m, null_mut(), 8, 0, 140, 60, SWP_NOZORDER | SWP_NOACTIVATE);
+            follow(bar, m);
+            assert_eq!(GetParent(m), bar);
+            assert!(!aligned());
+            assert!(!AT_TRAY.get());
+            assert_eq!(width(), 0);
+            let mut r: RECT = zeroed();
+            assert_ne!(GetWindowRect(m, &mut r), 0);
+            assert_eq!((r.left, r.top), (38, 20));
+            SetWindowPos(m, null_mut(), 520, 0, 120, 60, SWP_NOZORDER | SWP_NOACTIVATE);
+            follow(bar, m);
+            assert!(AT_TRAY.get());
+            assert!(SPAN.get() >= 140);
+            release(bar);
+            assert_eq!(SPAN.get(), 0);
+            assert_eq!(GetParent(m), bar);
+            TRAY_KEY.set((0, 0, 0, 0));
+            DestroyWindow(bar);
+        }
     }
 
     #[test]

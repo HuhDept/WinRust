@@ -8,7 +8,8 @@
 //! would on the real taskbar. The layout reserves the strip's width the way it reserves the widgets' pills.
 //! On the way out (the bar closes, a side bar takes over, Argus took its monitor away) the monitor goes back
 //! under the taskbar it came from. Argus keeps full control of its strip: it measures, lays out, draws and
-//! re-places it itself every half second; the bar only clears the room for it.
+//! re-places it itself every half second. For a strip still tied to Explorer, the bar moves a clipped
+//! parent to line it up with the tray without changing the coordinates Argus chose (#5028).
 //!
 //! Some versions keep measuring the original Shell_TrayWnd after SetParent. When it is our hidden host,
 //! align its TrayNotifyWnd with the stand-in on the visible bar.
@@ -166,6 +167,13 @@ pub(crate) fn compact_tray(sys: i32, span: i32) -> Option<(i32, i32)> {
     tray_in_gap(sys, space, span, sc(4))
 }
 
+/// A bar fitted to its contents must not count the tray twice when it fits inside the reserved gap.
+/// Its new right edge is not known yet, so measure against the last tray anchor.
+pub(crate) fn width_with_tray(tray: i32) -> i32 {
+    let strip = width();
+    if compact_tray(TRAY_KEY.get().0, tray).is_some() { strip } else { strip + tray }
+}
+
 /// Argus places its strip either at the left end or next to the tray (#5489). Check the position
 /// it chose in its parent, before our offset: on a narrow bar the offset can take it past the middle.
 unsafe fn follow(hwnd: HWND, m: HWND) {
@@ -233,6 +241,36 @@ mod tests {
         assert_eq!(tray_in_gap(sys, 98, 84, 7), Some((2144, 2228)));
         assert_eq!(tray_in_gap(sys, 0, 84, 7), None);
         assert_eq!(tray_in_gap(sys, 108, 0, 7), None);
+    }
+
+    #[test]
+    fn fitting_the_bar_counts_the_tray_only_when_it_needs_its_own_space() {
+        let scale = SCALE.replace(1.75);
+        let sys = 2235;
+        ARGUS.set(1);
+        AT_TRAY.set(true);
+        HOME.set(2);
+        TRAY_KEY.set((sys, 0, 2300, 80));
+        SLOT_W.set(186);
+        SPAN.set(186 + 108);
+        let reserved = width();
+        if vert() {
+            assert_eq!(reserved, 0);
+        } else {
+            assert_eq!(reserved, 186 + 108 + sc(6));
+            assert_eq!(width_with_tray(84), reserved);
+            assert_eq!(width_with_tray(126), reserved + 126);
+            assert_eq!(compact_tray(sys - 1, 84), None);
+        }
+        AT_TRAY.set(false);
+        assert_eq!(width_with_tray(84), 84);
+        assert_eq!(compact_tray(sys, 84), None);
+        SPAN.set(0);
+        SLOT_W.set(0);
+        TRAY_KEY.set((0, 0, 0, 0));
+        HOME.set(0);
+        ARGUS.set(0);
+        SCALE.set(scale);
     }
 
     #[test]
@@ -306,7 +344,8 @@ mod tests {
             assert_eq!(SLOT_W.get(), 0);
             assert_eq!(tray_start(500, 600, 600), 500);
             HOST.set(null_mut());
-            AT_TRAY.set(false);
+            assert!(!AT_TRAY.get());
+            assert_eq!(SPAN.get(), 0);
             DestroyWindow(home);
             UnregisterClassW(class.as_ptr(), hi);
         }
