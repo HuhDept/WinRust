@@ -239,6 +239,13 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
         }
         }
     } else if h > scaled(16) {
+        // the clock at the right end of a pill that shows something else first; returns where that has to end
+        let clock_right = || {
+            let (left, before) = beside_clock(w, text_size(dc, fonts.semi, &time).0, zoom);
+            SelectObject(dc, fonts.semi);
+            text(dc, &time, RECT { left, top: top_pad, right: w, bottom: h }, white, DT_LEFT);
+            before
+        };
         if let Some((glyph, line1, level)) = hud {
             SelectObject(dc, fonts.glyph);
             text(dc, glyph, RECT { left: scaled(9), top: top_pad, right: scaled(33), bottom: h }, white, DT_CENTER);
@@ -262,13 +269,16 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
             text(dc, &mmss(left_ms), RECT { left: scaled(30), top: top_pad, right: w - scaled(10), bottom: h }, white, DT_CENTER);
         } else if let Some(line) = status.filter(|_| lw > (COMPACT.0 + COMPACT_STATS.0) * zoom / 2.0) {
             round_fill(dc, RECT { left: scaled(12), top: mid - scaled(4), right: scaled(20), bottom: mid + scaled(4) }, accent, scaled(8) as f32);
+            // only where the pill would show the clock without a session
+            let right = if rest_mode() == 2 || stats() { clock_right() } else { w - scaled(12) };
             SelectObject(dc, fonts.small);
-            text(dc, &line, RECT { left: scaled(28), top: top_pad, right: w - scaled(12), bottom: h }, white, DT_LEFT);
+            text(dc, &line, RECT { left: scaled(28), top: top_pad, right, bottom: h }, white, DT_LEFT);
         } else if let Some(m) = m.filter(|m| m.playing) {
-            // the clock pill with music: the equalizer on the left, the title on the right
+            // the clock pill with music: the equalizer, the title, the clock
             equalizer(dc, scaled(12), mid, phase, accent, zoom);
+            let right = clock_right();
             SelectObject(dc, fonts.small);
-            text(dc, &m.title, RECT { left: scaled(38), top: top_pad, right: w - scaled(12), bottom: h }, white, DT_LEFT);
+            text(dc, &m.title, RECT { left: scaled(38), top: top_pad, right, bottom: h }, white, DT_LEFT);
         } else if stats() && lw > (COMPACT.0 + COMPACT_STATS.0) * zoom / 2.0 {
             // the clock, then the processor, the memory and the network
             SelectObject(dc, fonts.semi);
