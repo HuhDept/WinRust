@@ -99,6 +99,8 @@ pub(crate) unsafe fn show(h: HWND, run: bool) {
     st(|s| {
         s.pins = pins;
         s.run = run;
+        s.filter = filter::Filter::All;
+        s.hot_filter = None;
         s.missing.clear();
         (s.folder, s.folder_asked) = Default::default(); // read again: it may have changed since
         s.restore_query();
@@ -143,6 +145,7 @@ pub(crate) unsafe fn hide(h: HWND) {
     st(|s| {
         if s.ta > 0.0 { s.remember(); }
         s.ta = 0.0;
+        s.hot_filter = None;
         s.edit.drag = false;
     });
     start_anim(h);
@@ -207,9 +210,27 @@ pub(crate) const WM_RESULTS: u32 = WM_APP + 8;
 pub(crate) static QUERY_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 pub(crate) static ANSWER: std::sync::Mutex<Option<(u64, Vec<String>)>> = std::sync::Mutex::new(None);
 
+pub(crate) unsafe fn set_filter(h: HWND, f: filter::Filter) {
+    let changed = st(|s| {
+        if !filter::visible(s) || s.filter == f {
+            return false;
+        }
+        s.filter = f;
+        s.menu = None;
+        s.set_stale(true);
+        true
+    });
+    if !changed {
+        return;
+    }
+    KillTimer(h, T_DEBOUNCE);
+    refresh(h);
+    InvalidateRect(h, null(), 0);
+}
+
 pub(crate) unsafe fn refresh(h: HWND) {
     use std::sync::atomic::Ordering::SeqCst;
-    let q = st(|s| String::from_utf16_lossy(&s.text));
+    let (q, active_filter) = st(|s| (String::from_utf16_lossy(&s.text), s.filter));
     let seq = QUERY_SEQ.fetch_add(1, SeqCst) + 1;
     if q.trim().is_empty() {
         return apply_recent(h);
@@ -218,27 +239,50 @@ pub(crate) unsafe fn refresh(h: HWND) {
     let mods = st(|s| s.mods.clone());
     let scripts: Vec<_> = st(|s| s.scripts.iter().map(|x| x.2.clone()).collect());
     if q.trim_start().starts_with(content::PREFIX) {
-        return search_text(h, seq, q);
+        return if matches!(active_filter, filter::Filter::All | filter::Filter::Files) {
+            search_text(h, seq, q)
+        } else {
+            apply_results(h, vec![])
+        };
     }
     std::thread::spawn(move || {
         // Pinned matches precede calculator, commands and mods so Enter opens them.
         let mut found = ask_with_layout(&q);
-        winrust_common::apps::include_system_links(&mut found, &q);
+        let need_apps = matches!(active_filter, filter::Filter::All | filter::Filter::Apps);
+        if need_apps {
+            winrust_common::apps::include_system_links(&mut found, &q);
+        }
         let pins = winrust_common::search::pins();
         let n = found.iter().take_while(|p| winrust_common::search::is_pinned(&pins, p)).count();
-        let mut res: Vec<String> = found.drain(..n).collect();
+        let pinned: Vec<String> = found.drain(..n).collect();
         // apps next, Start Menu shortcuts and Apps folder entries ranked together: Store apps (the new Outlook, Settings,
         // Calculator) have no file whose name is the app's, so only the Apps folder finds them. Among equally good
         // matches the ones launched more often (here or from Start) lead. A pinned one leads them all.
-        let catalog = winrust_common::apps::catalog(); // read before the counts are held: the first read takes a second
-        winrust_common::apps::drop_gone(&mut found);
-        let apps = winrust_common::usage::with(|used| winrust_common::apps::app_rows_by(&mut found, &catalog, &q, |n| used.get(n).copied().unwrap_or(0)));
-        let (pinned_apps, apps): (Vec<String>, Vec<String>) = apps.into_iter().partition(|p| winrust_common::search::is_pinned(&pins, p));
-        res.extend(pinned_apps);
-        res.extend(apps);
-        res.extend(quick::answers(&q, &mods, winrust_common::proc::list));
-        res.extend(mods_rt::search_rows(&q, &scripts));
-        res.extend(place::ordered(found));
+        let mut apps_rows = Vec::new();
+        if need_apps {
+            let catalog = winrust_common::apps::catalog(); // read before the counts are held: the first read takes a second
+            winrust_common::apps::drop_gone(&mut found);
+            let apps = winrust_common::usage::with(|used| winrust_common::apps::app_rows_by(&mut found, &catalog, &q, |n| used.get(n).copied().unwrap_or(0)));
+            let (pinned_apps, apps): (Vec<String>, Vec<String>) = apps.into_iter().partition(|p| winrust_common::search::is_pinned(&pins, p));
+            apps_rows.extend(pinned_apps);
+            apps_rows.extend(apps);
+        }
+        let mut extras = Vec::new();
+        if active_filter == filter::Filter::All {
+            extras.extend(quick::answers(&q, &mods, winrust_common::proc::list));
+            extras.extend(quick::settings(&q));
+            extras.extend(mods_rt::search_rows(&q, &scripts));
+        }
+        let files = if active_filter == filter::Filter::Apps { Vec::new() } else { place::ordered(found) };
+        let res = filter::apply_filter(
+            active_filter,
+            pinned,
+            apps_rows,
+            extras,
+            files,
+            |p| std::path::Path::new(p).is_dir(),
+            |p| std::path::Path::new(p).is_file(),
+        );
         if QUERY_SEQ.load(SeqCst) == seq {
             *ANSWER.lock().unwrap() = Some((seq, res));
             unsafe { PostMessageW(hw as HWND, WM_RESULTS, 0, 0) };
@@ -278,7 +322,7 @@ pub(crate) unsafe fn apply_results(h: HWND, res: Vec<String>) {
         let grown = !s.results.is_empty() && res.starts_with(&s.results);
         s.results = res;
         s.set_stale(false);
-        s.recent = false;
+        s.recent = !s.run && s.text.is_empty() && !s.results.is_empty();
         if !grown {
             s.menu = None;
             (s.top, s.sel, s.sel_f) = (0, 0, 0.0);
@@ -291,8 +335,27 @@ pub(crate) unsafe fn apply_results(h: HWND, res: Vec<String>) {
 
 /// Empty query: the files opened most recently.
 pub(crate) unsafe fn apply_recent(h: HWND) {
+    use std::sync::atomic::Ordering::SeqCst;
+    let active_filter = st(|s| s.filter);
+    if matches!(active_filter, filter::Filter::Folders | filter::Filter::Files) {
+        let seq = QUERY_SEQ.fetch_add(1, SeqCst) + 1;
+        let hw = h as isize;
+        std::thread::spawn(move || {
+            let res = filter::filter_recent(
+                active_filter,
+                recent::paths(),
+                |p| std::path::Path::new(p).is_dir(),
+                |p| std::path::Path::new(p).is_file(),
+            );
+            if QUERY_SEQ.load(SeqCst) == seq {
+                *ANSWER.lock().unwrap() = Some((seq, res));
+                unsafe { PostMessageW(hw as HWND, WM_RESULTS, 0, 0) };
+            }
+        });
+        return;
+    }
     st(|s| {
-        s.results = recent::paths();
+        s.results = filter::filter_recent(active_filter, recent::paths(), |_| false, |_| false);
         s.recent = !s.results.is_empty();
         s.menu = None;
         s.set_stale(false);

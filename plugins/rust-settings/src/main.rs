@@ -33,6 +33,7 @@ mod default_apps;
 mod disk;
 mod display;
 mod events;
+mod export;
 use events::*;
 mod ext;
 mod fields;
@@ -113,6 +114,11 @@ fn start_app_query(start: Option<usize>, arg: Option<&str>) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
+/// Whether cold launch in full mode should auto-focus the sidebar search field.
+fn should_autofocus_search(mini_active: bool, has_app_query: bool, has_modal: bool) -> bool {
+    !mini_active && !has_app_query && !has_modal
+}
+
 fn main() {
     winrust_common::crash::log_panics("rust-settings");
     let args: Vec<String> = winrust_common::launch::args().collect();
@@ -155,7 +161,10 @@ fn main() {
             std::process::exit(if k.parse().is_ok_and(ext::set_night) { 0 } else { 1 });
         }
     let arg1 = args.get(1).map(String::as_str);
-    let start = start_page(arg1);
+    // a search outside this window opens one setting
+    let wanted = args.get(2).filter(|_| arg1 == Some(winrust_common::settings::index::SETTING_ARG)).map(String::as_str);
+    let hit = wanted.and_then(export::wanted);
+    let start = hit.as_ref().map(|h| h.page).or_else(|| start_page(arg1.filter(|_| wanted.is_none())));
     let app_query = start_app_query(start, args.get(2).map(String::as_str));
     let find_bt = start == Some(BT_PAGE) && args.get(2).is_some_and(|a| a == "--find");
     let class = wide("WinRustSettings");
@@ -171,7 +180,7 @@ fn main() {
             let starting = !h.is_null() && GetLastError() == ERROR_ALREADY_EXISTS;
             let guard = (!h.is_null()).then(|| OwnedHandle::from_raw_handle(h));
             let old = FindWindowW(class.as_ptr(), null());
-            if !old.is_null() && mini::reuse(old, start, app_query.as_deref(), find_bt) { return; }
+            if !old.is_null() && mini::reuse(old, start, app_query.as_deref(), find_bt, wanted) { return; }
             if starting && old.is_null() { return; } // two quick clicks before the first window exists
             guard
         }
@@ -232,6 +241,13 @@ fn main() {
             if let Some(q) = app_query.as_deref() {
                 apply_app_query(hwnd, q);
             }
+            if let Some(hit) = hit {
+                find::open(hwnd, hit);
+            }
+        }
+        let has_modal = APP.with_borrow(|a| a.prompt.is_some() || a.pick.is_some());
+        if should_autofocus_search(mini::active(), app_query.is_some(), has_modal) {
+            sidebar::focus_search(hwnd);
         }
         if !mini::active() { SetTimer(hwnd, 2, 4000, None); SetTimer(hwnd, FILL_TIMER, 10, None); }
         let mut m: MSG = std::mem::zeroed();
@@ -419,5 +435,14 @@ mod tests {
         filter_apps(&mut c, "Portable Tool");
         assert!(!fallback_unmatched_auto_query(&mut c, &apps));
         assert_eq!(c.app_query, "portable tool");
+    }
+
+    #[test]
+    fn cold_launch_autofocus_search_requires_full_mode_without_app_query_or_modal() {
+        assert!(should_autofocus_search(false, false, false));
+        assert!(!should_autofocus_search(true, false, false));
+        assert!(!should_autofocus_search(false, true, false));
+        assert!(!should_autofocus_search(false, false, true));
+        assert!(!should_autofocus_search(true, true, true));
     }
 }

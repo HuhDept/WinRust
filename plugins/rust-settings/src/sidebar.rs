@@ -18,6 +18,7 @@ const FOOT: i32 = 62; // the user's strip at the bottom
 /// Top and bottom of the search pill.
 pub(super) const SEARCH: (i32, i32) = (92, 122);
 pub(super) const NAV_SEARCH: i32 = 102;
+const EM_SETCUEBANNER: u32 = 0x1501;
 
 /// What the pointer is over in the sidebar.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -129,6 +130,12 @@ pub(super) unsafe fn key(hwnd: HWND, k: VIRTUAL_KEY) {
     }
 }
 
+/// Whether opening or reopening Settings should auto-focus the sidebar search pill.
+#[cfg_attr(not(test), allow(dead_code))] // wired by startup/reopen auto-focus (local-15)
+pub(crate) fn should_auto_focus_search(mini_active: bool, page: Option<usize>, has_app_query: bool, modal_active: bool) -> bool {
+    !mini_active && !modal_active && !(page == Some(APPS_PAGE) && has_app_query)
+}
+
 /// Puts the cursor in the search pill.
 pub(super) unsafe fn focus_search(hwnd: HWND) {
     unsafe {
@@ -142,6 +149,8 @@ pub(super) unsafe fn focus_search(hwnd: HWND) {
             }
             SendMessageW(ed, WM_SETFONT, font as usize, 0);
             SendMessageW(ed, EM_LIMITTEXT, 100, 0);
+            let cue = wide(search_placeholder_for(lang!()));
+            SendMessageW(ed, EM_SETCUEBANNER, 1, cue.as_ptr() as LPARAM);
             EDIT_PROC.store(SetWindowLongPtrW(ed, GWLP_WNDPROC, edit_proc as *const () as isize), std::sync::atomic::Ordering::Relaxed);
         }
         SetFocus(ed);
@@ -421,5 +430,22 @@ mod tests {
             }
             DeleteDC(dc);
         }
+    }
+
+    #[test]
+    fn auto_focus_search_guard_covers_full_mini_apps_and_page_navigation() {
+        // Full mode overview and direct page navigation auto-focus sidebar search.
+        assert!(should_auto_focus_search(false, None, false, false));
+        assert!(should_auto_focus_search(false, Some(0), false, false));
+        assert!(should_auto_focus_search(false, Some(NET_PAGE), false, false));
+        assert!(should_auto_focus_search(false, Some(APPS_PAGE), false, false));
+        // Mini mode never auto-focuses sidebar search.
+        assert!(!should_auto_focus_search(true, None, false, false));
+        assert!(!should_auto_focus_search(true, Some(0), false, false));
+        // Apps with an explicit app_query keeps focus on APP_SEARCH.
+        assert!(!should_auto_focus_search(false, Some(APPS_PAGE), true, false));
+        // Active prompts, pickers, or modal states skip auto-focus.
+        assert!(!should_auto_focus_search(false, None, false, true));
+        assert!(!should_auto_focus_search(false, Some(BT_PAGE), false, true));
     }
 }

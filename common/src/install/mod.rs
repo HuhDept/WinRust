@@ -57,7 +57,8 @@ pub use transition::write_atomic;
 pub use updates::{
     RELEASE_BASE, RELEASES_FIT_CPU, check_latest_unelevated, friendly_update_error,
     is_fullscreen_or_busy, is_up_to_date, latest_stable_version, no_release_for_cpu,
-    parse_apply_uri, parse_manifest_version, parse_ver, up_to_date,
+    parse_apply_uri, parse_manifest_version, parse_ver, stable_installer_asset,
+    stable_installer_asset_for, stable_manifest_names, stable_manifest_names_for, up_to_date,
 };
 
 /// The "Installed apps" entry in HKLM: WinRust can be removed from Windows Settings even when the downloaded exe is gone (#178).
@@ -123,11 +124,11 @@ pub fn installed_version() -> Option<String> {
 
 /// Whether official GitHub releases ship native binaries for `arch` (`std::env::consts::ARCH`).
 pub const fn releases_fit_arch(arch: &str) -> bool {
-    matches!(arch.as_bytes(), b"x86_64")
+    updates::stable_manifest_names_for(arch).is_some()
 }
 
 /// Whether automatic updates are enabled given CPU release support and the `AutoUpdate` registry DWORD.
-/// Official releases are x64-only, so non-x64 builds keep automatic updates off and never enable the task.
+/// Official releases ship x64 and ARM64 binaries, so other architectures keep automatic updates off.
 pub const fn autoupdate_enabled_for(releases_fit_cpu: bool, reg_value: Option<u32>) -> bool {
     releases_fit_cpu && !matches!(reg_value, Some(0))
 }
@@ -310,7 +311,7 @@ mod tests {
     #[test]
     fn an_up_to_date_note_is_known_in_any_language() {
         assert!(is_up_to_date(&up_to_date("v0.8.9")));
-        for n in ["Up to date", "v0.8.9: up to date", "v0.8.9 : à jour", "v0.8.9：已是最新", "v0.8.9: всё актуально; v0.8.9: всё актуально"] {
+        for n in ["Up to date", "v0.8.9: up to date", "v0.8.9 : à jour", "v0.8.9：已是最新", "v0.8.9: всё актуально; v0.8.9: всё актуально", "v0.8.9: محدّث", "v0.8.9: aktualne"] {
             assert!(is_up_to_date(n), "{n}");
         }
         for n in ["", "v0.8.9: обновлено topbar.exe", "v0.8.9: up to date; topbar.exe: hash does not match the manifest", "Update available: v0.9.0", "ERROR up to date"] {
@@ -422,17 +423,21 @@ mod tests {
     }
 
     #[test]
-    fn autoupdate_policy_disables_scheduled_updates_on_non_x64_builds() {
+    fn autoupdate_policy_supports_x64_and_arm64_and_disables_other_arches() {
         assert!(releases_fit_arch("x86_64"));
-        assert!(!releases_fit_arch("aarch64"));
+        assert!(releases_fit_arch("aarch64"));
         assert!(!releases_fit_arch("x86"));
-
-        // x64: enabled by default (missing or non-zero), disabled only when registry is 0.
+        assert_eq!(stable_manifest_names_for("x86_64"), Some(("manifest.txt", "manifest.sig")));
+        assert_eq!(stable_manifest_names_for("aarch64"), Some(("manifest-arm64.txt", "manifest-arm64.sig")));
+        assert_eq!(stable_manifest_names_for("x86"), None);
+        assert_eq!(stable_installer_asset_for("x86_64"), Some("WinRust.exe"));
+        assert_eq!(stable_installer_asset_for("aarch64"), Some("WinRust-arm64.exe"));
+        assert_eq!(stable_installer_asset_for("x86"), None);
+        // Supported arch: enabled by default (missing or non-zero), disabled only when registry is 0.
         assert!(autoupdate_enabled_for(true, None));
         assert!(autoupdate_enabled_for(true, Some(1)));
         assert!(!autoupdate_enabled_for(true, Some(0)));
-
-        // ARM64 / non-x64: always disabled regardless of registry state so x64 releases cannot overwrite native binaries.
+        // Unsupported arch: always disabled regardless of registry state.
         assert!(!autoupdate_enabled_for(false, None));
         assert!(!autoupdate_enabled_for(false, Some(1)));
         assert!(!autoupdate_enabled_for(false, Some(0)));

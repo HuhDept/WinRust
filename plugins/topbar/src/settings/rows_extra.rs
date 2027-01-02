@@ -115,6 +115,7 @@ pub(super) unsafe fn windows_rows() -> Vec<Row> {
         (2, tr!("topbar.wheel_minimize_original").to_string()),
         (1, tr!("topbar.wheel_max_restore_min").to_string()),
     ], crate::wheel_window_mode() as u32, |v| crate::set_opt(Opt::WheelWindow, v)),
+    toggle(tr!("topbar.wheel_cycle_windows"), crate::opt(Opt::NoWheelCycle) == 0, || flip(Opt::NoWheelCycle)).hint(tr!("topbar.wheel_cycle_windows_hint")),
     toggle(tr!("topbar.wheel_changes_the_volume_only_over_the_s"), crate::opt(Opt::WheelVolIcon) != 0, || flip(Opt::WheelVolIcon)),
     toggle(tr!("topbar.wheel_on_the_left_half_of_the_bar_change"), crate::opt(Opt::WheelBright) != 0, || flip(Opt::WheelBright)).hint(tr!("topbar.right_half_adjusts_volume_on_a_side_bar")),
     choice(tr!("topbar.cancel_a_drag"), &[
@@ -277,7 +278,7 @@ pub(super) unsafe fn barmenu_rows() -> Vec<Row> {
             }).hint(tr!("topbar.click_to_put_it_back")));
         }
     }
-    v.push(Row::new(tr!("topbar.the_order_as_in_windows_10"), Kind::Action, |_| {
+    v.push(Row::new(tr!("topbar.reset_to_default"), Kind::Action, |_| {
         crate::barmenu::save(&crate::barmenu::default_order());
     }));
     v.push(toggle(tr!("topbar.keyboard_shortcuts_in_the_menu"), crate::opt(Opt::NoMenuHints) == 0, || flip(Opt::NoMenuHints)).hint(tr!("topbar.win_d_by_show_the_desktop_and_the_others")));

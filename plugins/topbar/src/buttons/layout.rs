@@ -35,7 +35,7 @@ fn measured(w: i32, inset: i32, thickness: i32) -> Layout {
     }
     let gap = bar_gap();
     // Keep Show Desktop at the screen edge. Only the clock and the groups to its left move.
-    let (pad, sliver) = if win7() && !vert() { (sc(6), sc(showdesk_w())) } else { (sc(6), 0) };
+    let (pad, sliver) = if showdesk_strip() { (sc(6), sc(showdesk_w())) } else { (sc(6), 0) };
     let showdesk_x = w - pad - sliver;
     let end = showdesk_x - inset;
     let clock = (end - clock_w(), end);
@@ -48,7 +48,7 @@ fn measured(w: i32, inset: i32, thickness: i32) -> Layout {
     let wid = (sys.0 - widgets::width() - argus::width(), sys.0);
     let count = tray_count();
     let span = if side_titles() { tray::Rows::side(thickness, count).height() } else { sc(24) * count as i32 };
-    let apps = (wid.0 - span, wid.0);
+    let apps = argus::compact_tray(sys.0, span).unwrap_or((wid.0 - span, wid.0));
     // a side bar, from the bottom up: power, status, tray, clock
     let (clock, power, sys, wid, apps) = if winrust_common::style::caelestia() {
         let end = w - sc(20); // room under the power button
@@ -61,7 +61,7 @@ fn measured(w: i32, inset: i32, thickness: i32) -> Layout {
     } else {
         (clock, power, sys, wid, apps)
     };
-    let row_stop = if winrust_common::style::caelestia() { clock.0 } else { apps.0 };
+    let row_stop = if winrust_common::style::caelestia() { clock.0 } else { apps.0.min(wid.0) };
     let sl = i18n::style::start_left();
     let btns_len = primary_n() as i32;
     let lead = lead_keys().len() as i32;
@@ -240,7 +240,7 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
         }
         return system_hit(d);
     }
-    if x >= l.wid.0 {
+    if x >= l.wid.0 && !(l.apps.0..l.apps.1).contains(&x) {
         return if x < l.wid.0 + widgets::meter_width() { CPU_METER } else { NONE };
     }
     if x >= l.apps.0 {

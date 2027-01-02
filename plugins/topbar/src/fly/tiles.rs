@@ -57,6 +57,10 @@ pub(super) fn visible_order(order: [u8; TILES as usize], caps: TileCaps) -> Vec<
 }
 
 pub(super) fn visible_tiles() -> Vec<u8> {
+    fold::visible(all_tiles())
+}
+
+pub(super) fn all_tiles() -> Vec<u8> {
     visible_order(order(), tile_caps())
 }
 
@@ -114,7 +118,7 @@ pub(super) fn round_rows(visible_count: usize) -> i32 {
 
 /// The first slider's row.
 pub(super) fn sl_top() -> i32 {
-    if crate::mac() { Q_ROUND_Y + Q_ROUND.1 * round_rows(visible_tiles().len()) + 6 } else { 16 + TILE_DY * tile_rows_for(visible_tiles().len()) + 4 }
+    if crate::mac() { Q_ROUND_Y + Q_ROUND.1 * round_rows(visible_tiles().len()) + 6 } else { fold::slider_top() }
 }
 
 /// Width and height of the tile in grid place `p`, unscaled.

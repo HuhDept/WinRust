@@ -7,6 +7,16 @@ pub(crate) unsafe fn text(h: HWND) -> String {
     String::from_utf16_lossy(&b[..n as usize])
 }
 
+fn is_focus_notification(id: i32, code: u32) -> bool {
+    match id {
+        LOCATION | QUERY | NAME => code == EN_SETFOCUS,
+        LIST => code == LBN_SETFOCUS,
+        TYPES => code == CBN_SETFOCUS,
+        BACK | UP | NEW | NATIVE | IDOK | IDCANCEL | PLACE..=LAST_PLACE => code == BN_SETFOCUS,
+        _ => false,
+    }
+}
+
 pub(crate) unsafe extern "system" fn wnd(h: HWND, msg: u32, wp: usize, lp: isize) -> isize {
     let state = GetWindowLongPtrW(h, GWLP_USERDATA) as *const View;
     if state.is_null() { return DefWindowProcW(h,msg,wp,lp); }
@@ -14,7 +24,30 @@ pub(crate) unsafe extern "system" fn wnd(h: HWND, msg: u32, wp: usize, lp: isize
     match msg {
         WM_NCDESTROY => { SetWindowLongPtrW(h, GWLP_USERDATA, 0); }
         WM_CLOSE => { PostMessageW(h, ACTION, IDCANCEL as _, 0); return 0; }
-        WM_COMMAND => { PostMessageW(h, ACTION, wp, 0); return 0; }
+        WM_COMMAND => {
+            if lp != 0 && is_focus_notification((wp & 0xFFFF) as i32, (wp >> 16) as u32) && IsChild(h, lp as HWND) != 0 {
+                v.saved_focus.set(lp as HWND);
+            }
+            PostMessageW(h, ACTION, wp, 0);
+            return 0;
+        }
+        WM_ACTIVATE => {
+            if (wp & 0xFFFF) == WA_INACTIVE as usize {
+                let focused = GetFocus();
+                if !focused.is_null() && IsChild(h, focused) != 0 {
+                    v.saved_focus.set(focused);
+                }
+            }
+        }
+        WM_SETFOCUS => {
+            let target = v.saved_focus.get();
+            if !target.is_null() && IsWindow(target) != 0 && IsChild(h, target) != 0
+                && IsWindowVisible(target) != 0 && IsWindowEnabled(target) != 0
+            {
+                SetFocus(target);
+                return 0;
+            }
+        }
         WM_DPICHANGED if lp != 0 => {
             let (dpi, r) = ((wp & 0xFFFF) as i32, &*(lp as *const RECT));
             v.dpi.set(dpi);
@@ -113,7 +146,7 @@ pub(crate) unsafe fn controls(h: HWND,v:&View, filters:&[(&str,&str)]) -> bool {
     let button = WS_TABSTOP | BS_OWNERDRAW as u32;
     add(BACK,"BUTTON","←",button);
     add(UP,"BUTTON","↑",button);
-    let edit = WS_TABSTOP|WS_BORDER|ES_AUTOHSCROLL as u32;
+    let edit = WS_TABSTOP|WS_BORDER|(ES_AUTOHSCROLL|ES_NOHIDESEL) as u32;
     let search=tr!("rust_explorer.search");
     let filename=if filters.is_empty() {
         tr!("rust_explorer.folder")
@@ -235,7 +268,7 @@ mod tests {
             let (instance,class)=(GetModuleHandleW(null()),w("PickerScaleTest"));
             RegisterClassW(&WNDCLASSW { lpfnWndProc:Some(wnd),hInstance:instance,lpszClassName:class.as_ptr(),..Default::default() });
             let h=CreateWindowExW(0,class.as_ptr(),null(),WS_POPUP,0,0,860,570,null_mut(),null_mut(),instance,null());
-            let view=View { dpi:Cell::new(96),fonts:Cell::new(fonts(96)),surface:CreateSolidBrush(0),rows:RefCell::default(),visible:RefCell::default() };
+            let view=View { dpi:Cell::new(96),fonts:Cell::new(fonts(96)),surface:CreateSolidBrush(0),rows:RefCell::default(),visible:RefCell::default(),saved_focus:Cell::new(null_mut()) };
             SetWindowLongPtrW(h,GWLP_USERDATA,&view as *const _ as _);
             assert!(controls(h,&view,&[("All","*.*")]));
             // the list's left edge in the window, the height of its rows, and whether every control has the font in use
@@ -250,6 +283,48 @@ mod tests {
             let to=RECT { left:5,top:6,right:5+1290,bottom:6+855 };
             SendMessageW(h,WM_DPICHANGED,144|144<<16,&to as *const _ as _);
             assert_eq!(state(),(246,45,true));
+            SetWindowLongPtrW(h,GWLP_USERDATA,0);
+            DestroyWindow(h);
+        }
+    }
+
+    #[test]
+    fn external_activation_preserves_edit_selection_and_restores_child_focus() {
+        unsafe {
+            let (instance,class)=(GetModuleHandleW(null()),w("PickerFocusRestoreTest"));
+            RegisterClassW(&WNDCLASSW { lpfnWndProc:Some(wnd),hInstance:instance,lpszClassName:class.as_ptr(),..Default::default() });
+            let h=CreateWindowExW(0,class.as_ptr(),null(),WS_POPUP,0,0,860,570,null_mut(),null_mut(),instance,null());
+            let view=View { dpi:Cell::new(96),fonts:Cell::new(fonts(96)),surface:CreateSolidBrush(0),rows:RefCell::default(),visible:RefCell::default(),saved_focus:Cell::new(null_mut()) };
+            SetWindowLongPtrW(h,GWLP_USERDATA,&view as *const _ as _);
+            assert!(controls(h,&view,&[("All","*.*")]));
+
+            for id in [LOCATION, QUERY, NAME] {
+                let style = GetWindowLongW(GetDlgItem(h, id), GWL_STYLE) as u32;
+                assert_ne!(style & ES_NOHIDESEL as u32, 0, "edit control {id} must keep selection visible when unfocused");
+            }
+
+            let location = GetDlgItem(h, LOCATION);
+            SetWindowTextW(location, w(r"C:\Example\Folder").as_ptr());
+            SendMessageW(location, EM_SETSEL, 0, -1);
+            // Simulate EN_SETFOCUS recording the active edit even if an external clipboard popup (e.g. Ditto)
+            // steals focus via AttachThreadInput before WM_ACTIVATE(WA_INACTIVE) arrives.
+            SendMessageW(h, WM_COMMAND, (LOCATION as usize) | ((EN_SETFOCUS as usize) << 16), location as isize);
+            assert_eq!(view.saved_focus.get(), location);
+
+            SendMessageW(h, WM_ACTIVATE, WA_INACTIVE as usize, 0);
+            assert_eq!(view.saved_focus.get(), location, "deactivation after foreign AttachThreadInput focus steal must keep recorded child");
+
+            let mut start = 0u32;
+            let mut end = 0u32;
+            SendMessageW(location, EM_GETSEL, &mut start as *mut u32 as usize, &mut end as *mut u32 as isize);
+            assert_eq!((start, end), (0, 17), "path selection must remain intact for paste");
+
+            // Disabled saved control is safely skipped instead of failing SetFocus.
+            EnableWindow(location, 0);
+            let skipped = SendMessageW(h, WM_SETFOCUS, 0, 0);
+            assert_eq!(skipped, 0);
+            EnableWindow(location, 1);
+
             SetWindowLongPtrW(h,GWLP_USERDATA,0);
             DestroyWindow(h);
         }

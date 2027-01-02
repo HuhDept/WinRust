@@ -3,29 +3,31 @@
 use super::*;
 use super::feed::lock_state;
 
-/// The pointer over the island, in window px. An open island keeps a margin around it and the strip up to the screen
+/// The surface the pointer is over, and where on it in window px. An open island keeps a margin around it and the strip up to the screen
 /// edge. A closed one that shows something (a change, the clock, a countdown) takes its own rectangle and that strip;
 /// the line at rest, or nothing at all, takes a short stretch of the very edge of the screen: the place a pointer
 /// thrown at the top of the screen lands in, and nothing else is there.
-pub(super) unsafe fn pointer_in(hwnd: HWND, open: bool) -> Option<(i32, i32)> {
+pub(super) unsafe fn pointer_in(hwnd: HWND, open: bool) -> Option<(HWND, i32, i32)> {
     let mut p: POINT = zeroed();
     GetCursorPos(&mut p);
     let offset = edge_y() - crate::barmon::top();
-    let (shown, tall) = ST.with_borrow(|s| (s.shown, s.h >= 12.0));
+    let (shown, h, rest, active) = ST.with_borrow(|s| (s.shown, s.h, s.rest.h, s.active));
     let mut result = None;
     screens::each(hwnd, |surface, area| {
         let edge = area[1] + offset;
+        let takes = screens::takes(active, surface);
+        let (open, tall) = (open && takes, (if takes { h } else { rest }) >= 12.0);
         if shown && (open || tall) {
             let mut r: RECT = zeroed();
             GetWindowRect(surface, &mut r);
             let m = if open { sc(8) } else { 0 };
             if p.x >= r.left - m && p.x < r.right + m && p.y >= edge && p.y < r.bottom + m {
-                result = Some((p.x - r.left, p.y - r.top));
+                result = Some((surface, p.x - r.left, p.y - r.top));
             }
         } else {
             let cx = area[0] + (area[2] - area[0]) / 2;
             if (p.x - cx).abs() <= sc(70) && p.y >= edge && p.y < edge + sc(6).max(4) {
-                result = Some((-1, -1));
+                result = Some((surface, -1, -1));
             }
         }
     });
@@ -48,23 +50,29 @@ pub(super) unsafe fn button_at(x: i32, y: i32) -> Option<(RECT, Btn)> {
 }
 
 pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if seek::message(h, msg, lp) { return 0; }
     match msg {
         WM_TIMER if wp == TIMER => {
             let t = now();
             let screen = screen();
             let fs = screen != Screen::Free;
             // The pointer is asked for, not waited for: the window takes no mouse messages while clicks go through it.
-            let (was_open, alert, track_alert) = ST.with_borrow(|s| {
+            let (was_open, alert, track_alert, active) = ST.with_borrow(|s| {
                 let hud = s.hud.as_ref();
-                (s.hover || s.pinned, s.shown && hud.is_some(), hud.is_some_and(|h| h.glyph == G_NOTE))
+                (s.hover || s.pinned, s.shown && hud.is_some(), hud.is_some_and(|h| h.glyph == G_NOTE), s.active)
             });
             agent::CAN_SHOW.store(on() && !fs, Relaxed);
             let asking = agent::lock().card.is_some() && !fs;
             let hit = if (on() || alert) && !fs { pointer_in(h, was_open || asking) } else { None };
+            // While the timeline is dragged the pointer may leave the strip; the capture keeps the island open.
+            let dragging = ST.with_borrow(|s| s.seek_drag);
+            // over another monitor's island: the open one lets go, then that one opens
+            let elsewhere = was_open && !asking && !dragging && hit.is_some_and(|(surface, ..)| !screens::takes(active, surface));
+            let hit = hit.filter(|_| !elsewhere);
             // Pause only on the actual alert. The strip above it still opens the island; a new-track notice opens into its controls.
-            let holding = alert && !track_alert && !was_open && hit.is_some_and(|(_, y)| y >= 0);
-            let over = if on() && !holding { hit } else { None };
-            let hot = over.filter(|_| was_open || asking).and_then(|(x, y)| button_at(x, y)).map(|(_, b)| b);
+            let holding = alert && !track_alert && !was_open && hit.is_some_and(|(_, _, y)| y >= 0);
+            let over = if dragging { Some((active, 0, 0)) } else if on() && !holding { hit } else { None };
+            let hot = over.filter(|_| was_open || asking).and_then(|(_, x, y)| button_at(x, y)).map(|(_, b)| b);
             // a pressed button is a drag (a window carried to the top edge) or a click meant for what is under the line
             // (a click on the open island never gets here as one: it is open already)
             let pressed = GetAsyncKeyState(1) < 0 || GetAsyncKeyState(2) < 0;
@@ -102,7 +110,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                     }
                 }
                 let quiet = t.saturating_sub(if over.is_some() { s.moved } else { s.left });
-                if s.pinned && !stays_open(over.is_some(), quiet, true) {
+                if s.pinned && (elsewhere || !stays_open(over.is_some(), quiet, true)) {
                     s.pinned = false;
                 }
                 let hover = if s.hover {
@@ -115,8 +123,12 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                     over.is_some() && !s.block && !pressed && t.saturating_sub(s.enter) >= dwell_ms()
                 };
                 let mut c = s.hover != hover || s.hot != hot;
+                if let Some((surface, ..)) = over.filter(|_| hover && !s.hover && !s.pinned) {
+                    (s.active, s.last_rest) = (surface, 0); // it opens here only
+                }
                 (s.hover, s.hot) = (hover, hot);
                 if asking {
+                    s.active = null_mut(); // on every monitor
                     (s.hover, s.pinned, s.hot, s.fg, s.fg_set) = (false, false, None, null_mut(), false); // the card is all there is until it is answered
                 } else if s.hover || s.pinned {
                     let fg = GetForegroundWindow();
@@ -130,7 +142,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 } else {
                     (s.fg, s.fg_set) = (null_mut(), false);
                 }
-                (c, over.is_some() && !s.hover && !s.block, s.hover || s.pinned || asking)
+                (c, over.is_some() && !s.hover && !s.block, s.hover || s.pinned || asking || s.seek_drag)
             });
             set_through(h, !open);
             if ST.with_borrow(|s| t.saturating_sub(s.last_watch) >= 80) {
@@ -223,7 +235,7 @@ pub(super) unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPA
                 Some((_, Btn::Prev)) => crate::quick::media(0),
                 Some((_, Btn::Play)) => crate::quick::media(1),
                 Some((_, Btn::Next)) => crate::quick::media(2),
-                Some((r, Btn::Seek)) => crate::quick::seek(((x - r.left) as f32 / (r.right - r.left).max(1) as f32).clamp(0.0, 1.0)),
+                Some((r, Btn::Seek)) => seek::begin(h, x, r),
                 Some((r, Btn::Level)) => crate::status::set_volume(super::dashboard::level_at(&r, y)),
                 Some((_, Btn::Mute)) => {
                     toggle_mute();

@@ -4,7 +4,7 @@ use super::paint::{buttons, count, inside, matches, rc, search_rect, title};
 use super::{window, *};
 use crate::{put, warn, SORT_ASC, SORT_COL};
 use std::collections::HashSet;
-use windows_sys::Win32::{Graphics::Gdi::*, System::LibraryLoader::GetModuleHandleW, UI::{Controls::*, Input::KeyboardAndMouse::SetFocus, Shell::*, WindowsAndMessaging::*}};
+use windows_sys::Win32::{Graphics::Gdi::*, System::LibraryLoader::GetModuleHandleW, UI::{Controls::*, Input::KeyboardAndMouse::{IsWindowEnabled, SetFocus}, Shell::*, WindowsAndMessaging::*}};
 use winrust_common::{tr, trf};
 
 /// The bin has one window: a second click brings it to the front. Whether that was done; else this process opens it, and
@@ -44,6 +44,20 @@ pub fn run() {
         crate::ui::show_painted(h, || { ShowWindow(h, SW_SHOWNORMAL); });
         let mut msg: MSG = std::mem::zeroed();
         while winrust_common::msg::next(&mut msg) {
+            if (msg.message == WM_KEYDOWN || msg.message == WM_SYSKEYDOWN)
+                && !h.is_null() && GetAncestor(msg.hwnd, GA_ROOT) == h && IsWindowEnabled(h) != 0
+            {
+                let mods = winrust_common::shortcuts::current_mods();
+                if should_close_on_key(
+                    winrust_common::shortcuts::get(winrust_common::shortcuts::Action::ExplorerCloseTab),
+                    msg.hwnd == EDIT.get(),
+                    mods,
+                    msg.wParam as u32,
+                ) {
+                    if msg.lParam & (1 << 30) == 0 { SendMessageW(h, WM_CLOSE, 0, 0); }
+                    continue;
+                }
+            }
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
@@ -250,8 +264,36 @@ pub(super) unsafe fn layout(h: HWND) {
     InvalidateRect(h, ptr::null(), 0);
 }
 
+pub(super) fn should_close_on_key(shortcut: winrust_common::shortcuts::Shortcut, in_edit: bool, mods: u32, vk: u32) -> bool {
+    crate::handlers::allow_close_tab_globally(!in_edit, mods) && shortcut.matches(mods, vk)
+}
+
 pub(super) unsafe fn hit(h: HWND, lp: LPARAM) -> usize {
     let (x, y) = ((lp & 0xFFFF) as i16 as i32, ((lp >> 16) & 0xFFFF) as i16 as i32);
     buttons(h).into_iter().find(|(_, r)| inside(r, x, y)).map_or(0, |(id, _)| id)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn close_shortcut_closes_bin_without_stealing_plain_typing() {
+        use super::should_close_on_key;
+        use winrust_common::shortcuts::{Action, MOD_ALT, MOD_CONTROL, MOD_SHIFT, NONE, Shortcut};
+
+        let def = Action::ExplorerCloseTab.default();
+        assert!(should_close_on_key(def, false, MOD_CONTROL, 0x57));
+        assert!(should_close_on_key(def, true, MOD_CONTROL, 0x57));
+        assert!(!should_close_on_key(def, false, 0, 0x57));
+        assert!(!should_close_on_key(NONE, false, MOD_CONTROL, 0x57));
+
+        let bare = Shortcut::new(0, 0x57);
+        assert!(should_close_on_key(bare, false, 0, 0x57));
+        assert!(!should_close_on_key(bare, true, 0, 0x57));
+        let shifted = Shortcut::new(MOD_SHIFT, 0x57);
+        assert!(should_close_on_key(shifted, false, MOD_SHIFT, 0x57));
+        assert!(!should_close_on_key(shifted, true, MOD_SHIFT, 0x57));
+        let alt = Shortcut::new(MOD_ALT, 0x51);
+        assert!(should_close_on_key(alt, true, MOD_ALT, 0x51));
+    }
 }
 

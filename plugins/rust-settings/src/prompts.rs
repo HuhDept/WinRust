@@ -33,7 +33,7 @@ pub(super) unsafe fn open_prompt(hwnd: HWND, pr: Prompt) {
         let mut rc: RECT = std::mem::zeroed();
         GetClientRect(hwnd, &mut rc);
         let (dpi, font) = APP.with_borrow(|a| (a.dpi, a.fonts[0]));
-        let (_, e) = bar(rc.right, rc.bottom, dpi);
+        let e = prompt_field(rc.right, rc.bottom, dpi);
         let style = WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL as u32 | if key { ES_PASSWORD as u32 } else { 0 };
         let ed = CreateWindowExW(0, wide("EDIT").as_ptr(), null(), style, e.left, e.top, e.right - e.left, e.bottom - e.top, hwnd, null_mut(), GetModuleHandleW(null()), null());
         if ed.is_null() {
@@ -41,7 +41,6 @@ pub(super) unsafe fn open_prompt(hwnd: HWND, pr: Prompt) {
         }
         SendMessageW(ed, WM_SETFONT, font as usize, 0);
         SendMessageW(ed, EM_LIMITTEXT, limit, 0);
-        SendMessageW(ed, EM_SETMARGINS, 3, (6 * dpi / 96 * 0x10001) as isize); // left and right
         if let Prompt::Dns(prefill) | Prompt::Ipv4(prefill) = &pr
             && !prefill.is_empty() {
                 SetWindowTextW(ed, wide(prefill).as_ptr());

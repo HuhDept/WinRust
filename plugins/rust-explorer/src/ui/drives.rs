@@ -21,6 +21,7 @@ pub(crate) fn wsl_distros() -> Vec<String> {
     out
 }
 
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Drive { pub(crate) root: String, pub(crate) title: String, pub(crate) kind: &'static str, pub(crate) cap: Option<(u64, u64)>, pub(crate) icon: SHSTOCKICONID, pub(crate) sys: i32 } // sys: the row's icon in the system image list (the drive's own, else the stock one), -1 = none
 
 thread_local! {
@@ -59,9 +60,9 @@ pub(crate) fn portable_crumbs(dir: &Path) -> Option<Vec<(String, PathBuf)>> {
     Some(out)
 }
 
-pub(crate) fn drive_inventory() -> Vec<Drive> {
-    use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW};
-    let mut drives = Vec::new();
+fn logical_drives() -> Vec<(char, String, &'static str, SHSTOCKICONID)> {
+    use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
+    let mut out = Vec::new();
     unsafe {
         let mask = GetLogicalDrives();
         for i in 0..26u32 {
@@ -77,6 +78,31 @@ pub(crate) fn drive_inventory() -> Vec<Drive> {
                 6 => (tr!("rust_explorer.ram_disk"), SIID_DRIVEFIXED),
                 _ => continue,
             };
+            out.push((letter, root, kind, icon));
+        }
+    }
+    out
+}
+
+/// Kernel-only drive list with no disk, volume, network, or shell-drive I/O: populates the
+/// sidebar and This PC immediately while `drive_inventory()` runs on a background worker.
+pub(crate) fn drive_inventory_fast() -> Vec<Drive> {
+    logical_drives().into_iter().map(|(letter, root, kind, icon)| {
+        let sys = stock_icon(icon);
+        Drive { root, title: format!("{kind} ({letter}:)"), kind, cap: None, icon, sys }
+    }).collect()
+}
+
+pub(crate) fn drive_inventory() -> Vec<Drive> {
+    use windows_sys::Win32::Storage::FileSystem::GetVolumeInformationW;
+    let mut drives = Vec::new();
+    let (mut probed_mask, mut eject_mask) = (0u32, 0u32);
+    unsafe {
+        for (letter, root, kind, icon) in logical_drives() {
+            let bit = 1u32 << (letter as u8 - b'A');
+            probed_mask |= bit;
+            if crate::context_menus::eject::probe_drive_ejectable(letter) { eject_mask |= bit; }
+            let path = w(&root);
             // Do not query a network share's metadata: an unavailable share can stall the UI.
             let mut label = [0u16; 64];
             let mut cap = None;
@@ -103,6 +129,7 @@ pub(crate) fn drive_inventory() -> Vec<Drive> {
             drives.push(Drive { root, title: format!("{name} ({letter}:)"), kind, cap, icon, sys });
         }
     }
+    crate::context_menus::eject::set_cached_masks(probed_mask, eject_mask);
     drives
 }
 
@@ -178,6 +205,34 @@ pub(crate) fn stock_icon(id: SHSTOCKICONID) -> i32 {
 
 /// The icon a drive row shows: its own, else the stock icon of its kind (both looked up once, in drive_inventory).
 pub(crate) fn drive_icon(d: &Drive) -> i32 { d.sys }
+
+/// Cached system image-list index for a drive or portable device row in This PC; -1 when unknown.
+pub(crate) fn drive_row_icon(root: &str) -> i32 {
+    DRIVES.with_borrow(|drives| drives.iter().find(|d| d.root == root).map(drive_icon))
+        .or_else(|| DEVICES.with_borrow(|devs| devs.iter().find(|d| d.path.to_str() == Some(root)).map(|d| d.icon)))
+        .unwrap_or(-1)
+}
+
+/// Re-resolves cached drive icon indices in `DRIVES` after a Shell association/image-list update
+/// without querying network shares (which could stall on an offline server).
+pub(crate) fn refresh_drive_icons() {
+    let mut changed = false;
+    DRIVES.with_borrow_mut(|drives| {
+        for d in drives.iter_mut() {
+            let sys = if d.icon == SIID_DRIVENET {
+                stock_icon(d.icon)
+            } else {
+                let own = own_icon(&w(&d.root));
+                if own >= 0 { own } else { stock_icon(d.icon) }
+            };
+            if sys >= 0 && d.sys != sys {
+                d.sys = sys;
+                changed = true;
+            }
+        }
+    });
+    if changed { nav_dirty(); }
+}
 
 /// The system image list's small icons (the same list the file list draws from).
 pub(crate) fn small_icons() -> isize {

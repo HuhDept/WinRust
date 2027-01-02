@@ -12,6 +12,21 @@ pub(crate) fn on() -> bool { COMPACT.load(Relaxed) }
 /// Turns compact spacing on or off (the marker file is the caller's job).
 pub(crate) fn set(on: bool) { COMPACT.store(on, Relaxed); }
 
+fn read_effective() -> bool {
+    crate::parse_flag_reg(
+        winrust_common::reg::get_dword(crate::EXPLORER_ADV_KEY, "UseCompactMode"),
+        crate::compact_marker().exists(),
+    )
+}
+
+pub(crate) fn load() { set(read_effective()); }
+
+/// Re-reads `Explorer\Advanced\UseCompactMode`; returns whether the compact state changed.
+pub(crate) fn reload() -> bool {
+    let now = read_effective();
+    COMPACT.swap(now, Relaxed) != now
+}
+
 /// Spacing of the folder window in logical pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Spacing {
@@ -106,4 +121,5 @@ mod tests {
         assert_eq!(metrics(true), COMPACT_SPACING);
         assert_ne!(metrics(true), metrics(false));
     }
+
 }

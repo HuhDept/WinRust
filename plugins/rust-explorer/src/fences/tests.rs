@@ -4,7 +4,7 @@
     fn fence_with(items: &[&str]) -> Fence {
         let mut s = Sheet::new("f");
         s.items = items.iter().map(|s| s.to_string()).collect();
-        Fence { sheets: vec![s], active: 0, x: 10, y: 20, w: 300, h: 260, hwnd: std::cell::Cell::new(0), sel: std::cell::RefCell::new(Selection::default()) }
+        Fence { sheets: vec![s], active: 0, x: 10, y: 20, w: 300, h: 260, locked: false, hwnd: std::cell::Cell::new(0), sel: std::cell::RefCell::new(Selection::default()) }
     }
 
     fn fence_titles(titles: &[&str]) -> Fence {
@@ -39,10 +39,11 @@
     #[test]
     fn only_a_tab_itself_is_a_drop_tab() {
         ui::set_dpi(96);
-        assert_eq!(tab_under(sc(TITLE_INSET), 2), Some(0));
-        assert_eq!(tab_under(sc(TITLE_INSET) + tab_width(0) + sc(TAB_GAP), 2), Some(1));
-        assert_eq!(tab_under(0, 2), None);
-        assert_eq!(tab_under(plus_left(2) + 1, 2), None);
+        let widths = tab_widths(&fence_titles(&["A", "B"]).sheets, 400);
+        assert_eq!(tab_under(sc(TITLE_INSET), &widths), Some(0));
+        assert_eq!(tab_under(sc(TITLE_INSET) + widths[0] + sc(TAB_GAP), &widths), Some(1));
+        assert_eq!(tab_under(0, &widths), None);
+        assert_eq!(tab_under(plus_left(&widths) + 1, &widths), None);
     }
 
     #[test]
@@ -167,20 +168,22 @@
     #[test]
     fn drop_slots_use_tab_centres_and_tear_off_fences_stay_on_screen() {
         ui::set_dpi(96);
-        let centre = |k: usize| sc(TITLE_INSET) + k as i32 * (tab_width(k) + sc(TAB_GAP)) + tab_width(k) / 2;
-        assert_eq!(tab_insert_slot(0, 3), 0);
-        assert_eq!(tab_insert_slot(centre(0), 3), 0);
-        assert_eq!(tab_insert_slot(centre(0) + 1, 3), 1);
-        assert_eq!(tab_insert_slot(centre(1) - 1, 3), 1);
-        assert_eq!(tab_insert_slot(centre(2) + 1, 3), 3);
-        assert_eq!(tab_insert_slot(10_000, 3), 3);
+        let widths = tab_widths(&fence_titles(&["Write Paper", "A", "Notes"]).sheets, 600);
+        assert_eq!(widths, [134, 64, 74]);
+        let centre = |k: usize| plus_left(&widths[..k]) + widths[k] / 2;
+        assert_eq!(tab_insert_slot(0, &widths), 0);
+        assert_eq!(tab_insert_slot(centre(0), &widths), 0);
+        assert_eq!(tab_insert_slot(centre(0) + 1, &widths), 1);
+        assert_eq!(tab_insert_slot(centre(1) - 1, &widths), 1);
+        assert_eq!(tab_insert_slot(centre(2) + 1, &widths), 3);
+        assert_eq!(tab_insert_slot(10_000, &widths), 3);
         assert_eq!(reorder_index(0, 0), None);
         assert_eq!(reorder_index(0, 1), None);
         assert_eq!(reorder_index(0, 2), Some(1));
         assert_eq!(reorder_index(2, 0), Some(0));
         assert_eq!(reorder_index(2, 2), None);
         assert_eq!(reorder_index(2, 3), None);
-        assert!(tab_marker_x(0) < tab_marker_x(1) && tab_marker_x(1) < tab_marker_x(3));
+        assert!(tab_marker_x(0, &widths) < tab_marker_x(1, &widths) && tab_marker_x(1, &widths) < tab_marker_x(3, &widths));
         assert!(!drag_passed(4, -4, 4, 4));
         assert!(drag_passed(5, 0, 4, 4));
         assert!(drag_passed(0, -5, 4, 4));
@@ -221,17 +224,17 @@
     fn minimum_width_fits_every_tab_plus_and_a_trailing_drag_gap() {
         ui::set_dpi(96);
         let (tab, gap) = (sc(64), sc(TAB_GAP));
-        let control_inset = sc(PLUS_W) + sc(PLUS_TRAILING_GAP) + sc(EDGE).max(6).max(sc(TITLE_INSET));
+        let control_inset = sc(PLUS_W) + sc(PLUS_TRAILING_GAP) + sc(24) + sc(EDGE).max(6).max(sc(TITLE_INSET));
         assert_eq!(min_fence_width(1), sc(TITLE_INSET) + tab + gap + control_inset);
         assert_eq!(min_fence_width(5), sc(TITLE_INSET) + 5 * (tab + gap) + control_inset);
         assert_eq!(min_fence_width(5) - min_fence_width(4), tab + gap);
         // at the minimum width the "+" is followed by one whole "+"-width of blank, grabbable title bar before the grip
         assert_eq!(PLUS_TRAILING_GAP, PLUS_W);
-        assert_eq!(plus_left(5) + sc(PLUS_W) + sc(PLUS_TRAILING_GAP), min_fence_width(5) - sc(EDGE));
-        assert!(plus_left(5) + sc(PLUS_W) < min_fence_width(5) - sc(EDGE));
+        assert_eq!(plus_left(&[sc(64); 5]) + sc(PLUS_W) + sc(PLUS_TRAILING_GAP), min_fence_width(5) - sc(TITLE_INSET) - sc(24));
+        assert!(plus_left(&[sc(64); 5]) + sc(PLUS_W) < min_fence_width(5) - sc(TITLE_INSET) - sc(24));
         ui::set_dpi(192);
-        assert_eq!(plus_left(5), 672);
-        assert_eq!(min_fence_width(5), 772); // old 728 + one 22-DIP "+" width at 200%
+        assert_eq!(plus_left(&[sc(64); 5]), 696);
+        assert_eq!(min_fence_width(5), 856); // old width + the lock-button reserve at 200%
     }
 
     #[test]
@@ -390,7 +393,7 @@
         let got = folder_for_drop(&sh, w, h, on_docs, is_dir).unwrap();
         assert_eq!(got.0, item_path(&sh, "docs"));
         let px = sc(sh.px());
-        assert_eq!((got.1.left, got.1.top), (x + (cw - px) / 2 + px / 2, y + sc(4) + px / 2), "the anchor is the icon graphic's centre");
+        assert_eq!((got.1.left, got.1.top), (x + (cw - px) / 2 + px / 2, y + sc(6) + px / 2), "the anchor is the icon graphic's centre");
         assert_eq!((got.1.right - got.1.left, got.1.bottom - got.1.top), (1, 1));
         sh.view = View::List;
         let got = folder_for_drop(&sh, w, h, POINT { x: PAD + 2, y: list_slot(0).0 + 2 }, is_dir).unwrap();
@@ -498,6 +501,7 @@
         let base = std::env::temp_dir().join(format!("winrust-fence-mirror-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         fs::create_dir_all(base.join("子目录")).unwrap();
+        fs::write(base.join("Desktop.INI"), b"hidden").unwrap();
         fs::write(base.join("Beta.txt"), b"b").unwrap();
         fs::write(base.join("alpha.txt"), b"a").unwrap();
         fs::write(base.join("中文.txt"), b"zh").unwrap();
@@ -668,7 +672,7 @@
         sh.scale = 100;
         sh.items = (0..30).map(|k| format!("I{k}")).collect();
         let w = 800;
-        let (_, cw, ch) = crate::desk_metrics::desktop_metrics(sh.scale);
+        let (_, cw, ch) = fence_metrics(sh.scale);
         let (cw, ch) = (sc(cw).max(1), sc(ch).max(1));
         let cols = ((w - PAD * 2) / cw).max(1) as usize;
         let top = PAD + title_h();
@@ -696,8 +700,8 @@
         let tail = POINT { x: x + cw / 2, y: y + ch / 2 };
         assert_eq!(item_at(tail, &sh, live, 9), Some(8), "the paint width resolves the tail icon to itself");
         assert_eq!(item_at(tail, &sh, stale, 9), Some(5), "a stale saved width opens another file: the double click must hit-test the live client width");
-        // sorting "healed" the drift through fit_min_width, snapping the fence to its 6-tab minimum: exactly 904 px at 192 DPI
-        assert_eq!(min_fence_width(6), 904);
+        // sorting "healed" the drift through fit_min_width, snapping the fence to its 6-tab minimum: exactly 992 px at 192 DPI
+        assert_eq!(min_fence_width(6), 992);
         assert!(stale < min_fence_width(6) && min_fence_width(6) < live, "the minimum sits between the stale and the live width, so the sort both healed the click and resized the fence");
     }
 
@@ -743,10 +747,10 @@
         let (x, y, cw, ch) = icon_slot(0, w, sh.scale);
         let ipx = sc(sh.px());
         // Icon view: center of the icon hits, far side/corner blank space misses
-        assert_eq!(item_at(POINT { x: x + cw / 2, y: y + sc(4) + ipx / 2 }, &sh, w, 1), Some(0));
+        assert_eq!(item_at(POINT { x: x + cw / 2, y: y + sc(6) + ipx / 2 }, &sh, w, 1), Some(0));
         assert_eq!(item_at(POINT { x: x + 1, y: y + 1 }, &sh, w, 1), None);
         assert_eq!(item_at(POINT { x: x + cw - 1, y: y + ch - 1 }, &sh, w, 1), None);
-        assert_eq!(item_at(POINT { x: w - 20, y: y + sc(4) + ipx / 2 }, &sh, w, 1), None);
+        assert_eq!(item_at(POINT { x: w - 20, y: y + sc(6) + ipx / 2 }, &sh, w, 1), None);
 
         // List view: clicking on the icon/label hits, clicking trailing blank space on the right misses
         sh.view = View::List;
@@ -1032,4 +1036,40 @@
         for app_cls in ["Notepad", "CabinetWClass", "Chrome_WidgetWin_1", ""] {
             assert!(!is_shell_window_class(&to_u16(app_cls)), "{app_cls} should not be skipped");
         }
+    }
+
+    #[test]
+    fn locked_flag_survives_save_load_round_trip() {
+        let mut a = fence_titles(&["Work"]);
+        a.locked = true;
+        let b = fence_titles(&["Home"]);
+        let back = load_text(&save_text(&[a, b]));
+        assert_eq!(back.len(), 2);
+        assert!(back[0].locked);
+        assert!(!back[1].locked);
+    }
+
+    #[test]
+    fn lock_button_rect_sits_at_right_edge_of_title_bar() {
+        let rc = lock_button_rect(340);
+        assert!(rc.left > 0 && rc.right < 340);
+        assert!(rc.right > rc.left && rc.bottom > rc.top);
+    }
+
+    #[test]
+    fn scrolled_fence_keeps_hit_testing_and_drop_positions_aligned() {
+        ui::set_dpi(144);
+        let mut sheet = Sheet::new("Write Paper");
+        sheet.scale = 100;
+        sheet.items = (0..10).map(|k| format!("Folder {k}")).collect();
+        let w = 510;
+        let (x, y, cw, ch) = icon_slot(0, w, sheet.scale);
+        assert_eq!(icon_slot(3, w, sheet.scale).1, y + ch);
+        sheet.first_row = 1;
+        let pt = POINT { x: x + cw / 2, y: y + sc(16) };
+        assert_eq!(item_at(pt, &sheet, w, 10), Some(3));
+        assert_eq!(item_drop_index(&sheet, w, pt, 10), Some(3));
+        sheet.clamp_scroll(w, y + 4 * ch);
+        assert_eq!(sheet.first_row, 0);
+        ui::set_dpi(96);
     }

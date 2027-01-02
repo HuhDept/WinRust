@@ -156,6 +156,7 @@ pub(super) fn extra_choose(id: u8, i: usize) -> bool {
             if let Some(f) = appdata_dir().map(|d| d.join(BAR_MONITOR_FILE)) {
                 let _ = match bar_monitor_text(i, &display_devices()) { Some(d) => std::fs::write(f, d), None => std::fs::remove_file(f) };
             }
+            crate::labels::bar_here_changed(); // another display hosts the bar now: its taskbar switch changes
             reload_topbar(0);
         }
         36 => if let Some(&v) = ISLAND_SIZE_VALS.get(i) { write_opt(ISLAND_SIZE_FILE, v, 0); },
@@ -168,7 +169,7 @@ pub(crate) fn run_action(hwnd: HWND, id: u8) -> Option<String> {
     match id {
         0 => {
             if let Some(d) = appdata_dir() { let _ = std::fs::remove_file(d.join("topbar-barmenu.txt")); }
-            Some(tr!("rust_settings.bar_menu_reset_to_windows_10_order").into())
+            Some(tr!("rust_settings.bar_menu_reset_to_default").into())
         }
         2 => { open_notepad("topbar-shot.txt", SHOT_TEMPLATE); None }
         3 => { open_notepad("topbar-hide-tray-icons.txt", HIDE_TRAY_TEMPLATE); None }
@@ -198,7 +199,7 @@ pub(crate) fn run_action(hwnd: HWND, id: u8) -> Option<String> {
                     "topbar-island.txt", "topbar-island-quiet.txt", "topbar-island-notch.txt", "topbar-island-rest.txt",
                     "topbar-island-slim.txt", "topbar-island-keep-open.txt", ISLAND_SIZE_FILE, "topbar-island-alert-size.txt", "topbar-island-speed.txt",
                     "topbar-island-delay.txt", "topbar-island-opacity.txt", "topbar-hide-delay.txt", "topbar-hide-slide.txt", "topbar-navigation-icon-px.txt", "topbar-tray-icon-px.txt",
-                    "topbar-app-icon-px.txt", "topbar-spacing.txt", "topbar-attention.txt", "topbar-indicator-style.txt", "topbar-never-combine.txt",
+                    "topbar-app-icon-px.txt", "topbar-spacing.txt", "topbar-side-width.txt", "topbar-attention.txt", "topbar-indicator-style.txt", "topbar-never-combine.txt",
                     "topbar-font-percent.txt", "topbar-widget-cpu.txt", "topbar-widget-network.txt", "topbar-start-recent.txt", "topbar-power-order.txt",
                     "topbar-preview-delay.txt", "topbar-group-click.txt", "topbar-mid-click.txt", "topbar-wheel-window.txt", "topbar-drag-cancel.txt",
                     "topbar-shot-color-rgb.txt", "topbar-shot-hint.txt", "topbar-shot-format.txt", "topbar-shot-quality.txt",
@@ -208,12 +209,15 @@ pub(crate) fn run_action(hwnd: HWND, id: u8) -> Option<String> {
                     "topbar-second-no-widgets.txt", "topbar-island-all-screens.txt", "topbar-alttab-pointer.txt",
                     "topbar-record-mic.txt", "topbar-start-program.txt", "topbar-flat.txt", "topbar-hide-start-power.txt", "topbar-start-icon.txt",
                     "topbar-island-no-open.txt", BAR_MONITOR_FILE, "topbar-no-toasts.txt", "topbar-notify-side.txt",
+                    "topbar-seek-style.txt", "topbar-seek-wave-amp.txt", "topbar-seek-wave-freq.txt",
+                    "topbar-icon-hover-size.txt",
                 ] {
                     let _ = std::fs::remove_file(d.join(f));
                 }
                 super::start_icon::clear_in(&d);
             }
             st::reset_all();
+            winrust_common::motion::set_user_enabled(true);
             if !super::enhancements::reset() {
                 reload_topbar(0);
                 return Some(tr!("rust_settings.some_enhancements_could_not_be_reset").into());

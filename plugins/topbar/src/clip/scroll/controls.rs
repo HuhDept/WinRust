@@ -48,10 +48,11 @@ unsafe fn failed(hw: HWND, message: &'static str) {
 }
 
 unsafe fn output(hw: HWND, kind: Output) {
-    let path = if matches!(kind, Output::Save) {
-        let Some(path) = crate::settings::pick_file(hw, true, "PNG (*.png)\0*.png\0", "png", "WinRust.png") else { return };
-        Some(path)
-    } else { None };
+    let (path, def_ext) = if matches!(kind, Output::Save) {
+        let (filter, def_ext, def_name) = crate::shot::save_dialog_spec(crate::opt(crate::Opt::ShotFormat));
+        let Some(path) = crate::settings::pick_file(hw, true, filter, def_ext, def_name) else { return };
+        (Some(path), def_ext)
+    } else { (None, "png") };
     let Some((bmp, area, screen, h)) = SESSION.with_borrow(|slot| {
         let s = slot.as_ref()?;
         Some((s.bitmap()?, s.view.rect, s.screen, s.image.height() as i32))
@@ -62,7 +63,8 @@ unsafe fn output(hw: HWND, kind: Output) {
     let ok = match kind {
         Output::Copy => crate::copy_bitmap(bmp),
         Output::Save => {
-            let ok = crate::shot::encode(bmp, std::path::Path::new(path.as_ref().unwrap()),"png");
+            let target = std::path::Path::new(path.as_ref().unwrap());
+            let ok = crate::shot::encode(bmp, target, crate::shot::encode_ext_for_path(target, def_ext));
             DeleteObject(bmp);
             ok
         }
@@ -118,7 +120,7 @@ unsafe fn paint(hw: HWND) {
         let labels = if s.phase == Phase::Export {
             [
                 tr!("topbar.copy_2"),
-                tr!("topbar.save_png"),
+                tr!("topbar.save"),
                 tr!("topbar.pin_2"),
                 tr!("topbar.cancel"),
             ]

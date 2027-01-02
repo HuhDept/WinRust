@@ -110,6 +110,7 @@ pub(crate) unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
                     let p = pages(); // outside the borrow, as in refresh_page
                     APP.with_borrow_mut(|a| a.pages = p);
                     unsafe { refresh_page(hwnd) };
+                    unsafe { SetTimer(hwnd, FILL_TIMER, 10, None) }; // ends with the list for the other searches, in the new language
                     note(if written {
                         tr!("rust_settings.language_changed_in_every_winrust_progra")
                     } else {
@@ -168,6 +169,9 @@ pub(crate) unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
         (Op::DnsPreset, _) => unsafe { net::dns::choose_preset(hwnd, i) },
         (Op::IpMode, _) => unsafe { net::ip::choose_mode(hwnd, i) },
         _ => {}
+    }
+    if matches!(op, Op::BarOpt(40)) {
+        unsafe { refresh_page(hwnd) };
     }
 }
 

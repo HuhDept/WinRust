@@ -12,6 +12,9 @@
 // Run .exe entries are started directly via winrust_common::launch::new_instance (CreateProcessW / ShellExecuteW; Task Manager's disabled list in StartupApproved is honoured;
 // HKCU RunOnce entries are run once and removed; no HKLM RunOnce or startup-delay rules), topbar's "open" still shells out to explorer.exe for /select; upgrade when those matter.
 mod autostart;
+mod desktop_identity;
+mod desktop_restore;
+mod hotkey_plan;
 mod lnk;
 mod overlay;
 mod overlay_boot;

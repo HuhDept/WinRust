@@ -79,10 +79,14 @@ pub(crate) struct St {
     pub(crate) pending_input: Option<u16>,
     pub(crate) results: Vec<String>,
     pub(crate) missing: Vec<char>,
+    pub(crate) offline: Vec<char>,
+    pub(crate) recheck_drives: bool,
     pub(crate) needs_install: bool,
     pub(crate) checking_drives: bool,
     pub(crate) room: i32,
     pub(crate) recent: bool, // `results` is the search history (empty query), not an answer to a query
+    pub(crate) filter: filter::Filter,
+    pub(crate) hot_filter: Option<filter::Filter>,
     pub(crate) top: usize, // first visible result
     pub(crate) sel: usize,
     pub(crate) stale: bool, // the text changed, `results` still belong to the old one
@@ -219,12 +223,13 @@ pub(crate) fn run_labels(line: &str, src: Option<run::Src>) -> (String, String) 
 
 pub(crate) fn target_height(s: &St) -> f32 {
     let p = |v: i32| v as f32 * s.scale;
+    let fh = filter::bar_h(s);
     let rows = s.results.len().clamp(1, drives::rows(s)) as i32;
-    let base = p(history_h(s)) + if s.text.is_empty() && s.results.is_empty() { p(INPUT_H) } else { p(INPUT_H + PAD + rows * ROW_H + if s.results.is_empty() { PAD } else { FOOT_H }) };
+    let base = p(history_h(s) + fh) + if s.text.is_empty() && s.results.is_empty() { p(INPUT_H) } else { p(INPUT_H + PAD + rows * ROW_H + if s.results.is_empty() { PAD } else { FOOT_H }) };
     if s.purge.is_some() {
         p(history_h(s)+INPUT_H + PAD + PANEL_H)
     } else if let Some(m) = &s.menu {
-        base.max(p(history_h(s)+INPUT_H + PAD + MENU_PAD * 2 + m.len as i32 * MENU_ITEM_H + 6))
+        base.max(p(history_h(s)+INPUT_H + fh + PAD + MENU_PAD * 2 + m.len as i32 * MENU_ITEM_H + 6))
     } else {
         base + if drives::visible(s) { p(FOOT_H + PAD) } else { 0.0 }
     }
@@ -272,10 +277,16 @@ mod tests {
             s.missing = vec!['D'];
             assert!(target_height(&s) >= normal + FOOT_H as f32 * s.scale);
             s.run = true;
-            assert_eq!(target_height(&s), normal);
+            let run_with_missing = target_height(&s);
+            s.missing.clear();
+            assert_eq!(run_with_missing, target_height(&s));
+            s.missing = vec!['D'];
             s.run = false;
             s.rename = Some("Budget.xlsb.lnk".into());
-            assert_eq!(target_height(&s), normal);
+            let rename_with_missing = target_height(&s);
+            s.missing.clear();
+            assert_eq!(rename_with_missing, target_height(&s));
+            s.missing = vec!['D'];
             s.rename = None;
             s.text.clear();
             let recent = target_height(&s);

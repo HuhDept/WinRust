@@ -125,7 +125,7 @@
 "topbar.filter_keys" = "Filtro tasti"
 "topbar.no_internet_connection_to_share_opening" = "Nessuna connessione a Internet da condividere, apro Impostazioni"
 "topbar.no_vpn_set_up_opening_settings" = "Nessuna VPN configurata, apro Impostazioni"
-"topbar.the_mod_store_comes_with_rust_search_ins" = "WinRust Mod Store non ? installato. Installalo dall'installer di WinRust."
+"topbar.the_mod_store_comes_with_rust_search_ins" = "WinRust Mod Store non è installato. Installalo dall'installer di WinRust."
 "topbar.disconnected" = "Disconnesso"
 "topbar.could_not_open_the_login_page" = "Impossibile aprire la pagina di accesso"
 "topbar.run_as_different_user" = "Esegui come altro utente"
@@ -584,6 +584,7 @@
 "topbar.app_icons" = "Icone delle app"
 "topbar.icon_contrast_correction" = "Correzione del contrasto delle icone"
 "topbar.only_single_colour_icons_are_adjusted" = "Vengono regolate solo le icone monocromatiche"
+"topbar.windows_10_app_buttons" = "Pulsanti delle app in stile Windows 10"
 "topbar.app_attention" = "Richiesta di attenzione delle app"
 "topbar.steady" = "Fisso"
 "topbar.blink" = "Lampeggiante"
@@ -804,7 +805,7 @@
 "topbar.remove_move_a_divider_over_the_row" = "✕ — rimuovi · ↑↓ — sposta · ─ — un separatore sopra la riga"
 "topbar.not_in_the_menu" = "Non nel menu"
 "topbar.click_to_put_it_back" = "Fai clic per rimetterla"
-"topbar.the_order_as_in_windows_10" = "L'ordine come in Windows 10"
+"topbar.reset_to_default" = "Reimposta ai valori predefiniti"
 "topbar.keyboard_shortcuts_in_the_menu" = "Scorciatoie da tastiera nel menu"
 "topbar.win_d_by_show_the_desktop_and_the_others" = "Win+D accanto a 'Mostra il desktop' e le altre"
 "topbar.defaults" = "Valori predefiniti"
@@ -981,4 +982,7 @@
 "topbar.ocr_copy_all" = "Copia tutto il testo"
 "topbar.ocr_back" = "Indietro"
 
+"topbar.automatically_upload_screenshots" = "Carica automaticamente le schermate"
+
+"topbar.automatically_upload_screenshots_hint" = "Carica subito le schermate e copia il collegamento negli appunti."
 "topbar.tray_overflow_hint" = "Mostra le istruzioni nelle icone nascoste"

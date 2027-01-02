@@ -203,7 +203,7 @@ pub(crate) unsafe fn tip_cx(l: &Layout, h: i32) -> i32 {
         BELL => mac::bell_x(l) + mac::bell_w() / 2,
         SEARCH | TASKVIEW => l.lead_pos(h).unwrap_or(l.x0) + l.bw / 2,
         CLOCK => (l.clock.0 + l.clock.1) / 2,
-        SHOWDESK if win7() && !vert() => l.showdesk_x + sc(showdesk_w() / 2),
+        SHOWDESK if showdesk_strip() => l.showdesk_x + sc(showdesk_w() / 2),
         SHOWDESK => l.showdesk_x + sc(3),
         POW_R | POW_S | POW_H | KEYB => l.power.0 + power_keys().iter().position(|&k| k == h).unwrap_or(0) as i32 * sc(32) + sc(16),
         CPU_METER => l.wid.0 + widgets::meter_width() / 2,
@@ -265,8 +265,11 @@ pub(crate) unsafe fn redraw_attention(hwnd: HWND) {
 
 pub(crate) unsafe fn sync_attention(hwnd: HWND) {
     FLASH_ON.set(true);
-    if blink_pending() {
-        SetTimer(hwnd, FLASH_TIMER, 500, None);
+    let blink = blink_pending();
+    let classic = crate::paint::win10::enabled();
+    let next = crate::paint::win10::sync_pulses(now_ms(), classic && blink);
+    if let Some(ms) = if classic { next } else { blink.then_some(500) } {
+        SetTimer(hwnd, FLASH_TIMER, ms, None);
     } else {
         KillTimer(hwnd, FLASH_TIMER);
     }
@@ -285,8 +288,13 @@ pub(crate) unsafe fn pid_of(w: HWND) -> u32 {
 /// FlashWindowEx is hidden (closed to the tray), so it is not in the bar's window list, but the
 /// chat windows the app keeps open are (#129).
 pub(crate) fn flashing_in(wins: &[HWND]) -> bool {
+    flashing_where(wins, |_| true)
+}
+
+pub(crate) fn flashing_where(wins: &[HWND], lit: impl Fn(HWND) -> bool) -> bool {
     FLASH.with_borrow(|f| {
         f.iter().any(|&w| {
+            if !lit(w) { return false; }
             wins.contains(&w) || {
                 let pw = unsafe { pid_of(w) };
                 pw != 0 && wins.iter().any(|&x| unsafe { pid_of(x) } == pw)

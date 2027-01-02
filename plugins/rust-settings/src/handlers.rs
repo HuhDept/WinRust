@@ -113,6 +113,9 @@ pub(super) unsafe fn on_lbuttondown(hwnd: HWND, lp: LPARAM) -> LRESULT {
             }
         });
         if on_bar {
+            if let Some(ed) = APP.with_borrow(|a| (a.edit != 0 && PtInRect(&bar(rc.right, rc.bottom, a.dpi).1, POINT { x, y }) != 0).then_some(a.edit as HWND)) {
+                SetFocus(ed);
+            }
             InvalidateRect(hwnd, null(), 0); // the row under the bar is not what was clicked
             return 0;
         }
@@ -127,7 +130,10 @@ pub(super) unsafe fn on_lbuttondown(hwnd: HWND, lp: LPARAM) -> LRESULT {
                 SetTimer(hwnd, 2, 1500, None);
             }
             Some(Act::Do(Op::Hidden)) => open_prompt(hwnd, Prompt::Ssid),
-            Some(Act::Do(op)) => display_or_mute(hwnd, op),
+            Some(Act::Do(op)) => {
+                display_or_mute(hwnd, op);
+                if matches!(op, Op::BarFlag(117)) { refresh_page(hwnd); }
+            }
             Some(Act::Pick(op, row, at)) => open_pick(hwnd, op, row, at),
             Some(Act::Slide(dial, x)) => {
                 let (l, r) = track(rc.right, APP.with_borrow(|a| a.dpi));
@@ -191,6 +197,10 @@ pub(super) unsafe fn on_lbuttondown(hwnd: HWND, lp: LPARAM) -> LRESULT {
             }
             Some(Act::Menu(clsid, on)) => {
                 menu::set(&clsid, on);
+                refresh_page(hwnd);
+            }
+            Some(Act::MenuPlace(clsid, cloud)) => {
+                menu::cycle_placement(&clsid, cloud);
                 refresh_page(hwnd);
             }
             Some(Act::MenuToggle(clsid)) => {

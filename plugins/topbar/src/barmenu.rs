@@ -55,20 +55,19 @@ mod tests {
     #[test]
     fn default_order_has_section_breaks() {
         let s = shown(&default_order(), |_| true);
+        assert_eq!(items(&default_order()), vec![TaskMgr, BarSettings, QuickSettings, WinSettings, Oxid]);
         assert_eq!(items(&default_order()), CATALOG.iter().copied().filter(|i| !OFF.contains(i)).collect::<Vec<_>>());
-        // Default breaks before bar settings and before the destructive tools.
-        assert_eq!(s.iter().filter(|(_, sep)| *sep).count(), 2);
-        for i in [BarSettings, Purge] {
-            assert!(s.iter().find(|(x, _)| *x == i).unwrap().1, "{i:?} keeps its break");
-        }
+        // Single default break before bar settings.
+        assert_eq!(s.iter().filter(|(_, sep)| *sep).count(), 1);
+        assert!(s.iter().find(|(x, _)| *x == BarSettings).unwrap().1, "BarSettings keeps its break");
         assert!(!s[0].1); // no divider over the first row
-        assert_eq!(parse(""), default_order()); // no file: the breaks are there
+        assert_eq!(parse(""), default_order()); // no file: the break is there
     }
 
     #[test]
     fn file_order_wins_and_minus_hides() {
         let v = of("bars\ncascade\n-close\nstacked\n");
-        assert_eq!(items(&v), vec![BarSettings, Cascade, Stacked, TaskMgr, QuickSettings, WinSettings, Personalization, DiskCleaner, Hardware, Oxid, Purge]);
+        assert_eq!(items(&v), vec![BarSettings, Cascade, Stacked, TaskMgr, QuickSettings, WinSettings, Oxid]);
     }
 
     #[test]
@@ -109,7 +108,7 @@ mod tests {
         assert_eq!(text.lines().last(), Some("-close"));
         // an item the file never mentions stands last, shown (a version that adds one puts it on the menu)
         let mut v = of("lock\n");
-        assert_eq!(v.pop(), Some(Entry::Item(Purge)));
+        assert_eq!(v.pop(), Some(Entry::Item(Oxid)));
         assert_eq!(v[0], Entry::Item(Lock));
     }
 
