@@ -82,7 +82,11 @@ impl KbState {
         }
         match ev.vk {
             VK_BACK => {
-                self.typed.pop();
+                if ev.ctrl || ev.alt || ev.win {
+                    self.typed.clear(); // a whole word went, or an undo: nobody knows what is left
+                } else {
+                    self.typed.pop();
+                }
                 None
             }
             VK_SHIFT | VK_LSHIFT | VK_RSHIFT | VK_CAPITAL | VK_CONTROL | VK_LCONTROL | VK_RCONTROL | VK_MENU
@@ -162,6 +166,22 @@ mod tests {
         assert_eq!(state.step(KbMsg::Key(snap(b'a' as u16, 1, 1)), 1, ascii_text, find), None);
         assert_eq!(state.step(KbMsg::Key(snap(b'b' as u16, 1, 1)), 1, ascii_text, find), Some((0, 1)));
         assert!(state.typed.is_empty());
+    }
+
+    #[test]
+    fn backspace_with_a_modifier_forgets_the_word_it_deleted() {
+        let find = |s: &str| ["ab"].iter().position(|t| s.ends_with(t));
+        let back = snap(VK_BACK, 0, 1);
+        // typed: a, x, then the Backspace, then b
+        let hit = |back: KbSnap| {
+            let mut state = KbState::default();
+            [snap(b'a' as u16, 0, 1), snap(b'x' as u16, 0, 1), back, snap(b'b' as u16, 0, 1)]
+                .map(|key| state.step(KbMsg::Key(key), 1, ascii_text, find))[3]
+        };
+        assert_eq!(hit(back), Some((0, 1)), "one character went: ab is there");
+        assert_eq!(hit(KbSnap { ctrl: true, ..back }), None, "the word went: only b is there");
+        assert_eq!(hit(KbSnap { alt: true, ..back }), None);
+        assert_eq!(hit(KbSnap { win: true, ..back }), None);
     }
 
     #[test]
