@@ -1233,3 +1233,7 @@
 "rust_settings.two_column_start_like_windows_7" = "Mulai dua kolom, seperti Windows 7"
 "rust_settings.overrides_the_other_start_layout_settin" = "Menggantikan pengaturan tata letak Mulai lainnya saat aktif"
 "rust_settings.packaged_app" = "Aplikasi terpaket"
+"rust_settings.restore_previous_version" = "Pulihkan versi sebelumnya ({v})"
+"rust_settings.restoring_previous_version" = "Memulihkan versi sebelumnya ({v})…"
+"rust_settings.previous_version_restored" = "Versi sebelumnya ({v}) dipulihkan"
+"rust_settings.could_not_restore_previous" = "Tidak dapat memulihkan versi sebelumnya"

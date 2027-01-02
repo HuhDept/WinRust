@@ -35,8 +35,26 @@ pub(crate) fn unesc(s: &str) -> String {
     out
 }
 
-/// Extracts direct child elements `(name, body)` from an XML snippet, skipping declarations, comments, and attributes.
+fn local_name(name: &str) -> &str {
+    name.rsplit_once(':').map_or(name, |(_, local)| local)
+}
+
+fn find_tag_end(xml: &str, from: usize) -> Option<usize> {
+    let mut quote: Option<u8> = None;
+    for (off, b) in xml.as_bytes()[from..].iter().enumerate() {
+        match (quote, *b) {
+            (Some(q), c) if c == q => quote = None,
+            (None, b'"' | b'\'') => quote = Some(*b),
+            (None, b'>') => return Some(from + off),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Extracts direct child elements `(local_name, body)` from an XML snippet, skipping declarations, comments, CDATA, and attributes.
 fn child_tags(xml: &str) -> Vec<(&str, &str)> {
+    let xml = xml.strip_prefix('\u{feff}').unwrap_or(xml);
     let mut out = Vec::new();
     let mut i = 0;
     let bytes = xml.as_bytes();
@@ -48,6 +66,11 @@ fn child_tags(xml: &str) -> Vec<(&str, &str)> {
             i = start + 4 + end + 3;
             continue;
         }
+        if xml[start..].starts_with("<![CDATA[") {
+            let Some(end) = xml[start + 9..].find("]]>") else { break };
+            i = start + 9 + end + 3;
+            continue;
+        }
         if xml[start..].starts_with("<?") {
             let Some(end) = xml[start + 2..].find("?>") else { break };
             i = start + 2 + end + 2;
@@ -56,12 +79,11 @@ fn child_tags(xml: &str) -> Vec<(&str, &str)> {
         if xml[start..].starts_with("</") {
             break;
         }
-        let Some(open_end_rel) = xml[start + 1..].find('>') else { break };
-        let open_end = start + 1 + open_end_rel;
+        let Some(open_end) = find_tag_end(xml, start + 1) else { break };
         let header = xml[start + 1..open_end].trim();
         let self_closing = header.ends_with('/');
         let header = header.trim_end_matches('/').trim_end();
-        let name = header.split(|c: char| c.is_ascii_whitespace()).next().unwrap_or("");
+        let name = local_name(header.split(|c: char| c.is_ascii_whitespace()).next().unwrap_or(""));
         if name.is_empty() {
             break;
         }
@@ -82,11 +104,20 @@ fn child_tags(xml: &str) -> Vec<(&str, &str)> {
                 pos = tag_at + 4 + e + 3;
                 continue;
             }
-            let Some(gt_rel) = xml[tag_at + 1..].find('>') else { break };
-            let gt = tag_at + 1 + gt_rel;
+            if xml[tag_at..].starts_with("<![CDATA[") {
+                let Some(e) = xml[tag_at + 9..].find("]]>") else { break };
+                pos = tag_at + 9 + e + 3;
+                continue;
+            }
+            if xml[tag_at..].starts_with("<?") {
+                let Some(e) = xml[tag_at + 2..].find("?>") else { break };
+                pos = tag_at + 2 + e + 2;
+                continue;
+            }
+            let Some(gt) = find_tag_end(xml, tag_at + 1) else { break };
             let inner = xml[tag_at + 1..gt].trim();
             if let Some(close) = inner.strip_prefix('/') {
-                if close.trim() == name {
+                if local_name(close.trim()) == name {
                     depth -= 1;
                     if depth == 0 {
                         body_end = Some((tag_at, gt + 1));
@@ -94,7 +125,7 @@ fn child_tags(xml: &str) -> Vec<(&str, &str)> {
                     }
                 }
             } else if !inner.starts_with('?') && !inner.ends_with('/') {
-                let cname = inner.split(|c: char| c.is_ascii_whitespace()).next().unwrap_or("");
+                let cname = local_name(inner.split(|c: char| c.is_ascii_whitespace()).next().unwrap_or(""));
                 if cname == name {
                     depth += 1;
                 }
@@ -110,6 +141,29 @@ fn child_tags(xml: &str) -> Vec<(&str, &str)> {
 
 fn child_text(tags: &[(&str, &str)], name: &str) -> Option<String> {
     tags.iter().find(|(n, _)| *n == name).map(|(_, body)| unesc(body.trim()))
+}
+
+/// Checks whether the task XML contains a `<Task><Actions><Exec><Command>` element whose unquoted,
+/// entity-decoded executable path matches `exe` (case-insensitively), ignoring comments and non-`<Exec>` tags.
+pub fn exec_command_matches(xml: &str, exe: &Path) -> bool {
+    let want_exe = exe.to_string_lossy();
+    if want_exe.is_empty() {
+        return false;
+    }
+    let root_tags = child_tags(xml);
+    let Some((_, task_body)) = root_tags.iter().find(|(n, _)| *n == "Task") else { return false };
+    let task_tags = child_tags(task_body);
+    let Some((_, actions_body)) = task_tags.iter().find(|(n, _)| *n == "Actions") else { return false };
+    child_tags(actions_body)
+        .into_iter()
+        .filter(|(n, _)| *n == "Exec")
+        .any(|(_, exec_body)| {
+            let exec_tags = child_tags(exec_body);
+            child_text(&exec_tags, "Command").is_some_and(|cmd| {
+                let unquoted = cmd.strip_prefix('"').and_then(|s| s.strip_suffix('"')).unwrap_or(&cmd);
+                unquoted.eq_ignore_ascii_case(&want_exe)
+            })
+        })
 }
 
 /// Validates that a registered logon task matches the intended executable, arguments, enabled state,

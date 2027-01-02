@@ -294,3 +294,7 @@
 "common_lib.ctx_send_to" = "Kirim ke"
 "common_lib.ctx_paste" = "Tempel"
 "common_lib.ctx_more_actions" = "Tindakan lainnya"
+"common_lib.update_mode_notify" = "Beri tahu sebelum memasang"
+"common_lib.update_mode_auto" = "Pasang otomatis"
+"common_lib.update_mode_off" = "Nonaktif"
+"common_lib.release_paused_or_revoked" = "Rilis {v} dijeda atau dicabut"

@@ -2,15 +2,35 @@
 //! Notification identifiers are untrusted input: developer notices never enter Stable apply paths.
 use super::{UpdateChannel, parse_ver, should_offer_stable_after_wait};
 
-/// Shared Stable update offer predicate. Suppresses Stable in Developer mode, enforces any active
-/// `dev_wait_baseline`, and allows replacing an installed developer build with an equal-semver Stable
-/// release once the baseline advances (never downgrading below the installed version).
-pub fn stable_release_offered(
+fn version_in_list(ver: &str, list: &[String]) -> bool {
+    let Some(target) = parse_ver(ver.trim()) else { return false };
+    list.iter().any(|item| parse_ver(item.trim()).as_deref() == Some(target.as_slice()))
+}
+
+/// True when `target` is already installed (`cur >= target`), EXCEPT when `cur` is listed in `revoked`
+/// and `target` is a different non-revoked replacement version (a signed revocation downgrade must be
+/// presented as an available update, not "already updated").
+pub fn is_target_already_installed(installed_ver: &str, target_ver: &str, revoked: &[String]) -> bool {
+    let Some((cur, tgt)) = parse_ver(installed_ver.trim()).zip(parse_ver(target_ver.trim())) else {
+        return false;
+    };
+    if version_in_list(installed_ver, revoked) && !version_in_list(target_ver, revoked) && cur != tgt {
+        return false;
+    }
+    cur >= tgt
+}
+
+/// Shared Stable update offer predicate with revocation awareness.
+/// Suppresses Stable in Developer mode, rejects any `candidate` listed in `revoked`, allows replacing a
+/// revoked `installed_ver` with any different non-revoked `candidate` (including a downgrade), and
+/// otherwise enforces `wait_baseline` and strictly-newer monotonicity (or equal-semver over dev builds).
+pub fn stable_release_offered_with_revoked(
     candidate: &str,
     installed_ver: Option<&str>,
     wait_baseline: Option<&str>,
     has_dev_build: bool,
     channel: UpdateChannel,
+    revoked: &[String],
 ) -> bool {
     if channel == UpdateChannel::Developer {
         return false;
@@ -18,6 +38,15 @@ pub fn stable_release_offered(
     let Some(lv) = parse_ver(candidate) else {
         return false;
     };
+    if version_in_list(candidate, revoked) {
+        return false;
+    }
+    if let Some(cur_s) = installed_ver
+        && version_in_list(cur_s, revoked)
+        && let Some(cv) = parse_ver(cur_s)
+    {
+        return lv != cv;
+    }
     if let Some(b) = wait_baseline {
         if !should_offer_stable_after_wait(b, candidate) {
             return false;
@@ -32,6 +61,29 @@ pub fn stable_release_offered(
     }
 }
 
+/// Shared Stable update offer predicate without an explicit revocation list.
+pub fn stable_release_offered(
+    candidate: &str,
+    installed_ver: Option<&str>,
+    wait_baseline: Option<&str>,
+    has_dev_build: bool,
+    channel: UpdateChannel,
+) -> bool {
+    stable_release_offered_with_revoked(candidate, installed_ver, wait_baseline, has_dev_build, channel, &[])
+}
+
+/// Pure variant of [`filter_stable_release`] with explicit `has_dev_build` and `revoked` list.
+pub fn filter_stable_release_with_revoked(
+    raw_latest: Option<String>,
+    installed_ver: Option<&str>,
+    wait_baseline: Option<&str>,
+    has_dev_build: bool,
+    channel: UpdateChannel,
+    revoked: &[String],
+) -> Option<String> {
+    raw_latest.filter(|l| stable_release_offered_with_revoked(l, installed_ver, wait_baseline, has_dev_build, channel, revoked))
+}
+
 /// Pure variant of [`filter_stable_release`] with explicit `has_dev_build`.
 pub fn filter_stable_release_for(
     raw_latest: Option<String>,
@@ -40,11 +92,12 @@ pub fn filter_stable_release_for(
     has_dev_build: bool,
     channel: UpdateChannel,
 ) -> Option<String> {
-    raw_latest.filter(|l| stable_release_offered(l, installed_ver, wait_baseline, has_dev_build, channel))
+    filter_stable_release_with_revoked(raw_latest, installed_ver, wait_baseline, has_dev_build, channel, &[])
 }
 
 /// Shared Stable update availability filter for Settings, standalone Updater, and launcher checks.
-/// Suppresses all Stable offers in Developer mode and enforces any active `dev_wait_baseline`.
+/// Suppresses all Stable offers in Developer mode, enforces any active `dev_wait_baseline`, and consults
+/// `%ProgramFiles%\WinRust\revoked.txt` so revoked installed versions can accept non-revoked replacements.
 pub fn filter_stable_release(
     raw_latest: Option<String>,
     installed_ver: Option<&str>,
@@ -52,7 +105,8 @@ pub fn filter_stable_release(
     channel: UpdateChannel,
 ) -> Option<String> {
     let has_dev = wait_baseline.is_some() && super::installed_dev_build().is_some();
-    filter_stable_release_for(raw_latest, installed_ver, wait_baseline, has_dev, channel)
+    let revoked = super::read_revoked_versions();
+    filter_stable_release_with_revoked(raw_latest, installed_ver, wait_baseline, has_dev, channel, &revoked)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -209,5 +263,28 @@ mod tests {
         assert_eq!(filter_stable_release_for(Some("v0.8.9".into()), Some("v0.9.0"), Some("v0.8.8"), true, UpdateChannel::Stable), None);
         assert_eq!(filter_stable_release_for(Some("v0.9.0".into()), Some("v0.9.0"), None, true, UpdateChannel::Stable), None);
         assert_eq!(filter_stable_release_for(Some("v0.9.0".into()), Some("v0.9.0"), Some("v0.8.10"), false, UpdateChannel::Stable), None);
+    }
+
+    #[test]
+    fn revocation_allows_downgrade_and_blocks_reoffering_revoked_candidate() {
+        let rev = vec!["v0.9.2".to_string()];
+        // Installed v0.9.2 is revoked -> non-revoked v0.9.1 is offered even as a downgrade and not "already installed".
+        assert_eq!(
+            filter_stable_release_with_revoked(Some("v0.9.1".into()), Some("v0.9.2"), None, false, UpdateChannel::Stable, &rev).as_deref(),
+            Some("v0.9.1")
+        );
+        assert!(!is_target_already_installed("v0.9.2", "v0.9.1", &rev));
+        // Revoked candidate itself is never offered.
+        assert_eq!(
+            filter_stable_release_with_revoked(Some("v0.9.2".into()), Some("v0.9.1"), None, false, UpdateChannel::Stable, &rev),
+            None
+        );
+        // Non-revoked v0.9.3 does not downgrade to v0.9.1 and considers v0.9.1 already installed.
+        assert_eq!(
+            filter_stable_release_with_revoked(Some("v0.9.1".into()), Some("v0.9.3"), None, false, UpdateChannel::Stable, &rev),
+            None
+        );
+        assert!(is_target_already_installed("v0.9.3", "v0.9.1", &rev));
+        assert!(is_target_already_installed("v0.9.2", "v0.9.2", &rev));
     }
 }

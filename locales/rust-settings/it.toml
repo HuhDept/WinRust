@@ -1233,3 +1233,7 @@
 "rust_settings.two_column_start_like_windows_7" = "Start a due colonne, come Windows 7"
 "rust_settings.overrides_the_other_start_layout_settin" = "Sostituisce le altre impostazioni di layout di Start quando è attivo"
 "rust_settings.packaged_app" = "App in pacchetto"
+"rust_settings.restore_previous_version" = "Ripristina versione precedente ({v})"
+"rust_settings.restoring_previous_version" = "Ripristino della versione precedente ({v})…"
+"rust_settings.previous_version_restored" = "Versione precedente ({v}) ripristinata"
+"rust_settings.could_not_restore_previous" = "Impossibile ripristinare la versione precedente"

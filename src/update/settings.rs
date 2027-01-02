@@ -1,10 +1,18 @@
 use super::*;
 
 pub(crate) fn probe_latest() -> Result<Option<String>, String> {
+    probe_latest_with_mode(true)
+}
+
+pub(super) fn probe_latest_background() -> Result<Option<String>, String> {
+    probe_latest_with_mode(false)
+}
+
+fn probe_latest_with_mode(manual: bool) -> Result<Option<String>, String> {
     if i18n::install::update_channel() == i18n::install::UpdateChannel::Developer {
         return Ok(None);
     }
-    let r = probe().map(|opt| opt.filter(|v| dev_channel::stable_allowed_by_wait(v)));
+    let r = probe_with_mode(manual).map(|opt| opt.filter(|v| dev_channel::stable_allowed_by_wait(v)));
     match &r {
         Ok(Some(v)) => save_state(Some(v), &format!("Update available: {v}")),
         Ok(None) => save_state(None, "Up to date"),
@@ -26,6 +34,10 @@ pub(super) fn is_standalone_updater() -> bool {
 }
 
 pub(super) fn probe() -> Result<Option<String>, String> {
+    probe_with_mode(true)
+}
+
+pub(super) fn probe_with_mode(manual: bool) -> Result<Option<String>, String> {
     if !i18n::install::RELEASES_FIT_CPU {
         return Err(i18n::install::no_release_for_cpu());
     }
@@ -37,7 +49,9 @@ pub(super) fn probe() -> Result<Option<String>, String> {
     let allow_equal = i18n::install::update_channel() == i18n::install::UpdateChannel::Stable
         && wait_base.is_some()
         && i18n::install::installed_dev_build().is_some();
-    let r = engine::available_version_for(BASE, &work, KEY, &base_ver, allow_equal, &CurlTransport)
+    let h = home();
+    let seed = recovery::machine_rollout_seed();
+    let r = engine::available_version_with_policy(BASE, &work, Some(&h), KEY, &base_ver, allow_equal, manual, &seed, &CurlTransport)
         .map(|opt| opt.filter(|v| !allow_equal || wait_base.as_deref().is_none_or(|b| i18n::install::should_offer_stable_after_wait(b, v))));
     let _ = fs::remove_dir_all(&work);
     r
@@ -74,7 +88,17 @@ pub(super) fn check(work: &Path, approved: Option<&str>) -> Result<String, Strin
         None
     };
     let cfg = ReleaseConfig { base: BASE, approved, work, home: &home(), running_own: running_own.as_deref(), key: KEY };
-    engine::check_release_with_policy(&cfg, false, i18n::install::dev_wait_baseline().as_deref(), &CurlTransport, &targets, &put)
+    let wait_base = i18n::install::dev_wait_baseline();
+    let seed = recovery::machine_rollout_seed();
+    let gate = engine::ReleaseGateConfig {
+        allow_restore: false,
+        wait_baseline: wait_base.as_deref(),
+        manual: approved.is_some(),
+        machine_seed: &seed,
+    };
+    engine::check_release_with_gate(&cfg, &gate, &CurlTransport, &targets, &put, &mut |to_ver| {
+        recovery::snapshot_before_update(to_ver)
+    })
 }
 
 /// After install / uninstall: the task and the installer copy exist exactly while at least one plugin is installed. An
@@ -99,7 +123,7 @@ pub(crate) fn updater_sync() {
     }
 }
 
-/// Switches between silent auto-install (default) and notify-only (popup with Not now / Update now).
+/// Switches between notify-before-installing (default) and silent auto-install.
 pub(crate) fn set_notify_only(on: bool) -> Result<String, String> {
     run("reg", &["add", ARP, "/v", "AutoUpdateNotifyOnly", "/t", "REG_DWORD", "/d", if on { "1" } else { "0" }, "/f"])?;
     let msg = if on {
@@ -212,6 +236,7 @@ pub(super) fn enable() -> Result<(), String> {
     let mut need_plugin_refresh = false;
     if !same && newer.is_none() {
         place_own(&me, &self_exe(), &put)?;
+        recovery::clear_previous_backup(); // manual installer replaced binaries; prior auto-update backup is now stale
         // installed by hand over another release (or fresh install with no marker yet): keep version.txt current (#836)
         soft("version.txt", i18n::install::record_own_release_in(&home(), current()));
         match dev_channel::record_manual_build_in(&home(), same, newer.is_some(), current(), dev_meta.as_ref()) {

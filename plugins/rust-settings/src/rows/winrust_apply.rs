@@ -53,12 +53,29 @@ fn approved_apply_args(version: &str) -> Option<String> {
     winrust_common::install::parse_ver(version).map(|_| format!("autoupdate approved {version}"))
 }
 
+fn apply_reached_target(now_ver: &str, target_ver: &str, replaces_revoked: bool) -> bool {
+    winrust_common::install::parse_ver(now_ver.trim())
+        .zip(winrust_common::install::parse_ver(target_ver.trim()))
+        .is_some_and(|(cur, tgt)| if replaces_revoked { cur == tgt } else { cur >= tgt })
+}
+
 /// Applies a detected update silently in-place inside Settings (never opens `WinRust Updater.exe` GUI).
 pub(crate) fn run_winrust_apply(version: String) {
-    if winrust_common::install::filter_stable_release(
-        Some(version.clone()), winrust_common::install::installed_version().as_deref(),
-        winrust_common::install::dev_wait_baseline().as_deref(), winrust_common::install::update_channel(),
-    ).is_none() {
+    let channel = winrust_common::install::update_channel();
+    if channel == winrust_common::install::UpdateChannel::Developer {
+        return;
+    }
+    let before_ver = winrust_common::install::installed_version().unwrap_or_default();
+    let replaces_revoked = current_wr_state().replaces_revoked
+        || winrust_common::install::is_version_in_list(&before_ver, &winrust_common::install::read_revoked_versions());
+    if !replaces_revoked
+        && winrust_common::install::filter_stable_release(
+            Some(version.clone()),
+            Some(&before_ver),
+            winrust_common::install::dev_wait_baseline().as_deref(),
+            channel,
+        ).is_none()
+    {
         return;
     }
     let Some(args) = approved_apply_args(&version) else {
@@ -72,6 +89,7 @@ pub(crate) fn run_winrust_apply(version: String) {
         *g = Some(WrCheck {
             busy: true,
             is_error: false,
+            replaces_revoked,
             prog_label: Some(trf!("rust_settings.updating_winrust_to", version = version)),
             prog_pct: 5,
             latest: Some(version.clone()),
@@ -124,9 +142,7 @@ pub(crate) fn run_winrust_apply(version: String) {
         done.store(true, std::sync::atomic::Ordering::Relaxed);
 
         let now_ver = winrust_common::install::installed_version().unwrap_or_default();
-        let reached_target = winrust_common::install::parse_ver(&now_ver)
-            .zip(winrust_common::install::parse_ver(&version))
-            .is_some_and(|(cur, tgt)| cur >= tgt);
+        let reached_target = apply_reached_target(&now_ver, &version, replaces_revoked);
         let (disk_ts, _, disk_note) = winrust_common::install::read_update_state();
         let fresh_disk_err = disk_ts.is_some_and(|ts| ts >= started_at)
             && !disk_note.is_empty()
@@ -147,6 +163,7 @@ pub(crate) fn run_winrust_apply(version: String) {
             Err(ElevatedErr::Canceled) => WrCheck {
                 busy: false,
                 is_error: true,
+                replaces_revoked,
                 prog_label: None,
                 prog_pct: 0,
                 latest: Some(version),
@@ -155,6 +172,7 @@ pub(crate) fn run_winrust_apply(version: String) {
             Err(ElevatedErr::Missing) => WrCheck {
                 busy: false,
                 is_error: true,
+                replaces_revoked,
                 prog_label: None,
                 prog_pct: 0,
                 latest: Some(version),
@@ -163,6 +181,7 @@ pub(crate) fn run_winrust_apply(version: String) {
             Err(ElevatedErr::Blocked) => WrCheck {
                 busy: false,
                 is_error: true,
+                replaces_revoked,
                 prog_label: None,
                 prog_pct: 0,
                 latest: Some(version),
@@ -171,6 +190,7 @@ pub(crate) fn run_winrust_apply(version: String) {
             Ok(0) if reached_target => WrCheck {
                 busy: false,
                 is_error: false,
+                replaces_revoked: false,
                 prog_label: None,
                 prog_pct: 100,
                 latest: None,
@@ -179,6 +199,7 @@ pub(crate) fn run_winrust_apply(version: String) {
             Ok(_) | Err(ElevatedErr::Failed) => WrCheck {
                 busy: false,
                 is_error: true,
+                replaces_revoked,
                 prog_label: None,
                 prog_pct: 0,
                 latest: Some(version),
@@ -192,7 +213,8 @@ pub(crate) fn run_winrust_apply(version: String) {
 
 /// Restarts one stale component (or all stale components when `id` is `None`) silently in-place from Settings.
 pub(crate) fn run_winrust_restart(id: Option<&'static str>) {
-    let latest = current_wr_state().latest; // an update found before stays on offer
+    let cur = current_wr_state(); // an update found before (including revocation downgrade flag) stays on offer
+    let (latest, replaces_revoked) = (cur.latest, cur.replaces_revoked);
     {
         let mut g = WR_CHECK.lock().unwrap();
         if g.as_ref().is_some_and(|c| c.busy) {
@@ -202,6 +224,7 @@ pub(crate) fn run_winrust_restart(id: Option<&'static str>) {
         *g = Some(WrCheck {
             busy: true,
             is_error: false,
+            replaces_revoked,
             prog_label: Some(msg.clone()),
             prog_pct: 40,
             latest: latest.clone(),
@@ -233,6 +256,7 @@ pub(crate) fn run_winrust_restart(id: Option<&'static str>) {
             Err(ElevatedErr::Canceled) => WrCheck {
                 busy: false,
                 is_error: true,
+                replaces_revoked,
                 prog_label: None,
                 prog_pct: 0,
                 latest,
@@ -241,6 +265,7 @@ pub(crate) fn run_winrust_restart(id: Option<&'static str>) {
             Ok(0) if !target_still_stale => WrCheck {
                 busy: false,
                 is_error: false,
+                replaces_revoked,
                 prog_label: None,
                 prog_pct: 100,
                 latest,
@@ -249,6 +274,7 @@ pub(crate) fn run_winrust_restart(id: Option<&'static str>) {
             _ => WrCheck {
                 busy: false,
                 is_error: true,
+                replaces_revoked,
                 prog_label: None,
                 prog_pct: 0,
                 latest,
@@ -317,6 +343,16 @@ mod tests {
             run_winrust_apply(bad.into());
         }
         assert!(WR_CHECK.lock().unwrap().is_none());
+    }
+
+    #[test]
+    fn apply_reached_target_requires_exact_match_for_revocation_downgrades() {
+        assert!(apply_reached_target("v0.9.2", "v0.9.2", false));
+        assert!(apply_reached_target("v0.9.3", "v0.9.2", false));
+        assert!(!apply_reached_target("v0.9.1", "v0.9.2", false));
+        // Revocation downgrade from v0.9.2 -> v0.9.1: staying at v0.9.2 must NOT count as success!
+        assert!(!apply_reached_target("v0.9.2", "v0.9.1", true));
+        assert!(apply_reached_target("v0.9.1", "v0.9.1", true));
     }
 }
 

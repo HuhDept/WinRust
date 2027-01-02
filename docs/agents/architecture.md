@@ -41,12 +41,17 @@ parts of Windows. Each program is its own exe; none of them links to another. Th
    install function, then deletes the folder. Only a cargo `target\release` build reads a `payload\` folder in the repository (two levels up); a `payload\` folder next to the installer is ignored.
 3. Every system change goes through the journal (`src/install/journal.rs`, format in `common/src/journal.rs`): the old value is
    written to `%ProgramFiles%\WinRust\journal\<plugin>.txt` first, and uninstall replays it. Failed first installs roll back at once.
-4. Updates: a SYSTEM scheduled task runs `WinRust.exe autoupdate watch` every hour (one check, then it exits). On the default Stable channel, it reads the signed manifest of the latest GitHub release,
-   downloads only changed exes, and swaps each in by renaming the running one to `.old` (`src/update/`). The signing public key
-   is `update-key.pub`. On a metered connection both channels ask before they download. The optional Developer channel checks anonymously. Unattended installation requires
-   Developer auto-update, Notify only disabled, and a manifest verified with the separate `dev-update-key.pub`.
-   Without a signed release, the unelevated helper downloads Actions artifacts through Git Credential Manager.
-   Installation verifies the artifact and prompts for confirmation for each unsigned build. See [owner setup](../dev-channel-owner-setup.md).
+4. Updates: a SYSTEM scheduled task runs `WinRust.exe autoupdate watch` every hour (one check, then it exits). On the default Stable channel,
+   **Notify only** is on by default (`AutoUpdateNotifyOnly` unset -> ask before installing; `0` opts into silent auto-install, and metered
+   connections always ask first). It reads the signed manifest (`manifest.txt`/`manifest.sig` or ARM64 equivalents, signed with `update-key.pub`)
+   and optional version-bound signed `policy.txt`/`policy.sig` (gradual `rollout 0..100` deterministic per-machine bucketing and `revoke <vX.Y.Z>`
+   stops/downgrades persisted in `%ProgramFiles%\WinRust\revoked.txt`, keeping `manifest.txt` compatible with pre-policy clients). Before mutating
+   installed binaries, it captures an integrity-verified previous-version backup under `%ProgramFiles%\WinRust\previous`, swaps changed exes via
+   `.old` renames (`src/update/`), verifies restarted `topbar.exe` shell stability, and automatically restores the previous version (writing
+   `blocked-version.txt`) if the shell fails to stay up; manual restore is also available in Settings, Updater, and `autoupdate restore-previous`.
+   The optional Developer channel checks anonymously. Unattended installation requires Developer auto-update, Notify only disabled, and a manifest
+   verified with the separate `dev-update-key.pub`. Without a signed release, the unelevated helper downloads Actions artifacts through Git
+   Credential Manager. Installation verifies the artifact and prompts for confirmation for each unsigned build. See [owner setup](../dev-channel-owner-setup.md).
 5. Programs find each other by path (`targets()` in `src/update/mod.rs` lists where each exe lives), by `winrust-common` helpers
    (`launch`, `settings`, `style`) and by the settings under `%ProgramData%\WinRust` and `%APPDATA%\WinRust`.
 6. Language and style are global: the language file is read by every program and a "style changed" window message makes them repaint.

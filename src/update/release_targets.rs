@@ -111,8 +111,8 @@ impl StaleCheck {
 /// curl.exe ships with Windows 10 1803+ and Windows 11 (schannel TLS, the system's certificates).
 pub(super) struct CurlTransport;
 
-impl ReleaseTransport for CurlTransport {
-    fn fetch(&self, url: &str, dst: &Path) -> Result<(), String> {
+impl CurlTransport {
+    fn fetch_raw(&self, url: &str, dst: &Path) -> Result<u16, String> {
         let o = Command::new(i18n::launch::system_program("curl.exe"))
             // -q first: the .curlrc of the user would be read with our rights, and it can name a file to write
             .args(["-q", "-sSL", "--proto", "=https", "--proto-redir", "=https", "--retry", "2", "--max-time", "600", "-w", "%{http_code}", "-o", &dst.to_string_lossy(), url])
@@ -122,13 +122,13 @@ impl ReleaseTransport for CurlTransport {
             .map_err(|e| i18n::install::friendly_update_error(&e.to_string()))?;
         let code = String::from_utf8_lossy(&o.stdout).trim().parse::<u16>().unwrap_or(0);
         let stderr = String::from_utf8_lossy(&o.stderr);
+        if o.status.success() && code == 404 {
+            let _ = fs::remove_file(dst);
+            return Ok(404);
+        }
         if code == 429 || code == 403 {
             let _ = fs::remove_file(dst);
             return Err(i18n::install::friendly_update_error(&format!("GitHub HTTP {code} rate limit")));
-        }
-        if code == 404 {
-            let _ = fs::remove_file(dst);
-            return Err(i18n::install::friendly_update_error("HTTP 404"));
         }
         if code >= 500 {
             let _ = fs::remove_file(dst);
@@ -139,7 +139,23 @@ impl ReleaseTransport for CurlTransport {
             let raw = if !stderr.trim().is_empty() { stderr.trim().to_string() } else { format!("HTTP {code}") };
             return Err(i18n::install::friendly_update_error(&raw));
         }
-        Ok(())
+        Ok(code)
+    }
+}
+
+impl ReleaseTransport for CurlTransport {
+    fn fetch(&self, url: &str, dst: &Path) -> Result<(), String> {
+        match self.fetch_raw(url, dst)? {
+            404 => Err(i18n::install::friendly_update_error("HTTP 404")),
+            _ => Ok(()),
+        }
+    }
+
+    fn fetch_optional(&self, url: &str, dst: &Path) -> Result<engine::OptionalFetch, String> {
+        match self.fetch_raw(url, dst)? {
+            404 => Ok(engine::OptionalFetch::NotFound),
+            _ => Ok(engine::OptionalFetch::Found),
+        }
     }
 }
 

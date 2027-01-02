@@ -1227,3 +1227,7 @@
 "rust_settings.ctx_ext_quick_submenu" = "قائمة فرعية"
 "rust_settings.ctx_more_hint" = "تظهر العناصر أدناه في القائمة الفرعية «المزيد من الإجراءات». انقل الصفوف فوق هذا السطر لوضعها في القائمة الرئيسية."
 "rust_settings.packaged_app" = "تطبيق مُحزَّم"
+"rust_settings.restore_previous_version" = "استعادة الإصدار السابق ({v})"
+"rust_settings.restoring_previous_version" = "جارٍ استعادة الإصدار السابق ({v})…"
+"rust_settings.previous_version_restored" = "تمت استعادة الإصدار السابق ({v})"
+"rust_settings.could_not_restore_previous" = "تعذرت استعادة الإصدار السابق"

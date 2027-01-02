@@ -1227,3 +1227,7 @@
 "rust_settings.two_column_start_like_windows_7" = "Dvousloupcová nabídka Start jako ve Windows 7"
 "rust_settings.overrides_the_other_start_layout_settin" = "Dokud je zapnuté, nahrazuje ostatní nastavení rozložení nabídky Start"
 "rust_settings.packaged_app" = "Balíčková aplikace"
+"rust_settings.restore_previous_version" = "Obnovit předchozí verzi ({v})"
+"rust_settings.restoring_previous_version" = "Obnovování předchozí verze ({v})…"
+"rust_settings.previous_version_restored" = "Předchozí verze ({v}) byla obnovena"
+"rust_settings.could_not_restore_previous" = "Nepodařilo se obnovit předchozí verzi"

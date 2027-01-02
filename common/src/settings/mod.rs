@@ -119,6 +119,7 @@ fn own_page(uri: &str) -> Option<Own> {
         "ms-settings:bluetooth" | "ms-settings:network-airplanemode" => Some(Own::Page("bluetooth")),
         "ms-settings:appsfeatures" => Some(Own::Page("apps")),
         "ms-settings:windowsupdate" => Some(Own::Page("update")),
+        "ms-settings:winrust" | "ms-settings:winrust-updates" => Some(Own::Page("winrust")),
         "ms-settings:about" => Some(Own::Page("about")),
         "ms-settings:shortcuts" | "ms-settings:keyboardshortcuts" => Some(Own::Page("shortcuts")),
         _ => None,
@@ -317,6 +318,9 @@ mod tests {
         assert_eq!(own_page("ms-settings:bluetooth"), Some(Own::Page("bluetooth")));
         assert_eq!(own_page("ms-settings:network-mobilehotspot"), Some(Own::Page("network")));
         assert_eq!(own_page("ms-settings:windowsupdate"), Some(Own::Page("update")));
+        assert_eq!(own_page("ms-settings:winrust"), Some(Own::Page("winrust")));
+        assert_eq!(own_page("ms-settings:winrust-updates"), Some(Own::Page("winrust")));
+        assert_eq!(own_page("MS-Settings:WinRust-Updates"), Some(Own::Page("winrust")));
         assert_eq!(own_page("ms-settings:shortcuts"), Some(Own::Page("shortcuts")));
         assert_eq!(own_page("ms-settings:easeofaccess"), None);
         assert_eq!(own_page("ms-settings:sound; calc"), None);
@@ -348,6 +352,14 @@ mod tests {
         });
         assert!(ok);
         assert_eq!(seen, Some((fake.clone(), vec!["network".to_string()])));
+
+        seen = None;
+        let ok = own_launch(Trigger::Button, false, "ms-settings:winrust-updates", || Some(fake.clone()), |exe: &Path, args: &[&str]| {
+            seen = Some((exe.to_path_buf(), args.iter().map(|s| (*s).to_string()).collect()));
+            true
+        });
+        assert!(ok);
+        assert_eq!(seen, Some((fake.clone(), vec!["winrust".to_string()])));
 
         // launch failure propagates so open_with can fall back to Windows Settings
         let ok = own_launch(Trigger::Button, false, "ms-settings:display", || Some(fake.clone()), |exe: &Path, args: &[&str]| {

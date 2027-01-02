@@ -89,10 +89,14 @@ pub(crate) fn unregister_toast() {
     }
 }
 
-/// The popup has two reasons: a version to get, or one that is installed while programs still run their old copy.
+/// The popup has two reasons: a version to get (including a signed revocation replacement), or one that is
+/// already installed while programs still run their old copy.
 fn installed(ver: &str) -> bool {
-    use i18n::install::parse_ver;
-    parse_ver(&update::tracked_version()).zip(parse_ver(ver)).is_some_and(|(cur, v)| cur >= v)
+    i18n::install::is_target_already_installed(
+        &update::tracked_version(),
+        ver,
+        &i18n::install::read_revoked_versions(),
+    )
 }
 
 pub(super) fn notify_title(notice: &i18n::install::UpdateNotice) -> String {

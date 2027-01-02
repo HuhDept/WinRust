@@ -46,6 +46,7 @@ pub(super) fn spawn_check(hwnd: HWND, st: Arc<Mutex<State>>) {
         s.busy = false;
         s.checked = checked;
         s.components = comps;
+        s.prev_backup = i18n::install::previous_backup_info();
         apply_restart_state(&mut s, stale);
         match res {
             Ok(Some(v)) => {
@@ -192,6 +193,7 @@ pub(super) fn spawn_apply(hwnd: HWND, st: Arc<Mutex<State>>, version: String) {
         let mut s = st.lock().unwrap();
         s.busy = false;
         s.components = new_comps;
+        s.prev_backup = i18n::install::previous_backup_info();
         match res {
             Ok(m) => {
                 s.has_error = false;
@@ -220,6 +222,48 @@ pub(super) fn spawn_apply(hwnd: HWND, st: Arc<Mutex<State>>, version: String) {
                 for &(id, _) in &s.components.clone() {
                     s.row_state.insert(id, RowBadge::Failed);
                 }
+                s.status = i18n::install::friendly_update_error(&e);
+            }
+        }
+        drop(s);
+        post(h);
+    });
+}
+
+pub(super) fn spawn_restore_previous(hwnd: HWND, st: Arc<Mutex<State>>, target_ver: String) {
+    {
+        let mut s = st.lock().unwrap();
+        if s.busy { return; }
+        s.busy = true;
+        s.mutating = true;
+        s.has_error = false;
+        s.prog_active = true;
+        s.prog_pct = 35;
+        s.epoch = s.epoch.wrapping_add(1);
+        s.prog_label = trf!("installer.restoring_previous", v = target_ver);
+        s.status = s.prog_label.clone();
+    }
+    let h = hwnd as isize;
+    post(h);
+    thread::spawn(move || {
+        let res = update::restore_previous_version();
+        let comps = i18n::install::installed_components();
+        let stale = stale_components(&comps);
+        let mut s = st.lock().unwrap();
+        s.busy = false;
+        s.mutating = false;
+        s.prog_active = false;
+        s.components = comps;
+        s.prev_backup = i18n::install::previous_backup_info();
+        apply_restart_state(&mut s, stale);
+        match res {
+            Ok(m) => {
+                s.has_error = false;
+                s.latest = None;
+                s.status = if !s.restart_needed.is_empty() { restart_banner(s.restart_needed.len()) } else { m };
+            }
+            Err(e) => {
+                s.has_error = true;
                 s.status = i18n::install::friendly_update_error(&e);
             }
         }

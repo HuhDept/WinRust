@@ -1227,3 +1227,7 @@
 "rust_settings.ctx_ext_quick_submenu" = "Підменю"
 "rust_settings.ctx_more_hint" = "Елементи нижче з'являються в підменю «Більше дій». Перемістіть рядки вище цієї лінії, щоб повернути їх у головне меню."
 "rust_settings.packaged_app" = "Пакункований застосунок"
+"rust_settings.restore_previous_version" = "Відновити попередню версію ({v})"
+"rust_settings.restoring_previous_version" = "Відновлення попередньої версії ({v})…"
+"rust_settings.previous_version_restored" = "Попередню версію ({v}) відновлено"
+"rust_settings.could_not_restore_previous" = "Не вдалося відновити попередню версію"

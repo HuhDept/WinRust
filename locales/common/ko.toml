@@ -293,3 +293,7 @@
 "common_lib.ctx_send_to" = "보내기"
 "common_lib.ctx_paste" = "붙여넣기"
 "common_lib.ctx_more_actions" = "추가 작업"
+"common_lib.update_mode_notify" = "설치 전에 알림"
+"common_lib.update_mode_auto" = "자동 설치"
+"common_lib.update_mode_off" = "꺼짐"
+"common_lib.release_paused_or_revoked" = "릴리스 {v}이(가) 일시 중지되었거나 철회되었습니다"

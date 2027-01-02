@@ -293,3 +293,7 @@
 "common_lib.ctx_send_to" = "Wyślij do"
 "common_lib.ctx_paste" = "Wklej"
 "common_lib.ctx_more_actions" = "Więcej działań"
+"common_lib.update_mode_notify" = "Powiadamiaj przed instalacją"
+"common_lib.update_mode_auto" = "Instaluj automatycznie"
+"common_lib.update_mode_off" = "Wył."
+"common_lib.release_paused_or_revoked" = "Wydanie {v} zostało wstrzymane lub wycofane"

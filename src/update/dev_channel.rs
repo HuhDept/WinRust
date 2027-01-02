@@ -103,6 +103,7 @@ pub(crate) fn return_to_stable(approved_ver: &str) -> Result<String, String> {
     let res = combine_outcomes(r, own);
     match &res {
         Ok(m) => {
+            recovery::clear_previous_backup();
             if PLUGINS.iter().any(|p| (p.installed)()) {
                 let _ = dev_install::sync_watch_task();
             }

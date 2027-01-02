@@ -294,3 +294,7 @@
 "common_lib.ctx_send_to" = "Verzenden naar"
 "common_lib.ctx_paste" = "Plakken"
 "common_lib.ctx_more_actions" = "Meer acties"
+"common_lib.update_mode_notify" = "Melden vóór installeren"
+"common_lib.update_mode_auto" = "Automatisch installeren"
+"common_lib.update_mode_off" = "Uit"
+"common_lib.release_paused_or_revoked" = "Uitgave {v} is gepauzeerd of ingetrokken"

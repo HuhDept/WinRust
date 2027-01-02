@@ -96,11 +96,12 @@ pub(crate) fn autoupdate_watch() -> Result<String, String> {
     if !autoupdate_enabled() {
         return Ok(tr!("installer.autoupdate_disabled_2").into());
     }
+    recovery::check_pending_health_on_watch();
     if !internet_online() {
         return Ok("autoupdate watch: offline".into()); // the task only knows that some network is up
     }
     if i18n::install::dev_wait_baseline().is_some() {
-        let Some(v) = probe().inspect_err(|e| log(&format!("autoupdate watch (wait-stable): {e}")))? else {
+        let Some(v) = probe_with_mode(false).inspect_err(|e| log(&format!("autoupdate watch (wait-stable): {e}")))? else {
             return Ok(String::new());
         };
         if !dev_channel::stable_allowed_by_wait(&v) {
@@ -108,13 +109,13 @@ pub(crate) fn autoupdate_watch() -> Result<String, String> {
         }
     }
     if i18n::install::notify_only_enabled() {
-        if let Some(v) = probe_latest().inspect_err(|e| log(&format!("autoupdate watch: {e}")))? {
+        if let Some(v) = probe_latest_background().inspect_err(|e| log(&format!("autoupdate watch: {e}")))? {
             remind(&v, Some(schedule::AGAIN));
         }
         return Ok(String::new());
     }
     // A release is about 50 MB: where the data is counted, ask first. Back on another connection it installs by itself.
-    if metered() && let Some(v) = probe_latest().inspect_err(|e| log(&format!("autoupdate watch: {e}")))? {
+    if metered() && let Some(v) = probe_latest_background().inspect_err(|e| log(&format!("autoupdate watch: {e}")))? {
         let dev = i18n::install::installed_dev_build().is_some();
         if schedule::needs_download(&v, fs::read_to_string(version_file()).ok().as_deref(), dev) {
             log(&format!("autoupdate watch: {v}: metered connection, not downloaded"));
@@ -122,7 +123,7 @@ pub(crate) fn autoupdate_watch() -> Result<String, String> {
             return Ok(String::new());
         }
     }
-    // Default matches upstream behavior: silent background apply when Auto-update is on.
+    // Only reached when the user explicitly disabled Notify-only (AutoUpdateNotifyOnly = 0).
     let r = autoupdate(None);
     if r.is_ok() && !i18n::install::stale_components(&i18n::install::installed_components()).is_empty() {
         remind(&tracked_version(), None); // programs still run their old copy until they are restarted

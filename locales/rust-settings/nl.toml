@@ -1233,3 +1233,7 @@
 "rust_settings.two_column_start_like_windows_7" = "Start met twee kolommen, zoals Windows 7"
 "rust_settings.overrides_the_other_start_layout_settin" = "Overschrijft de andere Start-indelingsinstellingen terwijl dit aan staat"
 "rust_settings.packaged_app" = "Verpakte app"
+"rust_settings.restore_previous_version" = "Vorige versie herstellen ({v})"
+"rust_settings.restoring_previous_version" = "Vorige versie ({v}) herstellen…"
+"rust_settings.previous_version_restored" = "Vorige versie ({v}) hersteld"
+"rust_settings.could_not_restore_previous" = "Kan vorige versie niet herstellen"

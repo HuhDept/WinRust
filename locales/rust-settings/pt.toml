@@ -1227,3 +1227,7 @@
 "rust_settings.ctx_ext_quick_submenu" = "Submenu"
 "rust_settings.ctx_more_hint" = "Os itens abaixo aparecem no submenu Mais ações. Mova as linhas acima desta linha para colocá-las no menu principal."
 "rust_settings.packaged_app" = "Aplicativo empacotado"
+"rust_settings.restore_previous_version" = "Restaurar versão anterior ({v})"
+"rust_settings.restoring_previous_version" = "Restaurando versão anterior ({v})…"
+"rust_settings.previous_version_restored" = "Versão anterior ({v}) restaurada"
+"rust_settings.could_not_restore_previous" = "Não foi possível restaurar a versão anterior"

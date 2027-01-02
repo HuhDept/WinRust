@@ -147,6 +147,7 @@ pub(super) fn spawn_retry_refresh(hwnd: HWND, st: Arc<Mutex<State>>) {
         if s.epoch != ep { s.mutating = false; return; }
         s.busy = false;
         s.mutating = false;
+        s.prev_backup = i18n::install::previous_backup_info();
         if res.is_ok() && !pending {
             s.retry_refresh = false;
             s.latest = None;
@@ -171,6 +172,7 @@ fn reset_channel_state(s: &mut State, r: Result<String, String>) -> bool {
     s.dev_build = None;
     s.dev_manifest = None;
     s.dev_zip = None;
+    s.prev_backup = i18n::install::previous_backup_info();
     let pending = i18n::install::plugins_refresh_pending();
     s.retry_refresh = pending;
     if pending {
