@@ -217,6 +217,12 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
                 }
             }
         }
+        Act::MetroDesktop => {
+            if crate::start_metro() {
+                POWER_MENU.set(false);
+                close();
+            }
+        }
         Act::PowerMenu => {
             // Win7 / Metro Start: open or close the power menu dropdown.
             if crate::start_win7() || crate::start_metro() {
