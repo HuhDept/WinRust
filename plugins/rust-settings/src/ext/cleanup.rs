@@ -6,7 +6,7 @@ use std::{
     sync::{Mutex, atomic::{AtomicU64, Ordering::Relaxed}},
     time::{Duration, Instant},
 };
-use windows_sys::Win32::{Foundation::*, UI::WindowsAndMessaging::{IDYES, MB_DEFBUTTON2, MB_ICONWARNING, MB_SETFOREGROUND, MB_YESNO, MessageBoxW}};
+use windows_sys::Win32::{Foundation::*, UI::WindowsAndMessaging::IDYES};
 
 /// Do not run or report a cleanup unless the user explicitly answered Yes.
 fn after_confirmation(answer: i32, run: impl FnOnce() -> bool) -> bool {
@@ -15,9 +15,7 @@ fn after_confirmation(answer: i32, run: impl FnOnce() -> bool) -> bool {
 
 fn confirm_cleanup(hwnd: HWND, question: &str, run: impl FnOnce() -> bool) -> bool {
     let title = tr!("rust_settings.disk_cleanup");
-    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<_>>();
-    let answer = unsafe { MessageBoxW(hwnd, wide(question).as_ptr(), wide(title).as_ptr(), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2 | MB_SETFOREGROUND) };
-    after_confirmation(answer, run)
+    after_confirmation(crate::confirm::cleanup(hwnd, title, question), run)
 }
 
 static TEMP_BYTES: AtomicU64 = AtomicU64::new(u64::MAX);

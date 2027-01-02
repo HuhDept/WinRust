@@ -4,7 +4,10 @@ use super::{ClockFormat, appdata_dir, clock_format, flag_fn, island_rest, read_o
 use crate::*;
 
 pub(super) fn sw<const ID: u8>(label: &str) -> Row { Row::Switch(label.into(), flag_fn::<ID>, Op::BarFlag(ID)) }
-pub(super) fn sw_h<const ID: u8>(label: &str, hint: &str) -> Row { Row::Hint(Box::new(sw::<ID>(label)), hint.into()) }
+pub(super) fn sw_h<const ID: u8>(label: &str, hint: &str) -> Row {
+    let row = sw::<ID>(label);
+    if hint.is_empty() { row } else { Row::Hint(Box::new(row), hint.into()) }
+}
 pub(super) fn ch<const ID: u8>(label: &str) -> Row { Row::Cycle(label.into(), super::choice_value::<ID>, Op::BarOpt(ID)) }
 pub(super) fn ch_h<const ID: u8>(label: &str, hint: &str) -> Row { Row::Hint(Box::new(ch::<ID>(label)), hint.into()) }
 pub(super) fn preview_pair(v: &mut Vec<Row>, kind: u8) { v.push(Row::BarPreview(kind, 0)); v.push(Row::BarPreview(kind, 1)); }
@@ -202,18 +205,17 @@ pub(super) fn rows_for(view: super::cards::TopbarView) -> Vec<Row> {
         V::Taskbar => look::topbar_core_rows(),
         V::Island => {
             let mut v = Vec::new();
+            // Keep the preview in place even when the island is off.
             preview_pair(&mut v, 1);
             v.extend([
                 Row::Header(tr!("rust_settings.general").into()),
                 sw_h::<0>(tr!("rust_settings.show_at_the_top_of_the_screen"),
                     tr!("rust_settings.hover_top_edge_to_open_click_holds_10_s")),
                 ch::<0>(tr!("rust_settings.shape")),
-                ch_h::<1>(tr!("rust_settings.when_idle"),
-                    tr!("rust_settings.what_the_collapsed_pill_shows")),
+                ch::<1>(tr!("rust_settings.idle_display")),
                 ch_h::<36>(tr!("rust_settings.island_size"),
                     tr!("rust_settings.scale_of_the_pill_and_expanded_panel")),
-                ch_h::<31>(tr!("rust_settings.island_opacity"),
-                    tr!("rust_settings.independent_of_taskbar_opacity")),
+                ch::<31>(tr!("rust_settings.island_opacity")),
                 ch_h::<40>(tr!("rust_settings.seek_bar_style"),
                     tr!("rust_settings.seek_bar_style_hint")),
                 Row::Reveal(41, read_opt("topbar-seek-style.txt").min(2) == 2, Box::new(ch::<41>(tr!("rust_settings.zigzag_height")))),
@@ -222,7 +224,7 @@ pub(super) fn rows_for(view: super::cards::TopbarView) -> Vec<Row> {
                 sw_h::<1>(tr!("rust_settings.brief_system_alerts"),
                     tr!("rust_settings.volume_brightness_lock_keys_media_works")),
                 ch_h::<2>(tr!("rust_settings.alert_size"),
-                    tr!("rust_settings.previews_live_on_screen_when_changed")),
+                    tr!("rust_settings.changing_the_size_shows_a_sample")),
                 sw::<2>(tr!("rust_settings.show_cpu_memory_and_network")),
                 Row::Header(tr!("rust_settings.behavior").into()),
                 ch::<3>(tr!("rust_settings.animation_speed")),
@@ -244,19 +246,17 @@ pub(super) fn rows_for(view: super::cards::TopbarView) -> Vec<Row> {
                     tr!("rust_settings.the_bar_gets_wider_each_window_gets_its")));
             }
             v.extend([
-                sw_h::<5>(tr!("rust_settings.shrink_bar_to_fit_icons"),
-                    tr!("rust_settings.dock_style_width_instead_of_spanning_the")),
+                sw::<5>(tr!("rust_settings.shrink_bar_to_fit_icons")),
                 ch::<9>(tr!("rust_settings.space_between_icons")),
                 ch_h::<12>(tr!("rust_settings.bar_text_size"),
                     tr!("rust_settings.clock_window_titles_and_widgets")),
                 Row::Header(tr!("rust_settings.icons_indicators").into()),
                 ch_h::<6>(tr!("rust_settings.navigation_button_icons"),
                     tr!("rust_settings.start_search_and_task_view_buttons")),
-                ch_h::<30>(tr!("rust_settings.start_button_logo"),
-                    tr!("rust_settings.changes_only_the_button_artwork_start_me")),
+                ch::<30>(tr!("rust_settings.start_button_logo")),
                 ch::<7>(tr!("rust_settings.tray_icons")),
                 ch_h::<8>(tr!("rust_settings.app_icon_size"),
-                    tr!("rust_settings.overrides_running_and_pinned_app_icons_a")),
+                    tr!("rust_settings.auto_uses_the_taskbar_icon_size")),
                 Row::Header(tr!("rust_settings.icon_hover").into()),
                 sw_h::<117>(tr!("rust_settings.magnify_icons_on_hover"),
                     tr!("rust_settings.icons_grow_under_the_pointer")),
@@ -266,10 +266,8 @@ pub(super) fn rows_for(view: super::cards::TopbarView) -> Vec<Row> {
                     tr!("rust_settings.animations_hint")),
                 sw_h::<6>(tr!("rust_settings.icon_contrast_correction"),
                     tr!("rust_settings.adjusts_single_color_icons_only")),
-                ch_h::<10>(tr!("rust_settings.flashing_app_alerts"),
-                    tr!("rust_settings.how_a_button_highlights_when_a_window_re")),
-                ch_h::<11>(tr!("rust_settings.running_app_mark"),
-                    tr!("rust_settings.indicator_shown_under_open_apps")),
+                ch::<10>(tr!("rust_settings.flashing_app_alerts")),
+                ch::<11>(tr!("rust_settings.running_app_indicator")),
                 sw::<7>(tr!("rust_settings.animate_the_battery_while_charging")),
             ]);
             if (!matches!(st::style(), st::Style::Dock | st::Style::Mac) && st::side() == st::Side::Bottom) || (matches!(st::style(), st::Style::Dock) && !st::autohide()) {

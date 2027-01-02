@@ -3,11 +3,16 @@ use super::*;
 
 /// A folder on disk, None when cancelled. `title` in place of "Select folder"; `start` in place of where the last one was chosen.
 pub fn choose_folder(owner: HWND, title: Option<&str>, start: Option<&Path>) -> Option<PathBuf> {
+    choose_folder_with(owner,title,start,|| unsafe { windows_folder(owner,title,start) })
+}
+
+/// Keep the Explorer preference and cancellation handling when the caller supplies its own Windows dialog.
+pub fn choose_folder_with(owner: HWND, title: Option<&str>, start: Option<&Path>, windows: impl FnOnce() -> Option<PathBuf>) -> Option<PathBuf> {
     let choice=if winrust_common::replacement_file_manager().is_some() {
         let last=LAST.with_borrow(Clone::clone);
         show(owner,start.or(last.as_deref()),&[],false,title)
     } else { Choice::Windows };
-    finish(owner,choice,|| unsafe { windows_folder(owner,title,start) })
+    finish(owner,choice,windows)
 }
 
 /// The Explorer window of Windows, not the small tree of SHBrowseForFolder.

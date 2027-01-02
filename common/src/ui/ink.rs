@@ -4,11 +4,11 @@ use super::*;
 
 /// The texts of a frame, drawn together at its end: Direct2D copies the whole picture in and out for every pass, which costs
 /// far more than the text in it.
-pub(crate) struct Ink {
+pub struct Ink {
     items: Vec<Word>,
     /// What the texts added next are cut at, and their opacity.
-    pub(crate) clip: RECT,
-    pub(crate) alpha: f32,
+    pub clip: RECT,
+    pub alpha: f32,
 }
 
 struct Word {
@@ -30,7 +30,7 @@ enum Face {
 }
 
 impl Ink {
-    pub(crate) fn new(clip: RECT, alpha: f32) -> Ink {
+    pub fn new(clip: RECT, alpha: f32) -> Ink {
         Ink { items: Vec::new(), clip, alpha }
     }
     fn add(&mut self, face: Face, px: f32, s: &str, r: RECT, color: u32, flags: u32) {
@@ -39,20 +39,29 @@ impl Ink {
             self.items.push(Word { face, px, s: s.into(), r, color, flags, clip, alpha });
         }
     }
-    /// `px`: the height at 100 %; `flags`: DT_LEFT, DT_CENTER or DT_RIGHT.
-    pub(crate) fn body(&mut self, px: f32, s: &str, r: RECT, color: u32, flags: u32) {
-        self.add(Face::Body, px, s, r, color, flags);
+    /// Size is the logical type or glyph size; `flags`: DT_LEFT, DT_CENTER or DT_RIGHT.
+    pub fn body(&mut self, size: type_scale::Size, s: &str, r: RECT, color: u32, flags: u32) {
+        self.add(Face::Body, size.px(), s, r, color, flags);
     }
-    pub(crate) fn bold(&mut self, px: f32, s: &str, r: RECT, color: u32, flags: u32) {
-        self.add(Face::Bold, px, s, r, color, flags);
+    pub fn bold(&mut self, size: type_scale::Size, s: &str, r: RECT, color: u32, flags: u32) {
+        self.add(Face::Bold, size.px(), s, r, color, flags);
     }
-    pub(crate) fn icon(&mut self, px: f32, s: &str, r: RECT, color: u32, flags: u32) {
-        self.add(Face::Icon, px, s, r, color, flags);
+    pub fn icon(&mut self, size: glyph_size::Size, s: &str, r: RECT, color: u32, flags: u32) {
+        self.add(Face::Icon, size.px(), s, r, color, flags);
     }
     /// Draws what was collected.
-    pub(crate) unsafe fn flush(&mut self, dc: HDC, bounds: RECT, a: &App) {
-        use winrust_common::{dwrite, style};
-        let px = |v: f32| (v * a.dpi as f32 / 96.0).round() as i32;
+    /// # Safety
+    /// The DC and fallback font handles must be valid throughout this call.
+    pub unsafe fn flush(&mut self, dc: HDC, bounds: RECT, dpi: i32, fonts: &[isize; 7]) {
+        unsafe { self.flush_layer(dc, bounds, dpi, fonts, false); }
+    }
+
+    /// A transparent layer must fall back to repainting the frame if Direct2D fails.
+    /// # Safety
+    /// The DC and fallback font handles must be valid throughout this call.
+    pub unsafe fn flush_layer(&mut self, dc: HDC, bounds: RECT, dpi: i32, fonts: &[isize; 7], alpha: bool) -> bool {
+        use crate::{dwrite, style};
+        let px = |v: f32| (v * dpi as f32 / 96.0).round() as i32;
         let words = std::mem::take(&mut self.items);
         let how = |w: &Word| {
             if w.flags & DT_WORDBREAK != 0 {
@@ -63,19 +72,17 @@ impl Ink {
         };
         let runs: Vec<dwrite::Run> = words.iter().map(|w| {
             let (face, weight) = match w.face {
-                Face::Body => (style::ui_face(), 400),
-                Face::Bold => (style::ui_face(), 600),
-                Face::Icon => (style::icon_face(), 400),
+                Face::Body => (style::ui_face(), type_scale::REGULAR as _),
+                Face::Bold => (style::ui_face(), type_scale::SEMIBOLD as _),
+                Face::Icon => (style::icon_face(), type_scale::REGULAR as _),
             };
             dwrite::Run { text: &w.s, face, weight, px: px(w.px), flags: how(w), rect: w.r, clip: w.clip, color: w.color, alpha: w.alpha }
         }).collect();
-        let alpha = super::wheel::transparent(dc);
         if unsafe { dwrite::draw_layer(dc, bounds, &runs, alpha) } {
-            return;
+            return true;
         }
         if alpha {
-            super::wheel::failed();
-            return;
+            return false;
         }
         for w in &words {
             // without Direct2D: the nearest of the window's fonts
@@ -87,17 +94,15 @@ impl Ink {
             unsafe {
                 let saved = SaveDC(dc);
                 IntersectClipRect(dc, w.clip.left, w.clip.top, w.clip.right, w.clip.bottom);
-                if w.flags & DT_WORDBREAK != 0 {
-                    SelectObject(dc, a.fonts[font] as _);
-                    SetBkMode(dc, TRANSPARENT as _);
-                    SetTextColor(dc, w.color);
-                    let mut wr = w.r;
-                    DrawTextW(dc, wide(&winrust_common::bidi::display(&w.s)).as_ptr(), -1, &mut wr, w.flags | DT_NOPREFIX | DT_END_ELLIPSIS);
-                } else {
-                    text(dc, a.fonts[font], &w.s, w.r, w.color, w.flags);
-                }
+                SelectObject(dc, fonts[font] as _);
+                SetBkMode(dc, TRANSPARENT as _);
+                SetTextColor(dc, w.color);
+                let mut wr = w.r;
+                let wide: Vec<u16> = crate::bidi::display(&w.s).encode_utf16().collect();
+                DrawTextW(dc, wide.as_ptr(), wide.len() as i32, &mut wr, how(w));
                 RestoreDC(dc, saved);
             }
         }
+        true
     }
 }

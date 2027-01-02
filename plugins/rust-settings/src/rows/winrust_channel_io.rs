@@ -1,7 +1,7 @@
 //! Read-only Stable baseline lookup and allowlisted external link / folder launchers for Developer updates.
 use super::*;
 use winrust_common::dev_updates::is_valid_commit_sha;
-use winrust_common::dialog::{BTN_CANCEL, DialogSpec, DialogTheme, ask_with_theme};
+use winrust_common::dialog::{BTN_CANCEL, DialogSpec};
 use std::sync::{Mutex, atomic::{AtomicBool, Ordering}, mpsc};
 
 pub(super) const GIT_DOWNLOAD_URL: &str = "https://git-scm.com/download/win";
@@ -73,21 +73,8 @@ pub(crate) fn drain_ask_dialogs() {
     }
 }
 
-/// Resolves the live `rust-settings` theme, Aurora backdrop, custom accent, and corners for modal dialogs.
-pub(super) fn settings_dialog_theme() -> DialogTheme {
-    crate::glass::reload_aurora();
-    let t = crate::draw::theme();
-    let st = winrust_common::style::style();
-    DialogTheme {
-        bg: t.bg, card: t.card, sep: t.sep, hover: t.hover, accent: t.accent,
-        fg: t.fg, dim: t.dim, light: t.light, square: t.square, glass: t.glass,
-        glows: st.glows(), accent_primary_buttons: true,
-        use_style_backdrop: matches!(st, winrust_common::style::Style::Road | winrust_common::style::Style::Ruby | winrust_common::style::Style::Terminal | winrust_common::style::Style::Win98),
-    }
-}
-
 pub(super) fn ask_settings(owner: HWND, spec: &DialogSpec) -> i32 {
-    ask_with_theme(owner, spec, Some(settings_dialog_theme()))
+    crate::confirm::show_spec(owner, spec)
 }
 
 pub(super) fn pending_note() -> String {

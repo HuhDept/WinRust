@@ -45,18 +45,17 @@ fn buttons_rows() -> Vec<Row> {
         ch_h::<35>(tr!("rust_settings.taskbar_button_mode"),
             tr!("rust_settings.button_mode_hint")),
         sw_h::<99>(tr!("rust_settings.other_copies_of_a_pinned_program_join_it"),
-            tr!("rust_settings.for_example_the_installed_program_and_a")),
+            tr!("rust_settings.both_the_file_name_and_the")),
         head(tr!("rust_settings.start_menu_2")),
         sw_h::<12>(tr!("rust_settings.hide_empty_search_box_in_start"),
             tr!("rust_settings.appears_automatically_when_you_start_typ")),
         sw::<13>(tr!("rust_settings.pinned_apps_in_start")),
         sw::<17>(tr!("rust_settings.mod_store_banner_in_start")),
-        sw_h::<18>(tr!("rust_settings.start_as_a_grid_windows_11_style"),
-            tr!("rust_settings.grid_layout_for_pinned_apps_instead_of_a")),
+        sw::<18>(tr!("rust_settings.start_as_a_grid_windows_11_style")),
         sw_h::<126>(tr!("rust_settings.two_column_start_like_windows_7"),
             tr!("rust_settings.overrides_the_other_start_layout_settin")),
         ch_h::<14>(tr!("rust_settings.recent_apps_in_start"),
-            tr!("rust_settings.only_apps_launched_from_winrust_start_tu")),
+            tr!("rust_settings.turning_this_off_clears_the_winrust")),
         sw_h::<19>(tr!("rust_settings.app_list_like_windows_start"),
             tr!("rust_settings.hides_extra_start_folders_manuals_and_un")),
         head(tr!("rust_settings.start_menu_power_buttons")),
@@ -92,8 +91,7 @@ fn buttons_rows() -> Vec<Row> {
         sw_h::<87>(tr!("rust_settings.confirm_power_actions"),
             tr!("rust_settings.ask_before_shut_down_restart_sleep_and_h")),
         sw::<25>(tr!("rust_settings.recycle_bin_button")),
-        sw_h::<26>(tr!("rust_settings.shortcut_hints_in_bar_menu"),
-            tr!("rust_settings.shows_win_d_and_others_inside_the_bar_ri")),
+        sw::<26>(tr!("rust_settings.shortcut_hints_in_bar_menu")),
         head(tr!("rust_settings.system_tray")),
         sw::<20>(tr!("rust_settings.discord_s_unread_count")),
         sw::<21>(tr!("rust_settings.touch_keyboard")),
@@ -102,12 +100,10 @@ fn buttons_rows() -> Vec<Row> {
     ]);
     let both_off = read_opt("topbar-no-network.txt") != 0 && read_opt("topbar-no-sound.txt") != 0;
     let qhint = if both_off {
-        tr!("rust_settings.both_hidden_quick_settings_stays_in_bar")
-    } else {
-        tr!("rust_settings.the_other_icon_still_opens_quick_setting")
-    };
+        tr!("rust_settings.press_win_a_for_quick_settings")
+    } else { "" };
     v.extend([
-        sw_h::<23>(tr!("rust_settings.network_icon"), qhint),
+        sw::<23>(tr!("rust_settings.network_icon")),
         sw_h::<58>(tr!("rust_settings.sound_icon"), qhint),
         sw::<106>(tr!("rust_settings.battery_percentage")),
         sw_h::<79>(tr!("rust_settings.connected_device_batteries"),
@@ -170,7 +166,7 @@ fn windows_rows() -> Vec<Row> {
             tr!("rust_settings.wheel_cycle_windows_hint")),
         sw::<86>(tr!("rust_settings.wheel_changes_the_volume_only_over_the_s")),
         sw_h::<104>(tr!("rust_settings.wheel_on_the_left_half_of_the_bar_change"),
-            tr!("rust_settings.right_half_adjusts_volume_on_a_vertical")),
+            tr!("rust_settings.right_adjusts_volume_on_vertical_bars")),
         ch_h::<19>(tr!("rust_settings.cancel_a_drag"),
             tr!("rust_settings.while_dragging_an_item_over_the_taskbar")),
         sw::<39>(tr!("rust_settings.end_process_in_the_app_menu")),
@@ -184,43 +180,40 @@ fn windows_rows() -> Vec<Row> {
             tr!("rust_settings.auto_pauses_banners_while_explorer_or_wi")),
     ];
     if super::sections::toast_mode_index(read_opt(super::sections::NO_TOASTS_FILE)) != 2 {
-        v.push(ch_h::<32>(tr!("rust_settings.notification_position"),
-            tr!("rust_settings.screen_side_notifications_appear_on_stan")));
+        v.push(ch::<32>(tr!("rust_settings.notification_position")));
     }
     if super::sections::toast_mode_index(read_opt(super::sections::NO_TOASTS_FILE)) != 2 && preview::has_battery() {
         v.push(sw_h::<43>(tr!("rust_settings.warn_when_the_battery_is_low"),
-            tr!("rust_settings.at_15_and_10_when_explorer_isn_t_running")));
+            tr!("rust_settings.at_15_and_10_while_explorer")));
     }
     v
 }
 
 fn shot_rows() -> Vec<Row> {
+    let destination_hint = tr!("rust_settings.at_least_one_destination_stays_enabled");
     let mut v = vec![
         head(tr!("rust_settings.capture")),
         sw_h::<44>(tr!("rust_settings.intercept_screenshots"),
             tr!("rust_settings.uses_winrust_s_built_in_snip_overlay")),
-        sw_h::<45>(tr!("rust_settings.pixel_magnifier"),
-            tr!("rust_settings.zoomed_loupe_while_selecting_a_region")),
-        ch_h::<20>(tr!("rust_settings.color_copied_by_c"),
-            tr!("rust_settings.format_copied_when_pressing_c_inside_the")),
+        sw::<45>(tr!("rust_settings.pixel_magnifier")),
+        ch::<20>(tr!("rust_settings.color_format_c")),
         ch::<21>(tr!("rust_settings.after_taking_a_screenshot")),
         sw_h::<89>(tr!("rust_settings.automatically_copy_screenshots"),
-            tr!("rust_settings.copy_screenshots_to_the_clipboard_immedi")),
+            tr!("rust_settings.open_the_notification_to_edit_the")),
         ch_h::<38>(tr!("rust_settings.automatically_upload_screenshots"),
             tr!("rust_settings.automatically_upload_screenshots_hint")),
         sw_h::<46>(tr!("rust_settings.prtsc_under_explorer_too"),
             tr!("rust_settings.overrides_windows_built_in_print_screen")),
-        sw_h::<47>(tr!("rust_settings.prtsc_captures_a_region"),
-            tr!("rust_settings.also_applies_to_the_dynamic_island_butto")),
         sw_h::<113>(tr!("rust_settings.prtsc_captures_the_primary_display_only"),
             tr!("rust_settings.windows_primary_display_not_the_monitor")),
+        sw::<47>(tr!("rust_settings.prtsc_captures_a_region")),
         sw_h::<48>(tr!("rust_settings.prtsc_opens_windows_snipping_tool"),
-            tr!("rust_settings.also_applies_to_the_dynamic_island_butto")),
+            tr!("rust_settings.region_capture_and_snipping_tool_also")),
         head(tr!("rust_settings.save_format")),
         sw_h::<49>(tr!("rust_settings.to_the_clipboard"),
-            tr!("rust_settings.at_least_one_destination_stays_enabled")),
+            if super::flag_state(50) == Some(false) { destination_hint } else { "" }),
         sw_h::<50>(tr!("rust_settings.to_a_file"),
-            tr!("rust_settings.at_least_one_destination_stays_enabled")),
+            if super::flag_state(49) == Some(false) { destination_hint } else { "" }),
         ch::<22>(tr!("rust_settings.file_format")),
     ];
     if read_opt("topbar-shot-format.txt") == 1 {
@@ -228,10 +221,9 @@ fn shot_rows() -> Vec<Row> {
     }
     v.extend([
         head(tr!("rust_settings.recording")),
-        sw_h::<51>(tr!("rust_settings.record_system_sound"),
-            tr!("rust_settings.captures_desktop_audio_during_screen_rec")),
+        sw::<51>(tr!("rust_settings.record_system_audio")),
         sw_h::<111>(tr!("rust_settings.automatically_copy_recordings"),
-            tr!("rust_settings.puts_the_finished_recording_s_file_on_th")),
+            tr!("rust_settings.paste_the_video_file_into_a")),
         Row::Item(tr!("rust_settings.screenshot_folder_2").into(), String::new(), Cmd::BarAction(4)),
         Row::Item(tr!("rust_settings.name_template_topbar_shot_txt").into(), String::new(), Cmd::BarAction(2)),
         Row::Item(tr!("rust_settings.screenshot_hotkeys").into(), String::new(), Cmd::OpenShortcuts(Some("topbar"))),
@@ -255,10 +247,8 @@ fn clock_rows() -> Vec<Row> {
     v.extend([
         sw::<54>(tr!("rust_settings.weekday")),
         sw::<55>(tr!("rust_settings.week_number")),
-        sw_h::<56>(tr!("rust_settings.date_first"),
-            tr!("rust_settings.shows_the_date_before_the_time")),
-        sw_h::<57>(tr!("rust_settings.single_line"),
-            tr!("rust_settings.time_and_date_side_by_side_instead_of_st")),
+        sw::<56>(tr!("rust_settings.date_first")),
+        sw::<57>(tr!("rust_settings.time_and_date_on_one_line")),
         head(tr!("rust_settings.calendar")),
         sw::<80>(tr!("rust_settings.live_clock_with_seconds_in_calendar")),
         sw::<81>(tr!("rust_settings.hide_reminders_in_calendar")),
@@ -271,13 +261,12 @@ fn clock_rows() -> Vec<Row> {
 fn more_rows() -> Vec<Row> {
     let mut v = vec![
         head(tr!("rust_settings.appearance")),
-        Row::Hint(Box::new(Row::Item(tr!("rust_settings.theme_and_colors").into(),
-            tr!("rust_settings.personalization_2").into(), Cmd::OpenPage(PERSONAL_PAGE))),
-            tr!("rust_settings.colors_styles_icons_corners_and_wallpape").into()),
+        Row::Item(tr!("rust_settings.theme_and_colors").into(),
+            tr!("rust_settings.personalization_2").into(), Cmd::OpenPage(PERSONAL_PAGE)),
         head(tr!("rust_settings.preview_oled_dimming")),
         sw::<60>(tr!("rust_settings.transparent_preview_background")),
         sw_h::<61>(tr!("rust_settings.dim_the_taskbar_when_idle"),
-            tr!("rust_settings.helps_prevent_oled_burn_in_reveals_on_ho")),
+            tr!("rust_settings.hover_to_restore_brightness")),
         ch::<26>(tr!("rust_settings.dim_strength")),
         ch::<27>(tr!("rust_settings.dim_after_mouse_leaves")),
         head(tr!("rust_settings.saved_looks")),

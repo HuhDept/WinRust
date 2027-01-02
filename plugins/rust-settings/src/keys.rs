@@ -14,9 +14,9 @@ fn acts(row: &Row) -> bool {
         Row::Hint(inner, _) => acts(inner),
         Row::Reveal(_, shown, inner) => *shown && acts(inner),
         Row::Cycle(_, _, op) => !matches!(op, Op::Nop),
-        Row::Toggle { .. } | Row::Slider(..) | Row::Item(..) | Row::Adapter(..) | Row::Switch(..) | Row::Wifi(..) | Row::Menu(_) | Row::Optional(..) => true,
+        Row::Toggle { .. } | Row::Slider(..) | Row::Item(..) | Row::Adapter(..) | Row::Switch(..) | Row::Wifi(..) | Row::Menu(_) | Row::MenuGroup(..) | Row::Optional(..) => true,
         Row::Detail(d) => matches!(d, menu::Detail::File { .. }),
-        Row::Info(..) | Row::Progress(..) | Row::Arrange(_) | Row::Header(_) | Row::State(..) | Row::Styles(_) | Row::Walls(..) | Row::Swatches(_) | Row::Preview(_) | Row::BarPreview(..) | Row::BarPosition(_) | Row::PowerOrder | Row::BarMenuItem(..) | Row::CtxMenuItem(..) | Row::CtxMenuMore => false,
+        Row::MenuGap | Row::Drive { .. } | Row::Info(..) | Row::Progress(..) | Row::Arrange(_) | Row::Header(_) | Row::State(..) | Row::Styles(_) | Row::Walls(..) | Row::Swatches(_) | Row::Preview(_) | Row::BarPreview(..) | Row::BarPosition(_) | Row::PowerOrder | Row::BarMenuItem(..) | Row::CtxMenuItem(..) | Row::CtxMenuMore => false,
     }
 }
 
@@ -57,7 +57,7 @@ fn place(a: &App, cw: i32, i: usize, scroll: i32) -> Option<RECT> {
         let rows = &a.pages.get(a.page)?.rows;
         let row = rows.get(i)?;
         let top = p(ROWS_TOP + row_top(rows, i)) - scroll;
-        Some(inset(RECT { left, top, right, bottom: top + p(row_height(row)) }, p(4)))
+        Some(highlight(RECT { left, top, right, bottom: top + p(row_height(row)) }, a.page, row, a.dpi))
     }
 }
 
@@ -69,8 +69,22 @@ fn reveal(scroll: i32, top: i32, bottom: i32, h: i32) -> i32 {
 /// The frame of the item Tab stands on.
 pub(super) unsafe fn paint(mem: HDC, a: &App, t: &Theme, cw: i32, scroll: i32) {
     let Some(r) = stand(a).and_then(|i| place(a, cw, i, scroll)) else { return };
-    let d = if t.square { 0 } else { (20 * a.dpi / 96).min(r.bottom - r.top) };
+    let d = if t.square { 0 } else { (diameter::FOCUS * a.dpi / 96).min(r.bottom - r.top) };
     unsafe { glass::with_canvas(mem, |g| glass::outline(g, r, t.accent, 1.0, 2.0, d)) };
+}
+
+fn slider_step(k: VIRTUAL_KEY, v: f32) -> Option<f32> {
+    let pct = (v * 100.0).round() as i32;
+    let next = match k {
+        VK_LEFT | VK_DOWN => pct - 1,
+        VK_RIGHT | VK_UP => pct + 1,
+        VK_PRIOR => pct + 10,
+        VK_NEXT => pct - 10,
+        VK_HOME => 0,
+        VK_END => 100,
+        _ => return None,
+    };
+    Some(next.clamp(0, 100) as f32 / 100.0)
 }
 
 /// A key of the page; false when it means nothing here.
@@ -84,6 +98,14 @@ pub(super) unsafe fn press(hwnd: HWND, k: VIRTUAL_KEY) -> bool {
                 return None;
             }
             let i = if k == VK_TAB { step(&stops(a, rc.right), a.hover, back) } else { stand(a) }?;
+            if matches!(k, VK_UP | VK_DOWN | VK_HOME | VK_END | VK_PRIOR | VK_NEXT) {
+                let slider = if a.home {
+                    matches!(overview::parts(rc.right, a.dpi, 0).get(i), Some((overview::Part::Bright | overview::Part::Vol, _)))
+                } else {
+                    matches!(a.pages.get(a.page)?.rows.get(i), Some(Row::Slider(..)))
+                };
+                if !slider { return None; }
+            }
             let r = place(a, rc.right, i, 0)?;
             let log = |v: i32| v * 96 / a.dpi.max(1);
             a.scroll = reveal(a.scroll, log(r.top), log(r.bottom), log(rc.bottom)).min(view_max(a, rc.right, rc.bottom));
@@ -99,15 +121,24 @@ pub(super) unsafe fn press(hwnd: HWND, k: VIRTUAL_KEY) -> bool {
         });
         let Some((i, part, dial, r)) = at else { return false };
         let (x, y) = ((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+        let action = APP.with_borrow(|a| {
+            if a.home || a.page != MENU_PAGE { return None; }
+            menu::keyboard(a.pages.get(a.page)?.rows.get(i)?, k)
+        });
+        if let Some(act) = action {
+            menu::activate(hwnd, act);
+            return true;
+        }
         match (k, dial, part) {
-            (VK_LEFT | VK_RIGHT, Some(dial), _) => {
-                if let Some(v) = dial.level() {
-                    dial.set((v + if k == VK_LEFT { -0.05 } else { 0.05 }).clamp(0.0, 1.0), false);
+            (key, Some(dial), _) if slider_step(key, 0.0).is_some() => {
+                if let Some(v) = dial.level().and_then(|v| slider_step(key, v)) {
+                    dial.set(v, false);
                     stale();
                 }
             }
             (VK_RETURN | VK_SPACE, None, Some((part, r))) => overview::press(hwnd, i, part, r, x),
             (VK_RETURN | VK_SPACE, None, None) => _ = on_lbuttondown(hwnd, (y << 16 | x & 0xFFFF) as isize),
+            (VK_UP | VK_DOWN | VK_HOME | VK_END | VK_PRIOR | VK_NEXT, _, _) => return false,
             _ => {}
         }
         InvalidateRect(hwnd, null(), 0);
@@ -118,6 +149,17 @@ pub(super) unsafe fn press(hwnd: HWND, k: VIRTUAL_KEY) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn slider_keys_use_whole_percents_and_respect_limits() {
+        assert_eq!(slider_step(VK_RIGHT, 0.55), Some(0.56));
+        assert_eq!(slider_step(VK_DOWN, 0.0), Some(0.0));
+        assert_eq!(slider_step(VK_PRIOR, 0.96), Some(1.0));
+        assert_eq!(slider_step(VK_NEXT, 0.25), Some(0.15));
+        assert_eq!(slider_step(VK_HOME, 0.93), Some(0.0));
+        assert_eq!(slider_step(VK_END, 0.32), Some(1.0));
+        assert_eq!(slider_step(VK_SPACE, 0.5), None);
+    }
 
     #[test]
     fn tab_goes_round_the_rows_that_act() {
@@ -131,7 +173,7 @@ mod tests {
     fn the_page_scrolls_only_as_far_as_the_row_needs() {
         assert_eq!(reveal(0, 200, 250, 600), 0); // on screen
         assert_eq!(reveal(0, 700, 750, 600), 162); // below
-        assert_eq!(reveal(300, 200, 250, 600), 88); // above, under the title
-        assert_eq!(reveal(300, 106, 150, 600), 0);
+        assert_eq!(reveal(300, 200, 250, 600), 200 - HEAD - 12); // above, under the title
+        assert_eq!(reveal(300, ROWS_TOP, 150, 600), 0);
     }
 }

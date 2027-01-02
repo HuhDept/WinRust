@@ -6,6 +6,7 @@ use super::*;
 mod layout;
 mod paint;
 mod state;
+mod status;
 
 use layout::{Layout, layout};
 pub(super) use paint::{connected_text, paint, subtitle, title};
@@ -17,9 +18,7 @@ pub(super) fn refresh_night() {
 }
 
 pub(super) const WM_SNAP: u32 = 0x8000 + 5; // WM_APP + 5: a new `Snap` is in `NEW`
-const TOP: i32 = HEAD + 20;
-const GAP: i32 = 14;
-const PAD: i32 = 16;
+use tokens::panel::{OVERVIEW_TOP as TOP, OVERVIEW_GAP as GAP, OVERVIEW_PAD as PAD};
 /// The tiles of the last card: the pages they open.
 const TILES: [usize; 4] = [SECURITY_PAGE, APPS_PAGE, MENU_PAGE, SHORTCUTS_PAGE];
 
@@ -67,7 +66,7 @@ pub(super) fn max_scroll(cw: i32, ch: i32, dpi: i32) -> i32 {
 
 /// Every part and its rectangle in a view scrolled by `scroll` (device px).
 pub(super) fn parts(cw: i32, dpi: i32, scroll: i32) -> Vec<(Part, RECT)> {
-    geometry(cw, dpi).parts.iter().map(|(pt, r)| (*pt, place(r, cw, dpi, scroll))).collect()
+    geometry(cw, dpi).parts.iter().map(|(pt, r)| (*pt, layout::hit_rect(*pt, place(r, cw, dpi, scroll), dpi))).collect()
 }
 
 /// The part under (x, y) (device px): its index, itself and its rectangle.

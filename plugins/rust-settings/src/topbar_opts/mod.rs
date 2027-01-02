@@ -5,11 +5,16 @@ use super::*;
 use std::path::PathBuf;
 
 pub(crate) mod barmenu_ui; pub(crate) mod cards; pub(crate) mod editors;
-pub(crate) mod position_ui; pub(crate) mod preview; mod preview_buttons;
-pub(crate) mod enhancements; pub(crate) mod tiler; pub(crate) mod sections;
+pub(crate) mod position_ui;
+pub(crate) mod preview;
+mod preview_buttons;
+pub(crate) mod enhancements;
+pub(crate) mod tiler;
+pub(crate) mod sections;
 mod sections_more; mod start_icon; mod motion_opts;
+pub(crate) use start_icon::icon_filter;
 
-pub(crate) use cards::{card_at, card_count, card_rect, click_card, close_view, go_cards, home_max_scroll, is_home, open_view, page_title, paint_home, refresh_index, subtitle, with_index};
+pub(crate) use cards::{card_at, card_count, card_rect, click_card, close_view, go_cards, home_max_scroll, is_home, open_view, page_title, paint_home, refresh_index, with_index};
 
 /// Toggle descriptors for `Op::BarFlag(id)`: `(file, inverted)`.
 /// Special IDs handled explicitly: 0 (Island), 1 (IslandHud), 47 (PrtScRegion), 49/50 (ShotClip/File), 53..=57 (clock).
@@ -341,7 +346,7 @@ mod tests {
     #[test]
     fn topbar_grid_fits_all_cards() {
         assert_eq!(cards::grid_cols(360), 1);
-        assert_eq!(cards::grid_cols(460), 2);
+        assert_eq!(cards::grid_cols(460), 1);
         assert_eq!(cards::grid_cols(680), 2);
         assert_eq!(cards::grid_cols(860), 2);
         assert_eq!(card_count(), 9);
@@ -566,7 +571,8 @@ mod tests {
         let (labels, _) = choices(31);
         assert_eq!(labels, ["Как у панели", "100 %", "85 %", "70 %", "55 %", "40 %", "0 %"]);
         let island_rows = sections::rows_for(cards::TopbarView::Island);
-        assert!(island_rows.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Cycle(_, _, Op::BarOpt(31))))));
+        assert!(matches!(island_rows.as_slice(), [Row::BarPreview(1, 0), Row::BarPreview(1, 1), Row::Header(_), ..]));
+        assert!(island_rows.iter().any(|r| matches!(r, Row::Cycle(_, _, Op::BarOpt(31)))));
         assert!(include_str!("editors.rs").contains("\"topbar-island-opacity.txt\""));
 
         // Pure encoding, index mapping, and independent resolution.
@@ -777,7 +783,7 @@ mod tests {
         assert_ne!(110, tiler::FLAG);
         assert!(editors::extra_flag_state(110).is_none());
         let taskbar = sections::rows_for(cards::TopbarView::Taskbar);
-        assert!(taskbar.iter().any(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::BarFlag(110))))));
+        assert!(taskbar.iter().any(|r| matches!(r, Row::Switch(_, _, Op::BarFlag(110)))));
     }
 
     #[test]

@@ -7,6 +7,9 @@
 extern crate winrust_common;
 
 mod paint;
+mod labels;
+mod layout;
+use winrust_common::ui::{self, tokens::*};
 mod rows;
 mod state;
 mod wndproc;
@@ -89,15 +92,13 @@ fn main() {
         };
         RegisterClassW(&wc);
         let title = wide(tr!("rust_shortcuts.winrust_shortcuts"));
+        let bounds = winrust_common::place::centered(1010 * dpi / 96, 740 * dpi / 96);
         let hwnd = CreateWindowExW(
             0,
             cls.as_ptr(),
             title.as_ptr(),
-            WS_OVERLAPPEDWINDOW | WS_VISIBLE | WS_CLIPCHILDREN | WS_VSCROLL,
-            CW_USEDEFAULT,
-            CW_USEDEFAULT,
-            960 * dpi / 96,
-            640 * dpi / 96,
+            WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
+            bounds.x, bounds.y, bounds.w, bounds.h,
             null_mut(),
             null_mut(),
             inst,
@@ -108,12 +109,14 @@ fn main() {
             if win_dpi > 0 && win_dpi != dpi {
                 APP.with_borrow_mut(|a| a.dpi = win_dpi);
                 refresh_fonts();
-                SetWindowPos(hwnd, null_mut(), 0, 0, 960 * win_dpi / 96, 640 * win_dpi / 96, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+                SetWindowPos(hwnd, null_mut(), 0, 0, 1010 * win_dpi / 96, 740 * win_dpi / 96, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
             }
             sc::allow_broadcast(hwnd as _);
             ChangeWindowMessageFilterEx(hwnd, WM_COPYDATA, MSGFLT_ALLOW, null_mut());
             ChangeWindowMessageFilterEx(hwnd, winrust_common::style::msg(), MSGFLT_ALLOW, null_mut());
             frame(hwnd);
+            SetWindowPos(hwnd, null_mut(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED | SWP_NOZORDER);
+            ShowWindow(hwnd, SW_SHOW);
         }
         let mut m: MSG = zeroed();
         while winrust_common::msg::next(&mut m) {

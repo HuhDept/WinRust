@@ -12,7 +12,7 @@ use windows_sys::Win32::{
 };
 use winrust_common::{THIS_PC, style::{pal, style, ui_face, icon_face}, tr};
 
-pub use folder::choose_folder;
+pub use folder::{choose_folder, choose_folder_with};
 use listing::Want;
 
 pub(crate) const READY: u32 = WM_APP+1;
@@ -297,6 +297,15 @@ fn show(owner: HWND, folder: Option<&Path>, filters: &[(&str,&str)], external: b
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_windows_choice_calls_the_supplied_folder_dialog() {
+        let folder = PathBuf::from(r"C:\Pictures");
+        assert_eq!(finish(null_mut(), Choice::Cancel, || panic!()), None);
+        assert_eq!(finish(null_mut(), Choice::File(folder.clone()), || panic!()), Some(folder.clone()));
+        assert_eq!(finish(null_mut(), Choice::Windows, || Some(folder.clone())), Some(folder));
+        assert_eq!(finish(null_mut(), Choice::Windows, || None), None);
+    }
 
     #[test]
     fn picker_shortcuts_follow_registry_and_protect_text_edits() {

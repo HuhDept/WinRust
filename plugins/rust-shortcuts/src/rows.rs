@@ -1,5 +1,6 @@
 //! The row picked with the keyboard: moving it, keeping it in view, finding it in the window.
 use crate::state::*;
+use crate::{ROW_H, ROWS_TOP};
 use winrust_common::shortcuts::Action;
 
 /// Picks the row `by` rows away from the picked one (`i32::MIN` and `i32::MAX`: the first and the last), or the first row in
@@ -22,12 +23,13 @@ pub(crate) fn pick_row(a: &mut App, by: i32, page: i32) {
     let (act, top) = rows[to];
     a.row = Some(act);
     let highest = if to == 0 { 0 } else { top };
-    a.scroll = a.scroll.clamp((top + ROW_H - page).min(highest), highest);
+    let tail = if to == last { crate::GROUP_EDGE + crate::space::PAGE } else { 0 };
+    a.scroll = a.scroll.clamp((top + ROW_H + crate::space::TIGHT + tail - page).min(highest), highest);
 }
 
 /// The top of `act`'s row in the window. None: it is not listed.
 pub(crate) fn row_top(a: &App, act: Action) -> Option<i32> {
-    let mut y = HEAD_H + 8 - a.scroll;
+    let mut y = ROWS_TOP - a.scroll;
     visible_items(a).iter().find_map(|it| {
         let top = y;
         y += item_height(it);
@@ -47,11 +49,11 @@ mod tests {
         let count = sc::ALL.len();
         pick_row(&mut a, 1, page);
         let first = a.row.unwrap();
-        assert_eq!((a.scroll, row_top(&a, first)), (0, Some(HEAD_H + 8 + GROUP_H)), "the first press picks the first row");
+        assert_eq!((a.scroll, row_top(&a, first)), (0, Some(ROWS_TOP + GROUP_H)), "the first press picks the first row");
         let mut seen = vec![first];
         for _ in 1..count {
             pick_row(&mut a, 1, page);
-            let top = row_top(&a, a.row.unwrap()).unwrap() - HEAD_H - 8;
+            let top = row_top(&a, a.row.unwrap()).unwrap() - ROWS_TOP;
             assert!(top >= 0 && top + ROW_H <= page, "{top}");
             seen.push(a.row.unwrap());
         }

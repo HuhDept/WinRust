@@ -113,6 +113,20 @@ mod tests {
     }
 
     #[test]
+    fn a_shortcut_search_result_keeps_its_editor_target() {
+        let tool = winrust_common::shortcuts::TOOLS[0];
+        let rows = [
+            Row::Header(tool.name().into()),
+            Row::Item("Action".into(), String::new(), Cmd::OpenShortcuts(Some(tool.id()))),
+        ];
+        let mut list = Vec::new();
+        settings_of(SHORTCUTS_PAGE, "Shortcuts", "", &rows, &mut list);
+        let hit = wanted(&list[0].line()).unwrap();
+        assert_eq!(hit.page, SHORTCUTS_PAGE);
+        assert_eq!(shortcut_link::target(&hit.section, &hit.name), Some(tool.id()));
+    }
+
+    #[test]
     fn a_listed_setting_opens_its_own_row() {
         let pages = rows::pages_for(|i| matches!(i, WALL_PAGE | PERSONAL_PAGE | SHORTCUTS_PAGE));
         let list = entries(&pages, |i| i != TOPBAR_PAGE && i != SECURITY_PAGE);

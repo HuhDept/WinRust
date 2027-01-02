@@ -1,4 +1,4 @@
-//! Painting the overview: its cards and every part in them.
+//! Painting the sections of System overview.
 
 use super::state::Disp;
 use super::*;
@@ -9,18 +9,22 @@ pub(crate) fn connected_text() -> &'static str {
 }
 
 pub(crate) fn title() -> &'static str {
-    tr!("rust_settings.display_system")
+    tr!("rust_settings.system_overview")
 }
 
 pub(crate) fn subtitle() -> String {
-    let what = tr!("rust_settings.system_controls");
-    DISP.with_borrow(|d| if d.name.is_empty() { what.into() } else { format!("{what} • {}", d.name) })
+    DISP.with_borrow(|d| d.name.clone())
 }
 
 /// "C: 338 of 476 GB used": how much of the drive is used, in one unit.
 fn disk_text(letter: char, free: u64, total: u64) -> String {
     let gb = |b: u64| (b as f64 / (1u64 << 30) as f64).round() as u64;
     format!("{letter}: {}", drive_used_text(&gb(total.saturating_sub(free)).to_string(), &format!("{} GB", gb(total))))
+}
+
+fn control_label<'a>(rows: &'a [Row], want: &dyn Fn(&Row) -> bool) -> &'a str {
+    rows.iter().map(|r| match r { Row::Hint(row, _) => row.as_ref(), _ => r })
+        .find(|r| want(r)).and_then(find::label).unwrap_or_default()
 }
 
 pub(crate) unsafe fn paint(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32, scroll: i32, ink: &mut Ink) {
@@ -33,24 +37,23 @@ pub(crate) unsafe fn paint(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32, scrol
     let night = d.night.map(|on| fx::FX.with_borrow_mut(|f| f.knob(usize::MAX, on)));
     let on = |r: &RECT| place(r, cw, a.dpi, scroll);
     let visible = |r: &RECT| r.bottom > p(HEAD) && r.top < ch;
-    let label = |page: usize, want: &dyn Fn(&Row) -> bool| {
-        a.pages[page].rows.iter().find(|r| want(match r { Row::Hint(row, _) => row, _ => r })).and_then(find::label).unwrap_or_default()
-    };
+    let label = |page: usize, want: &dyn Fn(&Row) -> bool| control_label(&a.pages[page].rows, want);
     let above = |r: RECT, dy: i32| RECT { top: r.top - p(dy), bottom: r.top - p(dy) + p(20), ..r };
-    let white = rgb(255, 255, 255);
-    let icon = |page: usize| if t.themed { mix(t.fg, t.accent, 0.22) } else if t.square { t.accent } else if t.light { ICONS[page].1 } else { mix(ICONS[page].1, white, 0.35) };
+    let icon = mix(t.fg, t.accent, 0.35);
     unsafe {
         glass::with_canvas(mem, |g| {
             for c in lay.cards.iter().map(on).filter(visible) {
-                glass::card(g, c, t, rd(28));
+                glass::fill_rounded_on(g, c, t.group(), 1.0, rd(diameter::OVERVIEW));
             }
             for (i, (part, r)) in lay.parts.iter().enumerate() {
                 let r = on(r);
                 if !visible(&r) {
                     continue;
                 }
+                let bounds = layout::hit_rect(*part, r, a.dpi);
                 let lit = if a.hover == Some(i) { lit_k } else { 0.0 };
-                let box_text = RECT { left: r.left + p(12), right: r.right - p(12), ..r };
+                let open = a.pick.as_ref().is_some_and(|pk| pk.row == i);
+                let box_text = RECT { left: r.left + p(control::TEXT_PAD), right: r.right - p(control::TEXT_PAD), ..r };
                 let row = above(r, 20);
                 match *part {
                     Part::Title(page) => {
@@ -58,124 +61,115 @@ pub(crate) unsafe fn paint(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32, scrol
                             NET_PAGE => tr!("rust_settings.network_devices"),
                             _ => &a.pages[page].title,
                         };
-                        ink.icon(16.0, ICONS[page].0, RECT { right: r.left + p(18), ..r }, icon(page), DT_LEFT);
-                        ink.bold(14.5, name, RECT { left: r.left + p(26), right: r.right - p(20), ..r }, t.fg, DT_LEFT);
-                        ink.icon(11.0, "\u{E76C}", r, mix(t.dim, t.accent, lit), DT_RIGHT);
+                        let (slot, label) = icon_label(r, &p);
+                        ink.icon(glyph_size::NAV, ICONS[page].0, slot, icon, DT_CENTER);
+                        ink.bold(type_scale::BODY, name, RECT { right: r.right - p(20), ..label }, t.fg, DT_LEFT);
+                        ink.icon(glyph_size::SMALL, "\u{E76C}", r, mix(t.dim, t.accent, lit), DT_RIGHT);
                     }
                     Part::Bright => {
-                        glass::slider(g, r.left, r.right, (r.top + r.bottom) / 2, level, glass::blue(t), t, a.dpi);
-                        ink.body(13.5, brightness_text(), row, mix(t.dim, t.fg, 0.6), DT_LEFT);
-                        ink.bold(13.5, &percent_text(level), row, t.fg, DT_RIGHT);
+                        glass::slider(g, r.left, r.right, (r.top + r.bottom) / 2, level, t, a.dpi, a.hover == Some(i), a.drag.as_ref().is_some_and(|d| d.dial == Dial::Bright));
+                        ink.body(type_scale::COMPACT, brightness_text(), row, mix(t.dim, t.fg, 0.6), DT_LEFT);
+                        ink.bold(type_scale::COMPACT, &percent_text(level), row, t.fg, DT_RIGHT);
                     }
                     Part::Vol => {
-                        glass::slider(g, r.left, r.right, (r.top + r.bottom) / 2, snap.volume, glass::sound(t), t, a.dpi);
-                        ink.body(13.5, label(1, &|r| matches!(r, Row::Slider(_, Dial::Sound(audio::Src::Out), ..))), row, mix(t.dim, t.fg, 0.6), DT_LEFT);
-                        ink.bold(13.5, &percent_text(snap.volume), row, t.fg, DT_RIGHT);
+                        glass::slider(g, r.left, r.right, (r.top + r.bottom) / 2, snap.volume, t, a.dpi, a.hover == Some(i), a.drag.as_ref().is_some_and(|d| d.dial == Dial::Sound(audio::Src::Out)));
+                        ink.body(type_scale::COMPACT, label(1, &|r| matches!(r, Row::Slider(_, Dial::Sound(audio::Src::Out), ..))), row, mix(t.dim, t.fg, 0.6), DT_LEFT);
+                        ink.bold(type_scale::COMPACT, &percent_text(snap.volume), row, t.fg, DT_RIGHT);
                     }
                     Part::Scale | Part::Out => {
-                        glass::field(g, r, t, rd(16), lit);
+                        glass::combo(g, r, t, a.dpi);
                         let (value, name) = if *part == Part::Out {
                             (snap.out.as_str(), label(1, &|r| matches!(r, Row::Cycle(_, _, Op::OutDev))))
                         } else {
                             (d.scale.as_str(), label(0, &|r| matches!(r, Row::Cycle(_, _, Op::Scale))))
                         };
-                        ink.body(13.5, value, RECT { right: box_text.right - p(18), ..box_text }, t.fg, DT_LEFT);
-                        ink.icon(11.0, "\u{E70D}", box_text, t.dim, DT_RIGHT);
+                        ink.body(type_scale::COMPACT, value, RECT { right: r.right - p(control::ICON_SLOT), ..box_text }, t.fg, DT_LEFT);
+                        ink.icon(glyph_size::CHEVRON, if open { "\u{E70E}" } else { "\u{E70D}" }, RECT { left: r.right - p(control::ICON_SLOT), ..r }, if open { t.accent } else { t.dim }, DT_CENTER);
                         let name_at = if *part == Part::Out { above(r, 24) } else { RECT { left: 2 * r.left - r.right, right: r.left - p(8), ..r } };
-                        ink.body(13.5, name, name_at, mix(t.dim, t.fg, 0.6), DT_LEFT);
+                        ink.body(type_scale::COMPACT, name, name_at, mix(t.dim, t.fg, 0.6), DT_LEFT);
                     }
                     Part::Hz(k) => {
                         let hz = d.rates[d.segs[k]];
                         if k == 0 {
                             let band = RECT { right: r.left + p(lay.cards[lay.display_card].right - lay.cards[lay.display_card].left - 2 * PAD), ..r };
-                            glass::field(g, band, t, rd(16), 0.0);
-                            ink.body(13.5, label(0, &|r| matches!(r, Row::Cycle(_, _, Op::Hz))), above(band, 24), mix(t.dim, t.fg, 0.6), DT_LEFT);
-                        } else {
-                            glass::fill_rounded_on(g, RECT { left: r.left, right: r.left + 1, top: r.top + p(8), bottom: r.bottom - p(8) }, t.fg, 0.16, 0);
+                            glass::fill_rounded_on(g, band, t.segment_track(), 1.0, rd(12));
+                            ink.body(type_scale::COMPACT, label(0, &|r| matches!(r, Row::Cycle(_, _, Op::Hz))), above(band, 24), mix(t.dim, t.fg, 0.6), DT_LEFT);
+
                         }
                         let cur = d.cur.is_some_and(|c| c.hz == hz);
-                        let cell = RECT { left: r.left + p(2), top: r.top + p(2), right: r.right - p(2), bottom: r.bottom - p(2) };
-                        if cur && t.themed {
-                            glass::chosen(g, cell, t, rd(13));
-                        } else if cur {
-                            glass::field(g, cell, t, rd(13), 1.0);
+                        let cell = inset(r, p(3));
+                        if cur {
+                            glass::fill_rounded_on(g, cell, t.accent, 1.0, rd(8));
                         } else {
                             glass::fill_rounded_on(g, cell, t.fg, 0.07 * lit, rd(13));
                         }
                         let s = format!("{hz} Hz");
-                        if cur { ink.bold(13.5, &s, r, t.fg, DT_CENTER) } else { ink.body(13.5, &s, r, mix(t.dim, t.fg, 0.4), DT_CENTER) }
+                        if cur { ink.bold(type_scale::COMPACT, &s, r, t.on_accent, DT_CENTER) } else { ink.body(type_scale::COMPACT, &s, r, mix(t.dim, t.fg, 0.4), DT_CENTER) }
                     }
                     Part::Night => {
-                        ink.body(13.5, label(0, &|r| matches!(r, Row::Switch(_, _, Op::Night))), r, t.fg, DT_LEFT);
+                        ink.body(type_scale::COMPACT, label(0, &|r| matches!(r, Row::Switch(_, _, Op::Night))), RECT { right: r.right - p(56), ..r }, t.fg, DT_LEFT);
                         glass::switch(g, r.right, (r.top + r.bottom) / 2, night, t, a.dpi, true);
                         glass::fill_rounded_on(g, RECT { top: r.bottom + p(8), bottom: r.bottom + p(8) + 1, ..r }, t.fg, 0.12, 0);
                     }
                     Part::Res => {
-                        glass::fill_rounded_on(g, r, t.fg, 0.07 * lit, rd(16));
-                        let text = d.cur.map_or("?".into(), |c| {
-                            let best = d.best == Some((c.w, c.h));
-                            format!("{} × {}{}", c.w, c.h, if best { tr!("rust_settings.recommended") } else { "" })
-                        });
-                        ink.body(13.5, &text, RECT { right: box_text.right - p(18), ..box_text }, t.fg, DT_LEFT);
-                        ink.icon(11.0, "\u{E70D}", box_text, t.dim, DT_RIGHT);
+                        let f = RECT { left: (r.left + r.right) / 2, top: r.top + p(2), bottom: r.bottom - p(2), ..r };
+                        glass::combo(g, f, t, a.dpi);
+                        let name = label(0, &|r| matches!(r, Row::Cycle(_, _, Op::Res)));
+                        let best = d.cur.is_some_and(|c| d.best == Some((c.w, c.h)));
+                        let lr = RECT { right: f.left - p(8), ..r };
+                        ink.body(type_scale::COMPACT, name, if best { RECT { bottom: r.top + p(18), ..lr } } else { lr }, t.fg, DT_LEFT);
+                        if best {
+                            let note = tr!("rust_settings.recommended");
+                            ink.body(type_scale::CAPTION, note.trim_matches([' ', '(', ')', '（', '）']), RECT { top: r.top + p(18), ..lr }, t.dim, DT_LEFT);
+                        }
+                        let text = d.cur.map_or("—".into(), |c| format!("{} × {}", c.w, c.h));
+                        ink.body(type_scale::COMPACT, &text, RECT { left: f.left + p(control::TEXT_PAD), right: r.right - p(control::ICON_SLOT), ..f }, t.fg, DT_LEFT);
+                        ink.icon(glyph_size::CHEVRON, if open { "\u{E70E}" } else { "\u{E70D}" }, RECT { left: r.right - p(control::ICON_SLOT), ..r }, if open { t.accent } else { t.dim }, DT_CENTER);
                     }
                     Part::Disk => {
-                        glass::field(g, r, t, rd(16), lit);
+                        glass::fill_rounded_on(g, bounds, t.fg, 0.06 * lit, rd(8));
                         if let Some((letter, free, total)) = snap.disk.filter(|d| d.2 > 0) {
-                            let used = (1.0 - free as f32 / total as f32).clamp(0.0, 1.0);
-                            let full = RECT { right: r.left + ((r.right - r.left) as f32 * used) as i32, ..r };
-                            glass::fill_rounded_on(g, full, if used > 0.92 { t.bad } else { t.accent }, 0.38, rd(16));
-                            ink.body(12.0, &disk_text(letter, free, total), RECT { left: r.left + p(8), right: r.right - p(4), ..r }, t.fg, DT_LEFT);
+                            let track = RECT { top: r.bottom - p(capacity::HEIGHT), ..r };
+                            draw::storage::meter(g, track, t, free, total);
+                            ink.body(type_scale::CAPTION, &disk_text(letter, free, total), RECT { bottom: r.bottom - p(6), ..r }, t.fg, DT_LEFT);
                         }
                     }
                     Part::Power => {
-                        glass::field(g, r, t, rd(16), lit);
-                        ink.body(12.0, &snap.power, RECT { left: r.left + p(8), right: r.right - p(4), ..r }, mix(t.dim, t.fg, 0.6), DT_LEFT);
+                        glass::fill_rounded_on(g, bounds, t.fg, 0.06 * lit, rd(8));
+                        ink.body(type_scale::DETAIL, &snap.power, r, t.fg, DT_RIGHT);
                     }
-                    Part::Net | Part::Bt => {
-                        glass::field(g, r, t, rd(16), lit);
-                        let net = *part == Part::Net;
-                        let (glyph, text, dot) = if net {
-                            match &snap.net {
-                                Some(n) => (if n.wifi { "\u{E701}" } else { "\u{E839}" }, format!("{}: {}", if n.wifi { "Wi-Fi" } else { "Ethernet" }, n.name), Some(if n.good { t.online.unwrap_or(t.good) } else { sidebar::warn(t) })),
-                                None => ("\u{E774}", tr!("rust_settings.not_connected_3").into(), Some(t.off)),
+                    Part::Net | Part::Bt | Part::Update => {
+                        let (glyph, text, color, current) = match *part {
+                            Part::Net => {
+                                let (glyph, text, color) = status::network(snap.net.as_ref(), t);
+                                (glyph, text, color, false)
                             }
-                        } else {
-                            let on: Vec<&str> = bt.paired.iter().filter(|d| d.connected).map(|d| d.name.as_str()).collect();
-                            let s = match bt.bt {
-                                None => tr!("rust_settings.no_adapter").into(),
-                                Some(true) if !on.is_empty() => on.join(", "),
-                                Some(b) => security::on_label(b),
-                            };
-                            ("\u{E702}", format!("Bluetooth: {s}"), bt.bt.filter(|_| t.themed).map(|enabled| if enabled { t.good } else { t.dim }))
+                            Part::Bt => {
+                                let (glyph, text, color) = status::bluetooth(&bt, t);
+                                (glyph, text, color.unwrap_or(icon), false)
+                            }
+                            _ => {
+                                let (glyph, text, current) = status::update(&wu, snap.checked.as_deref());
+                                (glyph, text, if current { sidebar::good(t) } else { icon }, current)
+                            }
                         };
-                        ink.icon(14.0, glyph, RECT { right: r.left + p(34), ..r }, icon(if net { NET_PAGE } else { BT_PAGE }), DT_CENTER);
-                        ink.body(13.5, &text, RECT { left: r.left + p(36), right: r.right - p(28), ..r }, t.fg, DT_LEFT);
-                        if let Some(c) = dot {
-                            let (x, y) = (r.right - p(18), (r.top + r.bottom) / 2);
-                            glass::fill_rounded_on(g, RECT { left: x - p(4), top: y - p(4), right: x + p(4), bottom: y + p(4) }, c, 1.0, rd(8));
-                        }
-                    }
-                    Part::Update => {
-                        let none = wu.busy.is_none() && wu.found.as_ref().is_some_and(|f| wu::available(f) == 0);
-                        let text = match (&wu.busy, &wu.found, &snap.checked) {
-                            (None, None, Some(day)) => trf!("rust_settings.last_checked", day),
-                            _ => wu_status(&wu),
-                        };
-                        let r = RECT { right: (r.left + p(48) + text_width(mem, a.fonts[0], &text)).min(r.right), ..r };
-                        if none { glass::chosen(g, r, t, rd(16)) } else { glass::field(g, r, t, rd(16), lit) }
-                        ink.icon(14.0, if none { "\u{E73E}" } else { "\u{E895}" }, RECT { right: r.left + p(34), ..r }, if none { sidebar::good(t) } else { icon(WU_PAGE) }, DT_CENTER);
-                        ink.body(13.5, &text, RECT { left: r.left + p(36), right: r.right - p(4), ..r }, if none && t.themed { t.good } else { t.fg }, DT_LEFT);
+                        let px = (type_scale::COMPACT.px() * a.dpi as f32 / 96.0).round() as i32;
+                        let width = winrust_common::dwrite::measure_line(&text, winrust_common::style::ui_face(), type_scale::REGULAR, px, r.bottom - r.top)
+                            .map_or_else(|| text_width(mem, a.fonts[0], &text), |(width, _)| width);
+                        let (bg, slot, label) = layout::status_row(r, bounds, a.dpi, width);
+                        glass::fill_rounded_on(g, bg, t.fg, 0.06 * lit, rd(8));
+                        ink.icon(glyph_size::ACTION, glyph, slot, color, DT_CENTER);
+                        ink.body(type_scale::COMPACT, &text, label, if current && t.themed { t.good } else { t.fg }, DT_LEFT);
                     }
                     Part::Check => {
                         let s = tr!("rust_settings.check_now");
                         let r = RECT { left: (r.right - p(32) - text_width(mem, a.fonts[0], s)).max(r.left), ..r };
-                        glass::field(g, r, t, rd(16), lit);
-                        ink.body(13.5, s, r, if wu.busy.is_some() { t.dim } else { t.fg }, DT_CENTER);
+                        glass::field(g, r, t, rd(diameter::CONTROL), lit);
+                        ink.body(type_scale::COMPACT, s, r, if wu.busy.is_some() { t.dim } else { t.fg }, DT_CENTER);
                     }
                     Part::Tile(k) => {
                         let page = TILES[k];
-                        glass::field(g, r, t, rd(18), lit);
+                        glass::fill_rounded_on(g, bounds, t.fg, 0.06 * lit, rd(8));
                         let (sub, ok) = match page {
                             SECURITY_PAGE if t.themed && snap.secure.is_none() => (Some(tr!("rust_settings.unknown").into()), None),
                             SECURITY_PAGE => (snap.secure.map(|ok| if ok { tr!("rust_settings.system_protected") } else { tr!("rust_settings.needs_attention") }.to_string()), snap.secure),
@@ -184,52 +178,57 @@ pub(crate) unsafe fn paint(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32, scrol
                         };
                         let color = match ok {
                             Some(true) => sidebar::good(t),
-                            Some(false) => sidebar::warn(t),
-                            None => icon(page),
+                            Some(false) => t.warn,
+                            None => icon,
                         };
-                        if t.themed && ok.is_some() {
-                            let mark = RECT { left: r.left + p(5), right: r.left + p(33), top: r.top + p(10), bottom: r.bottom - p(10) };
-                            glass::fill_rounded_on(g, mark, color, 0.13, rd(28));
-                        }
                         let glyph = match (t.themed, ok) {
                             (true, Some(true)) => "\u{E73E}",
                             (true, Some(false)) => "\u{E7BA}",
                             _ => ICONS[page].0,
                         };
-                        ink.icon(18.0, glyph, RECT { right: r.left + p(38), ..r }, color, DT_CENTER);
-                        let tr = RECT { left: r.left + p(40), right: r.right - p(6), ..r };
+                        let (slot, mut tr) = icon_label(r, &p);
+                        ink.icon(glyph_size::NAV, glyph, slot, color, DT_CENTER);
+                        tr.right -= p(space::SMALL);
+                        if page == SHORTCUTS_PAGE {
+                            let slot = RECT { left: tr.right - p(space::GROUP), ..tr };
+                            ink.icon(glyph_size::ACTION, tokens::nav::EXTERNAL, slot, t.dim, DT_CENTER);
+                            tr.right = slot.left - p(space::SMALL);
+                        }
                         if let Some(sub) = sub {
-                            ink.body(13.5, &a.pages[page].title, RECT { top: r.top + p(6), bottom: r.top + p(26), ..tr }, t.fg, DT_LEFT);
+                            ink.body(type_scale::COMPACT, &a.pages[page].title, RECT { top: r.top + p(6), bottom: r.top + p(26), ..tr }, t.fg, DT_LEFT);
                             let sr = RECT { top: r.top + p(24), bottom: r.top + p(42), ..tr };
                             if t.themed && ok.is_some() {
-                                ink.bold(12.0, &sub, sr, color, DT_LEFT);
+                                ink.bold(type_scale::CAPTION, &sub, sr, color, DT_LEFT);
                             } else {
-                                ink.body(12.0, &sub, sr, t.dim, DT_LEFT);
+                                ink.body(type_scale::CAPTION, &sub, sr, t.dim, DT_LEFT);
                             }
                         } else {
-                            ink.body(13.5, &a.pages[page].title, tr, t.fg, DT_LEFT);
+                            let title = &a.pages[page].title;
+                            let wraps = text_width(mem, a.fonts[0], title) > tr.right - tr.left;
+                            ink.body(type_scale::COMPACT, title, if wraps { RECT { top: tr.top + p(6), ..tr } } else { tr }, t.fg, if wraps { DT_LEFT | DT_WORDBREAK } else { DT_LEFT });
                         }
                     }
                     Part::DismissNew => {
                         let s = whats_new::dismiss_label();
                         let btn = RECT { left: (r.right - p(24) - text_width(mem, a.fonts[0], s)).max(r.left), ..r };
                         glass::field(g, btn, t, rd(14), lit);
-                        ink.body(12.5, s, btn, if lit > 0.0 { t.fg } else { t.dim }, DT_CENTER);
+                        ink.body(type_scale::HELPER, s, btn, if lit > 0.0 { t.fg } else { t.dim }, DT_CENTER);
                     }
                     Part::NewItem(k) => {
                         if let Some(entry) = whats_new::active_entry(k) {
-                            glass::field(g, r, t, rd(14), lit);
-                            ink.icon(15.0, ICONS[entry.page].0, RECT { right: r.left + p(34), ..r }, icon(entry.page), DT_CENTER);
+                            glass::fill_rounded_on(g, bounds, t.fg, 0.06 * lit, rd(8));
+                            let (slot, label) = icon_label(r, &p);
+                            ink.icon(glyph_size::BUTTON, ICONS[entry.page].0, slot, icon, DT_CENTER);
                             let chip = whats_new::new_chip_label();
                             let cw_chip = (text_width(mem, a.fonts[3], chip) + p(14)).min(p(72));
                             let chip_r = RECT { left: r.right - p(24) - cw_chip, top: r.top + p(9), right: r.right - p(24), bottom: r.bottom - p(9) };
-                            let title_r = RECT { left: r.left + p(36), right: (chip_r.left - p(8)).max(r.left + p(36)), ..r };
-                            ink.body(13.0, whats_new::entry_title(entry.target), title_r, t.fg, DT_LEFT);
-                            if chip_r.left > r.left + p(52) {
-                                glass::fill_rounded_on(g, chip_r, t.accent, if t.light { 0.16 } else { 0.24 }, rd(10));
-                                ink.bold(11.0, chip, chip_r, t.accent, DT_CENTER);
+                            let title_r = RECT { right: (chip_r.left - p(space::COMPACT)).max(label.left), ..label };
+                            ink.body(type_scale::DETAIL, whats_new::entry_title(entry.target), title_r, t.fg, DT_LEFT);
+                            if chip_r.left > label.left + p(space::PANEL) {
+                                glass::fill_rounded_on(g, chip_r, t.accent, if t.light { 0.16 } else { 0.24 }, rd(diameter::CONTROL));
+                                ink.bold(type_scale::BADGE, chip, chip_r, t.accent, DT_CENTER);
                             }
-                            ink.icon(11.0, "\u{E76C}", RECT { right: r.right - p(10), ..r }, mix(t.dim, t.accent, lit), DT_RIGHT);
+                            ink.icon(glyph_size::SMALL, "\u{E76C}", RECT { right: r.right - p(10), ..r }, mix(t.dim, t.accent, lit), DT_RIGHT);
                         }
                     }
                 }
@@ -237,11 +236,12 @@ pub(crate) unsafe fn paint(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32, scrol
             if let Some(c) = lay.new_card.as_ref().map(on).filter(visible) {
                 let dw = p(128).min((c.right - c.left - p(2 * PAD)) / 3).max(p(48));
                 let hr = RECT { left: c.left + p(PAD), top: c.top + p(8), right: c.right - p(PAD) - dw, bottom: c.top + p(36) };
-                ink.icon(15.0, "\u{E734}", RECT { right: hr.left + p(18), ..hr }, t.accent, DT_LEFT);
-                ink.bold(14.5, &whats_new::card_title(), RECT { left: hr.left + p(24), ..hr }, t.fg, DT_LEFT);
+                let (slot, label) = icon_label(hr, &p);
+                ink.icon(glyph_size::BUTTON, "\u{E734}", slot, t.accent, DT_CENTER);
+                ink.bold(type_scale::BODY, &whats_new::card_title(), label, t.fg, DT_LEFT);
             }
             if let Some(c) = lay.cards.last().map(on).filter(visible) {
-                ink.bold(14.5, tr!("rust_settings.security_settings"), RECT { left: c.left + p(PAD), top: c.top + p(8), right: c.right - p(PAD), bottom: c.top + p(36) }, t.fg, DT_LEFT);
+                ink.bold(type_scale::BODY, tr!("rust_settings.security_settings"), RECT { left: c.left + p(PAD), top: c.top + p(8), right: c.right - p(PAD), bottom: c.top + p(36) }, t.fg, DT_LEFT);
             }
         });
     }
@@ -250,6 +250,16 @@ pub(crate) unsafe fn paint(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32, scrol
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn refresh_rate_and_night_light_have_names_even_when_the_page_adds_hints() {
+        let rows = [
+            Row::Hint(Box::new(Row::Cycle("rate".into(), String::new, Op::Hz)), "hint".into()),
+            Row::Hint(Box::new(Row::Switch("light".into(), || Some(false), Op::Night)), "hint".into()),
+        ];
+        assert_eq!(control_label(&rows, &|r| matches!(r, Row::Cycle(_, _, Op::Hz))), "rate");
+        assert_eq!(control_label(&rows, &|r| matches!(r, Row::Switch(_, _, Op::Night))), "light");
+    }
 
     #[test]
     fn disk_text_includes_drive_letter_and_used_of_total() {

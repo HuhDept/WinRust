@@ -15,7 +15,7 @@ pub enum Detail {
 }
 
 /// What the page keeps about one CLSID between rebuilds of the rows.
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub(super) struct Facts {
     pub name: String,
     pub clsid: String,
@@ -159,7 +159,8 @@ pub(super) fn facts(key: &str, clsid: &str) -> Facts {
     let m = module_of(clsid);
     let file_exists = !m.path.is_empty() && Path::new(&m.path).is_file();
     let ver = if file_exists { version_info(&m.path) } else { VersionInfo::default() };
-    let program = if file_exists && !is_system_path(&m.path) { program_of(&m.path).unwrap_or_default() } else { String::new() };
+    let program = if let Some(owner) = super::labels::owner(clsid) { owner.to_string() }
+        else if file_exists && !is_system_path(&m.path) { program_of(&m.path).unwrap_or_default() } else { String::new() };
     let name = super::display_name(key, clsid, &m.path, ver.label(), &program);
     Facts {
         name,
@@ -176,23 +177,20 @@ pub(super) fn facts(key: &str, clsid: &str) -> Facts {
     }
 }
 
-/// The line under the row title: the program it belongs to and what it does, when both are known.
-pub(super) fn subtitle(f: &Facts) -> String {
-    let mut parts: Vec<&str> = vec![];
-    if !f.program.is_empty() { parts.push(&f.program); }
-    if let Some(feature) = known::describe(&f.clsid) { parts.push(feature); }
-    parts.join(" · ")
-}
-
 /// The lines shown when the row is expanded: program, company, function (when known), file or package, version,
 /// description and registry key.
-pub(super) fn details(f: &Facts) -> Vec<Detail> {
-    let dash = || "—".to_string();
-    let mut out = vec![
-        Detail::Info(tr!("rust_settings.program").into(), if f.program.is_empty() { dash() } else { f.program.clone() }),
-        Detail::Info(tr!("rust_settings.company").into(), if f.company.is_empty() { dash() } else { f.company.clone() }),
-    ];
-    if let Some(feature) = known::describe(&f.clsid) {
+pub(super) fn details(f: &Facts, title: &str, hint: &str) -> Vec<Detail> {
+    let mut out = Vec::new();
+    if !f.program.is_empty() && f.program != title {
+        out.push(Detail::Info(tr!("rust_settings.program").into(), f.program.clone()));
+    }
+    if !f.company.is_empty() {
+        out.push(Detail::Info(tr!("rust_settings.company").into(), f.company.clone()));
+    }
+    if !f.name.is_empty() && f.name != title && f.name != f.description && f.name != f.key {
+        out.push(Detail::Info(tr!("rust_settings.registered_name").into(), f.name.clone()));
+    }
+    if hint.is_empty() && let Some(feature) = known::describe(&f.clsid) && feature != title {
         out.push(Detail::Info(tr!("rust_settings.function").into(), feature.to_string()));
     }
     if !f.path.is_empty() {
@@ -205,10 +203,10 @@ pub(super) fn details(f: &Facts) -> Vec<Detail> {
     if !f.version.is_empty() {
         out.push(Detail::Info(tr!("rust_settings.version").into(), f.version.clone()));
     }
-    if !f.description.is_empty() && f.description != f.name {
+    if !f.description.is_empty() && f.description != title {
         out.push(Detail::Info(tr!("rust_settings.description").into(), f.description.clone()));
     }
-    out.push(Detail::Info(tr!("rust_settings.registry_key").into(), if f.key.is_empty() { dash() } else { f.key.clone() }));
+    out.push(Detail::Info(tr!("rust_settings.registry_key").into(), f.key.clone()));
     out
 }
 

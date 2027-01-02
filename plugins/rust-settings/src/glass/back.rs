@@ -1,101 +1,10 @@
-//! The picture behind everything: the aurora or the style's own background, the sidebar and the header line. Drawn once per
-//! size and style, then only copied; what is drawn on it can fade back into it.
-
+//! Cache the solid Settings surface for scroll repaints and page fades.
 use super::*;
-use std::{
-    io,
-    path::{Path, PathBuf},
-    result::Result::Ok,
-    sync::atomic::{AtomicU8, Ordering::Relaxed},
-};
 
-const NO_AURORA_FILE: &str = "settings-no-aurora.txt";
-static AURORA_CACHE: AtomicU8 = AtomicU8::new(u8::MAX); // 0 = off, 1 = on, MAX = unread
+type Key = (i32, i32, i32, u32, u32, bool, Option<(u32, u16)>, u32);
 
-fn settings_dir() -> Option<PathBuf> {
-    std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("WinRust"))
-}
-
-/// Parses `settings-no-aurora.txt`: `"1"` disables Aurora; absent or any other content keeps it enabled.
-pub(super) fn parse_aurora_enabled(text: Option<&str>) -> bool {
-    text.map(str::trim) != Some("1")
-}
-
-/// Reads the Aurora preference from `dir` without touching the in-process cache or `%APPDATA%`.
-pub(super) fn aurora_enabled_in(dir: Option<&Path>) -> bool {
-    let text = dir.and_then(|d| std::fs::read_to_string(d.join(NO_AURORA_FILE)).ok());
-    parse_aurora_enabled(text.as_deref())
-}
-
-/// Persists the Aurora preference in `dir` atomically (removing the flag file when re-enabled).
-pub(super) fn set_aurora_enabled_in(dir: Option<&Path>, on: bool) -> io::Result<()> {
-    let dir = dir.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "APPDATA"))?;
-    let path = dir.join(NO_AURORA_FILE);
-    if on {
-        match std::fs::remove_file(&path) {
-            Ok(()) => Ok(()),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(e),
-        }
-    } else {
-        style::write_atomic_bytes(&path, b"1")
-    }
-}
-
-/// Whether the Aurora gradient backdrop is enabled in Settings (default: `true`).
-pub(crate) fn aurora_enabled() -> bool {
-    match AURORA_CACHE.load(Relaxed) {
-        0 => false,
-        1 => true,
-        _ => {
-            let on = aurora_enabled_in(settings_dir().as_deref());
-            AURORA_CACHE.store(on as u8, Relaxed);
-            on
-        }
-    }
-}
-
-/// Updates the persisted Aurora backdrop preference and refreshes the in-process cache.
-pub(crate) fn set_aurora_enabled(on: bool) -> io::Result<()> {
-    set_aurora_enabled_in(settings_dir().as_deref(), on)?;
-    AURORA_CACHE.store(on as u8, Relaxed);
-    Ok(())
-}
-
-/// Drops the cached Aurora preference so the next paint re-reads it from disk.
-pub(crate) fn reload_aurora() {
-    AURORA_CACHE.store(u8::MAX, Relaxed);
-}
-
-/// Whether `style` supports the Aurora backdrop at all: White road, Ruby, Terminal and Windows 98 keep their own.
-pub(crate) fn aurora_style_for(style: Style) -> bool {
-    !matches!(style, Style::Road | Style::Ruby | Style::Terminal | Style::Win98)
-}
-
-/// Whether `style` renders the Aurora gradient given the user's `aurora_on` toggle.
-pub(crate) fn use_aurora(style: Style, aurora_on: bool) -> bool {
-    aurora_on && aurora_style_for(style)
-}
-
-/// Solid backdrop colour when Aurora is off: the user's custom background swatch if set, else the active style's base.
-pub(crate) fn solid_base_color(style_bg: u32, custom_bg: Option<u32>) -> u32 {
-    custom_bg.filter(|&c| c != u32::MAX).unwrap_or(style_bg)
-}
-
-/// Fills `dst` (0x00RRGGBB pixels) with Aurora glows when active, or a clean uniform fill of `base` (COLORREF).
-pub(crate) fn write_backdrop_pixels(dst: &mut [u32], w: usize, h: usize, base: u32, strength: f32, style: Style, aurora_on: bool) {
-    if use_aurora(style, aurora_on) {
-        let px = style::aurora_pixels(w, h, base, strength, style.glows());
-        dst.copy_from_slice(&px);
-    } else {
-        dst.fill(style::colorref_to_rgb(base));
-    }
-}
-
-type Key = (i32, i32, i32, u32, u32, Style, bool, Option<(u32, u16)>);
-
-fn back_key(cw: i32, ch: i32, dpi: i32, t: &Theme, style: Style, aurora_on: bool, grain: u16) -> Key {
-    (cw, ch, dpi, t.bg, t.fg, style, aurora_on, t.themed.then_some((t.card, grain)))
+fn back_key(cw: i32, ch: i32, dpi: i32, t: &Theme, grain: u16) -> Key {
+    (cw, ch, dpi, t.bg, t.fg, t.light, t.themed.then_some((t.card, grain)), t.nav_tint())
 }
 
 struct Back {
@@ -118,9 +27,9 @@ impl Drop for Back {
 thread_local! { static BACK: RefCell<Option<Back>> = const { RefCell::new(None) } }
 
 /// Copies the picture behind everything (background, sidebar, header line) to `mem`, drawing it first when the window's
-/// size, colours, style, grain or Aurora setting changed.
+/// size, palette or grain changed.
 pub(crate) unsafe fn backdrop(mem: HDC, cw: i32, ch: i32, t: &Theme, dpi: i32) {
-    let key = back_key(cw, ch, dpi, t, style::style(), t.glass, style::atmos::config().grain);
+    let key = back_key(cw, ch, dpi, t, style::atmos::config().grain);
     BACK.with_borrow_mut(|b| unsafe {
         if b.as_ref().is_none_or(|b| b.key != key) {
             *b = None;
@@ -134,7 +43,7 @@ pub(crate) unsafe fn backdrop(mem: HDC, cw: i32, ch: i32, t: &Theme, dpi: i32) {
 }
 
 unsafe fn draw_back(like: HDC, key: Key, t: &Theme) -> Option<Back> {
-    let (cw, ch, dpi, _, _, style, aurora_on, matte) = key;
+    let (cw, ch, dpi, _, _, _, matte, tint) = key;
     if cw <= 0 || ch <= 0 {
         return None;
     }
@@ -150,18 +59,12 @@ unsafe fn draw_back(like: HDC, key: Key, t: &Theme) -> Option<Back> {
             if cw > side { style::atmos::fill(dc, side, 0, cw - side, ch, surface); }
         } else {
             let dst = std::slice::from_raw_parts_mut(bits, cw as usize * ch as usize);
-            write_backdrop_pixels(dst, cw as usize, ch as usize, t.bg, if t.light { 0.45 } else { 1.0 }, style, aurora_on);
-        }
-        if matte.is_none() && !aurora_style_for(style) {
-            let saved = SaveDC(dc);
-            IntersectClipRect(dc, p(SIDE), 0, cw, ch);
-            style::backdrop(dc, RECT { left: p(SIDE), ..all }, dpi as f32 / 96.0); // the names in the sidebar stay on a plain colour
-            RestoreDC(dc, saved);
+            dst.fill(style::colorref_to_rgb(t.bg));
         }
         with_canvas(dc, |g| {
             let line = if t.light { 0.10 } else { 0.13 };
             if matte.is_none() {
-                fill_rounded_on(g, RECT { right: side, ..all }, if t.light { WHITE } else { t.fg }, if t.light { 0.30 } else { 0.055 }, 0);
+                fill_rounded_on(g, RECT { right: side, ..all }, tint, if t.light { 0.025 } else { 0.035 }, 0);
             }
             fill_rounded_on(g, RECT { left: side, right: side + 1, ..all }, t.fg, line, 0);
             fill_rounded_on(g, RECT { left: side + 1, top: p(HEAD) - 1, right: cw, bottom: p(HEAD) }, t.fg, line, 0);
@@ -202,93 +105,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_aurora_fills_the_window_smoothly() {
-        for (w, h) in [(1, 1), (16, 16), (333, 17), (1020, 700), (1515, 1080)] {
-            let px = style::aurora_pixels(w, h, rgb(40, 48, 68), 1.0, Style::Normal.glows());
-            assert_eq!(px.len(), w * h);
-            if w < 1000 {
-                continue; // squeezed into a few pixels the light itself is steep
-            }
-            // neighbours differ by the dither and one step at most: no seams at the grid's cells
-            for row in px.chunks(w) {
-                for c in row.windows(2) {
-                    for s in [0, 8, 16] {
-                        assert!((c[0] >> s & 255).abs_diff(c[1] >> s & 255) <= 2);
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn use_aurora_respects_style_and_toggle() {
-        for s in style::ALL {
-            assert!(!use_aurora(s, false), "aurora disabled must turn off {s:?}");
-            let expected_on = !matches!(s, Style::Road | Style::Ruby | Style::Terminal | Style::Win98);
-            assert_eq!(use_aurora(s, true), expected_on, "aurora enabled for {s:?}");
-        }
-    }
-
-    #[test]
-    fn solid_base_color_prefers_custom_and_falls_back_to_style() {
-        let graphite = rgb(22, 22, 24);
-        let custom = rgb(18, 42, 64);
-        assert_eq!(solid_base_color(graphite, None), graphite);
-        assert_eq!(solid_base_color(graphite, Some(u32::MAX)), graphite);
-        assert_eq!(solid_base_color(graphite, Some(custom)), custom);
-    }
-
-    #[test]
-    fn aurora_preference_round_trips_in_temp_dir() {
-        let dir = std::env::temp_dir().join(format!("winrust-settings-aurora-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        assert!(aurora_enabled_in(Some(&dir)), "missing file defaults to aurora ON");
-        assert!(aurora_enabled_in(None));
-        assert!(set_aurora_enabled_in(None, false).is_err());
-
-        set_aurora_enabled_in(Some(&dir), false).unwrap();
-        assert!(!aurora_enabled_in(Some(&dir)));
-        assert_eq!(std::fs::read_to_string(dir.join(NO_AURORA_FILE)).unwrap(), "1");
-
-        set_aurora_enabled_in(Some(&dir), true).unwrap();
-        assert!(aurora_enabled_in(Some(&dir)));
-        assert!(!dir.join(NO_AURORA_FILE).exists());
-        // Calling set(true) again when already absent stays idempotent.
-        set_aurora_enabled_in(Some(&dir), true).unwrap();
-
-        assert!(parse_aurora_enabled(None));
-        assert!(parse_aurora_enabled(Some("0")));
-        assert!(parse_aurora_enabled(Some("")));
-        assert!(!parse_aurora_enabled(Some("1")));
-        assert!(!parse_aurora_enabled(Some(" 1\r\n")));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn back_key_invalidates_when_aurora_toggles_even_with_same_bg() {
-        let t = Theme { bg: rgb(22, 22, 24), card: rgb(36, 36, 40), sep: rgb(46, 46, 50), hover: rgb(44, 44, 49), accent: rgb(10, 132, 255), fg: rgb(245, 245, 247), dim: rgb(142, 142, 147), off: rgb(60, 60, 65), square: false, glass: false, light: false, themed: false, online: None, good: style::GOOD, warn: style::WARN, bad: style::BAD, on_accent: WHITE };
-        let k_on = back_key(1010, 740, 96, &t, Style::Normal, true, 0);
-        let k_off = back_key(1010, 740, 96, &t, Style::Normal, false, 0);
-        assert_ne!(k_on, k_off);
-        assert_eq!(k_on, back_key(1010, 740, 96, &t, Style::Normal, true, 25));
+    fn backdrop_cache_tracks_colors_and_only_active_grain() {
+        let t = Theme { themed: false, ..theme() };
+        let key = |t: Theme, grain| back_key(1010, 740, 96, &t, grain);
+        assert_eq!(key(t, 0), key(t, 25));
+        assert_ne!(key(t, 0), key(Theme { bg: t.bg ^ 1, ..t }, 0));
         let matte = Theme { themed: true, ..t };
-        let key = |grain| back_key(1010, 740, 96, &matte, Style::Normal, true, grain);
-        assert_ne!(k_on, key(0));
-        assert_ne!(key(0), key(25));
-    }
-
-    #[test]
-    fn solid_backdrop_fills_uniform_base_color_without_glow_wash() {
-        let (w, h) = (64, 48);
-        let base = rgb(22, 22, 24);
-        let want = style::colorref_to_rgb(base);
-        for style in [Style::Normal, Style::Sakura, Style::Lagoon, Style::Win11Light, Style::Mac] {
-            let mut buf = vec![0xFFFF_FFFF; w * h];
-            write_backdrop_pixels(&mut buf, w, h, base, 1.0, style, false);
-            assert!(buf.iter().all(|&px| px == want), "solid mode must fill uniformly for {style:?}");
-        }
-        let mut glow = vec![0u32; w * h];
-        write_backdrop_pixels(&mut glow, w, h, base, 1.0, Style::Normal, true);
-        assert!(glow.iter().any(|&px| px != want), "aurora mode must apply glow gradient");
+        assert_ne!(key(t, 0), key(matte, 0));
+        assert_ne!(key(matte, 0), key(matte, 25));
     }
 }

@@ -10,6 +10,7 @@ struct ThemeKey {
     colors: [u32; 12],
     online: Option<u32>,
     flags: u8,
+    surfaces: Option<winrust_common::ui::Surfaces>,
 }
 
 impl ThemeKey {
@@ -17,7 +18,8 @@ impl ThemeKey {
         Self {
             colors: [t.bg, t.card, t.sep, t.hover, t.accent, t.fg, t.dim, t.off, t.good, t.warn, t.bad, t.on_accent],
             online: t.online,
-            flags: u8::from(t.square) | (u8::from(t.glass) << 1) | (u8::from(t.light) << 2) | (u8::from(t.themed) << 3),
+            surfaces: t.surfaces,
+            flags: u8::from(t.square) | (u8::from(t.contrast) << 1) | (u8::from(t.light) << 2) | (u8::from(t.themed) << 3),
         }
     }
 }
@@ -132,7 +134,7 @@ unsafe fn raster(mem: HDC, area: ScrollArea, a: &App, y: i32, t: Theme) -> Optio
         let _guard = LayerGuard::enter(dc);
         super::rows::paint_rows(dc, a, t, view, y, None, &mut ink);
         keys::paint(dc, a, &t, w, y);
-        ink.flush(dc, rect, a);
+        if !ink.flush_layer(dc, rect, a.dpi, &a.fonts, true) { failed(); }
         (!FAILED.get()).then_some(tile)
     }
 }
@@ -229,12 +231,12 @@ mod tests {
     fn theme_key_tracks_colors_and_mode_flags() {
         let base = Theme {
             bg: 1, card: 2, sep: 3, hover: 4, accent: 5, fg: 6, dim: 7, off: 8,
-            square: false, glass: false, light: false, themed: false,
+            square: false, contrast: false, surfaces: None, light: false, themed: false,
             good: 9, online: None, warn: 10, bad: 11, on_accent: 12,
         };
         let a = ThemeKey::from_theme(base);
         assert_ne!(a, ThemeKey::from_theme(Theme { square: true, ..base }));
-        assert_ne!(a, ThemeKey::from_theme(Theme { glass: true, ..base }));
+        assert_ne!(a, ThemeKey::from_theme(Theme { contrast: true, ..base }));
         assert_ne!(a, ThemeKey::from_theme(Theme { light: true, ..base }));
         assert_ne!(a, ThemeKey::from_theme(Theme { themed: true, ..base }));
         assert_ne!(a, ThemeKey::from_theme(Theme { bg: 99, ..base }));

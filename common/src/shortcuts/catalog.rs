@@ -255,8 +255,11 @@ pub fn format_table(t: &Table) -> String {
 /// The shortcut that `sc` for `act` would collide with: another one on the same key that can fire at the same time
 /// (a global one, or one of the same program).
 pub fn conflict_for(act: Action, s: Shortcut, t: &Table, only_installed: bool) -> Option<Action> {
-    if s.is_none() {
-        return None;
-    }
-    ALL.into_iter().find(|&o| o != act && t[o as usize] == s && (act.global() || o.global() || act.tool() == o.tool()) && (!only_installed || o.tool().is_installed()))
+    conflict_with(act, s, t, |tool| !only_installed || tool.is_installed())
+}
+
+/// The editor already knows which tools are installed. Painting must not probe the disk.
+pub fn conflict_with(act: Action, s: Shortcut, t: &Table, include: impl Fn(Tool) -> bool) -> Option<Action> {
+    if s.is_none() { return None; }
+    ALL.into_iter().find(|&o| o != act && t[o as usize] == s && (act.global() || o.global() || act.tool() == o.tool()) && include(o.tool()))
 }

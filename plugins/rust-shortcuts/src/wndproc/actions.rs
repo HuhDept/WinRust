@@ -9,31 +9,9 @@ use windows_sys::Win32::{
 };
 use winrust_common::shortcuts::{self as sc, Action, Shortcut, Tool, TOOLS};
 
-pub(super) const TIMER_SEARCH_ANIM: usize = 1;
-pub(super) const TIMER_SEARCH_CARET: usize = 2;
+use super::search::set_search_focus;
 
-pub(super) unsafe fn set_search_focus(hwnd: HWND, focused: bool) {
-    let target = if focused { 1.0 } else { 0.0 };
-    let need_anim = APP.with_borrow_mut(|a| {
-        a.search_focused = focused;
-        a.search_caret_on = focused;
-        (a.search_anim - target).abs() > 1e-4
-    });
-    if focused {
-        SetTimer(hwnd, TIMER_SEARCH_CARET, 530, None);
-    } else {
-        KillTimer(hwnd, TIMER_SEARCH_CARET);
-    }
-    if need_anim {
-        SetTimer(hwnd, TIMER_SEARCH_ANIM, 16, None);
-    }
-    InvalidateRect(hwnd, null(), 0);
-}
-
-pub(super) unsafe fn reset_caret_blink(hwnd: HWND) {
-    APP.with_borrow_mut(|a| a.search_caret_on = true);
-    SetTimer(hwnd, TIMER_SEARCH_CARET, 530, None);
-}
+pub(super) const STATUS_TIMER: usize = 3;
 
 pub(super) fn stop_recording() {
     APP.with_borrow_mut(|a| {
@@ -48,12 +26,14 @@ pub(super) fn start_recording(hwnd: HWND, act: Action) {
     stop_recording();
     APP.with_borrow_mut(|a| {
         a.recording = Some(act);
+        a.row = Some(act);
+        a.focus = None;
         a.rec_mods = sc::current_mods();
         a.rec_win = false;
         a.armed_reset = false;
         a.status = None;
     });
-    unsafe { InvalidateRect(hwnd, null(), 0) };
+    unsafe { pick_list(hwnd, |_| 0) };
 }
 
 pub(super) fn apply_shortcut(hwnd: HWND, act: Action, s: Shortcut) {
@@ -62,8 +42,10 @@ pub(super) fn apply_shortcut(hwnd: HWND, act: Action, s: Shortcut) {
     if let Err(other) = check_assignment(act, s, &current, act.tool().is_installed()) {
         APP.with_borrow_mut(|a| {
             a.status = Some((
-                trf!("rust_shortcuts.conflict_already_used_by", other.label(),
-                    other.tool().name()),
+                trf!("rust_shortcuts.already_used_by_in",
+                    other.label(),
+                    crate::labels::tool(other.tool())
+                ),
                 true,
             ));
         });
@@ -82,6 +64,9 @@ pub(super) fn apply_shortcut(hwnd: HWND, act: Action, s: Shortcut) {
         }
         Err(e) => Some((e, true)),
     };
+    if msg.as_ref().is_some_and(|(_,error)| !*error) {
+        unsafe { SetTimer(hwnd, STATUS_TIMER, 3500, None); }
+    }
     APP.with_borrow_mut(|a| a.status = msg);
     unsafe { InvalidateRect(hwnd, null(), 0) };
 }
@@ -138,7 +123,10 @@ pub(super) unsafe fn scroll_list(hwnd: HWND, position: impl FnOnce(i32, i32) -> 
     GetClientRect(hwnd, &mut rc);
     APP.with_borrow_mut(|a| {
         let (page, limit) = scroll_bounds(&visible_items(a), (rc.bottom as f64 * 96.0 / a.dpi as f64).round() as i32);
-        a.scroll = position(a.scroll, page).clamp(0, limit);
+        if a.recording.is_none() {
+            a.scroll = position(a.scroll, page).clamp(0, limit);
+            a.hover = None;
+        }
     });
     InvalidateRect(hwnd, null(), 0);
 }
@@ -149,6 +137,8 @@ pub(super) unsafe fn pick_list(hwnd: HWND, by: impl FnOnce(i32) -> i32) {
     GetClientRect(hwnd, &mut rc);
     APP.with_borrow_mut(|a| {
         let (page, _) = scroll_bounds(&visible_items(a), (rc.bottom as f64 * 96.0 / a.dpi as f64).round() as i32);
+        a.focus = None;
+        a.armed_reset = false;
         pick_row(a, by(page), page);
     });
     InvalidateRect(hwnd, null(), 0);
@@ -165,7 +155,14 @@ pub(super) unsafe fn reload_state(hwnd: HWND) {
     let inst = TOOLS.map(Tool::is_installed);
     APP.with_borrow_mut(|a| {
         a.table = t;
+        a.armed_reset = false;
+        a.focus = None;
         a.installed = inst;
+        if let Some(act) = a.recording && crate::rows::row_top(a,act).is_none() {
+            a.recording = None;
+            a.row = None;
+        }
+        if !a.show_all && a.nav.is_some_and(|tool| !inst[tool_idx(tool)]) { a.nav = None; }
         if !any_installed(&inst) {
             a.show_all = true;
         }

@@ -1,19 +1,45 @@
-//! Clickable 4-card Taskbar position picker (Bottom, Top, Left, Right).
+//! Taskbar position previews fit the primary display inside four equal click targets.
 
 use crate::*;
 use winrust_common::style as st;
 
 fn pos_card_x(i: usize, left: i32, right: i32, dpi: i32) -> (i32, i32) {
     let p = |v: i32| v * dpi / 96;
-    let gap = p(14);
-    let cw = ((right - left - p(32) - gap * 3) / 4).clamp(p(64), p(132));
-    let x = left + p(16) + i as i32 * (cw + gap);
+    let gap = p(space::CONTROL);
+    let cw = ((right - left - p(2 * FORM_PAD) - gap * 3) / 4).max(1);
+    let x = left + p(FORM_PAD) + i as i32 * (cw + gap);
     (x, x + cw)
 }
 
 pub(crate) fn pick_position(x: i32, left: i32, right: i32, dpi: i32) {
     if let Some(i) = (0..4).find(|&i| { let (a, b) = pos_card_x(i, left, right, dpi); x >= a && x < b }) {
         look::choose(0, i);
+    }
+}
+
+/// Fit the screen inside the available slot without stretching a portrait or ultrawide monitor.
+fn fit_screen(slot: RECT, width: i32, height: i32) -> RECT {
+    let (w, h) = if width > 0 && height > 0 { (width, height) } else { (16, 9) };
+    let scale = ((slot.right - slot.left) as f64 / w as f64).min((slot.bottom - slot.top) as f64 / h as f64);
+    let (w, h) = ((scale * w as f64).round() as i32, (scale * h as f64).round() as i32);
+    let left = (slot.left + slot.right - w) / 2;
+    let top = (slot.top + slot.bottom - h) / 2;
+    RECT { left, top, right: left + w, bottom: top + h }
+}
+
+#[test]
+fn screen_fits_the_slot_and_preserves_primary_aspect() {
+    for dpi in [96, 120, 144, 192] {
+        for width in [368, 698, 900] {
+            let (l, r) = pos_card_x(0, 0, width * dpi / 96, dpi);
+            let slot = RECT { left: l, top: 0, right: r, bottom: 72 * dpi / 96 };
+            for (w, h) in [(3840,2160), (3440,1440), (5120,1440), (1080,1920), (1280,1024), (0,0)] {
+                let m = fit_screen(slot, w, h);
+                let (w, h) = if w == 0 { (16,9) } else { (w,h) };
+                assert!(m.left >= l && m.right <= r && m.top >= 0 && m.bottom <= slot.bottom);
+                assert!(((m.right - m.left) * h - (m.bottom - m.top) * w).abs() <= w.max(h));
+            }
+        }
     }
 }
 
@@ -28,28 +54,39 @@ pub(crate) unsafe fn paint_position(dc: HDC, ink: &mut Ink, r: RECT, t: &Theme, 
         tr!("rust_settings.left"),
         tr!("rust_settings.right"),
     ];
-    let scr_bg = if t.light { mix(t.bg, rgb(255, 255, 255), 0.7) } else { rgb(8, 10, 14) };
-    let strip_col = if t.light { mix(t.bg, t.fg, 0.14) } else { rgb(36, 40, 48) };
-    let dot_col = if t.light { mix(t.fg, t.card, 0.35) } else { rgb(175, 182, 196) };
-    let idle_bd = mix(t.fg, t.card, 0.72);
+    let scr_bg = t.field();
+    let screen = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
     for (i, &name) in names.iter().enumerate() {
         let (x0, x1) = pos_card_x(i, r.left, r.right, dpi);
-        let mon = RECT { left: x0, top: r.top + p(12), right: x1, bottom: r.top + p(76) };
+        let slot = RECT { left: x0, top: r.top + p(4), right: x1, bottom: r.top + p(76) };
+        let mut mon = fit_screen(slot, screen.0, screen.1);
+        let dy = (slot.bottom - mon.bottom) / 2;
+        mon.top += dy;
+        mon.bottom += dy;
+        let short = (mon.right - mon.left).min(mon.bottom - mon.top);
+        let thickness = (short / 5).clamp(p(5), p(12));
         let sel = i == cur;
-        let b = p(if sel { 2 } else { 1 });
-        let inner = RECT { left: mon.left + b, top: mon.top + b, right: mon.right - b, bottom: mon.bottom - b };
+        let strip_col = if sel { t.accent } else { t.dim };
+        let dot_col = if sel { t.on_accent } else { t.bg };
+        let inner = mon;
         let (bar, horiz) = match i {
-            0 => (RECT { top: inner.bottom - p(12), ..inner }, true),
-            1 => (RECT { bottom: inner.top + p(12), ..inner }, true),
-            2 => (RECT { right: inner.left + p(13), ..inner }, false),
-            _ => (RECT { left: inner.right - p(13), ..inner }, false),
+            0 => (RECT { top: inner.bottom - thickness, ..inner }, true),
+            1 => (RECT { bottom: inner.top + thickness, ..inner }, true),
+            2 => (RECT { right: inner.left + thickness, ..inner }, false),
+            _ => (RECT { left: inner.right - thickness, ..inner }, false),
         };
         unsafe {
             glass::with_canvas(dc, |g| {
-                glass::fill_rounded_on(g, mon, if sel { t.accent } else { idle_bd }, 1.0, rd(14));
                 glass::fill_rounded_on(g, inner, scr_bg, 1.0, rd(11));
-                glass::fill_rounded_on(g, bar, strip_col, 0.96, rd(6));
-                let (d, gap) = (p(4), p(3));
+                // A window with a title bar makes the selected edge legible even on narrow screens.
+                let pane = inset(inner, thickness + (short / 12).max(1));
+                if pane.right > pane.left && pane.bottom > pane.top {
+                    glass::fill_rounded_on(g, pane, t.fg, 0.08, rd(4));
+                    glass::fill_rounded_on(g, RECT { bottom: pane.top + p(6).min((pane.bottom - pane.top) / 3), ..pane }, t.fg, 0.16, rd(3));
+                }
+                glass::fill_rounded_on(g, bar, strip_col, 1.0, rd(6));
+                let d = (thickness / 3).max(1);
+                let gap = (d * 3 / 4).max(1);
                 let span = d * 5 + gap * 4;
                 for k in 0..5 {
                     let dot = if horiz {
@@ -61,10 +98,10 @@ pub(crate) unsafe fn paint_position(dc: HDC, ink: &mut Ink, r: RECT, t: &Theme, 
                         let dy = (bar.top + bar.bottom - span) / 2 + k * (d + gap);
                         RECT { left: dx, top: dy, right: dx + d, bottom: dy + d }
                     };
-                    glass::fill_rounded_on(g, dot, dot_col, 0.92, rd(d));
+                    glass::fill_rounded_on(g, dot, dot_col, 0.92, rd(1));
                 }
             });
-            ink.body(12.5, name, RECT { left: x0, top: mon.bottom + p(4), right: x1, bottom: r.bottom - p(4) }, if sel { t.fg } else { t.dim }, DT_CENTER);
+            ink.body(type_scale::HELPER, name, RECT { left: x0, top: mon.bottom + p(4), right: x1, bottom: mon.bottom + p(24) }, if sel { t.fg } else { t.dim }, DT_CENTER);
         }
     }
 }
@@ -90,7 +127,7 @@ fn power_pill_rect(i: usize, inner_right: i32, r: RECT, dpi: i32) -> RECT {
 pub(crate) fn click_power_order(x: i32, left: i32, right: i32, dpi: i32) {
     let p = |v: i32| v * dpi / 96;
     let r = RECT { left: 0, top: 0, right: 0, bottom: p(ROW_H) };
-    if let Some(slot) = (0..3).find(|&i| { let pr = power_pill_rect(i, right - p(18), r, dpi); x >= pr.left && x < pr.right }) {
+    if let Some(slot) = (0..3).find(|&i| { let pr = power_pill_rect(i, right - p(FORM_PAD), r, dpi); x >= pr.left && x < pr.right }) {
         let next = shift_power_order(super::read_opt("topbar-power-order.txt"), slot);
         super::write_opt("topbar-power-order.txt", next, 0);
     }
@@ -104,7 +141,7 @@ pub(crate) fn power_order_title() -> &'static str {
 pub(crate) unsafe fn paint_power_order(dc: HDC, ink: &mut Ink, r: RECT, t: &Theme, dpi: i32) {
     let p = |v: i32| v * dpi / 96;
     let rd = |v: i32| if t.square { 0 } else { p(v) };
-    let inner = RECT { left: r.left + p(18), right: r.right - p(18), ..r };
+    let inner = RECT { left: r.left + p(FORM_PAD), right: r.right - p(FORM_PAD), ..r };
     let first_pr = power_pill_rect(0, inner.right, r, dpi);
     let lr = RECT { left: inner.left, right: (first_pr.left - p(10)).max(inner.left), ..inner };
     let title = power_order_title();
@@ -115,8 +152,6 @@ pub(crate) unsafe fn paint_power_order(dc: HDC, ink: &mut Ink, r: RECT, t: &Them
         ("\u{E823}", tr!("rust_settings.hibernate_2")),
         ("\u{E7E8}", tr!("rust_settings.shut_down_2")),
     ];
-    let pill_bg = if t.light { mix(t.card, t.fg, 0.08) } else { mix(t.card, t.fg, 0.12) };
-    let pill_bd = mix(t.fg, t.card, 0.65);
     let (pw, gap) = (p(96), p(8));
     let start = inner.right - (pw * 3 + gap * 2);
     let mut items: Vec<(u8, f32, bool, RECT)> = (0..3u8).map(|id| {
@@ -132,15 +167,13 @@ pub(crate) unsafe fn paint_power_order(dc: HDC, ink: &mut Ink, r: RECT, t: &Them
         draw::row_label(ink, title, Some(hint), r, lr, t.fg, t.dim, &p);
         glass::with_canvas(dc, |g| {
             for &(_, _, moving, pr) in &items {
-                let bd = if moving { mix(pill_bd, t.accent, 0.65) } else { pill_bd };
-                glass::fill_rounded_on(g, pr, bd, if moving { 0.85 } else { 0.55 }, rd(14));
-                glass::fill_rounded_on(g, RECT { left: pr.left + 1, top: pr.top + 1, right: pr.right - 1, bottom: pr.bottom - 1 }, pill_bg, 0.96, rd(12));
+                glass::field(g, pr, t, rd(12), if moving { 1.0 } else { 0.0 });
             }
         });
         for (id, _, _, pr) in items {
             let (glyph, lbl) = faces[id as usize];
-            ink.icon(11.5, glyph, RECT { left: pr.left + p(8), right: pr.left + p(24), ..pr }, if id == 2 { winrust_common::style::BAD } else { t.accent }, DT_CENTER);
-            ink.body(12.0, lbl, RECT { left: pr.left + p(25), right: pr.right - p(6), ..pr }, t.fg, DT_LEFT);
+            ink.icon(glyph_size::POWER, glyph, RECT { left: pr.left + p(8), right: pr.left + p(24), ..pr }, if id == 2 { t.bad } else { t.accent }, DT_CENTER);
+            ink.body(type_scale::CAPTION, lbl, RECT { left: pr.left + p(25), right: pr.right - p(6), ..pr }, t.fg, DT_LEFT);
         }
     }
 }

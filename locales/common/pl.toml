@@ -293,3 +293,5 @@
 "common_lib.ctx_send_to" = "Wyślij do"
 "common_lib.ctx_paste" = "Wklej"
 "common_lib.ctx_more_actions" = "Więcej działań"
+"common.already_used_by" = "Już używa {} · {}"
+"common.shortcuts_changed_try_again" = "Skróty zmieniono. Spróbuj ponownie."

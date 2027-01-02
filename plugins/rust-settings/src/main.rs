@@ -5,7 +5,7 @@
 // radio, connect with a password or 802.1X user name/password, hidden networks, disconnect/forget on right click; mobile hotspot; VPN; proxy), Bluetooth (radio,
 // airplane mode, paired and nearby devices), Apps (installed programs, uninstall), Default apps (WinRust Notepad, WinRust
 // Player, Photo Viewer and the wintools redirects: which file types and programs already open with them, links to Windows'
-// Default apps page), Windows Update (check, install), Personalization, Right-click menu, Security, Shortcuts, About.
+// Default apps page), Windows Update (check, install), Personalization, Right-click menu, Security, Shortcuts (external), About, Accessibility.
 // Win+I restores the overview or the compact list. Ctrl+M switches between them. A page is a name or ms-settings: address;
 // anything unknown opens the first page. Esc goes back to the overview and closes from it, Up/Down change the page, Ctrl+K searches,
 // Tab goes through what is on the page (keys.rs).
@@ -14,7 +14,7 @@
 // written are the HKCU values in `pages()`, the desktop color, pictures in Pictures\Wallpapers (a solid color, or downloaded from a link
 // copied by the user: see wall/link.rs), the proxy values, the display mode and layout, the audio volume/mute/default device,
 // Wi-Fi profiles through the WLAN API (a password typed here goes only into the profile Windows stores), the night-light setting;
-// started: a program's own uninstaller after a second click, this exe again for the night-light filter, and on the Security page
+// started: a program's own uninstaller after confirmation, this exe again for the night-light filter, and on the Security page
 // Defender's MpCmdRun.exe and wevtutil.exe with fixed arguments (plus the folder picked for a scan). No shell, no strings run as commands.
 // Display: resolution, refresh rate, scale (undocumented DisplayConfig type -4, the one Windows' Settings uses), orientation, HDR.
 // Several displays: pick the display the rows act on, extend/duplicate/one screen only (confirmed like a resolution), make main.
@@ -23,7 +23,11 @@
 extern crate winrust_common;
 mod handlers;
 use handlers::*;
+use winrust_common::ui::tokens;
+use tokens::*;
+mod accessibility;
 mod audio;
+mod confirm;
 mod backdrop;
 mod bright;
 mod bt;
@@ -39,6 +43,12 @@ mod ext;
 mod fields;
 use fields::*;
 mod find;
+mod font_picker;
+mod color_picker;
+mod context_popup;
+#[cfg(test)]
+mod dialog_review;
+mod media_picker;
 mod frame;
 mod fx;
 mod glass;
@@ -66,6 +76,7 @@ mod deskicon_rows; // desktop-icon switches on the Appearance page
 mod explorer_opts; // file-manager extension and deletion switches shared with rust-explorer
 mod security;
 mod sidebar;
+mod shortcut_link;
 mod draw;
 mod input;
 mod keys;
@@ -165,6 +176,10 @@ fn main() {
     let wanted = args.get(2).filter(|_| arg1 == Some(winrust_common::settings::index::SETTING_ARG)).map(String::as_str);
     let hit = wanted.and_then(export::wanted);
     let start = hit.as_ref().map(|h| h.page).or_else(|| start_page(arg1.filter(|_| wanted.is_none())));
+    if start == Some(SHORTCUTS_PAGE) {
+        let tool = hit.as_ref().and_then(|h| shortcut_link::target(&h.section, &h.name));
+        return shortcut_link::open(tool);
+    }
     let app_query = start_app_query(start, args.get(2).map(String::as_str));
     let find_bt = start == Some(BT_PAGE) && args.get(2).is_some_and(|a| a == "--find");
     let class = wide("WinRustSettings");
@@ -220,6 +235,7 @@ fn main() {
             SetWindowPos(hwnd, null_mut(), q.x, q.y, q.w, q.h, SWP_NOZORDER | SWP_NOACTIVATE);
         }
         let show = winrust_common::window_memory::restore(hwnd, "settings");
+        display::fit_text(hwnd);
         if mini_start { mini::startup(hwnd, show); } else { bright::refresh(ping); }
         ShowWindow(hwnd, if mini::active() { SW_SHOW } else { show });
         wifi::watch(hwnd);
@@ -336,16 +352,16 @@ mod tests {
         let rows: Vec<Row> = (0..3).map(|_| Row::Info(String::new(), String::new())).collect();
         let p = |v: i32| v;
         assert_eq!(row_at(&rows, 10, 76, 0, &p), None); // above the first row
-        assert_eq!(row_at(&rows, 76, 76, 0, &p), Some(0));
-        assert_eq!(row_at(&rows, 76 + 52 * 2 + 51, 76, 0, &p), Some(2));
-        assert_eq!(row_at(&rows, 76 + 52 * 3, 76, 0, &p), None); // below the last row
+        assert_eq!(row_at(&rows, 76, 76, 0, &p), None);
+        assert_eq!(row_at(&rows, 76 + GROUP_EDGE + 52 * 2 + 51, 76, 0, &p), Some(2));
+        assert_eq!(row_at(&rows, 76 + GROUP_EDGE + 52 * 3, 76, 0, &p), None); // below the last row
     }
 
     #[test]
     fn short_pages_do_not_scroll_and_long_ones_stop_at_the_end() {
         let rows = |n: usize| -> Vec<Row> { (0..n).map(|_| Row::Info(String::new(), String::new())).collect() };
         assert_eq!(max_scroll(&rows(3), 620), 0);
-        assert_eq!(max_scroll(&rows(20), 620), ROWS_TOP + ROW_H * 20 + 24 - 620);
+        assert_eq!(max_scroll(&rows(20), 620), ROWS_TOP + ROW_H * 20 + 2 * GROUP_EDGE + 24 - 620);
     }
 
     #[test]

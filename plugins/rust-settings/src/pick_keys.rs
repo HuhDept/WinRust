@@ -4,9 +4,9 @@
 use super::*;
 
 /// The value `k` goes to from `hover` in a list of `n`; None for a key that does not move.
-fn step(k: VIRTUAL_KEY, hover: Option<usize>, n: usize) -> Option<usize> {
+fn step(k: VIRTUAL_KEY, hover: Option<usize>, n: usize, visible: usize) -> Option<usize> {
     let last = n.checked_sub(1)?;
-    let (h, page) = (hover.unwrap_or(0), PICK_MAX - 1);
+    let (h, page) = (hover.unwrap_or(0), visible.saturating_sub(1).max(1));
     Some(match k {
         VK_HOME => 0,
         VK_END => last,
@@ -26,21 +26,23 @@ fn starting_with(items: &[String], hover: Option<usize>, c: char) -> Option<usiz
 }
 
 fn go(pk: &mut Pick, h: usize) {
+    pk.keyboard = true;
     pk.hover = Some(h);
-    pk.top = pk.top.min(h).max((h + 1).saturating_sub(PICK_MAX));
+    pk.top = pk.top.min(h).max((h + 1).saturating_sub(pk.visible));
 }
 
 /// A key while a list is open; false when it means nothing there.
 pub(super) unsafe fn press(hwnd: HWND, k: VIRTUAL_KEY) -> bool {
     let chosen = APP.with_borrow_mut(|a| {
         let pk = a.pick.as_mut()?;
-        if let Some(h) = step(k, pk.hover, pk.items.len()) {
+        if let Some(h) = step(k, pk.hover, pk.items.len(), pk.visible) {
             go(pk, h);
             return Some(None);
         }
         match k {
             VK_RETURN => a.pick.take().map(|pk| pk.hover.map(|h| (pk.op, h))),
-            VK_ESCAPE => { a.pick = None; Some(None) }
+            VK_ESCAPE | VK_BACK => { a.pick = None; Some(None) }
+            VK_TAB => { a.pick = None; None } // continue focus traversal on the page
             _ => None,
         }
     });
@@ -67,11 +69,12 @@ mod tests {
 
     #[test]
     fn keys_stay_inside_the_list() {
-        let to = |k, h| step(k, h, 12);
+        let to = |k, h| step(k, h, 12, PICK_MAX);
         assert_eq!([VK_HOME, VK_END, VK_UP, VK_DOWN, VK_PRIOR, VK_NEXT].map(|k| to(k, Some(4))), [0, 11, 3, 5, 0, 11].map(Some));
         assert_eq!([VK_UP, VK_DOWN].map(|k| to(k, None)), [Some(0); 2]); // nothing picked yet: the first one
         assert_eq!((to(VK_DOWN, Some(11)), to(VK_NEXT, Some(2)), to(VK_TAB, Some(2))), (Some(11), Some(9), None));
-        assert_eq!(step(VK_END, None, 0), None);
+        assert_eq!(step(VK_END, None, 0, PICK_MAX), None);
+        assert_eq!(step(VK_NEXT, Some(1), 30, 4), Some(4));
     }
 
     #[test]

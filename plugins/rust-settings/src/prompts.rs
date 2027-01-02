@@ -3,6 +3,8 @@
 
 use super::*;
 
+pub(super) const PROMPT_EDIT: i32 = 4131;
+
 pub(super) unsafe fn close_prompt(hwnd: HWND) {
     unsafe {
         let ed = APP.with_borrow_mut(|a| {
@@ -33,14 +35,15 @@ pub(super) unsafe fn open_prompt(hwnd: HWND, pr: Prompt) {
         let mut rc: RECT = std::mem::zeroed();
         GetClientRect(hwnd, &mut rc);
         let (dpi, font) = APP.with_borrow(|a| (a.dpi, a.fonts[0]));
-        let e = prompt_field(rc.right, rc.bottom, dpi);
+        let e = prompt_layout(rc.right, rc.bottom, dpi).edit;
         let style = WS_CHILD | WS_VISIBLE | ES_AUTOHSCROLL as u32 | if key { ES_PASSWORD as u32 } else { 0 };
-        let ed = CreateWindowExW(0, wide("EDIT").as_ptr(), null(), style, e.left, e.top, e.right - e.left, e.bottom - e.top, hwnd, null_mut(), GetModuleHandleW(null()), null());
+        let ed = CreateWindowExW(0, wide("EDIT").as_ptr(), null(), style, e.left, e.top, e.right - e.left, e.bottom - e.top, hwnd, PROMPT_EDIT as HMENU, GetModuleHandleW(null()), null());
         if ed.is_null() {
             return;
         }
         SendMessageW(ed, WM_SETFONT, font as usize, 0);
         SendMessageW(ed, EM_LIMITTEXT, limit, 0);
+        winrust_common::ui::place_inline_edit(ed, e, font, dpi);
         if let Prompt::Dns(prefill) | Prompt::Ipv4(prefill) = &pr
             && !prefill.is_empty() {
                 SetWindowTextW(ed, wide(prefill).as_ptr());
@@ -80,8 +83,8 @@ pub(super) unsafe fn add_network(hwnd: HWND, n: &wifi::Net, sec: wifi::Sec, key:
     unsafe {
         // a typed name can be one Windows already knows: saving would overwrite it, and a failure would delete it
         if let Some(guid) = hidden.then(|| wifi::saved(&n.ssid, Some(&n.iface))).flatten() {
-            let text = trf!("rust_settings.is_already_saved_yes_replace_it_with_the", n.ssid);
-            match MessageBoxW(hwnd, wide(&text).as_ptr(), wide("Wi-Fi").as_ptr(), MB_YESNOCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2) {
+            let text = trf!("rust_settings.is_already_saved", n.ssid);
+            match confirm::saved_network(hwnd, &text) {
                 IDYES => {}
                 answer => {
                     close_prompt(hwnd);
@@ -239,8 +242,7 @@ pub(super) unsafe fn wifi_menu(hwnd: HWND, x: i32, y: i32) {
             AppendMenuW(m, MF_STRING, 2, remove.as_ptr());
             let mut pt = POINT { x, y };
             ClientToScreen(hwnd, &mut pt);
-            winrust_common::style::menus();
-            let cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd, null());
+            let cmd = context_popup::track(hwnd, m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y);
             DestroyMenu(m);
             match cmd {
                 1 => bt::connect(id, name, !connected, ping),
@@ -263,8 +265,7 @@ pub(super) unsafe fn wifi_menu(hwnd: HWND, x: i32, y: i32) {
         AppendMenuW(m, MF_STRING, 2, forget.as_ptr());
         let mut pt = POINT { x, y };
         ClientToScreen(hwnd, &mut pt);
-        winrust_common::style::menus();
-        let cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd, null());
+        let cmd = context_popup::track(hwnd, m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y);
         DestroyMenu(m);
         match cmd {
             1 if n.connected => { winrust_common::portal::clear(); let _ = wifi::disconnect(&n.iface); }

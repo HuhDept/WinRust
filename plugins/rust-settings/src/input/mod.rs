@@ -34,7 +34,7 @@ pub(super) fn click(x: i32, y: i32, cw: i32, ch: i32) -> Option<Act> {
             return overview::at(a, cw, x, y).map(|(i, part, r)| Act::Part(i, part, r));
         }
         if show_back(a) {
-            let b = back_rect(cw, a.dpi);
+            let b = back_rect(cw, a.dpi, a.page);
             if x >= b.left && x < b.right && y >= b.top && y < b.bottom {
                 return Some(Act::Home);
             }
@@ -54,14 +54,14 @@ pub(super) fn click(x: i32, y: i32, cw: i32, ch: i32) -> Option<Act> {
         match row {
             Row::Cycle(_, _, op) if listed(*op) => {
                 let ((left, right), top) = (col(cw, a.dpi), p(ROWS_TOP + row_top(rows, idx)) - p(a.scroll));
-                Some(Act::Pick(*op, idx, RECT { left, top, right: right - p(12), bottom: top + p(row_height(row)) - p(8) }))
+                Some(Act::Pick(*op, idx, combo_rect(RECT { left, top, right, bottom: top + p(row_height(row)) }, a.dpi)))
             }
             Row::Cycle(_, _, op) => Some(Act::Do(*op)),
             Row::Slider(_, src, ..) => {
                 let (l, r) = track(cw, a.dpi);
                 (x >= l - p(12) && x <= r + p(12)).then_some(Act::Slide(*src, x))
             }
-            Row::Item(_, _, Cmd::BtDevice(id)) if x >= col(cw, a.dpi).1 - p(18 + SIDE_BTN + 6) => Some(Act::Cmd(Cmd::BtRemove(id.clone()))),
+            Row::Item(_, _, Cmd::BtDevice(id)) if x >= col(cw, a.dpi).1 - p(FORM_PAD + SIDE_BTN + space::SMALL) => Some(Act::Cmd(Cmd::BtRemove(id.clone()))),
             Row::Item(_, _, cmd) => Some(Act::Cmd(cmd.clone())),
             Row::Arrange(_) => Some(Act::Arr(x, y)),
             Row::Styles(k) => Some(Act::Gallery(x, *k)),
@@ -84,12 +84,14 @@ pub(super) fn click(x: i32, y: i32, cw: i32, ch: i32) -> Option<Act> {
                 Some(Act::Flip(key, name, if on { 1 - on_when } else { *on_when }))
             }
             Row::Wifi(n, _) => Some(Act::Wifi(n.clone())),
+            Row::MenuGroup(group, ..) => Some(Act::MenuGroup(*group)),
+            Row::MenuGap => None,
             Row::Menu(e) => menu::click(e, x, cw, a.dpi),
             Row::Detail(d) => menu::click_detail(d),
             Row::Optional(cmd, ..) => Some(Act::Cmd(cmd.clone())),
             Row::Adapter(ad, _) => Some(Act::Adapter(ad.name.clone())),
             Row::Switch(_, _, op) => Some(Act::Do(*op)),
-            Row::Info(..) | Row::Progress(..) | Row::Header(_) | Row::State(..) | Row::Hint(..) | Row::Reveal(..) => None,
+            Row::Info(..) | Row::Drive { .. } | Row::Progress(..) | Row::Header(_) | Row::State(..) | Row::Hint(..) | Row::Reveal(..) => None,
         }
     })
 }
@@ -115,7 +117,6 @@ pub(super) unsafe fn finish_confirm(hwnd: HWND, keep: bool) {
 /// The rows that act on a click (the others open a list, see `choose`).
 pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
     match op {
-        Op::MiniButton => mini::toggle_button(),
         Op::Gallery => look::gallery(None),
         // Outside Normal the theme picker is unavailable. Lead straight to the matching style.
         Op::Appearance(look::Appearance::Theme) => look::gallery(Some(true)),
@@ -189,7 +190,12 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
                 set_dev_notify_only(!on);
             }
         }
-        Op::BarFlag(id) => topbar_opts::toggle_flag(id),
+        Op::Access(key) => accessibility::toggle(key),
+        Op::BarFlag(id) => {
+            topbar_opts::toggle_flag(id);
+            // Recompute guidance about hidden icons and the last capture destination.
+            if matches!(id, 23 | 58 | 49 | 50) { unsafe { refresh_page(_hwnd) }; }
+        }
         Op::ExplorerFlag(id) => explorer_opts::toggle(id),
         Op::CtxOpt(id) => menu::custom_ui::toggle_opt(id),
         Op::Terminal => {
@@ -201,14 +207,6 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
             };
             if let Err(e) = done {
                 note(e.to_string());
-            }
-        }
-        Op::Aurora if winrust_common::style::atmos::current().is_some() => note(look::colors::original_hint().into()),
-        Op::Aurora => {
-            if let Err(e) = glass::set_aurora_enabled(!glass::aurora_enabled()) {
-                note(e.to_string());
-            } else {
-                unsafe { frame(_hwnd) };
             }
         }
         Op::StartList | Op::StartGroups => startmenu_rows::toggle(op, _hwnd),

@@ -8,19 +8,19 @@ thread_local! {
 
 fn visible() -> impl Iterator<Item=usize> {
     let bar = HAS_BAR.get();
-    (0..EXIT).filter(move |&i|page_visible_with(i,bar))
+    page_order(EXIT).filter(move |&i|page_visible_with(i,bar))
 }
 
-const FOOT: i32 = 46;
+const FOOT: i32 = FIELD_H + space::SMALL;
 
-pub(super) fn inset(dpi:i32) -> i32 { 6*dpi/96 }
-pub(super) fn panel_diameter(dpi:i32) -> i32 { 32*dpi/96 }
+pub(super) fn inset(dpi:i32) -> i32 { space::SMALL*dpi/96 }
+pub(super) fn panel_diameter(dpi:i32) -> i32 { diameter::CONTROL*dpi/96 }
 // Both corners share the same centre, even when DPI scaling rounds the inset.
 pub(super) fn window_diameter(dpi:i32) -> i32 { panel_diameter(dpi)+2*inset(dpi) }
 pub(super) type Cells = [RECT; N];
 
 pub(super) fn size(dpi: i32) -> (i32,i32) {
-    (308*dpi/96, (36*visible().count() as i32+12+FOOT)*dpi/96)
+    (308*dpi/96, (PICK_ROW*visible().count() as i32+2*space::SMALL+FOOT)*dpi/96)
 }
 
 pub(super) fn cells(prefs: Prefs, dpi: i32, w: i32, h: i32) -> Cells {
@@ -29,7 +29,7 @@ pub(super) fn cells(prefs: Prefs, dpi: i32, w: i32, h: i32) -> Cells {
     let mut cells = [RECT::default();N];
     let margin = inset(dpi);
     let top = margin;
-    let bottom = h-p(FOOT)-margin-p(2);
+    let bottom = h-p(FIELD_H)-2*margin;
     // Split into two parallel lists on very short work areas.
     let cols = columns(dpi,w,h);
     let pages = visible().count();
@@ -47,19 +47,19 @@ pub(super) fn cells(prefs: Prefs, dpi: i32, w: i32, h: i32) -> Cells {
     }
     if prefs.hide_all {
         // Measure from the actual last row, including any gap between columns.
-        let last = cells[EXIT-1];
+        let last = cells[ABOUT_PAGE];
         cells[EXIT] = rect(cells[0].left,last.bottom+margin,w-margin,h-margin);
     } else {
         let fw = (w-2*margin).min(p(352));
         let l = (w-fw)/2;
-        cells[EXIT] = rect(l,h-p(40),l+fw*2/5-p(3),h-margin);
-        cells[FULL] = rect(l+fw*2/5+p(3),h-p(40),l+fw,h-margin);
+        cells[FULL] = rect(l,h-margin-p(FIELD_H),l+fw*3/5-p(space::SMALL / 2),h-margin);
+        cells[EXIT] = rect(l+fw*3/5+p(space::SMALL / 2),h-margin-p(FIELD_H),l+fw,h-margin);
     }
     cells
 }
 
 pub(super) fn columns(dpi:i32, w:i32,h:i32) -> usize {
-    let min = (12+FOOT+visible().count() as i32*27)*dpi/96;
+    let min = (2*space::SMALL+FOOT+visible().count() as i32*27)*dpi/96;
     if h < min && w >= 300*dpi/96 { 2 } else { 1 }
 }
 
@@ -68,7 +68,7 @@ pub(super) fn target(cells:&Cells,x:i32,y:i32) -> Option<usize> {
 }
 
 pub(super) fn neighbor(c:&Cells,id:usize,key:u16,reverse:bool) -> usize {
-    let seq = (0..N)
+    let seq = page_order(EXIT).chain([FULL, EXIT])
         .filter(|&i|c[i].right>c[i].left).collect::<Vec<_>>();
     // If a footer button was hidden while focused, start from the remaining one.
     let id = if id==FULL && c[FULL].right==0 { EXIT } else { id };
@@ -103,6 +103,8 @@ mod tests {
         for height in [h,380] {
             let c = cells(Prefs { hide_all:true, ..Prefs::default() },96,w,height);
             assert_eq!(c[TOPBAR_PAGE].right,0);
+            assert_eq!(neighbor(&c,BT_PAGE,VK_TAB,false),ACCESS_PAGE);
+            assert_eq!(neighbor(&c,ACCESS_PAGE,VK_TAB,false),APPS_PAGE);
             assert_eq!(neighbor(&c,WALL_PAGE,VK_TAB,false),MENU_PAGE);
             assert_eq!(neighbor(&c,MENU_PAGE,VK_TAB,true),WALL_PAGE);
             assert_eq!(c[EXIT].right+c[EXIT].left,w);
@@ -130,17 +132,20 @@ mod tests {
                     }
                     assert_eq!(neighbor(&c,0,VK_DOWN,false),columns(dpi,w,h));
                     let first=0;
-                    let last=if hide_all {EXIT} else {FULL};
+                    let last=EXIT;
                     assert_eq!(neighbor(&c,first,VK_END,false),last);
                     assert_eq!(neighbor(&c,last,VK_HOME,false),0);
                     assert_eq!(neighbor(&c,first,VK_TAB,true),last);
                     assert_eq!(neighbor(&c,last,VK_TAB,false),first);
-                    assert_eq!(neighbor(&c,EXIT,VK_TAB,false),if hide_all {first} else {FULL});
+                    if !hide_all {
+                        assert!(c[FULL].right < c[EXIT].left);
+                        assert_eq!(neighbor(&c,FULL,VK_TAB,false), EXIT);
+                    }
                     assert_eq!(h-c[EXIT].bottom,6*dpi/96);
                     if hide_all {
                         assert_eq!(c[EXIT].left+c[EXIT].right,w);
                         let button=c[EXIT];
-                        let last=c[EXIT-1];
+                        let last=c[ABOUT_PAGE];
                         let margin=inset(dpi);
                         assert_eq!([button.left,w-button.right,button.top-last.bottom,h-button.bottom],[margin;4]);
                         assert_eq!(button.top+button.bottom,last.bottom+h);

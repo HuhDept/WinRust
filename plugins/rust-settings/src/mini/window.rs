@@ -3,7 +3,7 @@ use super::*;
 
 pub(super) unsafe fn can_switch(hwnd: HWND) -> bool {
     !SWITCHING.get() && unsafe { IsWindowEnabled(hwnd) != 0 } && APP.with_borrow(|a|
-        a.pending == 0 && a.drag.is_none() && a.arr.is_none() && a.thumb.is_none()
+        a.pending == 0 && a.drag.is_none() && a.arr.is_none() && a.thumb.is_none() && a.nav_thumb.is_none()
         && a.prompt.is_none() && a.connecting.is_none())
 }
 

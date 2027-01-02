@@ -1,4 +1,4 @@
-//! Row builders for apps, Windows Update, context menus, shortcuts, and dynamic page dispatch.
+//! Row builders for apps, Windows Update, context menus, and dynamic page dispatch.
 
 use super::*;
 
@@ -126,82 +126,10 @@ fn wu_rows_of(s: &wu::State) -> Vec<Row> {
     rows
 }
 
-fn push_menu_entries(rows: &mut Vec<Row>, entries: Vec<menu::Entry>) {
-    for e in entries {
-        let open = menu::is_open(&e.clsid);
-        let details = e.details.clone();
-        rows.push(Row::Menu(e));
-        if open {
-            rows.extend(details.into_iter().map(Row::Detail));
-        }
-    }
-}
-
 pub(crate) fn menu_rows() -> Vec<Row> {
     let mut rows = menu::custom_ui::rows();
-    let entries = menu::entries().into_iter().map(|mut e| {
-        if !e.on { e.placement = None; }
-        e
-    }).collect::<Vec<_>>();
-    let (cloud, rest): (Vec<_>, Vec<_>) = entries.into_iter().partition(|e| e.cloud);
-    let (builtin, apps): (Vec<_>, Vec<_>) = rest.into_iter().partition(|e| e.builtin);
-    let mut noted = false;
-    let mut push_section = |header: &str, entries: Vec<menu::Entry>| {
-        if entries.is_empty() { return; }
-        rows.push(Row::Header(header.into()));
-        if !noted {
-            rows.push(Row::Info(
-                tr!("rust_settings.takes_effect").into(),
-                tr!("rust_settings.after_the_file_manager_restarts_or_you_s").into(),
-            ));
-            rows.push(Row::Info(
-                tr!("rust_settings.ctx_ext_quick").into(),
-                tr!("rust_settings.ctx_ext_quick_hint").into(),
-            ));
-            noted = true;
-        }
-        push_menu_entries(&mut rows, entries);
-    };
-    push_section(tr!("rust_settings.ctx_cloud_storage"), cloud);
-    push_section(tr!("rust_settings.ctx_app_extensions"), apps);
-    push_section(tr!("rust_settings.ctx_windows_extensions"), builtin);
-    rows
-}
-
-pub(crate) fn shortcuts_rows() -> Vec<Row> {
-    use winrust_common::shortcuts::{self as sc, TOOLS};
-    let installed = sc::tool_exe().is_some();
-    let custom = sc::ALL.iter().filter(|&&a| sc::get(a) != a.default()).count();
-    let status = if custom == 0 {
-        tr!("rust_settings.defaults").into()
-    } else {
-        trf!("rust_settings.modified", custom)
-    };
-    let action_label = if installed {
-        tr!("rust_settings.open_winrust_shortcuts")
-    } else {
-        tr!("rust_settings.edit_shortcuts_txt_in_notepad")
-    };
-    let mut rows = vec![
-        Row::Item(action_label.into(), status, Cmd::OpenShortcuts(None)),
-        Row::Info(
-            tr!("rust_settings.takes_effect_2").into(),
-            tr!("rust_settings.immediately_in_running_tools_no_restart").into(),
-        ),
-    ];
-    let tools: Vec<_> = TOOLS.into_iter().filter(|t| t.is_installed()).collect();
-    if tools.is_empty() {
-        rows.push(Row::Info(tr!("rust_settings.installed_tools").into(), tr!("rust_settings.none_found").into()));
-        return rows;
-    }
-    for tool in tools {
-        rows.push(Row::Header(tool.name().into()));
-        for &act in &sc::ALL {
-            if act.tool() == tool {
-                rows.push(Row::Item(act.label().into(), sc::get(act).display(), Cmd::OpenShortcuts(Some(tool.id()))));
-            }
-        }
-    }
+    rows.push(Row::Info(tr!("rust_settings.ctx_ext_quick").into(), tr!("rust_settings.ctx_ext_quick_hint").into()));
+    rows.extend(menu::rows(menu::entries()));
     rows
 }
 
@@ -233,7 +161,6 @@ pub(crate) fn dynamic(page: usize, apps: &mut Option<Vec<ext::App>>) -> Option<V
         TOPBAR_PAGE => Some(topbar_opts::rows()),
         MENU_PAGE => Some(menu_rows()),
         SECURITY_PAGE => Some(security::rows()),
-        SHORTCUTS_PAGE => Some(shortcuts_rows()),
         WINRUST_UPDATE_PAGE => Some(winrust_update_rows()),
         _ => None,
     }

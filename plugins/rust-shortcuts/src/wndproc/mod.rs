@@ -1,16 +1,17 @@
 mod actions;
 mod input;
 
-use actions::{
-    TIMER_SEARCH_ANIM, TIMER_SEARCH_CARET, reload_state, scroll_list, set_search_focus,
-    stop_recording,
-};
+mod search;
+use actions::{reload_state,scroll_list,stop_recording};
+use search::set_search_focus;
+use crate::{ROW_H, HEAD, SIDE, nav, scrollbar, ui};
+use ui::chrome;
 use crate::APP;
 use crate::paint::{destroy_fonts, frame, paint, refresh_fonts};
 use crate::state::*;
 use std::{mem::zeroed, ptr::null};
 use windows_sys::Win32::{
-    Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
+    Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
     Graphics::Gdi::InvalidateRect,
     System::DataExchange::COPYDATASTRUCT,
     UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
@@ -20,8 +21,11 @@ use winrust_common::shortcuts::{self as sc, TOOLS};
 const WM_MOUSELEAVE: u32 = 0x02A3;
 
 pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    if msg == winrust_common::style::msg() {
+    if let Some(result) = chrome::message(hwnd,msg,wp,lp,MIN,hit_frame) { return result; }
+    if msg == winrust_common::style::msg() || matches!(msg, WM_SETTINGCHANGE | WM_SYSCOLORCHANGE | WM_THEMECHANGED) {
+        ui::refresh_accessibility();
         winrust_common::style::reload();
+        fit(hwnd);
         frame(hwnd);
         InvalidateRect(hwnd, null(), 0);
         return 0;
@@ -35,19 +39,17 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             paint(hwnd);
             0
         }
+        WM_CTLCOLOREDIT => search::colors(wp as _),
+        WM_COMMAND if (wp & 0xffff) as i32 == search::FIELD && (wp >> 16) as u32 == EN_CHANGE => {
+            search::changed(hwnd);
+            0
+        }
         WM_SIZE => {
+            fit(hwnd);
             InvalidateRect(hwnd, null(), 0);
             0
         }
         WM_ERASEBKGND => 1,
-        WM_GETMINMAXINFO => {
-            if lp != 0 {
-                let dpi = APP.with_borrow(|a| a.dpi.max(96));
-                let m = &mut *(lp as *mut MINMAXINFO);
-                m.ptMinTrackSize = POINT { x: 820 * dpi / 96, y: 540 * dpi / 96 };
-            }
-            0
-        }
         WM_DPICHANGED => {
             let new_dpi = (wp & 0xFFFF) as i32;
             if new_dpi > 0 {
@@ -70,13 +72,19 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                 let bytes = std::slice::from_raw_parts(cds.lpData as *const u8, cds.cbData as usize);
                 if let Ok(arg) = std::str::from_utf8(bytes) {
                     let (tool, all) = parse_cli_arg(arg);
+                    stop_recording();
+                    set_search_focus(hwnd,false);
                     APP.with_borrow_mut(|a| {
+                        a.row = None;
+                        a.focus = None;
+                        a.status = None;
                         if let Some(tl) = tool {
                             a.nav = Some(tl);
                             if !a.installed[tool_idx(tl)] {
                                 a.show_all = true;
                             }
                         } else if all {
+                            a.nav = None;
                             a.show_all = true;
                         }
                         a.scroll = 0;
@@ -88,6 +96,10 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             }
             1
         }
+        WM_LBUTTONDOWN if track(hwnd,lp,true) => { if APP.with_borrow(|a| a.thumb.is_some()) { SetCapture(hwnd); } 0 }
+        WM_MOUSEMOVE if APP.with_borrow(|a| a.thumb.is_some()) => { track(hwnd,lp,false); 0 }
+        WM_LBUTTONUP if APP.with_borrow_mut(|a| a.thumb.take().is_some()) => { ReleaseCapture(); 0 }
+        WM_CAPTURECHANGED => { APP.with_borrow_mut(|a| a.thumb = None); 0 }
         WM_MOUSEMOVE => {
             let (x, y) = ((lp & 0xFFFF) as i16 as i32, ((lp >> 16) & 0xFFFF) as i16 as i32);
             let mut rc: RECT = zeroed();
@@ -160,48 +172,19 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
         WM_LBUTTONUP => input::on_lbutton_up(hwnd, lp),
         WM_RBUTTONUP => input::on_rbutton_up(hwnd, lp),
         WM_CONTEXTMENU if lp == -1 => input::on_menu_key(hwnd),
-        WM_TIMER => {
-            match wp {
-                TIMER_SEARCH_ANIM => {
-                    // by elapsed time: 0.11 of the way per 16 ms (a first frame counts as one)
-                    thread_local!(static LAST: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) });
-                    let ms = LAST.replace(Some(std::time::Instant::now())).map_or(16.0, |t| t.elapsed().as_secs_f32() * 1000.0);
-                    let step = 0.11 * if ms > 50.0 { 1.0 } else { ms / 16.0 };
-                    let keep = APP.with_borrow_mut(|a| {
-                        let (next, keep) = step_search_anim(a.search_anim, a.search_focused, step);
-                        a.search_anim = next;
-                        keep
-                    });
-                    if !keep {
-                        KillTimer(hwnd, TIMER_SEARCH_ANIM);
-                    } else {
-                        winrust_common::frames::next(hwnd, TIMER_SEARCH_ANIM);
-                    }
-                    InvalidateRect(hwnd, null(), 0);
-                }
-                TIMER_SEARCH_CARET => {
-                    let focused = APP.with_borrow_mut(|a| {
-                        if a.search_focused {
-                            a.search_caret_on = !a.search_caret_on;
-                            true
-                        } else {
-                            a.search_caret_on = false;
-                            false
-                        }
-                    });
-                    if !focused {
-                        KillTimer(hwnd, TIMER_SEARCH_CARET);
-                    }
-                    InvalidateRect(hwnd, null(), 0);
-                }
-                _ => {}
-            }
+        WM_TIMER if wp == actions::STATUS_TIMER => {
+            KillTimer(hwnd,wp);
+            APP.with_borrow_mut(|a| {
+                if a.status.as_ref().is_some_and(|(_,error)| !*error) { a.status = None; }
+            });
+            InvalidateRect(hwnd,null(),0);
             0
         }
         WM_CHAR => input::on_char(hwnd, wp),
         WM_KEYDOWN | WM_SYSKEYDOWN => input::on_keydown(hwnd, msg, wp, lp),
         WM_KEYUP | WM_SYSKEYUP => input::on_keyup(hwnd, msg, wp, lp),
         WM_ACTIVATE if (wp & 0xFFFF) as u32 == WA_INACTIVE => {
+            APP.with_borrow_mut(|a| { a.armed_reset = false; a.focus = None; });
             if APP.with_borrow(|a| a.recording.is_some()) {
                 stop_recording();
                 InvalidateRect(hwnd, null(), 0);
@@ -212,8 +195,6 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             0
         }
         WM_DESTROY => {
-            KillTimer(hwnd, TIMER_SEARCH_ANIM);
-            KillTimer(hwnd, TIMER_SEARCH_CARET);
             stop_recording();
             destroy_fonts();
             PostQuitMessage(0);
@@ -221,4 +202,57 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
         }
         _ => DefWindowProcW(hwnd, msg, wp, lp),
     }
+}
+
+fn hit_frame(x:i32,y:i32,cw:i32,zoomed:bool) -> u32 {
+    APP.with_borrow(|a| {
+        let d = a.dpi;
+        if let Some(h) = chrome::edge(d,x,y,cw,zoomed) { return h; }
+        let (x,y,w) = (x*96/d,y*96/d,cw*96/d);
+        if x < SIDE && y < nav::SEARCH.0 || x >= SIDE && y < HEAD &&
+            !inside(reset_rect(w,a.armed_reset),x,y) && !inside(cancel_rect(w),x,y) { HTCAPTION } else { HTCLIENT }
+    })
+}
+
+unsafe fn fit(hwnd: HWND) {
+    let mut r = RECT::default();
+    GetClientRect(hwnd,&mut r);
+    let dpi = windows_sys::Win32::UI::HiDpi::GetDpiForWindow(hwnd) as i32;
+    if dpi == 0 || r.bottom == 0 { return; }
+    let limit = (r.right*96/MIN.0).min(r.bottom*96/MIN.1);
+    let scale = ((dpi as f64*ui::text_scale()).round() as i32).clamp(dpi,limit.max(dpi));
+    APP.with_borrow_mut(|a| {
+        a.dpi = scale;
+        if a.recording.is_some() {
+            crate::rows::pick_row(a,0,chrome::page_height(r.bottom,scale));
+        }
+    });
+    refresh_fonts();
+    search::place(hwnd);
+}
+
+unsafe fn track(hwnd: HWND, lp: LPARAM, press: bool) -> bool {
+    let (x,y) = (lp as i16 as i32,(lp >> 16) as i16 as i32);
+    let mut r = RECT::default();
+    GetClientRect(hwnd,&mut r);
+    let handled = APP.with_borrow_mut(|a| {
+        let d = a.dpi;
+        if a.recording.is_some() || press && (x < r.right-scrollbar::HIT_WIDTH*d/96 || y < HEAD*d/96) { return false; }
+        let (page,max) = scroll_bounds(&visible_items(a),r.bottom*96/d);
+        let Some(bar) = chrome::thumb(a.scroll,max,r.right,r.bottom,d) else { return false; };
+        if press {
+            if y < bar.top || y >= bar.bottom {
+                a.scroll = (a.scroll + if y < bar.top { -page } else { page }).clamp(0,max);
+                return true;
+            }
+            a.thumb = Some(y-bar.top);
+        } else if let Some(grab) = a.thumb {
+            let top = chrome::thumb(0,max,r.right,r.bottom,d).unwrap().top;
+            let last = chrome::thumb(max,max,r.right,r.bottom,d).unwrap().top;
+            a.scroll = ((y-top-grab)*max/(last-top).max(1)).clamp(0,max);
+        }
+        true
+    });
+    if handled { InvalidateRect(hwnd,null(),0); }
+    handled
 }

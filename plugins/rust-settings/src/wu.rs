@@ -200,15 +200,10 @@ pub fn check(done: impl FnOnce() + Send + 'static) {
     });
 }
 
-/// Shows an update's licence terms; they are accepted only by the user's "Yes".
+/// Shows an update's licence terms; they are accepted only by explicit user confirmation.
 fn agrees(title: &str, terms: &str) -> bool {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{IDYES, MB_DEFBUTTON2, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO, MessageBoxW};
-    // shortcut: a message box cannot scroll, long terms are cut; a scrolling dialog if real updates need it
-    let cut: String = terms.chars().take(2000).collect();
-    let text = trf!("rust_settings.accept_the_licence_terms_and_install", cut = cut);
-    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    let flags = MB_YESNO | MB_DEFBUTTON2 | MB_SETFOREGROUND | MB_TOPMOST;
-    unsafe { MessageBoxW(std::ptr::null_mut(), wide(&text).as_ptr(), wide(title).as_ptr(), flags) == IDYES }
+    let text = tr!("rust_settings.accept_the_licence_terms_and_install_ui");
+    crate::confirm::license(title, text, terms)
 }
 
 fn succeeded(c: OperationResultCode) -> bool {

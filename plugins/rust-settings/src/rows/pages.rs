@@ -70,13 +70,14 @@ pub(crate) fn drive_used_text(used: &str, total: &str) -> String {
 }
 
 /// The Storage section of About: one row per fixed drive with how much of it is used.
-pub(crate) fn about_storage_rows() -> Vec<Row> {
-    let drives = power::drives();
+fn about_storage_rows(drives: &[(char, u64, u64)]) -> Vec<Row> {
     if drives.is_empty() {
         return vec![];
     }
     let mut rows = vec![Row::Header(tr!("rust_settings.storage").into())];
-    rows.extend(drives.into_iter().map(|(l, free, total)| Row::Info(drive_name(l), drive_used(free, total))));
+    rows.extend(drives.iter().map(|&(letter, free, total)| Row::Drive {
+        label: drive_name(letter), value: drive_used(free, total), free, total,
+    }));
     rows
 }
 
@@ -191,13 +192,13 @@ pub(crate) fn pages_for(build: impl Fn(usize) -> bool) -> Vec<Page> {
         Page { title: tr!("rust_settings.taskbar").into(), rows: rows(TOPBAR_PAGE, &topbar_opts::rows) },
         Page { title: tr!("rust_settings.explorer_context_menu").into(), rows: rows(MENU_PAGE, &menu_rows) },
         Page { title: tr!("rust_settings.security").into(), rows: rows(SECURITY_PAGE, &security::rows) },
-        Page { title: tr!("rust_settings.shortcuts").into(), rows: rows(SHORTCUTS_PAGE, &shortcuts_rows) },
+        Page { title: tr!("rust_settings.shortcuts").into(), rows: rows(SHORTCUTS_PAGE, &shortcut_link::index) },
         Page { title: tr!("rust_settings.winrust_updates").into(), rows: rows(WINRUST_UPDATE_PAGE, &winrust_update_rows) },
         Page {
             title: tr!("rust_settings.about").into(),
             rows: rows(ABOUT_PAGE, &|| {
                 let mut rows = device_rows(std::env::var("COMPUTERNAME").unwrap_or_default(), cpu.clone(), ram.clone());
-                rows.extend(about_storage_rows());
+                rows.extend(about_storage_rows(&power::drives()));
                 rows.extend([
                     head("Windows"),
                 ]);
@@ -210,6 +211,7 @@ pub(crate) fn pages_for(build: impl Fn(usize) -> bool) -> Vec<Page> {
                 rows
             }),
         },
+        Page { title: accessibility::title().into(), rows: rows(ACCESS_PAGE, &accessibility::rows) },
     ]
 }
 
@@ -230,28 +232,26 @@ fn personalization_rows() -> Vec<Row> {
     let head = |s: &str| Row::Header(s.into());
     let mut rows = look::appearance_rows();
     look::caelestia::sync_rows(&mut rows);
+    rows.extend([
+        head(tr!("rust_settings.interface_font")),
+        Row::Item(tr!("rust_settings.ui_font").into(), winrust_common::style::ui_face().to_string(), Cmd::UiFont),
+        Row::Item(tr!("rust_settings.reset_ui_font").into(), tr!("rust_settings.default_3").into(), Cmd::ResetUiFont),
+    ]);
     rows.extend(look::colors::rows());
     rows.push(head(tr!("rust_settings.winrust_bar_desktop")));
     rows.extend(look::personal_rows());
     rows.push(topbar_opts::tiler::row());
-    rows.push(hinted(Row::Switch(tr!("rust_settings.show_mini_button_ctrl_m").into(), || Some(crate::mini::button_visible()), Op::MiniButton),
-                    tr!("rust_settings.shows_the_compact_mini_window_toggle_in")));
     rows.extend(startmenu_rows::rows());
     crate::deskicon_rows::append(&mut rows); // desktop icons controlled by Windows' desktop icon settings
     rows.extend(crate::explorer_opts::rows()); // file extensions and deletion behaviour shared with rust-explorer
     rows.extend([
         head(tr!("rust_settings.windows_theme")),
         hinted(toggle_row(tr!("rust_settings.dark_theme_for_apps"), PERSONALIZE, "AppsUseLightTheme", 0, 1),
-                    tr!("rust_settings.switches_light_or_dark_mode_inside_app_w")),
+                    tr!("rust_settings.includes_file_explorer")),
         hinted(toggle_row(tr!("rust_settings.dark_theme_for_the_system"), PERSONALIZE, "SystemUsesLightTheme", 0, 1),
-                    tr!("rust_settings.switches_light_or_dark_mode_for_the_task")),
-        hinted(toggle_row(tr!("rust_settings.transparency_effects"), PERSONALIZE, "EnableTransparency", 1, 1),
-                    tr!("rust_settings.translucent_blur_mica_and_acrylic_behind")),
-        hinted(toggle_row(tr!("rust_settings.accent_color_on_title_bars"), r"Software\Microsoft\Windows\DWM", "ColorPrevalence", 1, 0),
-                    tr!("rust_settings.tints_active_window_title_bars_and_borde")),
-        head(tr!("rust_settings.interface_font")),
-        Row::Item(tr!("rust_settings.ui_font").into(), winrust_common::style::ui_face().to_string(), Cmd::UiFont),
-        Row::Item(tr!("rust_settings.reset_ui_font").into(), tr!("rust_settings.default_3").into(), Cmd::ResetUiFont),
+                    tr!("rust_settings.applies_to_the_taskbar_start_menu")),
+        toggle_row(tr!("rust_settings.transparency_effects"), PERSONALIZE, "EnableTransparency", 1, 1),
+        toggle_row(tr!("rust_settings.accent_color_on_title_bars_and"), r"Software\Microsoft\Windows\DWM", "ColorPrevalence", 1, 0),
         head(tr!("rust_settings.language")),
         Row::Cycle(tr!("rust_settings.interface_language").into(), lang_text, Op::UiLang),
     ]);
@@ -263,6 +263,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn about_storage_pairs_each_used_label_with_its_drive_meter() {
+        assert!(about_storage_rows(&[]).is_empty());
+        let drives = [('C', 200 << 30, 500 << 30), ('D', 0, 0)];
+        let rows = about_storage_rows(&drives);
+        assert!(matches!(rows.first(), Some(Row::Header(_))));
+        assert_eq!(rows.len(), drives.len() + 1);
+        for (row, (letter, free, total)) in rows[1..].iter().zip(drives) {
+            let Row::Drive { label, value, free: available, total: capacity } = row else {
+                panic!("expected a drive row for {letter}:");
+            };
+            assert_eq!(label, &drive_name(letter));
+            assert_eq!(value, &drive_used(free, total));
+            assert_eq!((*available, *capacity), (free, total));
+        }
+    }
+
+    #[test]
     fn personalization_sections_have_headers_in_order_and_keep_every_row() {
         let rows = personalization_rows();
         assert!(matches!(rows.first(), Some(Row::Header(_))));
@@ -272,15 +289,15 @@ mod tests {
         let pos = |pred: fn(&Row) -> bool| rows.iter().position(pred).expect("missing expected row");
         let order = [
             pos(|r| matches!(r, Row::Cycle(_, _, Op::Gallery))),
+            pos(|r| matches!(r, Row::Item(_, _, Cmd::UiFont))),
+            pos(|r| matches!(r, Row::Item(_, _, Cmd::ResetUiFont))),
             pos(|r| matches!(r, Row::Swatches(0) | Row::Info(..))),
-            pos(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::Aurora)))),
             pos(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::Terminal)))),
             pos(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Cycle(_, _, Op::Look(7))))),
             pos(|r| matches!(r, Row::Cycle(_, _, Op::Look(10)))),
             pos(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Cycle(_, _, Op::Look(8))))),
-            pos(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Cycle(_, _, Op::Look(9))))),
+            pos(|r| matches!(r, Row::Cycle(_, _, Op::Look(9)))),
             pos(|r| matches!(r, Row::Switch(_, _, Op::BarFlag(_)))),
-            pos(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::MiniButton)))),
             pos(|r| matches!(r, Row::Switch(_, _, Op::StartList))),
             pos(|r| matches!(r, Row::Switch(_, _, Op::StartGroups))),
             pos(|r| matches!(r, Row::Item(_, _, Cmd::ThemesPage))),
@@ -291,10 +308,8 @@ mod tests {
             pos(|r| matches!(r, Row::Switch(_, _, Op::ExplorerFlag(2)))),
             pos(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Toggle { name: "AppsUseLightTheme", .. }))),
             pos(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Toggle { name: "SystemUsesLightTheme", .. }))),
-            pos(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Toggle { name: "EnableTransparency", .. }))),
-            pos(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Toggle { name: "ColorPrevalence", .. }))),
-            pos(|r| matches!(r, Row::Item(_, _, Cmd::UiFont))),
-            pos(|r| matches!(r, Row::Item(_, _, Cmd::ResetUiFont))),
+            pos(|r| matches!(r, Row::Toggle { name: "EnableTransparency", .. })),
+            pos(|r| matches!(r, Row::Toggle { name: "ColorPrevalence", .. })),
             pos(|r| matches!(r, Row::Cycle(_, _, Op::UiLang))),
         ];
         assert!(order.windows(2).all(|w| w[0] < w[1]), "rows out of expected order: {order:?}");

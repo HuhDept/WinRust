@@ -7,11 +7,12 @@ pub(crate) enum Row {
     /// On when the DWORD equals `on_when`; a missing value counts as `default`.
     Toggle { label: String, key: &'static str, name: &'static str, on_when: u32, default: u32 },
     Info(String, String),
+    Drive { label: String, value: String, free: u64, total: u64 },
     /// A single horizontal progress bar row (label on left, accent percentage on right, bar below).
     Progress(String, u8),
     /// A click does `Op`; the value shown is read live.
     Cycle(String, fn() -> String, Op),
-    /// Volume (speakers, microphone, one app) or brightness; an app slider also has its icon (file, index).
+    /// Volume, brightness or Night Light strength. An app slider also has its icon (file, index).
     Slider(String, Dial, Option<(String, i32)>),
     /// A row that does `Cmd` on a click; the value is shown dim on the right.
     Item(String, String, Cmd),
@@ -30,6 +31,8 @@ pub(crate) enum Row {
     State(String, String, Tone),
     /// A right-click menu extension: its switch blocks or unblocks the CLSID; a click elsewhere expands its details.
     Menu(menu::Entry),
+    MenuGroup(menu::Group, usize, Vec<Row>), // count and collapsed rows for search
+    MenuGap,
     /// A compact, indented detail line under an expanded right-click menu entry.
     Detail(menu::Detail),
     /// An optional Windows update, or all of them (command, title, picked): its switch picks it for "Install selected".
@@ -81,6 +84,8 @@ pub(crate) struct Drag {
     pub(crate) dial: Dial,
     pub(crate) l: i32,
     pub(crate) r: i32,
+    pub(crate) offset: i32,
+    pub(crate) last: f32,
 }
 
 /// How a `Row::State` shows its value: good (green with a check), needs setup (accent), or not installed / inactive (dim).
@@ -93,6 +98,7 @@ pub(crate) enum Tone {
 
 #[derive(Clone, Copy)]
 pub(crate) enum Op {
+    Access(crate::accessibility::OptionKey),
     Res,
     Hz,
     Mute,
@@ -127,8 +133,7 @@ pub(crate) enum Op {
     HotName, // asks for the hotspot's network name
     HotPass, // asks for the hotspot's password
     UiLang, // the language of every WinRust program
-    MiniButton,
-    Look(u8), Aurora, Terminal, // WinRust look settings (look.rs), the Aurora backdrop toggle (glass/back.rs), the WinRust look in Windows Terminal
+    Look(u8), Terminal, // WinRust look settings and Windows Terminal
     Appearance(crate::look::Appearance),
     CaelestiaMode, // light, dark or auto, only under the Caelestia style
     Gallery, // show or hide the standard WinRust styles below this row
@@ -249,12 +254,14 @@ pub(crate) struct ArrDrag {
 /// A drop-down list under a row: the values to choose from, the current one, and its animation.
 pub(crate) struct Pick {
     pub(crate) op: Op,
+    pub(crate) keyboard: bool,
     pub(crate) row: usize, // the row (or part of the overview) it belongs to
     pub(crate) at: RECT, // where that is (device px)
     pub(crate) items: Vec<String>,
     pub(crate) cur: Option<usize>,
     pub(crate) hover: Option<usize>,
-    pub(crate) top: usize, // first visible item when the list is longer than PICK_MAX
+    pub(crate) top: usize, // first visible item
+    pub(crate) visible: usize, // whole rows that fit on one side of the trigger
     pub(crate) t0: std::time::Instant,
 }
 
@@ -305,6 +312,7 @@ pub(crate) enum Act {
     MenuPlace(String, bool),
     /// Opens or closes the details of a right-click menu handler.
     MenuToggle(String),
+    MenuGroup(menu::Group),
     Home,
     Nav(sidebar::Nav),
     Part(usize, overview::Part, RECT),

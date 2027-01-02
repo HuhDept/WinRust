@@ -25,3 +25,33 @@
 125 ICON "../../assets/icons/settings/c5.ico"
 126 ICON "../../assets/icons/settings/c6.ico"
 127 ICON "../../assets/icons/settings/c7.ico"
+
+#include <winres.h>
+#include "src/media_picker/fallback.rc"
+#include "src/color_picker/color.rc"
+// Family picker. The dialog manager handles focus, tab order, Escape and DPI.
+201 DIALOGEX 0, 0, 240, 220
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN
+CAPTION ""
+FONT 10, "Segoe UI"
+BEGIN
+    LTEXT "", 10, 0, 0, 1, 1
+    CONTROL "", 11, "Edit", ES_AUTOHSCROLL | WS_TABSTOP, 0, 0, 1, 1
+    CONTROL "", 12, "ListBox", LBS_NOTIFY | LBS_OWNERDRAWFIXED | LBS_HASSTRINGS | LBS_NOINTEGRALHEIGHT | WS_TABSTOP, 0, 0, 1, 1
+    CONTROL "", 13, "Static", SS_OWNERDRAW, 0, 0, 1, 1
+    CONTROL "", IDOK, "Button", BS_OWNERDRAW | WS_TABSTOP, 0, 0, 1, 1
+    CONTROL "", IDCANCEL, "Button", BS_OWNERDRAW | WS_TABSTOP, 0, 0, 1, 1
+END
+
+// Native dialog navigation and accessibility. confirm/layout.rs owns the pixel bounds.
+202 DIALOGEX 0, 0, 260, 110
+STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN
+CAPTION ""
+FONT 10, "Segoe UI"
+BEGIN
+    LTEXT "", 10, 0, 0, 1, 1, SS_NOPREFIX
+    CONTROL "", 11, "Edit", ES_READONLY | ES_MULTILINE | ES_AUTOVSCROLL | WS_TABSTOP, 0, 0, 1, 1
+    CONTROL "", 101, "Button", BS_OWNERDRAW | WS_TABSTOP, 0, 0, 1, 1
+    CONTROL "", 102, "Button", BS_OWNERDRAW | WS_TABSTOP, 0, 0, 1, 1
+    CONTROL "", IDCANCEL, "Button", BS_OWNERDRAW | WS_TABSTOP, 0, 0, 1, 1
+END

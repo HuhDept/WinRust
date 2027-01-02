@@ -74,7 +74,7 @@ unsafe fn paint_sidebar(hwnd: HWND, dc: HDC, rc: RECT, update: RECT) -> bool {
             APP.with_borrow(|a| {
                 let mut ink = Ink::new(update, 1.0);
                 sidebar::paint(mem, a, &t, rc.bottom, searching, &mut ink);
-                ink.flush(mem, update, a);
+                ink.flush(mem, update, a.dpi, &a.fonts);
             });
         }
         let copied = clipped && BitBlt(dc, 0, 0, update.right, update.bottom, mem, 0, 0, SRCCOPY) != 0;
@@ -230,14 +230,14 @@ unsafe fn render(hwnd: HWND, dc: HDC, rc: RECT, zoomed: bool, present: bool, ban
             }
             let shown = if scroll == p(target) || a.thumb.is_some() { target } else { (scroll.max(0) as i64 * 96 / a.dpi.max(1) as i64) as i32 };
             if let Some(r) = chrome::thumb(shown, max, cw, ch, a.dpi) {
-                let k = if a.thumb.is_some() { 0.5 } else { 0.25 };
-                glass::with_canvas(mem, |g| glass::fill_rounded_on(g, r, t.fg, k, if t.square { 0 } else { r.right - r.left }));
+                let thumb = if a.thumb.is_some() { t.dim } else { t.track() };
+                glass::with_canvas(mem, |g| glass::fill_rounded_on(g, r, thumb, 1.0, if t.square { 0 } else { r.right - r.left }));
             }
             if cached { return; }
             // BindDC copies its entire bounds. Only the content column contains moving text.
-            if let Some(b) = band { return ink.flush(mem, b.rows, a); }
-            chrome::paint_buttons(mem, a, &t, cw, zoomed, &mut ink);
-            ink.flush(mem, rc, a);
+            if let Some(b) = band { return ink.flush(mem, b.rows, a.dpi, &a.fonts); }
+            chrome::paint_buttons(hwnd, mem, a, &t, cw, zoomed, &mut ink);
+            ink.flush(mem, rc, a.dpi, &a.fonts);
             paint_bar(mem, a, &t, cw, ch);
             paint_pick(mem, a, &t, cw, ch);
         });
@@ -250,43 +250,46 @@ unsafe fn render(hwnd: HWND, dc: HDC, rc: RECT, zoomed: bool, present: bool, ban
     }
 }
 
-/// The strip above the page: its title and, under it, what the page is about (the names of its sections).
+/// Section labels stay beside their controls. System overview identifies the display being controlled.
 unsafe fn paint_header(mem: HDC, a: &App, t: &Theme, cw: i32, app_search: bool, ink: &mut Ink) {
     let p = |v: i32| v * a.dpi / 96;
-    let rd = |v: i32| if t.square { 0 } else { p(v) };
     let (mut l, r) = col(cw, a.dpi);
     let mut right = r;
     let Some(pg) = a.pages.get(a.page) else { return };
     unsafe {
+        let parent = !a.home && nested(a.page);
         if show_back(a) {
-            let (b, lit) = (back_rect(cw, a.dpi), fx::FX.with_borrow_mut(|f| f.back()));
-            glass::with_canvas(mem, |g| glass::field(g, b, t, rd(36), lit));
-            ink.icon(13.0, "\u{E72B}", b, t.fg, DT_CENTER);
-            l = b.right + p(12);
+            let up = if a.page == TOPBAR_PAGE { topbar_opts::cards::parent_title() } else { None };
+            let title = up.as_deref().unwrap_or(&pg.title);
+            if parent { PARENT_WIDTH.set(text_width(mem, a.fonts[0], title)); }
+            let (b, lit) = (back_rect(cw, a.dpi, a.page), fx::FX.with_borrow_mut(|f| f.back()));
+            let fg = mix(t.dim, t.fg, lit);
+            ink.icon(glyph_size::ACTION, "\u{E72B}", RECT { right: b.left + p(if parent { tokens::nav::BACK_ICON } else { tokens::nav::BACK_SIZE }), ..b }, fg, DT_CENTER);
+            if parent {
+                ink.body(type_scale::LINK, title, RECT { left: l + p(tokens::nav::BACK_ICON), ..b }, fg, DT_LEFT);
+            } else {
+                l = b.right + p(space::CONTROL);
+            }
         }
         if !a.home && a.page == APPS_PAGE && app_search {
             let (box_r, ed) = search_rect(cw, a.dpi);
-            right = box_r.left - p(12);
+            right = box_r.left - p(space::CONTROL);
             glass::with_canvas(mem, |g| {
-                glass::field(g, box_r, t, rd(16), 0.0);
-                glass::fill_rounded_on(g, inset(box_r, 1), t.card, 1.0, rd(16) - 2); // the solid colour of the edit control in it
+                glass::edit_surface(g, box_r, t, a.dpi, GetDlgCtrlID(GetFocus()) == APP_SEARCH);
             });
-            ink.icon(14.0, "\u{E721}", RECT { right: ed.left, ..box_r }, t.dim, DT_CENTER);
+            ink.icon(glyph_size::ACTION, "\u{E721}", RECT { right: ed.left, ..box_r }, t.dim, DT_CENTER);
         }
         let (name, sub) = if a.home {
             (overview::title().to_string(), overview::subtitle())
-        } else if a.page == SECURITY_PAGE && security::is_home() {
-            (pg.title.clone(), security::subtitle().to_string())
-        } else if a.page == TOPBAR_PAGE && topbar_opts::is_home() {
-            (pg.title.clone(), topbar_opts::subtitle().to_string())
+        } else if (a.page == SECURITY_PAGE && security::is_home()) || (a.page == TOPBAR_PAGE && topbar_opts::is_home()) {
+            (pg.title.clone(), String::new())
         } else {
             let name = match a.page {
                 SECURITY_PAGE => security::page_title(),
                 TOPBAR_PAGE => topbar_opts::page_title(),
                 _ => pg.title.clone(),
             };
-            let heads: Vec<&str> = pg.rows.iter().filter_map(|r| if let Row::Header(s) = r { Some(s.as_str()) } else { None }).filter(|s| *s != pg.title && *s != name).collect();
-            (name, heads.join(" • "))
+            (name, String::new())
         };
         if t.themed && winrust_common::style::atmos::config().scenery && (a.home || a.page != APPS_PAGE) {
             let title_width = text_width(mem, a.fonts[1], &name);
@@ -295,9 +298,15 @@ unsafe fn paint_header(mem: HDC, a: &App, t: &Theme, cw: i32, app_search: bool, 
                 right = right.min(art.left - p(12));
             }
         }
-        // the title ends before the caption buttons, the line under it runs below them
-        ink.bold(25.0, &name, RECT { left: l, top: p(18), right: right.min(chrome::title_right(cw, a.dpi)), bottom: p(56) }, t.fg, DT_LEFT);
-        ink.body(13.5, &sub, RECT { left: l, top: p(56), right, bottom: p(78) }, t.dim, DT_LEFT);
+        let top = if sub.is_empty() { if app_search || parent { 36 } else { 23 } } else { 10 };
+        let limit = if top >= 34 { right } else { right.min(chrome::title_right(cw, a.dpi)) };
+        let title = if !a.home && a.page == MENU_PAGE && text_width(mem, a.fonts[1], &name) > limit - l {
+            tr!("rust_settings.context_menu")
+        } else { &name };
+        ink.bold(type_scale::PAGE, title, RECT { left: l, top: p(top), right: limit, bottom: p(top + 38) }, t.fg, DT_LEFT);
+        if !sub.is_empty() {
+            ink.body(type_scale::COMPACT, &sub, RECT { left: l, top: p(48), right, bottom: p(70) }, t.dim, DT_LEFT);
+        }
     }
 }
 
@@ -306,7 +315,7 @@ unsafe fn paint_header(mem: HDC, a: &App, t: &Theme, cw: i32, app_search: bool, 
 fn landscape(cw: i32, dpi: i32, left: i32, column_end: i32, title: i32) -> Option<RECT> {
     let p = |v: i32| v * dpi / 96;
     let available = column_end - left - title.max(p(226)) - p(16);
-    let width = available.min(p(61) * 120 / 44);
+    let width = available.min(p(45) * 120 / 44);
     if width < p(120) { return None; }
     let height = (width * 44 + 60) / 120;
     let bottom = p(HEAD) - 1;
@@ -344,7 +353,7 @@ mod tests {
             let limit = r - l - p(16) - p(120);
             assert!(landscape(cw, dpi, l, r, limit).is_some());
             assert!(landscape(cw, dpi, l, r, limit + 1).is_none());
-            assert!(landscape(cw, dpi, back_rect(cw, dpi).right + p(12), r, p(220)).is_none());
+            assert!(landscape(cw, dpi, back_rect(cw, dpi, 0).right + p(12), r, p(220)).is_none());
         }
     }
 

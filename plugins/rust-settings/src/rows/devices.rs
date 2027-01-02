@@ -167,9 +167,9 @@ pub(crate) fn network_rows() -> Vec<Row> {
         rows.push(Row::Item(v.name.clone(), state.into(), Cmd::Vpn(v)));
     }
     rows.push(Row::Header(tr!("rust_settings.proxy").into()));
-    rows.push(hinted(toggle_row(tr!("rust_settings.use_a_proxy_server"), ext::INET, "ProxyEnable", 1, 0), tr!("rust_settings.routes_web_traffic_through_a_manual_prox")));
+    rows.push(toggle_row(tr!("rust_settings.use_a_proxy_server"), ext::INET, "ProxyEnable", 1, 0));
     rows.push(Row::Cycle(tr!("rust_settings.proxy_address").into(), ext::proxy_text, Op::Proxy));
-    rows.push(hinted(Row::Cycle(tr!("rust_settings.setup_script_pac").into(), ext::pac_text, Op::Pac), tr!("rust_settings.url_of_a_script_that_chooses_a_proxy_per")));
+    rows.push(hinted(Row::Cycle(tr!("rust_settings.setup_script_pac").into(), ext::pac_text, Op::Pac), tr!("rust_settings.the_script_selects_a_proxy_for")));
     rows
 }
 
@@ -199,7 +199,7 @@ pub(super) fn display_rows_for(monitors: usize, sensor: Option<bool>) -> Vec<Row
         Row::Cycle(tr!("rust_settings.main_display").into(), primary_text, Op::Primary),
         head(tr!("rust_settings.selected_display")),
         Row::Cycle(tr!("rust_settings.resolution").into(), res_text, Op::Res),
-        hinted(Row::Cycle(tr!("rust_settings.refresh_rate").into(), hz_text, Op::Hz), tr!("rust_settings.higher_hz_makes_motion_smoother_but_uses")),
+        hinted(Row::Cycle(tr!("rust_settings.refresh_rate").into(), hz_text, Op::Hz), tr!("rust_settings.higher_rates_can_improve_motion_and")),
         Row::Cycle(tr!("rust_settings.scale").into(), scale_text, Op::Scale),
         Row::Cycle(tr!("rust_settings.orientation").into(), orient_text, Op::Orient),
         hinted(Row::Switch(tr!("rust_settings.hdr").into(), hdr_on, Op::Hdr), tr!("rust_settings.wider_brightness_and_color_range_on_supp")),
@@ -215,7 +215,7 @@ pub(super) fn display_rows_for(monitors: usize, sensor: Option<bool>) -> Vec<Row
         rows.push(Row::Switch(tr!("rust_settings.taskbar_on_this_display").into(), bar_here_on, Op::BarHere));
     }
     rows.extend([
-        head(tr!("rust_settings.colour")),
+        head(tr!("rust_settings.color")),
         hinted(Row::Switch(tr!("rust_settings.night_light").into(), ext::night_on, Op::Night), tr!("rust_settings.uses_warmer_colors_to_reduce_blue_light")),
         night_strength_row(),
     ]);
@@ -235,11 +235,11 @@ pub(crate) fn sound_rows() -> Vec<Row> {
         head(tr!("rust_settings.output")),
         Row::Cycle(tr!("rust_settings.output_device").into(), out_dev_text, Op::OutDev),
         Row::Slider(tr!("rust_settings.volume").into(), Dial::Sound(audio::Src::Out), None),
-        Row::Switch(tr!("rust_settings.mute").into(), sound_muted, Op::Mute),
+        Row::Switch(tr!("rust_settings.mute_output").into(), sound_muted, Op::Mute),
         head(tr!("rust_settings.input")),
         Row::Cycle(tr!("rust_settings.input_device").into(), in_dev_text, Op::InDev),
-        Row::Slider(tr!("rust_settings.microphone").into(), Dial::Sound(audio::Src::Mic), None),
-        Row::Switch(tr!("rust_settings.microphone_muted").into(), mic_muted, Op::MicMute),
+        Row::Slider(tr!("rust_settings.input_volume").into(), Dial::Sound(audio::Src::Mic), None),
+        Row::Switch(tr!("rust_settings.mute_microphone").into(), mic_muted, Op::MicMute),
         head(tr!("rust_settings.volume_per_app")),
     ];
     audio::forget(); // read again: the timer asks before anything marked the values stale
@@ -260,8 +260,8 @@ pub(crate) fn sound_rows() -> Vec<Row> {
 fn push_advanced_sound_rows(rows: &mut Vec<Row>) {
     rows.extend([
         Row::Header(tr!("rust_settings.advanced").into()),
-        hinted(Row::Item(tr!("rust_settings.more_sound_settings").into(), "mmsys.cpl".into(), Cmd::ControlApplet("mmsys.cpl")), tr!("rust_settings.classic_sound_panel_device_properties_fo")),
-        hinted(Row::Item(tr!("rust_settings.windows_sound_settings").into(), String::new(), Cmd::NativeSettings(winrust_common::settings::native_uri("sound"))), tr!("rust_settings.system_sound_page_spatial_sound_troubles")),
+        hinted(Row::Item(tr!("rust_settings.sound_control_panel").into(), "mmsys.cpl".into(), Cmd::ControlApplet("mmsys.cpl")), tr!("rust_settings.device_properties_formats_and_enhancements")),
+        hinted(Row::Item(tr!("rust_settings.windows_sound_settings").into(), String::new(), Cmd::NativeSettings(winrust_common::settings::native_uri("sound"))), tr!("rust_settings.spatial_sound_troubleshooting_and_volume_mixer")),
     ]);
 }
 
@@ -292,14 +292,14 @@ pub(crate) fn power_rows() -> Vec<Row> {
                 Some(d) => format!("{drive} · {d}"),
                 None => drive,
             };
-            Row::Info(label, trf!("rust_settings.free_of", power::size(free), power::size(total)))
+            Row::Drive { label, free, total, value: trf!("rust_settings.free_of", power::size(free), power::size(total)) }
         })
         .collect();
     [
         vec![
             head(tr!("rust_settings.power")),
             Row::Cycle(tr!("rust_settings.battery").into(), power_cache::battery_text, Op::Nop),
-            hinted(Row::Cycle(tr!("rust_settings.power_plan").into(), power_cache::plan_text, Op::Plan), tr!("rust_settings.classic_windows_profile_controlling_slee")),
+            hinted(Row::Cycle(tr!("rust_settings.power_plan").into(), power_cache::plan_text, Op::Plan), tr!("rust_settings.controls_sleep_and_hardware_power_limits")),
             hinted(Row::Cycle(tr!("rust_settings.power_mode").into(), power_cache::mode_text, mode_op), tr!("rust_settings.balances_performance_and_battery_life_on")),
             Row::Cycle(tr!("rust_settings.turn_screen_off_after").into(), power_cache::screen_text, Op::Screen),
             Row::Cycle(tr!("rust_settings.sleep_after").into(), power_cache::sleep_text, Op::Sleep),

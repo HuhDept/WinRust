@@ -106,7 +106,7 @@ pub fn image_filter() -> String {
 
 /// Asks for a picture and shows it. Ok(false) = cancelled.
 pub fn choose(owner: HWND) -> Result<bool, String> {
-    let Some(file) = sys::pick_file(owner, &image_filter()) else { return Ok(false) };
+    let Some(file) = crate::media_picker::choose(owner, crate::media_picker::Media::Picture) else { return Ok(false) };
     set(&file).map(|()| true)
 }
 

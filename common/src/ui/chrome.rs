@@ -205,8 +205,26 @@ pub unsafe fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM, min: (i32, i
     }
 }
 
+/// The client height in logical px: one step of Page Up / Page Down.
+pub fn page_height(ch: i32, dpi: i32) -> i32 {
+    (ch * 96 / dpi.max(1) - HEAD).max(1)
+}
+
 /// Right edge of the pane, top and bottom are already in device pixels.
 pub fn scroll_indicator(edge: i32, top: i32, bottom: i32, dpi: i32) -> RECT {
     let right = edge - scrollbar::INSET * dpi / 96;
     RECT { left: right - (scrollbar::WIDTH * dpi / 96).max(1), top, right, bottom }
+}
+
+/// The thumb (device px) for a view scrolled by `scroll` of `max` (logical px); None when everything fits.
+pub fn thumb(scroll: i32, max: i32, cw: i32, ch: i32, dpi: i32) -> Option<RECT> {
+    let p = |v: i32| v * dpi / 96;
+    let (top, len) = (p(HEAD + 6), ch - p(HEAD + 12));
+    if max <= 0 || len <= p(40) {
+        return None;
+    }
+    let page = page_height(ch, dpi);
+    let h = ((len as i64 * page as i64 / (page + max) as i64) as i32).max(p(36));
+    let y = top + ((len - h) as i64 * scroll.clamp(0, max) as i64 / max as i64) as i32;
+    Some(scroll_indicator(cw, y, y + h, dpi))
 }
