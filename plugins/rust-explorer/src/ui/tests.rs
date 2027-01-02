@@ -1034,7 +1034,7 @@ mod new_button_tests {
     fn new_button_sits_between_reload_and_the_command_buttons() {
         set_dpi(96);
         ST.with_borrow_mut(|st| st.dir = PathBuf::from(r"C:\Users"));
-        let l = layout(sc(900), 1);
+        let l = layout_for(sc(900), 1, false);
         assert!(l.new.right > l.new.left, "the New button is shown in a folder");
         assert!(l.new.left >= l.reload.right);
         assert_eq!(l.cmds.len(), CMD_GLYPHS.len());
@@ -1042,16 +1042,25 @@ mod new_button_tests {
         assert!(l.cmds.windows(2).all(|p| p[0].right <= p[1].left));
         assert!(l.cmds[6].right < l.search.left && l.pill.top > l.search.bottom);
         assert!(l.pill.right - l.pill.left >= sc(120), "the address pill keeps a usable width");
-        let wide = layout(sc(770), 1);
+        let wide = layout_for(sc(770), 1, false);
         assert_eq!(wide.cmds.len(), 7, "all commands fit above the address row");
         assert!(wide.cmds[6].right < wide.search.left && wide.pill.top > wide.search.bottom);
-        let narrow = layout(sc(700), 1);
+        let narrow = layout_for(sc(700), 1, false);
         assert!(narrow.cmds.len() >= 5 && narrow.new.right > narrow.new.left);
         assert!(narrow.pill.top > narrow.new.bottom);
+        let win11 = layout_for(sc(900), 1, true);
+        assert!(win11.new.right > win11.new.left);
+        assert!(win11.new.top > win11.reload.bottom, "New starts the command row below navigation");
+        assert_eq!(win11.cmds.len(), CMD_GLYPHS.len());
+        assert_eq!(win11.new.top, win11.cmds[0].top);
+        assert!(win11.new.right <= win11.cmds[0].left);
+
         ST.with_borrow_mut(|st| st.dir = PathBuf::from(THIS_PC));
-        let pc = layout(sc(1000), 1);
-        assert!(pc.cmds.is_empty());
-        assert_eq!((pc.new.left, pc.new.right), (0, 0), "no New button in This PC");
+        for win11 in [false, true] {
+            let pc = layout_for(sc(1000), 1, win11);
+            assert!(pc.cmds.is_empty());
+            assert_eq!((pc.new.left, pc.new.right), (0, 0), "no New button in This PC");
+        }
     }
 }
 
