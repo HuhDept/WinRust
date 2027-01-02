@@ -101,10 +101,17 @@ pub(super) fn at(a: &App, x: i32, y: i32, ch: i32) -> Option<Nav> {
         .map(Nav::Item)
 }
 
-/// Opens line `i` of the list; a row the search found is scrolled to and marked.
+/// Opens line `i` of the list; a row the search found is scrolled to and marked. A click on a result ends the search
+/// too, so the sidebar shows the open page's place again. Plain navigation without search keeps its scroll position.
 pub(super) unsafe fn open(hwnd: HWND, i: usize) {
+    let searching = !unsafe { GetDlgItem(hwnd, NAV_SEARCH) }.is_null();
     let Some(Entry::Item(e)) = APP.with_borrow(|a| entries(&a.pages, &a.nav_query).into_iter().nth(i)) else { return };
-    unsafe { find::open(hwnd, e) };
+    unsafe {
+        find::open(hwnd, e);
+        if searching {
+            close_search(hwnd);
+        }
+    }
 }
 
 /// Keys of the search field: Up and Down pick a line, Enter opens the picked one, or the first; Enter and Esc end the search.
@@ -125,6 +132,7 @@ pub(super) unsafe fn key(hwnd: HWND, k: VIRTUAL_KEY) {
         if k == VK_RETURN
             && let Some(i) = APP.with_borrow(|a| resolve_item(&entries(&a.pages, &a.nav_query), picked)) {
                 open(hwnd, i);
+                return;
             }
         close_search(hwnd);
     }
