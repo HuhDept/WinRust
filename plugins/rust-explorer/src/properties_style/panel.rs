@@ -51,20 +51,20 @@ mod permissions;
 // Let the shell choose their contents as the selected principal changes.
 unsafe extern "system" fn checklist(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, id: usize, _: usize) -> LRESULT {
     if m == WM_NCDESTROY { RemoveWindowSubclass(h, Some(checklist), id); }
-    if matches!(m, WM_ERASEBKGND | WM_CTLCOLORSTATIC | WM_CTLCOLORBTN) {
-        if let Some(t) = atmos::current() {
-            let dc = wp as HDC;
-            SetDCBrushColor(dc, t.pal.bg);
-            if m == WM_ERASEBKGND {
-                let mut r = RECT::default();
-                GetClientRect(h, &mut r);
-                FillRect(dc, &r, GetStockObject(DC_BRUSH));
-                return 1;
-            }
-            SetTextColor(dc, t.pal.text);
-            SetBkColor(dc, t.pal.bg);
-            return GetStockObject(DC_BRUSH) as isize;
+    if matches!(m, WM_ERASEBKGND | WM_CTLCOLORSTATIC | WM_CTLCOLORBTN)
+        && let Some(t) = atmos::current()
+    {
+        let dc = wp as HDC;
+        SetDCBrushColor(dc, t.pal.bg);
+        if m == WM_ERASEBKGND {
+            let mut r = RECT::default();
+            GetClientRect(h, &mut r);
+            FillRect(dc, &r, GetStockObject(DC_BRUSH));
+            return 1;
         }
+        SetTextColor(dc, t.pal.text);
+        SetBkColor(dc, t.pal.bg);
+        return GetStockObject(DC_BRUSH) as isize;
     }
     let result = DefSubclassProc(h, m, wp, lp);
     match m {
@@ -79,14 +79,14 @@ unsafe extern "system" fn checklist(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, id:
 
 unsafe extern "system" fn native(h: HWND, m: u32, wp: WPARAM, lp: LPARAM, id: usize, _: usize) -> LRESULT {
     if m == WM_NCDESTROY { RemoveWindowSubclass(h, Some(native), id); }
-    if m == WM_PRINTCLIENT || (m == WM_PAINT && GetUpdateRect(h, ptr::null_mut(), 0) != 0) {
-        if let Some(t) = atmos::current() {
-            let target = if m == WM_PAINT { GetDC(h) } else { wp as HDC };
-            if !target.is_null() {
-                let ok = paint(h, target, m == WM_PAINT, t);
-                if m == WM_PAINT { ReleaseDC(h, target); }
-                if ok { return 0; }
-            }
+    if (m == WM_PRINTCLIENT || (m == WM_PAINT && GetUpdateRect(h, ptr::null_mut(), 0) != 0))
+        && let Some(t) = atmos::current()
+    {
+        let target = if m == WM_PAINT { GetDC(h) } else { wp as HDC };
+        if !target.is_null() {
+            let ok = paint(h, target, m == WM_PAINT, t);
+            if m == WM_PAINT { ReleaseDC(h, target); }
+            if ok { return 0; }
         }
     }
     DefSubclassProc(h, m, wp, lp)
