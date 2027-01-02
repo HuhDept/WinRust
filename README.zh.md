@@ -224,6 +224,13 @@ Windows 搜索是可选项：在精简过的 Windows 上（例如去掉 Windows 
 </details>
 
 <details>
+<summary><b>voice-input</b> · 语音输入 (<code>WinRust Voice Input</code>)</summary>
+
+打开开始菜单中的快捷方式，在设置中下载 Vosk/Whisper 语言包。在支持的文本框中点击麦克风。音频在本地处理。部分受保护的输入框可能无法访问。来源和许可见[指南](plugins/voice-input/README.md)。
+
+</details>
+
+<details>
 <summary><b>rust-shortcuts</b> · 快捷键设置（开始菜单里的「WinRust Shortcuts」）</summary>
 <br>
 

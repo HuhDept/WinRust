@@ -177,3 +177,9 @@
 "tables.screenshot_standalone_desc" = "Strumento autonomo per schermate e registrazioni dello schermo senza topbar, con un collegamento 'WinRust Screenshot' nel menu Start. La barra delle applicazioni di Windows resta invariata."
 
 "tables.screenshot_standalone_warn" = "Nessuna modifica al sistema: solo un file in Program Files e un collegamento 'WinRust Screenshot' nel menu Start."
+
+"tables.voice_input_title" = "Input vocale"
+
+"tables.voice_input_description" = "Riconoscimento vocale locale con Vosk / Whisper. Un pulsante del microfono appare accanto ai campi di testo accessibili. Scegli il modello e la lingua nelle impostazioni dell’app."
+
+"tables.voice_input_install_warning" = "Installa l’app e un collegamento WinRust Voice Input nel menu Start. I modelli vengono scaricati quando li scegli. Apri il collegamento per avviare."

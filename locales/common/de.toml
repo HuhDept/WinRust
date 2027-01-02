@@ -293,3 +293,5 @@
 "common_lib.ctx_send_to" = "Senden an"
 "common_lib.ctx_paste" = "Einfügen"
 "common_lib.ctx_more_actions" = "Weitere Aktionen"
+
+"common_lib.voice_input" = "Spracheingabe"

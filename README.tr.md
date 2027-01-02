@@ -228,6 +228,10 @@ Disk kullanımını harita üzerinde gösterir. Başlat’ta **WinRust Disk** ad
 
 Hızlı bir fotoğraf görüntüleyicisidir. **Birlikte aç** menüsüne eklenir. Varsayılan görüntüleyici değişmez.
 
+### voice-input
+
+Başlat menüsündeki kısayolu açın ve ayarlardan bir Vosk/Whisper paketi indirin. Desteklenen bir metin alanında mikrofona tıklayın. Ses yerel olarak işlenir. Bazı korumalı alanlara erişilemeyebilir. Kaynaklar ve lisans için [kılavuza](plugins/voice-input/README.md) bakın.
+
 ### wintools
 
 WinRust temasına uyan Not Defteri, Hesap Makinesi, Kayıt Defteri Düzenleyicisi, Olay Görüntüleyicisi, Aygıt Yöneticisi, Disk Yönetimi, medya oynatıcı ve açılır bildirimler sunar. Disk Yönetimi yalnızca sistem dışı birimleri biçimlendirir, yeniden boyutlandırır, oluşturur veya siler. Yalnızca kendi bildirimlerini gösterir.

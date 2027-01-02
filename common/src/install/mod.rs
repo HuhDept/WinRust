@@ -195,6 +195,7 @@ pub fn component_label(id: &str) -> &'static str {
         "rust-search" => tr!("common_lib.file_search"),
         "rtaskmgr-win32" => tr!("common_lib.task_manager_2"),
         "rust-settings" => tr!("common_lib.settings"),
+        "voice-input" => tr!("common_lib.voice_input"),
         "rust-shortcuts" => tr!("common_lib.shortcuts"),
         "mod-store" => tr!("common_lib.mod_store"),
         "photoview" => tr!("common_lib.photo_viewer"),

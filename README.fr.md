@@ -224,6 +224,13 @@ Paramètres en Rust : affichage (résolution, fréquence), son (volume), plan d�
 </details>
 
 <details>
+<summary><b>voice-input</b> · Saisie vocale (<code>WinRust Voice Input</code>)</summary>
+
+Ouvrez le raccourci du menu Démarrer et téléchargez un paquet Vosk/Whisper dans les paramètres. Dans un champ de texte pris en charge, cliquez sur le microphone. Le traitement est local. Certains champs protégés ou élevés sont inaccessibles. Sources et licence dans le [guide](plugins/voice-input/README.md).
+
+</details>
+
+<details>
 <summary><b>rust-shortcuts</b> · Paramètres des raccourcis (<code>WinRust Shortcuts</code> dans le menu Démarrer)</summary>
 <br>
 

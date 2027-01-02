@@ -173,3 +173,9 @@
 "tables.mod_store" = "模組商店"
 "tables.mod_store_desc" = "用來瀏覽、安裝與更新 WinRust 模組的獨立應用程式。模組由檔案搜尋元件 (rust-search) 執行。"
 "tables.mod_store_warn" = "不會變更任何系統設定：僅在 Program Files 安裝檔案並在開始功能表建立「WinRust Mod Store」捷徑。模組存放在 APPDATA 的 WinRust mods 資料夾中。"
+
+"tables.voice_input_title" = "語音輸入"
+
+"tables.voice_input_description" = "使用 Vosk / Whisper 在本機進行語音辨識。支援無障礙功能的文字方塊旁會顯示麥克風按鈕。請在應用程式設定中選取模型和語言。"
+
+"tables.voice_input_install_warning" = "安裝應用程式，並在「開始」功能表中建立「WinRust Voice Input」捷徑。您可以自行選擇何時下載模型。開啟捷徑即可啟動應用程式。"

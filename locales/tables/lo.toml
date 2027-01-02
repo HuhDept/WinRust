@@ -158,3 +158,9 @@
 "tables.winrust_player" = "WinRust ຕົວຫຼິ້ນສື່"
 "tables.winrust_registry_editor" = "WinRust ຕົວແກ້ໄຂ Registry"
 "tables.yellow" = "ສີເຫຼືອງ"
+
+"tables.voice_input_title" = "ການປ້ອນຂໍ້ມູນດ້ວຍສຽງ"
+
+"tables.voice_input_description" = "ການຮັບຮູ້ສຽງເວົ້າໃນເຄື່ອງດ້ວຍ Vosk / Whisper. ປຸ່ມໄມໂຄຣໂຟນຈະປາກົດຂ້າງຊ່ອງຂໍ້ຄວາມທີ່ເຂົ້າເຖິງໄດ້. ເລືອກໂມເດວ ແລະພາສາໃນການຕັ້ງຄ່າແອັບ."
+
+"tables.voice_input_install_warning" = "ຕິດຕັ້ງແອັບ ແລະທາງລັດ WinRust Voice Input ໃນເມນູ Start. ໂມເດວຈະຖືກດາວໂຫຼດເມື່ອເລືອກ. ເປີດທາງລັດເພື່ອເລີ່ມຕົ້ນ."

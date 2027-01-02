@@ -148,6 +148,7 @@ pub(crate) fn tile_color(name: &str) -> u32 {
         "winrust-shot" => rgb(255, 105, 97),
         "wiztree" => rgb(191, 90, 242),
         "photoview" => rgb(255, 55, 95),
+        "voice-input" => rgb(64, 190, 170),
         "rust-shortcuts" => rgb(50, 173, 230),
         "mod-store" => rgb(175, 82, 222),
         "wintools" => rgb(48, 176, 199),

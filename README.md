@@ -228,6 +228,16 @@ Settings in Rust: display (resolution, refresh rate), sound (volume), power plan
 </details>
 
 <details>
+<summary><b>voice-input</b> · Local voice input (<code>WinRust Voice Input</code> in Start)</summary>
+<br>
+
+Open the Start menu shortcut to run the microphone overlay and settings. Select and download a Vosk or Whisper model in settings, then focus a supported text field and click the microphone. Audio is processed locally. The app does not start automatically. Some protected or elevated fields are inaccessible. See [the plugin guide](plugins/voice-input/README.md) for model sources and licensing.
+
+**What it changes in Windows:** Adds a Start menu shortcut and a manually started voice overlay. It does not change Windows speech settings or enable autostart.
+
+</details>
+
+<details>
 <summary><b>rust-shortcuts</b> · Shortcut settings (<code>WinRust Shortcuts</code> in the Start menu)</summary>
 <br>
 
@@ -415,6 +425,7 @@ flowchart LR
     rsdu["rs-du"]
     wiztree["wiztree"]
     photoview["photoview"]
+    voice["voice-input"]
     wintools["wintools"]
     settings["rust-settings"]
     wallpaper["rs-wallpaper"]
@@ -425,6 +436,7 @@ flowchart LR
   installer --> explorer
   installer --> search
   installer --> taskmgr
+  installer --> voice
   installer --> wintools
   installer --> settings
   installer --> shortcuts

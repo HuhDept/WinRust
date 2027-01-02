@@ -16,6 +16,13 @@ installer:
           - 'app.manifest'
           - 'app.rc'
 
+voice-input:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'plugins/voice-input/**'
+          - 'src/voice_plugin.rs'
+          - 'src/install/tools/apps.rs'
+
 rust-search:
   - changed-files:
       - any-glob-to-any-file:
@@ -57,6 +64,7 @@ plugins:
           - 'plugins/rs-du/**'
           - 'plugins/rs-wallpaper/**'
           - 'plugins/rust-shortcuts/**'
+          - 'plugins/voice-input/**'
           - 'plugins/wintools/**'
           - 'plugins/wiztree/**'
 

@@ -231,7 +231,7 @@ pub(crate) fn leftovers(name: &str) -> bool {
         "rust-search" => program_files().join(r"WinRust\journal\rust-search.txt").is_file(),
         "rust-explorer" => rx_leftovers(),
         "rtaskmgr-win32" => tm_leftovers(),
-        "topbar" | "wiztree" | "photoview" | "rust-settings" | "rust-shortcuts" | "mod-store" | "rust-explorer-app" | "winrust-shot" | "wintools" | "debloat" | "purge" => {
+        "topbar" | "wiztree" | "photoview" | "rust-settings" | "rust-shortcuts" | "mod-store" | "voice-input" | "rust-explorer-app" | "winrust-shot" | "wintools" | "debloat" | "purge" => {
             tool_files(name).is_ok_and(|files| !files.is_empty()) || tool_link(name).is_some() || match name {
                 "topbar" => program_files().join(r"WinRust\journal\topbar.txt").is_file() || ["topbar", "reshell"].iter().any(|n| {
                     let exe = bar_dir().join(format!("{n}.exe"));

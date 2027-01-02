@@ -173,3 +173,9 @@
 "tables.mod_store" = "Tienda de mods"
 "tables.mod_store_desc" = "A standalone app to browse, install and update WinRust mods. Mods are run by the File search component (rust-search)."
 "tables.mod_store_warn" = "Nothing in the system is changed: a file in Program Files and a 'WinRust Mod Store' Start menu shortcut. Mods live in the WinRust APPDATA mods folder."
+
+"tables.voice_input_title" = "Entrada de voz"
+
+"tables.voice_input_description" = "Reconocimiento de voz local con Vosk / Whisper. Aparece un botón de micrófono junto a los campos de texto accesibles. Elige el modelo y el idioma en la configuración de la aplicación."
+
+"tables.voice_input_install_warning" = "Instala la aplicación y un acceso directo «WinRust Voice Input» en el menú Inicio. Los modelos se descargan cuando los eliges. Abre el acceso directo para iniciar."

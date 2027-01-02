@@ -173,3 +173,9 @@
 "tables.mod_store" = "模组商店"
 "tables.mod_store_desc" = "用于浏览、安装和更新 WinRust 模组的独立应用。模组由文件搜索组件 (rust-search) 运行。"
 "tables.mod_store_warn" = "不会更改任何系统设置：仅在 Program Files 安装文件并在开始菜单创建“WinRust Mod Store”快捷方式。模组保存在 APPDATA 的 WinRust mods 文件夹中。"
+
+"tables.voice_input_title" = "语音输入"
+
+"tables.voice_input_description" = "使用 Vosk / Whisper 在本地识别语音。可访问的文本框旁会显示麦克风按钮。请在应用设置中选择模型和语言。"
+
+"tables.voice_input_install_warning" = "安装应用和“WinRust Voice Input”开始菜单快捷方式。模型由用户选择下载。打开快捷方式即可启动。"

@@ -225,6 +225,13 @@
 </details>
 
 <details>
+<summary><b>voice-input</b> · Голосове введення (<code>WinRust Voice Input</code>)</summary>
+
+Відкрийте ярлик у меню Пуск і завантажте пакет Vosk/Whisper у налаштуваннях. У підтримуваному текстовому полі натисніть мікрофон. Аудіо обробляється локально. Деякі захищені поля можуть бути недоступні. Джерела й ліцензію наведено в [посібнику](plugins/voice-input/README.md).
+
+</details>
+
+<details>
 <summary><b>rust-shortcuts</b> · Налаштування гарячих клавіш (<code>WinRust Shortcuts</code> у меню Пуск)</summary>
 <br>
 

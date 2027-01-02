@@ -227,6 +227,13 @@ Configuración en Rust: pantalla (resolución, frecuencia de actualización), so
 </details>
 
 <details>
+<summary><b>voice-input</b> · Entrada de voz (<code>WinRust Voice Input</code>)</summary>
+
+Abra el acceso directo del menú Inicio y descargue un paquete Vosk/Whisper en la configuración. En un campo de texto compatible, pulse el micrófono. El audio se procesa localmente. Algunos campos protegidos o elevados no son accesibles. Consulte las fuentes y la licencia en la [guía](plugins/voice-input/README.md).
+
+</details>
+
+<details>
 <summary><b>rust-shortcuts</b> · Configuración de atajos de teclado (<code>WinRust Shortcuts</code> en el menú Inicio)</summary>
 <br>
 

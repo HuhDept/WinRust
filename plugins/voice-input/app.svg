@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="56" height="56" viewBox="0 0 56 56">
+  <title>Voice Input</title>
+  <defs>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#6996f7"/>
+      <stop offset="1" stop-color="#383da2"/>
+    </linearGradient>
+    <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#b2d5ff" stop-opacity=".30"/>
+      <stop offset="1" stop-color="#b2d5ff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="mic" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#fafdff"/>
+      <stop offset="1" stop-color="#dbecff"/>
+    </linearGradient>
+    <clipPath id="disc"><circle cx="28" cy="28" r="27"/></clipPath>
+  </defs>
+  <circle cx="28" cy="28" r="27" fill="url(#body)"/>
+  <path d="M0 0H56V22C41 18 18 32 0 23Z" fill="url(#shine)" clip-path="url(#disc)"/>
+  <circle cx="28" cy="28" r="26.4" fill="none" stroke="#96bbff" stroke-width="1.2"/>
+  <rect x="23.8" y="14.8" width="8.4" height="16.4" rx="4.2" fill="url(#mic)"/>
+  <path d="M19 22v3a9 9 0 0 0 18 0v-3 M28 34v4 M24 38h8"
+        fill="none" stroke="#eaf4ff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

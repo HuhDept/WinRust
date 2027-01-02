@@ -1,0 +1,170 @@
+[
+  {
+    "id": "ru",
+    "archive": "vosk-model-small-ru-0.22",
+    "bytes": 46236750,
+    "sha256": "961d5ff98a17f4aa6de69864d0aa71fa5bac682301d2b5d17a3f24c5c99a46d4",
+    "mirror": "ru",
+    "license": "Apache-2.0"
+  },
+  {
+    "id": "en",
+    "archive": "vosk-model-small-en-us-0.15",
+    "bytes": 41205931,
+    "sha256": "30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498",
+    "mirror": "en",
+    "license": "Apache-2.0"
+  },
+  {
+    "id": "ca",
+    "archive": "vosk-model-small-ca-0.4",
+    "bytes": 43405881,
+    "sha256": "99f90bfff5c2b187c705ddbc20aaa2600eddc359466f404404f1db6029fba5d4",
+    "mirror": "ca",
+    "license": "Apache-2.0"
+  },
+  {
+    "id": "zh",
+    "archive": "vosk-model-small-cn-0.22",
+    "bytes": 43898754,
+    "sha256": "3af8b0e7e0f835ae9d414ce5df580237a3cfb08d586c9fbbb0f7ff29ad5b14ba",
+    "mirror": "zh",
+    "license": "Apache-2.0"
+  },
+  {
+    "id": "de",
+    "archive": "vosk-model-small-de-0.15",
+    "bytes": 46499967,
+    "sha256": "b7e53c90b1f0a38456f4cd62b366ecd58803cd97cd42b06438e2c131713d5e43",
+    "mirror": "de",
+    "license": "Apache-2.0"
+  },
+  {
+    "id": "eo",
+    "archive": "vosk-model-small-eo-0.42",
+    "bytes": 43839401,
+    "sha256": "4459ca908f7eae862a5975305f2a720735f5205a9884d8f559dc46fe70034636",
+    "mirror": "eo",
+    "license": "Apache-2.0"
+  },
+  {
+    "id": "es",
+    "archive": "vosk-model-small-es-0.42",
+    "bytes": 39817833,
+    "sha256": "09b239888f633ef2f0b4e09736e3d9936acfd810bc65d53fad45261762c6511f",
+    "mirror": "es",
+    "license": "Apache-2.0"
+  },
+  {
+    "id": "fa",
+    "archive": "vosk-model-small-fa-0.5",
+    "bytes": 62153530,
+    "sha256": "7e5697239c6bcbfd4188659bb92c8603cd3228a8a4370d789aaeb9d2eeac42c9",
+    "mirror": "fa",
+    "license": "Apache-2.0"
+  },
+  {
+    "id": "fr",
+    "archive": "vosk-model-small-fr-0.22",
+    "bytes": 42233323,
+    "sha256": "cabf6180e177eb9b3a9a9d43a437bd5e549f3a7d09525e5d69a3fed787be12ad",
+    "mirror": "fr",
+    "license": "Apache-2.0"
+  },
+  {
+    "id": "hi",
+    "archive": "vosk-model-small-hi-0.22",
+    "bytes": 44458845,
+    "sha256": "7c50a10866889f0ac21d912c20537a055a597ed09fc1d3e5bcd798f9f0017e48",
+    "mirror": "hi",
+    "license": "Apache-2.0"
+  },
+  {
+    "id": "it",
+    "archive": "vosk-model-small-it-0.22",
+    "bytes": 49665141,
+    "sha256": "9ec65e75861d1c6c2e457cccd932705340dcdf233f5b239f00733b4de0bf3267",
+    "mirror": "it",
+    "license": "Apache-2.0"
+  },
+  {
+    "id": "ja",
+    "archive": "vosk-model-small-ja-0.22",
+    "bytes": 49704573,
+    "sha256": "efa092d280153a77615e9e0c7d7283e93e600de3d19d3bec686c57ef19d52eac",
+    "mirror": "ja",
+    "license": "Apache-2.0"
+  },
+  {
+    "id": "nl",
+    "archive": "vosk-model-small-nl-0.22",
+    "bytes": 40441176,
+    "sha256": "039811c3b829de64e4f123a9f684a53784005b212a346ac0b899dc7efce2ed0a",
+    "mirror": "nl",
+    "license": "Apache-2.0"
+  },
+  {
+    "id": "pt",
+    "archive": "vosk-model-small-pt-0.3",
+    "bytes": 32453112,
+    "sha256": "6e1ce909032e1afa7a88e68a3d628ecafff302bdf195befab308826c395e93b7",
+    "mirror": "pt",
+    "license": "Apache-2.0"
+  },
+  {
+    "id": "tr",
+    "archive": "vosk-model-small-tr-0.3",
+    "bytes": 36855784,
+    "sha256": "8c8d07cec1bce31add14967c16891c84152cdf76d391e33c08278119b9ea96e5",
+    "mirror": "tr",
+    "license": "Apache-2.0"
+  },
+  {
+    "id": "uz",
+    "archive": "vosk-model-small-uz-0.22",
+    "bytes": 51061189,
+    "sha256": "ffb77328df64f222a3fac6e368e0baff9dc1258f11b6b5ca5deaa82e5f688e6a",
+    "mirror": "uz",
+    "license": "Apache-2.0"
+  },
+  {
+    "id": "vi",
+    "archive": "vosk-model-small-vn-0.4",
+    "bytes": 33656337,
+    "sha256": "efe5c8494212110471a79befc48c79da679e5b1fc52a4ffb500222ff86d622e5",
+    "mirror": "vn",
+    "license": "Apache-2.0"
+  },
+  {
+    "id": "ko",
+    "archive": "vosk-model-small-ko-0.22",
+    "bytes": 86914329,
+    "sha256": "eea36124087fed26c59996a4761519458e3bd185e8ea9d9865ad8760c4a1d989",
+    "mirror": "ko",
+    "license": "Apache-2.0"
+  },
+  {
+    "id": "uk",
+    "archive": "vosk-model-small-uk-v3-small",
+    "bytes": 143914407,
+    "sha256": "ee05b6a8c796c53c61cd1c821d38e897e5bd67b4d691d8797ec8f9e5100d4247",
+    "mirror": "uk",
+    "license": "Apache-2.0"
+  },
+  {
+    "id": "pl",
+    "archive": "vosk-model-small-pl-0.22",
+    "bytes": 52979372,
+    "sha256": "c4cd16498ea544f446f9e9a55cbd602b71cfe5a2b6f2b0834d81e1b6fce15f0d",
+    "mirror": "pl",
+    "license": "Apache-2.0"
+  },
+  {
+    "id": "cs",
+    "archive": "vosk-model-small-cs-0.4-rhasspy",
+    "bytes": 46088666,
+    "sha256": "287c3bbefc8ad67b4ab9636eecef3d62acc3719990777d03e226db5a7f19fbda",
+    "mirror": "cs",
+    "license": "MIT"
+  }
+]

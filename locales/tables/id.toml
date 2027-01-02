@@ -177,3 +177,9 @@
 "tables.screenshot_standalone_desc" = "Alat tangkapan layar dan perekaman layar mandiri tanpa topbar, dengan pintasan 'WinRust Screenshot' di menu Mulai. Bilah tugas Windows tidak diubah."
 
 "tables.screenshot_standalone_warn" = "Tidak ada perubahan pada sistem: hanya berkas di Program Files dan pintasan 'WinRust Screenshot' di menu Mulai."
+
+"tables.voice_input_title" = "Input suara"
+
+"tables.voice_input_description" = "Pengenalan suara lokal dengan Vosk / Whisper. Tombol mikrofon muncul di samping kolom teks yang dapat diakses. Pilih model dan bahasa di pengaturan aplikasi."
+
+"tables.voice_input_install_warning" = "Menginstal aplikasi dan pintasan WinRust Voice Input di menu Mulai. Model diunduh saat dipilih. Buka pintasan untuk memulai."

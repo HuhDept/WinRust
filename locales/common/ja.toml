@@ -293,3 +293,5 @@
 "common_lib.ctx_send_to" = "送信先"
 "common_lib.ctx_paste" = "貼り付け"
 "common_lib.ctx_more_actions" = "その他の操作"
+
+"common_lib.voice_input" = "音声入力"
