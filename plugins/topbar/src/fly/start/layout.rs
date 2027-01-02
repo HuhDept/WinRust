@@ -238,13 +238,15 @@ pub(in crate::fly) fn start_h() -> i32 {
         let hi = room.min(win7::WIN7_MAX_H);
         return hi.max(win7::WIN7_MIN_H.min(hi)).max(1);
     }
+    // Placement only enables fitted sizing for the Windows-style Start menu.
+    if let Some(height) = start_size::height(room) { return height; }
     if crate::mac() {
         // as tall as its favourites and eight rows under their caption need (ten links fit beside those); the same
         // while a search is typed
         let top = 66 + (if store_on() { 62 } else { 0 }) + fav_full();
         return room.min(top + CAP_H + MAC_ROWS * row_h() + foot()).max(top + CAP_H + row_h() * 3 + foot());
     }
-    start_size::height(room).unwrap_or_else(|| room.min(640 + fav_h()).max(list_y() + 40 * 3 + START_FOOT))
+    room.min(640 + fav_h()).max(list_y() + 40 * 3 + START_FOOT)
 }
 
 /// App rows that fit in Start; in the grid, the tiles that fit.
