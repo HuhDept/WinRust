@@ -17,6 +17,8 @@
 "rust_explorer.file_already_exists" = "Soubor již existuje"
 "rust_explorer.today_yesterday" = "Dnes / Včera"
 "rust_explorer.date_format" = "Formát data"
+"rust_explorer.transparency" = "Průhlednost"
+"rust_explorer.transparency_off" = "Vypnuto"
 "rust_explorer.shortcut_arrows" = "Šipky zástupců"
 "rust_explorer.use_this_order_in_all_folders" = "Použít ve všech složkách"
 "rust_explorer.protected_operating_system_files" = "Chráněné soubory operačního systému"

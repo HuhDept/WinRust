@@ -40,6 +40,7 @@ pub fn run() {
         let p = winrust_common::place::centered(crate::ui::sc(1040), crate::ui::sc(640));
         let h = CreateWindowExW(0, cls.as_ptr(), w(title()).as_ptr(), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, p.x, p.y, p.w, p.h, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
         crate::ui::dark_title(h);
+        crate::glass::apply(h);
         winrust_common::icons::apply(h, 1);
         crate::ui::show_painted(h, || { ShowWindow(h, SW_SHOWNORMAL); });
         let mut msg: MSG = std::mem::zeroed();

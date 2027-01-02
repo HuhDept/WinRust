@@ -72,7 +72,7 @@ mod finding;
 mod edits;
 mod clipboard_file;
 mod clipcue; // the cue on files waiting on the clipboard: cut = dimmed icon, copy = outline (#681)
-mod share; mod goto; mod ownstyle; // ownstyle: the file manager's own theme (#1426)
+mod share; mod goto; mod ownstyle; mod glass; // ownstyle: the file manager's own theme (#1426)
 mod thumbq; // which picture is made next: the rows on screen first
 mod viewmode; mod selmenu; mod compact; // compact (#1786): "Decrease space between items", spacing numbers, pure and tested
 mod text_size;
@@ -155,6 +155,7 @@ fn main() {
         ui::init_scale();
         ui::gdiplus_start(); ownstyle::load(); icons_only::reload(); hide_ext::reload(); desk_arrow::reload(); date_format::reload(); title_path::reload(); size_format::reload();
         ui::dark_mode();
+        glass::reload();
         InitCommonControlsEx(&INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_LISTVIEW_CLASSES });
         if bin { sh::init(); return recycle::run(); } // OLE: for dragging out
         let inst = GetModuleHandleW(ptr::null());

@@ -372,7 +372,7 @@ terminal = Missing Exe | \"\"
             assert!(MENU_CUSTOM_TERM_MAX < MENU_CUSTOM_TERM_EDIT);
         }
         for id in [MENU_CUSTOM_TERM_BASE as usize, MENU_CUSTOM_TERM_MAX as usize, MENU_CUSTOM_TERM_EDIT as usize] {
-            assert!(!(crate::viewmode::FIRST..=crate::date_format::LAST).contains(&id));
+            assert!(!(crate::viewmode::FIRST..=crate::glass::LAST).contains(&id));
             assert!(!(crate::ownstyle::FIRST..=crate::ownstyle::LAST).contains(&id));
         }
     }

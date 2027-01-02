@@ -70,6 +70,8 @@
 "rust_explorer.file_already_exists" = "Файл уже існує"
 "rust_explorer.today_yesterday" = "Сьогодні / Вчора"
 "rust_explorer.date_format" = "Формат дати"
+"rust_explorer.transparency" = "Прозорість"
+"rust_explorer.transparency_off" = "Вимк."
 "rust_explorer.shortcut_arrows" = "Стрілки ярликів"
 "rust_explorer.control_panel" = "Панель керування"
 "rust_explorer.network" = "Мережа"

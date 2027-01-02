@@ -72,6 +72,8 @@
 "rust_explorer.file_already_exists" = "檔案已存在"
 "rust_explorer.today_yesterday" = "今天 / 昨天"
 "rust_explorer.date_format" = "日期格式"
+"rust_explorer.transparency" = "透明度"
+"rust_explorer.transparency_off" = "關閉"
 "rust_explorer.shortcut_arrows" = "捷徑箭頭"
 "rust_explorer.control_panel" = "控制台"
 "rust_explorer.network" = "網路"

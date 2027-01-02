@@ -70,6 +70,8 @@
 "rust_explorer.file_already_exists" = "文件已存在"
 "rust_explorer.today_yesterday" = "今天 / 昨天"
 "rust_explorer.date_format" = "日期格式"
+"rust_explorer.transparency" = "透明度"
+"rust_explorer.transparency_off" = "关闭"
 "rust_explorer.shortcut_arrows" = "快捷方式箭头"
 "rust_explorer.control_panel" = "控制面板"
 "rust_explorer.network" = "网络"

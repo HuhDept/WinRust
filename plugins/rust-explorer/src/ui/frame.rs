@@ -87,6 +87,7 @@ pub unsafe fn restyle(h: HWND) {
         DeleteObject(f as HGDIOBJ);
     }
     dark_title(h);
+    crate::glass::apply(h);
     dark_mode();
     // the window class was registered with the old background brush (shows while a pane resizes)
     let old = SetClassLongPtrW(h, GCLP_HBRBACKGROUND, CreateSolidBrush(pal().bg) as isize);

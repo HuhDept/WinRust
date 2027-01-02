@@ -70,6 +70,8 @@
 "rust_explorer.file_already_exists" = "ファイルは既に存在します"
 "rust_explorer.today_yesterday" = "今日 / 昨日"
 "rust_explorer.date_format" = "日付の形式"
+"rust_explorer.transparency" = "透明度"
+"rust_explorer.transparency_off" = "オフ"
 "rust_explorer.shortcut_arrows" = "ショートカットの矢印"
 "rust_explorer.control_panel" = "コントロール パネル"
 "rust_explorer.network" = "ネットワーク"

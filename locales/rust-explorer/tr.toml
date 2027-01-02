@@ -59,6 +59,8 @@
 "rust_explorer.file_already_exists" = "Dosya zaten var"
 "rust_explorer.today_yesterday" = "Bugün / Dün"
 "rust_explorer.date_format" = "Tarih biçimi"
+"rust_explorer.transparency" = "Saydamlık"
+"rust_explorer.transparency_off" = "Kapalı"
 "rust_explorer.shortcut_arrows" = "Kısayol okları"
 "rust_explorer.control_panel" = "Denetim Masası"
 "rust_explorer.network" = "Ağ"
