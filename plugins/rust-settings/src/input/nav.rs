@@ -206,7 +206,9 @@ pub(crate) unsafe fn go_home(hwnd: HWND) {
         bt::fold();
         overview::read_display();
         overview::refresh();
-        bright::refresh(ping);
+        if display::internal() {
+            bright::refresh(ping); // a monitor on a cable is read on its own page, not every time the overview opens (#5716)
+        }
         fx::FX.with_borrow_mut(|f| f.enter());
         InvalidateRect(hwnd, null(), 0);
     }

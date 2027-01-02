@@ -96,6 +96,11 @@ pub fn selected_key() -> Option<String> {
     selected().filter(|s| !s.1).and_then(|s| winrust_common::bar_displays::monitor_key(&s.0))
 }
 
+/// GDI name of the selected display (`\\.\DISPLAY1`), to remember a display's own state by.
+pub fn selected_name() -> Option<String> {
+    selected().map(|(n, _)| name_text(&n))
+}
+
 /// The display that hosts topbar's main bar: the "Bar's monitor" choice (`stored` from
 /// %APPDATA%\topbar-bar-monitor.txt, a GDI name like `\\.\DISPLAY2`) when that display is attached,
 /// else the Windows main display. The same fallback topbar uses (plugins/topbar/src/barmon.rs).

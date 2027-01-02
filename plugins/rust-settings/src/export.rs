@@ -63,7 +63,8 @@ const LATE: [usize; 4] = [0, 2, NET_PAGE, BT_PAGE];
 /// Writes the list in two seconds, once every page has its rows: a monitor, the radios and the hotspot answer later than that.
 /// What only their own page asks for is asked for here.
 pub(super) unsafe fn soon(hwnd: HWND) {
-    if bright::level().is_none() { bright::refresh(ping_page); }
+    // a monitor on a cable is not asked over DDC/CI just for the list: its brightness is read on its own page (#5716)
+    if display::internal() && bright::level().is_none() { bright::refresh(ping_page); }
     if power_cache::power_snapshot().is_none() { power_cache::refresh_power(ping_page); }
     if hotspot::state().on.is_none() { hotspot::refresh(ping_page); }
     if bt::state().bt.is_none() { bt::refresh(ping_page); }
