@@ -1,0 +1,21 @@
+# name: DeskBoxes
+# author: Thesecondman
+# github: https://github.com/Thesecondman
+# description: Launch desktop groups and Win+Tab workspaces. Install the DeskBoxes companion first.
+# https://github.com/Thesecondman/winrust-deskboxes/releases
+
+startup DeskBoxes = "%LOCALAPPDATA%\WinRust\deskboxes\DeskBoxes.exe"
+command DeskBoxes: 虚拟桌面与窗口总览 (Win+Tab) = "%LOCALAPPDATA%\WinRust\deskboxes\DeskBoxes.exe" --taskview
+command DeskBoxes: 下一个虚拟桌面 = "%LOCALAPPDATA%\WinRust\deskboxes\DeskBoxes.exe" --desktop-next
+command DeskBoxes: 上一个虚拟桌面 = "%LOCALAPPDATA%\WinRust\deskboxes\DeskBoxes.exe" --desktop-prev
+command DeskBoxes: 新建虚拟桌面 = "%LOCALAPPDATA%\WinRust\deskboxes\DeskBoxes.exe" --desktop-new
+command DeskBoxes: 关闭当前虚拟桌面 = "%LOCALAPPDATA%\WinRust\deskboxes\DeskBoxes.exe" --desktop-close
+command DeskBoxes: 切换到桌面 1 = "%LOCALAPPDATA%\WinRust\deskboxes\DeskBoxes.exe" --desktop-1
+command DeskBoxes: 切换到桌面 2 = "%LOCALAPPDATA%\WinRust\deskboxes\DeskBoxes.exe" --desktop-2
+command DeskBoxes: 切换到桌面 3 = "%LOCALAPPDATA%\WinRust\deskboxes\DeskBoxes.exe" --desktop-3
+command DeskBoxes: 汇聚所有桌面窗口 = "%LOCALAPPDATA%\WinRust\deskboxes\DeskBoxes.exe" --restore-windows
+command DeskBoxes: 显示或隐藏分区 = "%LOCALAPPDATA%\WinRust\deskboxes\DeskBoxes.exe" --toggle
+command DeskBoxes: 外观与虚拟桌面设置 = "%LOCALAPPDATA%\WinRust\deskboxes\DeskBoxes.exe" --settings
+command DeskBoxes: 刷新图标 = "%LOCALAPPDATA%\WinRust\deskboxes\DeskBoxes.exe" --refresh
+command DeskBoxes: 锁定或解锁布局 = "%LOCALAPPDATA%\WinRust\deskboxes\DeskBoxes.exe" --toggle-lock
+command DeskBoxes: 退出 = "%LOCALAPPDATA%\WinRust\deskboxes\DeskBoxes.exe" --exit
