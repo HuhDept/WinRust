@@ -1,6 +1,7 @@
 //! Registered shell icon overlays (cloud sync, version control, and other ShellIconOverlayIdentifiers).
-//! The shell reports an overlay index for each path; the rowicons workers read it and cache the complete
-//! icon with that overlay composited in, replacement-drawn over the plain icon at the same size.
+//! The shell reports an overlay index for each path; the rowicons workers read it. Desktop and drag
+//! painting use a complete composited icon, while folder postpaint draws only the registered overlay
+//! image on top of the base icon already painted by the ListView.
 #![allow(unsafe_op_in_unsafe_fn)]
 use std::{cell::RefCell, collections::HashMap, mem::size_of, os::windows::ffi::OsStrExt, path::{Path, PathBuf}, ptr, rc::Rc, sync::atomic::{AtomicU64, Ordering::Relaxed}, time::{Duration, Instant}};
 use windows::Win32::UI::Shell::{SHCNE_ASSOCCHANGED, SHCNE_UPDATEIMAGE, SHIL_LARGE, SHIL_SMALL};
@@ -56,6 +57,11 @@ impl Drop for CachedBadge {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum BadgeImage { Composite, Overlay }
+
+type GlyphKey = (BadgeImage, i32, i32);
+
 /// Keeps a cached glyph bitmap alive while desktop compositing holds several of them across a frame.
 pub(crate) struct BadgeLease(Rc<CachedBadge>);
 
@@ -65,8 +71,8 @@ impl BadgeLease {
 
 thread_local! {
     static INDICES: RefCell<HashMap<PathBuf, Entry>> = RefCell::new(HashMap::new());
-    static GLYPHS: RefCell<HashMap<(i32, i32), Rc<CachedBadge>>> = RefCell::new(HashMap::new());
-    static FAILED: RefCell<HashMap<(i32, i32), Instant>> = RefCell::new(HashMap::new());
+    static GLYPHS: RefCell<HashMap<GlyphKey, Rc<CachedBadge>>> = RefCell::new(HashMap::new());
+    static FAILED: RefCell<HashMap<GlyphKey, Instant>> = RefCell::new(HashMap::new());
     static LISTENING: RefCell<Vec<(isize, u32)>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -256,14 +262,11 @@ fn lookup(hwnd: HWND, target: &Target<'_>) -> Lookup {
     }
 }
 
-unsafe fn load(icon_index: i32, px: i32) -> Option<(Box<[u32]>, *mut GpBitmap)> {
-    let overlay = overlay_index(icon_index);
-    if overlay == 0 { return None; }
-    let index = base_index(icon_index);
+unsafe fn preferred_shil(index: i32, px: i32) -> i32 {
     let preferred = if px <= 16 { SHIL_SMALL as i32 } else { desk_icons::choose_shil(px) };
     // A legacy icon can sit unscaled in the corner of its JUMBO slot. Detect that on the plain icon first and load
     // the overlay from the matching extra-large list instead of discarding or misplacing a 256px composite.
-    let preferred = if preferred == SHIL_JUMBO as i32 {
+    if preferred == SHIL_JUMBO as i32 {
         let plain = desk_icons::shil_icon(SHIL_JUMBO as i32, index);
         let corner = !plain.is_null() && desk_icons::hicon_pixels(plain).is_some_and(|(w, h, argb)| {
             desk_icons::is_jumbo_corner_icon(w, h, &argb, desk_icons::shil_px(SHIL_EXTRALARGE as i32))
@@ -272,7 +275,14 @@ unsafe fn load(icon_index: i32, px: i32) -> Option<(Box<[u32]>, *mut GpBitmap)> 
         if corner { SHIL_EXTRALARGE as i32 } else { preferred }
     } else {
         preferred
-    };
+    }
+}
+
+unsafe fn load(icon_index: i32, px: i32) -> Option<(Box<[u32]>, *mut GpBitmap)> {
+    let overlay = overlay_index(icon_index);
+    if overlay == 0 { return None; }
+    let index = base_index(icon_index);
+    let preferred = preferred_shil(index, px);
     let mut hi = ptr::null_mut();
     for &shil in shell_sizes(preferred) {
         hi = desk_icons::shil_icon_overlay(shil, index, overlay);
@@ -283,6 +293,23 @@ unsafe fn load(icon_index: i32, px: i32) -> Option<(Box<[u32]>, *mut GpBitmap)> 
     DestroyIcon(hi);
     let (sw, sh, src) = pixels?;
     desk_icons::scale_to_px(sw, sh, src, px)
+}
+
+/// Folder postpaint must never draw a second base icon: its size, padding and silhouette can differ
+/// from the ListView's image, and source-over drawing would leave both silhouettes visible (#5626).
+unsafe fn load_overlay(icon_index: i32, px: i32) -> Option<(Box<[u32]>, *mut GpBitmap)> {
+    let overlay = overlay_index(icon_index);
+    if overlay == 0 { return None; }
+    for &shil in shell_sizes(preferred_shil(base_index(icon_index), px)) {
+        let hi = desk_icons::shil_overlay_mask(shil, overlay);
+        if hi.is_null() { continue; }
+        let pixels = desk_icons::hicon_pixels(hi);
+        DestroyIcon(hi);
+        if let Some((w, h, src)) = pixels && let Some(scaled) = desk_icons::scale_to_px(w, h, src, px) {
+            return Some(scaled);
+        }
+    }
+    None
 }
 
 // Prefer the selected native list, then every smaller list before falling back to the small shell icon.
@@ -299,15 +326,18 @@ fn failure_active(at: Instant, now: Instant) -> bool {
     now.saturating_duration_since(at) < FAILED_RETRY
 }
 
-unsafe fn glyph(index: i32, px: i32) -> Option<Rc<CachedBadge>> {
-    glyph_with(index, px, |i, px| load(i, px))
+unsafe fn glyph(index: i32, px: i32, image: BadgeImage) -> Option<Rc<CachedBadge>> {
+    glyph_with(index, px, image, |i, px| match image {
+        BadgeImage::Composite => load(i, px),
+        BadgeImage::Overlay => load_overlay(i, px),
+    })
 }
 
-unsafe fn glyph_with<F>(index: i32, px: i32, load_badge: F) -> Option<Rc<CachedBadge>>
+unsafe fn glyph_with<F>(index: i32, px: i32, image: BadgeImage, load_badge: F) -> Option<Rc<CachedBadge>>
 where
     F: FnOnce(i32, i32) -> Option<(Box<[u32]>, *mut GpBitmap)>,
 {
-    let key = (index, px);
+    let key = (image, index, px);
     if let Some(hit) = GLYPHS.with_borrow(|m| m.get(&key).cloned()) { return Some(hit); }
     let now = Instant::now();
     if let Some(at) = FAILED.with_borrow(|m| m.get(&key).copied()) {
@@ -333,17 +363,21 @@ where
     Some(badge)
 }
 
-/// Resolves a badge bitmap and keeps it alive in the returned lease even if later lookups evict its cache entry.
+/// Resolves a complete desktop badge icon and keeps it alive even if later lookups evict its cache entry.
 pub(crate) unsafe fn lease(hwnd: HWND, target: &Target<'_>, px: i32) -> Option<BadgeLease> {
+    lease_image(hwnd, target, px, BadgeImage::Composite)
+}
+
+unsafe fn lease_image(hwnd: HWND, target: &Target<'_>, px: i32, image: BadgeImage) -> Option<BadgeLease> {
     if px <= 0 { return None; }
     let Lookup::Ready(index) = lookup(hwnd, target) else { return None; };
     if index == 0 { return None; }
-    glyph(index, px).map(BadgeLease)
+    glyph(index, px, image).map(BadgeLease)
 }
 
-/// Replaces a row's plain icon with its shell-composited icon at `(x, y, px)`. Starts one background lookup if needed.
+/// Draws just the registered overlay over the ListView's icon at `(x, y, px)`. Starts a background lookup if needed.
 pub(crate) unsafe fn draw_for(hwnd: HWND, dc: HDC, target: &Target<'_>, x: i32, y: i32, px: i32) -> bool {
-    draw_with(dc, x, y, px, || lease(hwnd, target, px))
+    draw_with(dc, x, y, px, || lease_image(hwnd, target, px, BadgeImage::Overlay))
 }
 
 /// Draw while the caller still owns the lease: an uncached glyph returned after a concurrent invalidation has no
@@ -354,9 +388,8 @@ unsafe fn draw_with(dc: HDC, x: i32, y: i32, px: i32, acquire: impl FnOnce() -> 
     let mut g: *mut GpGraphics = ptr::null_mut();
     let mut drawn = false;
     if GdipCreateFromHDC(dc, &mut g) == 0 && !g.is_null() {
-        GdipDrawImageRectI(g, gp as *mut GpImage, x, y, px, px);
+        drawn = GdipDrawImageRectI(g, gp as *mut GpImage, x, y, px, px) == 0;
         GdipDeleteGraphics(g);
-        drawn = true;
     }
     drawn
 }
@@ -430,6 +463,40 @@ mod tests {
     }
 
     #[test]
+    fn desktop_composites_and_folder_masks_do_not_share_glyphs_or_failed_loads() {
+        let _lock = crate::wm::LISTING_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        invalidate();
+        unsafe {
+            let (mut tok, mut inp): (usize, GdiplusStartupInput) = (0, std::mem::zeroed());
+            inp.GdiplusVersion = 1;
+            assert_eq!(GdiplusStartup(&mut tok, &inp, ptr::null_mut()), 0);
+            let make = |px: i32, composite: bool| {
+                let mut pixels = vec![0u32; (px * px) as usize];
+                for y in 0..px { for x in 0..px {
+                    if y >= px * 3 / 4 && x < px / 4 { pixels[(y * px + x) as usize] = 0xFF18_92FA; }
+                    if composite && y < px / 2 && x >= px / 2 { pixels[(y * px + x) as usize] = 0xFFDE_6731; }
+                } }
+                desk_icons::scale_to_px(px, px, pixels, px)
+            };
+            let index = (2 << 24) | 42;
+            let composite = glyph_with(index, 48, BadgeImage::Composite, |_, px| make(px, true)).unwrap();
+            let mask = glyph_with(index, 48, BadgeImage::Overlay, |_, px| make(px, false)).unwrap();
+            assert!(!Rc::ptr_eq(&composite, &mask), "folder paint must not reuse the already-composited desktop glyph");
+            assert!(composite._buf[46] >> 24 > 8);
+            assert_eq!(mask._buf[46] >> 24, 0, "mask has no second base silhouette");
+            assert!(Rc::ptr_eq(&mask, &glyph_with(index, 48, BadgeImage::Overlay, |_, _| panic!("mask already cached")).unwrap()));
+            assert!(Rc::ptr_eq(&composite, &glyph_with(index, 48, BadgeImage::Composite, |_, _| panic!("composite already cached")).unwrap()));
+            assert!(glyph_with(index, 96, BadgeImage::Overlay, |_, _| None).is_none());
+            assert!(glyph_with(index, 96, BadgeImage::Composite, |_, px| make(px, true)).is_some(), "a failed mask load does not suppress desktop painting");
+            assert!(glyph_with(index, 96, BadgeImage::Overlay, |_, _| panic!("mask failure is cooling down")).is_none());
+            drop(composite);
+            drop(mask);
+            invalidate();
+            GdiplusShutdown(tok);
+        }
+    }
+
+    #[test]
     fn shell_reports_the_shortcut_overlay_and_loads_each_native_bitmap_size() {
         let _com = com();
         let path = std::env::temp_dir().join(format!("rx-shell-overlay-{}.url", std::process::id()));
@@ -493,11 +560,11 @@ mod tests {
             let (mut tok, mut inp): (usize, GdiplusStartupInput) = (0, std::mem::zeroed());
             inp.GdiplusVersion = 1;
             assert_eq!(GdiplusStartup(&mut tok, &inp, ptr::null_mut()), 0);
-            let loaded = glyph_with(index, 48, |i, px| { invalidate(); load(i, px) });
+            let loaded = glyph_with(index, 48, BadgeImage::Composite, |i, px| { invalidate(); load(i, px) });
             assert!(loaded.is_some(), "the caller still receives the glyph loaded before invalidation");
             assert!(GLYPHS.with_borrow(|m| m.is_empty()), "invalidation during load leaves no stale glyph cached");
             drop(loaded);
-            let failed = glyph_with(index, 48, |_, _| { invalidate(); None });
+            let failed = glyph_with(index, 48, BadgeImage::Composite, |_, _| { invalidate(); None });
             assert!(failed.is_none());
             assert!(FAILED.with_borrow(|m| m.is_empty()), "invalidation during load leaves no stale failure cached");
             GdiplusShutdown(tok);
@@ -532,7 +599,7 @@ mod tests {
             // lease is the glyph's sole owner and must remain alive until GdipDrawImageRectI has finished.
             let drawn = draw_with(dc, 8, 8, 48, || {
                 let Lookup::Ready(index) = lookup(ptr::null_mut(), &target) else { return None; };
-                let held = glyph_with(index, 48, |i, px| { invalidate(); load(i, px) }).map(BadgeLease);
+                let held = glyph_with(index, 48, BadgeImage::Overlay, |i, px| { invalidate(); load_overlay(i, px) }).map(BadgeLease);
                 assert!(GLYPHS.with_borrow(|g| g.is_empty()), "invalidation during load must leave no cached second owner");
                 assert_eq!(held.as_ref().map_or(0, |b| Rc::strong_count(&b.0)), 1, "the lease is the glyph's only owner");
                 held
@@ -636,7 +703,7 @@ mod tests {
             let old = SelectObject(dc, bmp);
             PatBlt(dc, 0, 0, 64, 64, WHITENESS);
             let target = Target { dir: path.parent().unwrap(), i: 0, name: "test.url", path: &path };
-            assert!(draw_for(ptr::null_mut(), dc, &target, 8, 8, 48), "draw_for reports that the shell icon was written");
+            assert!(draw_for(ptr::null_mut(), dc, &target, 8, 8, 48), "draw_for reports that the shell overlay was written");
             let mut painted = 0;
             let mut outside = 0;
             for y in 0..64 {
@@ -655,6 +722,79 @@ mod tests {
             assert_eq!(outside, 0, "the overlay stays within its icon square");
         }
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn folder_shortcut_postpaint_preserves_the_icon_already_drawn_at_each_zoom() {
+        use windows::Win32::UI::{Controls::IImageList, Shell::SHGetImageList};
+        use windows_sys::Win32::UI::Controls::ILD_TRANSPARENT;
+
+        let _lock = crate::wm::LISTING_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _com = com();
+        let dir = std::env::temp_dir();
+        let file = dir.join(format!("rx-shell-postpaint-{}.txt", std::process::id()));
+        let path = file.with_extension("lnk");
+        std::fs::write(&file, b"shortcut target").unwrap();
+        crate::sh::write_shortcut(&file, "", path.clone()).unwrap();
+        let mut index = 0;
+        for _ in 0..20 {
+            index = query(&path);
+            if overlay_index(index) != 0 { break; }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        assert_ne!(overlay_index(index), 0, "Windows reports the shortcut's overlay slot");
+        invalidate();
+        INDICES.with_borrow_mut(|m| { m.insert(path.clone(), Entry::Ready(index)); });
+        let mut differences = Vec::new();
+        unsafe {
+            let (mut tok, mut inp): (usize, GdiplusStartupInput) = (0, std::mem::zeroed());
+            inp.GdiplusVersion = 1;
+            assert_eq!(GdiplusStartup(&mut tok, &inp, ptr::null_mut()), 0);
+            for px in [16, 32, 48, 96, 128, 32, 16] {
+                // Independent expected image: the registered overlay slot, without its base icon.
+                let (w, h, pixels) = shell_sizes(preferred_shil(base_index(index), px)).iter().find_map(|&list| {
+                    let images = SHGetImageList::<IImageList>(list).ok()?;
+                    let slot = images.GetOverlayImage(overlay_index(index) as i32).ok()?;
+                    let h = images.GetIcon(slot, ILD_TRANSPARENT).ok()?;
+                    let pixels = desk_icons::hicon_pixels(h.0 as HICON);
+                    DestroyIcon(h.0 as HICON);
+                    pixels
+                }).expect("native overlay mask pixels");
+                let (buf, gp) = desk_icons::scale_to_px(w, h, pixels, px).expect("native overlay mask scales");
+                let expected_badge = BadgeLease(Rc::new(CachedBadge { gp, _buf: buf }));
+
+                // The ListView may have a different icon silhouette at each zoom. A coloured
+                // backing and a deliberately asymmetric synthetic icon make a second base visible.
+                let side = px + 8;
+                let mut seed = vec![0xFF19_2633u32; (side * side) as usize];
+                for y in 4..4 + px / 2 {
+                    for x in 4 + px / 2..4 + px { seed[(y * side + x) as usize] = 0xFFDE_6731; }
+                }
+                let target = Target { dir: &dir, i: 0, name: "test.lnk", path: &path };
+                let mut paints = Vec::new();
+                for expected in [true, false] {
+                    let dc = CreateCompatibleDC(ptr::null_mut());
+                    let bmp = desk_icons::pixels_to_hbitmap(&seed, side);
+                    let old = SelectObject(dc, bmp);
+                    let drawn = if expected { draw_with(dc, 4, 4, px, || Some(BadgeLease(expected_badge.0.clone()))) }
+                        else { draw_for(ptr::null_mut(), dc, &target, 4, 4, px) };
+                    assert!(drawn, "overlay draw succeeds at {px}px");
+                    let mut colors = Vec::new();
+                    for y in 0..side { for x in 0..side { colors.push(GetPixel(dc, x, y)); } }
+                    SelectObject(dc, old);
+                    DeleteObject(bmp);
+                    DeleteDC(dc);
+                    paints.push(colors);
+                }
+                let changed = paints[0].iter().zip(&paints[1]).filter(|(a, b)| a != b).count();
+                if changed != 0 { differences.push((px, changed)); }
+            }
+            invalidate();
+            GdiplusShutdown(tok);
+        }
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(&file);
+        assert!(differences.is_empty(), "folder postpaint must paint only the overlay, not another base icon: {differences:?}");
     }
 
     #[test]

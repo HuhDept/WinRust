@@ -90,6 +90,14 @@ pub(crate) unsafe fn shil_icon_overlay(shil: i32, idx: i32, overlay: u8) -> HICO
     il.GetIcon(idx, flags).map_or(ptr::null_mut(), |h| h.0 as HICON)
 }
 
+/// The registered overlay image alone, with its native transparent padding (no base icon).
+pub(crate) unsafe fn shil_overlay_mask(shil: i32, overlay: u8) -> HICON {
+    let Ok(il) = SHGetImageList::<IImageList>(shil) else { return ptr::null_mut() };
+    let Ok(idx) = il.GetOverlayImage(overlay as i32) else { return ptr::null_mut() };
+    if idx < 0 { return ptr::null_mut(); }
+    il.GetIcon(idx, ILD_TRANSPARENT).map_or(ptr::null_mut(), |h| h.0 as HICON)
+}
+
 /// The native icon size of a shell image list (it follows the system DPI).
 pub(crate) unsafe fn shil_px(shil: i32) -> i32 {
     let (mut cx, mut cy) = (0, 0);

@@ -232,8 +232,8 @@ pub(crate) unsafe fn draw_link_arrows_for(list: HWND, dc: HDC, cr: RECT, clip: R
     }
 }
 
-/// A shortcut without a successfully drawn shell-composited icon keeps its own arrow. Shell thumbnails do not
-/// include shortcut arrows, so pictures need this fallback just like plain icons; a successful composite includes it.
+/// A shortcut without a successfully drawn shell overlay keeps its own arrow. Shell thumbnails do not
+/// include shortcut arrows, so pictures need this fallback just like plain icons; a successful overlay includes it.
 fn needs_arrow_fallback(link: bool, shell_drawn: bool) -> bool {
     link && !shell_drawn
 }
@@ -413,7 +413,7 @@ mod tests {
     #[test]
     fn shortcut_arrow_fills_in_when_no_shell_composite_was_drawn() {
         assert!(needs_arrow_fallback(true, false), "shortcut without a successful shell composite keeps its arrow");
-        assert!(!needs_arrow_fallback(true, true), "composited shell badge already includes the arrow");
+        assert!(!needs_arrow_fallback(true, true), "registered shell overlay already includes the arrow");
         assert!(!needs_arrow_fallback(false, false), "regular files never receive a shortcut arrow");
     }
 
