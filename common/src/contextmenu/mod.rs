@@ -453,6 +453,18 @@ mod tests {
     }
 
     #[test]
+    fn a_program_pasted_with_quotes_is_stored_without_them() {
+        let tool = parse_custom_line("Tool | \"C:\\Program Files\\Tool\\tool.exe\" | --open \"{path}\" | file").unwrap();
+        assert_eq!(tool.exe, r"C:\Program Files\Tool\tool.exe");
+        assert_eq!(tool.args, "--open \"{path}\"", "the arguments keep theirs");
+        // an entry saved with them earlier is read the same way
+        let saved = parse("open\nmore\ncustom = Tool | \"C:\\Program Files\\Tool\\tool.exe\" | {path}\n");
+        assert!(saved.iter().any(|e| matches!(e, Entry::Custom(c) if c.exe == r"C:\Program Files\Tool\tool.exe")), "{saved:?}");
+        assert!(parse_custom_line("Tool | \"\"").is_none());
+        assert!(parse_custom_line("Tool | \"").is_some_and(|c| c.exe == "\""), "a single one is no pair");
+    }
+
+    #[test]
     fn parse_custom_line_validates_and_defaults_optional_fields() {
         assert!(parse_custom_line("OnlyLabel").is_none());
         assert!(parse_custom_line(" | cmd.exe").is_none());

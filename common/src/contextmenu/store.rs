@@ -7,7 +7,9 @@ use std::{collections::HashSet, path::PathBuf};
 /// Parses `"Label | Executable | [Args] | [all/file/dir]"` into a `CustomItem`.
 pub fn parse_custom_line(spec: &str) -> Option<CustomItem> {
     let mut parts = spec.split('|');
-    let (label, exe) = (clean_field(parts.next()?), clean_field(parts.next()?));
+    let (label, mut exe) = (clean_field(parts.next()?), clean_field(parts.next()?));
+    // "Copy as path" puts quotes around a path; no file name has any, so the program could never start
+    if let Some(bare) = exe.strip_prefix('"').and_then(|e| e.strip_suffix('"')) { exe = bare.trim().to_string(); }
     if label.is_empty() || exe.is_empty() { return None; }
     let args = parts.next().map(clean_field).unwrap_or_default();
     let scope = parts.next().map(Scope::from_key).unwrap_or(Scope::All);
