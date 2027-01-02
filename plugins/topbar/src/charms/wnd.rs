@@ -9,6 +9,7 @@
 use super::*;
 use std::sync::atomic::AtomicUsize;
 use windows_sys::core::BOOL;
+use windows_sys::Win32::UI::WindowsAndMessaging::HWND_NOTOPMOST;
 
 const CHARMS_TIMER: usize = 4;
 const TOAST_TIMER: usize = 5;
@@ -102,8 +103,8 @@ unsafe fn place_bar(monitor: (i32, i32, i32, i32)) -> HWND {
         HWND_BAR.store(bar as isize, Relaxed);
         bar
     } else {
-        let (after, z) = if charms_allowed_now() { (HWND_TOPMOST, 0) } else { (null_mut(), SWP_NOZORDER) };
-        SetWindowPos(existing, after, r - w, t, w, h, z | SWP_NOACTIVATE);
+        let after = if charms_allowed_now() { HWND_TOPMOST } else { HWND_NOTOPMOST };
+        SetWindowPos(existing, after, r - w, t, w, h, SWP_NOACTIVATE);
         existing
     }
 }
@@ -370,6 +371,7 @@ pub fn hide() {
     unsafe {
         let bar = HWND_BAR.load(Relaxed) as HWND;
         if !bar.is_null() {
+            SetWindowPos(bar, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
             ShowWindow(bar, SW_HIDE);
         }
         set_hot(None);
@@ -417,8 +419,8 @@ pub fn show_toast() {
             HWND_TOAST.store(w as isize, Relaxed);
             w
         } else {
-            let (after, z) = if charms_allowed_now() { (HWND_TOPMOST, 0) } else { (null_mut(), SWP_NOZORDER) };
-            SetWindowPos(existing, after, l, t, r - l, b - t, z | SWP_NOACTIVATE);
+            let after = if charms_allowed_now() { HWND_TOPMOST } else { HWND_NOTOPMOST };
+            SetWindowPos(existing, after, l, t, r - l, b - t, SWP_NOACTIVATE);
             existing
         };
         ShowWindow(toast, SW_SHOWNOACTIVATE);
@@ -430,6 +432,7 @@ fn hide_toast() {
     unsafe {
         let t = HWND_TOAST.load(Relaxed) as HWND;
         if !t.is_null() {
+            SetWindowPos(t, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
             ShowWindow(t, SW_HIDE);
         }
     }
