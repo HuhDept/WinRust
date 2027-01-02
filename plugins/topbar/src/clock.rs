@@ -18,11 +18,21 @@ pub(super) unsafe fn clock_texts() -> (String, String) {
 
 /// `side`: without the week number, which the side bar shows on a line of its own.
 pub(super) unsafe fn clock_texts_on(side: bool) -> (String, String) {
+    let (t, original) = clock_inputs();
+    settings::clock_format::render(&t, original, side)
+}
+
+/// The time by itself; unlike the bar labels, it never includes the date.
+pub(super) unsafe fn clock_time() -> String {
+    let (t, (time, _)) = clock_inputs();
+    settings::clock_format::render_time(&t, time)
+}
+
+unsafe fn clock_inputs() -> (SYSTEMTIME, (String, String)) {
     let (off, h24) = clock_prefs();
     let t = display_now();
     let seconds = if mac() { i18n::style::glass_cfg().seconds } else { SHOW_SECONDS.get() };
-    let original = clock_texts_for(&t, 0x0400, h24.unwrap_or(off.is_some()), seconds);
-    settings::clock_format::render(&t, original, side)
+    (t, clock_texts_for(&t, 0x0400, h24.unwrap_or(off.is_some()), seconds))
 }
 
 /// Stable inputs for the horizontal clock's natural-width reservation.
@@ -264,9 +274,8 @@ pub(super) unsafe fn refresh_discord() {
         BTNS.with_borrow(|b| for &w in b.iter().flat_map(|b| &b.wins) {
             if discord::is_discord(&exe_of(w)) {
                 let title = win_title(w);
-                if title.starts_with('(') {
-                    if let Some(n) = discord::title_count(&title).filter(|&n| n > 0) { now.push((w, n)); }
-                }
+                if title.starts_with('(')
+                    && let Some(n) = discord::title_count(&title).filter(|&n| n > 0) { now.push((w, n)); }
             }
         });
     }

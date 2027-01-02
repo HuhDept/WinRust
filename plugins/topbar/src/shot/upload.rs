@@ -101,8 +101,8 @@ pub(crate) unsafe fn rec_notice(bar: HWND) {
                 Some(e) => trf!("topbar.the_recording_broke_off", e = e) + "\n" + &saved,
                 None => saved,
             };
-            if crate::opt(crate::Opt::RecAutoCopy) != 0 && !crate::hist::copy_file(bar, &path) {
-                text = format!("{text}\n{}", tr!("topbar.could_not_copy_it_to_the_clipboard"));
+            if crate::opt(crate::Opt::RecAutoCopy) != 0 {
+                text = append_rec_auto_copy(text, crate::hist::copy_file(bar, &path));
             }
             notice_as(bar, &path, text, true);
         }
@@ -127,5 +127,32 @@ pub(crate) unsafe fn say(bar: HWND, msg: String) {
     KillTimer(bar, 2);
     if show_tip(msg, crate::barmon::left() + crate::barmon::width() / 2, false) {
         SetTimer(bar, 6, 2500, None); // timer 6 hides the tip
+    }
+}
+
+fn append_rec_auto_copy(text: String, copied: bool) -> String {
+    let line = if copied {
+        tr!("topbar.copied_to_the_clipboard_2")
+    } else {
+        tr!("topbar.could_not_copy_it_to_the_clipboard")
+    };
+    format!("{text}\n{line}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn append_rec_auto_copy_reports_success_and_failure() {
+        let base = "Recording saved".to_string();
+        assert_eq!(
+            append_rec_auto_copy(base.clone(), true),
+            format!("{base}\n{}", tr!("topbar.copied_to_the_clipboard_2"))
+        );
+        assert_eq!(
+            append_rec_auto_copy(base.clone(), false),
+            format!("{base}\n{}", tr!("topbar.could_not_copy_it_to_the_clipboard"))
+        );
     }
 }

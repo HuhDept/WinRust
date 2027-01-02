@@ -18,7 +18,7 @@ use windows_sys::Win32::{
         Threading::{
             CREATE_NEW_CONSOLE, CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT, GetCurrentProcess,
             InitializeProcThreadAttributeList, OpenProcess, OpenProcessToken, PROC_THREAD_ATTRIBUTE_PARENT_PROCESS, PROCESS_CREATE_PROCESS, PROCESS_INFORMATION,
-            PROCESS_QUERY_LIMITED_INFORMATION, ResumeThread, STARTUPINFOEXW, UpdateProcThreadAttribute,
+            PROCESS_QUERY_LIMITED_INFORMATION, ResumeThread, STARTUPINFOEXW, UpdateProcThreadAttribute, WaitForSingleObject,
         },
     },
 };
@@ -90,18 +90,19 @@ pub(super) fn closed() -> bool {
 /// CreateProcessWithTokenW gives one (a fresh environment, the user's folder, its own console); our own copy keeps ours,
 /// without a console window. False when nothing was started, when `host` is in a job itself (unless `require_outside_job`
 /// is false), or when `host`'s token elevation does not match `want_elevated`.
-pub(super) fn start_under_parent(
+pub(super) fn start_under_parent_wait(
     host: u32,
     line: &str,
     app: bool,
     cwd: Option<&std::path::Path>,
     want_elevated: bool,
     require_outside_job: bool,
-) -> bool {
+    wait_ms: Option<u32>,
+) -> super::SessionWaitOutcome {
     unsafe {
         let parent = OpenProcess(PROCESS_CREATE_PROCESS | PROCESS_QUERY_LIMITED_INFORMATION | READ_CONTROL, 0, host);
         if parent.is_null() {
-            return false;
+            return super::SessionWaitOutcome::NotLaunched;
         }
         let mut inside = 0;
         let donor_in_job = (IsProcessInJob(parent, null_mut(), &mut inside) != 0).then_some(inside != 0);
@@ -117,17 +118,34 @@ pub(super) fn start_under_parent(
             None
         };
         CloseHandle(parent);
+        let outcome = match (&started, wait_ms) {
+            (Some(pi), Some(ms)) => super::session::decode_wait_outcome(WaitForSingleObject(pi.hProcess, ms)),
+            (Some(_), None) => super::SessionWaitOutcome::Exited,
+            (None, _) => super::SessionWaitOutcome::NotLaunched,
+        };
         if let Some(pi) = &started {
             CloseHandle(pi.hProcess);
             CloseHandle(pi.hThread);
         }
-        started.is_some()
+        outcome
     }
 }
 
 /// Starts `line` as a child of `host`, requiring `host` to be outside any job object.
 pub(super) fn start_outside(host: u32, line: &str, app: bool, cwd: Option<&std::path::Path>, want_elevated: bool) -> bool {
-    start_under_parent(host, line, app, cwd, want_elevated, true)
+    start_under_parent_wait(host, line, app, cwd, want_elevated, true, None) != super::SessionWaitOutcome::NotLaunched
+}
+
+/// Starts `line` as a child of `host` outside any job object, optionally waiting up to `wait_ms` for exit.
+pub(super) fn start_outside_wait(
+    host: u32,
+    line: &str,
+    app: bool,
+    cwd: Option<&std::path::Path>,
+    want_elevated: bool,
+    wait_ms: Option<u32>,
+) -> super::SessionWaitOutcome {
+    start_under_parent_wait(host, line, app, cwd, want_elevated, true, wait_ms)
 }
 
 /// Gives the new program the access rules `parent` has. A process created under another parent or token gets that one's token,

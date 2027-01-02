@@ -25,7 +25,7 @@ pub(crate) struct Session {
 static SESSION: OnceLock<Result<Session, String>> = OnceLock::new();
 
 /// The SID of a process's user (PROCESS_QUERY_LIMITED_INFORMATION + TOKEN_QUERY are enough, no admin needed).
-fn process_sid(pid: u32) -> Option<String> {
+pub(crate) fn process_sid(pid: u32) -> Option<String> {
     unsafe {
         let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         if h.is_null() {
@@ -52,6 +52,17 @@ fn process_sid(pid: u32) -> Option<String> {
     }
 }
 
+/// The Windows session ID of `pid`, or `None` when inaccessible.
+pub(crate) fn process_session_id(pid: u32) -> Option<u32> {
+    let mut session = 0u32;
+    (unsafe { ProcessIdToSessionId(pid, &mut session) } != 0).then_some(session)
+}
+
+/// The Windows session ID of the installer process, or `None` when unavailable.
+pub(crate) fn current_session_id() -> Option<u32> {
+    process_session_id(unsafe { GetCurrentProcessId() })
+}
+
 /// "DOMAIN\user" of a session, straight from the terminal-services session table: no process list, no WMI, and it
 /// answers in sessions where enumerating processes is restricted or the shell is not a process we know.
 fn wts_user(session: u32) -> Option<String> {
@@ -75,7 +86,7 @@ fn wts_user(session: u32) -> Option<String> {
 }
 
 /// The SID of an account name ("DOMAIN\user" or "user").
-fn name_sid(account: &str) -> Option<String> {
+pub(crate) fn name_sid(account: &str) -> Option<String> {
     let name = wide(account);
     unsafe {
         let mut sid = [0u8; 68]; // SECURITY_MAX_SID_SIZE
@@ -109,11 +120,10 @@ fn shell_sid(session: u32) -> Option<String> {
             if let Some(rank) = NAMES.iter().position(|n| n.eq_ignore_ascii_case(&name)) {
                 let mut s = 0u32;
                 let same = ProcessIdToSessionId(e.th32ProcessID, &mut s) != 0 && s == session;
-                if let Some(sid) = process_sid(e.th32ProcessID) {
-                    if better_shell_candidate(rank, same, best.as_ref().map(|(r, bs, _)| (*r, *bs))) {
+                if let Some(sid) = process_sid(e.th32ProcessID)
+                    && better_shell_candidate(rank, same, best.as_ref().map(|(r, bs, _)| (*r, *bs))) {
                         best = Some((rank, same, sid));
                     }
-                }
             }
             more = Process32NextW(snap, &mut e) != 0;
         }

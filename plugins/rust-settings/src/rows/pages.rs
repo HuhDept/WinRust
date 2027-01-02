@@ -285,6 +285,7 @@ mod tests {
             pos(|r| matches!(r, Row::Switch(_, _, Op::StartGroups))),
             pos(|r| matches!(r, Row::Item(_, _, Cmd::ThemesPage))),
             pos(|r| matches!(r, Row::Cycle(_, _, Op::ExplorerOpt(0)))),
+            pos(|r| matches!(r, Row::Switch(_, _, Op::ExplorerFlag(3)))),
             pos(|r| matches!(r, Row::Switch(_, _, Op::ExplorerFlag(0)))),
             pos(|r| matches!(r, Row::Switch(_, _, Op::ExplorerFlag(1)))),
             pos(|r| matches!(r, Row::Switch(_, _, Op::ExplorerFlag(2)))),

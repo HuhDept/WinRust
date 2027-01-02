@@ -96,13 +96,18 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
             second::invalidate();
             relook(false);
         }).hint(tr!("topbar.only_single_colour_icons_are_adjusted")),
+        toggle(tr!("topbar.windows_10_app_buttons"), crate::opt(Opt::Win10Buttons) != 0, || {
+            flip(Opt::Win10Buttons);
+            second::invalidate();
+            relook(false);
+        }),
         choice(tr!("topbar.app_attention"), &[
             (0, tr!("topbar.steady").to_string()),
             (1, tr!("topbar.blink").to_string()),
             (2, tr!("topbar.off_4").to_string()),
         ], crate::opt(Opt::Attention), |v| crate::set_opt(Opt::Attention, v)),
         choice(tr!("topbar.running_app_mark"), &[
-            (0, tr!("topbar.pill").to_string()),
+            (0, (if crate::paint::win10::enabled() { tr!("topbar.windows_10") } else { tr!("topbar.pill") }).to_string()),
             (1, tr!("topbar.dot").to_string()),
             (2, tr!("topbar.wide_2").to_string()),
             (3, tr!("topbar.none_2").to_string()),
@@ -250,6 +255,10 @@ pub(super) unsafe fn buttons_rows() -> Vec<Row> {
         toggle(tr!("topbar.separate_volume_network_flyouts_windows"), crate::opt(Opt::ClassicFlyouts) != 0, tb(|| flip(Opt::ClassicFlyouts))).hint(tr!("topbar.volume_opens_a_compact_slider_network_op")),
         // Windows 10's "Always show all icons" is its default, Windows 11's per-icon choices seed the list instead
         toggle(tr!("topbar.every_tray_icon_on_the_bar"), st::tray_all(), tb(|| st::set_tray_all(!st::tray_all()))),
+        toggle(tr!("topbar.tray_overflow_hint"), crate::opt(Opt::NoTrayOverflowHint) == 0, tb(|| {
+            flip(Opt::NoTrayOverflowHint);
+            unsafe { crate::popups::fly_refresh(); }
+        })),
         // this window stays one right click on the bar away
         toggle(tr!("topbar.settings_gear"), crate::opt(Opt::NoGear) == 0, tb(|| flip(Opt::NoGear))).hint(tr!("topbar.also_on_right_click_on_the_bar")),
         toggle(tr!("topbar.recycle_bin_button"), crate::opt(Opt::RecycleBin) != 0, tb(|| flip(Opt::RecycleBin))),

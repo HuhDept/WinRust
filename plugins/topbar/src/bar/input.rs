@@ -32,6 +32,32 @@ pub(crate) fn wheel_sets_volume(hot: i32, icon_only: bool) -> bool {
     !icon_only || hot == VOL_I
 }
 
+/// App-button wheel behavior: minimize/restore/maximize (`Window`) or cycle grouped windows (`Cycle`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WheelApp {
+    Window,
+    Cycle,
+}
+
+/// Chooses the wheel action for a hovered app button with `win_count` open windows.
+/// `WheelWindow` takes precedence; otherwise grouped buttons (`win_count > 1`) cycle unless `NoWheelCycle` is set.
+pub(crate) fn wheel_app_action(win_count: usize, wheel_window: bool, no_wheel_cycle: bool) -> Option<WheelApp> {
+    if wheel_window && win_count > 0 {
+        Some(WheelApp::Window)
+    } else if !wheel_window && !no_wheel_cycle && win_count > 1 {
+        Some(WheelApp::Cycle)
+    } else {
+        None
+    }
+}
+
+pub(crate) unsafe fn run_wheel_app(action: WheelApp, wins: &[HWND], steps: i32) {
+    match action {
+        WheelApp::Window => wheel_window(wins, steps),
+        WheelApp::Cycle => wheel_cycle(wins, steps),
+    }
+}
+
 #[cfg(test)]
 #[test]
 fn the_wheel_can_be_kept_to_the_sound_icon() {
@@ -79,9 +105,8 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
             let h = if dragging { NONE } else { hit(hwnd, x, y) };
             let moving = BUTTON_DRAG.with_borrow_mut(|d| d.as_mut()?.track(x, y, || button_key(h)));
             if let Some(from) = moving {
-                if !arrange::locked() {
-                    if let Some(to) = drag_target(hwnd, x, y) { reorder_buttons(from, to); }
-                }
+                if !arrange::locked()
+                    && let Some(to) = drag_target(hwnd, x, y) { reorder_buttons(from, to); }
                 hide_tip(hwnd);
                 InvalidateRect(hwnd, null(), 0);
                 return;
@@ -115,15 +140,18 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
         }
         // the wheel on the Task View button goes through the virtual desktops (#367), with Explorer's own shortcuts
         WM_MOUSEWHEEL => {
-            let desktops = HOT.get() == TASKVIEW && !find_other("Shell_TrayWnd").is_null();
-            // on an app's button it works the app's window (#1927), when chosen; a pin that is not running has none
-            let wins = if HOT.get() > 0 && opt(Opt::WheelWindow) != 0 { BTNS.with_borrow(|b| b.get(HOT.get() as usize).map(|b| b.wins.clone())).unwrap_or_default() } else { Vec::new() };
+            let hot = HOT.get();
+            let desktops = hot == TASKVIEW && !find_other("Shell_TrayWnd").is_null();
+            // on an app's button it works the app's window (#1927) when chosen, or cycles grouped windows unless disabled; a pin that is not running has none
+            let (wheel_win, no_cycle) = (wheel_window_enabled(), opt(Opt::NoWheelCycle) != 0);
+            let wins = if hot > 0 && (wheel_win || !no_cycle) { BTNS.with_borrow(|b| b.get(hot as usize).map(|b| b.wins.clone())).unwrap_or_default() } else { Vec::new() };
+            let app_action = wheel_app_action(wins.len(), wheel_win, no_cycle);
             let mut bar_rect: RECT = zeroed();
             GetWindowRect(hwnd, &mut bar_rect);
             let (wx, wy) = ((lp & 0xffff) as i16 as i32, ((lp >> 16) & 0xffff) as i16 as i32);
-            let target = super::wheel::wheel_target(wx, wy, bar_rect, vert(), HOT.get() != VOL_I && opt(Opt::WheelBright) != 0);
-            let key = if desktops || !wins.is_empty() {
-                HOT.get()
+            let target = super::wheel::wheel_target(wx, wy, bar_rect, vert(), hot != VOL_I && opt(Opt::WheelBright) != 0);
+            let key = if desktops || app_action.is_some() {
+                hot
             } else if target == super::wheel::WheelTarget::Brightness {
                 super::wheel::WHEEL_BRIGHT_KEY
             } else {
@@ -136,10 +164,11 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
             if desktops {
                 return step_desktops(-steps as isize);
             }
-            if !wins.is_empty() {
+            if let Some(action) = app_action {
+                KillTimer(hwnd, 2);
                 hide_tip(hwnd);
                 thumbs::hide_preview();
-                return wheel_window(&wins, steps);
+                return run_wheel_app(action, &wins, steps);
             }
             if target == super::wheel::WheelTarget::Brightness {
                 KillTimer(hwnd, 2);
@@ -160,8 +189,8 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
             let x = (lp & 0xffff) as i16 as i32;
             let y = (lp >> 16) as i16 as i32;
             let h = hit(hwnd, x, y);
-            if msg == WM_LBUTTONDOWN {
-                if let Some(button) = button_key(h) {
+            if msg == WM_LBUTTONDOWN
+                && let Some(button) = button_key(h) {
                     if fly::any_open() { fly::close(); }
                     let grab = if vert() { 0 } else { (x - bar_layout(hwnd).btn_pos(h)).clamp(0, bar_layout(hwnd).bw) };
                     BUTTON_DRAG.set(Some(ButtonDrag { button, new_instance: shift_click(msg, wp), start_x: x, start_y: y, moved: false, grab, cur_x: x }));
@@ -172,10 +201,9 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
                     InvalidateRect(hwnd, null(), 0);
                     return;
                 }
-            }
             // a tray icon can be dragged to another place (#821): its click waits for the release
-            if msg == WM_LBUTTONDOWN && GetAsyncKeyState(VK_CONTROL as i32) >= 0 {
-                if let Some(key) = tray_key(h) {
+            if msg == WM_LBUTTONDOWN && GetAsyncKeyState(VK_CONTROL as i32) >= 0
+                && let Some(key) = tray_key(h) {
                     if fly::any_open() { fly::close(); }
                     TRAY_DRAG.set(Some(key));
                     SetCapture(hwnd);
@@ -184,7 +212,6 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
                     InvalidateRect(hwnd, null(), 0);
                     return;
                 }
-            }
             hide_tip(hwnd);
             thumbs::hide_preview();
             if h != NONE {
@@ -257,5 +284,22 @@ mod wheel_tests {
         assert_eq!(steps(&[(crate::bar::wheel::WHEEL_BRIGHT_KEY, 100), (NONE, 100)]), 0);
         assert_eq!(steps(&[(NONE, 100), (crate::bar::wheel::WHEEL_BRIGHT_KEY, 100)]), 0);
         assert_eq!(steps(&[(NONE, 100), (crate::bar::wheel::WHEEL_BRIGHT_KEY, 60), (crate::bar::wheel::WHEEL_BRIGHT_KEY, 60)]), 1);
+    }
+
+    #[test]
+    fn wheel_app_action_routes_grouped_cycle_and_respects_precedence() {
+        use super::{WheelApp, wheel_app_action};
+        // unopened pin: always falls through
+        assert_eq!(wheel_app_action(0, false, false), None);
+        assert_eq!(wheel_app_action(0, true, false), None);
+        // single window: only WheelWindow claims it
+        assert_eq!(wheel_app_action(1, false, false), None);
+        assert_eq!(wheel_app_action(1, false, true), None);
+        assert_eq!(wheel_app_action(1, true, false), Some(WheelApp::Window));
+        // grouped button: WheelWindow wins, else Cycle when NoWheelCycle is off
+        assert_eq!(wheel_app_action(2, false, false), Some(WheelApp::Cycle));
+        assert_eq!(wheel_app_action(3, false, true), None);
+        assert_eq!(wheel_app_action(2, true, false), Some(WheelApp::Window));
+        assert_eq!(wheel_app_action(2, true, true), Some(WheelApp::Window));
     }
 }

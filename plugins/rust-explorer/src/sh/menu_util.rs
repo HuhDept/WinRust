@@ -74,11 +74,10 @@ pub fn menu_msg(m: u32, wp: usize, lp: isize) -> Option<isize> {
                 let any_owner = owns.iter().any(|&b| b);
                 let mut res = None;
                 for (i, h) in active.iter().enumerate() {
-                    if !any_owner || owns[i] {
-                        if let Some(r) = h.msg.dispatch(m, wp, lp, 0) {
+                    if (!any_owner || owns[i])
+                        && let Some(r) = h.msg.dispatch(m, wp, lp, 0) {
                             res = Some(r);
                         }
-                    }
                 }
                 res
             }
@@ -160,7 +159,7 @@ pub(crate) fn keep_on_screen(before: Vec<isize>) {
     });
 }
 
-pub enum MenuChoice { Dismissed, Shell { mutates: bool }, Delete, Rename, Paste, EmptyBin, Custom(u32) }
+pub enum MenuChoice { Dismissed, NativeNewItem, Shell { mutates: bool }, Delete, Rename, Paste, EmptyBin, Custom(u32) }
 
 #[cfg(test)]
 pub(super) fn command_verb(cm: &IContextMenu, id: i32) -> Option<String> { command_verb_offset(cm, (id - 1) as usize) }
@@ -281,6 +280,26 @@ pub(super) unsafe fn insert_extra_items<T: AsRef<str>>(menu: HMENU, extra: &[(u3
     }
 }
 
+/// Fills dynamic submenus of a shell context menu before its rows are copied into another menu.
+pub(super) fn populate_submenus(cm: &IContextMenu, menu: HMENU) {
+    if menu.is_invalid() { return; }
+    // Native IContextMenu2 first: Shell's HandleMenuMsg fills the whole SendTo submenu, while its IContextMenu3
+    // variant leaves only the first entry when called with LPARAM(0).
+    let msgs = cm.cast::<IContextMenu2>().ok().map(MenuMessages::Native)
+        .or_else(|| cm.cast::<IContextMenu3>().ok().map(MenuMessages::Themed));
+    unsafe {
+        let count = GetMenuItemCount(Some(menu)).max(0) as u32;
+        for pos in 0..count {
+            let sub = GetSubMenu(menu, pos as i32);
+            if sub.is_invalid() { continue; }
+            if let Some(ref msg) = msgs {
+                let _ = msg.dispatch(crate::WM_INITMENUPOPUP, sub.0 as usize, 0, 0);
+            }
+            populate_submenus(cm, sub);
+        }
+    }
+}
+
 pub(super) fn query_populated(hr: HRESULT, items: i32) -> bool { hr.is_ok() || items > 0 }
 
 /// Populates `menu` from `cm` in `[first..=last]` starting at `index`, keeping any items already inserted if a shell extension reports an error afterwards.
@@ -307,7 +326,7 @@ fn path_to_acp(dir: &Path) -> Vec<u8> {
 /// `wait`: CMIC_MASK_ASYNCOK on a thread with a message loop, CMIC_MASK_NOASYNC on one that ends after the call.
 /// When `dir` is `Some`, passes both `lpDirectoryW` (with `CMIC_MASK_UNICODE`) and ANSI `lpDirectory` so
 /// `Directory\Background\shell` verbs execute in that folder.
-pub(super) unsafe fn invoke_shell_verb_offset(cm: &IContextMenu, hwnd: HWND, offset: usize, pt: POINT, wait: u32, dir: Option<&Path>) -> Result<()> {
+pub(super) unsafe fn invoke_shell_verb_offset(cm: &IContextMenu, hwnd: HWND, offset: usize, pt: POINT, wait: u32, dir: Option<&Path>) -> HRESULT {
     let dir_w: Option<Vec<u16>> = dir.map(|d| d.as_os_str().encode_wide().chain([0]).collect());
     let dir_a: Vec<u8> = dir.map(path_to_acp).unwrap_or_default();
     let mut ci = CMINVOKECOMMANDINFOEX {
@@ -326,7 +345,9 @@ pub(super) unsafe fn invoke_shell_verb_offset(cm: &IContextMenu, hwnd: HWND, off
         if !dir_a.is_empty() { ci.lpDirectory = PCSTR(dir_a.as_ptr()); }
     }
     let before = top_windows();
-    let res = unsafe { cm.InvokeCommand(&ci as *const _ as *const CMINVOKECOMMANDINFO) };
+    let command = &ci as *const _ as *const CMINVOKECOMMANDINFO;
+    // Preserve S_FALSE (e.g. cancellation), which the Result wrapper folds into Ok(()).
+    let res = unsafe { (Interface::vtable(cm).InvokeCommand)(Interface::as_raw(cm), command) };
     if res.is_ok() { keep_on_screen(before); }
     res
 }

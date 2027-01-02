@@ -219,7 +219,7 @@ pub(super) unsafe fn app_menu_on(hwnd: HWND, h: i32, on: Option<(i32, HWND, bool
                         let pins: Vec<DragButton> = PINS.with_borrow(|v| v.iter().map(|p| DragButton::Pin(p.lnk.clone())).collect());
                         BUTTON_ORDER.with_borrow_mut(|order| {
                             let mut pins = pins.into_iter();
-                            for entry in order.iter_mut() { if matches!(entry, DragButton::Pin(_)) { if let Some(pin) = pins.next() { *entry = pin; } } }
+                            for entry in order.iter_mut() { if matches!(entry, DragButton::Pin(_)) && let Some(pin) = pins.next() { *entry = pin; } }
                         });
                         save_pin_order();
                         refresh_buttons();

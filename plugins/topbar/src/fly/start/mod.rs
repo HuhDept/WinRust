@@ -96,14 +96,10 @@ pub(crate) static APP_NAMES: Mutex<Option<(std::collections::HashMap<String, Str
 /// Shortcuts already opened for APP_NAMES: (target exe, has arguments), by .lnk path.
 pub(super) static LNK_SEEN: Mutex<Option<std::collections::HashMap<Vec<u16>, (String, bool)>>> = Mutex::new(None);
 
-/// Start's banner: the mod store lives in the search card (rs-launcher), opened on its "mods" page (hotkey id 3).
+/// Start's banner opens the standalone WinRust Mod Store app.
 pub(super) unsafe fn open_store() -> bool {
-    let h = crate::run::launcher_hwnd();
-    if h.is_null() {
-        return false;
-    }
-    show_launcher(h, LAUNCHER_STORE);
-    true
+    let exe = PathBuf::from(winrust_common::launch::program_files_dir()).join(r"mod-store\mod-store.exe");
+    exe.is_file() && winrust_common::launch::executable_args(&exe, &[])
 }
 
 // The touch keyboard's own switch: the COM object Windows' tray button uses (an undocumented but long-stable class). Starting
@@ -130,6 +126,28 @@ pub fn touch_keyboard() {
     let _ = std::process::Command::new(exe).spawn();
 }
 
+/// Whether the touch keyboard is on the screen now. An error counts as no.
+unsafe fn touch_keyboard_open() -> bool {
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+    use windows::Win32::UI::Shell::{FrameworkInputPane, IFrameworkInputPane};
+    CoCreateInstance::<_, IFrameworkInputPane>(&FrameworkInputPane, None, CLSCTX_INPROC_SERVER)
+        .and_then(|p| p.Location())
+        .is_ok_and(|r| r.right > r.left && r.bottom > r.top)
+}
+
+/// A field that waits for typing was opened: without a physical keyboard, bring up the touch one (#4917).
+pub(in crate::fly) fn touch_keyboard_for_field() {
+    refresh_phys_kbd();
+    if field_needs_touch_keyboard(layout::phys_kbd(), || unsafe { touch_keyboard_open() }) {
+        touch_keyboard();
+    }
+}
+
+/// `touch_keyboard` is a switch, so an open keyboard must be left alone. `open` is asked only when it matters.
+fn field_needs_touch_keyboard(phys_kbd: bool, open: impl FnOnce() -> bool) -> bool {
+    !phys_kbd && !open()
+}
+
 mod catalog;
 mod favorites;
 mod filter;
@@ -147,7 +165,7 @@ pub use pins_io::{start_pin, start_pinned, start_toggle};
 pub(in crate::fly) use favorites::{FAV_H, FAV_N, FAV_ROW, fav_on, favorites, favs_lead};
 pub(in crate::fly) use filter::{EnterHover, EnterTarget, arrow_row, clear_windows_recent, enter_choice, filtered, note_windows_recent_launch};
 pub(in crate::fly) use layout::{FOLDER_HALF_ICON, LINK_H, LINK_PAD, SIDE_W, Seg, app_rect, cap_h, fav_h, fav_y, foot, grid, is_open_folder_child, link_go, links, links_on, list_right, list_y, mac_search_rects, refresh_phys_kbd, scroll_max, show_start_kbd, show_start_search, start_h, start_kbd_rect, start_rows, start_search_rect, start_step, start_top, start_w, store_on, win7_links};
-pub(in crate::fly) use pins_io::{find_loose_exes, on_files, pinned_load, save_pins};
+pub(in crate::fly) use pins_io::{find_loose_exes, on_files, pinned_load, same_start_app, save_pins};
 #[cfg(test)]
 pub(in crate::fly) use pins_io::score;
 #[cfg(test)]

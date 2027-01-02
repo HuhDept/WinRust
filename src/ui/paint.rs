@@ -45,11 +45,10 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     }
     footer(&ui, &st, hover);
 
-    if VIEW_MODE.get() == ViewMode::Desktop {
-        if let Some(i) = INFO_OPEN.get() {
+    if VIEW_MODE.get() == ViewMode::Desktop
+        && let Some(i) = INFO_OPEN.get() {
             paint_popover(&ui, i, hover);
         }
-    }
 
     // confirmation dialog over the dimmed window
     let dialog = DIALOG.with_borrow(|d| d.as_ref().map(|d| (d.title.clone(), d.text.clone(), d.ok.clone(), d.danger)));
@@ -139,7 +138,10 @@ pub(crate) unsafe fn footer(ui: &Ui, s: &State, hover: Option<usize>) {
                 ui.text(tr!("installer.shortcuts"), shortcuts_box(), 13.0, 600, link(ID_SHORTCUTS), left);
             }
         }
-        0 => ui.text(tr!("installer.try_for_15_minutes_without_installing"), wide_link_box(), 13.0, 600, link(ID_TRY), left),
+        0 => if let Some(i) = trial_component(s.upd) {
+            let label = format!("{}: {}", PLUGINS[i].title.get(), tr!("installer.try_for_15_minutes_without_installing"));
+            ui.text(&label, wide_link_box(), 13.0, 600, link(ID_TRY), left);
+        },
         3 if show_default_link() => ui.text(tr!("installer.make_winrust_notepad_the_default_app"), wide_link_box(), 13.0, 600, link(ID_DEFAULT_APPS), left),
         _ => {}
     }

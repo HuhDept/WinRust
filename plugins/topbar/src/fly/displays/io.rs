@@ -63,41 +63,85 @@ fn write_level(id: isize, kind: Option<bool>, level: i32) {
     }
 }
 
+impl WriteQueue {
+    fn submit(&mut self, items: Vec<PendingWrite>, start: impl FnOnce() -> bool) -> bool {
+        for item in items {
+            if let Some(old) = self.pending.iter_mut().find(|p| p.id == item.id) {
+                *old = item;
+            } else {
+                self.pending.push(item);
+            }
+        }
+        if !self.running {
+            // The new worker takes the same lock before draining the first batch.
+            self.running = start();
+            if !self.running {
+                self.pending.clear();
+            }
+        }
+        self.running
+    }
+}
+
 pub(super) fn queue_writes(items: Vec<PendingWrite>) {
     if items.is_empty() {
         return;
     }
-    let spawn = {
-        let mut q = WRITES.lock().unwrap_or_else(|e| e.into_inner());
-        for item in items {
-            if let Some(old) = q.pending.iter_mut().find(|p| p.id == item.id) {
-                old.kind = item.kind;
-                old.level = item.level;
-            } else {
-                q.pending.push(item);
+    let accepted = WRITES.lock().unwrap_or_else(|e| e.into_inner())
+        .submit(items, || crate::shared::spawn(write_levels));
+    if !accepted {
+        wake_reads(BRIGHTNESS_CHANGED);
+    }
+}
+
+pub(super) fn writing() -> bool {
+    WRITES.lock().unwrap_or_else(|e| e.into_inner()).running
+}
+
+fn write_levels() {
+    loop {
+        let batch = {
+            let mut q = WRITES.lock().unwrap_or_else(|e| e.into_inner());
+            if q.pending.is_empty() {
+                q.running = false;
+                break;
             }
+            std::mem::take(&mut q.pending)
+        };
+        for item in batch {
+            write_level(item.id, item.kind, item.level);
         }
-        if q.running {
-            false
-        } else {
-            q.running = true;
-            true
+    }
+    wake_reads(BRIGHTNESS_CHANGED);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn write(id: isize, level: i32) -> PendingWrite {
+        PendingWrite { id, kind: None, level }
+    }
+
+    #[test]
+    fn failed_start_drops_stale_levels_and_allows_retry() {
+        let mut q = WriteQueue { running: false, pending: vec![] };
+        assert!(!q.submit(vec![write(1, 25)], || false));
+        assert!(!q.running && q.pending.is_empty());
+        assert!(q.submit(vec![write(2, 70)], || true));
+        assert!(q.running);
+        assert_eq!(q.pending.len(), 1);
+        assert_eq!((q.pending[0].id, q.pending[0].level), (2, 70));
+    }
+
+    #[test]
+    fn active_worker_coalesces_each_monitor_independently() {
+        let mut q = WriteQueue { running: false, pending: vec![] };
+        assert!(q.submit(vec![write(1, 10), write(2, 75)], || true));
+        for n in 11..=100 {
+            assert!(q.submit(vec![write(1, n)], || panic!("duplicate worker")));
         }
-    };
-    if spawn {
-        crate::shared::spawn(|| loop {
-            let batch = {
-                let mut q = WRITES.lock().unwrap_or_else(|e| e.into_inner());
-                if q.pending.is_empty() {
-                    q.running = false;
-                    return;
-                }
-                std::mem::take(&mut q.pending)
-            };
-            for item in batch {
-                write_level(item.id, item.kind, item.level);
-            }
-            wake_reads(BRIGHTNESS_CHANGED);
-        });
+        assert_eq!(q.pending.len(), 2);
+        assert_eq!((q.pending[0].level, q.pending[1].level), (100, 75));
     }
 }

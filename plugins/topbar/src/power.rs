@@ -62,11 +62,10 @@ mod tests {
             let cell = |x, w| RECT { left: x, right: x + w, top: 4, bottom: 52 };
             let f = bar_fonts()[2];
             let prev = SelectObject(dc, f);
-            let draw = |px| {
+            let draw_nav = |px| {
                 set(Opt::NavigationIconPx, px);
                 fill(dc, client, pal().bg, 0);
                 paint_lead(dc, &l, NONE, f, cell);
-                paint_power(dc, &l, NONE, f, cell);
                 let span = |r: RECT| {
                     let bg = GetPixel(dc, r.left, 6);
                     let mut cols = (r.left..r.right).filter(|&x| (6..50).any(|y| GetPixel(dc, x, y) != bg));
@@ -74,25 +73,42 @@ mod tests {
                     cols.next_back().unwrap_or(first) - first + 1
                 };
                 [span(cell(l.gear_x, GEAR_X.1)), span(cell(l.lead_pos(SEARCH).unwrap(), l.bw)),
-                    span(cell(l.lead_pos(TASKVIEW).unwrap(), l.bw)), span(cell(l.lead_pos(TRASH).unwrap(), l.bw)),
-                    span(cell(l.power.0 + 3, 26))]
+                    span(cell(l.lead_pos(TASKVIEW).unwrap(), l.bw)), span(cell(l.lead_pos(TRASH).unwrap(), l.bw))]
             };
-            let auto = draw(0);
-            let small = draw(16);
-            let large = draw(32);
-            let reset = draw(0);
+            let auto = draw_nav(0);
+            let small = draw_nav(16);
+            let large = draw_nav(32);
+            let reset = draw_nav(0);
+            // The power group follows the tray icon size, not the app/navigation icon size.
+            let draw_power = |tray_px, nav_px| {
+                set(Opt::TrayIconPx, tray_px);
+                set(Opt::NavigationIconPx, nav_px);
+                fill(dc, client, pal().bg, 0);
+                paint_power(dc, &l, NONE, f, cell);
+                let bg = GetPixel(dc, l.power.0 + 3, 6);
+                let mut cols = (l.power.0 + 3..l.power.0 + 29).filter(|&x| (6..50).any(|y| GetPixel(dc, x, y) != bg));
+                let first = cols.next().expect("missing power icon");
+                cols.next_back().unwrap_or(first) - first + 1
+            };
+            let power_22_auto = draw_power(22, 0);
+            let power_22_nav = draw_power(22, 32);
+            let power_16 = draw_power(0, 32);
+            let power_22 = draw_power(22, 0);
             SelectObject(dc, prev);
             SelectObject(dc, old);
             DeleteObject(bitmap);
             DeleteDC(dc);
-            eprintln!("gear/search/task view/recycle bin/power: {small:?} <= {auto:?} < {large:?}, tray: {tray:?}");
+            eprintln!("gear/search/task view/recycle bin: {small:?} <= {auto:?} < {large:?}, power: 16px={power_16}, 22px={power_22}, tray: {tray:?}");
             assert_eq!(auto, reset);
             // "Use Icons" is proportional to the Icons percentage (16..24 logical px), so it stays
             // between the smallest and largest fixed choices whatever the machine's Icons setting is.
             assert!(auto.into_iter().zip(small).all(|(a, s)| a >= s));
             assert!(large.into_iter().zip(auto).all(|(l, a)| l >= a));
-            assert!(large[1] > auto[1] && large[2] > auto[2]); // Search and Task View cells fit a 32 px glyph; the power cell clamps
+            assert!(large[1] > auto[1] && large[2] > auto[2]); // Search and Task View cells fit a 32 px glyph
             assert_eq!(tray, [22, 22]);
+            assert_eq!(power_22_auto, power_22_nav);
+            assert_eq!(power_22, power_22_auto);
+            assert!(power_22 >= power_16);
 
             // Network, volume and battery stand next to the tray icons and have their size, whatever "Icons" says.
             assert_eq!(tray_grid::glyph_px_for_dpi(display_scale(), tray_grid::metrics().icon), 22);

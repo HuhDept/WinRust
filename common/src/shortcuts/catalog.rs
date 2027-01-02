@@ -221,11 +221,10 @@ pub fn parse_table(text: &str) -> Table {
             continue;
         }
         let Some((id, v)) = l.split_once('=') else { continue };
-        if let Some(a) = ALL.into_iter().find(|a| a.id() == id.trim()) {
-            if let Some(s) = Shortcut::parse(v, a.global()) {
+        if let Some(a) = ALL.into_iter().find(|a| a.id() == id.trim())
+            && let Some(s) = Shortcut::parse(v, a.global()) {
                 t[a as usize] = s;
             }
-        }
     }
     t
 }

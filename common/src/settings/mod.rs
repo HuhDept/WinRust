@@ -3,6 +3,7 @@
 //! start Explorer for as long as Settings is open, then end it again, which keeps the RAM saving. Done on a background thread:
 //! it waits for processes, a hook or UI thread must not. Shared by Win+I (reshell) and the topbar's menus.
 mod explorer;
+pub mod index;
 mod tray;
 
 /// WinRust created this volatile marker to suppress an autostart pass.
@@ -230,12 +231,11 @@ fn open_with(uri: &str, trigger: Trigger) {
         return;
     }
     // run() ends the desktop, so the desktop cannot run it itself: it died half way, with a black screen left (#412)
-    if has_desktop(std::process::id()) {
-        if let Ok(me) = std::env::current_exe() {
+    if has_desktop(std::process::id())
+        && let Ok(me) = std::env::current_exe() {
             let _ = Command::new(me).args(["--settings", uri]).stdin(Stdio::null()).spawn();
             return;
         }
-    }
     let uri = uri.to_string();
     let _ = std::thread::Builder::new().spawn(move || run(&uri)); // shortcut: dies with the host process, which is long-lived (reshell, topbar)
 }

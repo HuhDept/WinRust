@@ -10,6 +10,7 @@ mod paint;
 mod window;
 mod input;
 mod motion;
+mod target;
 use layout::*;
 
 const EXIT: usize = PAGE_KEYS.len();
@@ -19,6 +20,8 @@ const SHOW_ALL: usize = N; // context-menu command, never a focusable cell
 const REOPEN: u32 = WM_APP + 0x513;
 const SHORTCUT: u32 = WM_APP + 0x514;
 const COPY_APP_SEARCH: usize = 0x5752_4150;
+const COPY_SETTING: usize = 0x5752_5345;
+const OPEN_WANTED: u32 = WM_APP + 0x515;
 const PROP: &str = "WinRust.Settings.Mini.v2";
 
 #[derive(Clone,Copy,Default,Debug,PartialEq,Eq)]
@@ -52,6 +55,7 @@ thread_local! {
     static LAST: Cell<Option<(i32,i32)>> = const { Cell::new(None) };
     static PRESS: Cell<Option<usize>> = const { Cell::new(None) };
     static DISPLAY_DIRTY: Cell<bool> = const { Cell::new(false) };
+    static WANTED: Cell<Option<find::Hit>> = const { Cell::new(None) };
     static SWITCHING: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -101,12 +105,11 @@ pub(crate) unsafe fn restore_mini(hwnd: HWND) { unsafe { window::collapse(hwnd, 
 
 pub(crate) unsafe fn startup(hwnd: HWND, show: SHOW_WINDOW_CMD) {
     unsafe { restore_mini(hwnd); }
-    if show == SW_SHOWMAXIMIZED {
-        if let Some((mut wp, client)) = SAVED.get() {
+    if show == SW_SHOWMAXIMIZED
+        && let Some((mut wp, client)) = SAVED.get() {
             wp.showCmd = SW_SHOWMAXIMIZED as u32;
             SAVED.set(Some((wp, client)));
         }
-    }
 }
 
 pub(crate) unsafe fn register(hwnd: HWND) {
@@ -115,7 +118,7 @@ pub(crate) unsafe fn register(hwnd: HWND) {
 
 /// A second launch only focuses the window and restarts the pulse. Page links
 /// carry an index, never an address in another process.
-pub(crate) unsafe fn reuse(old: HWND, page: Option<usize>, app_query: Option<&str>, find_bt: bool) -> bool {
+pub(crate) unsafe fn reuse(old: HWND, page: Option<usize>, app_query: Option<&str>, find_bt: bool, setting: Option<&str>) -> bool {
     unsafe {
         let ours = !GetPropW(old,wide(PROP).as_ptr()).is_null();
         if !ours && page.is_some() { return false; }
@@ -123,20 +126,9 @@ pub(crate) unsafe fn reuse(old: HWND, page: Option<usize>, app_query: Option<&st
         let popup = GetLastActivePopup(old);
         winrust_common::fg::force(popup);
         if ours && popup == old && IsWindowEnabled(old)!=0 {
-            if let Some(q) = app_query.filter(|q| page == Some(APPS_PAGE) && !q.is_empty()) {
-                let bytes = q.as_bytes();
-                if let Ok(cb) = u32::try_from(bytes.len()) {
-                    let cds = windows_sys::Win32::System::DataExchange::COPYDATASTRUCT {
-                        dwData: COPY_APP_SEARCH,
-                        cbData: cb,
-                        lpData: bytes.as_ptr() as *mut _,
-                    };
-                    let mut res = 0usize;
-                    if SendMessageTimeoutW(old, WM_COPYDATA, 0, (&raw const cds) as LPARAM, SMTO_ABORTIFHUNG | SMTO_NORMAL, 1000, &mut res) != 0 && res != 0 {
-                        return true;
-                    }
-                }
-            }
+            if let Some(q) = app_query.filter(|q| page == Some(APPS_PAGE) && !q.is_empty())
+                && target::send(old, COPY_APP_SEARCH, q) { return true; }
+            if setting.is_some_and(|s| target::send(old, COPY_SETTING, s)) { return true; }
             PostMessageW(old, REOPEN, page.map_or(0, |p| p + 1), find_bt as LPARAM);
         }
         true
@@ -145,6 +137,10 @@ pub(crate) unsafe fn reuse(old: HWND, page: Option<usize>, app_query: Option<&st
 
 fn view_shortcut(own_focus: bool, ctrl: bool, other_modifiers: bool) -> bool {
     own_focus && ctrl && !other_modifiers
+}
+
+fn reopen_focus_search(mini_active: bool, can_switch: bool, pick_open: bool) -> bool {
+    !mini_active && can_switch && !pick_open
 }
 
 pub(crate) unsafe fn shortcut(hwnd: HWND, m: &MSG) -> bool {
@@ -176,15 +172,18 @@ pub(crate) unsafe fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Op
                         find_bluetooth();
                     }
                 }
+                if reopen_focus_search(active(), window::can_switch(hwnd), APP.with_borrow(|a| a.pick.is_some())) {
+                    sidebar::focus_search(hwnd);
+                }
                 if IsIconic(hwnd)==0 && IsWindowVisible(hwnd)!=0 { motion::pulse(hwnd); }
                 return Some(0);
             }
             WM_COPYDATA if lp != 0 => {
                 let cds = std::ptr::read_unaligned(lp as *const windows_sys::Win32::System::DataExchange::COPYDATASTRUCT);
+                if cds.dwData == COPY_SETTING { return Some(target::take(hwnd, target::text(&cds)) as LRESULT); }
                 if cds.dwData == COPY_APP_SEARCH {
-                    if !cds.lpData.is_null() && cds.cbData > 0 && cds.cbData <= 1024 && window::can_switch(hwnd) {
-                        let bytes = std::slice::from_raw_parts(cds.lpData as *const u8, cds.cbData as usize);
-                        if let Some(q) = std::str::from_utf8(bytes).ok().map(normalize_app_query).filter(|s| !s.is_empty()) {
+                    if window::can_switch(hwnd)
+                        && let Some(q) = target::text(&cds).map(normalize_app_query).filter(|s| !s.is_empty()) {
                             if active() {
                                 window::expand(hwnd, Some(APPS_PAGE));
                             } else if APP.with_borrow(|a| a.home || a.page != APPS_PAGE) {
@@ -202,9 +201,12 @@ pub(crate) unsafe fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Op
                             if IsIconic(hwnd)==0 && IsWindowVisible(hwnd)!=0 { motion::pulse(hwnd); }
                             return Some(1);
                         }
-                    }
                     return Some(0);
                 }
+            }
+            OPEN_WANTED => {
+                target::open(hwnd);
+                return Some(0);
             }
             SHORTCUT => {
                 if active() { window::expand(hwnd,None); } else { enter(hwnd); }
@@ -248,7 +250,7 @@ pub(crate) unsafe fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Op
             WM_DISPLAYCHANGE | WM_SETTINGCHANGE => {
                 if !SWITCHING.get() && IsIconic(hwnd)==0 { window::resize(hwnd); }
             }
-            WM_TIMER if wp==2 || wp==FILL_TIMER => {}
+            WM_TIMER if wp==2 || wp==FILL_TIMER || wp==LIST_TIMER => {}
             WM_REFRESH => {
                 // Keep asynchronous results, without rebuilding a hidden overview.
                 if let Some(note) = bt::take_note() {
@@ -297,5 +299,13 @@ mod tests {
         assert!(!view_shortcut(false, true, false));
         assert!(!view_shortcut(true, false, false));
         assert!(!view_shortcut(true, true, true));
+    }
+
+    #[test]
+    fn reopen_focuses_sidebar_search_only_in_unblocked_full_mode() {
+        assert!(reopen_focus_search(false, true, false));
+        assert!(!reopen_focus_search(true, true, false));
+        assert!(!reopen_focus_search(false, false, false));
+        assert!(!reopen_focus_search(false, true, true));
     }
 }

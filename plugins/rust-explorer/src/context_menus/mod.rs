@@ -3,8 +3,12 @@
 
 use super::*;
 
+mod custom;
+pub(crate) mod eject;
+mod image_rotate;
 mod launch;
 mod nav;
+mod send_to;
 pub(crate) mod terminals;
 pub(super) use launch::*;
 pub(super) use nav::*;
@@ -49,68 +53,15 @@ pub(super) fn zip_menu(h: HWND, paths: &[PathBuf], at: Option<POINT>) {
 }
 
 
-/// The short menu for the selection: WinRust's own, so it shows at once. `extra` = the items the long menu has on top,
-/// their labels are reused here. Returns `(picked_id, share_entries, goto_entries)` (id 0: none).
-pub(super) fn quick_menu(h: HWND, paths: &[PathBuf], extra: &[(u32, &str)], shortcut: bool, at: Option<POINT>) -> (u32, Vec<share::ShareEntry>, Vec<goto::GotoEntry>) {
-    let single = paths.len() == 1;
-    unsafe {
-        let m = CreatePopupMenu();
-        let add = |id: u32, glyph: &'static str, label: &str| menu::item(m, id as usize, glyph, label, false);
-        let reuse = |id: u32, glyph: &'static str| if let Some(&(_, label)) = extra.iter().find(|e| e.0 == id) { add(id, glyph, label) };
-        if paths.len() <= MOST || paths.iter().all(|p| p.is_file()) {
-            add(MENU_OPEN, "\u{E8E5}", open_label());
-        }
-        // the short menu lacked what Windows' own offers on programs and scripts (#1376)
-        let link_tgt = if single { link_target(&paths[0]) } else { None };
-        if let [p] = paths {
-            let (run, edit) = script_verbs(p);
-            let run = run || link_tgt.as_deref().is_some_and(|t| t.is_file() && script_verbs(t).0);
-            if run && p.is_file() {
-                add(MENU_RUNAS, "\u{E7EF}", tr!("rust_explorer.run_as_administrator"));
-            }
-            if edit && p.is_file() {
-                add(MENU_EDIT, "\u{E70F}", tr!("rust_explorer.edit_2"));
-            }
-            if p.is_file() && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("ps1")) {
-                add(MENU_PS_RUN, "\u{E756}", tr!("rust_explorer.run_with_powershell"));
-            }
-        }
-        reuse(MENU_OPEN_TAB, "\u{E8A7}");
-        if single && paths[0].is_file() {
-            add(MENU_OPEN_WITH, "\u{E7AC}", tr!("rust_explorer.open_with"));
-        }
-        reuse(MENU_WALLPAPER, "\u{E7F4}");
-        for i in 0..WALLPAPER_SCREENS as u32 { reuse(MENU_WALLPAPER_SCREEN + i, "\u{E7F4}"); }
-        reuse(MENU_LOCATION, "\u{E838}");
-        reuse(MENU_LOCATION_WIN, "\u{E8A7}");
-        menu::sep(m);
-        add(MENU_CUT, "\u{E8C6}", tr!("rust_explorer.cut"));
-        add(MENU_COPY, "\u{E8C8}", tr!("rust_explorer.copy_3"));
-        add(MENU_COPY_PATH, "\u{E71B}", copy_path_label());
-        let share_entries = share::append_submenu(m, paths);
-        let goto_entries = goto::append_submenu(m, paths, None);
-        if shortcut {
-            add(MENU_SHORTCUT, "\u{E71B}", create_shortcut_label()); // Windows' own is in the long menu only (#1888)
-            add(MENU_SHORTCUT_DESKTOP, "\u{E71B}", send_to_desktop_label());
-        }
-        reuse(MENU_RENAME, "\u{E8AC}");
-        menu::item_key(m, MENU_DELETE as usize, "\u{E74D}", delete_label(), 'D');
-        menu::sep(m);
-        reuse(MENU_EXTRACT, "\u{E896}");
-        reuse(MENU_ZIP, "\u{E8B7}");
-        reuse(if extra.iter().any(|e| e.0 == MENU_TERM) { MENU_TERM } else { MENU_CMD }, "\u{E756}");
-        for &(id, label) in extra { if terminals::is_custom_term_id(id) { add(id, "\u{E756}", label); } }
-        reuse(MENU_CODE, "\u{E943}");
-        reuse(MENU_PIN, "\u{E718}");
-        reuse(MENU_START_PIN, "\u{E718}");
-        let _spots = extra.iter().any(|e| e.0 == MENU_LABEL).then(|| labels::append(m, &paths[0]));
-        menu::sep(m);
-        reuse(MENU_CALC_SIZE, "\u{E9D9}");
-        reuse(MENU_CHECKSUM, "\u{E928}");
-        add(MENU_PROPERTIES, "\u{E946}", properties_label());
-        add(MENU_MORE, "\u{E712}", more_label());
-        (menu::track_at(h, m, at) as u32, share_entries, goto_entries)
-    }
+/// The short menu for the selection: WinRust's own, ordered by `%APPDATA%\WinRust\context-menu.txt`.
+fn quick_menu(
+    h: HWND,
+    paths: &[PathBuf],
+    extra: &[(u32, &str)],
+    shortcut: bool,
+    at: Option<POINT>,
+) -> (u32, Vec<share::ShareEntry>, Vec<goto::GotoEntry>, Vec<custom::CustomChoice>, Vec<send_to::SendToEntry>, sh::QuickExtensions) {
+    custom::run_quick_menu(h, paths, extra, shortcut, at)
 }
 
 pub(super) fn rename_label() -> &'static str { tr!("rust_explorer.rename") }
@@ -161,6 +112,22 @@ fn run_verb(h: HWND, path: &Path, verb: &str) {
 fn run_ps(h: HWND, path: &Path) {
     let verb = ps_run_verb(verb_probed(path, "Windows.PowerShell.Run"), verb_probed(path, "0"));
     run_verb(h, path, verb);
+}
+
+/// Checks whether every selected file has a registered Shell "print" verb (deduplicating extensions).
+pub(super) fn can_print_paths(paths: &[PathBuf]) -> bool {
+    if paths.is_empty() || paths.len() > MOST || !paths.iter().all(|p| p.is_file()) {
+        return false;
+    }
+    let mut checked = std::collections::HashSet::new();
+    for p in paths {
+        let Some(ext) = p.extension().and_then(|e| e.to_str()) else { return false };
+        let key = ext.to_ascii_lowercase();
+        if checked.insert(key) && !matches!(verb_probed(p, "print"), VerbProbe::Found) {
+            return false;
+        }
+    }
+    true
 }
 
 /// Whether the Shell's association data for a file type answers for a verb: found, confirmed absent, or not answerable.
@@ -296,18 +263,20 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
     // the shell menu has no Rename here (it needs the shell's own folder view to answer it): the same command as F2
     if !paths.is_empty() { extra.push((MENU_RENAME, rename_label())); }
     // the shell's "Set as desktop background" needs Explorer's own verb handler (#571)
-    if let [p] = paths { if is_wallpaper_image(p) { extra.push((MENU_WALLPAPER, tr!("rust_explorer.set_as_desktop_background"))); } }
+    if let [p] = paths && is_wallpaper_image(p) { extra.push((MENU_WALLPAPER, tr!("rust_explorer.set_as_desktop_background"))); }
     extra.extend(screens.iter().map(|(id, label)| (*id, label.as_str())));
     let pin = match paths { [path] => ui::pin_action(path), _ => None };
     if let Some(action) = pin { extra.push((MENU_PIN, action.label())); }
-    if let [path] = paths { if is_start_pin_candidate(path) { extra.push((MENU_START_PIN, start_pin_label(path))); } }
+    if let [path] = paths && is_start_pin_candidate(path) { extra.push((MENU_START_PIN, start_pin_label(path))); }
     if matches!(paths, [p] if p.is_dir()) { extra.push((MENU_LABEL, labels::menu_label())); }
     if can_calc_folder_sizes(dir) && ST.with_borrow(|st| !folder_names_for(dir, &st.rows, paths).is_empty()) {
         extra.push((MENU_CALC_SIZE, calc_size_label()));
     }
     if matches!(paths, [p] if p.is_file()) { extra.push((MENU_CHECKSUM, checksum::label())); }
+    if matches!(paths, [p] if eject::can_eject(p)) { extra.push((MENU_EJECT, eject::label())); }
+    if !paths.is_empty() && lan_qr::enabled() { extra.push((MENU_LAN_QR, lan_qr::label())); }
     let shell_extra: Vec<(u32, &str)> = if jobs::busy() || paths.iter().any(sh::is_portable) { Vec::new() } else {
-        extra.iter().copied().filter(|&(id, _)| !matches!(id, MENU_SHORTCUT_DESKTOP | MENU_ZIP | MENU_TERM)).collect()
+        extra.iter().copied().filter(|&(id, _)| !matches!(id, MENU_SHORTCUT_DESKTOP | MENU_ZIP | MENU_TERM | MENU_EJECT)).collect()
     };
     let extra = if jobs::busy() || paths.iter().any(sh::is_portable) { &[][..] } else { &extra[..] };
     // where the click was: the long menu opens at the same spot as the short one
@@ -317,10 +286,12 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
         Some(pt)
     });
     // Native Windows menu: keep Shell's layout clean and only inject Explorer-equivalent items unavailable outside IShellView.
+    let mut extensions = sh::QuickExtensions::default();
     let picked = if extra.is_empty() || unsafe { GetKeyState(0x10) } < 0 || full_menu_marker().exists() {
         sh::show(h, paths, &shell_extra, at, true)
     } else {
-        let (id, share_entries, goto_entries) = quick_menu(h, paths, extra, can_make_shortcuts(paths, dir), at);
+        let (id, share_entries, goto_entries, custom_choices, send_to, ext) = quick_menu(h, paths, extra, can_make_shortcuts(paths, dir), at);
+        extensions = ext;
         match id {
             0 => return,
             MENU_MORE => sh::show(h, paths, &shell_extra, at, true),
@@ -329,18 +300,28 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
                 return;
             }
             id if goto::is_goto_id(id) => { goto::execute(h, id, &goto_entries, paths); return; }
+            id if send_to::is_send_to_id(id) => { send_to::execute(h, id, &send_to, paths); return; }
+            id if custom::is_custom_id(id) => { custom::execute(h, id, &custom_choices, paths, here); return; }
             id => Ok(sh::MenuChoice::Custom(id)),
         }
     };
     match picked {
         Ok(sh::MenuChoice::Custom(MENU_OPEN)) => unsafe { open_all(h, paths.iter().map(|p| (p.clone(), p.is_dir())).collect(), false) },
         Ok(sh::MenuChoice::Custom(MENU_OPEN_TAB)) => if let [p] = paths { tab_open(p.clone()); },
+        Ok(sh::MenuChoice::Custom(MENU_EJECT)) => if let [p] = paths { eject::eject(h, p); },
         Ok(sh::MenuChoice::Custom(MENU_OPEN_WITH)) => openwith::open_with(h, &paths[0]),
         Ok(sh::MenuChoice::Custom(MENU_RUNAS)) => crate::actions::run_admin(h, &paths[0], None),
         Ok(sh::MenuChoice::Custom(MENU_EDIT)) => run_verb(h, &paths[0], "edit"),
         Ok(sh::MenuChoice::Custom(MENU_PS_RUN)) => run_ps(h, &paths[0]),
+        Ok(sh::MenuChoice::Custom(MENU_PRINT)) => {
+            for p in &paths[..paths.len().min(MOST)] { run_verb(h, p, "print"); }
+        }
+        Ok(sh::MenuChoice::Custom(id @ (MENU_ROTATE_LEFT | MENU_ROTATE_RIGHT))) => {
+            image_rotate::rotate_images(h, paths.to_vec(), id == MENU_ROTATE_RIGHT);
+        }
         Ok(sh::MenuChoice::Custom(id @ (MENU_CUT | MENU_COPY))) => if let Err(e) = sh::clip_set(h, paths, id == MENU_CUT) { warn(h, &e.message()) },
         Ok(sh::MenuChoice::Custom(MENU_COPY_PATH)) => if let Err(e) = sh::clip_text(h, &path_text(paths)) { warn(h, &e.message()) },
+        Ok(sh::MenuChoice::Custom(MENU_LAN_QR)) => lan_qr::launch_selection(h, dir, own, paths),
         Ok(sh::MenuChoice::Custom(MENU_DELETE)) | Ok(sh::MenuChoice::Delete) => {
             if unsafe { GetKeyState(0x10) } < 0 { delete_permanently(h, paths, true); } else { delete_key(h, paths); }
         }
@@ -348,6 +329,10 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
             let target = match sh::paste_target(dir, paths) { Ok(p) => p, Err(e) => return warn(h, &e.message()) };
             paste_here(h, &target.to_owned());
         }
+        Ok(sh::MenuChoice::Custom(MENU_PASTE)) => match sh::paste_target(dir, paths) {
+            Ok(target) => paste_here(h, &target.to_owned()),
+            Err(e) => warn(h, &e.message()),
+        },
         Ok(sh::MenuChoice::Shell { mutates }) => {
             if mutates { record_unsupported(); }
             after_job(h);
@@ -381,6 +366,11 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
         }
         Ok(sh::MenuChoice::Custom(MENU_LABEL)) => labels::ask(h, &paths[0], at),
         Ok(sh::MenuChoice::Custom(id)) if labels::is_color(id) => labels::pick(h, &paths[0], id),
+        Ok(sh::MenuChoice::Custom(id)) if extensions.is_extension_id(id) => {
+            extensions.invoke(id, h, at, Some(here));
+            record_unsupported();
+            after_job(h);
+        }
         Ok(sh::MenuChoice::Custom(MENU_RENAME)) | Ok(sh::MenuChoice::Rename) => batch_rename::start(h),
         Ok(sh::MenuChoice::Custom(MENU_ZIP)) => {
             let base = if paths.len() == 1 { (if paths[0].is_dir() { paths[0].file_name() } else { paths[0].file_stem() }).unwrap_or_default().to_string_lossy().into_owned() } else { own.file_name().map_or("Archive".into(), |n| n.to_string_lossy().into_owned()) };

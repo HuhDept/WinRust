@@ -38,9 +38,8 @@ pub(crate) unsafe fn desktop_logfont_for_dpi(dpi: u32) -> LOGFONTW {
 
 unsafe fn label_logfont(dpi: u32, query_dpi: u32) -> LOGFONTW {
     let (mut lf, base_face) = SYS_FONT.with_borrow_mut(|slot| {
-        if let Some((cached_dpi, face, lf)) = &*slot {
-            if *cached_dpi == query_dpi { return (*lf, face.clone()); }
-        }
+        if let Some((cached_dpi, face, lf)) = &*slot
+            && *cached_dpi == query_dpi { return (*lf, face.clone()); }
         let mut lf: LOGFONTW = std::mem::zeroed();
         // After switching displays, the implicit system DPI can still be the old one. Request
         // the same DPI we divide by below, so the monitor scale is applied exactly once.
@@ -107,10 +106,10 @@ pub(super) fn font_family_candidates(face: &str) -> Vec<String> {
     for s in [" Text", " Thin"].into_iter().chain(SUFFIXES) {
         let current = out.clone();
         for item in current {
-            if let Some(base) = item.strip_suffix(s).map(str::trim).filter(|b| !b.is_empty()) {
-                if !out.iter().any(|x| x.eq_ignore_ascii_case(base)) {
-                    out.push(base.to_string());
-                }
+            if let Some(base) = item.strip_suffix(s).map(str::trim).filter(|b| !b.is_empty())
+                && !out.iter().any(|x| x.eq_ignore_ascii_case(base))
+            {
+                out.push(base.to_string());
             }
         }
     }
@@ -271,13 +270,12 @@ pub(crate) fn wrap_label(text: &str, max_w: i32, max_lines: usize, measure: &dyn
     }
     let clipped = i < atoms.len();
     if lines.is_empty() { lines.push(String::new()); }
-    if clipped {
-        if let Some(last) = lines.last_mut() {
+    if clipped
+        && let Some(last) = lines.last_mut() {
             let ell = "\u{2026}";
             while !last.is_empty() && measure(&format!("{last}{ell}")) > max_w { last.pop(); }
             last.push_str(ell);
         }
-    }
     lines
 }
 

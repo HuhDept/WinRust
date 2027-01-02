@@ -333,3 +333,13 @@ fn home_end_and_pages_move_the_selection() {
     assert_eq!(jump(&spans, 10, 3, VK_NEXT), 4); // a card taller than the view
     assert_eq!(jump(&spans, 10, 3, VK_PRIOR), 2);
 }
+
+#[test]
+fn paste_skips_force_fg_when_target_is_already_foreground() {
+    let target = 0x1234usize as HWND;
+    let other = 0x5678usize as HWND;
+    assert!(!panel::needs_foreground_restore(target, null_mut()));
+    assert!(!panel::needs_foreground_restore(target, target));
+    assert!(panel::needs_foreground_restore(other, target));
+    assert!(panel::needs_foreground_restore(null_mut(), target));
+}

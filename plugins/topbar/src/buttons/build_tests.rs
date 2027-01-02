@@ -99,3 +99,79 @@ fn file_manager_never_combine_keeps_one_button_per_window() {
         assert!(unpinned[1..].iter().all(|btn| btn.pin.is_none() && btn.wins.len() == 1));
     }
 }
+
+#[test]
+fn proxy_forms_share_the_launcher_pin() {
+    use std::sync::atomic::AtomicU32;
+    use windows_sys::Win32::{
+        System::{StationsAndDesktops::*, Threading::GetCurrentThreadId},
+        UI::Input::Ime::ImmDisableIME,
+    };
+    const CHILD: &str = "WINRUST_5538_BUILD_TEST_CHILD";
+    const TEST: &str = "buttons::build::build_tests::proxy_forms_share_the_launcher_pin";
+
+    // Replacement, options and style are process-wide: isolate them in a dedicated test process.
+    if std::env::var_os(CHILD).is_none() {
+        let profile = std::env::temp_dir().join(format!("winrust-5538-build-test-{}", std::process::id()));
+        assert!(!profile.exists(), "the synthetic profile path must not already exist");
+        let result = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", TEST, "--nocapture"])
+            .env(CHILD, "1").env("APPDATA", &profile).env("LOCALAPPDATA", &profile).env("PROGRAMDATA", &profile).env_remove("WINRUST_STYLE")
+            .output().unwrap();
+        eprintln!("{}", String::from_utf8_lossy(&result.stdout));
+        eprintln!("{}", String::from_utf8_lossy(&result.stderr));
+        assert!(result.status.success() && String::from_utf8_lossy(&result.stdout).contains("1 passed"),
+            "{}\n{}", String::from_utf8_lossy(&result.stdout), String::from_utf8_lossy(&result.stderr));
+        return;
+    }
+
+    unsafe {
+        // Real Win32 class, titles and HWNDs on an isolated desktop, but no real Explorer, path or shortcut.
+        let original = GetThreadDesktop(GetCurrentThreadId());
+        let desk_name = wide(&format!("WinRust5538Test-{}", std::process::id()));
+        let desk = CreateDesktopW(desk_name.as_ptr(), null(), null(), 0,
+            DESKTOP_CREATEWINDOW | DESKTOP_READOBJECTS | DESKTOP_WRITEOBJECTS, null());
+        assert!(!desk.is_null());
+        assert_ne!(SetThreadDesktop(desk), 0);
+        ImmDisableIME(GetCurrentThreadId());
+        let hi = GetModuleHandleW(null());
+        use windows::Win32::{Foundation::{HWND as WHWND, PROPERTYKEY}, System::Com::StructuredStorage::PROPVARIANT,
+            UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow}};
+        let class = wide("Static");
+        let window = |parent, style| CreateWindowExW(0, class.as_ptr(), wide("Fixture").as_ptr(), style,
+            0, 0, 320, 200, parent, null_mut(), hi, null());
+        let owner = window(null_mut(), WS_OVERLAPPEDWINDOW);
+        let form = || window(owner, WS_OVERLAPPEDWINDOW | WS_VISIBLE);
+        let (a, b, other) = (form(), form(), form());
+        assert!([owner, a, b, other].iter().all(|h| !h.is_null()));
+        let key = PROPERTYKEY { fmtid: windows::core::GUID::from_u128(0x9F4C2855_9F79_4B39_A8D0_E1D42DE1D5F3), pid: 5 };
+        let set_id = |w, value: PROPVARIANT| {
+            let store: IPropertyStore = SHGetPropertyStoreForWindow(WHWND(w)).unwrap();
+            store.SetValue(&key, &value).unwrap();
+        };
+        set_id(owner, PROPVARIANT::from("Fixture.Launcher"));
+        set_id(other, PROPVARIANT::from("Fixture.Other"));
+        assert!(win_aumid(a).is_empty() && win_aumid(b).is_empty());
+        assert!(crate::options::OPT_VALS.set(std::array::from_fn(|_| AtomicU32::new(0))).is_ok());
+        i18n::style::set_own_style(i18n::style::OwnStyle::Fixed(Style::Win11Light));
+        PINS.set(vec![Pin { lnk: wide("fixture.lnk"), target: "launcher.exe".into(), args: String::new(),
+            aumid: "fixture.launcher".into(), icon: LoadIconW(null_mut(), IDI_APPLICATION), file_manager: false }]);
+        let grouped = build_buttons(vec![a, b]);
+        let separate = build_buttons(vec![a, b, other]);
+        opt_vals()[Opt::NeverCombine as usize].store(1, Relaxed);
+        let split = build_buttons(vec![a, b]);
+        for (label, buttons) in [("Group two forms", &grouped), ("Add different ID", &separate), ("Never combine", &split)] {
+            eprintln!("{label:18} | buttons: {} | windows on launcher: {}", buttons.len() - 1, buttons[1].wins.len());
+        }
+        set_id(other, PROPVARIANT::default());
+        set_id(owner, PROPVARIANT::default());
+        DestroyWindow(owner);
+        SetThreadDesktop(original);
+        CloseDesktop(desk);
+        assert_eq!(grouped.len(), 2);
+        assert_eq!(grouped[1].wins, [a, b]);
+        assert_eq!(separate.len(), 3);
+        assert_eq!(separate[2].wins, [other]);
+        assert_eq!(split.len(), 3);
+    }
+}

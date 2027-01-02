@@ -171,8 +171,8 @@ unsafe fn tick(hw: HWND) -> bool {
         let cancelled = jobs::last_cancelled();
         let last = jobs::finished();
         SNAP.with_borrow_mut(|s| {
-            if let Some(snap) = s.as_mut() {
-                if !snap.done {
+            if let Some(snap) = s.as_mut()
+                && !snap.done {
                     if let Some(f) = last {
                         // the job's real final counts: the dialog may never have polled it while it ran
                         snap.what = f.what;
@@ -193,7 +193,6 @@ unsafe fn tick(hw: HWND) -> bool {
                     snap.speed = 0;
                     changed = true;
                 }
-            }
         });
         changed
     }

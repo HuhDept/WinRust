@@ -1,11 +1,13 @@
 //! Instant rows of the search card, shown above the file results: a calculator, Windows tools and settings by name, the
-//! commands of the user's mods, `kill <name>` for running programs. A row is one string
+//! commands of the user's mods, single settings of WinRust Settings, `kill <name>` for running programs. A row is one string
 //! "\u{1}title\u{1}subtitle\u{1}glyph\u{1}action" so it travels in the same list as the file paths.
 use winrust_common::{mods::{self, Mod}, tr, trf};
 
 pub const TAG: char = '\u{1}';
 /// The command of a script mod's hotkey or search command: "rhai:<script>:<h|c><index>" (rs-launcher calls the closure).
 pub const SCRIPT: &str = "rhai:";
+/// Opens WinRust Settings on one setting: "setting:<its line of the list>".
+pub const SETTING: &str = "setting:";
 
 pub fn row(title: &str, sub: &str, glyph: &str, act: &str) -> String {
     // the fields come from mods too: a TAG inside one would shift the next into the action
@@ -121,11 +123,28 @@ fn answers_direct<F: FnOnce() -> Vec<(u32, String)>>(q: &str, mods: &[Mod], proc
     v
 }
 
-/// A store action: (install?, checked by a moderator?, file) from "modadd:v:file" / "moddel:u:file" (the store window).
-pub fn store_act(act: &str) -> Option<(bool, bool, &str)> {
-    let (add, rest) = act.strip_prefix("modadd:").map(|r| (true, r)).or_else(|| act.strip_prefix("moddel:").map(|r| (false, r)))?;
-    let (v, file) = rest.split_once(':')?;
-    Some((add, v == "v", file))
+/// Rows of single settings of WinRust Settings, by name; also when they are typed in the wrong keyboard layout.
+pub fn settings(q: &str) -> Vec<String> {
+    use winrust_common::{search::flip_layout, settings::index};
+    if !long_enough(q) {
+        return vec![];
+    }
+    let list = index::load(winrust_common::lang!());
+    let mut found = index::find(list.clone(), q, 3);
+    if found.is_empty() {
+        found = index::find(list, &flip_layout(q), 3);
+    }
+    found.iter().map(setting_row).collect()
+}
+
+/// Three characters, or two of a script that writes a word with them (Chinese, Japanese, Korean).
+fn long_enough(q: &str) -> bool {
+    let n = q.trim().chars().count();
+    n > 2 || n == 2 && q.trim().chars().all(|c| c >= '\u{2e80}')
+}
+
+fn setting_row(e: &winrust_common::settings::index::Entry) -> String {
+    row(&e.name, &e.place(), "\u{E713}", &format!("{SETTING}{}", e.line()))
 }
 
 /// "mods" in the search card: the store opens in its own window; the folder and the how-to are one Enter away too.
@@ -323,6 +342,17 @@ mod tests {
     }
 
     #[test]
+    fn a_setting_shows_where_it_is_and_opens_by_its_line() {
+        use winrust_common::settings::index::Entry;
+        let e = Entry { page: "display".into(), title: "Display".into(), card: String::new(), section: "Colour".into(), name: "Night light".into() };
+        let r = setting_row(&e);
+        let (title, sub, _, act) = split(&r).unwrap();
+        assert_eq!((title, sub), ("Night light", "Display  ·  Colour"));
+        assert_eq!(act.strip_prefix(SETTING).and_then(Entry::parse), Some(e));
+        assert!(["son", "声音", "звук"].into_iter().all(long_enough) && ![" so ", "зв", "声", ""].into_iter().any(long_enough));
+    }
+
+    #[test]
     fn two_ideograph_localized_tool_queries() {
         use winrust_common::Lang;
         let simplified = "\u{7ec8}\u{7aef}";
@@ -371,8 +401,6 @@ mod tests {
         assert!(!acts("modem").contains(&"store".to_string()), "only the whole word opens the store");
         assert!(!acts("store hours").contains(&"store".to_string()), "a longer query looks for a file");
         assert_ne!(acts("report 2024"), acts("report"));
-        assert_eq!(store_act("moddel:v:a.rhai"), Some((false, true, "a.rhai")));
-        assert_eq!(store_act("run:x"), None);
     }
 
     #[test]

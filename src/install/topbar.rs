@@ -202,12 +202,12 @@ pub(crate) fn bar_install() -> Result<(), String> {
             reg_add_str(RUN_KEY, "topbar", &format!("\"{}\"", dst.display()))?;
             let _ = winrust_common::launch::program(&dst.to_string_lossy()); // normal user token, like rs-launcher
         }
+        clear_topbar_pause_state();
         lyrics_install(d);
-        if feeds_hidden() {
-            if let Ok(j) = topbar_journal() {
+        if feeds_hidden()
+            && let Ok(j) = topbar_journal() {
                 soft("feeds-policy", apply_feeds_policy(&j));
             }
-        }
         soft(tr!("installer.powershell_profile_was_not_written"), profile_install()); // a shell nicety, must not fail the bar install
         Ok(())
     })
@@ -225,8 +225,11 @@ fn unblock_start() {
 }
 
 pub(crate) fn bar_uninstall() -> Result<(), String> {
-    if rx_installed() {
-        return Err(tr!("installer.uninstall_the_explorer_replacement_rust").into());
+    // Teardown order: stop rs-shell & rs-desktop first (prevents watchdog respawning topbar),
+    // then stop topbar and wait for exit, and ONLY THEN start Explorer so topbar cannot flip
+    // Explorer's new Shell_TrayWnd into auto-hide before --restore (#5485, #5563).
+    if rx_shell_replaced() {
+        rx_stop_shell_overlay()?;
     }
     let journal = topbar_journal().ok();
     let feeds_restored = match journal.as_ref() {
@@ -247,6 +250,19 @@ pub(crate) fn bar_uninstall() -> Result<(), String> {
     let _ = crate::task::delete("reshell");
     let _ = run("taskkill", &["/f", "/im", "reshell.exe"]);
     let _ = run("taskkill", &["/f", "/im", "topbar.exe"]);
+    let mut tb_alive = !winrust_common::proc::pids("topbar.exe").is_empty();
+    for _ in 0..20 {
+        if !tb_alive {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        tb_alive = !winrust_common::proc::pids("topbar.exe").is_empty();
+    }
+    let tb_stop = if tb_alive {
+        Err("topbar.exe did not exit before restoring Windows Explorer".into())
+    } else {
+        Ok(())
+    };
     winrust_common::calm::wake_all(); // the bar was the one to wake the programs it had slowed
     // give Windows back the light/dark setting the Caelestia style changed
     let bar = bar_dir().join("topbar.exe");
@@ -285,17 +301,46 @@ pub(crate) fn bar_uninstall() -> Result<(), String> {
     soft("PowerShell profile", profile_uninstall());
     // Hook settings must not keep pointing to an exe that is about to go. Runs as the session user (their settings.json).
     let exe = bar_dir().join("topbar.exe");
-    if exe.is_file() {
-        let _ = winrust_common::launch::session_user_args_wait(&exe, &["--claude-hooks", "off"], std::time::Duration::from_secs(5));
+    if exe.is_file()
+        && matches!(
+            winrust_common::launch::session_user_args_wait_outcome(&exe, &["--claude-hooks", "off"], std::time::Duration::from_secs(5)),
+            winrust_common::launch::SessionWaitOutcome::TimedOut
+        )
+    {
+        WARN.lock().unwrap().push("topbar --claude-hooks off timed out".into());
+    }
+    if tb_stop.is_ok() {
+        winrust_common::settings::ensure_explorer_shell();
     }
     let exe = bar_dir().join("topbar.exe"); // a killed bar cannot restore the taskbar itself
-    let r = if exe.is_file() { run(exe.to_str().unwrap(), &["--restore"]) } else { Ok(()) };
-    if !rx_dir().join("rust-explorer.exe").is_file() {
-        winrust_common::settings::ensure_explorer_shell(); // with rust-explorer still there, rs-shell keeps the session
+    let restore_res = if exe.is_file() {
+        resolve_restore_outcome(
+            winrust_common::launch::session_user_args_wait_outcome(&exe, &["--restore"], std::time::Duration::from_secs(10)),
+            || run(exe.to_str().unwrap(), &["--restore"]),
+        )
+    } else {
+        Ok(())
+    };
+    let mut explorer_ok = winrust_common::settings::explorer_ready();
+    let mut tray_vis = native_tray_visible();
+    for attempt in 0..20 {
+        if explorer_ok && tray_vis {
+            break;
+        }
+        if explorer_ok && !tray_vis && matches!(attempt, 0 | 10) {
+            show_native_tray_and_announce();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        explorer_ok = winrust_common::settings::explorer_ready();
+        tray_vis = native_tray_visible();
     }
-    let r = r.and_then(|()| tool_remove("topbar")); // a failed restore keeps the exe, so the uninstall can be repeated
+    let recovery_res = verify_native_shell_recovery(tb_stop, restore_res, explorer_ok, tray_vis);
+    let r = recovery_res.and_then(|()| tool_remove("topbar")); // keep topbar.exe on failure so uninstall can be retried
     if let Some(ref j) = journal {
         j.finish_if(feeds_restored && r.is_ok() && !bar_dir().join("topbar.exe").is_file());
+    }
+    if r.is_ok() {
+        clear_topbar_pause_state();
     }
     cleaner_release(tm_dir().join("rtaskmgr-win32.exe").is_file());
     r

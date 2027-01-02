@@ -77,6 +77,11 @@ pub(in crate::fly::draw) unsafe fn paint_quick(dc: HDC, k: Kind, w: i32, h: i32,
                 text(dc, sub, r(tl + left, tt + 62, tl + 100, tt + 76), state, DT_LEFT);
             }
         }
+        if let Some(&(rc, a)) = rs.iter().find(|(_,a)| *a == Act::ExpandQuick) {
+            g(a,rc,pal().bg,pal().hover,sc(10));
+            SelectObject(dc,f_gs);
+            text(dc, if fold::expanded() { "\u{E70D}" } else { "\u{E712}" }, rc, pal().text, DT_CENTER);
+        }
         // sliders sit together on one card
         let n = sliders();
         let sl = sl_top();
@@ -138,13 +143,12 @@ pub(in crate::fly::draw) unsafe fn paint_quick(dc: HDC, k: Kind, w: i32, h: i32,
         SelectObject(dc, f_glyph);
         let playing = m.as_ref().is_some_and(|m| m.playing);
         // with a track playing, the play / pause button is the one lit control of the card
-        if let Some((rc, _)) = rs.iter().find(|(_, a)| *a == Act::Media(1)) {
-            if playing {
+        if let Some((rc, _)) = rs.iter().find(|(_, a)| *a == Act::Media(1))
+            && playing {
                 let (cx, cy) = ((rc.left + rc.right) / 2, (rc.top + rc.bottom) / 2);
                 let d = sc(15);
                 fill(dc, RECT { left: cx - d, top: cy - d, right: cx + d, bottom: cy + d }, pal().accent, 2 * d);
             }
-        }
         for (rc, a) in rs.iter().filter(|(_, a)| matches!(a, Act::Media(_))) {
             let Act::Media(j) = *a else { continue };
             if m.is_some() && !(playing && j == 1) {

@@ -14,8 +14,8 @@ use windows_sys::Win32::{
 use winrust_common::tr;
 use crate::{menu, pins, sh};
 
-pub const MENU_GOTO_BASE: u32 = 0x9200;
-const MENU_GOTO_MAX: u32 = 0x93FF;
+pub const MENU_GOTO_BASE: u32 = 0x9700;
+const MENU_GOTO_MAX: u32 = 0x98FF;
 
 #[derive(Clone, Debug)]
 pub enum GotoAction {
@@ -179,8 +179,8 @@ unsafe fn append_drives(sub: HMENU, alloc: &mut MenuAlloc) {
 
 unsafe fn append_footer(sub: HMENU, alloc: &mut MenuAlloc, add_target: Option<(PathBuf, bool)>) {
     unsafe { menu::sep(sub) };
-    if let Some((target_path, is_cur_dir)) = add_target {
-        if let Some(id) = alloc.alloc(GotoAction::AddPath { path: target_path, group: Vec::new() }) {
+    if let Some((target_path, is_cur_dir)) = add_target
+        && let Some(id) = alloc.alloc(GotoAction::AddPath { path: target_path, group: Vec::new() }) {
             let lbl = if is_cur_dir {
                 add_here_label(true)
             } else {
@@ -188,7 +188,6 @@ unsafe fn append_footer(sub: HMENU, alloc: &mut MenuAlloc, add_target: Option<(P
             };
             unsafe { menu::item(sub, id, "\u{E710}", lbl, false) };
         }
-    }
     if let Some(id) = alloc.alloc(GotoAction::OpenConfig) {
         let lbl = tr!("rust_explorer.edit");
         unsafe { menu::item(sub, id, "\u{E70F}", lbl, false) };

@@ -160,11 +160,10 @@ fn is_desktop_removable(path: &str, target: &str, windir: &str, roots: &[&str]) 
         return false;
     }
     let p_norm = norm_path(p);
-    if let Some(folder) = p_norm.split_once(r"\start menu\programs\").and_then(|(_, rest)| rest.split_once('\\')).map(|(f, _)| f) {
-        if WIN_TOOLS_FOLDERS.contains(&folder) || folder == "winrust" {
+    if let Some(folder) = p_norm.split_once(r"\start menu\programs\").and_then(|(_, rest)| rest.split_once('\\')).map(|(f, _)| f)
+        && (WIN_TOOLS_FOLDERS.contains(&folder) || folder == "winrust") {
             return false;
         }
-    }
     let t_norm = norm_path(target);
     for candidate in [p_norm.as_str(), t_norm.as_str()] {
         if !candidate.is_empty() && (is_under_dir(candidate, &windir) || is_winrust_path(candidate, &root_refs)) {

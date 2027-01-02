@@ -15,12 +15,12 @@ The file manager, Recycle Bin and desktop. `main.rs` wires modules, re-exports s
 | `desk_arrow.rs` | Shortcut arrow overlay (`imageres.dll` icon 163 / Windows `Shell Icons` value 29), visibility toggle (`no-shortcut-arrows`), and cross-window live broadcast (#3778, #3949). |
 | `desk_icons.rs` | High-DPI desktop shell icon extraction (SHIL_LARGE / EXTRALARGE / JUMBO with GDI+ bicubic scaling) and translucent drag ghost bitmaps. |
 | `desk_metrics.rs` | Desktop icon metrics: the icon size, the grid cell and the label font, in DIP. |
-| `desktop/` | the desktop: icon options and its background menu (`menu.rs` bridges WinRust's desktop menu with Windows' native desktop background menu via `MENU_MORE` / `MENU_BG_FULL`, keeping `New fence` (`MENU_NEW_FENCE`) and reloading on mutating Shell verbs). |
+| `desktop/` | the desktop: icon options and its background menu (`menu.rs` bridges WinRust's desktop menu with Windows' native desktop background menu via `MENU_MORE` / `MENU_BG_FULL`, keeping `New icon group` (`MENU_NEW_FENCE`) and reloading on mutating Shell verbs). |
 | `details/` | the details pane on the right of the list (`mod.rs`, `snapshot.rs`, `layout.rs`, `paint.rs`, `window.rs`). |
 | `edits.rs` | the subclassed edit boxes. |
 | `exact.rs` | std::fs for files whose name an ordinary path cannot say (`foo.`, `nul`): file jobs use it as `fs`; a row's file is `row_path`, never `dir.join(name)`. |
 | `explorer_pins.rs` | Windows Explorer's pinned Quick access folders, read from its `.automaticDestinations-ms` Jump List (`DestList` stream) so a first run can import them (#1109). |
-| `fences/` | Desktop fences: persistence and lifecycle, selection, layout/drag mechanics, mirrored folders, painting/text, menus and rename, window procedure and OLE drops (split from `fences.rs`). |
+| `fences/` | Desktop icon groups: persistence and lifecycle, selection, layout/drag mechanics, mirrored folders, painting/text, menus and rename, window procedure and OLE drops (split from `fences.rs`). |
 | `finding/` | search, folder sizes, network drives and the pane's "Recent files" (`mod.rs`, `gone.rs`, `indexed.rs` = answers of the rust-search service, on workers, `net.rs`, `lan.rs` = the computers of the Network page, `recent.rs`, `scope.rs`, `local.rs`, `sizes.rs`). |
 | `folders.rs` | what is remembered about each folder: its sort order, its view (a folder without one takes that of the nearest folder above) and how often it is opened (`folders.txt`). |
 | `goto/` | Goto context submenu: hot-reloaded `goto.txt` bookmarks, quick access, drives, and copy/move to favorite folders (`mod.rs`, `config.rs`, `action.rs`). |
@@ -29,12 +29,13 @@ The file manager, Recycle Bin and desktop. `main.rs` wires modules, re-exports s
 | `jobs/` | Background file jobs (`mod.rs`, `walk.rs`, `volume.rs`, `copy.rs`, `delete.rs`, `archive.rs`, `tar_rar.rs`). |
 | `jump_list.rs` | the pinned folders in the taskbar's Jump List (#3238): written at window start and after each change of the pins, on a thread of its own. |
 | `labels.rs` | colour labels of folders (#2191): the file, the menu, the "Favorites" of the left pane. |
+| `lan_qr/` | Opt-in LAN QR local file transfer: HTTP/1.1 server, chunked Store-mode ZIP download, staged uploads with PC Save/Reject, QR encoder, and popup card (`mod.rs`, `net.rs`, `qr.rs`, `session.rs`, `http.rs`, `zip_stream.rs`, `page.rs`, `ui.rs`, `ui_layout.rs`, `ui_paint.rs`). |
 | `layouts/` | desktop icon history, manual checkpoints and undo restore. |
 | `listing/` | reading a folder into rows, sorting and grouping them; `reader.rs` reads away from the UI thread (`start` = the window's first folder, `front` = the tab left in front after one closed, both with an empty "Loading…" list if it takes long; `go`, `go_tab`, `reload`; work that needs the new rows goes into `go_then`/`reload_then`), `refresh.rs` is the 1.5 s poll, takes changed files in place and leaves a folder deleted elsewhere for its nearest parent, `load` reads at once, `relist` lays out the rows already read; `icon_groups.rs` fills the grouped icon view by differences, `pictures/` (`mod.rs`, `cache.rs`, `imagelist.rs`, `inbox.rs`, `later.rs`) drains thumbnails within a 128 MB native backing cap and caches warm/negative results across reloads. Warm pictures have a separate 48 MiB / 2700-picture limit, with less visited folders evicted first. |
 | `main.rs` | module declarations, re-exports and `fn main()`. |
 | `main_helpers.rs` | `namespace_target`, `bin_wanted`, `focus_is_text_input`, `toggle_fullscreen`. |
 | `main_tests.rs` | unit tests moved out of `main.rs`. |
-| `context_menus/` | context menu builders, nav-pane Quick access pin helpers, and terminal/console launchers (`mod.rs`, `launch.rs`, `nav.rs`, `terminals.rs`). Kept separate from `menu/`, which only handles popup rendering. |
+| `context_menus/` | context menu builders, nav-pane Quick access pin helpers, and terminal/console launchers (`mod.rs`, `custom.rs` for `%APPDATA%\WinRust\context-menu.txt` order/custom actions and configured app extension submenus, `eject.rs`, `image_rotate.rs`, `launch.rs`, `nav.rs`, `send_to.rs`, `terminals.rs`). Kept separate from `menu/`, which only handles popup rendering. |
 | `menu/` | owner-draw native popup menu rendering, PNG mask assets, and `#32768` frame trim (`mod.rs`, `assets.rs`, `chrome.rs`, `draw.rs`). Kept separate from `context_menus/`, which builds commands and menus. |
 | `navigate/` | going to folders, the address bar, tabs, views and drive names (`mod.rs`, `view.rs`, `zoom.rs` = frame-paced Ctrl+wheel zoom, `tabs.rs`, `scrolls.rs`, `targets.rs` = names of the places and what is above each, `typed.rs` makes a full path of what is typed there (`..`, `Sub`, `shell:startup`), `ejected.rs` closes the tabs of an ejected drive). |
 | `newfile/` | "New" submenu: registry ShellNew file types with their icons, plus "Shortcut…" (`shortcut.rs`, #1888) and "New file type…". |
@@ -52,7 +53,7 @@ The file manager, Recycle Bin and desktop. `main.rs` wires modules, re-exports s
 | `share/` | The Share submenu: the Windows share dialog, the share window of the program that syncs the files (`cloud.rs`), apps, `share.txt`. |
 | `shellwin.rs` | Makes the file manager findable as a shell window (`SHOpenFolderAndSelectItems`). |
 | `slideshow.rs` | Windows' desktop slideshow (`slideshow.ini`, `Desktop Slideshow` key), moved on by a background thread while Explorer is not the shell (#1934). |
-| `startup.rs` | the command line and handing a folder to an open window. |
+| `startup.rs` | the command line, handing a folder to an open window, `startup/start_dir.rs` (default start folder), and `startup/session.rs` (opt-in tab restore across launches). |
 | `state.rs` | shared types (`Row`, `Hist`, `Tab`, `State`), constants (`MENU_*`, `BIN`) and TLS state. |
 | `thumbicons/` | asynchronous, cached placeholder icons for the thumbnail and grouped icon views (`mod.rs`, `cache.rs`, `queue.rs`: extracts high-DPI shell icons off the UI thread and installs them in paced UI slices). |
 | `thumbq.rs` | which picture of a folder is made next: on-screen rows first, queued + in-flight asks capped at two screenfuls and far asks pruned at each look, so decodes stay demand-paced (#4267; pure, tested). |

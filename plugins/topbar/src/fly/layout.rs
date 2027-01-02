@@ -22,6 +22,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                 let inset = sc(if glass { 12 } else { 10 }); // round buttons on the glass
                 v.push((RECT { left: x, top: mc.top + inset, right: x + sc(36), bottom: mc.bottom - inset }, Act::Media(j)));
             }
+            if fold::more() { v.push((fold::dots(), Act::ExpandQuick)); }
             let mut y = sl_top();
             if BRIGHT.get() >= 0 {
                 v.push((quick_slider_rect(w, y, glass, Act::BrightSlide), Act::BrightSlide));
@@ -67,12 +68,11 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                 v.push((rem_add(w), Act::RemAdd));
                 v.extend((0..page.reminders.0.len()).map(|i| (rem_del(w, i as i32), Act::RemDel(i))));
             }
-            if cm.show_notifs {
-                if let Some(list) = page.notes.as_ref().filter(|l| !l.is_empty()) {
+            if cm.show_notifs
+                && let Some(list) = page.notes.as_ref().filter(|l| !l.is_empty()) {
                     v.push((side_r(w, w - 110, cm.note_y + 6, w - 16, cm.note_y + 34), Act::NoteClear));
                     v.extend(note_cards(list, w).flat_map(|(n, rect, x)| [(rect, Act::NoteOpen(n.id)), (x, Act::Note(n.id))]));
                 }
-            }
             v
         }
         Kind::Night => {
@@ -237,14 +237,12 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                 v.extend(power_rects(cw, h));
                 if show_start_kbd() { v.push((start_kbd_rect(cw), Act::Keyboard)); } // inside the search field, at its right end
                 if fav_on() {
-                    let tw = (cw - 32) / FAV_N as i32;
                     v.extend(favorites().into_iter().enumerate().map(|(j, ai)| {
-                        let (c, top) = ((j % FAV_N) as i32, fav_y() + FAV_ROW * (j / FAV_N) as i32);
-                        (r(16 + tw * c, top + 2, 16 + tw * (c + 1), top + FAV_H - 8), Act::Fav(ai))
+                        (mac_fav_tile_rect(cw, j), Act::Fav(ai))
                     }));
                 }
-                if !crate::mac() && QUERY.with_borrow(|q| q.is_empty()) {
-                    if let Some((og, _, members)) = open_group_snapshot() {
+                if !crate::mac() && QUERY.with_borrow(|q| q.is_empty())
+                    && let Some((og, _, members)) = open_group_snapshot() {
                         let vis_rows = group_visible_rows(h, members.len());
                         let card = group_card_rect(cw, h, members.len());
                         v.push((r(0, 0, cw, h), Act::PinGroupBackdrop));
@@ -256,15 +254,14 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                             }
                         }
                     }
-                }
             }
             if phone::panel_on() {
                 v.push((phone::send_rect(w, h), Act::PhoneSend));
                 v.push((phone::photos_rect(w, h), Act::PhonePhotos));
             }
             // Win7: the open group card lies over the two columns, so its hit rects come last (act_at searches backwards).
-            if crate::start_win7() && QUERY.with_borrow(|q| q.is_empty()) {
-                if let Some((og, _, members)) = open_group_snapshot() {
+            if crate::start_win7() && QUERY.with_borrow(|q| q.is_empty())
+                && let Some((og, _, members)) = open_group_snapshot() {
                     let vis_rows = group_visible_rows(h, members.len());
                     let card = group_card_rect(w, h, members.len());
                     v.push((r(0, 0, w, h), Act::PinGroupBackdrop));
@@ -276,7 +273,6 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                         }
                     }
                 }
-            }
             v
         }
     }

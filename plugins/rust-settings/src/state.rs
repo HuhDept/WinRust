@@ -113,6 +113,7 @@ pub(crate) const COL_MAX: i32 = 860;
 pub(crate) const SIDE: i32 = 264; // the sidebar
 
 pub(crate) const FILL_TIMER: usize = 6;
+pub(crate) const LIST_TIMER: usize = 7; // writes the settings by name, see export.rs
 pub(crate) const MSG_TIMER: usize = 5;
 pub(crate) const MSG_MS: u32 = 2500;
 
@@ -125,4 +126,3 @@ pub(crate) const WM_ASK_DIALOG: u32 = 0x8000 + 11; // WM_APP + 11: show a modal 
 pub(crate) const APP_SEARCH: i32 = 101;
 pub(crate) const EM_LIMITTEXT: u32 = 0xC5;
 pub(crate) const EM_SETSEL: u32 = 0xB1;
-pub(crate) const EM_SETMARGINS: u32 = 0xD3;

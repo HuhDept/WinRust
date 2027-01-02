@@ -21,8 +21,14 @@ unsafe fn power_menu_at(hw: HWND, mut at: POINT, open: impl FnOnce(i32)) {
 }
 
 pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind, x: i32, y: i32) -> LRESULT {
+    if k == Kind::Start && start_drag::active(hw) && matches!(msg, WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_RBUTTONUP) {
+        return 0;
+    }
     match msg {
         WM_MOUSEMOVE => {
+            if k == Kind::Start && start_drag::mouse_move(hw, wp & 1 != 0, (x, y)) {
+                return 0;
+            }
             if k == Kind::Start && ime::mouse_dragging() {
                 if wp & 1 != 0 {
                     ime::mouse_move(x);
@@ -49,15 +55,15 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                     }
                 } else {
                     d.cur = (x, y);
-                    let started = !d.active && drag_crossed(d.down, d.cur);
+                    let started = !d.active && drag_crossed(d.down, d.cur, None);
                     if started {
                         d.active = true;
                     }
                     if d.active {
-                        live_pin_drag(&mut d);
+                        live_pin_drag(hw, &mut d);
                     }
                     PIN_DRAG.set(Some(d));
-                    if started {
+                    if started && GetCapture() != hw {
                         SetCapture(hw); // after PIN_DRAG.set so synchronous WM_CAPTURECHANGED is never overwritten
                     }
                     if d.active {
@@ -123,16 +129,20 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                     SetCapture(hw);
                 } else if a == Act::StartScroll {
                     start_bar::press(hw, y);
+                } else if k == Kind::Start && start_drag::press(hw, a, (x, y)) {
+                    return 0;
                 } else if let Act::PinItem(idx) = a {
-                    if crate::start_win7() {
-                        run_act(a, rc, x);
+                    PIN_DRAG.set(Some(PinDrag { src: PinDragSrc::Top(idx), down: (x, y), cur: (x, y), active: false, dirty: false, pending_reorder: None }));
+                } else if let Act::Fav(ai) = a {
+                    if let Some(pin_idx) = mac_fav_pin_index(ai) {
+                        PIN_DRAG.set(Some(PinDrag { src: PinDragSrc::MacFav { ai, pin_idx }, down: (x, y), cur: (x, y), active: false, dirty: false, pending_reorder: None }));
                     } else {
-                        PIN_DRAG.set(Some(PinDrag { src: PinDragSrc::Top(idx), down: (x, y), cur: (x, y), active: false, dirty: false }));
+                        run_act(a, rc, x);
                     }
                 } else if let Act::PinGroupMember(member) = a {
                     commit_group_rename(hw);
                     if let Some(og) = OPEN_PIN_GROUP.get() {
-                        PIN_DRAG.set(Some(PinDrag { src: PinDragSrc::Member { group: og.idx, member }, down: (x, y), cur: (x, y), active: false, dirty: false }));
+                        PIN_DRAG.set(Some(PinDrag { src: PinDragSrc::Member { group: og.idx, member }, down: (x, y), cur: (x, y), active: false, dirty: false, pending_reorder: None }));
                     }
                 } else {
                     if let Act::StartLetter(i) = a { start_bar::press_letter(hw, i, rc); }
@@ -195,13 +205,15 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
         }
         // a middle click on a window's row closes that window, as on a bar button (#401)
         WM_MBUTTONUP if k == Kind::Menu => {
-            if let Some((rc, Act::Menu(i) | Act::MenuClose(i))) = act_at(k, x, y) {
-                if MITEMS.with_borrow(|m| m.get(i as usize).is_some_and(|it| it.close)) {
+            if let Some((rc, Act::Menu(i) | Act::MenuClose(i))) = act_at(k, x, y)
+                && MITEMS.with_borrow(|m| m.get(i as usize).is_some_and(|it| it.close)) {
                     run_act(Act::MenuClose(i), rc, x);
                 }
-            }
         }
         WM_LBUTTONUP => {
+            if k == Kind::Start && start_drag::release(hw, (x, y)) {
+                return 0;
+            }
             if k == Kind::Start && ime::mouse_dragging() {
                 ime::mouse_up();
                 if GetCapture() == hw { ReleaseCapture(); }
@@ -285,6 +297,7 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
             return DefWindowProcW(hw, msg, wp, lp);
         }
         winrust_common::touch::WM_GESTURE if k == Kind::Start => {
+            start_drag::cancel(hw);
             let step = crate::sc(28).max(1);
             if crate::start_mac() {
                 if let Some(steps) = winrust_common::touch::vertical_pan_steps(hw, lp, step) {
