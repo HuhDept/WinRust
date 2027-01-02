@@ -128,11 +128,11 @@ pub(crate) unsafe fn bring_fast(w: HWND) {
 unsafe fn switch_to(w: HWND, fast: bool) {
     let mut pid = 0u32;
     GetWindowThreadProcessId(w, &mut pid);
-    // Capture fullscreen history on the bar thread (`fullscreen::was_fullscreen` is thread-local).
-    let was_fs = crate::fullscreen::was_fullscreen(w);
+    // Capture shrunk-fullscreen state on the bar thread (`fullscreen::was_fullscreen` is thread-local).
+    let shrunk_fs = super::unpark::shrunk_fullscreen(w);
     if pid == windows_sys::Win32::System::Threading::GetCurrentProcessId() {
         switch::invalidate();
-        return bring_ex(w, fast, was_fs, None); // our own windows take the foreground on the bar's thread (fg::force)
+        return bring_ex(w, fast, shrunk_fs, None); // our own windows take the foreground on the bar's thread (fg::force)
     }
     // One worker thread per click instead of one shared serial queue: previously a single slow window
     // (IsHungAppWindow taking seconds, or a synchronous ShowWindow waiting on D3D restore) blocked every
@@ -141,9 +141,9 @@ unsafe fn switch_to(w: HWND, fast: bool) {
     let raw = w as usize;
     if std::thread::Builder::new().name("switch".into()).spawn(move || unsafe {
         let _guard = guard;
-        bring_ex(raw as HWND, fast, was_fs, _guard.epoch());
+        bring_ex(raw as HWND, fast, shrunk_fs, _guard.epoch());
     }).is_err() {
-        bring_ex(w, fast, was_fs, None);
+        bring_ex(w, fast, shrunk_fs, None);
     }
 }
 

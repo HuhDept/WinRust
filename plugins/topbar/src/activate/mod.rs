@@ -184,9 +184,13 @@ mod tests {
         assert_eq!(restore_plan(false, true, true, 0, 3, false, false), RestorePlan::Restore);
         // iconic window with stale showCmd=3 but neither WPF_RESTORETOMAXIMIZED nor WAS_MAX is not forced maximized
         assert_eq!(restore_plan(true, true, false, 0, 3, true, false), RestorePlan::Restore);
-        // shrunk fullscreen game (#3496) always takes Restore, never Maximize
+        // shrunk bare fullscreen game (#3496) takes Restore when parked off-screen, never Maximize
         assert_eq!(restore_plan(false, true, true, 0x0002, 3, true, true), RestorePlan::Restore);
-        assert_eq!(restore_plan(true, true, true, 0x0002, 2, true, true), RestorePlan::Restore);
+        // iconic WAS_MAX / WPF_RESTORETOMAXIMIZED windows are never demoted out of Maximize (#268)
+        assert_eq!(restore_plan(true, true, true, 0, 2, true, true), RestorePlan::Maximize);
+        assert_eq!(restore_plan(true, true, false, 0x0002, 2, true, true), RestorePlan::Maximize);
+        // framed Visual Studio / browser that previously entered fullscreen still unparks maximized (shrunk_fullscreen=false)
+        assert_eq!(restore_plan(false, true, false, 0x0002, 3, true, false), RestorePlan::Maximize);
     }
 
     #[test]
@@ -362,6 +366,22 @@ mod tests {
             assert!(!still_parked);
             assert!(zoomed);
             assert!(!unpark::is_degenerate_rect(wp.rcNormalPosition), "maximized normal rect must not be a tiny strip: {:?}", (wp.rcNormalPosition.left, wp.rcNormalPosition.top, wp.rcNormalPosition.right, wp.rcNormalPosition.bottom));
+        }
+    }
+
+    #[test]
+    fn bring_ex_foreground_clears_stale_remembered_maximized_state() {
+        let _guard = UNPARK_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        unsafe {
+            let w = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, wide("STATIC").as_ptr(), null(), WS_OVERLAPPEDWINDOW, 40, 40, 320, 240, null_mut(), null_mut(), GetModuleHandleW(null()), null());
+            assert!(!w.is_null());
+            focus::set_maximized(w, true);
+            assert!(focus::has_maximized(w));
+            // `w` is already on-monitor and non-iconic, so `bring_ex` takes `RestorePlan::Foreground` and must clear stale WAS_MAX.
+            restore::bring_ex(w, true, false, None);
+            let still_max = focus::has_maximized(w);
+            DestroyWindow(w);
+            assert!(!still_max, "RestorePlan::Foreground must clear stale WAS_MAX left by an AsyncShow fallback");
         }
     }
 }

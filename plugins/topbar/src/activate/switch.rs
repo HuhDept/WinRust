@@ -46,6 +46,17 @@ impl SwitchState {
         self.seq += 1;
     }
 
+    /// Supersedes active switches (e.g. a synchronous Alt+Tab handoff) and clears any pending cancel on `window`
+    /// so an earlier cancelled restore for `window` yields instead of re-minimizing it.
+    pub(super) fn supersede(&mut self, window: usize) {
+        self.seq += 1;
+        for entry in &mut self.in_flight {
+            if entry.window == window {
+                entry.cancelled = false;
+            }
+        }
+    }
+
     pub(super) fn on_minimize(&mut self, window: usize) {
         self.seq += 1;
         self.cancel(window);
@@ -128,6 +139,11 @@ pub(super) fn begin(window: usize) -> SwitchGuard {
 /// Invalidates every pending switch so it yields instead of stealing focus once ready.
 pub(crate) fn invalidate() {
     lock(&STATE).bump();
+}
+
+/// Invalidates active switches and clears any pending cancel on `window` for a direct Alt+Tab handoff.
+pub(super) fn supersede(window: usize) {
+    lock(&STATE).supersede(window);
 }
 
 pub(super) fn on_minimize(window: usize) {
@@ -408,5 +424,28 @@ mod tests {
         );
         assert!(ran3);
         assert_eq!(*steps3.borrow(), vec!["restore", "repaint", "reminimize"]);
+    }
+
+    #[test]
+    fn supersede_yields_other_switches_and_clears_cancel_on_target() {
+        let mut s = SwitchState::new();
+        let a = Some(s.begin(100));
+        assert!(s.cancel(100));
+        assert_eq!(s.post_restore(a), PostRestore::ReMinimize);
+        let b = Some(s.begin(200));
+        assert!(s.is_active(b));
+
+        // Direct Alt+Tab to window 100 must yield B (no late focus steal) and clear A's cancel (no re-minimize).
+        s.supersede(100);
+        assert!(!s.is_active(b));
+        assert_eq!(s.post_restore(b), PostRestore::Yield);
+        assert!(!s.is_cancelled(a));
+        assert_eq!(s.post_restore(a), PostRestore::Yield);
+
+        // An unrelated window's pending cancel remains intact.
+        let c = Some(s.begin(300));
+        assert!(s.cancel(300));
+        s.supersede(100);
+        assert_eq!(s.post_restore(c), PostRestore::ReMinimize);
     }
 }

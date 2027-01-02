@@ -6,21 +6,23 @@ use super::switch;
 use super::unpark::{
     CardSwitch, MaximizeStrategy, RestorePlan, card_fallback_cmd, card_switch_plan, clamp_placement,
     is_degenerate_rect, maximize_strategy, parked, parked_was_max, place_parked, placement_action,
-    restore_plan, unpark_later,
+    restore_plan, shrunk_fullscreen, unpark_later,
 };
 
 /// Activates (and restores, if needed) an Alt+Tab target through a single path so ordinary minimized windows never
 /// race `ShowWindowAsync` against a second worker restore (#4835, #5597, #4134).
 pub(crate) unsafe fn activate_card(target: HWND) {
+    // Supersede any in-flight worker switch so it cannot steal foreground late or re-minimize `target`.
+    switch::supersede(target as usize);
     let iconic = IsIconic(target) != 0;
     let non_iconic_parked = !iconic && parked(target);
     let hung = IsHungAppWindow(target) != 0;
-    let was_fs = crate::fullscreen::was_fullscreen(target);
+    let shrunk_fs = non_iconic_parked && shrunk_fullscreen(target);
     let mut wp: WINDOWPLACEMENT = zeroed();
     wp.length = size_of::<WINDOWPLACEMENT>() as u32;
     let placed = (iconic || non_iconic_parked) && GetWindowPlacement(target, &mut wp) != 0;
     let remembered = (iconic || non_iconic_parked) && has_maximized(target);
-    match card_switch_plan(iconic, non_iconic_parked, hung, was_fs, remembered, placed, wp.flags) {
+    match card_switch_plan(iconic, non_iconic_parked, hung, shrunk_fs, remembered, placed, wp.flags, wp.showCmd) {
         CardSwitch::Foreground => {
             if SetForegroundWindow(target) == 0 {
                 bring(target);
@@ -50,10 +52,9 @@ pub(crate) unsafe fn restore_card(w: HWND) {
     let mut wp: WINDOWPLACEMENT = zeroed(); wp.length = size_of::<WINDOWPLACEMENT>() as u32;
     let placed = GetWindowPlacement(w, &mut wp) != 0;
     let remembered = take_maximized(w);
-    let was_fs = crate::fullscreen::was_fullscreen(w);
     // A WPF window parked off-screen without WS_MINIMIZE needs placement back on a monitor (#4134); ordinary
-    // minimized windows and shrunk fullscreen games keep the non-blocking ShowWindowAsync path.
-    let parked_card = placed && !was_fs && IsIconic(w) == 0 && parked(w);
+    // minimized windows and currently shrunk bare fullscreen games keep the non-blocking ShowWindowAsync path.
+    let parked_card = placed && IsIconic(w) == 0 && parked(w) && !shrunk_fullscreen(w);
     let was_max = if parked_card { parked_was_max(remembered, wp.flags, wp.showCmd, placed) } else { remembered || (placed && wp.flags & RESTORE_TO_MAX != 0) };
     if parked_card {
         let normal_off = MonitorFromRect(&wp.rcNormalPosition, MONITOR_DEFAULTTONULL).is_null();
@@ -112,14 +113,18 @@ unsafe fn switch_restore(w: HWND, fallback_cmd: i32, fast: bool, epoch: Option<u
     }
     if !is_foreground_or_owned(w) {
         if !fast && IsIconic(w) != 0 {
-            ShowWindow(w, fallback_cmd);
+            if IsHungAppWindow(w) != 0 {
+                ShowWindowAsync(w, fallback_cmd);
+            } else {
+                ShowWindow(w, fallback_cmd);
+            }
         }
         force_fg(w);
     }
     true
 }
 
-pub(super) unsafe fn bring_ex(w: HWND, fast: bool, was_fullscreen: bool, epoch: Option<u64>) {
+pub(super) unsafe fn bring_ex(w: HWND, fast: bool, shrunk_fs: bool, epoch: Option<u64>) {
     // queued on the switch thread, the window may have closed or been minimized/cancelled before its turn came
     if IsWindow(w) == 0 || !switch::is_active(epoch) {
         return;
@@ -143,7 +148,7 @@ pub(super) unsafe fn bring_ex(w: HWND, fast: bool, was_fullscreen: bool, epoch: 
     }
     // Peek `WAS_MAX` instead of consuming up front so a second concurrent restore while `w` is still iconic/parked still sees it.
     let remembered = (iconic || off_screen) && has_maximized(w);
-    let plan = restore_plan(iconic, off_screen, remembered, wp.flags, wp.showCmd, placed, was_fullscreen);
+    let plan = restore_plan(iconic, off_screen, remembered, wp.flags, wp.showCmd, placed, shrunk_fs);
     let repaint = || {
         if remembered && !switch::is_cancelled(epoch) { set_maximized(w, false); }
         nudge_repaint(w);
@@ -161,14 +166,16 @@ pub(super) unsafe fn bring_ex(w: HWND, fast: bool, was_fullscreen: bool, epoch: 
         RestorePlan::Restore => {
             switch::run_restore(
                 epoch,
-                || restore_normal(w, &mut wp, iconic, off_screen, placed, was_fullscreen, fast, epoch),
+                || restore_normal(w, &mut wp, iconic, off_screen, placed, shrunk_fs, fast, epoch),
                 || undo_cancelled_restore(w, remembered),
                 repaint,
                 || {},
             );
         }
         RestorePlan::Foreground => {
-            if GetForegroundWindow() != w && switch::is_active(epoch) {
+            // Clear any stale `WAS_MAX` left over when `activate_card`'s `AsyncShow` finished before this fallback ran.
+            if has_maximized(w) { set_maximized(w, false); }
+            if !is_foreground_or_owned(w) && switch::is_active(epoch) {
                 ensure_foreground(w, epoch);
             }
         }
@@ -182,13 +189,13 @@ unsafe fn restore_normal(
     iconic: bool,
     off_screen: bool,
     placed: bool,
-    was_fullscreen: bool,
+    shrunk_fs: bool,
     fast: bool,
     epoch: Option<u64>,
 ) {
     let normal_off = placed && MonitorFromRect(&wp.rcNormalPosition, MONITOR_DEFAULTTONULL).is_null();
     let normal_usable = placed && !is_degenerate_rect(wp.rcNormalPosition);
-    let (place, clamp) = placement_action(iconic, off_screen, placed, normal_off, normal_usable, was_fullscreen);
+    let (place, clamp) = placement_action(iconic, off_screen, placed, normal_off, normal_usable, shrunk_fs);
     if place {
         if clamp { clamp_placement(&mut wp.rcNormalPosition); }
         wp.showCmd = 1; // SW_SHOWNORMAL: a parked off-monitor window keeps that rect otherwise (#4134)
@@ -198,7 +205,7 @@ unsafe fn restore_normal(
     if !switch_restore(w, SW_RESTORE, fast, epoch) {
         return;
     }
-    if !iconic && off_screen && !was_fullscreen && switch::is_active(epoch) && parked(w) {
+    if !iconic && off_screen && !shrunk_fs && switch::is_active(epoch) && parked(w) {
         ShowWindow(w, SW_RESTORE);
         // A non-iconic parked window ignores SW_RESTORE: place it on the nearest monitor (#4134).
         if parked(w) { place_parked(w, 1); } // SW_SHOWNORMAL
@@ -209,7 +216,7 @@ unsafe fn restore_normal(
 /// Try `force_fg` first, then best-effort `SwitchToThisWindow` if foreground lock kept another window on top.
 unsafe fn ensure_foreground(w: HWND, epoch: Option<u64>) {
     force_fg(w);
-    if GetForegroundWindow() != w && switch::is_active(epoch) && IsWindow(w) != 0 && IsIconic(w) == 0 {
+    if !is_foreground_or_owned(w) && switch::is_active(epoch) && IsWindow(w) != 0 && IsIconic(w) == 0 {
         SwitchToThisWindow(w, 1);
     }
 }

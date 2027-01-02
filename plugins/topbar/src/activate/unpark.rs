@@ -23,6 +23,23 @@ pub(super) fn is_degenerate_rect(r: RECT) -> bool {
     (r.right - r.left) < MIN_NORMAL_W || (r.bottom - r.top) < MIN_NORMAL_H
 }
 
+/// Whether a window is currently a shrunk, bare fullscreen game (#3496, e.g. a captionless `WS_POPUP` game shrunk
+/// to 1x1 at `(-32000, -32000)` without `WS_MINIMIZE`). Framed apps like Visual Studio or Chrome keep `WS_CAPTION`
+/// or `WS_THICKFRAME` and normal sizes even after exiting fullscreen once (`was_fullscreen` stays sticky per HWND).
+pub(super) fn is_shrunk_fullscreen(was_fullscreen: bool, bare_style: bool, rect: RECT) -> bool {
+    was_fullscreen && bare_style && is_degenerate_rect(rect)
+}
+
+/// Captures on the bar UI thread whether `w` is currently a shrunk, bare fullscreen game (#3496).
+pub(super) unsafe fn shrunk_fullscreen(w: HWND) -> bool {
+    if !crate::fullscreen::was_fullscreen(w) {
+        return false;
+    }
+    let style = GetWindowLongW(w, GWL_STYLE) as u32;
+    let mut r: RECT = zeroed();
+    GetWindowRect(w, &mut r) != 0 && is_shrunk_fullscreen(true, crate::fullscreen::bare(style), r)
+}
+
 /// Keeps a parked or disconnected-monitor window's normal rectangle inside the nearest monitor's work area.
 pub(super) unsafe fn clamp_placement(r: &mut RECT) {
     if r.right > r.left && r.bottom > r.top {
@@ -51,17 +68,17 @@ pub(super) fn sane_maximized_normal(mut r: RECT, work: RECT) -> RECT {
 }
 
 /// What pre-emptive placement a non-maximized restore entails (#4134, #4835): `(call SetWindowPlacement, clamp)`.
-/// Ordinary minimized (`iconic`) windows, shrunk fullscreen games (#3496), and windows whose `rcNormalPosition` is
-/// degenerate/tiny skip pre-emptive `SetWindowPlacement` so Windows restores their real geometry naturally.
+/// Ordinary minimized (`iconic`) windows, currently shrunk bare fullscreen games (#3496), and windows whose
+/// `rcNormalPosition` is degenerate/tiny skip pre-emptive `SetWindowPlacement` so Windows restores naturally.
 pub(super) fn placement_action(
     iconic: bool,
     off_screen: bool,
     placed: bool,
     normal_off_screen: bool,
     normal_usable: bool,
-    was_fullscreen: bool,
+    shrunk_fullscreen: bool,
 ) -> (bool, bool) {
-    let unpark = placed && !iconic && off_screen && normal_usable && !was_fullscreen;
+    let unpark = placed && !iconic && off_screen && normal_usable && !shrunk_fullscreen;
     (unpark, unpark && normal_off_screen)
 }
 
@@ -112,7 +129,11 @@ pub(super) unsafe fn unpark_later(w: HWND, max: bool) {
             std::thread::sleep(std::time::Duration::from_millis(10));
             if IsWindow(w) == 0 || IsIconic(w) != 0 || !parked(w) || minimize_since(epoch) { return; }
         }
-        if minimize_since(epoch) { return; }
+        if minimize_since(epoch) || IsWindow(w) == 0 || IsIconic(w) != 0 || !parked(w) { return; }
+        if IsHungAppWindow(w) != 0 {
+            ShowWindowAsync(w, card_fallback_cmd(max));
+            return;
+        }
         ShowWindow(w, SW_RESTORE);
         if parked(w) {
             // A non-iconic parked window ignores SW_RESTORE: place it on the nearest monitor (#4134).
@@ -133,13 +154,13 @@ pub(super) fn restore_plan(
     flags: u32,
     show_cmd: u32,
     placed: bool,
-    was_fullscreen: bool,
+    shrunk_fullscreen: bool,
 ) -> RestorePlan {
     const RESTORE_TO_MAX: u32 = 0x0002; // WPF_RESTORETOMAXIMIZED
-    if was_fullscreen && (iconic || off_screen) {
+    let non_iconic_parked = !iconic && off_screen;
+    if non_iconic_parked && shrunk_fullscreen {
         return RestorePlan::Restore;
     }
-    let non_iconic_parked = !iconic && off_screen;
     let wants_max = remembered_max || (placed && (flags & RESTORE_TO_MAX != 0 || (non_iconic_parked && show_cmd == 3)));
     if wants_max && (iconic || (non_iconic_parked && placed)) {
         RestorePlan::Maximize
@@ -204,17 +225,22 @@ pub(super) fn card_switch_plan(
     iconic: bool,
     non_iconic_parked: bool,
     hung: bool,
-    was_fullscreen: bool,
+    shrunk_fullscreen: bool,
     remembered_max: bool,
     placed: bool,
     flags: u32,
+    show_cmd: u32,
 ) -> CardSwitch {
     const RESTORE_TO_MAX: u32 = 0x0002; // WPF_RESTORETOMAXIMIZED
     if !iconic && !non_iconic_parked {
         return CardSwitch::Foreground;
     }
     if hung {
-        let max = remembered_max || (placed && flags & RESTORE_TO_MAX != 0);
+        let max = if non_iconic_parked {
+            parked_was_max(remembered_max, flags, show_cmd, placed)
+        } else {
+            remembered_max || (placed && flags & RESTORE_TO_MAX != 0)
+        };
         return CardSwitch::AsyncShow { maximize: max };
     }
     if iconic {
@@ -223,7 +249,7 @@ pub(super) fn card_switch_plan(
         } else {
             CardSwitch::SwitchNative
         }
-    } else if was_fullscreen {
+    } else if shrunk_fullscreen {
         CardSwitch::SwitchNative
     } else {
         CardSwitch::BringWorker
@@ -236,6 +262,19 @@ mod tests {
 
     fn rect(l: i32, t: i32, w: i32, h: i32) -> RECT {
         RECT { left: l, top: t, right: l + w, bottom: t + h }
+    }
+
+    #[test]
+    fn shrunk_fullscreen_matches_only_bare_degenerate_previously_fullscreen_windows() {
+        // League of Legends shrunk to 1x1 at (-32000, -32000) without WS_CAPTION/WS_THICKFRAME (#3496)
+        assert!(is_shrunk_fullscreen(true, true, rect(-32000, -32000, 1, 1)));
+        // Visual Studio / Chrome that entered fullscreen once and later exited or parked still keep frame styles
+        assert!(!is_shrunk_fullscreen(true, false, rect(-32000, -32000, 237, 39)));
+        assert!(!is_shrunk_fullscreen(true, false, rect(0, 0, 1280, 720)));
+        // A bare fullscreen window currently covering its monitor is not shrunk
+        assert!(!is_shrunk_fullscreen(true, true, rect(0, 0, 1920, 1080)));
+        // A bare 1x1 helper window that was never fullscreen is not a shrunk fullscreen game
+        assert!(!is_shrunk_fullscreen(false, true, rect(-32000, -32000, 1, 1)));
     }
 
     #[test]
@@ -286,22 +325,24 @@ mod tests {
     #[test]
     fn card_switch_plan_never_double_restores_minimized_or_fullscreen_windows() {
         // Visible on-monitor window: SetForegroundWindow only
-        assert_eq!(card_switch_plan(false, false, false, false, false, true, 0), CardSwitch::Foreground);
+        assert_eq!(card_switch_plan(false, false, false, false, false, true, 0, 1), CardSwitch::Foreground);
         // Ordinary minimized window (WeChat, pywebview, DayZ, Explorer): single SwitchToThisWindow (#4835, #4912, #5597)
-        assert_eq!(card_switch_plan(true, false, false, false, false, true, 0), CardSwitch::SwitchNative);
+        assert_eq!(card_switch_plan(true, false, false, false, false, true, 0, 2), CardSwitch::SwitchNative);
         // Minimized maximized window with WPF_RESTORETOMAXIMIZED: single SwitchToThisWindow
-        assert_eq!(card_switch_plan(true, false, false, false, false, true, 0x0002), CardSwitch::SwitchNative);
-        assert_eq!(card_switch_plan(true, false, false, false, true, true, 0x0002), CardSwitch::SwitchNative);
+        assert_eq!(card_switch_plan(true, false, false, false, false, true, 0x0002, 2), CardSwitch::SwitchNative);
+        assert_eq!(card_switch_plan(true, false, false, false, true, true, 0x0002, 2), CardSwitch::SwitchNative);
         // Minimized maximized window remembered only in WAS_MAX (#268): async SW_SHOWMAXIMIZED
-        assert_eq!(card_switch_plan(true, false, false, false, true, true, 0), CardSwitch::AsyncShow { maximize: true });
-        assert_eq!(card_switch_plan(true, false, false, false, true, false, 0), CardSwitch::AsyncShow { maximize: true });
-        // Shrunk fullscreen game parked off-screen (#3496): single SwitchToThisWindow, never SetWindowPlacement
-        assert_eq!(card_switch_plan(false, true, false, true, false, true, 0), CardSwitch::SwitchNative);
-        // Non-iconic WPF window parked off-screen (#4134): single BringWorker (no concurrent restore_card + unpark_later)
-        assert_eq!(card_switch_plan(false, true, false, false, false, true, 0x0002), CardSwitch::BringWorker);
-        // Hung windows stay strictly non-blocking on the bar thread
-        assert_eq!(card_switch_plan(true, false, true, false, false, true, 0), CardSwitch::AsyncShow { maximize: false });
-        assert_eq!(card_switch_plan(true, false, true, false, false, true, 0x0002), CardSwitch::AsyncShow { maximize: true });
-        assert_eq!(card_switch_plan(false, true, true, false, true, true, 0), CardSwitch::AsyncShow { maximize: true });
+        assert_eq!(card_switch_plan(true, false, false, false, true, true, 0, 2), CardSwitch::AsyncShow { maximize: true });
+        assert_eq!(card_switch_plan(true, false, false, false, true, false, 0, 2), CardSwitch::AsyncShow { maximize: true });
+        // Shrunk bare fullscreen game parked off-screen (#3496): single SwitchToThisWindow, never SetWindowPlacement
+        assert_eq!(card_switch_plan(false, true, false, true, false, true, 0, 1), CardSwitch::SwitchNative);
+        // Non-iconic WPF window parked off-screen (#4134), including one that previously entered fullscreen: single BringWorker
+        assert_eq!(card_switch_plan(false, true, false, false, false, true, 0x0002, 3), CardSwitch::BringWorker);
+        // Hung windows stay strictly non-blocking on the bar thread; hung maximized WPF honors showCmd=3
+        assert_eq!(card_switch_plan(true, false, true, false, false, true, 0, 2), CardSwitch::AsyncShow { maximize: false });
+        assert_eq!(card_switch_plan(true, false, true, false, false, true, 0, 3), CardSwitch::AsyncShow { maximize: false });
+        assert_eq!(card_switch_plan(true, false, true, false, false, true, 0x0002, 2), CardSwitch::AsyncShow { maximize: true });
+        assert_eq!(card_switch_plan(false, true, true, false, true, true, 0, 1), CardSwitch::AsyncShow { maximize: true });
+        assert_eq!(card_switch_plan(false, true, true, false, false, true, 0, 3), CardSwitch::AsyncShow { maximize: true });
     }
 }
