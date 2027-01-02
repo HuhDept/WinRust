@@ -202,6 +202,7 @@
 "rust_explorer.edit" = "编辑…"
 "rust_explorer.goto" = "前往"
 "rust_explorer.name_3" = "名称"
+"rust_explorer.path" = "路径"
 "rust_explorer.date_modified_4" = "修改日期"
 "rust_explorer.type_3" = "类型"
 "rust_explorer.a_file_name_can_t_contain_any_of_the_fol" = "文件名不能包含以下任何字符:\n\\ / : * ? \" < > |"

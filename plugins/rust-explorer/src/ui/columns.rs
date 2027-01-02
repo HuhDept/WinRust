@@ -20,58 +20,37 @@ unsafe fn cell_width(dc: HDC, value: &str, right_px: i32) -> i32 {
     label_width(dc, value) + sc(CELL_LEFT) + right_px + sc(3)
 }
 
-// When a pane is open, let Name shrink before losing the entire Size column.
-fn name_floor(avail: i32, size_min: i32) -> i32 {
-    (avail - size_min).clamp(sc(86), sc(200))
+mod layout;
+mod paint;
+pub(crate) use layout::*;
+pub(super) use paint::{draw_details, draw_header};
+
+thread_local! {
+    // Returning to the same folder keeps its own divider positions, even after a drag in search results.
+    static BEFORE_SEARCH: Cell<Option<[i32; 4]>> = const { Cell::new(None) };
+    pub(crate) static PATH_WIDTH: Cell<Option<i32>> = const { Cell::new(None) };
 }
 
-/// Which columns stay in a list too narrow for all: Size, the date, the type, the availability; of the drives the free space, the capacity, the type.
-fn column_order(drives: bool) -> [usize; 4] { if drives { [0, 2, 1, 3] } else { [2, 0, 1, 3] } }
+/// Recent files also use the search list, but have their own headings.
+pub(crate) fn search_paths() -> bool { searching() && !recent() }
 
-/// Column widths for a list `avail` px wide (`want` is never below `min`): Name keeps at least `min_name` while the
-/// list has that much room and takes what the other four leave; the other four keep their current widths while
-/// there is room, else shrink together toward their minimums (the header and widest value they must show). In a list
-/// too narrow for that a column is there with all its text or not at all, the first of `order` first, and Name takes
-/// what is left. Rounding is settled so the five widths always sum to `avail`: the list never gets a
-/// horizontal scrollbar.
-pub(crate) fn column_widths(avail: i32, want: [i32; 4], min: [i32; 4], min_name: i32, order: [usize; 4]) -> [i32; 5] {
-    let avail = avail.max(0);
-    let sum: i32 = want.iter().sum();
-    let (mut name, mut room) = if avail - sum >= min_name {
-        (avail - sum, sum)
-    } else if avail >= min_name {
-        (min_name, avail - min_name)
-    } else {
-        (avail, 0)
-    };
-    let floor: i32 = min.iter().sum();
-    let rest = if room >= sum {
-        want
-    } else if room >= floor {
-        let spare = sum - floor;
-        let take = room - floor;
-        let mut r = [0i32; 4];
-        for k in 0..4 {
-            r[k] = min[k] + ((want[k] - min[k]) * take + spare / 2) / spare;
-        }
-        // rounding can leave the four a pixel over (or under) their room: move that pixel to a column with room
-        let mut diff = room - r.iter().sum::<i32>();
-        while diff != 0 {
-            let step = diff.signum();
-            let Some(k) = (0..4).find(|&k| if step > 0 { r[k] < want[k] } else { r[k] > min[k] }) else { break };
-            r[k] += step;
-            diff -= step;
-        }
-        r
-    } else {
-        let mut r = [0i32; 4];
-        for k in order {
-            if min[k] <= room { r[k] = min[k]; room -= min[k]; }
-        }
-        name += room;
-        r
-    };
-    [name, rest[0], rest[1], rest[2], rest[3]]
+pub(crate) fn column_ids() -> &'static [usize] {
+    if search_paths() { &SEARCH_ORDER } else { &[0, 1, 2, 3, 4] }
+}
+
+/// Keep the original subitem IDs. Only the search list has a sixth column, displayed after Name.
+fn path_column(list: HWND) {
+    let header = put(list, LVM_GETHEADER, 0, 0) as HWND;
+    let count = put(header, HDM_GETITEMCOUNT, 0, 0);
+    if search_paths() && count == PATH_ITEM as isize {
+        BEFORE_SEARCH.set(Some(COL_W.get()));
+        crate::col(list, PATH_ITEM as i32, tr!("rust_explorer.path"), 0);
+        let order = SEARCH_ORDER.map(|id| id as i32);
+        put(list, LVM_SETCOLUMNORDERARRAY, order.len(), order.as_ptr() as isize);
+    } else if !search_paths() && count == SEARCH_ORDER.len() as isize {
+        put(list, LVM_DELETECOLUMN, PATH_ITEM, 0);
+        if let Some(want) = BEFORE_SEARCH.take() { COL_W.set(want); }
+    }
 }
 
 /// Name column takes what the other three leave, so the list never needs a horizontal scrollbar (Recycle Bin).
@@ -87,7 +66,7 @@ pub unsafe fn fit_columns(list: HWND) {
 pub(crate) fn columns_right(client_width: i32) -> i32 { client_width.max(0) }
 pub(crate) fn grid_right(client_width: i32) -> i32 { (client_width - sc(LIST_MARGIN)).max(0) }
 
-/// Fits the browser list's columns to its width: Name takes what the other three leave; the other three never get
+/// Fits the browser list's columns to its width: Name shares its space with Path during a search. Metadata columns never get
 /// narrower than the header and widest value they must show, and the user can make them wider by dragging.
 pub unsafe fn fit_browser_columns(list: HWND) {
     let mut cr: RECT = std::mem::zeroed();
@@ -107,8 +86,8 @@ pub(crate) unsafe fn fit_browser_columns_opt(list: HWND, client_width: i32, redr
         min = want;
     }
     let avail = columns_right(client_width);
-    let order = column_order(ST.with_borrow(|st| this_pc(&st.dir)) && !searching());
-    let widths = fitted::fit(list, column_widths(avail, want, min, name_floor(avail, min[order[0]]), order));
+    let drives = ST.with_borrow(|st| this_pc(&st.dir)) && !searching();
+    let widths = fitted::fit(list, browser_widths(avail, want, min, drives, search_paths(), PATH_WIDTH.get()));
     let cur = widths_now(list);
     if widths == cur { return; }
     set_widths_opt(list, cur, widths, redraw_suppressed);
@@ -117,14 +96,14 @@ pub(crate) unsafe fn fit_browser_columns_opt(list: HWND, client_width: i32, redr
 
 /// All changed widths at once, then one repaint by the caller: a drag or a folder-size arrival never paints a column
 /// beside an old layout or leaves an old divider line behind (that looked like ghosting on fast moves).
-pub(crate) unsafe fn set_widths(list: HWND, cur: [i32; 5], widths: [i32; 5]) {
+pub(crate) unsafe fn set_widths(list: HWND, cur: Widths, widths: Widths) {
     set_widths_opt(list, cur, widths, false);
 }
 
-unsafe fn set_widths_opt(list: HWND, cur: [i32; 5], widths: [i32; 5], redraw_suppressed: bool) {
+unsafe fn set_widths_opt(list: HWND, cur: Widths, widths: Widths, redraw_suppressed: bool) {
     if !redraw_suppressed { SendMessageW(list, WM_SETREDRAW, 0, 0); }
-    for k in 0..5 {
-        if widths[k] != cur[k] { SendMessageW(list, LVM_SETCOLUMNWIDTH, k, widths[k] as isize); }
+    for (k, &id) in column_ids().iter().enumerate() {
+        if widths[k] != cur[k] { SendMessageW(list, LVM_SETCOLUMNWIDTH, id, widths[k] as isize); }
     }
     if !redraw_suppressed {
         SendMessageW(list, WM_SETREDRAW, 1, 0);
@@ -133,62 +112,33 @@ unsafe fn set_widths_opt(list: HWND, cur: [i32; 5], widths: [i32; 5], redraw_sup
     }
 }
 
-/// The first pixel that looks different after the widths went from `cur` to `next`: a name cut short changes only in front of
-/// the divider, where its "…" is (`cut` px), the other columns from their left edge on.
-pub(crate) fn changed_from(cur: [i32; 5], next: [i32; 5], cut: i32) -> Option<i32> {
-    let k = (0..5).find(|&k| cur[k] != next[k])?;
-    Some(if k == 0 { (cur[0].min(next[0]) - cut).max(0) } else { cur[..k].iter().sum() })
-}
-
-/// Column widths after the user drags the divider right of column `k` to `target` px. A column never goes below
-/// its minimum; a growing column takes the room from the columns to its right, which stop at their minimums (the
-/// divider stops there); a shrinking column gives the freed room to the column right of the divider. The five
-/// widths keep summing to the list width. None = nothing changes.
-pub(crate) fn resized(cur: [i32; 5], mins: [i32; 5], k: usize, target: i32) -> Option<[i32; 5]> {
-    if k >= 4 { return None; }
-    let old = cur[k];
-    let new = target.max(mins[k]);
-    if new == old { return None; }
-    let mut next = cur;
-    if new > old {
-        let (mut need, mut taken) = (new - old, 0);
-        for j in k + 1..5 {
-            let t = need.min(next[j] - mins[j]);
-            next[j] -= t;
-            need -= t;
-            taken += t;
-        }
-        if taken == 0 { return None; } // everything to the right is at its minimum
-        next[k] += taken;
-    } else {
-        next[k] = new;
-        if mins[k + 1] == 0 { next[0] += old - new; } // a hidden last column (This PC's availability): Name gives back the room
-        else { next[k + 1] += old - new; }
-    }
-    Some(next)
-}
-
 /// The list is wide enough for every shown column minimum, so the user can resize the columns.
 /// A column the layout already hid (width 0) cannot be dragged: its minimum must not lock the shown ones.
 pub(crate) unsafe fn columns_resizable(list: HWND) -> bool {
     let mut cr: RECT = std::mem::zeroed();
     GetClientRect(list, &mut cr);
     let min = COL_MIN.with(|c| c.get());
-    let w = widths_now(list);
-    let shown: i32 = (0..4).map(|k| if w[k + 1] > 0 { min[k] } else { 0 }).sum();
-    min != [0; 4] && columns_right(cr.right) >= sc(200) + shown
+    min != [0; 4] && columns_right(cr.right) >= shown_mins(widths_now(list)).iter().sum()
 }
 
-/// `cur` with no shown column but Name below its minimum; Name gives the room.
-/// A column hidden at width 0 keeps a zero minimum: a drag must not reopen it.
-pub(crate) fn grown(cur: [i32; 5], min: [i32; 4]) -> [i32; 5] {
-    let raise = |j: usize| if cur[j + 1] == 0 { 0 } else { min[j] };
-    let rest = [cur[1].max(raise(0)), cur[2].max(raise(1)), cur[3].max(raise(2)), cur[4].max(raise(3))];
-    [cur.iter().sum::<i32>() - rest.iter().sum::<i32>(), rest[0], rest[1], rest[2], rest[3]]
+/// Hidden columns must neither block a drag nor reappear during it.
+pub(crate) fn shown_mins(from: Widths) -> Widths {
+    let [date, kind, size, status] = COL_MIN.get();
+    let by_id = [sc(200), date, kind, size, status, path_min()];
+    let mut mins = [0; 6];
+    for (k, &id) in column_ids().iter().enumerate() {
+        if from[k] > 0 { mins[k] = by_id[id]; }
+    }
+    mins
 }
 
-/// The widths the columns have now.
-pub(crate) unsafe fn widths_now(list: HWND) -> [i32; 5] { [0, 1, 2, 3, 4].map(|k| SendMessageW(list, LVM_GETCOLUMNWIDTH, k, 0) as i32) }
+pub(crate) unsafe fn widths_now(list: HWND) -> Widths {
+    let mut widths = [0; 6];
+    for (width, &id) in widths.iter_mut().zip(column_ids()) {
+        *width = SendMessageW(list, LVM_GETCOLUMNWIDTH, id, 0) as i32;
+    }
+    widths
+}
 
 /// Measures the header and the widest value of the Date modified, Type and Size columns: those widths are each
 /// column's minimum, so a column never shrinks below the text it shows. With `keep` the widths the user dragged
@@ -200,17 +150,12 @@ pub unsafe fn measure_columns(list: HWND, keep: bool) {
     let dc = GetDC(list);
     let (f_reg, f_bold) = (list_fonts().1 as HFONT, font(text_size::dip(13), 600, ui_face()) as HFONT); // the detail font is cached
     let search = searching();
+    if !keep || !search_paths() { PATH_WIDTH.set(None); }
     let drives = ST.with_borrow(|st| this_pc(&st.dir)) && !search;
     let mut min = [0i32; 4];
     for (k, m) in min.iter_mut().enumerate() {
         let i = k + 1;
-        let mut buf = [0u16; 128];
-        let mut it: HDITEMW = std::mem::zeroed();
-        it.mask = HDI_TEXT;
-        it.pszText = buf.as_mut_ptr();
-        it.cchTextMax = 128;
-        SendMessageW(hdr, HDM_GETITEMW, i, &mut it as *mut _ as isize);
-        let mut label = wstr(buf.as_ptr());
+        let mut label = paint::header_text(hdr, i);
         // Always reserve bold sort-arrow room on sortable headers so clicking a column header never shifts widths.
         if !drives { label.push_str("  \u{2191}"); }
         let old = SelectObject(dc, if drives { f_reg } else { f_bold } as HGDIOBJ);
@@ -302,6 +247,7 @@ pub(crate) fn free_label() -> &'static str { tr!("rust_explorer.free_space") }
 
 /// This PC shows free and total space where a folder shows date and size.
 pub fn drive_columns(list: HWND, drives: bool) {
+    path_column(list);
     let date = tr!("rust_explorer.date_modified_4");
     let size = tr!("rust_explorer.size_3");
     let cap = tr!("rust_explorer.capacity");

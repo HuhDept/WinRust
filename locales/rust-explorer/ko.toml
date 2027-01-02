@@ -140,6 +140,7 @@
 "rust_explorer.edit" = "편집…"
 "rust_explorer.goto" = "이동"
 "rust_explorer.name_3" = "이름"
+"rust_explorer.path" = "경로"
 "rust_explorer.type_3" = "유형"
 "rust_explorer.open_2" = "열기"
 "rust_explorer.home_2" = "홈"

@@ -204,6 +204,7 @@
 "rust_explorer.edit" = "Bewerken…"
 "rust_explorer.goto" = "Ga naar"
 "rust_explorer.name_3" = "Naam"
+"rust_explorer.path" = "Pad"
 "rust_explorer.date_modified_4" = "Gewijzigd op"
 "rust_explorer.type_3" = "Type"
 "rust_explorer.a_file_name_can_t_contain_any_of_the_fol" = "Een bestandsnaam mag geen van de volgende tekens bevatten:\n\\ / : * ? \" < > |"

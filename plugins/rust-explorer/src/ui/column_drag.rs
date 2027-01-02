@@ -7,7 +7,7 @@ const MK_LBUTTON: usize = 0x0001;
 
 /// A divider being dragged: its column, how far from the divider it was taken, the widths at the start.
 #[derive(Clone, Copy)]
-struct Drag { k: usize, grip: i32, from: [i32; 5] }
+struct Drag { k: usize, grip: i32, from: Widths }
 
 thread_local! {
     static DRAG: Cell<Option<Drag>> = const { Cell::new(None) };
@@ -19,20 +19,16 @@ fn target(d: &Drag, x: i32) -> i32 { x - d.grip - d.from[..d.k].iter().sum::<i32
 
 /// Applies a divider drag on the list: from the widths `from` it began with, column `k` goes to `target` px within the
 /// limits (see `resized`). Dragging back gives the columns pushed together their room again.
-unsafe fn resize_column(list: HWND, from: [i32; 5], k: usize, target: i32) {
+unsafe fn resize_column(list: HWND, from: Widths, k: usize, target: i32) {
     let fit = fitted::on();
-    if k > if fit { 4 } else { 3 } || !columns_resizable(list) { return; }
-    let min = COL_MIN.with(|c| c.get());
-    let mut mins = [sc(200), min[0], min[1], min[2], min[3]];
-    // a column hidden when the drag began (width 0) keeps a zero minimum: it stays hidden, gives no room and
-    // takes none, so a drag never reopens it and its minimum never blocks the shown columns
-    for j in 1..5 { if from[j] == 0 { mins[j] = 0; } }
+    if !columns_resizable(list) { return; }
+    let mins = shown_mins(from);
     let mut cr: RECT = std::mem::zeroed();
     GetClientRect(list, &mut cr);
     let next = if fit {
         fitted::resized(from, mins, k, target, columns_right(cr.right))
     } else {
-        let from = grown(from, min); // a folder size that arrived meanwhile may need more room than at the start
+        let from = grown(from, mins); // a folder size that arrived meanwhile may need more room than at the start
         resized(from, mins, k, target).unwrap_or(from)
     };
     let cur = widths_now(list);
@@ -40,7 +36,12 @@ unsafe fn resize_column(list: HWND, from: [i32; 5], k: usize, target: i32) {
     if fit && k == 0 { fitted::dragged(next[0]); }
     // A column hidden at press keeps its measured width for a later wider layout; shown columns record the drag.
     let mut wanted = COL_W.get();
-    for j in 0..4 { if from[j + 1] > 0 { wanted[j] = next[j + 1]; } }
+    for (j, &id) in column_ids().iter().enumerate().skip(1) {
+        if from[j] == 0 { continue; }
+        if id == PATH_ITEM {
+            if next[j] != cur[j] { PATH_WIDTH.set(Some(next[j])); }
+        } else { wanted[id - 1] = next[j]; }
+    }
     COL_W.set(wanted);
     // on a big screen most of the list is the names left of the divider, which stay as they are: drawing them again for
     // each step took longer than a frame. Switching the redraw back on marks everything, so what was marked before is kept.
@@ -112,12 +113,12 @@ pub(crate) unsafe extern "system" fn hdr_sub(h: HWND, m: u32, wp: WPARAM, lp: LP
             if ht.flags & HHT_ONDIVIDER != 0 {
                 let list = GetParent(h);
                 let from = widths_now(list);
-                let mut k = ht.iItem;
+                let Some(mut k) = column_ids().iter().position(|&id| id == ht.iItem as usize) else { return 0 };
                 // a hidden column (width 0) swallows the divider hit test: aim at the last shown column instead
-                while k > 0 && k < 5 && from[k as usize] == 0 { k -= 1; }
-                if m == WM_LBUTTONDOWN && (0..if fitted::on() { 5 } else { 4 }).contains(&k) && columns_resizable(list) {
-                    let (k, x) = (k as usize, ht.pt.x);
-                    DRAG.set(Some(Drag { k, grip: x - from[..=k].iter().sum::<i32>(), from }));
+                while k > 0 && from[k] == 0 { k -= 1; }
+                let last = column_ids().len() - 1;
+                if m == WM_LBUTTONDOWN && (fitted::on() || k < last) && columns_resizable(list) {
+                    DRAG.set(Some(Drag { k, grip: ht.pt.x - from[..=k].iter().sum::<i32>(), from }));
                     SetCapture(h);
                 }
                 return 0; // a divider: the header itself must not start a drag
@@ -153,7 +154,7 @@ mod tests {
 
     #[test]
     fn a_divider_keeps_its_distance_from_the_pointer() {
-        let from = [400, 120, 80, 60, 90];
+        let from = [400, 120, 80, 60, 90, 0];
         let d = Drag { k: 1, grip: -3, from };
         assert_eq!(target(&d, 517), 120, "taken 3 px left of the divider: nothing jumps on the press");
         assert_eq!(target(&d, 537), 140);
@@ -178,8 +179,9 @@ mod tests {
 
     #[test]
     fn a_minimum_that_grew_takes_its_room_from_the_name() {
-        assert_eq!(grown([400, 120, 80, 60, 90], [100, 60, 75, 80]), [385, 120, 80, 75, 90]);
-        assert_eq!(grown([400, 120, 80, 60, 90], [100, 60, 50, 80]), [400, 120, 80, 60, 90]);
+        let from = [400, 120, 80, 60, 90, 0];
+        assert_eq!(grown(from, [200, 100, 60, 75, 80, 0]), [385, 120, 80, 75, 90, 0]);
+        assert_eq!(grown(from, [200, 100, 60, 50, 80, 0]), from);
     }
 
     /// A details list on a host window, five columns, the header subclassed like the real window does.
@@ -225,7 +227,7 @@ mod tests {
 
     /// Presses the divider after column k, moves it dx and releases, through the real header subclass.
     /// Returns whether the drag started, and the widths before and after.
-    unsafe fn drag_divider(hdr: HWND, list: HWND, k: usize, dx: i32) -> (bool, [i32; 5], [i32; 5]) {
+    unsafe fn drag_divider(hdr: HWND, list: HWND, k: usize, dx: i32) -> (bool, Widths, Widths) {
         let from = widths_now(list);
         let x = from[..=k].iter().sum::<i32>();
         let mut hcr: RECT = std::mem::zeroed();
@@ -237,6 +239,59 @@ mod tests {
         SendMessageW(hdr, WM_MOUSEMOVE, MK_LBUTTON, lp(x + dx));
         SendMessageW(hdr, WM_LBUTTONUP, 0, lp(x + dx));
         (started, from, widths_now(list))
+    }
+
+    #[test]
+    fn search_paths_follow_name_and_restore_the_folder_after_dragging() {
+        let _lock = crate::wm::LISTING_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        unsafe {
+            let (host, list, hdr) = test_list(1400);
+            let prev = test_state(list, "C:/ColumnFitTest", true);
+            let (old_w, old_min, was_on) = (COL_W.get(), COL_MIN.get(), fitted::on());
+            fitted::set_on_for_test(false);
+            let show = |q: Option<&str>, keep| {
+                set_search(q.map(String::from));
+                drive_columns(list, false);
+                measure_columns(list, keep);
+                widths_now(list)
+            };
+            let folder = show(None, false);
+            let widths = show(Some("report"), false);
+            assert_eq!(show(Some("report"), true), widths, "a second batch has the same columns");
+            assert_eq!(put(hdr, HDM_GETITEMCOUNT, 0, 0), 6);
+            assert!(widths[1] > 0 && widths[5] > 0);
+            let mut edge = 0;
+            for (k, id) in SEARCH_ORDER.into_iter().enumerate() {
+                let mut r = RECT::default();
+                assert_ne!(put(hdr, HDM_GETITEMRECT, id, &mut r as *mut _ as isize), 0);
+                assert_eq!((r.left, r.right), (edge, edge + widths[k]), "subitem {id}");
+                edge = r.right;
+            }
+            assert_eq!(edge, 1400);
+            let (started, before, after) = drag_divider(hdr, list, 0, -32);
+            assert!(started);
+            assert_eq!(after[1], before[1] + 32);
+            let (started, before, after) = drag_divider(hdr, list, 1, -40);
+            assert!(started);
+            assert_eq!(after[1], before[1] - 40);
+            assert_eq!(after[2], before[2] + 40, "Path gives space to Date");
+            assert_eq!(show(Some("report"), true), after);
+            assert_eq!(show(None, true), folder);
+            assert_eq!(put(hdr, HDM_GETITEMCOUNT, 0, 0), 5);
+            fitted::set_on_for_test(true);
+            show(None, false);
+            let (_, _, fitted_folder) = drag_divider(hdr, list, 0, -30);
+            show(Some("report"), false);
+            let (started, before, after) = drag_divider(hdr, list, 1, -25);
+            assert!(started);
+            assert_eq!(after[1], before[1] - 25);
+            assert_eq!(&after[2..], &before[2..], "fitted drags leave metadata widths alone");
+            assert_eq!(show(None, true), fitted_folder);
+            show(Some(RECENT), false);
+            assert_eq!(put(hdr, HDM_GETITEMCOUNT, 0, 0), 5, "Recent files keep their own layout");
+            set_search(None);
+            test_restore(host, hdr, prev, old_w, old_min, was_on);
+        }
     }
 
     /// #5128: a column the layout hid (width 0) must not lock the shown dividers with its minimum.

@@ -165,6 +165,7 @@
 "rust_explorer.edit" = "تحرير…"
 "rust_explorer.goto" = "الانتقال إلى"
 "rust_explorer.name_3" = "الاسم"
+"rust_explorer.path" = "المسار"
 "rust_explorer.date_modified_4" = "تاريخ التعديل"
 "rust_explorer.type_3" = "النوع"
 "rust_explorer.a_file_name_can_t_contain_any_of_the_fol" = "لا يمكن أن يحتوي اسم ملف على أي من الأحرف التالية:\n\\ / : * ؟ \" < > |"

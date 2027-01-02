@@ -204,6 +204,7 @@
 "rust_explorer.edit" = "Modifica…"
 "rust_explorer.goto" = "Vai a"
 "rust_explorer.name_3" = "Nome"
+"rust_explorer.path" = "Percorso"
 "rust_explorer.date_modified_4" = "Data modifica"
 "rust_explorer.type_3" = "Tipo"
 "rust_explorer.a_file_name_can_t_contain_any_of_the_fol" = "Il nome di un file non può contenere nessuno dei seguenti caratteri:\n\\ / : * ? \" < > |"

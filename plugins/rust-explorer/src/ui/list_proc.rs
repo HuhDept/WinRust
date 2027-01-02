@@ -248,47 +248,7 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
         let nm = &*(lp as *const NMCUSTOMDRAW);
         let hdr = SendMessageW(h, LVM_GETHEADER, 0, 0) as HWND;
         if nm.hdr.hwndFrom == hdr && nm.hdr.code == NM_CUSTOMDRAW {
-            return match nm.dwDrawStage {
-                CDDS_PREPAINT => {
-                    fill_rect_solid(nm.hdc, &nm.rc, pal().bg); // the bar behind the columns too
-                    (CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT) as isize
-                }
-                CDDS_POSTPAINT => { // the theme has painted its own colour right of the last column
-                    let mut r: RECT = std::mem::zeroed();
-                    GetClientRect(hdr, &mut r);
-                    r.left = widths_now(h).iter().sum();
-                    fill_rect_solid(nm.hdc, &r, pal().bg);
-                    CDRF_DODEFAULT as isize
-                }
-                CDDS_ITEMPREPAINT => {
-                    let (dc, r, i) = (nm.hdc, nm.rc, nm.dwItemSpec);
-                    fill_rect_solid(dc, &r, pal().bg);
-                    let mut client = RECT::default();
-                    GetClientRect(h, &mut client);
-                    if r.right < client.right && r.right > r.left {
-                        fill(dc, rc(r.right - 1, r.top + sc(8), r.right, r.bottom - sc(8)), pal().line, 0);
-                    }
-                    let mut buf = [0u16; 128];
-                    let mut it: HDITEMW = std::mem::zeroed();
-                    it.mask = HDI_TEXT;
-                    it.pszText = buf.as_mut_ptr();
-                    it.cchTextMax = 128;
-                    SendMessageW(hdr, HDM_GETITEMW, i, &mut it as *mut _ as isize);
-                    let drives = ST.with(|s| s.try_borrow().is_ok_and(|s| this_pc(&s.dir))) && !searching();
-                    let sorted = !drives && SORT_COL.load(Relaxed) == i;
-                    let arrow = if !sorted { "" } else if SORT_ASC.load(Relaxed) { "  \u{2191}" } else { "  \u{2193}" };
-                    let f = kept_font(text_size::dip(13), if sorted { 600 } else { 400 }, ui_face()) as HFONT;
-                    let of = SelectObject(dc, f);
-                    SetBkMode(dc, TRANSPARENT as i32);
-                    let all = if i == 0 { checks::all_box(r) } else { None };
-                    if let Some(b) = all { checks::draw(dc, b, checks::all_marked(h)); }
-                    let left = all.map_or(r.left + sc(CELL_LEFT), |b| b.right + sc(8));
-                    text(dc, &format!("{}{arrow}", wstr(buf.as_ptr())), rc(left, r.top, r.right - if i == 3 { size_inset() } else { sc(HEADER_RIGHT) }, r.bottom), if sorted { pal().text } else { pal().dim }, if i == 3 { DT_RIGHT } else { DT_LEFT });
-                    SelectObject(dc, of);
-                    CDRF_SKIPDEFAULT as isize
-                }
-                _ => 0,
-            };
+            return columns::draw_header(h, hdr, nm);
         }
     }
     if m == WM_LBUTTONDOWN {

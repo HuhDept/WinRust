@@ -13,7 +13,13 @@ static ON: AtomicBool = AtomicBool::new(false);
 static INIT: OnceLock<()> = OnceLock::new();
 
 thread_local! {
+    static SEARCH_WIDTH: Cell<(i32, bool)> = const { Cell::new((0, false)) };
     static WIDTH: Cell<(i32, bool)> = const { Cell::new((0, false)) }; // of Name, and whether the user dragged it there
+}
+
+// Dragging Name in a search must not change the fitted width of the folder behind it.
+fn name_width() -> &'static std::thread::LocalKey<Cell<(i32, bool)>> {
+    if search_paths() { &SEARCH_WIDTH } else { &WIDTH }
 }
 
 fn dir() -> PathBuf { PathBuf::from(env::var_os("APPDATA").unwrap_or_default()).join("rust-explorer") }
@@ -58,6 +64,7 @@ pub(crate) fn set_on_for_test(v: bool) {
     INIT.get_or_init(|| ());
     ON.store(v, Relaxed);
     WIDTH.set((0, false));
+    SEARCH_WIDTH.set((0, false));
 }
 
 /// Name's width when `fits` px fit its names; `keep` leaves a width the user dragged alone.
@@ -83,17 +90,17 @@ pub(crate) unsafe fn measure(list: HWND, dc: HDC, drives: bool, keep: bool) {
     let names = ST.with_borrow(|st| {
         longest(st.rows.iter().filter(|r| !r.hdr).take(2000).map(|r| row_title(&r.name, drives, r.dir)), NAME.map(|w| sc(w) - around), sc(16), |s| label_width(dc, s))
     });
-    WIDTH.set(wanted(WIDTH.get(), around + names, keep));
+    name_width().set(wanted(name_width().get(), around + names, keep));
 }
 
 /// `widths` as they fill the list, with Name no wider than it needs to be while the option is on.
-pub(crate) unsafe fn fit(list: HWND, mut widths: [i32; 5]) -> [i32; 5] {
-    if of(list) && WIDTH.get().0 > 0 { widths[0] = widths[0].min(WIDTH.get().0); }
+pub(crate) unsafe fn fit(list: HWND, mut widths: Widths) -> Widths {
+    if of(list) && name_width().get().0 > 0 { widths[0] = widths[0].min(name_width().get().0); }
     widths
 }
 
 /// The user dragged Name to `width` px.
-pub(crate) fn dragged(width: i32) { WIDTH.set((width, true)); }
+pub(crate) fn dragged(width: i32) { name_width().set((width, true)); }
 
 /// Right end of the rows: that of the last column.
 pub(crate) unsafe fn rows_right(list: HWND, client_width: i32) -> i32 {
@@ -103,8 +110,8 @@ pub(crate) unsafe fn rows_right(list: HWND, client_width: i32) -> i32 {
 
 /// Column widths after a drag of the divider right of column `k` to `target` px, in a list with room for `avail`: the other columns
 /// keep their widths. Before that a minimum that grew is met, Name gives the room when there is none left.
-pub(crate) fn resized(mut cur: [i32; 5], mins: [i32; 5], k: usize, target: i32, avail: i32) -> [i32; 5] {
-    for j in 1..5 { cur[j] = cur[j].max(mins[j]); }
+pub(crate) fn resized<const N: usize>(mut cur: [i32; N], mins: [i32; N], k: usize, target: i32, avail: i32) -> [i32; N] {
+    for j in 1..N { cur[j] = cur[j].max(mins[j]); }
     cur[0] = cur[0].min(avail - cur[1..].iter().sum::<i32>());
     let others = cur.iter().sum::<i32>() - cur[k];
     cur[k] = target.min(avail - others).max(mins[k]);

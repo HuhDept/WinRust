@@ -127,6 +127,7 @@ pub(super) unsafe fn on_go(h: HWND, wp: WPARAM) -> LRESULT {
         let query = if ui::asking() { Some(text.trim_start_matches('?')) } else { text.strip_prefix('?') };
         if let Some(q) = query {
             if !q.trim().is_empty() { search(h, q.trim()); SetFocus(list); return 0; } // keep the query in the bar
+            if ui::search_paths() { nav(h, true); } // submitting a cleared query leaves the hits just like Back
         } else if is_this_pc_address(text) || text.eq_ignore_ascii_case(pc_label()) {
             load(h, THIS_PC.into());
         } else if is_home_address(text) || text.eq_ignore_ascii_case(home_label()) {
