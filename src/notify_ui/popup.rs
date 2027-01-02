@@ -167,6 +167,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             0
         }
         WM_DESTROY => { PostQuitMessage(0); 0 }
+        _ if winrust_common::style::is_theme_change_msg(msg, wp, lp) => {
+            winrust_common::style::reload();
+            InvalidateRect(hwnd, null(), 0);
+            0
+        }
         _ => DefWindowProcW(hwnd, msg, wp, lp),
     }
 }
@@ -197,6 +202,7 @@ pub(super) fn show_custom_popup(notice: &i18n::install::UpdateNotice) {
         }
         let ex = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
         let hwnd = CreateWindowExW(ex, cls.as_ptr(), wide("WinRust Update").as_ptr(), WS_POPUP | WS_VISIBLE, x, y, w, h, null_mut(), null_mut(), hi, null());
+        winrust_common::style::allow_theme_reload_uipi(hwnd);
         let corner: i32 = if winrust_common::style::resolved().corners == winrust_common::style::CornerMode::Square { 1 } else { 2 }; // DWMWCP_DONOTROUND / DWMWCP_ROUND on Win11 (harmlessly ignored on Win10)
         DwmSetWindowAttribute(hwnd, 33, (&corner as *const i32).cast(), 4);
         SetTimer(hwnd, TIMER_DISMISS, 20_000, None);

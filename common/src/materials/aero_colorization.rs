@@ -156,6 +156,7 @@ impl AeroColorizationParams {
             bevel_outer: Rgba8::new(0, 0, 0, 179),
             bevel_inner: Rgba8::new(255, 255, 255, inner_a),
             text_glow_radius_dip: AERO_TEXT_GLOW_RADIUS_DIP,
+            ..AeroPassParams::default()
         }
     }
 }

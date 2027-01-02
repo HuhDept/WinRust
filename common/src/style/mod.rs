@@ -91,7 +91,7 @@ pub use presets::preset_for;
 pub use resolve::{ResolveContext, is_overridden, project_bar_palette, resolve, resolve_with_ctx, switch_preset_overrides};
 pub use resolved_cache::{WindowThemeCache, current_resolved_theme, current_theme_generation, publish_resolved_theme, with_resolved_theme};
 pub use sys_signals::{NonClientMetricsDip, SystemThemeSignals};
-pub use windows_accent::{AccentPalette8, abgr_to_colorref, parse_accent_palette_bytes, read_accent_color_inactive, read_accent_palette};
+pub use windows_accent::{AccentPalette8, abgr_to_colorref, fallback_accent_palette, parse_accent_palette_bytes, read_accent_color_inactive, read_accent_palette};
 pub use screens::{Parts, ScreenDock, bar_screens, lend, save_screen_dock, screen_dock, screen_docks, shared_cfg, shared_parts};
 pub use spec::{
     AccentSource, BackdropKind, BarLayoutMode, BarLayoutSpec, BarSurfaceKind, CardAnchor, ChromeKind, ChromeSpec,

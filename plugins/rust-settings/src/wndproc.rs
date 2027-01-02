@@ -54,7 +54,7 @@ fn quiet(msg: u32, wp: WPARAM) -> bool {
 
 unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
-        if msg == winrust_common::style::msg() {
+        if msg == winrust_common::style::msg() || winrust_common::style::is_theme_change_msg(msg, wp, lp) {
             winrust_common::style::reload(); // the style or UI font changed: repaint in it
             chrome::bump_theme_gen();
             glass::reload_aurora();

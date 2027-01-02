@@ -1,6 +1,9 @@
 //! Resolves engine theme axes for explorer painters: era chrome, geometry, typography, and the
 //! extended palette. Every helper keeps the legacy value when the resolved theme has no era.
-use winrust_common::style::{self, EraVariant, ResolvedTheme, Rgba8, SrgbPremul8, TypographyRole};
+use winrust_common::{
+    materials::{BackdropRequest, OsBackdropAction, select_os_backdrop},
+    style::{self, ChromeKind, ColorRef, CornerMode, EraVariant, MaterialTier, ResolvedTheme, Rgba8, SrgbPremul8, TypographyRole},
+};
 
 use super::era::{EraStatusKind, ExplorerEraLayout, ExplorerEraNav, ExplorerEraStatus, ExplorerEraToolbar};
 
@@ -93,6 +96,33 @@ pub(crate) fn listbg_resolved(r: &ResolvedTheme) -> u32 {
 pub(crate) fn chrome_metrics(r: &ResolvedTheme, cw: i32, scale: f32) -> ExplorerEraLayout {
     let c = era_chrome(r);
     super::era::compute_era_layout(cw, c.nav, c.toolbar, c.status, r.geometry, scale)
+}
+
+/// `SolidBackgroundFillColorBaseAlt` used when Mica Alt degrades on `WA_INACTIVE` or `Tier1OpaqueGdi`.
+pub(crate) const fn mica_alt_solid_fallback(light: bool) -> ColorRef {
+    if light { ColorRef::from_rgb(0xDA, 0xDA, 0xDA) } else { ColorRef::from_rgb(0x0A, 0x0A, 0x0A) }
+}
+
+/// Selects `DWMSBT_TABBEDWINDOW` (Mica Alt) for Fluent 2 explorer windows on Win11 `>= 22621`,
+/// degrading cleanly to `SolidBackgroundFillColorBaseAlt` (`#DADADA` / `#0A0A0A`) on `WA_INACTIVE`
+/// or `Tier1OpaqueGdi`.
+pub(crate) fn explorer_backdrop_action(
+    r: &ResolvedTheme,
+    active: bool,
+    build: u32,
+    tier: MaterialTier,
+) -> OsBackdropAction {
+    let is_mica_alt_era = r.window_chrome == ChromeKind::Modern
+        && r.corners == CornerMode::Round
+        && !matches!(r.era_variant, Some(EraVariant::Win10FluentDark | EraVariant::Win10FluentLight));
+    if !is_mica_alt_era {
+        return OsBackdropAction::Clear;
+    }
+    let alt_bg = mica_alt_solid_fallback(r.light);
+    if !active || tier != MaterialTier::Tier2GpuHw {
+        return OsBackdropAction::OpaqueFallback(alt_bg);
+    }
+    select_os_backdrop(build, BackdropRequest::MicaAlt, tier, false, false, alt_bg)
 }
 
 /// Body font as `(family, size_dip, weight)` for GDI painters.
@@ -239,5 +269,29 @@ mod tests {
         assert_eq!(super::super::chrome_height(narrow), super::super::sc(super::super::CHROME_H + 44));
         let m = chrome_metrics(&resolve_theme(), wide, 1.0);
         assert_eq!(super::super::chrome_height(wide), m.chrome_h);
+    }
+
+    #[test]
+    fn explorer_mica_alt_uses_tabbedwindow_on_22621_and_degrades_on_inactive_or_tier1() {
+        use winrust_common::materials::backdrop_os::DWMSBT_TABBEDWINDOW;
+        let dark = resolved(Style::Normal, Some(EraVariant::Win11FluentDark));
+        let light = resolved(Style::Normal, Some(EraVariant::Win11FluentLight));
+        assert_eq!(
+            explorer_backdrop_action(&dark, true, 22621, MaterialTier::Tier2GpuHw),
+            OsBackdropAction::DwmSystemBackdrop(DWMSBT_TABBEDWINDOW)
+        );
+        assert_eq!(
+            explorer_backdrop_action(&dark, false, 22621, MaterialTier::Tier2GpuHw),
+            OsBackdropAction::OpaqueFallback(ColorRef::from_rgb(0x0A, 0x0A, 0x0A))
+        );
+        assert_eq!(
+            explorer_backdrop_action(&light, true, 22621, MaterialTier::Tier1OpaqueGdi),
+            OsBackdropAction::OpaqueFallback(ColorRef::from_rgb(0xDA, 0xDA, 0xDA))
+        );
+        let xp = resolved(Style::Normal, Some(EraVariant::XpLunaBlue));
+        assert_eq!(
+            explorer_backdrop_action(&xp, true, 22621, MaterialTier::Tier2GpuHw),
+            OsBackdropAction::Clear
+        );
     }
 }

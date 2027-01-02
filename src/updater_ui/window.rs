@@ -113,6 +113,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
         WM_CLOSE if ST.with_borrow(|c| c.as_ref().is_some_and(|st| { let s = st.lock().unwrap(); !can_close(s.busy, s.prog_active, s.mutating) })) => 0, // closing mid-update or channel transition would stop it halfway
         WM_DESTROY => { cancel_pending_asks(); PostQuitMessage(0); 0 }
+        _ if winrust_common::style::is_theme_change_msg(msg, wp, lp) => {
+            winrust_common::style::reload();
+            InvalidateRect(hwnd, null(), 0);
+            0
+        }
         _ => DefWindowProcW(hwnd, msg, wp, lp),
     }
 }
@@ -226,6 +231,7 @@ pub(crate) fn run(#[cfg_attr(not(debug_assertions), allow(unused_variables))] de
         let mut r = RECT { left: 0, top: 0, right: (UW_W * s) as i32, bottom: (UW_H * s) as i32 };
         AdjustWindowRect(&mut r, style, 0);
         let hwnd = CreateWindowExW(0, cls.as_ptr(), wide("WinRust Updater").as_ptr(), style | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, null_mut(), null_mut(), hi, null());
+        winrust_common::style::allow_theme_reload_uipi(hwnd);
         winrust_common::icons::apply(hwnd, 1);
         DwmSetWindowAttribute(hwnd, 20, &1i32 as *const i32 as *const _, 4);
         DwmSetWindowAttribute(hwnd, 35, &rgb(24, 24, 24) as *const u32 as *const _, 4);

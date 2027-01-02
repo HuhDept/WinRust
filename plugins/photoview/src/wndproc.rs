@@ -89,7 +89,7 @@ pub(crate) fn run(hwnd: HWND, act: KeyAction) {
 
 pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
-        if msg == winrust_common::style::msg() {
+        if msg == winrust_common::style::msg() || winrust_common::style::is_theme_change_msg(msg, wp, lp) {
             frame::refresh(hwnd);
             winrust_common::icons::apply(hwnd, 1);
             return 0;
@@ -109,6 +109,7 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
         };
         match msg {
             WM_CREATE => {
+                winrust_common::style::allow_theme_reload_uipi(hwnd);
                 let dpi = (GetDpiForWindow(hwnd) as i32).max(GetDpiForSystem() as i32).max(96);
                 let f = CreateFontW(-(18 * dpi / 96), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(winrust_common::style::sans_face()).as_ptr());
                 let loaded_prefs = prefs::Prefs::load();

@@ -37,6 +37,25 @@ pub(crate) fn has_differentiated_systray(r: &ResolvedTheme) -> bool {
             || r.start_logo == StartLogoKind::WinXpPill)
 }
 
+/// Computes 9-slice patches for an XP taskbar strip when an external texture pack defines
+/// `SliceSlot::TaskbarBg`; returns `None` to preserve the clean-room procedural sRGB gradient.
+#[allow(dead_code)]
+pub(crate) fn xp_taskbar_nine_slice_patches(
+    cr: RECT,
+    pack: Option<&i18n::materials::texture_pack::TexturePackManifest>,
+) -> Option<[i18n::materials::nine_slice::PatchRect; 9]> {
+    let spec = pack?.slices.iter().find(|s| s.slot == i18n::materials::nine_slice::SliceSlot::TaskbarBg)?;
+    Some(i18n::materials::nine_slice::compute_nine_slice_patches(
+        spec.src_rect[2] as i32,
+        spec.src_rect[3] as i32,
+        cr.left,
+        cr.top,
+        (cr.right - cr.left).max(0),
+        (cr.bottom - cr.top).max(0),
+        spec.margins,
+    ))
+}
+
 /// Paints a Windows XP Luna/Royale/Zune taskbar background using multi-stop sRGB vertical gradients.
 pub(crate) unsafe fn paint_luna_bar_bg(dc: HDC, cr: RECT, variant: LunaVariant) {
     let params = LunaGradientParams::for_variant(variant);

@@ -41,6 +41,7 @@ pub(crate) fn run_loop(app: Rc<App>, show: bool) {
         if taskbar_msg != 0 {
             unsafe { ChangeWindowMessageFilterEx(hwnd.cast(), taskbar_msg, MSGFLT_ALLOW, std::ptr::null_mut()) };
         }
+        winrust_common::style::allow_theme_reload_uipi(hwnd.cast());
     }
 
     let minimized = std::cell::Cell::new(false);
@@ -58,7 +59,7 @@ pub(crate) fn run_loop(app: Rc<App>, show: bool) {
                 if a.data.try_borrow().is_ok() && a.ui.try_borrow_mut().is_ok() { a.apply_theme(); }
                 None
             }
-            m if style_msg != 0 && m == style_msg => {
+            m if (style_msg != 0 && m == style_msg) || winrust_common::style::is_theme_change_msg(m, w, l) => {
                 winrust_common::style::reload();
                 a.apply_theme();
                 a.update_tray_meter();

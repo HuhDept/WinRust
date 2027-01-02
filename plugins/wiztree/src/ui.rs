@@ -175,7 +175,7 @@ fn up(hwnd: HWND) {
 
 pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
-        if msg == winrust_common::style::msg() {
+        if msg == winrust_common::style::msg() || winrust_common::style::is_theme_change_msg(msg, wp, lp) {
             winrust_common::style::reload(); // the style changed in the bar's menu
             title_bar(hwnd);
             winrust_common::icons::apply(hwnd, 1);
@@ -184,6 +184,7 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
         }
         match msg {
             WM_CREATE => {
+                winrust_common::style::allow_theme_reload_uipi(hwnd);
                 let dpi = GetDpiForSystem() as i32;
                 let f = CreateFontW(-(15 * dpi / 96), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(winrust_common::style::sans_face()).as_ptr());
                 APP.with_borrow_mut(|a| (a.dpi, a.font) = (dpi, f as isize));

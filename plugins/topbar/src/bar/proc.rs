@@ -44,7 +44,9 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         notify_ui::on_theme_changed();
     }
     // another program (Settings) changed the look: the bar moves, resizes and repaints at once
-    if msg == i18n::style::msg() && BAR.load(Relaxed) == hwnd as isize {
+    if (msg == i18n::style::msg() || i18n::style::is_theme_change_msg(msg, wp, lp))
+        && BAR.load(Relaxed) == hwnd as isize
+    {
         i18n::style::reload();
         super::timer::apply_style_change(hwnd);
     }

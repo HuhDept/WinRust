@@ -227,7 +227,7 @@ pub(crate) unsafe fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Op
                 paint::invalidate();
             }
             WM_THEMECHANGED => paint::invalidate(),
-            _ if msg == winrust_common::style::msg() => paint::invalidate(),
+            _ if msg == winrust_common::style::msg() || winrust_common::style::is_theme_change_msg(msg, wp, lp) => paint::invalidate(),
             _ => {}
         }
         if !active() { return None; }

@@ -102,9 +102,22 @@ pub(crate) fn apply_opacity(hwnd: HWND) {
     } else {
         winrust_common::chrome::lite::DWMWCP_DONOTROUND
     };
+    let tier = style::effective_tier(&style::system_theme_context(), r.material_tier, false, false);
+    let req = if glass {
+        winrust_common::materials::BackdropRequest::Acrylic
+    } else {
+        winrust_common::materials::BackdropRequest::None
+    };
+    let act = winrust_common::materials::select_os_backdrop(
+        winrust_common::windows_build(),
+        req,
+        tier,
+        false,
+        false,
+        r.extended_palette.window_client.to_colorref(),
+    );
     unsafe {
-        #[allow(deprecated)]
-        style::set_blur(hwnd, glass);
+        let _ = winrust_common::materials::apply_os_backdrop(hwnd as isize, act);
         winrust_common::chrome::lite::apply_chrome_lite_attrs(hwnd as isize, &attrs);
         InvalidateRect(hwnd, ptr::null(), 0);
     }

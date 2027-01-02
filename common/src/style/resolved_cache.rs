@@ -126,6 +126,8 @@ mod tests {
     use super::*;
     use crate::style::{CornerMode, Style, UserOverrides, resolve};
 
+    static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     fn make_theme(light: bool, corners: CornerMode) -> ResolvedTheme {
         let empty = UserOverrides::default();
         resolve(
@@ -138,6 +140,7 @@ mod tests {
 
     #[test]
     fn publish_bumps_generation_refreshes_tls_and_syncs_window_cache() {
+        let _lock = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut wc = WindowThemeCache::new();
         assert!(wc.is_stale());
 
@@ -162,6 +165,7 @@ mod tests {
 
     #[test]
     fn with_resolved_theme_is_reentrant_safe() {
+        let _lock = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let g1 = publish_resolved_theme(make_theme(false, CornerMode::Round));
         let inner_gen = with_resolved_theme(|outer| {
             assert!(!outer.light);

@@ -57,6 +57,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
         }
         // Explorer can run without topbar. Desktop labels have a separate Windows font.
         let style_changed = m == winrust_common::style::msg()
+            || winrust_common::style::is_theme_change_msg(m, wp, lp)
             || (m == WM_SETTINGCHANGE && (wp == SPI_SETNONCLIENTMETRICS as usize || (desk() && wp == SPI_SETICONTITLELOGFONT as usize)));
         const WM_DWMCOLORIZATIONCOLORCHANGED: u32 = 0x0320;
         let windows_changed = (m == WM_THEMECHANGED || m == WM_DWMCOLORIZATIONCOLORCHANGED || (m == WM_SETTINGCHANGE && wp == 0))
@@ -90,7 +91,14 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             return 0;
         }
         match m {
-            WM_CREATE => on_create(h),
+            WM_CREATE => {
+                winrust_common::style::allow_theme_reload_uipi(h);
+                on_create(h)
+            }
+            WM_ACTIVATE if !desk() => {
+                ui::apply_frame_backdrop(h, (wp & 0xFFFF) != 0);
+                DefWindowProcW(h, m, wp, lp)
+            }
             WM_DPICHANGED => {
                 let old = ui::sc(96) as u32;
                 let raw_dpi = (wp & 0xFFFF) as u32;

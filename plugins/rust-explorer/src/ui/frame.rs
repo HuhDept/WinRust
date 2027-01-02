@@ -4,10 +4,25 @@ use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAK, DwmSetWindowAttribute};
 
 // ---------- window frame ----------
 
-/// Dark title bar in the bar's colours, rounded corners (Chrome Lite: DWM 19/20, 33, 34, 35, 36).
+/// Dark title bar in the bar's colours, rounded corners (Chrome Lite: DWM 19/20, 33, 34, 35, 36)
+/// plus Mica Alt (`DWMSBT_TABBEDWINDOW`) on Win11 22H2+ when Fluent 2 is active.
 pub fn dark_title(h: HWND) {
+    apply_frame_backdrop(h, true);
+}
+
+/// Applies Chrome Lite and updates Mica Alt / inactive fallback on `WM_ACTIVATE` or theme reload.
+/// Keeps `rust-explorer` strictly in Chrome Lite (never sets `WS_EX_NOREDIRECTIONBITMAP` over GDI child HWNDs).
+pub fn apply_frame_backdrop(h: HWND, active: bool) {
     let theme = super::theme_bridge::resolve_theme();
     winrust_common::chrome::lite::apply_chrome_lite(h as isize, &theme);
+    let tier = winrust_common::style::effective_tier(
+        &winrust_common::style::system_theme_context(),
+        theme.material_tier,
+        false,
+        false,
+    );
+    let act = super::theme_bridge::explorer_backdrop_action(&theme, active, winrust_common::windows_build(), tier);
+    let _ = winrust_common::materials::apply_os_backdrop(h as isize, act);
 }
 
 /// Shows a new window with `show`, but on screen only once it is painted: Windows puts a window up at once, and until its

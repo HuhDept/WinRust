@@ -55,6 +55,25 @@ pub(crate) fn cached_rows<R>(f: impl FnOnce(&[CachedRowDetails]) -> R) -> Option
     ROW_CACHE.with_borrow(|c| (!c.is_empty()).then(|| f(c)))
 }
 
+/// Computes 9-slice patches for an XP task-card header when an external texture pack defines
+/// `SliceSlot::WindowCaptionActive`; returns `None` to keep the clean-room procedural sRGB gradient.
+#[allow(dead_code)]
+pub(crate) fn xp_header_nine_slice_patches(
+    header_rc: RECT,
+    pack: Option<&winrust_common::materials::texture_pack::TexturePackManifest>,
+) -> Option<[winrust_common::materials::nine_slice::PatchRect; 9]> {
+    let spec = pack?.slices.iter().find(|s| s.slot == winrust_common::materials::nine_slice::SliceSlot::WindowCaptionActive)?;
+    Some(winrust_common::materials::nine_slice::compute_nine_slice_patches(
+        spec.src_rect[2] as i32,
+        spec.src_rect[3] as i32,
+        header_rc.left,
+        header_rc.top,
+        (header_rc.right - header_rc.left).max(0),
+        (header_rc.bottom - header_rc.top).max(0),
+        spec.margins,
+    ))
+}
+
 /// Pure painter of the Luna side bar. `tasks` are the cards; `hot`/`pressed` are hit ids.
 pub(crate) unsafe fn paint_tasks_pane(dc: HDC, area: RECT, tasks: &[XpTaskCard], hot: i32, pressed: i32, scale: f32) {
     let sc = |v: i32| (v as f32 * scale).round() as i32;
@@ -138,6 +157,23 @@ mod tests {
         let area = rc(0, 0, 200, 400);
         let hits = xp_tasks_hits(area, &[card()], 1.0);
         assert_eq!(hits.len(), 2);
+        assert!(xp_header_nine_slice_patches(rc(10, 10, 170, 34), None).is_none());
+        let pack = winrust_common::materials::texture_pack::TexturePackManifest {
+            schema_version: 1,
+            id: "xp-test".into(),
+            name: "XP Test".into(),
+            slices: vec![winrust_common::materials::nine_slice::NineSliceSpec {
+                slot: winrust_common::materials::nine_slice::SliceSlot::WindowCaptionActive,
+                image: "cap.png".into(),
+                src_rect: [0, 0, 32, 24],
+                margins: winrust_common::materials::nine_slice::NineSliceMargins { left: 6, top: 4, right: 6, bottom: 4 },
+                stretch: winrust_common::materials::nine_slice::SliceStretch::Stretch,
+                linear_space: false,
+            }],
+        };
+        let patches = xp_header_nine_slice_patches(rc(10, 10, 170, 34), Some(&pack)).unwrap();
+        assert_eq!(patches[0].dst, [10, 10, 6, 4]);
+        assert_eq!(patches[8].dst, [164, 30, 6, 4]);
         assert!(hits.iter().all(|(r, id)| r.right > r.left && *id >= 1));
         // no two rows overlap
         let sorted = hits.clone();
