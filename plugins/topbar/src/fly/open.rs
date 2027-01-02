@@ -226,6 +226,9 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
                 let rgn = if w7 { start_region(w, h) } else if metro_start { CreateRectRgn(0, 0, w, h) } else { CreateRoundRectRgn(0, 0, w + 1, h + 1, d, d) };
                 SetWindowRgn(hw, rgn, 1);
             }
+            if metro_full {
+                apply_metro_full_dwm(hw);
+            }
             FH.set(hw);
             FLY.set(Some(k));
             FLY_HW.store(hw as isize, Release);
