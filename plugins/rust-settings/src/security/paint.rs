@@ -23,7 +23,7 @@ fn card_title_fonts(dpi: i32) -> [isize; TITLE_SIZES.len()] {
         }
         let mut next = [0isize; TITLE_SIZES.len()];
         for (i, size) in TITLE_SIZES.iter().enumerate() {
-            next[i] = unsafe { CreateFontW(-((size * dpi as f32 / 96.0).round() as i32), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, wide(face).as_ptr()) as isize };
+            next[i] = unsafe { CreateFontW(-((size * dpi as f32 / 96.0).round() as i32), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 0, 0, wide(face).as_ptr()) as isize };
         }
         *d = dpi;
         cached_face.clear();

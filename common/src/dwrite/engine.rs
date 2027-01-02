@@ -29,6 +29,60 @@ use super::FormatKey;
 
 const MAX_CACHED_FORMATS: usize = 128;
 
+/// Whether Windows' ClearType is on (`Control Panel\Desktop`: `FontSmoothing=2`,
+/// `FontSmoothingType=2`). When it is off the system draws its own UI with grayscale
+/// antialiasing; opaque text here should follow that, because ClearType's RGB-stripe
+/// assumption leaves colour fringes on panels with other subpixel layouts (QD-OLED).
+fn windows_cleartype() -> bool {
+    use windows_sys::Win32::System::Registry::{
+        HKEY_CURRENT_USER, REG_DWORD, REG_SZ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW,
+    };
+    // FontSmoothing is a string ("2") on Windows; FontSmoothingType is a DWORD.
+    let value = |name: &str| -> Option<u32> {
+        let subkey: Vec<u16> = "Control Panel\\Desktop".encode_utf16().chain([0]).collect();
+        let name: Vec<u16> = name.encode_utf16().chain([0]).collect();
+        let mut buf = [0u8; 64];
+        let mut n = buf.len() as u32;
+        let mut kind = 0u32;
+        let ok = unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                subkey.as_ptr(),
+                name.as_ptr(),
+                RRF_RT_REG_DWORD | RRF_RT_REG_SZ,
+                &mut kind,
+                buf.as_mut_ptr() as _,
+                &mut n,
+            )
+        } == 0;
+        if !ok {
+            return None;
+        }
+        if kind == REG_DWORD && n >= 4 {
+            Some(u32::from_le_bytes(buf[..4].try_into().unwrap()))
+        } else if kind == REG_SZ {
+            let words: Vec<u16> = buf[..n as usize]
+                .chunks_exact(2)
+                .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                .take_while(|&c| c != 0)
+                .collect();
+            String::from_utf16(&words).ok()?.trim().parse().ok()
+        } else {
+            None
+        }
+    };
+    cleartype_from(value("FontSmoothing"), value("FontSmoothingType"))
+}
+
+/// `FontSmoothing` is 2 when font smoothing is on; `FontSmoothingType` is 1 for standard
+/// (grayscale) and 2 for ClearType. Missing values keep ClearType, as before.
+fn cleartype_from(smoothing: Option<u32>, smoothing_type: Option<u32>) -> bool {
+    match (smoothing, smoothing_type) {
+        (Some(smoothing), Some(smoothing_type)) => smoothing != 0 && smoothing_type == 2,
+        _ => true,
+    }
+}
+
 pub(super) fn dwrite_dlls_present() -> bool {
     static OK: OnceLock<bool> = OnceLock::new();
     *OK.get_or_init(|| {
@@ -88,7 +142,7 @@ impl Engine {
         let factory: ID2D1Factory =
             unsafe { D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None) }.ok()?;
         let (rt_opaque, brush_opaque) =
-            unsafe { Self::create_rt(&factory, D2D1_ALPHA_MODE_IGNORE, false) }?;
+            unsafe { Self::create_rt(&factory, D2D1_ALPHA_MODE_IGNORE, !windows_cleartype()) }?;
         let (rt_alpha, brush_alpha) =
             unsafe { Self::create_rt(&factory, D2D1_ALPHA_MODE_PREMULTIPLIED, true) }.unzip();
         let dw: IDWriteFactory = unsafe { DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED) }.ok()?;
@@ -211,4 +265,17 @@ pub fn invalidate_formats() {
             eng.formats.clear();
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cleartype_from;
+
+    #[test]
+    fn opaque_cleartype_follows_the_windows_setting() {
+        assert!(cleartype_from(Some(2), Some(2))); // ClearType
+        assert!(!cleartype_from(Some(2), Some(1))); // standard (grayscale)
+        assert!(!cleartype_from(Some(0), Some(2))); // font smoothing off
+        assert!(cleartype_from(None, None)); // missing values: previous behaviour
+    }
 }
