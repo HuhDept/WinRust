@@ -203,7 +203,7 @@ pub(crate) unsafe fn tip_cx(l: &Layout, h: i32) -> i32 {
         BELL => mac::bell_x(l) + mac::bell_w() / 2,
         SEARCH | TASKVIEW => l.lead_pos(h).unwrap_or(l.x0) + l.bw / 2,
         CLOCK => (l.clock.0 + l.clock.1) / 2,
-        SHOWDESK if win7() && !vert() => l.showdesk_x + sc(showdesk_w() / 2),
+        SHOWDESK if showdesk_strip() => l.showdesk_x + sc(showdesk_w() / 2),
         SHOWDESK => l.showdesk_x + sc(3),
         POW_R | POW_S | POW_H | KEYB => l.power.0 + power_keys().iter().position(|&k| k == h).unwrap_or(0) as i32 * sc(32) + sc(16),
         CPU_METER => l.wid.0 + widgets::meter_width() / 2,

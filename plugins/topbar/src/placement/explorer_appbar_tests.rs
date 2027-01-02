@@ -39,7 +39,7 @@ fn slots_track_bars_and_reset_when_explorer_restarts() {
     assert!(s.manages_hwnd(1));
     assert!(s.manages_monitor(m2));
 
-    // Invalidation clears cached position so ABN_POSCHANGED or drift repair re-sends ABM_SETPOS.
+    // Invalidation clears cached position so drift repair re-sends ABM_SETPOS when a strip is actually lost.
     s.invalidate_pos(1);
     assert!(s.has(1));
     assert_eq!(s.last_pos(1), None);
@@ -74,4 +74,10 @@ fn strip_intact_detects_lost_edge_and_allows_third_party_appbars() {
 
     // Autohide / floating bar reserves no strip.
     assert!(strip_intact(mon, mon, mon));
+}
+
+#[test]
+fn shared_appbar_rejects_zero_target_pid() {
+    let buf = [0u8; APPBAR_DATA_V2_SIZE as usize];
+    assert!(unsafe { SharedAppBar::new(&buf, 0) }.is_none());
 }

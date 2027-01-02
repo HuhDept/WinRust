@@ -165,11 +165,10 @@ unsafe fn bluetooth() -> Vec<Dev> {
 fn clean_bt_name(name: &str) -> String {
     let trimmed = name.trim();
     for suffix in [" Hands-Free AG", " Hands-Free"] {
-        if let Some(base) = trimmed.strip_suffix(suffix) {
-            if !base.trim().is_empty() {
+        if let Some(base) = trimmed.strip_suffix(suffix)
+            && !base.trim().is_empty() {
                 return base.trim().to_string();
             }
-        }
     }
     trimmed.to_string()
 }
@@ -181,12 +180,11 @@ fn clean_bt_name(name: &str) -> String {
 fn resolve_bt_nodes(nodes: &[BtNode]) -> Vec<Dev> {
     let mut groups: Vec<(Option<[u8; 16]>, Vec<&BtNode>)> = Vec::new();
     for node in nodes {
-        if let Some(cid) = node.container {
-            if let Some(g) = groups.iter_mut().find(|(k, _)| *k == Some(cid)) {
+        if let Some(cid) = node.container
+            && let Some(g) = groups.iter_mut().find(|(k, _)| *k == Some(cid)) {
                 g.1.push(node);
                 continue;
             }
-        }
         groups.push((node.container, vec![node]));
     }
     let mut out: Vec<Dev> = Vec::new();

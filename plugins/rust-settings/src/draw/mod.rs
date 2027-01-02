@@ -75,7 +75,7 @@ pub(super) fn theme() -> Theme {
 /// a GDI+ graphics per call keeps the order with the GDI text in between and follows the DC's clip.
 pub(super) unsafe fn shape(dc: HDC, r: RECT, color: u32, d: i32) {
     unsafe {
-        if d <= 0 {
+        if d <= 0 && !wheel::transparent(dc) {
             let b = CreateSolidBrush(color);
             FillRect(dc, &r, b);
             DeleteObject(b as _);
@@ -127,6 +127,7 @@ pub(super) fn col(cw: i32, dpi: i32) -> (i32, i32) {
 /// The rows include a margin for antialiasing. The damage also covers both positions of the thumb.
 #[derive(Clone, Copy)]
 struct ScrollArea {
+    client: (i32, i32),
     rows: RECT,
     damage: RECT,
 }
@@ -137,7 +138,7 @@ impl ScrollArea {
         let (left, right) = col(cw, dpi);
         if left <= p(SIDE + 8) || right > cw - p(16) || ch <= p(HEAD) { return None; }
         let rows = RECT { left: left - p(8), top: p(HEAD), right: right + p(8), bottom: ch };
-        Some(Self { rows, damage: RECT { right: cw, ..rows } })
+        Some(Self { client: (cw, ch), rows, damage: RECT { right: cw, ..rows } })
     }
 
     unsafe fn clip(self, mem: HDC) -> bool {
@@ -282,6 +283,7 @@ mod rows;
 mod same;
 mod values;
 mod video;
+pub(super) mod wheel;
 
 pub(super) use cache::clear_caches;
 #[cfg(test)]

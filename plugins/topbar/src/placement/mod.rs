@@ -100,7 +100,7 @@ pub(crate) unsafe fn round_dock(hwnd: HWND, w: i32, h: i32) {
     dock_region(hwnd, w, h, dwm);
 }
 
-/// Legacy `SHAppBarMessage` positioning (used when WinSnap is off or Explorer rejects direct registration).
+/// Legacy `SHAppBarMessage` positioning (used when Explorer is absent or rejects direct registration).
 unsafe fn legacy_appbar(hwnd: HWND, mon: [i32; 4], edge: workarea::Edge, strip: i32) -> [i32; 4] {
     let r = explorer_appbar::edge_rect(mon, edge, strip);
     let mut ab = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: hwnd, uEdge: explorer_appbar::edge_code(edge), rc: RECT { left: r[0], top: r[1], right: r[2], bottom: r[3] }, ..zeroed() };
@@ -114,11 +114,10 @@ unsafe fn legacy_appbar(hwnd: HWND, mon: [i32; 4], edge: workarea::Edge, strip: 
 
 /// Base work area on `mon` with only WinRust's own bar strip subtracted (before third-party AppBars).
 pub(crate) unsafe fn own_work_for(mon: [i32; 4]) -> [i32; 4] {
-    if mon == BAR_SCREEN.get() {
-        if let Some(w) = cached_work(BAR_OWN_WORK.get()) {
+    if mon == BAR_SCREEN.get()
+        && let Some(w) = cached_work(BAR_OWN_WORK.get()) {
             return [w.left, w.top, w.right, w.bottom];
         }
-    }
     second::own_work_area(mon).unwrap_or(mon)
 }
 
@@ -193,9 +192,9 @@ fn cached_work((left, top, right, bottom): (i32, i32, i32, i32)) -> Option<RECT>
     (left < right && top < bottom).then_some(RECT { left, top, right, bottom })
 }
 
-/// Restores the main bar's work area after Explorer overwrites it. If the bar's monitor changed, re-places the bar;
-/// otherwise only re-asserts SPI_SETWORKAREA without re-sending ABM_SETPOS to Explorer (which can make Explorer
-/// carve out its hidden taskbar edge again).
+/// Restores drifted work areas on the main and secondary monitors. If the main bar's monitor changed, re-places it;
+/// when Explorer manages the main bar and its strip was lost, invalidates cached position and re-places it; otherwise
+/// re-asserts SPI_SETWORKAREA and repairs any drifted secondary monitor strips.
 pub(super) unsafe fn fix_work_area_drift(hwnd: HWND) {
     if BAR_SCREEN.get() != barmon::rect() {
         place(hwnd);

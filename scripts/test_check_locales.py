@@ -84,5 +84,14 @@ class CheckLocalesTests(unittest.TestCase):
             self.assertEqual(len(errors), 2)
             self.assertTrue(all("duplicate key" in e for e in errors))
 
+    def test_indexed_positional_placeholders_match_implicit(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            (d / "en.toml").write_text('"k" = "{} of {} files"\n', encoding="utf-8")
+            (d / "ja.toml").write_text('"k" = "{1} 個中 {0}"\n', encoding="utf-8")
+            errors, _ = MOD.check_locales(d)
+            self.assertEqual(errors, [])
+
+
 if __name__ == "__main__":
     unittest.main()

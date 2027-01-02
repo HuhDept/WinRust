@@ -62,12 +62,11 @@ fn split_group_segments(s: &str) -> Vec<String> {
 }
 
 fn parse_empty_group_line(line: &str) -> Option<Vec<String>> {
-    if let Some(inner) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
-        if !inner.contains('=') {
+    if let Some(inner) = line.strip_prefix('[').and_then(|s| s.strip_suffix(']'))
+        && !inner.contains('=') {
             let segs = split_group_segments(inner);
             if !segs.is_empty() { return Some(segs); }
         }
-    }
     if let Some((lhs, rhs)) = line.split_once('=') {
         if rhs.trim().is_empty() {
             let segs = split_group_segments(lhs);

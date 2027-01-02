@@ -222,7 +222,7 @@ pub unsafe fn measure_columns(list: HWND, keep: bool) {
     };
     let mut with_bar = 0; // free space with the bar beside it: wanted, and the first thing to go in a narrow list
     let days = days_now(); // one "today" for every row measured
-    ST.with_borrow(|st| {
+    let type_samples = ST.with_borrow(|st| {
         // The expensive date/type sampling is bounded. Size can be determined
         // from the format and the largest number, even after 2,000 subfolders.
         if !drives {
@@ -233,6 +233,7 @@ pub unsafe fn measure_columns(list: HWND, keep: bool) {
             }
         }
         let mut has_rows = false;
+        let mut type_samples: Vec<(String, bool)> = Vec::new();
         for r in st.rows.iter().filter(|r| !r.hdr).take(2000) {
             has_rows = true;
             if drives {
@@ -243,16 +244,19 @@ pub unsafe fn measure_columns(list: HWND, keep: bool) {
                 fit(2, &drive_text(&r.name, 3));
             } else {
                 fit(0, &friendly_date_in(date_text(r.shown_time()), &days));
-                fit(1, &type_text(&r.name, r.dir));
+                type_samples.push((r.name.clone(), r.dir));
             }
         }
         // Keep Date modified and Type at readable widths in empty folders and during the Loading placeholder.
         if !drives && !has_rows {
             let sample_time = windows_sys::Win32::Foundation::SYSTEMTIME { wYear: 2026, wMonth: 12, wDay: 28, wHour: 23, wMinute: 59, ..unsafe { std::mem::zeroed() } };
             fit(0, &crate::date_format::current().display(&sample_time));
-            fit(1, &type_text("", true));
+            type_samples.push((String::new(), true));
         }
+        type_samples
     });
+    // Resolve type_text outside ST borrow so a cache miss cannot re-enter ST through SHGetFileInfoW.
+    for (name, dir) in &type_samples { fit(1, &type_text(name, *dir)); }
     if fitted::of(list) {
         SelectObject(dc, list_fonts().0 as HGDIOBJ);
         fitted::measure(list, dc, drives, keep);
@@ -288,13 +292,13 @@ pub unsafe fn folder_size_fits(list: HWND, size: u64) {
     fit_browser_columns(list);
 }
 
-pub(crate) fn free_label() -> &'static str { t!("Свободно", "Free space", ja: "空き領域", pt: "Espaço livre", zh: "可用空间", es: "Espacio libre", tw: "可用空間", uk: "Вільно", fr: "Espace libre", de: "Freier Speicher", tr: "Boş alan", pl: "Wolne miejsce") }
+pub(crate) fn free_label() -> &'static str { tr!("rust_explorer.free_space") }
 
 /// This PC shows free and total space where a folder shows date and size.
 pub fn drive_columns(list: HWND, drives: bool) {
-    let date = t!("Дата изменения", "Date modified", ar: "تاريخ التعديل", ja: "更新日時", pt: "Data de modificação", zh: "修改日期", es: "Fecha de modificación", de: "Änderungsdatum", fr: "Date de modification", tr: "Değiştirilme tarihi", tw: "修改日期", uk: "Дата змінення", pl: "Data modyfikacji");
-    let size = t!("Размер", "Size", ar: "الحجم", ja: "サイズ", pt: "Tamanho", zh: "大小", es: "Tamaño", de: "Größe", fr: "Taille", tr: "Boyut", tw: "大小", ko: "크기", uk: "Розмір", pl: "Rozmiar");
-    let cap = t!("Ёмкость", "Capacity", ar: "السعة", ja: "容量", pt: "Capacidade", zh: "容量", es: "Capacidad", tw: "容量", uk: "Місткість", fr: "Capacité", de: "Kapazität", tr: "Kapasite", pl: "Pojemność");
+    let date = tr!("rust_explorer.date_modified_4");
+    let size = tr!("rust_explorer.size_3");
+    let cap = tr!("rust_explorer.capacity");
     for (i, txt) in [(1, if drives { free_label() } else if recent() { opened_label() } else { date }), (3, if drives { cap } else { size }), (4, crate::availability::header(drives))] {
         let mut text = w(txt);
         let col = LVCOLUMNW { mask: LVCF_TEXT, pszText: text.as_mut_ptr(), ..Default::default() };

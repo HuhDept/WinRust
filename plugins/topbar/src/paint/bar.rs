@@ -132,7 +132,10 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
             let labeled = show_labels() && i > 0 && !b.wins.is_empty() && bw > l.bw + sc(16);
             let act = b.wins.contains(&fg);
             let att = !act && crate::paint::win10::attention(&b.wins); // flashing: blinks until it is activated (#129)
-            let (th, ta, tp) = (if lifted { 1.0 } else { hv(i as i32, hot == i as i32) }, hv(2000 + i as i32, act), press_t(i as i32));
+            let hot_here = hot == i as i32;
+            // icon hover growth on the center buttons: Start grows alone, apps grow with their neighbours
+            let (iscale, th) = if lifted { (1.0, 1.0) } else if i == 0 { icon_scale(0, hot_here) } else { dock_scale(i as i32, hot, n as i32) };
+            let (ta, tp) = (hv(2000 + i as i32, act), press_t(i as i32));
             let classic = i != 0 && crate::paint::win10::enabled();
             if classic {
                 crate::paint::win10::draw(dc, r, cr, crate::second::current_edge(), &b.wins, (th > 0.01 || tp > 0.0, act, att));
@@ -149,7 +152,8 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
             }
             if i == 0 {
                 // Windows logo in four tiles, lit from the top left; grows a little on hover, squeezes on click
-                start_logo(dc, r, th, tp);
+                let edge = bar_edge();
+                start_logo(dc, grow_rect_from_edge(r, cap_scale(r, iscale, edge, cr.right, h), edge), th, tp);
                 continue;
             }
             let ic = match b.pin {
@@ -158,22 +162,21 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
             };
             let ic = if ic.is_null() { b.wins.first().map_or(ic, |&w| icon_of(w)) } else { ic }; // a pin whose icon failed to load (#91)
             if labeled {
-                let isz = (icon_px().min(labeled_icon_cap()).min((bot - top - sc(8)).max(sc(12))) as f32 * (1.0 - 0.10 * tp)) as i32;
+                // a labeled pane keeps its icon size: the title sits right next to it
+                let base_isz = icon_px().min(labeled_icon_cap()).min((bot - top - sc(8)).max(sc(12))) as f32 * (1.0 - 0.10 * tp);
+                let isz = base_isz as i32;
                 let (pl, gl) = bar_label_pad();
                 let ix = x + pl;
                 task_icon(dc, ic, ix, mid - isz / 2 - sc(1) - (sc(1) as f32 * th) as i32, isz, att, &b.wins);
                 let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
                 let tc = if classic && att { crate::paint::win10::INK } else if act || att { pal().text } else if min { mix(pal().dim, pal().text, 0.3) } else { mix(pal().text, pal().dim, 0.15) };
-                text(dc, &b.title, RECT { left: ix + isz + gl, top, right: x + bw - pl, bottom: bot - sc(2) }, tc, DT_LEFT);
+                text(dc, &b.title, RECT { left: x + pl + base_isz as i32 + gl, top, right: x + bw - pl, bottom: bot - sc(2) }, tc, DT_LEFT);
                 let pw = sc(8) + (sc(16) as f32 * ta) as i32;
                 let py = bot - mark_gap;
                 let col = if act || att { pal().accent } else if min { mix(pal().dim, pal().bg, 0.45) } else { pal().dim };
                 app_mark(dc, RECT { left: x + (bw - pw) / 2, top: py, right: x + (bw + pw) / 2, bottom: py + sc(3) }, bw, &b.wins, col, act || att, false);
             } else {
-                // squeezes a little on click, lifts a pixel on hover; the size itself never changes
-                let want = bar_compact_icon();
-                let isz = (want.min(bw - sc(6)).min(bot - top - sc(4)) as f32 * (1.0 - 0.10 * tp)) as i32;
-                task_icon(dc, ic, x + (bw - isz) / 2, mid - isz / 2 - sc(2) - (sc(1) as f32 * th) as i32, isz, att, &b.wins);
+                paint_compact_app(dc, ic, x, bw, mid, top, bot, iscale, tp, att, &b.wins, cr.right, h);
                 if !b.wins.is_empty() {
                     let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
                     let pw = sc(6) + (sc(12) as f32 * ta) as i32; // the running-app pill stretches when its window is active
@@ -247,9 +250,9 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
         SelectObject(dc, f_small);
         text(dc, &dt, RECT { left: cb.left, top: mid - sc(1), right: cb.right, bottom: cb.bottom }, mix(pal().dim, pal().text, 0.35), DT_CENTER);
     }
-    // Windows 7: the show-desktop strip at the bar's right end — layout() reserves sc(showdesk_w()) right of the
-    // clock, and hit() sends a click there to SHOWDESK (#87's sliver, now wide enough to aim at)
-    if win7() && !vert() {
+    // The show-desktop strip at the bar's right end: layout() reserves sc(showdesk_w()) right of the clock, and hit()
+    // sends a click there to SHOWDESK (#87's sliver; Windows 7 has it always, other styles opt in via Opt::ShowDeskButton).
+    if showdesk_strip() {
         let sd = RECT { left: l.showdesk_x, top, right: cr.right, bottom: bot };
         let t = hv(SHOWDESK, hot == SHOWDESK);
         let p = pal();

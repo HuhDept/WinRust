@@ -5,6 +5,7 @@ mod anim;
 mod calc;
 mod devices;
 mod draw;
+mod elevate;
 mod disks;
 mod events;
 mod gui;
@@ -51,31 +52,71 @@ fn bare_file(tool: &str, is_file: bool) -> Option<std::path::PathBuf> {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum Dispatch {
+    Tool(String, Option<std::path::PathBuf>),
+    PassThrough,
+    PassThroughReg,
+    Exit,
+}
+
+fn dispatch(
+    tool: &str,
+    rest: &[std::ffi::OsString],
+    rest_strings: &[String],
+    enabled: impl FnOnce() -> winrust_common::wintools::WtSelection,
+    is_file: bool,
+) -> Dispatch {
+    // started by Windows in place of one of its own programs (IFEO): the first argument is that program
+    if let Some(program) = redirect::program(tool) {
+        let route_args: Vec<String>;
+        let args = if elevate::is_relaunch(tool, rest_strings) {
+            route_args = rest_strings.iter().filter(|a| !elevate::is_sentinel(a)).cloned().collect();
+            &route_args[..]
+        } else {
+            rest_strings
+        };
+        match redirect::route_with(&program, args, enabled()) {
+            redirect::To::Tool(t, f) => Dispatch::Tool(t.to_string(), f.map(Into::into)),
+            redirect::To::Windows => Dispatch::PassThrough,
+            redirect::To::Exit => Dispatch::Exit,
+        }
+    } else if redirect::is_reg_invocation(tool, rest_strings) {
+        Dispatch::PassThroughReg
+    } else if let Some(path) = bare_file(tool, is_file) {
+        Dispatch::Tool("notepad".to_string(), Some(path))
+    } else {
+        let file = if elevate::is_relaunch(tool, rest_strings) {
+            rest.iter().find(|a| a.to_str().is_none_or(|s| !elevate::is_sentinel(s)))
+        } else {
+            rest.first()
+        }
+        .map(std::path::PathBuf::from);
+        Dispatch::Tool(tool.to_string(), file)
+    }
+}
+
 fn main() {
     let mut args = std::env::args_os().skip(1);
     let tool = args.next().and_then(|a| a.into_string().ok()).unwrap_or_default();
     let rest: Vec<std::ffi::OsString> = args.collect();
-    let rest_strings: Vec<String> = rest.iter().map(|a| a.to_string_lossy().into_owned()).collect();
-    let mut file = rest.first().map(std::path::PathBuf::from);
-    // started by Windows in place of one of its own programs (IFEO): the first argument is that program
-    let tool = if let Some(program) = redirect::program(&tool) {
-        let enabled = winrust_common::wintools::load_beside_exe();
-        match redirect::route_with(&program, &rest_strings, enabled) {
-            redirect::To::Tool(t, f) => {
-                file = f.map(Into::into);
-                t.to_string()
-            }
-            redirect::To::Windows => return redirect::pass_through(&tool),
-            redirect::To::Exit => return,
-        }
-    } else if redirect::is_reg_invocation(&tool, &rest_strings) {
-        return redirect::pass_through_reg();
-    } else if let Some(path) = bare_file(&tool, std::path::Path::new(&tool).is_file()) {
-        file = Some(path);
-        "notepad".to_string()
-    } else {
-        tool
+    let mut rest_strings: Vec<String> = rest.iter().map(|a| a.to_string_lossy().into_owned()).collect();
+    let (tool, file) = match dispatch(
+        &tool,
+        &rest,
+        &rest_strings,
+        winrust_common::wintools::load_beside_exe,
+        std::path::Path::new(&tool).is_file(),
+    ) {
+        Dispatch::Tool(t, f) => (t, f),
+        Dispatch::PassThrough => return redirect::pass_through(&tool),
+        Dispatch::PassThroughReg => return redirect::pass_through_reg(),
+        Dispatch::Exit => return,
     };
+    if elevate::maybe_elevate(&tool, &rest_strings) {
+        return;
+    }
+    elevate::strip_sentinel(&tool, &mut rest_strings);
     if let Some(i) = TOOLS.iter().position(|&t| t == tool) {
         gui::ICON.store(i + 1, std::sync::atomic::Ordering::Relaxed);
         // separate taskbar buttons, each with its own icon
@@ -97,7 +138,8 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::bare_file;
+    use super::{Dispatch, bare_file, dispatch};
+    use winrust_common::wintools::WtSelection;
 
     #[test]
     fn bare_existing_file_opens_in_notepad() {
@@ -111,5 +153,24 @@ mod tests {
         assert_eq!(bare_file("calc", true), None);
         assert_eq!(bare_file("no-such-file", false), None);
         assert_eq!(bare_file("", false), None);
+    }
+
+    #[test]
+    fn elevated_regedit_relaunch_opens_wintools_instead_of_passing_through() {
+        let run = |tool: &str, args: &[&str], sel: WtSelection| {
+            let os: Vec<std::ffi::OsString> = args.iter().map(Into::into).collect();
+            let strings: Vec<String> = args.iter().map(|s| (*s).to_string()).collect();
+            dispatch(tool, &os, &strings, || sel, false)
+        };
+        assert_eq!(run("regedit", &["--no-elevate"], WtSelection::ALL), Dispatch::Tool("regedit".into(), None));
+        assert_eq!(run("regedit", &["/m", "--no-elevate"], WtSelection::ALL), Dispatch::Tool("regedit".into(), None));
+        assert_eq!(run("regedit", &["--no-elevate", "/m"], WtSelection::ALL), Dispatch::Tool("regedit".into(), None));
+        assert_eq!(run("regedit", &[], WtSelection::ALL), Dispatch::Tool("regedit".into(), None));
+        assert_eq!(run(r"C:\Windows\regedit.exe", &[], WtSelection::ALL), Dispatch::Tool("regedit".into(), None));
+        assert_eq!(run(r"C:\Windows\regedit.exe", &["/s", "a.reg"], WtSelection::ALL), Dispatch::PassThrough);
+        assert_eq!(run("regedit", &["/s", "a.reg", "--no-elevate"], WtSelection::ALL), Dispatch::PassThrough);
+        assert_eq!(run("regedit", &[], WtSelection::EMPTY), Dispatch::PassThrough);
+        assert_eq!(run("regedit", &["--no-elevate"], WtSelection::EMPTY), Dispatch::PassThrough);
+        assert_eq!(run("regedit.exe", &["--no-elevate"], WtSelection::ALL), Dispatch::PassThrough);
     }
 }

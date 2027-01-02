@@ -94,6 +94,11 @@ pub(super) unsafe extern "system" fn win_event(_: windows_sys::Win32::UI::Access
     if matches!(ev, 0x8002 | 0x8018) { notify_ui::native::on_show(w); }
     center_open_with_once(ev, w);
     if ev == 0x0017 { switcher::recent::restored(w); } // EVENT_SYSTEM_MINIMIZEEND
+    if ev == 0x8001 {
+        apps::forget_tracked_window(w);
+    } else if matches!(ev, 0x0003 | 0x0016 | 0x0017 | 0x8000 | 0x8002 | 0x800C | 0x8018) {
+        apps::note_tracked_window(w);
+    }
     if ev == 0x8001 || (ev == 0x8003 && IsWindowVisible(w) == 0) {
         snap_group::remove_window(w);
         switcher::recent::forget(w);
@@ -122,7 +127,15 @@ pub(super) unsafe extern "system" fn win_event(_: windows_sys::Win32::UI::Access
             }
             if pid == windows_sys::Win32::System::Threading::GetCurrentProcessId() { return; }
             crate::menu_dismiss::note_foreground(w);
-            if crate::run::suppressing_stock_start() && crate::run::is_stock_start(w) {
+            // Windows' own Start can still come up over ours when the injected Win mask is lost (an app that just
+            // crashed, a busy input queue). Send it away whenever our Start or launcher is open as well, not only
+            // inside the short suppress window (#3770).
+            if crate::run::is_stock_start(w)
+                && (crate::run::suppressing_stock_start() || fly::is_open(fly::Kind::Start) || {
+                    let l = crate::run::launcher_hwnd();
+                    !l.is_null() && IsWindowVisible(l) != 0
+                })
+            {
                 let launcher = crate::run::launcher_hwnd();
                 let prev = APP_FG.get();
                 let valid_prev = !prev.is_null() && IsWindow(prev) != 0 && IsWindowVisible(prev) != 0 && !crate::run::is_stock_start(prev);
@@ -209,10 +222,13 @@ pub(super) fn build_chord_inputs(vks: &[u16]) -> Vec<INPUT> {
 
 /// Presses the keys in order, releases them in reverse (e.g. Win+A) in one atomic `SendInput` batch.
 pub(super) unsafe fn keys(vks: &[u16]) {
+    try_keys(vks);
+}
+
+/// Callers with a local fallback can tell if Windows refused the batch.
+pub(super) unsafe fn try_keys(vks: &[u16]) -> bool {
     let seq = build_chord_inputs(vks);
-    if !seq.is_empty() {
-        SendInput(seq.len() as u32, seq.as_ptr(), size_of::<INPUT>() as i32);
-    }
+    !seq.is_empty() && SendInput(seq.len() as u32, seq.as_ptr(), size_of::<INPUT>() as i32) == seq.len() as u32
 }
 
 #[cfg(test)]

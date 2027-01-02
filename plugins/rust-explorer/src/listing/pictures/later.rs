@@ -47,7 +47,7 @@ pub(super) fn asked_row(dir: &Path, rows: &[Row], path: &Path) -> Option<usize> 
 mod tests {
     use super::*;
 
-    fn row(name: &str, time: u64, thumb: i32) -> Row { Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 1, time, icon: -1, thumb, hdr: false, grp: -1 } }
+    fn row(name: &str, time: u64, thumb: i32) -> Row { Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 1, time, created: 0, duration: None, icon: -1, thumb, hdr: false, grp: -1 } }
 
     #[test]
     fn a_picture_made_later_goes_to_pending_rows_only() {

@@ -4,13 +4,30 @@
 use super::cache::program_icon;
 use super::*;
 
-/// The label, subtitle and expand arrow of a right-click menu handler; its switch is drawn by the caller.
-pub(crate) fn menu_row(ink: &mut Ink, e: &menu::Entry, r: RECT, inner: RECT, t: &Theme, p: &dyn Fn(i32) -> i32) {
+/// The label, subtitle, quick-menu placement pill and expand arrow of a right-click menu handler; its switch is drawn by the caller.
+pub(crate) fn menu_row(mem: HDC, ink: &mut Ink, e: &menu::Entry, r: RECT, inner: RECT, t: &Theme, p: &dyn Fn(i32) -> i32) {
     let open = menu::is_open(&e.clsid);
-    let lr = RECT { right: inner.right - p(78), ..inner };
+    let quick_right = crate::menu::QUICK_PILL_RIGHT;
+    let quick_w = crate::menu::QUICK_PILL_W;
+    let lr = RECT { right: inner.right - p(quick_right + quick_w + 8), ..inner };
     row_label(ink, &e.name, Some(&e.subtitle), r, lr, t.fg, t.dim, p);
     let arrow = RECT { left: inner.right - p(74), right: inner.right - p(50), ..inner };
     ink.icon(13.0, if open { "\u{E70D}" } else { "\u{E76C}" }, arrow, if open { t.accent } else { t.dim }, DT_CENTER);
+    let placement = if e.on { e.placement } else { None };
+    let (quick_label, quick_on) = match placement {
+        None => (tr!("rust_settings.ctx_ext_quick_off"), false),
+        Some(winrust_common::contextmenu::ExtensionPlacement::InMenu) => (tr!("rust_settings.ctx_ext_quick_menu"), true),
+        Some(_) => (tr!("rust_settings.ctx_ext_quick_submenu"), true),
+    };
+    let pr = RECT {
+        left: inner.right - p(quick_right + quick_w),
+        right: inner.right - p(quick_right),
+        top: (r.top + r.bottom) / 2 - p(13),
+        bottom: (r.top + r.bottom) / 2 + p(13),
+    };
+    let rd = if t.square { 0 } else { p(13) };
+    unsafe { glass::with_canvas(mem, |g| glass::field(g, pr, t, rd, if quick_on { 1.0 } else { 0.0 })); }
+    ink.body(12.5, quick_label, pr, if quick_on { t.accent } else { t.dim }, DT_CENTER);
 }
 
 /// One indented, compact detail line under an expanded handler: a muted label on the left, its value on the right;

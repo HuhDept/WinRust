@@ -43,6 +43,18 @@ unsafe fn collect_windows(vx: i32, vy: i32, bounds: Rect) -> (Vec<Rect>, Vec<isi
     ctx.out
 }
 
+/// The primary monitor's work area (excluding docked taskbars), in overlay-local coordinates.
+unsafe fn primary_work_area(vx: i32, vy: i32, bounds: Rect, fallback: Rect) -> Rect {
+    let mut mi: MONITORINFO = zeroed();
+    mi.cbSize = size_of::<MONITORINFO>() as u32;
+    if GetMonitorInfoW(MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY), &mut mi) == 0 {
+        return fallback;
+    }
+    let w = mi.rcWork;
+    let r = Rect { left: w.left, top: w.top, right: w.right, bottom: w.bottom }.offset(-vx, -vy).clamp_to(bounds);
+    if r.w() > 0 && r.h() > 0 { r } else { fallback }
+}
+
 /// The monitor the pointer is on, in overlay-local coordinates.
 unsafe fn pointer_monitor(vx: i32, vy: i32, bounds: Rect) -> Rect {
     let mut p = POINT { x: 0, y: 0 };
@@ -131,8 +143,9 @@ pub(super) unsafe fn run_with_key(video: bool, key: u32) {
     ReleaseDC(null_mut(), scr);
 
     let primary = Rect { left: -vx, top: -vy, right: -vx + GetSystemMetrics(SM_CXSCREEN), bottom: -vy + GetSystemMetrics(SM_CYSCREEN) }.clamp_to(bounds);
+    let primary_work = primary_work_area(vx, vy, bounds, primary);
     let scale = scale_at(zeroed()); // the primary monitor holds the point 0, 0
-    let top_bar = ui::top_bar_layout(primary, scale);
+    let top_bar = ui::top_bar_layout(primary_work, scale);
     let [f_ui, f_ico, f_dim] = fonts(scale);
 
     let initial = if video { Mode::Region } else { modes::load() };
@@ -154,6 +167,7 @@ pub(super) unsafe fn run_with_key(video: bool, key: u32) {
         mon: pointer_monitor(vx, vy, bounds),
         film: None,
         sel: (initial == Mode::Full).then_some(bounds),
+        ocr: None,
         drag: None,
         tool: None,
         ink: ink::Ink::load(),

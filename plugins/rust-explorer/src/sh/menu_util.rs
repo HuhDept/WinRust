@@ -74,11 +74,10 @@ pub fn menu_msg(m: u32, wp: usize, lp: isize) -> Option<isize> {
                 let any_owner = owns.iter().any(|&b| b);
                 let mut res = None;
                 for (i, h) in active.iter().enumerate() {
-                    if !any_owner || owns[i] {
-                        if let Some(r) = h.msg.dispatch(m, wp, lp, 0) {
+                    if (!any_owner || owns[i])
+                        && let Some(r) = h.msg.dispatch(m, wp, lp, 0) {
                             res = Some(r);
                         }
-                    }
                 }
                 res
             }
@@ -277,6 +276,26 @@ pub(super) unsafe fn insert_extra_items<T: AsRef<str>>(menu: HMENU, extra: &[(u3
                 let flags = if *id == crate::MENU_BG_FULL && full_checked { MF_BYPOSITION | MF_STRING | MF_CHECKED } else { MF_BYPOSITION | MF_STRING };
                 let _ = InsertMenuW(menu, 0, flags, *id as usize, PCWSTR(t.as_ptr()));
             }
+        }
+    }
+}
+
+/// Fills dynamic submenus of a shell context menu before its rows are copied into another menu.
+pub(super) fn populate_submenus(cm: &IContextMenu, menu: HMENU) {
+    if menu.is_invalid() { return; }
+    // Native IContextMenu2 first: Shell's HandleMenuMsg fills the whole SendTo submenu, while its IContextMenu3
+    // variant leaves only the first entry when called with LPARAM(0).
+    let msgs = cm.cast::<IContextMenu2>().ok().map(MenuMessages::Native)
+        .or_else(|| cm.cast::<IContextMenu3>().ok().map(MenuMessages::Themed));
+    unsafe {
+        let count = GetMenuItemCount(Some(menu)).max(0) as u32;
+        for pos in 0..count {
+            let sub = GetSubMenu(menu, pos as i32);
+            if sub.is_invalid() { continue; }
+            if let Some(ref msg) = msgs {
+                let _ = msg.dispatch(crate::WM_INITMENUPOPUP, sub.0 as usize, 0, 0);
+            }
+            populate_submenus(cm, sub);
         }
     }
 }

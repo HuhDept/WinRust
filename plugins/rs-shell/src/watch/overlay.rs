@@ -31,6 +31,7 @@ impl OverlayWatch {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn wait(
         &mut self,
+        want_bar: bool,
         want_desk: bool,
         want_rt: bool,
         stray_explorer_watch: bool,
@@ -40,7 +41,12 @@ impl OverlayWatch {
         bar_misses: u32,
         desk_misses: u32,
     ) -> OverlayWake {
-        let bar_state = sync_window_handle(&mut self.bar, crate::shell::bar_hwnd());
+        let bar_state = if want_bar {
+            Some(sync_window_handle(&mut self.bar, crate::shell::bar_hwnd()))
+        } else {
+            self.bar = None;
+            None
+        };
         let desk_state = if want_desk {
             Some(sync_window_handle(&mut self.desk, crate::overlay_boot::desktop_window()))
         } else {

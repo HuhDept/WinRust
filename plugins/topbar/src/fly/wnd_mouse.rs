@@ -54,7 +54,7 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                         d.active = true;
                     }
                     if d.active {
-                        live_pin_drag(&mut d);
+                        live_pin_drag(hw, &mut d);
                     }
                     PIN_DRAG.set(Some(d));
                     if started {
@@ -124,15 +124,17 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                 } else if a == Act::StartScroll {
                     start_bar::press(hw, y);
                 } else if let Act::PinItem(idx) = a {
-                    if crate::start_win7() {
-                        run_act(a, rc, x);
+                    PIN_DRAG.set(Some(PinDrag { src: PinDragSrc::Top(idx), down: (x, y), cur: (x, y), active: false, dirty: false, pending_reorder: None }));
+                } else if let Act::Fav(ai) = a {
+                    if let Some(pin_idx) = mac_fav_pin_index(ai) {
+                        PIN_DRAG.set(Some(PinDrag { src: PinDragSrc::MacFav { ai, pin_idx }, down: (x, y), cur: (x, y), active: false, dirty: false, pending_reorder: None }));
                     } else {
-                        PIN_DRAG.set(Some(PinDrag { src: PinDragSrc::Top(idx), down: (x, y), cur: (x, y), active: false, dirty: false }));
+                        run_act(a, rc, x);
                     }
                 } else if let Act::PinGroupMember(member) = a {
                     commit_group_rename(hw);
                     if let Some(og) = OPEN_PIN_GROUP.get() {
-                        PIN_DRAG.set(Some(PinDrag { src: PinDragSrc::Member { group: og.idx, member }, down: (x, y), cur: (x, y), active: false, dirty: false }));
+                        PIN_DRAG.set(Some(PinDrag { src: PinDragSrc::Member { group: og.idx, member }, down: (x, y), cur: (x, y), active: false, dirty: false, pending_reorder: None }));
                     }
                 } else {
                     if let Act::StartLetter(i) = a { start_bar::press_letter(hw, i, rc); }
@@ -195,11 +197,10 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
         }
         // a middle click on a window's row closes that window, as on a bar button (#401)
         WM_MBUTTONUP if k == Kind::Menu => {
-            if let Some((rc, Act::Menu(i) | Act::MenuClose(i))) = act_at(k, x, y) {
-                if MITEMS.with_borrow(|m| m.get(i as usize).is_some_and(|it| it.close)) {
+            if let Some((rc, Act::Menu(i) | Act::MenuClose(i))) = act_at(k, x, y)
+                && MITEMS.with_borrow(|m| m.get(i as usize).is_some_and(|it| it.close)) {
                     run_act(Act::MenuClose(i), rc, x);
                 }
-            }
         }
         WM_LBUTTONUP => {
             if k == Kind::Start && ime::mouse_dragging() {
@@ -262,7 +263,7 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
             if k == Kind::Cal {
                 if !cal_wheel::month_wheel(hw, POINT { x, y }, wp) { wheel_notes(hw, POINT { x, y }, delta); }
             } else if k == Kind::Volume {
-                let steps = crate::bar_input::wheel_notches(i32::MIN, wp);
+                let steps = crate::bar::input::wheel_notches(i32::MIN, wp);
                 if steps != 0 { add_volume(2 * steps); InvalidateRect(hw, null(), 0); repaint_bar(); }
             } else if k == Kind::Mixer {
                 mixer::wheel(hw, delta);
