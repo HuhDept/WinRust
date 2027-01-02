@@ -38,6 +38,17 @@ pub fn image(path: &PathBuf, size: i32) -> Option<isize> {
     }
 }
 
+/// Cache-only thumbnail lookup for dehydrated cloud files (`0x0044_0000`): never hydrates the file from the cloud.
+pub fn image_cached(path: &Path, size: i32) -> Option<isize> {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let bmp = SHCreateItemFromParsingName::<_, _, IShellItemImageFactory>(PCWSTR(wide(&path.to_path_buf()).as_ptr()), None)
+            .and_then(|f| f.GetImage(SIZE { cx: size, cy: size }, SIIGBF_RESIZETOFIT | SIIGBF_THUMBNAILONLY | SIIGBF_INCACHEONLY));
+        CoUninitialize();
+        bmp.ok().map(|b| b.0 as isize)
+    }
+}
+
 /// The folders listened to for the listing `era`, with the shell's number for each.
 struct Heard { era: u32, dirs: Vec<(PathBuf, u32)> }
 static HEARD: Mutex<Heard> = Mutex::new(Heard { era: 0, dirs: Vec::new() });

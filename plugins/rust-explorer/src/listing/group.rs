@@ -1,6 +1,6 @@
 //! rust-explorer: date buckets, type groups, headings and folding of the grouped rows.
 
-use super::{Group, group_by, sort_rows, type_text};
+use super::{Group, group_by, type_text};
 use crate::*;
 
 #[derive(Clone, Copy)]
@@ -299,7 +299,7 @@ pub(crate) fn sort_and_regroup(st: &mut State, col: usize, asc: bool) -> usize {
         st.groups = home::group_titles();
     } else {
         let by = group_by(&st.dir);
-        sort_rows(&mut st.rows, col, asc, by);
+        super::sort_rows_in(Some(&st.dir), &mut st.rows, col, asc, by, false);
         st.groups = group_titles(&st.rows, by);
     }
     st.hidden = insert_headers(&mut st.rows, &st.groups, &st.collapsed);

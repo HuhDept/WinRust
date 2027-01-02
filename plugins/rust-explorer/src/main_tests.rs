@@ -192,7 +192,8 @@ mod tests {
         assert_eq!(super::parse_sort("1 0\n"), Some((1, false)));
         assert_eq!(super::parse_sort("3 1"), Some((3, true)));
         assert_eq!(super::parse_sort("4 1"), Some((4, true)));
-        assert!(super::parse_sort("9 1").is_none() && super::parse_sort("").is_none());
+        assert_eq!(super::parse_sort("9 1"), Some((9, true)));
+        assert!(super::parse_sort("10 1").is_none() && super::parse_sort("").is_none());
     }
 
     #[test]
@@ -311,7 +312,8 @@ mod tests {
     fn parse_sort_accepts_created_and_duration_columns() {
         assert_eq!(parse_sort("5 1"), Some((5, true)));
         assert_eq!(parse_sort("6 0"), Some((6, false)));
-        assert_eq!(parse_sort("7 1"), None);
+        assert_eq!(parse_sort("9 1"), Some((9, true)));
+        assert_eq!(parse_sort("10 1"), None);
     }
     fn names(v: &[Row]) -> Vec<&str> { v.iter().map(|r| r.name.as_str()).collect() }
 

@@ -68,6 +68,7 @@ use home::{HOME, home_label, is_home, is_home_address};
 mod rowicons; mod thumbicons; // the icons of the file list and thumbnail placeholders, read in the background
 mod shell_badges; // registered shell icon overlays (cloud sync, version control) on file and folder icons
 mod details; // the details pane on the right of the list (icon, name, type / size / location / date, Properties)
+mod media_props; mod extra_cols;
 mod finding;
 mod edits;
 mod clipboard_file;

@@ -256,7 +256,7 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
                 CDDS_POSTPAINT => { // the theme has painted its own colour right of the last column
                     let mut r: RECT = std::mem::zeroed();
                     GetClientRect(hdr, &mut r);
-                    r.left = widths_now(h).iter().sum();
+                    r.left = widths_now_dyn(h).iter().sum();
                     fill_rect_solid(nm.hdc, &r, pal().bg);
                     CDRF_DODEFAULT as isize
                 }
@@ -275,7 +275,11 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
                     it.cchTextMax = 128;
                     SendMessageW(hdr, HDM_GETITEMW, i, &mut it as *mut _ as isize);
                     let drives = ST.with(|s| s.try_borrow().is_ok_and(|s| this_pc(&s.dir))) && !searching();
-                    let sorted = !drives && SORT_COL.load(Relaxed) == i;
+                    let cid = crate::extra_cols::id_at(i, drives);
+                    let ncols = list_col_count(h);
+                    let is_last = i + 1 >= ncols;
+                    let right_align = crate::extra_cols::right_aligned(cid);
+                    let sorted = !drives && SORT_COL.load(Relaxed) == cid;
                     let arrow = if !sorted { "" } else if SORT_ASC.load(Relaxed) { "  \u{2191}" } else { "  \u{2193}" };
                     let f = kept_font(text_size::dip(13), if sorted { 600 } else { 400 }, ui_face()) as HFONT;
                     let of = SelectObject(dc, f);
@@ -283,7 +287,8 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
                     let all = if i == 0 { checks::all_box(r) } else { None };
                     if let Some(b) = all { checks::draw(dc, b, checks::all_marked(h)); }
                     let left = all.map_or(r.left + sc(CELL_LEFT), |b| b.right + sc(8));
-                    text(dc, &format!("{}{arrow}", wstr(buf.as_ptr())), rc(left, r.top, r.right - if i == 3 { size_inset() } else { sc(HEADER_RIGHT) }, r.bottom), if sorted { pal().text } else { pal().dim }, if i == 3 { DT_RIGHT } else { DT_LEFT });
+                    let pad_r = if is_last { size_inset() } else { sc(HEADER_RIGHT) };
+                    text(dc, &format!("{}{arrow}", wstr(buf.as_ptr())), rc(left, r.top, r.right - pad_r, r.bottom), if sorted { pal().text } else { pal().dim }, if right_align { DT_RIGHT } else { DT_LEFT });
                     SelectObject(dc, of);
                     CDRF_SKIPDEFAULT as isize
                 }

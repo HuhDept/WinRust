@@ -37,12 +37,12 @@ const MAX_VALUE_LINES: usize = 2; // a long non-path value wraps to at most two 
 
 /// A picture's size and time: another pair means that the file was changed.
 type Stamp = (u64, u64);
-/// One decoded preview: the picture fitted into `px`, and the picture's own pixel size (None if it could not be read).
-struct Preview { seq: u64, path: PathBuf, px: i32, stamp: Stamp, bmp: isize, dims: Option<(u32, u32)> }
+/// One decoded preview: the picture/video frame fitted into `px`, pixel size, and Windows Shell media metadata.
+struct Preview { seq: u64, path: PathBuf, px: i32, stamp: Stamp, bmp: isize, dims: Option<(u32, u32)>, meta: Option<media_props::MediaMeta> }
 /// What the picture area draws right now.
 #[derive(Clone, Copy)]
 enum Shown { Pending, Failed, Image(isize) }
-struct PreviewReq { seq: u64, hwnd: isize, path: PathBuf, px: i32, stamp: Stamp }
+struct PreviewReq { seq: u64, hwnd: isize, path: PathBuf, px: i32, stamp: Stamp, want_bmp: bool, want_meta: bool }
 
 /// A text selection in the pane: offsets into the flattened selectable text, plus that text so a repaint with another
 /// item drops the stale selection.
@@ -84,6 +84,11 @@ fn drop_bitmap(bmp: isize) { if bmp != 0 { unsafe { DeleteObject(bmp as HGDIOBJ)
 /// Pictures and .ico files show their own image in the pane instead of their type icon.
 fn is_picture(p: &Path) -> bool {
     is_pic(p) || p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("ico"))
+}
+
+/// Pictures, .ico files, and videos all show a visual preview in the Details pane.
+fn has_visual_preview(p: &Path) -> bool {
+    is_picture(p) || media_props::is_video(p)
 }
 
 /// Width and height of the largest image in an ICO header; an entry stores 0 for 256.
@@ -141,8 +146,8 @@ fn picture_dims(path: &Path) -> Option<(u32, u32)> {
     wic_dims(path)
 }
 
-/// One background worker: shell image of the picture (its content, fitted to `px`) and its pixel size. Keeps the pane's
-/// paint off any decoding, and skips requests a newer selection has already replaced.
+/// One background worker: shell image of the picture/video (fitted to `px`), pixel size, and IPropertyStore metadata.
+/// Keeps the pane's paint off any decoding, and skips requests a newer selection has already replaced.
 fn preview_worker() -> &'static mpsc::Sender<PreviewReq> {
     PREVIEW_TX.get_or_init(|| {
         use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
@@ -151,10 +156,22 @@ fn preview_worker() -> &'static mpsc::Sender<PreviewReq> {
             let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
             for req in rx {
                 if req.seq != PREVIEW_GEN.load(Ord::Relaxed) { continue; }
-                let bmp = sh::image(&req.path, req.px).unwrap_or(0);
+                // Cloud-only placeholders (OneDrive RECALL_ON_OPEN | RECALL_ON_DATA_ACCESS) must never
+                // be hydrated just to preview a selected picture or video: read only an already-cached thumbnail.
+                let cloud = media_props::is_cloud_placeholder(&req.path);
+                let bmp = if !req.want_bmp {
+                    0
+                } else if cloud {
+                    sh::image_cached(&req.path, req.px).unwrap_or(0)
+                } else {
+                    sh::image(&req.path, req.px).unwrap_or(0)
+                };
                 if req.seq != PREVIEW_GEN.load(Ord::Relaxed) { drop_bitmap(bmp); continue; }
-                let dims = picture_dims(&req.path);
-                let res = Preview { seq: req.seq, path: req.path, px: req.px, stamp: req.stamp, bmp, dims };
+                let meta = req.want_meta.then(|| media_props::get_or_read(&req.path, req.stamp.0, req.stamp.1));
+                if req.seq != PREVIEW_GEN.load(Ord::Relaxed) { drop_bitmap(bmp); continue; }
+                let dims = meta.as_ref().and_then(|m| m.dims())
+                    .or_else(|| if is_picture(&req.path) && !cloud { picture_dims(&req.path) } else { None });
+                let res = Preview { seq: req.seq, path: req.path, px: req.px, stamp: req.stamp, bmp, dims, meta };
                 match PREVIEW_DONE.lock() {
                     Ok(mut done) => { if let Some(old) = done.replace(res) { drop_bitmap(old.bmp); } }
                     Err(_) => { drop_bitmap(res.bmp); continue; }
@@ -168,17 +185,17 @@ fn preview_worker() -> &'static mpsc::Sender<PreviewReq> {
     })
 }
 
-/// The preview of `path` at `px`: the bitmap on screen, a fresh request on its way, or a decode that failed. While a
-/// request for another `px` or a changed file is on its way, the picture already decoded is shown scaled until the new one arrives.
-fn shown_preview(h: HWND, path: &PathBuf, px: i32, stamp: Stamp) -> Shown {
+/// Requests preview/metadata for `path` at `(px, stamp)` and returns the visual preview state (`Shown`).
+fn shown_preview(h: HWND, path: &PathBuf, px: i32, stamp: Stamp, want_bmp: bool, want_meta: bool) -> Shown {
     let cached = PREVIEW.with_borrow(|p| p.as_ref().filter(|p| &p.path == path && p.px == px && p.stamp == stamp).map(|p| p.bmp));
-    if let Some(bmp) = cached { return if bmp != 0 { Shown::Image(bmp) } else { Shown::Failed }; }
+    if let Some(bmp) = cached { return if want_bmp && bmp != 0 { Shown::Image(bmp) } else { Shown::Failed }; }
     let asked = PREVIEW_ASKED.with_borrow(|a| a.as_ref().is_some_and(|(p, q, s)| p == path && *q == px && *s == stamp));
     if !asked {
         PREVIEW_ASKED.with_borrow_mut(|a| *a = Some((path.clone(), px, stamp)));
         let seq = PREVIEW_GEN.fetch_add(1, Ord::Relaxed) + 1;
-        let _ = preview_worker().send(PreviewReq { seq, hwnd: h as isize, path: path.clone(), px, stamp });
+        let _ = preview_worker().send(PreviewReq { seq, hwnd: h as isize, path: path.clone(), px, stamp, want_bmp, want_meta });
     }
+    if !want_bmp { return Shown::Failed; }
     let old = PREVIEW.with_borrow(|p| p.as_ref().filter(|p| &p.path == path && p.bmp != 0).map(|p| p.bmp));
     match old {
         Some(bmp) => Shown::Image(bmp),
@@ -186,9 +203,16 @@ fn shown_preview(h: HWND, path: &PathBuf, px: i32, stamp: Stamp) -> Shown {
     }
 }
 
-/// The pixel size of the picture on screen, when its preview already arrived.
-fn preview_dims(path: &Path) -> Option<(u32, u32)> {
+/// The pixel size of the picture/video on screen, when its preview or metadata already arrived.
+fn preview_dims(path: &Path, stamp: Stamp) -> Option<(u32, u32)> {
     PREVIEW.with_borrow(|p| p.as_ref().filter(|p| p.path.as_path() == path).and_then(|p| p.dims))
+        .or_else(|| media_props::get_cached(path, stamp.0, stamp.1).and_then(|m| m.dims()))
+}
+
+/// The cached media metadata of `path`, from either the active preview or the shared `media_props` cache.
+fn preview_meta(path: &Path, stamp: Stamp) -> Option<media_props::MediaMeta> {
+    PREVIEW.with_borrow(|p| p.as_ref().filter(|p| p.path.as_path() == path && p.stamp == stamp).and_then(|p| p.meta.clone()))
+        .or_else(|| media_props::get_cached(path, stamp.0, stamp.1))
 }
 
 /// The pane width in DIP, as loaded from the saved file or set by a drag.

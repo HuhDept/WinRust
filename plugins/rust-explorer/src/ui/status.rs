@@ -1,6 +1,6 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 use super::*;
-use winrust_common::{backbuf::BackBuffer, tr, trf};
+use winrust_common::{backbuf::BackBuffer, trf};
 
 /// Repaints the strip left of the list. The main window draws it, with a piece of the header when the list shows details,
 /// so a list that changes its view leaves the old piece there.
@@ -83,15 +83,7 @@ pub unsafe fn paint_status(h: HWND) {
             (s, b) => format!("{}  \u{00B7}  {}  \u{00B7}  {}", items_text(n), selected(s), size_text(b)),
         };
         let left = crate::jobs::status_text().unwrap_or(left); // a copy, packing or unpacking in progress
-        let by = [
-            tr!("rust_explorer.name_3"),
-            tr!("rust_explorer.date"),
-            tr!("rust_explorer.type_3"),
-            tr!("rust_explorer.size_3"),
-            crate::availability::label(),
-            crate::sort_extra::created_label(),
-            crate::sort_extra::duration_label(),
-        ][SORT_COL.load(Relaxed).min(6)];
+        let by = crate::extra_cols::status_label(SORT_COL.load(Relaxed));
         let right = format!("{by} {}", if SORT_ASC.load(Relaxed) { "\u{2191}" } else { "\u{2193}" });
         let f = font(12, 400, ui_face()) as HFONT;
         let of = SelectObject(dc, f);

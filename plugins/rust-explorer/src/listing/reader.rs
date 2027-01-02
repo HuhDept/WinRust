@@ -13,7 +13,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 const WAIT: std::time::Duration = std::time::Duration::from_millis(60);
 
 /// What the reader sends back in `WM_ROWS`.
-pub(crate) enum Answer { NativeNewItem(NativeNewItem, Option<PathBuf>), NativeNewRead(NativeNewRead), Opened(Opened), Again(Again), Changed(refresh::Changed), Gone(View), Recent(finding::Recent), Found(finding::Found), Durations(sort_extra::FoundDurations) }
+pub(crate) enum Answer { NativeNewItem(NativeNewItem, Option<PathBuf>), NativeNewRead(NativeNewRead), Opened(Opened), Again(Again), Changed(refresh::Changed), Gone(View), Recent(finding::Recent), Found(finding::Found) }
 
 /// Where the rows of a folder go: the tab on screen (`trail`: by Back or Forward), a closed tab that comes back, or tab `Tab`,
 /// which is shown once they are there. `Start`: the window's first folder, with the row to select; `Front`: the tab in front, whose
@@ -307,7 +307,6 @@ pub(crate) fn answered(h: HWND, a: Answer) {
         Answer::Gone(view) => unsafe { refresh::leave(h, view) },
         Answer::Recent(r) => finding::recent_answered(h, r),
         Answer::Found(f) => finding::drives_searched(h, f),
-        Answer::Durations(d) => sort_extra::apply_durations(h, d),
     }
 }
 

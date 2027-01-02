@@ -71,20 +71,54 @@ pub(super) fn desk_sort_col(id: i32) -> Option<usize> {
     }
 }
 
-/// Folders first (unless "Folders first" is off in the folder's menu, #162); inside each group by the column (0 name, 1 modified, 2 type, 3 size, 4 availability, 5 created, 6 duration), ties by name.
+/// Folders first (unless "Folders first" is off in the folder's menu, #162); inside each group by the column
+/// (`0` name, `1` modified, `2` type, `3` size, `4` availability, `5` created, `6` length, `7` dimensions, `8` fps, `9` bitrate), ties by name.
 /// With `by` the rows are then ordered by date bucket or by type, so each heading is followed by its files.
 pub(crate) fn sort_rows(rows: &mut [Row], col: usize, asc: bool, by: Option<Group>) {
+    sort_rows_in(None, rows, col, asc, by, false);
+}
+
+/// Like `sort_rows`, with directory context for extra-column sorting. Pass `allow_io = false` on the UI thread
+/// so clicking "Date created" sorts from the cached timestamps populated during listing without blocking on `fs::metadata`.
+pub(crate) fn sort_rows_in(dir: Option<&Path>, rows: &mut [Row], col: usize, asc: bool, by: Option<Group>, allow_io: bool) {
     fn key(r: &Row) -> &str { r.name.rsplit('\\').next().unwrap_or("") }
     let mixed = !desk() && (mixed_marker().exists() || (col == 3 && winrust_common::reg::get_dword(r"HKCU\Software\WinRust\Enhancements", "MixedBySize").unwrap_or(0) != 0));
     // by name first: each later sort keeps the order of the rows that are equal for it
-    if col != 2 { sort_by(rows, asc || (1..=6).contains(&col), |r| name_key(key(r))); } // the type key has the name in it
+    if col != 2 { sort_by(rows, asc || (1..=9).contains(&col), |r| name_key(key(r))); } // the type key has the name in it
     match col {
         1 => sort_by(rows, asc, |r| r.shown_time()),
         2 => sort_by(rows, asc, |r| type_key(&r.name, r.dir)),
         3 => sort_by(rows, asc, |r| if r.size == SIZE_UNKNOWN { 0 } else { r.size }),
         4 => sort_by(rows, asc, |r| r.avail),
-        5 => sort_by(rows, asc, |r| r.created),
-        6 => sort_by(rows, asc, |r| r.duration.unwrap_or(0)),
+        5 => sort_by(rows, asc, |r| {
+            if r.created != 0 {
+                r.created
+            } else if let Some(d) = dir {
+                media_props::created_of(&exact::row_path(d, &r.name), allow_io)
+            } else {
+                0
+            }
+        }),
+        6 => sort_by(rows, asc, |r| {
+            if let Some(dur) = r.duration {
+                return dur;
+            }
+            let Some(d) = dir else { return 0u64 };
+            if r.dir || r.size == SIZE_UNKNOWN { return 0u64; }
+            media_props::get_cached(&exact::row_path(d, &r.name), r.size, r.shown_time())
+                .and_then(|m| m.duration_100ns)
+                .unwrap_or(0)
+        }),
+        7..=9 => if let Some(d) = dir {
+            sort_by(rows, asc, |r| {
+                if r.dir || r.size == SIZE_UNKNOWN { return 0u64; }
+                media_props::get_cached(&exact::row_path(d, &r.name), r.size, r.shown_time()).map_or(0, |m| match col {
+                    7 => m.dims().map_or(0, |(w, h)| w as u64 * h as u64),
+                    8 => m.fps_milli.unwrap_or(0) as u64,
+                    _ => m.effective_total_bitrate().unwrap_or(0) as u64,
+                })
+            });
+        },
         _ => {}
     }
     if !mixed { rows.sort_by_key(|r| !r.dir); }

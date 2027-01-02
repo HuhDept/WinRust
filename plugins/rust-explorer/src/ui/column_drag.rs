@@ -6,11 +6,11 @@ use winrust_common::backbuf::BackBuffer;
 const MK_LBUTTON: usize = 0x0001;
 
 /// A divider being dragged: its column, how far from the divider it was taken, the widths at the start.
-#[derive(Clone, Copy)]
-struct Drag { k: usize, grip: i32, from: [i32; 5] }
+#[derive(Clone)]
+struct Drag { k: usize, grip: i32, from: Vec<i32> }
 
 thread_local! {
-    static DRAG: Cell<Option<Drag>> = const { Cell::new(None) };
+    static DRAG: RefCell<Option<Drag>> = const { RefCell::new(None) };
     static HELD: Cell<bool> = const { Cell::new(false) }; // the header waits for the list
 }
 
@@ -18,35 +18,44 @@ thread_local! {
 fn target(d: &Drag, x: i32) -> i32 { x - d.grip - d.from[..d.k].iter().sum::<i32>() }
 
 /// Applies a divider drag on the list: from the widths `from` it began with, column `k` goes to `target` px within the
-/// limits (see `resized`). Dragging back gives the columns pushed together their room again.
-unsafe fn resize_column(list: HWND, from: [i32; 5], k: usize, target: i32) {
+/// limits (see `resized_dyn`). Dragging back gives the columns pushed together their room again.
+unsafe fn resize_column(list: HWND, from: &[i32], k: usize, target: i32) {
     let fit = fitted::on();
-    if k > if fit { 4 } else { 3 } || !columns_resizable(list) { return; }
-    let min = COL_MIN.with(|c| c.get());
-    let mut mins = [sc(200), min[0], min[1], min[2], min[3]];
+    let ncols = from.len();
+    let max_k = if fit { ncols.saturating_sub(1) } else { ncols.saturating_sub(2) };
+    if k > max_k || !columns_resizable(list) { return; }
+    let min = COL_MIN_DYN.with_borrow(|c| c.clone());
+    if min.len() + 1 != ncols { return; }
+    let mut mins = Vec::with_capacity(ncols);
+    mins.push(sc(200));
+    mins.extend_from_slice(&min);
     // a column hidden when the drag began (width 0) keeps a zero minimum: it stays hidden, gives no room and
     // takes none, so a drag never reopens it and its minimum never blocks the shown columns
-    for j in 1..5 { if from[j] == 0 { mins[j] = 0; } }
+    for j in 1..ncols { if from[j] == 0 { mins[j] = 0; } }
     let mut cr: RECT = std::mem::zeroed();
     GetClientRect(list, &mut cr);
     let next = if fit {
-        fitted::resized(from, mins, k, target, columns_right(cr.right))
+        fitted::resized_dyn(from, &mins, k, target, columns_right(cr.right))
     } else {
-        let from = grown(from, min); // a folder size that arrived meanwhile may need more room than at the start
-        resized(from, mins, k, target).unwrap_or(from)
+        let from = grown_dyn(from, &min);
+        resized_dyn(&from, &mins, k, target).unwrap_or(from)
     };
-    let cur = widths_now(list);
-    let Some(left) = changed_from(cur, next, sc(60)) else { return };
+    let cur = widths_now_dyn(list);
+    let Some(left) = changed_from_dyn(&cur, &next, sc(60)) else { return };
     if fit && k == 0 { fitted::dragged(next[0]); }
     // A column hidden at press keeps its measured width for a later wider layout; shown columns record the drag.
-    let mut wanted = COL_W.get();
-    for j in 0..4 { if from[j + 1] > 0 { wanted[j] = next[j + 1]; } }
-    COL_W.set(wanted);
+    COL_W_DYN.with_borrow_mut(|wanted| {
+        if wanted.len() + 1 != ncols { *wanted = next[1..].to_vec(); }
+        for j in 0..wanted.len() {
+            if from[j + 1] > 0 { wanted[j] = next[j + 1]; }
+        }
+        if wanted.len() >= 4 { COL_W.set([wanted[0], wanted[1], wanted[2], wanted[3]]); }
+    });
     // on a big screen most of the list is the names left of the divider, which stay as they are: drawing them again for
     // each step took longer than a frame. Switching the redraw back on marks everything, so what was marked before is kept.
     let mut old: RECT = std::mem::zeroed();
     let waiting = GetUpdateRect(list, &mut old, 0) != 0;
-    set_widths(list, cur, next);
+    set_widths_dyn(list, &cur, &next);
     ValidateRect(list, ptr::null());
     if waiting { InvalidateRect(list, &old, 0); }
     InvalidateRect(list, &rc(left, 0, cr.right, cr.bottom), 0);
@@ -56,7 +65,7 @@ unsafe fn resize_column(list: HWND, from: [i32; 5], k: usize, target: i32) {
 /// halves of a divider reach the screen in the same frame.
 unsafe fn step(hdr: HWND, d: &Drag, x: i32) {
     let list = GetParent(hdr);
-    resize_column(list, d.from, d.k, target(d, x));
+    resize_column(list, &d.from, d.k, target(d, x));
     HELD.set(true); // the list has its header paint before its own rows
     RedrawWindow(list, ptr::null(), ptr::null_mut(), RDW_UPDATENOW | RDW_NOCHILDREN);
     HELD.set(false);
@@ -105,17 +114,25 @@ pub(crate) unsafe extern "system" fn hdr_sub(h: HWND, m: u32, wp: WPARAM, lp: LP
         }
         WM_PAINT if paint(h) => return 0,
         WM_ERASEBKGND => return 1,
+        WM_RBUTTONUP => {
+            let mut pt = POINT { x: (lp & 0xFFFF) as i16 as i32, y: ((lp >> 16) & 0xFFFF) as i16 as i32 };
+            ClientToScreen(h, &mut pt);
+            crate::extra_cols::show_header_menu(h, pt);
+            return 0;
+        }
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
             let mut ht: HDHITTESTINFO = std::mem::zeroed();
             ht.pt = POINT { x: (lp & 0xFFFF) as i16 as i32, y: ((lp >> 16) & 0xFFFF) as i16 as i32 };
             SendMessageW(h, HDM_HITTEST, 0, &mut ht as *mut _ as isize);
             if ht.flags & HHT_ONDIVIDER != 0 {
                 let list = GetParent(h);
-                let from = widths_now(list);
+                let from = widths_now_dyn(list);
+                let ncols = from.len() as i32;
                 let mut k = ht.iItem;
                 // a hidden column (width 0) swallows the divider hit test: aim at the last shown column instead
-                while k > 0 && k < 5 && from[k as usize] == 0 { k -= 1; }
-                if m == WM_LBUTTONDOWN && (0..if fitted::on() { 5 } else { 4 }).contains(&k) && columns_resizable(list) {
+                while k > 0 && k < ncols && from[k as usize] == 0 { k -= 1; }
+                let limit = if fitted::on() { ncols } else { ncols - 1 };
+                if m == WM_LBUTTONDOWN && (0..limit).contains(&k) && columns_resizable(list) {
                     let (k, x) = (k as usize, ht.pt.x);
                     DRAG.set(Some(Drag { k, grip: x - from[..=k].iter().sum::<i32>(), from }));
                     SetCapture(h);
@@ -125,20 +142,20 @@ pub(crate) unsafe extern "system" fn hdr_sub(h: HWND, m: u32, wp: WPARAM, lp: LP
             if checks::press_all(GetParent(h), h, ht.pt) { return 0; } // the box over the list: no sorting
         }
         WM_MOUSEMOVE => {
-            if let Some(d) = DRAG.get() {
+            if let Some(d) = DRAG.with_borrow(|d| d.clone()) {
                 step(h, &d, newest(h, (lp & 0xFFFF) as i16 as i32));
                 SetCursor(LoadCursorW(ptr::null_mut(), IDC_SIZEWE));
                 return 0;
             }
         }
         WM_LBUTTONUP => {
-            if DRAG.take().is_some() {
+            if DRAG.with_borrow_mut(Option::take).is_some() {
                 ReleaseCapture();
                 return 0;
             }
         }
         WM_CAPTURECHANGED => { DRAG.set(None); }
-        WM_SETCURSOR if DRAG.get().is_some() => {
+        WM_SETCURSOR if DRAG.with_borrow(Option::is_some) => {
             SetCursor(LoadCursorW(ptr::null_mut(), IDC_SIZEWE));
             return 1;
         }
@@ -153,7 +170,7 @@ mod tests {
 
     #[test]
     fn a_divider_keeps_its_distance_from_the_pointer() {
-        let from = [400, 120, 80, 60, 90];
+        let from = vec![400, 120, 80, 60, 90];
         let d = Drag { k: 1, grip: -3, from };
         assert_eq!(target(&d, 517), 120, "taken 3 px left of the divider: nothing jumps on the press");
         assert_eq!(target(&d, 537), 140);
@@ -218,6 +235,8 @@ mod tests {
         fitted::set_on_for_test(on);
         COL_W.set(w);
         COL_MIN.set(min);
+        COL_W_DYN.set(w.to_vec());
+        COL_MIN_DYN.set(min.to_vec());
         ST.with_borrow_mut(|st| { st.dir = prev.0; st.rows = prev.1; st.list = prev.2; st.main_list = prev.3; st.thumbs = prev.4; });
         RemoveWindowSubclass(hdr, Some(hdr_sub), 2);
         DestroyWindow(host);
@@ -233,7 +252,7 @@ mod tests {
         let y = hcr.bottom / 2;
         let lp = |x: i32| (((x as u32) & 0xFFFF) | (((y as u32) & 0xFFFF) << 16)) as isize;
         SendMessageW(hdr, WM_LBUTTONDOWN, MK_LBUTTON, lp(x));
-        let started = DRAG.get().is_some();
+        let started = DRAG.with_borrow(Option::is_some);
         SendMessageW(hdr, WM_MOUSEMOVE, MK_LBUTTON, lp(x + dx));
         SendMessageW(hdr, WM_LBUTTONUP, 0, lp(x + dx));
         (started, from, widths_now(list))
@@ -332,7 +351,7 @@ mod tests {
             assert!(columns_resizable(list), "the shown Size minimum opens the gate");
             let saved = COL_W.get();
             assert_ne!(saved, [0; 4], "the measured widths are the precondition");
-            resize_column(list, from, 0, from[0] - 40);
+            resize_column(list, &from, 0, from[0] - 40);
             assert_eq!(widths_now(list), from, "the non-fitted drag is a no-op");
             assert_eq!(COL_W.get(), saved, "a no-op drag records nothing (#5128)");
 
@@ -344,7 +363,7 @@ mod tests {
             assert!(from[0] >= sc(200) + 40, "Name has room to shrink: {from:?}");
             assert_eq!([from[2], from[4]], [0, 0], "Type and Availability are hidden: {from:?}");
             let saved = COL_W.get();
-            resize_column(list, from, 0, from[0] - 40);
+            resize_column(list, &from, 0, from[0] - 40);
             let after = widths_now(list);
             assert_eq!(after[0], from[0] - 40, "the fitted Name drag really changes the list");
             assert_eq!([after[1], after[2], after[3], after[4]], [from[1], from[2], from[3], from[4]]);

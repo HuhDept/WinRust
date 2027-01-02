@@ -141,24 +141,19 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
     let mut cr: RECT = std::mem::zeroed();
     GetClientRect(list, &mut cr);
     thread_local! {
-        static LIST_METRICS: Cell<(isize, [i32; 5], isize, i32, i32)> = const { Cell::new((0, [0; 5], 0, 0, 0)) };
+        static LIST_METRICS: RefCell<(isize, Vec<i32>, Vec<usize>, isize, i32, i32)> = const { RefCell::new((0, Vec::new(), Vec::new(), 0, 0, 0)) };
     }
     let fetch_metrics = || {
-        let cw = [
-            SendMessageW(list, LVM_GETCOLUMNWIDTH, 0, 0) as i32,
-            SendMessageW(list, LVM_GETCOLUMNWIDTH, 1, 0) as i32,
-            SendMessageW(list, LVM_GETCOLUMNWIDTH, 2, 0) as i32,
-            SendMessageW(list, LVM_GETCOLUMNWIDTH, 3, 0) as i32,
-            SendMessageW(list, LVM_GETCOLUMNWIDTH, 4, 0) as i32,
-        ];
+        let cw = widths_now_dyn(list);
+        let cols = crate::extra_cols::active_cols(drives);
         let himl = SendMessageW(list, LVM_GETIMAGELIST, LVSIL_SMALL as usize, 0);
         let (mut iw, mut ih) = (0, 0);
         ImageList_GetIconSize(himl as _, &mut iw, &mut ih);
-        (list as isize, cw, himl, iw, ih)
+        (list as isize, cw, cols, himl, iw, ih)
     };
     let get_metrics = || {
-        let m = LIST_METRICS.get();
-        if m.0 == list as isize { m } else { fetch_metrics() }
+        let hit = LIST_METRICS.with_borrow(|m| (m.0 == list as isize && !m.1.is_empty()).then(|| m.clone()));
+        hit.unwrap_or_else(fetch_metrics)
     };
     match cd.nmcd.dwDrawStage {
         CDDS_PREPAINT => {
@@ -225,13 +220,13 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
                 let st = c.try_borrow().ok()?;
                 let r = st.rows.get(i)?;
                 let fetch = (r.icon < 0 && !r.hdr).then(|| (st.dir.clone(), r.name.clone(), r.dir));
-                Some((r.name.clone(), r.dir, r.shown_time(), r.size, r.avail, r.icon, r.hdr, fetch))
+                Some((st.dir.clone(), r.name.clone(), r.dir, r.shown_time(), r.size, r.avail, r.duration, r.icon, r.hdr, fetch))
             });
-            let Some((name, is_dir, time, size, avail, mut icon, hdr, fetch)) = row else { return CDRF_DODEFAULT as isize };
-            if let Some((dir, fname, fdir)) = fetch {
-                icon = icon_soon(GetParent(list), &dir, i, &fname, fdir);
+            let Some((dir, name, is_dir, time, size, avail, duration, mut icon, hdr, fetch)) = row else { return CDRF_DODEFAULT as isize };
+            if let Some((fdir_p, fname, fdir)) = fetch {
+                icon = icon_soon(GetParent(list), &fdir_p, i, &fname, fdir);
             }
-            let clip = if hdr || !clipcue::any() { clipcue::NONE } else { clipcue::state(&ST.with_borrow(|st| crate::exact::row_path(&st.dir, &name))) };
+            let clip = if hdr || !clipcue::any() { clipcue::NONE } else { clipcue::state(&crate::exact::row_path(&dir, &name)) };
             let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
             SendMessageW(list, LVM_GETITEMRECT, i, &mut r as *mut _ as isize);
             let right = fitted::rows_right(list, cr.right);
@@ -263,8 +258,13 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             if sel { fill(dc, rc(pill.left, pill.top + sc(8), pill.left + sc(3), pill.bottom - sc(8)), if focus { pal().accent } else { pal().dim }, sc(3)); }
             if checks::on() && !drives && (sel || hot) { checks::draw(dc, checks::row_box(r.left, pill), sel); }
             // columns from the header widths cached in CDDS_PREPAINT (left of the row = minus the horizontal scroll)
-            let (_, cw, himl, iw, ih) = get_metrics();
-            let x = [r.left, r.left + cw[0], r.left + cw[0] + cw[1], r.left + cw[0] + cw[1] + cw[2], r.left + cw[0] + cw[1] + cw[2] + cw[3]];
+            let (_, cw, cols, himl, iw, ih) = get_metrics();
+            let ncols = cw.len().min(cols.len());
+            if ncols == 0 { return CDRF_SKIPDEFAULT as isize; }
+            let mut x = Vec::with_capacity(ncols + 1);
+            let mut cx = r.left;
+            x.push(cx);
+            for &w in &cw[..ncols] { cx += w; x.push(cx); }
             let seen = |r: RECT| RectVisible(dc, &r) != 0; // a dragged divider repaints only what is right of it
             let icon_seen = icon >= 0 && seen(rc(0, r.top, x[0] + icon_x() + iw, r.bottom));
             if icon_seen && clip == clipcue::CUT { draw_dimmed(himl, icon, dc, x[0] + icon_x(), (pill.top + pill.bottom - ih) / 2, iw, ih); } // a cut file waits half-faded, like in Explorer
@@ -285,27 +285,8 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             }
             SelectObject(dc, f_det as HFONT);
             let dim = clipcue::ink(if sel { mix(pal().dim, pal().text, 0.45) } else { pal().dim }, card, clip);
-            let details = if drives { drive_text(&name, 1) } else { friendly_date(time) };
-            text(dc, &details, rc(x[1] + sc(CELL_LEFT), pill.top, x[2] - sc(CELL_RIGHT), pill.bottom), dim, DT_LEFT);
-            if let Some(cap) = if drives { drive_info(&name).and_then(|d| d.2) } else { None } {
-                // how full the drive is, right of its free space; a column too narrow for both keeps the number
-                let (right, mid) = (x[2] - sc(10), (pill.top + pill.bottom) / 2);
-                if x[1] + sc(20) + label_width(dc, &details) <= right - sc(USAGE_W) {
-                    usage_bar(dc, rc(right - sc(USAGE_W), mid - sc(3), right, mid - sc(3) + sc(7)), card, cap);
-                }
-            }
-            let kind = if drives { drive_text(&name, 2) } else { type_text(&name, is_dir) };
-            text(dc, &kind, rc(x[2] + sc(CELL_LEFT), pill.top, x[3] - sc(CELL_RIGHT), pill.bottom), dim, DT_LEFT | DT_END_ELLIPSIS);
-            if cw[3] > 0 {
-                let value = if drives { Some(drive_text(&name, 3)) } else if size != SIZE_UNKNOWN {
-                    Some(size_format::details(size))
-                } else if is_dir { smart::preview_column(&name) } else { None };
-                if let Some(value) = value { text(dc, &value, size_cell(RECT { right: x[4].min(pill.right), ..pill }, cw[3]), dim, DT_RIGHT); }
-            }
-            if cw[4] > 0 {
-                let av = crate::availability::text(avail);
-                if !av.is_empty() { text(dc, av, rc(x[4] + sc(CELL_LEFT), pill.top, x[4] + cw[4] - sc(CELL_RIGHT), pill.bottom), dim, DT_LEFT | DT_END_ELLIPSIS); }
-            }
+            let cell_row = crate::extra_cols::CellRow { dir: &dir, row_idx: i, name: &name, is_dir, size, time, avail, duration };
+            draw_detail_cells(dc, GetParent(list) as isize, drives, &cell_row, r, pill, card, dim, &cw, &cols, &x);
             SelectObject(dc, of);
             CDRF_SKIPDEFAULT as isize
         }

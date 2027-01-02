@@ -87,8 +87,8 @@ pub(crate) unsafe fn measure(list: HWND, dc: HDC, drives: bool, keep: bool) {
 }
 
 /// `widths` as they fill the list, with Name no wider than it needs to be while the option is on.
-pub(crate) unsafe fn fit(list: HWND, mut widths: [i32; 5]) -> [i32; 5] {
-    if of(list) && WIDTH.get().0 > 0 { widths[0] = widths[0].min(WIDTH.get().0); }
+pub(crate) unsafe fn fit_dyn(list: HWND, mut widths: Vec<i32>) -> Vec<i32> {
+    if of(list) && WIDTH.get().0 > 0 && !widths.is_empty() { widths[0] = widths[0].min(WIDTH.get().0); }
     widths
 }
 
@@ -98,17 +98,26 @@ pub(crate) fn dragged(width: i32) { WIDTH.set((width, true)); }
 /// Right end of the rows: that of the last column.
 pub(crate) unsafe fn rows_right(list: HWND, client_width: i32) -> i32 {
     let full = columns_right(client_width);
-    if of(list) { full.min(widths_now(list).iter().sum()) } else { full }
+    if of(list) { full.min(widths_now_dyn(list).iter().sum()) } else { full }
+}
+
+/// Dynamic N-column fitted drag resize: only column `k` moves while other columns keep their widths.
+pub(crate) fn resized_dyn(cur: &[i32], mins: &[i32], k: usize, target: i32, avail: i32) -> Vec<i32> {
+    let mut next = cur.to_vec();
+    if next.is_empty() || mins.len() != next.len() || k >= next.len() { return next; }
+    for j in 1..next.len() { next[j] = next[j].max(mins[j]); }
+    next[0] = next[0].min(avail - next[1..].iter().sum::<i32>());
+    let others = next.iter().sum::<i32>() - next[k];
+    next[k] = target.min(avail - others).max(mins[k]);
+    next
 }
 
 /// Column widths after a drag of the divider right of column `k` to `target` px, in a list with room for `avail`: the other columns
 /// keep their widths. Before that a minimum that grew is met, Name gives the room when there is none left.
-pub(crate) fn resized(mut cur: [i32; 5], mins: [i32; 5], k: usize, target: i32, avail: i32) -> [i32; 5] {
-    for j in 1..5 { cur[j] = cur[j].max(mins[j]); }
-    cur[0] = cur[0].min(avail - cur[1..].iter().sum::<i32>());
-    let others = cur.iter().sum::<i32>() - cur[k];
-    cur[k] = target.min(avail - others).max(mins[k]);
-    cur
+#[cfg(test)]
+pub(crate) fn resized(cur: [i32; 5], mins: [i32; 5], k: usize, target: i32, avail: i32) -> [i32; 5] {
+    let r = resized_dyn(&cur, &mins, k, target, avail);
+    [r[0], r[1], r[2], r[3], r[4]]
 }
 
 #[cfg(test)]

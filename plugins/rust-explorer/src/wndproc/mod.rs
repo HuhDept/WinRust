@@ -281,7 +281,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             WM_LOOK => { look(h); 0 }
             WM_PICTURE => { listing::pictures::made_later(wp, lp); 0 }
             WM_THUMB => { listing::pictures::drain(h); 0 }
-            WM_THUMB_ICON => { thumbicons::drain(h); 0 }
+            WM_THUMB_ICON => { thumbicons::drain(h); 0 } wm::WM_MEDIA_META => { media_props::drain(h); 0 }
             WM_DESTHUMB => {
                 let res = wm::DESTHUMB.take(wp);
                 if !icons_only::on() {

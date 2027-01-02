@@ -12,13 +12,24 @@ pub(super) struct Info {
     pub(super) fields: Vec<Field>,
     pub(super) icon: i32, // system image-list index; -1 = no icon
     pub(super) can_props: bool,
-    pub(super) pic: bool, // a picture or icon file: show its own image (and resolution) instead of the type icon
+    pub(super) pic: bool, // a picture, icon, or video file: show its own preview instead of the type icon
+    pub(super) can_meta: bool, // local item eligible for async IPropertyStore / creation time fetch
     pub(super) stamp: Stamp, // that file's size and time
 }
 
 fn type_label() -> &'static str { tr!("rust_explorer.type_2") }
 fn size_label() -> &'static str { tr!("rust_explorer.size_3") }
 fn resolution_label() -> &'static str { tr!("rust_explorer.resolution") }
+fn duration_label() -> &'static str { crate::sort_extra::duration_label() }
+fn fps_label() -> &'static str { tr!("rust_explorer.col_frame_rate") }
+fn data_rate_label() -> &'static str { tr!("rust_explorer.media_data_rate") }
+fn total_bitrate_label() -> &'static str { tr!("rust_explorer.col_total_bitrate") }
+fn audio_label() -> &'static str { tr!("rust_explorer.media_audio") }
+fn bit_depth_label() -> &'static str { tr!("rust_explorer.media_bit_depth") }
+fn date_taken_label() -> &'static str { tr!("rust_explorer.media_date_taken") }
+fn artist_label() -> &'static str { tr!("rust_explorer.media_contributing_artists") }
+fn album_label() -> &'static str { tr!("rust_explorer.media_album") }
+fn created_label() -> &'static str { crate::sort_extra::created_label() }
 pub(super) fn location_label() -> &'static str { tr!("rust_explorer.location") }
 fn modified_label() -> &'static str { tr!("rust_explorer.date_modified_3") }
 
@@ -92,31 +103,73 @@ pub(super) fn snapshot() -> Info {
             let fields = drive_fields(kind, cap);
             let path = PathBuf::from(root);
             let icon = if *icon >= 0 { *icon } else { info_icon(&path, true) };
-            return Info { path, name: title, fields, icon, can_props: true, pic: false, stamp: (0, 0) };
+            return Info { path, name: title, fields, icon, can_props: true, pic: false, can_meta: false, stamp: (0, 0) };
         }
         let name = if sel.count == 0 { pc_label().to_string() } else { selected_title(sel.count) };
-        return Info { path: PathBuf::from(THIS_PC), name, fields: vec![], icon: ui::stock_icon(SIID_DESKTOPPC), can_props: false, pic: false, stamp: (0, 0) };
+        return Info { path: PathBuf::from(THIS_PC), name, fields: vec![], icon: ui::stock_icon(SIID_DESKTOPPC), can_props: false, pic: false, can_meta: false, stamp: (0, 0) };
     }
     if let Some((name, is_dir, size, time, icon)) = &sel.first {
         if sel.count > 1 {
             let mut fields = vec![];
             if sel.bytes > 0 { fields.push(Field { cap: size_label(), val: size_text(sel.bytes) }); }
             let icon = if *icon >= 0 { *icon } else { info_icon(&dir.join(name), *is_dir) };
-            return Info { path: dir, name: selected_title(sel.count), fields, icon, can_props: false, pic: false, stamp: (0, 0) };
+            return Info { path: dir, name: selected_title(sel.count), fields, icon, can_props: false, pic: false, can_meta: false, stamp: (0, 0) };
         }
-        let path = dir.join(name);
+        let path = exact::row_path(&dir, name);
         let display = title_of(name, *is_dir);
-        // pictures and icons show their own image; never decode virtual (zip / portable) entries
-        let pic = !icons_only::on() && !*is_dir && !in_zip() && !sh::is_portable(&dir) && is_picture(&path);
+        let real_fs = !in_zip() && !sh::is_portable(&dir) && !is_special_row(name);
+        let can_meta = real_fs && !path.to_string_lossy().starts_with(r"\\");
+        // pictures, icons, and videos show their own preview (including on UNC shares); never decode virtual (zip / portable) entries
+        let pic = !icons_only::on() && !*is_dir && real_fs && has_visual_preview(&path);
+        let stamp = (*size, *time);
+        let meta = if can_meta { preview_meta(&path, stamp) } else { None };
         let mut fields = vec![Field { cap: type_label(), val: type_text(name, *is_dir) }];
-        if pic
-            && let Some((w, h)) = preview_dims(&path) { fields.push(Field { cap: resolution_label(), val: format!("{w} × {h}") }); }
+        if let Some((w, h)) = preview_dims(&path, stamp) {
+            fields.push(Field { cap: resolution_label(), val: media_props::format_dims(w, h) });
+        }
+        if let Some(ref m) = meta {
+            if let Some(dur) = m.duration_100ns.filter(|&d| d > 0) {
+                fields.push(Field { cap: duration_label(), val: media_props::format_duration(dur) });
+            }
+            if let Some(fps) = m.fps_milli.filter(|&f| f > 0) {
+                fields.push(Field { cap: fps_label(), val: media_props::format_fps(fps) });
+            }
+            if let Some(vbr) = m.video_bitrate.filter(|&b| b > 0) {
+                fields.push(Field { cap: data_rate_label(), val: media_props::format_bitrate(vbr) });
+            }
+            if let Some(tbr) = m.effective_total_bitrate()
+                && (m.video_bitrate.is_some() || m.total_bitrate.is_some() || media_props::is_audio(&path)) {
+                fields.push(Field { cap: total_bitrate_label(), val: media_props::format_bitrate(tbr) });
+            }
+            if let Some(aud) = media_props::format_audio_summary(m) {
+                fields.push(Field { cap: audio_label(), val: aud });
+            }
+            if let Some(ref artist) = m.artist {
+                fields.push(Field { cap: artist_label(), val: artist.clone() });
+            }
+            if let Some(ref album) = m.album {
+                fields.push(Field { cap: album_label(), val: album.clone() });
+            }
+            if let Some(bd) = m.bit_depth.filter(|&b| b > 0) {
+                fields.push(Field { cap: bit_depth_label(), val: format!("{bd}") });
+            }
+            if let Some(dt) = m.date_taken.filter(|&t| t > 0) {
+                let s = date_text(dt);
+                if !s.is_empty() { fields.push(Field { cap: date_taken_label(), val: s }); }
+            }
+        }
         if *size != SIZE_UNKNOWN && (!*is_dir || *size > 0 || smart::enabled()) {
             fields.push(Field { cap: size_label(), val: size_text(*size) });
         } else if *is_dir && let Some(val) = smart::preview(name) {
             fields.push(Field { cap: size_label(), val });
         }
         fields.push(Field { cap: location_label(), val: location_of(&path) });
+        let created_ticks = meta.as_ref().and_then(|m| m.created)
+            .or_else(|| if can_meta { let c = media_props::created_of(&path, false); (c > 0).then_some(c) } else { None });
+        if let Some(ct) = created_ticks {
+            let cs = date_text(ct);
+            if !cs.is_empty() { fields.push(Field { cap: created_label(), val: cs }); }
+        }
         let date = date_text(*time);
         if !date.is_empty() { fields.push(Field { cap: if ui::recent() { opened_label() } else { modified_label() }, val: date }); }
         return Info {
@@ -126,15 +179,16 @@ pub(super) fn snapshot() -> Info {
             icon: if *icon >= 0 { *icon } else { info_icon(&path, *is_dir) },
             can_props: !is_special_row(name) && !in_zip() && !sh::is_portable(&dir),
             pic,
-            stamp: (*size, *time),
+            can_meta,
+            stamp,
         };
     }
     // nothing selected: the current folder itself
     if this_pc(&dir) {
-        return Info { path: dir, name: pc_label().to_string(), fields: vec![], icon: ui::stock_icon(SIID_DESKTOPPC), can_props: false, pic: false, stamp: (0, 0) };
+        return Info { path: dir, name: pc_label().to_string(), fields: vec![], icon: ui::stock_icon(SIID_DESKTOPPC), can_props: false, pic: false, can_meta: false, stamp: (0, 0) };
     }
     if is_home(&dir) {
-        return Info { path: dir, name: home_label().to_string(), fields: vec![], icon: general_icon("", true), can_props: false, pic: false, stamp: (0, 0) };
+        return Info { path: dir, name: home_label().to_string(), fields: vec![], icon: general_icon("", true), can_props: false, pic: false, can_meta: false, stamp: (0, 0) };
     }
     let zip_or_portable = in_zip() || sh::is_portable(&dir);
     let (name, mut fields) = match ui::drive_info(&dir.to_string_lossy()) {
@@ -142,13 +196,16 @@ pub(super) fn snapshot() -> Info {
         None => (label(&dir), vec![Field { cap: type_label(), val: type_text(&dir.to_string_lossy(), true) }, Field { cap: location_label(), val: location_of(&dir) }]),
     };
     let there = !listing::loading(); // a slow disk is not asked while it reads the folder
-    if there && !zip_or_portable && !dir.to_string_lossy().starts_with(r"\\") {
-        let date = fs::metadata(&dir).map(|m| date_text(m.last_write_time())).unwrap_or_default();
+    if there && !zip_or_portable && !dir.to_string_lossy().starts_with(r"\\")
+        && let Ok(m) = fs::metadata(&dir) {
+        let cdate = date_text(m.creation_time());
+        if !cdate.is_empty() { fields.push(Field { cap: created_label(), val: cdate }); }
+        let date = date_text(m.last_write_time());
         if !date.is_empty() { fields.push(Field { cap: modified_label(), val: date }); }
     }
     let icon = ui::device_icon(&dir).filter(|&i| i >= 0)
         .unwrap_or_else(|| if there { info_icon(&dir, true) } else { general_icon(&dir.to_string_lossy(), true) });
-    Info { path: dir.clone(), name, fields, icon, can_props: !in_zip() && (!sh::is_portable(&dir) || ui::device_icon(&dir).is_some()), pic: false, stamp: (0, 0) }
+    Info { path: dir.clone(), name, fields, icon, can_props: !in_zip() && (!sh::is_portable(&dir) || ui::device_icon(&dir).is_some()), pic: false, can_meta: false, stamp: (0, 0) }
 }
 
 /// The Properties button: a fixed-width button at the bottom left, whatever the pane width.

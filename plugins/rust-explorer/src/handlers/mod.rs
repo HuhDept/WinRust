@@ -79,6 +79,7 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
             col(list, 2, tr!("rust_explorer.type_3"), ui::sc(140));
             col(list, 3, tr!("rust_explorer.size_3"), ui::sc(96));
             col(list, 4, crate::availability::label(), ui::sc(160));
+            extra_cols::sync_listview_columns(list, false);
             ui::style_browser_list(list, edit);
             apply_single_click_style(list);
             preview::attach(list);

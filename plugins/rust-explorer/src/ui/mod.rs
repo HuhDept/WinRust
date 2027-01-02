@@ -9,12 +9,13 @@ use windows_sys::Win32::{Graphics::Gdi::*, System::SystemInformation::GetTickCou
 mod dialog_dpi;
 mod frame;
 mod thumb_rename;
-mod list_draw;
+mod list_draw; mod list_cells;
 mod overlays;
 pub(crate) mod zebra;
 pub(crate) mod smooth_scroll;
 pub(crate) mod type_badges;
 mod groups;
+mod column_math;
 mod columns;
 mod column_drag;
 mod marquee;
@@ -50,8 +51,7 @@ pub use thumb_rename::{DETAILS_ROW_H, ROW_H, begin_rename, clamp_rename_pos, cle
 pub(crate) use thumb_rename::*;
 pub use list_draw::{list_draw};
 pub(crate) use list_draw::*;
-pub(crate) use overlays::*;
-pub(crate) use groups::*;
+pub(crate) use {column_math::*, groups::*, list_cells::draw_detail_cells, overlays::*};
 pub use columns::{drive_columns, fit_browser_columns, fit_columns, folder_size_fits, measure_columns};
 pub(crate) use columns::*;
 pub(crate) use column_drag::*;
