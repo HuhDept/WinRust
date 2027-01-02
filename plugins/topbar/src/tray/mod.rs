@@ -7,6 +7,7 @@ mod drawn;
 pub(super) mod hover;
 mod msg;
 mod proc;
+pub(crate) mod taskband;
 mod order;
 mod rows;
 pub(crate) use rows::{Rows, tip_center};
@@ -71,8 +72,8 @@ pub(super) unsafe fn create_host() {
         if m != 0 { ChangeWindowMessageFilterEx(host, m, MSGFLT_ALLOW, null_mut()); }
     }
     // ITaskbarList::HrInit reads the task band from this property of the first Shell_TrayWnd, which is ours: without it
-    // HrInit failed (E_NOTIMPL) for every app while the bar ran. DeleteTab / AddTab then come here (tray_proc).
-    SetPropW(host, wide("TaskbandHWND").as_ptr(), host);
+    // HrInit failed (E_NOTIMPL) for every app while the bar ran. The receiver queues DeleteTab / AddTab for tray_proc.
+    taskband::install(host);
 }
 
 /// Posts EXPLORER_GONE to the bar when the process that owns explorer's taskbar `tray` ends (crash, killed, signed out).

@@ -280,7 +280,9 @@ fn real_itaskbarlist3_imagelist_and_destroyed_icons_work_on_isolated_desktop() {
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(crate::tray::tray_proc), hInstance: hi, lpszClassName: cls.as_ptr(), ..zeroed() });
         let tray = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, cls.as_ptr(), null(), WS_POPUP, 0, 0, 0, 0, null_mut(), null_mut(), hi, null());
         assert!(!tray.is_null());
-        assert_ne!(SetPropW(tray, wide("TaskbandHWND").as_ptr(), tray), 0);
+        crate::tray::taskband::install(tray);
+        let band = GetPropW(tray, wide("TaskbandHWND").as_ptr());
+        assert!(!band.is_null() && band != tray);
 
         let spotify = CreateWindowExW(0, wide("STATIC").as_ptr(), wide("Spotify").as_ptr(), WS_POPUP, 0, 0, 100, 100, null_mut(), null_mut(), hi, null());
         let discord = CreateWindowExW(0, wide("STATIC").as_ptr(), wide("Discord").as_ptr(), WS_POPUP, 0, 0, 100, 100, null_mut(), null_mut(), hi, null());
