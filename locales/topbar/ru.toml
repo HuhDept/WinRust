@@ -299,7 +299,7 @@
 "topbar.mixer_main_volume" = "Общая громкость"
 "topbar.mixer_outputs" = "Вывод"
 "topbar.mixer_outputs_and_inputs" = "Вывод и ввод"
-"topbar.mixer_first_page_hint" = "Компактная — только приложения: общая громкость на вкладке вывода. Устройства из списка переключаются одним щелчком, а их вкладка исчезает: весь список открывает меню правой кнопки"
+"topbar.mixer_first_page_hint" = "Компактная — только приложения, общая громкость тогда на вкладке вывода"
 "topbar.mixer_order" = "Порядок в микшере громкости"
 "topbar.mixer_order_hint" = "Сверху вниз"
 "topbar.mixer_inputs" = "Входы"

@@ -986,7 +986,7 @@
 "rust_settings.mixer" = "Volume mixer"
 "rust_settings.mixer_about" = "What its first page lists, hidden sound devices and their names"
 "rust_settings.mixer_first_page" = "First page"
-"rust_settings.mixer_first_page_hint" = "Compact lists only the apps: the main volume is on the Output tab. Listed devices are switched with one click, and their tab goes away: the right-click menu opens the whole list"
+"rust_settings.mixer_first_page_hint" = "Compact has only the apps, the main volume is then on the Output tab"
 "rust_settings.mixer_order" = "Order"
 "rust_settings.mixer_order_hint" = "From top to bottom"
 "rust_settings.mixer_inputs" = "Inputs"

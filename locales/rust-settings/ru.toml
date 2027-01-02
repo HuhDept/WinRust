@@ -986,7 +986,7 @@
 "rust_settings.mixer" = "Микшер громкости"
 "rust_settings.mixer_about" = "Что на первой странице, скрытые аудиоустройства и их названия"
 "rust_settings.mixer_first_page" = "Первая страница"
-"rust_settings.mixer_first_page_hint" = "Компактная — только приложения: общая громкость на вкладке вывода. Устройства из списка переключаются одним щелчком, а их вкладка исчезает: весь список открывает меню правой кнопки"
+"rust_settings.mixer_first_page_hint" = "Компактная — только приложения, общая громкость тогда на вкладке вывода"
 "rust_settings.mixer_order" = "Порядок"
 "rust_settings.mixer_order_hint" = "Сверху вниз"
 "rust_settings.mixer_inputs" = "Входы"

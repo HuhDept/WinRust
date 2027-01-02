@@ -3,7 +3,7 @@
 use super::*;
 use crate::fly::mixer::{
     devices::{self, Change, Page}, hidden, labels, names, parts,
-    MIXER_APPS, MIXER_BACK, MIXER_READY, MIXER_SCROLL, app_row_y, apps_card_top, clamp_scroll, current_metrics, first,
+    MIXER_APPS, MIXER_BACK, MIXER_READY, MIXER_SCROLL, app_row_y, app_span, apps_card_top, clamp_scroll, current_metrics, first,
     icon_for, scrollbar_thumb, sound_settings_label, title,
 };
 
@@ -148,7 +148,7 @@ pub(in crate::fly::draw) unsafe fn paint_mixer(
             IntersectClipRect(dc, clip.left, clip.top, clip.right, clip.bottom);
 
             if page != Page::Apps {
-                paint_devices(dc, page, w - pad_r, scroll, card_top + m.apps_h, line_col, glass, [f_semi, f_small, f_glyph]);
+                paint_devices(dc, page, w - pad_r, scroll, card_top + m.apps_h, glass, [f_semi, f_small, f_glyph]);
             } else { MIXER_APPS.with_borrow(|apps| {
                 if apps.is_empty() {
                     SelectObject(dc, f_txt);
@@ -167,46 +167,43 @@ pub(in crate::fly::draw) unsafe fn paint_mixer(
                     if rb <= vp_top || rt >= vp_bot {
                         continue;
                     }
-                    if i > 0 {
-                        fill(dc, r(26, rt, w - pad_r, rt + 1), line_col, 0);
-                    }
-                    // Top line: app icon + name.
-                    let icon_rc = r(26, rt + 8, 42, rt + 24);
-                    let ic = icon_for(&app.exe);
-                    if !ic.is_null() {
-                        if !glass || !crate::mac::draw_icon_temp(dc, ic, icon_rc.left as f32, icon_rc.top as f32, sc(16) as f32) {
-                            DrawIconEx(dc, icon_rc.left, icon_rc.top, ic, sc(16), sc(16), 0, null_mut(), DI_NORMAL);
-                        }
-                    } else {
-                        SelectObject(dc, f_gs);
-                        let gch = if app.id == 0 { "\u{E7F3}" } else { "\u{E767}" };
-                        text(dc, gch, r(24, rt + 7, 44, rt + 25), if app.id == 0 { pal().accent } else { icon_dim }, DT_CENTER);
-                    }
-                    SelectObject(dc, f_semi);
-                    let route = devices::routable(app);
-                    let end = w - pad_r;
-                    text(dc, &app.name, r(48, rt + 6, if route { end - 90 } else { end - 4 }, rt + 26), pal().text, DT_LEFT | DT_END_ELLIPSIS);
-                    if route {
-                        let ink = if hot(Act::MixerPage(Page::Route(app.id))) { pal().text } else { pal().accent };
-                        SelectObject(dc, f_small);
-                        text(dc, labels::output(), r(end - 86, rt + 4, end - 20, rt + 26), ink, DT_RIGHT | DT_END_ELLIPSIS);
-                        SelectObject(dc, f_gs);
-                        crate::status::themes::control(dc, "\u{E76C}", r(end - 18, rt + 4, end, rt + 26), ink, DT_CENTER);
+                    let on = |a: Act| hot(a);
+                    let (mute, slide, route) = (Act::AppMute(app.id), Act::AppSlide(app.id), Act::MixerPage(Page::Route(app.id)));
+                    // The icon mutes the app: under the pointer, and while the app is muted, it is a speaker.
+                    let icon_rc = r(22, rt + 8, 56, rt + 42);
+                    g(mute, icon_rc, card, mix(card, pal().text, 0.08), sc(34));
+                    let (ic, side) = (icon_for(&app.exe), sc(24));
+                    let (x, y) = ((icon_rc.left + icon_rc.right - side) / 2, (icon_rc.top + icon_rc.bottom - side) / 2);
+                    if app.muted || on(mute) {
+                        SelectObject(dc, f_glyph);
+                        crate::status::themes::speaker_level(dc, icon_rc, if app.muted { BAD } else { icon_dim }, app.vol, app.muted);
+                    } else if ic.is_null() {
+                        SelectObject(dc, f_glyph);
+                        text(dc, if app.id == 0 { "\u{E7F3}" } else { "\u{E767}" }, icon_rc, icon_dim, DT_CENTER);
+                    } else if !glass || !crate::mac::draw_icon_temp(dc, ic, x as f32, y as f32, side as f32) {
+                        DrawIconEx(dc, x, y, ic, side, side, 0, null_mut(), DI_NORMAL);
                     }
 
-                    // Bottom line: per-app mute toggle + volume slider + percentage.
-                    let sy = rt + 26;
-                    let mute_rc = r(22, sy + 2, 56, sy + 34);
-                    let mute_act = Act::AppMute(app.id);
-                    g(mute_act, mute_rc, card, mix(card, pal().text, 0.08), sc(32));
-                    SelectObject(dc, f_glyph);
-                    crate::status::themes::speaker_level(dc, mute_rc, if app.muted { BAD } else { icon_dim }, app.vol, app.muted);
-
-                    let slide_rc = r(58, sy, w - pad_r, sy + 36);
+                    // The name and the volume, and under the pointer the way to the app's own output.
+                    let slide_rc = r(58, rt + 25, w - pad_r, rb);
+                    let span = app_span(slide_rc);
                     let pct = crate::slider::shown_volume((app.vol, app.muted));
-                    track(dc, slide_rc, pct as f32 / 100.0);
-                    SelectObject(dc, f_semi);
-                    text(dc, &format!("{pct}%"), RECT { left: slide_rc.right - sc(SL_PCT_W), right: slide_rc.right - sc(4), ..slide_rc }, pal().dim, DT_RIGHT);
+                    let track = crate::slider::track_draw(span, pct as f32 / 100.0);
+                    let line = RECT { left: track.left, right: track.right, ..r(0, rt + 4, 0, rt + 26) };
+                    let routed = devices::routable(app) && [mute, slide, route].into_iter().any(on);
+                    let ends = [sc(38), if routed { sc(78) } else { 0 }];
+                    SelectObject(dc, f_small);
+                    text(dc, &format!("{pct}%"), RECT { left: line.right - ends[0], ..line }, pal().dim, DT_RIGHT);
+                    if routed {
+                        let ink = if on(route) { pal().accent } else { pal().dim };
+                        let end = line.right - ends[0] - sc(6);
+                        text(dc, labels::output(), RECT { left: end - ends[1], right: end - sc(16), ..line }, ink, DT_RIGHT | DT_END_ELLIPSIS);
+                        SelectObject(dc, f_gs);
+                        crate::status::themes::control(dc, "\u{E76C}", RECT { left: end - sc(16), right: end, ..line }, ink, DT_CENTER);
+                    }
+                    SelectObject(dc, f_txt);
+                    text(dc, &app.name, RECT { right: line.right - ends[0] - ends[1] - sc(8), ..line }, if app.muted { pal().dim } else { pal().text }, DT_LEFT | DT_END_ELLIPSIS);
+                    slim_track(dc, slide_rc, span, pct as f32 / 100.0, if app.muted { pal().dim } else { pal().accent }, on(slide));
                 }
             }); }
 
@@ -235,7 +232,7 @@ pub(in crate::fly::draw) unsafe fn paint_mixer(
 }
 
 #[allow(clippy::too_many_arguments)]
-unsafe fn paint_devices(dc: HDC, page: Page, right: i32, scroll: i32, bottom: i32, line: u32, glass: bool,
+unsafe fn paint_devices(dc: HDC, page: Page, right: i32, scroll: i32, bottom: i32, glass: bool,
     [name, small, glyph]: [HFONT; 3]) {
     use winrust_common::audio::EndpointState;
     let hot = OVER.get();
@@ -254,7 +251,6 @@ unsafe fn paint_devices(dc: HDC, page: Page, right: i32, scroll: i32, bottom: i3
         for (i, dev) in s.rows.iter().enumerate() {
             let (t, b) = app_row_y(i, scroll);
             if b <= card_top || t >= bottom { continue; }
-            if i > 0 { fill(dc, r(26, t, right - 4, t + 1), line, 0); }
             let id = devices::key(dev);
             let gone = hidden::is(dev);
             let action = Act::Endpoint(id, Change::Choose);
@@ -274,13 +270,13 @@ unsafe fn paint_devices(dc: HDC, page: Page, right: i32, scroll: i32, bottom: i3
                 EndpointState::Active => if dev.default { labels::default() } else { labels::make_default() },
             };
             SelectObject(dc, name);
-            let label = if status.is_empty() { r(54, t, end - 4, b) } else { r(54, t + 8, end - 4, t + 30) };
+            let label = if status.is_empty() { r(54, t, end - 4, b) } else { r(54, t + 4, end - 4, t + 26) };
             text(dc, names::in_list(dev, &s.rows), label, if active { pal().text } else { pal().dim }, DT_LEFT | DT_END_ELLIPSIS);
             SelectObject(dc, small);
-            text(dc, status, r(54, t + 30, end - 4, b - 8), if active { pal().accent } else { pal().dim }, DT_LEFT | DT_END_ELLIPSIS);
+            text(dc, status, r(54, t + 25, end - 4, b - 5), if active { pal().accent } else { pal().dim }, DT_LEFT | DT_END_ELLIPSIS);
             if let Some(change) = button {
                 let armed = devices::CONFIRM.get() == Some(id) && change == Change::Disable;
-                let rc = r(right - 92, t + 14, right, b - 14);
+                let rc = r(right - 92, t + 10, right, b - 10);
                 tint(rc, armed || hot == Some(Act::Endpoint(id, change)), armed);
                 let label = match change {
                     _ if armed => labels::confirm(),

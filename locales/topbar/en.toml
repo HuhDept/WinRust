@@ -299,7 +299,7 @@
 "topbar.mixer_main_volume" = "Main volume"
 "topbar.mixer_outputs" = "Outputs"
 "topbar.mixer_outputs_and_inputs" = "Outputs and inputs"
-"topbar.mixer_first_page_hint" = "Compact lists only the apps: the main volume is on the Output tab. Listed devices are switched with one click, and their tab goes away: the right-click menu opens the whole list"
+"topbar.mixer_first_page_hint" = "Compact has only the apps, the main volume is then on the Output tab"
 "topbar.mixer_order" = "Order in the volume mixer"
 "topbar.mixer_order_hint" = "From top to bottom"
 "topbar.mixer_inputs" = "Inputs"

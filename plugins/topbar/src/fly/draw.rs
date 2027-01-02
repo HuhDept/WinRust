@@ -285,6 +285,14 @@ pub(super) unsafe fn track(dc: HDC, rc: RECT, frac: f32) {
     draw_track(dc, rc, slider_span(Kind::Quick, false, rc), frac);
 }
 
+/// A quiet slider for the rows of a list: a thin line with a small knob in its color, larger under the pointer.
+pub(super) unsafe fn slim_track(dc: HDC, rc: RECT, span: crate::slider::Span, frac: f32, ink: u32, hot: bool) {
+    let (g, m, th, kr) = (crate::slider::track_draw(span, frac), (rc.top + rc.bottom) / 2, sc(2), sc(if hot { 7 } else { 5 }));
+    fill(dc, RECT { left: g.left, top: m - th, right: g.right, bottom: m + th }, mix(card(), pal().text, 0.12), 2 * th);
+    fill(dc, RECT { left: g.left, top: m - th, right: g.thumb_x.max(g.left + 2 * th), bottom: m + th }, ink, 2 * th);
+    fill(dc, RECT { left: g.thumb_x - kr, top: m - kr, right: g.thumb_x + kr, bottom: m + kr }, ink, 2 * kr);
+}
+
 unsafe fn draw_track(dc: HDC, rc: RECT, span: crate::slider::Span, frac: f32) {
     let (g, m, th) = (crate::slider::track_draw(span, frac), (rc.top + rc.bottom) / 2, sc(3));
     fill(dc, RECT { left: g.left, top: m - th, right: g.right, bottom: m + th }, mix(card(), pal().text, 0.12), 2 * th);

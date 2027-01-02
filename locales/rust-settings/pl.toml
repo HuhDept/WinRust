@@ -986,7 +986,7 @@
 "rust_settings.mixer" = "Mikser głośności"
 "rust_settings.mixer_about" = "Co pokazuje pierwsza strona, ukryte urządzenia dźwiękowe i ich nazwy"
 "rust_settings.mixer_first_page" = "Pierwsza strona"
-"rust_settings.mixer_first_page_hint" = "Kompaktowa to same aplikacje: głośność główna jest na karcie wyjść. Urządzenia z listy przełącza się jednym kliknięciem, a ich karta znika: pełną listę otwiera menu prawego przycisku"
+"rust_settings.mixer_first_page_hint" = "Kompaktowa to same aplikacje, głośność główna jest wtedy na karcie wyjść"
 "rust_settings.mixer_order" = "Kolejność"
 "rust_settings.mixer_order_hint" = "Od góry do dołu"
 "rust_settings.mixer_inputs" = "Wejścia"

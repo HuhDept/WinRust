@@ -12,7 +12,9 @@ pub(in crate::fly) const MASTER_CARD_H: i32 = MASTER_OUT_H + MASTER_VOL_H + 8;
 /// Without the options of the first page.
 pub(in crate::fly) const APPS_CARD_TOP: i32 = MASTER_TOP + MASTER_CARD_H + parts::GAP + parts::TABS_H;
 pub(in crate::fly) const APPS_PAD: i32 = 4;
-pub(in crate::fly) const APP_ROW_H: i32 = 62;
+pub(in crate::fly) const APP_ROW_H: i32 = 50;
+/// Where an app's icon ends, and its name and slider start.
+const APP_TEXT_X: i32 = 58;
 pub(in crate::fly) const EMPTY_APPS_H: i32 = 64;
 pub(in crate::fly) const MAX_VISIBLE_APPS: usize = 5;
 pub(in crate::fly) const FOOT_GAP: i32 = 8;
@@ -86,7 +88,12 @@ pub(in crate::fly) fn scrollbar_thumb(scroll: i32, content_h: i32, vp_h: i32, tr
 /// Horizontal slider track bounds (physical px) for app rows given `max_scroll`.
 pub(in crate::fly) fn app_slide_rect(max_scroll: i32) -> RECT {
     let pad_r = if max_scroll > 0 { 26 } else { 22 };
-    r(58, 0, MIXER_W - pad_r, 0)
+    r(APP_TEXT_X, 0, MIXER_W - pad_r, 0)
+}
+
+/// The reach of an app's slider: its volume is written above it, so it goes to the end of the row.
+pub(in crate::fly) fn app_span(rc: RECT) -> crate::slider::Span {
+    crate::slider::Span::track(rc.left, rc.right, sc(6), sc(6))
 }
 
 /// Logical `(top, bottom)` of app row `index` at `scroll`.
@@ -156,7 +163,7 @@ pub(in crate::fly) fn mixer_rects() -> Vec<(RECT, Act)> {
                 }
                 if page.route() { continue; }
                 if let Some(change) = devices::toggle(d)
-                    && let Some(rc) = clip_v(right - 92, top + 14, right, bottom - 14, vp_top, vp_bot) {
+                    && let Some(rc) = clip_v(right - 92, top + 10, right, bottom - 10, vp_top, vp_bot) {
                         v.push((rc, Act::Endpoint(id, change)));
                     }
             }
@@ -170,14 +177,13 @@ pub(in crate::fly) fn mixer_rects() -> Vec<(RECT, Act)> {
                 continue;
             }
             if devices::routable(app)
-                && let Some(rc) = clip_v(22, rt + 1, w - pad_r, rt + 26, vp_top, vp_bot) {
+                && let Some(rc) = clip_v(APP_TEXT_X, rt + 2, w - pad_r, rt + 25, vp_top, vp_bot) {
                     v.push((rc, Act::MixerPage(Page::Route(app.id))));
                 }
-            let sy = rt + 26;
-            if let Some(rc) = clip_v(22, sy + 2, 56, sy + 34, vp_top, vp_bot) {
+            if let Some(rc) = clip_v(22, rt + 8, 56, rt + 42, vp_top, vp_bot) {
                 v.push((rc, Act::AppMute(app.id)));
             }
-            if let Some(rc) = clip_v(58, sy, w - pad_r, sy + 36, vp_top, vp_bot) {
+            if let Some(rc) = clip_v(APP_TEXT_X, rt + 25, w - pad_r, rb, vp_top, vp_bot) {
                 v.push((rc, Act::AppSlide(app.id)));
             }
         }

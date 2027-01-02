@@ -299,7 +299,7 @@
 "topbar.mixer_main_volume" = "Głośność główna"
 "topbar.mixer_outputs" = "Wyjścia"
 "topbar.mixer_outputs_and_inputs" = "Wyjścia i wejścia"
-"topbar.mixer_first_page_hint" = "Kompaktowa to same aplikacje: głośność główna jest na karcie wyjść. Urządzenia z listy przełącza się jednym kliknięciem, a ich karta znika: pełną listę otwiera menu prawego przycisku"
+"topbar.mixer_first_page_hint" = "Kompaktowa to same aplikacje, głośność główna jest wtedy na karcie wyjść"
 "topbar.mixer_order" = "Kolejność w mikserze głośności"
 "topbar.mixer_order_hint" = "Od góry do dołu"
 "topbar.mixer_inputs" = "Wejścia"
