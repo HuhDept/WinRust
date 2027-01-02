@@ -1,4 +1,4 @@
-//! The program that Start and the Win key open (#1737), and what the Win key opens on its own: the same choices as in the
+//! The program that the Start button opens (#1737), and what the Win key opens on its own: the same choices as in the
 //! bar's own settings.
 
 use crate::*;
@@ -16,7 +16,7 @@ pub(super) fn choices() -> (Vec<String>, Option<usize>) {
 
 /// The choice, with the chosen program under it.
 pub(super) fn row() -> Row {
-    let row = super::sections::ch::<43>(tr!("rust_settings.start_and_the_win_key_open"));
+    let row = super::sections::ch::<43>(tr!("rust_settings.the_start_button_opens"));
     match super::appdata_dir().and_then(|d| chosen_in(&d, program::FILE)) {
         Some((exe, args)) => Row::Hint(Box::new(row), format!("{exe} {args}").trim_end().into()),
         None => row,
@@ -85,7 +85,7 @@ mod tests {
     #[test]
     fn the_choice_is_on_the_buttons_page() {
         let rows = super::super::sections::rows_for(super::super::cards::TopbarView::Buttons);
-        let is = |r: &Row| matches!(r, Row::Cycle(label, _, Op::BarOpt(43)) if label == tr!("rust_settings.start_and_the_win_key_open"));
+        let is = |r: &Row| matches!(r, Row::Cycle(label, _, Op::BarOpt(43)) if label == tr!("rust_settings.the_start_button_opens"));
         assert!(rows.iter().any(|r| match r { Row::Hint(inner, _) => is(inner), r => is(r) }));
         assert_eq!(super::super::choices(43).0.len(), 2);
     }

@@ -659,7 +659,7 @@
 "topbar.hidden_tray_icons_text_file" = "Скрытые значки трея (текстовый файл)"
 "topbar.one_exe_name_or_guid_per_line" = "по одному имени программы или GUID на строку"
 "topbar.settings" = "Параметры"
-"topbar.start_and_the_win_key_open" = "Пуск и клавиша Win открывают"
+"topbar.the_start_button_opens" = "Кнопка «Пуск» открывает"
 "topbar.winrust_s_start" = "Пуск WinRust"
 "topbar.another_program" = "Другая программа…"
 "topbar.win_i_opens" = "Win+I открывает"

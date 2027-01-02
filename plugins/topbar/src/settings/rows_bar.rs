@@ -286,7 +286,7 @@ pub(super) unsafe fn buttons_rows() -> Vec<Row> {
         // the hide list is a text file: one exe name or icon GUID per line (#1214)
         Row::new(tr!("topbar.hidden_tray_icons_text_file"), Kind::Action, |_| edit_hide_file()).hint(tr!("topbar.one_exe_name_or_guid_per_line")),
         head(tr!("topbar.settings")),
-        choice(tr!("topbar.start_and_the_win_key_open"),
+        choice(tr!("topbar.the_start_button_opens"),
             &[(false, tr!("topbar.winrust_s_start").to_string()), (true, tr!("topbar.another_program").to_string())],
             program.is_some(), |other| {
                 if !other {

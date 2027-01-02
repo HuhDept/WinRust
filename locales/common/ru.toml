@@ -141,7 +141,7 @@
 "common_lib.ignore_double_taps_of_the_windows_key" = "Игнорировать двойное нажатие Win"
 "common_lib.a_single_tap_opens_start_after_300_ms" = "Одиночное нажатие открывает Пуск через 300 мс."
 "common_lib.the_windows_key_opens" = "Клавиша Windows открывает"
-"common_lib.win_key_start_menu" = "Меню «Пуск»"
+"common_lib.win_key_same_as_start" = "То же, что кнопка «Пуск»"
 "common_lib.win_key_winrust_search" = "Поиск WinRust"
 "common_lib.win_key_another_program" = "Другая программа…"
 "common_lib.win_key_hint" = "Нажатая отдельно. Win+E, Win+R и другие сочетания работают как прежде"

@@ -327,7 +327,7 @@ fn the_win_key_has_its_choice_under_the_one_of_start() {
     let at = page.iter().position(|r| r.label == startmenu::win_key_label()).expect("Win key choice");
     assert!(matches!(&page[at].kind, Kind::Choice(names, Some(0)) if *names == WinKey::ALL.map(WinKey::label)));
     assert_eq!(page[at].hint, startmenu::win_key_hint());
-    assert_eq!(page[at - 1].label, tr!("topbar.start_and_the_win_key_open"));
+    assert_eq!(page[at - 1].label, tr!("topbar.the_start_button_opens"));
 }
 
 #[test]

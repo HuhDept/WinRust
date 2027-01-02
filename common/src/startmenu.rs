@@ -44,7 +44,7 @@ impl WinKey {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Start => tr!("common_lib.win_key_start_menu"),
+            Self::Start => tr!("common_lib.win_key_same_as_start"),
             Self::Search => tr!("common_lib.win_key_winrust_search"),
             Self::Program => tr!("common_lib.win_key_another_program"),
         }
