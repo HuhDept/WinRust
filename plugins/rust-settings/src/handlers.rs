@@ -8,7 +8,7 @@ pub(super) unsafe fn on_mousemove(hwnd: HWND, lp: LPARAM) -> LRESULT {
         let (x, y) = ((lp & 0xFFFF) as i16 as i32, (lp >> 16) as i16 as i32);
         let mut rc: RECT = std::mem::zeroed();
         GetClientRect(hwnd, &mut rc);
-        if let Some((dial, v)) = APP.with_borrow(|a| a.drag.as_ref().map(|d| (d.dial, slider_value(x, d.l, d.r)))) {
+        if let Some((dial, v)) = APP.with_borrow_mut(|a| a.drag.as_mut().map(|d| { d.x = x; (d.dial, slider_value(x, d.l, d.r)) })) {
             dial.set(v, true);
             stale();
             InvalidateRect(hwnd, null(), 0);

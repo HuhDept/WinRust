@@ -267,7 +267,11 @@ mod tests {
         let rows = personalization_rows();
         assert!(matches!(rows.first(), Some(Row::Header(_))));
         let headers: Vec<usize> = rows.iter().enumerate().filter_map(|(i, r)| matches!(r, Row::Header(_)).then_some(i)).collect();
-        assert_eq!(headers.len(), 10);
+        assert_eq!(headers.len(), 11);
+        let system = headers[1];
+        assert!(rows[..system].iter().any(|r| matches!(r, Row::Slider(_, crate::Dial::Surface(_), _))));
+        assert!(rows[system+1..headers[2]].iter().any(|r| matches!(r,
+            Row::Switch(_, _, Op::Appearance(crate::look::Appearance::Unified)))));
         assert!(headers.windows(2).all(|w| w[1] > w[0] + 1), "every section must have at least one row");
         let pos = |pred: fn(&Row) -> bool| rows.iter().position(pred).expect("missing expected row");
         let order = [

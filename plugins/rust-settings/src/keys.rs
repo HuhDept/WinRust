@@ -100,6 +100,10 @@ pub(super) unsafe fn press(hwnd: HWND, k: VIRTUAL_KEY) -> bool {
         let Some((i, part, dial, r)) = at else { return false };
         let (x, y) = ((r.left + r.right) / 2, (r.top + r.bottom) / 2);
         match (k, dial, part) {
+            (VK_LEFT | VK_RIGHT, Some(Dial::Surface(s)), _) => {
+                s.step(k == VK_RIGHT);
+                stale();
+            }
             (VK_LEFT | VK_RIGHT, Some(dial), _) => {
                 if let Some(v) = dial.level() {
                     dial.set((v + if k == VK_LEFT { -0.05 } else { 0.05 }).clamp(0.0, 1.0), false);

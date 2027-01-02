@@ -2,6 +2,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 use super::{CH, Ch, HOT_LINK};
 use crate::*;
+use winrust_common::style::atmos;
 use crate::openwith::icon_bitmap;
 use crate::ui::{pal, sc};
 use windows_sys::Win32::Graphics::Gdi::*;
@@ -43,10 +44,21 @@ unsafe fn draw(dc: HDC, cr: RECT, c: &mut Ch) {
     let l = lay(cr.right, cr.bottom);
     ui::fill(dc, cr, pal().bg, 0);
     SetBkMode(dc, TRANSPARENT as i32);
-    ui::fill(dc, l.pill, ui::pill(), sc(8));
     let (font, glyphs) = (ui::kept_font(14, 400, ui::ui_face()), ui::kept_font(16, 400, winrust_common::style::icon_face()));
+    let unified = atmos::unified_windows();
     let old = SelectObject(dc, glyphs as _);
-    ui::text(dc, "\u{E721}", RECT { left: l.pill.left + sc(8), right: l.pill.left + sc(32), ..l.pill }, pal().dim, DT_CENTER);
+    let search = RECT { left: l.pill.left + sc(10), right: l.pill.left + sc(30), ..l.pill };
+    if unified {
+        let focused = GetFocus() == c.edit;
+        let mut inner = l.pill;
+        InflateRect(&mut inner, -1, -1);
+        atmos::unified::surface(dc, l.pill, if focused { pal().accent } else { pal().line }, sc(7));
+        atmos::unified::surface(dc, inner, ui::pill(), sc(7)-1);
+        atmos::unified::glyph(dc, search, "\u{E721}", pal().text);
+    } else {
+        ui::fill(dc, l.pill, ui::pill(), sc(8));
+        ui::text(dc, "\u{E721}", RECT { left: l.pill.left + sc(8), right: l.pill.left + sc(32), ..l.pill }, pal().dim, DT_CENTER);
+    }
     SelectObject(dc, font as _);
     let (vis, n) = (visible(&l), c.shown.len());
     if n == 0 {
@@ -60,11 +72,16 @@ unsafe fn draw(dc: HDC, cr: RECT, c: &mut Ch) {
         let r = RECT { left: l.list.left, top: l.list.top + k as i32 * l.row, right: l.list.right - sc(10), bottom: l.list.top + (k as i32 + 1) * l.row };
         let shade = if i == c.sel { Some(pal().active) } else if c.hot == i as i32 { Some(pal().hover) } else { None };
         let box_ = RECT { left: r.left + sc(4), top: r.top + sc(2), right: r.right - sc(4), bottom: r.bottom - sc(2) };
-        if let Some(s) = shade { ui::fill(dc, box_, s, sc(8)); }
+        if let Some(s) = shade {
+            if unified { atmos::unified::surface(dc, box_, s, sc(7)); }
+            else { ui::fill(dc, box_, s, sc(8)); }
+        }
         if i == c.sel { ui::fill(dc, RECT { left: box_.left, top: box_.top + sc(10), right: box_.left + sc(3), bottom: box_.bottom - sc(10) }, pal().accent, sc(3)); }
         let bmp = *c.icons.entry(app.name.clone()).or_insert_with(|| app.icon.as_ref().map_or(ptr::null_mut(), |(f, ix)| icon_bitmap(f, *ix)));
         let slot = RECT { left: r.left + sc(14), top: r.top, right: r.left + sc(40), bottom: r.bottom };
-        if bmp.is_null() {
+        if bmp.is_null() && unified {
+            atmos::unified::badge(dc, slot, "\u{E7AC}", i == c.sel);
+        } else if bmp.is_null() {
             SelectObject(dc, glyphs as _);
             ui::text(dc, "\u{E7AC}", slot, pal().dim, DT_CENTER);
             SelectObject(dc, font as _);
@@ -75,14 +92,21 @@ unsafe fn draw(dc: HDC, cr: RECT, c: &mut Ch) {
     if n > vis {
         let (th, thumb) = (l.list.bottom - l.list.top, ((l.list.bottom - l.list.top) * vis as i32 / n as i32).max(sc(24)));
         let y = l.list.top + (th - thumb) * c.top as i32 / (n - vis) as i32;
-        ui::fill(dc, RECT { left: l.list.right - sc(7), top: y, right: l.list.right - sc(3), bottom: y + thumb }, pal().dim, sc(4));
+        ui::fill(dc, RECT { left: l.list.right - sc(7), top: y, right: l.list.right - sc(3), bottom: y + thumb }, if unified { pal().accent } else { pal().dim }, sc(4));
     }
     // "Browse…" under a thin line
     ui::fill(dc, RECT { left: l.link.left + sc(8), top: l.link.top - sc(5), right: l.link.right - sc(8), bottom: l.link.top - sc(4) }, pal().line, 0);
-    if c.hot == HOT_LINK { ui::fill(dc, RECT { left: l.link.left + sc(4), top: l.link.top, right: l.link.right - sc(4), bottom: l.link.bottom }, pal().hover, sc(8)); }
-    SelectObject(dc, glyphs as _);
-    ui::text(dc, "\u{E838}", RECT { left: l.link.left + sc(14), right: l.link.left + sc(40), ..l.link }, pal().dim, DT_CENTER);
-    SelectObject(dc, font as _);
+    let browse = RECT { left: l.link.left + sc(4), top: l.link.top, right: l.link.right - sc(4), bottom: l.link.bottom };
+    let folder = RECT { left: l.link.left + sc(14), right: l.link.left + sc(40), ..l.link };
+    if unified {
+        if c.hot == HOT_LINK { atmos::unified::surface(dc, browse, pal().hover, sc(7)); }
+        atmos::unified::badge(dc, folder, "\u{E8B7}", c.hot == HOT_LINK);
+    } else {
+        if c.hot == HOT_LINK { ui::fill(dc, browse, pal().hover, sc(8)); }
+        SelectObject(dc, glyphs as _);
+        ui::text(dc, "\u{E838}", folder, pal().dim, DT_CENTER);
+        SelectObject(dc, font as _);
+    }
     ui::text(dc, browse_label(), RECT { left: l.link.left + sc(50), right: l.link.right - sc(10), ..l.link }, pal().text, DT_LEFT);
     SelectObject(dc, old);
 }

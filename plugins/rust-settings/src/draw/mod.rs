@@ -228,6 +228,13 @@ pub(super) unsafe fn frame(hwnd: HWND) {
     unsafe {
         let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
         let opaque = ex & !WS_EX_LAYERED;
+        use winrust_common::style::atmos::frost;
+        if t.themed && !compact && frost::enabled() {
+            if ex != opaque { SetWindowLongW(hwnd, GWL_EXSTYLE, opaque as i32); }
+            if frost::apply(hwnd) { return; }
+        }
+        frost::disable(hwnd);
+        let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
         let next = if alpha < 255 { opaque | WS_EX_LAYERED } else { opaque };
         if ex != next { SetWindowLongW(hwnd, GWL_EXSTYLE, next as i32); }
         if alpha < 255 && SetLayeredWindowAttributes(hwnd, 0, alpha, LWA_ALPHA) == 0 {

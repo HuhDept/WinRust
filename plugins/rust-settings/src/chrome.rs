@@ -2,6 +2,7 @@
 //! Windows' own (snap layouts, the system menu, dragging and double clicks keep working), and the scrollbar is a thin thumb.
 
 use super::*;
+mod hint;
 
 const BTN_W: i32 = 46;
 const BTN_H: i32 = 34;
@@ -92,6 +93,7 @@ fn hit_at(a: &App, x: i32, y: i32, cw: i32, zoomed: bool) -> u32 {
 
 /// The messages of the frame; None leaves the message to the window procedure.
 pub(super) unsafe fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+    if unsafe { hint::message(hwnd,msg,wp) } { return Some(0); }
     let is_btn = |h: usize| matches!(h as u32, HTMINBUTTON | HTMAXBUTTON | HTCLOSE);
     let set = |v: (u32, u32)| {
         if BTN.replace(v) != v {
@@ -154,7 +156,10 @@ pub(super) unsafe fn paint_buttons(mem: HDC, a: &App, t: &Theme, cw: i32, zoomed
             for (h, r) in buttons(cw, a.dpi) {
                 if hot == h {
                     let k = if held == h { 0.6 } else { 1.0 };
-                    if h == HTCLOSE { glass::fill_rounded_on(g, r, red, k, 0) } else { glass::fill_rounded_on(g, r, t.fg, 0.12 * k, 0) }
+                    let pad=3*a.dpi/96;
+                    let rect=RECT {left:r.left+pad,top:r.top+pad,right:r.right-pad,bottom:r.bottom-pad};
+                    let (color,opacity)=if h==HTCLOSE {(red,0.82)} else {(t.accent,0.20)};
+                    glass::fill_rounded_on(g,rect,color,opacity*k,if t.square {0} else {12*a.dpi/96});
                 }
             }
         });

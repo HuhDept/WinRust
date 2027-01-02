@@ -52,6 +52,7 @@ pub(crate) enum Row {
 /// What a slider sets.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) enum Dial {
+    Surface(crate::look::levels::Level),
     Sound(audio::Src),
     Bright,
     Night,
@@ -60,6 +61,7 @@ pub(crate) enum Dial {
 impl Dial {
     pub(crate) fn level(self) -> Option<f32> {
         match self {
+            Dial::Surface(s) => s.level(),
             Dial::Sound(src) => audio::volume(src),
             Dial::Bright => bright::level(),
             Dial::Night => winrust_common::night_light::level(),
@@ -67,6 +69,7 @@ impl Dial {
     }
     pub(crate) fn set(self, v: f32, dragging: bool) {
         match self {
+            Dial::Surface(s) => if !dragging { s.commit(v); },
             Dial::Sound(src) => audio::set_volume(src, v),
             Dial::Bright => bright::set(v),
             Dial::Night => { winrust_common::night_light::set_level((v * 100.0).round() as u32, dragging); }
@@ -78,6 +81,7 @@ impl Dial {
 }
 /// A slider being dragged and the ends of its bar (device px).
 pub(crate) struct Drag {
+    pub(crate) x: i32,
     pub(crate) dial: Dial,
     pub(crate) l: i32,
     pub(crate) r: i32,
