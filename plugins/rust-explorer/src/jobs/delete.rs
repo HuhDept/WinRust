@@ -6,6 +6,8 @@ use std::{path::{Path, PathBuf}, sync::{Arc, Mutex, atomic::{AtomicU64, Ordering
 use winrust_common::{tr, trf};
 use crate::undo::{UndoAction, copies::CopyRecord};
 
+mod refused;
+
 fn delete_title() -> String {
     tr!("rust_explorer.deleting").to_string()
 }
@@ -14,71 +16,78 @@ fn delete_title() -> String {
 /// on several threads, then the empty folders are removed deepest-first. Folder links are removed
 /// as links, never followed. Used for permanent deletes of large trees.
 pub fn delete(h: isize, from: Vec<PathBuf>) -> bool {
-    spawn(h, delete_title(), move |p| {
-        let from = outermost(&from); // else what is inside a chosen folder is listed twice and reported as not deleted
-        let mut entries = vec![];
-        for src in &from {
-            if !p.wait() { return Ok(JobProduct::Invalidate); }
-            walk_in(src, PathBuf::new(), &mut entries, Some(&p.cancel), true).map_err(|e| JobError { message: format!("{}: {e}", src.display()), invalidate_undo: false })?;
-            if p.cancelled() { return Ok(JobProduct::Invalidate); } // nothing was removed yet
-        }
-        let files: Vec<(PathBuf, u64)> = entries.iter().filter_map(|e| e.2.map(|size| (e.0.clone(), size))).collect();
-        let folders: Vec<PathBuf> = entries.iter().filter(|e| e.2.is_none()).map(|e| e.0.clone()).collect();
-        p.total_files.store(files.len() as u64, Relaxed);
-        p.total_bytes.store(files.iter().map(|f| f.1).fold(0u64, u64::saturating_add), Relaxed);
-        let threads = io_threads(&from, None);
-        let next = AtomicU64::new(0);
-        let errors: Mutex<Vec<String>> = Mutex::new(vec![]);
-        let keep = Mutex::new(std::collections::HashSet::<PathBuf>::new());
-        std::thread::scope(|s| {
-            for _ in 0..threads {
-                s.spawn(|| {
-                    background_io();
-                    while p.wait() {
-                        let Some((path, len)) = files.get(next.fetch_add(1, Relaxed) as usize) else { break; };
-                        if !p.wait() { break; }
-                        p.set_current(path);
-                        match p.run_item(path, || remove_entry(path, false)) {
-                            Ok(true) => {
-                                p.bytes.fetch_add(*len, Relaxed);
-                                p.files.fetch_add(1, Relaxed);
-                            }
-                            Ok(false) => {
-                                keep.lock().unwrap_or_else(|e| e.into_inner()).extend(path.ancestors().skip(1).map(Path::to_owned));
-                                p.total_bytes.fetch_sub(*len, Relaxed);
-                                p.total_files.fetch_sub(1, Relaxed);
-                            }
-                            Err(e) => errors.lock().unwrap_or_else(|e| e.into_inner()).push(format!("{}: {e}", path.display())),
+    spawn(h, delete_title(), move |p| delete_local(&from, p, |left| refused::delete(h, left, p)))
+}
+
+/// `ask_shell` gets the items that need administrator rights.
+fn delete_local(from: &[PathBuf], p: &Progress, ask_shell: impl FnOnce(&[PathBuf]) -> crate::sh::Outcome) -> Result<JobProduct, JobError> {
+    let from = outermost(from); // else what is inside a chosen folder is listed twice and reported as not deleted
+    let mut entries = vec![];
+    for src in &from {
+        if !p.wait() { return Ok(JobProduct::Invalidate); }
+        walk_in(src, PathBuf::new(), &mut entries, Some(&p.cancel), true).map_err(|e| JobError { message: format!("{}: {e}", src.display()), invalidate_undo: false })?;
+        if p.cancelled() { return Ok(JobProduct::Invalidate); } // nothing was removed yet
+    }
+    let files: Vec<(PathBuf, u64)> = entries.iter().filter_map(|e| e.2.map(|size| (e.0.clone(), size))).collect();
+    let folders: Vec<PathBuf> = entries.iter().filter(|e| e.2.is_none()).map(|e| e.0.clone()).collect();
+    p.total_files.store(files.len() as u64, Relaxed);
+    p.total_bytes.store(files.iter().map(|f| f.1).fold(0u64, u64::saturating_add), Relaxed);
+    let threads = io_threads(&from, None);
+    let next = AtomicU64::new(0);
+    let errors: Mutex<Vec<String>> = Mutex::new(vec![]);
+    let keep = Mutex::new(std::collections::HashSet::<PathBuf>::new());
+    let refused = refused::Refused::default();
+    std::thread::scope(|s| {
+        for _ in 0..threads {
+            s.spawn(|| {
+                background_io();
+                while p.wait() {
+                    let Some((path, len)) = files.get(next.fetch_add(1, Relaxed) as usize) else { break; };
+                    if !p.wait() { break; }
+                    p.set_current(path);
+                    match p.run_item(path, || remove_entry(path, false)) {
+                        Ok(true) => {
+                            p.bytes.fetch_add(*len, Relaxed);
+                            p.files.fetch_add(1, Relaxed);
                         }
+                        Ok(false) => {
+                            keep.lock().unwrap_or_else(|e| e.into_inner()).extend(path.ancestors().skip(1).map(Path::to_owned));
+                            p.total_bytes.fetch_sub(*len, Relaxed);
+                            p.total_files.fetch_sub(1, Relaxed);
+                        }
+                        Err(e) if refused.takes(path, &e) => keep.lock().unwrap_or_else(|e| e.into_inner()).extend(path.ancestors().skip(1).map(Path::to_owned)),
+                        Err(e) => errors.lock().unwrap_or_else(|e| e.into_inner()).push(format!("{}: {e}", path.display())),
                     }
-                });
-            }
-        });
-        if p.cancelled() {
-            return Ok(JobProduct::Invalidate); // stop: the list refreshes to show what is already gone
-        }
-        // deepest first so children are gone before their parent
-        let mut folders = folders;
-        let mut keep = keep.into_inner().unwrap_or_else(|e| e.into_inner());
-        folders.sort_by_key(|p| std::cmp::Reverse(p.components().count()));
-        for dir in &folders {
-            if !p.wait() { return Ok(JobProduct::Invalidate); }
-            if keep.contains(dir) { continue; }
-            p.set_current(dir);
-            match p.run_item(dir, || remove_entry(dir, true)) {
-                Ok(false) => keep.extend(dir.ancestors().skip(1).map(Path::to_owned)),
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                    errors.lock().unwrap_or_else(|e| e.into_inner()).push(format!("{}: {e}", dir.display()));
                 }
-                _ => {}
+            });
+        }
+    });
+    if p.cancelled() {
+        return Ok(JobProduct::Invalidate); // stop: the list refreshes to show what is already gone
+    }
+    // deepest first so children are gone before their parent
+    let mut folders = folders;
+    let mut keep = keep.into_inner().unwrap_or_else(|e| e.into_inner());
+    folders.sort_by_key(|p| std::cmp::Reverse(p.components().count()));
+    for dir in &folders {
+        if !p.wait() { return Ok(JobProduct::Invalidate); }
+        if keep.contains(dir) { continue; }
+        p.set_current(dir);
+        match p.run_item(dir, || remove_entry(dir, true)) {
+            Ok(false) => keep.extend(dir.ancestors().skip(1).map(Path::to_owned)),
+            Err(e) if refused.takes(dir, &e) => keep.extend(dir.ancestors().skip(1).map(Path::to_owned)),
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                errors.lock().unwrap_or_else(|e| e.into_inner()).push(format!("{}: {e}", dir.display()));
             }
+            _ => {}
         }
-        let errors = errors.into_inner().unwrap_or_else(|e| e.into_inner());
-        if !errors.is_empty() {
-            return Err(JobError { message: trf!("rust_explorer.could_not_delete", errors[..errors.len().min(5)].join("\n")), invalidate_undo: true });
-        }
-        Ok(JobProduct::Invalidate)
-    })
+    }
+    let mut errors = errors.into_inner().unwrap_or_else(|e| e.into_inner());
+    if let Some(crate::sh::Outcome::Failed(e)) = refused.of(&from).as_deref().map(ask_shell) { errors.push(e); }
+    if !errors.is_empty() {
+        return Err(JobError { message: trf!("rust_explorer.could_not_delete", errors[..errors.len().min(5)].join("\n")), invalidate_undo: true });
+    }
+    Ok(JobProduct::Invalidate)
 }
 
 fn recycle_title() -> String {
@@ -166,7 +175,7 @@ fn permanent_queue(h: isize, from: &[PathBuf], pidls: Vec<(PathBuf, crate::sh::P
         Err(e) => return Recycled::empty(crate::sh::Outcome::Failed(e)),
     };
     let _portable = crate::sh::enter_portable(pidls);
-    delete_queue_with(from, p, false, |src| crate::sh::delete_permanent(h as *mut _, src, p.clone()))
+    delete_queue_with(from, p, false, |src| crate::sh::delete_permanent(h as *mut _, std::slice::from_ref(src), p.clone()))
 }
 
 pub(super) fn recycle_with(from: &[PathBuf], p: &Progress, delete: impl FnMut(&PathBuf) -> crate::sh::DeleteResult) -> Recycled {
