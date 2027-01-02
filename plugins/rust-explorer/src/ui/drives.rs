@@ -21,6 +21,7 @@ pub(crate) fn wsl_distros() -> Vec<String> {
     out
 }
 
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Drive { pub(crate) root: String, pub(crate) title: String, pub(crate) kind: &'static str, pub(crate) cap: Option<(u64, u64)>, pub(crate) icon: SHSTOCKICONID, pub(crate) sys: i32 } // sys: the row's icon in the system image list (the drive's own, else the stock one), -1 = none
 
 thread_local! {
@@ -29,11 +30,11 @@ thread_local! {
 }
 
 pub(crate) fn devices_label() -> &'static str {
-    t!("Устройства", "Devices", ar: "الأجهزة", ja: "デバイス", pt: "Dispositivos", zh: "外接设备", cs: "Zařízení", es: "Dispositivos", de: "Geräte", fr: "Appareils", tr: "Cihazlar", tw: "外接裝置", ko: "장치", uk: "Пристрої", pl: "Urządzenia")
+    tr!("rust_explorer.devices")
 }
 
 pub(crate) fn portable_kind_label() -> &'static str {
-    t!("Переносное устройство", "Portable device", ar: "جهاز محمول", ja: "ポータブル デバイス", pt: "Dispositivo portátil", zh: "便携式设备", cs: "Přenosné zařízení", es: "Dispositivo portátil", de: "Tragbares Gerät", fr: "Périphérique mobile", tr: "Taşınabilir cihaz", tw: "可攜式裝置", ko: "휴대용 장치", uk: "Портативний пристрій", pl: "Urządzenie przenośne")
+    tr!("rust_explorer.portable_device")
 }
 
 pub(crate) fn device_icon(path: &Path) -> Option<i32> {
@@ -59,9 +60,9 @@ pub(crate) fn portable_crumbs(dir: &Path) -> Option<Vec<(String, PathBuf)>> {
     Some(out)
 }
 
-pub(crate) fn drive_inventory() -> Vec<Drive> {
-    use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW};
-    let mut drives = Vec::new();
+fn logical_drives() -> Vec<(char, String, &'static str, SHSTOCKICONID)> {
+    use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
+    let mut out = Vec::new();
     unsafe {
         let mask = GetLogicalDrives();
         for i in 0..26u32 {
@@ -70,13 +71,38 @@ pub(crate) fn drive_inventory() -> Vec<Drive> {
             let root = format!("{letter}:\\");
             let path = w(&root);
             let (kind, icon) = match GetDriveTypeW(path.as_ptr()) {
-                2 => (t!("Съёмный диск", "Removable drive", ar: "محرك أقراص قابل للإزالة", ja: "リムーバブル ドライブ", pt: "Unidade removível", zh: "可移动驱动器", es: "Unidad extraíble", tw: "卸除式磁碟機", uk: "Знімний диск", fr: "Lecteur amovible", de: "Wechseldatenträger", tr: "Çıkarılabilir sürücü", pl: "Dysk wymienny"), SIID_DRIVEREMOVE),
-                3 => (t!("Локальный диск", "Local disk", ar: "قرص محلي", ja: "ローカル ディスク", pt: "Disco local", zh: "本地磁盘", es: "Disco local", de: "Lokaler Datenträger", fr: "Disque local", tr: "Yerel disk", tw: "本機磁碟", uk: "Локальний диск", pl: "Dysk lokalny"), SIID_DRIVEFIXED),
-                4 => (t!("Сетевой диск", "Network drive", ar: "محرك أقراص الشبكة", ja: "ネットワーク ドライブ", pt: "Unidade de rede", zh: "网络驱动器", es: "Unidad de red", tw: "網路磁碟機", uk: "Мережевий диск", fr: "Lecteur réseau", de: "Netzlaufwerk", tr: "Ağ sürücüsü", pl: "Dysk sieciowy"), SIID_DRIVENET),
-                5 => (t!("Оптический диск", "Optical drive", ar: "محرك الأقراص الضوئية", ja: "光学ドライブ", pt: "Unidade ótica", zh: "光驱", es: "Unidad óptica", tw: "光碟機", uk: "Оптичний дисковод", fr: "Lecteur optique", de: "Optisches Laufwerk", tr: "Optik sürücü", pl: "Napęd optyczny"), SIID_DRIVECD),
-                6 => (t!("RAM-диск", "RAM disk", ar: "قرص RAM", ja: "RAM ディスク", pt: "Disco RAM", zh: "内存盘", es: "Disco RAM", tw: "RAM 磁碟", uk: "RAM-диск", fr: "Disque RAM", de: "RAM-Datenträger", tr: "RAM diski", pl: "Dysk RAM"), SIID_DRIVEFIXED),
+                2 => (tr!("rust_explorer.removable_drive"), SIID_DRIVEREMOVE),
+                3 => (tr!("rust_explorer.local_disk"), SIID_DRIVEFIXED),
+                4 => (tr!("rust_explorer.network_drive"), SIID_DRIVENET),
+                5 => (tr!("rust_explorer.optical_drive"), SIID_DRIVECD),
+                6 => (tr!("rust_explorer.ram_disk"), SIID_DRIVEFIXED),
                 _ => continue,
             };
+            out.push((letter, root, kind, icon));
+        }
+    }
+    out
+}
+
+/// Kernel-only drive list with no disk, volume, network, or shell-drive I/O: populates the
+/// sidebar and This PC immediately while `drive_inventory()` runs on a background worker.
+pub(crate) fn drive_inventory_fast() -> Vec<Drive> {
+    logical_drives().into_iter().map(|(letter, root, kind, icon)| {
+        let sys = stock_icon(icon);
+        Drive { root, title: format!("{kind} ({letter}:)"), kind, cap: None, icon, sys }
+    }).collect()
+}
+
+pub(crate) fn drive_inventory() -> Vec<Drive> {
+    use windows_sys::Win32::Storage::FileSystem::GetVolumeInformationW;
+    let mut drives = Vec::new();
+    let (mut probed_mask, mut eject_mask) = (0u32, 0u32);
+    unsafe {
+        for (letter, root, kind, icon) in logical_drives() {
+            let bit = 1u32 << (letter as u8 - b'A');
+            probed_mask |= bit;
+            if crate::context_menus::eject::probe_drive_ejectable(letter) { eject_mask |= bit; }
+            let path = w(&root);
             // Do not query a network share's metadata: an unavailable share can stall the UI.
             let mut label = [0u16; 64];
             let mut cap = None;
@@ -103,6 +129,7 @@ pub(crate) fn drive_inventory() -> Vec<Drive> {
             drives.push(Drive { root, title: format!("{name} ({letter}:)"), kind, cap, icon, sys });
         }
     }
+    crate::context_menus::eject::set_cached_masks(probed_mask, eject_mask);
     drives
 }
 
@@ -191,11 +218,11 @@ pub(crate) fn small_icons() -> isize {
 
 pub fn drive_rows() -> Vec<Row> {
     let mut out: Vec<Row> = DRIVES.with_borrow(|drives| drives.iter().map(|d| {
-        Row { avail: 0, display_date: None, name: d.root.clone(), dir: true, size: 0, time: 0, icon: drive_icon(d), thumb: -1, hdr: false, grp: -1 }
+        Row { avail: 0, display_date: None, name: d.root.clone(), dir: true, size: 0, time: 0, created: 0, duration: None, icon: drive_icon(d), thumb: -1, hdr: false, grp: -1 }
     }).collect());
     DEVICES.with_borrow(|devs| {
         for d in devs {
-            out.push(Row { avail: 0, display_date: None, name: d.path.to_string_lossy().into_owned(), dir: true, size: 0, time: 0, icon: d.icon, thumb: -1, hdr: false, grp: -1 });
+            out.push(Row { avail: 0, display_date: None, name: d.path.to_string_lossy().into_owned(), dir: true, size: 0, time: 0, created: 0, duration: None, icon: d.icon, thumb: -1, hdr: false, grp: -1 });
         }
     });
     out

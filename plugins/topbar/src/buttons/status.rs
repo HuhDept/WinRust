@@ -161,7 +161,7 @@ pub(crate) fn refresh_status() {
         let mac_bell = mac_dock() && i18n::style::glass_cfg().bell;
         notif::set_pop_allowed(pop);
         if should_poll_notifs(pop, mac_bell) {
-            notif_watch::ensure_started();
+            crate::notif::watch::ensure_started();
             if n % 4 == 1 {
                 notif::poll(pop);
             }

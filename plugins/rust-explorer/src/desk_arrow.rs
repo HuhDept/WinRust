@@ -5,7 +5,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 use std::{cell::RefCell, collections::HashMap, fs, path::{Path, PathBuf}, ptr, sync::{OnceLock, atomic::{AtomicBool, Ordering::Relaxed}}};
 use windows_sys::Win32::{Foundation::*, Graphics::{Gdi::{HDC, InvalidateRect}, GdiPlus::*}, System::LibraryLoader::*, UI::{Shell::SHDefExtractIconW, WindowsAndMessaging::*}};
-use winrust_common::t;
+use winrust_common::tr;
 use crate::{desk_icons, w};
 
 static SHOWN: AtomicBool = AtomicBool::new(true);
@@ -19,9 +19,8 @@ pub(crate) fn set_in(path: &Path, show: bool) -> bool {
     if show {
         fs::remove_file(path).map_or_else(|e| e.kind() == std::io::ErrorKind::NotFound, |()| true)
     } else {
-        if let Some(d) = path.parent() {
-            if fs::create_dir_all(d).is_err() { return false; }
-        }
+        if let Some(d) = path.parent()
+            && fs::create_dir_all(d).is_err() { return false; }
         fs::write(path, "1").is_ok()
     }
 }
@@ -81,7 +80,7 @@ pub(crate) fn flip(h: HWND) {
 }
 
 pub(crate) fn label() -> &'static str {
-    t!("Стрелки ярлыков", "Shortcut arrows", ar: "أسهم الاختصارات", ja: "ショートカットの矢印", pt: "Setas de atalho", zh: "快捷方式箭头", cs: "Šipky zástupců", es: "Flechas de acceso directo", de: "Verknüpfungspfeile", fr: "Flèches de raccourci", tr: "Kısayol okları", tw: "捷徑箭頭", ko: "바로 가기 화살표", uk: "Стрілки ярликів", pl: "Strzałki skrótów")
+    tr!("rust_explorer.shortcut_arrows")
 }
 
 struct CachedArrow { gp: *mut GpBitmap, _buf: Box<[u32]> }

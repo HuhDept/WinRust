@@ -221,6 +221,7 @@ pub(crate) unsafe fn sync() {
                 }
             });
         }
+        let z = crate::fullscreen::bar_zorder_flag(true, crate::fullscreen::capture_overlay_active());
         for (w, m) in bars() {
             if let Some(panel) = extra_of(w) {
                 dock_anim::forget(w);
@@ -246,7 +247,7 @@ pub(crate) unsafe fn sync() {
             apply_opacity(w);
             let b = real_bar(m);
             let (px, py) = if pill::floats() { dock_anim::sync_home(w, b, m[3], IsWindowVisible(w) != 0) } else { (b[0], b[1]) };
-            SetWindowPos(w, HWND_TOPMOST, px, py, b[2] - b[0], b[3] - b[1], SWP_NOACTIVATE);
+            SetWindowPos(w, HWND_TOPMOST, px, py, b[2] - b[0], b[3] - b[1], SWP_NOACTIVATE | z);
             crate::placement::round_dock(w, b[2] - b[0], b[3] - b[1]);
             let s = strip(m, b, edge);
             let skip_spi = if crate::placement::explorer_appbar::enabled() {
@@ -281,6 +282,7 @@ pub(crate) unsafe fn reserved_work_area(m: [i32; 4]) -> Option<[i32; 4]> {
 
 thread_local! {
     static KEPT: RefCell<HashMap<isize, crate::fullscreen::AutoHideState>> = RefCell::new(HashMap::new()); // per-bar auto-hide countdown state
+    static DEMOTED: RefCell<std::collections::HashSet<isize>> = RefCell::new(std::collections::HashSet::new()); // secondary bars dropped behind fullscreen
 }
 
 /// Resets a secondary bar's auto-hide countdown when a popup/preview opens or closes on it.
@@ -302,6 +304,7 @@ pub(crate) unsafe fn update(main: HWND) {
         let active_extra = crate::panels::active(main_edge);
         let delay = crate::fullscreen::hide_delay();
         let now = crate::now_ms();
+        let capture = crate::fullscreen::capture_overlay_active();
         for (w, m) in list {
             let shown = IsWindowVisible(w) != 0;
             let extra = extra_of(w);
@@ -310,7 +313,7 @@ pub(crate) unsafe fn update(main: HWND) {
             let b = if floats { dock::stands(w) } else if let Some(p) = extra { real_bar_extra(m, p, main_edge, &active_extra) } else { real_bar(m) };
             let hmon = MonitorFromPoint(POINT { x: (m[0] + m[2]) / 2, y: (m[1] + m[3]) / 2 }, MONITOR_DEFAULTTONEAREST);
             let edge_px = { let (mut dx, mut dy) = (96u32, 96u32); GetDpiForMonitor(hmon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy); let s = SCALE.replace(dx as f32 / 96.0); let px = crate::edge::edge_px(); SCALE.set(s); px };
-            let over = if dock { dock::over(m, b, (pt.x, pt.y), shown) || crate::shelf::under_at(w as isize, m, pt) } else { workarea::over_edge(m, if floats { pill::reach(m, b) } else { b }, (pt.x, pt.y), shown, edge, edge_px) };
+            let over = !capture && if dock { dock::over(m, b, (pt.x, pt.y), shown) || crate::shelf::under_at(w as isize, m, pt) } else { workarea::over_edge(m, if floats { pill::reach(m, b) } else { b }, (pt.x, pt.y), shown, edge, edge_px) };
             let id = crate::mon_id(hmon);
             let hide_mode = if extra.is_some() { i18n::style::autohide_mode() } else { own::lend(id, |_, _| i18n::style::autohide_mode()) };
             let hides = match hide_mode {
@@ -322,6 +325,7 @@ pub(crate) unsafe fn update(main: HWND) {
             let keep = crate::fullscreen::KeepOpen {
                 attention: attention_on_bar(if extra.is_none() && opt(Opt::OwnMonitor) != 0 { id } else { 0 }),
                 pointer_over_bar: over,
+                dragging: crate::side_resize::active(w),
                 pointer_over_popup: crate::fullscreen::pointer_over_secondary_popup(w, hmon, pt),
                 flyout_open: fly::open_on(hmon),
                 tray_overflow_open: crate::popups::tray_flyout_on_bar(w),
@@ -329,16 +333,30 @@ pub(crate) unsafe fn update(main: HWND) {
                 preview_open: crate::thumbs::preview_open_on_bar(w),
                 ..Default::default()
             };
+            let key = w as isize;
+            let was_demoted = !floats && DEMOTED.with_borrow(|d| d.contains(&key));
+            let eff_shown = shown && !was_demoted;
             let revealed = crate::fullscreen::bar_revealed();
             let fs = covered.contains(&m) && !revealed;
-            let show = !fs && KEPT.with_borrow_mut(|k| k.entry(w as isize).or_default().should_show_secondary(!hides || keep.any() || revealed, shown, now, delay));
+            let show = !fs && KEPT.with_borrow_mut(|k| k.entry(key).or_default().should_show_secondary(!hides || keep.any() || revealed, eff_shown, now, delay));
             if floats {
                 dock_anim::set_target(w, m, show, fs);
-            } else if show != shown {
-                if show {
-                    SetWindowPos(w, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-                } else {
-                    ShowWindow(w, SW_HIDE);
+            } else {
+                let excl = fs && crate::fullscreen::is_exclusive_fs();
+                let act = crate::fullscreen::reconcile_monitor(crate::fullscreen::MonitorSnapshot {
+                    covered: fs,
+                    revealed,
+                    autohide_wants_hide: !fs && !show,
+                    exclusive_d3d: excl,
+                    bar_visible: eff_shown,
+                    bar_at_pos: eff_shown,
+                    bar_p: if eff_shown { 1.0 } else { 0.0 },
+                    sliding: false,
+                });
+                let demoting = act.method == crate::fullscreen::HideMethod::DemoteZOrder;
+                if show != eff_shown || was_demoted != demoting {
+                    crate::fullscreen::apply_hide_method(w, act.method);
+                    DEMOTED.with_borrow_mut(|d| if demoting { d.insert(key); } else { d.remove(&key); });
                 }
             }
         }
@@ -362,7 +380,7 @@ pub(crate) unsafe fn release() {
     for (w, _) in list {
         all_managed &= crate::placement::explorer_appbar::remove(w);
         crate::drop_target::uninstall(w);
-        KEPT.with_borrow_mut(|k| k.remove(&(w as isize)));
+        KEPT.with_borrow_mut(|k| k.remove(&(w as isize))); DEMOTED.with_borrow_mut(|d| d.remove(&(w as isize)));
         dock::forget(w); fades::forget(w);
         DestroyWindow(w);
         if let Some(slot) = FRAMES.with_borrow_mut(|frames| frames.remove(&w)) {

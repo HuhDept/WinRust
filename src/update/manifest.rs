@@ -1,5 +1,5 @@
-//! The signed update manifest. A release carries `manifest.txt` and `manifest.sig` (hex ed25519 signature of the exact bytes
-//! of manifest.txt, made with the owner's private key by `winrust-sign`). The installer holds only the public key, so a
+//! The signed update manifest. A release carries `manifest.txt`/`manifest.sig` (x64) and `manifest-arm64.txt`/`manifest-arm64.sig` (ARM64),
+//! where each `.sig` is the hex ed25519 signature of the exact manifest bytes made with the owner's private key by `winrust-sign`. The installer holds only the public key, so a
 //! swapped release asset fails the signature and nothing is installed. Also a test target (no crate:: imports here).
 //!
 //!   winrust-manifest 1

@@ -48,9 +48,7 @@ unsafe fn target() -> Option<[i32; 4]> {
 
 /// The windows on the taskbar now.
 unsafe fn windows() -> Vec<HWND> {
-    let mut v: Vec<HWND> = Vec::new();
-    EnumWindows(Some(collect), &mut v as *mut _ as LPARAM);
-    v
+    apps::collect_app_windows()
 }
 
 fn ticks(t: FILETIME) -> u64 {
@@ -152,7 +150,7 @@ unsafe fn carry(w: HWND, from: [i32; 4], to: [i32; 4], front: bool) {
     }
     busy.push(id);
     drop(busy);
-    let epoch = front.then(focus::new_switch);
+    let guard = front.then(|| super::switch::begin(w as usize));
     std::thread::spawn(move || {
         let w = id as HWND;
         unsafe {
@@ -161,10 +159,11 @@ unsafe fn carry(w: HWND, from: [i32; 4], to: [i32; 4], front: bool) {
             if max && IsZoomed(w) == 0 {
                 ShowWindow(w, SW_MAXIMIZE);
             }
-            if epoch.is_some_and(focus::is_newest) {
+            if guard.as_ref().is_some_and(super::switch::SwitchGuard::is_active) {
                 bring(w); // unless another window was asked for meanwhile
             }
         }
+        drop(guard);
         BUSY.lock().unwrap_or_else(|e| e.into_inner()).retain(|&x| x != id);
     });
 }

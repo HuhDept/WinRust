@@ -92,7 +92,7 @@ unsafe fn symbol_font(px: i32, fallback: HFONT) -> HFONT {
 }
 
 /// The `glyph` of a one-slot button in `cell`, over its highlight.
-pub(crate) unsafe fn lead_icon(dc: HDC, glyph: &str, cell: RECT, hot: bool, f_glyph: HFONT) {
+pub(crate) unsafe fn lead_icon(dc: HDC, glyph: &str, cell: RECT, hot: bool, f_glyph: HFONT, scale: f32) {
     if winrust_common::style::caelestia() {
         use crate::paint::symbols;
         let shape = match glyph {
@@ -106,7 +106,7 @@ pub(crate) unsafe fn lead_icon(dc: HDC, glyph: &str, cell: RECT, hot: bool, f_gl
         return;
     }
     SelectObject(dc, navigation_font(cell, f_glyph));
-    text(dc, glyph, cell, if hot { icon_ink() } else { mix(pal().dim, icon_ink(), 0.5) }, DT_CENTER);
+    text_scaled(dc, glyph, cell, if hot { icon_ink() } else { mix(pal().dim, icon_ink(), 0.5) }, DT_CENTER, scale);
     SelectObject(dc, f_glyph);
 }
 
@@ -119,7 +119,7 @@ pub(crate) unsafe fn search_field(dc: HDC, rc: RECT, f_glyph: HFONT) {
     let at = RECT { left: rc.left + sc(38), right: rc.right - sc(8), ..rc };
     match fly::typed().filter(|q| !q.is_empty()) {
         Some(q) => text(dc, &pill_text(&q), at, pal().text, DT_LEFT),
-        None => text(dc, t!("Поиск", "Search", ar: "البحث", ja: "検索", pt: "Pesquisar", zh: "搜索", es: "Buscar", de: "Suche", fr: "Recherche", tr: "Ara", tw: "搜尋", ko: "검색", uk: "Пошук", pl: "Szukaj"), at, pal().dim, DT_LEFT),
+        None => text(dc, tr!("topbar.search_3"), at, pal().dim, DT_LEFT),
     }
     SelectObject(dc, f_glyph);
 }
@@ -154,6 +154,7 @@ pub(crate) unsafe fn paint_lead(dc: HDC, l: &Layout, hot: i32, f_glyph: HFONT, c
         }
         let rc = cell(at, len);
         glow(dc, k, hot == k, rc, pal().bg, pal().hover, sc(8));
-        lead_icon(dc, glyph, rc, hot == k, f_glyph);
+        let (scale, _) = icon_scale(k, hot == k);
+        lead_icon(dc, glyph, rc, hot == k, f_glyph, scale);
     }
 }

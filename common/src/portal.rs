@@ -200,15 +200,14 @@ fn extract_meta_refresh_url(body: &str) -> Option<String> {
         let end = lower[start..].find('>')? + start;
         let tag = &body[start..end];
         let tag_lower = &lower[start..end];
-        if tag_lower.contains("refresh") {
-            if let Some(u_pos) = tag_lower.find("url=") {
+        if tag_lower.contains("refresh")
+            && let Some(u_pos) = tag_lower.find("url=") {
                 let raw = tag[u_pos + 4..].trim().trim_start_matches(['\'', '"']);
                 let url = raw.split(['"', '\'', '>', ';', ' ']).next().unwrap_or("").trim();
                 if let Some(ok) = accept_portal_url(url) {
                     return Some(ok);
                 }
             }
-        }
         offset = end + 1;
     }
     None

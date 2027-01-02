@@ -63,11 +63,9 @@ pub(crate) fn clear_shares() {
 
 /// Cached `shares_of`: the worker has just enumerated the server when the folder is loaded.
 pub(crate) fn shares_of_cached(server: &str) -> Option<Vec<String>> {
-    if let Ok(g) = SHARES.lock() {
-        if let Some((s, v)) = g.as_ref() {
-            if s.eq_ignore_ascii_case(server) { return Some(v.clone()); }
-        }
-    }
+    if let Ok(g) = SHARES.lock()
+        && let Some((s, v)) = g.as_ref()
+            && s.eq_ignore_ascii_case(server) { return Some(v.clone()); }
     let v = shares_of(server).ok()?;
     if let Ok(mut g) = SHARES.lock() { *g = Some((server.to_string(), v.clone())); }
     Some(v)

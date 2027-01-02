@@ -29,7 +29,7 @@
   <a href="CODE_SIGNING.md">Code signing policy</a>
 </p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <b>한국어</b> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.de.md">Deutsch</a></p>
+<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <b>한국어</b> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.de.md">Deutsch</a> · <a href="README.lo.md">ພາສາລາວ</a></p>
 
 <p align="center"><img src="docs/screenshots/taskbar.webp" alt="Normal 스타일의 WinRust 바탕 화면: 파란색과 주황색 배경 위의 Rust Explorer와 설정, 아래쪽 바에 표시된 앱 아이콘과 CPU, 메모리" width="100%"></p>
 
@@ -108,7 +108,7 @@ UAC에서 **다른 관리자 계정**의 암호를 입력하더라도 시작 프
 
 **수동 업데이트:** 릴리스 페이지에서 새 `WinRust.exe`를 다운로드해 관리자 권한으로 실행한 뒤 첫 화면에서 **Update…**를 누르세요. 설치된 구성 요소가 모두 체크되어 있으니 그대로 둘 항목만 체크를 해제하고 **Update**를 누르면 됩니다. 설정과 저장된 Windows 원래 값은 유지됩니다.
 
-설치 프로그램의 화면 모서리에서 언어를 선택할 수 있습니다. 영어, 러시아어, 일본어, 브라질 포르투갈어, 중국어 간체, 체코어, 스페인어, 독일어, 프랑스어, 터키어, 중국어 번체, 한국어, 우크라이나어, 아랍어, 폴란드어를 지원합니다. 한국어 번역이 없는 문자열은 영어로 표시됩니다. 작업 표시줄의 톱니바퀴(**Bar settings → Language**)와 rust-settings의 개인 설정(**Interface language**)에서도 언어를 바꿀 수 있습니다. 선택한 언어는 `%ProgramData%\WinRust\lang.txt`에 저장됩니다 (`en`, `ru`, `ja`, `pt`, `zh`, `cs`, `es`, `de`, `fr`, `tr`, `zh-TW`, `ko`, `uk`, `ar`, `pl`). 실행 중인 WinRust 프로그램은 재시작 없이 1초 이내에 언어를 전환합니다. 메뉴나 열 제목처럼 창을 열 때 만들어지는 일부 텍스트는 해당 창을 다시 열어야 반영됩니다.
+설치 프로그램의 화면 모서리에서 언어를 선택할 수 있습니다. 영어, 러시아어, 일본어, 브라질 포르투갈어, 중국어 간체, 체코어, 스페인어, 독일어, 프랑스어, 터키어, 중국어 번체, 한국어, 우크라이나어, 아랍어, 폴란드어, 라오어(ພາສາລາວ)를 지원합니다. 한국어 번역이 없는 문자열은 영어로 표시됩니다. 작업 표시줄의 톱니바퀴(**Bar settings → Language**)와 rust-settings의 개인 설정(**Interface language**)에서도 언어를 바꿀 수 있습니다. 선택한 언어는 `%ProgramData%\WinRust\lang.txt`에 저장됩니다 (`en`, `ru`, `ja`, `pt`, `zh`, `cs`, `es`, `de`, `fr`, `tr`, `zh-TW`, `ko`, `uk`, `ar`, `pl`, `lo`). 실행 중인 WinRust 프로그램은 재시작 없이 1초 이내에 언어를 전환합니다. 메뉴나 열 제목처럼 창을 열 때 만들어지는 일부 텍스트는 해당 창을 다시 열어야 반영됩니다.
 
 </details>
 
@@ -173,7 +173,7 @@ Explorer 없이 동작합니다. 검색, 작업 보기, 설정 버튼 숨기기,
 <summary><b>rust-explorer</b> · 탭을 지원하는 파일 관리자입니다</summary>
 <br>
 
-왼쪽 창에 바탕 화면, 휴지통, WSL, OneDrive가 표시됩니다. 터미널/VS Code에서 열기, 여러 폴더를 하나의 창에서 열기, 휴대폰과 파일 복사 기능을 제공합니다. 자체 복사 기능(SSD에서 여러 파일 동시 복사, 대용량 파일 비버퍼링 복사, 상태 줄 진행 표시), 우클릭 **Compress to ZIP**(모든 코어 사용)/**Extract here**(ZIP 및 7z), ZIP 파일 열기(탐색, 파일 복사, 바로 열기)를 지원합니다. 일반 폴더(다운로드, 문서, 바탕 화면, 사진, 음악, 동영상 및 고정 폴더)에서 **Show in folder**를 누르면 창이 열려 있지 않아도 파일을 선택합니다. 마우스 뒤로/앞으로 버튼도 동작합니다. 바탕 화면 우클릭으로 아이콘/글자를 숨기거나 크기를 바꾸고 디스플레이 설정 및 개인 설정을 열 수 있습니다. 바탕 화면 및 폴더 메뉴에서 해당 위치의 cmd 또는 관리자 권한 PowerShell을 열 수 있습니다. 휴대폰과 카메라가 이동식 장치에 표시됩니다. F11 전체 화면, Ctrl+Y 다시 실행, 백그라운드에서 휴지통으로 삭제, `\\server` 공유 목록, 네트워크 폴더 고정, 바탕 화면 아이콘 배치 저장 및 복원, 오른쪽 버튼 드래그 메뉴(휴지통 및 실행 파일은 확인 표시), 잠긴 드라이브의 BitLocker 잠금 해제 프롬프트. 바탕 화면 펜스는 아이콘을 탭이 있는 패널로 묶습니다. 바탕 화면의 빈 공간을 마우스 오른쪽 단추로 클릭하고「**새 펜스**」를 고른 다음 아이콘을 위에 놓으면 됩니다(폴더는 복사할지 이동할지 묻고), 다시 밖으로 꺼낼 수도 있습니다. 탭에 폴더를 지정하면 그 내용을 바로 보여 줍니다. 펜스 메뉴에서 아이콘 / 목록 보기, 아이콘 크기, 정렬을 바꿀 수 있고「**펜스 해산**」을 고르면 아이콘이 바탕 화면으로 돌아갑니다. 배열은 `%APPDATA%\WinRust\fences.txt`에 저장되며 작업 표시줄의 테마와 불투명도를 따릅니다. `rust-explorer --import-fences <파일> --preview`로 이미 있는 배열을 가져올 수 있습니다 ([형식](docs/fences-import.md)).
+왼쪽 창에 바탕 화면, 휴지통, WSL, OneDrive가 표시됩니다. 터미널/VS Code에서 열기, 여러 폴더를 하나의 창에서 열기, 휴대폰과 파일 복사 기능을 제공합니다. 자체 복사 기능(SSD에서 여러 파일 동시 복사, 대용량 파일 비버퍼링 복사, 상태 줄 진행 표시), 우클릭 **Compress to ZIP**(모든 코어 사용)/**Extract here**(ZIP 및 7z), ZIP 파일 열기(탐색, 파일 복사, 바로 열기)를 지원합니다. 일반 폴더(다운로드, 문서, 바탕 화면, 사진, 음악, 동영상 및 고정 폴더)에서 **Show in folder**를 누르면 창이 열려 있지 않아도 파일을 선택합니다. 마우스 뒤로/앞으로 버튼도 동작합니다. 바탕 화면 우클릭으로 아이콘/글자를 숨기거나 크기를 바꾸고 디스플레이 설정 및 개인 설정을 열 수 있습니다. 바탕 화면 및 폴더 메뉴에서 해당 위치의 cmd 또는 관리자 권한 PowerShell을 열 수 있습니다. 휴대폰과 카메라가 이동식 장치에 표시됩니다. F11 전체 화면, Ctrl+Y 다시 실행, 백그라운드에서 휴지통으로 삭제, `\\server` 공유 목록, 네트워크 폴더 고정, 바탕 화면 아이콘 배치 저장 및 복원, 오른쪽 버튼 드래그 메뉴(휴지통 및 실행 파일은 확인 표시), 잠긴 드라이브의 BitLocker 잠금 해제 프롬프트. 바탕 화면 아이콘 그룹은 아이콘을 탭이 있는 패널로 묶습니다. 바탕 화면의 빈 공간을 마우스 오른쪽 단추로 클릭하고「**새 아이콘 그룹**」을 고른 다음 아이콘을 위에 놓으면 됩니다(폴더는 복사할지 이동할지 묻고), 다시 밖으로 꺼낼 수도 있습니다. 탭에 폴더를 지정하면 그 내용을 바로 보여 줍니다. 아이콘 그룹 메뉴에서 아이콘 / 목록 보기, 아이콘 크기, 정렬을 바꿀 수 있고「**아이콘 그룹 해산**」을 고르면 아이콘이 바탕 화면으로 돌아갑니다. 배열은 `%APPDATA%\WinRust\fences.txt`에 저장되며 작업 표시줄의 테마와 불투명도를 따릅니다. `rust-explorer --import-fences <파일> --preview`로 이미 있는 배열을 가져올 수 있습니다 ([형식](docs/fences-import.md)).
 
 **Windows에서 바뀌는 것:** 폴더와 드라이브를 이 프로그램에서 엽니다. **Windows Explorer 셸을 대체**하며 topbar가 종료되면 복원됩니다. 새로 설치할 때 백업 가능한 경우 InventorySvc 및 DoSvc 시작 설정과 `svchost` 그룹 임계값을 조정합니다. topbar가 필요합니다.
 

@@ -79,9 +79,9 @@ unsafe fn menu(h: HWND, tool: Tool, undo: bool) -> usize {
         AppendMenuW(m, if *t == tool { MF_CHECKED } else { MF_STRING }, i + 1, label.as_ptr());
     }
     AppendMenuW(m, MF_SEPARATOR, 0, null());
-    AppendMenuW(m, if undo { MF_STRING } else { MF_GRAYED }, UNDO, wide(t!("Отменить\tCtrl+Z", "Undo\tCtrl+Z", zh: "撤销\tCtrl+Z", tw: "復原\tCtrl+Z", ja: "元に戻す\tCtrl+Z", pt: "Desfazer\tCtrl+Z", cs: "Zpět\tCtrl+Z", es: "Deshacer\tCtrl+Z", de: "Rückgängig\tStrg+Z", fr: "Annuler\tCtrl+Z", tr: "Geri al\tCtrl+Z", ko: "실행 취소\tCtrl+Z", uk: "Скасувати\tCtrl+Z", ar: "تراجع\tCtrl+Z", pl: "Cofnij\tCtrl+Z")).as_ptr());
-    AppendMenuW(m, MF_STRING, APPLY, wide(t!("Применить пометки\tEnter", "Apply annotations\tEnter", zh: "应用标注\tEnter", tw: "套用標註\tEnter", ja: "注釈を適用\tEnter", pt: "Aplicar anotações\tEnter", cs: "Použít poznámky\tEnter", es: "Aplicar anotaciones\tEnter", de: "Markierungen übernehmen\tEnter", fr: "Appliquer les annotations\tEnter", tr: "Açıklamaları uygula\tEnter", ko: "주석 적용\tEnter", uk: "Застосувати позначки\tEnter", ar: "تطبيق التعليقات التوضيحية\tEnter", pl: "Zastosuj adnotacje\tEnter")).as_ptr());
-    AppendMenuW(m, MF_STRING, DISCARD, wide(t!("Отменить правки\tEsc", "Discard edits\tEsc", zh: "放弃标注\tEsc", tw: "捨棄標註\tEsc", ja: "変更を破棄\tEsc", pt: "Descartar alterações\tEsc", cs: "Zahodit změny\tEsc", es: "Descartar cambios\tEsc", de: "Änderungen verwerfen\tEsc", fr: "Ignorer les modifications\tEsc", tr: "Değişiklikleri at\tEsc", ko: "편집 취소\tEsc", uk: "Відкинути зміни\tEsc", ar: "تجاهل التعديلات\tEsc", pl: "Odrzuć zmiany\tEsc")).as_ptr());
+    AppendMenuW(m, if undo { MF_STRING } else { MF_GRAYED }, UNDO, wide(tr!("topbar.undo_ctrl_z")).as_ptr());
+    AppendMenuW(m, MF_STRING, APPLY, wide(tr!("topbar.apply_annotations_enter")).as_ptr());
+    AppendMenuW(m, MF_STRING, DISCARD, wide(tr!("topbar.discard_edits_esc")).as_ptr());
     let mut p = POINT::default();
     GetCursorPos(&mut p);
     crate::i18n::style::menus();
@@ -121,9 +121,8 @@ pub(super) unsafe fn input(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<
             } else if let Some(stroke) = &mut edit.pending {
                 if wp as u32 & MK_SHIFT != 0 { stroke.extend_even(p) } else { stroke.extend(p) }
             }
-            if msg == WM_LBUTTONUP {
-                if let Some(mark) = edit.pending.take() { edit.marks.push(mark); }
-            }
+            if msg == WM_LBUTTONUP
+                && let Some(mark) = edit.pending.take() { edit.marks.push(mark); }
             (*ptr).redraw();
             if down { SetCapture(h); }
             if msg == WM_LBUTTONUP { ReleaseCapture(); }

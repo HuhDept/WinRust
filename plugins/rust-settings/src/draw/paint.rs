@@ -15,7 +15,7 @@ thread_local! {
     static NAV_DIRTY: Cell<bool> = const { Cell::new(false) };
 }
 
-pub(super) fn forget_frame() { STILL.set(None); SCROLL.set(None); super::same::forget_look(); }
+pub(super) fn forget_frame() { wheel::reset(); STILL.set(None); SCROLL.set(None); super::same::forget_look(); }
 /// The window shows a finished frame and nothing was reported to have changed since.
 pub(super) fn settled() -> bool { STILL.get().is_some() }
 
@@ -148,6 +148,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         EndPaint(hwnd, &ps);
         let moving = pulse || fx::FX.with_borrow(|f| f.moving());
         frame::set_animating(hwnd, hz, moving);
+        if !copied || pulse { wheel::reset(); }
         if !moving || !copied || pulse { SCROLL.set(None); }
         if !moving {
             fx::FX.with_borrow_mut(|f| f.idle());
@@ -189,26 +190,37 @@ unsafe fn render(hwnd: HWND, dc: HDC, rc: RECT, zoomed: bool, present: bool, ban
         APP.with_borrow(|a| {
             let p = |v: i32| v * a.dpi / 96;
             let band = band.filter(|b| b.clip(mem));
-            glass::backdrop(mem, cw, ch, &t, a.dpi);
             let view = RECT { left: p(SIDE) + 1, top: p(HEAD), right: cw, bottom: ch };
-            let target = a.scroll.min(view_max(a, cw, ch));
+            let max = view_max(a, cw, ch);
+            let target = a.scroll.min(max);
             let (scroll, come) = fx::FX.with_borrow_mut(|f| (f.scroll(p(target)), fx::ease_out(f.appear())));
             // the view comes in a little from below; no highlight while the rows move under the pointer
             let hover = a.hover.filter(|_| scroll == p(target));
             let scroll = scroll - ((1.0 - come) * p(14) as f32) as i32;
+            // The backdrop is stationary. Only cached transparent rows move.
+            glass::backdrop(mem, cw, ch, &t, a.dpi);
+            let scrolling = come == 1.0 && scroll != p(target) && !a.home
+                && !matches!(a.page, SECURITY_PAGE | TOPBAR_PAGE) && can_reuse(a);
+            if scrolling && band.is_none() && present {
+                SCROLL.set(ScrollArea::new(cw, ch, a.dpi));
+            }
+            let cached = scrolling && band.is_some_and(|b| wheel::composite(mem, b, a, scroll, t));
+            if !cached { wheel::reset(); }
             let mut ink = Ink::new(view, come);
             let saved = SaveDC(mem);
             IntersectClipRect(mem, view.left, view.top, view.right, view.bottom);
-            if a.home {
-                overview::paint(mem, a, &t, cw, ch, scroll, &mut ink);
-            } else if a.page == SECURITY_PAGE && security::is_home() {
-                security::paint_home(mem, a, &t, cw, ch, scroll);
-            } else if a.page == TOPBAR_PAGE && topbar_opts::is_home() {
-                topbar_opts::paint_home(mem, a, &t, cw, ch, scroll, &mut ink);
-            } else {
-                paint_rows(mem, a, t, view, scroll, hover, &mut ink);
+            if !cached {
+                if a.home {
+                    overview::paint(mem, a, &t, cw, ch, scroll, &mut ink);
+                } else if a.page == SECURITY_PAGE && security::is_home() {
+                    security::paint_home(mem, a, &t, cw, ch, scroll);
+                } else if a.page == TOPBAR_PAGE && topbar_opts::is_home() {
+                    topbar_opts::paint_home(mem, a, &t, cw, ch, scroll, &mut ink);
+                } else {
+                    paint_rows(mem, a, t, view, scroll, hover, &mut ink);
+                }
+                keys::paint(mem, a, &t, cw, scroll);
             }
-            keys::paint(mem, a, &t, cw, scroll);
             RestoreDC(mem, saved);
             if band.is_none() {
                 glass::fade(mem, view, 1.0 - come);
@@ -216,10 +228,12 @@ unsafe fn render(hwnd: HWND, dc: HDC, rc: RECT, zoomed: bool, present: bool, ban
                 paint_header(mem, a, &t, cw, app_search, &mut ink);
                 sidebar::paint(mem, a, &t, ch, searching, &mut ink);
             }
-            if let Some(r) = chrome::thumb_rect(a, cw, ch) {
+            let shown = if scroll == p(target) || a.thumb.is_some() { target } else { (scroll.max(0) as i64 * 96 / a.dpi.max(1) as i64) as i32 };
+            if let Some(r) = chrome::thumb(shown, max, cw, ch, a.dpi) {
                 let k = if a.thumb.is_some() { 0.5 } else { 0.25 };
                 glass::with_canvas(mem, |g| glass::fill_rounded_on(g, r, t.fg, k, if t.square { 0 } else { r.right - r.left }));
             }
+            if cached { return; }
             // BindDC copies its entire bounds. Only the content column contains moving text.
             if let Some(b) = band { return ink.flush(mem, b.rows, a); }
             chrome::paint_buttons(mem, a, &t, cw, zoomed, &mut ink);
@@ -228,7 +242,8 @@ unsafe fn render(hwnd: HWND, dc: HDC, rc: RECT, zoomed: bool, present: bool, ban
             paint_pick(mem, a, &t, cw, ch);
         });
         let pulse = mini::flash(mem, rc);
-        let copied = !present || BitBlt(dc, 0, 0, cw, ch, mem, 0, 0, SRCCOPY) != 0;
+        let r = band.map_or(rc, |b| b.damage);
+        let copied = !present || BitBlt(dc, r.left, r.top, r.right - r.left, r.bottom - r.top, mem, r.left, r.top, SRCCOPY) != 0;
         SelectObject(mem, old);
         DeleteDC(mem);
         (hz, pulse, copied)
@@ -404,3 +419,7 @@ mod tests {
         assert!(!can_reuse(&a));
     }
 }
+
+#[cfg(test)]
+#[path = "compare_background.rs"]
+mod compare_background;

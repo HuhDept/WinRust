@@ -29,7 +29,7 @@
   <a href="CODE_SIGNING.md">Code signing policy</a>
 </p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <b>简体中文</b> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.de.md">Deutsch</a></p>
+<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <b>简体中文</b> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.de.md">Deutsch</a> · <a href="README.lo.md">ພາສາລາວ</a></p>
 
 <p align="center"><img src="docs/screenshots/taskbar.webp" alt="正常主题下的 WinRust 桌面：蓝橙色壁纸上的 Rust Explorer 和设置，底部任务栏显示应用图标、CPU 与内存" width="100%"></p>
 
@@ -108,7 +108,7 @@ Windows 搜索是可选项：在精简过的 Windows 上（例如去掉 Windows 
 
 **手动更新：** 从 releases 页面下载新的 `WinRust.exe`，以管理员身份运行，选要更新或安装的组件。更新时已安装的 `rust-explorer` 默认保持勾选。你的设置和保存下来的 Windows 原值都会保留。
 
-安装程序打开时是英文。右上角是语言下拉框（English、Русский、日本語、Português (Brasil)、简体中文、Čeština、Español、Deutsch、Français、Türkçe、繁體中文（台灣）、한국어、Українська、العربية、Polski（没有译文的文本显示英文）），任务栏的齿轮里也有同一份列表（**任务栏设置 → 语言**），rust-settings 的「个性化」页里同样可以切换（**界面语言**）。选择保存在 `%ProgramData%\WinRust\lang.txt`（`en`、`ru`、`ja`、`pt`、`zh`、`cs`、`es`、`de`、`fr`、`tr`、`zh-TW`、`ko`、`uk`、`ar`）：所有正在运行的 WinRust 程序都会在一秒内切换，无需重启（窗口打开时生成的部分文字，比如菜单或列标题，会在下次打开时换成新语言）。
+安装程序打开时是英文。右上角是语言下拉框（English、Русский、日本語、Português (Brasil)、简体中文、Čeština、Español、Deutsch、Français、Türkçe、繁體中文（台灣）、한국어、Українська、العربية、Polski、ພາສາລາວ（没有译文的文本显示英文）），任务栏的齿轮里也有同一份列表（**任务栏设置 → 语言**），rust-settings 的「个性化」页里同样可以切换（**界面语言**）。选择保存在 `%ProgramData%\WinRust\lang.txt`（`en`、`ru`、`ja`、`pt`、`zh`、`cs`、`es`、`de`、`fr`、`tr`、`zh-TW`、`ko`、`uk`、`ar`, `pl`, `lo`）：所有正在运行的 WinRust 程序都会在一秒内切换，无需重启（窗口打开时生成的部分文字，比如菜单或列标题，会在下次打开时换成新语言）。
 
 </details>
 
@@ -171,7 +171,7 @@ Windows 搜索是可选项：在精简过的 Windows 上（例如去掉 Windows 
 <summary><b>rust-explorer</b> · 带标签页的文件管理器和桌面</summary>
 <br>
 
-左侧窗格包含回收站、WSL 和 OneDrive；可在终端 / VS Code 中打开；可选所有文件夹使用同一窗口；支持与手机互相复制文件。 F11 全屏、Ctrl+Y 重做、后台删除到回收站、`\\server` 共享列表、固定网络文件夹、保存和恢复桌面图标布局、右键拖拽菜单（拖到回收站或可执行文件时会弹出确认），以及锁定驱动器的 BitLocker 解锁提示。桌面收纳格把桌面图标收进带标签页的面板：在桌面空白处点右键选 **新建收纳格**，把图标拖进去（拖入文件夹时会问是复制还是移动），也可以再拖回桌面；给某个标签页指定文件夹，它就实时显示那个文件夹的内容。收纳格自己的菜单能切换 **图标 / 列表**、图标大小和排序，选 **解散格子** 后图标回到桌面。布局保存在 `%APPDATA%\WinRust\fences.txt`，配色与不透明度跟随任务栏样式；`rust-explorer --import-fences <文件> --preview` 可以导入已有的布局（[文件格式](docs/fences-import.md)）。
+左侧窗格包含回收站、WSL 和 OneDrive；可在终端 / VS Code 中打开；可选所有文件夹使用同一窗口；支持与手机互相复制文件。 F11 全屏、Ctrl+Y 重做、后台删除到回收站、`\\server` 共享列表、固定网络文件夹、保存和恢复桌面图标布局、右键拖拽菜单（拖到回收站或可执行文件时会弹出确认），以及锁定驱动器的 BitLocker 解锁提示。桌面图标组把桌面图标收进带标签页的面板：在桌面空白处点右键选 **新建图标组**，把图标拖进去（拖入文件夹时会问是复制还是移动），也可以再拖回桌面；给某个标签页指定文件夹，它就实时显示那个文件夹的内容。图标组自己的菜单能切换 **图标 / 列表**、图标大小和排序，选 **解散图标组** 后图标回到桌面。布局保存在 `%APPDATA%\WinRust\fences.txt`，配色与不透明度跟随任务栏样式；`rust-explorer --import-fences <文件> --preview` 可以导入已有的布局（[文件格式](docs/fences-import.md)）。
 
 **对 Windows 的改动：** 文件夹和驱动器在它里面打开；**资源管理器不再是外壳**（topbar 出问题时它会自己回来）。全新安装时，会在能备份原值的前提下调整 InventorySvc 和 DoSvc 的启动设置，以及 svchost 分组阈值。它自带的复制引擎（SSD 上同时复制多个文件、大文件用无缓冲方式、进度显示在状态行）和右键菜单的**压缩为 ZIP**（用满所有核心）/ **解压到这里**（ZIP 和 7z），都是我们自己的 ZIP 引擎；`.zip` 像文件夹一样打开（浏览、往外复制、直接打开里面的文件）。其它程序里的「在文件夹中显示」会选中该文件（对于常见文件夹：下载、文档、桌面、图片、音乐、视频以及已固定的文件夹，即使没有打开窗口也可以）；鼠标的「后退 / 前进」键可用；右键单击桌面可以隐藏桌面图标、调整图标和文字的大小，或打开显示设置和个性化；桌面和文件夹的菜单还能在该文件夹以管理员身份打开命令提示符或 PowerShell；手机和相机显示在 Portable devices 下（浏览、打开文件）。需要 topbar
 

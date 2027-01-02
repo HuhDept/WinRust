@@ -4,7 +4,24 @@ use std::cell::{Cell, RefCell};
 use std::path::Path;
 
 mod onedrive;
-pub use onedrive::roots as onedrive_roots;
+
+/// Cached OneDrive mount roots populated by the background drive-inventory worker so the UI thread
+/// never probes OneDrive directories synchronously during startup or sidebar rebuilds.
+pub fn onedrive_roots() -> Vec<PathBuf> {
+    ONEDRIVE_ROOTS.with_borrow(|roots| roots.clone())
+}
+
+pub(crate) fn scan_onedrive_roots() -> Vec<PathBuf> {
+    onedrive::roots()
+}
+
+pub(crate) fn set_onedrive_roots(roots: Vec<PathBuf>) -> bool {
+    ONEDRIVE_ROOTS.with_borrow_mut(|prev| {
+        if *prev == roots { return false; }
+        *prev = roots;
+        true
+    })
+}
 
 // ---------- navigation pane (left): quick access folders and the drives, like Explorer's ----------
 
@@ -37,6 +54,7 @@ thread_local! {
     pub(crate) static NAVPINHOT: Cell<bool> = const { Cell::new(false) }; // a folder is dragged over the pane: light "Quick access"
     pub(crate) static NAVSCROLL: Cell<i32> = const { Cell::new(0) }; // px the pane is scrolled down (many drives, #326)
     pub(crate) static KNOWN_FOLDERS: std::cell::OnceCell<Vec<pins::KnownFolder>> = const { std::cell::OnceCell::new() };
+    pub(crate) static ONEDRIVE_ROOTS: RefCell<Vec<PathBuf>> = const { RefCell::new(Vec::new()) };
     pub(crate) static PIN_COUNT: Cell<usize> = const { Cell::new(0) };
     pub(crate) static NAVDRAG: Cell<Option<(usize, i32, bool)>> = const { Cell::new(None) }; // a pin pressed: (its row, y at the press, being dragged)
     pub(crate) static NAVGAP: Cell<Option<usize>> = const { Cell::new(None) }; // the gap between pins a dragged one would land in

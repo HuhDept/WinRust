@@ -10,7 +10,7 @@ use windows_sys::Win32::{
     System::LibraryLoader::GetModuleHandleW,
     UI::{Controls::*, Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
-use winrust_common::{THIS_PC, style::{pal, style, ui_face, icon_face}, t};
+use winrust_common::{THIS_PC, style::{pal, style, ui_face, icon_face}, tr};
 
 pub use folder::choose_folder;
 use listing::Want;
@@ -46,7 +46,9 @@ pub(crate) struct View {
     pub(crate) fonts: Cell<[HFONT; 2]>, // text, glyphs
     pub(crate) surface: HBRUSH,
     pub(crate) rows: RefCell<Vec<listing::Row>>,
-    pub(crate) visible: RefCell<Vec<usize>>,}
+    pub(crate) visible: RefCell<Vec<usize>>,
+    pub(crate) saved_focus: Cell<HWND>,
+}
 
 impl View {
     fn px(&self, x: i32) -> i32 { (x*self.dpi.get()+48)/96 }
@@ -73,7 +75,7 @@ unsafe fn run(h: HWND,v: &View,folder: PathBuf, filters:&[(&str,&str)], host:HWN
     let set=|id,s:&str| { SetDlgItemTextW(h,id,w(s).as_ptr()); };
     let load=|path:PathBuf,want:Want| {
         if path.as_os_str().is_empty() { return false; }
-        set(STATUS,t!("Загрузка…","Loading…", ar: "جارٍ التحميل…",ja:"読み込み中…",pt:"Carregando…",zh:"加载中…", es: "Cargando…",tw:"載入中…", uk: "Завантаження…", de: "Wird geladen…", pl: "Ładowanie…"));
+        set(STATUS,tr!("rust_explorer.loading"));
         EnableWindow(control(LIST),0);
         reader.request(path,want)
     };
@@ -125,7 +127,7 @@ unsafe fn run(h: HWND,v: &View,folder: PathBuf, filters:&[(&str,&str)], host:HWN
                 listing::Result::Failed=>{
                     if current.as_os_str().is_empty() { return Choice::Windows; }
                     set(LOCATION,&shown(&current));
-                    set(STATUS,t!("Файл или папка недоступны","File or folder unavailable", ar: "الملف أو المجلد غير متوفر",ja:"ファイルまたはフォルダーが利用できません",pt:"Arquivo ou pasta indisponível",zh:"文件或文件夹不可用", es: "Archivo o carpeta no disponible",tw:"檔案或資料夾無法使用", uk: "Файл або тека недоступні", de: "Datei oder Ordner nicht verfügbar", pl: "Plik lub folder niedostępny"));
+                    set(STATUS,tr!("rust_explorer.file_or_folder_unavailable"));
                 }
             }
             // a list or button disabled while it had the focus leaves none behind
@@ -276,7 +278,7 @@ fn show(owner: HWND, folder: Option<&Path>, filters: &[(&str,&str)], external: b
         let h=CreateWindowExW(WS_EX_DLGMODALFRAME|WS_EX_CONTROLPARENT,class.as_ptr(),w(&title).as_ptr(),
             WS_POPUP|WS_CAPTION|WS_SYSMENU|WS_THICKFRAME|WS_CLIPCHILDREN,(r.left+r.right-width)/2,(r.top+r.bottom-height)/2,width,height,parent,null_mut(),instance,null());
         if h.is_null() { return Choice::Windows; }
-        let view=View { dpi:Cell::new(dpi),fonts:Cell::new(fonts(dpi)),surface:CreateSolidBrush(pal().bg),rows:RefCell::default(),visible:RefCell::default() };
+        let view=View { dpi:Cell::new(dpi),fonts:Cell::new(fonts(dpi)),surface:CreateSolidBrush(pal().bg),rows:RefCell::default(),visible:RefCell::default(),saved_focus:Cell::new(null_mut()) };
         let dark=(!style().light()) as i32;
         DwmSetWindowAttribute(h,20,&dark as *const _ as _,4);
         SetWindowLongPtrW(h,GWLP_USERDATA,&view as *const _ as _);
