@@ -1,6 +1,6 @@
 //! Acha a barra, a bandeja, janelas em tela cheia e o espaco livre entre os icones.
 use std::{cell::RefCell, time::{Duration, Instant}};
-use windows::{Win32::{Foundation::*, Graphics::Gdi::*, System::Threading::*, UI::{HiDpi::GetDpiForWindow, WindowsAndMessaging::*}}, core::*};
+use windows::{Win32::{Foundation::*, Graphics::Gdi::*, System::Threading::*, UI::{HiDpi::GetDpiForWindow, Shell::ShellExecuteW, WindowsAndMessaging::*}}, core::*};
 
 /// Barra em uso. usable = visivel, ao menos em parte na tela e sem programa em tela cheia no monitor dela.
 /// whole = also all of it on the screen, not sliding out or in.
@@ -124,8 +124,8 @@ pub fn keep_above(h: HWND, bar: HWND) {
     }
 }
 
-/// Traz para a frente a janela de um programa aberto.
-pub fn focus(process: &str) {
+/// Выводит на передний план окно запущенной программы; true, если нашло.
+pub fn focus(process: &str) -> bool {
     unsafe extern "system" fn each(h: HWND, l: LPARAM) -> BOOL {
         unsafe {
             let (pids, found) = &mut *(l.0 as *mut (Vec<u32>, Option<HWND>));
@@ -139,9 +139,26 @@ pub fn focus(process: &str) {
     let mut data = (crate::volume::pids(process), None);
     unsafe {
         let _ = EnumWindows(Some(each), LPARAM(&mut data as *mut _ as isize));
-        if let Some(h) = data.1 {
-            if IsIconic(h).as_bool() { let _ = ShowWindow(h, SW_RESTORE); }
-            let _ = SetForegroundWindow(h);
+        let Some(h) = data.1 else { return false };
+        if IsIconic(h).as_bool() { let _ = ShowWindow(h, SW_RESTORE); }
+        let _ = SetForegroundWindow(h);
+        true
+    }
+}
+
+/// Заново открывает программу плеера, если его окно скрыто (свёрнуто в трей).
+pub fn wake(process: &str) {
+    for pid in crate::volume::pids(process) {
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        unsafe {
+            let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { continue };
+            let ok = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len).is_ok();
+            let _ = CloseHandle(h);
+            if ok && len > 0 {
+                let _ = ShellExecuteW(None, w!("open"), PCWSTR(buf.as_ptr()), None, None, SW_SHOWNORMAL);
+                return;
+            }
         }
     }
 }

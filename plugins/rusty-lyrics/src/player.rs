@@ -55,7 +55,7 @@ fn publish(slot: &Mutex<Option<Song>>, track: &Track, state: State) {
 }
 
 /// The players whose songs get lyrics, by a part of their id in Windows.
-const PLAYERS: [&str; 2] = ["spotify", "mystify"];
+const PLAYERS: [&str; 3] = ["spotify", "dotify", "mystify"];
 
 fn is_player(id: &str) -> bool {
     let id = id.to_lowercase();
@@ -159,7 +159,7 @@ mod tests {
 
     #[test]
     fn only_known_players_are_followed() {
-        assert!(["Spotify.exe", "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify", "Mystify.exe"].into_iter().all(is_player));
+        assert!(["Spotify.exe", "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify", "com.dotify.app", "Mystify.exe"].into_iter().all(is_player));
         assert!(!["firefox.exe", "Chrome", ""].into_iter().any(is_player));
     }
 

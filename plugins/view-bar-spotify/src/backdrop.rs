@@ -23,6 +23,12 @@ struct Back {
 
 thread_local!(static BACK: RefCell<Option<Back>> = const { RefCell::new(None) });
 
+/// (видео Spotify, превью Apple): у Dotify нет видео Spotify, но превью он получает как Spotify.
+fn clip_for(m: &media::Snap, clip: bool, still: bool) -> (bool, bool) {
+    let want = clip && !still && m.id.is_some();
+    (want && m.spotify(), want && m.primary())
+}
+
 fn child(parent: HWND, class: PCWSTR, title: PCWSTR) -> Option<HWND> { unsafe { FindWindowExW(Some(parent), None, class, title).ok() } }
 /// Pede ao WinRust para olhar de novo quais janelas estao no fundo.
 fn refresh(desktop: HWND) { unsafe { SendMessageTimeoutW(desktop, 0x052C, WPARAM(0xD), LPARAM(1), SMTO_ABORTIFHUNG, 1000, None); } }
@@ -169,11 +175,11 @@ impl Back {
     /// O clipe inteiro, se o Spotify estiver mostrando o video; senao a previa, se houver. Pausa junto com a musica e quando ninguem ve.
     fn show_clip(&mut self) {
         let m = media::snap();
-        let want = self.design.clip && self.motion != Motion::Still && m.id.is_some() && m.spotify();
-        self.mirror.set(want, want && !self.covered && (m.playing || self.mirror.on())); // em pausa nao procura: varrer o Spotify custa caro
+        let (mirror, preview) = clip_for(&m, self.design.clip, self.motion != Motion::Still);
+        self.mirror.set(mirror, mirror && !self.covered && (m.playing || self.mirror.on())); // em pausa nao procura: varrer o Spotify custa caro
         if self.covered { return }
         if m.track != self.track { (self.track, self.since) = (m.track, Instant::now()) }
-        if want && self.mirror.found().is_some() {
+        if mirror && self.mirror.found().is_some() {
             if self.mirror.on() { if self.mirror.follow() { return } } else {
                 self.clip.show(&self.gpu, None);
                 if self.mirror.open(&self.gpu, CLASS, &self.target) { return }
@@ -182,10 +188,10 @@ impl Back {
         if self.mirror.on() { self.mirror.close(&self.gpu, &self.target) }
         // musica nova: a previa da anterior sai na hora
         if m.title != self.title { self.title = m.title.clone(); self.clip.show(&self.gpu, None) }
-        // a previa so entra se o video do Spotify nao aparecer logo (o pedido de video leva uns segundos)
-        let late = self.since.elapsed() > Duration::from_secs(6);
-        let url = if want && late { self.videos.get(&m) } else { None };
-        if !want || late || url.is_some() || !m.playing { self.clip.show(&self.gpu, url) }
+        // У Spotify превью появляется, только если его видео не нашлось быстро; у Dotify видео не зеркалируется, поэтому превью сразу.
+        let late = preview && (!mirror || self.since.elapsed() > Duration::from_secs(6));
+        let url = if late { self.videos.get(&m) } else { None };
+        if !preview || late || url.is_some() || !m.playing { self.clip.show(&self.gpu, url) }
     }
 
     // ---------- quadros ----------
@@ -269,5 +275,20 @@ impl Back {
             "estado" => { let m = media::snap(); println!("ESTADO {} | tocando {} | aleatorio {} | repetir {:?} | parte {:.2} | espelho {} | previa {:?} | coberto {}", m.title, m.playing, m.shuffle, m.repeat, m.part(), self.mirror.on(), self.clip.image().map(|i| (i.0.w, i.0.h, i.1)), self.covered) }
             l => if let Some(f) = l.strip_prefix("foto ") { self.photo = Some(f.into()); self.scene.move_to(self.scene.centre) },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dotify_gets_the_preview_but_not_the_spotify_mirror() {
+        let snap = |id: &str| { let mut s = media::Snap::default(); s.id = Some(id.into()); s };
+        assert_eq!(clip_for(&snap("com.dotify.app"), true, false), (false, true));
+        assert_eq!(clip_for(&snap("Spotify.exe"), true, false), (true, true));
+        assert_eq!(clip_for(&snap("chrome.exe"), true, false), (false, false));
+        assert_eq!(clip_for(&snap("com.dotify.app"), true, true), (false, false));
+        assert_eq!(clip_for(&media::Snap::default(), true, false), (false, false));
     }
 }
