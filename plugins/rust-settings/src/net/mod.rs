@@ -48,7 +48,7 @@ pub fn speed_text(bits_per_sec: u64) -> Option<String> {
 
 fn bytes_text(b: u64) -> String {
     match b as f64 / 1_048_576.0 {
-        m if m >= 1024.0 => format!("{:.1} GB", m / 1024.0),
+        m if m >= 1023.95 => format!("{:.1} GB", m / 1024.0), // no "1024.0 MB"
         m => format!("{m:.1} MB"),
     }
 }
@@ -264,6 +264,11 @@ fn adapters_inner(with_internet: bool) -> Vec<Adapter> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn traffic_changes_its_unit_before_1024_mb() {
+        assert_eq!((bytes_text((1 << 30) - 1), bytes_text(1000 << 20)), ("1.0 GB".into(), "1000.0 MB".into()));
+    }
 
     fn eth(up: bool, ip: [u8; 4], internet: Option<bool>) -> Adapter {
         Adapter {

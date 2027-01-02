@@ -43,7 +43,8 @@ pub fn size_text(n: u64) -> String {
     let units = ["B", "KB", "MB", "GB", "TB", "PB"];
     let mut v = n as f64;
     let mut u = 0;
-    while v >= 1024.0 && u < units.len() - 1 {
+    while v >= if u == 0 { 1024.0 } else { 1023.95 } && u < units.len() - 1 {
+        // one digit is shown: no "1024.0 MB"
         v /= 1024.0;
         u += 1;
     }
@@ -257,6 +258,7 @@ mod tests {
         }
         assert_eq!(size_text(512), "512 B");
         assert_eq!(size_text(1536), "1.5 KB");
+        assert_eq!((size_text((1 << 30) - 1), size_text(1023)), ("1.0 GB".into(), "1023 B".into()));
         assert_eq!(size_text(2 << 40), "2.0 TB");
         assert_eq!(mount_point(" d: ").as_deref(), Some("D:\\"));
         for bad in ["", "a", "dd", "1", "ё"] {
