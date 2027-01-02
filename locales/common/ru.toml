@@ -144,7 +144,7 @@
 "common_lib.win_key_start_menu" = "Меню «Пуск»"
 "common_lib.win_key_winrust_search" = "Поиск WinRust"
 "common_lib.win_key_another_program" = "Другая программа…"
-"common_lib.pressed_on_its_own_start_stays_on_its_button" = "Нажатая отдельно. Пуск остаётся на своей кнопке, а Win+E, Win+R и другие сочетания работают как прежде"
+"common_lib.win_key_hint" = "Нажатая отдельно. Win+E, Win+R и другие сочетания работают как прежде"
 "common_lib.normal" = "Обычный"
 "common_lib.terminal" = "Терминал"
 "common_lib.floating_dock" = "Плавающий док"

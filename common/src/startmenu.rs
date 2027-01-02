@@ -56,7 +56,7 @@ pub fn win_key_label() -> &'static str {
 }
 
 pub fn win_key_hint() -> &'static str {
-    tr!("common_lib.pressed_on_its_own_start_stays_on_its_button")
+    tr!("common_lib.win_key_hint")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

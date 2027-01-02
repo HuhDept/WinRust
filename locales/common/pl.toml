@@ -144,7 +144,7 @@
 "common_lib.win_key_start_menu" = "Menu Start"
 "common_lib.win_key_winrust_search" = "Wyszukiwarka WinRust"
 "common_lib.win_key_another_program" = "Inny program…"
-"common_lib.pressed_on_its_own_start_stays_on_its_button" = "Naciśnięty sam. Start pozostaje pod swoim przyciskiem, a Win+E, Win+R i inne skróty działają jak dotąd"
+"common_lib.win_key_hint" = "Naciśnięty sam. Win+E, Win+R i inne skróty działają jak dotąd"
 "common_lib.normal" = "Zwykły"
 "common_lib.terminal" = "Terminal"
 "common_lib.floating_dock" = "Pływający dok"

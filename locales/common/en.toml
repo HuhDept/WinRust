@@ -144,7 +144,7 @@
 "common_lib.win_key_start_menu" = "Start menu"
 "common_lib.win_key_winrust_search" = "WinRust search"
 "common_lib.win_key_another_program" = "Another program…"
-"common_lib.pressed_on_its_own_start_stays_on_its_button" = "Pressed on its own. Start stays on its button, and Win+E, Win+R and the other shortcuts stay as they are"
+"common_lib.win_key_hint" = "Pressed on its own. Win+E, Win+R and other shortcuts work as before"
 "common_lib.normal" = "Normal"
 "common_lib.terminal" = "Terminal"
 "common_lib.floating_dock" = "Floating dock"
