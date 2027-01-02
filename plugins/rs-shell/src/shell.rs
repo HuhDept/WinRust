@@ -1,6 +1,7 @@
 use crate::autostart::{autostart, claim_autostart, launch};
-use crate::overlay::{start_app_runtime, start_shell_explorer};
+use crate::overlay::start_shell_explorer;
 use crate::restarts::{Restarts, still_starting};
+use crate::runtime::{DESKTOP_SWITCH_EVENT, RuntimeStart, RuntimeSupervisor, ensure_desktop_switch_event, runtime_available, start_app_runtime};
 use crate::{NO_WINDOW, quiet};
 use std::{os::windows::process::CommandExt, path::{Path, PathBuf}, ptr, sync::atomic::{AtomicBool, Ordering::Relaxed}, thread, time::{Duration, Instant}};
 
@@ -186,14 +187,19 @@ fn signal_winlogon_shell_ready() {
         Foundation::CloseHandle,
         System::Threading::{EVENT_MODIFY_STATE, OpenEventW, SetEvent},
     };
-    let n = signal_events_with(&WINLOGON_SHELL_EVENTS, |name| unsafe {
-        let h = OpenEventW(EVENT_MODIFY_STATE, 0, wide(name).as_ptr());
-        if h.is_null() {
-            return false;
+    let n = signal_events_with(&WINLOGON_SHELL_EVENTS, |name| {
+        if name == DESKTOP_SWITCH_EVENT {
+            return ensure_desktop_switch_event();
         }
-        let ok = SetEvent(h) != 0;
-        CloseHandle(h);
-        ok
+        unsafe {
+            let h = OpenEventW(EVENT_MODIFY_STATE, 0, wide(name).as_ptr());
+            if h.is_null() {
+                return false;
+            }
+            let ok = SetEvent(h) != 0;
+            CloseHandle(h);
+            ok
+        }
     });
     log(&format!("winlogon shell events signalled: {n}/{}", WINLOGON_SHELL_EVENTS.len()));
 }
@@ -212,7 +218,8 @@ pub(crate) fn run_shell() {
     {
         fallback_to_explorer_and_exit(false, persist, &format!("shell: topbar skipped before desktop ({reason})"));
     }
-    start_app_runtime();
+    let rt_started_at = Instant::now();
+    let initial_rt = start_app_runtime();
     watch_stray_windows(true); // Explorer is gone here: keep its dialogs on screen (#191) and park minimized stubs by event
     // without explorer a minimized window is drawn as a little caption stub on the desktop (apps started with
     // --minimized left grey rectangles over the icons): hide them, the bar lists the windows anyway
@@ -255,7 +262,7 @@ pub(crate) fn run_shell() {
     }
     signal_winlogon_shell_ready();
     // the supervisor runs on its own thread; this one owns the hotkeys (RegisterHotKey needs the thread's message loop)
-    thread::spawn(supervise);
+    thread::spawn(move || supervise(initial_rt, rt_started_at));
     hotkey_loop();
 }
 
@@ -359,26 +366,57 @@ fn fallback_to_explorer_and_exit(restore_bar: bool, persist_fallback: bool, reas
     std::process::exit(0);
 }
 
-/// Keeps topbar alive via `WaitForMultipleObjects` on its process handle (0% CPU at rest and instant recovery when
-/// accessible; bounded 1 s fallback if `topbar.exe` is elevated and refuses `SYNCHRONIZE` under UIPI). If it will not
-/// stay up, hands the session to explorer.exe and ends the shell.
-pub(crate) fn supervise() {
-    use crate::watch::{ProcHandle, StopEvent, plan::{BarAction, ShellWaitInput, WaitOutcome, shell_wait_ms, step_bar}, sync_window_handle, wait_handles};
+/// Keeps topbar and `ShellAppRuntime.exe` alive via `WaitForMultipleObjects` on their process handles (0% CPU at rest
+/// and instant recovery when accessible; bounded 1 s fallback if `topbar.exe` is elevated and refuses `SYNCHRONIZE`
+/// under UIPI). If topbar will not stay up, hands the session to explorer.exe and ends the shell.
+pub(crate) fn supervise(initial_rt: RuntimeStart, rt_started_at: Instant) {
+    use crate::watch::{ProcHandle, StopEvent, plan::{BarAction, ShellWaitInput, WaitOutcome, shell_wait_ms, step_bar}, sync_runtime_handle, sync_window_handle, wait_handles};
     let (mut bar, mut misses, mut missing) = (Restarts::new(Instant::now()), 0u32, None);
     let stop = StopEvent::new();
-    let mut bar_h: Option<ProcHandle> = None;
+    let (mut bar_h, mut rt_h): (Option<ProcHandle>, Option<ProcHandle>) = (None, None);
+    let mut runtime_sup = RuntimeSupervisor::from_initial(initial_rt, rt_started_at);
     unsafe { EnumWindows(Some(park), 0) };
     loop {
+        let now = Instant::now();
+        let lent_now = winrust_common::settings::explorer_lent();
+        runtime_sup.observe_lent(lent_now);
+        if !lent_now {
+            runtime_sup.tick(now);
+        }
         let bar_state = sync_window_handle(&mut bar_h, bar_hwnd());
-        let extra = bar_h.as_ref().map_or(ptr::null_mut(), ProcHandle::raw);
+        let rt_state = if runtime_available() && !lent_now {
+            Some(sync_runtime_handle(&mut rt_h))
+        } else {
+            rt_h = None;
+            None
+        };
+        let mut extra = Vec::with_capacity(2);
+        let bar_idx = bar_h.as_ref().map(|h| { extra.push(h.raw()); extra.len() });
+        let rt_idx = rt_h.as_ref().map(|h| { extra.push(h.raw()); extra.len() });
         let hooks_active = PARK_HOOKS_ACTIVE.load(Relaxed);
-        let wait_ms = park_poll_wait_ms(shell_wait_ms(ShellWaitInput { bar: bar_state, misses }), hooks_active);
-        let outcome = wait_handles(stop.as_ref(), &[extra], wait_ms);
+        let wait_ms = park_poll_wait_ms(
+            shell_wait_ms(ShellWaitInput {
+                bar: bar_state,
+                runtime: rt_state,
+                explorer_lent: lent_now,
+                rt_retry_ms: runtime_sup.next_retry_ms(now, lent_now),
+                misses,
+            }),
+            hooks_active,
+        );
+        let outcome = wait_handles(stop.as_ref(), &extra, wait_ms);
         if !hooks_active || !PARK_HOOKS_ACTIVE.load(Relaxed) {
             unsafe { EnumWindows(Some(park), 0) };
         }
-        let handle_exited = matches!(outcome, WaitOutcome::Signaled(1));
+        let handle_exited = matches!(outcome, WaitOutcome::Signaled(idx) if Some(idx) == bar_idx);
+        let rt_exited = matches!(outcome, WaitOutcome::Signaled(idx) if Some(idx) == rt_idx);
         if handle_exited { bar_h = None; }
+        if rt_exited { rt_h = None; runtime_sup.note_exited(); }
+        let lent_after = winrust_common::settings::explorer_lent();
+        runtime_sup.observe_lent(lent_after);
+        if !lent_after {
+            runtime_sup.tick(Instant::now());
+        }
         let up_now = bar_up();
         if up_now {
             missing = None;

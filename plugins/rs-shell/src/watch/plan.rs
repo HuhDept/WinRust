@@ -58,16 +58,28 @@ pub(crate) fn failed_wait_sleep_ms(requested_ms: u32) -> u32 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct ShellWaitInput {
     pub(crate) bar: TargetState,
+    pub(crate) runtime: Option<TargetState>,
+    pub(crate) explorer_lent: bool,
+    pub(crate) rt_retry_ms: Option<u32>,
     pub(crate) misses: u32,
 }
 
 /// Next wait duration in milliseconds for `shell.rs::supervise()`.
 pub(crate) fn shell_wait_ms(inp: ShellWaitInput) -> u32 {
     if inp.bar != TargetState::Handle || inp.misses > 0 {
-        FAST_POLL_MS
-    } else {
-        MAX_WAIT_MS
+        return FAST_POLL_MS;
     }
+    let mut ms = MAX_WAIT_MS;
+    if matches!(inp.runtime, Some(TargetState::Missing | TargetState::Fallback)) {
+        ms = ms.min(RUNTIME_FALLBACK_MS);
+    }
+    if inp.explorer_lent {
+        ms = ms.min(STEADY_FALLBACK_MS);
+    }
+    if let Some(retry) = inp.rt_retry_ms {
+        ms = ms.min(retry.max(MIN_SLEEP_MS));
+    }
+    ms.clamp(MIN_SLEEP_MS, MAX_WAIT_MS)
 }
 
 /// Inputs for steady-state `overlay.rs::overlay_watch()`.
@@ -80,6 +92,7 @@ pub(crate) struct OverlayWaitInput {
     pub(crate) explorer_lent: bool,
     pub(crate) native_retry_ms: Option<u32>,
     pub(crate) desk_rest_ms: Option<u32>,
+    pub(crate) rt_retry_ms: Option<u32>,
     pub(crate) night_light_ms: Option<u32>,
     pub(crate) bar_misses: u32,
     pub(crate) desk_misses: u32,
@@ -100,7 +113,7 @@ pub(crate) fn overlay_wait_ms(inp: &OverlayWaitInput) -> u32 {
     if inp.stray_explorer_watch || inp.explorer_lent {
         ms = ms.min(STEADY_FALLBACK_MS);
     }
-    for deadline in [inp.native_retry_ms, inp.desk_rest_ms, inp.night_light_ms].into_iter().flatten() {
+    for deadline in [inp.native_retry_ms, inp.desk_rest_ms, inp.rt_retry_ms, inp.night_light_ms].into_iter().flatten() {
         ms = ms.min(deadline.max(MIN_SLEEP_MS));
     }
     ms.clamp(MIN_SLEEP_MS, MAX_WAIT_MS)
@@ -198,10 +211,23 @@ mod tests {
 
     #[test]
     fn shell_wait_uses_cap_with_handle_and_fast_poll_on_fallback_or_missing() {
-        assert_eq!(shell_wait_ms(ShellWaitInput { bar: TargetState::Handle, misses: 0 }), MAX_WAIT_MS);
-        assert_eq!(shell_wait_ms(ShellWaitInput { bar: TargetState::Fallback, misses: 0 }), FAST_POLL_MS);
-        assert_eq!(shell_wait_ms(ShellWaitInput { bar: TargetState::Missing, misses: 0 }), FAST_POLL_MS);
-        assert_eq!(shell_wait_ms(ShellWaitInput { bar: TargetState::Handle, misses: 2 }), FAST_POLL_MS);
+        let base = ShellWaitInput {
+            bar: TargetState::Handle,
+            runtime: None,
+            explorer_lent: false,
+            rt_retry_ms: None,
+            misses: 0,
+        };
+        assert_eq!(shell_wait_ms(base), MAX_WAIT_MS);
+        assert_eq!(shell_wait_ms(ShellWaitInput { runtime: Some(TargetState::Handle), ..base }), MAX_WAIT_MS);
+        assert_eq!(shell_wait_ms(ShellWaitInput { runtime: Some(TargetState::Missing), ..base }), RUNTIME_FALLBACK_MS);
+        assert_eq!(shell_wait_ms(ShellWaitInput { runtime: Some(TargetState::Fallback), ..base }), RUNTIME_FALLBACK_MS);
+        assert_eq!(shell_wait_ms(ShellWaitInput { explorer_lent: true, ..base }), STEADY_FALLBACK_MS);
+        assert_eq!(shell_wait_ms(ShellWaitInput { rt_retry_ms: Some(4_500), ..base }), 4_500);
+        assert_eq!(shell_wait_ms(ShellWaitInput { rt_retry_ms: Some(0), ..base }), MIN_SLEEP_MS);
+        assert_eq!(shell_wait_ms(ShellWaitInput { bar: TargetState::Fallback, ..base }), FAST_POLL_MS);
+        assert_eq!(shell_wait_ms(ShellWaitInput { bar: TargetState::Missing, ..base }), FAST_POLL_MS);
+        assert_eq!(shell_wait_ms(ShellWaitInput { misses: 2, ..base }), FAST_POLL_MS);
     }
 
     #[test]
@@ -214,6 +240,7 @@ mod tests {
             explorer_lent: false,
             native_retry_ms: None,
             desk_rest_ms: None,
+            rt_retry_ms: None,
             night_light_ms: Some(3_600_000), // 1 hour away: must be capped at 60 s for suspend/DST safety
             bar_misses: 0,
             desk_misses: 0,
@@ -232,8 +259,10 @@ mod tests {
         // Zero deadline is clamped to MIN_SLEEP_MS to prevent a busy-loop.
         assert_eq!(overlay_wait_ms(&OverlayWaitInput { night_light_ms: Some(0), ..base }), MIN_SLEEP_MS);
 
-        // Missing runtime falls back to 30 s, stray explorer watch caps at 3 s.
+        // Missing runtime falls back to 30 s, urgent runtime retry wakes at its cooldown, stray explorer watch caps at 3 s.
         assert_eq!(overlay_wait_ms(&OverlayWaitInput { runtime: Some(TargetState::Missing), ..base }), RUNTIME_FALLBACK_MS);
+        assert_eq!(overlay_wait_ms(&OverlayWaitInput { rt_retry_ms: Some(4_000), ..base }), 4_000);
+        assert_eq!(overlay_wait_ms(&OverlayWaitInput { rt_retry_ms: Some(0), ..base }), MIN_SLEEP_MS);
         assert_eq!(overlay_wait_ms(&OverlayWaitInput { stray_explorer_watch: true, ..base }), STEADY_FALLBACK_MS);
     }
 
