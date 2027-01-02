@@ -5,17 +5,55 @@ use std::{
     net::TcpStream,
     path::Path,
     sync::atomic::{AtomicBool, Ordering::Relaxed},
+    time::{Duration, Instant},
 };
 use crate::{exact, zipx};
-use super::{http::percent_encode_utf8, session::SharedFile};
+use super::{page::{percent_encode_utf8, sanitize_win_filename}, session::SharedFile};
 
 const U32_MAX: u64 = 0xFFFF_FFFF;
 const READ_BUF: usize = 256 * 1024;
 const CHUNK_CAP: usize = 64 * 1024;
+const WRITE_STEP_TIMEOUT: Duration = Duration::from_secs(2);
+const WRITE_STALL_LIMIT: Duration = Duration::from_secs(15);
 
 fn le16(v: &mut Vec<u8>, x: u16) { v.extend_from_slice(&x.to_le_bytes()); }
 fn le32(v: &mut Vec<u8>, x: u32) { v.extend_from_slice(&x.to_le_bytes()); }
 fn le64(v: &mut Vec<u8>, x: u64) { v.extend_from_slice(&x.to_le_bytes()); }
+
+/// Socket writer that bounds stalled downloads and wakes promptly when `stop` is set.
+pub(super) struct StoppableWriter<'a> {
+    stream: &'a mut TcpStream,
+    stop: &'a AtomicBool,
+}
+
+impl<'a> StoppableWriter<'a> {
+    pub(super) fn new(stream: &'a mut TcpStream, stop: &'a AtomicBool) -> Self {
+        let _ = stream.set_write_timeout(Some(WRITE_STEP_TIMEOUT));
+        Self { stream, stop }
+    }
+}
+
+impl Write for StoppableWriter<'_> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let start = Instant::now();
+        loop {
+            if self.stop.load(Relaxed) {
+                return Err(io::Error::new(io::ErrorKind::Interrupted, "stopped"));
+            }
+            match self.stream.write(buf) {
+                Ok(n) => return Ok(n),
+                Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {
+                    if start.elapsed() >= WRITE_STALL_LIMIT {
+                        return Err(io::Error::new(io::ErrorKind::TimedOut, "write stalled"));
+                    }
+                }
+                Err(e) => return Err(e),
+            }
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> { self.stream.flush() }
+}
 
 /// Picks a clean `.zip` download filename from the shared folder prefix or target directory.
 pub(super) fn archive_name(items: &[SharedFile], save_dir: &Path) -> String {
@@ -27,13 +65,10 @@ pub(super) fn archive_name(items: &[SharedFile], save_dir: &Path) -> String {
         .map(str::to_string)
         .or_else(|| save_dir.file_name().map(|n| n.to_string_lossy().into_owned()))
         .unwrap_or_default();
-    let cleaned: String = raw.chars()
-        .filter(|&c| !c.is_control() && !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
-        .collect();
-    let base = cleaned.trim().trim_end_matches(['.', ' ']);
-    if base.is_empty() { return "WinRust-LAN.zip".into(); }
-    let stem = base.split('.').next().unwrap_or("").trim_end();
-    if winrust_common::files::is_device_name(stem) { format!("_{base}.zip") } else { format!("{base}.zip") }
+    match sanitize_win_filename(&raw, 180) {
+        Some(base) => format!("{base}.zip"),
+        None => "WinRust-LAN.zip".into(),
+    }
 }
 
 /// Normalizes a relative ZIP entry path and deduplicates case-insensitive collisions.
@@ -153,10 +188,7 @@ pub(super) fn write_stored_zip<W: Write>(w: &mut W, items: &[SharedFile], stop: 
         le16(&mut lh, if z64_dd { 20 } else { 0 });
         lh.extend_from_slice(name.as_bytes());
         if z64_dd {
-            le16(&mut lh, 1);
-            le16(&mut lh, 16);
-            le64(&mut lh, 0);
-            le64(&mut lh, 0);
+            le16(&mut lh, 1); le16(&mut lh, 16); le64(&mut lh, 0); le64(&mut lh, 0);
         }
         put(w, &mut pos, &lh)?;
 
@@ -175,13 +207,8 @@ pub(super) fn write_stored_zip<W: Write>(w: &mut W, items: &[SharedFile], stop: 
         let mut dd = Vec::with_capacity(24);
         le32(&mut dd, 0x0807_4b50);
         le32(&mut dd, crc);
-        if z64_dd {
-            le64(&mut dd, total);
-            le64(&mut dd, total);
-        } else {
-            le32(&mut dd, total as u32);
-            le32(&mut dd, total as u32);
-        }
+        if z64_dd { le64(&mut dd, total); le64(&mut dd, total); }
+        else { le32(&mut dd, total as u32); le32(&mut dd, total as u32); }
         put(w, &mut pos, &dd)?;
         cd.push(CdEntry { name, time, crc, size: total, offset, z64_dd });
     }
@@ -195,10 +222,7 @@ fn write_central_directory<W: Write>(w: &mut W, pos: &mut u64, cd: &[CdEntry]) -
     for e in cd {
         let (big_sz, big_off) = (e.size >= U32_MAX, e.offset >= U32_MAX);
         let mut extra = Vec::new();
-        if big_sz {
-            le64(&mut extra, e.size);
-            le64(&mut extra, e.size);
-        }
+        if big_sz { le64(&mut extra, e.size); le64(&mut extra, e.size); }
         if big_off { le64(&mut extra, e.offset); }
         le32(&mut v, 0x0201_4b50);
         le16(&mut v, 45 | (10 << 8));
@@ -212,45 +236,27 @@ fn write_central_directory<W: Write>(w: &mut W, pos: &mut u64, cd: &[CdEntry]) -
         le32(&mut v, if big_sz { U32_MAX as u32 } else { e.size as u32 });
         le16(&mut v, e.name.len() as u16);
         le16(&mut v, if extra.is_empty() { 0 } else { extra.len() as u16 + 4 });
-        le16(&mut v, 0);
-        le16(&mut v, 0);
-        le16(&mut v, 0);
+        le16(&mut v, 0); le16(&mut v, 0); le16(&mut v, 0);
         le32(&mut v, 0x20);
         le32(&mut v, if big_off { U32_MAX as u32 } else { e.offset as u32 });
         v.extend_from_slice(e.name.as_bytes());
         if !extra.is_empty() {
-            le16(&mut v, 1);
-            le16(&mut v, extra.len() as u16);
-            v.extend_from_slice(&extra);
+            le16(&mut v, 1); le16(&mut v, extra.len() as u16); v.extend_from_slice(&extra);
         }
     }
     let (n, size) = (cd.len() as u64, v.len() as u64);
     let z64 = n >= 0xFFFF || start >= U32_MAX || size >= U32_MAX;
     if z64 {
         let z_off = start + size;
-        le32(&mut v, 0x0606_4b50);
-        le64(&mut v, 44);
-        le16(&mut v, 45);
-        le16(&mut v, 45);
-        le32(&mut v, 0);
-        le32(&mut v, 0);
-        le64(&mut v, n);
-        le64(&mut v, n);
-        le64(&mut v, size);
-        le64(&mut v, start);
-        le32(&mut v, 0x0706_4b50);
-        le32(&mut v, 0);
-        le64(&mut v, z_off);
-        le32(&mut v, 1);
+        le32(&mut v, 0x0606_4b50); le64(&mut v, 44); le16(&mut v, 45); le16(&mut v, 45);
+        le32(&mut v, 0); le32(&mut v, 0);
+        le64(&mut v, n); le64(&mut v, n); le64(&mut v, size); le64(&mut v, start);
+        le32(&mut v, 0x0706_4b50); le32(&mut v, 0); le64(&mut v, z_off); le32(&mut v, 1);
     }
-    le32(&mut v, 0x0605_4b50);
-    le16(&mut v, 0);
-    le16(&mut v, 0);
+    le32(&mut v, 0x0605_4b50); le16(&mut v, 0); le16(&mut v, 0);
     let sat = |x: u64, m: u64| if z64 { m } else { x };
-    le16(&mut v, sat(n, 0xFFFF) as u16);
-    le16(&mut v, sat(n, 0xFFFF) as u16);
-    le32(&mut v, sat(size, U32_MAX) as u32);
-    le32(&mut v, sat(start, U32_MAX) as u32);
+    le16(&mut v, sat(n, 0xFFFF) as u16); le16(&mut v, sat(n, 0xFFFF) as u16);
+    le32(&mut v, sat(size, U32_MAX) as u32); le32(&mut v, sat(start, U32_MAX) as u32);
     le16(&mut v, 0);
     put(w, pos, &v)
 }
@@ -262,9 +268,10 @@ pub(super) fn serve_zip(stream: &mut TcpStream, items: &[SharedFile], save_dir: 
         "HTTP/1.1 200 OK\r\nContent-Type: application/zip\r\nContent-Disposition: attachment; filename*=UTF-8''{}\r\nTransfer-Encoding: chunked\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'; sandbox\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
         percent_encode_utf8(&zip_name)
     );
-    stream.write_all(hdr.as_bytes())?;
+    let mut sw = StoppableWriter::new(stream, stop);
+    sw.write_all(hdr.as_bytes())?;
     if head_only { return Ok(()); }
-    let mut cw = ChunkedWriter::new(stream);
+    let mut cw = ChunkedWriter::new(&mut sw);
     write_stored_zip(&mut cw, items, stop)?;
     cw.finish()
 }
@@ -298,7 +305,7 @@ mod tests {
 
         let mk = |rel: &str| SharedFile {
             index: 0, name: "x".into(), rel_name: rel.into(), full_path: Path::new("x").into(),
-            size: 1, size_text: "1 B".into(), is_media: false, uploaded: false,
+            size: 1, size_text: "1 B".into(), is_media: false,
         };
         assert_eq!(archive_name(&[mk("Album/1.jpg"), mk("Album/sub/2.jpg")], Path::new(r"C:\Dir")), "Album.zip");
         assert_eq!(archive_name(&[mk("a.txt"), mk("b.txt")], Path::new(r"C:\My Docs")), "My Docs.zip");

@@ -8,6 +8,7 @@ use windows_sys::Win32::{
     Networking::WinSock::{AF_INET, SOCKADDR_IN},
 };
 use winrust_common::tr;
+use crate::wstr;
 
 const IF_OPER_STATUS_UP: i32 = 1;
 const IF_TYPE_ETHERNET: u32 = 6;
@@ -36,9 +37,16 @@ pub fn random_token() -> Result<String, String> {
 
 fn is_ignored_adapter(name: &str) -> bool {
     let low = name.to_ascii_lowercase();
-    ["wsl", "vethernet", "vmnet", "virtual", "vmware", "vbox", "docker", "loopback",
-     "bluetooth", "hyper-v", "tailscale", "zerotier", "wintun", "meta", "clash", "mihomo", "sing-box", "tap", "tun"]
-        .iter().any(|k| low.contains(k))
+    let substrings = [
+        "wsl", "vethernet", "vmnet", "virtual", "vmware", "vbox", "docker", "loopback",
+        "bluetooth", "hyper-v", "tailscale", "zerotier", "wintun", "clash", "mihomo",
+        "sing-box", "metacube", "utun",
+    ];
+    if substrings.iter().any(|k| low.contains(k)) {
+        return true;
+    }
+    low.split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|tok| matches!(tok, "tap" | "tun" | "tun0" | "tun1"))
 }
 
 fn is_usable_lan_ip(ip: Ipv4Addr) -> bool {
@@ -63,7 +71,7 @@ fn score_nic(ip: Ipv4Addr, if_type: u32, name: &str) -> NicInfo {
         (100, format!("{ip_s} ({})", hotspot_word()))
     } else if a == 192 && b == 168 && c == 137 {
         (90, format!("{ip_s} ({})", hotspot_word()))
-    } else if if_type == IF_TYPE_WIFI || low.contains("wlan") || low.contains("wi-fi") || low.contains("wifi") || name.contains("无线") {
+    } else if if_type == IF_TYPE_WIFI || low.contains("wlan") || low.contains("wi-fi") || low.contains("wifi") {
         (80, format!("{ip_s} (WLAN)"))
     } else if if_type == IF_TYPE_ETHERNET {
         (50, format!("{ip_s} ({name})"))
@@ -71,13 +79,6 @@ fn score_nic(ip: Ipv4Addr, if_type: u32, name: &str) -> NicInfo {
         (20, format!("{ip_s} ({name})"))
     };
     NicInfo { priority, ip: ip_s, label }
-}
-
-unsafe fn read_pwstr(p: *const u16) -> String {
-    if p.is_null() { return String::new(); }
-    let mut n = 0usize;
-    while unsafe { *p.add(n) } != 0 { n += 1; }
-    String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(p, n) })
 }
 
 pub fn discover_lan_nics() -> Vec<NicInfo> {
@@ -97,7 +98,7 @@ pub fn discover_lan_nics() -> Vec<NicInfo> {
             while !cur.is_null() {
                 let ad = &*cur;
                 if ad.OperStatus == IF_OPER_STATUS_UP {
-                    let (friendly, desc) = (read_pwstr(ad.FriendlyName), read_pwstr(ad.Description));
+                    let (friendly, desc) = (wstr(ad.FriendlyName), wstr(ad.Description));
                     if !is_ignored_adapter(&friendly) && !is_ignored_adapter(&desc) {
                         let mut ua = ad.FirstUnicastAddress;
                         while !ua.is_null() {
@@ -122,8 +123,9 @@ pub fn discover_lan_nics() -> Vec<NicInfo> {
     }
     found.sort_by(|a, b| b.priority.cmp(&a.priority));
     if !found.is_empty() { return found; }
+    // UDP connect sends no packets; it only asks the OS routing table for the default outbound IPv4.
     if let Ok(sock) = UdpSocket::bind("0.0.0.0:0")
-        && sock.connect("8.8.8.8:80").is_ok()
+        && sock.connect("192.0.2.1:80").is_ok()
         && let Ok(SocketAddr::V4(v4)) = sock.local_addr()
         && is_usable_lan_ip(*v4.ip())
     {
@@ -131,4 +133,53 @@ pub fn discover_lan_nics() -> Vec<NicInfo> {
         return vec![NicInfo { priority: 10, label: format!("{ip} (LAN)"), ip }];
     }
     Vec::new()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ignored_adapter_filters_virtual_and_vpn_without_false_positives() {
+        assert!(is_ignored_adapter("vEthernet (WSL)"));
+        assert!(is_ignored_adapter("Tailscale Tunnel"));
+        assert!(is_ignored_adapter("TAP-Windows Adapter V9"));
+        assert!(is_ignored_adapter("Clash MetaCubeX"));
+        assert!(is_ignored_adapter("Wintun Userspace Tunnel"));
+        assert!(!is_ignored_adapter("Wi-Fi"));
+        assert!(!is_ignored_adapter("Ethernet"));
+        assert!(!is_ignored_adapter("Intel Metal Gigabit"));
+        assert!(!is_ignored_adapter("Saturn LAN Adapter"));
+    }
+
+    #[test]
+    fn usable_lan_ip_rejects_loopback_unspecified_link_local_and_benchmark() {
+        assert!(is_usable_lan_ip(Ipv4Addr::new(192, 168, 1, 25)));
+        assert!(is_usable_lan_ip(Ipv4Addr::new(10, 0, 0, 5)));
+        assert!(!is_usable_lan_ip(Ipv4Addr::new(127, 0, 0, 1)));
+        assert!(!is_usable_lan_ip(Ipv4Addr::new(0, 0, 0, 0)));
+        assert!(!is_usable_lan_ip(Ipv4Addr::new(169, 254, 12, 34)));
+        assert!(!is_usable_lan_ip(Ipv4Addr::new(198, 18, 0, 1)));
+    }
+
+    #[test]
+    fn score_nic_prioritizes_hotspot_over_wifi_over_ethernet() {
+        let hs = score_nic(Ipv4Addr::new(192, 168, 43, 10), IF_TYPE_WIFI, "Wi-Fi");
+        let win_hs = score_nic(Ipv4Addr::new(192, 168, 137, 1), IF_TYPE_WIFI, "Local Area Connection* 1");
+        let wifi = score_nic(Ipv4Addr::new(192, 168, 1, 50), IF_TYPE_WIFI, "Localized Adapter");
+        let eth = score_nic(Ipv4Addr::new(192, 168, 1, 51), IF_TYPE_ETHERNET, "Ethernet");
+        assert!(hs.priority > win_hs.priority);
+        assert!(win_hs.priority > wifi.priority);
+        assert!(wifi.priority > eth.priority);
+        assert!(wifi.label.ends_with("(WLAN)"));
+    }
+
+    #[test]
+    fn random_token_generates_12_char_alphanumeric_tokens() {
+        let a = random_token().unwrap();
+        let b = random_token().unwrap();
+        assert_eq!(a.len(), 12);
+        assert_eq!(b.len(), 12);
+        assert_ne!(a, b);
+    }
 }

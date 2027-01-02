@@ -1,6 +1,7 @@
 //! Transfer session state: staged uploads, atomic quota tracking, async cross-volume save, and shutdown cleanup.
 use std::{
-    fs,
+    fs::{self, OpenOptions},
+    io,
     net::{SocketAddr, TcpStream},
     path::{Path, PathBuf},
     sync::{
@@ -11,9 +12,10 @@ use std::{
 };
 use windows_sys::Win32::{
     Foundation::HWND,
+    Storage::FileSystem::MoveFileExW,
     UI::WindowsAndMessaging::{IsWindow, PostMessageW, WM_APP},
 };
-use crate::{exact, jobs, owner_alive, wm::WM_QR_SAVE_DONE};
+use crate::{exact, jobs, owner_alive, w, wm::WM_QR_SAVE_DONE};
 use super::ui_layout::PendingSummary;
 
 pub(super) const MAX_STAGED_BYTES: u64 = 1024 * 1024 * 1024; // 1 GiB total staged + in-flight
@@ -23,11 +25,7 @@ pub(super) enum UploadState { Pending, Saved, Rejected }
 
 impl UploadState {
     pub(super) fn as_str(self) -> &'static str {
-        match self {
-            Self::Pending => "pending",
-            Self::Saved => "saved",
-            Self::Rejected => "rejected",
-        }
+        match self { Self::Pending => "pending", Self::Saved => "saved", Self::Rejected => "rejected" }
     }
 }
 
@@ -40,7 +38,6 @@ pub(super) struct SharedFile {
     pub size: u64,
     pub size_text: String,
     pub is_media: bool,
-    pub uploaded: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -55,8 +52,6 @@ pub(super) struct PendingUpload {
 #[derive(Clone, Debug)]
 pub(super) struct UploadReceipt {
     pub id: u64,
-    pub name: String,
-    pub size: String,
     pub state: UploadState,
 }
 
@@ -84,6 +79,7 @@ pub struct ShareSession {
     pub(super) receipts: Mutex<Vec<UploadReceipt>>,
     pub(super) last_save: Mutex<Option<AcceptOutcome>>,
     pub(super) active_save: (Mutex<bool>, Condvar),
+    pub(super) shutdown_done: (Mutex<bool>, Condvar),
 }
 
 struct SaveWorkerGuard(Arc<ShareSession>);
@@ -99,32 +95,32 @@ pub(super) struct UploadWorkerGuard<'a>(&'a ShareSession);
 impl<'a> UploadWorkerGuard<'a> {
     pub(super) fn enter(s: &'a ShareSession) -> Self {
         let (lock, _) = &s.active_uploads;
-        *lock.lock().unwrap() += 1;
+        *lock.lock().unwrap_or_else(|e| e.into_inner()) += 1;
         Self(s)
     }
 }
 impl Drop for UploadWorkerGuard<'_> {
     fn drop(&mut self) {
         let (lock, cv) = &self.0.active_uploads;
-        let mut n = lock.lock().unwrap();
+        let mut n = lock.lock().unwrap_or_else(|e| e.into_inner());
         *n = n.saturating_sub(1);
         if *n == 0 { cv.notify_all(); }
     }
 }
 
-pub(super) fn move_across_volumes(src: &Path, dst: &Path) -> std::io::Result<()> {
+/// Moves `src` to `dst` without overwriting an existing file at `dst`.
+pub(super) fn move_across_volumes(src: &Path, dst: &Path) -> io::Result<()> {
     let (esrc, edst) = (exact::exact(src), exact::exact(dst));
-    match fs::rename(&esrc, &edst) {
-        Ok(()) => Ok(()),
-        Err(_) => {
-            if let Err(e) = fs::copy(&esrc, &edst) {
-                let _ = fs::remove_file(&edst);
-                return Err(e);
-            }
-            let _ = fs::remove_file(&esrc);
-            Ok(())
-        }
-    }
+    let (wsrc, wdst) = (w(&esrc.to_string_lossy()), w(&edst.to_string_lossy()));
+    if unsafe { MoveFileExW(wsrc.as_ptr(), wdst.as_ptr(), 0) } != 0 { return Ok(()); }
+    let err = io::Error::last_os_error();
+    if err.kind() == io::ErrorKind::AlreadyExists { return Err(err); }
+    let mut dst_f = OpenOptions::new().write(true).create_new(true).open(&edst)?;
+    let res = fs::File::open(&esrc).and_then(|mut src_f| io::copy(&mut src_f, &mut dst_f));
+    drop(dst_f);
+    if let Err(e) = res { let _ = fs::remove_file(&edst); return Err(e); }
+    let _ = fs::remove_file(&esrc);
+    Ok(())
 }
 
 pub(super) fn is_media(name: &str) -> bool {
@@ -151,7 +147,7 @@ impl ShareSession {
     }
 
     fn set_receipt(&self, id: u64, state: UploadState) {
-        let mut r = self.receipts.lock().unwrap();
+        let mut r = self.receipts.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(item) = r.iter_mut().find(|x| x.id == id) { item.state = state; }
     }
 
@@ -177,7 +173,7 @@ impl ShareSession {
     pub fn attach_qr_window(&self, hwnd: isize) { self.qr_hwnd.store(hwnd, Relaxed); }
 
     pub fn pending_summary(&self) -> Option<PendingSummary> {
-        let p = self.pending.lock().unwrap();
+        let p = self.pending.lock().unwrap_or_else(|e| e.into_inner());
         if p.is_empty() { return None; }
         let total: u64 = p.iter().map(|x| x.size).sum();
         let headline = if p.len() == 1 { p[0].name.clone() } else { format!("{} (+{})", p[0].name, p.len() - 1) };
@@ -186,25 +182,30 @@ impl ShareSession {
 
     pub fn accept_pending(&self) -> AcceptOutcome {
         let batch: Vec<PendingUpload> = {
-            let mut p = self.pending.lock().unwrap();
+            let mut p = self.pending.lock().unwrap_or_else(|e| e.into_inner());
             std::mem::take(&mut *p)
         };
         if batch.is_empty() { return AcceptOutcome::default(); }
-        let mut saved = 0usize;
-        let mut first_err: Option<String> = None;
-        let mut retry_back = Vec::new();
+        let (mut saved, mut first_err, mut retry_back) = (0usize, None, Vec::new());
         for up in batch {
-            let dest = jobs::free_name(&self.save_dir, &up.name, false);
-            match move_across_volumes(&up.staged_path, &dest) {
-                Ok(()) => {
+            let mut moved: Result<PathBuf, io::Error> = Err(io::Error::new(io::ErrorKind::AlreadyExists, "collision"));
+            for _ in 0..8 {
+                let dest = jobs::free_name(&self.save_dir, &up.name, false);
+                match move_across_volumes(&up.staged_path, &dest) {
+                    Ok(()) => { moved = Ok(dest); break; }
+                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => { moved = Err(e); }
+                    Err(e) => { moved = Err(e); break; }
+                }
+            }
+            match moved {
+                Ok(dest) => {
                     self.release_staged(up.size);
                     let final_name = dest.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(up.name);
-                    let mut items = self.items.lock().unwrap();
+                    let mut items = self.items.lock().unwrap_or_else(|e| e.into_inner());
                     let idx = items.len();
                     items.push(SharedFile {
                         index: idx, is_media: is_media(&final_name), size_text: up.size_text,
-                        uploaded: true, rel_name: final_name.clone(), name: final_name,
-                        full_path: dest, size: up.size,
+                        rel_name: final_name.clone(), name: final_name, full_path: dest, size: up.size,
                     });
                     self.set_receipt(up.id, UploadState::Saved);
                     saved += 1;
@@ -216,7 +217,7 @@ impl ShareSession {
             }
         }
         if !retry_back.is_empty() {
-            let mut p = self.pending.lock().unwrap();
+            let mut p = self.pending.lock().unwrap_or_else(|e| e.into_inner());
             retry_back.append(&mut *p);
             *p = retry_back;
         }
@@ -227,9 +228,7 @@ impl ShareSession {
     }
 
     /// Offloads potentially large cross-volume saves to a background thread and posts `WM_QR_SAVE_DONE`.
-    pub fn start_accept_async(self: &Arc<Self>) -> bool {
-        self.start_accept_with(|| {})
-    }
+    pub fn start_accept_async(self: &Arc<Self>) -> bool { self.start_accept_with(|| {}) }
 
     fn start_accept_with(self: &Arc<Self>, before_save: impl FnOnce() + Send + 'static) -> bool {
         let (lock, _) = &self.active_save;
@@ -248,13 +247,11 @@ impl ShareSession {
         }).is_ok()
     }
 
-    pub fn take_save_outcome(&self) -> Option<AcceptOutcome> {
-        self.last_save.lock().unwrap().take()
-    }
+    pub fn take_save_outcome(&self) -> Option<AcceptOutcome> { self.last_save.lock().unwrap_or_else(|e| e.into_inner()).take() }
 
     pub fn reject_pending(&self) {
         let batch: Vec<PendingUpload> = {
-            let mut p = self.pending.lock().unwrap();
+            let mut p = self.pending.lock().unwrap_or_else(|e| e.into_inner());
             std::mem::take(&mut *p)
         };
         for up in batch {
@@ -265,11 +262,15 @@ impl ShareSession {
     }
 
     pub fn shutdown(&self) {
-        if self.stop.swap(true, SeqCst) { return; }
+        if self.stop.swap(true, SeqCst) {
+            let (done_lock, done_cv) = &self.shutdown_done;
+            let mut done = done_lock.lock().unwrap_or_else(|e| e.into_inner());
+            while !*done { done = done_cv.wait(done).unwrap_or_else(|e| e.into_inner()); }
+            return;
+        }
         let _ = TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], self.port)), Duration::from_millis(200));
-        // Wait briefly for any active upload workers to close `.part` file handles before removing stage_dir
         let (lock, cv) = &self.active_uploads;
-        let deadline = Instant::now() + Duration::from_secs(2);
+        let deadline = Instant::now() + Duration::from_secs(3);
         let mut guard = lock.lock().unwrap_or_else(|e| e.into_inner());
         while *guard > 0 {
             let rem = deadline.saturating_duration_since(Instant::now());
@@ -278,15 +279,16 @@ impl ShareSession {
             guard = g;
         }
         drop(guard);
-        // Wait for an in-flight user-approved save batch so closing the popup never discards accepted files
         let (save_lock, save_cv) = &self.active_save;
         let mut saving = save_lock.lock().unwrap_or_else(|e| e.into_inner());
-        while *saving {
-            saving = save_cv.wait(saving).unwrap_or_else(|e| e.into_inner());
-        }
+        while *saving { saving = save_cv.wait(saving).unwrap_or_else(|e| e.into_inner()); }
         drop(saving);
         self.reject_pending();
         let _ = fs::remove_dir_all(&self.stage_dir);
+        let (done_lock, done_cv) = &self.shutdown_done;
+        *done_lock.lock().unwrap_or_else(|e| e.into_inner()) = true;
+        done_cv.notify_all();
+        super::unregister_session(self);
     }
 }
 
@@ -309,9 +311,7 @@ mod tests {
         sess.pending.lock().unwrap().push(PendingUpload {
             id: 1, name: "saved.txt".into(), size: 16, size_text: "16 B".into(), staged_path: staged,
         });
-        sess.receipts.lock().unwrap().push(UploadReceipt {
-            id: 1, name: "saved.txt".into(), size: "16 B".into(), state: UploadState::Pending,
-        });
+        sess.receipts.lock().unwrap().push(UploadReceipt { id: 1, state: UploadState::Pending });
 
         let (entered_tx, entered_rx) = mpsc::channel();
         let (release_tx, release_rx) = mpsc::channel();
@@ -337,6 +337,21 @@ mod tests {
         shut_th.join().unwrap();
         assert_eq!(fs::read(dir.join("saved.txt")).unwrap(), b"important upload");
         assert!(!stage_dir.exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn move_across_volumes_refuses_to_overwrite_existing_file() {
+        let dir = env::temp_dir().join(format!("rx-lan-no-overwrite-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("staged.part");
+        let dst = dir.join("existing.txt");
+        fs::write(&src, b"new").unwrap();
+        fs::write(&dst, b"original").unwrap();
+        let err = move_across_volumes(&src, &dst).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&dst).unwrap(), b"original");
         let _ = fs::remove_dir_all(&dir);
     }
 }

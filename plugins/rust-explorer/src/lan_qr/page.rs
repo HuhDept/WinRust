@@ -17,17 +17,17 @@ pub(super) fn escape_json(s: &str) -> String {
 }
 
 pub(super) fn render_state_json(sess: &ShareSession) -> String {
-    let items = sess.items.lock().unwrap();
-    let recs = sess.receipts.lock().unwrap();
+    let items = sess.items.lock().unwrap_or_else(|e| e.into_inner());
+    let recs = sess.receipts.lock().unwrap_or_else(|e| e.into_inner());
     let mut out = String::from(r#"{"files":["#);
     for (i, it) in items.iter().enumerate() {
         if i > 0 { out.push(','); }
-        out.push_str(&format!(r#"{{"index":{},"name":"{}","rel":"{}","size":"{}","media":{},"up":{}}}"#, it.index, escape_json(&it.name), escape_json(&it.rel_name), escape_json(&it.size_text), it.is_media, it.uploaded));
+        out.push_str(&format!(r#"{{"index":{},"name":"{}","rel":"{}","size":"{}","media":{}}}"#, it.index, escape_json(&it.name), escape_json(&it.rel_name), escape_json(&it.size_text), it.is_media));
     }
     out.push_str(r#"],"receipts":["#);
     for (i, r) in recs.iter().enumerate() {
         if i > 0 { out.push(','); }
-        out.push_str(&format!(r#"{{"id":{},"name":"{}","size":"{}","state":"{}"}}"#, r.id, escape_json(&r.name), escape_json(&r.size), r.state.as_str()));
+        out.push_str(&format!(r#"{{"id":{},"state":"{}"}}"#, r.id, r.state.as_str()));
     }
     out.push_str("]}");
     out
@@ -75,7 +75,7 @@ h1{{margin:0 0 4px;font-size:18px;word-break:break-all}}.sub{{color:var(--mu);fo
 const BASE="/s/{}",L={{dl:"{}",pre:"{}",em:"{}",wait:"{}",ok:"{}",rej:"{}",err:"{}"}};
 const drop=document.getElementById('drop'),pick=document.getElementById('pick'),qEl=document.getElementById('q'),listEl=document.getElementById('list'),dlAll=document.getElementById('all');
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}}[c]));
-const fmtB=b=>{{if(b<1024)return b+' B';const u=['B','KB','MB','GB'];let i=0;while(b>=1024&&i<3){{b/=1024;i++;}}return b.toFixed(1)+' '+u[i];}};
+const fmtB=b=>{{if(b<1024)return Math.round(b)+' B';const u=['B','KB','MB','GB','TB'];let i=0;while(b>=1024&&i<4){{b/=1024;i++;}}return b.toFixed(2)+' '+u[i];}};
 const jobs=new Map();
 function applyState(st){{
   const items=st.files||[];dlAll.style.display=items.length>1?'inline-flex':'none';
@@ -103,4 +103,64 @@ drop.ondrop=e=>{{e.preventDefault();drop.classList.remove('over');if(e.dataTrans
         escape_html(t_upload), escape_html(t_drop), escape_html(t_files), escape_html(t_dl_all),
         sess.token, escape_json(t_dl), escape_json(t_pre), escape_json(t_empty), escape_json(t_wait), escape_json(t_saved), escape_json(t_rej), escape_json(t_err),
     )
+}
+
+pub fn percent_decode_utf8(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hx = |b: u8| match b { b'0'..=b'9' => Some(b - b'0'), b'a'..=b'f' => Some(b - b'a' + 10), b'A'..=b'F' => Some(b - b'A' + 10), _ => None };
+            if let (Some(h), Some(l)) = (hx(bytes[i + 1]), hx(bytes[i + 2])) { out.push((h << 4) | l); i += 3; continue; }
+        } else if bytes[i] == b'+' {
+            out.push(b' '); i += 1; continue;
+        }
+        out.push(bytes[i]); i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+pub(super) fn percent_encode_utf8(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() * 2);
+    for &b in s.as_bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') { out.push(b as char); }
+        else { out.push_str(&format!("%{b:02X}")); }
+    }
+    out
+}
+
+fn truncate_utf16_units(s: &str, max_units: usize) -> String {
+    let (mut out, mut units) = (String::new(), 0usize);
+    for c in s.chars() {
+        let u = c.len_utf16();
+        if units + u > max_units { break; }
+        out.push(c);
+        units += u;
+    }
+    out
+}
+
+/// Shared Windows filename sanitizer: strips forbidden characters, trims trailing dots/spaces,
+/// caps UTF-16 length (preserving extension), and prefixes reserved Windows device names.
+pub(super) fn sanitize_win_filename(raw: &str, max_units: usize) -> Option<String> {
+    let cleaned: String = raw.chars().filter(|&c| !c.is_control() && !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')).collect();
+    let cleaned = cleaned.trim_start().trim_end_matches(['.', ' ']);
+    if cleaned.is_empty() { return None; }
+    let capped = if cleaned.encode_utf16().count() <= max_units {
+        cleaned.to_string()
+    } else if let Some((stem, ext)) = cleaned.rsplit_once('.')
+        && !stem.is_empty() && ext.encode_utf16().count() + 1 < max_units
+    {
+        let cut = truncate_utf16_units(stem, max_units - ext.encode_utf16().count() - 1);
+        let cut = cut.trim_end_matches(['.', ' ']);
+        if cut.is_empty() { truncate_utf16_units(cleaned, max_units) } else { format!("{cut}.{ext}") }
+    } else {
+        truncate_utf16_units(cleaned, max_units)
+    };
+    let final_name = capped.trim_start().trim_end_matches(['.', ' ']);
+    if final_name.is_empty() { return None; }
+    let stem = final_name.split('.').next().unwrap_or("").trim_end();
+    if winrust_common::files::is_device_name(stem) { return Some(format!("_{final_name}")); }
+    Some(final_name.to_string())
 }

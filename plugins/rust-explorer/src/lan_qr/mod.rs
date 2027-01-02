@@ -10,8 +10,9 @@ mod ui_paint;
 mod zip_stream;
 
 use std::{
+    collections::HashSet,
     env, fs,
-    net::TcpListener,
+    net::{IpAddr, Ipv4Addr, TcpListener},
     os::windows::fs::MetadataExt,
     path::{Path, PathBuf},
     ptr,
@@ -20,7 +21,7 @@ use std::{
         atomic::{AtomicBool, AtomicIsize, AtomicU64, AtomicUsize, Ordering::Relaxed},
     },
 };
-use windows_sys::Win32::Foundation::HWND;
+use windows_sys::Win32::{Foundation::HWND, UI::WindowsAndMessaging::WM_CLOSE};
 use winrust_common::{tr, trf};
 use crate::{availability, exact, warn};
 use http::{handle_client, write_simple};
@@ -29,6 +30,33 @@ use ui_layout::{NicEndpoint, SharePayload};
 
 const MAX_FILES: usize = 500;
 const MAX_CONNS: usize = 16;
+
+static ACTIVE_SESSIONS: Mutex<Vec<Arc<ShareSession>>> = Mutex::new(Vec::new());
+
+fn register_session(sess: &Arc<ShareSession>) {
+    ACTIVE_SESSIONS.lock().unwrap_or_else(|e| e.into_inner()).push(Arc::clone(sess));
+}
+
+pub(super) fn unregister_session(sess: &ShareSession) {
+    let mut list = ACTIVE_SESSIONS.lock().unwrap_or_else(|e| e.into_inner());
+    list.retain(|s| !Arc::as_ptr(s).eq(&(sess as *const ShareSession)));
+}
+
+/// Asks any open LAN QR popups to close when the main Explorer window is destroyed.
+pub fn signal_close_all() {
+    let list = ACTIVE_SESSIONS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    for s in list { s.post_qr(WM_CLOSE); }
+}
+
+/// Shuts down all active LAN QR sessions, waiting for in-flight saves and cleaning `%TEMP%` staging dirs.
+pub fn shutdown_all() {
+    signal_close_all();
+    loop {
+        let batch = ACTIVE_SESSIONS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if batch.is_empty() { break; }
+        for s in batch { s.shutdown(); }
+    }
+}
 
 /// Opt-in marker file: LAN QR is disabled by default until enabled by the user.
 pub fn enabled_marker() -> PathBuf {
@@ -52,10 +80,14 @@ pub struct RunningShare {
     pub session: Arc<ShareSession>,
 }
 
+fn is_real_dir(p: &Path) -> bool {
+    exact::symlink_metadata(p).is_ok_and(|md| !is_link_or_junction(p, &md) && md.is_dir())
+}
+
 /// Resolves the target save folder for an item selection and launches a LAN QR session.
 pub fn launch_selection(owner: HWND, dir: &Path, own: &Path, paths: &[PathBuf]) {
     let save_dir = match paths {
-        [single] if exact::is_dir(single) => single.clone(),
+        [single] if is_real_dir(single) => single.clone(),
         _ if exact::is_dir(dir) => dir.to_path_buf(),
         _ => paths.first().and_then(|p| p.parent()).filter(|p| exact::is_dir(p)).map(Path::to_path_buf).unwrap_or_else(|| own.to_path_buf()),
     };
@@ -104,26 +136,31 @@ pub fn start(paths: &[PathBuf], save_dir: PathBuf, owner_hwnd: isize) -> Result<
         (title, sz)
     };
 
-    let listener = TcpListener::bind(("0.0.0.0", 0)).map_err(|e| {
+    let mut raw_nics = net::discover_lan_nics();
+    let has_lan = !raw_nics.is_empty();
+    if !has_lan { raw_nics.push(net::local_fallback_nic()); }
+    let bind_ip = if has_lan { "0.0.0.0" } else { "127.0.0.1" };
+    let listener = TcpListener::bind((bind_ip, 0)).map_err(|e| {
         trf!("rust_explorer.lan_qr_port_failed", e)
     })?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let token = net::random_token()?;
-    let stage_dir = env::temp_dir().join(format!("winrust-lan-{}-{token}", std::process::id()));
-    fs::create_dir_all(&stage_dir).map_err(|e| {
-        trf!("rust_explorer.lan_qr_stage_failed", e)
-    })?;
 
-    let mut raw_nics = net::discover_lan_nics();
-    if raw_nics.is_empty() { raw_nics.push(net::local_fallback_nic()); }
+    let mut allowed_ips: HashSet<Ipv4Addr> = HashSet::from([Ipv4Addr::LOCALHOST]);
     let mut nics = Vec::with_capacity(raw_nics.len());
     for nic in raw_nics {
+        if let Ok(ip) = nic.ip.parse::<Ipv4Addr>() { allowed_ips.insert(ip); }
         let url = format!("http://{}:{port}/s/{token}", nic.ip);
         let (qr_size, qr_bits) = qr::encode(&url).ok_or_else(|| {
             tr!("rust_explorer.lan_qr_qr_failed").to_string()
         })?;
         nics.push(NicEndpoint { label: nic.label, url, qr_size, qr_bits });
     }
+
+    let stage_dir = env::temp_dir().join(format!("winrust-lan-{}-{token}", std::process::id()));
+    fs::create_dir_all(&stage_dir).map_err(|e| {
+        trf!("rust_explorer.lan_qr_stage_failed", e)
+    })?;
 
     let session = Arc::new(ShareSession {
         token, title: title.clone(), summary: summary.clone(), save_dir, stage_dir,
@@ -133,24 +170,36 @@ pub fn start(paths: &[PathBuf], save_dir: PathBuf, owner_hwnd: isize) -> Result<
         active_uploads: (Mutex::new(0), Condvar::new()),
         items: Mutex::new(items), pending: Mutex::new(Vec::new()), receipts: Mutex::new(Vec::new()),
         last_save: Mutex::new(None), active_save: (Mutex::new(false), Condvar::new()),
+        shutdown_done: (Mutex::new(false), Condvar::new()),
     });
+    register_session(&session);
     let sess_bg = Arc::clone(&session);
-    let _ = std::thread::Builder::new().name("rx-lan-share".into()).spawn(move || {
+    if let Err(e) = std::thread::Builder::new().name("rx-lan-share".into()).spawn(move || {
         for conn in listener.incoming() {
             if sess_bg.stop.load(Relaxed) { break; }
             let Ok(mut stream) = conn else { continue };
+            let on_allowed_nic = stream.local_addr().ok().is_some_and(|a| match a.ip() {
+                IpAddr::V4(v4) => allowed_ips.contains(&v4),
+                IpAddr::V6(_) => false,
+            });
+            if !on_allowed_nic { continue; }
             if sess_bg.active_conns.fetch_add(1, Relaxed) >= MAX_CONNS {
                 sess_bg.active_conns.fetch_sub(1, Relaxed);
                 let _ = write_simple(&mut stream, "503 Service Unavailable", "text/plain", b"Busy", false);
                 continue;
             }
             let s = Arc::clone(&sess_bg);
-            std::thread::spawn(move || {
+            if std::thread::spawn(move || {
                 handle_client(stream, &s);
                 s.active_conns.fetch_sub(1, Relaxed);
-            });
+            }).is_err() {
+                sess_bg.active_conns.fetch_sub(1, Relaxed);
+            }
         }
-    });
+    }) {
+        session.shutdown();
+        return Err(e.to_string());
+    }
 
     Ok(RunningShare { payload: SharePayload { badge, title, summary, nics }, session })
 }
@@ -178,7 +227,7 @@ fn collect_files(paths: &[PathBuf]) -> (Vec<SharedFile>, bool) {
             } else if md.is_file() {
                 if out.len() >= MAX_FILES { *truncated = true; break; }
                 let size = md.len();
-                out.push(SharedFile { index: out.len(), is_media: is_media(&name), size_text: format_bytes(size), uploaded: false, name, rel_name: rel, full_path: full, size });
+                out.push(SharedFile { index: out.len(), is_media: is_media(&name), size_text: format_bytes(size), name, rel_name: rel, full_path: full, size });
             }
         }
     }
@@ -186,12 +235,13 @@ fn collect_files(paths: &[PathBuf]) -> (Vec<SharedFile>, bool) {
     let mut truncated = false;
     for p in paths {
         if truncated { break; }
-        let Ok(md) = exact::metadata(p) else { continue };
+        let Ok(md) = exact::symlink_metadata(p) else { continue };
+        if is_link_or_junction(p, &md) { continue; }
         if md.is_file() {
             if out.len() >= MAX_FILES { truncated = true; break; }
             let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "file".into());
             let size = md.len();
-            out.push(SharedFile { index: out.len(), is_media: is_media(&name), size_text: format_bytes(size), uploaded: false, rel_name: name.clone(), name, full_path: p.clone(), size });
+            out.push(SharedFile { index: out.len(), is_media: is_media(&name), size_text: format_bytes(size), rel_name: name.clone(), name, full_path: p.clone(), size });
         } else if md.is_dir() {
             let root = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             walk(p, &root, &mut out, &mut truncated);
@@ -228,6 +278,27 @@ mod tests {
         assert_ne!(trunc_run.payload.summary, format!("{MAX_FILES} · 0 B"));
         trunc_run.session.shutdown();
 
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn top_level_junction_is_skipped_by_collect_files_and_is_real_dir() {
+        let dir = env::temp_dir().join(format!("rx-lan-junc-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let target = dir.join("target");
+        let link = dir.join("junction");
+        fs::create_dir_all(&target).unwrap();
+        fs::write(target.join("secret.txt"), b"secret").unwrap();
+        let ok = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J", &link.to_string_lossy(), &target.to_string_lossy()])
+            .status()
+            .is_ok_and(|s| s.success());
+        if ok {
+            assert!(!is_real_dir(&link));
+            let (items, _) = collect_files(std::slice::from_ref(&link));
+            assert!(items.is_empty(), "top-level junction must not be traversed");
+            let _ = fs::remove_dir(&link);
+        }
         let _ = fs::remove_dir_all(&dir);
     }
 }

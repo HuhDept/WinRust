@@ -1,7 +1,7 @@
 //! Pure HTTP/1.1 bidirectional request handling, filename sanitization, byte-range streaming, and staged uploads.
 use std::{
     fs::{self, File},
-    io::{Read, Seek, SeekFrom, Write},
+    io::{self, Read, Seek, SeekFrom, Write},
     net::TcpStream,
     path::Path,
     sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
@@ -9,44 +9,27 @@ use std::{
 };
 use crate::{exact, wm::WM_QR_PENDING};
 use super::{
-    page::{escape_json, render_page, render_state_json},
+    page::{escape_json, percent_decode_utf8, percent_encode_utf8, render_page, render_state_json, sanitize_win_filename},
     session::{PendingUpload, ShareSession, SharedFile, UploadReceipt, UploadState, UploadWorkerGuard, format_bytes, is_media},
-    zip_stream,
+    zip_stream::{self, StoppableWriter},
 };
 
 const MAX_PENDING: usize = 50;
 const MAX_UPLOAD_BYTES: u64 = 512 * 1024 * 1024; // 512 MiB per file
+const MAX_UPLOAD_NAME_UNITS: usize = 200; // leaves room for ` (N)` suffix under Windows' 255-unit limit
 const HEADER_DEADLINE: Duration = Duration::from_secs(10);
 const UPLOAD_DEADLINE: Duration = Duration::from_secs(300);
+const UPLOAD_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
+const UPLOAD_POLL_STEP: Duration = Duration::from_millis(500);
+const DEFAULT_WRITE_TIMEOUT: Duration = Duration::from_secs(15);
 const STREAM_BUF: usize = 256 * 1024;
 
 static UPLOAD_SEQ: AtomicU64 = AtomicU64::new(1);
 
-pub fn percent_decode_utf8(s: &str) -> String {
-    let bytes = s.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            let hx = |b: u8| match b { b'0'..=b'9' => Some(b - b'0'), b'a'..=b'f' => Some(b - b'a' + 10), b'A'..=b'F' => Some(b - b'A' + 10), _ => None };
-            if let (Some(h), Some(l)) = (hx(bytes[i + 1]), hx(bytes[i + 2])) { out.push((h << 4) | l); i += 3; continue; }
-        } else if bytes[i] == b'+' {
-            out.push(b' '); i += 1; continue;
-        }
-        out.push(bytes[i]); i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
 pub fn sanitize_upload_name(raw: &str) -> Option<String> {
     let decoded = percent_decode_utf8(raw);
     let base = decoded.rsplit(['/', '\\']).next().unwrap_or("").trim();
-    let cleaned: String = base.chars().filter(|&c| !c.is_control() && !matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')).collect();
-    let cleaned = cleaned.trim_start().trim_end_matches(['.', ' ']);
-    if cleaned.is_empty() || cleaned == "." || cleaned == ".." { return None; }
-    let stem = cleaned.split('.').next().unwrap_or("").trim_end();
-    if winrust_common::files::is_device_name(stem) { return Some(format!("_{cleaned}")); }
-    Some(cleaned.to_string())
+    sanitize_win_filename(base, MAX_UPLOAD_NAME_UNITS)
 }
 
 fn read_headers(stream: &mut TcpStream) -> Option<(Vec<u8>, usize)> {
@@ -77,6 +60,7 @@ fn strip_session_path<'a>(path: &'a str, token: &str) -> Option<&'a str> {
 
 pub(super) fn handle_client(mut stream: TcpStream, sess: &ShareSession) {
     let _ = stream.set_nodelay(true);
+    let _ = stream.set_write_timeout(Some(DEFAULT_WRITE_TIMEOUT));
     let Some((head_buf, body_start)) = read_headers(&mut stream) else { return };
     let req_txt = String::from_utf8_lossy(&head_buf[..body_start]);
     let mut lines = req_txt.lines();
@@ -105,7 +89,7 @@ pub(super) fn handle_client(mut stream: TcpStream, sess: &ShareSession) {
         let Some(clean_name) = sanitize_upload_name(raw_name) else { let _ = write_simple(&mut stream, "400 Bad Request", "application/json", br#"{"ok":false,"error":"bad name"}"#, false); return; };
         let Some(total_len) = content_len else { let _ = write_simple(&mut stream, "411 Length Required", "application/json", br#"{"ok":false,"error":"no length"}"#, false); return; };
         if total_len > MAX_UPLOAD_BYTES { let _ = write_simple(&mut stream, "413 Payload Too Large", "application/json", br#"{"ok":false,"error":"too large"}"#, false); return; }
-        if sess.pending.lock().unwrap().len() >= MAX_PENDING { let _ = write_simple(&mut stream, "429 Too Many Requests", "application/json", br#"{"ok":false,"error":"queue full"}"#, false); return; }
+        if sess.pending.lock().unwrap_or_else(|e| e.into_inner()).len() >= MAX_PENDING { let _ = write_simple(&mut stream, "429 Too Many Requests", "application/json", br#"{"ok":false,"error":"queue full"}"#, false); return; }
         if !sess.try_reserve_staged(total_len) { let _ = write_simple(&mut stream, "507 Insufficient Storage", "application/json", br#"{"ok":false,"error":"staging quota full"}"#, false); return; }
         if expect_100 { let _ = stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n"); }
         handle_upload(&mut stream, sess, &clean_name, total_len, &head_buf[body_start..]);
@@ -129,14 +113,14 @@ pub(super) fn handle_client(mut stream: TcpStream, sess: &ShareSession) {
         return;
     }
     if sub == "all.zip" {
-        let items = sess.items.lock().unwrap().clone();
+        let items = sess.items.lock().unwrap_or_else(|e| e.into_inner()).clone();
         if items.is_empty() { let _ = write_simple(&mut stream, "404 Not Found", "text/plain", b"Not Found", head_only); }
         else { let _ = zip_stream::serve_zip(&mut stream, &items, &sess.save_dir, head_only, &sess.stop); }
         return;
     }
     if let Some(rest) = sub.strip_prefix("file/")
         && let Ok(idx) = rest.parse::<usize>()
-        && let Some(item) = sess.items.lock().unwrap().get(idx).cloned()
+        && let Some(item) = sess.items.lock().unwrap_or_else(|e| e.into_inner()).get(idx).cloned()
     {
         let inline = query.split('&').any(|kv| kv == "inline=1");
         let _ = serve_file_range(&mut stream, &item, range_hdr.as_deref(), inline, head_only, &sess.stop);
@@ -144,6 +128,9 @@ pub(super) fn handle_client(mut stream: TcpStream, sess: &ShareSession) {
     }
     let _ = write_simple(&mut stream, "404 Not Found", "text/plain", b"Not Found", head_only);
 }
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum UploadFail { Timeout, Io, Stopped }
 
 fn handle_upload(stream: &mut TcpStream, sess: &ShareSession, clean_name: &str, total_len: u64, initial_body: &[u8]) {
     let _worker = UploadWorkerGuard::enter(sess);
@@ -159,59 +146,67 @@ fn handle_upload(stream: &mut TcpStream, sess: &ShareSession, clean_name: &str, 
         }
     };
     let deadline = Instant::now() + UPLOAD_DEADLINE;
-    let (mut written, mut failed) = (0u64, false);
+    let mut last_progress = Instant::now();
+    let (mut written, mut fail) = (0u64, None);
     if !initial_body.is_empty() {
         let take = (initial_body.len() as u64).min(total_len) as usize;
-        if file.write_all(&initial_body[..take]).is_err() { failed = true; } else { written += take as u64; }
+        if file.write_all(&initial_body[..take]).is_err() { fail = Some(UploadFail::Io); } else { written += take as u64; }
     }
     let mut buf = vec![0u8; STREAM_BUF];
-    while !failed && written < total_len && !sess.stop.load(Relaxed) {
+    while fail.is_none() && written < total_len {
+        if sess.stop.load(Relaxed) { fail = Some(UploadFail::Stopped); break; }
         let rem = deadline.saturating_duration_since(Instant::now());
-        if rem.is_zero() { failed = true; break; }
-        let _ = stream.set_read_timeout(Some(rem.min(Duration::from_secs(30))));
+        if rem.is_zero() || last_progress.elapsed() >= UPLOAD_IDLE_TIMEOUT { fail = Some(UploadFail::Timeout); break; }
+        let _ = stream.set_read_timeout(Some(rem.min(UPLOAD_POLL_STEP)));
         let want = ((total_len - written) as usize).min(buf.len());
         match stream.read(&mut buf[..want]) {
-            Ok(0) | Err(_) => { failed = true; break; }
+            Ok(0) => { fail = Some(UploadFail::Timeout); break; }
             Ok(n) => {
-                if file.write_all(&buf[..n]).is_err() { failed = true; break; }
+                if file.write_all(&buf[..n]).is_err() { fail = Some(UploadFail::Io); break; }
                 written += n as u64;
+                last_progress = Instant::now();
             }
+            Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => continue,
+            Err(_) => { fail = Some(UploadFail::Timeout); break; }
         }
     }
-    let _ = file.flush();
+    if fail.is_none() && file.flush().is_err() { fail = Some(UploadFail::Io); }
     drop(file);
 
-    if failed || written != total_len || sess.stop.load(Relaxed) {
+    if let Some(reason) = fail.or_else(|| sess.stop.load(Relaxed).then_some(UploadFail::Stopped)).or_else(|| (written != total_len).then_some(UploadFail::Timeout)) {
         sess.release_staged(total_len);
         let _ = fs::remove_file(&staged_path);
-        let _ = write_simple(stream, "408 Request Timeout", "application/json", br#"{"ok":false}"#, false);
+        let status = match reason {
+            UploadFail::Stopped => "503 Service Unavailable",
+            UploadFail::Io => "500 Internal Server Error",
+            UploadFail::Timeout => "408 Request Timeout",
+        };
+        let _ = write_simple(stream, status, "application/json", br#"{"ok":false}"#, false);
         return;
     }
 
     let size_text = format_bytes(total_len);
     {
-        let mut pend = sess.pending.lock().unwrap();
+        let mut pend = sess.pending.lock().unwrap_or_else(|e| e.into_inner());
         if sess.stop.load(Relaxed) || pend.len() >= MAX_PENDING {
+            let stopped = sess.stop.load(Relaxed);
             drop(pend);
             sess.release_staged(total_len);
             let _ = fs::remove_file(&staged_path);
-            let _ = write_simple(stream, "429 Too Many Requests", "application/json", br#"{"ok":false}"#, false);
+            let status = if stopped { "503 Service Unavailable" } else { "429 Too Many Requests" };
+            let _ = write_simple(stream, status, "application/json", br#"{"ok":false}"#, false);
             return;
         }
-        pend.push(PendingUpload {
-            id, name: clean_name.to_string(), size: total_len, size_text: size_text.clone(), staged_path,
-        });
+        pend.push(PendingUpload { id, name: clean_name.to_string(), size: total_len, size_text, staged_path });
     }
-    sess.receipts.lock().unwrap().push(UploadReceipt {
-        id, name: clean_name.to_string(), size: size_text, state: UploadState::Pending,
-    });
+    sess.receipts.lock().unwrap_or_else(|e| e.into_inner()).push(UploadReceipt { id, state: UploadState::Pending });
     sess.post_qr(WM_QR_PENDING);
 
     let resp = format!(r#"{{"ok":true,"id":{id},"state":"pending"}}"#);
     let _ = write_simple(stream, "200 OK", "application/json; charset=utf-8", resp.as_bytes(), false);
 }
 
-fn write_response(stream: &mut TcpStream, status: &str, ct: &str, extra_hdr: &str, body: &[u8], head_only: bool) -> std::io::Result<()> {
+fn write_response(stream: &mut TcpStream, status: &str, ct: &str, extra_hdr: &str, body: &[u8], head_only: bool) -> io::Result<()> {
     let hdr = format!(
         "HTTP/1.1 {status}\r\nContent-Type: {ct}\r\nContent-Length: {}\r\nX-Content-Type-Options: nosniff\r\n{extra_hdr}Cache-Control: no-store\r\nConnection: close\r\n\r\n",
         body.len()
@@ -221,7 +216,7 @@ fn write_response(stream: &mut TcpStream, status: &str, ct: &str, extra_hdr: &st
     Ok(())
 }
 
-pub(super) fn write_simple(stream: &mut TcpStream, status: &str, ct: &str, body: &[u8], head_only: bool) -> std::io::Result<()> {
+pub(super) fn write_simple(stream: &mut TcpStream, status: &str, ct: &str, body: &[u8], head_only: bool) -> io::Result<()> {
     write_response(stream, status, ct, "", body, head_only)
 }
 
@@ -239,15 +234,6 @@ pub fn parse_range(hdr: &str, total: u64) -> Option<(u64, u64)> {
     } else { None }
 }
 
-pub(super) fn percent_encode_utf8(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() * 2);
-    for &b in s.as_bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') { out.push(b as char); }
-        else { out.push_str(&format!("%{b:02X}")); }
-    }
-    out
-}
-
 fn guess_mime(name: &str) -> &'static str {
     match Path::new(name).extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase().as_str() {
         "jpg" | "jpeg" => "image/jpeg", "png" => "image/png", "gif" => "image/gif", "webp" => "image/webp",
@@ -257,9 +243,12 @@ fn guess_mime(name: &str) -> &'static str {
     }
 }
 
-fn serve_file_range(stream: &mut TcpStream, item: &SharedFile, range_hdr: Option<&str>, inline: bool, head_only: bool, stop: &AtomicBool) -> std::io::Result<()> {
-    let mut f = exact::File::open(&item.full_path)?;
-    let total = f.metadata()?.len();
+fn serve_file_range(stream: &mut TcpStream, item: &SharedFile, range_hdr: Option<&str>, inline: bool, head_only: bool, stop: &AtomicBool) -> io::Result<()> {
+    let (mut f, total) = match exact::File::open(&item.full_path).and_then(|f| f.metadata().map(|m| (f, m.len()))) {
+        Ok(pair) => pair,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return write_simple(stream, "404 Not Found", "text/plain", b"Not Found", head_only),
+        Err(_) => return write_simple(stream, "500 Internal Server Error", "text/plain", b"File Unavailable", head_only),
+    };
     let (status, start, end) = match range_hdr {
         Some(h) => match parse_range(h, total) {
             Some((s, e)) => ("206 Partial Content", s, e),
@@ -277,7 +266,8 @@ fn serve_file_range(stream: &mut TcpStream, item: &SharedFile, range_hdr: Option
     );
     if status.starts_with("206") { hdr.push_str(&format!("Content-Range: bytes {start}-{end}/{total}\r\n")); }
     hdr.push_str("\r\n");
-    stream.write_all(hdr.as_bytes())?;
+    let mut sw = StoppableWriter::new(stream, stop);
+    sw.write_all(hdr.as_bytes())?;
     if head_only || len == 0 { return Ok(()); }
     f.seek(SeekFrom::Start(start))?;
     let (mut rem, mut buf) = (len, vec![0u8; STREAM_BUF]);
@@ -285,7 +275,7 @@ fn serve_file_range(stream: &mut TcpStream, item: &SharedFile, range_hdr: Option
         let want = (rem as usize).min(buf.len());
         let n = f.read(&mut buf[..want])?;
         if n == 0 { break; }
-        stream.write_all(&buf[..n])?;
+        sw.write_all(&buf[..n])?;
         rem -= n as u64;
     }
     Ok(())
@@ -313,6 +303,11 @@ mod tests {
         assert_eq!(sanitize_upload_name(".."), None);
         assert_eq!(sanitize_upload_name("   "), None);
         assert_eq!(escape_json("</script>\"'"), "\\u003c/script>\\\"'");
+
+        let long = format!("{}.txt", "a".repeat(300));
+        let capped = sanitize_upload_name(&long).unwrap();
+        assert!(capped.encode_utf16().count() <= MAX_UPLOAD_NAME_UNITS);
+        assert!(capped.ends_with(".txt"));
     }
 
     #[test]
@@ -405,6 +400,14 @@ mod tests {
         assert!(outcome.error.is_none());
         assert_eq!(fs::read(dir.join("手机.txt")).unwrap(), body);
         assert_eq!(running.session.staged_bytes.load(Relaxed), 0);
+
+        // 6. Missing shared file returns HTTP 404 instead of closing with 0 bytes
+        fs::remove_file(dir.join("seed.bin")).unwrap();
+        let mut s_gone = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        write!(s_gone, "GET {path}/file/0 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n").unwrap();
+        let mut gone_resp = String::new();
+        s_gone.read_to_string(&mut gone_resp).unwrap();
+        assert!(gone_resp.starts_with("HTTP/1.1 404 Not Found"));
 
         running.session.shutdown();
         assert!(!stage_dir.exists());
