@@ -247,6 +247,15 @@ pub(crate) unsafe fn open_on(m: windows_sys::Win32::Graphics::Gdi::HMONITOR) -> 
 
 pub(crate) fn current_hwnd() -> Option<HWND> { let h = FH.get(); (!h.is_null() && FLY.get().is_some()).then_some(h) }
 
+/// The keyboard hook runs on another thread. Ask only the current Start
+/// window to close so its focus retry timer cannot steal the next shortcut.
+pub(crate) unsafe fn dismiss_start_for_shortcut() {
+    let hw = START_HW.load(Acquire) as HWND;
+    if !hw.is_null() {
+        PostMessageW(hw, wnd::FLY_DISMISS, 0, 0);
+    }
+}
+
 #[cfg(test)]
 pub(crate) fn start_hwnd() -> HWND { START_HW.load(Acquire) as HWND }
 

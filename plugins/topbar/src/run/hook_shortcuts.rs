@@ -268,12 +268,15 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool, lower_il
     if is(Action::SearchRun) {
         if first_press(&WIN_HELD, k.vkCode, down0) {
             eat_win();
+            crate::fly::dismiss_start_for_shortcut();
             run_box();
         }
         return true;
     }
     // Win+S / Win+Q: our search card when it runs (rust-search switches Windows' own search off, so they opened nothing)
     if is(Action::SearchWinS) || matches_win_q_fallback(&sc::cached_table(), cur, k.vkCode) {
+        // Also dismiss Start when Windows handles the search shortcut.
+        if down0 { crate::fly::dismiss_start_for_shortcut(); }
         let h = launcher_hwnd();
         if !h.is_null() {
             if first_press(&WIN_HELD, k.vkCode, down0) {
