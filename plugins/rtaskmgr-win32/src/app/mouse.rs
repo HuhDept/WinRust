@@ -88,7 +88,7 @@ impl App {
         let row = ui.rows.get(row)?;
         let p = lay.col_at(x)?;
         let c = lay.cols[p];
-        if ui.page == Page::Processes && c == columns(ui.page).len() - 1 && !row.tip.is_empty() {
+        if ui.page == Page::Processes && c == SUSPICIOUS_COL && !row.tip.is_empty() {
             return Some(row.tip.clone());
         }
         let text = row.cells.get(c).filter(|t| !t.is_empty())?;

@@ -219,7 +219,7 @@ impl App {
                         g.icon(if ico != 0 { ico } else { d.res.generic_icon }, x, y + (row_h - sz) / 2, sz);
                     }
                     g.text(R::new(cell.l + name_x(g, page, row), y, inner.r, y + row_h), text, Font::Compact, tc);
-                } else if page == Page::Processes && ci == cols.len() - 1 && row.sev > 0 {
+                } else if page == Page::Processes && ci == SUSPICIOUS_COL && row.sev > 0 {
                     let col = match row.sev {
                         3 => th.bad,
                         2 => th.warn,

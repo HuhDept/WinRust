@@ -92,6 +92,13 @@ pub struct GpuState {
     pub series: GpuSeries,
 }
 
+impl GpuState {
+    /// Bytes of memory of its own.
+    pub fn vram(&self) -> u64 {
+        self.adapter.dedicated.max(self.reg.vram)
+    }
+}
+
 /// Один физический диск: сведения и ряды.
 pub struct DiskState {
     pub number: u32,
@@ -187,6 +194,8 @@ pub struct Data {
     pub want_gpu_temp: bool,
     /// The Performance page is on the screen; otherwise the disks are left alone.
     pub want_disk_temps: bool,
+    /// Whether the GPU memory of the processes is on the screen.
+    pub want_gpu_mem: bool,
     /// °C by disk number; a disk without a sensor is not in it.
     pub disk_temps: HashMap<u32, f32>,
     /// Есть ли замер счётчиков процессоров с прошлого такта.
@@ -236,6 +245,7 @@ impl Data {
                 moved: HashMap::new(),
                 young: vec![],
                 perf: None,
+                want_gpu_mem: false,
                 prev: Instant::now(),
                 cpu: Default::default(),
                 slow: Default::default(),
@@ -286,6 +296,7 @@ impl Data {
             disk_meta: HashMap::new(),
             want_gpu_temp: false,
             want_disk_temps: false,
+            want_gpu_mem: false,
             disk_temps: HashMap::new(),
             cpu_has_prev: false,
             dpc_pct: 0.0,

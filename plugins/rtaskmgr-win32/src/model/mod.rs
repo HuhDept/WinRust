@@ -65,6 +65,7 @@ pub enum Metric {
     Disk,
     Net,
     Gpu,
+    GpuMem,
 }
 
 const fn col(title: &'static str, w: f64, align: Align) -> Col {
@@ -73,6 +74,11 @@ const fn col(title: &'static str, w: f64, align: Align) -> Col {
 const fn mcol(title: &'static str, m: Metric) -> Col {
     Col { title, w: 84.0, align: Align::Right, metric: Some(m) }
 }
+
+/// Columns of the Processes page.
+pub const GPU_COL: usize = 6;
+pub const SUSPICIOUS_COL: usize = 7;
+pub const GPU_MEM_COL: usize = 8;
 
 pub fn columns(p: Page) -> Vec<Col> {
     use Align::*;
@@ -87,6 +93,7 @@ pub fn columns(p: Page) -> Vec<Col> {
             Col { w: 120.0, ..mcol(tr!("rtaskmgr.network"), Net) }, // the header holds a speed, not a percent
             mcol("GPU", Gpu),
             col(tr!("rtaskmgr.suspicious"), 140.0, Left),
+            Col { w: 120.0, ..mcol(tr!("rtaskmgr.gpu_memory"), GpuMem) }, // last: the saved settings hold the numbers of the columns
         ],
         Page::Users => vec![
             col(tr!("rtaskmgr.user"), 270.0, Left),
@@ -147,6 +154,15 @@ pub fn fmt_cpu(v: f32) -> String {
 pub fn fmt_mem_ru(b: u64) -> String {
     let mb = b as f64 / 1_048_576.0;
     if mb >= 1000.0 { trf!("rtaskmgr.mb_2", { let g = group_thousands(mb as u64); if dot!() { g } else { g.replace(',', " ") } }) } else if mb >= 100.0 { trf!("rtaskmgr.mb_2", dec(mb, 0)) } else { trf!("rtaskmgr.mb_2", dec(mb, 1)) }
+}
+
+/// Unknown until the first reading, and where Windows does not count it.
+pub fn fmt_gpu_mem(b: Option<u64>) -> String {
+    match b {
+        None => "—".into(),
+        Some(0) => trf!("rtaskmgr.mb_2", 0),
+        Some(b) => fmt_mem_ru(b),
+    }
 }
 
 pub fn fmt_disk_ru(bps: f64) -> String {
@@ -355,6 +371,19 @@ mod tests {
         for p in [Page::Processes, Page::Users, Page::Details, Page::Services, Page::Startup, Page::History, Page::Rules] {
             assert!(default_sort(p).0 < columns(p).len(), "{p:?}");
         }
+    }
+
+    #[test]
+    fn gpu_memory_is_added_up_for_a_program_and_unknown_until_it_is_read() {
+        let mut d = idle(3, 2, false); // 4 and 12 are one program, 8 is another
+        assert_eq!([GPU_COL, SUSPICIOUS_COL, GPU_MEM_COL].map(|c| columns(Page::Processes)[c].title), ["GPU", "Подозрительное", "Память GPU"]);
+        let cells = |d: &Data| {
+            let rows = build_rows(d, &BuildCtx { page: Page::Processes, search: "", expanded: &HashSet::new(), sort: (GPU_MEM_COL, true) });
+            rows.into_iter().filter(|r| !r.header).map(|r| (r.pids, r.cells[GPU_MEM_COL].clone())).collect::<Vec<_>>()
+        };
+        assert!(cells(&d).iter().all(|c| c.1 == "—"));
+        d.sample.gpu_mem_by_pid = Some([(4, 300 << 20), (12, 200 << 20)].into());
+        assert_eq!(cells(&d), [(vec![4, 12], "500 МБ".to_string()), (vec![8], "0 МБ".to_string())]);
     }
 
     #[test]

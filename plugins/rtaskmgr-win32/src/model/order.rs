@@ -2,17 +2,31 @@
 //! A column keeps its index in `columns()` everywhere else (cells, sort keys, widths); only painting and hit-testing
 //! go through this list. The first column (the name, with the icon and the tree) always stays first and shown.
 
+use super::{GPU_COL, GPU_MEM_COL, Page, columns};
+
 /// (index in `columns()`, shown), left to right. A hidden column keeps its place for when it is shown again.
 pub type Order = Vec<(usize, bool)>;
 
 /// The saved order made whole for a page of `n` columns: unknown and repeated ones dropped, missing ones (added by a
 /// newer version) appended as shown.
-pub fn whole(saved: Option<&Order>, n: usize) -> Order {
+fn whole(saved: Option<&Order>, n: usize) -> Order {
     let mut out: Order = (n > 0).then_some((0, true)).into_iter().collect();
     for &(c, on) in saved.into_iter().flatten().chain((0..n).map(|c| (c, true)).collect::<Order>().iter()) {
         if c < n && !out.iter().any(|x| x.0 == c) {
             out.push((c, on));
         }
+    }
+    out
+}
+
+/// The columns of `page` as they were saved. "GPU memory" waits next to "GPU", hidden: the other columns fill the window, and
+/// it has a counter of its own.
+pub fn for_page(saved: Option<&Order>, page: Page) -> Order {
+    let mut out = whole(saved, columns(page).len());
+    if page == Page::Processes && !saved.is_some_and(|s| s.iter().any(|x| x.0 == GPU_MEM_COL)) {
+        out.retain(|x| x.0 != GPU_MEM_COL);
+        let at = out.iter().position(|x| x.0 == GPU_COL).map_or(out.len(), |i| i + 1);
+        out.insert(at, (GPU_MEM_COL, false));
     }
     out
 }
@@ -74,6 +88,17 @@ mod tests {
         // out of range and repeated ones go, the missing 1 comes at the end, the name returns to the front and is shown
         assert_eq!(whole(Some(&parse("3,-0,9,-2,3")), 4), [(0, true), (3, true), (2, false), (1, true)]);
         assert!(whole(Some(&parse("1,2")), 0).is_empty());
+    }
+
+    #[test]
+    fn gpu_memory_starts_hidden_next_to_the_gpu() {
+        let first = for_page(None, Page::Processes);
+        assert_eq!(render(&first), "0,1,2,3,4,5,6,-8,7");
+        assert_eq!(render(&for_page(Some(&parse("0,6,-1,2,3,4,5,7")), Page::Processes)), "0,6,-8,-1,2,3,4,5,7"); // saved by an older version
+        let mut on = first;
+        toggle(&mut on, GPU_MEM_COL);
+        assert_eq!(for_page(Some(&parse(&render(&on))), Page::Processes), on);
+        assert_eq!(for_page(None, Page::Users), whole(None, columns(Page::Users).len()));
     }
 
     #[test]

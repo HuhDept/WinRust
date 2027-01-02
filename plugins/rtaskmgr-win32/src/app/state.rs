@@ -52,7 +52,7 @@ impl Ui {
             hold: None,
             hover_list: false,
             expanded: HashSet::new(),
-            sorts: HashMap::from([(Page::Processes, (cfg.sort.min(7), cfg.desc))]),
+            sorts: HashMap::from([(Page::Processes, (cfg.sort.min(columns(Page::Processes).len() - 1), cfg.desc))]),
             search: String::new(),
             search_open: false,
             speed_action_focus: false,

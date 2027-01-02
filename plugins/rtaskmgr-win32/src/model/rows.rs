@@ -1,6 +1,6 @@
 use crate::{data::*, suspect};
 use std::collections::HashMap;
-use super::{Row, dec, fmt_cpu, fmt_disk_ru, fmt_mem_ru, fmt_net_ru};
+use super::{Row, dec, fmt_cpu, fmt_disk_ru, fmt_gpu_mem, fmt_mem_ru, fmt_net_ru};
 
 /// Описание/имя для отображения: описание файла, если известно, иначе имя без «.exe».
 pub(super) fn friendly(d: &Data, p: &Proc) -> String {
@@ -67,6 +67,7 @@ pub(super) fn proc_row(d: &Data, key: String, depth: u8, name: String, members: 
     let disk: f64 = members.iter().map(|p| p.disk).sum();
     let net: f64 = members.iter().map(|p| p.net).sum();
     let gpu: f32 = members.iter().map(|p| p.gpu).fold(0.0, f32::max);
+    let gpu_mem = d.sample.gpu_mem_by_pid.as_ref().map(|m| members.iter().filter_map(|p| m.get(&p.pid)).sum::<u64>());
     let sev = members.iter().flat_map(|p| p.reasons.iter()).map(|r| r.sev).max().unwrap_or(0);
     let status = if members.iter().all(|p| d.suspended.contains(&p.pid)) {
         tr!("rtaskmgr.suspended")
@@ -82,9 +83,9 @@ pub(super) fn proc_row(d: &Data, key: String, depth: u8, name: String, members: 
         expandable,
         expanded,
         icon_path: members.iter().find_map(|p| p.exe.clone()),
-        cells: vec![name, status.into(), fmt_cpu(cpu), fmt_mem_ru(mem), fmt_disk_ru(disk), fmt_net_ru(net, etw), if gpu >= 0.05 { format!("{}%", dec(gpu as f64, 0)) } else { "0%".into() }, suspect::label(sev).to_string()],
-        heat: vec![None, None, Some((cpu as f64, 40.0)), Some((mem as f64, 1.5e9)), Some((disk, 5e6)), Some((net, 5e6)), Some((gpu as f64, 40.0)), None],
-        sortv: vec![f64::NAN, f64::NAN, tenths(cpu as f64), shown_mem(mem), tenths(disk / 1_048_576.0), tenths(net * 8.0 / 1e6), (gpu as f64).round(), sev as f64],
+        cells: vec![name, status.into(), fmt_cpu(cpu), fmt_mem_ru(mem), fmt_disk_ru(disk), fmt_net_ru(net, etw), if gpu >= 0.05 { format!("{}%", dec(gpu as f64, 0)) } else { "0%".into() }, suspect::label(sev).to_string(), fmt_gpu_mem(gpu_mem)],
+        heat: vec![None, None, Some((cpu as f64, 40.0)), Some((mem as f64, 1.5e9)), Some((disk, 5e6)), Some((net, 5e6)), Some((gpu as f64, 40.0)), None, gpu_mem.map(|b| (b as f64, 4e9))],
+        sortv: vec![f64::NAN, f64::NAN, tenths(cpu as f64), shown_mem(mem), tenths(disk / 1_048_576.0), tenths(net * 8.0 / 1e6), (gpu as f64).round(), sev as f64, gpu_mem.map_or(f64::NAN, shown_mem)],
         sev,
         tip: tip_for(members, members.len() > 1),
         pids: members.iter().map(|p| p.pid).collect(),

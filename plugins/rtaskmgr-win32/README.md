@@ -32,3 +32,6 @@ right to move its column. The first column always stays in place. **Reset
 columns** brings back the page's default columns, order, and widths. Each page
 remembers its own columns in `%APPDATA%\rtaskmgr\settings.ini`, and a CSV export
 contains the columns shown.
+
+**GPU memory** on the Processes page is hidden at first. It shows how much of the
+graphics card's own memory each program uses.
