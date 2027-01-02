@@ -149,6 +149,7 @@ pub(crate) unsafe fn mod_got(h: HWND, got: ModGot) {
         ModResult::Ready { text, perms } => (text, perms),
     };
     let mark = if checked { tr!("rust_search.checked_by_a_winrust_moderator") } else { tr!("rust_search.not_checked_by_a_moderator") };
+    let ask_twice = script::needs_second_ask(checked, &perms);
     let body = if let Some(perms) = perms {
         let perms = perms.describe();
         let head = |k| script::header(&text, k).unwrap_or("").to_string();
@@ -169,6 +170,10 @@ pub(crate) unsafe fn mod_got(h: HWND, got: ModGot) {
     let updating = mods::installed(&file);
     let ask = if updating { trf!("rust_search.update_the_mod", file = file, mark = mark, body = body) } else { trf!("rust_search.install_the_mod", file = file, mark = mark, body = body) };
     if ask_box(h, &ask, MB_YESNO | if checked { MB_ICONQUESTION } else { MB_ICONWARNING }) != IDYES {
+        return;
+    }
+    // Unverified and able to read what the user has: one click next to a warning is not enough.
+    if ask_twice && ask_box(h, &ask, MB_YESNO | MB_ICONWARNING) != IDYES {
         return;
     }
     match mods::install(&file, &text) {
