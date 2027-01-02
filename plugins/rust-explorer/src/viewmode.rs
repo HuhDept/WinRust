@@ -168,6 +168,7 @@ mod tests {
             assert!(range.contains(&id), "{id} must stay inside FIRST..=NTFS_MARKS");
         }
         const { assert!(NTFS_MARKS < ownstyle::FIRST, "View menu ids must stay below ownstyle::FIRST") };
+        const { assert!(NTFS_MARKS < date_format::FIRST, "The NTFS switch must not share an id with the date-format submenu") };
         const { assert!(FIRST >= 100, "View menu ids must not collide with folder menu ids 1..=99") };
     }
 }
