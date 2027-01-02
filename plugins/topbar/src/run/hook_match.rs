@@ -35,41 +35,41 @@ pub(super) fn touchpad_search_tap(mods: u32) -> bool {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum TouchpadGesture { Search, ShowDesktop, TaskView }
+pub(super) enum InjectedChord { Search, ShowDesktop, TaskView, Snip(u32) }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum InjectedAction { Pass, Swallow, Trigger(TouchpadGesture), MaskWinRelease }
+pub(super) enum InjectedAction { Pass, Swallow, Trigger(InjectedChord), MaskWinRelease }
 
-/// Matches synthetic Win chords Windows' Precision Touchpad driver injects for multi-finger gestures:
-/// 3/4-finger tap (`Win+Ctrl+Shift+F22`), swipe down (`Win+D`), and swipe up (`Win+Tab` when Explorer is absent).
-pub(super) fn match_touchpad_gesture(
-    vk: u32,
-    mods: u32,
-    remote_fg: bool,
-    explorer_up: bool,
-) -> Option<TouchpadGesture> {
-    if remote_fg {
-        return None;
+/// Remote-control software delivers the host's keyboard as injected input. Only take the
+/// configured Win snip chord, never plain typing or keys for a nested viewer.
+pub(super) fn match_injected_chord(
+    vk: u32, mods: u32, remote_fg: bool, explorer_up: bool, snip: sc::Shortcut,
+) -> Option<InjectedChord> {
+    // Injected Print Screen has separate ownership rules for Surface and third-party tools.
+    if remote_fg || vk == VK_SNAPSHOT as u32 { return None; }
+    if mods & sc::MOD_WIN != 0 && snip.matches(mods, vk) {
+        return Some(InjectedChord::Snip(vk));
     }
+    // Precision Touchpad tap (Search), swipe down (Desktop) and swipe up (Task View).
     if vk == VK_F22 as u32 && touchpad_search_tap(mods) {
-        Some(TouchpadGesture::Search)
+        Some(InjectedChord::Search)
     } else if vk == b'D' as u32 && mods == sc::MOD_WIN {
-        Some(TouchpadGesture::ShowDesktop)
+        Some(InjectedChord::ShowDesktop)
     } else if vk == VK_TAB as u32 && mods == sc::MOD_WIN && !explorer_up {
-        Some(TouchpadGesture::TaskView)
+        Some(InjectedChord::TaskView)
     } else {
         None
     }
 }
 
-/// Tracks the held key and Win-release masking for injected Precision Touchpad gestures so repeats do not re-fire,
+/// Tracks the held key and Win-release masking for injected Win chords so repeats do not re-fire,
 /// matching key-ups are swallowed even if Win releases first, and the injected Win release does not open stock Start.
 pub(super) fn step_injected_gesture(
     swallowed: &AtomicU32,
     mask_win: &AtomicBool,
     vk: u32,
     down: bool,
-    gesture: Option<TouchpadGesture>,
+    gesture: Option<InjectedChord>,
 ) -> InjectedAction {
     let is_win = matches!(vk as u16, VK_LWIN | VK_RWIN);
     if !down {
