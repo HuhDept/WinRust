@@ -295,9 +295,15 @@ fn tools_of(row: Row) -> Option<script::Ctx> {
 
 fn hit_at(x: i32, y: i32) -> Option<Hit> {
     let s = ss(|s| s.scale);
-    let (x, y) = ((x as f32 / s) as i32, (y as f32 / s) as i32);
+    pick(hits(), (x as f32 / s) as i32, (y as f32 / s) as i32)
+}
+
+/// What is under the logical point. A card and its buttons count inside the grid only: the part of a card that is scrolled
+/// under the header or the footer cannot be seen there.
+fn pick(hits: Vec<((i32, i32, i32, i32), Hit)>, x: i32, y: i32) -> Option<Hit> {
     let in_grid = (GRID_TOP..SH - FOOT_H).contains(&y);
-    hits().into_iter().rev().find(|((l, t, r, b), h)| x >= *l && x < *r && y >= *t && y < *b && (in_grid || !matches!(h, Hit::Card(_) | Hit::Button(_)))).map(|(_, h)| h)
+    let on_card = |h: &Hit| matches!(h, Hit::Card(_) | Hit::Button(_) | Hit::Update(_) | Hit::Logs(_) | Hit::Settings(_));
+    hits.into_iter().rev().find(|((l, t, r, b), h)| x >= *l && x < *r && y >= *t && y < *b && (in_grid || !on_card(h))).map(|(_, h)| h)
 }
 
 
@@ -324,6 +330,35 @@ mod tests {
         assert_eq!(at(l - 4, t - 4), None);
         ss(|s| s.list = Some(Some(vec![])));
         assert_eq!(at((l + r) / 2, (t + b) / 2), None);
+    }
+
+    #[test]
+    fn buttons_of_a_card_under_the_header_leave_the_tabs_alone() {
+        let tab = (SIDE + TAB_W + 10, 130, SIDE + 2 * TAB_W + 10, 166);
+        let (mut shared, mut in_grid) = (0, 0);
+        for scroll in 0..CARD_H {
+            let card = card_rect(0, scroll);
+            for upd in [false, true] {
+                let hits = vec![(tab, Hit::Tab(1)), (card, Hit::Card(0)), (button_rect(card), Hit::Button(0)), (update_rect(card), Hit::Update(0)),
+                    (tool_rect(card, 0, upd), Hit::Logs(0)), (tool_rect(card, 1, upd), Hit::Settings(0))];
+                for &((l, t, r, b), h) in &hits[2..] {
+                    let x = (l + r) / 2;
+                    for y in t..b {
+                        let on_tab = x >= tab.0 && x < tab.2 && y >= tab.1 && y < tab.3;
+                        if on_tab {
+                            shared += 1;
+                            assert_eq!(pick(hits.clone(), x, y), Some(Hit::Tab(1)), "scrolled by {scroll}, {h:?} at {x},{y}");
+                        } else if y < GRID_TOP {
+                            assert_eq!(pick(hits.clone(), x, y), None, "scrolled by {scroll}, {h:?} at {x},{y}");
+                        } else if h == Hit::Logs(0) && !upd && y < SH - FOOT_H {
+                            in_grid += 1;
+                            assert_eq!(pick(hits.clone(), x, y), Some(h));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(shared > 0 && in_grid > 0, "a card's buttons do pass under the tabs, and work in the grid");
     }
 
     #[test]
