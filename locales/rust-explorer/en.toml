@@ -524,7 +524,6 @@
 "rust_explorer.of_files_2" = "{} of {} files"
 "rust_explorer.parent_folders" = "Parent folders"
 "rust_explorer.verifying_the_copy_before_removing_the_o" = "Verifying the copy before removing the original"
-
 "rust_explorer.folder_name_only_in_title" = "Folder name only in title bar"
 "rust_explorer.quick_app_extensions" = "App extensions"
 "rust_explorer.quick_cloud_storage" = "Cloud storage"
@@ -568,3 +567,7 @@
 "rust_explorer.lan_qr_reject" = "Reject"
 "rust_explorer.lan_qr_copy" = "Copy"
 "rust_explorer.lan_qr_open" = "Open"
+"rust_explorer.file_description" = "File description"
+"rust_explorer.company" = "Company"
+"rust_explorer.product_name" = "Product name"
+"rust_explorer.file_version" = "File version"

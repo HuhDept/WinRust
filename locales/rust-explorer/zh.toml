@@ -568,3 +568,7 @@
 "rust_explorer.lan_qr_reject" = "拒绝"
 "rust_explorer.lan_qr_copy" = "复制"
 "rust_explorer.lan_qr_open" = "打开"
+"rust_explorer.file_description" = "文件描述"
+"rust_explorer.company" = "公司"
+"rust_explorer.product_name" = "产品名称"
+"rust_explorer.file_version" = "文件版本"

@@ -568,3 +568,7 @@
 "rust_explorer.lan_qr_reject" = "Odmítnout"
 "rust_explorer.lan_qr_copy" = "Kopírovat"
 "rust_explorer.lan_qr_open" = "Otevřít"
+"rust_explorer.file_description" = "Popis souboru"
+"rust_explorer.company" = "Společnost"
+"rust_explorer.product_name" = "Název produktu"
+"rust_explorer.file_version" = "Verze souboru"

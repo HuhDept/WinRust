@@ -568,3 +568,7 @@
 "rust_explorer.lan_qr_reject" = "رفض"
 "rust_explorer.lan_qr_copy" = "نسخ"
 "rust_explorer.lan_qr_open" = "فتح"
+"rust_explorer.file_description" = "وصف الملف"
+"rust_explorer.company" = "الشركة"
+"rust_explorer.product_name" = "اسم المنتج"
+"rust_explorer.file_version" = "إصدار الملف"

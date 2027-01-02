@@ -568,3 +568,7 @@
 "rust_explorer.lan_qr_reject" = "Відхилити"
 "rust_explorer.lan_qr_copy" = "Копіювати"
 "rust_explorer.lan_qr_open" = "Відкрити"
+"rust_explorer.file_description" = "Опис файлу"
+"rust_explorer.company" = "Компанія"
+"rust_explorer.product_name" = "Назва продукту"
+"rust_explorer.file_version" = "Версія файлу"

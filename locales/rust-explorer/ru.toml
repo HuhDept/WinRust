@@ -524,7 +524,6 @@
 "rust_explorer.of_files_2" = "файлов: {} из {}"
 "rust_explorer.parent_folders" = "Предыдущие папки"
 "rust_explorer.verifying_the_copy_before_removing_the_o" = "Проверка копии перед удалением оригинала"
-
 "rust_explorer.folder_name_only_in_title" = "Только имя папки в заголовке"
 "rust_explorer.quick_app_extensions" = "Расширения приложений"
 "rust_explorer.quick_cloud_storage" = "Облачные хранилища"
@@ -568,3 +567,7 @@
 "rust_explorer.lan_qr_reject" = "Отклонить"
 "rust_explorer.lan_qr_copy" = "Копировать"
 "rust_explorer.lan_qr_open" = "Открыть"
+"rust_explorer.file_description" = "Описание файла"
+"rust_explorer.company" = "Компания"
+"rust_explorer.product_name" = "Название продукта"
+"rust_explorer.file_version" = "Версия файла"

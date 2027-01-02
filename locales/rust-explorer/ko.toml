@@ -568,3 +568,7 @@
 "rust_explorer.lan_qr_reject" = "거절"
 "rust_explorer.lan_qr_copy" = "복사"
 "rust_explorer.lan_qr_open" = "열기"
+"rust_explorer.file_description" = "파일 설명"
+"rust_explorer.company" = "회사"
+"rust_explorer.product_name" = "제품 이름"
+"rust_explorer.file_version" = "파일 버전"
