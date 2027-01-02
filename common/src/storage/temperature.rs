@@ -1,6 +1,6 @@
 //! What a disk says about its own temperature: the sensor Windows asks for, else the NVMe health log (some drives answer
 //! only one of them: a Kingston Fury Renegade the log, a SATA disk the sensor). Neither needs administrator rights.
-use super::{open_device, parse::u32_at, query_property};
+use super::{DeviceHandle, open_device, parse::u32_at, query_property};
 use std::{mem::{offset_of, size_of}, ptr};
 use windows_sys::Win32::{
     Foundation::HANDLE,
@@ -16,16 +16,19 @@ const PROTOCOL_LEN: usize = size_of::<STORAGE_PROTOCOL_SPECIFIC_DATA>();
 /// °C of `\\.\PhysicalDrive{disk_number}`. `None`: the disk has no sensor (USB sticks, virtual disks), or it is spun
 /// down, and then it is not asked, as that could wake it.
 pub fn disk_temperature(disk_number: u32) -> Option<f32> {
-    let h = open_device(&format!(r"\\.\PhysicalDrive{disk_number}")).ok()?;
-    let mut on = 1;
-    if unsafe { GetDevicePowerState(h.0, &mut on) } != 0 && on == 0 {
-        return None;
-    }
+    let h = open_awake(disk_number)?;
     let sensor = query_property(h.0, StorageDeviceTemperatureProperty, 512).ok().and_then(|b| parse_temperature_descriptor(&b));
     sensor.or_else(|| nvme_health_log(h.0).and_then(|b| parse_health_log(&b)))
 }
 
-fn nvme_health_log(h: HANDLE) -> Option<Vec<u8>> {
+/// `None` also for a disk that is spun down: a question could wake it.
+pub(super) fn open_awake(disk_number: u32) -> Option<DeviceHandle> {
+    let h = open_device(&format!(r"\\.\PhysicalDrive{disk_number}")).ok()?;
+    let mut on = 1;
+    (unsafe { GetDevicePowerState(h.0, &mut on) } == 0 || on != 0).then_some(h)
+}
+
+pub(super) fn nvme_health_log(h: HANDLE) -> Option<Vec<u8>> {
     let mut buf = vec![0u8; PROTOCOL_OFF + PROTOCOL_LEN + LOG_LEN];
     let ask = STORAGE_PROTOCOL_SPECIFIC_DATA {
         ProtocolType: ProtocolTypeNvme,
@@ -59,11 +62,16 @@ fn parse_temperature_descriptor(buf: &[u8]) -> Option<f32> {
     (0..count).map_while(|i| i16_at(buf, first + i * size_of::<STORAGE_TEMPERATURE_INFO>())).find_map(|t| plausible(t as i32))
 }
 
-/// The composite temperature of an NVMe health log inside its `STORAGE_PROTOCOL_DATA_DESCRIPTOR`: kelvins, from byte 1.
-fn parse_health_log(buf: &[u8]) -> Option<f32> {
+/// The log inside its `STORAGE_PROTOCOL_DATA_DESCRIPTOR`.
+pub(super) fn log_page(buf: &[u8]) -> Option<&[u8]> {
     let base = offset_of!(STORAGE_PROTOCOL_DATA_DESCRIPTOR, ProtocolSpecificData);
-    let log = base + u32_at(buf, base + offset_of!(STORAGE_PROTOCOL_SPECIFIC_DATA, ProtocolDataOffset))? as usize;
-    plausible(i16_at(buf, log.checked_add(1)?)? as u16 as i32 - 273)
+    let off = u32_at(buf, base + offset_of!(STORAGE_PROTOCOL_SPECIFIC_DATA, ProtocolDataOffset))? as usize;
+    buf.get(base.checked_add(off)?..)
+}
+
+/// The composite temperature of an NVMe health log: kelvins, from byte 1.
+fn parse_health_log(buf: &[u8]) -> Option<f32> {
+    plausible(i16_at(log_page(buf)?, 1)? as u16 as i32 - 273)
 }
 
 #[cfg(test)]

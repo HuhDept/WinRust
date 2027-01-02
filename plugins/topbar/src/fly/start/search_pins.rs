@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::Ordering::SeqCst;
+use std::sync::{Arc, LazyLock};
 use super::*;
 use super::favorites::pin_alive;
 use super::pins_io::{resolved_pin_target, same_start_app_by};
@@ -61,24 +62,43 @@ pub(super) fn request_search_pin_sync() {
     });
 }
 
-/// Runs one search-pin sync pass using `LNK_SEEN` targets and pre-resolving uncached pin shortcuts outside `APPS`.
+// The loader takes LNK_SEEN during a scan. Keep the last published index available
+// for pin changes, even when the catalog was loaded with no pins.
+type Targets = HashMap<String, String>;
+static INDEX: LazyLock<Mutex<Arc<Targets>>> = LazyLock::new(|| Mutex::new(Arc::default()));
+
+/// Called with APPS locked, alongside publication of the matching catalog.
+pub(super) fn publish_targets(targets: Arc<Targets>) {
+    *INDEX.lock().unwrap() = targets;
+}
+
+fn external_targets(pins: &[String], index: &Targets, resolve: impl Fn(&str) -> String) -> Targets {
+    let mut extra = Targets::new();
+    for p in pins {
+        let key = fold_key(p);
+        if key.ends_with(".lnk") && !index.contains_key(&key) {
+            extra.entry(key).or_insert_with(|| resolve(p));
+        }
+    }
+    extra
+}
+
 pub(super) fn sync_search_pins_now() {
     let _com = super::loader::Apartment::new();
     let search_pins = alive_search_pins();
-    let mut cached_targets = LNK_SEEN
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .as_ref()
-        .map(target_cache_from_links)
-        .unwrap_or_default();
-    for p in &search_pins {
-        let key = fold_key(p);
-        if key.ends_with(".lnk") && !cached_targets.contains_key(&key) {
-            cached_targets.insert(key, resolved_pin_target(p));
-        }
-    }
+    let index = INDEX.lock().unwrap().clone();
+    let extra = external_targets(&search_pins, &index, resolved_pin_target);
     let mut apps = lock_apps();
-    let changed = sync_search_pins_with_cache(&mut apps, &search_pins, &cached_targets);
+    // A new catalog arrived while resolving external pins. Let the worker retry
+    // with its index rather than falling back to shortcut I/O under APPS.
+    if !Arc::ptr_eq(&index, &INDEX.lock().unwrap()) {
+        SYNC_DIRTY.store(true, SeqCst);
+        return;
+    }
+    let changed = sync_search_pins_by(&mut apps, &search_pins, |p| {
+        let key = fold_key(p);
+        index.get(&key).or_else(|| extra.get(&key)).cloned().unwrap_or(key)
+    });
     drop(apps);
     if changed {
         APPS_GEN.fetch_add(1, Release);
@@ -131,4 +151,23 @@ pub(super) fn sync_search_pins_by(apps: &mut Vec<AppEntry>, pins: &[String], res
         changed = true;
     }
     changed
+}
+
+#[test]
+fn pin_changes_only_read_distinct_external_links() {
+    let mut links = HashMap::new();
+    links.insert(wide("Editor.lnk"), ("editor.exe".into(), true));
+    links.insert(wide("Empty.lnk"), (String::new(), false));
+    let index = target_cache_from_links(&links);
+    drop(links); // the loader may already be scanning again
+    let pins = ["EDITOR.lnk", "empty.LNK", "other.exe", "Alias.lnk", "alias.LNK"].map(String::from);
+    let reads = std::cell::Cell::new(0);
+    let extra = external_targets(&pins, &index, |p| {
+        assert_eq!(p, "Alias.lnk");
+        reads.set(reads.get() + 1);
+        "editor.exe".into()
+    });
+    assert_eq!(reads.get(), 1);
+    assert_eq!(extra["alias.lnk"], index["editor.lnk"]);
+    assert!(!index.contains_key("alias.lnk"));
 }

@@ -122,6 +122,11 @@ pub(crate) fn summarize<'a>(selected: impl IntoIterator<Item = &'a str>) -> Summ
     s
 }
 
+/// The only supported trial starts topbar; the UI must not offer it if the user has not selected topbar.
+pub(crate) fn can_try_taskbar(updating: bool, any_installed: bool, topbar_selected: bool) -> bool {
+    !updating && !any_installed && topbar_selected
+}
+
 /// True whenever `purge` is among the components about to be installed and therefore requires explicit danger confirmation.
 pub(crate) fn needs_purge_confirmation<'a>(to_install: impl IntoIterator<Item = &'a str>) -> bool {
     to_install.into_iter().any(|name| risk_of(name) == Risk::Permanent)
@@ -165,6 +170,20 @@ pub(crate) fn max_scroll(content_h: f32, viewport_h: f32) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trial_requires_explicit_taskbar_selection_on_a_fresh_install() {
+        for updating in [false, true] {
+            for installed in [false, true] {
+                assert!(!can_try_taskbar(updating, installed, false));
+                assert_eq!(can_try_taskbar(updating, installed, true), !updating && !installed);
+            }
+        }
+        // Apps Only must not offer a taskbar trial; Balanced and LTSC explicitly select it.
+        for preset in Preset::ALL {
+            assert_eq!(can_try_taskbar(false, false, preset_includes(preset, "topbar")), preset != Preset::AppsOnly);
+        }
+    }
 
     #[test]
     fn view_mode_toggles_cleanly() {

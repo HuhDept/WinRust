@@ -39,6 +39,9 @@ pub(super) fn notice(s: &St) -> Option<(RECT, String)> {
         if s.needs_install { return (rect(s), format!("{}   ·   {}", labels::missing(&drives), labels::reinstall())); }
         let key = cached(Action::SearchIndex);
         let hint = if key.is_none() { String::new() } else { format!("   {}", key.display()) };
+        if !s.offline.is_empty() {
+            return (rect(s), format!("{}{hint}", labels::recover(&drives)));
+        }
         (rect(s), format!("{}   ·   {}{hint}", labels::missing(&drives), Action::SearchIndex.label()))
     })
 }
@@ -76,15 +79,25 @@ unsafe fn choose(h: HWND) {
         let Some(&d) = drives.get((id as usize).wrapping_sub(1)) else { return };
         d
     };
-    if ask_box(h, &labels::confirm(drive), MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) == IDYES {
-        check(h, Some(drive));
+    let resume = st(|s| s.offline.contains(&drive));
+    let question = if resume { labels::resume(drive) } else { labels::confirm(drive) };
+    if ask_box(h, &question, MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION) == IDYES {
+        check(h, Some((drive, resume)));
     }
 }
 
 /// Probe when the card opens, never per keystroke. Recheck the signed-in user's exclusions just
 /// before UAC as another account may answer it. Only the local confirmation dialog can request a write.
-pub(super) fn check(h: HWND, add: Option<char>) {
-    if st(|s| std::mem::replace(&mut s.checking_drives, true)) { return; }
+pub(super) fn check(h: HWND, add: Option<(char, bool)>) {
+    if st(|s| {
+        if s.checking_drives {
+            s.recheck_drives |= add.is_none();
+            return true;
+        }
+        s.checking_drives = true;
+        if add.is_none() { s.missing.clear(); }
+        false
+    }) { return; }
     if add.is_some() {
         st(|s| { s.busy = true; s.th = target_height(s); });
         unsafe { start_anim(h); }
@@ -92,10 +105,12 @@ pub(super) fn check(h: HWND, add: Option<char>) {
     let hw = h as usize;
     std::thread::spawn(move || {
         let mut report = coverage::missing();
-        let added = add.filter(|d| !report.needs_install && report.drives.contains(d)).and_then(|d| {
-            let result = elevate::request(hw as HWND, d);
+        let added = add.filter(|(d, resume)| {
+            if *resume { report.offline.contains(d) } else { !report.needs_install && report.drives.contains(d) }
+        }).and_then(|(d, resume)| {
+            let result = elevate::request(hw as HWND, d, resume);
             report = coverage::missing();
-            result.map(|ok| ok && !report.drives.contains(&d))
+            result.map(|ok| ok && (resume || !report.drives.contains(&d)))
         });
         *UPDATE.lock().unwrap() = Some(Update { report, added, requested: add.is_some() });
         unsafe { PostMessageW(hw as HWND, WM_DRIVES, 0, 0); }
@@ -104,10 +119,14 @@ pub(super) fn check(h: HWND, add: Option<char>) {
 
 pub(super) unsafe fn receive(h: HWND) {
     let Some(update) = UPDATE.lock().unwrap().take() else { return };
+    let again = st(|s| std::mem::take(&mut s.recheck_drives));
     let open = st(|s| {
         s.checking_drives = false;
         if update.requested { s.busy = false; }
+        s.offline = update.report.offline;
         s.missing = update.report.drives;
+        s.missing.extend_from_slice(&s.offline);
+        if again { s.missing.clear(); }
         s.needs_install = update.report.needs_install;
         if visible(s) && s.sel >= s.top + rows(s) {
             s.top = s.sel + 1 - rows(s);
@@ -117,6 +136,7 @@ pub(super) unsafe fn receive(h: HWND) {
         s.ta > 0.0 && !s.run
     });
     if open {
+        if again { check(h, None); }
         start_anim(h);
         InvalidateRect(h, null(), 0);
         if let Some(ok) = update.added {
@@ -134,6 +154,14 @@ mod tests {
     fn never_offer_a_stale_action_while_checking() {
         let s = St { text: vec![88], checking_drives: true, missing: vec!['D'], ..St::default() };
         assert!(!visible(&s));
+    }
+
+    #[test]
+    fn refresh_during_a_probe_requests_a_fresh_report() {
+        st(|s| *s = St { checking_drives: true, ..St::default() });
+        check(null_mut(), None);
+        assert!(st(|s| s.recheck_drives));
+        st(|s| *s = St::default());
     }
 
     #[test]

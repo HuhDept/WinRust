@@ -84,7 +84,7 @@ impl<'a> G<'a> {
         if s.is_empty() || r.w() <= 0 || r.h() <= 0 {
             return;
         }
-        let w: Vec<u16> = s.encode_utf16().collect();
+        let w: Vec<u16> = winrust_common::bidi::display(s).encode_utf16().collect();
         unsafe {
             let old = SelectObject(self.dc, self.fonts.get(f) as HGDIOBJ);
             SetBkMode(self.dc, TRANSPARENT as i32);
@@ -124,7 +124,7 @@ impl<'a> G<'a> {
 
     /// Высота текста с переносом по словам при заданной ширине; слово длиннее строки (путь) тоже переносится.
     pub fn wrap_h(&self, s: &str, f: Font, w: i32) -> i32 {
-        let ws: Vec<u16> = s.encode_utf16().collect();
+        let ws: Vec<u16> = winrust_common::bidi::display(s).encode_utf16().collect();
         unsafe {
             let old = SelectObject(self.dc, self.fonts.get(f) as HGDIOBJ);
             let mut rc = RECT { left: 0, top: 0, right: w.max(10), bottom: 0 };

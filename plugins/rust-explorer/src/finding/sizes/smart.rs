@@ -69,6 +69,9 @@ thread_local! {
 pub(crate) fn preview(name: &str) -> Option<String> {
     PREVIEWS.with_borrow(|p| p.get(name).map(|&n| format!("≈ {}", size_text(n))))
 }
+pub(crate) fn preview_column(name: &str) -> Option<String> {
+    PREVIEWS.with_borrow(|p| p.get(name).map(|&n| format!("≈ {}", crate::size_format::details(n))))
+}
 pub(crate) fn note(name: &str, value: Option<u64>) {
     PREVIEWS.with_borrow_mut(|p| {
         if let Some(n) = value {

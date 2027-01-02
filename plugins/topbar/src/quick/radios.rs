@@ -6,6 +6,8 @@ use super::vpn::{VPN_BUSY, read_vpn};
 static WIFI_RADIO: AtomicI8 = AtomicI8::new(-2);
 static BT: AtomicI8 = AtomicI8::new(-2);
 static AIR: AtomicI8 = AtomicI8::new(-2);
+// A radio was switched off by its own tile: with every radio off that is not airplane mode, until one is on again (#4501).
+static OFF_ALONE: AtomicBool = AtomicBool::new(false);
 static BUSY: AtomicBool = AtomicBool::new(false);
 // Windows refused the last switch: "let apps control device radios" is off, so the radio never moved (#933).
 static DENIED: AtomicBool = AtomicBool::new(false);
@@ -31,7 +33,11 @@ pub fn refresh() {
         WIFI_RADIO.store(if wifi.is_empty() { -1 } else { wifi.iter().any(|r| on(r)) as i8 }, Relaxed);
         let bt: Vec<_> = rs.iter().filter(|r| r.Kind().is_ok_and(|k| k == RadioKind::Bluetooth)).collect();
         BT.store(if bt.is_empty() { -1 } else { bt.iter().any(|r| on(r)) as i8 }, Relaxed);
-        AIR.store(if rs.is_empty() { -1 } else { rs.iter().all(|r| !on(r)) as i8 }, Relaxed);
+        let any_on = rs.iter().any(on);
+        if any_on {
+            OFF_ALONE.store(false, Relaxed);
+        }
+        AIR.store(airplane_state(rs.is_empty(), any_on, OFF_ALONE.load(Relaxed)), Relaxed);
         read_hotspot();
         if !VPN_BUSY.load(Relaxed) {
             read_vpn();
@@ -92,6 +98,11 @@ pub(super) fn airplane_available(air_state: i8) -> bool {
     air_state != -1
 }
 
+/// Airplane mode as the tile shows it: -1 without radios, else 1 when all are off and none was switched off by its own tile.
+pub(super) fn airplane_state(no_radios: bool, any_on: bool, off_alone: bool) -> i8 {
+    if no_radios { -1 } else { (!any_on && !off_alone) as i8 }
+}
+
 pub(super) fn hotspot_available(has_wifi: bool, has_bluetooth: bool, hot_state: i8) -> bool {
     has_wifi || has_bluetooth || hot_state >= 0
 }
@@ -115,6 +126,7 @@ pub fn has_hotspot() -> bool {
 /// Switches Bluetooth, or airplane mode (everything off; back from it Wi-Fi and Bluetooth come on).
 pub fn set(air: bool, on: bool) {
     if air {
+        OFF_ALONE.store(false, Relaxed);
         AIR.store(on as i8, Relaxed); // the tile follows the click at once; refresh() corrects it
     } else {
         BT.store(on as i8, Relaxed);
@@ -129,6 +141,9 @@ pub fn set(air: bool, on: bool) {
         let state = if radio_on { RadioState::On } else { RadioState::Off };
         // a refusal would otherwise make the tile snap back with nothing said
         DENIED.store(switch(rs.iter().filter(hit), state) == Some(false), Relaxed);
+        if !air && !on {
+            OFF_ALONE.store(true, Relaxed);
+        }
         BUSY.store(false, Relaxed);
         refresh();
         if air { crate::fly::wifi_changed(); }
@@ -147,6 +162,9 @@ pub fn set_wifi(on: bool, fallback: impl FnOnce() + Send + 'static) {
         DENIED.store(res == Some(false), Relaxed);
         if res != Some(true) {
             fallback();
+        }
+        if !on {
+            OFF_ALONE.store(true, Relaxed);
         }
         refresh();
         crate::fly::wifi_changed();

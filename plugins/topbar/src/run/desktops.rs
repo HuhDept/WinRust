@@ -77,6 +77,37 @@ thread_local! {
     static RUN_CBT: Cell<HHOOK> = const { Cell::new(null_mut()) };
 }
 
+fn run_position(work: RECT, w: i32, h: i32, dpi: u32, rtl: bool) -> (i32, i32) {
+    let gap = winrust_common::dialog::scale_px(8, dpi as i32);
+    let right = (work.right - w).max(work.left);
+    let x = if rtl { (right - gap).max(work.left) } else { (work.left + gap).min(right) };
+    (x, (work.bottom - h - gap).max(work.top))
+}
+
+/// With no owner, RunFileDlg can open at (0, 0). Use the cursor's monitor like rs-launcher,
+/// but keep the native Run box near the bottom of its work area, clear of the bar.
+unsafe fn place_run_dialog(hw: HWND) {
+    use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
+
+    let mut pt: POINT = zeroed();
+    let mon = if GetCursorPos(&mut pt) != 0 {
+        MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST)
+    } else {
+        MonitorFromWindow(hw, MONITOR_DEFAULTTONEAREST)
+    };
+    let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..zeroed() };
+    if GetMonitorInfoW(mon, &mut mi) == 0 { return }
+    let rtl = GetWindowLongW(hw, GWL_EXSTYLE) as u32 & WS_EX_LAYOUTRTL != 0;
+    // Crossing monitors can resize the dialog during SetWindowPos. Recheck its final size once.
+    for _ in 0..2 {
+        let mut r: RECT = zeroed();
+        if GetWindowRect(hw, &mut r) == 0 || r.right <= r.left || r.bottom <= r.top { return }
+        let (x, y) = run_position(mi.rcWork, r.right - r.left, r.bottom - r.top, GetDpiForWindow(hw), rtl);
+        if (r.left, r.top) == (x, y) { return }
+        if SetWindowPos(hw, null_mut(), x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE) == 0 { return }
+    }
+}
+
 unsafe fn bring_run_dialog_front(hw: HWND) {
     use windows_sys::Win32::{
         System::Threading::{AttachThreadInput, GetCurrentThreadId},
@@ -109,6 +140,7 @@ unsafe extern "system" fn run_cbt_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRE
             if !hook.is_null() {
                 UnhookWindowsHookEx(hook);
             }
+            place_run_dialog(hw);
             bring_run_dialog_front(hw);
             return CallNextHookEx(null_mut(), code, wp, lp);
         }
@@ -158,5 +190,30 @@ pub(crate) unsafe fn run_box() {
 
 pub(super) fn lock_pressed(held: &AtomicBool, down: bool) -> bool {
     !held.swap(down, Relaxed) && down
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{RECT, run_position};
+
+    #[test]
+    fn run_box_clears_the_bottom_bar_at_display_scale() {
+        let work = RECT { left: 0, top: 0, right: 2560, bottom: 1516 };
+        assert_eq!(run_position(work, 762, 390, 168, false), (14, 1112));
+    }
+
+    #[test]
+    fn run_box_respects_offset_work_areas_and_mirrored_layouts() {
+        let work = RECT { left: -1880, top: -120, right: 0, bottom: 920 };
+        assert_eq!(run_position(work, 420, 200, 96, false), (-1872, 712));
+        assert_eq!(run_position(work, 420, 200, 96, true), (-428, 712));
+    }
+
+    #[test]
+    fn run_box_gives_up_the_gap_before_clipping_the_dialog() {
+        let work = RECT { left: 30, top: 50, right: 434, bottom: 252 };
+        assert_eq!(run_position(work, 400, 200, 96, false), (34, 50));
+        assert_eq!(run_position(work, 450, 250, 96, true), (30, 50));
+    }
 }
 

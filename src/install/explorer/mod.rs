@@ -26,6 +26,12 @@ pub(crate) const RX_STATE: &str = r"HKLM\SOFTWARE\plugin-launcher\rust-explorer"
 const RX_USER_SID: &str = "UserSid";
 pub(crate) const WINLOGON_KEY: &str = r"HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon";
 const RX_SETUP_PENDING: Dword<'static> = (RX_STATE, "SetupPending");
+const RX_UPGRADE_PENDING: Dword<'static> = (RX_STATE, "UpgradePending");
+static RX_SELF_HANDLED: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn take_rx_self_handled() -> bool {
+    RX_SELF_HANDLED.swap(false, Relaxed)
+}
 const AUTO_RESTART_SHELL: dword_snapshot::OptionalDwordBackup<'static> = dword_snapshot::OptionalDwordBackup {
     target: (WINLOGON_KEY, "AutoRestartShell"),
     saved: (RX_STATE, "AutoRestartShell"),
@@ -45,13 +51,36 @@ mod folder_backup;
 mod folder_bindings;
 mod lifecycle;
 mod service_trim;
+mod shell_check;
 mod shell_opt_in;
 mod shell_overlay;
+mod shell_overlay_verify;
+mod shell_verify;
+mod topbar_pause;
+mod upgrade_backup;
 
 pub(crate) use folder_bindings::rx_folders_bak;
 pub(crate) use lifecycle::{rx_install, rx_uninstall};
-pub(crate) use shell_overlay::{rx_disable_shell_overlay, rx_folder_only_warn, rx_shell_replaced, rx_will_replace_shell};
-use folder_bindings::{any_our_winlogon_shell, clear_all_our_winlogon_shells, clear_remaining_our_bindings, clear_user_our_winlogon_shell, clear_user_switches, ensure_user_hive_loaded, export_folder_binding, export_sids, folder_verb_exists, our_folder_binding, restore_folder_bindings, set_user_winlogon_shell};
+pub(crate) use shell_overlay::{
+    native_tray_visible, rx_folder_only_warn, rx_shell_replaced, rx_stop_shell_overlay,
+    rx_will_replace_shell, show_native_tray_and_announce,
+};
+pub(crate) use shell_overlay_verify::{
+    is_tray_on_screen, resolve_restore_outcome, should_remove_overlay_files, verify_native_shell_recovery,
+};
+pub(crate) use topbar_pause::clear_topbar_pause_state;
+use topbar_pause::{TopbarPrepOutcome, finalize_topbar_resume, is_topbar_user_disabled, pause_topbar_and_restore_explorer, prepare_topbar_for_overlay};
+use shell_verify::fallback_state::{
+    FallbackReadiness, TopbarResumePlan, matches_topbar_process, merged_shell_mask,
+    should_pause_topbar, should_restore_ifeo_bit, should_save_run_backup, topbar_task_query_plan,
+    unpaused_topbar_is_user_disabled, user_disabled_blocks_shell_replace, wait_for_topbar_healthy,
+};
+use shell_check::{
+    confirm_overlay_started, dispatch_overlay, ensure_explorer_fallback,
+    fallback_after_topbar_resume_failure, kill_and_confirm, restore_folders, rollback_fresh,
+    shell_issue_msg, verify_active_exe, verify_active_shell, verify_overlay_task,
+};
+use folder_bindings::{any_our_winlogon_shell, clear_all_our_winlogon_shells, clear_remaining_our_bindings, clear_user_our_winlogon_shell, clear_user_switches, ensure_user_hive_loaded, export_folder_binding, export_sids, folder_verb_exists, our_folder_binding, our_winlogon_shell, restore_folder_bindings};
 use service_trim::{
     apply_service_trim, give_back_services, restore_service_trim, trim_read, trim_registry_error, trim_subkey,
     trim_write,
@@ -59,6 +88,21 @@ use service_trim::{
 use shell_opt_in::{
     HKCU_WINLOGON, SHELL_FALLBACK_KEY, SHELL_FALLBACK_VAL, SKIP_EXPLORER_KEY, SKIP_EXPLORER_VAL,
     expanded_shell_path, should_apply_shell_opt_in, should_skip_uninstall,
+};
+pub(crate) use shell_verify::should_skip_outer_rollback;
+use shell_verify::{
+    InstallKind, LaunchMode, MissingShell, OverlayProcess, RecoveryOutcome, StartupOutcome,
+    finalize_recovery, join_errors, matches_overlay_process, matches_overlay_run_value,
+    recovery_plan, run_recovery, should_commit_direct_shell, should_recover,
+    verify_shell_install, wait_for_overlay_start,
+};
+use upgrade_backup::{PriorShell, retire_upgrade_backup};
+use shell_verify::upgrade_state::{
+    BackupAction, PendingState, PersistedUpgrade, RetryCleanup, UPGRADE_PENDING_ACTIVE,
+    UPGRADE_PENDING_RETIRED, UPGRADE_RETIRED_FILE, UPGRADE_STATE_FILE, backup_action,
+    clear_retry_state_with, complete_partial_backup, load_upgrade_backup, remove_upgrade_backup,
+    save_upgrade_backup, should_cleanup_after_install, should_cleanup_on_unrecovered_error,
+    upgrade_backup_dir,
 };
 
 pub(crate) fn rx_journal() -> Result<Journal, String> {
@@ -114,7 +158,9 @@ pub(crate) fn set_skip_explorer_shell(on: bool) -> Result<(), String> {
             let _ = reg_del_val(&run_key, "rs-overlay");
         } else {
             j.give_back()?;
-            let _ = crate::task::Task { name: "rs-overlay", exe: &sh, args: "--overlay", user: Some(&sid), highest: false, when: crate::task::When::Logon }.register();
+            crate::task::Task { name: "rs-overlay", exe: &sh, args: "--overlay", user: Some(&sid), highest: false, when: crate::task::When::Logon }.register()?;
+            verify_shell_install(sh.is_file(), LaunchMode::OverlayTask, verify_overlay_task(&sid, &sh))
+                .map_err(|issue| shell_issue_msg(issue, &sh))?;
         }
     }
     reg_add_dword(SKIP_EXPLORER_KEY, SKIP_EXPLORER_VAL, u32::from(on))?;
@@ -160,6 +206,7 @@ pub(crate) fn rx_leftovers() -> bool {
         || crate::task::launches("rs-overlay", &rx_dir().join("rs-shell.exe"))
         || i18n::reg::exists(RX_STATE, None)
         || any_our_winlogon_shell()
+        || upgrade_backup_dir(&rx_dir()).is_dir()
         || (0..RX_FOLDERS.len()).any(|i| rx_folders_bak(i).is_file())
 }
 

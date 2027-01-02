@@ -1,6 +1,6 @@
 use std::collections::VecDeque;
 use crate::{data::*, ui::*};
-use super::{GLayout, GraphSpec};
+use super::{GLayout, GraphSpec, perf_health};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct PerfMetrics {
@@ -98,6 +98,7 @@ pub fn perf_metrics(d: &Data, kind: PerfKind) -> PerfMetrics {
     let kinds = perf_kinds(d);
     let active = if kinds.contains(&kind) { kind } else { PerfKind::Cpu };
     let disk_stats = |i: usize| 6 + usize::from(d.disk_temps.contains_key(&d.disks[i].number)); // the temperature, if it has one
+    let health = |i: usize| perf_health::facts(d, d.disks[i].number).len();
     match active {
         PerfKind::Cpu => {
             let layout = if d.cfg.cpu_graph == 1 && !d.series.cores.is_empty() { GLayout::Tiles } else { GLayout::Single };
@@ -109,9 +110,9 @@ pub fn perf_metrics(d: &Data, kind: PerfKind) -> PerfMetrics {
             });
             PerfMetrics { layout: GLayout::Single, has_composition: true, stats_count: 6, stat_cols: 2, facts_count }
         }
-        PerfKind::Disk(i) => PerfMetrics { layout: GLayout::Stack, has_composition: false, stats_count: disk_stats(i), stat_cols: 2, facts_count: 6 },
+        PerfKind::Disk(i) => PerfMetrics { layout: GLayout::Stack, has_composition: false, stats_count: disk_stats(i), stat_cols: 2, facts_count: 6 + health(i) },
         PerfKind::Pool(p) => PerfMetrics { layout: GLayout::Stack, has_composition: false, stats_count: 6, stat_cols: 2, facts_count: 5 + usize::from(d.pools.get(p).is_none_or(|pool| pool.layout.is_none())) + super::perf_disk::pool_member_count(d, p) },
-        PerfKind::PoolMember(_, i) => PerfMetrics { layout: GLayout::Stack, has_composition: false, stats_count: disk_stats(i), stat_cols: 2, facts_count: 7 },
+        PerfKind::PoolMember(_, i) => PerfMetrics { layout: GLayout::Stack, has_composition: false, stats_count: disk_stats(i), stat_cols: 2, facts_count: 7 + health(i) },
         PerfKind::Nic(_) => PerfMetrics { layout: GLayout::Single, has_composition: false, stats_count: 2, stat_cols: 2, facts_count: 3 },
         PerfKind::Gpu(i) if d.gpus[i].adapter.npu => PerfMetrics { layout: GLayout::Stack, has_composition: false, stats_count: 2, stat_cols: 2, facts_count: 3 },
         PerfKind::Gpu(_) => PerfMetrics { layout: GLayout::Grid, has_composition: false, stats_count: 4, stat_cols: 2, facts_count: 5 },

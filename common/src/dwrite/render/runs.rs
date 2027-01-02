@@ -87,7 +87,7 @@ pub unsafe fn draw_layer(dc: HDC, bounds: RECT, runs: &[Run], alpha: bool) -> bo
         unsafe { rt.BeginDraw() };
         for (run, fmt) in runs.iter().zip(fmts.iter()) {
             let (r, g, b) = colorref_to_rgb(run.color);
-            let utf16: Vec<u16> = run.text.encode_utf16().collect();
+            let utf16: Vec<u16> = crate::bidi::display(run.text).encode_utf16().collect();
             let (rect, clip) = (&run.rect, &run.clip);
             let cut = rect.left < clip.left || rect.top < clip.top || rect.right > clip.right || rect.bottom > clip.bottom;
             unsafe {

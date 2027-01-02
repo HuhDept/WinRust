@@ -13,6 +13,15 @@ fn line(f: &LOGFONTW, dpi: i32) -> String {
     [f.lfHeight.to_string(), dpi.to_string(), f.lfWeight.to_string(), f.lfItalic.to_string(), f.lfCharSet.to_string(), from_w(&f.lfFaceName)].join("\t")
 }
 
+// Windows exposes vertical CJK faces with an @ prefix. Notepad lays text out horizontally.
+pub(super) fn horizontal_face(f: &mut LOGFONTW) -> bool {
+    if f.lfFaceName[0] == u16::from(b'@') {
+        f.lfFaceName.copy_within(1.., 0);
+        f.lfFaceName[31] = 0;
+    }
+    f.lfFaceName[0] != 0 && f.lfFaceName[0] != u16::from(b'@')
+}
+
 /// The font of such a line, at the size it has on a screen of `dpi`.
 fn parse(s: &str, dpi: i32) -> Option<LOGFONTW> {
     let mut parts = s.trim_end_matches(['\r', '\n']).splitn(6, '\t');
@@ -27,7 +36,7 @@ fn parse(s: &str, dpi: i32) -> Option<LOGFONTW> {
     f.lfCharSet = parts.next()?.parse().ok()?;
     let name: Vec<u16> = parts.next()?.encode_utf16().collect();
     f.lfFaceName.get_mut(..name.len()).filter(|_| (1..32).contains(&name.len()))?.copy_from_slice(&name);
-    Some(f)
+    horizontal_face(&mut f).then_some(f)
 }
 
 pub(super) fn load() -> Option<LOGFONTW> {
@@ -54,6 +63,22 @@ mod tests {
         assert_eq!((f.lfHeight, f.lfWeight, f.lfItalic, f.lfCharSet, from_w(&f.lfFaceName).as_str()), (-24, 700, 255, 204, "Cascadia Mono"));
         assert_eq!(line(&f, 96), s);
         assert_eq!(parse(s, 144).unwrap().lfHeight, -36); // the same size on a denser screen
+    }
+
+    #[test]
+    fn a_kept_vertical_font_uses_its_horizontal_face() {
+        for (vertical, horizontal, charset) in [
+            ("@Microsoft YaHei UI", "Microsoft YaHei UI", 134),
+            ("@微软雅黑", "微软雅黑", 134),
+            ("@MS Gothic", "MS Gothic", 128),
+            ("@Malgun Gothic", "Malgun Gothic", 129),
+        ] {
+            let old = format!("-24\t96\t700\t255\t{charset}\t{vertical}");
+            let wanted = format!("-36\t144\t700\t255\t{charset}\t{horizontal}");
+            let f = parse(&old, 144).unwrap();
+            assert_eq!(line(&f, 144), wanted);
+        }
+        assert!(parse("-24\t96\t400\t0\t134\t@", 96).is_none());
     }
 
     #[test]
