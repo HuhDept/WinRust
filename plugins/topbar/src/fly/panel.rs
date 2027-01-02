@@ -8,6 +8,7 @@ pub fn init(hi: HINSTANCE) {
         let class = wide("topbar_fly");
         let wc = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: hi, hCursor: LoadCursorW(null_mut(), IDC_ARROW), lpszClassName: class.as_ptr(), ..zeroed() };
         RegisterClassW(&wc);
+        submenu::init_class(hi);
     }
 }
 
@@ -16,7 +17,7 @@ pub fn close() { close_with(crate::mac(), winrust_common::motion::enabled()); }
 
 fn detach_active() -> HWND {
     fold::reset();
-    unsafe { unfocused_unwatch() };
+    unsafe { unfocused_unwatch(); submenu::clear(); };
     let h = FH.replace(null_mut());
     reset_start_wheel();
     unsafe { start_drag::cancel(h); close_start_letters(); close_pin_group(h, true); cancel_pin_drag(h, true); }

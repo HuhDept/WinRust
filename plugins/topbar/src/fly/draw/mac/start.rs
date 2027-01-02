@@ -262,13 +262,22 @@ pub(in crate::fly::draw) unsafe fn mac_menu_rows(dc: HDC, rs: &[(RECT, Act)], ho
                 }
                 rx = xr.left - sc(6);
             }
+            if it.submenu {
+                SelectObject(dc, f_gs);
+                text(dc, "\u{E76C}", RECT { left: rx - sc(12), right: rx, ..rc }, ink(pal().dim), DT_RIGHT);
+                rx -= sc(16);
+            }
             SelectObject(dc, f_small);
             if !it.hint.is_empty() {
                 text(dc, &it.hint, RECT { left: lx, right: rx, ..rc }, if lit { mix(rgb(255, 255, 255), pal().accent, 0.25) } else { pal().dim }, DT_RIGHT);
             }
             SelectObject(dc, f_txt);
             let col = if it.danger { BAD } else { pal().text };
-            text(dc, &it.label, RECT { left: lx, right: rx - match it.hint.chars().count() { 0 => 0, 1..=2 => sc(20), _ => sc(96) }, ..rc }, ink(col), DT_LEFT);
+            let label_rc = RECT { left: lx, right: rx - match it.hint.chars().count() { 0 => 0, 1..=2 => sc(20), _ => sc(96) }, ..rc };
+            text(dc, &it.label, label_rc, ink(col), DT_LEFT);
+            if let Some(ch) = submenu::visible_mnemonic(it.mnemonic, lit) {
+                submenu::draw_mnemonic_underline(dc, &it.label, ch, label_rc, ink(col));
+            }
         }
     });
 }

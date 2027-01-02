@@ -130,11 +130,13 @@ pub struct MItem {
     pub sep: bool,
     pub close: bool, // a window's row: a × on hover (and a middle click) closes that window only (#401)
     pub head: bool,  // a section caption (a jump list's "Tasks"): small dim text, not clickable
+    pub mnemonic: Option<char>, // single ASCII shortcut letter underlined inside `label`
+    pub submenu: bool, // opens a side pop-up submenu (draws a right chevron)
 }
 
 impl MItem {
     pub fn new(label: impl Into<String>) -> Self {
-        MItem { icon: null_mut(), label: label.into(), sub: String::new(), tag: Default::default(), hint: "".into(), on: false, danger: false, sep: false, close: false, head: false }
+        MItem { icon: null_mut(), label: label.into(), sub: String::new(), tag: Default::default(), hint: "".into(), on: false, danger: false, sep: false, close: false, head: false, mnemonic: None, submenu: false }
     }
     pub fn head(label: impl Into<String>) -> Self {
         MItem { head: true, ..MItem::new(label) }
@@ -161,6 +163,10 @@ impl MItem {
     }
     pub fn sep(mut self) -> Self {
         self.sep = true;
+        self
+    }
+    pub fn submenu(mut self) -> Self {
+        self.submenu = true;
         self
     }
 }

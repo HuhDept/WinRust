@@ -114,6 +114,11 @@ pub(in crate::fly::draw) unsafe fn paint_menu(dc: HDC, k: Kind, w: i32, f_txt: H
                     }
                     rx = xr.left - sc(6);
                 }
+                if it.submenu {
+                    SelectObject(dc, f_gs);
+                    text(dc, "\u{E76C}", RECT { left: rx - sc(12), right: rx, ..*rc }, pal().dim, DT_RIGHT);
+                    rx -= sc(16);
+                }
                 if it.on {
                     let (cy, d) = ((rc.top + rc.bottom) / 2, sc(4));
                     fill(dc, RECT { left: rx - 2 * d, top: cy - d, right: rx, bottom: cy + d }, pal().accent, 2 * d);
@@ -124,7 +129,12 @@ pub(in crate::fly::draw) unsafe fn paint_menu(dc: HDC, k: Kind, w: i32, f_txt: H
                     text(dc, &it.hint, RECT { left: lx, right: rx, ..*rc }, mix(pal().dim, pal().bg, 0.25), DT_RIGHT);
                 }
                 SelectObject(dc, f_txt);
-                text(dc, &it.label, RECT { left: lx, right: rx - match it.hint.chars().count() { 0 => 0, 1..=2 => sc(20), _ => sc(96) }, ..*rc }, if it.on { pal().accent } else { col }, DT_LEFT);
+                let label_rc = RECT { left: lx, right: rx - match it.hint.chars().count() { 0 => 0, 1..=2 => sc(20), _ => sc(96) }, ..*rc };
+                let label_col = if it.on { pal().accent } else { col };
+                text(dc, &it.label, label_rc, label_col, DT_LEFT);
+                if let Some(ch) = submenu::visible_mnemonic(it.mnemonic, lit) {
+                    submenu::draw_mnemonic_underline(dc, &it.label, ch, label_rc, label_col);
+                }
             }
         });
 }

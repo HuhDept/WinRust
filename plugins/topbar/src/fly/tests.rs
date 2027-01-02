@@ -1297,4 +1297,78 @@ mod classic_flyout_tests {
         assert!(act_at(Kind::Quick, (pc.left + pc.right) / 2, (pc.top + pc.bottom) / 2).is_some_and(|t| t.1 == Act::BrightPanel));
         BRIGHT.set(prev);
     }
+
+    #[test]
+    fn winx_mnemonic_underline_is_hidden_at_rest_and_shown_on_hover_or_keyboard_select() {
+        use super::{menu_keys, submenu, Act, MItem, MHEAD, MITEMS, OVER};
+        MHEAD.set(None);
+        let mut items = vec![
+            MItem::new("Terminal (As Admin)"),
+            MItem::new("Task Manager").sep(),
+            MItem::new("Shut down or sign out").sep().submenu(),
+            MItem::new("Диспетчер задач"),
+        ];
+        submenu::apply_item_keys(&mut items, &["a", "t", "u", "t"]);
+        // No "(X)" suffix is appended to any label.
+        assert_eq!(items[0].label, "Terminal (As Admin)");
+        assert_eq!(items[1].label, "Task Manager");
+        assert_eq!(items[2].label, "Shut down or sign out");
+        assert_eq!(items[0].mnemonic, Some('a'));
+        assert_eq!(items[1].mnemonic, Some('t'));
+        assert_eq!(items[2].mnemonic, Some('u'));
+        assert_eq!(items[3].mnemonic, None);
+        assert_eq!(items[3].hint.as_ref(), "T");
+
+        // Hidden at rest, shown only when hovered or keyboard-selected.
+        assert_eq!(submenu::visible_mnemonic(items[0].mnemonic, false), None);
+        assert_eq!(submenu::visible_mnemonic(items[0].mnemonic, true), Some('a'));
+
+        MITEMS.set(items);
+        OVER.set(None);
+        assert_eq!(menu_keys::lit(), None);
+        assert!(menu_keys::menu_key(VK_DOWN));
+        assert_eq!(menu_keys::lit(), Some(0));
+        let active_row = menu_keys::lit();
+        MITEMS.with_borrow(|list| {
+            assert_eq!(submenu::visible_mnemonic(list[0].mnemonic, active_row == Some(0)), Some('a'));
+            assert_eq!(submenu::visible_mnemonic(list[1].mnemonic, active_row == Some(1)), None);
+        });
+        OVER.set(Some(Act::Menu(2)));
+        assert_eq!(menu_keys::lit(), Some(2));
+        MITEMS.with_borrow(|list| {
+            assert_eq!(submenu::visible_mnemonic(list[2].mnemonic, menu_keys::lit() == Some(2)), Some('u'));
+            assert_eq!(submenu::visible_mnemonic(list[0].mnemonic, menu_keys::lit() == Some(0)), None);
+        });
+        OVER.set(None);
+        MITEMS.set(Vec::new());
+    }
+
+    #[test]
+    fn submenu_navigation_edge_clamping_and_trigger_lifecycle() {
+        use super::{submenu, MItem, RECT};
+        let mon = [0, 0, 1920, 1040];
+        let parent = RECT { left: 100, top: 400, right: 340, bottom: 980 };
+        let row = RECT { left: 100, top: 900, right: 340, bottom: 930 };
+        assert_eq!(submenu::place_popup(row, parent, mon, 204, 160, 2), (342, 878));
+
+        // Near right edge: flips to the left of the parent menu and clamps vertically.
+        let right_parent = RECT { left: 1680, top: 400, right: 1910, bottom: 980 };
+        assert_eq!(submenu::place_popup(row, right_parent, mon, 204, 160, 2), (1474, 878));
+
+        // Keyboard navigation wraps cleanly within submenu bounds.
+        assert_eq!(submenu::step_index(5, None, VK_DOWN), Some(0));
+        assert_eq!(submenu::step_index(5, Some(4), VK_DOWN), Some(0));
+        assert_eq!(submenu::step_index(5, Some(0), VK_UP), Some(4));
+        assert_eq!(submenu::step_index(5, Some(2), VK_HOME), Some(0));
+        assert_eq!(submenu::step_index(5, Some(1), VK_END), Some(4));
+
+        // Trigger registration and cleanup.
+        submenu::set(15, vec![MItem::new("Lock"), MItem::new("Sleep")], vec!["", "s"], |_| {});
+        assert!(submenu::is_trigger(15));
+        assert!(!submenu::is_trigger(14));
+        assert!(!submenu::is_open());
+        unsafe { submenu::clear(); }
+        assert!(!submenu::is_trigger(15));
+        assert!(!submenu::is_open());
+    }
 }

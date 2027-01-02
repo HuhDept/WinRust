@@ -15,7 +15,7 @@ fn step(rows: &[u8], now: Option<u8>, vk: VIRTUAL_KEY) -> Option<u8> {
     }])
 }
 
-fn lit() -> Option<u8> {
+pub(super) fn lit() -> Option<u8> {
     if let Some(Act::Menu(i) | Act::MenuClose(i)) = OVER.get() { Some(i) } else { None }
 }
 

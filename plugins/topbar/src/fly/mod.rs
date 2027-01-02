@@ -35,6 +35,8 @@ mod actions;
 mod actions_panel;
 mod layout;
 mod menu_keys;
+mod submenu;
+pub(crate) use submenu::set as menu_submenu;
 mod open; mod own_click;
 mod panel;
 mod panel_keys;

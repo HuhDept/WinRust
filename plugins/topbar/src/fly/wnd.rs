@@ -32,7 +32,7 @@ unsafe extern "system" fn nofg_mouse_hook(n: i32, w: WPARAM, l: LPARAM) -> LRESU
             unfocused_unwatch();
         } else {
             let pt = (*(l as *const MSLLHOOKSTRUCT)).pt;
-            if !point_in_window(hw, pt) && !point_in_any_bar(pt) {
+            if !point_in_window(hw, pt) && !submenu::point_in(pt) && !point_in_any_bar(pt) {
                 unfocused_unwatch();
                 PostMessageW(hw, FLY_DISMISS, 0, 0);
             }
@@ -111,7 +111,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             START_HW.store(0, Release); READ_TARGET.store(0, Relaxed);
             match FLY.replace(None) {
                 Some(k @ (Kind::Start | Kind::Menu)) => {
-                    if k == Kind::Menu { MPICK.take(); MBACK.take(); }
+                    if k == Kind::Menu { MPICK.take(); MBACK.take(); submenu::clear(); }
                     flyout_changed();
                 }
                 Some(Kind::Mixer) => mixer::on_close(),

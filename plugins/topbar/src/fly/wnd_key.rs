@@ -81,6 +81,9 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                 CHOSEN.set(false);
             } else if (k == Kind::Mixer && mixer::on_escape()) || (k == Kind::Brightness && displays::on_escape()) {
                 return 0;
+            } else if k == Kind::Menu && submenu::is_open() {
+                submenu::hide();
+                return 0;
             } else if k == Kind::Menu && MBACK.with_borrow(|a| a.is_some()) {
                 run_menu_back();
                 return 0;
@@ -209,6 +212,11 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                 InvalidateRect(hw, null(), 0);
             }
         }
+        WM_KEYDOWN if k == Kind::Menu && submenu::is_open() && submenu::on_key(wp as u16) => return 0,
+        WM_KEYDOWN if k == Kind::Menu && wp as u16 == VK_RIGHT && menu_keys::lit().is_some_and(submenu::is_trigger) => {
+            submenu::open(hw, true);
+            return 0;
+        }
         WM_KEYDOWN if k == Kind::Menu && menu_keys::menu_key(wp as u16) => _ = InvalidateRect(hw, null(), 0),
         WM_KEYDOWN if panel_keys::has(k) && panel_keys::key(k, wp as u16) => _ = InvalidateRect(hw, null(), 0),
         WM_CHAR => {
@@ -243,7 +251,13 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                     return 0;
                 }
             } else if k == Kind::Menu && unit == 13 {
-                menu_keys::menu_enter();
+                if !submenu::on_enter() {
+                    if menu_keys::lit().is_some_and(submenu::is_trigger) {
+                        submenu::open(hw, true);
+                    } else {
+                        menu_keys::menu_enter();
+                    }
+                }
                 return 0;
             } else if panel_keys::has(k) {
                 if matches!(unit, 13 | 32) && lp & (1 << 30) == 0 { // once, however long it is held
@@ -251,16 +265,27 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                 }
             } else if k == Kind::Menu {
                 let ch: String = char::from_u32(unit as u32).into_iter().flat_map(char::to_lowercase).collect();
+                let key_ch = if ch.is_ascii() { ch } else { flip_layout(&ch) };
+                if submenu::is_open() {
+                    let _ = submenu::on_char(&key_ch);
+                    return 0;
+                }
                 let hit = MKEYS.with_borrow_mut(|(typed, keys)| {
-                    typed.push_str(&if ch.is_ascii() { ch } else { flip_layout(&ch) });
+                    typed.push_str(&key_ch);
                     let hit = keys.iter().position(|k| *k == typed.as_str());
-                    if !keys.iter().any(|k| k.starts_with(typed.as_str())) {
+                    if hit.is_some() || !keys.iter().any(|k| k.starts_with(typed.as_str())) {
                         typed.clear();
                     }
                     hit
                 });
                 if let Some(i) = hit {
-                    pick_menu(i);
+                    if submenu::is_trigger(i as u8) {
+                        OVER.set(Some(Act::Menu(i as u8)));
+                        InvalidateRect(hw, null(), 0);
+                        submenu::open(hw, true);
+                    } else {
+                        pick_menu(i);
+                    }
                     return 0;
                 }
             } else if k == Kind::Start {

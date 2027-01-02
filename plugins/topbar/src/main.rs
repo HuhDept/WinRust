@@ -210,7 +210,7 @@ const WINX_TOOLS: [(&str, &str, &str, &str, &str, &str); 17] = [
     ("Управление дисками", "Disk Management", "ディスクの管理", "Gerenciamento de Disco", "磁盘管理", "diskmgmt.msc"),
     ("Управление компьютером", "Computer Management", "コンピューターの管理", "Gerenciamento do Computador", "计算机管理", "compmgmt.msc"),
     ("Терминал", "Terminal", "ターミナル", "Terminal", "终端", "!term"),
-    ("Терминал (администратор)", "Terminal (Admin)", "ターミナル (管理者)", "Terminal (Administrador)", "终端 (管理员)", "!term_admin"),
+    ("Терминал (администратор)", "Terminal (As Admin)", "ターミナル (管理者)", "Terminal (Administrador)", "终端 (管理员)", "!term_admin"),
     ("Диспетчер задач", "Task Manager", "タスク マネージャー", "Gerenciador de Tarefas", "任务管理器", "taskmgr.exe"),
     ("Параметры", "Settings", "設定", "Configurações", "设置", "ms-settings:"),
     ("Проводник", "File Explorer", "エクスプローラー", "Explorador de Arquivos", "文件资源管理器", "shell:MyComputerFolder"),
@@ -222,12 +222,12 @@ const WINX_POWER: [(&str, &str, &str, &str, &str, &str); 5] = [
     ("Блокировка", "Lock", "ロック", "Bloquear", "锁定", "!lock"),
     ("Сон", "Sleep", "スリープ", "Suspender", "睡眠", "!sleep"),
     ("Гибернация", "Hibernate", "休止状態", "Hibernar", "休眠", "!hibernate"),
-    ("Перезагрузка", "Restart", "再起動", "Reiniciar", "重启", "!restart"),
     ("Завершение работы", "Shut down", "シャットダウン", "Desligar", "关机", "!shutdown"),
+    ("Перезагрузка", "Restart", "再起動", "Reiniciar", "重启", "!restart"),
 ];
 /// The letters of each Win+X item in order, Windows' own (#321): Win+X, U, U shuts down; U, R restarts. The test below
 /// keeps them on their items: one item added on top once shifted them all, and U, U hibernated.
-const WINX_KEYS: [&str; 22] = ["b", "f", "o", "v", "y", "m", "w", "k", "g", "i", "a", "t", "n", "e", "r", "d", "", "", "us", "uh", "ur", "uu"];
+const WINX_KEYS: [&str; 22] = ["b", "f", "o", "v", "y", "m", "w", "k", "g", "i", "a", "t", "n", "e", "r", "d", "", "", "us", "uh", "uu", "ur"];
 
 fn main() {
     winrust_common::launch::trust_env();
