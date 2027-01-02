@@ -909,6 +909,8 @@
 "rust_settings.pinned_apps_in_start" = "Закріплені програми в меню «Пуск»"
 "rust_settings.mod_store_banner_in_start" = "Банер крамниці модів у Пуску"
 "rust_settings.start_as_a_grid_windows_11_style" = "Пуск плиткою (Windows 11)"
+"rust_settings.two_column_start_like_windows_7" = "Двоколонковий Пуск, як у Windows 7"
+"rust_settings.overrides_the_other_start_layout_settin" = "Поки увімкнено, замінює інші налаштування макета меню «Пуск»"
 "rust_settings.grid_layout_for_pinned_apps_instead_of_a" = "Плитка закріплених програм"
 "rust_settings.recent_apps_in_start" = "Нещодавні програми в Пуску"
 "rust_settings.only_apps_launched_from_winrust_start_tu" = "Лише з Пуску WinRust; вимкнення очищує історію"

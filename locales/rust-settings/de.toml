@@ -943,6 +943,8 @@
 "rust_settings.pinned_apps_in_start" = "Angeheftete Apps im Startmenü"
 "rust_settings.mod_store_banner_in_start" = "Mod-Store-Banner im Startmenü"
 "rust_settings.start_as_a_grid_windows_11_style" = "Start als Raster (Windows-11-Stil)"
+"rust_settings.two_column_start_like_windows_7" = "Zweispaltiges Startmenü, wie Windows 7"
+"rust_settings.overrides_the_other_start_layout_settin" = "Überschreibt die anderen Startlayout-Einstellungen, solange es an ist"
 "rust_settings.grid_layout_for_pinned_apps_instead_of_a" = "Angeheftete Apps als Raster statt als Liste"
 "rust_settings.recent_apps_in_start" = "Zuletzt verwendete Apps im Startmenü"
 "rust_settings.only_apps_launched_from_winrust_start_tu" = "Nur aus dem WinRust-Start geöffnete Apps; Ausschalten löscht den Verlauf"

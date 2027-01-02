@@ -584,6 +584,9 @@ mod tile_tests {
     fn night_arrow_and_slider_have_separate_targets_at_each_scale() {
         let old = QUICK_CACHE.get();
         QUICK_CACHE.set(QuickState { night_k: Some(2500), ..old });
+        // Night light can be below the first six tiles.
+        let room = BAR_ROOM.replace(0);
+        fold::expand_for_test();
         let scale = SCALE.get();
         for dpi in [1.0, 1.25, 1.5, 2.0] {
             SCALE.set(dpi);
@@ -605,6 +608,8 @@ mod tile_tests {
         }
         SCALE.set(scale);
         QUICK_CACHE.set(old);
+        fold::reset();
+        BAR_ROOM.set(room);
     }
 
     #[test]

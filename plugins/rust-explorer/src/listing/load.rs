@@ -133,7 +133,7 @@ pub(super) fn load_rows(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTim
         for row in rows.iter_mut().filter(|r| r.dir && !r.hdr) { row.size = SIZE_UNKNOWN; }
     }
     let groups = if home_page { home::group_titles() } else { group_titles(&rows, by) };
-    let _frozen = (!same && !desk()).then(|| ui::freeze(h)).flatten(); // another folder comes up in one piece
+    let _frozen = (!desk()).then(|| ui::freeze(h)).flatten(); // keep column layout and item count atomic with zero width flash
     let mut hidden = if grouped_icons || list_mode { vec![] } else { insert_headers(&mut rows, &groups, &collapsed) };
     SEEN_CHANGE.set(seen);
     if !desk() { before_load(same); } else { crate::shell_badges::forget_answers(); }

@@ -60,6 +60,13 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         match wp {
             0x8006 => {
                 FLASH.with_borrow_mut(|f| if !f.contains(&w) { f.push(w) }); // HSHELL_FLASH
+                message_icon::refresh(w);
+            }
+            6 if FLASH.with_borrow(|f| f.contains(&w)) => {
+                // HSHELL_REDRAW: the window icon can change after the first flash.
+                message_icon::refresh(w);
+                redraw_attention(hwnd);
+                return 0;
             }
             4 | 0x8004 => {
                 // HSHELL_WINDOWACTIVATED / RUDEAPPACTIVATED: clear the flash of this window AND of hidden windows
@@ -70,6 +77,7 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             2 => FLASH.with_borrow_mut(|f| f.retain(|&x| x != w)), // destroyed
             _ => return 0,
         }
+        message_icon::prune();
         sync_attention(hwnd);
         // A flash reveals an auto-hidden bar at once, not on the 250 ms poll: the popup that asked for
         // attention can take the foreground and clear its flash before the poll ever sees it (#4962).
@@ -297,7 +305,7 @@ unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
     let clock_changed = settings::clock_format::reload();
     if clock_changed { clear_clock_prefs(); }
     let start_icon_changed = paint::start_icon::reload(); snap::reload_stick(); tiler::reload();
-    if diff(Opt::Attention) { PostMessageW(hwnd, ATTENTION_CHANGED, 0, 0); }
+    if diff(Opt::Attention) || diff(Opt::Win10Buttons) { PostMessageW(hwnd, ATTENTION_CHANGED, 0, 0); }
     if diff(Opt::DimIdle) || diff(Opt::DimStrength) || diff(Opt::DimDelay) { PostMessageW(hwnd, DIM_CHANGED, 0, 0); }
     if diff(Opt::NoStartPins) { fly::pinned_page_option_changed(); }
     if diff(Opt::NoStartSearch) || diff(Opt::NoStartPins) || diff(Opt::HideStartPower) { fly::preview_start_settings(); }

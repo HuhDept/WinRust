@@ -321,6 +321,7 @@
 "rust_explorer.this_drive" = "Tato jednotka"
 "rust_explorer.all_drives" = "Všechny jednotky"
 "rust_explorer.name_3" = "Název"
+"rust_explorer.path" = "Cesta"
 "rust_explorer.date_modified_4" = "Datum změny"
 "rust_explorer.type_3" = "Typ"
 "rust_explorer.a_file_name_can_t_contain_any_of_the_fol" = "Název souboru nesmí obsahovat žádný z následujících znaků:\n\\ / : * ? \" < > |"

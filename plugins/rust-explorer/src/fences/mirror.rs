@@ -51,7 +51,10 @@ pub(crate) fn folder_sheet_title(folder: &Path) -> Option<String> {
 pub(crate) fn folder_names(folder: &Path) -> Option<Vec<String>> {
     let rd = fs::read_dir(folder).ok()?;
     let mut names = Vec::new();
-    for entry in rd { names.push(entry.ok()?.file_name().to_string_lossy().into_owned()); }
+    for entry in rd {
+        let name = entry.ok()?.file_name().to_string_lossy().into_owned();
+        if !name.eq_ignore_ascii_case("desktop.ini") { names.push(name); }
+    }
     names.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()).then_with(|| a.cmp(b)));
     Some(names)
 }
@@ -202,7 +205,7 @@ mod tests {
         let dir = env::temp_dir().join(format!("rx-fence-kind-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        let sh = Sheet { title: "test".into(), items: vec!["photos.2024".into()], folder: Some(dir.clone()), watch: None, view: View::Icons, scale: 100 };
+        let sh = Sheet { title: "test".into(), items: vec!["photos.2024".into()], folder: Some(dir.clone()), watch: None, view: View::Icons, first_row: 0, scale: 100 };
         let item = dir.join("photos.2024");
         fs::write(&item, "x").unwrap();
         assert_eq!(item_path_and_kind(&sh, "photos.2024"), (item.clone(), false));

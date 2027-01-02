@@ -177,6 +177,8 @@ pub struct Data {
     pub disks: Vec<DiskState>,
     pub pools: Vec<PoolState>,
     pub(super) disk_formatted: HashMap<u32, u64>,
+    /// By disk number, only the disks that say something.
+    pub disk_health: HashMap<u32, winrust_common::storage::DriveHealth>,
     pub nics: Vec<NicState>,
     user_cache: HashMap<u32, Option<String>>,
     disk_meta: HashMap<u32, (hw::DiskInfo, u64)>,
@@ -278,6 +280,7 @@ impl Data {
             disks: vec![],
             pools: vec![],
             disk_formatted: HashMap::new(),
+            disk_health: HashMap::new(),
             nics: vec![],
             user_cache: HashMap::new(),
             disk_meta: HashMap::new(),

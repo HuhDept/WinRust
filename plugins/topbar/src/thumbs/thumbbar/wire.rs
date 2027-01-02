@@ -2,7 +2,7 @@
 
 use super::OwnedIcon;
 use crate::*;
-use std::rc::Rc;
+use std::sync::Arc;
 use std::sync::OnceLock;
 use windows::core::Interface;
 use windows_sys::Win32::System::Memory::{MEMORY_BASIC_INFORMATION, VirtualQuery};
@@ -152,7 +152,7 @@ pub(super) fn imagelist_stream(block: &[u8]) -> Option<&[u8]> {
 }
 
 /// Deserializes a `comctl32` image-list stream into owned `HICON` copies and frees the temporary `HIMAGELIST`.
-pub(super) unsafe fn decode_imagelist(stream_bytes: &[u8]) -> Option<Vec<Option<Rc<OwnedIcon>>>> {
+pub(super) unsafe fn decode_imagelist(stream_bytes: &[u8]) -> Option<Vec<Option<Arc<OwnedIcon>>>> {
     let api = comctl32()?;
     let stream = windows::Win32::UI::Shell::SHCreateMemStream(Some(stream_bytes))?;
     let himl = (api.read)(stream.as_raw());

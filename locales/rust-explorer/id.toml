@@ -204,6 +204,7 @@
 "rust_explorer.edit" = "Ubah…"
 "rust_explorer.goto" = "Tuju"
 "rust_explorer.name_3" = "Nama"
+"rust_explorer.path" = "Jalur"
 "rust_explorer.date_modified_4" = "Tanggal diubah"
 "rust_explorer.type_3" = "Tipe"
 "rust_explorer.a_file_name_can_t_contain_any_of_the_fol" = "Nama file tidak boleh berisi karakter berikut:\n\\ / : * ? \" < > |"

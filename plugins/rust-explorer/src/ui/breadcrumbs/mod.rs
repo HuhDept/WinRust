@@ -204,6 +204,7 @@ pub(crate) unsafe fn paint_breadcrumbs(
     });
     let fitted = fit_breadcrumbs(&natural_ws, (x1 - x0).max(0), chev_w, overflow_w + overflow_gap, sc(76), sc(96), has_child_dirs);
 
+    let crumb_hover = super::paint::crumb_hover_color(pill(), winrust_common::style::style().light(), pal().accent, pal().text);
     let mut bar = CrumbBar::default();
     let mut x = x0;
     if fitted.hidden > 0 {
@@ -213,7 +214,7 @@ pub(crate) unsafe fn paint_breadcrumbs(
         }
         hidden.extend(parts[..fitted.hidden].iter().cloned());
         let r = rc(x, t, (x + overflow_w).min(x1), b);
-        glow(dc, CRUMB_OVERFLOW, r, pill(), pal().hover, sc(6), hot == CRUMB_OVERFLOW);
+        glow(dc, CRUMB_OVERFLOW, r, pill(), crumb_hover, sc(6), hot == CRUMB_OVERFLOW);
         SelectObject(dc, f_txt);
         text(dc, "\u{00AB}", r, if hot == CRUMB_OVERFLOW { pal().text } else { mix(pal().dim, pal().text, 0.45) }, DT_CENTER);
         bar.overflow_rect = r;
@@ -233,7 +234,7 @@ pub(crate) unsafe fn paint_breadcrumbs(
             fill(dc, r, pal().accent, sc(8));
             fill(dc, rc(r.left + 1, r.top + 1, (r.right - 1).max(r.left), (r.bottom - 1).max(r.top)), mix(pill(), pal().accent, 0.22), sc(7));
         } else {
-            glow(dc, CRUMB + i as i32, r, pill(), pal().hover, sc(8), hot == CRUMB + i as i32);
+            glow(dc, CRUMB + i as i32, r, pill(), crumb_hover, sc(8), hot == CRUMB + i as i32);
         }
         SelectObject(dc, f_txt);
         let color = if i == last || is_drop { pal().text } else { mix(pal().dim, pal().text, if hot == CRUMB + i as i32 { 1.0 } else { 0.35 }) };
@@ -251,7 +252,7 @@ pub(crate) unsafe fn paint_breadcrumbs(
             let interactive = can_expand_chevron(path);
             let chev_key = interactive.then(|| CRUMB_CHEV + bar.chevrons.len() as i32);
             if let Some(ck) = chev_key {
-                glow(dc, ck, cr, pill(), pal().hover, sc(6), hot == ck);
+                glow(dc, ck, cr, pill(), crumb_hover, sc(6), hot == ck);
                 bar.chevrons.push(CrumbChevron { rect: cr, parent: path.clone(), active_child: visible.get(i + 1).map(|(_, p)| p.clone()) });
             }
             SelectObject(dc, f_small);

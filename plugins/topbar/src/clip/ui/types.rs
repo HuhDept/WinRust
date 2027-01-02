@@ -61,6 +61,7 @@ pub(crate) enum SelAction {
     Pin,
     Edit,
     Save,
+    SaveAs,
     Upload,
     Ocr,
     Copy,

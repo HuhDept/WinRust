@@ -29,7 +29,7 @@
   <a href="CODE_SIGNING.md">ນະໂຍບາຍ Code Signing</a>
 </p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.de.md">Deutsch</a> · <b>ພາສາລາວ</b></p>
+<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.de.md">Deutsch</a> · <b>ພາສາລາວ</b> · <a href="README.ar.md">العربية</a></p>
 
 <p align="center"><img src="docs/screenshots/taskbar.webp" alt="ໜ້າຈໍ WinRust ໃນທີມປົກກະຕິ (Normal): ແຖບສີເຂັ້ມພ້ອມໄອຄອນແອັບ, ວິດເຈັດ CPU ແລະ ໜ່ວຍຄວາມຈຳ ເທິງພາບພື້ນຫຼັງ Windows 11 ທີ່ສະອາດ" width="100%"></p>
 
@@ -100,7 +100,7 @@
 2. ລັນມັນໃນສິດຜູ້ດູແລລະບົບ (Run as administrator).
 3. ໜ້າຕ່າງຕິດຕັ້ງເປັນເດັສທັອບຈຳລອງຂະໜາດນ້ອຍ: ແຕ່ລະໜ້າຕ່າງ ແລະ ແຖບວຽກຄືໜຶ່ງສ່ວນປະກອບ. ຄລິກເລືອກສ່ວນທີ່ທ່ານຕ້ອງການແລ້ວກົດ **ຕິດຕັ້ງ (Install)**. ສຳລັບເຄື່ອງທີ່ຍັງບໍ່ເຄີຍລົງ WinRust, ລະບົບຈະເລືອກ ວິເຄາະດິສກ໌, ຕົວເບິ່ງຮູບ ແລະ ການຕັ້ງຄ່າ ໄວ້ໃຫ້ກ່ອນ: ພວກມັນບໍ່ໄດ້ແທນທີ່ ຫຼື ລຶບຫຍັງໃນ Windows. ຄລິກສ່ວນປະກອບທີ່ຕິດຕັ້ງແລ້ວເພື່ອຖອນການຕິດຕັ້ງ. ກ່ອນຈະປ່ຽນແປງ ຫຼື ລຶບສິ່ງໃດໃນ Windows, ຕົວຕິດຕັ້ງຈະບອກລາຍລະອຽດ ແລະ ຖາມຢືນຢັນກ່ອນສະເໝີ.
 
-**ທົດລອງກ່ອນ:** ເມື່ອຍັງບໍ່ທັນໄດ້ຕິດຕັ້ງຫຍັງ, ໜ້າຕ່າງຈະມີປຸ່ມ **ທົດລອງໃຊ້ 15 ນາທີໂດຍບໍ່ຕ້ອງຕິດຕັ້ງ**: ແຖບວຽກ, Start ແລະ ຕັ້ງຄ່າດ່ວນຈະລັນຈາກໂຟນເດີຊົ່ວຄາວ, ຈາກນັ້ນປິດລົງ ແລະ ແຖບວຽກ Windows ເດີມຈະກັບຄືນມາໂດຍບໍ່ໄດ້ຕິດຕັ້ງຫຍັງ.
+**ທົດລອງກ່ອນ:** ເມື່ອຍັງບໍ່ທັນໄດ້ຕິດຕັ້ງຫຍັງ, ເລືອກສ່ວນປະກອບແຖບວຽກເພື່ອສະແດງປຸ່ມ **ທົດລອງໃຊ້ 15 ນາທີໂດຍບໍ່ຕ້ອງຕິດຕັ້ງ**: ແຖບວຽກ, Start ແລະ ຕັ້ງຄ່າດ່ວນຈະລັນຈາກໂຟນເດີຊົ່ວຄາວ, ຈາກນັ້ນປິດລົງ ແລະ ແຖບວຽກ Windows ເດີມຈະກັບຄືນມາໂດຍບໍ່ໄດ້ຕິດຕັ້ງຫຍັງ.
 
 <details>
 <summary><b>ການອັບເດດ, ພາສາ ແລະ ໝາຍເຫດການຕິດຕັ້ງເພີ່ມເຕີມ</b></summary>

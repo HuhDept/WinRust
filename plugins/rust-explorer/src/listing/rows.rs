@@ -85,7 +85,7 @@ pub(crate) fn sort_column(h: HWND, list: HWND, c: usize, asc: bool) {
     SORT_ASC.store(asc, Relaxed);
     if !desk() && !ui::searching() { folders::remember_sort(h, &cur_dir()); }
     let n = resort(list, c, asc);
-    unsafe { ui::measure_columns(list, true) }; // the sort arrow moved: keep the widths the user set, widen if the arrow needs it
+    // Sort-arrow width is reserved up front in measure_columns, so clicking a column header never jumps column widths.
     unsafe { InvalidateRect(put(list, LVM_GETHEADER, 0, 0) as HWND, ptr::null(), 0) }; // the header repaints only the clicked column by itself
     // a new era would also stop a search still streaming in
     if !search_live() { pictures::renumber(); }
@@ -117,7 +117,7 @@ pub(crate) fn date_text(ft: u64) -> String {
     }
 }
 
-/// Rows of `dir`, folders first. Desktop mode merges the public desktop (absolute names) and hides hidden files.
+/// Rows of `dir`, folders first. Desktop mode merges the public desktop (absolute names) and follows the same hidden-file settings.
 /// None = `dir` itself is unreadable. The rows carry their group; headings are added by the caller.
 pub(crate) fn rows_of(dir: &PathBuf) -> Option<Vec<Row>> { rows_sorted(dir, (SORT_COL.load(Relaxed), SORT_ASC.load(Relaxed))) }
 
@@ -190,7 +190,7 @@ fn read_sorted(dir: &PathBuf, (col, asc): (usize, bool), complete: bool) -> Resu
             };
             let m = e.metadata().ok();
             // a link's own marks count, not its target's: "Documents and Settings" is hidden, Users is not
-            let shown = !desk() && SHOW_HIDDEN.load(Relaxed);
+            let shown = SHOW_HIDDEN.load(Relaxed);
             if m.as_ref().is_some_and(|m| concealed(m.file_attributes(), shown, SHOW_SYSTEM.load(Relaxed))) { continue; }
             let m = if m.as_ref().is_none_or(|m| m.is_symlink() || (m.file_attributes() & 0x400 != 0)) {
                 fs::metadata(e.path()).ok().or(m)
@@ -277,8 +277,9 @@ pub(crate) fn maybe_auto_calc_folder_sizes(h: HWND, dir: &Path) {
     let root = is_drive_root(dir);
     let indexed = root && !journal && everything_sizes_enabled()
         && super::poll::network_path(dir, ui::known_local_drive) == Some(false);
+    let by_size = SORT_COL.load(Relaxed) == 3;
     if should_auto_calc_folder_sizes(
-        journal || auto_sizes_marker().exists(),
+        journal || by_size || auto_sizes_marker().exists(),
         thumbs,
         minimized,
         ui::searching(),
@@ -287,7 +288,7 @@ pub(crate) fn maybe_auto_calc_folder_sizes(h: HWND, dir: &Path) {
         indexed,
     ) {
         // The journal validates on demand. Never arm a recursive watcher on a drive root.
-        if journal || root { calc_dir_folder_sizes(h, true, Some(AUTO_SIZE_MAX_DIRS)); }
+        if journal || root || by_size { calc_dir_folder_sizes(h, true, Some(AUTO_SIZE_MAX_DIRS)); }
         else { super::size_watch::start(h, dir); }
     }
 }

@@ -189,6 +189,7 @@
 "rust_explorer.edit" = "Düzenle…"
 "rust_explorer.goto" = "Git"
 "rust_explorer.name_3" = "Ad"
+"rust_explorer.path" = "Yol"
 "rust_explorer.date_modified_4" = "Değiştirilme tarihi"
 "rust_explorer.type_3" = "Tür"
 "rust_explorer.a_file_name_can_t_contain_any_of_the_fol" = "Dosya adı aşağıdaki karakterlerden hiçbirini içeremez:\n\\ / : * ? \" < > |"

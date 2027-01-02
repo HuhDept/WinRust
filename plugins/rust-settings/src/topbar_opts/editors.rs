@@ -156,6 +156,7 @@ pub(super) fn extra_choose(id: u8, i: usize) -> bool {
             if let Some(f) = appdata_dir().map(|d| d.join(BAR_MONITOR_FILE)) {
                 let _ = match bar_monitor_text(i, &display_devices()) { Some(d) => std::fs::write(f, d), None => std::fs::remove_file(f) };
             }
+            crate::labels::bar_here_changed(); // another display hosts the bar now: its taskbar switch changes
             reload_topbar(0);
         }
         36 => if let Some(&v) = ISLAND_SIZE_VALS.get(i) { write_opt(ISLAND_SIZE_FILE, v, 0); },

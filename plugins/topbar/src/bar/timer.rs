@@ -206,7 +206,9 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
             tiler::settle();
         }
         _ if wp == FLASH_TIMER => {
-            if blink_pending() {
+            if crate::paint::win10::enabled() {
+                sync_attention(hwnd);
+            } else if blink_pending() {
                 FLASH_ON.set(!FLASH_ON.get());
                 redraw_attention(hwnd);
             } else {

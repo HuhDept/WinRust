@@ -33,6 +33,10 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             if wp != h as usize && desk_arrow::reload() { desk_arrow::apply(h); }
             return 0;
         }
+        if desk() && m != WM_NULL && m == show_hidden_changed_msg() {
+            if reload_show_hidden() { SetTimer(h, 8, 300, None); }
+            return 0;
+        }
         if m == WM_SETTINGCHANGE && icons_only::reload() { icons_only::apply(h); }
         if m == WM_SETTINGCHANGE {
             // Unicode Win32: lParam, when non-null, is a NUL-terminated LPCWSTR.
@@ -43,7 +47,9 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             if wp == 0 {
                 actions::sync_single_click(section.as_deref());
                 if section.as_deref().is_some_and(|s| s.is_empty() || s.eq_ignore_ascii_case("ShellState") || s.eq_ignore_ascii_case("Policy")) {
-                    if reload_show_hidden() { if desk() { reload(h); } else { reload_kept(h); } }
+                    if reload_show_hidden() {
+                        if desk() { SetTimer(h, 8, 300, None); } else { reload_kept(h); }
+                    }
                     if !desk() && compact::reload() { apply_compact(); }
                     if !desk() && ui::checks::reload() { ui::checks::apply(); }
                 }

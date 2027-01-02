@@ -12,7 +12,7 @@ pub(crate) const ID_SWITCH2: usize = 5;
 pub(crate) const ID_LANG: usize = 6;
 pub(crate) const ID_UPDATE: usize = 9; // "update available" link in the footer
 pub(crate) const ID_BACK: usize = 10;
-pub(crate) const ID_TRY: usize = 13; // "try without installing" on the first page, nothing installed yet
+pub(crate) const ID_TRY: usize = 13; // taskbar trial on the first page, only when selected and nothing installed
 pub(crate) const ID_UPD_PAGE: usize = 15; // "Update" picks among the installed components (#539)
 pub(crate) const ID_SHORTCUTS: usize = 16; // opens rust-shortcuts.exe when installed
 pub(crate) const ID_DEFAULT_APPS: usize = 17; // done page: opens Default apps for WinRust Notepad
@@ -81,6 +81,12 @@ pub(crate) fn extras() -> impl Iterator<Item = usize> {
 
 pub(crate) fn rows() -> impl Iterator<Item = usize> {
     ready().chain(extras())
+}
+
+/// The selected taskbar component, if the non-installing trial may be offered.
+pub(crate) fn trial_component(updating: bool) -> Option<usize> {
+    let i = rows().find(|&i| PLUGINS[i].name == "topbar")?;
+    can_try_taskbar(updating, rows().any(|i| INSTALLED[i].load(Relaxed)), SELECTED[i].load(Relaxed)).then_some(i)
 }
 
 pub(crate) fn diff() -> (Vec<usize>, Vec<usize>) {

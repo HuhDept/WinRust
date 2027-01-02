@@ -4,7 +4,7 @@ use std::cell::{Cell};
 
 pub const ROW_H: i32 = 36;
 pub const DETAILS_ROW_H: i32 = 40; // details row pitch: the row card plus its top and bottom margins
-pub(crate) const CARD_X: i32 = 6; // inset of a details row card from the left edge and from the last column
+pub(crate) const CARD_X: i32 = 6; // margin on both sides of a details row card
 pub(crate) const CARD_TOP: i32 = 6; // margin above each details row card, also under the header
 pub(crate) const CARD_BOTTOM: i32 = 2; // margin below each details row card (8 px between two cards)
 pub(crate) const GRID_GAP_X: i32 = 12; // extra margin between thumbnail grid cells
@@ -137,6 +137,17 @@ pub(crate) unsafe fn fit_label(dc: HDC, s: &str, width: i32, line_h: i32) -> (St
     (t, true)
 }
 
+#[derive(Clone, Copy)]
+struct ThumbRenameAnchor {
+    list: HWND,
+    cx: i32,
+    top: i32,
+    left_anchor: i32,
+    min_w: i32,
+    max_w: i32,
+    multiline: bool,
+}
+
 thread_local! {
     pub(crate) static ROWHOT: Cell<isize> = const { Cell::new(-1) }; // list row under the pointer
     pub(crate) static HDRHOT: Cell<isize> = const { Cell::new(-1) }; // date heading under the pointer in the grouped icon view
@@ -146,6 +157,7 @@ thread_local! {
     pub(crate) static FONT_NAME_UL: Cell<isize> = const { Cell::new(0) }; // underlined name font for single-click hover/link mode
     pub(crate) static EDIT_ROW: Cell<isize> = const { Cell::new(-1) }; // row currently being renamed inline
     pub(crate) static EDIT_RECT: Cell<RECT> = const { Cell::new(RECT { left: 0, top: 0, right: 0, bottom: 0 }) }; // clamped rect for the rename EDIT control
+    static THUMB_RENAME: Cell<Option<ThumbRenameAnchor>> = const { Cell::new(None) }; // active icon/thumbnail inline rename anchor
 }
 
 /// Clears shared row and group-heading hover state when rows or views change.
@@ -184,14 +196,138 @@ pub(crate) fn rename_box(name: &str, is_dir: bool) -> (String, usize) {
     (full, stem)
 }
 
+/// Computes the expanded inline-rename rectangle for icon/thumbnail view so the entire wrapped filename
+/// is visible and highlighted without 2-line clipping, clamped cleanly within the list client viewport.
+/// Returns `(rect, needs_vscroll)`.
+pub(crate) fn compute_thumb_rename_rect(
+    cx: i32,
+    top: i32,
+    box_w: i32,
+    lines: i32,
+    line_h: i32,
+    client_w: i32,
+    client_h: i32,
+    pad_y: i32,
+    margin: i32,
+) -> (RECT, bool) {
+    let w = box_w.clamp(sc(64).max(32), (client_w - margin * 2).max(sc(64).max(32)));
+    let want_h = (lines.max(1) * line_h.max(12) + pad_y * 2).max(line_h.max(12) + pad_y * 2);
+    let max_h = (client_h - margin * 2).max(line_h.max(12) + pad_y * 2);
+    let needs_vscroll = want_h > max_h;
+    let h = want_h.min(max_h);
+    let max_left = (client_w - w - margin).max(margin);
+    let left = (cx - w / 2).clamp(margin, max_left);
+    let max_top = (client_h - h - margin).max(margin);
+    let y = top.clamp(margin, max_top);
+    (rc(left, y, left + w, y + h), needs_vscroll)
+}
+
+/// Resizes an active icon/thumbnail view inline rename `EDIT` control to fit its full current text
+/// (multi-line height in thumbnail/icon view; expanded width in Small Icons / List view).
+pub unsafe fn sync_thumb_rename_rect(edit: HWND) {
+    let Some(a) = THUMB_RENAME.get() else { return };
+    if edit.is_null() || a.list.is_null() { return; }
+    let mut cr: RECT = std::mem::zeroed();
+    if GetClientRect(a.list, &mut cr) == 0 || cr.right <= 0 || cr.bottom <= 0 { return; }
+    let dc = GetDC(edit);
+    let f = SendMessageW(edit, WM_GETFONT, 0, 0) as HGDIOBJ;
+    let old = if !f.is_null() { SelectObject(dc, f) } else { ptr::null_mut() };
+    let mut tm: TEXTMETRICW = std::mem::zeroed();
+    GetTextMetricsW(dc, &mut tm);
+    let line_h = (tm.tmHeight + tm.tmExternalLeading).max(sc(14).max(12));
+    let len = GetWindowTextLengthW(edit).max(0) as usize;
+    let mut buf = vec![0u16; len + 1];
+    let got = if len > 0 { GetWindowTextW(edit, buf.as_mut_ptr(), buf.len() as i32).max(0) as usize } else { 0 };
+    let text = String::from_utf16_lossy(&buf[..got]);
+    let margin = sc(4).max(4);
+    let pad_y = sc(4).max(3);
+    let (er, vscroll) = if a.multiline {
+        let single_w = label_width(dc, &text) + sc(16);
+        let box_w = single_w.clamp(a.min_w, a.max_w).min((cr.right - margin * 2).max(a.min_w));
+        let inner_w = (box_w - sc(12)).max(sc(40));
+        let mut mr = RECT { left: 0, top: 0, right: inner_w, bottom: 0 };
+        if got > 0 {
+            DrawTextW(dc, buf.as_ptr(), got as i32, &mut mr, DT_CALCRECT | DT_WORDBREAK | DT_EDITCONTROL | DT_NOPREFIX);
+        }
+        let est_lines = ((mr.bottom - mr.top + line_h - 1) / line_h).max(1);
+        // Set width first so the EDIT control lays out exact line wraps, then verify with EM_GETLINECOUNT.
+        let (pre_r, _) = compute_thumb_rename_rect(a.cx, a.top, box_w, est_lines, line_h, cr.right, cr.bottom, pad_y, margin);
+        EDIT_RECT.set(pre_r);
+        SetWindowPos(edit, ptr::null_mut(), pre_r.left, pre_r.top, pre_r.right - pre_r.left, pre_r.bottom - pre_r.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        let actual_lines = (SendMessageW(edit, 0x00BA /* EM_GETLINECOUNT */, 0, 0) as i32).max(est_lines);
+        let lines = actual_lines.max(1);
+        let (mut r, need_vs) = compute_thumb_rename_rect(a.cx, a.top, box_w, lines, line_h, cr.right, cr.bottom, pad_y, margin);
+        if need_vs {
+            // Re-measure with scrollbar room when a very long name exceeds the viewport height.
+            let sb_w = GetSystemMetrics(SM_CXVSCROLL).max(sc(16));
+            let (r2, vs2) = compute_thumb_rename_rect(a.cx, a.top, (box_w + sb_w).min(cr.right - margin * 2), lines, line_h, cr.right, cr.bottom, pad_y, margin);
+            r = r2;
+            (r, vs2)
+        } else {
+            (r, false)
+        }
+    } else {
+        let single_w = (label_width(dc, &text) + sc(22)).clamp(a.min_w, (cr.right - a.left_anchor - margin).max(a.min_w));
+        let h = (line_h + pad_y * 2).max(sc(22));
+        let top = a.top.clamp(margin, (cr.bottom - h - margin).max(margin));
+        let left = a.left_anchor.clamp(margin, (cr.right - single_w - margin).max(margin));
+        (rc(left, top, left + single_w, top + h), false)
+    };
+    if !old.is_null() { SelectObject(dc, old); }
+    ReleaseDC(edit, dc);
+    EDIT_RECT.set(er);
+    let _ = ShowScrollBar(edit, SB_VERT, i32::from(vscroll));
+    SetWindowPos(edit, ptr::null_mut(), er.left, er.top, er.right - er.left, er.bottom - er.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    InvalidateRect(edit, ptr::null(), 1);
+}
+
+/// Scrolls a clamped multiline thumbnail rename EDIT control vertically on mouse wheel.
+pub unsafe fn scroll_thumb_rename(edit: HWND, wheel_delta: i16) -> bool {
+    if !THUMB_RENAME.get().is_some_and(|a| a.multiline) { return false; }
+    let lines = if wheel_delta > 0 { -2isize } else { 2isize };
+    SendMessageW(edit, 0x00B6 /* EM_LINESCROLL */, 0, lines);
+    true
+}
+
 /// Aligns and styles the native SysListView32 rename EDIT control to match list_draw's custom row layout.
 pub unsafe fn begin_rename(list: HWND, edit: HWND, item: usize, is_dir: bool, name: &str) {
     let (drives, thumbs) = ST.with(|c| c.try_borrow().map_or((false, true), |s| (this_pc(&s.dir) && !searching(), s.thumbs)));
     // The list fills the box from display_label (which may hide the extension) after LVN_BEGINLABELEDIT returns:
     // in every view, including Details, replace that text with the real name and select only its stem.
     let (full, stem) = rename_box(name, is_dir);
+    if thumbs && !drives {
+        let mut cr: RECT = std::mem::zeroed();
+        GetClientRect(list, &mut cr);
+        let mut lbl = RECT { left: LVIR_LABEL as i32, ..std::mem::zeroed() };
+        let mut bnd = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
+        let has_lbl = SendMessageW(list, LVM_GETITEMRECT, item, &mut lbl as *mut _ as isize) != 0 && lbl.right > lbl.left;
+        let has_bnd = SendMessageW(list, LVM_GETITEMRECT, item, &mut bnd as *mut _ as isize) != 0 && bnd.right > bnd.left;
+        let style = GetWindowLongPtrW(edit, GWL_STYLE) as u32;
+        let multiline = (style & ES_MULTILINE as u32) != 0 && !viewmode::compact_icon();
+        let (cx, top, left_anchor, min_w, max_w) = if multiline {
+            let cx = if has_bnd { (bnd.left + bnd.right) / 2 } else if has_lbl { (lbl.left + lbl.right) / 2 } else { cr.right / 2 };
+            let top = if has_lbl { lbl.top - sc(2) } else if has_bnd { bnd.bottom - sc(36) } else { sc(8) };
+            let base_w = thumb_cell_w().max(if has_lbl { lbl.right - lbl.left } else { sc(96) });
+            let max_w = (base_w + sc(60)).min((cr.right - sc(8)).max(base_w));
+            (cx, top, lbl.left, base_w, max_w)
+        } else {
+            let left = if has_lbl { lbl.left } else { sc(8) };
+            let top = if has_lbl { lbl.top - sc(2) } else { sc(8) };
+            let min_w = (if has_lbl { lbl.right - lbl.left } else { sc(120) }).max(sc(100));
+            let max_w = (cr.right - left - sc(8)).max(min_w);
+            (left + min_w / 2, top, left, min_w, max_w)
+        };
+        EDIT_ROW.set(item as isize);
+        THUMB_RENAME.set(Some(ThumbRenameAnchor { list, cx, top, left_anchor, min_w, max_w, multiline }));
+        if multiline {
+            let pad = sc(4).max(3) & 0xFFFF;
+            SendMessageW(edit, 0x00D3 /* EM_SETMARGINS */, 0x0003, (pad | (pad << 16)) as isize);
+        }
+        let _ = crate::wm::LABEL_FULL.post(edit as isize, (w(&full), stem));
+        return;
+    }
+    THUMB_RENAME.set(None);
     let _ = crate::wm::LABEL_FULL.post(edit as isize, (w(&full), stem));
-    if thumbs && !drives { return; }
     let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
     if SendMessageW(list, LVM_GETITEMRECT, item, &mut r as *mut _ as isize) == 0 { return; }
     let cw0 = SendMessageW(list, LVM_GETCOLUMNWIDTH, 0, 0) as i32;
@@ -218,6 +354,7 @@ pub unsafe fn clamp_rename_pos(lp: LPARAM) {
     let wp = &mut *(lp as *mut WINDOWPOS);
     if (wp.flags & SWP_HIDEWINDOW) != 0 { return; }
     let r = EDIT_RECT.get();
+    if r.right <= r.left || r.bottom <= r.top { return; }
     wp.x = r.left;
     wp.y = r.top;
     wp.cx = r.right - r.left;
@@ -226,8 +363,17 @@ pub unsafe fn clamp_rename_pos(lp: LPARAM) {
 
 /// Clears inline rename state and repaints the row when editing ends or cancels.
 pub unsafe fn end_rename(list: HWND) {
+    THUMB_RENAME.set(None);
+    EDIT_RECT.set(rc(0, 0, 0, 0));
     let prev = EDIT_ROW.replace(-1);
-    if prev >= 0 { redraw_row(list, prev); }
+    if prev >= 0 && !list.is_null() { redraw_row(list, prev); }
+}
+
+/// Clears icon-view rename anchor if the edit HWND is destroyed without LVN_ENDLABELEDITW.
+pub fn clear_thumb_rename() {
+    THUMB_RENAME.set(None);
+    EDIT_RECT.set(rc(0, 0, 0, 0));
+    EDIT_ROW.set(-1);
 }
 
 pub(crate) fn list_fonts() -> (isize, isize) {
@@ -240,4 +386,30 @@ pub(crate) fn list_name_font(f_name: isize, hot: bool) -> isize {
     if FONT_NAME_UL.get() == 0 { FONT_NAME_UL.set(font_ul(text_size::dip(14), 400, ui_face())); }
     let ul = FONT_NAME_UL.get();
     if ul != 0 { ul } else { f_name }
+}
+
+#[cfg(test)]
+mod rename_rect_tests {
+    use super::*;
+
+    #[test]
+    fn thumb_rename_rect_expands_for_multiline_names_and_clamps_to_viewport() {
+        set_dpi(96);
+        let (r2, vs2) = compute_thumb_rename_rect(200, 120, 140, 2, 18, 800, 600, 4, 4);
+        let (r5, vs5) = compute_thumb_rename_rect(200, 120, 140, 5, 18, 800, 600, 4, 4);
+        assert!(!vs2 && !vs5);
+        assert!(r5.bottom - r5.top > r2.bottom - r2.top, "5-line filename must grow taller than 2-line box");
+        assert_eq!(r5.bottom - r5.top, 5 * 18 + 8);
+        assert_eq!((r5.left + r5.right) / 2, 200);
+
+        // Near bottom edge: shifts upward to stay visible inside the list viewport.
+        let (rb, vsb) = compute_thumb_rename_rect(200, 550, 140, 5, 18, 800, 600, 4, 4);
+        assert!(!vsb);
+        assert!(rb.bottom <= 596 && rb.top >= 4);
+
+        // Extreme filename taller than the viewport enables vertical scroll without clipping off-screen.
+        let (rx, vsx) = compute_thumb_rename_rect(200, 50, 140, 40, 18, 800, 300, 4, 4);
+        assert!(vsx);
+        assert_eq!((rx.top, rx.bottom), (4, 296));
+    }
 }

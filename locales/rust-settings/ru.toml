@@ -943,6 +943,8 @@
 "rust_settings.pinned_apps_in_start" = "Закреплённые приложения в Пуске"
 "rust_settings.mod_store_banner_in_start" = "Баннер магазина модов в Пуске"
 "rust_settings.start_as_a_grid_windows_11_style" = "Пуск плиткой, как в Windows 11"
+"rust_settings.two_column_start_like_windows_7" = "Двухколоночный Пуск, как в Windows 7"
+"rust_settings.overrides_the_other_start_layout_settin" = "Пока включено, заменяет остальные настройки макета «Пуска»"
 "rust_settings.grid_layout_for_pinned_apps_instead_of_a" = "Плитка закреплённых приложений вместо списка"
 "rust_settings.recent_apps_in_start" = "Недавние приложения в Пуске"
 "rust_settings.only_apps_launched_from_winrust_start_tu" = "Только из Пуска WinRust; выключение очищает историю"

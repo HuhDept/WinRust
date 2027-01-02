@@ -89,7 +89,7 @@ pub(crate) fn new_search_edit(parent: HWND, cue: &str, font: Option<HFONT>) -> n
     } else {
         edit.set_font(nwg::Font::global_default().as_ref());
     }
-    edit.set_placeholder_text(Some(cue));
+    edit.set_placeholder_text(Some(&winrust_common::bidi::display(cue)));
     edit
 }
 

@@ -935,6 +935,8 @@
 "rust_settings.pinned_apps_in_start" = "开始菜单中的固定应用"
 "rust_settings.mod_store_banner_in_start" = "开始菜单里的模组商店横幅"
 "rust_settings.start_as_a_grid_windows_11_style" = "开始菜单网格布局 (Windows 11)"
+"rust_settings.two_column_start_like_windows_7" = "双栏开始菜单，如同 Windows 7"
+"rust_settings.overrides_the_other_start_layout_settin" = "开启时覆盖其他开始菜单布局设置"
 "rust_settings.grid_layout_for_pinned_apps_instead_of_a" = "以网格显示固定应用"
 "rust_settings.recent_apps_in_start" = "开始菜单的最近应用"
 "rust_settings.only_apps_launched_from_winrust_start_tu" = "仅记录从此菜单打开的应用；关闭时清空"

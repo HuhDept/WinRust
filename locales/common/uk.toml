@@ -285,7 +285,7 @@
 "common_lib.ctx_calc_size" = "Обчислити розмір папки"
 "common_lib.ctx_checksum" = "Контрольна сума SHA-256"
 "common_lib.ctx_properties" = "Властивості"
-"common_lib.mod_store" = "??????? ?????"
+"common_lib.mod_store" = "Магазин модів"
 "common_lib.screenshot" = "Знімки екрана"
 "common_lib.ctx_print" = "Друк"
 "common_lib.ctx_rotate_left" = "Повернути ліворуч"
