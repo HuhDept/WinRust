@@ -2,15 +2,17 @@
 //! so a tool places it like any other control, and the keyboard and screen readers find an ordinary field.
 use super::{client, ctl, px, w};
 use crate::{anim::mix, draw, theme::ui_font};
-use std::{cell::RefCell, ptr::{null, null_mut}};
+use std::{cell::RefCell, ptr::null_mut};
 use windows_sys::Win32::{
     Foundation::*,
     Graphics::Gdi::*,
-    UI::{Controls::{EM_GETMARGINS, EM_SETSEL}, Input::KeyboardAndMouse::{GetFocus, SetFocus}, Shell::{DefSubclassProc, SetWindowSubclass}, WindowsAndMessaging::*},
+    UI::{Controls::{EM_GETMARGINS, EM_SETSEL}, Input::KeyboardAndMouse::{GetFocus, SetFocus}, Shell::DefSubclassProc, WindowsAndMessaging::*},
 };
-use winrust_common::style::{self, pal};
+use winrust_common::{
+    edits::{self, EditFlags, EditOptions, FrameHooks},
+    style::{self, pal},
+};
 
-const ID: usize = 0x5EA;
 const TEXT: i32 = 17; // the height of a line of ui_font
 const SIDE: i32 = 34; // where the text starts, right of the magnifier
 
@@ -22,7 +24,13 @@ pub fn search_field(parent: HWND, id: usize, hint: &str) -> HWND {
     HINTS.with_borrow_mut(|v| v.push((h as isize, hint.into())));
     unsafe {
         SetPropW(h, w("wr-search").as_ptr(), 1 as HANDLE);
-        SetWindowSubclass(h, Some(proc), ID, 0);
+        edits::subclass(h, EditOptions {
+            flags: EditFlags::FORWARD_ENTER_ESC | EditFlags::FORWARD_TAB | EditFlags::CTRL_A | EditFlags::CTRL_BACKSPACE,
+            frame: FrameHooks { calc_size: Some(calc_size), paint: Some(frame) },
+            on_msg: Some(on_msg),
+            invalidate_on_empty: true,
+            ..Default::default()
+        });
         SetWindowPos(h, null_mut(), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
     }
     h
@@ -44,7 +52,12 @@ fn inset(cy: i32) -> (i32, i32, i32) {
     (px(SIDE), (cy - line) / 2, line)
 }
 
-fn frame(h: HWND) {
+unsafe fn calc_size(_h: HWND, r: &mut RECT) {
+    let (left, top, line) = inset(r.bottom - r.top);
+    *r = RECT { left: r.left + left, top: r.top + top, right: (r.right - px(12)).max(r.left + left), bottom: r.top + top + line };
+}
+
+unsafe fn frame(h: HWND) {
     let mut r: RECT = unsafe { std::mem::zeroed() };
     unsafe {
         GetWindowRect(h, &mut r);
@@ -78,54 +91,23 @@ fn hint(h: HWND) {
     }
 }
 
-unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _: usize, _: usize) -> LRESULT {
+unsafe fn on_msg(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
     unsafe {
         match msg {
-            // both forms of the message start with the window's rectangle
-            WM_NCCALCSIZE => {
-                let r = &mut *(lp as *mut RECT);
-                let (left, top, line) = inset(r.bottom - r.top);
-                *r = RECT { left: r.left + left, top: r.top + top, right: (r.right - px(12)).max(r.left + left), bottom: r.top + top + line };
-                return 0;
-            }
-            WM_NCPAINT => {
-                frame(h);
-                return 0;
-            }
-            // the box takes clicks as the text does
-            WM_NCHITTEST => return HTCLIENT as LRESULT,
             WM_PAINT => {
                 let done = DefSubclassProc(h, msg, wp, lp);
                 if GetWindowTextLengthW(h) == 0 {
                     hint(h);
                 }
-                return done;
-            }
-            WM_SETFOCUS | WM_KILLFOCUS => {
-                let done = DefSubclassProc(h, msg, wp, lp);
-                frame(h);
-                return done;
-            }
-            WM_SIZE => {
-                let done = DefSubclassProc(h, msg, wp, lp);
-                RedrawWindow(h, null(), null_mut(), RDW_FRAME | RDW_INVALIDATE);
-                return done;
-            }
-            WM_CHAR | WM_KEYDOWN | WM_SETTEXT | WM_PASTE | WM_CUT | WM_CLEAR | WM_UNDO => {
-                let empty = GetWindowTextLengthW(h) == 0;
-                let done = DefSubclassProc(h, msg, wp, lp);
-                if empty != (GetWindowTextLengthW(h) == 0) {
-                    InvalidateRect(h, null(), 1); // the hint comes or goes
-                }
-                return done;
+                Some(done)
             }
             WM_NCDESTROY => {
                 RemovePropW(h, w("wr-search").as_ptr());
                 HINTS.with_borrow_mut(|v| v.retain(|x| x.0 != h as isize));
+                None
             }
-            _ => {}
+            _ => None,
         }
-        DefSubclassProc(h, msg, wp, lp)
     }
 }
 
