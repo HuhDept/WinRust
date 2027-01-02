@@ -168,7 +168,9 @@ fn run_fileop_worker(
 /// Runs `sh::paste_items` (portable MTP items or virtual RDP clipboard files) on a background STA worker.
 pub(crate) fn start_paste_items(h: HWND, dir: PathBuf) -> bool {
     let pidls = sh::marshal_portable(&[], &dir);
-    let id = register(0, AfterTransfer::Paste, None);
+    // A cut of camera/phone items has no HDROP paths: remember the clipboard so a finished move can clear it.
+    let clipboard = if sh::clip_wants_move() { super::paste::clipboard_sequence() } else { 0 };
+    let id = register(clipboard, AfterTransfer::Paste, None);
     let hw = h as isize;
     let spawned = std::thread::Builder::new().name("shell-paste-items".into()).spawn(move || {
         use windows::Win32::System::Ole::{OleInitialize, OleUninitialize};
