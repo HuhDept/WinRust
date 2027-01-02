@@ -180,7 +180,7 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                         for (c, sl) in d.queue.visible.iter().zip(lay.cards.iter()) {
                             let fr = d.anims.get(&c.uid).map_or(ShapeFrame { shape: sl.target_shape, opacity: 1.0, content_alpha: 1.0 }, |a| a.sample(now));
                             if hover.is_none() && pointer_in_frame(fr, mx, my) { hover = Some(c.uid); }
-                            if let Some(m) = d.measures.get(&c.uid) && let Some(btn) = hit_test_card(fr, c.leaving, sl.anchor, sl.target, mx, my, m.btn_x, &m.btn_widths, 1.0) {
+                            if let Some(m) = d.measures.get(&c.uid) && let Some(btn) = hit_test_card(fr, c.leaving, sl.anchor, sl.target, mx, my, m, 1.0) {
                                 hot = btn.map(|a| (c.uid, a));
                                 target = Some(match btn { Some(a) => PressTarget::CardBtn(c.uid, a), None => PressTarget::CardBody(c.uid) });
                                 break;

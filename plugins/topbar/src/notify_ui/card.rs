@@ -5,7 +5,7 @@ use super::draw::{CardTheme, RenderCard};
 use super::icons::{action_label, argb, draw_glyph, draw_thumb, island_rrect, island_rrect_stroke, source_badge, BadgeGlyph};
 use super::measure::{
     BADGE_SIZE, CLOSE_BTN, GAP_META_TITLE, GAP_TITLE_BODY, ICON_GAP, PAD_TOP, PAD_X,
-    TIME_CLOSE_GAP, TITLE_TIME_GAP, card_button_rects, shot_thumb_rect_measured,
+    TIME_CLOSE_GAP, TITLE_TIME_GAP, shot_thumb_rect_measured,
 };
 use super::model::{CardAction, ToastSource};
 use super::place::s;
@@ -166,7 +166,7 @@ pub(super) unsafe fn draw_card_content(dib: &mut Dib, item: &RenderCard<'_>, the
     let (glyph, tint) = source_badge(&card.source, theme);
     let close_sz = s(CLOSE_BTN, scale);
     let close_y = s(PAD_TOP - 3, scale);
-    let time_right = tw - pad_x + s(4, scale) - close_sz - s(TIME_CLOSE_GAP, scale);
+    let time_right = m.header_buttons_left(tw, scale) - s(TIME_CLOSE_GAP, scale);
     let min_hdr_x = if card.source.is_screenshot() {
         pad_x + s(22, scale) + s(68, scale)
     } else {
@@ -242,20 +242,33 @@ pub(super) unsafe fn draw_card_content(dib: &mut Dib, item: &RenderCard<'_>, the
         }
     }
 
-    for (br, act) in card_button_rects([0, 0, tw, th], m.btn_x, &m.btn_widths, scale) {
+    for (br, act) in m.button_rects([0, 0, tw, th], scale) {
         let hot = item.hot == Some(act);
         let down = item.pressed == Some(act);
         let inset = if down { s(1, scale).max(1) } else { 0 };
         let r = RECT { left: br[0] + inset, top: br[1] + inset, right: br[2] - inset, bottom: br[3] - inset };
         let (bw, bh) = ((r.right - r.left).max(2) as f32, (r.bottom - r.top).max(2) as f32);
-        if act == CardAction::Dismiss {
+        let header_glyph = match act {
+            CardAction::Dismiss => Some(BadgeGlyph::Close),
+            CardAction::ToggleExpand if m.header_expand => Some(BadgeGlyph::Chevron { up: card.expanded }),
+            _ => None,
+        };
+        if let Some(glyph) = header_glyph {
             if hot || down {
-                let close_bg = if theme.light { mix(theme.bg, theme.bad, if down { 0.24 } else { 0.14 }) } else { mix(theme.bg, theme.bad, if down { 0.85 } else { 0.68 }) };
-                island_rrect(dib.dc, r.left as f32, r.top as f32, bw, bh, d_pill, argb(close_bg, 255));
+                let bg = if act == CardAction::Dismiss {
+                    if theme.light { mix(theme.bg, theme.bad, if down { 0.24 } else { 0.14 }) }
+                    else { mix(theme.bg, theme.bad, if down { 0.85 } else { 0.68 }) }
+                } else if down { mix(theme.hover, theme.text, 0.14) }
+                else { theme.hover };
+                island_rrect(dib.dc, r.left as f32, r.top as f32, bw, bh, d_pill, argb(bg, 255));
             }
             let p = s(6, scale);
-            let close_fg = if hot || down { if theme.light { theme.bad } else { rgb(255, 224, 224) } } else { dim_fg };
-            draw_glyph(dib.dc, BadgeGlyph::Close, RECT { left: r.left + p, top: r.top + p, right: r.right - p, bottom: r.bottom - p }, close_fg);
+            let fg = if hot || down {
+                if act == CardAction::Dismiss {
+                    if theme.light { theme.bad } else { rgb(255, 224, 224) }
+                } else { theme.text }
+            } else { dim_fg };
+            draw_glyph(dib.dc, glyph, RECT { left: r.left + p, top: r.top + p, right: r.right - p, bottom: r.bottom - p }, fg);
             continue;
         }
         let primary = matches!(act, CardAction::EditShot | CardAction::RetryCopy);

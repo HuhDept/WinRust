@@ -23,6 +23,10 @@ impl ToastSource {
         matches!(self, Self::ScreenshotAuto { .. } | Self::ScreenshotSaved { .. })
     }
 
+    pub(crate) fn is_app(&self) -> bool {
+        matches!(self, Self::App { .. })
+    }
+
     pub(crate) fn capture_id(&self) -> Option<u64> {
         match self {
             Self::ScreenshotAuto { capture_id, .. } => Some(*capture_id),
@@ -72,16 +76,13 @@ impl ToastCard {
     }
 }
 
-/// Returns the ordered pill actions shown on `card` (excluding the always-present close glyph).
+/// Returns the ordered footer actions. App details and dismiss controls live in the header.
 pub(crate) fn actions_for(card: &ToastCard) -> Vec<CardAction> {
     let mut out = Vec::new();
     match &card.source {
         ToastSource::App { aumid, .. } => {
-            if !aumid.is_empty() {
+            if card.expanded && !aumid.is_empty() {
                 out.push(CardAction::OpenApp);
-            }
-            if card.can_expand() {
-                out.push(CardAction::ToggleExpand);
             }
         }
         ToastSource::ScreenshotAuto { copied, has_bmp, .. } => {
