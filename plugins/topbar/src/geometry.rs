@@ -174,6 +174,13 @@ pub(super) fn bar_h() -> i32 {
     bar_h_for_vert(vert())
 }
 
+/// Live client width of the primary vertical bar (falls back to `bar_h()` when no window exists).
+pub(super) fn vert_bar_w() -> i32 {
+    let bar = BAR.load(Relaxed) as HWND;
+    let mut r = RECT::default();
+    if !bar.is_null() && unsafe { GetClientRect(bar, &mut r) } != 0 && r.right > 0 { r.right } else { bar_h() }
+}
+
 pub(super) fn lang_slot() -> i32 {
     // topbar-no-lang.txt = 1: no label, and no slot for it either (paint() and the hit test then skip it).
     if opt(Opt::NoLang) != 0 {
@@ -204,12 +211,15 @@ pub(super) fn dev_slot() -> i32 {
 
 /// The width of the right group: exactly what paint() draws at those offsets. A wider slot was a hole between the
 /// volume icon and the clock (and a click on empty space opened the battery panel).
-pub(super) fn sys_w_for_vert(vertical: bool) -> i32 {
-    let g = tray_grid::metrics();
+pub(super) fn sys_w_for_vert(vertical: bool, bar_w: i32) -> i32 {
+    let g = tray_grid::metrics_for(vertical);
     if winrust_common::style::caelestia() {
         // the side bar's own equal slots
         let pill = net_slot() + vol_slot() + bat_slot();
         return sc(lang_slot() + if pill > 0 { pill + g.end } else { 0 });
+    }
+    if vertical {
+        return tray_grid::vert_system_height(bar_w);
     }
     let total = g.sys_logical_width(
         opt(Opt::NoLang) == 0,
@@ -217,7 +227,7 @@ pub(super) fn sys_w_for_vert(vertical: bool) -> i32 {
         opt(Opt::NoSound) == 0,
         BAT.get().0 >= 0,
         devbat::list().len(),
-        vertical,
+        false,
     );
     sc(total)
 }
@@ -226,7 +236,7 @@ pub(super) fn sys_w() -> i32 {
     if !tray_grid::active() {
         return unsafe { mac::status().0.w }; // the Oxid dock lays the group out by its symbols' ink
     }
-    sys_w_for_vert(vert())
+    sys_w_for_vert(vert(), bar_h())
 }
 
 /// Width and height of `s` in the font `f` of `dc`.

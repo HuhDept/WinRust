@@ -10,7 +10,7 @@ pub(crate) fn client_layout(r: RECT) -> Layout {
 }
 
 pub(crate) fn layout_with_inset(w: i32, inset: i32) -> Layout {
-    measured(w, inset, if side_titles() { bar_h() } else { 0 })
+    measured(w, inset, if vert() { bar_h() } else { 0 })
 }
 
 fn measured(w: i32, inset: i32, thickness: i32) -> Layout {
@@ -31,34 +31,37 @@ fn measured(w: i32, inset: i32, thickness: i32) -> Layout {
         let bw = fit::dock_cell(n - 1, room, mac::cell(), sc(16));
         let btn_x = (0..n).map(|i| if i == 0 { pad } else { a0 + (i - 1) * bw }).collect();
         let btn_w = (0..n).map(|i| if i == 0 { start_w } else { bw }).collect();
-        return Layout { lead: 0, gear_x: -100_000, start_x: pad, x0: a0 - bw, bw, gap: 0, power, apps, sys, wid, clock, showdesk_x: clock.1, btn_x, btn_w, edge: false };
+        return Layout { lead: 0, gear_x: -100_000, start_x: pad, x0: a0 - bw, bw, gap: 0, power, apps, sys, wid, clock, showdesk_x: clock.1, btn_x, btn_w, edge: false, footer: None };
     }
     let gap = bar_gap();
     // Keep Show Desktop at the screen edge. Only the clock and the groups to its left move.
     let (pad, sliver) = if showdesk_strip() { (sc(6), sc(showdesk_w())) } else { (sc(6), 0) };
     let showdesk_x = w - pad - sliver;
     let end = showdesk_x - inset;
-    let clock = (end - clock_w(), end);
-    let power = if power_keys().is_empty() {
-        (clock.0, clock.0)
-    } else {
-        (clock.0 - sc(4) - sc(32) * power_keys().len() as i32, clock.0 - sc(4))
-    };
-    let sys = (power.0 - sc(4) - sys_w(), power.0 - sc(4));
-    let wid = (sys.0 - widgets::width() - argus::width(), sys.0);
-    let count = tray_count();
-    let span = if side_titles() { tray::Rows::side(thickness, count).height() } else { sc(24) * count as i32 };
-    let apps = argus::compact_tray(sys.0, span).unwrap_or((wid.0 - span, wid.0));
-    // a side bar, from the bottom up: power, status, tray, clock
-    let (clock, power, sys, wid, apps) = if winrust_common::style::caelestia() {
+    let footer = tray_grid::primary_footer(end, thickness);
+    let (clock, power, sys, wid, apps) = if let Some(f) = footer {
+        (f.clock_span, f.power_span, f.sys_span, f.wid_span, (f.top, f.tray_span.1))
+    } else if winrust_common::style::caelestia() {
+        let count = tray_count();
+        let span = tray::Rows::primary(thickness, count).map_or(sc(24) * count as i32, tray::Rows::height);
         let end = w - sc(20); // room under the power button
         let power = (end - sc(32) * power_keys().len() as i32, end);
-        let sys = (power.0 - sc(22) - sys_w(), power.0 - sc(22));
+        let sys = (power.0 - sc(22) - sys_w_for_vert(vert(), thickness), power.0 - sc(22));
         let wid = (sys.0 - widgets::width() - argus::width(), sys.0);
         let apps = (wid.0 - span, wid.0);
         let clock = (apps.0 - sc(20) - clock_w(), apps.0 - sc(20));
         (clock, power, sys, wid, apps)
     } else {
+        let clock = (end - clock_w(), end);
+        let power = if power_keys().is_empty() {
+            (clock.0, clock.0)
+        } else {
+            (clock.0 - sc(4) - sc(32) * power_keys().len() as i32, clock.0 - sc(4))
+        };
+        let sys = (power.0 - sc(4) - sys_w_for_vert(false, thickness), power.0 - sc(4));
+        let wid = (sys.0 - widgets::width() - argus::width(), sys.0);
+        let span = sc(24) * tray_count() as i32;
+        let apps = argus::compact_tray(sys.0, span).unwrap_or((wid.0 - span, wid.0));
         (clock, power, sys, wid, apps)
     };
     let row_stop = if winrust_common::style::caelestia() { clock.0 } else { apps.0.min(wid.0) };
@@ -102,7 +105,7 @@ fn measured(w: i32, inset: i32, thickness: i32) -> Layout {
             btn_w.push(w_i);
             cur += w_i + gap;
         }
-        return Layout { lead, gear_x, start_x, x0, bw, gap, power, apps, sys, wid, clock, showdesk_x, btn_x, btn_w, edge };
+        return Layout { lead, gear_x, start_x, x0, bw, gap, power, apps, sys, wid, clock, showdesk_x, btn_x, btn_w, edge, footer };
     }
     // A Win 11 taskbar button has one fixed width: the icon plus the same air on both sides. Deriving it from "whatever is
     // left" made the whole row breathe with the tray, the clock and the widgets, so one digit more in "CPU 100%" shrank
@@ -127,10 +130,13 @@ fn measured(w: i32, inset: i32, thickness: i32) -> Layout {
     let gear_x = if sl { sc(GEAR_X.0) + bw + gap } else { sc(GEAR_X.0) };
     let x0 = if i18n::style::align_left() { left_min } else { ((w - group_w) / 2).clamp(left_min, right_limit) };
     let start_x = if sl { start_left_x } else { x0 + if opt(Opt::StartFirst) != 0 { 0 } else { lead * (bw + gap) } };
-    Layout { lead, gear_x, start_x, x0, bw, gap, power, apps, sys, wid, clock, showdesk_x, btn_x: Vec::new(), btn_w: Vec::new(), edge: x0 == left_min }
+    Layout { lead, gear_x, start_x, x0, bw, gap, power, apps, sys, wid, clock, showdesk_x, btn_x: Vec::new(), btn_w: Vec::new(), edge: x0 == left_min, footer }
 }
 
 pub(crate) fn system_center(h: i32) -> i32 {
+    if let Some(f) = tray_grid::primary_footer(0, vert_bar_w()) {
+        return f.status.rect_of(h).map_or(0, |r| (r.top + r.bottom) / 2 - f.sys_span.0);
+    }
     match h {
         LANG => sc(lang_slot()) / 2,
         WIFI_I => sc(lang_slot()) + sc(net_slot()) / 2,
@@ -140,7 +146,7 @@ pub(crate) fn system_center(h: i32) -> i32 {
     }
 }
 
-pub(crate) fn system_hit(d: i32) -> i32 {
+fn system_hit(d: i32) -> i32 {
     let (lw, ww, vw) = (sc(lang_slot()), sc(net_slot()), sc(vol_slot()));
     let vol_end = lw + ww + vw;
     let bat_end = vol_end + sc(bat_slot());
@@ -198,7 +204,21 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
         if vert() { by <= 0 } else { bx <= 0 }
     };
     let first = || slot_key(0, lead_keys(), opt(Opt::StartFirst) != 0, sl);
-    if winrust_common::style::caelestia() && !mac_dock() {
+    if let Some(f) = l.footer {
+        if y >= f.end_y {
+            return if y < l.showdesk_x { NONE } else { SHOWDESK };
+        }
+        if let Some(fh) = f.hit(cross, y) {
+            return match fh {
+                tray_grid::FooterHit::Clock => CLOCK,
+                tray_grid::FooterHit::Status(k) => k,
+                tray_grid::FooterHit::Tray(slot) => TAPP + slot as i32 + i32::from(!tray::chevron_shown()),
+                tray_grid::FooterHit::Power(dy) => power_keys().get((dy / sc(32).max(1)) as usize).copied().unwrap_or(NONE),
+                tray_grid::FooterHit::Widget(dy) => if dy < widgets::meter_width() { CPU_METER } else { NONE },
+                tray_grid::FooterHit::Inert => NONE,
+            };
+        }
+    } else if winrust_common::style::caelestia() && !mac_dock() {
         if x >= l.power.0 {
             return power_keys().get(((x - l.power.0) / sc(32).max(1)) as usize).copied().unwrap_or(NONE);
         }
@@ -245,8 +265,8 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
     }
     if x >= l.apps.0 {
         // no chevron when nothing is hidden: the first kept icon then sits in its slot
-        let slot = if side_titles() {
-            let Some(k) = tray::Rows::side(r.right, tray_count()).hit(l.apps.0, cross, y) else { return NONE };
+        let slot = if let Some(g) = tray::Rows::primary(r.right, tray_count()) {
+            let Some(k) = g.hit(l.apps.0, cross, y) else { return NONE };
             k as i32
         } else { (x - l.apps.0) / sc(24).max(1) };
         return TAPP + slot + i32::from(!tray::chevron_shown());

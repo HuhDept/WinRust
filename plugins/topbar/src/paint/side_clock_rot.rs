@@ -40,16 +40,16 @@ pub(crate) fn fit_rot_px(base_px: i32, min_px: i32, avail_w: i32, avail_h: i32, 
 }
 
 /// The one-line text ("08:12  26/12/2026") shown by a narrow side bar. Empty when the setting is off.
-unsafe fn rot_line() -> String {
-    if !settings::clock_format::one_line() || side_titles() {
+unsafe fn rot_line_for(titles: bool) -> String {
+    if !settings::clock_format::one_line() || titles {
         return String::new();
     }
     clock_texts_on(true).0
 }
 
 /// Height the rotated one-line clock needs: its horizontal text width plus air for the turned glyph body.
-pub(super) unsafe fn rot_clock_h() -> i32 {
-    let line = rot_line();
+pub(super) unsafe fn rot_clock_h_for(titles: bool) -> i32 {
+    let line = rot_line_for(titles);
     if line.is_empty() {
         return sc(vert_clock_height(false, 100));
     }
@@ -98,8 +98,8 @@ unsafe fn rotated_font(base_font: HFONT, base_key: FontKey, px: i32, angle: i32)
 }
 
 /// Draws the single-line side clock turned along the bar: right bar reads top to bottom, left bar bottom to top.
-pub(super) unsafe fn paint_rot_clock(dc: HDC, cb: RECT, f_bold: HFONT) {
-    let line = rot_line();
+pub(super) unsafe fn paint_rot_clock_for(dc: HDC, cb: RECT, f_bold: HFONT, titles: bool, left: bool) {
+    let line = rot_line_for(titles);
     if line.is_empty() {
         return;
     }
@@ -114,7 +114,6 @@ pub(super) unsafe fn paint_rot_clock(dc: HDC, cb: RECT, f_bold: HFONT) {
         return;
     };
     // Left bar: read from the bottom up. Right bar: read from the top down.
-    let left = i18n::style::side() == i18n::style::Side::Left;
     let angle = if left { 900 } else { 2700 };
     let font = rotated_font(f_bold, base_key, px, angle);
     if font.is_null() {

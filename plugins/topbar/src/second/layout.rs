@@ -2,6 +2,9 @@
 
 use super::*;
 use super::tray_prefs::icons;
+#[path = "side.rs"]
+mod side;
+pub(super) use side::Side;
 
 /// (left of the first button, button width) for `n` buttons on a bar `w` wide whose right `side` pixels hold the tray
 /// and the clock. Centred on the whole bar like the main one, pushed left only when the row would reach the right group;
@@ -14,68 +17,6 @@ pub(super) fn row(w: i32, n: i32, gap: i32, min: i32, max: i32, side: i32, left:
     (if left { gap } else { ((w - used) / 2).min(w - side - gap - used).max(gap) }, bw)
 }
 
-/// The right group of a bar: the widgets (`widgets_w` px), the tray (the chevron, then `icons` cells `cell` px wide) and the
-/// clock (`clock_w` px), each hidden by its setting (topbar-second-no-widgets.txt, -no-tray.txt, -no-clock.txt). Plain numbers in this bar's
-/// pixels, so the slots, the hit test, the paint and the tray's icon rectangles all place it the same way.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Side {
-    pub(super) system: i32,
-    pub(super) grid: Option<tray::Rows>,
-    pub(super) tray: bool,
-    pub(super) clock: bool,
-    pub(super) icons: usize, // the tray icons shown: 0 with the tray hidden
-    pub(super) clock_w: i32, // 0 with the clock hidden: the tray then meets the bar's right edge
-    pub(super) cell: i32,
-    pub(super) widgets_w: i32, // 0 without widgets
-}
-
-impl Side {
-    pub(super) fn new(tray: bool, clock: bool, icons: usize, clock_w: i32, cell: i32) -> Side {
-        Side { system: 0, grid: None, tray, clock, icons: if tray { icons } else { 0 }, clock_w: if clock { clock_w.max(0) } else { 0 }, cell: cell.max(1), widgets_w: 0 }
-    }
-
-    pub(super) fn with_widgets(self, widgets_w: i32) -> Side {
-        Side { widgets_w: widgets_w.max(0), ..self }
-    }
-
-    /// The room the row of buttons leaves free on the right: the clock, the chevron, the icons shown and the widgets, 0 with all hidden.
-    pub(super) fn width(&self) -> i32 {
-        self.widgets_w + self.clock_w + self.system + if self.tray { self.grid.map_or((self.icons as i32 + 1) * self.cell, tray::Rows::height) } else { 0 }
-    }
-
-    pub(super) fn system_span(&self, axis: i32) -> (i32, i32) {
-        let end = axis - self.clock_w;
-        (end - self.system, end)
-    }
-
-    /// Left edge of tray cell `k` (the chevron is the leftmost, k = 0) on a bar `width` wide.
-    pub(super) fn tray_x(&self, width: i32, k: usize) -> i32 {
-        if let Some(g) = self.grid { return g.bounds(self.system_span(width).0 - g.height(), k).top; }
-        width - self.clock_w - (self.icons as i32 + 1 - k as i32) * self.cell
-    }
-
-    /// Left edge of the widgets, the leftmost of the group.
-    pub(super) fn widgets_x(&self, width: i32) -> i32 {
-        width - self.width()
-    }
-
-    /// CLOCK, CHEV or TAPP + the icon's place at `x` on a bar `width` wide, NONE on the widgets and right of the last cell when no clock follows,
-    /// None left of the group (all of the bar when nothing is shown there): the buttons' side.
-    pub(super) fn hit(&self, width: i32, x: i32) -> Option<i32> {
-        if self.clock && x >= width - self.clock_w {
-            return Some(CLOCK);
-        }
-        if !self.tray || x < self.tray_x(width, 0) {
-            return (self.widgets_w > 0 && x >= self.widgets_x(width)).then_some(NONE); // a widget is no button
-        }
-        Some(match ((x - self.tray_x(width, 0)) / self.cell) as usize {
-            0 => CHEV,
-            k if k <= self.icons => TAPP + k as i32 - 1,
-            _ => NONE,
-        })
-    }
-}
-
 pub(super) fn clock_w() -> i32 {
     // Reserve under at_monitor's scale (shared with the primary clock). The paint rectangle also leaves
     // a 6 px outer inset.
@@ -85,23 +26,33 @@ pub(super) fn clock_w() -> i32 {
 pub(super) const CHEV: i32 = -20; // chooses the tray icons of this monitor
 const TRAY_W: i32 = 28; // one tray cell, logical px
 
-/// This bar's end group at the scale in effect, and the TAPPS indices of the tray icons it shows (none with the tray hidden).
-pub(super) fn right(hwnd: HWND) -> (Side, Vec<usize>) {
+/// This bar's end group at the scale in effect, its shown TAPPS indices, and any vertical footer geometry.
+pub(super) fn right_with_footer(hwnd: HWND) -> (Side, Vec<usize>, Option<crate::tray_grid::VertFooter>) {
     let mods = modules_of(hwnd);
     let is_v = edge_of(hwnd).is_vert();
     let tray = mods.tray;
     let shown = if tray { icons(hwnd) } else { Vec::new() };
     let clock = mods.clock;
-    let clock_len = if !clock { 0 } else if is_v { vertical::clock_h() } else { clock_w() };
+    let clock_len = if !clock { 0 } else if is_v { vertical::clock_h_for(hwnd) } else { clock_w() };
     let widgets = if mods.widgets && !is_v { crate::widgets::width() } else { 0 };
     let mut side = Side::new(tray, clock, shown.len(), clock_len, sc(TRAY_W)).with_widgets(widgets);
-    if tray && is_v && (bar_side_titles(hwnd) || is_extra(hwnd)) {
+    let mut foot = None;
+    if is_v && !floats(hwnd) && (tray || clock) {
         let mut client = RECT::default();
         unsafe { GetClientRect(hwnd, &mut client); }
-        side.grid = Some(tray::Rows::side(client.right, shown.len() + 1));
-        let sys = sys_w_for_vert(true);
-        side.system = if sys > 0 { sys + sc(4) } else { 0 };
+        if let Some(f) = vertical::footer(hwnd, client, shown.len() + 1) { // + 1 for the tray chooser chevron
+            side.footer_h = (f.end_y - f.top) + if clock { sc(6) } else { 0 };
+            side.grid = tray.then_some(f.tray);
+            side.system = f.status.height;
+            foot = Some(f);
+        }
     }
+    (side, shown, foot)
+}
+
+/// This bar's end group at the scale in effect, and the TAPPS indices of the tray icons it shows (none with the tray hidden).
+pub(super) fn right(hwnd: HWND) -> (Side, Vec<usize>) {
+    let (side, shown, _) = right_with_footer(hwnd);
     (side, shown)
 }
 
@@ -122,8 +73,12 @@ pub(crate) unsafe fn tray_icon_rects(index: usize) -> Vec<(HWND, RECT)> {
             let mut client = RECT::default();
             let size = sc(crate::tray::tray_px());
             let is_v = edge_of(window).is_vert();
-            (GetClientRect(window, &mut client) != 0)
-                .then_some((window, if is_v { vertical::tray_icon_bounds(client, &side, slot, size) } else { tray_icon_bounds(client, &side, slot, size) }))
+            (GetClientRect(window, &mut client) != 0).then_some((window, if is_v {
+                vertical::footer(window, client, shown.len() + 1)
+                    .map_or_else(|| vertical::tray_icon_bounds(client, &side, slot, size), |f| f.tray.icon(f.tray_top, slot + 1, size))
+            } else {
+                tray_icon_bounds(client, &side, slot, size)
+            }))
         })
     }).collect()
 }
@@ -226,14 +181,10 @@ pub(super) unsafe fn slots_for(w: HWND, width: i32, list: &[usize], side: i32) -
     let gap = sc(2); // Keep the existing gap for labeled buttons.
     let own = crate::opt(crate::Opt::OwnMonitor) != 0;
     let extra = is_extra(w);
-    let labeled: Vec<bool> = BTNS.with_borrow(|btns| {
-        list.iter()
-            .map(|&i| i > 0 && btns.get(i).is_some_and(|b| {
-                let away = own && if extra { b.mon != 0 } else { b.mon == 0 };
-                !(away || b.wins.is_empty())
-            }))
-            .collect()
-    });
+    let labeled: Vec<bool> = BTNS.with_borrow(|btns| list.iter().map(|&i| i > 0 && btns.get(i).is_some_and(|b| {
+        let away = own && if extra { b.mon != 0 } else { b.mon == 0 };
+        !(away || b.wins.is_empty())
+    })).collect());
     let labeled_n = labeled.iter().filter(|&&on| on).count() as i32;
     let compact_n = labeled.len() as i32 - labeled_n;
     let avail = (width - side - 2 * gap).max(1);
@@ -242,24 +193,20 @@ pub(super) unsafe fn slots_for(w: HWND, width: i32, list: &[usize], side: i32) -
     let row_w = compact_n * bw + labeled_n * lw + (labeled.len() as i32 - 1).max(0) * gap;
     let right_limit = width - side - gap - row_w;
     let mut cur = if i18n::style::align_left() { gap } else { ((width - row_w) / 2).min(right_limit).max(gap) };
-    labeled
-        .into_iter()
-        .map(|on| {
-            let w_i = if on { lw } else { bw };
-            let out = (cur, w_i);
-            cur += w_i + gap;
-            out
-        })
-        .collect()
+    labeled.into_iter().map(|on| { let w_i = if on { lw } else { bw }; let out = (cur, w_i); cur += w_i + gap; out }).collect()
+}
+
+/// The button `list[slot]` (or `SEARCH`) whose slot holds `x`, else NONE.
+pub(super) fn classify_slots(x: i32, slots: &[(i32, i32)], list: &[usize]) -> i32 {
+    if search::span(list, slots).is_some_and(|(at, len)| x >= at && x < at + len) { return SEARCH; }
+    slots.iter().zip(list).find(|&(&(sx, sw), _)| x >= sx && x < sx + sw).map_or(NONE, |(_, &i)| i as i32)
 }
 
 /// The right group's element at `x`, else the button `list[slot]` whose slot holds `x`, else NONE: the hit test of a bar
 /// `width` wide, pure.
+#[cfg(test)]
 pub(super) fn classify(side: &Side, width: i32, x: i32, slots: &[(i32, i32)], list: &[usize]) -> i32 {
-    side.hit(width, x).unwrap_or_else(|| {
-        if search::span(list, slots).is_some_and(|(at, len)| x >= at && x < at + len) { return SEARCH; }
-        slots.iter().zip(list).find(|&(&(sx, sw), _)| x >= sx && x < sx + sw).map_or(NONE, |(_, &i)| i as i32)
-    })
+    side.hit(width, x).unwrap_or_else(|| classify_slots(x, slots, list))
 }
 
 /// CLOCK, CHEV, TAPP + the icon's place on this bar, SEARCH, a button index (0 = Start) or NONE.
@@ -273,24 +220,26 @@ pub(super) unsafe fn hit(w: HWND, x: i32, y: i32) -> i32 {
     let mut r: RECT = zeroed();
     GetClientRect(w, &mut r);
     let axis = if is_v { r.bottom } else { r.right };
-    let (side, _) = right(w);
-    if let Some(g) = side.grid {
-        let (sys, end) = side.system_span(axis);
-        if (sys..end).contains(&y) { return if y < end - sc(4) { system_hit(y - sys) } else { NONE }; }
-        let start = side.tray_x(axis, 0);
-        if (start..sys).contains(&y) {
-            return match g.hit(start, x, y) {
-                Some(0) => CHEV,
-                Some(k) => TAPP + k as i32 - 1,
-                None => NONE,
+    let (side, _, foot) = right_with_footer(w);
+    if let Some(f) = foot {
+        if let Some(fh) = f.hit(x, y) {
+            return match fh {
+                crate::tray_grid::FooterHit::Clock => CLOCK,
+                crate::tray_grid::FooterHit::Status(k) => k,
+                crate::tray_grid::FooterHit::Tray(0) => CHEV,
+                crate::tray_grid::FooterHit::Tray(k) => TAPP + k as i32 - 1,
+                _ => NONE,
             };
         }
+        if y >= f.end_y { return NONE; }
+        let list = shown(w);
+        return classify_slots(pos, &slots_for(w, axis, &list, side.width()), &list);
     }
     if let Some(h) = side.hit(axis, pos) {
         return h;
     }
     let list = shown(w);
-    classify(&side, axis, pos, &slots_for(w, axis, &list, side.width()), &list)
+    classify_slots(pos, &slots_for(w, axis, &list, side.width()), &list)
 }
 
 /// `hit` for where the pointer is right now: a drag over the bar sends it no mouse messages (drop_target.rs).

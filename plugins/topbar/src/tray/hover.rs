@@ -16,13 +16,14 @@ pub(crate) struct Anchor {
     icon: RECT,
     avoid: RECT,
     vertical: bool,
+    gap: i32,
 }
 
 impl Anchor {
     fn new(icon: RECT, surface: RECT, vertical: bool, gap: i32) -> Self {
         let avoid = RECT { left: surface.left - gap, top: surface.top - gap,
             right: surface.right + gap, bottom: surface.bottom + gap };
-        Self { icon, avoid, vertical }
+        Self { icon, avoid, vertical, gap }
     }
 
     pub(crate) fn center(self) -> POINT {
@@ -102,9 +103,17 @@ pub(crate) unsafe fn primary(hwnd: HWND, key: i32) {
     if (TAPP+1..TAPP+100).contains(&key) {
         let n = (key - TAPP - 1) as usize;
         if let Some(&index) = bar_idx().get(n) {
-            let grid = side_titles().then(|| Rows::side(client.right, tray_count()));
-            start(hwnd, Some(index), NONE, slot_bounds(client, layout.apps.0, tray_slot(n, chevron_shown()), grid));
+            let slot = tray_slot(n, chevron_shown());
+            start(hwnd, Some(index), NONE, super::proc::primary_slot_bounds(client, slot));
         }
+    } else if let Some(f) = tray_grid::primary_footer_for_client(client)
+        && let Some(icon) = match key {
+            TAPP => Some(f.tray.bounds(f.tray_top, 0)),
+            CLOCK => f.clock,
+            _ => f.status.rect_of(key),
+        }
+    {
+        start(hwnd, None, key, icon);
     } else {
         let along = tip_cx(&layout, key) - if vert() { crate::barmon::top() } else { bar_x_w().0 };
         let icon = if vert() { RECT { top: along, bottom: along, ..client } }
@@ -156,9 +165,27 @@ pub(crate) unsafe fn refresh() {
     let Some(mut active) = ACTIVE.get() else { return };
     if fly::any_open() { leave(active.window); return; }
     let Some(old) = active.owner else { return };
-    let info = TAPPS.with_borrow(|icons| icons.iter().find(|i| !i.hidden && i.hwnd == old.hwnd && i.uid == old.uid && i.guid == old.guid)
-        .map(|i| (Owner::of(i), has_text(&i.tip, &i.key))));
-    let Some((owner, text)) = info else { leave(active.window); return };
+    let info = TAPPS.with_borrow(|icons| icons.iter().enumerate()
+        .find(|(_, i)| !i.hidden && i.hwnd == old.hwnd && i.uid == old.uid && i.guid == old.guid)
+        .map(|(idx, i)| (idx, Owner::of(i), has_text(&i.tip, &i.key))));
+    let Some((idx, owner, text)) = info else { leave(active.window); return };
+    // Structural reflow (added/removed/reordered tray icons) moves the icon cell; refresh its anchor
+    // and drop hover if the icon left this bar or moved out from under the pointer.
+    let Some(new_icon) = super::proc::window_icon_bounds(active.window, idx) else { leave(active.window); return };
+    if new_icon.left != active.anchor.icon.left || new_icon.top != active.anchor.icon.top
+        || new_icon.right != active.anchor.icon.right || new_icon.bottom != active.anchor.icon.bottom
+    {
+        let mut pt = POINT::default();
+        GetCursorPos(&mut pt);
+        let mut panel = RECT::default();
+        let g = active.anchor.gap;
+        let cell = RECT { left: new_icon.left - g, top: new_icon.top - g, right: new_icon.right + g, bottom: new_icon.bottom + g };
+        if GetWindowRect(active.window, &mut panel) == 0 || PtInRect(&panel, pt) == 0 || PtInRect(&cell, pt) == 0 {
+            leave(active.window);
+            return;
+        }
+        active.anchor = Anchor::new(new_icon, panel, active.anchor.vertical, g);
+    }
     if old != owner { old.notify(false, active.anchor); }
     if active.visible && (owner.custom || !text || old != owner) {
         hide_tip(BAR.load(Relaxed) as HWND);

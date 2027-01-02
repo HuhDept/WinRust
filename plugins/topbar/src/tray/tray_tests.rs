@@ -529,8 +529,7 @@ mod tray_cases {
             };
             SHOWN.set(Some(vec!["fixture".into()]));
             let client = client_bounds(bar).unwrap();
-            let axis = if vert() { client.bottom } else { client.right };
-        let pinned = main_icon_bounds(client, layout(axis).apps.0 + sc(24) * tray_slot(0, chevron_shown()) as i32);
+            let pinned = primary_slot_bounds(client, tray_slot(0, chevron_shown()));
             let expected = screen_bounds(bar, pinned).unwrap();
             assert_eq!(query(1), Some((expected.left, expected.top)));
             assert_eq!(query(2), Some((pinned.right - pinned.left, pinned.bottom - pinned.top)));
@@ -538,7 +537,7 @@ mod tray_cases {
             let expected = screen_bounds(overflow, overflow_icon_bounds(0, 1)).unwrap();
             assert_eq!(query(1), Some((expected.left, expected.top)));
             ShowWindow(overflow, SW_HIDE);
-            let anchor = screen_bounds(bar, main_icon_bounds(client, layout(axis).apps.0)).unwrap();
+            let anchor = screen_bounds(bar, primary_slot_bounds(client, 0)).unwrap();
             assert_eq!(query(1), Some((anchor.left, anchor.top)));
             TAPPS.with_borrow_mut(|icons| icons[0].hidden = true);
             assert_eq!(query(1), None);

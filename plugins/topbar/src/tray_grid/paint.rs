@@ -72,57 +72,51 @@ pub(crate) unsafe fn paint_system_h(dc: HDC, l: &Layout, hot: i32, top: i32, bot
     }
 }
 
-/// Paints the vertical side-bar system status group (language, network, volume, PC battery) on the same grid.
-pub(crate) unsafe fn paint_system_v(dc: HDC, sys: (i32, i32), hot: i32, lft: i32, rgt: i32, f_small: HFONT, f_bold: HFONT) {
-    let g = metrics();
-    let cx = (lft + rgt) / 2;
-    let cell = |y: i32, len: i32| RECT { left: lft, top: y, right: rgt, bottom: y + len };
-    let lw = sc(lang_slot());
-    if lw > 0 {
-        glow(dc, LANG, hot == LANG, cell(sys.0, lw), pal().bg, pal().hover, sc(8));
+/// Paints the vertical side-bar system status group from a precomputed `VertStatus` geometry.
+pub(crate) unsafe fn paint_system_v_at(dc: HDC, st: &VertStatus, hot: i32, fonts: [HFONT; 3]) {
+    let [f_txt, f_small, f_bold] = fonts;
+    let g = metrics_for(true);
+    if let Some(r) = st.lang {
+        glow(dc, LANG, hot == LANG, r, pal().bg, pal().hover, sc(8));
     }
-    let (pct, ac) = BAT.get();
-    let (nw, vw) = (sc(net_slot()), sc(vol_slot()));
-    let has_grp = nw > 0 || vw > 0 || pct >= 0;
-    let grp_y = sys.0 + lw + if lw > 0 { sc(2) } else { 0 };
-    let grp = cell(grp_y, (sys.1 - grp_y).max(0));
     let (tg, pg) = (
         hv(SYS_GRP, matches!(hot, WIFI_I | VOL_I | BAT_I | DEV_I) || matches!(fly::open_kind(), Some(fly::Kind::Quick | fly::Kind::Volume | fly::Kind::Mixer | fly::Kind::Wifi))),
         press_t(WIFI_I).max(press_t(VOL_I)).max(press_t(BAT_I)),
     );
-    if has_grp && (tg > 0.01 || pg > 0.0) {
+    if let Some(grp) = st.grp && (tg > 0.01 || pg > 0.0) {
         fill(dc, grp, mix(mix(pal().bg, tray::hover::color(), tg), pal().accent, 0.5 * pg), sc(8));
     }
-    if lw > 0 {
+    if let Some(r) = st.lang {
         SelectObject(dc, f_bold);
-        paint_language(dc, cell(sys.0, lw), pal().text);
+        paint_language(dc, r, pal().text);
     }
     let themed = opt(Opt::SystemIcons) != 0;
     let icon_side = glyph_px_for_dpi(display_scale(), g.icon);
-    let mut y = sys.0 + lw;
-    if nw > 0 {
-        if !(themed && crate::status::themes::network(dc, cx, y + nw / 2, icon_side, pal().text)) {
+    let mid_of = |r: RECT| ((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+    if let Some(r) = st.wifi {
+        let (cx, cy) = mid_of(r);
+        if !(themed && crate::status::themes::network(dc, cx, cy, icon_side, pal().text)) {
             let (ng, nc) = net_glyph(net());
-            ink_glyph(dc, ng, cell(y, nw), nc.unwrap_or(pal().text));
+            ink_glyph(dc, ng, r, nc.unwrap_or(pal().text));
         }
-        y += nw;
     }
-    if vw > 0 {
-        if !(themed && crate::status::themes::speaker(dc, cx, y + vw / 2, icon_side, pal().text)) {
+    if let Some(r) = st.vol {
+        let (cx, cy) = mid_of(r);
+        if !(themed && crate::status::themes::speaker(dc, cx, cy, icon_side, pal().text)) {
             let (vol, muted) = VOL.get();
-            ink_glyph(dc, vol_glyph(vol, muted), cell(y, vw), if muted { BAD } else { pal().text });
+            ink_glyph(dc, vol_glyph(vol, muted), r, if muted { BAD } else { pal().text });
         }
-        y += vw;
     }
-    if pct >= 0 {
-        let slot_px = sc(g.slot);
+    let (pct, ac) = BAT.get();
+    if pct >= 0 && let Some(ic) = st.bat_icon {
+        let (cx, cy) = mid_of(ic);
         let col = battery_color(pct, ac, SAVER.load(Relaxed), pal().text);
-        if !crate::status::themes::battery(dc, cx, y + slot_px / 2, icon_side, col) {
-            ink_glyph(dc, bat_glyph(pct, ac), cell(y, slot_px), col);
+        if !crate::status::themes::battery(dc, cx, cy, icon_side, col) {
+            ink_glyph(dc, bat_glyph(pct, ac), ic, col);
         }
-        if opt(Opt::NoBatteryPct) == 0 {
-            SelectObject(dc, f_small);
-            ink_text(dc, &format!("{pct}%"), cell(y + slot_px, sc(VERT_BAT_PCT_H)), pal().text, DT_CENTER);
+        if let Some(pr) = st.bat_pct {
+            SelectObject(dc, if st.bat_inline { f_txt } else { f_small });
+            ink_text(dc, &format!("{pct}%"), pr, pal().text, if st.bat_inline { DT_LEFT } else { DT_CENTER });
         }
     }
 }

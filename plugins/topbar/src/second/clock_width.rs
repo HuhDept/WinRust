@@ -46,6 +46,7 @@ impl Cache {
 
 thread_local! {
     static WIDTH: RefCell<Cache> = RefCell::new(Cache::default());
+    static VERT_WIDTH: RefCell<Cache> = RefCell::new(Cache::default());
 }
 
 unsafe fn font_id(f: HFONT) -> Option<FontId> {
@@ -121,9 +122,50 @@ pub(crate) fn clock_cell() -> i32 {
     }
 }
 
+unsafe fn vert_week_width(dc: HDC, f_small: HFONT) -> i32 {
+    if settings::clock_format::week(&display_now()).is_some() {
+        text_size(dc, f_small, &settings::clock_format::week_label(53)).0
+    } else {
+        0
+    }
+}
+
+unsafe fn vert_live_width(f_bold: HFONT, f_small: HFONT, texts: &(String, String)) -> i32 {
+    let dc = CreateCompatibleDC(null_mut());
+    let w = text_size(dc, f_bold, &texts.0).0.max(text_size(dc, f_small, &texts.1).0).max(vert_week_width(dc, f_small));
+    DeleteDC(dc);
+    (w + 2 * sc(6)).max(sc(52))
+}
+
+unsafe fn vert_reserve_width(f_bold: HFONT, f_small: HFONT, c: WidthContext) -> i32 {
+    let samples = crate::clock::width_samples_on(c, true);
+    let dc = CreateCompatibleDC(null_mut());
+    let (a, b) = natural_reserve(&samples, c.time_first(), |s| text_size(dc, f_bold, s).0, |s| text_size(dc, f_small, s).0);
+    let w = a.max(b).max(vert_week_width(dc, f_small));
+    DeleteDC(dc);
+    (w + 2 * sc(6)).max(sc(52))
+}
+
+/// Natural un-shrunk horizontal width of the vertical bar's stacked clock (including hover insets).
+pub(crate) fn vert_clock_cell() -> i32 {
+    unsafe {
+        let [_, f_small, _, f_bold] = bar_fonts();
+        let context = crate::clock::width_context();
+        let texts = clock_texts_on(true);
+        let (Some(bold), Some(small)) = (font_id(f_bold), font_id(f_small)) else {
+            return vert_live_width(f_bold, f_small, &texts);
+        };
+        let key = Key { scale: SCALE.get().to_bits(), fonts: [bold, small], context };
+        VERT_WIDTH.with_borrow_mut(|c| {
+            c.width(key, texts, |k| vert_reserve_width(f_bold, f_small, k.context), |s| vert_live_width(f_bold, f_small, s))
+        })
+    }
+}
+
 /// Regional settings, theme, monitor scale or explicit clock preferences changed.
 pub(crate) fn forget() {
     WIDTH.with_borrow_mut(|c| c.0.clear());
+    VERT_WIDTH.with_borrow_mut(|c| c.0.clear());
 }
 
 #[cfg(test)]

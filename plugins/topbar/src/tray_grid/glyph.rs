@@ -59,11 +59,16 @@ fn pct_logical_width() -> i32 {
     w
 }
 
-/// Active tray grid metrics for the current bar orientation, icon size, text scale, and language label.
-pub(crate) fn metrics() -> Grid {
+/// Tray grid metrics for a specific bar orientation (`vertical`), icon size, text scale, and language label.
+pub(crate) fn metrics_for(vertical: bool) -> Grid {
     let icon = crate::tray::tray_px();
     let pct = pct_logical_width();
-    LANG_LABEL.with_borrow(|label| Grid::new(icon, pct, label, vert(), opt(Opt::NoBatteryPct) == 0))
+    LANG_LABEL.with_borrow(|label| Grid::new(icon, pct, label, vertical, opt(Opt::NoBatteryPct) == 0))
+}
+
+/// Active tray grid metrics for the current bar orientation, icon size, text scale, and language label.
+pub(crate) fn metrics() -> Grid {
+    metrics_for(vert())
 }
 
 pub(super) fn measure_mask(face: &'static str, ch: char) -> Option<GlyphMask> {

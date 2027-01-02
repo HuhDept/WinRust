@@ -46,6 +46,7 @@ pub(crate) struct Layout {
     pub(crate) btn_x: Vec<i32>,
     pub(crate) btn_w: Vec<i32>,
     pub(crate) edge: bool, // the row starts at the bar's start end: the first button sits next to the screen edge
+    pub(crate) footer: Option<tray_grid::VertFooter>,
 }
 
 impl Layout {
@@ -212,8 +213,15 @@ pub(crate) unsafe fn tip_cx(l: &Layout, h: i32) -> i32 {
             let st = mac::status().0;
             l.sys.0 + (st.dev_cut + st.w) / 2
         }
-        DEV_I => l.sys.1 - sc(tray_grid::metrics().end + dev_slot() * devbat::list().len() as i32) / 2,
-        t if (TAPP..TAPP + 100).contains(&t) => tray::tip_center(l.apps.0, t),
+        DEV_I => l.sys.1 - sc(tray_grid::metrics_for(vert()).end + dev_slot() * devbat::list().len() as i32) / 2,
+        t if (TAPP..TAPP + 100).contains(&t) => l.footer.map_or_else(
+            || tray::tip_center(l.apps.0, t),
+            |f| {
+                let slot = (t - TAPP - i32::from(!tray::chevron_shown())).max(0) as usize;
+                let r = f.tray.bounds(f.tray_top, slot);
+                (r.top + r.bottom) / 2
+            },
+        ),
         i => l.btn_pos(i) + l.btn_width(i) / 2,
     }
 }
@@ -236,45 +244,7 @@ pub(crate) unsafe fn appbar_new(hwnd: HWND) {
     watch_explorer(hwnd, EXP_TRAY.get());
 }
 
-pub(crate) const ATTENTION_CHANGED: u32 = WM_APP + 38;
-
-pub(crate) fn attention_mode() -> attention::Mode {
-    if quiet::on() { attention::Mode::Off } else { attention::Mode::from_opt(opt(Opt::Attention)) }
-}
-
-pub(crate) fn flash_phase() -> bool { attention_mode().lit(FLASH_ON.get()) }
-
-/// Keep the bar up through both phases of a blink, only where the flashing button is shown.
-pub(crate) fn attention_on_bar(mon: isize) -> bool {
-    FLASH.with_borrow(|f| !f.is_empty()) && attention_mode() != attention::Mode::Off
-        && BTNS.with_borrow(|buttons| buttons.iter().any(|b| b.mon == mon && !b.wins.is_empty() && flashing_in(&b.wins)))
-}
-
-pub(crate) fn blink_pending() -> bool {
-    attention_mode().needs_timer(FLASH.with_borrow(|f| !f.is_empty()))
-}
-
-pub(crate) unsafe fn redraw_attention(hwnd: HWND) {
-    InvalidateRect(hwnd, null(), 0);
-    second::invalidate();
-    let fly = TRAYFLY.get();
-    if !fly.is_null() { InvalidateRect(fly, null(), 0); }
-    let pv = thumbs::PVWND.get();
-    if !pv.is_null() && IsWindowVisible(pv) != 0 { InvalidateRect(pv, null(), 0); }
-}
-
-pub(crate) unsafe fn sync_attention(hwnd: HWND) {
-    FLASH_ON.set(true);
-    let blink = blink_pending();
-    let classic = crate::paint::win10::enabled();
-    let next = crate::paint::win10::sync_pulses(now_ms(), classic && blink);
-    if let Some(ms) = if classic { next } else { blink.then_some(500) } {
-        SetTimer(hwnd, FLASH_TIMER, ms, None);
-    } else {
-        KillTimer(hwnd, FLASH_TIMER);
-    }
-    redraw_attention(hwnd);
-}
+pub(crate) use crate::attention::{ATTENTION_CHANGED, attention_mode, attention_on_bar, blink_pending, flash_phase, redraw_attention, sync_attention};
 
 /// PID of a window; 0 when it is gone.
 pub(crate) unsafe fn pid_of(w: HWND) -> u32 {

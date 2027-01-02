@@ -7,8 +7,15 @@ use super::draw::paint;
 use super::layout::*;
 use super::layout::clock_w;
 use super::layout::hit;
+#[path = "tray_hover.rs"]
+mod tray_hover;
 
 pub(super) const PREVIEW_TIMER: usize = 0x2550; // the pointer has rested on a button
+const MAX_TRAY_SLOTS: i32 = 512; // TAPP (-1000)..-488 stays strictly below negative control ids (-41..-1)
+
+fn is_tray_hit(h: i32) -> bool {
+    (TAPP..TAPP + MAX_TRAY_SLOTS).contains(&h)
+}
 
 fn preview_target(hwnd: HWND, (on, hit): (HWND, i32)) -> Option<i32> {
     (on == hwnd && hit > 0).then_some(hit) // Start is 0 and tray and status items are negative
@@ -39,17 +46,6 @@ unsafe fn preview(hwnd: HWND) {
 /// centred on. `b`: the bar's window.
 fn tip_line(vert: bool, cx: i32, b: RECT, c: RECT) -> RECT {
     if vert { RECT { top: cx - b.top, bottom: cx - b.top, ..c } } else { RECT { left: cx - b.left, right: cx - b.left, ..c } }
-}
-
-#[cfg(test)]
-#[test]
-fn a_tip_is_centred_on_its_button_on_every_edge() {
-    let side = RECT { left: 0, top: -1440, right: 60, bottom: 0 }; // on a monitor above the main one
-    let r = tip_line(true, -1000, side, RECT { left: 0, top: 0, right: 60, bottom: 1440 });
-    assert_eq!((r.left, r.top, r.right, r.bottom), (0, 440, 60, 440));
-    let flat = RECT { left: -1920, top: 1020, right: 0, bottom: 1080 };
-    let r = tip_line(false, -1000, flat, RECT { left: 0, top: 0, right: 1920, bottom: 60 });
-    assert_eq!((r.left, r.top, r.right, r.bottom), (920, 0, 920, 60));
 }
 
 /// Start and the calendar open next to this bar instead of the primary one.
@@ -106,7 +102,7 @@ pub(super) unsafe fn press_button(hwnd: HWND, i: i32, msg: u32, wp: WPARAM) {
                 _ => {}
             }
         }
-        i if (TAPP..TAPP + 64).contains(&i) && msg == WM_LBUTTONDOWN => if fly::any_open() { fly::close(); },
+        i if is_tray_hit(i) && msg == WM_LBUTTONDOWN => if fly::any_open() { fly::close(); },
         _ => {}
     }
 }
@@ -136,7 +132,8 @@ unsafe fn right_click(hwnd: HWND, x: i32, y: i32) {
         GetWindowRect(hwnd, &mut b);
         let fallback = if v { b.top + y } else { b.left + x };
         let cx = match h {
-            CLOCK => if v { b.bottom - right(hwnd).0.clock_w / 2 } else { b.right - clock_w() / 2 },
+            CLOCK if v => vertical::clock_center(hwnd, b),
+            CLOCK => b.right - clock_w() / 2,
             0.. => button_cx(hwnd, h).unwrap_or(fallback),
             _ => fallback,
         };
@@ -220,35 +217,7 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             if HOT.replace(now) != now {
                 tray::hover::leave(hwnd);
                 SetTimer(hwnd, PREVIEW_TIMER, crate::bar::input::hover_ms(crate::opt(crate::Opt::PreviewDelay), false).0, None);
-                // measured at this monitor's scale, as the bar is painted: the tip appears over the cell
-                if floats(hwnd) && (TAPP..TAPP + 64).contains(&now.1) {
-                    // the dock's own slots: the chevron first, then the main bar's icons
-                    if let Some((index, cell)) = dock::tray_cell(hwnd, now.1) {
-                        tray::hover::start(hwnd, index, if index.is_none() { TAPP } else { NONE }, cell);
-                    }
-                } else if (TAPP..TAPP + 64).contains(&now.1) || matches!(now.1, CLOCK | CHEV | LANG | WIFI_I | VOL_I | BAT_I) { at_monitor(hwnd, || {
-                    let mut cr = RECT::default();
-                    GetClientRect(hwnd, &mut cr);
-                    let (side, shown) = right(hwnd);
-                    if matches!(now.1, LANG | WIFI_I | VOL_I | BAT_I) {
-                        let top = side.system_span(cr.bottom).0 + system_center(now.1);
-                        tray::hover::start(hwnd, None, now.1, RECT { top, bottom: top, ..cr });
-                    } else if matches!(now.1, CLOCK | CHEV) {
-                        let is_v = edge_of(hwnd).is_vert();
-                        let cell = match (now.1, is_v) {
-                            (CLOCK, true) => RECT { top: cr.bottom - side.clock_w, bottom: cr.bottom - sc(6), ..cr },
-                            (CLOCK, false) => RECT { left: cr.right - side.clock_w, right: cr.right - sc(6), ..cr },
-                            (_, true) => vertical::tray_cell(cr, &side, 0),
-                            (_, false) => { let left = side.tray_x(cr.right, 0); RECT { left, right: left + side.cell, ..cr } }
-                        };
-                        tray::hover::start(hwnd, None, if now.1 == CHEV { TAPP } else { CLOCK }, cell);
-                    } else {
-                        let slot = (now.1 - TAPP) as usize;
-                        let size = sc(tray::tray_px());
-                        let cell = if edge_of(hwnd).is_vert() { vertical::tray_icon_bounds(cr, &side, slot, size) } else { tray_icon_bounds(cr, &side, slot, size) };
-                        tray::hover::start(hwnd, shown.get(slot).copied(), NONE, cell);
-                    }
-                }); }
+                tray_hover::start(hwnd, now.1);
                 InvalidateRect(hwnd, null(), 0);
             } else { tray::hover::moved(hwnd); }
         }
@@ -256,9 +225,9 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             HOT.set((null_mut(), NONE));
             InvalidateRect(hwnd, null(), 0);
         }
-        WM_LBUTTONUP | WM_RBUTTONUP if (TAPP..TAPP + 64).contains(&over()) => {
+        WM_LBUTTONUP | WM_RBUTTONUP if is_tray_hit(over()) => {
             let k = (over() - TAPP) as usize;
-            if let Some(&i) = right(hwnd).1.get(k) {
+            if modules_of(hwnd).tray && let Some(&i) = tray_prefs::icons(hwnd).get(k) {
                 let t = TAPPS.with_borrow(|t| t.get(i).map(|x| (x.hwnd, x.uid, x.cb, x.ver)));
                 t.into_iter().for_each(|t| tray_click(t, msg == WM_LBUTTONUP));
             }
@@ -323,14 +292,38 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
 }
 
 #[cfg(test)]
-#[test]
-fn secondary_preview_targets_an_app_on_the_hovered_bar() {
-    let bar = std::ptr::without_provenance_mut(1);
-    let other = std::ptr::without_provenance_mut(2);
-    assert_eq!(preview_target(bar, (bar, 1)), Some(1));
-    assert_eq!(preview_target(bar, (other, 1)), None);
-    for hit in [NONE, 0, CLOCK, CHEV, TAPP, TAPP + 1] {
-        assert_eq!(preview_target(bar, (bar, hit)), None);
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tip_is_centred_on_its_button_on_every_edge() {
+        let side = RECT { left: 0, top: -1440, right: 60, bottom: 0 }; // on a monitor above the main one
+        let r = tip_line(true, -1000, side, RECT { left: 0, top: 0, right: 60, bottom: 1440 });
+        assert_eq!((r.left, r.top, r.right, r.bottom), (0, 440, 60, 440));
+        let flat = RECT { left: -1920, top: 1020, right: 0, bottom: 1080 };
+        let r = tip_line(false, -1000, flat, RECT { left: 0, top: 0, right: 1920, bottom: 60 });
+        assert_eq!((r.left, r.top, r.right, r.bottom), (920, 0, 920, 60));
+    }
+
+    #[test]
+    fn secondary_preview_targets_an_app_on_the_hovered_bar() {
+        let bar = std::ptr::without_provenance_mut(1);
+        let other = std::ptr::without_provenance_mut(2);
+        assert_eq!(preview_target(bar, (bar, 1)), Some(1));
+        assert_eq!(preview_target(bar, (other, 1)), None);
+        for hit in [NONE, 0, CLOCK, CHEV, TAPP, TAPP + 1] {
+            assert_eq!(preview_target(bar, (bar, hit)), None);
+        }
+    }
+
+    #[test]
+    fn tray_hit_range_never_collides_with_controls_or_app_buttons() {
+        assert!(is_tray_hit(TAPP));
+        assert!(is_tray_hit(TAPP + 120));
+        assert!(!is_tray_hit(TAPP - 1));
+        for non_tray in [NONE, 0, 1, 42, CLOCK, CHEV, SEARCH, TRASH, TOOLS, LANG, WIFI_I, VOL_I, BAT_I] {
+            assert!(!is_tray_hit(non_tray), "non-tray hit {non_tray} must not match tray slots");
+        }
     }
 }
 

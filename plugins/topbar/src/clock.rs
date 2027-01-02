@@ -64,13 +64,17 @@ pub(crate) unsafe fn width_context() -> WidthContext {
 /// One actual formatted label per hour, using the displayed date. This
 /// includes the locale's one/two-digit hour and morning/evening forms.
 /// Minute and second digits are reserved by the measured digit widths.
-pub(crate) unsafe fn width_samples(c: WidthContext) -> Vec<(String, String)> {
+pub(crate) unsafe fn width_samples_on(c: WidthContext, side: bool) -> Vec<(String, String)> {
     let mut t: SYSTEMTIME = zeroed();
     [t.wYear, t.wMonth, t.wDay, t.wDayOfWeek] = c.day;
     (0..24).map(|hour| {
         t.wHour = hour;
-        settings::clock_format::render(&t, clock_texts_for(&t, 0x0400, c.h24, c.seconds), false)
+        settings::clock_format::render(&t, clock_texts_for(&t, 0x0400, c.h24, c.seconds), side)
     }).collect()
+}
+
+pub(crate) unsafe fn width_samples(c: WidthContext) -> Vec<(String, String)> {
+    width_samples_on(c, false)
 }
 /// How the user's region counts weeks (Windows' regional format). Monday and four days, as in ISO 8601, when Windows does not say.
 pub(super) fn week_rule() -> week::Rule {
