@@ -73,6 +73,17 @@ mod tests {
     }
 
     #[test]
+    fn smbios_memory_types_have_their_own_names() {
+        // SMBIOS 7.18.2, Memory Device: Type
+        for (code, kind) in [(0x12, "DDR"), (0x13, "DDR2"), (0x14, "DDR2"), (0x18, "DDR3"), (0x1A, "DDR4"), (0x22, "DDR5"), (0x23, "LPDDR5")] {
+            let mut t = table();
+            let module = usize::from(t[1]) + 2;
+            t[module + 0x12] = code;
+            assert_eq!(parse_smbios(&t).kind(), kind, "{code:#x}");
+        }
+    }
+
+    #[test]
     fn smbios_counts_populated_devices_when_the_array_reports_no_slots() {
         let mut t = table();
         t[0x0D] = 0; // Type 16 reports zero slots despite one populated Type 17 record.

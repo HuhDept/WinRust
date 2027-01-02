@@ -47,8 +47,8 @@ fn form_name(v: u8) -> &'static str {
 
 fn kind_name(v: u8) -> &'static str {
     match v {
-        0x13 => "DDR",
-        0x14 => "DDR2",
+        0x12 => "DDR",
+        0x13 | 0x14 => "DDR2", // 0x14: on an FB-DIMM
         0x18 => "DDR3",
         0x1A => "DDR4",
         0x1B => "LPDDR",
