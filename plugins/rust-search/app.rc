@@ -1,4 +1,38 @@
+#include "../../winrust_version.h"
+
 1 ICON "app.ico"
+
+1 VERSIONINFO
+FILEVERSION WINRUST_VER_CSV
+PRODUCTVERSION WINRUST_VER_CSV
+FILEOS 0x40004L
+FILETYPE 0x1L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "WinRust"
+#ifdef RS_LAUNCHER
+            VALUE "FileDescription", "WinRust File Search Launcher"
+            VALUE "InternalName", "rs-launcher"
+            VALUE "OriginalFilename", "rs-launcher.exe"
+#else
+            VALUE "FileDescription", "WinRust File Search Service"
+            VALUE "InternalName", "rs"
+            VALUE "OriginalFilename", "rs.exe"
+#endif
+            VALUE "FileVersion", WINRUST_VER_STR
+            VALUE "LegalCopyright", "MIT OR Apache-2.0"
+            VALUE "ProductName", "WinRust"
+            VALUE "ProductVersion", WINRUST_VER_STR
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END
 
 // window icons by style and variant (scripts/make-icons.mjs): id * 100 + variant * 10 + look
 100 ICON "../../assets/icons/rust-search/a0.ico"

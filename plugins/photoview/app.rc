@@ -1,8 +1,12 @@
+#include "../../winrust_version.h"
+
 1 ICON "app.ico"
 
 1 VERSIONINFO
-FILEVERSION 0,9,0,0
-PRODUCTVERSION 0,9,0,0
+FILEVERSION WINRUST_VER_CSV
+PRODUCTVERSION WINRUST_VER_CSV
+FILEOS 0x40004L
+FILETYPE 0x1L
 BEGIN
     BLOCK "StringFileInfo"
     BEGIN
@@ -10,10 +14,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "WinRust"
             VALUE "FileDescription", "WinRust Photo Viewer"
-            VALUE "FileVersion", "0.9.0.0"
+            VALUE "FileVersion", WINRUST_VER_STR
+            VALUE "InternalName", "photoview"
+            VALUE "LegalCopyright", "MIT OR Apache-2.0"
             VALUE "OriginalFilename", "photoview.exe"
             VALUE "ProductName", "WinRust"
-            VALUE "ProductVersion", "0.9.0.0"
+            VALUE "ProductVersion", WINRUST_VER_STR
         END
     END
     BLOCK "VarFileInfo"

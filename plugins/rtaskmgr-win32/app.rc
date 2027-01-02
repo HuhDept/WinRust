@@ -1,21 +1,25 @@
+#include "../../winrust_version.h"
+
 1 ICON "app.ico"
 1 24 "app.manifest"
 
 1 VERSIONINFO
-FILEVERSION 1,0,0,0
-PRODUCTVERSION 1,0,0,0
-FILEOS 0x4
-FILETYPE 0x1
+FILEVERSION WINRUST_VER_CSV
+PRODUCTVERSION WINRUST_VER_CSV
+FILEOS 0x40004L
+FILETYPE 0x1L
 BEGIN
   BLOCK "StringFileInfo"
   BEGIN
     BLOCK "040904B0"
     BEGIN
-      VALUE "FileDescription", "Task Manager (Rust)"
-      VALUE "ProductName", "RTaskMgr"
-      VALUE "FileVersion", "1.0.0"
-      VALUE "ProductVersion", "1.0.0"
+      VALUE "CompanyName", "WinRust"
+      VALUE "FileDescription", "WinRust Task Manager"
+      VALUE "ProductName", "WinRust"
+      VALUE "FileVersion", WINRUST_VER_STR
+      VALUE "ProductVersion", WINRUST_VER_STR
       VALUE "InternalName", "rtaskmgr-win32"
+      VALUE "LegalCopyright", "MIT OR Apache-2.0"
       VALUE "OriginalFilename", "rtaskmgr-win32.exe"
     END
   END

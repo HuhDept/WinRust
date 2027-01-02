@@ -1,5 +1,33 @@
+#include "../../winrust_version.h"
+
 1 ICON "app.ico"
 1 24 "app.manifest"
+
+1 VERSIONINFO
+FILEVERSION WINRUST_VER_CSV
+PRODUCTVERSION WINRUST_VER_CSV
+FILEOS 0x40004L
+FILETYPE 0x1L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "WinRust"
+            VALUE "FileDescription", "WinRust Explorer"
+            VALUE "FileVersion", WINRUST_VER_STR
+            VALUE "InternalName", "rust-explorer"
+            VALUE "LegalCopyright", "MIT OR Apache-2.0"
+            VALUE "OriginalFilename", "rust-explorer.exe"
+            VALUE "ProductName", "WinRust"
+            VALUE "ProductVersion", WINRUST_VER_STR
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END
 
 // the blue folder Rust Explorer had before #1336, for "Rust Explorer icon" (winrust_common::icons::BLUE_FOLDER)
 90 ICON "../../assets/icons/explorer/blue.ico"

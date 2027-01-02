@@ -26,7 +26,7 @@ mod watch;
 use autostart::{autostart, night_light_cmd, startup_run};
 use overlay::{DesktopPolicy, bootstrap, overlay, replace_on};
 use shell::{find_exe, run_shell};
-use std::{os::windows::process::CommandExt, process::Command};
+use std::process::Command;
 use winrust_common::{reg, startup};
 
 const WINLOGON: &str = r"HKCU\Software\Microsoft\Windows NT\CurrentVersion\Winlogon";
@@ -38,11 +38,6 @@ pub(crate) fn quiet(program: impl AsRef<std::ffi::OsStr>) -> Command {
     let mut c = Command::new(program);
     c.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
     c
-}
-
-fn reg(args: &[&str]) -> Option<String> {
-    let o = Command::new("reg").args(args).creation_flags(NO_WINDOW).output().ok()?;
-    o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
 }
 
 
@@ -73,14 +68,14 @@ fn main() {
             if !find_exe("topbar.exe").exists() {
                 eprintln!("{}", winrust_common::trf!("rs_shell.enable.topbar_missing", exe.display()));
                 1
-            } else if reg(&["add", WINLOGON, "/v", "Shell", "/t", "REG_SZ", "/d", &exe.to_string_lossy(), "/f"]).is_some() {
+            } else if reg::set_text(WINLOGON, "Shell", &exe.to_string_lossy()) {
                 println!("{}", winrust_common::trf!("rs_shell.enable.done", WINLOGON = WINLOGON));
                 0
             } else { eprintln!("{}", winrust_common::tr!("rs_shell.reg_add_failed")); 1 }
         }
         ["--disable"] => {
             // deleting a value that is not there is fine too
-            let _ = reg(&["delete", WINLOGON, "/v", "Shell", "/f"]);
+            let _ = reg::delete_value(WINLOGON, "Shell");
             println!("{}", winrust_common::tr!("rs_shell.disable.done"));
             0
         }

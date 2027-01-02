@@ -132,11 +132,7 @@ pub(crate) fn tool_link(name: &str) -> Option<PathBuf> {
     let link = start_lnk(label);
     if !link.is_file() { return None; }
     let exe = i18n::install::component_exe_paths(name).into_iter().next()?;
-    let quote = |p: &Path| p.display().to_string().replace('\'', "''");
-    let matches = |target: &Path| {
-        let check = format!("$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{}'); if ($s.TargetPath -ne '{}') {{exit 1}}", quote(&link), quote(target));
-        run("powershell", &["-NoProfile", "-NonInteractive", "-Command", &check]).is_ok()
-    };
+    let matches = |target: &Path| super::shortcut::target_matches(&link, target);
     (matches(&exe) || (name == "wiztree" && wz_old_install() && matches(&wz_old()))).then_some(link)
 }
 

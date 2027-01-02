@@ -25,10 +25,9 @@ use i18n::install::{
 pub(super) use i18n::install::{clear_wait_baseline_reg, persist_stable_channel_reg};
 
 pub(crate) fn set_channel(channel: UpdateChannel) -> Result<String, String> {
-    let val = channel.to_dword().to_string();
-    run("reg", &["add", ARP, "/v", UPDATE_CHANNEL_VALUE, "/t", "REG_DWORD", "/d", &val, "/f"])?;
+    reg_add_dword(ARP, UPDATE_CHANNEL_VALUE, channel.to_dword())?;
     if channel == UpdateChannel::Developer {
-        let _ = run("reg", &["delete", ARP, "/v", DEV_WAIT_BASELINE_VALUE, "/f"]);
+        let _ = reg_del_val(ARP, DEV_WAIT_BASELINE_VALUE);
         if let Err(e) = dev_install::sync_watch_task() { log(&format!("set_channel sync_watch_task: {e}")); }
         return Ok(tr!("installer.update_channel_developer").into());
     }
@@ -41,8 +40,8 @@ pub(crate) fn wait_for_next_stable(baseline: &str) -> Result<String, String> {
     if ver(baseline.trim()).is_none() {
         return Err(trf!("installer.invalid_stable_version", baseline = baseline));
     }
-    run("reg", &["add", ARP, "/v", UPDATE_CHANNEL_VALUE, "/t", "REG_DWORD", "/d", "0", "/f"])?;
-    run("reg", &["add", ARP, "/v", DEV_WAIT_BASELINE_VALUE, "/t", "REG_SZ", "/d", baseline.trim(), "/f"])?;
+    reg_add_dword(ARP, UPDATE_CHANNEL_VALUE, 0)?;
+    reg_add_str(ARP, DEV_WAIT_BASELINE_VALUE, baseline.trim())?;
     if let Err(e) = dev_install::sync_watch_task() { log(&format!("wait_for_next_stable sync_watch_task: {e}")); }
     let _ = write_dev_update_state(now_secs(), None, &format!("Waiting for Stable newer than {}", baseline.trim()));
     Ok(trf!("installer.waiting_for_next_stable_release_after", baseline.trim()))

@@ -18,9 +18,13 @@ if ($LASTEXITCODE -or $installedTargets -notcontains $arm64Target) {
     throw "ARM64 target missing: run 'rustup target add $arm64Target' and install Visual Studio ARM64 C++ build tools"
 }
 # the installer shows its own version (CARGO_PKG_VERSION) and compares it with the latest release
+$verPlain = $Version.TrimStart('v')
 $toml = Get-Content "$root\Cargo.toml" -Raw
-$toml = [regex]::Replace($toml, '(?m)^version = "[^"]*"', "version = `"$($Version.TrimStart('v'))`"", 1)
+$toml = [regex]::Replace($toml, '(?m)^version = "[^"]*"', "version = `"$verPlain`"", 1)
 [IO.File]::WriteAllText("$root\Cargo.toml", $toml)
+$verCsv = ($verPlain -replace '\.', ',') + ',0'
+$verHeader = "// Shared Win32 VERSIONINFO constants. Kept in sync with Cargo.toml (scripts/release.ps1).`n#define WINRUST_VER_CSV $verCsv`n#define WINRUST_VER_STR `"$verPlain.0`"`n"
+[IO.File]::WriteAllText("$root\winrust_version.h", $verHeader, (New-Object Text.UTF8Encoding $false))
 cargo update --workspace --offline; if ($LASTEXITCODE) { throw 'Cargo.lock update failed' } # the build is --locked
 # Build ARM64 first, then x64 so payload\ ends up matching the native x64 host build.
 & "$PSScriptRoot\build-all.ps1" -Target $arm64Target

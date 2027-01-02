@@ -125,7 +125,6 @@ fn wt_restore() -> Result<(), String> {
 
 fn wt_sync_links(selected: WtSelection) {
     let exe = wt_dir().join("wintools.exe");
-    let quote = |p: &Path| format!("'{}'", p.display().to_string().replace('\'', "''"));
     for (i, (ru, en, tool)) in WT_LINKS.into_iter().enumerate() {
         let remove = !selected.has_id(tool);
         let candidates: Vec<PathBuf> = wintools_links::names(ru, en).into_iter().map(start_lnk).collect();
@@ -133,10 +132,7 @@ fn wt_sync_links(selected: WtSelection) {
             continue;
         }
         let preferred = start_lnk(i18n::tables::pick_ru(ru, en));
-        let names = candidates.iter().map(|p| quote(p)).collect::<Vec<_>>().join(",");
-        let script = format!("& {{\n{}\n}} {} '{tool}' {i} {} @({names}) ${remove}",
-            include_str!("../wintools-link.ps1"), quote(&exe), quote(&preferred));
-        soft(en, run("powershell", &["-NoProfile", "-NonInteractive", "-Command", &script]));
+        soft(en, super::super::shortcut::sync_wintools_link(&exe, tool, i as i32, &preferred, &candidates, remove));
     }
 }
 

@@ -31,6 +31,9 @@ fn query_hresult_only_treats_not_found_as_missing() {
 
 #[test]
 fn run_error_action_only_direct_spawns_when_task_is_missing() {
+    assert_eq!(run_error_action(0), LaunchAction::RunTask);
+    assert_eq!(run_error_action(1), LaunchAction::RunTask);
+    assert_eq!(run_error_action(SCHED_E_ALREADY_RUNNING), LaunchAction::RunTask);
     assert_eq!(run_error_action(SCHED_E_TASK_DISABLED), LaunchAction::Skip(SkipReason::Disabled));
     assert_eq!(run_error_action(0x8007_0002), LaunchAction::DirectSpawn);
     assert_eq!(run_error_action(0x8007_0003), LaunchAction::DirectSpawn);

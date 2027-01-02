@@ -1,23 +1,29 @@
+#include "../../winrust_version.h"
+
 1 ICON "oxid.ico"
 
 1 VERSIONINFO
-FILEVERSION 0,1,0,0
-PRODUCTVERSION 0,1,0,0
+FILEVERSION WINRUST_VER_CSV
+PRODUCTVERSION WINRUST_VER_CSV
+FILEOS 0x40004L
+FILETYPE 0x1L
 BEGIN
     BLOCK "StringFileInfo"
     BEGIN
-        BLOCK "040904b0"
+        BLOCK "040904B0"
         BEGIN
-            VALUE "FileDescription", "Oxid"
-            VALUE "ProductName", "Oxid"
-            VALUE "FileVersion", "0.1.0"
-            VALUE "ProductVersion", "0.1.0"
-            VALUE "OriginalFilename", "oxid-settings.exe"
+            VALUE "CompanyName", "WinRust"
+            VALUE "FileDescription", "WinRust Oxid Settings"
+            VALUE "FileVersion", WINRUST_VER_STR
+            VALUE "InternalName", "oxid-settings"
             VALUE "LegalCopyright", "MIT OR Apache-2.0"
+            VALUE "OriginalFilename", "oxid-settings.exe"
+            VALUE "ProductName", "WinRust"
+            VALUE "ProductVersion", WINRUST_VER_STR
         END
     END
     BLOCK "VarFileInfo"
     BEGIN
-        VALUE "Translation", 0x409, 1200
+        VALUE "Translation", 0x0409, 1200
     END
 END

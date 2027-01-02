@@ -3,9 +3,9 @@
 mod policy;
 
 pub use policy::{
-    DisabledPolicy, LaunchAction, SCHED_E_TASK_DISABLED, SkipReason, TOPBAR_PAUSE_KEY, TopbarTaskState,
-    classify_task_hresult, classify_task_state, disabled_policy, launch_action, parse_task_level_enabled,
-    precheck_blocks_direct_shell, run_error_action,
+    DisabledPolicy, LaunchAction, SCHED_E_ALREADY_RUNNING, SCHED_E_TASK_DISABLED, SkipReason,
+    TOPBAR_PAUSE_KEY, TopbarTaskState, classify_task_hresult, classify_task_state, disabled_policy,
+    launch_action, parse_task_level_enabled, precheck_blocks_direct_shell, run_error_action,
 };
 use windows::Win32::Foundation::VARIANT_TRUE;
 use windows::Win32::System::Com::{
@@ -126,11 +126,15 @@ fn evaluate_and_maybe_run(paused: bool, run_if_enabled: bool) -> TaskStartOutcom
         let mut action = launch_action(false, state);
         let mut run_hr = None;
         if run_if_enabled && action == LaunchAction::RunTask
+            && !unsafe { task.State() }.is_ok_and(crate::task::is_already_running_state)
             && let Err(e) = unsafe { task.Run(&VARIANT::default()) }
         {
             let hr = e.code().0 as u32;
-            run_hr = Some(hr);
-            action = run_error_action(hr);
+            let next = run_error_action(hr);
+            if next != LaunchAction::RunTask {
+                run_hr = Some(hr);
+            }
+            action = next;
         }
         TaskStartOutcome { task_state: Some(state), query_hr, action, run_hr }
     })()

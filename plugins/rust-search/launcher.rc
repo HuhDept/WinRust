@@ -1,0 +1,2 @@
+#define RS_LAUNCHER 1
+#include "app.rc"

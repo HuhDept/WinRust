@@ -2534,6 +2534,7 @@ dependencies = [
 name = "rs-wallpaper"
 version = "0.1.0"
 dependencies = [
+ "embed-resource",
  "windows 0.62.2",
  "windows-core 0.62.2",
  "windows-sys 0.61.2",
@@ -3341,6 +3342,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 name = "view-bar-spotify"
 version = "2.0.1"
 dependencies = [
+ "embed-resource",
  "regex-lite",
  "windows 0.101.0",
  "windows-core 0.101.0",
@@ -4175,6 +4177,7 @@ dependencies = [
 name = "winrust-dev-dl"
 version = "0.1.0"
 dependencies = [
+ "embed-resource",
  "winrust-common",
 ]
 
