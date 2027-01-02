@@ -203,8 +203,9 @@ fn extract_meta_refresh_url(body: &str) -> Option<String> {
         if tag_lower.contains("refresh")
             && let Some(u_pos) = tag_lower.find("url=") {
                 let raw = tag[u_pos + 4..].trim().trim_start_matches(['\'', '"']);
-                let url = raw.split(['"', '\'', '>', ';', ' ']).next().unwrap_or("").trim();
-                if let Some(ok) = accept_portal_url(url) {
+                // a `;` is part of the address: of `&amp;` between its parameters, or its own
+                let url = raw.split(['"', '\'', '>', ' ']).next().unwrap_or("").trim().replace("&amp;", "&");
+                if let Some(ok) = accept_portal_url(&url) {
                     return Some(ok);
                 }
             }
@@ -276,6 +277,8 @@ mod tests {
         assert_eq!(parse_probe_response(meta).as_deref(), Some("https://wifi.hotel.example/login"));
         let meta_quoted = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n<html><head><meta http-equiv=\"refresh\" content=\"0; url='https://wifi.hotel.example/login'\"></head></html>";
         assert_eq!(parse_probe_response(meta_quoted).as_deref(), Some("https://wifi.hotel.example/login"));
+        let meta_params = "HTTP/1.1 200 OK\r\n\r\n<meta http-equiv=\"refresh\" content=\"0; url=https://wifi.hotel.example/login;s=1?mac=AA&amp;ip=10.0.0.5\">";
+        assert_eq!(parse_probe_response(meta_params).as_deref(), Some("https://wifi.hotel.example/login;s=1?mac=AA&ip=10.0.0.5"));
         let generic = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n<html><body>Please sign in</body></html>";
         assert_eq!(parse_probe_response(generic).as_deref(), Some(FALLBACK_URL));
         assert_eq!(parse_probe_response("HTTP/1.1 500 Server Error\r\n\r\nerror"), None);
