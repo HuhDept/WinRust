@@ -310,6 +310,7 @@ pub(crate) const MENU_DESK_SORT_TYPE: u32 = 0x9058;
 pub(crate) const MENU_DESK_SORT_DATE: u32 = 0x9059;
 pub(crate) const MENU_DESK_REFRESH: u32 = 0x905A;
 pub(crate) const MENU_DESK_PASTE: u32 = 0x905B;
+pub(crate) const MENU_DESK_PASTE_SHORTCUT: u32 = 0x905C;
 
 
 

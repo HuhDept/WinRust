@@ -386,12 +386,12 @@ mod tests {
             MENU_NEW_FENCE, MENU_START_PIN, MENU_CHECKSUM, MENU_LABEL, MENU_PS_RUN, MENU_LAN_QR, MENU_COLOR,
             MENU_DESK_ICON_LARGE, MENU_DESK_ICON_MED, MENU_DESK_ICON_SMALL, MENU_DESK_ARRANGE,
             MENU_DESK_AUTOSORT, MENU_DESK_TOGGLE_ICONS, MENU_DESK_SORT_NAME, MENU_DESK_SORT_SIZE,
-            MENU_DESK_SORT_TYPE, MENU_DESK_SORT_DATE, MENU_DESK_REFRESH, MENU_DESK_PASTE,
+            MENU_DESK_SORT_TYPE, MENU_DESK_SORT_DATE, MENU_DESK_REFRESH, MENU_DESK_PASTE, MENU_DESK_PASTE_SHORTCUT,
         ];
         let unique: std::collections::HashSet<u32> = all_menu_ids.iter().copied().collect();
         assert_eq!(unique.len(), all_menu_ids.len(), "MENU_* constants must be distinct");
         assert!(!is_desktop_layout_cmd(MENU_MORE as i32), "MENU_MORE must not be captured by desktop layout arm");
-        for id in [MENU_MORE, MENU_BG_FULL, MENU_NEW_FENCE] {
+        for id in [MENU_MORE, MENU_BG_FULL, MENU_NEW_FENCE, MENU_DESK_PASTE_SHORTCUT] {
             assert!(id > 0x7FFF, "shell extra/more menu id {id:#x} must be outside QueryContextMenu 1..=0x7FFF");
             assert!(!(viewmode::FIRST..=date_format::LAST).contains(&(id as usize)));
             assert!(!(ownstyle::FIRST..=ownstyle::LAST).contains(&(id as usize)));
