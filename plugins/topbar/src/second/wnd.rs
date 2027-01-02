@@ -96,9 +96,7 @@ pub(super) unsafe fn press_button(hwnd: HWND, i: i32, msg: u32, wp: WPARAM) {
                 WM_LBUTTONDOWN | WM_MBUTTONDOWN if wins.is_empty() && crate::opt(crate::Opt::OwnMonitor) != 0 => {
                     if msg == WM_LBUTTONDOWN {
                         let pin = BTNS.with_borrow(|b| b.get(i as usize).and_then(|b| b.pin));
-                        if let Some(l) = pin.and_then(|p| PINS.with_borrow(|v| v.get(p).map(|x| x.lnk.clone()))) {
-                            crate::open(&l);
-                        }
+                        crate::launch_guard::by_index(pin, Some(hwnd));
                     }
                 }
                 WM_LBUTTONDOWN => click(i, true, false),

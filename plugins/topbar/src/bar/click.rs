@@ -107,9 +107,9 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
                             p.target = fix_msix_pin(&p.lnk, &p.target).unwrap_or(std::mem::take(&mut p.target));
                         }
                         let direct = !p.args.is_empty() || pinmatch::pin_document(&p.target, &p.args).is_some();
-                        (p.file_manager, p.lnk.clone(), p.target.clone(), direct)
+                        (p.file_manager, p.lnk.clone(), p.target.clone(), direct, launch_guard::eligible(p))
                     }));
-                    if let Some((manager, lnk, target, direct)) = launch {
+                    if let Some((manager, lnk, target, direct, guard)) = launch {
                         if mac_dock() {
                             // the Mac's launch bounce, until the app's window shows up
                             if let Some(p) = pin {
@@ -120,7 +120,7 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
                             here::expect(""); // a folder window
                             if let Some(exe) = file_manager::replacement() { open_file_manager(&exe, false); }
                         } else if direct {
-                            open(&lnk);
+                            launch_guard::request(&lnk, guard, None);
                         } else {
                             // a hidden main window is restored for apps that do not live in the tray (#1193); an app with
                             // a tray icon, a hidden helper or a Chromium/CEF frame is launched through its shortcut so it
@@ -136,7 +136,7 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
                                     here::bring_here(w);
                                 }
                             } else {
-                                open(&lnk);
+                                launch_guard::request(&lnk, guard, None);
                             }
                         }
                     }

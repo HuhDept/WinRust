@@ -138,9 +138,7 @@ pub(super) unsafe fn win_num(n: usize, new_instance: bool) {
     }
     let Some((wins, pin)) = BTNS.with_borrow(|b| b.get(n + 1).map(|b| (b.wins.clone(), b.pin))) else { return };
     if wins.is_empty() {
-        if let Some(l) = pin.and_then(|p| PINS.with_borrow(|p2| p2.get(p).map(|x| x.lnk.clone()))) {
-            open(&l);
-        }
+        crate::launch_guard::by_index(pin, None);
         return;
     }
     let fg = GetForegroundWindow();
