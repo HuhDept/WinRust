@@ -1,24 +1,14 @@
 //! GDI+ rendering helpers for the borderless LAN QR popup card.
 #![allow(unsafe_op_in_unsafe_fn)]
-use std::{mem::size_of, ptr, sync::Once};
+use std::{mem::size_of, ptr};
 use windows_sys::Win32::{
     Foundation::*,
-    Graphics::{Dwm::{DwmExtendFrameIntoClientArea, DwmSetWindowAttribute}, Gdi::*, GdiPlus::*},
+    Graphics::{Dwm::DwmExtendFrameIntoClientArea, Gdi::*, GdiPlus::*},
     UI::Controls::MARGINS,
 };
 use winrust_common::{style::rgb, tr, trf};
 use crate::{desk_icons::{PX_PARGB, argb, draw_rounded_rect}, ui, w};
 use super::ui_layout::{Btn, Layout, QrState, sc_dpi};
-
-static GDIP_INIT: Once = Once::new();
-
-pub(super) fn ensure_gdip() {
-    GDIP_INIT.call_once(|| unsafe {
-        let mut token = 0usize;
-        let input = GdiplusStartupInput { GdiplusVersion: 1, ..std::mem::zeroed() };
-        GdiplusStartup(&mut token, &input, ptr::null_mut());
-    });
-}
 
 fn mix_color(a: u32, b: u32, t: f32) -> u32 {
     let t = t.clamp(0.0, 1.0);
@@ -30,12 +20,7 @@ fn mix_color(a: u32, b: u32, t: f32) -> u32 {
 }
 
 pub(super) unsafe fn apply_frame(h: HWND) {
-    let dark = i32::from(!winrust_common::style::style().light());
-    let round = if winrust_common::style::style().square() { 1 } else { 2 };
-    let border = ui::pal().line as i32;
-    DwmSetWindowAttribute(h, 20, &dark as *const _ as _, 4);
-    DwmSetWindowAttribute(h, 33, &round as *const _ as _, 4);
-    DwmSetWindowAttribute(h, 34, &border as *const _ as _, 4);
+    ui::dark_title(h);
     let m = MARGINS { cxLeftWidth: 0, cxRightWidth: 0, cyTopHeight: 1, cyBottomHeight: 0 };
     DwmExtendFrameIntoClientArea(h, &m);
 }
@@ -136,16 +121,16 @@ unsafe fn paint_pending_banner(g: *mut GpGraphics, st: &QrState, l: &Layout, fac
     let (Some(pc), Some(pend)) = (l.pending_card, &st.pending) else { return };
     let pal = ui::pal();
     let s = |v: i32| sc_dpi(v, st.dpi);
-    let ok_col = rgb(40, 175, 96);
+    let ok_col = rgb(24, 134, 68);
     let card_bg = argb(if light { 22 } else { 36 }, ok_col);
     draw_rounded_rect(g, pc, s(10) as f32, card_bg, Some((argb(140, ok_col), 1.0)));
     let line = format!("↓ {} ({})", pend.headline, pend.total_size);
     draw_text_gdip(g, &line, l.pending_text, s(12) as f32, true, face, argb(255, pal.text), StringAlignmentNear, true);
 
     let acc_col = if st.saving {
-        mix_color(ok_col, pal.bg, 0.35)
+        mix_color(ok_col, rgb(12, 64, 34), 0.35)
     } else if st.hot == Btn::Accept {
-        mix_color(ok_col, 0x00FF_FFFF, 0.14)
+        mix_color(ok_col, 0x00FF_FFFF, 0.12)
     } else {
         ok_col
     };
@@ -180,7 +165,7 @@ unsafe fn paint_footer(g: *mut GpGraphics, st: &QrState, l: &Layout, face: &str,
     }
 
     let copy_col = if st.toast.is_some() {
-        rgb(40, 175, 96)
+        rgb(24, 134, 68)
     } else if st.hot == Btn::Copy {
         mix_color(pal.accent, 0x00FF_FFFF, 0.14)
     } else {

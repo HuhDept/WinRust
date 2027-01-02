@@ -1,6 +1,6 @@
 //! Borderless resizable QR popup window lifecycle, message loop, and click actions.
 #![allow(unsafe_op_in_unsafe_fn)]
-use std::{mem::size_of, ptr, sync::{Arc, Once}};
+use std::{mem::size_of, panic::{AssertUnwindSafe, catch_unwind}, ptr, sync::{Arc, Once}};
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
 use windows_sys::Win32::{
     Foundation::*,
@@ -8,20 +8,21 @@ use windows_sys::Win32::{
     System::LibraryLoader::GetModuleHandleW,
     UI::{
         HiDpi::GetDpiForWindow,
-        Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent},
+        Input::KeyboardAndMouse::{GetCapture, ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent},
         WindowsAndMessaging::*,
     },
 };
 use winrust_common::{tr, trf};
-use crate::{sh, w, warn, wm::{WM_QR_PENDING, WM_QR_SAVE_DONE}};
+use crate::{sh, ui as explorer_ui, w, warn, wm::{WM_QR_PENDING, WM_QR_SAVE_DONE}};
 use super::{
     session::ShareSession,
-    ui_layout::{Btn, DEF_H_DIP, DEF_W_DIP, MIN_H_DIP, MIN_W_DIP, QrState, SharePayload, hit_resize, sc_dpi},
-    ui_paint::{apply_frame, ensure_gdip, paint},
+    ui_layout::{Btn, MIN_H_DIP, MIN_W_DIP, QrState, SharePayload, centered_clamped_rect, hit_resize, sc_dpi},
+    ui_paint::{apply_frame, paint},
 };
 
 const WM_MOUSELEAVE: u32 = 0x02A3;
 const WM_DPICHANGED: u32 = 0x02E0;
+const WM_DWMCOLORIZATIONCOLORCHANGED: u32 = 0x0320;
 const SIZE_MINIMIZED_WP: usize = 1;
 const TIMER_TOAST: usize = 2;
 
@@ -39,47 +40,33 @@ unsafe fn set_toast(h: HWND, st: &mut QrState, msg: String) {
     InvalidateRect(h, ptr::null(), 0);
 }
 
-unsafe fn handle_click(h: HWND, st: &mut QrState, x: i32, y: i32) {
-    match st.hit_btn(x, y) {
+unsafe fn handle_click(h: HWND, st: &mut QrState, btn: Btn) {
+    match btn {
         Btn::Close => { DestroyWindow(h); }
         Btn::Min => { ShowWindow(h, SW_MINIMIZE); }
-        Btn::Accept => {
-            if st.session.start_accept_async() {
-                st.saving = true;
-                InvalidateRect(h, ptr::null(), 0);
-            }
-        }
-        Btn::Reject => {
-            st.session.reject_pending();
-            st.pending = st.session.pending_summary();
-            InvalidateRect(h, ptr::null(), 0);
-        }
-        Btn::Nic if st.payload.nics.len() > 1 => {
-            st.nic_idx = (st.nic_idx + 1) % st.payload.nics.len();
-            InvalidateRect(h, ptr::null(), 0);
-        }
-        Btn::Copy => {
-            if let Some(nic) = st.current_nic() && sh::clip_text(h, &nic.url).is_ok() {
-                let msg = tr!("rust_explorer.lan_qr_copied").into();
-                set_toast(h, st, msg);
-            }
-        }
-        Btn::Open => {
-            if let Some(nic) = st.current_nic() {
-                winrust_common::launch::url(&nic.url);
-            }
-        }
+        Btn::Accept if st.session.start_accept_async() => { st.saving = true; InvalidateRect(h, ptr::null(), 0); }
+        Btn::Reject => { st.session.reject_pending(); st.pending = st.session.pending_summary(); InvalidateRect(h, ptr::null(), 0); }
+        Btn::Nic if st.payload.nics.len() > 1 => { st.nic_idx = (st.nic_idx + 1) % st.payload.nics.len(); InvalidateRect(h, ptr::null(), 0); }
+        Btn::Copy => if let Some(nic) = st.current_nic() && sh::clip_text(h, &nic.url).is_ok() { set_toast(h, st, tr!("rust_explorer.lan_qr_copied").into()); }
+        Btn::Open => if let Some(nic) = st.current_nic() { winrust_common::launch::url(&nic.url); }
         _ => {}
     }
 }
 
 unsafe extern "system" fn wnd_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    catch_unwind(AssertUnwindSafe(|| wnd_proc_inner(h, m, wp, lp)))
+        .unwrap_or_else(|_| DefWindowProcW(h, m, wp, lp))
+}
+
+unsafe fn wnd_proc_inner(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if m == WM_NCCREATE {
-        let cs = &*(lp as *const CREATESTRUCTW);
-        if !cs.lpCreateParams.is_null() {
-            let cp = &mut *(cs.lpCreateParams as *mut CreateParam);
-            if let Some(state) = cp.state.take() {
-                SetWindowLongPtrW(h, GWLP_USERDATA, Box::into_raw(state) as isize);
+        if lp != 0 {
+            let cs = &*(lp as *const CREATESTRUCTW);
+            if !cs.lpCreateParams.is_null() {
+                let cp = &mut *(cs.lpCreateParams as *mut CreateParam);
+                if let Some(state) = cp.state.take() {
+                    SetWindowLongPtrW(h, GWLP_USERDATA, Box::into_raw(state) as isize);
+                }
             }
         }
         return 1;
@@ -91,7 +78,7 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
     match m {
         WM_NCCALCSIZE if wp != 0 => 0,
         WM_ERASEBKGND => 1,
-        WM_GETMINMAXINFO => {
+        WM_GETMINMAXINFO if lp != 0 => {
             let mm = &mut *(lp as *mut MINMAXINFO);
             mm.ptMinTrackSize.x = sc_dpi(MIN_W_DIP, st.dpi);
             mm.ptMinTrackSize.y = sc_dpi(MIN_H_DIP, st.dpi);
@@ -103,10 +90,15 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
             InvalidateRect(h, ptr::null(), 0);
             0
         }
-        WM_DPICHANGED => {
+        WM_DPICHANGED if lp != 0 => {
             st.dpi = ((wp & 0xFFFF) as u32).max(96);
             let r = &*(lp as *const RECT);
             SetWindowPos(h, ptr::null_mut(), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+            InvalidateRect(h, ptr::null(), 0);
+            0
+        }
+        m if matches!(m, WM_SETTINGCHANGE | WM_THEMECHANGED | WM_DWMCOLORIZATIONCOLORCHANGED) || m == winrust_common::style::msg() => {
+            apply_frame(h);
             InvalidateRect(h, ptr::null(), 0);
             0
         }
@@ -165,10 +157,20 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
             SetCursor(LoadCursorW(ptr::null_mut(), cur));
             1
         }
-        WM_LBUTTONUP => {
-            handle_click(h, st, (lp & 0xFFFF) as i16 as i32, ((lp >> 16) & 0xFFFF) as i16 as i32);
+        WM_LBUTTONDOWN => {
+            let btn = st.hit_btn((lp & 0xFFFF) as i16 as i32, ((lp >> 16) & 0xFFFF) as i16 as i32);
+            if btn != Btn::None { st.pressed = btn; SetCapture(h); }
             0
         }
+        WM_LBUTTONUP => {
+            let pressed = std::mem::replace(&mut st.pressed, Btn::None);
+            if GetCapture() == h { ReleaseCapture(); }
+            if pressed != Btn::None && st.hit_btn((lp & 0xFFFF) as i16 as i32, ((lp >> 16) & 0xFFFF) as i16 as i32) == pressed {
+                handle_click(h, st, pressed);
+            }
+            0
+        }
+        WM_CAPTURECHANGED => { st.pressed = Btn::None; 0 }
         WM_KEYDOWN if wp == 0x1B => { DestroyWindow(h); 0 }
         WM_TIMER if wp == TIMER_TOAST => {
             KillTimer(h, TIMER_TOAST);
@@ -182,7 +184,10 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
             let boxed = Box::from_raw(ptr);
             let session = boxed.session;
             session.attach_qr_window(0);
-            std::thread::spawn(move || session.shutdown());
+            let s_bg = Arc::clone(&session);
+            if std::thread::Builder::new().name("rx-lan-shutdown".into()).spawn(move || s_bg.shutdown()).is_err() {
+                session.shutdown();
+            }
             PostQuitMessage(0);
             0
         }
@@ -192,9 +197,10 @@ unsafe extern "system" fn wnd_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
 
 /// Opens the borderless resizable QR popup on its own lightweight STA UI thread.
 pub(super) fn open(payload: SharePayload, session: Arc<ShareSession>) {
-    let _ = std::thread::Builder::new().name("rx-share-qr".into()).spawn(move || unsafe {
+    let session_fail = Arc::clone(&session);
+    if std::thread::Builder::new().name("rx-share-qr".into()).spawn(move || unsafe {
         let com_ok = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
-        ensure_gdip();
+        explorer_ui::gdiplus_start();
         let inst = GetModuleHandleW(ptr::null());
         let cls = w("RxShareQrCard");
         QR_CLASS_REG.call_once(|| {
@@ -222,15 +228,14 @@ pub(super) fn open(payload: SharePayload, session: Arc<ShareSession>) {
             ReleaseDC(ptr::null_mut(), dc);
             d
         };
-        let (win_w, win_h) = (sc_dpi(DEF_W_DIP, init_dpi), sc_dpi(DEF_H_DIP, init_dpi));
-        let (x, y) = (area.left + ((area.right - area.left) - win_w) / 2, area.top + ((area.bottom - area.top) - win_h) / 2);
+        let (x, y, win_w, win_h) = centered_clamped_rect(area, init_dpi);
 
         let title_bar = format!("WinRust - {}", payload.title);
         let session_attach = Arc::clone(&session);
         let mut create = CreateParam {
             state: Some(Box::new(QrState {
                 payload, session, pending: None, toast: None, saving: false,
-                nic_idx: 0, dpi: init_dpi, w: win_w, h: win_h, hot: Btn::None, tracking: false,
+                nic_idx: 0, dpi: init_dpi, w: win_w, h: win_h, hot: Btn::None, pressed: Btn::None, tracking: false,
             })),
         };
         let hwnd = CreateWindowExW(
@@ -252,8 +257,7 @@ pub(super) fn open(payload: SharePayload, session: Arc<ShareSession>) {
             let actual_dpi = GetDpiForWindow(hwnd);
             if actual_dpi >= 96 && actual_dpi != init_dpi {
                 st.dpi = actual_dpi;
-                let (nw, nh) = (sc_dpi(DEF_W_DIP, actual_dpi), sc_dpi(DEF_H_DIP, actual_dpi));
-                let (nx, ny) = (area.left + ((area.right - area.left) - nw) / 2, area.top + ((area.bottom - area.top) - nh) / 2);
+                let (nx, ny, nw, nh) = centered_clamped_rect(area, actual_dpi);
                 SetWindowPos(hwnd, ptr::null_mut(), nx, ny, nw, nh, SWP_NOZORDER | SWP_NOACTIVATE);
             }
         }
@@ -268,5 +272,7 @@ pub(super) fn open(payload: SharePayload, session: Arc<ShareSession>) {
             DispatchMessageW(&msg);
         }
         if com_ok { CoUninitialize(); }
-    });
+    }).is_err() {
+        session_fail.shutdown();
+    }
 }

@@ -55,6 +55,17 @@ pub(super) struct Layout {
 pub(super) fn sc_dpi(v: i32, dpi: u32) -> i32 { ((v as f32) * (dpi as f32 / 96.0)).round() as i32 }
 pub(super) fn inside(r: RECT, x: i32, y: i32) -> bool { x >= r.left && x < r.right && y >= r.top && y < r.bottom }
 
+/// Centers the default popup inside `area` while clamping size and top-left so the header stays on-screen.
+pub(super) fn centered_clamped_rect(area: RECT, dpi: u32) -> (i32, i32, i32, i32) {
+    let area_w = (area.right - area.left).max(1);
+    let area_h = (area.bottom - area.top).max(1);
+    let w = sc_dpi(DEF_W_DIP, dpi).min(area_w);
+    let h = sc_dpi(DEF_H_DIP, dpi).min(area_h);
+    let x = (area.left + (area_w - w) / 2).clamp(area.left, (area.right - w).max(area.left));
+    let y = (area.top + (area_h - h) / 2).clamp(area.top, (area.bottom - h).max(area.top));
+    (x, y, w, h)
+}
+
 pub(super) fn compute_layout(w: i32, h: i32, dpi: u32, has_pending: bool) -> Layout {
     let s = |v: i32| sc_dpi(v, dpi);
     let pad = s(18);
@@ -86,7 +97,8 @@ pub(super) fn compute_layout(w: i32, h: i32, dpi: u32, has_pending: bool) -> Lay
         let pt = RECT { left: pc.left + s(10), top: pc.top + s(6), right: pc.right - s(10), bottom: pc.top + s(26) };
         let bh = s(26);
         let by = pc.bottom - s(8) - bh;
-        let rej_w = s(64).min(((pc.right - pc.left) / 3).max(s(48)));
+        let inner_w = (pc.right - pc.left - s(26)).max(s(120));
+        let rej_w = ((inner_w * 2) / 5).clamp(s(76), s(112)).min(inner_w / 2);
         let acc_r = RECT { left: pc.left + s(10), top: by, right: pc.right - s(10) - rej_w - s(6), bottom: by + bh };
         let rej_r = RECT { left: acc_r.right + s(6), top: by, right: pc.right - s(10), bottom: by + bh };
         (Some(pc), pt, acc_r, rej_r, pc.top - s(10))
@@ -132,6 +144,7 @@ pub(super) struct QrState {
     pub w: i32,
     pub h: i32,
     pub hot: Btn,
+    pub pressed: Btn,
     pub tracking: bool,
 }
 
@@ -179,6 +192,19 @@ mod tests {
                 }
                 assert!(l.copy_btn.right < l.open_btn.left);
             }
+        }
+    }
+
+    #[test]
+    fn centered_clamped_rect_keeps_popup_on_screen_on_compact_high_dpi_displays() {
+        for (area, dpi) in [
+            (RECT { left: 0, top: 0, right: 1280, bottom: 680 }, 144),
+            (RECT { left: 0, top: 0, right: 1366, bottom: 728 }, 168),
+            (RECT { left: 1920, top: 40, right: 3200, bottom: 720 }, 168),
+        ] {
+            let (x, y, w, h) = centered_clamped_rect(area, dpi);
+            assert!(x >= area.left && y >= area.top);
+            assert!(x + w <= area.right && y + h <= area.bottom);
         }
     }
 
