@@ -403,13 +403,9 @@ mod tests {
     }
 
     #[test]
-    fn more_marker_round_trips_and_can_be_added_to_a_legacy_layout() {
-        let legacy = parse("open\ncopy\nprint\n---\ncustom = Tool | C:\\tool.exe\nproperties\n");
-        assert!(!legacy.iter().any(is_section_start));
-        let mut entries = legacy.clone();
-        assert!(add_more_section(&mut entries));
-        assert!(!add_more_section(&mut entries));
-        let more = entries.iter().position(|e| matches!(e, Entry::More)).unwrap();
+    fn legacy_flat_config_is_compacted_on_parse() {
+        let entries = parse("open\ncopy\nprint\n---\ncustom = Tool | C:\\tool.exe\nproperties\n");
+        let more = entries.iter().position(|e| matches!(e, Entry::More)).expect("legacy flat config gets a More marker");
         assert!(entries[..more].iter().any(|e| matches!(e, Entry::Builtin(Item::Open))));
         assert!(entries[..more].iter().any(|e| matches!(e, Entry::Builtin(Item::Copy))));
         assert!(entries[..more].iter().any(|e| matches!(e, Entry::Builtin(Item::Properties))));
@@ -418,6 +414,19 @@ mod tests {
         let text = serialize(&entries);
         assert!(text.lines().any(|l| l == "more"));
         assert_eq!(parse(&text), entries);
+
+        let mut flat = vec![Entry::Builtin(Item::Open), Entry::Builtin(Item::Print)];
+        assert!(add_more_section(&mut flat));
+        assert!(!add_more_section(&mut flat));
+        assert!(flat.iter().any(|e| matches!(e, Entry::More)));
+    }
+
+    #[test]
+    fn explicit_more_layout_is_not_reordered() {
+        let entries = parse("print\nmore\nopen\n");
+        let pos = |item: Item| entries.iter().position(|e| matches!(e, Entry::Builtin(x) if *x == item)).unwrap();
+        let more = entries.iter().position(|e| matches!(e, Entry::More)).unwrap();
+        assert!(pos(Item::Print) < more && more < pos(Item::Open));
     }
 
     #[test]

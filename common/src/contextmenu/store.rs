@@ -1,6 +1,6 @@
 //! Persistence and text parser/serializer for `%APPDATA%\WinRust\context-menu.txt`.
 
-use super::{clean_field, default_order, tidy_seps, Config, CustomItem, Entry, Item, Scope, CATALOG};
+use super::{add_more_section, clean_field, default_order, tidy_seps, Config, CustomItem, Entry, Item, Scope, CATALOG};
 use crate::user_fs;
 use std::{collections::HashSet, path::PathBuf};
 
@@ -30,6 +30,7 @@ fn parse_option_line(spec: &str) -> Option<(&str, bool)> {
 /// Parses `%APPDATA%\WinRust\context-menu.txt` into a full `Config`.
 /// Empty or unrecognized entry lines fall back to `default_order()`.
 /// Unmentioned default-visible built-ins are appended unless explicitly hidden with `-key`.
+/// Flat legacy entries without `more` are upgraded to the compact More actions layout.
 pub fn parse_config(text: &str) -> Config {
     let (mut out, mut seen, mut hidden, mut any_entry) = (Vec::new(), HashSet::new(), HashSet::new(), false);
     let (mut show_more_options, mut properties_bottom) = (true, true);
@@ -72,6 +73,7 @@ pub fn parse_config(text: &str) -> Config {
         }
     }
     tidy_seps(&mut out);
+    add_more_section(&mut out);
     Config { entries: out, show_more_options, properties_bottom }
 }
 
@@ -127,9 +129,22 @@ pub fn config_path() -> Option<PathBuf> {
     std::env::var_os("APPDATA").filter(|v| !v.is_empty()).map(|a| PathBuf::from(a).join("WinRust").join("context-menu.txt"))
 }
 
+fn has_saved_entries(text: &str) -> bool {
+    text.lines().map(str::trim).any(|line| {
+        line == "more" || line.starts_with('-') || line.starts_with("custom") || Item::from_key(line).is_some()
+    })
+}
+
 /// Loads the user's full context-menu configuration (or defaults when absent).
+/// A saved flat config is compacted and written back once with the `more` marker.
 pub fn load_config() -> Config {
-    parse_config(&config_path().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default())
+    let text = config_path().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+    let cfg = parse_config(&text);
+    let legacy_flat = has_saved_entries(&text) && !text.lines().any(|line| line.trim() == "more");
+    if legacy_flat && cfg.entries.iter().any(|e| matches!(e, Entry::More)) {
+        let _ = save_config(&cfg);
+    }
+    cfg
 }
 
 /// Loads the user's context-menu entries (or defaults when absent).

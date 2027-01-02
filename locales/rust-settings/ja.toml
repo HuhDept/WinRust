@@ -1225,6 +1225,5 @@
 "rust_settings.ctx_ext_quick_off" = "オフ"
 "rust_settings.ctx_ext_quick_menu" = "メニュー内"
 "rust_settings.ctx_ext_quick_submenu" = "サブメニュー"
-"rust_settings.ctx_use_more" = "コンパクトな「その他の操作」メニューを使用"
 "rust_settings.ctx_more_hint" = "下の項目は「その他の操作」サブメニューに表示されます。メイン メニューに移すには、この線の上へ行を移動します。"
 "rust_settings.packaged_app" = "パッケージ アプリ"

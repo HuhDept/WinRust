@@ -39,9 +39,6 @@ pub(crate) fn rows() -> Vec<Row> {
             tr!("rust_settings.immediately_in_running_tools_no_restart").into(),
         ),
     ];
-    if !entries.iter().any(|e| matches!(e, cm::Entry::More)) {
-        v.push(Row::Item(tr!("rust_settings.ctx_use_more").into(), String::new(), Cmd::CtxMenuAction(3)));
-    }
     let mut first_in_section = true;
     for (entry_idx, sep) in shown {
         let entry = &entries[entry_idx];
@@ -246,15 +243,6 @@ pub(crate) fn run_action(hwnd: HWND, id: u8) -> Option<String> {
             }
             Err(e) => Some(e.to_string()),
         },
-        3 => {
-            let mut entries = cm::load();
-            if cm::add_more_section(&mut entries)
-                && let Err(e) = cm::save(&entries)
-            {
-                return Some(e.to_string());
-            }
-            None
-        }
         id if id >= HIDDEN_ID_BASE => {
             let &item = cm::CATALOG.get((id - HIDDEN_ID_BASE) as usize)?;
             let mut entries = cm::load();

@@ -1225,6 +1225,5 @@
 "rust_settings.ctx_ext_quick_off" = "Desativado"
 "rust_settings.ctx_ext_quick_menu" = "No menu"
 "rust_settings.ctx_ext_quick_submenu" = "Submenu"
-"rust_settings.ctx_use_more" = "Usar menu compacto Mais ações"
 "rust_settings.ctx_more_hint" = "Os itens abaixo aparecem no submenu Mais ações. Mova as linhas acima desta linha para colocá-las no menu principal."
 "rust_settings.packaged_app" = "Aplicativo empacotado"
