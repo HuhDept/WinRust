@@ -14,10 +14,7 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
         _ => {}
     }
     if m == winrust_common::style::msg() {
-        winrust_common::style::reload();
-        SetWindowTextW(h, wide(launcher_title()).as_ptr());
-        apply_style(h);
-        InvalidateRect(h, null(), 0);
+        on_style_change(h);
         return 0;
     }
     if m == winrust_common::shortcuts::msg() {
@@ -208,27 +205,7 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
                     ime_follow(h);
                     InvalidateRect(h, null(), 0);
                 }
-                VK_TAB if st(|s| s.run) => {
-                    // completes the input with the selected row (a folder row ends in \, so its entries show next)
-                    if let Some(r) = st(|s| s.results.get(s.sel).cloned()) {
-                        st(|s| { s.text = r.encode_utf16().collect(); s.reset_edit(false); });
-                        text_changed(h);
-                    }
-                }
-                VK_TAB if !ctrl && st(|s| s.rename.is_none()) => {
-                    let rev = GetKeyState(VK_SHIFT as i32) < 0;
-                    let count = if rev { 0 } else { st(|s| completion(&String::from_utf16_lossy(&s.text))) };
-                    if count > 0 {
-                        st(|s| {
-                            s.text.extend(std::iter::repeat_n(b')' as u16, count));
-                            s.reset_edit(false);
-                        });
-                        text_changed(h);
-                    } else if st(|s| filter::visible(s)) {
-                        let next = st(|s| filter::cycle(s.filter, rev));
-                        set_filter(h, next);
-                    }
-                }
+                VK_TAB if st(|s| s.run) || (!ctrl && st(|s| s.rename.is_none())) => handle_tab(h),
                 _ => return 0,
             }
             start_anim(h);
@@ -289,6 +266,7 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
             InvalidateRect(h, null(), 0);
             0
         }
+        WM_DPICHANGED => { on_card_dpi_change(h, wp, lp); 0 }
         WM_ERASEBKGND => 1,
         WM_PAINT => {
             paint(h);
@@ -301,14 +279,3 @@ pub(crate) unsafe extern "system" fn wndproc(h: HWND, m: u32, wp: WPARAM, lp: LP
         _ => DefWindowProcW(h, m, wp, lp),
     }
 }
-
-/// Keyboard equivalent of a right click on the selected row, placed near that row.
-unsafe fn open_selected_menu(h: HWND) {
-    finish_ime(h);
-    let (row, x, y) = st(|s| {
-        let p = |v: i32| (v as f32 * s.scale).round() as i32;
-        (s.sel, p(W / 3), p(history_h(s) + INPUT_H + filter::bar_h(s) + PAD + (s.sel.saturating_sub(s.top)) as i32 * ROW_H + ROW_H / 2))
-    });
-    if st(|s| s.rename.is_none() && s.purge.is_none() && s.results.get(row).is_some_and(|r| s.run || quick::split(r).is_none())) { open_menu(h, row, x, y); }
-}
-

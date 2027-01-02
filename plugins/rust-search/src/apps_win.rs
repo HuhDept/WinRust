@@ -58,16 +58,13 @@ pub unsafe fn open(_main: HWND) {
             hCursor: LoadCursorW(null_mut(), IDC_ARROW), hbrBackground: null_mut(),
             lpszMenuName: null(), lpszClassName: cls.as_ptr() });
     });
-    let sc = {
-        let dc = GetDC(null_mut()); let dpi = GetDeviceCaps(dc, 88); ReleaseDC(null_mut(), dc);
-        (dpi as f32 / 96.0).max(0.5)
-    };
     let mut pt: POINT = zeroed();
     GetCursorPos(&mut pt);
+    let mon = MonitorFromPoint(pt, MONITOR_DEFAULTTOPRIMARY);
     let mut mi: MONITORINFO = zeroed(); mi.cbSize = size_of::<MONITORINFO>() as u32;
-    GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTOPRIMARY), &mut mi);
+    GetMonitorInfoW(mon, &mut mi);
     let wa = mi.rcWork;
-    let sc = store_scroll::fit(sc, (AW, AH), &wa);
+    let sc = store_scroll::fit(winrust_common::dpi::monitor_scale(mon), (AW, AH), &wa);
     let (w, h) = (((AW as f32 * sc) as i32).min(wa.right - wa.left), ((AH as f32 * sc) as i32).min(wa.bottom - wa.top));
     let title = wide(tr!("rust_search.winrust_app_store"));
     let hw = CreateWindowExW(WS_EX_APPWINDOW, cls.as_ptr(), title.as_ptr(), WS_POPUP | WS_MINIMIZEBOX | WS_SYSMENU,
@@ -82,19 +79,14 @@ pub unsafe fn open(_main: HWND) {
 }
 
 unsafe fn restyle(h: HWND) {
-    let round = if style().square() { 1i32 } else { 2i32 };
-    let dark = !style().light() as i32;
-    let border = rgb(c_border()) as i32;
-    DwmSetWindowAttribute(h, 33, &round as *const _ as _, 4);
-    DwmSetWindowAttribute(h, 20, &dark as *const _ as _, 4);
-    DwmSetWindowAttribute(h, 34, &border as *const _ as _, 4);
+    apply_popup_frame(h, ss(|s| s.scale));
     winrust_common::icons::apply(h, 1);
     // fonts are created on demand in draw_text and cached by (size, weight); a style change drops the cache
     for old in ss(|s| std::mem::take(&mut s.fonts)) { DeleteObject(old.1 as _); }
 }
 
 unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    if m == winrust_common::style::msg() { restyle(h); InvalidateRect(h, null(), 0); return 0; }
+    if m == winrust_common::style::msg() { winrust_common::style::reload(); restyle(h); InvalidateRect(h, null(), 0); return 0; }
     let bar = matches!(m, WM_MOUSEWHEEL | WM_KEYDOWN | WM_LBUTTONDOWN | WM_MOUSEMOVE | WM_LBUTTONUP | WM_CAPTURECHANGED).then(|| ss(|s| (s.bar, s.scale)));
     if let Some((bar, scale)) = bar && bar.message(h, &view(shown().len()), scale, m, wp, lp, |b, pos| ss(|s| (s.bar, s.scroll) = (b, pos))) {
         return 0;
@@ -161,9 +153,28 @@ unsafe extern "system" fn proc_(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
             InvalidateRect(h, null(), 0);
             0
         }
+        WM_ENTERSIZEMOVE => { popup_enter_size_move(h); 0 }
+        WM_EXITSIZEMOVE => { popup_exit_size_move(h); 0 }
+        WM_DPICHANGED => {
+            let (sc, mv) = plan_dpi_change(h, wp, lp, (AW, AH));
+            ss(|s| s.scale = sc);
+            apply_dpi_move(h, mv);
+            restyle(h);
+            InvalidateRect(h, null(), 0);
+            0
+        }
+        WM_SIZE => {
+            if popup_on_size(h, wp) { apply_popup_frame(h, ss(|s| s.scale)); }
+            0
+        }
         WM_ERASEBKGND => 1,
         WM_PAINT => { paint(h); 0 }
-        WM_DESTROY => { for f in ss(|s| std::mem::take(&mut s.fonts)) { DeleteObject(f.1 as _); } ss(|s| s.hwnd = 0); 0 }
+        WM_DESTROY => {
+            popup_destroyed(h);
+            for f in ss(|s| std::mem::take(&mut s.fonts)) { DeleteObject(f.1 as _); }
+            ss(|s| { s.hwnd = 0; s.scale = 0.0; });
+            0
+        }
         _ => DefWindowProcW(h, m, wp, lp),
     }
 }

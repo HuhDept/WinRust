@@ -117,6 +117,14 @@ pub(super) fn check(h: HWND, add: Option<(char, bool)>) {
     });
 }
 
+pub(super) fn reconcile_sel(s: &mut St) {
+    let page = rows(s);
+    if visible(s) && s.sel >= s.top + page {
+        s.top = s.sel + 1 - page;
+        s.sel_f = (s.sel - s.top) as f32;
+    }
+}
+
 pub(super) unsafe fn receive(h: HWND) {
     let Some(update) = UPDATE.lock().unwrap().take() else { return };
     let again = st(|s| std::mem::take(&mut s.recheck_drives));
@@ -128,10 +136,7 @@ pub(super) unsafe fn receive(h: HWND) {
         s.missing.extend_from_slice(&s.offline);
         if again { s.missing.clear(); }
         s.needs_install = update.report.needs_install;
-        if visible(s) && s.sel >= s.top + rows(s) {
-            s.top = s.sel + 1 - rows(s);
-            s.sel_f = (s.sel - s.top) as f32;
-        }
+        reconcile_sel(s);
         s.th = target_height(s);
         s.ta > 0.0 && !s.run
     });

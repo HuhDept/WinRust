@@ -65,23 +65,6 @@ pub(crate) unsafe fn fill(dc: HDC, l: i32, t: i32, r: i32, b: i32, c: Rgb) {
     DeleteObject(br);
 }
 
-pub(crate) unsafe fn round_rect(g: *mut GpGraphics, x: f32, y: f32, w: f32, h: f32, r: f32, c: Rgb) {
-    let r = if style().square() { 0.5 } else { r }; // a hair of a radius: zero-size arcs would drop the whole shape
-    let mut path: *mut GpPath = null_mut();
-    GdipCreatePath(FillModeAlternate, &mut path);
-    let d = r * 2.0;
-    GdipAddPathArc(path, x, y, d, d, 180.0, 90.0);
-    GdipAddPathArc(path, x + w - d, y, d, d, 270.0, 90.0);
-    GdipAddPathArc(path, x + w - d, y + h - d, d, d, 0.0, 90.0);
-    GdipAddPathArc(path, x, y + h - d, d, d, 90.0, 90.0);
-    GdipClosePathFigure(path);
-    let mut b: *mut GpSolidFill = null_mut();
-    GdipCreateSolidFill(argb(c), &mut b);
-    GdipFillPath(g, b as *mut GpBrush, path);
-    GdipDeleteBrush(b as *mut GpBrush);
-    GdipDeletePath(path);
-}
-
 pub(crate) unsafe fn text(dc: HDC, font: isize, c: Rgb, mut r: RECT, s: &str, flags: u32) {
     let color = rgb(c); // COLORREF 0x00BBGGRR, the convention dwrite::draw_text expects
     let old = SelectObject(dc, font as _);
@@ -111,31 +94,29 @@ pub(crate) unsafe fn draw(dc: HDC, w: i32, hgt: i32, v: &View) {
     let nrows = v.rows.len();
 
     // anti-aliased shapes first, then text on top
-    let mut g: *mut GpGraphics = null_mut();
-    GdipCreateFromHDC(dc, &mut g);
-    GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
-    // When DWM owns the corners (Windows 11 rounding or square styles), it clips and borders the card itself.
-    if v.round_with_region {
-        let outline = card_outline_color();
-        round_rect(g, 0., 0., w as f32, hgt as f32, RADIUS as f32 * s, outline);
-        round_rect(g, 1., 1., (w - 2) as f32, (hgt - 2) as f32, (RADIUS as f32 * s - 1.).max(1.), c_bg());
-    }
-    for i in 0..v.history.len() {
-        let rc = chip(i, v.history.len(), s);
-        round_rect(g, rc.left as f32, rc.top as f32, (rc.right - rc.left) as f32, (rc.bottom - rc.top) as f32, 12. * s, c_sel());
-    }
-    if v.filter_bar {
-        filter::draw_pills(g, bar_top, s, v.active_filter, v.hot_filter);
-    }
-    if nrows > 0 && v.purge.is_none() {
-        let y = rows_top as f32 + v.sel_f * row_h;
-        round_rect(g, p(PAD) as f32, y + 2.0 * s, (w - 2 * p(PAD)) as f32, row_h - 4.0 * s, 10.0 * s, c_sel());
-        round_rect(g, p(PAD + 4) as f32, y + row_h / 2.0 - 10.0 * s, 3.0 * s, 20.0 * s, 1.5 * s, c_accent());
-    }
-    if let Some((r, _)) = &v.notice {
-        round_rect(g, r.left as f32, r.top as f32, (r.right - r.left) as f32, (r.bottom - r.top) as f32, 8.0 * s, c_sel());
-    }
-    GdipDeleteGraphics(g);
+    with_aa_graphics(dc, |g| {
+        // When DWM owns the corners (Windows 11 rounding or square styles), it clips and borders the card itself.
+        if v.round_with_region {
+            let r = corner_diameter_px(RADIUS, s) as f32 * 0.5;
+            round_rect_radius(g, 0., 0., w as f32, hgt as f32, r, card_outline_color());
+            round_rect_radius(g, 1., 1., (w - 2) as f32, (hgt - 2) as f32, (r - 1.).max(1.), c_bg());
+        }
+        for i in 0..v.history.len() {
+            let rc = chip(i, v.history.len(), s);
+            round_rect(g, rc.left as f32, rc.top as f32, (rc.right - rc.left) as f32, (rc.bottom - rc.top) as f32, 12. * s, c_sel());
+        }
+        if v.filter_bar {
+            filter::draw_pills(g, bar_top, s, v.active_filter, v.hot_filter);
+        }
+        if nrows > 0 && v.purge.is_none() {
+            let y = rows_top as f32 + v.sel_f * row_h;
+            round_rect(g, p(PAD) as f32, y + 2.0 * s, (w - 2 * p(PAD)) as f32, row_h - 4.0 * s, 10.0 * s, c_sel());
+            round_rect(g, p(PAD + 4) as f32, y + row_h / 2.0 - 10.0 * s, 3.0 * s, 20.0 * s, 1.5 * s, c_accent());
+        }
+        if let Some((r, _)) = &v.notice {
+            round_rect(g, r.left as f32, r.top as f32, (r.right - r.left) as f32, (r.bottom - r.top) as f32, 8.0 * s, c_sel());
+        }
+    });
     if let Some((r, label)) = &v.notice {
         text(dc, v.fonts[F_PATH], c_text(), RECT { left: r.left + p(16), right: r.right - p(16), ..*r }, label, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
     }
@@ -264,13 +245,11 @@ pub(crate) unsafe fn draw(dc: HDC, w: i32, hgt: i32, v: &View) {
         let t = t + ((1.0 - f) * 6.0 * s).round() as i32;
         let fade = |c: Rgb| cr(mixc(rgb(c_bg()), rgb(c), f));
         let (border, bg, hot_bg) = (fade(c_border()), fade(c_menu_bg()), fade(c_menu_hot()));
-        let mut g: *mut GpGraphics = null_mut();
-        GdipCreateFromHDC(dc, &mut g);
-        GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
-        round_rect(g, l as f32, t as f32, mw as f32, mh as f32, 10.0 * s, border);
-        round_rect(g, (l + 1) as f32, (t + 1) as f32, (mw - 2) as f32, (mh - 2) as f32, 9.0 * s, bg);
-        round_rect(g, (l + pad) as f32, (t + pad + hot as i32 * ih) as f32, (mw - 2 * pad) as f32, ih as f32, 7.0 * s, hot_bg);
-        GdipDeleteGraphics(g);
+        with_aa_graphics(dc, |g| {
+            round_rect(g, l as f32, t as f32, mw as f32, mh as f32, 10.0 * s, border);
+            round_rect(g, (l + 1) as f32, (t + 1) as f32, (mw - 2) as f32, (mh - 2) as f32, 9.0 * s, bg);
+            round_rect(g, (l + pad) as f32, (t + pad + hot as i32 * ih) as f32, (mw - 2 * pad) as f32, ih as f32, 7.0 * s, hot_bg);
+        });
         for (i, &item) in v.menu_items.iter().enumerate().take(len) {
             let label = menu_labels()[item];
             let label = if item == 4 && v.menu_pinned {

@@ -111,22 +111,20 @@ pub(crate) unsafe fn draw_purge(dc: HDC, w: i32, v: &View, pv: &PView) {
     let s = v.scale;
     let p = |x: i32| (x as f32 * s).round() as i32;
     let top = p(if v.history.is_empty(){0}else{editor::HISTORY_H})+p(INPUT_H + PAD);
-    let mut g: *mut GpGraphics = null_mut();
-    GdipCreateFromHDC(dc, &mut g);
-    GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
-    for ((l, t, r, b), _, danger, hot) in &pv.buttons {
-        let (rad, l, t, bw, bh) = (8.0 * s, *l as f32, *t as f32, (*r - *l) as f32, (*b - *t) as f32);
-        if *danger {
-            // the destructive button stays an outline until it is the chosen one
-            round_rect(g, l, t, bw, bh, rad, DANGER);
-            if !*hot {
-                round_rect(g, l + 1.5 * s, t + 1.5 * s, bw - 3.0 * s, bh - 3.0 * s, rad - 1.5 * s, c_bg());
+    with_aa_graphics(dc, |g| {
+        for ((l, t, r, b), _, danger, hot) in &pv.buttons {
+            let (rad, l, t, bw, bh) = (8.0 * s, *l as f32, *t as f32, (*r - *l) as f32, (*b - *t) as f32);
+            if *danger {
+                // the destructive button stays an outline until it is the chosen one
+                round_rect(g, l, t, bw, bh, rad, DANGER);
+                if !*hot {
+                    round_rect(g, l + 1.5 * s, t + 1.5 * s, bw - 3.0 * s, bh - 3.0 * s, rad - 1.5 * s, c_bg());
+                }
+            } else {
+                round_rect(g, l, t, bw, bh, rad, if *hot { c_menu_hot() } else { c_menu_bg() });
             }
-        } else {
-            round_rect(g, l, t, bw, bh, rad, if *hot { c_menu_hot() } else { c_menu_bg() });
         }
-    }
-    GdipDeleteGraphics(g);
+    });
     let left = p(58);
     text(dc, v.fonts[F_ICON], pv.glyph.1, RECT { left: p(22), top: top + p(12), right: p(52), bottom: top + p(40) }, pv.glyph.0, DT_SINGLELINE | DT_VCENTER);
     text(dc, v.fonts[F_NAME], pv.title.1, RECT { left, top: top + p(12), right: w - p(22), bottom: top + p(40) }, &pv.title.0, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);

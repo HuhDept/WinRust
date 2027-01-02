@@ -95,18 +95,50 @@ pub(crate) unsafe fn apply_style(main: HWND) {
         }
     }
     // Windows 11: rounded corners (square in the terminal and tiling styles), dark frame, border colour. Windows 10 rejects the corner attribute.
-    let square = style().square();
-    let (round, dark, border) = (if square { 1i32 } else { 2i32 }, !style().light() as i32, rgb(card_outline_color()) as i32);
-    let hr = DwmSetWindowAttribute(main, 33, &round as *const _ as _, 4);
-    DwmSetWindowAttribute(main, 20, &dark as *const _ as _, 4);
-    DwmSetWindowAttribute(main, 34, &border as *const _ as _, 4);
-    let region = use_region_fallback(hr, square);
-    st(|s| {
-        s.round_with_region = region;
-        if !region { s.last_rgn = None; }
+    let (region, square) = apply_dwm_frame(main, card_outline_color());
+    let clear_rgn = st(|s| plan_style_region_change(&mut s.round_with_region, s.last_rgn, region, square));
+    if clear_rgn {
+        if SetWindowRgn(main, null_mut(), 1) != 0 {
+            st(|s| s.last_rgn = None);
+        }
+    } else if region && IsWindowVisible(main) != 0 {
+        let mut wr: RECT = zeroed();
+        if GetWindowRect(main, &mut wr) != 0 {
+            sync_card_region(main, wr.right - wr.left, wr.bottom - wr.top, true);
+        }
+    }
+}
+
+/// Keyboard equivalent of a right click on the selected row, placed near that row.
+pub(crate) unsafe fn open_selected_menu(h: HWND) {
+    finish_ime(h);
+    let (row, x, y) = st(|s| {
+        let p = |v: i32| (v as f32 * s.scale).round() as i32;
+        (s.sel, p(W / 3), p(history_h(s) + INPUT_H + filter::bar_h(s) + PAD + (s.sel.saturating_sub(s.top)) as i32 * ROW_H + ROW_H / 2))
     });
-    if square {
-        SetWindowRgn(main, null_mut(), 1);
+    if st(|s| s.rename.is_none() && s.purge.is_none() && s.results.get(row).is_some_and(|r| s.run || quick::split(r).is_none())) { open_menu(h, row, x, y); }
+}
+
+/// Tab completes Run suggestions, closes open parentheses, or cycles search filter tabs.
+pub(crate) unsafe fn handle_tab(h: HWND) {
+    if st(|s| s.run) {
+        if let Some(r) = st(|s| s.results.get(s.sel).cloned()) {
+            st(|s| { s.text = r.encode_utf16().collect(); s.reset_edit(false); });
+            text_changed(h);
+        }
+        return;
+    }
+    let rev = GetKeyState(VK_SHIFT as i32) < 0;
+    let count = if rev { 0 } else { st(|s| completion(&String::from_utf16_lossy(&s.text))) };
+    if count > 0 {
+        st(|s| {
+            s.text.extend(std::iter::repeat_n(b')' as u16, count));
+            s.reset_edit(false);
+        });
+        text_changed(h);
+    } else if st(|s| filter::visible(s)) {
+        let next = st(|s| filter::cycle(s.filter, rev));
+        set_filter(h, next);
     }
 }
 

@@ -58,7 +58,7 @@ use windows_sys::Win32::{
         Gdi::*,
         GdiPlus::{
             FillModeAlternate, GdipAddPathArc, GdipClosePathFigure, GdipCreateFromHDC, GdipCreatePath, GdipCreateSolidFill, GdipDeleteBrush, GdipDeleteGraphics, GdipDeletePath, GdipFillPath,
-            GdipSetSmoothingMode, GdiplusStartup, GdiplusStartupInput, GpBrush, GpGraphics, GpPath, GpSolidFill, SmoothingModeAntiAlias,
+            GdipSetPixelOffsetMode, GdipSetSmoothingMode, GdiplusStartup, GdiplusStartupInput, GpBrush, GpGraphics, GpPath, GpSolidFill, PixelOffsetModeHalf, SmoothingModeAntiAlias,
         },
     },
     Storage::FileSystem::{FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT},
@@ -78,6 +78,7 @@ use winrust_common::style::{pal, style, ui_face};
 mod admin;
 mod filter;
 mod format;
+mod frame;
 mod hotkeys;
 mod ime;
 mod input;
@@ -88,13 +89,16 @@ mod lifecycle;
 mod menu;
 mod menu_anim;
 mod mods;
+mod popup_frame;
 mod purge;
+mod query;
 mod render;
 mod render_purge;
 mod state;
 mod wndproc;
 use admin::*;
 use format::*;
+use frame::*;
 use hotkeys::*;
 use ime::*;
 use input::*;
@@ -103,7 +107,9 @@ use launch::*;
 use lifecycle::*;
 use menu::*;
 use mods::*;
+use popup_frame::*;
 use purge::*;
+use query::*;
 use render::*;
 use render_purge::*;
 use state::*;
@@ -129,10 +135,8 @@ fn main() {
         return;
     }
     unsafe {
-        SetProcessDPIAware();
-        let dc = GetDC(null_mut());
-        let scale = GetDeviceCaps(dc, LOGPIXELSX as i32) as f32 / 96.0;
-        ReleaseDC(null_mut(), dc);
+        winrust_common::dpi::per_monitor_aware_v2();
+        let scale = winrust_common::dpi::monitor_scale(null_mut());
 
         let (mut token, mut input): (usize, GdiplusStartupInput) = (0, zeroed());
         input.GdiplusVersion = 1;
