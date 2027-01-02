@@ -98,6 +98,42 @@ pub(crate) fn launch_row(mut p: String) -> bool {
     }
 }
 
+/// Starts a file as administrator. For a worker thread with COM, which the shell asks for before it resolves a shortcut (#4344).
+pub(crate) fn launch_admin(p: &str) -> bool {
+    use windows_sys::Win32::UI::Shell::{SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW};
+    let error = unsafe {
+        let _com = ComStaGuard::enter();
+        let (verb, file) = (wide("runas"), wide(p));
+        let mut ei: SHELLEXECUTEINFOW = zeroed();
+        ei.cbSize = size_of::<SHELLEXECUTEINFOW>() as u32;
+        // NOASYNC: this thread ends right after. NO_UI only drops the shell's error box, which ours replaces.
+        ei.fMask = SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+        ei.lpVerb = verb.as_ptr();
+        ei.lpFile = file.as_ptr();
+        ei.nShow = SW_SHOWNORMAL;
+        if ShellExecuteExW(&mut ei) != 0 {
+            return true;
+        }
+        GetLastError()
+    };
+    admin_failed(p, error);
+    false
+}
+
+/// Says why an elevated start failed. A declined UAC prompt is the user's own choice and stays quiet.
+fn admin_failed(file: &str, error: u32) {
+    if let Some(text) = admin_error(file, error) {
+        note(&text, MB_ICONERROR);
+    }
+}
+
+fn admin_error(file: &str, error: u32) -> Option<String> {
+    (error != ERROR_CANCELLED).then(|| {
+        let why = std::io::Error::from_raw_os_error(error as i32);
+        winrust_common::trf!("rust_search.cannot_run_as_administrator", file, why)
+    })
+}
+
 /// Run mode: starts the selected row (the typed text unless another row was picked), from the user's folder
 /// like the Windows Run box. Only what started goes into the history.
 pub(crate) unsafe fn run_selected(h: HWND, line: &str, admin: bool) {
@@ -154,8 +190,8 @@ pub(crate) unsafe fn start_cmd(file: String, args: String, admin: bool, line: Op
         return true;
     }
     let error = GetLastError();
-    if error != ERROR_CANCELLED && admin {
-        note(&format!("{file}\n{}", std::io::Error::from_raw_os_error(error as i32)), MB_ICONERROR);
+    if admin {
+        admin_failed(&file, error);
     } else if error != ERROR_CANCELLED {
         if let Some(line) = line.filter(|_| error == ERROR_FILE_NOT_FOUND) {
             let line = line.to_string();
@@ -190,6 +226,13 @@ mod tests {
         assert!(is_overlay_app(r"SHELL:APPSFOLDER\microsoft.xboxgamingoverlay_8wekyb3d8bbwe!app"));
         assert!(!is_overlay_app(r"shell:AppsFolder\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"));
         assert!(!is_overlay_app(r"C:\Windows\notepad.exe"));
+    }
+
+    #[test]
+    fn a_failed_elevation_is_reported_unless_the_prompt_was_declined() {
+        assert_eq!(admin_error(r"C:\x.exe", ERROR_CANCELLED), None);
+        let text = admin_error(r"C:\x.exe", 1155).unwrap(); // ERROR_NO_ASSOCIATION
+        assert!(text.contains(r"C:\x.exe") && text.contains("1155"), "{text}");
     }
 
     #[test]

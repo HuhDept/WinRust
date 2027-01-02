@@ -25,6 +25,7 @@ extern crate winrust_common;
 use winrust_common as i18n;
 use winrust_common::style::{Style, card, icon_ink, on_accent, pal, rgb, style, ui_face};
 mod app_icon; // the app-icon size rule, pure so it can be tested on any host
+mod icon_auto; // auto icon sizes from the monitor resolution, pure and host-tested
 mod clip;
 mod rec; // screen recording into an MP4 file
 mod icon_contrast;
@@ -109,6 +110,7 @@ mod dim;
 mod fullscreen;
 mod activate;
 mod attention;
+mod message_icon;
 mod frame;
 mod paint;
 mod progress; // an app's progress on its button

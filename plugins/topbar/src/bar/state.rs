@@ -130,8 +130,8 @@ pub(crate) struct Cds {
 }
 /// The bar's small settings: a number in a file of its own, 0 = the default. Read once, the paint code asks for them all the time.
 #[derive(Clone, Copy)]
-pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, MenuClick, OwnMonitor, PrtScRegion, NoKill, SkipEndConfirm, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, StartWin7, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotKey, GroupClick, NoDragSnap, TrayIconPx, GpuWidget, RecycleBin, NoLang, NoStartPins, NoIconContrast, Spacing, PowerOrder, MidNew, CompactStats, IslandStats, IslandSpeed, IslandDelay, IslandFullscreen, FloatDock, StartRecent, NoMenuHints, DragCancel, NavigationIconPx, RecNoSound, SecondNoStart, SecondNoPins, SecondNoTray, SecondNoClock, SecondNoWidgets, HideTrayIcons, Attention, NoStartSearch, ShotLens, ColorRgb, ShotHint, IslandSize, IslandAlertSize, DimIdle, DimStrength, DimDelay, NoNet, NoSound, NoClock, WheelWindow, NoChargeAnim, StartProgram, PrtScWindows, PreviewDelay, DockSpace, SideTitles, NoLowBattery, RecMic, IslandAllScreens, AltTabPointer, NoEmoji, FlatBar, SystemIcons, HideStartPower, NoDeviceBattery, NoVolKeys, WheelVolIcon, HideSlide, SecondNoSearch, NoPowerConfirm, StartLogo, ClassicFlyouts, CalClock, CalNoReminders, CalNoNotifs, ShotAutoCopy, NoBarHibernate, OpenHere, JoinCopies, NoWinNum, IslandOpacity, IslandNoOpen, CalJump, WheelBright, NotifySide, NoBatteryPct, WinSnap, VramWidget, NoAlwaysOnTopBorder, OpaqueMaximized, NoTrayLine, RecAutoCopy, IgnoreDoubleWin, PrtScPrimary, ClickThroughGaps, NoWheelCycle, ShotAutoUpload, SeekStyle, SeekWaveAmp, SeekWaveFreq, ShowDeskButton, NoTrayOverflowHint, IconHover, HoverSize }
-pub(crate) const OPTS: [(Opt, &str); 138] = [
+pub(crate) enum Opt { NoSearch, NoTaskView, NoGear, StartFirst, Keyboard, BigAltTab, HideDelay, SearchPill, FontPct, NoToasts, CpuWidget, MemWidget, NoStore, NoAltHover, MenuClick, OwnMonitor, PrtScRegion, NoKill, SkipEndConfirm, NeverCombine, PreviewGlass, AppIconPx, Island, IslandNotch, IslandSlim, NetWidget, NoSnip, FitContent, IslandKeepOpen, IndicatorStyle, StartGrid, StartWin7, NoDiscordCount, IslandRest, IslandQuiet, StartAll, ShotAlways, ShotNoClip, ShotNoFile, ShotFormat, ShotQuality, ShotKey, GroupClick, NoDragSnap, TrayIconPx, GpuWidget, RecycleBin, NoLang, NoStartPins, NoIconContrast, Spacing, PowerOrder, MidNew, CompactStats, IslandStats, IslandSpeed, IslandDelay, IslandFullscreen, FloatDock, StartRecent, NoMenuHints, DragCancel, NavigationIconPx, RecNoSound, SecondNoStart, SecondNoPins, SecondNoTray, SecondNoClock, SecondNoWidgets, HideTrayIcons, Attention, NoStartSearch, ShotLens, ColorRgb, ShotHint, IslandSize, IslandAlertSize, DimIdle, DimStrength, DimDelay, NoNet, NoSound, NoClock, WheelWindow, NoChargeAnim, StartProgram, PrtScWindows, PreviewDelay, DockSpace, SideTitles, NoLowBattery, RecMic, IslandAllScreens, AltTabPointer, NoEmoji, FlatBar, SystemIcons, HideStartPower, NoDeviceBattery, NoVolKeys, WheelVolIcon, HideSlide, SecondNoSearch, NoPowerConfirm, StartLogo, ClassicFlyouts, CalClock, CalNoReminders, CalNoNotifs, ShotAutoCopy, NoBarHibernate, OpenHere, JoinCopies, NoWinNum, IslandOpacity, IslandNoOpen, CalJump, WheelBright, NotifySide, NoBatteryPct, WinSnap, VramWidget, NoAlwaysOnTopBorder, OpaqueMaximized, NoTrayLine, RecAutoCopy, IgnoreDoubleWin, PrtScPrimary, ClickThroughGaps, NoWheelCycle, ShotAutoUpload, SeekStyle, SeekWaveAmp, SeekWaveFreq, ShowDeskButton, NoTrayOverflowHint, IconHover, HoverSize, Win10Buttons }
+pub(crate) const OPTS: [(Opt, &str); 139] = [
     (Opt::NoSearch, "topbar-no-search.txt"),
     (Opt::NoTaskView, "topbar-no-taskview.txt"),
     (Opt::NoGear, "topbar-no-gear.txt"),
@@ -153,7 +153,7 @@ pub(crate) const OPTS: [(Opt, &str); 138] = [
     (Opt::SkipEndConfirm, i18n::barmenu::SKIP_END_CONFIRM_FILE),
     (Opt::NeverCombine, "topbar-never-combine.txt"), // the app buttons: 0 one icon-only button per app, 1 never combine with titles (the old toggle), 2 never combine, icons only
     (Opt::PreviewGlass, "topbar-preview-glass.txt"),
-    (Opt::AppIconPx, "topbar-app-icon-px.txt"), // 0: follow the Icons size; else the app icons' size in logical px
+    (Opt::AppIconPx, "topbar-app-icon-px.txt"), // 0: Auto (bar size and screen resolution); else the app icons' size in logical px
     (Opt::Island, "topbar-island.txt"), // the Dynamic Island at the top of the screen
     (Opt::IslandNotch, "topbar-island-notch.txt"), // 1: hangs from the top edge like a notch instead of floating
     (Opt::IslandSlim, "topbar-island-slim.txt"), // 1: folds into a thin line when nothing is going on
@@ -176,7 +176,7 @@ pub(crate) const OPTS: [(Opt, &str); 138] = [
     (Opt::ShotKey, "topbar-shot-key.txt"),
     (Opt::GroupClick, "topbar-group-click.txt"), // grouped button left-click: 0 default, 1 last active (minimize), 2 last active (cycle)
     (Opt::NoDragSnap, "topbar-no-drag-snap.txt"), // 1: dropping a window on a screen edge leaves it as it is (#936)
-    (Opt::TrayIconPx, "topbar-tray-icon-px.txt"), // tray icon size, 0 = 16 (#615)
+    (Opt::TrayIconPx, "topbar-tray-icon-px.txt"), // tray icon size, 0 = Auto (by monitor resolution), else fixed px (#615)
     (Opt::GpuWidget, "topbar-widget-gpu.txt"), // (#853)
     (Opt::RecycleBin, "topbar-recycle-bin.txt"), // 1: a Recycle Bin button by Task View (#956)
     (Opt::NoLang, "topbar-no-lang.txt"), // 1: no input-language label (DEU, ENG...) in the system group; the layouts and their hotkeys stay
@@ -261,6 +261,7 @@ pub(crate) const OPTS: [(Opt, &str); 138] = [
     (Opt::SeekStyle, "topbar-seek-style.txt"), (Opt::SeekWaveAmp, "topbar-seek-wave-amp.txt"), (Opt::SeekWaveFreq, "topbar-seek-wave-freq.txt"), (Opt::ShowDeskButton, "topbar-show-desktop-button.txt"), // timeline 0 line 1 dots 2 zigzag; show-desktop strip; zigzag height 0..2 and density 0..2
     (Opt::NoTrayOverflowHint, "topbar-no-tray-overflow-hint.txt"), // 1: hide the instructions below hidden tray icons
     (Opt::IconHover, "topbar-icon-hover.txt"), (Opt::HoverSize, "topbar-icon-hover-size.txt"), // 1: center icons grow on hover; peak 110, 120 or 130 %
+    (Opt::Win10Buttons, "topbar-win10-buttons.txt"),
 ];
 thread_local! {
     pub(crate) static HOST: Cell<HWND> = const { Cell::new(null_mut()) };

@@ -69,10 +69,11 @@ pub(super) unsafe fn tip_text(h: i32) -> String {
         WIFI_I => match net() {
             Link::Wifi(q) => trf!("topbar.wi_fi_signal", q = q),
             Link::NoInternet(_) => tr!("topbar.wi_fi_connected_no_internet").into(),
-            Link::Cable => tr!("topbar.internet_over_a_cable").into(),
+            Link::Cable => "LAN".into(),
             Link::Offline => tr!("topbar.not_connected_2").into(),
         },
         CPU_METER => widgets::cpu_tip(),
+        VOL_I if !VOL.get().1 => tr!("topbar.volume_2").into(),
         VOL_I => vol_tip(),
         DEV_I => {
             let mut s = String::new();

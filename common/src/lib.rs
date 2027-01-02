@@ -17,6 +17,7 @@ pub mod audio;
 pub mod apps;
 pub mod assoc;
 pub mod backbuf;
+pub mod bidi;
 pub mod bar_displays;
 pub mod barmenu;
 pub mod contextmenu;
@@ -83,6 +84,7 @@ pub mod store;
 pub mod style;
 pub mod tables;
 pub mod terminal;
+pub mod text_field;
 #[cfg(feature = "task-scheduler")]
 pub mod topbar_task;
 pub mod touch;

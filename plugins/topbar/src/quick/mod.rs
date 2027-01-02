@@ -181,6 +181,15 @@ mod tests {
     }
 
     #[test]
+    fn switching_the_last_radio_off_by_its_own_tile_is_not_airplane_mode() {
+        use super::radios::airplane_state;
+        assert_eq!(airplane_state(false, false, false), 1); // the airplane tile, a key or Windows itself
+        assert_eq!(airplane_state(false, false, true), 0); // #4501
+        assert_eq!(airplane_state(false, true, false), 0);
+        assert_eq!(airplane_state(true, false, true), -1, "no radios: no tile");
+    }
+
+    #[test]
     fn exe_names_match_as_the_lossy_string_compare_did() {
         use super::exe_is;
         let w = |s: &str| -> Vec<u16> { s.encode_utf16().chain([0, b'x' as u16]).collect() }; // past the NUL is ignored

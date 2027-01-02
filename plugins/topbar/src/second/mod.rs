@@ -7,7 +7,7 @@ use super::*;
 use super::workarea::{bar_rect_edge, work_edge};
 #[cfg(test)]
 use super::workarea::{bar_rect, work};
-use windows_sys::Win32::Graphics::Gdi::{EnumDisplayMonitors, HMONITOR, MONITORINFOEXW, MonitorFromPoint};
+use windows_sys::Win32::Graphics::Gdi::{EnumDisplayMonitors, HMONITOR, MONITORINFO, MONITORINFOEXW, MonitorFromPoint};
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI, SetThreadDpiAwarenessContext};
 
 mod dock; // the Oxid dock on these monitors
@@ -162,7 +162,15 @@ pub(crate) unsafe fn at_monitor<R>(hwnd: HWND, f: impl FnOnce() -> R) -> R {
     if DEPTH.replace(DEPTH.get() + 1) == 0 {
         BASE.set(scale);
     }
-    let out = f();
+    let mut mi: MONITORINFO = zeroed();
+    mi.cbSize = size_of::<MONITORINFO>() as u32;
+    let mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+    let screen = if !mon.is_null() && GetMonitorInfoW(mon, &mut mi) != 0 {
+        [mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right, mi.rcMonitor.bottom]
+    } else {
+        crate::barmon::rect()
+    };
+    let out = crate::barmon::with_screen_px(screen, f);
     DEPTH.set(DEPTH.get() - 1);
     SCALE.set(scale);
     SetThreadDpiAwarenessContext(ctx);

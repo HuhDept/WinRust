@@ -212,9 +212,9 @@ fn main() {
         return;
     }
     let mut args: Vec<String> = winrust_common::launch::args().skip(1).collect();
-    if args.first().is_some_and(|a| a == "--add-index") {
+    if args.first().is_some_and(|a| matches!(a.as_str(), "--add-index" | "--resume-index")) {
         let Some((d, sid)) = install::index_request(&args[1..]) else { std::process::exit(2) };
-        if repair::add(d, sid).is_err() { std::process::exit(1); }
+        if repair::add(d, sid, args[0] == "--resume-index").is_err() { std::process::exit(1); }
         return;
     }
     let (mut drive, mut explicit) = ('C', None);

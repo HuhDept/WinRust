@@ -147,8 +147,9 @@ pub(crate) fn network_rows() -> Vec<Row> {
     }
     rows.push(Row::Header(tr!("rust_settings.mobile_hotspot").into()));
     let hs = hotspot::state();
-    let label = if hs.on.is_some() { tr!("rust_settings.share_the_internet_over_wi_fi") } else { tr!("rust_settings.hotspot_no_internet_connection_to_share") };
-    rows.push(Row::Switch(label.into(), hot_on, Op::Hot));
+    // one name in both states: the searches find the switch by it
+    let share = Row::Switch(tr!("rust_settings.share_the_internet_over_wi_fi").into(), hot_on, Op::Hot);
+    rows.push(if hs.on.is_some() { share } else { hinted(share, tr!("rust_settings.no_internet_connection_to_share")) });
     if hs.on.is_some() {
         rows.push(Row::Cycle(tr!("rust_settings.network_name").into(), hot_name, Op::HotName));
         rows.push(Row::Cycle(tr!("rust_settings.network_password").into(), hot_pass, Op::HotPass));

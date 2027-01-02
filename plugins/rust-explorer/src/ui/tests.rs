@@ -991,8 +991,8 @@ mod new_button_tests {
                     let l = layout_for(cw, 3, false);
                     assert_eq!((l.pill.left, l.pill.right), (sc(12), cw - sc(12)));
                     assert!(l.pill.top > l.search.bottom);
-                    assert_eq!(l.pill.bottom - l.pill.top, sc(36));
-                    assert_eq!(l.pill.bottom + sc(8), chrome_height_for(cw, false));
+                    assert_eq!(l.pill.bottom - l.pill.top, sc(28));
+                    assert_eq!(l.pill.bottom + sc(3), chrome_height_for(cw, false));
                 }
                 let wide = layout_for(boundary, 3, false);
                 assert_eq!(wide.pill.top, wide.search.top);
@@ -1134,16 +1134,17 @@ mod tab_overflow_tests {
                 let cw = sc(width_dip);
                 set_tabs(n, 0);
                 let l = layout(cw, n);
-                let tw = ((cw - sc(12) * 2 - sc(36)) / n as i32 - sc(4)).clamp(sc(44), sc(220));
+                let m = TabMetrics::current();
+                let tw = ((cw - m.pad * 2 - m.reserve_w) / n as i32 - m.gap).clamp(m.min_w, m.max_w);
                 assert_eq!((l.tab_first, l.tab_visible), (0, n), "dpi={dpi} w={width_dip} n={n}");
                 assert_eq!((l.tabs_prev.right, l.tabs_next.right), (0, 0));
                 assert!(!l.can_prev() && !l.can_next());
                 for i in 0..n {
-                    let left = sc(12) + i as i32 * (tw + sc(4));
+                    let left = m.pad + i as i32 * (tw + m.gap);
                     assert_eq!((l.tabs[i].left, l.tabs[i].right), (left, left + tw));
                 }
-                let px = l.tabs[n - 1].right + sc(4);
-                assert_eq!((l.plus.left, l.plus.right), (px, px + sc(26)));
+                let px = l.tabs[n - 1].right + m.gap;
+                assert_eq!((l.plus.left, l.plus.right), (px, px + m.plus_w));
                 assert!(l.plus.right <= cw - sc(12));
             }
         }
@@ -1272,8 +1273,8 @@ mod tab_overflow_tests {
     fn win11_chrome_places_address_above_command_bar_without_overlap() {
         for dpi in [96, 144] {
             set_dpi(dpi);
-            assert_eq!(chrome_height_for(sc(1400), true), sc(CHROME_H) + sc(44));
-            assert_eq!(chrome_height_for(sc(640), true), sc(CHROME_H) + sc(44));
+            assert_eq!(chrome_height_for(sc(1400), true), sc(CHROME_H) + sc(31));
+            assert_eq!(chrome_height_for(sc(640), true), sc(CHROME_H) + sc(31));
             for width in [200, 420, 720, 1000, 1400] {
                 let cw = sc(width);
                 let l = layout_for(cw, 2, true);

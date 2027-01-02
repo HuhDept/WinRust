@@ -60,6 +60,13 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         match wp {
             0x8006 => {
                 FLASH.with_borrow_mut(|f| if !f.contains(&w) { f.push(w) }); // HSHELL_FLASH
+                message_icon::refresh(w);
+            }
+            6 if FLASH.with_borrow(|f| f.contains(&w)) => {
+                // HSHELL_REDRAW: the window icon can change after the first flash.
+                message_icon::refresh(w);
+                redraw_attention(hwnd);
+                return 0;
             }
             4 | 0x8004 => {
                 // HSHELL_WINDOWACTIVATED / RUDEAPPACTIVATED: clear the flash of this window AND of hidden windows
@@ -70,6 +77,7 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             2 => FLASH.with_borrow_mut(|f| f.retain(|&x| x != w)), // destroyed
             _ => return 0,
         }
+        message_icon::prune();
         sync_attention(hwnd);
         // A flash reveals an auto-hidden bar at once, not on the 250 ms poll: the popup that asked for
         // attention can take the foreground and clear its flash before the poll ever sees it (#4962).
@@ -230,7 +238,7 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             barmon::apply(); // the chosen monitor may have come, gone or moved
             island::update();
             if !apply_main_scale(main_bar_scale()) {
-                second::clear_icons();
+                reload_icons(); // the resolution changed at the same scale: auto icon sizes may have moved
             }
             hide_taskbar_if_shown();
             place(hwnd); fs_update(hwnd); // display mode changes can turn exclusive fullscreen on/off in place (Alt+Enter)
@@ -297,7 +305,7 @@ unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
     let clock_changed = settings::clock_format::reload();
     if clock_changed { clear_clock_prefs(); }
     let start_icon_changed = paint::start_icon::reload(); snap::reload_stick(); tiler::reload();
-    if diff(Opt::Attention) { PostMessageW(hwnd, ATTENTION_CHANGED, 0, 0); }
+    if diff(Opt::Attention) || diff(Opt::Win10Buttons) { PostMessageW(hwnd, ATTENTION_CHANGED, 0, 0); }
     if diff(Opt::DimIdle) || diff(Opt::DimStrength) || diff(Opt::DimDelay) { PostMessageW(hwnd, DIM_CHANGED, 0, 0); }
     if diff(Opt::NoStartPins) { fly::pinned_page_option_changed(); }
     if diff(Opt::NoStartSearch) || diff(Opt::NoStartPins) || diff(Opt::HideStartPower) { fly::preview_start_settings(); }
@@ -308,7 +316,12 @@ unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
     if diff(Opt::CpuWidget) || diff(Opt::MemWidget) || diff(Opt::GpuWidget) || diff(Opt::VramWidget) || diff(Opt::NetWidget) || diff(Opt::CompactStats) { widgets::poll(); }
     if diff(Opt::AppIconPx) || diff(Opt::IconHover) { reload_icons(); }
     let moved = barmon::apply(); // another monitor for the main bar
-    if moved { apply_main_scale(main_bar_scale()); refresh_windows(); }
+    if moved {
+        if !apply_main_scale(main_bar_scale()) {
+            reload_icons(); // another monitor with a different resolution at the same scale
+        }
+        refresh_windows();
+    }
     if hint == 1 { island::preview_size(next[Opt::IslandAlertSize as usize]); } else { island::update(); }
     if diff(Opt::NeverCombine) || diff(Opt::SideTitles) || diff(Opt::AppIconPx) || diff(Opt::JoinCopies) { refresh_buttons(); }
     if diff(Opt::NotifySide) || diff(Opt::NoToasts) || diff(Opt::FloatDock) { notify_ui::on_theme_changed(); }

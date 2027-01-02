@@ -16,11 +16,12 @@ use std::{
 use windows::{
     core::{w, Error, Interface, HSTRING, PCWSTR},
     Win32::{
-        Foundation::{E_FAIL, E_OUTOFMEMORY, GENERIC_WRITE},
+        Foundation::{E_FAIL, GENERIC_WRITE},
         Graphics::Imaging::{
             CLSID_WICImagingFactory, GUID_ContainerFormatBmp, GUID_ContainerFormatJpeg,
-            GUID_ContainerFormatPng, GUID_ContainerFormatTiff, IWICBitmapSource,
-            IWICImagingFactory, WICBitmapDitherTypeNone, WICBitmapEncoderNoCache,
+            GUID_ContainerFormatPng, GUID_ContainerFormatTiff, IWICBitmapFrameDecode,
+            IWICBitmapFrameEncode, IWICBitmapSource, IWICImagingFactory, IWICMetadataBlockReader,
+            IWICMetadataBlockWriter, WICBitmapDitherTypeNone, WICBitmapEncoderNoCache,
             WICBitmapPaletteTypeCustom, WICBitmapTransformOptions, WICDecodeMetadataCacheOnLoad,
         },
         Storage::FileSystem::{
@@ -35,20 +36,69 @@ use windows::{
     },
 };
 use windows_sys::Win32::Storage::FileSystem::{
-    FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS,
-    FILE_ATTRIBUTE_RECALL_ON_OPEN, FILE_ATTRIBUTE_REPARSE_POINT,
+    FILE_ATTRIBUTE_ENCRYPTED, FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_READONLY,
+    FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS, FILE_ATTRIBUTE_RECALL_ON_OPEN,
+    FILE_ATTRIBUTE_REPARSE_POINT,
 };
+use winrust_common::tr;
 
 const MAX_FILE_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_PIXELS: u64 = 100_000_000;
-const SKIP_ATTRS: u32 = FILE_ATTRIBUTE_READONLY
-    | FILE_ATTRIBUTE_REPARSE_POINT
-    | FILE_ATTRIBUTE_OFFLINE
+const OFFLINE_ATTRS: u32 = FILE_ATTRIBUTE_OFFLINE
     | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS
     | FILE_ATTRIBUTE_RECALL_ON_OPEN;
+const UNSUPPORTED_ATTRS: u32 = FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_ENCRYPTED;
 
 static TMP_SEQ: AtomicU64 = AtomicU64::new(1);
 static IN_FLIGHT: LazyLock<Mutex<HashSet<PathBuf>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
+
+#[derive(Debug)]
+enum RotateError {
+    ReadOnly,
+    Offline,
+    Unsupported,
+    TooLarge,
+    MultiFrame,
+    Io(std::io::Error),
+    Wic(Error),
+}
+
+impl From<std::io::Error> for RotateError {
+    fn from(e: std::io::Error) -> Self { Self::Io(e) }
+}
+
+impl From<Error> for RotateError {
+    fn from(e: Error) -> Self { Self::Wic(e) }
+}
+
+impl RotateError {
+    fn message(&self) -> String {
+        match self {
+            Self::ReadOnly => tr!("rust_explorer.rotate_read_only").to_string(),
+            Self::Offline => tr!("rust_explorer.rotate_offline").to_string(),
+            Self::Unsupported => tr!("rust_explorer.rotate_unsupported").to_string(),
+            Self::TooLarge => tr!("rust_explorer.rotate_too_large").to_string(),
+            Self::MultiFrame => tr!("rust_explorer.rotate_multi_frame").to_string(),
+            Self::Io(e) => e.to_string(),
+            Self::Wic(e) => {
+                let msg = e.message();
+                if msg.trim().is_empty() { format!("0x{:08X}", e.code().0 as u32) } else { msg }
+            }
+        }
+    }
+}
+
+fn attr_error(attrs: u32) -> Option<RotateError> {
+    if attrs & FILE_ATTRIBUTE_READONLY != 0 {
+        Some(RotateError::ReadOnly)
+    } else if attrs & OFFLINE_ATTRS != 0 {
+        Some(RotateError::Offline)
+    } else if attrs & UNSUPPORTED_ATTRS != 0 {
+        Some(RotateError::Unsupported)
+    } else {
+        None
+    }
+}
 
 /// Extensions that WIC can reliably decode and re-encode in place.
 pub(super) fn is_rotatable_ext(ext: &str) -> bool {
@@ -57,7 +107,11 @@ pub(super) fn is_rotatable_ext(ext: &str) -> bool {
 
 /// Whether `path` is an existing image file supported by in-place rotation.
 pub(super) fn is_rotatable_image(path: &Path) -> bool {
-    path.is_file() && path.extension().and_then(|e| e.to_str()).is_some_and(is_rotatable_ext)
+    if !path.extension().and_then(|e| e.to_str()).is_some_and(is_rotatable_ext) {
+        return false;
+    }
+    let Ok(meta) = std::fs::symlink_metadata(path) else { return false };
+    meta.file_type().is_file() && attr_error(meta.file_attributes()).is_none()
 }
 
 fn container_guid(path: &Path) -> Option<windows::core::GUID> {
@@ -109,76 +163,91 @@ impl Drop for PathLock {
     }
 }
 
-fn create_temp_sibling(path: &Path) -> Option<PathBuf> {
-    let parent = path.parent()?;
+fn create_temp_sibling(path: &Path) -> std::io::Result<PathBuf> {
+    let parent = path.parent().ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "no folder"))?;
     let pid = std::process::id();
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
     for _ in 0..64 {
         let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
         let cand = parent.join(format!(".winrust-rotate-{pid}-{nanos:08x}-{seq}.tmp"));
         match OpenOptions::new().write(true).create_new(true).open(&cand) {
-            Ok(_) => return Some(cand),
+            Ok(_) => return Ok(cand),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(_) => return None,
+            Err(e) => return Err(e),
         }
     }
-    None
+    Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "no free temporary name"))
 }
 
-fn rotate_one(factory: &IWICImagingFactory, path: &Path, clockwise: bool) -> windows::core::Result<()> {
-    let _guard = PathLock::try_acquire(path).ok_or_else(|| Error::from_hresult(E_FAIL))?;
-    let container = container_guid(path).ok_or_else(|| Error::from_hresult(E_FAIL))?;
+fn copy_metadata(src: &IWICBitmapFrameDecode, dst: &IWICBitmapFrameEncode) -> bool {
+    unsafe {
+        let (Ok(reader), Ok(writer)) = (
+            src.cast::<IWICMetadataBlockReader>(),
+            dst.cast::<IWICMetadataBlockWriter>(),
+        ) else {
+            return false;
+        };
+        writer.InitializeFromBlockReader(&reader).is_ok()
+    }
+}
 
-    let file = File::open(path).map_err(|_| Error::from_hresult(E_FAIL))?;
-    let meta = file.metadata().map_err(|_| Error::from_hresult(E_FAIL))?;
-    if meta.file_attributes() & SKIP_ATTRS != 0 {
-        return Err(Error::from_hresult(E_FAIL));
+fn rotate_one(factory: &IWICImagingFactory, path: &Path, clockwise: bool) -> Result<(), RotateError> {
+    let _guard = PathLock::try_acquire(path)
+        .ok_or_else(|| RotateError::Io(std::io::Error::from_raw_os_error(32)))?;
+    let meta = std::fs::symlink_metadata(path)?;
+    if !meta.file_type().is_file() {
+        return Err(RotateError::Unsupported);
+    }
+    if let Some(e) = attr_error(meta.file_attributes()) {
+        return Err(e);
+    }
+    let container = container_guid(path).ok_or(RotateError::Unsupported)?;
+
+    let file = File::open(path)?;
+    let meta = file.metadata()?;
+    if let Some(e) = attr_error(meta.file_attributes()) {
+        return Err(e);
     }
     if meta.len() > MAX_FILE_BYTES {
-        return Err(Error::from_hresult(E_OUTOFMEMORY));
+        return Err(RotateError::TooLarge);
     }
     let mut bytes = Vec::with_capacity((meta.len() as usize).min(MAX_FILE_BYTES as usize));
-    file.take(MAX_FILE_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| Error::from_hresult(E_FAIL))?;
+    file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > MAX_FILE_BYTES {
-        return Err(Error::from_hresult(E_OUTOFMEMORY));
+        return Err(RotateError::TooLarge);
     }
 
-    let tmp = create_temp_sibling(path).ok_or_else(|| Error::from_hresult(E_FAIL))?;
+    let tmp = create_temp_sibling(path)?;
 
     // `bytes` outlives the closure and every WIC stream/decoder created from it.
-    let write_res = (|| -> windows::core::Result<()> {
+    let write_res = (|| -> Result<(), RotateError> {
         unsafe {
             let in_stream = factory.CreateStream()?;
             in_stream.InitializeFromMemory(&bytes)?;
             let dec = factory.CreateDecoderFromStream(&in_stream, ptr::null(), WICDecodeMetadataCacheOnLoad)?;
             if dec.GetFrameCount()? > 1 {
-                return Err(Error::from_hresult(E_FAIL));
+                return Err(RotateError::MultiFrame);
             }
             let frame = dec.GetFrame(0)?;
 
             let (mut w_px, mut h_px) = (0u32, 0u32);
             frame.GetSize(&mut w_px, &mut h_px)?;
             if w_px as u64 * h_px as u64 > MAX_PIXELS {
-                return Err(Error::from_hresult(E_OUTOFMEMORY));
+                return Err(RotateError::TooLarge);
             }
 
             let (mut dpi_x, mut dpi_y) = (0.0f64, 0.0f64);
             let has_dpi = frame.GetResolution(&mut dpi_x, &mut dpi_y).is_ok() && dpi_x > 0.0 && dpi_y > 0.0;
 
-            let orientation = frame
-                .GetMetadataQueryReader()
-                .and_then(|q| {
-                    let mut v = PROPVARIANT::default();
-                    let tiff = dec.GetContainerFormat()? == GUID_ContainerFormatTiff;
-                    q.GetMetadataByName(
-                        if tiff { w!("/ifd/{ushort=274}") } else { w!("/app1/ifd/{ushort=274}") },
-                        &mut v,
-                    )?;
-                    u16::try_from(&v)
-                })
-                .unwrap_or(1);
+            let tiff = dec.GetContainerFormat()? == GUID_ContainerFormatTiff;
+            let orientation_name: PCWSTR =
+                if tiff { w!("/ifd/{ushort=274}") } else { w!("/app1/ifd/{ushort=274}") };
+            let orientation_info = frame.GetMetadataQueryReader().ok().and_then(|q| {
+                let mut v = PROPVARIANT::default();
+                q.GetMetadataByName(orientation_name, &mut v).ok()?;
+                Some((true, u16::try_from(&v).unwrap_or(1)))
+            });
+            let (has_orientation, orientation) = orientation_info.unwrap_or((false, 1));
 
             let mut src: IWICBitmapSource = frame.cast()?;
             let norm = exif_transform(orientation);
@@ -198,8 +267,16 @@ fn rotate_one(factory: &IWICImagingFactory, path: &Path, clockwise: bool) -> win
             enc.Initialize(&out_stream, WICBitmapEncoderNoCache)?;
             let mut frame_enc = None;
             enc.CreateNewFrame(&mut frame_enc, ptr::null_mut())?;
-            let frame_enc = frame_enc.ok_or_else(|| Error::from_hresult(E_FAIL))?;
+            let frame_enc = frame_enc.ok_or(Error::from_hresult(E_FAIL))?;
             frame_enc.Initialize(None)?;
+            let metadata_copied = copy_metadata(&frame, &frame_enc);
+            if metadata_copied && has_orientation {
+                let writer = frame_enc.GetMetadataQueryWriter()?;
+                let one = PROPVARIANT::from(1u16);
+                if writer.SetMetadataByName(orientation_name, &one).is_err() {
+                    writer.RemoveMetadataByName(orientation_name)?;
+                }
+            }
             if has_dpi {
                 let _ = frame_enc.SetResolution(dpi_x, dpi_y);
             }
@@ -253,7 +330,7 @@ fn rotate_one(factory: &IWICImagingFactory, path: &Path, clockwise: bool) -> win
     };
     if let Err(e) = replaced {
         let _ = std::fs::remove_file(&tmp);
-        return Err(e);
+        return Err(RotateError::Wic(e));
     }
     unsafe {
         SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW, Some(dst_h.as_ptr() as *const _), None);
@@ -262,20 +339,34 @@ fn rotate_one(factory: &IWICImagingFactory, path: &Path, clockwise: bool) -> win
 }
 
 /// Rotates all rotatable images in `paths` by 90 degrees clockwise or counter-clockwise on a worker thread.
-pub(super) fn rotate_images(paths: Vec<PathBuf>, clockwise: bool) {
-    let targets: Vec<PathBuf> = paths.into_iter().filter(|p| is_rotatable_image(p)).collect();
-    if targets.is_empty() {
+pub(super) fn rotate_images(h: windows_sys::Win32::Foundation::HWND, paths: Vec<PathBuf>, clockwise: bool) {
+    if paths.is_empty() {
         return;
     }
+    let hwnd = h as isize;
     std::thread::spawn(move || {
         let _com = ComGuard(unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok() });
-        let Ok(factory) = (unsafe {
+        let factory = unsafe {
             CoCreateInstance::<_, IWICImagingFactory>(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)
-        }) else {
-            return;
         };
-        for path in targets {
-            let _ = rotate_one(&factory, &path, clockwise);
+        let mut failures: Vec<(PathBuf, String)> = Vec::new();
+        match factory {
+            Ok(factory) => {
+                for path in paths {
+                    if let Err(e) = rotate_one(&factory, &path, clockwise) {
+                        failures.push((path, e.message()));
+                    }
+                }
+            }
+            Err(e) => {
+                let reason = RotateError::Wic(e).message();
+                for path in paths {
+                    failures.push((path, reason.clone()));
+                }
+            }
+        }
+        if !failures.is_empty() {
+            let _ = crate::wm::ROTATE.post(hwnd, failures);
         }
     });
 }
@@ -301,5 +392,16 @@ mod tests {
         assert_eq!(exif_transform(6), 1);
         assert_eq!(exif_transform(8), 3);
         assert_eq!(exif_transform(99), 0);
+    }
+
+    #[test]
+    fn read_only_offline_and_cloud_files_offer_no_rotation() {
+        assert!(matches!(attr_error(FILE_ATTRIBUTE_READONLY), Some(RotateError::ReadOnly)));
+        for attr in [FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS, FILE_ATTRIBUTE_RECALL_ON_OPEN] {
+            assert!(matches!(attr_error(attr), Some(RotateError::Offline)), "attr {attr:#x}");
+        }
+        assert!(matches!(attr_error(FILE_ATTRIBUTE_REPARSE_POINT), Some(RotateError::Unsupported)));
+        assert!(matches!(attr_error(FILE_ATTRIBUTE_ENCRYPTED), Some(RotateError::Unsupported)));
+        assert!(attr_error(0).is_none());
     }
 }

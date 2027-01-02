@@ -1,6 +1,6 @@
 use crate::{
-    APP, App, BG, FULL_SCALE_MAX_PIXELS, HQ_DELAY_MS, SCALE_GEN, TIMER_HQ, WM_SCALED,
-    anim::MOVING, buttons, cache, decode, view, wide,
+    APP, App, FULL_SCALE_MAX_PIXELS, HQ_DELAY_MS, SCALE_GEN, TIMER_HQ, WM_SCALED,
+    anim::MOVING, buttons, cache, decode, prefs::{self, CanvasBg}, settings_ui, titlebar, view, wide,
 };
 use std::{
     ptr::null_mut,
@@ -63,9 +63,19 @@ pub(crate) fn wheel_zoom_factor(delta: i16) -> f64 {
     1.15_f64.powf(delta as f64 / 120.0)
 }
 
+pub(crate) const MIN_FREE_ZOOM: f64 = 0.05;
+
+/// Computes next zoom level: when `free_zoom` is enabled, allows shrinking freely down to 5 %
+/// (even below the fit-to-window scale) and zooming up to 3200 %; otherwise clamps at fit (#1511).
+pub(crate) fn zoomed_with(z: f64, k: f64, fit: f64, free_zoom: bool) -> f64 {
+    let min_z = if free_zoom { MIN_FREE_ZOOM } else { fit.min(1.0).min(z) };
+    (z * k).clamp(min_z, 32.0)
+}
+
 /// The wheel stops at the fitted size (or 100 % for a small picture): below it the picture just shrank away (#1511).
+#[cfg(test)]
 pub(crate) fn zoomed(z: f64, k: f64, fit: f64) -> f64 {
-    (z * k).clamp(fit.min(1.0).min(z), 32.0)
+    zoomed_with(z, k, fit, false)
 }
 
 /// Fast nearest-neighbour sampler into `out` (top-down BGRA) used as an instant preview when the source
@@ -200,14 +210,38 @@ pub(crate) fn wanted_scale(a: &App, cw: i32, ch: i32) -> Option<(cache::ScaleKey
     }
 }
 
-pub(crate) unsafe fn blit_dib(mem: HDC, sw: i32, sh: i32, px: &[u8], dst_x: i32, dst_y: i32, dst_w: i32, dst_h: i32, src_x: i32, src_y_gdi: i32, src_w: i32, src_h: i32) {
+pub(crate) unsafe fn blit_dib(mem: HDC, sw: i32, sh: i32, px: &[u8], dst_x: i32, dst_y: i32, dst_w: i32, dst_h: i32, src_x: i32, src_y_gdi: i32, src_w: i32, src_h: i32, smooth_upscale: bool) {
     unsafe {
         let mut bi: BITMAPINFO = std::mem::zeroed();
         bi.bmiHeader = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: sw, biHeight: -sh, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB, ..std::mem::zeroed() };
-        // an animation has no smooth copy that comes a moment later
-        SetStretchBltMode(mem, if MOVING.load(Relaxed) && dst_w < src_w { HALFTONE } else { COLORONCOLOR } as _);
+        let mode = if (MOVING.load(Relaxed) && dst_w < src_w) || (smooth_upscale && dst_w > src_w) { HALFTONE } else { COLORONCOLOR };
+        SetStretchBltMode(mem, mode as _);
         SetBrushOrgEx(mem, 0, 0, null_mut());
         StretchDIBits(mem, dst_x, dst_y, dst_w, dst_h, src_x, src_y_gdi, src_w, src_h, px.as_ptr() as _, &bi, DIB_RGB_COLORS, SRCCOPY);
+    }
+}
+
+unsafe fn paint_checker(dc: HDC, r: RECT, dpi: i32, dark: bool) {
+    let tile = ((12 * dpi + 48) / 96).max(6);
+    let (c1, c2) = if dark { (0x0024_2428u32, 0x001A_1A1Eu32) } else { (0x00F0_F0F2u32, 0x00DA_DADEu32) };
+    unsafe {
+        let b1 = CreateSolidBrush(c1);
+        let b2 = CreateSolidBrush(c2);
+        FillRect(dc, &r, b1);
+        let mut y = r.top;
+        let mut row = 0;
+        while y < r.bottom {
+            let mut x = r.left + if row % 2 == 0 { tile } else { 0 };
+            while x < r.right {
+                let cell = RECT { left: x, top: y, right: (x + tile).min(r.right), bottom: (y + tile).min(r.bottom) };
+                FillRect(dc, &cell, b2);
+                x += tile * 2;
+            }
+            y += tile;
+            row += 1;
+        }
+        DeleteObject(b1 as _);
+        DeleteObject(b2 as _);
     }
 }
 
@@ -224,35 +258,46 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             EndPaint(hwnd, &ps);
             return;
         }
-        let b = CreateSolidBrush(BG[2] as u32 | (BG[1] as u32) << 8 | (BG[0] as u32) << 16);
-        FillRect(mem, &rc, b);
-        DeleteObject(b as _);
+        let top = titlebar::height(hwnd);
+        let canvas_h = (ch - top).max(0);
+        let canvas_rc = RECT { left: 0, top, right: cw, bottom: ch };
+        let (p_cfg, dpi) = APP.with_borrow(|a| (a.prefs, a.dpi.max(96)));
+        let (dark, pal) = prefs::effective_theme(&p_cfg);
+        if p_cfg.canvas == CanvasBg::Checker {
+            paint_checker(mem, canvas_rc, dpi, dark);
+        } else {
+            let b = CreateSolidBrush(prefs::canvas_color(&p_cfg));
+            FillRect(mem, &canvas_rc, b);
+            DeleteObject(b as _);
+        }
         let mut start_hq: Option<(Arc<decode::Img>, cache::ScaleKey)> = None;
         let mut arm_timer = false;
+        let saved = SaveDC(mem);
+        IntersectClipRect(mem, 0, top, cw, ch);
         APP.with_borrow_mut(|a| {
-            if let Some((z, x, y)) = view(a, cw as f64, ch as f64) {
+            if canvas_h > 0 && let Some((z, x, y)) = view(a, cw as f64, canvas_h as f64) {
                 let Some(i) = a.img.clone() else { return };
+                let smooth_up = !a.prefs.pixel_sharp && z > 1.0;
                 if z < 1.0 {
-                    let Some((key, r, is_full)) = wanted_scale(a, cw, ch) else { return };
+                    let Some((key, r, is_full)) = wanted_scale(a, cw, canvas_h) else { return };
                     if let Some(p) = a.small.get(key) {
                         if is_full {
-                            if let Some(fr) = clip_blit(cw, ch, key.dst_w, key.dst_h, x, y, 1.0, 1.0) {
-                                blit_dib(mem, key.dst_w, key.dst_h, p, fr.dst_x, fr.dst_y, fr.dst_w, fr.dst_h, fr.src_x, fr.gdi_src_y(key.dst_h), fr.src_w, fr.src_h);
+                            if let Some(fr) = clip_blit(cw, canvas_h, key.dst_w, key.dst_h, x, y, 1.0, 1.0) {
+                                blit_dib(mem, key.dst_w, key.dst_h, p, fr.dst_x, fr.dst_y + top, fr.dst_w, fr.dst_h, fr.src_x, fr.gdi_src_y(key.dst_h), fr.src_w, fr.src_h, false);
                             }
                         } else {
-                            blit_dib(mem, key.dst_w, key.dst_h, p, r.dst_x, r.dst_y, r.dst_w, r.dst_h, 0, 0, key.dst_w, key.dst_h);
+                            blit_dib(mem, key.dst_w, key.dst_h, p, r.dst_x, r.dst_y + top, r.dst_w, r.dst_h, 0, 0, key.dst_w, key.dst_h, false);
                         }
                         return;
                     }
-                    // Instant preview while WIC refines off the UI thread.
                     if r.src_w >= 32768 || r.src_h >= 32768 || r.dst_w >= 32768 || r.dst_h >= 32768 {
                         nearest_sample(&i.bgra, i.w, r.src_x, r.src_y, r.src_w, r.src_h, r.dst_w, r.dst_h, &mut a.scratch);
-                        blit_dib(mem, r.dst_w, r.dst_h, &a.scratch, r.dst_x, r.dst_y, r.dst_w, r.dst_h, 0, 0, r.dst_w, r.dst_h);
+                        blit_dib(mem, r.dst_w, r.dst_h, &a.scratch, r.dst_x, r.dst_y + top, r.dst_w, r.dst_h, 0, 0, r.dst_w, r.dst_h, false);
                     } else if i.w > r.src_w * 2 {
                         decode::crop_bgra(&i.bgra, i.w, r.src_x, r.src_y, r.src_w, r.src_h, &mut a.scratch);
-                        blit_dib(mem, r.src_w, r.src_h, &a.scratch, r.dst_x, r.dst_y, r.dst_w, r.dst_h, 0, 0, r.src_w, r.src_h);
+                        blit_dib(mem, r.src_w, r.src_h, &a.scratch, r.dst_x, r.dst_y + top, r.dst_w, r.dst_h, 0, 0, r.src_w, r.src_h, false);
                     } else {
-                        blit_dib(mem, i.w, i.h, &i.bgra, r.dst_x, r.dst_y, r.dst_w, r.dst_h, r.src_x, r.gdi_src_y(i.h), r.src_w, r.src_h);
+                        blit_dib(mem, i.w, i.h, &i.bgra, r.dst_x, r.dst_y + top, r.dst_w, r.dst_h, r.src_x, r.gdi_src_y(i.h), r.src_w, r.src_h, false);
                     }
                     if a.pending_scale != Some(key) && !MOVING.load(Relaxed) {
                         if a.immediate_hq {
@@ -263,24 +308,25 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
                             arm_timer = true;
                         }
                     }
-                } else if let Some(r) = clip_blit(cw, ch, i.w, i.h, x, y, z, z) {
+                } else if let Some(r) = clip_blit(cw, canvas_h, i.w, i.h, x, y, z, z) {
                     if i.w > r.src_w * 2 {
                         decode::crop_bgra(&i.bgra, i.w, r.src_x, r.src_y, r.src_w, r.src_h, &mut a.scratch);
-                        blit_dib(mem, r.src_w, r.src_h, &a.scratch, r.dst_x, r.dst_y, r.dst_w, r.dst_h, 0, 0, r.src_w, r.src_h);
+                        blit_dib(mem, r.src_w, r.src_h, &a.scratch, r.dst_x, r.dst_y + top, r.dst_w, r.dst_h, 0, 0, r.src_w, r.src_h, smooth_up);
                     } else {
-                        blit_dib(mem, i.w, i.h, &i.bgra, r.dst_x, r.dst_y, r.dst_w, r.dst_h, r.src_x, r.gdi_src_y(i.h), r.src_w, r.src_h);
+                        blit_dib(mem, i.w, i.h, &i.bgra, r.dst_x, r.dst_y + top, r.dst_w, r.dst_h, r.src_x, r.gdi_src_y(i.h), r.src_w, r.src_h, smooth_up);
                     }
                 }
             } else {
                 let old = SelectObject(mem, a.font as _);
                 SetBkMode(mem, TRANSPARENT as _);
-                SetTextColor(mem, 0x93_8e_8e);
-                let mut r = rc;
+                SetTextColor(mem, pal.dim);
+                let mut r = canvas_rc;
                 let t = wide(if a.files.is_empty() { winrust_common::tr!("photoview.empty_hint") } else { &a.note });
                 DrawTextW(mem, t.as_ptr(), -1, &mut r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-                SelectObject(mem, old); // the DC is kept, the font changes with the DPI
+                SelectObject(mem, old);
             }
         });
+        RestoreDC(mem, saved);
         if let Some((img, key)) = start_hq {
             spawn_hq_scale(hwnd, img, key);
         } else if arm_timer {
@@ -291,6 +337,8 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         } else {
             buttons::draw(mem, cw, ch);
         }
+        settings_ui::draw(mem, hwnd, cw, ch, dpi);
+        titlebar::draw(mem, hwnd, cw, dpi);
         FRAME.with(|f| f.show(dc, &rc));
         EndPaint(hwnd, &ps);
     }

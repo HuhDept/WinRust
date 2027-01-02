@@ -101,11 +101,17 @@ pub(in crate::fly) unsafe fn join_with(i: usize, way: usize) {
     } else if !secure {
         NETS.with_borrow(|l| wifi_join(&l[i], "", &g));
     } else if matches!(auth, 4 | 7 | 9) {
-        PASS.set(Some((i, String::new(), g)));
+        ask_password(i, g);
     } else {
         open(&wide("ms-settings:network-wifi"));
         close();
     }
+}
+
+/// Opens the password field of network `i` for the adapter `g`.
+pub(in crate::fly) fn ask_password(i: usize, g: GUID) {
+    PASS.set(Some((i, String::new(), g)));
+    if !cfg!(test) { touch_keyboard_for_field(); } // tests must not open the keyboard of the PC they run on
 }
 
 #[cfg(test)]

@@ -15,10 +15,11 @@ pub fn init(hi: HINSTANCE) {
 pub fn close() { close_with(crate::mac(), winrust_common::motion::enabled()); }
 
 fn detach_active() -> HWND {
+    fold::reset();
     unsafe { unfocused_unwatch() };
     let h = FH.replace(null_mut());
     reset_start_wheel();
-    unsafe { close_start_letters(); close_pin_group(h, true); cancel_pin_drag(h, true); }
+    unsafe { start_drag::cancel(h); close_start_letters(); close_pin_group(h, true); cancel_pin_drag(h, true); }
     draw::release_canvas();
     match FLY.replace(None) {
         Some(Kind::Night) => winrust_common::night_light::end_drag(),

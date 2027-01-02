@@ -134,6 +134,7 @@ pub(crate) fn selection_layout(
             (SelAction::Pin, false),
             (SelAction::Edit, false),
             (SelAction::Save, false),
+            (SelAction::SaveAs, false),
             (SelAction::Upload, false),
             (SelAction::Ocr, false),
             (SelAction::Copy, true),

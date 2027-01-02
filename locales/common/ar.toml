@@ -285,7 +285,7 @@
 "common_lib.ctx_calc_size" = "حساب حجم المجلد"
 "common_lib.ctx_checksum" = "مجموع اختبار SHA-256"
 "common_lib.ctx_properties" = "خصائص"
-"common_lib.mod_store" = "???? ????????"
+"common_lib.mod_store" = "متجر الإضافات"
 "common_lib.screenshot" = "لقطة شاشة"
 "common_lib.ctx_print" = "طباعة"
 "common_lib.ctx_rotate_left" = "تدوير لليسار"

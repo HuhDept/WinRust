@@ -190,7 +190,6 @@ pub(crate) unsafe fn pointer_over_secondary_popup(bar: HWND, mon: windows_sys::W
 
 pub(crate) unsafe fn primary_keep_open(pt: POINT, pointer_over_bar: bool) -> KeepOpen {
     let hmon = crate::barmon::hmon();
-    let sw = SWWND.get();
     KeepOpen {
         attention: attention_on_bar(0),
         pointer_over_bar,
@@ -199,7 +198,7 @@ pub(crate) unsafe fn primary_keep_open(pt: POINT, pointer_over_bar: bool) -> Kee
         tray_overflow_open: popups::tray_flyout_on_primary(),
         tray_menu_open: BAR_P.get() > 0.0 && classic_menu_on(hmon),
         preview_open: thumbs::preview_open_on_primary(),
-        switcher_open: SWITCHING.load(Relaxed) || (!sw.is_null() && IsWindowVisible(sw) != 0),
+        switcher_open: BAR_P.get() > 0.0 && crate::switcher::switcher_open(),
         settings_open: settings::is_open(),
         dragging: crate::side_resize::active(BAR.load(Relaxed) as HWND) || BUTTON_DRAG.with_borrow(|d| d.is_some()) || TRAY_DRAG.with_borrow(|d| d.is_some()),
     }
@@ -222,6 +221,28 @@ pub(crate) unsafe fn keep_bar_awake() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn visible_switcher_only_keeps_a_bar_that_is_already_shown() {
+        unsafe {
+            let sw = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, wide("STATIC").as_ptr(), null(),
+                WS_POPUP | WS_VISIBLE, 0, 0, 0, 0, null_mut(), null_mut(), GetModuleHandleW(null()), null());
+            assert!(!sw.is_null());
+            let visible = IsWindowVisible(sw) != 0;
+            let previous_sw = SWWND.replace(sw);
+            let previous_p = BAR_P.replace(0.0);
+            let pt = POINT { x: 0, y: 0 };
+            let hidden = primary_keep_open(pt, false).switcher_open;
+            BAR_P.set(1.0);
+            let shown = primary_keep_open(pt, false).switcher_open;
+            BAR_P.set(previous_p);
+            SWWND.set(previous_sw);
+            DestroyWindow(sw);
+            assert!(visible);
+            assert!(!hidden);
+            assert!(shown);
+        }
+    }
 
     #[test]
     fn an_alert_keeps_the_bar_with_its_button_visible_between_blinks() {

@@ -96,6 +96,10 @@ pub(crate) fn open(hwnd: HWND, lp: LPARAM) {
     } else {
         tr!("photoview.menu.fullscreen")
     };
+    let zoom200 = tr!("photoview.menu.zoom_200");
+    let free_zoom_lbl = tr!("photoview.menu.free_zoom");
+    let settings_lbl = tr!("photoview.menu.settings");
+    let free_on = APP.with_borrow(|a| a.prefs.free_zoom);
     // None: a line between two groups; (action, label, enabled, checked)
     let items = [
         Some((KeyAction::Copy, copy.to_string(), true, false)),
@@ -103,8 +107,10 @@ pub(crate) fn open(hwnd: HWND, lp: LPARAM) {
         Some((KeyAction::Reveal, folder.to_string(), true, false)),
         Some((KeyAction::Background, background.to_string(), picture, false)),
         None,
-        Some((KeyAction::ActualSize, own(Action::PhotoActualSize), picture, false)),
         Some((KeyAction::Fit, own(Action::PhotoFit), picture, false)),
+        Some((KeyAction::ActualSize, own(Action::PhotoActualSize), picture, false)),
+        Some((KeyAction::Zoom200, zoom200.to_string(), picture, false)),
+        Some((KeyAction::ToggleFreeZoom, free_zoom_lbl.to_string(), true, free_on)),
         Some((KeyAction::Rotate(true), own(Action::PhotoRotateCw), picture, false)),
         Some((KeyAction::Rotate(false), own(Action::PhotoRotateCcw), picture, false)),
         Some((KeyAction::Crop, crop.to_string(), picture, false)),
@@ -113,6 +119,7 @@ pub(crate) fn open(hwnd: HWND, lp: LPARAM) {
         None,
         Some((KeyAction::ToggleDblClickFullscreen, dbl_full.to_string(), true, crate::prefs::dblclick_fullscreen())),
         Some((KeyAction::ToggleSingleInstance, single.to_string(), true, crate::prefs::single_instance())),
+        Some((KeyAction::Settings, settings_lbl.to_string(), true, false)),
         None,
         Some((KeyAction::Rename, rename.to_string(), true, false)),
         Some((KeyAction::Delete, own(Action::PhotoDelete), true, false)),

@@ -1,7 +1,7 @@
 //! Performance page items for physical disks, StableBit DrivePool pools, and nested member disks.
 use std::collections::VecDeque;
 use crate::{data::*, model::*, ui::*};
-use super::{GLayout, GraphSpec, PerfItem, PerfKind, graph::round_max, perf_items::gb, perf_names::{disk_title, pool_title}};
+use super::{GLayout, GraphSpec, PerfItem, PerfKind, graph::round_max, perf_health, perf_items::gb, perf_names::{disk_title, pool_title}};
 
 fn mb_s(x: f64) -> String {
     trf!("rtaskmgr.mb_s", dec(x / 1_048_576.0, 1))
@@ -97,11 +97,13 @@ pub(super) fn disk_item<'a>(d: &'a Data, i: usize, pool_idx: Option<usize>, colo
             (tr!("rtaskmgr.status").into(), saturation_text(dk.active, dk.ms, dk.queue_len, d.sample.mem_pages_per_sec, d.mem_pct, has_pagefile)),
         ]
     };
-    if full
-        && let Some(p) = pool_idx {
+    if full {
+        if let Some(p) = pool_idx {
             let pt = d.pools.get(p).map_or_else(|| pool_title(""), group_title);
             facts.push((tr!("rtaskmgr.pool").into(), pt));
         }
+        facts.extend(perf_health::facts(d, dk.number));
+    }
     PerfItem {
         kind: pool_idx.map_or(PerfKind::Disk(i), |p| PerfKind::PoolMember(p, i)),
         title: title.clone(),
@@ -234,15 +236,17 @@ mod tests {
     }
 
     #[test]
-    fn only_a_disk_with_a_sensor_shows_a_temperature() {
+    fn only_a_disk_that_answers_shows_a_temperature_and_its_health() {
         let mut d = Data::new(crate::store::Settings::default());
         d.disks = vec![mk_disk(3, "C:", "NVME", 1000, 12.0), mk_disk(5, "E:", "USB", 32, 0.0)];
         d.disk_temps = std::collections::HashMap::from([(3, 47.0)]); // by disk number, not by place in the list
+        d.disk_health = std::collections::HashMap::from([(3, winrust_common::storage::DriveHealth { hours: Some(5), ..Default::default() })]);
         let items = perf_items_for(&d, None);
         let (nvme, usb) = (&items[2], &items[3]);
         assert_eq!((nvme.line2.as_str(), usb.line2.as_str()), ("12% (47 °C)", "0%"));
         assert_eq!(nvme.stats.last().unwrap(), &("Температура".to_string(), "47 °C".to_string()));
         assert_eq!((nvme.stats.len(), usb.stats.len()), (7, 6));
+        assert_eq!((nvme.facts.len(), usb.facts.len()), (8, 6));
         for i in [nvme, usb] {
             assert_eq!(perf_metrics(&d, i.kind), i.metrics());
         }
