@@ -136,12 +136,15 @@ pub(super) fn pick(h: HWND, id: usize) {
     }
 }
 
-/// The toolbar's View button: its menu under it.
+/// The toolbar's View button: its menu strictly below the toolbar so it never covers adjacent buttons.
 pub(super) fn drop_down(h: HWND) {
     let id = unsafe {
         let m = CreatePopupMenu();
         append(m);
-        menu::track_at(h, m, ui::view_menu_anchor())
+        match (ui::chrome_bar_rect(), ui::view_menu_anchor()) {
+            (Some(ex), Some(pt)) => menu::track_below(h, m, ex, pt),
+            (_, at) => menu::track_at(h, m, at),
+        }
     };
     if id as usize >= ownstyle::FIRST { ownstyle::pick(h, id as usize) } else if id > 0 { pick(h, id as usize); }
 }

@@ -208,7 +208,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         menu::sep(m);
         menu::item(m, MENU_MORE as usize, "\u{E712}", more_label(), false);
     }
-    let id = menu::track_at(h, m, at);
+    let id = match (at, desk(), ui::chrome_bar_rect(), ui::more_menu_anchor()) { (None, false, Some(ex), Some(pt)) => menu::track_below(h, m, ex, pt), (None, false, _, anchor) => menu::track_at(h, m, anchor), _ => menu::track_at(h, m, at) };
     if apps.run(h, id) || choices.run_at(h, id, at) { return; }
     if id > 0 && goto::is_goto_id(id as u32) { goto::execute(h, id as u32, &goto_entries, &[]); return; }
     let dir = cur_dir();

@@ -142,6 +142,16 @@ pub unsafe fn track(h: HWND, m: HMENU) -> i32 {
 }
 
 pub unsafe fn track_at(h: HWND, m: HMENU, at: Option<POINT>) -> i32 {
+    track_ex(h, m, at, None)
+}
+
+/// Shows the menu anchored at `at` while excluding `exclude` (e.g. the toolbar bar) so Windows
+/// never repositions tall popups on top of toolbar buttons. Destroys the menu.
+pub unsafe fn track_below(h: HWND, m: HMENU, exclude: RECT, at: POINT) -> i32 {
+    track_ex(h, m, Some(at), Some(exclude))
+}
+
+unsafe fn track_ex(h: HWND, m: HMENU, at: Option<POINT>, exclude: Option<RECT>) -> i32 {
     chrome::prepare(m);
     let bg = CreateSolidBrush(pal().bg);
     let mut info: MENUINFO = std::mem::zeroed();
@@ -160,7 +170,13 @@ pub unsafe fn track_at(h: HWND, m: HMENU, at: Option<POINT>) -> i32 {
     let scale = (!mon.is_null() && GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy) == 0 && dx != 0)
         .then_some(dx as f32 / 96.0);
     SetForegroundWindow(h); // the desktop is often in the background, and submenus of such a window drop behind other programs (#4442)
-    let id = with_popup_scale(scale, || TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, h, std::ptr::null()));
+    let id = with_popup_scale(scale, || match exclude {
+        Some(rc_ex) => {
+            let tpm = TPMPARAMS { cbSize: size_of::<TPMPARAMS>() as u32, rcExclude: rc_ex };
+            TrackPopupMenuEx(m, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_VERTICAL, pt.x, pt.y, h, &tpm)
+        }
+        None => TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, h, std::ptr::null()),
+    });
     PostMessageW(h, WM_NULL, 0, 0); // flush popup state before a chained Shell menu ("Show more options") opens
     DestroyMenu(m);
     DeleteObject(bg as _);
@@ -168,48 +184,7 @@ pub unsafe fn track_at(h: HWND, m: HMENU, at: Option<POINT>) -> i32 {
     id
 }
 
-/// The HMENU stays alive while the Shell invokes its verb. Keep every item payload and brush alive with it.
-pub struct Popup {
-    menu: HMENU,
-    brush: Option<HBRUSH>,
-}
-
-impl Popup {
-    pub fn new(menu: HMENU) -> Self { Self { menu, brush: None } }
-
-    pub unsafe fn apply_shell_theme(&mut self) {
-        let bg = CreateSolidBrush(pal().bg);
-        if bg.is_null() { return; }
-        let info = MENUINFO {
-            cbSize: size_of::<MENUINFO>() as u32,
-            fMask: MIM_BACKGROUND,
-            hbrBack: bg,
-            ..Default::default()
-        };
-        if SetMenuInfo(self.menu, &info) != 0 {
-            self.brush = Some(bg);
-            SHELL_ROOT.set(self.menu);
-            chrome::prepare(self.menu);
-        } else {
-            DeleteObject(bg);
-        }
-    }
-}
-
-pub fn themed_shell_active() -> bool { !SHELL_ROOT.get().is_null() }
-
-impl Drop for Popup {
-    fn drop(&mut self) {
-        unsafe {
-            DestroyMenu(self.menu);
-            if let Some(bg) = self.brush {
-                DeleteObject(bg);
-                ITEMS.with_borrow_mut(Vec::clear);
-            }
-        }
-        if SHELL_ROOT.get() == self.menu { SHELL_ROOT.set(ptr::null_mut()); }
-    }
-}
+pub use chrome::{Popup, themed_shell_active};
 
 /// Called after the Shell's WM_INITMENUPOPUP so it can finish the menu before we restyle its ordinary rows.
 pub unsafe fn init_shell_popup(m: HMENU) {
@@ -335,10 +310,10 @@ mod tests {
             };
             let owner = measure();
             let secondary = with_popup_scale(Some(1.0), || {
-                assert_eq!(crate::ui::sc(winrust_common::style::MENU_ROW_H), 76);
+                assert_eq!(crate::ui::sc(winrust_common::style::MENU_ROW_H), 60);
                 measure()
             });
-            assert_eq!((owner.1, secondary.1), (76, 38));
+            assert_eq!((owner.1, secondary.1), (60, 30));
             assert_eq!(measure(), owner);
             let pad_1x = winrust_common::style::menu_metrics(96);
             let pad_2x = winrust_common::style::menu_metrics(192);

@@ -276,6 +276,28 @@ pub fn view_menu_anchor() -> Option<POINT> {
     }
 }
 
+/// Screen rectangle of the chrome/toolbar bar, passed as `TPMPARAMS.rcExclude` so toolbar popups never cover it.
+pub fn chrome_bar_rect() -> Option<RECT> {
+    let chrome = ST.with(|c| c.try_borrow().ok().map(|s| s.tab)).filter(|t| !t.is_null())?;
+    unsafe {
+        let mut wr: RECT = std::mem::zeroed();
+        (GetWindowRect(chrome, &mut wr) != 0).then_some(wr)
+    }
+}
+
+/// Screen anchor right below the toolbar's More (`...`) folder-menu button.
+pub fn more_menu_anchor() -> Option<POINT> {
+    let (chrome, n) = ST.with(|c| c.try_borrow().ok().map(|s| (s.tab, s.tabs.len().max(1))))?;
+    if chrome.is_null() { return None; }
+    unsafe {
+        let (mut cr, mut wr): (RECT, RECT) = (std::mem::zeroed(), std::mem::zeroed());
+        GetClientRect(chrome, &mut cr);
+        GetWindowRect(chrome, &mut wr);
+        let m = layout(cr.right, n).more;
+        (m.right > m.left).then(|| POINT { x: wr.left + m.left, y: wr.bottom + sc(2) })
+    }
+}
+
 /// Puts the address box inside the pill.
 pub fn place_edit(chrome: HWND) {
     unsafe {

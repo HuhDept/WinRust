@@ -79,6 +79,49 @@ pub(super) unsafe fn trim(hwnd: HWND, w: i32, h: i32) {
     if !rgn.is_null() { SetWindowRgn(hwnd, rgn, TRUE); } // the window owns the region on success, so it is not deleted
 }
 
+/// The HMENU stays alive while the Shell invokes its verb. Keep every item payload and brush alive with it.
+pub struct Popup {
+    menu: HMENU,
+    brush: Option<HBRUSH>,
+}
+
+impl Popup {
+    pub fn new(menu: HMENU) -> Self { Self { menu, brush: None } }
+
+    pub unsafe fn apply_shell_theme(&mut self) {
+        let bg = CreateSolidBrush(pal().bg);
+        if bg.is_null() { return; }
+        let info = MENUINFO {
+            cbSize: size_of::<MENUINFO>() as u32,
+            fMask: MIM_BACKGROUND,
+            hbrBack: bg,
+            ..Default::default()
+        };
+        if SetMenuInfo(self.menu, &info) != 0 {
+            self.brush = Some(bg);
+            SHELL_ROOT.set(self.menu);
+            prepare(self.menu);
+        } else {
+            DeleteObject(bg);
+        }
+    }
+}
+
+pub fn themed_shell_active() -> bool { !SHELL_ROOT.get().is_null() }
+
+impl Drop for Popup {
+    fn drop(&mut self) {
+        unsafe {
+            DestroyMenu(self.menu);
+            if let Some(bg) = self.brush {
+                DeleteObject(bg);
+                ITEMS.with_borrow_mut(Vec::clear);
+            }
+        }
+        if SHELL_ROOT.get() == self.menu { SHELL_ROOT.set(ptr::null_mut()); }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

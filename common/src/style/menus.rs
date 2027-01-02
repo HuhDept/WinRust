@@ -61,9 +61,9 @@ pub fn set_menu_theme(light: bool) {
 }
 
 /// Shared popup-menu geometry constants (logical DIP), shared by `topbar` and `rust-explorer`.
-pub const MENU_ROW_H: i32 = 38;
-pub const MENU_SEP_H: i32 = 9;
-pub const MENU_OUTER_MARGIN: i32 = 6;
+pub const MENU_ROW_H: i32 = 30;
+pub const MENU_SEP_H: i32 = 7;
+pub const MENU_OUTER_MARGIN: i32 = 4;
 pub const MENU_INNER_PAD: i32 = 14;
 pub const MENU_ICON_SLOT: i32 = 26;
 pub const MENU_RIGHT_SLOT: i32 = 24;
@@ -161,9 +161,9 @@ mod tests {
         assert_eq!((sq96.row_height, sq96.content_margin, sq96.icon_slot, sq96.text_offset),
             (m96.row_height, m96.content_margin, m96.icon_slot, m96.text_offset));
 
-        // 150% DPI (144): content margin = 9 + 21 = 30px, icon slot = 39px, row height = 57px.
+        // 150% DPI (144): content margin = 6 + 21 = 27px, icon slot = 39px, row height = 45px.
         let m144 = menu_metrics_for(144, false);
-        assert_eq!((m144.row_height, m144.content_margin, m144.icon_slot, m144.text_offset), (57, 30, 39, 69));
+        assert_eq!((m144.row_height, m144.content_margin, m144.icon_slot, m144.text_offset), (45, 27, 39, 66));
         assert_eq!((m144.corner_diameter, m144.hover_radius), (24, 12));
 
         // 125% (120) and 200% (192) DPI scale monotonically and keep square corners at 0.
@@ -171,8 +171,8 @@ mod tests {
         let m192 = menu_metrics_for(192, false);
         let sq192 = menu_metrics_for(192, true);
         assert!(m96.row_height < m120.row_height && m120.row_height < m144.row_height && m144.row_height < m192.row_height);
-        assert_eq!((m192.row_height, m192.corner_diameter, m192.hover_radius), (76, 32, 16));
-        assert_eq!((sq192.row_height, sq192.corner_diameter, sq192.hover_radius), (76, 0, 0));
+        assert_eq!((m192.row_height, m192.corner_diameter, m192.hover_radius), (60, 32, 16));
+        assert_eq!((sq192.row_height, sq192.corner_diameter, sq192.hover_radius), (60, 0, 0));
     }
 
     #[test]

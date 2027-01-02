@@ -64,7 +64,7 @@ pub use list_proc::{row_hot};
 pub(crate) use list_proc::*;
 pub use tab_bar::{over_tab_bar, reveal_active_tab};
 pub(crate) use tab_bar::*;
-pub use layout::{clear_remote_tab_drag, new_menu_anchor, place_edit, remote_tab_drag, tab_at, view_menu_anchor};
+pub use layout::{chrome_bar_rect, clear_remote_tab_drag, more_menu_anchor, new_menu_anchor, place_edit, remote_tab_drag, tab_at, view_menu_anchor};
 pub(crate) use layout::*;
 pub use paint::{gdiplus_start, set_drop_crumb};
 pub(crate) use paint::*;
