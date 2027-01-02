@@ -169,7 +169,9 @@ unsafe fn repair_extra_panels(main_edge: workarea::Edge) {
         if !extra_panel_strip_lost(m, panel.edge, s, current) { continue; }
         if crate::placement::explorer_appbar::enabled() && crate::placement::explorer_appbar::has_live_tray() {
             crate::placement::explorer_appbar::invalidate_pos(w);
-            if crate::placement::explorer_appbar::sync_bar(w, CALLBACK, m, panel.edge, s).skips_spi() { continue; }
+            let res = crate::placement::explorer_appbar::sync_bar(w, CALLBACK, m, panel.edge, s);
+            if crate::barmon::rect() != main_mon { return; }
+            if res.skips_spi() { continue; }
         }
         need_spi = true;
     }

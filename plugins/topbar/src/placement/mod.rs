@@ -234,6 +234,9 @@ unsafe fn repair_main_work_area(hwnd: HWND) {
     }
     let mon = barmon::rect();
     let (edge, strip) = main_edge_and_strip();
+    if strip == 0 && explorer_appbar::enabled() && explorer_appbar::has_live_tray() && explorer_appbar::tracks_monitor(mon) {
+        return;
+    }
     if explorer_appbar::enabled() && strip > 0 && explorer_appbar::has_live_tray() {
         // When only an extra panel on the main monitor lost its strip, `second::repair_work_areas()` repairs it.
         if explorer_appbar::tracks_hwnd(hwnd)

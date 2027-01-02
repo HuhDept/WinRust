@@ -173,7 +173,6 @@ unsafe fn ensure_registered(tray: HWND, hwnd: HWND, callback: u32, mon: [i32; 4]
         },
     };
     if res == RegisterOutcome::Ok {
-        note_responsive();
         SLOTS.with_borrow_mut(|s| s.insert(hwnd as isize, mon));
     }
     res
@@ -195,7 +194,7 @@ pub(crate) unsafe fn sync_bar(hwnd: HWND, callback: u32, mon: [i32; 4], edge: wo
     }
     let code = edge_code(edge);
     let queried = match send_with_shared(tray, hwnd, callback, code, edge_rect(mon, edge, strip), ABM_QUERYPOS) {
-        SharedOutcome::Ok(rc) => { note_responsive(); rc }
+        SharedOutcome::Ok(rc) => rc,
         SharedOutcome::TimedOut => return note_timeout(),
         SharedOutcome::Rejected => return SyncResult::Rejected,
     };
@@ -204,6 +203,7 @@ pub(crate) unsafe fn sync_bar(hwnd: HWND, callback: u32, mon: [i32; 4], edge: wo
     if SLOTS.with_borrow(|s| s.last_pos(hwnd as isize)) == Some((code, want))
         && current_work_area(mon).is_some_and(|cur| strip_intact(mon, own_work, cur))
     {
+        note_responsive();
         SLOTS.with_borrow_mut(|s| s.set_pos(hwnd as isize, mon, (code, want)));
         return SyncResult::Applied(want);
     }
