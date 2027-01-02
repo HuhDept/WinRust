@@ -528,3 +528,4 @@
 "rust_explorer.quick_cloud_storage" = "Cloud-Speicher"
 "rust_explorer.folder_options" = "Ordneroptionen"
 "rust_explorer.more_actions" = "Weitere Aktionen"
+"rust_explorer.mail_client_failed" = "Der E-Mail-Client konnte nicht gestartet werden (MAPI-Fehler {})."

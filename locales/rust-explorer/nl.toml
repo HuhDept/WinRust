@@ -528,3 +528,4 @@
 "rust_explorer.quick_cloud_storage" = "Cloudopslag"
 "rust_explorer.folder_options" = "Mapopties"
 "rust_explorer.more_actions" = "Meer acties"
+"rust_explorer.mail_client_failed" = "De e-mailclient kon niet worden gestart (MAPI-fout {})."

@@ -528,3 +528,4 @@
 "rust_explorer.quick_cloud_storage" = "雲端儲存空間"
 "rust_explorer.folder_options" = "資料夾選項"
 "rust_explorer.more_actions" = "更多動作"
+"rust_explorer.mail_client_failed" = "????????? (MAPI ?? {})?"

@@ -528,3 +528,4 @@
 "rust_explorer.quick_cloud_storage" = "Pamięć w chmurze"
 "rust_explorer.folder_options" = "Opcje folderu"
 "rust_explorer.more_actions" = "Więcej działań"
+"rust_explorer.mail_client_failed" = "Nie mo?na uruchomi? klienta poczty (b??d MAPI {})."

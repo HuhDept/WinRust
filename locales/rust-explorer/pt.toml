@@ -528,3 +528,4 @@
 "rust_explorer.quick_cloud_storage" = "Armazenamento em nuvem"
 "rust_explorer.folder_options" = "Opções da pasta"
 "rust_explorer.more_actions" = "Mais ações"
+"rust_explorer.mail_client_failed" = "N?o foi poss?vel iniciar o cliente de email (erro MAPI {})."

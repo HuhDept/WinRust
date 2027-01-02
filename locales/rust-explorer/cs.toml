@@ -528,3 +528,4 @@
 "rust_explorer.quick_cloud_storage" = "Cloudové úložiště"
 "rust_explorer.folder_options" = "Možnosti složky"
 "rust_explorer.more_actions" = "Další akce"
+"rust_explorer.mail_client_failed" = "Po?tovn?ho klienta se nepoda?ilo spustit (chyba MAPI {})."
