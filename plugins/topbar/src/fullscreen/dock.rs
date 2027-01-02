@@ -162,7 +162,12 @@ pub(crate) unsafe fn fs_update(hwnd: HWND) {
     GetCursorPos(&mut pt);
     // auto-hide: the bar leaves after HideDelay once nothing keeps it open (pointer, flyout, tray overflow, previews, menus, settings)
     let now = now_ms();
+    thread_local!(static WAS_CAPTURE: Cell<bool> = const { Cell::new(false) });
     let capture = super::capture_overlay_active();
+    if WAS_CAPTURE.replace(capture) != capture && capture {
+        popups::hide_tip_for_fullscreen(hwnd);
+        thumbs::hide_preview();
+    }
     let over = !capture && (crate::barmon::with_others(|others| {
         primary_over_edge(second::current_edge(), crate::barmon::rect(), others, bar_h(), dock_gap(), crate::edge::edge_px(), BAR_P.get() > 0.0, (pt.x, pt.y))
     }) || shelf::under(pt));

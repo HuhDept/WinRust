@@ -118,7 +118,7 @@ unsafe fn raise_bars() {
     }
     let bar = BAR.load(Relaxed) as HWND;
     if !bar.is_null() && IsWindowVisible(bar) != 0 {
-        fullscreen::raise_bar_topmost(bar, 0);
+        fullscreen::raise_bar_topmost(bar);
     }
     second::raise();
 }
