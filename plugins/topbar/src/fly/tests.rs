@@ -202,6 +202,7 @@ mod fly_tests {
     fn dismissing_a_menu_drops_its_launcher_and_picking_runs_once() {
         use super::{close, pick_menu, MPICK};
         use std::rc::Rc;
+        let _guard = START_PANEL_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let seen = Rc::new(std::cell::Cell::new(0));
         for choose in [false, true] {
             let value = seen.clone();
@@ -303,8 +304,9 @@ mod fly_tests {
 
     /// The Win button always opens Start: a press right after a close is not dropped, and a state left saying "open" with no
     /// window behind it (CreateWindowExW failed) does not turn the button into a close-only no-op.
-    // Both live Start-panel tests share process-global START_HW and Win32 foreground state.
-    static START_PANEL_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    // Tests that open or close a live Start or menu share process-global START_HW, Win32 foreground state and the bar the
+    // change is posted to.
+    pub(super) static START_PANEL_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     #[test]
     fn win_button_always_opens_start() {
@@ -376,6 +378,7 @@ mod fly_tests {
     #[test]
     fn oxid_close_destroys_window_immediately_without_ghost() {
         use super::*;
+        let _guard = START_PANEL_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         unsafe {
             let class = crate::wide("STATIC");
             let make = || CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, class.as_ptr(), null(), WS_POPUP, -32000, -32000, 10, 10, null_mut(), null_mut(), GetModuleHandleW(null()), null());
@@ -474,6 +477,7 @@ mod fly_tests {
         impl Drop for Reset {
             fn drop(&mut self) {
                 super::close_now();
+                PREVIEW.store(false, std::sync::atomic::Ordering::Relaxed);
                 crate::BAR.store(self.prev_bar, std::sync::atomic::Ordering::Relaxed);
                 unsafe { DestroyWindow(self.bar) };
             }
@@ -489,6 +493,7 @@ mod fly_tests {
             assert!(!bar.is_null() && IsWindow(bar) != 0);
             let prev_bar = crate::BAR.swap(bar as isize, std::sync::atomic::Ordering::Relaxed);
             let _reset = Reset { prev_bar, bar };
+            PREVIEW.store(true, std::sync::atomic::Ordering::Relaxed); // another program or test may take the focus: stay open
             let drain = || {
                 let mut n = 0;
                 let mut msg: MSG = std::mem::zeroed();
@@ -1134,6 +1139,7 @@ mod classic_flyout_tests {
         assert!(!panel::ghost_overdue(1_000, 1_499));
         assert!(panel::ghost_overdue(1_000, 1_500));
         assert!(panel::ghost_overdue(1_000, 30_000));
+        let _guard = fly_tests::START_PANEL_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         unsafe {
             init(GetModuleHandleW(null()));
             let cls = wide("topbar_fly");

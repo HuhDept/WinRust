@@ -110,6 +110,7 @@
 "rust_explorer.devices" = "Zařízení"
 "rust_explorer.portable_device" = "Přenosné zařízení"
 "rust_explorer.size_columns_to_fit" = "Přizpůsobit šířku sloupců obsahu"
+"rust_explorer.size_in_kb" = "Zobrazit velikosti v kB v podrobnostech"
 "rust_explorer.loading_3" = "Načítání…"
 "rust_explorer.no_computers_found_network_discovery_may" = "Nebyly nalezeny žádné počítače. Zjišťování sítě může být vypnuté"
 "rust_explorer.colored_icons_in_the_left_pane" = "Barevné ikony v levém panelu"

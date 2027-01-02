@@ -434,6 +434,7 @@
 "rust_explorer.optical_drive" = "Optisch station"
 "rust_explorer.ram_disk" = "RAM-schijf"
 "rust_explorer.size_columns_to_fit" = "Kolombreedte aanpassen aan inhoud"
+"rust_explorer.size_in_kb" = "Grootten in KB weergeven in Details"
 "rust_explorer.today_2" = "Vandaag, {}"
 "rust_explorer.yesterday_2" = "Gisteren, {}"
 "rust_explorer.loading_3" = "Laden…"

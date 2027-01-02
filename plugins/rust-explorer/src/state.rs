@@ -193,8 +193,10 @@ pub(crate) static NAV: AtomicBool = AtomicBool::new(false); // loading from the 
 pub(crate) const TAB_MAGIC: usize = 0x5258_5441; // WM_COPYDATA's dwData for it
 pub(crate) const TAB_MOVE_MAGIC: usize = 0x5258_544D; // WM_COPYDATA's dwData for the folder of a moved tab: "slot\0folder"
 
+/// `m`: for a link what it leads to, or the link itself if that cannot be read. A link to a folder is a folder in both cases:
+/// opened as a file it would go to Windows, not to this window (#5408).
 fn row_fields(name: String, m: Option<&fs::Metadata>, avail: u8) -> Row {
-    let dir = m.is_some_and(|m| m.is_dir());
+    let dir = m.is_some_and(|m| m.is_dir() || std::os::windows::fs::FileTypeExt::is_symlink_dir(&m.file_type()));
     Row { avail, display_date: None, name, dir, size: if dir && !desk() { SIZE_UNKNOWN } else { m.map_or(0, |m| m.len()) }, time: m.map_or(0, |m| m.last_write_time()), created: m.map_or(0, |m| m.creation_time()), duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 }
 }
 

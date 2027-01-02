@@ -416,6 +416,7 @@
 "rust_explorer.optical_drive" = "Lecteur optique"
 "rust_explorer.ram_disk" = "Disque RAM"
 "rust_explorer.size_columns_to_fit" = "Ajuster la taille des colonnes"
+"rust_explorer.size_in_kb" = "Afficher les tailles en Ko dans Détails"
 "rust_explorer.today_2" = "Aujourd’hui, {}"
 "rust_explorer.yesterday_2" = "Hier, {}"
 "rust_explorer.loading_3" = "Chargement…"

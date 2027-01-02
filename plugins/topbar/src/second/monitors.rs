@@ -325,6 +325,7 @@ pub(crate) unsafe fn update(main: HWND) {
             let keep = crate::fullscreen::KeepOpen {
                 attention: attention_on_bar(if extra.is_none() && opt(Opt::OwnMonitor) != 0 { id } else { 0 }),
                 pointer_over_bar: over,
+                dragging: crate::side_resize::active(w),
                 pointer_over_popup: crate::fullscreen::pointer_over_secondary_popup(w, hmon, pt),
                 flyout_open: fly::open_on(hmon),
                 tray_overflow_open: crate::popups::tray_flyout_on_bar(w),

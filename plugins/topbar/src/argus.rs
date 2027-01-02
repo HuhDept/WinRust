@@ -24,6 +24,7 @@ thread_local! {
     static TRAY: Cell<HWND> = const { Cell::new(null_mut()) }; // the tray stand-in Argus measures from
     static TRAY_KEY: Cell<(i32, i32, i32, i32)> = const { Cell::new((0, 0, 0, 0)) }; // the rect it was placed at
     static SLOT_W: Cell<i32> = const { Cell::new(0) }; // the strip's width, latched at its widest so far
+    static AT_TRAY: Cell<bool> = const { Cell::new(false) }; // the strip sits beside the system group (Argus 'Next to tray'), not at the left end
 }
 
 /// The class name of a window ("" when it has none).
@@ -118,17 +119,38 @@ pub(crate) unsafe fn place_tray(sys0: i32, sys1: i32, top: i32, bot: i32) {
 /// The width the strip takes on the bar (0 without one, or on a side bar). Latched at its widest so far, the
 /// way the widgets' pills keep their size: a reading that gains a digit must not move the row on the bar.
 pub(crate) fn width() -> i32 {
-    if vert() || ARGUS.get() == 0 || second::lent() { // the one readings strip stands on the main bar
+    if vert() || ARGUS.get() == 0 || second::lent() || !AT_TRAY.get() { // the one readings strip stands on the main bar, beside the tray
         return 0;
     }
     SLOT_W.get() + sc(6)
 }
 
-/// The strip's width, as it is now (never smaller than what it has already taken this run).
+/// The strip's width, as it is now (never smaller than what it has already taken this run). Only a strip placed
+/// beside the system group (Argus 'Next to tray') needs room in the layout: one Argus puts at the taskbar's left
+/// end (Argus 'Left side') sits away from the system group, and reserving its width beside the tray would push
+/// the tray and the hidden-icons chevron left into the app buttons.
 unsafe fn follow(hwnd: HWND, m: HWND) {
     let mut r: RECT = zeroed();
-    if GetWindowRect(m, &mut r) != 0 && r.right > r.left && r.right - r.left > SLOT_W.get() {
+    if GetWindowRect(m, &mut r) == 0 || r.right <= r.left {
+        return;
+    }
+    let mut bar: RECT = zeroed();
+    let b = BAR.load(Relaxed) as HWND;
+    let at_tray = if !b.is_null() && GetWindowRect(b, &mut bar) != 0 {
+        r.left >= bar.left + (bar.right - bar.left) / 2
+    } else {
+        false
+    };
+    let mut moved = false;
+    if at_tray != AT_TRAY.get() {
+        AT_TRAY.set(at_tray);
+        moved = true;
+    }
+    if r.right - r.left > SLOT_W.get() {
         SLOT_W.set(r.right - r.left);
+        moved = true;
+    }
+    if moved {
         InvalidateRect(hwnd, null(), 0);
     }
 }
@@ -139,6 +161,7 @@ pub(crate) unsafe fn release(hwnd: HWND) {
     if m.is_null() { return; }
     let home = HOME.replace(0) as HWND;
     SLOT_W.set(0);
+    AT_TRAY.set(false);
     // Argus may already have reattached to a new taskbar. Leave its new parent alone.
     if GetParent(m) == hwnd && class_of(m) == MONITOR_CLASS && class_of(home) == "Shell_TrayWnd" {
         SetParent(m, home);
@@ -185,6 +208,7 @@ mod tests {
             assert_eq!(SLOT_W.get(), 0);
             assert_eq!(tray_start(500, 600), 500);
             HOST.set(null_mut());
+            AT_TRAY.set(false);
             DestroyWindow(home);
             UnregisterClassW(class.as_ptr(), hi);
         }

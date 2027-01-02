@@ -33,6 +33,7 @@ pub(super) unsafe fn reset_section(h: HWND, s: usize) {
             st::set_autohide_mode(st::AutoHide::Off);
             st::set_floating(false);
             off!(Opt::HideDelay, Opt::HideSlide, Opt::FitContent, Opt::AppIconPx, Opt::NoIconContrast, Opt::IndicatorStyle, Opt::Win10Buttons, Opt::Attention, Opt::FontPct, Opt::FloatDock, Opt::DockSpace, Opt::Spacing, Opt::TrayIconPx, Opt::SystemIcons, Opt::NoChargeAnim, Opt::SideTitles, Opt::NavigationIconPx, Opt::StartLogo);
+            crate::side_resize::save_width(0);
             crate::paint::start_icon::clear();
             reload_icons();
             refresh_buttons();
@@ -102,6 +103,7 @@ pub(super) unsafe fn reset_everything() {
     clock_format::reset();
     preferences::reset();
     i18n::style::reset_all();
+    crate::side_resize::save_width(0);
     crate::OPTS.iter().for_each(|o| crate::set_opt(o.0, 0));
     crate::paint::start_icon::clear();
     crate::barmon::set_chosen("");

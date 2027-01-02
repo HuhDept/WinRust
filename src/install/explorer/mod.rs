@@ -54,13 +54,20 @@ mod service_trim;
 mod shell_check;
 mod shell_opt_in;
 mod shell_overlay;
+mod shell_overlay_verify;
 mod shell_verify;
 mod topbar_pause;
 mod upgrade_backup;
 
 pub(crate) use folder_bindings::rx_folders_bak;
 pub(crate) use lifecycle::{rx_install, rx_uninstall};
-pub(crate) use shell_overlay::{rx_disable_shell_overlay, rx_folder_only_warn, rx_shell_replaced, rx_will_replace_shell};
+pub(crate) use shell_overlay::{
+    native_tray_visible, rx_folder_only_warn, rx_shell_replaced, rx_stop_shell_overlay,
+    rx_will_replace_shell, show_native_tray_and_announce,
+};
+pub(crate) use shell_overlay_verify::{
+    is_tray_on_screen, resolve_restore_outcome, should_remove_overlay_files, verify_native_shell_recovery,
+};
 pub(crate) use topbar_pause::clear_topbar_pause_state;
 use topbar_pause::{TopbarPrepOutcome, finalize_topbar_resume, is_topbar_user_disabled, pause_topbar_and_restore_explorer, prepare_topbar_for_overlay};
 use shell_verify::fallback_state::{

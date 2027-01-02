@@ -198,7 +198,7 @@ pub(crate) fn run_action(hwnd: HWND, id: u8) -> Option<String> {
                     "topbar-island.txt", "topbar-island-quiet.txt", "topbar-island-notch.txt", "topbar-island-rest.txt",
                     "topbar-island-slim.txt", "topbar-island-keep-open.txt", ISLAND_SIZE_FILE, "topbar-island-alert-size.txt", "topbar-island-speed.txt",
                     "topbar-island-delay.txt", "topbar-island-opacity.txt", "topbar-hide-delay.txt", "topbar-hide-slide.txt", "topbar-navigation-icon-px.txt", "topbar-tray-icon-px.txt",
-                    "topbar-app-icon-px.txt", "topbar-spacing.txt", "topbar-attention.txt", "topbar-indicator-style.txt", "topbar-never-combine.txt",
+                    "topbar-app-icon-px.txt", "topbar-spacing.txt", "topbar-side-width.txt", "topbar-attention.txt", "topbar-indicator-style.txt", "topbar-never-combine.txt",
                     "topbar-font-percent.txt", "topbar-widget-cpu.txt", "topbar-widget-network.txt", "topbar-start-recent.txt", "topbar-power-order.txt",
                     "topbar-preview-delay.txt", "topbar-group-click.txt", "topbar-mid-click.txt", "topbar-wheel-window.txt", "topbar-drag-cancel.txt",
                     "topbar-shot-color-rgb.txt", "topbar-shot-hint.txt", "topbar-shot-format.txt", "topbar-shot-quality.txt",

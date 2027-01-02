@@ -24,6 +24,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
         }
         if !desk() && date_format::changed(m) { date_format::repaint(); return 0; }
         if !desk() && title_path::changed(m) { title_path::refresh(h); return 0; }
+        if !desk() && size_format::changed(m) { size_format::repaint(); return 0; }
         if m != WM_NULL && m == icons_only::msg() {
             if icons_only::reload() { icons_only::apply(h); }
             return 0;

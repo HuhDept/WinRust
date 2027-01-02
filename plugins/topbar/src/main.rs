@@ -129,6 +129,7 @@ mod swipes; // Windows' own swipe setting and the part the bar takes over, pure 
 mod touchpad; // the touchpad swipes taken over from Explorer: its setting, Raw Input, acting on a swipe
 mod bar;
 mod layout_state;
+mod side_resize;
 mod menu_dismiss; // dismissing foreign tray menus on empty bar clicks (#4209)
 mod startup;
 mod start_program; // the program Start opens instead of ours

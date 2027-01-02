@@ -434,6 +434,7 @@
 "rust_explorer.optical_drive" = "Unità ottica"
 "rust_explorer.ram_disk" = "Disco RAM"
 "rust_explorer.size_columns_to_fit" = "Adatta la larghezza delle colonne"
+"rust_explorer.size_in_kb" = "Mostra le dimensioni in KB in Dettagli"
 "rust_explorer.today_2" = "Oggi, {}"
 "rust_explorer.yesterday_2" = "Ieri, {}"
 "rust_explorer.loading_3" = "Caricamento…"
