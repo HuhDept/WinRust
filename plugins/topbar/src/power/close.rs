@@ -85,8 +85,11 @@ fn wait_exit(pids: &[u32], max: std::time::Duration) {
 
 fn cmdline_rest<'a>(cmdline: &'a str, exe_path: Option<&str>) -> Option<&'a str> {
     let trimmed = cmdline.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
     if trimmed.starts_with('"') {
-        return winrust_common::proc::split_exe(trimmed).map(|(_, rest)| rest);
+        return winrust_common::proc::split_exe(trimmed).filter(|(exe, _)| !exe.is_empty()).map(|(_, rest)| rest);
     }
     if let Some(path) = exe_path {
         let len = path.len();
@@ -97,15 +100,18 @@ fn cmdline_rest<'a>(cmdline: &'a str, exe_path: Option<&str>) -> Option<&'a str>
             }
         }
     }
-    winrust_common::proc::split_exe(trimmed).map(|(_, rest)| rest)
+    winrust_common::proc::split_exe(trimmed).filter(|(exe, _)| !exe.is_empty()).map(|(_, rest)| rest)
 }
 
 /// Returns the supervisor argument for a running `rs-shell.exe` command line (`Some("--overlay")` or `Some("")` for
 /// direct Winlogon shell mode), ignoring short-lived CLI commands (`--dry-run`, `--enable`, `--disable`).
 pub(super) fn rs_shell_supervisor_arg(cmdline: &str, exe_path: Option<&str>) -> Option<&'static str> {
-    match cmdline_rest(cmdline, exe_path)?.trim() {
-        "" => Some(""),
-        "--overlay" => Some("--overlay"),
+    let rest = cmdline_rest(cmdline, exe_path)?.trim();
+    if rest.is_empty() {
+        return Some("");
+    }
+    match winrust_common::proc::split_exe(rest) {
+        Some(("--overlay", "")) => Some("--overlay"),
         _ => None,
     }
 }

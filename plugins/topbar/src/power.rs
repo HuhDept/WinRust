@@ -220,11 +220,20 @@ mod tests {
         let exe = r"C:\Program Files\rust-explorer\rs-shell.exe";
         assert_eq!(rs_shell_supervisor_arg(r#""C:\Program Files\rust-explorer\rs-shell.exe""#, Some(exe)), Some(""));
         assert_eq!(rs_shell_supervisor_arg(r#""C:\Program Files\rust-explorer\rs-shell.exe" --overlay"#, Some(exe)), Some("--overlay"));
+        assert_eq!(rs_shell_supervisor_arg(r#""C:\Program Files\rust-explorer\rs-shell.exe" "--overlay""#, Some(exe)), Some("--overlay"));
         assert_eq!(rs_shell_supervisor_arg(r"C:\Program Files\rust-explorer\rs-shell.exe", Some(exe)), Some(""));
         assert_eq!(rs_shell_supervisor_arg(r"C:\Program Files\rust-explorer\rs-shell.exe --overlay", Some(exe)), Some("--overlay"));
+        assert_eq!(rs_shell_supervisor_arg(r#"C:\Program Files\rust-explorer\rs-shell.exe "--overlay""#, Some(exe)), Some("--overlay"));
         assert_eq!(rs_shell_supervisor_arg("rs-shell.exe", None), Some(""));
         assert_eq!(rs_shell_supervisor_arg("rs-shell.exe --overlay", None), Some("--overlay"));
-        // Short-lived CLI commands must not be treated as running shell supervisors.
+        assert_eq!(rs_shell_supervisor_arg(r#"rs-shell.exe "--overlay""#, None), Some("--overlay"));
+        // Empty/whitespace cmdlines, quoted empty args, extra args, and short-lived CLI commands must be ignored.
+        assert_eq!(rs_shell_supervisor_arg("", Some(exe)), None);
+        assert_eq!(rs_shell_supervisor_arg("   ", Some(exe)), None);
+        assert_eq!(rs_shell_supervisor_arg(r#""""#, Some(exe)), None);
+        assert_eq!(rs_shell_supervisor_arg(&format!(r#""{exe}" """#), Some(exe)), None);
+        assert_eq!(rs_shell_supervisor_arg(&format!(r#""{exe}" --overlay --extra"#), Some(exe)), None);
+        assert_eq!(rs_shell_supervisor_arg(&format!(r#""{exe}" "--overlay" --extra"#), Some(exe)), None);
         for cli in ["--dry-run", "--enable", "--disable"] {
             assert_eq!(rs_shell_supervisor_arg(&format!(r#""{exe}" {cli}"#), Some(exe)), None);
         }

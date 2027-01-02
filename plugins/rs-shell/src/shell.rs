@@ -377,13 +377,13 @@ pub(crate) fn supervise(initial_rt: RuntimeStart, rt_started_at: Instant) {
     let mut runtime_sup = RuntimeSupervisor::from_initial(initial_rt, rt_started_at);
     unsafe { EnumWindows(Some(park), 0) };
     loop {
-        let now = Instant::now();
         let lent_now = winrust_common::settings::explorer_lent();
         let released = runtime_sup.observe_lent(lent_now);
+        if !lent_now && released && !wait_for_explorer_shell_clear() {
+            log("shell: explorer shell window still active after Settings release");
+        }
+        let now = Instant::now();
         if !lent_now {
-            if released && !wait_for_explorer_shell_clear() {
-                log("shell: explorer shell window still active after Settings release");
-            }
             runtime_sup.tick(now);
         }
         let bar_state = sync_window_handle(&mut bar_h, bar_hwnd());
