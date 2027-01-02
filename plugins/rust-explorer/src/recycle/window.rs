@@ -259,8 +259,20 @@ mod tests {
     fn restore_picks_a_free_name() {
         use std::path::Path;
         let taken = |p: &Path| [r"C:\a\b.txt", r"C:\a\b (2).txt"].contains(&p.to_str().unwrap());
-        assert_eq!(super::free_name(Path::new(r"C:\a\c.txt"), taken), Path::new(r"C:\a\c.txt"));
-        assert_eq!(super::free_name(Path::new(r"C:\a\b.txt"), taken), Path::new(r"C:\a\b (3).txt"));
+        assert_eq!(super::free_name(Path::new(r"C:\a\c.txt"), false, taken), Path::new(r"C:\a\c.txt"));
+        assert_eq!(super::free_name(Path::new(r"C:\a\b.txt"), false, taken), Path::new(r"C:\a\b (3).txt"));
+    }
+
+    #[test]
+    fn a_restored_folder_keeps_its_whole_name_before_the_number() {
+        let d = std::env::temp_dir().join(format!("rx-bin-folder-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("$RAB.2")).unwrap();
+        std::fs::create_dir_all(d.join("App v1.2")).unwrap(); // a new folder took the old place
+        let it = super::Item { info: d.join("$IAB.2"), data: d.join("$RAB.2"), orig: d.join("App v1.2"), size: 0, deleted: 0, dir: true, icon: -1 };
+        let to = super::restore(&it).unwrap();
+        std::fs::remove_dir_all(&d).unwrap();
+        assert_eq!(to, d.join("App v1.2 (2)"));
     }
 
     #[test]
