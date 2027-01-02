@@ -1,0 +1,7 @@
+# name: View Bar Yandex Music Setup
+# author: KA6AH550
+# github: https://github.com/KA6AH550
+# description: Setup shortcuts for the View Bar Yandex Music package from the WinRust App Store
+command Yandex Music: install from Store folder = "%LOCALAPPDATA%\WinRust\store\View Bar Yandex Music\Install.cmd"
+command Yandex Music: open Store folder = "%LOCALAPPDATA%\WinRust\store\View Bar Yandex Music"
+command Yandex Music: setup guide = https://github.com/KA6AH550/view-bar-yandex-music#readme

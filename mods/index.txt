@@ -15,3 +15,4 @@ view-bar-spotify.txt | View Bar Spotify | now-playing widget for the WinRust tas
 byteon-stats.rhai | ByteOn Stats | CPU, memory and battery at a glance on the taskbar and the Dynamic Island | alimul-avro
 tvwell.txt | TVWell | Google TV and Android TV remote on the bar: finds the TVs on your network, no account needed; needs tvwell.exe from its GitHub page | sujirodev
 clean-link.rhai | Clean Link | Remove tracking parameters from copied URLs | jamesismos
+view-bar-yandex-setup.txt | View Bar Yandex Music Setup | First install View Bar Yandex Music via Alt+Space > apps. Then run Yandex Music: install from Store folder. Requires PulseSync. | KA6AH550
