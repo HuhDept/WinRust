@@ -146,14 +146,14 @@ unsafe fn shape() {
 
 const ROW_H: i32 = 60; // a row of buttons: the icon, its name below
 
-/// The width of a row of buttons: each as wide as the longest name needs.
+/// The width of a row of buttons: each as wide as the longest name needs, within reason.
 unsafe fn row_width(h: HWND, e: &Entry) -> u32 {
     let dc = GetDC(h);
     let old = SelectObject(dc, font(12, 400, ui_face()) as HFONT);
     let widest = e.buttons.iter().map(|b| label_width(dc, &b.label.encode_utf16().collect::<Vec<_>>())).max().unwrap_or(0);
     SelectObject(dc, old);
     ReleaseDC(h, dc);
-    ((widest + sc(16)).max(sc(56)) * e.buttons.len() as i32 + 2 * metrics().outer_margin) as u32
+    ((widest + sc(16)).clamp(sc(56), sc(92)) * e.buttons.len() as i32 + 2 * metrics().outer_margin) as u32
 }
 
 unsafe fn draw_row(dc: HDC, r: RECT, e: &Entry, selected: bool) {

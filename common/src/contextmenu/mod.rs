@@ -2,6 +2,7 @@
 //! Used by both `rust-explorer` (rendering/running the right-click menu) and `rust-settings` (customizing it).
 
 mod extensions;
+mod icons;
 #[cfg(feature = "packaged-contextmenu")]
 mod packaged;
 mod store;
@@ -11,6 +12,7 @@ pub use extensions::{
     ExtensionChoice, ExtensionPlacement, canonical_clsid, cycle_extension_placement, extension_placement,
     extensions_path, load_extensions, parse_extensions, save_extensions, serialize_extensions, set_extension_placement,
 };
+pub use icons::{MOST_ICONS, has_icon_row, set_icon_row, split_icons, toggle_icon};
 #[cfg(feature = "packaged-contextmenu")]
 pub use packaged::{
     PackagedCommand, all_packaged_commands, commands_for_item_type, commands_for_selection, is_packaged_extension,
@@ -103,9 +105,6 @@ impl Item {
         )
     }
 
-    /// Whether `Config::icon_row` moves this action into the row at the top.
-    pub fn in_icon_row(self) -> bool { matches!(self, Self::Cut | Self::Copy | Self::Paste | Self::Rename | Self::Delete) }
-
     /// Settings editor section for grouping hidden built-in actions.
     pub fn section(self) -> Section {
         match self {
@@ -153,16 +152,22 @@ impl Scope {
 pub struct CustomItem { pub label: String, pub exe: String, pub args: String, pub scope: Scope }
 
 /// One row of the Explorer quick context menu configuration.
-/// `More` separates the main menu (above it) from the More actions submenu (below it).
+/// `More` separates the main menu (above it) from the More actions submenu (below it). What is above `Icons` stands side by
+/// side at the top of the menu, as icons with their names; without it there is no such row.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub enum Entry { Builtin(Item), Custom(CustomItem), Sep, More }
+pub enum Entry { Builtin(Item), Custom(CustomItem), Sep, Icons, More }
+
+impl Entry {
+    /// A divider or the border of a part of the menu: nothing to run, to hide or to move.
+    fn is_mark(&self) -> bool { matches!(self, Self::Sep | Self::Icons | Self::More) }
+}
 
 impl Entry {
     pub fn display_label(&self) -> String {
         match self {
             Self::Builtin(i) => i.label().to_string(),
             Self::Custom(c) => c.label.clone(),
-            Self::Sep => String::new(),
+            Self::Sep | Self::Icons => String::new(),
             Self::More => tr!("common_lib.ctx_more_actions").to_string(),
         }
     }
@@ -174,13 +179,11 @@ pub struct Config {
     pub entries: Vec<Entry>,
     pub show_more_options: bool,
     pub properties_bottom: bool,
-    /// Cut, Copy, Paste, Rename and Delete side by side at the top, as icons with their names (`Item::in_icon_row`).
-    pub icon_row: bool,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Self { entries: default_order(), show_more_options: true, properties_bottom: true, icon_row: false }
+        Self { entries: default_order(), show_more_options: true, properties_bottom: true }
     }
 }
 
@@ -207,13 +210,14 @@ pub(crate) fn clean_field(s: &str) -> String {
     s.trim().chars().filter(|&c| !c.is_control() && c != '|').collect::<String>().trim().to_string()
 }
 
-/// Removes leading, consecutive, and trailing separators.
+/// Removes leading, consecutive, and trailing separators, and those in the row of icons.
 pub(crate) fn tidy_seps(entries: &mut Vec<Entry>) {
     let (mut out, mut prev_sep) = (Vec::with_capacity(entries.len()), true);
     for e in entries.drain(..) {
         match e {
             Entry::Sep if prev_sep => {}
             Entry::Sep => { out.push(Entry::Sep); prev_sep = true; }
+            Entry::Icons => { out.retain(|e| !matches!(e, Entry::Sep)); out.push(Entry::Icons); prev_sep = true; }
             other => { out.push(other); prev_sep = false; }
         }
     }
@@ -234,23 +238,25 @@ pub fn shown(entries: &[Entry], has: impl Fn(&Entry) -> bool) -> Vec<(usize, boo
     out
 }
 
-/// Moves `entries[idx]` one action slot up or down. Crossing `More` moves the action into or out of More actions.
+/// Moves `entries[idx]` one action slot up or down. Crossing `More` moves the action into or out of More actions, crossing
+/// `Icons` into or out of the row of icons.
 pub fn shift(entries: &mut [Entry], idx: usize, up: bool) -> bool {
-    if idx >= entries.len() || matches!(entries[idx], Entry::Sep | Entry::More) { return false; }
+    if idx >= entries.len() || entries[idx].is_mark() { return false; }
     let neighbor = if up {
         entries[..idx].iter().rposition(|e| !matches!(e, Entry::Sep))
     } else {
         entries[idx + 1..].iter().position(|e| !matches!(e, Entry::Sep)).map(|o| idx + 1 + o)
     };
     let Some(j) = neighbor else { return false };
+    if up && matches!(entries[j], Entry::Icons) && !icons::fits(entries, idx) { return false; }
     entries.swap(idx, j);
     true
 }
 
 /// Toggles a divider directly above `entries[idx]`. Returns false for the first non-separator item.
 pub fn toggle_sep(entries: &mut Vec<Entry>, idx: usize) -> bool {
-    if idx >= entries.len() || matches!(entries[idx], Entry::Sep | Entry::More) { return false; }
-    if !entries[..idx].iter().any(|e| !matches!(e, Entry::Sep)) { return false; }
+    if idx >= entries.len() || entries[idx].is_mark() || idx < split_icons(entries).0.len() { return false; }
+    if matches!(entries[..idx].iter().rfind(|e| !matches!(e, Entry::Sep)), None | Some(Entry::Icons)) { return false; }
     if idx > 0 && matches!(entries[idx - 1], Entry::Sep) { entries.remove(idx - 1); } else { entries.insert(idx, Entry::Sep); }
     tidy_seps(entries);
     true
@@ -258,7 +264,7 @@ pub fn toggle_sep(entries: &mut Vec<Entry>, idx: usize) -> bool {
 
 /// Removes `entries[idx]` (hides a built-in item or deletes a custom item).
 pub fn remove(entries: &mut Vec<Entry>, idx: usize) -> bool {
-    if idx >= entries.len() || matches!(entries[idx], Entry::Sep | Entry::More) { return false; }
+    if idx >= entries.len() || entries[idx].is_mark() { return false; }
     entries.remove(idx);
     tidy_seps(entries);
     true
@@ -271,11 +277,12 @@ pub fn restore(entries: &mut Vec<Entry>, item: Item) -> bool {
     true
 }
 
-/// Appends a validated custom entry.
+/// Adds a validated custom entry at the end of the main menu.
 pub fn add_custom(entries: &mut Vec<Entry>, item: CustomItem) -> bool {
     let (label, exe) = (clean_field(&item.label), clean_field(&item.exe));
     if label.is_empty() || exe.is_empty() { return false; }
-    entries.push(Entry::Custom(CustomItem { label, exe, args: clean_field(&item.args), scope: item.scope }));
+    let end = entries.iter().position(|e| matches!(e, Entry::More)).unwrap_or(entries.len());
+    entries.insert(end, Entry::Custom(CustomItem { label, exe, args: clean_field(&item.args), scope: item.scope }));
     true
 }
 
@@ -331,7 +338,8 @@ mod tests {
 
     #[test]
     fn serialize_and_parse_config_roundtrip_with_options_and_custom() {
-        let mut cfg = Config { entries: default_order(), show_more_options: false, properties_bottom: false, icon_row: true };
+        let mut cfg = Config { entries: default_order(), show_more_options: false, properties_bottom: false };
+        set_icon_row(&mut cfg.entries, true);
         let copy_idx = cfg.entries.iter().position(|e| matches!(e, Entry::Builtin(Item::Copy))).unwrap();
         assert!(remove(&mut cfg.entries, copy_idx));
         assert!(add_custom(&mut cfg.entries, CustomItem {
@@ -343,7 +351,7 @@ mod tests {
         let txt = serialize_config(&cfg);
         assert!(txt.contains("option = show_more_options | false\n"));
         assert!(txt.contains("option = properties_bottom | false\n"));
-        assert!(txt.contains("option = icon_row | true\n"));
+        assert!(txt.contains("\ncut\npaste\nrename\ndelete\nicons\nopen\n"), "{txt}");
         assert!(txt.contains("-copy\n"));
         assert!(txt.contains("custom = Notepad++ | C:\\Tools\\notepad++.exe | -n1 {path} | file\n"));
         assert_eq!(parse_config(&txt), cfg);
@@ -354,7 +362,7 @@ mod tests {
         let cfg = parse_config("option = show_more_options | false\n");
         assert_eq!(cfg.entries, default_order());
         assert!(!cfg.show_more_options);
-        assert!(cfg.properties_bottom && !cfg.icon_row);
+        assert!(cfg.properties_bottom);
     }
 
     #[test]

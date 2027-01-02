@@ -7,12 +7,30 @@ use winrust_common::{contextmenu as cm, style as st, tr};
 const HIDDEN_ID_BASE: u8 = 10;
 const _: () = assert!(HIDDEN_ID_BASE as usize + cm::CATALOG.len() <= u8::MAX as usize);
 
+/// What an entry of the menu is in the editor.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kind { Plain, Custom, CanBeIcon, Icon }
+
+/// The parts of the menu, each with a heading in the editor. The main one has it only under a row of icons.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Part { Icons, Main, More }
+
+impl Part {
+    fn texts(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Icons => (tr!("rust_settings.ctx_icon_row"), tr!("rust_settings.ctx_icons_hint")),
+            Self::Main => (tr!("rust_settings.ctx_main_menu"), tr!("rust_settings.ctx_main_menu_hint")),
+            Self::More => (tr!("common_lib.ctx_more_actions"), tr!("rust_settings.ctx_more_hint")),
+        }
+    }
+}
+
 pub(crate) fn opt_on(id: u8) -> Option<bool> {
     let cfg = cm::load_config();
     match id {
         0 => Some(cfg.show_more_options),
         1 => Some(cfg.properties_bottom),
-        2 => Some(cfg.icon_row),
+        2 => Some(cm::has_icon_row(&cfg.entries)),
         _ => None,
     }
 }
@@ -22,7 +40,7 @@ pub(crate) fn toggle_opt(id: u8) {
     match id {
         0 => cfg.show_more_options = !cfg.show_more_options,
         1 => cfg.properties_bottom = !cfg.properties_bottom,
-        2 => cfg.icon_row = !cfg.icon_row,
+        2 => { let on = cm::has_icon_row(&cfg.entries); cm::set_icon_row(&mut cfg.entries, !on); }
         _ => return,
     }
     if let Err(e) = cm::save_config(&cfg) {
@@ -41,18 +59,26 @@ pub(crate) fn rows() -> Vec<Row> {
             tr!("rust_settings.immediately_in_running_tools_no_restart").into(),
         ),
     ];
-    let mut first_in_section = true;
+    let (mut first_in_section, mut in_row) = (true, cm::has_icon_row(entries));
+    if in_row { v.push(Row::CtxMenuPart(Part::Icons)); }
     for (entry_idx, sep) in shown {
-        let entry = &entries[entry_idx];
-        if matches!(entry, cm::Entry::More) {
-            v.push(Row::CtxMenuMore);
-            first_in_section = true;
-            continue;
-        }
-        let is_custom = matches!(entry, cm::Entry::Custom(_));
-        v.push(Row::CtxMenuItem(entry_idx, sep && !first_in_section, first_in_section, entry.display_label(), is_custom));
+        let kind = match &entries[entry_idx] {
+            mark @ (cm::Entry::More | cm::Entry::Icons) => {
+                in_row = false;
+                v.push(Row::CtxMenuPart(if *mark == cm::Entry::More { Part::More } else { Part::Main }));
+                first_in_section = true;
+                continue;
+            }
+            cm::Entry::Custom(_) => Kind::Custom,
+            _ if in_row => Kind::Icon,
+            cm::Entry::Builtin(item) if item.can_be_icon() => Kind::CanBeIcon,
+            _ => Kind::Plain,
+        };
+        let first = first_in_section || in_row; // no dividers there
+        v.push(Row::CtxMenuItem(entry_idx, sep && !first, first, entries[entry_idx].display_label(), kind));
         first_in_section = false;
     }
+    v.push(Row::Item(tr!("rust_settings.ctx_add_program").into(), String::new(), Cmd::CtxMenuAction(3)));
     v.push(Row::Item(tr!("rust_settings.ctx_add_custom").into(), String::new(), Cmd::CtxMenuAction(0)));
     v.push(Row::Item(tr!("rust_settings.ctx_edit_file").into(), "context-menu.txt".into(), Cmd::CtxMenuAction(1)));
     let hidden: Vec<(usize, cm::Item)> = cm::CATALOG
@@ -99,10 +125,20 @@ pub(crate) fn rows() -> Vec<Row> {
     v
 }
 
+/// The buttons of an entry from the left: into the row of icons or out of it, up, down, the divider above, away.
+const CHIPS: [&str; 5] = ["\u{E8A9}", "\u{E74A}", "\u{E74B}", "\u{E738}", "\u{E711}"];
+const ICON: usize = 0;
+const UP: usize = 1;
+const DOWN: usize = 2;
+const SEP: usize = 3;
+const HIDE: usize = 4;
+
+fn has_chip(k: usize, kind: Kind) -> bool { k != ICON || matches!(kind, Kind::CanBeIcon | Kind::Icon) }
+
 fn chip_rect(k: usize, inner_right: i32, r: RECT, dpi: i32) -> RECT {
     let p = |v: i32| v * dpi / 96;
-    let (cw, ch, gap) = (p(30), p(26), p(6));
-    let start = inner_right - (cw * 4 + gap * 3);
+    let (cw, ch, gap, n) = (p(30), p(26), p(6), CHIPS.len() as i32);
+    let start = inner_right - (cw * n + gap * (n - 1));
     let left = start + k as i32 * (cw + gap);
     let cy = (r.top + r.bottom) / 2;
     RECT { left, top: cy - ch / 2, right: left + cw, bottom: cy + ch / 2 }
@@ -111,19 +147,20 @@ fn chip_rect(k: usize, inner_right: i32, r: RECT, dpi: i32) -> RECT {
 pub(crate) fn click_row(x: i32, right: i32, dpi: i32, entry_idx: usize, is_first: bool) -> bool {
     let p = |v: i32| v * dpi / 96;
     let r = RECT { left: 0, top: 0, right: 0, bottom: p(ROW_H) };
-    let Some(act) = (0..4).find(|&k| {
+    let Some(act) = (0..CHIPS.len()).find(|&k| {
         let cr = chip_rect(k, right - p(18), r, dpi);
         x >= cr.left && x < cr.right
     }) else {
         return false;
     };
-    if act == 2 && is_first {
+    if act == SEP && is_first {
         return false;
     }
     let mut entries = cm::load();
     let changed = match act {
-        0 | 1 => {
-            let up = act == 0;
+        ICON => cm::toggle_icon(&mut entries, entry_idx),
+        UP | DOWN => {
+            let up = act == UP;
             let neighbor = if up {
                 entries.get(..entry_idx).and_then(|s| s.iter().rposition(|e| !matches!(e, cm::Entry::Sep)))
             } else {
@@ -131,17 +168,17 @@ pub(crate) fn click_row(x: i32, right: i32, dpi: i32, entry_idx: usize, is_first
                     .get(entry_idx + 1..)
                     .and_then(|s| s.iter().position(|e| !matches!(e, cm::Entry::Sep)).map(|o| entry_idx + 1 + o))
             };
-            let crossing_more = neighbor.is_some_and(|j| matches!(entries.get(j), Some(cm::Entry::More)));
+            let crossing = neighbor.is_some_and(|j| matches!(entries.get(j), Some(cm::Entry::More | cm::Entry::Icons)));
             let ok = cm::shift(&mut entries, entry_idx, up);
             if ok
-                && !crossing_more
+                && !crossing
                 && let Some(new_idx) = neighbor
             {
                 fx::FX.with_borrow_mut(|f| f.reorder_swap(entry_idx, new_idx, if up { -1.0 } else { 1.0 }));
             }
             ok
         }
-        2 => cm::toggle_sep(&mut entries, entry_idx),
+        SEP => cm::toggle_sep(&mut entries, entry_idx),
         _ => {
             let ok = cm::remove(&mut entries, entry_idx);
             if ok { fx::FX.with_borrow_mut(|f| f.reorder_clear()); }
@@ -158,7 +195,7 @@ pub(crate) unsafe fn paint_row(
     label: &str,
     sep: bool,
     is_first: bool,
-    is_custom: bool,
+    kind: Kind,
     t: &Theme,
     dpi: i32,
 ) {
@@ -169,17 +206,17 @@ pub(crate) unsafe fn paint_row(
     let first_chip = chip_rect(0, inner.right, r, dpi);
     let pill_bg = if t.light { mix(t.card, t.fg, 0.08) } else { mix(t.card, t.fg, 0.13) };
     let pill_bd = mix(t.fg, t.card, 0.68);
-    let glyphs = ["\u{E74A}", "\u{E74B}", "\u{E738}", "\u{E711}"];
+    let active = |k: usize| (k == SEP && sep) || (k == ICON && kind == Kind::Icon);
     unsafe {
         glass::with_canvas(dc, |g| {
             if sep {
                 glass::fill_rounded_on(g, RECT { top: r.top, bottom: r.top + p(2), ..inner }, t.accent, 0.62, rd(2));
             }
-            for k in 0..4 {
+            for k in (0..CHIPS.len()).filter(|&k| has_chip(k, kind)) {
                 let cr = chip_rect(k, inner.right, r, dpi);
-                let active = k == 2 && sep;
-                let off = k == 2 && is_first;
-                let bd = if active { t.accent } else if k == 3 { mix(pill_bd, st::BAD, 0.35) } else { pill_bd };
+                let active = active(k);
+                let off = k == SEP && is_first;
+                let bd = if active { t.accent } else if k == HIDE { mix(pill_bd, st::BAD, 0.35) } else { pill_bd };
                 let bg = if active { mix(pill_bg, t.accent, 0.28) } else { pill_bg };
                 glass::fill_rounded_on(g, cr, bd, if off { 0.22 } else if active { 0.9 } else { 0.55 }, rd(12));
                 glass::fill_rounded_on(
@@ -192,19 +229,19 @@ pub(crate) unsafe fn paint_row(
             }
         });
         let text_right = (first_chip.left - p(12)).max(inner.left);
-        let display = if is_custom {
+        let display = if kind == Kind::Custom {
             format!("{label} ({})", tr!("rust_settings.ctx_custom_tag"))
         } else {
             label.to_string()
         };
         ink.body(14.0, &display, RECT { left: inner.left, right: text_right, ..r }, t.fg, DT_LEFT);
-        for (k, g) in glyphs.iter().enumerate() {
+        for (k, g) in CHIPS.iter().enumerate().filter(|&(k, _)| has_chip(k, kind)) {
             let cr = chip_rect(k, inner.right, r, dpi);
-            let fg = if k == 2 && is_first {
+            let fg = if k == SEP && is_first {
                 mix(t.dim, t.card, 0.45)
-            } else if k == 2 && sep {
+            } else if active(k) {
                 t.accent
-            } else if k == 3 {
+            } else if k == HIDE {
                 st::BAD
             } else {
                 t.fg
@@ -214,15 +251,16 @@ pub(crate) unsafe fn paint_row(
     }
 }
 
-pub(crate) unsafe fn paint_more_row(dc: HDC, ink: &mut Ink, r: RECT, inner: RECT, t: &Theme, p: &dyn Fn(i32) -> i32) {
+pub(crate) unsafe fn paint_part(dc: HDC, ink: &mut Ink, r: RECT, inner: RECT, part: Part, t: &Theme, p: &dyn Fn(i32) -> i32) {
+    let (title, hint) = part.texts();
     unsafe {
         glass::with_canvas(dc, |g| {
             glass::fill_rounded_on(g, RECT { left: inner.left, right: inner.right, top: r.top + p(5), bottom: r.top + p(6) }, t.accent, 0.55, p(1));
             glass::fill_rounded_on(g, RECT { left: inner.left, right: inner.right, top: r.bottom - p(5), bottom: r.bottom - p(4) }, t.fg, 0.12, p(1));
         });
     }
-    ink.bold(14.0, tr!("common_lib.ctx_more_actions"), RECT { top: r.top + p(8), bottom: r.top + p(29), ..inner }, t.accent, DT_LEFT);
-    ink.body(12.0, tr!("rust_settings.ctx_more_hint"), RECT { top: r.top + p(28), bottom: r.bottom - p(5), ..inner }, t.dim, DT_LEFT);
+    ink.bold(14.0, title, RECT { top: r.top + p(8), bottom: r.top + p(29), ..inner }, t.accent, DT_LEFT);
+    ink.body(12.0, hint, RECT { top: r.top + p(28), bottom: r.bottom - p(5), ..inner }, t.dim, DT_LEFT);
 }
 
 pub(crate) fn run_action(hwnd: HWND, id: u8) -> Option<String> {
@@ -249,6 +287,14 @@ pub(crate) fn run_action(hwnd: HWND, id: u8) -> Option<String> {
             }
             Err(e) => Some(e.to_string()),
         },
+        3 => {
+            let exe = sys::pick_file(hwnd, "*.exe\0*.exe")?;
+            let name = std::path::Path::new(&exe).file_stem()?.to_string_lossy().into_owned();
+            let item = cm::CustomItem { label: trf!("rust_settings.ctx_open_with_program", name), exe, args: "{path}".into(), scope: cm::Scope::All };
+            let mut entries = cm::load();
+            (!cm::add_custom(&mut entries, item)).then(|| tr!("rust_settings.ctx_custom_invalid").to_string())
+                .or_else(|| cm::save(&entries).err().map(|e| e.to_string()))
+        }
         id if id >= HIDDEN_ID_BASE => {
             let &item = cm::CATALOG.get((id - HIDDEN_ID_BASE) as usize)?;
             let mut entries = cm::load();
