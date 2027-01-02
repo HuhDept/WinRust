@@ -192,11 +192,10 @@ thread_local! {
 
 pub(super) fn order() -> [u8; TILES as usize] {
     let oxid = crate::mac();
-    if ORDER_OXID.get() == Some(oxid) {
-        if let Some(o) = ORDER.get() {
+    if ORDER_OXID.get() == Some(oxid)
+        && let Some(o) = ORDER.get() {
             return o;
         }
-    }
     let saved = std::fs::read_to_string(order_file()).unwrap_or_default();
     let o = if oxid { order_from(&saved, Q_ORDER) } else { parse_order(&saved) };
     ORDER.set(Some(o));

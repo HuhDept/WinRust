@@ -27,15 +27,21 @@ fn main() {
 
     // payload.txt -> `static PAYLOAD: [(&str, &[u8]); N]` with every listed exe from payload\ embedded. Not a `const`: each
     // use of one may carry its own copy, and with ThinLTO the installer held every exe three times (139 MB instead of 47).
+    println!("cargo:rerun-if-env-changed=WINRUST_STUB_PAYLOAD");
+    let stub_payload = env::var("WINRUST_STUB_PAYLOAD").ok().as_deref() == Some("1");
     let root = env::var("CARGO_MANIFEST_DIR").unwrap();
     let list = fs::read_to_string(Path::new(&root).join("payload.txt")).expect("payload.txt");
     let names: Vec<&str> = list.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(|l| l.split('=').next().unwrap().trim()).collect();
     let mut code = format!("pub(crate) static PAYLOAD: [(&str, &[u8]); {}] = [\n", names.len());
     for n in &names {
-        let p = Path::new(&root).join("payload").join(n);
-        assert!(p.is_file(), r"payload\{n} is missing: run scripts\build-all.ps1 (or scripts\build-plugins.ps1) first");
-        println!("cargo:rerun-if-changed={}", p.display());
-        code += &format!("    ({n:?}, include_bytes!({:?})),\n", p.display().to_string());
+        if stub_payload {
+            code += &format!("    ({n:?}, &[]),\n");
+        } else {
+            let p = Path::new(&root).join("payload").join(n);
+            assert!(p.is_file(), r"payload\{n} is missing: run scripts\build-all.ps1 (or scripts\build-plugins.ps1) first");
+            println!("cargo:rerun-if-changed={}", p.display());
+            code += &format!("    ({n:?}, include_bytes!({:?})),\n", p.display().to_string());
+        }
     }
     fs::write(out_dir.join("payload.rs"), code + "];\n").unwrap();
 }

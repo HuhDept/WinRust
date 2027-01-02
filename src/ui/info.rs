@@ -34,6 +34,12 @@ pub(crate) fn plugin_info(name: &str, keep_wsearch: bool) -> PluginInfo {
             touches: tr!("installer.only_program_files_binary_and_winrust_sh"),
             undo: tr!("installer.uninstall_removes_the_binary_and_start_m"),
         },
+        "mod-store" => PluginInfo {
+            sub: tr!("installer.standalone_app_windows_stays"),
+            what: tr!("installer.browse_install_and_update_winrust_mods"),
+            touches: tr!("installer.only_a_program_files_binary_and_start_menu_shortcut"),
+            undo: tr!("installer.uninstall_removes_the_binary_and_start_m"),
+        },
         "rust-explorer-app" => PluginInfo {
             sub: tr!("installer.app_only_explorer_untouched"),
             what: tr!("installer.fast_rust_file_manager_next_to_the_stock"),

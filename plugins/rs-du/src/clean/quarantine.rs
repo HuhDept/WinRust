@@ -106,9 +106,8 @@ fn manifest(drive: char) -> Option<(LockedList, Vec<Row>)> {
         Ok(text) => {
             let rows = parse(&text, drive);
             // an unplugged or locked volume looks like "nothing left": saving then would forget what it holds (#2652)
-            if !rows.is_empty() {
-                if let Err(e) = fs::metadata(qroot(drive)) { eprintln!("{}: {e}", qroot(drive).display()); return None; }
-            }
+            if !rows.is_empty()
+                && let Err(e) = fs::metadata(qroot(drive)) { eprintln!("{}: {e}", qroot(drive).display()); return None; }
             Some((m, rows))
         }
         Err(e) => { eprintln!("{}: {e}", m.path.display()); None }

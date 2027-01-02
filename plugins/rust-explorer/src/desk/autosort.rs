@@ -79,9 +79,8 @@ fn parse(text: &str) -> Prefs {
             Some(word @ ("pin" | "pin-px")) => {
                 let x = f.next().and_then(|s| s.parse::<i32>().ok());
                 let y = f.next().and_then(|s| s.parse::<i32>().ok());
-                if let (Some(x), Some(y), Some(name)) = (x, y, f.next()) {
-                    if !name.is_empty() { p.pins.insert(name.to_owned(), (x, y)); p.slots = word == "pin"; }
-                }
+                if let (Some(x), Some(y), Some(name)) = (x, y, f.next())
+                    && !name.is_empty() { p.pins.insert(name.to_owned(), (x, y)); p.slots = word == "pin"; }
             }
             _ => {}
         }
@@ -132,7 +131,7 @@ fn queue_from_layout(list: HWND, names: &[String], grid: &Grid, pins: &HashMap<S
 fn fixed_cells(list: HWND, names: &[String], grid: &Grid, pins: &HashMap<String, (i32, i32)>) -> HashSet<(i32, i32)> {
     let mut out = HashSet::new();
     for (i, name) in names.iter().enumerate() {
-        if special(name) { if let Some(cell) = grid.cell(pos(list, grid, i)) { out.insert(cell); } }
+        if special(name) && let Some(cell) = grid.cell(pos(list, grid, i)) { out.insert(cell); }
     }
     for (name, &at) in pins { if names.contains(name) { out.extend(grid.cell(at)); } }
     out
@@ -185,9 +184,8 @@ pub(crate) fn after_reload(list: HWND) {
         sorted_queue(&rows, p.rule, &p.pins)
     };
     let fixed = fixed_cells(list, &names, &grid, &p.pins);
-    if let Some(targets) = queue_targets(&grid, &queue, &fixed) {
-        if write_targets(list, &names, &grid, &targets) { save(list); }
-    }
+    if let Some(targets) = queue_targets(&grid, &queue, &fixed)
+        && write_targets(list, &names, &grid, &targets) { save(list); }
 }
 
 /// Finish a drag while auto-sort is on. A drop on the tail appends; any other blank drop pins the selected outliers.

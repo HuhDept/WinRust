@@ -11,26 +11,101 @@ pub(super) fn tool(name: &str) -> Option<PathBuf> {
 }
 
 /// Same list as photoview's EXTS.
-/// Windows' "single-click to open an item" folder option (#139): a click opens, a click on empty space goes up.
+/// Windows' "single-click to open an item" folder option (#139).
 pub(super) fn single_click() -> bool {
     let mut f: SHELLFLAGSTATE = unsafe { std::mem::zeroed() };
     unsafe { SHGetSettings(&mut f, SSF_DOUBLECLICKINWEBVIEW) };
     f._bitfield & 0x20 == 0 // fDoubleClickInWebView, the 6th flag
 }
 
-/// Keeps LVS_EX_ONECLICKACTIVATE in sync with Windows' single-click folder option on ShellState changes (#4859).
-pub(crate) unsafe fn sync_single_click(lp: LPARAM) {
-    if lp != 0 {
-        let p = lp as *const u16;
-        let mut n = 0usize;
-        while n < 32 && unsafe { *p.add(n) } != 0 { n += 1; }
-        if !String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(p, n) }).eq_ignore_ascii_case("ShellState") { return; }
+const SINGLE_CLICK_STYLE_MASK: u32 = LVS_EX_ONECLICKACTIVATE | LVS_EX_UNDERLINEHOT | LVS_EX_UNDERLINECOLD;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum UnderlineMode { None, Hot, All }
+
+impl UnderlineMode {
+    pub(crate) fn applies(self, hot: bool) -> bool {
+        match self { Self::None => false, Self::Hot => hot, Self::All => true }
     }
-    let val = if single_click() { LVS_EX_ONECLICKACTIVATE as isize } else { 0 };
+    fn to_u8(self) -> u8 {
+        match self { Self::None => 0, Self::Hot => 1, Self::All => 2 }
+    }
+    fn from_u8(v: u8) -> Option<Self> {
+        match v { 0 => Some(Self::None), 1 => Some(Self::Hot), 2 => Some(Self::All), _ => None }
+    }
+}
+
+static UNDERLINE_MODE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(u8::MAX);
+
+/// Maps Windows' single-click, `IconUnderline`, and browser `Anchor Underline` settings to label underlining.
+pub(crate) fn underline_mode_from(single: bool, icon_underline: Option<u32>, anchor_underline: Option<&str>) -> UnderlineMode {
+    if !single { return UnderlineMode::None; }
+    match icon_underline.unwrap_or(3) {
+        2 => UnderlineMode::Hot,
+        3 => match anchor_underline.map(str::trim) {
+            Some(s) if s.eq_ignore_ascii_case("no") => UnderlineMode::None,
+            Some(s) if s.eq_ignore_ascii_case("hover") => UnderlineMode::Hot,
+            _ => UnderlineMode::All,
+        },
+        _ => UnderlineMode::None,
+    }
+}
+
+fn read_underline_mode(single: bool) -> UnderlineMode {
+    if !single { return UnderlineMode::None; }
+    let icon = winrust_common::reg::get_dword(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer", "IconUnderline");
+    let anchor = winrust_common::reg::get_text(r"HKCU\Software\Microsoft\Internet Explorer\Main", "Anchor Underline");
+    underline_mode_from(true, icon, anchor.as_deref())
+}
+
+pub(crate) fn single_click_ex_style(single: bool, mode: UnderlineMode) -> u32 {
+    if !single { return 0; }
+    LVS_EX_ONECLICKACTIVATE | match mode {
+        UnderlineMode::None => 0,
+        UnderlineMode::Hot => LVS_EX_UNDERLINEHOT,
+        UnderlineMode::All => LVS_EX_UNDERLINEHOT | LVS_EX_UNDERLINECOLD,
+    }
+}
+
+pub(crate) fn underline_label(hot: bool) -> bool {
+    let mode = UnderlineMode::from_u8(UNDERLINE_MODE.load(Relaxed)).unwrap_or_else(|| {
+        let m = read_underline_mode(single_click());
+        UNDERLINE_MODE.store(m.to_u8(), Relaxed);
+        m
+    });
+    mode.applies(hot)
+}
+
+pub(crate) fn is_single_click_setting_change(section: Option<&str>) -> bool {
+    match section {
+        None => false,
+        Some("") => true,
+        Some(s) => s.eq_ignore_ascii_case("ShellState")
+            || s.eq_ignore_ascii_case(r"Software\Microsoft\Windows\CurrentVersion\Explorer\IconUnderline")
+            || s.eq_ignore_ascii_case(r"Software\Microsoft\Internet Explorer\Main"),
+    }
+}
+
+fn refresh_single_click_style() -> isize {
+    let single = single_click();
+    let mode = read_underline_mode(single);
+    UNDERLINE_MODE.store(mode.to_u8(), Relaxed);
+    single_click_ex_style(single, mode) as isize
+}
+
+pub(super) unsafe fn apply_single_click_style(list: HWND) {
+    put(list, LVM_SETEXTENDEDLISTVIEWSTYLE, SINGLE_CLICK_STYLE_MASK as usize, refresh_single_click_style());
+}
+
+/// Keeps single-click activation and label-underline styles in sync with Windows Folder Options (#4859, #5500).
+pub(crate) unsafe fn sync_single_click(section: Option<&str>) {
+    if !is_single_click_setting_change(section) { return; }
+    let val = refresh_single_click_style();
     let lists = ST.with_borrow(|st| [st.main_list, st.glist]);
     for list in lists {
         if !list.is_null() && unsafe { IsWindow(list) } != 0 {
-            put(list, LVM_SETEXTENDEDLISTVIEWSTYLE, LVS_EX_ONECLICKACTIVATE as usize, val);
+            put(list, LVM_SETEXTENDEDLISTVIEWSTYLE, SINGLE_CLICK_STYLE_MASK as usize, val);
+            unsafe { InvalidateRect(list, ptr::null(), 0) };
         }
     }
 }
@@ -240,7 +315,7 @@ pub(super) unsafe fn activate(h: HWND, p: PathBuf, is_dir: bool) {
         },
         _ => p,
     };
-    let zip = (!is_dir && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("zip")) && p.is_file()).then(|| zip_open(desk(), zip_default_app()));
+    let zip = (!is_dir && jobs::is_archive(&p) && p.is_file()).then(|| zip_open(desk(), zip_default_app()));
     if is_bin(&p) { let _ = std::process::Command::new(env::current_exe().unwrap_or_default()).arg("--bin").spawn(); }
     else if is_dir && desk() { folder::open_desk_folder(h, p) }
     else if zip == Some(ZipOpen::NewWindow) { let _ = std::process::Command::new(env::current_exe().unwrap_or_default()).arg(p).spawn(); }
@@ -248,7 +323,7 @@ pub(super) unsafe fn activate(h: HWND, p: PathBuf, is_dir: bool) {
     else if is_dir { go(h, p) }
     else if sh::is_portable(&p) { let _ = sh::open_portable(h, &p); } // a file on a phone: the shell copies it out and opens it
     else if zip == Some(ZipOpen::Viewer) { load(h, p) } // a zip opens like a folder (on the desktop: in its own window, above, #738); "Extract here" is in its menu
-    else if let Some(exe) = tool("photoview").filter(|_| is_pic(&p)) {
+    else if let Some(exe) = tool("photoview").filter(|exe| is_pic(&p) && photo_order::is_default_viewer(&p, exe)) {
         winrust_common::files::add_to_recent(&p);
         photo_order::launch(&exe, &p);
     }
@@ -402,5 +477,31 @@ mod tests {
         }
         ui::set_search(None);
         assert!(can_rename(Path::new(r"C:\Users")));
+    }
+
+    #[test]
+    fn underline_mode_and_ex_style_match_windows_folder_options() {
+        assert_eq!(underline_mode_from(false, Some(2), Some("yes")), UnderlineMode::None);
+        assert_eq!(underline_mode_from(false, Some(3), Some("yes")), UnderlineMode::None);
+        assert_eq!(underline_mode_from(true, Some(2), Some("yes")), UnderlineMode::Hot);
+        assert_eq!(underline_mode_from(true, Some(3), None), UnderlineMode::All);
+        assert_eq!(underline_mode_from(true, None, None), UnderlineMode::All);
+        assert_eq!(underline_mode_from(true, Some(3), Some("yes")), UnderlineMode::All);
+        assert_eq!(underline_mode_from(true, Some(3), Some("hover")), UnderlineMode::Hot);
+        assert_eq!(underline_mode_from(true, Some(3), Some("no")), UnderlineMode::None);
+        assert_eq!(underline_mode_from(true, Some(1), Some("yes")), UnderlineMode::None);
+        assert!(!UnderlineMode::None.applies(true));
+        assert!(UnderlineMode::Hot.applies(true) && !UnderlineMode::Hot.applies(false));
+        assert!(UnderlineMode::All.applies(true) && UnderlineMode::All.applies(false));
+        assert_eq!(single_click_ex_style(false, UnderlineMode::All), 0);
+        assert_eq!(single_click_ex_style(true, UnderlineMode::None), LVS_EX_ONECLICKACTIVATE);
+        assert_eq!(single_click_ex_style(true, UnderlineMode::Hot), LVS_EX_ONECLICKACTIVATE | LVS_EX_UNDERLINEHOT);
+        assert_eq!(single_click_ex_style(true, UnderlineMode::All), LVS_EX_ONECLICKACTIVATE | LVS_EX_UNDERLINEHOT | LVS_EX_UNDERLINECOLD);
+        assert!(is_single_click_setting_change(Some("")));
+        assert!(is_single_click_setting_change(Some("ShellState")));
+        assert!(is_single_click_setting_change(Some(r"Software\Microsoft\Windows\CurrentVersion\Explorer\IconUnderline")));
+        assert!(is_single_click_setting_change(Some(r"Software\Microsoft\Internet Explorer\Main")));
+        assert!(!is_single_click_setting_change(None));
+        assert!(!is_single_click_setting_change(Some("Environment")));
     }
 }

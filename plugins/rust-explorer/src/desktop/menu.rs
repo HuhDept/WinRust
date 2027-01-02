@@ -104,30 +104,42 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         menu::submenu(m, "\u{E890}", viewmode::title(), views);
         menu::submenu(m, "\u{E8CB}", tr!("rust_explorer.sort_by"), sort);
         selmenu::append(m);
-        menu::item(m, 15, "\u{E91B}", tr!("rust_explorer.preview_on_hover"), !preview::is_off());
-        // the same switch as Ctrl+H, here because nobody finds the shortcut (#264)
-        menu::item(m, 16, "\u{E7B3}", tr!("rust_explorer.hidden_items"), SHOW_HIDDEN.load(Relaxed));
-        if SHOW_HIDDEN.load(Relaxed) {
-            menu::item(m, 66, "\u{E72E}", tr!("rust_explorer.protected_operating_system_files"), SHOW_SYSTEM.load(Relaxed));
-        }
-        menu::item(m, 13, "\u{E81C}", tr!("rust_explorer.group_by_date"), group_by(&cur_dir()) == Some(Group::Date));
-        menu::item(m, 58, "\u{E7C3}", tr!("rust_explorer.group_by_type"), group_by(&cur_dir()) == Some(Group::Type));
-        menu::item(m, 32, "\u{E737}", tr!("rust_explorer.all_folders_in_one_window"), single_marker().exists());
-        start_dir::append(m, &cur_dir());
-        smart::add_menu(m);
-        if !smart::enabled() {
-            menu::item(m, 47, "\u{E9D9}", tr!("rust_explorer.auto_calculate_folder_sizes"), auto_sizes_marker().exists());
-        }
-        menu::item(m, 49, "\u{E8B7}", tr!("rust_explorer.open_zip_files_with_the_default_app"), zip_default_app());
-        menu::item(m, 63, "\u{E74D}", ask_delete::label(), ask_delete::on());
-        menu::item(m, 70, "\u{E74D}", ask_delete::permanent_default_label(), ask_delete::permanent_default_yes());
-        menu::item(m, 57, "\u{E712}", full_menu_label(), full_menu_marker().exists());
-        menu::sep(m);
-        if can_calc_folder_sizes(&cur_dir()) && ST.with_borrow(|st| st.rows.iter().chain(st.hidden.iter().flatten()).any(|r| r.dir && !r.hdr)) {
-            menu::item(m, 46, "\u{E9D9}", calc_all_sizes_label(), false);
-        }
         menu::item(m, 4, "\u{E72C}", tr!("rust_explorer.refresh"), false);
-        if disk.is_some() { menu::item(m, 6, "\u{EDA2}", tr!("rust_explorer.disk_usage_winrust_disk"), false); }
+        menu::sep(m);
+
+        let options = CreatePopupMenu();
+        menu::item(options, 15, "\u{E91B}", tr!("rust_explorer.preview_on_hover"), !preview::is_off());
+        // the same switch as Ctrl+H, here because nobody finds the shortcut (#264)
+        menu::item(options, 16, "\u{E7B3}", tr!("rust_explorer.hidden_items"), SHOW_HIDDEN.load(Relaxed));
+        if SHOW_HIDDEN.load(Relaxed) {
+            menu::item(options, 66, "\u{E72E}", tr!("rust_explorer.protected_operating_system_files"), SHOW_SYSTEM.load(Relaxed));
+        }
+        menu::item(options, 13, "\u{E81C}", tr!("rust_explorer.group_by_date"), group_by(&cur_dir()) == Some(Group::Date));
+        menu::item(options, 58, "\u{E7C3}", tr!("rust_explorer.group_by_type"), group_by(&cur_dir()) == Some(Group::Type));
+        menu::item(options, 32, "\u{E737}", tr!("rust_explorer.all_folders_in_one_window"), single_marker().exists());
+        start_dir::append(options, &cur_dir());
+        smart::add_menu(options);
+        if !smart::enabled() {
+            menu::item(options, 47, "\u{E9D9}", tr!("rust_explorer.auto_calculate_folder_sizes"), auto_sizes_marker().exists());
+        }
+        menu::item(options, 49, "\u{E8B7}", tr!("rust_explorer.open_zip_files_with_the_default_app"), zip_default_app());
+        menu::item(options, 63, "\u{E74D}", ask_delete::label(), ask_delete::on());
+        menu::item(options, 70, "\u{E74D}", ask_delete::permanent_default_label(), ask_delete::permanent_default_yes());
+        menu::item(options, 57, "\u{E712}", full_menu_label(), full_menu_marker().exists());
+
+        let tools = CreatePopupMenu();
+        let calc_sizes = can_calc_folder_sizes(&cur_dir()) && ST.with_borrow(|st| st.rows.iter().chain(st.hidden.iter().flatten()).any(|r| r.dir && !r.hdr));
+        if calc_sizes {
+            menu::item(tools, 46, "\u{E9D9}", calc_all_sizes_label(), false);
+        }
+        if disk.is_some() { menu::item(tools, 6, "\u{EDA2}", tr!("rust_explorer.disk_usage_winrust_disk"), false); }
+        if calc_sizes || disk.is_some() {
+            menu::submenu(m, "\u{E712}", tr!("rust_explorer.more_actions"), tools);
+        } else {
+            DestroyMenu(tools);
+        }
+        menu::submenu(m, "\u{E713}", tr!("rust_explorer.folder_options"), options);
+        if has_property_sheet(&dir) || real_dir { menu::sep(m); }
         if has_property_sheet(&dir) {
             menu::item(m, 5, "\u{E946}", tr!("rust_explorer.properties"), false);
         }

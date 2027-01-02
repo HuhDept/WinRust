@@ -1,7 +1,7 @@
 //! Pure model for the taskbar right-click menu (`%APPDATA%\topbar-barmenu.txt`).
 //! Shared between `topbar` and `rust-settings` so both agree on keys, defaults, order math, and labels.
 
-use crate::{t, tr};
+use crate::tr;
 
 pub const SKIP_END_CONFIRM_FILE: &str = "topbar-skip-end-confirm.txt";
 
@@ -43,14 +43,17 @@ pub enum Entry {
 
 use Item::*;
 
-/// The catalog in its default order: Windows 10 items first, then WinRust items.
+/// All available items in canonical catalog order.
 pub const CATALOG: [Item; 16] = [
     Cascade, Stacked, SideBySide, ShowDesktop, TaskMgr, Lock, BarSettings, QuickSettings,
     WinSettings, Personalization, DiskCleaner, Hardware, Opacity, Oxid, Purge, CloseBar,
 ];
 
 /// Not on the menu until the user adds them in "Bar menu" (the window arrangers take their "Undo" row with them).
-pub const OFF: [Item; 7] = [Cascade, Stacked, SideBySide, ShowDesktop, Lock, Opacity, CloseBar];
+pub const OFF: [Item; 11] = [
+    Cascade, Stacked, SideBySide, ShowDesktop, Lock, Personalization, DiskCleaner, Hardware,
+    Opacity, Purge, CloseBar,
+];
 
 /// Stable key stored in `topbar-barmenu.txt`.
 pub fn key(i: Item) -> &'static str {
@@ -95,17 +98,17 @@ pub fn label(i: Item, op: u8) -> String {
         Hardware => tr!("common_lib.safely_remove_hardware").to_string(),
         Opacity => trf!("common_lib.bar_opacity_next", op),
         Oxid => tr!("common_lib.oxid_settings").to_string(),
-        Purge => t!("Удалить мусор Windows (необратимо)", "Remove Windows junk (irreversible)", ar: "إزالة زوائد Windows (لا يمكن التراجع)", ja: "Windows の不要なものを削除 (元に戻せません)", pt: "Remover lixo do Windows (irreversível)", zh: "删除 Windows 垃圾文件（不可恢复）", es: "Quitar la basura de Windows (irreversible)", de: "Windows-Ballast entfernen (nicht umkehrbar)", fr: "Supprimer les éléments superflus de Windows (irréversible)", tr: "Windows kalıntılarını sil (geri alınamaz)", tw: "移除 Windows 內建應用程式（無法復原）", uk: "Видалити непотріб Windows (незворотно)", pl: "Usuń zbędne dodatki Windows (nieodwracalne)").to_string().to_string(),
+        Purge => tr!("common_lib.remove_windows_junk_irreversible").to_string().to_string(),
         CloseBar => tr!("common_lib.close_the_bar").to_string(),
     }
 }
 
-/// Default Windows 10-like menu order with section breaks.
+/// Default compact menu order with a section break before Bar settings.
 pub fn default_order() -> Vec<Entry> {
     let mut v = Vec::new();
     for i in CATALOG {
         if OFF.contains(&i) { continue; }
-        if matches!(i, BarSettings | Purge) { v.push(Entry::Divider); }
+        if i == BarSettings { v.push(Entry::Divider); }
         v.push(Entry::Item(i));
     }
     v

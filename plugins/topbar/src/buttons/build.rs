@@ -4,8 +4,7 @@ pub(crate) fn refresh_buttons() {
     if file_manager::replacement() != i18n::replacement_file_manager() {
         unsafe { load_pins(); }
     }
-    let mut wins: Vec<HWND> = Vec::new();
-    unsafe { EnumWindows(Some(collect), &mut wins as *mut _ as LPARAM) };
+    let wins = unsafe { apps::collect_app_windows() };
     OVERLAYS.with_borrow_mut(|icons| icons.retain(|&(w, icon)| unsafe {
         if IsWindow(w) != 0 { return true; }
         DestroyIcon(icon);
@@ -170,8 +169,8 @@ pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
         order.retain(|key| keys.contains(&key));
         for &key in &keys {
             if !order.contains(key) {
-                if let Some((_, anchor)) = anchors.iter().find(|(k, _)| k == key) {
-                    if let Some(pos) = order.iter().position(|x| x == anchor) {
+                if let Some((_, anchor)) = anchors.iter().find(|(k, _)| k == key)
+                    && let Some(pos) = order.iter().position(|x| x == anchor) {
                         let mut ins = pos + 1;
                         while order.get(ins).is_some_and(|k| anchors.iter().any(|(ak, aa)| ak == k && aa == anchor)) {
                             ins += 1;
@@ -179,7 +178,6 @@ pub(super) fn build_buttons(wins: Vec<HWND>) -> Vec<Btn> {
                         order.insert(ins, key.clone());
                         continue;
                     }
-                }
                 // a later window's button joins its program's other buttons (split modes)
                 if split && super::drag::insert_after_sibling(order, key, &groups) {
                     continue;

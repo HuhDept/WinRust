@@ -328,8 +328,8 @@ pub(crate) unsafe fn on_nav_keydown(h: HWND, vk: u16) -> bool {
                 let next_is_child = n.get(i + 1).is_some_and(|c| c.depth > it.depth);
                 Some((it.path.clone(), row_expandable(it), next_is_child))
             });
-            if let Some((path, exp, next_is_child)) = info {
-                if exp {
+            if let Some((path, exp, next_is_child)) = info
+                && exp {
                     if !is_expanded(&path) {
                         set_node_expanded(h, &path, true);
                     } else if next_is_child {
@@ -337,7 +337,6 @@ pub(crate) unsafe fn on_nav_keydown(h: HWND, vk: u16) -> bool {
                         InvalidateRect(h, ptr::null(), 0);
                     }
                 }
-            }
             true
         }
         VK_LEFT if cur >= 0 => {

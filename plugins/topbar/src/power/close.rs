@@ -88,11 +88,10 @@ fn stop_with_arg(exe: &str, arg: &'static str) -> Vec<SavedProc> {
     let pids: Vec<u32> = proc::pids(exe).into_iter().filter(|&p| proc::cmdline(p).is_some_and(|c| c.contains(arg))).collect();
     let mut saved: Vec<SavedProc> = Vec::new();
     for &p in &pids {
-        if let Some(path) = proc::exe_path(p).map(PathBuf::from) {
-            if !saved.iter().any(|s| s.exe.to_string_lossy().eq_ignore_ascii_case(&path.to_string_lossy())) {
+        if let Some(path) = proc::exe_path(p).map(PathBuf::from)
+            && !saved.iter().any(|s| s.exe.to_string_lossy().eq_ignore_ascii_case(&path.to_string_lossy())) {
                 saved.push(SavedProc { exe: path, arg });
             }
-        }
         proc::kill(p);
     }
     wait_exit(&pids, std::time::Duration::from_secs(3));

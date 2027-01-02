@@ -160,9 +160,8 @@ impl Choices {
         if !can_create(&dir) { return true; }
         let made = create_kind(&dir, k);
         if let Some(ref name) = made {
-            if desk() {
-                if let Some(pt) = at { desk::expect_new_at(name, pt); }
-            }
+            if desk()
+                && let Some(pt) = at { desk::expect_new_at(name, pt); }
             reload_then(h, || rename_new(made));
         }
         true

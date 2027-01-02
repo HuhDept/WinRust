@@ -183,13 +183,12 @@ impl Owner {
         let name = String::from_utf16_lossy(info.strAppName.split(|&v| v == 0).next().unwrap_or_default());
         let mut result = Self { name, id, window: 0, host: id, can_close: false };
         if id.pid == std::process::id() || ![RmMainWindow, RmOtherWindow, RmUnknownApp].contains(&info.ApplicationType) { return result; }
-        if let Some(process) = id.user_process() {
-            if let Some((window, host)) = find_window(id, file) {
+        if let Some(process) = id.user_process()
+            && let Some((window, host)) = find_window(id, file) {
                 result.window = window;
                 result.host = host;
                 result.can_close = host == id && can_target(id.pid, info.ApplicationType) && ordinary(&process);
             }
-        }
         result
     }
 

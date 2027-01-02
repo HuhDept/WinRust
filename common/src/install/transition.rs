@@ -200,11 +200,10 @@ pub fn run_stage2_with_dev_backup_in(
         bak_f.is_file()
     };
     let restore_if_needed = |err: String| -> String {
-        if had_backup && bak_f.is_file() && !dev_f.is_file() {
-            if let Err(re) = fs::rename(&bak_f, &dev_f) {
+        if had_backup && bak_f.is_file() && !dev_f.is_file()
+            && let Err(re) = fs::rename(&bak_f, &dev_f) {
                 return format!("{err}; restore dev-build.txt: {re}");
             }
-        }
         err
     };
     let pending_ver = pending.version.trim();

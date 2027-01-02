@@ -65,6 +65,10 @@ pub(crate) fn ks_dir() -> PathBuf {
     program_files().join("rust-shortcuts")
 }
 
+pub(crate) fn ms_dir() -> PathBuf {
+    program_files().join("mod-store")
+}
+
 pub(crate) fn pu_dir() -> PathBuf {
     program_files().join("purge")
 }
@@ -118,7 +122,9 @@ pub(crate) fn tool_link(name: &str) -> Option<PathBuf> {
     let label = match name {
         "rust-settings" => "WinRust Settings",
         "rust-shortcuts" => "WinRust Shortcuts",
+        "mod-store" => "WinRust Mod Store",
         "rust-explorer-app" => "WinRust Explorer",
+        "winrust-shot" => "WinRust Screenshot",
         "wiztree" => "WinRust Disk",
         "photoview" => "Photo viewer",
         _ => return None,

@@ -94,23 +94,23 @@ fn uri_encode(s: &str) -> String {
 /// Opens the native Windows/Phone Link "Send files" window for the connected phone.
 pub(super) unsafe fn open_send_window() {
     let Some(phone) = find() else {
-        set_status(t!("Телефон не подключён", "Phone not connected", ar: "الهاتف غير متصل", ja: "スマートフォンが接続されていません", pt: "Telefone não conectado", zh: "手机未连接", cs: "Telefon není připojen", es: "Teléfono no conectado", de: "Smartphone nicht verbunden", fr: "Téléphone non connecté", tr: "Telefon bağlı değil", tw: "手機未連線", ko: "휴대폰이 연결되지 않음", uk: "Телефон не підключено", pl: "Telefon nie jest połączony").into());
+        set_status(tr!("topbar.phone_not_connected").into());
         return;
     };
     let Some(id) = device_id() else {
-        set_status(t!("Телефон не найден в Phone Link", "Phone not found in Phone Link", ar: "الهاتف غير موجود في Phone Link", ja: "Phone Link にスマートフォンが見つかりません", pt: "Telefone não encontrado no Phone Link", zh: "在 Phone Link 中找不到手机", cs: "Telefon nenalezen v Phone Link", es: "Teléfono no encontrado en Phone Link", de: "Smartphone nicht in Phone Link gefunden", fr: "Téléphone introuvable dans Phone Link", tr: "Telefon Phone Link'te bulunamadı", tw: "在 Phone Link 中找不到手機", ko: "Phone Link에서 휴대폰을 찾을 수 없음", uk: "Телефон не знайдено в Phone Link", pl: "Nie znaleziono telefonu w Phone Link").into());
+        set_status(tr!("topbar.phone_not_found_in_phone_link").into());
         return;
     };
     let uri = format!("ms-crossdevice-share:?scenarioId=WinShareSendFiles&deviceId={}&deviceName={}", uri_encode(&id), uri_encode(&phone.name));
     if !open_uri(&uri) {
-        set_status(t!("Не удалось открыть отправку файлов", "Could not open Send files", ar: "تعذر فتح إرسال الملفات", ja: "ファイル送信を開けませんでした", pt: "Não foi possível abrir Enviar arquivos", zh: "无法打开发送文件", cs: "Nepodařilo se otevřít odesílání souborů", es: "No se pudo abrir Enviar archivos", de: "Dateien senden konnte nicht geöffnet werden", fr: "Impossible d'ouvrir l'envoi de fichiers", tr: "Dosya gönderme açılamadı", tw: "無法開啟傳送檔案", ko: "파일 보내기를 열 수 없음", uk: "Не вдалося відкрити надсилання файлів", pl: "Nie można otworzyć wysyłania plików").into());
+        set_status(tr!("topbar.could_not_open_send_files").into());
     }
 }
 
 /// Opens Phone Link's native Photos page (phone pictures and videos).
 pub(super) unsafe fn open_photos_window() {
     if !open_uri("ms-phone:photos") {
-        set_status(t!("Не удалось открыть фото телефона", "Could not open Phone photos", ar: "تعذر فتح صور الهاتف", ja: "スマートフォンの写真を開けませんでした", pt: "Não foi possível abrir Fotos do telefone", zh: "无法打开手机照片", cs: "Nepodařilo se otevřít Fotky telefonu", es: "No se pudo abrir Fotos del teléfono", de: "Smartphone-Fotos konnten nicht geöffnet werden", fr: "Impossible d'ouvrir les photos du téléphone", tr: "Telefon fotoğrafları açılamadı", tw: "無法開啟手機照片", ko: "휴대폰 사진을 열 수 없음", uk: "Не вдалося відкрити фото телефону", pl: "Nie można otworzyć zdjęć z telefonu").into());
+        set_status(tr!("topbar.could_not_open_phone_photos").into());
     }
 }
 

@@ -66,7 +66,7 @@ pub(crate) fn return_to_stable(approved_ver: &str) -> Result<String, String> {
     fs::create_dir_all(&work).map_err(|e| format!("{}: {e}", work.display()))?;
     let cfg = ReleaseConfig { base: BASE, approved: Some(approved_ver.trim()), work: &work, home: &home(), running_own: None, key: KEY };
     let r = engine::check_release_with_restore(&cfg, true, &CurlTransport, &targets, &put);
-    let swapped_self = r.as_ref().is_ok_and(|m| m.contains("WinRust.exe"));
+    let swapped_self = i18n::install::stable_installer_asset().is_some_and(|a| r.as_ref().is_ok_and(|m| m.contains(a)));
     if swapped_self {
         sync_arp_version(approved_ver.trim());
     }

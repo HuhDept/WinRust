@@ -128,12 +128,11 @@ pub(super) fn start_hang_watchdog(chrome: isize) {
 pub(crate) fn trace(msg: &str) {
     let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
     let line = format!("{ms} {msg}\n");
-    if let Some(dir) = env::var_os("APPDATA") {
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(PathBuf::from(dir).join(r"WinRust\fence-trace.log")) {
+    if let Some(dir) = env::var_os("APPDATA")
+        && let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(PathBuf::from(dir).join(r"WinRust\fence-trace.log")) {
             use std::io::Write as _;
             let _ = f.write_all(line.as_bytes());
         }
-    }
 }
 // a title-bar move or an edge resize in progress: (fence window, mode, start point, start rect)
 static TRACK: Mutex<Option<(isize, u8, i32, i32, i32, i32, i32)>> = Mutex::new(None); // mode 0 move, 1 size

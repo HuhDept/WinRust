@@ -286,7 +286,11 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
         } else if arm_timer {
             SetTimer(hwnd, TIMER_HQ, HQ_DELAY_MS, None);
         }
-        buttons::draw(mem, cw, ch);
+        if crate::crop::active() {
+            crate::crop::draw(mem, cw, ch);
+        } else {
+            buttons::draw(mem, cw, ch);
+        }
         FRAME.with(|f| f.show(dc, &rc));
         EndPaint(hwnd, &ps);
     }

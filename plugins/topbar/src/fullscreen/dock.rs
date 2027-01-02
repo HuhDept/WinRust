@@ -1,6 +1,7 @@
 use super::*;
 
 use super::detect::{fullscreen_now, fs_settled};
+use super::visibility::{BarVisibility, MonitorSnapshot, reconcile_monitor};
 
 /// A window in the way of a bar at `bar` ([left, top, right, bottom]). Our file manager and the desktop share a class
 /// and the desktop is as big as the screen, so those count only maximized.
@@ -213,12 +214,15 @@ pub(crate) unsafe fn fs_update(hwnd: HWND) {
     } else if fs {
         match fullscreen_bar_fix(true, BAR_P.get(), bar_sliding(), IsWindowVisible(hwnd) != 0) {
             FullscreenBarFix::Slide => bar_anim(hwnd),
-            FullscreenBarFix::Hide => { ShowWindow(hwnd, SW_HIDE); mac::corner_hide(); }
+            FullscreenBarFix::Hide => {
+                let excl = is_exclusive_fs();
+                let act = reconcile_monitor(MonitorSnapshot { covered: true, revealed, autohide_wants_hide: false, exclusive_d3d: excl, bar_visible: true, bar_at_pos: false, bar_p: 0.0, sliding: false });
+                apply_primary_method(hwnd, act.method);
+                mac::corner_hide();
+            }
             FullscreenBarFix::None => {}
         }
-        if popups::tip_is_osd() && popups::osd_suppressed() {
-            hide_tip(hwnd);
-        }
+        if popups::tip_is_osd() && popups::osd_suppressed() { hide_tip(hwnd); }
     }
     // Keep the 250 ms watch on while auto-hide/dock/desktop-hide or a fullscreen window is active,
     // so web fullscreen exit is caught promptly even without ABN_FULLSCREENAPP (#3148).
@@ -250,50 +254,40 @@ pub(super) unsafe fn dock_covered() -> bool {
     r.bottom > top && r.right > x && r.left < x + w
 }
 
-/// A bar that should be on screen but is hidden or off its edge (a late display change at boot) is put back (#287).
+/// Puts a hidden or misplaced bar back on screen (#287), self-healing a stale fullscreen flag (#5193).
 pub(crate) unsafe fn keep_in_place(hwnd: HWND) {
     let mut r: RECT = zeroed();
     GetWindowRect(hwnd, &mut r);
-    // A content-fit bar has to take its new width even while it is slid away: with auto-hide "always" the bar is off
-    // screen most of the time and no window event would re-place it, so it kept the width of an earlier content and
-    // the row ran over the tray and the widget pills (#540). Never touch it over a fullscreen game.
-    let wrong_height = vert() && r.bottom - r.top != crate::barmon::height();
-    let wrong_width = !vert() && r.right - r.left != bar_x_w().1;
-    if !FULLSCREEN.load(Relaxed) && (wrong_height || wrong_width) {
+    let wrong_size = (vert() && r.bottom - r.top != crate::barmon::height()) || (!vert() && r.right - r.left != bar_x_w().1);
+    let fs_flag = FULLSCREEN.load(Relaxed);
+    if !fs_flag && wrong_size { place(hwnd); return; }
+    let vis = IsWindowVisible(hwnd) != 0;
+    let at_pos = (r.left, r.top) == bar_pos();
+    let covered = if fs_flag { fs_settled(fullscreen_now(hwnd)) } else { false };
+    let eff_vis = vis && !primary_demoted();
+    let act = reconcile_monitor(MonitorSnapshot {
+        covered,
+        revealed: bar_revealed(),
+        autohide_wants_hide: DESK_HIDE.load(Relaxed),
+        exclusive_d3d: false,
+        bar_visible: eff_vis,
+        bar_at_pos: at_pos,
+        bar_p: BAR_P.get(),
+        sliding: bar_sliding(),
+    });
+    if fs_flag && !covered {
+        FULLSCREEN.store(false, Relaxed);
+        reset_drift_gate();
+    }
+    if act.force_show {
+        restore_primary_bar(hwnd);
+    } else if act.force_place {
         place(hwnd);
-        return;
-    }
-    if FULLSCREEN.load(Relaxed) || DESK_HIDE.load(Relaxed) {
-        return;
-    }
-    if BAR_P.get() < 1.0 {
+    } else if act.state == BarVisibility::Visible && BAR_P.get() < 1.0 {
         bar_anim(hwnd);
-        return;
-    }
-    if IsWindowVisible(hwnd) == 0 || (r.left, r.top) != bar_pos() {
-        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-        place(hwnd);
     }
 }
 
 #[cfg(test)]
-#[test]
-fn bar_reveal_overrides_fullscreen_until_cleared() {
-    clear_bar_reveal();
-    assert!(!bar_revealed());
-    assert!(hide_for_fullscreen(true, bar_revealed()));
-    BAR_REVEAL.set(true);
-    assert!(bar_revealed());
-    assert!(!hide_for_fullscreen(true, bar_revealed()));
-    assert!(!hide_for_fullscreen(false, bar_revealed()));
-    clear_bar_reveal();
-    assert!(!bar_revealed());
-    assert!(hide_for_fullscreen(true, bar_revealed()));
-    assert_eq!(fullscreen_bar_fix(false, 1.0, false, true), FullscreenBarFix::None);
-    assert_eq!(fullscreen_bar_fix(true, 0.95, true, true), FullscreenBarFix::Slide);
-    assert_eq!(fullscreen_bar_fix(true, 1.0, false, true), FullscreenBarFix::Slide);
-    assert_eq!(fullscreen_bar_fix(true, 0.0, false, true), FullscreenBarFix::Hide);
-    assert_eq!(fullscreen_bar_fix(true, 0.0, true, true), FullscreenBarFix::None);
-    assert_eq!(fullscreen_bar_fix(true, 0.0, false, false), FullscreenBarFix::None);
-}
-
+#[path = "dock_tests.rs"]
+mod tests;
