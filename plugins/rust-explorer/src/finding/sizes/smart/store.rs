@@ -49,8 +49,9 @@ fn encode(idx: &Index, generation: u64) -> Vec<u8> {
     }
     // SIZE_UNKNOWN is not a valid folder total. These records map a
     // multi-link file ID to every cached directory containing an alias.
+    // `invalidate` leaves the links of a removed directory: `decode` takes none of those.
     for (&id, parents) in &idx.links {
-        for &parent in parents {
+        for &parent in parents.iter().filter(|p| idx.nodes.contains_key(p)) {
             for v in [id, parent, crate::SIZE_UNKNOWN] {
                 buf.extend(v.to_le_bytes());
             }
@@ -201,6 +202,16 @@ pub(super) fn configure(base: &Path, cfg: Config, clear: bool) -> io::Result<()>
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn links_of_folders_that_left_the_cache_are_not_saved() {
+        let mut idx = Index { serial: 10, journal: 5, next: 7, ..Default::default() };
+        for id in [9, 77] { idx.nodes.insert(id, Node { parent: 8, bytes: 42, ..Default::default() }); }
+        idx.links.insert(5, vec![9, 77]);
+        idx.link_count = 2;
+        idx.invalidate(77); // something changed in it
+        let back = decode(&encode(&idx, 4), 10, 4).unwrap();
+        assert_eq!((back.nodes[&9].bytes, &back.links[&5], back.link_count), (42, &vec![9], 1));
+    }
     #[test]
     fn rejects_torn_wrong_volume_and_old_generation() {
         let mut idx = Index { serial: 10, journal: 5, next: 7, ..Default::default() };
