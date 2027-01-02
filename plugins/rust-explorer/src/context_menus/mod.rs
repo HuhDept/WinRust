@@ -54,14 +54,18 @@ pub(super) fn zip_menu(h: HWND, paths: &[PathBuf], at: Option<POINT>) {
 
 
 /// The short menu for the selection: WinRust's own, ordered by `%APPDATA%\WinRust\context-menu.txt`.
-fn quick_menu(
+/// `rows` = the WinRAR / 7-Zip rows the hoist worker lifted from the shell menu, copied in here.
+/// Returns `(picked_id, share_entries, goto_entries, custom_choices, send_to_entries, quick_extensions, hoist_map)`
+/// (id 0: none; `hoist_map` maps quick-menu ids to their command ids inside the kept shell menu).
+pub(super) fn quick_menu(
     h: HWND,
     paths: &[PathBuf],
     extra: &[(u32, &str)],
     shortcut: bool,
+    rows: &[sh::HoistRow],
     at: Option<POINT>,
-) -> (u32, Vec<share::ShareEntry>, Vec<goto::GotoEntry>, Vec<custom::CustomChoice>, Vec<send_to::SendToEntry>, sh::QuickExtensions) {
-    custom::run_quick_menu(h, paths, extra, shortcut, at)
+) -> (u32, Vec<share::ShareEntry>, Vec<goto::GotoEntry>, Vec<custom::CustomChoice>, Vec<send_to::SendToEntry>, sh::QuickExtensions, Vec<(u32, i32)>) {
+    custom::run_quick_menu(h, paths, extra, shortcut, rows, at)
 }
 
 pub(super) fn rename_label() -> &'static str { tr!("rust_explorer.rename") }
@@ -289,7 +293,12 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
     let picked = if extra.is_empty() || unsafe { GetKeyState(0x10) } < 0 || full_menu_marker().exists() {
         sh::show(h, paths, &shell_extra, at, true)
     } else {
-        let (id, share_entries, goto_entries, custom_choices, send_to, ext) = quick_menu(h, paths, extra, can_make_shortcuts(paths, dir), at);
+        // the WinRAR / 7-Zip rows of this selection, when the hoist worker already prepared them;
+        // the menu opens at once, so without them it shows without and starts a query for the next time
+        let hoisted = sh::hoisted(paths, desk());
+        if hoisted.is_none() { sh::prefetch_now(paths, desk()); }
+        let rows = hoisted.as_ref().map_or(&[][..], |snap| snap.rows());
+        let (id, share_entries, goto_entries, custom_choices, send_to, ext, hoist_map) = quick_menu(h, paths, extra, can_make_shortcuts(paths, dir), rows, at);
         extensions = ext;
         match id {
             0 => return,
@@ -300,6 +309,22 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
             }
             id if goto::is_goto_id(id) => { goto::execute(h, id, &goto_entries, paths); return; }
             id if send_to::is_send_to_id(id) => { send_to::execute(h, id, &send_to, paths); return; }
+            id if (MENU_HOIST_BASE..=MENU_HOIST_MAX).contains(&id) => {
+                // run the lifted row on the hoist worker, where the shell menu it came from stays alive;
+                // the menu's own position is the invocation point, the cursor only as a fallback
+                if let (Some(hm), Some(shell_id)) = (hoisted.as_ref(), hoist_map.iter().find(|(k, _)| *k == id).map(|(_, v)| *v)) {
+                    let wpt = match at {
+                        Some(p) => windows::Win32::Foundation::POINT { x: p.x, y: p.y },
+                        None => unsafe {
+                            let mut pt: POINT = std::mem::zeroed();
+                            GetCursorPos(&mut pt);
+                            windows::Win32::Foundation::POINT { x: pt.x, y: pt.y }
+                        },
+                    };
+                    hm.invoke(shell_id, wpt, windows::Win32::Foundation::HWND(h));
+                }
+                return;
+            }
             id if custom::is_custom_id(id) => { custom::execute(h, id, &custom_choices, paths, here); return; }
             id => Ok(sh::MenuChoice::Custom(id)),
         }

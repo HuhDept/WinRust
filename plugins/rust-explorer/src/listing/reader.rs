@@ -252,6 +252,7 @@ fn again(h: HWND, a: Again) {
         let list = ST.with_borrow(|st| st.list);
         if !list.is_null() { unsafe { InvalidateRect(list, ptr::null(), 0); } }
     }
+    prefetch_menu(h);
     reloaded();
 }
 
@@ -374,6 +375,7 @@ fn opened(h: HWND, o: Opened) {
     }
     then_of(o.request)();
     if !desk() { crate::startup::drain_pending_select(h); }
+    prefetch_menu(h);
 }
 
 #[cfg(test)]

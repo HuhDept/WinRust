@@ -83,7 +83,10 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
     if m == WM_TIMER && wp == smooth_scroll::SMOOTH_TIMER { smooth_scroll::on_timer(h); return 0; }
     if matches!(m, WM_DESTROY | WM_VSCROLL | WM_KEYDOWN | WM_LBUTTONDOWN) { smooth_scroll::cancel(h); }
     if m == WM_DESTROY { clear_grid_rclick(); }
-    if m == WM_RBUTTONDOWN && grid_hit::on_rbutton_down(h, lp) { return 0; }
+    if m == WM_RBUTTONDOWN && grid_hit::on_rbutton_down(h, lp) {
+        crate::listing::prefetch_menu_urgent(h); // the press selected the item; warm its rows before the release opens the menu
+        return 0;
+    }
     if m == WM_RBUTTONUP && grid_hit::on_rbutton_up(h, lp) { return 0; }
     if m == WM_MOUSEWHEEL && marquee_active(h) { smooth_scroll::cancel(h); return wheel_in_drag(h, wp, lp); }
     if m == WM_MOUSEWHEEL && smooth_scroll::on_wheel(h, wp) { return 0; }
@@ -220,6 +223,10 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
         if moved {
             redraw_row(h, old);
             redraw_row(h, i);
+            // hover row from the list's own hit test: LVN_HOTTRACK is not sent by every view/mode
+            if i >= 0 && ST.with(|c| c.try_borrow().is_ok_and(|st| st.main_list == h || st.glist == h)) {
+                crate::listing::prefetch_hover(i as usize);
+            }
         } else if old_chev != new_chev_hot && i >= 0 && custom_rows(h) {
             moved = true;
             redraw_row(h, i);
@@ -258,5 +265,9 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
     if m == WM_LBUTTONDBLCLK && grid_hit::on_lbutton_padding(h, m, lp) { return 0; }
     if m == WM_KEYDOWN
         && let Some(res) = range_sel::on_key_down(h, wp, lp) { return res; }
-    DefSubclassProc(h, m, wp, lp)
+    let result = DefSubclassProc(h, m, wp, lp);
+    if m == WM_RBUTTONDOWN {
+        crate::listing::prefetch_menu_urgent(h); // the press selected the row; warm its rows before the release opens the menu
+    }
+    result
 }

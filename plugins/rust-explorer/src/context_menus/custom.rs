@@ -6,6 +6,8 @@ use winrust_common::contextmenu as cm;
 
 pub(crate) const MENU_CUSTOM_CTX_BASE: u32 = 0x9400;
 pub(crate) const MENU_CUSTOM_CTX_MAX: u32 = 0x94FF;
+const _: () = assert!(MENU_CUSTOM_CTX_MAX < crate::MENU_HOIST_BASE); // hoisted WinRAR / 7-Zip rows start after these
+const _: () = assert!(crate::MENU_HOIST_MAX < send_to::MENU_SENDTO_BASE); // and end before Send to ids
 
 #[derive(Clone, Debug)]
 pub(crate) struct CustomChoice {
@@ -68,14 +70,46 @@ pub(crate) fn execute(h: HWND, id: u32, choices: &[CustomChoice], paths: &[PathB
     }
 }
 
+/// Copies the WinRAR / 7-Zip rows lifted from the shell menu into the quick menu and fills `map` with
+/// `(quick-menu id, shell command id)`. `next` never leaves the hoist id window.
+fn add_hoisted(m: HMENU, rows: &[sh::HoistRow], map: &mut Vec<(u32, i32)>) {
+    unsafe {
+        let mut next = MENU_HOIST_BASE;
+        for row in rows {
+            if next > MENU_HOIST_MAX { break; } // the window holds MAX_ROWS ids; the rest are dropped
+            if row.children.is_empty() {
+                menu::item(m, next as usize, "\u{E8B7}", &row.label, false);
+                map.push((next, row.shell_id));
+                next += 1;
+            } else {
+                // a cascaded brand submenu keeps its shape inside the short menu
+                let sub = CreatePopupMenu();
+                if !sub.is_null() {
+                    for child in &row.children {
+                        if next > MENU_HOIST_MAX { break; }
+                        menu::item(sub, next as usize, "\u{E8B7}", &child.label, false);
+                        map.push((next, child.shell_id));
+                        next += 1;
+                    }
+                    menu::submenu(m, "\u{E8B7}", &row.label, sub);
+                }
+            }
+        }
+    }
+}
+
 /// Builds and tracks WinRust's quick right-click menu in the user's configured order and layout options.
+/// `rows` = the WinRAR / 7-Zip rows the hoist worker lifted from the shell menu, shown in the main section
+/// after Zip when Zip is there, otherwise at the end of the main section. "Show more options" stays
+/// available so the native Shell menu is reachable.
 pub(super) fn run_quick_menu(
     h: HWND,
     paths: &[PathBuf],
     extra: &[(u32, &str)],
     shortcut: bool,
+    rows: &[sh::HoistRow],
     at: Option<POINT>,
-) -> (u32, Vec<share::ShareEntry>, Vec<goto::GotoEntry>, Vec<CustomChoice>, Vec<send_to::SendToEntry>, sh::QuickExtensions) {
+) -> (u32, Vec<share::ShareEntry>, Vec<goto::GotoEntry>, Vec<CustomChoice>, Vec<send_to::SendToEntry>, sh::QuickExtensions, Vec<(u32, i32)>) {
     let cfg = cm::load_config();
     let entries = &cfg.entries;
     let single = paths.len() == 1;
@@ -164,6 +198,8 @@ pub(super) fn run_quick_menu(
     let mut next_custom_id = MENU_CUSTOM_CTX_BASE;
     let mut spots = Vec::new();
     let mut send_to_entries: Vec<send_to::SendToEntry> = Vec::new();
+    let mut hoist_map: Vec<(u32, i32)> = Vec::new();
+    let mut hoist_added = false;
 
     unsafe {
         let m = CreatePopupMenu();
@@ -217,7 +253,15 @@ pub(super) fn run_quick_menu(
                         cm::Item::Rename => reuse(MENU_RENAME, "\u{E8AC}"),
                         cm::Item::Delete => menu::item_key(target, MENU_DELETE as usize, "\u{E74D}", delete_label(), 'D'),
                         cm::Item::Extract => reuse(MENU_EXTRACT, "\u{E896}"),
-                        cm::Item::Zip => reuse(MENU_ZIP, "\u{E8B7}"),
+                        cm::Item::Zip => {
+                            reuse(MENU_ZIP, "\u{E8B7}");
+                            // top-level only: when Zip lives under More actions, the archive rows
+                            // still belong in the main menu, not a submenu of a submenu
+                            if target == m {
+                                add_hoisted(m, rows, &mut hoist_map);
+                                hoist_added = true;
+                            }
+                        },
                         cm::Item::Terminal => {
                             reuse(if has_id(MENU_TERM) { MENU_TERM } else { MENU_CMD }, "\u{E756}");
                             for &(id, label) in extra { if terminals::is_custom_term_id(id) { add(id, "\u{E756}", label); } }
@@ -247,6 +291,13 @@ pub(super) fn run_quick_menu(
         }
         let choices = cm::load_extensions();
         let extensions = sh::append_quick_extensions(h, paths, &choices, m, &mut added_any);
+        // Zip hidden, or configured inside More actions: keep the archive rows at the end of the
+        // main section (after extra quick-menu commands, before pinned Properties and More)
+        if !hoist_added && !rows.is_empty() {
+            if added_any { menu::sep(m); }
+            add_hoisted(m, rows, &mut hoist_map);
+            added_any = true;
+        }
         if pinned_props {
             if added_any { menu::sep(m); }
             menu::item(m, MENU_PROPERTIES as usize, "\u{E946}", properties_label(), false);
@@ -258,6 +309,6 @@ pub(super) fn run_quick_menu(
         }
         let picked = menu::track_at(h, m, at) as u32;
         drop(spots);
-        (picked, share_entries, goto_entries, custom_choices, send_to_entries, extensions)
+        (picked, share_entries, goto_entries, custom_choices, send_to_entries, extensions, hoist_map)
     }
 }
