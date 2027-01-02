@@ -110,6 +110,24 @@ fn grid_shrinks_cards_when_they_do_not_fit() {
 }
 
 #[test]
+fn grid_stays_within_narrow_and_dense_switcher_workspaces() {
+    // 3840x2160 @ 275% DPI with 605 px right bar, BigAltTab (k = 5), 26 windows.
+    let gap = 28;
+    let pad = gap + 11;
+    let (cw, ch) = (1512, 1100);
+    let (aw, ah) = (3235 * 9 / 10 - 2 * pad, 2160 * 8 / 10 - 2 * pad);
+    let (r, tw, th) = grid(26, aw, ah, cw, ch, gap);
+    assert_eq!(r.len(), 26);
+    assert!(tw <= aw && th <= ah, "dense BigAltTab overflowed: ({tw}, {th}) > ({aw}, {ah})");
+    // Portrait 1080x1920 @ 150% DPI with 330 px right bar, BigAltTab, 2 windows.
+    let (p_gap, p_pad) = (15, 21);
+    let (p_aw, p_ah) = (750 * 9 / 10 - 2 * p_pad, 1920 * 8 / 10 - 2 * p_pad);
+    let (pr, p_tw, p_th) = grid(2, p_aw, p_ah, 825, 600, p_gap);
+    assert_eq!(pr.len(), 2);
+    assert!(p_tw <= p_aw && p_th <= p_ah, "portrait BigAltTab overflowed: ({p_tw}, {p_th}) > ({p_aw}, {p_ah})");
+}
+
+#[test]
 fn media_strip_sits_below_preview_area_without_overlap() {
     use super::{CARD_H, CARD_W, MEDIA_H, media_hit, media_rects, preview_area_with};
     let card = RECT { left: 10, top: 10, right: 10 + CARD_W, bottom: 10 + CARD_H + MEDIA_H };

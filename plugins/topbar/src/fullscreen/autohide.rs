@@ -13,7 +13,7 @@ pub(crate) struct KeepOpen {
     pub(crate) tray_overflow_open: bool, // Hidden tray icons overflow (TRAYFLY)
     pub(crate) tray_menu_open: bool,    // Classic #32768 menu (tray / shell context menu)
     pub(crate) preview_open: bool,      // Taskbar window previews (PVWND)
-    pub(crate) switcher_open: bool,     // Task View / Alt+Tab grid (SWWND)
+    pub(crate) switcher_open: bool,     // Alt+Tab switcher open while bar was already shown
     pub(crate) settings_open: bool,     // Bar Settings window
     pub(crate) dragging: bool,          // Active taskbar button or tray icon drag
 }
@@ -294,13 +294,13 @@ mod tests {
     }
 
     #[test]
-    fn flyouts_menus_switcher_settings_and_drag_all_keep_bar_visible() {
+    fn flyouts_menus_settings_and_drag_all_keep_bar_visible() {
         let cases = [
             KeepOpen { flyout_open: true, ..Default::default() },        // Start, Quick, Cal, Wifi, Bt, Menu, Tools
             KeepOpen { tray_overflow_open: true, ..Default::default() }, // Hidden tray icons overflow
             KeepOpen { tray_menu_open: true, ..Default::default() },     // #32768 context menu
             KeepOpen { preview_open: true, ..Default::default() },       // Window previews (PVWND)
-            KeepOpen { switcher_open: true, ..Default::default() },      // Task View / Alt+Tab grid
+            KeepOpen { switcher_open: true, ..Default::default() },      // Alt+Tab switcher over already-shown bar
             KeepOpen { settings_open: true, ..Default::default() },      // Bar Settings
             KeepOpen { dragging: true, ..Default::default() },           // Button or tray drag
             KeepOpen { pointer_over_popup: true, ..Default::default() }, // Pointer physically over popup
@@ -312,6 +312,15 @@ mod tests {
             assert!(!st.should_hide(false, true, keep.any(), 60_000, 2_000));
         }
         assert!(!KeepOpen::default().any());
+    }
+
+    #[test]
+    fn default_keep_open_does_not_hold_auto_hidden_bar_open() {
+        let mut st = AutoHideState::new();
+        assert!(!KeepOpen::default().any());
+        // An auto-hidden bar stays hidden with no active keep-open reason (e.g. while Alt+Tab is open).
+        assert!(st.should_hide(false, true, KeepOpen::default().any(), 1_000, 0));
+        assert!(st.should_hide(false, true, KeepOpen::default().any(), 3_000, 2_000));
     }
 
     #[test]

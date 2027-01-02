@@ -2,7 +2,11 @@
 //! (split out of main.rs; shares its items through `super::*`).
 
 use super::*;
+mod glow;
 mod hover; pub(crate) use hover::{GrowEdge, bar_edge, cap_scale, dock_scale, grow_rect_from_edge, hv, icon_scale, paint_compact_app};
+pub(super) use glow::{PRESS, ease, glow, mix, now_ms, press, press_t};
+#[cfg(test)]
+use glow::CLOCK_BASE_MS;
 
 // the dock answers the pointer: in in a fifth of a second, out in a seventh (WinRust's bar keeps its calmer pace).
 // The wall-clock slide keeps these per style: same curve, the durations the two styles always had.
@@ -65,60 +69,6 @@ impl BarSlide {
 
 thread_local! {
     pub(super) static BAR_SLIDE: Cell<Option<BarSlide>> = const { Cell::new(None) };
-    pub(super) static PRESS: Cell<(i32, u64)> = const { Cell::new((i32::MIN, 0)) }; // last clicked element and when
-}
-
-pub(super) fn mix(a: u32, b: u32, t: f32) -> u32 {
-    let ch = |s: u32| {
-        let (x, y) = (((a >> s) & 255) as f32, ((b >> s) & 255) as f32);
-        (x + (y - x) * t) as u32
-    };
-    ch(0) | ch(8) << 8 | ch(16) << 16
-}
-
-pub(super) fn ease(t: f32) -> f32 { t * t * (3.0 - 2.0 * t) }
-
-static CLOCK_EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-const CLOCK_BASE_MS: u64 = 1_000_000;
-
-/// Monotonic millisecond clock with 1 ms resolution (backed by QueryPerformanceCounter via Instant).
-/// Starts above zero so zero-initialized timestamp sentinels never look recent at startup.
-pub(super) unsafe fn now_ms() -> u64 {
-    CLOCK_BASE_MS + CLOCK_EPOCH.get_or_init(std::time::Instant::now).elapsed().as_millis() as u64
-}
-
-/// Rounded highlight that fades in and out; `from` is the colour it sits on. A click also flashes it in the accent colour.
-pub(super) unsafe fn glow(dc: HDC, key: i32, on: bool, r: RECT, from: u32, to: u32, rad: i32) {
-    // The notification area is a single selection. Never retain a trail across cells.
-    let tray = (TAPP..TAPP + 100).contains(&key);
-    let to = if tray || matches!(key, LANG | CLOCK | BELL) { crate::tray::hover::color() } else { to };
-    // a menu lights the row under the pointer at once, as Windows' menus do: a fade left a trail that looked like lag
-    let menu = key >= 1_000_000 && fly::is_open(fly::Kind::Menu);
-    let t = if tray || menu { on as u8 as f32 } else { hv(key, on) };
-    let p = if tray && !on { 0.0 } else { press_t(key) };
-    if t > 0.01 || p > 0.0 {
-        fill(dc, r, mix(mix(from, to, t), pal().accent, 0.5 * p), rad);
-    }
-}
-
-/// Marks `key` as just clicked / dropped on: its highlight flashes and its icon squeezes for a moment.
-pub(super) unsafe fn press(key: i32) {
-    PRESS.set((key, now_ms()));
-}
-
-/// 1.0 right after the click, easing to 0 over 320 ms (keeps the painter running meanwhile). No flash with Windows'
-/// animation effects off.
-pub(super) unsafe fn press_t(key: i32) -> f32 {
-    if !winrust_common::motion::enabled() {
-        return 0.0;
-    }
-    let (k, t0) = PRESS.get();
-    let t = now_ms().saturating_sub(t0) as f32 / 320.0;
-    if k != key || t >= 1.0 {
-        return 0.0;
-    }
-    BUSY.set(true);
-    (1.0 - t) * (1.0 - t)
 }
 
 /// How far the bar sits below its place: it rises in at start and drops out of the way (and back) when a fullscreen
@@ -209,7 +159,7 @@ pub(super) unsafe fn bar_anim(hwnd: HWND) {
                 ShowWindow(hwnd, SW_SHOWNOACTIVATE);
                 let (px, py) = bar_pos();
                 let z = fullscreen::bar_zorder_flag(!FULLSCREEN.load(Relaxed), fullscreen::capture_overlay_active());
-                SetWindowPos(hwnd, HWND_TOPMOST, px, py, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | z);
+                switcher::place_bar_topmost(hwnd, px, py, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | z);
                 InvalidateRect(hwnd, null(), 0);
             }
         } else if bar_slide_overdue() { bar_step(hwnd); }
@@ -251,7 +201,7 @@ pub(super) unsafe fn bar_step(hwnd: HWND) {
         // raising the bar there knocks it out of fullscreen, which then tries again — the bar flapping in and out
         // for no reason (the flicker reports). Sliding away never raises it.
         let raise = should_raise_on_step(shown, p, target, slide.last_pos.is_none(), FULLSCREEN.load(Relaxed), fullscreen::capture_overlay_active());
-        SetWindowPos(hwnd, HWND_TOPMOST, px, py, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | if raise { 0 } else { SWP_NOZORDER });
+        switcher::place_bar_topmost(hwnd, px, py, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | if raise { 0 } else { SWP_NOZORDER });
         slide.last_pos = Some((px, py));
     }
     // While sliding, the screen edge crosses the interior of the layered bitmap.

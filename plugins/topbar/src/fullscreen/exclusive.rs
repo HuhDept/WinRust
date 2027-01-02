@@ -44,7 +44,7 @@ pub(super) fn quns_counts(state: i32, style: u32, exclusive: bool) -> bool {
 
 /// Style of the foreground window, 0 when there is none — bare, so QUNS counts as it did (#4136).
 unsafe fn foreground_style() -> u32 {
-    let fg = GetForegroundWindow();
+    let fg = crate::switcher::effective_foreground();
     if fg.is_null() { 0 } else { GetWindowLongW(fg, GWL_STYLE) as u32 }
 }
 

@@ -166,33 +166,9 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         BRIGHTNESS_READ => popups::brightness_osd_read(hwnd, wp, lp),
         DESKTOP_CHANGED => { fs_update(hwnd); popups::show_desktop_osd(hwnd); }
         BRIGHTNESS_SET => super::wheel::on_brightness_set(hwnd, wp as i32),
-        TOAST => {
-            notify_ui::drain_and_show();
-        }
-        crate::notif::activate::ACTIVATE_DONE => {
-            notify_ui::apply_activate_result(wp as u64, lp);
-        }
-        SNIP if wp == 13 => say(hwnd, clip::color_notice(lp)), SNIP if wp == 14 => shot::auto_copy::show_pending(hwnd),
-        SNIP if wp == 8 => clip::pin::global(lp as usize),
-        SNIP if wp == 9 => say(hwnd, tr!("topbar.no_image_or_text_in_the_clipboard").into()),
-        SNIP if wp == 10 => say(hwnd, tr!("topbar.restore_mouse_input_in_screenshots_setti").into()),
-        SNIP if wp == 11 => clip::hint::show(hwnd, lp != 0),
-        SNIP if wp == 1 && opt(Opt::PrtScWindows) != 0 => snip::windows_capture(),
-        SNIP if wp == 12 => unsaved_notice(hwnd, lp != 0),
-        SNIP if wp == 1 && !prtsc_region() => screenshot_notice(hwnd, false),
-        SNIP if wp == 3 => screenshot_notice(hwnd, true), // Alt: the window in front
-        SNIP if wp == 4 => upload_notice(hwnd),
-        SNIP if wp == 15 => uploading_notice(hwnd),
-        SNIP if wp == 2 => clip_notice(hwnd),
-        SNIP if wp == 5 => clip::text_notice(hwnd), // OCR of the selection: copied, or why not
-        SNIP if wp == 7 => rec_notice(hwnd),
-        SNIP if wp == 6 && rec::running() => rec::stop(), // Win+Shift+R again
-        SNIP => {
-            // the screen is copied as it is now: an open menu is in the picture, and the dimmed copy then covers
-            // everything of ours (the desktop corner would take the selection's first click)
-            mac::corner_hide();
-            clip::start(wp == 6, lp as u32);
-        }
+        TOAST => notify_ui::drain_and_show(),
+        crate::notif::activate::ACTIVATE_DONE => notify_ui::apply_activate_result(wp as u64, lp),
+        SNIP => super::snip::on_snip(hwnd, wp, lp),
         VOLKEY => {
             if wp == 2 { toggle_mute() } else if let Some(d) = volkey_delta(wp) { add_volume(d) }
             popups::show_vol_osd(hwnd);
@@ -247,17 +223,13 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         // any leftover Safely Remove icon once the last removable device is confirmed gone.
         0x0219 if wp == 0x8004 || wp == 0x8003 => { SetTimer(hwnd, EJECT_TIMER, 2000, None); }
         // the wallpaper changed: the glass shows the new one (a moment later, once it is on screen)
-        WM_SETTINGCHANGE if wp == 0x14 && mac_dock() => {
-            SetTimer(hwnd, 43, 700, None);
-        }
+        WM_SETTINGCHANGE if wp == 0x14 && mac_dock() => _ = SetTimer(hwnd, 43, 700, None),
         WM_SETTINGCHANGE if wp == SPI_SETWORKAREA as usize => {
             hide_taskbar_if_shown();
             if work_area_drifted() && may_fix_drift() { fix_work_area_drift(hwnd); }
         }
         // ensure_hide_minimized uses fWinIni = 0 and checks ARW_HIDE first, so this never re-enters.
-        WM_SETTINGCHANGE if startup::is_window_metrics_change(wp, lp) && !EXPLORER_UP.load(Relaxed) => {
-            startup::ensure_hide_minimized();
-        }
+        WM_SETTINGCHANGE if startup::is_window_metrics_change(wp, lp) && !EXPLORER_UP.load(Relaxed) => startup::ensure_hide_minimized(),
         windows_sys::Win32::UI::WindowsAndMessaging::WM_ENDSESSION if wp != 0 => winrust_common::night_light::shutdown(),
         WM_WTSSESSION_CHANGE => session_changed(hwnd, wp as u32),
         0x0218 if on_power_broadcast(hwnd, wp) => return 1, // WM_POWERBROADCAST

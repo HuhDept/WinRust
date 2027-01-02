@@ -20,21 +20,31 @@ pub(crate) const CARD_ICON_READY: u32 = WM_APP + 53; // the icon worker finished
 const EXE_CARD_CAP: usize = 128; // more programs than anyone has open; past that they are loaded again
 
 /// `n` cards of `cw` x `ch` in rows that fit `aw` x `ah`: the rows are balanced, a short last row is centered, and the
-/// cards shrink (down to a third) when there are too many. Returns the card rects from (0,0) and the total width / height.
+/// cards shrink uniformly until both width and height fit. Returns the card rects from (0,0) and the total width / height.
 pub(crate) fn grid(n: usize, aw: i32, ah: i32, cw: i32, ch: i32, gap: i32) -> (Vec<RECT>, i32, i32) {
     if n == 0 {
         return (vec![], 0, 0);
     }
+    let (aw, ah) = (aw.max(1), ah.max(1));
     let mut s = 1.0f32;
-    let (w, h, rows, cols) = loop {
-        let (w, h) = ((cw as f32 * s) as i32, (ch as f32 * s) as i32);
+    let (mut w, mut h, rows, cols) = loop {
+        let (w, h) = (((cw as f32 * s) as i32).max(1), ((ch as f32 * s) as i32).max(1));
         let fit = ((aw + gap) / (w + gap)).max(1) as usize;
         let rows = n.div_ceil(fit);
-        if rows as i32 * (h + gap) - gap <= ah || s < 0.35 {
-            break (w, h, rows, n.div_ceil(rows));
+        let cols = n.div_ceil(rows);
+        let (tw, th) = (cols as i32 * (w + gap) - gap, rows as i32 * (h + gap) - gap);
+        if (tw <= aw && th <= ah) || s < 0.12 || (w <= 24 && h <= 18) {
+            break (w, h, rows, cols);
         }
         s *= 0.9;
     };
+    let max_cw = ((aw - (cols as i32 - 1) * gap) / cols as i32).max(1);
+    let max_ch = ((ah - (rows as i32 - 1) * gap) / rows as i32).max(1);
+    if w > max_cw || h > max_ch {
+        let k = (max_cw as f32 / w as f32).min(max_ch as f32 / h as f32);
+        w = ((w as f32 * k) as i32).clamp(1, max_cw);
+        h = ((h as f32 * k) as i32).clamp(1, max_ch);
+    }
     let (tw, th) = (cols as i32 * (w + gap) - gap, rows as i32 * (h + gap) - gap);
     let mut out = Vec::with_capacity(n);
     for r in 0..rows {

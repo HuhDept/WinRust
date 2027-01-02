@@ -135,14 +135,14 @@ pub(crate) fn bar_zorder_flag(raise: bool, capture_active: bool) -> u32 {
     if raise && !capture_active { 0 } else { super::SWP_NOZORDER }
 }
 
-/// Raises a bar window to `HWND_TOPMOST` (Z-order only) unless a screen-capture overlay is currently active.
+/// Raises a bar window into the topmost Z-band (Z-order only) unless a screen-capture overlay is active,
+/// keeping it below an open Alt+Tab switcher.
 pub(crate) unsafe fn raise_bar_topmost(hwnd: super::HWND) {
     if super::capture_overlay_active() {
         return;
     }
-    super::SetWindowPos(
+    crate::switcher::place_bar_topmost(
         hwnd,
-        super::HWND_TOPMOST,
         0,
         0,
         0,
@@ -170,9 +170,8 @@ pub(crate) unsafe fn apply_hide_method(hwnd: super::HWND, method: HideMethod) {
         }
         HideMethod::Topmost => {
             let z = bar_zorder_flag(true, super::capture_overlay_active());
-            super::SetWindowPos(
+            crate::switcher::place_bar_topmost(
                 hwnd,
-                super::HWND_TOPMOST,
                 0,
                 0,
                 0,

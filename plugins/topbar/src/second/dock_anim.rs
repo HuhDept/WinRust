@@ -208,16 +208,17 @@ pub(super) fn home_pos(hwnd: HWND) -> Option<(i32, i32)> {
 
 /// Marks `hwnd` as having presented at least one layered frame on screen.
 pub(super) fn note_painted(hwnd: HWND) {
-    ANIMS.with_borrow_mut(|m| {
-        if let Some(a) = m.get_mut(&(hwnd as isize)) {
-            a.painted_once = true;
-        }
-    });
+    ANIMS.with_borrow_mut(|m| if let Some(a) = m.get_mut(&(hwnd as isize)) { a.painted_once = true; });
 }
 
 /// True while secondary dock `hwnd` is mid-slide or mid-fold.
 pub(crate) fn is_sliding(hwnd: HWND) -> bool {
     ANIMS.with_borrow(|m| m.get(&(hwnd as isize)).is_some_and(|a| a.slide.is_some()))
+}
+
+/// True when secondary dock `hwnd` is currently standing visible or actively revealing toward visible.
+pub(super) unsafe fn target_visible(hwnd: HWND) -> bool {
+    ANIMS.with_borrow(|m| m.get(&(hwnd as isize)).map_or_else(|| IsWindowVisible(hwnd) != 0, |a| a.slide.map_or(a.p > 0.0, |s| s.target > 0.0)))
 }
 
 /// Drives secondary dock `hwnd` toward `show` (smoothly when animation effects are on, immediately when off).
@@ -264,7 +265,7 @@ pub(super) unsafe fn step(hwnd: HWND) {
         }
         if let Some((px, py)) = act.move_to {
             let z = crate::fullscreen::bar_zorder_flag(act.raise, crate::fullscreen::capture_overlay_active());
-            SetWindowPos(hwnd, HWND_TOPMOST, px, py, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | z);
+            crate::switcher::place_bar_topmost(hwnd, px, py, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | z);
         }
         if act.refresh {
             dock::refresh(hwnd);
@@ -289,9 +290,7 @@ pub(super) unsafe fn step(hwnd: HWND) {
 /// Stops any active animation and drops state for a closed or non-dock secondary bar.
 pub(super) unsafe fn forget(hwnd: HWND) {
     KillTimer(hwnd, ANIM_TIMER);
-    ANIMS.with_borrow_mut(|m| {
-        m.remove(&(hwnd as isize));
-    });
+    ANIMS.with_borrow_mut(|m| { m.remove(&(hwnd as isize)); });
     crate::shelf::gone(hwnd as isize);
 }
 
