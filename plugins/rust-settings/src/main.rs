@@ -28,6 +28,7 @@ mod backdrop;
 mod bright;
 mod bt;
 mod chrome;
+mod chrome_classic;
 mod com;
 mod default_apps;
 mod disk;

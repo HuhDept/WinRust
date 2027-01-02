@@ -1,11 +1,6 @@
-//! Win7-style Start menu and tools dropdown: geometry and painting.
-//! Left column: pinned apps + programs (search box at the bottom).
-//! Right column: system links, the split shut-down button (power menu on its arrow) and the footer hint.
-//! Tools dropdown: a narrow horizontal strip of tool icons above the bar (Search, Task View, Recycle Bin, gear).
-//!
-//! The geometry functions return physical pixels of the flyout window. Their `w` and `h` arguments are the panel's
-//! logical size from `size(Kind::Start)`; each vertical position that depends on the panel height uses `h`, so
-//! the search box, the links and the shut-down button stay inside the panel at any height and DPI scale.
+//! Win7-style Start menu (Aero Glass Tier 2 / Aero Opaque Tier 1) and tools dropdown.
+//! Left column: pinned/recent apps or expanded "All Programs" view, toggle bar, and instant search box.
+//! Right column: top B4-inscribed user avatar, system links, split shut-down button, and footer hint.
 
 use super::*;
 use crate::mac::draw_icon;
@@ -14,7 +9,7 @@ use winrust_common::style::Pal;
 /// The panel's width in logical px: wide enough for two columns plus margins.
 pub(crate) const WIN7_W: i32 = 584;
 /// The shortest panel height in logical px. `start_h()` does not go under it while the room allows it.
-pub(crate) const WIN7_MIN_H: i32 = 320;
+pub(crate) const WIN7_MIN_H: i32 = 340;
 /// The tallest panel height in logical px.
 pub(crate) const WIN7_MAX_H: i32 = 560;
 
@@ -28,6 +23,9 @@ const MARGIN: i32 = 24;
 pub(crate) const TOP_MARGIN: i32 = 20;
 /// Height of one row in the left column (pinned item or program row).
 pub(crate) const ROW_H: i32 = 40;
+/// Height of the "All Programs" / "Back" toggle row above the search box.
+const ALL_PROGS_H: i32 = 30;
+const ALL_PROGS_GAP: i32 = 6;
 /// Height of the search box at the bottom of the left column.
 const SEARCH_H: i32 = 40;
 /// Gap between the list area and the search box.
@@ -35,10 +33,15 @@ const SEARCH_GAP: i32 = 8;
 /// Footer strip at the bottom of the panel (hint text).
 const FOOTER_H: i32 = 30;
 const FOOTER_PAD: i32 = 6;
+/// B4-compliant top avatar size inside the right column (strictly within the window bounds).
+const AVATAR_SIZE: i32 = 48;
+/// Username label directly below the right-column avatar.
+const USER_LABEL_GAP: i32 = 4;
+const USER_LABEL_H: i32 = 22;
 /// Height of one link row in the right column.
-const LINK_H: i32 = 34;
-/// Top margin for the links column.
-const LINK_TOP: i32 = 20;
+const LINK_H: i32 = 32;
+/// Top margin for the links column (below the B4-inscribed avatar and username label).
+const LINK_TOP: i32 = TOP_MARGIN + AVATAR_SIZE + USER_LABEL_GAP + USER_LABEL_H + 8;
 /// Height of the shut-down split button at bottom right.
 const SHUTDOWN_H: i32 = 44;
 /// Width of the arrow part of the shut-down button (opens the power menu).
@@ -57,10 +60,17 @@ const TOOL_PAD: i32 = 6;
 mod layout;
 mod paint;
 
-pub(crate) use layout::{list_end, rows_avail, max_scroll, left_row, row_clip, keyboard_rect, search_rect, tools_size, tool_rect, link_rect, link_count, shutdown_main_rect, shutdown_arrow_rect, confirm_rects, power_menu_rect, power_menu_row, power_menu_rows};
+pub(crate) use layout::{
+    all_programs_rect, confirm_rects, keyboard_rect, left_row, link_count, link_rect,
+    list_end, max_scroll, power_menu_rect, power_menu_row, power_menu_rows, row_clip, rows_avail,
+    search_rect, shutdown_arrow_rect, shutdown_main_rect, tool_rect, tools_size,
+};
 pub(crate) use paint::{paint_start_win7, paint_tools};
 #[cfg(test)]
-use layout::{rows_bottom, shutdown_rect};
+use layout::{
+    WIN7_SCRIM, avatar_rect, footer_rect, rows_bottom, shutdown_rect, user_label_rect,
+    win7_start_palette,
+};
 
 #[cfg(test)]
 mod tests {
@@ -77,7 +87,7 @@ mod tests {
     }
 
     #[test]
-    fn search_box_sits_above_the_footer_at_every_height() {
+    fn search_box_and_all_programs_toggle_sit_above_footer_at_every_height() {
         for h in [WIN7_MAX_H, 480, 420, WIN7_MIN_H] {
             let sr = search_rect(h);
             assert_eq!(sr.bottom, sc(h - FOOTER_H - FOOTER_PAD));
@@ -88,6 +98,50 @@ mod tests {
             let kb = keyboard_rect(h);
             assert_eq!(kb.right, sr.right);
             assert_eq!(kb.left, sr.right - sc(KEYBOARD_W));
+
+            let ap = all_programs_rect(h);
+            assert_eq!(ap.left, sr.left);
+            assert_eq!(ap.right, sr.right);
+            assert_eq!(ap.bottom - ap.top, sc(ALL_PROGS_H));
+            assert!(ap.bottom <= sr.top, "All Programs toggle clears search box at {h} px");
+            assert!(sc(rows_bottom(h)) <= ap.top, "app list clears All Programs toggle at {h} px");
+        }
+    }
+
+    #[test]
+    fn avatar_and_user_label_sit_in_right_column_never_bottom_left() {
+        for h in [WIN7_MAX_H, 480, 420, WIN7_MIN_H] {
+            let av = avatar_rect(WIN7_W);
+            let ul = user_label_rect(WIN7_W);
+            let l0 = link_rect(0, WIN7_W);
+            let ft = footer_rect(WIN7_W, h);
+            let sr = search_rect(h);
+            assert!(av.top >= 0, "avatar must never protrude above blur rect (B4)");
+            assert!(av.left >= sc(MARGIN + LEFT_W + GAP));
+            assert!(av.right <= sc(WIN7_W - MARGIN));
+            assert!(ul.left >= sc(MARGIN + LEFT_W + GAP), "user label must be in right column");
+            assert!(ul.right <= sc(WIN7_W - MARGIN));
+            assert!(ul.top >= av.bottom, "user label sits directly below avatar");
+            assert!(ul.bottom <= l0.top, "user label clears first system link");
+            assert!(ul.bottom < sr.top && ul.bottom < ft.top, "user label is not in bottom-left search/footer area");
+        }
+    }
+
+    #[test]
+    fn win7_aero_palette_keeps_dark_blue_right_pane_and_white_left_pane() {
+        use i18n::style::{EraVariant, Style, UserOverrides, resolve};
+        let empty = UserOverrides::default();
+        for ov in [
+            empty.clone(),
+            UserOverrides { era_variant: Some(EraVariant::Win7AeroOpaque), ..Default::default() },
+        ] {
+            let wp = win7_start_palette(&resolve(Style::Win7Classic, &empty, &ov, true));
+            // Dark-blue Aero frame/right column with crisp white text.
+            assert!(wp.frame_rgba.r < 60 && wp.frame_rgba.b > wp.frame_rgba.r);
+            assert_eq!(wp.right_fg, rgb(0xFF, 0xFF, 0xFF));
+            // Pure white left column with pure black text.
+            assert_eq!(wp.left_bg, rgb(0xFF, 0xFF, 0xFF));
+            assert_eq!(wp.left_fg, rgb(0x00, 0x00, 0x00));
         }
     }
 
@@ -174,6 +228,18 @@ mod tests {
         assert!((1..5).contains(&n));
         let menu = power_menu_rect(WIN7_W, h, n);
         assert!(menu.top >= sc(TOP_MARGIN) && menu.bottom <= shutdown_rect(WIN7_W, h).top - sc(6));
+    }
+
+    #[test]
+    fn win7_scrim_over_pure_white_meets_contrast_targets() {
+        use i18n::style::color::{Rgba8, SrgbPremul8, contrast_ratio};
+        let white = Rgba8::opaque(0xFF, 0xFF, 0xFF);
+        let right_dim = Rgba8::opaque(0xDC, 0xEA, 0xF8);
+        let composited = SrgbPremul8::from_rgba(WIN7_SCRIM).over_opaque(white);
+        let white_ratio = contrast_ratio(white, composited);
+        let dim_ratio = contrast_ratio(right_dim, composited);
+        assert!(white_ratio >= 9.0, "white on Win7 scrim over #FFFFFF contrast {white_ratio:.2} < 9.0");
+        assert!(dim_ratio >= 7.5, "right_dim on Win7 scrim over #FFFFFF contrast {dim_ratio:.2} < 7.5");
     }
 
     #[test]

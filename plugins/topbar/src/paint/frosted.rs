@@ -14,14 +14,15 @@ pub(super) fn glow_row(y: i32, ramp: i32, lit: u32, bg: u32, flat: bool) -> u32 
 /// Paints the general bar background over `cr`; `flat` leaves out the glow, the hairline and the light catch.
 pub(super) unsafe fn frosted_layer(dc: HDC, cr: RECT, flat: bool) {
     let h = cr.bottom;
-    let lit = mix(pal().bg, pal().text, 0.045);
+    let p = i18n::style::bar_pal();
+    let lit = mix(p.bg, p.text, 0.045);
     let themed = i18n::style::atmos::current().is_some();
     // The themed backdrop fills every pixel, including at zero grain.
     if !themed && vert() {
-        fill(dc, cr, pal().bg, 0);
+        fill(dc, cr, p.bg, 0);
     } else if !themed {
         for y in 0..h {
-            fill(dc, RECT { left: 0, top: y, right: cr.right, bottom: y + 1 }, glow_row(y, sc(18), lit, pal().bg, flat), 0);
+            fill(dc, RECT { left: 0, top: y, right: cr.right, bottom: y + 1 }, glow_row(y, sc(18), lit, p.bg, flat), 0);
         }
     }
     winrust_common::style::backdrop(dc, cr, sc(100) as f32 / 100.0);
@@ -29,17 +30,17 @@ pub(super) unsafe fn frosted_layer(dc: HDC, cr: RECT, flat: bool) {
         return;
     }
     // the Caelestia bar runs straight into the screen frame
-    if vert() && !winrust_common::style::caelestia() {
+    if vert() && !caelestia_bar() {
         // the hairline faces the windows
         let x = if i18n::style::side() == i18n::style::Side::Left { cr.right - 1 } else { 0 };
-        fill(dc, RECT { left: x, top: 0, right: x + 1, bottom: h }, pal().line, 0);
+        fill(dc, RECT { left: x, top: 0, right: x + 1, bottom: h }, p.line, 0);
     }
     let edge = if at_top() { h - 1 } else { 0 }; // the hairline faces the windows
     if !vert() {
-        fill(dc, RECT { left: 0, top: edge, right: cr.right, bottom: edge + 1 }, pal().line, 0);
+        fill(dc, RECT { left: 0, top: edge, right: cr.right, bottom: edge + 1 }, p.line, 0);
     }
     if !at_top() && !vert() && !themed {
-        fill(dc, RECT { left: 0, top: 1, right: cr.right, bottom: 2 }, mix(pal().bg, pal().text, 0.08), 0);
+        fill(dc, RECT { left: 0, top: 1, right: cr.right, bottom: 2 }, mix(p.bg, p.text, 0.08), 0);
     }
 }
 

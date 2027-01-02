@@ -21,17 +21,13 @@ pub(crate) fn hex(c: u32) -> Color {
     Color::hex(c)
 }
 
-fn colors_path() -> Option<std::path::PathBuf> {
-    std::env::var_os("ProgramData").map(|p| std::path::PathBuf::from(p).join("WinRust").join("colors.txt"))
+pub(crate) fn colorref_to_hex(c: u32) -> u32 {
+    ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF)
 }
 
-/// The accent now in colors.txt, if one is set.
+/// The accent now in custom colours, if one is set (as `0xRRGGBB`).
 fn stored() -> Option<u32> {
-    let t = colors_path().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
-    t.split(['\n', ';'])
-        .filter_map(|l| l.split_once('='))
-        .find(|(k, _)| k.trim() == "accent")
-        .and_then(|(_, v)| u32::from_str_radix(v.trim(), 16).ok())
+    st::custom_colors().and_then(|c| (c[4] != u32::MAX).then(|| colorref_to_hex(c[4])))
 }
 
 /// The accent in use as an index into ACCENTS: blue when unset, past the end for a colour of the user's own.
@@ -154,6 +150,14 @@ mod tests {
         draw(&mut ctx, &mut accent, 0.06, &[Event::Key(Key::Tab)]);
         draw(&mut ctx, &mut accent, 0.08, &[Event::Key(Key::Enter)]);
         assert_eq!(accent, 1);
+    }
+
+    #[test]
+    fn accent_colorref_round_trips_through_colorref_to_hex() {
+        for (i, (_, _, expected)) in ACCENTS.iter().enumerate().skip(1) {
+            let cr = accent_colorref(i).expect("non-default accent must produce a COLORREF");
+            assert_eq!(colorref_to_hex(cr), *expected);
+        }
     }
 }
 

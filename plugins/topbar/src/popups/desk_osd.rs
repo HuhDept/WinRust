@@ -251,7 +251,7 @@ pub(crate) unsafe fn stop_desktop_watch() {
 }
 
 unsafe fn with_desk_font<T>(dc: HDC, op: impl FnOnce() -> T) -> T {
-    let f = CreateFontW(-sc(14), 0, 0, 0, if mac() { 500 } else { 600 }, 0, 0, 0, 1, 0, 0, 5, 0, wide(ui_face()).as_ptr());
+    let f = CreateFontW(-sc(14), 0, 0, 0, if liquid_bar() { 500 } else { 600 }, 0, 0, 0, 1, 0, 0, 5, 0, wide(ui_face()).as_ptr());
     let of = if !f.is_null() { SelectObject(dc, f) } else { null_mut() };
     let out = op();
     if !f.is_null() {

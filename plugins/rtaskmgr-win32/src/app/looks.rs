@@ -20,9 +20,24 @@ fn number(x: impl Hash) -> u64 {
     h.finish()
 }
 
-/// The language and the style. A program that missed the message about a change finds out by itself, at any moment (an
-/// elevated one always misses it); then everything is painted.
-pub type Dress = (winrust_common::Lang, winrust_common::style::Style);
+/// The language, style, corners, native-frame toggle, and resolved palette/variant fingerprint.
+/// A program that missed the broadcast (an elevated one always misses it) detects any change here.
+pub type Dress = (winrust_common::Lang, winrust_common::style::Style, winrust_common::style::CornerMode, bool, u64);
+
+fn theme_fingerprint(r: &winrust_common::style::ResolvedTheme) -> u64 {
+    number((
+        r.light,
+        r.window_chrome as u8,
+        r.era_variant,
+        r.pal.bg,
+        r.pal.line,
+        r.pal.hover,
+        r.pal.active,
+        r.pal.accent,
+        r.pal.text,
+        r.pal.dim,
+    ))
+}
 
 /// The parts of the page with a table. None: it is painted as a whole.
 pub fn looks(ui: &Ui, d: &Data, scale: f64) -> Option<Vec<Look>> {
@@ -66,7 +81,14 @@ fn changed(was: &[Look], now: &[Look]) -> Option<Vec<R>> {
 impl App {
     /// After a refresh: only what looks different is painted.
     pub(super) fn invalidate_changed(&self) {
-        let dress = Some((winrust_common::lang(), winrust_common::style::style()));
+        let resolved = winrust_common::style::resolved();
+        let dress = Some((
+            winrust_common::lang(),
+            resolved.style,
+            resolved.corners,
+            resolved.use_native_window_frame,
+            theme_fingerprint(&resolved),
+        ));
         if self.dress.replace(dress) != dress {
             return self.invalidate();
         }

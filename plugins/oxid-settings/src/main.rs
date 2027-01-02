@@ -22,6 +22,7 @@ mod accent;
 mod bg;
 mod preview;
 mod settings;
+mod theme_bridge;
 
 use accent::{accent_color, hex, logo, read_accent, swatches, wallpaper, write_accent};
 #[cfg(test)]
@@ -44,6 +45,9 @@ struct Glass {
     font: usize,
     icon: usize,
     accent: usize,
+    /// Read-only snapshot of the shared resolved theme (accent, light, corners, font); refreshed at startup and on
+    /// config reload. The drawing path below still uses its own dark/accent values.
+    bridge: theme_bridge::BridgeTheme,
     wall: Option<(u32, u32, Vec<u8>)>,
     wall_id: Option<ImageId>,
     logo_id: Option<ImageId>,
@@ -74,6 +78,7 @@ impl Glass {
             font: 0,
             icon: 0,
             accent: read_accent(),
+            bridge: theme_bridge::read(),
             cfg: st::GLASS_DEFAULT,
             wall: if sync_io { wallpaper() } else { None },
             wall_id: None,
@@ -100,6 +105,7 @@ impl Glass {
 
     /// Shows the settings `cfg` on the pages.
     fn read(&mut self, mut cfg: GlassCfg) {
+        self.bridge = theme_bridge::read(); // refresh point: startup and screen switches re-read the shared theme
         // sizes never set apart yet: shown as the nearest of the ones offered to what the dock has now
         let old = 22.0 + 16.0 * st::icon_size() as f32 / 100.0;
         let height = st::dock_sizes(cfg.icon, cfg.dock, old).1;
@@ -135,6 +141,7 @@ impl Glass {
             return; // the font and the accent are one for all bars
         }
         let _ = st::save_glass(&self.cfg);
+        let _ = st::try_update_overrides(|o| sync_overrides_from_glass(&self.cfg, o));
         if self.font < 3 && st::custom_ui_font().is_some() {
             let _ = st::set_custom_ui_font("");
         } else if font_changed || appearance_changed {
@@ -155,7 +162,7 @@ impl App for Glass {
             st::welcome_seen();
         }
         ctx.theme.dark = true;
-        ctx.theme.accent = accent_color(self.accent);
+        ctx.theme.accent = theme_bridge::drawing_accent(&self.bridge, accent_color(self.accent));
         ctx.theme.reduce_motion = !winrust_common::motion::enabled(); // Windows' animation effects (see rust-glass)
         if let Some((w, h, px)) = self.wall.take() {
             self.wall_size = (w as f32, h as f32);
@@ -174,8 +181,9 @@ impl App for Glass {
             self.wall_id = Some(ctx.add_image(w, h, px));
         }
         let screen = ctx.screen;
+        self.bridge = theme_bridge::read(); // refresh point: the shared theme may have changed while the window is open
         ctx.theme.dark = true;
-        ctx.theme.accent = accent_color(self.accent);
+        ctx.theme.accent = theme_bridge::drawing_accent(&self.bridge, accent_color(self.accent));
         ctx.theme.reduce_motion = !winrust_common::motion::enabled(); // Windows' animation effects (reread while open)
         // the wallpaper, cropped to fill the window
         match self.wall_id {
@@ -231,6 +239,22 @@ impl App for Glass {
     }
 }
 
+
+/// Mirrors bar and Start options from Oxid's `GlassCfg` into shared `UserOverrides`.
+pub(crate) fn sync_overrides_from_glass(cfg: &GlassCfg, o: &mut st::UserOverrides) {
+    o.search_mode = Some(match cfg.search {
+        0 => st::SearchMode::Hidden,
+        1 => st::SearchMode::Pill,
+        _ => st::SearchMode::Icon,
+    });
+    o.float_over_fullscreen = Some(cfg.float);
+    o.dock_shelf = Some(cfg.shelf);
+    o.show_favorites = Some(cfg.favorites);
+    o.show_recent = Some(cfg.recent > 0);
+    o.show_links = Some(cfg.links != 0);
+    o.dock_reserves_space = Some(!cfg.fill);
+    o.corners = Some(if cfg.round == 0 { st::CornerMode::Square } else { st::CornerMode::Round });
+}
 
 /// Resolves whether the preview glass should be dark for the picked appearance (0 = Light, 1 = Dark, 2 = Auto).
 fn appearance_is_dark(appearance: usize, windows_light: bool) -> bool {
@@ -344,5 +368,44 @@ mod accent_tests {
         assert!(appearance_is_dark(1, true));
         assert!(appearance_is_dark(2, false));
         assert!(!appearance_is_dark(2, true));
+    }
+
+    #[test]
+    fn sync_overrides_from_glass_maps_bar_and_start_fields() {
+        let mut cfg = st::GLASS_DEFAULT;
+        cfg.search = 0;
+        cfg.float = true;
+        cfg.shelf = false;
+        cfg.favorites = false;
+        cfg.recent = 0;
+        cfg.links = 0;
+        cfg.fill = true;
+        cfg.round = 0;
+        let mut o = st::UserOverrides::default();
+        sync_overrides_from_glass(&cfg, &mut o);
+        assert_eq!(o.search_mode, Some(st::SearchMode::Hidden));
+        assert_eq!(o.float_over_fullscreen, Some(true));
+        assert_eq!(o.dock_shelf, Some(false));
+        assert_eq!(o.show_favorites, Some(false));
+        assert_eq!(o.show_recent, Some(false));
+        assert_eq!(o.show_links, Some(false));
+        assert_eq!(o.dock_reserves_space, Some(false));
+        assert_eq!(o.corners, Some(st::CornerMode::Square));
+
+        cfg.search = 1;
+        cfg.recent = 6;
+        cfg.links = st::START_LINKS_DEFAULT;
+        cfg.fill = false;
+        cfg.round = 60;
+        sync_overrides_from_glass(&cfg, &mut o);
+        assert_eq!(o.search_mode, Some(st::SearchMode::Pill));
+        assert_eq!(o.show_recent, Some(true));
+        assert_eq!(o.show_links, Some(true));
+        assert_eq!(o.dock_reserves_space, Some(true));
+        assert_eq!(o.corners, Some(st::CornerMode::Round));
+
+        cfg.search = 2;
+        sync_overrides_from_glass(&cfg, &mut o);
+        assert_eq!(o.search_mode, Some(st::SearchMode::Icon));
     }
 }

@@ -85,6 +85,13 @@ pub(super) fn win7_max_scroll() -> i32 {
     win7::max_scroll(h, total)
 }
 
+/// Largest XP Start scroll offset (logical px) for the current rows and the real panel height.
+pub(super) fn xp_max_scroll() -> i32 {
+    let (_, h) = size(Kind::Start);
+    let (_, total) = xp::xp_rows();
+    xp::left_max_scroll(h, total)
+}
+
 
 pub(crate) fn move_to_bar(k: Kind, bar: HWND, top: bool) {
     if is_open(k) {
@@ -192,6 +199,23 @@ pub(super) fn over_bar_x(k: Kind, (left, right): (i32, i32), w: i32, start_left:
     }
 }
 
+/// Physical `(x, y, w, h)` and logical `(lw, lh)` geometry for fullscreen Metro Start on `monitor` (`rcMonitor`),
+/// covering the entire monitor including the taskbar strip.
+pub(super) fn metro_full_geometry(monitor: [i32; 4], scale: f32) -> (i32, i32, i32, i32, i32, i32) {
+    let [ml, mt, mr, mb] = monitor;
+    let sw = (mr - ml).max(1);
+    let sh = (mb - mt).max(1);
+    let s = if scale > 0.0 { scale } else { 1.0 };
+    let lw = ((sw as f32 / s).round() as i32).max(metro::METRO_W);
+    let lh = ((sh as f32 / s).round() as i32).max(metro::METRO_MIN_H);
+    (ml, mt, sw, sh, lw, lh)
+}
+
+/// Whether settling flyout `k` should assert `HWND_TOPMOST` (fullscreen Metro Start must sit above every taskbar).
+pub(super) fn settle_asserts_topmost(k: Kind, metro_full: bool) -> bool {
+    k == Kind::Start && metro_full
+}
+
 pub(super) unsafe fn place_at_bar(k: Kind, bar_hwnd: HWND, bar: RECT, top: bool) {
     let mut mi: MONITORINFO = zeroed();
     mi.cbSize = size_of::<MONITORINFO>() as u32;
@@ -201,6 +225,15 @@ pub(super) unsafe fn place_at_bar(k: Kind, bar_hwnd: HWND, bar: RECT, top: bool)
     let br = [bar.left, bar.top, bar.right, bar.bottom];
     // Start's height comes from the room on this monitor, not on the main one (a taller monitor showed fewer rows)
     BAR_ROOM.set(mon.map_or(0, |m| crate::second::panel_room(m, br, sc(16), edge)));
+    if k == Kind::Start && crate::start_metro_full()
+        && let Some(m) = mon {
+            let (ml, mt, sw, sh, lw, lh) = metro_full_geometry(m, SCALE.get());
+            metro::set_screen_logical(lw, lh);
+            FIN.set((ml, mt));
+            FIN_TOP.set(true);
+            settle(k, ml, mt, sw, sh);
+            return;
+        }
     let (w, h) = (sc(size(k).0), sc(size(k).1));
     // not `opens_at_left`: these bars keep Start with the other buttons when the main one has it alone in the corner
     let start_left = crate::mac_dock() || i18n::style::align_left();
@@ -215,10 +248,12 @@ pub(super) unsafe fn place_at_bar(k: Kind, bar_hwnd: HWND, bar: RECT, top: bool)
 pub(super) unsafe fn settle(k: Kind, x: i32, y: i32, w: i32, h: i32) {
     let hw = FH.get();
     let glass = fly_glass(k); // no slide-in, and the glass has its own corners
-    let rise = if glass { 0 } else { ((1.0 - opening_opacity(now_ms())) * sc(14) as f32) as i32 }; // where the slide-in is now
-    SetWindowPos(hw, null_mut(), x, y + rise, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+    let full = settle_asserts_topmost(k, crate::start_metro_full());
+    let rise = if glass || full { 0 } else { ((1.0 - opening_opacity(now_ms())) * sc(14) as f32) as i32 }; // where the slide-in is now
+    let (after, z) = if full { (HWND_TOPMOST, 0) } else { (null_mut(), SWP_NOZORDER) };
+    SetWindowPos(hw, after, x, y + rise, w, h, z | SWP_NOACTIVATE);
     if !glass {
-        let rgn = if k == Kind::Start && crate::start_win7() { start_region(w, h) } else { CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(winrust_common::style::MENU_CORNER_D), rr(winrust_common::style::MENU_CORNER_D)) };
+        let rgn = if k == Kind::Start && (crate::start_win7() || crate::start_xp()) { start_region(w, h) } else if k == Kind::Start && crate::start_metro() { CreateRectRgn(0, 0, w, h) } else { CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(winrust_common::style::MENU_CORNER_D), rr(winrust_common::style::MENU_CORNER_D)) };
         SetWindowRgn(hw, rgn, 1);
     }
     InvalidateRect(hw, null(), 0);
@@ -292,10 +327,17 @@ pub(super) unsafe fn resize_state_panel(hw: HWND, k: Kind) {
     FIN.set((x, y));
     // the glass does not rise as it fades in, and cuts its own corners (liquid.rs)
     let glass = fly_glass(k);
-    let offset = if glass || !winrust_common::motion::enabled() { 0 } else { ((1.0 - opening_opacity(now_ms())) * sc(14) as f32) as i32 };
+    let offset = if glass || (k == Kind::Start && crate::start_metro_full()) || !winrust_common::motion::enabled() { 0 } else { ((1.0 - opening_opacity(now_ms())) * sc(14) as f32) as i32 };
     SetWindowPos(hw, null_mut(), x, y + offset, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
     if !glass {
-        SetWindowRgn(hw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(winrust_common::style::MENU_CORNER_D), rr(winrust_common::style::MENU_CORNER_D)), 1);
+        let rgn = if k == Kind::Start && (crate::start_win7() || crate::start_xp()) {
+            start_region(w, h)
+        } else if k == Kind::Start && crate::start_metro() {
+            CreateRectRgn(0, 0, w, h)
+        } else {
+            CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(winrust_common::style::MENU_CORNER_D), rr(winrust_common::style::MENU_CORNER_D))
+        };
+        SetWindowRgn(hw, rgn, 1);
     }
 }
 
@@ -315,9 +357,14 @@ pub(super) unsafe fn begin_state_reads(hw: HWND, k: Kind) {
 }
 
 
+/// Pure rule for `flyout_x`'s `start_left`: Start opens at the bar's left edge when `start_left`, `align_left`, or `MacDock` is active.
+pub(super) fn opens_at_left_for(k: Kind, resolved: &i18n::style::ResolvedTheme) -> bool {
+    resolved.start_left || resolved.align_left || (k == Kind::Start && resolved.layout_mode == i18n::style::BarLayoutMode::MacDock)
+}
+
 /// `flyout_x`'s `start_left` for the panel `k`: Start's button is at the bar's left end, as it always is on the Oxid dock.
 pub(super) fn opens_at_left(k: Kind) -> bool {
-    i18n::style::start_left() || i18n::style::align_left() || (k == Kind::Start && crate::mac_dock())
+    opens_at_left_for(k, &i18n::style::resolved_bar())
 }
 
 pub(super) fn flyout_x(k: Kind, w: i32, sw: i32, bar_x: i32, bar_w: i32, start_left: bool, menu_x: i32, margin: i32) -> i32 {
@@ -334,4 +381,31 @@ pub(super) fn flyout_x(k: Kind, w: i32, sw: i32, bar_x: i32, bar_w: i32, start_l
 /// Top of Start beside a side bar: level with the Start button at `button`, but whole on the monitor (`top`..`bottom`).
 pub(super) fn side_start_y(button: i32, h: i32, top: i32, bottom: i32, margin: i32) -> i32 {
     button.min(bottom - h - margin).max(top + margin)
+}
+
+#[cfg(test)]
+mod metro_full_tests {
+    use super::{metro_full_geometry, settle_asserts_topmost};
+    use crate::fly::{Kind, metro};
+
+    #[test]
+    fn metro_fullscreen_covers_full_monitor_including_taskbar_area() {
+        // Primary 1080p monitor at 100% DPI: full rcMonitor (not rcWork cropped by a 48 px taskbar).
+        assert_eq!(metro_full_geometry([0, 0, 1920, 1080], 1.0), (0, 0, 1920, 1080, 1920, 1080));
+        // 150% DPI scaling: physical size stays full monitor, logical size divides by scale.
+        assert_eq!(metro_full_geometry([0, 0, 1920, 1080], 1.5), (0, 0, 1920, 1080, 1280, 720));
+        // Secondary monitors (left of primary with negative X, and right of primary).
+        assert_eq!(metro_full_geometry([-1920, 0, 0, 1080], 1.0), (-1920, 0, 1920, 1080, 1920, 1080));
+        assert_eq!(metro_full_geometry([1920, 120, 4480, 1560], 1.25), (1920, 120, 2560, 1440, 2048, 1152));
+        // Very high DPI / small monitor clamps logical dimensions to Metro minimums.
+        assert_eq!(metro_full_geometry([0, 0, 800, 600], 2.0), (0, 0, 800, 600, metro::METRO_W, metro::METRO_MIN_H));
+    }
+
+    #[test]
+    fn only_fullscreen_metro_start_asserts_topmost_on_settle() {
+        assert!(settle_asserts_topmost(Kind::Start, true));
+        assert!(!settle_asserts_topmost(Kind::Start, false));
+        assert!(!settle_asserts_topmost(Kind::Menu, true));
+        assert!(!settle_asserts_topmost(Kind::Cal, true));
+    }
 }

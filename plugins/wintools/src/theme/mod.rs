@@ -4,11 +4,11 @@ use crate::gui::*;
 use std::cell::{Cell, RefCell};
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::{
-    Graphics::{Dwm::DwmSetWindowAttribute, Gdi::*},
+    Graphics::Gdi::*,
     System::Threading::GetCurrentThreadId,
     UI::Shell::{DefSubclassProc, SetWindowSubclass},
 };
-use winrust_common::style::{self, Style, pal};
+use winrust_common::style::{self, CornerMode, pal};
 
 thread_local! {
     static BG: Cell<(u32, isize)> = const { Cell::new((0, 0)) };
@@ -18,31 +18,27 @@ thread_local! {
 
 /// The interface face of the current style (for hand-painted text drawn with draw::Font).
 pub fn ui_face() -> &'static str {
-    face(style::style())
+    style::ui_face()
 }
 
-/// The interface font of the current style.
+/// The interface font of the current style (from `ResolvedTheme::type_scale`).
 pub fn ui_font() -> HFONT {
     FONT.with(|f| {
         if f.get() == 0 {
-            f.set(font(face(style::style()), 9) as isize);
+            f.set(hfont_for(style::TypographyRole::Body, Some(9)) as isize);
         }
         f.get() as HFONT
     })
 }
 
-fn face(s: Style) -> &'static str {
-    match s {
-        Style::Terminal => "Consolas",
-        Style::Win98 => "Tahoma",
-        _ => "Segoe UI",
-    }
+/// Whether the active resolved theme uses square corners.
+pub fn is_square() -> bool {
+    style::resolved().corners == CornerMode::Square
 }
 
 /// One brush for the colour in use. Menus keep the handle, so it is replaced only when the colour changes:
 /// the old one is not deleted (a handful per style switch), another window may still paint with it.
-fn brush() -> HBRUSH {
-    let colour = pal().bg;
+fn brush_for(colour: u32) -> HBRUSH {
     let (made_for, brush) = BG.get();
     if brush != 0 && made_for == colour {
         return brush as HBRUSH;
@@ -52,15 +48,22 @@ fn brush() -> HBRUSH {
     brush
 }
 
+fn brush() -> HBRUSH {
+    brush_for(style::resolved().extended_palette.window_client.to_colorref().raw())
+}
+
 /// The darker band behind notepad's tabs; the title bar takes it too.
 /// Whether a tab this wide has its closing cross: a narrow one would be little else, so there only the current one has it.
 pub fn tab_cross(width: i32, active: bool) -> bool {
     active || width >= px(70)
 }
 
+fn strip_for(bg: u32, light: bool) -> u32 {
+    crate::anim::mix(bg, 0, if light { 0.06 } else { 0.3 })
+}
+
 pub fn strip() -> u32 {
-    let p = pal();
-    crate::anim::mix(p.bg, 0, if style::style().light() { 0.06 } else { 0.3 })
+    strip_for(pal().bg, style::resolved().light)
 }
 
 /// Popup menus opened by hand get the window colour behind their items.
@@ -82,6 +85,7 @@ pub(super) fn fill(dc: HDC, r: &RECT, colour: u32) {
 
 pub(super) fn label(dc: HDC, s: &str, r: RECT, colour: u32, format: u32) {
     unsafe {
+        let _pol = winrust_common::dwrite::render_policy_scope(Some(role_font_spec(style::TypographyRole::Body).render_policy));
         SetBkMode(dc, TRANSPARENT as i32);
         winrust_common::dwrite::draw_text(dc, s, r, colour, format | DT_SINGLELINE | DT_VCENTER);
     }
@@ -149,7 +153,7 @@ unsafe extern "system" fn style_child(h: HWND, _: LPARAM) -> i32 {
     let mut name = [0u16; 64];
     unsafe { GetClassNameW(h, name.as_mut_ptr(), 64) };
     let class = from_w(&name).to_ascii_lowercase();
-    let theme = match (class.as_str(), style::style().light()) {
+    let theme = match (class.as_str(), style::resolved().light) {
         ("edit" | "combobox", false) => "DarkMode_CFD",
         (_, false) => "DarkMode_Explorer",
         _ => "Explorer",
@@ -193,21 +197,15 @@ unsafe extern "system" fn swap_font(h: HWND, lp: LPARAM) -> i32 {
 
 /// (Re)colours the window, its title bar, menu and controls.
 fn apply(main: HWND) {
-    let p = pal();
-    let dark = !style::style().light() as i32;
+    chrome::apply_frame(main);
     unsafe {
-        // 20 dark title bar, 35 caption colour, 36 caption text (the last two are Windows 11 only, ignored elsewhere)
-        let caption = if GetPropW(main, w("wr-strip").as_ptr()).is_null() { p.bg } else { strip() };
-        for (attr, value) in [(20, dark as u32), (35, caption), (36, p.text)] {
-            DwmSetWindowAttribute(main, attr, (&value as *const u32).cast(), 4);
-        }
         EnumChildWindows(main, Some(style_child), 0);
         let bar = GetMenu(main);
         if !bar.is_null() {
             let mut mi: MENUINFO = std::mem::zeroed();
             mi.cbSize = size_of::<MENUINFO>() as u32;
             mi.fMask = MIM_BACKGROUND | MIM_APPLYTOSUBMENUS;
-            mi.hbrBack = brush();
+            mi.hbrBack = brush_for(chrome::surface_color(main));
             SetMenuInfo(bar, &mi);
             DrawMenuBar(main);
         }
@@ -244,7 +242,9 @@ unsafe extern "system" fn post_restyle(h: HWND, _: LPARAM) -> i32 {
     1
 }
 
+mod chrome;
 mod paint;
+pub use paint::{draw_font, hfont_for, role_font_spec};
 use paint::{cover_menu_line, draw_button, draw_menu, edge_proc, header_proc, measure_menu};
 
 unsafe extern "system" fn window_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _: usize, _: usize) -> LRESULT {
@@ -256,12 +256,16 @@ unsafe extern "system" fn window_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM,
     if (msg == WM_THEMECHANGED || msg == 0x0320 || (msg == WM_SETTINGCHANGE && wp == 0)) && style::refresh_windows_look() {
         unsafe { EnumThreadWindows(GetCurrentThreadId(), Some(post_restyle), 0) };
     }
+    if let Some(r) = unsafe { chrome::handle_message(h, msg, wp, lp) } {
+        return r;
+    }
     unsafe {
         match msg {
             WM_ERASEBKGND => {
                 let mut r: RECT = std::mem::zeroed();
                 GetClientRect(h, &mut r);
-                FillRect(wp as HDC, &r, brush());
+                FillRect(wp as HDC, &r, brush_for(chrome::surface_color(h)));
+                chrome::paint_caption(h, wp as HDC, r.right);
                 return 1;
             }
             WM_CTLCOLOREDIT if is_search(lp as HWND) => {
@@ -271,9 +275,10 @@ unsafe extern "system" fn window_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM,
                 return GetStockObject(DC_BRUSH) as LRESULT;
             }
             WM_CTLCOLOREDIT | WM_CTLCOLORSTATIC | WM_CTLCOLORLISTBOX | WM_CTLCOLORBTN => {
-                SetTextColor(wp as HDC, pal().text);
-                SetBkColor(wp as HDC, pal().bg);
-                return brush() as LRESULT;
+                let surf = chrome::surface_color(h);
+                SetTextColor(wp as HDC, style::resolved().extended_palette.text_primary.to_colorref().raw());
+                SetBkColor(wp as HDC, surf);
+                return brush_for(surf) as LRESULT;
             }
             WM_NCPAINT | WM_NCACTIVATE => {
                 let done = DefSubclassProc(h, msg, wp, lp);
@@ -296,5 +301,23 @@ unsafe extern "system" fn window_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM,
             _ => {}
         }
         DefSubclassProc(h, msg, wp, lp)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ui_face_delegates_to_common_style() {
+        assert_eq!(ui_face(), style::ui_face());
+    }
+
+    #[test]
+    fn strip_darkens_less_in_light_mode_than_dark_mode() {
+        let bg = style::rgb(200, 200, 200);
+        let light_strip = strip_for(bg, true);
+        let dark_strip = strip_for(bg, false);
+        assert!((light_strip & 0xFF) > (dark_strip & 0xFF));
     }
 }

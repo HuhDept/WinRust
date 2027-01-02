@@ -56,9 +56,15 @@ pub struct Theme {
     pub bad: Rgb,
 }
 
+/// Pure check for whether `resolved` locks the window to the Win98 palette.
+pub fn theme_fixed_for(resolved: &winrust_common::style::ResolvedTheme) -> bool {
+    resolved.window_chrome == winrust_common::style::ChromeKind::Win98Bevel
+        && !resolved.allow_app_light_dark_toggle
+}
+
 /// Whether the WinRust Windows 98 style overrides the light / dark choice, which then does nothing (#2771).
 pub fn theme_fixed() -> bool {
-    winrust_common::style::style() == winrust_common::style::Style::Win98
+    theme_fixed_for(&winrust_common::style::resolved())
 }
 
 /// Shown in place of the light / dark choice while `theme_fixed`.
@@ -74,11 +80,13 @@ pub fn current_theme(dark: bool) -> Theme {
 }
 
 pub fn theme(dark: bool) -> Theme {
-    use winrust_common::style::{ALL, PALS, Style};
-    let style = if dark { Style::Win11Dark } else { Style::Win11Light };
-    let p = &PALS[ALL.iter().position(|&s| s == style).unwrap()];
+    use winrust_common::style::{ALL, PALS};
+    let want = if dark { "win11-dark" } else { "win11-light" };
+    let idx = ALL.iter().position(|s| s.name() == want).unwrap();
+    let style = ALL[idx];
+    let p = &PALS[idx];
     let mut t = winrust_common::ui::theme_for(p, style, None, p.bg);
-    t.square = winrust_common::style::style().square();
+    t.square = winrust_common::style::resolved().corners == winrust_common::style::CornerMode::Square;
     resolve(t)
 }
 
@@ -283,5 +291,29 @@ mod tests {
             DeleteObject(bmp as HGDIOBJ);
             DeleteDC(dc);
         }
+    }
+
+    #[test]
+    fn theme_fixed_matches_win98_default_and_honors_overrides() {
+        use winrust_common::style::{ALL, ChromeKind, Style, UserOverrides, resolve};
+        let empty = UserOverrides::default();
+        for s in ALL {
+            let r = resolve(s, &empty, &empty, false);
+            assert_eq!(theme_fixed_for(&r), s == Style::Win98, "preset {s:?}");
+        }
+        let unlocked = resolve(
+            Style::Win98,
+            &empty,
+            &UserOverrides { allow_app_light_dark_toggle: Some(true), ..Default::default() },
+            false,
+        );
+        assert!(!theme_fixed_for(&unlocked));
+        let modern_chrome = resolve(
+            Style::Win98,
+            &empty,
+            &UserOverrides { window_chrome: Some(ChromeKind::Modern), ..Default::default() },
+            false,
+        );
+        assert!(!theme_fixed_for(&modern_chrome));
     }
 }

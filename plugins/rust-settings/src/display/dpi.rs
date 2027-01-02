@@ -10,6 +10,7 @@ pub(crate) unsafe fn changed(hwnd: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
         let dpi = (wp & 0xFFFF) as i32;
         if dpi > 0 {
             APP.with_borrow_mut(|a| a.dpi = dpi);
+            chrome::sync_dpi(dpi as u32);
             refresh_fonts();
             if lp != 0 {
                 let r = *(lp as *const RECT);

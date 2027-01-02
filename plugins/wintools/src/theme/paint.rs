@@ -2,9 +2,87 @@ use super::{MENU, fill, label, strip, tab_cross, ui_font};
 use crate::{draw, gui::*};
 use windows_sys::Win32::{
     Graphics::Gdi::*,
-    UI::Shell::DefSubclassProc,
+    UI::{HiDpi::GetDpiForWindow, Shell::DefSubclassProc},
 };
-use winrust_common::style::{self, pal};
+use winrust_common::{
+    controls::{ButtonStyle, ControlState, PushButtonVisual, layout_push_button, resolve_push_button},
+    dwrite,
+    materials::{ElevationBorderParams, PaintBackend},
+    style::{
+        self, ResolvedTheme, TextRenderPolicy, TypographyRole, font_family_installed, pal,
+        pick_installed_family,
+    },
+    ui_metrics::{PhysPoint, ScaledMetrics, WindowThemeState},
+};
+
+/// Resolved font family, size, weight, and DirectWrite policy for a `TypographyRole`.
+#[derive(Clone, PartialEq, Debug)]
+pub struct RoleFontSpec {
+    pub family: String,
+    pub size_dip: f32,
+    pub weight: u16,
+    pub render_policy: TextRenderPolicy,
+}
+
+/// Pure typography resolution from `ResolvedTheme::type_scale` with pluggable family probe.
+pub fn role_font_spec_with(
+    r: &ResolvedTheme,
+    role: TypographyRole,
+    surface_has_alpha: bool,
+    is_installed: impl Fn(&str) -> bool,
+) -> RoleFontSpec {
+    let st = r.type_scale.style_for(role, surface_has_alpha);
+    RoleFontSpec {
+        family: pick_installed_family(&st, is_installed).to_string(),
+        size_dip: st.size_dip,
+        weight: st.weight,
+        render_policy: st.render_policy,
+    }
+}
+
+/// Resolves `role` from the active `ResolvedTheme::type_scale`.
+pub fn role_font_spec(role: TypographyRole) -> RoleFontSpec {
+    role_font_spec_with(&style::resolved(), role, false, font_family_installed)
+}
+
+/// Creates a hand-painted `draw::Font` driven by `ResolvedTheme::type_scale`.
+pub fn draw_font(role: TypographyRole, pt_override: Option<i32>, weight_override: Option<i32>) -> draw::Font {
+    let spec = role_font_spec(role);
+    let pt = pt_override.unwrap_or_else(|| (spec.size_dip * 0.75).round().max(8.0) as i32);
+    draw::Font::new(&spec.family, pt, weight_override.unwrap_or(spec.weight as i32))
+}
+
+/// Creates a Win32 `HFONT` for child controls driven by `ResolvedTheme::type_scale`.
+pub fn hfont_for(role: TypographyRole, pt_override: Option<i32>) -> HFONT {
+    let spec = role_font_spec(role);
+    let pt = pt_override.unwrap_or_else(|| (spec.size_dip * 0.75).round().max(8.0) as i32);
+    font(&spec.family, pt)
+}
+
+/// Resolves push-button visual tokens (`ControlVisual`, `CornerRadiusClass::Control`, bevel/gloss/elevation).
+pub fn resolve_button_visual(
+    r: &ResolvedTheme,
+    rc: RECT,
+    dpi: u32,
+    state: ControlState,
+    accent: bool,
+) -> PushButtonVisual {
+    let m = ScaledMetrics::compute(&r.geometry, WindowThemeState::new(true, false, dpi.max(96)));
+    let lo = layout_push_button(
+        PhysPoint { x: rc.left, y: rc.top },
+        ((rc.right - rc.left).max(1), (rc.bottom - rc.top).max(1)),
+        &r.geometry,
+        &m,
+    );
+    resolve_push_button(&lo, state, &r.extended_palette, &m, &r.motion, r.window_chrome, PaintBackend::Tier1GdiOpaque, false, accent)
+}
+
+fn paint_elevation_border(dc: HDC, rc: &RECT, elev: ElevationBorderParams) {
+    let (top, bot) = (elev.top_stroke.to_colorref().raw(), elev.bottom_stroke.to_colorref().raw());
+    let band = elev.transition_px.max(1) as i32;
+    fill(dc, &RECT { bottom: rc.top + 1, ..*rc }, top);
+    fill(dc, &RECT { top: (rc.bottom - band).max(rc.top), ..*rc }, bot);
+}
 
 pub(super) fn draw_menu(d: &DRAWITEMSTRUCT) {
     let p = pal();
@@ -49,15 +127,24 @@ pub(super) fn draw_button(c: &NMCUSTOMDRAW) -> Option<LRESULT> {
     if !from_w(&name).eq_ignore_ascii_case("button") || c.dwDrawStage != CDDS_PREPAINT {
         return None;
     }
+    let res = style::resolved();
     let p = pal();
     let h = c.hdr.hwndFrom;
+    let dpi = unsafe { GetDpiForWindow(h) }.max(96);
     let kind = unsafe { GetPropW(h, w("wr-kind").as_ptr()) } as usize;
     let pressed = c.uItemState & CDIS_SELECTED != 0;
-    let level = crate::anim::hover(h, c.uItemState & CDIS_HOT != 0);
+    let disabled = c.uItemState & CDIS_DISABLED != 0;
+    let focused = c.uItemState & CDIS_FOCUS != 0;
+    let hot = c.uItemState & CDIS_HOT != 0;
+    let level = crate::anim::hover(h, hot);
     let active = !unsafe { GetPropW(h, w("wr-active").as_ptr()) }.is_null();
-    let radius = if style::style().square() { 0 } else { px(12) };
+    let state = if disabled { ControlState::Disabled } else if pressed { ControlState::Pressed } else if hot { ControlState::Hover } else if focused { ControlState::Focused } else { ControlState::Rest };
+    let vis = resolve_button_visual(&res, c.rc, dpi, state, kind == KIND_ACCENT);
+    let radius = vis.visual.radius_px * 2;
     let mix = crate::anim::mix;
     let caption = text(h);
+    let body_spec = role_font_spec_with(&res, TypographyRole::Body, false, font_family_installed);
+    let _pol = dwrite::render_policy_scope(Some(body_spec.render_policy));
     unsafe { SelectObject(c.hdc, send(h, WM_GETFONT, 0, 0) as HFONT) };
     match kind {
         KIND_TAB => {
@@ -77,31 +164,45 @@ pub(super) fn draw_button(c: &NMCUSTOMDRAW) -> Option<LRESULT> {
             }
         }
         KIND_FLAT | KIND_FLAT_STRIP => {
-            let base = if kind == KIND_FLAT_STRIP { strip() } else { p.bg };
+            let base = if kind == KIND_FLAT_STRIP { strip() } else { res.extended_palette.window_client.to_colorref().raw() };
             fill(c.hdc, &c.rc, base);
             let t = if pressed { 1.0 } else { level };
             if t > 0.0 {
-                draw::round(c.hdc, &c.rc, radius, mix(base, p.hover, t), None);
+                draw::round(c.hdc, &c.rc, radius, mix(base, vis.visual.bg.to_colorref().raw(), t), None);
             }
-            let ink = if c.uItemState & CDIS_DISABLED != 0 { mix(p.bg, p.text, 0.35) } else { p.text };
+            let ink = if disabled { res.extended_palette.text_disabled.to_colorref().raw() } else { vis.visual.fg.to_colorref().raw() };
             label(c.hdc, &caption, c.rc, ink, DT_CENTER | DT_NOPREFIX);
         }
         KIND_ACCENT => {
-            fill(c.hdc, &c.rc, p.bg);
-            let ink = draw::on(p.accent);
-            draw::round(c.hdc, &c.rc, radius, mix(p.accent, ink, if pressed { 0.25 } else { level * 0.14 }), None);
-            label(c.hdc, &caption, c.rc, ink, DT_CENTER | DT_NOPREFIX);
+            fill(c.hdc, &c.rc, res.extended_palette.window_client.to_colorref().raw());
+            draw::round(c.hdc, &c.rc, radius, vis.visual.bg.to_colorref().raw(), Some(vis.visual.border.to_colorref().raw()));
+            if let Some(elev) = vis.visual.elevation_border {
+                paint_elevation_border(c.hdc, &c.rc, elev);
+            }
+            label(c.hdc, &caption, c.rc, vis.visual.fg.to_colorref().raw(), DT_CENTER | DT_NOPREFIX);
         }
         _ => {
-            let border = if c.uItemState & CDIS_FOCUS != 0 { p.accent } else { p.line };
-            let back = if pressed { p.active } else { mix(p.bg, p.active, level) };
-            let border = if level > 0.0 { mix(border, p.accent, level * 0.6) } else { border };
-            fill(c.hdc, &c.rc, p.bg);
+            let surf = res.extended_palette.window_client.to_colorref().raw();
+            let back = vis.visual.bg.to_colorref().raw();
+            let border = vis.visual.border.to_colorref().raw();
+            fill(c.hdc, &c.rc, surf);
             draw::round(c.hdc, &c.rc, radius, back, Some(border));
-            let ink = if c.uItemState & CDIS_DISABLED != 0 { mix(p.bg, p.text, 0.35) } else { p.text };
-            label(c.hdc, &caption, c.rc, ink, DT_CENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+            if let (Some(lt), Some(dk)) = (vis.bevel_light, vis.bevel_dark) {
+                let (lc, dc_c) = (lt.to_colorref().raw(), dk.to_colorref().raw());
+                fill(c.hdc, &RECT { bottom: c.rc.top + 1, ..c.rc }, lc);
+                fill(c.hdc, &RECT { right: c.rc.left + 1, ..c.rc }, lc);
+                fill(c.hdc, &RECT { top: c.rc.bottom - 1, ..c.rc }, dc_c);
+                fill(c.hdc, &RECT { left: c.rc.right - 1, ..c.rc }, dc_c);
+            } else if vis.style == ButtonStyle::Gloss7 {
+                if let Some(gb) = vis.gloss_top_band {
+                    fill(c.hdc, &RECT { left: gb.left, top: gb.top, right: gb.right, bottom: gb.bottom }, mix(back, 0xFF_FFFF, 0.25));
+                }
+            } else if let Some(elev) = vis.visual.elevation_border {
+                paint_elevation_border(c.hdc, &c.rc, elev);
+            }
+            label(c.hdc, &caption, c.rc, vis.visual.fg.to_colorref().raw(), DT_CENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
             if active {
-                fill(c.hdc, &RECT { left: c.rc.left + px(8), right: c.rc.right - px(8), top: c.rc.bottom - px(3), bottom: c.rc.bottom - px(1) }, p.accent);
+                fill(c.hdc, &RECT { left: c.rc.left + px(8), right: c.rc.right - px(8), top: c.rc.bottom - px(3), bottom: c.rc.bottom - px(1) }, res.extended_palette.accent_ramp.base.to_colorref().raw());
             }
         }
     }
@@ -111,7 +212,7 @@ pub(super) fn draw_button(c: &NMCUSTOMDRAW) -> Option<LRESULT> {
 /// Windows draws a light line under a menu bar, also in a dark window: this takes it away.
 pub(super) fn cover_menu_line(h: HWND) {
     unsafe {
-        if GetMenu(h).is_null() || style::style().light() {
+        if GetMenu(h).is_null() || style::resolved().light {
             return;
         }
         let (mut r, mut at): (RECT, POINT) = (std::mem::zeroed(), std::mem::zeroed());
@@ -127,7 +228,7 @@ pub(super) fn cover_menu_line(h: HWND) {
 /// DarkMode_Explorer has no edge for an edit box or a list box and Windows draws a thick white one: this puts the grey line of the other boxes there.
 pub(super) unsafe extern "system" fn edge_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _: usize, _: usize) -> LRESULT {
     let done = unsafe { DefSubclassProc(h, msg, wp, lp) };
-    if msg == WM_NCPAINT && !style::style().light() && unsafe { GetWindowLongW(h, GWL_EXSTYLE) } as u32 & WS_EX_CLIENTEDGE != 0 {
+    if msg == WM_NCPAINT && !style::resolved().light && unsafe { GetWindowLongW(h, GWL_EXSTYLE) } as u32 & WS_EX_CLIENTEDGE != 0 {
         unsafe {
             let mut r: RECT = std::mem::zeroed();
             GetWindowRect(h, &mut r);
@@ -185,5 +286,61 @@ pub(super) unsafe extern "system" fn header_proc(h: HWND, msg: u32, wp: WPARAM, 
         }
     }
     unsafe { DefSubclassProc(h, msg, wp, lp) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use winrust_common::style::{Style, UserOverrides, resolve};
+
+    #[test]
+    fn wintools_type_scale_resolves_roles_and_policies_per_era() {
+        let empty = UserOverrides::default();
+        let xp = resolve(Style::WinXpClassic, &empty, &empty, true);
+        let xp_title = role_font_spec_with(&xp, TypographyRole::Title, false, |_| true);
+        let xp_body = role_font_spec_with(&xp, TypographyRole::Body, false, |_| true);
+        let xp_mono = role_font_spec_with(&xp, TypographyRole::Mono, false, |_| true);
+        assert_eq!(xp_title.family, "Trebuchet MS");
+        assert_eq!(xp_body.family, "Tahoma");
+        assert_eq!(xp_mono.family, "Consolas");
+        assert_eq!(xp_body.render_policy, TextRenderPolicy::GdiClassic);
+
+        let w11 = resolve(Style::Win11Classic, &empty, &empty, true);
+        let w11_cap = role_font_spec_with(&w11, TypographyRole::Caption, true, |_| true);
+        assert_eq!(w11_cap.family, "Segoe UI Variable");
+        assert_eq!(w11_cap.render_policy, TextRenderPolicy::DirectWriteGrayscale);
+    }
+
+    #[test]
+    fn wintools_button_visual_resolves_era_chrome_and_extended_palette() {
+        let empty = UserOverrides::default();
+        let rc = RECT { left: 0, top: 0, right: 96, bottom: 32 };
+
+        let xp = resolve(Style::WinXpClassic, &empty, &empty, true);
+        let xp_btn = resolve_button_visual(&xp, rc, 96, ControlState::Rest, false);
+        assert_eq!(xp_btn.style, ButtonStyle::Gloss7);
+        assert!(xp_btn.gloss_top_band.is_some());
+
+        let w7 = resolve(Style::Win7Classic, &empty, &empty, true);
+        let w7_btn = resolve_button_visual(&w7, rc, 96, ControlState::Hover, false);
+        assert_eq!(w7_btn.style, ButtonStyle::Gloss7);
+        assert!(w7_btn.gloss_top_band.is_some());
+        assert_eq!(w7_btn.visual.radius_px, 3);
+        assert_eq!(w7_btn.visual.bg, w7.extended_palette.control_hover);
+
+        let w10 = resolve(Style::Win10Classic, &empty, &empty, true);
+        let w10_btn = resolve_button_visual(&w10, rc, 96, ControlState::Pressed, false);
+        assert_eq!(w10_btn.visual.radius_px, 0);
+        assert_eq!(w10_btn.visual.bg, w10.extended_palette.control_pressed);
+
+        let w11 = resolve(Style::Win11Classic, &empty, &empty, true);
+        let w11_btn = resolve_button_visual(&w11, rc, 96, ControlState::Rest, false);
+        assert_eq!(w11_btn.style, ButtonStyle::FlatFluent);
+        assert_eq!(w11_btn.visual.radius_px, 4);
+        assert_eq!(w11_btn.visual.elevation_border.map(|e| e.transition_px), Some(3));
+        let w11_dis = resolve_button_visual(&w11, rc, 96, ControlState::Disabled, false);
+        assert_eq!(w11_dis.visual.bg, w11.extended_palette.control_disabled);
+        assert_eq!(w11_dis.visual.border, w11.extended_palette.stroke_secondary);
+    }
 }
 

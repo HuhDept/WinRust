@@ -2,7 +2,7 @@
 //! canvas background selection, and titlebar metadata formatters.
 use std::path::Path;
 use winrust_common::reg;
-use winrust_common::style::{self, ALL, Pal, PALS, Style, rgb};
+use winrust_common::style::{self, Pal, rgb};
 
 const KEY: &str = r"HKCU\Software\WinRust\PhotoView";
 const SINGLE_INSTANCE: &str = "SingleInstance";
@@ -158,19 +158,15 @@ impl Prefs {
     }
 }
 
-fn builtin_pal(s: Style) -> Pal {
-    PALS[ALL.iter().position(|&x| x == s).unwrap_or(0)]
-}
-
 /// Resolves `(is_dark, palette)` honouring user override or automatic WinRust/Windows theme tracking.
 pub(crate) fn effective_theme(prefs: &Prefs) -> (bool, Pal) {
     match prefs.theme {
-        ThemeMode::Light => (false, builtin_pal(Style::Win11Light)),
-        ThemeMode::Dark => (true, builtin_pal(Style::Win11Dark)),
+        ThemeMode::Light => (false, style::win11_pal(true)),
+        ThemeMode::Dark => (true, style::win11_pal(false)),
         ThemeMode::Auto => {
             if style::following_windows() {
                 let light = style::windows_apps_light();
-                (!light, builtin_pal(if light { Style::Win11Light } else { Style::Win11Dark }))
+                (!light, style::win11_pal(light))
             } else {
                 (!style::style().light(), *style::pal())
             }

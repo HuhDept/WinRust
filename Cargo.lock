@@ -3345,6 +3345,7 @@ dependencies = [
  "windows 0.101.0",
  "windows-core 0.101.0",
  "windows-numerics 0.101.0",
+ "winrust-common",
 ]
 
 [[package]]

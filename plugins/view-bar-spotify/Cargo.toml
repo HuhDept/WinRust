@@ -7,6 +7,7 @@ description = "Now-playing widget for the WinRust taskbar"
 publish = false
 
 [dependencies]
+winrust-common = { path = "../../common" }
 # so a biblioteca oficial da Microsoft: janela, desenho, texto, som e musica ja existem no Windows
 windows-core = "0.101.0"
 windows-numerics = "0.101"

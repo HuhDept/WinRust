@@ -42,6 +42,7 @@ pub unsafe fn finish_text_frame() {
                 *slot = None;
                 return false;
             }
+            apply_render_policy(rt, effective_policy(active_policy(), frame.premul), e.gdi_params.as_ref());
             rt.BeginDraw();
             for item in &frame.labels {
                 rt.PushAxisAlignedClip(&item.clip, windows::Win32::Graphics::Direct2D::D2D1_ANTIALIAS_MODE_ALIASED);

@@ -1,14 +1,10 @@
 use super::history::open_target;
-use crate::{
-    anim,
-    draw::{self, Font},
-    gui::*,
-};
+use crate::{anim, draw::{self, Font}, gui::*, theme};
 use std::cell::RefCell;
 use std::ptr::{null, null_mut};
 use std::time::Instant;
-use windows_sys::Win32::Graphics::{Dwm::DwmSetWindowAttribute, Gdi::*};
-use winrust_common::{style::pal, tr};
+use windows_sys::Win32::Graphics::Gdi::*;
+use winrust_common::{style::{TypographyRole, pal}, tr};
 
 pub(super) const WIDTH: i32 = 364;
 pub(super) const LIFE_MS: f32 = 6500.0;
@@ -58,7 +54,11 @@ pub(super) struct Card {
 thread_local!(static CARD: RefCell<Option<Card>> = const { RefCell::new(None) });
 
 pub(super) fn fonts() -> (Font, Font, Font) {
-    (Font::new("Segoe UI", 11, 600), Font::new("Segoe UI", 10, 400), Font::new("Segoe UI", 9, 400))
+    (
+        theme::draw_font(TypographyRole::BodyStrong, Some(11), Some(600)),
+        theme::draw_font(TypographyRole::Body, Some(10), Some(400)),
+        theme::draw_font(TypographyRole::Caption, Some(9), Some(400)),
+    )
 }
 
 pub(super) fn geometry(body: &str, button: bool) -> Geo {
@@ -104,7 +104,7 @@ pub(super) fn paint_card(dc: HDC, r: RECT, c: &Card) {
         let ink = draw::on(p.accent);
         let fill = if c.hot == Hot::Button { anim::mix(p.accent, ink, 0.14) } else { p.accent };
         draw::round(dc, &b, px(10), fill, None);
-        draw::text(dc, tr!("wintools.open"), b, ink, &Font::new("Segoe UI", 10, 600), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        draw::text(dc, tr!("wintools.open"), b, ink, &theme::draw_font(TypographyRole::BodyStrong, Some(10), Some(600)), DT_CENTER | DT_VCENTER | DT_SINGLELINE);
     }
     // the time left, shrinking; it waits while the pointer is over the card
     let bar = RECT { top: r.bottom - px(3), ..r };
@@ -262,12 +262,11 @@ pub(super) fn toast(title: &str, body: &str, open: Option<String>) {
     }
     let geo = geometry(body, open.is_some());
     let h = window("wintools-toast", title, WIDTH, 100, toast_proc, WS_POPUP, WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED);
-    let p = pal();
-    let rounded = unsafe {
-        let (round, border) = (2u32, p.line);
-        DwmSetWindowAttribute(h, 34, (&border as *const u32).cast(), 4);
-        DwmSetWindowAttribute(h, 33, (&round as *const u32).cast(), 4) == 0
-    };
+    let r = winrust_common::style::resolved();
+    let mut attrs = winrust_common::chrome::lite::chrome_lite_attrs(&r);
+    attrs.border_color = winrust_common::style::ColorRef::from_raw(pal().line);
+    winrust_common::chrome::lite::apply_chrome_lite_attrs(h as isize, &attrs);
+    let rounded = attrs.corner_preference == winrust_common::chrome::lite::DWMWCP_ROUND && winrust_common::windows_build() >= 22000;
     let mut area: RECT = unsafe { std::mem::zeroed() };
     unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, (&mut area as *mut RECT).cast(), 0) };
     let gap = px(12);
