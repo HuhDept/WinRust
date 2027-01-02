@@ -2,10 +2,10 @@
 
 use super::*;
 mod stale;
-pub(super) use stale::{exec_recover_release, recover_stuck_modifiers, track_alt_key, track_win_key};
+pub(super) use stale::{exec_recover_release, live_fg_blocks_synth, recover_stuck_modifiers, track_alt_key, track_win_key};
 pub(crate) use stale::fg_blocks_synth;
 #[cfg(test)]
-pub(super) use stale::{recover_alt_modifiers, should_release_stuck_alt, track_alt_state};
+pub(super) use stale::{reconcile_win_down, recover_alt_modifiers, should_release_stuck_alt, track_alt_state};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct PostMsg { pub(super) hwnd: isize, pub(super) msg: u32, pub(super) wp: usize, pub(super) lp: isize }
@@ -67,6 +67,10 @@ pub(crate) fn init_synth() {
                     run_synth_cmd(
                         cmd,
                         |t| {
+                            if !is_probe && live_fg_blocks_synth() {
+                                record(false, is_probe, suppress_on_fail);
+                                return false;
+                            }
                             let ok = tap_e8(t);
                             if ok && chord_session != 0 { WIN_MASKED_SESSION.store(chord_session, Relaxed); }
                             record(ok, is_probe, suppress_on_fail);
@@ -74,6 +78,10 @@ pub(crate) fn init_synth() {
                         },
                         |vk, ext| {
                             if is_recover { return exec_recover_release(vk, ext); }
+                            if live_fg_blocks_synth() {
+                                record(false, false, suppress_on_fail);
+                                return false;
+                            }
                             let ok = masked_release(vk, ext);
                             record(ok, false, suppress_on_fail);
                             ok
@@ -147,10 +155,16 @@ pub(crate) unsafe fn suppressing_stock_start() -> bool {
     now_ms() <= SUPPRESS_STOCK_START_UNTIL.load(Relaxed)
 }
 
+/// True when `exe_path` belongs to Windows' native Start menu host (`StartMenuExperienceHost.exe`).
+pub(crate) fn is_start_menu_exe(exe_path: &str) -> bool {
+    let file = exe_path.rsplit('\\').next().unwrap_or(exe_path);
+    file.eq_ignore_ascii_case("startmenuexperiencehost.exe")
+}
+
 /// True when `exe_path` belongs to Windows' native Start menu or Search host (Windows 10/11).
 pub(crate) fn is_stock_start_exe(exe_path: &str) -> bool {
     let file = exe_path.rsplit('\\').next().unwrap_or(exe_path);
-    file.eq_ignore_ascii_case("startmenuexperiencehost.exe")
+    is_start_menu_exe(file)
         || file.eq_ignore_ascii_case("searchapp.exe")
         || file.eq_ignore_ascii_case("searchui.exe")
         || file.eq_ignore_ascii_case("searchhost.exe")

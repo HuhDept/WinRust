@@ -54,6 +54,24 @@ pub(in crate::run) fn should_run_recover_release(
     !sendinput_blocked && !remote_fg && !fg_blocked && should_release_stuck_alt(vk, async_down, tracked_down, ctrl_down)
 }
 
+/// Checks whether the live foreground window sits above our UIPI boundary (called off the hook thread).
+pub(in crate::run) unsafe fn live_fg_blocks_synth() -> bool {
+    let fg = GetForegroundWindow();
+    let mut pid = 0u32;
+    if !fg.is_null() { GetWindowThreadProcessId(fg, &mut pid); }
+    fg_blocks_synth(pid)
+}
+
+/// Clears stale `WIN_DOWN` bits on a fresh `Win` key-down when Windows reports those keys up and `topbar` did not
+/// swallow their press (lost release on UAC / Secure Desktop / hook timeout), while keeping genuine auto-repeats
+/// and multi-Win holds intact (#5205).
+pub(in crate::run) fn reconcile_win_down(prev: u8, vk: u32, down: bool, swallowed_win: u8, sys_win: u8) -> u8 {
+    if !down || prev == 0 || !matches!(vk as u16, VK_LWIN | VK_RWIN) {
+        return prev;
+    }
+    prev & (swallowed_win | sys_win)
+}
+
 /// Runs a `RecoverRelease` on `kb-synth`: skips `SendInput` if the key already cleared or was re-pressed, or if
 /// the foreground window blocks `SendInput` / is a remote desktop, and trips `SENDINPUT_BLOCKED` after consecutive
 /// silent drops so UIPI/anti-cheat filters never cause a swallow loop.
@@ -69,10 +87,7 @@ pub(in crate::run) unsafe fn exec_recover_release(vk: u16, ext: bool) -> bool {
     let blocked = SENDINPUT_BLOCKED.load(Relaxed);
     let remote = REMOTE_FG.load(Relaxed);
     let fg_blocked = if !blocked && !remote {
-        let fg = GetForegroundWindow();
-        let mut pid = 0u32;
-        if !fg.is_null() { GetWindowThreadProcessId(fg, &mut pid); }
-        let b = fg_blocks_synth(pid);
+        let b = live_fg_blocks_synth();
         if b { SENDINPUT_BLOCKED.store(true, Relaxed); }
         b
     } else {
@@ -114,9 +129,15 @@ fn note_swallowed_key(vk: u32) {
 /// `own_synth` is true only for topbar's own tagged synthetic events, not external injected input.
 /// Returns `((prev_win, next_win), swallowed)`.
 pub(in crate::run) unsafe fn track_win_key(vk: u32, down: bool, own_synth: bool) -> ((u8, u8), bool) {
-    let prev = WIN_DOWN.load(Relaxed);
+    let raw_prev = WIN_DOWN.load(Relaxed);
+    let prev = if !own_synth && down && raw_prev != 0 && matches!(vk as u16, VK_LWIN | VK_RWIN) {
+        let sys = (GetAsyncKeyState(VK_LWIN as i32) < 0) as u8 | ((GetAsyncKeyState(VK_RWIN as i32) < 0) as u8) << 1;
+        reconcile_win_down(raw_prev, vk, down, SWALLOWED_WIN.load(Relaxed), sys)
+    } else {
+        raw_prev
+    };
     let next = win_down_after(prev, vk, down);
-    if next != prev {
+    if next != raw_prev || prev != raw_prev {
         WIN_DOWN.store(next, Relaxed);
         if vk == b'L' as u32 && down {
             WIN_ALONE.store(false, Relaxed); // Win+L release goes to the Secure Desktop

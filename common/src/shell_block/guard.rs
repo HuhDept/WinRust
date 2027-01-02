@@ -1,6 +1,6 @@
 //! Background WinEvent hook, IFEO registry watcher, and named-mutex coordination for `shell_block::guard_loop`.
 use super::{
-    IFEO_SUBKEY, active_guard_mask, backoff, matches_guard_slot, should_check_window, transition,
+    IFEO_SUBKEY, active_guard_mask, backoff, matches_guard_slot, next_last_pid, should_check_window, transition,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -18,9 +18,9 @@ use windows_sys::Win32::{
     UI::{
         Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent},
         WindowsAndMessaging::{
-            DispatchMessageW, EVENT_OBJECT_CREATE, GetWindowThreadProcessId, KillTimer, MSG, MsgWaitForMultipleObjects,
-            PM_REMOVE, PeekMessageW, QS_ALLINPUT, SetTimer, TranslateMessage, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
-            WM_QUIT, WM_TIMER,
+            DispatchMessageW, EVENT_OBJECT_CREATE, EVENT_SYSTEM_FOREGROUND, GetWindowThreadProcessId, KillTimer, MSG,
+            MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, QS_ALLINPUT, SetTimer, TranslateMessage,
+            WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_QUIT, WM_TIMER,
         },
     },
 };
@@ -56,22 +56,43 @@ fn kill_matching_guarded(build: u32, mask: u8, now: Instant) -> usize {
     killed
 }
 
-unsafe extern "system" fn on_create(_: HWINEVENTHOOK, _: u32, w: HWND, id: i32, child: i32, _: u32, _: u32) {
+fn event_window_pid(w: HWND, id: i32, child: i32) -> Option<(u8, u32)> {
     let mask = ACTIVE_MASK.with(Cell::get);
     if mask == 0 || id != 0 || child != 0 || w.is_null() {
-        return;
+        return None;
     }
     let mut pid = 0u32;
     if unsafe { GetWindowThreadProcessId(w, &mut pid) } == 0 || pid == 0 {
-        return;
+        return None;
     }
-    let prev = LAST_PID.with(|c| c.replace(pid));
+    Some((mask, pid))
+}
+
+unsafe extern "system" fn on_create(_: HWINEVENTHOOK, _: u32, w: HWND, id: i32, child: i32, _: u32, _: u32) {
+    let Some((mask, pid)) = event_window_pid(w, id, child) else { return };
+    let prev = LAST_PID.with(Cell::get);
     if !should_check_window(mask, id, child, pid, prev) {
         return;
     }
     let build = crate::windows_build();
+    let (matched, killed) = match crate::proc::exe_name(pid).and_then(|n| matches_guard_slot(build, mask, &n)) {
+        Some(slot) => {
+            let ok = BACKOFF.with(|b| b.borrow_mut().allow_kill(slot, Instant::now()));
+            if ok {
+                crate::proc::kill(pid);
+            }
+            (true, ok)
+        }
+        None => (false, false),
+    };
+    LAST_PID.with(|c| c.set(next_last_pid(pid, matched, killed)));
+}
+
+unsafe extern "system" fn on_foreground(_: HWINEVENTHOOK, _: u32, w: HWND, id: i32, child: i32, _: u32, _: u32) {
+    let Some((mask, pid)) = event_window_pid(w, id, child) else { return };
+    let build = crate::windows_build();
     if let Some(slot) = crate::proc::exe_name(pid).and_then(|n| matches_guard_slot(build, mask, &n))
-        && BACKOFF.with(|b| b.borrow_mut().allow_kill(slot, Instant::now())) {
+        && BACKOFF.with(|b| b.borrow_mut().allow_foreground_kill(slot, Instant::now())) {
             crate::proc::kill(pid);
         }
 }
@@ -149,13 +170,14 @@ struct GuardRuntime {
     build: u32,
     mask: u8,
     hook: HWINEVENTHOOK,
+    fg_hook: HWINEVENTHOOK,
     sweep_timer: usize,
     followup_timer: usize,
 }
 
 impl GuardRuntime {
     fn new(build: u32) -> Self {
-        Self { build, mask: 0, hook: null_mut(), sweep_timer: 0, followup_timer: 0 }
+        Self { build, mask: 0, hook: null_mut(), fg_hook: null_mut(), sweep_timer: 0, followup_timer: 0 }
     }
 
     fn disarm(&mut self) {
@@ -163,6 +185,10 @@ impl GuardRuntime {
             if !self.hook.is_null() {
                 UnhookWinEvent(self.hook);
                 self.hook = null_mut();
+            }
+            if !self.fg_hook.is_null() {
+                UnhookWinEvent(self.fg_hook);
+                self.fg_hook = null_mut();
             }
             if self.sweep_timer != 0 {
                 KillTimer(null_mut(), self.sweep_timer);
@@ -186,6 +212,7 @@ impl GuardRuntime {
         match diff.hook {
             Some(true) => unsafe {
                 self.hook = SetWinEventHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_CREATE, null_mut(), Some(on_create), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+                self.fg_hook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, null_mut(), Some(on_foreground), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
                 self.sweep_timer = SetTimer(null_mut(), 0, SWEEP_MS, None);
             },
             Some(false) => self.disarm(),

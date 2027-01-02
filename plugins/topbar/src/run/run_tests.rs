@@ -802,11 +802,12 @@ fn win_ctrl_t_and_third_party_win_chords_pass_through_without_explorer() {
     assert!(!should_swallow_win_down(false, false, false));
     assert!(!should_probe_win(true, true, false, false));
 
-    // Lone Win release still opens our Start without Explorer even if SendInput is blocked (no stock Start can double-open).
-    assert_eq!(lone_win_up_action(false, true, true, false, false), WinUpAction::OpenAndSwallow);
-    assert_eq!(lone_win_up_action(false, false, true, true, false), WinUpAction::Pass);
-    assert_eq!(lone_win_up_action(false, true, false, false, false), WinUpAction::OpenAndSwallow);
-    assert_eq!(lone_win_up_action(false, false, false, false, false), WinUpAction::OpenAndPass);
+    // Lone Win release opens our Start and swallows the real release on normal desktop even when SendInput is blocked
+    // (including without Explorer, because ShellAppRuntime / SC_TASKLIST can still open native Start, #5205).
+    assert_eq!(lone_win_up_action(false, true, false, false), WinUpAction::OpenAndSwallow);
+    assert_eq!(lone_win_up_action(false, false, true, false), WinUpAction::Pass);
+    assert_eq!(lone_win_up_action(false, false, false, false), WinUpAction::OpenAndSwallow);
+    assert_eq!(lone_win_up_action(true, false, true, false), WinUpAction::OpenAndSwallow);
 
     // Both Windows/WinRust's 0xE8 key-down and PowerToys/AHK's injected 0xFF key-up/down mark Win as used by a chord.
     assert!(is_win_mask_vk(0xE8, true));
@@ -1147,4 +1148,28 @@ fn external_injected_blocks_elevated_launchers_and_key_input_tags_zero() {
     EXPLORER_UP.store(prev_exp, Relaxed);
     WIN_DOWN.store(prev_win, Relaxed);
     WIN_HELD.store(prev_held, Relaxed);
+}
+
+#[test]
+fn stale_win_down_reconciles_on_fresh_win_press_without_breaking_repeats_or_holds() {
+    use super::synth::reconcile_win_down;
+
+    // Lost LWin release (e.g. UAC / Secure Desktop): sys_win == 0 and not swallowed -> stale bit clears on next Win down.
+    assert_eq!(reconcile_win_down(1, VK_LWIN as u32, true, 0, 0), 0);
+    assert_eq!(reconcile_win_down(1, VK_RWIN as u32, true, 0, 0), 0);
+    assert_eq!(reconcile_win_down(3, VK_LWIN as u32, true, 0, 0), 0);
+
+    // Genuine auto-repeat or other Win key physically held: sys_win confirms the bit, so prev stays set.
+    assert_eq!(reconcile_win_down(1, VK_LWIN as u32, true, 0, 1), 1);
+    assert_eq!(reconcile_win_down(1, VK_RWIN as u32, true, 0, 1), 1);
+    assert_eq!(reconcile_win_down(3, VK_RWIN as u32, true, 0, 2), 2);
+
+    // Swallowed Win down repeat: OS does not see sys_win, so swallowed_win keeps the bit live.
+    assert_eq!(reconcile_win_down(1, VK_LWIN as u32, true, 1, 0), 1);
+    assert_eq!(reconcile_win_down(2, VK_RWIN as u32, true, 2, 0), 2);
+
+    // Non-Win keys, key-ups, and clean state (prev == 0) are unchanged.
+    assert_eq!(reconcile_win_down(0, VK_LWIN as u32, true, 0, 0), 0);
+    assert_eq!(reconcile_win_down(1, VK_LWIN as u32, false, 0, 0), 1);
+    assert_eq!(reconcile_win_down(1, b'A' as u32, true, 0, 0), 1);
 }

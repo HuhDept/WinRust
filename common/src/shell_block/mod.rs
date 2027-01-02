@@ -103,6 +103,27 @@ pub(super) fn active_guard_mask() -> u8 {
     guard_mask_for_build(crate::windows_build(), keep, debugger)
 }
 
+/// Pure check: whether `exe_path` (full path or basename) is currently blocked by WinRust's shell/search IFEO rules.
+pub fn is_exe_blocked_with(
+    build: u32,
+    keep_windows_search: bool,
+    exe_path: &str,
+    get_debugger: impl FnMut(&str) -> Option<String>,
+) -> bool {
+    let file = exe_path.rsplit(['\\', '/']).next().unwrap_or(exe_path);
+    if file.is_empty() {
+        return false;
+    }
+    let mask = guard_mask_for_build(build, keep_windows_search, get_debugger);
+    matches_guard_slot(build, mask, file).is_some()
+}
+
+/// Whether `exe_path` (full path or basename) is currently blocked by WinRust's shell/search IFEO entries.
+pub fn is_exe_blocked(exe_path: &str) -> bool {
+    let keep = crate::reg::get_dword(KEEP_SEARCH_KEY, KEEP_SEARCH_VAL) == Some(1);
+    is_exe_blocked_with(crate::windows_build(), keep, exe_path, debugger)
+}
+
 /// Live bitmask of `SHELL_EXES` currently blocked with our IFEO `Debugger`.
 pub fn blocked_mask() -> u8 {
     mask_from(debugger)
@@ -170,6 +191,12 @@ pub(super) fn transition(prev: u8, next: u8) -> GuardDiff {
 
 pub(super) fn should_check_window(mask: u8, id_object: i32, id_child: i32, pid: u32, last_pid: u32) -> bool {
     mask != 0 && id_object == 0 && id_child == 0 && pid != 0 && pid != last_pid
+}
+
+/// Next cached `LAST_PID` after inspecting `pid` in `on_create`: cache ordinary processes and terminated blocked
+/// processes, but clear to `0` when a blocked process was spared by backoff so later events re-check it (#5205).
+pub(super) fn next_last_pid(pid: u32, matched_blocked: bool, killed: bool) -> u32 {
+    if !matched_blocked || killed { pid } else { 0 }
 }
 
 #[cfg(test)]
@@ -290,6 +317,26 @@ mod tests {
         assert!(!should_check_window(0b0001, 0, 1, 42, 0), "child element event");
         assert!(!should_check_window(0b0001, 0, 0, 0, 0), "pid 0");
         assert!(!should_check_window(0b0001, 0, 0, 42, 42), "consecutive window of same pid");
+        assert_eq!(next_last_pid(42, false, false), 42);
+        assert_eq!(next_last_pid(42, true, true), 42);
+        assert_eq!(next_last_pid(42, true, false), 0, "blocked PID spared by backoff must not poison LAST_PID");
+    }
+
+    #[test]
+    fn is_exe_blocked_matches_full_paths_and_respects_keep_search() {
+        let blocked = |exe: &str| match exe {
+            "StartMenuExperienceHost.exe" => Some(r"C:\Windows\System32\systray.exe".into()),
+            "SearchHost.exe" => Some("cmd.exe /c exit".into()),
+            _ => None,
+        };
+        let start = r"C:\Windows\SystemApps\Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy\StartMenuExperienceHost.exe";
+        let search = r"C:\Windows\SystemApps\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\SearchHost.exe";
+        assert!(is_exe_blocked_with(26300, false, start, blocked));
+        assert!(is_exe_blocked_with(26300, true, start, blocked));
+        assert!(is_exe_blocked_with(26300, false, search, blocked));
+        assert!(!is_exe_blocked_with(26300, true, search, blocked));
+        assert!(!is_exe_blocked_with(26300, false, r"C:\Windows\explorer.exe", blocked));
+        assert!(!is_exe_blocked_with(26300, false, "", blocked));
     }
 
     #[test]

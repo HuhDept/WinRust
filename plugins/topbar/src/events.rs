@@ -75,6 +75,27 @@ unsafe fn center_open_with_once(ev: u32, w: HWND) {
     }
 }
 
+/// Whether a foreground stock Start/Search host window should be pushed away instead of taking focus or
+/// dismissing WinRust's Start flyout (#3770, #5205).
+pub(crate) fn should_dismiss_stock_start(
+    stock_start: bool,
+    start_menu_host: bool,
+    suppressing: bool,
+    own_start_open: bool,
+    launcher_visible: bool,
+    explorer_up: bool,
+    blocked: impl FnOnce() -> bool,
+) -> bool {
+    if !stock_start {
+        return false;
+    }
+    suppressing
+        || own_start_open
+        || launcher_visible
+        || (start_menu_host && !explorer_up)
+        || blocked()
+}
+
 /// Whether a WinEvent should take the taskbar re-hide fast path before regular button filtering or `WIN_DIRTY`.
 pub(crate) fn should_try_taskbar_rehide(has_bar: bool, ev: u32) -> bool {
     has_bar && taskbar::is_taskbar_show_event(ev)
@@ -128,19 +149,24 @@ pub(super) unsafe extern "system" fn win_event(_: windows_sys::Win32::UI::Access
             if pid == windows_sys::Win32::System::Threading::GetCurrentProcessId() { return; }
             crate::menu_dismiss::note_foreground(w);
             // Windows' own Start can still come up over ours when the injected Win mask is lost (an app that just
-            // crashed, a busy input queue). Send it away whenever our Start or launcher is open as well, not only
-            // inside the short suppress window (#3770).
-            if crate::run::is_stock_start(w)
-                && (crate::run::suppressing_stock_start() || fly::is_open(fly::Kind::Start) || {
-                    let l = crate::run::launcher_hwnd();
-                    !l.is_null() && IsWindowVisible(l) != 0
-                })
-            {
-                let launcher = crate::run::launcher_hwnd();
+            // crashed, a busy input queue) or via ShellAppRuntime without Explorer (#3770, #5205). Send it away
+            // whenever our Start/launcher is open, StartMenuExperienceHost is active without Explorer, or IFEO blocks it.
+            let fg_exe = exe_of(w);
+            let launcher = crate::run::launcher_hwnd();
+            let launcher_vis = !launcher.is_null() && IsWindowVisible(launcher) != 0;
+            if should_dismiss_stock_start(
+                crate::run::is_stock_start_exe(&fg_exe),
+                crate::run::is_start_menu_exe(&fg_exe),
+                crate::run::suppressing_stock_start(),
+                fly::is_open(fly::Kind::Start),
+                launcher_vis,
+                EXPLORER_UP.load(Relaxed),
+                || winrust_common::shell_block::is_exe_blocked(&fg_exe),
+            ) {
                 let prev = APP_FG.get();
                 let valid_prev = !prev.is_null() && IsWindow(prev) != 0 && IsWindowVisible(prev) != 0 && !crate::run::is_stock_start(prev);
                 let target = fly::current_hwnd()
-                    .or_else(|| (!launcher.is_null() && IsWindowVisible(launcher) != 0).then_some(launcher))
+                    .or_else(|| launcher_vis.then_some(launcher))
                     .or_else(|| valid_prev.then_some(prev));
                 if let Some(target) = target.filter(|&t| t != w) {
                     crate::run::allow_fg(target);
@@ -309,5 +335,22 @@ mod tests {
             (VK_LWIN, KEYEVENTF_KEYUP | KEYEVENTF_EXTENDEDKEY, SYNTH_TAG),
         ]);
         assert!(build_chord_inputs(&[]).is_empty());
+    }
+
+    #[test]
+    fn stock_start_dismissal_covers_replace_explorer_and_blocked_hosts() {
+        // Non-stock-start windows never trigger dismissal or query IFEO.
+        assert!(!should_dismiss_stock_start(false, false, true, true, true, false, || panic!("must not query")));
+        // StartMenuExperienceHost without Explorer (ReplaceExplorer=1) is always dismissed (#5205).
+        assert!(should_dismiss_stock_start(true, true, false, false, false, false, || false));
+        // Explicitly blocked stock Start/Search host is dismissed even with Explorer running.
+        assert!(should_dismiss_stock_start(true, true, false, false, false, true, || true));
+        assert!(should_dismiss_stock_start(true, false, false, false, false, true, || true));
+        // Unblocked SearchHost with Explorer up and no active suppression/Start/launcher stays untouched.
+        assert!(!should_dismiss_stock_start(true, false, false, false, false, true, || false));
+        // Active suppression, open Start, or visible launcher still dismisses stock Start/Search.
+        assert!(should_dismiss_stock_start(true, false, true, false, false, true, || false));
+        assert!(should_dismiss_stock_start(true, false, false, true, false, true, || false));
+        assert!(should_dismiss_stock_start(true, false, false, false, true, true, || false));
     }
 }

@@ -22,6 +22,16 @@ pub const MAX_RETRIES_IN_WINDOW: u32 = 5;
 /// Window length before a capped or backed-off slot resets back to its initial state.
 pub const RETRY_WINDOW: Duration = Duration::from_secs(300);
 
+/// Short cooldown for foreground kills (`EVENT_SYSTEM_FOREGROUND`), where a blocked UWP process visibly popped open
+/// rather than silently respawning in the background.
+pub const FG_COOLDOWN: Duration = Duration::from_secs(1);
+
+/// Safety cap for foreground kills inside `FG_RETRY_WINDOW` so a pathological focus loop can never spin CPU.
+pub const FG_MAX_RETRIES_IN_WINDOW: u32 = 10;
+
+/// Window length before the foreground kill cap resets.
+pub const FG_RETRY_WINDOW: Duration = Duration::from_secs(60);
+
 #[derive(Clone, Copy, Debug, Default)]
 struct Slot {
     window_start: Option<Instant>,
@@ -35,18 +45,24 @@ impl Slot {
     }
 
     fn expired(&self, now: Instant) -> bool {
-        self.window_start.is_some_and(|start| now.saturating_duration_since(start) >= RETRY_WINDOW)
+        self.expired_after(now, RETRY_WINDOW)
+    }
+
+    fn expired_after(&self, now: Instant, window: Duration) -> bool {
+        self.window_start.is_some_and(|start| now.saturating_duration_since(start) >= window)
     }
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct BackoffTracker {
     slots: [Slot; SLOT_COUNT],
+    fg_slots: [Slot; SLOT_COUNT],
 }
 
 impl BackoffTracker {
     pub const fn new() -> Self {
-        Self { slots: [Slot { window_start: None, next_allowed: None, attempts: 0 }; SLOT_COUNT] }
+        const EMPTY: Slot = Slot { window_start: None, next_allowed: None, attempts: 0 };
+        Self { slots: [EMPTY; SLOT_COUNT], fg_slots: [EMPTY; SLOT_COUNT] }
     }
 
     /// Returns `true` if `slot` may be terminated at `now`, recording the attempt and advancing its cooldown.
@@ -77,8 +93,34 @@ impl BackoffTracker {
         !s.expired(now) && s.attempts >= MAX_RETRIES_IN_WINDOW
     }
 
+    /// Returns `true` if a visibly activated foreground process in `slot` may be terminated at `now`.
+    /// Uses an independent short cooldown (`FG_COOLDOWN`) and safety cap (`FG_MAX_RETRIES_IN_WINDOW` per `FG_RETRY_WINDOW`)
+    /// so a blocked UWP Start/Widgets/Search host that pops into foreground is ended even while background respawn backoff
+    /// is cooling down or capped (#5205).
+    pub fn allow_foreground_kill(&mut self, slot: usize, now: Instant) -> bool {
+        let Some(s) = self.fg_slots.get_mut(slot) else { return false };
+        if s.expired_after(now, FG_RETRY_WINDOW) {
+            s.reset();
+        }
+        if s.attempts >= FG_MAX_RETRIES_IN_WINDOW {
+            return false;
+        }
+        if s.next_allowed.is_some_and(|next| now < next) {
+            return false;
+        }
+        if s.window_start.is_none() {
+            s.window_start = Some(now);
+        }
+        s.attempts += 1;
+        s.next_allowed = Some(now + FG_COOLDOWN);
+        true
+    }
+
     pub fn reset_slot(&mut self, slot: usize) {
         if let Some(s) = self.slots.get_mut(slot) {
+            s.reset();
+        }
+        if let Some(s) = self.fg_slots.get_mut(slot) {
             s.reset();
         }
     }
@@ -89,6 +131,7 @@ impl BackoffTracker {
         for i in 0..SLOT_COUNT {
             if cleared & (1 << i) != 0 {
                 self.slots[i].reset();
+                self.fg_slots[i].reset();
             }
         }
     }
@@ -154,5 +197,37 @@ mod tests {
 
         // Out-of-range slot is safely ignored.
         assert!(!tracker.allow_kill(SLOT_COUNT, t0));
+        assert!(!tracker.allow_foreground_kill(SLOT_COUNT, t0));
+    }
+
+    #[test]
+    fn foreground_kill_bypasses_background_cap_with_own_cooldown_and_cap() {
+        let mut tracker = BackoffTracker::new();
+        let t0 = Instant::now();
+
+        // Exhaust the background retry cap (5 kills across escalating cooldowns).
+        for step in [0u64, 2, 7, 22, 82] {
+            assert!(tracker.allow_kill(0, t0 + Duration::from_secs(step)));
+        }
+        assert!(tracker.is_capped(0, t0 + Duration::from_secs(82)));
+        assert!(!tracker.allow_kill(0, t0 + Duration::from_secs(90)));
+
+        // Foreground activation is still allowed immediately despite background cap, throttled by 1 s cooldown.
+        let fg0 = t0 + Duration::from_secs(90);
+        assert!(tracker.allow_foreground_kill(0, fg0));
+        assert!(!tracker.allow_foreground_kill(0, fg0 + Duration::from_millis(500)));
+        assert!(tracker.allow_foreground_kill(0, fg0 + FG_COOLDOWN));
+
+        // Exhaust the remaining foreground cap (10 total in 60 s).
+        for i in 2..FG_MAX_RETRIES_IN_WINDOW {
+            assert!(tracker.allow_foreground_kill(0, fg0 + Duration::from_secs(u64::from(i))));
+        }
+        assert!(!tracker.allow_foreground_kill(0, fg0 + Duration::from_secs(30)));
+        assert!(tracker.allow_foreground_kill(0, fg0 + FG_RETRY_WINDOW));
+
+        // Clearing the slot bit resets foreground state as well.
+        assert!(!tracker.allow_foreground_kill(0, fg0 + FG_RETRY_WINDOW));
+        tracker.reset_cleared(0b0001, 0);
+        assert!(tracker.allow_foreground_kill(0, fg0 + FG_RETRY_WINDOW));
     }
 }

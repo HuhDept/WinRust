@@ -244,7 +244,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                     }
                 } else if SWALLOWED_WIN.fetch_and(!win_bit, Relaxed) & win_bit != 0 {
                     if WIN_ALONE.swap(false, Relaxed)
-                        && lone_win_up_action(true, false, EXPLORER_UP.load(Relaxed), FULLSCREEN.load(Relaxed), false) != WinUpAction::Pass
+                        && lone_win_up_action(true, false, FULLSCREEN.load(Relaxed), false) != WinUpAction::Pass
                     {
                         note_suppress(false);
                         start_key::release();
@@ -254,20 +254,15 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 } else if WIN_ALONE.swap(false, Relaxed) {
                     // A lone Win *release* is what opens Windows' own Start. Swallow the real release and hand the shell
                     // an E8 and then a synthetic Win-up when kb-synth can send; if SendInput is blocked on a normal desktop
-                    // (e.g. elevated foreground window), still swallow the orphan release and open our Start instead of
-                    // leaking it to Explorer. Fullscreen games keep the pass-through exception when SendInput is blocked.
-                    let explorer_up = EXPLORER_UP.load(Relaxed);
+                    // (with Explorer or ReplaceExplorer/ShellAppRuntime, #5205), still swallow the orphan release and open
+                    // our Start instead of leaking it to Windows. Fullscreen games keep the pass-through exception when blocked.
                     let fullscreen = FULLSCREEN.load(Relaxed);
                     let queued = queue_release(k.vkCode as u16, true);
-                    match lone_win_up_action(false, queued, explorer_up, fullscreen, false) {
+                    match lone_win_up_action(false, queued, fullscreen, false) {
                         WinUpAction::OpenAndSwallow => {
                             note_suppress(queued);
                             start_key::release();
                             return 1;
-                        }
-                        WinUpAction::OpenAndPass => {
-                            note_suppress(queued);
-                            start_key::release();
                         }
                         WinUpAction::Pass => {
                             note_suppress(false);

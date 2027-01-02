@@ -4,6 +4,44 @@
 use super::*;
 
 const DOUBLE_TAP_MS: u32 = 300;
+const TASKLIST_DEDUP_MS: u64 = 400;
+
+static LAST_START_POST: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TasklistAction {
+    /// Explorer is running: leave `SC_TASKLIST` / `HSHELL_TASKMAN` to Explorer.
+    Pass,
+    /// Explorer is absent and WinRust Start was just triggered: consume without double-toggling.
+    Swallow,
+    /// Explorer is absent and Start was not just triggered: consume and toggle WinRust Start.
+    OpenAndSwallow,
+}
+
+/// Decides how `WM_SYSCOMMAND(SC_TASKLIST)` and `HSHELL_TASKMAN` are handled on the bar / `Shell_TrayWnd` host (#5205).
+pub(crate) fn tasklist_action(explorer_up: bool, now: u64, last_start_ms: u64) -> TasklistAction {
+    if explorer_up {
+        return TasklistAction::Pass;
+    }
+    if last_start_ms != 0 && now.saturating_sub(last_start_ms) < TASKLIST_DEDUP_MS {
+        TasklistAction::Swallow
+    } else {
+        TasklistAction::OpenAndSwallow
+    }
+}
+
+pub(crate) unsafe fn note_start_handled() {
+    LAST_START_POST.store(now_ms(), Relaxed);
+}
+
+pub(crate) unsafe fn on_tasklist(explorer_up: bool) -> TasklistAction {
+    let now = now_ms();
+    let act = tasklist_action(explorer_up, now, LAST_START_POST.load(Relaxed));
+    if act == TasklistAction::OpenAndSwallow {
+        LAST_START_POST.store(now, Relaxed);
+    }
+    act
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Tap {
@@ -48,6 +86,7 @@ impl Tap {
 }
 
 unsafe fn open() {
+    LAST_START_POST.store(now_ms(), Relaxed);
     PostMessageW(BAR.load(Relaxed) as HWND, WIN_START, 0, 0);
 }
 
@@ -134,5 +173,15 @@ mod tests {
         assert!(first.due(7, 400));
         assert_eq!(first.press(400), Tap::Idle);
         assert!(!Tap::Idle.due(7, 401));
+    }
+
+    #[test]
+    fn tasklist_consumes_without_explorer_and_deduplicates_recent_start() {
+        assert_eq!(tasklist_action(true, 1000, 0), TasklistAction::Pass);
+        assert_eq!(tasklist_action(true, 1000, 950), TasklistAction::Pass);
+        assert_eq!(tasklist_action(false, 1000, 0), TasklistAction::OpenAndSwallow);
+        assert_eq!(tasklist_action(false, 1100, 1000), TasklistAction::Swallow);
+        assert_eq!(tasklist_action(false, 1399, 1000), TasklistAction::Swallow);
+        assert_eq!(tasklist_action(false, 1400, 1000), TasklistAction::OpenAndSwallow);
     }
 }
