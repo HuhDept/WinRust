@@ -1,15 +1,29 @@
-//! The picked day's reminders in the calendar: a few fit under the month, the wheel goes through the others.
+//! The picked day's reminders and events (`ics`) in the calendar: a few fit under the month, the wheel goes through the others.
 use super::*;
 use crate::rem::Rem;
+
+/// A row under the month.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Line {
+    Event(Option<i32>, String), // from a calendar by link: its minute of the day (None: all day) and its title
+    Rem(Rem),
+}
+
+/// Events of the whole day first, then both kinds by their time.
+fn merged(events: Vec<(Option<i32>, String)>, rems: Vec<Rem>) -> Vec<Line> {
+    let mut v: Vec<Line> = events.into_iter().map(|(at, title)| Line::Event(at, title)).chain(rems.into_iter().map(Line::Rem)).collect();
+    v.sort_by_key(|l| match l { Line::Event(at, _) => *at, Line::Rem(r) => Some(r.at.3 * 60 + r.at.4) });
+    v
+}
 
 thread_local! {
     static FIRST: Cell<usize> = const { Cell::new(0) }; // the topmost one in view
     static WHEEL: Cell<i32> = const { Cell::new(0) }; // what is left of a notch: a touchpad sends many small parts of one
-    static LAST: RefCell<((i32, i32, i32), Vec<Rem>)> = RefCell::default(); // the day and its reminders the last time
+    static LAST: RefCell<((i32, i32, i32), Vec<Line>)> = RefCell::default(); // the day and its reminders the last time
 }
 
 /// Where the view starts: as before on the same day, with one that was just added in view; another day starts at the top.
-fn start(first: usize, before: Option<&[Rem]>, now: &[Rem]) -> usize {
+fn start<T: PartialEq>(first: usize, before: Option<&[T]>, now: &[T]) -> usize {
     let Some(before) = before else { return 0 };
     let added = (now.len() > before.len()).then(|| now.iter().position(|r| !before.contains(r))).flatten();
     let first = added.map_or(first, |i| first.clamp((i + 1).saturating_sub(REM_ROWS), i));
@@ -22,9 +36,9 @@ pub(super) fn reset() {
     LAST.take();
 }
 
-/// The reminders of `day` in view, how many come before them, and how many the day has.
-pub(super) fn in_view(day: (i32, i32, i32)) -> (Vec<Rem>, usize, usize) {
-    let all = crate::rem::on_day(day);
+/// The rows of `day` in view, how many come before them, and how many the day has.
+pub(super) fn in_view(day: (i32, i32, i32)) -> (Vec<Line>, usize, usize) {
+    let all = merged(crate::ics::on_day(day), crate::rem::on_day(day));
     let first = LAST.with_borrow(|(d, last)| start(FIRST.get(), (*d == day).then_some(last.as_slice()), &all));
     FIRST.set(first);
     let (rows, total) = (all.iter().skip(first).take(REM_ROWS).cloned().collect(), all.len());
@@ -55,7 +69,7 @@ pub(super) unsafe fn wheel(hw: HWND, mut pt: POINT, delta: i16) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{REM_ROWS, Rem, start};
+    use super::{Line, REM_ROWS, Rem, merged, start};
 
     fn day(n: usize) -> Vec<Rem> {
         (0..n).map(|i| Rem { at: (2026, 12, 25, 8 + i as i32, 0), text: i.to_string(), every: crate::rem::Every::Once }).collect()
@@ -69,6 +83,13 @@ mod tests {
         assert_eq!(start(2, None, &all), 0);
         assert_eq!(start(2, Some(&all), &all[..REM_ROWS + 1]), 1); // one was deleted
         assert_eq!(start(2, Some(&all), &all[..1]), 0);
+    }
+
+    #[test]
+    fn events_and_reminders_stand_in_the_order_of_the_day() {
+        let rems = day(2); // 8:00 and 9:00
+        let v = merged(vec![(None, "Holiday".into()), (Some(8 * 60 + 30), "Call".into())], rems.clone());
+        assert_eq!(v, [Line::Event(None, "Holiday".into()), Line::Rem(rems[0].clone()), Line::Event(Some(510), "Call".into()), Line::Rem(rems[1].clone())]);
     }
 
     #[test]

@@ -36,7 +36,7 @@ fn unpack(mut b: &[u8]) -> Option<Vec<Entry>> {
 }
 
 /// Encrypts or decrypts for the current user, without ever showing a window.
-fn crypt(data: &[u8], protect: bool) -> Option<Vec<u8>> {
+pub(crate) fn crypt(data: &[u8], protect: bool) -> Option<Vec<u8>> {
     let input = CRYPT_INTEGER_BLOB { cbData: data.len().try_into().ok()?, pbData: data.as_ptr() as *mut u8 };
     let mut out = CRYPT_INTEGER_BLOB { cbData: 0, pbData: null_mut() };
     unsafe {

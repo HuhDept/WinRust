@@ -2,7 +2,7 @@
 //! Never attaches credentials or Authorization headers on any hop.
 use super::DevError;
 use super::winhttp::{
-    DownloadStep, classify_download_response, is_redirect_status, open_request, parse_https_url,
+    DownloadStep, ParsedUrl, classify_download_response, is_redirect_status, open_request, parse_https_url,
     query_status_and_headers, read_body_to_writer,
 };
 use super::MAX_REDIRECTS;
@@ -52,9 +52,46 @@ pub fn get_public_dev_bytes(url: &str, max_bytes: u64) -> Result<Vec<u8>, DevErr
     Ok(buf)
 }
 
+/// A file from any `https://` address the user gave, without credentials. A redirect may lead to another host, but not out of https.
+pub fn get_https(url: &str, max_bytes: u64) -> Result<Vec<u8>, DevError> {
+    let mut current = parse_https_url(url)?;
+    for _ in 0..=MAX_REDIRECTS {
+        let (_s, _c, req) = unsafe { open_request(&current, &[], None)? };
+        let (status, headers) = unsafe { query_status_and_headers(req.0)? };
+        if is_redirect_status(status) {
+            current = redirect_target(&current, &headers)?;
+            continue;
+        }
+        if status != 200 { return Err(DevError::Network(format!("HTTP {status}"))); }
+        let mut body = Vec::new();
+        unsafe { read_body_to_writer(req.0, max_bytes, &mut body)? };
+        return Ok(body);
+    }
+    Err(DevError::InvalidRedirect("too many redirects".into()))
+}
+
+/// `Location` may leave the host out.
+fn redirect_target(from: &ParsedUrl, headers: &[(String, String)]) -> Result<ParsedUrl, DevError> {
+    let to = headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("location")).map(|(_, v)| v.as_str()).unwrap_or_default();
+    if to.starts_with('/') && !to.starts_with("//") {
+        parse_https_url(&format!("https://{}:{}{to}", from.host, from.port))
+    } else {
+        parse_https_url(to)
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::is_allowed_dev_release_url;
+    use super::{is_allowed_dev_release_url, parse_https_url, redirect_target};
+
+    #[test]
+    fn a_redirect_stays_on_https() {
+        let from = parse_https_url("https://a.example/x.ics").unwrap();
+        let to = |v: &str| redirect_target(&from, &[("location".into(), v.into())]).ok().map(|u| (u.host, u.path_and_query));
+        assert_eq!(to("/y.ics"), Some(("a.example".into(), "/y.ics".into())));
+        assert_eq!(to("https://b.example/z"), Some(("b.example".into(), "/z".into())));
+        assert!(to("http://a.example/x.ics").is_none() && to("//b.example/z").is_none() && redirect_target(&from, &[]).is_err());
+    }
 
     #[test]
     fn public_dev_url_allowlist_pins_repo_and_dev_tag() {

@@ -89,7 +89,7 @@ pub(super) unsafe fn run_panel_act(a: Act, rect: RECT, x: i32) {
             rem_commit();
         }
         Act::RemDel(i) => {
-            if let Some(r) = calendar_page().reminders.0.get(i) {
+            if let Some(rem_rows::Line::Rem(r)) = calendar_page().reminders.0.get(i) {
                 crate::rem::remove(r);
             }
         }

@@ -66,7 +66,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
             if cm.show_rem {
                 if !REM_PAST.get() { v.push((rem_every(w), Act::RemEvery)); }
                 v.push((rem_add(w), Act::RemAdd));
-                v.extend((0..page.reminders.0.len()).map(|i| (rem_del(w, i as i32), Act::RemDel(i))));
+                v.extend(page.reminders.0.iter().enumerate().filter(|(_, l)| matches!(l, rem_rows::Line::Rem(_))).map(|(i, _)| (rem_del(w, i as i32), Act::RemDel(i))));
             }
             if cm.show_notifs
                 && let Some(list) = page.notes.as_ref().filter(|l| !l.is_empty()) {

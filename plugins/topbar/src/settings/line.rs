@@ -77,7 +77,7 @@ impl Line {
 
     fn paste(&mut self, pasted: &str, mode: Option<FieldMode>, limit: usize) {
         let add = match mode {
-            Some(FieldMode::Import) => pasted.chars().filter(|c| !c.is_whitespace() && !c.is_control()).collect(),
+            Some(FieldMode::Import | FieldMode::Calendar) => pasted.chars().filter(|c| !c.is_whitespace() && !c.is_control()).collect(),
             _ => pasted.replace(['\t', '\r', '\n'], " "),
         };
         if add.chars().any(|c| !c.is_control()) {

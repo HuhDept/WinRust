@@ -7,6 +7,7 @@ pub(super) enum FieldMode {
     Import,
     Rename(usize),
     ShotPrefix,
+    Calendar, // the link of a calendar
 }
 
 /// The one text box open in the settings window, drawn in its row (no pop-up window).
@@ -109,6 +110,7 @@ unsafe fn field_commit(h: HWND) {
         FieldMode::Import => import_code(&text),
         FieldMode::ShotPrefix => screenshots::save_prefix(&text),
         FieldMode::Rename(k) => rename_look(k, &text),
+        FieldMode::Calendar => crate::ics::add(&text),
     };
     match res {
         Ok(()) => FIELD.with(|f| *f.borrow_mut() = None),
@@ -125,7 +127,7 @@ unsafe fn field_commit(h: HWND) {
 /// None denotes the search box. Inline fields keep their own paste rules and limits.
 fn with_line<R>(op: impl FnOnce(&mut Line, Option<FieldMode>, usize) -> R) -> R {
     FIELD.with_borrow_mut(|field| match field {
-        Some(f) => op(&mut f.line, Some(f.mode), if f.mode == FieldMode::Import { 1024 } else { 60 }),
+        Some(f) => op(&mut f.line, Some(f.mode), if matches!(f.mode, FieldMode::Import | FieldMode::Calendar) { 1024 } else { 60 }),
         None => Q.with_borrow_mut(|q| op(q, None, 64)),
     })
 }

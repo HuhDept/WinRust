@@ -147,6 +147,7 @@ pub(crate) use layout::clamp_to_work;
 mod pack;
 mod panel;
 mod saved;
+pub(crate) use saved::crypt;
 mod search;
 pub use search::hook_key;
 mod store;

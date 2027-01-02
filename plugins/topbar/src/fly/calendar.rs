@@ -203,7 +203,7 @@ pub(super) struct CalendarPage {
     pub(super) marks: u32,
     pub(super) days: Vec<crate::days::Day>, // the shown month's marked days (topbar-days.txt)
     pub(super) picked_day: Option<crate::days::Day>,
-    pub(super) reminders: (Vec<crate::rem::Rem>, usize, usize), // `rem_rows::in_view`
+    pub(super) reminders: (Vec<rem_rows::Line>, usize, usize), // `rem_rows::in_view`
     pub(super) notes: Option<Vec<crate::notif::Note>>,
     pub(super) first: usize,
     pub(super) total: usize,
@@ -283,7 +283,7 @@ pub(super) fn refresh_calendar() -> bool {
     let next = CalendarPage {
         month, today: cal_today(), picked, mini, layout: (cm.clock_h, cm.show_rem, cm.show_notifs, cm.total_h), scale: sc(96),
         every: REM_EVERY.get(),
-        marks: if !cm.show_rem && !mini { 0 } else { crate::rem::marked_days(month) },
+        marks: if !cm.show_rem && !mini { 0 } else { crate::rem::marked_days(month) | crate::ics::marked_days(month) },
         days: crate::days::of_month(month),
         picked_day: crate::days::on(picked),
         reminders: if !cm.show_rem { Default::default() } else { rem_rows::in_view(picked) },
