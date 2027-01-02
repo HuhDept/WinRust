@@ -152,33 +152,32 @@ pub(super) fn spawn_apply(hwnd: HWND, st: Arc<Mutex<State>>, version: String) {
     post(h);
 
     // Smooth single progress bar while downloading, verifying, swapping, and applying components.
+    // Never mark rows as Updated until `update::autoupdate` actually succeeds, so a failed download
+    // does not leave components falsely shown as updated before timing out.
     let done_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let df = done_flag.clone();
     let st_anim = st.clone();
     let comps_anim = comps.clone();
     thread::spawn(move || {
-        let total = comps_anim.len().max(1);
         let mut pct: u8 = 5;
-        let mut cur_idx: usize = 0;
-        while !df.load(Relaxed) && pct < 92 {
-            thread::sleep(std::time::Duration::from_millis(380));
+        {
+            let mut s = st_anim.lock().unwrap();
+            if !df.load(Relaxed) {
+                for &(id, _) in &comps_anim {
+                    s.row_state.insert(id, RowBadge::Updating);
+                }
+            }
+        }
+        post(h);
+        while !df.load(Relaxed) && pct < 90 {
+            thread::sleep(std::time::Duration::from_millis(450));
             if df.load(Relaxed) { break; }
-            pct = (pct + 4).min(92);
-            let target_idx = ((pct as usize) * total / 100).min(total - 1);
+            let step = if pct < 60 { 3 } else if pct < 80 { 2 } else { 1 };
+            pct = (pct + step).min(90);
             let mut s = st_anim.lock().unwrap();
             // Re-check after locking so a completed update cannot be overwritten with RowBadge::Updating.
             if df.load(Relaxed) { break; }
             s.prog_pct = pct;
-            // no component found: the update goes on, only the bar moves
-            let Some(&(id, label)) = comps_anim.get(target_idx) else { drop(s); post(h); continue };
-            if target_idx != cur_idx {
-                for &(prev_id, _) in comps_anim.iter().take(target_idx) {
-                    s.row_state.insert(prev_id, RowBadge::Updated);
-                }
-                cur_idx = target_idx;
-            }
-            s.row_state.insert(id, RowBadge::Updating);
-            s.prog_label = trf!("installer.updating_2", target_idx + 1, label = label, total = total);
             drop(s);
             post(h);
         }

@@ -162,13 +162,50 @@ fn parse_manifest_http_response(ok: bool, stdout: &str, stderr: &str) -> Result<
     parse_manifest_version(body).ok_or_else(|| friendly_update_error(if !body.trim().is_empty() { body } else { "invalid manifest response" }))
 }
 
+/// Arguments for downloading a release asset over HTTPS with explicit connect and stall timeouts so a
+/// blackholed route or stalled proxy stream triggers `--retry` instead of hanging until `--max-time`.
+pub fn release_download_curl_args(dst: &std::path::Path, url: &str) -> Vec<String> {
+    vec![
+        // -q first: the .curlrc of the user would be read with our rights, and it can name a file to write
+        "-q".into(),
+        "-sSL".into(),
+        "--proto".into(), "=https".into(),
+        "--proto-redir".into(), "=https".into(),
+        "--connect-timeout".into(), "20".into(),
+        "--speed-limit".into(), "1024".into(),
+        "--speed-time".into(), "30".into(),
+        "--retry".into(), "2".into(),
+        "--retry-connrefused".into(),
+        "--max-time".into(), "600".into(),
+        "-w".into(), "%{http_code}".into(),
+        "-o".into(), dst.to_string_lossy().into_owned(),
+        url.into(),
+    ]
+}
+
+fn manifest_curl_args(url: &str) -> [&str; 16] {
+    [
+        "-q",
+        "-sSL",
+        "--proto", "=https",
+        "--proto-redir", "=https",
+        "--connect-timeout", "10",
+        "--retry", "1",
+        "--retry-connrefused",
+        "--max-time", "15",
+        "-w",
+        "\n__HTTP__%{http_code}",
+        url,
+    ]
+}
+
 /// Fetches the latest Stable release version from the arch-specific manifest over stdout (no temp files or state writes).
 pub fn latest_stable_version() -> Result<String, String> {
     use std::os::windows::process::CommandExt;
     let Some((manifest_name, _)) = stable_manifest_names() else { return Err(no_release_for_cpu()); };
     let url = format!("{RELEASE_BASE}/latest/download/{manifest_name}");
     let out = std::process::Command::new(crate::launch::system_program("curl.exe"))
-        .args(["-sSL", "--retry", "1", "--max-time", "15", "-w", "\n__HTTP__%{http_code}", &url])
+        .args(manifest_curl_args(&url))
         .args(crate::proxy::curl_args())
         .creation_flags(0x0800_0000).output().map_err(|e| friendly_update_error(&e.to_string()))?;
     parse_manifest_http_response(out.status.success(), &String::from_utf8_lossy(&out.stdout), &String::from_utf8_lossy(&out.stderr))
@@ -208,5 +245,35 @@ pub fn is_fullscreen_or_busy() -> bool {
     }
     // 2 = QUNS_BUSY, 3 = QUNS_RUNNING_D3D_FULL_SCREEN, 4 = QUNS_PRESENTATION_MODE
     matches!(state, 2..=4)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{manifest_curl_args, release_download_curl_args};
+    use std::path::Path;
+
+    #[test]
+    fn manifest_curl_args_enforce_https_and_connect_timeout() {
+        let args = manifest_curl_args("https://example.test/manifest.txt");
+        assert_eq!(args[0], "-q");
+        assert!(args.windows(2).any(|w| w == ["--proto", "=https"]));
+        assert!(args.windows(2).any(|w| w == ["--proto-redir", "=https"]));
+        assert!(args.windows(2).any(|w| w == ["--connect-timeout", "10"]));
+        assert!(args.contains(&"--retry-connrefused"));
+        assert_eq!(args.last().copied(), Some("https://example.test/manifest.txt"));
+    }
+
+    #[test]
+    fn release_download_curl_args_enforce_https_and_stall_timeouts() {
+        let args = release_download_curl_args(Path::new(r"C:\Temp\WinRust.exe"), "https://example.test/WinRust.exe");
+        assert_eq!(args.first().map(String::as_str), Some("-q"), "-q must be first to disable .curlrc");
+        assert!(args.windows(2).any(|w| w == ["--proto", "=https"]));
+        assert!(args.windows(2).any(|w| w == ["--proto-redir", "=https"]));
+        assert!(args.windows(2).any(|w| w == ["--connect-timeout", "20"]));
+        assert!(args.windows(2).any(|w| w == ["--speed-limit", "1024"]));
+        assert!(args.windows(2).any(|w| w == ["--speed-time", "30"]));
+        assert!(args.iter().any(|a| a == "--retry-connrefused"));
+        assert_eq!(args.last().map(String::as_str), Some("https://example.test/WinRust.exe"));
+    }
 }
 

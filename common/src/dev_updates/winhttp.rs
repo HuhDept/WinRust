@@ -5,6 +5,7 @@ use std::io::Write;
 use std::ptr::{null, null_mut};
 
 const WINHTTP_ACCESS_TYPE_DEFAULT_PROXY: u32 = 0;
+const WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY: u32 = 4;
 const WINHTTP_FLAG_SECURE: u32 = 0x0080_0000;
 const WINHTTP_OPTION_DISABLE_FEATURE: u32 = 63;
 const WINHTTP_DISABLE_REDIRECTS: u32 = 0x0000_0002;
@@ -167,7 +168,11 @@ pub(super) unsafe fn query_status_and_headers(req: *mut c_void) -> Result<(u16, 
 pub(super) unsafe fn open_request(url: &ParsedUrl, extra_headers: &[&str], token: Option<&Token>) -> Result<(Handle, Handle, Handle), DevError> {
     unsafe {
         let agent = wide("winrust-dev-updater/1.0");
-        let session = Handle(WinHttpOpen(agent.as_ptr(), WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, null(), null(), 0));
+        // Prefer AUTOMATIC_PROXY (Win8.1+) so Windows Settings system proxy / PAC are honored; fall back to DEFAULT_PROXY.
+        let mut session = Handle(WinHttpOpen(agent.as_ptr(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, null(), null(), 0));
+        if session.0.is_null() {
+            session = Handle(WinHttpOpen(agent.as_ptr(), WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, null(), null(), 0));
+        }
         if session.0.is_null() { return Err(last_err("WinHttpOpen")); }
         WinHttpSetTimeouts(session.0, 10_000, 15_000, 30_000, 120_000);
         let host = wide(&url.host);

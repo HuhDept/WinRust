@@ -7,9 +7,14 @@ pub fn curl_args() -> Vec<String> {
     if ["HTTPS_PROXY", "ALL_PROXY"].iter().any(|v| std::env::var_os(v).is_some_and(|v| !v.is_empty())) {
         return vec![]; // curl reads these itself
     }
-    // the update task runs as SYSTEM: the settings are the signed-in user's
-    let server = if crate::launch::elevated() { crate::launch::as_user(server).flatten() } else { server() };
+    // the update task runs as SYSTEM: the settings are the signed-in user's;
+    // when elevated under a user account without a borrowable session token, fall back to the caller's HKCU
+    let server = resolve_server(crate::launch::elevated(), || crate::launch::as_user(server).flatten(), server);
     server.as_deref().and_then(for_https).map_or(vec![], |p| vec!["--proxy".into(), p])
+}
+
+fn resolve_server(elevated: bool, as_user_fn: impl FnOnce() -> Option<String>, current_fn: impl FnOnce() -> Option<String>) -> Option<String> {
+    if elevated { as_user_fn().or_else(current_fn) } else { current_fn() }
 }
 
 /// `ProxyServer` of the user this thread works for, when the proxy is on.
@@ -45,7 +50,7 @@ fn for_https(server: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::for_https;
+    use super::{for_https, resolve_server};
 
     #[test]
     fn the_proxy_for_https_is_found() {
@@ -63,5 +68,12 @@ mod tests {
         for s in ["", " ; ", "http=a:1", "https=", "user@host:1", "a:1\"-o"] {
             assert_eq!(for_https(s), None, "{s}");
         }
+    }
+
+    #[test]
+    fn elevated_lookup_falls_back_to_current_user_when_impersonation_unavailable() {
+        assert_eq!(resolve_server(true, || Some("127.0.0.1:7890".into()), || Some("127.0.0.1:9999".into())).as_deref(), Some("127.0.0.1:7890"));
+        assert_eq!(resolve_server(true, || None, || Some("127.0.0.1:7897".into())).as_deref(), Some("127.0.0.1:7897"));
+        assert_eq!(resolve_server(false, || panic!("unelevated must not impersonate"), || Some("127.0.0.1:7897".into())).as_deref(), Some("127.0.0.1:7897"));
     }
 }

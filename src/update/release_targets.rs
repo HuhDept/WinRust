@@ -114,8 +114,7 @@ pub(super) struct CurlTransport;
 impl ReleaseTransport for CurlTransport {
     fn fetch(&self, url: &str, dst: &Path) -> Result<(), String> {
         let o = Command::new(i18n::launch::system_program("curl.exe"))
-            // -q first: the .curlrc of the user would be read with our rights, and it can name a file to write
-            .args(["-q", "-sSL", "--proto", "=https", "--proto-redir", "=https", "--retry", "2", "--max-time", "600", "-w", "%{http_code}", "-o", &dst.to_string_lossy(), url])
+            .args(i18n::install::release_download_curl_args(dst, url))
             .args(i18n::proxy::curl_args())
             .creation_flags(0x0800_0000)
             .output()
