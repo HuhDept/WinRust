@@ -307,6 +307,31 @@ fn real_itaskbarlist3_imagelist_and_destroyed_icons_work_on_isolated_desktop() {
         }
 
         let to_hwnd = |h: HWND| windows::Win32::Foundation::HWND(h);
+        // The caller can destroy its overlay as soon as the COM call returns.
+        use windows::Win32::UI::{Shell::TBPF_NORMAL, WindowsAndMessaging::HICON as WinIcon};
+        let overlay = make_argb_icon(0xFF33_66AA);
+        tbl.SetOverlayIcon(to_hwnd(discord), WinIcon(overlay), windows::core::w!("test")).unwrap();
+        DestroyIcon(overlay);
+        assert_eq!(icon_bottom_pixel(crate::overlay_for(&[discord])), Some(0xFF33_66AA));
+        tbl.SetOverlayIcon(to_hwnd(discord), WinIcon::default(), windows::core::PCWSTR::null()).unwrap();
+        assert!(crate::overlay_for(&[discord]).is_null());
+
+        // Progress carries only scalar values. Both posts must reach the original
+        // tray in order, even though the task band now runs on a different thread.
+        use crate::progress::{SET_STATE, SET_VALUE};
+        tbl.SetProgressState(to_hwnd(spotify), TBPF_NORMAL).unwrap();
+        tbl.SetProgressValue(to_hwnd(spotify), 1, 2).unwrap();
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        for expected in [SET_STATE, SET_VALUE] {
+            let mut msg: MSG = zeroed();
+            while PeekMessageW(&mut msg, tray, SET_VALUE, SET_STATE, PM_REMOVE) == 0 {
+                assert!(std::time::Instant::now() < until, "progress did not reach the tray");
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            assert_eq!((msg.message, msg.wParam as HWND), (expected, spotify));
+            DispatchMessageW(&msg);
+        }
+
         // Call ITaskbarList3::ThumbBarSetImageList (vtable slot 17) directly so no extra windows feature is needed.
         let set_imagelist = |hwnd: HWND, il: HANDLE| -> i32 {
             let vtbl = *(tbl.as_raw() as *const *const usize);
