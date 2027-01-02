@@ -1,29 +1,37 @@
-use super::*; use super::pick::chosen; use super::inflate::{bad, inflate}; use super::names::decode_name; use super::write::{U32_MAX, from_dos, set_mtime}; use std::{fs, io::{self, BufWriter, Read, Seek, SeekFrom}, path::{Component, Path, PathBuf}, time::{UNIX_EPOCH}};
+use super::*;
+use super::inflate::bad;
+use super::names::decode_name;
+use super::write::{U32_MAX, from_dos};
+use std::{
+    borrow::Cow,
+    fs,
+    io::{self, Read, Seek, SeekFrom},
+    path::{Component, Path, PathBuf},
+    time::UNIX_EPOCH,
+};
 // ---------- ZIP container: reading ----------
 
-use std::borrow::Cow;
-
 pub(super) struct Entry {
-    time: (u16, u16),
-    method: u16,
-    flags: u16,
-    crc: u32,
-    csize: u64,
+    pub(super) time: (u16, u16),
+    pub(super) method: u16,
+    pub(super) flags: u16,
+    pub(super) crc: u32,
+    pub(super) csize: u64,
     pub(super) usize: u64,
-    offset: u64,
+    pub(super) offset: u64,
 }
 
-fn u16_at(b: &[u8], i: usize) -> u16 {
+pub(super) fn u16_at(b: &[u8], i: usize) -> u16 {
     u16::from_le_bytes([b[i], b[i + 1]])
 }
-fn u32_at(b: &[u8], i: usize) -> u32 {
+pub(super) fn u32_at(b: &[u8], i: usize) -> u32 {
     u32::from_le_bytes(b[i..i + 4].try_into().unwrap())
 }
 fn u64_at(b: &[u8], i: usize) -> u64 {
     u64::from_le_bytes(b[i..i + 8].try_into().unwrap())
 }
 
-fn read_at<F: Read + Seek>(f: &mut F, pos: u64, n: usize) -> io::Result<Vec<u8>> {
+pub(super) fn read_at<F: Read + Seek>(f: &mut F, pos: u64, n: usize) -> io::Result<Vec<u8>> {
     f.seek(SeekFrom::Start(pos))?;
     let mut v = vec![0; n];
     f.read_exact(&mut v)?;
@@ -169,106 +177,4 @@ pub fn split_zip(p: &Path) -> Option<(PathBuf, String)> {
 /// A DOS time as FILETIME ticks (what the file list sorts and shows); 0 for none.
 pub fn dos_to_filetime(t: (u16, u16)) -> u64 {
     from_dos(t).and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs() * 10_000_000 + 116_444_736_000_000_000)
-}
-
-/// Unpacks the archive into `out` (created) and gives files and folders their stored times. Stops at the first bad entry.
-/// `total` is told the unpacked size of everything up front; `step` the bytes written in each step (false = stop, "cancelled").
-pub fn extract(archive: &Path, out: &Path, total: impl FnOnce(u64), step: impl FnMut(u64) -> bool) -> Result<(), String> {
-    extract_where(archive, out, None, total, step)
-}
-
-/// Only the entries under the given archive paths (files or folders, '/' separated): each lands in `out` under its own name,
-/// with the path above it cut off. Used to take a few things out of an archive that is browsed like a folder.
-pub fn extract_some(archive: &Path, names: &[String], out: &Path) -> Result<(), String> {
-    extract_some_with(archive, names, out, |_| {}, |_| true)
-}
-
-/// `extract_some` with progress: `total` gets the unpacked size once, `step` every chunk (false cancels).
-pub fn extract_some_with(archive: &Path, names: &[String], out: &Path, total: impl FnOnce(u64), step: impl FnMut(u64) -> bool) -> Result<(), String> {
-    if !super::browse::is_zip(archive) {
-        return if super::browse::is_7z(archive) {
-            super::browse::extract_some_7z(archive, names, out, total, step)
-        } else {
-            super::browse::extract_some_tar_rar(archive, names, out, total, step)
-        };
-    }
-    extract_where(archive, out, Some(names), total, step)
-}
-
-fn extract_where(archive: &Path, out: &Path, names: Option<&[String]>, total: impl FnOnce(u64), step: impl FnMut(u64) -> bool) -> Result<(), String> {
-    let mut made = Made::default();
-    let r = unpack(archive, out, names, total, step, &mut made);
-    if r.as_ref().is_err_and(|e| e == "cancelled") { made.remove(); }
-    r
-}
-
-fn unpack(archive: &Path, out: &Path, names: Option<&[String]>, total: impl FnOnce(u64), mut step: impl FnMut(u64) -> bool, made: &mut Made) -> Result<(), String> {
-    let mut f = fs::File::open(archive).map_err(|e| e.to_string())?;
-    let mut entries = vec![];
-    chosen(&mut f, names, |name, e| entries.push((name, e))).map_err(|e| e.to_string())?;
-    made.add(out);
-    fs::create_dir_all(out).map_err(|e| e.to_string())?;
-    total(entries.iter().map(|(_, e)| e.usize).sum());
-    let mut dirs = vec![];
-    let mark = super::mark::of(archive);
-    for (name, e) in entries {
-        let Some(path) = safe_path(out, &name)? else { continue };
-        if name.ends_with('/') || name.ends_with('\\') {
-            made.add(&path);
-            fs::create_dir_all(&path).map_err(|x| format!("{name}: {x}"))?;
-            dirs.push((path, from_dos(e.time)));
-            continue;
-        }
-        if e.flags & 1 != 0 {
-            return Err(format!("{name}: {}", winrust_common::tr!("rust_explorer.encrypted_entries_are_not_supported")));
-        }
-        let ctx = |x: io::Error| if x.kind() == io::ErrorKind::Interrupted { "cancelled".to_string() } else { format!("{name}: {x}") };
-        let lh = read_at(&mut f, e.offset, 30).map_err(ctx)?;
-        if u32_at(&lh, 0) != 0x0403_4b50 {
-            return Err(format!("{name}: {}", winrust_common::tr!("rust_explorer.broken_local_header")));
-        }
-        let data = e.offset + 30 + u16_at(&lh, 26) as u64 + u16_at(&lh, 28) as u64;
-        f.seek(SeekFrom::Start(data)).map_err(ctx)?;
-        let path = unused(path);
-        made.add(&path);
-        if let Some(d) = path.parent() {
-            fs::create_dir_all(d).map_err(ctx)?;
-        }
-        let mut w = BufWriter::with_capacity(1 << 20, fs::File::create(&path).map_err(ctx)?);
-        if let Some(m) = &mark { super::mark::put(&path, m); } // before set_modified: it changes the time
-        let src = io::BufReader::with_capacity(1 << 16, (&mut f).take(e.csize));
-        let (crc, size) = match e.method {
-            0 => {
-                let mut src = src;
-                let (mut crc, mut n, mut buf) = (0u32, 0u64, vec![0u8; 1 << 16]);
-                loop {
-                    let k = src.read(&mut buf).map_err(ctx)?;
-                    if k == 0 {
-                        break;
-                    }
-                    crc = crc32(crc, &buf[..k]);
-                    n += k as u64;
-                    w.write_all(&buf[..k]).map_err(ctx)?;
-                    if !step(k as u64) {
-                        return Err("cancelled".into());
-                    }
-                }
-                (crc, n)
-            }
-            8 => inflate(src, &mut w, &mut step).map_err(ctx)?,
-            m => return Err(format!("{name}: {}", winrust_common::trf!("rust_explorer.compression_method_is_not_supported", m = m))),
-        };
-        let file = w.into_inner().map_err(|x| ctx(x.into_error()))?;
-        if let Some(t) = from_dos(e.time) {
-            let _ = file.set_modified(t);
-        }
-        drop(file);
-        if crc != e.crc || size != e.usize {
-            return Err(format!("{name}: {}", winrust_common::tr!("rust_explorer.the_data_is_damaged_checksum_or_size_dif")));
-        }
-    }
-    for (p, t) in dirs.into_iter().rev().filter_map(|(p, t)| Some((p, t?))) {
-        set_mtime(&p, t); // last and deepest first: writing into a folder changes its time
-    }
-    Ok(())
 }

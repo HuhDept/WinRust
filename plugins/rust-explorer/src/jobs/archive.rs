@@ -151,6 +151,7 @@ pub fn extract(h: isize, archives: Vec<(PathBuf, PathBuf)>) -> bool {
 pub fn extract_names(h: isize, archive: PathBuf, names: Vec<String>, out: PathBuf) -> bool {
     let what = trf!("rust_explorer.extracting", archive.file_name().unwrap_or_default().to_string_lossy());
     spawn(h, what, move |p| {
+        foreground_io(); // as in extract_with
         p.set_current(&archive);
         let r = crate::zipx::extract_some_with(&archive, &names, &out, |t| _ = p.total_bytes.fetch_add(t, Relaxed), |n| { p.bytes.fetch_add(n, Relaxed); p.wait() });
         if r.is_err() && p.cancelled() { return Ok(JobProduct::None); }
@@ -163,6 +164,7 @@ pub fn extract_names(h: isize, archive: PathBuf, names: Vec<String>, out: PathBu
 pub fn take_out(h: isize, archive: PathBuf, names: Vec<String>, out: PathBuf, open: bool) -> bool {
     let what = trf!("rust_explorer.extracting", archive.file_name().unwrap_or_default().to_string_lossy());
     spawn(h, what, move |p| {
+        foreground_io(); // as in extract_with
         p.set_current(&archive);
         let r = crate::zipx::extract_some_with(&archive, &names, &out, |t| _ = p.total_bytes.fetch_add(t, Relaxed), |n| { p.bytes.fetch_add(n, Relaxed); p.wait() });
         if r.is_err() { let _ = fs::remove_dir_all(&out); } // made just now, for this
@@ -190,6 +192,8 @@ pub(super) fn extract_one(archive: &Path, out: &Path) -> Result<(), String> {
 }
 
 fn extract_with(archive: &Path, out: &Path, p: &Progress) -> Result<(), String> {
+    // Background mode puts every access behind all other programs': with many small files that took most of the time.
+    foreground_io();
     if !p.wait() { return Err(tr!("rust_explorer.cancelled").to_string()); }
     if tar_rar::stem(archive).is_some() { return tar_rar::extract(archive, out, p); }
     let is7z = archive.extension().is_some_and(|e| e.eq_ignore_ascii_case("7z"));
@@ -249,6 +253,17 @@ mod tests {
         }
         drop(archive);
         fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn unpacking_leaves_background_mode() {
+        use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN};
+        std::thread::spawn(|| {
+            background_io(); // as every job's thread
+            assert!(extract_one(Path::new("no such.zip"), Path::new("nowhere")).is_err());
+            // Windows refuses to enter background mode twice
+            assert!(unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) } != 0, "still in background mode");
+        }).join().unwrap();
     }
 
     #[test]

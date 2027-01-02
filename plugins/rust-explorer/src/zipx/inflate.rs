@@ -1,254 +1,227 @@
 use super::*;
-use super::deflate::{FLUSH_AT};
-use super::huffman::{WIN};
-use std::{io::{self, Read, Write}};
+use super::huffman::WIN;
+use super::inflate_table::{Bits, DIST, END, Input, LITERAL, LITLEN, STOP, SUB, Table, read_dynamic_tables, value};
+use std::io::{self, Read, Write};
 
 // ---------- inflate ----------
+//
+// Made to check as little as possible for each byte. One table entry gives a whole symbol with its extra bits, the input comes
+// in eight bytes at a time and matches are copied in steps of 16. Both buffers therefore have room behind them: what was read
+// past the end of the input (zeros) or written past the end of a match does not count.
 
-struct Bits<R: Read> {
-    r: R,
-    buf: Box<[u8; 1 << 16]>,
-    pos: usize,
-    len: usize,
-    acc: u64,
-    n: u32,
+/// How much is unpacked before it is written out, after the 32 KB a match can reach back.
+pub(super) const OUT: usize = WIN + (1 << 19);
+/// The most that one turn of the decoding loop adds: two literals and the longest match, rounded up to whole steps.
+const OUT_ROOM: usize = 2 + 258 + 3 * STEP;
+const STEP: usize = 16;
+pub(super) const IN: usize = 1 << 16;
+/// One turn reads at most 22 bytes on, and may start 7 behind the end.
+pub(super) const IN_ROOM: usize = 64;
+
+pub(super) fn eof() -> io::Error {
+    io::Error::new(io::ErrorKind::UnexpectedEof, winrust_common::tr!("rust_explorer.compressed_data_ends_too_early"))
 }
 
-fn eof() -> io::Error {
-    io::Error::new(io::ErrorKind::UnexpectedEof, winrust_common::tr!("rust_explorer.compressed_data_ends_too_early"))
+fn cancelled() -> io::Error {
+    io::Error::new(io::ErrorKind::Interrupted, "cancelled")
 }
 
 pub(super) fn bad(m: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, m.to_string())
 }
 
-impl<R: Read> Bits<R> {
-    fn new(r: R) -> Self {
-        Bits { r, buf: Box::new([0; 1 << 16]), pos: 0, len: 0, acc: 0, n: 0 }
-    }
-    fn fill_buf(&mut self) -> io::Result<()> {
-        if self.pos == self.len {
-            self.len = self.r.read(&mut self.buf[..])?;
-            self.pos = 0;
+/// Writes `len` bytes that start `dist` back from `at` (1 ..= at), and up to `3 * STEP` more that do not count.
+#[inline(always)]
+pub(super) fn copy_match(out: &mut [u8], mut at: usize, dist: usize, len: usize) {
+    let end = at + len;
+    let mut from = at - dist;
+    if dist < STEP { // overlaps within a step: after the first bytes, go back by several distances
+        for _ in 0..STEP {
+            out[at] = out[from];
+            (at, from) = (at + 1, from + 1);
         }
-        Ok(())
+        from = at - STEP.next_multiple_of(dist);
     }
-    fn refill(&mut self) -> io::Result<()> {
-        while self.n <= 56 {
-            self.fill_buf()?;
-            if self.pos == self.len {
-                break; // the end: the missing bits read as zeros and `take` complains if they were needed
-            }
-            self.acc |= (self.buf[self.pos] as u64) << self.n;
-            self.pos += 1;
-            self.n += 8;
+    loop {
+        for _ in 0..2 {
+            let step: [u8; STEP] = out[from..from + STEP].try_into().unwrap();
+            out[at..at + STEP].copy_from_slice(&step);
+            (at, from) = (at + STEP, from + STEP);
         }
-        Ok(())
-    }
-    fn peek(&mut self, k: u32) -> io::Result<u32> {
-        if self.n < k {
-            self.refill()?;
-        }
-        Ok((self.acc & ((1u64 << k) - 1)) as u32)
-    }
-    fn take(&mut self, k: u32) -> io::Result<()> {
-        if self.n < k {
-            return Err(eof());
-        }
-        self.acc >>= k;
-        self.n -= k;
-        Ok(())
-    }
-    fn bits(&mut self, k: u32) -> io::Result<u32> {
-        let v = self.peek(k)?;
-        self.take(k)?;
-        Ok(v)
-    }
-    /// `n` whole bytes after aligning (stored block), appended to `out`.
-    fn bytes(&mut self, mut n: usize, out: &mut Vec<u8>) -> io::Result<()> {
-        while n > 0 && self.n >= 8 {
-            out.push(self.acc as u8);
-            self.acc >>= 8;
-            self.n -= 8;
-            n -= 1;
-        }
-        while n > 0 {
-            self.fill_buf()?;
-            if self.pos == self.len {
-                return Err(eof());
-            }
-            let k = n.min(self.len - self.pos);
-            out.extend_from_slice(&self.buf[self.pos..self.pos + k]);
-            self.pos += k;
-            n -= k;
-        }
-        Ok(())
+        if at >= end { break; }
     }
 }
 
-/// Lookup by the next `max` bits (bit-reversed codes): `len << 9 | symbol`, 0 = no such code.
-struct Table {
-    max: u32,
-    t: Vec<u16>,
-}
-
-impl Table {
-    fn new(len: &[u8]) -> io::Result<Table> {
-        let max = len.iter().copied().max().unwrap_or(0) as u32;
-        let mut count = [0u32; 16];
-        for &l in len {
-            count[l as usize] += 1;
-        }
-        count[0] = 0;
-        let (mut next, mut code) = ([0u32; 16], 0u32);
-        for b in 1..16 {
-            code = (code + count[b - 1]) << 1;
-            next[b] = code;
-            if count[b] > 0 && code + count[b] > 1 << b {
-                return Err(bad(winrust_common::tr!("rust_explorer.oversubscribed_huffman_code")));
+/// Decodes a block until it ends (true), or until the input or the room for the output runs out.
+fn decode(b: &mut Bits, buf: &[u8; IN + IN_ROOM], limit: usize, out: &mut [u8; OUT + OUT_ROOM], n: &mut usize, lt: &Table<2048>, dt: &Table<512>) -> io::Result<bool> {
+    let (mut s, mut at) = (*b, *n);
+    let mut ended = false;
+    while s.pos <= limit && at < OUT {
+        s.refill(buf);
+        let mut e = lt.main(&s);
+        if e & LITERAL != 0 {
+            s.skip(e & 63);
+            out[at] = (e >> 16) as u8;
+            at += 1;
+            e = lt.main(&s);
+            if e & LITERAL != 0 {
+                s.skip(e & 63);
+                out[at] = (e >> 16) as u8;
+                at += 1;
+                e = lt.main(&s);
+                if e & LITERAL != 0 {
+                    s.skip(e & 63);
+                    out[at] = (e >> 16) as u8;
+                    at += 1;
+                    continue;
+                }
             }
         }
-        let mut t = vec![0u16; 1 << max];
-        for (s, &l) in len.iter().enumerate() {
-            if l == 0 {
+        if e & (SUB | STOP) != 0 {
+            if e & SUB != 0 { e = lt.long(e, &mut s); }
+            if e & LITERAL != 0 {
+                s.skip(e & 63);
+                out[at] = (e >> 16) as u8;
+                at += 1;
                 continue;
             }
-            let c = rev_bits(next[l as usize], l as u32) as usize;
-            next[l as usize] += 1;
-            for k in (c..t.len()).step_by(1 << l) {
-                t[k] = (l as u16) << 9 | s as u16;
+            if e & STOP != 0 {
+                if e & !0xFFFF != END & !0xFFFF {
+                    return Err(bad(if e == STOP { winrust_common::tr!("rust_explorer.bad_huffman_code") } else { winrust_common::tr!("rust_explorer.bad_length_code") }));
+                }
+                s.skip(e & 63);
+                ended = true;
+                break;
             }
         }
-        Ok(Table { max, t })
-    }
-    fn sym<R: Read>(&self, b: &mut Bits<R>) -> io::Result<usize> {
-        let e = *self.t.get(b.peek(self.max)? as usize).ok_or_else(|| bad(winrust_common::tr!("rust_explorer.bad_huffman_code")))?;
-        if e == 0 {
-            return Err(bad(winrust_common::tr!("rust_explorer.bad_huffman_code")));
+        let len = value(e, &mut s);
+        if s.n < 28 { s.refill(buf); }
+        let mut e = dt.main(&s);
+        if e & (SUB | STOP) != 0 {
+            if e & SUB != 0 { e = dt.long(e, &mut s); }
+            if e & STOP != 0 { return Err(bad(winrust_common::tr!("rust_explorer.bad_distance_code"))); }
         }
-        b.take((e >> 9) as u32)?;
-        Ok((e & 511) as usize)
+        let dist = value(e, &mut s);
+        if dist > at {
+            return Err(bad(winrust_common::tr!("rust_explorer.distance_reaches_before_the_start")));
+        }
+        copy_match(out, at, dist, len);
+        at += len;
     }
+    (*b, *n) = (s, at);
+    Ok(ended)
 }
 
-/// Appends `len` bytes that start `dist` back (1 ..= out.len()). A match that overlaps itself repeats the last `dist` bytes:
-/// what is copied so far is a whole number of periods, so each copy can take all of it and the copies double in size.
-pub(super) fn copy_match(out: &mut Vec<u8>, dist: usize, len: usize) {
-    let from = out.len() - dist;
-    let mut left = len;
-    while left > 0 {
-        let k = left.min(out.len() - from);
-        out.extend_from_within(from..from + k);
-        left -= k;
-    }
+/// Keeps its buffers from one file to the next.
+pub struct Inflater {
+    buf: Box<[u8; IN + IN_ROOM]>,
+    out: Box<[u8; OUT + OUT_ROOM]>,
+    lt: Box<Table<2048>>,
+    dt: Box<Table<512>>,
 }
 
-/// Inflates `r` into `w`; returns the CRC-32 and the size of the output. `progress` gets the bytes written so far in each step:
-/// answering false stops with an Interrupted error.
-pub fn inflate<R: Read, W: Write>(r: R, w: &mut W, progress: &mut dyn FnMut(u64) -> bool) -> io::Result<(u32, u64)> {
-    let mut b = Bits::new(r);
-    let mut out: Vec<u8> = Vec::with_capacity(1 << 19);
-    let (mut crc, mut total) = (0u32, 0u64);
-    let mut flush = |out: &mut Vec<u8>, w: &mut W, all: bool| -> io::Result<()> {
-        let keep = if all { 0 } else { WIN };
-        if out.len() > keep {
-            let n = out.len() - keep;
-            crc = crc32(crc, &out[..n]);
+impl Inflater {
+    pub fn new() -> Self {
+        fn zeros<const N: usize>() -> Box<[u8; N]> { vec![0; N].try_into().unwrap() }
+        Inflater { buf: zeros(), out: zeros(), lt: Box::new(Table::new()), dt: Box::new(Table::new()) }
+    }
+
+    /// Copies `r`, which is stored as it is, into `w`. Returns and reports the same as `run`.
+    pub fn copy<R: Read, W: Write>(&mut self, mut r: R, w: &mut W, progress: &mut dyn FnMut(u64) -> bool) -> io::Result<(u32, u64)> {
+        let (mut crc, mut total) = (0, 0);
+        loop {
+            let n = match r.read(&mut self.out[..]) {
+                Ok(0) => return Ok((crc, total)),
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                r => r?,
+            };
+            crc = crc32(crc, &self.out[..n]);
             total += n as u64;
-            w.write_all(&out[..n])?;
-            out.drain(..n);
-            if !progress(n as u64) {
-                return Err(io::Error::new(io::ErrorKind::Interrupted, "cancelled"));
-            }
-        }
-        Ok(())
-    };
-    let fixed = {
-        let mut l = [8u8; 288];
-        l[144..256].fill(9);
-        l[256..280].fill(7);
-        (Table::new(&l)?, Table::new(&[5u8; 30])?)
-    };
-    loop {
-        let last = b.bits(1)? == 1;
-        match b.bits(2)? {
-            0 => {
-                b.take(b.n % 8)?;
-                let len = b.bits(16)? as usize;
-                if b.bits(16)? as usize != !len & 0xFFFF {
-                    return Err(bad(winrust_common::tr!("rust_explorer.stored_block_length")));
-                }
-                b.bytes(len, &mut out)?;
-                if out.len() >= FLUSH_AT {
-                    flush(&mut out, w, false)?;
-                }
-            }
-            t @ (1 | 2) => {
-                let dynamic;
-                let (lt, dt) = if t == 1 {
-                    (&fixed.0, &fixed.1)
-                } else {
-                    let (hlit, hdist, hclen) = (b.bits(5)? as usize + 257, b.bits(5)? as usize + 1, b.bits(4)? as usize + 4);
-                    if hlit > 286 || hdist > 30 {
-                        return Err(bad(winrust_common::tr!("rust_explorer.too_many_codes")));
-                    }
-                    let mut cl = [0u8; 19];
-                    for &o in &CL_ORDER[..hclen] {
-                        cl[o] = b.bits(3)? as u8;
-                    }
-                    let ct = Table::new(&cl)?;
-                    let mut lens = vec![0u8; hlit + hdist];
-                    let mut i = 0;
-                    while i < lens.len() {
-                        let s = ct.sym(&mut b)?;
-                        let (v, rep) = match s {
-                            0..=15 => (s as u8, 1),
-                            16 => (*lens[..i].last().ok_or_else(|| bad(winrust_common::tr!("rust_explorer.repeat_with_nothing_before")))?, 3 + b.bits(2)? as usize),
-                            17 => (0, 3 + b.bits(3)? as usize),
-                            _ => (0, 11 + b.bits(7)? as usize),
-                        };
-                        if i + rep > lens.len() {
-                            return Err(bad(winrust_common::tr!("rust_explorer.code_lengths_overrun")));
-                        }
-                        lens[i..i + rep].fill(v);
-                        i += rep;
-                    }
-                    dynamic = (Table::new(&lens[..hlit])?, Table::new(&lens[hlit..])?);
-                    (&dynamic.0, &dynamic.1)
-                };
-                loop {
-                    let s = lt.sym(&mut b)?;
-                    if s < 256 {
-                        out.push(s as u8);
-                    } else if s == 256 {
-                        break;
-                    } else {
-                        let c = s - 257;
-                        if c >= 29 {
-                            return Err(bad(winrust_common::tr!("rust_explorer.bad_length_code")));
-                        }
-                        let len = LBASE[c] as usize + b.bits(LEXT[c] as u32)? as usize;
-                        let d = dt.sym(&mut b)?;
-                        if d >= 30 {
-                            return Err(bad(winrust_common::tr!("rust_explorer.bad_distance_code")));
-                        }
-                        let dist = DBASE[d] as usize + b.bits(DEXT[d] as u32)? as usize;
-                        if dist > out.len() {
-                            return Err(bad(winrust_common::tr!("rust_explorer.distance_reaches_before_the_start")));
-                        }
-                        copy_match(&mut out, dist, len);
-                    }
-                    if out.len() >= FLUSH_AT {
-                        flush(&mut out, w, false)?;
-                    }
-                }
-            }
-            _ => return Err(bad(winrust_common::tr!("rust_explorer.bad_block_type"))),
-        }
-        if last {
-            break;
+            w.write_all(&self.out[..n])?;
+            if !progress(n as u64) { return Err(cancelled()); }
         }
     }
-    flush(&mut out, w, true)?;
-    Ok((crc, total))
+
+    /// Inflates `r` into `w`; returns the CRC-32 and the size of the output. `progress` gets the bytes written in each step:
+    /// answering false stops with an Interrupted error.
+    pub fn run<R: Read, W: Write>(&mut self, r: R, w: &mut W, progress: &mut dyn FnMut(u64) -> bool) -> io::Result<(u32, u64)> {
+        let Inflater { buf, out, lt, dt } = self;
+        let mut input = Input { r, b: Bits::default(), end: 0, last: false };
+        let (mut at, mut kept, mut crc, mut total) = (0, 0, 0u32, 0u64); // out[..kept] is written already
+        let mut flush = |out: &mut [u8], at: &mut usize, kept: &mut usize| -> io::Result<()> {
+            let new = &out[*kept..*at];
+            if new.is_empty() { return Ok(()); }
+            let n = new.len() as u64;
+            crc = crc32(crc, new);
+            total += n;
+            w.write_all(new)?;
+            let from = at.saturating_sub(WIN);
+            out.copy_within(from..*at, 0);
+            *at -= from;
+            *kept = *at;
+            if progress(n) { Ok(()) } else { Err(cancelled()) }
+        };
+        loop {
+            let last = input.bits(1, buf)? == 1;
+            match input.bits(2, buf)? {
+                0 => {
+                    input.b.skip(input.b.n % 8);
+                    let len = input.bits(16, buf)?;
+                    if input.bits(16, buf)? != !len & 0xFFFF {
+                        return Err(bad(winrust_common::tr!("rust_explorer.stored_block_length")));
+                    }
+                    let mut left = len;
+                    while left > 0 && input.b.n > 0 { // at most 7 bytes were read ahead
+                        out[at] = input.b.take(8) as u8;
+                        (at, left) = (at + 1, left - 1);
+                    }
+                    if at >= OUT {
+                        flush(&mut out[..], &mut at, &mut kept)?;
+                    }
+                    if left > 0 { input.b.acc = 0; }
+                    while left > 0 {
+                        input.more(buf)?;
+                        let k = left.min(input.end - input.b.pos).min(OUT.saturating_sub(at));
+                        out[at..at + k].copy_from_slice(&buf[input.b.pos..input.b.pos + k]);
+                        (at, left, input.b.pos) = (at + k, left - k, input.b.pos + k);
+                        if at >= OUT {
+                            flush(&mut out[..], &mut at, &mut kept)?;
+                        } else if k == 0 {
+                            return Err(eof());
+                        }
+                    }
+                }
+                t @ (1 | 2) => {
+                    if t == 1 {
+                        let mut l = [8u8; 288];
+                        l[144..256].fill(9);
+                        l[256..280].fill(7);
+                        lt.build(&l, &LITLEN)?;
+                        dt.build(&[5; 30], &DIST)?;
+                    } else {
+                        read_dynamic_tables(&mut input, buf, lt, dt)?;
+                    }
+                    loop {
+                        input.more(buf)?;
+                        let limit = input.limit();
+                        let ended = decode(&mut input.b, buf, limit, out, &mut at, lt, dt)?;
+                        if at >= OUT { flush(&mut out[..], &mut at, &mut kept)?; }
+                        if ended { break; }
+                    }
+                }
+                _ => return Err(bad(winrust_common::tr!("rust_explorer.bad_block_type"))),
+            }
+            input.more(buf)?; // the block's last bits were there
+            if last {
+                break;
+            }
+        }
+        flush(&mut out[..], &mut at, &mut kept)?;
+        Ok((crc, total))
+    }
+}
+
+#[cfg(test)]
+pub fn inflate<R: Read, W: Write>(r: R, w: &mut W, progress: &mut dyn FnMut(u64) -> bool) -> io::Result<(u32, u64)> {
+    Inflater::new().run(r, w, progress)
 }

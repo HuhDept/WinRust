@@ -138,11 +138,17 @@ fn background_io() {
     unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) };
 }
 
-/// Takes a job thread out of background mode again. For a job that is one call into the shell: on a busy PC a background
-/// thread gets next to no CPU, and the dialog of a one-file delete stayed open long after the file was gone.
+/// Takes a job thread out of background mode again. Used for one-call shell jobs (like Recycle Bin deletes, which stalled
+/// on a busy PC) and archive extraction, where background I/O throttling makes unpacking much slower than other tools.
 fn foreground_io() {
     use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_END};
     unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END) };
+}
+
+/// For threads that help a foreground job with the processor's work: the windows of all programs go first.
+pub(crate) fn behind_the_window() {
+    use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_BELOW_NORMAL};
+    unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL) };
 }
 
 /// What the progress dialog shows: operation, current file, counts, speed and remaining time.
@@ -270,7 +276,7 @@ use delete::{recycle_with};
 #[cfg(test)]
 use under::Under;
 pub use volume::{copy};
-pub(crate) use volume::{clear_seek_cache, drive_slot, seek_penalty, long_path};
+pub(crate) use volume::{clear_seek_cache, io_threads, drive_slot, seek_penalty, long_path};
 #[cfg(test)]
 use volume::{BIG, SEEK_CACHE, copy_file, copy_product};
 pub use walk::{free_name, can_fast_copy, clashes, is_folder_link, writable, same_volume};

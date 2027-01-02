@@ -277,7 +277,6 @@ pub fn deflate(data: &[u8]) -> Vec<u8> {
 }
 
 pub const CHUNK: usize = 1 << 20;
-pub(super) const FLUSH_AT: usize = (1 << 19) + WIN;
 
 #[test]
 fn long_matches_stop_at_the_reduced_chain_budget() {
