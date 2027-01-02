@@ -50,7 +50,7 @@ impl CardTheme {
             square: st.square(),
             glass: is_mac,
             light: if is_mac { i18n::style::mac_light() } else { st.light() },
-            opacity: if is_mac { 92 } else { i18n::style::bar_opacity() },
+            opacity: i18n::style::transparency::config().effective_notifications_opacity(is_mac, i18n::style::bar_opacity()),
             glows: if is_mac { None } else { st.glows() },
         }
     }
