@@ -7,7 +7,7 @@ use std::path::PathBuf;
 pub(crate) mod barmenu_ui; pub(crate) mod cards; pub(crate) mod editors;
 pub(crate) mod position_ui; pub(crate) mod preview; mod preview_buttons;
 pub(crate) mod enhancements; pub(crate) mod tiler; pub(crate) mod sections;
-mod sections_more; mod start_icon; mod motion_opts;
+mod sections_more; mod start_icon; mod start_program; mod motion_opts;
 
 pub(crate) use cards::{card_at, card_count, card_rect, click_card, close_view, go_cards, home_max_scroll, is_home, open_view, page_title, paint_home, refresh_index, subtitle, with_index};
 
