@@ -84,6 +84,7 @@ pub mod store;
 pub mod style;
 pub mod tables;
 pub mod terminal;
+pub mod text_field;
 #[cfg(feature = "task-scheduler")]
 pub mod topbar_task;
 pub mod touch;

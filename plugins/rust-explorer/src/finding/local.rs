@@ -185,7 +185,7 @@ pub(super) fn walk_local_search(
                     let time = (u64::from(data.ftLastWriteTime.dwHighDateTime) << 32) | u64::from(data.ftLastWriteTime.dwLowDateTime);
                     let created = (u64::from(data.ftCreationTime.dwHighDateTime) << 32) | u64::from(data.ftCreationTime.dwLowDateTime);
                     let path = d.join(<std::ffi::OsString as std::os::windows::ffi::OsStringExt>::from_wide(raw_name));
-                    Row { avail: crate::availability::state_at(&path, data.dwFileAttributes), display_date: None, name: crate::exact::show_name(path.as_os_str()), dir: is_dir, size, time, created, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 }
+                    Row { avail: crate::availability::state_at_disguised(&path, data.dwFileAttributes), display_date: None, name: crate::exact::show_name(path.as_os_str()), dir: is_dir, size, time, created, duration: None, icon: -1, thumb: -2, hdr: false, grp: -1 }
                 };
                 if matched {
                     batch.push(make_row());

@@ -245,6 +245,7 @@ pub(crate) unsafe fn present(hwnd: HWND, wdc: HDC, dc: HDC, bits: *mut u32, bg: 
 }
 
 /// Converts opacity percent (`0..=100`) to background alpha, floored at `1` so clicks still hit the bar.
+#[cfg(test)]
 pub(super) fn bar_alpha_of(opacity: u8) -> u8 { ((255 * opacity.min(100) as u32 / 100) as u8).max(1) }
 
 /// The background's alpha for the chosen bar opacity (never 0 so the bar stays clickable).

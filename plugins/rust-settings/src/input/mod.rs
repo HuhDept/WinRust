@@ -120,6 +120,7 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
         // Outside Normal the theme picker is unavailable. Lead straight to the matching style.
         Op::Appearance(look::Appearance::Theme) => look::gallery(Some(true)),
         Op::Appearance(setting) => setting.apply(None),
+        Op::TransparencyToggle(part) => unsafe { look::transparency::toggle(_hwnd, part) },
         Op::Mute => audio::set_mute(false, !audio::muted(false).unwrap_or(false)),
         Op::MicMute => audio::set_mute(true, !audio::muted(true).unwrap_or(false)),
         Op::Primary => drop(display::make_primary()),

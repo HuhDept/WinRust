@@ -199,8 +199,10 @@ pub fn bar_opacity() -> u8 {
 
 pub fn try_set_bar_opacity(v: u8) -> io::Result<()> {
     let v = v.min(100);
+    let prev = bar_opacity();
     OPACITY.set(v, &v.to_string())?;
     windows_looks::clear(); // a manual change ends "Follow Windows"
+    super::transparency::sync_taskbar_from_bar_opacity(v, prev)?;
     Ok(())
 }
 

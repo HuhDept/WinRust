@@ -3,7 +3,7 @@
 
 use super::*;
 use std::cell::Cell;
-use winrust_common::edits::{CTRL_BACKSPACE, delete_word};
+use winrust_common::edits::{CTRL_BACKSPACE, EditFlags, delete_word, handle_msg, set_cue_banner};
 
 thread_local! {
     /// True while the address/search edit control lost focus to another thread/process (e.g. Win+V, Ditto, IME)
@@ -36,7 +36,7 @@ pub(crate) fn close_if_inactive() {
     if !edit.is_null() && unsafe { GetFocus() } != edit {
         ui::set_asking(false);
         unsafe {
-            SendMessageW(edit, 0x1501, 0, w("").as_ptr() as isize);
+            set_cue_banner(edit, "", false);
             ShowWindow(edit, SW_HIDE);
             if !bar.is_null() { InvalidateRect(bar, ptr::null(), 0); }
         }
@@ -50,7 +50,7 @@ pub(super) fn address_focus() {
     if ui::asking() || ui::searching() {
         ui::set_asking(false);
         unsafe {
-            SendMessageW(edit, 0x1501, 0, w("").as_ptr() as isize); // clear the search cue even if focus stays
+            set_cue_banner(edit, "", false); // clear the search cue even if focus stays
             SetWindowTextW(edit, w(&address_text(&cur_dir())).as_ptr());
             InvalidateRect(bar, ptr::null(), 0);
         }
@@ -74,8 +74,8 @@ pub(crate) fn show_search_scope() -> bool {
 /// Updates the address box's search cue text and width for the active search scope.
 pub(super) fn update_search_hint() {
     let (edit, tab) = ST.with_borrow(|st| (st.edit, st.tab));
-    let hint = w(&search_hint(ui::search_scope(), &cur_dir()));
-    unsafe { SendMessageW(edit, 0x1501, 1, hint.as_ptr() as isize) }; // EM_SETCUEBANNER, shown while focused too
+    let hint = search_hint(ui::search_scope(), &cur_dir());
+    unsafe { set_cue_banner(edit, &hint, true) }; // shown while focused too
     ui::place_edit(tab);
     unsafe { InvalidateRect(tab, ptr::null(), 0) };
 }
@@ -188,16 +188,18 @@ pub(super) unsafe extern "system" fn label_proc(h: HWND, m: u32, wp: WPARAM, lp:
     }
 }
 
+unsafe fn address_key(h: HWND, vk: u16) -> bool {
+    unsafe { PostMessageW(GetAncestor(h, GA_ROOT), WM_GO, vk as usize, 0); }
+    true
+}
+
 /// Address bar subclass: Enter / Esc go to the main window, everything else is the normal edit control.
 pub(super) unsafe extern "system" fn edit_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         if m == WM_SETFOCUS { KEEP_EDIT_OPEN.set(false); }
         if m == WM_KILLFOCUS { KEEP_EDIT_OPEN.set(is_external_focus_target(h, wp as HWND)); }
-        if matches!(wp, 13 | 27) && matches!(m, WM_KEYDOWN | WM_CHAR) {
-            if m == WM_KEYDOWN { PostMessageW(GetAncestor(h, GA_ROOT), WM_GO, wp, 0); }
-            return 0; // WM_CHAR swallowed so there is no beep
-        }
-        if m == WM_CHAR && wp == CTRL_BACKSPACE { delete_word(h); return 0; }
+        let flags = EditFlags::FORWARD_ENTER_ESC | EditFlags::CTRL_A | EditFlags::CTRL_BACKSPACE;
+        if let Some(r) = handle_msg(h, m, wp, lp, flags, Some(address_key)) { return r; }
         CallWindowProcW(std::mem::transmute::<isize, WNDPROC>(EDIT_OLD.load(std::sync::atomic::Ordering::Relaxed)), h, m, wp, lp)
     }
 }

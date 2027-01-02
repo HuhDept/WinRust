@@ -1,5 +1,7 @@
 //! Main Win32 window procedure (`proc`) handling paint, timers, input, gestures, and async notifications.
 
+mod edits;
+
 use crate::*;
 use std::ptr::null;
 use windows_sys::Win32::{
@@ -44,10 +46,6 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
 
 // A read-only probe between the wheel and WM_PAINT must not evict the rows or the retained frame.
 // The refresh timer and WM_NET compare the page with that frame and drop it themselves (`show_page`).
-fn should_close_nav_on_killfocus(source: HWND, current: HWND, focused: HWND, text_len: i32) -> bool {
-    !source.is_null() && source == current && focused != source && text_len == 0
-}
-
 fn quiet(msg: u32, wp: WPARAM) -> bool {
     matches!(msg, WM_NULL | WM_GETTEXT | WM_GETTEXTLENGTH | WM_GETICON | WM_PRINT | WM_PRINTCLIENT |
         WM_PAINT | WM_ERASEBKGND | WM_MOUSEMOVE | WM_MOUSELEAVE | WM_MOUSEWHEEL | WM_SETCURSOR |
@@ -64,6 +62,10 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             if look::colors::sync() | look::caelestia::sync() {
                 clamp_scroll(hwnd, 0);
                 fx::FX.with_borrow_mut(|f| f.jump());
+            }
+            if look::transparency::sync() {
+                clamp_scroll(hwnd, 0);
+                InvalidateRect(hwnd, null(), 0);
             }
             sync_ui_font_row(hwnd);
             return 0;
@@ -113,59 +115,11 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 InvalidateRect(hwnd, null(), 0); // a changed theme repaints in it
                 0
             }
-            WM_COMMAND if wp & 0xffff == APP_SEARCH as usize && wp >> 16 == EN_CHANGE as usize && lp != 0 && GetDlgItem(hwnd, APP_SEARCH) == lp as HWND => {
-                if fields::setting_app_search() {
-                    return 0;
-                }
-                let text = edit_text(lp);
-                APP.with_borrow_mut(|a| filter_apps(a, &text));
-                refresh_page(hwnd);
-                0
-            }
-            WM_COMMAND if wp & 0xffff == sidebar::NAV_SEARCH as usize && lp != 0 && GetDlgItem(hwnd, sidebar::NAV_SEARCH) == lp as HWND => {
-                match (wp >> 16) as u32 {
-                    EN_CHANGE => {
-                        let text = edit_text(lp);
-                        if !text.is_empty() && APP.with_borrow(|a| a.nav_query.is_empty()) { topbar_opts::refresh_index(); }
-                        APP.with_borrow_mut(|a| (a.nav_query, a.nav_scroll, a.nav_hover) = (text, 0, None));
-                        InvalidateRect(hwnd, null(), 0);
-                    }
-                    // left empty: the hint comes back (tag source HWND so stale killfocus cannot close a new search box)
-                    EN_KILLFOCUS if GetWindowTextLengthW(lp as HWND) == 0 => _ = PostMessageW(hwnd, WM_NAV_KEY, VK_ESCAPE as usize, lp),
-                    _ => {}
-                }
-                0
-            }
-            WM_NAV_KEY => {
-                if lp != 0 {
-                    let src = lp as HWND;
-                    let current = GetDlgItem(hwnd, sidebar::NAV_SEARCH);
-                    let len = if !src.is_null() && src == current { GetWindowTextLengthW(src) } else { 0 };
-                    if !should_close_nav_on_killfocus(src, current, GetFocus(), len) {
-                        return 0;
-                    }
-                }
-                sidebar::key(hwnd, wp as u16);
-                0
-            }
-            WM_CTLCOLOREDIT => {
-                let t = theme();
-                SetTextColor(wp as HDC, t.fg);
-                let bg = if matches!(GetDlgCtrlID(lp as HWND), APP_SEARCH | sidebar::NAV_SEARCH) { t.card } else { t.bg };
-                SetBkColor(wp as HDC, bg);
-                SetDCBrushColor(wp as HDC, bg);
-                GetStockObject(DC_BRUSH) as LRESULT
-            }
-            WM_EDIT_KEY => {
-                if wp == VK_RETURN as usize {
-                    submit_prompt(hwnd);
-                } else {
-                    close_prompt(hwnd);
-                    APP.with_borrow_mut(|a| a.msg = None);
-                    InvalidateRect(hwnd, null(), 0);
-                }
-                0
-            }
+            WM_COMMAND if wp & 0xffff == APP_SEARCH as usize && wp >> 16 == EN_CHANGE as usize && lp != 0 && GetDlgItem(hwnd, APP_SEARCH) == lp as HWND => edits::on_app_search_change(hwnd, lp),
+            WM_COMMAND if wp & 0xffff == sidebar::NAV_SEARCH as usize && lp != 0 && GetDlgItem(hwnd, sidebar::NAV_SEARCH) == lp as HWND => edits::on_nav_search_command(hwnd, wp, lp),
+            WM_NAV_KEY => edits::on_nav_key(hwnd, wp, lp),
+            WM_CTLCOLOREDIT => edits::on_ctl_color_edit(wp, lp),
+            WM_EDIT_KEY => edits::on_edit_key(hwnd, wp),
             wifi::WM_WIFI => {
                 if wp as i32 == wlan_notification_acm_connection_complete && lp != 0 {
                     let (reason, profile) = *Box::from_raw(lp as *mut (u32, String));
@@ -341,15 +295,3 @@ fn probes_preserve_the_frame_but_data_and_layout_changes_do_not() {
     }
 }
 
-#[test]
-fn empty_nav_killfocus_ignores_stale_or_refocused_edit() {
-    let old = 0x100usize as HWND;
-    let fresh = 0x200usize as HWND;
-    let parent = 0x300usize as HWND;
-    assert!(should_close_nav_on_killfocus(old, old, parent, 0));
-    assert!(!should_close_nav_on_killfocus(std::ptr::null_mut(), old, parent, 0));
-    assert!(!should_close_nav_on_killfocus(old, std::ptr::null_mut(), parent, 0));
-    assert!(!should_close_nav_on_killfocus(old, fresh, fresh, 0));
-    assert!(!should_close_nav_on_killfocus(old, old, old, 0));
-    assert!(!should_close_nav_on_killfocus(old, old, parent, 3));
-}

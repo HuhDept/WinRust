@@ -7,6 +7,7 @@ use winrust_common::style::{self as st, ALL, AUTOHIDES, CORNERS, ICON_SIZES, OPA
 mod appearance;
 pub(crate) mod caelestia;
 pub(crate) mod colors;
+pub(crate) mod transparency;
 pub(crate) use appearance::{Appearance, appearance_rows};
 
 /// The gallery: GALLERY_COLS cards a line, each line two rows tall.
