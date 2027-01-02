@@ -70,6 +70,9 @@ pub(crate) fn variant_label(v: EraVariant) -> &'static str {
 }
 
 fn format_value(label: &str, overridden: bool) -> String {
+    if !overridden && label == from_preset_label() {
+        return from_preset_label().to_string();
+    }
     format!("{label} · {}", super::overrides_ui::override_status_label(overridden))
 }
 
@@ -241,6 +244,14 @@ mod tests {
         assert_eq!(reset.era_variant, None);
         assert_eq!(reset.use_native_window_frame, None);
         assert_eq!(reset.material_tier, None);
+    }
+
+    #[test]
+    fn format_value_does_not_duplicate_from_preset_badge() {
+        let fp = from_preset_label();
+        assert_eq!(format_value(fp, false), fp);
+        assert_eq!(format_value(variant_label(EraVariant::XpLunaBlue), false), format!("{} · {fp}", variant_label(EraVariant::XpLunaBlue)));
+        assert!(format_value(native_frame_label(), true).starts_with(native_frame_label()));
     }
 
     #[test]

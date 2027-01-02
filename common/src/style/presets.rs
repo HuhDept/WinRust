@@ -61,7 +61,7 @@ fn default_preset(style: Style, light: bool) -> ThemePreset {
         start: StartMenuSpec {
             mode: StartMenuKind::Win11,
             logo: StartLogoKind::Win11,
-            start_pill_show_text: true,
+            start_pill_show_text: false,
             start_orb_protrude: false,
             start_button_hot_corner: false,
             show_favorites: true,
@@ -221,6 +221,7 @@ pub fn preset_for(style: Style) -> ThemePreset {
             p.bar.start_left = true;
             p.start.mode = StartMenuKind::WinXpCascade;
             p.start.logo = StartLogoKind::WinXpPill;
+            p.start.start_pill_show_text = true;
             p
         }
         Style::Win7Classic => {
@@ -353,5 +354,11 @@ mod tests {
         assert_eq!(xp.surface.bar_surface, BarSurfaceKind::WinXpLuna);
         assert_eq!(xp.surface.window_chrome, ChromeKind::WinXpLuna);
         assert_eq!(xp.chrome.icon_look, IconLook::Classic98);
+        assert!(xp.start.start_pill_show_text);
+        for s in ALL {
+            if s != Style::WinXpClassic {
+                assert!(!preset_for(s).start.start_pill_show_text, "start_pill_show_text should default to false for {s:?}");
+            }
+        }
     }
 }
