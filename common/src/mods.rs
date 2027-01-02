@@ -116,7 +116,11 @@ pub fn parse(text: &str) -> Vec<Mod> {
 fn line(l: &str) -> Option<Mod> {
     let l = l.trim().trim_start_matches('\u{FEFF}');
     let (kind, rest) = l.split_once(char::is_whitespace)?;
-    let (what, cmd) = rest.split_once('=')?;
+    // "Win+= = calc.exe": the first sign is the key
+    let key = rest.find("+=").filter(|i| kind.eq_ignore_ascii_case("hotkey") && rest[i + 2..].trim_start().starts_with('='));
+    let at = key.map_or(0, |i| i + 2);
+    let (what, cmd) = rest.split_at(at + rest[at..].find('=')?);
+    let cmd = &cmd[1..];
     let (what, cmd) = (what.trim(), cmd.trim());
     if cmd.is_empty() || what.is_empty() {
         return None;
@@ -294,6 +298,14 @@ pub fn remove(file: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hotkey_may_be_the_equals_key() {
+        let equals = |cmd: &str| vec![Mod::Hotkey { mods: 8, vk: 0xBB, cmd: cmd.into() }];
+        assert_eq!(parse("hotkey Win+= = calc.exe"), equals("calc.exe"));
+        assert_eq!(parse("hotkey Win+= = app.exe --a=b"), equals("app.exe --a=b"));
+        assert_eq!(parse("hotkey Win+T=wt.exe --a = b"), [Mod::Hotkey { mods: 8, vk: b'T' as u32, cmd: "wt.exe --a = b".into() }]);
+    }
 
     #[test]
     fn parses_lines() {
