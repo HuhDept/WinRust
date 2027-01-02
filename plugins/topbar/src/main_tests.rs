@@ -352,6 +352,51 @@ mod bar_tests {
     }
 
     #[test]
+    fn win_x_menu_uses_three_group_layout_plain_admin_and_power_submenu() {
+        let admin_en = super::WINX_TOOLS.iter().find(|t| t.5 == "!term_admin").unwrap().1;
+        assert_eq!(admin_en, "Terminal (As Admin)");
+
+        let spec = crate::launch::build_winx_menu(true, false);
+        assert_eq!(spec.items.len(), spec.targets.len());
+        assert_eq!(spec.items.len(), spec.keys.len());
+
+        // Exact 3 groups separated by 2 dividers: Task Manager (group 2) and Shut down or sign out (group 3).
+        let sep_targets: Vec<&str> = spec.items.iter().zip(&spec.targets).filter(|(it, _)| it.sep).map(|(_, &to)| to).collect();
+        assert_eq!(sep_targets, vec!["taskmgr.exe", "!power_sub"]);
+
+        // Plain-text Terminal (As Admin) with no badge/highlight and no "(A)" suffix.
+        let admin_idx = spec.targets.iter().position(|&to| to == "!term_admin").unwrap();
+        let admin_item = &spec.items[admin_idx];
+        assert!(!admin_item.danger && !admin_item.on && !admin_item.submenu);
+        assert!(!admin_item.label.contains("(A)"));
+        assert_eq!(spec.keys[admin_idx], "a");
+
+        // "Shut down or sign out" (u) with submenu chevron sits directly above Desktop (d).
+        let power_row = spec.power_row.unwrap();
+        let desktop_row = spec.targets.iter().position(|&to| to == "!desktop").unwrap();
+        assert_eq!(power_row + 1, desktop_row);
+        assert!(spec.items[power_row].submenu);
+        assert_eq!(spec.keys[power_row], "u");
+        assert_eq!(spec.keys[desktop_row], "d");
+
+        // Power submenu order and U + S/H/U/R keys.
+        assert_eq!(spec.power_targets, vec!["!lock", "!sleep", "!hibernate", "!shutdown", "!restart"]);
+        assert_eq!(spec.power_keys, vec!["", "s", "h", "u", "r"]);
+
+        // Hibernate is omitted when unsupported.
+        let no_hib = crate::launch::build_winx_menu(false, false);
+        assert_eq!(no_hib.power_targets, vec!["!lock", "!sleep", "!shutdown", "!restart"]);
+        assert_eq!(no_hib.power_keys, vec!["", "s", "u", "r"]);
+
+        // Pending update swaps Shut down / Restart labels while keeping targets and keys.
+        let upd = crate::launch::build_winx_menu(true, true);
+        let sd_idx = upd.power_targets.iter().position(|&to| to == "!shutdown").unwrap();
+        let rs_idx = upd.power_targets.iter().position(|&to| to == "!restart").unwrap();
+        assert_eq!(upd.power_items[sd_idx].label, tr!("topbar.update_and_shut_down"));
+        assert_eq!(upd.power_items[rs_idx].label, tr!("topbar.update_and_restart"));
+    }
+
+    #[test]
     fn a_nudge_does_not_pick_an_alt_tab_card() {
         assert!(super::nudged((500, 300), (500, 300), 10)); // the switcher appeared under a still pointer
         assert!(super::nudged((500, 300), (507, 296), 10)); // the hand on the mouse while typing

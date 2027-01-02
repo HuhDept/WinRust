@@ -94,6 +94,13 @@ pub(super) unsafe fn on_mouse(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kin
                     if o == Some(Act::StartScroll) {
                         start_bar::entered(hw);
                     }
+                    if k == Kind::Menu {
+                        if let Some(Act::Menu(i)) = o && submenu::is_trigger(i) {
+                            submenu::open(hw, false);
+                        } else if matches!(o, Some(Act::Menu(_))) {
+                            submenu::hide();
+                        }
+                    }
                     hover_changed(hw, k, old, o);
                 }
             }

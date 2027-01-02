@@ -99,12 +99,43 @@ pub(crate) unsafe fn show_launcher(h: HWND, mode: usize) {
     PostMessageW(h, WM_HOTKEY, mode, 0);
 }
 
-/// Right-click menu of the Start button (Win+X): opens at screen x `cx`.
-pub(super) unsafe fn start_menu(cx: i32) {
-    let (mut items, mut targets, mut letters) = (Vec::new(), Vec::new(), Vec::new());
-    let hibernate = winrust_common::power::can_hibernate();
-    let update = crate::mac() && crate::mac::update_waits(); // a Windows update waits for the restart (the macOS style)
-    for ((i, (ru, en, ja, pt, zh, to)), k) in WINX_TOOLS.iter().chain(WINX_POWER.iter()).enumerate().zip(WINX_KEYS) {
+pub(crate) struct WinXMenuSpec {
+    pub(crate) items: Vec<fly::MItem>,
+    pub(crate) targets: Vec<&'static str>,
+    pub(crate) keys: Vec<&'static str>,
+    pub(crate) power_row: Option<usize>,
+    pub(crate) power_items: Vec<fly::MItem>,
+    pub(crate) power_targets: Vec<&'static str>,
+    pub(crate) power_keys: Vec<&'static str>,
+}
+
+pub(crate) fn build_winx_menu(hibernate: bool, update: bool) -> WinXMenuSpec {
+    let (mut items, mut targets, mut keys) = (Vec::new(), Vec::new(), Vec::new());
+    let mut power_row = None;
+    for ((ru, en, ja, pt, zh, to), &k) in WINX_TOOLS.iter().zip(WINX_KEYS.iter()) {
+        if *to == "!desktop" {
+            let label = winrust_common::tables::pick(
+                "Завершение работы или выход из системы",
+                "Shut down or sign out",
+                "シャットダウンまたはサインアウト",
+                "Desligar ou sair",
+                "关机或注销",
+            );
+            power_row = Some(items.len());
+            items.push(fly::MItem::new(label).sep().submenu());
+            targets.push("!power_sub");
+            keys.push("u");
+        }
+        let mut it = fly::MItem::new(winrust_common::tables::pick(ru, en, ja, pt, zh));
+        if *to == "taskmgr.exe" {
+            it = it.sep();
+        }
+        items.push(it);
+        targets.push(*to);
+        keys.push(k);
+    }
+    let (mut power_items, mut power_targets, mut power_keys) = (Vec::new(), Vec::new(), Vec::new());
+    for ((ru, en, ja, pt, zh, to), &k) in WINX_POWER.iter().zip(&WINX_KEYS[WINX_TOOLS.len()..]) {
         if *to == "!hibernate" && !hibernate {
             continue; // switched off in Windows: the item would do nothing (#458)
         }
@@ -113,14 +144,22 @@ pub(super) unsafe fn start_menu(cx: i32) {
             "!shutdown" if update => fly::MItem::new(tr!("topbar.update_and_shut_down")),
             _ => fly::MItem::new(winrust_common::tables::pick(ru, en, ja, pt, zh)),
         };
-        items.push(if i == WINX_TOOLS.len() { it.sep() } else { it });
-        targets.push(*to);
-        letters.push(k);
+        power_items.push(it);
+        power_targets.push(*to);
+        power_keys.push(k.strip_prefix('u').unwrap_or(k));
     }
-    let head = (null_mut(), "\u{E700}", tr!("topbar.start").to_string(), String::new());
-    fly::menu(cx, Some(head), items, move |i| {
+    WinXMenuSpec { items, targets, keys, power_row, power_items, power_targets, power_keys }
+}
+
+/// Right-click menu of the Start button (Win+X): Windows 11 3-group layout with a side pop-up for power actions.
+pub(super) unsafe fn start_menu(cx: i32) {
+    let hibernate = winrust_common::power::can_hibernate();
+    let update = crate::mac() && crate::mac::update_waits(); // a Windows update waits for the restart (the macOS style)
+    let spec = build_winx_menu(hibernate, update);
+    let targets = spec.targets;
+    let power_targets = spec.power_targets;
+    fly::menu(cx, None, spec.items, move |i| {
         let Some(&to) = targets.get(i) else { return };
-        let quiet = |c: &mut Command| { let _ = c.creation_flags(NO_WINDOW).spawn(); };
         match to {
             "!term" => open_terminal(),
             "!term_admin" => open_terminal_admin(),
@@ -131,15 +170,24 @@ pub(super) unsafe fn start_menu(cx: i32) {
             } else {
                 PostMessageW(BAR.load(Relaxed) as HWND, WIN_TAB, 0, 0);
             },
-            "!lock" => if ask_power(0) { quiet(Command::new("rundll32.exe").args(["user32.dll,LockWorkStation"])) },
-            "!sleep" => if ask_power(1) { fly::sleep_now() },
-            "!hibernate" => if ask_power(4) { let _ = winrust_common::power::shutdown_exe(&["/h"]); },
-            "!restart" => if ask_power(2) && !(update && crate::mac::power_with_update(true)) { let _ = winrust_common::power::Action::Restart.run(); },
-            "!shutdown" => if ask_power(3) && !(update && crate::mac::power_with_update(false)) { let _ = winrust_common::power::Action::ShutDown.run(); },
             _ => open(&wide(to)),
         }
     });
-    fly::menu_keys(letters);
+    fly::menu_keys(spec.keys);
+    if let Some(row) = spec.power_row {
+        fly::menu_submenu(row, spec.power_items, spec.power_keys, move |i| {
+            let Some(&to) = power_targets.get(i) else { return };
+            let quiet = |c: &mut Command| { let _ = c.creation_flags(NO_WINDOW).spawn(); };
+            match to {
+                "!lock" => if ask_power(0) { quiet(Command::new("rundll32.exe").args(["user32.dll,LockWorkStation"])) },
+                "!sleep" => if ask_power(1) { fly::sleep_now() },
+                "!hibernate" => if ask_power(4) { let _ = winrust_common::power::shutdown_exe(&["/h"]); },
+                "!restart" => if ask_power(2) && !(update && crate::mac::power_with_update(true)) { let _ = winrust_common::power::Action::Restart.run(); },
+                "!shutdown" => if ask_power(3) && !(update && crate::mac::power_with_update(false)) { let _ = winrust_common::power::Action::ShutDown.run(); },
+                _ => {}
+            }
+        });
+    }
 }
 
 pub(crate) fn winrust_settings() -> Option<PathBuf> {

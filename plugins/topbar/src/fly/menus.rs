@@ -94,6 +94,7 @@ fn show_menu(cx: i32, head: Option<(HICON, &'static str, String, String)>, items
     MPICK.set(Some(Box::new(pick)));
     MCLOSE.set(None);
     MKEYS.set((String::new(), Vec::new()));
+    unsafe { submenu::clear(); }
     MENU_X.set(cx); // center x along a horizontal bar, center y along a side bar
     open_panel_replacing(Kind::Menu, old);
 }
@@ -105,6 +106,10 @@ pub fn mark_menu(on: usize) {
 }
 
 pub(super) fn pick_menu(i: usize) {
+    if submenu::is_trigger(i as u8) {
+        unsafe { submenu::open(FH.get(), false); }
+        return;
+    }
     let pick = MPICK.take();
     PICK_BAR.set(unsafe { second_bar() });
     unsafe { AllowSetForegroundWindow(u32::MAX); } // ASFW_ANY: hand the foreground on before the menu closes and the action launches a program
@@ -136,12 +141,7 @@ pub(super) fn close_box(w: i32, t: i32, b: i32) -> RECT {
 
 /// Letters that pick an item of the menu just opened, by its index ("" = none, two letters = typed one after the other).
 pub fn menu_keys(keys: Vec<&'static str>) {
-    // shown after the name: the letters were there but nothing told which (#321)
-    MITEMS.with_borrow_mut(|items| {
-        for (it, k) in items.iter_mut().zip(&keys).filter(|(_, k)| !k.is_empty()) {
-            it.label += &format!(" ({})", k.to_uppercase());
-        }
-    });
+    MITEMS.with_borrow_mut(|items| submenu::apply_item_keys(items, &keys));
     MKEYS.set((String::new(), keys));
 }
 
