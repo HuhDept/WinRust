@@ -331,7 +331,7 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             // offers to shut down; DefWindowProcW would destroy the desktop, wallpaper and icons included (#189)
             WM_CLOSE if desk() => { power::ask(); 0 }
             WM_CLOSE if defer_job_close(h) => 0,
-            WM_DESTROY => { if desk() { desk::shell_hint::clear_desktop_non_rude(h); } fences::trace("chrome WM_DESTROY (main window destroyed -> quit)"); navigate::zoom::flush_zoom_save(h); ui::smooth_scroll::cancel_all(); wm::NETWORK_NAV.bump(); wm::LISTING.bump(); OWNER_ALIVE.store(false, Relaxed); cancel_dir_sizes(); rowicons::clear_inbox(); listing::pictures::clear_inbox(); listing::pictures::clear_caches(); thumbicons::clear_cache(); if !desk() && GetWindowLongW(h, GWL_STYLE) as u32 & WS_OVERLAPPEDWINDOW != 0 { save_place(h); startup::session::save_if_enabled(); } clipcue::leave(h); crate::shell_badges::stop(h); shellwin::revoke(); PostQuitMessage(0); 0 }
+            WM_DESTROY => { if desk() { desk::shell_hint::clear_desktop_non_rude(h); } fences::trace("chrome WM_DESTROY (main window destroyed -> quit)"); navigate::zoom::flush_zoom_save(h); ui::smooth_scroll::cancel_all(); wm::NETWORK_NAV.bump(); wm::LISTING.bump(); OWNER_ALIVE.store(false, Relaxed); lan_qr::signal_close_all(); cancel_dir_sizes(); rowicons::clear_inbox(); listing::pictures::clear_inbox(); listing::pictures::clear_caches(); thumbicons::clear_cache(); if !desk() && GetWindowLongW(h, GWL_STYLE) as u32 & WS_OVERLAPPEDWINDOW != 0 { save_place(h); startup::session::save_if_enabled(); } clipcue::leave(h); crate::shell_badges::stop(h); shellwin::revoke(); PostQuitMessage(0); 0 }
             _ => DefWindowProcW(h, m, wp, lp),
         }
     }

@@ -276,5 +276,6 @@ fn main() {
             DispatchMessageW(&msg);
         }
     }
+    lan_qr::shutdown_all();
     undo::wait_for_deletes();
 }

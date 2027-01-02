@@ -274,6 +274,7 @@ pub(super) fn item_menu(h: HWND, dir: &Path, paths: &[PathBuf], at: Option<POINT
     }
     if matches!(paths, [p] if p.is_file()) { extra.push((MENU_CHECKSUM, checksum::label())); }
     if matches!(paths, [p] if eject::can_eject(p)) { extra.push((MENU_EJECT, eject::label())); }
+    if !paths.is_empty() && lan_qr::enabled() { extra.push((MENU_LAN_QR, lan_qr::label())); }
     let shell_extra: Vec<(u32, &str)> = if jobs::busy() || paths.iter().any(sh::is_portable) { Vec::new() } else {
         extra.iter().copied().filter(|&(id, _)| !matches!(id, MENU_SHORTCUT_DESKTOP | MENU_ZIP | MENU_TERM | MENU_EJECT)).collect()
     };
