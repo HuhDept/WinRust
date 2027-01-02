@@ -1,6 +1,6 @@
 //! The picture that is probably asked for next is decoded while the user looks at this one. Nothing waits for it: another
 //! picture is decoded as if this did not exist.
-use crate::{APP, BG, decode, slides};
+use crate::{APP, decode, prefs, slides};
 use std::{
     cell::{Cell, RefCell},
     os::windows::{fs::{MetadataExt, OpenOptionsExt}, io::AsRawHandle},
@@ -28,7 +28,7 @@ pub(crate) type Job = JoinHandle<Option<(Stamp, Picture)>>;
 pub(crate) type Loaded = (u32, Option<Stamp>, Result<Picture, String>);
 
 thread_local! {
-    static SLOT: RefCell<Option<(PathBuf, Job)>> = const { RefCell::new(None) };
+    static SLOT: RefCell<Option<(PathBuf, [u8; 3], Job)>> = const { RefCell::new(None) }; // BGR: what lies under a transparent one
     static LAST: Cell<usize> = const { Cell::new(0) }; // the picture shown before this one
 }
 /// One at a time, also after its picture is no longer wanted: jumping around does not pile them up.
@@ -61,15 +61,15 @@ fn next(last: usize, idx: usize, count: usize) -> Option<usize> {
 
 /// The current picture is on screen: its neighbour is next.
 pub(crate) fn start() {
-    let path = APP.with_borrow(|a| {
+    let wanted = APP.with_borrow(|a| {
         let last = LAST.replace(a.idx);
         let i = if slides::on() { Some(slides::after(a.idx, a.files.len())) } else { next(last, a.idx, a.files.len()) };
-        a.files.get(i?).cloned()
+        Some((a.files.get(i?)?.clone(), prefs::canvas_bgr(&a.prefs)))
     });
-    SLOT.set(path.filter(|_| !BUSY.swap(true, Relaxed)).map(|path| {
+    SLOT.set(wanted.filter(|_| !BUSY.swap(true, Relaxed)).map(|(path, bg)| {
         let p = path.clone();
-        (path, spawn(move || {
-            let done = decoded(&p, MOST_PIXELS);
+        (path, bg, spawn(move || {
+            let done = decoded(&p, bg, MOST_PIXELS);
             BUSY.store(false, Relaxed);
             done
         }))
@@ -77,16 +77,16 @@ pub(crate) fn start() {
 }
 
 /// None also for a file that cannot be read: the user's own step tries again and says why.
-fn decoded(path: &Path, most: u64) -> Option<(Stamp, Picture)> {
+fn decoded(path: &Path, bg: [u8; 3], most: u64) -> Option<(Stamp, Picture)> {
     let _com = decode::com_guard();
     std::fs::metadata(path).ok().filter(|m| m.file_attributes() & IN_CLOUD == 0)?;
     let seen = stamp(path)?;
-    Some((seen, decode::decode_with_alpha(&path.to_string_lossy(), BG, most).ok()?))
+    Some((seen, decode::decode_with_alpha(&path.to_string_lossy(), bg, most).ok()?))
 }
 
-/// The work done for `path`, finished or not. Work for another picture is forgotten.
-pub(crate) fn take(path: &Path) -> Option<Job> {
-    SLOT.take().filter(|(p, _)| p == path).map(|(_, job)| job)
+/// The work done for `path` on the canvas colour `bg`, finished or not. Any other work is forgotten.
+pub(crate) fn take(path: &Path, bg: [u8; 3]) -> Option<Job> {
+    SLOT.take().filter(|(p, colour, _)| p == path && *colour == bg).map(|(.., job)| job)
 }
 
 /// Its picture, as soon as it is there, unless the file has changed since. Not for the window's thread: it waits.
@@ -121,6 +121,7 @@ mod tests {
             std::fs::write(&path, b).unwrap();
             path
         };
+        let take = |path: &Path| take(path, APP.with_borrow(|a| prefs::canvas_bgr(&a.prefs)));
         let files = [bmp("1.bmp", &[[1, 2, 3]]), bmp("2.bmp", &[[4, 5, 6], [7, 8, 9]])];
         APP.with_borrow_mut(|a| a.files = files.to_vec());
         let ready = |path: &Path| {
@@ -149,8 +150,28 @@ mod tests {
         while BUSY.load(Relaxed) { std::thread::yield_now(); }
         std::fs::remove_file(&files[1]).unwrap();
         assert!(picture(take(&files[1]), &files[1]).1.is_none(), "the file was deleted");
-        assert!(decoded(&files[0], 0).is_none(), "too large to be kept");
-        APP.with_borrow_mut(|a| a.files.clear());
+        assert!(decoded(&files[0], [0; 3], 0).is_none(), "too large to be kept");
+
+        // a picture that is see-through lies on the canvas the user chose, not on the dark one
+        let clear = dir.join("3.png");
+        std::fs::write(&clear, CLEAR_PNG).unwrap();
+        APP.with_borrow_mut(|a| (a.files, a.prefs.canvas) = (vec![files[0].clone(), clear.clone()], prefs::CanvasBg::Black));
+        start();
+        let canvas = APP.with_borrow(|a| prefs::canvas_bgr(&a.prefs));
+        let shown = picture(super::take(&clear, canvas), &clear).1.unwrap();
+        assert_eq!((shown.0.bgra, shown.1), (vec![canvas[0], canvas[1], canvas[2], 255], true));
+        start();
+        assert!(super::take(&clear, [200, 210, 220]).is_none(), "the canvas changed after it was decoded");
+        while BUSY.load(Relaxed) { std::thread::yield_now(); }
+        APP.with_borrow_mut(|a| *a = crate::App::default());
         std::fs::remove_dir_all(&dir).unwrap();
     }
+
+    /// One pixel, fully transparent.
+    const CLEAR_PNG: &[u8] = &[
+        0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, b'I', b'H', b'D', b'R', 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 0x1F,
+        0x15, 0xC4, 0x89,
+        0x00, 0x00, 0x00, 0x0B, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x60, 0x00, 0x02, 0x00, 0x00, 0x05, 0x00, 0x01, 0x7A,
+        0x5E, 0xAB, 0x3F, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    ];
 }
