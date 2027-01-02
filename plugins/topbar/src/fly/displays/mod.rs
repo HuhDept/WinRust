@@ -31,6 +31,10 @@ thread_local! {
 }
 
 /// Updates every controllable display together (the general Quick Settings and flyout slider).
+pub(in crate::fly) fn out_of_sync(level:i32)->bool {
+    DISPLAYS.with_borrow(|ds| ds.iter().any(|d| d.level!=level))
+}
+
 pub(in crate::fly) fn set_all(level: i32) {
     let level = level.clamp(1, 100);
     BRIGHT.set(level);
@@ -38,7 +42,7 @@ pub(in crate::fly) fn set_all(level: i32) {
         d.level = level;
         PendingWrite { id: d.id, kind: d.kind, level }
     }).collect());
-    queue_writes(items);
+    if !PREVIEW.load(Relaxed) { queue_writes(items); }
 }
 
 fn slide(id: isize, x: i32, rect: RECT) -> bool {
@@ -101,13 +105,15 @@ pub(in crate::fly) fn invalidate_read() {
 }
 
 pub(in crate::fly) fn start_read(generation: u64, wake: impl FnOnce() + Send + 'static) {
-    READ.with_borrow_mut(|slot| slot.start(generation, read_displays, wake));
+    if !matches!(DRAG.get(), 2 | DRAG_DISPLAY) && !io::writing() {
+        READ.with_borrow_mut(|slot| slot.start(generation, read_displays, wake));
+    }
 }
 
 /// Applies the latest background display list, unless a slider is being dragged.
 pub(in crate::fly) fn deliver(generation: u64) -> bool {
     let Some(list) = READ.with_borrow_mut(|slot| slot.take(generation)) else { return false; };
-    if DRAG.get() == 2 || DRAG.get() == DRAG_DISPLAY {
+    if matches!(DRAG.get(), 2 | DRAG_DISPLAY) || io::writing() {
         return false;
     }
     let first = list.first().map(|d| d.level);
@@ -152,6 +158,7 @@ pub(in crate::fly) unsafe fn handle_act(a: Act, rect: RECT, x: i32) -> bool {
             true
         }
         Act::DisplaySlide(id) => {
+            invalidate_read();
             DRAG.set(DRAG_DISPLAY);
             DRAG_ID.set(Some(id));
             SetCapture(FH.get());

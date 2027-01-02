@@ -1,8 +1,9 @@
 //! rust-settings: the sidebar. The logo (it opens the overview), the search over every page's rows, the pages with their live
-//! badges, and the signed-in user (opens About).
+//! badges, and the signed-in account (photo, name and e-mail, opens About).
 
 use super::*;
 
+mod account;
 mod groups;
 mod header;
 use groups::{Entry, GROUP_GAP, entry_tops, resolve_item, scroll_to, step_item};
@@ -14,7 +15,7 @@ pub(super) use header::header_at;
 
 pub(super) const NAV_TOP: i32 = 138;
 pub(super) const NAV_H: i32 = 32;
-const FOOT: i32 = 62; // the user's strip at the bottom
+const FOOT: i32 = 88; // the account tile at the bottom, plus its margin
 /// Top and bottom of the search pill.
 pub(super) const SEARCH: (i32, i32) = (92, 122);
 pub(super) const NAV_SEARCH: i32 = 102;
@@ -73,11 +74,6 @@ pub(super) fn field(dpi: i32) -> RECT {
     RECT { left: r.left + p(30), top: r.top + p(6), right: r.right - p(12), bottom: r.bottom - p(5) }
 }
 
-fn user_pill(ch: i32, dpi: i32) -> RECT {
-    let p = |v: i32| v * dpi / 96;
-    RECT { left: p(16), top: ch - p(46), right: p(SIDE - 16), bottom: ch - p(14) }
-}
-
 /// What is under (x, y) (device px).
 pub(super) fn at(a: &App, x: i32, y: i32, ch: i32) -> Option<Nav> {
     let p = |v: i32| v * a.dpi / 96;
@@ -86,7 +82,7 @@ pub(super) fn at(a: &App, x: i32, y: i32, ch: i32) -> Option<Nav> {
     if within(search_pill(a.dpi)) {
         return Some(Nav::Search);
     }
-    if within(user_pill(ch, a.dpi)) {
+    if within(account::tile(ch, a.dpi)) {
         return Some(Nav::User);
     }
     if x < p(12) || x >= p(SIDE - 12) || y < p(NAV_TOP) || y >= ch - p(FOOT) {
@@ -95,16 +91,27 @@ pub(super) fn at(a: &App, x: i32, y: i32, ch: i32) -> Option<Nav> {
     let list = entries(&a.pages, &a.nav_query);
     let tops = entry_tops(&list);
     let scroll = p(a.nav_scroll.clamp(0, max_scroll(&list, ch * 96 / a.dpi.max(1))));
+    let foot = ch - p(FOOT);
     (0..list.len())
-        .find(|&i| y >= p(NAV_TOP + tops[i]) - scroll && y < p(NAV_TOP + tops[i + 1]) - scroll)
+        .find(|&i| {
+            let (top, bottom) = (p(NAV_TOP + tops[i]) - scroll, p(NAV_TOP + tops[i + 1]) - scroll);
+            y >= top && y < bottom && p(NAV_TOP + tops[i + 1] - 3) - scroll <= foot
+        })
         .filter(|&i| list[i].is_item())
         .map(Nav::Item)
 }
 
-/// Opens line `i` of the list; a row the search found is scrolled to and marked.
+/// Opens line `i` of the list; a row the search found is scrolled to and marked. A click on a result ends the search
+/// too, so the sidebar shows the open page's place again. Plain navigation without search keeps its scroll position.
 pub(super) unsafe fn open(hwnd: HWND, i: usize) {
+    let searching = !unsafe { GetDlgItem(hwnd, NAV_SEARCH) }.is_null();
     let Some(Entry::Item(e)) = APP.with_borrow(|a| entries(&a.pages, &a.nav_query).into_iter().nth(i)) else { return };
-    unsafe { find::open(hwnd, e) };
+    unsafe {
+        find::open(hwnd, e);
+        if searching {
+            close_search(hwnd);
+        }
+    }
 }
 
 /// Keys of the search field: Up and Down pick a line, Enter opens the picked one, or the first; Enter and Esc end the search.
@@ -125,6 +132,7 @@ pub(super) unsafe fn key(hwnd: HWND, k: VIRTUAL_KEY) {
         if k == VK_RETURN
             && let Some(i) = APP.with_borrow(|a| resolve_item(&entries(&a.pages, &a.nav_query), picked)) {
                 open(hwnd, i);
+                return;
             }
         close_search(hwnd);
     }
@@ -185,10 +193,12 @@ pub(super) unsafe fn paint(mem: HDC, a: &App, t: &Theme, ch: i32, searching: boo
     let scroll = p(a.nav_scroll.clamp(0, max_scroll(&list, ch * 96 / a.dpi.max(1))));
     let hot = |n: Nav| if a.nav_hover == Some(n) { 1.0 } else { 0.0 };
     let (lg, mini) = header(a.dpi, mini::button_visible());
-    let (sp, us, foot) = (search_pill(a.dpi), user_pill(ch, a.dpi), ch - p(FOOT));
+    let (sp, foot) = (search_pill(a.dpi), ch - p(FOOT));
+    let account_rect = account::tile(ch, a.dpi);
+    let face = account::avatar(account_rect, a.dpi);
     let tint = |c: u32| if t.themed { mix(t.fg, t.accent, 0.22) } else if t.square { t.accent } else if t.light { c } else { mix(c, rgb(255, 255, 255), 0.3) };
     let row = |i: usize| RECT { left: p(16), top: p(NAV_TOP + tops[i]) - scroll, right: p(SIDE - 16), bottom: p(NAV_TOP + tops[i + 1] - 3) - scroll };
-    let shown = |r: &RECT| r.bottom > p(NAV_TOP) && r.top < foot;
+    let shown = |r: &RECT| r.bottom > p(NAV_TOP) && r.bottom <= foot;
     let current = |e: &find::Hit| !a.home && e.page == a.page && e.name.is_empty();
     unsafe {
         let badges: Vec<(usize, overview::Badge, i32)> = list.iter().enumerate().filter_map(|(i, entry)| {
@@ -205,6 +215,7 @@ pub(super) unsafe fn paint(mem: HDC, a: &App, t: &Theme, ch: i32, searching: boo
             let r = row(i);
             RECT { left: r.right - p(8) - w, top: r.top + p(6), right: r.right - p(8), bottom: r.bottom - p(6) }
         };
+        let mut has_photo = false;
         glass::with_canvas(mem, |g| {
             if let Some(mini) = mini {
                 glass::card(g, mini, t, rd(22));
@@ -223,8 +234,8 @@ pub(super) unsafe fn paint(mem: HDC, a: &App, t: &Theme, ch: i32, searching: boo
                 let r = RECT { left: sp.left + 1, top: sp.top + 1, right: sp.right - 1, bottom: sp.bottom - 1 };
                 glass::fill_rounded_on(g, r, t.card, 1.0, rd(30) - 2); // the solid colour of the edit control in it
             }
-            glass::fill_rounded_on(g, RECT { left: p(16), top: foot, right: p(SIDE - 16), bottom: foot + 1 }, t.fg, 0.13, 0);
-            glass::field(g, us, t, rd(16), hot(Nav::User));
+            glass::fill_rounded_on(g, RECT { left: 0, top: foot, right: p(SIDE), bottom: foot + 1 }, t.fg, 0.13, 0);
+            has_photo = account::draw_avatar(g, face, if t.square { 0 } else { face.right - face.left }, t);
         });
         header::labels(ink, lg, mini, a.dpi, t);
         ink.icon(14.0, "\u{E721}", RECT { right: sp.left + p(30), ..sp }, t.dim, DT_CENTER);
@@ -233,10 +244,16 @@ pub(super) unsafe fn paint(mem: HDC, a: &App, t: &Theme, ch: i32, searching: boo
             ink.body(12.0, "Ctrl+K", search_hint_rect(a.dpi), t.dim, DT_RIGHT);
         }
         let user = winrust_common::account::display_name();
-        let face = RECT { left: us.left + p(6), top: us.top + p(5), right: us.left + p(28), bottom: us.top + p(27) };
-        glass::with_canvas(mem, |g| glass::fill_rounded_on(g, face, if t.square || t.themed { t.accent } else { rgb(132, 120, 226) }, 1.0, rd(22)));
-        ink.bold(12.0, &user.chars().next().map_or(String::new(), |c| c.to_uppercase().to_string()), face, t.on_accent, DT_CENTER);
-        ink.body(13.5, user, RECT { left: face.right + p(9), right: us.right - p(10), ..us }, t.fg, DT_LEFT);
+        if !has_photo {
+            ink.bold(18.0, &user.chars().next().map_or(String::new(), |c| c.to_uppercase().to_string()), face, t.on_accent, DT_CENTER);
+        }
+        if let Some(email) = winrust_common::account::email() {
+            let (name_r, email_r) = account::labels(account_rect, face, a.dpi);
+            ink.bold(14.0, user, name_r, t.fg, DT_LEFT);
+            ink.body(12.0, email, email_r, t.dim, DT_LEFT);
+        } else {
+            ink.bold(14.0, user, RECT { left: face.right + p(11), right: account_rect.right - p(4), ..account_rect }, t.fg, DT_LEFT);
+        }
 
         // the list, cut at its top and at the user's strip
         let whole = std::mem::replace(&mut ink.clip, RECT { left: 0, top: p(NAV_TOP - 4), right: p(SIDE), bottom: foot });
@@ -263,6 +280,9 @@ pub(super) unsafe fn paint(mem: HDC, a: &App, t: &Theme, ch: i32, searching: boo
             let r = row(i);
             match entry {
                 Entry::Group(g) => {
+                    if i + 1 < list.len() && list[i + 1].is_item() && !shown(&row(i + 1)) {
+                        continue; // never leave a section caption above a hidden first row
+                    }
                     let top = r.top + if i == 0 { p(2) } else { p(GROUP_GAP + 2) };
                     ink.bold(11.0, g.title(), RECT { left: r.left + p(8), top, right: r.right - p(8), bottom: p(NAV_TOP + tops[i + 1]) - scroll }, t.dim, DT_LEFT);
                 }

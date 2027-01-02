@@ -40,7 +40,7 @@ pub(super) struct PaneLayout {
     pub(super) scroll: i32,
 }
 
-pub(super) struct Geo { pub(super) pad: i32, pub(super) right: i32, pub(super) btn: RECT, pub(super) content_top: i32, pub(super) content_bottom: i32, pub(super) icon_px: i32, pub(super) pic_w: i32, pub(super) pic_h: i32, pub(super) shown: Shown, pub(super) scroll: i32 }
+pub(super) struct Geo { pub(super) pad: i32, pub(super) top_pad: i32, pub(super) right: i32, pub(super) btn: RECT, pub(super) content_top: i32, pub(super) content_bottom: i32, pub(super) icon_px: i32, pub(super) pic_w: i32, pub(super) pic_h: i32, pub(super) shown: Shown, pub(super) scroll: i32 }
 
 fn content_key(info: &Info) -> String {
     let mut k = info.path.to_string_lossy().into_owned();
@@ -66,7 +66,8 @@ fn sync_scroll(info: &Info) {
 
 pub(super) unsafe fn geo_for(h: HWND, cr: RECT, info: &Info) -> Geo {
     sync_scroll(info);
-    let pad = sc(16);
+    let pad = sc(PAD_X_DIP);
+    let top_pad = sc(PAD_Y_DIP);
     let right = (cr.right - pad).max(pad + 1);
     let btn = btn_rect(cr);
     let icon_px = sc(ICON_DIP);
@@ -76,9 +77,9 @@ pub(super) unsafe fn geo_for(h: HWND, cr: RECT, info: &Info) -> Geo {
     let pic_h = (pic_w * 3 / 4).min(sc(PIC_H_DIP));
     let shown = if info.pic { shown_preview(h, &info.path, pic_w.max(pic_h), info.stamp) } else { Shown::Failed };
     let area_h = if info.pic { match shown { Shown::Failed => icon_px, _ => pic_h } } else { icon_px };
-    let content_top = pad + area_h + sc(10);
+    let content_top = top_pad + area_h + sc(8);
     let content_bottom = btn.top - sc(8);
-    Geo { pad, right, btn, content_top, content_bottom, icon_px, pic_w, pic_h, shown, scroll: SCROLL.get() }
+    Geo { pad, top_pad, right, btn, content_top, content_bottom, icon_px, pic_w, pic_h, shown, scroll: SCROLL.get() }
 }
 
 /// Width in pixels of `chars` in `font` (the DC font is restored afterwards).
@@ -93,34 +94,62 @@ pub(super) unsafe fn measure_chars(dc: HDC, font: HFONT, chars: &[char]) -> i32 
     sz.cx
 }
 
-/// A place where a wrapped line may break after the character: spaces, path separators and dashes.
-fn break_after(c: char) -> bool { c.is_whitespace() || matches!(c, '\\' | '/' | '-') }
+/// True for CJK ideographs, Kana, Hangul, and full-width forms that naturally wrap between characters.
+fn is_cjk(c: char) -> bool {
+    matches!(
+        c as u32,
+        0x3000..=0x30FF | 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xAC00..=0xD7AF | 0xF900..=0xFAFF | 0xFF00..=0xFFEF
+    )
+}
 
-/// Greedy line wrapping for `chars` in `font` within `max_w` pixels: breaks at a space / path separator when possible,
-/// otherwise anywhere (CJK names and long paths without spaces still wrap).
-unsafe fn wrap_text(dc: HDC, font: HFONT, chars: &[char], max_w: i32) -> Vec<(usize, usize)> {
+/// Closing/kinsoku punctuation that should stay attached to the preceding character rather than start a new line.
+fn no_line_start(c: char) -> bool {
+    matches!(c, '」' | '』' | '）' | '】' | '》' | '〉' | '、' | '。' | '，' | '．' | '！' | '？' | '：' | '；' | '・' | 'ー' | ']' | ')' | '}' | ',' | '.' | ';' | ':')
+}
+
+/// A place where a wrapped line may break after `prev` (before `next`): spaces, path separators, filename punctuation,
+/// and CJK character boundaries (respecting closing punctuation).
+fn can_break_between(prev: char, next: char) -> bool {
+    if no_line_start(next) { return false; }
+    prev.is_whitespace()
+        || matches!(prev, '\\' | '/' | '-' | '_' | '.' | '+' | ']' | ')' | '】' | '」' | '』' | '》' | '〉' | ',' | ';')
+        || (is_cjk(prev) && !matches!(prev, '「' | '『' | '（' | '【' | '《' | '〈'))
+        || is_cjk(next)
+}
+
+/// Pure greedy wrapper parameterized by a width measurer so layout packing is unit-testable without a window.
+fn wrap_text_with(chars: &[char], max_w: i32, mut measure: impl FnMut(&[char]) -> i32) -> Vec<(usize, usize)> {
     let n = chars.len();
     let mut out = Vec::new();
     let mut start = 0;
     while start < n {
         if chars[start] == '\n' { out.push((start, start)); start += 1; continue; }
         let mut i = start + 1; // always at least one character per line
-        let mut last_break = break_after(chars[start]).then_some(start + 1);
+        let mut last_break: Option<usize> = None;
         while i < n && chars[i] != '\n' {
-            if measure_chars(dc, font, &chars[start..=i]) > max_w { break; }
+            if can_break_between(chars[i - 1], chars[i]) { last_break = Some(i); }
+            if measure(&chars[start..=i]) > max_w { break; }
             i += 1;
-            if break_after(chars[i - 1]) { last_break = Some(i); }
         }
         if i >= n || chars[i] == '\n' {
             out.push((start, i));
             start = if i < n { i + 1 } else { n };
         } else {
-            let end = last_break.filter(|&b| b > start && b <= i).unwrap_or(i);
+            // Avoid abandoning more than half the line empty when a single long unbreakable token follows a short prefix.
+            let end = last_break
+                .filter(|&b| b > start && b <= i && measure(&chars[start..b]) * 2 >= max_w)
+                .unwrap_or(i);
             out.push((start, end));
             start = end;
         }
     }
     out
+}
+
+/// Greedy line wrapping for `chars` in `font` within `max_w` pixels: breaks cleanly at spaces, path separators,
+/// filename punctuation, and CJK boundaries without leaving ragged half-empty orphan lines.
+unsafe fn wrap_text(dc: HDC, font: HFONT, chars: &[char], max_w: i32) -> Vec<(usize, usize)> {
+    wrap_text_with(chars, max_w, |slice| measure_chars(dc, font, slice))
 }
 
 /// Wraps `chars` into at most `max_lines` lines; when more text remains, the last line ends with an ellipsis.
@@ -268,3 +297,20 @@ pub(super) fn current_selection(l: &PaneLayout) -> Option<(usize, usize)> {
 }
 
 pub(super) fn clear_selection() -> bool { SELECTION.with_borrow_mut(|s| s.take().is_some()) }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cjk_filename_wraps_compactly_without_short_orphan_lines() {
+        let name: Vec<char> = "[EAC] 劇場版 魔法少女まどか☆マギカ 後編 主題歌「ひかりふる」初回生産限定盤B (alac+cue+bk+rr5)".chars().collect();
+        let width = |s: &[char]| s.iter().map(|&c| if is_cjk(c) { 14 } else { 8 }).sum::<i32>();
+        let lines = wrap_text_with(&name, 220, width);
+        assert!(lines.len() <= 4, "expected <= 4 balanced lines, got {} lines: {:?}", lines.len(),
+            lines.iter().map(|&(a, b)| name[a..b].iter().collect::<String>()).collect::<Vec<_>>());
+        for &(a, b) in &lines[..lines.len() - 1] {
+            assert!(width(&name[a..b]) >= 165, "line {:?} under-utilized width ({})", name[a..b].iter().collect::<String>(), width(&name[a..b]));
+        }
+    }
+}

@@ -256,7 +256,7 @@ mod tests {
             unsafe { SetWindowLongPtrW(h, GWLP_USERDATA, i as isize) };
             let mut sheet = Sheet::new("");
             sheet.items = vec![format!("{i}.lnk")];
-            Fence { sheets: vec![sheet], active: 0, x: 0, y: 0, w: 9, h: 9, hwnd: std::cell::Cell::new(h as isize), sel: Default::default() }
+            Fence { sheets: vec![sheet], active: 0, x: 0, y: 0, w: 9, h: 9, locked: false, hwnd: std::cell::Cell::new(h as isize), sel: Default::default() }
         }).collect();
         let second = FenceDrop { hwnd: hwnds[1] as isize, sheet_items: vec!["1.lnk".to_string(), "2.lnk".to_string()].into() };
         assert_eq!(second.pending_names(), ["2.lnk"]);

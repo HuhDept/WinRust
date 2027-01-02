@@ -25,13 +25,30 @@ pub(super) struct Snapshot {
     pub(super) files: Stamp,
     pub(super) at: Instant,
     pub(super) delay: Duration,
+    recheck: bool,
 }
 
 impl Snapshot {
-    pub(super) fn due(&self, files: Stamp, age: Duration) -> bool {
-        age >= RECONCILE_FLOOR || (files != self.files && age >= self.delay)
+    // WPN can rewrite all inbox registrations during a single listener read. Treat that
+    // batch as consumed. A real arrival can overlap it, so allow ONE trailing read.
+    // The trailing read cannot arm itself again without an independent file change.
+    pub(super) fn completed(last: Option<&Self>, before: Stamp, files: Stamp, unchanged: bool, from_event: bool) -> Self {
+        // A regular poll can spend the same pending retry as a watcher callback.
+        // A new stamp before the read still starts an independent batch.
+        let independent = last.is_none_or(|s| s.files != before || (!from_event && !s.recheck));
+        Self { files, at: Instant::now(), delay: Self::next_delay(last, unchanged), recheck: independent && files != before }
     }
-    pub(super) fn due_for_event(&self, age: Duration) -> bool { age >= EVENT_MIN_GAP }
+    // None consumes a wake from a batch already read, including any queued retry.
+    // If both files are inaccessible, keep directory events with the usual polling backoff.
+    pub(super) fn event_delay(&self, files: Stamp, age: Duration) -> Option<Duration> {
+        if age < RECONCILE_FLOOR && !self.recheck && files == self.files {
+            return (files == [None; 2]).then(|| self.delay.saturating_sub(age));
+        }
+        Some(EVENT_MIN_GAP.saturating_sub(age))
+    }
+    pub(super) fn due(&self, files: Stamp, age: Duration) -> bool {
+        age >= RECONCILE_FLOOR || (age >= self.delay && (self.recheck || files != self.files))
+    }
     pub(super) fn next_delay(last: Option<&Self>, unchanged: bool) -> Duration {
         match last { Some(s) if unchanged => (s.delay * 2).min(Duration::from_secs(30)), _ => Duration::from_secs(4) }
     }
@@ -181,13 +198,92 @@ mod tests {
     #[test]
     fn idle_ticks_skip_enumeration_and_backoff_resets_on_change() {
         let files = [Some((SystemTime::UNIX_EPOCH, 1)), None];
-        let mut s = Snapshot { files, at: Instant::now(), delay: Duration::from_secs(4) };
+        let mut s = Snapshot { files, at: Instant::now(), delay: Duration::from_secs(4), recheck: false };
         assert!(!s.due(files, Duration::from_secs(300)) && !s.due([None; 2], Duration::from_secs(1)));
         assert!(s.due([None; 2], Duration::from_secs(4)) && s.due(files, Duration::from_secs(600)));
         let delays: Vec<_> = (0..5).map(|_| { s.delay = Snapshot::next_delay(Some(&s), true); s.delay }).collect();
         assert_eq!(delays, [8, 16, 30, 30, 30].map(Duration::from_secs));
         assert_eq!(Snapshot::next_delay(Some(&s), false), Duration::from_secs(4));
-        assert!(!s.due_for_event(Duration::from_millis(50)) && s.due_for_event(Duration::from_millis(200)));
+        assert_eq!(s.event_delay([None; 2], Duration::from_millis(50)), Some(Duration::from_millis(150)));
+        assert_eq!(s.event_delay([None; 2], EVENT_MIN_GAP), Some(Duration::ZERO));
+    }
+
+    #[test]
+    fn calendar_poll_picks_up_an_arrival_after_enumeration() {
+        let wal = |n| [None, Some((SystemTime::UNIX_EPOCH, n))];
+        let mut inbox = vec![note(1)];
+        let mut listed = inbox.clone(); // enumeration took its snapshot
+        inbox.insert(0, note(2)); // arrival before the post-read stamp, with no later event
+        let first = Snapshot::completed(None, wal(1), wal(2), false, false);
+        assert_eq!(ids(listed.clone()), [1]);
+        assert!(!first.due(wal(2), first.delay - Duration::from_millis(1)));
+        assert!(first.due(wal(2), first.delay), "calendar missed the pending read");
+        listed.clone_from(&inbox);
+        let second = Snapshot::completed(Some(&first), wal(2), wal(2), false, false);
+        assert_eq!(ids(listed), [2, 1]);
+        assert!(!second.due(wal(2), second.delay));
+        // A separate write before the next read starts a new batch, even with a retry pending.
+        let changed = Snapshot::completed(Some(&first), wal(3), wal(4), true, false);
+        assert!(changed.recheck);
+        assert!(!changed.due(wal(4), first.delay));
+        assert!(changed.due(wal(4), changed.delay));
+    }
+
+    #[test]
+    fn calendar_and_watcher_share_one_recheck_even_if_every_read_writes() {
+        let wal = |n| [None, Some((SystemTime::UNIX_EPOCH, n))];
+        for order in [[false, false], [false, true], [true, false], [true, true]] {
+            let mut writes = 1;
+            let mut snap = Snapshot::completed(None, wal(0), wal(writes), false, false);
+            for _ in 0..20 {
+                for watcher in order {
+                    let before = wal(writes);
+                    let due = if watcher {
+                        snap.event_delay(before, EVENT_MIN_GAP) == Some(Duration::ZERO)
+                    } else { snap.due(before, snap.delay) };
+                    if due {
+                        writes += 1;
+                        snap = Snapshot::completed(Some(&snap), before, wal(writes), true, watcher);
+                    }
+                }
+                assert_eq!(writes, 2, "the trailing read must neither disappear nor rearm");
+                assert!(!snap.recheck);
+            }
+            assert!(snap.due(wal(writes), RECONCILE_FLOOR));
+            assert!(snap.due(wal(writes + 1), snap.delay));
+        }
+    }
+
+    #[test]
+    fn listener_writes_allow_one_recheck_then_stop_even_with_repeated_events() {
+        let wal = |n| [None, Some((SystemTime::UNIX_EPOCH, n))];
+        let first = Snapshot::completed(None, wal(1), wal(2), false, false);
+        assert_eq!(first.event_delay(wal(2), Duration::ZERO), Some(EVENT_MIN_GAP));
+        assert_eq!(first.event_delay(wal(2), EVENT_MIN_GAP), Some(Duration::ZERO));
+        let trailing = Snapshot::completed(Some(&first), wal(2), wal(3), true, true);
+        for ms in [0, 25, 200, 250, 4000, 30000] {
+            let age = Duration::from_millis(ms);
+            assert_eq!(trailing.event_delay(wal(3), age), None);
+            assert!(!trailing.due(wal(3), age));
+        }
+        assert_eq!(trailing.event_delay(wal(3), RECONCILE_FLOOR), Some(Duration::ZERO));
+        assert!(trailing.due(wal(3), RECONCILE_FLOOR));
+        assert_eq!(trailing.event_delay(wal(4), EVENT_MIN_GAP), Some(Duration::ZERO));
+        let next = Snapshot::completed(Some(&trailing), wal(4), wal(5), false, true);
+        assert!(next.recheck);
+        let stable = Snapshot::completed(Some(&next), wal(5), wal(5), true, true);
+        assert_eq!(stable.event_delay(wal(5), EVENT_MIN_GAP), None);
+        assert_eq!(stable.event_delay([None; 2], EVENT_MIN_GAP), Some(Duration::ZERO));
+    }
+
+    #[test]
+    fn missing_stamps_back_off_without_swallowing_directory_events() {
+        let missing = [None; 2];
+        let snap = Snapshot::completed(None, missing, missing, true, false);
+        assert_eq!(snap.event_delay(missing, EVENT_MIN_GAP), Some(snap.delay - EVENT_MIN_GAP));
+        assert_eq!(snap.event_delay(missing, snap.delay), Some(Duration::ZERO));
+        let db = [Some((SystemTime::UNIX_EPOCH, 1)), None];
+        assert_eq!(snap.event_delay(db, EVENT_MIN_GAP), Some(Duration::ZERO));
     }
 
     #[test]

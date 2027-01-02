@@ -47,6 +47,11 @@ impl Journal {
     pub(crate) fn finish_if(&self, clean: bool) {
         soft("journal", ops::remove_if_clean(&self.0, clean));
     }
+
+    /// Removes the journal file when `clean` is true, propagating deletion errors.
+    pub(crate) fn finish_checked(&self, clean: bool) -> Result<(), String> {
+        ops::remove_if_clean(&self.0, clean)
+    }
 }
 
 fn restore(e: &Entry) -> Result<(), String> {

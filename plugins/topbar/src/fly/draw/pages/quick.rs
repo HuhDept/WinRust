@@ -77,6 +77,11 @@ pub(in crate::fly::draw) unsafe fn paint_quick(dc: HDC, k: Kind, w: i32, h: i32,
                 text(dc, sub, r(tl + left, tt + 62, tl + 100, tt + 76), state, DT_LEFT);
             }
         }
+        if let Some(&(rc, a)) = rs.iter().find(|(_,a)| *a == Act::ExpandQuick) {
+            g(a,rc,pal().bg,pal().hover,sc(10));
+            SelectObject(dc,f_gs);
+            text(dc, if fold::expanded() { "\u{E70D}" } else { "\u{E712}" }, rc, pal().text, DT_CENTER);
+        }
         // sliders sit together on one card
         let n = sliders();
         let sl = sl_top();

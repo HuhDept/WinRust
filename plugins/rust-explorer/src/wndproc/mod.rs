@@ -24,12 +24,17 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
         }
         if !desk() && date_format::changed(m) { date_format::repaint(); return 0; }
         if !desk() && title_path::changed(m) { title_path::refresh(h); return 0; }
+        if !desk() && size_format::changed(m) { size_format::repaint(); return 0; }
         if m != WM_NULL && m == icons_only::msg() {
             if icons_only::reload() { icons_only::apply(h); }
             return 0;
         }
         if m != WM_NULL && m == desk_arrow::msg() {
             if wp != h as usize && desk_arrow::reload() { desk_arrow::apply(h); }
+            return 0;
+        }
+        if desk() && m != WM_NULL && m == show_hidden_changed_msg() {
+            if reload_show_hidden() { SetTimer(h, 8, 300, None); }
             return 0;
         }
         if m == WM_SETTINGCHANGE && icons_only::reload() { icons_only::apply(h); }
@@ -42,7 +47,9 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             if wp == 0 {
                 actions::sync_single_click(section.as_deref());
                 if section.as_deref().is_some_and(|s| s.is_empty() || s.eq_ignore_ascii_case("ShellState") || s.eq_ignore_ascii_case("Policy")) {
-                    if reload_show_hidden() { if desk() { reload(h); } else { reload_kept(h); } }
+                    if reload_show_hidden() {
+                        if desk() { SetTimer(h, 8, 300, None); } else { reload_kept(h); }
+                    }
                     if !desk() && compact::reload() { apply_compact(); }
                     if !desk() && ui::checks::reload() { ui::checks::apply(); }
                 }
@@ -312,13 +319,19 @@ pub(crate) unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARA
             wm::WM_PORTABLE_DEVICES => { let (scan_id, result) = wm::PORTABLE_DEVICES.take(wp); ui::on_portable_devices(h, scan_id, result); 0 }
             wm::WM_DRIVES => { let (scan_id, drives, onedrive) = wm::DRIVES.take(wp); ui::on_drives(h, scan_id, drives, onedrive); 0 }
             wm::WM_NAV_TREE => { let (generation, key, dirs) = wm::NAV_TREE.take(wp); ui::on_nav_tree(generation, key, dirs); 0 }
+            wm::WM_ROTATE => {
+                let failures = wm::ROTATE.take(wp);
+                let text = failures.iter().map(|(path, reason)| trf!("rust_explorer.couldn_t_rotate", path.display(), reason)).collect::<Vec<_>>().join("\n");
+                actions::warn(h, &text);
+                0
+            }
             desk::SPAWN_WORKERW if desk() => { desk::spawn_workerw(h); 0 }
             WM_TIMER => events::on_timer(h, wp).unwrap_or_else(|| DefWindowProcW(h, m, wp, lp)),
             // Alt+F4 on the desktop or its icon list (Windows passes it up to us) ends up here. Like Explorer's desktop it
             // offers to shut down; DefWindowProcW would destroy the desktop, wallpaper and icons included (#189)
             WM_CLOSE if desk() => { power::ask(); 0 }
             WM_CLOSE if defer_job_close(h) => 0,
-            WM_DESTROY => { if desk() { desk::shell_hint::clear_desktop_non_rude(h); } fences::trace("chrome WM_DESTROY (main window destroyed -> quit)"); navigate::zoom::flush_zoom_save(h); ui::smooth_scroll::cancel_all(); wm::NETWORK_NAV.bump(); wm::LISTING.bump(); cancel_dir_sizes(); rowicons::clear_inbox(); listing::pictures::clear_inbox(); listing::pictures::clear_caches(); thumbicons::clear_cache(); if !desk() && GetWindowLongW(h, GWL_STYLE) as u32 & WS_OVERLAPPEDWINDOW != 0 { save_place(h); startup::session::save_if_enabled(); } clipcue::leave(h); crate::shell_badges::stop(h); shellwin::revoke(); PostQuitMessage(0); 0 }
+            WM_DESTROY => { if desk() { desk::shell_hint::clear_desktop_non_rude(h); } fences::trace("chrome WM_DESTROY (main window destroyed -> quit)"); navigate::zoom::flush_zoom_save(h); ui::smooth_scroll::cancel_all(); wm::NETWORK_NAV.bump(); wm::LISTING.bump(); OWNER_ALIVE.store(false, Relaxed); lan_qr::signal_close_all(); cancel_dir_sizes(); rowicons::clear_inbox(); listing::pictures::clear_inbox(); listing::pictures::clear_caches(); thumbicons::clear_cache(); if !desk() && GetWindowLongW(h, GWL_STYLE) as u32 & WS_OVERLAPPEDWINDOW != 0 { save_place(h); startup::session::save_if_enabled(); } clipcue::leave(h); crate::shell_badges::stop(h); shellwin::revoke(); PostQuitMessage(0); 0 }
             _ => DefWindowProcW(h, m, wp, lp),
         }
     }

@@ -91,6 +91,13 @@ pub unsafe fn item_state(m: HMENU, id: usize, label: &str, checked: bool, off: b
     insert_as(m, id, label, "", checked, false, std::ptr::null_mut(), off);
 }
 
+/// Like `item_state`, with a picture of its own in place of the glyph. The caller deletes the bitmap
+/// after `track`.
+pub unsafe fn item_state_icon(m: HMENU, id: usize, label: &str, bitmap: HBITMAP, checked: bool, off: bool) {
+    insert_as(m, id, label, "", checked, false, std::ptr::null_mut(), off);
+    ITEMS.with_borrow_mut(|v| if let Some(e) = v.last_mut() { e.bitmap = bitmap; });
+}
+
 /// An item whose key is shown in the label itself, e.g. "删除(D)": pressing D while the menu is open picks the row.
 /// Unlike the Shell's "&" mnemonics this does not touch the label, so a "&" in text still shows as written.
 pub unsafe fn item_key(m: HMENU, id: usize, glyph: &'static str, label: &str, key: char) {
@@ -121,6 +128,12 @@ pub unsafe fn sep(m: HMENU) {
 
 pub unsafe fn submenu(m: HMENU, glyph: &'static str, label: &str, sub: HMENU) {
     insert(m, 0, label, glyph, false, false, sub);
+}
+
+/// A submenu row with an icon bitmap in place of its glyph. The caller deletes the bitmap after `track`.
+pub unsafe fn submenu_icon(m: HMENU, label: &str, sub: HMENU, bitmap: HBITMAP) {
+    insert(m, 0, label, "", false, false, sub);
+    ITEMS.with_borrow_mut(|v| if let Some(e) = v.last_mut() { e.bitmap = bitmap; });
 }
 
 /// Shows the menu at the pointer and returns the picked id (0: none). Destroys the menu.

@@ -87,6 +87,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (116, "topbar-no-wheel-cycle.txt", true), // 1: wheel over a grouped taskbar button does not cycle windows
     (117, "topbar-icon-hover.txt", false), // icons in the center grow under the pointer
     (125, "topbar-show-desktop-button.txt", false), // show-desktop strip on styles without Win7's own
+    (126, "topbar-start-win7.txt", false), // 1: Start uses the two-column Windows 7 layout in any style (#5349)
 ];
 fn appdata_dir() -> Option<PathBuf> { std::env::var_os("APPDATA").map(PathBuf::from) }
 fn read_opt_in(dir: &std::path::Path, name: &str) -> Option<u32> {

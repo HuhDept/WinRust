@@ -63,6 +63,7 @@ pub(super) enum CompleteKind {
     AutoCopy,
     AutoUpload(crate::shotup::Expiry),
     Save,
+    SaveAs,
     Edit,
     Pin,
     Upload(crate::shotup::Expiry),
@@ -89,8 +90,9 @@ pub(super) unsafe fn complete(hw: HWND, kind: CompleteKind) {
     match kind {
         // its notice also says when the clipboard refused the picture, and offers to try again
         CompleteKind::Copy | CompleteKind::AutoCopy => { crate::shot::auto_copy::finish(piece, &app); }
-        CompleteKind::Save => {
-            if let Some(path) = crate::save_bitmap(piece, &app, true) {
+        CompleteKind::Save | CompleteKind::SaveAs => {
+            let saved = if matches!(kind, CompleteKind::SaveAs) { crate::shot::save_bitmap_as(piece, &app) } else { crate::save_bitmap(piece, &app, true) };
+            if let Some(path) = saved {
                 if let Ok(mut d) = DONE.lock() {
                     *d = Some(path);
                 }
@@ -239,6 +241,7 @@ pub(super) unsafe fn handle_sel_action(hw: HWND, act: SelAction) {
         }
         SelAction::Copy => complete(hw, CompleteKind::Copy),
         SelAction::Save => complete(hw, CompleteKind::Save),
+        SelAction::SaveAs => complete(hw, CompleteKind::SaveAs),
         SelAction::Edit => complete(hw, CompleteKind::Edit),
         SelAction::Scroll => scroll::start(hw),
         SelAction::Pin => complete(hw, CompleteKind::Pin),

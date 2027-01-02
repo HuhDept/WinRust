@@ -30,7 +30,9 @@ fn parse_option_line(spec: &str) -> Option<(&str, bool)> {
 /// Parses `%APPDATA%\WinRust\context-menu.txt` into a full `Config`.
 /// Empty or unrecognized entry lines fall back to `default_order()`.
 /// Unmentioned default-visible built-ins are appended unless explicitly hidden with `-key`.
+/// A saved flat config without `more` is treated as the old format and reset to the defaults.
 pub fn parse_config(text: &str) -> Config {
+    if is_legacy_flat(text) { return Config::default(); }
     let (mut out, mut seen, mut hidden, mut any_entry) = (Vec::new(), HashSet::new(), HashSet::new(), false);
     let (mut show_more_options, mut properties_bottom) = (true, true);
     for raw in text.lines() {
@@ -127,9 +129,26 @@ pub fn config_path() -> Option<PathBuf> {
     std::env::var_os("APPDATA").filter(|v| !v.is_empty()).map(|a| PathBuf::from(a).join("WinRust").join("context-menu.txt"))
 }
 
+fn has_saved_entries(text: &str) -> bool {
+    text.lines().map(str::trim).any(|line| {
+        line.starts_with('-') || line.starts_with("custom") || Item::from_key(line).is_some()
+    })
+}
+
+fn is_legacy_flat(text: &str) -> bool {
+    has_saved_entries(text) && !text.lines().any(|line| line.trim() == "more")
+}
+
 /// Loads the user's full context-menu configuration (or defaults when absent).
+/// An old flat config without `more` is replaced with the default compact config once.
 pub fn load_config() -> Config {
-    parse_config(&config_path().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default())
+    let text = config_path().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+    if is_legacy_flat(&text) {
+        let cfg = Config::default();
+        let _ = save_config(&cfg);
+        return cfg;
+    }
+    parse_config(&text)
 }
 
 /// Loads the user's context-menu entries (or defaults when absent).

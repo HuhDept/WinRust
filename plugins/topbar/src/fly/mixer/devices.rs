@@ -81,6 +81,11 @@ fn rows(mut list: Vec<Endpoint>, route: bool, selected: Option<&str>) -> Vec<End
         for d in &mut list { d.default = selected.is_some_and(|s| d.id.eq_ignore_ascii_case(s)); }
         list.insert(0, Endpoint { id: String::new(), name: labels::follow().into(), default: selected.is_none(), state: EndpointState::Active });
     }
+    // Number duplicate names before moving the chosen endpoint. Keep
+    // "follow system" available immediately after an explicit app route.
+    if let Some(i)=list.iter().position(|d| d.default && d.state==EndpointState::Active) {
+        list[..=i].rotate_right(1);
+    }
     list
 }
 
@@ -106,6 +111,10 @@ pub(super) fn install(list: Snapshot) {
             CONFIRM.set(None);
         }
     if let Some(i) = slot(PAGE.get()).filter(|_| !list.failed) { LAST.with_borrow_mut(|l| l[i].clone_from(&list.rows)); }
+    LIST.with_borrow(|old| {
+        let selected=|s:&Snapshot| s.rows.iter().find(|d| d.default).map(key);
+        if selected(&list).is_some() && selected(&list)!=selected(old) { MIXER_SCROLL.set(0); }
+    });
     LIST.set(list);
 }
 
@@ -247,6 +256,8 @@ mod tests {
         let source = || vec![dev("speakers", Active, true), dev("headset", Active, false), dev("tv", Disabled, false)];
         let list = rows(source(), true, Some("HEADSET"));
         assert_eq!(list.len(), 3);
+        assert_eq!(list[0].id,"headset");
+        assert!(list[1].id.is_empty());
         assert_eq!(list.iter().filter(|d| d.default).map(|d| &*d.id).collect::<Vec<_>>(), ["headset"]);
         assert!(!rows(source(), true, Some("gone")).iter().any(|d| d.default));
         let reset = rows(vec![], true, None);

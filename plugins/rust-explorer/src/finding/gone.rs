@@ -179,6 +179,20 @@ mod tests {
         nav(host.0, true);
         assert!(!ui::searching() && cur_dir() == d);
         assert_eq!(hits(), ["b", "c", "e"].map(PathBuf::from));
+        // Submitting an empty query returns to the same folder and restores its Details header.
+        let edit = unsafe { CreateWindowExW(0, w("EDIT").as_ptr(), ptr::null(), WS_CHILD, 0, 0, 200, 24, host.0, ptr::null_mut(), ptr::null_mut(), ptr::null()) };
+        assert!(!edit.is_null());
+        ST.with_borrow_mut(|st| { st.edit = edit; st.thumbs = false; });
+        for (i, title) in ["Name", "Date", "Type", "Size", "Status"].iter().enumerate() { col(list, i as i32, title, 60); }
+        let header = put(list, LVM_GETHEADER, 0, 0) as HWND;
+        prepare_search_list(host.0, "b", vec![row(path("b").to_string_lossy().into_owned(), None)], "", "", false);
+        assert_eq!(put(header, HDM_GETITEMCOUNT, 0, 0), 6);
+        ui::set_asking(true);
+        unsafe { crate::proc(host.0, WM_GO, 13, 0); }
+        ui::set_asking(false);
+        assert!(!ui::searching() && cur_dir() == d);
+        assert_eq!(put(header, HDM_GETITEMCOUNT, 0, 0), 5);
+        assert_eq!(hits(), ["b", "c", "e"].map(PathBuf::from));
         let _ = fs::remove_dir_all(&d);
     }
 }

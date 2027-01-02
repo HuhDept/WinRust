@@ -285,7 +285,7 @@
 "common_lib.ctx_calc_size" = "フォルダーサイズを計算"
 "common_lib.ctx_checksum" = "SHA-256 チェックサム"
 "common_lib.ctx_properties" = "プロパティ"
-"common_lib.mod_store" = "Mod ???"
+"common_lib.mod_store" = "Mod ストア"
 "common_lib.screenshot" = "スクリーンショット"
 "common_lib.ctx_print" = "印刷"
 "common_lib.ctx_rotate_left" = "左に回転"

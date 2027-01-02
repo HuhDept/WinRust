@@ -265,8 +265,11 @@ pub(crate) unsafe fn redraw_attention(hwnd: HWND) {
 
 pub(crate) unsafe fn sync_attention(hwnd: HWND) {
     FLASH_ON.set(true);
-    if blink_pending() {
-        SetTimer(hwnd, FLASH_TIMER, 500, None);
+    let blink = blink_pending();
+    let classic = crate::paint::win10::enabled();
+    let next = crate::paint::win10::sync_pulses(now_ms(), classic && blink);
+    if let Some(ms) = if classic { next } else { blink.then_some(500) } {
+        SetTimer(hwnd, FLASH_TIMER, ms, None);
     } else {
         KillTimer(hwnd, FLASH_TIMER);
     }
@@ -285,8 +288,13 @@ pub(crate) unsafe fn pid_of(w: HWND) -> u32 {
 /// FlashWindowEx is hidden (closed to the tray), so it is not in the bar's window list, but the
 /// chat windows the app keeps open are (#129).
 pub(crate) fn flashing_in(wins: &[HWND]) -> bool {
+    flashing_where(wins, |_| true)
+}
+
+pub(crate) fn flashing_where(wins: &[HWND], lit: impl Fn(HWND) -> bool) -> bool {
     FLASH.with_borrow(|f| {
         f.iter().any(|&w| {
+            if !lit(w) { return false; }
             wins.contains(&w) || {
                 let pw = unsafe { pid_of(w) };
                 pw != 0 && wins.iter().any(|&x| unsafe { pid_of(x) } == pw)

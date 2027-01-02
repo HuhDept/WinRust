@@ -91,7 +91,8 @@ pub unsafe fn paint_status(h: HWND) {
             crate::availability::label(),
             crate::sort_extra::created_label(),
             crate::sort_extra::duration_label(),
-        ][SORT_COL.load(Relaxed).min(6)];
+            tr!("rust_explorer.path"),
+        ][SORT_COL.load(Relaxed).min(listing::PATH_COL)];
         let right = format!("{by} {}", if SORT_ASC.load(Relaxed) { "\u{2191}" } else { "\u{2193}" });
         let f = font(12, 400, ui_face()) as HFONT;
         let of = SelectObject(dc, f);

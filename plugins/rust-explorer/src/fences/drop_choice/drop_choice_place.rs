@@ -5,10 +5,11 @@ use super::*;
 /// - icons view: a 1x1 point at the centre of the icon graphic. The menu puts one of its four corners there,
 ///   choosing the corner that fits on the monitor and faces away from the pointer so sweeping keeps working.
 pub(crate) fn anchor_for_item(k: usize, w: i32, sheet: &Sheet) -> RECT {
+    let k = k.saturating_sub(sheet.first_item(w));
     if sheet.view == View::Icons {
         let (x, y, cw, _) = icon_slot(k, w, sheet.scale);
         let px = sc(sheet.px());
-        let (cx, cy) = (x + (cw - px) / 2 + px / 2, y + sc(4) + px / 2);
+        let (cx, cy) = (x + (cw - px) / 2 + px / 2, y + sc(6) + px / 2);
         return RECT { left: cx, top: cy, right: cx + 1, bottom: cy + 1 };
     }
     let (y, h) = list_slot(k);

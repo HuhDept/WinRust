@@ -33,12 +33,13 @@ pub(super) unsafe fn on_hover_change(hwnd: HWND, h: i32) {
     let has_wins = open && !reused && has_wins_here(hwnd, h);
     let (next_arm, scrub) = crate::bar::input::step_scrub(SCRUB_BAR.get() == hwnd, h, has_wins, open, reused);
     if next_arm { SCRUB_BAR.set(hwnd); } else { clear_scrub(hwnd); }
-    if (h > 0 && !reused) || h == SEARCH {
+    if (h >= 0 && !reused) || h == SEARCH {
         SetTimer(hwnd, PREVIEW_TIMER, crate::bar::input::preview_hover_ms(crate::opt(crate::Opt::PreviewDelay), false, scrub), None);
     }
 }
 
-/// The previews of the windows behind the button the pointer rests on (#2550), or Search's tip.
+/// The previews of the windows behind the button the pointer rests on (#2550), or its name: an app with no window here,
+/// Start, Search.
 pub(super) unsafe fn show(hwnd: HWND) {
     if fly::any_open() || crate::fullscreen::capture_overlay_active() {
         clear_scrub(hwnd);
@@ -47,14 +48,27 @@ pub(super) unsafe fn show(hwnd: HWND) {
     if HOT.get() == (hwnd, SEARCH) && !floats(hwnd) {
         return search::tip(hwnd);
     }
-    let Some(h) = preview_target(hwnd, HOT.get()) else { return };
-    let cx = at_monitor(hwnd, || if floats(hwnd) { dock::button_cx(hwnd, h) } else { button_cx(hwnd, h) });
-    if cx.is_some_and(|cx| crate::thumbs::show_preview_on(hwnd, h, cx)) {
-        SCRUB_BAR.set(hwnd);
-    } else {
-        clear_scrub(hwnd);
-        crate::thumbs::hide_preview(); // another button's
+    let (on, h) = HOT.get();
+    if on != hwnd || h < 0 {
+        return; // the tray and the status items say their name at once (WM_MOUSEMOVE)
     }
+    let cx = at_monitor(hwnd, || if floats(hwnd) { dock::button_cx(hwnd, h) } else { button_cx(hwnd, h) });
+    if preview_target(hwnd, (on, h)).is_some() && cx.is_some_and(|cx| crate::thumbs::show_preview_on(hwnd, h, cx)) {
+        SCRUB_BAR.set(hwnd);
+        return;
+    }
+    clear_scrub(hwnd);
+    crate::thumbs::hide_preview(); // another button's
+    let (mut c, mut b): (RECT, RECT) = (zeroed(), zeroed());
+    if let Some(cx) = cx && GetClientRect(hwnd, &mut c) != 0 && GetWindowRect(hwnd, &mut b) != 0 {
+        tray::hover::start(hwnd, None, h, tip_line(crate::second::edge_of(hwnd).is_vert(), cx, b, c));
+    }
+}
+
+/// The line across the bar at `cx` (screen x, or screen y on a side edge) in its client area `c`: what the tip is
+/// centred on. `b`: the bar's window.
+fn tip_line(vert: bool, cx: i32, b: RECT, c: RECT) -> RECT {
+    if vert { RECT { top: cx - b.top, bottom: cx - b.top, ..c } } else { RECT { left: cx - b.left, right: cx - b.left, ..c } }
 }
 
 #[cfg(test)]
@@ -71,5 +85,15 @@ mod tests {
         for hit in [NONE, 0, CLOCK, CHEV, TAPP, TAPP + 1] {
             assert_eq!(preview_target(bar, (bar, hit)), None);
         }
+    }
+
+    #[test]
+    fn a_tip_is_centred_on_its_button_on_every_edge() {
+        let side = RECT { left: 0, top: -1440, right: 60, bottom: 0 }; // on a monitor above the main one
+        let r = tip_line(true, -1000, side, RECT { left: 0, top: 0, right: 60, bottom: 1440 });
+        assert_eq!((r.left, r.top, r.right, r.bottom), (0, 440, 60, 440));
+        let flat = RECT { left: -1920, top: 1020, right: 0, bottom: 1080 };
+        let r = tip_line(false, -1000, flat, RECT { left: 0, top: 0, right: 1920, bottom: 60 });
+        assert_eq!((r.left, r.top, r.right, r.bottom), (920, 0, 920, 60));
     }
 }

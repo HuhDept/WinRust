@@ -3,7 +3,7 @@
 use super::*;
 use super::icons::{CARD_ICONS, CardIcon, EXE_CARDS, card_icon, fit_thumbnail, keep_exe_icon, resolve_icon, shared_card_icon};
 use super::preview_state::{
-    HoldInput, HoldStep, PreviewHold, app_label, layout_pv_rects,
+    HoldInput, HoldStep, PreviewHold, app_label, layout_pv_rects, pv_room,
     narrow_by_title, step_hold,
 };
 
@@ -170,6 +170,23 @@ fn layout_pv_rects_places_groups_above_windows_with_separator() {
     let (only_wins, no_sep, _, _) = layout_pv_rects(0, 2, 1000, 600, 220, 160, 160, 10, 10);
     assert_eq!(only_wins.len(), 2);
     assert!(no_sep.is_none());
+}
+
+#[test]
+fn previews_stack_in_a_column_beside_a_side_bar() {
+    let lay = |vert, groups, wins| {
+        let (aw, ah) = pv_room(vert, 1920, 1200, 220, 36);
+        let (r, _, w, h) = layout_pv_rects(groups, wins, aw, ah, 220, 160, 160, 10, 10);
+        assert!(w <= 1920 && h <= 1200, "{groups}+{wins}: {w}x{h}");
+        r
+    };
+    for (groups, wins) in [(0, 2), (0, 6), (1, 2)] {
+        let r = lay(true, groups, wins);
+        assert!(r.windows(2).all(|p| p[0].left + p[0].right == p[1].left + p[1].right && p[0].bottom < p[1].top));
+    }
+    lay(true, 0, 30); // too many for one column: still on the screen
+    let row = lay(false, 0, 2);
+    assert!(row[0].top == row[1].top && row[0].right < row[1].left); // a horizontal bar keeps its rows
 }
 
 #[test]
