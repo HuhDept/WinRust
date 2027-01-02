@@ -93,7 +93,7 @@
 2. Exécutez-le en tant qu’administrateur.
 3. La fenêtre est un petit bureau : chaque fenêtre qui s’y trouve, ainsi que la barre des tâches, est un composant. Cliquez sur ceux que vous voulez, puis sur **Installer**. Sur un système sans WinRust, l’analyse de disque, la visionneuse de photos et Paramètres sont déjà choisis : ils ne remplacent et ne suppriment rien dans Windows. Cliquez sur un composant installé pour le supprimer. Avant de remplacer ou de supprimer quoi que ce soit dans Windows, l’installeur indique ce qui va changer et demande confirmation. L’installation respecte l’ordre requis ; l’échec ou l’omission d’un composant n’empêche pas les autres, et chaque fenêtre affiche son résultat à la fin.
 
-**Essayer d’abord :** si rien n’est installé, la fenêtre propose **Essayer pendant 15 minutes sans installer** : la barre, Démarrer et les paramètres rapides s’exécutent depuis un dossier temporaire, puis se ferment et la barre Windows revient. Rien n’est installé.
+**Essayer d’abord :** si rien n’est installé, sélectionnez le composant de la barre des tâches pour afficher **Essayer pendant 15 minutes sans installer** : la barre, Démarrer et les paramètres rapides s’exécutent depuis un dossier temporaire, puis se ferment et la barre Windows revient. Rien n’est installé.
 
 <details>
 <summary><b>Mises à jour, langue et autres notes d’installation</b></summary>

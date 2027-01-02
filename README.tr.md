@@ -91,7 +91,7 @@
 2. Dosyayı yönetici olarak çalıştırın.
 3. Kurulum penceresi küçük bir masaüstüne benzer. Her pencere ve görev çubuğu birer bileşeni temsil eder. İstediklerinizi seçip **Yükle (Install)** düğmesine basın. WinRust kurulu değilse disk analizi, fotoğraf görüntüleyici ve Ayarlar önceden seçilidir. Bunlar Windows’ta hiçbir şeyi değiştirmez veya kaldırmaz. Kurulu bir bileşeni kaldırmak için üzerine tıklayın. Kurulum programı Windows’ta bir öğeyi değiştirmeden veya kaldırmadan önce ne yapacağını açıklayıp onay ister. Bileşenler bağımlılık sırasına göre kurulur. Bir bileşenin atlanması veya kurulamaması diğerlerini etkilemez. İşlem sonunda her pencere kendi sonucunu gösterir.
 
-**Önce denemek için** henüz hiçbir bileşen kurulmamışken **Yüklemeden 15 dakika dene** seçeneğini kullanın. Çubuk, Başlat ve hızlı ayarlar geçici bir klasörden çalışır. Süre dolunca kapanır ve Windows görev çubuğu geri gelir. Hiçbir şey kurulmaz.
+**Önce denemek için** henüz hiçbir bileşen kurulmamışken görev çubuğu bileşenini seçip **Yüklemeden 15 dakika dene** seçeneğini kullanın. Çubuk, Başlat ve hızlı ayarlar geçici bir klasörden çalışır. Süre dolunca kapanır ve Windows görev çubuğu geri gelir. Hiçbir şey kurulmaz.
 
 <details>
 <summary><b>Güncellemeler, dil seçimi ve diğer kurulum bilgileri</b></summary>
