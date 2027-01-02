@@ -38,6 +38,7 @@ pub(crate) const WM_IMAGE: u32 = WM_APP + 20; // preview worker -> list: wp = ho
 pub(crate) const WM_DESK_RENDER: u32 = WM_APP + 30; // desktop compositor dirty-rect render trigger
 pub(crate) const WM_APPS: u32 = WM_APP + 31; // appchooser worker -> window: full list is waiting in inbox
 pub(crate) const WM_KEYSTEP: u32 = WM_APP + 32; // appchooser search field -> window: wp = virtual key
+pub(crate) const WM_OPEN_WITH: u32 = WM_APP + 200; // open worker -> UI: show local app chooser
 pub(crate) const WM_LABEL_FULL: u32 = WM_APP + 40; // thumbnail rename box: wp = Box<(Vec<u16>, usize)> whole name + stem len
 pub(crate) const WM_NET: u32 = WM_APP + 41; // network share login worker -> UI: wp = Box<(request, path, result)> (#23)
 pub(crate) const WM_DESTHUMB: u32 = WM_APP + 42; // desktop thumbnail worker -> UI: wp = Box<desk_thumbs::ThumbResult> (#1109)
@@ -125,6 +126,7 @@ pub(crate) const DESTHUMB: Msg<crate::desk_thumbs::ThumbResult> = Msg::new(WM_DE
 pub(crate) const LINK_MADE: Msg<Result<PathBuf, String>> = Msg::new(WM_LINK_MADE);
 pub(crate) const SHELL_TRANSFER: Msg<crate::actions::ShellTransferDone> = Msg::new(WM_SHELL_TRANSFER);
 pub(crate) const DROP_TRANSFER: Msg<crate::actions::DropTransfer> = Msg::new(WM_DROP_TRANSFER);
+pub(crate) const OPEN_WITH: Msg<PathBuf> = Msg::new(WM_OPEN_WITH);
 pub(crate) const PORTABLE_DEVICES: Msg<(u32, Option<crate::sh::PortableScan>)> = Msg::new(WM_PORTABLE_DEVICES);
 pub(crate) const NAV_TREE: Msg<(u32, String, Vec<PathBuf>)> = Msg::new(WM_NAV_TREE);
 pub(crate) const DRIVES: Msg<(u32, Vec<crate::ui::Drive>, Vec<PathBuf>)> = Msg::new(WM_DRIVES);
@@ -317,6 +319,7 @@ mod tests {
             ("WM_DESK_RENDER", WM_DESK_RENDER),
             ("WM_APPS", WM_APPS),
             ("WM_KEYSTEP", WM_KEYSTEP),
+            ("WM_OPEN_WITH", WM_OPEN_WITH),
             ("WM_LABEL_FULL", WM_LABEL_FULL),
             ("WM_NET", WM_NET),
             ("WM_DESTHUMB", WM_DESTHUMB),

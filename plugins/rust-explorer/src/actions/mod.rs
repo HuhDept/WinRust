@@ -360,7 +360,15 @@ fn shell_open(h: HWND, p: PathBuf) {
                 return;
             }
             open::OpenPlan::RunAs => open::shell_execute_path(hw as HWND, &path, None, true),
-            open::OpenPlan::Open => open::shell_execute_path(hw as HWND, &path, None, false),
+            open::OpenPlan::Open => {
+                if open::needs_local_chooser(&path, lnk) {
+                    // The chooser is modal and must run on the owning UI thread,
+                    // not the shell-execution worker.
+                    let _ = wm::OPEN_WITH.post(hw as isize, path);
+                    return;
+                }
+                open::shell_execute_path(hw as HWND, &path, None, false)
+            },
         }
         // an unassociated file makes Windows show its "How do you want to open this file?" chooser, which lands partly off
         // screen without Explorer as the shell (#191): pull it back in, as the context menu's own dialogs already are
