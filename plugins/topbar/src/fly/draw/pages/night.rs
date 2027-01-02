@@ -4,8 +4,12 @@ pub(in crate::fly::draw) fn night_title() -> &'static str {
     tr!("topbar.night_light")
 }
 
+fn percent(k: u32) -> String {
+    format!("{}%", winrust_common::night_light::percent(k))
+}
+
 pub(in crate::fly::draw) fn night_label(on: Option<bool>, k: Option<u32>) -> Option<String> {
-    k.filter(|_| on == Some(true)).map(|k| format!("{k} K"))
+    k.filter(|_| on == Some(true)).map(percent)
 }
 
 pub(in crate::fly::draw) unsafe fn paint_night(dc: HDC, w: i32, glyph: HFONT, title: HFONT, semi: HFONT, small: HFONT) {
@@ -27,7 +31,7 @@ pub(in crate::fly::draw) unsafe fn paint_night(dc: HDC, w: i32, glyph: HFONT, ti
         text(dc, "—", r(w - 110, 65, w - 26, 89), pal().dim, DT_RIGHT);
         return;
     };
-    text(dc, &format!("{k} K"), r(w - 110, 65, w - 26, 89), pal().text, DT_RIGHT);
+    text(dc, &percent(k), r(w - 110, 65, w - 26, 89), pal().text, DT_RIGHT);
     draw_track(dc, slider, night_span(slider), winrust_common::night_light::fraction(k));
     SelectObject(dc, small);
     text(dc, "0%", r(26, 129, w / 2, 151), pal().dim, DT_LEFT);
@@ -35,8 +39,8 @@ pub(in crate::fly::draw) unsafe fn paint_night(dc: HDC, w: i32, glyph: HFONT, ti
 }
 
 #[test]
-fn night_label_keeps_exact_kelvin_only_when_enabled() {
-    assert_eq!(night_label(Some(true), Some(2500)).as_deref(), Some("2500 K"));
+fn night_label_is_the_strength_only_when_enabled() {
+    assert_eq!(night_label(Some(true), Some(2500)).as_deref(), Some("75%"));
     assert_eq!(night_label(Some(false), Some(2500)), None);
     assert_eq!(night_label(Some(true), None), None);
 }

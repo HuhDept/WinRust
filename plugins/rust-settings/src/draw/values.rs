@@ -9,7 +9,6 @@ pub(super) enum Value {
     Text(Rc<str>),
     Switch(Option<bool>),
     Level(Option<f32>),
-    Kelvin(Option<u32>),
 }
 
 thread_local! {
@@ -56,7 +55,6 @@ impl Source {
             Source::Switch(read) => Value::Switch(read()),
             Source::Text(read) => Value::Text(read().into()),
             Source::AppOut(pid) => Value::Text(audio::app_out::text(pid).into()),
-            Source::Level(Dial::Night) => Value::Kelvin(winrust_common::night_light::temperature()),
             Source::Level(dial) => Value::Level(dial.level()),
         }
     }
