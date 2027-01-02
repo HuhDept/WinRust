@@ -189,6 +189,7 @@ pub fn sort_paths(paths: &mut [String], q: &str) {
 mod battery;
 mod drives;
 mod folder;
+pub mod hidden_bar;
 mod rules;
 mod wildcard;
 pub use battery::{BATTERY_KEY, BATTERY_SUBKEY, BATTERY_VAL, pause_on_battery};

@@ -14,6 +14,7 @@ pub(crate) struct KeepOpen {
     pub(crate) tray_menu_open: bool,    // Classic #32768 menu (tray / shell context menu)
     pub(crate) preview_open: bool,      // Taskbar window previews (PVWND)
     pub(crate) switcher_open: bool,     // Task View / Alt+Tab grid (SWWND)
+    pub(crate) search_open: bool,       // The search card, when the bar is to come with it
     pub(crate) settings_open: bool,     // Bar Settings window
     pub(crate) dragging: bool,          // Active taskbar button or tray icon drag
 }
@@ -28,6 +29,7 @@ impl KeepOpen {
             || self.tray_menu_open
             || self.preview_open
             || self.switcher_open
+            || self.search_open
             || self.settings_open
             || self.dragging
     }
@@ -199,6 +201,7 @@ pub(crate) unsafe fn primary_keep_open(pt: POINT, pointer_over_bar: bool) -> Kee
         tray_menu_open: BAR_P.get() > 0.0 && classic_menu_on(hmon),
         preview_open: thumbs::preview_open_on_primary(),
         switcher_open: BAR_P.get() > 0.0 && crate::switcher::switcher_open(),
+        search_open: search_card_wants_bar(hmon),
         settings_open: settings::is_open(),
         dragging: crate::side_resize::active(BAR.load(Relaxed) as HWND) || BUTTON_DRAG.with_borrow(|d| d.is_some()) || TRAY_DRAG.with_borrow(|d| d.is_some()),
     }

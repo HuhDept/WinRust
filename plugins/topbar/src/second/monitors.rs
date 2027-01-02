@@ -332,6 +332,7 @@ pub(crate) unsafe fn update(main: HWND) {
                 tray_menu_open: shown && crate::fullscreen::classic_menu_on(hmon),
                 preview_open: crate::thumbs::preview_open_on_bar(w),
                 switcher_open: shown && crate::switcher::switcher_open(),
+                search_open: crate::fullscreen::search_card_wants_bar(hmon),
                 ..Default::default()
             };
             let key = w as isize;

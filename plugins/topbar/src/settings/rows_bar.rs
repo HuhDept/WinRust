@@ -56,6 +56,7 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
             crate::set_opt(Opt::HideDelay, if ms == 2000 { 0 } else { ms }); relook(true);
         }));
         rows.push(hide_slide_row());
+        rows.push(search_hidden_bar_row());
     }
     rows.extend([
         head(tr!("topbar.size_spacing")),
@@ -160,6 +161,16 @@ pub(super) fn hide_slide_row() -> Row {
         (SlideSpeed::Fast, tr!("topbar.fast").to_string()),
         (SlideSpeed::Off, tr!("topbar.off_5").to_string()),
     ], crate::anim::slide_speed(), |v| crate::set_opt(Opt::HideSlide, v as u32))
+}
+
+/// What the search card does over a hidden bar.
+pub(super) fn search_hidden_bar_row() -> Row {
+    use winrust_common::search::hidden_bar::HiddenBar;
+    choice(tr!("topbar.search_while_the_bar_is_hidden"), &[
+        (HiddenBar::Leave, tr!("topbar.bar_stays_hidden").to_string()),
+        (HiddenBar::ShowBar, tr!("topbar.show_bar").to_string()),
+        (HiddenBar::AtEdge, tr!("topbar.at_bar_edge").to_string()),
+    ], HiddenBar::from_opt(crate::opt(Opt::SearchHiddenBar)), |v| crate::set_opt(Opt::SearchHiddenBar, v as u32))
 }
 
 pub(super) unsafe fn buttons_rows() -> Vec<Row> {
