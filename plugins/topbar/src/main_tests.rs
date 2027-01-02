@@ -115,6 +115,8 @@ mod pin_match_tests {
         let app = r"c:\users\a\appdata\local\discord\app-1.0.9002\discord.exe";
         assert!(pin_of_other_exe(up, "--processStart Discord.exe", "", app, ""));
         assert!(pin_of_other_exe(up, "--processStart=\"Discord.exe\"", "", app, ""));
+        let spaced = r"c:\users\a\appdata\local\discord\app-1.0.9\my chat.exe";
+        assert!(pin_of_other_exe(up, "--processStart \"My Chat.exe\" --process-start-args \"--minimized\"", "", spaced, ""));
         assert!(pin_of_other_exe(r"c:\users\a\appdata\local\discord\app-1.0.9001\discord.exe", "", "", app, ""));
         let phoenix = r"c:\users\a\appdata\local\discord\phoenix-2.0.101989\discord.exe"; // (#1742)
         assert!(pin_of_other_exe(app, "", "", phoenix, ""));
