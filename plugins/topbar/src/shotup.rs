@@ -49,7 +49,11 @@ const ENDPOINT: &str = "https://litterbox.catbox.moe/resources/internals/api.php
 
 /// A file name that curl's form parser and the host both take as plain text.
 pub(crate) fn safe_name(name: &str) -> String {
-    let s: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || "._- ".contains(c) { c } else { '_' }).take(80).collect();
+    let s: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || "._- ".contains(c) { c } else { '_' }).collect();
+    // all plain ASCII now; the extension stays when the name is too long
+    let ext = s.rfind('.').map_or("", |i| &s[i..]);
+    let ext = if ext.len() <= 8 { ext } else { "" };
+    let s = if s.len() > 80 { format!("{}{ext}", &s[..80 - ext.len()]) } else { s };
     if s.trim().is_empty() { "screenshot.png".to_string() } else { s }
 }
 
@@ -124,6 +128,8 @@ mod tests {
         assert!(a.contains(&"fileToUpload=@-;filename=\"Shot _1__x.png\";type=image/png".to_string()));
         assert_eq!(a.last().map(String::as_str), Some(ENDPOINT));
         assert_eq!(safe_name("  "), "screenshot.png");
+        assert_eq!(safe_name(&format!("{}.png", "é".repeat(90))), format!("{}.png", "_".repeat(76)));
+        assert_eq!(safe_name(&"a".repeat(90)), "a".repeat(80));
     }
 
     #[test]
