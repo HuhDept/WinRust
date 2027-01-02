@@ -37,7 +37,6 @@ thread_local! {
     pub(super) static FILTER_CACHE: RefCell<Option<((u64, u64, u64, u64, u64, u64), Vec<usize>, Seg)>> = const { RefCell::new(None) };
     pub(super) static SEG: Cell<Seg> = const { Cell::new(Seg { at: 0, n: 0, new: 0 }) }; // the recent apps in the list as it is shown
     pub(super) static SCROLL: Cell<usize> = const { Cell::new(0) };
-    pub(super) static SELALL: Cell<bool> = const { Cell::new(false) }; // Ctrl+A in the search: the next key replaces the query
     pub(super) static ICONS: RefCell<HashMap<Vec<u16>, HICON>> = RefCell::new(HashMap::new()); // by path: the app list is reloaded and reordered
     pub(super) static ICON_RETRY: RefCell<HashSet<Vec<u16>>> = RefCell::new(HashSet::new()); // paths whose icon failed once: retried once
     pub(super) static SEL: Cell<usize> = const { Cell::new(0) }; // Start: the row Enter opens (arrow keys move it)

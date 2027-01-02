@@ -38,21 +38,32 @@ pub(in crate::fly::draw) unsafe fn paint_open_group(dc: HDC, w: i32, h: i32, app
         RestoreDC(dc, us);
         SelectObject(dc, f_title);
         let inner = RECT { left: title_rc.left + sc(10), right: title_rc.right - sc(10), ..title_rc };
-        let full_w = winrust_common::dwrite::measure_text(dc, &ren.buf, 0, DT_SINGLELINE | DT_NOPREFIX).0;
-        let caret_off = winrust_common::dwrite::caret_x(dc, &ren.buf, ren.cursor, DT_SINGLELINE | DT_NOPREFIX);
+        let buf = &ren.field.text;
+        let char_at = |b: usize| buf[..b.min(buf.len())].chars().count();
+        let full_w = winrust_common::dwrite::measure_text(dc, buf, 0, DT_SINGLELINE | DT_NOPREFIX).0;
+        let caret_off = winrust_common::dwrite::caret_x(dc, buf, char_at(ren.field.caret), DT_SINGLELINE | DT_NOPREFIX);
         let tx = group_rename_text_x(inner, full_w, caret_off, sc(2));
-        let (lo, hi) = ren.sel_range();
-        if lo < hi {
-            let x0 = tx + winrust_common::dwrite::caret_x(dc, &ren.buf, lo, DT_SINGLELINE | DT_NOPREFIX);
-            let x1 = tx + winrust_common::dwrite::caret_x(dc, &ren.buf, hi, DT_SINGLELINE | DT_NOPREFIX);
+        let preedit = ren.field.preedit_span();
+        let sel = ren.field.range();
+        if preedit.is_none() && !sel.is_empty() {
+            let x0 = tx + winrust_common::dwrite::caret_x(dc, buf, char_at(sel.start), DT_SINGLELINE | DT_NOPREFIX);
+            let x1 = tx + winrust_common::dwrite::caret_x(dc, buf, char_at(sel.end), DT_SINGLELINE | DT_NOPREFIX);
             fill_selection(dc, RECT { left: x0 - sc(1), top: title_rc.top + sc(4), right: x1 + sc(1), bottom: title_rc.bottom - sc(5) }, inner);
         }
         let text_rc = RECT { left: tx, right: (tx + full_w).max(inner.right), ..title_rc };
-        winrust_common::dwrite::draw_text_clipped(dc, &ren.buf, text_rc, inner, pal().text, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
-        if lo == hi && CARET_ON.get() {
-            let cx = (tx + caret_off).clamp(inner.left, inner.right - sc(2));
-            fill(dc, RECT { left: cx, top: title_rc.top + sc(6), right: cx + sc(2).max(1), bottom: title_rc.bottom - sc(6) }, pal().accent, 0);
+        winrust_common::dwrite::draw_text_clipped(dc, buf, text_rc, inner, pal().text, DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX);
+        if let Some(p) = preedit.as_ref() {
+            let x0 = tx + winrust_common::dwrite::caret_x(dc, buf, char_at(p.start), DT_SINGLELINE | DT_NOPREFIX);
+            let x1 = tx + winrust_common::dwrite::caret_x(dc, buf, char_at(p.end), DT_SINGLELINE | DT_NOPREFIX);
+            let y = title_rc.bottom - sc(6);
+            fill(dc, RECT { left: x0.min(x1).max(inner.left), top: y, right: x0.max(x1).min(inner.right), bottom: y + 1 }, pal().accent, 0);
         }
+        let cx = (tx + caret_off).clamp(inner.left, inner.right - sc(2));
+        let (top, bottom) = (title_rc.top + sc(6), title_rc.bottom - sc(6));
+        if (sel.is_empty() || preedit.is_some()) && CARET_ON.get() {
+            fill(dc, RECT { left: cx, top, right: cx + sc(2).max(1), bottom }, pal().accent, 0);
+        }
+        ime::set_anchor(FH.get(), winrust_common::text_ime::ImeAnchor::exclude(cx, top, bottom));
     } else {
         glow(dc, title_rc.top * 4096 + title_rc.left + 1_000_000, !drag_on && over == Some(Act::PinGroupTitle), title_rc, card, mix(card, pal().text, 0.06), sc(8));
         SelectObject(dc, f_title);

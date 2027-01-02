@@ -2,71 +2,28 @@
 
 use super::*;
 
-/// The clipboard's text if `c` is Ctrl+V. Read before the field is borrowed: the program that owns it may have to answer.
-unsafe fn pasted(hw: HWND, c: u32, max: usize) -> Option<String> {
-    (c == 22).then(|| crate::hist::get_text_capped(hw, max)).flatten()
-}
-
-/// A character typed at the end of a field that has no caret: Backspace, Ctrl+Backspace (a word), Ctrl+V, or text.
-fn type_char(t: &mut String, c: u32, clip: Option<String>, max: usize) {
-    match c {
-        8 => _ = t.pop(),
-        127 => t.truncate(t.trim_end().rfind(' ').map_or(0, |i| i + 1)),
-        _ => {
-            let new = clip.unwrap_or_else(|| char::from_u32(c).into_iter().collect());
-            let left = max.saturating_sub(t.chars().count());
-            t.extend(new.chars().filter(|ch| !ch.is_control()).take(left));
-        }
-    }
-}
-
 /// Handles a character typed into the Wi-Fi password prompt.
-/// Reads the clipboard before borrowing `pass` so re-entrant UI messages during delayed rendering cannot invalidate a borrow.
-fn wifi_pass_char<FClip, FJoin>(
+fn wifi_pass_char<FJoin>(
     pass: &RefCell<Option<(usize, String, windows_sys::core::GUID)>>,
     nets: &RefCell<Vec<Net>>,
-    c: u32,
-    read_clip: FClip,
+    unit: u16,
     join: FJoin,
-) where
-    FClip: FnOnce() -> Option<String>,
+) -> bool
+where
     FJoin: FnOnce(&Net, &str, &windows_sys::core::GUID),
 {
-    if c == 13 {
+    if unit == 13 {
         if let Some((i, p, g)) = pass.take() {
+            ime::reset_pass_field();
             let nets = nets.borrow();
             if let Some(net) = nets.get(i) {
                 join(net, &p, &g);
             }
         }
+        true
     } else {
-        let clip = read_clip();
-        if let Some(p) = pass.borrow_mut().as_mut() {
-            type_char(&mut p.1, c, clip, 256);
-        }
+        ime::pass_char_with(pass, unit)
     }
-}
-
-/// The whole character a WM_CHAR completes: an emoji comes as two messages, one half of it in each.
-fn typed_char(unit: u16) -> Option<u32> {
-    thread_local!(static FIRST: Cell<Option<u16>> = const { Cell::new(None) });
-    let first = FIRST.take();
-    match unit {
-        0xD800..=0xDBFF => {
-            FIRST.set(Some(unit));
-            None
-        }
-        0xDC00..=0xDFFF => char::decode_utf16([first?, unit]).next()?.ok().map(u32::from),
-        _ => Some(unit.into()),
-    }
-}
-
-#[test]
-fn an_emoji_is_typed_in_two_halves() {
-    assert_eq!(typed_char(b'a'.into()), Some('a' as u32));
-    assert_eq!((typed_char(0xD83D), typed_char(0xDE00)), (None, Some(0x1F600)));
-    assert_eq!(typed_char(0xDE00), None); // a second half alone
-    assert_eq!((typed_char(0xD83D), typed_char(b'b'.into())), (None, Some('b' as u32)));
 }
 
 /// Repaints Start right away when no further keystrokes are queued, keeping typing out from behind bar timers/WinEvents.
@@ -96,6 +53,7 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                 OVER.set(None);
             } else if k == Kind::Cal && cal_reminders_on() && REM_TEXT.with_borrow(|t| !t.is_empty()) {
                 REM_TEXT.set(String::new()); // Esc clears the field first, the next one closes
+                ime::reset_rem_field();
                 REM_PAST.set(false);
             } else if k == Kind::Start && OPEN_PIN_GROUP.get().is_some() {
                 close_pin_group(hw, false); // Esc closes the group pop-up (and cancels any rename)
@@ -110,6 +68,7 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                 CTX.set(None);
             } else if PASS.with_borrow(|p| p.is_some()) {
                 PASS.set(None);
+                ime::reset_pass_field();
             } else if k == Kind::Start && QUERY.with_borrow(|q| !q.is_empty()) {
                 QUERY.set(String::new()); // Esc clears the search first, the next one closes
                 ime::reset_query_caret();
@@ -136,7 +95,56 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                 repaint_bar();
             }
         }
-        WM_KEYDOWN if k == Kind::Cal && cal_keys::press(hw, wp as u16) => {}
+        WM_KEYDOWN if k == Kind::Cal => {
+            let (vk, ctrl, shift) = (wp as u16, ime::ctrl_down(), ime::shift_down());
+            let edit_key = cal_reminders_on()
+                && ((ctrl && ime::is_ctrl_edit_key(vk))
+                    || (ime::is_edit_nav_key(vk)
+                        && (matches!(vk, VK_BACK | VK_DELETE) || REM_TEXT.with_borrow(|t| !t.is_empty()))));
+            if edit_key {
+                if ime::composing() {
+                    return DefWindowProcW(hw, msg, wp, lp);
+                }
+                let action = ime::rem_key(hw, vk, ctrl, shift);
+                if action != ime::KeyAction::Unhandled {
+                    reset_caret_timer(hw);
+                    if action == ime::KeyAction::Changed {
+                        quick_time::dismiss();
+                        REM_PAST.set(false);
+                    }
+                    InvalidateRect(hw, null(), 0);
+                    repaint_bar();
+                    return 0;
+                }
+            }
+            if !cal_keys::press(hw, vk) {
+                return DefWindowProcW(hw, msg, wp, lp);
+            }
+        }
+        WM_KEYDOWN if k == Kind::Wifi && PASS.with_borrow(|p| p.is_some()) => {
+            let (vk, ctrl, shift) = (wp as u16, ime::ctrl_down(), ime::shift_down());
+            if ime::is_edit_nav_key(vk) || (ctrl && ime::is_ctrl_edit_key(vk)) {
+                if ime::composing() {
+                    return DefWindowProcW(hw, msg, wp, lp);
+                }
+                let action = PASS.with(|pass| {
+                    ime::pass_key_with(
+                        pass,
+                        vk,
+                        ctrl,
+                        shift,
+                        || crate::hist::get_text_capped(hw, ime::PASS_LIMIT),
+                        |s| crate::hist::set_text(hw, s),
+                    )
+                });
+                if action != ime::KeyAction::Unhandled {
+                    InvalidateRect(hw, null(), 0);
+                    repaint_bar();
+                }
+            } else {
+                return DefWindowProcW(hw, msg, wp, lp);
+            }
+        }
         WM_KEYDOWN if k == Kind::Volume => {
             if let Some(delta) = draw::volume_key_delta(wp as u16) {
                 add_volume(delta);
@@ -149,6 +157,9 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
             }
         }
         WM_KEYDOWN if k == Kind::Start && GROUP_RENAME.with_borrow(|r| r.is_some()) => {
+            if ime::composing() {
+                return DefWindowProcW(hw, msg, wp, lp);
+            }
             if handle_group_rename_key(hw, wp) {
                 InvalidateRect(hw, null(), 0);
             }
@@ -158,12 +169,15 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                 InvalidateRect(hw, null(), 0);
             }
         }
-        WM_KEYDOWN if k == Kind::Start && OPEN_PIN_GROUP.get().is_none() && QUERY.with_borrow(|q| !q.is_empty())
-            && matches!(wp as u16, VK_LEFT | VK_RIGHT | VK_HOME | VK_END | VK_DELETE) => {
+        WM_KEYDOWN if k == Kind::Start && OPEN_PIN_GROUP.get().is_none()
+            && ((ime::ctrl_down() && ime::is_ctrl_edit_key(wp as u16))
+                || (ime::is_edit_nav_key(wp as u16)
+                    && (matches!(wp as u16, VK_BACK | VK_DELETE) || QUERY.with_borrow(|q| !q.is_empty())))) => {
             if ime::composing() {
                 return DefWindowProcW(hw, msg, wp, lp);
             }
-            let changed = ime::query_key(wp as u16, GetKeyState(VK_SHIFT as i32) < 0);
+            let action = ime::query_key(hw, wp as u16, ime::ctrl_down(), ime::shift_down());
+            let changed = action == ime::KeyAction::Changed;
             if changed {
                 CHOSEN.set(false);
                 query_changed(hw);
@@ -198,44 +212,45 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
         WM_KEYDOWN if k == Kind::Menu && menu_keys::menu_key(wp as u16) => _ = InvalidateRect(hw, null(), 0),
         WM_KEYDOWN if panel_keys::has(k) && panel_keys::key(k, wp as u16) => _ = InvalidateRect(hw, null(), 0),
         WM_CHAR => {
-            let Some(c) = typed_char(wp as u16) else { return 0 };
-            if c == 27 {
+            let unit = wp as u16;
+            if unit == 27 {
                 if k == Kind::Start {
                     flush_start_paint(hw);
                 }
                 return 0; // handled in WM_KEYDOWN(VK_ESCAPE); flush now that WM_CHAR(27) is dequeued
             } else if k == Kind::Cal && cal_reminders_on() {
-                reset_caret_timer(hw); // shown while typing
-                // typing in the calendar goes to the reminder field (the month alone has none)
-                quick_time::dismiss();
-                REM_PAST.set(false);
-                match c {
-                    13 => {
-                        rem_commit();
-                        refresh_calendar();
-                    }
-                    _ => {
-                        let clip = pasted(hw, c, 80);
-                        REM_TEXT.with_borrow_mut(|t| type_char(t, c, clip, 80));
-                    }
+                if unit == 13 {
+                    reset_caret_timer(hw);
+                    quick_time::dismiss();
+                    REM_PAST.set(false);
+                    rem_commit();
+                    ime::reset_rem_field();
+                    refresh_calendar();
+                } else if ime::rem_char(unit) {
+                    reset_caret_timer(hw);
+                    quick_time::dismiss();
+                    REM_PAST.set(false);
+                } else {
+                    return 0;
                 }
             } else if k == Kind::Start && GROUP_RENAME.with_borrow(|r| r.is_some()) {
-                handle_group_rename_char(hw, c);
+                handle_group_rename_char(hw, unit);
             } else if k == Kind::Wifi && PASS.with_borrow(|p| p.is_some()) {
-                PASS.with(|pass| {
-                    NETS.with(|nets| {
-                        wifi_pass_char(pass, nets, c, || pasted(hw, c, 256), |net, p, g| wifi_join(net, p, g));
-                    });
+                let changed = PASS.with(|pass| {
+                    NETS.with(|nets| wifi_pass_char(pass, nets, unit, |net, p, g| wifi_join(net, p, g)))
                 });
-            } else if k == Kind::Menu && c == 13 {
+                if !changed {
+                    return 0;
+                }
+            } else if k == Kind::Menu && unit == 13 {
                 menu_keys::menu_enter();
                 return 0;
             } else if panel_keys::has(k) {
-                if matches!(c, 13 | 32) && lp & (1 << 30) == 0 { // once, however long it is held
+                if matches!(unit, 13 | 32) && lp & (1 << 30) == 0 { // once, however long it is held
                     panel_keys::click(k);
                 }
             } else if k == Kind::Menu {
-                let ch: String = char::from_u32(c).into_iter().flat_map(char::to_lowercase).collect();
+                let ch: String = char::from_u32(unit as u32).into_iter().flat_map(char::to_lowercase).collect();
                 let hit = MKEYS.with_borrow_mut(|(typed, keys)| {
                     typed.push_str(&if ch.is_ascii() { ch } else { flip_layout(&ch) });
                     let hit = keys.iter().position(|k| *k == typed.as_str());
@@ -250,7 +265,7 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                 }
             } else if k == Kind::Start {
                 let mut changed = false;
-                if c == 13 {
+                if unit == 13 {
                     if crate::start_win7() && POWER_MENU.get() {
                         POWER_MENU.set(false); // Enter closes the power menu, it does not launch a row behind it
                     } else if asks_power() {
@@ -270,21 +285,7 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                         run_act(enter_target(hw), zeroed(), 0);
                         return 0;
                     }
-                } else if c == 22 {
-                    // Ctrl+V: the search field is owner-drawn, so no EDIT control ever receives WM_PASTE
-                    let mut clip = None;
-                    for _ in 0..3 {
-                        clip = unsafe { crate::hist::get_text_capped(hw, 256) };
-                        if clip.is_some() { break }
-                        std::thread::sleep(std::time::Duration::from_millis(20));
-                    }
-                    if let Some(clip) = clip
-                        && ime::query_paste(&clip) {
-                            CHOSEN.set(false);
-                            query_changed(hw);
-                            changed = true;
-                        }
-                } else if ime::query_char(c) {
+                } else if ime::query_char(unit) {
                     CHOSEN.set(false);
                     query_changed(hw);
                     changed = true;
@@ -300,26 +301,12 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
     0
 }
 
-#[test]
-fn a_field_takes_words_back_and_no_control_characters() {
-    let mut t = String::from("15:30 call mum");
-    type_char(&mut t, 127, None, 80);
-    assert_eq!(t, "15:30 call ");
-    type_char(&mut t, 22, Some("dad\r\n".into()), 80);
-    type_char(&mut t, 'y' as u32, None, 80);
-    type_char(&mut t, 22, None, 80); // nothing to paste
-    assert_eq!(t, "15:30 call dady");
-    type_char(&mut t, 8, None, 80);
-    type_char(&mut t, 'x' as u32, None, 14); // full
-    assert_eq!(t, "15:30 call dad");
-    let mut key = String::from("secret");
-    type_char(&mut key, 127, None, 256);
-    assert!(key.is_empty());
-}
-
 #[cfg(test)]
 mod wifi_pass_tests {
     use super::*;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        VK_A, VK_BACK, VK_C, VK_DELETE, VK_END, VK_HOME, VK_LEFT, VK_RIGHT, VK_V, VK_X, VK_Z,
+    };
     use windows_sys::core::GUID;
 
     fn sample_net(ssid: &str, g: u128) -> Net {
@@ -341,18 +328,20 @@ mod wifi_pass_tests {
     #[test]
     fn reentrant_clear_during_clipboard_fetch_is_safe() {
         let pass = RefCell::new(Some((0, String::from("abc"), GUID::from_u128(1))));
-        let nets = RefCell::new(vec![sample_net("home", 1)]);
-        wifi_pass_char(
+        ime::reset_pass_field();
+        let action = ime::pass_key_with(
             &pass,
-            &nets,
-            22,
+            VK_V,
+            true,
+            false,
             || {
                 // Simulate re-entrant close()/open_panel() clearing PASS while GetClipboardData pumps messages.
                 pass.replace(None);
                 Some(String::from("pasted"))
             },
-            |_, _, _| panic!("join must not run on paste"),
+            |_| true,
         );
+        assert_eq!(action, ime::KeyAction::Unhandled);
         assert!(pass.borrow().is_none());
     }
 
@@ -361,13 +350,7 @@ mod wifi_pass_tests {
         let pass = RefCell::new(Some((3, String::from("secret"), GUID::from_u128(1))));
         let nets = RefCell::new(vec![sample_net("home", 1)]);
         let mut joined = false;
-        wifi_pass_char(
-            &pass,
-            &nets,
-            13,
-            || panic!("clipboard must not be read on Enter"),
-            |_, _, _| joined = true,
-        );
+        assert!(wifi_pass_char(&pass, &nets, 13, |_, _, _| joined = true));
         assert!(!joined);
         assert!(pass.borrow().is_none());
     }
@@ -378,38 +361,99 @@ mod wifi_pass_tests {
         let pass = RefCell::new(Some((0, String::from("hunter2"), GUID::from_u128(g))));
         let nets = RefCell::new(vec![sample_net("office", g)]);
         let mut joined = None;
-        wifi_pass_char(
-            &pass,
-            &nets,
-            13,
-            || panic!("clipboard must not be read on Enter"),
-            |net, p, guid| joined = Some((net.ssid.clone(), p.to_string(), guid.data1)),
-        );
+        assert!(wifi_pass_char(&pass, &nets, 13, |net, p, guid| {
+            joined = Some((net.ssid.clone(), p.to_string(), guid.data1))
+        }));
         assert_eq!(joined, Some((String::from("office"), String::from("hunter2"), 0x1234_5678)));
         assert!(pass.borrow().is_none());
     }
 
     #[test]
-    fn typing_and_pasting_into_wifi_password_respects_cap_and_filters_controls() {
+    fn wifi_password_supports_caret_selection_clipboard_undo_and_surrogates() {
         let pass = RefCell::new(Some((0, String::new(), GUID::from_u128(1))));
         let nets = RefCell::new(vec![sample_net("home", 1)]);
+        ime::reset_pass_field();
         for ch in ['a', 'b', 'c'] {
-            wifi_pass_char(&pass, &nets, ch as u32, || None, |_, _, _| panic!("join must not run"));
+            assert!(wifi_pass_char(&pass, &nets, ch as u16, |_, _, _| panic!("join must not run")));
         }
-        wifi_pass_char(
-            &pass,
-            &nets,
-            22,
-            || Some(format!("\t12\r\n{}", "x".repeat(300))),
-            |_, _, _| panic!("join must not run"),
+        // Surrogate pair (😀 = U+1F600)
+        assert!(!wifi_pass_char(&pass, &nets, 0xD83D, |_, _, _| panic!("join must not run")));
+        assert!(wifi_pass_char(&pass, &nets, 0xDE00, |_, _, _| panic!("join must not run")));
+        assert_eq!(pass.borrow().as_ref().unwrap().1, "abc\u{1F600}");
+
+        // Move left over emoji, select 'c', cut to clipboard, undo
+        assert_eq!(ime::pass_key_with(&pass, VK_LEFT, false, false, || None, |_| true), ime::KeyAction::Moved);
+        assert_eq!(ime::pass_key_with(&pass, VK_LEFT, false, true, || None, |_| true), ime::KeyAction::Moved);
+        let mut clip = String::new();
+        assert_eq!(
+            ime::pass_key_with(&pass, VK_X, true, false, || None, |s| { clip = s.to_string(); true }),
+            ime::KeyAction::Changed
+        );
+        assert_eq!(clip, "c");
+        assert_eq!(pass.borrow().as_ref().unwrap().1, "ab\u{1F600}");
+        assert_eq!(ime::pass_key_with(&pass, VK_Z, true, false, || None, |_| true), ime::KeyAction::Changed);
+        assert_eq!(pass.borrow().as_ref().unwrap().1, "abc\u{1F600}");
+
+        // Home + Delete removes 'a', Ctrl+A + Ctrl+C copies all
+        assert_eq!(ime::pass_key_with(&pass, VK_HOME, false, false, || None, |_| true), ime::KeyAction::Moved);
+        assert_eq!(ime::pass_key_with(&pass, VK_DELETE, false, false, || None, |_| true), ime::KeyAction::Changed);
+        assert_eq!(pass.borrow().as_ref().unwrap().1, "bc\u{1F600}");
+        assert_eq!(ime::pass_key_with(&pass, VK_A, true, false, || None, |_| true), ime::KeyAction::Moved);
+        assert_eq!(
+            ime::pass_key_with(&pass, VK_C, true, false, || None, |s| { clip = s.to_string(); true }),
+            ime::KeyAction::Moved
+        );
+        assert_eq!(clip, "bc\u{1F600}");
+        assert_eq!(ime::pass_key_with(&pass, VK_END, false, false, || None, |_| true), ime::KeyAction::Moved);
+
+        // Paste respects 256-char cap and strips controls
+        assert_eq!(
+            ime::pass_key_with(&pass, VK_V, true, false, || Some(format!("\t12\r\n{}", "x".repeat(300))), |_| true),
+            ime::KeyAction::Changed
         );
         let text = pass.borrow().as_ref().unwrap().1.clone();
         assert_eq!(text.chars().count(), 256);
-        assert!(text.starts_with("abc12xxx"));
+        assert!(text.starts_with("bc\u{1F600}12xxx"));
         assert!(!text.chars().any(char::is_control));
 
         // Backspace removes the last character even at the 256-char cap.
-        wifi_pass_char(&pass, &nets, 8, || None, |_, _, _| panic!("join must not run"));
+        assert_eq!(ime::pass_key_with(&pass, VK_BACK, false, false, || None, |_| true), ime::KeyAction::Changed);
         assert_eq!(pass.borrow().as_ref().unwrap().1.chars().count(), 255);
+    }
+
+    #[test]
+    fn calendar_reminder_supports_caret_selection_word_delete_undo_and_surrogates() {
+        REM_TEXT.set("15:30 call mum".into());
+        ime::reset_rem_field();
+        // Ctrl+Backspace deletes last word ("mum")
+        let mut f = winrust_common::text_field::TextField::from_parts("15:30 call mum".into(), None);
+        assert_eq!(ime::field_key(&mut f, VK_BACK, true, false, ime::REM_LIMIT, None, |_| true), ime::KeyAction::Changed);
+        assert_eq!(f.text, "15:30 call ");
+        // Paste replaces \r\n with space (single-line) and inserts at caret
+        let pasted = ime::sanitize_single_line("dad\r\nnow");
+        assert_eq!(ime::field_key(&mut f, VK_V, true, false, ime::REM_LIMIT, Some(&pasted), |_| true), ime::KeyAction::Changed);
+        assert_eq!(f.text, "15:30 call dad now");
+        // Move left by word, select, replace with surrogate pair emoji
+        assert_eq!(ime::field_key(&mut f, VK_LEFT, true, true, ime::REM_LIMIT, None, |_| true), ime::KeyAction::Moved);
+        assert!(!f.push_utf16(0xD83D, ime::REM_LIMIT));
+        assert!(f.push_utf16(0xDE00, ime::REM_LIMIT));
+        assert_eq!(f.text, "15:30 call dad \u{1F600}");
+        // Ctrl+Z undoes emoji replacement
+        assert_eq!(ime::field_key(&mut f, VK_Z, true, false, ime::REM_LIMIT, None, |_| true), ime::KeyAction::Changed);
+        assert_eq!(f.text, "15:30 call dad now");
+        // Ctrl+Right / Ctrl+A / Ctrl+C
+        assert_eq!(ime::field_key(&mut f, VK_RIGHT, false, false, ime::REM_LIMIT, None, |_| true), ime::KeyAction::Moved);
+        assert_eq!(ime::field_key(&mut f, VK_A, true, false, ime::REM_LIMIT, None, |_| true), ime::KeyAction::Moved);
+        let mut clip = String::new();
+        assert_eq!(ime::field_key(&mut f, VK_C, true, false, ime::REM_LIMIT, None, |s| { clip = s.into(); true }), ime::KeyAction::Moved);
+        assert_eq!(clip, "15:30 call dad now");
+        // Direct rem_char surrogate pair on thread-local REM_TEXT
+        REM_TEXT.set("hi ".into());
+        ime::reset_rem_field();
+        assert!(!ime::rem_char(0xD83D));
+        assert!(ime::rem_char(0xDE00));
+        assert_eq!(REM_TEXT.with_borrow(Clone::clone), "hi \u{1F600}");
+        REM_TEXT.set(String::new());
+        ime::reset_rem_field();
     }
 }

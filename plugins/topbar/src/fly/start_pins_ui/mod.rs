@@ -28,35 +28,8 @@ pub(super) struct OpenPinGroup {
 
 #[derive(Clone)]
 pub(super) struct GroupRename {
-    pub(super) buf: String,
-    pub(super) cursor: usize,
-    pub(super) anchor: usize,
+    pub(super) field: winrust_common::text_field::TextField,
     pub(super) dragging: bool,
-}
-
-impl GroupRename {
-    pub(super) fn sel_range(&self) -> (usize, usize) {
-        let len = self.buf.chars().count();
-        let (a, c) = (self.anchor.min(len), self.cursor.min(len));
-        (a.min(c), a.max(c))
-    }
-
-    pub(super) fn has_sel(&self) -> bool {
-        let (lo, hi) = self.sel_range();
-        lo < hi
-    }
-
-    pub(super) fn delete_sel(&mut self) -> bool {
-        let (lo, hi) = self.sel_range();
-        if lo >= hi {
-            return false;
-        }
-        let (lb, hb) = (char_byte_idx(&self.buf, lo), char_byte_idx(&self.buf, hi));
-        self.buf.drain(lb..hb);
-        self.cursor = lo;
-        self.anchor = lo;
-        true
-    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -156,7 +129,7 @@ pub(in crate::fly) use layout::{visible_pin_count, clamp_start_scroll, clip_to_v
 pub(in crate::fly) use names::{app_name_for_path, resolve_uwp_pin_name, strip_apps_folder_prefix, warm_pin_names};
 pub(in crate::fly) use nav::{activate_start_sel, launch_path, move_start_sel, open_pin_group_at};
 pub(in crate::fly) use letters::{close_start_letters, jump_to_letter, paint_start_letters, start_content_rects, start_letters_active, toggle_start_letters};
-pub(in crate::fly) use group::{activate_pin_group_sel, char_byte_idx, close_pin_group, end_group_rename_drag, group_card_rect, group_member_rect, group_rename_text_x, group_title_rect, group_visible_rows, move_pin_group_sel, open_group_snapshot, reset_caret_timer, scroll_pin_group};
+pub(in crate::fly) use group::{activate_pin_group_sel, close_pin_group, end_group_rename_drag, group_card_rect, group_member_rect, group_rename_text_x, group_title_rect, group_visible_rows, move_pin_group_sel, open_group_snapshot, reset_caret_timer, scroll_pin_group};
 pub(in crate::fly) use rename::{commit_group_rename, handle_group_rename_char, handle_group_rename_key, handle_group_rename_move, start_group_rename};
 pub(in crate::fly) use drag::{cancel_pin_drag, clear_tile_glide, drag_crossed, group_member_glide_key, live_pin_drag, mac_fav_pin_index, mac_fav_tile_rect, on_pin_reorder_timer, pin_drop_preview, pin_item_glide_key, tile_glide_offset};
 pub(in crate::fly) use drag_drop::{finish_pin_drag};

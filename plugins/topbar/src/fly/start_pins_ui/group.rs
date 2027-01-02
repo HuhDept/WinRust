@@ -128,7 +128,7 @@ pub(in crate::fly) unsafe fn close_pin_group(hw: HWND, commit: bool) {
     reset_start_wheel();
 }
 
-pub(in crate::fly) fn char_byte_idx(s: &str, ci: usize) -> usize {
+fn char_byte_idx(s: &str, ci: usize) -> usize {
     s.char_indices().nth(ci).map_or(s.len(), |(b, _)| b)
 }
 
@@ -143,17 +143,20 @@ pub(in crate::fly) fn group_rename_text_x(inner: RECT, full_w: i32, caret_off: i
     }
 }
 
-pub(super) unsafe fn group_rename_hit_char(hw: HWND, title_rc: RECT, buf: &str, cursor: Option<usize>, x: i32) -> usize {
+pub(super) unsafe fn group_rename_hit_byte(hw: HWND, title_rc: RECT, buf: &str, caret_byte: Option<usize>, x: i32) -> usize {
     let dc = GetDC(hw);
     if dc.is_null() {
-        return buf.chars().count();
+        return buf.len();
     }
     let face = wide(ui_face());
     let f = CreateFontW(-sc(15), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, face.as_ptr());
     let old = if !f.is_null() { SelectObject(dc, f) } else { null_mut() };
     let inner = RECT { left: title_rc.left + sc(10), right: title_rc.right - sc(10), ..title_rc };
     let full_w = winrust_common::dwrite::measure_text(dc, buf, 0, DT_SINGLELINE | DT_NOPREFIX).0;
-    let caret_off = cursor.map_or(0, |c| winrust_common::dwrite::caret_x(dc, buf, c, DT_SINGLELINE | DT_NOPREFIX));
+    let caret_off = caret_byte.map_or(0, |b| {
+        let ci = buf[..b.min(buf.len())].chars().count();
+        winrust_common::dwrite::caret_x(dc, buf, ci, DT_SINGLELINE | DT_NOPREFIX)
+    });
     let tx = group_rename_text_x(inner, full_w, caret_off, sc(2));
     let best = winrust_common::dwrite::hit_test_x(dc, buf, x - tx, DT_SINGLELINE | DT_NOPREFIX);
     if !f.is_null() {
@@ -161,7 +164,7 @@ pub(super) unsafe fn group_rename_hit_char(hw: HWND, title_rc: RECT, buf: &str, 
         DeleteObject(f);
     }
     ReleaseDC(hw, dc);
-    best
+    char_byte_idx(buf, best)
 }
 
 pub(in crate::fly) unsafe fn reset_caret_timer(hw: HWND) {

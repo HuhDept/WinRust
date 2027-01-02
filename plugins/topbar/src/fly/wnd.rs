@@ -154,7 +154,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         return DefWindowProcW(hw, msg, wp, lp);
     };
     if k == Kind::Start && let Some(result) = search_caret::message(hw, msg, wp, lp) { return result; }
-    if ((k == Kind::Start && GROUP_RENAME.with_borrow(|r| r.is_none())) || (k == Kind::Cal && cal_reminders_on()))
+    if (k == Kind::Start || (k == Kind::Cal && cal_reminders_on()) || (k == Kind::Wifi && PASS.with_borrow(|p| p.is_some())))
         && let Some(result) = ime::message(hw, msg, wp, lp)
     {
         return result;

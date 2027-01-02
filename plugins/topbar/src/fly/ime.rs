@@ -1,565 +1,555 @@
-//! Inline composition for the owner-drawn Start search field. Keep unconfirmed
-//! text out of QUERY so Escape can cancel it without changing the results.
+//! Shared text-editing and inline IME/TSF glue for owner-drawn flyout inputs
+//! (Start search, Calendar reminder, Wi-Fi password, and pin-group rename).
+//! Unconfirmed IME preedit stays inside each field's `TextField` and out of
+//! `QUERY`/`REM_TEXT`/`PASS` until committed so Escape cancels without side effects.
+
 use super::*;
 use super::draw::fill_selection;
-use windows_sys::Win32::UI::Input::Ime::*;
+use std::thread::LocalKey;
+use std::time::{Duration, Instant};
+use windows_sys::Win32::UI::{
+    Input::KeyboardAndMouse::{GetDoubleClickTime, VK_A, VK_BACK, VK_C, VK_CONTROL, VK_DELETE, VK_END, VK_HOME, VK_LEFT, VK_MENU, VK_RIGHT, VK_SHIFT, VK_V, VK_X, VK_Z},
+    WindowsAndMessaging::{GetSystemMetrics, SM_CXDOUBLECLK, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION, WM_IME_REQUEST, WM_IME_SETCONTEXT, WM_IME_STARTCOMPOSITION},
+};
+use winrust_common::{text_field::TextField, text_ime::{self, ImeAnchor}};
+
+pub(super) const REM_LIMIT: usize = 80;
+pub(super) const PASS_LIMIT: usize = 256;
+pub(super) const GROUP_RENAME_LIMIT: usize = 40;
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(super) enum KeyAction { Unhandled, Moved, Changed }
 
 thread_local! {
-    static PREEDIT: RefCell<String> = const { RefCell::new(String::new()) };
-    static CURSOR: Cell<usize> = const { Cell::new(0) }; // UTF-16 units
-    static QUERY_CARET: Cell<Option<usize>> = const { Cell::new(None) }; // UTF-8 byte offset, None at the end
-    static QUERY_ANCHOR: Cell<Option<usize>> = const { Cell::new(None) }; // fixed end of a Shift selection
-    static QUERY_STOPS: RefCell<Vec<(usize, i32)>> = const { RefCell::new(Vec::new()) }; // painted UTF-8 boundaries and x positions
+    static QUERY_FIELD: RefCell<TextField> = RefCell::new(TextField::default());
+    static REM_FIELD: RefCell<TextField> = RefCell::new(TextField::default());
+    static PASS_FIELD: RefCell<TextField> = RefCell::new(TextField::default());
+    static QUERY_STOPS: RefCell<Vec<(usize, i32)>> = const { RefCell::new(Vec::new()) };
     static QUERY_MOUSE_DRAG: Cell<bool> = const { Cell::new(false) };
-    static ANCHOR: Cell<Option<(i32, i32, i32)>> = const { Cell::new(None) };
+    static QUERY_LAST_CLICK: Cell<Option<(Instant, i32)>> = const { Cell::new(None) };
+    static ANCHOR: Cell<Option<ImeAnchor>> = const { Cell::new(None) };
+}
+
+pub(super) fn ctrl_down() -> bool {
+    unsafe { GetKeyState(VK_CONTROL as i32) < 0 && GetKeyState(VK_MENU as i32) >= 0 }
+}
+
+pub(super) fn shift_down() -> bool {
+    unsafe { GetKeyState(VK_SHIFT as i32) < 0 }
+}
+
+pub(super) fn is_edit_nav_key(vk: u16) -> bool {
+    matches!(vk, VK_LEFT | VK_RIGHT | VK_HOME | VK_END | VK_DELETE | VK_BACK)
+}
+
+pub(super) fn is_ctrl_edit_key(vk: u16) -> bool {
+    matches!(vk, VK_A | VK_C | VK_X | VK_V | VK_Z)
+}
+
+pub(super) fn sanitize_single_line(text: &str) -> String { text.replace("\r\n", "\n") }
+pub(super) fn sanitize_password(text: &str) -> String { text.chars().filter(|c| !c.is_control()).collect() }
+pub(super) fn sanitize_group_name(text: &str) -> String {
+    text.replace("\r\n", "\n").chars().filter(|&c| !c.is_control() && !matches!(c, '[' | ']')).collect()
+}
+
+fn sync_field(field: &mut TextField, external: &str) {
+    if field.preedit_span().is_none() && field.text != external {
+        *field = TextField::from_parts(external.to_string(), None);
+    }
+}
+
+pub(super) fn field_key(
+    field: &mut TextField,
+    vk: u16,
+    ctrl: bool,
+    shift: bool,
+    limit: usize,
+    pasted: Option<&str>,
+    write_clip: impl FnOnce(&str) -> bool,
+) -> KeyAction {
+    match vk {
+        VK_LEFT => { field.move_left(ctrl, shift); KeyAction::Moved }
+        VK_RIGHT => { field.move_right(ctrl, shift); KeyAction::Moved }
+        VK_HOME => { field.move_home(shift); KeyAction::Moved }
+        VK_END => { field.move_end(shift); KeyAction::Moved }
+        VK_BACK => if field.delete_back(ctrl, limit) { KeyAction::Changed } else { KeyAction::Moved },
+        VK_DELETE => if field.delete_forward(ctrl, limit) { KeyAction::Changed } else { KeyAction::Moved },
+        VK_A if ctrl => { field.select_all(); KeyAction::Moved }
+        VK_C if ctrl => { field.copy_with(false, write_clip); KeyAction::Moved }
+        VK_X if ctrl => if field.copy_with(true, write_clip) { KeyAction::Changed } else { KeyAction::Moved },
+        VK_V if ctrl => if pasted.is_some_and(|p| field.paste(p, false, limit)) { KeyAction::Changed } else { KeyAction::Moved },
+        VK_Z if ctrl => if field.undo() { KeyAction::Changed } else { KeyAction::Moved },
+        _ => KeyAction::Unhandled,
+    }
+}
+
+fn sync_key(
+    cell: &'static LocalKey<RefCell<TextField>>,
+    cur: &str,
+    vk: u16,
+    ctrl: bool,
+    shift: bool,
+    limit: usize,
+    pasted: Option<&str>,
+    write_clip: impl FnOnce(&str) -> bool,
+) -> (KeyAction, Option<String>) {
+    let copy_txt = (ctrl && matches!(vk, VK_C | VK_X))
+        .then(|| cell.with_borrow_mut(|f| { sync_field(f, cur); f.selected_text().to_string() }))
+        .filter(|s| !s.is_empty());
+    let copied = copy_txt.as_deref().is_some_and(write_clip);
+    cell.with_borrow_mut(|f| {
+        sync_field(f, cur);
+        let action = field_key(f, vk, ctrl, shift, limit, pasted, |_| copied);
+        (action, (action == KeyAction::Changed).then(|| f.text.clone()))
+    })
+}
+
+fn sync_char(cell: &'static LocalKey<RefCell<TextField>>, cur: &str, unit: u16, limit: usize) -> Option<String> {
+    cell.with_borrow_mut(|f| {
+        sync_field(f, cur);
+        f.push_utf16(unit, limit).then(|| f.text.clone())
+    })
 }
 
 pub(super) fn reset() {
-    PREEDIT.set(String::new());
     ANCHOR.set(None);
     reset_query_caret();
-}
-
-unsafe fn read(ctx: HIMC, kind: IME_COMPOSITION_STRING) -> Option<String> {
-    let bytes = ImmGetCompositionStringW(ctx, kind, null_mut(), 0);
-    if bytes < 0 || bytes % 2 != 0 { return None }
-    if bytes == 0 { return Some(String::new()) }
-    let mut buf = vec![0u16; bytes as usize / 2];
-    let n = ImmGetCompositionStringW(ctx, kind, buf.as_mut_ptr().cast(), bytes as u32);
-    if n < 0 || n > bytes || n % 2 != 0 { return None }
-    Some(String::from_utf16_lossy(&buf[..n as usize / 2]))
-}
-
-unsafe fn position(hw: HWND) {
-    let Some((x, y, bottom)) = ANCHOR.get() else { return };
-    if hw.is_null() || GetFocus() != hw { return }
-    SetCaretPos(x, y);
-    let ctx = ImmGetContext(hw);
-    if ctx.is_null() { return }
-    let pt = POINT { x, y };
-    let area = RECT { left: x, top: y, right: x + 1, bottom };
-    ImmSetCompositionWindow(ctx, &COMPOSITIONFORM { dwStyle: CFS_POINT, ptCurrentPos: pt, rcArea: area });
-    ImmSetCandidateWindow(ctx, &CANDIDATEFORM { dwIndex: 0, dwStyle: CFS_EXCLUDE, ptCurrentPos: pt, rcArea: area });
-    ImmReleaseContext(hw, ctx);
+    reset_rem_field();
+    reset_pass_field();
 }
 
 pub(super) fn reset_query_caret() {
-    QUERY_CARET.set(None);
-    QUERY_ANCHOR.set(None);
+    QUERY_FIELD.with_borrow_mut(|f| {
+        f.cancel_preedit();
+        *f = TextField::from_parts(QUERY.with_borrow(Clone::clone), None);
+    });
     QUERY_MOUSE_DRAG.set(false);
+    QUERY_LAST_CLICK.set(None);
     QUERY_STOPS.with_borrow_mut(Vec::clear);
 }
 
-/// Maps character x-stops from the rendered line (which may contain an inline IME preedit) back
-/// to UTF-8 byte boundaries in `query`, shifted by the text origin `x`.
-fn map_stops(query: &str, start: usize, end: usize, preedit_len: usize, x: i32, full_stops: &[(usize, i32)]) -> Vec<(usize, i32)> {
-    if preedit_len == 0 {
-        return full_stops.iter().map(|&(i, px)| (i, x + px)).collect();
-    }
-    let lookup = |target: usize| -> i32 {
-        full_stops
-            .binary_search_by_key(&target, |&(i, _)| i)
-            .map(|idx| full_stops[idx].1)
-            .unwrap_or_else(|idx| full_stops.get(idx.saturating_sub(1)).map_or(0, |&(_, px)| px))
-    };
-    let mut out = Vec::with_capacity(query.chars().count() + 1);
-    for (i, _) in query.char_indices() {
-        let mapped = if i <= start { i } else if i >= end { start + preedit_len + (i - end) } else { start };
-        out.push((i, x + lookup(mapped)));
-    }
-    out.push((query.len(), x + lookup(start + preedit_len + (query.len() - end))));
-    out
+pub(super) fn reset_rem_field() {
+    REM_FIELD.with_borrow_mut(|f| *f = TextField::from_parts(REM_TEXT.with_borrow(Clone::clone), None));
 }
 
-/// Begin a mouse edit in the owner-drawn search field. `paint` supplies the exact
-/// character positions, so this remains accurate for proportional fonts and DPI.
+pub(super) fn reset_pass_field() {
+    let cur = PASS.with_borrow(|p| p.as_ref().map(|(_, s, _)| s.clone()).unwrap_or_default());
+    PASS_FIELD.with_borrow_mut(|f| *f = TextField::from_parts(cur, None));
+}
+
+pub(super) unsafe fn set_anchor(hw: HWND, anchor: ImeAnchor) {
+    if ANCHOR.replace(Some(anchor)) != Some(anchor) {
+        text_ime::sync_system_caret(hw, anchor);
+        text_ime::set_window_pos(hw, anchor);
+    }
+}
+
+pub(super) fn composing() -> bool {
+    match FLY.get() {
+        Some(Kind::Cal) => REM_FIELD.with_borrow(|f| f.preedit_span().is_some()),
+        Some(Kind::Wifi) => PASS_FIELD.with_borrow(|f| f.preedit_span().is_some()),
+        Some(Kind::Start) if GROUP_RENAME.with_borrow(|r| r.is_some()) => {
+            GROUP_RENAME.with_borrow(|r| r.as_ref().is_some_and(|r| r.field.preedit_span().is_some()))
+        }
+        _ => QUERY_FIELD.with_borrow(|f| f.preedit_span().is_some()),
+    }
+}
+
+// ---------- Start search mouse ----------
+
 pub(super) fn mouse_down(x: i32) {
-    let i = mouse_index(x);
-    SELALL.set(false);
-    QUERY_ANCHOR.set(Some(i));
-    QUERY_CARET.set((i < QUERY.with_borrow(|q| q.len())).then_some(i));
+    let i = QUERY_STOPS.with_borrow(|stops| TextField::nearest_boundary(stops, x).unwrap_or(0));
+    let q = QUERY.with_borrow(Clone::clone);
+    QUERY_FIELD.with_borrow_mut(|f| {
+        sync_field(f, &q);
+        f.set_position(i, false);
+        let (dbl_ms, slop) = unsafe { (GetDoubleClickTime() as u64, (GetSystemMetrics(SM_CXDOUBLECLK) / 2).max(2)) };
+        let now = Instant::now();
+        if QUERY_LAST_CLICK.get().is_some_and(|(t, lx)| now.duration_since(t) <= Duration::from_millis(dbl_ms) && (x - lx).abs() <= slop) {
+            f.select_word();
+            QUERY_LAST_CLICK.set(None);
+        } else {
+            QUERY_LAST_CLICK.set(Some((now, x)));
+        }
+    });
     QUERY_MOUSE_DRAG.set(true);
 }
 
 pub(super) fn mouse_move(x: i32) {
     if !QUERY_MOUSE_DRAG.get() { return; }
-    let i = mouse_index(x);
-    QUERY_CARET.set((i < QUERY.with_borrow(|q| q.len())).then_some(i));
+    let i = QUERY_STOPS.with_borrow(|stops| TextField::nearest_boundary(stops, x).unwrap_or(0));
+    QUERY_FIELD.with_borrow_mut(|f| f.set_position(i, true));
 }
 
 pub(super) fn mouse_up() { QUERY_MOUSE_DRAG.set(false); }
 pub(super) fn mouse_dragging() -> bool { QUERY_MOUSE_DRAG.get() }
 
-fn mouse_index(x: i32) -> usize {
-    QUERY_STOPS.with_borrow(|stops| {
-        stops.windows(2).find_map(|pair| {
-            let [(a, ax), (b, bx)] = pair else { return None };
-            (x < (*ax + *bx) / 2).then_some(*a)
-                .or_else(|| (*b == stops.last().map_or(*b, |last| last.0) && x <= *bx).then_some(*b))
-        }).or_else(|| stops.last().map(|(i, _)| *i)).unwrap_or(0)
-    })
-}
+// ---------- Keyboard dispatch per field ----------
 
-fn query_caret(query: &str) -> usize {
-    QUERY_CARET.get().filter(|&i| i <= query.len() && query.is_char_boundary(i)).unwrap_or(query.len())
-}
-
-fn set_query_caret(query: &str, i: usize) {
-    QUERY_CARET.set((i < query.len()).then_some(i));
-}
-
-fn previous_boundary(query: &str, i: usize) -> usize {
-    query[..i].char_indices().next_back().map_or(0, |(i, _)| i)
-}
-
-fn next_boundary(query: &str, i: usize) -> usize {
-    i + query[i..].chars().next().map_or(0, char::len_utf8)
-}
-
-fn selection(query: &str) -> Option<(usize, usize)> {
-    if SELALL.get() && !query.is_empty() { return Some((0, query.len())) }
-    let anchor = QUERY_ANCHOR.get().filter(|&a| query.is_char_boundary(a))?;
-    let i = query_caret(query);
-    (anchor != i).then_some((anchor.min(i), anchor.max(i)))
-}
-
-fn clear_selection() {
-    SELALL.set(false);
-    QUERY_ANCHOR.set(None);
-}
-
-fn insert(query: &mut String, text: &str) {
-    let (i, end) = selection(query).unwrap_or_else(|| { let i = query_caret(query); (i, i) });
-    clear_selection();
-    query.replace_range(i..end, "");
-    query.insert_str(i, text);
-    set_query_caret(query, i + text.len());
-}
-
-pub(super) fn composing() -> bool {
-    PREEDIT.with_borrow(|s| !s.is_empty())
-}
-
-pub(super) fn query_key(key: u16, shift: bool) -> bool {
-    QUERY.with_borrow_mut(|q| {
-        let i = query_caret(q);
-        let selected = selection(q);
-        let next = match key {
-            VK_LEFT => if !shift { selected.map_or_else(|| previous_boundary(q, i), |(start, _)| start) } else { previous_boundary(q, i) },
-            VK_RIGHT => if !shift { selected.map_or_else(|| next_boundary(q, i), |(_, end)| end) } else { next_boundary(q, i) },
-            VK_HOME => 0,
-            VK_END => q.len(),
-            VK_DELETE => {
-                let (start, end) = selected.unwrap_or_else(|| (i, next_boundary(q, i)));
-                clear_selection();
-                q.replace_range(start..end, "");
-                set_query_caret(q, start);
-                return start != end;
-            }
-            _ => return false,
-        };
-        if shift {
-            let anchor = if SELALL.replace(false) { 0 } else { QUERY_ANCHOR.get().unwrap_or(i) };
-            QUERY_ANCHOR.set((anchor != next).then_some(anchor));
-        } else {
-            clear_selection();
+pub(super) unsafe fn query_key(hw: HWND, vk: u16, ctrl: bool, shift: bool) -> KeyAction {
+    let pasted = if ctrl && vk == VK_V {
+        let mut clip = None;
+        for _ in 0..3 {
+            clip = crate::hist::get_text_capped(hw, 256);
+            if clip.is_some() { break; }
+            std::thread::sleep(Duration::from_millis(20));
         }
-        set_query_caret(q, next);
-        false
-    })
+        clip.map(|s| sanitize_single_line(&s))
+    } else { None };
+    let q = QUERY.with_borrow(Clone::clone);
+    let (action, next) = sync_key(&QUERY_FIELD, &q, vk, ctrl, shift, usize::MAX, pasted.as_deref(), |s| crate::hist::set_text(hw, s));
+    if let Some(next) = next { QUERY.set(next); }
+    action
 }
 
-pub(super) fn query_char(c: u32) -> bool {
-    QUERY.with_borrow_mut(|q| {
-        if c == 1 {
-            clear_selection();
-            SELALL.set(!q.is_empty()); // Ctrl+A
-            set_query_caret(q, q.len());
-            return false;
-        }
-        if matches!(c, 8 | 127) {
-            let (start, end) = selection(q).unwrap_or_else(|| {
-                let end = query_caret(q);
-                let start = if c == 127 {
-                    let prefix = q[..end].trim_end();
-                    prefix.rfind(' ').map_or(0, |i| i + 1)
-                } else {
-                    previous_boundary(q, end)
-                };
-                (start, end)
-            });
-            clear_selection();
-            q.replace_range(start..end, "");
-            set_query_caret(q, start);
-            return start != end;
-        }
-        if let Some(ch) = char::from_u32(c).filter(|_| c >= 32) {
-            insert(q, ch.encode_utf8(&mut [0; 4]));
-            return true;
-        }
-        false
-    })
+pub(super) fn query_char(unit: u16) -> bool {
+    let q = QUERY.with_borrow(Clone::clone);
+    sync_char(&QUERY_FIELD, &q, unit, usize::MAX).map(|next| QUERY.set(next)).is_some()
 }
 
-/// Ctrl+V in the owner-drawn search field: collapse line breaks to spaces, drop other control chars.
-pub(super) fn query_paste(text: &str) -> bool {
-    let one_line = text.replace("\r\n", " ").replace(['\r', '\n', '\t'], " ");
-    let clean: String = one_line.chars().filter(|ch| !ch.is_control()).collect();
-    if clean.is_empty() { return false }
-    QUERY.with_borrow_mut(|q| {
-        insert(q, &clean);
-        true
-    })
+pub(super) unsafe fn rem_key(hw: HWND, vk: u16, ctrl: bool, shift: bool) -> KeyAction {
+    let pasted = (ctrl && vk == VK_V).then(|| crate::hist::get_text_capped(hw, REM_LIMIT)).flatten().map(|s| sanitize_single_line(&s));
+    let t = REM_TEXT.with_borrow(Clone::clone);
+    let (action, next) = sync_key(&REM_FIELD, &t, vk, ctrl, shift, REM_LIMIT, pasted.as_deref(), |s| crate::hist::set_text(hw, s));
+    if let Some(next) = next { REM_TEXT.set(next); }
+    action
 }
 
-fn compose(result: Option<String>, preedit: String, cursor: i32) -> bool {
-    CURSOR.set(usize::try_from(cursor).unwrap_or(usize::MAX));
-    PREEDIT.set(preedit);
-    let Some(result) = result.filter(|s| !s.is_empty()) else { return false };
-    if FLY.get() == Some(Kind::Cal) {
-        REM_PAST.set(false);
-        REM_TEXT.with_borrow_mut(|t| {
-            let left = 80usize.saturating_sub(t.chars().count());
-            t.extend(result.chars().take(left));
-        });
-    } else {
-        QUERY.with_borrow_mut(|q| insert(q, &result));
+pub(super) fn rem_char(unit: u16) -> bool {
+    let t = REM_TEXT.with_borrow(Clone::clone);
+    sync_char(&REM_FIELD, &t, unit, REM_LIMIT).map(|next| REM_TEXT.set(next)).is_some()
+}
+
+pub(super) fn pass_key_with(
+    pass: &RefCell<Option<(usize, String, windows_sys::core::GUID)>>,
+    vk: u16,
+    ctrl: bool,
+    shift: bool,
+    read_clip: impl FnOnce() -> Option<String>,
+    write_clip: impl FnOnce(&str) -> bool,
+) -> KeyAction {
+    let pasted = (ctrl && vk == VK_V).then(read_clip).flatten().map(|s| sanitize_password(&s));
+    let Some(cur) = pass.borrow().as_ref().map(|(_, s, _)| s.clone()) else { return KeyAction::Unhandled };
+    let (action, next) = sync_key(&PASS_FIELD, &cur, vk, ctrl, shift, PASS_LIMIT, pasted.as_deref(), write_clip);
+    if let Some(next) = next && let Some(p) = pass.borrow_mut().as_mut() { p.1 = next; }
+    action
+}
+
+pub(super) fn pass_char_with(pass: &RefCell<Option<(usize, String, windows_sys::core::GUID)>>, unit: u16) -> bool {
+    let Some(cur) = pass.borrow().as_ref().map(|(_, s, _)| s.clone()) else { return false };
+    let Some(next) = sync_char(&PASS_FIELD, &cur, unit, PASS_LIMIT) else { return false };
+    if let Some(p) = pass.borrow_mut().as_mut() { p.1 = next; true } else { false }
+}
+
+// ---------- IME / TSF messages ----------
+
+fn commit_and_preedit(field: &mut TextField, result: &str, preedit: &str, caret_utf16: usize, limit: usize) -> Option<String> {
+    field.cancel_preedit();
+    let committed = (!result.is_empty() && field.replace(field.range(), result, limit)).then(|| field.text.clone());
+    if !preedit.is_empty() { field.compose("", preedit, caret_utf16, limit); }
+    committed
+}
+
+fn compose_active(result: &str, preedit: &str, caret_utf16: usize) -> bool {
+    match FLY.get() {
+        Some(Kind::Cal) => {
+            let t = REM_TEXT.with_borrow(Clone::clone);
+            let next = REM_FIELD.with_borrow_mut(|f| { sync_field(f, &t); commit_and_preedit(f, result, preedit, caret_utf16, REM_LIMIT) });
+            next.map(|s| { REM_PAST.set(false); REM_TEXT.set(s); }).is_some()
+        }
+        Some(Kind::Wifi) => {
+            let Some(cur) = PASS.with_borrow(|p| p.as_ref().map(|(_, s, _)| s.clone())) else { return false };
+            let next = PASS_FIELD.with_borrow_mut(|f| { sync_field(f, &cur); commit_and_preedit(f, result, preedit, caret_utf16, PASS_LIMIT) });
+            next.map(|s| PASS.with_borrow_mut(|p| if let Some(p) = p.as_mut() { p.1 = s; })).is_some()
+        }
+        Some(Kind::Start) if GROUP_RENAME.with_borrow(|r| r.is_some()) => {
+            let (rc, pc) = (sanitize_group_name(result), sanitize_group_name(preedit));
+            GROUP_RENAME.with_borrow_mut(|s| s.as_mut().is_some_and(|r| commit_and_preedit(&mut r.field, &rc, &pc, caret_utf16, GROUP_RENAME_LIMIT).is_some()))
+        }
+        _ => {
+            let q = QUERY.with_borrow(Clone::clone);
+            let next = QUERY_FIELD.with_borrow_mut(|f| { sync_field(f, &q); commit_and_preedit(f, result, preedit, caret_utf16, usize::MAX) });
+            next.map(|s| QUERY.set(s)).is_some()
+        }
     }
-    true
+}
+
+fn cancel_active_preedit() {
+    match FLY.get() {
+        Some(Kind::Cal) => REM_FIELD.with_borrow_mut(|f| { f.cancel_preedit(); }),
+        Some(Kind::Wifi) => PASS_FIELD.with_borrow_mut(|f| { f.cancel_preedit(); }),
+        Some(Kind::Start) if GROUP_RENAME.with_borrow(|r| r.is_some()) => {
+            GROUP_RENAME.with_borrow_mut(|s| { if let Some(r) = s.as_mut() { r.field.cancel_preedit(); } });
+        }
+        _ => QUERY_FIELD.with_borrow_mut(|f| { f.cancel_preedit(); }),
+    }
 }
 
 pub(super) unsafe fn message(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
     let mut bar_changed = false;
     match msg {
         WM_SETFOCUS => {
-            // A hidden system caret gives TSF clients the same position we paint.
             CreateCaret(hw, null_mut(), 1, sc(if FLY.get() == Some(Kind::Cal) { 16 } else if crate::start_mac() { 24 } else { 20 }));
-            position(hw);
+            if let Some(a) = ANCHOR.get() { text_ime::sync_system_caret(hw, a); text_ime::set_window_pos(hw, a); }
             return None;
         }
         WM_KILLFOCUS => {
             DestroyCaret();
-            reset();
+            cancel_active_preedit();
+            ANCHOR.set(None);
+            QUERY_MOUSE_DRAG.set(false);
             return None;
         }
-        WM_IME_SETCONTEXT => return Some(DefWindowProcW(hw, msg, wp, lp & !(ISC_SHOWUICOMPOSITIONWINDOW as isize))),
+        WM_IME_SETCONTEXT => return Some(DefWindowProcW(hw, msg, wp, text_ime::mask_composition_ui(lp))),
+        WM_IME_REQUEST => {
+            let r = text_ime::handle_ime_request(ANCHOR.get(), wp, lp);
+            return (r != 0).then_some(r);
+        }
         WM_IME_STARTCOMPOSITION => {
-            PREEDIT.set(String::new());
-            position(hw);
+            cancel_active_preedit();
+            if let Some(a) = ANCHOR.get() { text_ime::sync_system_caret(hw, a); text_ime::set_window_pos(hw, a); }
         }
         WM_IME_COMPOSITION => {
-            let ctx = ImmGetContext(hw);
-            if ctx.is_null() { return None }
-            let flags = lp as u32;
-            let result = (flags & GCS_RESULTSTR != 0).then(|| read(ctx, GCS_RESULTSTR)).flatten();
-            let preedit = if flags & (GCS_COMPSTR | GCS_CURSORPOS | GCS_COMPATTR | GCS_COMPCLAUSE) != 0 {
-                read(ctx, GCS_COMPSTR).unwrap_or_default()
-            } else { String::new() };
-            let cursor = ImmGetCompositionStringW(ctx, GCS_CURSORPOS, null_mut(), 0);
-            ImmReleaseContext(hw, ctx);
-            if flags & GCS_RESULTSTR != 0 && result.is_none() { return None }
-            if compose(result, preedit, cursor) && FLY.get() != Some(Kind::Cal) {
+            let comp = text_ime::read_composition(hw, lp as u32)?;
+            let committed = compose_active(&comp.result, &comp.preedit, comp.caret_utf16);
+            if committed && FLY.get() == Some(Kind::Start) && GROUP_RENAME.with_borrow(|r| r.is_none()) {
                 query_changed(hw);
                 bar_changed = true;
             }
-            // Consumed the result here. DefWindowProc would send it again as WM_CHAR.
         }
-        WM_IME_ENDCOMPOSITION => PREEDIT.set(String::new()),
+        WM_IME_ENDCOMPOSITION => cancel_active_preedit(),
         _ => return None,
     }
     if FLY.get() == Some(Kind::Start) {
         wnd_key::repaint_start(hw, bar_changed);
     } else {
         InvalidateRect(hw, null(), 0);
-        if bar_changed && crate::search_slots() > 1 {
-            repaint_bar();
-        }
+        if bar_changed && crate::search_slots() > 1 { repaint_bar(); }
     }
     Some(0)
 }
 
-/// Use the selected font and actual field rectangle in both Start styles.
-pub(super) unsafe fn paint(dc: HDC, query: &str, field: RECT) -> bool {
-    // only the calendar is mirrored for Arabic, Start is not
-    paint_dir(dc, query, field, FLY.get() == Some(Kind::Cal) && cal_rtl())
+// ---------- Painting ----------
+
+pub(super) unsafe fn paint(dc: HDC, text: &str, field_rc: RECT) -> bool {
+    let is_cal = FLY.get() == Some(Kind::Cal);
+    let visible = if FLY.get() == Some(Kind::Start) { search_caret::paint(field_rc) } else { CARET_ON.get() };
+    if is_cal {
+        REM_FIELD.with_borrow_mut(|f| { sync_field(f, text); paint_field(dc, f, field_rc, cal_rtl(), false, visible, None) })
+    } else {
+        QUERY_FIELD.with_borrow_mut(|f| {
+            sync_field(f, text);
+            QUERY_STOPS.with_borrow_mut(|stops| paint_field(dc, f, field_rc, false, false, visible, Some(stops)))
+        })
+    }
 }
 
-unsafe fn paint_dir(dc: HDC, query: &str, field: RECT, rtl: bool) -> bool {
-    let preedit = PREEDIT.with_borrow(Clone::clone);
-    let selected = selection(query);
-    let at = query_caret(query);
-    let (start, end) = if preedit.is_empty() { (at, at) } else { selected.unwrap_or((at, at)) };
-    let mut line: Vec<u16> = query[..start].encode_utf16().collect();
-    let base = line.len();
-    line.extend(preedit.encode_utf16());
-    let preedit_end = line.len();
-    let cursor = base + CURSOR.get().min(preedit_end - base);
-    line.extend(query[end..].encode_utf16());
-    let len = line.len();
-    let full_str = String::from_utf16_lossy(&line);
+pub(super) unsafe fn paint_password(dc: HDC, pass: &str, field_rc: RECT) -> bool {
+    let visible = (now_ms() / 530).is_multiple_of(2);
+    PASS_FIELD.with_borrow_mut(|f| { sync_field(f, pass); paint_field(dc, f, field_rc, false, true, visible, None) })
+}
+
+unsafe fn paint_field(
+    dc: HDC,
+    field: &TextField,
+    rect: RECT,
+    rtl: bool,
+    masked: bool,
+    visible: bool,
+    stops_out: Option<&mut Vec<(usize, i32)>>,
+) -> bool {
+    let dots = masked.then(|| "•".repeat(field.text.chars().count()));
+    let display: &str = dots.as_deref().unwrap_or(&field.text);
+    let map_b = |b: usize| if masked { field.text[..b.min(field.text.len())].chars().count() * "•".len() } else { b.min(display.len()) };
+    let caret_b = map_b(field.caret);
+    let preedit = field.preedit_span().map(|r| map_b(r.start)..map_b(r.end));
+    let sel = (preedit.is_none() && field.has_selection()).then(|| { let r = field.range(); map_b(r.start)..map_b(r.end) });
+
     let measure = |s: &str| winrust_common::dwrite::measure_text(dc, s, 0, DT_SINGLELINE | DT_NOPREFIX).0;
-    let width = |n: usize| {
-        if n == 0 { return 0 }
-        let sub = String::from_utf16_lossy(&line[..n]);
-        measure(&sub)
-    };
     let flags = DT_SINGLELINE | DT_NOPREFIX | DT_VCENTER | if rtl { DT_RTLREADING | DT_RIGHT } else { 0 };
-    // the text's rectangle, moved so that the caret stays inside the field
-    let span = if rtl { width(len).max(field.right - field.left) } else { 0 };
-    let at_unit = |n: usize| if rtl { winrust_common::dwrite::caret_x_in(dc, &full_str, n, span, flags).unwrap_or(span) } else { width(n) };
-    let caret = at_unit(cursor);
-    let x = if rtl { (field.right - span).max(field.left + sc(2) - caret) } else { field.left.min(field.right - caret - sc(2)) };
-    let pos = |n: usize| x + at_unit(n);
-    if len != 0 {
+    let total_w = if display.is_empty() { 0 } else { measure(display) };
+    let span = if rtl { total_w.max(rect.right - rect.left) } else { 0 };
+    let at_b = |b: usize| -> i32 {
+        if rtl { winrust_common::dwrite::caret_x_in(dc, display, display[..b].encode_utf16().count(), span, flags).unwrap_or(span) }
+        else if b == 0 { 0 } else { measure(&display[..b]) }
+    };
+    let caret_px = at_b(caret_b);
+    let x = if rtl { (rect.right - span).max(rect.left + sc(2) - caret_px) } else { rect.left.min(rect.right - caret_px - sc(2)) };
+
+    if !display.is_empty() {
         let saved = SaveDC(dc);
-        IntersectClipRect(dc, field.left, field.top, field.right, field.bottom);
-        let rc = RECT { left: x, right: if rtl { x + span } else { field.right }, ..field };
-        if let Some((a, b)) = selected.filter(|_| preedit.is_empty()) {
-            // ponytail: one span between the two ends; a selection over mixed directions needs HitTestTextRange
-            let (a, b) = (pos(query[..a].encode_utf16().count()), pos(query[..b].encode_utf16().count()));
-            fill_selection(dc, RECT { left: a.min(b), top: field.top + sc(4), right: a.max(b), bottom: field.bottom - sc(4) }, field);
+        IntersectClipRect(dc, rect.left, rect.top, rect.right, rect.bottom);
+        let rc = RECT { left: x, right: if rtl { x + span } else { rect.right }, ..rect };
+        if let Some(s) = sel.as_ref() {
+            let (a, b) = (x + at_b(s.start), x + at_b(s.end));
+            fill_selection(dc, RECT { left: a.min(b), top: rect.top + sc(4), right: a.max(b), bottom: rect.bottom - sc(4) }, rect);
         }
-        winrust_common::dwrite::draw_text_clipped(dc, &full_str, rc, field, pal().text, flags);
-        if !preedit.is_empty() {
-            let y = field.bottom - sc(8);
-            let (a, b) = (pos(base), pos(preedit_end));
-            fill(dc, RECT { left: a.min(b).max(field.left), top: y, right: a.max(b).min(field.right), bottom: y + 1 }, pal().accent, 0);
+        winrust_common::dwrite::draw_text_clipped(dc, display, rc, rect, pal().text, flags);
+        if let Some(p) = preedit.as_ref() {
+            let y = rect.bottom - sc(8);
+            let (a, b) = (x + at_b(p.start), x + at_b(p.end));
+            fill(dc, RECT { left: a.min(b).max(rect.left), top: y, right: a.max(b).min(rect.right), bottom: y + 1 }, pal().accent, 0);
         }
         RestoreDC(dc, saved);
     }
-    let cx = x + caret + if rtl { -sc(2) } else { sc(1) };
-    let top = field.top + sc(8);
-    let bottom = field.bottom - sc(8);
-    let visible = if FLY.get() == Some(Kind::Start) { search_caret::paint(field) } else { CARET_ON.get() };
-    if visible { fill(dc, RECT { left: cx, top, right: cx + sc(if crate::start_mac() { 2 } else { 1 }).max(1), bottom }, pal().accent, 0); }
-    let anchor = (cx, top, bottom);
-    if ANCHOR.replace(Some(anchor)) != Some(anchor) { position(FH.get()); }
-    QUERY_STOPS.with_borrow_mut(|stops| {
-        if let Some(full_stops) = winrust_common::dwrite::caret_stops(dc, &full_str, DT_SINGLELINE | DT_NOPREFIX) {
-            *stops = map_stops(query, start, end, preedit.len(), x, &full_stops);
-            return;
+
+    let cx = x + caret_px + if rtl { -sc(2) } else { sc(1) };
+    let (top, bottom) = if masked { (rect.top + sc(10), rect.bottom - sc(10)) } else { (rect.top + sc(8), rect.bottom - sc(8)) };
+    let cw = if masked || crate::start_mac() { sc(2).max(1) } else { sc(1).max(1) };
+    if visible { fill(dc, RECT { left: cx, top, right: cx + cw, bottom }, pal().accent, 0); }
+    set_anchor(FH.get(), ImeAnchor::exclude(cx, top, bottom));
+
+    if let Some(stops) = stops_out && preedit.is_none() {
+        if let Some(full) = winrust_common::dwrite::caret_stops(dc, display, DT_SINGLELINE | DT_NOPREFIX) {
+            *stops = full.into_iter().map(|(i, px)| (i, x + px)).collect();
+        } else {
+            stops.clear();
+            for (i, _) in display.char_indices() { stops.push((i, x + at_b(i))); }
+            stops.push((display.len(), x + total_w));
         }
-        stops.clear();
-        for (i, _) in query.char_indices() {
-            let rendered = if preedit.is_empty() || i <= at {
-                width(query[..i].encode_utf16().count())
-            } else {
-                width(query[..at].encode_utf16().count()) + measure(&preedit) + measure(&query[at..i])
-            };
-            stops.push((i, x + rendered));
-        }
-        let rendered = if preedit.is_empty() { width(query.encode_utf16().count()) } else { width(query[..at].encode_utf16().count()) + measure(&preedit) + measure(&query[at..]) };
-        stops.push((query.len(), x + rendered));
-    });
-    len != 0
+    }
+    !display.is_empty()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn key_start(vk: u16, ctrl: bool, shift: bool, pasted: Option<&str>) -> KeyAction {
+        let q = QUERY.with_borrow(Clone::clone);
+        let (action, next) = QUERY_FIELD.with_borrow_mut(|f| {
+            sync_field(f, &q);
+            let p = pasted.map(sanitize_single_line);
+            let a = field_key(f, vk, ctrl, shift, usize::MAX, p.as_deref(), |_| true);
+            (a, (a == KeyAction::Changed).then(|| f.text.clone()))
+        });
+        if let Some(next) = next { QUERY.set(next); }
+        action
+    }
 
     #[test]
     fn shift_selects_and_collapses_at_unicode_boundaries() {
-        reset();
-        clear_selection();
+        FLY.set(Some(Kind::Start));
         QUERY.set("A\u{4e2d}\u{1f600}Z".into());
-        assert!(!query_key(VK_LEFT, true));
-        assert_eq!(QUERY.with_borrow(|q| selection(q)), Some((8, 9)));
-        assert!(!query_key(VK_LEFT, true));
-        assert_eq!(QUERY.with_borrow(|q| selection(q)), Some((4, 9)));
-        assert!(!query_key(VK_RIGHT, true));
-        assert_eq!(QUERY.with_borrow(|q| selection(q)), Some((8, 9)));
-        assert!(!query_key(VK_RIGHT, true));
-        assert_eq!(QUERY.with_borrow(|q| selection(q)), None);
-        assert!(!query_key(VK_LEFT, true));
-        assert!(!query_key(VK_LEFT, true));
-        assert!(!query_key(VK_LEFT, false));
-        assert_eq!(QUERY.with_borrow(|q| query_caret(q)), 4);
-        assert_eq!(QUERY.with_borrow(|q| selection(q)), None);
-        assert!(!query_key(VK_HOME, true));
-        assert_eq!(QUERY.with_borrow(|q| selection(q)), Some((0, 4)));
-        assert!(!query_key(VK_RIGHT, false));
-        assert_eq!(QUERY.with_borrow(|q| query_caret(q)), 4);
-        assert!(!query_key(VK_END, true));
-        assert!(query_key(VK_DELETE, false));
+        reset();
+        assert_eq!(key_start(VK_LEFT, false, true, None), KeyAction::Moved);
+        assert_eq!(QUERY_FIELD.with_borrow(|f| f.range()), 8..9);
+        assert_eq!(key_start(VK_LEFT, false, true, None), KeyAction::Moved);
+        assert_eq!(QUERY_FIELD.with_borrow(|f| f.range()), 4..9);
+        assert_eq!(key_start(VK_RIGHT, false, true, None), KeyAction::Moved);
+        assert_eq!(QUERY_FIELD.with_borrow(|f| f.range()), 8..9);
+        assert_eq!(key_start(VK_RIGHT, false, true, None), KeyAction::Moved);
+        assert!(!QUERY_FIELD.with_borrow(TextField::has_selection));
+        key_start(VK_LEFT, false, true, None);
+        key_start(VK_LEFT, false, true, None);
+        key_start(VK_LEFT, false, false, None);
+        assert_eq!(QUERY_FIELD.with_borrow(|f| f.caret), 4);
+        assert!(!QUERY_FIELD.with_borrow(TextField::has_selection));
+        key_start(VK_HOME, false, true, None);
+        assert_eq!(QUERY_FIELD.with_borrow(|f| f.range()), 0..4);
+        key_start(VK_RIGHT, false, false, None);
+        assert_eq!(QUERY_FIELD.with_borrow(|f| f.caret), 4);
+        key_start(VK_END, false, true, None);
+        assert_eq!(key_start(VK_DELETE, false, false, None), KeyAction::Changed);
         assert_eq!(QUERY.with_borrow(Clone::clone), "A\u{4e2d}");
+        // Ctrl+Z restores deleted suffix
+        assert_eq!(key_start(VK_Z, true, false, None), KeyAction::Changed);
+        assert_eq!(QUERY.with_borrow(Clone::clone), "A\u{4e2d}\u{1f600}Z");
+        FLY.set(None);
     }
 
     #[test]
     fn selection_replacement_handles_typing_paste_and_ime() {
-        reset();
-        clear_selection();
+        FLY.set(Some(Kind::Start));
         QUERY.set("A\u{4e2d}\u{1f600}Z".into());
-        query_key(VK_LEFT, false);
-        query_key(VK_LEFT, true);
-        query_key(VK_LEFT, true);
-        assert!(query_char('x' as u32));
+        reset();
+        key_start(VK_LEFT, false, false, None);
+        key_start(VK_LEFT, false, true, None);
+        key_start(VK_LEFT, false, true, None);
+        assert!(query_char('x' as u16));
         assert_eq!(QUERY.with_borrow(Clone::clone), "AxZ");
-        query_key(VK_LEFT, true);
-        assert!(query_paste("new"));
+        key_start(VK_LEFT, false, true, None);
+        assert_eq!(key_start(VK_V, true, false, Some("new")), KeyAction::Changed);
         assert_eq!(QUERY.with_borrow(Clone::clone), "AnewZ");
-        query_key(VK_HOME, true);
-        assert!(!compose(None, "pinyin".into(), 2));
+        key_start(VK_HOME, false, true, None);
+        assert!(!compose_active("", "pinyin", 2));
         assert_eq!(QUERY.with_borrow(Clone::clone), "AnewZ");
-        assert!(!compose(None, String::new(), 0));
-        assert_eq!(QUERY.with_borrow(|q| selection(q)), Some((0, 4)));
-        assert!(compose(Some("\u{4e2d}\u{6587}".into()), String::new(), 0));
+        assert!(!compose_active("", "", 0));
+        assert_eq!(QUERY_FIELD.with_borrow(|f| f.range()), 0..4);
+        assert!(compose_active("\u{4e2d}\u{6587}", "", 0));
         assert_eq!(QUERY.with_borrow(Clone::clone), "\u{4e2d}\u{6587}Z");
-        query_key(VK_LEFT, true);
-        assert!(query_char(8));
+        key_start(VK_LEFT, false, true, None);
+        assert_eq!(key_start(VK_BACK, false, false, None), KeyAction::Changed);
         assert_eq!(QUERY.with_borrow(Clone::clone), "\u{4e2d}Z");
+        FLY.set(None);
     }
 
     #[test]
     fn mouse_click_and_drag_use_painted_utf8_boundaries() {
-        reset();
+        FLY.set(Some(Kind::Start));
         QUERY.set("A中😀Z".into());
+        reset();
         QUERY_STOPS.with_borrow_mut(|s| *s = vec![(0, 10), (1, 20), (4, 35), (8, 60), (9, 70)]);
         mouse_down(24);
-        assert_eq!(QUERY_CARET.get(), Some(1));
+        assert_eq!(QUERY_FIELD.with_borrow(|f| f.caret), 1);
         mouse_move(62);
-        assert_eq!(selection("A中😀Z"), Some((1, 8)));
+        assert_eq!(QUERY_FIELD.with_borrow(|f| f.range()), 1..8);
         mouse_up();
         assert!(!mouse_dragging());
-    }
-
-    #[test]
-    fn select_all_can_be_shrunk_and_reset_discards_partial_selection() {
-        reset();
-        clear_selection();
-        QUERY.set("abc".into());
-        query_key(VK_HOME, false);
-        query_char(1);
-        query_key(VK_LEFT, true);
-        assert_eq!(QUERY.with_borrow(|q| selection(q)), Some((0, 2)));
-        assert!(query_char(127));
-        assert_eq!(QUERY.with_borrow(Clone::clone), "c");
-        query_key(VK_END, false);
-        query_key(VK_LEFT, true);
-        reset_query_caret();
-        QUERY.set("new".into());
-        assert_eq!(QUERY.with_borrow(|q| selection(q)), None);
-        assert_eq!(QUERY.with_borrow(|q| query_caret(q)), 3);
-    }
-
-    #[test]
-    fn search_edits_at_unicode_boundaries_without_changing_the_suffix() {
-        reset();
-        SELALL.set(false);
-        QUERY.set("A\u{4e2d}\u{1f600}Z".into());
-        assert!(!query_key(VK_LEFT, false));
-        assert!(!query_key(VK_LEFT, false));
-        assert!(query_char('x' as u32));
-        assert_eq!(QUERY.with_borrow(Clone::clone), "A\u{4e2d}x\u{1f600}Z");
-        assert!(query_key(VK_DELETE, false));
-        assert_eq!(QUERY.with_borrow(Clone::clone), "A\u{4e2d}xZ");
-        assert!(query_char(8));
-        assert_eq!(QUERY.with_borrow(Clone::clone), "A\u{4e2d}Z");
-        assert!(!query_key(VK_HOME, false));
-        assert!(!query_char(8));
-        assert!(!query_key(VK_RIGHT, false));
-        assert!(compose(Some("\u{65b0}".into()), String::new(), 0));
-        assert_eq!(QUERY.with_borrow(Clone::clone), "A\u{65b0}\u{4e2d}Z");
-        assert!(!query_key(VK_END, false));
-        assert!(!query_key(VK_DELETE, false));
+        FLY.set(None);
     }
 
     #[test]
     fn selection_survives_cancel_and_is_replaced_only_by_the_result() {
+        FLY.set(Some(Kind::Start));
         QUERY.set("old".into());
-        SELALL.set(true);
-        assert!(!compose(None, "ㄓㄨ".into(), 2));
         reset();
-        assert!(SELALL.get());
+        key_start(VK_A, true, false, None);
+        assert!(!compose_active("", "ㄓㄨ", 2));
+        cancel_active_preedit();
+        assert_eq!(QUERY_FIELD.with_borrow(|f| f.range()), 0..3);
         assert_eq!(QUERY.with_borrow(Clone::clone), "old");
-        assert!(compose(Some("中文".into()), "ㄕ".into(), 1));
+        assert!(compose_active("中文", "ㄕ", 1));
         assert_eq!(QUERY.with_borrow(Clone::clone), "中文");
-        assert_eq!(PREEDIT.with_borrow(Clone::clone), "ㄕ");
-        assert!(!SELALL.get());
-        assert!(compose(Some("𠮷".into()), String::new(), 0));
+        assert!(composing());
+        assert!(compose_active("𠮷", "", 0));
         assert_eq!(QUERY.with_borrow(Clone::clone), "中文𠮷");
+        assert!(!composing());
+        FLY.set(None);
     }
 
     #[test]
     fn paste_inserts_at_caret_as_single_line_and_replaces_selection() {
-        reset();
-        SELALL.set(false);
+        FLY.set(Some(Kind::Start));
         QUERY.set("abZ".into());
-        assert!(!query_key(VK_LEFT, false)); // caret before Z
-        assert!(query_paste("hi\r\nthere\u{7f}\u{1}"));
-        assert_eq!(QUERY.with_borrow(Clone::clone), "abhi thereZ");
-        assert!(!query_paste("\u{7f}\u{1}")); // no printable text in the clipboard
-        assert_eq!(QUERY.with_borrow(Clone::clone), "abhi thereZ");
-        QUERY.set("old".into());
-        SELALL.set(true);
-        assert!(query_paste("new"));
-        assert_eq!(QUERY.with_borrow(Clone::clone), "new");
-        assert!(!SELALL.get());
-    }
-
-    #[test]
-    fn preedit_moves_the_caret_inside_the_field_without_committing() {
-        unsafe {
-            let dc = CreateCompatibleDC(null_mut());
-            assert!(!dc.is_null());
-            let field = r(64, 20, 420, 56);
-            assert!(!paint(dc, "", field));
-            let start = ANCHOR.get().unwrap();
-            assert!(!compose(None, "ㄓㄨㄥ".into(), 2));
-            assert!(paint(dc, "", field));
-            let mid = ANCHOR.get().unwrap();
-            assert!(mid.0 > start.0 && mid.1 == start.1 && mid.2 == start.2);
-            assert!(!compose(None, "中文".repeat(80), 160));
-            assert!(paint(dc, "", field));
-            let end = ANCHOR.get().unwrap();
-            assert!(end.0 > mid.0 && end.0 < field.right);
-            assert!(QUERY.with_borrow(String::is_empty));
-            reset();
-            DeleteDC(dc);
-        }
-    }
-
-    #[test]
-    fn rtl_field_starts_at_the_right_and_grows_leftwards() {
         reset();
-        SELALL.set(false);
-        unsafe {
-            let dc = CreateCompatibleDC(null_mut());
-            let field = r(64, 20, 420, 56);
-            let caret = |text: &str| {
-                paint_dir(dc, text, field, true);
-                ANCHOR.get().unwrap().0
-            };
-            let empty = caret("");
-            assert!(empty >= field.right - sc(3) && empty <= field.right);
-            let arabic = caret("\u{645}\u{631}\u{62d}\u{628}\u{627}");
-            assert!(arabic < empty - sc(8) && arabic > field.left);
-            // digits read left to right even in a right-to-left field: the caret stays after them, at the edge
-            assert!(caret("15:30") >= field.right - sc(3));
-            let long = caret(&"\u{645}\u{631}\u{62d}\u{628}\u{627} ".repeat(40));
-            assert!(long >= field.left && long < empty);
-            reset();
-            DeleteDC(dc);
-        }
+        key_start(VK_LEFT, false, false, None);
+        assert_eq!(key_start(VK_V, true, false, Some("hi\r\nthere\u{7f}\u{1}")), KeyAction::Changed);
+        assert_eq!(QUERY.with_borrow(Clone::clone), "abhi thereZ");
+        assert_eq!(key_start(VK_V, true, false, Some("\u{7f}\u{1}")), KeyAction::Moved);
+        assert_eq!(QUERY.with_borrow(Clone::clone), "abhi thereZ");
+        key_start(VK_A, true, false, None);
+        assert_eq!(key_start(VK_V, true, false, Some("new")), KeyAction::Changed);
+        assert_eq!(QUERY.with_borrow(Clone::clone), "new");
+        FLY.set(None);
     }
 
     #[test]
     fn calendar_ime_commits_into_rem_text_without_touching_query() {
-        reset();
         FLY.set(Some(Kind::Cal));
         QUERY.set("keep".into());
         REM_TEXT.set("15:30 ".into());
         REM_PAST.set(true);
-        assert!(!compose(None, "dadian".into(), 6));
+        reset();
+        assert!(!compose_active("", "dadian", 6));
         assert_eq!(REM_TEXT.with_borrow(Clone::clone), "15:30 ");
         assert!(REM_PAST.get());
-        assert!(compose(Some("打电话".into()), String::new(), 0));
+        assert!(compose_active("打电话", "", 0));
         assert_eq!(REM_TEXT.with_borrow(Clone::clone), "15:30 打电话");
         assert!(!REM_PAST.get());
         assert_eq!(QUERY.with_borrow(Clone::clone), "keep");
         REM_TEXT.set("a".repeat(78));
-        assert!(compose(Some("中文字".into()), String::new(), 0));
+        assert!(compose_active("中文字", "", 0));
         assert_eq!(REM_TEXT.with_borrow(|t| t.chars().count()), 80);
         assert!(REM_TEXT.with_borrow(|t| t.ends_with("中文")));
         FLY.set(None);
@@ -567,17 +557,54 @@ mod tests {
     }
 
     #[test]
-    fn map_stops_handles_plain_scrolled_and_preedit_lines() {
-        // Plain line shifted by scroll origin x=60
-        let plain = vec![(0, 0), (1, 10), (2, 22)];
-        assert_eq!(map_stops("ab", 2, 2, 0, 60, &plain), vec![(0, 60), (1, 70), (2, 82)]);
+    fn preedit_moves_the_caret_inside_the_field_without_committing() {
+        FLY.set(Some(Kind::Start));
+        QUERY.set(String::new());
+        reset();
+        unsafe {
+            let dc = CreateCompatibleDC(null_mut());
+            assert!(!dc.is_null());
+            let field = r(64, 20, 420, 56);
+            assert!(!paint(dc, "", field));
+            let start = ANCHOR.get().unwrap();
+            assert!(!compose_active("", "ㄓㄨㄥ", 2));
+            assert!(paint(dc, "", field));
+            let mid = ANCHOR.get().unwrap();
+            assert!(mid.x > start.x && mid.composition_y == start.composition_y && mid.candidate_y == start.candidate_y);
+            assert!(!compose_active("", &"中文".repeat(80), 160));
+            assert!(paint(dc, "", field));
+            let end = ANCHOR.get().unwrap();
+            assert!(end.x > mid.x && end.x < field.right);
+            assert!(QUERY.with_borrow(String::is_empty));
+            reset();
+            DeleteDC(dc);
+        }
+        FLY.set(None);
+    }
 
-        // Inline IME preedit "zh" (2 bytes) inserted between 'a' and 'b' -> full_str = "azhb"
-        let mid_preedit = vec![(0, 0), (1, 10), (2, 20), (3, 30), (4, 42)];
-        assert_eq!(map_stops("ab", 1, 1, 2, 64, &mid_preedit), vec![(0, 64), (1, 74), (2, 106)]);
-
-        // Inline IME preedit "中" (3 bytes) replacing selected "bc" in "abcd" -> full_str = "a中d"
-        let replace_sel = vec![(0, 0), (1, 10), (4, 28), (5, 38)];
-        assert_eq!(map_stops("abcd", 1, 3, 3, 50, &replace_sel), vec![(0, 50), (1, 60), (2, 60), (3, 78), (4, 88)]);
+    #[test]
+    fn rtl_field_starts_at_the_right_and_grows_leftwards() {
+        FLY.set(Some(Kind::Cal));
+        REM_TEXT.set(String::new());
+        reset();
+        unsafe {
+            let dc = CreateCompatibleDC(null_mut());
+            let field_rc = r(64, 20, 420, 56);
+            let caret = |text: &str| {
+                let f = TextField::from_parts(text.into(), None);
+                paint_field(dc, &f, field_rc, true, false, true, None);
+                ANCHOR.get().unwrap().x
+            };
+            let empty = caret("");
+            assert!(empty >= field_rc.right - sc(3) && empty <= field_rc.right);
+            let arabic = caret("\u{645}\u{631}\u{62d}\u{628}\u{627}");
+            assert!(arabic < empty - sc(8) && arabic > field_rc.left);
+            assert!(caret("15:30") >= field_rc.right - sc(3));
+            let long = caret(&"\u{645}\u{631}\u{62d}\u{628}\u{627} ".repeat(40));
+            assert!(long >= field_rc.left && long < empty);
+            reset();
+            DeleteDC(dc);
+        }
+        FLY.set(None);
     }
 }

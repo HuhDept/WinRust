@@ -84,13 +84,7 @@ pub(in crate::fly::draw) unsafe fn paint_wifi(dc: HDC, k: Kind, w: i32, f_txt: H
             text(dc, &trf!("topbar.password_for", name = name), r(18, 62, w - 18, 84), pal().text, DT_LEFT);
             fill(dc, r(16, 90, w - 16, 128), pal().accent, sc(10));
             fill(dc, r(18, 92, w - 18, 126), card, sc(8));
-            let dots = "•".repeat(p.chars().count());
-            text(dc, &dots, r(30, 90, w - 30, 128), pal().text, DT_LEFT);
-            // a blinking caret after the dots
-            if (now_ms() / 530).is_multiple_of(2) {
-                let cx = (sc(30) + winrust_common::dwrite::caret_x(dc, &dots, dots.chars().count(), DT_SINGLELINE | DT_NOPREFIX) + sc(2)).min(sc(w - 30));
-                fill(dc, RECT { left: cx, top: sc(100), right: cx + sc(2), bottom: sc(118) }, pal().accent, 0);
-            }
+            ime::paint_password(dc, &p, r(30, 90, w - 30, 128));
             BUSY.set(true);
             SelectObject(dc, f_small);
             text(dc, tr!("topbar.enter_connect_esc_cancel"), r(18, 136, w - 18, 156), pal().dim, DT_LEFT);
