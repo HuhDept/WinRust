@@ -220,11 +220,7 @@ fn scan_subdirs(dir: &Path, show_hidden: bool, show_system: bool) -> Vec<PathBuf
         }
         dirs.push(entry.path());
     }
-    dirs.sort_by(|a, b| {
-        let an = a.file_name().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
-        let bn = b.file_name().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
-        an.cmp(&bn)
-    });
+    dirs.sort_by_cached_key(|p| crate::name_key(&p.file_name().unwrap_or_default().to_string_lossy()));
     dirs
 }
 
@@ -374,6 +370,16 @@ pub(crate) unsafe fn on_nav_keydown(h: HWND, vk: u16) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn subfolders_come_in_the_order_of_the_file_list() {
+        let dir = std::env::temp_dir().join(format!("rx-tree-order-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for n in ["Part 10", "part 2", "Zoo", "\u{e9}t\u{e9}"] { std::fs::create_dir_all(dir.join(n)).unwrap(); }
+        let got: Vec<_> = scan_subdirs(&dir, false, false).iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(got, ["\u{e9}t\u{e9}", "part 2", "Part 10", "Zoo"]);
+    }
 
     #[test]
     fn can_expand_accepts_drives_and_folders_and_rejects_virtuals() {
