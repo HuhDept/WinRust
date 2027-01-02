@@ -177,3 +177,6 @@
 "tables.screenshot_standalone_desc" = "Strumento autonomo per schermate e registrazioni dello schermo senza topbar, con un collegamento 'WinRust Screenshot' nel menu Start. La barra delle applicazioni di Windows resta invariata."
 
 "tables.screenshot_standalone_warn" = "Nessuna modifica al sistema: solo un file in Program Files e un collegamento 'WinRust Screenshot' nel menu Start."
+"tables.voice_input" = "Input vocale"
+"tables.voice_input_desc" = "Riconoscimento vocale locale TinyASR. Un pulsante microfono appare accanto ai campi di testo accessibili. Scegli e scarica una lingua nelle impostazioni dell'app."
+"tables.voice_input_warn" = "Installa l'app e un collegamento 'WinRust Voice Input' nel menu Start. I modelli vengono scaricati a tua scelta. Apri il collegamento per avviare."

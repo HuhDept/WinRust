@@ -10,6 +10,7 @@ const COMPONENT_EXES: &[(&str, &[&str])] = &[
     ("rust-search", &[r"rs-search\rs-launcher.exe", r"rs-search\rs.exe"]),
     ("rtaskmgr-win32", &[r"rtaskmgr\rtaskmgr-win32.exe"]),
     ("rust-settings", &[r"rust-settings\rust-settings.exe", r"rust-settings\rs-wallpaper.exe"]),
+    ("voice-input", &[r"voice-input\voice-input.exe"]),
     ("rust-shortcuts", &[r"rust-shortcuts\rust-shortcuts.exe"]),
     ("mod-store", &[r"mod-store\mod-store.exe"]),
     ("photoview", &[r"photoview\photoview.exe"]),
@@ -58,6 +59,15 @@ mod tests {
             assert_eq!(update_target_for_backup(&format!(r"{pf}\{other}")), None);
         }
         assert_eq!(update_target_for_backup(&format!(r"{pf}2\rust-explorer\rust-explorer.exe.old")), None);
+    }
+
+    #[test]
+    fn voice_input_is_a_known_update_target() {
+        let pf = PathBuf::from(crate::launch::program_files_dir());
+        let path = pf.join(r"voice-input\voice-input.exe");
+        assert_eq!(component_exe_paths("voice-input"), vec![path.clone()]);
+        let lower = path.to_string_lossy().to_lowercase();
+        assert_eq!(update_target_for_backup(&format!("{lower}.old")), Some(lower.as_str()));
     }
 
     #[test]

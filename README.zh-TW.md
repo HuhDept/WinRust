@@ -236,6 +236,16 @@ Windows 搜尋是可選項：在精簡過的 Windows 上（例如已移除 Windo
 </details>
 
 <details>
+<summary><b>voice-input</b> · 本機 TinyASR 語音輸入（開始功能表中的「WinRust Voice Input」）</summary>
+<br>
+
+採用 TinyASR（純 Rust、Apache-2.0）的選用本機語音辨識：在可存取的文字欄位旁顯示懸浮麥克風按鈕，於本機錄音，且僅在原本欄位仍保有焦點時插入文字。語言模型（75 種語言）可於設定中按需下載至 `%LOCALAPPDATA%\WinRust\VoiceInput\models`，隨時切換或移除。
+
+**對 Windows 的變更：** 僅安裝程式檔案、開始功能表捷徑與您選擇下載的模型，不更動系統設定。
+
+</details>
+
+<details>
 <summary><b>debloat</b> · 關閉遙測、診斷、Copilot、Recall、開始功能表廣告及背景執行的 Edge</summary>
 <br>
 

@@ -294,3 +294,4 @@
 "common_lib.ctx_send_to" = "Kirim ke"
 "common_lib.ctx_paste" = "Tempel"
 "common_lib.ctx_more_actions" = "Tindakan lainnya"
+"common_lib.voice_input" = "Input suara"

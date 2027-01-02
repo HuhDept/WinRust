@@ -173,3 +173,6 @@
 "tables.mod_store" = "Mod-Store"
 "tables.mod_store_desc" = "A standalone app to browse, install and update WinRust mods. Mods are run by the File search component (rust-search)."
 "tables.mod_store_warn" = "Nothing in the system is changed: a file in Program Files and a 'WinRust Mod Store' Start menu shortcut. Mods live in the WinRust APPDATA mods folder."
+"tables.voice_input" = "Spracheingabe"
+"tables.voice_input_desc" = "Lokale TinyASR-Spracherkennung. Eine Mikrofontaste erscheint neben barrierefreien Textfeldern. Wähle und lade eine Sprache in den App-Einstellungen herunter."
+"tables.voice_input_warn" = "Installiert die App und die Startmenü-Verknüpfung 'WinRust Voice Input'. Modelle werden nach deiner Auswahl heruntergeladen. Öffne die Verknüpfung zum Starten."

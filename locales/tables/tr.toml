@@ -173,3 +173,6 @@
 "tables.mod_store" = "Mod mağazası"
 "tables.mod_store_desc" = "A standalone app to browse, install and update WinRust mods. Mods are run by the File search component (rust-search)."
 "tables.mod_store_warn" = "Nothing in the system is changed: a file in Program Files and a 'WinRust Mod Store' Start menu shortcut. Mods live in the WinRust APPDATA mods folder."
+"tables.voice_input" = "Sesli giriş"
+"tables.voice_input_desc" = "Yerel TinyASR konuşma tanıma. Erişilebilir metin alanlarının yanında bir mikrofon düğmesi görünür. Uygulama ayarlarından bir dil seçip indirin."
+"tables.voice_input_warn" = "Uygulamayı ve Başlat menüsünde 'WinRust Voice Input' kısayolunu kurar. Modeller siz seçtiğinizde indirilir. Başlatmak için kısayolu açın."

@@ -238,6 +238,16 @@ Tastenkürzel-Einstellungen (`WinRust Shortcuts` im Startmenü): globale und fen
 </details>
 
 <details>
+<summary><b>voice-input</b> · Lokale TinyASR-Spracheingabe (<code>WinRust Voice Input</code> im Startmenü)</summary>
+<br>
+
+Optionale lokale Spracherkennung mit TinyASR (reines Rust, Apache-2.0): Eine schwebende Mikrofontaste erscheint neben barrierefreien Textfeldern, nimmt Sprache lokal auf und fügt Text nur ein, solange das ursprüngliche Feld den Fokus behält. Sprachmodelle (75 Sprachen) werden bei Bedarf in den Einstellungen nach `%LOCALAPPDATA%\WinRust\VoiceInput\models` heruntergeladen und können jederzeit gewechselt oder entfernt werden.
+
+**Was sich in Windows ändert:** Nichts, außer der Datei, einer Startmenü-Verknüpfung und den Modellen, die du herunterlädst.
+
+</details>
+
+<details>
 <summary><b>debloat</b> · Aus: Telemetrie (auch ihre geplanten Aufgaben), Diagnose, Copilot, Recall, Werbung im Startmenü, Edge im Hintergrund</summary>
 <br>
 

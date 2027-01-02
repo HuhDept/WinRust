@@ -293,3 +293,4 @@
 "common_lib.ctx_send_to" = "보내기"
 "common_lib.ctx_paste" = "붙여넣기"
 "common_lib.ctx_more_actions" = "추가 작업"
+"common_lib.voice_input" = "음성 입력"

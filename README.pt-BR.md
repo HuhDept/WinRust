@@ -234,6 +234,16 @@ Configuração de atalhos (`WinRust Shortcuts` no menu Iniciar): veja e personal
 </details>
 
 <details>
+<summary><b>voice-input</b> · Ditado por voz local com TinyASR (<code>WinRust Voice Input</code> no menu Iniciar)</summary>
+<br>
+
+Reconhecimento de voz local opcional com TinyASR (Rust puro, Apache-2.0): um botão flutuante de microfone aparece ao lado de campos de texto acessíveis, grava a voz localmente e insere o texto somente enquanto o campo original mantiver o foco. Os modelos de idioma (75 idiomas) são baixados sob demanda nas configurações em `%LOCALAPPDATA%\WinRust\VoiceInput\models` e podem ser trocados ou removidos a qualquer momento.
+
+**O que muda no Windows:** Nada, além do arquivo, um atalho no menu Iniciar e os modelos que você escolher baixar.
+
+</details>
+
+<details>
 <summary><b>debloat</b> · Desativa: telemetria (inclusive as tarefas agendadas dela), diagnósticos, Copilot, Recall, anúncios no Iniciar, Edge em segundo plano</summary>
 <br>
 

@@ -293,3 +293,4 @@
 "common_lib.ctx_send_to" = "Odeslat do"
 "common_lib.ctx_paste" = "Vložit"
 "common_lib.ctx_more_actions" = "Další akce"
+"common_lib.voice_input" = "Hlasový vstup"

@@ -238,6 +238,16 @@ topbar는 필요하지 않습니다.
 </details>
 
 <details>
+<summary><b>voice-input</b> · 로컬 TinyASR 음성 입력(시작 메뉴의 <code>WinRust Voice Input</code>)</summary>
+<br>
+
+TinyASR(순수 Rust, Apache-2.0) 기반의 선택적 로컬 음성 인식입니다. 접근 가능한 텍스트 입력란 옆에 마이크 버튼이 나타나며, 음성을 로컬에서 녹음해 원래 입력란에 포커스가 유지될 때만 텍스트를 삽입합니다. 언어 모델(75개 언어)은 설정에서 `%LOCALAPPDATA%\WinRust\VoiceInput\models`에 필요할 때 다운로드하고 언제든 전환하거나 삭제할 수 있습니다.
+
+**Windows에서 바뀌는 것:** 파일, 시작 메뉴 바로 가기, 그리고 사용자가 다운로드한 모델 외에는 변경 사항이 없습니다.
+
+</details>
+
+<details>
 <summary><b>debloat</b> · 원격 분석(예약된 작업 포함), 진단, Copilot, Recall, 시작 메뉴 광고, Edge 백그라운드 실행을 끕니다</summary>
 <br>
 

@@ -177,3 +177,6 @@
 "tables.screenshot_standalone_desc" = "Zelfstandig hulpmiddel voor schermafbeeldingen en schermopnames zonder topbar, met een snelkoppeling 'WinRust Screenshot' in Start. De Windows-taakbalk blijft ongewijzigd."
 
 "tables.screenshot_standalone_warn" = "Er verandert niets aan het systeem: alleen een bestand in Program Files en een snelkoppeling 'WinRust Screenshot' in Start."
+"tables.voice_input" = "Spraakinvoer"
+"tables.voice_input_desc" = "Lokale TinyASR-spraakherkenning. Een microfoonknop verschijnt naast toegankelijke tekstvelden. Kies en download een taal in de app-instellingen."
+"tables.voice_input_warn" = "Installeert de app en een snelkoppeling 'WinRust Voice Input' in het Startmenu. Modellen worden gedownload wanneer je kiest. Open de snelkoppeling om te starten."

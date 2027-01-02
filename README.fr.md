@@ -234,6 +234,16 @@ Paramètres des raccourcis (`WinRust Shortcuts` dans le menu Démarrer) : affich
 </details>
 
 <details>
+<summary><b>voice-input</b> · Dictée vocale locale TinyASR (<code>WinRust Voice Input</code> dans le menu Démarrer)</summary>
+<br>
+
+Reconnaissance vocale locale facultative propulsée par TinyASR (Rust pur, Apache-2.0) : un bouton micro flottant apparaît à côté des champs de texte accessibles, enregistre la voix localement et n'insère le texte que si le champ d'origine garde le focus. Les modèles linguistiques (75 langues) se téléchargent à la demande dans les paramètres vers `%LOCALAPPDATA%\WinRust\VoiceInput\models` et peuvent être changés ou supprimés à tout moment.
+
+**Ce que cela change dans Windows :** Rien, à part le fichier, un raccourci dans le menu Démarrer et les modèles que vous choisissez de télécharger.
+
+</details>
+
+<details>
 <summary><b>debloat</b> · Désactive télémétrie (y compris ses tâches planifiées), diagnostics, Copilot, Recall, publicités de Démarrer et exécution d’Edge en arrière-plan</summary>
 <br>
 

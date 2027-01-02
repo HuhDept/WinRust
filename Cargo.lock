@@ -3141,6 +3141,11 @@ dependencies = [
 ]
 
 [[package]]
+name = "tinyasr"
+version = "0.2.0"
+source = "git+https://github.com/dkaraush/tinyasr?rev=1aeee83863b9fd795a8b994965d379735dfdab67#1aeee83863b9fd795a8b994965d379735dfdab67"
+
+[[package]]
 name = "tinyvec"
 version = "1.13.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3345,6 +3350,19 @@ dependencies = [
  "windows 0.101.0",
  "windows-core 0.101.0",
  "windows-numerics 0.101.0",
+]
+
+[[package]]
+name = "voice-input"
+version = "0.2.0"
+dependencies = [
+ "embed-resource",
+ "flate2",
+ "serde",
+ "serde_json",
+ "tinyasr",
+ "windows-sys 0.61.2",
+ "winrust-common",
 ]
 
 [[package]]

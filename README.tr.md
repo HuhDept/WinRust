@@ -255,6 +255,10 @@ Başlat menüsündeki **WinRust Shortcuts** ile kayıtlı altı aracın (`rust-s
 
 Program dosyası, kısayol ve `%APPDATA%\WinRust\shortcuts.txt` eklenir. Standart Windows, iletişim kutusu ve kabuk kısayolları (`Ctrl+C`, `Ctrl+X`, `Ctrl+V`, `Ctrl+A`, `Esc`, `Shift+Delete`, `Alt+Tab`, `Win+1..9,0 / Win+Shift+1..9,0` vb.), `wintools`, `rust-settings` ve `rust-search` mod kısayolları bilinçli olarak bu dosyanın dışında tutulur.
 
+### voice-input
+
+TinyASR (saf Rust, Apache-2.0) tabanlı yerel sesli dikte (`WinRust Voice Input`): erişilebilir metin alanlarının yanında yüzen bir mikrofon düğmesi görünür, sesi yerelde kaydeder ve metni yalnızca özgün alan odaklanmayı koruduğunda ekler. Dil modelleri (75 dil) ayarlardan `%LOCALAPPDATA%\WinRust\VoiceInput\models` klasörüne isteğe bağlı indirilir, anında değiştirilebilir veya kaldırılabilir. Windows'ta dosya, Başlat menüsü kısayolu ve indirdiğiniz modeller dışında hiçbir şey değişmez.
+
 ### debloat
 
 Telemetriyi ve ilgili zamanlanmış görevleri, tanılamayı, Copilot’u, Recall’u, Başlat reklamlarını ve Edge’in arka planda çalışmasını kapatır. Hizmetler, zamanlanmış görevler ve kayıt defteri ilkeleri değişir. Önceki değerler kaydedilir ve kaldırma sırasında geri yüklenir. Yalnızca komut satırından `install debloat --yes` ile kullanılabilir.

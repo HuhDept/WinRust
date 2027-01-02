@@ -27,6 +27,7 @@ pub(crate) fn place(name: &str) -> Option<[f32; 4]> {
         "wiztree" => (628.0, 268.0, 172.0, 162.0),
         "debloat" => (814.0, 224.0, 146.0, 130.0),
         "purge" => (814.0, 366.0, 146.0, 126.0),
+        "voice-input" => (412.0, 440.0, 202.0, 56.0),
         _ => return None,
     };
     Some([l, t, l + w, t + h])
