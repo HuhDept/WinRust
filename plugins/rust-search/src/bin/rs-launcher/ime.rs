@@ -34,7 +34,6 @@ pub(crate) static ICONS_DONE: std::sync::Mutex<Vec<(String, isize)>> = std::sync
 /// is not enough either — the position has to be re-stated whenever the text, the window height or the input method changes
 /// (a switch drops the old one), so `ime_follow` is called from all of those places, not only at the start of a composition.
 pub(crate) unsafe fn place_ime(h: HWND) {
-    use windows_sys::Win32::UI::Input::Ime::{CANDIDATEFORM, CFS_CANDIDATEPOS, CFS_POINT, COMPOSITIONFORM, ImmGetContext, ImmReleaseContext, ImmSetCandidateWindow, ImmSetCompositionWindow};
     let (scale, font, text, cursor, extra) = st(|s| (s.scale, s.fonts[F_INPUT], s.text.clone(), s.cursor(), history_h(s)));
     let start = st(|s| s.edit.composing.as_ref().map_or(cursor, |c| c.shown.start)); // the list stays under the start of the word
     let p = |v: i32| (v as f32 * scale).round() as i32;
@@ -45,26 +44,13 @@ pub(crate) unsafe fn place_ime(h: HWND) {
     let dc = GetDC(h);
     let widths = editor::positions(dc, font, &text);
     ReleaseDC(h, dc);
-    let left = st(|s| {
-        s.edit.offset = editor::scroll(s.edit.offset, widths[cursor], *widths.last().unwrap(), rc.right - p(86));
-        s.edit.offset
-    });
+    let left = st(|s| s.update_scroll(widths[cursor], *widths.last().unwrap(), rc.right - p(86)));
     let x = p(58) + (widths[start] - left).max(0) + p(2);
     // the composition runs at the input row's baseline; the candidate list opens just under the whole input row, so neither
     // the card nor the typed text hides it (it used to start inside the input box, which read as "jumping to the top")
     let (top, bottom) = (p(extra + INPUT_H / 2 - 12), p(extra + INPUT_H + 6));
-    let imc = ImmGetContext(h);
-    if !imc.is_null() {
-        let mut cf: COMPOSITIONFORM = zeroed();
-        cf.dwStyle = CFS_POINT;
-        cf.ptCurrentPos = POINT { x, y: top };
-        ImmSetCompositionWindow(imc, &cf);
-        let mut cand: CANDIDATEFORM = zeroed();
-        cand.dwStyle = CFS_CANDIDATEPOS;
-        cand.ptCurrentPos = POINT { x, y: bottom };
-        ImmSetCandidateWindow(imc, &cand);
-        ImmReleaseContext(h, imc);
-    }
+    let anchor = winrust_common::text_ime::ImeAnchor::point(x, top, bottom);
+    winrust_common::text_ime::set_window_pos(h, anchor);
     // kept for the TSF fallback: `WM_IME_REQUEST` asks for these when no hIMC could be set directly (Microsoft Pinyin and
     // other TSF IMEs do that), and `WM_IME_SETCONTEXT` asks for the composition window
     st(|s| s.ime = Some((x, top, bottom)));
@@ -81,33 +67,17 @@ pub(crate) unsafe fn ime_follow(h: HWND) {
 /// `WM_IME_COMPOSITION`: takes the text into the field, which draws it in its own font (#3236). False = not read, Windows
 /// has to handle the message. True must not reach DefWindowProc: that sends the confirmed text again as WM_CHAR.
 pub(crate) unsafe fn compose(h: HWND, flags: u32) -> bool {
-    use windows_sys::Win32::UI::Input::Ime::{GCS_COMPATTR, GCS_COMPCLAUSE, GCS_COMPSTR, GCS_CURSORPOS, GCS_RESULTSTR, HIMC, ImmGetCompositionStringW, ImmGetContext, ImmReleaseContext};
-    unsafe fn read(imc: HIMC, kind: u32) -> Option<Vec<u16>> {
-        let bytes = usize::try_from(ImmGetCompositionStringW(imc, kind, null_mut(), 0)).ok()?;
-        let mut text = vec![0u16; bytes / 2];
-        let got = usize::try_from(ImmGetCompositionStringW(imc, kind, text.as_mut_ptr().cast(), (text.len() * 2) as u32)).ok()?;
-        text.truncate(got / 2);
-        Some(text)
-    }
-    let imc = ImmGetContext(h);
-    if imc.is_null() {
-        return false;
-    }
-    let result = if flags & GCS_RESULTSTR != 0 { read(imc, GCS_RESULTSTR) } else { Some(vec![]) };
-    let unfinished = if flags & (GCS_COMPSTR | GCS_CURSORPOS | GCS_COMPATTR | GCS_COMPCLAUSE) != 0 { read(imc, GCS_COMPSTR).unwrap_or_default() } else { vec![] };
-    let caret = usize::try_from(ImmGetCompositionStringW(imc, GCS_CURSORPOS, null_mut(), 0)).unwrap_or(usize::MAX);
-    ImmReleaseContext(h, imc);
-    let Some(result) = result else { return false };
-    compose_step(h, &result, &unfinished, caret);
+    let Some(comp) = winrust_common::text_ime::read_composition(h, flags) else { return false };
+    compose_step(h, &comp.result, &comp.preedit, comp.caret_utf16);
     true
 }
 
 /// One step of the composition; all empty = it is over, and what was not confirmed goes.
-pub(crate) unsafe fn compose_step(h: HWND, result: &[u16], unfinished: &[u16], caret: usize) {
+pub(crate) unsafe fn compose_step(h: HWND, result: &str, unfinished: &str, caret: usize) {
     if st(|s| s.menu.is_some() || s.purge.is_some()) {
         return; // the field takes no typing under them
     }
-    if st(|s| { s.caret = true; s.compose(result, unfinished, caret) }) {
+    if st(|s| { s.caret = true; s.compose_str(result, unfinished, caret) }) {
         text_changed(h);
     } else {
         ime_follow(h);
@@ -117,43 +87,17 @@ pub(crate) unsafe fn compose_step(h: HWND, result: &[u16], unfinished: &[u16], c
 
 /// Has the input method confirm its unfinished text, before the caret goes elsewhere or the card closes.
 pub(crate) unsafe fn finish_ime(h: HWND) {
-    use windows_sys::Win32::UI::Input::Ime::{CPS_COMPLETE, ImmGetContext, ImmNotifyIME, ImmReleaseContext, NI_COMPOSITIONSTR};
     if st(|s| s.edit.composing.is_none()) {
         return;
     }
-    let imc = ImmGetContext(h);
-    if !imc.is_null() {
-        ImmNotifyIME(imc, NI_COMPOSITIONSTR, CPS_COMPLETE, 0);
-        ImmReleaseContext(h, imc);
-    }
+    winrust_common::text_ime::complete_composition(h);
 }
 
-/// `WM_IME_REQUEST`: a TSF input method asks where its text and its list belong. `wParam` names the question, `lParam` the
-/// struct to fill in; a non-zero result means "answered". TSF IMEs (Microsoft Pinyin among them) prefer this to `hIMC`, and
-/// the card has no `hIMC` to give them when none is attached yet, so answering here is what keeps the list at the caret.
+/// `WM_IME_REQUEST`: a TSF input method asks where its text and its list belong.
 pub(crate) unsafe fn ime_request(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    use windows_sys::Win32::UI::Input::Ime::{CANDIDATEFORM, CFS_CANDIDATEPOS, CFS_POINT, COMPOSITIONFORM, IMR_CANDIDATEWINDOW, IMR_COMPOSITIONWINDOW};
     let _ = h;
-    let Some((x, top, bottom)) = st(|s| s.ime) else { return 0 };
-    if lp == 0 {
-        return 0;
-    }
-    match wp as u32 {
-        IMR_COMPOSITIONWINDOW => {
-            let cf = lp as usize as *mut COMPOSITIONFORM;
-            (*cf).dwStyle = CFS_POINT;
-            (*cf).ptCurrentPos = POINT { x, y: top };
-            1
-        }
-        IMR_CANDIDATEWINDOW => {
-            let cand = lp as usize as *mut CANDIDATEFORM;
-            (*cand).dwIndex = 0;
-            (*cand).dwStyle = CFS_CANDIDATEPOS;
-            (*cand).ptCurrentPos = POINT { x, y: bottom };
-            1
-        }
-        _ => 0,
-    }
+    let anchor = st(|s| s.ime).map(|(x, top, bottom)| winrust_common::text_ime::ImeAnchor::point(x, top, bottom));
+    winrust_common::text_ime::handle_ime_request(anchor, wp, lp)
 }
 
 pub(crate) unsafe fn ensure_icons(h: HWND) {
