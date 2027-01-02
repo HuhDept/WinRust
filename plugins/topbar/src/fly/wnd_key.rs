@@ -80,6 +80,15 @@ pub(super) unsafe fn flush_start_paint(hw: HWND) {
     }
 }
 
+/// Invalidates Start, updates the wide taskbar search pill when shown, and flushes paint once no keys are queued.
+pub(super) unsafe fn repaint_start(hw: HWND, sync_bar: bool) {
+    InvalidateRect(hw, null(), 0);
+    if sync_bar && crate::search_slots() > 1 {
+        repaint_bar();
+    }
+    flush_start_paint(hw);
+}
+
 pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind) -> LRESULT {
     match msg {
         WM_KEYDOWN if wp as u16 == VK_ESCAPE => {
@@ -120,12 +129,11 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                 close();
                 return 0;
             }
-            InvalidateRect(hw, null(), 0);
-            if k != Kind::Start || crate::search_slots() > 1 {
-                repaint_bar();
-            }
             if k == Kind::Start {
-                flush_start_paint(hw);
+                repaint_start(hw, true);
+            } else {
+                InvalidateRect(hw, null(), 0);
+                repaint_bar();
             }
         }
         WM_KEYDOWN if k == Kind::Cal && cal_keys::press(hw, wp as u16) => {}
@@ -160,11 +168,7 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                 CHOSEN.set(false);
                 query_changed(hw);
             }
-            InvalidateRect(hw, null(), 0);
-            if changed && crate::search_slots() > 1 {
-                repaint_bar();
-            }
-            flush_start_paint(hw);
+            repaint_start(hw, changed);
         }
         WM_KEYDOWN if !(k != Kind::Start || crate::start_mac() || start_letters_active() || crate::start_win7() && POWER_MENU.get())
             && matches!(wp as u16, VK_DOWN | VK_UP | VK_LEFT | VK_RIGHT) => {
@@ -196,7 +200,10 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
         WM_CHAR => {
             let Some(c) = typed_char(wp as u16) else { return 0 };
             if c == 27 {
-                return 0; // handled in WM_KEYDOWN(VK_ESCAPE)
+                if k == Kind::Start {
+                    flush_start_paint(hw);
+                }
+                return 0; // handled in WM_KEYDOWN(VK_ESCAPE); flush now that WM_CHAR(27) is dequeued
             } else if k == Kind::Cal && cal_reminders_on() {
                 reset_caret_timer(hw); // shown while typing
                 // typing in the calendar goes to the reminder field (the month alone has none)
@@ -282,11 +289,7 @@ pub(super) unsafe fn on_key(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM, k: Kind)
                     query_changed(hw);
                     changed = true;
                 }
-                InvalidateRect(hw, null(), 0);
-                if changed && crate::search_slots() > 1 {
-                    repaint_bar();
-                }
-                flush_start_paint(hw);
+                repaint_start(hw, changed);
                 return 0;
             }
             InvalidateRect(hw, null(), 0);
