@@ -1226,5 +1226,5 @@
 "rust_settings.ctx_ext_quick_submenu" = "Podnabídka"
 "rust_settings.ctx_use_more" = "Použít kompaktní nabídku Další akce"
 "rust_settings.ctx_more_hint" = "Položky níže se zobrazí v podnabídce Další akce. Přesuňte řádky nad tuto čáru, aby byly v hlavní nabídce."
-"rust_settings.two_column_start_like_windows_7" = "Two-column Start, like Windows 7"
+"rust_settings.two_column_start_like_windows_7" = "Dvousloupcová nabídka Start jako ve Windows 7"
 "rust_settings.overrides_the_other_start_layout_settin" = "Dokud je zapnuté, nahrazuje ostatní nastavení rozložení nabídky Start"
