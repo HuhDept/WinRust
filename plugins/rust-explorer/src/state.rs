@@ -242,10 +242,9 @@ pub(crate) fn row(name: String, m: Option<&fs::Metadata>) -> Row {
     row_fields(name, m, avail)
 }
 
-/// A row of a real path: like `row`, but a reparse-only placeholder confirms its cloud tag (and a symlink or
-/// junction stays empty instead of showing "Available on this device").
-pub(crate) fn row_at(name: String, path: &Path, m: Option<&fs::Metadata>) -> Row {
-    let avail = availability::state_at(path, m.map_or(0, |m| m.file_attributes()));
+/// A row of a real path with its precomputed cloud availability state (from exposed link attributes,
+/// so a symlink or junction stays empty while cloud placeholders keep their status without being followed).
+pub(crate) fn row_with_avail(name: String, m: Option<&fs::Metadata>, avail: u8) -> Row {
     row_fields(name, m, avail)
 }
 
