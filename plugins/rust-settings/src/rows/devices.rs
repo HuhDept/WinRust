@@ -355,6 +355,9 @@ pub(crate) fn bt_rows() -> Vec<Row> {
         rows.push(Row::Item(tr!("rust_settings.send_files").into(), String::new(), Cmd::BtFiles("-send")));
         rows.push(Row::Item(tr!("rust_settings.receive_files").into(), String::new(), Cmd::BtFiles("-receive")));
     }
+    // there is no page of our own for them yet (#5084)
+    rows.push(head(tr!("rust_settings.printers")));
+    rows.push(hinted(Row::Item(tr!("rust_settings.windows_printer_settings").into(), String::new(), Cmd::NativeSettings("ms-settings:printers")), tr!("rust_settings.system_printers_page_add_remove_queue")));
     rows
 }
 
@@ -417,6 +420,13 @@ mod tests {
         assert!(matches!(rows[0], Row::Header(_)));
         assert!(matches!(rows[1], Row::Hint(ref inner, ref h) if !h.is_empty() && matches!(inner.as_ref(), Row::Item(_, val, Cmd::ControlApplet("mmsys.cpl")) if val == "mmsys.cpl")));
         assert!(matches!(rows[2], Row::Hint(ref inner, ref h) if !h.is_empty() && matches!(inner.as_ref(), Row::Item(_, _, Cmd::NativeSettings("ms-settings:sound")))));
+    }
+
+    #[test]
+    fn printers_open_windows_own_page_even_without_bluetooth() {
+        let rows = bt_rows();
+        let [.., Row::Header(_), Row::Hint(row, hint)] = &rows[..] else { panic!("no printers at the end of the page") };
+        assert!(!hint.is_empty() && matches!(row.as_ref(), Row::Item(_, _, Cmd::NativeSettings("ms-settings:printers"))));
     }
 
     #[test]
