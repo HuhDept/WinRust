@@ -186,8 +186,11 @@ fn elevation_args(cmd: &str) -> (&str, &str) {
         && let Some((file, args)) = rest.split_once('"') {
         return (file, args.trim_start());
     }
-    if std::path::Path::new(cmd).is_file() { return (cmd, ""); }
-    cmd.split_once(char::is_whitespace).map_or((cmd, ""), |(file, args)| (file, args.trim_start()))
+    let there = |file: &str| std::path::Path::new(file).is_file() || std::path::Path::new(&format!("{file}.exe")).is_file();
+    if there(cmd) { return (cmd, ""); }
+    // no quotes around a path with spaces: the program is the first part that is a file, as for CreateProcessW
+    let program = cmd.match_indices(char::is_whitespace).map(|(i, _)| cmd.split_at(i)).find(|(file, _)| there(file));
+    program.or_else(|| cmd.split_once(char::is_whitespace)).map_or((cmd, ""), |(file, args)| (file, args.trim_start()))
 }
 
 #[test]
@@ -195,6 +198,20 @@ fn elevation_preserves_quoted_paths_and_arguments() {
     assert_eq!(elevation_args(r#""C:\My Apps\setup.exe""#), (r"C:\My Apps\setup.exe", ""));
     assert_eq!(elevation_args(r#""C:\My Apps\setup.exe" /x "a b""#), (r"C:\My Apps\setup.exe", r#"/x "a b""#));
     assert_eq!(elevation_args("setup.exe /q"), ("setup.exe", "/q"));
+}
+
+#[test]
+fn elevation_finds_an_unquoted_program_in_a_folder_with_spaces() {
+    let dir = std::env::temp_dir().join(format!("rtaskmgr my apps {}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let exe = dir.join("setup tool.exe").to_string_lossy().into_owned();
+    std::fs::write(&exe, "").unwrap();
+    let bare = exe.trim_end_matches(".exe");
+    let split = |cmd: String| { let (file, args) = elevation_args(&cmd); (file.to_string(), args.to_string()) };
+    let got = [split(format!("{exe} /q \"a b\"")), split(format!("{bare} /q")), split(exe.clone()), split(bare.to_string())];
+    std::fs::remove_dir_all(&dir).unwrap();
+    let want = |file: &str, args: &str| (file.to_string(), args.to_string());
+    assert_eq!(got, [want(&exe, "/q \"a b\""), want(bare, "/q"), want(&exe, ""), want(bare, "")]);
 }
 
 fn split_args(cmd: &str) -> Option<(&str, &str)> {
