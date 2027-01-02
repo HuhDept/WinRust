@@ -63,6 +63,11 @@ pub(crate) fn perms_of(src: &str) -> Perms {
 }
 
 impl Perms {
+    /// True when the mod can read what the user has (same set `may_open_for` treats as sensitive in rust-search).
+    pub(crate) fn reads_sensitive(&self) -> bool {
+        self.clipboard || self.windows || self.system || !self.net.is_empty()
+    }
+
     /// One line per permission, in words, for the store's install dialog.
     pub(crate) fn describe(&self) -> Vec<String> {
         let mut v = vec![];
@@ -123,9 +128,28 @@ command "Hello from my mod" {
 // expand ";mail" { "me@example.com" }   // needs: keyboard
 "#;
 
+/// An unchecked mod has no signed hash to compare against and can read what the user has: one Yes next to a warning
+/// is too little, so the dialog asks a second time.
+pub(crate) fn needs_second_ask(checked: bool, perms: &Option<Perms>) -> bool {
+    !checked && perms.as_ref().is_some_and(Perms::reads_sensitive)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_an_unchecked_mod_that_can_read_the_users_data_is_asked_twice() {
+        let harmless = Some(Perms::default());
+        let reading = Some(Perms { clipboard: true, ..Perms::default() });
+        let keyboard_only = Some(Perms { keyboard: true, ..Perms::default() });
+        assert!(needs_second_ask(false, &reading));
+        assert!(needs_second_ask(false, &Some(Perms { net: vec!["a.example".into()], ..Perms::default() })));
+        assert!(!needs_second_ask(true, &reading), "a checked mod's hash was verified");
+        assert!(!needs_second_ask(false, &harmless));
+        assert!(!needs_second_ask(false, &keyboard_only), "typing is not reading the user's data");
+        assert!(!needs_second_ask(false, &None), "a command mod runs the commands it shows");
+    }
 
     #[test]
     fn head_comment_and_permissions_are_read() {
