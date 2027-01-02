@@ -5,7 +5,6 @@ use super::*;
 
 pub(crate) const SW_CLIP_TIMER: usize = 9;
 
-
 pub(crate) struct WorkFit {
     pub(crate) mon: HMONITOR,
     pub(crate) screen: RECT,
@@ -15,21 +14,14 @@ pub(crate) struct WorkFit {
 }
 
 // ---------- data: windows, pins, tray apps, volume, wifi, battery ----------
-
-
 pub(crate) use app_icon::APP_ICON_SIZES;
-
 
 thread_local! {
     pub(crate) static PRIMARY_N: Cell<usize> = const { Cell::new(usize::MAX) };
 }
-
 pub(crate) const META_TTL: u64 = 4000;
 
 // ---------- layout / hit-testing ----------
-
-// ---------- Restart and Shut down on the bar (#173): one pill between the system group and the clock ----------
-
 pub(crate) struct Layout {
     pub(crate) gear_x: i32,  // Style/Bar settings gear: far left normally, or right of Start when start_left is on
     pub(crate) start_x: i32, // Start (Windows) button: far left corner when start_left is on, or in the main group
@@ -46,10 +38,15 @@ pub(crate) struct Layout {
     pub(crate) btn_x: Vec<i32>,
     pub(crate) btn_w: Vec<i32>,
     pub(crate) edge: bool, // the row starts at the bar's start end: the first button sits next to the screen edge
+    pub(crate) nav: Option<buttons::VertNav>,
 }
 
 impl Layout {
     pub(crate) fn btn_pos(&self, i: i32) -> i32 {
+        if let Some(nav) = self.nav {
+            if i == 0 { return nav.rect_of(0).map_or(self.start_x, |r| r.top); }
+            return nav.apps_y0 + (i - 1) * (self.bw + self.gap);
+        }
         if i == 0 {
             self.start_x
         } else if let Some(&x) = self.btn_x.get(i as usize) {
@@ -60,11 +57,13 @@ impl Layout {
     }
 
     pub(crate) fn btn_width(&self, i: i32) -> i32 {
+        if i == 0 && let Some(r) = self.nav.and_then(|n| n.rect_of(0)) { return r.bottom - r.top; }
         self.btn_w.get(i as usize).copied().unwrap_or(self.bw)
     }
 
     /// Where a lead button (search, Task View) starts; None when it is hidden.
     pub(crate) fn lead_pos(&self, key: i32) -> Option<i32> {
+        if let Some(nav) = self.nav { return nav.rect_of(key).map(|r| r.top); }
         let first = opt(Opt::StartFirst) != 0 && !i18n::style::start_left();
         lead_keys().iter().position(|&k| k == key).map(|i| self.x0 + (i as i32 + first as i32) * (self.bw + self.gap))
     }
@@ -85,18 +84,9 @@ pub(crate) fn tray_key(h: i32) -> Option<String> {
 thread_local! { pub(crate) static SLIDE: RefCell<Vec<(DragButton, f32)>> = const { RefCell::new(Vec::new()) }; }
 
 // ---------- animation ----------
-
-
-thread_local! {
-    pub(crate) static FS_LEFT: Cell<u64> = const { Cell::new(0) }; // when Alt+Tab last picked another window than the fullscreen one
-}
-
-
+thread_local! { pub(crate) static FS_LEFT: Cell<u64> = const { Cell::new(0) }; } // when Alt+Tab last picked another window than the fullscreen one
 pub(crate) const CHARGE_STEP_MS: u64 = 600; // charging pulse (4 steps per 2.4 s cycle)
-
-thread_local! {
-    pub(crate) static WIN_DIRTY: Cell<bool> = const { Cell::new(false) }; // a window refresh is already scheduled (timer 8)
-}
+thread_local! { pub(crate) static WIN_DIRTY: Cell<bool> = const { Cell::new(false) }; } // a window refresh is already scheduled (timer 8)
 
 
 // ITaskbarList3::SetOverlayIcon on the Windows task band. Keep a copy; callers own the original.
@@ -110,10 +100,7 @@ pub(crate) const THUMBBAR_SET_IMAGELIST: u32 = WM_USER + 78;
 pub(crate) const DESKTOP_SWIPE: u32 = WM_USER + 449;
 
 
-thread_local! {
-    pub(crate) static FONTS: Cell<[([HFONT; 4], u64); 4]> = const { Cell::new([([null_mut(); 4], 0); 4]) }; // the last four sets, the one in use first: the primary scale and that of a monitor with its own DPI
-}
-
+thread_local! { pub(crate) static FONTS: Cell<[([HFONT; 4], u64); 4]> = const { Cell::new([([null_mut(); 4], 0); 4]) }; } // the last four sets, the one in use first: the primary scale and that of a monitor with its own DPI
 // ---------- input ----------
 
 
@@ -196,6 +183,7 @@ pub(crate) fn bar_click_axis(vertical: bool, bar_x: i32, x: i32, y: i32) -> i32 
 pub(crate) unsafe fn tip_cx(l: &Layout, h: i32) -> i32 {
     // along the bar: screen x for a bottom bar, screen y for a side bar
     (if vert() { crate::barmon::top() } else { bar_x_w().0 }) + match h {
+        k if !mac_dock() && let Some(r) = l.nav.and_then(|n| n.rect_of(k)) => (r.top + r.bottom) / 2,
         GEAR => l.gear_x + sc(GEAR_X.1 / 2),
         TRASH => l.lead_pos(h).unwrap_or(l.x0) + l.bw / 2,
         TOOLS => l.lead_pos(h).unwrap_or(l.x0) + l.bw / 2,

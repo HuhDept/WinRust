@@ -1240,3 +1240,8 @@
 "rust_settings.settings_transparency_hint" = "Make the WinRust Settings window translucent"
 "rust_settings.settings_opacity" = "Settings window opacity"
 "rust_settings.could_not_save_transparency_settings" = "Could not save transparency settings"
+"rust_settings.side_bar_navigation_buttons" = "Navigation buttons on the side bar"
+"rust_settings.row_on_wide_bars" = "Row on wide bars"
+"rust_settings.always_in_rows" = "Always in rows"
+"rust_settings.one_per_row" = "One per row"
+"rust_settings.start_search_task_view_recycle_bin_and_s" = "Start, Search, Task View, Recycle Bin and Settings"

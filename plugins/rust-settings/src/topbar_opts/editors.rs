@@ -8,6 +8,7 @@ const DIM_STRENGTHS: [u32; 6] = [40, 50, 60, 70, 80, 90];
 const DIM_DELAYS: [u32; 5] = [1, 300, 0, 1500, 3000];
 pub(super) const ISLAND_OPACITY_FILE: &str = "topbar-island-opacity.txt";
 pub(super) const ISLAND_SIZE_FILE: &str = "topbar-island-size.txt";
+pub(super) const SIDE_NAV_ROWS_FILE: &str = "topbar-side-nav-rows.txt";
 pub(super) const ISLAND_SIZE_VALS: [u32; 5] = [1, 0, 2, 3, 4];
 pub(super) fn island_size_percent(v: u32) -> u32 { [100, 80, 125, 150, 180].get(v as usize).copied().unwrap_or(100) }
 
@@ -110,6 +111,10 @@ pub(crate) fn extra_toggle_flag(id: u8) {
     reload_topbar(0);
 }
 
+pub(super) fn side_nav_rows_index(raw: u32) -> usize {
+    match raw { 1 => 1, 2 => 2, _ => 0 }
+}
+
 pub(super) fn extra_choices(id: u8) -> Option<(Vec<String>, Option<usize>)> {
     match id {
         26 => {
@@ -142,6 +147,11 @@ pub(super) fn extra_choices(id: u8) -> Option<(Vec<String>, Option<usize>)> {
             Some((labels, Some(bar_monitor_index(&stored, &display_devices()))))
         }
         36 => Some((["80%", "100%", "125%", "150%", "180%"].into_iter().map(Into::into).collect(), ISLAND_SIZE_VALS.iter().position(|&v| v == read_opt(ISLAND_SIZE_FILE)))),
+        43 => Some((vec![
+            tr!("rust_settings.row_on_wide_bars").into(),
+            tr!("rust_settings.always_in_rows").into(),
+            tr!("rust_settings.one_per_row").into(),
+        ], Some(side_nav_rows_index(read_opt(SIDE_NAV_ROWS_FILE))))),
         _ => None,
     }
 }
@@ -160,6 +170,7 @@ pub(super) fn extra_choose(id: u8, i: usize) -> bool {
             reload_topbar(0);
         }
         36 => if let Some(&v) = ISLAND_SIZE_VALS.get(i) { write_opt(ISLAND_SIZE_FILE, v, 0); },
+        43 => write_opt(SIDE_NAV_ROWS_FILE, i.min(2) as u32, 0),
         _ => return false,
     }
     true
@@ -208,7 +219,7 @@ pub(crate) fn run_action(hwnd: HWND, id: u8) -> Option<String> {
                     "topbar-dim-delay.txt", "topbar-no-power.txt", "topbar-primary-only.txt", "topbar-stick.txt",
                     "topbar-second-no-widgets.txt", "topbar-island-all-screens.txt", "topbar-alttab-pointer.txt",
                     "topbar-record-mic.txt", "topbar-start-program.txt", "topbar-flat.txt", "topbar-hide-start-power.txt", "topbar-start-icon.txt",
-                    "topbar-island-no-open.txt", BAR_MONITOR_FILE, "topbar-no-toasts.txt", "topbar-notify-side.txt",
+                    "topbar-island-no-open.txt", BAR_MONITOR_FILE, SIDE_NAV_ROWS_FILE, "topbar-no-toasts.txt", "topbar-notify-side.txt",
                     "topbar-seek-style.txt", "topbar-seek-wave-amp.txt", "topbar-seek-wave-freq.txt",
                     "topbar-icon-hover-size.txt",
                 ] {
@@ -246,5 +257,28 @@ mod tests {
         let s = "# comment\r\nfolder = C:\\Old\r\nname = Shot\r\n";
         assert_eq!(with_kv_line(s, "folder", "D:\\New"), "# comment\r\nfolder = D:\\New\r\nname = Shot\r\n");
         assert!(with_kv_line("name = Shot\r\n", "folder", "D:\\New").contains("folder = D:\\New"));
+    }
+
+    #[test]
+    fn side_nav_rows_choice_normalizes_invalid_values_and_persists() {
+        let (labels, cur) = super::super::choices(43);
+        assert_eq!(labels.len(), 3);
+        assert!(cur.is_some_and(|i| i < 3));
+        assert_eq!(side_nav_rows_index(0), 0);
+        assert_eq!(side_nav_rows_index(1), 1);
+        assert_eq!(side_nav_rows_index(2), 2);
+        assert_eq!(side_nav_rows_index(3), 0);
+        assert_eq!(side_nav_rows_index(u32::MAX), 0);
+        let dir = std::env::temp_dir().join(format!("wr_side_nav_rows_opt_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(super::super::read_opt_in(&dir, "topbar-side-nav-rows.txt"), None);
+        super::super::write_opt_in(&dir, "topbar-side-nav-rows.txt", 1);
+        assert_eq!(super::super::read_opt_in(&dir, "topbar-side-nav-rows.txt"), Some(1));
+        super::super::write_opt_in(&dir, "topbar-side-nav-rows.txt", 2);
+        assert_eq!(super::super::read_opt_in(&dir, "topbar-side-nav-rows.txt"), Some(2));
+        super::super::write_opt_in(&dir, "topbar-side-nav-rows.txt", 0);
+        assert_eq!(super::super::read_opt_in(&dir, "topbar-side-nav-rows.txt"), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

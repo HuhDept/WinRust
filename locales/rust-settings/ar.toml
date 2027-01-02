@@ -1240,3 +1240,8 @@
 "rust_settings.settings_transparency_hint" = "اجعل نافذة إعدادات WinRust شبه شفافة"
 "rust_settings.settings_opacity" = "عتامة نافذة الإعدادات"
 "rust_settings.could_not_save_transparency_settings" = "تعذر حفظ إعدادات الشفافية"
+"rust_settings.side_bar_navigation_buttons" = "أزرار التنقل في الشريط الجانبي"
+"rust_settings.row_on_wide_bars" = "في صفوف على الأشرطة العريضة"
+"rust_settings.always_in_rows" = "دائماً في صفوف"
+"rust_settings.one_per_row" = "واحد في كل صف"
+"rust_settings.start_search_task_view_recycle_bin_and_s" = "ابدأ والبحث وعرض المهام وسلة المحذوفات والإعدادات"

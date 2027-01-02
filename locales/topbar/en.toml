@@ -983,6 +983,10 @@
 "topbar.ocr_recognizing" = "Recognizing text..."
 "topbar.ocr_copy_all" = "Copy all text"
 "topbar.ocr_back" = "Back"
-
 "topbar.tray_overflow_hint" = "Show instructions in tray overflow"
 "topbar.rs_shell_missing_recovery" = "rs-shell.exe is missing. Your antivirus (such as Microsoft Defender) may have removed it.\n\nWinRust turned off Explorer replacement and restored Windows Explorer so your desktop and startup apps keep working.\n\nTo use WinRust's desktop again, restore rs-shell.exe or reinstall WinRust."
+"topbar.side_bar_navigation_buttons" = "Navigation buttons on the side bar"
+"topbar.row_on_wide_bars" = "Row on wide bars"
+"topbar.always_in_rows" = "Always in rows"
+"topbar.one_per_row" = "One per row"
+"topbar.start_search_task_view_recycle_bin_and_s" = "Start, Search, Task View, Recycle Bin and Settings"

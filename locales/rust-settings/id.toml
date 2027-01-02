@@ -1246,3 +1246,8 @@
 "rust_settings.settings_transparency_hint" = "Buat jendela Pengaturan WinRust transparan"
 "rust_settings.settings_opacity" = "Opasitas jendela Pengaturan"
 "rust_settings.could_not_save_transparency_settings" = "Tidak dapat menyimpan pengaturan transparansi"
+"rust_settings.side_bar_navigation_buttons" = "Tombol navigasi di bar samping"
+"rust_settings.row_on_wide_bars" = "Sebaris di bar lebar"
+"rust_settings.always_in_rows" = "Selalu dalam baris"
+"rust_settings.one_per_row" = "Satu per baris"
+"rust_settings.start_search_task_view_recycle_bin_and_s" = "Mulai, Cari, Tampilan Tugas, Recycle Bin, dan Pengaturan"

@@ -157,20 +157,13 @@ pub(super) fn pick(btns: &[Entry], own: Option<isize>, no_start: bool, no_pins: 
     for i in 1..btns.len() {
         if btns[i].mon != 0 || btns[i].pin.is_none() { continue; }
         let local = (0..btns.len()).find(|&j| btns[j].mon == m && btns[j].pin == btns[i].pin && keep(j));
-        if let Some(j) = local {
-            out.push(j);
-            used[j] = true;
-        } else if !no_pins {
-            out.push(i);
-        }
+        if let Some(j) = local { out.push(j); used[j] = true; } else if !no_pins { out.push(i); }
     }
     for i in 1..btns.len() { if btns[i].mon == m && !used[i] && keep(i) { out.push(i); } }
     out
 }
 
-pub(super) fn entries() -> Vec<Entry> {
-    BTNS.with_borrow(|b| b.iter().map(|b| Entry { mon: b.mon, pin: b.pin, running: !b.wins.is_empty() }).collect())
-}
+pub(super) fn entries() -> Vec<Entry> { BTNS.with_borrow(|b| b.iter().map(|b| Entry { mon: b.mon, pin: b.pin, running: !b.wins.is_empty() }).collect()) }
 
 /// The BTNS indices this bar shows, Start first (unless hidden), and Search's slots (`SEARCH_SLOT`) next to Start.
 pub(super) unsafe fn shown(w: HWND) -> Vec<usize> {
@@ -189,7 +182,7 @@ pub(super) unsafe fn shown(w: HWND) -> Vec<usize> {
         let own = if crate::opt(crate::Opt::OwnMonitor) != 0 { Some(crate::mon_id(super::monitor_of(w).unwrap_or_else(|| MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST)))) } else { None };
         pick(&list_entries, own, !mods.start, !mods.pins)
     };
-    search::placed_for(list, mods.search)
+    search::placed_for(list, mods.search, edge_of(w).is_vert())
 }
 
 /// `row`'s `n` buttons as (x, width) each: none for an empty row.
@@ -205,18 +198,8 @@ pub(super) unsafe fn slots_for(w: HWND, width: i32, list: &[usize], side: i32) -
     if list.is_empty() {
         return Vec::new();
     }
-    if bar_side_titles(w) {
-        let gap = bar_gap();
-        let inset = sc(GEAR_X.0);
-        let room = (width - side - sc(8) - inset).max(1);
-        let n = list.len() as i32;
-        let bh = fit::side_cell(n, room, gap, icon_px(), icon_air(), sc(16));
-        let used = n * (bh + gap) - gap;
-        let top = if i18n::style::align_left() { inset } else { ((width - used) / 2).min(inset + room - used).max(inset) };
-        return (0..n).map(|i| (top + i * (bh + gap), bh)).collect();
-    }
     if edge_of(w).is_vert() {
-        return fit::side_slots(width, list.len(), side, bar_gap(), icon_px(), icon_air(), sc(16), i18n::style::align_left());
+        return vertical::vertical_slots(w, width, list, side);
     }
     if !crate::bar_labels() || (!crate::uncombine() && !crate::win7()) {
         // Match the primary bar's icon-only buttons, with room measured on this monitor.
@@ -224,16 +207,11 @@ pub(super) unsafe fn slots_for(w: HWND, width: i32, list: &[usize], side: i32) -
         return row_slots(width, list.len(), bar_gap(), sc(16), pitch, side, i18n::style::align_left());
     }
     let gap = sc(2); // Keep the existing gap for labeled buttons.
-    let own = crate::opt(crate::Opt::OwnMonitor) != 0;
-    let extra = is_extra(w);
-    let labeled: Vec<bool> = BTNS.with_borrow(|btns| {
-        list.iter()
-            .map(|&i| i > 0 && btns.get(i).is_some_and(|b| {
-                let away = own && if extra { b.mon != 0 } else { b.mon == 0 };
-                !(away || b.wins.is_empty())
-            }))
-            .collect()
-    });
+    let (own, extra) = (crate::opt(crate::Opt::OwnMonitor) != 0, is_extra(w));
+    let labeled: Vec<bool> = BTNS.with_borrow(|btns| list.iter().map(|&i| i > 0 && btns.get(i).is_some_and(|b| {
+        let away = own && if extra { b.mon != 0 } else { b.mon == 0 };
+        !(away || b.wins.is_empty())
+    })).collect());
     let labeled_n = labeled.iter().filter(|&&on| on).count() as i32;
     let compact_n = labeled.len() as i32 - labeled_n;
     let avail = (width - side - 2 * gap).max(1);
@@ -242,15 +220,7 @@ pub(super) unsafe fn slots_for(w: HWND, width: i32, list: &[usize], side: i32) -
     let row_w = compact_n * bw + labeled_n * lw + (labeled.len() as i32 - 1).max(0) * gap;
     let right_limit = width - side - gap - row_w;
     let mut cur = if i18n::style::align_left() { gap } else { ((width - row_w) / 2).min(right_limit).max(gap) };
-    labeled
-        .into_iter()
-        .map(|on| {
-            let w_i = if on { lw } else { bw };
-            let out = (cur, w_i);
-            cur += w_i + gap;
-            out
-        })
-        .collect()
+    labeled.into_iter().map(|on| { let w_i = if on { lw } else { bw }; let out = (cur, w_i); cur += w_i + gap; out }).collect()
 }
 
 /// The right group's element at `x`, else the button `list[slot]` whose slot holds `x`, else NONE: the hit test of a bar
@@ -290,7 +260,9 @@ pub(super) unsafe fn hit(w: HWND, x: i32, y: i32) -> i32 {
         return h;
     }
     let list = shown(w);
-    classify(&side, axis, pos, &slots_for(w, axis, &list, side.width()), &list)
+    let slots = slots_for(w, axis, &list, side.width());
+    if is_v && let Some(h) = vertical::nav_pair_hit(r, &list, &slots, x, y) { return h; }
+    classify(&side, axis, pos, &slots, &list)
 }
 
 /// `hit` for where the pointer is right now: a drag over the bar sends it no mouse messages (drop_target.rs).

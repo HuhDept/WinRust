@@ -67,13 +67,17 @@ pub(crate) fn lead_keys() -> &'static [i32] {
     lead_row(search_slots(), opt(Opt::NoTaskView) == 0, opt(Opt::RecycleBin) != 0)
 }
 
-/// The slots Search takes in a row of buttons: the wide field takes four (#228); Windows 7 has no wide field.
-pub(crate) fn search_slots() -> usize {
+/// The slots Search takes in a row of buttons on a horizontal or vertical bar: wide field takes four (#228).
+pub(crate) fn search_slots_for(vertical: bool) -> usize {
     match opt(Opt::NoSearch) {
-        0 if opt(Opt::SearchPill) != 0 && !vert() && !win7() => 4,
+        0 if opt(Opt::SearchPill) != 0 && !vertical && !win7() => 4,
         0 => 1,
         _ => 0,
     }
+}
+
+pub(crate) fn search_slots() -> usize {
+    search_slots_for(vert())
 }
 
 fn lead_row(search: usize, taskview: bool, trash: bool) -> &'static [i32] {
@@ -173,6 +177,40 @@ pub(crate) unsafe fn paint_lead(dc: HDC, l: &Layout, hot: i32, f_glyph: HFONT, c
         }
         let rc = cell(at, len);
         glow(dc, k, hot == k, rc, pal().bg, pal().hover, sc(8));
+        let (scale, _) = icon_scale(k, hot == k);
+        lead_icon(dc, glyph, rc, hot == k, f_glyph, scale);
+    }
+}
+
+/// Paints packed multi-column navigation buttons on a vertical bar (Start, Gear, Search, Task View, Trash, Win7 Tools).
+pub(crate) unsafe fn paint_vert_nav(dc: HDC, nav: &buttons::VertNav, hot: i32, f_glyph: HFONT) {
+    let rad = bar_btn_rad();
+    for (k, rc) in nav.iter() {
+        if k == 0 {
+            let (th, tp) = (hv(0, hot == 0), press_t(0));
+            if th > 0.01 || tp > 0.0 {
+                fill(dc, rc, mix(mix(pal().bg, pal().hover, th), pal().accent, 0.5 * tp), rad);
+            }
+            crate::paint::start_logo(dc, rc, th, tp);
+            continue;
+        }
+        if k == TOOLS {
+            let open = fly::is_open(fly::Kind::Tools);
+            glow(dc, TOOLS, hot == TOOLS || open, rc, mix(pal().bg, pal().hover, 0.5), pal().hover, rad);
+            let turn = hv(900_001, open);
+            let deg = if at_top() { 180.0 } else { 0.0 } + 180.0 * turn;
+            let ink = mix(mix(pal().dim, icon_ink(), 0.6), pal().accent, turn);
+            chevron(dc, (rc.left + rc.right) / 2, (rc.top + rc.bottom) / 2, icon_sc(5), deg, ink);
+            SelectObject(dc, f_glyph);
+            continue;
+        }
+        let glyph = match k {
+            GEAR => "\u{E713}",
+            SEARCH => SEARCH_GLYPH,
+            TASKVIEW => "\u{E7C4}",
+            _ => "\u{E74D}",
+        };
+        glow(dc, k, hot == k, rc, pal().bg, pal().hover, rad);
         let (scale, _) = icon_scale(k, hot == k);
         lead_icon(dc, glyph, rc, hot == k, f_glyph, scale);
     }

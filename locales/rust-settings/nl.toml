@@ -1246,3 +1246,8 @@
 "rust_settings.settings_transparency_hint" = "Maak het WinRust Instellingen-venster doorschijnend"
 "rust_settings.settings_opacity" = "Dekking van het Instellingen-venster"
 "rust_settings.could_not_save_transparency_settings" = "Kan transparantie-instellingen niet opslaan"
+"rust_settings.side_bar_navigation_buttons" = "Navigatieknoppen op de balk aan de zijkant"
+"rust_settings.row_on_wide_bars" = "Op een rij bij brede balken"
+"rust_settings.always_in_rows" = "Altijd in rijen"
+"rust_settings.one_per_row" = "Eén per rij"
+"rust_settings.start_search_task_view_recycle_bin_and_s" = "Start, Zoeken, Taakweergave, Prullenbak en Instellingen"

@@ -987,3 +987,8 @@
 "topbar.automatically_upload_screenshots_hint" = "Carica subito le schermate e copia il collegamento negli appunti."
 "topbar.tray_overflow_hint" = "Mostra le istruzioni nelle icone nascoste"
 "topbar.rs_shell_missing_recovery" = "rs-shell.exe è mancante. Il tuo antivirus (come Microsoft Defender) potrebbe averlo rimosso.\n\nWinRust ha disattivato la sostituzione di Esplora file e ripristinato Esplora risorse di Windows affinché desktop e app di avvio continuino a funzionare.\n\nPer usare di nuovo il desktop di WinRust, ripristina rs-shell.exe o reinstalla WinRust."
+"topbar.side_bar_navigation_buttons" = "Pulsanti di navigazione sulla barra laterale"
+"topbar.row_on_wide_bars" = "In riga sulle barre larghe"
+"topbar.always_in_rows" = "Sempre in righe"
+"topbar.one_per_row" = "Uno per riga"
+"topbar.start_search_task_view_recycle_bin_and_s" = "Start, Cerca, Visualizzazione attività, Cestino e Impostazioni"

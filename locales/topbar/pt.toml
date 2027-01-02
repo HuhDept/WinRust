@@ -983,6 +983,10 @@
 "topbar.no_results" = "Sem resultados"
 "topbar.search_emoji" = "Pesquisar emoji"
 "topbar.search_symbols" = "Pesquisar símbolos"
-
 "topbar.tray_overflow_hint" = "Mostrar instruções nos ícones ocultos"
 "topbar.rs_shell_missing_recovery" = "rs-shell.exe está ausente. Seu antivírus (como o Microsoft Defender) pode tê-lo removido.\n\nO WinRust desativou a substituição do Explorer e restaurou o Windows Explorer para que sua área de trabalho e seus aplicativos de inicialização continuem funcionando.\n\nPara usar a área de trabalho do WinRust novamente, restaure rs-shell.exe ou reinstale o WinRust."
+"topbar.side_bar_navigation_buttons" = "Botões de navegação na barra lateral"
+"topbar.row_on_wide_bars" = "Em linha em barras largas"
+"topbar.always_in_rows" = "Sempre em linhas"
+"topbar.one_per_row" = "Um por linha"
+"topbar.start_search_task_view_recycle_bin_and_s" = "Iniciar, Pesquisa, Visão de tarefas, Lixeira e Configurações"

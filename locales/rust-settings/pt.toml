@@ -1240,3 +1240,8 @@
 "rust_settings.settings_transparency_hint" = "Deixar a janela Configurações do WinRust translúcida"
 "rust_settings.settings_opacity" = "Opacidade da janela Configurações"
 "rust_settings.could_not_save_transparency_settings" = "Não foi possível salvar as configurações de transparência"
+"rust_settings.side_bar_navigation_buttons" = "Botões de navegação na barra lateral"
+"rust_settings.row_on_wide_bars" = "Em linha em barras largas"
+"rust_settings.always_in_rows" = "Sempre em linhas"
+"rust_settings.one_per_row" = "Um por linha"
+"rust_settings.start_search_task_view_recycle_bin_and_s" = "Iniciar, Pesquisa, Visão de tarefas, Lixeira e Configurações"

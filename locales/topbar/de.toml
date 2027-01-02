@@ -983,6 +983,10 @@
 "topbar.ocr_recognizing" = "Text wird erkannt..."
 "topbar.ocr_copy_all" = "Gesamten Text kopieren"
 "topbar.ocr_back" = "Zurück"
-
 "topbar.tray_overflow_hint" = "Hinweis bei ausgeblendeten Infobereichsymbolen anzeigen"
 "topbar.rs_shell_missing_recovery" = "rs-shell.exe fehlt. Ihr Antivirenprogramm (wie Microsoft Defender) hat sie möglicherweise entfernt.\n\nWinRust hat den Explorer-Ersatz deaktiviert und den Windows-Explorer wiederhergestellt, damit Ihr Desktop und Ihre Autostart-Apps weiter funktionieren.\n\nUm den WinRust-Desktop wieder zu nutzen, stellen Sie rs-shell.exe wieder her oder installieren Sie WinRust neu."
+"topbar.side_bar_navigation_buttons" = "Navigationsschaltflächen in der Seitenleiste"
+"topbar.row_on_wide_bars" = "In einer Reihe bei breiter Leiste"
+"topbar.always_in_rows" = "Immer in Reihen"
+"topbar.one_per_row" = "Eine pro Zeile"
+"topbar.start_search_task_view_recycle_bin_and_s" = "Start, Suche, Aufgabenansicht, Papierkorb und Einstellungen"

@@ -3,6 +3,11 @@
 use super::*;
 use super::HOT;
 use super::layout::*;
+#[path = "nav_pair.rs"]
+mod nav_pair;
+pub(super) use nav_pair::{nav_pair, nav_pair_hit, vertical_slots};
+#[cfg(test)]
+pub(super) use nav_pair::{nav_pair_hit_with, nav_pair_with, pair_rects};
 
 pub(super) unsafe fn system_click(hwnd: HWND, key: i32, left: bool, mid: bool) {
     click(key, left, mid);
@@ -179,6 +184,7 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
     let list = shown(hwnd);
     let (side, kept) = right(hwnd);
     let slots = slots_for(hwnd, cr.bottom, &list, side.width());
+    let pair = nav_pair(cr, &list, &slots);
     let rad = bar_btn_rad();
     let extra = is_extra(hwnd);
 
@@ -186,7 +192,11 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
         for (slot, &i) in list.iter().enumerate() {
             let Some(b) = btns.get(i) else { continue };
             let (y, bh) = slots[slot];
-            let r = RECT { left: lft, top: y, right: rgt, bottom: y + bh };
+            let r = if i == 0 && let Some((keys, rects)) = pair {
+                rects[usize::from(keys[1] == 0)]
+            } else {
+                RECT { left: lft, top: y, right: rgt, bottom: y + bh }
+            };
             let mid = y + bh / 2;
             let away = crate::opt(crate::Opt::OwnMonitor) != 0 && if extra { b.mon != 0 } else { b.mon == 0 };
             let act = !away && b.wins.contains(&fg);
@@ -216,21 +226,19 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
             };
             let ic = if ic.is_null() { b.wins.first().map_or(ic, |&w| icon_of(w)) } else { ic };
             let ic = crisp_icon(b, ic);
+            let want = bar_compact_icon();
+            let isz = fit::side_compact_icon(want, bh, rgt - lft, fit::side_paint_air(want, bh, icon_air()), sc(12));
             if titles {
                 // as on the main bar: the chosen app-icon size, bounded by the row height and the band (#4066)
-                let want = bar_compact_icon();
-                let full = fit::side_compact_icon(want, bh, rgt - lft, fit::side_paint_air(want, bh, icon_air()), sc(12));
                 let (pl, gl) = bar_label_pad();
-                task_icon(dc, ic, lft + pl, mid - full / 2, full, att, &b.wins);
+                task_icon(dc, ic, lft + pl, mid - isz / 2, isz, att, &b.wins);
                 if !away && !b.wins.is_empty() {
                     let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
                     let tc = if classic && att { crate::paint::win10::INK } else if act || att { pal().text } else if min { mix(pal().dim, pal().text, 0.3) } else { mix(pal().text, pal().dim, 0.15) };
                     SelectObject(dc, f_txt);
-                    text(dc, &b.title, RECT { left: lft + pl + full + gl, right: rgt - pl, ..r }, tc, DT_LEFT);
+                    text(dc, &b.title, RECT { left: lft + pl + isz + gl, right: rgt - pl, ..r }, tc, DT_LEFT);
                 }
             } else {
-                let want = bar_compact_icon();
-                let isz = fit::side_compact_icon(want, bh, rgt - lft, fit::side_paint_air(want, bh, icon_air()), sc(12));
                 task_icon(dc, ic, cx - isz / 2, mid - isz / 2, isz, att, &b.wins);
             }
             if !away && !b.wins.is_empty() {
@@ -242,8 +250,10 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
             }
         }
     });
-    if let Some((top, len)) = search::span(&list, &slots) {
-        search::paint(dc, RECT { left: lft, top, right: rgt, bottom: top + len }, hot == SEARCH, f_glyph);
+    if let Some((keys, rects)) = pair {
+        search::paint(dc, rects[usize::from(keys[1] == search::SEARCH_SLOT)], hot == SEARCH, f_glyph, true);
+    } else if let Some((top, len)) = search::span(&list, &slots) {
+        search::paint(dc, RECT { left: lft, top, right: rgt, bottom: top + len }, hot == SEARCH, f_glyph, true);
     }
 
     if side.width() > 0 && crate::opt(crate::Opt::NoTrayLine) == 0 {

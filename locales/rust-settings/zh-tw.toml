@@ -1240,3 +1240,8 @@
 "rust_settings.settings_transparency_hint" = "讓 WinRust 設定視窗呈現半透明效果"
 "rust_settings.settings_opacity" = "設定視窗不透明度"
 "rust_settings.could_not_save_transparency_settings" = "無法儲存透明度設定"
+"rust_settings.side_bar_navigation_buttons" = "側邊欄導覽按鈕"
+"rust_settings.row_on_wide_bars" = "寬工作列橫向排列"
+"rust_settings.always_in_rows" = "始終按列排列"
+"rust_settings.one_per_row" = "每列一個"
+"rust_settings.start_search_task_view_recycle_bin_and_s" = "開始、搜尋、工作檢視、資源回收筒與設定"
