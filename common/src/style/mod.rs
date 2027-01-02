@@ -414,6 +414,9 @@ mod tests {
         assert!(code.starts_with("WINRUST-LOOK-1:") && !code.contains(char::is_whitespace));
         let back = Theme::from_share_code(&format!("```text\n{code}\n```\n")).unwrap();
         assert_eq!(back, t);
+        for text in [format!("my look: {code} try it"), format!("{code}\nwhat do you think?")] { assert_eq!(Theme::from_share_code(&text), Some(t.clone())); }
+        let (a, b) = code.split_at(40);
+        assert_eq!(Theme::from_share_code(&format!("{a}\n{b}")), Some(t), "a code broken into lines");
         assert!(Theme::from_share_code("WINRUST-LOOK-1:not-base64!").is_none());
         assert!(Theme::from_share_code("other").is_none());
         assert_eq!(b64url_encode(b"hello"), "aGVsbG8");
