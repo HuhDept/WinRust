@@ -15,7 +15,7 @@ The file manager, Recycle Bin and desktop. `main.rs` wires modules, re-exports s
 | `desk_arrow.rs` | Shortcut arrow overlay (`imageres.dll` icon 163 / Windows `Shell Icons` value 29), visibility toggle (`no-shortcut-arrows`), and cross-window live broadcast (#3778, #3949). |
 | `desk_icons.rs` | High-DPI desktop shell icon extraction (SHIL_LARGE / EXTRALARGE / JUMBO with GDI+ bicubic scaling) and translucent drag ghost bitmaps. |
 | `desk_metrics.rs` | Desktop icon metrics: the icon size, the grid cell and the label font, in DIP. |
-| `desktop/` | the desktop: icon options and its background menu (`menu.rs` bridges WinRust's desktop menu with Windows' native desktop background menu via `MENU_MORE` / `MENU_BG_FULL`, keeping `New icon group` (`MENU_NEW_FENCE`) and reloading on mutating Shell verbs). |
+| `desktop/` | the desktop: icon options and its background menu (`empty_space.rs` puts the menu of empty space together, in the order of `desktop-menu.txt` / `folder-menu.txt`; `menu.rs` runs it and bridges WinRust's desktop menu with Windows' native desktop background menu via `MENU_MORE` / `MENU_BG_FULL`, keeping `New icon group` (`MENU_NEW_FENCE`) and reloading on mutating Shell verbs). |
 | `details/` | the details pane on the right of the list (`mod.rs`, `snapshot.rs`, `layout.rs`, `paint.rs`, `window.rs`). |
 | `edits.rs` | the subclassed edit boxes. |
 | `exact.rs` | std::fs for files whose name an ordinary path cannot say (`foo.`, `nul`): file jobs use it as `fs`; a row's file is `row_path`, never `dir.join(name)`. |

@@ -1,11 +1,28 @@
-//! Native interactive editor for the Explorer quick context menu (`%APPDATA%\WinRust\context-menu.txt`),
+//! Native interactive editor for the Explorer menus: of files and folders, and of empty space (`cm::Menu`),
 //! sharing `winrust_common::contextmenu` directly with `rust-explorer` (zero duplicated catalog or parser code).
 
 use crate::*;
+use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
 use winrust_common::{contextmenu as cm, style as st, tr};
 
 const HIDDEN_ID_BASE: u8 = 10;
 const _: () = assert!(HIDDEN_ID_BASE as usize + cm::CATALOG.len() <= u8::MAX as usize);
+
+static MENU: AtomicU8 = AtomicU8::new(0);
+
+/// The menu the page is about now.
+fn menu() -> cm::Menu { cm::Menu::ALL[MENU.load(Relaxed) as usize] }
+
+pub(crate) fn for_files() -> bool { menu() == cm::Menu::Files }
+
+pub(crate) fn menus() -> (Vec<String>, Option<usize>) {
+    (cm::Menu::ALL.map(|m| m.label().to_string()).into(), Some(MENU.load(Relaxed) as usize))
+}
+
+pub(crate) fn choose_menu(i: usize) {
+    MENU.store(i.min(cm::Menu::ALL.len() - 1) as u8, Relaxed);
+    fx::FX.with_borrow_mut(|f| f.reorder_clear());
+}
 
 /// What an entry of the menu is in the editor.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -26,7 +43,7 @@ impl Part {
 }
 
 pub(crate) fn opt_on(id: u8) -> Option<bool> {
-    let cfg = cm::load_config();
+    let cfg = menu().load();
     match id {
         0 => Some(cfg.show_more_options),
         1 => Some(cfg.properties_bottom),
@@ -36,24 +53,25 @@ pub(crate) fn opt_on(id: u8) -> Option<bool> {
 }
 
 pub(crate) fn toggle_opt(id: u8) {
-    let mut cfg = cm::load_config();
+    let mut cfg = menu().load();
     match id {
         0 => cfg.show_more_options = !cfg.show_more_options,
         1 => cfg.properties_bottom = !cfg.properties_bottom,
         2 => { let on = cm::has_icon_row(&cfg.entries); cm::set_icon_row(&mut cfg.entries, !on); }
         _ => return,
     }
-    if let Err(e) = cm::save_config(&cfg) {
+    if let Err(e) = menu().save(&cfg) {
         note(e.to_string());
     }
 }
 
 pub(crate) fn rows() -> Vec<Row> {
-    let cfg = cm::load_config();
+    let cfg = menu().load();
     let entries = &cfg.entries;
     let shown = cm::shown(entries, |_| true);
     let mut v = vec![
         Row::Header(tr!("rust_settings.ctx_menu_items").into()),
+        Row::Cycle(tr!("rust_settings.ctx_which_menu").into(), || menu().label().into(), Op::CtxMenu),
         Row::Info(
             tr!("rust_settings.takes_effect_2").into(),
             tr!("rust_settings.immediately_in_running_tools_no_restart").into(),
@@ -80,19 +98,26 @@ pub(crate) fn rows() -> Vec<Row> {
     }
     v.push(Row::Item(tr!("rust_settings.ctx_add_program").into(), String::new(), Cmd::CtxMenuAction(3)));
     v.push(Row::Item(tr!("rust_settings.ctx_add_custom").into(), String::new(), Cmd::CtxMenuAction(0)));
-    v.push(Row::Item(tr!("rust_settings.ctx_edit_file").into(), "context-menu.txt".into(), Cmd::CtxMenuAction(1)));
-    let hidden: Vec<(usize, cm::Item)> = cm::CATALOG
+    v.push(Row::Item(tr!("rust_settings.ctx_edit_file").into(), menu().file_name().into(), Cmd::CtxMenuAction(1)));
+    let hidden: Vec<(usize, cm::Item)> = menu()
+        .catalog()
         .iter()
         .copied()
         .enumerate()
         .filter(|(_, item)| !entries.iter().any(|e| matches!(e, cm::Entry::Builtin(x) if x == item)))
         .collect();
     let show = tr!("rust_settings.show");
-    for (section, header) in [
-        (cm::Section::Primary, tr!("rust_settings.ctx_hidden_primary")),
-        (cm::Section::FileActions, tr!("rust_settings.ctx_hidden_file_actions")),
-    ] {
-        let group: Vec<(usize, cm::Item)> = hidden.iter().copied().filter(|(_, it)| it.section() == section).collect();
+    let files = for_files();
+    let groups: &[(Option<cm::Section>, &str)] = if files {
+        &[
+            (Some(cm::Section::Primary), tr!("rust_settings.ctx_hidden_primary")),
+            (Some(cm::Section::FileActions), tr!("rust_settings.ctx_hidden_file_actions")),
+        ]
+    } else {
+        &[(None, tr!("rust_settings.ctx_hidden_items"))]
+    };
+    for &(section, header) in groups {
+        let group: Vec<(usize, cm::Item)> = hidden.iter().copied().filter(|(_, it)| section.is_none_or(|s| it.section() == s)).collect();
         if !group.is_empty() {
             v.push(Row::Header(header.into()));
             for (ci, item) in group {
@@ -103,7 +128,7 @@ pub(crate) fn rows() -> Vec<Row> {
     v.push(Row::Header(tr!("rust_settings.ctx_additional_options").into()));
     v.push(Row::Hint(
         Box::new(Row::Switch(tr!("rust_settings.ctx_icon_row").into(), || opt_on(2), Op::CtxOpt(2))),
-        tr!("rust_settings.ctx_icon_row_hint").into(),
+        if files { tr!("rust_settings.ctx_icon_row_hint") } else { tr!("rust_settings.ctx_icon_row_hint_empty") }.into(),
     ));
     v.push(Row::Hint(
         Box::new(Row::Switch(tr!("rust_settings.ctx_properties_bottom").into(), || opt_on(1), Op::CtxOpt(1))),
@@ -111,7 +136,7 @@ pub(crate) fn rows() -> Vec<Row> {
     ));
     v.push(Row::Hint(
         Box::new(Row::Switch(tr!("rust_settings.ctx_show_more_options").into(), || opt_on(0), Op::CtxOpt(0))),
-        tr!("rust_settings.ctx_show_more_options_hint").into(),
+        if files { tr!("rust_settings.ctx_show_more_options_hint") } else { tr!("rust_settings.ctx_show_more_options_hint_empty") }.into(),
     ));
     v.push(Row::Hint(
         Box::new(Row::Switch(
@@ -156,9 +181,10 @@ pub(crate) fn click_row(x: i32, right: i32, dpi: i32, entry_idx: usize, is_first
     if act == SEP && is_first {
         return false;
     }
-    let mut entries = cm::load();
+    let mut cfg = menu().load();
+    let entries = &mut cfg.entries;
     let changed = match act {
-        ICON => cm::toggle_icon(&mut entries, entry_idx),
+        ICON => cm::toggle_icon(entries, entry_idx),
         UP | DOWN => {
             let up = act == UP;
             let neighbor = if up {
@@ -169,7 +195,7 @@ pub(crate) fn click_row(x: i32, right: i32, dpi: i32, entry_idx: usize, is_first
                     .and_then(|s| s.iter().position(|e| !matches!(e, cm::Entry::Sep)).map(|o| entry_idx + 1 + o))
             };
             let crossing = neighbor.is_some_and(|j| matches!(entries.get(j), Some(cm::Entry::More | cm::Entry::Icons)));
-            let ok = cm::shift(&mut entries, entry_idx, up);
+            let ok = cm::shift(entries, entry_idx, up);
             if ok
                 && !crossing
                 && let Some(new_idx) = neighbor
@@ -178,14 +204,14 @@ pub(crate) fn click_row(x: i32, right: i32, dpi: i32, entry_idx: usize, is_first
             }
             ok
         }
-        SEP => cm::toggle_sep(&mut entries, entry_idx),
+        SEP => cm::toggle_sep(entries, entry_idx),
         _ => {
-            let ok = cm::remove(&mut entries, entry_idx);
+            let ok = cm::remove(entries, entry_idx);
             if ok { fx::FX.with_borrow_mut(|f| f.reorder_clear()); }
             ok
         }
     };
-    changed && cm::save(&entries).is_ok()
+    changed && menu().save(&cfg).is_ok()
 }
 
 pub(crate) unsafe fn paint_row(
@@ -270,9 +296,9 @@ pub(crate) fn run_action(hwnd: HWND, id: u8) -> Option<String> {
             None
         }
         1 => {
-            let path = cm::config_path()?;
+            let path = menu().path()?;
             if !path.exists()
-                && let Err(e) = cm::save(&cm::load())
+                && let Err(e) = menu().save(&menu().load())
             {
                 return Some(e.to_string());
             }
@@ -280,7 +306,7 @@ pub(crate) fn run_action(hwnd: HWND, id: u8) -> Option<String> {
             let _ = winrust_common::launch::executable_args(&notepad, &[&path.to_string_lossy()]);
             None
         }
-        2 => match cm::reset() {
+        2 => match menu().reset() {
             Ok(()) => {
                 fx::FX.with_borrow_mut(|f| f.reorder_clear());
                 Some(tr!("rust_settings.ctx_reset_done").into())
@@ -290,16 +316,20 @@ pub(crate) fn run_action(hwnd: HWND, id: u8) -> Option<String> {
         3 => {
             let exe = sys::pick_file(hwnd, "*.exe\0*.exe")?;
             let name = std::path::Path::new(&exe).file_stem()?.to_string_lossy().into_owned();
-            let item = cm::CustomItem { label: trf!("rust_settings.ctx_open_with_program", name), exe, args: "{path}".into(), scope: cm::Scope::All };
-            let mut entries = cm::load();
-            (!cm::add_custom(&mut entries, item)).then(|| tr!("rust_settings.ctx_custom_invalid").to_string())
-                .or_else(|| cm::save(&entries).err().map(|e| e.to_string()))
+            let open_with = || trf!("rust_settings.ctx_open_with_program", name);
+            // on the desktop nothing is there to open: the program alone
+            let (label, args) = match menu() {
+                cm::Menu::Files => (open_with(), "{path}"),
+                cm::Menu::Folder => (open_with(), "{dir}"),
+                cm::Menu::Desktop => (name, ""),
+            };
+            add_custom(cm::CustomItem { label, exe, args: args.into(), scope: cm::Scope::All }).err()
         }
         id if id >= HIDDEN_ID_BASE => {
-            let &item = cm::CATALOG.get((id - HIDDEN_ID_BASE) as usize)?;
-            let mut entries = cm::load();
-            if cm::restore(&mut entries, item)
-                && let Err(e) = cm::save(&entries)
+            let &item = menu().catalog().get((id - HIDDEN_ID_BASE) as usize)?;
+            let mut cfg = menu().load();
+            if menu().restore(&mut cfg.entries, item)
+                && let Err(e) = menu().save(&cfg)
             {
                 return Some(e.to_string());
             }
@@ -309,14 +339,15 @@ pub(crate) fn run_action(hwnd: HWND, id: u8) -> Option<String> {
     }
 }
 
-pub(crate) fn submit_custom(input: &str) -> Result<String, String> {
-    let Some(item) = cm::parse_custom_line(input) else {
-        return Err(tr!("rust_settings.ctx_custom_invalid").into());
-    };
-    let mut entries = cm::load();
-    if !cm::add_custom(&mut entries, item) {
+fn add_custom(item: cm::CustomItem) -> Result<(), String> {
+    let mut cfg = menu().load();
+    if !cm::add_custom(&mut cfg.entries, item) {
         return Err(tr!("rust_settings.ctx_custom_invalid").into());
     }
-    cm::save(&entries).map_err(|e| e.to_string())?;
+    menu().save(&cfg).map_err(|e| e.to_string())
+}
+
+pub(crate) fn submit_custom(input: &str) -> Result<String, String> {
+    add_custom(cm::parse_custom_line(input).ok_or(tr!("rust_settings.ctx_custom_invalid"))?)?;
     Ok(tr!("rust_settings.ctx_custom_added").into())
 }

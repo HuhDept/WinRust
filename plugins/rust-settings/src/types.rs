@@ -136,6 +136,7 @@ pub(crate) enum Op {
     BarFlag(u8), StartList, StartGroups, // topbar flag; Start list and letter groups
     ExplorerOpt(u8), ExplorerFlag(u8), // rust-explorer options, see explorer_opts
     CtxOpt(u8), // quick context menu layout options, see menu::custom_ui
+    CtxMenu, // which menu the page is about
     WinRustAutoUpdate, // turns WinRust's scheduled auto-update on/off
     WinRustNotifyOnly, // switch between silent auto-install and notify-before-install
     WinRustDevChannel, // opt-in Developer update channel toggle

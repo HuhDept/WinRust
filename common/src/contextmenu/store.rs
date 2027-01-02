@@ -1,6 +1,6 @@
-//! Persistence and text parser/serializer for `%APPDATA%\WinRust\context-menu.txt`.
+//! Persistence and text parser/serializer of the menus (`Menu::file_name`, in `%APPDATA%\WinRust`).
 
-use super::{clean_field, default_order, tidy_seps, Config, CustomItem, Entry, Item, Scope, CATALOG};
+use super::{clean_field, tidy_seps, Config, CustomItem, Entry, Item, Menu, Scope};
 use crate::user_fs;
 use std::{collections::HashSet, path::PathBuf};
 
@@ -28,13 +28,16 @@ fn parse_option_line(spec: &str) -> Option<(&str, bool)> {
 }
 
 /// Parses `%APPDATA%\WinRust\context-menu.txt` into a full `Config`.
-/// Empty or unrecognized entry lines fall back to `default_order()`.
+pub fn parse_config(text: &str) -> Config { Menu::Files.parse(text) }
+
+/// Empty or unrecognized entry lines fall back to the default order of the menu.
 /// Unmentioned default-visible built-ins are appended unless explicitly hidden with `-key`.
 /// A saved flat config without `more` is treated as the old format and reset to the defaults.
-pub fn parse_config(text: &str) -> Config {
-    if is_legacy_flat(text) { return Config::default(); }
+fn parse_for(menu: Menu, text: &str) -> Config {
+    let usual = menu.default_config();
+    if menu == Menu::Files && is_legacy_flat(text) { return usual; }
     let (mut out, mut seen, mut hidden, mut any_entry) = (Vec::new(), HashSet::new(), HashSet::new(), false);
-    let (mut show_more_options, mut properties_bottom) = (true, true);
+    let (mut show_more_options, mut properties_bottom) = (usual.show_more_options, usual.properties_bottom);
     for raw in text.lines() {
         let line = raw.trim();
         if line.is_empty() || line.starts_with('#') { continue; }
@@ -47,7 +50,7 @@ pub fn parse_config(text: &str) -> Config {
             any_entry = true;
             if !out.iter().any(|e| matches!(e, Entry::Icons | Entry::More)) { out.push(Entry::Icons); }
         } else if let Some(rest) = line.strip_prefix('-') {
-            if let Some(item) = Item::from_key(rest.trim()) {
+            if let Some(item) = menu.item(rest.trim()) {
                 any_entry = true;
                 if seen.remove(&item) { out.retain(|e| !matches!(e, Entry::Builtin(x) if *x == item)); }
                 hidden.insert(item);
@@ -62,16 +65,16 @@ pub fn parse_config(text: &str) -> Config {
             }
         } else if let Some(rest) = line.strip_prefix("custom").and_then(|s| s.trim_start().strip_prefix('=')) {
             if let Some(custom) = parse_custom_line(rest) { any_entry = true; out.push(Entry::Custom(custom)); }
-        } else if let Some(item) = Item::from_key(line) {
+        } else if let Some(item) = menu.item(line) {
             any_entry = true;
             hidden.remove(&item);
             if seen.insert(item) { out.push(Entry::Builtin(item)); }
         }
     }
     if !any_entry {
-        return Config { entries: default_order(), show_more_options, properties_bottom };
+        return Config { entries: usual.entries, show_more_options, properties_bottom };
     }
-    for &item in CATALOG {
+    for &item in menu.catalog() {
         if !seen.contains(&item) && !hidden.contains(&item) && !item.default_hidden() {
             out.push(Entry::Builtin(item));
         }
@@ -84,7 +87,9 @@ pub fn parse_config(text: &str) -> Config {
 pub fn parse(text: &str) -> Vec<Entry> { parse_config(text).entries }
 
 /// Serializes `cfg` to plain text for `%APPDATA%\WinRust\context-menu.txt`.
-pub fn serialize_config(cfg: &Config) -> String {
+pub fn serialize_config(cfg: &Config) -> String { Menu::Files.text(cfg) }
+
+fn text_for(menu: Menu, cfg: &Config) -> String {
     let mut s = String::from(
         "# WinRust Explorer context menu (one key per line, --- for a divider, more for the More actions submenu, -key to hide)\n\
          # The keys above a line with icons are a row of icons at the top of the menu\n\
@@ -118,7 +123,7 @@ pub fn serialize_config(cfg: &Config) -> String {
         }
     }
     if s.ends_with("---\n") { s.truncate(s.len() - 4); }
-    for &item in CATALOG {
+    for &item in menu.catalog() {
         if !present.contains(&item) { s.push_str(&format!("-{}\n", item.key())); }
     }
     s
@@ -127,11 +132,6 @@ pub fn serialize_config(cfg: &Config) -> String {
 /// Serializes `entries` with default layout options.
 pub fn serialize(entries: &[Entry]) -> String {
     serialize_config(&Config { entries: entries.to_vec(), ..Config::default() })
-}
-
-/// Path to `%APPDATA%\WinRust\context-menu.txt`.
-pub fn config_path() -> Option<PathBuf> {
-    std::env::var_os("APPDATA").filter(|v| !v.is_empty()).map(|a| PathBuf::from(a).join("WinRust").join("context-menu.txt"))
 }
 
 fn has_saved_entries(text: &str) -> bool {
@@ -145,36 +145,36 @@ fn is_legacy_flat(text: &str) -> bool {
 }
 
 /// Loads the user's full context-menu configuration (or defaults when absent).
-/// An old flat config without `more` is replaced with the default compact config once.
-pub fn load_config() -> Config {
-    let text = config_path().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
-    if is_legacy_flat(&text) {
-        let cfg = Config::default();
-        let _ = save_config(&cfg);
-        return cfg;
+pub fn load_config() -> Config { Menu::Files.load() }
+
+impl Menu {
+    pub fn path(self) -> Option<PathBuf> {
+        std::env::var_os("APPDATA").filter(|v| !v.is_empty()).map(|a| PathBuf::from(a).join("WinRust").join(self.file_name()))
     }
-    parse_config(&text)
-}
 
-/// Loads the user's context-menu entries (or defaults when absent).
-pub fn load() -> Vec<Entry> { load_config().entries }
+    pub fn parse(self, text: &str) -> Config { parse_for(self, text) }
 
-/// Atomically writes the full context-menu configuration to `%APPDATA%\WinRust\context-menu.txt` with user rights.
-pub fn save_config(cfg: &Config) -> std::io::Result<()> {
-    let Some(path) = config_path() else { return Err(std::io::Error::new(std::io::ErrorKind::NotFound, "APPDATA is not set")); };
-    if let Some(parent) = path.parent() { user_fs::create_dir_all(parent)?; }
-    user_fs::write_atomic(path, serialize_config(cfg))
-}
+    pub fn text(self, cfg: &Config) -> String { text_for(self, cfg) }
 
-/// Atomically writes `entries` while preserving existing layout options.
-pub fn save(entries: &[Entry]) -> std::io::Result<()> {
-    let mut cfg = load_config();
-    cfg.entries = entries.to_vec();
-    save_config(&cfg)
-}
+    /// The user's configuration, or the defaults when there is none. An old flat one without `more` is replaced with the
+    /// default compact one once; the menus of empty space never had that form.
+    pub fn load(self) -> Config {
+        let text = self.path().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+        let cfg = self.parse(&text);
+        if self == Self::Files && is_legacy_flat(&text) { let _ = self.save(&cfg); }
+        cfg
+    }
 
-/// Restores default context-menu configuration by removing `%APPDATA%\WinRust\context-menu.txt` with user rights.
-pub fn reset() -> std::io::Result<()> {
-    let Some(path) = config_path() else { return Ok(()) };
-    match user_fs::remove_file(path) { Ok(()) => Ok(()), Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()), Err(e) => Err(e) }
+    /// Writes the whole file atomically with user rights.
+    pub fn save(self, cfg: &Config) -> std::io::Result<()> {
+        let Some(path) = self.path() else { return Err(std::io::Error::new(std::io::ErrorKind::NotFound, "APPDATA is not set")); };
+        if let Some(parent) = path.parent() { user_fs::create_dir_all(parent)?; }
+        user_fs::write_atomic(path, self.text(cfg))
+    }
+
+    /// Back to the defaults: the file is removed with user rights.
+    pub fn reset(self) -> std::io::Result<()> {
+        let Some(path) = self.path() else { return Ok(()) };
+        match user_fs::remove_file(path) { Ok(()) => Ok(()), Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()), Err(e) => Err(e) }
+    }
 }

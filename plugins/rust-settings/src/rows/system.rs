@@ -139,6 +139,7 @@ fn push_menu_entries(rows: &mut Vec<Row>, entries: Vec<menu::Entry>) {
 
 pub(crate) fn menu_rows() -> Vec<Row> {
     let mut rows = menu::custom_ui::rows();
+    if !menu::custom_ui::for_files() { return rows; } // below are the apps' own entries, which are in the menu of files
     let entries = menu::entries().into_iter().map(|mut e| {
         if !e.on { e.placement = None; }
         e

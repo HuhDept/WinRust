@@ -3,6 +3,7 @@
 
 mod extensions;
 mod icons;
+mod menus;
 #[cfg(feature = "packaged-contextmenu")]
 mod packaged;
 mod store;
@@ -13,13 +14,13 @@ pub use extensions::{
     extensions_path, load_extensions, parse_extensions, save_extensions, serialize_extensions, set_extension_placement,
 };
 pub use icons::{MOST_ICONS, has_icon_row, set_icon_row, split_icons, toggle_icon};
+pub use menus::{Menu, Parts};
 #[cfg(feature = "packaged-contextmenu")]
 pub use packaged::{
     PackagedCommand, all_packaged_commands, commands_for_item_type, commands_for_selection, is_packaged_extension,
 };
 pub use store::{
-    config_path, load, load_config, parse, parse_config, parse_custom_line, reset, save,
-    save_config, serialize, serialize_config,
+    load_config, parse, parse_config, parse_custom_line, serialize, serialize_config,
 };
 
 /// Logical grouping shown in the Settings context-menu editor.
@@ -29,16 +30,18 @@ pub enum Section {
     FileActions,
 }
 
-/// Every built-in action in rust-explorer's quick right-click menu.
+/// Every built-in action in rust-explorer's quick right-click menu, then those of the menu of empty space (`Menu`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Item {
     Open, RunAs, Edit, RunPs, OpenTab, OpenWith, Eject, Wallpaper, Print, RotateLeft, RotateRight, Location,
     Cut, Copy, Paste, CopyPath, SendTo, Share, Goto, Shortcut, SendToDesktop, Rename, Delete,
     Extract, Zip, Terminal, Code, Pin, StartPin, Label,
     CalcSize, Checksum, Properties,
+    New, PasteShortcut, Undo, TerminalHere, Places, SortBy, View, IconLayout, AppGroups, Refresh, DiskUsage, NewGroup,
+    DisplaySettings, Personalize, Select, FolderOptions, DesktopOptions, FolderSizes,
 }
 
-/// Every built-in item in default display order.
+/// Every built-in item of the quick menu in default display order.
 pub const CATALOG: &[Item] = &[
     Item::Open, Item::RunAs, Item::Edit, Item::RunPs, Item::OpenTab, Item::OpenWith, Item::Eject,
     Item::Wallpaper, Item::Print, Item::RotateLeft, Item::RotateRight, Item::Location,
@@ -61,6 +64,11 @@ impl Item {
             Self::Zip => "zip", Self::Terminal => "terminal", Self::Code => "code",
             Self::Pin => "pin", Self::StartPin => "start_pin", Self::Label => "label",
             Self::CalcSize => "calc_size", Self::Checksum => "checksum", Self::Properties => "properties",
+            Self::New => "new", Self::PasteShortcut => "paste_shortcut", Self::Undo => "undo", Self::TerminalHere => "terminal_here",
+            Self::Places => "places", Self::SortBy => "sort_by", Self::View => "view", Self::IconLayout => "icon_layout",
+            Self::AppGroups => "app_groups", Self::Refresh => "refresh", Self::DiskUsage => "disk_usage", Self::NewGroup => "new_group",
+            Self::DisplaySettings => "display_settings", Self::Personalize => "personalize", Self::Select => "select",
+            Self::FolderOptions => "folder_options", Self::DesktopOptions => "desktop_options", Self::FolderSizes => "folder_sizes",
         }
     }
 
@@ -86,6 +94,15 @@ impl Item {
             Self::Pin => tr!("common_lib.ctx_pin"), Self::StartPin => tr!("common_lib.ctx_start_pin"),
             Self::Label => tr!("common_lib.ctx_label"), Self::CalcSize => tr!("common_lib.ctx_calc_size"),
             Self::Checksum => tr!("common_lib.ctx_checksum"), Self::Properties => tr!("common_lib.ctx_properties"),
+            Self::New => tr!("common_lib.ctx_new"), Self::PasteShortcut => tr!("common_lib.ctx_paste_shortcut"),
+            Self::Undo => tr!("common_lib.ctx_undo"), Self::TerminalHere => tr!("common_lib.ctx_terminal_here"),
+            Self::Places => tr!("common_lib.ctx_places"), Self::SortBy => tr!("common_lib.ctx_sort_by"),
+            Self::View => tr!("common_lib.ctx_view"), Self::IconLayout => tr!("common_lib.ctx_icon_layout"),
+            Self::AppGroups => tr!("common_lib.ctx_app_groups"), Self::Refresh => tr!("common_lib.ctx_refresh"),
+            Self::DiskUsage => tr!("common_lib.ctx_disk_usage"), Self::NewGroup => tr!("common_lib.ctx_new_group"),
+            Self::DisplaySettings => tr!("common_lib.ctx_display_settings"), Self::Personalize => tr!("common_lib.ctx_personalize"),
+            Self::Select => tr!("common_lib.ctx_select"), Self::FolderOptions => tr!("common_lib.ctx_folder_options"),
+            Self::DesktopOptions => tr!("common_lib.ctx_desktop_options"), Self::FolderSizes => tr!("common_lib.ctx_folder_sizes"),
         }
     }
 
@@ -173,7 +190,7 @@ impl Entry {
     }
 }
 
-/// Full Explorer quick context menu configuration (`%APPDATA%\WinRust\context-menu.txt`).
+/// The full configuration of one menu (`Menu::path`).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Config {
     pub entries: Vec<Entry>,
@@ -267,13 +284,6 @@ pub fn remove(entries: &mut Vec<Entry>, idx: usize) -> bool {
     if idx >= entries.len() || entries[idx].is_mark() { return false; }
     entries.remove(idx);
     tidy_seps(entries);
-    true
-}
-
-/// Restores a hidden built-in item at the end of `entries`.
-pub fn restore(entries: &mut Vec<Entry>, item: Item) -> bool {
-    if entries.iter().any(|e| matches!(e, Entry::Builtin(x) if *x == item)) { return false; }
-    entries.push(Entry::Builtin(item));
     true
 }
 

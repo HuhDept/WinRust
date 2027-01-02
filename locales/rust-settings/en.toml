@@ -1233,4 +1233,8 @@
 "rust_settings.ctx_ext_quick_menu" = "In menu"
 "rust_settings.ctx_ext_quick_submenu" = "Submenu"
 "rust_settings.ctx_more_hint" = "Items below appear in the More actions submenu. Move rows above this line to put them in the main menu."
+"rust_settings.ctx_which_menu" = "Menu to change"
+"rust_settings.ctx_hidden_items" = "Hidden items"
+"rust_settings.ctx_icon_row_hint_empty" = "Single actions side by side at the top, such as Refresh. The list above takes others there too."
+"rust_settings.ctx_show_more_options_hint_empty" = "Keep the entry that opens the classic Windows menu."
 "rust_settings.packaged_app" = "Packaged app"

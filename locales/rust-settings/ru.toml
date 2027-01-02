@@ -1233,4 +1233,8 @@
 "rust_settings.ctx_ext_quick_menu" = "В меню"
 "rust_settings.ctx_ext_quick_submenu" = "Подменю"
 "rust_settings.ctx_more_hint" = "Элементы ниже отображаются в подменю «Другие действия». Переместите строки выше этой линии, чтобы вернуть их в главное меню."
+"rust_settings.ctx_which_menu" = "Какое меню изменить"
+"rust_settings.ctx_hidden_items" = "Скрытые пункты"
+"rust_settings.ctx_icon_row_hint_empty" = "Отдельные действия рядом вверху, например «Обновить». Другие добавляются из списка выше."
+"rust_settings.ctx_show_more_options_hint_empty" = "Оставить пункт, который открывает классическое меню Windows."
 "rust_settings.packaged_app" = "Упакованное приложение"

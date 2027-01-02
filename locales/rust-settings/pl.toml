@@ -1233,4 +1233,8 @@
 "rust_settings.ctx_ext_quick_menu" = "W menu"
 "rust_settings.ctx_ext_quick_submenu" = "Podmenu"
 "rust_settings.ctx_more_hint" = "Pozycje poniżej pojawiają się w podmenu Więcej działań. Przenieś wiersze powyżej tej linii, aby trafiły do menu głównego."
+"rust_settings.ctx_which_menu" = "Menu do zmiany"
+"rust_settings.ctx_hidden_items" = "Ukryte pozycje"
+"rust_settings.ctx_icon_row_hint_empty" = "Pojedyncze działania obok siebie na górze, np. Odśwież. Inne dodasz tam z listy powyżej."
+"rust_settings.ctx_show_more_options_hint_empty" = "Zostaw pozycję, która otwiera klasyczne menu Windows."
 "rust_settings.packaged_app" = "Aplikacja spakowana"

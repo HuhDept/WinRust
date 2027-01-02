@@ -8,11 +8,15 @@ pub const MOST_ICONS: usize = 8;
 impl Item {
     /// Whether the action can be an icon in the row. Not what opens a list or may be several items.
     pub fn can_be_icon(self) -> bool {
-        !matches!(self, Self::SendTo | Self::Share | Self::Goto | Self::Label | Self::Wallpaper | Self::Location | Self::Terminal)
+        !matches!(self, Self::SendTo | Self::Share | Self::Goto | Self::Label | Self::Wallpaper | Self::Location | Self::Terminal
+            | Self::New | Self::Undo | Self::TerminalHere | Self::Places | Self::SortBy | Self::View | Self::IconLayout
+            | Self::AppGroups | Self::Select | Self::FolderOptions | Self::DesktopOptions)
     }
 
-    /// What Windows 11 has there, and the row when it is switched on.
-    fn is_usual_icon(self) -> bool { matches!(self, Self::Cut | Self::Copy | Self::Paste | Self::Rename | Self::Delete) }
+    /// The row when it is switched on: what Windows 11 has there, and for empty space its everyday actions.
+    fn is_usual_icon(self) -> bool {
+        matches!(self, Self::Cut | Self::Copy | Self::Paste | Self::Rename | Self::Delete | Self::Refresh | Self::DisplaySettings | Self::Personalize)
+    }
 }
 
 fn place(entries: &[Entry]) -> Option<usize> { entries.iter().position(|e| matches!(e, Entry::Icons)) }

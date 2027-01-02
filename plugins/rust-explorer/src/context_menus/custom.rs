@@ -68,6 +68,20 @@ pub(crate) fn execute(h: HWND, id: u32, choices: &[CustomChoice], paths: &[PathB
     }
 }
 
+/// Runs an entry of the menu of empty space (`cm::Menu`): without arguments just the program, else with those of the folder.
+pub(crate) fn execute_here(h: HWND, id: u32, choices: &[CustomChoice], dir: &Path) {
+    let Some(CustomChoice { item, .. }) = choices.iter().find(|c| c.id == id) else { return };
+    let exe = resolve_exe(&item.exe);
+    if item.args.trim().is_empty() {
+        if !winrust_common::launch::new_instance(&exe.to_string_lossy(), "", "") { warn(h, &exe.to_string_lossy()); }
+        return;
+    }
+    let (path, name) = (dir.to_string_lossy(), dir.file_name().unwrap_or_default().to_string_lossy());
+    if let Err(e) = Command::new(&exe).args(cm::expand_args(&item.args, &path, &path, &name)).current_dir(dir).spawn() {
+        warn(h, &e.to_string());
+    }
+}
+
 /// The command, the icon and the name of an action that is one item, never a submenu or several items (`Item::can_be_icon`).
 fn command(item: cm::Item) -> Option<(u32, &'static str, &'static str)> {
     use cm::Item::*;
@@ -98,7 +112,7 @@ fn command(item: cm::Item) -> Option<(u32, &'static str, &'static str)> {
         CalcSize => (MENU_CALC_SIZE, "\u{E9D9}", item.label()),
         Checksum => (MENU_CHECKSUM, "\u{E928}", item.label()),
         Properties => (MENU_PROPERTIES, "\u{E946}", properties_label()),
-        Wallpaper | Location | SendTo | Share | Goto | Terminal | Label => return None,
+        _ => return None,
     })
 }
 
@@ -111,7 +125,6 @@ pub(super) fn run_quick_menu(
     at: Option<POINT>,
 ) -> (u32, Vec<share::ShareEntry>, Vec<goto::GotoEntry>, Vec<CustomChoice>, Vec<send_to::SendToEntry>, sh::QuickExtensions) {
     let cfg = cm::load_config();
-    let (icons, entries) = cm::split_icons(&cfg.entries);
     let single = paths.len() == 1;
     let has_file = paths.iter().any(|p| p.is_file());
     let has_dir = paths.iter().any(|p| p.is_dir());
@@ -166,32 +179,11 @@ pub(super) fn run_quick_menu(
             cm::Item::Label => has_id(MENU_LABEL),
             cm::Item::CalcSize => has_id(MENU_CALC_SIZE),
             cm::Item::Checksum => has_id(MENU_CHECKSUM),
+            _ => false, // of the menu of empty space
         },
     };
 
-    let visible = cm::shown(entries, applicable);
-    let (mut main_vis, mut more_vis) = (Vec::new(), Vec::new());
-    let mut in_more = false;
-    for (idx, sep) in visible {
-        if matches!(entries[idx], cm::Entry::More) {
-            in_more = true;
-        } else if in_more {
-            more_vis.push((idx, sep));
-        } else {
-            main_vis.push((idx, sep));
-        }
-    }
-    let mut pinned_props = false;
-    if cfg.properties_bottom {
-        for list in [&mut main_vis, &mut more_vis] {
-            if let Some(pos) = list.iter().position(|&(idx, _)| matches!(entries[idx], cm::Entry::Builtin(cm::Item::Properties))) {
-                let (_, had_sep) = list.remove(pos);
-                if had_sep && let Some(next) = list.get_mut(pos) { next.1 = true; }
-                pinned_props = true;
-                break;
-            }
-        }
-    }
+    let parts = cfg.parts(applicable);
     let mut share_entries = Vec::new();
     let mut goto_entries = Vec::new();
     let mut custom_choices = Vec::new();
@@ -202,11 +194,11 @@ pub(super) fn run_quick_menu(
 
     unsafe {
         let m = CreatePopupMenu();
-        let mut add_items = |target: HMENU, list: &[(usize, bool)], added: &mut bool| {
+        let mut add_items = |target: HMENU, list: &[(&cm::Entry, bool)], added: &mut bool| {
             let mut pending_sep = false;
-            for (idx, sep_above) in list {
+            for (entry, sep_above) in list {
                 if *sep_above { pending_sep = true; }
-                if matches!(entries[*idx], cm::Entry::Custom(_)) && next_custom_id > MENU_CUSTOM_CTX_MAX { continue; }
+                if matches!(entry, cm::Entry::Custom(_)) && next_custom_id > MENU_CUSTOM_CTX_MAX { continue; }
                 if pending_sep && *added { menu::sep(target); }
                 pending_sep = false;
                 *added = true;
@@ -214,7 +206,7 @@ pub(super) fn run_quick_menu(
                 let reuse = |id: u32, glyph: &'static str| {
                     if let Some(&(_, label)) = extra.iter().find(|e| e.0 == id) { add(id, glyph, label); }
                 };
-                match &entries[*idx] {
+                match entry {
                     cm::Entry::Sep | cm::Entry::Icons | cm::Entry::More => {}
                     cm::Entry::Custom(c) => {
                         add(next_custom_id, "\u{E737}", &c.label);
@@ -257,16 +249,16 @@ pub(super) fn run_quick_menu(
             let can = if *item == cm::Item::Paste { sh::can_paste() } else { applicable(e) };
             Some(menu::Button { id, glyph, label, key: (*item == cm::Item::Delete).then_some('D'), off: !can })
         };
-        let row: Vec<_> = icons.iter().filter_map(button).take(cm::MOST_ICONS).collect();
+        let row: Vec<_> = parts.icons.iter().filter_map(button).take(cm::MOST_ICONS).collect();
         if !row.is_empty() {
             menu::buttons(m, row);
             menu::sep(m); // something always follows: "Show more options" when there is nothing else
         }
         let mut added_any = false;
-        add_items(m, &main_vis, &mut added_any);
+        add_items(m, &parts.main, &mut added_any);
         let more_sub = CreatePopupMenu();
         let mut more_added = false;
-        add_items(more_sub, &more_vis, &mut more_added);
+        add_items(more_sub, &parts.more, &mut more_added);
         if more_added {
             if added_any { menu::sep(m); }
             menu::submenu(m, "\u{E712}", tr!("common_lib.ctx_more_actions"), more_sub);
@@ -281,13 +273,13 @@ pub(super) fn run_quick_menu(
             menu::item(m, MENU_LAN_QR as usize, "\u{ED14}", lan_qr::label(), false);
             added_any = true;
         }
-        if pinned_props {
+        if parts.properties {
             if added_any { menu::sep(m); }
             menu::item(m, MENU_PROPERTIES as usize, "\u{E946}", properties_label(), false);
             added_any = true;
         }
         if cfg.show_more_options || !added_any {
-            if !pinned_props && added_any { menu::sep(m); }
+            if !parts.properties && added_any { menu::sep(m); }
             menu::item(m, MENU_MORE as usize, "\u{E712}", more_label(), false);
         }
         let picked = menu::track_at(h, m, at) as u32;
