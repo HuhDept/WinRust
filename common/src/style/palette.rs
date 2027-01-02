@@ -1,9 +1,12 @@
 //! Built-in style palettes, custom colour overrides, and colour mixing helpers.
-use super::{ALL, Cached, Style, broadcast, data_file, mac_light, own, read_file, style, try_set_bar_opacity, windows_looks, write_file};
+use super::{
+    Cached, CardAnchor, OnAccentMode, PaletteSource, broadcast, data_file, own, try_set_bar_opacity, windows_looks,
+    write_file,
+};
 use std::io;
 
 /// Colours of one style, as COLORREF (0x00BBGGRR) like GDI wants them.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Pal {
     pub bg: u32,
     pub line: u32,
@@ -57,44 +60,48 @@ pub const GOOD: u32 = rgb(48, 209, 88);
 pub const WARN: u32 = rgb(255, 214, 10);
 pub const BAD: u32 = rgb(255, 69, 58);
 
-fn base_pal() -> &'static Pal {
-    if style() == Style::Mac && mac_light() { &MAC_LIGHT } else { &PALS[ALL.iter().position(|&s| s == style()).unwrap_or(0)] }
-}
-
 pub fn pal() -> &'static Pal {
     if let Some(t) = super::atmos::current() { return &t.pal; }
-    let base = base_pal();
-    let mut o = custom_colors().unwrap_or([u32::MAX; 8]);
-    let s = style();
-    if matches!(s, Style::Win11Light | Style::Win11Dark) && o[4] == u32::MAX
-        && let Some(acc) = super::windows_accent::current(s == Style::Win11Light) {
-        o[4] = acc;
+    let mut resolved = super::resolved().pal;
+    let s = super::style();
+    if super::is_win11_style(s)
+        && super::custom_colors().is_none_or(|o| o[4] == u32::MAX)
+        && let Some(acc) = super::windows_accent::current(s.light()) {
+        resolved.accent = acc;
     }
-    if o == [u32::MAX; 8] { return base; }
-    // one leaked copy per (style, overrides): a handful at most, and pal() has to hand out a reference
-    static CACHE: std::sync::Mutex<Vec<(usize, [u32; 8], &'static Pal)>> = std::sync::Mutex::new(Vec::new());
-    let key = base as *const Pal as usize;
+    if let Some(p) = PALS.iter().find(|&&p| p == resolved) {
+        return p;
+    }
+    if resolved == MAC_LIGHT {
+        return &MAC_LIGHT;
+    }
+    // one leaked copy per distinct custom palette: a handful at most, and pal() has to hand out a reference
+    static CACHE: std::sync::Mutex<Vec<&'static Pal>> = std::sync::Mutex::new(Vec::new());
     let mut v = CACHE.lock().unwrap();
-    if let Some(e) = v.iter().find(|e| e.0 == key && e.1 == o) {
-        return e.2;
+    if let Some(&p) = v.iter().find(|&&p| *p == resolved) {
+        return p;
     }
-    if v.len() >= 128 { return base; }
-    let p: &'static Pal = Box::leak(Box::new(custom_pal(base, o)));
-    v.push((key, o, p));
+    if v.len() >= 128 { return &PALS[0]; }
+    let p: &'static Pal = Box::leak(Box::new(resolved));
+    v.push(p);
     p
 }
 
-/// The style's palette with the user's colours on top. Each slot overrides only its own field, leaving the rest of the base theme intact.
+/// The style's palette with the user's colours on top. Lines, hover and pressed colours that were not set follow the
+/// background and text colours, so changing just the background still gives a consistent bar.
 pub(super) fn custom_pal(base: &Pal, o: [u32; 8]) -> Pal {
     let get = |i: usize, d: u32| if o[i] == u32::MAX { d } else { o[i] };
+    let bg = get(0, base.bg);
+    let text = get(5, base.text);
+    let derive = o[0] != u32::MAX || o[5] != u32::MAX;
     Pal {
-        bg: get(0, base.bg),
-        line: get(1, base.line),
-        hover: get(2, base.hover),
-        active: get(3, base.active),
+        bg,
+        line: get(1, if derive { mix(bg, text, 0.12) } else { base.line }),
+        hover: get(2, if derive { mix(bg, text, 0.07) } else { base.hover }),
+        active: get(3, if derive { mix(bg, text, 0.12) } else { base.active }),
         accent: get(4, base.accent),
-        text: get(5, base.text),
-        dim: get(6, base.dim),
+        text,
+        dim: get(6, if derive { mix(bg, text, 0.55) } else { base.dim }),
     }
 }
 
@@ -107,8 +114,23 @@ pub const COLOR_NAMES: [&str; 8] = ["bg", "line", "hover", "active", "accent", "
 
 static COLORS: Cached<[u32; 8]> = Cached::new("colors.txt", [u32::MAX; 8]); // COLORREF, u32::MAX = the style's own
 
-pub(super) fn read_colors() -> [u32; 8] {
-    parse_colors(&read_file("colors.txt").unwrap_or_default())
+/// The `colors.txt` mirror read back. Truth is `UserOverrides.custom_colors` (`overrides.txt`); this
+/// is only what an older WinRust program, or a saved look applied by one, left behind.
+pub(super) fn cached_file_colors() -> [u32; 8] {
+    COLORS.get(|t| parse_colors(t.unwrap_or_default()))
+}
+
+/// The user's colours as one value: the overrides bag first, then the mirror.
+pub(super) fn effective_colors() -> [u32; 8] {
+    super::user_overrides().custom_colors.unwrap_or_else(cached_file_colors)
+}
+
+/// The colours after setting slot `i` (None = the style's own), None when nothing is left set.
+pub(super) fn with_color(cur: Option<[u32; 8]>, i: usize, c: Option<u32>) -> Option<[u32; 8]> {
+    let mut next = cur.unwrap_or([u32::MAX; 8]);
+    if i >= next.len() { return cur; }
+    next[i] = c.unwrap_or(u32::MAX);
+    next.iter().any(|&v| v != u32::MAX).then_some(next)
 }
 
 /// `bg=RRGGBB` pairs, one per line or separated by `;` (colors.txt and the templates); unknown names and junk are skipped.
@@ -129,14 +151,15 @@ pub(super) fn colors_text(c: &[u32; 8], sep: &str) -> String {
 /// The user's colours (one per `COLOR_NAMES`, u32::MAX = not set), None when none is set. Re-read once a second.
 pub fn custom_colors() -> Option<[u32; 8]> {
     if let Some(own) = own::active() {
-        // colours chosen in Settings were picked for the shared style; the wallpaper's go with Caelestia wherever it is
-        return (own == Style::Caelestia).then(super::scheme::colors).filter(|c| c[0] != u32::MAX);
+        // colours chosen in Settings were picked for the shared style; wallpaper colours follow WallpaperDynamic
+        let dyn_wall = super::overrides_io::effective_palette_source(own, true) == PaletteSource::WallpaperDynamic;
+        return dyn_wall.then(super::scheme::colors).filter(|c| c[0] != u32::MAX);
     }
     if let Some(look) = windows_looks::active() {
         return look.colors.iter().any(|&v| v != u32::MAX).then_some(look.colors);
     }
-    let mut c = COLORS.get(|t| parse_colors(t.unwrap_or_default()));
-    if super::caelestia() {
+    let mut c = effective_colors();
+    if super::overrides_io::effective_palette_source(super::bar_style(), false) == PaletteSource::WallpaperDynamic {
         // colours chosen in Settings win over the wallpaper's
         for (mine, wall) in c.iter_mut().zip(super::scheme::colors()) {
             if *mine == u32::MAX { *mine = wall; }
@@ -146,10 +169,16 @@ pub fn custom_colors() -> Option<[u32; 8]> {
 }
 
 /// Sets colour `i` (COLORREF; None = back to the style's own) and tells the other WinRust windows to repaint.
+/// The colour is one `UserOverrides` field; `colors.txt` follows as a mirror an older program reads.
 pub fn try_set_custom_color(i: usize, c: Option<u32>) -> io::Result<()> {
-    let mut cur = read_colors();
-    cur[i] = c.unwrap_or(u32::MAX);
-    save_colors(cur)
+    let cur = effective_colors();
+    let next = with_color(Some(cur), i, c);
+    super::try_update_overrides(|o| o.custom_colors = next)?;
+    windows_looks::clear();
+    let _ = mirror_colors(next.unwrap_or([u32::MAX; 8]));
+    COLORS.store(next.unwrap_or([u32::MAX; 8]));
+    broadcast();
+    Ok(())
 }
 
 pub fn set_custom_color(i: usize, c: Option<u32>) {
@@ -166,15 +195,25 @@ pub fn reset_custom() {
     let _ = try_reset_custom();
 }
 
+/// Stores the colours as the one `UserOverrides` field, with `colors.txt` written after it for the
+/// programs that still read the mirror.
 pub(super) fn save_colors(c: [u32; 8]) -> io::Result<()> {
+    let next = c.iter().any(|&v| v != u32::MAX).then_some(c);
+    super::try_update_overrides(|o| o.custom_colors = next)?;
+    windows_looks::clear();
+    let _ = mirror_colors(c);
+    COLORS.store(c);
+    broadcast();
+    Ok(())
+}
+
+/// The `colors.txt` mirror: written, never read back as truth.
+fn mirror_colors(c: [u32; 8]) -> io::Result<()> {
     let text = colors_text(&c, "\n");
     let f = data_file("colors.txt").ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "ProgramData"))?;
     if !text.is_empty() || f.exists() {
         write_file("colors.txt", &text)?;
     }
-    windows_looks::clear();
-    COLORS.store(c);
-    broadcast();
     Ok(())
 }
 
@@ -184,22 +223,28 @@ pub fn icon_ink() -> u32 {
     custom_colors().filter(|_| super::atmos::current().is_none()).map(|c| c[7]).filter(|&c| c != u32::MAX).unwrap_or(pal().text)
 }
 
-/// A raised surface (a card, a tile): pure white on the light style, a step up from the base style background on dark ones
-/// so custom `bg` / `text` overrides in `colors.txt` do not tint every plugin's cards.
+/// A raised surface (a card, a tile): pure white on the light style, a step up from the background on the dark ones.
 pub fn card() -> u32 {
     if let Some(t) = super::atmos::current() { return t.surface; }
-    if style().light() { return rgb(255, 255, 255); }
-    let p = base_pal();
-    mix(p.bg, p.text, 0.06)
+    let r = super::resolved();
+    match r.card_anchor {
+        CardAnchor::PureWhite => rgb(255, 255, 255),
+        CardAnchor::MixBgText => mix(r.pal.bg, r.pal.text, 0.06),
+    }
 }
 
 /// Text and glyphs drawn on an accent fill.
 pub fn on_accent() -> u32 {
     let p = pal();
-    if matches!(style(), Style::Win11Light | Style::Win11Dark) {
+    if super::is_win11_style(super::style()) {
         return on_win11_accent(p.accent);
     }
-    if style().light() || matches!(style(), Style::Ruby | Style::Mac) || dark(p.accent) { rgb(255, 255, 255) } else { p.bg }
+    let r = super::resolved();
+    match r.on_accent {
+        OnAccentMode::AlwaysWhite => rgb(255, 255, 255),
+        OnAccentMode::AlwaysBg => p.bg,
+        OnAccentMode::Auto => if r.light || dark(p.accent) { rgb(255, 255, 255) } else { p.bg },
+    }
 }
 
 fn accent_lum(accent: u32) -> u32 {
@@ -235,7 +280,20 @@ pub(super) fn invalidate_colors() {
 
 #[cfg(test)]
 mod tests {
+    use super::super::ALL;
     use super::*;
+
+    #[test]
+    fn setting_a_colour_keeps_the_other_slots_and_clears_the_field_when_none_is_left() {
+        let first = with_color(None, 0, Some(rgb(1, 2, 3))).unwrap();
+        assert_eq!(first, [rgb(1, 2, 3), u32::MAX, u32::MAX, u32::MAX, u32::MAX, u32::MAX, u32::MAX, u32::MAX]);
+        let second = with_color(Some(first), 4, Some(rgb(250, 128, 0))).unwrap();
+        assert_eq!((second[0], second[4]), (rgb(1, 2, 3), rgb(250, 128, 0)));
+        let back = with_color(Some(second), 0, None).unwrap();
+        assert_eq!(back[0], u32::MAX);
+        assert_eq!(with_color(Some(back), 4, None), None); // nothing left: the field goes back to the preset
+        assert_eq!(with_color(None, 9, Some(rgb(1, 2, 3))), None); // no such slot
+    }
 
     #[test]
     fn only_a_picked_accent_is_too_dark_for_dark_text() {
@@ -247,45 +305,5 @@ mod tests {
         assert_eq!(on_win11_accent(rgb(0, 103, 192)), rgb(255, 255, 255));
         assert_eq!(on_win11_accent(rgb(96, 205, 255)), rgb(26, 26, 26));
         assert_eq!(on_win11_accent(rgb(217, 157, 0)), rgb(26, 26, 26));
-    }
-
-    #[test]
-    fn custom_pal_only_overrides_set_fields() {
-        let base = &PALS[0];
-
-        let mut only_bg = [u32::MAX; 8];
-        only_bg[0] = rgb(10, 20, 30);
-        let p = custom_pal(base, only_bg);
-        assert_eq!(p.bg, rgb(10, 20, 30));
-        assert_eq!(p.line, base.line);
-        assert_eq!(p.hover, base.hover);
-        assert_eq!(p.active, base.active);
-        assert_eq!(p.accent, base.accent);
-        assert_eq!(p.text, base.text);
-        assert_eq!(p.dim, base.dim);
-
-        let mut only_text = [u32::MAX; 8];
-        only_text[5] = rgb(200, 210, 220);
-        let p = custom_pal(base, only_text);
-        assert_eq!(p.bg, base.bg);
-        assert_eq!(p.line, base.line);
-        assert_eq!(p.hover, base.hover);
-        assert_eq!(p.active, base.active);
-        assert_eq!(p.accent, base.accent);
-        assert_eq!(p.text, rgb(200, 210, 220));
-        assert_eq!(p.dim, base.dim);
-
-        let mut multi = [u32::MAX; 8];
-        multi[0] = rgb(12, 24, 36);
-        multi[1] = rgb(40, 50, 60);
-        multi[4] = rgb(250, 100, 50);
-        let p = custom_pal(base, multi);
-        assert_eq!(p.bg, rgb(12, 24, 36));
-        assert_eq!(p.line, rgb(40, 50, 60));
-        assert_eq!(p.hover, base.hover);
-        assert_eq!(p.active, base.active);
-        assert_eq!(p.accent, rgb(250, 100, 50));
-        assert_eq!(p.text, base.text);
-        assert_eq!(p.dim, base.dim);
     }
 }

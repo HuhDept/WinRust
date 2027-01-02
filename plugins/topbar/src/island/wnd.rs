@@ -40,7 +40,7 @@ pub(super) unsafe fn button_at(x: i32, y: i32) -> Option<(RECT, Btn)> {
         return found;
     }
     let (w, hh, timer) = ST.with_borrow(|s| (sc(s.w.round() as i32), sc(s.h.round() as i32), s.timer_end != 0));
-    let zoom = if winrust_common::style::caelestia() { 1.0 } else { island_scale() };
+    let zoom = if winrust_common::style::resolved_bar().island_dashboard { 1.0 } else { island_scale() };
     if !has_controls(hh, zoom) {
         return None;
     }

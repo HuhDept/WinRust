@@ -12,7 +12,7 @@ pub fn init(hi: HINSTANCE) {
 }
 
 /// Starts the fade-out of the open flyout (it stays as a ghost window until the fade ends).
-pub fn close() { close_with(crate::mac(), winrust_common::motion::enabled()); }
+pub fn close() { close_with(crate::liquid_bar(), winrust_common::motion::enabled()); }
 
 fn detach_active() -> HWND {
     fold::reset();
@@ -271,7 +271,7 @@ pub(crate) fn toggle_month(cx: i32, top: i32) {
             let x = (cx - w / 2).min(mon[2] - w - sc(8)).max(mon[0] + sc(8));
             FIN.set((x, top));
             FIN_TOP.set(true);
-            let rise = if crate::mac() || !winrust_common::motion::enabled() { 0 } else { sc(14) };
+            let rise = if crate::liquid_bar() || !winrust_common::motion::enabled() { 0 } else { sc(14) };
             SetWindowPos(FH.get(), null_mut(), x, top + rise, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
             hover_calendar(FH.get());
         });

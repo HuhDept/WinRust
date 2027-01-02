@@ -1,6 +1,6 @@
-//! Optional, per-user palettes for the Normal shell. Never overwrite style.txt,
+//! Optional, per-user palettes usable on any shell style. Never overwrite style.txt,
 //! custom colours, UI font, bar geometry or an app's own style.
-use super::{Pal, Style, rgb};
+use super::{Pal, rgb};
 use std::{cell::RefCell, io, path::PathBuf, sync::{OnceLock, atomic::{AtomicU32, Ordering::Relaxed}}};
 use windows_sys::Win32::{Foundation::{HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0, WAIT_TIMEOUT},
     Storage::FileSystem::{FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE,
@@ -112,10 +112,12 @@ fn slot() -> &'static AtomicU32 {
     CONFIG.get_or_init(|| AtomicU32::new(read().pack()))
 }
 pub fn config() -> Config { Config::unpack(slot().load(Relaxed)) }
-pub fn current() -> Option<&'static Theme> {
-    let id = config().preset.checked_sub(1)?;
-    if super::style() != Style::Normal { return None; }
+fn theme_for_preset(preset: u8) -> Option<&'static Theme> {
+    let id = preset.checked_sub(1)?;
     THEMES.get(id as usize)
+}
+pub fn current() -> Option<&'static Theme> {
+    theme_for_preset(config().preset)
 }
 pub(super) fn reload() { slot().store(read().pack(), Relaxed); }
 pub fn set_config(c: Config) -> io::Result<()> {
@@ -170,6 +172,10 @@ mod tests {
         assert_eq!(Config::default().preset, 0);
         for text in ["theme=6","theme=1\ntransparency=36","grain=501","grain=-1","theme=x"] {
             assert!(Config::parse(text).is_none());
+        }
+        assert!(theme_for_preset(0).is_none());
+        for id in 1..=NAMES.len() as u8 {
+            assert!(theme_for_preset(id).is_some(), "preset {id} must resolve on any style");
         }
     }
     #[test]

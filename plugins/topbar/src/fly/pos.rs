@@ -315,9 +315,14 @@ pub(super) unsafe fn begin_state_reads(hw: HWND, k: Kind) {
 }
 
 
+/// Pure rule for `flyout_x`'s `start_left`: Start opens at the bar's left edge when `start_left`, `align_left`, or `MacDock` is active.
+pub(super) fn opens_at_left_for(k: Kind, resolved: &i18n::style::ResolvedTheme) -> bool {
+    resolved.start_left || resolved.align_left || (k == Kind::Start && resolved.layout_mode == i18n::style::BarLayoutMode::MacDock)
+}
+
 /// `flyout_x`'s `start_left` for the panel `k`: Start's button is at the bar's left end, as it always is on the Oxid dock.
 pub(super) fn opens_at_left(k: Kind) -> bool {
-    i18n::style::start_left() || i18n::style::align_left() || (k == Kind::Start && crate::mac_dock())
+    opens_at_left_for(k, &i18n::style::resolved_bar())
 }
 
 pub(super) fn flyout_x(k: Kind, w: i32, sw: i32, bar_x: i32, bar_w: i32, start_left: bool, menu_x: i32, margin: i32) -> i32 {

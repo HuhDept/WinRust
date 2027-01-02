@@ -135,6 +135,7 @@ impl Glass {
             return; // the font and the accent are one for all bars
         }
         let _ = st::save_glass(&self.cfg);
+        let _ = st::try_update_overrides(|o| sync_overrides_from_glass(&self.cfg, o));
         if self.font < 3 && st::custom_ui_font().is_some() {
             let _ = st::set_custom_ui_font("");
         } else if font_changed || appearance_changed {
@@ -231,6 +232,22 @@ impl App for Glass {
     }
 }
 
+
+/// Mirrors bar and Start options from Oxid's `GlassCfg` into shared `UserOverrides`.
+pub(crate) fn sync_overrides_from_glass(cfg: &GlassCfg, o: &mut st::UserOverrides) {
+    o.search_mode = Some(match cfg.search {
+        0 => st::SearchMode::Hidden,
+        1 => st::SearchMode::Pill,
+        _ => st::SearchMode::Icon,
+    });
+    o.float_over_fullscreen = Some(cfg.float);
+    o.dock_shelf = Some(cfg.shelf);
+    o.show_favorites = Some(cfg.favorites);
+    o.show_recent = Some(cfg.recent > 0);
+    o.show_links = Some(cfg.links != 0);
+    o.dock_reserves_space = Some(!cfg.fill);
+    o.corners = Some(if cfg.round == 0 { st::CornerMode::Square } else { st::CornerMode::Round });
+}
 
 /// Resolves whether the preview glass should be dark for the picked appearance (0 = Light, 1 = Dark, 2 = Auto).
 fn appearance_is_dark(appearance: usize, windows_light: bool) -> bool {
@@ -344,5 +361,44 @@ mod accent_tests {
         assert!(appearance_is_dark(1, true));
         assert!(appearance_is_dark(2, false));
         assert!(!appearance_is_dark(2, true));
+    }
+
+    #[test]
+    fn sync_overrides_from_glass_maps_bar_and_start_fields() {
+        let mut cfg = st::GLASS_DEFAULT;
+        cfg.search = 0;
+        cfg.float = true;
+        cfg.shelf = false;
+        cfg.favorites = false;
+        cfg.recent = 0;
+        cfg.links = 0;
+        cfg.fill = true;
+        cfg.round = 0;
+        let mut o = st::UserOverrides::default();
+        sync_overrides_from_glass(&cfg, &mut o);
+        assert_eq!(o.search_mode, Some(st::SearchMode::Hidden));
+        assert_eq!(o.float_over_fullscreen, Some(true));
+        assert_eq!(o.dock_shelf, Some(false));
+        assert_eq!(o.show_favorites, Some(false));
+        assert_eq!(o.show_recent, Some(false));
+        assert_eq!(o.show_links, Some(false));
+        assert_eq!(o.dock_reserves_space, Some(false));
+        assert_eq!(o.corners, Some(st::CornerMode::Square));
+
+        cfg.search = 1;
+        cfg.recent = 6;
+        cfg.links = st::START_LINKS_DEFAULT;
+        cfg.fill = false;
+        cfg.round = 60;
+        sync_overrides_from_glass(&cfg, &mut o);
+        assert_eq!(o.search_mode, Some(st::SearchMode::Pill));
+        assert_eq!(o.show_recent, Some(true));
+        assert_eq!(o.show_links, Some(true));
+        assert_eq!(o.dock_reserves_space, Some(true));
+        assert_eq!(o.corners, Some(st::CornerMode::Round));
+
+        cfg.search = 2;
+        sync_overrides_from_glass(&cfg, &mut o);
+        assert_eq!(o.search_mode, Some(st::SearchMode::Icon));
     }
 }

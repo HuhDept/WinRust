@@ -6,7 +6,7 @@ use crate::*;
 /// Rows whose value is picked from a list (the others act on a click). Screen modes need a second screen.
 pub(crate) fn listed(op: Op) -> bool {
     if let Op::Appearance(setting) = op { return setting.listed(); }
-    matches!(op, Op::Res | Op::Hz | Op::Orient | Op::Scale | Op::Monitor | Op::Plan | Op::PowerMode | Op::Screen | Op::Sleep | Op::Lid { .. } | Op::SaverAt | Op::OutDev | Op::InDev | Op::AppOut(_) | Op::UiLang | Op::CaelestiaMode | Op::Look(_) | Op::TransparencyOpacity(_) | Op::BarOpt(_) | Op::ExplorerOpt(_) | Op::PictureScreen | Op::PictureFit | Op::LiveScreen | Op::DnsAdapter | Op::DnsPreset | Op::IpMode)
+    matches!(op, Op::Res | Op::Hz | Op::Orient | Op::Scale | Op::Monitor | Op::Plan | Op::PowerMode | Op::Screen | Op::Sleep | Op::Lid { .. } | Op::SaverAt | Op::OutDev | Op::InDev | Op::AppOut(_) | Op::UiLang | Op::CaelestiaMode | Op::PresetOverride(_) | Op::Look(_) | Op::TransparencyOpacity(_) | Op::BarOpt(_) | Op::ExplorerOpt(_) | Op::PictureScreen | Op::PictureFit | Op::LiveScreen | Op::DnsAdapter | Op::DnsPreset | Op::IpMode)
         || (matches!(op, Op::Topology) && display::connected() > 1)
 }
 
@@ -16,6 +16,7 @@ pub(crate) fn choices(op: Op) -> Option<(Vec<String>, Option<usize>)> {
         Op::UiLang => (LANGS.iter().map(|l| l.name().to_string()).collect(), LANGS.iter().position(|l| *l == lang!())),
         Op::Look(id) => look::choices(id),
         Op::CaelestiaMode => look::caelestia::choices(),
+        Op::PresetOverride(o) => o.choices(),
         Op::Appearance(setting) => return setting.choices(),
         Op::TransparencyOpacity(part) => look::transparency::choices(part),
         Op::BarOpt(id) => topbar_opts::choices(id),
@@ -99,6 +100,7 @@ pub(crate) unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
         (Op::Look(id), _) => look::choose(id, i),
         (Op::TransparencyOpacity(part), _) => unsafe { look::transparency::choose(hwnd, part, i) },
         (Op::CaelestiaMode, _) => look::caelestia::choose(i),
+        (Op::PresetOverride(o), _) => o.choose(i),
         (Op::BarOpt(id), _) => topbar_opts::choose(hwnd, id, i),
         (Op::ExplorerOpt(0), _) => explorer_opts::choose_extension(i),
         (Op::PictureScreen, _) => backdrop::pick(i),

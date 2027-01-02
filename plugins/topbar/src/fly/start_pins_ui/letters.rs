@@ -14,10 +14,14 @@ pub(in crate::fly) struct LetterCell {
     pub(in crate::fly) enabled: bool,
 }
 
+/// Whether the A–Z letter jump grid is supported by the active Start menu layout family.
+pub(in crate::fly) fn letters_enabled_for(mode: i18n::style::StartMenuKind) -> bool {
+    matches!(mode, i18n::style::StartMenuKind::Win11 | i18n::style::StartMenuKind::Metro)
+}
+
 pub(in crate::fly) fn start_letters_active() -> bool {
     START_LETTERS.get()
-        && !crate::mac()
-        && style() != i18n::style::Style::Win7
+        && letters_enabled_for(crate::start_mode())
         && QUERY.with_borrow(|q| q.is_empty())
         && !ime::composing()
         && OPEN_PIN_GROUP.get().is_none()
@@ -316,7 +320,7 @@ mod tests {
 
     #[test]
     fn start_rects_emit_clickable_headers_and_letter_grid_jump_and_dismissal() {
-        if crate::mac() || crate::win7() {
+        if !letters_enabled_for(crate::start_mode()) {
             return;
         }
         struct Restore {

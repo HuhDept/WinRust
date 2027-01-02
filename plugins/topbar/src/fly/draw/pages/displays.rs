@@ -8,7 +8,7 @@ pub(in crate::fly::draw) unsafe fn paint_displays(
     dc: HDC, k: Kind, w: i32,
     f_txt: HFONT, _f_small: HFONT, f_glyph: HFONT, f_title: HFONT, f_semi: HFONT, f_gs: HFONT,
 ) {
-    let glass = style().glass();
+    let glass = crate::liquid_bar();
     let card = card();
     let over = OVER.get();
     let hot = |a: Act| over == Some(a);

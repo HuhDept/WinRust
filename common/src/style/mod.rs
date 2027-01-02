@@ -19,14 +19,21 @@ mod font_probe;
 mod fonts;
 mod glass;
 mod menus;
+mod overrides_codec;
+mod overrides_io;
 mod own;
 mod palette;
+pub mod presets;
+pub mod resolve;
 mod screens;
+pub mod spec;
 mod storage;
 mod themes;
 mod windows_accent;
 mod windows_looks;
 mod classic;
+#[cfg(test)]
+mod style_tests;
 pub use classic::finish;
 
 pub use aurora::{argb, argb_u8, aurora_pixels, colorref_to_rgb};
@@ -58,11 +65,24 @@ pub use menus::{
     high_contrast, menu_metrics, menu_metrics_for, menus, set_menu_theme, uxtheme_mode,
 };
 pub use own::{OwnStyle, set_own_style, tools_style, try_set_tools_style};
+pub use overrides_io::{
+    LegacySnapshot, keep_overrides_on_preset_switch, migrate_from_legacy, parse_overrides,
+    resolved, resolved_bar, serialize_overrides, try_reset_overrides_to_preset,
+    try_set_keep_overrides_on_preset_switch, try_update_overrides, user_overrides,
+};
 pub use palette::{
     BAD, COLOR_NAMES, GOOD, MAC_LIGHT, PALS, Pal, WARN, card, custom_colors, icon_ink, mix, on_accent, pal,
     reset_custom, rgb, set_custom_color, try_reset_custom, try_set_custom_color,
 };
+pub use presets::preset_for;
+pub use resolve::{ResolveContext, is_overridden, resolve, resolve_with_ctx, switch_preset_overrides};
 pub use screens::{Parts, ScreenDock, bar_screens, lend, save_screen_dock, screen_dock, screen_docks, shared_cfg, shared_parts};
+pub use spec::{
+    BackdropKind, BarLayoutMode, BarLayoutSpec, BarSurfaceKind, CardAnchor, ChromeKind, ChromeSpec,
+    CornerMode, FontSpec, IconLook, LabelCombineMode, OnAccentMode, PaletteSource, PaletteSpec,
+    ResolvedTheme, SearchMode, ShellExtras, StartLogoKind, StartMenuKind, StartMenuSpec,
+    SurfaceSpec, ThemePreset, ToolsPlacement, UserOverrides,
+};
 pub use storage::{SHARED_FILES, data_dir, data_file, is_writable, write_atomic_bytes};
 pub use themes::{Theme, reset_all, save_themes, themes, themes_from_text, themes_text};
 pub use windows_looks::{
@@ -74,7 +94,7 @@ use cache::{Cached, CachedU8, Flag, now_ms, stale};
 use corners::{invalidate_corners, square_with};
 use fonts::invalidate_fonts;
 use glass::invalidate_glass;
-use palette::{colors_text, invalidate_colors, parse_colors, read_colors, save_colors};
+use palette::{colors_text, invalidate_colors, parse_colors, save_colors};
 pub use storage::read_or_missing;
 pub(crate) use storage::{read_file, write_atomic, write_file};
 
@@ -155,7 +175,7 @@ impl Style {
     pub fn beta(self) -> bool {
         matches!(self, Style::Win98 | Style::Mac)
     }
-    /// The Windows 7 look family: the Win7 style and its dark version share the taskbar, buttons, Start menu and tools.
+    /// Legacy preset check for the Windows 7 look family; prefer `resolved()` / `resolved_bar()` capabilities.
     pub fn is_win7(self) -> bool {
         matches!(self, Style::Win7 | Style::Win7Dark)
     }
@@ -198,6 +218,7 @@ pub fn reload() {
     invalidate_colors();
     invalidate_fonts();
     invalidate_corners();
+    overrides_io::invalidate_overrides();
     reload_manual_style();
     if windows_looks::reload() {
         invalidate_colors();
@@ -220,6 +241,16 @@ pub fn caelestia() -> bool {
     bar_style() == Style::Caelestia
 }
 
+/// Whether `s` is one of the two Windows 11 appearance presets.
+pub fn is_win11_style(s: Style) -> bool {
+    s == ALL[9] || s == ALL[10]
+}
+
+/// Built-in Windows 11 light or dark palette.
+pub fn win11_pal(light: bool) -> Pal {
+    PALS[if light { 9 } else { 10 }]
+}
+
 /// The style this program shows: the shared one, unless it has its own (`set_own_style`).
 pub fn style() -> Style {
     own::active().unwrap_or_else(bar_style)
@@ -236,14 +267,8 @@ pub fn bar_style() -> Style {
 
 /// Switches this process, writes the choice and tells the other WinRust windows to repaint in it.
 pub fn try_set_style(s: Style) -> io::Result<()> {
-    let picked_caelestia = s == Style::Caelestia && !caelestia();
     write_file("style.txt", s.name())?;
-    if picked_caelestia {
-        // the style's own defaults, set once when it is picked: the user can change them afterwards
-        set_autohide_mode(AutoHide::Off);
-        set_align_left(true);
-        set_start_left(true);
-    }
+    let _ = overrides_io::on_preset_switch();
     windows_looks::clear();
     store(s);
     broadcast();
@@ -449,7 +474,7 @@ mod tests {
         for &name in SHARED_FILES {
             assert!(seen.insert(name), "duplicate shared file {name}");
         }
-        for required in ["icons.txt", "windows-looks.txt", "tray-all.txt", "alttab-monitor.txt", "style.txt", "colors.txt", "ui-font.txt"] {
+        for required in ["icons.txt", "windows-looks.txt", "tray-all.txt", "alttab-monitor.txt", "style.txt", "colors.txt", "ui-font.txt", "explorer-icon.txt", "overrides.txt"] {
             assert!(seen.contains(required), "missing shared file {required}");
         }
         assert!(ICON_SIZES.iter().all(|&v| valid_icon_size(v) == Some(v)));

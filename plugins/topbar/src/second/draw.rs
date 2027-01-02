@@ -34,7 +34,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
     let p = pal();
     if floats(hwnd) {
         crate::paint::bar_background(dc, cr); // the main dock's own, frosted look included: seen through, a plain fill showed the difference
-    } else if crate::win7() {
+    } else if crate::win7_bar_surface() {
         crate::paint::win7_layer(dc, cr); // the same Windows 7 pane as the main bar's, hairline included
     } else {
         if i18n::style::atmos::current().is_some() {
@@ -42,7 +42,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
         } else {
             fill(dc, cr, p.bg, 0);
         }
-        if crate::opt(crate::Opt::FlatBar) == 0 {
+        if crate::opt(crate::Opt::FlatBar) == 0 && i18n::style::resolved_bar().bar_surface != i18n::style::BarSurfaceKind::Solid {
             let line = match edge_of(hwnd) {
                 workarea::Edge::Top => RECT { left: 0, top: cr.bottom - 1, right: cr.right, bottom: cr.bottom },
                 workarea::Edge::Bottom => RECT { left: 0, top: 0, right: cr.right, bottom: 1 },

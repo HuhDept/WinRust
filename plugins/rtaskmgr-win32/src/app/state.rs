@@ -8,6 +8,7 @@ pub struct Ui {
     pub row_focus: bool,
     pub th: Theme,
     pub last_style: winrust_common::style::Style,
+    pub last_theme_fixed: bool,
     pub rows: Vec<Row>,
     pub sel: Option<String>,
     /// Row order held while the pointer is over the list (see `keep_order`).
@@ -47,6 +48,7 @@ impl Ui {
             row_focus: false,
             th: current_theme(true),
             last_style: winrust_common::style::style(),
+            last_theme_fixed: theme_fixed(),
             rows: vec![],
             sel: None,
             hold: None,
