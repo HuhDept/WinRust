@@ -253,6 +253,7 @@ pub(crate) fn sound_rows() -> Vec<Row> {
             rows.push(Row::Cycle(tr!("rust_settings.output_device").into(), String::new, Op::AppOut(pid)));
         }
     }
+    rows.extend(topbar_opts::mixer::sound_rows(topbar_installed()));
     push_advanced_sound_rows(&mut rows);
     rows
 }

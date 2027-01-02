@@ -259,6 +259,12 @@ pub(super) unsafe fn buttons_rows() -> Vec<Row> {
         toggle(tr!("topbar.battery_percentage"), crate::opt(Opt::NoBatteryPct) == 0, tb(|| flip(Opt::NoBatteryPct))),
         toggle(tr!("topbar.connected_device_batteries"), crate::opt(Opt::NoDeviceBattery) == 0, tb(|| flip(Opt::NoDeviceBattery))).hint(tr!("topbar.bluetooth_mice_headphones_keyboards_cont")),
         toggle(tr!("topbar.separate_volume_network_flyouts_windows"), crate::opt(Opt::ClassicFlyouts) != 0, tb(|| flip(Opt::ClassicFlyouts))).hint(tr!("topbar.volume_opens_a_compact_slider_network_op")),
+        choice(tr!("topbar.mixer_first_page"), &[
+            (0, tr!("topbar.mixer_compact").into()),
+            (1, tr!("topbar.mixer_outputs").into()),
+            (2, tr!("topbar.mixer_outputs_and_inputs").into()),
+        ], crate::opt(Opt::MixerOutputs).min(2), |v| crate::set_opt(Opt::MixerOutputs, v)).hint(tr!("topbar.mixer_first_page_hint")),
+        toggle(tr!("topbar.mixer_always_show_hidden"), crate::opt(Opt::MixerShowHidden) != 0, || flip(Opt::MixerShowHidden)).hint(tr!("topbar.mixer_always_show_hidden_hint")),
         // Windows 10's "Always show all icons" is its default, Windows 11's per-icon choices seed the list instead
         toggle(tr!("topbar.every_tray_icon_on_the_bar"), st::tray_all(), tb(|| st::set_tray_all(!st::tray_all()))),
         toggle(tr!("topbar.tray_overflow_hint"), crate::opt(Opt::NoTrayOverflowHint) == 0, tb(|| {

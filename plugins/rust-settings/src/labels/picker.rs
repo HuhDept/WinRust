@@ -6,7 +6,7 @@ use crate::*;
 /// Rows whose value is picked from a list (the others act on a click). Screen modes need a second screen.
 pub(crate) fn listed(op: Op) -> bool {
     if let Op::Appearance(setting) = op { return setting.listed(); }
-    matches!(op, Op::Res | Op::Hz | Op::Orient | Op::Scale | Op::Monitor | Op::Plan | Op::PowerMode | Op::Screen | Op::Sleep | Op::Lid { .. } | Op::SaverAt | Op::OutDev | Op::InDev | Op::AppOut(_) | Op::UiLang | Op::CaelestiaMode | Op::Look(_) | Op::TransparencyOpacity(_) | Op::BarOpt(_) | Op::ExplorerOpt(_) | Op::PictureScreen | Op::PictureFit | Op::LiveScreen | Op::DnsAdapter | Op::DnsPreset | Op::IpMode)
+    matches!(op, Op::Res | Op::Hz | Op::Orient | Op::Scale | Op::Monitor | Op::Plan | Op::PowerMode | Op::Screen | Op::Sleep | Op::Lid { .. } | Op::SaverAt | Op::OutDev | Op::InDev | Op::AppOut(_) | Op::MixerDev(_) | Op::UiLang | Op::CaelestiaMode | Op::Look(_) | Op::TransparencyOpacity(_) | Op::BarOpt(_) | Op::ExplorerOpt(_) | Op::PictureScreen | Op::PictureFit | Op::LiveScreen | Op::DnsAdapter | Op::DnsPreset | Op::IpMode)
         || (matches!(op, Op::Topology) && display::connected() > 1)
 }
 
@@ -48,6 +48,7 @@ pub(crate) fn choices(op: Op) -> Option<(Vec<String>, Option<usize>)> {
             (d.iter().map(|d| d.name.clone()).collect(), d.iter().position(|d| d.default))
         }
         Op::AppOut(pid) => audio::app_out::choices(pid),
+        Op::MixerDev(k) => topbar_opts::mixer::choices(k)?,
         Op::Plan => power::plans(),
         Op::PowerMode => power_mode::choices(),
         Op::Lid { battery, actions } => actions.choices(battery),
@@ -131,6 +132,7 @@ pub(crate) unsafe fn choose(hwnd: HWND, op: Op, i: usize) {
             }
         }
         (Op::AppOut(pid), _) if !audio::app_out::choose(pid, i) => note(tr!("rust_settings.could_not_change_the_app_s_output_device").to_string()),
+        (Op::MixerDev(k), _) => unsafe { topbar_opts::mixer::choose(hwnd, k, i) },
         (Op::Plan, _) => {
             power::set_plan(i);
             power_cache::changed(ping_page);

@@ -76,18 +76,26 @@ impl Net {
 /// The menu's items from this code on are the network's `ways`.
 pub(in crate::fly) const CTX_WAY: u8 = 10;
 
+/// From here on: what the volume mixer's menu does (`mixer/context.rs`).
+pub(in crate::fly) const CTX_SOUND: u8 = 200;
+
 /// The menu's width: more when it names adapters.
 pub(in crate::fly) fn ctx_w(items: &[(String, u8)]) -> i32 {
-    if items.iter().any(|i| i.1 >= CTX_WAY) { CTX_WIDE } else { CTX_W }
+    if items.iter().any(|i| i.1 >= CTX_SOUND) { mixer::context::width(items) } else if items.iter().any(|i| i.1 >= CTX_WAY) { CTX_WIDE } else { CTX_W }
 }
 
-/// Opens the menu of network `i` at (x, y), kept inside the panel.
+/// Opens the menu of network `i` at (x, y).
 pub(in crate::fly) unsafe fn open_ctx(i: usize, x: i32, y: i32) {
     let Some((ssid, g)) = NETS.with_borrow(|n| n.get(i).map(|n| (n.ssid.clone(), n.g))) else { return };
-    let (pw, ph) = (sc(size(Kind::Wifi).0), sc(size(Kind::Wifi).1));
-    let items = ctx_items(&ssid, &g);
+    place_ctx(Kind::Wifi, ssid, g, x, y);
+}
+
+/// Opens the menu of a network or a sound device at (x, y), kept inside the panel.
+pub(in crate::fly) unsafe fn place_ctx(k: Kind, id: String, g: GUID, x: i32, y: i32) {
+    let (pw, ph) = (sc(size(k).0), sc(size(k).1));
+    let items = ctx_items(&id, &g);
     let mh = sc(12 + CTX_ROW * items.len() as i32);
-    CTX.set(Some((ssid, g, x.min(pw - sc(ctx_w(&items)) - sc(8)).max(sc(8)), y.min(ph - mh - sc(8)).max(sc(8)), now_ms())));
+    CTX.set(Some((id, g, x.min(pw - sc(ctx_w(&items)) - sc(8)).max(sc(8)), y.min(ph - mh - sc(8)).max(sc(8)), now_ms())));
 }
 
 /// Joins network `i` with the adapter `way` of its `ways`: at once when that adapter has it saved or it is open, else by

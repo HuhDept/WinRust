@@ -29,11 +29,11 @@ thread_local! {
     static SAVED_SCROLL: Cell<i32> = const { Cell::new(0) };
     static WRITE: RefCell<Option<Receiver<bool>>> = const { RefCell::new(None) };
     static FAILED: Cell<bool> = const { Cell::new(false) };
-    static LAST: RefCell<[Vec<Endpoint>; 2]> = const { RefCell::new([Vec::new(), Vec::new()]) }; // the outputs and inputs as read last
+    pub(super) static LAST: RefCell<[Vec<Endpoint>; 2]> = const { RefCell::new([Vec::new(), Vec::new()]) }; // the outputs and inputs as read last
     static HOLD: Cell<usize> = const { Cell::new(0) }; // rows a page keeps room for until its own are there
 }
 
-fn slot(page: Page) -> Option<usize> {
+pub(super) fn slot(page: Page) -> Option<usize> {
     match page { Page::Output => Some(0), Page::Input => Some(1), _ => None }
 }
 
@@ -44,6 +44,7 @@ pub(super) fn room() -> usize {
 }
 
 pub(super) fn reset() {
+    hidden::reset();
     PAGE.set(Page::Apps);
     LIST.set(Snapshot::default());
     CONFIRM.set(None);
@@ -96,21 +97,42 @@ fn read(page: Page, app: Option<&MixerApp>) -> Option<Snapshot> {
     Some(Snapshot { rows: rows(devices, page.route(), selected.as_deref()), failed: false })
 }
 
+/// The outputs and inputs the first page lists, in the order of their tabs.
+pub(super) fn read_lists(wanted: [bool; 2]) -> [Option<Vec<Endpoint>>; 2] {
+    let list = |wanted: bool, page| wanted.then(|| read(page, None)).flatten().map(|s| s.rows);
+    [list(wanted[0], Page::Output), list(wanted[1], Page::Input)]
+}
+
 pub(super) fn reader() -> impl FnOnce() -> MixerSnapshot + Send + 'static {
     let page = PAGE.get();
+    let wanted = first::wanted(page);
     let app = page.app();
     move || {
         let snapshot = read(page, app.as_ref()).unwrap_or_else(|| Snapshot { failed: true, rows: vec![] });
-        MixerSnapshot { apps: vec![], new_icons: vec![], devices: Some(snapshot) }
+        MixerSnapshot { apps: vec![], new_icons: vec![], devices: Some(snapshot), lists: read_lists(wanted) }
     }
 }
 
-pub(super) fn install(list: Snapshot) {
+/// The rows again after a device was hidden or shown: nothing is read for that.
+pub(super) fn relist() {
+    if let Some(i) = slot(PAGE.get()) {
+        let known = LAST.with_borrow(|l| l[i].clone());
+        LIST.with_borrow_mut(|l| l.rows = hidden::listed(known));
+    }
+    MIXER_SCROLL.set(clamp_scroll(MIXER_SCROLL.get(), current_metrics().max_scroll));
+    unsafe {
+        resize_state_panel(FH.get(), Kind::Mixer);
+        InvalidateRect(FH.get(), null(), 0);
+    }
+}
+
+pub(super) fn install(mut list: Snapshot) {
     if let Some(id) = CONFIRM.get()
         && !list.rows.iter().any(|d| key(d) == id && d.default && d.state == EndpointState::Active) {
             CONFIRM.set(None);
         }
     if let Some(i) = slot(PAGE.get()).filter(|_| !list.failed) { LAST.with_borrow_mut(|l| l[i].clone_from(&list.rows)); }
+    list.rows = hidden::listed(list.rows);
     LIST.with_borrow(|old| {
         let selected=|s:&Snapshot| s.rows.iter().find(|d| d.default).map(key);
         if selected(&list).is_some() && selected(&list)!=selected(old) { MIXER_SCROLL.set(0); }
@@ -128,7 +150,7 @@ pub(super) unsafe fn switch(page: Page) {
     // the devices as they were last: the new list takes their place, and the panel seldom changes its size
     let known = slot(page).map_or_else(Vec::new, |i| LAST.with_borrow(|l| l[i].clone()));
     MIXER_READY.set(!known.is_empty() || page == Page::Apps && MIXER_APPS.with_borrow(|a| !a.is_empty()));
-    LIST.set(Snapshot { rows: known, failed: false });
+    LIST.set(Snapshot { rows: hidden::listed(known), failed: false });
     CONFIRM.set(None);
     FAILED.set(false);
     OVER.set(None);
@@ -138,10 +160,12 @@ pub(super) unsafe fn switch(page: Page) {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::fly) enum Change { Choose, Enable, Disable }
+pub(in crate::fly) enum Change { Choose, Enable, Disable, Show }
 
+/// The row's button. A hidden device that is shown for now has the way back there.
 pub(in crate::fly) fn toggle(d: &Endpoint) -> Option<Change> {
     match d.state {
+        _ if hidden::is(d) => Some(Change::Show),
         EndpointState::Active => Some(Change::Disable),
         EndpointState::Disabled => Some(Change::Enable),
         _ => None,
@@ -172,6 +196,7 @@ fn apply(page: Page, app: Option<MixerApp>, dev: Endpoint, action: Change) -> bo
         }
         Change::Choose => core_audio::set_default(&dev.id),
         Change::Enable | Change::Disable => core_audio::set_enabled(&dev.id, action == Change::Enable),
+        Change::Show => false, // `change` is done with it
     }
 }
 
@@ -180,10 +205,25 @@ pub(super) fn change(id: u64, action: Change) {
     let page = PAGE.get();
     let Some(dev) = LIST.with_borrow(|s| s.rows.iter().find(|d| key(d) == id).cloned()) else { return };
     if page == Page::Apps || !allowed(page, &dev, action) { return; }
+    if action == Change::Show {
+        CONFIRM.set(None);
+        hidden::set(&dev.id, false);
+        relist();
+        return;
+    }
     if action == Change::Disable && dev.default && CONFIRM.take() != Some(id) {
         CONFIRM.set(Some(id));
         return;
     }
+    write(page, dev, action);
+}
+
+/// One of the devices listed above the tabs, whatever the page under them: `page` is the one of its own.
+pub(super) fn choose_on(page: Page, dev: Endpoint) {
+    if !busy() && allowed(page, &dev, Change::Choose) { write(page, dev, Change::Choose); }
+}
+
+fn write(page: Page, dev: Endpoint, action: Change) {
     CONFIRM.set(None);
     FAILED.set(false);
     let app = page.app();
@@ -300,7 +340,7 @@ mod tests {
             }
             for (i, (a, action)) in rs.iter().enumerate() {
                 if !matches!(action, Act::Endpoint(..)) { continue; }
-                assert!(a.top >= sc(APPS_CARD_TOP) && a.bottom <= sc(APPS_CARD_TOP + current_metrics().apps_h));
+                assert!(a.top >= sc(apps_card_top()) && a.bottom <= sc(apps_card_top() + current_metrics().apps_h));
                 for (b, _) in &rs[i + 1..] {
                     assert!(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top);
                 }

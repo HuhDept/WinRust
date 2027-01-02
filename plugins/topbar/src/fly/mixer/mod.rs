@@ -5,6 +5,8 @@ mod audio;
 pub(in crate::fly) mod context;
 mod rename;
 pub(in crate::fly) mod devices;
+pub(crate) mod hidden;
+pub(in crate::fly) mod first;
 pub(in crate::fly) mod labels;
 mod layout;
 mod meta;
@@ -12,8 +14,8 @@ mod writer;
 
 pub(in crate::fly) use audio::MixerApp;
 pub(in crate::fly) use layout::{
-    APPS_CARD_TOP, MASTER_CARD_H, MASTER_OUT_H, MASTER_TOP,
-    app_row_y, app_slide_rect, clamp_scroll, current_metrics, mixer_rects, mixer_size,
+    APPS_LABEL_TOP, MASTER_CARD_H, MASTER_OUT_H, MASTER_TOP,
+    app_row_y, apps_card_top, app_slide_rect, clamp_scroll, current_metrics, mixer_rects, mixer_size,
     scrollbar_thumb,
 };
 pub(crate) use ahead::prefetch;
@@ -23,6 +25,7 @@ use super::*;
 
 pub(in crate::fly) struct MixerSnapshot {
     devices: Option<devices::Snapshot>,
+    lists: [Option<Vec<winrust_common::audio::Endpoint>>; 2], // the outputs and inputs the first page lists
     pub apps: Vec<MixerApp>,
     pub new_icons: Vec<(String, isize)>,
 }
@@ -121,6 +124,9 @@ pub(in crate::fly) fn deliver(generation: u64) -> bool {
 }
 
 fn absorb(mut snap: MixerSnapshot) {
+    for (i, list) in std::mem::take(&mut snap.lists).into_iter().enumerate() {
+        if let Some(list) = list { devices::LAST.with_borrow_mut(|l| l[i] = list); }
+    }
     if let Some(list) = snap.devices.take() {
         devices::install(list);
         MIXER_READY.set(true);
@@ -161,12 +167,13 @@ pub(in crate::fly) fn start_read(generation: u64, wake: impl FnOnce() + Send + '
         return;
     }
     let known: HashSet<String> = MIXER_ICONS.with_borrow(|m| m.keys().cloned().collect());
+    let wanted = first::lists();
     MIXER_READ.with_borrow_mut(|slot| {
         slot.start(
             generation,
             move || {
                 let (apps, new_icons) = audio::read_snapshot(&known);
-                MixerSnapshot { apps, new_icons, devices: None }
+                MixerSnapshot { apps, new_icons, devices: None, lists: devices::read_lists(wanted) }
             },
             wake,
         );
@@ -221,6 +228,8 @@ pub(in crate::fly) unsafe fn handle_act(a: Act, rect: RECT, x: i32) -> bool {
         Act::Endpoint(id, change) => { devices::change(id, change); true }
         Act::MixerBack => { on_escape(); true }
         Act::MixerOutputs => { devices::switch(devices::Page::Output); true }
+        Act::MixerDevice(id) => { first::choose(id); true }
+        Act::Ctx(item) if FLY.get() == Some(Kind::Mixer) => { context::run(item); true }
         Act::AppMute(id) => {
             let next = MIXER_APPS.with_borrow_mut(|apps| {
                 let a = apps.iter_mut().find(|a| a.id == id)?;
@@ -328,6 +337,7 @@ mod tests {
                     42,
                     || MixerSnapshot {
                         devices: None,
+                        lists: [None, None],
                         apps: vec![MixerApp { id: 9, pids: vec![9], name: "OldDeviceApp".into(), exe: String::new(), vol: 50, muted: false }],
                         new_icons: Vec::new(),
                     },
@@ -348,7 +358,7 @@ mod tests {
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
             while std::time::Instant::now() < deadline {
                 assert!(!deliver(42), "stale pre-switch snapshot must never be delivered");
-                if MIXER_READ.with_borrow_mut(|slot| slot.start(42, || MixerSnapshot { apps: Vec::new(), new_icons: Vec::new(), devices: None }, || {})) {
+                if MIXER_READ.with_borrow_mut(|slot| slot.start(42, || MixerSnapshot { apps: Vec::new(), new_icons: Vec::new(), devices: None, lists: [None, None] }, || {})) {
                     break;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(5));

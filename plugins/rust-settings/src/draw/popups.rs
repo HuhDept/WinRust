@@ -22,6 +22,7 @@ pub(super) unsafe fn paint_bar(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32) {
             let ask = match pr {
                 Prompt::HotName => tr!("rust_settings.hotspot_network_name_up_to_32_bytes").into(),
                 Prompt::HotPass => tr!("rust_settings.new_hotspot_password_8_63_ascii_characte").into(),
+                Prompt::DeviceName(_, listed, _) => trf!("rust_settings.mixer_new_name_for", listed),
                 Prompt::NightSchedule => tr!("rust_settings.night_light_times_hh_mm_hh_mm_empty_off").into(),
                 Prompt::Ssid => tr!("rust_settings.hidden_network_name").into(),
                 Prompt::Proxy(false) => tr!("rust_settings.proxy_host_port_empty_remove").into(),

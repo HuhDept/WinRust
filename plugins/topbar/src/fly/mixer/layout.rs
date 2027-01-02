@@ -1,7 +1,7 @@
 //! Pure layout geometry, scroll clamping, and hit-test rects for the Volume Mixer flyout.
 
 use super::super::*;
-use super::devices::{self, Page, Change, PAGE};
+use super::{devices::{self, Change, Page, PAGE}, first};
 use winrust_common::audio::EndpointState;
 
 pub(in crate::fly) const MIXER_W: i32 = 360;
@@ -17,6 +17,8 @@ pub(in crate::fly) const EMPTY_APPS_H: i32 = 64;
 pub(in crate::fly) const MAX_VISIBLE_APPS: usize = 5;
 pub(in crate::fly) const FOOT_GAP: i32 = 8;
 pub(in crate::fly) const FOOT_H: i32 = 44;
+/// The panel with one app row.
+pub(super) const LEAST_H: i32 = APPS_CARD_TOP + APP_ROW_H + APPS_PAD * 2 + FOOT_GAP + FOOT_H;
 
 /// Logical vertical layout of the Volume Mixer panel for `app_count` apps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,9 +55,16 @@ pub(in crate::fly) fn available_logical_h() -> i32 {
     (room as f32 / scale).floor() as i32
 }
 
-/// Current metrics for the live mixer app list.
+/// Current metrics for the live mixer app list, below the devices listed above it.
 pub(in crate::fly) fn current_metrics() -> MixerMetrics {
-    mixer_metrics(devices::room(), available_logical_h())
+    let (room, extra) = (available_logical_h(), first::above_h());
+    let m = mixer_metrics(devices::room(), if room > 0 { (room - extra).max(1) } else { 0 });
+    MixerMetrics { panel_h: m.panel_h + extra, ..m }
+}
+
+/// Where the card with the apps or devices starts.
+pub(in crate::fly) fn apps_card_top() -> i32 {
+    APPS_CARD_TOP + first::above_h()
 }
 
 pub(in crate::fly) fn mixer_size() -> (i32, i32) {
@@ -87,7 +96,7 @@ pub(in crate::fly) fn app_slide_rect(max_scroll: i32) -> RECT {
 
 /// Logical `(top, bottom)` of app row `index` at `scroll`.
 pub(in crate::fly) fn app_row_y(index: usize, scroll: i32) -> (i32, i32) {
-    let top = APPS_CARD_TOP + APPS_PAD + index as i32 * APP_ROW_H - scroll;
+    let top = apps_card_top() + APPS_PAD + index as i32 * APP_ROW_H - scroll;
     (top, top + APP_ROW_H)
 }
 
@@ -109,19 +118,27 @@ pub(in crate::fly) fn mixer_rects() -> Vec<(RECT, Act)> {
         v.push((r(w - 46, 13, w - 14, 45), Act::MixerBack));
     }
     let out_top = MASTER_TOP + 4;
-    v.push((r(22, out_top, w - 22, out_top + MASTER_OUT_H), Act::MixerOutputs));
-    let mv_top = out_top + MASTER_OUT_H + 2;
+    let lists = first::listed();
+    let (extra, above) = first::heights(&lists);
+    if lists[0].is_empty() { v.push((r(22, out_top, w - 22, out_top + MASTER_OUT_H), Act::MixerOutputs)); }
+    for (list, top) in lists.iter().zip([out_top, APPS_LABEL_TOP + extra + first::INPUTS_PAD]) {
+        for (i, d) in list.iter().enumerate() {
+            let top = top + i as i32 * MASTER_OUT_H;
+            v.push((r(22, top, w - 22, top + MASTER_OUT_H), Act::MixerDevice(devices::key(d))));
+        }
+    }
+    let mv_top = out_top + extra + MASTER_OUT_H + 2;
     v.push((r(22, mv_top + 1, 58, mv_top + 39), Act::Mute));
     v.push((r(60, mv_top, w - 22, mv_top + 40), Act::VolSlide));
 
-    let vp_top = APPS_CARD_TOP;
-    let vp_bot = APPS_CARD_TOP + m.apps_h;
+    let vp_top = APPS_CARD_TOP + above;
+    let vp_bot = vp_top + m.apps_h;
     let scroll = clamp_scroll(super::MIXER_SCROLL.get(), m.max_scroll);
     let pad_r = if m.max_scroll > 0 { 26 } else { 22 };
     if m.apps_h > 0 {
         for (i, tab) in [Page::Apps, Page::Output, Page::Input].into_iter().enumerate() {
             let x = 16 + i as i32 * 110;
-            v.push((r(x, APPS_LABEL_TOP, x + 108, APPS_LABEL_TOP + 32), Act::MixerPage(tab)));
+            v.push((r(x, APPS_LABEL_TOP + above, x + 108, APPS_LABEL_TOP + above + 32), Act::MixerPage(tab)));
         }
     }
     if h > FOOT_H {

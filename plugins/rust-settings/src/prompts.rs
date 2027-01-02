@@ -28,6 +28,7 @@ pub(super) unsafe fn open_prompt(hwnd: HWND, pr: Prompt) {
             Prompt::EapUser(_) => 64,
             Prompt::HotName => 32,
             Prompt::HotPass => 63,
+            Prompt::DeviceName(..) => winrust_common::audio::name::LIMIT,
             _ => 128,
         };
         let mut rc: RECT = std::mem::zeroed();
@@ -41,7 +42,7 @@ pub(super) unsafe fn open_prompt(hwnd: HWND, pr: Prompt) {
         }
         SendMessageW(ed, WM_SETFONT, font as usize, 0);
         SendMessageW(ed, EM_LIMITTEXT, limit, 0);
-        if let Prompt::Dns(prefill) | Prompt::Ipv4(prefill) = &pr
+        if let Prompt::Dns(prefill) | Prompt::Ipv4(prefill) | Prompt::DeviceName(_, _, prefill) = &pr
             && !prefill.is_empty() {
                 SetWindowTextW(ed, wide(prefill).as_ptr());
                 SendMessageW(ed, EM_SETSEL, 0, -1);
@@ -165,6 +166,16 @@ pub(super) unsafe fn submit_prompt(hwnd: HWND) {
             }
             Some(Prompt::NightSchedule) => match ext::submit_schedule(&s) { Ok(()) => { close_prompt(hwnd); refresh_page(hwnd); } Err(m) => APP.with_borrow_mut(|a| (a.prompt, a.msg) = (Some(Prompt::NightSchedule), Some(m))) },
             Some(Prompt::CtxCustom) => match menu::custom_ui::submit_custom(&s) { Ok(m) => { close_prompt(hwnd); APP.with_borrow_mut(|a| a.msg = Some(m)); refresh_page(hwnd); } Err(m) => APP.with_borrow_mut(|a| (a.prompt, a.msg) = (Some(Prompt::CtxCustom), Some(m))) },
+            Some(Prompt::DeviceName(id, listed, old)) => match topbar_opts::mixer::rename(&id, &old, &s) {
+                Ok(()) => {
+                    close_prompt(hwnd);
+                    refresh_page(hwnd);
+                }
+                Err(m) => {
+                    APP.with_borrow_mut(|a| (a.prompt, a.msg) = (Some(Prompt::DeviceName(id, listed, old)), Some(m)));
+                    SendMessageW(ed as HWND, EM_SETSEL, 0, -1);
+                }
+            },
             Some(Prompt::Dns(prefill)) => match net::dns::submit_custom(&s) {
                 Ok(msg) => {
                     close_prompt(hwnd);

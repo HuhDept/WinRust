@@ -116,6 +116,7 @@ pub(crate) enum Op {
     OutDev, // playback device
     InDev,  // recording device
     AppOut(u32), // the playback device of one app (its process)
+    MixerDev(u64), // a sound device of the bar's volume mixer, see topbar_opts::mixer
     Night,  // night-light switch
     NightSchedule, // the times Night Light turns on and off
     Proxy,  // asks for the proxy address
@@ -196,6 +197,8 @@ pub(crate) enum Prompt {
     /// The mobile hotspot's network name / password.
     HotName,
     HotPass,
+    /// A new name for a sound device: its ID, its whole name in the lists, and the part of it that can be changed.
+    DeviceName(String, String, String),
     /// The Night Light schedule: "HH:MM-HH:MM", empty turns it off.
     NightSchedule,
     /// Custom DNS servers for the selected adapter (prefill text).

@@ -151,7 +151,7 @@ pub(crate) unsafe fn output_menu(back: bool) {
 /// The sound outputs to pick from, optionally returning to `back` (`Kind::Quick`, `Kind::Volume`, or `Kind::Mixer`) once chosen.
 pub(in crate::fly) unsafe fn output_menu_returning(back: Option<Kind>) {
     use winrust_common::audio;
-    let devices = audio::devices(false);
+    let devices = crate::fly::hidden_sound::offered(audio::devices(false));
     if devices.is_empty() {
         let msg = tr!("topbar.no_audio_outputs_available");
         MessageBoxW(FH.get(), wide(msg).as_ptr(), wide(output_title()).as_ptr(), MB_OK | MB_ICONINFORMATION);

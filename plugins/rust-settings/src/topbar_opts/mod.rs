@@ -7,7 +7,7 @@ use std::path::PathBuf;
 pub(crate) mod barmenu_ui; pub(crate) mod cards; pub(crate) mod editors;
 pub(crate) mod position_ui; pub(crate) mod preview; mod preview_buttons;
 pub(crate) mod enhancements; pub(crate) mod tiler; pub(crate) mod sections;
-mod sections_more; mod start_icon; mod motion_opts;
+mod sections_more; mod start_icon; mod motion_opts; pub(crate) mod mixer;
 
 pub(crate) use cards::{card_at, card_count, card_rect, click_card, close_view, go_cards, home_max_scroll, is_home, open_view, page_title, paint_home, refresh_index, subtitle, with_index};
 
@@ -88,6 +88,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (117, "topbar-icon-hover.txt", false), // icons in the center grow under the pointer
     (125, "topbar-show-desktop-button.txt", false), // show-desktop strip on styles without Win7's own
     (126, "topbar-start-win7.txt", false), // 1: Start uses the two-column Windows 7 layout in any style (#5349)
+    (128, "topbar-mixer-show-hidden.txt", false), // 1: the volume mixer lists the devices hidden from it, gray
 ];
 fn appdata_dir() -> Option<PathBuf> { std::env::var_os("APPDATA").map(PathBuf::from) }
 fn read_opt_in(dir: &std::path::Path, name: &str) -> Option<u32> {
@@ -344,7 +345,7 @@ mod tests {
         assert_eq!(cards::grid_cols(460), 2);
         assert_eq!(cards::grid_cols(680), 2);
         assert_eq!(cards::grid_cols(860), 2);
-        assert_eq!(card_count(), 9);
+        assert_eq!(card_count(), 10);
     }
 
     #[test]

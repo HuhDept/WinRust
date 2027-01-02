@@ -12,10 +12,11 @@ pub(crate) fn prefetch() {
     NEXT.with_borrow_mut(|next| {
         if next.is_some() { return; }
         let known: HashSet<String> = MIXER_ICONS.with_borrow(|m| m.keys().cloned().collect());
+        let wanted = first::lists();
         let (tx, rx) = channel();
         let read = move || {
             let (apps, new_icons) = audio::read_snapshot(&known);
-            let _ = tx.send(MixerSnapshot { apps, new_icons, devices: None });
+            let _ = tx.send(MixerSnapshot { apps, new_icons, devices: None, lists: devices::read_lists(wanted) });
         };
         if crate::shared::spawn(read) { *next = Some(rx); }
     });
@@ -36,7 +37,7 @@ fn the_panel_opens_with_the_list_that_was_read_ahead() {
     let app = |id| MixerApp { id, pids: vec![], name: format!("app {id}"), exe: String::new(), vol: 50, muted: false };
     let read = |ids: &[u64]| {
         let (tx, rx) = channel();
-        let _ = tx.send(MixerSnapshot { apps: ids.iter().map(|&i| app(i)).collect(), new_icons: vec![], devices: None });
+        let _ = tx.send(MixerSnapshot { apps: ids.iter().map(|&i| app(i)).collect(), new_icons: vec![], devices: None, lists: [None, None] });
         NEXT.set(Some(rx));
     };
     read(&[1, 2, 3]);

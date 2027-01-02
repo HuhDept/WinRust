@@ -9,6 +9,7 @@ pub(super) fn rows_for(view: super::cards::TopbarView) -> Vec<Row> {
         V::Enhancements => super::enhancements::rows(),
         V::Buttons => buttons_rows(),
         V::Windows => windows_rows(),
+        V::Mixer => super::mixer::rows(),
         V::Shots => shot_rows(),
         V::Clock => clock_rows(),
         V::More => more_rows(),
