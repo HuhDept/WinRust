@@ -76,8 +76,8 @@ impl AppEntry {
         Self { aliases: winrust_common::apps::system_aliases(&path_str), name, lower, initials, pinyin, path, path_str, path_folded, is_store, is_group, loose, pin_search: false, program: String::new(), group }
     }
 
-    /// A search-only pin does not extend Start's existing administrator eligibility.
-    pub(super) fn admin_eligible(&self) -> bool { !self.pin_search }
+    /// A search-only pin does not extend Start's existing administrator eligibility; a setting is no program.
+    pub(super) fn admin_eligible(&self) -> bool { !self.pin_search && setting_rows::line(&self.path_str).is_none() }
 
     /// Whether this entry's path is `folded`, a path lower-cased with `to_lowercase`, without allocating.
     pub(super) fn path_is(&self, folded: &str) -> bool {
@@ -155,6 +155,7 @@ mod layout;
 mod loader;
 mod pins_io;
 mod search_pins;
+pub(in crate::fly) mod setting_rows;
 #[cfg(test)]
 mod start_tests;
 

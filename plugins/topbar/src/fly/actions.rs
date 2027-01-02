@@ -95,6 +95,10 @@ pub(super) unsafe fn launch(i: usize) -> bool {
         InvalidateRect(FH.get(), null(), 0);
         return false; // the panel stays
     }
+    if let Some(line) = start::setting_rows::line(&app.path_str) {
+        actions_panel::launch_after_dismiss(|| { AllowSetForegroundWindow(u32::MAX); }, close_now, || { winrust_common::settings::index::open(line); });
+        return true;
+    }
     note_windows_recent_launch(&app);
     if app.is_store {
         bump_name(&app.name); // open() counts only .lnk files

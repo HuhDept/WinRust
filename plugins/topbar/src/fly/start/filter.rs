@@ -196,7 +196,7 @@ pub(super) fn search(apps: &[AppEntry], q: &str, uses: impl Fn(&str) -> u32) -> 
     let mut v: Vec<(u8, u32, u8, usize)> = apps
         .iter()
         .enumerate()
-        .filter(|(_, a)| !a.is_group)
+        .filter(|(_, a)| !a.is_group && super::setting_rows::line(&a.path_str).is_none())
         .filter_map(|(i, a)| {
             // a Chinese name's pinyin (full and initials) matches after its own letters
             let s = score_query(&a.lower, &a.initials, &query)
@@ -220,6 +220,7 @@ pub(super) fn search(apps: &[AppEntry], q: &str, uses: impl Fn(&str) -> u32) -> 
             None => row += 1,
         }
     }
+    found.extend(super::setting_rows::rows(apps, q)); // after every app
     found
 }
 

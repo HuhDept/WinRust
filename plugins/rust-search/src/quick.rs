@@ -125,22 +125,8 @@ fn answers_direct<F: FnOnce() -> Vec<(u32, String)>>(q: &str, mods: &[Mod], proc
 
 /// Rows of single settings of WinRust Settings, by name; also when they are typed in the wrong keyboard layout.
 pub fn settings(q: &str) -> Vec<String> {
-    use winrust_common::{search::flip_layout, settings::index};
-    if !long_enough(q) {
-        return vec![];
-    }
-    let list = index::load(winrust_common::lang!());
-    let mut found = index::find(list.clone(), q, 3);
-    if found.is_empty() {
-        found = index::find(list, &flip_layout(q), 3);
-    }
-    found.iter().map(setting_row).collect()
-}
-
-/// Three characters, or two of a script that writes a word with them (Chinese, Japanese, Korean).
-fn long_enough(q: &str) -> bool {
-    let n = q.trim().chars().count();
-    n > 2 || n == 2 && q.trim().chars().all(|c| c >= '\u{2e80}')
+    use winrust_common::settings::index;
+    index::answers(index::load(winrust_common::lang!()), q, 3).iter().map(setting_row).collect()
 }
 
 fn setting_row(e: &winrust_common::settings::index::Entry) -> String {
@@ -349,7 +335,6 @@ mod tests {
         let (title, sub, _, act) = split(&r).unwrap();
         assert_eq!((title, sub), ("Night light", "Display  ·  Colour"));
         assert_eq!(act.strip_prefix(SETTING).and_then(Entry::parse), Some(e));
-        assert!(["son", "声音", "звук"].into_iter().all(long_enough) && ![" so ", "зв", "声", ""].into_iter().any(long_enough));
     }
 
     #[test]

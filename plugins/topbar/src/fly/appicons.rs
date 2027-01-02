@@ -104,7 +104,7 @@ pub(super) fn enqueue_missing_icons() {
     let apps = lock_apps();
     let pin_paths: Vec<Vec<u16>> = lock_pins().all_paths().into_iter().map(wide).collect();
     ICONS.with_borrow_mut(|m| {
-        for a in apps.iter().filter(|a| !a.is_group) {
+        for a in apps.iter().filter(|a| !a.is_group && start::setting_rows::line(&a.path_str).is_none()) {
             if !m.contains_key(&a.path) {
                 enqueue_icon(a.path.clone(), px, false);
             }

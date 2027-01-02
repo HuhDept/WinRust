@@ -95,7 +95,7 @@ fn favorites_now() -> Vec<usize> {
     let mut used: Vec<(u32, usize)> = apps
         .iter()
         .enumerate()
-        .filter(|(i, a)| i18n::style::glass_cfg().mostused && !a.is_group && !v.contains(i))
+        .filter(|(i, a)| i18n::style::glass_cfg().mostused && !a.is_group && super::setting_rows::line(&a.path_str).is_none() && !v.contains(i))
         .map(|(i, a)| (crate::uses(&stem(a)), i))
         .filter(|(n, _)| *n > 0)
         .collect();
