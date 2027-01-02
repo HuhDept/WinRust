@@ -529,3 +529,6 @@
 "rust_explorer.quick_cloud_storage" = "クラウドストレージ"
 "rust_explorer.folder_options" = "フォルダー オプション"
 "rust_explorer.more_actions" = "その他の操作"
+"rust_explorer.search_box_position" = "検索ボックスの位置"
+"rust_explorer.bottom_status_bar" = "下部のステータス バー"
+"rust_explorer.top_address_bar" = "上部のアドレス バー"

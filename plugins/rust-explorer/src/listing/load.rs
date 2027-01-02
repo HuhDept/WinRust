@@ -67,8 +67,13 @@ fn load_with(h: HWND, dir: PathBuf, ready: Option<Ready>) {
             apply_folder_view(folder_view.1, folder_view.0);
         }
         if moved { remember_scroll(); }
+        let was_search = ui::searching() && !ui::recent();
+        unsafe { ui::status_cancel_live_search(h); }
         clear_search_live();
         ui::set_search(None); // a folder again: the pill shows its path, and rows group again
+        if was_search && !unsafe { ui::status_typed_query() }.is_empty() {
+            unsafe { ui::status_sync_folder(true); }
+        }
         ui::place_edit(ST.with_borrow(|st| st.tab));
     }
     let rows = match ready {
@@ -104,8 +109,13 @@ fn show(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTime>, rows: Vec<Ro
     SORT_COL.store(sort.0, Relaxed);
     SORT_ASC.store(sort.1, Relaxed);
     remember_scroll();
+    let was_search = ui::searching() && !ui::recent();
+    unsafe { ui::status_cancel_live_search(h); }
     clear_search_live();
     ui::set_search(None);
+    if was_search && !unsafe { ui::status_typed_query() }.is_empty() {
+        unsafe { ui::status_sync_folder(true); }
+    }
     ui::place_edit(ST.with_borrow(|st| st.tab));
     let (thumbs, size) = folders::for_dir(&dir).1; // each folder has its own view
     apply_folder_view(size, thumbs);
@@ -224,7 +234,10 @@ pub(super) fn load_rows(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTim
         if !network_refresh { maybe_auto_calc_folder_sizes(h, &dir); }
         if !network_refresh && SORT_COL.load(Relaxed) == sort_extra::DURATION_COL { sort_extra::ensure_durations(h); }
         details::refresh(); // a new folder or a new selection: the details pane follows
-        unsafe { ui::status_dirty(h) }; // and so does the item count
+        unsafe {
+            ui::status_sync_folder(!same);
+            ui::status_dirty(h); // and so does the item count
+        }
     }
 }
 

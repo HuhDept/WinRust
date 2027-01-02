@@ -23,7 +23,7 @@ pub unsafe fn paint_status(h: HWND) {
     let dc = FRAME.with(|f| f.get(wdc, cr.right, cr.bottom));
     if dc.is_null() { EndPaint(h, &ps); return; }
     // The window paints the left margin. The list and its header paint the right one, before the scrollbar.
-    let (top, bottom) = (chrome_height(cr.right), cr.bottom - sc(STATUS_H));
+    let (top, bottom) = (chrome_height(cr.right), cr.bottom - sc(status_h()));
     let nav = NAVWND.get() as HWND;
     let mut nw = if cr.right > sc(760) { sc(clamp_nav_w(nav_w_vis().round() as i32, cr.right, SCALE.get())) } else { 0 };
     if !nav.is_null() {
@@ -53,8 +53,12 @@ pub unsafe fn paint_status(h: HWND) {
         }
         BitBlt(wdc, nw, top, right - nw, bottom - top, dc, nw, top, SRCCOPY);
     }
+    if !status_window().is_null() {
+        EndPaint(h, &ps);
+        return;
+    }
 
-    let strip = rc(0, cr.bottom - sc(STATUS_H), cr.right, cr.bottom);
+    let strip = rc(0, cr.bottom - sc(status_h()), cr.right, cr.bottom);
     let bg = CreateSolidBrush(pal().bg);
     FillRect(dc, &strip, bg);
     DeleteObject(bg);
@@ -76,23 +80,7 @@ pub unsafe fn paint_status(h: HWND) {
         })
     });
     if let Some((n, sel, bytes, drives)) = snap {
-        let selected = |s: usize| trf!("rust_explorer.selected", s);
-        let left = match (sel, bytes) {
-            (0, _) => items_text(n),
-            (s, 0) => format!("{}  \u{00B7}  {}", items_text(n), selected(s)),
-            (s, b) => format!("{}  \u{00B7}  {}  \u{00B7}  {}", items_text(n), selected(s), size_text(b)),
-        };
-        let left = crate::jobs::status_text().unwrap_or(left); // a copy, packing or unpacking in progress
-        let by = [
-            tr!("rust_explorer.name_3"),
-            tr!("rust_explorer.date"),
-            tr!("rust_explorer.type_3"),
-            tr!("rust_explorer.size_3"),
-            crate::availability::label(),
-            crate::sort_extra::created_label(),
-            crate::sort_extra::duration_label(),
-        ][SORT_COL.load(Relaxed).min(6)];
-        let right = format!("{by} {}", if SORT_ASC.load(Relaxed) { "\u{2191}" } else { "\u{2193}" });
+        let (left, right) = status_texts(n, sel, bytes);
         let f = font(12, 400, ui_face()) as HFONT;
         let of = SelectObject(dc, f);
         SetBkMode(dc, TRANSPARENT as i32);
@@ -103,15 +91,42 @@ pub unsafe fn paint_status(h: HWND) {
         SelectObject(dc, of);
         DeleteObject(f);
     }
-    BitBlt(wdc, 0, strip.top, cr.right, sc(STATUS_H), dc, 0, strip.top, SRCCOPY);
+    BitBlt(wdc, 0, strip.top, cr.right, sc(status_h()), dc, 0, strip.top, SRCCOPY);
     EndPaint(h, &ps);
 }
 
+/// Formats the localized left item/selection summary and right sort indicator for the status bar.
+pub(crate) fn status_texts(n: usize, sel: usize, bytes: u64) -> (String, String) {
+    let selected = |s: usize| trf!("rust_explorer.selected", s);
+    let left = match (sel, bytes) {
+        (0, _) => items_text(n),
+        (s, 0) => format!("{}  \u{00B7}  {}", items_text(n), selected(s)),
+        (s, b) => format!("{}  \u{00B7}  {}  \u{00B7}  {}", items_text(n), selected(s), size_text(b)),
+    };
+    let left = crate::jobs::status_text().unwrap_or(left); // a copy, packing or unpacking in progress
+    let by = [
+        tr!("rust_explorer.name_3"),
+        tr!("rust_explorer.date"),
+        tr!("rust_explorer.type_3"),
+        tr!("rust_explorer.size_3"),
+        crate::availability::label(),
+        crate::sort_extra::created_label(),
+        crate::sort_extra::duration_label(),
+    ][SORT_COL.load(Relaxed).min(6)];
+    let right = format!("{by} {}", if SORT_ASC.load(Relaxed) { "\u{2191}" } else { "\u{2193}" });
+    (left, right)
+}
+
 pub unsafe fn status_dirty(h: HWND) {
-    let mut cr: RECT = std::mem::zeroed();
-    GetClientRect(h, &mut cr);
-    let strip = rc(0, cr.bottom - sc(STATUS_H), cr.right, cr.bottom);
-    InvalidateRect(h, &strip, 0);
+    let sw = status_window();
+    if !sw.is_null() {
+        InvalidateRect(sw, ptr::null(), 0);
+    } else {
+        let mut cr: RECT = std::mem::zeroed();
+        GetClientRect(h, &mut cr);
+        let strip = rc(0, cr.bottom - sc(status_h()), cr.right, cr.bottom);
+        InvalidateRect(h, &strip, 0);
+    }
     if checks::on() { // the box over the list tells whether all are selected
         let hdr = ST.with(|c| c.try_borrow().map_or(ptr::null_mut(), |st| put(st.list, LVM_GETHEADER, 0, 0) as HWND));
         if !hdr.is_null() { InvalidateRect(hdr, ptr::null(), 0); }

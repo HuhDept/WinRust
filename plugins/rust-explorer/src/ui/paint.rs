@@ -243,7 +243,8 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
     fill(dc, rc(l.pill.left + 1, l.pill.top + 1, l.pill.right - 1, l.pill.bottom - 1), pill(), sc(17));
     SelectObject(dc, f_glyph);
     let searching = SEARCHING.with_borrow(|s| s.clone());
-    text(dc, if recent() && !asking() { "\u{E823}" } else if searching.is_some() || asking() { "\u{E721}" } else { "\u{E838}" }, rc(l.pill.left + sc(10), l.pill.top, l.pill.left + sc(38), l.pill.bottom), mix(pal().dim, pal().accent, f), DT_CENTER);
+    let top_search = searching.is_some() && (!search_bar_bottom() || recent());
+    text(dc, if recent() && !asking() { "\u{E823}" } else if top_search || asking() { "\u{E721}" } else { "\u{E838}" }, rc(l.pill.left + sc(10), l.pill.top, l.pill.left + sc(38), l.pill.bottom), mix(pal().dim, pal().accent, f), DT_CENTER);
     let sr = if let Some((chip_label, chip_w)) = scope_chip_metrics(hwnd, &dir) {
         let sr = rc((l.pill.right - sc(6) - chip_w).max(l.pill.left + sc(44)), l.pill.top + sc(5), l.pill.right - sc(6), l.pill.bottom - sc(5));
         SCOPE_RECT.set(sr);
@@ -262,7 +263,7 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
     if !edit_open {
         let (x0, x1) = (l.pill.left + sc(40), if sr.right > sr.left { sr.left - sc(8) } else { l.pill.right - sc(24) });
         let (t, b) = (l.pill.top + sc(5), l.pill.bottom - sc(5));
-        if let Some(q) = &searching {
+        if let Some(q) = searching.as_ref().filter(|_| top_search) {
             clear_breadcrumbs();
             SelectObject(dc, f_txt);
             text(dc, &if recent() { recent_label().to_string() } else { trf!("rust_explorer.results_for", q = q) }, rc(x0 + sc(6), l.pill.top, x1.max(x0 + sc(6)), l.pill.bottom), pal().accent, DT_LEFT);

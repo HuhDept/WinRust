@@ -96,6 +96,7 @@ pub(super) unsafe fn on_create(h: HWND) -> LRESULT {
             preview::attach(glist);
         }
         ST.with_borrow_mut(|st| { st.list = list; st.main_list = list; st.glist = glist; st.ghiml = ghiml; st.tab = tab; st.edit = edit; st.tabs = vec![Tab::new(PathBuf::new())]; });
+        if !desk() { ui::status_init(h); }
         if !desk() { details::init(h); }
         if !desk() { ui::place_edit(tab); }
         clipcue::listen(h); // cut / copied files wait with a cue (#681)
@@ -166,16 +167,22 @@ pub(super) unsafe fn on_ui(h: HWND, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 let dir = cur_dir();
                 let next = next_scope(effective_scope(ui::search_scope(), &dir), &dir);
                 ui::set_search_scope(next);
+                ui::status_cancel_live_search(h);
+                ui::status_sync_folder(false);
                 let tab = ST.with_borrow(|st| st.tab);
                 if ui::asking() {
                     update_search_hint();
                     let edit = ST.with_borrow(|st| st.edit);
                     unsafe { SetFocus(edit); }
-                } else if let Some(q) = ui::search_query() {
+                } else if let Some(q) = ui::search_query().filter(|q| q != ui::RECENT) {
                     search(h, &q);
                     ui::place_edit(tab);
+                } else if ui::search_bar_bottom() && next == SearchScope::Folder {
+                    let typed = ui::status_typed_query();
+                    if !typed.is_empty() { search(h, &typed); }
                 }
                 unsafe { InvalidateRect(tab, ptr::null(), 0); }
+                ui::status_dirty(h);
             }
             26 => details::toggle(h), // the toolbar's details pane button
             27 => tab_move((lp as usize) & 0xffff, ((lp as usize) >> 16) & 0xffff), // a tab was dragged to a new place on the bar

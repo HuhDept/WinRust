@@ -529,3 +529,6 @@
 "rust_explorer.quick_cloud_storage" = "雲端儲存空間"
 "rust_explorer.folder_options" = "資料夾選項"
 "rust_explorer.more_actions" = "更多動作"
+"rust_explorer.search_box_position" = "搜尋欄位置"
+"rust_explorer.bottom_status_bar" = "底部狀態列"
+"rust_explorer.top_address_bar" = "頂部位址列"

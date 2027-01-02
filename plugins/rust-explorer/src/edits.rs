@@ -24,6 +24,10 @@ pub(crate) fn keep_edit_open() -> bool { KEEP_EDIT_OPEN.get() }
 
 /// Restores focus on `WM_SETFOCUS` to the preserved address/search edit box, or to the file list otherwise.
 pub(crate) unsafe fn restore_focus() {
+    if let Some(se) = ui::status_take_keep_focus() {
+        unsafe { SetFocus(se); }
+        return;
+    }
     let (list, edit) = ST.with_borrow(|st| (st.list, st.edit));
     let target = if KEEP_EDIT_OPEN.replace(false) && !edit.is_null() && unsafe { IsWindowVisible(edit) } != 0 { edit } else { list };
     if !target.is_null() { unsafe { SetFocus(target); } }
@@ -66,6 +70,7 @@ pub(super) fn address_focus() {
 /// A path being edited needs the whole address field even when results are visible.
 pub(crate) fn show_search_scope() -> bool {
     if ui::asking() { return true; }
+    if ui::search_bar_bottom() { return false; }
     if !ui::searching() || ui::recent() || keep_edit_open() { return false; }
     let focus = unsafe { GetFocus() };
     focus.is_null() || !ST.with(|s| s.try_borrow().is_ok_and(|st| st.edit == focus))
@@ -86,6 +91,10 @@ fn search_edit_text(query: Option<&str>) -> &str {
 }
 
 pub(super) fn search_focus() {
+    if ui::search_bar_bottom() && !ui::status_edit().is_null() {
+        unsafe { ui::status_focus_search(); }
+        return;
+    }
     KEEP_EDIT_OPEN.set(false);
     let edit = ST.with_borrow(|st| st.edit);
     if !ui::asking() {

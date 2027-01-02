@@ -529,3 +529,6 @@
 "rust_explorer.quick_cloud_storage" = "Cloudopslag"
 "rust_explorer.folder_options" = "Mapopties"
 "rust_explorer.more_actions" = "Meer acties"
+"rust_explorer.search_box_position" = "Positie van zoekvak"
+"rust_explorer.bottom_status_bar" = "Statusbalk onderaan"
+"rust_explorer.top_address_bar" = "Adresbalk bovenaan"

@@ -118,6 +118,7 @@ pub(super) unsafe fn on_dirsize(h: HWND, wp: WPARAM) -> LRESULT {
 }
 
 pub(super) unsafe fn on_go(h: HWND, wp: WPARAM) -> LRESULT {
+    ui::status_cancel_live_search(h);
     let (edit, list) = ST.with_borrow(|st| (st.edit, st.list));
     if wp == 13 {
         let mut buf = vec![0u16; GetWindowTextLengthW(edit) as usize + 1];
@@ -182,6 +183,7 @@ pub(super) unsafe fn on_timer(h: HWND, wp: WPARAM) -> Option<LRESULT> {
             w if w == navigate::ejected::EJECT_TIMER => { navigate::ejected::close(h); return Some(0); }
             w if w == navigate::zoom::ZOOM_TIMER => { navigate::zoom::commit_zoom(h); return Some(0); }
             w if w == navigate::zoom::ZOOM_SAVE_TIMER => { navigate::zoom::flush_zoom_save(h); return Some(0); }
+            w if w == ui::LIVE_SEARCH_TIMER => { ui::status_on_live_timer(h); return Some(0); }
             w if w == RESORT_TIMER => {
                 KillTimer(h, RESORT_TIMER);
                 let col = SORT_COL.load(Relaxed);

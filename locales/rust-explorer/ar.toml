@@ -529,3 +529,6 @@
 "rust_explorer.folder_options" = "خيارات المجلد"
 "rust_explorer.more_actions" = "المزيد من الإجراءات"
 "rust_explorer.size_in_kb" = "عرض الأحجام بالكيلوبايت في عرض التفاصيل"
+"rust_explorer.search_box_position" = "موضع مربع البحث"
+"rust_explorer.bottom_status_bar" = "شريط الحالة السفلي"
+"rust_explorer.top_address_bar" = "شريط العناوين العلوي"

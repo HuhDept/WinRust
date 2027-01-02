@@ -529,3 +529,6 @@
 "rust_explorer.quick_cloud_storage" = "云存储"
 "rust_explorer.folder_options" = "文件夹选项"
 "rust_explorer.more_actions" = "更多操作"
+"rust_explorer.search_box_position" = "搜索框位置"
+"rust_explorer.bottom_status_bar" = "底部状态栏"
+"rust_explorer.top_address_bar" = "顶部地址栏"

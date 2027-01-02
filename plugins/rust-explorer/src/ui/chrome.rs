@@ -10,7 +10,7 @@ unsafe fn overflow(h: HWND, l: &Layout) -> i32 {
     let items = [
         (BACK, l.back, "\u{E72B}", back), (FWD, l.fwd, "\u{E72A}", fwd),
         (UP, l.up, "\u{E74A}", true), (RELOAD, l.reload, "\u{E72C}", true),
-        (NEW, l.new, "\u{E710}", new), (SEARCH, l.search, "\u{E721}", true),
+        (NEW, l.new, "\u{E710}", new), (SEARCH, l.search, "\u{E721}", !search_bar_bottom()),
         (VIEW, l.view, "\u{E8FD}", true), (SIDE, l.side, "\u{E946}", true),
     ];
     let mut hidden = items.into_iter().filter(|(_, r, _, enabled)| *enabled && r.right <= r.left).peekable();
@@ -120,7 +120,7 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
                     return 0;
                 }
                 if m == WM_LBUTTONDBLCLK && inside(&l.pill, x, y) {
-                    if searching() && !recent() { crate::edits::search_focus(); } else { crate::edits::address_focus(); }
+                    if searching() && !recent() && !search_bar_bottom() { crate::edits::search_focus(); } else { crate::edits::address_focus(); }
                     InvalidateRect(h, ptr::null(), 0);
                     return 0;
                 }
@@ -129,12 +129,12 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
                         if let Some(p) = crumb_path(i) { crate::tab_open(p); }
                         return 0;
                     }
-                    if crumb_is_current(i) { return 0; }
+                    if crumb_is_current(i) && !(searching() && !recent()) { return 0; }
                     crate::edits::close_if_inactive();
                     PRESS.set((CRUMB + i as i32, now()));
                     PostMessageW(GetParent(h), WM_UI, 21, i as isize); // a path part: go there
                 } else if inside(&l.pill, x, y) {
-                    if searching() && !recent() { crate::edits::search_focus(); } else { crate::edits::address_focus(); }
+                    if searching() && !recent() && !search_bar_bottom() { crate::edits::search_focus(); } else { crate::edits::address_focus(); }
                 } else {
                     crate::edits::close_if_inactive();
                 }
@@ -239,6 +239,9 @@ pub unsafe extern "system" fn proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> L
         WM_RBUTTONUP => {
             let l = layout_now();
             chrome_menu::handle_rclick(h, &l, x, y);
+        }
+        WM_COMMAND if (wp >> 16) == 0x0300 => {
+            if asking() { on_search_text_changed(GetParent(h), lp as HWND); }
         }
         WM_COMMAND if (wp >> 16) == 0x0100 || (wp >> 16) == 0x0200 => {
             // edit got / lost focus: keep visible when focus left to another app (Win+V, Ditto, IME) so external paste works

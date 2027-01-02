@@ -529,3 +529,6 @@
 "rust_explorer.quick_cloud_storage" = "Облачные хранилища"
 "rust_explorer.folder_options" = "Параметры папки"
 "rust_explorer.more_actions" = "Другие действия"
+"rust_explorer.search_box_position" = "Положение строки поиска"
+"rust_explorer.bottom_status_bar" = "В нижней строке состояния"
+"rust_explorer.top_address_bar" = "В верхней адресной строке"

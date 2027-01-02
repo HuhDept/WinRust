@@ -86,6 +86,7 @@ pub unsafe fn restyle(h: HWND) {
     for f in [a, b, ul].into_iter().filter(|&f| f != 0) {
         DeleteObject(f as HGDIOBJ);
     }
+    status_restyle();
     dark_title(h);
     dark_mode();
     // the window class was registered with the old background brush (shows while a pane resizes)

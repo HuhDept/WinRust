@@ -529,3 +529,6 @@
 "rust_explorer.quick_cloud_storage" = "Archiviazione cloud"
 "rust_explorer.folder_options" = "Opzioni cartella"
 "rust_explorer.more_actions" = "Altre azioni"
+"rust_explorer.search_box_position" = "Posizione casella di ricerca"
+"rust_explorer.bottom_status_bar" = "Barra di stato in basso"
+"rust_explorer.top_address_bar" = "Barra degli indirizzi in alto"

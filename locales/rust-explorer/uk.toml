@@ -529,3 +529,6 @@
 "rust_explorer.quick_cloud_storage" = "Хмарні сховища"
 "rust_explorer.folder_options" = "Параметри папки"
 "rust_explorer.more_actions" = "Більше дій"
+"rust_explorer.search_box_position" = "Розташування поля пошуку"
+"rust_explorer.bottom_status_bar" = "Нижній рядок стану"
+"rust_explorer.top_address_bar" = "Верхній адресний рядок"

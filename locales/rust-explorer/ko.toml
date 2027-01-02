@@ -529,3 +529,6 @@
 "rust_explorer.quick_cloud_storage" = "클라우드 저장소"
 "rust_explorer.folder_options" = "폴더 옵션"
 "rust_explorer.more_actions" = "추가 작업"
+"rust_explorer.search_box_position" = "검색 상자 위치"
+"rust_explorer.bottom_status_bar" = "하단 상태 표시줄"
+"rust_explorer.top_address_bar" = "상단 주소 표시줄"

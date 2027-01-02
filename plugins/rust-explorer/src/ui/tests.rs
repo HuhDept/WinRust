@@ -980,78 +980,107 @@ mod tip_tests {
 mod new_button_tests {
     use super::*;
 
+    fn right_toolbar_edge(l: &Layout) -> i32 {
+        if l.search.right > l.search.left {
+            l.search.left
+        } else if l.view.right > l.view.left {
+            l.view.left
+        } else if l.side.right > l.side.left {
+            l.side.left
+        } else {
+            l.more.left
+        }
+    }
+
     #[test]
     fn address_row_tracks_width_and_dpi() {
-        for dpi in [96, 120, 144, 192] {
-            set_dpi(dpi);
-            for dir in [r"C:\Users", THIS_PC] {
-                ST.with_borrow_mut(|st| st.dir = PathBuf::from(dir));
-                let boundary = sc(1100);
-                for cw in [sc(520), sc(760), boundary - 1] {
-                    let l = layout_for(cw, 3, false);
-                    assert_eq!((l.pill.left, l.pill.right), (sc(12), cw - sc(12)));
-                    assert!(l.pill.top > l.search.bottom);
-                    assert_eq!(l.pill.bottom - l.pill.top, sc(36));
-                    assert_eq!(l.pill.bottom + sc(8), chrome_height_for(cw, false));
+        let prev = set_search_bottom_for_test(false);
+        for bottom in [false, true] {
+            set_search_bottom_for_test(bottom);
+            for dpi in [96, 120, 144, 192] {
+                set_dpi(dpi);
+                for dir in [r"C:\Users", THIS_PC] {
+                    ST.with_borrow_mut(|st| st.dir = PathBuf::from(dir));
+                    let boundary = sc(1100);
+                    for cw in [sc(520), sc(760), boundary - 1] {
+                        let l = layout_for(cw, 3, false);
+                        assert_eq!((l.pill.left, l.pill.right), (sc(12), cw - sc(12)));
+                        assert!(l.pill.top > l.more.bottom);
+                        assert_eq!(l.pill.bottom - l.pill.top, sc(36));
+                        assert_eq!(l.pill.bottom + sc(8), chrome_height_for(cw, false));
+                    }
+                    let wide = layout_for(boundary, 3, false);
+                    assert_eq!(wide.pill.top, wide.more.top);
+                    assert!(wide.pill.right < right_toolbar_edge(&wide));
+                    assert_eq!(wide.search.right > wide.search.left, !bottom);
+                    assert_eq!(chrome_height_for(boundary, false), sc(CHROME_H));
                 }
-                let wide = layout_for(boundary, 3, false);
-                assert_eq!(wide.pill.top, wide.search.top);
-                assert!(wide.pill.right < wide.search.left);
-                assert_eq!(chrome_height_for(boundary, false), sc(CHROME_H));
             }
         }
+        set_search_bottom_for_test(prev);
         set_dpi(96);
     }
 
     #[test]
     fn compact_toolbar_keeps_buttons_separate_and_clickable() {
+        let prev = set_search_bottom_for_test(false);
         ST.with_borrow_mut(|st| st.dir = PathBuf::from(r"C:\Users"));
-        for dpi in [96, 120, 144, 192] {
-            set_dpi(dpi);
-            for width in [150, 220, 260, 300, 340, 420, 449, 450, 760, 900, 980, 1099, 1100] {
-                let cw = sc(width);
-                let l = layout_for(cw, 1, false);
-                assert!(l.more.right > l.more.left && l.back.right > l.back.left);
-                if width < 340 { assert_eq!(l.new.right, 0); }
-                for (i, r) in l.cmds.iter().enumerate() {
-                    assert!(r.left >= l.new.right.max(l.reload.right) && r.right < l.search.left);
-                    assert_eq!(hit(&l, (r.left + r.right) / 2, (r.top + r.bottom) / 2), CMD + i as i32);
-                }
-                let mut end = 0;
-                for (key, r) in [(BACK, l.back), (FWD, l.fwd), (UP, l.up), (RELOAD, l.reload),
-                    (NEW, l.new), (SEARCH, l.search), (VIEW, l.view), (SIDE, l.side), (MORE, l.more)] {
-                    if r.right == r.left { continue; }
-                    assert!(r.left >= end && r.right <= cw);
-                    assert_eq!(hit(&l, (r.left + r.right) / 2, (r.top + r.bottom) / 2), key);
-                    end = r.right;
+        for bottom in [false, true] {
+            set_search_bottom_for_test(bottom);
+            for dpi in [96, 120, 144, 192] {
+                set_dpi(dpi);
+                for width in [150, 220, 260, 300, 340, 420, 449, 450, 760, 900, 980, 1099, 1100] {
+                    let cw = sc(width);
+                    let l = layout_for(cw, 1, false);
+                    let edge = right_toolbar_edge(&l);
+                    assert!(l.more.right > l.more.left && l.back.right > l.back.left);
+                    if width < 340 { assert_eq!(l.new.right, 0); }
+                    for (i, r) in l.cmds.iter().enumerate() {
+                        assert!(r.left >= l.new.right.max(l.reload.right) && r.right < edge);
+                        assert_eq!(hit(&l, (r.left + r.right) / 2, (r.top + r.bottom) / 2), CMD + i as i32);
+                    }
+                    let mut end = 0;
+                    for (key, r) in [(BACK, l.back), (FWD, l.fwd), (UP, l.up), (RELOAD, l.reload),
+                        (NEW, l.new), (SEARCH, l.search), (VIEW, l.view), (SIDE, l.side), (MORE, l.more)] {
+                        if r.right == r.left { continue; }
+                        assert!(r.left >= end && r.right <= cw);
+                        assert_eq!(hit(&l, (r.left + r.right) / 2, (r.top + r.bottom) / 2), key);
+                        end = r.right;
+                    }
                 }
             }
         }
+        set_search_bottom_for_test(prev);
         set_dpi(96);
     }
 
     #[test]
     fn new_button_sits_between_reload_and_the_command_buttons() {
+        let prev = set_search_bottom_for_test(false);
         set_dpi(96);
-        ST.with_borrow_mut(|st| st.dir = PathBuf::from(r"C:\Users"));
-        let l = layout(sc(900), 1);
-        assert!(l.new.right > l.new.left, "the New button is shown in a folder");
-        assert!(l.new.left >= l.reload.right);
-        assert_eq!(l.cmds.len(), CMD_GLYPHS.len());
-        assert!(l.new.right <= l.cmds[0].left);
-        assert!(l.cmds.windows(2).all(|p| p[0].right <= p[1].left));
-        assert!(l.cmds[6].right < l.search.left && l.pill.top > l.search.bottom);
-        assert!(l.pill.right - l.pill.left >= sc(120), "the address pill keeps a usable width");
-        let wide = layout(sc(770), 1);
-        assert_eq!(wide.cmds.len(), 7, "all commands fit above the address row");
-        assert!(wide.cmds[6].right < wide.search.left && wide.pill.top > wide.search.bottom);
-        let narrow = layout(sc(700), 1);
-        assert!(narrow.cmds.len() >= 5 && narrow.new.right > narrow.new.left);
-        assert!(narrow.pill.top > narrow.new.bottom);
-        ST.with_borrow_mut(|st| st.dir = PathBuf::from(THIS_PC));
-        let pc = layout(sc(1000), 1);
-        assert!(pc.cmds.is_empty());
-        assert_eq!((pc.new.left, pc.new.right), (0, 0), "no New button in This PC");
+        for bottom in [false, true] {
+            set_search_bottom_for_test(bottom);
+            ST.with_borrow_mut(|st| st.dir = PathBuf::from(r"C:\Users"));
+            let l = layout(sc(900), 1);
+            assert!(l.new.right > l.new.left, "the New button is shown in a folder");
+            assert!(l.new.left >= l.reload.right);
+            assert_eq!(l.cmds.len(), CMD_GLYPHS.len());
+            assert!(l.new.right <= l.cmds[0].left);
+            assert!(l.cmds.windows(2).all(|p| p[0].right <= p[1].left));
+            assert!(l.cmds[6].right < right_toolbar_edge(&l) && l.pill.top > l.more.bottom);
+            assert!(l.pill.right - l.pill.left >= sc(120), "the address pill keeps a usable width");
+            let wide = layout(sc(770), 1);
+            assert_eq!(wide.cmds.len(), 7, "all commands fit above the address row");
+            assert!(wide.cmds[6].right < right_toolbar_edge(&wide) && wide.pill.top > wide.more.bottom);
+            let narrow = layout(sc(700), 1);
+            assert!(narrow.cmds.len() >= 5 && narrow.new.right > narrow.new.left);
+            assert!(narrow.pill.top > narrow.new.bottom);
+            ST.with_borrow_mut(|st| st.dir = PathBuf::from(THIS_PC));
+            let pc = layout(sc(1000), 1);
+            assert!(pc.cmds.is_empty());
+            assert_eq!((pc.new.left, pc.new.right), (0, 0), "no New button in This PC");
+        }
+        set_search_bottom_for_test(prev);
     }
 }
 

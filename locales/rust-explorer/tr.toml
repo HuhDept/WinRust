@@ -529,3 +529,6 @@
 "rust_explorer.quick_cloud_storage" = "Bulut depolama"
 "rust_explorer.folder_options" = "Klasör seçenekleri"
 "rust_explorer.more_actions" = "Diğer eylemler"
+"rust_explorer.search_box_position" = "Arama kutusu konumu"
+"rust_explorer.bottom_status_bar" = "Alt durum çubuğu"
+"rust_explorer.top_address_bar" = "Üst adres çubuğu"

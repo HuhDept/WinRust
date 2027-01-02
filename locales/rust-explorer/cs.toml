@@ -529,3 +529,6 @@
 "rust_explorer.quick_cloud_storage" = "Cloudové úložiště"
 "rust_explorer.folder_options" = "Možnosti složky"
 "rust_explorer.more_actions" = "Další akce"
+"rust_explorer.search_box_position" = "Poloha vyhledávacího pole"
+"rust_explorer.bottom_status_bar" = "Spodní stavový řádek"
+"rust_explorer.top_address_bar" = "Horní adresní řádek"

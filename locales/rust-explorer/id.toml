@@ -529,3 +529,6 @@
 "rust_explorer.quick_cloud_storage" = "Penyimpanan cloud"
 "rust_explorer.folder_options" = "Opsi folder"
 "rust_explorer.more_actions" = "Tindakan lainnya"
+"rust_explorer.search_box_position" = "Posisi kotak pencarian"
+"rust_explorer.bottom_status_bar" = "Bilah status bawah"
+"rust_explorer.top_address_bar" = "Bilah alamat atas"
