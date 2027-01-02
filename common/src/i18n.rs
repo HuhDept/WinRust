@@ -33,6 +33,8 @@ pub enum Lang {
     It,
     /// Lao: a text without a Lao catalog entry shows the English one.
     Lo,
+    /// Vietnamese: a text without a Vietnamese catalog entry shows the English one.
+    Vi,
 }
 
 impl Lang {
@@ -58,6 +60,7 @@ impl Lang {
             Lang::Nl => "Nederlands",
             Lang::It => "Italiano",
             Lang::Lo => "ພາສາລາວ",
+            Lang::Vi => "Tiếng Việt",
         }
     }
     /// The language after this one: the switch button goes round them.
@@ -81,11 +84,12 @@ impl Lang {
             Lang::Id => Lang::Nl,
             Lang::Nl => Lang::It,
             Lang::It => Lang::Lo,
-            Lang::Lo => Lang::En,
+            Lang::Lo => Lang::Vi,
+            Lang::Vi => Lang::En,
         }
     }
     pub(crate) fn code(self) -> &'static str {
-        ["en", "ru", "ja", "pt", "zh", "cs", "es", "de", "fr", "tr", "zh-TW", "ko", "uk", "ar", "pl", "id", "nl", "it", "lo"][self as usize]
+        ["en", "ru", "ja", "pt", "zh", "cs", "es", "de", "fr", "tr", "zh-TW", "ko", "uk", "ar", "pl", "id", "nl", "it", "lo", "vi"][self as usize]
     }
     /// The language of a code or a lang.txt line (`en`, `ru`, `ja`, `pt`, `zh`, `uk`, `ar`, `pl`, `id`, `nl`, `it`, `lo`; `zh-CN`, `zh_CN`, `ar-SA`, `ar_SA`, `lo-LA`, and `lo_LA` work too).
     pub fn parse(s: &str) -> Lang {
@@ -111,6 +115,7 @@ impl Lang {
             Some("nl") => Lang::Nl,
             Some("it") => Lang::It,
             Some("lo") => Lang::Lo,
+            Some("vi") => Lang::Vi,
             _ => Lang::En,
         }
     }
@@ -153,6 +158,7 @@ pub fn lang() -> Lang {
         16 => Lang::Nl,
         17 => Lang::It,
         18 => Lang::Lo,
+        19 => Lang::Vi,
         _ => {
             let l = file().and_then(|f| std::fs::read_to_string(f).ok()).map_or_else(system_lang, |s| Lang::parse(&s));
             LANG.store(l as u8, Relaxed);
@@ -189,6 +195,7 @@ fn lang_of_langid(id: u16) -> Lang {
         0x13 => Lang::Nl,
         0x10 => Lang::It,
         0x54 => Lang::Lo,
+        0x2A => Lang::Vi,
         _ => Lang::En,
     }
 }
@@ -268,6 +275,7 @@ mod tests {
         assert_eq!(lang_of_langid(0x0422), Lang::Uk); // uk-UA
         assert_eq!(lang_of_langid(0x0401), Lang::Ar); // ar-SA
         assert_eq!(lang_of_langid(0x0454), Lang::Lo); // lo-LA
+        assert_eq!(lang_of_langid(0x042A), Lang::Vi); // vi-VN
         assert_eq!(lang_of_langid(0x0415), Lang::Pl); // pl-PL
         assert_eq!(lang_of_langid(0x0421), Lang::Id); // id-ID
         assert_eq!(lang_of_langid(0x0413), Lang::Nl); // nl-NL
