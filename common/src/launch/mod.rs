@@ -32,11 +32,11 @@ pub use job::{leave_job, uac_disabled};
 pub use lnk::{shortcut_arguments, shortcut_target};
 pub use manifest::{highest_available_exe, manifest_wants_ui_access, ui_access_exe};
 pub use paths::{desktop_dir, downloads_dir, file_command_lines, is_program, program_data_dir, program_files_dir, program_files_x86_dir, quoted_arg, system32_dir, system_program, syswow64_dir, windows_dir};
-pub use session::{all_session_donors_elevated, has_session_user_token};
+pub use session::{all_session_donors_elevated, has_session_user_token, unsplit_elevated_desktop};
 pub use url::{is_safe_http_url, url};
 
 use paths::{args_cmdline, cpl_target, exe_target, explorer_select_arg, ext_of, line_params, script_line, shortcut_line};
-use session::{as_session_user, as_session_user_wait_outcome};
+use session::{SessionLaunchOutcome, as_session_user, as_session_user_result, as_session_user_wait_outcome};
 use std::{path::Path, process::Command};
 
 /// Distinguishes a process that launched and exited, launched and timed out (or wait failed),
@@ -142,7 +142,7 @@ fn plan_program(target: &str, is_elevated: bool) -> Option<ProgramAction> {
 pub fn program(target: &str) -> bool {
     match plan_program(target, elevated()) {
         None => false,
-        Some(ProgramAction::SessionToken { cmdline, cwd }) => as_session_user(&cmdline, cwd.as_deref()) || runas_basic(&cmdline, cwd.as_deref()),
+        Some(ProgramAction::SessionToken { cmdline, cwd }) => run_session_command(&cmdline, cwd.as_deref()),
         Some(ProgramAction::Explorer { exe, target }) => executable_args(Path::new(&exe), &[target.as_str()]),
         Some(ProgramAction::CreateProcessOrShell { cmdline, target, cwd }) => create_process(&cmdline, cwd.as_deref()) || shell_execute(&target),
         Some(ProgramAction::ShellExecute { file, args }) => shell_execute_args(&file, &args),
@@ -160,7 +160,7 @@ pub fn executable_args(exe: &Path, args: &[&str]) -> bool {
     let dir = exe_dir(exe);
     if elevated() {
         let cmdline = args_cmdline(exe, args);
-        return as_session_user(&cmdline, dir.as_deref()) || runas_basic(&cmdline, dir.as_deref());
+        return run_session_command(&cmdline, dir.as_deref());
     }
     let mut c = Command::new(exe);
     c.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
@@ -303,6 +303,21 @@ fn any_machine(mut runas: impl FnMut(Option<&str>) -> Option<i32>) -> bool {
     [None, Some("/machine:arm64"), Some("/machine:amd64"), Some("/machine:x86")].into_iter().any(|m| runas(m).is_some_and(|code| code != 1))
 }
 
+/// Dispatches a session-token launch and invokes `runas /trustlevel:0x20000` ONLY when a split-token / UAC
+/// session had no usable non-elevated donor — never on an unsplit elevated desktop (`FailedNoFallback`), where
+/// a Basic User token (`Administrators = DENY_ONLY`) cannot re-elevate (#4010, #3515, #4472).
+fn run_session_command(cmdline: &str, cwd: Option<&Path>) -> bool {
+    run_session_with(as_session_user_result(cmdline, cwd, None), || runas_basic(cmdline, cwd))
+}
+
+fn run_session_with(outcome: SessionLaunchOutcome, fallback: impl FnOnce() -> bool) -> bool {
+    match outcome {
+        SessionLaunchOutcome::Started => true,
+        SessionLaunchOutcome::FailedNoFallback => false,
+        SessionLaunchOutcome::FailedTryBasic => fallback(),
+    }
+}
+
 fn start_line(line: &str, exe: &str, params: &str, start_in: Option<&Path>) -> bool {
     if manifest::ui_access_exe(Path::new(exe)) {
         return uiaccess::shell_start_exe(Path::new(exe), params);
@@ -310,9 +325,9 @@ fn start_line(line: &str, exe: &str, params: &str, start_in: Option<&Path>) -> b
     // a shortcut's Start in wins over the program's own folder; a console program gets neither
     let dir = start_in.map(Path::to_path_buf).or_else(|| exe_dir(Path::new(exe)));
     if elevated() {
-        // the session's token, never the bar's own rights except when every session donor is elevated (the desktop
-        // itself runs elevated), and no ShellExecute fallback (it would start an app that wants admin silently elevated)
-        return as_session_user(line, dir.as_deref()) || runas_basic(line, dir.as_deref());
+        // the session's token, never the bar's own rights except when the desktop itself runs unsplit elevated,
+        // and no ShellExecute fallback (it would start an app that wants admin silently elevated)
+        return run_session_command(line, dir.as_deref());
     }
     // an app that asks for admin rights cannot be created with CreateProcessW; the shell starts it (and asks UAC)
     create_process(line, dir.as_deref()) || shell_execute_args(exe, params)
@@ -353,7 +368,7 @@ pub fn executable_cmdline(exe: &Path, args: &str) -> bool {
     let dir = exe_dir(exe);
     if elevated() {
         let cmdline = format!("{} {args}", quoted_arg(&exe.to_string_lossy()));
-        return as_session_user(&cmdline, dir.as_deref()) || runas_basic(&cmdline, dir.as_deref());
+        return run_session_command(&cmdline, dir.as_deref());
     }
     let mut c = Command::new(exe);
     c.raw_arg(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
@@ -765,5 +780,16 @@ mod tests {
         let normal = dir.join("normal.exe").to_string_lossy().into_owned();
         assert!(matches!(plan_program(&normal, true), Some(ProgramAction::SessionToken { .. })), "a normal app stays direct");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn run_session_with_never_runs_basic_fallback_for_unsplit_elevated_desktop() {
+        use super::{SessionLaunchOutcome, run_session_with};
+        assert!(run_session_with(SessionLaunchOutcome::Started, || panic!("fallback must not run after start")));
+        assert!(!run_session_with(SessionLaunchOutcome::FailedNoFallback, || panic!("runas /trustlevel must never run on unsplit elevated desktop")));
+        let mut called = false;
+        assert!(run_session_with(SessionLaunchOutcome::FailedTryBasic, || { called = true; true }));
+        assert!(called);
+        assert!(!run_session_with(SessionLaunchOutcome::FailedTryBasic, || false));
     }
 }

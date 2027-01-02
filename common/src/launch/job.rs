@@ -3,7 +3,7 @@
 //! CREATE_BREAKAWAY_FROM_JOB (Mod Organizer 2, some game launchers) got "access denied" (#2203). No task setting avoids it,
 //! and CreateProcessWithTokenW stays in the caller's job; a process created as a child of sihost.exe is in none.
 
-use super::{elevated, session::{donor_elevations, elevated_donor_allowed, session_donors}};
+use super::{elevated, session::{donor_elevations, enable_lua, is_uac_disabled_value, session_donors, unsplit_elevated_for}};
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::{
     Foundation::{CloseHandle, HANDLE},
@@ -33,7 +33,7 @@ pub fn leave_job() -> bool {
     let caller_elevated = elevated();
     let donors = session_donors();
     let elevations = donor_elevations(&donors);
-    let donor_elevated = elevated_donor_allowed(caller_elevated, &elevations);
+    let donor_elevated = unsplit_elevated_for(caller_elevated, &elevations);
     if !can_leave_job(caller_elevated, donor_elevated, closed()) {
         return false;
     }
@@ -48,7 +48,7 @@ pub fn leave_job() -> bool {
 
 /// True when UAC is explicitly disabled (`EnableLUA = 0`). Missing or unreadable values stay false (fail-closed).
 pub fn uac_disabled() -> bool {
-    crate::reg::get_dword(r"HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System", "EnableLUA") == Some(0)
+    is_uac_disabled_value(enable_lua())
 }
 
 pub(super) fn can_leave_job(caller_elevated: bool, elevated_donor: bool, in_closed_job: bool) -> bool {
@@ -134,18 +134,6 @@ pub(super) fn start_under_parent_wait(
 /// Starts `line` as a child of `host`, requiring `host` to be outside any job object.
 pub(super) fn start_outside(host: u32, line: &str, app: bool, cwd: Option<&std::path::Path>, want_elevated: bool) -> bool {
     start_under_parent_wait(host, line, app, cwd, want_elevated, true, None) != super::SessionWaitOutcome::NotLaunched
-}
-
-/// Starts `line` as a child of `host` outside any job object, optionally waiting up to `wait_ms` for exit.
-pub(super) fn start_outside_wait(
-    host: u32,
-    line: &str,
-    app: bool,
-    cwd: Option<&std::path::Path>,
-    want_elevated: bool,
-    wait_ms: Option<u32>,
-) -> super::SessionWaitOutcome {
-    start_under_parent_wait(host, line, app, cwd, want_elevated, true, wait_ms)
 }
 
 /// Gives the new program the access rules `parent` has. A process created under another parent or token gets that one's token,
@@ -301,12 +289,23 @@ mod tests {
         assert!(!can_leave_job(true, false, true));
         assert!(can_leave_job(true, true, true));
 
-        // The condition is the shared session decision, not just EnableLUA = 0: an unfiltered administrator token
-        // (every donor elevated) allows the elevated relaunch; a medium donor next to an elevated one forbids it.
-        use super::super::session::elevated_donor_allowed;
-        assert!(can_leave_job(true, elevated_donor_allowed(true, &[Some(true), Some(true)]), true));
-        assert!(!can_leave_job(true, elevated_donor_allowed(true, &[Some(false), Some(true)]), true));
-        assert!(!can_leave_job(true, elevated_donor_allowed(false, &[Some(true), Some(true)]), true));
+        // The condition is the shared unsplit-elevated policy: an unsplit administrator token with elevated donors
+        // allows the elevated relaunch; a split-token UAC caller or medium donor next to an elevated one forbids it.
+        use super::super::session::{CallerTokenKind, SessionPolicy, unsplit_elevated_allowed};
+        fn policy<'a>(caller: CallerTokenKind, donors: &'a [Option<bool>]) -> SessionPolicy<'a> {
+            SessionPolicy {
+                caller,
+                donor_elevations: donors,
+                enable_lua: Some(0),
+                filter_admin_token: Some(0),
+                caller_is_builtin_admin: false,
+                caller_matches_session_user: Some(true),
+            }
+        }
+        assert!(can_leave_job(true, unsplit_elevated_allowed(&policy(CallerTokenKind::UnsplitElevated, &[Some(true), Some(true)])), true));
+        assert!(!can_leave_job(true, unsplit_elevated_allowed(&policy(CallerTokenKind::UnsplitElevated, &[Some(false), Some(true)])), true));
+        assert!(!can_leave_job(true, unsplit_elevated_allowed(&policy(CallerTokenKind::SplitElevated, &[Some(true), Some(true)])), true));
+        assert!(!can_leave_job(true, unsplit_elevated_allowed(&policy(CallerTokenKind::NotAdmin, &[Some(true), Some(true)])), true));
 
         // Donor elevation must match exactly (fail-closed on None or mismatch).
         assert!(can_spawn_under(false, Some(false)));

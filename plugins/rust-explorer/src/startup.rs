@@ -18,7 +18,7 @@ const FORWARDED: &str = "--wr-session-child";
 pub(super) fn stop_for_forwarding() -> bool {
     match forward_file_window_with(
         admin_membership(),
-        winrust_common::launch::uac_disabled() || winrust_common::launch::all_session_donors_elevated(),
+        winrust_common::launch::unsplit_elevated_desktop(),
         winrust_common::launch::args().skip(1),
         |args| {
         env::current_exe().is_ok_and(|exe| winrust_common::launch::session_user_args(&exe, args))

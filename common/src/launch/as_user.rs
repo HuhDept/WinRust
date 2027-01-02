@@ -1,12 +1,12 @@
 //! Work in the signed-in user's own folders, done with that user's rights.
-use super::session::{session_donors, token_elevation, token_profile_dir};
+use super::session::{session_donors, token_elevation, token_profile_dir, unsplit_elevated_desktop};
 use std::{path::PathBuf, sync::OnceLock};
 use windows_sys::Win32::{
     Foundation::{CloseHandle, HANDLE},
     Security::{ImpersonateLoggedOnUser, RevertToSelf, TOKEN_DUPLICATE, TOKEN_QUERY},
     System::{
         RemoteDesktop::{WTSGetActiveConsoleSessionId, WTSQueryUserToken},
-        Threading::{OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION},
+        Threading::{GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION},
     },
 };
 
@@ -45,6 +45,14 @@ fn user_token() -> Option<Token> {
     elevated.or_else(|| unsafe {
         let mut tok = std::ptr::null_mut();
         (WTSQueryUserToken(WTSGetActiveConsoleSessionId(), &mut tok) != 0).then_some(Token(tok))
+    }).or_else(|| {
+        if !unsplit_elevated_desktop() {
+            return None;
+        }
+        unsafe {
+            let mut tok = std::ptr::null_mut();
+            (OpenProcessToken(GetCurrentProcess(), TOKEN_DUPLICATE | TOKEN_QUERY, &mut tok) != 0).then_some(Token(tok))
+        }
     })
 }
 
