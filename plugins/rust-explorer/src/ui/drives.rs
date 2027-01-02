@@ -96,8 +96,12 @@ pub(crate) fn drive_inventory_fast() -> Vec<Drive> {
 pub(crate) fn drive_inventory() -> Vec<Drive> {
     use windows_sys::Win32::Storage::FileSystem::GetVolumeInformationW;
     let mut drives = Vec::new();
+    let (mut probed_mask, mut eject_mask) = (0u32, 0u32);
     unsafe {
         for (letter, root, kind, icon) in logical_drives() {
+            let bit = 1u32 << (letter as u8 - b'A');
+            probed_mask |= bit;
+            if crate::context_menus::eject::probe_drive_ejectable(letter) { eject_mask |= bit; }
             let path = w(&root);
             // Do not query a network share's metadata: an unavailable share can stall the UI.
             let mut label = [0u16; 64];
@@ -125,6 +129,7 @@ pub(crate) fn drive_inventory() -> Vec<Drive> {
             drives.push(Drive { root, title: format!("{name} ({letter}:)"), kind, cap, icon, sys });
         }
     }
+    crate::context_menus::eject::set_cached_masks(probed_mask, eject_mask);
     drives
 }
 

@@ -96,7 +96,7 @@ mod group_tests {
 mod fly_tests {
     #[test]
     fn flyout_timer_ids_are_distinct() {
-        let mut ids = [1, 2, 3, 6, super::ICON_TIMER, super::RECLAIM_TIMER, super::search_caret::TIMER, super::CARET_TIMER_ID, super::WIFI_RESIZE_TIMER];
+        let mut ids = [1, 2, 3, 6, super::ICON_TIMER, super::RECLAIM_TIMER, super::search_caret::TIMER, super::CARET_TIMER_ID, super::WIFI_RESIZE_TIMER, super::PIN_REORDER_TIMER_ID];
         ids.sort_unstable();
         for w in ids.windows(2) {
             assert_ne!(w[0], w[1], "duplicate flyout timer id {}", w[0]);

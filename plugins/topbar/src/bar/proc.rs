@@ -31,7 +31,7 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             i18n::style::broadcast();
         }
     }
-    if (msg == WM_THEMECHANGED || (msg == WM_SETTINGCHANGE && wp == 0)) && i18n::style::refresh_windows_look() {
+    if (msg == WM_THEMECHANGED || msg == 0x0320 || (msg == WM_SETTINGCHANGE && wp == 0)) && i18n::style::refresh_windows_look() {
         // A saved look can change the bar's shape and opacity too, not just its RGB palette.
         winrust_common::dwrite::invalidate_formats();
         icon_contrast::clear_cache(); tray_grid::invalidate();
@@ -109,7 +109,7 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             dim::wake(hwnd);
             // a game can sit topmost over a bar that never hid: raise the bar with the flyout that owns it
             let (main, all) = fullscreen::raise_bars_for(fly::open_kind(), fly::open_on(crate::barmon::hmon()));
-            if main { SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); }
+            if main { fullscreen::raise_bar_topmost(hwnd); }
             if all { crate::second::raise(); }
         }
         WIN_START => {
@@ -269,7 +269,7 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             }
             second::release(); paint::start_icon::release();
             release_host(hwnd); touchpad::give_back(); system_theme::restore_at_exit();
-            show_taskbar(OLD_STATE.get());
+            show_taskbar(Some(OLD_STATE.get()));
             forget_taskbar_state();
             rec::finish(); // a recording's file does not play until it is closed
             announce(); // icons go back to explorer's tray

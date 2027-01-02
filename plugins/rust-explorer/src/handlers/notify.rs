@@ -143,6 +143,10 @@ pub(crate) unsafe fn on_notify(h: HWND, lp: LPARAM) -> LRESULT {
                     }
                 }
                 let (_, _, paths) = selected();
+                if let Some(result) = sh::try_zip_drag(h, list as _, &paths) {
+                    if let Err(e) = result { warn(h, &e.message()); }
+                    return 0;
+                }
                 if drag_taken_by_job(h, &paths) { return 0; }
                 let paths = match real_paths(&paths) { Ok(p) => p, Err(e) => { warn(h, &e); return 0; } }; // out of a zip: real files first
                 drag_log(&format!("BEGINDRAG desk={} selected={}", desk(), paths.len()));
@@ -251,8 +255,17 @@ unsafe fn list_menu(h: HWND, i: isize, at: POINT) {
             let menu = CreatePopupMenu();
             menu::item(menu, 1, "\u{E838}", tr!("rust_explorer.open_2"), false);
             menu::item(menu, 3, "\u{E8A7}", open_tab_label(), false);
+            if context_menus::eject::can_eject(&drive) {
+                menu::item(menu, 4, "\u{E898}", context_menus::eject::label(), false);
+            }
             menu::item(menu, 2, "\u{E946}", tr!("rust_explorer.properties"), false);
-            match menu::track(h, menu) { 1 => go(h, drive), 3 => tab_open(drive), 2 => properties(&drive), _ => {} }
+            match menu::track(h, menu) {
+                1 => go(h, drive),
+                3 => tab_open(drive),
+                4 => context_menus::eject::eject(h, &drive),
+                2 => properties(&drive),
+                _ => {}
+            }
         } else { bg_menu(h, Some(at)); }
         return;
     }

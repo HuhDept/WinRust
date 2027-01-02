@@ -98,7 +98,7 @@ The fields of `Options` are `title`, `size` and `min_size` in points, `vsync`, `
 
 `FrameInfo` holds timings of recent frames (`ui_ms`, `encode_ms`, `gpu`, `interval_ms`) in case you want to show them. These are smoothed, so one slow frame barely moves them. `info.last` has the last frame as measured and `info.peak` the slowest values of the last two seconds, which is what to look at for a hitch. `gpu.gpu_ms` is `None` where the GPU cannot measure time. `gpu.redrawn_px` tells how much of the window the last frame drew again.
 
-Set the environment variable `RUST_GLASS_TRACE` to a file name to have every frame written there, with its timings and the time from input to the frame on screen:
+Set the environment variable `RUST_GLASS_TRACE` to a file name to have startup stages (including per-pipeline compile timings) and every frame written there, with their timings and the time from input to the frame on screen:
 
 ```text
 t=46.676 frame ui 0.21 encode 0.70 gpu 1.45 interval 16.6 ms, 3 passes, 486 kpx redrawn, 486 kpx captured, press to present 4.3 ms

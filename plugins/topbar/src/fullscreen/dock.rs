@@ -114,7 +114,8 @@ pub(crate) unsafe fn toggle_bar_reveal(hwnd: HWND) {
     fs_update(hwnd);
     if show {
         dim::wake(hwnd);
-        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | if BAR_P.get() > 0.0 { SWP_SHOWWINDOW } else { 0 };
+        let z = super::bar_zorder_flag(true, super::capture_overlay_active());
+        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | z | if BAR_P.get() > 0.0 { SWP_SHOWWINDOW } else { 0 };
         SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, flags);
         second::raise();
     }
@@ -161,9 +162,15 @@ pub(crate) unsafe fn fs_update(hwnd: HWND) {
     GetCursorPos(&mut pt);
     // auto-hide: the bar leaves after HideDelay once nothing keeps it open (pointer, flyout, tray overflow, previews, menus, settings)
     let now = now_ms();
-    let over = crate::barmon::with_others(|others| {
+    thread_local!(static WAS_CAPTURE: Cell<bool> = const { Cell::new(false) });
+    let capture = super::capture_overlay_active();
+    if WAS_CAPTURE.replace(capture) != capture && capture {
+        popups::hide_tip_for_fullscreen(hwnd);
+        thumbs::hide_preview();
+    }
+    let over = !capture && (crate::barmon::with_others(|others| {
         primary_over_edge(second::current_edge(), crate::barmon::rect(), others, bar_h(), dock_gap(), crate::edge::edge_px(), BAR_P.get() > 0.0, (pt.x, pt.y))
-    }) || shelf::under(pt);
+    }) || shelf::under(pt));
     if mac_dock() {
         mac::fit_app(GetForegroundWindow()); // a window just maximized gets its app's height without waiting for the 1 s tick
     }

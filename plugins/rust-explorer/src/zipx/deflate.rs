@@ -85,7 +85,7 @@ impl Deflater {
                 break;
             }
             cand = nxt;
-            chain -= 1;
+            chain = chain.saturating_sub(1); // a long match may already have reduced it to zero
         }
         if best < 4 && !(best == 3 && best_d <= 4096) { (0, 0) } else { (best as u32, best_d as u32) }
     }
@@ -278,3 +278,16 @@ pub fn deflate(data: &[u8]) -> Vec<u8> {
 
 pub const CHUNK: usize = 1 << 20;
 pub(super) const FLUSH_AT: usize = (1 << 19) + WIN;
+
+#[test]
+fn long_matches_stop_at_the_reduced_chain_budget() {
+    // Newest first, two improving long matches reduce the budget from 16 to 3 to 0.
+    // The older, longer match must not be visited after the budget is exhausted.
+    let mut data = vec![0; 4 * 256];
+    let mut encoder = Deflater::new();
+    for (i, len) in [(0, 192), (256, 160), (512, 128)] {
+        data[i + len] = 1;
+        encoder.ins(&data, i);
+    }
+    assert_eq!(encoder.search(&data, 768), (160, 512));
+}

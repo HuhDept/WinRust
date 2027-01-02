@@ -36,8 +36,17 @@ pub use session::{all_session_donors_elevated, has_session_user_token};
 pub use url::{is_safe_http_url, url};
 
 use paths::{args_cmdline, cpl_target, exe_target, explorer_select_arg, ext_of, line_params, script_line, shortcut_line};
-use session::{as_session_user, as_session_user_wait};
+use session::{as_session_user, as_session_user_wait_outcome};
 use std::{path::Path, process::Command};
+
+/// Distinguishes a process that launched and exited, launched and timed out (or wait failed),
+/// or failed to launch so callers never spawn a duplicate copy after a timeout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SessionWaitOutcome {
+    Exited,
+    TimedOut,
+    NotLaunched,
+}
 
 /// CreateProcessW flag: no console window for the helper.
 pub const NO_WINDOW: u32 = 0x0800_0000;
@@ -171,26 +180,32 @@ pub fn session_user_args(exe: &Path, args: &[&str]) -> bool {
 }
 
 /// Starts `exe` with `args` as the signed-in session user and waits up to `timeout` for it to finish.
-pub fn session_user_args_wait(exe: &Path, args: &[&str], timeout: std::time::Duration) -> bool {
+pub fn session_user_args_wait_outcome(exe: &Path, args: &[&str], timeout: std::time::Duration) -> SessionWaitOutcome {
     use std::process::Stdio;
     let ms = timeout.as_millis().min(u32::MAX as u128) as u32;
     if elevated() {
-        return as_session_user_wait(&args_cmdline(exe, args), exe_dir(exe).as_deref(), Some(ms));
+        return as_session_user_wait_outcome(&args_cmdline(exe, args), exe_dir(exe).as_deref(), Some(ms));
     }
     let mut c = Command::new(exe);
     c.args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     if let Some(d) = exe_dir(exe) {
         c.current_dir(d);
     }
-    let Ok(mut child) = c.spawn() else { return false };
+    let Ok(mut child) = c.spawn() else { return SessionWaitOutcome::NotLaunched };
     let deadline = std::time::Instant::now() + timeout;
     loop {
-        if child.try_wait().ok().flatten().is_some() || std::time::Instant::now() >= deadline {
-            break;
+        if child.try_wait().ok().flatten().is_some() {
+            return SessionWaitOutcome::Exited;
+        }
+        if std::time::Instant::now() >= deadline {
+            return SessionWaitOutcome::TimedOut;
         }
         std::thread::sleep(std::time::Duration::from_millis(25));
     }
-    true
+}
+
+pub fn session_user_args_wait(exe: &Path, args: &[&str], timeout: std::time::Duration) -> bool {
+    matches!(session_user_args_wait_outcome(exe, args, timeout), SessionWaitOutcome::Exited)
 }
 
 /// Opens `path` selected in Windows Explorer using the desktop user's normal token.

@@ -91,6 +91,13 @@ pub unsafe fn restyle(h: HWND) {
     // the window class was registered with the old background brush (shows while a pane resizes)
     let old = SetClassLongPtrW(h, GCLP_HBRBACKGROUND, CreateSolidBrush(pal().bg) as isize);
     DeleteObject(old as HGDIOBJ);
+    if !list.is_null() {
+        let mut cr = RECT::default();
+        GetClientRect(h, &mut cr);
+        if cr.right > 0 && cr.bottom > 0 { layout_children(cr.right, cr.bottom); }
+        let chrome = ST.with_borrow(|s| s.tab);
+        if !chrome.is_null() { place_edit(chrome); }
+    }
     RedrawWindow(h, ptr::null(), ptr::null_mut(), RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_FRAME);
 }
 

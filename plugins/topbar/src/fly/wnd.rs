@@ -284,6 +284,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             CARET_ON.set(!CARET_ON.get());
             InvalidateRect(hw, null(), 0);
         }
+        WM_TIMER if wp == PIN_REORDER_TIMER_ID => on_pin_reorder_timer(hw),
         WM_TIMER => {
             if k == Kind::Cal {
                 if cal_notifs_on() { crate::notif::refresh(); }
@@ -311,7 +312,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             ime::mouse_up();
             if DRAG.replace(0) == DRAG_NIGHT { winrust_common::night_light::end_drag(); }
             end_group_rename_drag();
-            cancel_pin_drag(false);
+            cancel_pin_drag(hw, false);
             start_bar::forget();
             TILE_GRAB.set(None); // the button came up elsewhere: the tile must not stay stuck to the pointer
             mixer::cancel_drag();

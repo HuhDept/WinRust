@@ -34,6 +34,10 @@ name = "install-task"
 path = "src/task.rs"
 
 [[test]]
+name = "explorer-overlay-verify"
+path = "src/install/explorer/shell_overlay_verify.rs"
+
+[[test]]
 name = "cli-list"
 path = "src/cli/list.rs"
 
@@ -179,6 +183,10 @@ path = "src/install/explorer/guests.rs"
 [[test]]
 name = "explorer-shell-opt-in"
 path = "src/install/explorer/shell_opt_in.rs"
+
+[[test]]
+name = "explorer-shell-verify"
+path = "src/install/explorer/shell_verify.rs"
 
 [workspace.lints.clippy]
 # Handles are raw pointers everywhere in this WinAPI code; the rest are layout/style taste, not bugs.

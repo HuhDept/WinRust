@@ -4,8 +4,7 @@ pub(crate) fn refresh_buttons() {
     if file_manager::replacement() != i18n::replacement_file_manager() {
         unsafe { load_pins(); }
     }
-    let mut wins: Vec<HWND> = Vec::new();
-    unsafe { EnumWindows(Some(collect), &mut wins as *mut _ as LPARAM) };
+    let wins = unsafe { apps::collect_app_windows() };
     OVERLAYS.with_borrow_mut(|icons| icons.retain(|&(w, icon)| unsafe {
         if IsWindow(w) != 0 { return true; }
         DestroyIcon(icon);
