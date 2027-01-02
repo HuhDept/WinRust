@@ -24,7 +24,15 @@ thread_local! {
     static WRITTEN: Cell<Option<Raw>> = const { Cell::new(None) };
     /// The bar has given the swipes back (or is doing it): nothing is taken any more, until the next `start`.
     static STOPPED: Cell<bool> = const { Cell::new(false) };
+    /// Retries left when Explorer's settings cache was not reachable yet (the shell was just restarted).
+    static RETRY_LEFT: Cell<u32> = const { Cell::new(0) };
 }
+
+/// Timer id on the bar window for [`retry`].
+pub(crate) const RETRY_TIMER: usize = 57;
+/// Delay between takeover retries, and how many are made (about 100 s).
+const RETRY_MS: u32 = 2500;
+const RETRY_COUNT: u32 = 40;
 
 fn backup_file() -> PathBuf {
     appdata_file("topbar-touchpad-swipes.txt")
@@ -79,13 +87,94 @@ unsafe fn holds(cache: &IShellSettingsCache, ids: [u32; 5], w: Raw) -> bool {
     })
 }
 
-/// Tells Explorer the values changed, under every known set of ids (this build's is among them, if it is known).
+/// Tells Explorer the values changed, under every known set of ids (this build's is among them, if it is known). An elevated
+/// bar cannot create the immersive shell's classes (Windows refuses per-user classes to elevated callers: REGDB_E_CLASSNOTREG),
+/// so there the bar asks its own copy running as the signed-in user with `--touchpad-tell`.
 unsafe fn tell_explorer() {
     if let Some(cache) = settings_cache() {
         for ids in swipes::IDS {
             reread(&cache, ids);
         }
+        return;
     }
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = winrust_common::launch::session_user_args_wait(&exe, &["--touchpad-tell"], std::time::Duration::from_secs(3));
+    }
+}
+
+/// Explorer's cache holds `w` under one of the known id sets.
+unsafe fn cache_holds(cache: &IShellSettingsCache, w: Raw) -> bool {
+    swipes::IDS.into_iter().any(|ids| {
+        reread(cache, ids);
+        holds(cache, ids, w)
+    })
+}
+
+/// Explorer's cache holds `w`. When this process cannot create the cache (elevated bar), the helper mode `--touchpad-cache`
+/// running as the signed-in user reads it and leaves the answer in a small file.
+unsafe fn cache_confirms(w: Raw) -> bool {
+    if let Some(cache) = settings_cache() {
+        return cache_holds(&cache, w);
+    }
+    // No settings cache: the Windows shell is not running (the bar replaces it), so there is nothing to tell and nobody
+    // else does the swipes; see cache_confirms_inline.
+    let Ok(exe) = std::env::current_exe() else { return false };
+    let answer = appdata_file("topbar-touchpad-cache.txt");
+    let _ = std::fs::remove_file(&answer);
+    let values: Vec<String> = w.0.iter().map(|v| v.map_or("-".to_string(), |v| v.to_string())).collect();
+    let mut args = vec!["--touchpad-cache".to_string()];
+    args.extend(values);
+    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    let _ = winrust_common::launch::session_user_args_wait(&exe, &refs, std::time::Duration::from_secs(4));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    let ok = loop {
+        if let Ok(t) = std::fs::read_to_string(&answer) {
+            // "1": Explorer holds the bar's values. "n": there is no settings cache at all (the Windows shell is not running:
+            // the bar replaces it), so Explorer cannot do the swipes beside the bar and the values are taken as they are.
+            // "0": Explorer did not confirm the values.
+            break matches!(t.trim(), "1" | "n");
+        }
+        if std::time::Instant::now() >= deadline {
+            break false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    };
+    let _ = std::fs::remove_file(&answer);
+    ok
+}
+
+/// The hidden helper modes of the bar, run unelevated through `launch::session_user_args_wait`: `--touchpad-tell` rereads
+/// the five values in the shell's settings cache, `--touchpad-cache <v0> ... <v4>` also reports whether the cache holds
+/// those values (`-` for a missing value). True when `argv` asked for one of them; the process has ended by then.
+pub(crate) unsafe fn helper(argv: &[String]) -> bool {
+    let Some(pos) = argv.iter().position(|a| a == "--touchpad-tell" || a == "--touchpad-cache") else { return false };
+    let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED);
+    if argv[pos] == "--touchpad-tell" {
+        if let Some(cache) = settings_cache() {
+            for ids in swipes::IDS {
+                reread(&cache, ids);
+            }
+        }
+    } else {
+        let mut v = [None; 5];
+        for (i, slot) in v.iter_mut().enumerate() {
+            if let Some(s) = argv.get(pos + 1 + i).filter(|s| s.as_str() != "-") {
+                *slot = s.parse::<u32>().ok();
+            }
+        }
+        let answer = match cache_confirms_inline(Raw(v)) {
+            Some(true) => "1",
+            Some(false) => "0",
+            None => "n",
+        };
+        let _ = std::fs::write(appdata_file("topbar-touchpad-cache.txt"), answer);
+    }
+    std::process::exit(0);
+}
+
+/// `cache_holds` for the helper process (no recursion into another helper).
+unsafe fn cache_confirms_inline(w: Raw) -> Option<bool> {
+    settings_cache().map(|cache| cache_holds(&cache, w))
 }
 
 /// Windows gets the bar's values `w`, and Explorer must confirm it holds them: on a build whose ids are not known it would go on
@@ -98,11 +187,7 @@ unsafe fn take_over(user: Raw, w: Raw) -> bool {
     if read_windows() != w && !write_windows(w) {
         return false;
     }
-    let Some(cache) = settings_cache() else { return false };
-    swipes::IDS.into_iter().any(|ids| {
-        reread(&cache, ids);
-        holds(&cache, ids, w)
-    }) && save_backup(user, true)
+    cache_confirms(w) && save_backup(user, true)
 }
 
 /// Windows gets the user's values back. The backup stays (unsettled) until they are all written, so a run killed half-way, or a
@@ -143,6 +228,34 @@ pub(crate) unsafe fn start(bar: HWND) {
     STOPPED.set(false);
     ChangeWindowMessageFilterEx(bar, WM_SETTINGCHANGE, MSGFLT_ALLOW, null_mut()); // the cache's notice comes from the unelevated shell
     apply(bar, swipes::recover(saved_backup(), read_windows()));
+    RETRY_LEFT.set(0);
+    if WRITTEN.get().is_none() && swipes::plan(swipes::recover(saved_backup(), read_windows())).windows.is_some() {
+        // right after the shell restarted its settings cache is not there yet: try again in a moment
+        RETRY_LEFT.set(RETRY_COUNT);
+        SetTimer(bar, RETRY_TIMER, RETRY_MS, None);
+    }
+}
+
+/// WM_TIMER [`RETRY_TIMER`]: Explorer's settings cache may be reachable now, take the swipes again.
+pub(crate) unsafe fn retry(bar: HWND) {
+    let left = RETRY_LEFT.get();
+    if STOPPED.get() || left == 0 || WRITTEN.get().is_some() {
+        KillTimer(bar, RETRY_TIMER);
+        RETRY_LEFT.set(0);
+        return;
+    }
+    RETRY_LEFT.set(left - 1);
+    let user = swipes::recover(saved_backup(), read_windows());
+    if swipes::plan(user).windows.is_none() {
+        KillTimer(bar, RETRY_TIMER);
+        RETRY_LEFT.set(0);
+        return;
+    }
+    apply(bar, user);
+    if WRITTEN.get().is_some() || RETRY_LEFT.get() == 0 {
+        KillTimer(bar, RETRY_TIMER);
+        RETRY_LEFT.set(0);
+    }
 }
 
 /// When the bar stops, and `topbar --restore` after it was killed: Windows gets the user's setting back (swipes::recover).
@@ -150,6 +263,7 @@ pub(crate) unsafe fn start(bar: HWND) {
 /// in), or later: STOPPED comes first, or the bar would take that for the user's choice, and take the swipes again on its way out.
 pub(crate) unsafe fn give_back() {
     STOPPED.set(true);
+    RETRY_LEFT.set(0);
     TAKE.set([Take::None; 4]);
     WRITTEN.set(None);
     if let Some(b) = saved_backup() {

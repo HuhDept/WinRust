@@ -40,6 +40,9 @@ pub(super) fn run() {
         if crate::agent::command_line(&argv) || crate::quick::media_command_line(&argv) {
             return;
         }
+        if touchpad::helper(&argv) {
+            return;
+        }
         if let Some(id) = activate_request(&argv) {
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
             std::process::exit(if activate_here(id) { 0 } else { 1 }); // the exit code tells whether the app started

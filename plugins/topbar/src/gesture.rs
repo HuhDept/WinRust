@@ -10,6 +10,10 @@ use crate::swipes::{Dir, Take};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Act {
     ShowDesktop,
+    /// open (or close) the bar's window grid (Task View)
+    TaskView,
+    /// switch to the previous (`back`) or next virtual desktop
+    Desktop { back: bool },
     /// open the app switcher on the next window (`back`: the one before), like Alt+Tab / Alt+Shift+Tab
     Switch { back: bool },
     /// the fingers moved on by another step: select the next card (`back`: the one before / above; `by_row`: vertical)
@@ -96,6 +100,9 @@ impl Tracker {
                 self.state = State::Done;
                 match take[dir as usize] {
                     Take::Desktop => return Some(Act::ShowDesktop),
+                    Take::TaskView => return Some(Act::TaskView),
+                    // fingers moving left go to the desktop on the right (next), like the system swipe gesture
+                    Take::Desktops => return Some(Act::Desktop { back: dir == Dir::Right }),
                     Take::Switch => {
                         self.state = State::Switching(x, y);
                         return Some(Act::Switch { back: dir == Dir::Left });
@@ -179,6 +186,25 @@ mod tests {
         assert_eq!(swipe(&mut t, (0.0, -25.0), up_desktop), vec![Act::ShowDesktop]);
         assert!(swipe(&mut t, (0.0, 25.0), up_desktop).is_empty());
         assert!(swipe(&mut t, (30.0, 0.0), up_desktop).is_empty());
+    }
+
+    #[test]
+    fn a_direction_taken_for_task_view_opens_it() {
+        let up_task_view = [Take::None, Take::TaskView, Take::None, Take::None];
+        let mut t = Tracker::default();
+        assert_eq!(swipe(&mut t, (0.0, -25.0), up_task_view), vec![Act::TaskView]);
+        assert!(swipe(&mut t, (0.0, 25.0), up_task_view).is_empty());
+        assert!(swipe(&mut t, (30.0, 0.0), up_task_view).is_empty());
+    }
+
+    #[test]
+    fn a_direction_taken_for_desktops_steps_them() {
+        let sideways_desktops = [Take::Desktops, Take::None, Take::Desktops, Take::None];
+        let mut t = Tracker::default();
+        // fingers to the left: the next desktop; fingers to the right: the previous one, like Windows' own swipe
+        assert_eq!(swipe(&mut t, (-25.0, 0.0), sideways_desktops), vec![Act::Desktop { back: false }]);
+        assert_eq!(swipe(&mut t, (25.0, 0.0), sideways_desktops), vec![Act::Desktop { back: true }]);
+        assert!(swipe(&mut t, (0.0, 25.0), sideways_desktops).is_empty());
     }
 
     #[test]

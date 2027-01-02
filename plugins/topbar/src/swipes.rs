@@ -62,6 +62,10 @@ pub(crate) enum Take {
     None,
     /// the bar's app switcher (left and right only)
     Switch,
+    /// the bar's window grid (Task View)
+    TaskView,
+    /// switch virtual desktops (left and right only)
+    Desktops,
     /// show the desktop
     Desktop,
 }
@@ -86,9 +90,12 @@ pub(crate) struct Plan {
 
 pub(crate) fn plan(user: Raw) -> Plan {
     let Some(act) = actions(user) else { return Plan::default() };
+    let sideways = |i: usize| i == Dir::Left as usize || i == Dir::Right as usize;
     let take: [Take; 4] = std::array::from_fn(|i| match act[i] {
         // a vertical "switch apps" stays Windows': the bar's switcher steps sideways
-        SWITCH_APPS if i == Dir::Left as usize || i == Dir::Right as usize => Take::Switch,
+        SWITCH_APPS if sideways(i) => Take::Switch,
+        SWITCH_DESKTOPS if sideways(i) => Take::Desktops,
+        TASK_VIEW => Take::TaskView,
         SHOW_DESKTOP => Take::Desktop,
         _ => Take::None,
     });
@@ -168,21 +175,23 @@ mod tests {
 
     const D: Take = Take::Desktop;
     const S: Take = Take::Switch;
+    const TV: Take = Take::TaskView;
+    const DS: Take = Take::Desktops;
     const N: Take = Take::None;
 
     #[test]
-    fn default_setting_hands_switch_and_desktop_to_the_bar_and_keeps_task_view_windows() {
+    fn default_setting_takes_switch_apps_sideways_task_view_up_and_show_desktop_down() {
         let p = plan(Raw::default());
-        assert_eq!(p.take, [S, N, S, D]);
-        assert_eq!(p.windows, Some(Raw([Some(0xFFFF), Some(0), Some(2), Some(0), Some(0)])));
+        assert_eq!(p.take, [S, TV, S, D]);
+        assert_eq!(p.windows, Some(Raw([Some(0xFFFF), Some(0), Some(0), Some(0), Some(0)])));
         assert_eq!(plan(Raw([Some(1), None, None, None, None])), p);
     }
 
     #[test]
-    fn switch_desktops_set_keeps_left_right_windows() {
+    fn switch_desktops_set_takes_desktops_sideways_and_task_view_up() {
         let p = plan(Raw([Some(2), None, None, None, None]));
-        assert_eq!(p.take, [N, N, N, D]);
-        assert_eq!(p.windows, Some(Raw([Some(0xFFFF), Some(4), Some(2), Some(4), Some(0)])));
+        assert_eq!(p.take, [DS, TV, DS, D]);
+        assert_eq!(p.windows, Some(Raw([Some(0xFFFF), Some(0), Some(0), Some(0), Some(0)])));
     }
 
     #[test]
@@ -193,15 +202,17 @@ mod tests {
     }
 
     #[test]
-    fn custom_set_takes_exactly_switch_apps_sideways_and_show_desktop_anywhere() {
+    fn custom_set_takes_switch_apps_sideways_desktops_task_view_and_show_desktop_anywhere() {
         // up = show desktop, down = volume (a custom choice), left = switch apps, right = a custom shortcut
         let p = plan(Raw([Some(0xFFFF), Some(1), Some(3), Some(19), Some(12)]));
         assert_eq!(p.take, [S, D, N, N]);
         assert_eq!(p.windows, Some(Raw([Some(0xFFFF), Some(0), Some(0), Some(19), Some(12)])));
-        // a vertical switch apps stays Windows'
-        assert_eq!(plan(Raw([Some(0xFFFF), Some(4), Some(1), Some(4), Some(2)])), Plan::default());
+        // a vertical switch apps stays Windows'; desktops, Task View and show desktop are the bar's
+        let p = plan(Raw([Some(0xFFFF), Some(4), Some(1), Some(4), Some(2)]));
+        assert_eq!(p.take, [DS, N, DS, TV]);
+        assert_eq!(p.windows, Some(Raw([Some(0xFFFF), Some(0), Some(1), Some(0), Some(0)])));
         // missing directions are Explorer's defaults
-        assert_eq!(plan(Raw([Some(0xFFFF), None, None, None, None])).take, [S, N, S, D]);
+        assert_eq!(plan(Raw([Some(0xFFFF), None, None, None, None])).take, [S, TV, S, D]);
     }
 
     #[test]
@@ -262,7 +273,7 @@ mod tests {
         assert_eq!(picked(Raw::default(), 0, 2), desktops);
         // ... and on to "Nothing", then "Custom" (the bar holds nothing meanwhile): Explorer's defaults, down shows the desktop
         assert_eq!(picked(desktops, 0, 0), Raw([Some(0), None, None, None, None]));
-        assert_eq!(plan(Raw([Some(0xFFFF), None, None, None, None])).take, [S, N, S, D]);
+        assert_eq!(plan(Raw([Some(0xFFFF), None, None, None, None])).take, [S, TV, S, D]);
         // directions the user has written stay theirs under another set
         assert_eq!(picked(custom(1, 2, 19, 3), 0, 1), Raw([Some(1), Some(1), Some(2), Some(19), Some(3)]));
         // one direction of a custom set: the others do not become the bar's "Nothing"
@@ -295,11 +306,11 @@ mod tests {
         // the preset did its own actions, not the ones left over from an older custom set
         assert_eq!(run(Raw([Some(1), Some(19), Some(12), None, Some(0)]), &[(4, 13)]), custom(1, 2, 1, 13));
         // the bar then takes what the new choice leaves it
-        assert_eq!(plan(custom(1, 2, 1, 13)).take, [S, N, S, N]);
-        assert_eq!(plan(custom(1, 2, 1, 13)).windows, Some(custom(0, 2, 0, 13)));
-        assert_eq!(plan(custom(19, 2, 1, 3)).take, [N, N, S, D]);
-        assert_eq!(plan(custom(1, 2, 4, 3)).take, [S, N, N, D]);
-        assert_eq!(plan(custom(4, 2, 4, 13)), Plan::default());
+        assert_eq!(plan(custom(1, 2, 1, 13)).take, [S, TV, S, N]);
+        assert_eq!(plan(custom(1, 2, 1, 13)).windows, Some(custom(0, 0, 0, 13)));
+        assert_eq!(plan(custom(19, 2, 1, 3)).take, [N, TV, S, D]);
+        assert_eq!(plan(custom(1, 2, 4, 3)).take, [S, TV, DS, D]);
+        assert_eq!(plan(custom(4, 2, 4, 13)).take, [DS, TV, DS, N]);
         // several changes in a row, also through a set the bar takes nothing of
         assert_eq!(run(preset(None), &[(4, 13), (4, 11), (1, 19)]), custom(19, 2, 1, 11));
         assert_eq!(run(preset(None), &[(4, 13), (4, 0)]), custom(1, 2, 1, 0));

@@ -205,6 +205,14 @@ unsafe fn act(a: Act) {
                 crate::shared::spawn(i18n::desktop::toggle);
             }
         }
+        // the bar's own window grid: the same message Win+Tab posts when Explorer's shell is absent
+        Act::TaskView => {
+            PostMessageW(bar, WIN_TAB, 0, 0);
+        }
+        // virtual desktops: Windows' own Win+Ctrl+Left/Right shortcut
+        Act::Desktop { back } => {
+            crate::run::step_desktops(if back { -1 } else { 1 });
+        }
         // the same messages the keyboard hook posts for Alt+Tab, its arrows and the Alt release
         Act::Switch { back } => {
             if !SWITCHING.load(Relaxed) {
