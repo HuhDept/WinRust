@@ -236,12 +236,15 @@ pub(crate) fn sound_rows() -> Vec<Row> {
         Row::Cycle(tr!("rust_settings.output_device").into(), out_dev_text, Op::OutDev),
         Row::Slider(tr!("rust_settings.volume").into(), Dial::Sound(audio::Src::Out), None),
         Row::Switch(tr!("rust_settings.mute").into(), sound_muted, Op::Mute),
+    ];
+    rows.extend(audio::mono::rows());
+    rows.extend([
         head(tr!("rust_settings.input")),
         Row::Cycle(tr!("rust_settings.input_device").into(), in_dev_text, Op::InDev),
         Row::Slider(tr!("rust_settings.microphone").into(), Dial::Sound(audio::Src::Mic), None),
         Row::Switch(tr!("rust_settings.microphone_muted").into(), mic_muted, Op::MicMute),
         head(tr!("rust_settings.volume_per_app")),
-    ];
+    ]);
     audio::forget(); // read again: the timer asks before anything marked the values stale
     let apps = audio::apps();
     if apps.is_empty() {

@@ -97,6 +97,7 @@ pub(crate) enum Op {
     Hz,
     Mute,
     MicMute,
+    MonoAudio,
     Orient,
     Scale,
     Hdr,
