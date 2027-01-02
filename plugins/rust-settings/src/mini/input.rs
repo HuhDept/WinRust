@@ -91,6 +91,10 @@ pub(super) unsafe fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Op
                 let (x,y) = xy(lp);
                 KEY.set(None);
                 let id = target(&bounds(hwnd),x,y);
+                if id == Some(EXIT) {
+                    hold::begin(hwnd,bounds(hwnd)[EXIT]);
+                    return Some(0);
+                }
                 PRESS.set(id);
                 if id.is_some() { SetCapture(hwnd); }
                 motion::hover(hwnd,id);

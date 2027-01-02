@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 mod corners;
+pub(crate) mod hold;
 mod layout;
 mod paint;
 mod window;
@@ -158,6 +159,7 @@ pub(crate) unsafe fn shortcut(hwnd: HWND, m: &MSG) -> bool {
 
 pub(crate) unsafe fn message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
     unsafe {
+        if hold::message(hwnd,msg,wp,lp) { return Some(0); }
         match msg {
             REOPEN => {
                 if wp > 0 && wp <= PAGE_KEYS.len() && window::can_switch(hwnd) {
