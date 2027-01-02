@@ -25,6 +25,17 @@ thread_local! {
     static SW_ACTIVATING: Cell<bool> = const { Cell::new(false) };
 }
 
+/// Use the app behind the switcher for window coverage while Alt+Tab has focus.
+pub(crate) unsafe fn foreground_app() -> HWND {
+    let fg = GetForegroundWindow();
+    if !fg.is_null() && fg == SWWND.get() { ORIGIN.get() } else { fg }
+}
+
+pub(crate) unsafe fn switcher_open() -> bool {
+    let sw = SWWND.get();
+    SWITCHING.load(Relaxed) || (!sw.is_null() && IsWindowVisible(sw) != 0)
+}
+
 /// Keep windows on the listed foreground window's monitor, falling back to the pointer
 /// only for an unlisted foreground (or none: the option for the pointer's monitor). An unknown monitor leaves the list empty.
 fn per_monitor<W: Copy + PartialEq, M: Copy + PartialEq>(

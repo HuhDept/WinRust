@@ -80,38 +80,58 @@ pub(crate) unsafe fn apply_app_query(hwnd: HWND, query: &str) {
 /// Ctrl without Alt: AltGr is Ctrl+Alt and types letters.
 fn ctrl() -> bool { unsafe { GetKeyState(VK_CONTROL as i32) < 0 && GetKeyState(VK_MENU as i32) >= 0 } }
 
-/// The field's own procedure, which keeps Enter and Esc (a single-line edit only beeps at them) for the window.
-pub(super) unsafe extern "system" fn edit_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+unsafe fn nav_key(h: HWND, vk: u16) -> bool {
     unsafe {
-        if GetDlgCtrlID(h) == sidebar::NAV_SEARCH {
-            match (msg, wp as u16) {
-                (WM_KEYDOWN, VK_RETURN | VK_ESCAPE | VK_UP | VK_DOWN) => { PostMessageW(GetParent(h), WM_NAV_KEY, wp, 0); return 0; }
-                (WM_KEYDOWN, VK_K | VK_F | VK_A) if ctrl() => { SendMessageW(h, EM_SETSEL, 0, -1); return 0; }
-                (WM_KEYDOWN, VK_TAB) => { SetFocus(GetParent(h)); PostMessageW(GetParent(h), msg, wp, lp); return 0; } // on to the page
-                (WM_CHAR, 1 | 6 | 9 | 11 | 13 | 27) => return 0, // what those keys would type (or beep at)
-                _ => {}
-            }
+        if vk == VK_TAB {
+            SetFocus(GetParent(h));
+            PostMessageW(GetParent(h), WM_KEYDOWN, VK_TAB as usize, 0); // on to the page
+        } else {
+            PostMessageW(GetParent(h), WM_NAV_KEY, vk as usize, 0);
         }
-        if msg == WM_KEYDOWN && GetDlgCtrlID(h) == APP_SEARCH {
-            match wp as u16 {
-                VK_ESCAPE if GetWindowTextLengthW(h) > 0 => { SetWindowTextW(h, wide("").as_ptr()); return 0; }
-                VK_RETURN => { SetFocus(GetParent(h)); return 0; }
-                VK_TAB => { SetFocus(GetParent(h)); PostMessageW(GetParent(h), msg, wp, lp); return 0; }
-                VK_ESCAPE | VK_UP | VK_DOWN => { PostMessageW(GetParent(h), msg, wp, lp); return 0; }
-                VK_K if ctrl() => { PostMessageW(GetParent(h), msg, wp, lp); return 0; }
-                VK_F | VK_A if ctrl() => { SendMessageW(h, EM_SETSEL, 0, -1); return 0; }
+    }
+    true
+}
+
+unsafe fn app_search_key(h: HWND, vk: u16) -> bool {
+    unsafe {
+        match vk {
+            VK_ESCAPE if GetWindowTextLengthW(h) > 0 => { SetWindowTextW(h, wide("").as_ptr()); }
+            VK_RETURN => { SetFocus(GetParent(h)); }
+            VK_TAB => { SetFocus(GetParent(h)); PostMessageW(GetParent(h), WM_KEYDOWN, VK_TAB as usize, 0); }
+            _ => { PostMessageW(GetParent(h), WM_KEYDOWN, vk as usize, 0); }
+        }
+    }
+    true
+}
+
+unsafe fn prompt_key(h: HWND, vk: u16) -> bool {
+    unsafe { PostMessageW(GetParent(h), WM_EDIT_KEY, vk as usize, 0); } // posted: the field is destroyed there
+    true
+}
+
+/// The field's own procedure, delegating Enter/Esc/Tab beep silencing, Ctrl+A, and Ctrl+Backspace to `winrust_common::edits`.
+pub(super) unsafe extern "system" fn edit_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    use winrust_common::edits::{EditFlags, handle_msg};
+    unsafe {
+        let id = GetDlgCtrlID(h);
+        if id == sidebar::NAV_SEARCH || id == APP_SEARCH {
+            let flags = EditFlags::FORWARD_ENTER_ESC | EditFlags::FORWARD_TAB | EditFlags::CTRL_A | EditFlags::CTRL_BACKSPACE;
+            let on_key = if id == sidebar::NAV_SEARCH { nav_key } else { app_search_key };
+            if let Some(r) = handle_msg(h, msg, wp, lp, flags, Some(on_key)) { return r; }
+            match (msg, wp as u16) {
+                (WM_KEYDOWN, VK_UP | VK_DOWN) if id == sidebar::NAV_SEARCH => { PostMessageW(GetParent(h), WM_NAV_KEY, wp, 0); return 0; }
+                (WM_KEYDOWN, VK_UP | VK_DOWN) => { PostMessageW(GetParent(h), msg, wp, lp); return 0; }
+                (WM_KEYDOWN, VK_K) if ctrl() && id == APP_SEARCH => { PostMessageW(GetParent(h), msg, wp, lp); return 0; }
+                (WM_KEYDOWN, VK_K | VK_F) if ctrl() => { SendMessageW(h, EM_SETSEL, 0, -1); return 0; }
+                (WM_CHAR, 6 | 11) => return 0, // Ctrl+F / Ctrl+K
                 _ => {}
             }
+        } else {
+            let flags = EditFlags::FORWARD_ENTER_ESC | EditFlags::CTRL_A | EditFlags::CTRL_BACKSPACE;
+            if let Some(r) = handle_msg(h, msg, wp, lp, flags, Some(prompt_key)) { return r; }
         }
         match msg {
             WM_SYSKEYDOWN if wp == VK_LEFT as usize => { PostMessageW(GetParent(h), msg, wp, lp); 0 } // back
-            WM_KEYDOWN if wp == VK_RETURN as usize || wp == VK_ESCAPE as usize => {
-                PostMessageW(GetParent(h), WM_EDIT_KEY, wp, 0); // posted: the field is destroyed there
-                0
-            }
-            WM_CHAR if wp == 13 || wp == 27 || (matches!(wp, 1 | 6 | 9 | 11) && GetDlgCtrlID(h) == APP_SEARCH) => 0,
-            WM_CHAR if wp == 1 => { SendMessageW(h, EM_SETSEL, 0, -1); 0 } // Ctrl+A in a prompt
-            WM_CHAR if wp == winrust_common::edits::CTRL_BACKSPACE => { winrust_common::edits::delete_word(h); 0 }
             _ => CallWindowProcW(std::mem::transmute::<isize, WNDPROC>(EDIT_PROC.load(std::sync::atomic::Ordering::Relaxed)), h, msg, wp, lp),
         }
     }

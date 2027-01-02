@@ -20,10 +20,15 @@ mod menu_util;
 mod menu;
 mod ole_pump;
 mod quick_ext;
+mod modern_ext;
+mod modern_icon;
+mod modern_render;
 mod bg_menu;
 mod drop_async;
 mod drop_menu;
 mod drop_util;
+mod zip_drag;
+pub use zip_drag::try_zip_drag;
 mod drop;
 mod tab_drop;
 

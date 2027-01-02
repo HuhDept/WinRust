@@ -183,8 +183,9 @@ pub fn fetch(url: &str) -> Option<String> {
     use std::os::windows::process::CommandExt;
     let curl = PathBuf::from(std::env::var("SystemRoot").unwrap_or(r"C:\Windows".into())).join(r"System32\curl.exe");
     // -q first: the user's .curlrc would be read with our rights, and it can name a file to write.
-    // -g: no {a,b} / [1-9] globbing; no redirects: both would reach hosts a mod did not declare
-    let o = std::process::Command::new(curl).args(["-q", "-fsSLg", "--max-redirs", "0", "--max-time", "15", "--proto", "=https", url]).args(crate::proxy::curl_args()).creation_flags(0x0800_0000).output().ok()?;
+    // -g: no {a,b} / [1-9] globbing; no redirects: both would reach hosts a mod did not declare.
+    // --proto-redir states the redirect policy explicitly, as fetch_bytes and the updater do.
+    let o = std::process::Command::new(curl).args(["-q", "-fsSLg", "--max-redirs", "0", "--max-time", "15", "--proto", "=https", "--proto-redir", "=https", url]).args(crate::proxy::curl_args()).creation_flags(0x0800_0000).output().ok()?;
     o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
 }
 

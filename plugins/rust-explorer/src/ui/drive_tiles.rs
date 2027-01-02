@@ -86,7 +86,13 @@ pub(crate) unsafe fn draw(cd: &NMLVCUSTOMDRAW) -> LRESULT {
         }
         CDDS_ITEMPREPAINT => {
             let row = ST.with(|c| c.try_borrow().ok().and_then(|s| s.rows.get(i).map(|r| (r.name.clone(), r.icon))));
-            let Some((name, icon)) = row else { return CDRF_DODEFAULT as isize };
+            let Some((name, raw_icon)) = row else { return CDRF_DODEFAULT as isize };
+            let icon = resolve_tile_icon(&name, raw_icon);
+            if raw_icon < 0 && icon >= 0 {
+                let _ = ST.with(|c| c.try_borrow_mut().map(|mut s| {
+                    if let Some(r) = s.rows.get_mut(i) && r.name == name { r.icon = icon; }
+                }));
+            }
             let t = tile(view_size());
             let mut r = RECT { left: LVIR_ICON as i32, ..std::mem::zeroed() };
             SendMessageW(list, LVM_GETITEMRECT, i, &mut r as *mut _ as isize);
@@ -133,13 +139,25 @@ unsafe fn draw_tile(dc: HDC, card: RECT, t: Tile, root: &str, icon: i32, back: u
     SelectObject(dc, old);
 }
 
+/// Resolves a drive tile's system image-list index, recovering from `DRIVES`/`DEVICES` (or stock drive icon)
+/// if `row.icon` was cleared (e.g. during a shell image-list refresh).
+fn resolve_tile_icon(root: &str, icon: i32) -> i32 {
+    if icon >= 0 { return icon; }
+    let cached = drive_row_icon(root);
+    if cached >= 0 { cached } else { stock_icon(SIID_DRIVEFIXED) }
+}
+
 /// The system image list's icon `idx` at `px` pixels, from its sharpest source.
 unsafe fn draw_icon(dc: HDC, idx: i32, x: i32, y: i32, px: i32) {
     let (bmp, mut g) = (crate::desk_icons::ensure_cached(idx, px), ptr::null_mut());
-    if !bmp.is_null() && GdipCreateFromHDC(dc, &mut g) == 0 && !g.is_null() {
-        GdipDrawImageRectI(g, bmp as *mut GpImage, x, y, px, px);
+    let drawn = if !bmp.is_null() && GdipCreateFromHDC(dc, &mut g) == 0 && !g.is_null() {
+        let ok = GdipDrawImageRectI(g, bmp as *mut GpImage, x, y, px, px) == 0;
         GdipDeleteGraphics(g);
-    } else if idx >= 0 {
+        ok
+    } else {
+        false
+    };
+    if !drawn && idx >= 0 {
         ImageList_Draw(small_icons() as _, idx, dc, x, y, ILD_TRANSPARENT);
     }
 }
@@ -147,6 +165,23 @@ unsafe fn draw_icon(dc: HDC, idx: i32, x: i32, y: i32, px: i32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resolve_tile_icon_recovers_from_drives_and_devices_when_row_icon_is_cleared() {
+        let old_drives = DRIVES.take();
+        let old_devs = DEVICES.take();
+        let phone = PathBuf::from(crate::sh::PORTABLE).join("XPLORE 6");
+        DRIVES.set(vec![Drive { root: r"C:\".into(), title: "Charlie (C:)".into(), kind: "Local disk", cap: None, icon: SIID_DRIVEFIXED, sys: 42 }]);
+        DEVICES.set(vec![crate::sh::PortableDevice { name: "XPLORE 6".into(), path: phone.clone(), icon: 77 }]);
+
+        assert_eq!(resolve_tile_icon(r"C:\", 99), 99, "existing valid icon stays untouched");
+        assert_eq!(resolve_tile_icon(r"C:\", -1), 42, "cleared drive row recovers from DRIVES");
+        assert_eq!(resolve_tile_icon(&phone.to_string_lossy(), -1), 77, "cleared portable device recovers from DEVICES");
+        assert!(resolve_tile_icon(r"Z:\", -1) >= 0, "unknown drive falls back to stock fixed-drive icon");
+
+        DRIVES.set(old_drives);
+        DEVICES.set(old_devs);
+    }
 
     #[test]
     fn every_view_size_has_a_tile_that_holds_its_icon_and_text() {

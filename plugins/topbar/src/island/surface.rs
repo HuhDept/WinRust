@@ -2,14 +2,19 @@
 
 use super::*;
 
-/// Clicks go through the island (on) or reach it (off).
+/// Clicks go through the island (on) or reach it (off). They always go through one that rests while another is open.
 pub(super) unsafe fn set_through(h: HWND, on: bool) {
-    if ST.with_borrow_mut(|s| std::mem::replace(&mut s.through, on)) != on {
-        screens::each(h, |h, _| {
-            let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
-            SetWindowLongW(h, GWL_EXSTYLE, (if on { ex | WS_EX_TRANSPARENT } else { ex & !WS_EX_TRANSPARENT }) as i32);
-        });
-    }
+    let active = ST.with_borrow_mut(|s| {
+        s.through = on;
+        s.active
+    });
+    screens::each(h, |h, _| {
+        let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
+        let want = if on || !screens::takes(active, h) { ex | WS_EX_TRANSPARENT } else { ex & !WS_EX_TRANSPARENT };
+        if want != ex {
+            SetWindowLongW(h, GWL_EXSTYLE, want as i32);
+        }
+    });
 }
 
 /// The sound goes to the next output in the list (with two of them: to the other one).

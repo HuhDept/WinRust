@@ -77,7 +77,13 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
                 relook(false);
             }),
         start_logo_row(),
-        choice(tr!("topbar.tray_icons"), &[(0u32, "16 px".to_string()), (18, "18 px".to_string()), (20, "20 px".to_string()), (22, "22 px".to_string())], crate::opt(Opt::TrayIconPx), |v| {
+        choice(tr!("topbar.tray_icons"), &[
+            (0u32, tr!("topbar.auto").to_string()),
+            (16, "16 px".to_string()),
+            (18, "18 px".to_string()),
+            (20, "20 px".to_string()),
+            (22, "22 px".to_string()),
+        ], crate::opt(Opt::TrayIconPx), |v| {
             crate::set_opt(Opt::TrayIconPx, v);
             second::invalidate();
             let popup = TRAYFLY.get();
@@ -96,13 +102,18 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
             second::invalidate();
             relook(false);
         }).hint(tr!("topbar.only_single_colour_icons_are_adjusted")),
+        toggle(tr!("topbar.windows_10_app_buttons"), crate::opt(Opt::Win10Buttons) != 0, || {
+            flip(Opt::Win10Buttons);
+            second::invalidate();
+            relook(false);
+        }),
         choice(tr!("topbar.app_attention"), &[
             (0, tr!("topbar.steady").to_string()),
             (1, tr!("topbar.blink").to_string()),
             (2, tr!("topbar.off_4").to_string()),
         ], crate::opt(Opt::Attention), |v| crate::set_opt(Opt::Attention, v)),
         choice(tr!("topbar.running_app_mark"), &[
-            (0, tr!("topbar.pill").to_string()),
+            (0, (if crate::paint::win10::enabled() { tr!("topbar.windows_10") } else { tr!("topbar.pill") }).to_string()),
             (1, tr!("topbar.dot").to_string()),
             (2, tr!("topbar.wide_2").to_string()),
             (3, tr!("topbar.none_2").to_string()),

@@ -159,7 +159,7 @@ pub(crate) fn keep_on_screen(before: Vec<isize>) {
     });
 }
 
-pub enum MenuChoice { Dismissed, Shell { mutates: bool }, Delete, Rename, Paste, EmptyBin, Custom(u32) }
+pub enum MenuChoice { Dismissed, NativeNewItem, Shell { mutates: bool }, Delete, Rename, Paste, EmptyBin, Custom(u32) }
 
 #[cfg(test)]
 pub(super) fn command_verb(cm: &IContextMenu, id: i32) -> Option<String> { command_verb_offset(cm, (id - 1) as usize) }
@@ -326,7 +326,7 @@ fn path_to_acp(dir: &Path) -> Vec<u8> {
 /// `wait`: CMIC_MASK_ASYNCOK on a thread with a message loop, CMIC_MASK_NOASYNC on one that ends after the call.
 /// When `dir` is `Some`, passes both `lpDirectoryW` (with `CMIC_MASK_UNICODE`) and ANSI `lpDirectory` so
 /// `Directory\Background\shell` verbs execute in that folder.
-pub(super) unsafe fn invoke_shell_verb_offset(cm: &IContextMenu, hwnd: HWND, offset: usize, pt: POINT, wait: u32, dir: Option<&Path>) -> Result<()> {
+pub(super) unsafe fn invoke_shell_verb_offset(cm: &IContextMenu, hwnd: HWND, offset: usize, pt: POINT, wait: u32, dir: Option<&Path>) -> HRESULT {
     let dir_w: Option<Vec<u16>> = dir.map(|d| d.as_os_str().encode_wide().chain([0]).collect());
     let dir_a: Vec<u8> = dir.map(path_to_acp).unwrap_or_default();
     let mut ci = CMINVOKECOMMANDINFOEX {
@@ -345,7 +345,9 @@ pub(super) unsafe fn invoke_shell_verb_offset(cm: &IContextMenu, hwnd: HWND, off
         if !dir_a.is_empty() { ci.lpDirectory = PCSTR(dir_a.as_ptr()); }
     }
     let before = top_windows();
-    let res = unsafe { cm.InvokeCommand(&ci as *const _ as *const CMINVOKECOMMANDINFO) };
+    let command = &ci as *const _ as *const CMINVOKECOMMANDINFO;
+    // Preserve S_FALSE (e.g. cancellation), which the Result wrapper folds into Ok(()).
+    let res = unsafe { (Interface::vtable(cm).InvokeCommand)(Interface::as_raw(cm), command) };
     if res.is_ok() { keep_on_screen(before); }
     res
 }

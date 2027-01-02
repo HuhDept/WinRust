@@ -107,6 +107,7 @@ pub fn mark_menu(on: usize) {
 pub(super) fn pick_menu(i: usize) {
     let pick = MPICK.take();
     PICK_BAR.set(unsafe { second_bar() });
+    unsafe { AllowSetForegroundWindow(u32::MAX); } // ASFW_ANY: hand the foreground on before the menu closes and the action launches a program
     close();
     MCLOSE.take(); MHEAD_ACT.take(); MBACK.take();
     if let Some(pick) = pick { pick(i); }
