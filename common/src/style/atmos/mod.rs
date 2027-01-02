@@ -9,6 +9,7 @@ use windows_sys::Win32::{Foundation::{HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_
 mod paper;
 mod bitmap;
 mod scenery;
+pub mod scroll;
 pub use paper::fill;
 pub use scenery::scene;
 

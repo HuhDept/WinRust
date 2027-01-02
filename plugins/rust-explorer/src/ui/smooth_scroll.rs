@@ -1,13 +1,10 @@
-//! rust-explorer: smooth wheel scrolling for folder lists (#2773), supporting pixel-exact Icon/Thumbnail views and
-//! row-snapped Details view with vblank-paced exponential easing.
+//! Frame-paced scrolling. Columns and report rows use native units, grids move freely.
 #![allow(unsafe_op_in_unsafe_fn)]
 
 use super::*;
 use std::{sync::OnceLock, time::Instant};
 
 const FILE: &str = "smooth-scroll";
-const TAU_MS: f32 = 45.0;
-const FINISH_PX: f32 = 0.5;
 const MK_SHIFT: u32 = 0x0004;
 const MK_CONTROL: u32 = 0x0008;
 
@@ -18,7 +15,7 @@ static ON: AtomicBool = AtomicBool::new(false);
 static INIT: OnceLock<()> = OnceLock::new();
 
 thread_local! {
-    static SCROLLS: RefCell<HashMap<isize, SmoothScroll>> = RefCell::new(HashMap::new());
+    static SCROLLS: RefCell<HashMap<isize, Motion>> = RefCell::new(HashMap::new());
 }
 
 fn dir() -> PathBuf { PathBuf::from(env::var_os("APPDATA").unwrap_or_default()).join("rust-explorer") }
@@ -57,271 +54,321 @@ pub(crate) fn label() -> &'static str {
     tr!("rust_explorer.smooth_scrolling")
 }
 
-/// Pure exponential smooth-scroll accumulator for one list control.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct SmoothScroll {
-    remaining_px: f32,
-    carry_px: f32,
-    last_at: Option<Instant>,
+// Keep exact coordinates even in virtual folders beyond f32's integer range.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+struct Layout {
+    view:u32,
+    pitch:i64,
+    end:i64,
+    page:i64,
+    stride:i64,
 }
 
-impl SmoothScroll {
-    pub(crate) fn is_active(&self) -> bool {
-        self.remaining_px.abs() > 0.0 || self.carry_px.abs() >= FINISH_PX
+impl Layout {
+    fn discrete(self) -> bool { matches!(self.view,LV_VIEW_LIST | LV_VIEW_DETAILS) }
+    fn horizontal(self) -> bool { self.view==LV_VIEW_LIST }
+    fn unit(self) -> i64 { if self.discrete() {self.pitch} else {1} }
+
+    fn destination(self, from:i64, steps:i64) -> i64 {
+        let unit=self.unit();
+        let base=if steps<0 { (from+unit-1)/unit } else { from/unit };
+        ((base+steps)*unit).clamp(0,self.end)
     }
 
-    #[cfg(test)]
-    pub(crate) fn remaining_px(&self) -> f32 { self.remaining_px }
+    fn step(self, lines:u32) -> i64 {
+        if lines==u32::MAX {return self.page;}
+        // A List column is already wide. Never turn three Windows text lines
+        // into three columns, or into three extra-large photo rows.
+        let lines=if self.horizontal() {1} else {i64::from(lines.min(20))};
+        (lines*self.stride).min(self.page)
+    }
+}
 
-    /// Clears all pending scroll distance immediately.
-    pub(crate) fn cancel(&mut self) {
-        self.remaining_px = 0.0;
-        self.carry_px = 0.0;
-        self.last_at = None;
+const TRAVEL_SECONDS: f64 = 0.130;
+
+#[derive(Clone,Copy,Debug)]
+struct Motion {
+    layout:Layout,
+    start:i64,
+    tangent:f64,
+    speed:f64,
+    pos:i64,
+    target:i64,
+    native:i64,
+    began:Instant,
+    remainder:i32,
+}
+
+impl Motion {
+    fn new(layout:Layout, pos:i64, now:Instant) -> Self {
+        Self {layout,start:pos,tangent:0.,speed:0.,pos,target:pos,native:pos,began:now,remainder:0}
     }
 
-    /// Accumulates a vertical `WM_MOUSEWHEEL` delta (`delta > 0` scrolls up / negative pixels; `delta < 0` scrolls
-    /// down / positive pixels). Reversing direction resets opposite momentum immediately.
-    pub(crate) fn add(&mut self, delta: i32, lines_per_notch: i32, row_h: i32) {
-        if delta == 0 || lines_per_notch <= 0 || row_h <= 0 { return; }
-        let px = -(delta as f32 / 120.0) * (lines_per_notch as f32) * (row_h as f32);
-        let cur = self.remaining_px + self.carry_px;
-        if (cur > 0.0 && px < 0.0) || (cur < 0.0 && px > 0.0) {
-            self.remaining_px = 0.0;
-            self.carry_px = 0.0;
-        }
-        self.remaining_px += px;
-    }
-
-    /// Advances the scroll by `dt_ms` milliseconds and returns the signed pixel scroll to pass to `LVM_SCROLL(0, dy)`.
-    /// Pass `row_snap = Some(row_h)` in Details view so every step is a whole multiple of `row_h`, or `None` in
-    /// Icon/Thumbnail views for pixel-exact scrolling.
-    pub(crate) fn step(&mut self, dt_ms: f32, row_snap: Option<i32>) -> i32 {
-        if !self.is_active() || dt_ms <= 0.0 { return 0; }
-        let alpha = 1.0 - (-dt_ms / TAU_MS).exp();
-        let raw = if self.remaining_px.abs() < FINISH_PX { self.remaining_px } else { self.remaining_px * alpha };
-        self.remaining_px -= raw;
-        self.carry_px += raw;
-        if self.remaining_px.abs() < FINISH_PX {
-            self.carry_px += self.remaining_px;
-            self.remaining_px = 0.0;
-        }
-        match row_snap.filter(|&rh| rh > 0) {
-            Some(row_h) => {
-                let rh = row_h as f32;
-                let total_left = self.remaining_px + self.carry_px;
-                let max_rows = (total_left / rh + 1e-4 * total_left.signum()).trunc() as i32;
-                let rows = if self.remaining_px == 0.0 {
-                    self.carry_px = 0.0;
-                    max_rows
-                } else {
-                    let want = (self.carry_px / rh).round() as i32;
-                    let clamped = if max_rows >= 0 { want.clamp(0, max_rows) } else { want.clamp(max_rows, 0) };
-                    self.carry_px -= (clamped * row_h) as f32;
-                    if (self.remaining_px + self.carry_px).abs() < FINISH_PX {
-                        self.remaining_px = 0.0;
-                        self.carry_px = 0.0;
-                    }
-                    clamped
-                };
-                rows * row_h
-            }
-            None => {
-                if self.remaining_px == 0.0 {
-                    let v = self.carry_px.round() as i32;
-                    self.carry_px = 0.0;
-                    v
-                } else {
-                    let v = self.carry_px.trunc() as i32;
-                    self.carry_px -= v as f32;
-                    v
-                }
-            }
+    fn advance(&mut self, delta:i32, lines:u32, now:Instant) {
+        let (ticks,rest)=crate::navigate::wheel_steps(self.remainder,-delta);
+        self.remainder=rest;
+        if ticks==0 {return;}
+        let steps=i64::from(ticks)*self.layout.step(lines);
+        let base=if (self.target-self.pos)*steps<0 {self.pos} else {self.target};
+        let goal=self.layout.destination(base,steps);
+        if goal!=self.target {
+            // Carry the last visible velocity through a burst. Limit the
+            // Hermite tangent to keep the curve monotone, even at either end.
+            let distance=(goal-self.pos) as f64;
+            self.tangent=if distance*self.speed>0. {
+                distance.signum()*self.speed.abs().min(3.*distance.abs())
+            } else { 0. };
+            self.start=self.pos;
+            self.began=now;
+            self.target=goal;
         }
     }
-}
 
-/// Returns `(row_h, row_snap)` for the list's current view mode.
-unsafe fn scroll_metrics(h: HWND) -> (i32, Option<i32>) {
-    let details = SendMessageW(h, LVM_GETVIEW, 0, 0) == LV_VIEW_DETAILS as isize;
-    if details {
-        let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
-        let rh = if SendMessageW(h, LVM_GETITEMRECT, 0, &mut r as *mut _ as isize) != 0 && r.bottom > r.top {
-            r.bottom - r.top
-        } else {
-            sc(compact::cur().details_row_h)
-        }.max(1);
-        (rh, Some(rh))
-    } else {
-        (sc(compact::cur().details_row_h).max(1), None)
+    fn sample(&mut self, now:Instant) {
+        // Only smooth the short path to the system wheel target. No extra
+        // acceleration or momentum when a second notch arrives.
+        let t=(now.saturating_duration_since(self.began).as_secs_f64()/TRAVEL_SECONDS).min(1.);
+        let remaining=if self.layout.view==LV_VIEW_DETAILS {
+            let d=(self.target-self.start) as f64;
+            let u=1.-t;
+            self.speed=u*(6.*t*d+(1.-3.*t)*self.tangent);
+            if d==0. {0.} else {u*u*(1.+2.*t-t*self.tangent/d)}
+        } else { (1.-t).powi(2) };
+        self.pos=self.target-((self.target-self.start) as f64*remaining).round() as i64;
+        let unit=self.layout.unit();
+        self.native=((self.pos+unit/2)/unit)*unit;
     }
 }
 
-/// Stops any active smooth scroll on `h` and cancels its frame timer.
-pub(crate) unsafe fn cancel(h: HWND) {
-    if h.is_null() { return; }
-    SCROLLS.with_borrow_mut(|m| { if let Some(mut s) = m.remove(&(h as isize)) { s.cancel(); } });
-    KillTimer(h, SMOOTH_TIMER);
-}
-
-/// Stops smooth scrolling on every tracked list HWND.
-pub(crate) fn cancel_all() {
-    let handles: Vec<isize> = SCROLLS.with_borrow_mut(|m| m.drain().map(|(h, _)| h).collect());
-    for h in handles {
-        unsafe { KillTimer(h as HWND, SMOOTH_TIMER) };
-    }
-}
-
-/// Intercepts vertical `WM_MOUSEWHEEL` on a folder list when smooth scrolling is enabled.
-/// Returns `true` when consumed; returns `false` for Ctrl/Shift modifiers, desktop, disabled state or zero lines.
-pub(crate) unsafe fn on_wheel(h: HWND, wp: WPARAM) -> bool {
-    if !on() || desk() || SendMessageW(h, LVM_GETVIEW, 0, 0) == LV_VIEW_LIST as isize { return false; }
-    let keys = (wp & 0xFFFF) as u32;
-    if keys & (MK_CONTROL | MK_SHIFT) != 0 {
-        cancel(h);
-        return false;
-    }
-    let delta = ((wp >> 16) & 0xFFFF) as u16 as i16 as i32;
-    if delta == 0 { return false; }
-    let mut raw_lines = 3u32;
-    SystemParametersInfoW(SPI_GETWHEELSCROLLLINES, 0, &mut raw_lines as *mut _ as *mut _, 0);
-    if raw_lines == 0 { return false; }
-    let lines = if raw_lines == u32::MAX {
-        (SendMessageW(h, LVM_GETCOUNTPERPAGE, 0, 0) as i32).max(1)
-    } else {
-        (raw_lines as i32).clamp(1, 20)
+unsafe fn metrics(h:HWND) -> Option<(Layout,i64)> {
+    use winrust_common::style::atmos::scroll::Range;
+    let view=SendMessageW(h,LVM_GETVIEW,0,0) as u32;
+    let horizontal=view==LV_VIEW_LIST;
+    let range=Range::from_bar(h,if horizontal {SB_HORZ} else {SB_VERT})?;
+    let pitch=match view {
+        LV_VIEW_DETAILS => {
+            let mut r=RECT {left:LVIR_BOUNDS as i32,..RECT::default()};
+            let row=SendMessageW(h,LVM_GETTOPINDEX,0,0);
+            if SendMessageW(h,LVM_GETITEMRECT,row as usize,&mut r as *mut _ as isize)==0 {return None;}
+            r.bottom-r.top
+        }
+        LV_VIEW_LIST => SendMessageW(h,LVM_GETITEMSPACING,1,0) as u16 as i32,
+        LV_VIEW_ICON | LV_VIEW_SMALLICON => 1,
+        _=>return None,
     };
-    let (row_h, _) = scroll_metrics(h);
-    let active = SCROLLS.with_borrow_mut(|m| {
-        let s = m.entry(h as isize).or_default();
-        s.add(delta, lines, row_h);
-        if s.last_at.is_none() { s.last_at = Some(Instant::now()); }
-        s.is_active()
+    if pitch<=0 {return None;}
+    let mut cr=RECT::default();
+    GetClientRect(h,&mut cr);
+    let extent=if horizontal {cr.right} else {cr.bottom};
+    let page=if view==LV_VIEW_DETAILS { SendMessageW(h,LVM_GETCOUNTPERPAGE,0,0) as i64 }
+        else { i64::from(extent/pitch) }.max(1);
+    let stride=if matches!(view,LV_VIEW_ICON | LV_VIEW_SMALLICON) {
+        i64::from(sc(compact::cur().details_row_h).max(1))
+    } else {1};
+    let mut layout=Layout {view,pitch:i64::from(pitch),end:0,page,stride};
+    let pos=range.pixels(layout.unit() as i32);
+    layout.end=pos+i64::from(range.last()-range.position())*layout.unit();
+    Some((layout,pos))
+}
+
+pub(crate) unsafe fn cancel(h:HWND) {
+    if h.is_null() {return;}
+    if let Some(s)=SCROLLS.with_borrow_mut(|m|m.remove(&(h as isize))) {
+        KillTimer(h,SMOOTH_TIMER);
+        if s.pos!=s.native { capsule::invalidate_thumb(h); InvalidateRect(h,ptr::null(),0); }
+    }
+}
+
+pub(crate) fn cancel_all() {
+    let list:Vec<_>=SCROLLS.with_borrow(|m|m.keys().copied().collect());
+    for id in list {unsafe {cancel(id as HWND);}}
+}
+
+// The native control stays at the nearest selectable row. Only the fractional
+// part is painted by the viewport, so keyboard and mouse hit tests stay local.
+pub(super) fn preview(h:HWND,view:u32) -> Option<(i64,i32)> {
+    SCROLLS.with_borrow(|m| {
+        let s=m.get(&(h as isize))?;
+        (s.layout.view==view && (s.pos!=s.native || (view==LV_VIEW_DETAILS && s.pos!=s.target))).then_some((s.pos,(s.pos-s.native) as i32))
+    })
+}
+
+pub(super) fn thumb(h:HWND, travel:i32) -> Option<i32> {
+    SCROLLS.with_borrow(|m| {
+        let s=m.get(&(h as isize))?;
+        if !s.layout.discrete() || s.layout.end<=0 {return None;}
+        Some((s.pos as f64/s.layout.end as f64*f64::from(travel)).round() as i32)
+    })
+}
+
+pub(crate) unsafe fn on_wheel(h:HWND,wp:WPARAM) -> bool {
+    if !on() || desk() {return false;}
+    if wp as u32 & (MK_CONTROL|MK_SHIFT)!=0 {cancel(h);return false;}
+    let delta=(wp>>16) as i16 as i32;
+    if delta==0 {return false;}
+    let mut raw_lines=3u32;
+    SystemParametersInfoW(SPI_GETWHEELSCROLLLINES,0,&mut raw_lines as *mut _ as *mut _,0);
+    if raw_lines==0 {cancel(h);return false;}
+    let Some((layout,pos))=metrics(h) else {cancel(h);return false;};
+    let now=Instant::now();
+    let schedule=SCROLLS.with_borrow_mut(|m| {
+        let s=m.entry(h as isize).or_insert_with(||Motion::new(layout,pos,now));
+        if s.layout!=layout || s.native!=pos { *s=Motion::new(layout,pos,now); }
+        let idle=s.target==s.pos;
+        s.advance(delta,raw_lines,now);
+        idle && s.target!=s.pos
     });
-    if active { winrust_common::frames::next(h, SMOOTH_TIMER); }
+    if schedule {winrust_common::frames::next(h,SMOOTH_TIMER);}
     true
 }
 
-/// Drives one vblank-paced smooth-scroll frame for `h`.
-pub(crate) unsafe fn on_timer(h: HWND) {
-    let (_, row_snap) = scroll_metrics(h);
-    let now = Instant::now();
-    let (step_px, still_active) = SCROLLS.with_borrow_mut(|m| {
-        let Some(s) = m.get_mut(&(h as isize)) else { return (0, false) };
-        if !s.is_active() {
-            m.remove(&(h as isize));
-            return (0, false);
-        }
-        let dt_ms = s.last_at.map_or(16.0, |t| (now.saturating_duration_since(t).as_secs_f32() * 1000.0).clamp(0.5, 50.0));
-        s.last_at = Some(now);
-        let step_px = s.step(dt_ms, row_snap);
-        let active = s.is_active();
-        if !active { m.remove(&(h as isize)); }
-        (step_px, active)
+pub(crate) unsafe fn on_timer(h:HWND) {
+    let frame=SCROLLS.with_borrow_mut(|m| {
+        let s=m.get_mut(&(h as isize))?;
+        let old=*s;
+        s.sample(Instant::now());
+        let next=*s;
+        if s.pos==s.target && s.remainder==0 {m.remove(&(h as isize));}
+        Some((old,next))
     });
-    if step_px != 0 {
-        SendMessageW(h, LVM_SCROLL, 0, step_px as isize);
-    }
-    if still_active {
-        winrust_common::frames::next(h, SMOOTH_TIMER);
-    } else {
-        KillTimer(h, SMOOTH_TIMER);
+    let Some((old,s))=frame else {return;};
+    // Let the compositor wait for the next refresh while we paint this frame.
+    if s.pos!=s.target {winrust_common::frames::next(h,SMOOTH_TIMER);}
+    if old.pos!=s.pos {
+        let delta=(s.native-old.native) as i32;
+        // ComCtl32 otherwise shifts the previous frame before painting just
+        // the exposed strip. That frame may contain fractional rows or icons.
+        if delta!=0 { capsule::commit_wheel(h,s.layout.horizontal(),delta); }
+        if s.layout.discrete() {capsule::invalidate_thumb(h);}
+        let mut area=RECT::default();
+        GetClientRect(h,&mut area);
+        if s.layout.view==LV_VIEW_DETAILS {
+            let header=SendMessageW(h,LVM_GETHEADER,0,0) as HWND;
+            let mut r=RECT::default();
+            if !header.is_null() && IsWindowVisible(header)!=0 && GetClientRect(header,&mut r)!=0 {
+                area.top=r.bottom;
+            }
+        }
+        RedrawWindow(h,&area,ptr::null_mut(),
+            RDW_INVALIDATE | RDW_NOERASE | RDW_NOCHILDREN | RDW_UPDATENOW);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
-    fn run_to_idle(s: &mut SmoothScroll, dt_ms: f32, row_snap: Option<i32>) -> Vec<i32> {
-        let mut steps = Vec::new();
-        for _ in 0..200 {
-            if !s.is_active() { break; }
-            steps.push(s.step(dt_ms, row_snap));
-        }
-        assert!(!s.is_active(), "scroll must finish in finite frames: {s:?}");
-        steps
-    }
+    fn layout(view:u32,pitch:i64) -> Layout {let discrete=matches!(view,LV_VIEW_DETAILS|LV_VIEW_LIST);
+        Layout {view,pitch,end:500*pitch,page:if discrete {9} else {697},stride:if discrete {1} else {60}}}
 
     #[test]
-    fn pixel_mode_converges_exactly_without_overshoot() {
-        for (delta, lines, row_h, expected) in [(-120, 3, 40, 120i32), (120, 3, 40, -120), (-240, 3, 40, 240)] {
-            let mut s = SmoothScroll::default();
-            s.add(delta, lines, row_h);
-            let steps = run_to_idle(&mut s, 16.0, None);
-            assert!(steps.len() > 2, "must animate across multiple frames: {steps:?}");
-            let mut sum = 0;
-            for v in &steps {
-                assert!(*v == 0 || v.signum() == expected.signum(), "no wrong-way step: {v} in {steps:?}");
-                sum += *v;
-                assert!(sum.abs() <= expected.abs(), "no overshoot: partial {sum} vs {expected}");
+    fn smooth_monotonic_motion_at_any_refresh_rate() {
+        for (view,pitch) in [(LV_VIEW_DETAILS,61),(LV_VIEW_LIST,348),(LV_VIEW_ICON,146),(LV_VIEW_SMALLICON,48)] {
+            for hz in [60,120,165,240,480] {
+                let t=Instant::now();
+                let mut m=Motion::new(layout(view,pitch),0,t);
+                m.advance(-120,3,t);
+                let goal=match view {LV_VIEW_DETAILS=>183,LV_VIEW_LIST=>348,_=>180};
+                assert_eq!(m.target,goal);
+                let mut frames=0;
+                for i in 1..=hz/4 {
+                    let before=m.pos;
+                    m.sample(t+Duration::from_secs_f64(i as f64/hz as f64));
+                    assert!((before..=goal).contains(&m.pos));
+                    if before!=m.pos { frames+=1; }
+                    assert!((m.native-m.pos).abs()<=pitch/2);
+                }
+                assert!(frames>=6);
+                assert_eq!((m.pos,m.native),(goal,goal));
             }
-            assert_eq!(sum, expected, "exact convergence: {steps:?}");
         }
     }
 
     #[test]
-    fn details_row_snap_steps_whole_rows_to_exact_target() {
-        for (delta, expected_rows) in [(-120, 3), (120, -3), (-240, 6)] {
-            let row_h = 40;
-            let expected_px = expected_rows * row_h;
-            let mut s = SmoothScroll::default();
-            s.add(delta, 3, row_h);
-            let steps = run_to_idle(&mut s, 16.0, Some(row_h));
-            let non_zero: Vec<i32> = steps.iter().copied().filter(|&v| v != 0).collect();
-            assert!(non_zero.len() >= 3, "must step across multiple frames, not one hop: {steps:?}");
-            let mut sum = 0;
-            for v in &steps {
-                assert_eq!(*v % row_h, 0, "every Details step is a whole row: {v}");
-                assert!(*v == 0 || v.signum() == expected_px.signum(), "no wrong-way step: {v}");
-                sum += *v;
-                assert!(sum.abs() <= expected_px.abs(), "no overshoot: {sum} vs {expected_px}");
+    fn details_wheel_bursts_keep_velocity_and_stop_without_overshoot() {
+        let start=Instant::now();
+        let at=|ms| start+Duration::from_millis(ms);
+        let mut m=Motion::new(layout(LV_VIEW_DETAILS,61),0,start);
+        m.advance(-120,3,start);
+        m.sample(at(8));
+        assert!(m.pos>0 && m.pos<5);
+        m.sample(at(55));
+        let speed=m.speed;
+        m.advance(-120,3,at(55));
+        assert_eq!(m.tangent,speed);
+        for i in 56..=185 {
+            let prev=m.pos;
+            m.sample(at(i));
+            assert!((prev..=366).contains(&m.pos));
+        }
+        assert_eq!((m.pos,m.speed),(366,0.));
+    }
+
+    #[test]
+    fn wheel_distance_is_independent_of_tick_spacing() {
+        for delay in [1,40,99,150,300] {
+            let start=Instant::now();
+            let at=|ms| start+Duration::from_millis(ms);
+            let mut m=Motion::new(layout(LV_VIEW_DETAILS,61),0,start);
+            for i in 0..5 {
+                m.sample(at(i*delay));
+                m.advance(-120,3,at(i*delay));
             }
-            assert_eq!(sum, expected_px, "exact row convergence: {steps:?}");
+            m.sample(at(4*delay+130));
+            assert_eq!((m.pos,m.native),(915,915));
         }
     }
 
     #[test]
-    fn direction_reversal_resets_opposite_momentum_immediately() {
-        let mut s = SmoothScroll::default();
-        s.add(-120, 3, 40);
-        let first = s.step(16.0, None);
-        assert!(first > 0);
-        assert!(s.remaining_px() > 0.0);
-
-        // reverse upward: old downward momentum is dropped immediately
-        s.add(120, 3, 40);
-        assert_eq!(s.remaining_px(), -120.0);
-        let steps = run_to_idle(&mut s, 16.0, None);
-        assert!(steps[0] < 0, "first frame after reversal moves upward: {steps:?}");
-        assert_eq!(steps.iter().sum::<i32>(), -120);
-
-        // same in Details row-snap mode
-        let mut d = SmoothScroll::default();
-        d.add(-120, 3, 40);
-        assert_eq!(d.step(16.0, Some(40)), 40);
-        d.add(120, 3, 40);
-        let d_steps = run_to_idle(&mut d, 16.0, Some(40));
-        assert_eq!(d_steps[0], -40);
-        assert_eq!(d_steps.iter().sum::<i32>(), -120);
+    fn partial_wheel_bursts_reversals_and_page_mode() {
+        let t=Instant::now();
+        let mut m=Motion::new(layout(LV_VIEW_ICON,146),0,t);
+        for _ in 0..3 {m.advance(-30,3,t);assert_eq!(m.target,0);}
+        m.advance(-30,3,t);
+        assert_eq!(m.target,180);
+        m.advance(-240,3,t+Duration::from_millis(40));
+        assert_eq!(m.target,540);
+        let at=t+Duration::from_millis(72);
+        m.sample(at);
+        let before=m.pos;
+        m.advance(120,3,at);
+        assert_eq!(m.target,(before-180).max(0));
+        m.sample(at+Duration::from_millis(20));
+        assert!(m.pos<before);
+        let mut m=Motion::new(layout(LV_VIEW_DETAILS,43),0,t);
+        m.advance(-120,u32::MAX,t);
+        assert_eq!(m.target,43*9);
     }
 
     #[test]
-    fn cancel_clears_pending_motion_and_small_deltas_finish_cleanly() {
-        let mut s = SmoothScroll::default();
-        s.add(-120, 3, 40);
-        assert!(s.is_active());
-        s.cancel();
-        assert!(!s.is_active());
-        assert_eq!(s.remaining_px(), 0.0);
-        assert_eq!(s.step(16.0, None), 0);
+    fn reversing_a_partial_notch_never_swallows_the_next_click() {
+        let t=Instant::now();
+        let mut m=Motion::new(layout(LV_VIEW_DETAILS,61),610,t);
+        m.advance(-80,3,t);
+        m.advance(120,3,t);
+        assert_eq!((m.target,m.remainder),(427,0));
+    }
 
-        // sub-row touchpad delta terminates cleanly without overshoot or drift
-        let mut small = SmoothScroll::default();
-        small.add(-20, 3, 40);
-        let steps = run_to_idle(&mut small, 16.0, Some(40));
-        assert_eq!(steps.iter().sum::<i32>(), 0);
-        assert!(!small.is_active());
+    #[test]
+    fn respect_windows_lines_and_limit_step_to_a_page() {
+        let l=layout(LV_VIEW_DETAILS,61);
+        assert_eq!(l.step(1),1);
+        assert_eq!(l.step(3),3);
+        assert_eq!(l.step(20),9);
+        let l=layout(LV_VIEW_LIST,348);
+        assert_eq!(l.step(3),1);
+        assert_eq!(l.step(20),1);
+    }
+
+    #[test]
+    fn grids_retain_fractional_rows_at_both_ends() {
+        let l=Layout {end:805,..layout(LV_VIEW_ICON,100)};
+        assert_eq!(l.destination(0,-180),0);
+        assert_eq!(l.destination(805,-180),625);
+        assert_eq!(l.destination(800,180),805);
+        assert_eq!(l.destination(122,180),302);
+        assert_eq!(l.destination(302,-180),122);
     }
 
     #[test]

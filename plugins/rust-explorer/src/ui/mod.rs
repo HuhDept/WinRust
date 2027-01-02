@@ -10,6 +10,7 @@ mod dialog_dpi;
 mod frame;
 mod thumb_rename;
 mod list_draw;
+mod capsule;
 mod overlays;
 pub(crate) mod zebra;
 pub(crate) mod smooth_scroll;

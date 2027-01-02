@@ -1,5 +1,6 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 use super::*;
+mod detail;
 use std::path::Path;
 use windows_sys::Win32::{UI::Input::KeyboardAndMouse::{GetFocus}};
 use winrust_common::{lang, Lang, tr, trf};
@@ -156,67 +157,17 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
         let m = LIST_METRICS.get();
         if m.0 == list as isize { m } else { fetch_metrics() }
     };
-    match cd.nmcd.dwDrawStage {
-        CDDS_PREPAINT => {
-            if !overlays::non_empty_rect(cd.nmcd.rc) || cd.dwItemType == overlays::LVCDI_GROUP { return CDRF_DODEFAULT as isize; }
-            LIST_METRICS.set(fetch_metrics());
-            overlays::begin_paint_frame(list, dc);
-            (CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT) as isize
-        }
-        CDDS_POSTPAINT => {
-            if !overlays::non_empty_rect(cd.nmcd.rc) || cd.dwItemType == overlays::LVCDI_GROUP { return CDRF_DODEFAULT as isize; }
-            let items = overlays::take_painted_items(list, dc);
-            let Some(_guard) = overlays::try_enter_overlay_paint() else { return CDRF_DODEFAULT as isize };
-            let hdr = SendMessageW(list, LVM_GETHEADER, 0, 0) as HWND;
-            let mut hr: RECT = std::mem::zeroed();
-            let mut top = 0;
-            if !hdr.is_null() { GetClientRect(hdr, &mut hr); top = hr.bottom; }
-            let n = SendMessageW(list, LVM_GETITEMCOUNT, 0, 0);
-            clear_below_rows(list, dc, cr, n);
-            // The Explorer list theme draws column lines in the body, but the rows painted above cover them. Draw the
-            // dividers over the whole body so they pass over the rows too, aligned with the header separators.
-            let cw = get_metrics().1;
-            let mut x = 0;
-            for w in cw {
-                x += w;
-                if x > 1 && x < cr.right { fill(dc, rc(x - 1, top, x, cr.bottom), pal().line, 0); }
-            }
-            if n == 0 {
-                // an empty folder says so instead of showing a blank list
-                let (f_big, f_txt) = (kept_font(40, 400, winrust_common::style::icon_face()) as HFONT, kept_font(14, 400, ui_face()) as HFONT);
-                SetBkMode(dc, TRANSPARENT as i32);
-                let mid = cr.bottom / 3;
-                let of = SelectObject(dc, f_big);
-                text(dc, "\u{E8B7}", rc(0, mid - sc(40), cr.right, mid + sc(10)), mix(listbg(), pal().dim, 0.5), DT_CENTER);
-                SelectObject(dc, f_txt);
-                let msg = if crate::listing::loading() {
-                    tr!("rust_explorer.loading_3")
-                } else if SEARCHING.with_borrow(|s| s.is_some()) {
-                    if crate::finding::search_live() {
-                        tr!("rust_explorer.searching")
-                    } else {
-                        tr!("rust_explorer.nothing_found")
-                    }
-                } else if ST.with(|c| c.try_borrow().is_ok_and(|s| crate::is_network(&s.dir))) {
-                    tr!("rust_explorer.no_computers_found_network_discovery_may")
-                } else {
-                    tr!("rust_explorer.this_folder_is_empty")
-                };
-                text(dc, msg, rc(0, mid + sc(14), cr.right, mid + sc(40)), pal().dim, DT_CENTER);
-                SelectObject(dc, of);
-            }
-            let clip = overlays::clip_rect(dc, cr);
-            #[cfg(test)]
-            overlays::record_test_overlay_pass(items.len());
-            overlays::draw_link_arrows_for(list, dc, cr, clip, true, &items);
-            if let Some(mr) = marquee_rect_for(list) {
-                draw_marquee(dc, rc(0, top, cr.right, cr.bottom), mr); // the drag box sits above the margins and the rows
-            }
-            CDRF_DODEFAULT as isize
-        }
-        CDDS_ITEMPREPAINT => {
-            let i = cd.nmcd.dwItemSpec;
-            overlays::record_painted_item(list, dc, i);
+    let stage = cd.nmcd.dwDrawStage;
+    if matches!(stage, CDDS_PREPAINT | CDDS_POSTPAINT)
+        && (!overlays::non_empty_rect(cd.nmcd.rc) || cd.dwItemType == overlays::LVCDI_GROUP) {
+        return CDRF_DODEFAULT as isize;
+    }
+    if stage == CDDS_POSTPAINT {
+        return detail::finish(list, dc, cr, &get_metrics().1);
+    }
+    if matches!(stage, CDDS_PREPAINT | CDDS_ITEMPREPAINT) {
+        // Use the ordinary Details row code for both native and fractional positions.
+        let draw_row = |i: usize, r: RECT| {
             let row = ST.with(|c| {
                 let st = c.try_borrow().ok()?;
                 let r = st.rows.get(i)?;
@@ -225,8 +176,6 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             let Some((row, fetch)) = row else { return CDRF_DODEFAULT as isize };
             let icon = if let Some(dir) = fetch { icon_soon(GetParent(list), &dir, i, &row.name, row.dir) } else { row.icon };
             let clip = if row.hdr || !clipcue::any() { clipcue::NONE } else { clipcue::state(&ST.with_borrow(|st| crate::exact::row_path(&st.dir, &row.name))) };
-            let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
-            SendMessageW(list, LVM_GETITEMRECT, i, &mut r as *mut _ as isize);
             let right = fitted::rows_right(list, cr.right);
             let base = listbg();
             let row_bg = zebra::stripe_bg(base, winrust_common::style::style().light(), zebra::on(), i, row.hdr);
@@ -281,7 +230,28 @@ pub unsafe fn list_draw(lp: LPARAM) -> LRESULT {
             columns::draw_details(dc, pill, name_end, cw, &row, drives, (dim, card));
             SelectObject(dc, of);
             CDRF_SKIPDEFAULT as isize
+        };
+        if stage == CDDS_PREPAINT {
+            LIST_METRICS.set(fetch_metrics());
+            let wheel=smooth_scroll::preview(list,LV_VIEW_DETAILS).map(|(pos,_)| {
+                let hdr=SendMessageW(list,LVM_GETHEADER,0,0) as HWND;
+                let mut r=RECT::default();
+                if !hdr.is_null() { GetClientRect(hdr,&mut r); }
+                (r.bottom,pos)
+            });
+            if let Some((header, offset)) = wheel.or_else(|| capsule::viewport(list))
+                && detail::paint_viewport(list, dc, cr, header, offset, draw_row)
+            {
+                return CDRF_SKIPDEFAULT as isize;
+            }
+            overlays::begin_paint_frame(list, dc);
+            return (CDRF_NOTIFYITEMDRAW | CDRF_NOTIFYPOSTPAINT) as isize;
         }
-        _ => CDRF_DODEFAULT as isize,
+        let i = cd.nmcd.dwItemSpec;
+        overlays::record_painted_item(list, dc, i);
+        let mut r = RECT { left: LVIR_BOUNDS as i32, ..RECT::default() };
+        SendMessageW(list, LVM_GETITEMRECT, i, &mut r as *mut _ as isize);
+        return draw_row(i, r);
     }
+    CDRF_DODEFAULT as isize
 }
