@@ -333,7 +333,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
             SetTimer(hwnd, TIMER_HQ, HQ_DELAY_MS, None);
         }
         if crate::crop::active() {
-            crate::crop::draw(mem, cw, ch);
+            crate::crop::draw(mem, cw, ch, top);
         } else {
             buttons::draw(mem, cw, ch);
         }
