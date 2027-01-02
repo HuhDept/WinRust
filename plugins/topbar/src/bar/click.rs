@@ -14,9 +14,9 @@ pub(crate) unsafe fn click(h: i32, left: bool, mid: bool) {
         SEARCH if left => search_click(BAR.load(Relaxed) as HWND),
         // virtual desktops (#83). Task View lives in explorer's shell: without it Win+Tab does nothing (#120), so the button
         // opens our window grid instead (the Alt+Tab one: click a card, arrows + Enter, Esc or the button again closes)
-        TASKVIEW if left && !find_other("Shell_TrayWnd").is_null() => keys(&[VK_LWIN, VK_TAB]),
-        // right click: the virtual desktops (#367). Windows' own shortcuts for them need Explorer, like Win+Tab above
-        TASKVIEW if !left && !mid && !find_other("Shell_TrayWnd").is_null() => desktops_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), TASKVIEW)),
+        TASKVIEW if left && !desks::ours() && !find_other("Shell_TrayWnd").is_null() => keys(&[VK_LWIN, VK_TAB]),
+        // right click: the virtual desktops (#367), Windows' own with Explorer and ours without (#4676)
+        TASKVIEW if !left && !mid => desktops_menu(tip_cx(&bar_layout(BAR.load(Relaxed) as HWND), TASKVIEW)),
         TASKVIEW if left => toggle_task_grid(),
         // left: the language picker; right: straight to the next one (Win+Space is taken by the bar when there is more
         // than one input method, and is gone under rs-shell)

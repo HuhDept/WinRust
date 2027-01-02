@@ -37,7 +37,7 @@ pub(super) fn run() {
     unsafe {
         // `topbar --activate <app id>`: the short-lived helper of an elevated bar (see activate_app); no bar, no hooks
         let argv: Vec<String> = winrust_common::launch::args().collect();
-        if crate::agent::command_line(&argv) || crate::quick::media_command_line(&argv) {
+        if crate::agent::command_line(&argv) || crate::quick::media_command_line(&argv) || desks::command_line(&argv) {
             return;
         }
         if let Some(id) = activate_request(&argv) {
@@ -48,6 +48,7 @@ pub(super) fn run() {
         if winrust_common::launch::args().any(|a| a == "--restore") {
             init_dpi_awareness(); // monitor, bar and work-area rectangles in real pixels here too
             let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            desks::recover(None);
             touchpad::give_back(); system_theme::restore(); // a killed bar left Windows' swipes or tray theme changed
             barmon::apply();
             restore_taskbar(); tiler::restore();
@@ -56,6 +57,7 @@ pub(super) fn run() {
         }
         // the uninstaller, as the signed-in user: only the theme goes back
         if winrust_common::launch::args().any(|a| a == "--caelestia-restore") {
+            desks::recover(None);
             system_theme::restore();
             return;
         }
@@ -171,6 +173,7 @@ pub(super) fn run() {
         if m.is_null() || GetLastError() == ERROR_ALREADY_EXISTS || !FindWindowW(wide("topbar").as_ptr(), null()).is_null() {
             return; // already running
         }
+        desks::recover(None); // windows a killed bar left on another desktop
         // our Shell_TrayWnd up before Explorer's kept a sign-in Explorer from becoming the shell (no Settings, no Win+I)
         winrust_common::settings::wait_for_explorer(std::time::Duration::from_secs(45));
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);

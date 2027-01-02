@@ -94,6 +94,7 @@ mod options;
 mod popups;
 mod outside_click;
 mod switcher;
+mod desks; // virtual desktops of our own without Explorer (#4676)
 mod switcher_hover; // when an Alt+Tab hover may take the selection
 mod taskbar;
 mod taskbar_rehide;

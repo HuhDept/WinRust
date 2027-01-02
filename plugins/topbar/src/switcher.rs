@@ -6,6 +6,7 @@ use super::*;
 mod navigation;
 pub(super) mod recent;
 mod load; // the cards' icons and previews, one at a time
+pub(super) mod task_view; // the desktops above the grid Win+Tab opens
 thread_local! {
     pub(super) static SWWND: Cell<HWND> = const { Cell::new(null_mut()) }; // the Alt+Tab switcher
     pub(super) static SW: RefCell<(Vec<HWND>, usize)> = const { RefCell::new((Vec::new(), 0)) }; // its windows (z-order) and selection
@@ -58,7 +59,8 @@ pub(super) unsafe fn alt_tab(back: bool, by_row: bool) {
     let sw = SWWND.get();
     if IsWindowVisible(sw) == 0 {
         if by_row { return; } // A queued arrow must not reopen a dismissed switcher.
-        let mut v = alt_tab_windows(); // z-order: the active window first, then the one before it
+        let task = task_view::on();
+        let mut v = if task { task_view::windows() } else { alt_tab_windows() }; // z-order: the active window first, then the one before it
         let fg = GetForegroundWindow(); // keep the actual popup for cancellation and cursor restoration
         let front = recent::card_for(fg, &v).unwrap_or(fg);
         // per monitor: only the windows on the active window's monitor (the pointer's when the active window is not listed,
@@ -74,7 +76,7 @@ pub(super) unsafe fn alt_tab(back: bool, by_row: bool) {
         let of = |w: HWND| known(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST));
         // the user can pick the pointer's monitor instead, wherever the active window is
         let active = (opt(Opt::AltTabPointer) == 0).then_some(front);
-        let target = per_monitor(&mut v, active, of, pointer, i18n::style::alttab_per_monitor());
+        let target = per_monitor(&mut v, active, of, pointer, !task && i18n::style::alttab_per_monitor());
         if let Some(m) = target {
             let mut mi: MONITORINFO = zeroed();
             mi.cbSize = size_of::<MONITORINFO>() as u32;
@@ -85,7 +87,7 @@ pub(super) unsafe fn alt_tab(back: bool, by_row: bool) {
             }
         }
         let n = v.len();
-        if n == 0 {
+        if n == 0 && !task {
             if GetAsyncKeyState(VK_MENU as i32) < 0 {
                 keys(&[0xE8]); // the hook ate the Tab: a lone Alt release would open the active app's menu bar
             }
@@ -94,8 +96,9 @@ pub(super) unsafe fn alt_tab(back: bool, by_row: bool) {
         // Filtering preserves z-order within each tier. Only query topmost styles for
         // windows that made the grid, then move overlays behind normal windows (#549).
         v = recent::live_order(&v, front);
-        let desktop = recent::apply_desktop(&mut v, front);
-        SW.set((v, if back { n - 1 } else { usize::from(n > 1 && !desktop) }));
+        let desktop = !task && recent::apply_desktop(&mut v, front);
+        let sel = if task || n <= 1 { 0 } else if back { n - 1 } else { usize::from(!desktop) };
+        SW.set((v, sel));
         SW_MON.set(mon);
         // a game in mouse-look clips the pointer to a pixel at its center and re-clips it while it keeps the focus, so the
         // pointer snaps back the moment it leaves the cards. Take the focus (as the system switcher does) so the game lets
@@ -133,7 +136,10 @@ pub(super) unsafe fn sw_layout(sw: HWND) {
     let pad = sc(thumbs::GAP) + sc(4);
     let wins = SW.with_borrow(|(v, _)| v.clone());
     let k = if opt(Opt::BigAltTab) != 0 { 5 } else { 3 }; // halves: bigger than the hover previews (#190)
-    let (mut rects, tw, th) = thumbs::grid(wins.len(), scr * 9 / 10 - 2 * pad, sch * 8 / 10 - 2 * pad, sc(thumbs::CARD_W * k / 2), sc(thumbs::CARD_H * k / 2), sc(thumbs::GAP));
+    let room = scr * 9 / 10 - 2 * pad;
+    let (mut rects, tw, th) = thumbs::grid(wins.len(), room, sch * 8 / 10 - 2 * pad - task_view::reserve(), sc(thumbs::CARD_W * k / 2), sc(thumbs::CARD_H * k / 2), sc(thumbs::GAP));
+    let (tw, th) = task_view::layout(&mut rects, tw, th, room);
+    task_view::pad(pad);
     rects.iter_mut().for_each(|r| *r = RECT { left: r.left + pad, top: r.top + pad, right: r.right + pad, bottom: r.bottom + pad });
     let (w, h) = (tw + 2 * pad, th + 2 * pad);
     SW_CARDS.with_borrow_mut(|(_, ids)| thumbs::unregister(sw, ids));
@@ -160,10 +166,10 @@ pub(super) unsafe fn sw_remove_window(w: HWND) {
         *i = (*i - usize::from(index < *i)).min(v.len().saturating_sub(1));
         Some(v.is_empty())
     });
-    if empty == Some(true) {
+    if empty == Some(true) && !task_view::on() {
         SWITCHING.store(false, Relaxed);
         alt_done(true);
-    } else if empty == Some(false) {
+    } else if empty.is_some() {
         sw_layout(SWWND.get());
         InvalidateRect(SWWND.get(), null(), 0);
     }
@@ -215,6 +221,7 @@ pub(super) unsafe fn toggle_task_grid() {
         alt_done(true);
     } else {
         SWITCHING.store(true, Relaxed);
+        task_view::begin();
         alt_tab(false, false);
     }
 }
@@ -224,7 +231,8 @@ pub(super) unsafe fn alt_done(cancel: bool) {
     KillTimer(sw, SW_CLIP_TIMER);
     switcher_hover::reset(sw, None);
     outside_click::unwatch();
-    let previous = ORIGIN.take();
+    let mut previous = ORIGIN.take();
+    if desks::away(previous) { previous = desks::front(); }
     let selected = SW.with_borrow(|(v, i)| v.get(*i).copied()).filter(|&w| IsWindowVisible(w) != 0);
     let target = if cancel || selected.is_none() {
         (GetForegroundWindow() == sw && IsWindowVisible(previous) != 0).then_some(previous)
@@ -233,13 +241,14 @@ pub(super) unsafe fn alt_done(cancel: bool) {
     handoff(target, |w| {
         if !cancel { recent::remember(previous, w); }
         if !cancel && w as isize != FS_WND.get() { FS_LEFT.set(now_ms()); }
-        switch_to_card(w);
+        if task_view::on() && w == GetShellWindow() { SetForegroundWindow(w); } else { switch_to_card(w); }
     }, || { ShowWindow(sw, SW_HIDE); });
     preview_material::release(sw);
     SW_HOVER.set(None);
     SW_ON_X.set(false);
     SW_CLOSE_PRESS.set(None);
-    load::stop();
+    load::stop(sw);
+    task_view::end();
     SW_CARDS.with_borrow_mut(|(r, ids)| {
         thumbs::unregister(sw, ids);
         r.clear();
@@ -263,6 +272,7 @@ pub(super) unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
         WM_ERASEBKGND => return 1,
         thumbs::CARD_ICON_READY => thumbs::take_exe_icons(),
         load::SW_LOAD => load::card(hwnd, wp, lp),
+        WM_TIMER if wp == load::SW_RETRY_TIMER => load::retry(hwnd),
         WM_MOUSEACTIVATE => return MA_NOACTIVATE as isize,
         // a window of ours takes the foreground from inside its own loop: the fallback of fg::force for a grid Windows
         // refused to put in front, as the bar and the flyouts do. A hidden grid that took it stranded the focus on the
@@ -281,6 +291,7 @@ pub(super) unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
             SW_PT.set(None);
             let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
             TrackMouseEvent(&mut tme);
+            if task_view::moved(hwnd, x, y) { return 0; }
             let hit = at();
             let old_hover = SW_HOVER.replace(hit);
             // Hover picking only arms a card here: the selection changes after its dwell (switcher_hover.rs).
@@ -296,15 +307,18 @@ pub(super) unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
         }
         WM_MOUSELEAVE => {
             switcher_hover::left(hwnd);
+            task_view::left(hwnd);
             SW_ON_X.set(false);
             if let Some(old) = SW_HOVER.take() { invalidate_sw_cards(hwnd, &[Some(old)]); }
         }
         WM_LBUTTONDOWN => {
+            task_view::pressed(hwnd, x, y);
             let hit = at().filter(|&k| close_at(k) && close_shown(k));
             SW_CLOSE_PRESS.set(hit.and_then(|k| SW.with_borrow(|(v, _)| v.get(k).copied())));
         }
         WM_LBUTTONUP => {
             let pressed = SW_CLOSE_PRESS.take();
+            if task_view::released(hwnd, x, y) { return 0; }
             let Some(k) = at() else { return 0 };
             if let Some(w) = pressed {
                 if close_at(k) && SW.with_borrow(|(v, _)| v.get(k) == Some(&w)) {
@@ -319,6 +333,7 @@ pub(super) unsafe extern "system" fn sw_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
                 alt_done(false);
             }
         }
+        WM_CAPTURECHANGED => task_view::lost_capture(hwnd),
         WM_MBUTTONUP => { if let Some(k) = at() { alt_close(k); } }
         WM_MOUSEWHEEL => navigation::step(hwnd, (wp >> 16) as i16 > 0, true),
         WM_TIMER if wp == SW_CLIP_TIMER => { ClipCursor(null()); }

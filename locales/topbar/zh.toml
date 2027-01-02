@@ -459,6 +459,7 @@
 "topbar.task_view_2" = "任务视图"
 "topbar.desktops" = "桌面"
 "topbar.the_mouse_wheel_on_the_button_switches_t" = "在按钮上滚动滚轮也可切换"
+"topbar.no_windows_on_this_desktop" = "此桌面上没有窗口"
 "topbar.icons_on_this_monitor" = "此显示器上的图标"
 "topbar.checking_for_updates" = "正在检查更新…"
 "topbar.this_is_the_latest_version" = "已是最新版本"

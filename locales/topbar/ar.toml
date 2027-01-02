@@ -455,6 +455,7 @@
 "topbar.task_view_2" = "عرض المهام"
 "topbar.desktops" = "أسطح المكتب"
 "topbar.the_mouse_wheel_on_the_button_switches_t" = "عجلة الماوس على الزر تبدّل أيضًا"
+"topbar.no_windows_on_this_desktop" = "لا توجد نوافذ على سطح المكتب هذا"
 "topbar.icons_on_this_monitor" = "الأيقونات على هذه الشاشة"
 "topbar.checking_for_updates" = "جارٍ التحقق من وجود تحديثات…"
 "topbar.this_is_the_latest_version" = "هذا هو أحدث إصدار"

@@ -65,29 +65,19 @@ fn a_store_or_relaunch_card_icon_is_rendered_once_for_every_popup() {
     unsafe {
         use super::*;
         let key = || (r"shell:AppsFolder\Thumbs.Shared!App".to_string(), sc(48));
-        let loads = Cell::new(0);
-        let load = || {
-            loads.set(loads.get() + 1);
-            CopyIcon(LoadIconW(null_mut(), IDI_APPLICATION))
-        };
-        // five popups showing the same app: the shell renders it for the first one only
-        let cards: Vec<CardIcon> = (0..5).map(|_| shared_card_icon(key(), load).expect("an icon")).collect();
-        assert_eq!(loads.get(), 1);
-        let kept = EXE_CARDS.with_borrow(|m| m.get(&key()).copied()).expect("kept for the next popup");
+        // not loaded yet: the caller leaves it to the worker
+        assert!(shared_card_icon(&key()).is_none());
+        let kept = CopyIcon(LoadIconW(null_mut(), IDI_APPLICATION));
+        keep_exe_icon(key(), kept);
+        // five popups showing the same app share what the worker rendered once
+        let cards: Vec<CardIcon> = (0..5).map(|_| shared_card_icon(&key()).expect("an icon")).collect();
         assert!(cards.iter().all(|c| resolve_icon(c) == kept));
         // each card keeps a copy of its own, so a cache flush while it is open still leaves it an icon
         EXE_CARDS.with_borrow_mut(|m| { m.remove(&key()); });
         assert!(cards.iter().all(|c| !c.own.is_null() && c.own != kept && resolve_icon(c) == c.own));
         DestroyIcon(kept);
         for c in cards { if !c.own.is_null() { DestroyIcon(c.own); } }
-        // an icon the shell does not have is not kept: the next popup asks again
-        let misses = Cell::new(0);
-        let key = || ("relaunch:test-thumbs-missing.ico,0".to_string(), sc(48));
-        for _ in 0..2 {
-            assert!(shared_card_icon(key(), || { misses.set(misses.get() + 1); null_mut() }).is_none());
-        }
-        assert_eq!(misses.get(), 2);
-        assert!(EXE_CARDS.with_borrow(|m| !m.contains_key(&key())));
+        assert!(shared_card_icon(&key()).is_none());
     }
 }
 

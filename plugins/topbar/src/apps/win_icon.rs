@@ -182,11 +182,6 @@ unsafe fn store_icon(frame: HWND, aumid: &str) -> HICON {
         .map_or(null_mut(), |app| app_aumid_icon(&app))
 }
 
-/// Owned icon of the Store app behind an ApplicationFrameHost window at `px` pixels (for preview cards).
-pub(crate) unsafe fn store_icon_at(frame: HWND, aumid: &str, px: i32) -> HICON {
-    store_frame_aumid(frame, aumid).map_or(null_mut(), |app| item_icon(&format!(r"shell:AppsFolder\{app}"), px))
-}
-
 /// Icon of the packaged app that process `pid` runs (cached by app id), null if it is not one.
 unsafe fn app_id_icon(pid: u32) -> HICON {
     let app = proc_aumid(pid);

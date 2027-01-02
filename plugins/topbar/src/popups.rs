@@ -33,7 +33,7 @@ use notice::thumb_drop;
 use notice_draw::notice_geo;
 use overflow::FlyPress;
 pub(crate) use bright_osd::{brightness_osd_read, note_brightness_level, poll_brightness_osd};
-pub(crate) use desk_osd::{show_desktop_osd, start_desktop_watch, stop_desktop_watch};
+pub(crate) use desk_osd::{name_desktop, show_desktop_osd, start_desktop_watch, stop_desktop_watch};
 pub(crate) use fly_wnd::{fly_proc, tray_flyout_on_bar, tray_flyout_on_primary, tray_foreground_changed};
 pub(crate) use notice::{pointer_on_tip, repaint_tip};
 pub(crate) use overflow::{fly_over, fly_px, fly_refresh, fly_toggle};

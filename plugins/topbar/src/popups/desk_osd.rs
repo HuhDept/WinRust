@@ -261,6 +261,11 @@ unsafe fn with_desk_font<T>(dc: HDC, op: impl FnOnce() -> T) -> T {
     out
 }
 
+/// The name the next `show_desktop_osd` shows, for the bar's own desktops.
+pub(crate) fn name_desktop(name: String) {
+    if let Ok(mut slot) = PENDING_NAME.lock() { *slot = Some(name); }
+}
+
 /// Shows the bottom-center OSD pill with the active virtual desktop's name.
 pub(crate) unsafe fn show_desktop_osd(bar: HWND) {
     let Some(name) = PENDING_NAME.lock().ok().and_then(|mut s| s.take()) else { return };

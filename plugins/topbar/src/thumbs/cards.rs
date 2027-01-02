@@ -115,6 +115,7 @@ pub(super) unsafe fn paint_cards_region(
             DeleteObject(fg);
         }
     }
+    if host == SWWND.get() { crate::switcher::task_view::paint(&frame); }
     SelectObject(mem, of);
     DeleteObject(f);
     frame.present(dc);

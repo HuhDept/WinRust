@@ -456,6 +456,7 @@
 "topbar.missed_reminders" = "Gemiste herinneringen"
 "topbar.desktop_2" = "Bureaublad {}"
 "topbar.new_desktop" = "Nieuw bureaublad"
+"topbar.no_windows_on_this_desktop" = "Geen vensters op dit bureaublad"
 "topbar.close_this_desktop" = "Dit bureaublad sluiten"
 "topbar.task_view_2" = "Taakweergave"
 "topbar.desktops" = "Bureaubladen"

@@ -47,7 +47,8 @@ pub(super) fn switch_desktop(target: usize, with_win: bool) {
 /// current one marked, a click goes there), then a new desktop, closing this one and Task View, through Windows' own
 /// shortcuts. Moving a window to another desktop is in Task View itself.
 pub(crate) unsafe fn desktops_menu(x: i32) {
-    let (cur, count) = desktops().map_or((0, 1), |(c, n)| (c, n.clamp(1, 9)));
+    let own = crate::desks::ours();
+    let (cur, count) = if own { crate::desks::state() } else { desktops().map_or((0, 1), |(c, n)| (c, n.clamp(1, 9))) };
     let mut items: Vec<fly::MItem> = (0..count)
         .map(|i| fly::MItem::new(default_desktop_name(i)).on(i == cur))
         .collect();
@@ -58,6 +59,19 @@ pub(crate) unsafe fn desktops_menu(x: i32) {
     items.push(fly::MItem::new(tr!("topbar.task_view_2")).hint("Win+Tab").sep());
     let title = tr!("topbar.desktops");
     let sub = tr!("topbar.the_mouse_wheel_on_the_button_switches_t");
+    if own {
+        use crate::desks::{Cmd, DESK_CMD};
+        return fly::menu(x, Some((null_mut(), "\u{E7C4}", title.to_string(), sub.to_string())), items, move |i| {
+            let bar = BAR.load(Relaxed) as HWND;
+            let cmd = match i {
+                i if i < count => Cmd::Go(i),
+                i if i == count => Cmd::New,
+                i if i == count + 1 && count > 1 => Cmd::Close,
+                _ => { PostMessageW(bar, WIN_TAB, 0, 0); return; }
+            };
+            PostMessageW(bar, DESK_CMD, cmd.code(), 0);
+        });
+    }
     fly::menu(x, Some((null_mut(), "\u{E7C4}", title.to_string(), sub.to_string())), items, move |i| match i {
         i if i < count => step_desktops(i as isize - cur as isize),
         i if i == count => keys(&[VK_CONTROL, VK_LWIN, b'D' as u16]),
@@ -68,6 +82,7 @@ pub(crate) unsafe fn desktops_menu(x: i32) {
 
 /// Moves `by` virtual desktops to the right (left when negative) with Ctrl+Win+arrow, which needs Explorer.
 pub(crate) unsafe fn step_desktops(by: isize) {
+    if crate::desks::ours() { return crate::desks::step(by); }
     for _ in 0..by.unsigned_abs() {
         keys(&[VK_CONTROL, VK_LWIN, if by > 0 { VK_RIGHT } else { VK_LEFT }]);
     }

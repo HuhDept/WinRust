@@ -5,6 +5,7 @@ pub(super) unsafe fn step(sw: HWND, back: bool, by_row: bool) {
     let (old, new) = SW.with_borrow_mut(|(wins, i)| {
         let old = *i;
         let n = wins.len();
+        if n == 0 { return (old, old); } // a desktop without windows in Task View
         *i = if by_row {
             SW_CARDS.with_borrow(|(cards, _)| adjacent(cards, old, back))
         } else if back { (old + n - 1) % n } else { (old + 1) % n };

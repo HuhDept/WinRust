@@ -137,7 +137,7 @@ pub(crate) unsafe extern "system" fn collect(h: HWND, lp: LPARAM) -> i32 {
 
 /// Whether `h` is a window of an app; `elsewhere` says which cloaked ones to take because they are on another desktop.
 pub(super) unsafe fn on_the_list(h: HWND, elsewhere: impl FnOnce(HWND) -> bool) -> bool {
-    if IsWindowVisible(h) == 0 {
+    if IsWindowVisible(h) == 0 || desks::away(h) {
         return false;
     }
     let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
@@ -193,7 +193,7 @@ pub(crate) unsafe fn app_has_tray_icon(exe: &str, pid: u32) -> bool {
 pub(crate) unsafe fn hidden_window_of(exe: &str) -> Option<(HWND, bool)> {
     let mut best: Option<(u64, HWND, bool)> = None;
     for h in super::top_level_windows() {
-        if IsWindowVisible(h) != 0 || exe_of(h) != exe {
+        if IsWindowVisible(h) != 0 || desks::away(h) || exe_of(h) != exe {
             continue;
         }
         let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;

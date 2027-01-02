@@ -460,6 +460,7 @@
 "topbar.task_view_2" = "Представление задач"
 "topbar.desktops" = "Рабочие столы"
 "topbar.the_mouse_wheel_on_the_button_switches_t" = "Колесо мыши на кнопке тоже переключает"
+"topbar.no_windows_on_this_desktop" = "На этом рабочем столе нет окон"
 "topbar.icons_on_this_monitor" = "Значки на этом мониторе"
 "topbar.checking_for_updates" = "Проверка обновлений…"
 "topbar.this_is_the_latest_version" = "Установлена последняя версия"

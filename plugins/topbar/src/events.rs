@@ -94,6 +94,7 @@ pub(super) unsafe extern "system" fn win_event(_: windows_sys::Win32::UI::Access
     if matches!(ev, 0x8002 | 0x8018) { notify_ui::native::on_show(w); }
     center_open_with_once(ev, w);
     if ev == 0x0017 { switcher::recent::restored(w); } // EVENT_SYSTEM_MINIMIZEEND
+    desks::event(ev, w);
     if ev == 0x8001 {
         apps::forget_tracked_window(w);
     } else if matches!(ev, 0x0003 | 0x0016 | 0x0017 | 0x8000 | 0x8002 | 0x800C | 0x8018) {

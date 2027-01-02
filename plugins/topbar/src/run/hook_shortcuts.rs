@@ -231,7 +231,12 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool, lower_il
             if down0 && WIN_HELD.swap(k.vkCode, Relaxed) != k.vkCode {
                 eat_win();
                 let need_win = cur & sc::MOD_WIN == 0;
-                crate::shared::spawn(move || switch_desktop(if id == usize::MAX { PREV_DESKTOP.load(Relaxed) } else { id }, need_win));
+                if desks::ours() {
+                    let cmd = if id == usize::MAX { desks::Cmd::Prev } else { desks::Cmd::Go(id) };
+                    PostMessageW(BAR.load(Relaxed) as HWND, desks::DESK_CMD, cmd.code(), 0);
+                } else {
+                    crate::shared::spawn(move || switch_desktop(if id == usize::MAX { PREV_DESKTOP.load(Relaxed) } else { id }, need_win));
+                }
             }
             return true;
         }
@@ -308,8 +313,16 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool, lower_il
         }
         return true;
     }
+    // Ctrl+Win+Left/Right/D/F4 without Explorer: the bar's own desktops (#4676)
+    if let Some(cmd) = desks::key(&sc::cached_table(), cur, k.vkCode, desks::ours()) {
+        if first_press(&WIN_HELD, k.vkCode, down0) {
+            eat_win();
+            PostMessageW(BAR.load(Relaxed) as HWND, desks::DESK_CMD, cmd.code(), 0);
+        }
+        return true;
+    }
     // Win+Tab: Task View lives in Explorer; without it, our window grid, like the bar's button (#1424)
-    if !EXPLORER_UP.load(Relaxed) && k.vkCode == VK_TAB as u32 && held_win() && !held(VK_CONTROL) && !held(VK_MENU) {
+    if desks::ours() && k.vkCode == VK_TAB as u32 && held_win() && !held(VK_CONTROL) && !held(VK_MENU) {
         if down0 && WIN_HELD.swap(k.vkCode, Relaxed) != k.vkCode {
             eat_win();
             PostMessageW(BAR.load(Relaxed) as HWND, WIN_TAB, 0, 0);

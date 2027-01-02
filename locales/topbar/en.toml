@@ -460,6 +460,7 @@
 "topbar.task_view_2" = "Task View"
 "topbar.desktops" = "Desktops"
 "topbar.the_mouse_wheel_on_the_button_switches_t" = "The mouse wheel on the button switches too"
+"topbar.no_windows_on_this_desktop" = "No windows on this desktop"
 "topbar.icons_on_this_monitor" = "Icons on this monitor"
 "topbar.checking_for_updates" = "Checking for updates…"
 "topbar.this_is_the_latest_version" = "This is the latest version"

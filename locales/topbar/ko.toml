@@ -235,6 +235,7 @@
 "topbar.task_view_2" = "작업 보기"
 "topbar.desktops" = "데스크톱"
 "topbar.the_mouse_wheel_on_the_button_switches_t" = "버튼 위에서 마우스 휠로도 전환"
+"topbar.no_windows_on_this_desktop" = "이 데스크톱에 창이 없습니다"
 "topbar.checking_for_updates" = "업데이트 확인 중…"
 "topbar.this_is_the_latest_version" = "최신 버전입니다"
 "topbar.update_available" = "업데이트 있음: {v}"

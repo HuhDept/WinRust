@@ -456,6 +456,7 @@
 "topbar.missed_reminders" = "Promemoria persi"
 "topbar.desktop_2" = "Desktop {}"
 "topbar.new_desktop" = "Nuovo desktop"
+"topbar.no_windows_on_this_desktop" = "Nessuna finestra su questo desktop"
 "topbar.close_this_desktop" = "Chiudi questo desktop"
 "topbar.task_view_2" = "Visualizzazione attività"
 "topbar.desktops" = "Desktop"

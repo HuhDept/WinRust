@@ -653,6 +653,7 @@
 "topbar.missed_reminders" = "Zmeškané připomínky"
 "topbar.desktop_2" = "Plocha {}"
 "topbar.new_desktop" = "Nová plocha"
+"topbar.no_windows_on_this_desktop" = "Na této ploše nejsou žádná okna"
 "topbar.close_this_desktop" = "Zavřít tuto plochu"
 "topbar.task_view_2" = "Zobrazení úkolů"
 "topbar.desktops" = "Plochy"

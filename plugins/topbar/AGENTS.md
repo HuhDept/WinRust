@@ -105,7 +105,8 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `start_program.rs` | the program that Start and the Win key open instead of our Start (a setting). |
 | `status/` | volume, battery, network and other status readings |
 | `swipes.rs` | Windows' own three-finger swipe setting and the directions the bar takes over from Explorer; the backup file and how a run that was killed is recovered (pure, tested). |
-| `switcher.rs` | the Alt+Tab grid. |
+| `switcher.rs` | the Alt+Tab grid. `switcher/task_view/` adds the desktop strip when Win+Tab opens it without Explorer (#4676). |
+| `desks/` | virtual desktops of the bar's own without Explorer (#4676): `model.rs` (pure), `mod.rs` hides and shows the windows, `guard.rs` brings them back when the bar is gone (`topbar --desktop-guard`, `--restore`). |
 | `system_theme.rs` | the only writer of Windows' light/dark switches: follows the bar theme (under Caelestia, the wallpaper colours) and restores them on exit. |
 | `taskbar.rs` | hiding the stock Windows taskbar and bringing it back. |
 | `thumbs/` | window cards with live DWM previews for Alt+Tab and app-button hover (#92) (`mod.rs`, `cards.rs`, `icons.rs`, `preview_click.rs`, `preview_draw.rs`, `preview_state.rs`, `preview_wnd.rs`, `thumbs_tests.rs`). |

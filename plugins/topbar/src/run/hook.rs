@@ -192,6 +192,10 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 }
                 // the switcher owns these keys while open (they must not reach the app behind it, #92)
                 if matches!(vk, VK_LEFT | VK_RIGHT | VK_UP | VK_DOWN | VK_DELETE | VK_RETURN) {
+                    if let Some(cmd) = crate::switcher::task_view::key(held_mods(k), vk) {
+                        if down { PostMessageW(bar, desks::DESK_CMD, cmd.code(), 0); }
+                        return 1;
+                    }
                     if down {
                         match vk {
                             VK_LEFT | VK_RIGHT => { PostMessageW(bar, ALT_TAB, (vk == VK_LEFT) as WPARAM, 0); }

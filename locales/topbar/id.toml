@@ -456,6 +456,7 @@
 "topbar.missed_reminders" = "Pengingat terlewat"
 "topbar.desktop_2" = "Desktop {}"
 "topbar.new_desktop" = "Desktop baru"
+"topbar.no_windows_on_this_desktop" = "Tidak ada jendela di desktop ini"
 "topbar.close_this_desktop" = "Tutup desktop ini"
 "topbar.task_view_2" = "Tampilan Tugas"
 "topbar.desktops" = "Desktop"

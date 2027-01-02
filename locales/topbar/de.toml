@@ -460,6 +460,7 @@
 "topbar.task_view_2" = "Aktive Anwendungen"
 "topbar.desktops" = "Desktops"
 "topbar.the_mouse_wheel_on_the_button_switches_t" = "Auch per Mausrad auf der Schaltfläche wechseln"
+"topbar.no_windows_on_this_desktop" = "Keine Fenster auf diesem Desktop"
 "topbar.icons_on_this_monitor" = "Symbole auf diesem Monitor"
 "topbar.checking_for_updates" = "Es wird nach Updates gesucht…"
 "topbar.this_is_the_latest_version" = "Dies ist die neueste Version"

@@ -413,6 +413,7 @@
 "topbar.task_view_2" = "Visão de Tarefas"
 "topbar.desktops" = "Áreas de trabalho"
 "topbar.the_mouse_wheel_on_the_button_switches_t" = "A roda do mouse no botão também alterna"
+"topbar.no_windows_on_this_desktop" = "Nenhuma janela nesta área de trabalho"
 "topbar.icons_on_this_monitor" = "Ícones neste monitor"
 "topbar.checking_for_updates" = "Verificando atualizações…"
 "topbar.this_is_the_latest_version" = "Esta é a versão mais recente"
