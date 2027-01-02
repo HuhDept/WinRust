@@ -147,11 +147,9 @@ pub(super) unsafe fn on_lbuttondown(hwnd: HWND, lp: LPARAM) -> LRESULT {
             Some(Act::Part(i, part, r)) => overview::press(hwnd, i, part, r, x),
             Some(Act::Nav(n)) => match n {
                 sidebar::Nav::Logo => {
-                    mini::forget_back();
-                    if bt::picker_open() { bt::fold(); }
-                    security::close_view();
-                    topbar_opts::go_cards();
-                    go_home(hwnd);
+                    let dpi = APP.with_borrow(|a| a.dpi);
+                    mini::hold::begin(hwnd, sidebar::header(dpi, mini::button_visible()).0);
+                    return 0;
                 }
                 sidebar::Nav::Mini => { mini::enter(hwnd); return 0; }
                 sidebar::Nav::Search => sidebar::focus_search(hwnd),

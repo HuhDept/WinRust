@@ -2,7 +2,7 @@
 use super::*;
 use std::rc::Rc;
 
-const EXIT_RED: u32 = rgb(232,87,98);
+pub(super) const EXIT_RED: u32 = rgb(232,87,98);
 
 struct Surface { dc:HDC, bitmap:HBITMAP, old:HGDIOBJ, bits:*mut u32 }
 impl Surface {
@@ -151,7 +151,8 @@ impl Panel {
                     }
                 });
             }
-            let pulse=flash(mem,rc);
+            hold::mini_wave(self.work.bits,&self.t,self.dpi,self.size);
+            let pulse=flash(mem,rc) || hold::animating();
             if window::layered(hwnd) {
                 GdiFlush();
                 let (w,h)=self.size;

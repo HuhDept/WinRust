@@ -10,7 +10,7 @@ use groups::{Entry, GROUP_GAP, entry_tops, resolve_item, scroll_to, step_item};
 pub(super) use groups::{entries, max_scroll};
 #[cfg(test)]
 use groups::{entries_with, first_item, page_group, total_height};
-use header::header;
+pub(crate) use header::header;
 pub(super) use header::header_at;
 
 pub(super) const NAV_TOP: i32 = 138;
