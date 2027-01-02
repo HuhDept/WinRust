@@ -229,8 +229,6 @@ pub fn shown(entries: &[Entry], has: impl Fn(&Entry) -> bool) -> Vec<(usize, boo
     out
 }
 
-fn is_section_start(e: &Entry) -> bool { matches!(e, Entry::More) }
-
 /// Moves `entries[idx]` one action slot up or down. Crossing `More` moves the action into or out of More actions.
 pub fn shift(entries: &mut [Entry], idx: usize, up: bool) -> bool {
     if idx >= entries.len() || matches!(entries[idx], Entry::Sep | Entry::More) { return false; }
@@ -265,42 +263,6 @@ pub fn remove(entries: &mut Vec<Entry>, idx: usize) -> bool {
 pub fn restore(entries: &mut Vec<Entry>, item: Item) -> bool {
     if entries.iter().any(|e| matches!(e, Entry::Builtin(x) if *x == item)) { return false; }
     entries.push(Entry::Builtin(item));
-    true
-}
-
-/// Adds the `More` section marker to a flat legacy list, keeping everyday actions in the main menu
-/// and moving secondary actions, custom entries, and their dividers into More actions.
-pub fn add_more_section(entries: &mut Vec<Entry>) -> bool {
-    use Item::*;
-    if entries.iter().any(is_section_start) { return false; }
-    const CORE: &[Item] = &[Open, OpenWith, OpenTab, Cut, Copy, Paste, Rename, Delete, Properties];
-    let has = |entries: &[Entry], item: Item| entries.iter().any(|e| matches!(e, Entry::Builtin(x) if *x == item));
-    let mut out = Vec::new();
-    // Keep the familiar three groups in the main menu: open, edit, then Properties.
-    let groups: [&[Item]; 3] = [&[Open, OpenWith, OpenTab], &[Cut, Copy, Paste, Rename, Delete], &[Properties]];
-    for (gi, group) in groups.iter().enumerate() {
-        let present: Vec<Item> = group.iter().copied().filter(|&it| has(entries, it)).collect();
-        if present.is_empty() { continue; }
-        if gi > 0 && !out.is_empty() { out.push(Entry::Sep); }
-        out.extend(present.into_iter().map(Entry::Builtin));
-    }
-    // Rebuild dividers between the remaining actions from the original positions where possible.
-    let mut rest = Vec::new();
-    let mut prev_sep = true;
-    for e in entries.iter() {
-        match e {
-            Entry::Sep => { prev_sep = true; }
-            Entry::Builtin(item) if CORE.contains(item) => {}
-            Entry::Builtin(_) | Entry::Custom(_) | Entry::More => {
-                if prev_sep && !rest.is_empty() { rest.push(Entry::Sep); }
-                rest.push(e.clone());
-                prev_sep = false;
-            }
-        }
-    }
-    while matches!(rest.last(), Some(Entry::Sep)) { rest.pop(); }
-    if !rest.is_empty() { out.push(Entry::More); out.extend(rest); }
-    *entries = out;
     true
 }
 
@@ -403,22 +365,14 @@ mod tests {
     }
 
     #[test]
-    fn legacy_flat_config_is_compacted_on_parse() {
+    fn legacy_flat_config_resets_to_default() {
         let entries = parse("open\ncopy\nprint\n---\ncustom = Tool | C:\\tool.exe\nproperties\n");
-        let more = entries.iter().position(|e| matches!(e, Entry::More)).expect("legacy flat config gets a More marker");
-        assert!(entries[..more].iter().any(|e| matches!(e, Entry::Builtin(Item::Open))));
-        assert!(entries[..more].iter().any(|e| matches!(e, Entry::Builtin(Item::Copy))));
-        assert!(entries[..more].iter().any(|e| matches!(e, Entry::Builtin(Item::Properties))));
-        assert!(entries[more + 1..].iter().any(|e| matches!(e, Entry::Builtin(Item::Print))));
-        assert!(entries[more + 1..].iter().any(|e| matches!(e, Entry::Custom(_))));
-        let text = serialize(&entries);
+        assert_eq!(entries, default_order());
+        let cfg = parse_config("option = show_more_options | false\nopen\nprint\n");
+        assert_eq!(cfg, Config::default());
+        let text = serialize_config(&cfg);
         assert!(text.lines().any(|l| l == "more"));
-        assert_eq!(parse(&text), entries);
-
-        let mut flat = vec![Entry::Builtin(Item::Open), Entry::Builtin(Item::Print)];
-        assert!(add_more_section(&mut flat));
-        assert!(!add_more_section(&mut flat));
-        assert!(flat.iter().any(|e| matches!(e, Entry::More)));
+        assert_eq!(parse_config(&text), cfg);
     }
 
     #[test]
@@ -443,13 +397,13 @@ mod tests {
 
     #[test]
     fn unmentioned_builtins_append_only_non_default_hidden_and_last_line_wins() {
-        let entries = parse("copy\n-delete\n-copy\n");
+        let entries = parse("copy\n-delete\n-copy\nmore\n");
         assert!(!entries.iter().any(|e| matches!(e, Entry::Builtin(Item::Copy))));
         assert!(entries.iter().any(|e| matches!(e, Entry::Builtin(Item::Rename))));
         assert!(entries.iter().any(|e| matches!(e, Entry::Builtin(Item::Print))));
         assert!(!entries.iter().any(|e| matches!(e, Entry::Builtin(Item::Delete))));
         assert!(!entries.iter().any(|e| matches!(e, Entry::Builtin(Item::Checksum))));
-        let re_enabled = parse("-copy\ncopy\nchecksum\n");
+        let re_enabled = parse("-copy\ncopy\nchecksum\nmore\n");
         assert!(re_enabled.iter().any(|e| matches!(e, Entry::Builtin(Item::Copy))));
         assert!(re_enabled.iter().any(|e| matches!(e, Entry::Builtin(Item::Checksum))));
     }

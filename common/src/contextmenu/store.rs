@@ -1,6 +1,6 @@
 //! Persistence and text parser/serializer for `%APPDATA%\WinRust\context-menu.txt`.
 
-use super::{add_more_section, clean_field, default_order, tidy_seps, Config, CustomItem, Entry, Item, Scope, CATALOG};
+use super::{clean_field, default_order, tidy_seps, Config, CustomItem, Entry, Item, Scope, CATALOG};
 use crate::user_fs;
 use std::{collections::HashSet, path::PathBuf};
 
@@ -30,8 +30,9 @@ fn parse_option_line(spec: &str) -> Option<(&str, bool)> {
 /// Parses `%APPDATA%\WinRust\context-menu.txt` into a full `Config`.
 /// Empty or unrecognized entry lines fall back to `default_order()`.
 /// Unmentioned default-visible built-ins are appended unless explicitly hidden with `-key`.
-/// Flat legacy entries without `more` are upgraded to the compact More actions layout.
+/// A saved flat config without `more` is treated as the old format and reset to the defaults.
 pub fn parse_config(text: &str) -> Config {
+    if is_legacy_flat(text) { return Config::default(); }
     let (mut out, mut seen, mut hidden, mut any_entry) = (Vec::new(), HashSet::new(), HashSet::new(), false);
     let (mut show_more_options, mut properties_bottom) = (true, true);
     for raw in text.lines() {
@@ -73,7 +74,6 @@ pub fn parse_config(text: &str) -> Config {
         }
     }
     tidy_seps(&mut out);
-    add_more_section(&mut out);
     Config { entries: out, show_more_options, properties_bottom }
 }
 
@@ -131,20 +131,24 @@ pub fn config_path() -> Option<PathBuf> {
 
 fn has_saved_entries(text: &str) -> bool {
     text.lines().map(str::trim).any(|line| {
-        line == "more" || line.starts_with('-') || line.starts_with("custom") || Item::from_key(line).is_some()
+        line.starts_with('-') || line.starts_with("custom") || Item::from_key(line).is_some()
     })
 }
 
+fn is_legacy_flat(text: &str) -> bool {
+    has_saved_entries(text) && !text.lines().any(|line| line.trim() == "more")
+}
+
 /// Loads the user's full context-menu configuration (or defaults when absent).
-/// A saved flat config is compacted and written back once with the `more` marker.
+/// An old flat config without `more` is replaced with the default compact config once.
 pub fn load_config() -> Config {
     let text = config_path().and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
-    let cfg = parse_config(&text);
-    let legacy_flat = has_saved_entries(&text) && !text.lines().any(|line| line.trim() == "more");
-    if legacy_flat && cfg.entries.iter().any(|e| matches!(e, Entry::More)) {
+    if is_legacy_flat(&text) {
+        let cfg = Config::default();
         let _ = save_config(&cfg);
+        return cfg;
     }
-    cfg
+    parse_config(&text)
 }
 
 /// Loads the user's context-menu entries (or defaults when absent).
