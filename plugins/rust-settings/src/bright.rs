@@ -1,11 +1,16 @@
 //! rust-settings: the brightness of the display the rows act on. A laptop's own panel answers through its driver
 //! (`winrust_common::brightness`), a monitor on a cable through DDC/CI (dxva2). DDC/CI takes tens of milliseconds a call,
-//! so reads and writes run in a thread and a drag only sends the newest level.
+//! so reads and writes run in a thread and a drag only sends the newest level. The last level of each display is kept in
+//! `%APPDATA%\WinRust\brightness.txt`, so the overview can show it without a DDC/CI read when the window opens (#5716).
 
 use super::display;
-use std::sync::{
-    Mutex,
-    atomic::{AtomicI32, AtomicU8, Ordering, Ordering::Relaxed},
+use std::{
+    collections::BTreeMap,
+    path::PathBuf,
+    sync::{
+        Mutex, Once,
+        atomic::{AtomicI32, AtomicU8, Ordering, Ordering::Relaxed},
+    },
 };
 use windows_sys::Win32::{Devices::Display::*, Graphics::Gdi::HMONITOR};
 use winrust_common::brightness;
@@ -48,6 +53,70 @@ enum Screen {
 
 fn screen() -> Screen {
     if display::internal() { Screen::Panel } else { Screen::Monitor(display::handle() as isize) }
+}
+
+/// The last level of each display, one `display<TAB>percent` line per display in `%APPDATA%\WinRust\brightness.txt`.
+/// Only a level a read or a set actually saw is kept. A monitor on a cable is then not asked over DDC/CI just to paint
+/// the overview when the window opens (#5716); a laptop's own panel is read at once as before.
+const CACHE_FILE: &str = "brightness.txt";
+
+/// The key a display is remembered under: "panel", or its GDI name (`\\.\DISPLAY1`). None when there is no name.
+fn screen_key(s: Screen) -> Option<String> {
+    match s {
+        Screen::Panel => Some("panel".into()),
+        Screen::Monitor(_) => display::selected_name().filter(|n| !n.is_empty()),
+    }
+}
+
+/// Parses the cache: a `display<TAB>percent` line per display, 0..=100. Anything else is skipped.
+fn parse_cache(text: &str) -> BTreeMap<String, u8> {
+    text.lines()
+        .filter_map(|l| {
+            let (key, value) = l.split_once('\t')?;
+            let value = value.trim().parse::<u8>().ok().filter(|v| *v <= 100)?;
+            (!key.is_empty()).then(|| (key.to_string(), value))
+        })
+        .collect()
+}
+
+/// `text` with one display's level set (`Some`) or removed (`None`).
+fn with_cached(text: &str, key: &str, value: Option<u8>) -> String {
+    let mut levels = parse_cache(text);
+    match value {
+        Some(v) => { levels.insert(key.to_string(), v); }
+        None => { levels.remove(key); }
+    }
+    levels.into_iter().map(|(k, v)| format!("{k}\t{v}\n")).collect()
+}
+
+fn cache_path() -> Option<PathBuf> {
+    Some(PathBuf::from(std::env::var_os("APPDATA")?).join("WinRust").join(CACHE_FILE))
+}
+
+fn cached(key: &str) -> Option<u8> {
+    parse_cache(&std::fs::read_to_string(cache_path()?).ok()?).remove(key)
+}
+
+/// Writes one display's level into the cache file (`None` forgets it). A failing disk write only loses the cache.
+fn remember(key: &str, value: Option<u8>) {
+    let Some(path) = cache_path() else { return };
+    let text = std::fs::read_to_string(&path).unwrap_or_default();
+    let bytes = with_cached(&text, key, value);
+    let _ = winrust_common::style::write_atomic_bytes(&path, bytes.as_bytes());
+}
+
+/// Loads the current display's remembered level once, so the overview shows it without asking DDC/CI.
+fn ensure_cached() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        let s = screen();
+        if let Some(v) = screen_key(s).and_then(|k| cached(&k)) {
+            // a read or a set that already finished is newer than the file
+            if LEVEL.load(Relaxed) == -1 {
+                LEVEL.store(i32::from(v), Relaxed);
+            }
+        }
+    });
 }
 
 /// The level in percent of (min, current, max) as a monitor reports them.
@@ -97,14 +166,19 @@ fn write(s: Screen, v: u8) {
 
 /// 0.0..=1.0 as last read or set; None: no such control.
 pub fn level() -> Option<f32> {
+    ensure_cached();
     u8::try_from(LEVEL.load(Relaxed)).ok().map(|v| f32::from(v) / 100.0)
 }
 
 /// Reads the level again in a thread; `done` runs only when it changed.
 pub fn refresh(done: impl FnOnce() + Send + 'static) {
     let s = screen();
+    let key = screen_key(s);
     std::thread::spawn(move || {
         let v = read(s).map_or(-1, i32::from);
+        if let Some(k) = key.as_deref() {
+            remember(k, u8::try_from(v).ok());
+        }
         // a level being written right now is newer than the one read
         if !NEXT.lock().is_ok_and(|n| n.0) && LEVEL.swap(v, Relaxed) != v {
             done();
@@ -117,8 +191,12 @@ pub fn set(v: f32) {
     if LEVEL.swap(i32::from(v), Relaxed) == i32::from(v) {
         return;
     }
+    let s = screen();
+    if let Some(k) = screen_key(s) {
+        remember(&k, Some(v));
+    }
     let Ok(mut n) = NEXT.lock() else { return };
-    n.1 = Some((screen(), v));
+    n.1 = Some((s, v));
     if !std::mem::replace(&mut n.0, true) {
         std::thread::spawn(|| {
             loop {
@@ -135,7 +213,7 @@ pub fn set(v: f32) {
 
 #[cfg(test)]
 mod tests {
-    use super::percent;
+    use super::{parse_cache, percent, with_cached};
 
     #[test]
     fn a_monitors_own_range_reads_in_percent() {
@@ -143,5 +221,24 @@ mod tests {
         assert_eq!(percent(10, 60, 110), Some(50));
         assert_eq!(percent(0, 999, 255), Some(100));
         assert_eq!(percent(0, 0, 0), None); // a monitor that answers nonsense has no slider
+    }
+
+    #[test]
+    fn the_cache_keeps_one_level_per_display_and_skips_junk() {
+        let text = "panel\t45\n\\\\.\\DISPLAY1\t70\n\\\\.\\DISPLAY2\t101\nno tab\n\t50\n\\\\.\\DISPLAY3\tx\n";
+        let levels = parse_cache(text);
+        assert_eq!(levels.len(), 2);
+        assert_eq!(levels.get("panel"), Some(&45));
+        assert_eq!(levels.get("\\\\.\\DISPLAY1"), Some(&70));
+    }
+
+    #[test]
+    fn remembering_a_display_replaces_or_forgets_only_that_one() {
+        let start = "panel\t45\n\\\\.\\DISPLAY1\t70\n";
+        let changed = with_cached(start, "\\\\.\\DISPLAY1", Some(55));
+        assert_eq!(changed, "\\\\.\\DISPLAY1\t55\npanel\t45\n");
+        let forgotten = with_cached(&changed, "panel", None);
+        assert_eq!(forgotten, "\\\\.\\DISPLAY1\t55\n");
+        assert_eq!(with_cached(&forgotten, "\\\\.\\DISPLAY2", Some(80)), "\\\\.\\DISPLAY1\t55\n\\\\.\\DISPLAY2\t80\n");
     }
 }

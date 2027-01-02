@@ -220,7 +220,9 @@ fn main() {
             SetWindowPos(hwnd, null_mut(), q.x, q.y, q.w, q.h, SWP_NOZORDER | SWP_NOACTIVATE);
         }
         let show = winrust_common::window_memory::restore(hwnd, "settings");
-        if mini_start { mini::startup(hwnd, show); } else { bright::refresh(ping); }
+        // A laptop's own panel answers at once; a monitor on a cable is asked over DDC/CI only when its brightness is on
+        // screen (#5716), the overview uses the level remembered from the last read or set until then.
+        if mini_start { mini::startup(hwnd, show); } else if display::internal() { bright::refresh(ping); }
         ShowWindow(hwnd, if mini::active() { SW_SHOW } else { show });
         wifi::watch(hwnd);
         UpdateWindow(hwnd);
