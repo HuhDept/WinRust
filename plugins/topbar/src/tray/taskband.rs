@@ -91,6 +91,10 @@ pub(super) unsafe fn uninstall(host: HWND) {
     }
 }
 
+// The two COM tests use different desktops but share the process-wide Shell_TrayWnd class.
+#[cfg(test)]
+pub(crate) static TRAY_TEST_LOCK: Mutex<()> = Mutex::new(());
+
 #[cfg(test)]
 #[path = "taskband_tests.rs"]
 mod tests;

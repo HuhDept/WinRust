@@ -10,6 +10,7 @@ use windows_sys::Win32::System::{StationsAndDesktops::*, Threading::GetCurrentTh
 // Only pump after the deadline on failure so even the original synchronous code can unwind.
 #[test]
 fn busy_tray_does_not_block_taskbar_list() {
+    let _guard = TRAY_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     thread::spawn(|| unsafe {
         let original = GetThreadDesktop(GetCurrentThreadId());
         let name = wide(&format!("WinRustBandTest-{}", std::process::id()));
@@ -30,6 +31,9 @@ fn busy_tray_does_not_block_taskbar_list() {
         let band = GetPropW(host, PROP);
         assert!(!band.is_null() && band != host, "task band failed to start");
         assert_ne!(GetWindowThreadProcessId(band, null_mut()), GetCurrentThreadId());
+        // An external close request must not detach the published receiver.
+        SendMessageW(band, WM_CLOSE, 0, 0);
+        assert_ne!(IsWindow(band), 0);
         let (ready, initialized) = mpsc::sync_channel(0);
         let (tx, rx) = mpsc::channel();
         let (desktop, window, tray) = (desk as usize, app as usize, host as usize);
@@ -77,6 +81,7 @@ fn busy_tray_does_not_block_taskbar_list() {
         let end = Instant::now() + Duration::from_secs(1);
         while IsWindow(band) != 0 && Instant::now() < end { thread::sleep(Duration::from_millis(1)); }
         assert_eq!(IsWindow(band), 0, "receiver must exit when Explorer replaces the host");
+        UnregisterClassW(cls.as_ptr(), hi);
         SetThreadDesktop(original);
         CloseDesktop(desk);
         eprintln!("83 calls with tray UI blocked: {early:?}");
