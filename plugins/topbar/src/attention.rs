@@ -34,6 +34,24 @@ pub(crate) fn flashing_windows(wins: &[HWND]) -> Vec<bool> {
 pub(super) fn remaining_flash(flash: &mut Vec<HWND>, w: HWND, pid: u32, pid_of: impl Fn(HWND) -> u32, hidden: impl Fn(HWND) -> bool) {
     flash.retain(|&x| x != w && !(pid != 0 && pid_of(x) == pid && hidden(x)));
 }
+
+/// Drops destroyed windows and any alert satisfied by the current foreground window `fg`.
+/// Returns `true` when `flash` changed.
+pub(super) fn prune_flash(
+    flash: &mut Vec<HWND>,
+    fg: HWND,
+    fg_pid: u32,
+    alive: impl Fn(HWND) -> bool,
+    pid_of: impl Fn(HWND) -> u32,
+    hidden: impl Fn(HWND) -> bool,
+) -> bool {
+    let before = flash.len();
+    flash.retain(|&x| alive(x));
+    if !fg.is_null() {
+        remaining_flash(flash, fg, fg_pid, pid_of, hidden);
+    }
+    flash.len() != before
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
 pub(super) enum Mode {
@@ -123,6 +141,21 @@ mod tests {
             |w| pids.iter().find(|&&(x, _)| x == w).map_or(0, |&(_, p)| p),
             |w| w == 11 as HWND,
         );
+        assert_eq!(flash, vec![12 as HWND, 20 as HWND]);
+    }
+
+    #[test]
+    fn prune_flash_drops_dead_and_focused_windows_but_keeps_visible_siblings_and_other_apps() {
+        let pids = [(10 as HWND, 1u32), (11 as HWND, 1), (12 as HWND, 1), (20 as HWND, 2), (30 as HWND, 3)];
+        let pid_of = |w| pids.iter().find(|&&(x, _)| x == w).map_or(0, |&(_, p)| p);
+        let hidden = |w| w == 11 as HWND;
+        let alive = |w| w != 30 as HWND;
+        let mut flash: Vec<HWND> = pids.iter().map(|&(w, _)| w).collect();
+        // 30 is dead, 10 is foreground, 11 is hidden window of pid 1; 12 (visible sibling, #4962) and 20 (other app) remain.
+        assert!(prune_flash(&mut flash, 10 as HWND, 1, alive, pid_of, hidden));
+        assert_eq!(flash, vec![12 as HWND, 20 as HWND]);
+        // Second pass with nothing stale reports false and leaves remaining alerts untouched.
+        assert!(!prune_flash(&mut flash, 10 as HWND, 1, alive, pid_of, hidden));
         assert_eq!(flash, vec![12 as HWND, 20 as HWND]);
     }
 }

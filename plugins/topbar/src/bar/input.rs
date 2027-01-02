@@ -257,8 +257,21 @@ pub(super) unsafe fn on_input(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) {
                 InvalidateRect(hwnd, null(), 0);
             }
         }
-        WM_CAPTURECHANGED => { TRAY_DRAG.take(); if BUTTON_DRAG.take().is_some_and(|d| d.moved) { save_button_order(); } }
+        WM_CAPTURECHANGED | WM_CANCELMODE => {
+            if msg == WM_CANCELMODE && GetCapture() == hwnd { ReleaseCapture(); }
+            TRAY_DRAG.take();
+            if BUTTON_DRAG.take().is_some_and(|d| d.moved) { save_button_order(); }
+        }
         _ => {}
+    }
+}
+
+/// Clears stale button/tray drag state if capture was lost and the left mouse button is no longer held.
+pub(crate) unsafe fn clear_stale_drag(hwnd: HWND) {
+    let has_drag = BUTTON_DRAG.with_borrow(|d| d.is_some()) || TRAY_DRAG.with_borrow(|d| d.is_some());
+    if has_drag && GetCapture() != hwnd && GetAsyncKeyState(VK_LBUTTON as i32) >= 0 {
+        TRAY_DRAG.take();
+        if BUTTON_DRAG.take().is_some_and(|d| d.moved) { save_button_order(); }
     }
 }
 

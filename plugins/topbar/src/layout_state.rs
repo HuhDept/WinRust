@@ -276,6 +276,21 @@ pub(crate) unsafe fn sync_attention(hwnd: HWND) {
     redraw_attention(hwnd);
 }
 
+/// Drops destroyed windows and alerts satisfied by the current foreground window from `FLASH`.
+pub(crate) unsafe fn prune_stale_flash(hwnd: HWND) {
+    if FLASH.with_borrow(|f| f.is_empty()) {
+        return;
+    }
+    let fg = GetForegroundWindow();
+    let fg_pid = if fg.is_null() { 0 } else { pid_of(fg) };
+    let changed = FLASH.with_borrow_mut(|f| {
+        attention::prune_flash(f, fg, fg_pid, |w| IsWindow(w) != 0, |w| pid_of(w), |w| IsWindowVisible(w) == 0)
+    });
+    if changed {
+        sync_attention(hwnd);
+    }
+}
+
 /// PID of a window; 0 when it is gone.
 pub(crate) unsafe fn pid_of(w: HWND) -> u32 {
     let mut pid = 0u32;
