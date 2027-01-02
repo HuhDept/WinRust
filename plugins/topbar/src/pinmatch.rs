@@ -119,14 +119,20 @@ fn is_boundary(rest: &str) -> bool {
     rest.starts_with([' ', '-', '[', '(', '|', ':', '*', ',', '\u{2013}', '\u{2014}'])
 }
 
-fn has_title_token(title: &str, needle: &str) -> bool {
-    if title.strip_prefix(needle).is_some_and(|rest| rest.is_empty() || is_boundary(rest)) {
+/// After a name without its extension a space alone ends nothing: "Budget 2026" is another document than "Budget".
+fn is_stem_end(rest: &str) -> bool {
+    let next = rest.trim_start();
+    next.is_empty() || is_boundary(next)
+}
+
+fn has_title_token(title: &str, needle: &str, ends: fn(&str) -> bool) -> bool {
+    if title.strip_prefix(needle).is_some_and(|rest| rest.is_empty() || ends(rest)) {
         return true;
     }
     for sep in [" - ", " | ", " \u{2013} ", " \u{2014} "] {
         let mut s = title;
         while let Some((_, after)) = s.split_once(sep) {
-            if after.strip_prefix(needle).is_some_and(|rest| rest.is_empty() || is_boundary(rest)) {
+            if after.strip_prefix(needle).is_some_and(|rest| rest.is_empty() || ends(rest)) {
                 return true;
             }
             s = after;
@@ -148,14 +154,14 @@ pub(crate) fn doc_match_score(title: &str, doc_path: &str, direct: bool) -> Opti
     if t.is_empty() {
         return None;
     }
-    if has_title_token(&t, &name) {
+    if has_title_token(&t, &name, is_boundary) {
         return Some(10_000 + name.len());
     }
     if !t.contains(ext) {
         if direct && ![" - ", " | ", " \u{2013} ", " \u{2014} "].iter().any(|sep| t.contains(sep)) {
             return None;
         }
-        if has_title_token(&t, stem) {
+        if has_title_token(&t, stem, is_stem_end) {
             return Some(stem.len());
         }
     }
@@ -332,6 +338,8 @@ mod tests {
         assert_eq!(pick("FileC.xlsx - Excel"), None);
         assert_eq!(pick("FileA - Copy.xlsx - Excel"), None);
         assert_eq!(pick("FileA2.xlsx - Excel"), None);
+        assert_eq!(pick("FileA 2026 - Excel"), None); // file extensions hidden
+        assert_eq!(pick("FileA  -  Protected View - Excel"), Some(0));
     }
 
     #[test]
