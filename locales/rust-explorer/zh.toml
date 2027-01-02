@@ -536,4 +536,4 @@
 "rust_explorer.rotate_unsupported" = "无法就地旋转此图像。"
 "rust_explorer.rotate_too_large" = "图像太大，无法旋转。"
 "rust_explorer.rotate_multi_frame" = "无法旋转多页或动画图像。"
-"rust_explorer.mail_client_failed" = "无法启动邮件客户端 (MAPI 错误 {})。"
+"rust_explorer.mail_client_failed" = "无法通过邮件客户端发送 (MAPI 错误 {})。"

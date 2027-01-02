@@ -536,4 +536,4 @@
 "rust_explorer.rotate_unsupported" = "Deze afbeelding kan niet ter plaatse worden gedraaid."
 "rust_explorer.rotate_too_large" = "De afbeelding is te groot om te draaien."
 "rust_explorer.rotate_multi_frame" = "Meerpagina- of geanimeerde afbeeldingen kunnen niet worden gedraaid."
-"rust_explorer.mail_client_failed" = "De e-mailclient kon niet worden gestart (MAPI-fout {})."
+"rust_explorer.mail_client_failed" = "Kan niet verzenden via de e-mailclient (MAPI-fout {})."

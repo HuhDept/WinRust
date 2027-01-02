@@ -536,4 +536,4 @@
 "rust_explorer.rotate_unsupported" = "Это изображение нельзя повернуть на месте."
 "rust_explorer.rotate_too_large" = "Изображение слишком большое для поворота."
 "rust_explorer.rotate_multi_frame" = "Многостраничные и анимированные изображения нельзя повернуть."
-"rust_explorer.mail_client_failed" = "Не удалось запустить почтовый клиент (ошибка MAPI {})."
+"rust_explorer.mail_client_failed" = "Не удалось отправить через почтовый клиент (ошибка MAPI {})."

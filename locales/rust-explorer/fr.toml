@@ -536,4 +536,4 @@
 "rust_explorer.rotate_unsupported" = "Cette image ne peut pas être pivotée sur place."
 "rust_explorer.rotate_too_large" = "L’image est trop grande pour être pivotée."
 "rust_explorer.rotate_multi_frame" = "Les images multipages ou animées ne peuvent pas être pivotées."
-"rust_explorer.mail_client_failed" = "Le client de messagerie n’a pas pu démarrer (erreur MAPI {})."
+"rust_explorer.mail_client_failed" = "Impossible d’envoyer via le client de messagerie (erreur MAPI {})."

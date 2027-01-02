@@ -536,4 +536,4 @@
 "rust_explorer.rotate_unsupported" = "لا يمكن تدوير هذه الصورة في مكانها."
 "rust_explorer.rotate_too_large" = "الصورة كبيرة جدًا للتدوير."
 "rust_explorer.rotate_multi_frame" = "لا يمكن تدوير الصور متعددة الصفحات أو المتحركة."
-"rust_explorer.mail_client_failed" = "تعذر بدء عميل البريد (خطأ MAPI {})."
+"rust_explorer.mail_client_failed" = "تعذر الإرسال عبر عميل البريد (خطأ MAPI {})."

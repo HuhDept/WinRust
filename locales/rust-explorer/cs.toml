@@ -536,4 +536,4 @@
 "rust_explorer.rotate_unsupported" = "Tento obrázek nelze otočit na místě."
 "rust_explorer.rotate_too_large" = "Obrázek je pro otočení příliš velký."
 "rust_explorer.rotate_multi_frame" = "Vícestránkové ani animované obrázky nelze otočit."
-"rust_explorer.mail_client_failed" = "Poštovního klienta se nepodařilo spustit (chyba MAPI {})."
+"rust_explorer.mail_client_failed" = "Nepodařilo se odeslat přes poštovního klienta (chyba MAPI {})."

@@ -536,4 +536,4 @@
 "rust_explorer.rotate_unsupported" = "Nie można obrócić tego obrazu w miejscu."
 "rust_explorer.rotate_too_large" = "Obraz jest zbyt duży do obrócenia."
 "rust_explorer.rotate_multi_frame" = "Nie można obracać obrazów wielostronicowych ani animowanych."
-"rust_explorer.mail_client_failed" = "Nie można uruchomić klienta poczty (błąd MAPI {})."
+"rust_explorer.mail_client_failed" = "Nie można wysłać przez klienta poczty (błąd MAPI {})."
