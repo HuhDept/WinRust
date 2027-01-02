@@ -236,14 +236,11 @@ impl App {
     pub fn on_gathered(&self) {
         let Ok(g) = self.gathered.1.try_recv() else { return };
         self.gathering.set(false);
-        let nic = match self.ui.borrow().perf_sel {
-            PerfKind::Nic(i) => self.data.borrow().nics.get(i).map(|n| n.name.clone()),
-            _ => None,
-        };
+        let sel = self.ui.borrow().perf_sel;
+        let device = perf_device(&self.data.borrow(), sel);
         let notes = self.data.borrow_mut().apply(g);
-        if let Some(name) = nic { // an adapter that went moves the others up
-            let i = self.data.borrow().nics.iter().position(|n| n.name == name);
-            self.ui.borrow_mut().perf_sel = i.map_or(PerfKind::Cpu, PerfKind::Nic);
+        if let Some(device) = device { // one that came or went moves the others
+            self.ui.borrow_mut().perf_sel = perf_place(&self.data.borrow(), &device);
         }
         self.ticked(notes);
     }

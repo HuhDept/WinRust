@@ -158,6 +158,41 @@ pub enum PerfKind {
     Gpu(usize),
 }
 
+/// A disk, pool or adapter by what it keeps: its `PerfKind` is a place in a list, and the places move when another one comes or goes.
+#[derive(Debug)]
+pub enum PerfDevice {
+    Disk(u32),
+    Pool(Option<u32>, String),
+    PoolMember(Option<u32>, String, u32),
+    Nic(String),
+}
+
+/// The device behind `sel`; None for what has a fixed place.
+pub fn perf_device(d: &Data, sel: PerfKind) -> Option<PerfDevice> {
+    let pool = |p: usize| d.pools.get(p).map(|p| (p.disk_number, p.letters.clone()));
+    match sel {
+        PerfKind::Disk(i) => Some(PerfDevice::Disk(d.disks.get(i)?.number)),
+        PerfKind::Pool(p) => pool(p).map(|(n, l)| PerfDevice::Pool(n, l)),
+        PerfKind::PoolMember(p, i) => pool(p).and_then(|(n, l)| Some(PerfDevice::PoolMember(n, l, d.disks.get(i)?.number))),
+        PerfKind::Nic(i) => Some(PerfDevice::Nic(d.nics.get(i)?.name.clone())),
+        PerfKind::Cpu | PerfKind::Mem | PerfKind::Gpu(_) => None,
+    }
+}
+
+/// Where `device` is now; the CPU when it is gone.
+pub fn perf_place(d: &Data, device: &PerfDevice) -> PerfKind {
+    let disk = |number: u32| d.disks.iter().position(|x| x.number == number);
+    // as `reconcile_pools` recognises one: by its number, or by its letter while it has none
+    let pool = |number: Option<u32>, letters: &str| d.pools.iter().position(|p| p.disk_number == number && (number.is_some() || p.letters.eq_ignore_ascii_case(letters)));
+    match device {
+        PerfDevice::Disk(n) => disk(*n).map(PerfKind::Disk),
+        PerfDevice::Pool(n, l) => pool(*n, l).map(PerfKind::Pool),
+        PerfDevice::PoolMember(n, l, member) => pool(*n, l).zip(disk(*member)).map(|(p, i)| PerfKind::PoolMember(p, i)),
+        PerfDevice::Nic(name) => d.nics.iter().position(|n| &n.name == name).map(PerfKind::Nic),
+    }
+    .unwrap_or(PerfKind::Cpu)
+}
+
 /// Pure grouping order for physical disks and DrivePool pools in the Performance sidebar:
 /// letterless pool members appear only nested under their pool, while members that also carry
 /// a drive letter keep their standalone top-level entry too.
