@@ -316,6 +316,9 @@ pub(super) fn button_box(b: [i32; 4], c: i32, vert: bool) -> RECT {
 }
 
 pub(crate) unsafe fn raise() {
+    if crate::fullscreen::capture_overlay_active() {
+        return;
+    }
     for (w, _) in bars() {
         if IsWindowVisible(w) != 0 {
             SetWindowPos(w, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);

@@ -39,10 +39,20 @@ pub(crate) fn rows() -> Vec<Row> {
             tr!("rust_settings.immediately_in_running_tools_no_restart").into(),
         ),
     ];
-    for (pos, (entry_idx, sep)) in shown.into_iter().enumerate() {
+    if !entries.iter().any(|e| matches!(e, cm::Entry::More)) {
+        v.push(Row::Item(tr!("rust_settings.ctx_use_more").into(), String::new(), Cmd::CtxMenuAction(3)));
+    }
+    let mut first_in_section = true;
+    for (entry_idx, sep) in shown {
         let entry = &entries[entry_idx];
+        if matches!(entry, cm::Entry::More) {
+            v.push(Row::CtxMenuMore);
+            first_in_section = true;
+            continue;
+        }
         let is_custom = matches!(entry, cm::Entry::Custom(_));
-        v.push(Row::CtxMenuItem(entry_idx, sep, pos == 0, entry.display_label(), is_custom));
+        v.push(Row::CtxMenuItem(entry_idx, sep && !first_in_section, first_in_section, entry.display_label(), is_custom));
+        first_in_section = false;
     }
     v.push(Row::Item(tr!("rust_settings.ctx_add_custom").into(), String::new(), Cmd::CtxMenuAction(0)));
     v.push(Row::Item(tr!("rust_settings.ctx_edit_file").into(), "context-menu.txt".into(), Cmd::CtxMenuAction(1)));
@@ -118,8 +128,10 @@ pub(crate) fn click_row(x: i32, right: i32, dpi: i32, entry_idx: usize, is_first
                     .get(entry_idx + 1..)
                     .and_then(|s| s.iter().position(|e| !matches!(e, cm::Entry::Sep)).map(|o| entry_idx + 1 + o))
             };
+            let crossing_more = neighbor.is_some_and(|j| matches!(entries.get(j), Some(cm::Entry::More)));
             let ok = cm::shift(&mut entries, entry_idx, up);
             if ok
+                && !crossing_more
                 && let Some(new_idx) = neighbor
             {
                 fx::FX.with_borrow_mut(|f| f.reorder_swap(entry_idx, new_idx, if up { -1.0 } else { 1.0 }));
@@ -199,6 +211,17 @@ pub(crate) unsafe fn paint_row(
     }
 }
 
+pub(crate) unsafe fn paint_more_row(dc: HDC, ink: &mut Ink, r: RECT, inner: RECT, t: &Theme, p: &dyn Fn(i32) -> i32) {
+    unsafe {
+        glass::with_canvas(dc, |g| {
+            glass::fill_rounded_on(g, RECT { left: inner.left, right: inner.right, top: r.top + p(5), bottom: r.top + p(6) }, t.accent, 0.55, p(1));
+            glass::fill_rounded_on(g, RECT { left: inner.left, right: inner.right, top: r.bottom - p(5), bottom: r.bottom - p(4) }, t.fg, 0.12, p(1));
+        });
+    }
+    ink.bold(14.0, tr!("common_lib.ctx_more_actions"), RECT { top: r.top + p(8), bottom: r.top + p(29), ..inner }, t.accent, DT_LEFT);
+    ink.body(12.0, tr!("rust_settings.ctx_more_hint"), RECT { top: r.top + p(28), bottom: r.bottom - p(5), ..inner }, t.dim, DT_LEFT);
+}
+
 pub(crate) fn run_action(hwnd: HWND, id: u8) -> Option<String> {
     match id {
         0 => {
@@ -223,6 +246,15 @@ pub(crate) fn run_action(hwnd: HWND, id: u8) -> Option<String> {
             }
             Err(e) => Some(e.to_string()),
         },
+        3 => {
+            let mut entries = cm::load();
+            if cm::add_more_section(&mut entries)
+                && let Err(e) = cm::save(&entries)
+            {
+                return Some(e.to_string());
+            }
+            None
+        }
         id if id >= HIDDEN_ID_BASE => {
             let &item = cm::CATALOG.get((id - HIDDEN_ID_BASE) as usize)?;
             let mut entries = cm::load();

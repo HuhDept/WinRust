@@ -527,3 +527,5 @@
 "rust_explorer.folder_name_only_in_title" = "Folder name only in title bar"
 "rust_explorer.quick_app_extensions" = "App extensions"
 "rust_explorer.quick_cloud_storage" = "Cloud storage"
+"rust_explorer.folder_options" = "Folder options"
+"rust_explorer.more_actions" = "More actions"

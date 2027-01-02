@@ -89,7 +89,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
             }
             let first = i == 0 || heads[i - 1];
             glass::with_canvas(mem, |g| {
-                if !first && ctx_dy == 0 && !matches!(row, Row::Styles(_) | Row::Walls(..) | Row::Swatches(_) | Row::Preview(1..) | Row::Arrange(1..) | Row::BarPreview(_, 1..) | Row::BarPosition(1..) | Row::BarMenuItem(_, true, _) | Row::CtxMenuItem(_, true, _, _, _) | Row::Detail(_)) {
+                if !first && ctx_dy == 0 && !matches!(row, Row::Styles(_) | Row::Walls(..) | Row::Swatches(_) | Row::Preview(1..) | Row::Arrange(1..) | Row::BarPreview(_, 1..) | Row::BarPosition(1..) | Row::BarMenuItem(_, true, _) | Row::CtxMenuItem(_, true, _, _, _) | Row::CtxMenuMore | Row::Detail(_)) {
                     glass::fill_rounded_on(g, RECT { bottom: r.top + 1, ..inner }, t.fg, 0.09, 0);
                 }
                 if found == Some(i) {
@@ -254,6 +254,7 @@ pub(super) unsafe fn paint_rows(mem: HDC, a: &App, t: Theme, view: RECT, scroll:
                 Row::PowerOrder => topbar_opts::position_ui::paint_power_order(mem, ink, r, &t, a.dpi),
                 Row::BarMenuItem(ci, sep, first) => topbar_opts::barmenu_ui::paint_row(mem, ink, r, *ci, *sep, *first, &t, a.dpi),
                 Row::CtxMenuItem(_, sep, first, label, custom) => menu::custom_ui::paint_row(mem, ink, r, label, *sep, *first, *custom, &t, a.dpi),
+                Row::CtxMenuMore => menu::custom_ui::paint_more_row(mem, ink, r, inner, &t, &p),
                 Row::BarPreview(_, k) | Row::BarPosition(k) => {
                     let (top, sv, whole) = (r.top - p(ROW_H * *k as i32), SaveDC(mem), ink.clip);
                     IntersectClipRect(mem, r.left, r.top, r.right, r.bottom);

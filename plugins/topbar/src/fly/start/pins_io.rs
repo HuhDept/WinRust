@@ -70,7 +70,7 @@ pub(super) fn pin_name_key(path: &str) -> String {
 }
 
 /// Whether two Start paths show the same app: two shortcuts of one app (all users, per user) collapse to one tile.
-pub(super) fn same_start_app(a: &str, b: &str) -> bool { same_start_app_by(a, b, &mut resolved_pin_target) }
+pub(in crate::fly) fn same_start_app(a: &str, b: &str) -> bool { same_start_app_by(a, b, &mut resolved_pin_target) }
 
 /// The same, with the caller's way to a path's target: finding it reads the shortcut, so a loop remembers it.
 pub(super) fn same_start_app_by(a: &str, b: &str, target: &mut dyn FnMut(&str) -> String) -> bool {

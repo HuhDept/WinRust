@@ -103,14 +103,14 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
         _ if wp == 42 => {
             KillTimer(hwnd, 42);
             let h = HOT.get();
-            if h >= 1 && !fly::any_open() && thumbs::show_preview(h, tip_cx(&bar_layout(hwnd), h)) {
+            if h >= 1 && !fly::any_open() && !fullscreen::capture_overlay_active() && thumbs::show_preview(h, tip_cx(&bar_layout(hwnd), h)) {
                 hide_tip(hwnd);
             }
         }
         _ if wp == 2 && mac_dock() => {
             KillTimer(hwnd, 2);
             let h = HOT.get();
-            if h != NONE && !(h == SEARCH && mac::search().2) && !fly::any_open() {
+            if h != NONE && !(h == SEARCH && mac::search().2) && !fly::any_open() && !fullscreen::capture_overlay_active() {
                 if thumbs::preview_of() == h {
                     return; // back on the app whose previews are open: they say more than its name
                 }
@@ -125,7 +125,7 @@ pub(super) unsafe fn on_timer(hwnd: HWND, wp: WPARAM) {
         _ if wp == 2 => {
             KillTimer(hwnd, 2);
             let h = HOT.get();
-            if h != NONE && !fly::any_open() {
+            if h != NONE && !fly::any_open() && !fullscreen::capture_overlay_active() {
                 let cx = tip_cx(&bar_layout(hwnd), h);
                 // an app button with windows shows their live previews (#92), anything else its tip
                 if !thumbs::show_preview(h, cx) {

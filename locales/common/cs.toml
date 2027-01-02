@@ -292,3 +292,4 @@
 "common_lib.ctx_rotate_right" = "Otočit doprava"
 "common_lib.ctx_send_to" = "Odeslat do"
 "common_lib.ctx_paste" = "Vložit"
+"common_lib.ctx_more_actions" = "Další akce"

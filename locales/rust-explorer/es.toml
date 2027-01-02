@@ -527,3 +527,5 @@
 "rust_explorer.folder_name_only_in_title" = "Mostrar solo el nombre de la carpeta en el título"
 "rust_explorer.quick_app_extensions" = "Extensiones de aplicaciones"
 "rust_explorer.quick_cloud_storage" = "Almacenamiento en la nube"
+"rust_explorer.folder_options" = "Opciones de carpeta"
+"rust_explorer.more_actions" = "Más acciones"
