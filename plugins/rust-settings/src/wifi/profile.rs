@@ -87,6 +87,60 @@ pub fn saved(profile: &str, iface: Option<&GUID>) -> Option<GUID> {
     Some(guid)
 }
 
+const AUTO: &str = "<connectionMode>auto</connectionMode>";
+const MANUAL: &str = "<connectionMode>manual</connectionMode>";
+const AFTER_MODE: &str = "<connectionType>ESS</connectionType>";
+
+/// Whether the network of a profile is joined without being asked; None = not a profile of a Wi-Fi network.
+pub(super) fn is_auto(xml: &str) -> Option<bool> {
+    if xml.contains(MANUAL) { return Some(false); }
+    xml.contains(AFTER_MODE).then_some(true) // the element may be missing: then it is auto
+}
+
+/// The profile with that mode and nothing else changed: the password in it is encrypted and stays as it is.
+pub(super) fn with_auto(xml: &str, on: bool) -> Option<String> {
+    let now = is_auto(xml)?;
+    if now == on { return Some(xml.into()); }
+    if on { return Some(xml.replacen(MANUAL, AUTO, 1)); }
+    // autoSwitch must not be on in a manual profile
+    let xml = xml.replacen("<autoSwitch>true</autoSwitch>", "<autoSwitch>false</autoSwitch>", 1);
+    Some(if xml.contains(AUTO) { xml.replacen(AUTO, MANUAL, 1) } else { xml.replacen(AFTER_MODE, &format!("{AFTER_MODE}{MANUAL}"), 1) })
+}
+
+/// A saved profile as Windows gives it (the password stays encrypted), and whether it is for this user only.
+fn read(c: &Client, guid: &GUID, profile: &str) -> Option<(String, u32)> {
+    let (mut xml, mut flags) = (null_mut(), 0u32);
+    if unsafe { WlanGetProfile(c.0, guid, wide(profile).as_ptr(), null(), &mut xml, &mut flags, null_mut()) } != 0 || xml.is_null() {
+        return None;
+    }
+    unsafe {
+        let len = (0..).take_while(|&i| *xml.add(i) != 0).count();
+        let text = String::from_utf16_lossy(std::slice::from_raw_parts(xml, len));
+        WlanFreeMemory(xml as _);
+        Some((text, flags & WLAN_PROFILE_USER))
+    }
+}
+
+/// Whether Windows joins this saved network by itself; None = it cannot be read.
+pub fn auto_connect(profile: &str, iface: &GUID) -> Option<bool> {
+    let (c, guid) = pick(Some(iface))?;
+    is_auto(&read(&c, &guid, profile)?.0)
+}
+
+/// Err: a text for the user (a network set by a policy cannot be changed).
+pub fn set_auto_connect(profile: &str, iface: &GUID, on: bool) -> Result<(), String> {
+    let Some((c, guid)) = pick(Some(iface)) else { return Err(tr!("rust_settings.no_wi_fi_adapter").into()) };
+    let refused = || tr!("rust_settings.windows_refused_to_save_networks_policy").to_string();
+    let (xml, user) = read(&c, &guid, profile).ok_or_else(refused)?;
+    let xml = wide(&with_auto(&xml, on).ok_or_else(refused)?);
+    let mut reason = 0u32;
+    match unsafe { WlanSetProfile(c.0, &guid, user, xml.as_ptr(), null(), 1, null(), &mut reason) } {
+        0 => Ok(()),
+        ERROR_ACCESS_DENIED => Err(refused()),
+        _ => Err(trf!("rust_settings.profile_rejected", reason_text(reason))),
+    }
+}
+
 /// The handle and the adapter to use: `iface` when it is still there, else the first one.
 fn pick(iface: Option<&GUID>) -> Option<(Client, GUID)> {
     let (c, guids) = open_all()?;

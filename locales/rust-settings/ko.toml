@@ -291,6 +291,7 @@
 "rust_settings.more_sound_settings" = "기타 소리 설정…"
 "rust_settings.classic_sound_panel_device_properties_fo" = "기존 소리 제어판: 장치 속성, 형식 및 오디오 향상 기능"
 "rust_settings.windows_sound_settings" = "Windows 소리 설정…"
+"rust_settings.connect_automatically" = "자동으로 연결"
 "rust_settings.system_sound_page_spatial_sound_troubles" = "시스템 소리 페이지: 공간 음향, 문제 해결 및 볼륨 믹서"
 "rust_settings.power" = "전원"
 "rust_settings.battery" = "배터리"

@@ -416,6 +416,7 @@
 "rust_settings.more_sound_settings" = "More sound settings…"
 "rust_settings.classic_sound_panel_device_properties_fo" = "Classic Sound panel: device properties, formats and enhancements"
 "rust_settings.windows_sound_settings" = "Windows sound settings…"
+"rust_settings.connect_automatically" = "Connect automatically"
 "rust_settings.system_sound_page_spatial_sound_troubles" = "System Sound page: spatial sound, troubleshooting and mixer"
 "rust_settings.power" = "Power"
 "rust_settings.battery" = "Battery"

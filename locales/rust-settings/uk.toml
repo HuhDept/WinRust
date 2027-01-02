@@ -416,6 +416,7 @@
 "rust_settings.more_sound_settings" = "Додаткові параметри звуку…"
 "rust_settings.classic_sound_panel_device_properties_fo" = "Класична панель «Звук»: властивості пристроїв, формати й покращення"
 "rust_settings.windows_sound_settings" = "Параметри звуку Windows…"
+"rust_settings.connect_automatically" = "Підключатися автоматично"
 "rust_settings.system_sound_page_spatial_sound_troubles" = "Системна сторінка звуку: просторовий звук, діагностика та мікшер"
 "rust_settings.power" = "Живлення"
 "rust_settings.battery" = "Батарея"
