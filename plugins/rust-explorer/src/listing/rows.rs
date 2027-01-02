@@ -2,6 +2,7 @@
 
 use super::{auto_sizes_marker, group_by, pictures, sort_and_regroup, sort_rows};
 use crate::*;
+pub(crate) use winrust_common::file_text::size_text;
 
 /// A Shift-click moves the focus but leaves the start of the range on the last plain click.
 /// Preserve both across sort, grouping, and a background reload, even if a header moves.
@@ -96,26 +97,14 @@ pub(crate) fn sort_column(h: HWND, list: HWND, c: usize, asc: bool) {
     if !desk() { unsafe { ui::status_dirty(h) }; } // it names the sort order
 }
 
-/// Explorer shows file sizes in KB; the bigger ones read better in MB / GB / TB.
-pub(crate) fn size_text(b: u64) -> String {
-    match b {
-        0..0x10_0000 => format!("{} KB", b.div_ceil(1024)),
-        0x10_0000..0x4000_0000 => format!("{:.1} MB", b as f64 / (1u64 << 20) as f64),
-        0x4000_0000..0x100_0000_0000 => format!("{:.2} GB", b as f64 / (1u64 << 30) as f64),
-        _ => format!("{:.2} TB", b as f64 / (1u64 << 40) as f64),
-    }
+/// The "Type" column; a computer of the network is no folder.
+pub(crate) fn type_text(name: &str, dir: bool) -> String {
+    if dir && name.starts_with(r"\\") && unc_server(Path::new(name)).is_some() { return tr!("rust_explorer.computer").into(); }
+    if dir { return tr!("rust_explorer.file_folder").into(); } // not left to winrust-common: in our tests its texts are in the language of the PC
+    winrust_common::type_name::type_text(name, dir)
 }
 
-pub(crate) fn date_text(ft: u64) -> String {
-    use windows_sys::Win32::{Foundation::{FILETIME, SYSTEMTIME}, System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime}};
-    if ft == 0 { return String::new(); }
-    unsafe {
-        let f = FILETIME { dwLowDateTime: ft as u32, dwHighDateTime: (ft >> 32) as u32 };
-        let (mut u, mut l): (SYSTEMTIME, SYSTEMTIME) = (std::mem::zeroed(), std::mem::zeroed());
-        if FileTimeToSystemTime(&f, &mut u) == 0 || SystemTimeToTzSpecificLocalTime(ptr::null(), &u, &mut l) == 0 { return String::new(); }
-        date_format::current().display(&l)
-    }
-}
+pub(crate) fn date_text(ft: u64) -> String { winrust_common::file_text::date_text(ft, date_format::current()) }
 
 /// Rows of `dir`, folders first. Desktop mode merges the public desktop (absolute names) and follows the same hidden-file settings.
 /// None = `dir` itself is unreadable. The rows carry their group; headings are added by the caller.

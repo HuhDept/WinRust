@@ -1,6 +1,6 @@
 //! Windows registered file type names for the Type column, cached per extension.
 
-use crate::*;
+use crate::tr;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
@@ -20,19 +20,19 @@ struct ComGuard(bool);
 
 impl Drop for ComGuard {
     fn drop(&mut self) {
-        if self.0 { unsafe { windows::Win32::System::Com::CoUninitialize(); } }
+        if self.0 { unsafe { windows_sys::Win32::System::Com::CoUninitialize(); } }
     }
 }
 
 /// Drops cached extension type names so file-association changes or F5 refreshes pick up updated names.
-pub(crate) fn clear_type_cache() {
+pub fn clear_type_cache() {
     TYPE_CACHE_GEN.fetch_add(1, Ordering::AcqRel);
     cache_lock().clear();
 }
 
 /// Queries Windows for the registered display name of `ext` (without leading dot) without touching the disk.
 fn windows_type_name(ext: &str) -> Option<String> {
-    use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx};
+    use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx};
     use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_NORMAL;
     use windows_sys::Win32::UI::Shell::{SHFILEINFOW, SHGFI_TYPENAME, SHGFI_USEFILEATTRIBUTES, SHGetFileInfoW};
     if ext.is_empty() || ext.contains(['\0', '\\', '/', ':', '*', '?', '"', '<', '>', '|']) { return None; }
@@ -41,7 +41,7 @@ fn windows_type_name(ext: &str) -> Option<String> {
     if wide.len() > MAX_PATH_WCHARS { return None; }
     // SHGetFileInfoW requires COM on the calling thread; S_OK / S_FALSE are balanced by ComGuard,
     // while RPC_E_CHANGED_MODE leaves the thread's existing apartment untouched.
-    let _com = ComGuard(unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) }.is_ok());
+    let _com = ComGuard(unsafe { CoInitializeEx(std::ptr::null(), (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32) } >= 0);
     let mut fi: SHFILEINFOW = unsafe { std::mem::zeroed() };
     // SAFETY: `wide` is null-terminated UTF-16 within MAX_PATH and `fi` is a zero-initialized `SHFILEINFOW` of exact size.
     // `SHGFI_USEFILEATTRIBUTES` queries only the registered type name without touching disk or allocating an HICON.
@@ -79,7 +79,6 @@ fn cached_type_name(ext: &str) -> String {
 }
 
 fn type_text_with(name: &str, dir: bool, lookup: impl Fn(&str) -> String) -> String {
-    if dir && name.starts_with(r"\\") && unc_server(Path::new(name)).is_some() { return tr!("rust_explorer.computer").into(); }
     if dir { return tr!("rust_explorer.file_folder").into(); }
     let file = name.rsplit('\\').next().unwrap_or(name);
     match file.rsplit_once('.') {
@@ -88,8 +87,8 @@ fn type_text_with(name: &str, dir: bool, lookup: impl Fn(&str) -> String) -> Str
     }
 }
 
-/// Explorer's "Type" column: folders, computers, extensionless files, or Windows' registered type name (cached per extension).
-pub(crate) fn type_text(name: &str, dir: bool) -> String {
+/// Explorer's "Type" column: folders, extensionless files, or Windows' registered type name (cached per extension).
+pub fn type_text(name: &str, dir: bool) -> String {
     type_text_with(name, dir, cached_type_name)
 }
 
@@ -105,7 +104,6 @@ mod tests {
             other => trf!("rust_explorer.file", other.to_uppercase()),
         };
         assert_eq!(type_text_with("x", true, lookup), "Папка с файлами");
-        assert_eq!(type_text_with(r"\\fileserver", true, lookup), "Компьютер");
         assert_eq!(type_text_with(".gitignore", false, lookup), "Файл");
         assert_eq!(type_text_with("Makefile", false, lookup), "Файл");
         assert_eq!(type_text_with("trailing.", false, lookup), "Файл");
@@ -130,7 +128,7 @@ mod tests {
         assert!(!exe.is_empty() && !dll.is_empty());
         assert_ne!(exe, trf!("rust_explorer.file", "EXE"), ".exe should use Windows' registered type name");
         assert_eq!(exe, type_text("APP.EXE", false), "extension lookup must be case-insensitive");
-        assert!(crate::listing::type_key("app.exe", false) < crate::listing::type_key("library.dll", false));
+        assert!(crate::files::name_key(&exe) < crate::files::name_key(&dll));
         let sentinel = "winrust_clear_test_ext";
         let _ = type_text(&format!("probe.{sentinel}"), false);
         assert!(cache_lock().contains_key(sentinel));

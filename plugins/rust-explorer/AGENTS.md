@@ -41,7 +41,7 @@ The file manager, Recycle Bin and desktop. `main.rs` wires modules, re-exports s
 | `newfile/` | "New" submenu: registry ShellNew file types with their icons, plus "Shortcut…" (`shortcut.rs`, #1888) and "New file type…". |
 | `openwith.rs` | "Open with…" (#667): Windows' picker when Explorer is the shell, else our own list of the file type's programs (`IAssocHandler`) and "Choose another app…". |
 | `ownstyle.rs` | the file manager's own theme (#1426, "Theme" in the View menu): as the bar, as Windows' app mode, or a fixed style. |
-| `pins.rs` | Rust Explorer's ordered Quick access list, independent of the Windows Shell's pins. |
+| `pins.rs` | edits of Rust Explorer's ordered Quick access list (read in `common/src/quick_access.rs`), independent of the Windows Shell's pins. |
 | `places.rs` | wallpaper, the saved window place and where the desktop icons may go. |
 | `power.rs` | The shut-down box behind Alt+F4 on the desktop (#189). |
 | `preview.rs` | A bigger picture next to the pointer while it rests on a picture or a video (#139). A cloud-only file shows the picture the cloud has of it and is not downloaded. |
@@ -64,4 +64,4 @@ The file manager, Recycle Bin and desktop. `main.rs` wires modules, re-exports s
 | `wndproc/` | main window procedure (`mod.rs`, `events.rs`). |
 | `zipx/` | Our own ZIP engine (`mod.rs`, `huffman.rs`, `deflate.rs`, `inflate.rs`, `write.rs`, `read.rs`, `names.rs`). |
 
-`picker/src/` holds the Open dialog and the folder chooser: `lib.rs` (public API, `View`, `run`, `open`), `folder.rs` (`choose_folder`: ours or Windows'), `window.rs` (window procedure, layout, controls, navigation, shortcuts), `listing.rs`, `paint.rs` and `main.rs`.
+`picker/src/` is the Open dialog and the folder chooser of all our programs, in the look of the explorer: `lib.rs` (public API, `View`, `show`), `run/` (the message loop and what is open; `act.rs` = what every press does; `trail.rs` = back and forward, `keys.rs` = shortcuts, both pure), `window.rs` (window procedure, controls), `layout.rs` (where everything is, pure), `look.rs` (colours, also of a contrast theme, and fonts), `controls.rs` (buttons, fields, file types, tips), `list/` (the list view: `draw.rs`, `icons.rs`, `order.rs` = filter and sort, pure), `places.rs` (left pane), `crumbs.rs`, `listing.rs` (reads folders, a thread per request), `host.rs` (what a host program may lack: comctl32 6, per-monitor scaling, GDI+), `folder.rs` (`choose_folder`: ours or Windows') and `main.rs` (the companion). It runs inside topbar and rust-settings, which load comctl32 5: import nothing from comctl32 that only version 6 has, and give every control a name for screen readers.

@@ -1,8 +1,23 @@
 # WinRust file picker
 
-Open files in a WinRust Explorer window with a folder list, quick locations and filename filtering. Press Ctrl+L for the path, Ctrl+F for search, Backspace in the list to go up, F5 to refresh, Enter to open or Esc to cancel. **Windows dialog** returns to the app's own picker for multiple selection, shell locations, cloud providers or app-specific controls. Save As stays native. **This PC**, or Up in the root of a drive, lists the drives.
+Opens a file, or chooses a folder, in a window that looks and works like WinRust Explorer: Quick access and drives on the left, the path as clickable parts, a list with name, date, type and size that sorts by a click on a column, and a field that filters the open folder.
 
-`choose_folder` is the same window for one folder: it lists folders only, the open folder is the choice until another is selected, and **New folder** takes a name in the Folder field and Enter. It is used while WinRust Explorer replaces Windows Explorer (`replacement_file_manager`). Otherwise, and from **Windows dialog**, the caller gets the folder chooser of Windows.
+| Key | Does |
+|---|---|
+| Enter, Esc | open or choose, cancel |
+| Alt+Left, Alt+Right, Backspace or Alt+Up | back, forward, the folder above (also the thumb buttons of a mouse) |
+| Ctrl+L, F4 or Alt+D | the path as text; a wrong one stays to be corrected |
+| Ctrl+F or F3 | filter the open folder; `*.txt` typed as the file name filters by it |
+| F5 | read the folder again |
+| Ctrl+Shift+N | new folder, when a folder is chosen; its name can be typed at once |
+| Ctrl+H | show hidden files, in this window only |
+| letters in the list | jump to a name; the menu key sorts |
+
+Shortcuts are Explorer's from WinRust Shortcuts. Every control has a name for screen readers, a contrast theme of Windows is followed, and the window keeps its size. A folder is read away from the window: a network share that does not answer does not block it.
+
+**Windows dialog** returns to the app's own picker for multiple selection, shell locations, cloud providers or app-specific controls. Save As stays native.
+
+`choose_folder` lists folders only. The open folder is the choice until another is selected. It is used while WinRust Explorer replaces Windows Explorer (`replacement_file_manager`). Otherwise, and from **Windows dialog**, the caller gets the folder chooser of Windows.
 
 ## WinRust applications
 

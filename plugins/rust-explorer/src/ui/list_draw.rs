@@ -2,87 +2,14 @@
 use super::*;
 use std::path::Path;
 use windows_sys::Win32::{UI::Input::KeyboardAndMouse::{GetFocus}};
-use winrust_common::{lang, Lang, tr, trf};
+use winrust_common::{file_text, tr};
+pub(crate) use winrust_common::file_text::{Days, items_text};
 
-/// Today's and yesterday's local date texts, the days `friendly_date_in` names. Made once for a batch of rows, so a
-/// batch converts each row's time once instead of three times.
-pub(crate) struct Days { pub(crate) today: String, pub(crate) yest: String }
+pub(crate) fn days_now() -> Days { file_text::days_now(crate::date_format::current()) }
 
-pub(crate) fn days_now() -> Days {
-    let mut now: windows_sys::Win32::Foundation::FILETIME = unsafe { std::mem::zeroed() };
-    unsafe { windows_sys::Win32::System::SystemInformation::GetSystemTimeAsFileTime(&mut now) };
-    let now = (now.dwHighDateTime as u64) << 32 | now.dwLowDateTime as u64;
-    Days { today: date_text(now), yest: date_text(now.saturating_sub(864_000_000_000)) } // 24 h in 100 ns ticks
-}
+pub(crate) fn friendly_date(ft: u64) -> String { file_text::friendly_date(ft, crate::date_format::current()) }
 
-/// "Today, 09:48" / "Yesterday, 21:50" for recent files, the plain date otherwise.
-pub(crate) fn friendly_date(ft: u64) -> String {
-    let format = crate::date_format::current();
-    if !format.relative() { return date_text(ft); }
-    thread_local!(static DAYS: RefCell<Option<(std::time::Instant, Days, crate::date_format::Format)>> = const { RefCell::new(None) });
-    DAYS.with_borrow_mut(|d| {
-        if d.as_ref().is_none_or(|(at, _, f)| *f != format || at.elapsed().as_secs() >= 1) {
-            *d = Some((std::time::Instant::now(), days_now(), format));
-        }
-        friendly_date_in(date_text(ft), &d.as_ref().unwrap().1)
-    })
-}
-
-/// `friendly_date` of the date text `s` (from `date_text`) against `days`.
-pub(crate) fn friendly_date_in(s: String, days: &Days) -> String {
-    if !crate::date_format::current().relative() { return s; }
-    let (today, yest) = (&days.today, &days.yest);
-    match s.get(..10) {
-        Some(d) if s.len() >= 16 && today.get(..10) == Some(d) => trf!("rust_explorer.today_2", &s[11..]),
-        Some(d) if s.len() >= 16 && yest.get(..10) == Some(d) => trf!("rust_explorer.yesterday_2", &s[11..]),
-        _ => s,
-    }
-}
-
-/// "3 items" with the right plural: the status line counts rows and the selection.
-pub(crate) fn items_text(k: usize) -> String {
-    use winrust_common::plural::{PluralForm, category};
-    let lang = lang!();
-    let form = category(lang, k as u64);
-    match lang {
-        Lang::Ru => match form {
-            PluralForm::One => format!("{k} объект"),
-            PluralForm::Few => format!("{k} объекта"),
-            _ => format!("{k} объектов"),
-        },
-        Lang::Uk => match form {
-            PluralForm::One => format!("{k} об'єкт"),
-            PluralForm::Few => format!("{k} об'єкти"),
-            _ => format!("{k} об'єктів"),
-        },
-        Lang::Ja => format!("{k} 個の項目"),
-        Lang::Pt => format!("{k} ite{}", if k == 1 { "m" } else { "ns" }),
-        Lang::Zh => format!("{k} 个项目"),
-        Lang::ZhTw => format!("{k} 個項目"),
-        Lang::Tr => format!("{k} öğe"),
-        Lang::Ko => format!("{k}개 항목"),
-        Lang::Fr => format!("{k} élément{}", if k == 1 { "" } else { "s" }),
-        Lang::De => format!("{k} Element{}", if k == 1 { "" } else { "e" }),
-        Lang::Es => format!("{k} elemento{}", if k == 1 { "" } else { "s" }),
-        Lang::Pl => match form {
-            PluralForm::One => format!("{k} element"),
-            PluralForm::Few => format!("{k} elementy"),
-            _ => format!("{k} elementów"),
-        },
-        Lang::Ar => match form {
-            PluralForm::One => format!("{k} عنصر"),
-            PluralForm::Two => format!("{k} عنصران"),
-            PluralForm::Few => format!("{k} عناصر"),
-            PluralForm::Many => format!("{k} عنصرًا"),
-            PluralForm::Zero | PluralForm::Other => format!("{k} عنصر"),
-        },
-        Lang::Id => format!("{k} item"),
-        Lang::Nl => format!("{k} item{}", if k == 1 { "" } else { "s" }),
-        Lang::It => format!("{k} element{}", if k == 1 { "o" } else { "i" }),
-        Lang::Lo => format!("{k} ລາຍການ"),
-        Lang::En | Lang::Cs => format!("{k} item{}", if k == 1 { "" } else { "s" }),
-    }
-}
+pub(crate) fn friendly_date_in(s: String, days: &Days) -> String { file_text::friendly_date_in(s, days, crate::date_format::current()) }
 
 /// Top of the empty area below the last details row, or `None` when rows fill the view.
 pub(crate) fn empty_below_top(hdr_h: i32, last_bottom: Option<i32>, client_bottom: i32) -> Option<i32> {

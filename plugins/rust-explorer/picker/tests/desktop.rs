@@ -1,6 +1,6 @@
 //! Actual window on a private, never switched-to desktop. Only a test fixture is ever opened.
 use std::{env,fs,ptr::{null,null_mut},thread,time::{Instant,Duration}};
-use windows_sys::{core::w, Win32::{Foundation::*,System::{ProcessStatus::*,StationsAndDesktops::*,Threading::*},UI::WindowsAndMessaging::*}};
+use windows_sys::{core::w, Win32::{Foundation::*,System::{ProcessStatus::*,StationsAndDesktops::*,Threading::*},UI::{Controls::*,WindowsAndMessaging::*}}};
 use winrust_picker::{Choice,open};
 
 #[link(name="user32")]
@@ -50,7 +50,7 @@ fn native_open() {
                 SendMessageW(h,WM_NULL,0,0);
                 let ready=t.elapsed();
                 let rows=GetDlgItem(h,1003);
-                while SendMessageW(rows,LB_GETCOUNT,0,0)!=n as isize {
+                while SendMessageW(rows,LVM_GETITEMCOUNT,0,0)!=n as isize {
                     if t.elapsed().as_secs()>=8 { PostMessageW(h,WM_CLOSE,0,0);return None; }
                     thread::sleep(Duration::from_millis(1));
                 }
@@ -59,8 +59,9 @@ fn native_open() {
                     0=>{PostMessageW(h,WM_COMMAND,IDCANCEL as _,0);}
                     1=>{PostMessageW(h,WM_COMMAND,1007,0);}
                     2=>{
-                        SendMessageW(rows,LB_SETCURSEL,1,0);
-                        PostMessageW(h,WM_COMMAND,1003|((LBN_DBLCLK as usize)<<16),rows as _);
+                        let on=LVITEMW { stateMask:LVIS_SELECTED|LVIS_FOCUSED,state:LVIS_SELECTED|LVIS_FOCUSED,..Default::default() };
+                        SendMessageW(rows,LVM_SETITEMSTATE,1,&on as *const _ as isize);
+                        PostMessageW(h,WM_APP+2,1003|2<<16,0); // Enter on the row
                     }
                     _=>{
                         let name:Vec<u16>=format!("File 02.{ext}\0").encode_utf16().collect();

@@ -4,6 +4,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 use super::*;
 use windows_sys::Win32::{Graphics::GdiPlus::*, UI::Input::KeyboardAndMouse::GetFocus};
+pub(crate) use winrust_common::file_text::free_text;
 
 const PAD: i32 = 10; // from the card's edge to what is on it, and between the icon and the text
 const TEXT_W: i32 = 200; // the text and the bar are never narrower
@@ -60,17 +61,6 @@ pub(crate) unsafe fn usage_bar(dc: HDC, bar: RECT, back: u32, (free, total): (u6
     fill(dc, bar, mix(back, pal().text, 0.12), h);
     let w = ((bar.right - bar.left) as f32 * used) as i32;
     fill(dc, rc(bar.left, bar.top, bar.left + w.max(h), bar.bottom), if used > 0.9 { winrust_common::style::BAD } else { pal().accent }, h);
-}
-
-/// "56 GB free of 238 GB"
-pub(crate) fn free_text((free, total): (u64, u64)) -> String {
-    let gb = |b: u64| b as f64 / 1_073_741_824.0;
-    // whole gigabytes would read "0 GB", or a number of four digits
-    if free < 1 << 30 || !(10 << 30..1 << 40).contains(&total) {
-        trf!("rust_explorer.free_of", size_text(free), size_text(total))
-    } else {
-        trf!("rust_explorer.gb_free_of_gb", format!("{:.0}", gb(free)), format!("{:.0}", gb(total)))
-    }
 }
 
 /// NM_CUSTOMDRAW of the list while it shows tiles.
@@ -199,9 +189,4 @@ mod tests {
         assert!(tile(96).beside && !tile(128).beside);
     }
 
-    #[test]
-    fn free_space_is_told_in_whole_gigabytes() {
-        assert_eq!(free_text((60 << 30, 238 << 30)), "Свободно 60 ГБ из 238 ГБ");
-        assert_eq!(free_text((300 << 30, 2 << 40)), "300.00 GB свободно из 2.00 TB");
-    }
 }
