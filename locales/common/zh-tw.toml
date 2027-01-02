@@ -293,3 +293,4 @@
 "common_lib.ctx_send_to" = "傳送到"
 "common_lib.ctx_paste" = "貼上"
 "common_lib.ctx_more_actions" = "更多動作"
+"common_lib.voice_input" = "語音輸入"

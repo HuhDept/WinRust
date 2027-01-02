@@ -173,3 +173,6 @@
 "tables.mod_store" = "模組商店"
 "tables.mod_store_desc" = "用來瀏覽、安裝與更新 WinRust 模組的獨立應用程式。模組由檔案搜尋元件 (rust-search) 執行。"
 "tables.mod_store_warn" = "不會變更任何系統設定：僅在 Program Files 安裝檔案並在開始功能表建立「WinRust Mod Store」捷徑。模組存放在 APPDATA 的 WinRust mods 資料夾中。"
+"tables.voice_input" = "語音輸入"
+"tables.voice_input_desc" = "本機 TinyASR 語音辨識。在可存取的文字欄位旁顯示麥克風按鈕。可在應用程式設定中選擇並下載語言模型。"
+"tables.voice_input_warn" = "安裝應用程式與「開始」功能表捷徑「WinRust Voice Input」。模型會在您選擇時下載。開啟捷徑即可啟動。"
