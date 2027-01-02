@@ -233,6 +233,22 @@ mod tests {
     }
 
     #[test]
+    fn large_and_small_angles_are_exact_too() {
+        for (s, v) in [("sin(360000)", "0"), ("sin(36030)", "0.5"), ("cos(36060)", "0.5"), ("cos(-36090)", "0"), ("tan(360045)", "1"), ("sin(10^9)", show(eval("sin(280)").unwrap()).as_str()),
+            ("sin(0.000001)", "0.0000000174532925199433"), ("tan(10^-13)", "(1.74532925199433*10^-15)")] {
+            assert_eq!(eval(s).map(show).as_deref(), Some(v), "{s}");
+        }
+        for s in ["tan(270)", "tan(36090)", "tan(-360090)"] {
+            assert_eq!(eval(s), None, "{s}");
+        }
+        super::num::RADIANS.set(true);
+        for (s, v) in [("sin(1000π)", "0"), ("tan(1000π)", "0"), ("sin(10^-12)", "(1*10^-12)")] {
+            assert_eq!(eval(s).map(show).as_deref(), Some(v), "{s}");
+        }
+        assert!((eval("sin(10^16)").unwrap() - 1e16f64.sin()).abs() < 1e-9, "not taken for the rounding of the angle");
+    }
+
+    #[test]
     fn mod_of_fractions_has_no_rounding_rest() {
         for (s, v) in [("1 mod 0.1", "0"), ("-1 mod 0.1", "0"), ("1 mod -0.1", "0"), ("0.3 mod 0.1", "0"), ("(0.1+0.2) mod 0.1", "0"), ("100 mod 0.01", "0"),
             ("1 mod 0.3", "0.1"), ("5.5 mod 2", "1.5"), ("-5.5 mod 2", "-1.5"), ("0.05 mod 0.1", "0.05"), ("1.0009765625 mod 1", "0.0009765625"), ("0 mod 0.1", "0")] {
