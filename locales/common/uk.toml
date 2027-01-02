@@ -293,3 +293,6 @@
 "common_lib.ctx_send_to" = "Надіслати"
 "common_lib.ctx_paste" = "Вставити"
 "common_lib.ctx_more_actions" = "Більше дій"
+"common_lib.update_mode_notify" = "Повідомляти перед встановленням"
+"common_lib.update_mode_auto" = "Встановлювати автоматично"
+"common_lib.update_mode_off" = "Вимк."

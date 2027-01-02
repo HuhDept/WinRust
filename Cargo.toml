@@ -73,6 +73,18 @@ name = "update-stage2"
 path = "src/update/stage2.rs"
 
 [[test]]
+name = "update-policy"
+path = "src/update/policy.rs"
+
+[[test]]
+name = "update-snapshot"
+path = "src/update/snapshot.rs"
+
+[[test]]
+name = "update-health"
+path = "src/update/health.rs"
+
+[[test]]
 name = "install-sweep"
 path = "src/install/sweep.rs"
 

@@ -26,6 +26,7 @@ pub(super) const ID_DEV_AUTO: usize = 9;
 pub(super) const ID_DEV_NOTIFY: usize = 10;
 pub(super) const ID_DEV_COMMIT: usize = 11;
 pub(super) const ID_DEV_FOLDER: usize = 12;
+pub(super) const ID_RESTORE_PREV: usize = 13;
 pub(super) const ID_ROW_BASE: usize = 100;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -54,6 +55,7 @@ pub(super) struct State {
     pub(super) dev_build: Option<i18n::dev_updates::DevBuild>,
     pub(super) dev_manifest: Option<i18n::dev_updates::DevManifest>,
     pub(super) dev_zip: Option<std::path::PathBuf>,
+    pub(super) prev_backup: Option<i18n::install::PreviousBackupInfo>,
     pub(super) retry_refresh: bool,
     pub(super) epoch: u64,
     // Single clean progress bar (shown while updating or restarting, matching WinRust Setup).
@@ -94,6 +96,7 @@ pub(super) fn btn_check(restart_mode: bool) -> Box4 {
     }
 }
 pub(super) fn btn_update() -> Box4 { [UW_W - 144.0, UW_H - 54.0, UW_W - 24.0, UW_H - 20.0] }
+pub(super) fn btn_restore_prev() -> Box4 { [24.0, UW_H - 54.0, 224.0, UW_H - 20.0] }
 pub(super) fn btn_restart_sel() -> Box4 { [UW_W - 310.0, UW_H - 54.0, UW_W - 148.0, UW_H - 20.0] }
 pub(super) fn btn_restart_all() -> Box4 { [UW_W - 138.0, UW_H - 54.0, UW_W - 24.0, UW_H - 20.0] }
 
@@ -153,7 +156,7 @@ pub(super) fn cancel_pending_asks() {
     }
 }
 
-pub(super) fn hit_at(x: i32, y: i32, restart_mode: bool, prog_active: bool, comp_count: usize, busy: bool, dev_on: bool) -> Option<usize> {
+pub(super) fn hit_at(x: i32, y: i32, restart_mode: bool, prog_active: bool, comp_count: usize, busy: bool, dev_on: bool, has_prev: bool) -> Option<usize> {
     let s = SCALE.get();
     let lx = x as f32 / s;
     let ly = y as f32 / s;
@@ -170,8 +173,9 @@ pub(super) fn hit_at(x: i32, y: i32, restart_mode: bool, prog_active: bool, comp
     if restart_mode {
         if inside(btn_restart_sel()) { return Some(ID_RESTART_SEL); }
         if inside(btn_restart_all()) { return Some(ID_RESTART_ALL); }
-    } else if inside(btn_update()) {
-        return Some(ID_UPDATE);
+    } else {
+        if inside(btn_update()) { return Some(ID_UPDATE); }
+        if !dev_on && has_prev && inside(btn_restore_prev()) { return Some(ID_RESTORE_PREV); }
     }
     if dev_on {
         if let Some(id) = super::dev_panel::hit_dev(lx, ly, prog_active) {

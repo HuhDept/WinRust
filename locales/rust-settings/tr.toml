@@ -1226,3 +1226,7 @@
 "rust_settings.ctx_ext_quick_submenu" = "Alt menü"
 "rust_settings.ctx_use_more" = "Kompakt Diğer eylemler menüsünü kullan"
 "rust_settings.ctx_more_hint" = "Aşağıdaki öğeler Diğer eylemler alt menüsünde görünür. Ana menüye almak için satırları bu çizginin üstüne taşıyın."
+"rust_settings.restore_previous_version" = "Önceki sürümü geri yükle ({v})"
+"rust_settings.restoring_previous_version" = "Önceki sürüm ({v}) geri yükleniyor…"
+"rust_settings.previous_version_restored" = "Önceki sürüm ({v}) geri yüklendi"
+"rust_settings.could_not_restore_previous" = "Önceki sürüm geri yüklenemedi"

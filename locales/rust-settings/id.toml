@@ -1232,3 +1232,7 @@
 "rust_settings.ctx_ext_quick_submenu" = "Submenu"
 "rust_settings.ctx_use_more" = "Gunakan menu ringkas Tindakan lainnya"
 "rust_settings.ctx_more_hint" = "Item di bawah tampil di submenu Tindakan lainnya. Pindahkan baris ke atas garis ini untuk memasukkannya ke menu utama."
+"rust_settings.restore_previous_version" = "Pulihkan versi sebelumnya ({v})"
+"rust_settings.restoring_previous_version" = "Memulihkan versi sebelumnya ({v})…"
+"rust_settings.previous_version_restored" = "Versi sebelumnya ({v}) dipulihkan"
+"rust_settings.could_not_restore_previous" = "Tidak dapat memulihkan versi sebelumnya"

@@ -293,3 +293,6 @@
 "common_lib.ctx_send_to" = "Send to"
 "common_lib.ctx_paste" = "Paste"
 "common_lib.ctx_more_actions" = "More actions"
+"common_lib.update_mode_notify" = "Notify before installing"
+"common_lib.update_mode_auto" = "Install automatically"
+"common_lib.update_mode_off" = "Off"

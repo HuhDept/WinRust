@@ -14,6 +14,7 @@ mod winrust_apply;
 mod winrust_channel;
 mod winrust_channel_io;
 mod winrust_dev_install;
+mod winrust_restore;
 mod winrust_updates;
 
 pub(super) use layout::{max_scroll, reveal_open_menu, row_at, row_height, row_top, row_tops};
@@ -26,6 +27,7 @@ pub(super) use pages::{drive_used_text, page_visible, page_visible_with, pages, 
 pub(super) use system::{apps_rows, fallback_unmatched_auto_query};
 pub(super) use system::{dynamic, filter_apps, menu_rows, normalize_app_query, shortcuts_rows, wu_rows, wu_status};
 pub(super) use winrust_apply::{run_winrust, run_winrust_apply, run_winrust_restart};
+pub(super) use winrust_restore::run_winrust_restore_previous;
 pub(super) use winrust_channel::{
     download_dev_build, handle_dev_notice, retry_dev_plugin_refresh, toggle_dev_channel,
 };

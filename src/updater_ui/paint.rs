@@ -81,7 +81,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
     let is_demo = false;
     let State {
         busy, has_error, status, latest, checked, auto_on, notify_on, dev_on, retry_refresh,
-        prog_active, prog_label, prog_pct,
+        prev_backup, prog_active, prog_label, prog_pct,
         components, row_state, restart_needed, restart_checked, hover, ..
     } = snap.clone();
     let restart_mode = !restart_needed.is_empty();
@@ -241,6 +241,13 @@ pub(super) unsafe fn paint(hwnd: HWND) {
         round_box(g, ab_rect, 6.0, all_bg, if can_all { all_bg } else { BORDER });
         draw_txt(mem, tr!("installer.restart_all"), ab_rect, 12.0, 600, if can_all { rgb(20, 20, 20) } else { DIM }, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
     } else {
+        if !dev_on && let Some(prev) = &prev_backup {
+            let rb = btn_restore_prev();
+            let r_bg = if busy { rgb(48, 48, 48) } else if hover == Some(ID_RESTORE_PREV) { lerp(PANEL, TEXT, 0.08) } else { PANEL };
+            round_box(g, rb, 6.0, r_bg, BORDER);
+            let r_txt = trf!("installer.restore_previous_btn", v = prev.from_version);
+            draw_txt(mem, &r_txt, rb, 12.0, 600, if busy { DIM } else { TEXT }, DT_CENTER | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS);
+        }
         let (can_upd, upd_txt) = if dev_on {
             super::dev_panel::primary_button(snap_ref)
         } else {

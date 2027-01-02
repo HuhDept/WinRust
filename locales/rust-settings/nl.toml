@@ -1232,3 +1232,7 @@
 "rust_settings.ctx_ext_quick_submenu" = "Submenu"
 "rust_settings.ctx_use_more" = "Compact menu Meer acties gebruiken"
 "rust_settings.ctx_more_hint" = "Items hieronder verschijnen in het submenu Meer acties. Verplaats rijen boven deze lijn om ze in het hoofdmenu te zetten."
+"rust_settings.restore_previous_version" = "Vorige versie herstellen ({v})"
+"rust_settings.restoring_previous_version" = "Vorige versie ({v}) herstellen…"
+"rust_settings.previous_version_restored" = "Vorige versie ({v}) hersteld"
+"rust_settings.could_not_restore_previous" = "Kan vorige versie niet herstellen"

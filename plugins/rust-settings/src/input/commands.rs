@@ -82,6 +82,11 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                     }
                 }
             }
+            Cmd::WinRustRestorePrevious(ver) => {
+                if once_more(label) {
+                    run_winrust_restore_previous(ver);
+                }
+            }
             // never removes: a second click used to unpair the headset someone was trying to connect (#768)
             Cmd::BtDevice(id) => {
                 APP.with_borrow_mut(|a| a.armed = None);
@@ -301,7 +306,7 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
                             say(tr!("rust_settings.could_not_open_adapter_status").into());
                         }
                     }
-                    Cmd::Uninstall(..) | Cmd::BtDevice(_) | Cmd::BtRemove(_) | Cmd::Restore(_) | Cmd::RemoveExclusion(_) | Cmd::RemoveVideo(_) => {}
+                    Cmd::Uninstall(..) | Cmd::BtDevice(_) | Cmd::BtRemove(_) | Cmd::Restore(_) | Cmd::RemoveExclusion(_) | Cmd::RemoveVideo(_) | Cmd::WinRustRestorePrevious(_) => {}
                 }
             }
         }

@@ -1,14 +1,17 @@
 # Publishes a GitHub release with fresh WinRust.exe (x64) and WinRust-arm64.exe (ARM64) installers.
-#   release.ps1 v0.2.0 [-Notes "text"]
+#   release.ps1 v0.2.0 [-Notes "text"] [-Rollout 100] [-Revoke @('v0.1.9')]
 # Rebuilds both architectures (build-all.ps1), pushes pending changes, tags, uploads both exes.
 # For the auto-updater (src/update) it also uploads manifest.txt/manifest.sig and manifest-arm64.txt/manifest-arm64.sig,
 # signed with the private key in %USERPROFILE%\.winrust\update-signing.key (tools/winrust-sign). Without that key the release stops.
 # Finally it points bucket/winrust.json (Scoop) at the new release.
-param([Parameter(Mandatory)][string]$Version, [string]$Notes)
+param([Parameter(Mandatory)][string]$Version, [string]$Notes, [ValidateRange(0, 100)][int]$Rollout = 100, [string[]]$Revoke = @())
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 Set-Location $root
 if ($Version -notmatch '^v\d+\.\d+\.\d+$') { throw 'version must look like v0.2.0' }
+foreach ($rv in $Revoke) {
+    if ($rv -notmatch '^v\d+\.\d+\.\d+$') { throw "revoked version '$rv' must look like v0.2.0" }
+}
 if ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64') {
     throw 'release.ps1 must run on an x64 Windows host (it builds x64 natively and cross-compiles ARM64)'
 }
@@ -45,7 +48,12 @@ foreach ($entry in @(
     @{ Manifest = 'manifest.txt'; Sig = 'manifest.sig'; Asset = 'WinRust.exe'; Hash = $x64Hash },
     @{ Manifest = 'manifest-arm64.txt'; Sig = 'manifest-arm64.sig'; Asset = 'WinRust-arm64.exe'; Hash = $arm64Hash }
 )) {
-    $lines = @('winrust-manifest 1', "version $Version", "$($entry.Hash) $($entry.Asset)")
+    $lines = [System.Collections.Generic.List[string]]::new()
+    $lines.Add('winrust-manifest 1')
+    $lines.Add("version $Version")
+    if ($Rollout -lt 100) { $lines.Add("rollout $Rollout") }
+    foreach ($rv in $Revoke) { $lines.Add("revoke $rv") }
+    $lines.Add("$($entry.Hash) $($entry.Asset)")
     $manifest = Join-Path $dir $entry.Manifest
     $sig = Join-Path $dir $entry.Sig
     [IO.File]::WriteAllText($manifest, ($lines -join "`n") + "`n", $utf8NoBom)

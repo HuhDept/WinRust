@@ -1226,3 +1226,7 @@
 "rust_settings.ctx_ext_quick_submenu" = "子功能表"
 "rust_settings.ctx_use_more" = "使用精簡的「更多動作」功能表"
 "rust_settings.ctx_more_hint" = "下方項目會顯示在「更多動作」子功能表中。若要放回主功能表，請將列移到這條線上方。"
+"rust_settings.restore_previous_version" = "還原上一版本 ({v})"
+"rust_settings.restoring_previous_version" = "正在還原上一版本 ({v})…"
+"rust_settings.previous_version_restored" = "已還原上一版本 ({v})"
+"rust_settings.could_not_restore_previous" = "無法還原上一版本"

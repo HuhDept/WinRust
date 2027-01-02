@@ -293,3 +293,6 @@
 "common_lib.ctx_send_to" = "傳送到"
 "common_lib.ctx_paste" = "貼上"
 "common_lib.ctx_more_actions" = "更多動作"
+"common_lib.update_mode_notify" = "安裝前通知"
+"common_lib.update_mode_auto" = "自動安裝"
+"common_lib.update_mode_off" = "關閉"

@@ -15,7 +15,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             let (x, y) = ((lp & 0xFFFF) as i16 as i32, ((lp >> 16) & 0xFFFF) as i16 as i32);
             let changed = ST.with_borrow(|c| c.as_ref().is_some_and(|st| {
                 let mut s = st.lock().unwrap();
-                let h = hit_at(x, y, !s.restart_needed.is_empty(), s.prog_active, s.components.len(), s.busy, s.dev_on);
+                let h = hit_at(x, y, !s.restart_needed.is_empty(), s.prog_active, s.components.len(), s.busy, s.dev_on, s.prev_backup.is_some());
                 let ch = s.hover != h;
                 s.hover = h;
                 ch
@@ -28,7 +28,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             if let Some(st) = ST.with_borrow(|c| c.clone()) {
                 let hit = {
                     let s = st.lock().unwrap();
-                    hit_at(x, y, !s.restart_needed.is_empty(), s.prog_active, s.components.len(), s.busy, s.dev_on)
+                    hit_at(x, y, !s.restart_needed.is_empty(), s.prog_active, s.components.len(), s.busy, s.dev_on, s.prev_backup.is_some())
                 };
                 if let Some(id) = hit {
                     match id {
@@ -66,6 +66,29 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                         }
                         ID_RESTART_SEL => spawn_restart(hwnd, st, false),
                         ID_RESTART_ALL => spawn_restart(hwnd, st, true),
+                        ID_RESTORE_PREV => {
+                            let prev = st.lock().unwrap().prev_backup.clone();
+                            if let Some(info) = prev {
+                                let spec = i18n::dialog::DialogSpec {
+                                    title: tr!("installer.restore_previous_title").into(),
+                                    brand: "WinRust Updater".into(),
+                                    heading: tr!("installer.restore_previous_title").into(),
+                                    body: trf!("installer.restore_previous_body", from = info.from_version, to = info.to_version),
+                                    bullets: vec![],
+                                    icon: "\u{E777}",
+                                    icon_tone: i18n::dialog::Tone::Warn,
+                                    layout: i18n::dialog::ButtonLayout::Row,
+                                    default_id: i18n::dialog::BTN_CANCEL,
+                                    buttons: vec![
+                                        i18n::dialog::DialogButton::new(i18n::dialog::BTN_CANCEL, tr!("installer.not_now"), None),
+                                        i18n::dialog::DialogButton::new(i18n::dialog::BTN_PRIMARY, trf!("installer.restore_previous_btn", v = info.from_version), Some(i18n::dialog::Tone::Warn)),
+                                    ],
+                                };
+                                if i18n::dialog::ask(hwnd, &spec) == i18n::dialog::BTN_PRIMARY {
+                                    spawn_restore_previous(hwnd, st, info.from_version);
+                                }
+                            }
+                        }
                         ID_AUTO => {
                             let want = !st.lock().unwrap().auto_on;
                             let r = update::set_autoupdate(want);
@@ -199,6 +222,7 @@ pub(crate) fn run(#[cfg_attr(not(debug_assertions), allow(unused_variables))] de
         dev_build: None,
         dev_manifest: None,
         dev_zip: None,
+        prev_backup: i18n::install::previous_backup_info(),
         retry_refresh: pending_refresh,
         epoch: 1,
         prog_active: false,

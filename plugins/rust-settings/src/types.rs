@@ -162,6 +162,7 @@ pub(crate) enum Cmd {
     EmptyBin,
     WinRustUpdate, // check for a newer WinRust without admin rights
     WinRustApply(String), // apply a detected WinRust update in-place inside Settings (asks UAC)
+    WinRustRestorePrevious(String), // restore saved previous WinRust version backup (asks confirmation + UAC)
     WinRustRestart(&'static str), // restart one stale updated component in-place
     WinRustRestartAll, // restart all stale updated components in-place
     WinRustDevRetry, // retry local plugin refresh without downloading

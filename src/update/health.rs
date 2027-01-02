@@ -1,0 +1,201 @@
+//! Pure post-update shell health-check state machine (`[[test]]` target, std only).
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct HealthConfig {
+    /// Polls allowed for a fresh (non-stale) shell process PID to first appear.
+    pub startup_polls: usize,
+    /// Consecutive polls the same fresh PID must stay alive to pass verification.
+    pub stable_polls: usize,
+    /// Maximum total polls before declaring instability.
+    pub max_polls: usize,
+    /// Number of distinct fresh PID exits that immediately trigger failure (catches crash loops).
+    pub max_crashes: usize,
+}
+
+impl HealthConfig {
+    /// Production timing: 500 ms per poll -> up to 8 s startup, 5 s continuous stability, 16 s total cap.
+    pub(crate) const DEFAULT: Self = Self {
+        startup_polls: 16,
+        stable_polls: 10,
+        max_polls: 32,
+        max_crashes: 2,
+    };
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum HealthFailure {
+    LaunchFailed,
+    NeverStarted,
+    CrashedEarly { exits: usize },
+    Unstable,
+}
+
+impl HealthFailure {
+    pub(crate) fn summary(self) -> String {
+        match self {
+            Self::LaunchFailed => "topbar task failed to start".into(),
+            Self::NeverStarted => "topbar process did not appear after update".into(),
+            Self::CrashedEarly { exits } => format!("topbar exited early after update ({exits}x)"),
+            Self::Unstable => "topbar did not stay running continuously after update".into(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum HealthVerdict {
+    Healthy { pid: u32 },
+    Failed(HealthFailure),
+}
+
+/// Filters a process snapshot `(pid, lowercase_exe_path, created_100ns)` to fresh, non-stale instances of `target_lower`.
+pub(crate) fn fresh_target_pids(
+    procs: &[(u32, String, Option<u64>)],
+    target_lower: &str,
+    mtime_100ns: Option<u64>,
+    is_stale: impl Fn(&str, &str, Option<u64>, Option<u64>) -> bool,
+) -> Vec<u32> {
+    procs
+        .iter()
+        .filter(|(_, p, created)| p == target_lower && !is_stale(p, target_lower, *created, mtime_100ns))
+        .map(|(pid, _, _)| *pid)
+        .collect()
+}
+
+/// Observes a freshly restarted shell process across `cfg` polls.
+/// Requires a single non-stale PID to stay continuously alive for `cfg.stable_polls` checks so crash loops
+/// (rapidly changing PIDs respawned by `rs-shell`) fail instead of sneaking past a liveness poll.
+pub(crate) fn evaluate_shell_health(
+    task_started: bool,
+    cfg: HealthConfig,
+    mut poll_fresh_pids: impl FnMut() -> Vec<u32>,
+    mut sleep_step: impl FnMut(),
+) -> HealthVerdict {
+    if !task_started {
+        return HealthVerdict::Failed(HealthFailure::LaunchFailed);
+    }
+    let stable_need = cfg.stable_polls.max(1);
+    let max_polls = cfg.max_polls.max(stable_need);
+    let crash_limit = cfg.max_crashes.max(1);
+    let mut tracked_pid: Option<u32> = None;
+    let mut stable_streak: usize = 0;
+    let mut crashes: usize = 0;
+    let mut saw_any = false;
+
+    for step in 0..max_polls {
+        let pids = poll_fresh_pids();
+        if let Some(pid) = tracked_pid {
+            if pids.contains(&pid) {
+                stable_streak += 1;
+                if stable_streak >= stable_need {
+                    return HealthVerdict::Healthy { pid };
+                }
+            } else {
+                crashes += 1;
+                if crashes >= crash_limit {
+                    return HealthVerdict::Failed(HealthFailure::CrashedEarly { exits: crashes });
+                }
+                tracked_pid = pids.first().copied();
+                stable_streak = usize::from(tracked_pid.is_some());
+                if stable_streak >= stable_need {
+                    return HealthVerdict::Healthy { pid: tracked_pid.unwrap() };
+                }
+            }
+        } else if let Some(&pid) = pids.first() {
+            saw_any = true;
+            tracked_pid = Some(pid);
+            stable_streak = 1;
+            if stable_streak >= stable_need {
+                return HealthVerdict::Healthy { pid };
+            }
+        } else if !saw_any && step + 1 >= cfg.startup_polls.max(1) {
+            return HealthVerdict::Failed(HealthFailure::NeverStarted);
+        }
+        if step + 1 < max_polls {
+            sleep_step();
+        }
+    }
+    if !saw_any {
+        HealthVerdict::Failed(HealthFailure::NeverStarted)
+    } else if crashes > 0 {
+        HealthVerdict::Failed(HealthFailure::CrashedEarly { exits: crashes })
+    } else {
+        HealthVerdict::Failed(HealthFailure::Unstable)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TEST_CFG: HealthConfig = HealthConfig {
+        startup_polls: 4,
+        stable_polls: 3,
+        max_polls: 10,
+        max_crashes: 2,
+    };
+
+    #[test]
+    fn task_launch_failure_fails_immediately_without_polling() {
+        let verdict = evaluate_shell_health(false, TEST_CFG, || panic!("should not poll"), || panic!("should not sleep"));
+        assert_eq!(verdict, HealthVerdict::Failed(HealthFailure::LaunchFailed));
+    }
+
+    #[test]
+    fn slow_startup_followed_by_continuous_same_pid_passes() {
+        let mut seq = [vec![], vec![], vec![42], vec![42], vec![42]].into_iter();
+        let mut sleeps = 0usize;
+        let verdict = evaluate_shell_health(true, TEST_CFG, || seq.next().unwrap_or_default(), || sleeps += 1);
+        assert_eq!(verdict, HealthVerdict::Healthy { pid: 42 });
+        assert_eq!(sleeps, 4);
+    }
+
+    #[test]
+    fn process_that_never_appears_fails_after_startup_budget() {
+        let mut polls = 0usize;
+        let verdict = evaluate_shell_health(true, TEST_CFG, || { polls += 1; vec![] }, || {});
+        assert_eq!(verdict, HealthVerdict::Failed(HealthFailure::NeverStarted));
+        assert_eq!(polls, TEST_CFG.startup_polls);
+    }
+
+    #[test]
+    fn crash_loop_with_respawning_pids_fails_fast() {
+        // rs-shell keeps respawning a broken topbar: PID 101 dies, PID 102 starts and dies -> fails at 2 exits.
+        let mut seq = [vec![101], vec![102], vec![103]].into_iter();
+        let verdict = evaluate_shell_health(true, TEST_CFG, || seq.next().unwrap_or_default(), || {});
+        assert_eq!(verdict, HealthVerdict::Failed(HealthFailure::CrashedEarly { exits: 2 }));
+    }
+
+    #[test]
+    fn single_transient_restart_that_stabilizes_passes_within_budget() {
+        let mut seq = [vec![101], vec![202], vec![202], vec![202]].into_iter();
+        let verdict = evaluate_shell_health(true, TEST_CFG, || seq.next().unwrap_or_default(), || {});
+        assert_eq!(verdict, HealthVerdict::Healthy { pid: 202 });
+    }
+
+    #[test]
+    fn fresh_target_pids_excludes_old_and_stale_processes() {
+        let target = r"c:\program files\topbar\topbar.exe";
+        let procs = vec![
+            (10, format!("{target}.old"), Some(500)),
+            (11, target.to_string(), Some(100)), // stale relative to mtime 20_000_000
+            (12, target.to_string(), Some(25_000_000)),
+            (13, r"c:\other\topbar.exe".to_string(), Some(25_000_000)),
+        ];
+        let fresh = fresh_target_pids(&procs, target, Some(20_000_000), |p, t, c, m| {
+            p.starts_with(&format!("{t}.old")) || (p == t && c.zip(m).is_some_and(|(c, m)| c + 10_000_000 < m))
+        });
+        assert_eq!(fresh, vec![12]);
+        const {
+            assert!(HealthConfig::DEFAULT.max_polls >= HealthConfig::DEFAULT.startup_polls);
+            assert!(HealthConfig::DEFAULT.max_polls >= HealthConfig::DEFAULT.stable_polls);
+        }
+        for f in [
+            HealthFailure::LaunchFailed,
+            HealthFailure::NeverStarted,
+            HealthFailure::CrashedEarly { exits: 2 },
+            HealthFailure::Unstable,
+        ] {
+            assert!(!f.summary().is_empty());
+        }
+    }
+}

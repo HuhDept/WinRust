@@ -4,12 +4,16 @@
 //!
 //!   winrust-manifest 1
 //!   version v0.5.4
+//!   [rollout 0..100]              optional: 0 = halted, 1..99 = gradual rollout %, default 100
+//!   [revoke v0.5.3]               optional (repeatable): explicitly revoked release version
 //!   <sha256 hex> <file name>      one line per released exe
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use sha2::{Digest, Sha256};
 
 pub(crate) struct Manifest {
     pub version: String,
+    pub rollout: u8,
+    pub revoked: Vec<String>,
     pub files: Vec<(String, String)>, // (sha256 hex lower-case, file name)
 }
 
@@ -76,21 +80,52 @@ fn safe_name(n: &str) -> bool {
     n.to_ascii_lowercase().ends_with(".exe") && !n.contains("..") && !n.starts_with(' ') && n.chars().all(|c| c.is_ascii_alphanumeric() || " ._-".contains(c))
 }
 
+/// Strict `0..=100` integer without signs, whitespace, or leading zeroes (except `"0"`).
+fn parse_rollout(raw: &str) -> Option<u8> {
+    if raw == "0" {
+        return Some(0);
+    }
+    if raw.is_empty() || raw.starts_with('0') || !raw.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    raw.parse::<u8>().ok().filter(|&n| n <= 100)
+}
+
 fn parse(text: &str) -> Result<Manifest, String> {
     let mut lines = text.lines().map(str::trim_end).filter(|l| !l.is_empty());
     if lines.next() != Some("winrust-manifest 1") {
         return Err("not a WinRust manifest".into());
     }
     let version = lines.next().and_then(|l| l.strip_prefix("version ")).filter(|v| !v.is_empty() && v.chars().all(|c| c.is_ascii_alphanumeric() || ".-".contains(c))).ok_or("manifest has no version")?;
+    let mut rollout: Option<u8> = None;
+    let mut revoked: Vec<String> = vec![];
     let mut files = vec![];
     for l in lines {
+        if files.is_empty() {
+            if let Some(raw) = l.strip_prefix("rollout ") {
+                if rollout.is_some() {
+                    return Err("duplicate rollout line".into());
+                }
+                rollout = Some(parse_rollout(raw).ok_or_else(|| format!("bad rollout line: {l}"))?);
+                continue;
+            }
+            if let Some(raw) = l.strip_prefix("revoke ") {
+                if raw != raw.trim() || ver(raw).is_none() {
+                    return Err(format!("bad revoke line: {l}"));
+                }
+                if !revoked.iter().any(|r| r == raw) {
+                    revoked.push(raw.to_string());
+                }
+                continue;
+            }
+        }
         let (sha, name) = l.split_once(' ').ok_or_else(|| format!("bad manifest line: {l}"))?;
         if sha.len() != 64 || unhex(sha).is_none() || !safe_name(name) {
             return Err(format!("bad manifest line: {l}"));
         }
         files.push((sha.to_ascii_lowercase(), name.to_string()));
     }
-    Ok(Manifest { version: version.to_string(), files })
+    Ok(Manifest { version: version.to_string(), rollout: rollout.unwrap_or(100), revoked, files })
 }
 
 #[cfg(test)]
@@ -187,5 +222,47 @@ mod tests {
         // Running from outside Program Files (running_own is None)
         assert_eq!(version_action(&v4, Some(&v4), None), VersionAction::UpToDate);
         assert_eq!(version_action(&v4, None, None), VersionAction::Proceed);
+    }
+
+    #[test]
+    fn optional_rollout_and_revoke_directives_verify_and_reject_malformed_lines() {
+        // Legacy manifests without directives default to rollout 100 and empty revoked list.
+        let (t, s, k) = signed(GOOD);
+        let m = verify(&t, &s, &k).unwrap();
+        assert_eq!(m.rollout, 100);
+        assert!(m.revoked.is_empty());
+
+        let staged = format!(
+            "winrust-manifest 1\nversion v0.9.2\nrollout 25\nrevoke v0.9.1\nrevoke v0.9.0\nrevoke v0.9.1\n{} WinRust.exe\n",
+            "a".repeat(64)
+        );
+        let (t, s, k) = signed(&staged);
+        let m = verify(&t, &s, &k).unwrap();
+        assert_eq!(m.rollout, 25);
+        assert_eq!(m.revoked, vec!["v0.9.1", "v0.9.0"]);
+
+        let halted = format!("winrust-manifest 1\nversion v0.9.2\nrollout 0\n{} WinRust.exe\n", "a".repeat(64));
+        let (t, s, k) = signed(&halted);
+        assert_eq!(verify(&t, &s, &k).unwrap().rollout, 0);
+
+        let self_rev = format!("winrust-manifest 1\nversion v0.9.2\nrevoke v0.9.2\n{} WinRust.exe\n", "a".repeat(64));
+        let (t, s, k) = signed(&self_rev);
+        assert_eq!(verify(&t, &s, &k).unwrap().revoked, vec!["v0.9.2"]);
+
+        // Malformed directives, duplicates, or directives placed after file lines must fail even if signed.
+        let bad_cases = [
+            format!("winrust-manifest 1\nversion v0.9.2\nrollout 101\n{} WinRust.exe\n", "a".repeat(64)),
+            format!("winrust-manifest 1\nversion v0.9.2\nrollout 01\n{} WinRust.exe\n", "a".repeat(64)),
+            format!("winrust-manifest 1\nversion v0.9.2\nrollout +10\n{} WinRust.exe\n", "a".repeat(64)),
+            format!("winrust-manifest 1\nversion v0.9.2\nrollout 10\nrollout 20\n{} WinRust.exe\n", "a".repeat(64)),
+            format!("winrust-manifest 1\nversion v0.9.2\nrevoke 0.9.1\n{} WinRust.exe\n", "a".repeat(64)),
+            format!("winrust-manifest 1\nversion v0.9.2\nrevoke v0.9.1 extra\n{} WinRust.exe\n", "a".repeat(64)),
+            format!("winrust-manifest 1\nversion v0.9.2\n{} WinRust.exe\nrollout 10\n", "a".repeat(64)),
+            format!("winrust-manifest 1\nversion v0.9.2\n{} WinRust.exe\nrevoke v0.9.1\n", "a".repeat(64)),
+        ];
+        for body in bad_cases {
+            let (t, s, k) = signed(&body);
+            assert!(verify(&t, &s, &k).is_err(), "expected error for:\n{body}");
+        }
     }
 }

@@ -5,6 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod backup;
 mod channel;
 mod close;
 mod dev_prefs;
@@ -14,6 +15,15 @@ mod paths;
 mod stale;
 mod transition;
 mod updates;
+
+pub use backup::{
+    BackupHealth, BlockedVersion, PreviousBackupInfo, blocked_version_file_in,
+    clear_blocked_version_in, parse_backup_info, parse_blocked_version, parse_revoked_versions,
+    previous_backup_info, previous_backup_info_in, previous_dir_in, previous_meta_file_in,
+    read_blocked_version, read_blocked_version_in, read_revoked_versions, read_revoked_versions_in,
+    record_revoked_versions_in, revoked_versions_file_in, update_mode_summary,
+    update_mode_summary_for, write_blocked_version_in,
+};
 
 pub use channel::{
     DEV_WAIT_BASELINE_VALUE, DevBuildIdentity, DevCheckState, DevUpdateDecision,
@@ -55,10 +65,11 @@ pub use transition::{
 };
 pub use transition::write_atomic;
 pub use updates::{
-    RELEASE_BASE, RELEASES_FIT_CPU, check_latest_unelevated, friendly_update_error,
+    ManifestPolicy, RELEASE_BASE, RELEASES_FIT_CPU, check_latest_unelevated, friendly_update_error,
     is_fullscreen_or_busy, is_up_to_date, latest_stable_version, no_release_for_cpu,
-    parse_apply_uri, parse_manifest_version, parse_ver, stable_installer_asset,
-    stable_installer_asset_for, stable_manifest_names, stable_manifest_names_for, up_to_date,
+    parse_apply_uri, parse_manifest_policy, parse_manifest_version, parse_ver,
+    stable_installer_asset, stable_installer_asset_for, stable_manifest_names,
+    stable_manifest_names_for, up_to_date,
 };
 
 /// The "Installed apps" entry in HKLM: WinRust can be removed from Windows Settings even when the downloaded exe is gone (#178).
@@ -138,10 +149,16 @@ pub fn autoupdate_enabled() -> bool {
     autoupdate_enabled_for(RELEASES_FIT_CPU, crate::reg::get_dword(ARP_KEY, "AutoUpdate"))
 }
 
-/// Whether the background watcher should only notify (ask before installing) instead of silently installing updates.
-/// Defaults to `false` so existing `Auto-update` behavior stays unchanged unless the user explicitly enables notify-only.
+/// Whether the background watcher should notify (ask before installing) instead of silently installing Stable updates.
+/// Defaults to `true` (`None` or any non-zero value) so Stable updates never silently replace binaries unless the user
+/// explicitly opts into silent auto-install (`AutoUpdateNotifyOnly = 0`).
+pub const fn notify_only_enabled_for(reg_value: Option<u32>) -> bool {
+    !matches!(reg_value, Some(0))
+}
+
+/// Whether the background watcher should notify (ask before installing) instead of silently installing Stable updates.
 pub fn notify_only_enabled() -> bool {
-    crate::reg::get_dword(ARP_KEY, "AutoUpdateNotifyOnly") == Some(1)
+    notify_only_enabled_for(crate::reg::get_dword(ARP_KEY, "AutoUpdateNotifyOnly"))
 }
 
 /// `%ProgramData%\WinRust\update-state.txt` (world-readable status written by `WinRust.exe autoupdate`).
@@ -441,5 +458,10 @@ mod tests {
         assert!(!autoupdate_enabled_for(false, None));
         assert!(!autoupdate_enabled_for(false, Some(1)));
         assert!(!autoupdate_enabled_for(false, Some(0)));
+        // Stable notify-only defaults to ON unless explicitly opted out via 0 (#4796).
+        assert!(notify_only_enabled_for(None));
+        assert!(notify_only_enabled_for(Some(1)));
+        assert!(notify_only_enabled_for(Some(2)));
+        assert!(!notify_only_enabled_for(Some(0)));
     }
 }

@@ -293,3 +293,6 @@
 "common_lib.ctx_send_to" = "Şuna gönder"
 "common_lib.ctx_paste" = "Yapıştır"
 "common_lib.ctx_more_actions" = "Diğer eylemler"
+"common_lib.update_mode_notify" = "Yüklemeden önce bildir"
+"common_lib.update_mode_auto" = "Otomatik yükle"
+"common_lib.update_mode_off" = "Kapalı"

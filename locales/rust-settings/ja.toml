@@ -1226,3 +1226,7 @@
 "rust_settings.ctx_ext_quick_submenu" = "サブメニュー"
 "rust_settings.ctx_use_more" = "コンパクトな「その他の操作」メニューを使用"
 "rust_settings.ctx_more_hint" = "下の項目は「その他の操作」サブメニューに表示されます。メイン メニューに移すには、この線の上へ行を移動します。"
+"rust_settings.restore_previous_version" = "前のバージョンに戻す ({v})"
+"rust_settings.restoring_previous_version" = "前のバージョン ({v}) を復元中…"
+"rust_settings.previous_version_restored" = "前のバージョン ({v}) を復元しました"
+"rust_settings.could_not_restore_previous" = "前のバージョンを復元できませんでした"

@@ -93,6 +93,7 @@ pub(crate) fn autoupdate(approved: Option<&str>) -> Result<String, String> {
     let Some(lock) = UpdateLock::acquire() else {
         return Ok(already_running());
     };
+    let mut lock = Some(lock);
     sweep();
     // an older release left WinRust Disk in the real WizTree's folder (#410): move it to its own before anything else
     if wz_old_install() {
@@ -137,7 +138,7 @@ pub(crate) fn autoupdate(approved: Option<&str>) -> Result<String, String> {
         Stage2::Child => {
             // Release UpdateLock before invoking the newly swapped WinRust.exe: its `autoupdate apply` (and legacy
             // releases like v0.8.7 that fall back to `WinRust.exe autoupdate`) acquires the same mutex itself.
-            drop(lock);
+            drop(lock.take());
             dev_channel::run_stage2_with_dev_backup_in(
                 &home(), transition_stable.as_ref(), run_self_apply,
                 dev_channel::persist_stable_channel_reg, dev_channel::clear_wait_baseline_reg,
@@ -166,10 +167,21 @@ pub(crate) fn autoupdate(approved: Option<&str>) -> Result<String, String> {
     }
     let outcome = combine_outcomes(r, own);
     // swapped files do nothing for a bar that is already running (#4401)
-    if i18n::install::restart_stale_topbar(|t| crate::task::run(t).is_ok()) == Some(false) {
+    let topbar_restarted = i18n::install::restart_stale_topbar(|t| crate::task::run(t).is_ok());
+    if topbar_restarted == Some(false) {
         log("autoupdate: topbar stopped, its task did not start it");
     }
+    let outcome = match outcome {
+        Ok(m) => match recovery::verify_post_update_shell_or_restore(topbar_restarted, lock.take()) {
+            Ok(()) => Ok(m),
+            Err(he) => Err(he),
+        },
+        Err(e) => Err(e),
+    };
     if outcome.is_ok() {
+        if version_after.trim() != version_before.trim() || approved.is_some() {
+            let _ = i18n::install::clear_blocked_version_in(&home());
+        }
         if approved.is_some() {
             mark_notified(&tracked_version()); // the person has just updated: no popup about the same version
         }

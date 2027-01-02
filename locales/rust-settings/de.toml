@@ -1226,3 +1226,7 @@
 "rust_settings.ctx_ext_quick_submenu" = "Untermenü"
 "rust_settings.ctx_use_more" = "Kompaktes Menü „Weitere Aktionen“ verwenden"
 "rust_settings.ctx_more_hint" = "Einträge unterhalb erscheinen im Untermenü „Weitere Aktionen“. Verschieben Sie Zeilen über diese Linie, um sie ins Hauptmenü zu setzen."
+"rust_settings.restore_previous_version" = "Vorherige Version wiederherstellen ({v})"
+"rust_settings.restoring_previous_version" = "Vorherige Version ({v}) wird wiederhergestellt…"
+"rust_settings.previous_version_restored" = "Vorherige Version ({v}) wiederhergestellt"
+"rust_settings.could_not_restore_previous" = "Vorherige Version konnte nicht wiederhergestellt werden"

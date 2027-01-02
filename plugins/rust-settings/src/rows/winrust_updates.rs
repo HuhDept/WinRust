@@ -224,6 +224,7 @@ pub(crate) fn winrust_update_rows() -> Vec<Row> {
                     Cmd::WinRustApply(v.to_string()),
                 ));
             }
+            r.extend(super::winrust_restore::restore_previous_row());
         }
         r
     };

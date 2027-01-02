@@ -6,8 +6,9 @@ use std::{
 };
 use winrust_common::trf;
 
-use super::{manifest, swap};
+use super::{manifest, policy, swap};
 use manifest::{Manifest, VersionAction, sha256_hex, ver, version_action, verify};
+use policy::{GateInput, ReleaseGate, evaluate_release_gate};
 use swap::swap_all;
 
 /// Downloads a release artifact from `url` into `dst`.
@@ -112,17 +113,56 @@ fn fetch_manifest(base: &str, work: &Path, key: &str, transport: &impl ReleaseTr
     Ok(m)
 }
 
-/// Fetches and verifies the latest signed manifest, returning its version string when newer than `current_ver`
-/// (or equal when `allow_equal` is true for wait-for-next-Stable over an equal-semver dev build).
-pub(crate) fn available_version_for(
+/// Policy inputs controlling gradual rollout, revocation, wait baseline, and explicit restore.
+pub(crate) struct ReleaseGateConfig<'a> {
+    pub allow_restore: bool,
+    pub wait_baseline: Option<&'a str>,
+    pub manual: bool,
+    pub machine_seed: &'a str,
+}
+
+impl Default for ReleaseGateConfig<'_> {
+    fn default() -> Self {
+        Self { allow_restore: false, wait_baseline: None, manual: true, machine_seed: "" }
+    }
+}
+
+/// Fetches and verifies the latest signed manifest, returning its version string when eligible and newer
+/// than `current_ver` (or equal when `allow_equal` is true for wait-for-next-Stable over an equal-semver dev build).
+pub(crate) fn available_version_with_policy(
     base: &str,
     work: &Path,
+    home: Option<&Path>,
     key: &str,
     current_ver: &str,
     allow_equal: bool,
+    manual: bool,
+    machine_seed: &str,
     transport: &impl ReleaseTransport,
 ) -> Result<Option<String>, String> {
     let m = fetch_manifest(base, work, key, transport)?;
+    let local_revoked = match home {
+        Some(h) => winrust_common::install::record_revoked_versions_in(h, &m.revoked).unwrap_or_else(|_| winrust_common::install::read_revoked_versions_in(h)),
+        None => Vec::new(),
+    };
+    let blocked = home.and_then(winrust_common::install::read_blocked_version_in);
+    let gate = evaluate_release_gate(&GateInput {
+        candidate: &m.version,
+        rollout: m.rollout,
+        manifest_revoked: &m.revoked,
+        local_revoked: &local_revoked,
+        installed: Some(current_ver),
+        blocked_version: blocked.as_ref().map(|b| b.version.as_str()),
+        manual,
+        machine_seed,
+    });
+    match gate {
+        ReleaseGate::Halted | ReleaseGate::AlreadyRevokedLocally | ReleaseGate::BlockedAfterFailure | ReleaseGate::DeferredRollout { .. } => {
+            return Ok(None);
+        }
+        ReleaseGate::AllowRevokedDowngrade => return Ok(Some(m.version)),
+        ReleaseGate::Allow => {}
+    }
     let parse = |v: &str| ver(v).ok_or_else(|| trf!("installer.invalid_version", v = v));
     let (mv, cv) = (parse(&m.version)?, parse(current_ver)?);
     let ok = if allow_equal { mv >= cv } else { mv > cv };
@@ -164,25 +204,67 @@ pub(crate) fn check_release_with_policy(
     resolve_targets: &impl Fn(&str) -> Vec<PathBuf>,
     place_missing: &impl Fn(&Path, &Path) -> Result<(), String>,
 ) -> Result<String, String> {
+    let gate = ReleaseGateConfig { allow_restore, wait_baseline, manual: true, machine_seed: "" };
+    check_release_with_gate(cfg, &gate, transport, resolve_targets, place_missing, &mut |_| Ok(()))
+}
+
+/// Full signed-manifest release check with gradual rollout, signed stop/revocation, post-rollback blocking,
+/// and a `before_first_swap` hook that runs once right before the first verified binary is swapped on disk.
+pub(crate) fn check_release_with_gate(
+    cfg: &ReleaseConfig<'_>,
+    gate_cfg: &ReleaseGateConfig<'_>,
+    transport: &impl ReleaseTransport,
+    resolve_targets: &impl Fn(&str) -> Vec<PathBuf>,
+    place_missing: &impl Fn(&Path, &Path) -> Result<(), String>,
+    before_first_swap: &mut impl FnMut(&str) -> Result<(), String>,
+) -> Result<String, String> {
     let m = fetch_manifest(cfg.base, cfg.work, cfg.key, transport)?;
     if cfg.approved.is_some_and(|v| v != m.version) {
         return Err(winrust_common::tr!("installer.release_changed_check_again").into());
     }
-    // Only a newer release replaces anything: an older signed manifest is a rollback attack, an equal one would
-    // overwrite a local build of the same version. Explicit Stable restore bypasses only this version gate;
-    // wait-for-next-Stable over an installed dev build permits equal semver once the baseline advances.
     let new_v = ver(&m.version).ok_or("manifest version is not like v1.2.3")?;
     let vfile = cfg.home.join("version.txt");
     let recorded_text = fs::read_to_string(&vfile).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
     let recorded = recorded_text.as_deref().and_then(ver);
-    let explicit_restore = allow_restore && cfg.approved.is_some_and(|v| v == m.version);
-    if !explicit_restore {
+    let own_text = cfg.running_own.map(|parts| format!("v{}", parts.iter().map(u64::to_string).collect::<Vec<_>>().join(".")));
+    let installed_ref = recorded_text.as_deref().or(own_text.as_deref());
+    let local_revoked = winrust_common::install::record_revoked_versions_in(cfg.home, &m.revoked)
+        .unwrap_or_else(|_| winrust_common::install::read_revoked_versions_in(cfg.home));
+    let blocked = winrust_common::install::read_blocked_version_in(cfg.home);
+    let explicit_restore = gate_cfg.allow_restore && cfg.approved.is_some_and(|v| v == m.version);
+    let revoked_downgrade = if explicit_restore {
+        false
+    } else {
+        match evaluate_release_gate(&GateInput {
+            candidate: &m.version,
+            rollout: m.rollout,
+            manifest_revoked: &m.revoked,
+            local_revoked: &local_revoked,
+            installed: installed_ref,
+            blocked_version: blocked.as_ref().map(|b| b.version.as_str()),
+            manual: gate_cfg.manual || cfg.approved.is_some(),
+            machine_seed: gate_cfg.machine_seed,
+        }) {
+            ReleaseGate::Halted | ReleaseGate::AlreadyRevokedLocally => {
+                if cfg.approved.is_some() {
+                    return Err(trf!("installer.release_paused_or_revoked", v = m.version));
+                }
+                return Ok(String::new());
+            }
+            ReleaseGate::BlockedAfterFailure | ReleaseGate::DeferredRollout { .. } => {
+                return Ok(String::new());
+            }
+            ReleaseGate::AllowRevokedDowngrade => true,
+            ReleaseGate::Allow => false,
+        }
+    };
+    if !explicit_restore && !revoked_downgrade {
         match version_action(&new_v, recorded.as_deref(), cfg.running_own) {
             VersionAction::Rollback => {
                 return Err(trf!("installer.older_than_the_installed_release_refused", m.version));
             }
             VersionAction::UpToDate => {
-                let wait_replaces_dev = wait_baseline.is_some_and(|b| {
+                let wait_replaces_dev = gate_cfg.wait_baseline.is_some_and(|b| {
                     winrust_common::install::installed_dev_build_in(cfg.home).is_some()
                         && winrust_common::install::should_offer_stable_after_wait(b, &m.version)
                 }) && recorded.as_deref().is_none_or(|r| new_v.as_slice() >= r)
@@ -194,7 +276,7 @@ pub(crate) fn check_release_with_policy(
             VersionAction::Proceed => {}
         }
     }
-    let (mut done, mut errs) = (vec![], vec![]);
+    let (mut done, mut errs, mut snapshotted) = (vec![], vec![], false);
     for (sha, name) in &m.files {
         let mut stale = vec![];
         let mut read_err = false;
@@ -217,7 +299,14 @@ pub(crate) fn check_release_with_policy(
             let b = fs::read(&tmp).map_err(|e| e.to_string())?;
             if sha256_hex(&b) == *sha { Ok(()) } else { Err(trf!("installer.hash_does_not_match_the_manifest", name = name)) }
         });
-        match got.and_then(|_| apply_targets(&tmp, &stale, place_missing)) {
+        let applied = got.and_then(|_| {
+            if !snapshotted {
+                before_first_swap(&m.version)?;
+                snapshotted = true;
+            }
+            apply_targets(&tmp, &stale, place_missing)
+        });
+        match applied {
             Ok(()) => done.push(name.as_str()),
             Err(e) => errs.push(e),
         }

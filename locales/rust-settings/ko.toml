@@ -1226,3 +1226,7 @@
 "rust_settings.ctx_ext_quick_submenu" = "하위 메뉴"
 "rust_settings.ctx_use_more" = "간단한 '추가 작업' 메뉴 사용"
 "rust_settings.ctx_more_hint" = "아래 항목은 '추가 작업' 하위 메뉴에 표시됩니다. 기본 메뉴로 옮기려면 이 선 위로 행을 이동하세요."
+"rust_settings.restore_previous_version" = "이전 버전 복원 ({v})"
+"rust_settings.restoring_previous_version" = "이전 버전({v}) 복원 중…"
+"rust_settings.previous_version_restored" = "이전 버전({v})이 복원되었습니다"
+"rust_settings.could_not_restore_previous" = "이전 버전을 복원할 수 없습니다"

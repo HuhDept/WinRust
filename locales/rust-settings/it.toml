@@ -1232,3 +1232,7 @@
 "rust_settings.ctx_ext_quick_submenu" = "Sottomenu"
 "rust_settings.ctx_use_more" = "Usa menu compatto Altre azioni"
 "rust_settings.ctx_more_hint" = "Le voci sotto compaiono nel sottomenu Altre azioni. Sposta le righe sopra questa linea per metterle nel menu principale."
+"rust_settings.restore_previous_version" = "Ripristina versione precedente ({v})"
+"rust_settings.restoring_previous_version" = "Ripristino della versione precedente ({v})…"
+"rust_settings.previous_version_restored" = "Versione precedente ({v}) ripristinata"
+"rust_settings.could_not_restore_previous" = "Impossibile ripristinare la versione precedente"

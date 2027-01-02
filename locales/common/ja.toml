@@ -293,3 +293,6 @@
 "common_lib.ctx_send_to" = "送信先"
 "common_lib.ctx_paste" = "貼り付け"
 "common_lib.ctx_more_actions" = "その他の操作"
+"common_lib.update_mode_notify" = "インストール前に通知"
+"common_lib.update_mode_auto" = "自動でインストール"
+"common_lib.update_mode_off" = "オフ"

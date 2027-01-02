@@ -70,29 +70,84 @@ pub fn parse_apply_uri(uri: &str) -> Option<String> {
     })
 }
 
-/// Extracts the release version string (e.g. `v0.8.7`) from a release manifest body.
-/// Handles `winrust-manifest 1` + `version v0.8.7`, `version=v0.8.7`, and a bare `v0.8.7` line.
-pub fn parse_manifest_version(text: &str) -> Option<String> {
+/// Parsed version and optional rollout/revocation directives from a release manifest body.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ManifestPolicy {
+    pub version: String,
+    pub rollout: u8,
+    pub revoked: Vec<String>,
+}
+
+impl ManifestPolicy {
+    pub fn is_revoked(&self, ver: &str) -> bool {
+        let Some(target) = parse_ver(ver.trim()) else { return false };
+        self.revoked.iter().any(|r| parse_ver(r).as_deref() == Some(target.as_slice()))
+    }
+
+    pub fn is_halted(&self) -> bool {
+        self.rollout == 0 || self.is_revoked(&self.version)
+    }
+}
+
+fn parse_rollout_pct(raw: &str) -> Option<u8> {
+    let s = raw.trim();
+    if s == "0" {
+        return Some(0);
+    }
+    if s.is_empty() || s.starts_with('0') || !s.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    s.parse::<u8>().ok().filter(|&n| n <= 100)
+}
+
+/// Parses the version plus optional `rollout <0..=100>` and `revoke <vX.Y.Z>` lines from a release manifest.
+pub fn parse_manifest_policy(text: &str) -> Option<ManifestPolicy> {
     let norm = |s: &str| match s.strip_prefix(['v', 'V']) {
         Some(rest) => format!("v{rest}"),
         None => format!("v{s}"),
     };
+    let mut version = None;
+    let mut rollout = 100u8;
+    let mut revoked = Vec::new();
     for line in text.lines() {
         let l = line.trim();
         if l.is_empty() || l.starts_with('#') || l.starts_with("winrust-manifest") {
             continue;
         }
-        if let Some(v) = l.strip_prefix("version=").or_else(|| l.strip_prefix("version ")) {
-            let v = v.trim();
-            if parse_ver(v).is_some() {
-                return Some(norm(v));
+        if version.is_none() {
+            if let Some(v) = l.strip_prefix("version=").or_else(|| l.strip_prefix("version ")) {
+                let v = v.trim();
+                if parse_ver(v).is_some() {
+                    version = Some(norm(v));
+                    continue;
+                }
+            }
+            if parse_ver(l).is_some() {
+                version = Some(norm(l));
+                continue;
             }
         }
-        if parse_ver(l).is_some() {
-            return Some(norm(l));
+        if let Some(r) = l.strip_prefix("rollout ") {
+            if let Some(pct) = parse_rollout_pct(r) {
+                rollout = pct;
+            }
+        } else if let Some(rv) = l.strip_prefix("revoke ") {
+            let rv = rv.trim();
+            if parse_ver(rv).is_some() {
+                let n = norm(rv);
+                if !revoked.contains(&n) {
+                    revoked.push(n);
+                }
+            }
         }
     }
-    None
+    Some(ManifestPolicy { version: version?, rollout, revoked })
+}
+
+/// Extracts the release version string (e.g. `v0.8.7`) from a release manifest body.
+/// Handles `winrust-manifest 1` + `version v0.8.7`, `version=v0.8.7`, and a bare `v0.8.7` line.
+pub fn parse_manifest_version(text: &str) -> Option<String> {
+    parse_manifest_policy(text).map(|p| p.version)
 }
 
 /// What the updater logs and saves when there was nothing to replace.
@@ -150,7 +205,7 @@ pub fn friendly_update_error(raw: &str) -> String {
     raw.trim().to_string()
 }
 
-fn parse_manifest_http_response(ok: bool, stdout: &str, stderr: &str) -> Result<String, String> {
+fn parse_manifest_http_policy(ok: bool, stdout: &str, stderr: &str) -> Result<ManifestPolicy, String> {
     let (body, code) = stdout.rsplit_once("\n__HTTP__").map_or((stdout, 0), |(b, c)| (b, c.trim().parse::<u16>().unwrap_or(0)));
     if code == 429 || code == 403 { return Err(friendly_update_error(&format!("GitHub HTTP {code} rate limit"))); }
     if code == 404 { return Err(friendly_update_error("HTTP 404")); }
@@ -159,33 +214,40 @@ fn parse_manifest_http_response(ok: bool, stdout: &str, stderr: &str) -> Result<
         let msg = if !stderr.trim().is_empty() { stderr.trim().to_string() } else { format!("HTTP {code} {body}") };
         return Err(friendly_update_error(&msg));
     }
-    parse_manifest_version(body).ok_or_else(|| friendly_update_error(if !body.trim().is_empty() { body } else { "invalid manifest response" }))
+    parse_manifest_policy(body).ok_or_else(|| friendly_update_error(if !body.trim().is_empty() { body } else { "invalid manifest response" }))
 }
 
-/// Fetches the latest Stable release version from the arch-specific manifest over stdout (no temp files or state writes).
-pub fn latest_stable_version() -> Result<String, String> {
+fn latest_stable_policy() -> Result<ManifestPolicy, String> {
     use std::os::windows::process::CommandExt;
     let Some((manifest_name, _)) = stable_manifest_names() else { return Err(no_release_for_cpu()); };
     let url = format!("{RELEASE_BASE}/latest/download/{manifest_name}");
     let out = std::process::Command::new(crate::launch::system_program("curl.exe"))
-        .args(["-sSL", "--retry", "1", "--max-time", "15", "-w", "\n__HTTP__%{http_code}", &url])
+        .args(["-q", "-sSL", "--retry", "1", "--max-time", "15", "-w", "\n__HTTP__%{http_code}", &url])
         .args(crate::proxy::curl_args())
         .creation_flags(0x0800_0000).output().map_err(|e| friendly_update_error(&e.to_string()))?;
-    parse_manifest_http_response(out.status.success(), &String::from_utf8_lossy(&out.stdout), &String::from_utf8_lossy(&out.stderr))
+    parse_manifest_http_policy(out.status.success(), &String::from_utf8_lossy(&out.stdout), &String::from_utf8_lossy(&out.stderr))
+}
+
+/// Fetches the latest Stable release version from the arch-specific manifest over stdout (no temp files or state writes).
+pub fn latest_stable_version() -> Result<String, String> {
+    latest_stable_policy().map(|p| p.version)
 }
 
 /// Checks GitHub's latest release manifest without administrator privileges.
 /// Strictly read-only (for showing whether an update is available before prompting UAC).
 /// Full Ed25519 signature + SHA-256 verification still runs in the elevated updater before applying anything.
 pub fn check_latest_unelevated(installed_ver: &str) -> Result<Option<String>, String> {
-    let latest = latest_stable_version()?;
+    let policy = latest_stable_policy()?;
     if parse_ver(installed_ver.trim()).is_none() {
         return Err(tr!("common_lib.installed_winrust_version_not_found").into());
     }
+    let locally_revoked = super::read_revoked_versions().iter().any(|r| parse_ver(r) == parse_ver(&policy.version));
     let wait = super::dev_wait_baseline();
     let has_dev = wait.is_some() && super::installed_dev_build().is_some();
-    let offered = super::stable_release_offered(&latest, Some(installed_ver.trim()), wait.as_deref(), has_dev, super::update_channel());
-    let newer = offered.then_some(latest);
+    let offered = !policy.is_halted()
+        && !locally_revoked
+        && super::stable_release_offered(&policy.version, Some(installed_ver.trim()), wait.as_deref(), has_dev, super::update_channel());
+    let newer = offered.then_some(policy.version);
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let note = match &newer {
         Some(v) => format!("Update available: {v}"),
@@ -208,5 +270,29 @@ pub fn is_fullscreen_or_busy() -> bool {
     }
     // 2 = QUNS_BUSY, 3 = QUNS_RUNNING_D3D_FULL_SCREEN, 4 = QUNS_PRESENTATION_MODE
     matches!(state, 2..=4)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_manifest_policy_reads_rollout_and_revocations_and_defaults_to_full() {
+        let legacy = "winrust-manifest 1\nversion v0.9.1\nabc WinRust.exe\n";
+        let p = parse_manifest_policy(legacy).unwrap();
+        assert_eq!((p.version.as_str(), p.rollout, p.revoked.as_slice()), ("v0.9.1", 100, &[][..]));
+        assert!(!p.is_halted());
+
+        let staged = "winrust-manifest 1\nversion v0.9.2\nrollout 25\nrevoke v0.9.1\nabc WinRust.exe\n";
+        let p = parse_manifest_policy(staged).unwrap();
+        assert_eq!((p.version.as_str(), p.rollout), ("v0.9.2", 25));
+        assert!(p.is_revoked("v0.9.1") && !p.is_revoked("v0.9.2") && !p.is_halted());
+
+        let halted = "winrust-manifest 1\nversion v0.9.2\nrollout 0\nabc WinRust.exe\n";
+        assert!(parse_manifest_policy(halted).unwrap().is_halted());
+
+        let self_revoked = "winrust-manifest 1\nversion v0.9.2\nrevoke v0.9.2\nabc WinRust.exe\n";
+        assert!(parse_manifest_policy(self_revoked).unwrap().is_halted());
+    }
 }
 

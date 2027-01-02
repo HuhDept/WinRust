@@ -205,7 +205,11 @@ pub(crate) fn pages_for(build: impl Fn(usize) -> bool) -> Vec<Page> {
                 rows.extend([
                     head("WinRust"),
                     Row::Info(tr!("rust_settings.version_2").into(), winrust_version()),
-                    // About keeps installed version visible; update controls live on the WinRust Updates page.
+                    Row::Item(
+                        tr!("rust_settings.winrust_updates").into(),
+                        winrust_common::install::update_mode_summary().into(),
+                        Cmd::OpenPage(WINRUST_UPDATE_PAGE),
+                    ),
                 ]);
                 rows
             }),

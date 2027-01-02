@@ -1226,3 +1226,7 @@
 "rust_settings.ctx_ext_quick_submenu" = "Podnabídka"
 "rust_settings.ctx_use_more" = "Použít kompaktní nabídku Další akce"
 "rust_settings.ctx_more_hint" = "Položky níže se zobrazí v podnabídce Další akce. Přesuňte řádky nad tuto čáru, aby byly v hlavní nabídce."
+"rust_settings.restore_previous_version" = "Obnovit předchozí verzi ({v})"
+"rust_settings.restoring_previous_version" = "Obnovování předchozí verze ({v})…"
+"rust_settings.previous_version_restored" = "Předchozí verze ({v}) byla obnovena"
+"rust_settings.could_not_restore_previous" = "Nepodařilo se obnovit předchozí verzi"

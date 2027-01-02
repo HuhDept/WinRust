@@ -45,6 +45,23 @@ fn start(installed: Option<String>) {
     });
 }
 
+fn open_update_settings() {
+    if crate::winrust_settings().is_some() {
+        unsafe { crate::open(&wide("ms-settings:winrust-updates")) };
+        return;
+    }
+    let exe = {
+        let u = install::updater_exe();
+        if u.is_file() { u } else { install::self_exe() }
+    };
+    if exe.is_file() {
+        unsafe { crate::elevate::runas(&exe.to_string_lossy(), "--updater") };
+    } else {
+        let url = format!("{}/latest", install::RELEASE_BASE);
+        unsafe { crate::open(&wide(&url)) };
+    }
+}
+
 pub(super) fn rows() -> Vec<Row> {
     let (installed, state) = (install::installed_version(), check().clone());
     let project = install::RELEASE_BASE.trim_end_matches("/releases");
@@ -61,13 +78,10 @@ pub(super) fn rows() -> Vec<Row> {
         }).hint(if COPIED.get() == Some(1) { copied } else { "" }),
         Row::new(tr!("topbar.the_project_on_github"), Kind::Action, move |_| unsafe { crate::open(&wide(project)) }).hint(project.trim_start_matches("https://")),
         Row::new(tr!("topbar.check_for_updates"), Kind::Action, move |_| start(installed.clone())).hint(said(&state)),
+        Row::new(tr!("topbar.update_settings"), Kind::Action, |_| open_update_settings()).hint(install::update_mode_summary()),
     ];
     if let Check::Done(Some(new)) = state {
-        v.push(Row::new(trf!("topbar.update_to", new = new), Kind::Action, |_| {
-            // our Settings has the page that installs it
-            let page = if crate::winrust_settings().is_some() { "ms-settings:winrust-updates".into() } else { format!("{}/latest", install::RELEASE_BASE) };
-            unsafe { crate::open(&wide(&page)) };
-        }));
+        v.push(Row::new(trf!("topbar.update_to", new = new), Kind::Action, |_| open_update_settings()));
     }
     v
 }
@@ -87,6 +101,8 @@ mod tests {
     #[test]
     fn the_section_is_the_last_one() {
         assert_eq!(sections().len(), SECTION + 1);
-        assert_eq!(rows().iter().filter(|r| r.live()).count(), 4); // nothing was checked: no update to offer
+        let list = rows();
+        assert_eq!(list.iter().filter(|r| r.live()).count(), 5); // includes Update settings policy row
+        assert!(list.iter().any(|r| r.label == tr!("topbar.update_settings") && !r.hint.is_empty()));
     }
 }
