@@ -200,6 +200,7 @@ pub(crate) unsafe fn sync() {
                 }
             });
         }
+        let capture = crate::fullscreen::capture_overlay_active();
         for (w, m) in bars() {
             if let Some(panel) = extra_of(w) {
                 dock_anim::forget(w);
@@ -225,7 +226,8 @@ pub(crate) unsafe fn sync() {
             apply_opacity(w);
             let b = real_bar(m);
             let (px, py) = if pill::floats() { dock_anim::sync_home(w, b, m[3], IsWindowVisible(w) != 0) } else { (b[0], b[1]) };
-            SetWindowPos(w, HWND_TOPMOST, px, py, b[2] - b[0], b[3] - b[1], SWP_NOACTIVATE | SWP_NOZORDER);
+            let z = crate::fullscreen::bar_zorder_flag(!super::visibility::is_demoted(w), capture);
+            crate::switcher::place_bar_topmost(w, px, py, b[2] - b[0], b[3] - b[1], SWP_NOACTIVATE | z);
             crate::placement::round_dock(w, b[2] - b[0], b[3] - b[1]);
             let s = strip(m, b, edge);
             let skip_spi = if crate::placement::explorer_appbar::enabled() {

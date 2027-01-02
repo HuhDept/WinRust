@@ -264,7 +264,7 @@ pub(super) unsafe fn step(hwnd: HWND) {
             ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         }
         if let Some((px, py)) = act.move_to {
-            let z = if act.raise { 0 } else { SWP_NOZORDER };
+            let z = crate::fullscreen::bar_zorder_flag(act.raise, crate::fullscreen::capture_overlay_active());
             crate::switcher::place_bar_topmost(hwnd, px, py, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | z);
         }
         if act.refresh {

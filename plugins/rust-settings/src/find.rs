@@ -13,6 +13,7 @@ pub(super) fn label(row: &Row) -> Option<&str> {
         Row::Wifi(n, _) => Some(&n.ssid),
         Row::Menu(e) => Some(&e.name),
         Row::CtxMenuItem(_, _, _, label, _) => Some(label),
+        Row::CtxMenuMore => None,
         Row::Optional(_, title, _) => Some(title),
         Row::Hint(inner, _) => label(inner),
         Row::Reveal(_, shown, inner) => shown.then(|| label(inner)).flatten(),

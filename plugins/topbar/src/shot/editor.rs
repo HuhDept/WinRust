@@ -58,10 +58,11 @@ pub(crate) unsafe fn edit(file: &std::path::Path) -> bool {
 unsafe fn edit_inner(file: &std::path::Path) -> bool {
     let video = is_video(file);
     if !video {
+        let prefer_multi_window = snipping_tool_open();
         let subkey = open_with_subkey(file);
-        let mut candidates = editor_candidates(&open_with_apps(&subkey));
+        let mut candidates = editor_candidates_for(&open_with_apps(&subkey), prefer_multi_window);
         if candidates.is_empty() && subkey != r".png\OpenWithProgids" {
-            candidates = editor_candidates(&open_with_apps(r".png\OpenWithProgids"));
+            candidates = editor_candidates_for(&open_with_apps(r".png\OpenWithProgids"), prefer_multi_window);
         }
         for (class, aumid) in candidates {
             if activate_for_file(&aumid, file) || shell_execute_sync(file, "open", Some(&class)) {
@@ -71,6 +72,50 @@ unsafe fn edit_inner(file: &std::path::Path) -> bool {
     }
     let verbs: &[&str] = if video { &["open"] } else { &["edit", "open"] };
     verbs.iter().any(|verb| shell_execute_sync(file, verb, None))
+}
+
+/// Whether `path` points to Windows Snipping Tool (`SnippingTool.exe` or legacy `ScreenSketch.exe`).
+fn is_snipping_tool_exe(path: &str) -> bool {
+    let name = path.rsplit(['\\', '/']).next().unwrap_or("");
+    name.eq_ignore_ascii_case("snippingtool.exe") || name.eq_ignore_ascii_case("screensketch.exe")
+}
+
+/// Whether Snipping Tool already has a visible, uncloaked window open in this session.
+/// External `ActivateForFile` calls reuse its single window and replace the earlier capture.
+unsafe fn snipping_tool_open() -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::EnumChildWindows;
+    unsafe extern "system" fn check_child(h: HWND, lp: LPARAM) -> i32 {
+        if is_snipping_tool_exe(&crate::apps::exe_raw(h)) {
+            *(lp as *mut bool) = true;
+            return 0;
+        }
+        1
+    }
+    unsafe extern "system" fn check_top(h: HWND, lp: LPARAM) -> i32 {
+        if IsWindowVisible(h) == 0 {
+            return 1;
+        }
+        let mut cloaked = 0u32;
+        DwmGetWindowAttribute(h, 14, &mut cloaked as *mut _ as *mut _, 4);
+        if cloaked != 0 {
+            return 1;
+        }
+        let exe = crate::apps::exe_raw(h);
+        if is_snipping_tool_exe(&exe) {
+            *(lp as *mut bool) = true;
+            return 0;
+        }
+        if exe.rsplit(['\\', '/']).next().is_some_and(|n| n.eq_ignore_ascii_case("applicationframehost.exe")) {
+            EnumChildWindows(h, Some(check_child), lp);
+            if *(lp as *mut bool) {
+                return 0;
+            }
+        }
+        1
+    }
+    let mut found = false;
+    EnumWindows(Some(check_top), &mut found as *mut bool as LPARAM);
+    found
 }
 
 /// Activates a Store app synchronously for `file` via `IApplicationActivationManager::ActivateForFile`.
@@ -162,10 +207,17 @@ unsafe fn open_with_apps(subkey: &str) -> Vec<(String, String)> {
     out
 }
 
-/// Matching `(class, aumid)` pairs that edit a screenshot, in priority order: Snipping Tool before Paint.
-fn editor_candidates(apps: &[(String, String)]) -> Vec<(String, String)> {
+/// Matching `(class, aumid)` pairs that edit a screenshot.
+/// Prefers Snipping Tool first unless it already has a window open, in which case Paint (multi-instance) comes first
+/// so earlier captures stay open in separate windows.
+fn editor_candidates_for(apps: &[(String, String)], prefer_multi_window: bool) -> Vec<(String, String)> {
+    let order = if prefer_multi_window {
+        ["microsoft.paint_", "microsoft.screensketch_"]
+    } else {
+        ["microsoft.screensketch_", "microsoft.paint_"]
+    };
     let mut out: Vec<(String, String)> = Vec::new();
-    for want in ["microsoft.screensketch_", "microsoft.paint_"] {
+    for want in order {
         for (class, app) in apps {
             if app.to_ascii_lowercase().starts_with(want) && !out.iter().any(|(_, seen)| seen.eq_ignore_ascii_case(app)) {
                 out.push((class.clone(), app.clone()));
@@ -173,6 +225,11 @@ fn editor_candidates(apps: &[(String, String)]) -> Vec<(String, String)> {
         }
     }
     out
+}
+
+#[cfg(test)]
+fn editor_candidates(apps: &[(String, String)]) -> Vec<(String, String)> {
+    editor_candidates_for(apps, false)
 }
 
 /// Which of them edits a screenshot: Snipping Tool before Paint.
@@ -234,5 +291,34 @@ mod tests {
         assert_eq!(with_class & SEE_MASK_NOASYNC, SEE_MASK_NOASYNC);
         assert_eq!(with_class & SEE_MASK_FLAG_NO_UI, SEE_MASK_FLAG_NO_UI);
         assert_eq!(with_class & SEE_MASK_CLASSNAME, SEE_MASK_CLASSNAME);
+    }
+
+    #[test]
+    fn multi_window_mode_prefers_paint_before_snipping_tool_and_keeps_fallback() {
+        let app = |class: &str, id: &str| (class.to_string(), id.to_string());
+        let both = [
+            app("AppXsnip", "Microsoft.ScreenSketch_8wekyb3d8bbwe!App"),
+            app("AppXpaint", "Microsoft.Paint_8wekyb3d8bbwe!App"),
+        ];
+        assert_eq!(
+            editor_candidates_for(&both, true),
+            vec![
+                app("AppXpaint", "Microsoft.Paint_8wekyb3d8bbwe!App"),
+                app("AppXsnip", "Microsoft.ScreenSketch_8wekyb3d8bbwe!App"),
+            ]
+        );
+        // Falls back to Snipping Tool when Paint is not registered
+        assert_eq!(
+            editor_candidates_for(&both[..1], true),
+            vec![app("AppXsnip", "Microsoft.ScreenSketch_8wekyb3d8bbwe!App")]
+        );
+    }
+
+    #[test]
+    fn snipping_tool_exe_matches_modern_and_legacy_names_only() {
+        assert!(is_snipping_tool_exe(r"C:\Program Files\WindowsApps\Microsoft.ScreenSketch\SnippingTool\SnippingTool.exe"));
+        assert!(is_snipping_tool_exe(r"C:\Program Files\WindowsApps\Microsoft.ScreenSketch\ScreenSketch.exe"));
+        assert!(!is_snipping_tool_exe(r"C:\Program Files\WindowsApps\Microsoft.Paint\PaintApp\mspaint.exe"));
+        assert!(!is_snipping_tool_exe(""));
     }
 }

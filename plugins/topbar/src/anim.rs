@@ -115,9 +115,9 @@ pub(super) fn should_start_slide(active: Option<BarSlide>, cur: f32, target: f32
     cur != target && !active.is_some_and(|s| s.target == target)
 }
 
-/// Re-assert `HWND_TOPMOST` once when revealing from hidden or reversing mid-hide, never while hiding or fullscreen.
-pub(super) fn should_raise_on_step(shown: bool, p: f32, target: f32, first_step: bool, fullscreen: bool) -> bool {
-    !fullscreen && p > 0.0 && (shown || (target > 0.0 && first_step))
+/// Re-assert `HWND_TOPMOST` once when revealing from hidden or reversing mid-hide, never while hiding, fullscreen, or capturing.
+pub(super) fn should_raise_on_step(shown: bool, p: f32, target: f32, first_step: bool, fullscreen: bool, capture_active: bool) -> bool {
+    !fullscreen && !capture_active && p > 0.0 && (shown || (target > 0.0 && first_step))
 }
 
 unsafe fn set_hi_res_timer(on: bool) {
@@ -158,7 +158,8 @@ pub(super) unsafe fn bar_anim(hwnd: HWND) {
             if target > 0.0 && IsWindowVisible(hwnd) == 0 {
                 ShowWindow(hwnd, SW_SHOWNOACTIVATE);
                 let (px, py) = bar_pos();
-                switcher::place_bar_topmost(hwnd, px, py, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | if FULLSCREEN.load(Relaxed) { SWP_NOZORDER } else { 0 });
+                let z = fullscreen::bar_zorder_flag(!FULLSCREEN.load(Relaxed), fullscreen::capture_overlay_active());
+                switcher::place_bar_topmost(hwnd, px, py, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | z);
                 InvalidateRect(hwnd, null(), 0);
             }
         } else if bar_slide_overdue() { bar_step(hwnd); }
@@ -199,7 +200,7 @@ pub(super) unsafe fn bar_step(hwnd: HWND) {
         // on top of the other topmost windows only when it comes back, and never while a fullscreen window is up:
         // raising the bar there knocks it out of fullscreen, which then tries again — the bar flapping in and out
         // for no reason (the flicker reports). Sliding away never raises it.
-        let raise = should_raise_on_step(shown, p, target, slide.last_pos.is_none(), FULLSCREEN.load(Relaxed));
+        let raise = should_raise_on_step(shown, p, target, slide.last_pos.is_none(), FULLSCREEN.load(Relaxed), fullscreen::capture_overlay_active());
         switcher::place_bar_topmost(hwnd, px, py, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | if raise { 0 } else { SWP_NOZORDER });
         slide.last_pos = Some((px, py));
     }
@@ -318,16 +319,17 @@ mod tests {
     }
 
     #[test]
-    fn reveal_raises_topmost_once_and_never_while_hiding_or_fullscreen() {
+    fn reveal_raises_topmost_once_and_never_while_hiding_fullscreen_or_capturing() {
         // Hidden bar revealed: raises on first visible frame, not on later frames.
-        assert!(should_raise_on_step(true, 0.1, 1.0, true, false));
-        assert!(!should_raise_on_step(false, 0.5, 1.0, false, false));
+        assert!(should_raise_on_step(true, 0.1, 1.0, true, false, false));
+        assert!(!should_raise_on_step(false, 0.5, 1.0, false, false, false));
         // Reversing mid-hide (still visible): raises once on the first reversal step.
-        assert!(should_raise_on_step(false, 0.4, 1.0, true, false));
+        assert!(should_raise_on_step(false, 0.4, 1.0, true, false, false));
         // Same-millisecond step before p > 0 never raises off-screen.
-        assert!(!should_raise_on_step(false, 0.0, 1.0, true, false));
-        // Sliding away or fullscreen never raises.
-        assert!(!should_raise_on_step(false, 0.5, 0.0, true, false));
-        assert!(!should_raise_on_step(true, 0.5, 1.0, true, true));
+        assert!(!should_raise_on_step(false, 0.0, 1.0, true, false, false));
+        // Sliding away, fullscreen, or active screen capture never raises.
+        assert!(!should_raise_on_step(false, 0.5, 0.0, true, false, false));
+        assert!(!should_raise_on_step(true, 0.5, 1.0, true, true, false));
+        assert!(!should_raise_on_step(true, 0.5, 1.0, true, false, true));
     }
 }

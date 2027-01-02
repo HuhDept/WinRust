@@ -1,5 +1,5 @@
 use super::*;
-use super::geom::{all_monitors, bare, covers_own_monitor, desktop_class, is_desktop_class, window_covered_monitors, with_own_monitor};
+use super::geom::{all_monitors, bare, covers_own_monitor, desktop_class, is_desktop_class, window_covered_monitors, window_covers_monitor, with_own_monitor};
 use super::rules::{back_to_own_window, cloaked_on_other_desktop, is_capture_window, left_for_real, quns_d3d_trusts_fg, should_clear_fs_wnd};
 #[cfg(test)]
 use super::rules::is_capture_overlay;
@@ -24,6 +24,29 @@ unsafe fn front_of_another_program(w: HWND, fg: HWND) -> Option<u64> {
     GetWindowThreadProcessId(w, &mut mine);
     GetWindowThreadProcessId(fg, &mut theirs);
     (!fg.is_null() && IsWindowVisible(fg) != 0 && IsIconic(fg) == 0 && theirs != mine).then(|| now.saturating_sub(since))
+}
+
+/// True while WinRust's own snipping overlay is open or an external fullscreen screen-capture overlay holds focus.
+pub(crate) unsafe fn capture_overlay_active() -> bool {
+    if crate::clip::running() {
+        return true;
+    }
+    let fg = GetForegroundWindow();
+    if fg.is_null() || IsWindowVisible(fg) == 0 || IsIconic(fg) != 0 || dwm_cloaked(fg) != 0 {
+        return false;
+    }
+    let mut mi: MONITORINFO = zeroed();
+    mi.cbSize = size_of::<MONITORINFO>() as u32;
+    if GetMonitorInfoW(MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST), &mut mi) == 0 {
+        return false;
+    }
+    let style = GetWindowLongW(fg, GWL_STYLE) as u32;
+    if !window_covers_monitor(fg, mi.rcMonitor, style, IsZoomed(fg) != 0) {
+        return false;
+    }
+    let exs = GetWindowLongW(fg, GWL_EXSTYLE) as u32;
+    let exe = exe_of(fg);
+    is_capture_window(&exe, style, exs, || !GetWindow(fg, GW_OWNER).is_null())
 }
 
 /// True when the foreground window covers whole the monitor of the bar (game, F11 video, presentation).

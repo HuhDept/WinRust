@@ -280,6 +280,26 @@ pub(super) unsafe fn insert_extra_items<T: AsRef<str>>(menu: HMENU, extra: &[(u3
     }
 }
 
+/// Fills dynamic submenus of a shell context menu before its rows are copied into another menu.
+pub(super) fn populate_submenus(cm: &IContextMenu, menu: HMENU) {
+    if menu.is_invalid() { return; }
+    // Native IContextMenu2 first: Shell's HandleMenuMsg fills the whole SendTo submenu, while its IContextMenu3
+    // variant leaves only the first entry when called with LPARAM(0).
+    let msgs = cm.cast::<IContextMenu2>().ok().map(MenuMessages::Native)
+        .or_else(|| cm.cast::<IContextMenu3>().ok().map(MenuMessages::Themed));
+    unsafe {
+        let count = GetMenuItemCount(Some(menu)).max(0) as u32;
+        for pos in 0..count {
+            let sub = GetSubMenu(menu, pos as i32);
+            if sub.is_invalid() { continue; }
+            if let Some(ref msg) = msgs {
+                let _ = msg.dispatch(crate::WM_INITMENUPOPUP, sub.0 as usize, 0, 0);
+            }
+            populate_submenus(cm, sub);
+        }
+    }
+}
+
 pub(super) fn query_populated(hr: HRESULT, items: i32) -> bool { hr.is_ok() || items > 0 }
 
 /// Populates `menu` from `cm` in `[first..=last]` starting at `index`, keeping any items already inserted if a shell extension reports an error afterwards.

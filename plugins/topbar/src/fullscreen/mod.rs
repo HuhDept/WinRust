@@ -23,10 +23,10 @@ mod shrunk;
 mod visibility;
 
 pub(crate) use autohide::{AutoHideState, KeepOpen, classic_menu_on, keep_bar_awake, on_monitor, pointer_over_secondary_popup, primary_keep_open, primary_over_edge, should_dismiss_tray_flyout, step_primary_autohide, tray_in_use};
-pub(crate) use detect::{fullscreen_now, fullscreen_monitors};
+pub(crate) use detect::{capture_overlay_active, fullscreen_now, fullscreen_monitors};
 pub(crate) use geom::{bare, covers_monitor, covers_own_monitor, desktop_class, is_desktop_class};
 pub(crate) use shrunk::was_fullscreen;
-pub(crate) use visibility::{HideMethod, MonitorSnapshot, apply_hide_method, apply_primary_method, is_exclusive_fs, primary_demoted, reconcile_monitor, restore_primary_bar};
+pub(crate) use visibility::{HideMethod, MonitorSnapshot, apply_hide_method, apply_primary_method, bar_zorder_flag, is_exclusive_fs, primary_demoted, raise_bar_topmost, reconcile_monitor, restore_primary_bar};
 pub(crate) use exclusive::{cached_exclusive_ownership, effective_quns, exclusive_fullscreen, exclusive_ownership, quns_exclusive_fullscreen, quns_fullscreen, quns_is_exclusive_fullscreen, sample_exclusive_on_fg, should_query_kernel_ownership};
 #[cfg(test)]
 pub(crate) use detect::keeps_fullscreen;

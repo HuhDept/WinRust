@@ -36,6 +36,9 @@ pub(crate) unsafe fn paint(h: HWND) {
         run: s.run,
         recent: s.recent,
         folder: s.results.get(s.sel).is_some_and(|r| has_folder(r)),
+        filter_bar: filter::visible(s),
+        active_filter: s.filter,
+        hot_filter: s.hot_filter,
     });
     let mut ps: PAINTSTRUCT = zeroed();
     let dc = BeginPaint(h, &mut ps);
@@ -102,7 +105,9 @@ pub(crate) unsafe fn draw(dc: HDC, w: i32, hgt: i32, v: &View) {
     fill(dc, 0, 0, w, hgt, c_bg());
 
     let top = if v.history.is_empty() { 0 } else { p(editor::HISTORY_H) };
-    let (rows_top, row_h) = (top + p(INPUT_H + PAD), ROW_H as f32 * s);
+    let bar_top = top + p(INPUT_H);
+    let bar_h = if v.filter_bar { p(filter::TAB_H) } else { 0 };
+    let (rows_top, row_h) = (bar_top + bar_h + p(PAD), ROW_H as f32 * s);
     let nrows = v.rows.len();
 
     // anti-aliased shapes first, then text on top
@@ -118,6 +123,9 @@ pub(crate) unsafe fn draw(dc: HDC, w: i32, hgt: i32, v: &View) {
     for i in 0..v.history.len() {
         let rc = chip(i, v.history.len(), s);
         round_rect(g, rc.left as f32, rc.top as f32, (rc.right - rc.left) as f32, (rc.bottom - rc.top) as f32, 12. * s, c_sel());
+    }
+    if v.filter_bar {
+        filter::draw_pills(g, bar_top, s, v.active_filter, v.hot_filter);
     }
     if nrows > 0 && v.purge.is_none() {
         let y = rows_top as f32 + v.sel_f * row_h;
@@ -192,8 +200,11 @@ pub(crate) unsafe fn draw(dc: HDC, w: i32, hgt: i32, v: &View) {
         fill(dc, p(58), mid - p(13), p(58) + p(2), mid + p(13), c_accent());
     }
 
-    if !v.text.is_empty() || v.purge.is_some() || nrows > 0 {
-        fill(dc, p(PAD + 6), top+p(INPUT_H) - 1, w - p(PAD + 6), top+p(INPUT_H), c_border()); // separator
+    if v.filter_bar || !v.text.is_empty() || v.purge.is_some() || nrows > 0 {
+        fill(dc, p(PAD + 6), bar_top - 1, w - p(PAD + 6), bar_top, c_border()); // separator
+    }
+    if v.filter_bar {
+        filter::draw_labels(dc, bar_top, s, v.fonts[F_PATH], v.active_filter, v.hot_filter);
     }
     if let Some(pv) = &v.purge {
         return draw_purge(dc, w, v, pv);

@@ -65,7 +65,7 @@ pub(super) unsafe fn window_covered_monitors(w: HWND, monitors: &[RECT]) -> Vec<
     covered_monitors(outer, style & WS_CAPTION == WS_CAPTION, zoomed, client, monitors)
 }
 
-unsafe fn window_covers_monitor(w: HWND, monitor: RECT, style: u32, zoomed: bool) -> bool {
+pub(super) unsafe fn window_covers_monitor(w: HWND, monitor: RECT, style: u32, zoomed: bool) -> bool {
     if zoomed && !bare(style) {
         return false;
     }

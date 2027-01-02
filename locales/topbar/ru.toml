@@ -804,7 +804,7 @@
 "topbar.remove_move_a_divider_over_the_row" = "✕ — убрать · ↑↓ — передвинуть · ─ — разделитель над строкой"
 "topbar.not_in_the_menu" = "Вне меню"
 "topbar.click_to_put_it_back" = "Нажмите, чтобы вернуть"
-"topbar.the_order_as_in_windows_10" = "Порядок как в Windows 10"
+"topbar.reset_to_default" = "Сбросить по умолчанию"
 "topbar.keyboard_shortcuts_in_the_menu" = "Сочетания клавиш в меню"
 "topbar.win_d_by_show_the_desktop_and_the_others" = "Win+D у «Показать рабочий стол» и другие"
 "topbar.defaults" = "По умолчанию"
