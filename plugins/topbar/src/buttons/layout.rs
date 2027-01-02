@@ -10,7 +10,7 @@ pub(crate) fn client_layout(r: RECT) -> Layout {
 }
 
 pub(crate) fn layout_with_inset(w: i32, inset: i32) -> Layout {
-    measured(w, inset, if side_titles() { bar_h() } else { 0 })
+    super::tray_side::arrange(measured(w, inset, if side_titles() { bar_h() } else { 0 }), w - inset)
 }
 
 fn measured(w: i32, inset: i32, thickness: i32) -> Layout {
@@ -182,13 +182,13 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
             return NONE; // a divider's air
         }
     } else if sl {
-        if x < l.start_x + l.bw {
+        if x < l.start_x + l.bw && (!super::tray_side::enabled() || x >= l.start_x) {
             return 0; // Start reaches all the way to the screen corner
         }
         if gear && x >= l.gear_x && x < l.gear_x + sc(GEAR_X.1) {
             return GEAR;
         }
-    } else if gear && x < l.gear_x + sc(GEAR_X.1) {
+    } else if gear && x < l.gear_x + sc(GEAR_X.1) && (!super::tray_side::enabled() || x >= l.gear_x) {
         return GEAR;
     }
     // Start pinned left and the gear already reach the corner. Without them the row's first button takes the padding
@@ -198,6 +198,9 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
         if vert() { by <= 0 } else { bx <= 0 }
     };
     let first = || slot_key(0, lead_keys(), opt(Opt::StartFirst) != 0, sl);
+    if super::tray_side::enabled() {
+        if let Some(key) = super::tray_side::hit(&l, x) { return key; }
+    } else {
     if winrust_common::style::caelestia() && !mac_dock() {
         if x >= l.power.0 {
             return power_keys().get(((x - l.power.0) / sc(32).max(1)) as usize).copied().unwrap_or(NONE);
@@ -250,6 +253,7 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
             k as i32
         } else { (x - l.apps.0) / sc(24).max(1) };
         return TAPP + slot + i32::from(!tray::chevron_shown());
+    }
     }
     if !l.btn_x.is_empty() {
         let lead_n = l.lead + i32::from(!sl);

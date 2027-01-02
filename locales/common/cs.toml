@@ -293,3 +293,5 @@
 "common_lib.ctx_send_to" = "Odeslat do"
 "common_lib.ctx_paste" = "Vložit"
 "common_lib.ctx_more_actions" = "Další akce"
+"common.segmented_taskbar" = "Segmentovaný hlavní panel"
+"common.system_tray_on_the_left" = "Systémová lišta vlevo"

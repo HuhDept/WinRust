@@ -294,3 +294,5 @@
 "common_lib.ctx_send_to" = "Kirim ke"
 "common_lib.ctx_paste" = "Tempel"
 "common_lib.ctx_more_actions" = "Tindakan lainnya"
+"common.segmented_taskbar" = "Bilah tugas tersegmentasi"
+"common.system_tray_on_the_left" = "Baki sistem di sebelah kiri"

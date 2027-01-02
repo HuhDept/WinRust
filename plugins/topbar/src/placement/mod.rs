@@ -2,6 +2,7 @@
 //! (split out of main.rs; shares its items through `super::*`).
 
 use super::*;
+mod frame;
 
 thread_local! {
     pub(super) static BAR_WORK: Cell<(i32, i32, i32, i32)> = const { Cell::new((-1, -1, -1, -1)) }; // last work area reserved by place()
@@ -68,6 +69,7 @@ pub(super) unsafe fn place(hwnd: HWND) {
     let dwm = dock_corner(hwnd);
     mac_glass(hwnd);
     liquid::aside(hwnd, mac_dock());
+    paint::reset_segments(hwnd);
     dock_region(hwnd, w, bar_h(), dwm);
     if vert() {
         SetWindowPos(hwnd, HWND_TOPMOST, bar_x(), my, bar_h(), cy, SWP_NOACTIVATE | SWP_NOZORDER);
@@ -85,12 +87,16 @@ pub(super) unsafe fn place(hwnd: HWND) {
 
 /// Asks DWM for the corners of a bar: round for the floating dock. False on Windows 10, which rounds none.
 unsafe fn dock_corner(hwnd: HWND) -> bool {
-    let corner: i32 = if mac() || (dock() && style().square()) { 1 } else if dock() { 2 } else { 0 }; // DWMWA_WINDOW_CORNER_PREFERENCE: square / round / default
+    let segmented = opt(Opt::Segments) != 0 && !vert() && !mac_dock();
+    let corner = frame::corner(dock(), mac(), style().square(), segmented);
+    let border = frame::border(mac(), segmented);
+    DwmSetWindowAttribute(hwnd, 34, &border as *const u32 as _, 4);
     DwmSetWindowAttribute(hwnd, 33, &corner as *const i32 as _, 4) == 0
 }
 
 /// Cuts the pill out of a dock `w` x `h` px that DWM does not round, and takes the region off every other bar.
 unsafe fn dock_region(hwnd: HWND, w: i32, h: i32, dwm: bool) {
+    if opt(Opt::Segments) != 0 && !vert() && !mac_dock() { return; }
     SetWindowRgn(hwnd, if bar_needs_rgn(dock(), mac(), style().square(), dwm) { CreateRoundRectRgn(0, 0, w + 1, h + 1, h, h) } else { null_mut() }, 1);
 }
 
@@ -148,15 +154,9 @@ pub(crate) unsafe fn mac_glass(hwnd: HWND) {
         liquid::release(hwnd);
         settings::apply_opacity(hwnd);
     }
-    if mac() {
-        i18n::style::set_glass(hwnd, 0, None);
-        let none = 0xFFFF_FFFEu32; // DWMWA_COLOR_NONE: the glass draws its own rim
-        DwmSetWindowAttribute(hwnd, 34, &none as *const u32 as _, 4);
-    } else {
-        i18n::style::set_glass(hwnd, 0, None);
-        let none = 0xFFFF_FFFFu32; // DWMWA_COLOR_DEFAULT
-        DwmSetWindowAttribute(hwnd, 34, &none as *const u32 as _, 4);
-    }
+    i18n::style::set_glass(hwnd, 0, None);
+    let border = frame::border(mac(), opt(Opt::Segments) != 0 && !vert() && !mac_dock());
+    DwmSetWindowAttribute(hwnd, 34, &border as *const u32 as _, 4);
 }
 
 /// How far from its screen edge the bar may sit after ABM_QUERYPOS (room left for other appbars). Explorer sometimes answers

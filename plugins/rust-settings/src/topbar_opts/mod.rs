@@ -8,6 +8,7 @@ pub(crate) mod barmenu_ui; pub(crate) mod cards; pub(crate) mod editors;
 pub(crate) mod position_ui; pub(crate) mod preview; mod preview_buttons;
 pub(crate) mod enhancements; pub(crate) mod tiler; pub(crate) mod sections;
 mod sections_more; mod start_icon; mod motion_opts;
+mod preview_position;
 
 pub(crate) use cards::{card_at, card_count, card_rect, click_card, close_view, go_cards, home_max_scroll, is_home, open_view, page_title, paint_home, refresh_index, subtitle, with_index};
 
@@ -77,6 +78,8 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (89, "topbar-shot-autocopy.txt", false),
     (98, "topbar-no-bar-hibernate.txt", true),
     (99, "topbar-join-copies.txt", false), // 90..=96 are the Start power buttons, 97 the tiler
+    (103, "topbar-segments.txt", false),
+    (119, "topbar-tray-left.txt", false),
     (102, "topbar-cal-jump.txt", true), (108, "topbar-no-aot-border.txt", true), // on: the months glide; accent border on always-on-top windows
     (109, "topbar-opaque-maximized.txt", false), // 1: bar turns 100% opaque while a window is maximized on its monitor (#4153)
     (110, "topbar-no-tray-line.txt", false), // 1: no hairline between the app buttons and the tray side
@@ -94,6 +97,10 @@ fn read_opt_in(dir: &std::path::Path, name: &str) -> Option<u32> {
     std::fs::read_to_string(dir.join(name)).ok().and_then(|s| s.trim().parse().ok())
 }
 fn write_opt_in(dir: &std::path::Path, name: &str, v: u32) {
+    if v != 0 {
+        let other = match name { "topbar-segments.txt" => Some("topbar-fit-content.txt"), "topbar-fit-content.txt" => Some("topbar-segments.txt"), _ => None };
+        if let Some(other) = other { let _ = std::fs::remove_file(dir.join(other)); }
+    }
     let f = dir.join(name);
     let _ = if v == 0 { std::fs::remove_file(f) } else { std::fs::write(f, v.to_string()) };
 }
@@ -305,6 +312,46 @@ pub(crate) fn rows() -> Vec<Row> { sections::rows_for(cards::current_view()) }
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tray_side_and_exclusive_sizing_settings_use_shared_files_and_order() {
+        let dir = std::env::temp_dir().join(format!("wr-exclusive-sizing-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        write_opt_in(&dir, "topbar-fit-content.txt", 1);
+        write_opt_in(&dir, "topbar-segments.txt", 1);
+        assert_eq!(read_opt_in(&dir, "topbar-fit-content.txt"), None);
+        assert_eq!(read_opt_in(&dir, "topbar-segments.txt"), Some(1));
+        write_opt_in(&dir, "topbar-fit-content.txt", 1);
+        assert_eq!(read_opt_in(&dir, "topbar-segments.txt"), None);
+        assert_eq!(read_opt_in(&dir, "topbar-fit-content.txt"), Some(1));
+        write_opt_in(&dir, "topbar-segments.txt", 0);
+        assert_eq!(read_opt_in(&dir, "topbar-fit-content.txt"), Some(1));
+        write_opt_in(&dir, "topbar-tray-left.txt", 1);
+        assert_eq!(read_opt_in(&dir, "topbar-tray-left.txt"), Some(1));
+        assert_eq!(FLAGS.iter().filter(|f| f.0 == 119).count(), 1);
+        let rows = sections::rows_for(cards::TopbarView::Position);
+        fn id(row: &Row) -> &Row { match row { Row::Hint(inner, _) => inner.as_ref(), _ => row } }
+        let fit = rows.iter().position(|r| matches!(id(r), Row::Switch(_, _, Op::BarFlag(5)))).unwrap();
+        assert!(matches!(id(&rows[fit + 1]), Row::Switch(_, _, Op::BarFlag(103))));
+        assert!(matches!(id(&rows[fit + 2]), Row::Switch(_, _, Op::BarFlag(119))));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn segmented_bar_uses_the_shared_file_and_is_on_the_position_page() {
+        let &(id, file, inverted) = FLAGS.iter().find(|f| f.1 == "topbar-segments.txt").unwrap();
+        assert_eq!((id, inverted), (103, false));
+        let rows = sections::rows_for(cards::TopbarView::Position);
+        assert_eq!(rows.iter().filter(|row| matches!(row, Row::Switch(_, _, Op::BarFlag(103)))).count(), 1);
+        let dir = std::env::temp_dir().join(format!("wr_segments_test_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        write_opt_in(&dir, file, 1);
+        assert_eq!(read_opt_in(&dir, file), Some(1));
+        write_opt_in(&dir, file, 0);
+        assert_eq!(read_opt_in(&dir, file), None);
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(include_str!("editors.rs").contains("for &(_, f, _) in FLAGS"));
+    }
 
     #[test]
     fn island_legacy_rules_match_topbar() {

@@ -171,7 +171,7 @@ pub(crate) unsafe fn drag_target(hwnd: HWND, x: i32, y: i32) -> Option<DragButto
     let layout = layout(length);
     let count = primary_n() as i32;
     let lead = layout.lead - i32::from(i18n::style::start_left()); // the same slots as Layout::btn_pos
-    let limit = if mac_dock() { layout.apps.0 - mac::divider_room() } else { layout.apps.0.min(layout.wid.0) };
+    let limit = if mac_dock() { layout.apps.0 - mac::divider_room() } else { super::tray_side::row_limit(&layout, length) };
     let slot = if layout.btn_x.is_empty() {
         drag_slot(axis, layout.x0, layout.bw, layout.gap, count, limit, lead)
     } else if count <= 1 || axis < if mac_dock() { mac::apps_x0() } else { layout.x0 } || axis >= limit {

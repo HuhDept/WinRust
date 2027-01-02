@@ -234,7 +234,7 @@ unsafe fn draw_link_row(dc: HDC, rc: RECT, li: usize, hot: bool, p: &Pal, f_txt:
 
 /// The footer hint: the question while Start asks "really?", the hovered power action's name, a note, or the user name.
 unsafe fn draw_footer(dc: HDC, w: i32, h: i32, f_small: HFONT, over: Option<Act>, p: &Pal) {
-    let hint = if let Some(Act::Power(power)) = over {
+    let hint = if over == Some(Act::BarSettings) { start_settings::label() } else if let Some(Act::Power(power)) = over {
         crate::power_verb(power).to_string()
     } else if let Some(Act::PowerGo(power)) = over {
         crate::power_verb(power).to_string()
@@ -257,7 +257,7 @@ unsafe fn draw_footer(dc: HDC, w: i32, h: i32, f_small: HFONT, over: Option<Act>
     let line = sc(h - FOOTER_H);
     fill(dc, RECT { left: sc(MARGIN), top: line, right: sc(w - MARGIN), bottom: line + sc(1).max(1) }, mix(p.bg, p.text, 0.08), 0);
     SelectObject(dc, f_small);
-    text(dc, &hint, footer_rect(w, h), p.dim, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
+    text(dc, &hint, RECT { left: sc(MARGIN + start_settings::offset()), ..footer_rect(w, h) }, p.dim, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
 }
 
 /// Draw the Win7 tools dropdown: a compact dark strip of tool glyphs in one row above the bar.

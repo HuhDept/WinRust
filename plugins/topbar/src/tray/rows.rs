@@ -55,7 +55,7 @@ impl Rows {
 
 pub(crate) fn tip_center(start: i32, key: i32) -> i32 {
     let slot = (key - TAPP - i32::from(!chevron_shown())).max(0);
-    let at = if side_titles() { Rows::side(bar_h(), tray_count()).bounds(start, slot as usize).top } else { start + slot * sc(24) };
+    let at = if side_titles() { Rows::side(bar_h(), tray_count()).bounds(start, slot as usize).top } else if crate::buttons::tray_side::enabled() { start + (tray_count() as i32 - 1 - slot) * sc(24) } else { start + slot * sc(24) };
     at + sc(12)
 }
 

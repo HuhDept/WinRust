@@ -293,3 +293,5 @@
 "common_lib.ctx_send_to" = "傳送到"
 "common_lib.ctx_paste" = "貼上"
 "common_lib.ctx_more_actions" = "更多動作"
+"common.segmented_taskbar" = "分段工作列"
+"common.system_tray_on_the_left" = "系統匣置於左側"

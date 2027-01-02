@@ -293,3 +293,5 @@
 "common_lib.ctx_send_to" = "Wyślij do"
 "common_lib.ctx_paste" = "Wklej"
 "common_lib.ctx_more_actions" = "Więcej działań"
+"common.segmented_taskbar" = "Segmentowany pasek zadań"
+"common.system_tray_on_the_left" = "Zasobnik systemowy po lewej"

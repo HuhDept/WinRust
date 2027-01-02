@@ -19,6 +19,7 @@ pub(super) fn row(w: i32, n: i32, gap: i32, min: i32, max: i32, side: i32, left:
 /// pixels, so the slots, the hit test, the paint and the tray's icon rectangles all place it the same way.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Side {
+    pub(super) left: bool,
     pub(super) system: i32,
     pub(super) grid: Option<tray::Rows>,
     pub(super) tray: bool,
@@ -31,7 +32,7 @@ pub(super) struct Side {
 
 impl Side {
     pub(super) fn new(tray: bool, clock: bool, icons: usize, clock_w: i32, cell: i32) -> Side {
-        Side { system: 0, grid: None, tray, clock, icons: if tray { icons } else { 0 }, clock_w: if clock { clock_w.max(0) } else { 0 }, cell: cell.max(1), widgets_w: 0 }
+        Side { left: false, system: 0, grid: None, tray, clock, icons: if tray { icons } else { 0 }, clock_w: if clock { clock_w.max(0) } else { 0 }, cell: cell.max(1), widgets_w: 0 }
     }
 
     pub(super) fn with_widgets(self, widgets_w: i32) -> Side {
@@ -50,18 +51,24 @@ impl Side {
 
     /// Left edge of tray cell `k` (the chevron is the leftmost, k = 0) on a bar `width` wide.
     pub(super) fn tray_x(&self, width: i32, k: usize) -> i32 {
+        if self.left { return self.clock_w + (self.icons as i32 - k as i32) * self.cell; }
         if let Some(g) = self.grid { return g.bounds(self.system_span(width).0 - g.height(), k).top; }
         width - self.clock_w - (self.icons as i32 + 1 - k as i32) * self.cell
     }
 
     /// Left edge of the widgets, the leftmost of the group.
     pub(super) fn widgets_x(&self, width: i32) -> i32 {
-        width - self.width()
+        if self.left { self.width() - self.widgets_w } else { width - self.width() }
+    }
+
+    pub(super) fn clock_span(&self, width: i32) -> (i32, i32) {
+        if self.left { (sc(6), self.clock_w) } else { (width - self.clock_w, width - sc(6)) }
     }
 
     /// CLOCK, CHEV or TAPP + the icon's place at `x` on a bar `width` wide, NONE on the widgets and right of the last cell when no clock follows,
     /// None left of the group (all of the bar when nothing is shown there): the buttons' side.
     pub(super) fn hit(&self, width: i32, x: i32) -> Option<i32> {
+        if self.left { return Side { left: false, ..*self }.hit(width, width - 1 - x); }
         if self.clock && x >= width - self.clock_w {
             return Some(CLOCK);
         }
@@ -95,6 +102,7 @@ pub(super) fn right(hwnd: HWND) -> (Side, Vec<usize>) {
     let clock_len = if !clock { 0 } else if is_v { vertical::clock_h() } else { clock_w() };
     let widgets = if mods.widgets && !is_v { crate::widgets::width() } else { 0 };
     let mut side = Side::new(tray, clock, shown.len(), clock_len, sc(TRAY_W)).with_widgets(widgets);
+    side.left = opt(Opt::TrayLeft) != 0 && !is_v && !use_dock(hwnd);
     if tray && is_v && (bar_side_titles(hwnd) || is_extra(hwnd)) {
         let mut client = RECT::default();
         unsafe { GetClientRect(hwnd, &mut client); }
@@ -202,6 +210,16 @@ pub(super) fn row_slots(w: i32, n: usize, gap: i32, min: i32, max: i32, side: i3
 /// Reserving room for up to 8 tray icons of the whole tray here, as before, squeezed the buttons on bars that show only a
 /// few of them.
 pub(super) unsafe fn slots_for(w: HWND, width: i32, list: &[usize], side: i32) -> Vec<(i32, i32)> {
+    let mut slots = slots_right(w, width, list, side);
+    if opt(Opt::TrayLeft) != 0 && !edge_of(w).is_vert() && !use_dock(w)
+        && let (Some(&(first, _)), Some(&(last, len))) = (slots.first(), slots.last()) {
+        let shift = width - last - len - first;
+        for (x, _) in &mut slots { *x += shift; }
+    }
+    slots
+}
+
+unsafe fn slots_right(w: HWND, width: i32, list: &[usize], side: i32) -> Vec<(i32, i32)> {
     if list.is_empty() {
         return Vec::new();
     }

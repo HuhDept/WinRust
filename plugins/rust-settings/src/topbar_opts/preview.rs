@@ -116,7 +116,7 @@ pub(crate) unsafe fn paint(dc: HDC, ink: &mut Ink, r: RECT, kind: u8, t: &Theme,
         match kind {
             0 => paint_clock(dc, ink, box_r, t, &p, &rd),
             1 => paint_island(dc, ink, box_r, t, &p, &rd),
-            2 => paint_bar(dc, ink, box_r, t, &p, &rd),
+            2 => super::preview_position::paint_bar(dc, ink, box_r, t, &p, &rd),
             _ => super::preview_buttons::paint_buttons(dc, ink, box_r, t, &p, &rd),
         }
     }
@@ -204,59 +204,6 @@ unsafe fn paint_island(dc: HDC, ink: &mut Ink, b: RECT, t: &Theme, p: &dyn Fn(i3
         } else if !on {
             ink.body(11.5, tr!("rust_settings.off_7"), pill, t.fg, DT_CENTER);
         }
-    }
-}
-
-unsafe fn paint_bar(dc: HDC, ink: &mut Ink, b: RECT, t: &Theme, p: &dyn Fn(i32) -> i32, rd: &dyn Fn(i32) -> i32) {
-    let fit = read_opt("topbar-fit-content.txt") != 0;
-    let spacing = match read_opt("topbar-spacing.txt") { 1 => 3, 2 => 5, 3 => 13, 4 => 18, _ => 8 };
-    let ind = read_opt("topbar-indicator-style.txt");
-    let attn = read_opt("topbar-attention.txt");
-    let icon_px = match read_opt("topbar-app-icon-px.txt") { 16..=32 => (read_opt("topbar-app-icon-px.txt") as i32 * 3 / 4).clamp(13, 22), _ => (st::icon_size() as i32 * 18 / 100).clamp(13, 20) };
-    let alpha = (st::bar_opacity() as f32 / 100.0).clamp(0.2, 1.0);
-    let side_txt = match if st::tiling_top() { st::Side::Top } else { st::side() } {
-        st::Side::Top => tr!("rust_settings.top_2"),
-        st::Side::Left => tr!("rust_settings.left_2"),
-        st::Side::Right => tr!("rust_settings.right_2"),
-        st::Side::Bottom => tr!("rust_settings.bottom_2"),
-    };
-    let (sp_t, ic_t, alpha, fit_t) = fx::FX.with_borrow_mut(|f| (
-        f.preview(3, spacing as f32, 16.0),
-        f.preview(5, icon_px as f32, 16.0),
-        f.preview(4, alpha, 14.0),
-        f.preview(2, fit as u8 as f32, 14.0),
-    ));
-    let ic = p(ic_t.round() as i32);
-    let sp = p(sp_t.round() as i32);
-    let group_w = ic * 4 + sp * 3;
-    let max_w = (b.right - b.left) - p(40);
-    let fit_w = (group_w + p(36)).min(max_w);
-    let bar_w = max_w + ((fit_w - max_w) as f32 * fit_t).round() as i32;
-    let cx = (b.left + b.right) / 2;
-    let bh = p(36);
-    let top = b.bottom - p(12) - bh;
-    let bar = RECT { left: cx - bar_w / 2, top, right: cx + bar_w / 2, bottom: top + bh };
-    let colors = [rgb(10, 132, 255), rgb(255, 159, 10), rgb(48, 209, 88), rgb(191, 90, 242)];
-    unsafe {
-        ink.body(11.5, &format!("{side_txt} · {}%", st::bar_opacity()), RECT { left: b.right - p(140), top: b.top + p(6), right: b.right - p(14), bottom: b.top + p(24) }, t.dim, DT_RIGHT);
-        glass::with_canvas(dc, |g| {
-            glass::fill_rounded_on(g, bar, t.card, alpha, rd(if fit { 18 } else { 10 }));
-            for (i, c) in colors.iter().enumerate() {
-                let x = cx - group_w / 2 + i as i32 * (ic + sp);
-                let y = top + (bh - ic) / 2 - p(2);
-                glass::fill_rounded_on(g, RECT { left: x, top: y, right: x + ic, bottom: y + ic }, *c, 0.9, rd(6));
-                if i == 0 {
-                    let (mw, mh) = match ind { 1 => (p(4), p(4)), 2 => (ic, p(3)), 3 => (0, 0), _ => (p(10), p(3)) };
-                    if mw > 0 {
-                        let mx = x + (ic - mw) / 2;
-                        glass::fill_rounded_on(g, RECT { left: mx, top: bar.bottom - p(5), right: mx + mw, bottom: bar.bottom - p(5) + mh }, t.accent, 1.0, rd(4));
-                    }
-                } else if i == 1 && attn != 2 {
-                    let ac = if attn == 1 { winrust_common::style::WARN } else { rgb(255, 168, 40) };
-                    glass::fill_rounded_on(g, RECT { left: x + p(2), top: bar.bottom - p(6), right: x + ic - p(2), bottom: bar.bottom - p(3) }, ac, 0.95, rd(3));
-                }
-            }
-        });
     }
 }
 

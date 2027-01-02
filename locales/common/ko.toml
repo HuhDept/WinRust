@@ -293,3 +293,5 @@
 "common_lib.ctx_send_to" = "보내기"
 "common_lib.ctx_paste" = "붙여넣기"
 "common_lib.ctx_more_actions" = "추가 작업"
+"common.segmented_taskbar" = "분할 작업 표시줄"
+"common.system_tray_on_the_left" = "시스템 트레이를 왼쪽에 표시"

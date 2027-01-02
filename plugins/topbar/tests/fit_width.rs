@@ -3,9 +3,9 @@ mod fit;
 
 // Keep the sizing arithmetic validated even on hosts where the Windows-only crate cannot be linked.
 const _: () = {
-    assert!(fit::keep_natural_widths(true, false));
-    assert!(fit::keep_natural_widths(false, true));
-    assert!(!fit::keep_natural_widths(false, false));
+    assert!(fit::keep_natural_widths(true, false, false));
+    assert!(fit::keep_natural_widths(false, true, false));
+    assert!(!fit::keep_natural_widths(false, false, false));
     assert!(fit::content_width(3, 2, 4, 44, 160, 56, 198) == 56 + 3 * 44 + 2 * 160 + 4 * 4 + 198);
     assert!(fit::content_width(0, 0, 4, 44, 160, 0, 128) == 128);
     assert!(fit::content_width(0, 0, 4, 44, 160, 56, 128) == 184);
@@ -29,9 +29,9 @@ const _: () = {
 
 #[test]
 fn floating_layout_keeps_natural_button_widths_without_changing_other_modes() {
-    assert!(fit::keep_natural_widths(true, false));
-    assert!(fit::keep_natural_widths(false, true));
-    assert!(!fit::keep_natural_widths(false, false));
+    assert!(fit::keep_natural_widths(true, false, false));
+    assert!(fit::keep_natural_widths(false, true, false));
+    assert!(!fit::keep_natural_widths(false, false, false));
 }
 
 #[test]

@@ -34,7 +34,7 @@ pub(crate) fn main_icon_bounds(client: RECT, along: i32) -> RECT {
 pub(crate) fn slot_bounds(client: RECT, start: i32, slot: usize, grid: Option<Rows>) -> RECT {
     match grid {
         Some(g) => g.icon(start, slot, sc(tray_px())),
-        None => main_icon_bounds(client, start + sc(24) * slot as i32),
+        None => main_icon_bounds(client, if crate::buttons::tray_side::enabled() { crate::buttons::tray_side::tray_cell(&client_layout(client), slot) } else { start + sc(24) * slot as i32 }),
     }
 }
 

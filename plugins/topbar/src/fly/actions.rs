@@ -299,6 +299,7 @@ pub(super) unsafe fn run_act(a: Act, rect: RECT, x: i32) {
             close_now();
             crate::click(key, true, false);
         }
+        Act::BarSettings => { close_now(); crate::open_bar_settings(); }
         Act::Settings(u) => {
             open(&wide(u));
             close();

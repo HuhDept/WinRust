@@ -137,6 +137,8 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
         }
         crate::liquid::note("open: state read");
         let (sys_bx, sys_bw) = crate::bar_x_w();
+        let tray_left = crate::buttons::tray_side::enabled();
+        let sys_start_cx = if tray_left { let l = crate::bar_layout(crate::BAR.load(Relaxed) as HWND); sys_bx + l.btn_pos(0) + l.btn_width(0) / 2 } else { 0 };
         // screen y of the Start button on a side bar, at the bar's own scale
         let sys_start_y = if vert() && k == Kind::Start { crate::barmon::top() + crate::bar_layout(crate::BAR.load(Relaxed) as HWND).btn_pos(0) } else { 0 };
         let quiet = PREVIEW.load(Relaxed) && crate::liquid::PICTURE.get().is_some(); // drawn into a picture, not shown
@@ -166,7 +168,10 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
                 let bw = (br - bx).max(1);
                 let menu_x = map_coord(MENU_X.get(), sys_mon[0], sys_mon[2], ml, mr) - w / 2;
                 // Win7 Start hugs the screen's left edge; the other flyouts keep their 8 px air.
-                ml + flyout_x(k, w, sw, bx - ml, bw, opens_at_left(k), menu_x - ml, if w7 { 0 } else { sc(8) })
+                if tray_left && k != Kind::Menu {
+                    let x = if k == Kind::Start { map_coord(sys_start_cx, sys_mon[0], sys_mon[2], ml, mr) - w / 2 } else { bx + sc(8) };
+                    x.min(mr - w - sc(8)).max(ml + sc(8))
+                } else { ml + flyout_x(k, w, sw, bx - ml, bw, opens_at_left(k), menu_x - ml, if w7 { 0 } else { sc(8) }) }
             };
             // min/max, not clamp: a page taller than the screen (the bar page at 150 %) made clamp panic and the menu never
             // showed on a side bar (#271)

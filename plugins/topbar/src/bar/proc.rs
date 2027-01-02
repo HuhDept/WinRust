@@ -302,13 +302,14 @@ unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
     let old = std::array::from_fn::<u32, { OPTS.len() }, _>(|i| vals[i].swap(next[i], Relaxed));
     let diff = |o: Opt| old[o as usize] != next[o as usize];
     let width_changed = side_resize::reload();
+    if diff(Opt::TrayLeft) { SLIDE.with_borrow_mut(Vec::clear); }
     let clock_changed = settings::clock_format::reload();
     if clock_changed { clear_clock_prefs(); }
     let start_icon_changed = paint::start_icon::reload(); snap::reload_stick(); tiler::reload();
     if diff(Opt::Attention) || diff(Opt::Win10Buttons) { PostMessageW(hwnd, ATTENTION_CHANGED, 0, 0); }
     if diff(Opt::DimIdle) || diff(Opt::DimStrength) || diff(Opt::DimDelay) { PostMessageW(hwnd, DIM_CHANGED, 0, 0); }
     if diff(Opt::NoStartPins) { fly::pinned_page_option_changed(); }
-    if diff(Opt::NoStartSearch) || diff(Opt::NoStartPins) || diff(Opt::HideStartPower) { fly::preview_start_settings(); }
+    if diff(Opt::Segments) || diff(Opt::NoStartSearch) || diff(Opt::NoStartPins) || diff(Opt::HideStartPower) { fly::preview_start_settings(); }
     if diff(Opt::StartAll) { crate::shared::spawn(fly::load_apps); }
     if diff(Opt::StartRecent) && next[Opt::StartRecent as usize] == 0 { fly::clear_windows_recent(); }
     if diff(Opt::NoEmoji) && next[Opt::NoEmoji as usize] != 0 { emoji::close(); }

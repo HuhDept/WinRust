@@ -61,6 +61,8 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
         head(tr!("topbar.size_spacing")),
         choice(tr!("topbar.bar_size"), &sizes, st::bar_size(), |n| { st::set_bar_size(n); relook(true); }),
         toggle(tr!("topbar.shrink_bar_to_fit_icons"), crate::opt(Opt::FitContent) != 0, || { flip(Opt::FitContent); relook(true); }),
+        toggle(tr!("common.segmented_taskbar"), crate::opt(Opt::Segments) != 0, || { flip(Opt::Segments); relook(true); }),
+        toggle(tr!("common.system_tray_on_the_left"), crate::opt(Opt::TrayLeft) != 0, || { flip(Opt::TrayLeft); crate::SLIDE.with_borrow_mut(Vec::clear); second::invalidate(); relook(true); }),
         choice(tr!("topbar.space_between_icons"), &spacings, crate::opt(Opt::Spacing), |v| { crate::set_opt(Opt::Spacing, v); second::invalidate(); relook(true); }),
         choice(tr!("topbar.bar_text_size"), &texts, match crate::opt(Opt::FontPct) { 0 => 100, p => p }, |v| { crate::set_opt(Opt::FontPct, if v == 100 { 0 } else { v }); relook(false); }),
         head(tr!("topbar.icons_indicators")),

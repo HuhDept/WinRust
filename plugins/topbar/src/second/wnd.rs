@@ -5,7 +5,6 @@ use super::tray_prefs::choose;
 use super::HOT;
 use super::draw::paint;
 use super::layout::*;
-use super::layout::clock_w;
 use super::layout::hit;
 
 pub(super) const PREVIEW_TIMER: usize = 0x2550; // the pointer has rested on a button
@@ -136,7 +135,7 @@ unsafe fn right_click(hwnd: HWND, x: i32, y: i32) {
         GetWindowRect(hwnd, &mut b);
         let fallback = if v { b.top + y } else { b.left + x };
         let cx = match h {
-            CLOCK => if v { b.bottom - right(hwnd).0.clock_w / 2 } else { b.right - clock_w() / 2 },
+            CLOCK => if v { b.bottom - right(hwnd).0.clock_w / 2 } else { let span = right(hwnd).0.clock_span(b.right - b.left); b.left + (span.0 + span.1) / 2 },
             0.. => button_cx(hwnd, h).unwrap_or(fallback),
             _ => fallback,
         };
@@ -161,6 +160,7 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
         tray::hover::leave(hwnd);
         KillTimer(hwnd, PREVIEW_TIMER);
     }
+    if msg == WM_NCDESTROY { crate::paint::reset_segments(hwnd); }
     if matches!(msg, WM_LBUTTONDOWN | WM_MBUTTONDOWN | WM_RBUTTONDOWN) { crate::thumbs::hide_preview(); }
     if let Some(result) = crate::side_resize::input(hwnd, msg, lp) { return result; }
     if matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONUP | WM_MBUTTONDOWN) { here::pressed(hwnd); }
@@ -237,7 +237,7 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                         let is_v = edge_of(hwnd).is_vert();
                         let cell = match (now.1, is_v) {
                             (CLOCK, true) => RECT { top: cr.bottom - side.clock_w, bottom: cr.bottom - sc(6), ..cr },
-                            (CLOCK, false) => RECT { left: cr.right - side.clock_w, right: cr.right - sc(6), ..cr },
+                            (CLOCK, false) => { let (left, right) = side.clock_span(cr.right); RECT { left, right, ..cr } },
                             (_, true) => vertical::tray_cell(cr, &side, 0),
                             (_, false) => { let left = side.tray_x(cr.right, 0); RECT { left, right: left + side.cell, ..cr } }
                         };

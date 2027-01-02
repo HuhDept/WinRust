@@ -207,7 +207,7 @@ unsafe fn paint_panel(hw: HWND, k: Kind, canvas: &mut crate::surface::Surface, c
         Kind::Start if crate::start_mac() => mac_start(dc, w, h, &hot, [f_txt, f_small, f_glyph, f_gs, f_semi]),
         Kind::Start => paint_start(dc, k, w, h, f_txt, f_small, f_glyph, f_semi, f_title, f_label),
     }
-    if k == Kind::Start { start_bar::paint(dc); }
+    if k == Kind::Start { start_bar::paint(dc); start_settings::paint(dc, w, h, f_glyph); }
 
     if k != Kind::Cal { winrust_common::dwrite::finish_text_frame(); }
     drop(_pc);

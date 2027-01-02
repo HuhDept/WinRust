@@ -12,6 +12,7 @@ pub(crate) unsafe fn paint(hwnd: HWND) {
     GetClientRect(hwnd, &mut cr);
     let h = cr.bottom;
     if cr.right <= 0 || h <= 0 { EndPaint(hwnd, &ps); return; }
+    super::segments::apply(hwnd, cr);
     let alpha = bar_alpha_for(hwnd);
     let per_pixel = alpha < 255;
     let dib = style().glass() || per_pixel || crate::dim::enabled();
@@ -123,7 +124,7 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
             let lifted = dragging.as_ref().is_some_and(|(d, _)| keys[i].as_ref() == Some(d));
             if lifted { winrust_common::dwrite::flush_text_frame(); }
             let x = if lifted {
-                let x = dragging.as_ref().map_or(0, |d| d.1).clamp(l.x0, (l.apps.0.min(l.wid.0) - l.bw).max(l.x0));
+                let x = dragging.as_ref().map_or(0, |d| d.1).clamp(l.x0, (crate::buttons::tray_side::row_limit(&l, cr.right) - l.bw).max(l.x0));
                 SLIDE.with_borrow_mut(|v| if let Some(e) = v.iter_mut().find(|(k, _)| Some(k) == keys[i].as_ref()) { e.1 = x as f32 }); // dropping glides from here
                 x
             } else if settled || i == 0 { l.btn_pos(i as i32) } else { slide_x(&keys[i], l.btn_pos(i as i32)) };
@@ -197,22 +198,23 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
 
     // a hairline between the app buttons and the tray side
     if crate::opt(Opt::NoTrayLine) == 0 {
-        let divider = argus::tray_divider(l.apps.0, l.wid.0);
+        let divider = if crate::buttons::tray_side::enabled() { l.apps.1.max(l.wid.1) + sc(5) } else { argus::tray_divider(l.apps.0, l.wid.0) };
         fill(dc, RECT { left: divider, top: mid - sc(9), right: divider + 1, bottom: mid + sc(9) }, pal().line, 0);
     }
 
     if win98 { // the notification area is one sunken field
-        fill(dc, RECT { left: l.apps.0 - sc(2), top, right: l.clock.1, bottom: bot }, mix(pal().bg, 0, 0.06), rad);
+        let (left, right) = if crate::buttons::tray_side::enabled() { (l.clock.0, l.apps.1 + sc(2)) } else { (l.apps.0 - sc(2), l.clock.1) };
+        fill(dc, RECT { left, top, right, bottom: bot }, mix(pal().bg, 0, 0.06), rad);
     }
 
     // tray apps
     let has_chevron = tray::chevron_shown();
     if has_chevron {
-        glow(dc, TAPP, hot == TAPP, cell(l.apps.0, sc(24)), pal().bg, pal().hover, sc(8));
+        glow(dc, TAPP, hot == TAPP, cell(crate::buttons::tray_side::tray_cell(&l, 0), sc(24)), pal().bg, pal().hover, sc(8));
         SelectObject(dc, f_glyph);
         let open_tf = IsWindowVisible(TRAYFLY.get()) != 0;
         let turn = hv(TF_KEY, open_tf); // the chevron turns over as the flyout opens, and back
-        let cc = cell(l.apps.0, sc(24));
+        let cc = cell(crate::buttons::tray_side::tray_cell(&l, 0), sc(24));
         let chev_s = tray_grid::glyph_px_for_dpi(display_scale(), tray_grid::metrics().chevron_half());
         chevron(dc, (cc.left + cc.right) / 2, mid, chev_s, if at_top() { 180.0 } else { 0.0 } + 180.0 * turn, mix(icon_ink(), pal().accent, turn));
     }
@@ -221,7 +223,7 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
     TAPPS.with_borrow(|t| {
         for (k, &ix) in bar.iter().enumerate() {
             let (id, ti) = (k + 1, &t[ix]);
-            let x = l.apps.0 + tray::tray_slot(k, has_chevron) as i32 * sc(24);
+            let x = crate::buttons::tray_side::tray_cell(&l, tray::tray_slot(k, has_chevron));
             glow(dc, TAPP + id as i32, hot == TAPP + id as i32, cell(x, sc(24)), pal().bg, pal().hover, sc(8));
             if !ti.icon.is_null() {
                 let r = tray::main_icon_bounds(cr, x);
@@ -235,7 +237,8 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
     draw_widgets(dc, &l, top, bot, alpha);
     if !lent {
         argus::place_tray(l.sys.0, l.sys.1, top, bot); // the tray stand-in Argus measures its strip's place from
-        tray::note_notify_span(argus::tray_start(l.apps.0, l.wid.0, l.sys.0), l.clock.1, cr.right, false);
+        let (notify_left, notify_right) = if crate::buttons::tray_side::enabled() { (l.clock.0, l.apps.1.max(l.wid.1)) } else { (argus::tray_start(l.apps.0, l.wid.0, l.sys.0), l.clock.1) };
+        tray::note_notify_span(notify_left, notify_right, cr.right, false);
     }
     // system group: language on its own, then one pill for wifi + volume + battery (like Windows 11: they open one panel)
     paint_power(dc, &l, hot, f_glyph, |s, len| RECT { left: s, top, right: s + len, bottom: bot });
@@ -254,7 +257,7 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
     // The show-desktop strip at the bar's right end: layout() reserves sc(showdesk_w()) right of the clock, and hit()
     // sends a click there to SHOWDESK (#87's sliver; Windows 7 has it always, other styles opt in via Opt::ShowDeskButton).
     if showdesk_strip() {
-        let sd = RECT { left: l.showdesk_x, top, right: cr.right, bottom: bot };
+        let sd = if crate::buttons::tray_side::enabled() { RECT { left: 0, top, right: l.clock.0, bottom: bot } } else { RECT { left: l.showdesk_x, top, right: cr.right, bottom: bot } };
         let t = hv(SHOWDESK, hot == SHOWDESK);
         let p = pal();
         if t > 0.01 {

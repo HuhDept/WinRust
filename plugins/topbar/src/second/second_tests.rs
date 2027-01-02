@@ -1,6 +1,22 @@
 use super::*;
 use super::layout::*;
 use super::layout::clock_w;
+
+#[test]
+fn tray_side_reversal_keeps_secondary_clock_outermost_and_hits_visible_cells() {
+    let mut side = Side::new(true, true, 2, 100, 28).with_widgets(60);
+    side.left = true;
+    assert_eq!(side.clock_span(1200), (6, 100));
+    assert_eq!(side.hit(1200, 10), Some(CLOCK));
+    assert_eq!(side.hit(1200, side.tray_x(1200, 0) + 14), Some(CHEV));
+    for k in 0..2 { assert_eq!(side.hit(1200, side.tray_x(1200, k + 1) + 14), Some(TAPP + k as i32)); }
+    assert_eq!(side.widgets_x(1200), 184);
+    assert_eq!(side.hit(1200, 220), Some(NONE));
+    assert_eq!(side.hit(1200, 600), None);
+    side.clock = false; side.clock_w = 0;
+    assert_eq!(side.tray_x(1200, 2), 0);
+    assert_ne!(side.hit(1200, 10), Some(CLOCK));
+}
 use crate::fit::side_slots;
 use super::tray_prefs::{kept, customize};
 

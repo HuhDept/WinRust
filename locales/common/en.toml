@@ -293,3 +293,5 @@
 "common_lib.ctx_send_to" = "Send to"
 "common_lib.ctx_paste" = "Paste"
 "common_lib.ctx_more_actions" = "More actions"
+"common.segmented_taskbar" = "Segmented taskbar"
+"common.system_tray_on_the_left" = "System tray on the left"

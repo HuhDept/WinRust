@@ -246,6 +246,8 @@ pub(super) fn rows_for(view: super::cards::TopbarView) -> Vec<Row> {
             v.extend([
                 sw_h::<5>(tr!("rust_settings.shrink_bar_to_fit_icons"),
                     tr!("rust_settings.dock_style_width_instead_of_spanning_the")),
+                sw::<103>(tr!("common.segmented_taskbar")),
+                sw::<119>(tr!("common.system_tray_on_the_left")),
                 ch::<9>(tr!("rust_settings.space_between_icons")),
                 ch_h::<12>(tr!("rust_settings.bar_text_size"),
                     tr!("rust_settings.clock_window_titles_and_widgets")),

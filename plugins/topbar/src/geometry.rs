@@ -87,12 +87,13 @@ pub(super) unsafe fn bar_x_w() -> (i32, i32) {
 
 /// Width of the floating dock on a monitor `cx` wide, for the buttons in effect: three fifths of it, or its contents.
 pub(super) unsafe fn dock_w(cx: i32) -> i32 {
-    fit::dock_width(cx, (cx * 3 / 5).max(sc(720)), fit_content_w(), sc(720), sc(240))
+    let default_w = fit::dock_span(cx, (cx * 3 / 5).max(sc(720)), opt(Opt::Segments) != 0, sc(8));
+    fit::dock_width(cx, default_w, fit_content_w(), sc(720), sc(240))
 }
 
 /// Natural width needed by the current buttons and the controls to their right.
 pub(super) unsafe fn fit_content_w() -> Option<i32> {
-    if !fit::keep_natural_widths(opt(Opt::FitContent) != 0, floating_bar()) || vert() {
+    if !fit_mode() {
         return None;
     }
     let (_, icon_slot, label_max) = bar_button_limits();

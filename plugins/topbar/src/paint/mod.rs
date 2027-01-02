@@ -19,6 +19,8 @@ mod icons;
 mod logo;
 mod scaled;
 mod scope;
+mod segments;
+pub(crate) use segments::{apply_to as segment_bar, clear as clear_segments, reset as reset_segments};
 mod side_clock;
 mod side_clock_rot;
 pub(crate) mod start_icon;

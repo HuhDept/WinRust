@@ -6,6 +6,7 @@ use super::layout::*;
 
 pub(super) unsafe fn paint(hwnd: HWND) {
     if use_dock(hwnd) {
+        crate::paint::clear_segments(hwnd);
         return dock::paint(hwnd);
     }
     let mut ps: PAINTSTRUCT = zeroed();
@@ -16,6 +17,7 @@ pub(super) unsafe fn paint(hwnd: HWND) {
         EndPaint(hwnd, &ps);
         return;
     }
+    super::segments::apply(hwnd, cr);
     let alpha = bar_alpha_for(hwnd);
     let per_pixel = alpha < 255;
     let dib = per_pixel || crate::dim::enabled();
@@ -169,7 +171,8 @@ unsafe fn paint_horiz(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u
     }
 
     if side.clock {
-        let cb = RECT { left: cr.right - side.clock_w, top, right: cr.right - sc(6), bottom: bot };
+        let (left, right) = side.clock_span(cr.right);
+        let cb = RECT { left, top, right, bottom: bot };
         glow(dc, CLOCK, hot == CLOCK, cb, pal().bg, tray::hover::color(), sc(8));
         let (tm, dt) = clock_texts();
         SelectObject(dc, f_bold);

@@ -228,7 +228,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                     v.push((r(20, start_top(), cw - 20, start_top() + 52), Act::Store));
                 }
                 if crate::mac() {
-                    v.push((r(12, h - 54, (cw - 16 - power_order().len() as i32 * 44 - 12).min(12 + 220), h - 10), Act::Settings("ms-settings:yourinfo"))); // who is signed in
+                    v.push((r(12 + start_settings::offset(), h - 54, (cw - 16 - power_order().len() as i32 * 44 - 12).min(12 + 220), h - 10), Act::Settings("ms-settings:yourinfo"))); // who is signed in
                 }
                 if links_on() {
                     let top = fav_y() + fav_h() + LINK_PAD;
@@ -273,6 +273,7 @@ pub(super) fn rects(k: Kind) -> Vec<(RECT, Act)> {
                         }
                     }
                 }
+            v.extend(start_settings::rect(w, h).map(|rc| (rc, Act::BarSettings)));
             v
         }
     }

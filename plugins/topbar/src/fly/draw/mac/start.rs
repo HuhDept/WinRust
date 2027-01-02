@@ -183,6 +183,7 @@ pub(in crate::fly::draw) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn 
     SelectObject(dc, f_small);
     let note = NOTE.with_borrow(|n| n.clone());
     let hint = match CONFIRM.get() {
+        _ if hot(Act::BarSettings) => start_settings::label(),
         2 if update => tr!("topbar.click_again_to_update_and_restart").to_string(),
         3 if update => tr!("topbar.click_again_to_update_and_shut_down").to_string(),
         2 => tr!("topbar.click_again_to_restart").to_string(),
@@ -205,7 +206,7 @@ pub(in crate::fly::draw) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn 
         if let Some((rc, a)) = me {
             crate::mac::wash(dc, rc, if hot(a) { 0.08 } else { 0.0 }, sc(12));
         }
-        let (ax, ay, d) = (sc(20), sc(h - 32) - sc(14), sc(28));
+        let (ax, ay, d) = (sc(20 + start_settings::offset()), sc(h - 32) - sc(14), sc(28));
         if !crate::mac::draw_avatar(dc, ax as f32, ay as f32, d as f32) {
             crate::mac::fill_round(dc, ax as f32, ay as f32, d as f32, d as f32, d as f32 / 2.0, pal().text, 0.12);
             SelectObject(dc, f_gs);
@@ -215,7 +216,7 @@ pub(in crate::fly::draw) unsafe fn mac_start(dc: HDC, w: i32, h: i32, hot: &dyn 
     SelectObject(dc, if named { f_txt } else { f_small });
     let who = if named { i18n::account::display_name().to_string() } else { hint };
     // Hide the avatar while a power hint or confirmation is shown so long translations fit without truncation.
-    text(dc, &who, r(if named { 58 } else { 20 }, h - 52, w - 16 - 44 * power_order().len() as i32 - 8, h - 12), if named { pal().text } else { pal().dim }, DT_LEFT | DT_END_ELLIPSIS);
+    text(dc, &who, r((if named { 58 } else { 20 }) + start_settings::offset(), h - 52, w - 16 - 44 * power_order().len() as i32 - 8, h - 12), if named { pal().text } else { pal().dim }, DT_LEFT | DT_END_ELLIPSIS);
 }
 
 /// The menu rows of the macOS style: plain text on the glass; the row under the pointer filled in the system blue with

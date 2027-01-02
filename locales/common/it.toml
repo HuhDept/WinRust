@@ -294,3 +294,5 @@
 "common_lib.ctx_send_to" = "Invia a"
 "common_lib.ctx_paste" = "Incolla"
 "common_lib.ctx_more_actions" = "Altre azioni"
+"common.segmented_taskbar" = "Barra delle applicazioni segmentata"
+"common.system_tray_on_the_left" = "Area di notifica a sinistra"

@@ -39,6 +39,7 @@ mod panel;
 mod panel_keys;
 mod pos;
 mod start_bar;
+mod start_settings;
 mod state;
 mod sync;
 mod wheel;
@@ -142,6 +143,7 @@ enum Act {
     NetOff(usize), Portal, // Disconnect of network i, or captive-portal sign-in link
     Ctx(u8), // an item of the Wi-Fi panel's right-click menu
     Settings(&'static str),
+    BarSettings, // reachable from Start while segmented bars have no full-width background
     Menu(u8),
     MenuClose(u8), // the × of a closable menu row
     MenuHead, // the menu's header when the caller gave it an action (#713)

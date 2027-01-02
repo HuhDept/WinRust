@@ -229,6 +229,7 @@ pub(crate) unsafe fn sync() {
                 apply_opacity(w);
                 let b = real_bar_extra(m, panel, edge, &want_extra);
                 SetWindowPos(w, HWND_TOPMOST, b[0], b[1], b[2] - b[0], b[3] - b[1], SWP_NOACTIVATE | SWP_NOZORDER);
+                super::segments::refresh(w);
                 if crate::placement::explorer_appbar::enabled() {
                     let s = if i18n::style::autohide() { 0 } else { workarea::strip_on_edge(m, b, panel.edge) };
                     let ok = if s > 0 { crate::placement::explorer_appbar::sync_bar(w, CALLBACK, m, panel.edge, s).is_some() } else { crate::placement::explorer_appbar::remove(w) };
@@ -249,6 +250,8 @@ pub(crate) unsafe fn sync() {
             let (px, py) = if pill::floats() { dock_anim::sync_home(w, b, m[3], IsWindowVisible(w) != 0) } else { (b[0], b[1]) };
             SetWindowPos(w, HWND_TOPMOST, px, py, b[2] - b[0], b[3] - b[1], SWP_NOACTIVATE | z);
             crate::placement::round_dock(w, b[2] - b[0], b[3] - b[1]);
+            if opt(Opt::Segments) != 0 && !vert() && !crate::mac_dock() { crate::paint::reset_segments(w); }
+            super::segments::refresh(w);
             let s = strip(m, b, edge);
             let skip_spi = if crate::placement::explorer_appbar::enabled() {
                 if s > 0 { crate::placement::explorer_appbar::sync_bar(w, CALLBACK, m, edge, s).is_some() } else { crate::placement::explorer_appbar::remove(w) }
@@ -365,7 +368,7 @@ pub(crate) unsafe fn update(main: HWND) {
 }
 
 pub(crate) unsafe fn invalidate() {
-    for (w, _) in bars() { InvalidateRect(w, null(), 0); }
+    for (w, _) in bars() { super::segments::refresh(w); InvalidateRect(w, null(), 0); }
 }
 
 /// A widget's text changed: the bars and docks that show them are painted again.

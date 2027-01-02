@@ -205,7 +205,11 @@ pub(super) unsafe fn place_at_bar(k: Kind, bar_hwnd: HWND, bar: RECT, top: bool)
     // not `opens_at_left`: these bars keep Start with the other buttons when the main one has it alone in the corner
     let start_left = crate::mac_dock() || i18n::style::align_left();
     let start_y = if k == Kind::Start && edge.is_vert() { crate::second::start_y(bar_hwnd) } else { None };
-    let (x, y) = crate::second::panel_pos(k == Kind::Start, mon, br, w, h, start_left, start_y, sc(8), edge);
+    let (mut x, y) = crate::second::panel_pos(k == Kind::Start, mon, br, w, h, start_left, start_y, sc(8), edge);
+    if opt(Opt::TrayLeft) != 0 && !edge.is_vert() && !crate::mac_dock() && k != Kind::Menu {
+        x = if k == Kind::Start { if start_left { bar.right - w - sc(8) } else { x } } else { bar.left + sc(8) };
+        if let Some(m) = mon { x = x.min(m[2] - w - sc(8)).max(m[0] + sc(8)); }
+    }
     FIN.set((x, y));
     FIN_TOP.set(top);
     settle(k, x, y, w, h);

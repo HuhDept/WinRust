@@ -16,9 +16,13 @@ pub(crate) const fn content_width(
     left + buttons + right
 }
 
-/// Floating bars and explicit content-fit mode keep controls at their natural widths.
-pub(crate) const fn keep_natural_widths(content_fit: bool, floating_bar: bool) -> bool {
-    content_fit || floating_bar
+/// Segmented floating bars leave room between groups unless content-fit is explicitly selected.
+pub(crate) const fn keep_natural_widths(content_fit: bool, floating_bar: bool, segmented: bool) -> bool {
+    content_fit || (floating_bar && !segmented)
+}
+
+pub(crate) fn dock_span(screen_w: i32, default_w: i32, segmented: bool, inset: i32) -> i32 {
+    if segmented { (screen_w - 2 * inset).max(0) } else { default_w }
 }
 
 /// Width of one compact (icon-only) button: the icon plus its air on both sides, the same number `layout()` draws as
@@ -164,6 +168,20 @@ pub(crate) const fn dock_cell(apps_n: i32, room: i32, cell: i32, min_cell: i32) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn segmented_floating_docks_leave_room_unless_content_fit_is_explicit() {
+        for scale in [1, 2, 3] {
+            let screen = 1920 * scale;
+            let span = dock_span(screen, 1152 * scale, true, 8 * scale);
+            assert_eq!(span, screen - 16 * scale);
+            assert!(!keep_natural_widths(false, true, true));
+            assert_eq!(dock_width(screen, span, None, 720 * scale, 240 * scale), span);
+            assert!(keep_natural_widths(true, true, true));
+            assert_eq!(dock_width(screen, span, Some(800 * scale), 720 * scale, 240 * scale), 800 * scale);
+            assert_eq!(dock_span(screen, 1152 * scale, false, 8 * scale), 1152 * scale);
+        }
+    }
 
     #[test]
     fn a_titled_side_bar_is_a_list_at_every_bar_size() {

@@ -162,7 +162,7 @@ pub(crate) fn side_titles() -> bool {
 }
 
 pub(super) fn fit_mode() -> bool {
-    fit::keep_natural_widths(opt(Opt::FitContent) != 0, floating_bar()) && !vert()
+    fit::keep_natural_widths(opt(Opt::FitContent) != 0, floating_bar(), opt(Opt::Segments) != 0) && !vert()
 }
 
 pub(crate) unsafe fn win_title(w: HWND) -> String {
@@ -186,6 +186,9 @@ pub(crate) fn set_opt(o: Opt, v: u32) {
         return;
     }
     opt_vals()[o as usize].store(v, Relaxed);
+    if v != 0 {
+        match o { Opt::Segments => set_opt(Opt::FitContent, 0), Opt::FitContent => set_opt(Opt::Segments, 0), _ => {} }
+    }
     if matches!(o, Opt::Attention | Opt::Win10Buttons) {
         let bar = BAR.load(Relaxed) as HWND;
         if !bar.is_null() { unsafe { PostMessageW(bar, ATTENTION_CHANGED, 0, 0); } }

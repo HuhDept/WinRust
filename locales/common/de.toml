@@ -293,3 +293,5 @@
 "common_lib.ctx_send_to" = "Senden an"
 "common_lib.ctx_paste" = "Einfügen"
 "common_lib.ctx_more_actions" = "Weitere Aktionen"
+"common.segmented_taskbar" = "Segmentierte Taskleiste"
+"common.system_tray_on_the_left" = "Infobereich links"
