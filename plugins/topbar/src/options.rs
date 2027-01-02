@@ -271,6 +271,12 @@ pub(super) fn stamp(name: &str) {
     RECENT_GEN.fetch_add(1, Relaxed);
 }
 
+/// Whether a foreground executable path should be recorded in `topbar-recent.txt` (excludes Windows' native
+/// Start/Search hosts so a leaked Start flyout never appears as a recently used app, #5205).
+pub(crate) fn should_stamp_front_exe(exe: &str) -> bool {
+    !exe.is_empty() && !crate::run::is_stock_start_exe(exe)
+}
+
 /// The app in front counts as used now, however it was started (the macOS style's recent apps). Once a second: only
 /// a change of the window in front does any work.
 pub(super) unsafe fn note_front() {
@@ -288,7 +294,7 @@ pub(super) unsafe fn note_front() {
         return; // the bar's own panels
     }
     let exe = exe_of(w);
-    if !exe.is_empty() {
+    if should_stamp_front_exe(&exe) {
         stamp(&mac::real_name(&exe, w, "").to_lowercase());
     }
 }
@@ -354,5 +360,13 @@ mod tests {
         assert_eq!(resolve_island_rest(None, Some(0), Some(1)), ISLAND_REST_PILL);
         assert_eq!(resolve_island_rest(None, Some(0), None), ISLAND_REST_LINE);
         assert_eq!(resolve_island_rest(None, None, None), ISLAND_REST_LINE);
+    }
+
+    #[test]
+    fn recent_front_excludes_native_start_and_search_hosts() {
+        assert!(!should_stamp_front_exe(""));
+        assert!(!should_stamp_front_exe(r"C:\Windows\SystemApps\Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy\StartMenuExperienceHost.exe"));
+        assert!(!should_stamp_front_exe(r"C:\Windows\SystemApps\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\SearchHost.exe"));
+        assert!(should_stamp_front_exe(r"C:\Windows\System32\notepad.exe"));
     }
 }

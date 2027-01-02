@@ -56,6 +56,16 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         if wp == HSHELL_APPCOMMAND as usize && !EXPLORER_UP.load(Relaxed) {
             return handle_appcommand(hwnd, appcommand_of(lp)) as isize;
         }
+        if wp == HSHELL_TASKMAN as usize {
+            match crate::run::start_key::on_tasklist(EXPLORER_UP.load(Relaxed)) {
+                crate::run::start_key::TasklistAction::Pass => return 0,
+                crate::run::start_key::TasklistAction::Swallow => return 1,
+                crate::run::start_key::TasklistAction::OpenAndSwallow => {
+                    crate::run::start_key::post_start();
+                    return 1;
+                }
+            }
+        }
         let w = lp as HWND;
         match wp {
             0x8006 => {
@@ -121,9 +131,20 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             if all { crate::second::raise(); }
         }
         WIN_START => {
+            crate::run::start_key::note_start_handled();
             // wp 1: the program chosen for Start did not start
             if wp == 1 || !start_program::open_chosen() { fly::toggle(fly::Kind::Start) }
             dim::wake(hwnd);
+        }
+        WM_SYSCOMMAND if (wp & 0xFFF0) == SC_TASKLIST as usize => {
+            match crate::run::start_key::on_tasklist(EXPLORER_UP.load(Relaxed)) {
+                crate::run::start_key::TasklistAction::Pass => return DefWindowProcW(hwnd, msg, wp, lp),
+                crate::run::start_key::TasklistAction::Swallow => return 0,
+                crate::run::start_key::TasklistAction::OpenAndSwallow => {
+                    crate::run::start_key::post_start();
+                    return 0;
+                }
+            }
         }
         ALT_TAB => { dim::wake(hwnd); alt_tab(wp == 1, lp == 1); }
         WIN_TAB => {

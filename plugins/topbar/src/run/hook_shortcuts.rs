@@ -343,7 +343,7 @@ pub(super) unsafe fn handle_shortcuts(k: &KBDLLHOOKSTRUCT, down0: bool, lower_il
     if ctrl_esc_start(&sc::cached_table(), cur, k.vkCode) {
         if first_press(&WIN_HELD, k.vkCode, down0) {
             queue_mask(0); // our own input: Start may take the focus, as after Win
-            PostMessageW(BAR.load(Relaxed) as HWND, WIN_START, 0, 0);
+            start_key::post_start();
         }
         return true;
     }

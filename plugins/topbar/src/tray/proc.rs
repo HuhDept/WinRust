@@ -202,6 +202,16 @@ pub(crate) unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wp: WPARAM,
         }
         return 0;
     }
+    if msg == WM_SYSCOMMAND && (wp & 0xFFF0) == SC_TASKLIST as usize {
+        match crate::run::start_key::on_tasklist(EXPLORER_UP.load(Relaxed)) {
+            crate::run::start_key::TasklistAction::Pass => {}
+            crate::run::start_key::TasklistAction::Swallow => return 0,
+            crate::run::start_key::TasklistAction::OpenAndSwallow => {
+                crate::run::start_key::post_start();
+                return 0;
+            }
+        }
+    }
     DefWindowProcW(hwnd, msg, wp, lp)
 }
 

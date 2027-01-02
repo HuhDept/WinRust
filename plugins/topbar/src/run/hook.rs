@@ -117,6 +117,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                 // A press swallowed locally can end here. Leaving its bit set would swallow later keys, even Scroll Lock.
                 if !down0 && win_bit != 0 {
                     SWALLOWED_WIN.fetch_and(!win_bit, Relaxed);
+                    UNSTICK_WIN.fetch_and(!win_bit, Relaxed);
                 }
                 let r = CallNextHookEx(null_mut(), n, w, l);
                 let (alone, start) = remote_win(r != 0, win_bit != 0, down0, next_win == prev_win, WIN_ALONE.load(Relaxed));
@@ -222,6 +223,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                     if !already_down {
                         // Clear any stale bit left behind by Win+L switching straight to the Secure Desktop.
                         SWALLOWED_WIN.fetch_and(!win_bit, Relaxed);
+                        UNSTICK_WIN.fetch_and(!win_bit, Relaxed);
                         WIN_ALONE.store(!modified_win, Relaxed);
                         CHORD_NEEDS_E8.store(false, Relaxed);
                         WIN_SESSION.fetch_add(1, Relaxed);
@@ -229,60 +231,66 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                     if SWALLOWED_WIN.load(Relaxed) & win_bit != 0 {
                         return 1;
                     }
-                    // a protected game blocks SendInput: then no 0xE8 can keep the stock Start shut, so Win is swallowed
-                    // while Explorer is running, unless Windows already holds this Win key stuck down (#3152, #3941)
+                    // When SendInput is blocked (elevated/protected foreground), 0xE8 cannot mask Win on release:
+                    // pair DOWN + UP swallows unless Windows already holds this Win key stuck down (#3152, #5205).
                     let explorer_up = EXPLORER_UP.load(Relaxed);
-                    if should_probe_win(FULLSCREEN.load(Relaxed), SENDINPUT_BLOCKED.load(Relaxed), already_down, explorer_up) {
-                        let blocked = SENDINPUT_BLOCKED.load(Relaxed);
-                        if should_swallow_win_down(blocked, GetAsyncKeyState(k.vkCode as i32) < 0, explorer_up) {
+                    let fullscreen = FULLSCREEN.load(Relaxed);
+                    let blocked = SENDINPUT_BLOCKED.load(Relaxed);
+                    if should_probe_win(fullscreen, blocked, already_down, explorer_up) {
+                        let sys_down = GetAsyncKeyState(k.vkCode as i32) < 0;
+                        if should_swallow_win_down(blocked, sys_down, explorer_up, fullscreen) {
                             SWALLOWED_WIN.fetch_or(win_bit, Relaxed);
                             return 1;
                         }
-                        if !blocked {
+                        if blocked && sys_down {
+                            UNSTICK_WIN.fetch_or(win_bit, Relaxed);
+                        } else if !blocked {
                             queue_mask(PROBE_TAG);
                         }
                     }
-                } else if SWALLOWED_WIN.fetch_and(!win_bit, Relaxed) & win_bit != 0 {
-                    if WIN_ALONE.swap(false, Relaxed)
-                        && lone_win_up_action(true, false, EXPLORER_UP.load(Relaxed), FULLSCREEN.load(Relaxed), false) != WinUpAction::Pass
-                    {
-                        note_suppress(false);
-                        start_key::release();
-                    }
-                    CHORD_NEEDS_E8.store(false, Relaxed);
-                    return 1;
-                } else if WIN_ALONE.swap(false, Relaxed) {
-                    // A lone Win *release* is what opens Windows' own Start. Swallow the real release and hand the shell
-                    // an E8 and then a synthetic Win-up when kb-synth can send; if SendInput is blocked on a normal desktop
-                    // (e.g. elevated foreground window), still swallow the orphan release and open our Start instead of
-                    // leaking it to Explorer. Fullscreen games keep the pass-through exception when SendInput is blocked.
-                    let explorer_up = EXPLORER_UP.load(Relaxed);
-                    let fullscreen = FULLSCREEN.load(Relaxed);
-                    let queued = queue_release(k.vkCode as u16, true);
-                    match lone_win_up_action(false, queued, explorer_up, fullscreen, false) {
-                        WinUpAction::OpenAndSwallow => {
-                            note_suppress(queued);
+                } else {
+                    let unstick = UNSTICK_WIN.fetch_and(!win_bit, Relaxed) & win_bit != 0;
+                    if SWALLOWED_WIN.fetch_and(!win_bit, Relaxed) & win_bit != 0 {
+                        if WIN_ALONE.swap(false, Relaxed)
+                            && lone_win_up_action(true, false, FULLSCREEN.load(Relaxed), false, false) != WinUpAction::Pass
+                        {
+                            note_suppress(false);
                             start_key::release();
+                        }
+                        CHORD_NEEDS_E8.store(false, Relaxed);
+                        return 1;
+                    } else if WIN_ALONE.swap(false, Relaxed) {
+                        // A lone Win *release* is what opens Windows' own Start. Swallow the real release ONLY when
+                        // WM_KEYDOWN was swallowed above or kb-synth queued [0xE8, Win-up]; never swallow an unpaired
+                        // hardware WM_KEYUP, which would leave VK_LWIN/VK_RWIN stuck down in win32k (#3152, #5205).
+                        let fullscreen = FULLSCREEN.load(Relaxed);
+                        let queued = !unstick && queue_release(k.vkCode as u16, true);
+                        match lone_win_up_action(false, queued, fullscreen, false, unstick) {
+                            WinUpAction::OpenAndSwallow => {
+                                note_suppress(queued);
+                                start_key::release();
+                                return 1;
+                            }
+                            WinUpAction::OpenAndPass => {
+                                note_suppress(false);
+                                start_key::release();
+                            }
+                            WinUpAction::Pass => {
+                                note_suppress(false);
+                                start_key::note_release_passed();
+                            }
+                        }
+                    } else if chord_needs_masked_release(
+                        CHORD_NEEDS_E8.swap(false, Relaxed),
+                        WIN_SESSION.load(Relaxed),
+                        WIN_MASKED_SESSION.load(Relaxed),
+                    ) {
+                        // If a chord's 0xE8 has not landed yet (or failed while a protected window had focus), mask atomically.
+                        if queue_release(k.vkCode as u16, true) {
                             return 1;
                         }
-                        WinUpAction::OpenAndPass => {
-                            note_suppress(queued);
-                            start_key::release();
-                        }
-                        WinUpAction::Pass => {
-                            note_suppress(false);
-                        }
+                        note_suppress(false);
                     }
-                } else if chord_needs_masked_release(
-                    CHORD_NEEDS_E8.swap(false, Relaxed),
-                    WIN_SESSION.load(Relaxed),
-                    WIN_MASKED_SESSION.load(Relaxed),
-                ) {
-                    // If a chord's 0xE8 has not landed yet (or failed while a protected window had focus), mask atomically.
-                    if queue_release(k.vkCode as u16, true) {
-                        return 1;
-                    }
-                    note_suppress(false);
                 }
             } else if down {
                 WIN_ALONE.store(false, Relaxed); // Win+something else: a shortcut, not a Start press
