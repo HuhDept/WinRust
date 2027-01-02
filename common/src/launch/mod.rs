@@ -29,7 +29,7 @@ mod url;
 pub use as_user::{as_user, user_profile, with_user_rights};
 pub use env::{refresh_env, system_modules, trust_env};
 pub use job::{leave_job, uac_disabled};
-pub use lnk::{shortcut_arguments, shortcut_target};
+pub use lnk::{ansi, shortcut_arguments, shortcut_target};
 pub use manifest::{highest_available_exe, manifest_wants_ui_access, ui_access_exe};
 pub use paths::{desktop_dir, downloads_dir, file_command_lines, is_program, program_data_dir, program_files_dir, program_files_x86_dir, quoted_arg, system32_dir, system_program, syswow64_dir, windows_dir};
 pub use session::{all_session_donors_elevated, has_session_user_token};

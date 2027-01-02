@@ -82,7 +82,7 @@ fn string_data(bytes: &[u8], field: u32) -> Option<String> {
 }
 
 /// An ANSI string in the system code page (shortcuts without IsUnicode).
-fn ansi(raw: &[u8]) -> String {
+pub fn ansi(raw: &[u8]) -> String {
     use windows_sys::Win32::Globalization::{CP_ACP, MultiByteToWideChar};
     let n = unsafe { MultiByteToWideChar(CP_ACP, 0, raw.as_ptr(), raw.len() as i32, std::ptr::null_mut(), 0) };
     if n <= 0 { return String::from_utf8_lossy(raw).into_owned(); }
