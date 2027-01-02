@@ -179,6 +179,7 @@ pub(super) fn rows() -> Vec<Row> {
         toggle(tr!("topbar.hide_notifications_in_calendar"), crate::opt(Opt::CalNoNotifs) != 0, || flip(Opt::CalNoNotifs)),
         toggle(tr!("topbar.months_glide_in_the_calendar"), opt(Opt::CalJump) == 0, || flip(Opt::CalJump)),
     ]);
+    calendars::rows(&mut rows);
     rows
 }
 #[cfg(test)]

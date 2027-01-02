@@ -114,6 +114,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
                 reset_notes();
                 if cal_notifs_on() { crate::notif::opened(); }
                 crate::days::refresh();
+                crate::ics::refresh();
             }
             Kind::Start => {
                 phone::refresh();

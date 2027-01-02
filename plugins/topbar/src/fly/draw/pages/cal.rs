@@ -98,8 +98,15 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
             fill(dc, add, add_bg, sc(10)); // g() only paints while hovered, so the button itself is drawn first
             g(Act::RemAdd, add, add_bg, mix(card, pal().text, 0.16), sc(10));
             text(dc, tr!("topbar.add"), add, pal().accent, DT_CENTER);
-            for (i, rm) in rems.iter().enumerate() {
+            for (i, line) in rems.iter().enumerate() {
                 let top = ry + 74 + 30 * i as i32;
+                let rm = match line {
+                    rem_rows::Line::Rem(rm) => rm,
+                    rem_rows::Line::Event(at, title) => {
+                        event_line(dc, w, top, *at, title, f_gs, f_small);
+                        continue;
+                    }
+                };
                 fill(dc, rem_del(w, i as i32), mix(card, pal().text, 0.08), sc(13)); // the delete button, visible without hover
                 text(dc, &format!("{:02}:{:02}", rm.at.3, rm.at.4), side_r(w, 20, top, 64, top + 26), if crate::rem::missed(rm.at, crate::rem::now()) { WARN } else { pal().accent }, start);
                 let label = every_label(rm.every);
@@ -173,4 +180,19 @@ pub(in crate::fly::draw) unsafe fn paint_cal(dc: HDC, w: i32, f_txt: HFONT, f_sm
                 text(dc, msg, r(16, ny + 38, w - 16, ny + 66), pal().dim, DT_CENTER);
             }
         }
+}
+
+/// An event from a calendar by link: its time, or the calendar's glyph for one of the whole day. It has no button: it is only shown.
+unsafe fn event_line(dc: HDC, w: i32, top: i32, at: Option<i32>, title: &str, f_gs: HFONT, f_small: HFONT) {
+    let start = if cal_rtl() { DT_RIGHT } else { DT_LEFT };
+    let time = side_r(w, 20, top, 64, top + 26);
+    match at {
+        Some(m) => text(dc, &format!("{:02}:{:02}", m / 60, m % 60), time, pal().text, start),
+        None => {
+            SelectObject(dc, f_gs);
+            text(dc, "\u{E787}", time, pal().text, start);
+            SelectObject(dc, f_small);
+        }
+    }
+    text(dc, title, side_r(w, 66, top, w - 18, top + 26), pal().text, start | DT_END_ELLIPSIS);
 }

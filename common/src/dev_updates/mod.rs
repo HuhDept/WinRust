@@ -28,7 +28,7 @@ pub use discovery::{discover_latest, find_build_by_ids, parse_eligible_runs, pic
 pub use download::{VerifiedArtifact, download_and_verify, extract_verified_installer_to, inspect_installer_archive};
 pub use gcm::{AuthContext, AuthMode, CmdOutput, CmdRunner, GcmStatus, SystemCmdRunner, Token, active_credential_helpers, current_auth_context, detect_gcm, eval_auth_context, request_token};
 pub use manifest::{DEV_MANIFEST_MAGIC, DEV_RELEASE_BASE, DEV_UPDATE_PUBKEY, DevManifest, dev_asset_name, dev_key_configured, dev_manifest_sig_url, dev_manifest_url, dev_signing_configured, dev_versioned_asset_name, parse_dev_manifest_body};
-pub use public_http::{download_public_dev_asset, get_public_dev_bytes, is_allowed_dev_release_url};
+pub use public_http::{download_public_dev_asset, get_https, get_public_dev_bytes, is_allowed_dev_release_url};
 pub use winhttp::{WinHttpClient, is_allowed_redirect_host, parse_https_url, should_send_auth};
 
 pub const OFFICIAL_REPO: &str = "HuhDept/WinRust";

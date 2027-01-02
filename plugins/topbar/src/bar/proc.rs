@@ -181,6 +181,7 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
         SNIP if wp == 12 => unsaved_notice(hwnd, lp != 0),
         SNIP if wp == 1 && !prtsc_region() => screenshot_notice(hwnd, false),
         SNIP if wp == 3 => screenshot_notice(hwnd, true), // Alt: the window in front
+        SNIP if wp == 16 => settings::invalidate(), // a calendar was read: its name and state
         SNIP if wp == 4 => upload_notice(hwnd),
         SNIP if wp == 15 => uploading_notice(hwnd),
         SNIP if wp == 2 => clip_notice(hwnd),

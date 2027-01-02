@@ -19,6 +19,7 @@ The taskbar replacement. `main.rs` declares modules, Win+X tables, and `main`, w
 | `clip.rs` + `clip/` | Win+Shift+S: interactive snip overlay (`actions.rs`, `capture.rs`, `draw.rs`, `input.rs`, `ocr_input.rs`, `ocr_view.rs`, `paint_view.rs`, `text.rs`, `text_tool.rs`, `wnd.rs`), Region/Window/Full, inline annotations (Pen/Box/Ellipse/Arrow/Text/Blur/Redact), Pin, Edit, Save, interactive OCR selection/copy, Copy. Win+Shift+R opens it on Video: the selection is recorded by `rec.rs`. `topbar --clip [video]` opens it without a bar. |
 | `clip/ui.rs`, `clip/ocr_ui.rs` | Pure layout, hit-testing, OCR word selection/join, and geometry for the snip overlay (host-tested). |
 | `clock.rs` | clock texts, their settings, and the Discord badge. |
+| `ics/` | Events of calendars by their iCal link (Google Calendar and others) in the calendar flyout: `mod.rs`: the links (encrypted in `%LOCALAPPDATA%\WinRust\calendars.bin`), loading, the events of a day; `parse.rs`: the file and its time zones; `rule.rs`: the days of a repeating event; rows in the settings: `settings/calendars.rs` |
 | `days.rs` | Days off, moved working days and day names of the calendar flyout, from the user's `%APPDATA%\topbar-days.txt` (format: `docs/calendar-days.md`) |
 | `dim/` | optional idle taskbar dimming (`mod.rs`, `state.rs`): smoothstep fade after mouse leaves, reveal on hover/keys/flyouts/menus, paused under fullscreen |
 | `discord.rs` | Discord's unread count, read from its window title ("(3) Discord \| Friends"). Under Explorer the app's own ove |

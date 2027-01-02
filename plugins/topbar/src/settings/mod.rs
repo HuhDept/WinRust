@@ -103,6 +103,7 @@ const GLIDE_TIMER: usize = 3;
 
 pub(crate) mod clock_format;
 mod about;
+mod calendars;
 mod dialogs;
 mod draw;
 mod draw_rows;
