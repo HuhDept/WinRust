@@ -86,7 +86,7 @@ unsafe fn icon_bottom_pixel(icon: HICON) -> Option<u32> {
     out
 }
 
-unsafe fn owned_argb(bgra: u32) -> Rc<OwnedIcon> {
+unsafe fn owned_argb(bgra: u32) -> Arc<OwnedIcon> {
     OwnedIcon::from_owned(make_argb_icon(bgra)).unwrap()
 }
 
@@ -308,13 +308,48 @@ fn real_itaskbarlist3_imagelist_and_destroyed_icons_work_on_isolated_desktop() {
         }
 
         let to_hwnd = |h: HWND| windows::Win32::Foundation::HWND(h);
-        // The caller can destroy its overlay as soon as the COM call returns.
+        let drain = || {
+            let mut msg: MSG = zeroed();
+            while PeekMessageW(&mut msg, tray, 0, 0, PM_REMOVE) != 0 { DispatchMessageW(&msg); }
+        };
+        // A separate COM client destroys its icons while this UI thread is not pumping.
+        // The old 150 ms relay lost both updates by the time the UI resumed.
         use windows::Win32::UI::{Shell::TBPF_NORMAL, WindowsAndMessaging::HICON as WinIcon};
-        let overlay = make_argb_icon(0xFF33_66AA);
-        tbl.SetOverlayIcon(to_hwnd(discord), WinIcon(overlay), windows::core::w!("test")).unwrap();
-        DestroyIcon(overlay);
+        let (desktop, target) = (desk as usize, discord as usize);
+        let (sent, received) = std::sync::mpsc::channel();
+        let client = std::thread::spawn(move || {
+            assert_ne!(SetThreadDesktop(desktop as _), 0);
+            CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().unwrap();
+            let list: ITaskbarList3 = CoCreateInstance(&TaskbarList, None, CLSCTX_INPROC_SERVER).unwrap();
+            list.HrInit().unwrap();
+            let w = windows::Win32::Foundation::HWND(target as _);
+            let overlay = make_argb_icon(0xFF33_66AA);
+            list.SetOverlayIcon(w, WinIcon(overlay), windows::core::w!("test")).unwrap();
+            DestroyIcon(overlay);
+            let mute = make_argb_icon(0xFF44_88FF);
+            let mut button: THUMBBUTTON = zeroed();
+            button.dwMask = THUMBBUTTONMASK((THB_ICON | THB_FLAGS) as i32);
+            button.iId = 1;
+            button.hIcon = WinIcon(mute);
+            list.ThumbBarAddButtons(w, &[button]).unwrap();
+            DestroyIcon(mute);
+            button.dwMask = THUMBBUTTONMASK(THB_FLAGS as i32);
+            button.dwFlags = THUMBBUTTONFLAGS(THBF_DISABLED as i32);
+            list.ThumbBarUpdateButtons(w, &[button]).unwrap();
+            sent.send(()).unwrap();
+            drop(list);
+            CoUninitialize();
+        });
+        received.recv_timeout(std::time::Duration::from_secs(8)).expect("client waited for the UI");
+        drain();
+        client.join().unwrap();
         assert_eq!(icon_bottom_pixel(crate::overlay_for(&[discord])), Some(0xFF33_66AA));
+        let d_got = buttons_of(discord);
+        assert_eq!(d_got.len(), 1);
+        assert!(!d_got[0].enabled());
+        assert_eq!(icon_bottom_pixel(d_got[0].icon.handle()), Some(0xFF44_88FF));
         tbl.SetOverlayIcon(to_hwnd(discord), WinIcon::default(), windows::core::PCWSTR::null()).unwrap();
+        drain();
         assert!(crate::overlay_for(&[discord]).is_null());
 
         // Progress carries only scalar values. Both posts must reach the original
@@ -350,6 +385,7 @@ fn real_itaskbarlist3_imagelist_and_destroyed_icons_work_on_isolated_desktop() {
             b.dwFlags = THUMBBUTTONFLAGS(0);
         }
         tbl.ThumbBarAddButtons(to_hwnd(spotify), &s_btns).expect("ThumbBarAddButtons spotify");
+        drain();
         let got = buttons_of(spotify);
         assert_eq!(got.len(), 3);
         for (i, b) in got.iter().enumerate() {
@@ -361,30 +397,20 @@ fn real_itaskbarlist3_imagelist_and_destroyed_icons_work_on_isolated_desktop() {
         upd.iId = 101;
         upd.iBitmap = 3; // Pause
         tbl.ThumbBarUpdateButtons(to_hwnd(spotify), &[upd]).expect("ThumbBarUpdateButtons spotify");
+        drain();
         assert_eq!(icon_bottom_pixel(buttons_of(spotify)[1].icon.handle()), Some(palette[3]));
 
         // 2. Reverse order: ThumbBarAddButtons BEFORE ThumbBarSetImageList.
         tbl.ThumbBarAddButtons(to_hwnd(late_il), &s_btns[..1]).expect("ThumbBarAddButtons late_il");
+        drain();
         assert!(buttons_of(late_il).is_empty(), "no image list yet");
         assert_eq!(set_imagelist(late_il, himl), 0, "ThumbBarSetImageList late_il failed");
+        destroy(himl);
+        drain();
         assert_eq!(icon_bottom_pixel(buttons_of(late_il)[0].icon.handle()), Some(palette[0]));
-
-        // 3. Discord/Electron flow: THB_ICON with temporary HICON destroyed immediately after COM call.
-        let mute_icon = make_argb_icon(0xFF44_88FF);
-        let mut d_btn: THUMBBUTTON = zeroed();
-        d_btn.dwMask = THUMBBUTTONMASK((THB_ICON | THB_FLAGS) as i32);
-        d_btn.iId = 1;
-        d_btn.hIcon = windows::Win32::UI::WindowsAndMessaging::HICON(mute_icon);
-        d_btn.dwFlags = THUMBBUTTONFLAGS(0);
-        tbl.ThumbBarAddButtons(to_hwnd(discord), &[d_btn]).expect("ThumbBarAddButtons discord");
-        DestroyIcon(mute_icon);
-        let d_got = buttons_of(discord);
-        assert_eq!(d_got.len(), 1);
-        assert_eq!(icon_bottom_pixel(d_got[0].icon.handle()), Some(0xFF44_88FF));
 
         drop(tbl);
         CoUninitialize();
-        destroy(himl);
         DestroyWindow(spotify);
         DestroyWindow(discord);
         DestroyWindow(late_il);
