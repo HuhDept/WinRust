@@ -10,7 +10,7 @@ use windows::{
 use super::{
     fileop::item,
     menu::{MenuTarget, show_target},
-    menu_util::{MenuChoice, MenuHandler, MenuMessages, command_verb_offset, hide_shell_open_location, hide_shell_pins, hide_shell_start_pins, insert_extra_items, insert_selection_extras, is_plain_command, query_shell_menu_range},
+    menu_util::{MenuChoice, MenuHandler, MenuMessages, command_verb_offset, hide_shell_open_location, hide_shell_pins, hide_shell_start_pins, insert_folder_bg_extras, insert_selection_extras, is_plain_command, query_shell_menu_range},
 };
 
 pub(super) mod new_menu_client;
@@ -99,7 +99,7 @@ impl ContextMenus {
         self.hide_pins(menu, extra.iter().any(|(id, _)| *id == crate::MENU_PIN));
         unsafe {
             if at_bottom {
-                insert_extra_items(menu, extra, true);
+                insert_folder_bg_extras(menu, extra);
             } else {
                 insert_selection_extras(&self.primary, menu, extra);
             }
@@ -538,6 +538,28 @@ mod tests {
         assert!(count > 0, "expected Windows folder background menu items, got {count}");
         assert_eq!(after_extra, count + 2, "expected separator + extra item appended at bottom");
         assert_eq!(last_id, crate::MENU_BG_FULL);
+    }
+
+    #[test]
+    fn folder_bg_refresh_is_placed_at_top_like_classic_explorer() {
+        unsafe {
+            let menu = CreatePopupMenu().unwrap();
+            let existing = crate::w("Properties");
+            let _ = windows::Win32::UI::WindowsAndMessaging::AppendMenuW(
+                menu,
+                windows::Win32::UI::WindowsAndMessaging::MF_STRING,
+                1,
+                PCWSTR(existing.as_ptr()),
+            );
+            super::super::menu_util::insert_folder_bg_extras(
+                menu,
+                &[(crate::MENU_REFRESH, "Refresh"), (crate::MENU_BG_FULL, "Full")],
+            );
+            assert_eq!(GetMenuItemCount(Some(menu)), 5, "Refresh + sep + Properties + sep + Full");
+            assert_eq!(GetMenuItemID(menu, 0), crate::MENU_REFRESH);
+            assert_eq!(GetMenuItemID(menu, 4), crate::MENU_BG_FULL);
+            DestroyMenu(menu).unwrap();
+        }
     }
 
     #[test]

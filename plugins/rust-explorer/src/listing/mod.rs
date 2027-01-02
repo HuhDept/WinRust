@@ -235,10 +235,8 @@ pub(super) fn is_downloads(dir: &Path) -> bool {
     downloads_dir().is_some_and(|d| same_path(&dir.to_string_lossy(), &d.to_string_lossy()))
 }
 
-/// The "Group by date" and "Group by type" switches of the folder menu: picks `by` for this folder,
-/// or turns grouping off when it is on already (saved per-folder in `folder-groups.txt`).
-pub(super) fn flip_group(dir: &Path, by: Group) {
-    let next = (group_by(dir) != Some(by)).then_some(by);
+/// Sets per-folder grouping for `dir` (`None`, `Some(Group::Date)`, or `Some(Group::Type)`) in `folder-groups.txt`.
+pub(super) fn set_group(dir: &Path, next: Option<Group>) {
     let cache = GROUP_CACHE.get_or_init(|| std::sync::Mutex::new(GroupCache { map: Default::default(), stamp: None }));
     let mut g = cache.lock().unwrap_or_else(|e| e.into_inner());
     let f = folder_groups_file();
@@ -255,4 +253,11 @@ pub(super) fn flip_group(dir: &Path, by: Group) {
     } else {
         let _ = fs::remove_file(&tmp);
     }
+}
+
+/// The "Group by date" and "Group by type" switches of the folder menu: picks `by` for this folder,
+/// or turns grouping off when it is on already (saved per-folder in `folder-groups.txt`).
+pub(super) fn flip_group(dir: &Path, by: Group) {
+    let next = (group_by(dir) != Some(by)).then_some(by);
+    set_group(dir, next);
 }

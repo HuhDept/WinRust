@@ -94,7 +94,11 @@ pub(super) unsafe fn try_shell_bg(h: HWND, dir: &Path, desktop: bool, at: Option
     if sh::is_busy() { return false; }
     let custom_terms = if console_dir(dir) { terminals::load_entries() } else { Vec::new() };
     let mut extra = Vec::new();
-    if desktop { extra.push((MENU_NEW_FENCE, new_fence_label())); }
+    if desktop {
+        extra.push((MENU_NEW_FENCE, new_fence_label()));
+    } else {
+        extra.push((MENU_REFRESH, tr!("rust_explorer.refresh")));
+    }
     extra.push((MENU_BG_FULL, full_menu_label()));
     if console_dir(dir) {
         for e in &custom_terms { extra.push((e.id, e.terminal.label.as_str())); }
@@ -107,6 +111,7 @@ pub(super) unsafe fn try_shell_bg(h: HWND, dir: &Path, desktop: bool, at: Option
     };
     match picked {
         Ok(sh::MenuChoice::Custom(id)) if id == MENU_BG_FULL => flip_marker(&full_menu_marker()),
+        Ok(sh::MenuChoice::Custom(id)) if id == MENU_REFRESH => super::menu::refresh_window(h),
         Ok(sh::MenuChoice::Custom(id)) if terminals::handle_id(h, id, &custom_terms, dir) => {}
         Ok(sh::MenuChoice::Custom(id)) if id == MENU_PROPERTIES => properties(&dir.to_path_buf()),
         Ok(sh::MenuChoice::Custom(id)) if desktop => handle_desktop_custom(h, dir, id, at),

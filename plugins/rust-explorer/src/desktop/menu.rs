@@ -22,6 +22,18 @@ fn is_desktop_layout_cmd(id: i32) -> bool {
     matches!(id, 90 | 91 | 1000..=2000)
 }
 
+/// Full folder/window refresh shared by toolbar Reload, F5, and folder background right-click Refresh.
+#[allow(unsafe_op_in_unsafe_fn)]
+pub(crate) unsafe fn refresh_window(h: HWND) {
+    clear_shares();
+    forget_sizes();
+    rowicons::refresh_types();
+    thumbicons::clear_cache();
+    listing::pictures::clear_caches();
+    ui::nav_refresh();
+    if ui::recent() { show_recent(h); } else { reload_kept(h); }
+}
+
 /// Right click on empty space: the folder's own menu.
 #[allow(unsafe_op_in_unsafe_fn)]
 pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
@@ -57,56 +69,40 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
     // A column of nineteen equal rows is read from the top every time; each family is a submenu now.
     let disk = env::var_os("ProgramFiles").map(|p| PathBuf::from(p).join(r"winrust-disk\wiztree.exe")).filter(|p| p.is_file());
     let paste_lbl = tr!("rust_explorer.paste");
-    let new = CreatePopupMenu();
-    let choices = newfile::populate(new);
-    menu::submenu(m, "\u{E710}", new_label(), new);
-    // Nothing usable on the clipboard: omit the paste rows instead of leaving dead grey entries at the top.
-    if sh::can_paste() { menu::item(m, 3, "\u{E77F}", paste_lbl, false); }
-    // Explorer's "Paste shortcut": a .lnk to each copied file or folder, right under Paste
-    if sh::can_paste_link() && !in_zip() { menu::item(m, 48, "\u{E71B}", paste_shortcut_label(), false); }
-    super::undo::menu::append(m);
-    if console_dir(&cur_dir()) {
-        let term = CreatePopupMenu();
-        menu::item(term, 17, "\u{E756}", tr!("rust_explorer.open_cmd_here"), false);
-        menu::item(term, 33, "\u{E7EF}", cmd_admin_label(), false);
-        menu::item(term, 34, "\u{E7EF}", ps_admin_label(), false);
-        if wt().is_some() { menu::item(term, 18, "\u{E756}", term_label(), false); }
-        if code().is_some() { menu::item(term, 19, "\u{E943}", code_label(), false); }
-        custom_terms = terminals::append_bg_items(term);
-        menu::submenu(m, "\u{E756}", tr!("rust_explorer.terminal"), term);
-    }
-    let goto_entries = goto::append_submenu(m, &[], Some(&dir));
-    menu::sep(m);
-    if !desk() {
-        let sort = CreatePopupMenu();
-        let (col, asc) = (SORT_COL.load(Relaxed), SORT_ASC.load(Relaxed));
-        // columns of sort_rows: 0 name, 1 modified, 2 type, 3 size, 4 availability, 5 created, 6 duration
-        let cols = [
-            (0usize, "\u{E8D2}", tr!("rust_explorer.name")),
-            (1, "\u{E787}", tr!("rust_explorer.date_modified")),
-            (2, "\u{E7C3}", tr!("rust_explorer.type")),
-            (3, "\u{E9D9}", tr!("rust_explorer.size")),
-            (4, "\u{E753}", crate::availability::label()),
-            (sort_extra::CREATED_COL, "\u{E787}", sort_extra::created_label()),
-            (sort_extra::DURATION_COL, "\u{E823}", sort_extra::duration_label()),
-        ];
-        for (c, glyph, lbl) in cols { menu::item(sort, 20 + c, glyph, lbl, col == c); }
-        menu::sep(sort);
-        menu::item(sort, 30, "\u{E74A}", tr!("rust_explorer.ascending"), asc);
-        menu::item(sort, 31, "\u{E74B}", tr!("rust_explorer.descending"), !asc);
-        menu::sep(sort);
-        menu::item(sort, 14, "\u{E8B7}", tr!("rust_explorer.folders_first"), !mixed_marker().exists());
-        if !ui::searching() && !this_pc(&cur_dir()) {
-            menu::item(sort, 65, "\u{E8B3}", tr!("rust_explorer.use_this_order_in_all_folders"), false);
+    // Streamlined folder-menu button (`...`, `!desk() && !from_right_click`): omit New / Terminal / Refresh /
+    // View / Sort / Grouping (which live in right-click, View, and Sort & Group) so this popup stays compact
+    // and never overflows upward over toolbar buttons.
+    let choices = if desk() || from_right_click {
+        if !desk() {
+            menu::item(m, 4, "\u{E72C}", tr!("rust_explorer.refresh"), false);
+            menu::sep(m);
         }
-        let views = CreatePopupMenu();
-        viewmode::append(views);
-        menu::submenu(m, "\u{E890}", viewmode::title(), views);
-        menu::submenu(m, "\u{E8CB}", tr!("rust_explorer.sort_by"), sort);
+        let new = CreatePopupMenu();
+        let choices = newfile::populate(new);
+        menu::submenu(m, "\u{E710}", new_label(), new);
+        // Nothing usable on the clipboard: omit the paste rows instead of leaving dead grey entries at the top.
+        if sh::can_paste() { menu::item(m, 3, "\u{E77F}", paste_lbl, false); }
+        // Explorer's "Paste shortcut": a .lnk to each copied file or folder, right under Paste
+        if sh::can_paste_link() && !in_zip() { menu::item(m, 48, "\u{E71B}", paste_shortcut_label(), false); }
+        super::undo::menu::append(m);
+        if console_dir(&cur_dir()) {
+            let term = CreatePopupMenu();
+            menu::item(term, 17, "\u{E756}", tr!("rust_explorer.open_cmd_here"), false);
+            menu::item(term, 33, "\u{E7EF}", cmd_admin_label(), false);
+            menu::item(term, 34, "\u{E7EF}", ps_admin_label(), false);
+            if wt().is_some() { menu::item(term, 18, "\u{E756}", term_label(), false); }
+            if code().is_some() { menu::item(term, 19, "\u{E943}", code_label(), false); }
+            custom_terms = terminals::append_bg_items(term);
+            menu::submenu(m, "\u{E756}", tr!("rust_explorer.terminal"), term);
+        }
+        Some(choices)
+    } else {
+        None
+    };
+    let goto_entries = goto::append_submenu(m, &[], Some(&dir));
+    if desk() || from_right_click { menu::sep(m); }
+    if !desk() {
         selmenu::append(m);
-        menu::item(m, 4, "\u{E72C}", tr!("rust_explorer.refresh"), false);
-        menu::sep(m);
-
         let options = CreatePopupMenu();
         menu::item(options, 15, "\u{E91B}", tr!("rust_explorer.preview_on_hover"), !preview::is_off());
         // the same switch as Ctrl+H, here because nobody finds the shortcut (#264)
@@ -114,8 +110,6 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         if SHOW_HIDDEN.load(Relaxed) {
             menu::item(options, 66, "\u{E72E}", tr!("rust_explorer.protected_operating_system_files"), SHOW_SYSTEM.load(Relaxed));
         }
-        menu::item(options, 13, "\u{E81C}", tr!("rust_explorer.group_by_date"), group_by(&cur_dir()) == Some(Group::Date));
-        menu::item(options, 58, "\u{E7C3}", tr!("rust_explorer.group_by_type"), group_by(&cur_dir()) == Some(Group::Type));
         menu::item(options, 32, "\u{E737}", tr!("rust_explorer.all_folders_in_one_window"), single_marker().exists());
         start_dir::append(options, &cur_dir());
         smart::add_menu(options);
@@ -198,11 +192,12 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         menu::item(m, MENU_MORE as usize, "\u{E712}", more_label(), false);
     }
     let id = menu::track_at(h, m, at);
-    if apps.run(h, id) || choices.run_at(h, id, at) { return; }
+    if apps.run(h, id) || choices.is_some_and(|c| c.run_at(h, id, at)) { return; }
     if id > 0 && goto::is_goto_id(id as u32) { goto::execute(h, id as u32, &goto_entries, &[]); return; }
     let dir = cur_dir();
     match id {
         id if id == MENU_MORE as i32 && (desk() || real_dir) => { try_shell_bg(h, &dir, desk(), menu_at, shift_down); return; }
+        4 if !desk() => { refresh_window(h); return; }
         id if desk() && is_desktop_layout_cmd(id) => return layouts_menu.run(h, id),
         69 if desk() => {
             if desk::autosort::enabled() { desk::autosort::disable(); return; }
@@ -231,7 +226,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         }
         45 => toggle_bin_hidden(), // the reload below adds or removes the Recycle Bin row (#1073)
         68 => toggle_sysicons(), // the reload below adds or removes the system rows
-56 => { fences::create(h, Some(at)); return; } // a new fence next to the pointer
+        56 => { fences::create(h, Some(at)); return; } // a new fence next to the pointer
         _ if (viewmode::FIRST..=date_format::LAST).contains(&(id as usize)) => return viewmode::pick(h, id as usize),
         _ if (selmenu::ALL..=selmenu::INVERT).contains(&(id as usize)) && !desk() => return selmenu::pick(id as usize),
         _ if (ownstyle::FIRST..=ownstyle::LAST).contains(&(id as usize)) => return ownstyle::pick(h, id as usize),
@@ -371,7 +366,7 @@ mod tests {
             MENU_OPEN, MENU_OPEN_WITH, MENU_CUT, MENU_COPY, MENU_COPY_PATH, MENU_DELETE,
             MENU_PROPERTIES, MENU_MORE, MENU_WALLPAPER, MENU_LOCATION, MENU_OPEN_TAB,
             MENU_RUNAS, MENU_EDIT, MENU_SHORTCUT, MENU_SHORTCUT_DESKTOP, MENU_BG_FULL,
-            MENU_NEW_FENCE, MENU_START_PIN, MENU_CHECKSUM, MENU_LABEL, MENU_PS_RUN, MENU_COLOR,
+            MENU_NEW_FENCE, MENU_REFRESH, MENU_START_PIN, MENU_CHECKSUM, MENU_LABEL, MENU_PS_RUN, MENU_COLOR,
             MENU_DESK_ICON_LARGE, MENU_DESK_ICON_MED, MENU_DESK_ICON_SMALL, MENU_DESK_ARRANGE,
             MENU_DESK_AUTOSORT, MENU_DESK_TOGGLE_ICONS, MENU_DESK_SORT_NAME, MENU_DESK_SORT_SIZE,
             MENU_DESK_SORT_TYPE, MENU_DESK_SORT_DATE, MENU_DESK_REFRESH, MENU_DESK_PASTE,
@@ -379,7 +374,7 @@ mod tests {
         let unique: std::collections::HashSet<u32> = all_menu_ids.iter().copied().collect();
         assert_eq!(unique.len(), all_menu_ids.len(), "MENU_* constants must be distinct");
         assert!(!is_desktop_layout_cmd(MENU_MORE as i32), "MENU_MORE must not be captured by desktop layout arm");
-        for id in [MENU_MORE, MENU_BG_FULL, MENU_NEW_FENCE] {
+        for id in [MENU_MORE, MENU_BG_FULL, MENU_NEW_FENCE, MENU_REFRESH] {
             assert!(id > 0x7FFF, "shell extra/more menu id {id:#x} must be outside QueryContextMenu 1..=0x7FFF");
             assert!(!(viewmode::FIRST..=date_format::LAST).contains(&(id as usize)));
             assert!(!(ownstyle::FIRST..=ownstyle::LAST).contains(&(id as usize)));

@@ -203,18 +203,10 @@ pub(crate) unsafe fn paint_chrome(hwnd: HWND) {
 
     // toolbar buttons
     SelectObject(dc, f_glyph);
-    for (k, r, g, enabled) in [(BACK, l.back, "\u{E72B}", can_back), (FWD, l.fwd, "\u{E72A}", can_fwd), (UP, l.up, "\u{E74A}", true), (RELOAD, l.reload, "\u{E72C}", true), (SEARCH, l.search, "\u{E721}", true), (VIEW, l.view, if thumbs { "\u{E80A}" } else { "\u{E8FD}" }, true), (MORE, l.more, "\u{E712}", true)] {
+    for (k, r, g, enabled) in [(BACK, l.back, "\u{E72B}", can_back), (FWD, l.fwd, "\u{E72A}", can_fwd), (UP, l.up, "\u{E74A}", true), (RELOAD, l.reload, "\u{E72C}", true), (SEARCH, l.search, "\u{E721}", true), (VIEW, l.view, if thumbs { "\u{E80A}" } else { "\u{E8FD}" }, true), (SORT, l.sort, "\u{E8CB}", true), (MORE, l.more, "\u{E712}", true)] {
         if r.right <= r.left { continue; }
         if enabled { glow(dc, k, r, pal().bg, bar_hover, sc(8), hot == k); }
         text(dc, g, r, if enabled { pal().text } else { off() }, DT_CENTER);
-    }
-    // the details pane toggle: lit while the pane is shown
-    if l.side.right > l.side.left {
-        let side_on = crate::details::enabled();
-        let side_base = if side_on { mix(pal().bg, pal().accent, 0.16) } else { pal().bg };
-        if side_on { fill(dc, l.side, side_base, sc(8)); }
-        glow(dc, SIDE, l.side, side_base, chrome_hover_color(side_base, light, pal().accent, pal().hover), sc(8), hot == SIDE);
-        text(dc, "\u{E946}", l.side, if side_on { pal().accent } else { pal().text }, DT_CENTER);
     }
 
     // New button with its drop-down chevron

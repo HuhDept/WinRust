@@ -19,7 +19,7 @@ pub(crate) fn tip_text(k: i32) -> &'static str {
         VIEW => viewmode::title(),
         MORE => tr!("rust_explorer.folder_menu"),
         SCOPE => tr!("rust_explorer.search_scope_click_to_switch"),
-        SIDE => tr!("rust_explorer.details_pane"),
+        SORT => tr!("rust_explorer.sort_and_group"),
         TABS_PREV => tr!("rust_explorer.previous_tabs"),
         TABS_NEXT => tr!("rust_explorer.next_tabs"),
         PLUS => tr!("rust_explorer.new_tab"),
@@ -47,7 +47,7 @@ pub(crate) fn tip_of(k: i32) -> String {
 pub(crate) fn key_rect(l: &Layout, k: i32) -> Option<RECT> {
     match k {
         BACK => Some(l.back), FWD => Some(l.fwd), UP => Some(l.up), RELOAD => Some(l.reload), NEW => Some(l.new),
-        SEARCH => Some(l.search), VIEW => Some(l.view), SIDE => Some(l.side), MORE => Some(l.more),
+        SEARCH => Some(l.search), VIEW => Some(l.view), SORT => Some(l.sort), MORE => Some(l.more),
         TABS_PREV => (l.tabs_prev.right > l.tabs_prev.left).then_some(l.tabs_prev),
         TABS_NEXT => (l.tabs_next.right > l.tabs_next.left).then_some(l.tabs_next),
         PLUS => (l.plus.right > l.plus.left).then_some(l.plus),

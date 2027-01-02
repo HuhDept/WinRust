@@ -257,6 +257,20 @@ pub(super) unsafe fn insert_selection_extras<T: AsRef<str>>(cm: &IContextMenu, m
     }
 }
 
+/// Inserts custom folder-background extras: prepends `MENU_REFRESH` at the top with a separator beneath it
+/// (matching classic Windows Explorer background right-click) and appends any remaining items at the bottom.
+pub(super) unsafe fn insert_folder_bg_extras<T: AsRef<str>>(menu: HMENU, extra: &[(u32, T)]) {
+    if extra.is_empty() { return; }
+    let mut top: Vec<(u32, &str)> = Vec::new();
+    let mut bottom: Vec<(u32, &str)> = Vec::new();
+    for (id, text) in extra {
+        if *id == crate::MENU_REFRESH { top.push((*id, text.as_ref())); } else { bottom.push((*id, text.as_ref())); }
+    }
+    unsafe {
+        if !top.is_empty() { insert_extra_items(menu, &top, false); }
+        if !bottom.is_empty() { insert_extra_items(menu, &bottom, true); }
+    }
+}
 /// Adds custom WinRust entries to a Shell menu, either prepended at the top or appended at the bottom.
 pub(super) unsafe fn insert_extra_items<T: AsRef<str>>(menu: HMENU, extra: &[(u32, T)], at_bottom: bool) {
     if extra.is_empty() { return; }

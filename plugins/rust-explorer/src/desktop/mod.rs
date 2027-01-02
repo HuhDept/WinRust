@@ -9,8 +9,10 @@ pub(super) use background::*;
 mod app_menu;
 mod menu;
 mod shell_bg;
+mod sort_menu;
 pub(crate) mod shadow;
-pub(super) use menu::bg_menu;
+pub(super) use menu::{bg_menu, refresh_window};
+pub(super) use sort_menu::sort_group_menu;
 
 thread_local! {
     pub(super) static DESK_IL: std::cell::Cell<isize> = const { std::cell::Cell::new(0) };

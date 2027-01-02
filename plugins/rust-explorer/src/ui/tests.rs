@@ -900,7 +900,7 @@ mod tip_tests {
         assert_eq!(tip_text(NEW), "Создать");
         assert_eq!(tip_text(SEARCH), "Поиск");
         assert_eq!(tip_text(VIEW), "Просмотр");
-        assert_eq!(tip_text(SIDE), "Панель сведений");
+        assert_eq!(tip_text(SORT), "Сортировка и группировка");
         assert_eq!(tip_text(MORE), "Меню папки");
         assert_eq!(tip_text(TABS_PREV), "Предыдущие вкладки");
         assert_eq!(tip_text(TABS_NEXT), "Следующие вкладки");
@@ -1019,7 +1019,7 @@ mod new_button_tests {
                 }
                 let mut end = 0;
                 for (key, r) in [(BACK, l.back), (FWD, l.fwd), (UP, l.up), (RELOAD, l.reload),
-                    (NEW, l.new), (SEARCH, l.search), (VIEW, l.view), (SIDE, l.side), (MORE, l.more)] {
+                    (NEW, l.new), (SEARCH, l.search), (VIEW, l.view), (SORT, l.sort), (MORE, l.more)] {
                     if r.right == r.left { continue; }
                     assert!(r.left >= end && r.right <= cw);
                     assert_eq!(hit(&l, (r.left + r.right) / 2, (r.top + r.bottom) / 2), key);
@@ -1287,13 +1287,13 @@ mod tab_overflow_tests {
                     assert!(l.pill.right <= l.search.left);
                 }
                 // Command bar sits strictly below the address bar on row 3.
-                for r in [&l.new, &l.view, &l.side, &l.more].into_iter().chain(l.cmds.iter()) {
+                for r in [&l.new, &l.view, &l.sort, &l.more].into_iter().chain(l.cmds.iter()) {
                     if r.right > r.left {
                         assert!(r.top >= l.pill.bottom, "command bar below address bar at w={width} dpi={dpi}");
                         assert!(r.left >= 0 && r.right <= cw, "command bar in bounds at w={width} dpi={dpi}");
                     }
                 }
-                let row3: Vec<RECT> = [&l.new, &l.view, &l.side, &l.more].into_iter().chain(l.cmds.iter()).copied().filter(|r| r.right > r.left).collect();
+                let row3: Vec<RECT> = [&l.new, &l.view, &l.sort, &l.more].into_iter().chain(l.cmds.iter()).copied().filter(|r| r.right > r.left).collect();
                 for (i, a) in row3.iter().enumerate() {
                     for b in &row3[i + 1..] {
                         assert!(a.right <= b.left || b.right <= a.left, "row 3 overlap at w={width} dpi={dpi}: ({},{},{},{}) vs ({},{},{},{})", a.left, a.top, a.right, a.bottom, b.left, b.top, b.right, b.bottom);

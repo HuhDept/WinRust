@@ -64,7 +64,7 @@ pub use list_proc::{row_hot};
 pub(crate) use list_proc::*;
 pub use tab_bar::{over_tab_bar, reveal_active_tab};
 pub(crate) use tab_bar::*;
-pub use layout::{clear_remote_tab_drag, new_menu_anchor, place_edit, remote_tab_drag, tab_at, view_menu_anchor};
+pub use layout::{clear_remote_tab_drag, new_menu_anchor, place_edit, remote_tab_drag, sort_menu_anchor, tab_at, view_menu_anchor};
 pub(crate) use layout::*;
 pub use paint::{gdiplus_start, set_drop_crumb};
 pub(crate) use paint::*;
@@ -113,7 +113,7 @@ pub(crate) const VIEW: i32 = 6;
 pub(crate) const PLUS: i32 = 7;
 pub(crate) const MORE: i32 = 8; // the folder menu
 pub(crate) const NEW: i32 = 9; // the New button with its drop-down
-pub(crate) const SIDE: i32 = 16; // the details pane on / off
+pub(crate) const SORT: i32 = 16; // combined Sort & Group menu button
 pub(crate) const TABS_PREV: i32 = 17; // scroll overflowing tabs left
 pub(crate) const TABS_NEXT: i32 = 18; // scroll overflowing tabs right
 pub(crate) const SCOPE: i32 = 20; // search scope chip inside the address pill
