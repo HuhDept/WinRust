@@ -85,7 +85,7 @@ pub(crate) unsafe fn drop_gone(h: HWND) {
 
 pub(crate) unsafe fn show(h: HWND, run: bool) {
     load_mods(h);
-    let (x, y, edge) = {
+    let (x, y, edge, mouse) = {
         let mut pt: POINT = zeroed();
         GetCursorPos(&mut pt);
         let mon = MonitorFromPoint(pt, MONITOR_DEFAULTTOPRIMARY);
@@ -94,8 +94,8 @@ pub(crate) unsafe fn show(h: HWND, run: bool) {
         GetMonitorInfoW(mon, &mut mi);
         let (usual, scale) = st(|s| (s.card_position(mi.rcWork), s.scale));
         match edge::wanted(&mi, scale, usual) {
-            Some(e) => (e.x, e.y, Some(e)),
-            None => (usual.0, usual.1, None),
+            Some(e) => (e.x, e.y, Some(e), (pt.x, pt.y)),
+            None => (usual.0, usual.1, None, (pt.x, pt.y)),
         }
     };
     let pins = if run { Vec::new() } else { winrust_common::search::pins() };
@@ -104,6 +104,7 @@ pub(crate) unsafe fn show(h: HWND, run: bool) {
         s.pins = pins;
         s.run = run;
         s.up = edge.is_some_and(|e| e.up);
+        s.mouse = mouse; // a card opening under the pointer starts on its first row
         if let Some(e) = edge { s.room = e.room; }
         s.filter = filter::Filter::All;
         s.hot_filter = None;

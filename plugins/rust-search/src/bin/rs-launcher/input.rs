@@ -155,10 +155,14 @@ pub(crate) unsafe fn handle_pointer(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
             if hot_changed {
                 InvalidateRect(h, null(), 0);
             }
+            // on the screen, not in the window: at the bottom edge the card grows upwards under a still pointer
+            let mut card: RECT = zeroed();
+            GetWindowRect(h, &mut card);
+            let at = (card.left + pos.0, card.top + pos.1);
             let moved = st(|s| {
-                let far = (pos.0 - s.mouse.0).abs() + (pos.1 - s.mouse.1).abs() >= 8;
+                let far = (at.0 - s.mouse.0).abs() + (at.1 - s.mouse.1).abs() >= 8;
                 if far {
-                    s.mouse = pos;
+                    s.mouse = at;
                 }
                 far
             });

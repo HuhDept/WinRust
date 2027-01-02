@@ -103,7 +103,7 @@ pub(crate) struct St {
     pub(crate) last: Option<Instant>,
     pub(crate) caret: bool,
     pub(crate) all: bool, // Ctrl+A: the whole field is selected
-    pub(crate) mouse: (i32, i32),
+    pub(crate) mouse: (i32, i32), // where the pointer last really moved to, on the screen
     pub(crate) icons: HashMap<String, isize>,
     pub(crate) rename: Option<String>, // full path being renamed in the input box
     pub(crate) saved: Vec<u16>,        // the search text to restore when the rename ends
