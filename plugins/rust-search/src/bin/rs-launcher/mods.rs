@@ -152,6 +152,8 @@ pub(crate) unsafe fn quick_act(h: HWND, act: &str) {
         if script::may_open(url) {
             ShellExecuteW(null_mut(), wide("open").as_ptr(), wide(url).as_ptr(), null(), null(), SW_SHOWNORMAL); // a mod's search row: sandbox rules
         }
+    } else if let Some(line) = act.strip_prefix(quick::SETTING) {
+        winrust_common::settings::index::open(line);
     } else if let Some(cmd) = act.strip_prefix("run:") {
         run_mod_cmd(cmd);
     } else if let Some(pid) = act.strip_prefix("kill:").and_then(|p| p.parse().ok()) {

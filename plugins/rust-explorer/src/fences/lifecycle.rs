@@ -34,7 +34,7 @@ fn new_fence(n: usize, at: Option<Option<POINT>>) -> Fence {
     let pt = at.flatten().unwrap_or(POINT { x: sc(160), y: sc(120) });
     let (fw, fh) = (sc(320), sc(260));
     let title = tr!("rust_explorer.fence").to_string();
-    Fence { sheets: vec![Sheet::new(&format!("{title} {}", n + 1))], active: 0, x: pt.x, y: pt.y, w: fw, h: fh, hwnd: std::cell::Cell::new(0), sel: std::cell::RefCell::new(Selection::default()) }
+    Fence { sheets: vec![Sheet::new(&format!("{title} {}", n + 1))], active: 0, x: pt.x, y: pt.y, w: fw, h: fh, locked: false, hwnd: std::cell::Cell::new(0), sel: std::cell::RefCell::new(Selection::default()) }
 }
 
 /// The background menu's "New fence": an empty items sheet near the pointer.
@@ -74,7 +74,7 @@ pub(crate) fn show(h: HWND, i: usize) {
     // Activatable: the inline rename box needs the keyboard,
     // and a WS_EX_NOACTIVATE host loses the focus the moment the box takes it.
     let hwnd = unsafe {
-        CreateWindowExW(WS_EX_LAYERED, w("WinRustFence").as_ptr(), w(&title).as_ptr(), WS_POPUP | WS_VISIBLE,
+        CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW, w("WinRustFence").as_ptr(), w(&title).as_ptr(), WS_POPUP | WS_VISIBLE,
             fx, fy, fw, fh, h, ptr::null_mut(), inst, ptr::null())
     };
     if !hwnd.is_null() {

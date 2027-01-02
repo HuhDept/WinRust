@@ -15,6 +15,7 @@ pub(super) const BUTTONS: &[(&str, SelAction)] = &[
     ("pin", SelAction::Pin),
     ("edit", SelAction::Edit),
     ("save", SelAction::Save),
+    ("save_as", SelAction::SaveAs),
     ("upload", SelAction::Upload),
     ("ocr", SelAction::Ocr),
     ("copy", SelAction::Copy),

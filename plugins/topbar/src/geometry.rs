@@ -118,7 +118,7 @@ pub(super) unsafe fn fit_content_w() -> Option<i32> {
         + if start_left { compact_w + gap } else { 0 }
         + if gear_on_bar() { sc(GEAR_X.1 + 6) } else { 0 };
     let right = sc(6) + clock_w() + sc(4) + sc(32) * power_keys().len() as i32
-        + sc(4) + sys_w() + widgets::width() + argus::width() + sc(24) * tray_count() as i32 + sc(16)
+        + sc(4) + sys_w() + widgets::width() + argus::width_with_tray(sc(24) * tray_count() as i32) + sc(16)
         + sc(i32::from(showdesk_strip()) * showdesk_w()); // the strip is right of the clock (buttons.rs layout)
     Some(fit::content_width(compact_n, labeled_n, gap, compact_w, label_max, left, right))
 }
@@ -164,7 +164,7 @@ pub(super) fn icon_sc(v: i32) -> i32 {
 /// Thickness of a panel on a vertical or horizontal edge at the current scale.
 pub(super) fn bar_h_for_vert(vertical: bool) -> i32 {
     let d = [-6, 0, 8, -12][i18n::style::bar_size() as usize % 4]; // small / normal / large / very small
-    if vertical { sc(fit::side_width(d, opt(Opt::SideTitles) != 0 && !mac())) } else { sc(BAR_H + d) }
+    if vertical { sc(side_resize::width(d, opt(Opt::SideTitles) != 0 && !mac(), side_resize::saved_width())) } else { sc(BAR_H + d) }
 }
 
 pub(super) fn bar_h() -> i32 {

@@ -30,7 +30,9 @@ impl App {
             return;
         }
         if self.ui.borrow().has_rows() && n > 0 {
-            if get(Action::TaskmgrEndTask).matches(mods, vk) {
+            if get(Action::TaskmgrEndTask).matches(mods, vk)
+                || (mods == MOD_ALT && vk == 'E' as u32 && end_task_key(&winrust_common::shortcuts::snapshot(), mods, vk))
+            {
                 if !held {
                     self.do_act(Act::EndTask);
                     self.invalidate();
@@ -295,6 +297,15 @@ impl App {
     }
 }
 
+fn end_task_key(table: &winrust_common::shortcuts::Table, mods: u32, vk: u32) -> bool {
+    use winrust_common::shortcuts::{Action, Shortcut, conflict_for};
+    let action = Action::TaskmgrEndTask;
+    let configured = table[action as usize];
+    let alt_e = Shortcut::new(winrust_common::shortcuts::MOD_ALT, 'E' as u32);
+    configured.matches(mods, vk)
+        || (configured == action.default() && conflict_for(action, alt_e, table, false).is_none() && alt_e.matches(mods, vk))
+}
+
 /// Whether the page on screen needs the temperatures of (the GPU, the disks). Reading a GPU can keep it awake, so a hidden
 /// window asks for neither (#4622); "Always read GPU temperature" is separate.
 fn page_temps(page: Page, sel: &PerfKind, hidden: bool) -> (bool, bool) {
@@ -305,6 +316,34 @@ fn page_temps(page: Page, sel: &PerfKind, hidden: bool) -> (bool, bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn alt_e_is_an_additional_end_task_shortcut() {
+        use winrust_common::shortcuts::{Action, MOD_ALT, defaults};
+        let table = defaults();
+        assert!(end_task_key(&table, 0, 0x2E)); // Delete
+        assert!(end_task_key(&table, MOD_ALT, 'E' as u32));
+        assert!(!end_task_key(&table, MOD_ALT, 'R' as u32));
+
+        let mut remapped = table;
+        remapped[Action::TaskmgrEndTask as usize] = winrust_common::shortcuts::Shortcut::new(2, 'K' as u32);
+        assert!(end_task_key(&remapped, 2, 'K' as u32));
+        assert!(!end_task_key(&remapped, MOD_ALT, 'E' as u32));
+
+        let mut disabled = table;
+        disabled[Action::TaskmgrEndTask as usize] = winrust_common::shortcuts::Shortcut::new(0, 0);
+        assert!(!end_task_key(&disabled, 0, 0x2E));
+        assert!(!end_task_key(&disabled, MOD_ALT, 'E' as u32));
+    }
+
+    #[test]
+    fn alt_e_yields_to_another_task_manager_shortcut() {
+        use winrust_common::shortcuts::{Action, MOD_ALT, Shortcut, defaults};
+        let mut table = defaults();
+        table[Action::TaskmgrSearch as usize] = Shortcut::new(MOD_ALT, 'E' as u32);
+        assert!(!end_task_key(&table, MOD_ALT, 'E' as u32));
+        assert!(end_task_key(&table, 0, 0x2E));
+    }
 
     #[test]
     fn a_hidden_window_asks_for_no_temperatures() {

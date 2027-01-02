@@ -193,6 +193,47 @@ pub(crate) unsafe fn save_bitmap(bmp: HBITMAP, app: &str, file: bool) -> Option<
     })
 }
 
+/// Save As from the snipping overlay: the usual save dialog starting in the screenshots folder with the
+/// template name, encoded in the format the chosen extension asks for. Clipboard as `save_bitmap` does.
+/// Cancelling loses the capture: the overlay is already gone by the time the dialog opens.
+pub(crate) unsafe fn save_bitmap_as(bmp: HBITMAP, app: &str) -> Option<String> {
+    use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, SetClipboardData};
+    let mut t: SYSTEMTIME = zeroed();
+    GetLocalTime(&mut t);
+    let c = cfg();
+    let ext = configured_ext();
+    let dir = folder(&c);
+    let _ = winrust_common::user_fs::create_dir_all(&dir);
+    let stem = shotcfg::file_name(&c.name, [t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond], app);
+    let default = unique_path(&dir, &stem, ext);
+    let default = default.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let (filter, _, _) = save_dialog_spec(opt(Opt::ShotFormat));
+    let Some(chosen) = crate::settings::pick_file_dir(BAR.load(Relaxed) as HWND, true, filter, ext, &default, Some(&dir)) else {
+        DeleteObject(bmp);
+        return None;
+    };
+    let path = PathBuf::from(&chosen);
+    let saved = if encode(bmp, &path, encode_ext_for_path(&path, ext)) {
+        winrust_common::files::add_to_recent(&path);
+        chosen
+    } else {
+        String::new()
+    };
+    let mut clip = false;
+    if opt(Opt::ShotNoClip) == 0 && crate::hist::open_clipboard(BAR.load(Relaxed) as HWND) {
+        EmptyClipboard();
+        clip = !SetClipboardData(2, bmp as _).is_null(); // CF_BITMAP: the clipboard owns the bitmap from here on
+        CloseClipboard();
+    }
+    if !clip {
+        DeleteObject(bmp);
+    }
+    shotcfg::outcome(true, saved, clip, false).unwrap_or_else(|on_clipboard| {
+        PostMessageW(BAR.load(Relaxed) as HWND, SNIP, 12, on_clipboard as isize);
+        None
+    })
+}
+
 /// A path in `dir` that does not exist yet: a series within one second must not overwrite itself.
 fn unique_path(dir: &std::path::Path, stem: &str, ext: &str) -> PathBuf {
     (1..).map(|n| dir.join(if n == 1 { format!("{stem}.{ext}") } else { format!("{stem} ({n}).{ext}") })).find(|p| !p.exists()).unwrap_or_default()

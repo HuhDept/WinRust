@@ -109,6 +109,9 @@ mod tests {
             subtitle: String::new(),
             clsid: format!("{{{i:08X}-0000-0000-0000-000000000000}}"),
             on: true,
+            cloud: false,
+            builtin: false,
+            placement: None,
             details: vec![],
         });
         let mut rows: Vec<Row> = (0..30).map(entry).collect();

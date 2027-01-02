@@ -422,6 +422,8 @@ mod tests {
         assert_eq!(ext(".gitignore", false), "");
         assert_eq!(ext("Makefile", false), "");
         assert_eq!(ext("folder", true), "");
+        assert_eq!(ext("project-1.2", true), "", "a folder has no extension");
+        assert!(type_key("project-1.2", true) < type_key("src", true), "folders are one type: the name decides");
         assert_eq!(type_key("notes.TXT", false).0, type_key("a.txt", false).0, "extension case does not change type");
         assert!(type_key("app.exe", false) < type_key("library.dll", false), "Application sorts before Application extension");
         assert!(type_key("a.txt", false) < type_key("b.txt", false), "same type: the name decides");

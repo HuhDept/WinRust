@@ -42,7 +42,7 @@ pub(super) fn rows() -> Vec<Row> {
     }
     v.extend([
         Row::Header(tr!("rust_settings.defaults_2").into()),
-        Row::Item(tr!("rust_settings.reset_bar_menu_to_windows_10_order").into(), String::new(), Cmd::BarAction(0)),
+        Row::Item(tr!("rust_settings.reset_bar_menu_to_default").into(), String::new(), Cmd::BarAction(0)),
     ]);
     v
 }

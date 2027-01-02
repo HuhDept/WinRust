@@ -2,7 +2,7 @@ use crate::{data::*, suspect};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use super::{
     Page, Row, dec, exe_from_command, fmt_cpu, fmt_disk_ru, fmt_mem_ru,
-    rows::{child_name, friendly, host_of, is_webview, proc_row, section, service_host, shown_mem, sort_pairs, sort_rows, tenths},
+    rows::{child_name, friendly, host_of, is_webview, proc_row, process_group_key, section, service_host, shown_mem, sort_pairs, sort_rows, tenths},
     search::Query,
 };
 
@@ -22,7 +22,7 @@ pub fn build_rows(d: &Data, c: &BuildCtx) -> Vec<Row> {
             let mut groups: BTreeMap<String, Vec<&Proc>> = BTreeMap::new();
             let by_pid: HashMap<u32, &Proc> = d.procs.iter().map(|p| (p.pid, p)).collect();
             for p in &d.procs {
-                groups.entry(group_key(&host_of(&by_pid, p).name)).or_default().push(p);
+                groups.entry(process_group_key(host_of(&by_pid, p))).or_default().push(p);
             }
             // the suspicion labels are lowercased once per build, not once per process
             let label_hit = [0, 1, 2, 3].map(|s| suspect::label(s).to_lowercase().contains(&q));

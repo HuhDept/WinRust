@@ -110,16 +110,45 @@ mod tests {
     }
 
     #[test]
+    fn same_executable_name_in_different_folders_is_not_one_group() {
+        let mut d = Data::new(store::Settings::default());
+        d.procs = vec![
+            Proc { exe: Some(r"C:\Example\Opera\opera.exe".into()), ..proc(1, "opera.exe", None) },
+            Proc { exe: Some(r"c:/example/OPERA/OPERA.EXE".into()), ..proc(2, "opera.exe", None) },
+            Proc { exe: Some(r"C:\Example\Opera GX\opera.exe".into()), ..proc(3, "opera.exe", None) },
+            Proc { ppid: 1, ..proc(4, "msedgewebview2.exe", None) },
+            Proc { exe: None, ..proc(5, "opera.exe", None) },
+            Proc { exe: None, ..proc(6, "OPERA.EXE", None) },
+        ];
+        let rows = build(&d, Page::Processes, "", &[]);
+        let opera = rows.iter().find(|r| r.pids.contains(&1)).unwrap();
+        let gx = rows.iter().find(|r| r.pids.contains(&3)).unwrap();
+        let unknown = rows.iter().find(|r| r.pids.contains(&5)).unwrap();
+        assert_eq!(opera.pids, [1, 2, 4], "same image and its WebView2 host");
+        assert_eq!(gx.pids, [3], "different image");
+        assert_eq!(unknown.pids, [5, 6], "unknown paths stay separate, name fallback");
+        assert_ne!(opera.key, gx.key);
+        assert_ne!(opera.key, unknown.key);
+        let open = build(&d, Page::Processes, "", &[&opera.key]);
+        let mut children: Vec<_> = open.iter().filter(|r| r.depth == 1).map(|r| r.pids[0]).collect();
+        children.sort_unstable();
+        assert_eq!(children, [1, 2, 4]);
+        let matched = build(&d, Page::Processes, r"Opera GX\opera.exe", &[]);
+        assert!(matched.iter().any(|r| r.pids == [3]));
+        assert!(!matched.iter().any(|r| r.pids.contains(&1)));
+    }
+
+    #[test]
     fn a_group_opens_on_the_processes_that_were_found() {
         let d = system();
         let find = |q: &str| keys(&d, Page::Processes, q, &[]);
-        assert_eq!(find("12"), ["note.exe", "note.exe#12"], "by PID");
-        assert_eq!(find("SHOPPING"), ["note.exe", "note.exe#11"], "by window title");
-        assert_eq!(find("note"), ["note.exe"], "all of them: the group stays closed");
-        assert_eq!(find("host.exe"), ["host.exe", "svchost.exe"], "the web views come with their app");
-        assert_eq!(find("32"), ["host.exe", "host.exe#32"]);
+        assert_eq!(find("12"), [r"image:c:\no\such\note.exe", r"image:c:\no\such\note.exe#12"], "by PID");
+        assert_eq!(find("SHOPPING"), [r"image:c:\no\such\note.exe", r"image:c:\no\such\note.exe#11"], "by window title");
+        assert_eq!(find("note"), [r"image:c:\no\such\note.exe"], "all of them: the group stays closed");
+        assert_eq!(find("host.exe"), [r"image:c:\no\such\host.exe", r"image:c:\no\such\svchost.exe"], "the web views come with their app");
+        assert_eq!(find("32"), [r"image:c:\no\such\host.exe", r"image:c:\no\such\host.exe#32"]);
         // opening the group by hand shows the others too; the head always counts everything
-        let open = build(&d, Page::Processes, "12", &["note.exe"]);
+        let open = build(&d, Page::Processes, "12", &[r"image:c:\no\such\note.exe"]);
         assert_eq!(open.len(), 4);
         assert_eq!((open[0].pids.len(), open[0].expanded), (3, true));
         assert_eq!(keys(&d, Page::Users, "12", &[]), ["user:me", "user:me#12"]);
@@ -130,10 +159,10 @@ mod tests {
     fn a_service_finds_its_process() {
         let d = system();
         for q in ["wuauserv", "update serv"] {
-            assert_eq!(keys(&d, Page::Processes, q, &[]), ["svchost.exe", "svchost.exe#21"]);
+            assert_eq!(keys(&d, Page::Processes, q, &[]), [r"image:c:\no\such\svchost.exe", r"image:c:\no\such\svchost.exe#21"]);
             assert_eq!(keys(&d, Page::Details, q, &[]), ["21"]);
         }
-        assert_eq!(keys(&d, Page::Processes, "узел службы", &[]), ["svchost.exe"]);
+        assert_eq!(keys(&d, Page::Processes, "узел службы", &[]), [r"image:c:\no\such\svchost.exe"]);
         assert!(keys(&d, Page::Processes, "fax", &[]).is_empty(), "a stopped service has no process");
         assert_eq!(keys(&d, Page::Services, "22", &[]), ["Audiosrv"], "services by PID");
     }

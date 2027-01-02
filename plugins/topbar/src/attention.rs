@@ -93,8 +93,11 @@ pub(crate) unsafe fn redraw_attention(hwnd: HWND) {
 
 pub(crate) unsafe fn sync_attention(hwnd: HWND) {
     FLASH_ON.set(true);
-    if blink_pending() {
-        SetTimer(hwnd, FLASH_TIMER, 500, None);
+    let blink = blink_pending();
+    let classic = crate::paint::win10::enabled();
+    let next = crate::paint::win10::sync_pulses(now_ms(), classic && blink);
+    if let Some(ms) = if classic { next } else { blink.then_some(500) } {
+        SetTimer(hwnd, FLASH_TIMER, ms, None);
     } else {
         KillTimer(hwnd, FLASH_TIMER);
     }

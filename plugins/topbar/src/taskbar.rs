@@ -225,7 +225,7 @@ pub(super) unsafe fn remember_taskbar_state() -> usize {
     let s = SHAppBarMessage(ABM_GETSTATE, &mut ab);
     let _ = winrust_common::user_fs::write(taskbar_state_file(), s.to_string()); s
 }
-pub(super) unsafe fn show_taskbar(state: usize) {
+pub(super) unsafe fn show_taskbar(state: Option<usize>) {
     let _guard = RestoreGuard::enter();
     clear_pending_state();
     match tray_state() {
@@ -238,12 +238,20 @@ pub(super) unsafe fn show_taskbar(state: usize) {
         }
         winrust_common::settings::ShellTray::Valid(_) => {
             for t in tray().into_iter().filter(|t| !t.is_null()) {
-                give_back(t, state);
+                match state {
+                    Some(s) => give_back(t, s),
+                    None => {
+                        REHIDE_SLOTS.with_borrow_mut(|m| { m.remove(&(t as isize)); });
+                        ShowWindow(t, SW_SHOWNA);
+                    }
+                }
             }
         }
     }
 }
 /// `--restore`: what a killed bar left behind. Its strips go first, as when the bar closes (#2244).
+/// Only overwrite Explorer's auto-hide state when a saved state file exists, so fresh `install topbar`
+/// calling `--restore` never wipes a user's existing auto-hide preference before `remember_taskbar_state()`.
 pub(super) unsafe fn restore_taskbar() {
     let saved = saved_taskbar_state();
     if saved.is_some() || matches!(tray_state(), winrust_common::settings::ShellTray::NotFound) {
@@ -251,7 +259,7 @@ pub(super) unsafe fn restore_taskbar() {
         set_work_area(RECT { left: l, top: t, right: r, bottom: b });
         second::restore_work_areas();
     }
-    show_taskbar(saved.unwrap_or(ABS_ALWAYSONTOP as usize));
+    show_taskbar(saved);
     forget_taskbar_state();
 }
 // explorer re-shows its taskbar on hover / restart; hide it again

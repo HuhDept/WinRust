@@ -96,8 +96,12 @@ pub(crate) fn drive_inventory_fast() -> Vec<Drive> {
 pub(crate) fn drive_inventory() -> Vec<Drive> {
     use windows_sys::Win32::Storage::FileSystem::GetVolumeInformationW;
     let mut drives = Vec::new();
+    let (mut probed_mask, mut eject_mask) = (0u32, 0u32);
     unsafe {
         for (letter, root, kind, icon) in logical_drives() {
+            let bit = 1u32 << (letter as u8 - b'A');
+            probed_mask |= bit;
+            if crate::context_menus::eject::probe_drive_ejectable(letter) { eject_mask |= bit; }
             let path = w(&root);
             // Do not query a network share's metadata: an unavailable share can stall the UI.
             let mut label = [0u16; 64];
@@ -125,6 +129,7 @@ pub(crate) fn drive_inventory() -> Vec<Drive> {
             drives.push(Drive { root, title: format!("{name} ({letter}:)"), kind, cap, icon, sys });
         }
     }
+    crate::context_menus::eject::set_cached_masks(probed_mask, eject_mask);
     drives
 }
 
@@ -200,6 +205,34 @@ pub(crate) fn stock_icon(id: SHSTOCKICONID) -> i32 {
 
 /// The icon a drive row shows: its own, else the stock icon of its kind (both looked up once, in drive_inventory).
 pub(crate) fn drive_icon(d: &Drive) -> i32 { d.sys }
+
+/// Cached system image-list index for a drive or portable device row in This PC; -1 when unknown.
+pub(crate) fn drive_row_icon(root: &str) -> i32 {
+    DRIVES.with_borrow(|drives| drives.iter().find(|d| d.root == root).map(drive_icon))
+        .or_else(|| DEVICES.with_borrow(|devs| devs.iter().find(|d| d.path.to_str() == Some(root)).map(|d| d.icon)))
+        .unwrap_or(-1)
+}
+
+/// Re-resolves cached drive icon indices in `DRIVES` after a Shell association/image-list update
+/// without querying network shares (which could stall on an offline server).
+pub(crate) fn refresh_drive_icons() {
+    let mut changed = false;
+    DRIVES.with_borrow_mut(|drives| {
+        for d in drives.iter_mut() {
+            let sys = if d.icon == SIID_DRIVENET {
+                stock_icon(d.icon)
+            } else {
+                let own = own_icon(&w(&d.root));
+                if own >= 0 { own } else { stock_icon(d.icon) }
+            };
+            if sys >= 0 && d.sys != sys {
+                d.sys = sys;
+                changed = true;
+            }
+        }
+    });
+    if changed { nav_dirty(); }
+}
 
 /// The system image list's small icons (the same list the file list draws from).
 pub(crate) fn small_icons() -> isize {

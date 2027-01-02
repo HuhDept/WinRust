@@ -159,14 +159,22 @@ fn recover(topbar: &Path, end: End, restart: bool) -> String {
     if !restart {
         return format!("{done}, bar left closed");
     }
-    let start = match Command::new(winrust_common::launch::system_program("schtasks")).args(["/run", "/tn", "topbar"]).creation_flags(NO_WINDOW).status() {
-        Ok(s) if s.success() => "bar started by its task".to_string(),
-        task => {
-            let exe = Command::new(topbar).creation_flags(NO_WINDOW).spawn(); // detached: the bar outlives this call
-            format!("task: {}, bar started from the exe: {}", shown(&task), exe.map_or_else(|e| e.to_string(), |_| "yes".into()))
-        }
-    };
+    let paused = winrust_common::topbar_task::is_paused();
+    let out = winrust_common::topbar_task::try_start_topbar_task(paused);
+    let start = finish_restart(out, || Command::new(topbar).creation_flags(NO_WINDOW).spawn().map(|_| ()));
     format!("{done}, {start}")
+}
+
+fn finish_restart(out: winrust_common::topbar_task::TaskStartOutcome, spawn_exe: impl FnOnce() -> io::Result<()>) -> String {
+    use winrust_common::topbar_task::LaunchAction;
+    match out.action {
+        LaunchAction::RunTask => "bar started by its task".to_string(),
+        LaunchAction::Skip(reason) => format!("bar left closed (policy={reason:?}, query_hr={:?}, run_hr={:?})", out.query_hr, out.run_hr),
+        LaunchAction::DirectSpawn => {
+            let exe = spawn_exe(); // detached: the bar outlives this call
+            format!("task missing, bar started from the exe: {}", exe.map_or_else(|e| e.to_string(), |_| "yes".into()))
+        }
+    }
 }
 
 fn shown(r: &io::Result<ExitStatus>) -> String {
@@ -272,5 +280,37 @@ mod tests {
             g.step(true, false, false);
         }
         assert_eq!(g.restarts, 0);
+    }
+
+    #[test]
+    fn finish_restart_respects_policy_and_only_spawns_when_task_missing() {
+        use winrust_common::topbar_task::{LaunchAction, SkipReason, TaskStartOutcome, TopbarTaskState};
+        for reason in [SkipReason::Paused, SkipReason::Disabled, SkipReason::Inaccessible] {
+            let out = TaskStartOutcome {
+                task_state: Some(TopbarTaskState::Disabled),
+                query_hr: Some(0x8007_0005),
+                action: LaunchAction::Skip(reason),
+                run_hr: None,
+            };
+            let msg = finish_restart(out, || panic!("must not spawn exe when skipped ({reason:?})"));
+            assert!(msg.contains("bar left closed"), "msg={msg}");
+        }
+        let run_out = TaskStartOutcome {
+            task_state: Some(TopbarTaskState::Enabled),
+            query_hr: None,
+            action: LaunchAction::RunTask,
+            run_hr: None,
+        };
+        assert_eq!(finish_restart(run_out, || panic!("task already ran")), "bar started by its task");
+
+        let miss_out = TaskStartOutcome {
+            task_state: Some(TopbarTaskState::Missing),
+            query_hr: Some(0x8007_0002),
+            action: LaunchAction::DirectSpawn,
+            run_hr: None,
+        };
+        let mut spawned = false;
+        let msg = finish_restart(miss_out, || { spawned = true; Ok(()) });
+        assert!(spawned && msg.contains("bar started from the exe: yes"), "msg={msg}");
     }
 }

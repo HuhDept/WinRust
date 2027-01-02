@@ -154,24 +154,21 @@ fn notify_state(explorer: usize, fullscreen: bool, quiet: bool, exclusive: bool)
 }
 
 pub(crate) unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    if msg == WM_NCDESTROY { super::taskband::uninstall(hwnd); }
     if msg == super::delivery::SHARED_DELIVERY && super::delivery::release(lp) {
         return 0;
     }
-    if msg == SET_OVERLAY {
-        set_overlay(wp as HWND, lp as HICON);
+    if msg == super::taskband::DRAIN {
+        super::taskband::drain(hwnd, wp as HWND);
+        return 0;
+    }
+    if super::taskband::BORROWED.contains(&msg) {
+        // Direct sends and the low-resource fallback already run on the UI thread.
+        if let Some(update) = crate::thumbs::thumbbar::Update::capture(wp as HWND, msg, lp) { update.apply(); }
         return 0;
     }
     if msg == progress::SET_VALUE || msg == progress::SET_STATE {
         progress::receive(msg, wp as HWND, lp);
-        return 0;
-    }
-    if msg == THUMBBAR_ADD || msg == THUMBBAR_UPDATE {
-        // the app's own buttons under its preview (#1813); S_OK either way, as the taskbar answers
-        crate::thumbs::thumbbar::receive(wp as HWND, lp, msg == THUMBBAR_ADD);
-        return 0;
-    }
-    if msg == THUMBBAR_SET_IMAGELIST {
-        crate::thumbs::thumbbar::receive_imagelist(wp as HWND, lp);
         return 0;
     }
     if msg != 0 && msg == SH_MSG.get() {

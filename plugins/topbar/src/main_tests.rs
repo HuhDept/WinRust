@@ -190,8 +190,12 @@ mod bar_tests {
             ReleaseDC(null_mut(), screen);
             let old = SelectObject(dc, bmp);
             let original_scale = SCALE.get();
+            // Check both styles independently of the saved button preference.
+            let buttons = &opt_vals()[Opt::Win10Buttons as usize];
+            let saved = buttons.load(Relaxed);
             for (size, scale, shift) in [(16, 1.0, 2), (24, 1.0, 3), (32, 1.0, 3), (48, 1.5, 4), (64, 1.0, 3), (64, 2.0, 6)] {
                 SCALE.set(scale);
+                buttons.store(0, Relaxed);
                 PatBlt(dc, 0, 0, 96, 96, BLACKNESS);
                 let x = 8 + size - size / 5 + shift;
                 let y = 8 + size / 5 - shift;
@@ -206,7 +210,13 @@ mod bar_tests {
                 assert_eq!(GetPixel(dc, x, 7), edge);
                 assert_eq!(GetPixel(dc, 8 + size + shift, y), 0);
                 assert_eq!(GetPixel(dc, x, 7 - shift), 0);
+
+                buttons.store(1, Relaxed);
+                PatBlt(dc, 0, 0, 96, 96, BLACKNESS);
+                task_icon(dc, null_mut(), 8, 8, size, true, &[]);
+                assert_eq!(GetPixel(dc, x, y), if paint::win10::enabled() { 0 } else { BAD });
             }
+            buttons.store(saved, Relaxed);
             SCALE.set(original_scale);
             SelectObject(dc, old);
             DeleteObject(bmp);

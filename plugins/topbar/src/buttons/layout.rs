@@ -60,10 +60,11 @@ fn measured(w: i32, inset: i32, thickness: i32) -> Layout {
         };
         let sys = (power.0 - sc(4) - sys_w_for_vert(false, thickness), power.0 - sc(4));
         let wid = (sys.0 - widgets::width() - argus::width(), sys.0);
-        let apps = (wid.0 - sc(24) * tray_count() as i32, wid.0);
+        let span = sc(24) * tray_count() as i32;
+        let apps = argus::compact_tray(sys.0, span).unwrap_or((wid.0 - span, wid.0));
         (clock, power, sys, wid, apps)
     };
-    let row_stop = if winrust_common::style::caelestia() { clock.0 } else { apps.0 };
+    let row_stop = if winrust_common::style::caelestia() { clock.0 } else { apps.0.min(wid.0) };
     let sl = i18n::style::start_left();
     let btns_len = primary_n() as i32;
     let lead = lead_keys().len() as i32;
@@ -259,7 +260,7 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
         }
         return system_hit(d);
     }
-    if x >= l.wid.0 {
+    if x >= l.wid.0 && !(l.apps.0..l.apps.1).contains(&x) {
         return if x < l.wid.0 + widgets::meter_width() { CPU_METER } else { NONE };
     }
     if x >= l.apps.0 {

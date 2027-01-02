@@ -98,32 +98,20 @@ pub(crate) fn panel_pos(
     match edge {
         workarea::Edge::Top | workarea::Edge::Bottom => {
             let raw_x = if is_start && start_left { bar[0] } else if is_start { (bar[0] + bar[2] - w) / 2 } else { bar[2] - w - margin };
-            let x = match monitor {
-                Some(m) => raw_x.min(m[2] - w - margin).max(m[0] + margin),
-                None => raw_x,
-            };
+            let x = monitor.map_or(raw_x, |m| raw_x.min(m[2] - w - margin).max(m[0] + margin));
             let raw_y = if edge == workarea::Edge::Top { bar[3] + margin } else { bar[1] - margin - h };
-            let y = match monitor {
-                Some(m) => raw_y.max(m[1] + margin),
-                None => raw_y,
-            };
+            let y = monitor.map_or(raw_y, |m| raw_y.max(m[1] + margin));
             (x, y)
         }
         workarea::Edge::Left | workarea::Edge::Right => {
             let raw_x = if edge == workarea::Edge::Left { bar[2] + margin } else { bar[0] - margin - w };
-            let x = match monitor {
-                Some(m) => raw_x.min(m[2] - w - margin).max(m[0] + margin),
-                None => raw_x,
-            };
+            let x = monitor.map_or(raw_x, |m| raw_x.min(m[2] - w - margin).max(m[0] + margin));
             let raw_y = if is_start {
                 start_y.unwrap_or_else(|| if start_left { bar[1] + margin } else { (bar[1] + bar[3] - h) / 2 })
             } else {
                 bar[3] - margin - h
             };
-            let y = match monitor {
-                Some(m) => raw_y.min(m[3] - h - margin).max(m[1] + margin),
-                None => raw_y,
-            };
+            let y = monitor.map_or(raw_y, |m| raw_y.min(m[3] - h - margin).max(m[1] + margin));
             (x, y)
         }
     }
@@ -210,9 +198,12 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
             let mid = y + bh / 2;
             let away = crate::opt(crate::Opt::OwnMonitor) != 0 && if extra { b.mon != 0 } else { b.mon == 0 };
             let act = !away && b.wins.contains(&fg);
-            let att = !act && flash_phase() && flashing_in(&b.wins);
+            let att = !act && crate::paint::win10::attention(&b.wins);
             hv(i as i32, hot == i as i32); // under the active or flashing colour too, or an old hover would fade out after it
-            if att {
+            let classic = i != 0 && crate::paint::win10::enabled();
+            if classic {
+                crate::paint::win10::draw(dc, r, cr, edge_of(hwnd), if away { &[] } else { &b.wins }, (hot == i as i32, act, att));
+            } else if att {
                 fill(dc, r, mix(pal().bg, pal().accent, 0.4), rad);
             } else if act {
                 fill(dc, r, mix(pal().active, pal().accent, 0.12), rad);
@@ -241,7 +232,7 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
                 task_icon(dc, ic, lft + pl, mid - isz / 2, isz, att, &b.wins);
                 if !away && !b.wins.is_empty() {
                     let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
-                    let tc = if act || att { pal().text } else if min { mix(pal().dim, pal().text, 0.3) } else { mix(pal().text, pal().dim, 0.15) };
+                    let tc = if classic && att { crate::paint::win10::INK } else if act || att { pal().text } else if min { mix(pal().dim, pal().text, 0.3) } else { mix(pal().text, pal().dim, 0.15) };
                     SelectObject(dc, f_txt);
                     text(dc, &b.title, RECT { left: lft + pl + isz + gl, right: rgt - pl, ..r }, tc, DT_LEFT);
                 }
@@ -271,7 +262,7 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
         let cell = |k| foot.map_or_else(|| tray_cell(cr, &side, k), |f| f.tray.bounds(f.tray_top, k));
         let c0 = cell(0);
         glow(dc, TAPP, hot == CHEV, c0, pal().bg, tray::hover::color(), sc(8));
-        let chev_s = crate::tray_grid::glyph_px_for_dpi(crate::display_scale(), (crate::tray_grid::metrics().glyph_box().1 / 2).max(5));
+        let chev_s = crate::tray_grid::glyph_px_for_dpi(crate::display_scale(), crate::tray_grid::metrics().chevron_half());
         chevron(dc, (c0.left + c0.right) / 2, (c0.top + c0.bottom) / 2, chev_s, if left { 90.0 } else { 270.0 }, if titles { icon_ink() } else { pal().dim });
         let size = sc(crate::tray::tray_px());
         TAPPS.with_borrow(|t| {

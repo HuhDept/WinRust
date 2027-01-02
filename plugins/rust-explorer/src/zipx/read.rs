@@ -65,6 +65,10 @@ pub(super) fn central_directory<F: Read + Seek>(f: &mut F, mut visit: impl FnMut
     // A self-extracting archive has a program before it, and its offsets may not count that: then the directory is not at `start`.
     let in_place = count == 0 || read_at(f, start, 4).is_ok_and(|b| u32_at(&b, 0) == 0x0201_4b50);
     let before = if in_place { 0 } else { dir_end.saturating_sub(start.saturating_add(size)) };
+    // The directory is inside the archive: a size past its end is a lie, and reserving it would let a tiny file ask for 1 GB.
+    if size > end.saturating_sub(start.saturating_add(before)) {
+        return Err(bad(winrust_common::tr!("rust_explorer.central_directory_is_too_big")));
+    }
     let cd = read_at(f, start + before, size as usize)?;
     let mut i = 0usize;
     for _ in 0..count {

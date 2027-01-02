@@ -278,7 +278,7 @@ pub(super) unsafe fn barmenu_rows() -> Vec<Row> {
             }).hint(tr!("topbar.click_to_put_it_back")));
         }
     }
-    v.push(Row::new(tr!("topbar.the_order_as_in_windows_10"), Kind::Action, |_| {
+    v.push(Row::new(tr!("topbar.reset_to_default"), Kind::Action, |_| {
         crate::barmenu::save(&crate::barmenu::default_order());
     }));
     v.push(toggle(tr!("topbar.keyboard_shortcuts_in_the_menu"), crate::opt(Opt::NoMenuHints) == 0, || flip(Opt::NoMenuHints)).hint(tr!("topbar.win_d_by_show_the_desktop_and_the_others")));

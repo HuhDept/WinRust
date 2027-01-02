@@ -190,7 +190,7 @@ pub(crate) fn install_plugin(i: usize) -> Result<String, String> {
     }
     if let Err(e) = inst() {
         log(&trf!("installer.error_3", p.name, e = e));
-        if was {
+        if should_skip_outer_rollback(was, p.name == RUST_EXPLORER && take_rx_self_handled()) {
             return Err(e);
         }
         let rollback = match uninst() {

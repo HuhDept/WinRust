@@ -217,7 +217,7 @@ pub(crate) unsafe fn tip_cx(l: &Layout, h: i32) -> i32 {
         t if (TAPP..TAPP + 100).contains(&t) => l.footer.map_or_else(
             || tray::tip_center(l.apps.0, t),
             |f| {
-                let slot = (t - TAPP) as usize;
+                let slot = (t - TAPP - i32::from(!tray::chevron_shown())).max(0) as usize;
                 let r = f.tray.bounds(f.tray_top, slot);
                 (r.top + r.bottom) / 2
             },
@@ -258,8 +258,13 @@ pub(crate) unsafe fn pid_of(w: HWND) -> u32 {
 /// FlashWindowEx is hidden (closed to the tray), so it is not in the bar's window list, but the
 /// chat windows the app keeps open are (#129).
 pub(crate) fn flashing_in(wins: &[HWND]) -> bool {
+    flashing_where(wins, |_| true)
+}
+
+pub(crate) fn flashing_where(wins: &[HWND], lit: impl Fn(HWND) -> bool) -> bool {
     FLASH.with_borrow(|f| {
         f.iter().any(|&w| {
+            if !lit(w) { return false; }
             wins.contains(&w) || {
                 let pw = unsafe { pid_of(w) };
                 pw != 0 && wins.iter().any(|&x| unsafe { pid_of(x) } == pw)

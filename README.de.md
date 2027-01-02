@@ -29,7 +29,7 @@
   <a href="CODE_SIGNING.md">Code-Signier-Richtlinie</a>
 </p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <b>Deutsch</b> · <a href="README.lo.md">ພາສາລາວ</a></p>
+<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <b>Deutsch</b> · <a href="README.lo.md">ພາສາລາວ</a> · <a href="README.ar.md">العربية</a></p>
 
 <p align="center"><img src="docs/screenshots/taskbar.webp" alt="WinRust-Desktop im Stil Normal: Rust Explorer und Einstellungen über einem blau-orangen Hintergrundbild, unten die Leiste mit App-Symbolen, CPU und Speicher" width="100%"></p>
 
@@ -97,7 +97,7 @@
 2. Führen Sie sie als Administrator aus.
 3. Das Fenster ist ein kleiner Desktop: Jedes Fenster darauf und die Taskleiste ist eine Komponente. Klicken Sie die gewünschten an und drücken Sie **Installieren**. Auf einem System ohne WinRust sind Datenträgeranalyse, Fotoanzeige und Einstellungen bereits ausgewählt: Sie ersetzen und entfernen nichts in Windows. Klicken Sie eine installierte Komponente an, um sie zu entfernen. Bevor etwas in Windows ersetzt oder entfernt wird, sagt das Installationsprogramm, was sich ändert, und fragt nach. Komponenten werden in der richtigen Reihenfolge installiert; eine, die scheitert oder übersprungen wird, hält die anderen nicht auf, und jedes Fenster zeigt am Ende sein eigenes Ergebnis.
 
-**Zuerst ausprobieren:** Wenn nichts installiert ist, bietet das Fenster **15 Minuten ohne Installation testen**: Leiste, Start und Schnelleinstellungen laufen aus einem temporären Ordner, schließen sich dann und die Windows-Taskleiste kommt zurück. Es wird nichts installiert.
+**Zuerst ausprobieren:** Wenn nichts installiert ist, wähle die Taskleistenkomponente aus, um **15 Minuten ohne Installation testen** anzuzeigen: Leiste, Start und Schnelleinstellungen laufen aus einem temporären Ordner, schließen sich dann und die Windows-Taskleiste kommt zurück. Es wird nichts installiert.
 
 <details>
 <summary><b>Updates, Sprache und weitere Hinweise zur Installation</b></summary>
