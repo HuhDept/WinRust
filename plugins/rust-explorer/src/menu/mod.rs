@@ -9,7 +9,9 @@ pub(crate) mod assets;
 mod chrome; // custom frame padding and rounded-region trim
 
 mod draw;
+mod row; // buttons side by side
 pub use draw::{invalidate, message};
+pub use row::{Button, buttons};
 #[repr(C)]
 struct Entry {
     msaa_sig: u32, // MSAAMENUINFO: signature, length, text
@@ -28,6 +30,7 @@ struct Entry {
     sep: bool,
     sub: bool,
     off: bool, // greyed out: shown, but nothing to do now
+    buttons: Vec<Button>, // a row of buttons instead of one command: row.rs
 }
 
 thread_local! {
@@ -61,7 +64,7 @@ unsafe fn insert(m: HMENU, id: usize, label: &str, glyph: &'static str, checked:
 #[allow(clippy::too_many_arguments)]
 unsafe fn insert_as(m: HMENU, id: usize, label: &str, glyph: &'static str, checked: bool, sep: bool, sub: HMENU, off: bool) {
     let label: Vec<u16> = label.encode_utf16().chain([0]).collect();
-    let mut e = Box::new(Entry { msaa_sig: 0xAA0D_F00D, msaa_len: label.len() as u32 - 1, msaa_text: ptr::null(), label, glyph, checked, shell: false, default: false, bitmap: ptr::null_mut(), icon: None, width: None, checkmarks: [ptr::null_mut(); 2], accel: None, sep, sub: !sub.is_null(), off });
+    let mut e = Box::new(Entry { msaa_sig: 0xAA0D_F00D, msaa_len: label.len() as u32 - 1, msaa_text: ptr::null(), label, glyph, checked, shell: false, default: false, bitmap: ptr::null_mut(), icon: None, width: None, checkmarks: [ptr::null_mut(); 2], accel: None, sep, sub: !sub.is_null(), off, buttons: Vec::new() });
     e.msaa_text = e.label.as_ptr();
     let mut mi: MENUITEMINFOW = std::mem::zeroed();
     mi.cbSize = size_of::<MENUITEMINFOW>() as u32;
@@ -160,7 +163,7 @@ pub unsafe fn track_at(h: HWND, m: HMENU, at: Option<POINT>) -> i32 {
     let scale = (!mon.is_null() && GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy) == 0 && dx != 0)
         .then_some(dx as f32 / 96.0);
     SetForegroundWindow(h); // the desktop is often in the background, and submenus of such a window drop behind other programs (#4442)
-    let id = with_popup_scale(scale, || TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, h, std::ptr::null()));
+    let id = with_popup_scale(scale, || row::follow(m, || TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, h, std::ptr::null())));
     PostMessageW(h, WM_NULL, 0, 0); // flush popup state before a chained Shell menu ("Show more options") opens
     DestroyMenu(m);
     DeleteObject(bg as _);
@@ -229,7 +232,7 @@ pub unsafe fn init_shell_popup(m: HMENU) {
         if !sep && mi.cch == 0 { continue; }
         let mut label = vec![0; mi.cch as usize + 1];
         if !sep && GetMenuStringW(m, pos, label.as_mut_ptr(), label.len() as i32, MF_BYPOSITION) == 0 { continue; }
-        let e = Box::new(Entry { off: false,
+        let e = Box::new(Entry { off: false, buttons: Vec::new(),
             msaa_sig: 0xAA0D_F00D, msaa_len: label.len() as u32 - 1, msaa_text: label.as_ptr(), label,
             glyph: match mi.wID {
                 crate::MENU_ZIP => "\u{E8B7}",
@@ -300,6 +303,7 @@ pub unsafe fn menu_char(m: HMENU, pressed: u16) -> Option<LRESULT> {
         if mi.fState & MFS_HILITE != 0 { hi = Some(pos); }
         if mi.fState & MFS_DISABLED != 0 { continue; }
         let Some(e) = ours(ODT_MENU, mi.dwItemData) else { continue };
+        if row::by_key(e, key) { return Some((pos | MNC_EXECUTE << 16) as LRESULT); }
         let accel = if e.shell { accelerator(parts(e).0).and_then(|c| char::from_u32(c as u32)) } else { e.accel };
         if accel.and_then(|c| c.to_lowercase().next()) == Some(key) {
             hits.push(pos);

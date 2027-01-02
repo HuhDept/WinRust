@@ -45,9 +45,9 @@ pub(crate) enum Row {
     /// A conditional row (`key`, shown) that expands and collapses smoothly; `row_height` uses the shared motion reveal.
     Reveal(u32, bool, Box<Row>),
     /// Topbar live preview (`kind`: 0 clock, 1 island, 2 bar, 3 buttons) or 4-card position picker.
-    BarPreview(u8, u8), BarPosition(u8), PowerOrder, BarMenuItem(u8, bool, bool), CtxMenuItem(usize, bool, bool, String, bool),
-    /// Divider row in the context-menu editor: entries below it live in the More actions submenu.
-    CtxMenuMore,
+    BarPreview(u8, u8), BarPosition(u8), PowerOrder, BarMenuItem(u8, bool, bool), CtxMenuItem(usize, bool, bool, String, menu::custom_ui::Kind),
+    /// The heading of a part of the menu in the context-menu editor: the entries of that part are below it.
+    CtxMenuPart(menu::custom_ui::Part),
 }
 /// What a slider sets.
 #[derive(Clone, Copy, PartialEq, Debug)]

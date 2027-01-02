@@ -43,6 +43,9 @@ pub fn parse_config(text: &str) -> Config {
         } else if line == "more" {
             any_entry = true;
             if !out.iter().any(|e| matches!(e, Entry::More)) { out.push(Entry::More); }
+        } else if line == "icons" {
+            any_entry = true;
+            if !out.iter().any(|e| matches!(e, Entry::Icons | Entry::More)) { out.push(Entry::Icons); }
         } else if let Some(rest) = line.strip_prefix('-') {
             if let Some(item) = Item::from_key(rest.trim()) {
                 any_entry = true;
@@ -84,6 +87,7 @@ pub fn parse(text: &str) -> Vec<Entry> { parse_config(text).entries }
 pub fn serialize_config(cfg: &Config) -> String {
     let mut s = String::from(
         "# WinRust Explorer context menu (one key per line, --- for a divider, more for the More actions submenu, -key to hide)\n\
+         # The keys above a line with icons are a row of icons at the top of the menu\n\
          # Custom entries: custom = Label | Executable | Args ({path}, {dir}, {name}) | all/file/dir\n\
          # Options: option = show_more_options | true/false, option = properties_bottom | true/false\n",
     );
@@ -94,6 +98,7 @@ pub fn serialize_config(cfg: &Config) -> String {
         match e {
             Entry::Sep if !prev_sep => { s.push_str("---\n"); prev_sep = true; }
             Entry::Sep => {}
+            Entry::Icons => { s.push_str("icons\n"); prev_sep = true; }
             Entry::More => { s.push_str("more\n"); prev_sep = false; }
             Entry::Builtin(item) => {
                 present.insert(*item);
