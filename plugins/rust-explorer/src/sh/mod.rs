@@ -25,6 +25,7 @@ mod modern_icon;
 mod modern_render;
 mod bg_menu;
 mod drop_async;
+mod drag_image;
 mod drop_menu;
 mod drop_util;
 mod zip_drag;
