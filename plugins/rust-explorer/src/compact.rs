@@ -80,7 +80,7 @@ mod tests {
     #[test]
     fn normal_spacing_is_the_unchanged_default() {
         assert_eq!(metrics(false), NORMAL);
-        assert_eq!((NORMAL.details_row_h, NORMAL.nav_row, NORMAL.nav_head), (40, 34, 32));
+        assert_eq!((NORMAL.details_row_h, NORMAL.nav_row, NORMAL.nav_head), (40, 34, 26));
         assert_eq!((NORMAL.grid_gap_x, NORMAL.grid_gap_y, NORMAL.label_gap), (12, 6, 6));
     }
 

@@ -30,7 +30,7 @@ pub(crate) const NAV_MIN_W: i32 = 140;
 pub(crate) const NAV_MAX_W: i32 = 480;
 pub(crate) const NAV_GRIP: i32 = 6; // right-edge drag zone in DIP
 pub(crate) const NAV_ROW: i32 = 34;
-pub(crate) const NAV_HEAD: i32 = 32;
+pub(crate) const NAV_HEAD: i32 = 26;
 
 pub(crate) fn clamp_nav_w(dip: i32, cw: i32, scale: f32) -> i32 {
     let max_for_win = if scale > 0.0 { ((cw as f32 / scale).round() as i32 - 320).clamp(NAV_MIN_W, NAV_MAX_W) } else { NAV_MAX_W };

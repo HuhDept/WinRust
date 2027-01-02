@@ -44,7 +44,7 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
         for (i, it, y) in pane_rows(n, cr.bottom, NAVSCROLL.get()) {
             if this_pc(&it.path) { fill(dc, rc(sc(12), y, cr.right - sc(12), y + 1), pal().line, 0); }
             if it.path.as_os_str().is_empty() {
-                paint_heading(dc, it, i, y, right, hot, pin_hot, f_head, f_glyph);
+                paint_heading(dc, it, i, y, right, hot, pin_hot, f_head, f_pin);
                 continue;
             }
             let hgt = nav_h(it);

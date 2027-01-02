@@ -105,6 +105,16 @@ pub(crate) unsafe extern "system" fn hdr_sub(h: HWND, m: u32, wp: WPARAM, lp: LP
         }
         WM_PAINT if paint(h) => return 0,
         WM_ERASEBKGND => return 1,
+        HDM_LAYOUT => {
+            let res = DefSubclassProc(h, m, wp, lp);
+            let hl = &mut *(lp as *mut HDLAYOUT);
+            if !hl.pwpos.is_null() && !hl.prc.is_null() {
+                let h_px = sc(24).max(20);
+                (*hl.pwpos).cy = h_px;
+                (*hl.prc).top = (*hl.pwpos).y + h_px;
+            }
+            return res;
+        }
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
             let mut ht: HDHITTESTINFO = std::mem::zeroed();
             ht.pt = POINT { x: (lp & 0xFFFF) as i16 as i32, y: ((lp >> 16) & 0xFFFF) as i16 as i32 };

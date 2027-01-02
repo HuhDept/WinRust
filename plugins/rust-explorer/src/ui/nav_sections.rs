@@ -83,19 +83,50 @@ fn drive_item(d: &Drive) -> NavItem {
     }
 }
 
+/// Symmetric vertical geometry for a navigation section heading row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct HeadingLayout {
+    pub(crate) divider_y: Option<i32>,
+    pub(crate) pill_top: i32,
+    pub(crate) pill_bottom: i32,
+    pub(crate) text_top: i32,
+    pub(crate) text_bottom: i32,
+}
+
+/// Computes symmetric vertical bounds for a section heading's hover pill, hairline divider, and label:
+/// keeps the hairline strictly above the hover pill when `has_divider` is true, and centers the title
+/// symmetrically inside the hover pill instead of pushing it toward the bottom edge.
+pub(crate) fn heading_layout(y: i32, h: i32, has_divider: bool) -> HeadingLayout {
+    let pill_top = if has_divider { y + sc(3) } else { y };
+    let pill_bottom = (y + h).max(pill_top);
+    let nudge = sc(1);
+    HeadingLayout {
+        divider_y: has_divider.then_some(y),
+        pill_top,
+        pill_bottom,
+        text_top: pill_top - nudge,
+        text_bottom: pill_bottom - nudge,
+    }
+}
+
 /// Paints a section heading: hover/drop tint, the hairline above it (not above the first), its title and fold chevron.
-pub(crate) unsafe fn paint_heading(dc: HDC, it: &NavItem, i: usize, y: i32, right: i32, hot: i32, pin_hot: bool, f_head: HFONT, f_glyph: HFONT) {
+pub(crate) unsafe fn paint_heading(dc: HDC, it: &NavItem, i: usize, y: i32, right: i32, hot: i32, pin_hot: bool, f_head: HFONT, f_chev: HFONT) {
     let drop = pin_hot && i == 0; // the Quick access heading is the drop target for pinning
     let hud = hot == i as i32;
-    if drop || hud { fill(dc, rc(sc(8), y, right, y + sc(compact::cur().nav_head)), pal().hover, sc(8)); }
-    if i > 0 { fill(dc, rc(sc(16), y, right - sc(8), y + sc(1).max(1)), pal().line, 0); } // hairline above each section but the first
+    let hl = heading_layout(y, sc(compact::cur().nav_head), i > 0);
+    if let Some(dy) = hl.divider_y {
+        fill(dc, rc(sc(16), dy, right - sc(8), dy + sc(1).max(1)), pal().line, 0);
+    }
+    if drop || hud {
+        fill(dc, rc(sc(8), hl.pill_top, right, hl.pill_bottom), pal().hover, sc(8));
+    }
     let ink = if drop { pal().accent } else if hud { pal().text } else { pal().dim };
     SelectObject(dc, f_head);
-    text(dc, &it.title.to_uppercase(), rc(sc(18), y + sc(6), right - sc(22), y + sc(compact::cur().nav_head)), ink, DT_LEFT);
+    text(dc, &it.title.to_uppercase(), rc(sc(18), hl.text_top, right - sc(24), hl.text_bottom), ink, DT_LEFT);
     // a chevron at the right: a click on the heading folds or unfolds its section
-    SelectObject(dc, f_glyph);
+    SelectObject(dc, f_chev);
     let chevron = if it.sec.is_some_and(section_folded) { "\u{E76C}" } else { "\u{E70D}" };
-    text(dc, chevron, rc(right - sc(22), y + sc(6), right - sc(2), y + sc(compact::cur().nav_head)), ink, DT_CENTER);
+    text(dc, chevron, rc(right - sc(24), hl.pill_top, right - sc(4), hl.pill_bottom), ink, DT_CENTER);
 }
 
 fn build_nav(h: HWND, drives: Vec<Drive>, devices: Vec<crate::sh::PortableDevice>) {
@@ -273,7 +304,28 @@ pub(crate) fn on_portable_devices(
 
 #[cfg(test)]
 mod tests {
-    use super::{Section, bit, with_fold, read_saved_folds, write_saved_fold};
+    use super::{Section, bit, heading_layout, with_fold, read_saved_folds, write_saved_fold};
+    use crate::ui::{NAV_HEAD, sc, set_dpi};
+
+    #[test]
+    fn heading_layout_centers_label_symmetrically_and_clears_divider() {
+        for dpi in [96, 144, 192, 216] {
+            set_dpi(dpi);
+            let h = sc(NAV_HEAD);
+            let first = heading_layout(100, h, false);
+            assert_eq!(first.divider_y, None);
+            assert_eq!((first.pill_top, first.pill_bottom), (100, 100 + h));
+            assert_eq!(first.text_bottom - first.text_top, first.pill_bottom - first.pill_top);
+            assert!(first.text_top <= first.pill_top, "no downward push inside Quick access pill");
+
+            let next = heading_layout(200, h, true);
+            assert_eq!(next.divider_y, Some(200));
+            assert!(next.pill_top >= 200 + sc(1).max(1), "hairline stays cleanly above hover pill");
+            assert_eq!(next.pill_bottom, 200 + h);
+            assert_eq!(next.text_bottom - next.text_top, next.pill_bottom - next.pill_top);
+        }
+        set_dpi(96);
+    }
 
     #[test]
     fn sections_fold_independently() {
