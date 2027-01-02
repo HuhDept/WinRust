@@ -159,20 +159,27 @@ pub(crate) fn append_quick_extensions(
             out.handlers.push(QuickHandler { first, last, cm });
             index += 1;
         } else {
-            let Ok(handler_menu) = (unsafe { CreatePopupMenu() }) else { unsafe { let _ = DestroyMenu(temp); } continue; };
-            let added = unsafe { convert_menu(temp, handler_menu, first, last) };
-            unsafe { let _ = DestroyMenu(temp); }
-            if added == 0 {
-                unsafe { let _ = DestroyMenu(handler_menu); }
-                continue;
+            let dest = if choice.placement == ExtensionPlacement::CloudSubmenu { cloud_sub } else { app_sub };
+            // If a handler only contributes one top-level item (e.g. 7-Zip or Microsoft Defender),
+            // place it directly in App extensions instead of wrapping it in an extra CLSID submenu.
+            if before == 1 {
+                let added = unsafe { convert_menu(temp, dest, first, last) };
+                unsafe { let _ = DestroyMenu(temp); }
+                if added == 0 { continue; }
+            } else {
+                let Ok(handler_menu) = (unsafe { CreatePopupMenu() }) else { unsafe { let _ = DestroyMenu(temp); } continue; };
+                let added = unsafe { convert_menu(temp, handler_menu, first, last) };
+                unsafe { let _ = DestroyMenu(temp); }
+                if added == 0 {
+                    unsafe { let _ = DestroyMenu(handler_menu); }
+                    continue;
+                }
+                let name = extension_name(&clsid);
+                unsafe { menu::submenu(dest.0, "", &name, handler_menu.0); }
             }
-            let name = extension_name(&clsid);
-            let is_cloud = choice.placement == ExtensionPlacement::CloudSubmenu;
-            if is_cloud {
-                unsafe { menu::submenu(cloud_sub.0, "", &name, handler_menu.0); }
+            if choice.placement == ExtensionPlacement::CloudSubmenu {
                 cloud_any = true;
             } else {
-                unsafe { menu::submenu(app_sub.0, "", &name, handler_menu.0); }
                 app_any = true;
             }
             out.handlers.push(QuickHandler { first, last, cm });
@@ -214,9 +221,21 @@ pub(super) fn guid_of(clsid: &str) -> Option<GUID> {
     (hex.len() == 32).then(|| u128::from_str_radix(&hex, 16).ok()).flatten().map(GUID::from_u128)
 }
 
+fn clean_extension_label(raw: &str) -> String {
+    let mut name = raw.replace('&', "").trim().to_string();
+    let lower = name.to_ascii_lowercase();
+    for suffix in [" shell extension", " context menu"] {
+        if lower.ends_with(suffix) && name.len() > suffix.len() {
+            name.truncate(name.len() - suffix.len());
+            break;
+        }
+    }
+    name.trim().to_string()
+}
+
 fn extension_name(clsid: &str) -> String {
     let raw = winrust_common::reg::get_text(&format!(r"HKCR\CLSID\{clsid}"), "").unwrap_or_default();
-    let name = raw.replace('&', "").trim().to_string();
+    let name = clean_extension_label(&raw);
     if name.is_empty() { clsid.to_string() } else { name }
 }
 
@@ -303,5 +322,14 @@ mod tests {
         let g = guid_of("{23170F69-40C1-278A-1000-000100020000}").unwrap();
         assert_eq!(g, GUID::from_u128(0x23170F69_40C1_278A_1000_000100020000));
         assert!(guid_of("23170F69-40C1-278A-1000-000100020000").is_none());
+    }
+
+    #[test]
+    fn clean_extension_label_strips_noisy_suffixes() {
+        assert_eq!(clean_extension_label("PowerRename Shell Extension"), "PowerRename");
+        assert_eq!(clean_extension_label("File Locksmith Shell Extension"), "File Locksmith");
+        assert_eq!(clean_extension_label("HardLink Context Menu"), "HardLink");
+        assert_eq!(clean_extension_label("&TortoiseSVN"), "TortoiseSVN");
+        assert_eq!(clean_extension_label("Shell Extension"), "Shell Extension");
     }
 }
