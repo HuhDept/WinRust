@@ -96,14 +96,15 @@ pub(crate) unsafe fn draw(cd: &NMLVCUSTOMDRAW) -> LRESULT {
             FillRect(dc, &cell, b);
             DeleteObject(b);
             let sel = SendMessageW(list, LVM_GETITEMSTATE, i, (LVIS_SELECTED | LVIS_DROPHILITED) as isize) != 0; // or a drag is over it
-            draw_tile(dc, grid_card_rect(cell), t, &name, icon, card_bg(sel, ROWHOT.get() == i as isize, GetFocus() == list));
+            let hot = ROWHOT.get() == i as isize;
+            draw_tile(dc, grid_card_rect(cell), t, &name, icon, card_bg(sel, hot, GetFocus() == list), hot);
             CDRF_SKIPDEFAULT as isize
         }
         _ => CDRF_DODEFAULT as isize,
     }
 }
 
-unsafe fn draw_tile(dc: HDC, card: RECT, t: Tile, root: &str, icon: i32, back: u32) {
+unsafe fn draw_tile(dc: HDC, card: RECT, t: Tile, root: &str, icon: i32, back: u32, hot: bool) {
     let Some((title, kind, cap)) = drive_info(root) else { return };
     if back != listbg() { fill(dc, card, back, sc(10)); }
     let (pad, px) = (sc(PAD), sc(t.icon));
@@ -118,7 +119,8 @@ unsafe fn draw_tile(dc: HDC, card: RECT, t: Tile, root: &str, icon: i32, back: u
     let (right, align) = (card.right - pad, if t.beside { DT_LEFT } else { DT_CENTER });
     let (f_name, f_note) = list_fonts();
     SetBkMode(dc, TRANSPARENT as i32);
-    let old = SelectObject(dc, f_name as HFONT);
+    let name_font = list_name_font(f_name, hot);
+    let old = SelectObject(dc, name_font as HFONT);
     text(dc, &title, rc(left, y, right, y + sc(TITLE_H)), pal().text, align);
     y += sc(TITLE_H);
     if let Some(cap) = cap {

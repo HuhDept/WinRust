@@ -5,13 +5,9 @@ use super::*;
 use std::path::PathBuf;
 
 pub(crate) mod barmenu_ui; pub(crate) mod cards; pub(crate) mod editors;
-pub(crate) mod position_ui;
-pub(crate) mod preview;
-mod preview_buttons;
-pub(crate) mod enhancements;
-pub(crate) mod tiler;
-pub(crate) mod sections;
-mod sections_more; mod start_icon;
+pub(crate) mod position_ui; pub(crate) mod preview; mod preview_buttons;
+pub(crate) mod enhancements; pub(crate) mod tiler; pub(crate) mod sections;
+mod sections_more; mod start_icon; mod motion_opts;
 
 pub(crate) use cards::{card_at, card_count, card_rect, click_card, close_view, go_cards, home_max_scroll, is_home, open_view, page_title, paint_home, refresh_index, subtitle, with_index};
 
@@ -89,22 +85,18 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (114, "topbar-click-through-gaps.txt", false),
     (113, "topbar-prtsc-primary.txt", false), // 1: PrtSc captures the primary display only (#3813)
     (116, "topbar-no-wheel-cycle.txt", true), // 1: wheel over a grouped taskbar button does not cycle windows
+    (117, "topbar-icon-hover.txt", false), // icons in the center grow under the pointer
+    (125, "topbar-show-desktop-button.txt", false), // show-desktop strip on styles without Win7's own
 ];
-fn appdata_dir() -> Option<PathBuf> {
-    std::env::var_os("APPDATA").map(PathBuf::from)
-}
+fn appdata_dir() -> Option<PathBuf> { std::env::var_os("APPDATA").map(PathBuf::from) }
 fn read_opt_in(dir: &std::path::Path, name: &str) -> Option<u32> {
     std::fs::read_to_string(dir.join(name)).ok().and_then(|s| s.trim().parse().ok())
 }
-
 fn write_opt_in(dir: &std::path::Path, name: &str, v: u32) {
     let f = dir.join(name);
     let _ = if v == 0 { std::fs::remove_file(f) } else { std::fs::write(f, v.to_string()) };
 }
-
-pub(super) fn read_opt(name: &str) -> u32 {
-    appdata_dir().and_then(|d| read_opt_in(&d, name)).unwrap_or(0)
-}
+pub(super) fn read_opt(name: &str) -> u32 { appdata_dir().and_then(|d| read_opt_in(&d, name)).unwrap_or(0) }
 
 pub(super) fn write_opt(name: &str, v: u32, hint: usize) {
     if let Some(d) = appdata_dir() {
@@ -192,10 +184,21 @@ pub(super) fn set_clock_format(f: ClockFormat) {
 
 pub(super) const HIDE_SLIDE_FILE: &str = "topbar-hide-slide.txt";
 pub(super) const HIDE_START_POWER_FILE: &str = "topbar-hide-start-power.txt";
+pub(super) const SHOT_AUTOCOPY_FILE: &str = "topbar-shot-autocopy.txt";
+pub(super) const SHOT_AUTOUPLOAD_FILE: &str = "topbar-shot-autoupload.txt";
 pub(super) const START_POWER_FLAG_BASE: u8 = 90;
-
-pub(super) fn hide_slide_index(v: u32) -> usize {
-    match v { 1 => 1, 2 => 2, _ => 0 }
+pub(super) fn hide_slide_index(v: u32) -> usize { match v { 1 => 1, 2 => 2, _ => 0 } }
+pub(super) fn toggle_shot_autocopy_in(dir: &std::path::Path) -> u32 {
+    let next = (read_opt_in(dir, SHOT_AUTOCOPY_FILE).unwrap_or(0) == 0) as u32;
+    write_opt_in(dir, SHOT_AUTOCOPY_FILE, next);
+    if next != 0 { write_opt_in(dir, SHOT_AUTOUPLOAD_FILE, 0); }
+    next
+}
+pub(super) fn set_shot_autoupload_in(dir: &std::path::Path, val: u32) -> u32 {
+    let next = if val <= 4 { val } else { 0 };
+    write_opt_in(dir, SHOT_AUTOUPLOAD_FILE, next);
+    if next != 0 { write_opt_in(dir, SHOT_AUTOCOPY_FILE, 0); }
+    next
 }
 
 pub(super) fn start_power_shown_in(dir: &std::path::Path, power_id: u8) -> bool {
@@ -211,6 +214,7 @@ pub(super) fn toggle_start_power_in(dir: &std::path::Path, power_id: u8) -> u32 
 }
 
 pub(super) fn flag_state(id: u8) -> Option<bool> {
+    if let Some(v) = motion_opts::flag_state(id) { return Some(v); }
     let on = match id {
         0 => read_opt("topbar-island.txt") != 0,
         1 => island_hud_on(),
@@ -236,6 +240,7 @@ pub(super) fn flag_state(id: u8) -> Option<bool> {
 }
 
 pub(crate) fn toggle_flag(id: u8) {
+    if motion_opts::toggle_flag(id) { return; }
     match id {
         tiler::FLAG => tiler::toggle(),
         // topbar-island-quiet.txt stays as it is: 0 follows this switch, so an island switched off is silent too (#3417)
@@ -266,10 +271,12 @@ pub(crate) fn toggle_flag(id: u8) {
         }
         70..=77 => enhancements::toggle(id),
         60..=69 => editors::extra_toggle_flag(id),
+        89 => {
+            if let Some(d) = appdata_dir() { toggle_shot_autocopy_in(&d); }
+            reload_topbar(0);
+        }
         START_POWER_FLAG_BASE..=96 => {
-            if let Some(d) = appdata_dir() {
-                toggle_start_power_in(&d, id - START_POWER_FLAG_BASE);
-            }
+            if let Some(d) = appdata_dir() { toggle_start_power_in(&d, id - START_POWER_FLAG_BASE); }
             reload_topbar(0);
         }
         _ => {
@@ -279,28 +286,20 @@ pub(crate) fn toggle_flag(id: u8) {
     }
 }
 
-pub(super) fn flag_fn<const ID: u8>() -> Option<bool> {
-    flag_state(ID)
-}
-
+pub(super) fn flag_fn<const ID: u8>() -> Option<bool> { flag_state(ID) }
 pub(crate) fn choice_value<const ID: u8>() -> String {
     let (mut list, cur) = choices(ID);
     cur.filter(|&i| i < list.len()).map(|i| list.swap_remove(i)).unwrap_or_default()
 }
-
 pub(crate) fn choices(id: u8) -> (Vec<String>, Option<usize>) {
     if matches!(id, 80..=84) { return enhancements::choices(id); }
     sections::choices(id)
 }
-
 pub(crate) fn choose(owner: HWND, id: u8, i: usize) {
     if matches!(id, 80..=84) { return enhancements::choose(id, i); }
     sections::choose(owner, id, i);
 }
-
-pub(crate) fn rows() -> Vec<Row> {
-    sections::rows_for(cards::current_view())
-}
+pub(crate) fn rows() -> Vec<Row> { sections::rows_for(cards::current_view()) }
 
 #[cfg(test)]
 mod tests {
@@ -814,6 +813,11 @@ mod tests {
         assert!(!(START_POWER_FLAG_BASE..=96).contains(&116));
         assert_ne!(116, tiler::FLAG);
         assert!(editors::extra_flag_state(116).is_none());
+        let windows = sections::rows_for(cards::TopbarView::Windows);
+        let wheel_pos = windows.iter().position(|r| matches!(r, Row::Cycle(_, _, Op::BarOpt(37)))).expect("wheel over button row");
+        assert!(matches!(&windows[wheel_pos + 1], Row::Hint(inner, hint)
+            if matches!(inner.as_ref(), Row::Switch(label, _, Op::BarFlag(116)) if label == tr!("rust_settings.wheel_cycle_windows"))
+                && hint == tr!("rust_settings.wheel_cycle_windows_hint")));
         let dir = std::env::temp_dir().join(format!("wr_no_wheel_cycle_opt_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
@@ -823,6 +827,47 @@ mod tests {
         write_opt_in(&dir, "topbar-no-wheel-cycle.txt", 0);
         assert_eq!(read_opt_in(&dir, "topbar-no-wheel-cycle.txt"), None);
         assert!(!dir.join("topbar-no-wheel-cycle.txt").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn shot_autoupload_choice_round_trips_and_enforces_mutual_exclusion() {
+        let (labels, sel) = choices(38);
+        assert_eq!(labels, [
+            tr!("rust_settings.off_12"),
+            tr!("rust_settings.k_1_hour"),
+            tr!("rust_settings.k_12_hours"),
+            tr!("rust_settings.k_24_hours"),
+            tr!("rust_settings.k_72_hours"),
+        ]);
+        assert!(sel.is_some_and(|i| i < 5));
+        for i in 0..=4 {
+            assert_eq!(sections::shot_autoupload_index(sections::shot_autoupload_value(i)), i);
+        }
+        assert_eq!(sections::shot_autoupload_index(5), 0);
+        assert_eq!(sections::shot_autoupload_index(u32::MAX), 0);
+        assert_eq!(sections::shot_autoupload_value(9), 0);
+        let shots = sections::rows_for(cards::TopbarView::Shots);
+        let copy_pos = shots.iter().position(|r| matches!(r, Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Switch(_, _, Op::BarFlag(89))))).expect("auto-copy row");
+        assert!(matches!(&shots[copy_pos + 1], Row::Hint(inner, _) if matches!(inner.as_ref(), Row::Cycle(_, _, Op::BarOpt(38)))));
+        assert!(editors::extra_choices(38).is_none());
+        assert!(include_str!("editors.rs").contains("\"topbar-shot-autoupload.txt\""));
+        let dir = std::env::temp_dir().join(format!("wr_shot_autoupload_opt_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(toggle_shot_autocopy_in(&dir), 1);
+        assert_eq!(read_opt_in(&dir, SHOT_AUTOCOPY_FILE), Some(1));
+        assert_eq!(set_shot_autoupload_in(&dir, 2), 2);
+        assert_eq!(read_opt_in(&dir, SHOT_AUTOUPLOAD_FILE), Some(2));
+        assert_eq!(read_opt_in(&dir, SHOT_AUTOCOPY_FILE), None);
+        assert_eq!(toggle_shot_autocopy_in(&dir), 1);
+        assert_eq!(read_opt_in(&dir, SHOT_AUTOCOPY_FILE), Some(1));
+        assert_eq!(read_opt_in(&dir, SHOT_AUTOUPLOAD_FILE), None);
+        assert_eq!(set_shot_autoupload_in(&dir, 0), 0);
+        assert_eq!(read_opt_in(&dir, SHOT_AUTOCOPY_FILE), Some(1));
+        assert_eq!(read_opt_in(&dir, SHOT_AUTOUPLOAD_FILE), None);
+        assert_eq!(set_shot_autoupload_in(&dir, 99), 0);
+        assert_eq!(read_opt_in(&dir, SHOT_AUTOUPLOAD_FILE), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

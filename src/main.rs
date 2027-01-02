@@ -171,6 +171,18 @@ const PLUGINS: &[Plugin] = &[
         glyph: "\u{E765}", // keyboard
     },
     Plugin {
+        name: "mod-store",
+        title: Tr("Магазин модов", "Mod store", "Mod ストア", "Loja de mods", "模组商店"),
+        group: APPS,
+        desc: Tr("Отдельное приложение для просмотра, установки и обновления модов WinRust. Моды выполняет компонент «Поиск файлов» (rust-search).", "A standalone app to browse, install and update WinRust mods. Mods are run by the File search component (rust-search).", "WinRust の Mod を閲覧・インストール・更新する独立したアプリです。Mod の実行は「ファイル検索」(rust-search) が行います。", "Um app separado para ver, instalar e atualizar mods do WinRust. Os mods são executados pelo componente Pesquisa de arquivos (rust-search).", "用于浏览、安装和更新 WinRust 模组的独立应用。模组由「文件搜索」(rust-search) 组件运行。"),
+        warn: Tr("?????? ?????????? ?? ????????: ???? ? Program Files ? ????? ?WinRust Mod Store? ? ???? ????. ???? ???????? ? ????? mods ? APPDATA WinRust.", "Nothing in the system is changed: a file in Program Files and a 'WinRust Mod Store' Start menu shortcut. Mods live in the WinRust APPDATA mods folder.", "??????????????: Program Files ???????????? ??????WinRust Mod Store?????????????Mod ? APPDATA ? WinRust mods ?????????????", "Nada no sistema ? alterado: um arquivo em Arquivos de Programas e um atalho 'WinRust Mod Store' no menu Iniciar. Os mods ficam na pasta mods do APPDATA do WinRust.", "?????????????? Program Files ????????????WinRust Mod Store??????????????? APPDATA ? WinRust mods ?????"),
+        installed: || ms_dir().join("mod-store.exe").is_file(),
+        actions: Some((ms_install, ms_uninstall)),
+        settings: false,
+        bulk: true,
+        glyph: "\u{E719}", // store
+    },
+    Plugin {
         name: "rust-explorer-app",
         title: Tr("Файловый менеджер", "File manager", "ファイル マネージャー", "Gerenciador de arquivos", "文件管理器"),
         group: APPS,

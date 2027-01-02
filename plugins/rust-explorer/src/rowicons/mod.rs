@@ -261,6 +261,7 @@ pub(super) unsafe fn drain(h: HWND) {
 /// Drops cached extension icons so newly changed file associations are picked up (F5 refresh / setting change).
 pub(super) fn refresh_types() {
     TYPE_GEN.fetch_add(1, Relaxed);
+    crate::listing::clear_type_cache();
     crate::shell_badges::invalidate();
     BY_TYPE.with_borrow_mut(HashMap::clear);
     TYPE_ASKED.with_borrow_mut(HashSet::clear);

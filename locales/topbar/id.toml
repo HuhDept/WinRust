@@ -125,7 +125,7 @@
 "topbar.filter_keys" = "Tombol filter"
 "topbar.no_internet_connection_to_share_opening" = "Tidak ada koneksi internet untuk dibagikan, membuka Pengaturan"
 "topbar.no_vpn_set_up_opening_settings" = "Tidak ada VPN yang diatur, membuka Pengaturan"
-"topbar.the_mod_store_comes_with_rust_search_ins" = "Toko mod disertakan dengan rust-search: pasang dari WinRust"
+"topbar.the_mod_store_comes_with_rust_search_ins" = "WinRust Mod Store belum terpasang. Pasang dari penginstal WinRust."
 "topbar.disconnected" = "Terputus"
 "topbar.could_not_open_the_login_page" = "Tidak dapat membuka halaman masuk"
 "topbar.run_as_different_user" = "Jalankan sebagai pengguna lain"
@@ -798,7 +798,7 @@
 "topbar.remove_move_a_divider_over_the_row" = "✕ — hapus · ↑↓ — pindah · ─ — pemisah di atas baris"
 "topbar.not_in_the_menu" = "Tidak di menu"
 "topbar.click_to_put_it_back" = "Klik untuk mengembalikannya"
-"topbar.the_order_as_in_windows_10" = "Urutan seperti di Windows 10"
+"topbar.reset_to_default" = "Atur ulang ke bawaan"
 "topbar.keyboard_shortcuts_in_the_menu" = "Pintasan keyboard di menu"
 "topbar.win_d_by_show_the_desktop_and_the_others" = "Win+D di 'Tampilkan desktop' dan lainnya"
 "topbar.defaults" = "Default"
@@ -980,3 +980,8 @@
 "topbar.wheel_max_restore_min" = "Maks / Pulihkan / Min"
 "topbar.wheel_cycle_windows" = "Roda mouse di atas ikon grup beralih jendela"
 "topbar.wheel_cycle_windows_hint" = "gulir ke bawah untuk jendela berikutnya, ke atas untuk sebelumnya"
+
+"topbar.automatically_upload_screenshots" = "Unggah tangkapan layar secara otomatis"
+
+"topbar.automatically_upload_screenshots_hint" = "Segera unggah tangkapan layar dan salin tautannya ke papan klip."
+"topbar.tray_overflow_hint" = "Tampilkan petunjuk pada ikon baki tersembunyi"

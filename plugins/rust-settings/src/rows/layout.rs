@@ -6,6 +6,7 @@ use crate::*;
 pub(crate) fn row_height(row: &Row) -> i32 {
     match row {
         Row::Detail(_) => DETAIL_H,
+        Row::Reveal(key, shown, inner) => ((row_height(inner) as f32) * fx::reveal_progress(*key, *shown)).round() as i32,
         _ => ROW_H,
     }
 }
@@ -86,6 +87,15 @@ mod tests {
     }
 
     #[test]
+    fn hidden_reveal_rows_take_no_space_and_shown_ones_match_their_row() {
+        let hidden = Row::Reveal(424242, false, Box::new(Row::Info("x".into(), "y".into())));
+        let shown = Row::Reveal(424242, true, Box::new(Row::Info("x".into(), "y".into())));
+        assert_eq!(row_height(&hidden), 0);
+        assert_eq!(row_height(&shown), ROW_H);
+        assert_eq!(row_tops(&[hidden, shown]), [0, 0, ROW_H]);
+    }
+
+    #[test]
     fn max_scroll_counts_the_shorter_detail_rows() {
         let rows = rows();
         assert!(max_scroll(&rows, 620) == 0);
@@ -99,6 +109,9 @@ mod tests {
             subtitle: String::new(),
             clsid: format!("{{{i:08X}-0000-0000-0000-000000000000}}"),
             on: true,
+            cloud: false,
+            builtin: false,
+            placement: None,
             details: vec![],
         });
         let mut rows: Vec<Row> = (0..30).map(entry).collect();

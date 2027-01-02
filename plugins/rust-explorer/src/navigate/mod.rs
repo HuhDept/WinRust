@@ -271,7 +271,7 @@ mod view;
 pub(crate) mod zoom;
 pub(super) use closed::{Closed, has_closed_tabs, tab_open_front, tab_put_back, tab_reopen};
 pub(super) use tabs::{moved_active, parse_tab_move, tab_close, tab_close_at, tab_detach, tab_drop_index, tab_give, tab_insert, tab_menu_cmd, tab_move, tab_new, tab_new_window, tab_open, tab_select, tab_show};
-pub(super) use view::{apply_folder_view, repitch_details, replace_normal_imagelist, rescale_thumbs, set_list, set_thumb_size, set_thumbs, toggle_compact, toggle_view, zoom};
+pub(super) use view::{apply_compact, apply_folder_view, repitch_details, replace_normal_imagelist, rescale_thumbs, set_list, set_thumb_size, set_thumbs, toggle_compact, toggle_view, zoom};
 
 #[cfg(test)]
 pub(super) fn sample_state(dir: &str, names: &[&str]) -> RefCell<State> {
@@ -456,6 +456,7 @@ mod name_tests {
     #[test]
     fn archive_general_icons_never_return_blank_doc_icon() {
         use windows_sys::Win32::UI::Shell::SIID_DOCNOASSOC;
+        let _com = unsafe { crate::actions::ComGuard::init_sta() };
         let no_assoc = crate::ui::stock_icon(SIID_DOCNOASSOC);
         for name in ["x.zip", "x.rar", "x.7z", "x.tar"] {
             let icon = super::general_icon(name, false);

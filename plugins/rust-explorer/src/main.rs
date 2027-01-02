@@ -56,7 +56,8 @@ mod desktop; mod desk_sys; mod fences; // desktop system rows + desktop fences
 mod newfile; // "New" submenu: registry ShellNew file types with their icons, plus "New file type…"
 mod layouts; // desktop icon history, manual checkpoints and undo restore
 mod listing;
-mod date_format;
+mod date_format; mod title_path;
+mod size_format;
 mod actions; mod ask_delete; mod icons_only; mod hide_ext; mod batch_rename; // the question before the Recycle Bin (#1931); Rename: the name box on one item, a window for several
 mod undo; // Ctrl+Z / Ctrl+Y: undo and redo file operations made through this window
 mod context_menus;
@@ -149,11 +150,11 @@ fn main() {
     let new_window = winrust_common::launch::args().skip(1).any(|arg| arg == "--new-window");
     if !bin && !new_window && !desktop && single_marker().exists() && startup::hand_over_start() { return; }
     sh::init();
-    if !bin { pins::import_explorer_once(&pins::known_folders()); }
+    if !bin { pins::import_explorer_once(); }
     unsafe {
         // DPI awareness is declared in the manifest. The screen DPI is just the startup default.
         ui::init_scale();
-        ui::gdiplus_start(); ownstyle::load(); icons_only::reload(); hide_ext::reload(); desk_arrow::reload(); date_format::reload();
+        ui::gdiplus_start(); ownstyle::load(); icons_only::reload(); hide_ext::reload(); desk_arrow::reload(); date_format::reload(); title_path::reload(); size_format::reload();
         ui::dark_mode();
         InitCommonControlsEx(&INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_LISTVIEW_CLASSES });
         if bin { sh::init(); return recycle::run(); } // OLE: for dragging out
@@ -182,6 +183,7 @@ fn main() {
             let (vx, vy, vw, vh) = virt(); // every monitor: the wallpaper reaches the secondary ones too (#67)
             let d = CreateWindowExW(WS_EX_TOOLWINDOW, pm.as_ptr(), w("rs-desktop").as_ptr(), desk::DESKTOP_STYLE, vx, vy, vw, vh, 0 as _, 0 as _, inst, ptr::null());
             SetWindowPos(d, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+            if !d.is_null() { desk::shell_hint::mark_desktop_not_fullscreen(d); }
             ptr::null_mut()
         } else {
             shellbags::warmup();

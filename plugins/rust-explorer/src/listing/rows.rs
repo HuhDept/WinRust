@@ -96,14 +96,6 @@ pub(crate) fn sort_column(h: HWND, list: HWND, c: usize, asc: bool) {
     if !desk() { unsafe { ui::status_dirty(h) }; } // it names the sort order
 }
 
-/// Explorer's "Type" column in short form: "File folder", "TXT file", "File".
-pub(crate) fn type_text(name: &str, dir: bool) -> String {
-    if dir && name.starts_with(r"\\") && unc_server(Path::new(name)).is_some() { return tr!("rust_explorer.computer").into(); }
-    if dir { return tr!("rust_explorer.file_folder").into(); }
-    let file = name.rsplit('\\').next().unwrap_or(name);
-    match file.rsplit_once('.') { Some((stem, e)) if !stem.is_empty() && !e.is_empty() => trf!("rust_explorer.file", e.to_uppercase()), _ => tr!("rust_explorer.file_2").into() }
-}
-
 /// Explorer shows file sizes in KB; the bigger ones read better in MB / GB / TB.
 pub(crate) fn size_text(b: u64) -> String {
     match b {
@@ -306,4 +298,24 @@ pub(crate) fn desk_rows_changed() -> bool {
     let dir = cur_dir();
     let Some(fresh) = rows_of(&dir) else { return true };
     rows_changed_from(&dir, &fresh)
+}
+
+#[test]
+fn a_link_to_a_folder_is_a_folder_also_when_its_target_is_gone() {
+    use std::os::windows::process::CommandExt;
+    let d = env::temp_dir().join(format!("rx-linkrows-{}", std::process::id()));
+    let (shown, real, gone) = (d.join("shown"), d.join("real"), d.join("gone"));
+    for dir in [&shown, &real, &gone] { fs::create_dir_all(dir).unwrap(); }
+    fs::write(shown.join("a file"), "x").unwrap();
+    for (name, to) in [("link", &real), ("broken", &gone)] {
+        let ok = std::process::Command::new("cmd").creation_flags(0x0800_0000).args(["/c", "mklink", "/J"]).arg(shown.join(name)).arg(to).output().unwrap().status.success();
+        assert!(ok, "mklink /J");
+    }
+    fs::remove_dir(&gone).unwrap();
+    let rows = rows_sorted_res(&shown, (0, true)).map(|rows| rows.into_iter().map(|r| (r.name, r.dir, r.size)).collect::<Vec<_>>());
+    let inside = ["link", "broken"].map(|name| rows_sorted_res(&shown.join(name), (0, true)).is_ok());
+    for name in ["link", "broken"] { fs::remove_dir(shown.join(name)).unwrap(); } // the links first: never through them
+    fs::remove_dir_all(&d).unwrap();
+    assert_eq!(rows, Ok(vec![("broken".into(), true, SIZE_UNKNOWN), ("link".into(), true, SIZE_UNKNOWN), ("a file".into(), false, 1)]));
+    assert_eq!(inside, [true, false], "opening the broken one fails, and that is told");
 }

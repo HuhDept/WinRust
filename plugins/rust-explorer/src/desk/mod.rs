@@ -304,6 +304,7 @@ mod drag;
 pub(crate) mod explorer_import;
 mod grid;
 mod place;
+pub(crate) mod shell_hint;
 mod wallpaper;
 mod wallpaper_input;
 mod wallpaper_we;

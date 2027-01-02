@@ -43,14 +43,17 @@ pub enum Entry {
 
 use Item::*;
 
-/// The catalog in its default order: Windows 10 items first, then WinRust items.
+/// All available items in canonical catalog order.
 pub const CATALOG: [Item; 16] = [
     Cascade, Stacked, SideBySide, ShowDesktop, TaskMgr, Lock, BarSettings, QuickSettings,
     WinSettings, Personalization, DiskCleaner, Hardware, Opacity, Oxid, Purge, CloseBar,
 ];
 
 /// Not on the menu until the user adds them in "Bar menu" (the window arrangers take their "Undo" row with them).
-pub const OFF: [Item; 7] = [Cascade, Stacked, SideBySide, ShowDesktop, Lock, Opacity, CloseBar];
+pub const OFF: [Item; 11] = [
+    Cascade, Stacked, SideBySide, ShowDesktop, Lock, Personalization, DiskCleaner, Hardware,
+    Opacity, Purge, CloseBar,
+];
 
 /// Stable key stored in `topbar-barmenu.txt`.
 pub fn key(i: Item) -> &'static str {
@@ -100,12 +103,12 @@ pub fn label(i: Item, op: u8) -> String {
     }
 }
 
-/// Default Windows 10-like menu order with section breaks.
+/// Default compact menu order with a section break before Bar settings.
 pub fn default_order() -> Vec<Entry> {
     let mut v = Vec::new();
     for i in CATALOG {
         if OFF.contains(&i) { continue; }
-        if matches!(i, BarSettings | Purge) { v.push(Entry::Divider); }
+        if i == BarSettings { v.push(Entry::Divider); }
         v.push(Entry::Item(i));
     }
     v

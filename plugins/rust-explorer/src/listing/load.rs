@@ -138,7 +138,7 @@ pub(super) fn load_rows(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTim
     SEEN_CHANGE.set(seen);
     if !desk() { before_load(same); } else { crate::shell_badges::forget_answers(); }
     ABSORB_POLLS.set(0);
-    if !desk() { unsafe { SetWindowTextW(h, w(&address_text(&dir)).as_ptr()) }; }
+    if !desk() { unsafe { SetWindowTextW(h, w(&title_path::text(&dir, title_path::short())).as_ptr()) }; }
     // Capture grouped icon scroll origin BEFORE list_view/LVM_SETVIEW can reset it (#3611).
     let keep_group_y = if !desk() && same && grouped_icons && old_active == ST.with_borrow(|st| st.glist) {
         let mut p = POINT { x: 0, y: 0 };

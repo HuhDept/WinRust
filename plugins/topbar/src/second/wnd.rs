@@ -139,6 +139,7 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
         KillTimer(hwnd, PREVIEW_TIMER);
     }
     if matches!(msg, WM_LBUTTONDOWN | WM_MBUTTONDOWN | WM_RBUTTONDOWN) { crate::thumbs::hide_preview(); }
+    if let Some(result) = crate::side_resize::input(hwnd, msg, lp) { return result; }
     if matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONUP | WM_MBUTTONDOWN) { here::pressed(hwnd); }
     if matches!(msg, WM_LBUTTONDOWN | WM_LBUTTONUP) { drop_target::bar_press(msg == WM_LBUTTONDOWN); } // a held click of our own is no file drag
     // the pointer's position along the bar is in this bar's real pixels: the buttons are looked up at its monitor's own scale
@@ -247,15 +248,17 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
         }
         WM_MOUSEWHEEL => {
             let h = if HOT.get().0 == hwnd { HOT.get().1 } else { NONE };
-            let wins = if h > 0 && crate::wheel_window_enabled() { wins_here(hwnd, h) } else { Vec::new() };
+            let (wheel_win, no_cycle) = (crate::wheel_window_enabled(), crate::opt(crate::Opt::NoWheelCycle) != 0);
+            let wins = if h > 0 && (wheel_win || !no_cycle) { wins_here(hwnd, h) } else { Vec::new() };
+            let app_action = crate::bar::input::wheel_app_action(wins.len(), wheel_win, no_cycle);
             let split = crate::opt(crate::Opt::WheelBright) != 0;
-            if wins.is_empty() && !split {
+            if app_action.is_none() && !split {
                 return 0;
             }
             let mut r: RECT = zeroed();
             GetWindowRect(hwnd, &mut r);
             let target = crate::bar::wheel::wheel_target(x, y, r, edge_of(hwnd).is_vert(), split);
-            let key = if !wins.is_empty() {
+            let key = if app_action.is_some() {
                 h
             } else if target == crate::bar::wheel::WheelTarget::Brightness {
                 crate::bar::wheel::WHEEL_BRIGHT_KEY
@@ -266,10 +269,10 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             if steps == 0 {
                 return 0;
             }
-            if !wins.is_empty() {
+            if let Some(action) = app_action {
                 KillTimer(hwnd, PREVIEW_TIMER);
                 crate::thumbs::hide_preview();
-                crate::wheel_window(&wins, steps);
+                crate::bar::input::run_wheel_app(action, &wins, steps);
             } else if target == crate::bar::wheel::WheelTarget::Brightness {
                 crate::bar::wheel::add_brightness(hwnd, steps);
             } else if crate::bar::input::wheel_sets_volume(h, crate::opt(crate::Opt::WheelVolIcon) != 0) {

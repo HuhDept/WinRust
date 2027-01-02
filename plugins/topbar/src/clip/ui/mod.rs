@@ -121,6 +121,14 @@ mod tests {
     }
 
     #[test]
+    fn top_bar_stays_clear_of_top_taskbar_work_area() {
+        let work = Rect { left: 0, top: 48, right: 1920, bottom: 1080 };
+        let tb = top_bar_layout(work, 1.0);
+        assert!(tb.bar.top >= work.top, "top bar {:?} overlaps top taskbar strip above {}", tb.bar, work.top);
+        assert_eq!(tb.bar.top, work.top + 14);
+    }
+
+    #[test]
     fn video_offers_sound_microphone_and_record_only() {
         let bounds = Rect { left: 0, top: 0, right: 1280, bottom: 720 };
         let tb = top_bar_layout(bounds, 1.0);

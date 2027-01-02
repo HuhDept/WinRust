@@ -7,20 +7,48 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 static ON: AtomicBool = AtomicBool::new(false);
 /// Present: folder windows show check boxes, as last picked.
 fn marker() -> std::path::PathBuf { crate::compact_marker().with_file_name("folder-checks") }
-pub(crate) fn load() { ON.store(marker().exists(), Relaxed); }
+fn read_effective() -> bool {
+    crate::parse_flag_reg(
+        winrust_common::reg::get_dword(crate::EXPLORER_ADV_KEY, "AutoCheckSelect"),
+        marker().exists(),
+    )
+}
+
+pub(crate) fn load() { ON.store(read_effective(), Relaxed); }
+
+/// Re-reads `Explorer\Advanced\AutoCheckSelect`; returns whether item check boxes changed.
+pub(crate) fn reload() -> bool {
+    let now = read_effective();
+    ON.swap(now, Relaxed) != now
+}
+
 #[cfg(test)]
 pub(crate) fn set(on: bool) { ON.store(on, Relaxed); }
 pub(crate) fn on() -> bool { ON.load(Relaxed) }
 
-/// Remembers the choice for the next windows; this one shows it at once.
-pub(crate) fn toggle() {
-    crate::flip_marker(&marker());
-    load();
+pub(crate) fn apply() {
     let (main, grouped) = ST.with_borrow(|st| (st.main_list, st.glist));
     for l in [main, grouped] {
+        if l.is_null() { continue; }
         let hdr = unsafe { SendMessageW(l, LVM_GETHEADER, 0, 0) } as HWND;
         for h in [l, hdr].into_iter().filter(|h| !h.is_null()) { unsafe { InvalidateRect(h, ptr::null(), 0) }; }
     }
+}
+
+/// Remembers the choice for the next windows; this one shows it at once.
+pub(crate) fn toggle() {
+    let next = !on();
+    ON.store(next, Relaxed);
+    let f = marker();
+    if next {
+        if let Some(d) = f.parent() { let _ = std::fs::create_dir_all(d); }
+        let _ = std::fs::write(&f, "");
+    } else {
+        let _ = std::fs::remove_file(&f);
+    }
+    let _ = winrust_common::reg::set_dword(crate::EXPLORER_ADV_KEY, "AutoCheckSelect", u32::from(next));
+    apply();
+    crate::broadcast_shell_state();
 }
 
 pub(crate) fn label() -> &'static str { tr!("rust_explorer.item_check_boxes") }
