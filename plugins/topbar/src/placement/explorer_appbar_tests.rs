@@ -26,6 +26,23 @@ fn clamp_queried_rect_handles_all_edges_negative_coords_and_insane_offsets() {
 }
 
 #[test]
+fn queried_strip_drops_only_the_hidden_stock_taskbar_and_setpos_matches_work_area() {
+    let mon = [-1920, 0, 0, 1080];
+    let bottom = workarea::Edge::Bottom;
+    // hidden stock taskbar alone: QUERYPOS shifted the whole strip up by 48 px
+    let hidden_only = strip_after_queried(mon, bottom, 48, [-1920, 984, 0, 1032], 48);
+    assert_eq!(hidden_only, [-1920, 1032, 0, 1080]);
+    // hidden stock taskbar (48) plus a third-party AppBar (30): keep the 30 px offset
+    let with_other = strip_after_queried(mon, bottom, 48, [-1920, 954, 0, 1002], 48);
+    assert_eq!(with_other, [-1920, 1002, 0, 1050]);
+    assert_eq!(work_excluding_bar(mon, bottom, with_other), [-1920, 0, 0, 1002]);
+    // visible third-party AppBar with no hidden taskbar: the whole 30 px offset stays
+    assert_eq!(strip_after_queried(mon, bottom, 48, [-1920, 1002, 0, 1050], 0), [-1920, 1002, 0, 1050]);
+    // top edge mirrors the bottom rule
+    assert_eq!(strip_after_queried(mon, workarea::Edge::Top, 48, [-1920, 78, 0, 126], 48), [-1920, 30, 0, 78]);
+}
+
+#[test]
 fn slots_track_bars_and_reset_when_explorer_restarts() {
     let mut s = Slots::default();
     let m1 = [0, 0, 1920, 1080];

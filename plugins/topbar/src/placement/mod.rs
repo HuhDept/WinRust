@@ -105,7 +105,7 @@ unsafe fn legacy_appbar(hwnd: HWND, mon: [i32; 4], edge: workarea::Edge, strip: 
     let r = explorer_appbar::edge_rect(mon, edge, strip);
     let mut ab = APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: hwnd, uEdge: explorer_appbar::edge_code(edge), rc: RECT { left: r[0], top: r[1], right: r[2], bottom: r[3] }, ..zeroed() };
     SHAppBarMessage(ABM_QUERYPOS, &mut ab);
-    let c = explorer_appbar::clamp_queried_rect(mon, edge, strip, [ab.rc.left, ab.rc.top, ab.rc.right, ab.rc.bottom]);
+    let c = explorer_appbar::strip_after_queried(mon, edge, strip, [ab.rc.left, ab.rc.top, ab.rc.right, ab.rc.bottom], explorer_appbar::hidden_stock_strip(mon, edge));
     ab.rc = RECT { left: c[0], top: c[1], right: c[2], bottom: c[3] };
     let ab_key = (ab.uEdge, c[0], c[1], c[2], c[3]);
     if LAST_APPBAR.replace(ab_key) != ab_key { SHAppBarMessage(ABM_SETPOS, &mut ab); }
@@ -273,6 +273,7 @@ pub(super) unsafe fn note_work_area_healthy() {
 }
 
 
+pub(crate) mod edge_geometry;
 pub(crate) mod explorer_appbar;
 mod fit;
 mod unlock;
