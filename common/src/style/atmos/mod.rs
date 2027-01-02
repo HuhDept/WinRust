@@ -10,7 +10,7 @@ mod paper;
 mod bitmap;
 mod scenery;
 pub use paper::fill;
-pub use scenery::scene;
+pub use scenery::{scene,footer_size,footer_scene};
 
 pub const NAMES: [&str; 5] = ["Matrix", "Glacier", "Amber", "Iris", "Clay"];
 pub const MAX_TRANSPARENCY: u8 = 35;

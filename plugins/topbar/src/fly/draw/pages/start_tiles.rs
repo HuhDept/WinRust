@@ -179,11 +179,18 @@ pub(super) unsafe fn draw_start_footer(dc: HDC, w: i32, h: i32, f_glyph: HFONT, 
         // name, power hint or translated message has priority over the art.
         let mut size: SIZE = zeroed();
         let name = wide(&hint);
-        let x = label.right - sc(90);
-        if GetTextExtentPoint32W(dc, name.as_ptr(), name.len() as i32 - 1, &mut size) != 0
-            && label.left + size.cx + sc(18) <= x {
-            i18n::style::atmos::scene(dc, x, sc(h - 49), sc(90), sc(33));
-            label.right = x - sc(8);
+        if GetTextExtentPoint32W(dc, name.as_ptr(), name.len() as i32 - 1, &mut size) != 0 {
+            let room = label.right - label.left - size.cx - sc(18);
+            if room >= sc(90) {
+                let (width, height) = if i18n::style::atmos::config().preset == 5 {
+                    (sc(90), sc(33))
+                } else {
+                    i18n::style::atmos::footer_size(room, (sc(90), sc(39)))
+                };
+                let x = label.right - width - (room - width) / 2;
+                i18n::style::atmos::footer_scene(dc, x, sc(h - 12) - height, width, height);
+                label.right = x - sc(8);
+            }
         }
     }
     text(dc, &hint, label, ink, DT_LEFT);
