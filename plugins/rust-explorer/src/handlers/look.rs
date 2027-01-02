@@ -123,7 +123,7 @@ pub(crate) fn ask_picture(h: HWND, dir: &Path, r: &mut Row, i: usize) {
             // drain's retry (not a repaint) re-asks it once a worker frees a slot. Without this a folder
             // switch queued every visible row's decode plus a screenful of neighbours at once, and the
             // workers' Shell decodes starved the UI thread.
-            let ask = thumbq::Ask { era, cgen, row: i, path, make: false, time: r.time, size: r.size };
+            let ask = thumbq::Ask::for_row(era, cgen, i, dir, &r.name, path, r.time, r.size);
             if thumbq::THUMBS.push_admitted(ask, || wm::LISTING.current()) { r.thumb = -1; }
         }
     }

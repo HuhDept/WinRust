@@ -102,7 +102,9 @@ pub(super) fn icon_soon(h: HWND, dir: &Path, i: usize, name: &str, is_dir: bool)
         if exact { store_row_icon(dir, i, name, is_dir, general); }
         return general;
     }
-    if mark_asked(dir, i, name) && !ask(Ask::Row { era: wm::LISTING.current(), epoch: type_gen(), hwnd: h as isize, dir: dir.to_path_buf(), i, name: name.to_string(), is_dir }) {
+    let hdd = crate::jobs::seek_penalty(dir);
+    let file_id = if hdd { crate::listing::file_id::lookup(dir, name) } else { 0 };
+    if mark_asked(dir, i, name) && !ask(Ask::Row { era: wm::LISTING.current(), epoch: type_gen(), view_gen: thumbq::view_gen(), hwnd: h as isize, dir: dir.to_path_buf(), i, name: name.to_string(), is_dir, file_id, hdd }) {
         let icon = icon_of(&dir.join(name), is_dir);
         store_row_icon(dir, i, name, is_dir, icon);
         return icon;
@@ -133,8 +135,35 @@ fn ask(a: Ask) -> bool {
                         enqueue_found(hwnd, WM_ICON, Found::Type { epoch, key, icon });
                     }
                 }
-                Ask::Row { era, epoch, hwnd, dir, i, name, is_dir } => {
-                    let icon = icon_of(&dir.join(&name), is_dir);
+                Ask::Row { era, epoch, view_gen, hwnd, dir, i, name, is_dir, hdd, .. } => {
+                    if hdd && thumbq::THUMBS.is_stale_offscreen(view_gen, i) {
+                        if wm::LISTING.is_live(era) && epoch == type_gen() {
+                            enqueue_found(hwnd, WM_ICON, Found::ResetRow { era, epoch, dir, i, name, is_dir });
+                        }
+                        continue;
+                    }
+                    let full = dir.join(&name);
+                    let _permit = if hdd {
+                        match crate::hdd_io::acquire_for_path_until(&full, || {
+                            !wm::LISTING.is_live(era) || epoch != type_gen() || thumbq::THUMBS.is_stale_offscreen(view_gen, i)
+                        }) {
+                            Ok(p) => p,
+                            Err(()) => {
+                                if wm::LISTING.is_live(era) && epoch == type_gen() {
+                                    enqueue_found(hwnd, WM_ICON, Found::ResetRow { era, epoch, dir, i, name, is_dir });
+                                }
+                                continue;
+                            }
+                        }
+                    } else {
+                        None
+                    };
+                    if !wm::LISTING.is_live(era) || epoch != type_gen() { continue; }
+                    if hdd && thumbq::THUMBS.is_stale_offscreen(view_gen, i) {
+                        enqueue_found(hwnd, WM_ICON, Found::ResetRow { era, epoch, dir, i, name, is_dir });
+                        continue;
+                    }
+                    let icon = icon_of(&full, is_dir);
                     if wm::LISTING.is_live(era) && epoch == type_gen() {
                         enqueue_found(hwnd, WM_ICON, Found::Row(FoundRow { era, epoch, dir, i, name, is_dir, icon }));
                     }
@@ -235,6 +264,14 @@ pub(super) unsafe fn drain(h: HWND) {
                 }
                 processed += 1;
             }
+            Found::ResetRow { era, epoch, dir, i, name, is_dir } => {
+                if !wm::LISTING.is_live(era) || epoch != cur_gen { continue; }
+                ST.with_borrow_mut(|st| if st.dir == dir
+                    && let Some(r) = st.rows.get_mut(i).filter(|r| !r.hdr && r.dir == is_dir && r.name == name && r.icon == ICON_ASKED) {
+                        r.icon = -1;
+                    });
+                processed += 1;
+            }
         }
     }
 
@@ -319,7 +356,7 @@ mod tests {
     fn type_lookups_run_before_rows_and_stale_items_are_dropped() {
         let q = WorkQueue::new();
         for (era, epoch, i) in [(2, 5, 0), (2, 5, 1), (1, 5, 2), (2, 5, 3), (1, 5, 4), (2, 4, 5)] {
-            q.push(Ask::Row { era, epoch, hwnd: 1, dir: PathBuf::new(), i, name: String::new(), is_dir: false });
+            q.push(Ask::Row { era, epoch, view_gen: 1, hwnd: 1, dir: PathBuf::new(), i, name: String::new(), is_dir: false, file_id: 0, hdd: false });
         }
         q.push(Ask::Type { epoch: 4, hwnd: 1, key: ".old".into() });
         q.push(Ask::Type { epoch: 5, hwnd: 1, key: ".pdf".into() });
@@ -337,7 +374,7 @@ mod tests {
     #[test]
     fn type_disk_and_overlay_lookups_are_ordered_and_stale_badges_are_dropped() {
         let q = WorkQueue::new();
-        q.push(Ask::Row { era: 2, epoch: 5, hwnd: 1, dir: PathBuf::new(), i: 7, name: String::new(), is_dir: false });
+        q.push(Ask::Row { era: 2, epoch: 5, view_gen: 1, hwnd: 1, dir: PathBuf::new(), i: 7, name: String::new(), is_dir: false, file_id: 0, hdd: false });
         let overlay = |era, epoch| Ask::Overlay {
             era, epoch, generation: 7, hwnd: 1, dir: PathBuf::new(), i: 0, name: "a.txt".into(), path: "C:\\a.txt".into(),
         };
@@ -499,6 +536,37 @@ mod tests {
         unsafe { drain(ptr::null_mut()); }
         assert!(t0.elapsed() < Duration::from_millis(20), "Waiters::All drain must be O(1)");
         assert_eq!(BY_TYPE.with_borrow(|m| m.get(".pdf").copied()), Some(42));
+        refresh_types();
+    }
+
+    #[test]
+    fn reset_row_restores_only_matching_icon_asked_row() {
+        let _lock = wm::LISTING_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        refresh_types();
+        let era = wm::LISTING.bump();
+        let epoch = type_gen();
+        let dir = PathBuf::from(r"C:\reset-test");
+        let prev = ST.with_borrow_mut(|st| {
+            let old = (std::mem::replace(&mut st.dir, dir.clone()), std::mem::take(&mut st.rows), std::mem::take(&mut st.hidden), std::mem::replace(&mut st.list, ptr::null_mut()));
+            let mk = |name: &str, icon: i32| Row { avail: 0, display_date: None, name: name.into(), dir: false, size: 0, time: 0, created: 0, duration: None, icon, thumb: -2, hdr: false, grp: -1 };
+            st.rows = vec![
+                mk("a.exe", ICON_ASKED),
+                mk("b.exe", 77),
+                mk("c.exe", ICON_ASKED),
+            ];
+            old
+        });
+        // Matching ICON_ASKED row resets to -1; already-loaded row (77) and mismatched name stay untouched.
+        queue::push_test_found(Found::ResetRow { era, epoch, dir: dir.clone(), i: 0, name: "a.exe".into(), is_dir: false });
+        queue::push_test_found(Found::ResetRow { era, epoch, dir: dir.clone(), i: 1, name: "b.exe".into(), is_dir: false });
+        queue::push_test_found(Found::ResetRow { era, epoch, dir: dir.clone(), i: 2, name: "other.exe".into(), is_dir: false });
+        unsafe { drain(ptr::null_mut()); }
+        ST.with_borrow(|st| {
+            assert_eq!(st.rows[0].icon, -1, "matching ICON_ASKED row must reset to -1");
+            assert_eq!(st.rows[1].icon, 77, "already-resolved row must not be overwritten");
+            assert_eq!(st.rows[2].icon, ICON_ASKED, "mismatched name must not be reset");
+        });
+        ST.with_borrow_mut(|st| { st.dir = prev.0; st.rows = prev.1; st.hidden = prev.2; st.list = prev.3; });
         refresh_types();
     }
 }

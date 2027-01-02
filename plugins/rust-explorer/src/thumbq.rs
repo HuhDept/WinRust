@@ -4,17 +4,40 @@
 //! a picture of a video costs a tenth of a second of processor time, and most of what is scrolled past is never looked at.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Condvar, Mutex};
 
-/// One picture: its listing (`era`), cache generation (`cgen`), row, path, stamp `(time, size)`, and cache phase.
+static VIEW_GEN: AtomicU64 = AtomicU64::new(1);
+
+/// Monotonic viewport/folder generation bumped on scroll viewport changes and folder switches.
+#[inline]
+pub(crate) fn view_gen() -> u64 { VIEW_GEN.load(Ordering::Acquire) }
+
+#[inline]
+fn bump_view_gen() -> u64 { VIEW_GEN.fetch_add(1, Ordering::AcqRel).wrapping_add(1) }
+
+/// One picture: its listing (`era`), cache generation (`cgen`), viewport token (`view_gen`), row, path,
+/// stamp `(time, size)`, optional NTFS `file_id` (FRN), spinning-disk flag (`hdd`), and cache phase.
 pub(crate) struct Ask {
     pub era: u32,
     pub cgen: u32,
+    pub view_gen: u64,
     pub row: usize,
     pub path: PathBuf,
     pub make: bool,
     pub time: u64,
     pub size: u64,
+    pub file_id: u64,
+    pub hdd: bool,
+}
+
+impl Ask {
+    /// Builds a fast-probe (`make: false`) request tagged with the current `view_gen`, cached `FileId`, and HDD flag.
+    pub(crate) fn for_row(era: u32, cgen: u32, row: usize, dir: &std::path::Path, name: &str, path: PathBuf, time: u64, size: u64) -> Self {
+        let hdd = crate::jobs::seek_penalty(dir);
+        let file_id = if hdd { crate::listing::file_id::lookup(dir, name) } else { 0 };
+        Self { era, cgen, view_gen: view_gen(), row, path, make: false, time, size, file_id, hdd }
+    }
 }
 
 /// `view`: the first and the last row on screen. `near`: only pictures no more than a screenful away from them are made.
@@ -63,6 +86,7 @@ fn retain_era(w: &mut Waiting, cur: u32) {
         w.asks.retain(|a| a.era == cur);
         w.last_era = cur;
         w.view_gen += 1; // a new listing generation invalidates cached split enumerations (#4267)
+        bump_view_gen();
     }
 }
 
@@ -162,7 +186,10 @@ impl Queue {
     /// `transfer`, which re-checks eligibility) on their own.
     pub fn look_at(&self, first: usize, last: usize, all: bool) -> Vec<Ask> {
         let mut w = self.waiting.lock().unwrap_or_else(|e| e.into_inner());
-        if (w.view, w.near) != ((first, last), !all) { w.view_gen += 1; } // same screen again: no invalidation
+        if (w.view, w.near) != ((first, last), !all) {
+            w.view_gen += 1; // same screen again: no invalidation
+            bump_view_gen();
+        }
         (w.view, w.near) = ((first, last), !all);
         let mut pruned = Vec::new();
         if w.near {
@@ -175,6 +202,14 @@ impl Queue {
         }
         self.more.notify_all(); // rows that were too far away may be near now
         pruned
+    }
+
+    /// True when `ask_view_gen` predates a viewport change AND `row` is now outside the current viewport + overscan.
+    /// Items still inside the live viewport + overscan are never cancelled even if `VIEW_GEN` advanced.
+    pub fn is_stale_offscreen(&self, ask_view_gen: u64, row: usize) -> bool {
+        if ask_view_gen == view_gen() { return false; }
+        let (view, near) = self.view_snapshot();
+        near && away_from(row, view) > page(view)
     }
 
     /// Snapshots the current viewport `((first, last), near)` once so eviction loops avoid locking per candidate (#3040).
@@ -214,15 +249,25 @@ impl Queue {
             }
             let Waiting { asks, view, near, inflight, .. } = &mut *waiting;
             let limit = page(*view);
-            let mut best: Option<(usize, (usize, bool, usize))> = None;
+            // Key: (ssd_or_hdd_band, make, missing_fid, fid_or_0, row)
+            // On SSD: band = dist, missing_fid = 0, fid = 0 -> preserves exact (dist, make, row).
+            // On HDD: band = 0 (in viewport) or 1 (overscan), then cache-only before disk,
+            // then ascending FileId/FRN when available, else deterministic row order.
+            let mut best: Option<(usize, (usize, bool, u8, u64, usize))> = None;
             for (i, a) in asks.iter().enumerate() {
                 if a.era != era { continue; }
                 let dist = away_from(a.row, *view);
                 if *near && dist > limit { continue; }
-                let key = (dist, a.make, a.row);
+                let key = if a.hdd {
+                    let band = usize::from(dist > 0);
+                    let (missing, fid) = if a.file_id > 0 { (0u8, a.file_id) } else { (1u8, 0u64) };
+                    (band, a.make, missing, fid, a.row)
+                } else {
+                    (dist, a.make, 0u8, 0u64, a.row)
+                };
                 if best.is_none_or(|(_, bk)| key < bk) {
                     best = Some((i, key));
-                    if dist == 0 && !a.make && a.row == view.0 { break; }
+                    if !a.hdd && dist == 0 && !a.make && a.row == view.0 { break; }
                 }
             }
             if let Some((i, _)) = best {
@@ -303,7 +348,8 @@ mod tests {
     use super::*;
 
     fn order(q: &Queue, n: usize) -> Vec<(usize, bool)> { (0..n).map(|_| { let a = q.next(|| 1); (a.row, a.make) }).collect() }
-    fn ask(row: usize, make: bool) -> Ask { Ask { era: 1, cgen: 1, row, path: PathBuf::new(), make, time: 0, size: 0 } }
+    fn ask(row: usize, make: bool) -> Ask { Ask { era: 1, cgen: 1, view_gen: view_gen(), row, path: PathBuf::new(), make, time: 0, size: 0, file_id: 0, hdd: false } }
+    fn hdd_ask(row: usize, make: bool, file_id: u64) -> Ask { Ask { file_id, hdd: true, ..ask(row, make) } }
 
     #[test]
     fn rows_on_screen_come_before_the_ones_scrolled_past() {
@@ -503,5 +549,48 @@ mod tests {
         assert_eq!(neighbours(4, 5, 100).collect::<Vec<_>>(), [6, 7, 2, 3]);
         assert_eq!(neighbours(0, 2, 4).collect::<Vec<_>>(), [3]);
         assert_eq!(neighbours(0, 0, 0).count(), 0);
+    }
+
+    #[test]
+    fn hdd_orders_viewport_before_overscan_by_file_id_with_deterministic_row_fallback() {
+        let q = Queue::new();
+        q.look_at(10, 13, false); // page = 4, overscan covers 6..=9 and 14..=17
+        for a in [
+            hdd_ask(10, true, 500),
+            hdd_ask(11, true, 100),
+            hdd_ask(12, true, 0),   // no FileId -> deterministic fallback after positive FileIds
+            hdd_ask(13, true, 300),
+            hdd_ask(15, true, 50),  // overscan with low FileId -> must wait for visible band
+            hdd_ask(8, true, 20),   // overscan with lowest FileId
+            hdd_ask(9, true, 0),    // overscan fallback
+        ] {
+            q.push(a, || 1);
+        }
+        let got: Vec<usize> = (0..7).map(|_| q.next(|| 1).row).collect();
+        assert_eq!(got, [11, 13, 10, 12, 8, 15, 9]);
+    }
+
+    #[test]
+    fn view_gen_cancels_scrolled_offscreen_items_without_dropping_still_visible_ones() {
+        let q = Queue::new();
+        q.look_at(0, 5, false); // page = 6, overscan up to row 11
+        let gen0 = view_gen();
+        // Slight scroll: row 4 is still visible, row 10 is still in overscan, row 0 scrolled slightly
+        q.look_at(3, 8, false);
+        assert_ne!(view_gen(), gen0, "scroll must advance VIEW_GEN");
+        assert!(!q.is_stale_offscreen(gen0, 4), "still visible row must not be cancelled");
+        assert!(!q.is_stale_offscreen(gen0, 10), "still in overscan row must not be cancelled");
+
+        // Big scroll far away: old batch rows 0..5 are now offscreen -> cancelled
+        q.look_at(100, 105, false);
+        assert!(q.is_stale_offscreen(gen0, 4), "scrolled-away row with stale view_gen must be cancelled");
+        assert!(!q.is_stale_offscreen(gen0, 102), "on-screen row is never cancelled even with older view_gen");
+
+        // Folder change (prune_era) bumps VIEW_GEN and drops obsolete era without touching live era
+        let gen_before_nav = view_gen();
+        q.push(Ask { era: 1, ..ask(100, true) }, || 1);
+        q.prune_era(2);
+        assert_ne!(view_gen(), gen_before_nav);
+        assert!(q.waiting.lock().unwrap().asks.is_empty(), "obsolete era must be purged");
     }
 }

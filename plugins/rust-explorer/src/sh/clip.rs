@@ -1,11 +1,11 @@
 use std::{ffi::c_void, path::PathBuf};
 use windows::{core::*, Win32::{Foundation::*, System::{Com::*, DataExchange::{IsClipboardFormatAvailable, RegisterClipboardFormatW}, Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock}, Ole::*}, UI::Shell::{Common::ITEMIDLIST, *}}};
+use crate::thumbq::{Ask, THUMBS};
 use super::{decode::{DecodeSlot, stale_gate}, fileop::{wide, item}, drop_util::hdrop_paths};
 
 /// Background thumbnail loaders: GetImage for each (era, row, path) asked for, result handed to `pictures`.
-/// Bounded concurrency (2..=4 workers) keeps thumbnails responsive without thrashing Shell COM caches against icon workers.
+/// Bounded concurrency (2..=4 workers) keeps SSD/NVMe responsive while HDD extraction serializes via `hdd_io`.
 pub fn start_thumbs(main: isize) {
-    use crate::thumbq::{Ask, THUMBS};
     let threads = std::thread::available_parallelism().map_or(2, |n| (n.get() / 2).clamp(2, 4));
     for _ in 0..threads {
         std::thread::spawn(move || unsafe {
@@ -18,22 +18,63 @@ pub fn start_thumbs(main: isize) {
                 // transfers it to the follow-up ask, so queued + in flight never exceeds the queue cap.
                 let t = crate::thumb();
                 let _slot = DecodeSlot::take(t); // bounded concurrent decodes; dropped at iteration end
-                let Ask { era, cgen, row, path, make, time, size } = THUMBS.next(|| crate::wm::LISTING.current());
-                if cgen != crate::listing::pictures::cache_gen() {
+                let Ask { era, cgen, view_gen, row, path, make, time, size, file_id, hdd } = THUMBS.next(|| crate::wm::LISTING.current());
+                if !crate::wm::LISTING.is_live(era) || cgen != crate::listing::pictures::cache_gen() {
                     // No completion is enqueued on this path, so wake the drain explicitly: its retry
                     // admits rows this release just made room for (#4267).
                     THUMBS.release();
                     crate::listing::pictures::wake_drain(main);
                     continue;
                 }
+                if THUMBS.is_stale_offscreen(view_gen, row) {
+                    crate::listing::pictures::enqueue_retry(main, era, cgen, row, path, time, size);
+                    THUMBS.release();
+                    continue;
+                }
                 if stale_gate(t) {
                     // The size flipped while this worker waited: hand the ask's slot back counted and
                     // let the next iteration decode at the current size (#4267).
-                    transfer_or_retry(main, era, cgen, row, path, make, time, size);
+                    transfer_or_retry(main, era, cgen, view_gen, row, path, make, time, size, file_id, hdd);
                     continue;
                 }
-                match super::later::picture(&path, t, make.then_some((main, era))) {
+                let _permit = if make && hdd {
+                    match crate::hdd_io::acquire_for_path_until(&path, || {
+                        !crate::wm::LISTING.is_live(era)
+                            || cgen != crate::listing::pictures::cache_gen()
+                            || THUMBS.is_stale_offscreen(view_gen, row)
+                    }) {
+                        Ok(p) => p,
+                        Err(()) => {
+                            if super::later::should_retry_after_cancel(crate::wm::LISTING.is_live(era), cgen, crate::listing::pictures::cache_gen()) {
+                                crate::listing::pictures::enqueue_retry(main, era, cgen, row, path, time, size);
+                            } else {
+                                crate::listing::pictures::wake_drain(main);
+                            }
+                            THUMBS.release();
+                            continue;
+                        }
+                    }
+                } else {
+                    None
+                };
+                if !crate::wm::LISTING.is_live(era) || cgen != crate::listing::pictures::cache_gen() {
+                    THUMBS.release();
+                    crate::listing::pictures::wake_drain(main);
+                    continue;
+                }
+                if THUMBS.is_stale_offscreen(view_gen, row) {
+                    crate::listing::pictures::enqueue_retry(main, era, cgen, row, path, time, size);
+                    THUMBS.release();
+                    continue;
+                }
+                match super::later::picture(&path, t, make.then_some((main, era)), hdd) {
                     super::later::ThumbFetch::Image(bmp) => {
+                        if !crate::wm::LISTING.is_live(era) || cgen != crate::listing::pictures::cache_gen() {
+                            windows_sys::Win32::Graphics::Gdi::DeleteObject(bmp.0 as _);
+                            THUMBS.release();
+                            crate::listing::pictures::wake_drain(main);
+                            continue;
+                        }
                         let padded = super::pad::pad(bmp.0, t, 0, path.is_dir());
                         windows_sys::Win32::Graphics::Gdi::DeleteObject(bmp.0 as _);
                         if padded.is_null() {
@@ -52,7 +93,7 @@ pub fn start_thumbs(main: isize) {
                     super::later::ThumbFetch::NoThumb => {
                         if !make {
                             // cache miss: the real decode follows in this ask's slot, still under the cap
-                            transfer_or_retry(main, era, cgen, row, path, true, time, size);
+                            transfer_or_retry(main, era, cgen, view_gen, row, path, true, time, size, file_id, hdd);
                         } else {
                             crate::listing::pictures::enqueue_no_thumb(main, era, cgen, row, path, time, size, t);
                             THUMBS.release();
@@ -60,7 +101,7 @@ pub fn start_thumbs(main: isize) {
                     }
                     super::later::ThumbFetch::Transient => {
                         if !make {
-                            transfer_or_retry(main, era, cgen, row, path, true, time, size);
+                            transfer_or_retry(main, era, cgen, view_gen, row, path, true, time, size, file_id, hdd);
                         } else {
                             crate::listing::pictures::enqueue_retry(main, era, cgen, row, path, time, size);
                             THUMBS.release();
@@ -73,12 +114,14 @@ pub fn start_thumbs(main: isize) {
 }
 
 /// Hands a finished ask's slot to its follow-up, or answers the UI with a retry if turned away (#4267).
-fn transfer_or_retry(main: isize, era: u32, cgen: u32, row: usize, path: PathBuf, make: bool, time: u64, size: u64) {
+#[allow(clippy::too_many_arguments)]
+fn transfer_or_retry(main: isize, era: u32, cgen: u32, view_gen: u64, row: usize, path: PathBuf, make: bool, time: u64, size: u64, file_id: u64, hdd: bool) {
     use crate::thumbq::{Ask, THUMBS};
-    if !THUMBS.transfer(Ask { era, cgen, row, path: path.clone(), make, time, size }, || crate::wm::LISTING.current()) {
+    if !THUMBS.transfer(Ask { era, cgen, view_gen, row, path: path.clone(), make, time, size, file_id, hdd }, || crate::wm::LISTING.current()) {
         crate::listing::pictures::enqueue_retry(main, era, cgen, row, path, time, size);
     }
 }
+
 
 /// Puts `paths` on the system clipboard like Explorer: the shell's own data object plus the "Preferred DropEffect"
 /// marker (copy or cut), so Ctrl+V works in a real Explorer window and in other file managers.
@@ -427,7 +470,7 @@ mod tests {
         let cg = crate::listing::pictures::cache_gen();
         THUMBS.prune_era(era);
         THUMBS.look_anywhere();
-        assert!(THUMBS.push_admitted(Ask { era, cgen: cg, row: 5, path: PathBuf::new(), make: false, time: 0, size: 0 }, || crate::wm::LISTING.current()));
+        assert!(THUMBS.push_admitted(Ask { era, cgen: cg, view_gen: crate::thumbq::view_gen(), row: 5, path: PathBuf::new(), make: false, time: 0, size: 0, file_id: 0, hdd: false }, || crate::wm::LISTING.current()));
         let holder = DecodeSlot::take_with(1); // the one large-size slot on a 4-core box
         let at_gate = Arc::new(AtomicBool::new(false));
         let requeued = Arc::new(AtomicBool::new(false));
@@ -439,10 +482,10 @@ mod tests {
                 gate_px_seen.store(gate_px, AO::Release);
                 at_gate.store(true, AO::Release);
                 let _slot = DecodeSlot::take_with(super::super::decode::decode_limit(gate_px, 4));
-                let Ask { era, cgen, row, path, make, time, size } = THUMBS.next(|| crate::wm::LISTING.current());
+                let Ask { era, cgen, view_gen, row, path, make, time, size, file_id, hdd } = THUMBS.next(|| crate::wm::LISTING.current());
                 if cgen != crate::listing::pictures::cache_gen() { THUMBS.release(); return; }
                 if stale_gate(gate_px) {
-                    let ok = THUMBS.transfer(Ask { era, cgen, row, path, make, time, size }, || crate::wm::LISTING.current());
+                    let ok = THUMBS.transfer(Ask { era, cgen, view_gen, row, path, make, time, size, file_id, hdd }, || crate::wm::LISTING.current());
                     requeued.store(ok, AO::Release);
                 }
             })
