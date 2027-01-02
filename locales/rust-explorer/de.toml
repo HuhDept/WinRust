@@ -439,6 +439,7 @@
 "rust_explorer.no_computers_found_network_discovery_may" = "Keine Computer gefunden. Die Netzwerkerkennung ist möglicherweise ausgeschaltet"
 "rust_explorer.this_folder_is_empty" = "Dieser Ordner ist leer"
 "rust_explorer.colored_icons_in_the_left_pane" = "Farbige Symbole im linken Bereich"
+"rust_explorer.compressed_and_encrypted_files_in_color" = "Komprimierte und verschlüsselte Dateien farbig"
 "rust_explorer.drives_2" = "Laufwerke"
 "rust_explorer.network_2" = "Netzwerk"
 "rust_explorer.network_computers" = "Netzwerkcomputer"

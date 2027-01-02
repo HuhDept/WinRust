@@ -439,6 +439,7 @@
 "rust_explorer.no_computers_found_network_discovery_may" = "No se encontraron equipos. Es posible que la detección de redes esté desactivada"
 "rust_explorer.this_folder_is_empty" = "Esta carpeta está vacía"
 "rust_explorer.colored_icons_in_the_left_pane" = "Íconos de colores en el panel izquierdo"
+"rust_explorer.compressed_and_encrypted_files_in_color" = "Archivos comprimidos y cifrados en color"
 "rust_explorer.drives_2" = "Unidades"
 "rust_explorer.network_2" = "Red"
 "rust_explorer.network_computers" = "Equipos de la red"

@@ -112,6 +112,7 @@
 "rust_explorer.loading_3" = "Načítání…"
 "rust_explorer.no_computers_found_network_discovery_may" = "Nebyly nalezeny žádné počítače. Zjišťování sítě může být vypnuté"
 "rust_explorer.colored_icons_in_the_left_pane" = "Barevné ikony v levém panelu"
+"rust_explorer.compressed_and_encrypted_files_in_color" = "Komprimované a šifrované soubory barevně"
 "rust_explorer.drives_2" = "Disky"
 "rust_explorer.network_2" = "Síť"
 "rust_explorer.network_computers" = "Počítače v síti"
