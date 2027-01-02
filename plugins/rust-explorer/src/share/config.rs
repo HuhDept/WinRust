@@ -74,13 +74,15 @@ fn quote_arg(s: &str, batch_target: bool) -> String {
     let mut clean = String::with_capacity(s.len());
     for c in s.chars() {
         if matches!(c, '\r' | '\n' | '\0') { continue; }
-        if batch_target && c == '%' { clean.push_str("%%"); }
+        // Only inside a script does `%%` mean one sign. On a command line `%cd:~,%` expands to nothing and keeps the `%` before it plain.
+        if batch_target && c == '%' { clean.push_str("%%cd:~,%"); }
         else if batch_target && c == '"' { clean.push_str("\"\""); }
         else if c == '"' { clean.push_str("\\\""); }
         else { clean.push(c); }
     }
     let needs_quote = clean.is_empty()
-        || clean.contains([' ', '\t', '"', '&', '|', '<', '>', '^', '%', '!']);
+        || clean.contains([' ', '\t', '"', '&', '|', '<', '>', '^', '%', '!'])
+        || batch_target && clean.contains([',', ';', '=']); // they part the arguments of a script
     if !needs_quote { return clean; }
     // Escape trailing backslashes so a path ending in `\` doesn't escape the closing quote.
     let trailing_bs = clean.chars().rev().take_while(|&c| c == '\\').count();
@@ -200,6 +202,26 @@ target = Image Compress | C:\\bin\\opt.exe | {path} | png, .jpg
         assert_eq!(extract_exe_from_command(r"C:\bin\app.exe %1"), Some(PathBuf::from(r"C:\bin\app.exe")));
     }
 
+    /// A script gets the names as they are: `%` was doubled, which only means one `%` inside a script, and `a,b.txt` was cut in two.
+    #[test]
+    fn a_batch_target_finds_files_with_special_names() {
+        use std::os::windows::process::CommandExt;
+        let dir = env::temp_dir().join(format!("rx-share-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let bat = dir.join("show.bat");
+        fs::write(&bat, "@if exist %1 (echo found) else (echo missing)\r\n@if not \"%~2\"==\"\" echo cut\r\n").unwrap();
+        let names = ["100% sure.txt", "%OS%.txt", "50%%.txt", "a,b.txt", "a;b.txt", "a=b.txt", "x & y.txt", "plain.txt"];
+        let got = names.map(|name| {
+            let file = dir.join(name);
+            fs::write(&file, "").unwrap();
+            let args = expand_placeholders("{path}", &[file], true);
+            let out = std::process::Command::new("cmd.exe").raw_arg(format!("/d /c \"\"{}\" {args}\"", bat.display())).creation_flags(0x0800_0000).output().unwrap();
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        });
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(got, names.map(|_| "found"));
+    }
+
     #[test]
     fn expands_placeholders_single_pass_with_safe_quoting_and_batch_escaping() {
         let paths = vec![PathBuf::from(r"C:\My Docs\hello world.pdf"), PathBuf::from(r"C:\My Docs\b.txt")];
@@ -212,7 +234,7 @@ target = Image Compress | C:\\bin\\opt.exe | {path} | png, .jpg
 
         // Batch targets quote shell metacharacters and escape %VAR%
         let batch_evil = vec![PathBuf::from(r"C:\tmp\a&calc|%TEMP%.txt")];
-        assert_eq!(expand_placeholders("{path}", &batch_evil, true), "\"C:\\tmp\\a&calc|%%TEMP%%.txt\"");
+        assert_eq!(expand_placeholders("{path}", &batch_evil, true), "\"C:\\tmp\\a&calc|%%cd:~,%TEMP%%cd:~,%.txt\"");
         assert!(is_batch_target(r"C:\Tools\send.cmd"));
         assert!(!is_batch_target(r"C:\Tools\send.exe"));
     }
