@@ -54,7 +54,7 @@ pub(crate) unsafe extern "system" fn tip_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
         EndPaint(hwnd, &ps);
         return 0;
     }
-    if mac() {
+    if liquid_bar() {
         // a label of glass over the dock (liquid.rs)
         if r.right <= 0 || r.bottom <= 0 {
             EndPaint(hwnd, &ps);

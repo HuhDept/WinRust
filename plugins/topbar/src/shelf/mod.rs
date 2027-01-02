@@ -30,9 +30,15 @@ fn look_ms() -> u64 {
     i18n::style::glass_cfg().look as u64 * 1000
 }
 
-/// The dock leaves a notch when it gets out of the way (the setting, and only for a dock at the bottom).
+/// The dock leaves a notch when it gets out of the way (resolved from `dock_shelf`, only for a dock at the bottom).
 pub(crate) fn on() -> bool {
-    mac_dock() && i18n::style::glass_cfg().shelf && !vert() && !at_top()
+    let r = i18n::style::resolved_bar();
+    let shelf_on = if r.layout_mode == i18n::style::BarLayoutMode::MacDock && i18n::style::user_overrides().dock_shelf.is_none() {
+        r.dock_shelf && i18n::style::glass_cfg().shelf
+    } else {
+        r.dock_shelf
+    };
+    shelf_on && dock() && !vert() && !at_top()
 }
 
 /// How far out the notch is after `dt` ms more: it waits until the dock is all the way down (`p` 0), then comes out of

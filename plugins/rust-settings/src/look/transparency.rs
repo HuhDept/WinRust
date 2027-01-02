@@ -3,7 +3,7 @@ use crate::{APP, Op, PERSONAL_PAGE, Row, clamp_scroll, frame, fx, note, rows::hi
 use std::ptr::null;
 use windows_sys::Win32::{Foundation::HWND, Graphics::Gdi::InvalidateRect};
 use winrust_common::style::{
-    self as st, Style,
+    self as st,
     transparency::{self as tr_cfg, Part, TransparencyCfg},
 };
 
@@ -34,7 +34,7 @@ fn is_enabled(part: Part) -> bool {
         st::bar_opacity(),
         st::atmos::current().is_some(),
         st::atmos::config().transparency,
-        st::style() == Style::Mac,
+        st::resolved_bar().bar_surface == st::BarSurfaceKind::LiquidGlass,
     )
 }
 
@@ -44,7 +44,7 @@ fn current_opacity(part: Part) -> u8 {
         st::bar_opacity(),
         st::atmos::current().is_some(),
         st::atmos::config().transparency,
-        st::style() == Style::Mac,
+        st::resolved_bar().bar_surface == st::BarSurfaceKind::LiquidGlass,
     )
 }
 
@@ -137,7 +137,7 @@ pub(crate) unsafe fn toggle(hwnd: HWND, part: Part) {
         st::bar_opacity(),
         st::atmos::current().is_some(),
         st::atmos::config().transparency,
-        st::style() == Style::Mac,
+        st::resolved_bar().bar_surface == st::BarSurfaceKind::LiquidGlass,
     );
     if tr_cfg::set_config(next).is_err() {
         note(tr!("rust_settings.could_not_save_transparency_settings").into());

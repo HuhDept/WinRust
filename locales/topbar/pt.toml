@@ -983,5 +983,6 @@
 "topbar.no_results" = "Sem resultados"
 "topbar.search_emoji" = "Pesquisar emoji"
 "topbar.search_symbols" = "Pesquisar símbolos"
-
 "topbar.tray_overflow_hint" = "Mostrar instruções nos ícones ocultos"
+"topbar.preset_custom" = "Personalizado"
+"topbar.preset_from_preset" = "Do preset"

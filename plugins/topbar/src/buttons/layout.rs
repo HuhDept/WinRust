@@ -31,7 +31,7 @@ fn measured(w: i32, inset: i32, thickness: i32) -> Layout {
         let bw = fit::dock_cell(n - 1, room, mac::cell(), sc(16));
         let btn_x = (0..n).map(|i| if i == 0 { pad } else { a0 + (i - 1) * bw }).collect();
         let btn_w = (0..n).map(|i| if i == 0 { start_w } else { bw }).collect();
-        return Layout { lead: 0, gear_x: -100_000, start_x: pad, x0: a0 - bw, bw, gap: 0, power, apps, sys, wid, clock, showdesk_x: clock.1, btn_x, btn_w, edge: false };
+        return Layout { lead: 0, gear_x: -100_000, start_x: pad, x0: a0 - bw, bw, gap: 0, power, apps, sys, wid, clock, rtools: (apps.0, apps.0), showdesk_x: clock.1, btn_x, btn_w, edge: false };
     }
     let gap = bar_gap();
     // Keep Show Desktop at the screen edge. Only the clock and the groups to its left move.
@@ -50,7 +50,7 @@ fn measured(w: i32, inset: i32, thickness: i32) -> Layout {
     let span = if side_titles() { tray::Rows::side(thickness, count).height() } else { sc(24) * count as i32 };
     let apps = argus::compact_tray(sys.0, span).unwrap_or((wid.0 - span, wid.0));
     // a side bar, from the bottom up: power, status, tray, clock
-    let (clock, power, sys, wid, apps) = if winrust_common::style::caelestia() {
+    let (clock, power, sys, wid, apps) = if caelestia_bar() {
         let end = w - sc(20); // room under the power button
         let power = (end - sc(32) * power_keys().len() as i32, end);
         let sys = (power.0 - sc(22) - sys_w(), power.0 - sc(22));
@@ -61,7 +61,15 @@ fn measured(w: i32, inset: i32, thickness: i32) -> Layout {
     } else {
         (clock, power, sys, wid, apps)
     };
-    let row_stop = if winrust_common::style::caelestia() { clock.0 } else { apps.0.min(wid.0) };
+    let row_stop = if caelestia_bar() { clock.0 } else { apps.0.min(wid.0) };
+    let rt_len = right_tool_keys().len() as i32;
+    let rtools = if rt_len > 0 {
+        let rt_w = rt_len * sc(32) + (rt_len - 1) * gap;
+        (row_stop - sc(8) - rt_w, row_stop - sc(8))
+    } else {
+        (row_stop, row_stop)
+    };
+    let app_stop = rtools.0;
     let sl = i18n::style::start_left();
     let btns_len = primary_n() as i32;
     let lead = lead_keys().len() as i32;
@@ -71,7 +79,7 @@ fn measured(w: i32, inset: i32, thickness: i32) -> Layout {
         let labeled_n = labeled.iter().filter(|&&on| on).count() as i32;
         let idle_pins = labeled.iter().skip(1).filter(|&&on| !on).count() as i32;
         let compact_n = lead + i32::from(!sl) + idle_pins;
-        let right_edge = row_stop - sc(8);
+        let right_edge = app_stop - sc(8);
         let base_left = sc(GEAR_X.0) + if gear_on_bar() { sc(GEAR_X.1 + 6) } else { 0 };
         let avail = (right_edge - (base_left + if sl { icon_max + gap } else { 0 })).max(1);
         let (bw, lw) = compute_widths(avail, gap, compact_n, labeled_n, icon_min, icon_max, label_max, fit_mode());
@@ -102,7 +110,7 @@ fn measured(w: i32, inset: i32, thickness: i32) -> Layout {
             btn_w.push(w_i);
             cur += w_i + gap;
         }
-        return Layout { lead, gear_x, start_x, x0, bw, gap, power, apps, sys, wid, clock, showdesk_x, btn_x, btn_w, edge };
+        return Layout { lead, gear_x, start_x, x0, bw, gap, power, apps, sys, wid, clock, rtools, showdesk_x, btn_x, btn_w, edge };
     }
     // A Win 11 taskbar button has one fixed width: the icon plus the same air on both sides. Deriving it from "whatever is
     // left" made the whole row breathe with the tray, the clock and the widgets, so one digit more in "CPU 100%" shrank
@@ -116,18 +124,18 @@ fn measured(w: i32, inset: i32, thickness: i32) -> Layout {
     let pitch = fit::compact_width(icon_px(), icon_air());
     let gear_air = if gear_on_bar() { sc(GEAR_X.1 + 6) } else { 0 };
     let left_min = sc(GEAR_X.0) + if sl { pitch + gap } else { 0 } + gear_air; // clear of the gear (and Start if pinned left)
-    let room = (row_stop - sc(8) - left_min).max(sc(16)); // from the left end of the row to the tray icons
+    let room = (app_stop - sc(8) - left_min).max(sc(16)); // from the left end of the row to the tray icons
     // A content-fit bar is capped by the screen, so it squeezes its row like every other bar once the row is wider
     // than the room left of the tray, instead of painting its last buttons under the tray icons (#1915).
     let bw = if vert() { fit::side_cell(group_n, room, gap, icon_px(), icon_air(), sc(16)) } else { fit::compact_slot(group_n, room, gap, pitch, sc(16)) };
     let group_w = group_n * (bw + gap) - gap;
     // ...but never so far right that the windows' buttons run into the tray: then the whole row shifts left
-    let right_limit = (row_stop - sc(8) - group_w).max(left_min);
+    let right_limit = (app_stop - sc(8) - group_w).max(left_min);
     let start_left_x = if sl { sc(GEAR_X.0) } else { 0 };
     let gear_x = if sl { sc(GEAR_X.0) + bw + gap } else { sc(GEAR_X.0) };
     let x0 = if i18n::style::align_left() { left_min } else { ((w - group_w) / 2).clamp(left_min, right_limit) };
     let start_x = if sl { start_left_x } else { x0 + if opt(Opt::StartFirst) != 0 { 0 } else { lead * (bw + gap) } };
-    Layout { lead, gear_x, start_x, x0, bw, gap, power, apps, sys, wid, clock, showdesk_x, btn_x: Vec::new(), btn_w: Vec::new(), edge: x0 == left_min }
+    Layout { lead, gear_x, start_x, x0, bw, gap, power, apps, sys, wid, clock, rtools, showdesk_x, btn_x: Vec::new(), btn_w: Vec::new(), edge: x0 == left_min }
 }
 
 pub(crate) fn system_center(h: i32) -> i32 {
@@ -198,7 +206,7 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
         if vert() { by <= 0 } else { bx <= 0 }
     };
     let first = || slot_key(0, lead_keys(), opt(Opt::StartFirst) != 0, sl);
-    if winrust_common::style::caelestia() && !mac_dock() {
+    if caelestia_bar() && !mac_dock() {
         if x >= l.power.0 {
             return power_keys().get(((x - l.power.0) / sc(32).max(1)) as usize).copied().unwrap_or(NONE);
         }
@@ -250,6 +258,12 @@ pub(crate) unsafe fn hit(hwnd: HWND, x: i32, y: i32) -> i32 {
             k as i32
         } else { (x - l.apps.0) / sc(24).max(1) };
         return TAPP + slot + i32::from(!tray::chevron_shown());
+    }
+    if l.rtools.0 < l.rtools.1 && x >= l.rtools.0 && x < l.rtools.1 {
+        let step = (sc(32) + l.gap).max(1);
+        let d = x - l.rtools.0;
+        let idx = (d / step) as usize;
+        return if d % step >= sc(32) { NONE } else { right_tool_keys().get(idx).copied().unwrap_or(NONE) };
     }
     if !l.btn_x.is_empty() {
         let lead_n = l.lead + i32::from(!sl);

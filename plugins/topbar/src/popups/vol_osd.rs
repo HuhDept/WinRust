@@ -42,7 +42,7 @@ pub(super) unsafe fn tip_font() -> HFONT {
 }
 
 pub(super) unsafe fn hint_font(height: i32) -> HFONT {
-    CreateFontW(-height, 0, 0, 0, if mac() { 500 } else { 400 }, 0, 0, 0, 1, 0, 0, 5, 0, wide(ui_face()).as_ptr())
+    CreateFontW(-height, 0, 0, 0, if liquid_bar() { 500 } else { 400 }, 0, 0, 0, 1, 0, 0, 5, 0, wide(ui_face()).as_ptr())
 }
 
 pub(crate) fn request_vol_osd() {
@@ -140,7 +140,7 @@ pub(super) unsafe fn show_osd_pill_sized(tw: HWND, kind: OsdKind, w: i32, h: i32
     liquid::forget(tw);
     TIP_OSD.set(Some(kind));
     set_tip_transparent(tw, true);
-    if mac() {
+    if liquid_bar() {
         SetWindowRgn(tw, null_mut(), 1);
     } else {
         SetWindowRgn(tw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(16), rr(16)), 1);
@@ -215,7 +215,7 @@ unsafe fn paint_vol_osd_content(dc: HDC, w: i32, h: i32, kind: OsdKind) {
     SelectObject(dc, of);
     DeleteObject(f_glyph);
 
-    let track_bg = mix(pal().bg, pal().text, if style().light() { 0.20 } else { 0.22 });
+    let track_bg = mix(pal().bg, pal().text, if i18n::style::resolved_bar().light { 0.20 } else { 0.22 });
     fill(dc, layout.track, track_bg, layout.track_h);
 
     let fw = vol_osd_fill_width(layout.track.right - layout.track.left, layout.track_h, level, muted);
@@ -224,7 +224,7 @@ unsafe fn paint_vol_osd_content(dc: HDC, w: i32, h: i32, kind: OsdKind) {
     }
 
     let f_label = CreateFontW(
-        -sc(13), 0, 0, 0, if mac() { 500 } else { 600 }, 0, 0, 0, 1, 0, 0, 5, 0,
+        -sc(13), 0, 0, 0, if liquid_bar() { 500 } else { 600 }, 0, 0, 0, 1, 0, 0, 5, 0,
         wide(ui_face()).as_ptr(),
     );
     let of = SelectObject(dc, f_label);
@@ -238,7 +238,7 @@ pub(super) unsafe fn paint_vol_osd(hwnd: HWND, wdc: HDC, r: RECT, kind: OsdKind)
     if r.right <= 0 || r.bottom <= 0 {
         return;
     }
-    if mac() {
+    if liquid_bar() {
         let (bmp, bits) = mac::dib(wdc, r.right, r.bottom);
         let dc = CreateCompatibleDC(wdc);
         if dc.is_null() || bmp.is_null() || bits.is_null() {
@@ -265,7 +265,7 @@ pub(super) unsafe fn paint_vol_osd(hwnd: HWND, wdc: HDC, r: RECT, kind: OsdKind)
         return;
     }
     let old = SelectObject(dc, bmp);
-    let border = if style().light() { mix(pal().bg, pal().dim, 0.28) } else { mix(pal().bg, pal().text, 0.14) };
+    let border = if i18n::style::resolved_bar().light { mix(pal().bg, pal().dim, 0.28) } else { mix(pal().bg, pal().text, 0.14) };
     let rad = rr(16);
     fill(dc, r, border, rad);
     let inner = RECT { left: 1, top: 1, right: r.right - 1, bottom: r.bottom - 1 };

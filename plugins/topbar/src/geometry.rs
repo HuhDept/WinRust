@@ -5,12 +5,12 @@ use super::*;
 
 /// A corner radius in logical px, 0 in the square styles.
 pub(super) fn rr(v: i32) -> i32 {
-    if style().square() { 0 } else { sc(v) }
+    if i18n::style::resolved_bar().corners == i18n::style::CornerMode::Square { 0 } else { sc(v) }
 }
 
-/// The bar sits at the top of the screen (by position setting, or the tiling style with no position chosen).
+/// The bar sits at the top of the screen (resolved from `resolved_bar().side`, including Tiling).
 pub(super) fn at_top() -> bool {
-    !vert() && (i18n::style::side() == i18n::style::Side::Top || (i18n::style::tiling_top() && !dock()))
+    !vert() && i18n::style::side() == i18n::style::Side::Top
 }
 
 /// The bar stands on the left or right edge of the screen (its "width" is bar_h(), it spans the screen height).
@@ -18,20 +18,30 @@ pub(super) fn vert() -> bool {
     matches!(i18n::style::side(), i18n::style::Side::Left | i18n::style::Side::Right)
 }
 
-/// Whether the bottom-edge bar uses the floating layout: always for Dock and the macOS style, with the floating dock
-/// option on (the bar then floats over windows that keep the whole screen), or otherwise only when autohide and the
-/// option are on.
+/// Whether the bottom-edge bar uses the floating dock layout: active for `FloatingDock`/`MacDock` layout modes,
+/// with `Opt::FloatDock`, or when autohide and `floating` are both on.
+pub(crate) fn floats_for(layout_mode: i18n::style::BarLayoutMode, side: i18n::style::Side, autohide: bool, enabled: bool, float_dock: bool) -> bool {
+    side == i18n::style::Side::Bottom
+        && (matches!(layout_mode, i18n::style::BarLayoutMode::FloatingDock | i18n::style::BarLayoutMode::MacDock)
+            || float_dock
+            || (autohide && enabled))
+}
+
+#[cfg(test)]
 pub(super) fn floats(s: Style, side: i18n::style::Side, autohide: bool, enabled: bool, float_dock: bool) -> bool {
-    side == i18n::style::Side::Bottom && (matches!(s, Style::Dock | Style::Mac) || float_dock || (autohide && enabled))
+    floats_for(i18n::style::preset_for(s).bar.layout_mode, side, autohide, enabled, float_dock)
 }
 
 pub(super) fn floating_bar() -> bool {
-    !matches!(style(), Style::Dock | Style::Mac) && floats(style(), i18n::style::side(), i18n::style::autohide(), i18n::style::floating(), opt(Opt::FloatDock) != 0)
+    let r = i18n::style::resolved_bar();
+    !matches!(r.layout_mode, i18n::style::BarLayoutMode::FloatingDock | i18n::style::BarLayoutMode::MacDock)
+        && floats_for(r.layout_mode, i18n::style::side(), i18n::style::autohide(), r.floating, opt(Opt::FloatDock) != 0)
 }
 
-/// The floating dock (a pill in the middle of the bottom edge); the macOS style is a dock too.
+/// The floating dock (a pill in the middle of the bottom edge); the macOS dock layout is a dock too.
 pub(super) fn dock() -> bool {
-    floats(style(), i18n::style::side(), i18n::style::autohide(), i18n::style::floating(), opt(Opt::FloatDock) != 0)
+    let r = i18n::style::resolved_bar();
+    floats_for(r.layout_mode, i18n::style::side(), i18n::style::autohide(), r.floating, opt(Opt::FloatDock) != 0)
 }
 /// The macOS style.
 pub(super) fn mac() -> bool {
@@ -39,7 +49,7 @@ pub(super) fn mac() -> bool {
 }
 /// The macOS dock: a glass shelf as wide as its icons, magnifying under the pointer.
 pub(super) fn mac_dock() -> bool {
-    mac() && dock()
+    i18n::style::resolved_bar().layout_mode == i18n::style::BarLayoutMode::MacDock && dock()
 }
 
 /// Screen x of a side bar's current left edge, slid away by the show/hide animation.
@@ -117,8 +127,11 @@ pub(super) unsafe fn fit_content_w() -> Option<i32> {
     let left = sc(GEAR_X.0)
         + if start_left { compact_w + gap } else { 0 }
         + if gear_on_bar() { sc(GEAR_X.1 + 6) } else { 0 };
+    let rtools = right_tool_keys().len() as i32;
+    let rtools_w = if rtools > 0 { rtools * sc(32) + (rtools - 1) * gap + sc(8) } else { 0 };
     let right = sc(6) + clock_w() + sc(4) + sc(32) * power_keys().len() as i32
         + sc(4) + sys_w() + widgets::width() + argus::width_with_tray(sc(24) * tray_count() as i32) + sc(16)
+        + rtools_w
         + sc(i32::from(showdesk_strip()) * showdesk_w()); // the strip is right of the clock (buttons.rs layout)
     Some(fit::content_width(compact_n, labeled_n, gap, compact_w, label_max, left, right))
 }
@@ -184,17 +197,17 @@ pub(super) fn lang_slot() -> i32 {
 
 /// The network icon's slot, 0 when it is hidden (topbar-no-network.txt).
 pub(super) fn net_slot() -> i32 {
-    if opt(Opt::NoNet) != 0 { 0 } else if winrust_common::style::caelestia() { paint::STATUS_SLOT } else { tray_grid::metrics().wifi }
+    if opt(Opt::NoNet) != 0 { 0 } else if caelestia_bar() { paint::STATUS_SLOT } else { tray_grid::metrics().wifi }
 }
 
 /// The sound icon's slot, 0 when it is hidden (topbar-no-sound.txt).
 pub(super) fn vol_slot() -> i32 {
-    if opt(Opt::NoSound) != 0 { 0 } else if winrust_common::style::caelestia() { paint::STATUS_SLOT } else { tray_grid::metrics().vol }
+    if opt(Opt::NoSound) != 0 { 0 } else if caelestia_bar() { paint::STATUS_SLOT } else { tray_grid::metrics().vol }
 }
 
 /// The PC battery slot (icon + percentage), 0 when no battery is present.
 pub(super) fn bat_slot() -> i32 {
-    if BAT.get().0 < 0 { 0 } else if winrust_common::style::caelestia() { paint::STATUS_SLOT } else { tray_grid::metrics().bat }
+    if BAT.get().0 < 0 { 0 } else if caelestia_bar() { paint::STATUS_SLOT } else { tray_grid::metrics().bat }
 }
 
 /// One connected device's battery slot (icon + percentage).
@@ -206,7 +219,7 @@ pub(super) fn dev_slot() -> i32 {
 /// volume icon and the clock (and a click on empty space opened the battery panel).
 pub(super) fn sys_w_for_vert(vertical: bool) -> i32 {
     let g = tray_grid::metrics();
-    if winrust_common::style::caelestia() {
+    if caelestia_bar() {
         // the side bar's own equal slots
         let pill = net_slot() + vol_slot() + bat_slot();
         return sc(lang_slot() + if pill > 0 { pill + g.end } else { 0 });

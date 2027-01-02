@@ -4,10 +4,8 @@ use super::*;
 use winrust_common::apps::{Query, score_query};
 use super::catalog::{by_section, grouped};
 use crate::start_index;
-use super::favorites::pin_alive;
-use super::layout::pick_recent;
-use super::favorites::pin_name;
-use super::layout::BORN;
+use super::favorites::{fav_enabled, pin_alive, pin_name};
+use super::layout::{BORN, pick_recent};
 
 const WINDOWS_RECENT_MAX: usize = 6;
 
@@ -20,8 +18,24 @@ pub(in crate::fly) fn clear_windows_recent() {
     WINDOWS_RECENT.with_borrow_mut(Vec::clear);
 }
 
+/// Pure rule for Windows Start's Recent section: explicit `UserOverrides::show_recent` beats `Opt::StartRecent == Off`.
+pub(in crate::fly) fn windows_recent_enabled_for(resolved_show_recent: bool, override_show_recent: Option<bool>, opt_recent_off: bool) -> bool {
+    match override_show_recent {
+        Some(v) => v,
+        None => resolved_show_recent && !opt_recent_off,
+    }
+}
+
+fn windows_recent_enabled() -> bool {
+    windows_recent_enabled_for(
+        i18n::style::resolved_bar().show_recent,
+        i18n::style::user_overrides().show_recent,
+        crate::start_recent_layout() == crate::StartRecentLayout::Off,
+    )
+}
+
 fn note_windows_recent(path: &str) {
-    if crate::start_mac() || crate::start_recent_layout() == crate::StartRecentLayout::Off {
+    if crate::start_mac() || !windows_recent_enabled() {
         return;
     }
     WINDOWS_RECENT.with_borrow_mut(|recent| push_windows_recent(recent, path));
@@ -36,7 +50,7 @@ pub(super) fn push_windows_recent(recent: &mut Vec<String>, path: &str) {
 
 /// Do not remember document/folder shortcuts when the optional unfiltered Start list is enabled.
 pub(in crate::fly) unsafe fn note_windows_recent_launch(app: &AppEntry) {
-    if crate::start_mac() || crate::start_recent_layout() == crate::StartRecentLayout::Off || app.loose || !windows_recent_candidate(app) {
+    if crate::start_mac() || !windows_recent_enabled() || app.loose || !windows_recent_candidate(app) {
         return;
     }
     if !app.is_store && app.path_str.to_ascii_lowercase().ends_with(".lnk") {
@@ -59,7 +73,7 @@ pub(super) fn select_windows_recent(history: &[String], eligible: impl Fn(&str) 
 
 /// Prepend Recent to the visible list while keeping All complete, so all row actions share the same indices.
 fn windows_recent(all: Vec<usize>) -> (Vec<usize>, Seg) {
-    if crate::start_recent_layout() == crate::StartRecentLayout::Off || !QUERY.with_borrow(|q| q.is_empty()) {
+    if !windows_recent_enabled() || !QUERY.with_borrow(|q| q.is_empty()) {
         return (all, Seg { at: 0, n: 0, new: 0 });
     }
     if WINDOWS_RECENT.with_borrow(Vec::is_empty) {
@@ -95,7 +109,7 @@ pub(in crate::fly) fn filtered() -> Vec<usize> {
     if !crate::start_mac() {
         (all, seg) = windows_recent(all);
     }
-    if !(crate::start_mac() && i18n::style::glass_cfg().favorites && QUERY.with_borrow(|q| q.is_empty())) {
+    if !(fav_enabled() && QUERY.with_borrow(|q| q.is_empty())) {
         SEG.set(seg);
         return all;
     }
@@ -114,17 +128,24 @@ pub(in crate::fly) fn filtered() -> Vec<usize> {
 fn filtered_all() -> (Vec<usize>, Seg) {
     let cfg = i18n::style::glass_cfg();
     let start_mac = crate::start_mac();
-    let recent = if start_mac { cfg.recent as usize } else { 0 };
-// Only the Windows-style Start shows letter sections; the macOS and Windows 7 lists keep the catalog order.
+    let show_recent_ov = i18n::style::user_overrides().show_recent;
+    let show_recent = show_recent_ov.unwrap_or(i18n::style::resolved_bar().show_recent);
+    let recent = if start_mac && show_recent {
+        if show_recent_ov == Some(true) && cfg.recent == 0 { 4 } else { cfg.recent as usize }
+    } else {
+        0
+    };
+    let fav_on_cfg = fav_enabled();
+    // Only the Windows-style Start shows letter sections; the macOS and Windows 7 lists keep the catalog order.
     // Read before the key: current() is what advances generation() after a settings change.
     let by_letter = !start_mac && !crate::start_win7() && crate::start_prefs::current().group_by_initial;
-    let key = (QUERY_GEN.get(), APPS_GEN.load(Acquire), PINNED_GEN.get(), OPEN_GROUP_GEN.get(), crate::RECENT_GEN.load(Relaxed) << 9 | (recent as u64) << 2 | (start_mac as u64) << 1 | cfg.favorites as u64 | (by_letter as u64) << 63, crate::start_prefs::generation());
+    let key = (QUERY_GEN.get(), APPS_GEN.load(Acquire), PINNED_GEN.get(), OPEN_GROUP_GEN.get(), crate::RECENT_GEN.load(Relaxed) << 9 | (recent as u64) << 2 | (start_mac as u64) << 1 | fav_on_cfg as u64 | (by_letter as u64) << 63, crate::start_prefs::generation());
     if let Some(cached) = FILTER_CACHE.with_borrow(|c| c.as_ref().filter(|(k, ..)| *k == key).map(|(_, v, seg)| (v.clone(), *seg))) {
         return cached;
     }
     let q = QUERY.with_borrow(|q| q.trim().to_lowercase());
     // the tiles over the list are not recent apps a second time (asked for before APPS is held: it takes it too)
-    let tiles = if recent > 0 && q.is_empty() && cfg.favorites { favorites() } else { vec![] };
+    let tiles = if recent > 0 && q.is_empty() && fav_on_cfg { favorites() } else { vec![] };
     let mut seg = Seg { at: 0, n: 0, new: 0 };
     let mut apps = lock_apps();
     let res: Vec<usize> = if q.is_empty() {

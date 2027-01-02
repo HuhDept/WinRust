@@ -3,9 +3,8 @@
 use crate::tr;
 use std::{
     io,
-    sync::atomic::{AtomicU8, AtomicU32, AtomicU64, Ordering::Relaxed},
+    sync::atomic::{AtomicU8, AtomicU64, Ordering::Relaxed},
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::{HWND_BROADCAST, PostMessageW, RegisterWindowMessageW};
 
 mod aurora;
 mod backdrop;
@@ -13,20 +12,36 @@ pub mod atmos;
 pub mod transparency;
 mod bar;
 mod cache;
+pub mod chrome_glyphs;
+pub mod color;
 mod corners;
 mod dwm;
+pub mod era_variants;
 mod font_probe;
 mod fonts;
 mod glass;
 mod menus;
+mod notify;
+mod overrides_codec;
+mod overrides_io;
 mod own;
 mod palette;
+pub mod presets;
+pub mod resolve;
 mod screens;
+pub mod spec;
 mod storage;
+pub mod sys_ctx;
 mod themes;
+pub mod tokens_io;
+mod tokens_map;
+mod tokens_palette;
+pub mod typography;
 mod windows_accent;
 mod windows_looks;
 mod classic;
+#[cfg(test)]
+mod style_tests;
 pub use classic::finish;
 
 pub use aurora::{argb, argb_u8, aurora_pixels, colorref_to_rgb};
@@ -39,8 +54,17 @@ pub use bar::{
     tiling_top, tray_all, try_set_align_left, try_set_autohide_mode, try_set_bar_opacity, try_set_bar_size,
     try_set_icon_size, try_set_side, try_set_start_left,
 };
+pub use chrome_glyphs::{ChromeGlyph, GlyphPrimitive, align_stroke_coord, build_chrome_glyph, snap_stroke_px};
+pub use color::{
+    AccentRamp, AeroBalances, ArgbU32, ColorRef, CompositeAlphaSpace, ContrastClass,
+    ExtendedPalette, InterpolationSpace, LeafPaletteOverrides, LinearPremulF32, Rgba8,
+    SeedPaletteInput, SrgbPremul8, check_pair, contrast_ratio, linear_to_srgb_u8, mix_rgba,
+    premul_channel, relative_luminance, srgb_u8_to_linear, worst_case_on_material,
+};
+pub use notify::{bar_settings_msg, broadcast, msg, reload};
 pub use corners::{CORNERS, Corners, corners, try_set_corners};
 pub use dwm::{dark_title_bar_attr, set_dark_title_bar};
+pub use era_variants::{ClassicEra, ClassicEraProfile, EraVariant, profile_for_variant};
 pub use font_probe::icon_face_for;
 pub use fonts::{
     custom_ui_font, icon_face, load_private_fonts, mac_face, sans_face,
@@ -58,13 +82,33 @@ pub use menus::{
     high_contrast, menu_metrics, menu_metrics_for, menus, set_menu_theme, uxtheme_mode,
 };
 pub use own::{OwnStyle, set_own_style, tools_style, try_set_tools_style};
+pub use overrides_io::{
+    LegacySnapshot, keep_overrides_on_preset_switch, migrate_from_legacy, parse_overrides,
+    resolved, resolved_arc, resolved_bar, resolved_bar_arc, serialize_overrides,
+    try_reset_overrides_to_preset, try_set_keep_overrides_on_preset_switch, try_update_overrides,
+    user_overrides,
+};
 pub use palette::{
     BAD, COLOR_NAMES, GOOD, MAC_LIGHT, PALS, Pal, WARN, card, custom_colors, icon_ink, mix, on_accent, pal,
     reset_custom, rgb, set_custom_color, try_reset_custom, try_set_custom_color,
 };
+pub use presets::preset_for;
+pub use resolve::{ResolveContext, is_overridden, resolve, resolve_with_ctx, switch_preset_overrides};
 pub use screens::{Parts, ScreenDock, bar_screens, lend, save_screen_dock, screen_dock, screen_docks, shared_cfg, shared_parts};
+pub use spec::{
+    AccentSource, BackdropKind, BarLayoutMode, BarLayoutSpec, BarSurfaceKind, CardAnchor, ChromeKind, ChromeSpec,
+    CornerMode, FontSpec, IconLook, LabelCombineMode, OnAccentMode, PaletteSource, PaletteSpec,
+    ResolvedTheme, SearchMode, ShellExtras, StartLogoKind, StartMenuKind, StartMenuSpec,
+    SurfaceSpec, ThemePreset, ToolsPlacement, UserOverrides,
+};
 pub use storage::{SHARED_FILES, data_dir, data_file, is_writable, write_atomic_bytes};
+pub use sys_ctx::{
+    MaterialTier, SystemHighContrastPalette, SystemThemeContext, effective_tier,
+    ensure_system_theme_listener, refresh_system_theme_context, system_theme_context,
+    system_theme_generation,
+};
 pub use themes::{Theme, reset_all, save_themes, themes, themes_from_text, themes_text};
+pub use typography::{TextRenderPolicy, TypeScale, TypeStyle, TypographyRole, pick_installed_family};
 pub use windows_looks::{
     WindowsLooks, following_windows, refresh_windows_look, set_windows_looks, windows_looks,
 };
@@ -74,7 +118,7 @@ use cache::{Cached, CachedU8, Flag, now_ms, stale};
 use corners::{invalidate_corners, square_with};
 use fonts::invalidate_fonts;
 use glass::invalidate_glass;
-use palette::{colors_text, invalidate_colors, parse_colors, read_colors, save_colors};
+use palette::{colors_text, invalidate_colors, parse_colors, save_colors};
 pub use storage::read_or_missing;
 pub(crate) use storage::{read_file, write_atomic, write_file};
 
@@ -155,7 +199,7 @@ impl Style {
     pub fn beta(self) -> bool {
         matches!(self, Style::Win98 | Style::Mac)
     }
-    /// The Windows 7 look family: the Win7 style and its dark version share the taskbar, buttons, Start menu and tools.
+    /// Legacy preset check for the Windows 7 look family; prefer `resolved()` / `resolved_bar()` capabilities.
     pub fn is_win7(self) -> bool {
         matches!(self, Style::Win7 | Style::Win7Dark)
     }
@@ -182,30 +226,20 @@ impl Style {
 
 static CUR: AtomicU8 = AtomicU8::new(u8::MAX); // index into ALL; MAX = not read yet
 static READ_AT: AtomicU64 = AtomicU64::new(0); // when the file was last read, ms since the epoch
+static STYLE_GEN: AtomicU64 = AtomicU64::new(1);
+
+pub(super) fn style_generation() -> u64 {
+    STYLE_GEN.load(std::sync::atomic::Ordering::Acquire)
+}
 
 fn store(s: Style) {
     CUR.store(ALL.iter().position(|&v| v == s).unwrap_or(0) as u8, Relaxed);
     READ_AT.store(now_ms().max(1), Relaxed);
+    STYLE_GEN.fetch_add(1, std::sync::atomic::Ordering::Release);
 }
 
-/// Re-read every cached value on the next call (invoked when another program broadcasts a look change).
-pub fn reload() {
-    atmos::reload();
-    transparency::reload();
-    invalidate_bar();
-    invalidate_glass();
-    screens::invalidate();
-    invalidate_colors();
-    invalidate_fonts();
-    invalidate_corners();
-    reload_manual_style();
-    if windows_looks::reload() {
-        invalidate_colors();
-        invalidate_opacity();
-    }
-}
-
-fn reload_manual_style() {
+/// Re-reads the shared style name: `WINRUST_STYLE`, else `style.txt`, else the normal style.
+pub(super) fn reload_manual_style() {
     crate::reload_lang(); // the same broadcast also announces a language switch
     // WINRUST_STYLE overrides the file for this process only (to look at a style without switching every window)
     let name = std::env::var("WINRUST_STYLE").ok().or_else(|| read_file("style.txt"));
@@ -218,6 +252,16 @@ pub mod scheme;
 /// The Caelestia bar, frame and colours are on.
 pub fn caelestia() -> bool {
     bar_style() == Style::Caelestia
+}
+
+/// Whether `s` is one of the two Windows 11 appearance presets.
+pub fn is_win11_style(s: Style) -> bool {
+    s == ALL[9] || s == ALL[10]
+}
+
+/// Built-in Windows 11 light or dark palette.
+pub fn win11_pal(light: bool) -> Pal {
+    PALS[if light { 9 } else { 10 }]
 }
 
 /// The style this program shows: the shared one, unless it has its own (`set_own_style`).
@@ -236,14 +280,8 @@ pub fn bar_style() -> Style {
 
 /// Switches this process, writes the choice and tells the other WinRust windows to repaint in it.
 pub fn try_set_style(s: Style) -> io::Result<()> {
-    let picked_caelestia = s == Style::Caelestia && !caelestia();
     write_file("style.txt", s.name())?;
-    if picked_caelestia {
-        // the style's own defaults, set once when it is picked: the user can change them afterwards
-        set_autohide_mode(AutoHide::Off);
-        set_align_left(true);
-        set_start_left(true);
-    }
+    let _ = overrides_io::on_preset_switch();
     windows_looks::clear();
     store(s);
     broadcast();
@@ -252,32 +290,6 @@ pub fn try_set_style(s: Style) -> io::Result<()> {
 
 pub fn set_style(s: Style) {
     let _ = try_set_style(s);
-}
-
-/// Notify windows after the effective look changes.
-pub fn broadcast() {
-    crate::terminal::sync();
-    unsafe { PostMessageW(HWND_BROADCAST, msg(), 0, 0) };
-}
-
-/// The broadcast message a window gets when the style changed: call `reload()` and repaint.
-pub fn msg() -> u32 {
-    static M: AtomicU32 = AtomicU32::new(0);
-    match M.load(Relaxed) {
-        0 => {
-            let n: Vec<u16> = "WinRustStyleChanged\0".encode_utf16().collect();
-            let m = unsafe { RegisterWindowMessageW(n.as_ptr()) };
-            M.store(m, Relaxed);
-            m
-        }
-        m => m,
-    }
-}
-
-/// The message that opens the bar's settings window, for WinRust Settings (#2177). 0 when Windows gave none.
-pub fn bar_settings_msg() -> u32 {
-    static M: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
-    *M.get_or_init(|| unsafe { RegisterWindowMessageW("WinRustBarSettings\0".encode_utf16().collect::<Vec<u16>>().as_ptr()) })
 }
 
 #[cfg(test)]
@@ -449,7 +461,7 @@ mod tests {
         for &name in SHARED_FILES {
             assert!(seen.insert(name), "duplicate shared file {name}");
         }
-        for required in ["icons.txt", "windows-looks.txt", "tray-all.txt", "alttab-monitor.txt", "style.txt", "colors.txt", "ui-font.txt"] {
+        for required in ["icons.txt", "windows-looks.txt", "tray-all.txt", "alttab-monitor.txt", "style.txt", "colors.txt", "ui-font.txt", "explorer-icon.txt", "overrides.txt"] {
             assert!(seen.contains(required), "missing shared file {required}");
         }
         assert!(ICON_SIZES.iter().all(|&v| valid_icon_size(v) == Some(v)));

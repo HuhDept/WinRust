@@ -1,7 +1,7 @@
 //! GDI+ anti-aliased painting and text measurement helpers for `crate::dialog`.
 use super::{DialogButton, DialogLayout, DialogSpec, DialogTheme, RectPx, Tone, scale_px};
 use super::glass::contrast_ink;
-use crate::style::{BAD, Pal, argb_u8, card, icon_face, mix, on_accent, pal, rgb, style, ui_face};
+use crate::style::{BAD, CornerMode, Pal, argb_u8, card, icon_face, mix, on_accent, pal, resolved, rgb, ui_face};
 use std::ptr::null_mut;
 use windows_sys::Win32::{
     Foundation::{COLORREF, RECT},
@@ -29,12 +29,12 @@ pub(super) struct Colors {
 }
 
 pub(super) fn current_colors() -> Colors {
+    let r = resolved();
     let p: &Pal = pal();
-    let light = style().light();
     Colors {
-        bg: p.bg, card: card(), footer: mix(p.bg, p.text, if light { 0.04 } else { 0.03 }),
+        bg: p.bg, card: card(), footer: mix(p.bg, p.text, if r.light { 0.04 } else { 0.03 }),
         line: p.line, text: p.text, dim: p.dim, accent: p.accent, on_accent: on_accent(),
-        light, square: style().square(), glass: false, glows: None,
+        light: r.light, square: r.corners == CornerMode::Square, glass: false, glows: None,
         accent_primary_buttons: false, use_style_backdrop: false,
     }
 }

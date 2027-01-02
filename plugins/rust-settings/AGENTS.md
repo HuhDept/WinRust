@@ -21,7 +21,7 @@ documented Win32 or WinRT calls only: no `reg.exe`, no shell, no strings run as 
 | `export.rs` | the settings by name for the search card (`common::settings::index`), written two seconds after every page is read, when the threads have answered: only names the program itself gives, never networks, devices, programs or values; a new `Row::Item` command is listed only when added there |
 | `find.rs` | what the sidebar's search finds: rows by the labels the pages have in memory; opens a result's page with the row in view and marked |
 | `sys.rs`, `look.rs`, `default_apps.rs` | registry reads/writes; WinRust style/appearance choices; default apps status |
-| `look/caelestia.rs` | the Personalization row shown under the Caelestia style. |
+| `look/caelestia.rs`, `look/overrides_ui.rs` | the Personalization row shown under the Caelestia style; theme-override controls with *Custom* vs *From preset* inheritance badges, `ResetToPreset`, and `keep_overrides_on_preset_switch` |
 | `startmenu_rows.rs` | Start menu switches (list/grid, first-letter grouping) on Personalization |
 | `display/` (`mod`, `config`, `refresh`, `arrange`, `dpi`) | resolution, refresh rate (with DisplayConfig VRR reconciliation), orientation, DisplayConfig topology/DPI/HDR, monitor arrangement, and runtime display-scale changes (`WM_DPICHANGED`) |
 | `com.rs` | `hold_mta()`: call it on a worker thread before COM or WinRT. Never `CoInitializeEx` / `RoInitialize` there: when the last apartment ends, COM unloads DLLs that cached WinRT factories and other threads still use |

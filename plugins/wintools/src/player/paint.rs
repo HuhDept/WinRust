@@ -5,7 +5,7 @@ use super::state::*;
 use crate::{draw, gui::*, theme};
 use windows_sys::Win32::Graphics::Gdi::*;
 use winrust_common::{
-    style::{self, card, mix, pal},
+    style::{card, mix, pal},
     tr,
 };
 
@@ -26,7 +26,7 @@ pub(super) fn paint_screen(dc: HDC, rc: RECT) {
         draw::fill(dc, &rc, 0);
         return;
     }
-    let sq = style::style().square();
+    let sq = theme::is_square();
     if sq || !g::gradient(dc, rc, mix(c.bg, c.accent, 0.07), c.bg) {
         draw::fill(dc, &rc, c.bg);
     }
@@ -81,7 +81,7 @@ pub(super) fn paint_caption(dc: HDC, rect: RECT, s: &str, full: bool) {
 
 pub(super) fn paint_playlist(dc: HDC, g: &Geom) {
     let c = pal();
-    let sq = style::style().square();
+    let sq = theme::is_square();
     let rad = if sq { 0 } else { px(12) };
     let surface = if sq { mix(c.bg, c.text, 0.04) } else { card() };
     g::panel(dc, g.playlist, surface, Some(c.line), rad);
@@ -132,7 +132,7 @@ pub(super) fn paint_playlist(dc: HDC, g: &Geom) {
 
 pub(super) fn paint_main(dc: HDC, rc: RECT) {
     let c = pal();
-    let sq = style::style().square();
+    let sq = theme::is_square();
     draw::fill(dc, &rc, c.bg);
     let g = geom();
     if !g.full {

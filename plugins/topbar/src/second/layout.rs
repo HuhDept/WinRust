@@ -218,7 +218,7 @@ pub(super) unsafe fn slots_for(w: HWND, width: i32, list: &[usize], side: i32) -
     if edge_of(w).is_vert() {
         return fit::side_slots(width, list.len(), side, bar_gap(), icon_px(), icon_air(), sc(16), i18n::style::align_left());
     }
-    if !crate::bar_labels() || (!crate::uncombine() && !crate::win7()) {
+    if !crate::bar_labels() || (!crate::uncombine() && !crate::labeled_combined()) {
         // Match the primary bar's icon-only buttons, with room measured on this monitor.
         let pitch = fit::compact_width(icon_px(), icon_air());
         return row_slots(width, list.len(), bar_gap(), sc(16), pitch, side, i18n::style::align_left());

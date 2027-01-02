@@ -73,8 +73,12 @@ unsafe fn monitor_for_bar(hwnd: HWND) -> windows_sys::Win32::Graphics::Gdi::HMON
     }
 }
 
+pub(crate) fn opaque_maximized_active_for(opt_opaque: bool, resolved_opaque: bool, override_opaque: Option<bool>, base_alpha: u8) -> bool {
+    override_opaque.unwrap_or(opt_opaque || resolved_opaque) && base_alpha < 255
+}
+
 fn opaque_maximized_active(base_alpha: u8) -> bool {
-    opt(Opt::OpaqueMaximized) != 0 && !style().glass() && !mac_dock() && base_alpha < 255
+    opaque_maximized_active_for(opt(Opt::OpaqueMaximized) != 0, i18n::style::resolved_bar().opaque_maximized, i18n::style::user_overrides().opaque_maximized, base_alpha)
 }
 
 pub(super) unsafe fn bar_alpha_for(hwnd: HWND) -> u8 {

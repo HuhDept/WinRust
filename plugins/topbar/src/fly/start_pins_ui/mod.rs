@@ -153,6 +153,8 @@ pub(in crate::fly) use rail::{active_rail, letter_at, rail_jump_target, rail_scr
 pub(in crate::fly) use all_list::{row_text_bounds, start_icon_sizes};
 use all_list::START_LIST_ICON_PX;
 pub(in crate::fly) use layout::{visible_pin_count, clamp_start_scroll, clip_to_vp, max_scroll_y, start_layout, start_node_rect, start_vp_bottom};
+#[cfg(test)]
+pub(in crate::fly) use letters::letters_enabled_for;
 pub(in crate::fly) use names::{app_name_for_path, resolve_uwp_pin_name, strip_apps_folder_prefix, warm_pin_names};
 pub(in crate::fly) use nav::{activate_start_sel, launch_path, move_start_sel, open_pin_group_at};
 pub(in crate::fly) use letters::{close_start_letters, jump_to_letter, paint_start_letters, start_content_rects, start_letters_active, toggle_start_letters};

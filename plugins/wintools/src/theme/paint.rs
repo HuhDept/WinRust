@@ -1,4 +1,4 @@
-use super::{MENU, fill, label, strip, tab_cross, ui_font};
+use super::{MENU, fill, is_square, label, strip, tab_cross, ui_font};
 use crate::{draw, gui::*};
 use windows_sys::Win32::{
     Graphics::Gdi::*,
@@ -55,7 +55,7 @@ pub(super) fn draw_button(c: &NMCUSTOMDRAW) -> Option<LRESULT> {
     let pressed = c.uItemState & CDIS_SELECTED != 0;
     let level = crate::anim::hover(h, c.uItemState & CDIS_HOT != 0);
     let active = !unsafe { GetPropW(h, w("wr-active").as_ptr()) }.is_null();
-    let radius = if style::style().square() { 0 } else { px(12) };
+    let radius = if is_square() { 0 } else { px(12) };
     let mix = crate::anim::mix;
     let caption = text(h);
     unsafe { SelectObject(c.hdc, send(h, WM_GETFONT, 0, 0) as HFONT) };
@@ -127,7 +127,7 @@ pub(super) fn cover_menu_line(h: HWND) {
 /// DarkMode_Explorer has no edge for an edit box or a list box and Windows draws a thick white one: this puts the grey line of the other boxes there.
 pub(super) unsafe extern "system" fn edge_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _: usize, _: usize) -> LRESULT {
     let done = unsafe { DefSubclassProc(h, msg, wp, lp) };
-    if msg == WM_NCPAINT && !style::style().light() && unsafe { GetWindowLongW(h, GWL_EXSTYLE) } as u32 & WS_EX_CLIENTEDGE != 0 {
+    if msg == WM_NCPAINT && !style::resolved().light && unsafe { GetWindowLongW(h, GWL_EXSTYLE) } as u32 & WS_EX_CLIENTEDGE != 0 {
         unsafe {
             let mut r: RECT = std::mem::zeroed();
             GetWindowRect(h, &mut r);

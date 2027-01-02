@@ -985,3 +985,5 @@
 "topbar.undo_show_windows_stacked" = "창 세로로 쌓기 취소"
 
 "topbar.tray_overflow_hint" = "숨겨진 트레이 아이콘에 안내 표시"
+"topbar.preset_custom" = "사용자 지정"
+"topbar.preset_from_preset" = "프리셋 기본값"

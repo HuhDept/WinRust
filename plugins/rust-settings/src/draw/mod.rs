@@ -31,7 +31,12 @@ pub(crate) struct Theme {
     pub(crate) on_accent: u32,
 }
 
+#[cfg(test)]
 pub(super) fn theme_for(p: &winrust_common::style::Pal, s: winrust_common::style::Style, custom: Option<[u32; 8]>, aurora_on: bool, card: u32) -> Theme {
+    theme_for_backdrop(p, s, winrust_common::style::preset_for(s).surface.backdrop, custom, aurora_on, card)
+}
+
+pub(super) fn theme_for_backdrop(p: &winrust_common::style::Pal, s: winrust_common::style::Style, backdrop: winrust_common::style::BackdropKind, custom: Option<[u32; 8]>, aurora_on: bool, card: u32) -> Theme {
     use winrust_common::style as st;
     let (good, warn, bad) = (st::GOOD, st::WARN, st::BAD);
     let custom_at = |i: usize| custom.and_then(|c| (c[i] != u32::MAX).then_some(c[i]));
@@ -44,7 +49,7 @@ pub(super) fn theme_for(p: &winrust_common::style::Pal, s: winrust_common::style
         };
     }
     let base = st::ALL.iter().position(|&v| v == s).map_or(p, |i| &st::PALS[i]);
-    let glass = glass::use_aurora(s, aurora_on);
+    let glass = glass::use_aurora(backdrop, aurora_on);
     if !glass {
         let bg = glass::solid_base_color(p.bg, None);
         let up = |t: f32| mix(bg, base.text, t);
@@ -68,7 +73,7 @@ pub(super) fn theme() -> Theme {
             fg: p.text, dim: p.dim, off: mix(p.bg, p.text, 0.24), square: s.square(), glass: false, light: false,
         };
     }
-    theme_for(st::pal(), s, st::custom_colors(), glass::aurora_enabled(), st::card())
+    theme_for_backdrop(st::pal(), s, st::resolved().backdrop, st::custom_colors(), glass::aurora_enabled(), st::card())
 }
 
 /// Fills `r`; `d` is the corner diameter (0 = square corners). Rounded shapes go through GDI+ for smooth edges;

@@ -107,7 +107,7 @@ pub(super) fn reload() -> bool {
 
 /// Update the effective look on a Windows appearance notification: whether this program looks different now. No settings are written.
 pub fn refresh_windows_look() -> bool {
-    let accent = super::windows_accent::refresh() && matches!(super::style(), Style::Win11Light | Style::Win11Dark);
+    let accent = super::windows_accent::refresh() && super::is_win11_style(super::style());
     let shared = refresh_shared();
     super::own::refresh().unwrap_or(shared) || accent
 }

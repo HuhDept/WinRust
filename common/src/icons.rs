@@ -1,6 +1,6 @@
 //! Window icons that follow the style and the chosen variant (A, B, C; %ProgramData%\WinRust\icons.txt). Each program
 //! carries them as resources `id * 100 + variant * 10 + look`, drawn by scripts/make-icons.mjs; `id` is its plain icon's.
-use crate::style::{Style, style};
+use crate::style::resolved;
 use std::{path::PathBuf, sync::Mutex};
 use windows_sys::Win32::{
     Foundation::HWND,
@@ -88,22 +88,15 @@ pub fn apply_explorer(hwnd: HWND) {
 }
 
 // the order of LOOKS in scripts/make-icons.mjs
-fn look(s: Style, light: bool) -> u16 {
-    match s {
-        Style::Normal | Style::Dock | Style::Mac | Style::Win11Light | Style::Win11Dark | Style::Sakura | Style::Lagoon | Style::Caelestia => light as u16,
-        Style::Terminal => 2,
-        Style::Tiling => 3,
-        Style::Road => 4,
-        Style::Ruby => 5,
-        Style::Win98 => 6,
-        Style::Win7 | Style::Win7Dark => 7,
-    }
+#[cfg(test)]
+fn look(s: crate::style::Style, light: bool) -> u16 {
+    crate::style::preset_for(s).chrome.icon_look.to_resource_look(light)
 }
 
-/// The icon resource of program `id` for the current style and variant.
+/// The icon resource of program `id` for the current resolved theme and variant.
 pub fn resource(id: u16) -> u16 {
-    let s = style();
-    id * 100 + variant() as u16 * 10 + look(s, s.light())
+    let r = resolved();
+    id * 100 + variant() as u16 * 10 + r.icon_look.to_resource_look(r.light)
 }
 
 /// Gives `hwnd` the icon of program `id` for the current style and variant. Call it once the window exists and on
@@ -128,9 +121,25 @@ mod tests {
 
     #[test]
     fn every_style_has_a_drawn_look() {
+        use crate::style::{IconLook, Style, UserOverrides, resolve};
         assert_eq!((parse("a\r\n"), parse("b"), parse(""), parse("x")), (0, 1, 2, 2));
         for s in ALL {
+            let expected = |light: bool| match s {
+                Style::Normal | Style::Dock | Style::Mac | Style::Win11Light | Style::Win11Dark | Style::Sakura | Style::Lagoon | Style::Caelestia => light as u16,
+                Style::Terminal => 2,
+                Style::Tiling => 3,
+                Style::Road => 4,
+                Style::Ruby => 5,
+                Style::Win98 => 6,
+                Style::Win7 | Style::Win7Dark => 7,
+            };
+            assert_eq!(look(s, false), expected(false), "dark look mismatch for {s:?}");
+            assert_eq!(look(s, true), expected(true), "light look mismatch for {s:?}");
             assert!(look(s, false) < 8 && look(s, true) < 8);
         }
+        // IconLook override works on any style.
+        let empty = UserOverrides::default();
+        let ov = UserOverrides { icon_look: Some(IconLook::Classic98), ..Default::default() };
+        assert_eq!(resolve(Style::Normal, &empty, &ov, true).icon_look.to_resource_look(false), 6);
     }
 }

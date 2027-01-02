@@ -1,6 +1,6 @@
 //! Personal appearance overrides. The original style and its taskbar settings stay intact.
 use crate::{Op, Row, note};
-use winrust_common::style::{self as st, Style, atmos::{self, Config, NAMES}};
+use winrust_common::style::{self as st, atmos::{self, Config, NAMES}};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Appearance { Theme, Landscape, Transparency, Grain }
@@ -28,9 +28,6 @@ fn original() -> &'static str {
 }
 
 fn theme_name() -> String {
-    if st::style() != Style::Normal {
-        return tr!("rust_settings.requires_normal_style").into();
-    }
     let preset = atmos::config().preset as usize;
     preset.checked_sub(1).and_then(|i| NAMES.get(i)).copied().unwrap_or_else(original).into()
 }
@@ -40,12 +37,16 @@ fn percent(v: impl std::fmt::Display) -> String {
 }
 
 impl Appearance {
-    pub(crate) fn listed(self) -> bool {
+    pub(crate) fn listed_for(self, _style: winrust_common::style::Style, atmos_on: bool) -> bool {
         match self {
-            Theme => st::style() == Style::Normal,
-            Transparency | Grain => atmos::current().is_some(),
-            _ => false,
+            Theme => true,
+            Transparency | Grain => atmos_on,
+            Landscape => false,
         }
+    }
+
+    pub(crate) fn listed(self) -> bool {
+        self.listed_for(winrust_common::style::style(), atmos::current().is_some())
     }
 
     fn picker(self, cfg: Config) -> Option<(Vec<String>, Option<usize>)> {
@@ -78,11 +79,6 @@ impl Appearance {
     }
 
     pub(crate) fn apply(self, index: Option<usize>) {
-        // A style broadcast can arrive while a picker in this window is open.
-        if st::style() != Style::Normal {
-            note(theme_name());
-            return;
-        }
         let Some(next) = self.change(atmos::config(), index) else {
             note(tr!("rust_settings.choose_a_winrust_theme_first").into());
             return;
@@ -93,15 +89,19 @@ impl Appearance {
     }
 }
 
-pub(super) fn colors_locked() -> bool {
-    if atmos::current().is_none() { return false; }
-    note(tr!("rust_settings.your_colors_are_preserved_select_origina").into());
-    true
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn atmos_is_unlocked_across_all_styles() {
+        for s in winrust_common::style::ALL {
+            assert!(Theme.listed_for(s, false), "Atmos theme picker must stay unlocked for {s:?}");
+            assert!(Theme.listed_for(s, true), "Atmos theme picker must stay unlocked with Atmos on for {s:?}");
+            assert!(Transparency.listed_for(s, true), "Transparency must stay unlocked with Atmos on for {s:?}");
+            assert!(Grain.listed_for(s, true), "Grain must stay unlocked with Atmos on for {s:?}");
+        }
+    }
 
     #[test]
     fn landscape_switch_only_changes_the_scenery() {

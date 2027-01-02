@@ -983,5 +983,6 @@
 "topbar.ocr_recognizing" = "Rozpoznawanie tekstu..."
 "topbar.ocr_copy_all" = "Kopiuj cały tekst"
 "topbar.ocr_back" = "Wstecz"
-
 "topbar.tray_overflow_hint" = "Pokaż wskazówki przy ukrytych ikonach"
+"topbar.preset_custom" = "Własne"
+"topbar.preset_from_preset" = "Z motywu"

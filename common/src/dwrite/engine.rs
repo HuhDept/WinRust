@@ -14,18 +14,17 @@ use windows::Win32::Graphics::Direct2D::{
     ID2D1SolidColorBrush,
 };
 use windows::Win32::Graphics::DirectWrite::{
-    DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_ITALIC,
-    DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_READING_DIRECTION_RIGHT_TO_LEFT,
+    DWRITE_FACTORY_TYPE_SHARED, DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_READING_DIRECTION_RIGHT_TO_LEFT,
     DWRITE_PARAGRAPH_ALIGNMENT_FAR, DWRITE_PARAGRAPH_ALIGNMENT_NEAR, DWRITE_TEXT_ALIGNMENT_CENTER,
     DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_TRIMMING,
     DWRITE_TRIMMING_GRANULARITY_CHARACTER, DWRITE_WORD_WRAPPING_NO_WRAP, DWRITE_WORD_WRAPPING_WRAP,
-    DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat,
+    DWriteCreateFactory, IDWriteFactory, IDWriteRenderingParams, IDWriteTextFormat,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
-use windows::core::{PCWSTR, w};
 use windows_sys::Win32::System::LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
 
 use super::FormatKey;
+use super::policy::{create_gdi_classic_params, create_text_format_with_opsz, opsz_for_variable_face};
 
 const MAX_CACHED_FORMATS: usize = 128;
 
@@ -46,6 +45,7 @@ pub(super) struct Engine {
     pub(super) rt_alpha: Option<ID2D1DCRenderTarget>,
     pub(super) brush_alpha: Option<ID2D1SolidColorBrush>,
     pub(super) dw: IDWriteFactory,
+    pub(super) gdi_params: Option<IDWriteRenderingParams>,
     formats: HashMap<FormatKey, IDWriteTextFormat>,
 }
 
@@ -92,12 +92,14 @@ impl Engine {
         let (rt_alpha, brush_alpha) =
             unsafe { Self::create_rt(&factory, D2D1_ALPHA_MODE_PREMULTIPLIED, true) }.unzip();
         let dw: IDWriteFactory = unsafe { DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED) }.ok()?;
+        let gdi_params = unsafe { create_gdi_classic_params(&dw) };
         Some(Self {
             rt_opaque,
             brush_opaque,
             rt_alpha,
             brush_alpha,
             dw,
+            gdi_params,
             formats: HashMap::new(),
         })
     }
@@ -110,19 +112,17 @@ impl Engine {
             self.formats.clear();
         }
         let face_w: Vec<u16> = key.spec.face.encode_utf16().chain([0]).collect();
-        let style = if key.spec.italic { DWRITE_FONT_STYLE_ITALIC } else { DWRITE_FONT_STYLE_NORMAL };
+        let opsz = opsz_for_variable_face(&key.spec.face, key.spec.px);
         let fmt = unsafe {
-            self.dw.CreateTextFormat(
-                PCWSTR(face_w.as_ptr()),
-                None,
-                DWRITE_FONT_WEIGHT(key.spec.weight),
-                style,
-                DWRITE_FONT_STRETCH_NORMAL,
+            create_text_format_with_opsz(
+                &self.dw,
+                &face_w,
+                key.spec.weight,
+                key.spec.italic,
                 key.spec.px as f32,
-                w!(""),
+                opsz,
             )
-        }
-        .ok()?;
+        }?;
         if key.rtl {
             let _ = unsafe { fmt.SetReadingDirection(DWRITE_READING_DIRECTION_RIGHT_TO_LEFT) };
         }

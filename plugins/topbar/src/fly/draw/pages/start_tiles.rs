@@ -28,7 +28,7 @@ pub(super) fn tile_inset(rc: RECT) -> RECT {
 }
 
 pub(super) fn subtle_hover() -> u32 {
-    if style().light() { mix(pal().bg, pal().dim, 0.09) } else { mix(pal().bg, pal().text, 0.06) }
+    if i18n::style::resolved_bar().light { mix(pal().bg, pal().dim, 0.09) } else { mix(pal().bg, pal().text, 0.06) }
 }
 
 pub(super) unsafe fn draw_stack_on_outline(dc: HDC, target_rc: RECT) {

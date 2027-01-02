@@ -7,6 +7,8 @@ use winrust_common::style::{self as st, ALL, AUTOHIDES, CORNERS, ICON_SIZES, OPA
 mod appearance;
 pub(crate) mod caelestia;
 pub(crate) mod colors;
+pub(crate) mod overrides_ui;
+pub(crate) mod switches;
 pub(crate) mod transparency;
 pub(crate) use appearance::{Appearance, appearance_rows};
 
@@ -22,7 +24,7 @@ fn write_denied_note() {
 }
 
 fn aurora_switch() -> Option<bool> {
-    st::atmos::current().is_none().then(glass::aurora_enabled)
+    Some(glass::aurora_enabled())
 }
 
 fn terminal_switch() -> Option<bool> {
@@ -83,7 +85,7 @@ pub(super) fn topbar_core_rows() -> Vec<Row> {
             tr!("rust_settings.scales_all_bar_icons_as_a_percentage")),
         row(tr!("rust_settings.bar_opacity"), value::<4>, 4),
         Row::Switch(st::click_through_label().into(), topbar_opts::flag_fn::<114>, Op::BarFlag(114)),
-        hinted(Row::Switch(tr!("rust_settings.opaque_when_a_window_is_maximized").into(), topbar_opts::flag_fn::<109>, Op::BarFlag(109)), tr!("rust_settings.turns_the_bar_fully_opaque_while_a_windo")),
+        hinted(Row::Switch(tr!("rust_settings.opaque_when_a_window_is_maximized").into(), switches::opaque_maximized_switch, Op::OpaqueMaximized), tr!("rust_settings.turns_the_bar_fully_opaque_while_a_windo")),
         hinted(Row::Switch(tr!("rust_settings.hide_the_line_before_the_tray").into(), topbar_opts::flag_fn::<110>, Op::BarFlag(110)), tr!("rust_settings.removes_the_thin_line_between_the_app_bu")),
         row(tr!("rust_settings.app_buttons"), value::<5>, 5),
         row(tr!("rust_settings.start_button"), value::<6>, 6),
@@ -208,8 +210,7 @@ pub(super) fn pick_style(x: i32, left: i32, right: i32, slot: u8) {
 /// A click on a colour circle: Windows' colour dialog, starting at the colour shown.
 pub(super) unsafe fn pick_color(hwnd: HWND, x: i32, left: i32, right: i32) {
     let Some(i) = column(x, left, right, SWATCHES) else { return };
-    if appearance::colors_locked() { return; }
-    if !st::is_writable("colors.txt") {
+    if !st::is_writable("overrides.txt") {
         write_denied_note();
         return;
     }
@@ -219,7 +220,6 @@ pub(super) unsafe fn pick_color(hwnd: HWND, x: i32, left: i32, right: i32) {
 }
 
 pub(super) fn reset_colors() {
-    if appearance::colors_locked() { return; }
     if st::try_reset_custom().is_err() {
         write_denied_note();
     }
@@ -277,7 +277,7 @@ pub(super) unsafe fn card(dc: HDC, ink: &mut Ink, r: RECT, i: usize, t: &Theme, 
 /// The colour circles, a ring around the user's own ones.
 pub(super) unsafe fn swatches(dc: HDC, ink: &mut Ink, r: RECT, t: &Theme, dpi: i32) {
     let p = |v: i32| (v as f64 * (dpi as f64 / 96.0)) as i32;
-    let mine = st::custom_colors().filter(|_| st::atmos::current().is_none()).unwrap_or([u32::MAX; SWATCHES]);
+    let mine = st::custom_colors().unwrap_or([u32::MAX; SWATCHES]);
     let step = (r.right - r.left) / SWATCHES as i32;
     for (i, c) in shown().into_iter().enumerate() {
         let cx = r.left + step * i as i32 + step / 2;

@@ -110,6 +110,7 @@ mod field;
 mod line;
 mod nav;
 mod preferences;
+mod preset_rows;
 mod reset;
 mod rows;
 mod rows_bar;

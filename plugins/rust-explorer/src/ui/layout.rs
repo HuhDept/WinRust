@@ -39,7 +39,7 @@ pub(crate) fn new_button_w() -> i32 {
 /// Windows 11 light and dark styles use stock File Explorer's 3-row chrome:
 /// Tabs -> Navigation + Address bar + Search -> Command bar.
 pub(crate) fn win11_chrome() -> bool {
-    matches!(winrust_common::style::style(), winrust_common::style::Style::Win11Light | winrust_common::style::Style::Win11Dark)
+    winrust_common::style::is_win11_style(winrust_common::style::style())
 }
 
 // Allow room for the full command strip and the breadcrumbs before sharing a row.

@@ -97,7 +97,7 @@ fn apply_config() {
 unsafe fn tick() {
     let n = TICKS.fetch_add(1, Relaxed);
     let up = !windows().is_empty();
-    if !winrust_common::style::caelestia() {
+    if !winrust_common::style::resolved_bar().desktop_frame {
         // the style was left: clean up and end the thread
         if up { hide(); }
         crate::system_theme::restore_apps(); // the new style's `sync` owns the other switch
@@ -189,7 +189,7 @@ unsafe fn run() {
 pub(crate) fn sync() {
     static FIRST: AtomicBool = AtomicBool::new(true);
     static RUNNING: AtomicBool = AtomicBool::new(false);
-    let on = winrust_common::style::caelestia();
+    let on = winrust_common::style::resolved_bar().desktop_frame;
     // the bar may have closed before it could give Windows its theme back
     if FIRST.swap(false, Relaxed) && !on {
         crate::shared::spawn(crate::system_theme::restore_apps);

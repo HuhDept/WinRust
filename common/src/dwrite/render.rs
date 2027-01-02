@@ -16,6 +16,7 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 
 use super::engine::{is_premultiplied, with_engine};
+use super::policy::{active_policy, apply_render_policy, effective_policy};
 use super::{FontSpec, FormatKey, colorref_to_rgb, parse_flags};
 
 struct Label {
@@ -158,6 +159,7 @@ pub unsafe fn draw_text_clipped(
             return false;
         }
         unsafe {
+            apply_render_policy(rt, effective_policy(active_policy(), premul), eng.gdi_params.as_ref());
             rt.BeginDraw();
             brush.SetColor(&d2d_col);
             rt.DrawText(&utf16, &fmt, &dr, brush, opts, DWRITE_MEASURING_MODE_NATURAL);
