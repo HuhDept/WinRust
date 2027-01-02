@@ -50,6 +50,27 @@ pub(super) fn reset_query_caret() {
     QUERY_STOPS.with_borrow_mut(Vec::clear);
 }
 
+/// Maps character x-stops from the rendered line (which may contain an inline IME preedit) back
+/// to UTF-8 byte boundaries in `query`, shifted by the text origin `x`.
+fn map_stops(query: &str, start: usize, end: usize, preedit_len: usize, x: i32, full_stops: &[(usize, i32)]) -> Vec<(usize, i32)> {
+    if preedit_len == 0 {
+        return full_stops.iter().map(|&(i, px)| (i, x + px)).collect();
+    }
+    let lookup = |target: usize| -> i32 {
+        full_stops
+            .binary_search_by_key(&target, |&(i, _)| i)
+            .map(|idx| full_stops[idx].1)
+            .unwrap_or_else(|idx| full_stops.get(idx.saturating_sub(1)).map_or(0, |&(_, px)| px))
+    };
+    let mut out = Vec::with_capacity(query.chars().count() + 1);
+    for (i, _) in query.char_indices() {
+        let mapped = if i <= start { i } else if i >= end { start + preedit_len + (i - end) } else { start };
+        out.push((i, x + lookup(mapped)));
+    }
+    out.push((query.len(), x + lookup(start + preedit_len + (query.len() - end))));
+    out
+}
+
 /// Begin a mouse edit in the owner-drawn search field. `paint` supplies the exact
 /// character positions, so this remains accurate for proportional fonts and DPI.
 pub(super) fn mouse_down(x: i32) {
@@ -208,6 +229,7 @@ fn compose(result: Option<String>, preedit: String, cursor: i32) -> bool {
 }
 
 pub(super) unsafe fn message(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
+    let mut bar_changed = false;
     match msg {
         WM_SETFOCUS => {
             // A hidden system caret gives TSF clients the same position we paint.
@@ -238,14 +260,21 @@ pub(super) unsafe fn message(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Opti
             if flags & GCS_RESULTSTR != 0 && result.is_none() { return None }
             if compose(result, preedit, cursor) && FLY.get() != Some(Kind::Cal) {
                 query_changed(hw);
-                repaint_bar();
+                bar_changed = true;
             }
             // Consumed the result here. DefWindowProc would send it again as WM_CHAR.
         }
         WM_IME_ENDCOMPOSITION => PREEDIT.set(String::new()),
         _ => return None,
     }
-    InvalidateRect(hw, null(), 0);
+    if FLY.get() == Some(Kind::Start) {
+        wnd_key::repaint_start(hw, bar_changed);
+    } else {
+        InvalidateRect(hw, null(), 0);
+        if bar_changed && crate::search_slots() > 1 {
+            repaint_bar();
+        }
+    }
     Some(0)
 }
 
@@ -306,14 +335,16 @@ unsafe fn paint_dir(dc: HDC, query: &str, field: RECT, rtl: bool) -> bool {
     let anchor = (cx, top, bottom);
     if ANCHOR.replace(Some(anchor)) != Some(anchor) { position(FH.get()); }
     QUERY_STOPS.with_borrow_mut(|stops| {
+        if let Some(full_stops) = winrust_common::dwrite::caret_stops(dc, &full_str, DT_SINGLELINE | DT_NOPREFIX) {
+            *stops = map_stops(query, start, end, preedit.len(), x, &full_stops);
+            return;
+        }
         stops.clear();
         for (i, _) in query.char_indices() {
             let rendered = if preedit.is_empty() || i <= at {
                 width(query[..i].encode_utf16().count())
             } else {
-                width(query[..at].encode_utf16().count())
-                    + measure(&preedit)
-                    + measure(&query[at..i])
+                width(query[..at].encode_utf16().count()) + measure(&preedit) + measure(&query[at..i])
             };
             stops.push((i, x + rendered));
         }
@@ -533,5 +564,20 @@ mod tests {
         assert!(REM_TEXT.with_borrow(|t| t.ends_with("中文")));
         FLY.set(None);
         reset();
+    }
+
+    #[test]
+    fn map_stops_handles_plain_scrolled_and_preedit_lines() {
+        // Plain line shifted by scroll origin x=60
+        let plain = vec![(0, 0), (1, 10), (2, 22)];
+        assert_eq!(map_stops("ab", 2, 2, 0, 60, &plain), vec![(0, 60), (1, 70), (2, 82)]);
+
+        // Inline IME preedit "zh" (2 bytes) inserted between 'a' and 'b' -> full_str = "azhb"
+        let mid_preedit = vec![(0, 0), (1, 10), (2, 20), (3, 30), (4, 42)];
+        assert_eq!(map_stops("ab", 1, 1, 2, 64, &mid_preedit), vec![(0, 64), (1, 74), (2, 106)]);
+
+        // Inline IME preedit "中" (3 bytes) replacing selected "bc" in "abcd" -> full_str = "a中d"
+        let replace_sel = vec![(0, 0), (1, 10), (4, 28), (5, 38)];
+        assert_eq!(map_stops("abcd", 1, 3, 3, 50, &replace_sel), vec![(0, 50), (1, 60), (2, 60), (3, 78), (4, 88)]);
     }
 }
