@@ -79,14 +79,19 @@ pub(crate) fn week(t: &SYSTEMTIME) -> Option<i32> {
 pub(crate) fn shows_week() -> bool { CURRENT.get().week }
 
 impl Format {
-    fn render(self, t: &SYSTEMTIME, (mut time, mut date): (String, String)) -> (String, String) {
-        let (y, m, d) = (t.wYear, t.wMonth, t.wDay);
+    fn time(self, t: &SYSTEMTIME, mut time: String) -> String {
         if self.hour == 12 {
             time = localized(t, if self.seconds { "hh:mm:ss tt" } else { "hh:mm tt" }, false);
         } else if self.hour == 24 {
             time = format!("{:02}:{:02}", t.wHour, t.wMinute);
             if self.seconds { time.push_str(&format!(":{:02}", t.wSecond)); }
         }
+        time
+    }
+
+    fn render(self, t: &SYSTEMTIME, (time, mut date): (String, String)) -> (String, String) {
+        let (y, m, d) = (t.wYear, t.wMonth, t.wDay);
+        let mut time = self.time(t, time);
         date = match self.date {
             1 => format!("{y:04}-{m:02}-{d:02}"),
             2 => format!("{d:02}/{m:02}/{y:04}"),
@@ -106,6 +111,11 @@ pub(crate) fn render(t: &SYSTEMTIME, original: (String, String), side: bool) -> 
     // On a narrow side bar the single line is drawn turned along the bar (see paint/side_clock.rs); on a wide side bar
     // with titles, and on a horizontal bar, it stays horizontal. No reason to drop the option on the side bar any more.
     Format { week: f.week && !side, inline: f.inline, ..f }.render(t, original)
+}
+
+/// The clock label alone, independent of the taskbar's date order or single-line layout.
+pub(crate) fn render_time(t: &SYSTEMTIME, original: String) -> String {
+    CURRENT.get().time(t, original)
 }
 
 // The width reservation follows the displayed format, not the live digits.
@@ -246,6 +256,34 @@ mod tests {
         assert_eq!(render(&t, old, true), ("08:12".into(), "date".into()));
     }
 
+    #[test]
+    fn island_time_is_independent_of_taskbar_layout() {
+        let mut t: SYSTEMTIME = unsafe { zeroed() };
+        (t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond) = (2026, 12, 31, 9, 8, 7);
+        let original = ("system time".to_string(), "system date".to_string());
+        let old = CURRENT.get();
+        for hour in [0, 12, 24] {
+            for seconds in [false, true] {
+                let base = Format { hour, date: 1, seconds, ..Format::default() };
+                let expected = base.time(&t, original.0.clone());
+                if hour == 0 { assert_eq!(expected, original.0); }
+                if hour == 24 { assert_eq!(expected, if seconds { "09:08:07" } else { "09:08" }); }
+                if hour == 12 { assert!(expected.contains(if seconds { "09:08:07" } else { "09:08" })); }
+                for date_first in [false, true] {
+                    for inline in [false, true] {
+                        let f = Format { date_first, inline, ..base };
+                        CURRENT.set(f);
+                        assert_eq!(render_time(&t, original.0.clone()), expected);
+                        let date = "2026-12-31".to_string();
+                        let (first, second) = if date_first { (date, expected.clone()) } else { (expected.clone(), date) };
+                        let pair = if inline { (format!("{first}  {second}"), String::new()) } else { (first, second) };
+                        assert_eq!(render(&t, original.clone(), false), pair);
+                    }
+                }
+            }
+        }
+        CURRENT.set(old);
+    }
     #[test]
     fn default_and_compact() {
         let t = unsafe { std::mem::zeroed() };

@@ -22,14 +22,17 @@ impl IDropSource_Impl for PlainDropSource_Impl {
 /// Starts an OLE drag of `paths`. A non-null `list` supplies the shell's default drag image; desktop icon drags
 /// pass null and draw their own live, snapped target preview.
 pub fn drag(h: *mut c_void, list: *mut c_void, paths: &[PathBuf]) -> Result<()> {
+    let hwnd = HWND(h);
+    let data = drag_data(hwnd, paths)?;
+    drag_object(hwnd, list, &data, DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK)
+}
+
+pub(super) fn drag_object(hwnd: HWND, list: *mut c_void, data: &IDataObject, allowed: DROPEFFECT) -> Result<()> {
     unsafe {
-        let hwnd = HWND(h);
-        let data = drag_data(hwnd, paths)?;
-        let allowed = DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK;
         if list.is_null() {
             let src: IDropSource = PlainDropSource.into();
             let mut eff = DROPEFFECT_NONE;
-            DoDragDrop(&data, &src, allowed, &mut eff).ok()?;
+            DoDragDrop(data, &src, allowed, &mut eff).ok()?;
             return Ok(());
         }
         if let Ok(helper) = CoCreateInstance::<_, IDragSourceHelper>(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER) {
@@ -43,9 +46,9 @@ pub fn drag(h: *mut c_void, list: *mut c_void, paths: &[PathBuf]) -> Result<()> 
             } else {
                 None
             };
-            let _ = helper.InitializeFromWindow(Some(HWND(list)), ppt, &data);
+            let _ = helper.InitializeFromWindow(Some(HWND(list)), ppt, data);
         }
-        SHDoDragDrop(Some(hwnd), &data, None, allowed)?;
+        SHDoDragDrop(Some(hwnd), data, None, allowed)?;
         Ok(())
     }
 }
@@ -178,7 +181,7 @@ pub(super) fn hdrop_paths(o: &IDataObject) -> Result<Vec<PathBuf>> {
     }
 }
 
-fn drag_data(hwnd: HWND, paths: &[PathBuf]) -> Result<IDataObject> {
+pub(super) fn drag_data(hwnd: HWND, paths: &[PathBuf]) -> Result<IDataObject> {
     let data: IDataObject = ui(hwnd, paths)?;
     // Advertise async drop capability so Shell targets (including right-drag CFSFolder) transfer off our UI thread.
     if let Ok(cap) = data.cast::<IDataObjectAsyncCapability>() {

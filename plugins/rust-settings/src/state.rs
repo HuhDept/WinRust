@@ -113,6 +113,7 @@ pub(crate) const COL_MAX: i32 = 860;
 pub(crate) const SIDE: i32 = 264; // the sidebar
 
 pub(crate) const FILL_TIMER: usize = 6;
+pub(crate) const LIST_TIMER: usize = 7; // writes the settings by name, see export.rs
 pub(crate) const MSG_TIMER: usize = 5;
 pub(crate) const MSG_MS: u32 = 2500;
 

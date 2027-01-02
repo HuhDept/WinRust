@@ -270,6 +270,7 @@ pub(crate) unsafe fn refresh(h: HWND) {
         let mut extras = Vec::new();
         if active_filter == filter::Filter::All {
             extras.extend(quick::answers(&q, &mods, winrust_common::proc::list));
+            extras.extend(quick::settings(&q));
             extras.extend(mods_rt::search_rows(&q, &scripts));
         }
         let files = if active_filter == filter::Filter::Apps { Vec::new() } else { place::ordered(found) };

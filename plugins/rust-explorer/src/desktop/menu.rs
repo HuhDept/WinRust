@@ -80,9 +80,9 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
     if !desk() {
         let sort = CreatePopupMenu();
         let (col, asc) = (SORT_COL.load(Relaxed), SORT_ASC.load(Relaxed));
-        // columns of sort_rows: 0 name, 1 modified, 2 type, 3 size, 4 availability, 5 created, 6 duration
         let cols = [
             (0usize, "\u{E8D2}", tr!("rust_explorer.name")),
+            (listing::PATH_COL, "\u{E8B7}", tr!("rust_explorer.path")),
             (1, "\u{E787}", tr!("rust_explorer.date_modified")),
             (2, "\u{E7C3}", tr!("rust_explorer.type")),
             (3, "\u{E9D9}", tr!("rust_explorer.size")),
@@ -90,7 +90,8 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
             (sort_extra::CREATED_COL, "\u{E787}", sort_extra::created_label()),
             (sort_extra::DURATION_COL, "\u{E823}", sort_extra::duration_label()),
         ];
-        for (c, glyph, lbl) in cols { menu::item(sort, 20 + c, glyph, lbl, col == c); }
+        let shown = cols.into_iter().filter(|&(c, ..)| c != listing::PATH_COL || ui::search_paths());
+        for (c, glyph, lbl) in shown { menu::item(sort, 20 + c, glyph, lbl, col == c); }
         menu::sep(sort);
         menu::item(sort, 30, "\u{E74A}", tr!("rust_explorer.ascending"), asc);
         menu::item(sort, 31, "\u{E74B}", tr!("rust_explorer.descending"), !asc);
@@ -248,7 +249,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         33 | 34 => return open_admin(h, &dir, id == 34),
         35 => return winrust_common::settings::open("ms-settings:display"),
         36 => return winrust_common::settings::open("ms-settings:personalization"),
-        20..=26 | 30 | 31 if !desk() && ui::searching() => { // the hits in place: a reload would close the search
+        20..=27 | 30 | 31 if !desk() && ui::searching() => { // the hits in place: a reload would close the search
             let (col, asc) = if id < 30 { (id as usize - 20, SORT_ASC.load(Relaxed)) } else { (SORT_COL.load(Relaxed), id == 30) };
             return sort_column(h, ST.with_borrow(|st| st.list), col, asc);
         }

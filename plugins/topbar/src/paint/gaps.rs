@@ -25,6 +25,7 @@ fn columns(width: i32, l: &Layout, pinned: bool, gear: Option<i32>, apps: impl I
     };
     // The entire right group includes widgets, tray, status, clock and Show Desktop.
     keep(l.apps.0, width);
+    keep(l.wid.0, l.wid.1); // Argus can now stand to the left of the tray
     if let Some(end) = gear { keep(0, end); }
     if pinned { keep(0, l.start_x + l.bw); }
     if l.edge { keep(0, l.x0); }
@@ -67,6 +68,10 @@ mod tests {
         assert!(centered[..12].iter().all(|&gap| gap));
         assert!(centered[12..21].iter().all(|&gap| !gap));
         assert!(centered[36..].iter().all(|&gap| !gap));
+        let compact = Layout { wid: (29, 40), ..l };
+        let mask = columns(40, &compact, false, None, std::iter::empty());
+        assert!(mask[21..29].iter().all(|&gap| gap));
+        assert!(mask[29..].iter().all(|&gap| !gap));
     }
 
     #[test]
