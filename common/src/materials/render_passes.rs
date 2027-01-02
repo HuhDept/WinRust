@@ -31,6 +31,13 @@ impl Default for AeroPassParams {
     }
 }
 
+impl AeroPassParams {
+    /// Builds `AeroPassParams` from live or parsed `AeroColorizationParams`.
+    pub fn from_colorization(params: super::aero_colorization::AeroColorizationParams) -> Self {
+        params.to_pass_params()
+    }
+}
+
 /// Declarative parameters for Fluent Acrylic overlay composition.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct AcrylicOverlayParams {

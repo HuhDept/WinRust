@@ -3,7 +3,7 @@
 use std::ptr::null_mut;
 use windows_sys::Win32::{
     Foundation::HWND,
-    Graphics::Dwm::{DWMWA_CAPTION_COLOR, DWMWA_COLOR_DEFAULT, DWMWA_TEXT_COLOR, DwmSetWindowAttribute},
+    Graphics::Dwm::{DWMWA_COLOR_DEFAULT, DwmSetWindowAttribute},
     UI::WindowsAndMessaging::{
         GWL_STYLE, GetWindowLongW, IsWindowVisible, SWP_FRAMECHANGED, SWP_NOACTIVATE,
         SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, WS_CHILD,
@@ -114,21 +114,14 @@ pub fn set_dark_title_bar(hwnd: HWND, dark: bool) {
 /// place that hands them over, for the caption colours of the resolved look. Windows 11 honours both
 /// attributes; older Windows ignores them and keeps the caption it had.
 pub fn claim_caption(hwnd: HWND, bg: u32, fg: u32) {
-    unsafe {
-        for (attr, value) in [(DWMWA_CAPTION_COLOR as u32, bg), (DWMWA_TEXT_COLOR as u32, fg)] {
-            let _ = DwmSetWindowAttribute(hwnd, attr, (&raw const value).cast(), size_of::<u32>() as u32);
-        }
-    }
+    set_window_caption_color(hwnd, bg);
+    set_window_text_color(hwnd, fg);
 }
 
 /// Gives the caption back to the compositor, for a window that lets DWM draw it.
 pub fn release_caption(hwnd: HWND) {
-    unsafe {
-        for attr in [DWMWA_CAPTION_COLOR as u32, DWMWA_TEXT_COLOR as u32] {
-            let fallback = DWMWA_COLOR_DEFAULT;
-            let _ = DwmSetWindowAttribute(hwnd, attr, (&raw const fallback).cast(), size_of::<u32>() as u32);
-        }
-    }
+    set_window_caption_color(hwnd, DWMWA_COLOR_DEFAULT);
+    set_window_text_color(hwnd, DWMWA_COLOR_DEFAULT);
 }
 
 /// Asks Windows to measure the frame again, so the window's `WM_NCCALCSIZE` runs once more and the

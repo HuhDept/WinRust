@@ -112,6 +112,8 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 InvalidateRect(hwnd, null(), 0);
                 0
             }
+            WM_ENTERSIZEMOVE => { draw::apply_backdrop(hwnd, true); 0 }
+            WM_EXITSIZEMOVE => { draw::apply_backdrop(hwnd, false); 0 }
             WM_SIZE | WM_SETTINGCHANGE => {
                 APP.with_borrow_mut(|a| a.pick = None);
                 clamp_scroll(hwnd, 0);

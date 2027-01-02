@@ -57,7 +57,12 @@ pub(crate) fn backdrop_request_for(r: &ResolvedTheme) -> BackdropRequest {
 pub(crate) fn resolve_chrome_spec(r: &ResolvedTheme, state: WindowThemeState, is_secondary: bool) -> WintoolsChromeSpec {
     let cluster_style = cluster_style_for(r);
     let p = &r.extended_palette;
-    let (titlebar_bg, titlebar_fg) = if state.active { (p.titlebar_active_bg, p.titlebar_active_fg) } else { (p.titlebar_inactive_bg, p.titlebar_inactive_fg) };
+    let (mut titlebar_bg, titlebar_fg) = if state.active { (p.titlebar_active_bg, p.titlebar_active_fg) } else { (p.titlebar_inactive_bg, p.titlebar_inactive_fg) };
+    if cluster_style == CaptionClusterStyle::Win8Flat && !state.active
+        && let Some(c) = style::read_accent_color_inactive()
+    {
+        titlebar_bg = c.to_rgba8();
+    }
     WintoolsChromeSpec {
         use_chrome_lite: should_use_chrome_lite(r, is_secondary),
         cluster_style, active: state.active, titlebar_bg, titlebar_fg,
@@ -72,6 +77,7 @@ struct WinChrome {
     tracking: NcButtonTracking,
     metrics: WindowMetricsCache,
     is_secondary: bool,
+    in_sizemove: bool,
     theme_gen: u64,
 }
 
@@ -86,7 +92,7 @@ fn ensure_entry(hwnd: HWND) {
         m.entry(hwnd as isize).or_insert_with(|| WinChrome {
             state: WindowThemeState::new(true, unsafe { IsZoomed(hwnd) != 0 }, unsafe { GetDpiForWindow(hwnd) }.max(96)),
             tracking: NcButtonTracking::default(), metrics: WindowMetricsCache::new(),
-            is_secondary: detect_secondary(hwnd), theme_gen: 1,
+            is_secondary: detect_secondary(hwnd), in_sizemove: false, theme_gen: 1,
         });
     });
 }
@@ -102,11 +108,11 @@ pub(super) fn surface_color(hwnd: HWND) -> u32 {
 pub(super) fn apply_frame(hwnd: HWND) {
     ensure_entry(hwnd);
     let r = style::resolved();
-    let (state, secondary) = WINDOWS.with_borrow_mut(|m| {
+    let (state, secondary, in_sizemove) = WINDOWS.with_borrow_mut(|m| {
         let e = m.get_mut(&(hwnd as isize)).expect("entry");
         e.theme_gen = e.theme_gen.wrapping_add(1);
         e.metrics.invalidate();
-        (e.state, e.is_secondary)
+        (e.state, e.is_secondary, e.in_sizemove)
     });
     let spec = resolve_chrome_spec(&r, state, secondary);
     let has_strip = unsafe { !GetPropW(hwnd, w("wr-strip").as_ptr()).is_null() };
@@ -119,7 +125,7 @@ pub(super) fn apply_frame(hwnd: HWND) {
         apply_chrome_lite(hwnd as isize, &r);
         let allow_hc_override = style::user_overrides().a11y_media.as_ref().and_then(|a| a.hc_override_system).unwrap_or(false);
         let tier = effective_tier(&system_theme_context(), r.material_tier, false, allow_hc_override);
-        let act = select_os_backdrop(winrust_common::windows_build(), spec.backdrop_request, tier, false, false, spec.surface_bg.to_colorref());
+        let act = select_os_backdrop(winrust_common::windows_build(), spec.backdrop_request, tier, in_sizemove, false, spec.surface_bg.to_colorref());
         let _ = apply_os_backdrop(hwnd as isize, act);
     }
 }
@@ -196,6 +202,11 @@ pub(super) unsafe fn handle_message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             WINDOWS.with_borrow_mut(|m| { if let Some(e) = m.get_mut(&(hwnd as isize)) { e.state.dpi = dpi; let _ = e.metrics.get_or_compute(&r.geometry, e.state, e.theme_gen); } });
             None
         }
+        WM_ENTERSIZEMOVE | WM_EXITSIZEMOVE => {
+            WINDOWS.with_borrow_mut(|m| { if let Some(e) = m.get_mut(&(hwnd as isize)) { e.in_sizemove = msg == WM_ENTERSIZEMOVE; } });
+            apply_frame(hwnd);
+            None
+        }
         WM_SIZE => { WINDOWS.with_borrow_mut(|m| { if let Some(e) = m.get_mut(&(hwnd as isize)) { e.state.maximized = unsafe { IsZoomed(hwnd) != 0 }; } }); None }
         WM_NCACTIVATE => {
             let (res, lite) = WINDOWS.with_borrow_mut(|m| {
@@ -226,13 +237,21 @@ pub(super) unsafe fn handle_message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             (!lite && CaptionButtonKind::from_hit_test(wp as u32).is_some()).then_some(0)
         }),
         WM_NCMOUSELEAVE => { WINDOWS.with_borrow_mut(|m| { if let Some(e) = m.get_mut(&(hwnd as isize)) && handle_nc_mouse_leave(&mut e.tracking) { unsafe { InvalidateRect(hwnd, null(), 0) }; } }); None }
-        WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK => WINDOWS.with_borrow_mut(|m| { let e = m.get_mut(&(hwnd as isize))?; handle_nc_lbutton_down(wp as u32, &mut e.tracking, should_use_chrome_lite(&r, e.is_secondary)) }),
+        WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK => WINDOWS.with_borrow_mut(|m| {
+            let e = m.get_mut(&(hwnd as isize))?;
+            let res = handle_nc_lbutton_down(wp as u32, &mut e.tracking, should_use_chrome_lite(&r, e.is_secondary));
+            if res.is_some() { unsafe { InvalidateRect(hwnd, null(), 0) }; }
+            res
+        }),
         WM_NCLBUTTONUP => WINDOWS.with_borrow_mut(|m| {
             let e = m.get_mut(&(hwnd as isize))?;
-            let clicked = handle_nc_lbutton_up(wp as u32, &mut e.tracking, should_use_chrome_lite(&r, e.is_secondary))?;
-            let cmd = match clicked { CaptionButtonKind::Minimize => SC_MINIMIZE, CaptionButtonKind::Maximize if unsafe { IsZoomed(hwnd) != 0 } => SC_RESTORE, CaptionButtonKind::Maximize => SC_MAXIMIZE, CaptionButtonKind::Close => SC_CLOSE };
-            unsafe { PostMessageW(hwnd, WM_SYSCOMMAND, cmd as usize, 0) };
-            Some(0)
+            let lite = should_use_chrome_lite(&r, e.is_secondary);
+            if let Some(clicked) = handle_nc_lbutton_up(wp as u32, &mut e.tracking, lite) {
+                let cmd = match clicked { CaptionButtonKind::Minimize => SC_MINIMIZE, CaptionButtonKind::Maximize if unsafe { IsZoomed(hwnd) != 0 } => SC_RESTORE, CaptionButtonKind::Maximize => SC_MAXIMIZE, CaptionButtonKind::Close => SC_CLOSE };
+                unsafe { InvalidateRect(hwnd, null(), 0); PostMessageW(hwnd, WM_SYSCOMMAND, cmd as usize, 0); }
+                return Some(0);
+            }
+            (!lite && CaptionButtonKind::from_hit_test(wp as u32).is_some()).then_some(0)
         }),
         _ => None,
     }

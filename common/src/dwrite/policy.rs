@@ -41,6 +41,13 @@ pub(super) fn active_policy() -> Option<TextRenderPolicy> {
     POLICY.get()
 }
 
+/// Returns `true` for any translucent surface (`alpha < 1.0`, e.g. Aero Glass / Acrylic) that
+/// must force grayscale text antialiasing instead of ClearType RGB subpixel blending.
+#[inline]
+pub const fn translucent_surface_has_alpha(surface_alpha: f32) -> bool {
+    surface_alpha < 1.0
+}
+
 /// Computes the effective `TextRenderPolicy`, guaranteeing ClearType is never used over alpha.
 pub fn effective_policy(policy: Option<TextRenderPolicy>, surface_has_alpha: bool) -> TextRenderPolicy {
     let base = policy.unwrap_or(if surface_has_alpha {
@@ -190,6 +197,14 @@ mod tests {
             effective_policy(Some(TextRenderPolicy::GdiClassic), false),
             TextRenderPolicy::GdiClassic
         );
+        // Any translucent Aero Glass / Acrylic surface (alpha < 1.0) forces D2D grayscale AA.
+        assert!(translucent_surface_has_alpha(0.65));
+        assert!(!translucent_surface_has_alpha(1.0));
+        let eff = effective_policy(
+            Some(TextRenderPolicy::DirectWriteClearType),
+            translucent_surface_has_alpha(0.65),
+        );
+        assert_eq!(d2d_antialias_mode(eff, false), D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
     }
 
     #[test]

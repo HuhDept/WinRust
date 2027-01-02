@@ -349,9 +349,20 @@ mod tests {
         assert_eq!(handle_nc_lbutton_down(HTMAXBUTTON, &mut tr, false), Some(0));
         assert_eq!(tr.pressed, Some(CaptionButtonKind::Maximize));
         assert_eq!(handle_nc_lbutton_up(HTMAXBUTTON, &mut tr, false), Some(CaptionButtonKind::Maximize));
+        assert_eq!(tr.pressed, None);
+
+        // Press on Close, drag off to Maximize, release: must NOT fire Close and must clear pressed.
+        assert_eq!(handle_nc_lbutton_down(HTCLOSE, &mut tr, false), Some(0));
+        assert_eq!(tr.pressed, Some(CaptionButtonKind::Close));
+        assert_eq!(handle_nc_lbutton_up(HTMAXBUTTON, &mut tr, false), None);
+        assert_eq!(tr.pressed, None);
+
+        // Hover and leave transitions reset tracking cleanly.
         assert!(handle_nc_mouse_move(HTMINBUTTON, &mut tr, false));
+        assert!(!handle_nc_mouse_move(HTMINBUTTON, &mut tr, false));
         assert!(handle_nc_mouse_leave(&mut tr));
         assert_eq!(tr.hovered, None);
+        assert!(!handle_nc_mouse_leave(&mut tr));
     }
 
     #[test]

@@ -56,6 +56,52 @@ impl AccentRamp {
     }
 }
 
+/// Windows 7 Aero Glass colour / afterglow / blur balance parameters for active and inactive frames.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct AeroBalances {
+    pub color: f32,
+    pub afterglow: f32,
+    pub blur: f32,
+    pub inactive_color_factor: f32,
+    pub inactive_afterglow: f32,
+    pub inactive_blur: f32,
+}
+
+impl Default for AeroBalances {
+    fn default() -> Self {
+        Self {
+            color: 0.45,
+            afterglow: 0.35,
+            blur: 0.20,
+            inactive_color_factor: 0.40,
+            inactive_afterglow: 0.30,
+            inactive_blur: 0.55,
+        }
+    }
+}
+
+impl AeroBalances {
+    /// Computes the active glass tint with encoded opacity from base colourisation and afterglow.
+    pub fn active_tint(self, base: Rgba8, afterglow: Rgba8) -> Rgba8 {
+        let color_w = self.color.clamp(0.0, 1.0);
+        let glow_w = self.afterglow.clamp(0.0, 1.0);
+        let total = (color_w + glow_w).max(1e-4);
+        let blended = mix_rgba(base, afterglow, glow_w / total, InterpolationSpace::Srgb);
+        let alpha = ((1.0 - self.blur.clamp(0.0, 1.0)) * 255.0).round().clamp(0.0, 255.0) as u8;
+        blended.with_alpha(alpha)
+    }
+
+    /// Computes the attenuated inactive glass tint for unfocused Aero windows.
+    pub fn inactive_tint(self, base: Rgba8, afterglow: Rgba8) -> Rgba8 {
+        let color_w = (self.color * self.inactive_color_factor).clamp(0.0, 1.0);
+        let glow_w = self.inactive_afterglow.clamp(0.0, 1.0);
+        let total = (color_w + glow_w).max(1e-4);
+        let blended = mix_rgba(base, afterglow, glow_w / total, InterpolationSpace::Srgb);
+        let alpha = ((1.0 - self.inactive_blur.clamp(0.0, 1.0)) * 255.0).round().clamp(0.0, 255.0) as u8;
+        blended.with_alpha(alpha)
+    }
+}
+
 /// Level-1 (seed) overrides applied *before* full `ExtendedPalette` derivation.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct SeedPaletteInput {

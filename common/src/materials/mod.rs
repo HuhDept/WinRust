@@ -1,12 +1,14 @@
 //! Unified materials engine: deferred GPU DLL loader, `GpuDevice` fault circuit breaker,
 //! pure-Win32 OS backdrop selector, generational Mica cache (`mica_v1.<gen>.bin`), and render passes.
 
+pub mod aero_colorization;
 pub mod backdrop_os;
 pub mod device;
 pub mod loader;
 pub mod mica_cache;
 pub mod render_passes;
 
+pub use aero_colorization::{AeroColorizationParams, RawDwmColorizationParams};
 pub use backdrop_os::{BackdropRequest, OsBackdropAction, apply_os_backdrop, select_os_backdrop};
 pub use device::{
     DeviceFaultReason, DeviceFaultTracker, FaultAction, GpuDeviceState, RenderFrameGuard,

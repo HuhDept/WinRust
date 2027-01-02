@@ -90,11 +90,19 @@ pub(crate) fn has_classic_titlebar(r: &ResolvedTheme) -> bool {
     !r.use_native_window_frame && cluster_style_for(r) != CaptionClusterStyle::Win1011Flat
 }
 
+/// Resolves the inactive Win8/8.1 titlebar background, preferring Windows' `AccentColorInactive` when set.
+pub(crate) fn win8_inactive_titlebar_bg(fallback: Rgba8, os_inactive: Option<winrust_common::style::color::ColorRef>) -> Rgba8 {
+    os_inactive.map_or(fallback, |c| c.to_rgba8())
+}
+
 /// Resolves all Custom Chrome colours, dimensions, and era flags for `(r, state)`.
 pub(crate) fn resolve_chrome_visual(r: &ResolvedTheme, state: WindowThemeState) -> ChromeVisualSpec {
     let cluster_style = cluster_style_for(r);
     let p = &r.extended_palette;
-    let (titlebar_bg, mut titlebar_fg) = if state.active { (p.titlebar_active_bg, p.titlebar_active_fg) } else { (p.titlebar_inactive_bg, p.titlebar_inactive_fg) };
+    let (mut titlebar_bg, mut titlebar_fg) = if state.active { (p.titlebar_active_bg, p.titlebar_active_fg) } else { (p.titlebar_inactive_bg, p.titlebar_inactive_fg) };
+    if cluster_style == CaptionClusterStyle::Win8Flat && !state.active {
+        titlebar_bg = win8_inactive_titlebar_bg(titlebar_bg, winrust_common::style::read_accent_color_inactive());
+    }
     let mut close_colors = cluster_style.close_colors(p);
     if cluster_style == CaptionClusterStyle::XpJewels {
         close_colors.close_default_bg = Rgba8::opaque(0xDE, 0x5C, 0x2F);
@@ -142,7 +150,10 @@ pub(crate) unsafe fn sync_top_rounded_rgn(hwnd: HWND) {
         0 => 96,
         d => d,
     };
-    let top_px = if !mini::active() && winrust_common::chrome::nc_frame::needs_top_rounded_rgn(&r.geometry, maximized) {
+    let top_px = if !mini::active()
+        && !r.use_native_window_frame
+        && winrust_common::chrome::nc_frame::needs_top_rounded_rgn(&r.geometry, maximized)
+    {
         DpiSnap::dip_to_px(r.geometry.window_radius_top_dip as f32, dpi)
     } else {
         0
@@ -418,5 +429,9 @@ mod tests {
         assert_eq!(w11.backdrop_request, BackdropRequest::Mica);
 
         assert!(resolve_chrome_visual(&resolved_for(Style::Win7Classic, true), active_st).use_native_frame);
+        let fallback = Rgba8::opaque(0xEB, 0xEB, 0xEB);
+        let custom = winrust_common::style::color::ColorRef::from_rgb(0x40, 0x60, 0x80);
+        assert_eq!(win8_inactive_titlebar_bg(fallback, None), fallback);
+        assert_eq!(win8_inactive_titlebar_bg(fallback, Some(custom)), Rgba8::opaque(0x40, 0x60, 0x80));
     }
 }
