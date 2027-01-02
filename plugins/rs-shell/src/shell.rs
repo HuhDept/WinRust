@@ -206,6 +206,12 @@ pub(crate) fn run_shell() {
         start_shell_explorer();
         std::process::exit(0);
     }
+    // Check topbar policy and executable presence before spawning ShellAppRuntime, rs-desktop, autostart, or RunOnce (#5233).
+    if !bar_up() && !bar_running()
+        && let Some((reason, persist)) = crate::overlay_boot::precheck_direct_shell_block()
+    {
+        fallback_to_explorer_and_exit(false, persist, &format!("shell: topbar skipped before desktop ({reason})"));
+    }
     start_app_runtime();
     watch_stray_windows(true); // Explorer is gone here: keep its dialogs on screen (#191) and park minimized stubs by event
     // without explorer a minimized window is drawn as a little caption stub on the desktop (apps started with
@@ -229,7 +235,17 @@ pub(crate) fn run_shell() {
     thread::sleep(Duration::from_secs(4)); // topbar may already have been started by its own Run entry
     set_wallpaper();
     // Prefer the installed task, just like overlay mode. User-mode installs fall back to a direct launch.
-    crate::overlay_boot::start_topbar_fast();
+    if !bar_running() {
+        match crate::overlay_boot::start_topbar_fast() {
+            crate::overlay_boot::TopbarStart::StartedOrRunning => {}
+            crate::overlay_boot::TopbarStart::Skipped(reason) => {
+                fallback_to_explorer_and_exit(false, should_persist_fallback(reason), &format!("shell: topbar skipped ({reason:?})"));
+            }
+            crate::overlay_boot::TopbarStart::SpawnFailed => {
+                fallback_to_explorer_and_exit(false, true, "shell: topbar spawn failed");
+            }
+        }
+    }
     let hotkeys = find_exe("reshell.exe"); // lives in topbar's folder, not ours
     if hotkeys.exists() { log(&format!("reshell spawn -> {:?}", quiet(&hotkeys).spawn().map(|_| ()))); }
     // Wait briefly for topbar to come up before dismissing the Winlogon logon screen.
@@ -321,6 +337,28 @@ pub(crate) fn park_poll_wait_ms(base_ms: u32, hooks_active: bool) -> u32 {
     if hooks_active { base_ms } else { base_ms.min(1_000) }
 }
 
+fn should_persist_fallback(reason: winrust_common::topbar_task::SkipReason) -> bool {
+    matches!(reason, winrust_common::topbar_task::SkipReason::Disabled)
+}
+
+fn fallback_to_explorer_and_exit(restore_bar: bool, persist_fallback: bool, reason: &str) -> ! {
+    // Hand the session to explorer and clear any custom Winlogon\Shell. Only set ShellFallback=1 on
+    // persistent failures/disabled policy so a transient pause or Task Scheduler glitch does not stick.
+    if restore_bar {
+        let _ = quiet(find_exe("topbar.exe")).arg("--restore").creation_flags(NO_WINDOW).status();
+    }
+    let desk_ok = crate::desktop_restore::stop_rs_desktop();
+    if persist_fallback {
+        let _ = winrust_common::reg::set_dword(r"HKCU\Software\rs-shell", "ShellFallback", 1);
+    }
+    let r = winrust_common::proc::start_shell_explorer_fallback();
+    let confirmed = r.is_ok() && crate::desktop_restore::wait_for_explorer_shell_and_tray(Duration::from_secs(10));
+    log(&format!("explorer fallback shell started -> {:?} desktop_stopped={desk_ok} confirmed={confirmed}", r.as_ref().map(|_| ())));
+    log(&format!("{reason}, {}", crate::desktop_restore::recovery_label(confirmed)));
+    signal_winlogon_shell_ready();
+    std::process::exit(0);
+}
+
 /// Keeps topbar alive via `WaitForMultipleObjects` on its process handle (0% CPU at rest and instant recovery when
 /// accessible; bounded 1 s fallback if `topbar.exe` is elevated and refuses `SYNCHRONIZE` under UIPI). If it will not
 /// stay up, hands the session to explorer.exe and ends the shell.
@@ -355,18 +393,19 @@ pub(crate) fn supervise() {
             BarAction::Ok | BarAction::Wait => {}
             BarAction::Respawn => {
                 missing = None;
-                crate::overlay_boot::start_topbar_fast();
+                match crate::overlay_boot::start_topbar_fast() {
+                    crate::overlay_boot::TopbarStart::StartedOrRunning => {}
+                    crate::overlay_boot::TopbarStart::Skipped(reason) => {
+                        fallback_to_explorer_and_exit(false, should_persist_fallback(reason), &format!("shell: topbar skipped ({reason:?})"));
+                    }
+                    crate::overlay_boot::TopbarStart::SpawnFailed => {
+                        fallback_to_explorer_and_exit(false, true, "shell: topbar spawn failed");
+                    }
+                }
                 unsafe { EnumWindows(Some(park), 0) };
             }
             BarAction::RestoreAndExit => {
-                log("shell: topbar keeps dying, system shell restored");
-                // topbar will not stay up: hand the session to explorer, clear any custom Winlogon\Shell, and mark fallback
-                // per-user so the installer and settings toggle do not re-arm the failing shell on the next update.
-                let _ = quiet(find_exe("topbar.exe")).arg("--restore").creation_flags(NO_WINDOW).status();
-                let _ = winrust_common::reg::set_dword(r"HKCU\Software\rs-shell", "ShellFallback", 1);
-                let r = winrust_common::proc::start_shell_explorer_fallback();
-                log(&format!("explorer fallback shell started -> {:?}", r.map(|_| ())));
-                std::process::exit(0);
+                fallback_to_explorer_and_exit(true, true, "shell: topbar keeps dying");
             }
         }
     }
@@ -430,6 +469,14 @@ mod tests {
         // a shortcut another program now owns keeps its pending state instead of being dropped
         assert_eq!(hotkey_applied(win_e, win_d, false), win_e);
         assert!(wants_hotkey(hotkey_applied(win_e, win_d, false), win_d));
+    }
+
+    #[test]
+    fn only_disabled_skip_persists_shell_fallback() {
+        use winrust_common::topbar_task::SkipReason;
+        assert!(should_persist_fallback(SkipReason::Disabled));
+        assert!(!should_persist_fallback(SkipReason::Paused));
+        assert!(!should_persist_fallback(SkipReason::Inaccessible));
     }
 
     #[test]

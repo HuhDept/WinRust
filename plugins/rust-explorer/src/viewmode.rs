@@ -29,8 +29,10 @@ pub(super) const TYPE_BADGES: usize = FIT_COLUMNS + 1;
 pub(super) const ICONS_ONLY: usize = TYPE_BADGES + 1;
 /// Menu id of "Shortcut arrows" (#3949).
 pub(super) const SHORTCUT_ARROWS: usize = ICONS_ONLY + 1;
+/// Menu id of the folder-window title preference.
+pub(super) const SHORT_TITLE: usize = SHORTCUT_ARROWS + 1;
 /// Menu id of "Item check boxes" (#2759).
-pub(super) const CHECKS: usize = SHORTCUT_ARROWS + 1;
+pub(super) const CHECKS: usize = SHORT_TITLE + 1;
 /// Picture sizes of the named icon views, in logical pixels.
 const VIEWS: [i32; 4] = [256, 96, 48, SMALL];
 
@@ -56,23 +58,23 @@ fn named(size: i32) -> usize {
     match size { 192.. => 0, 81.. => 1, 17.. => 2, _ => 3 }
 }
 
-pub(super) fn title() -> &'static str { t!("Просмотр", "View", ar: "عرض", ja: "表示", pt: "Exibir", zh: "查看", es: "Ver", de: "Ansicht", fr: "Affichage", tr: "Görünüm", tw: "檢視", ko: "보기", uk: "Перегляд", pl: "Widok") }
-pub(super) fn large_label() -> &'static str { t!("Крупные значки", "Large icons", ar: "أيقونات كبيرة", ja: "大きいアイコン", pt: "Ícones grandes", zh: "大图标", es: "Íconos grandes", de: "Große Symbole", fr: "Grandes icônes", tr: "Büyük simgeler", tw: "大圖示", ko: "큰 아이콘", uk: "Великі значки", pl: "Duże ikony") }
-pub(super) fn medium_label() -> &'static str { t!("Обычные значки", "Medium icons", ar: "أيقونات متوسطة", ja: "中アイコン", pt: "Ícones médios", zh: "中等图标", es: "Íconos medianos", de: "Mittelgroße Symbole", fr: "Icônes moyennes", tr: "Orta boy simgeler", tw: "中圖示", ko: "보통 아이콘", uk: "Звичайні значки", pl: "Średnie ikony") }
-pub(super) fn small_label() -> &'static str { t!("Мелкие значки", "Small icons", ar: "أيقونات صغيرة", ja: "小さいアイコン", pt: "Ícones pequenos", zh: "小图标", es: "Íconos pequeños", de: "Kleine Symbole", fr: "Petites icônes", tr: "Küçük simgeler", tw: "小圖示", ko: "작은 아이콘", uk: "Дрібні значки", pl: "Małe ikony") }
-pub(super) fn list_label() -> &'static str { t!("Список", "List", ar: "قائمة", ja: "一覧", pt: "Lista", zh: "列表", es: "Lista", de: "Liste", fr: "Liste", tr: "Liste", tw: "清單", ko: "목록", uk: "Список", pl: "Lista") }
+pub(super) fn title() -> &'static str { tr!("rust_explorer.view_3") }
+pub(super) fn large_label() -> &'static str { tr!("rust_explorer.large_icons_2") }
+pub(super) fn medium_label() -> &'static str { tr!("rust_explorer.medium_icons_2") }
+pub(super) fn small_label() -> &'static str { tr!("rust_explorer.small_icons_2") }
+pub(super) fn list_label() -> &'static str { tr!("rust_explorer.list_2") }
 
 /// Adds the views to menu `m`, the one shown now ticked.
 pub(super) unsafe fn append(m: HMENU) {
     let size = view_size();
     let now = if ST.with_borrow(|st| st.thumbs) { if list() { LIST } else { FIRST + named(size) } } else { DETAILS };
     let rows = [
-        (0, "\u{E91B}", t!("Огромные значки", "Extra large icons", ar: "أيقونات كبيرة جدًا", ja: "特大アイコン", pt: "Ícones extra grandes", zh: "超大图标", es: "Íconos muy grandes", de: "Extra große Symbole", fr: "Très grandes icônes", tr: "Çok büyük simgeler", tw: "超大圖示", ko: "아주 큰 아이콘", uk: "Величезні значки", pl: "Bardzo duże ikony")),
+        (0, "\u{E91B}", tr!("rust_explorer.extra_large_icons")),
         (1, "\u{E80A}", large_label()),
         (2, "\u{E8A9}", medium_label()),
         (3, "\u{E8FD}", small_label()),
         (4, "\u{E8FD}", list_label()),
-        (5, "\u{EA37}", t!("Таблица", "Details", ar: "التفاصيل", ja: "詳細", pt: "Detalhes", zh: "详细信息", es: "Detalles", de: "Details", fr: "Détails", tr: "Ayrıntılar", tw: "詳細資料", ko: "자세히", uk: "Таблиця", pl: "Szczegóły")),
+        (5, "\u{EA37}", tr!("rust_explorer.details")),
     ];
     for (i, glyph, label) in rows { unsafe { menu::item(m, FIRST + i, glyph, &format!("{label}\tCtrl+Shift+{}", i + 1), FIRST + i == now) }; }
     unsafe {
@@ -90,6 +92,7 @@ pub(super) unsafe fn append(m: HMENU) {
         menu::item(m, TYPE_BADGES, "\u{EB9F}", ui::type_badges::label(), ui::type_badges::on());
         menu::item(m, ICONS_ONLY, "\u{E8A5}", icons_only::label(), icons_only::on());
         menu::item(m, SHORTCUT_ARROWS, "\u{E8A7}", desk_arrow::label(), desk_arrow::shown());
+        if !desk() { menu::item(m, SHORT_TITLE, "\u{E8A7}", title_path::label(), title_path::short()); }
         date_format::append(m);
         ownstyle::append(m);
     }
@@ -97,10 +100,10 @@ pub(super) unsafe fn append(m: HMENU) {
 
 fn can_apply_all() -> bool { !ui::searching() && !this_pc(&cur_dir()) && !in_zip() }
 
-fn apply_all_label() -> &'static str { t!("Применить ко всем папкам", "Apply to all folders", ar: "تطبيق على كل المجلدات", ja: "すべてのフォルダーに適用", pt: "Aplicar a todas as pastas", zh: "应用到所有文件夹", cs: "Použít na všechny složky", es: "Aplicar a todas las carpetas", de: "Für alle Ordner übernehmen", fr: "Appliquer à tous les dossiers", tr: "Tüm klasörlere uygula", tw: "套用到所有資料夾", ko: "모든 폴더에 적용", uk: "Застосувати до всіх тек", pl: "Zastosuj do wszystkich folderów") }
+fn apply_all_label() -> &'static str { tr!("rust_explorer.apply_to_all_folders") }
 
 /// Explorer's Folder Options switch for tighter rows and gaps (#1786).
-fn compact_label() -> &'static str { t!("Уменьшить интервал между элементами (компактный вид)", "Decrease space between items (compact view)", ar: "تقليل المسافة بين العناصر (عرض مضغوط)", ja: "項目の間隔を縮小 (コンパクト表示)", pt: "Diminuir o espaçamento entre itens (exibição compacta)", zh: "减小项目间距（紧凑视图）", es: "Disminuir el espacio entre elementos (vista compacta)", de: "Abstand zwischen Elementen verringern (kompakte Ansicht)", fr: "Réduire l’espacement entre les éléments (affichage compact)", tr: "Öğeler arasındaki boşluğu azalt (kompakt görünüm)", tw: "減少項目間的間距（精簡檢視）", ko: "항목 사이의 간격 줄이기(간단히 보기)", cs: "Zmenšit mezery mezi položkami (kompaktní zobrazení)", uk: "Зменшити проміжок між елементами (компактний вигляд)", pl: "Zmniejsz odstępy między elementami (widok kompaktowy)") }
+fn compact_label() -> &'static str { tr!("rust_explorer.decrease_space_between_items_compact_vie") }
 
 /// The view picked as menu id `id`.
 pub(super) fn pick(h: HWND, id: usize) {
@@ -122,6 +125,7 @@ pub(super) fn pick(h: HWND, id: usize) {
     if id == TYPE_BADGES { return ui::type_badges::toggle(h); }
     if id == ICONS_ONLY { return icons_only::flip(h); }
     if id == SHORTCUT_ARROWS { return desk_arrow::flip(h); }
+    if id == SHORT_TITLE { return title_path::toggle(h); }
     match id.checked_sub(FIRST).and_then(|i| VIEWS.get(i)) {
         Some(&size) => set_thumb_size(h, size),
         None => set_thumbs(h, false),
@@ -152,7 +156,7 @@ mod tests {
     #[test]
     fn view_menu_ids_are_covered_and_disjoint_from_ownstyle() {
         let range = FIRST..=CHECKS;
-        for id in [FIRST, LIST, DETAILS, APPLY_ALL, COMPACT_VIEW, ZEBRA_ROWS, SMOOTH_SCROLL, NAV_ICONS, FIT_COLUMNS, TYPE_BADGES, ICONS_ONLY, SHORTCUT_ARROWS, CHECKS] {
+        for id in [FIRST, LIST, DETAILS, APPLY_ALL, COMPACT_VIEW, ZEBRA_ROWS, SMOOTH_SCROLL, NAV_ICONS, FIT_COLUMNS, TYPE_BADGES, ICONS_ONLY, SHORTCUT_ARROWS, SHORT_TITLE, CHECKS] {
             assert!(range.contains(&id), "{id} must stay inside FIRST..=CHECKS");
         }
         const { assert!(CHECKS < ownstyle::FIRST, "View menu ids must stay below ownstyle::FIRST") };

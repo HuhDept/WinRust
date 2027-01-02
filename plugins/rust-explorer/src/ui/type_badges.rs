@@ -43,7 +43,7 @@ pub(crate) fn toggle(h: HWND) {
 }
 
 pub(crate) fn label() -> &'static str {
-    t!("Пиктограммы типа файла", "File type badges", ja: "ファイルの種類バッジ", pt: "Emblemas de tipo de arquivo", zh: "文件类型角标", cs: "Odznaky typu souboru", es: "Insignias de tipo de archivo", de: "Dateityp-Symbole", fr: "Badges de type de fichier", tr: "Dosya türü rozetleri", tw: "檔案類型圖示標記", ko: "파일 형식 배지", uk: "Піктограми типу файлу", pl: "Plakietki typów plików")
+    tr!("rust_explorer.file_type_badges")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -132,6 +132,7 @@ unsafe fn draw_badge(dc: HDC, r: RECT, kind: BadgeKind) {
 pub(crate) unsafe fn draw_for(list: HWND, dc: HDC, cr: RECT, clip: RECT, items: &[usize]) {
     if desk() || !on() || viewmode::compact_icon() || items.is_empty() || !overlays::non_empty_rect(clip) { return; }
     SetBkMode(dc, TRANSPARENT as i32);
+    let icon_size = overlays::list_icon_size(list);
     for &i in items {
         let kind = ST.with(|c| c.try_borrow().ok().and_then(|st| {
             if this_pc(&st.dir) && !searching() { return None; }
@@ -141,7 +142,7 @@ pub(crate) unsafe fn draw_for(list: HWND, dc: HDC, cr: RECT, clip: RECT, items: 
             badge_for(&r.name, r.dir, is_link)
         }));
         let Some(kind) = kind else { continue; };
-        let Some(icon_r) = overlays::picture(list, i, cr) else { continue; };
+        let Some(icon_r) = overlays::picture(list, i, cr, icon_size) else { continue; };
         if !overlays::rects_intersect(icon_r, clip) { continue; }
         let px = (icon_r.right - icon_r.left).min(icon_r.bottom - icon_r.top);
         if px <= 0 { continue; }

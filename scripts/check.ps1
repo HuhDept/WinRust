@@ -4,8 +4,8 @@
 param([Alias('p')][string]$Package)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
-# the installer embeds the plugin exes (build.rs), so it cannot compile with an empty payload\
-if (-not $Package -and -not (Test-Path "$root\payload\*.exe")) { & "$PSScriptRoot\build-plugins.ps1"; if ($LASTEXITCODE) { exit 1 } }
+# the installer embeds the plugin exes (build.rs), so it cannot compile with an empty payload\ unless stubbed in CI
+if (-not $Package -and $env:WINRUST_STUB_PAYLOAD -ne '1' -and -not (Test-Path "$root\payload\*.exe")) { & "$PSScriptRoot\build-plugins.ps1"; if ($LASTEXITCODE) { exit 1 } }
 
 # assigned in each branch: an `if` used as a value unrolls `, @(..)`, and -p then ran in a folder named after the first
 # letter of the path ("Cannot find path '...\D'")

@@ -115,9 +115,8 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
         let i = put(list, LVM_GETNEXTITEM, usize::MAX, LVNI_FOCUSED as isize);
         usize::try_from(i).ok().and_then(|i| st.rows.get(i)).filter(|r| r.hdr).map(|r| r.grp as usize)
     });
-    if let Some(b) = focus_hdr {
-        if mods == 0 && matches!(vk, 0x0D | 0x20 | 0x25 | 0x27) { toggle_collapse(h, b); return true; }
-    }
+    if let Some(b) = focus_hdr
+        && mods == 0 && matches!(vk, 0x0D | 0x20 | 0x25 | 0x27) { toggle_collapse(h, b); return true; }
     if let Some(act) = resolve_explorer_shortcut(&sc::snapshot(), vk, mods, desk(), this_pc(&dir)) {
         match act {
             Action::ExplorerParent => if let Some(p) = up_target(&dir) { go(h, p); }

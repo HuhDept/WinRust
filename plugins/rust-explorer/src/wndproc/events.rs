@@ -186,7 +186,7 @@ pub(super) unsafe fn on_timer(h: HWND, wp: WPARAM) -> Option<LRESULT> {
                 KillTimer(h, RESORT_TIMER);
                 let col = SORT_COL.load(Relaxed);
                 // a name box was open: try again shortly
-                if matches!(col, 3 | 4) && !resort_by_column(ST.with_borrow(|st| st.list), col) { SetTimer(h, RESORT_TIMER, 300, None); }
+                if matches!(col, 3 | 4 | 6) && !resort_by_column(ST.with_borrow(|st| st.list), col) { SetTimer(h, RESORT_TIMER, 300, None); }
                 return Some(0);
             }
             _ => {}

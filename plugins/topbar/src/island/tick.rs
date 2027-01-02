@@ -10,7 +10,7 @@ pub(super) unsafe fn watch(t: u64) {
         let rang = s.timer_end != 0 && t >= s.timer_end;
         if rang {
             s.timer_end = 0;
-            s.flash(G_TIMER, t!("Таймер закончился", "Timer finished", ar: "انتهى المؤقّت", tw: "計時器時間到", zh: "计时结束", es: "Temporizador terminado", uk: "Таймер завершився", fr: "Minuteur terminé", de: "Timer abgelaufen", tr: "Zamanlayıcı bitti", pl: "Minutnik zakończony").to_string(), -1, 6000);
+            s.flash(G_TIMER, tr!("topbar.timer_finished").to_string(), -1, 6000);
         }
         rang
     });
@@ -39,7 +39,7 @@ pub(super) unsafe fn watch(t: u64) {
         sync_volume(s, vol, name);
         let plugged = pct >= 0 && s.ac.is_some_and(|a| a != ac);
         if plugged && !open {
-            let what = if ac { t!("Заряжается", "Charging", ar: "جارٍ الشحن", tw: "充電中", zh: "正在充电", es: "Cargando", uk: "Заряджається", fr: "En charge", de: "Wird geladen", tr: "Şarj oluyor", pl: "Ładowanie") } else { t!("От батареи", "On battery", ar: "على البطارية", tw: "使用電池", zh: "使用电池", es: "Con batería", uk: "Від батареї", fr: "Sur batterie", de: "Akkubetrieb", tr: "Pilde", pl: "Na baterii") };
+            let what = if ac { tr!("topbar.charging") } else { tr!("topbar.on_battery") };
             s.flash(if ac { "\u{E83E}" } else { "\u{E83F}" }, format!("{what} {pct}%"), -1, 2400);
         }
         if pct >= 0 {
@@ -81,6 +81,7 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
             s.media_gone = 0;
             s.media_kept = Some(m.clone());
         } else if s.had_media {
+            s.end_seek(); // the player closed or the track ended: nothing is left to drag
             if s.media_gone == 0 {
                 s.media_gone = t;
             }
@@ -114,7 +115,7 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
         }
         let timer = s.timer_end != 0;
         let mut size = if on() {
-            target(s.hover || s.pinned, s.hud.is_some(), rest_mode(), timer, cov, stats())
+            target(s.hover || s.pinned || s.seek_drag, s.hud.is_some(), rest_mode(), timer, cov, stats())
         } else if s.hud.is_some() {
             Size::Hud
         } else {
@@ -151,8 +152,8 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
             if (s.hot_f - hot_target).abs() < 0.01 {
                 s.hot_f = hot_target;
             }
-            if playing {
-                s.phase += dt;
+            if playing || s.seek_drag {
+                s.phase += dt; // the equalizer and the dragged timeline's wave share the clock
             }
         } else {
             // with Windows' animation effects off it is there at its new size and opacity at once
@@ -166,7 +167,7 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
         }
         let hot_moving = s.hot_f != hot_target;
         // the equalizer moves in the clock pill while music plays; an open island is drawn while the pointer is on it anyway
-        let animating = !settled || hot_moving || (animate && wide && size == Size::Compact && s.alpha > 0.0);
+        let animating = !settled || hot_moving || (s.seek_drag && animate) || (animate && wide && size == Size::Compact && s.alpha > 0.0);
         // at rest the clock and the countdown are drawn once a second; the line never changes (drawn again now and
         // then all the same: the colours or the screen's scale may have)
         let every = if matches!(size, Size::Nub | Size::Hidden) { 10_000 } else { 1000 };
@@ -179,6 +180,7 @@ pub(super) unsafe fn step(screen: Screen) -> bool {
     });
     let alpha = ST.with_borrow(|s| s.alpha);
     if alpha <= 0.0 {
+        ST.with_borrow_mut(State::end_seek); // hidden: a drag that is still flagged would keep the island open
         if ST.with_borrow(|s| s.shown) {
             screens::hide(hwnd);
             ST.with_borrow_mut(|s| s.shown = false);
@@ -216,7 +218,7 @@ pub(super) fn sync_volume(s: &mut State, vol: Option<(i32, bool)>, name: String)
     } else if s.vol.is_some_and(|old| old != v) {
         if !open {
             if v.1 {
-                s.answer(G_MUTE, t!("Без звука", "Muted", ar: "مكتوم", tw: "已靜音", zh: "已静音", es: "Silenciado", uk: "Без звуку", fr: "Son coupé", de: "Stumm", tr: "Ses kapalı", pl: "Wyciszono").to_string(), -1, 1600);
+                s.answer(G_MUTE, tr!("topbar.muted").to_string(), -1, 1600);
             } else {
                 s.answer(vol_glyph(v.0), String::new(), v.0, 1600);
             }
@@ -265,12 +267,21 @@ mod tests {
     fn fresh_state() -> State {
         State {
             hwnd: null_mut(), w: 0.0, h: 0.0, vw: 0.0, vh: 0.0, alpha: 0.0, hover: false, pinned: false, block: false,
-            fg: null_mut(), fg_set: false, had_media: false, media_kept: None, media_gone: 0,
+            fg: null_mut(), fg_set: false, had_media: false, media_kept: None, media_gone: 0, seek_drag: false, seek_rect: RECT { left: 0, top: 0, right: 0, bottom: 0 },
             enter: 0, left: 0, pt: (0, 0), moved: 0, hot: None, hot_f: 0.0, hud: None, track: String::new(), phase: 0.0,
             shown: false, through: true, dirty: false, last_frame: None, last_draw: 0, last_poll: 0, last_watch: 0,
             last_top: 0, burst: 0, timer_end: 0, vol: None, out: String::new(), ac: None, bright: None,
             last_bright: 0, out_until: 0,
         }
+    }
+
+    #[test]
+    fn folding_ends_a_timeline_drag() {
+        let mut s = fresh_state();
+        s.seek_drag = true;
+        s.fold();
+        assert!(!s.seek_drag, "folding must clear the drag so the island can close");
+        assert!(s.block);
     }
 
     #[test]

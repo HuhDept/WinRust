@@ -4,6 +4,7 @@ use crate::*;
 
 pub(crate) struct View {
     pub(crate) scale: f32,
+    pub(crate) round_with_region: bool,
     pub(crate) fonts: [isize; 5],
     pub(crate) text: Vec<u16>,
     pub(crate) rows: Vec<(String, String, isize, String)>, // title, subtitle, icon, glyph (instant rows)
@@ -26,6 +27,9 @@ pub(crate) struct View {
     pub(crate) run: bool,
     pub(crate) recent: bool, // rows are the search history (empty query)
     pub(crate) folder: bool, // the selected row can be shown in its folder
+    pub(crate) filter_bar: bool,
+    pub(crate) active_filter: filter::Filter,
+    pub(crate) hot_filter: Option<filter::Filter>,
 }
 
 /// What the purge panel shows, snapshotted for one paint.

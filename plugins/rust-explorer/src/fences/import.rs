@@ -46,15 +46,15 @@ pub(crate) fn parse_import(text: &str) -> Result<Vec<ImportFence>, String> {
         let f: Vec<&str> = line.split('\t').collect();
         match f[0].trim() {
             "fence" => {
-                if !(3..=5).contains(&f.len()) { return Err(format!("line {ln}: fence needs x y [w h]")); }
+                if !(3..=5).contains(&f.len()) { return Err(format!("line {ln}: icon group needs x y [w h]")); }
                 let num = |k: usize, default: i32| f.get(k).map_or(Ok(default), |s| s.trim().parse::<i32>().map_err(|_| format!("line {ln}: not a whole number: {s}")));
                 let (x, y, w, h) = (num(1, 0)?, num(2, 0)?, num(3, 320)?, num(4, 260)?);
-                if w <= 0 || h <= 0 { return Err(format!("line {ln}: fence size must be positive")); }
+                if w <= 0 || h <= 0 { return Err(format!("line {ln}: icon group size must be positive")); }
                 out.push(ImportFence { x, y, w, h, line: ln, sheets: Vec::new() });
             }
             "sheet" => {
                 if f.len() != 2 || f[1].trim().is_empty() { return Err(format!("line {ln}: sheet needs a title")); }
-                let Some(fence) = out.last_mut() else { return Err(format!("line {ln}: sheet before fence")); };
+                let Some(fence) = out.last_mut() else { return Err(format!("line {ln}: sheet before icon group")); };
                 if fence.sheets.len() >= MAX_SHEETS { return Err(format!("line {ln}: too many sheets (max {MAX_SHEETS})")); }
                 fence.sheets.push(ImportSheet { title: f[1].to_string(), items: Vec::new() });
             }
@@ -67,8 +67,8 @@ pub(crate) fn parse_import(text: &str) -> Result<Vec<ImportFence>, String> {
             other => return Err(format!("line {ln}: unknown line kind `{other}`")),
         }
     }
-    if out.is_empty() { return Err("the file has no fences".into()); }
-    if let Some(f) = out.iter().find(|f| f.sheets.is_empty()) { return Err(format!("line {}: fence has no sheet", f.line)); }
+    if out.is_empty() { return Err("the file has no icon groups".into()); }
+    if let Some(f) = out.iter().find(|f| f.sheets.is_empty()) { return Err(format!("line {}: icon group has no sheet", f.line)); }
     Ok(out)
 }
 
@@ -178,7 +178,7 @@ mod tests {
         assert!(parse_import("fence\ta\t2\nsheet\tX\n").unwrap_err().contains("line 1"));
         assert!(parse_import("fence\t1\t2\nsheet\tX\nfence\t3\t4\n").unwrap_err().contains("line 3"));
         assert!(parse_import("fence\t1\t2\nsheet\t\n").unwrap_err().contains("line 2"));
-        assert!(parse_import("# only comments\n\n").unwrap_err().contains("no fences"));
+        assert!(parse_import("# only comments\n\n").unwrap_err().contains("no icon groups"));
         assert!(parse_import("fence\t1\t2\nsheet\tX\n# ok\n\n").is_ok());
     }
 

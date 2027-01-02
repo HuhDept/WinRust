@@ -18,12 +18,19 @@ pub(crate) unsafe fn confirm_apply(hwnd: HWND) {
         }
         text.push_str(&trf!("installer.to_be_removed_the_stock_windows_parts_co", names(&rm)));
     }
+    let topbar_after = PLUGINS.iter().position(|p| p.name == "topbar").is_some_and(|t| SELECTED[t].load(Relaxed));
     let mut big: Vec<usize> = add.iter().copied().filter(|&i| PLUGINS[i].name == RUST_EXPLORER || !PLUGINS[i].bulk).collect();
     big.sort_by_key(|&i| PLUGINS[i].name != "purge");
     for i in big {
-        let warn = if PLUGINS[i].name == "wintools" { wt_warning(wt_selected(), PLUGINS[i].warn.get()) } else { PLUGINS[i].warn.get().to_string() };
+        let warn = if PLUGINS[i].name == "wintools" {
+            wt_warning(wt_selected(), PLUGINS[i].warn.get())
+        } else if PLUGINS[i].name == RUST_EXPLORER && !rx_will_replace_shell(topbar_after) {
+            rx_folder_only_warn().to_string()
+        } else {
+            PLUGINS[i].warn.get().to_string()
+        };
         text.push_str(&format!("\n\n{}: {warn}", PLUGINS[i].title.get()));
-        if let Some(note) = (PLUGINS[i].name == RUST_EXPLORER).then(rx_guests_note).flatten() {
+        if let Some(note) = (PLUGINS[i].name == RUST_EXPLORER && rx_will_replace_shell(topbar_after)).then(rx_guests_note).flatten() {
             text.push_str(&format!("\n{note}"));
         }
         if PLUGINS[i].name == RUST_EXPLORER && skip_explorer_shell() {

@@ -20,11 +20,12 @@ windows = { version = "0.62", optional = true, features = ["Win32_Devices_Functi
 [features]
 caelestia = ["dep:material-colors"]
 audio = ["dep:windows", "dep:windows-core", "windows/Win32_Media_KernelStreaming", "windows/Win32_System_WinRT", "windows-sys/Win32_Devices_Bluetooth"]
-radios = ["dep:windows", "dep:windows-core", "windows/Devices_Radios", "windows/Foundation_Collections"]
+radios = ["dep:windows", "dep:windows-core", "windows/Devices_Radios", "windows/Foundation_Collections", "windows/Win32_Networking_NetworkListManager", "windows-sys/Win32_NetworkManagement_WiFi"]
 apps = ["dep:windows", "dep:windows-core", "windows/Win32_Foundation", "windows/Win32_Storage_FileSystem", "windows/Win32_UI_Shell_Common", "windows/Win32_UI_WindowsAndMessaging", "windows-sys/Win32_Storage_Packaging_Appx"]
 # Keep Win32 frame code opt-in for apps that draw their own caption.
 ui = []
 dwrite = ["dep:windows", "dep:windows-core", "windows/Win32_Foundation", "windows/Win32_Graphics_Gdi", "windows/Win32_Graphics_Direct2D", "windows/Win32_Graphics_Direct2D_Common", "windows/Win32_Graphics_DirectWrite", "windows/Win32_Graphics_Dxgi_Common"]
+task-scheduler = ["dep:windows", "windows/Win32_Foundation", "windows/Win32_System_Com", "windows/Win32_System_Ole", "windows/Win32_System_TaskScheduler", "windows/Win32_System_Variant"]
 
 [lib]
 doctest = false # there are none, and not every toolchain ships rustdoc

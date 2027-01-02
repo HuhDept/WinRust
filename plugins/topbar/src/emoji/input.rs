@@ -136,7 +136,7 @@ pub(super) unsafe extern "system" fn wnd_proc(hw: HWND, msg: u32, wp: WPARAM, lp
             0
         }
         WM_MOUSEWHEEL => {
-            let steps = crate::bar_input::wheel_notches(i32::MIN + 1, wp); // a touchpad sends many small parts of a notch
+            let steps = crate::bar::input::wheel_notches(i32::MIN + 1, wp); // a touchpad sends many small parts of a notch
             let by = 3 * steps.unsigned_abs() as usize;
             let total_rows = current_items().len().div_ceil(COLS);
             let vis = VISIBLE_ROWS.get();

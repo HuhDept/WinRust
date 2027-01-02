@@ -14,6 +14,9 @@ pub enum Section { Quick, Drives, Devices, Network }
 
 thread_local! {
     static FOLDED: Cell<u8> = Cell::new(fold_dir().map(|dir| read_saved_folds(&dir)).unwrap_or(0));
+    static DRIVES_SCAN: Cell<u32> = const { Cell::new(0) };
+    static DRIVES_IN_FLIGHT: Cell<bool> = const { Cell::new(false) };
+    static DRIVES_RESCAN: Cell<bool> = const { Cell::new(false) };
     static PORTABLE_SCAN: Cell<u32> = const { Cell::new(0) };
     static PORTABLE_IN_FLIGHT: Cell<bool> = const { Cell::new(false) };
     static PORTABLE_RESCAN: Cell<bool> = const { Cell::new(false) };
@@ -66,8 +69,8 @@ pub fn set_section_folded(s: Section, folded: bool) {
     if let Some(dir) = fold_dir() { let _ = write_saved_fold(&dir, s, folded); }
 }
 
-fn drives_label() -> &'static str { t!("Диски", "Drives", ar: "محركات الأقراص", ja: "ドライブ", pt: "Unidades", zh: "磁盘分区", cs: "Disky", es: "Unidades", de: "Laufwerke", fr: "Lecteurs", tr: "Sürücüler", tw: "磁碟分區", ko: "드라이브", uk: "Диски", pl: "Dyski") }
-pub(crate) fn network_label() -> &'static str { t!("Сеть", "Network", ar: "الشبكة", ja: "ネットワーク", pt: "Rede", zh: "网络", cs: "Síť", es: "Red", de: "Netzwerk", fr: "Réseau", tr: "Ağ", tw: "網路", ko: "네트워크", uk: "Мережа", pl: "Sieć") }
+fn drives_label() -> &'static str { tr!("rust_explorer.drives_2") }
+pub(crate) fn network_label() -> &'static str { tr!("rust_explorer.network_2") }
 
 fn head(sec: Section, title: &str) -> NavItem {
     NavItem { title: title.into(), path: PathBuf::new(), glyph: "", cap: None, sec: Some(sec), depth: 0 }
@@ -95,7 +98,7 @@ pub(crate) unsafe fn paint_heading(dc: HDC, it: &NavItem, i: usize, y: i32, righ
     text(dc, chevron, rc(right - sc(22), y + sc(6), right - sc(2), y + sc(compact::cur().nav_head)), ink, DT_CENTER);
 }
 
-fn build_nav(h: HWND, devices: Vec<crate::sh::PortableDevice>) {
+fn build_nav(h: HWND, drives: Vec<Drive>, devices: Vec<crate::sh::PortableDevice>) {
     NAVWND.set(h as isize);
     NAVPINHOT.set(false);
     let mut v = vec![head(Section::Quick, pins::heading())];
@@ -112,10 +115,9 @@ fn build_nav(h: HWND, devices: Vec<crate::sh::PortableDevice>) {
             v.push(NavItem { title: labels::favorites_label().into(), path: FAVORITES.into(), glyph: if folded { "\u{E76C}" } else { "\u{E70D}" }, cap: None, sec: None, depth: 0 });
             if !folded { v.extend(favorites.into_iter().map(|p| NavItem { title: label(&p), path: p, glyph: FAVORITE_GLYPH, cap: None, sec: None, depth: 0 })); }
         }
-        v.push(NavItem { title: t!("Корзина", "Recycle Bin", ar: "سلة المحذوفات", ja: "ごみ箱", pt: "Lixeira", zh: "回收站", es: "Papelera de reciclaje", de: "Papierkorb", fr: "Corbeille", tr: "Geri Dönüşüm Kutusu", tw: "資源回收筒", ko: "휴지통", uk: "Кошик", pl: "Kosz").into(), path: PathBuf::from(crate::BIN), glyph: "\u{E74D}", cap: None, sec: None, depth: 0 });
+        v.push(NavItem { title: tr!("rust_explorer.recycle_bin").into(), path: PathBuf::from(crate::BIN), glyph: "\u{E74D}", cap: None, sec: None, depth: 0 });
         v.push(NavItem { title: pc_label().into(), path: THIS_PC.into(), glyph: "\u{E7F4}", cap: None, sec: None, depth: 0 });
     }
-    let drives = drive_inventory();
     v.push(head(Section::Drives, drives_label()));
     if !section_folded(Section::Drives) {
         for d in drives.iter().filter(|d| d.icon != SIID_DRIVENET) {
@@ -135,7 +137,7 @@ fn build_nav(h: HWND, devices: Vec<crate::sh::PortableDevice>) {
     }
     v.push(head(Section::Network, network_label()));
     if !section_folded(Section::Network) {
-        v.push(NavItem { title: t!("Компьютеры в сети", "Network computers", ar: "أجهزة الشبكة", ja: "ネットワークのコンピューター", pt: "Computadores da rede", zh: "网络计算机", cs: "Počítače v síti", es: "Equipos de la red", de: "Netzwerkcomputer", fr: "Ordinateurs du réseau", tr: "Ağdaki bilgisayarlar", tw: "網路電腦", ko: "네트워크 컴퓨터", uk: "Комп'ютери в мережі", pl: "Komputery w sieci").into(), path: crate::NETWORK.into(), glyph: "\u{E968}", cap: None, sec: None, depth: 0 });
+        v.push(NavItem { title: tr!("rust_explorer.network_computers").into(), path: crate::NETWORK.into(), glyph: "\u{E968}", cap: None, sec: None, depth: 0 });
         for d in drives.iter().filter(|d| d.icon == SIID_DRIVENET) {
             let item = drive_item(d);
             let root = item.path.clone();
@@ -147,7 +149,7 @@ fn build_nav(h: HWND, devices: Vec<crate::sh::PortableDevice>) {
             v.push(NavItem { path: root.clone(), title: d, glyph: "\u{E756}", cap: None, sec: None, depth: 0 });
             nav_tree::append_children(&root, 1, &mut v);
         }
-        v.push(NavItem { title: t!("Подключить сетевой диск…", "Map network drive…", ar: "تعيين محرك أقراص الشبكة…", ja: "ネットワーク ドライブの割り当て…", pt: "Mapear unidade de rede…", zh: "映射网络驱动器…", es: "Conectar a unidad de red…", fr: "Connecter un lecteur réseau…", ko: "네트워크 드라이브 연결…", tw: "連線網路磁碟機…", uk: "Підключити мережевий диск…", de: "Netzlaufwerk verbinden…", pl: "Mapuj dysk sieciowy…").into(), path: PathBuf::from(MAPDRIVE), glyph: "\u{E710}", cap: None, sec: None, depth: 0 });
+        v.push(NavItem { title: tr!("rust_explorer.map_network_drive").into(), path: PathBuf::from(MAPDRIVE), glyph: "\u{E710}", cap: None, sec: None, depth: 0 });
     }
     set_save_row(&mut v, place_to_save().is_some());
     DRIVES.set(drives);
@@ -179,10 +181,60 @@ fn refresh_portable_devices(nav_hwnd: HWND) {
     }
 }
 
+fn refresh_drives(nav_hwnd: HWND) {
+    if nav_hwnd.is_null() { return; }
+    let parent = unsafe { GetParent(nav_hwnd) };
+    if parent.is_null() { return; }
+    if DRIVES_IN_FLIGHT.get() {
+        DRIVES_RESCAN.set(true);
+        return;
+    }
+    DRIVES_IN_FLIGHT.set(true);
+    DRIVES_RESCAN.set(false);
+    let scan_id = DRIVES_SCAN.get().wrapping_add(1);
+    DRIVES_SCAN.set(scan_id);
+    let target = parent as isize;
+    if std::thread::Builder::new().name("drive-inventory".into()).spawn(move || {
+        let _com = unsafe { crate::actions::ComGuard::init_sta() };
+        let drives = drive_inventory();
+        let onedrive = scan_onedrive_roots();
+        let _ = crate::wm::DRIVES.post(target, (scan_id, drives, onedrive));
+    }).is_err() {
+        DRIVES_IN_FLIGHT.set(false);
+    }
+}
+
 pub fn nav_init(h: HWND) {
+    let drives = DRIVES.with_borrow(|d| if d.is_empty() { drive_inventory_fast() } else { d.clone() });
     let cached = DEVICES.with_borrow(|d| d.clone());
-    build_nav(h, cached);
+    build_nav(h, drives, cached);
+    refresh_drives(h);
     refresh_portable_devices(h);
+}
+
+/// Applies the result of a background drive-inventory and OneDrive scan on the UI thread (`WM_DRIVES`).
+pub(crate) fn on_drives(main: HWND, scan_id: u32, drives: Vec<Drive>, onedrive: Vec<PathBuf>) {
+    if scan_id != DRIVES_SCAN.get() { return; }
+    DRIVES_IN_FLIGHT.set(false);
+    let drives_changed = DRIVES.with_borrow(|prev| *prev != drives);
+    let onedrive_changed = set_onedrive_roots(onedrive);
+    if drives_changed || onedrive_changed {
+        let nav = NAVWND.get() as HWND;
+        if !nav.is_null() {
+            let devices = DEVICES.with_borrow(|d| d.clone());
+            build_nav(nav, drives, devices);
+            nav_dirty();
+        } else if drives_changed {
+            DRIVES.set(drives);
+        }
+        if drives_changed && crate::showing_drives() {
+            crate::reload_kept(main);
+        }
+    }
+    if DRIVES_RESCAN.replace(false) {
+        let nav = NAVWND.get() as HWND;
+        refresh_drives(nav);
+    }
 }
 
 /// Applies the result of a background portable-device scan on the UI thread (`WM_PORTABLE_DEVICES`).
@@ -199,7 +251,8 @@ pub(crate) fn on_portable_devices(
         if changed {
             let nav = NAVWND.get() as HWND;
             if !nav.is_null() {
-                build_nav(nav, devices);
+                let drives = DRIVES.with_borrow(|d| d.clone());
+                build_nav(nav, drives, devices);
                 nav_dirty();
             } else {
                 DEVICES.set(devices);
@@ -278,5 +331,26 @@ mod tests {
         assert_eq!(DEVICES.with_borrow(|d| d.clone()), prev);
         PORTABLE_SCAN.set(prev_scan);
         DEVICES.set(prev);
+    }
+
+    #[test]
+    fn stale_drive_scan_is_ignored() {
+        use super::{DRIVES, DRIVES_SCAN, Drive, SIID_DRIVEFIXED, on_drives};
+        let prev = DRIVES.with_borrow(|d| d.clone());
+        let prev_scan = DRIVES_SCAN.get();
+        let active = prev_scan.wrapping_add(1);
+        DRIVES_SCAN.set(active);
+        let stale = vec![Drive {
+            root: r"Z:\".into(),
+            title: "Stale (Z:)".into(),
+            kind: "Local disk",
+            cap: None,
+            icon: SIID_DRIVEFIXED,
+            sys: -1,
+        }];
+        on_drives(std::ptr::null_mut(), active.wrapping_sub(1), stale, Vec::new());
+        assert!(DRIVES.with_borrow(|d| *d == prev));
+        DRIVES_SCAN.set(prev_scan);
+        DRIVES.set(prev);
     }
 }

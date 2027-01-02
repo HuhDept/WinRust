@@ -62,9 +62,8 @@ unsafe fn image(bitmap: HANDLE) -> Option<Vec<u8>> {
 #[allow(unsafe_op_in_unsafe_fn)]
 unsafe fn content() -> Option<(String, Vec<u8>)> {
     let bitmap = if enabled("PasteImage") { GetClipboardData(BITMAP) } else { ptr::null_mut() };
-    if !bitmap.is_null() {
-        if let Some(bytes) = image(bitmap) { return Some((".png".into(), bytes)); }
-    }
+    if !bitmap.is_null()
+        && let Some(bytes) = image(bitmap) { return Some((".png".into(), bytes)); }
     if !enabled("PasteText") { return None; }
     let block = GetClipboardData(TEXT);
     if block.is_null() { return None; }
@@ -103,7 +102,7 @@ fn save(dir: &Path, base: &str, ext: &str, bytes: &[u8]) -> io::Result<String> {
 
 pub(super) fn paste_data(h: HWND, dir: &Path) {
     if !dir.is_absolute() || !dir.is_dir() {
-        warn(h, t!("Для вставки выберите обычную папку", "Choose a file system folder to paste here", es: "Elige una carpeta del sistema de archivos para pegar aquí", ar: "اختر مجلد نظام ملفات للصقه هنا", tw: "請選擇檔案系統中的資料夾以貼上內容", fr: "Choisissez un dossier du système de fichiers pour coller ici", de: "Wählen Sie zum Einfügen einen Ordner des Dateisystems", tr: "Buraya yapıştırmak için dosya sistemindeki bir klasörü seçin", pl: "Wybierz folder w systemie plików, aby tu wkleić"));
+        warn(h, tr!("rust_explorer.choose_a_file_system_folder_to_paste_her"));
         return;
     }
     let data = unsafe {
@@ -113,7 +112,7 @@ pub(super) fn paste_data(h: HWND, dir: &Path) {
         data
     };
     let Some((ext, bytes)) = data else { warn(h, &io::Error::from_raw_os_error(13).to_string()); return };
-    let base = t!("Буфер обмена", "Clipboard", es: "Portapapeles", ar: "الحافظة", tw: "剪貼簿", fr: "Presse-papiers", de: "Zwischenablage", tr: "Pano", pl: "Schowek");
+    let base = tr!("rust_explorer.clipboard");
     match save(dir, base, &ext, &bytes) {
         Ok(name) => {
             record_created(&dir.join(&name), false);

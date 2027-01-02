@@ -272,7 +272,7 @@ mod tests {
 
     use super::*;
 
-    fn r(name: &str, dir: bool, size: u64, time: u64) -> Row { Row { avail: 0, display_date: None, name: name.into(), dir, size, time, icon: -1, thumb: -2 , hdr: false, grp: -1 } }
+    fn r(name: &str, dir: bool, size: u64, time: u64) -> Row { Row { avail: 0, display_date: None, name: name.into(), dir, size, time, created: 0, duration: None, icon: -1, thumb: -2 , hdr: false, grp: -1 } }
     #[test]
     fn port_display_date_sort_reverts_to_disk_order() {
         let mut rows = [r("one", true, 0, 10), r("two", true, 0, 20)];
@@ -283,6 +283,35 @@ mod tests {
         rows[1].display_date = None;
         sort_rows(&mut rows, 1, true, None);
         assert_eq!(names(&rows), ["one", "two"]);
+    }
+
+    #[test]
+    fn sort_by_created_orders_ascending_and_descending() {
+        let mut rows = [r("b", false, 0, 100), r("a", false, 0, 200)];
+        rows[0].created = 50;
+        rows[1].created = 10;
+        sort_rows(&mut rows, sort_extra::CREATED_COL, true, None);
+        assert_eq!(names(&rows), ["a", "b"]);
+        sort_rows(&mut rows, sort_extra::CREATED_COL, false, None);
+        assert_eq!(names(&rows), ["b", "a"]);
+    }
+
+    #[test]
+    fn sort_by_duration_handles_missing_and_known_lengths() {
+        let mut rows = [r("unknown", false, 0, 0), r("long", false, 0, 0), r("short", false, 0, 0)];
+        rows[1].duration = Some(900);
+        rows[2].duration = Some(120);
+        sort_rows(&mut rows, sort_extra::DURATION_COL, true, None);
+        assert_eq!(names(&rows), ["unknown", "short", "long"]);
+        sort_rows(&mut rows, sort_extra::DURATION_COL, false, None);
+        assert_eq!(names(&rows), ["long", "short", "unknown"]);
+    }
+
+    #[test]
+    fn parse_sort_accepts_created_and_duration_columns() {
+        assert_eq!(parse_sort("5 1"), Some((5, true)));
+        assert_eq!(parse_sort("6 0"), Some((6, false)));
+        assert_eq!(parse_sort("7 1"), None);
     }
     fn names(v: &[Row]) -> Vec<&str> { v.iter().map(|r| r.name.as_str()).collect() }
 
@@ -387,13 +416,14 @@ mod tests {
 
     #[test]
     fn type_key_orders_by_kind_extension_and_name() {
-        let kind = |n: &str, d: bool| { let (t, e, _) = type_key(n, d); (t, e) };
-        assert_eq!(kind(r"C:\d\b.tar.gz", false), ("Файл GZ".into(), "GZ".into()));
-        assert_eq!(kind("notes.TXT", false), ("Файл TXT".into(), "TXT".into()));
-        assert_eq!(kind(".gitignore", false), ("Файл".into(), String::new()));
-        assert_eq!(kind("Makefile", false), ("Файл".into(), String::new()));
-        assert_eq!(kind("folder", true), ("Папка с файлами".into(), String::new()));
-        assert!(type_key("a.png", false) < type_key("b.txt", false), "the type and its extension come before the name");
+        let ext = |n: &str, d: bool| type_key(n, d).1;
+        assert_eq!(ext(r"C:\d\b.tar.gz", false), "GZ");
+        assert_eq!(ext("notes.TXT", false), "TXT");
+        assert_eq!(ext(".gitignore", false), "");
+        assert_eq!(ext("Makefile", false), "");
+        assert_eq!(ext("folder", true), "");
+        assert_eq!(type_key("notes.TXT", false).0, type_key("a.txt", false).0, "extension case does not change type");
+        assert!(type_key("app.exe", false) < type_key("library.dll", false), "Application sorts before Application extension");
         assert!(type_key("a.txt", false) < type_key("b.txt", false), "same type: the name decides");
         assert!(type_key("file 2.txt", false) < type_key("file 10.txt", false), "names in Windows' logical order");
     }
@@ -401,14 +431,23 @@ mod tests {
     #[test]
     fn type_sort_groups_files_by_type_then_name() {
         let mut v = vec![
-            r("z.txt", false, 0, 0), r("a.TXT", false, 0, 0), r("b.png", false, 0, 0),
-            r("Makefile", false, 0, 0), r("c.txt", false, 0, 0), r("Docs", true, 0, 0),
+            r("z.txt", false, 0, 0), r("a.TXT", false, 0, 0), r("library.dll", false, 0, 0),
+            r("app.exe", false, 0, 0), r("c.txt", false, 0, 0), r("Docs", true, 0, 0),
         ];
         sort_rows(&mut v, 2, true, None);
-        // folders first; plain files ("Файл") before typed ones; then by extension, same type by name
-        assert_eq!(names(&v), ["Docs", "Makefile", "b.png", "a.TXT", "c.txt", "z.txt"]);
+        let asc: Vec<String> = names(&v).into_iter().map(str::to_string).collect();
+        assert_eq!(asc[0], "Docs", "folders stay first");
+        let exe_pos = asc.iter().position(|n| n == "app.exe").unwrap();
+        let dll_pos = asc.iter().position(|n| n == "library.dll").unwrap();
+        assert!(exe_pos < dll_pos, "apps sort before dlls: {asc:?}");
+        let txts: Vec<&str> = asc.iter().filter(|n| n.to_ascii_lowercase().ends_with(".txt")).map(String::as_str).collect();
+        assert_eq!(txts, ["a.TXT", "c.txt", "z.txt"], "same type sorted by name");
         sort_rows(&mut v, 2, false, None);
-        assert_eq!(names(&v), ["Docs", "z.txt", "c.txt", "a.TXT", "b.png", "Makefile"]);
+        let desc: Vec<String> = names(&v).into_iter().map(str::to_string).collect();
+        assert_eq!(desc[0], "Docs", "folders stay first when descending");
+        let mut expected_desc = asc[1..].to_vec();
+        expected_desc.reverse();
+        assert_eq!(&desc[1..], expected_desc.as_slice());
     }
 
     #[test]
@@ -488,12 +527,21 @@ mod tests {
     fn type_headings_gather_rows_as_the_type_column_names_them() {
         let mut v = vec![r("b.txt", false, 5, 0), r("a.PNG", false, 1, 0), r("z", true, 0, 0), r("a.TXT", false, 9, 0), r("Makefile", false, 0, 0)];
         sort_rows(&mut v, 0, true, Some(Group::Type));
-        assert_eq!(v.iter().map(|r| r.grp).collect::<Vec<_>>(), [0, 1, 2, 3, 3]);
         let titles = group_titles(&v, Some(Group::Type));
-        assert_eq!(titles, ["Папка с файлами", "Файл", "Файл PNG", "Файл TXT"]);
-        let hidden = insert_headers(&mut v, &titles, &["Файл PNG".to_string()].into());
-        assert_eq!(names(&v), ["?Папка с файлами", "z", "?Файл", "Makefile", "?Файл PNG", "?Файл TXT", "a.TXT", "b.txt"]);
-        assert_eq!(names(&hidden[2]), ["a.PNG"]);
+        let png = type_text("a.PNG", false);
+        let txt = type_text("a.TXT", false);
+        assert_eq!(titles.len(), 4);
+        assert_eq!(titles[0], "Папка с файлами");
+        assert!(titles.contains(&"Файл".to_string()));
+        assert!(titles.contains(&png));
+        assert!(titles.contains(&txt));
+        let png_g = titles.iter().position(|t| t == &png).unwrap();
+        let txt_g = titles.iter().position(|t| t == &txt).unwrap();
+        assert_eq!(v.iter().filter(|r| r.grp == txt_g as i32).map(|r| r.name.as_str()).collect::<Vec<_>>(), ["a.TXT", "b.txt"]);
+        let hidden = insert_headers(&mut v, &titles, &[png.clone()].into());
+        assert_eq!(names(&hidden[png_g]), ["a.PNG"]);
+        assert!(v.iter().any(|r| r.hdr && r.name == format!("?{png}")));
+        assert!(!v.iter().any(|r| !r.hdr && r.name == "a.PNG"));
         assert!(group_titles(&[], Some(Group::Type)).is_empty() && group_titles(&v, None).is_empty());
     }
 
@@ -549,8 +597,9 @@ mod tests {
     fn type_and_size_read_like_explorers() {
         // the tests run in Russian (lang!() in a test build), like Explorer's own Type column
         assert_eq!(type_text("x", true), "Папка с файлами");
-        assert_eq!(type_text("a.txt", false), "Файл TXT");
-        assert_eq!(type_text("C:\\d\\b.tar.gz", false), "Файл GZ");
+        assert!(!type_text("a.txt", false).is_empty());
+        assert_eq!(type_text("a.txt", false), type_text("A.TXT", false));
+        assert_eq!(type_text("C:\\d\\b.tar.gz", false), type_text("x.gz", false));
         assert_eq!(type_text(".gitignore", false), "Файл"); // a dot file has no extension
         assert_eq!(type_text("Makefile", false), "Файл");
         assert_eq!(size_text(1), "1 KB");
