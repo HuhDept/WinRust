@@ -1,6 +1,6 @@
 "installer.unknown_plugin" = "未知插件：{n}"
 "installer.language" = "语言：{}"
-"installer.usage_plugin_launcher_list_install_plugi" = "用法：plugin-launcher list | install <插件>...|all [--wintools <列表>] --yes | update <插件>|all | uninstall <插件> | rollback --yes [--settings] [--lang en|ru|ja|pt|zh|cs|es|de|fr|tr|zh-TW|ko|uk|ar|pl]"
+"installer.usage_plugin_launcher_list_install_plugi" = "用法：plugin-launcher list | install <插件>...|all [--wintools <列表>] --yes | update <插件>|all | uninstall <插件> | rollback --yes [--settings] [--lang en|ru|ja|pt|zh|cs|es|de|fr|tr|zh-TW|ko|uk|ar|pl|id|nl|it|lo]"
 "installer.stub" = "占位"
 "installer.installed" = "已安装"
 "installer.not_installed" = "未安装"

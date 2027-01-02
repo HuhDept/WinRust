@@ -1,6 +1,6 @@
 "installer.unknown_plugin" = "plugin desconhecido: {n}"
 "installer.language" = "Idioma: {}"
-"installer.usage_plugin_launcher_list_install_plugi" = "uso: plugin-launcher list | install <plugin>...|all [--wintools <lista>] --yes | update <plugin>|all | uninstall <plugin> | rollback --yes [--settings] [--lang en|ru|ja|pt|zh|cs|es|de|fr|tr|zh-TW|ko|uk|ar|pl]"
+"installer.usage_plugin_launcher_list_install_plugi" = "uso: plugin-launcher list | install <plugin>...|all [--wintools <lista>] --yes | update <plugin>|all | uninstall <plugin> | rollback --yes [--settings] [--lang en|ru|ja|pt|zh|cs|es|de|fr|tr|zh-TW|ko|uk|ar|pl|id|nl|it|lo]"
 "installer.stub" = "esboço"
 "installer.installed" = "instalado"
 "installer.not_installed" = "não instalado"
