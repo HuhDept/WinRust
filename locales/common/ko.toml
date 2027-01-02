@@ -296,3 +296,4 @@
 "common_lib.update_mode_notify" = "설치 전에 알림"
 "common_lib.update_mode_auto" = "자동 설치"
 "common_lib.update_mode_off" = "꺼짐"
+"common_lib.release_paused_or_revoked" = "릴리스 {v}이(가) 일시 중지되었거나 철회되었습니다"

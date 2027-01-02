@@ -47,6 +47,9 @@ pub(crate) enum HealthVerdict {
     Failed(HealthFailure),
 }
 
+/// Minimum process age (5 s in 100 ns FILETIME units) before watch-time recovery marks a pending update verified.
+pub(crate) const WATCH_MIN_AGE_100NS: u64 = 50_000_000;
+
 /// Filters a process snapshot `(pid, lowercase_exe_path, created_100ns)` to fresh, non-stale instances of `target_lower`.
 pub(crate) fn fresh_target_pids(
     procs: &[(u32, String, Option<u64>)],
@@ -61,18 +64,37 @@ pub(crate) fn fresh_target_pids(
         .collect()
 }
 
+/// Filters a process snapshot to fresh, non-stale instances that have been continuously alive for at least
+/// `min_age_100ns` relative to `now_100ns` (used by zero-sleep watch-time recovery to reject crash-looping PIDs).
+pub(crate) fn fresh_target_pids_aged(
+    procs: &[(u32, String, Option<u64>)],
+    target_lower: &str,
+    mtime_100ns: Option<u64>,
+    now_100ns: u64,
+    min_age_100ns: u64,
+    is_stale: impl Fn(&str, &str, Option<u64>, Option<u64>) -> bool,
+) -> Vec<u32> {
+    procs
+        .iter()
+        .filter(|(_, p, created)| {
+            p == target_lower
+                && !is_stale(p, target_lower, *created, mtime_100ns)
+                && created.is_some_and(|c| c <= now_100ns && now_100ns.saturating_sub(c) >= min_age_100ns)
+        })
+        .map(|(pid, _, _)| *pid)
+        .collect()
+}
+
 /// Observes a freshly restarted shell process across `cfg` polls.
-/// Requires a single non-stale PID to stay continuously alive for `cfg.stable_polls` checks so crash loops
-/// (rapidly changing PIDs respawned by `rs-shell`) fail instead of sneaking past a liveness poll.
+/// Never short-circuits on `task_started == false`: if `rs-shell` already respawned a fresh `topbar.exe` during the
+/// restart gap (causing Task Scheduler `IgnoreNew` to return `SCHED_E_ALREADY_RUNNING`), a stable fresh PID still
+/// passes as `Healthy`. Requires a single non-stale PID to stay continuously alive for `cfg.stable_polls` checks.
 pub(crate) fn evaluate_shell_health(
     task_started: bool,
     cfg: HealthConfig,
     mut poll_fresh_pids: impl FnMut() -> Vec<u32>,
     mut sleep_step: impl FnMut(),
 ) -> HealthVerdict {
-    if !task_started {
-        return HealthVerdict::Failed(HealthFailure::LaunchFailed);
-    }
     let stable_need = cfg.stable_polls.max(1);
     let max_polls = cfg.max_polls.max(stable_need);
     let crash_limit = cfg.max_crashes.max(1);
@@ -108,14 +130,14 @@ pub(crate) fn evaluate_shell_health(
                 return HealthVerdict::Healthy { pid };
             }
         } else if !saw_any && step + 1 >= cfg.startup_polls.max(1) {
-            return HealthVerdict::Failed(HealthFailure::NeverStarted);
+            return HealthVerdict::Failed(if task_started { HealthFailure::NeverStarted } else { HealthFailure::LaunchFailed });
         }
         if step + 1 < max_polls {
             sleep_step();
         }
     }
     if !saw_any {
-        HealthVerdict::Failed(HealthFailure::NeverStarted)
+        HealthVerdict::Failed(if task_started { HealthFailure::NeverStarted } else { HealthFailure::LaunchFailed })
     } else if crashes > 0 {
         HealthVerdict::Failed(HealthFailure::CrashedEarly { exits: crashes })
     } else {
@@ -135,9 +157,19 @@ mod tests {
     };
 
     #[test]
-    fn task_launch_failure_fails_immediately_without_polling() {
-        let verdict = evaluate_shell_health(false, TEST_CFG, || panic!("should not poll"), || panic!("should not sleep"));
+    fn task_launch_error_still_passes_when_rs_shell_respawned_healthy_topbar() {
+        // Simulates rs-shell respawning topbar during the 250ms sleep before task::run("topbar") fails with IgnoreNew.
+        let mut seq = [vec![777], vec![777], vec![777]].into_iter();
+        let verdict = evaluate_shell_health(false, TEST_CFG, || seq.next().unwrap_or_default(), || {});
+        assert_eq!(verdict, HealthVerdict::Healthy { pid: 777 });
+    }
+
+    #[test]
+    fn task_launch_error_with_no_process_reports_launch_failed_after_startup_budget() {
+        let mut polls = 0usize;
+        let verdict = evaluate_shell_health(false, TEST_CFG, || { polls += 1; vec![] }, || {});
         assert_eq!(verdict, HealthVerdict::Failed(HealthFailure::LaunchFailed));
+        assert_eq!(polls, TEST_CFG.startup_polls);
     }
 
     #[test]
@@ -197,5 +229,23 @@ mod tests {
         ] {
             assert!(!f.summary().is_empty());
         }
+    }
+
+    #[test]
+    fn fresh_target_pids_aged_requires_minimum_uptime() {
+        let target = r"c:\program files\topbar\topbar.exe";
+        let mtime = Some(100_000_000u64);
+        let now = 200_000_000u64;
+        let procs = vec![
+            (1, target.to_string(), Some(now - 10_000_000)), // only 1s old: too young (could be crash-looping)
+            (2, target.to_string(), Some(now - WATCH_MIN_AGE_100NS)), // exactly 5s old: passes
+            (3, target.to_string(), Some(50_000_000)), // stale (< mtime - 1s): excluded
+            (4, target.to_string(), None), // unknown creation time: excluded
+            (5, target.to_string(), Some(now + 10_000_000)), // future timestamp: excluded
+        ];
+        let aged = fresh_target_pids_aged(&procs, target, mtime, now, WATCH_MIN_AGE_100NS, |p, t, c, m| {
+            p == t && c.zip(m).is_some_and(|(c, m)| c + 10_000_000 < m)
+        });
+        assert_eq!(aged, vec![2]);
     }
 }

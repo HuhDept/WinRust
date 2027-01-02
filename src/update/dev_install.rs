@@ -145,13 +145,17 @@ fn finish_dev_swap(
             Err("autoupdate: already running".into())
         },
     );
-    finalize_dev_outcome(outcome, post_lock, expected, signed, prog, |is_signed, status| {
+    let res = finalize_dev_outcome(outcome, post_lock, expected, signed, prog, |is_signed, status| {
         let _ = if is_signed {
             i18n::install::write_dev_update_state_signed(now_secs(), None, true, status)
         } else {
             i18n::install::write_dev_update_state(now_secs(), None, status)
         };
-    })
+    });
+    if res.is_ok() {
+        recovery::clear_previous_backup();
+    }
+    res
 }
 
 /// Signed install from the Ed25519-verified rolling `dev` pre-release.

@@ -296,3 +296,4 @@
 "common_lib.update_mode_notify" = "インストール前に通知"
 "common_lib.update_mode_auto" = "自動でインストール"
 "common_lib.update_mode_off" = "オフ"
+"common_lib.release_paused_or_revoked" = "リリース {v} は一時停止または取り消されました"

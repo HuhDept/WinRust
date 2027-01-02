@@ -144,6 +144,39 @@ mod windows_rows_tests {
     }
 }
 
+fn cached_hw_info() -> &'static (String, String, String, String, String) {
+    static HW: std::sync::OnceLock<(String, String, String, String, String)> = std::sync::OnceLock::new();
+    HW.get_or_init(|| {
+        let reg = |n| sys::string(HKEY_LOCAL_MACHINE, NT, n).unwrap_or_default();
+        let build: u32 = reg("CurrentBuild").parse().unwrap_or(0);
+        let mut mem: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+        mem.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
+        let ram = if unsafe { GlobalMemoryStatusEx(&mut mem) } != 0 { gb(mem.ullTotalPhys) } else { "?".into() };
+        let cpu = cpu_text(&cpu_name(), cpu_cores(), logical_processors());
+        (cpu, ram, os_name(&reg("ProductName"), build), reg("DisplayVersion"), reg("CurrentBuild"))
+    })
+}
+
+/// Builds About page rows dynamically so WinRust version and update policy stay live after toggling settings or restoring.
+pub(crate) fn about_rows() -> Vec<Row> {
+    let head = |s: &str| Row::Header(s.into());
+    let (cpu, ram, os, disp, build) = cached_hw_info();
+    let mut rows = device_rows(std::env::var("COMPUTERNAME").unwrap_or_default(), cpu.clone(), ram.clone());
+    rows.extend(about_storage_rows());
+    rows.push(head("Windows"));
+    rows.extend(windows_rows(os.clone(), disp.clone(), build.clone()));
+    rows.extend([
+        head("WinRust"),
+        Row::Info(tr!("rust_settings.version_2").into(), winrust_version()),
+        Row::Item(
+            tr!("rust_settings.winrust_updates").into(),
+            winrust_common::install::update_mode_summary().into(),
+            Cmd::OpenPage(WINRUST_UPDATE_PAGE),
+        ),
+    ]);
+    rows
+}
+
 pub(crate) fn pages() -> Vec<Page> {
     pages_for(|_| true)
 }
@@ -151,12 +184,6 @@ pub(crate) fn pages() -> Vec<Page> {
 /// Every page with its title; the rows only of those `build` asks for: reading all of them was a third of the start.
 pub(crate) fn pages_for(build: impl Fn(usize) -> bool) -> Vec<Page> {
     let rows = |i: usize, read: &dyn Fn() -> Vec<Row>| if build(i) { read() } else { vec![] };
-    let reg = |n| sys::string(HKEY_LOCAL_MACHINE, NT, n).unwrap_or_default();
-    let build: u32 = reg("CurrentBuild").parse().unwrap_or(0);
-    let mut mem: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
-    mem.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
-    let ram = if unsafe { GlobalMemoryStatusEx(&mut mem) } != 0 { gb(mem.ullTotalPhys) } else { "?".into() };
-    let cpu = cpu_text(&cpu_name(), cpu_cores(), logical_processors());
     let head = |s: &str| Row::Header(s.into());
     vec![
         Page { title: tr!("rust_settings.display_3").into(), rows: rows(0, &display_rows) },
@@ -193,27 +220,7 @@ pub(crate) fn pages_for(build: impl Fn(usize) -> bool) -> Vec<Page> {
         Page { title: tr!("rust_settings.security").into(), rows: rows(SECURITY_PAGE, &security::rows) },
         Page { title: tr!("rust_settings.shortcuts").into(), rows: rows(SHORTCUTS_PAGE, &shortcuts_rows) },
         Page { title: tr!("rust_settings.winrust_updates").into(), rows: rows(WINRUST_UPDATE_PAGE, &winrust_update_rows) },
-        Page {
-            title: tr!("rust_settings.about").into(),
-            rows: rows(ABOUT_PAGE, &|| {
-                let mut rows = device_rows(std::env::var("COMPUTERNAME").unwrap_or_default(), cpu.clone(), ram.clone());
-                rows.extend(about_storage_rows());
-                rows.extend([
-                    head("Windows"),
-                ]);
-                rows.extend(windows_rows(os_name(&reg("ProductName"), build), reg("DisplayVersion"), reg("CurrentBuild")));
-                rows.extend([
-                    head("WinRust"),
-                    Row::Info(tr!("rust_settings.version_2").into(), winrust_version()),
-                    Row::Item(
-                        tr!("rust_settings.winrust_updates").into(),
-                        winrust_common::install::update_mode_summary().into(),
-                        Cmd::OpenPage(WINRUST_UPDATE_PAGE),
-                    ),
-                ]);
-                rows
-            }),
-        },
+        Page { title: tr!("rust_settings.about").into(), rows: rows(ABOUT_PAGE, &about_rows) },
     ]
 }
 

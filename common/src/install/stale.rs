@@ -227,8 +227,13 @@ pub fn restart_stale_component(
 
 /// After an unattended update (#4401): ends a topbar.exe still running the replaced binary and starts it again through
 /// its logon task, which keeps the user's session and run level. The caller may be SYSTEM, so there is no direct spawn.
-/// `None`: the running bar is current (or there is none). `Some(false)`: ended, but the task did not start it.
-pub fn restart_stale_topbar(run_task: impl Fn(&str) -> bool) -> Option<bool> {
+/// When `can_start_task` is false (e.g., Run-key fallback without a scheduled task), leaves the running bar untouched
+/// and returns `None` so an un-restartable bar is never killed and falsely rolled back.
+/// `None`: no restart attempted (bar is current, absent, or has no task). `Some(false)`: ended, task returned error.
+pub fn restart_stale_topbar_if(can_start_task: bool, run_task: impl Fn(&str) -> bool) -> Option<bool> {
+    if !can_start_task {
+        return None;
+    }
     let path = component_exe_paths("topbar").swap_remove(0);
     let (target, mtime) = (path.to_string_lossy().to_lowercase(), file_mtime_100ns(&path));
     let stale: Vec<u32> = running_exe_snapshot().into_iter()
@@ -243,6 +248,11 @@ pub fn restart_stale_topbar(run_task: impl Fn(&str) -> bool) -> Option<bool> {
     }
     std::thread::sleep(std::time::Duration::from_millis(250));
     Some(run_task("topbar"))
+}
+
+/// Convenience wrapper when the caller already verified that the `topbar` scheduled task exists.
+pub fn restart_stale_topbar(run_task: impl Fn(&str) -> bool) -> Option<bool> {
+    restart_stale_topbar_if(true, run_task)
 }
 
 /// Restarts all stale installed components, restarting `rust-settings` last.

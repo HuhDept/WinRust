@@ -296,3 +296,4 @@
 "common_lib.update_mode_notify" = "Yüklemeden önce bildir"
 "common_lib.update_mode_auto" = "Otomatik yükle"
 "common_lib.update_mode_off" = "Kapalı"
+"common_lib.release_paused_or_revoked" = "{v} sürümü duraklatıldı veya geri çekildi"

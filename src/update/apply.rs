@@ -10,9 +10,11 @@ pub(super) fn sweep() {
     // Settings deliberately retires the standalone updater by renaming it to .old.
     swap::sweep_target(&i18n::install::updater_exe(), !i18n::install::settings_installed());
     let _ = fs::remove_dir_all(home().join("update")); // legacy fixed staging dir
-    // staging dirs of updates that were cut short; ours is made later and the lock keeps others out (not `update-self-*`)
+    // staging dirs of updates or snapshots that were cut short; ours is made later and the lock keeps others out (not `update-self-*`)
     for e in fs::read_dir(home()).into_iter().flatten().flatten() {
-        if swap::is_staging_dir(&e.file_name().to_string_lossy()) {
+        let name = e.file_name();
+        let name = name.to_string_lossy();
+        if swap::is_staging_dir(&name) || snapshot::is_temp_snapshot_dir(&name) {
             let _ = fs::remove_dir_all(e.path());
         }
     }
@@ -166,20 +168,26 @@ pub(crate) fn autoupdate(approved: Option<&str>) -> Result<String, String> {
         }
     }
     let outcome = combine_outcomes(r, own);
-    // swapped files do nothing for a bar that is already running (#4401)
-    let topbar_restarted = i18n::install::restart_stale_topbar(|t| crate::task::run(t).is_ok());
+    // swapped files do nothing for a bar that is already running (#4401); skip killing Run-key fallback installs without a task
+    let topbar_restarted = i18n::install::restart_stale_topbar_if(
+        recovery::has_topbar_scheduled_task(),
+        |t| crate::task::run(t).is_ok(),
+    );
     if topbar_restarted == Some(false) {
         log("autoupdate: topbar stopped, its task did not start it");
     }
-    let outcome = match outcome {
-        Ok(m) => match recovery::verify_post_update_shell_or_restore(topbar_restarted, lock.take()) {
-            Ok(()) => Ok(m),
-            Err(he) => Err(he),
-        },
-        Err(e) => Err(e),
+    // Always verify shell health when topbar was restarted (even if Stage 2 partially failed on another plugin).
+    let outcome = if outcome.is_ok() || topbar_restarted.is_some() {
+        let health = recovery::verify_post_update_shell_or_restore(topbar_restarted, lock.take());
+        engine::combine_health_outcome(outcome, health)
+    } else {
+        outcome
     };
     if outcome.is_ok() {
-        if version_after.trim() != version_before.trim() || approved.is_some() {
+        let applied_change = swapped_self
+            || version_after.trim() != version_before.trim()
+            || outcome.as_deref().is_ok_and(|m| !m.is_empty() && !i18n::install::is_up_to_date(m));
+        if applied_change {
             let _ = i18n::install::clear_blocked_version_in(&home());
         }
         if approved.is_some() {

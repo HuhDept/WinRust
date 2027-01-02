@@ -18,11 +18,12 @@ mod updates;
 
 pub use backup::{
     BackupHealth, BlockedVersion, PreviousBackupInfo, blocked_version_file_in,
-    clear_blocked_version_in, parse_backup_info, parse_blocked_version, parse_revoked_versions,
-    previous_backup_info, previous_backup_info_in, previous_dir_in, previous_meta_file_in,
+    clear_blocked_version_in, is_version_in_list, parse_backup_info, parse_blocked_version,
+    parse_revoked_versions, previous_backup_info, previous_backup_info_for,
+    previous_backup_info_in, previous_backup_info_raw_in, previous_dir_in, previous_meta_file_in,
     read_blocked_version, read_blocked_version_in, read_revoked_versions, read_revoked_versions_in,
     record_revoked_versions_in, revoked_versions_file_in, update_mode_summary,
-    update_mode_summary_for, write_blocked_version_in,
+    update_mode_summary_for, update_mode_summary_for_channel, write_blocked_version_in,
 };
 
 pub use channel::{
@@ -47,14 +48,15 @@ pub use dev_prefs::{
 
 pub use notify::{
     DevLaunchPlan, DevNoticeAction, UpdateNotice, filter_stable_release,
-    filter_stable_release_for, format_notice_uri, format_updater_args, parse_dev_uri,
-    parse_notify_id, resolve_dev_action, stable_release_offered,
+    filter_stable_release_for, filter_stable_release_with_revoked, format_notice_uri,
+    format_updater_args, is_target_already_installed, parse_dev_uri, parse_notify_id,
+    resolve_dev_action, stable_release_offered, stable_release_offered_with_revoked,
 };
 pub use paths::{component_exe_paths, update_target_for_backup};
 pub use stale::{
     CompState, component_statuses, is_running_stale, matches_exe_or_old,
-    read_last_install_log_autoupdate, restart_all_stale_components, restart_stale_component, restart_stale_topbar,
-    running_exe_snapshot, stale_components,
+    read_last_install_log_autoupdate, restart_all_stale_components, restart_stale_component,
+    restart_stale_topbar, restart_stale_topbar_if, running_exe_snapshot, stale_components,
 };
 pub use transition::{
     PendingStable, PendingStableKind, clear_pending_stable_in, clear_wait_baseline_reg,
@@ -65,9 +67,10 @@ pub use transition::{
 };
 pub use transition::write_atomic;
 pub use updates::{
-    ManifestPolicy, RELEASE_BASE, RELEASES_FIT_CPU, check_latest_unelevated, friendly_update_error,
+    LatestStableCheck, RELEASE_BASE, RELEASES_FIT_CPU, ReleasePolicy, check_latest_unelevated,
+    check_latest_unelevated_info, evaluate_unelevated_offer, friendly_update_error,
     is_fullscreen_or_busy, is_up_to_date, latest_stable_version, no_release_for_cpu,
-    parse_apply_uri, parse_manifest_policy, parse_manifest_version, parse_ver,
+    parse_apply_uri, parse_manifest_version, parse_release_policy, parse_ver,
     stable_installer_asset, stable_installer_asset_for, stable_manifest_names,
     stable_manifest_names_for, up_to_date,
 };

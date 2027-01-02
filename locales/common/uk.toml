@@ -296,3 +296,4 @@
 "common_lib.update_mode_notify" = "Повідомляти перед встановленням"
 "common_lib.update_mode_auto" = "Встановлювати автоматично"
 "common_lib.update_mode_off" = "Вимк."
+"common_lib.release_paused_or_revoked" = "Випуск {v} призупинено або відкликано"

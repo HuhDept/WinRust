@@ -22,7 +22,7 @@ pub(super) use layout::{max_scroll, reveal_open_menu, row_at, row_height, row_to
 pub(super) use devices::{
     bars, bt_rows, display_rows, hinted, network_rows, power_rows, sound_rows, toggle_row, wifi_offline,
 };
-pub(super) use pages::{drive_used_text, page_visible, page_visible_with, pages, pages_for, topbar_installed};
+pub(super) use pages::{about_rows, drive_used_text, page_visible, page_visible_with, pages, pages_for, topbar_installed};
 #[cfg(test)]
 pub(super) use system::{apps_rows, fallback_unmatched_auto_query};
 pub(super) use system::{dynamic, filter_apps, menu_rows, normalize_app_query, shortcuts_rows, wu_rows, wu_status};
@@ -108,5 +108,12 @@ mod tests {
     fn drive_used_reports_the_used_share() {
         assert_eq!(drive_used(200 << 30, 500 << 30), "300.0 GB из 500.0 GB занято");
         assert_eq!(drive_used(600 << 30, 500 << 30), "0 KB из 500.0 GB занято");
+    }
+
+    #[test]
+    fn about_page_is_rebuilt_dynamically_with_winrust_updates_row() {
+        let mut apps = None;
+        let rows = dynamic(ABOUT_PAGE, &mut apps).expect("ABOUT_PAGE must rebuild dynamically");
+        assert!(rows.iter().any(|r| matches!(r, Row::Item(_, hint, Cmd::OpenPage(WINRUST_UPDATE_PAGE)) if !hint.is_empty())));
     }
 }

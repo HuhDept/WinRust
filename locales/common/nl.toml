@@ -297,3 +297,4 @@
 "common_lib.update_mode_notify" = "Melden vóór installeren"
 "common_lib.update_mode_auto" = "Automatisch installeren"
 "common_lib.update_mode_off" = "Uit"
+"common_lib.release_paused_or_revoked" = "Uitgave {v} is gepauzeerd of ingetrokken"

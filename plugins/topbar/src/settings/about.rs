@@ -46,8 +46,9 @@ fn start(installed: Option<String>) {
 }
 
 fn open_update_settings() {
-    if crate::winrust_settings().is_some() {
-        unsafe { crate::open(&wide("ms-settings:winrust-updates")) };
+    if let Some(exe) = crate::winrust_settings()
+        && winrust_common::launch::executable_args(&exe, &["winrust"])
+    {
         return;
     }
     let exe = {

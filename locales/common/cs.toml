@@ -296,3 +296,4 @@
 "common_lib.update_mode_notify" = "Upozornit před instalací"
 "common_lib.update_mode_auto" = "Instalovat automaticky"
 "common_lib.update_mode_off" = "Vypnuto"
+"common_lib.release_paused_or_revoked" = "Vydání {v} bylo pozastaveno nebo odvoláno"

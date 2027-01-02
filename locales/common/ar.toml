@@ -296,3 +296,4 @@
 "common_lib.update_mode_notify" = "الإشعار قبل التثبيت"
 "common_lib.update_mode_auto" = "التثبيت تلقائياً"
 "common_lib.update_mode_off" = "متوقف"
+"common_lib.release_paused_or_revoked" = "تم إيقاف الإصدار {v} مؤقتاً أو سحبه"

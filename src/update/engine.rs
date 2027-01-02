@@ -7,13 +7,30 @@ use std::{
 use winrust_common::trf;
 
 use super::{manifest, policy, swap};
-use manifest::{Manifest, VersionAction, sha256_hex, ver, version_action, verify};
+use manifest::{Manifest, ReleasePolicy, VersionAction, sha256_hex, ver, version_action, verify, verify_policy};
 use policy::{GateInput, ReleaseGate, evaluate_release_gate};
 use swap::swap_all;
+
+/// Result of probing an optional release asset (such as `policy.txt`) so genuine HTTP 404
+/// is cleanly distinguished from transient network/server errors regardless of locale.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum OptionalFetch {
+    Found,
+    NotFound,
+}
 
 /// Downloads a release artifact from `url` into `dst`.
 pub(crate) trait ReleaseTransport {
     fn fetch(&self, url: &str, dst: &Path) -> Result<(), String>;
+
+    /// Fetches an optional artifact; returns `Ok(OptionalFetch::NotFound)` ONLY on genuine absence (HTTP 404).
+    fn fetch_optional(&self, url: &str, dst: &Path) -> Result<OptionalFetch, String> {
+        match self.fetch(url, dst) {
+            Ok(()) => Ok(OptionalFetch::Found),
+            Err(e) if e.contains("404") || e.contains("not found") => Ok(OptionalFetch::NotFound),
+            Err(e) => Err(e),
+        }
+    }
 }
 
 /// Inputs for a single release check run.
@@ -77,6 +94,16 @@ pub(crate) fn combine_outcomes(first: Result<String, String>, second: Result<Str
     }
 }
 
+/// Combines an update outcome with post-update shell health verification so a health rollback error
+/// is never dropped even when Stage 2 partially failed after restarting `topbar.exe`.
+pub(crate) fn combine_health_outcome(outcome: Result<String, String>, health: Result<(), String>) -> Result<String, String> {
+    match (outcome, health) {
+        (Ok(m), Ok(())) => Ok(m),
+        (Ok(_), Err(he)) => Err(he),
+        (Err(e), Ok(())) => Err(e),
+        (Err(e), Err(he)) => Err(format!("{e}; {he}")),
+    }
+}
 /// Swaps existing targets atomically and copies any newly bundled companion target that is not yet on disk.
 pub(crate) fn apply_targets(tmp: &Path, targets: &[PathBuf], place_missing: &impl Fn(&Path, &Path) -> Result<(), String>) -> Result<(), String> {
     let (existing, missing): (Vec<PathBuf>, Vec<PathBuf>) = targets.iter().cloned().partition(|t| t.exists());
@@ -98,7 +125,12 @@ pub(crate) fn place_own(me: &Path, dst: &Path, place_missing: &impl Fn(&Path, &P
     apply_targets(me, &[dst.to_path_buf()], place_missing)
 }
 
-fn fetch_manifest(base: &str, work: &Path, key: &str, transport: &impl ReleaseTransport) -> Result<Manifest, String> {
+fn fetch_manifest_and_policy(
+    base: &str,
+    work: &Path,
+    key: &str,
+    transport: &impl ReleaseTransport,
+) -> Result<(Manifest, ReleasePolicy), String> {
     let (txt, sig_name) = winrust_common::install::stable_manifest_names().ok_or_else(winrust_common::install::no_release_for_cpu)?;
     let (mt, ms) = (work.join(txt), work.join(sig_name));
     transport.fetch(&format!("{base}/latest/download/{txt}"), &mt)?;
@@ -110,7 +142,17 @@ fn fetch_manifest(base: &str, work: &Path, key: &str, transport: &impl ReleaseTr
     if m.files.iter().any(|(_, n)| matches!(n.as_str(), "WinRust.exe" | "WinRust-arm64.exe") && Some(n.as_str()) != own) {
         return Err("manifest targets a different CPU architecture".into());
     }
-    Ok(m)
+    let (pt, ps) = (work.join("policy.txt"), work.join("policy.sig"));
+    let pol = match transport.fetch_optional(&format!("{base}/download/{}/policy.txt", m.version), &pt)? {
+        OptionalFetch::NotFound => ReleasePolicy::default_for(m.version.clone()),
+        OptionalFetch::Found => {
+            transport.fetch(&format!("{base}/download/{}/policy.sig", m.version), &ps)?;
+            let ptext = fs::read(&pt).map_err(|e| e.to_string())?;
+            let psig = fs::read_to_string(&ps).map_err(|e| e.to_string())?;
+            verify_policy(&ptext, &psig, key, &m.version)?
+        }
+    };
+    Ok((m, pol))
 }
 
 /// Policy inputs controlling gradual rollout, revocation, wait baseline, and explicit restore.
@@ -140,16 +182,16 @@ pub(crate) fn available_version_with_policy(
     machine_seed: &str,
     transport: &impl ReleaseTransport,
 ) -> Result<Option<String>, String> {
-    let m = fetch_manifest(base, work, key, transport)?;
+    let (m, pol) = fetch_manifest_and_policy(base, work, key, transport)?;
     let local_revoked = match home {
-        Some(h) => winrust_common::install::record_revoked_versions_in(h, &m.revoked).unwrap_or_else(|_| winrust_common::install::read_revoked_versions_in(h)),
+        Some(h) => winrust_common::install::record_revoked_versions_in(h, &pol.revoked).unwrap_or_else(|_| winrust_common::install::read_revoked_versions_in(h)),
         None => Vec::new(),
     };
     let blocked = home.and_then(winrust_common::install::read_blocked_version_in);
     let gate = evaluate_release_gate(&GateInput {
         candidate: &m.version,
-        rollout: m.rollout,
-        manifest_revoked: &m.revoked,
+        rollout: pol.rollout,
+        manifest_revoked: &pol.revoked,
         local_revoked: &local_revoked,
         installed: Some(current_ver),
         blocked_version: blocked.as_ref().map(|b| b.version.as_str()),
@@ -218,7 +260,7 @@ pub(crate) fn check_release_with_gate(
     place_missing: &impl Fn(&Path, &Path) -> Result<(), String>,
     before_first_swap: &mut impl FnMut(&str) -> Result<(), String>,
 ) -> Result<String, String> {
-    let m = fetch_manifest(cfg.base, cfg.work, cfg.key, transport)?;
+    let (m, pol) = fetch_manifest_and_policy(cfg.base, cfg.work, cfg.key, transport)?;
     if cfg.approved.is_some_and(|v| v != m.version) {
         return Err(winrust_common::tr!("installer.release_changed_check_again").into());
     }
@@ -226,37 +268,37 @@ pub(crate) fn check_release_with_gate(
     let vfile = cfg.home.join("version.txt");
     let recorded_text = fs::read_to_string(&vfile).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
     let recorded = recorded_text.as_deref().and_then(ver);
-    let own_text = cfg.running_own.map(|parts| format!("v{}", parts.iter().map(u64::to_string).collect::<Vec<_>>().join(".")));
-    let installed_ref = recorded_text.as_deref().or(own_text.as_deref());
-    let local_revoked = winrust_common::install::record_revoked_versions_in(cfg.home, &m.revoked)
+    // Floor revocation checks on max(recorded, running_own) so a stale version.txt never authorizes downgrading
+    // a newer non-revoked WinRust.exe.
+    let max_installed = recorded.as_deref().max(cfg.running_own);
+    let installed_text = max_installed.map(|parts| format!("v{}", parts.iter().map(u64::to_string).collect::<Vec<_>>().join(".")));
+    let installed_ref = installed_text.as_deref();
+    let local_revoked = winrust_common::install::record_revoked_versions_in(cfg.home, &pol.revoked)
         .unwrap_or_else(|_| winrust_common::install::read_revoked_versions_in(cfg.home));
     let blocked = winrust_common::install::read_blocked_version_in(cfg.home);
     let explicit_restore = gate_cfg.allow_restore && cfg.approved.is_some_and(|v| v == m.version);
-    let revoked_downgrade = if explicit_restore {
-        false
-    } else {
-        match evaluate_release_gate(&GateInput {
-            candidate: &m.version,
-            rollout: m.rollout,
-            manifest_revoked: &m.revoked,
-            local_revoked: &local_revoked,
-            installed: installed_ref,
-            blocked_version: blocked.as_ref().map(|b| b.version.as_str()),
-            manual: gate_cfg.manual || cfg.approved.is_some(),
-            machine_seed: gate_cfg.machine_seed,
-        }) {
-            ReleaseGate::Halted | ReleaseGate::AlreadyRevokedLocally => {
-                if cfg.approved.is_some() {
-                    return Err(trf!("installer.release_paused_or_revoked", v = m.version));
-                }
-                return Ok(String::new());
+    // Always enforce Halted / AlreadyRevokedLocally, even on explicit Stable restores.
+    let revoked_downgrade = match evaluate_release_gate(&GateInput {
+        candidate: &m.version,
+        rollout: pol.rollout,
+        manifest_revoked: &pol.revoked,
+        local_revoked: &local_revoked,
+        installed: installed_ref,
+        blocked_version: blocked.as_ref().map(|b| b.version.as_str()),
+        manual: gate_cfg.manual || cfg.approved.is_some() || explicit_restore,
+        machine_seed: gate_cfg.machine_seed,
+    }) {
+        ReleaseGate::Halted | ReleaseGate::AlreadyRevokedLocally => {
+            if cfg.approved.is_some() || explicit_restore {
+                return Err(trf!("installer.release_paused_or_revoked", v = m.version));
             }
-            ReleaseGate::BlockedAfterFailure | ReleaseGate::DeferredRollout { .. } => {
-                return Ok(String::new());
-            }
-            ReleaseGate::AllowRevokedDowngrade => true,
-            ReleaseGate::Allow => false,
+            return Ok(String::new());
         }
+        ReleaseGate::BlockedAfterFailure | ReleaseGate::DeferredRollout { .. } => {
+            return Ok(String::new());
+        }
+        ReleaseGate::AllowRevokedDowngrade => true,
+        ReleaseGate::Allow => false,
     };
     if !explicit_restore && !revoked_downgrade {
         match version_action(&new_v, recorded.as_deref(), cfg.running_own) {

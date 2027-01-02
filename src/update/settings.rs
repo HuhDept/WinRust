@@ -236,6 +236,7 @@ pub(super) fn enable() -> Result<(), String> {
     let mut need_plugin_refresh = false;
     if !same && newer.is_none() {
         place_own(&me, &self_exe(), &put)?;
+        recovery::clear_previous_backup(); // manual installer replaced binaries; prior auto-update backup is now stale
         // installed by hand over another release (or fresh install with no marker yet): keep version.txt current (#836)
         soft("version.txt", i18n::install::record_own_release_in(&home(), current()));
         match dev_channel::record_manual_build_in(&home(), same, newer.is_some(), current(), dev_meta.as_ref()) {

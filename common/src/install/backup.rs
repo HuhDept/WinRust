@@ -1,5 +1,9 @@
 //! Shared read/write helpers for previous-version rollback snapshots, blocked versions, and local verified revocations.
-use super::{autoupdate_enabled, home, notify_only_enabled, parse_ver, transition::write_atomic};
+use super::{
+    UpdateChannel, autoupdate_enabled, dev_autoupdate_enabled, dev_notify_only_enabled, home,
+    installed_dev_build_in, notify_only_enabled, parse_ver, transition::write_atomic,
+    update_channel,
+};
 use crate::tr;
 use std::{
     fs,
@@ -100,19 +104,64 @@ pub fn parse_backup_info(text: &str) -> Option<PreviousBackupInfo> {
     })
 }
 
-/// Reads the summary of the stored previous-version backup in `home_dir` (refusing symlinked folders).
-pub fn previous_backup_info_in(home_dir: &Path) -> Option<PreviousBackupInfo> {
+pub fn is_version_in_list(ver: &str, list: &[String]) -> bool {
+    let Some(target) = parse_ver(ver.trim()) else { return false };
+    list.iter().any(|item| parse_ver(item.trim()).as_deref() == Some(target.as_slice()))
+}
+
+fn is_plain_file(path: &Path) -> bool {
+    use std::os::windows::fs::MetadataExt;
+    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+    fs::symlink_metadata(path)
+        .is_ok_and(|m| m.is_file() && m.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0)
+}
+
+/// Reads the stored previous-version backup summary in `home_dir` (refusing symlinked folders/meta files
+/// and refusing backups whose `from_version` is listed in `revoked.txt`), without checking whether the live
+/// installation version still matches `to_version` (used by post-update pending health-check recovery).
+pub fn previous_backup_info_raw_in(home_dir: &Path) -> Option<PreviousBackupInfo> {
     let dir = previous_dir_in(home_dir);
     if super::owned::plain_dir(&dir) != Ok(true) {
         return None;
     }
-    let meta = fs::read_to_string(previous_meta_file_in(home_dir)).ok()?;
-    parse_backup_info(&meta)
+    let meta_path = previous_meta_file_in(home_dir);
+    if !is_plain_file(&meta_path) {
+        return None;
+    }
+    let meta = fs::read_to_string(&meta_path).ok()?;
+    let info = parse_backup_info(&meta)?;
+    if is_version_in_list(&info.from_version, &read_revoked_versions_in(home_dir)) {
+        return None;
+    }
+    Some(info)
 }
 
-/// Reads the summary of the stored previous-version backup under `%ProgramFiles%\WinRust\previous`.
+/// Reads the stored previous-version backup in `home_dir`, requiring that:
+/// - `previous/` and `meta.txt` are plain (non-reparse) entries,
+/// - `from_version` is NOT in `revoked.txt`,
+/// - no developer build is currently installed (`dev-build.txt` absent), and
+/// - `version.txt` (or `installed_ver` fallback) matches `to_version` so stale backups never survive unrelated upgrades.
+pub fn previous_backup_info_for(home_dir: &Path, installed_ver: Option<&str>) -> Option<PreviousBackupInfo> {
+    let info = previous_backup_info_raw_in(home_dir)?;
+    if installed_dev_build_in(home_dir).is_some() {
+        return None;
+    }
+    let marker = fs::read_to_string(home_dir.join("version.txt"))
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let cur = marker.as_deref().or(installed_ver)?;
+    (parse_ver(cur) == parse_ver(&info.to_version)).then_some(info)
+}
+
+/// Reads the valid previous-version backup in `home_dir` matching `version.txt`.
+pub fn previous_backup_info_in(home_dir: &Path) -> Option<PreviousBackupInfo> {
+    previous_backup_info_for(home_dir, None)
+}
+
+/// Reads the valid previous-version backup under `%ProgramFiles%\WinRust\previous`.
 pub fn previous_backup_info() -> Option<PreviousBackupInfo> {
-    previous_backup_info_in(&home())
+    previous_backup_info_for(&home(), super::installed_version().as_deref())
 }
 
 pub fn parse_blocked_version(text: &str) -> Option<BlockedVersion> {
@@ -190,7 +239,7 @@ pub fn record_revoked_versions_in(home_dir: &Path, versions: &[String]) -> std::
     Ok(merged)
 }
 
-/// Localized short summary of the current Stable update policy (for About pages).
+/// Localized short summary of the current update policy for a single channel's `(auto_on, notify_only)` pair.
 pub fn update_mode_summary_for(auto_on: bool, notify_only: bool) -> &'static str {
     if !auto_on {
         tr!("common_lib.update_mode_off")
@@ -201,9 +250,31 @@ pub fn update_mode_summary_for(auto_on: bool, notify_only: bool) -> &'static str
     }
 }
 
-/// Localized short summary of the live Stable update policy.
+/// Channel-aware localized summary of the update policy (Developer channel checks its own flags and signing state).
+pub fn update_mode_summary_for_channel(
+    channel: UpdateChannel,
+    stable_auto: bool,
+    stable_notify: bool,
+    dev_auto: bool,
+    dev_notify: bool,
+    dev_signing: bool,
+) -> &'static str {
+    match channel {
+        UpdateChannel::Stable => update_mode_summary_for(stable_auto, stable_notify),
+        UpdateChannel::Developer => update_mode_summary_for(dev_auto, dev_notify || !dev_signing),
+    }
+}
+
+/// Localized short summary of the live update policy for the active channel (for About pages).
 pub fn update_mode_summary() -> &'static str {
-    update_mode_summary_for(autoupdate_enabled(), notify_only_enabled())
+    update_mode_summary_for_channel(
+        update_channel(),
+        autoupdate_enabled(),
+        notify_only_enabled(),
+        dev_autoupdate_enabled(),
+        dev_notify_only_enabled(),
+        crate::dev_updates::dev_signing_configured(),
+    )
 }
 
 #[cfg(test)]
@@ -259,7 +330,7 @@ mod tests {
     }
 
     #[test]
-    fn update_mode_summary_distinguishes_off_notify_and_auto() {
+    fn update_mode_summary_distinguishes_off_notify_and_auto_across_channels() {
         let off = update_mode_summary_for(false, true);
         let notify = update_mode_summary_for(true, true);
         let auto = update_mode_summary_for(true, false);
@@ -267,5 +338,38 @@ mod tests {
         assert_ne!(off, notify);
         assert_ne!(notify, auto);
         assert_ne!(off, auto);
+        assert_eq!(update_mode_summary_for_channel(UpdateChannel::Stable, true, true, false, false, true), notify);
+        assert_eq!(update_mode_summary_for_channel(UpdateChannel::Developer, true, false, false, false, true), off);
+        assert_eq!(update_mode_summary_for_channel(UpdateChannel::Developer, false, true, true, false, false), notify);
+        assert_eq!(update_mode_summary_for_channel(UpdateChannel::Developer, false, true, true, false, true), auto);
+    }
+
+    #[test]
+    fn previous_backup_info_hides_revoked_dev_and_mismatched_version_snapshots() {
+        let d = temp("filter");
+        let prev = previous_dir_in(&d);
+        fs::create_dir_all(&prev).unwrap();
+        let meta = "format=1\nfrom_version=v0.9.1\nto_version=v0.9.2\nhealth=verified\nentry=0|abc|WinRust\\WinRust.exe\n";
+        fs::write(previous_meta_file_in(&d), meta).unwrap();
+        // Matching version.txt -> visible.
+        fs::write(d.join("version.txt"), "v0.9.2").unwrap();
+        assert_eq!(previous_backup_info_in(&d).unwrap().from_version, "v0.9.1");
+        // Unrelated newer upgrade -> hidden.
+        fs::write(d.join("version.txt"), "v0.9.5").unwrap();
+        assert_eq!(previous_backup_info_in(&d), None);
+        // Matching version but dev build installed -> hidden.
+        fs::write(d.join("version.txt"), "v0.9.2").unwrap();
+        fs::write(
+            super::super::dev_build_file_in(&d),
+            "commit=0123456789abcdef0123456789abcdef01234567\nrun_id=10\nrun_number=5\narch=x64\nversion=v0.9.2\n",
+        ).unwrap();
+        assert_eq!(previous_backup_info_in(&d), None);
+        let _ = fs::remove_file(super::super::dev_build_file_in(&d));
+        assert!(previous_backup_info_in(&d).is_some());
+        // Revoked from_version -> hidden from both raw and UI queries.
+        record_revoked_versions_in(&d, &["v0.9.1".into()]).unwrap();
+        assert_eq!(previous_backup_info_raw_in(&d), None);
+        assert_eq!(previous_backup_info_in(&d), None);
+        let _ = fs::remove_dir_all(&d);
     }
 }

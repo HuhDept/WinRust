@@ -6,6 +6,7 @@ use super::*;
 pub(super) struct WrCheck {
     pub(super) busy: bool,
     pub(super) is_error: bool,
+    pub(super) replaces_revoked: bool,
     pub(super) prog_label: Option<String>,
     pub(super) prog_pct: u8,
     pub(super) latest: Option<String>,
@@ -50,7 +51,8 @@ fn filter_latest_version(raw_latest: Option<String>, installed_ver: Option<&str>
 
 fn filter_latest_with_wait(raw_latest: Option<String>, installed_ver: Option<&str>, wait_baseline: Option<&str>) -> Option<String> {
     let has_dev = wait_baseline.is_some() && winrust_common::install::installed_dev_build().is_some();
-    winrust_common::install::filter_stable_release_for(raw_latest, installed_ver, wait_baseline, has_dev, winrust_common::install::UpdateChannel::Stable)
+    let revoked = winrust_common::install::read_revoked_versions();
+    winrust_common::install::filter_stable_release_with_revoked(raw_latest, installed_ver, wait_baseline, has_dev, winrust_common::install::UpdateChannel::Stable, &revoked)
 }
 
 pub(super) fn current_wr_state() -> WrCheck {
@@ -106,6 +108,7 @@ pub(crate) fn check_winrust_unelevated() {
         *g = Some(WrCheck {
             busy: true,
             is_error: false,
+            replaces_revoked: false,
             prog_label: None,
             prog_pct: 0,
             latest: known.clone(),
@@ -117,22 +120,24 @@ pub(crate) fn check_winrust_unelevated() {
     let installed = winrust_version();
     let wait = winrust_common::install::dev_wait_baseline();
     std::thread::spawn(move || {
-        let res = winrust_common::install::check_latest_unelevated(&installed);
+        let res = winrust_common::install::check_latest_unelevated_info(&installed);
         if ep != WR_EPOCH.load(std::sync::atomic::Ordering::Acquire) {
             return; // discard stale Stable result after switching channels
         }
         let next = match res {
-            Ok(Some(v)) if filter_latest_with_wait(Some(v.clone()), Some(&installed), wait.as_deref()).is_some() => WrCheck {
+            Ok(Some(c)) if c.replaces_revoked || filter_latest_with_wait(Some(c.version.clone()), Some(&installed), wait.as_deref()).is_some() => WrCheck {
                 busy: false,
                 is_error: false,
+                replaces_revoked: c.replaces_revoked,
                 prog_label: None,
                 prog_pct: 0,
-                latest: Some(v.clone()),
-                note: trf!("rust_settings.update_available", v = v),
+                latest: Some(c.version.clone()),
+                note: trf!("rust_settings.update_available", v = c.version),
             },
             Ok(_) => WrCheck {
                 busy: false,
                 is_error: false,
+                replaces_revoked: false,
                 prog_label: None,
                 prog_pct: 0,
                 latest: None,
@@ -141,6 +146,7 @@ pub(crate) fn check_winrust_unelevated() {
             Err(e) => WrCheck {
                 busy: false,
                 is_error: true,
+                replaces_revoked: false,
                 prog_label: None,
                 prog_pct: 0,
                 latest: known, // offline for a moment: the update found before is still there

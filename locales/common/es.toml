@@ -296,3 +296,4 @@
 "common_lib.update_mode_notify" = "Notificar antes de instalar"
 "common_lib.update_mode_auto" = "Instalar automáticamente"
 "common_lib.update_mode_off" = "Desactivado"
+"common_lib.release_paused_or_revoked" = "La versión {v} ha sido pausada o revocada"

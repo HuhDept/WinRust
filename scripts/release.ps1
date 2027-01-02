@@ -2,8 +2,9 @@
 #   release.ps1 v0.2.0 [-Notes "text"] [-Rollout 100] [-Revoke @('v0.1.9')]
 # Rebuilds both architectures (build-all.ps1), pushes pending changes, tags, uploads both exes.
 # For the auto-updater (src/update) it also uploads manifest.txt/manifest.sig and manifest-arm64.txt/manifest-arm64.sig,
-# signed with the private key in %USERPROFILE%\.winrust\update-signing.key (tools/winrust-sign). Without that key the release stops.
-# Finally it points bucket/winrust.json (Scoop) at the new release.
+# plus an optional signed policy.txt/policy.sig when -Rollout < 100 or -Revoke is passed (keeping manifest.txt 100%
+# compatible with pre-policy clients). All files are signed with %USERPROFILE%\.winrust\update-signing.key (tools/winrust-sign).
+# Finally, when -Rollout is 100 (and the release is not self-revoked), it points bucket/winrust.json (Scoop) at the release.
 param([Parameter(Mandatory)][string]$Version, [string]$Notes, [ValidateRange(0, 100)][int]$Rollout = 100, [string[]]$Revoke = @())
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
@@ -48,18 +49,25 @@ foreach ($entry in @(
     @{ Manifest = 'manifest.txt'; Sig = 'manifest.sig'; Asset = 'WinRust.exe'; Hash = $x64Hash },
     @{ Manifest = 'manifest-arm64.txt'; Sig = 'manifest-arm64.sig'; Asset = 'WinRust-arm64.exe'; Hash = $arm64Hash }
 )) {
-    $lines = [System.Collections.Generic.List[string]]::new()
-    $lines.Add('winrust-manifest 1')
-    $lines.Add("version $Version")
-    if ($Rollout -lt 100) { $lines.Add("rollout $Rollout") }
-    foreach ($rv in $Revoke) { $lines.Add("revoke $rv") }
-    $lines.Add("$($entry.Hash) $($entry.Asset)")
     $manifest = Join-Path $dir $entry.Manifest
     $sig = Join-Path $dir $entry.Sig
-    [IO.File]::WriteAllText($manifest, ($lines -join "`n") + "`n", $utf8NoBom)
+    [IO.File]::WriteAllText($manifest, "winrust-manifest 1`nversion $Version`n$($entry.Hash) $($entry.Asset)`n", $utf8NoBom)
     & "$root\target\release\winrust-sign.exe" sign $manifest $sig
     if ($LASTEXITCODE) { throw 'signing failed: is the key in %USERPROFILE%\.winrust\update-signing.key?' }
     $assets += @($manifest, $sig)
+}
+if ($Rollout -lt 100 -or $Revoke.Count -gt 0) {
+    $plines = [System.Collections.Generic.List[string]]::new()
+    $plines.Add('winrust-policy 1')
+    $plines.Add("version $Version")
+    if ($Rollout -lt 100) { $plines.Add("rollout $Rollout") }
+    foreach ($rv in $Revoke) { $plines.Add("revoke $rv") }
+    $policy = Join-Path $dir 'policy.txt'
+    $policySig = Join-Path $dir 'policy.sig'
+    [IO.File]::WriteAllText($policy, ($plines -join "`n") + "`n", $utf8NoBom)
+    & "$root\target\release\winrust-sign.exe" sign $policy $policySig
+    if ($LASTEXITCODE) { throw 'policy signing failed: is the key in %USERPROFILE%\.winrust\update-signing.key?' }
+    $assets += @($policy, $policySig)
 }
 & "$PSScriptRoot\publish.ps1" -Message "Release $Version"
 # publish.ps1 fails without stopping this script (main moved while we built): never tag a commit main does not have
@@ -76,16 +84,20 @@ if ($Notes) {
 }
 else { gh release create $Version @assets --repo HuhDept/WinRust --title "WinRust $Version" --generate-notes }
 if ($LASTEXITCODE) { throw "gh release create failed (the tag $Version is already pushed: rerun only this step)" }
-# Scoop bucket (bucket/winrust.json): update version and arch entries in place to preserve other manifest fields
-$bucket = "$root\bucket\winrust.json"
-$scoop = [IO.File]::ReadAllText($bucket) | ConvertFrom-Json
-$scoop.version = $Version.TrimStart('v')
-$scoop.architecture.'64bit'.url = "https://github.com/HuhDept/WinRust/releases/download/$Version/WinRust.exe"
-$scoop.architecture.'64bit'.hash = $x64Hash
-$arm64Entry = [ordered]@{
-    url  = "https://github.com/HuhDept/WinRust/releases/download/$Version/WinRust-arm64.exe#/WinRust.exe"
-    hash = $arm64Hash
+# Scoop bucket (bucket/winrust.json): only promote full unrevoked 100% rollouts to Scoop.
+if ($Rollout -eq 100 -and ($Revoke -notcontains $Version)) {
+    $bucket = "$root\bucket\winrust.json"
+    $scoop = [IO.File]::ReadAllText($bucket) | ConvertFrom-Json
+    $scoop.version = $Version.TrimStart('v')
+    $scoop.architecture.'64bit'.url = "https://github.com/HuhDept/WinRust/releases/download/$Version/WinRust.exe"
+    $scoop.architecture.'64bit'.hash = $x64Hash
+    $arm64Entry = [ordered]@{
+        url  = "https://github.com/HuhDept/WinRust/releases/download/$Version/WinRust-arm64.exe#/WinRust.exe"
+        hash = $arm64Hash
+    }
+    $scoop.architecture | Add-Member -Force -NotePropertyName 'arm64' -NotePropertyValue $arm64Entry
+    [IO.File]::WriteAllText($bucket, (($scoop | ConvertTo-Json -Depth 4) -replace "`r`n", "`n") + "`n", $utf8NoBom)
+    & "$PSScriptRoot\publish.ps1" -Message "Scoop: $Version"
+} else {
+    Write-Host "Skipping Scoop bucket update for partial/halted/self-revoked release (Rollout=$Rollout)."
 }
-$scoop.architecture | Add-Member -Force -NotePropertyName 'arm64' -NotePropertyValue $arm64Entry
-[IO.File]::WriteAllText($bucket, (($scoop | ConvertTo-Json -Depth 4) -replace "`r`n", "`n") + "`n", $utf8NoBom)
-& "$PSScriptRoot\publish.ps1" -Message "Scoop: $Version"

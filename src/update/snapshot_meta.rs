@@ -1,7 +1,7 @@
 //! Metadata parsing, formatting, and relative-path validation for previous-version snapshots.
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, fs, path::Path};
-use winrust_common::install::{BackupHealth, parse_ver};
+use winrust_common::install::{BackupHealth, owned, parse_ver};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct SnapshotEntry {
@@ -38,13 +38,14 @@ pub(super) fn is_plain_file(path: &Path) -> Result<bool, String> {
     }
 }
 
-/// Strict relative `.exe` path under Program Files (`<folder>\<file>.exe`), rejecting traversal, drive letters, and slashes.
+/// Strict relative `.exe` path under Program Files (`<folder>\<file>.exe`), matching `targets()` layout.
+/// Rejects traversal, deeper nesting, drive letters, and forward slashes.
 pub(crate) fn validate_rel_exe_path(rel: &str) -> bool {
     if rel.is_empty() || rel != rel.trim() || rel.contains(['/', ':', '\r', '\n', '\0']) || rel.starts_with('\\') {
         return false;
     }
     let parts: Vec<&str> = rel.split('\\').collect();
-    if parts.len() < 2 {
+    if parts.len() != 2 {
         return false;
     }
     for part in &parts {
@@ -55,7 +56,7 @@ pub(crate) fn validate_rel_exe_path(rel: &str) -> bool {
             return false;
         }
     }
-    parts.last().is_some_and(|n| n.to_ascii_lowercase().ends_with(".exe"))
+    parts[1].to_ascii_lowercase().ends_with(".exe")
 }
 
 fn is_sha256_hex(s: &str) -> bool {
@@ -69,6 +70,73 @@ pub(super) fn norm_ver(v: &str) -> Option<String> {
         Some(rest) => format!("v{rest}"),
         None => format!("v{t}"),
     })
+}
+
+fn positive_decimal(s: &str) -> bool {
+    !s.is_empty() && !s.starts_with('0') && s.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// True for abandoned temporary snapshot directories (`previous.staging-<pid>`, `previous.old-<pid>`, `previous.done-<pid>`).
+pub(crate) fn is_temp_snapshot_dir(name: &str) -> bool {
+    for prefix in ["previous.staging-", "previous.old-", "previous.done-"] {
+        if let Some(pid) = name.strip_prefix(prefix) {
+            return positive_decimal(pid) && pid.parse::<u32>().is_ok();
+        }
+    }
+    false
+}
+
+/// Verifies `root` and every directory component between `root` and `dir` is a plain non-reparse directory,
+/// creating missing components one level at a time only when `create_missing` is true.
+pub(super) fn check_plain_ancestors(root: &Path, dir: &Path, create_missing: bool) -> Result<(), String> {
+    if !owned::plain_dir(root)? {
+        return Err(format!("{}: not a plain directory", root.display()));
+    }
+    let rel = dir.strip_prefix(root).map_err(|_| format!("{} is outside {}", dir.display(), root.display()))?;
+    let mut cur = root.to_path_buf();
+    for comp in rel.components() {
+        let std::path::Component::Normal(part) = comp else {
+            return Err(format!("{}: invalid path component", dir.display()));
+        };
+        cur.push(part);
+        if !owned::plain_dir(&cur)? {
+            if !create_missing {
+                return Err(format!("{}: directory missing", cur.display()));
+            }
+            fs::create_dir(&cur).map_err(|e| format!("{}: {e}", cur.display()))?;
+            if !owned::plain_dir(&cur)? {
+                return Err(format!("{}: not a plain directory", cur.display()));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Verifies every file and optional `dev-build.txt` in `dir` matches `rec`'s recorded SHA-256 digests.
+pub(super) fn verify_snapshot_files(dir: &Path, rec: &SnapshotRecord) -> Result<(), String> {
+    let files_dir = dir.join("files");
+    if !owned::plain_dir(&files_dir)? {
+        return Err("backup files folder is missing or invalid".into());
+    }
+    for entry in &rec.entries {
+        let src = files_dir.join(format!("{}.exe", entry.idx));
+        if !is_plain_file(&src)? {
+            return Err(format!("backup file missing: {}", entry.rel_path));
+        }
+        if !sha256_file(&src)?.eq_ignore_ascii_case(&entry.sha256) {
+            return Err(format!("backup integrity mismatch: {}", entry.rel_path));
+        }
+    }
+    if let Some(expected) = &rec.dev_build_sha {
+        let dev_backup = dir.join("dev-build.txt");
+        if !is_plain_file(&dev_backup)? {
+            return Err("backup dev-build.txt is missing".into());
+        }
+        if !sha256_file(&dev_backup)?.eq_ignore_ascii_case(expected) {
+            return Err("backup dev-build.txt integrity mismatch".into());
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn format_snapshot_meta(rec: &SnapshotRecord) -> String {

@@ -19,11 +19,24 @@ fn managed_program_files_targets() -> Vec<PathBuf> {
         .collect()
 }
 
+/// Removes any stored `%ProgramFiles%\WinRust\previous` backup (e.g. after dev/manual installs or when `from_version` is revoked).
+pub(super) fn clear_previous_backup() {
+    if let Err(e) = snapshot::clear_snapshot_in(&home()) {
+        log(&format!("autoupdate: clear previous backup: {e}"));
+    }
+}
+
 /// Captures a verified snapshot of currently installed binaries into `%ProgramFiles%\WinRust\previous`
 /// right before the first file of `to_version` is swapped into place.
+/// Skips snapshotting (and clears any existing backup) when `from_version` is listed in `revoked.txt`.
 pub(super) fn snapshot_before_update(to_version: &str) -> Result<(), String> {
     let from_version = tracked_version();
-    let has_shell = bar_dir().join("topbar.exe").is_file() || rx_dir().join("rs-shell.exe").is_file();
+    if i18n::install::is_version_in_list(&from_version, &i18n::install::read_revoked_versions()) {
+        clear_previous_backup();
+        log(&format!("autoupdate: skipped backup of revoked version {from_version}"));
+        return Ok(());
+    }
+    let has_shell = bar_dir().join("topbar.exe").is_file();
     let initial = if has_shell { BackupHealth::Pending } else { BackupHealth::Verified };
     let info = snapshot::capture_snapshot_in(
         &home(),
@@ -41,6 +54,14 @@ pub(super) fn snapshot_before_update(to_version: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn now_filetime_100ns() -> u64 {
+    const WINDOWS_EPOCH_DIFF_100NS: u64 = 116_444_736_000_000_000;
+    let unix_100ns = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| (d.as_nanos() / 100) as u64);
+    unix_100ns.saturating_add(WINDOWS_EPOCH_DIFF_100NS)
+}
+
 fn fresh_topbar_pids() -> Vec<u32> {
     use std::os::windows::fs::MetadataExt;
     let path = bar_dir().join("topbar.exe");
@@ -50,13 +71,30 @@ fn fresh_topbar_pids() -> Vec<u32> {
     health::fresh_target_pids(&procs, &target, mtime, i18n::install::is_running_stale)
 }
 
-/// Marks a pending post-update snapshot as verified once a fresh non-stale `topbar.exe` is observed running.
+fn aged_fresh_topbar_pids() -> Vec<u32> {
+    use std::os::windows::fs::MetadataExt;
+    let path = bar_dir().join("topbar.exe");
+    let target = path.to_string_lossy().to_lowercase();
+    let mtime = fs::metadata(&path).ok().map(|m| m.last_write_time());
+    let procs = i18n::install::running_exe_snapshot();
+    health::fresh_target_pids_aged(
+        &procs,
+        &target,
+        mtime,
+        now_filetime_100ns(),
+        health::WATCH_MIN_AGE_100NS,
+        i18n::install::is_running_stale,
+    )
+}
+
+/// Marks a pending post-update snapshot as verified once a fresh non-stale `topbar.exe` has been continuously
+/// alive for at least 5 seconds (zero sleep cost, rejects brand-new crash-looping PIDs).
 pub(super) fn check_pending_health_on_watch() {
     let Some(info) = i18n::install::previous_backup_info() else { return };
     if info.health != BackupHealth::Pending {
         return;
     }
-    if !fresh_topbar_pids().is_empty() {
+    if !aged_fresh_topbar_pids().is_empty() {
         let _ = snapshot::set_snapshot_health_in(&home(), BackupHealth::Verified);
         let _ = i18n::install::clear_blocked_version_in(&home());
         log(&format!("autoupdate: marked {} shell health verified", info.to_version));
@@ -73,11 +111,16 @@ fn acquire_lock_retry() -> Option<UpdateLock> {
     None
 }
 
+pub(super) fn has_topbar_scheduled_task() -> bool {
+    crate::task::launches("topbar", &bar_dir().join("topbar.exe"))
+}
+
 fn restart_topbar_after_restore() {
-    match i18n::install::restart_stale_topbar(|t| crate::task::run(t).is_ok()) {
+    let has_task = has_topbar_scheduled_task();
+    match i18n::install::restart_stale_topbar_if(has_task, |t| crate::task::run(t).is_ok()) {
         Some(true) => {}
         Some(false) => log("autoupdate restore: topbar stopped, its task did not start it"),
-        None if bar_dir().join("topbar.exe").is_file() && fresh_topbar_pids().is_empty() => {
+        None if has_task && bar_dir().join("topbar.exe").is_file() && fresh_topbar_pids().is_empty() => {
             if let Err(e) = crate::task::run("topbar") {
                 log(&format!("autoupdate restore: could not start topbar task: {e}"));
             }
@@ -95,7 +138,7 @@ fn restore_previous_locked(block_reason: &str, ensure_topbar_running: bool) -> R
     crate::install::repair_tm_debugger();
     if ensure_topbar_running {
         restart_topbar_after_restore();
-    } else if i18n::install::restart_stale_topbar(|t| crate::task::run(t).is_ok()) == Some(false) {
+    } else if i18n::install::restart_stale_topbar_if(has_topbar_scheduled_task(), |t| crate::task::run(t).is_ok()) == Some(false) {
         log("autoupdate restore: topbar stopped, its task did not start it");
     }
     Ok(rep)
@@ -108,14 +151,14 @@ pub(super) fn verify_post_update_shell_or_restore(
     topbar_restarted: Option<bool>,
     held_lock: Option<UpdateLock>,
 ) -> Result<(), String> {
-    let Some(info) = i18n::install::previous_backup_info() else {
+    let Some(info) = i18n::install::previous_backup_info_raw_in(&home()) else {
         return Ok(());
     };
-    if info.health != BackupHealth::Pending {
+    if info.health != BackupHealth::Pending || i18n::install::installed_dev_build_in(&home()).is_some() {
         return Ok(());
     }
     let Some(task_started) = topbar_restarted else {
-        if !fresh_topbar_pids().is_empty() {
+        if !aged_fresh_topbar_pids().is_empty() {
             let _ = snapshot::set_snapshot_health_in(&home(), BackupHealth::Verified);
             let _ = i18n::install::clear_blocked_version_in(&home());
         }

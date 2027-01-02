@@ -296,3 +296,4 @@
 "common_lib.update_mode_notify" = "安装前通知"
 "common_lib.update_mode_auto" = "自动安装"
 "common_lib.update_mode_off" = "关闭"
+"common_lib.release_paused_or_revoked" = "版本 {v} 已暂停或撤回"
