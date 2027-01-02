@@ -24,6 +24,10 @@ fn bar(content_h: Option<i32>) -> Option<(Bar, i32)> {
     let (top, view, max, page, right) = if crate::start_win7() {
         let view = win7::rows_avail(h);
         (win7::TOP_MARGIN, view, win7_max_scroll(), view, win7::list_end())
+    } else if crate::start_metro() {
+        let top = metro::viewport_top(w, metro::hit::search_active());
+        let view = (metro::viewport_bottom(w, h) - top).max(0);
+        (top, view, metro::metro_max_scroll(w, h), view, w)
     } else if crate::start_mac() {
         let st = start_step();
         let right = if links_on() { list_right(w) + 3 } else { w }; // up to the line before the links

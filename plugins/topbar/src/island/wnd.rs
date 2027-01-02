@@ -303,6 +303,7 @@ pub(crate) unsafe fn wake() {
 
 /// Another app may have put itself in the top band: take the top again (no move, no size, no activation).
 pub(super) unsafe fn retop(h: HWND) {
+    if crate::fly::metro_fullscreen_open() { return; }
     if ST.with_borrow(|s| s.shown) {
         screens::each(h, |h, _| {
             SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);

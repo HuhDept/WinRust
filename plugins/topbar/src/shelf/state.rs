@@ -128,6 +128,7 @@ pub(super) unsafe fn fade_step(key: isize) {
 
 /// Another app may have put itself over the notch: on top again (no move, no size, no activation).
 pub(crate) unsafe fn retop() {
+    if crate::fly::metro_fullscreen_open() { return; }
     ST.with_borrow(|all| {
         for s in all.values().filter(|s| s.shown) {
             SetWindowPos(s.hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);

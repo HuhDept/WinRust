@@ -192,6 +192,23 @@ pub(super) fn over_bar_x(k: Kind, (left, right): (i32, i32), w: i32, start_left:
     }
 }
 
+/// Physical `(x, y, w, h)` and logical `(lw, lh)` geometry for fullscreen Metro Start on `monitor` (`rcMonitor`),
+/// covering the entire monitor including the taskbar strip.
+pub(super) fn metro_full_geometry(monitor: [i32; 4], scale: f32) -> (i32, i32, i32, i32, i32, i32) {
+    let [ml, mt, mr, mb] = monitor;
+    let sw = (mr - ml).max(1);
+    let sh = (mb - mt).max(1);
+    let s = if scale > 0.0 { scale } else { 1.0 };
+    let lw = ((sw as f32 / s).round() as i32).max(metro::METRO_W);
+    let lh = ((sh as f32 / s).round() as i32).max(metro::METRO_MIN_H);
+    (ml, mt, sw, sh, lw, lh)
+}
+
+/// Whether settling flyout `k` should assert `HWND_TOPMOST` (fullscreen Metro Start must sit above every taskbar).
+pub(super) fn settle_asserts_topmost(k: Kind, metro_full: bool) -> bool {
+    k == Kind::Start && metro_full
+}
+
 pub(super) unsafe fn place_at_bar(k: Kind, bar_hwnd: HWND, bar: RECT, top: bool) {
     let mut mi: MONITORINFO = zeroed();
     mi.cbSize = size_of::<MONITORINFO>() as u32;
@@ -201,6 +218,16 @@ pub(super) unsafe fn place_at_bar(k: Kind, bar_hwnd: HWND, bar: RECT, top: bool)
     let br = [bar.left, bar.top, bar.right, bar.bottom];
     // Start's height comes from the room on this monitor, not on the main one (a taller monitor showed fewer rows)
     BAR_ROOM.set(mon.map_or(0, |m| crate::second::panel_room(m, br, sc(16), edge)));
+    if k == Kind::Start && crate::start_metro_full()
+        && let Some(m) = mon
+    {
+        let (ml, mt, sw, sh, lw, lh) = metro_full_geometry(m, SCALE.get());
+        metro::set_screen_logical(lw, lh);
+        FIN.set((ml, mt));
+        FIN_TOP.set(true);
+        settle(k, ml, mt, sw, sh);
+        return;
+    }
     let (w, h) = (sc(size(k).0), sc(size(k).1));
     // not `opens_at_left`: these bars keep Start with the other buttons when the main one has it alone in the corner
     let start_left = crate::mac_dock() || i18n::style::align_left();
@@ -211,16 +238,28 @@ pub(super) unsafe fn place_at_bar(k: Kind, bar_hwnd: HWND, bar: RECT, top: bool)
     settle(k, x, y, w, h);
 }
 
+/// Disables Windows 11 DWM rounded corners and outer border when fullscreen Metro Start is shown,
+/// so the window covers every physical pixel of the monitor without gaps or rims.
+pub(super) unsafe fn apply_metro_full_dwm(hw: HWND) {
+    let square: i32 = 1; // DWMWCP_DONOTROUND
+    let _ = windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute(hw, 33, &square as *const i32 as _, 4);
+    let none: u32 = 0xFFFF_FFFE; // DWMWA_COLOR_NONE
+    let _ = windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute(hw, 34, &none as *const u32 as _, 4);
+}
+
 /// The open panel's window at its place (x, y) on another monitor, in that monitor's size.
 pub(super) unsafe fn settle(k: Kind, x: i32, y: i32, w: i32, h: i32) {
     let hw = FH.get();
     let glass = fly_glass(k); // no slide-in, and the glass has its own corners
-    let rise = if glass { 0 } else { ((1.0 - opening_opacity(now_ms())) * sc(14) as f32) as i32 }; // where the slide-in is now
-    SetWindowPos(hw, null_mut(), x, y + rise, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+    let full = settle_asserts_topmost(k, crate::start_metro_full());
+    let rise = if glass || full { 0 } else { ((1.0 - opening_opacity(now_ms())) * sc(14) as f32) as i32 }; // where the slide-in is now
+    let (after, z) = if full { (HWND_TOPMOST, 0) } else { (null_mut(), SWP_NOZORDER) };
+    SetWindowPos(hw, after, x, y + rise, w, h, z | SWP_NOACTIVATE);
     if !glass {
-        let rgn = if k == Kind::Start && crate::start_win7() { start_region(w, h) } else { CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(winrust_common::style::MENU_CORNER_D), rr(winrust_common::style::MENU_CORNER_D)) };
+        let rgn = if k == Kind::Start && crate::start_win7() { start_region(w, h) } else if k == Kind::Start && crate::start_metro() { CreateRectRgn(0, 0, w, h) } else { CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(winrust_common::style::MENU_CORNER_D), rr(winrust_common::style::MENU_CORNER_D)) };
         SetWindowRgn(hw, rgn, 1);
     }
+    if full { apply_metro_full_dwm(hw); }
     InvalidateRect(hw, null(), 0);
 }
 
@@ -269,7 +308,25 @@ pub(super) fn wifi_resize_deferred(now: u64, until: u64) -> bool {
 
 /// Preserve the monitor and the edge the flyout was attached to, including during its slide-in.
 pub(super) unsafe fn resize_state_panel(hw: HWND, k: Kind) {
-    let (w, h) = (sc(size(k).0), sc(size(k).1));
+    let full = settle_asserts_topmost(k, crate::start_metro_full());
+    let (w, h) = if full {
+        let mut mi: MONITORINFO = zeroed();
+        mi.cbSize = size_of::<MONITORINFO>() as u32;
+        if GetMonitorInfoW(MonitorFromWindow(hw, MONITOR_DEFAULTTONEAREST), &mut mi) != 0 {
+            let (ml, mt, sw, sh, lw, lh) = metro_full_geometry(
+                [mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right, mi.rcMonitor.bottom],
+                SCALE.get(),
+            );
+            metro::set_screen_logical(lw, lh);
+            FIN.set((ml, mt));
+            FIN_TOP.set(true);
+            (sw, sh)
+        } else {
+            (sc(size(k).0), sc(size(k).1))
+        }
+    } else {
+        (sc(size(k).0), sc(size(k).1))
+    };
     let mut r: RECT = zeroed();
     if GetClientRect(hw, &mut r) == 0 || (r.right, r.bottom) == (w, h) { return; }
     if k == Kind::Wifi {
@@ -292,11 +349,14 @@ pub(super) unsafe fn resize_state_panel(hw: HWND, k: Kind) {
     FIN.set((x, y));
     // the glass does not rise as it fades in, and cuts its own corners (liquid.rs)
     let glass = fly_glass(k);
-    let offset = if glass || !winrust_common::motion::enabled() { 0 } else { ((1.0 - opening_opacity(now_ms())) * sc(14) as f32) as i32 };
-    SetWindowPos(hw, null_mut(), x, y + offset, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
+    let offset = if glass || full || !winrust_common::motion::enabled() { 0 } else { ((1.0 - opening_opacity(now_ms())) * sc(14) as f32) as i32 };
+    let (after, z) = if full { (HWND_TOPMOST, 0) } else { (null_mut(), SWP_NOZORDER) };
+    SetWindowPos(hw, after, x, y + offset, w, h, z | SWP_NOACTIVATE);
     if !glass {
-        SetWindowRgn(hw, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(winrust_common::style::MENU_CORNER_D), rr(winrust_common::style::MENU_CORNER_D)), 1);
+        let rgn = if k == Kind::Start && crate::start_metro() { CreateRectRgn(0, 0, w, h) } else { CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(winrust_common::style::MENU_CORNER_D), rr(winrust_common::style::MENU_CORNER_D)) };
+        SetWindowRgn(hw, rgn, 1);
     }
+    if full { apply_metro_full_dwm(hw); }
 }
 
 pub(super) unsafe fn begin_state_reads(hw: HWND, k: Kind) {
@@ -334,4 +394,31 @@ pub(super) fn flyout_x(k: Kind, w: i32, sw: i32, bar_x: i32, bar_w: i32, start_l
 /// Top of Start beside a side bar: level with the Start button at `button`, but whole on the monitor (`top`..`bottom`).
 pub(super) fn side_start_y(button: i32, h: i32, top: i32, bottom: i32, margin: i32) -> i32 {
     button.min(bottom - h - margin).max(top + margin)
+}
+
+#[cfg(test)]
+mod metro_full_tests {
+    use super::{metro_full_geometry, settle_asserts_topmost};
+    use crate::fly::{Kind, metro};
+
+    #[test]
+    fn metro_fullscreen_covers_full_monitor_including_taskbar_area() {
+        // Primary 1080p monitor at 100% DPI: full rcMonitor (not rcWork cropped by a 48 px taskbar).
+        assert_eq!(metro_full_geometry([0, 0, 1920, 1080], 1.0), (0, 0, 1920, 1080, 1920, 1080));
+        // 150% DPI scaling: physical size stays full monitor, logical size divides by scale.
+        assert_eq!(metro_full_geometry([0, 0, 1920, 1080], 1.5), (0, 0, 1920, 1080, 1280, 720));
+        // Secondary monitors (left of primary with negative X, and right of primary).
+        assert_eq!(metro_full_geometry([-1920, 0, 0, 1080], 1.0), (-1920, 0, 1920, 1080, 1920, 1080));
+        assert_eq!(metro_full_geometry([1920, 120, 4480, 1560], 1.25), (1920, 120, 2560, 1440, 2048, 1152));
+        // Very high DPI / small monitor clamps logical dimensions to Metro minimums.
+        assert_eq!(metro_full_geometry([0, 0, 800, 600], 2.0), (0, 0, 800, 600, metro::METRO_W, metro::METRO_MIN_H));
+    }
+
+    #[test]
+    fn only_fullscreen_metro_start_asserts_topmost_on_settle() {
+        assert!(settle_asserts_topmost(Kind::Start, true));
+        assert!(!settle_asserts_topmost(Kind::Start, false));
+        assert!(!settle_asserts_topmost(Kind::Menu, true));
+        assert!(!settle_asserts_topmost(Kind::Cal, true));
+    }
 }

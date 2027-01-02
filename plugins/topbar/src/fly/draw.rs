@@ -7,6 +7,8 @@ mod mac;
 use mac::*;
 pub(crate) mod win7;
 pub(crate) use win7::*;
+pub(crate) mod metro;
+use metro::paint_start_metro;
 use super::*;
 
 /// A raised rounded surface: a hairline edge (a soft shadow on the light style) around `base`.
@@ -162,10 +164,11 @@ pub(super) unsafe fn paint(hw: HWND, k: Kind) {
 unsafe fn paint_panel(hw: HWND, k: Kind, canvas: &mut crate::surface::Surface, cr: RECT, glass: bool) {
     let (dc, bits) = (canvas.dc, canvas.bits);
     let win7_start = k == Kind::Start && crate::start_win7();
+    let metro_start = k == Kind::Start && crate::start_metro();
     let _pb = crate::liquid::Span::new("  p-base");
     if glass {
         crate::liquid::base(hw, bits, cr.right, cr.bottom, glass_radius(k), crate::liquid::Mat::Panel, false);
-    } else {
+    } else if !metro_start {
         let d = rr(winrust_common::style::MENU_CORNER_D);
         fill(dc, cr, if style().light() { mix(pal().bg, pal().dim, 0.3) } else { mix(pal().bg, pal().text, 0.12) }, d);
         fill(dc, inset(cr, 1), pal().bg, d);
@@ -204,6 +207,7 @@ unsafe fn paint_panel(hw: HWND, k: Kind, canvas: &mut crate::surface::Surface, c
         Kind::Menu => paint_menu(dc, k, w, f_txt, f_small, f_glyph, f_title, f_semi, f_gs),
         Kind::Tools => paint_tools(dc, w, h, f_glyph),
         Kind::Start if win7_start => paint_start_win7(dc, k, w, h, f_txt, f_small, f_glyph, f_semi, f_title),
+        Kind::Start if metro_start => paint_start_metro(dc, k, w, h, f_txt, f_small, f_glyph, f_semi, f_title, font(face, if crate::start_metro_full() { 42 } else { 30 }, 300)),
         Kind::Start if crate::start_mac() => mac_start(dc, w, h, &hot, [f_txt, f_small, f_glyph, f_gs, f_semi]),
         Kind::Start => paint_start(dc, k, w, h, f_txt, f_small, f_glyph, f_semi, f_title, f_label),
     }
