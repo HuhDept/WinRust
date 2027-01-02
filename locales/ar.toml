@@ -333,7 +333,6 @@
 "debloat.wap_push_message_routing_telemetry" = "توجيه رسائل WAP الفورية (مساعد بيانات تتبع الاستخدام)"
 "debloat.downloaded_maps" = "الخرائط التي تم تنزيلها"
 "debloat.retail_demo_mode" = "وضع العرض التجريبي للبيع بالتجزئة"
-"debloat.windows_error_reporting" = "الإبلاغ عن أخطاء Windows"
 "debloat.fax" = "الفاكس"
 "debloat.diagnostic_policy_service_troubleshooters" = "خدمة نهج التشخيص (مستكشفات الأخطاء ومصلحاتها)"
 "debloat.diagnostic_service_host_needs_dps" = "مضيف خدمة التشخيص (يحتاج DPS)"

@@ -254,7 +254,6 @@
 "debloat.wap_push_message_routing_telemetry" = "WAP push ileti yönlendirme (telemetri yardımcısı)"
 "debloat.downloaded_maps" = "indirilen haritalar"
 "debloat.retail_demo_mode" = "perakende demo modu"
-"debloat.windows_error_reporting" = "Windows Hata Raporlama"
 "debloat.fax" = "Faks"
 "debloat.diagnostic_policy_service_troubleshooters" = "Tanılama İlkesi Hizmeti (sorun gidericiler)"
 "debloat.diagnostic_service_host_needs_dps" = "tanılama hizmeti ana bilgisayarı (DPS gerekir)"

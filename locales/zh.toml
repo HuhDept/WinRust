@@ -354,7 +354,6 @@
 "debloat.wap_push_message_routing_telemetry" = "WAP 推送消息路由（遥测辅助服务）"
 "debloat.downloaded_maps" = "已下载的地图"
 "debloat.retail_demo_mode" = "零售演示模式"
-"debloat.windows_error_reporting" = "Windows 错误报告"
 "debloat.fax" = "传真"
 "debloat.diagnostic_policy_service_troubleshooters" = "诊断策略服务（疑难解答）"
 "debloat.diagnostic_service_host_needs_dps" = "诊断服务主机（需要 DPS）"

@@ -7,7 +7,6 @@ pub(crate) fn services() -> Vec<(&'static str, &'static str)> {
         ("dmwappushservice", tr!("debloat.wap_push_message_routing_telemetry")),
         ("MapsBroker", tr!("debloat.downloaded_maps")),
         ("RetailDemo", tr!("debloat.retail_demo_mode")),
-        ("WerSvc", tr!("debloat.windows_error_reporting")),
         ("Fax", tr!("debloat.fax")),
         ("DPS", tr!("debloat.diagnostic_policy_service_troubleshooters")),
         ("WdiServiceHost", tr!("debloat.diagnostic_service_host_needs_dps")),

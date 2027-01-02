@@ -259,7 +259,6 @@
 "debloat.wap_push_message_routing_telemetry" = "WAP プッシュ メッセージのルーティング (テレメトリの補助)"
 "debloat.downloaded_maps" = "ダウンロードした地図"
 "debloat.retail_demo_mode" = "小売店デモ モード"
-"debloat.windows_error_reporting" = "Windows エラー報告"
 "debloat.fax" = "FAX"
 "debloat.diagnostic_policy_service_troubleshooters" = "診断ポリシー サービス (トラブルシューティング)"
 "debloat.diagnostic_service_host_needs_dps" = "診断サービス ホスト (DPS が必要)"

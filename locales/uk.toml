@@ -375,7 +375,6 @@
 "debloat.wap_push_message_routing_telemetry" = "Маршрутизація push-повідомлень WAP (помічник телеметрії)"
 "debloat.downloaded_maps" = "завантажені мапи"
 "debloat.retail_demo_mode" = "режим демонстрації в магазині"
-"debloat.windows_error_reporting" = "Звіти про помилки Windows"
 "debloat.fax" = "Факс"
 "debloat.diagnostic_policy_service_troubleshooters" = "Служба політики діагностики (засоби виправлення неполадок)"
 "debloat.diagnostic_service_host_needs_dps" = "вузол служби діагностики (потрібна DPS)"

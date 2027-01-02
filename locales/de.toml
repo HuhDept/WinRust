@@ -364,7 +364,6 @@
 "debloat.wap_push_message_routing_telemetry" = "WAP-Push-Nachrichtenrouting (Telemetrie-Helfer)"
 "debloat.downloaded_maps" = "heruntergeladene Karten"
 "debloat.retail_demo_mode" = "Einzelhandels-Demomodus"
-"debloat.windows_error_reporting" = "Windows-Fehlerberichterstattung"
 "debloat.diagnostic_policy_service_troubleshooters" = "Diagnoserichtliniendienst (Problembehandlungen)"
 "debloat.diagnostic_service_host_needs_dps" = "Diagnosedienst-Host (benötigt DPS)"
 "debloat.diagnostic_system_host_needs_dps" = "Diagnosesystem-Host (benötigt DPS)"
