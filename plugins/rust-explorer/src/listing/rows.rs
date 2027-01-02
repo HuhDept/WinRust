@@ -175,6 +175,7 @@ fn read_sorted(dir: &PathBuf, (col, asc): (usize, bool), complete: bool) -> Resu
     // fixed order, separate from the desktop's own rows; desk_sys gathers them from Windows' desktop-icon settings.
     let mut rows = vec![];
     for (n, d) in dirs.iter().enumerate() {
+        let _placeholders = crate::availability::expose_placeholders();
         let rd = match exact::read_dir(d) {
             Ok(rd) => rd,
             Err(e) if n == 0 => return Err(e.raw_os_error()),

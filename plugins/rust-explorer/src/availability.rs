@@ -16,6 +16,42 @@ use std::{fs, os::windows::{fs::OpenOptionsExt, io::AsRawHandle}, path::Path};
 use winrust_common::tr;
 use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_NO_RECALL, FILE_FLAG_OPEN_REPARSE_POINT};
 
+// Only the directory reader should see Cloud Files tags. Changing the process
+// mode would also change reparse-point handling in copy and delete operations.
+type SetMode = unsafe extern "system" fn(i8) -> i8;
+
+fn placeholder_mode() -> Option<SetMode> {
+    use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+    static SET: std::sync::OnceLock<Option<SetMode>> = std::sync::OnceLock::new();
+    *SET.get_or_init(|| unsafe {
+        let dll = GetModuleHandleW(windows_sys::w!("ntdll.dll"));
+        if dll.is_null() { return None; }
+        let proc = GetProcAddress(dll, c"RtlSetThreadPlaceholderCompatibilityMode".as_ptr().cast())?;
+        Some(std::mem::transmute::<unsafe extern "system" fn() -> isize, SetMode>(proc))
+    })
+}
+
+pub(crate) struct PlaceholderScope {
+    set: SetMode,
+    previous: i8,
+    // Restore on the same thread, even on an early return.
+    _thread: std::marker::PhantomData<*mut ()>,
+}
+
+impl Drop for PlaceholderScope {
+    fn drop(&mut self) {
+        unsafe { (self.set)(self.previous); }
+    }
+}
+
+#[must_use]
+pub(crate) fn expose_placeholders() -> Option<PlaceholderScope> {
+    let set = placeholder_mode()?;
+    let previous = unsafe { set(2) }; // PHCM_EXPOSE_PLACEHOLDERS
+    if previous < 0 { return None; }
+    Some(PlaceholderScope { set, previous, _thread: std::marker::PhantomData })
+}
+
 /// `FSCTL_GET_REPARSE_POINT`: read the reparse tag of a link without following it or hydrating a cloud file.
 const FSCTL_GET_REPARSE_POINT: u32 = 0x0009_00A8;
 const IO_REPARSE_TAG_CLOUD: u32 = 0x9000_001A;
@@ -103,6 +139,20 @@ pub(crate) fn text(st: u8) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn listing_restores_disguised_placeholders() {
+        let Some(set) = placeholder_mode() else { return };
+        let old = unsafe { set(1) };
+        assert!(old >= 0);
+        let _restore = PlaceholderScope { set, previous: old, _thread: std::marker::PhantomData };
+        {
+            let _scope = expose_placeholders().unwrap();
+            assert_eq!(unsafe { set(2) }, 2);
+        }
+        assert_eq!(unsafe { set(1) }, 1);
+    }
+
     use winrust_common::{lang, Lang};
 
     #[test]
