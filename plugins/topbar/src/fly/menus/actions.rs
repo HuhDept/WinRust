@@ -66,28 +66,51 @@ pub(in crate::fly) unsafe fn app_menu_path(hw: HWND, path: &str, x: i32, y: i32)
     app_menu_path_inner(hw, path, None, x, y);
 }
 
-unsafe fn app_menu_path_inner(hw: HWND, path: &str, app_idx: Option<usize>, x: i32, y: i32) {
+// Use the same validated Start app paths as dragging a shortcut out of Start.
+fn taskbar_pin_payload(path: &str) -> Option<start_drag::Payload> {
+    start_drag::payload(path, std::path::Path::is_file)
+}
+
+unsafe fn start_app_popup(path: &str, admin: bool, pin_label: &str, removable: bool) -> HMENU {
     let m = CreatePopupMenu();
-    if m.is_null() {
-        return;
-    }
+    if m.is_null() { return m; }
     let file = !path.starts_with("shell:");
-    let admin = safe_admin_target(path).and_then(|(w, s)| admin::Launcher::for_app(w, &s));
-    let pin_label = if start_pinned(path) { tr!("topbar.remove_from_start") } else { tr!("topbar.add_to_start") };
+    let can_pin = taskbar_pin_payload(path).is_some();
     let menu = [
         (1, tr!("topbar.open")),
         (2, admin_label()),
         (3, tr!("topbar.open_file_location")),
         (4, pin_label),
+        (6, tr!("topbar.pin_to_the_bar")),
         (5, uninstall::label()),
     ];
-    let removable = uninstall::removable(path);
     for (id, label) in menu {
-        if (file || id != 3) && (removable || id != 5) {
-            let flags = if id == 2 && admin.is_none() { MF_GRAYED } else { MF_STRING };
+        if (file || id != 3) && (removable || id != 5) && (can_pin || id != 6) {
+            let flags = if id == 2 && !admin { MF_GRAYED } else { MF_STRING };
             AppendMenuW(m, flags, id, wide(label).as_ptr());
         }
     }
+    m
+}
+
+// This only adds a pin; the existing pin helpers handle duplicate apps and preserve shortcut arguments.
+unsafe fn pin_start_app_to_bar(path: &str) {
+    match taskbar_pin_payload(path) {
+        Some(start_drag::Payload::Link | start_drag::Payload::File) => crate::pins::pin_exe(path, ""),
+        Some(start_drag::Payload::AppsFolder) => {
+            if let Some(id) = strip_apps_folder_prefix(path) {
+                crate::pins::pin_store_app(id);
+            }
+        }
+        None => {}
+    }
+}
+
+unsafe fn app_menu_path_inner(hw: HWND, path: &str, app_idx: Option<usize>, x: i32, y: i32) {
+    let admin = safe_admin_target(path).and_then(|(w, s)| admin::Launcher::for_app(w, &s));
+    let pin_label = if start_pinned(path) { tr!("topbar.remove_from_start") } else { tr!("topbar.add_to_start") };
+    let m = start_app_popup(path, admin.is_some(), pin_label, uninstall::removable(path));
+    if m.is_null() { return; }
     let mut pt = POINT { x, y };
     ClientToScreen(hw, &mut pt);
     i18n::style::menus();
@@ -120,9 +143,36 @@ unsafe fn app_menu_path_inner(hw: HWND, path: &str, app_idx: Option<usize>, x: i
             uninstall::ask(path);
             return;
         }
+        6 => {
+            pin_start_app_to_bar(path);
+            refresh_buttons();
+        }
         _ => return,
     }
     close();
+}
+
+#[test]
+fn start_app_menu_has_taskbar_pin_only_for_supported_paths() {
+    let exe = std::env::current_exe().unwrap();
+    let real = exe.to_string_lossy();
+    for (path, expected) in [
+        (real.as_ref(), true),
+        (r"shell:AppsFolder\Package!App", true),
+        (r"shell:AppsFolder\manual.txt", false),
+        ("relative.exe", false),
+        ("group:Windows Tools", false),
+    ] {
+        unsafe {
+            let m = start_app_popup(path, false, tr!("topbar.add_to_start"), true);
+            assert!(!m.is_null());
+            let pin_present = GetMenuState(m, 6, MF_BYCOMMAND) != u32::MAX;
+            let admin_state = GetMenuState(m, 2, MF_BYCOMMAND);
+            DestroyMenu(m);
+            assert_eq!(pin_present, expected, "{path}");
+            assert_ne!(admin_state & MF_GRAYED, 0, "pinning must not enable admin");
+        }
+    }
 }
 
 pub(in crate::fly) fn output_title() -> &'static str {

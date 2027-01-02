@@ -21,9 +21,9 @@ use windows_sys::Win32::{
 };
 
 #[derive(Debug, PartialEq, Eq)]
-enum Payload { Link, File, AppsFolder }
+pub(in crate::fly) enum Payload { Link, File, AppsFolder }
 
-fn payload(path: &str, is_file: impl FnOnce(&Path) -> bool) -> Option<Payload> {
+pub(in crate::fly) fn payload(path: &str, is_file: impl FnOnce(&Path) -> bool) -> Option<Payload> {
     if path.contains('\0') {
         return None;
     }
