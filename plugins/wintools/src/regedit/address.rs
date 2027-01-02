@@ -22,7 +22,8 @@ fn root(name: &str) -> Option<&'static str> {
 fn full(typed: &str) -> Option<String> {
     let s = typed.trim().trim_matches('"').trim();
     let s = s.strip_prefix('[').and_then(|s| s.strip_suffix(']')).map(str::trim).unwrap_or(s);
-    let path = s.rsplit("::").next()?;
+    // PowerShell's provider in front of the root; a later `::` belongs to a key's name
+    let path = s.split_once("::").filter(|(p, _)| p.rsplit('\\').next().is_some_and(|p| p.eq_ignore_ascii_case("Registry"))).map_or(s, |(_, path)| path);
     let mut parts = path.split(if path.contains('\\') { '\\' } else { '/' }).filter(|p| !p.is_empty());
     let root = root(parts.next()?).or_else(|| root(parts.next()?))?;
     Some(std::iter::once(root).chain(parts).collect::<Vec<_>>().join("\\"))
@@ -127,6 +128,16 @@ unsafe extern "system" fn proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _: usi
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn colons_inside_a_key_name_stay() {
+        for (typed, path) in [
+            (r"HKEY_CURRENT_USER\Software\Perl::Module", r"HKEY_CURRENT_USER\Software\Perl::Module"),
+            (r"Registry::HKCU\Software\Perl::Module", r"HKEY_CURRENT_USER\Software\Perl::Module"),
+        ] {
+            assert_eq!(full(typed).as_deref(), Some(path), "{typed}");
+        }
+    }
 
     #[test]
     fn a_path_from_elsewhere_is_written_like_the_tree() {
