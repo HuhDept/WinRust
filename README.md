@@ -238,6 +238,16 @@ Shortcut settings (`WinRust Shortcuts` in the Start menu): view and customize gl
 </details>
 
 <details>
+<summary><b>voice-input</b> · Local TinyASR voice dictation (<code>WinRust Voice Input</code> in the Start menu)</summary>
+<br>
+
+Opt-in local speech recognition powered by TinyASR (pure Rust, Apache-2.0): a floating microphone button appears beside accessible text fields, records speech locally, and inserts text only while the original field keeps focus. Language models (75 languages) are downloaded on demand in settings to `%LOCALAPPDATA%\WinRust\VoiceInput\models` and can be switched or removed at any time.
+
+**What it changes in Windows:** Nothing, apart from the file, a Start menu shortcut, and any models you choose to download.
+
+</details>
+
+<details>
 <summary><b>debloat</b> · Off: telemetry (its scheduled tasks too), diagnostics, Copilot, Recall, Start ads, Edge in the background</summary>
 <br>
 

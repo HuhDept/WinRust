@@ -159,6 +159,7 @@ Windows Search ເປັນທາງເລືອກ: ໃນ Windows ທີ່ຕ
 | **wintools** | ບັນທຶກຂໍ້ຄວາມ (Notepad), ເຄື່ອງຄິດເລກ, Registry Editor, Event Viewer, Device Manager, Disk Management, Media Player ແລະ ການແຈ້ງເຕືອນຂອງຕົນເອງ | ປ່ຽນແທນໂປຣແກຣມເດີມຜ່ານ IFEO; ຖອນການຕິດຕັ້ງແລ້ວຈະກັບຄືນເດີມ |
 | **rust-settings** | ການຕັ້ງຄ່າທີ່ຂຽນດ້ວຍ Rust: ຈໍພາບ, ສຽງ, ພະລັງງານ, ເຄືອຂ່າຍ/Wi-Fi/VPN/Proxy/Hotspot, Bluetooth, ແອັບ, Windows Update, ລ້າງດິສກ໌, ທີມ, Topbar, ເມນູຄລິກຂວາ, ຄວາມປອດໄພ, ພາບພື້ນຫຼັງວິດີໂອ (Live wallpapers) ແລະ ອື່ນໆ | ບໍ່ປ່ຽນຫຍັງ ນອກຈາກໄຟລ໌ ແລະ ທາງລັດ. Win+I ຈະເປີດໜ້າຕ່າງນີ້ |
 | **rust-shortcuts** | ຕັ້ງຄ່າປຸ່ມລັດ (`WinRust Shortcuts` ໃນ Start) ສຳລັບ 6 ເຄື່ອງມື WinRust ພ້ອມກວດສອບປຸ່ມຊ້ຳ ແລະ ໂຫຼດຄືນທັນທີ | ບໍ່ປ່ຽນຫຍັງ ນອກຈາກໄຟລ໌, ທາງລັດ ແລະ `%APPDATA%\WinRust\shortcuts.txt` |
+| **voice-input** | ການປ້ອນດ້ວຍສຽງ TinyASR ໃນເຄື່ອງ (`WinRust Voice Input` ໃນ Start) ພ້ອມດາວໂຫຼດໂມເດວພາສາຕາມຄວາມຕ້ອງການ. | ບໍ່ປ່ຽນຫຍັງໃນລະບົບ ນອກຈາກໄຟລ໌, ທາງລັດ ແລະ ໂມເດວທີ່ເລືອກດາວໂຫຼດ. |
 | **debloat** | ປິດ telemetry, diagnostics, Copilot, Recall, ໂຄສະນາໃນ Start, Edge ເບື້ອງຫຼັງ | ບໍລິການ, scheduled tasks ແລະ registry policies; ກູ້ຄືນໄດ້. **ຜ່ານ CLI ເທົ່ານັ້ນ:** `install debloat --yes` |
 | **purge** | ລຶບແອັບສ່ວນເກີນແບບ Tiny11 (Clipchamp, News, Weather, Xbox overlays, Teams, Cortana, Widgets, Skype...) | **ກູ້ຄືນບໍ່ໄດ້ (IRREVERSIBLE).** **ຜ່ານ CLI ເທົ່ານັ້ນ:** `install purge --yes` |
 

@@ -236,6 +236,16 @@ Rust 製の設定: ディスプレイ (解像度、リフレッシュ レート)
 </details>
 
 <details>
+<summary><b>voice-input</b> · ローカル TinyASR 音声入力 (スタート メニューの <code>WinRust Voice Input</code>)</summary>
+<br>
+
+TinyASR（純粋な Rust、Apache-2.0）によるオプトインのローカル音声認識です。アクセシブルなテキスト欄の横にマイクボタンが表示され、ローカルで録音し、元の入力欄にフォーカスが残っている場合のみテキストを挿入します。言語モデル（75 言語）は設定から `%LOCALAPPDATA%\WinRust\VoiceInput\models` へオンデマンドでダウンロードでき、いつでも切り替え・削除できます。
+
+**Windows への変更:** ファイル、スタート メニューのショートカット、および選択してダウンロードしたモデル以外は変更しません。
+
+</details>
+
+<details>
 <summary><b>debloat</b> · オフにするもの: テレメトリ (タスク スケジューラのタスクを含む)、診断、Copilot、Recall、スタートの広告、バックグラウンドの Edge</summary>
 <br>
 

@@ -234,6 +234,16 @@ Windows 搜索是可选项：在精简过的 Windows 上（例如去掉 Windows 
 </details>
 
 <details>
+<summary><b>voice-input</b> · 本地 TinyASR 语音输入（开始菜单里的「WinRust Voice Input」）</summary>
+<br>
+
+基于 TinyASR（纯 Rust、Apache-2.0）的可选本地语音识别：在可访问的文本输入框旁显示悬浮麦克风按钮，本地录音，且仅在原输入框保持焦点时插入文本。语言模型（75 种语言）可在设置中按需下载到 `%LOCALAPPDATA%\WinRust\VoiceInput\models`，随时切换或删除。
+
+**对 Windows 的改动：** 仅安装程序文件、开始菜单快捷方式以及您选择下载的模型，不改动系统设置。
+
+</details>
+
+<details>
 <summary><b>debloat</b> · 关闭：遥测（包括其计划任务）、诊断、Copilot、Recall、开始菜单广告、后台 Edge</summary>
 <br>
 
