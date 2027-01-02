@@ -10,7 +10,7 @@ pub(crate) unsafe fn win_meta(w: HWND) -> (String, HICON) {
     let aumid = match win_aumid(w) {
         id if !id.is_empty() => id,
         id if is_app_frame(&exe_of(w)) => store_frame_aumid(w, "").map_or(id, |s| s.to_lowercase()),
-        id => id,
+        _ => proxy_aumid(w, pid),
     };
     let v = (aumid.clone(), win_icon(w, &aumid));
     META.with_borrow_mut(|m| {

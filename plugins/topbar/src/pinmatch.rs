@@ -1,6 +1,12 @@
 //! Which pin a window belongs to: the rule that puts a window on a pinned button, kept apart from the Win32 code so it
 //! also compiles and tests on the host (`rustc --test plugins/topbar/src/pinmatch.rs`).
 
+/// Never borrow a different process's identity or that of an ordinary owner.
+/// Defer the property store lookup until both checks pass.
+pub(crate) fn proxy_id(pid: u32, owner_pid: u32, proxy: impl FnOnce() -> bool, read: impl FnOnce() -> String) -> String {
+    if pid != 0 && pid == owner_pid && proxy() { read() } else { String::new() }
+}
+
 /// One pin of the window's executable: its index in the bar's pin list and the AppUserModelID its shortcut carries
 /// (lower-case, "" when it has none).
 pub(crate) type PinKey<'a> = (usize, &'a str);
@@ -187,6 +193,18 @@ pub(crate) fn pick_doc_pin<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_form_can_join_its_launcher_through_a_proxy_owner() {
+        let pins = [("launcher.exe", (0, "app.desktop")), ("other.exe", (1, "app.other"))];
+        let id = proxy_id(7, 7, || true, || "app.desktop".into());
+        let keys = candidates(pins.into_iter(), "client.bin", &id);
+        assert_eq!(pick_pin(&keys, &mut Vec::new(), &id), Some(0));
+        assert!(proxy_id(7, 8, || panic!(), || panic!()).is_empty());
+        assert!(proxy_id(0, 0, || panic!(), || panic!()).is_empty());
+        assert!(proxy_id(7, 7, || false, || panic!()).is_empty());
+        assert!(proxy_id(7, 7, || true, String::new).is_empty());
+    }
 
     /// Two web apps of one browser, neither pin carrying an AppUserModelID: each window must get a button of its own
     /// instead of both collapsing into the first pin (#508).

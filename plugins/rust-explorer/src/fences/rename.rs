@@ -6,13 +6,13 @@ use super::*;
 pub(crate) unsafe fn open_tab_edit(h: HWND, i: usize) {
     unsafe {
     close_tab_edit(true); // one box at a time: confirm whatever is open
-    let Some((active, name)) = FENCES.lock().ok().and_then(|f| {
+    let Some((left, wd, name)) = FENCES.lock().ok().and_then(|f| {
         let f = f.get(i)?;
         let s = f.sheets.get(f.active)?;
-        Some((f.active, s.title.clone()))
+        let widths = tab_widths(&f.sheets, f.w);
+        Some((plus_left(&widths[..f.active]), widths[f.active], s.title.clone()))
     }) else { return };
-    let left = plus_left(active);
-    let (wd, ht) = (tab_width(active), title_h() - sc(4) * 2);
+    let ht = title_h() - sc(4) * 2;
     // a popup, not a child: a layered window never shows its children (UpdateLayeredWindow owns every pixel), so a
     // child edit would take the keyboard and stay invisible. The box replaces the active tab in screen coordinates,
     // with the same height, rounded corners and an accent focus ring; its native EDIT still owns typing and the IME.

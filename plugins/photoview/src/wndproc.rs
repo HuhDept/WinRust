@@ -1,6 +1,6 @@
 use crate::{
     APP, DECODING, GEN, SCALE_GEN, TIMER_HQ, WM_IMG, WM_SCALED, start_decode,
-    ahead, anim, buttons, cache, decode, frame, full, go, menu, open, slides, title, view, wide, zoom_by,
+    ahead, anim, buttons, cache, decode, frame, full, go, menu, open, prefs, settings_ui, slides, title, titlebar, view, wide, zoom_by,
 };
 use crate::render::{cancel_hq, paint, spawn_hq_scale, wanted_scale, wheel_zoom_factor};
 use std::{path::Path, ptr::null, sync::{Arc, atomic::Ordering::Relaxed}};
@@ -8,7 +8,7 @@ use windows_sys::Win32::{
     Foundation::*,
     Graphics::Gdi::*,
     UI::{
-        HiDpi::GetDpiForSystem,
+        HiDpi::{GetDpiForSystem, GetDpiForWindow},
         Input::KeyboardAndMouse::*,
         Shell::{DragAcceptFiles, DragFinish, DragQueryFileW, HDROP},
         WindowsAndMessaging::*,
@@ -18,11 +18,23 @@ use windows_sys::Win32::{
 /// Does what a key or an on-screen button asks for.
 pub(crate) fn run(hwnd: HWND, act: KeyAction) {
     match act {
+        KeyAction::Close if settings_ui::is_open() => settings_ui::close(hwnd),
         KeyAction::Close if full::on() => run(hwnd, KeyAction::FullScreen), // the first Esc only leaves full screen
         KeyAction::Close => unsafe { DestroyWindow(hwnd); },
         KeyAction::FullScreen => {
+            settings_ui::close(hwnd);
             full::toggle(hwnd);
             run(hwnd, KeyAction::Fit); // a zoom chosen for the other size would leave it small or cut
+        }
+        KeyAction::Settings => settings_ui::toggle(hwnd),
+        KeyAction::ToggleFreeZoom => {
+            APP.with_borrow_mut(|a| {
+                a.prefs.free_zoom = !a.prefs.free_zoom;
+                if !a.prefs.free_zoom { (a.zoom, a.off) = (None, (0.0, 0.0)); }
+                a.prefs.save();
+            });
+            unsafe { InvalidateRect(hwnd, null(), 0) };
+            title(hwnd);
         }
         KeyAction::Next => go(hwnd, |i, n| (i + 1).min(n.saturating_sub(1))),
         KeyAction::Prev => go(hwnd, |i, _| i.saturating_sub(1)),
@@ -38,16 +50,19 @@ pub(crate) fn run(hwnd: HWND, act: KeyAction) {
         KeyAction::Slides => slides::toggle(hwnd),
         KeyAction::Crop => crate::crop::toggle(hwnd),
         KeyAction::Zoom(closer) => {
-            let mut rc: RECT = unsafe { std::mem::zeroed() };
-            unsafe { GetClientRect(hwnd, &mut rc) };
-            zoom_by(hwnd, (rc.right as f64 / 2.0, rc.bottom as f64 / 2.0), wheel_zoom_factor(if closer { 120 } else { -120 }));
+            let (top, cw, ch) = crate::canvas_dims(hwnd);
+            zoom_by(hwnd, (cw / 2.0, top + ch / 2.0), wheel_zoom_factor(if closer { 120 } else { -120 }));
         }
-        KeyAction::ActualSize | KeyAction::Fit => {
-            let one = act == KeyAction::ActualSize;
+        KeyAction::ActualSize | KeyAction::Fit | KeyAction::Zoom200 => {
+            let target = match act {
+                KeyAction::ActualSize => Some(1.0),
+                KeyAction::Zoom200 => Some(2.0),
+                _ => None,
+            };
             cancel_hq(hwnd);
             APP.with_borrow_mut(|a| {
-                a.immediate_hq = !one;
-                (a.zoom, a.off) = (if one { Some(1.0) } else { None }, (0.0, 0.0));
+                a.immediate_hq = target.is_none();
+                (a.zoom, a.off) = (target, (0.0, 0.0));
             });
             unsafe { InvalidateRect(hwnd, null(), 0) };
             title(hwnd);
@@ -79,20 +94,43 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             winrust_common::icons::apply(hwnd, 1);
             return 0;
         }
-        if let Some(r) = slides::message(hwnd, msg, wp).or_else(|| crate::crop::message(hwnd, msg, wp, lp)).or_else(|| buttons::message(hwnd, msg, wp, lp)).or_else(|| anim::message(hwnd, msg, lp)) {
+        if let Some(r) = titlebar::message(hwnd, msg, wp, lp)
+            .or_else(|| settings_ui::message(hwnd, msg, wp, lp))
+            .or_else(|| slides::message(hwnd, msg, wp))
+            .or_else(|| crate::crop::message(hwnd, msg, wp, lp))
+            .or_else(|| buttons::message(hwnd, msg, wp, lp))
+            .or_else(|| anim::message(hwnd, msg, lp))
+        {
             return r;
         }
-        let client = || {
-            let mut rc: RECT = std::mem::zeroed();
-            GetClientRect(hwnd, &mut rc);
-            (rc.right as f64, rc.bottom as f64)
+        let canvas = || {
+            let (_, cw, ch) = crate::canvas_dims(hwnd);
+            (cw, ch)
         };
         match msg {
             WM_CREATE => {
-                let dpi = GetDpiForSystem() as i32;
+                let dpi = (GetDpiForWindow(hwnd) as i32).max(GetDpiForSystem() as i32).max(96);
                 let f = CreateFontW(-(18 * dpi / 96), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(winrust_common::style::sans_face()).as_ptr());
-                APP.with_borrow_mut(|a| (a.dpi, a.font) = (dpi, f as isize));
+                let loaded_prefs = prefs::Prefs::load();
+                APP.with_borrow_mut(|a| { (a.dpi, a.font, a.prefs) = (dpi, f as isize, loaded_prefs); });
                 DragAcceptFiles(hwnd, 1);
+                0
+            }
+            WM_DPICHANGED => {
+                let dpi = ((wp & 0xFFFF) as i32).max(96);
+                let f = CreateFontW(-(18 * dpi / 96), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(winrust_common::style::sans_face()).as_ptr());
+                let old_f = APP.with_borrow_mut(|a| {
+                    a.dpi = dpi;
+                    std::mem::replace(&mut a.font, f as isize)
+                });
+                if old_f != 0 { DeleteObject(old_f as _); }
+                if lp != 0 {
+                    let r = &*(lp as *const RECT);
+                    SetWindowPos(hwnd, std::ptr::null_mut(), r.left, r.top, r.right.saturating_sub(r.left), r.bottom.saturating_sub(r.top), SWP_NOZORDER | SWP_NOACTIVATE);
+                }
+                frame::apply(hwnd);
+                InvalidateRect(hwnd, null(), 0);
+                title(hwnd);
                 0
             }
             WM_THEMECHANGED | WM_SETTINGCHANGE => {
@@ -171,7 +209,7 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             WM_TIMER => {
                 if wp == TIMER_HQ {
                     KillTimer(hwnd, TIMER_HQ);
-                    let (cw, ch) = client();
+                    let (cw, ch) = canvas();
                     let job = APP.with_borrow_mut(|a| {
                         let (key, _, _) = wanted_scale(a, cw as i32, ch as i32)?;
                         if a.small.get(key).is_some() || a.pending_scale == Some(key) {
@@ -208,6 +246,12 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                     }
                     return 0;
                 }
+                let wheel_nav = APP.with_borrow(|a| a.prefs.wheel_nav);
+                let ctrl = GetKeyState(VK_CONTROL as i32) < 0;
+                if wheel_nav && !ctrl {
+                    if delta < 0 { run(hwnd, KeyAction::Next); } else if delta > 0 { run(hwnd, KeyAction::Prev); }
+                    return 0;
+                }
                 let mut p = POINT { x: (lp & 0xFFFF) as i16 as i32, y: (lp >> 16) as i16 as i32 };
                 ScreenToClient(hwnd, &mut p);
                 zoom_by(hwnd, (p.x as f64, p.y as f64), wheel_zoom_factor(delta));
@@ -229,8 +273,9 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                 }
                 let close = APP.with_borrow_mut(|a| std::mem::take(&mut a.mbutton_down));
                 let (x, y) = ((lp & 0xFFFF) as i16 as f64, (lp >> 16) as i16 as f64);
-                let (cw, ch) = client();
-                if close && x >= 0.0 && y >= 0.0 && x < cw && y < ch {
+                let mut rc: RECT = std::mem::zeroed();
+                GetClientRect(hwnd, &mut rc);
+                if close && x >= 0.0 && y >= 0.0 && x < rc.right as f64 && y < rc.bottom as f64 {
                     DestroyWindow(hwnd);
                 }
                 0
@@ -250,7 +295,7 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             }
             WM_MOUSEMOVE => {
                 let (x, y) = ((lp & 0xFFFF) as i16 as i32, (lp >> 16) as i16 as i32);
-                let (cw, ch) = client();
+                let (cw, ch) = canvas();
                 let moved = APP.with_borrow_mut(|a| {
                     let Some((px, py)) = a.drag else { return false };
                     a.immediate_hq = false;
@@ -280,11 +325,12 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
                     return 0;
                 }
                 cancel_hq(hwnd);
-                let (cw, ch) = client();
+                let (top, cw, ch) = crate::canvas_dims(hwnd);
+                let py = ((lp >> 16) as i16 as f64 - top).max(0.0);
                 APP.with_borrow_mut(|a| {
                     a.immediate_hq = a.zoom.is_some();
                     if a.zoom.is_none() {
-                        crate::zoom_at(a, ((lp & 0xFFFF) as i16 as f64, (lp >> 16) as i16 as f64), 1.0, cw, ch);
+                        crate::zoom_at(a, ((lp & 0xFFFF) as i16 as f64, py), 1.0, cw, ch);
                     } else {
                         (a.zoom, a.off) = (None, (0.0, 0.0));
                     }
@@ -319,7 +365,7 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum KeyAction { Close, Next, Prev, First, Last, Delete, Rename, Copy, Print, Reveal, Background, ActualSize, Fit, Rotate(bool), Zoom(bool), FullScreen, Slides, Crop, ToggleSingleInstance, ToggleDblClickFullscreen }
+pub(crate) enum KeyAction { Close, Next, Prev, First, Last, Delete, Rename, Copy, Print, Reveal, Background, ActualSize, Fit, Zoom200, ToggleFreeZoom, Settings, Rotate(bool), Zoom(bool), FullScreen, Slides, Crop, ToggleSingleInstance, ToggleDblClickFullscreen }
 
 /// Maps a key press in PhotoView to its action, keeping navigation alternatives free from other tools' shortcuts.
 pub(crate) fn photo_key_action(table: &winrust_common::shortcuts::Table, vk: u32, mods: u32) -> Option<KeyAction> {
@@ -349,9 +395,13 @@ pub(crate) fn photo_key_action(table: &winrust_common::shortcuts::Table, vk: u32
             VK_SPACE | VK_NEXT if !taken(0, vk) => Some(KeyAction::Next),
             VK_BACK | VK_PRIOR if !taken(0, vk) => Some(KeyAction::Prev),
             k if k == b'0' as u16 && !taken(0, vk) => Some(KeyAction::Fit),
+            k if k == b'2' as u16 && !taken(0, vk) => Some(KeyAction::Zoom200),
             k if k == b'C' as u16 && !taken(0, vk) => Some(KeyAction::Crop),
             _ => None,
         };
+    }
+    if mods == MOD_CONTROL && vk == VK_OEM_COMMA as u32 && !taken(mods, vk) {
+        return Some(KeyAction::Settings);
     }
     (mods == MOD_CONTROL && vk == b'C' as u32 && !taken(mods, vk)).then_some(KeyAction::Copy)
 }

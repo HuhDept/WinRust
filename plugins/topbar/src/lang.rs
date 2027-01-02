@@ -181,6 +181,13 @@ fn a_layout_retry_is_cancelled_when_the_editor_changed() {
 }
 
 #[test]
+fn the_top_window_is_asked_at_once_only_without_a_system_switcher() {
+    assert_eq!(worker::top_asked_too(5, 9, false), Some(9));
+    assert_eq!(worker::top_asked_too(9, 9, false), None, "it has the focus itself: asked already");
+    assert_eq!(worker::top_asked_too(5, 9, true), None);
+}
+
+#[test]
 fn the_open_picker_marks_the_input_method_switched_to() {
     let rows = ["pinyin", "us"];
     assert_eq!(row_to_mark(&rows, &"pinyin", &"us"), Some(1));

@@ -18,6 +18,7 @@ documented Win32 or WinRT calls only: no `reg.exe`, no shell, no strings run as 
 | `bright.rs` | brightness of the selected display (its own panel, or DDC/CI for a monitor on a cable) |
 | `handlers.rs`, `input/` (`mod`, `nav`, `commands`) | window-procedure helpers; clicks, navigation, and command dispatch |
 | `labels/` (`mod`, `picker`), `pick_keys.rs`, `prompts.rs`, `fields.rs` | formatted values, `ms-settings:` routing, and dropdown picker; its keys; text prompt and Wi-Fi dialogs; the text fields' key handling |
+| `export.rs` | the settings by name for the search card (`common::settings::index`), written two seconds after every page is read, when the threads have answered: only names the program itself gives, never networks, devices, programs or values; a new `Row::Item` command is listed only when added there |
 | `find.rs` | what the sidebar's search finds: rows by the labels the pages have in memory; opens a result's page with the row in view and marked |
 | `sys.rs`, `look.rs`, `default_apps.rs` | registry reads/writes; WinRust style/appearance choices; default apps status |
 | `look/caelestia.rs` | the Personalization row shown under the Caelestia style. |

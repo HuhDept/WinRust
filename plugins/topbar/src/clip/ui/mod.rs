@@ -76,7 +76,9 @@ mod tests {
         let top = top_bar_layout(bounds, 1.0).bar;
         let sel = Rect { left: 200, top: 200, right: 900, bottom: 500 };
         let bar = sel_bar_layout(sel, bounds, top, false, true, 1.0);
-        assert!(bar.bar.w() < 530, "icon-only bar should stay compact, got {}", bar.bar.w());
+        // 554 = 12 padding + 472 buttons + 44 gaps + 26 separators; the bound keeps the same 12px slack
+        // the bar had before Save As added one 36px icon pitch (32 button + 4 gap) to the old 518.
+        assert!(bar.bar.w() < 566, "icon-only bar should stay compact, got {}", bar.bar.w());
         assert_eq!(sel_tool_rect(&bar, Tool::Pen).unwrap().w(), 32);
         assert_eq!(bar.items.iter().find(|(a, _)| *a == SelAction::Copy).unwrap().1.w(), 32);
         let shapes = sel_tool_rect(&bar, Tool::Rect).unwrap();
@@ -153,9 +155,9 @@ mod tests {
         let mid = Rect { left: 200, top: 200, right: 600, bottom: 400 };
         let sb_no_undo = sel_bar_layout(mid, bounds, tb.bar, false, false, 1.0);
         let sb_with_undo = sel_bar_layout(mid, bounds, tb.bar, false, true, 1.0);
-        assert_eq!(sb_no_undo.items.len(), 12);
+        assert_eq!(sb_no_undo.items.len(), 13);
         assert!(!sb_no_undo.items.iter().any(|(a, _)| *a == SelAction::Undo));
-        assert_eq!(sb_with_undo.items.len(), 13);
+        assert_eq!(sb_with_undo.items.len(), 14);
         assert!(sb_with_undo.items.iter().any(|(a, _)| *a == SelAction::Undo));
         assert!(sb_no_undo.bar.top > mid.bottom && !sb_no_undo.above);
         let oval = sel_tool_rect(&sb_with_undo, Tool::Ellipse).unwrap();
@@ -165,7 +167,7 @@ mod tests {
         assert!(pos(SelAction::Group(ToolGroup::Shapes)) < pos(SelAction::Tool(Tool::Text)));
         assert!(pos(SelAction::Tool(Tool::Text)) < pos(SelAction::Group(ToolGroup::Privacy)));
         assert!(pos(SelAction::Group(ToolGroup::Privacy)) < pos(SelAction::Scroll));
-        assert!(pos(SelAction::Save) < pos(SelAction::Upload) && pos(SelAction::Upload) < pos(SelAction::Ocr) && pos(SelAction::Ocr) < pos(SelAction::Copy));
+        assert!(pos(SelAction::Save) < pos(SelAction::SaveAs) && pos(SelAction::SaveAs) < pos(SelAction::Upload) && pos(SelAction::Upload) < pos(SelAction::Ocr) && pos(SelAction::Ocr) < pos(SelAction::Copy));
 
         let low = Rect { left: 10, top: 500, right: 200, bottom: 710 };
         let sb_low = sel_bar_layout(low, bounds, tb.bar, false, true, 1.0);

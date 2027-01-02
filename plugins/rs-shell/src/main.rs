@@ -14,6 +14,7 @@
 mod autostart;
 mod desktop_identity;
 mod desktop_restore;
+mod hotkey_plan;
 mod lnk;
 mod overlay;
 mod overlay_boot;

@@ -168,6 +168,22 @@ fn refresh_pixel_caches() {
     crate::listing::pictures::clear_caches();
 }
 
+/// Refreshes in-place row icon indices after a global Shell image-list/association update.
+/// Regular folder rows reset to `-1` so `rowicons` re-fetches them asynchronously; This PC rows keep/sync
+/// their resolved drive & portable-device indices from `DRIVES`/`DEVICES` because drive tiles paint directly
+/// from `row.icon` and network/portable rows cannot be re-queried through `rowicons`.
+fn refresh_browser_row_icons(rows: &mut [crate::Row], hidden: &mut [Vec<crate::Row>], drives: bool) {
+    for row in rows.iter_mut().chain(hidden.iter_mut().flatten()) {
+        if row.hdr { continue; }
+        if drives {
+            let icon = crate::ui::drive_row_icon(&row.name);
+            if icon >= 0 { row.icon = icon; }
+        } else {
+            row.icon = -1;
+        }
+    }
+}
+
 /// A global shell notification: drop every cache that can hold the old pixels, resolve row icons again and repaint.
 /// Associations change type icons (and their overlays); UPDATEIMAGE can replace pixels at an unchanged image index.
 pub(crate) unsafe fn changed(h: HWND, wp: usize, lp: isize) {
@@ -177,11 +193,11 @@ pub(crate) unsafe fn changed(h: HWND, wp: usize, lp: isize) {
     );
     if lock.is_invalid() { return; }
     let _ = windows::Win32::UI::Shell::SHChangeNotification_Unlock(lock);
-    match cache_refresh(event as u32) {
-        Some(CacheRefresh::Associations) => crate::rowicons::refresh_types(),
-        Some(CacheRefresh::Images) => invalidate(),
+    let kind = match cache_refresh(event as u32) {
+        Some(CacheRefresh::Associations) => { crate::rowicons::refresh_types(); CacheRefresh::Associations }
+        Some(CacheRefresh::Images) => { invalidate(); CacheRefresh::Images }
         None => return,
-    }
+    };
     refresh_pixel_caches();
     let list = crate::ST.with_borrow(|st| st.list);
     if list.is_null() { return; }
@@ -195,8 +211,15 @@ pub(crate) unsafe fn changed(h: HWND, wp: usize, lp: isize) {
         });
         crate::desk_alpha::request_render(list);
     } else {
-        crate::reload_kept(h);
+        // Refresh cached row icons in-place instead of triggering a full reload_kept() on every global Shell
+        // SHCNE_UPDATEIMAGE broadcast, avoiding random scroll/selection/column-width jumps while browsing.
+        let drives = crate::showing_drives();
+        if drives || matches!(kind, CacheRefresh::Associations) {
+            crate::ui::refresh_drive_icons();
+        }
+        crate::ST.with_borrow_mut(|st| refresh_browser_row_icons(&mut st.rows, &mut st.hidden, drives));
         InvalidateRect(list, ptr::null(), 0);
+        let _ = h;
     }
 }
 
@@ -666,5 +689,39 @@ mod tests {
             GdiplusShutdown(tok);
         }
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn browser_row_icon_refresh_preserves_this_pc_drive_and_device_icons_and_resets_folder_rows() {
+        let old_drives = crate::ui::DRIVES.take();
+        let old_devs = crate::ui::DEVICES.take();
+        let phone = PathBuf::from(crate::sh::PORTABLE).join("XPLORE 6");
+        crate::ui::DRIVES.set(vec![
+            crate::ui::Drive { root: r"C:\".into(), title: "Charlie (C:)".into(), kind: "Local disk", cap: None, icon: SIID_DRIVEFIXED, sys: 894 },
+            crate::ui::Drive { root: r"D:\".into(), title: "Delta (D:)".into(), kind: "Local disk", cap: None, icon: SIID_DRIVEFIXED, sys: 158 },
+        ]);
+        crate::ui::DEVICES.set(vec![
+            crate::sh::PortableDevice { name: "XPLORE 6".into(), path: phone.clone(), icon: 50 },
+        ]);
+
+        let mk = |name: &str, icon: i32, hdr: bool| crate::Row {
+            avail: 0, display_date: None, name: name.into(), dir: true, size: 0, time: 0, created: 0, duration: None, icon, thumb: -1, hdr, grp: -1,
+        };
+        let mut rows = vec![mk(r"C:\", 12, false), mk(r"D:\", -1, false), mk(&phone.to_string_lossy(), -1, false)];
+        let mut hidden: Vec<Vec<crate::Row>> = Vec::new();
+        refresh_browser_row_icons(&mut rows, &mut hidden, true);
+        assert_eq!(rows[0].icon, 894, "This PC drive icon syncs from refreshed DRIVES");
+        assert_eq!(rows[1].icon, 158, "cleared This PC drive icon recovers from DRIVES");
+        assert_eq!(rows[2].icon, 50, "This PC portable device icon recovers from DEVICES");
+
+        let mut rows = vec![mk("#Today", 0, true), mk("notes.txt", 33, false)];
+        let mut hidden = vec![vec![mk("folded.txt", 44, false)]];
+        refresh_browser_row_icons(&mut rows, &mut hidden, false);
+        assert_eq!(rows[0].icon, 0, "group header icon untouched");
+        assert_eq!(rows[1].icon, -1, "normal folder row resets to -1 for async rowicons refresh");
+        assert_eq!(hidden[0][0].icon, -1, "folded folder row resets to -1 for async rowicons refresh");
+
+        crate::ui::DRIVES.set(old_drives);
+        crate::ui::DEVICES.set(old_devs);
     }
 }

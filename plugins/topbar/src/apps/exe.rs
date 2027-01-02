@@ -52,6 +52,18 @@ unsafe fn window_title(h: HWND) -> String {
     String::from_utf16_lossy(&buf[..n.min(buf.len())])
 }
 
+/// Some frameworks publish their AppUserModelID on a hidden application window
+/// while the visible form has none. Only inspect the immediate proxy in the same process.
+pub(crate) unsafe fn proxy_aumid(w: HWND, pid: u32) -> String {
+    let owner = GetWindow(w, GW_OWNER);
+    if owner.is_null() || owner == w || crate::grouping::is_host(&exe_of(w)) {
+        return String::new();
+    }
+    let mut other = 0;
+    GetWindowThreadProcessId(owner, &mut other);
+    crate::pinmatch::proxy_id(pid, other, || owner_is_proxy(owner), || win_aumid(owner))
+}
+
 /// Whether `owner` (and any ancestor owners above it) are only hidden or zero-sized non-toolwindow
 /// proxy windows (Lazarus/LCL `AppHandle` `"Window"`, Delphi/C++Builder `TApplication`, VB6
 /// `ThunderRT6Main`, etc.) rather than a real visible window or a taskbar-suppressing tool owner (#3663).

@@ -190,9 +190,12 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
             let mid = y + bh / 2;
             let away = crate::opt(crate::Opt::OwnMonitor) != 0 && if extra { b.mon != 0 } else { b.mon == 0 };
             let act = !away && b.wins.contains(&fg);
-            let att = !act && flash_phase() && flashing_in(&b.wins);
+            let att = !act && crate::paint::win10::attention(&b.wins);
             hv(i as i32, hot == i as i32); // under the active or flashing colour too, or an old hover would fade out after it
-            if att {
+            let classic = i != 0 && crate::paint::win10::enabled();
+            if classic {
+                crate::paint::win10::draw(dc, r, cr, edge_of(hwnd), if away { &[] } else { &b.wins }, (hot == i as i32, act, att));
+            } else if att {
                 fill(dc, r, mix(pal().bg, pal().accent, 0.4), rad);
             } else if act {
                 fill(dc, r, mix(pal().active, pal().accent, 0.12), rad);
@@ -221,7 +224,7 @@ pub(super) unsafe fn paint_vert(hwnd: HWND, dc: HDC, cr: RECT, fonts: [HFONT; 4]
                 task_icon(dc, ic, lft + pl, mid - full / 2, full, att, &b.wins);
                 if !away && !b.wins.is_empty() {
                     let min = b.wins.iter().all(|&w| IsIconic(w) != 0);
-                    let tc = if act || att { pal().text } else if min { mix(pal().dim, pal().text, 0.3) } else { mix(pal().text, pal().dim, 0.15) };
+                    let tc = if classic && att { crate::paint::win10::INK } else if act || att { pal().text } else if min { mix(pal().dim, pal().text, 0.3) } else { mix(pal().text, pal().dim, 0.15) };
                     SelectObject(dc, f_txt);
                     text(dc, &b.title, RECT { left: lft + pl + full + gl, right: rgt - pl, ..r }, tc, DT_LEFT);
                 }

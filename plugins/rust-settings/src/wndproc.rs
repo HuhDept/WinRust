@@ -31,6 +31,7 @@ pub(crate) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             }
             _ => {}
         }
+        if matches!(msg, WM_LBUTTONDOWN | WM_KEYDOWN | WM_MOUSEWHEEL | winrust_common::touch::WM_GESTURE) { find::let_go(); }
         if let Some(r) = mini::message(hwnd, msg, wp, lp) { return r; }
         if let Some(r) = chrome::message(hwnd, msg, wp, lp) {
             return r;
@@ -50,7 +51,7 @@ fn should_close_nav_on_killfocus(source: HWND, current: HWND, focused: HWND, tex
 fn quiet(msg: u32, wp: WPARAM) -> bool {
     matches!(msg, WM_NULL | WM_GETTEXT | WM_GETTEXTLENGTH | WM_GETICON | WM_PRINT | WM_PRINTCLIENT |
         WM_PAINT | WM_ERASEBKGND | WM_MOUSEMOVE | WM_MOUSELEAVE | WM_MOUSEWHEEL | WM_SETCURSOR |
-        WM_CTLCOLOREDIT | frame::WM_ANIM_TICK | netdata::WM_NET) || (msg == WM_TIMER && (wp == 2 || wp == 4 || wp == FILL_TIMER))
+        WM_CTLCOLOREDIT | frame::WM_ANIM_TICK | netdata::WM_NET) || (msg == WM_TIMER && (wp == 2 || wp == 4 || wp == FILL_TIMER || wp == LIST_TIMER))
 }
 
 unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -205,8 +206,16 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                         APP.with_borrow_mut(|a| a.filled.push(i)); // one that stays empty is not asked again
                         fill(i);
                     }
-                    None => _ = KillTimer(hwnd, FILL_TIMER),
+                    None => {
+                        KillTimer(hwnd, FILL_TIMER);
+                        export::soon(hwnd);
+                    }
                 }
+                0
+            }
+            WM_TIMER if wp == LIST_TIMER => {
+                KillTimer(hwnd, LIST_TIMER);
+                export::save();
                 0
             }
             WM_REFRESH => {
