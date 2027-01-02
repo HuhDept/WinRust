@@ -146,6 +146,7 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool,
     loop {
         // Poll every second until the handoff so the bar and the desktop only need ~3 s of stable checks before
         // Explorer is ended; after that wait on process handles + Night Light registry notifications.
+        let mut lent_released = false;
         let wake = if replace && !killed {
             thread::sleep(Duration::from_secs(1));
             crate::watch::OverlayWake::default()
@@ -153,7 +154,7 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool,
             let now = Instant::now();
             let lent_now = winrust_common::settings::explorer_lent();
             if replace && killed {
-                runtime_sup.observe_lent(lent_now);
+                lent_released = runtime_sup.observe_lent(lent_now);
             }
             let native_retry_ms = (!policy.custom_desktop).then(|| {
                 Duration::from_secs(15).saturating_sub(native_retry.elapsed()).as_millis().min(u128::from(u32::MAX)) as u32
@@ -197,7 +198,9 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool,
                 if !wait_for_explorer_shell_clear() {
                     log("handoff: explorer shell window still active after wait");
                 }
-                ensure_desktop_switch_event();
+                if !ensure_desktop_switch_event() {
+                    log("handoff: failed to signal ShellDesktopSwitchEvent");
+                }
                 // Pre-create rs-desktop's WorkerW before any autostart app runs so a live wallpaper app finds
                 // its host window on the first try.
                 let progman = desktop_window();
@@ -225,19 +228,6 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool,
                 crate::runonce::start_hkcu_run_once(replace);
             }
         }
-        // The runtime can exit later, leaving Snipping Tool clipboard formats and modern IME (TextInputHost) dead.
-        // Only check after handoff (`killed`): calling `start_app_runtime` before handoff writes `RunStuffHasBeenRun`,
-        // which would skip Explorer's Run entries if the overlay exits or restores before handoff (#5411).
-        if replace && killed {
-            let lent_after = winrust_common::settings::explorer_lent();
-            runtime_sup.observe_lent(lent_after);
-            if wake.rt_exited {
-                runtime_sup.note_exited();
-            }
-            if should_check_app_runtime(replace, killed, || lent_after) {
-                runtime_sup.tick(Instant::now());
-            }
-        }
         // after we ended Explorer, a shell Explorer is back only because Settings needs it (common/src/settings.rs ends our
         // desktop for that and brings it back when Settings closes): a desktop raised under it leaves Store apps cloaked
         // asked only when the desktop is missing: a process snapshot plus a PEB read per explorer.exe every 3 s was for nothing
@@ -255,16 +245,32 @@ fn overlay_watch(policy: DesktopPolicy, desktop: PathBuf, up: impl Fn() -> bool,
                 log(&format!("desktop respawn (user token) -> {ok}"));
             }
         }
-        // After we ended the shell Explorer, a stray one may come back (Settings, an app, or a restart). End it again,
-        // unless it is only lent by Settings. Kill promptly (no long cooldown) so a stray never stays visible for more
-        // than one 3 s poll tick; the tick itself bounds how often we act.
+        // After we ended the shell Explorer, a stray one may come back (Settings, an app, or a restart). End it again
+        // before ticking ShellAppRuntime so the runtime check sees a clear shell window rather than burning its 5 s cooldown.
         if replace && killed && !winrust_common::settings::explorer_lent() {
             let explorers = winrust_common::proc::shell_explorers();
             if !explorers.is_empty() {
                 log(&format!("stray shell explorer detected: {}", explorers.len()));
                 kill_shell_explorer();
-                wait_for_explorer_shell_clear();
+                if !wait_for_explorer_shell_clear() {
+                    log("stray explorer: shell window still active after wait");
+                }
                 runtime_sup.note_explorer_cleared();
+            }
+        }
+        // The runtime can exit later, leaving Snipping Tool clipboard formats and modern IME (TextInputHost) dead.
+        // Only check after handoff (`killed`): calling `start_app_runtime` before handoff writes `RunStuffHasBeenRun`,
+        // which would skip Explorer's Run entries if the overlay exits or restores before handoff (#5411).
+        if replace && killed {
+            let lent_after = winrust_common::settings::explorer_lent();
+            lent_released |= runtime_sup.observe_lent(lent_after);
+            if wake.rt_exited {
+                runtime_sup.note_exited();
+            }
+            if should_check_app_runtime(replace, killed, || lent_after) {
+                if lent_released && !wait_for_explorer_shell_clear() {
+                    log("overlay: explorer shell window still active after Settings release");
+                }
                 runtime_sup.tick(Instant::now());
             }
         }

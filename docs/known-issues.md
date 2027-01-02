@@ -78,6 +78,8 @@ window as pending a clean sign-in regression test.
 
 ### Status
 
-Upstream fix is still pending. This page records the observed environment and the
-workarounds that verified on that machine; it does not change any IME preference by
-itself.
+On Windows 11 (where `ShellAppRuntime.exe` ships), `rs-shell` launches and supervises
+`ShellAppRuntime.exe` and keeps `ShellDesktopSwitchEvent` signaled across both Winlogon
+shell and overlay modes so `TextInputHost.exe` stays available without `explorer.exe`.
+On Windows 10 builds without `ShellAppRuntime.exe`, this remains an OS limitation
+requiring one of the workarounds above; WinRust does not modify IME policy keys by itself.

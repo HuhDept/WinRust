@@ -76,21 +76,31 @@ pub(crate) enum RuntimeStart {
     Started,
     AlreadyRunning,
     DeferredExplorerActive,
+    ShuttingDown,
     Unavailable,
     SpawnFailed,
 }
 
+pub(crate) const fn is_shutting_down(metric: i32) -> bool { metric != 0 }
+
+fn system_shutting_down() -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SHUTTINGDOWN};
+    is_shutting_down(unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) })
+}
+
 /// Pure guard ordering for starting `ShellAppRuntime.exe`.
-/// Checks `explorer_active` and `runtime_exists` before touching `RunStuffHasBeenRun` (#5411, #5517).
+/// Short-circuits on missing binary and OS shutdown, and checks `explorer_active` before touching `RunStuffHasBeenRun` (#5411, #5517).
 pub(crate) fn ensure_app_runtime_with(
-    explorer_active: impl FnOnce() -> bool,
     runtime_exists: bool,
+    shutting_down: impl FnOnce() -> bool,
+    explorer_active: impl FnOnce() -> bool,
     runtime_running: impl FnOnce() -> bool,
     suppress_run: impl FnOnce(),
     spawn: impl FnOnce() -> bool,
 ) -> RuntimeStart {
-    if explorer_active() { return RuntimeStart::DeferredExplorerActive; }
     if !runtime_exists { return RuntimeStart::Unavailable; }
+    if shutting_down() { return RuntimeStart::ShuttingDown; }
+    if explorer_active() { return RuntimeStart::DeferredExplorerActive; }
     if runtime_running() { return RuntimeStart::AlreadyRunning; }
     suppress_run();
     if spawn() { RuntimeStart::Started } else { RuntimeStart::SpawnFailed }
@@ -100,8 +110,9 @@ pub(crate) fn ensure_app_runtime_with(
 pub(crate) fn start_app_runtime() -> RuntimeStart {
     let runtime = runtime_path();
     let result = ensure_app_runtime_with(
-        winrust_common::settings::explorer_shell,
         runtime_available(),
+        system_shutting_down,
+        winrust_common::settings::explorer_shell,
         || winrust_common::proc::pids(RUNTIME_EXE).into_iter().any(same_session),
         winrust_common::settings::suppress_runtime_run,
         || winrust_common::launch::executable_args(&runtime, &[]),
@@ -120,7 +131,7 @@ pub(crate) fn start_app_runtime() -> RuntimeStart {
                 log(&format!("ShellAppRuntime unavailable at {} (build {build}): modern IME candidate host ({host}) requires Explorer or legacy IME mode", runtime.display()));
             });
         }
-        RuntimeStart::AlreadyRunning | RuntimeStart::DeferredExplorerActive => {}
+        RuntimeStart::AlreadyRunning | RuntimeStart::DeferredExplorerActive | RuntimeStart::ShuttingDown => {}
     }
     result
 }
@@ -194,13 +205,21 @@ impl RuntimeSupervisor {
         s
     }
 
-    /// Tracks whether Settings currently borrows Explorer; releasing it marks an urgent respawn.
-    pub(crate) fn observe_lent(&mut self, lent: bool) {
+    /// Tracks whether Settings currently borrows Explorer; returns `true` when `lent` transitions `true -> false`
+    /// while the runtime is available, marking an urgent respawn so callers can wait for Explorer to clear first.
+    pub(crate) fn observe_lent(&mut self, lent: bool) -> bool {
         if lent {
             self.was_lent = true;
+            false
         } else if self.was_lent {
             self.was_lent = false;
-            if !self.unavailable { self.urgent = true; }
+            if !self.unavailable {
+                self.urgent = true;
+                return true;
+            }
+            false
+        } else {
+            false
         }
     }
 
@@ -227,7 +246,7 @@ impl RuntimeSupervisor {
         self.last_check = Some(now);
         match result {
             RuntimeStart::Started => { self.last_retry_at = Some(now); self.urgent = false; }
-            RuntimeStart::AlreadyRunning => { self.urgent = false; }
+            RuntimeStart::AlreadyRunning | RuntimeStart::ShuttingDown => { self.urgent = false; }
             RuntimeStart::DeferredExplorerActive | RuntimeStart::SpawnFailed => { self.last_retry_at = Some(now); self.urgent = true; }
             RuntimeStart::Unavailable => { self.urgent = false; self.unavailable = true; }
         }
@@ -301,24 +320,12 @@ mod tests {
         let suppressed = Cell::new(false);
         let spawned = Cell::new(false);
 
-        // Explorer still owns GetShellWindow: never suppress RunStuffHasBeenRun or spawn (#5411).
+        // Missing ShellAppRuntime.exe (Win10): short-circuits immediately even if Explorer is active or shutting down.
         assert_eq!(
             ensure_app_runtime_with(
-                || true,
-                true,
-                || panic!("running check must not run while Explorer is active"),
-                || suppressed.set(true),
-                || { spawned.set(true); true },
-            ),
-            RuntimeStart::DeferredExplorerActive
-        );
-        assert!(!suppressed.get() && !spawned.get());
-
-        // Missing ShellAppRuntime.exe (Win10): never suppress or snapshot processes.
-        assert_eq!(
-            ensure_app_runtime_with(
-                || false,
                 false,
+                || panic!("shutdown check must not run when binary is absent"),
+                || panic!("explorer check must not run when binary is absent"),
                 || panic!("running check must not run when binary is absent"),
                 || suppressed.set(true),
                 || { spawned.set(true); true },
@@ -327,11 +334,42 @@ mod tests {
         );
         assert!(!suppressed.get() && !spawned.get());
 
+        // Session shutdown / logoff (`SM_SHUTTINGDOWN != 0`): never spawn or suppress RunStuffHasBeenRun.
+        assert!(!is_shutting_down(0));
+        assert!(is_shutting_down(1));
+        assert_eq!(
+            ensure_app_runtime_with(
+                true,
+                || true,
+                || panic!("explorer check must not run during shutdown"),
+                || panic!("running check must not run during shutdown"),
+                || suppressed.set(true),
+                || { spawned.set(true); true },
+            ),
+            RuntimeStart::ShuttingDown
+        );
+        assert!(!suppressed.get() && !spawned.get());
+
+        // Explorer still owns GetShellWindow: never suppress RunStuffHasBeenRun or spawn (#5411).
+        assert_eq!(
+            ensure_app_runtime_with(
+                true,
+                || false,
+                || true,
+                || panic!("running check must not run while Explorer is active"),
+                || suppressed.set(true),
+                || { spawned.set(true); true },
+            ),
+            RuntimeStart::DeferredExplorerActive
+        );
+        assert!(!suppressed.get() && !spawned.get());
+
         // Already running in this session: no-op.
         assert_eq!(
             ensure_app_runtime_with(
-                || false,
                 true,
+                || false,
+                || false,
                 || true,
                 || suppressed.set(true),
                 || { spawned.set(true); true },
@@ -344,8 +382,9 @@ mod tests {
         let order = std::cell::RefCell::new(Vec::new());
         assert_eq!(
             ensure_app_runtime_with(
-                || false,
                 true,
+                || false,
+                || false,
                 || false,
                 || order.borrow_mut().push("suppress"),
                 || { order.borrow_mut().push("spawn"); true },
@@ -355,7 +394,7 @@ mod tests {
         assert_eq!(*order.borrow(), ["suppress", "spawn"]);
 
         assert_eq!(
-            ensure_app_runtime_with(|| false, true, || false, || {}, || false),
+            ensure_app_runtime_with(true, || false, || false, || false, || {}, || false),
             RuntimeStart::SpawnFailed
         );
     }
@@ -409,9 +448,11 @@ mod tests {
             |h| unsafe { SetEvent(h) != 0 },
         ));
 
-        // Another caller (simulating InputAppPreloader / TabSvc) can open it and sees it signaled (WAIT_OBJECT_0 = 0).
+        // Another caller (simulating InputAppPreloader / TabSvc) can open it and sees it signaled (WAIT_OBJECT_0 = 0),
+        // and a second wait stays signaled (proving manual-reset persistence rather than auto-reset).
         let probe = OwnedHandle::new(unsafe { OpenEventW(SYNCHRONIZATION_SYNCHRONIZE, 0, wide(&name).as_ptr()) })
             .expect("held event must remain visible in session namespace");
+        assert_eq!(unsafe { WaitForSingleObject(probe.raw(), 0) }, 0);
         assert_eq!(unsafe { WaitForSingleObject(probe.raw(), 0) }, 0);
 
         // A second OnceLock sees the existing event via OpenEventW and never invokes CreateEventW.
@@ -477,10 +518,11 @@ mod tests {
         assert_eq!(sup.tick_with(t0 + Duration::from_secs(5), || RuntimeStart::Started), Some(RuntimeStart::Started));
         assert_eq!(sup.next_retry_ms(t0 + Duration::from_secs(5), false), None);
 
-        // Settings borrows Explorer (`lent = true`) then releases it (`lent = false`): immediate respawn!
-        sup.observe_lent(true);
+        // Settings borrows Explorer (`lent = true`) then releases it (`lent = false`): returns true and marks urgent.
+        assert!(!sup.observe_lent(true));
         assert_eq!(sup.next_retry_ms(t0 + Duration::from_secs(20), true), None);
-        sup.observe_lent(false);
+        assert!(sup.observe_lent(false));
+        assert!(!sup.observe_lent(false), "release edge fires once");
         assert_eq!(sup.next_retry_ms(t0 + Duration::from_secs(20), false), Some(0));
         assert_eq!(sup.tick_with(t0 + Duration::from_secs(20), || RuntimeStart::Started), Some(RuntimeStart::Started));
 
@@ -490,11 +532,19 @@ mod tests {
         assert_eq!(sup.tick_with(t0 + Duration::from_secs(26), || RuntimeStart::AlreadyRunning), Some(RuntimeStart::AlreadyRunning));
         assert_eq!(sup.next_retry_ms(t0 + Duration::from_secs(26), false), None);
 
+        // Session shutdown suppresses urgent respawn without permanently disabling recovery if logoff is cancelled.
+        sup.note_exited();
+        let t_shut = t0 + Duration::from_secs(40);
+        assert_eq!(sup.tick_with(t_shut, || RuntimeStart::ShuttingDown), Some(RuntimeStart::ShuttingDown));
+        assert_eq!(sup.next_retry_ms(t_shut, false), None);
+        assert_eq!(sup.tick_with(t_shut + Duration::from_secs(10), || panic!("must stay quiet during shutdown")), None);
+        assert_eq!(sup.tick_with(t_shut + Duration::from_secs(30), || RuntimeStart::Started), Some(RuntimeStart::Started));
+
         // Win10 without ShellAppRuntime.exe: stops permanently, never wakes or retries.
         let mut win10 = RuntimeSupervisor::from_initial(RuntimeStart::Unavailable, t0);
         win10.note_exited();
-        win10.observe_lent(true);
-        win10.observe_lent(false);
+        assert!(!win10.observe_lent(true));
+        assert!(!win10.observe_lent(false));
         win10.note_explorer_cleared();
         assert_eq!(win10.next_retry_ms(t0 + Duration::from_secs(60), false), None);
         assert_eq!(win10.tick_with(t0 + Duration::from_secs(60), || panic!("must not poll unavailable runtime")), None);

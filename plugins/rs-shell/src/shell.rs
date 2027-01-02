@@ -1,7 +1,7 @@
 use crate::autostart::{autostart, claim_autostart, launch};
 use crate::overlay::start_shell_explorer;
 use crate::restarts::{Restarts, still_starting};
-use crate::runtime::{DESKTOP_SWITCH_EVENT, RuntimeStart, RuntimeSupervisor, ensure_desktop_switch_event, runtime_available, start_app_runtime};
+use crate::runtime::{DESKTOP_SWITCH_EVENT, RuntimeStart, RuntimeSupervisor, ensure_desktop_switch_event, runtime_available, start_app_runtime, wait_for_explorer_shell_clear};
 use crate::{NO_WINDOW, quiet};
 use std::{os::windows::process::CommandExt, path::{Path, PathBuf}, ptr, sync::atomic::{AtomicBool, Ordering::Relaxed}, thread, time::{Duration, Instant}};
 
@@ -379,8 +379,11 @@ pub(crate) fn supervise(initial_rt: RuntimeStart, rt_started_at: Instant) {
     loop {
         let now = Instant::now();
         let lent_now = winrust_common::settings::explorer_lent();
-        runtime_sup.observe_lent(lent_now);
+        let released = runtime_sup.observe_lent(lent_now);
         if !lent_now {
+            if released && !wait_for_explorer_shell_clear() {
+                log("shell: explorer shell window still active after Settings release");
+            }
             runtime_sup.tick(now);
         }
         let bar_state = sync_window_handle(&mut bar_h, bar_hwnd());
@@ -413,8 +416,11 @@ pub(crate) fn supervise(initial_rt: RuntimeStart, rt_started_at: Instant) {
         if handle_exited { bar_h = None; }
         if rt_exited { rt_h = None; runtime_sup.note_exited(); }
         let lent_after = winrust_common::settings::explorer_lent();
-        runtime_sup.observe_lent(lent_after);
+        let released_after = runtime_sup.observe_lent(lent_after);
         if !lent_after {
+            if released_after && !wait_for_explorer_shell_clear() {
+                log("shell: explorer shell window still active after Settings release");
+            }
             runtime_sup.tick(Instant::now());
         }
         let up_now = bar_up();
