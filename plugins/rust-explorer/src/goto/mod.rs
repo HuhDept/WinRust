@@ -2,7 +2,7 @@
 mod action;
 mod config;
 
-pub use action::execute;
+pub use action::{execute, finish_open, finish_tab, finish_transfer};
 use action::{can_transfer_to, normalize_path};
 use config::{GotoConfig, GotoItem, GroupNode, ItemKind, build_tree, glyph_for, load_config};
 
@@ -69,7 +69,8 @@ fn favorite_folders(custom: &[GotoItem], qa: &[(String, &'static str, PathBuf)])
     let mut out: Vec<(String, PathBuf)> = Vec::new();
     let mut push_unique = |label: String, path: PathBuf| {
         let norm = normalize_path(&path);
-        if norm.is_dir() && !out.iter().any(|(_, e)| pins::same_path(e, &norm)) { out.push((label, norm)); }
+        // a place on another computer is listed unasked: this runs on the window thread, and an offline one takes many seconds
+        if (crate::finding::remote(&norm) || norm.is_dir()) && !out.iter().any(|(_, e)| pins::same_path(e, &norm)) { out.push((label, norm)); }
     };
     for it in custom {
         if it.kind == ItemKind::Folder {
@@ -200,7 +201,7 @@ pub unsafe fn append_submenu(parent_menu: HMENU, selection: &[PathBuf], cur_dir:
     let favs = favorite_folders(&cfg.items, &qa);
     let add_target: Option<(PathBuf, bool)> = match selection {
         [single] if single.is_absolute() && !sh::is_portable(single) => Some((single.clone(), false)),
-        [] => cur_dir.filter(|d| d.is_dir() && d.is_absolute()).map(|d| (d.to_path_buf(), true)),
+        [] => cur_dir.filter(|d| d.is_absolute() && (crate::finding::remote(d) || d.is_dir())).map(|d| (d.to_path_buf(), true)),
         _ => None,
     };
 
@@ -219,3 +220,10 @@ pub unsafe fn append_submenu(parent_menu: HMENU, selection: &[PathBuf], cur_dir:
 }
 
 pub fn is_goto_id(id: u32) -> bool { (MENU_GOTO_BASE..=MENU_GOTO_MAX).contains(&id) }
+
+#[cfg(test)]
+#[test]
+fn a_network_place_is_listed_without_asking_its_server() {
+    let share = PathBuf::from(r"\\server.invalid\share\");
+    assert_eq!(favorite_folders(&[], &[("share".into(), "", share)]).len(), 1);
+}

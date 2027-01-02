@@ -45,10 +45,14 @@ pub fn config_path() -> Option<PathBuf> {
 
 pub fn infer_kind(target: &str) -> ItemKind {
     let p = Path::new(target);
-    if p.is_dir() { return ItemKind::Folder; }
+    // read with every menu, on the window thread: a network target is judged by its name alone
+    let local = !crate::finding::remote(p);
+    if local && p.is_dir() { return ItemKind::Folder; }
+    // a closing slash is how a network folder with a dot in its name says what it is
+    if !local && target.ends_with(['\\', '/']) { return ItemKind::Folder; }
     let low = target.to_ascii_lowercase();
     if [".exe", ".bat", ".cmd", ".lnk", ".msc", ".com"].iter().any(|e| low.ends_with(e)) { return ItemKind::App; }
-    if p.is_file() { return ItemKind::File; }
+    if local && p.is_file() { return ItemKind::File; }
     if !target.contains(['\\', '/']) { return ItemKind::App; }
     if p.extension().is_none() { ItemKind::Folder } else { ItemKind::File }
 }
@@ -301,5 +305,13 @@ C:\\Windows\\notepad.exe
         // Adding into an empty group declared with `Group =` replaces that placeholder
         let added_eq = append_bookmark_to_text("Work/EmptyEq =\r\n", &["Work".into(), "EmptyEq".into()], Path::new(r"E:\Notes")).unwrap();
         assert_eq!(added_eq, "Work/EmptyEq/Notes = E:\\Notes\r\n");
+    }
+
+    #[test]
+    fn network_targets_are_judged_by_name_alone() {
+        assert_eq!(infer_kind(r"\\server.invalid\share\"), ItemKind::Folder);
+        assert_eq!(infer_kind(r"\\server.invalid\share\tool.exe"), ItemKind::App);
+        assert_eq!(infer_kind(r"\\server.invalid\share\v1.2"), ItemKind::File); // `open_item` asks before launching
+        assert_eq!(infer_kind(r"\\server.invalid\share\v1.2\"), ItemKind::Folder);
     }
 }

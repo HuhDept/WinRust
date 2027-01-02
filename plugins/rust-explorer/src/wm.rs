@@ -65,6 +65,9 @@ pub(crate) const WM_DRIVES: u32 = WM_APP + 63; // background drive + OneDrive sc
 pub(crate) const WM_ROTATE: u32 = WM_APP + 64; // image rotate worker -> UI: wp = Box<Vec<(PathBuf, reason)>> failures
 pub(crate) const WM_QR_PENDING: u32 = WM_APP + 65; // lan_qr upload -> QR popup: staged upload awaiting PC confirmation
 pub(crate) const WM_QR_SAVE_DONE: u32 = WM_APP + 66; // lan_qr async save worker -> QR popup: save batch finished
+pub(crate) const WM_GOTO_TRANSFER: u32 = WM_APP + 67; // Goto "Copy to" a network folder: wp = Box<(there, selection, dest, is_move)>
+pub(crate) const WM_GOTO_TAB: u32 = WM_APP + 68; // Goto opened a network folder with Ctrl: wp = Box<(request, goto_request, path)>
+pub(crate) const WM_GOTO_NET: u32 = WM_APP + 69; // Goto network worker -> UI: wp = Box<(request, goto_request, path, result)>
 
 /// Typed handle for a `WM_APP` message whose `WPARAM` carries an owned `Box<T>`.
 pub(crate) struct Msg<T> {
@@ -119,6 +122,9 @@ pub(crate) const RENAMED: Msg<(usize, String)> = Msg::new(WM_RENAMED);
 pub(crate) const SEARCH: Msg<crate::finding::SearchStep> = Msg::new(WM_SEARCH);
 pub(crate) const GONE: Msg<std::collections::HashSet<PathBuf>> = Msg::new(WM_GONE);
 pub(crate) const LABEL_FULL: Msg<(Vec<u16>, usize)> = Msg::new(WM_LABEL_FULL);
+pub(crate) const GOTO_TRANSFER: Msg<(bool, Vec<PathBuf>, PathBuf, bool)> = Msg::new(WM_GOTO_TRANSFER);
+pub(crate) const GOTO_TAB: Msg<(u32, u32, PathBuf)> = Msg::new(WM_GOTO_TAB);
+pub(crate) const GOTO_NET: Msg<(u32, u32, PathBuf, std::io::Result<()>)> = Msg::new(WM_GOTO_NET);
 pub(crate) const NET: Msg<(u32, PathBuf, std::io::Result<()>)> = Msg::new(WM_NET);
 pub(crate) const ROWS: Msg<crate::listing::Answer> = Msg::new(WM_ROWS);
 pub(crate) const DESTHUMB: Msg<crate::desk_thumbs::ThumbResult> = Msg::new(WM_DESTHUMB);
@@ -282,6 +288,8 @@ impl<K: Eq + Hash> WaiterMap<K> {
 pub(crate) static LISTING: Epoch = Epoch::new();
 /// Independent of thumbnail refresh: only a navigation supersedes a folder still being opened.
 pub(crate) static NETWORK_NAV: Epoch = Epoch::new();
+/// Orders pending Goto resolutions without cancelling an in-flight folder listing or search.
+pub(crate) static GOTO_RESOLVE: Epoch = Epoch::new();
 #[cfg(test)]
 pub(crate) static LISTING_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 #[cfg(test)]
@@ -319,6 +327,9 @@ mod tests {
             ("WM_KEYSTEP", WM_KEYSTEP),
             ("WM_LABEL_FULL", WM_LABEL_FULL),
             ("WM_NET", WM_NET),
+            ("WM_GOTO_TRANSFER", WM_GOTO_TRANSFER),
+            ("WM_GOTO_TAB", WM_GOTO_TAB),
+            ("WM_GOTO_NET", WM_GOTO_NET),
             ("WM_DESTHUMB", WM_DESTHUMB),
             ("WM_TAB_DRAG", WM_TAB_DRAG),
             ("WM_TAB_DRAG_LEAVE", WM_TAB_DRAG_LEAVE),
