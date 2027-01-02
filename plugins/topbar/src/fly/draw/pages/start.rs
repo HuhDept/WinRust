@@ -55,7 +55,7 @@ pub(in crate::fly::draw) unsafe fn paint_start(dc: HDC, _k: Kind, w: i32, h: i32
     let drop_preview = active_drag.and_then(|d| pin_drop_preview(cw, d));
     warm_pin_names(&pin_items);
     let apps = lock_apps();
-    let chosen = CHOSEN.get();
+    let chosen = sel_marked();
     let saved = SaveDC(dc);
     IntersectClipRect(dc, 0, sc(vp_top), sc(cw), sc(vp_bot));
 
