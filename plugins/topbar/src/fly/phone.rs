@@ -4,9 +4,13 @@ use super::*;
 use std::{fs, path::PathBuf, sync::Mutex, time::Instant};
 
 pub(super) const PANEL_W: i32 = 224;
+pub(super) const PANEL_MIN_H: i32 = 280; // keeps photos_rect (178..222) and status text (236..h-24) inside panel_rect (12..h-12)
 const PHONE_TTL_MS: u64 = 5_000;
 static STATUS: Mutex<String> = Mutex::new(String::new());
 static PHONE_CACHE: Mutex<Option<(Option<Phone>, Instant)>> = Mutex::new(None);
+thread_local! {
+    static OPEN_SNAPSHOT: Cell<Option<bool>> = const { Cell::new(None) };
+}
 
 #[derive(Clone)]
 pub(super) struct Phone {
@@ -42,16 +46,26 @@ pub(super) fn find() -> Option<Phone> {
     phone
 }
 
-/// Forces the next `find()` to rescan; called when Start opens.
+/// Forces a fresh probe and snapshots phone presence for this Start session so mid-open cache expiry
+/// cannot shift footer controls under the cursor.
 pub(super) fn refresh() {
     *PHONE_CACHE.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    #[cfg(not(test))]
+    OPEN_SNAPSHOT.set(Some(find().is_some()));
 }
 
 /// The right-side phone column is part of the default (Windows 11 style) Start.
 #[cfg(test)]
 pub(super) fn panel_on() -> bool { false }
 #[cfg(not(test))]
-pub(super) fn panel_on() -> bool { !crate::start_win7() && !crate::mac() && find().is_some() }
+pub(super) fn panel_on() -> bool {
+    let snap = if super::is_open(super::Kind::Start) { OPEN_SNAPSHOT.get() } else { None };
+    !crate::start_win7() && !crate::mac() && snap.unwrap_or_else(|| find().is_some())
+}
+
+pub(super) fn clamp_start_h(base_h: i32, phone_on: impl FnOnce() -> bool) -> i32 {
+    if base_h < PANEL_MIN_H && phone_on() { PANEL_MIN_H } else { base_h }
+}
 
 pub(super) fn panel_w() -> i32 { if panel_on() { PANEL_W } else { 0 } }
 pub(super) fn content_w(w: i32) -> i32 { (w - panel_w()).max(0) }

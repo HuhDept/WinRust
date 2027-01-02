@@ -246,7 +246,7 @@ pub(in crate::fly) fn start_h() -> i32 {
         let top = 66 + (if store_on() { 62 } else { 0 }) + fav_full();
         return room.min(top + CAP_H + MAC_ROWS * row_h() + foot()).max(top + CAP_H + row_h() * 3 + foot());
     }
-    room.min(640 + fav_h()).max(list_y() + 40 * 3 + START_FOOT)
+    phone::clamp_start_h(room.min(640 + fav_h()).max(list_y() + 40 * 3 + START_FOOT), phone::panel_on)
 }
 
 /// App rows that fit in Start; in the grid, the tiles that fit.
