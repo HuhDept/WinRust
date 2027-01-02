@@ -230,9 +230,7 @@ pub(super) unsafe fn desktop_icon(system_index: i32) -> i32 {
     let px = ui::sc(desk_metrics::desktop_metrics(desktop_scale()).0).max(1);
     let mut icon = desk_icons::build_hd_hicon(system_index, px);
     if icon.is_null() {
-        let mut fi: SHFILEINFOW = std::mem::zeroed();
-        let source = SHGetFileInfoW(w("C:\\").as_ptr(), 0, &mut fi, size_of::<SHFILEINFOW>() as u32, SHGFI_SYSICONINDEX | SHGFI_LARGEICON);
-        let raw = ImageList_GetIcon(source as _, system_index, ILD_NORMAL);
+        let raw = ImageList_GetIcon(system_image_list(SHGFI_LARGEICON) as _, system_index, ILD_NORMAL);
         if raw.is_null() { return I_IMAGENONE; }
         let resized = CopyImage(raw as _, IMAGE_ICON, px, px, 0) as HICON;
         if !resized.is_null() { DestroyIcon(raw); icon = resized; } else { icon = raw; }

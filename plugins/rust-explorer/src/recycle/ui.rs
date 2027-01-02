@@ -69,9 +69,7 @@ pub(super) unsafe fn create(h: HWND) {
     let style = WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_REPORT | LVS_SHOWSELALWAYS | LVS_SHAREIMAGELISTS | LVS_OWNERDATA;
     let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), style, 0, 0, 0, 0, h, ptr::null_mut(), inst, ptr::null());
     put(list, LVM_SETEXTENDEDLISTVIEWSTYLE, 0, (LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER) as isize);
-    let mut fi: SHFILEINFOW = std::mem::zeroed();
-    let il = SHGetFileInfoW(w("C:\\").as_ptr(), 0, &mut fi, size_of::<SHFILEINFOW>() as u32, SHGFI_SYSICONINDEX | SHGFI_SMALLICON);
-    put(list, LVM_SETIMAGELIST, LVSIL_SMALL as usize, il as isize);
+    put(list, LVM_SETIMAGELIST, LVSIL_SMALL as usize, crate::system_image_list(SHGFI_SMALLICON));
     let cols = [
         (tr!("rust_explorer.name_3"), 300),
         (tr!("rust_explorer.deleted_from"), 340),
