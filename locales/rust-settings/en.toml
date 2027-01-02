@@ -1211,6 +1211,8 @@
 "rust_settings.ctx_hidden_primary" = "Hidden primary actions"
 "rust_settings.ctx_hidden_file_actions" = "Hidden file actions"
 "rust_settings.ctx_additional_options" = "Additional options"
+"rust_settings.ctx_icon_row" = "Icon row at the top"
+"rust_settings.ctx_icon_row_hint" = "Cut, Copy, Paste, Rename and Delete side by side, as in Windows 11. What you hide above is not in the row either."
 "rust_settings.ctx_properties_bottom" = "Keep Properties at the bottom"
 "rust_settings.ctx_properties_bottom_hint" = "Always place Properties at the end of the quick menu, even if reordered."
 "rust_settings.ctx_show_more_options" = "Show \"Show more options\""

@@ -1211,6 +1211,8 @@
 "rust_settings.ctx_hidden_primary" = "Скрытые основные действия"
 "rust_settings.ctx_hidden_file_actions" = "Скрытые действия с файлами"
 "rust_settings.ctx_additional_options" = "Дополнительные параметры"
+"rust_settings.ctx_icon_row" = "Ряд значков вверху"
+"rust_settings.ctx_icon_row_hint" = "«Вырезать», «Копировать», «Вставить», «Переименовать» и «Удалить» рядом, как в Windows 11. Скрытого выше нет и в этом ряду."
 "rust_settings.ctx_properties_bottom" = "Закрепить «Свойства» внизу"
 "rust_settings.ctx_properties_bottom_hint" = "Всегда размещать «Свойства» в конце быстрого меню, даже после изменения порядка."
 "rust_settings.ctx_show_more_options" = "Показывать «Показать дополнительные параметры»"

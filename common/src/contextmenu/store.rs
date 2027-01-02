@@ -34,7 +34,7 @@ fn parse_option_line(spec: &str) -> Option<(&str, bool)> {
 pub fn parse_config(text: &str) -> Config {
     if is_legacy_flat(text) { return Config::default(); }
     let (mut out, mut seen, mut hidden, mut any_entry) = (Vec::new(), HashSet::new(), HashSet::new(), false);
-    let (mut show_more_options, mut properties_bottom) = (true, true);
+    let (mut show_more_options, mut properties_bottom, mut icon_row) = (true, true, false);
     for raw in text.lines() {
         let line = raw.trim();
         if line.is_empty() || line.starts_with('#') { continue; }
@@ -54,6 +54,7 @@ pub fn parse_config(text: &str) -> Config {
                 match k {
                     "show_more_options" => show_more_options = v,
                     "properties_bottom" => properties_bottom = v,
+                    "icon_row" => icon_row = v,
                     _ => {}
                 }
             }
@@ -66,7 +67,7 @@ pub fn parse_config(text: &str) -> Config {
         }
     }
     if !any_entry {
-        return Config { entries: default_order(), show_more_options, properties_bottom };
+        return Config { entries: default_order(), show_more_options, properties_bottom, icon_row };
     }
     for &item in CATALOG {
         if !seen.contains(&item) && !hidden.contains(&item) && !item.default_hidden() {
@@ -74,7 +75,7 @@ pub fn parse_config(text: &str) -> Config {
         }
     }
     tidy_seps(&mut out);
-    Config { entries: out, show_more_options, properties_bottom }
+    Config { entries: out, show_more_options, properties_bottom, icon_row }
 }
 
 /// Parses only the menu entries from `%APPDATA%\WinRust\context-menu.txt`.
@@ -85,10 +86,11 @@ pub fn serialize_config(cfg: &Config) -> String {
     let mut s = String::from(
         "# WinRust Explorer context menu (one key per line, --- for a divider, more for the More actions submenu, -key to hide)\n\
          # Custom entries: custom = Label | Executable | Args ({path}, {dir}, {name}) | all/file/dir\n\
-         # Options: option = show_more_options | true/false, option = properties_bottom | true/false\n",
+         # Options: option = show_more_options | true/false, option = properties_bottom | true/false, option = icon_row | true/false\n",
     );
     s.push_str(&format!("option = show_more_options | {}\n", cfg.show_more_options));
     s.push_str(&format!("option = properties_bottom | {}\n", cfg.properties_bottom));
+    s.push_str(&format!("option = icon_row | {}\n", cfg.icon_row));
     let (mut prev_sep, mut present) = (true, HashSet::new());
     for e in &cfg.entries {
         match e {

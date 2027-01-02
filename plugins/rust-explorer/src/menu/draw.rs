@@ -1,6 +1,6 @@
 //! Owner-draw menu measuring, painting, and native popup window framing.
 #![allow(unsafe_op_in_unsafe_fn)]
-use super::{bitmap_info, chrome, metrics, ours, parts, sc};
+use super::{Entry, bitmap_info, chrome, metrics, ours, parts, row, sc};
 use crate::ui::{fill, pal, ui_face};
 use std::{cell::{Cell, RefCell}, collections::HashMap, ptr};
 use windows_sys::Win32::{Foundation::*, Graphics::Gdi::*, UI::{Controls::*, WindowsAndMessaging::*}};
@@ -115,15 +115,20 @@ unsafe extern "system" fn visit(hwnd: HWND, lp: LPARAM) -> i32 {
     1
 }
 
+/// The open menu windows of this thread.
+pub(super) unsafe fn popups() -> Vec<HWND> {
+    use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+    let mut f = Found { hwnds: [ptr::null_mut(); 8], n: 0 };
+    EnumThreadWindows(GetCurrentThreadId(), Some(visit), &mut f as *mut Found as LPARAM);
+    f.hwnds[..f.n].to_vec()
+}
+
 /// Trims the light native popup frame and applies corners through `menu::chrome` (following `style().square()`).
 /// `DRAWITEMSTRUCT::hwndItem` holds the menu's `HMENU`, not a window, which is why the popups are looked up by class:
 /// every menu, submenus included, is a `#32768` window of this thread.
 unsafe fn shape() {
-    use windows_sys::Win32::System::Threading::GetCurrentThreadId;
     let square = winrust_common::style::style().square();
-    let mut f = Found { hwnds: [ptr::null_mut(); 8], n: 0 };
-    EnumThreadWindows(GetCurrentThreadId(), Some(visit), &mut f as *mut Found as LPARAM);
-    for hwnd in f.hwnds[..f.n].iter().copied() {
+    for hwnd in popups() {
         let mut r = RECT::default();
         GetWindowRect(hwnd, &mut r);
         let (w, h) = (r.right - r.left, r.bottom - r.top);
@@ -136,6 +141,35 @@ unsafe fn shape() {
             a[7] = Shaped { hwnd: hwnd as usize, w, h, square };
             c.set(a);
         });
+    }
+}
+
+const ROW_H: i32 = 60; // a row of buttons: the icon, its name below
+
+/// The width of a row of buttons: each as wide as the longest name needs.
+unsafe fn row_width(h: HWND, e: &Entry) -> u32 {
+    let dc = GetDC(h);
+    let old = SelectObject(dc, font(12, 400, ui_face()) as HFONT);
+    let widest = e.buttons.iter().map(|b| label_width(dc, &b.label.encode_utf16().collect::<Vec<_>>())).max().unwrap_or(0);
+    SelectObject(dc, old);
+    ReleaseDC(h, dc);
+    ((widest + sc(16)).max(sc(56)) * e.buttons.len() as i32 + 2 * metrics().outer_margin) as u32
+}
+
+unsafe fn draw_row(dc: HDC, r: RECT, e: &Entry, selected: bool) {
+    let m = metrics();
+    let inner = RECT { left: r.left + m.outer_margin, top: r.top + sc(1), right: r.right - m.outer_margin, bottom: r.bottom - sc(1) };
+    let lit = if selected { row::lit(e) } else { None };
+    for (i, b) in e.buttons.iter().enumerate() {
+        let c = row::cell(inner, i, e.buttons.len());
+        if lit == Some(i) { fill(dc, c, pal().hover, m.hover_radius); }
+        let ink = if b.off { winrust_common::style::mix(pal().bg, pal().dim, 0.55) } else { pal().text };
+        let split = c.top + sc(34);
+        let old = SelectObject(dc, font_px(m.glyph_px, 400, winrust_common::style::icon_face()) as HFONT);
+        draw_text_str(dc, b.glyph, RECT { top: c.top + sc(4), bottom: split, ..c }, ink, DT_CENTER);
+        SelectObject(dc, font(12, 400, ui_face()) as HFONT);
+        draw_text_str(dc, b.label, RECT { left: c.left + sc(2), top: split - sc(2), right: c.right - sc(2), bottom: c.bottom - sc(5) }, ink, DT_CENTER);
+        SelectObject(dc, old);
     }
 }
 
@@ -155,6 +189,10 @@ pub unsafe fn message(h: HWND, msg: u32, lp: LPARAM) -> bool {
         }
         if let Some(width) = e.width {
             (mi.itemWidth, mi.itemHeight) = (sc(width) as u32, m.row_height as u32);
+            return true;
+        }
+        if !e.buttons.is_empty() {
+            (mi.itemWidth, mi.itemHeight) = (row_width(h, e), sc(ROW_H) as u32);
             return true;
         }
         let dc = GetDC(h);
@@ -190,6 +228,11 @@ pub unsafe fn message(h: HWND, msg: u32, lp: LPARAM) -> bool {
         RestoreDC(dc, saved);
         SetBkMode(dc, TRANSPARENT as i32);
         SetBkColor(dc, pal().bg);
+        return true;
+    }
+    if !e.buttons.is_empty() {
+        draw_row(dc, r, e, di.itemState & ODS_SELECTED != 0);
+        RestoreDC(dc, saved);
         return true;
     }
     if di.itemState & ODS_SELECTED != 0 && !e.off {

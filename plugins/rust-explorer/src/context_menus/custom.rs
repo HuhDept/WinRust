@@ -68,6 +68,20 @@ pub(crate) fn execute(h: HWND, id: u32, choices: &[CustomChoice], paths: &[PathB
     }
 }
 
+/// The button of `item` in the row at the top. What cannot be done now is greyed out, so that every button keeps its place.
+/// Paste goes into the selected folder, and next to anything else (`sh::paste_target`).
+fn row_button(item: cm::Item, can_rename: bool) -> Option<menu::Button> {
+    let (id, glyph, label, off) = match item {
+        cm::Item::Cut => (MENU_CUT, "\u{E8C6}", tr!("rust_explorer.cut"), false),
+        cm::Item::Copy => (MENU_COPY, "\u{E8C8}", tr!("rust_explorer.copy_3"), false),
+        cm::Item::Paste => (MENU_PASTE, "\u{E77F}", cm::Item::Paste.label(), !sh::can_paste()),
+        cm::Item::Rename => (MENU_RENAME, "\u{E8AC}", rename_label(), !can_rename),
+        cm::Item::Delete => (MENU_DELETE, "\u{E74D}", delete_label(), false),
+        _ => return None,
+    };
+    Some(menu::Button { id, glyph, label, key: (item == cm::Item::Delete).then_some('D'), off })
+}
+
 /// Builds and tracks WinRust's quick right-click menu in the user's configured order and layout options.
 pub(super) fn run_quick_menu(
     h: HWND,
@@ -106,6 +120,7 @@ pub(super) fn run_quick_menu(
         cm::Entry::Sep => false,
         cm::Entry::More => true,
         cm::Entry::Custom(c) => c.scope.matches(has_file, has_dir),
+        cm::Entry::Builtin(item) if cfg.icon_row && item.in_icon_row() => false, // in the row at the top
         cm::Entry::Builtin(item) => match item {
             cm::Item::Open => can_open,
             cm::Item::RunAs => can_runas,
@@ -237,6 +252,13 @@ pub(super) fn run_quick_menu(
                 }
             }
         };
+        if cfg.icon_row {
+            let row: Vec<_> = entries.iter().filter_map(|e| if let cm::Entry::Builtin(item) = e { row_button(*item, has_id(MENU_RENAME)) } else { None }).collect();
+            if !row.is_empty() {
+                menu::buttons(m, row);
+                menu::sep(m); // something always follows: "Show more options" when there is nothing else
+            }
+        }
         let mut added_any = false;
         add_items(m, &main_vis, &mut added_any);
         let more_sub = CreatePopupMenu();

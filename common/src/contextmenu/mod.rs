@@ -103,6 +103,9 @@ impl Item {
         )
     }
 
+    /// Whether `Config::icon_row` moves this action into the row at the top.
+    pub fn in_icon_row(self) -> bool { matches!(self, Self::Cut | Self::Copy | Self::Paste | Self::Rename | Self::Delete) }
+
     /// Settings editor section for grouping hidden built-in actions.
     pub fn section(self) -> Section {
         match self {
@@ -171,11 +174,13 @@ pub struct Config {
     pub entries: Vec<Entry>,
     pub show_more_options: bool,
     pub properties_bottom: bool,
+    /// Cut, Copy, Paste, Rename and Delete side by side at the top, as icons with their names (`Item::in_icon_row`).
+    pub icon_row: bool,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Self { entries: default_order(), show_more_options: true, properties_bottom: true }
+        Self { entries: default_order(), show_more_options: true, properties_bottom: true, icon_row: false }
     }
 }
 
@@ -326,7 +331,7 @@ mod tests {
 
     #[test]
     fn serialize_and_parse_config_roundtrip_with_options_and_custom() {
-        let mut cfg = Config { entries: default_order(), show_more_options: false, properties_bottom: false };
+        let mut cfg = Config { entries: default_order(), show_more_options: false, properties_bottom: false, icon_row: true };
         let copy_idx = cfg.entries.iter().position(|e| matches!(e, Entry::Builtin(Item::Copy))).unwrap();
         assert!(remove(&mut cfg.entries, copy_idx));
         assert!(add_custom(&mut cfg.entries, CustomItem {
@@ -338,6 +343,7 @@ mod tests {
         let txt = serialize_config(&cfg);
         assert!(txt.contains("option = show_more_options | false\n"));
         assert!(txt.contains("option = properties_bottom | false\n"));
+        assert!(txt.contains("option = icon_row | true\n"));
         assert!(txt.contains("-copy\n"));
         assert!(txt.contains("custom = Notepad++ | C:\\Tools\\notepad++.exe | -n1 {path} | file\n"));
         assert_eq!(parse_config(&txt), cfg);
@@ -348,7 +354,7 @@ mod tests {
         let cfg = parse_config("option = show_more_options | false\n");
         assert_eq!(cfg.entries, default_order());
         assert!(!cfg.show_more_options);
-        assert!(cfg.properties_bottom);
+        assert!(cfg.properties_bottom && !cfg.icon_row);
     }
 
     #[test]

@@ -1211,6 +1211,8 @@
 "rust_settings.ctx_hidden_primary" = "Ukryte główne akcje"
 "rust_settings.ctx_hidden_file_actions" = "Ukryte akcje plików"
 "rust_settings.ctx_additional_options" = "Dodatkowe opcje"
+"rust_settings.ctx_icon_row" = "Rząd ikon u góry"
+"rust_settings.ctx_icon_row_hint" = "Wytnij, Kopiuj, Wklej, Zmień nazwę i Usuń obok siebie, jak w Windows 11. Pozycji ukrytych powyżej nie ma też w rzędzie."
 "rust_settings.ctx_properties_bottom" = "Trzymaj Właściwości na dole"
 "rust_settings.ctx_properties_bottom_hint" = "Zawsze umieszczaj Właściwości na końcu szybkiego menu, nawet po zmianie kolejności."
 "rust_settings.ctx_show_more_options" = "Pokaż \"Pokaż więcej opcji\""

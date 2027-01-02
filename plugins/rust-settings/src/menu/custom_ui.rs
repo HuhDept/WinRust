@@ -12,6 +12,7 @@ pub(crate) fn opt_on(id: u8) -> Option<bool> {
     match id {
         0 => Some(cfg.show_more_options),
         1 => Some(cfg.properties_bottom),
+        2 => Some(cfg.icon_row),
         _ => None,
     }
 }
@@ -21,6 +22,7 @@ pub(crate) fn toggle_opt(id: u8) {
     match id {
         0 => cfg.show_more_options = !cfg.show_more_options,
         1 => cfg.properties_bottom = !cfg.properties_bottom,
+        2 => cfg.icon_row = !cfg.icon_row,
         _ => return,
     }
     if let Err(e) = cm::save_config(&cfg) {
@@ -73,6 +75,10 @@ pub(crate) fn rows() -> Vec<Row> {
         }
     }
     v.push(Row::Header(tr!("rust_settings.ctx_additional_options").into()));
+    v.push(Row::Hint(
+        Box::new(Row::Switch(tr!("rust_settings.ctx_icon_row").into(), || opt_on(2), Op::CtxOpt(2))),
+        tr!("rust_settings.ctx_icon_row_hint").into(),
+    ));
     v.push(Row::Hint(
         Box::new(Row::Switch(tr!("rust_settings.ctx_properties_bottom").into(), || opt_on(1), Op::CtxOpt(1))),
         tr!("rust_settings.ctx_properties_bottom_hint").into(),
