@@ -242,38 +242,36 @@ pub(crate) fn run_loop(app: Rc<App>, show: bool) {
         }
     });
     // Enter — запустить, Esc — закрыть: клавиши приходят в поле ввода, до окна они не доходят
+    let edit_flags = winrust_common::edits::EditFlags::FORWARD_ENTER_ESC
+        | winrust_common::edits::EditFlags::FORWARD_TAB
+        | winrust_common::edits::EditFlags::CTRL_A
+        | winrust_common::edits::EditFlags::CTRL_BACKSPACE;
     let a = app.clone();
-    let _run_keys = nwg::bind_raw_event_handler(&app.run_input.handle, 0x10001, move |_hwnd, msg, w, _l| -> Option<isize> {
+    let _run_keys = nwg::bind_raw_event_handler(&app.run_input.handle, 0x10001, move |edit, msg, w, l| -> Option<isize> {
         match (msg, w) {
-            (WM_GETDLGCODE, _) => Some(EDIT_KEYS), // or the message loop keeps Enter and Esc
-            (WM_CHAR, 9 | 13 | 27) => Some(0),     // the box beeps at them
+            (WM_GETDLGCODE, _) => return Some(EDIT_KEYS), // or the message loop keeps Enter and Esc
             (WM_KEYDOWN, 13) => {
                 a.run_command();
-                Some(0)
+                return Some(0);
             }
             (WM_KEYDOWN, 27) => {
                 a.close_run_dialog();
-                Some(0)
+                return Some(0);
             }
-            _ => None,
+            _ => {}
         }
+        unsafe { winrust_common::edits::handle_msg(edit.cast(), msg, w, l, edit_flags, None) }
     })
     .unwrap();
     let a = app.clone();
-    let _search_keys = nwg::bind_raw_event_handler(&app.search.handle, 0x10002, move |edit, msg, w, _| -> Option<isize> {
+    let _search_keys = nwg::bind_raw_event_handler(&app.search.handle, 0x10002, move |edit, msg, w, l| -> Option<isize> {
         match (msg, w) {
-            (WM_GETDLGCODE, _) => Some(EDIT_KEYS),
-            (WM_SETFOCUS | WM_KILLFOCUS, _) => { a.invalidate(); None }
-            (WM_CHAR, 9 | 13 | 27) => Some(0),
-            (WM_CHAR, winrust_common::edits::CTRL_BACKSPACE) => {
-                if a.search.selection().end > 0 { // avoid EN_CHANGE and a list rebuild when there is nothing to delete
-                    unsafe { winrust_common::edits::delete_word(edit.cast()) };
-                }
-                Some(0)
-            }
-            (WM_KEYDOWN, _) => a.on_search_key(hwnd, w as u32).then_some(0),
-            _ => None,
+            (WM_GETDLGCODE, _) => return Some(EDIT_KEYS),
+            (WM_SETFOCUS | WM_KILLFOCUS, _) => { a.invalidate(); return None; }
+            (WM_KEYDOWN, _) if a.on_search_key(hwnd, w as u32) => return Some(0),
+            _ => {}
         }
+        unsafe { winrust_common::edits::handle_msg(edit.cast(), msg, w, l, edit_flags, None) }
     })
     .unwrap();
     frame::attach(hwnd, app.scale);

@@ -97,6 +97,7 @@ pub(crate) fn append_quick_extensions(
             let Some(sel) = selection.as_ref() else { continue };
             let rows = modern_ext::collect(sel, &regs);
             if rows.is_empty() { continue; }
+            let parent_icon = rows.icon();
             let name = regs.iter()
                 .find_map(|c| (!c.display_name.is_empty()).then(|| c.display_name.clone()))
                 .or_else(|| regs.iter().find_map(|c| c.static_display_name.clone()))
@@ -118,10 +119,10 @@ pub(crate) fn append_quick_extensions(
                 }
                 let is_cloud = choice.placement == ExtensionPlacement::CloudSubmenu;
                 if is_cloud {
-                    unsafe { menu::submenu(cloud_sub.0, "", &name, handler_menu.0); }
+                    out.modern.submenu(cloud_sub, &name, handler_menu, parent_icon.as_ref());
                     cloud_any = true;
                 } else {
-                    unsafe { menu::submenu(app_sub.0, "", &name, handler_menu.0); }
+                    out.modern.submenu(app_sub, &name, handler_menu, parent_icon.as_ref());
                     app_any = true;
                 }
                 index += 1;

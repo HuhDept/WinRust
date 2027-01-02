@@ -1225,6 +1225,5 @@
 "rust_settings.ctx_ext_quick_off" = "إيقاف"
 "rust_settings.ctx_ext_quick_menu" = "في القائمة"
 "rust_settings.ctx_ext_quick_submenu" = "قائمة فرعية"
-"rust_settings.ctx_use_more" = "استخدم قائمة إجراءات إضافية مضغوطة"
 "rust_settings.ctx_more_hint" = "تظهر العناصر أدناه في القائمة الفرعية «المزيد من الإجراءات». انقل الصفوف فوق هذا السطر لوضعها في القائمة الرئيسية."
 "rust_settings.packaged_app" = "تطبيق مُحزَّم"

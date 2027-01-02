@@ -63,6 +63,8 @@ pub(crate) const WM_NAV_TREE: u32 = WM_APP + 61; // background nav-tree child sc
 pub(crate) const WM_BIN_ICON: u32 = WM_APP + 62; // bin worker -> desktop: full/empty icon changed
 pub(crate) const WM_DRIVES: u32 = WM_APP + 63; // background drive + OneDrive scan -> UI: wp = Box<(u32, Vec<ui::Drive>, Vec<PathBuf>)>
 pub(crate) const WM_ROTATE: u32 = WM_APP + 64; // image rotate worker -> UI: wp = Box<Vec<(PathBuf, reason)>> failures
+pub(crate) const WM_QR_PENDING: u32 = WM_APP + 65; // lan_qr upload -> QR popup: staged upload awaiting PC confirmation
+pub(crate) const WM_QR_SAVE_DONE: u32 = WM_APP + 66; // lan_qr async save worker -> QR popup: save batch finished
 
 /// Typed handle for a `WM_APP` message whose `WPARAM` carries an owned `Box<T>`.
 pub(crate) struct Msg<T> {
@@ -338,6 +340,8 @@ mod tests {
             ("WM_NAV_TREE", WM_NAV_TREE),
             ("WM_DRIVES", WM_DRIVES),
             ("WM_ROTATE", WM_ROTATE),
+            ("WM_QR_PENDING", WM_QR_PENDING),
+            ("WM_QR_SAVE_DONE", WM_QR_SAVE_DONE),
         ];
         let mut seen = HashSet::new();
         for &(name, id) in ids {

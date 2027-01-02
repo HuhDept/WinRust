@@ -76,6 +76,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         menu::submenu(m, "\u{E756}", tr!("rust_explorer.terminal"), term);
     }
     let goto_entries = goto::append_submenu(m, &[], Some(&dir));
+    if lan_qr::enabled() && console_dir(&dir) { menu::item(m, 74, "\u{ED14}", lan_qr::label(), false); }
     menu::sep(m);
     if !desk() {
         let sort = CreatePopupMenu();
@@ -118,6 +119,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         menu::item(options, 13, "\u{E81C}", tr!("rust_explorer.group_by_date"), group_by(&cur_dir()) == Some(Group::Date));
         menu::item(options, 58, "\u{E7C3}", tr!("rust_explorer.group_by_type"), group_by(&cur_dir()) == Some(Group::Type));
         menu::item(options, 32, "\u{E737}", tr!("rust_explorer.all_folders_in_one_window"), single_marker().exists());
+        menu::item(options, 75, "\u{ED14}", lan_qr::toggle_label(), lan_qr::enabled());
         start_dir::append(options, &cur_dir());
         smart::add_menu(options);
         if !smart::enabled() {
@@ -152,6 +154,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         menu::item(sort, 12, "\u{E7C3}", tr!("rust_explorer.sort_icons_by_type"), false);
         menu::item(sort, 10, "\u{E9D9}", tr!("rust_explorer.sort_icons_by_size"), false);
         menu::submenu(m, "\u{E8CB}", tr!("rust_explorer.sort_by"), sort);
+
         let view = CreatePopupMenu();
         let sizes = CreatePopupMenu();
         // Explorer's three names, plus the step between that only we have
@@ -173,28 +176,35 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         menu::item(view, 69, "\u{E8CB}", tr!("rust_explorer.dynamic_auto_sort"), desk::autosort::enabled());
         let lbl = if icons_hidden() { tr!("rust_explorer.show_desktop_icons") } else { tr!("rust_explorer.hide_desktop_icons") };
         menu::item(view, 7, "\u{E7B3}", lbl, false);
-        menu::item(view, 45, "\u{E74D}", tr!("rust_explorer.show_recycle_bin"), bin_shown());
-        menu::item(view, 68, "\u{E7F4}", tr!("rust_explorer.show_system_icons"), system_icons_shown());
-        menu::item(view, 63, "\u{E74D}", ask_delete::label(), ask_delete::on());
-        menu::item(view, 70, "\u{E74D}", ask_delete::permanent_default_label(), ask_delete::permanent_default_yes());
         menu::item(view, viewmode::ICONS_ONLY, "\u{E8A5}", icons_only::label(), icons_only::on());
         menu::item(view, viewmode::SHORTCUT_ARROWS, "\u{E8A7}", desk_arrow::label(), desk_arrow::shown());
-        menu::item(view, 44, "\u{E790}", tr!("rust_explorer.use_winrust_theme_for_icon_menus"), desktop_menu_theme().exists());
-        let program = folder_program();
-        menu::item(view, 64, "\u{E8B7}", &folder_program_label(program.as_deref()), program.is_some());
-        menu::item(view, 57, "\u{E712}", full_menu_label(), full_menu_marker().exists());
         menu::submenu(m, "\u{E890}", tr!("rust_explorer.view"), view);
+
         layouts_menu.append(m, layouts::Store::local());
         apps.append(m);
         menu::sep(m);
         menu::item(m, 4, "\u{E72C}", tr!("rust_explorer.refresh"), false);
-        if disk.is_some() { menu::item(m, 6, "\u{EDA2}", tr!("rust_explorer.disk_usage_winrust_disk"), false); }
+
+        let more = CreatePopupMenu();
+        menu::item(more, 56, "\u{E710}", new_fence_label(), false);
+        if disk.is_some() { menu::item(more, 6, "\u{EDA2}", tr!("rust_explorer.disk_usage_winrust_disk"), false); }
+        menu::item(more, 35, "\u{E7F4}", tr!("rust_explorer.display_settings"), false);
+        menu::item(more, 36, "\u{E771}", tr!("rust_explorer.personalize"), false);
+        menu::submenu(m, "\u{E712}", tr!("rust_explorer.more_actions"), more);
+
+        let options = CreatePopupMenu();
+        menu::item(options, 45, "\u{E74D}", tr!("rust_explorer.show_recycle_bin"), bin_shown());
+        menu::item(options, 68, "\u{E7F4}", tr!("rust_explorer.show_system_icons"), system_icons_shown());
+        menu::item(options, 63, "\u{E74D}", ask_delete::label(), ask_delete::on());
+        menu::item(options, 70, "\u{E74D}", ask_delete::permanent_default_label(), ask_delete::permanent_default_yes());
+        menu::item(options, 44, "\u{E790}", tr!("rust_explorer.use_winrust_theme_for_icon_menus"), desktop_menu_theme().exists());
+        let program = folder_program();
+        menu::item(options, 64, "\u{E8B7}", &folder_program_label(program.as_deref()), program.is_some());
+        menu::item(options, 57, "\u{E712}", full_menu_label(), full_menu_marker().exists());
+        menu::submenu(m, "\u{E713}", tr!("rust_explorer.desktop_options"), options);
+
+        menu::sep(m);
         menu::item(m, 5, "\u{E946}", tr!("rust_explorer.properties"), false);
-        menu::sep(m);
-        menu::item(m, 56, "\u{E710}", new_fence_label(), false);
-        menu::sep(m);
-        menu::item(m, 35, "\u{E7F4}", tr!("rust_explorer.display_settings"), false);
-        menu::item(m, 36, "\u{E771}", tr!("rust_explorer.personalize"), false);
         menu::sep(m);
         menu::item(m, MENU_MORE as usize, "\u{E712}", more_label(), false);
     }
@@ -205,6 +215,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
     match id {
         id if id == MENU_MORE as i32 && (desk() || real_dir) => { try_shell_bg(h, &dir, desk(), menu_at, shift_down); return; }
         id if desk() && is_desktop_layout_cmd(id) => return layouts_menu.run(h, id),
+        74 | 75 => return if id == 74 { lan_qr::launch(h, Vec::new(), dir) } else { flip_marker(&lan_qr::enabled_marker()) },
         69 if desk() => {
             if desk::autosort::enabled() { desk::autosort::disable(); return; }
             let list = ST.with_borrow(|st| st.list);
@@ -341,7 +352,7 @@ mod tests {
         let bg_ids: &[usize] = &[
             1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
             20, 21, 22, 23, 28, 29, 30, 31, 32, 33, 34, 35, 36, 40, 41, 42, 43, 44,
-            45, 46, 47, 48, 49, 56, 57, 58, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 90, 91, MENU_MORE as usize,
+            45, 46, 47, 48, 49, 56, 57, 58, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 74, 75, 90, 91, MENU_MORE as usize,
         ];
         let ranges = [
             ("folder selection", selmenu::ALL..=selmenu::INVERT),
@@ -372,7 +383,7 @@ mod tests {
             MENU_OPEN, MENU_OPEN_WITH, MENU_CUT, MENU_COPY, MENU_COPY_PATH, MENU_DELETE,
             MENU_PROPERTIES, MENU_MORE, MENU_WALLPAPER, MENU_LOCATION, MENU_OPEN_TAB,
             MENU_RUNAS, MENU_EDIT, MENU_SHORTCUT, MENU_SHORTCUT_DESKTOP, MENU_BG_FULL,
-            MENU_NEW_FENCE, MENU_START_PIN, MENU_CHECKSUM, MENU_LABEL, MENU_PS_RUN, MENU_COLOR,
+            MENU_NEW_FENCE, MENU_START_PIN, MENU_CHECKSUM, MENU_LABEL, MENU_PS_RUN, MENU_LAN_QR, MENU_COLOR,
             MENU_DESK_ICON_LARGE, MENU_DESK_ICON_MED, MENU_DESK_ICON_SMALL, MENU_DESK_ARRANGE,
             MENU_DESK_AUTOSORT, MENU_DESK_TOGGLE_ICONS, MENU_DESK_SORT_NAME, MENU_DESK_SORT_SIZE,
             MENU_DESK_SORT_TYPE, MENU_DESK_SORT_DATE, MENU_DESK_REFRESH, MENU_DESK_PASTE,
