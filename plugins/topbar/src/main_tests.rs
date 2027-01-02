@@ -530,12 +530,12 @@ mod bar_tests {
         set_opt(Opt::NoSound, 0);
         let g = tray_grid::metrics();
         BAT.set((-1, false)); // a desktop: no battery in the group
-        assert_eq!(sys_w(), sc(g.lang + g.wifi + g.vol + g.end));
+        assert_eq!(sys_w(), sc(g.lang) + sc(g.wifi) + sc(g.vol));
         BAT.set((80, false));
-        assert_eq!(sys_w(), sc(g.lang + g.wifi + g.vol + g.bat + g.end));
+        assert_eq!(sys_w(), sc(g.lang) + sc(g.wifi) + sc(g.vol) + sc(g.bat));
         BAT.set((-1, false));
         set_opt(Opt::NoNet, 1);
-        assert_eq!(sys_w(), sc(g.lang + g.vol + g.end));
+        assert_eq!(sys_w(), sc(g.lang) + sc(g.vol));
         set_opt(Opt::NoNet, 0);
     }
 

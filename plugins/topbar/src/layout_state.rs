@@ -212,7 +212,7 @@ pub(crate) unsafe fn tip_cx(l: &Layout, h: i32) -> i32 {
             let st = mac::status().0;
             l.sys.0 + (st.dev_cut + st.w) / 2
         }
-        DEV_I => l.sys.1 - sc(tray_grid::metrics().end + dev_slot() * devbat::list().len() as i32) / 2,
+        DEV_I => l.sys.1 - sc(dev_slot()) * devbat::list().len() as i32 / 2,
         t if (TAPP..TAPP + 100).contains(&t) => tray::tip_center(l.apps.0, t),
         i => l.btn_pos(i) + l.btn_width(i) / 2,
     }

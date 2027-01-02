@@ -167,7 +167,7 @@ unsafe fn lang_name(target: HWND, layout: HKL) -> Option<String> {
         };
         return ime_mode_label(primary, query).map(str::to_string);
     }
-    Some(layout_names(layout).1)
+    Some(super::indicator::Labels::new(super::layouts::installed()).get(layout))
 }
 
 static LANG_WORK: Mutex<Option<mpsc::Sender<isize>>> = Mutex::new(None);

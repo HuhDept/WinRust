@@ -129,13 +129,14 @@ pub struct MItem {
     pub on: bool,
     pub danger: bool,
     pub sep: bool,
+    pub settings_footer: bool,
     pub close: bool, // a window's row: a × on hover (and a middle click) closes that window only (#401)
     pub head: bool,  // a section caption (a jump list's "Tasks"): small dim text, not clickable
 }
 
 impl MItem {
     pub fn new(label: impl Into<String>) -> Self {
-        MItem { icon: null_mut(), label: label.into(), sub: String::new(), tag: Default::default(), hint: "".into(), on: false, danger: false, sep: false, close: false, head: false }
+        MItem { icon: null_mut(), label: label.into(), sub: String::new(), tag: Default::default(), hint: "".into(), on: false, danger: false, sep: false, settings_footer: false, close: false, head: false }
     }
     pub fn head(label: impl Into<String>) -> Self {
         MItem { head: true, ..MItem::new(label) }
@@ -159,6 +160,10 @@ impl MItem {
     pub fn danger(mut self) -> Self {
         self.danger = true;
         self
+    }
+    pub fn settings_footer(mut self) -> Self {
+        self.settings_footer = true;
+        self.sep()
     }
     pub fn sep(mut self) -> Self {
         self.sep = true;

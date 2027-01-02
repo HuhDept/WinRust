@@ -52,16 +52,9 @@ fn looks_again(changed: bool, resting: bool, since: u64, every: u64) -> bool {
     changed || resting && every > 0 && since >= every
 }
 
-/// The typing language as the notch names it: two letters of the dock's label ("ENG" is "EN", "ARA" is "AR"); a label
-/// in another script as it is; nothing while the language is not known.
+/// Preserve ISO tags and numbered variants, including three-letter codes.
 pub(crate) fn short_lang(label: &str) -> String {
-    if label.chars().count() >= 2 && label.chars().all(|c| c.is_ascii_alphabetic()) {
-        label[..2].to_uppercase()
-    } else if label == "—" {
-        String::new()
-    } else {
-        label.to_string()
-    }
+    if label == "—" { String::new() } else { label.to_ascii_uppercase() }
 }
 
 /// The language tag shown on the resting dock notch, or `None` when `Opt::NoLang` hides it or the label is empty.
@@ -291,17 +284,17 @@ mod tests {
 
     #[test]
     fn the_typing_language_in_two_letters() {
-        assert_eq!((short_lang("ENG"), short_lang("ARA"), short_lang("en")), ("EN".into(), "AR".into(), "EN".into()));
+        assert_eq!((short_lang("EN"), short_lang("FIL"), short_lang("en")), ("EN".into(), "FIL".into(), "EN".into()));
         assert_eq!((short_lang("中"), short_lang("—"), short_lang("")), ("中".into(), String::new(), String::new()));
     }
 
     #[test]
     fn the_notch_omits_the_language_tag_when_no_lang_is_set() {
-        assert_eq!(notch_lang("ENG", false).as_deref(), Some("EN"));
+        assert_eq!(notch_lang("EN", false).as_deref(), Some("EN"));
         assert_eq!(notch_lang("中", false).as_deref(), Some("中"));
         assert_eq!(notch_lang("—", false), None);
         assert_eq!(notch_lang("", false), None);
-        assert_eq!(notch_lang("ENG", true), None);
+        assert_eq!(notch_lang("EN", true), None);
         assert_eq!(notch_lang("中", true), None);
     }
 

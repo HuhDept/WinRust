@@ -209,17 +209,10 @@ pub(super) fn sys_w_for_vert(vertical: bool) -> i32 {
     if winrust_common::style::caelestia() {
         // the side bar's own equal slots
         let pill = net_slot() + vol_slot() + bat_slot();
-        return sc(lang_slot() + if pill > 0 { pill + g.end } else { 0 });
+        return sc(lang_slot() + if pill > 0 { pill + 2 } else { 0 });
     }
-    let total = g.sys_logical_width(
-        opt(Opt::NoLang) == 0,
-        opt(Opt::NoNet) == 0,
-        opt(Opt::NoSound) == 0,
-        BAT.get().0 >= 0,
-        devbat::list().len(),
-        vertical,
-    );
-    sc(total)
+    g.sys_width(sc, [opt(Opt::NoLang) == 0, opt(Opt::NoNet) == 0, opt(Opt::NoSound) == 0, BAT.get().0 >= 0],
+        devbat::list().len(), vertical)
 }
 
 pub(super) fn sys_w() -> i32 {

@@ -1,14 +1,15 @@
 //! topbar: lang (split out of main.rs; shares its items through `super::*`).
 use super::*;
 mod profile;
-pub(crate) use profile::{current_name, paint_language};
+pub(crate) use profile::paint_language;
 
 
+mod indicator;
 mod layouts;
 mod menu;
 mod worker;
 
-pub(crate) use layouts::{layouts, layout_names, CAN_SWITCH, OWN_SWITCH, LANG_TRY, takes_win_space};
+pub(crate) use layouts::{layout_names, CAN_SWITCH, OWN_SWITCH, LANG_TRY, takes_win_space};
 #[cfg(test)]
 use layouts::{KlidHint, keyboard_tag, klid_hint, layout_short, splits_services};
 pub(crate) use menu::{lang_menu, own_foreground, next_lang, preview_picker};

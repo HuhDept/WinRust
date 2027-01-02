@@ -1,5 +1,5 @@
 use super::*;
-use super::layouts::{Choice, choices, keyboard_tag, klid_of, lang_short_of, language_name};
+use super::layouts::{Choice, choices, keyboard_tag, klid_of, language_name};
 use super::worker::{focused_window};
 
 const MENU_PICK_TIMER: usize = 11;
@@ -89,13 +89,12 @@ unsafe extern "system" fn menu_pick_tick(bar: HWND, _: u32, _: usize, _: u32) {
 
 /// The picker's row of an input method, told the way Windows' own switcher does: the language, under it the keyboard or the
 /// IME; at the left the IME's icon or the language's tag, with the keyboard's when the language has several.
-unsafe fn picker_row((layout, tip): Choice, several: bool) -> fly::MItem {
+unsafe fn picker_row((layout, tip): Choice, several: bool, short: String) -> fly::MItem {
     let bits = layout as usize as u32;
     let lang = bits as u16;
     // an IME's layout is its language's own; one of another language's (a US keyboard for Chinese) is a plain keyboard
     let tip = tip.or_else(|| match profile::enabled(lang)[..] { [one] if bits >> 16 == lang as u32 => Some(one), _ => None });
     let row = fly::MItem::new(language_name(lang));
-    let short = lang_short_of(lang.into());
     if let Some(tip) = tip {
         return row.two_lines(tip.name(), tip.shared_icon(), (short, String::new()));
     }
@@ -142,6 +141,13 @@ pub(super) unsafe fn follow_in_picker() {
 
 /// The input language picker above the language button.
 pub(crate) unsafe fn lang_menu(bar: HWND) {
+    // Other context menus use Kind::Menu too. Only toggle our own window.
+    let open = PICKER.with_borrow(|p| p.as_ref().map(|p| p.window));
+    if fly::is_open(fly::Kind::Menu) && open.is_some() && open == fly::current_hwnd() {
+        PICKER.take();
+        fly::close();
+        return;
+    }
     picker(tip_cx(&bar_layout(bar), LANG), bar);
 }
 
@@ -156,9 +162,10 @@ unsafe fn picker(cx: i32, bar: HWND) {
     let target = MenuTarget::capture();
     let (list, cur) = choices(false);
     let several = |k: HKL| list.iter().filter(|o| o.0 as u16 == k as u16).count() > 1;
-    let mut items: Vec<fly::MItem> = list.iter().map(|&k| picker_row(k, several(k.0)).on(k == cur)).collect();
-    items.push(fly::MItem::new(tr!("topbar.keyboard_settings")).sep());
-    let head = (null_mut(), "\u{E775}", tr!("topbar.input_language").to_string(), tr!("topbar.win_space_next_one").to_string());
+    let labels = super::indicator::Labels::new(list.iter().map(|k| k.0));
+    let mut items: Vec<fly::MItem> = list.iter().map(|&k| picker_row(k, several(k.0), labels.get(k.0)).on(k == cur)).collect();
+    items.push(fly::MItem::new(tr!("topbar.keyboard_settings")).settings_footer());
+    let head = (null_mut(), "\u{E765}", tr!("topbar.language").to_string(), tr!("topbar.win_space_next_one").to_string());
     let (rows, seen) = (list.clone(), choices(true).1);
     fly::menu(cx, Some(head), items, move |i| match list.get(i) {
         Some(&k) => queue_menu_pick(bar, target, k),

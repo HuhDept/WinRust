@@ -65,7 +65,7 @@ pub(super) unsafe fn tip_text(h: i32) -> String {
             let n = GetDateFormatW(0x0400, 2, &t, null(), b.as_mut_ptr(), 80).max(1) as usize - 1; // DATE_LONGDATE
             String::from_utf16_lossy(&b[..n])
         }
-        LANG => trf!("topbar.input_language_2", current_name()),
+        LANG => String::new(),
         WIFI_I => match net() {
             Link::Wifi(q) => trf!("topbar.wi_fi_signal", q = q),
             Link::NoInternet(_) => tr!("topbar.wi_fi_connected_no_internet").into(),

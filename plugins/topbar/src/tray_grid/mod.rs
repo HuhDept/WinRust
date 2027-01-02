@@ -10,7 +10,6 @@ pub(crate) use glyph::{ink_glyph, ink_text, invalidate, metrics};
 pub(crate) use paint::{paint_system_h, paint_system_v};
 
 pub(crate) const SYS_LANG_FULL: i32 = 42;
-pub(crate) const SYS_END_PAD: i32 = 2;
 pub(crate) const VERT_BAT_PCT_H: i32 = 18;
 
 /// Logical-pixel grid shared by layout, hit-testing, tooltips, and painting for the system status group.
@@ -18,7 +17,7 @@ pub(crate) const VERT_BAT_PCT_H: i32 = 18;
 pub(crate) struct Grid {
     /// Base visual icon size in logical px (`16..=22`), driven by DPI and `TrayIconPx` only.
     pub icon: i32,
-    /// Shared slot width for every single-glyph status icon (`icon + 8`).
+    /// Base slot width for battery and device icons (`icon + 8`).
     pub slot: i32,
     /// Gap between a battery/device icon slot and its percentage label.
     pub gap: i32,
@@ -34,8 +33,6 @@ pub(crate) struct Grid {
     pub bat: i32,
     /// Connected device battery slot (glyph + gap + pct).
     pub dev: i32,
-    /// Trailing padding inside the status hover pill.
-    pub end: i32,
 }
 
 impl Grid {
@@ -47,31 +44,42 @@ impl Grid {
         let lang = if !vertical && label.chars().count() == 1 { slot } else { SYS_LANG_FULL };
         let bat = if !show_pct { slot } else if vertical { slot + VERT_BAT_PCT_H } else { slot + gap + pct };
         let dev = slot + gap + pct;
-        Self { icon, slot, gap, pct, lang, wifi: slot, vol: slot, bat, dev, end: SYS_END_PAD }
+        // Network and sound share a background. Give each the same breathing room as a power button.
+        let control = slot + 6;
+        Self { icon, slot, gap, pct, lang, wifi: control, vol: control, bat, dev }
     }
 
-    /// Logical `(width, height)` box into which every status glyph's ink bounds are uniformly fitted.
+    /// Short labels get a smaller highlight without moving the label or its hit target.
+    pub(super) fn language_inset(self, chars: usize) -> i32 {
+        if self.lang == SYS_LANG_FULL {
+            match chars { 1 | 2 => 4, 3 => 2, _ => 0 }
+        } else { 0 }
+    }
+
+    /// The square LAN and sound glyphs should not inherit the low, wide battery box.
+    pub(super) fn control_box(self) -> (i32, i32) {
+        (self.icon + 4, self.icon - 1)
+    }
+
+    /// Battery and device glyph ink bounds.
     pub(crate) fn glyph_box(self) -> (i32, i32) {
         (self.icon + 4, (self.icon * 11 / 16).max(11))
     }
 
-    /// Total logical length of the system status group for the visible items.
-    pub(crate) fn sys_logical_width(
+    /// Round each visible cell as in paint and hit-testing, including at fractional DPI.
+    pub(crate) fn sys_width(
         self,
-        has_lang: bool,
-        has_net: bool,
-        has_vol: bool,
-        has_bat: bool,
+        scale: impl Fn(i32) -> i32,
+        [has_lang, has_net, has_vol, has_bat]: [bool; 4],
         dev_count: usize,
         vertical: bool,
     ) -> i32 {
-        let lw = if has_lang { self.lang } else { 0 };
-        let nw = if has_net { self.wifi } else { 0 };
-        let vw = if has_vol { self.vol } else { 0 };
-        let bw = if has_bat { self.bat } else { 0 };
-        let dw = if vertical { 0 } else { self.dev * dev_count as i32 };
-        let pill = nw + vw + bw + dw;
-        lw + if pill > 0 { pill + self.end } else { 0 }
+        let lw = if has_lang { scale(self.lang) } else { 0 };
+        let nw = if has_net { scale(self.wifi) } else { 0 };
+        let vw = if has_vol { scale(self.vol) } else { 0 };
+        let bw = if has_bat { scale(self.bat) } else { 0 };
+        let dw = if vertical { 0 } else { scale(self.dev) * dev_count as i32 };
+        lw + nw + vw + bw + dw
     }
 }
 
@@ -139,7 +147,7 @@ mod tests {
     fn grid_unifies_slots_clamps_icon_and_compacts_single_cjk_label() {
         let g = Grid::new(16, 30, "ENG", false, true);
         assert_eq!((g.icon, g.slot, g.gap, g.pct), (16, 24, 4, 30));
-        assert_eq!((g.wifi, g.vol), (24, 24));
+        assert_eq!((g.wifi, g.vol), (30, 30));
         assert_eq!(g.lang, SYS_LANG_FULL);
         assert_eq!(g.bat, 24 + 4 + 30);
         assert_eq!(g.dev, g.bat);
@@ -167,6 +175,31 @@ mod tests {
         assert_eq!(no_pct_h.dev, no_pct_h.slot + no_pct_h.gap + no_pct_h.pct);
         let no_pct_v = Grid::new(16, 30, "ENG", true, false);
         assert_eq!(no_pct_v.bat, no_pct_v.slot);
+    }
+
+    #[test]
+    fn status_group_has_no_leading_offset_or_trailing_dead_space() {
+        for vertical in [false, true] {
+            for icon in 16..=22 {
+                let grid = Grid::new(icon, 30, "RU", vertical, true);
+                assert_eq!(grid.wifi, grid.vol);
+                assert_eq!(grid.control_box().1, icon - 1);
+                for flags in 0..16 {
+                    let visible = [1, 2, 4, 8].map(|bit| flags & bit != 0);
+                    let widths = [grid.lang, grid.wifi, grid.vol, grid.bat];
+                    for dpi in [96, 120, 144, 168, 192] {
+                        let px = |n: i32| (n * dpi + 48) / 96;
+                        let total = grid.sys_width(px, visible, 2, vertical);
+                        let used: i32 = widths.into_iter().zip(visible).filter(|(_, show)| *show).map(|(w, _)| px(w)).sum();
+                        assert_eq!(total, used + if vertical { 0 } else { px(grid.dev) * 2 });
+                    }
+                }
+                assert_eq!(grid.lang - 2 * grid.language_inset(2), 34);
+                assert_eq!(grid.lang - 2 * grid.language_inset(3), 38);
+                assert_eq!(grid.language_inset(4), 0);
+            }
+        }
+        assert_eq!(Grid::new(16, 30, "中", false, true).language_inset(1), 0);
     }
 
     #[test]
