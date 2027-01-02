@@ -1,5 +1,5 @@
 //! The "Send to" submenu for the quick context menu: the user's SendTo shortcuts and the built-in
-//! Compressed (zipped) folder and Desktop (create shortcut) entries, invoked directly.
+//! Compressed (zipped) folder, Desktop (create shortcut), and Mail recipient entries, invoked directly.
 
 use std::{collections::HashSet, ffi::c_void, os::windows::{ffi::OsStrExt, process::CommandExt}, path::{Path, PathBuf}, process::Command, sync::OnceLock};
 use windows::{
@@ -13,7 +13,7 @@ use windows::{
     },
 };
 use windows_sys::Win32::{
-    Foundation::HWND,
+    Foundation::{FreeLibrary, HWND},
     System::LibraryLoader::GetProcAddress,
     UI::WindowsAndMessaging::{CreatePopupMenu, HMENU},
 };
@@ -153,15 +153,21 @@ fn mapi_send_mail_w() -> Option<MapiSendMailW> {
     *FN.get_or_init(|| unsafe {
         let dll = winrust_common::load_system_dll("mapi32.dll");
         if dll.is_null() { return None; }
-        let proc = GetProcAddress(dll, c"MAPISendMailW".as_ptr().cast())?;
+        let Some(proc) = GetProcAddress(dll, c"MAPISendMailW".as_ptr().cast()) else {
+            FreeLibrary(dll);
+            return None;
+        };
         Some(std::mem::transmute::<unsafe extern "system" fn() -> isize, MapiSendMailW>(proc))
     })
 }
 
-fn send_mail_code(hwnd: HWND, paths: &[PathBuf]) -> u32 {
-    let Some(send) = mapi_send_mail_w() else { return MAPI_E_FAILURE };
-    let paths: Vec<&PathBuf> = paths.iter().take(MOST).collect();
+fn mail_attachment_paths(paths: &[PathBuf]) -> Vec<PathBuf> {
+    paths.iter().filter(|p| !p.is_dir()).cloned().collect()
+}
+
+fn send_mail_code(paths: &[PathBuf]) -> u32 {
     if paths.is_empty() { return MAPI_E_FAILURE; }
+    let Some(send) = mapi_send_mail_w() else { return MAPI_E_FAILURE };
     let wide_paths: Vec<Vec<u16>> = paths.iter().map(|p| p.as_os_str().encode_wide().chain(Some(0)).collect()).collect();
     let wide_names: Vec<Vec<u16>> = paths.iter()
         .map(|p| p.file_name().unwrap_or(p.as_os_str()).encode_wide().chain(Some(0)).collect())
@@ -188,27 +194,33 @@ fn send_mail_code(hwnd: HWND, paths: &[PathBuf]) -> u32 {
         file_count: files.len() as u32,
         files: files.as_ptr(),
     };
-    unsafe { send(0, hwnd as usize, &message, MAPI_DIALOG | MAPI_LOGON_UI, 0) }
+    // Pass 0 for ulUIParam so the worker-thread modal dialog does not attach to or disable the UI thread's HWND.
+    unsafe { send(0, 0, &message, MAPI_DIALOG | MAPI_LOGON_UI, 0) }
 }
 
-fn send_mail(h: HWND, paths: &[PathBuf]) {
-    let paths = paths.to_vec();
-    let hwnd = h as isize;
+fn send_mail(paths: &[PathBuf]) {
+    let files = mail_attachment_paths(paths);
+    if files.is_empty() { return; }
     std::thread::spawn(move || {
         let _com = unsafe { crate::actions::ComGuard::init_sta() };
-        let code = send_mail_code(hwnd as HWND, &paths);
+        let code = send_mail_code(&files);
         if code != 0 && code != MAPI_USER_ABORT {
-            warn(hwnd as HWND, &trf!("rust_explorer.mail_client_failed", code));
+            warn(std::ptr::null_mut(), &trf!("rust_explorer.mail_client_failed", code));
         }
     });
 }
 
-pub(crate) unsafe fn append_submenu(parent_menu: HMENU, _paths: &[PathBuf]) -> Vec<SendToEntry> {
+pub(crate) unsafe fn append_submenu(parent_menu: HMENU, paths: &[PathBuf]) -> Vec<SendToEntry> {
     let entries = entries();
+    let has_files = paths.iter().any(|p| !p.is_dir());
     let sub = unsafe { CreatePopupMenu() };
     if !sub.is_null() {
         for e in &entries {
-            unsafe { menu::item(sub, e.id as usize, "\u{E724}", &e.label, false); }
+            if matches!(e.action, SendToAction::MailRecipient) && !has_files {
+                unsafe { menu::item_off(sub, e.id as usize, "\u{E724}", &e.label); }
+            } else {
+                unsafe { menu::item(sub, e.id as usize, "\u{E724}", &e.label, false); }
+            }
         }
         if entries.is_empty() {
             unsafe { menu::item_off(sub, 0, "", tr!("rust_explorer.empty")); }
@@ -242,7 +254,7 @@ pub(crate) fn execute(h: HWND, id: u32, entries: &[SendToEntry], paths: &[PathBu
             let dest = jobs::free_name(dir, &format!("{base}.zip"), false);
             jobs::zip(h as isize, paths.to_vec(), dest);
         }
-        SendToAction::MailRecipient => send_mail(h, paths),
+        SendToAction::MailRecipient => send_mail(paths),
     }
 }
 
@@ -261,12 +273,23 @@ mod tests {
     }
 
     #[test]
-    fn send_to_recognizes_mapimail_and_simply_mail() {
+    fn action_for_recognizes_builtin_send_to_extensions() {
         let mail = action_for("mapimail", Path::new(r"C:\Users\me\SendTo\Mail Recipient.MAPIMail"));
         assert!(matches!(mail, Some(SendToAction::MailRecipient)));
-        assert!(matches!(action_for("desklink", Path::new("x.DesktopLink")), Some(SendToAction::DesktopShortcut)));
+        assert!(matches!(action_for("desklink", Path::new("x.DeskLink")), Some(SendToAction::DesktopShortcut)));
         assert!(matches!(action_for("zfsendtotarget", Path::new("x.ZFSendToTarget")), Some(SendToAction::Zip)));
         assert!(action_for("mydocs", Path::new("Documents.mydocs")).is_none());
+    }
+
+    #[test]
+    fn mail_attachment_paths_skips_dirs_and_keeps_all_files() {
+        assert!(mail_attachment_paths(&[]).is_empty());
+        let dir = std::env::temp_dir();
+        assert!(mail_attachment_paths(std::slice::from_ref(&dir)).is_empty());
+        let mut mixed: Vec<PathBuf> = (0..MOST + 5).map(|i| dir.join(format!("winrust-mail-test-{i}.txt"))).collect();
+        mixed.insert(0, dir);
+        let kept = mail_attachment_paths(&mixed);
+        assert_eq!(kept.len(), MOST + 5);
     }
 
     #[test]
