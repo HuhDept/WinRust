@@ -1,6 +1,7 @@
 //! Copy-only shortcut drags from Start.
 
 use super::*;
+use crate::start_pins::{PinLayout, StartItem};
 use std::{fs::{self, File, OpenOptions}, io::{self, Write}, os::windows::{ffi::OsStrExt, fs::{MetadataExt, OpenOptionsExt}}, path::Path};
 use windows::{
     Win32::{
@@ -45,7 +46,7 @@ fn entry(a: Act) -> Option<(String, String)> {
         Act::Fav(ai) => ai,
         Act::PinItem(i) => {
             let path = match lock_pins().items.get(i)? {
-                crate::start_pins::StartItem::App(p) => p.clone(),
+                StartItem::App(p) => p.clone(),
                 _ => return None,
             };
             let name = app_name_for_path(&lock_apps(), &path);
@@ -66,12 +67,12 @@ struct Press {
     down: (i32, i32),
     limit: (i32, i32),
     moved: bool,
-    sortable: bool,
+    original_pin: Option<usize>,
 }
 
 impl Press {
     fn crossed(&self, at: (i32, i32)) -> bool {
-        if self.sortable {
+        if self.original_pin.is_some() {
             drag_crossed(self.down, at, None)
         } else {
             self.moved || drag_crossed(self.down, at, Some(self.limit))
@@ -80,7 +81,7 @@ impl Press {
 
     fn ready(&mut self, at: (i32, i32), outside: bool) -> bool {
         self.moved |= drag_crossed(self.down, at, Some(self.limit));
-        self.moved && (outside || !matches!(self.act, Act::PinItem(_)))
+        self.moved && (outside || self.original_pin.is_none())
     }
 }
 
@@ -98,13 +99,21 @@ pub(super) unsafe fn primary_button_held() -> bool {
 
 pub(super) fn forget() { PRESS.take(); }
 
-unsafe fn end_press(hw: HWND, sortable: bool) {
-    if sortable { cancel_pin_drag(hw, false); }
+unsafe fn end_press(hw: HWND, p: &Press) {
+    if p.original_pin.is_some() { cancel_pin_drag(hw, false); }
     if GetCapture() == hw { ReleaseCapture(); }
 }
 
 pub(super) unsafe fn cancel(hw: HWND) {
-    if let Some(p) = PRESS.take() { end_press(hw, p.sortable); }
+    if let Some(p) = PRESS.take() { end_press(hw, &p); }
+}
+
+fn pin_drag_source(act: Act, fav_pin_index: impl FnOnce(usize) -> Option<usize>) -> Option<(PinDragSrc, usize)> {
+    match act {
+        Act::PinItem(idx) => Some((PinDragSrc::Top(idx), idx)),
+        Act::Fav(ai) => fav_pin_index(ai).map(|pin_idx| (PinDragSrc::MacFav { ai, pin_idx }, pin_idx)),
+        _ => None,
+    }
 }
 
 pub(super) unsafe fn press(hw: HWND, act: Act, down: (i32, i32)) -> bool {
@@ -116,13 +125,11 @@ pub(super) unsafe fn press(hw: HWND, act: Act, down: (i32, i32)) -> bool {
     let Some(payload) = payload(&path, Path::is_file) else { return false };
     let dpi = GetDpiForWindow(hw);
     let limit = (GetSystemMetricsForDpi(SM_CXDRAG, dpi).max(1), GetSystemMetricsForDpi(SM_CYDRAG, dpi).max(1));
-    let sortable = if let Act::PinItem(idx) = act && !crate::start_win7() {
-        PIN_DRAG.set(Some(PinDrag { src: PinDragSrc::Top(idx), down, cur: down, active: false, dirty: false, pending_reorder: None }));
-        true
-    } else {
-        false
-    };
-    PRESS.set(Some(Press { act, path, name, payload, down, limit, moved: false, sortable }));
+    let original_pin = pin_drag_source(act, mac_fav_pin_index).map(|(src, idx)| {
+        PIN_DRAG.set(Some(PinDrag { src, down, cur: down, active: false, dirty: false, pending_reorder: None }));
+        idx
+    });
+    PRESS.set(Some(Press { act, path, name, payload, down, limit, moved: false, original_pin }));
     SetCapture(hw);
     true
 }
@@ -132,31 +139,39 @@ unsafe fn outside_start(hw: HWND, (x, y): (i32, i32)) -> bool {
     GetClientRect(hw, &mut r) != 0 && (x < r.left || x >= r.right || y < r.top || y >= r.bottom)
 }
 
-fn restore_pin_order(p: &Press) {
-    let (Act::PinItem(original), Some(PinDrag { src: PinDragSrc::Top(current), dirty: true, .. })) = (p.act, PIN_DRAG.take()) else { return };
-    let mut layout = lock_pins();
+fn restore_pin_order(layout: &mut PinLayout, src: PinDragSrc, original: usize, path: &str) -> bool {
     // Live reorder only moves this tile. Undo its move without replacing the other pins.
-    if matches!(layout.items.get(current), Some(crate::start_pins::StartItem::App(path)) if path == &p.path)
+    let current = match src {
+        PinDragSrc::Top(idx) | PinDragSrc::MacFav { pin_idx: idx, .. } => idx,
+        PinDragSrc::Member { .. } => return false,
+    };
+    matches!(layout.items.get(current), Some(StartItem::App(pin))
+        if pin == path || (matches!(src, PinDragSrc::MacFav { .. }) && same_start_app(pin, path)))
         && layout.reorder_top(current, original)
-    {
-        PINNED_GEN.set(PINNED_GEN.get().wrapping_add(1));
-    }
 }
 
 pub(super) unsafe fn mouse_move(hw: HWND, held: bool, at: (i32, i32)) -> bool {
     let Some(mut p) = PRESS.take() else { return false };
-    if !held && p.sortable && PIN_DRAG.get().is_some_and(|d| d.active) {
+    if !held && p.original_pin.is_some() && PIN_DRAG.get().is_some_and(|d| d.active) {
         return false; // finish the internal pin drag as before
     }
-    if !held || (p.sortable && PIN_DRAG.get().is_none()) {
-        end_press(hw, p.sortable);
+    if !held || (p.original_pin.is_some() && PIN_DRAG.get().is_none()) {
+        end_press(hw, &p);
         return true;
     }
-    let outside = matches!(p.act, Act::PinItem(_)) && outside_start(hw, at);
+    let outside = p.original_pin.is_some() && outside_start(hw, at);
     if p.ready(at, outside) {
         ACTIVE.set(Some(hw));
-        if p.sortable { restore_pin_order(&p); }
-        end_press(hw, p.sortable);
+        if let Some(original) = p.original_pin
+            && let Some(PinDrag { src, dirty: true, .. }) = PIN_DRAG.take()
+            && restore_pin_order(&mut lock_pins(), src, original, &p.path)
+        {
+            PINNED_GEN.set(PINNED_GEN.get().wrapping_add(1));
+            if crate::start_win7() && let PinDragSrc::Top(current) = src && SEL.get() == current {
+                SEL.set(original);
+            }
+        }
+        end_press(hw, &p);
         OVER.set(None);
         InvalidateRect(hw, null(), 0);
         let dropped = drag(hw, &p);
@@ -179,15 +194,15 @@ pub(super) unsafe fn mouse_move(hw: HWND, held: bool, at: (i32, i32)) -> bool {
 
 pub(super) unsafe fn release(hw: HWND, at: (i32, i32)) -> bool {
     let Some(p) = PRESS.take() else { return false };
-    if p.sortable && PIN_DRAG.get().is_some_and(|d| d.active) && !outside_start(hw, at) {
+    if p.original_pin.is_some() && PIN_DRAG.get().is_some_and(|d| d.active) && !outside_start(hw, at) {
         return false;
     }
-    end_press(hw, p.sortable);
+    end_press(hw, &p);
     if !p.crossed(at) && current_hwnd() == Some(hw)
         && let Some((rc, a)) = act_at(Kind::Start, at.0, at.1)
         && a == p.act && entry(a).is_some_and(|(path, _)| path == p.path)
     {
-        if p.sortable { launch_path(&p.path); } else { run_act(a, rc, at.0); }
+        if matches!(a, Act::PinItem(_)) { launch_path(&p.path); } else { run_act(a, rc, at.0); }
     }
     true
 }
@@ -312,53 +327,5 @@ unsafe fn drag_file(hw: HWND, file: &Path) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn drag_payload_is_an_existing_shortcut_or_a_new_link_to_an_app() {
-        assert_eq!(payload(r"C:\Apps\Editor.LNK", |_| true), Some(Payload::Link));
-        assert_eq!(payload(r"C:\Apps\Editor.exe", |_| true), Some(Payload::File));
-        assert_eq!(payload(r"C:\Apps\Management.msc", |_| true), Some(Payload::File));
-        assert_eq!(payload(r"shell:AppsFolder\Package!App", |_| false), Some(Payload::AppsFolder));
-        assert_eq!(payload(r"shell:AppsFolder\manual.txt", |_| true), None);
-        assert_eq!(payload(r"C:\Apps\Missing.lnk", |_| false), None);
-        assert_eq!(payload(r"C:\Apps\manual.txt", |_| true), None);
-        assert_eq!(payload("group:Windows Tools", |_| true), None);
-        assert!(entry(Act::PinGroupMember(0)).is_none());
-    }
-
-    #[test]
-    fn shortcut_name_is_a_safe_windows_component() {
-        assert_eq!(shortcut_name(r#" A/B: "C"? Inc. "#), "A_B_ _C__ Inc.lnk");
-        assert_eq!(shortcut_name("CON.txt"), "_CON.txt.lnk");
-        assert_eq!(shortcut_name("LPT² "), "_LPT².lnk");
-        assert_eq!(shortcut_name(" . "), "App.lnk");
-        assert_eq!(shortcut_name(&"😀".repeat(70)).encode_utf16().count(), 124);
-    }
-
-    #[test]
-    fn click_can_become_a_drag_and_pins_wait_for_the_window_edge() {
-        let mut p = Press { act: Act::App(0), path: String::new(), name: String::new(), payload: Payload::File,
-            down: (10, 10), limit: (4, 5), moved: false, sortable: false };
-        assert!(!p.ready((13, 14), false));
-        assert!(!p.crossed((10, 10)));
-        assert!(p.ready((14, 10), false));
-        assert!(p.crossed((10, 10)));
-        p.act = Act::PinItem(0);
-        p.moved = false;
-        assert!(!p.ready((10, 12), true));
-        assert!(!p.ready((10, 15), false));
-        assert!(p.ready((10, 12), true));
-
-        p.sortable = true;
-        p.limit = (4, 4);
-        p.moved = false;
-        let scale = SCALE.replace(1.0);
-        let small_move = (15, 10);
-        let drag_started = p.ready(small_move, false);
-        let crossed = p.crossed(small_move);
-        SCALE.set(scale);
-        assert!(!drag_started && !crossed);
-    }
-}
+#[path = "start_drag_tests.rs"]
+mod tests;
