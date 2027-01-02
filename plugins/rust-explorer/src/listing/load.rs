@@ -193,6 +193,7 @@ pub(super) fn load_rows(h: HWND, dir: PathBuf, seen: Option<std::time::SystemTim
     }
     tab_text(tab, active, &label(&dir), false);
     ui::nav_follow();
+    if same || !network_refresh { ui::tree_follows(&dir); } // not for the empty list in place of a folder still being read
     ui::nav_dirty(); // the pane highlights where we are
     if desk() {
         put(list, LVM_DELETEALLITEMS, 0, 0);

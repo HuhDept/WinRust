@@ -60,23 +60,23 @@ impl NavTree {
         self.expanded.contains(&Self::norm_key(path))
     }
 
-    /// Toggles `path` and returns `true` when it is now expanded and needs child enumeration.
+    /// Toggles `path` and returns `true` when it is now expanded: its folders are read again, for they may have changed
+    /// while it was folded. The ones known from before are shown until then.
     pub(crate) fn toggle(&mut self, path: &Path) -> bool {
         let key = Self::norm_key(path);
         if self.expanded.remove(&key) {
             return false;
         }
-        self.expanded.insert(key.clone());
-        !self.children.contains_key(&key)
+        self.expanded.insert(key)
     }
 
     /// Explicitly expands or collapses `path`; returns `(state_changed, needs_scan)`.
     pub(crate) fn set_expanded(&mut self, path: &Path, open: bool) -> (bool, bool) {
         let key = Self::norm_key(path);
         if open {
-            let changed = self.expanded.insert(key.clone());
-            let needs = !self.children.contains_key(&key);
-            (changed, needs)
+            let known = self.children.contains_key(&key);
+            let changed = self.expanded.insert(key);
+            (changed, changed || !known)
         } else {
             (self.expanded.remove(&key), false)
         }
@@ -108,21 +108,22 @@ impl NavTree {
         to_scan
     }
 
-    /// Applies scanned child directories for `key`. Returns true if the visible tree changed.
-    pub(crate) fn apply_children(&mut self, generation: u32, key: &str, dirs: Vec<PathBuf>) -> bool {
+    /// Applies scanned child directories for `key`; None: it could not be read, and what was known stays. Returns true if
+    /// the visible tree changed.
+    pub(crate) fn apply_children(&mut self, generation: u32, key: &str, dirs: Option<Vec<PathBuf>>) -> bool {
         if generation != self.scan_gen {
             return false;
         }
         self.in_flight.remove(key);
+        let Some(dirs) = dirs else { return false };
         let changed = self.children.get(key) != Some(&dirs);
         self.children.insert(key.to_string(), dirs);
         changed && self.expanded.contains(key)
     }
 
-    #[cfg(test)]
-    pub(crate) fn invalidate_cache(&mut self) {
+    /// Scans still running do not count any more: they look for hidden folders as it was set before.
+    pub(crate) fn drop_scans(&mut self) {
         self.scan_gen = self.scan_gen.wrapping_add(1);
-        self.children.clear();
         self.in_flight.clear();
     }
 
@@ -149,6 +150,7 @@ impl NavTree {
 
 thread_local! {
     static TREE: RefCell<NavTree> = RefCell::new(NavTree::default());
+    static HIDDEN_SHOWN: Cell<(bool, bool)> = const { Cell::new((false, false)) }; // what the last scans were told to show
     static HOVER_EXPAND_ROW: Cell<i32> = const { Cell::new(-1) };
 }
 
@@ -207,8 +209,38 @@ fn spawn_scan(nav_hwnd: HWND, dir: PathBuf) {
     }
 }
 
-fn scan_subdirs(dir: &Path, show_hidden: bool, show_system: bool) -> Vec<PathBuf> {
-    let Ok(rd) = std::fs::read_dir(dir) else { return Vec::new() };
+/// The unfolded rows at and below `top`, or all of them.
+fn open_rows(items: &[NavItem], top: Option<&Path>) -> Vec<PathBuf> {
+    items.iter().filter(|it| row_expandable(it) && is_expanded(&it.path) && top.is_none_or(|t| it.path.starts_with(t))).map(|it| it.path.clone()).collect()
+}
+
+/// Reads the unfolded folders at and below `top` again. Their rows stay until the answers are there.
+fn rescan(top: Option<&Path>) {
+    let nav = nav_window() as HWND;
+    for dir in NAV.with_borrow(|n| open_rows(n, top)) {
+        spawn_scan(nav, dir);
+    }
+}
+
+/// Refresh: every unfolded folder is read again.
+pub(crate) fn rescan_tree() {
+    HIDDEN_SHOWN.set((crate::SHOW_HIDDEN.load(Relaxed), crate::SHOW_SYSTEM.load(Relaxed)));
+    TREE.with_borrow_mut(NavTree::drop_scans);
+    rescan(None);
+}
+
+/// The list shows `dir` as it is now: so does the tree, if `dir` is unfolded there.
+pub(crate) fn tree_follows(dir: &Path) {
+    if HIDDEN_SHOWN.get() != (crate::SHOW_HIDDEN.load(Relaxed), crate::SHOW_SYSTEM.load(Relaxed)) {
+        rescan_tree();
+    } else if is_expanded(dir) {
+        spawn_scan(nav_window() as HWND, dir.to_path_buf());
+    }
+}
+
+/// The folders in `dir`; None when it cannot be read.
+fn scan_subdirs(dir: &Path, show_hidden: bool, show_system: bool) -> Option<Vec<PathBuf>> {
+    let rd = std::fs::read_dir(dir).ok()?;
     let mut dirs = Vec::new();
     for entry in rd.flatten() {
         let Ok(meta) = entry.metadata() else { continue };
@@ -225,15 +257,18 @@ fn scan_subdirs(dir: &Path, show_hidden: bool, show_system: bool) -> Vec<PathBuf
         let bn = b.file_name().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
         an.cmp(&bn)
     });
-    dirs
+    Some(dirs)
 }
 
 pub(crate) fn toggle_node(nav_hwnd: HWND, path: &Path) {
-    let needs = TREE.with_borrow_mut(|t| t.toggle(path));
-    if needs {
+    let open = TREE.with_borrow_mut(|t| t.toggle(path));
+    if open {
         spawn_scan(nav_hwnd, path.to_path_buf());
     }
     nav_refresh();
+    if open {
+        rescan(Some(path)); // folders left unfolded below it are on screen again
+    }
 }
 
 pub(crate) fn set_node_expanded(nav_hwnd: HWND, path: &Path, open: bool) {
@@ -243,6 +278,9 @@ pub(crate) fn set_node_expanded(nav_hwnd: HWND, path: &Path, open: bool) {
     }
     if changed {
         nav_refresh();
+        if open {
+            rescan(Some(path));
+        }
     }
 }
 
@@ -255,7 +293,7 @@ pub(crate) fn expand_to_folder(nav_hwnd: HWND, target: &Path) {
     nav_refresh();
 }
 
-pub(crate) fn on_nav_tree(generation: u32, key: String, dirs: Vec<PathBuf>) {
+pub(crate) fn on_nav_tree(generation: u32, key: String, dirs: Option<Vec<PathBuf>>) {
     let changed = TREE.with_borrow_mut(|t| t.apply_children(generation, &key, dirs));
     if changed {
         nav_refresh();
@@ -395,9 +433,9 @@ mod tests {
         let users = PathBuf::from(r"C:\Users");
         let ryan = PathBuf::from(r"C:\Users\Ryan");
         assert!(tree.toggle(root));
-        assert!(tree.apply_children(0, &NavTree::norm_key(root), vec![users.clone()]));
+        assert!(tree.apply_children(0, &NavTree::norm_key(root), Some(vec![users.clone()])));
         assert!(tree.toggle(&users));
-        assert!(tree.apply_children(0, &NavTree::norm_key(&users), vec![ryan.clone()]));
+        assert!(tree.apply_children(0, &NavTree::norm_key(&users), Some(vec![ryan.clone()])));
 
         let mut rows = Vec::new();
         tree.append_children(root, 1, &mut rows);
@@ -412,6 +450,54 @@ mod tests {
         let mut collapsed = Vec::new();
         tree.append_children(root, 1, &mut collapsed);
         assert!(collapsed.is_empty());
+    }
+
+    #[test]
+    fn unfolding_again_asks_for_the_folders_and_shows_the_known_ones_meanwhile() {
+        let mut tree = NavTree::default();
+        let (root, key) = (Path::new(r"C:\"), NavTree::norm_key(Path::new(r"C:\")));
+        let (old, new) = (PathBuf::from(r"C:\Old"), PathBuf::from(r"C:\New"));
+        let rows = |tree: &NavTree| {
+            let mut rows = Vec::new();
+            tree.append_children(root, 1, &mut rows);
+            rows.into_iter().map(|r| r.title).collect::<Vec<_>>()
+        };
+        assert!(tree.toggle(root));
+        tree.apply_children(0, &key, Some(vec![old.clone()]));
+        assert!(!tree.toggle(root), "folded");
+        assert!(tree.toggle(root), "a folder may have been added or deleted meanwhile");
+        assert_eq!(rows(&tree), ["Old"]);
+        assert!(tree.apply_children(0, &key, Some(vec![new.clone(), old])));
+        assert_eq!(rows(&tree), ["New", "Old"]);
+        assert!(!tree.apply_children(0, &key, None), "the drive does not answer: nothing is known to be gone");
+        assert_eq!(rows(&tree), ["New", "Old"]);
+        assert_eq!(tree.set_expanded(root, true), (false, false), "it was open all the time");
+        tree.set_expanded(root, false);
+        assert_eq!(tree.set_expanded(root, true), (true, true));
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_read_is_not_an_empty_one() {
+        let dir = std::env::temp_dir().join(format!("winrust-nav-tree-{}", std::process::id()));
+        assert_eq!(scan_subdirs(&dir, true, true), None);
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("file.txt"), "x").unwrap();
+        let found = scan_subdirs(&dir, true, true);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(found, Some(vec![dir.join("sub")]));
+    }
+
+    #[test]
+    fn refresh_reads_every_unfolded_row_and_no_other() {
+        let item = |path: &str, depth| NavItem { title: String::new(), path: path.into(), glyph: TREE_FOLDER_GLYPH, cap: None, sec: None, depth };
+        let items = [item(r"C:\Users", 1), item(r"C:\Users\Ryan", 2), item(r"C:\Windows", 1), item(r"D:\Games", 1)];
+        TREE.with_borrow_mut(|t| {
+            *t = NavTree::default();
+            for p in [r"C:\Users", r"C:\Users\Ryan", r"D:\Games"] { t.toggle(Path::new(p)); }
+        });
+        assert_eq!(open_rows(&items, None), [r"C:\Users", r"C:\Users\Ryan", r"D:\Games"].map(PathBuf::from));
+        assert_eq!(open_rows(&items, Some(Path::new(r"C:\Users"))), [r"C:\Users", r"C:\Users\Ryan"].map(PathBuf::from));
+        TREE.with_borrow_mut(|t| *t = NavTree::default());
     }
 
     #[test]
@@ -430,8 +516,8 @@ mod tests {
         let mut tree = NavTree::default();
         let root = Path::new(r"C:\");
         tree.toggle(root);
-        tree.invalidate_cache();
-        assert!(!tree.apply_children(0, &NavTree::norm_key(root), vec![PathBuf::from(r"C:\Old")]));
+        tree.drop_scans();
+        assert!(!tree.apply_children(0, &NavTree::norm_key(root), Some(vec![PathBuf::from(r"C:\Old")])));
         let mut rows = Vec::new();
         tree.append_children(root, 1, &mut rows);
         assert!(rows.is_empty());
