@@ -6,7 +6,7 @@ use std::{
     sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::*},
 };
 use windows_sys::Win32::{
-    Foundation::{HWND, LPARAM},
+    Foundation::HWND,
     System::Threading::GetCurrentThreadId,
     UI::{
         Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent},
@@ -130,7 +130,8 @@ pub(super) fn find_defview(progman: HWND) -> Option<HWND> {
 pub(super) fn detect() -> Option<Host<HWND>> {
     unsafe {
         let (progman_cls, worker_cls) = (wide("Progman"), wide("WorkerW"));
-        let p = FindWindowW(progman_cls.as_ptr(), null());
+        let p = winrust_common::desktop::find_winrust_desktop();
+        let p = if !p.is_null() { p } else { FindWindowW(progman_cls.as_ptr(), null()) };
         if p.is_null() {
             return None;
         }
@@ -146,25 +147,9 @@ pub(super) fn detect() -> Option<Host<HWND>> {
             });
         }
         let child_workerw = non_null(FindWindowExW(p, null_mut(), worker_cls.as_ptr(), null()));
-        let toplevel_workerw = if child_workerw.is_none() { find_toplevel_workerw() } else { None };
+        let toplevel_workerw = if child_workerw.is_none() { non_null(winrust_common::desktop::find_wallpaper_host(p)) } else { None };
         select_host(DesktopProbe { progman: p, progman_ex_style: ex_style, defview: None, child_workerw, toplevel_workerw })
     }
-}
-
-unsafe fn find_toplevel_workerw() -> Option<HWND> {
-    unsafe extern "system" fn find(w: HWND, out: LPARAM) -> i32 {
-        unsafe {
-            let view = wide("SHELLDLL_DefView");
-            if FindWindowExW(w, null_mut(), view.as_ptr(), null()).is_null() {
-                return 1;
-            }
-            *(out as *mut HWND) = FindWindowExW(null_mut(), w, wide("WorkerW").as_ptr(), null());
-            0
-        }
-    }
-    let mut found: HWND = null_mut();
-    unsafe { EnumWindows(Some(find), &mut found as *mut _ as LPARAM) };
-    non_null(found)
 }
 
 /// Ensures `surfaces` sit immediately below `SHELLDLL_DefView` when on Raised Desktop.

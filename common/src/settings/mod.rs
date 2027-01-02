@@ -86,7 +86,23 @@ fn run(uri: &str) {
             // with the user's normal token: the bar runs elevated and calls this from its own process, and an elevated desktop
             // shuts out wallpaper apps (Wallpaper Engine, Lively): Windows refuses their 0x052C request for the window behind
             // the icons, sent from a normal process to an elevated one (UIPI, #840)
-            let _ = crate::launch::executable_args(&rx, &["--desktop"]);
+            if crate::launch::executable_args(&rx, &["--desktop"]) {
+                use windows_sys::Win32::UI::WindowsAndMessaging::{IsWindowVisible, SMTO_ABORTIFHUNG, SendMessageTimeoutW};
+                wait(30, || {
+                    let d = crate::desktop::find_winrust_desktop();
+                    !d.is_null() && unsafe { IsWindowVisible(d) != 0 }
+                });
+                let d = crate::desktop::find_winrust_desktop();
+                if !d.is_null() {
+                    unsafe { SendMessageTimeoutW(d, 0x052C, 0xD, 1, SMTO_ABORTIFHUNG, 1000, std::ptr::null_mut()) };
+                    crate::desktop::sink_shell_app_runtime_below(d);
+                    let host = crate::desktop::find_wallpaper_host(d);
+                    if !host.is_null() {
+                        crate::desktop::sink_shell_app_runtime_below(host);
+                    }
+                    let _ = crate::desktop::notify_wallpaper_apps_shell_ready();
+                }
+            }
         }
     }
     if !lent.is_null() {

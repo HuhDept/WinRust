@@ -71,7 +71,7 @@ fn desktop_names() -> Result<Vec<String>, String> {
     Ok(names)
 }
 
-/// True when a WinRust desktop owns its single-instance mutex or its `Progman`/`rs-desktop` window exists. That
+/// True when a WinRust desktop owns its single-instance mutex or its desktop `Progman` window exists. That
 /// desktop keeps fences in memory and saves them on later changes, which would overwrite an import written now.
 fn desktop_running() -> bool {
     let h = unsafe { windows_sys::Win32::System::Threading::OpenMutexW(0x0010_0000 /* SYNCHRONIZE */, 0, w(r"Local\WinRust-RustExplorer-Desktop").as_ptr()) };
@@ -79,7 +79,7 @@ fn desktop_running() -> bool {
         unsafe { CloseHandle(h) };
         return true;
     }
-    !unsafe { FindWindowW(w("Progman").as_ptr(), w("rs-desktop").as_ptr()) }.is_null()
+    !winrust_common::desktop::find_winrust_desktop().is_null()
 }
 
 fn output() -> Box<dyn std::io::Write> {

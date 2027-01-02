@@ -120,8 +120,8 @@ pub(crate) fn over_open_desktop(point: POINT) -> bool {
     if list.is_null() { return false; }
     unsafe {
         let root = GetAncestor(hit, GA_ROOT);
-        let desktop = GetAncestor(list as HWND, GA_ROOT);
-        !root.is_null() && root == desktop
+        let desktop = window_for(list as HWND);
+        desk::is_desktop_hwnd(root, desktop)
     }
 }
 

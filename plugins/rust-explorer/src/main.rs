@@ -172,16 +172,16 @@ fn main() {
         let browser = if desktop {
             DESKTOP.store(true, Relaxed);
             // the whole screen: it paints the wallpaper too; the icon list sits above the bar (desk_top / desk_bottom)
-            // class "Progman" like explorer's desktop, so Wallpaper Engine & co. find it; title "rs-desktop" tells it apart
-            // from explorer's ("Program Manager") for rs-shell
+            // class "Progman" and title "Program Manager" like Explorer's desktop so Wallpaper Engine & co. match it;
+            // WinRustDesktop window property distinguishes ours from Explorer/ShellAppRuntime (#1232, #4706)
             let pm = w("Progman");
             RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: inst, lpszClassName: pm.as_ptr(), hCursor: LoadCursorW(0 as _, IDC_ARROW), hIcon: LoadIconW(inst, 1 as _), hbrBackground: bg, ..std::mem::zeroed() });
             RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(desk::workerw_proc), hInstance: inst, lpszClassName: w("WorkerW").as_ptr(), ..std::mem::zeroed() });
             RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(desk::defview_proc), hInstance: inst, lpszClassName: w("SHELLDLL_DefView").as_ptr(), ..std::mem::zeroed() });
             let (vx, vy, vw, vh) = virt(); // every monitor: the wallpaper reaches the secondary ones too (#67)
-            let d = CreateWindowExW(WS_EX_TOOLWINDOW, pm.as_ptr(), w("rs-desktop").as_ptr(), desk::DESKTOP_STYLE, vx, vy, vw, vh, 0 as _, 0 as _, inst, ptr::null());
+            let d = CreateWindowExW(WS_EX_TOOLWINDOW, pm.as_ptr(), w("Program Manager").as_ptr(), desk::DESKTOP_STYLE | WS_CLIPSIBLINGS, vx, vy, vw, vh, 0 as _, 0 as _, inst, ptr::null());
             SetWindowPos(d, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
-            if !d.is_null() { desk::shell_hint::mark_desktop_not_fullscreen(d); }
+            if !d.is_null() { desk::on_desktop_shown(d); }
             ptr::null_mut()
         } else {
             shellbags::warmup();
@@ -247,9 +247,10 @@ fn main() {
             // ` opens Terminal in the folder shown; WM_CHAR already accounts for Shift and the layout, edit boxes are left alone
             if msg.message == WM_CHAR && msg.wParam == b'`' as usize && !msg.hwnd.is_null() {
                 let list = ST.with_borrow(|st| st.list);
-                let root = GetAncestor(list, GA_ROOT);
+                let root = window_for(list);
                 let dir = cur_dir();
-                if (msg.hwnd == list || desk() && msg.hwnd == root) && dir.is_absolute() && !this_pc(&dir) && !sh::is_portable(&dir) {
+                let on_target = if desk() { desk::is_desktop_surface_hwnd(msg.hwnd, list, root) } else { msg.hwnd == list };
+                if on_target && !focus_is_text_input(GetAncestor(msg.hwnd, GA_ROOT)) && dir.is_absolute() && !this_pc(&dir) && !sh::is_portable(&dir) {
                     if msg.lParam & (1 << 30) == 0 { open_term(root, &dir); } // once per press
                     continue;
                 }
@@ -261,8 +262,9 @@ fn main() {
                 let is_redo = winrust_common::shortcuts::get(winrust_common::shortcuts::Action::ExplorerRedo).matches(mods, msg.wParam as u32);
                 if is_undo || is_redo {
                     let root = GetAncestor(msg.hwnd, GA_ROOT);
-                    let target = if !browser.is_null() { browser } else if desk() { FindWindowW(w("Progman").as_ptr(), w("rs-desktop").as_ptr()) } else { ptr::null_mut() };
-                    if !target.is_null() && root == target && IsWindowEnabled(target) != 0 && !focus_is_text_input(target) {
+                    let target = if !browser.is_null() { browser } else if desk() { desk::progman_hwnd() } else { ptr::null_mut() };
+                    let on_target = !target.is_null() && if desk() { desk::is_desktop_hwnd(root, target) } else { root == target };
+                    if on_target && IsWindowEnabled(target) != 0 && !focus_is_text_input(root) {
                         if msg.lParam & (1 << 30) == 0 {
                             if is_undo { undo_last(target); } else { redo_last(target); }
                         } // first key-down only; edit boxes keep native text undo/redo

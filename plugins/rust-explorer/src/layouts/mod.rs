@@ -39,7 +39,7 @@ pub fn on_first_fill(list: HWND) {
             }
         Ok(())
     });
-    if let Err(e) = result { report(unsafe { GetParent(list) }, e); }
+    if let Err(e) = result { report(unsafe { window_for(list) }, e); }
 }
 
 pub fn persist(list: HWND, text: &str) {
@@ -49,7 +49,7 @@ pub fn persist(list: HWND, text: &str) {
             desk::remember_grid(list);
             REPORTED.store(false, Relaxed);
         }
-        Err(e) if !REPORTED.swap(true, Relaxed) => report(unsafe { GetParent(list) }, e),
+        Err(e) if !REPORTED.swap(true, Relaxed) => report(unsafe { window_for(list) }, e),
         Err(_) => {}
     }
 }
@@ -76,7 +76,7 @@ pub(super) fn rename_positions(h: HWND, names: &[(String, String)]) {
 }
 
 pub(super) fn add_positions(list: HWND, entries: &[(String, (i32, i32))], stale: Option<&str>) {
-    if let Err(e) = Store::local().and_then(|s| s.add_positions(entries, stale)) { report(unsafe { GetParent(list) }, e); }
+    if let Err(e) = Store::local().and_then(|s| s.add_positions(entries, stale)) { report(unsafe { window_for(list) }, e); }
 }
 
 pub fn before_arrange(h: HWND) -> bool {

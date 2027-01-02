@@ -66,7 +66,7 @@ pub(crate) unsafe fn folder_wheel(msg: &MSG) -> bool { unsafe {
     let list = ST.with_borrow(|st| st.list);
     if ctrl {
         if msg.hwnd != list && !ui::over_list_area(list, msg.lParam) { return false; }
-        zoom(GetAncestor(msg.hwnd, GA_ROOT), (msg.wParam >> 16) as u16 as i16 as i32);
+        zoom(window_for(msg.hwnd), (msg.wParam >> 16) as u16 as i16 as i32);
     } else {
         if desk() || msg.hwnd != GetParent(list) || !ui::over_list_area(list, msg.lParam) { return false; }
         SendMessageW(list, WM_MOUSEWHEEL, msg.wParam, msg.lParam);

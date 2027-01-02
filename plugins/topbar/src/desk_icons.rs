@@ -122,7 +122,7 @@ unsafe extern "system" fn find_view(top: HWND, _: LPARAM) -> i32 {
     let def = FindWindowExW(top, null_mut(), wide("SHELLDLL_DefView").as_ptr(), null());
     if !def.is_null() {
         let lv = FindWindowExW(def, null_mut(), wide("SysListView32").as_ptr(), null());
-        if !lv.is_null() { LIST.set(lv); return 0; }
+        if !lv.is_null() && matches!(owner_of(lv), Owner::Explorer(_)) { LIST.set(lv); return 0; }
     }
     1
 }
@@ -130,12 +130,18 @@ unsafe extern "system" fn find_view(top: HWND, _: LPARAM) -> i32 {
 /// Explorer's desktop icon list: under Progman usually, on Windows 11 sometimes under a WorkerW window.
 unsafe fn desktop_list() -> HWND {
     let cached = LIST.get();
-    if !cached.is_null() && IsWindow(cached) != 0 { return cached; }
+    if !cached.is_null() && IsWindow(cached) != 0 && matches!(owner_of(cached), Owner::Explorer(_)) { return cached; }
     let mut found = null_mut();
-    let prog = FindWindowW(wide("Progman").as_ptr(), null());
-    if !prog.is_null() {
-        let def = FindWindowExW(prog, null_mut(), wide("SHELLDLL_DefView").as_ptr(), null());
-        if !def.is_null() { found = FindWindowExW(def, null_mut(), wide("SysListView32").as_ptr(), null()); }
+    let (prog_cls, def_cls, lv_cls) = (wide("Progman"), wide("SHELLDLL_DefView"), wide("SysListView32"));
+    let mut prog = null_mut();
+    for _ in 0..64 {
+        prog = FindWindowExW(null_mut(), prog, prog_cls.as_ptr(), null());
+        if prog.is_null() { break; }
+        let def = FindWindowExW(prog, null_mut(), def_cls.as_ptr(), null());
+        if !def.is_null() {
+            let lv = FindWindowExW(def, null_mut(), lv_cls.as_ptr(), null());
+            if !lv.is_null() && matches!(owner_of(lv), Owner::Explorer(_)) { found = lv; break; }
+        }
     }
     if found.is_null() {
         LIST.set(null_mut());
@@ -147,6 +153,14 @@ unsafe fn desktop_list() -> HWND {
 }
 
 enum Owner { Explorer(u32), Other, Unknown }
+
+/// Pure check: `path` is `<windows_dir>\explorer.exe` (never a suffix match like `rust-explorer.exe`).
+fn is_explorer_exe(path: &str, windows_dir: &str) -> bool {
+    let root = windows_dir.trim().trim_end_matches(['\\', '/']);
+    if root.is_empty() { return false; }
+    let expected = format!(r"{root}\explorer.exe");
+    path.trim().eq_ignore_ascii_case(&expected)
+}
 
 /// Checks whether the process owning `hwnd` is explorer.exe (WinRust's own desktop draws its icons itself and already
 /// knows the work area).
@@ -160,7 +174,8 @@ unsafe fn owner_of(hwnd: HWND) -> Owner {
     let ok = QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut n) != 0;
     CloseHandle(h);
     if !ok { return Owner::Unknown; }
-    if String::from_utf16_lossy(&buf[..n as usize]).to_lowercase().ends_with("explorer.exe") { Owner::Explorer(pid) } else { Owner::Other }
+    let path = String::from_utf16_lossy(&buf[..n as usize]);
+    if is_explorer_exe(&path, &i18n::launch::windows_dir()) { Owner::Explorer(pid) } else { Owner::Other }
 }
 
 /// The work area the desktop icon list should have: the one the bar reserves while a fixed bar stands on the top
@@ -412,5 +427,19 @@ mod tests {
         assert_eq!(s.enqueue(top), Some(top));
         s.spawn_failed();
         assert_eq!(s.enqueue(top), Some(top));
+    }
+
+    #[test]
+    fn explorer_owner_matcher_accepts_system_explorer_and_rejects_rust_explorer() {
+        let win = r"C:\Windows";
+        assert!(is_explorer_exe(r"C:\Windows\explorer.exe", win));
+        assert!(is_explorer_exe(r"c:\WINDOWS\Explorer.EXE", r"C:\Windows\"));
+        assert!(!is_explorer_exe(r"C:\Program Files\rust-explorer\rust-explorer.exe", win));
+        assert!(!is_explorer_exe(r"C:\Program Files\WinRust\rust-explorer.exe", win));
+        assert!(!is_explorer_exe(r"C:\Windows\rust-explorer.exe", win));
+        assert!(!is_explorer_exe(r"C:\Temp\explorer.exe", win));
+        assert!(!is_explorer_exe("rust-explorer.exe", win));
+        assert!(!is_explorer_exe("explorer.exe", win));
+        assert!(!is_explorer_exe(r"C:\Windows\explorer.exe", ""));
     }
 }

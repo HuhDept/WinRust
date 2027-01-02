@@ -24,6 +24,7 @@ pub(crate) unsafe fn redraw_desktop(h: HWND) {
     if !h.is_null() {
         unsafe { RedrawWindow(h, ptr::null(), ptr::null_mut(), RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN); }
     }
+    unsafe { desk::invalidate_wallpaper_host(); }
 }
 
 /// Renders the wallpaper for the current monitor layout (at start and when monitors change), freeing the old one.
@@ -33,6 +34,7 @@ pub(super) fn reload_wall() {
     WALL_BG.set(Some(wall::bg_color()));
     let old = WALL.replace((wall::load(vx, vy, cw, ch, fit), cw, ch)).0;
     if old != 0 { unsafe { windows_sys::Win32::Graphics::Gdi::DeleteObject(old as _) }; }
+    unsafe { desk::invalidate_wallpaper_host(); }
 }
 
 /// Whether a WM_SETTINGCHANGE with wParam == 0 targets desktop wallpaper or background colors.

@@ -62,6 +62,7 @@ pub(crate) const WM_PORTABLE_DEVICES: u32 = WM_APP + 60; // background portable 
 pub(crate) const WM_NAV_TREE: u32 = WM_APP + 61; // background nav-tree child scan -> UI: wp = Box<(u32, String, Vec<PathBuf>)>
 pub(crate) const WM_BIN_ICON: u32 = WM_APP + 62; // bin worker -> desktop: full/empty icon changed
 pub(crate) const WM_DRIVES: u32 = WM_APP + 63; // background drive + OneDrive scan -> UI: wp = Box<(u32, Vec<ui::Drive>, Vec<PathBuf>)>
+pub(crate) const WM_DESK_CONTEXTMENU: u32 = WM_APP + 64; // deferred desktop context menu so cross-process WM_CONTEXTMENU replies immediately
 
 /// Typed handle for a `WM_APP` message whose `WPARAM` carries an owned `Box<T>`.
 pub(crate) struct Msg<T> {
@@ -335,6 +336,7 @@ mod tests {
             ("WM_PORTABLE_DEVICES", WM_PORTABLE_DEVICES),
             ("WM_NAV_TREE", WM_NAV_TREE),
             ("WM_DRIVES", WM_DRIVES),
+            ("WM_DESK_CONTEXTMENU", WM_DESK_CONTEXTMENU),
         ];
         let mut seen = HashSet::new();
         for &(name, id) in ids {

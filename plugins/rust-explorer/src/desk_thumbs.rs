@@ -5,7 +5,7 @@
 
 use std::{cell::RefCell, collections::HashMap, ffi::c_void, mem::size_of, path::{Path, PathBuf}, ptr, sync::{Arc, Mutex, OnceLock, mpsc::{Sender, channel}}};
 use windows::{core::PCWSTR, Win32::{Foundation::SIZE, System::Com::{COINIT_MULTITHREADED, CoInitializeEx}, UI::{Shell::{IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_RESIZETOFIT, SIIGBF_THUMBNAILONLY}}}};
-use windows_sys::Win32::{Graphics::{Gdi::{BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, HGDIOBJ, GetObjectW, SRCCOPY, SelectObject}, GdiPlus::{GdipCreateBitmapFromScan0, GdipDisposeImage, GpBitmap, GpImage}}, UI::WindowsAndMessaging::{GA_ROOT, GetAncestor}};
+use windows_sys::Win32::Graphics::{Gdi::{BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, HGDIOBJ, GetObjectW, SRCCOPY, SelectObject}, GdiPlus::{GdipCreateBitmapFromScan0, GdipDisposeImage, GpBitmap, GpImage}};
 use crate::{desk_alpha, desk_icons::PX_PARGB, w, wm};
 
 const THREADS: usize = 2; // a desktop has a handful of files: two loaders finish them quickly without starving the UI
@@ -60,7 +60,7 @@ pub(crate) unsafe fn ensure(list: *mut c_void, path: &Path, px: i32) {
         !known
     });
     if !need { return; }
-    let main = GetAncestor(list, GA_ROOT) as isize;
+    let main = crate::window_for(list) as isize;
     let _ = loader().send(Job { era: wm::LISTING.current(), px, path: path.to_path_buf(), main });
 }
 
