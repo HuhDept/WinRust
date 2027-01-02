@@ -175,14 +175,13 @@ fn windows_rows() -> Vec<Row> {
             tr!("rust_settings.while_dragging_an_item_over_the_taskbar")),
         sw::<39>(tr!("rust_settings.end_process_in_the_app_menu")),
         sw_h::<115>(winrust_common::barmenu::end_confirm_label(), winrust_common::barmenu::end_confirm_hint()),
-        head("Alt+Tab"),
-        sw::<63>(tr!("rust_settings.alt_tab_shows_only_its_monitor_s_windows")),
-        sw::<40>(tr!("rust_settings.large_alt_tab_cards")),
-        sw::<41>(tr!("rust_settings.hovering_picks_a_window_in_alt_tab")),
+    ];
+    v.extend(alt_tab_rows(winrust_common::style::alttab_per_monitor()));
+    v.extend([
         head(tr!("rust_settings.notifications")),
         ch_h::<34>(tr!("rust_settings.winrust_notification_banners"),
             tr!("rust_settings.auto_pauses_banners_while_explorer_or_wi")),
-    ];
+    ]);
     if super::sections::toast_mode_index(read_opt(super::sections::NO_TOASTS_FILE)) != 2 {
         v.push(ch_h::<32>(tr!("rust_settings.notification_position"),
             tr!("rust_settings.screen_side_notifications_appear_on_stan")));
@@ -191,6 +190,17 @@ fn windows_rows() -> Vec<Row> {
         v.push(sw_h::<43>(tr!("rust_settings.warn_when_the_battery_is_low"),
             tr!("rust_settings.at_15_and_10_when_explorer_isn_t_running")));
     }
+    v
+}
+
+/// Which monitor's windows Alt+Tab shows is a question only while it shows those of one monitor.
+pub(super) fn alt_tab_rows(per_monitor: bool) -> Vec<Row> {
+    let mut v = vec![head("Alt+Tab"), sw::<63>(tr!("rust_settings.alt_tab_shows_only_its_monitor_s_windows"))];
+    if per_monitor { v.push(sw::<116>(tr!("topbar.alt_tab_uses_the_mouse_pointer_s_monitor"))); }
+    v.extend([
+        sw::<40>(tr!("rust_settings.large_alt_tab_cards")),
+        sw::<41>(tr!("rust_settings.hovering_picks_a_window_in_alt_tab")),
+    ]);
     v
 }
 
