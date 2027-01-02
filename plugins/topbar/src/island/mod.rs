@@ -154,8 +154,25 @@ impl Hud {
     }
 }
 
+/// One picture of the island: its size in logical px, its opacity and the button under the pointer.
+#[derive(Clone, Copy)]
+struct Shape {
+    w: f32,
+    h: f32,
+    alpha: f32,
+    hot: Option<Btn>,
+    hot_f: f32,
+}
+
+impl Shape {
+    const NONE: Self = Self { w: 0.0, h: 0.0, alpha: 0.0, hot: None, hot_f: 0.0 };
+}
+
 struct State {
     hwnd: HWND,
+    active: HWND,     // the surface the pointer opened, until it has closed again; null: every monitor shows the same
+    rest: Shape,      // what the other surfaces show meanwhile
+    last_rest: u64,   // when they were last drawn
     // the animated shape: current and velocity of width and height, logical px
     w: f32,
     h: f32,
@@ -202,7 +219,7 @@ struct State {
 
 thread_local! {
     static ST: RefCell<State> = const { RefCell::new(State {
-        hwnd: null_mut(), w: 0.0, h: 0.0, vw: 0.0, vh: 0.0, alpha: 0.0, hover: false, pinned: false, block: false, enter: 0, left: 0, pt: (0, 0), moved: 0,
+        hwnd: null_mut(), active: null_mut(), rest: Shape::NONE, last_rest: 0, w: 0.0, h: 0.0, vw: 0.0, vh: 0.0, alpha: 0.0, hover: false, pinned: false, block: false, enter: 0, left: 0, pt: (0, 0), moved: 0,
         hot: None, hot_f: 0.0, hud: None, fg: null_mut(), fg_set: false, had_media: false, media_kept: None, media_gone: 0, seek_drag: false, seek_rect: RECT { left: 0, top: 0, right: 0, bottom: 0 }, track: String::new(), phase: 0.0, shown: false, through: true, dirty: false, last_frame: None, last_draw: 0,
         last_poll: 0, last_watch: 0, last_top: 0, burst: 0, timer_end: 0, vol: None, out: String::new(), ac: None, bright: None,
         last_bright: 0, out_until: 0,
