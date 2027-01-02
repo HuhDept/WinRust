@@ -1,6 +1,7 @@
 //! Proxy, VPN, disk cleanup, Night Light, and installed programs helpers.
 
 mod app_sizes;
+mod app_inventory;
 mod apps;
 mod cleanup;
 mod night;
@@ -8,7 +9,7 @@ mod proxy_vpn;
 mod sched;
 
 pub use app_sizes::{kb_of as app_kb, measure as measure_app_sizes};
-pub use apps::{App, read_programs, take_programs, uninstall};
+pub use apps::{App, poll_programs, programs_ready, read_programs, take_programs, uninstall};
 pub use cleanup::{bin_text, clean_temp, empty_bin, measure_bin, measure_temp, temp_text};
 pub use night::{night_helper, night_on, set_night};
 pub use proxy_vpn::{
@@ -25,7 +26,7 @@ pub(super) fn utf16(s: &[u16]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::apps::{Read, begin_read, expand, finish_read, icon_spec, packed_guid, removal_cmd, split_uninstall_cmd, uninstaller_exe};
+    use super::apps::{Read, begin_poll, begin_read, expand, finish_poll, finish_read, poll_inventory, icon_spec, packed_guid, removal_cmd, split_uninstall_cmd, uninstaller_exe};
     use super::night::{Base, calibrated, gains, neutral, ramp, ramp_toward};
 
     #[test]
@@ -33,12 +34,55 @@ mod tests {
         let read = std::sync::Mutex::new(Read::default());
         let first = begin_read(&read);
         let second = begin_read(&read);
-        assert!(!finish_read(&read, first, vec![]));
-        assert!(read.lock().unwrap().1.is_none());
-        assert!(finish_read(&read, second, vec![]));
-        assert!(read.lock().unwrap().1.is_some());
+        assert!(!finish_read(&read, first, vec![], None));
+        assert!(read.lock().unwrap().list.is_none());
+        assert!(finish_read(&read, second, vec![], None));
+        assert!(read.lock().unwrap().list.is_some());
         begin_read(&read);
-        assert!(read.lock().unwrap().1.is_none()); // opened again: the page waits for the new list
+        assert!(read.lock().unwrap().list.is_none()); // opened again: the page waits for the new list
+    }
+
+    #[test]
+    fn periodic_inventory_reads_do_not_overlap_or_discard_a_pending_result() {
+        let read = std::sync::Mutex::new(Read::default());
+        let first = begin_read(&read);
+        let stamp = Some([vec![("a".into(), 1), ("b".into(), 1)], vec![], vec![]]);
+        assert!(begin_poll(&read).is_none());
+        assert!(finish_read(&read, first, vec![], stamp.clone()));
+        assert!(begin_poll(&read).is_none());
+        read.lock().unwrap().list.take();
+        assert_eq!(begin_poll(&read), Some((first, stamp.clone())));
+        assert!(begin_poll(&read).is_none());
+        finish_poll(&read, first);
+        assert_eq!(begin_poll(&read), Some((first, stamp.clone())));
+        let second = begin_read(&read);
+        finish_poll(&read, first); // an earlier poll must not release a new page read
+        assert!(begin_poll(&read).is_none());
+        assert!(!finish_read(&read, first, vec![], None));
+        assert!(finish_read(&read, second, vec![], Some([vec![("a".into(), 2)], vec![], vec![]])));
+        assert!(read.lock().unwrap().list.is_some());
+    }
+
+    #[test]
+    fn changed_inventory_reloads_once_but_unchanged_or_failed_probe_keeps_the_list() {
+        let read = std::sync::Mutex::new(Read::default());
+        let n = begin_read(&read);
+        let initial = [vec![("a".into(), 1), ("b".into(), 1)], vec![], vec![]];
+        let changed = [vec![("a".into(), 1)], vec![], vec![]];
+        let app = |name: &str| App { name: name.into(), search_name: name.into(), version: String::new(),
+            uninstall: String::new(), date: String::new(), kb: 0, location: String::new(), icon: None };
+        assert!(finish_read(&read, n, vec![app("a"), app("b")], Some(initial.clone())));
+        assert_eq!(read.lock().unwrap().list.take().unwrap().len(), 2);
+
+        let (id, last) = begin_poll(&read).unwrap();
+        assert!(!poll_inventory(&read, id, last, || Some(initial.clone()), || panic!("unnecessary enumeration")));
+        let (id, last) = begin_poll(&read).unwrap();
+        assert!(!poll_inventory(&read, id, last, || None, || panic!("failed probe must not replace the list")));
+        let (id, last) = begin_poll(&read).unwrap();
+        assert!(poll_inventory(&read, id, last, || Some(changed.clone()), || vec![app("a")]));
+        assert_eq!(read.lock().unwrap().list.take().unwrap()[0].name, "a");
+        let (id, last) = begin_poll(&read).unwrap();
+        assert!(!poll_inventory(&read, id, last, || Some(changed), || panic!("same stamp should not reread icons")));
     }
 
     #[test]

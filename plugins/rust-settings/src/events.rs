@@ -117,8 +117,14 @@ pub(crate) unsafe fn on_refresh_timer(hwnd: HWND) -> LRESULT {
             bright::refresh(ping); // the keys and the bar change it too; a monitor on a cable is not polled
         }
         // not in the middle of a scroll: reading the rows would stall a frame
-        if page != APPS_PAGE && !home && !fx::FX.with_borrow(|f| f.moving()) {
-            poll_page(hwnd); // the pages whose values change by themselves
+        if !home && !fx::FX.with_borrow(|f| f.moving()) {
+            if page == APPS_PAGE {
+                // Only a completed inventory change rebuilds these rows; the registry check stays off-thread.
+                if ext::programs_ready() { poll_page(hwnd); } else { stale(); }
+                ext::poll_programs(ping);
+            } else {
+                poll_page(hwnd); // the pages whose values change by themselves
+            }
         } else {
             stale();
         }

@@ -214,7 +214,11 @@ pub(crate) fn dynamic(page: usize, apps: &mut Option<Vec<ext::App>>) -> Option<V
         NET_PAGE => Some(network_rows()),
         BT_PAGE => Some(bt_rows()),
         APPS_PAGE => {
-            if let Some(list) = ext::take_programs() { *apps = Some(list); }
+            if let Some(list) = ext::take_programs() {
+                // A removed or moved row must not inherit a pending confirmation or hover.
+                if apps.is_some() { APP.with_borrow_mut(|a| (a.armed, a.hover) = (None, None)); }
+                *apps = Some(list);
+            }
             let Some(list) = apps else {
                 return Some(vec![Row::Header(tr!("rust_settings.loading").into())]);
             };
