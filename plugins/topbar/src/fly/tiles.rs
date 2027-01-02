@@ -261,7 +261,7 @@ pub(super) unsafe fn tiles_drawn() -> [(i32, i32); TILES as usize] {
         Some((t, _, (x, y))) => tile_under(x, y).map_or(order(), |u| moved(order(), t, u)),
         None => order(),
     };
-    let vis = visible_order(o, caps);
+    let vis = fold::visible(visible_order(o, caps)); // the same page as `visible_tiles`: where a tile is drawn is where it is clicked
     let mut pos = TILE_POS.get();
     for (id, p) in pos.iter_mut().enumerate() {
         let Some(vis_pos) = vis.iter().position(|&x| x as usize == id) else {

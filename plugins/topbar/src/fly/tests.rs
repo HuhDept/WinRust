@@ -613,6 +613,27 @@ mod tile_tests {
     }
 
     #[test]
+    fn every_page_of_tiles_is_drawn_where_it_is_clicked() {
+        if crate::mac() {
+            return; // that style shows all its tiles at once
+        }
+        // too low for all rows: the button under the tiles turns pages of six
+        let (room, scale) = (BAR_ROOM.replace(300), SCALE.replace(1.0));
+        assert!(all_tiles().len() > 6, "seven tiles are there on every PC");
+        for page in 0..2 {
+            if page == 1 { fold::expand_for_test(); } else { fold::reset(); }
+            TILE_T.set(0); // as after a pause: no tile is still gliding
+            let drawn = unsafe { tiles_drawn() };
+            for id in visible_tiles() {
+                assert_eq!(Some(drawn[id as usize]), tile_at(id), "tile {id} on page {page}");
+            }
+        }
+        fold::reset();
+        SCALE.set(scale);
+        BAR_ROOM.set(room);
+    }
+
+    #[test]
     fn saved_order_survives_junk_and_moves() {
         assert_eq!(parse_order(""), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
         assert_eq!(parse_order("2 2 99 x 0"), [2, 0, 1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
