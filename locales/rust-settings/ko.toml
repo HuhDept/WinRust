@@ -1224,6 +1224,8 @@
 "rust_settings.ctx_ext_quick_off" = "끄기"
 "rust_settings.ctx_ext_quick_menu" = "메뉴에 표시"
 "rust_settings.ctx_ext_quick_submenu" = "하위 메뉴"
+"rust_settings.ctx_use_more" = "간단한 '추가 작업' 메뉴 사용"
+"rust_settings.ctx_more_hint" = "아래 항목은 '추가 작업' 하위 메뉴에 표시됩니다. 기본 메뉴로 옮기려면 이 선 위로 행을 이동하세요."
 "rust_settings.side_bar_navigation_buttons" = "사이드바 탐색 버튼"
 "rust_settings.row_on_wide_bars" = "넓은 막대에서 가로 배치"
 "rust_settings.always_in_rows" = "항상 가로 배치"

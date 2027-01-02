@@ -1230,6 +1230,8 @@
 "rust_settings.ctx_ext_quick_off" = "Nonaktif"
 "rust_settings.ctx_ext_quick_menu" = "Di menu"
 "rust_settings.ctx_ext_quick_submenu" = "Submenu"
+"rust_settings.ctx_use_more" = "Gunakan menu ringkas Tindakan lainnya"
+"rust_settings.ctx_more_hint" = "Item di bawah tampil di submenu Tindakan lainnya. Pindahkan baris ke atas garis ini untuk memasukkannya ke menu utama."
 "rust_settings.side_bar_navigation_buttons" = "Tombol navigasi di bar samping"
 "rust_settings.row_on_wide_bars" = "Sebaris di bar lebar"
 "rust_settings.always_in_rows" = "Selalu dalam baris"

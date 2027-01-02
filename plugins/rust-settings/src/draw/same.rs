@@ -72,6 +72,7 @@ fn same_look(a: &Row, b: &Row) -> bool {
         }
         (Row::Arrange(k), Row::Arrange(j)) => k == j, // its displays are `App::layout`
         (Row::CtxMenuItem(i, s, f, l, c), Row::CtxMenuItem(j, t, g, m, d)) => (i, s, f, l, c) == (j, t, g, m, d),
+        (Row::CtxMenuMore, Row::CtxMenuMore) => true,
         (Row::Hint(x, h), Row::Hint(y, i)) => h == i && same_look(x, y),
         (Row::Reveal(k, s, x), Row::Reveal(j, t, y)) => k == j && s == t && same_look(x, y),
         _ => false,

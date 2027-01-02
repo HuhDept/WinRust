@@ -1230,6 +1230,8 @@
 "rust_settings.ctx_ext_quick_off" = "Uit"
 "rust_settings.ctx_ext_quick_menu" = "In menu"
 "rust_settings.ctx_ext_quick_submenu" = "Submenu"
+"rust_settings.ctx_use_more" = "Compact menu Meer acties gebruiken"
+"rust_settings.ctx_more_hint" = "Items hieronder verschijnen in het submenu Meer acties. Verplaats rijen boven deze lijn om ze in het hoofdmenu te zetten."
 "rust_settings.side_bar_navigation_buttons" = "Navigatieknoppen op de balk aan de zijkant"
 "rust_settings.row_on_wide_bars" = "Op een rij bij brede balken"
 "rust_settings.always_in_rows" = "Altijd in rijen"

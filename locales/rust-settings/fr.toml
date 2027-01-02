@@ -1224,6 +1224,8 @@
 "rust_settings.ctx_ext_quick_off" = "Désactivé"
 "rust_settings.ctx_ext_quick_menu" = "Dans le menu"
 "rust_settings.ctx_ext_quick_submenu" = "Sous-menu"
+"rust_settings.ctx_use_more" = "Utiliser le menu compact Plus d'actions"
+"rust_settings.ctx_more_hint" = "Les éléments ci-dessous apparaissent dans le sous-menu Plus d'actions. Déplacez les lignes au-dessus de cette ligne pour les mettre dans le menu principal."
 "rust_settings.side_bar_navigation_buttons" = "Boutons de navigation sur la barre latérale"
 "rust_settings.row_on_wide_bars" = "En ligne sur les barres larges"
 "rust_settings.always_in_rows" = "Toujours en lignes"

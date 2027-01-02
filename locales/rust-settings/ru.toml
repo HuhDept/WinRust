@@ -1224,6 +1224,8 @@
 "rust_settings.ctx_ext_quick_off" = "Выкл."
 "rust_settings.ctx_ext_quick_menu" = "В меню"
 "rust_settings.ctx_ext_quick_submenu" = "Подменю"
+"rust_settings.ctx_use_more" = "Использовать компактное меню «Другие действия»"
+"rust_settings.ctx_more_hint" = "Элементы ниже отображаются в подменю «Другие действия». Переместите строки выше этой линии, чтобы вернуть их в главное меню."
 "rust_settings.side_bar_navigation_buttons" = "Кнопки навигации на боковой панели"
 "rust_settings.row_on_wide_bars" = "В ряд на широкой панели"
 "rust_settings.always_in_rows" = "Всегда в ряд"

@@ -1224,6 +1224,8 @@
 "rust_settings.ctx_ext_quick_off" = "关闭"
 "rust_settings.ctx_ext_quick_menu" = "菜单中"
 "rust_settings.ctx_ext_quick_submenu" = "子菜单"
+"rust_settings.ctx_use_more" = "使用精简的“更多操作”菜单"
+"rust_settings.ctx_more_hint" = "下方项目会显示在“更多操作”子菜单中。若要将行放回主菜单，请将其移到这条线上方。"
 "rust_settings.side_bar_navigation_buttons" = "侧边栏导航按钮"
 "rust_settings.row_on_wide_bars" = "宽任务栏上横向排列"
 "rust_settings.always_in_rows" = "始终按行排列"

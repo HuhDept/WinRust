@@ -1224,6 +1224,8 @@
 "rust_settings.ctx_ext_quick_off" = "Kapalı"
 "rust_settings.ctx_ext_quick_menu" = "Menüde"
 "rust_settings.ctx_ext_quick_submenu" = "Alt menü"
+"rust_settings.ctx_use_more" = "Kompakt Diğer eylemler menüsünü kullan"
+"rust_settings.ctx_more_hint" = "Aşağıdaki öğeler Diğer eylemler alt menüsünde görünür. Ana menüye almak için satırları bu çizginin üstüne taşıyın."
 "rust_settings.side_bar_navigation_buttons" = "Yan çubuktaki gezinme düğmeleri"
 "rust_settings.row_on_wide_bars" = "Geniş çubuklarda yan yana"
 "rust_settings.always_in_rows" = "Her zaman sıralı"

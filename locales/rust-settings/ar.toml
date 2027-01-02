@@ -1224,6 +1224,8 @@
 "rust_settings.ctx_ext_quick_off" = "إيقاف"
 "rust_settings.ctx_ext_quick_menu" = "في القائمة"
 "rust_settings.ctx_ext_quick_submenu" = "قائمة فرعية"
+"rust_settings.ctx_use_more" = "استخدم قائمة إجراءات إضافية مضغوطة"
+"rust_settings.ctx_more_hint" = "تظهر العناصر أدناه في القائمة الفرعية «المزيد من الإجراءات». انقل الصفوف فوق هذا السطر لوضعها في القائمة الرئيسية."
 "rust_settings.side_bar_navigation_buttons" = "أزرار التنقل في الشريط الجانبي"
 "rust_settings.row_on_wide_bars" = "في صفوف على الأشرطة العريضة"
 "rust_settings.always_in_rows" = "دائماً في صفوف"

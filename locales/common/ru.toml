@@ -292,3 +292,4 @@
 "common_lib.ctx_rotate_right" = "Повернуть вправо"
 "common_lib.ctx_send_to" = "Отправить"
 "common_lib.ctx_paste" = "Вставить"
+"common_lib.ctx_more_actions" = "Другие действия"
