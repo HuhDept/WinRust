@@ -659,7 +659,7 @@
 "topbar.hidden_tray_icons_text_file" = "Hidden tray icons (text file)"
 "topbar.one_exe_name_or_guid_per_line" = "one exe name or GUID per line"
 "topbar.settings" = "Settings"
-"topbar.start_and_the_win_key_open" = "Start and the Win key open"
+"topbar.the_start_button_opens" = "The Start button opens"
 "topbar.winrust_s_start" = "WinRust's Start"
 "topbar.another_program" = "Another program…"
 "topbar.win_i_opens" = "Win+I opens"

@@ -168,6 +168,21 @@ pub(super) fn hide_slide_row() -> Row {
     ], crate::anim::slide_speed(), |v| crate::set_opt(Opt::HideSlide, v as u32))
 }
 
+/// What the Win key opens when it is pressed on its own.
+fn win_key() -> Row {
+    use crate::start_program::WIN_KEY;
+    use i18n::startmenu::{WinKey, win_key_hint, win_key_label};
+    let now = WinKey::from_opt(crate::opt(Opt::WinKey));
+    let program = WIN_KEY.chosen().filter(|_| now == WinKey::Program);
+    choice(win_key_label(), &WinKey::ALL.map(|k| (k, k.label().to_string())), now, |k| {
+        if k == WinKey::Program {
+            let Some(exe) = (unsafe { pick_file(WIN.get(), false, "*.exe\0*.exe\0", "exe", "") }) else { return };
+            WIN_KEY.choose(&exe);
+        }
+        crate::set_opt(Opt::WinKey, k as u32);
+    }).hint(program.map_or_else(|| win_key_hint().to_string(), |(exe, args)| format!("{exe} {args}")))
+}
+
 pub(super) unsafe fn buttons_rows() -> Vec<Row> {
     use i18n::style as st;
     let tb = |f: fn()| move || {
@@ -181,7 +196,7 @@ pub(super) unsafe fn buttons_rows() -> Vec<Row> {
     ];
     let align = [(false, tr!("topbar.centered_like_windows_11").to_string()), (true, tr!("topbar.on_the_left_like_windows_10").to_string())];
     let start = [(false, tr!("topbar.with_the_app_buttons").to_string()), (true, tr!("topbar.on_its_own_in_the_corner").to_string())];
-    let program = crate::start_program::chosen();
+    let program = crate::start_program::START.chosen();
     let mut rows = vec![
         head(tr!("topbar.where_they_sit")),
         choice(tr!("topbar.app_buttons"), &align, st::align_left(), |on| {
@@ -271,15 +286,16 @@ pub(super) unsafe fn buttons_rows() -> Vec<Row> {
         // the hide list is a text file: one exe name or icon GUID per line (#1214)
         Row::new(tr!("topbar.hidden_tray_icons_text_file"), Kind::Action, |_| edit_hide_file()).hint(tr!("topbar.one_exe_name_or_guid_per_line")),
         head(tr!("topbar.settings")),
-        choice(tr!("topbar.start_and_the_win_key_open"),
+        choice(tr!("topbar.the_start_button_opens"),
             &[(false, tr!("topbar.winrust_s_start").to_string()), (true, tr!("topbar.another_program").to_string())],
             program.is_some(), |other| {
                 if !other {
                     crate::set_opt(Opt::StartProgram, 0);
                 } else if let Some(exe) = unsafe { pick_file(WIN.get(), false, "*.exe\0*.exe\0", "exe", "") } {
-                    crate::start_program::choose(&exe);
+                    crate::start_program::START.choose(&exe);
                 }
             }).hint(program.map(|(exe, args)| format!("{exe} {args}")).unwrap_or_default()),
+        win_key(),
         choice(tr!("topbar.win_i_opens"),
             &[(false, tr!("topbar.winrust_settings_2").to_string()), (true, tr!("topbar.windows_settings").to_string())],
             winrust_common::settings::native(), winrust_common::settings::set_native),

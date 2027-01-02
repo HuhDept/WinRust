@@ -19,6 +19,46 @@ pub fn ignore_double_win_hint() -> &'static str {
     tr!("common_lib.a_single_tap_opens_start_after_300_ms")
 }
 
+/// What the Win key opens when it is pressed on its own, the number of a `WinKey`.
+pub const WIN_KEY_FILE: &str = "topbar-win-search.txt";
+
+/// The program for `WinKey::Program`, a command line like the one of `start_program`.
+pub const WIN_PROGRAM_FILE: &str = "topbar-win-program.txt";
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WinKey {
+    /// Without the file: what the Start button opens.
+    Start,
+    /// The search card.
+    Search,
+    Program,
+}
+
+impl WinKey {
+    pub const ALL: [Self; 3] = [Self::Start, Self::Search, Self::Program];
+
+    /// A damaged file is the default.
+    pub fn from_opt(n: u32) -> Self {
+        Self::ALL.get(n as usize).copied().unwrap_or(Self::Start)
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Start => tr!("common_lib.win_key_same_as_start"),
+            Self::Search => tr!("common_lib.win_key_winrust_search"),
+            Self::Program => tr!("common_lib.win_key_another_program"),
+        }
+    }
+}
+
+pub fn win_key_label() -> &'static str {
+    tr!("common_lib.the_windows_key_opens")
+}
+
+pub fn win_key_hint() -> &'static str {
+    tr!("common_lib.win_key_hint")
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StartLayout {
     List,

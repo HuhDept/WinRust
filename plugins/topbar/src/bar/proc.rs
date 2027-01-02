@@ -121,8 +121,12 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             if all { crate::second::raise(); }
         }
         WIN_START => {
-            // wp 1: the program chosen for Start did not start
-            if wp == 1 || !start_program::open_chosen() { fly::toggle(fly::Kind::Start) }
+            use winrust_common::startmenu::WinKey;
+            let key = if wp == WIN_ALONE_START { start_program::win_key(opt(Opt::WinKey), fly::is_open(fly::Kind::Start)) } else { WinKey::Start };
+            // wp 1: the chosen program did not start
+            if key == WinKey::Search { search_click(hwnd); }
+            else if key == WinKey::Program && start_program::open(&start_program::WIN_KEY) {}
+            else if wp == 1 || !start_program::open(&start_program::START) { fly::toggle(fly::Kind::Start) }
             dim::wake(hwnd);
         }
         ALT_TAB => { dim::wake(hwnd); alt_tab(wp == 1, lp == 1); }
@@ -304,7 +308,7 @@ unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
     let width_changed = side_resize::reload();
     let clock_changed = settings::clock_format::reload();
     if clock_changed { clear_clock_prefs(); }
-    let start_icon_changed = paint::start_icon::reload(); snap::reload_stick(); tiler::reload();
+    let start_icon_changed = paint::start_icon::reload(); snap::reload_stick(); tiler::reload(); start_program::reload();
     if diff(Opt::Attention) || diff(Opt::Win10Buttons) { PostMessageW(hwnd, ATTENTION_CHANGED, 0, 0); }
     if diff(Opt::DimIdle) || diff(Opt::DimStrength) || diff(Opt::DimDelay) { PostMessageW(hwnd, DIM_CHANGED, 0, 0); }
     if diff(Opt::NoStartPins) { fly::pinned_page_option_changed(); }

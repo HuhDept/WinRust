@@ -381,7 +381,6 @@
 "topbar.recycle_bin_button" = "휴지통 버튼"
 "topbar.hidden_tray_icons_text_file" = "숨길 트레이 아이콘 (텍스트 파일)"
 "topbar.one_exe_name_or_guid_per_line" = "줄마다 exe 이름 또는 GUID 하나"
-"topbar.start_and_the_win_key_open" = "시작 버튼과 Win 키로 열기"
 "topbar.winrust_s_start" = "WinRust 시작 메뉴"
 "topbar.another_program" = "다른 프로그램…"
 "topbar.show_desktop_shortcut_win_d" = "바탕 화면 보기 단축키 (Win+D)"

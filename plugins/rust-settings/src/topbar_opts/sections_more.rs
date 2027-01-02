@@ -122,6 +122,8 @@ fn buttons_rows() -> Vec<Row> {
         Row::Hint(Box::new(Row::Item(tr!("rust_settings.hidden_tray_icons").into(), String::new(), Cmd::BarAction(3))),
             tr!("rust_settings.one_exe_name_or_guid_per_line_topbar_hid").into()),
         head(tr!("rust_settings.shortcuts_defaults")),
+        super::start_program::row(),
+        super::start_program::win_key_row(),
         sw::<65>(tr!("rust_settings.win_i_opens_windows_settings")),
         sw::<66>(tr!("rust_settings.win_d_primary_monitor_only")),
         head(tr!("rust_settings.performance_widgets")),
