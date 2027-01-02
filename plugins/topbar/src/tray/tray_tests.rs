@@ -15,6 +15,8 @@ mod tray_cases {
         let hex: String = g.iter().map(|b| format!("{b:02x}")).collect();
         assert!(hidden_line("steam.exe", &[0; 16], "steam.exe"));
         assert!(hidden_line("STEAM.EXE", &[0; 16], "steam.exe"), "exe names compare case-insensitively");
+        assert!(hidden_line("Яндекс.exe", &[0; 16], "яндекс.exe"), "in any alphabet");
+        assert!(hidden_line("\u{feff}steam.exe\r\nx.exe", &[0; 16], "steam.exe"), "saved by Notepad as UTF-8 with BOM");
         assert!(hidden_line(&format!("# mine\n{hex}\n"), &g, "other.exe"));
         assert!(!hidden_line("00000000000000000000000000000000", &[0; 16], "x.exe"), "a zero GUID is no identity");
         assert!(!hidden_line("# steam.exe\n", &[0; 16], "steam.exe"), "a comment hides nothing");

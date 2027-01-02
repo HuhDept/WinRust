@@ -17,11 +17,13 @@ fn hidden_by_user(guid: &[u8; 16], exe: &str) -> bool {
 
 pub(super) fn hidden_line(content: &str, guid: &[u8; 16], exe: &str) -> bool {
     let hex: String = guid.iter().map(|b| format!("{b:02x}")).collect();
+    let exe = exe.to_lowercase();
     content
+        .trim_start_matches('\u{feff}')
         .lines()
         .map(|l| l.split('#').next().unwrap_or("").trim())
         .filter(|l| !l.is_empty())
-        .any(|l| l.eq_ignore_ascii_case(exe) || (*guid != [0; 16] && l.eq_ignore_ascii_case(&hex)))
+        .any(|l| l.to_lowercase() == exe || (*guid != [0; 16] && l.eq_ignore_ascii_case(&hex)))
 }
 
 /// Explorer's volume, network and power icons ({7820AE73/74/75-23E3-4229-82C1-E41CB67D5B9C}): the bar draws those itself.
