@@ -6,6 +6,15 @@ use super::grouped::grid_neighbor;
 use super::layout::{pin_tile_rect, start_vp_h, visible_pin_count};
 use super::rename::cancel_group_rename;
 
+/// SEL is the marked row: an arrow chose it, or something is typed, when Enter opens the first result.
+fn marks_sel(chosen: bool, query_empty: bool) -> bool {
+    chosen || !query_empty
+}
+
+pub(in crate::fly) fn sel_marked() -> bool {
+    marks_sel(CHOSEN.get(), QUERY.with_borrow(|q| q.is_empty()))
+}
+
 /// Starting entry for an arrow press. With nothing chosen yet, Down/Right selects the first item and Up/Left the last.
 /// SEL=0 is only a default-Enter slot, not a prior selection: treating it as one made the first Down jump to item 2.
 pub(super) fn navigation_origin(chosen: bool, selected: usize, total: usize, wp: usize) -> usize {
@@ -61,7 +70,7 @@ pub(in crate::fly) fn move_start_sel(w: i32, wp: usize) -> bool {
     let items = nav_items(&layout.nodes, layout.pin_count);
     let total = items.len();
     if total == 0 { return false; }
-    let was_chosen = CHOSEN.get();
+    let was_chosen = sel_marked(); // the first result is marked already: Down goes to the second
     let cur = navigation_origin(was_chosen, SEL.get(), total, wp);
     let Some(next) = next_start_sel(
         &items, cur, dir, layout.pin_count, layout.recent_count, layout.horizontal_recent, layout.all_cols,
@@ -154,4 +163,17 @@ pub(in crate::fly) unsafe fn open_pin_group_at(idx: usize, from: RECT) {
     OPEN_PIN_GROUP.set(Some(OpenPinGroup { idx, from, t0: std::time::Instant::now(), scroll_row: 0, sel: 0 }));
     reset_start_wheel();
     cancel_group_rename(FH.get());
+}
+
+#[cfg(test)]
+mod mark_tests {
+    use super::*;
+
+    #[test]
+    fn the_first_result_is_marked_while_typing_and_down_goes_to_the_second() {
+        assert!(marks_sel(false, false));
+        assert!(!marks_sel(false, true), "nothing typed, nothing chosen: no row stands out");
+        assert!(marks_sel(true, true));
+        assert_eq!(navigation_origin(marks_sel(false, false), 0, 5, VK_DOWN as usize), 0);
+    }
 }
