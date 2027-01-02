@@ -21,6 +21,13 @@ mod tray_cases {
     }
 
     #[test]
+    fn hiding_one_icon_keeps_the_others_and_the_choices_for_closed_apps() {
+        let v = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(without(v(&["closed", "a", "b"]), v(&["a", "b"]), "a"), v(&["closed", "b"]));
+        assert_eq!(without(Vec::new(), v(&["a", "b", "b", "c"]), "b"), v(&["a", "c"]), "with every icon shown the list may be empty");
+    }
+
+    #[test]
     fn the_chevron_takes_a_slot_only_when_it_has_icons_to_show() {
         assert_eq!(tray_slot(0, true), 1); // chevron first, icon after it
         assert_eq!(tray_slot(0, false), 0); // nothing hidden: the first kept icon starts at the edge

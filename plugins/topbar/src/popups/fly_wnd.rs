@@ -120,6 +120,7 @@ pub(crate) unsafe extern "system" fn fly_proc(hwnd: HWND, msg: u32, wp: WPARAM, 
             let dragging = if let Some(mut press) = FLY_PRESS.get() {
                 press.dragged = press.moved(lp);
                 FLY_PRESS.set(Some(press));
+                carry_fly_press(press);
                 true
             } else {
                 let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
