@@ -186,6 +186,8 @@ pub(super) unsafe fn island_rows() -> Vec<Row> {
     let speeds = [(0u32, tr!("topbar.normal_5").to_string()), (1, tr!("topbar.fast_2").to_string()), (2, tr!("topbar.slow").to_string())];
     let delays = delay_names();
     let sizes = island::SIZES.map(|(id, percent)| (id, format!("{percent}%")));
+    let texts: Vec<_> = [75u32, 85, 100, 110, 125, 140, 150].into_iter().map(|v| (v, pct(v))).collect();
+    let widths = [(400u32, "400 px".to_string()), (0, "680 px".to_string()), (960, "960 px".to_string()), (1200, "1200 px".to_string())];
     let mut opacities = vec![(0u32, tr!("topbar.follow_taskbar").to_string())];
     opacities.extend(i18n::style::OPACITIES.into_iter().map(|v| (island::encode_island_opacity(Some(v)), pct(v))));
     let cur_opacity = island::encode_island_opacity(island::decode_island_opacity(crate::opt(Opt::IslandOpacity)));
@@ -207,6 +209,7 @@ pub(super) unsafe fn island_rows() -> Vec<Row> {
         choice(tr!("topbar.shape"), &shapes, crate::opt(Opt::IslandNotch), |v| { crate::set_opt(Opt::IslandNotch, v); island::update(); }),
         choice(tr!("topbar.when_idle"), &rests, crate::opt(Opt::IslandRest), |v| { crate::set_opt(Opt::IslandRest, v); island::update(); }),
         choice(tr!("topbar.island_size"), &sizes, crate::opt(Opt::IslandSize), |v| { crate::set_opt(Opt::IslandSize, v); island::update(); }),
+        choice(tr!("topbar.island_text_size"), &texts, island::island_font_pct(), |v| { crate::set_opt(Opt::IslandFontPct, if v == 100 { 0 } else { v }); island::update(); }),
         choice(tr!("topbar.island_opacity"), &opacities, cur_opacity, |v| { crate::set_opt(Opt::IslandOpacity, v); island::update(); }),
         head(tr!("topbar.alerts_stats")),
                 toggle(tr!("topbar.show_brief_alerts_for_volume_brightness"), island::hud_on(), || {
@@ -225,6 +228,21 @@ pub(super) unsafe fn island_rows() -> Vec<Row> {
             flip(Opt::IslandStats);
             island::update();
         }),
+        toggle(tr!("topbar.show_mod_widgets_on_the_taskbar"), crate::opt(Opt::NoBarModWidgets) == 0, || {
+            flip(Opt::NoBarModWidgets);
+            crate::widgets::clear_slots();
+            InvalidateRect(BAR.load(Relaxed) as HWND, null(), 0);
+            second::invalidate();
+        }),
+        toggle(tr!("topbar.show_mod_widgets_in_the_minimized_island"), crate::opt(Opt::NoIslandModCompact) == 0, || {
+            flip(Opt::NoIslandModCompact);
+            island::update();
+        }),
+        toggle(tr!("topbar.show_mod_widgets_in_the_expanded_island"), crate::opt(Opt::NoIslandModExpanded) == 0, || {
+            flip(Opt::NoIslandModExpanded);
+            island::update();
+        }),
+        choice(tr!("topbar.minimized_island_max_width"), &widths, crate::opt(Opt::IslandModMaxWidth), |v| { crate::set_opt(Opt::IslandModMaxWidth, v); island::update(); }),
         head(tr!("topbar.behavior")),
         choice(tr!("topbar.animation_speed"), &speeds, crate::opt(Opt::IslandSpeed), |v| crate::set_opt(Opt::IslandSpeed, v)),
         choice(tr!("topbar.delay_before_it_opens"), &delays, crate::opt(Opt::IslandDelay), |v| crate::set_opt(Opt::IslandDelay, v)),

@@ -9,6 +9,12 @@ use windows_sys::Win32::System::{
     Threading::GetSystemTimes,
 };
 
+#[path = "script_host/island.rs"]
+mod island;
+#[path = "script_host/metrics.rs"]
+mod metrics;
+use island::try_island_say;
+
 pub struct WinHost;
 
 fn win_of(h: HWND) -> Option<Win> {
@@ -128,6 +134,9 @@ impl Host for WinHost {
         unsafe { ShellExecuteW(null_mut(), wide("open").as_ptr(), wide(t).as_ptr(), null(), null(), SW_SHOWNORMAL) };
     }
     fn say(&self, title: &str, text: &str) {
+        if try_island_say(text) {
+            return;
+        }
         unsafe { MessageBoxW(null_mut(), wide(text).as_ptr(), wide(title).as_ptr(), MB_ICONINFORMATION | MB_TOPMOST | MB_SETFOREGROUND) };
     }
     fn copy(&self, t: &str) {
@@ -206,6 +215,94 @@ impl Host for WinHost {
     fn battery(&self) -> i64 {
         let mut p: SYSTEM_POWER_STATUS = unsafe { zeroed() };
         if unsafe { GetSystemPowerStatus(&mut p) } == 0 || p.BatteryLifePercent == 255 { -1 } else { p.BatteryLifePercent as i64 }
+    }
+    fn charging(&self) -> bool {
+        let mut p: SYSTEM_POWER_STATUS = unsafe { zeroed() };
+        unsafe { GetSystemPowerStatus(&mut p) != 0 && p.BatteryLifePercent != 255 && p.ACLineStatus == 1 }
+    }
+    fn gpu(&self) -> i64 {
+        metrics::gpu_load()
+    }
+    fn vram(&self) -> i64 {
+        metrics::vram_load()
+    }
+    fn net_down(&self) -> i64 {
+        metrics::net_rates().0
+    }
+    fn net_up(&self) -> i64 {
+        metrics::net_rates().1
+    }
+    fn ram_used_mb(&self) -> i64 {
+        let mut m: MEMORYSTATUSEX = unsafe { zeroed() };
+        m.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
+        if unsafe { GlobalMemoryStatusEx(&mut m) } == 0 { 0 } else { (m.ullTotalPhys.saturating_sub(m.ullAvailPhys) / 1_048_576) as i64 }
+    }
+    fn ram_total_mb(&self) -> i64 {
+        let mut m: MEMORYSTATUSEX = unsafe { zeroed() };
+        m.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
+        if unsafe { GlobalMemoryStatusEx(&mut m) } == 0 { 0 } else { (m.ullTotalPhys / 1_048_576) as i64 }
+    }
+    fn vram_used_mb(&self) -> i64 {
+        metrics::vram_info().1
+    }
+    fn vram_total_mb(&self) -> i64 {
+        metrics::vram_info().2
+    }
+    fn gpu_name(&self) -> String {
+        metrics::primary_gpu_name()
+    }
+    fn net_total_rx(&self) -> i64 {
+        metrics::net_totals().0
+    }
+    fn net_total_tx(&self) -> i64 {
+        metrics::net_totals().1
+    }
+    fn uptime_secs(&self) -> i64 {
+        (unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount64() } / 1000) as i64
+    }
+    fn theme_dark(&self) -> bool {
+        !winrust_common::style::style().light()
+    }
+    fn disk_busy(&self) -> i64 {
+        metrics::disk_load()
+    }
+    fn gpu_temp(&self) -> i64 {
+        metrics::thermal_power().gpu_temp
+    }
+    fn cpu_temp(&self) -> i64 {
+        metrics::thermal_power().cpu_temp
+    }
+    fn cpu_power_mw(&self) -> i64 {
+        metrics::thermal_power().cpu_power_mw
+    }
+    fn gpu_power_mw(&self) -> i64 {
+        metrics::thermal_power().gpu_power_mw
+    }
+    fn mobo_temp(&self) -> i64 {
+        metrics::thermal_power().mobo_temp
+    }
+    fn mobo_power_mw(&self) -> i64 {
+        metrics::thermal_power().mobo_power_mw
+    }
+    fn sys_temp(&self) -> i64 {
+        metrics::thermal_power().sys_temp
+    }
+    fn sys_power_mw(&self) -> i64 {
+        metrics::thermal_power().sys_power_mw
+    }
+    fn battery_eta_mins(&self) -> i64 {
+        let mut p: SYSTEM_POWER_STATUS = unsafe { zeroed() };
+        if unsafe { GetSystemPowerStatus(&mut p) } == 0 || p.BatteryLifePercent == 255 || p.ACLineStatus == 1 || p.BatteryLifeTime == u32::MAX {
+            -1
+        } else {
+            (p.BatteryLifeTime / 60) as i64
+        }
+    }
+    fn net_adapter(&self) -> String {
+        metrics::net_meta().0
+    }
+    fn net_link_speed_mbps(&self) -> i64 {
+        metrics::net_meta().1
     }
     fn media(&self, op: &str) {
         let vk = match op {

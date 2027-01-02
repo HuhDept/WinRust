@@ -5,6 +5,7 @@
 "common_lib.task_manager" = "工作管理員"
 "common_lib.lock_the_taskbar" = "鎖定工作列"
 "common_lib.bar_settings" = "工作列設定"
+"common_lib.mod_settings" = "模組設定"
 "common_lib.quick_settings" = "快速設定"
 "common_lib.windows_settings" = "Windows 設定"
 "common_lib.personalization" = "個人化"

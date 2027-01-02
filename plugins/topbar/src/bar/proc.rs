@@ -313,10 +313,16 @@ unsafe fn reload_bar_opts(hwnd: HWND, hint: usize) {
     if diff(Opt::StartRecent) && next[Opt::StartRecent as usize] == 0 { fly::clear_windows_recent(); }
     if diff(Opt::NoEmoji) && next[Opt::NoEmoji as usize] != 0 { emoji::close(); }
     if diff(Opt::NoDeviceBattery) { devbat::on_opt_change(next[Opt::NoDeviceBattery as usize] != 0); }
-    if diff(Opt::CpuWidget) || diff(Opt::MemWidget) || diff(Opt::GpuWidget) || diff(Opt::VramWidget) || diff(Opt::NetWidget) || diff(Opt::CompactStats) { widgets::poll(); }
+    if diff(Opt::CpuWidget) || diff(Opt::MemWidget) || diff(Opt::GpuWidget) || diff(Opt::VramWidget) || diff(Opt::NetWidget) || diff(Opt::CompactStats) || diff(Opt::NoBarModWidgets) || diff(Opt::FontPct) {
+        widgets::clear_slots();
+        widgets::poll();
+        InvalidateRect(hwnd, null(), 0);
+        second::invalidate();
+    }
     if diff(Opt::AppIconPx) || diff(Opt::IconHover) { reload_icons(); }
     let moved = barmon::apply(); // another monitor for the main bar
     if moved { apply_main_scale(main_bar_scale()); refresh_windows(); }
+    if hint == 2 { i18n::style::reload(); super::timer::apply_style_change(hwnd); }
     if hint == 1 { island::preview_size(next[Opt::IslandAlertSize as usize]); } else { island::update(); }
     if diff(Opt::NeverCombine) || diff(Opt::SideTitles) || diff(Opt::AppIconPx) || diff(Opt::JoinCopies) { refresh_buttons(); }
     if diff(Opt::NotifySide) || diff(Opt::NoToasts) || diff(Opt::FloatDock) { notify_ui::on_theme_changed(); }

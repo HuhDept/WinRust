@@ -118,7 +118,19 @@ pub(crate) unsafe fn load_scripts(origins: &HashMap<String, bool>, checked: &Has
     let Some(d) = winrust_common::mods::dir() else { return };
     let mut files: Vec<(std::path::PathBuf, std::time::SystemTime)> = fs::read_dir(&d).into_iter().flatten().flatten()
         .filter(|e| e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("rhai")))
-        .filter_map(|e| Some((e.path(), e.metadata().ok()?.modified().ok()?)))
+        .filter_map(|e| {
+            let p = e.path();
+            let mut t = e.metadata().ok()?.modified().ok()?;
+            if let Some(stem) = p.file_stem().and_then(|s| s.to_str()) {
+                let ini = d.join("settings").join(format!("{stem}.ini"));
+                if let Ok(it) = fs::metadata(&ini).and_then(|m| m.modified()) {
+                    if it > t {
+                        t = it;
+                    }
+                }
+            }
+            Some((p, t))
+        })
         .collect();
     files.sort();
     let old = st(|s| std::mem::take(&mut s.scripts));

@@ -25,6 +25,84 @@ pub trait Host: Send + Sync {
     fn cpu(&self) -> f64;
     fn ram(&self) -> f64;
     fn battery(&self) -> i64;
+    fn gpu(&self) -> i64 {
+        -1
+    }
+    fn vram(&self) -> i64 {
+        -1
+    }
+    fn net_down(&self) -> i64 {
+        0
+    }
+    fn net_up(&self) -> i64 {
+        0
+    }
+    fn charging(&self) -> bool {
+        false
+    }
+    fn ram_used_mb(&self) -> i64 {
+        0
+    }
+    fn ram_total_mb(&self) -> i64 {
+        0
+    }
+    fn vram_used_mb(&self) -> i64 {
+        0
+    }
+    fn vram_total_mb(&self) -> i64 {
+        0
+    }
+    fn gpu_name(&self) -> String {
+        String::new()
+    }
+    fn net_total_rx(&self) -> i64 {
+        0
+    }
+    fn net_total_tx(&self) -> i64 {
+        0
+    }
+    fn uptime_secs(&self) -> i64 {
+        0
+    }
+    fn theme_dark(&self) -> bool {
+        true
+    }
+    fn disk_busy(&self) -> i64 {
+        -1
+    }
+    fn gpu_temp(&self) -> i64 {
+        -1
+    }
+    fn cpu_temp(&self) -> i64 {
+        -1
+    }
+    fn cpu_power_mw(&self) -> i64 {
+        -1
+    }
+    fn gpu_power_mw(&self) -> i64 {
+        -1
+    }
+    fn mobo_temp(&self) -> i64 {
+        -1
+    }
+    fn mobo_power_mw(&self) -> i64 {
+        -1
+    }
+    fn sys_temp(&self) -> i64 {
+        -1
+    }
+    fn sys_power_mw(&self) -> i64 {
+        -1
+    }
+    fn battery_eta_mins(&self) -> i64 {
+        -1
+    }
+    fn net_adapter(&self) -> String {
+        String::new()
+    }
+    fn net_link_speed_mbps(&self) -> i64 {
+        0
+    }
     /// play_pause, next, previous, volume_up, volume_down, mute
     fn media(&self, op: &str);
     fn keys(&self, combo: &str) -> bool;

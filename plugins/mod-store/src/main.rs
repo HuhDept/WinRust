@@ -3,6 +3,7 @@
 //! WinRust Mod Store: a standalone window to browse, install, update and remove WinRust mods. The mod runtime itself
 //! lives in rs-launcher; this app writes the same `%APPDATA%\WinRust\mods` files and asks a running launcher to reload.
 mod actions;
+mod mod_settings;
 mod modmeta;
 mod signed;
 mod store_input;
@@ -45,7 +46,9 @@ pub(crate) fn st<R>(f: impl FnOnce(&mut St) -> R) -> R {
 
 fn main() {
     unsafe {
-        let class = wide("rs_store");
+        // "Mod settings" of the bar: the settings window alone, or the installed mods when it is not clear whose
+        let settings = winrust_common::launch::args().any(|a| a == "--settings");
+        let class = wide(if settings { mod_settings::CLASS } else { "rs_store" });
         let existing = FindWindowW(class.as_ptr(), null());
         if !existing.is_null() {
             ShowWindow(existing, SW_RESTORE);
@@ -60,7 +63,11 @@ fn main() {
         let scale = GetDeviceCaps(dc, LOGPIXELSX as i32) as f32 / 96.0;
         ReleaseDC(null_mut(), dc);
         st(|s| s.scale = scale);
-        store_win::open();
+        if !settings {
+            store_win::open();
+        } else if !mod_settings::open_only() {
+            store_win::open_installed();
+        }
         let mut msg: MSG = zeroed();
         while winrust_common::msg::next(&mut msg) {
             TranslateMessage(&msg);

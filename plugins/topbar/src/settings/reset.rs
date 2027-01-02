@@ -63,7 +63,7 @@ pub(super) unsafe fn reset_section(h: HWND, s: usize) {
             relook(false);
         }
         5 => {
-            off!(Opt::Island, Opt::IslandNotch, Opt::IslandStats, Opt::IslandSpeed, Opt::IslandDelay, Opt::IslandQuiet, Opt::IslandSize, Opt::IslandAlertSize, Opt::IslandFullscreen, Opt::IslandAllScreens, Opt::IslandNoOpen, Opt::IslandRest, Opt::IslandOpacity, Opt::SeekStyle, Opt::SeekWaveAmp, Opt::SeekWaveFreq);
+            off!(Opt::Island, Opt::IslandNotch, Opt::IslandStats, Opt::NoBarModWidgets, Opt::NoIslandModCompact, Opt::NoIslandModExpanded, Opt::IslandFontPct, Opt::IslandModMaxWidth, Opt::IslandSpeed, Opt::IslandDelay, Opt::IslandQuiet, Opt::IslandSize, Opt::IslandAlertSize, Opt::IslandFullscreen, Opt::IslandAllScreens, Opt::IslandNoOpen, Opt::IslandRest, Opt::IslandOpacity, Opt::SeekStyle, Opt::SeekWaveAmp, Opt::SeekWaveFreq);
             island::update();
         }
         6 => {

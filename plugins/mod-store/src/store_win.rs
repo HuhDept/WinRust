@@ -41,7 +41,7 @@ pub enum Hit {
     Button(usize), // its Install / Remove button
     Update(usize), // its Update button (when a checked mod has a newer signed version)
     Logs(usize),     // an installed script mod's log
-    Settings(usize), // its settings file (once the mod has made one)
+    Settings(usize), // its settings (once the mod has made a file of them)
     Folder,
     Howto,
     NewMod,
@@ -213,7 +213,7 @@ fn rescan() {
 }
 
 /// Opens a text file of a mod in Notepad (a .log / .ini / .rhai may have no app of its own), making it first if needed.
-unsafe fn edit(path: &std::path::Path, default: &str) {
+pub(crate) unsafe fn edit(path: &std::path::Path, default: &str) {
     if !path.exists() {
         let _ = fs::create_dir_all(path.parent().unwrap());
         let _ = fs::write(path, default);
@@ -306,7 +306,7 @@ mod paint;
 #[path = "store_win/wnd.rs"]
 mod wnd;
 use wnd::view;
-pub use wnd::{open, refresh};
+pub use wnd::{is_open, open, open_installed, refresh};
 
 #[cfg(test)]
 mod tests {

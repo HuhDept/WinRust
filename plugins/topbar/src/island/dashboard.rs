@@ -30,15 +30,17 @@ fn z(v: i32) -> i32 {
     sc(v * percent() / 100)
 }
 
-/// The UI face at `px`, each made once.
+/// The UI face at `px`, scaled by `Opt::IslandFontPct` and keyed on face name + size.
 unsafe fn face(px: i32, weight: i32) -> HFONT {
-    thread_local! { static MADE: RefCell<Vec<(i32, i32, isize)>> = const { RefCell::new(Vec::new()) }; }
+    thread_local! { static MADE: RefCell<Vec<(i32, i32, &'static str, isize)>> = const { RefCell::new(Vec::new()) }; }
+    let eff = ((px as f32 * island_font_pct() as f32 / 100.0).round() as i32).max(1);
+    let name = ui_face();
     MADE.with_borrow_mut(|made| {
-        if let Some(&(_, _, f)) = made.iter().find(|m| m.0 == px && m.1 == weight) {
+        if let Some(&(_, _, _, f)) = made.iter().find(|m| m.0 == eff && m.1 == weight && m.2 == name) {
             return f as HFONT;
         }
-        let f = CreateFontW(-px, 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0, wide(ui_face()).as_ptr());
-        made.push((px, weight, f as isize));
+        let f = CreateFontW(-eff, 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0, wide(name).as_ptr());
+        made.push((eff, weight, name, f as isize));
         f
     })
 }

@@ -1,61 +1,86 @@
-//! Painting a drawn mod widget (#{ draw: [...] }): its parts in the theme's colours, anti-aliased through GDI+.
-//! Shapes only take the text colour and shades mixed from the pill and the text, so a widget looks like
-//! the bar it sits on in every theme.
+//! Painting a drawn mod widget (#{ draw: [...] }): its parts in the theme's colours — or in an explicit per-part
+//! `#RRGGBB` colour — anti-aliased through GDI+.
+//! When no explicit colour is set on a part, shapes only take the text colour and shades mixed from the pill and the
+//! text, so a widget looks like the bar it sits on in every theme.
 
 use super::*;
 use super::parts::layout;
 use windows_sys::Win32::Graphics::GdiPlus as gp;
-use winrust_common::mods::parts::{Icon, Part};
+use winrust_common::mods::parts::{Icon, Part, Styled};
+
+/// Converts `0x00RRGGBB` into a Win32 `COLORREF` (`0x00BBGGRR`).
+fn colorref(c: u32) -> u32 {
+    rgb(((c >> 16) & 0xFF) as u8, ((c >> 8) & 0xFF) as u8, (c & 0xFF) as u8)
+}
+
+/// Perceived luminance (`0..=255`) of a Win32 `COLORREF` (`0x00BBGGRR`).
+fn luma(c: u32) -> i32 {
+    let (r, g, b) = ((c & 255) as i32, ((c >> 8) & 255) as i32, ((c >> 16) & 255) as i32);
+    (r * 299 + g * 587 + b * 114) / 1000
+}
+
+/// Nudges an explicit part colour away from `pill` if its luminance contrast is too low to read cleanly.
+fn ensure_contrast(c: u32, pill: u32, ink: u32) -> u32 {
+    if (luma(c) - luma(pill)).abs() >= 55 {
+        c
+    } else {
+        mix(c, ink, 0.55)
+    }
+}
 
 /// The parts' content width at this scale (the pill adds its padding).
-pub(super) unsafe fn content_width(dc: HDC, f: HFONT, parts: &[Part]) -> i32 {
-    layout(parts, |t| text_size(dc, f, t).0, sc).1
+pub(super) unsafe fn content_width(dc: HDC, f: HFONT, parts: &[Styled]) -> i32 {
+    let raw: Vec<Part> = parts.iter().map(|s| s.part.clone()).collect();
+    layout(&raw, |t| text_size(dc, f, t).0, sc).1
 }
 
 /// Paints `parts` centred in `r`; `pill` is the colour under them (a shape cut out of another is cut in it).
-pub(super) unsafe fn pill(dc: HDC, f: HFONT, parts: &[Part], r: RECT, pill: u32) {
+pub(super) unsafe fn pill(dc: HDC, f: HFONT, parts: &[Styled], r: RECT, pill: u32) {
     pill_colors(dc, f, parts, r, pill, pal().text);
 }
 
-/// `pill` with an explicit `ink` for the texts and shapes: the bar's pills use the theme's text colour, the island's row
-/// its own light one.
-pub(super) unsafe fn pill_colors(dc: HDC, f: HFONT, parts: &[Part], r: RECT, pill: u32, ink: u32) {
-    let (pos, w) = layout(parts, |t| text_size(dc, f, t).0, sc);
+/// `pill` with an explicit default `ink` for parts without their own colour: the bar's pills use the theme's text
+/// colour, the island's row its own light one.
+pub(super) unsafe fn pill_colors(dc: HDC, f: HFONT, parts: &[Styled], r: RECT, pill: u32, ink: u32) {
+    let raw: Vec<Part> = parts.iter().map(|s| s.part.clone()).collect();
+    let (pos, w) = layout(&raw, |t| text_size(dc, f, t).0, sc);
     let x0 = r.left + (r.right - r.left - w) / 2;
     let mid = (r.top + r.bottom) / 2;
-    let track = mix(pill, ink, 0.16);
-    let older = mix(pill, ink, 0.55); // past graph bars: the text colour, softened (an accent may be as dim as the track)
     SelectObject(dc, f);
-    for (part, &(dx, w)) in parts.iter().zip(&pos) {
+    for (item, &(dx, w)) in parts.iter().zip(&pos) {
         let x = x0 + dx;
-        match part {
-            Part::Text(t) => text(dc, t, RECT { left: x, top: r.top, right: x + w + sc(2), bottom: r.bottom }, ink, DT_LEFT),
+        let own = item.color.map(|raw| ensure_contrast(colorref(raw), pill, ink));
+        let c = own.unwrap_or(ink);
+        let track = mix(pill, c, 0.18);
+        let older = mix(pill, c, 0.55); // past graph bars: softened colour
+        match &item.part {
+            Part::Text(t) => text(dc, t, RECT { left: x, top: r.top, right: x + w + sc(2), bottom: r.bottom }, c, DT_LEFT),
             Part::Graph(v) => {
                 let h = sc(16);
                 for (i, &pct) in v.iter().enumerate() {
                     let b = RECT { left: x + sc(i as i32 * 4), right: x + sc(i as i32 * 4 + 3), top: mid - h / 2, bottom: mid - h / 2 + h };
                     fill(dc, b, track, sc(2));
                     let level = ((h * pct as i32 + 50) / 100).max(sc(2));
-                    fill(dc, RECT { top: b.bottom - level, ..b }, if i + 1 == v.len() { ink } else { older }, sc(2));
+                    fill(dc, RECT { top: b.bottom - level, ..b }, if i + 1 == v.len() { c } else { older }, sc(2));
                 }
             }
             Part::Meter(v) => {
                 let b = RECT { left: x, right: x + w, top: mid - sc(3), bottom: mid + sc(3) };
                 fill(dc, b, track, sc(6));
                 if *v > 0 {
-                    fill(dc, RECT { right: x + (w * *v as i32 / 100).max(sc(6)), ..b }, ink, sc(6));
+                    fill(dc, RECT { right: x + (w * *v as i32 / 100).max(sc(6)), ..b }, c, sc(6));
                 }
             }
-            Part::Ring(v) => ring(dc, x as f32 + w as f32 / 2.0, mid as f32, w as f32, *v, track, ink),
-            Part::Battery(v, charging) => battery(dc, x, mid, *v, *charging, pill, ink),
-            Part::Icon(i) => icon(dc, *i, x as f32, mid as f32, w as f32, ink, pill),
+            Part::Ring(v) => ring(dc, x as f32 + w as f32 / 2.0, mid as f32, w as f32, *v, track, c),
+            Part::Battery(v, charging) => battery(dc, x, mid, *v, *charging, pill, own, ink),
+            Part::Icon(i) => icon(dc, *i, x as f32, mid as f32, w as f32, c, pill),
         }
     }
 }
 
 /// A battery like the bar's own: outline, the charge, the nub; a bolt inside it while charging.
-unsafe fn battery(dc: HDC, x: i32, mid: i32, pct: u8, charging: bool, pill: u32, ink: u32) {
-    let col = battery_color(pct as i32, charging, false, ink);
+unsafe fn battery(dc: HDC, x: i32, mid: i32, pct: u8, charging: bool, pill: u32, explicit: Option<u32>, ink: u32) {
+    let col = explicit.unwrap_or_else(|| battery_color(pct as i32, charging, false, ink));
     let (bw, bh) = (sc(22), sc(11));
     let by = mid - bh / 2;
     fill(dc, RECT { left: x, top: by, right: x + bw, bottom: by + bh }, ink, sc(4));

@@ -157,6 +157,133 @@ pub(super) fn engine(host: Arc<dyn Host>, ctx: Ctx, perms: Perms, reg: Option<Ar
         need(pp.system, "system")?;
         Ok(h.battery())
     });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("gpu", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.gpu())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("vram", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.vram())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("net_down", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.net_down())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("net_up", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.net_up())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("ram_used_mb", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.ram_used_mb())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("ram_total_mb", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.ram_total_mb())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("vram_used_mb", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.vram_used_mb())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("vram_total_mb", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.vram_total_mb())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("gpu_name", move || -> Res<String> {
+        need(pp.system, "system")?;
+        Ok(h.gpu_name())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("net_total_rx", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.net_total_rx())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("net_total_tx", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.net_total_tx())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("uptime_secs", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.uptime_secs())
+    });
+    let h = host.clone();
+    e.register_fn("theme_dark", move || -> bool { h.theme_dark() });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("disk_busy", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.disk_busy())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("gpu_temp", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.gpu_temp())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("cpu_temp", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.cpu_temp())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("cpu_power_mw", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.cpu_power_mw())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("gpu_power_mw", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.gpu_power_mw())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("mobo_temp", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.mobo_temp())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("mobo_power_mw", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.mobo_power_mw())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("sys_temp", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.sys_temp())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("sys_power_mw", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.sys_power_mw())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("battery_eta_mins", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.battery_eta_mins())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("net_adapter", move || -> Res<String> {
+        need(pp.system, "system")?;
+        Ok(h.net_adapter())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("net_link_speed_mbps", move || -> Res<i64> {
+        need(pp.system, "system")?;
+        Ok(h.net_link_speed_mbps())
+    });
+    let (h, pp) = (host.clone(), p.clone());
+    e.register_fn("charging", move || -> Res<bool> {
+        need(pp.system, "system")?;
+        Ok(h.charging())
+    });
     for op in ["play_pause", "next_track", "previous_track", "volume_up", "volume_down", "mute"] {
         let (h, pp) = (host.clone(), p.clone());
         e.register_fn(op, move || -> Res<()> {

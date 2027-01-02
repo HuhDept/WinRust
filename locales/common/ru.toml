@@ -5,6 +5,7 @@
 "common_lib.task_manager" = "Диспетчер задач"
 "common_lib.lock_the_taskbar" = "Заблокировать панель"
 "common_lib.bar_settings" = "Настройки панели"
+"common_lib.mod_settings" = "Настройки модов"
 "common_lib.quick_settings" = "Быстрые параметры"
 "common_lib.windows_settings" = "Параметры Windows"
 "common_lib.personalization" = "Персонализация"

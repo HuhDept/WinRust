@@ -34,7 +34,7 @@ pub(crate) use draw::{decode_island_opacity, encode_island_opacity};
 pub(crate) use feed::{brightness, keys, language, remind, update};
 use feed::{covered, poll_media, vol_glyph};
 use gfx::*;
-pub(crate) use gfx::gp_rounded;
+pub(crate) use gfx::{gp_rounded, island_font_pct, mod_font};
 use layout::*;
 pub(crate) use layout::{alerting, alerts_enabled, hud_on, preview_size, SIZES};
 use layout::hit;
@@ -61,6 +61,12 @@ fn speed() -> f32 {
 }
 fn stats() -> bool {
     crate::opt(Opt::IslandStats) != 0
+}
+fn mod_compact() -> bool {
+    crate::opt(Opt::NoIslandModCompact) == 0 && crate::widgets::has_mod_lines_mini()
+}
+fn mod_expanded() -> bool {
+    crate::opt(Opt::NoIslandModExpanded) == 0 && crate::widgets::has_mod_lines_open()
 }
 const GRACE_MS: u64 = 220; // and may leave an open island this long without closing it
 const MEDIA_GRACE_MS: u64 = 1500; // an open island keeps its player controls across a transient missing session
@@ -130,6 +136,7 @@ struct Hud {
     until: u64,
     paused: Option<u64>,
     key: bool, // the answer to a key the user just pressed: shown over a fullscreen app as well (stays_away)
+    accent: Option<u32>, // optional Win32 COLORREF for the icon & progress bar
 }
 
 /// Who has the screen, as far as the island cares.
@@ -237,7 +244,7 @@ mod tests {
 
     #[test]
     fn hovering_preserves_the_remaining_alert_time() {
-        let mut hud = Hud { glyph: "", text: String::new(), level: -1, until: 300, paused: None, key: false };
+        let mut hud = Hud { glyph: "", text: String::new(), level: -1, until: 300, paused: None, key: false, accent: None };
         hud.hold(250, true);
         hud.hold(720, true);
         assert!(!hud.expired(720));
@@ -429,6 +436,19 @@ mod tests {
         assert_eq!(dims_at(Size::Expanded, false, false, true, 1.25, 0.8, false, false, false), (EXPANDED_IDLE.0 * 1.25, (EXPANDED_IDLE.1 + MOD_ROW) * 1.25));
         assert_eq!(dims_at(Size::Card, false, false, false, 1.5, 0.8, false, false, false), (card::SIZE.0 * 1.5, card::SIZE.1 * 1.5));
         assert_eq!(dims_at(Size::Hud, false, false, false, 1.8, 0.8, false, false, false), (HUD.0 * 0.8, HUD.1 * 0.8));
+    }
+
+    #[test]
+    fn minimized_island_promotes_and_widens_for_mod_widgets() {
+        // Without mod widgets, default rest=0 stays a thin nub.
+        assert_eq!(target_with_mods(false, false, 0, false, false, false, false), Size::Nub);
+        // With mod widgets enabled, rest=0 and rest=2 promote to Compact; rest=1 (Hidden) and covered stay away.
+        assert_eq!(target_with_mods(false, false, 0, false, false, false, true), Size::Compact);
+        assert_eq!(target_with_mods(false, false, 2, false, false, false, true), Size::Compact);
+        assert_eq!(target_with_mods(false, false, 1, false, false, false, true), Size::Hidden);
+        assert_eq!(target_with_mods(false, false, 0, false, true, false, true), Size::Nub);
+        // Compact dims widen and get 26 logical px height when mods=true.
+        assert_eq!(dims_at(Size::Compact, false, false, true, 1.0, 1.0, false, false, false), (COMPACT_STATS.0, 26.0));
     }
 
     #[test]

@@ -88,7 +88,7 @@ pub(crate) fn bar_fonts_key(scale: f32, ui: &str, icon: &str, icon_size: u8) -> 
 /// The bar's four fonts, made again only when the scale, icon size or style's faces change.
 pub(crate) unsafe fn bar_fonts() -> [HFONT; 4] {
     let icon_size = i18n::style::icon_size();
-    let pct = match opt(Opt::FontPct) { 0 => 100, p => p as i32 }; // text only (#240)
+    let pct = match opt(Opt::FontPct) { 0 => 100, p => p.clamp(60, 200) as i32 }; // text only (#240)
     // the Oxid dock sizes its text and its symbols from its own height; the other styles: fixed text, symbols by the setting
     let (kt, kg) = if mac_dock() { mac::side() } else { (1.0, icon_size as f32 / 100.0) };
     let key = bar_fonts_key(SCALE.get(), ui_face(), winrust_common::style::icon_face(), icon_size) ^ pct as u64 ^ key_of((kt.to_bits(), kg.to_bits()));
@@ -104,7 +104,7 @@ pub(crate) unsafe fn bar_fonts() -> [HFONT; 4] {
     });
     let (face, gface) = (wide(ui_face()), wide(winrust_common::style::icon_face()));
     let font = |f: &[u16], px: f32, wt: i32| CreateFontW(-((px * SCALE.get()).round() as i32).max(1), 0, 0, 0, wt, 0, 0, 0, 1, 0, 0, 5, 0, f.as_ptr());
-    let (txt, small) = ((13 * pct / 100) as f32 * kt, (12 * pct / 100) as f32 * kt);
+    let (txt, small) = (13.0 * pct as f32 / 100.0 * kt, 12.0 * pct as f32 / 100.0 * kt);
     let fonts = [font(&face, txt, 400), font(&face, small, 400), font(&gface, (16.0 * kg).round(), 400), font(&face, txt, 600)];
     sets[0] = (fonts, key);
     FONTS.set(sets);

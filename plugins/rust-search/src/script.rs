@@ -765,4 +765,145 @@ command "valid" {
             assert!(header(&src, "name").is_some(), "{}: no // name: line", e.path().display());
         }
     }
+
+    #[test]
+    fn byteon_stats_v2_runs_all_widgets_colors_and_commands() {
+        struct RichHost(Rec);
+        impl Host for RichHost {
+            fn open(&self, t: &str) { self.0.open(t) }
+            fn say(&self, ti: &str, t: &str) { self.0.say(ti, t) }
+            fn copy(&self, t: &str) { self.0.copy(t) }
+            fn paste(&self) -> String { self.0.paste() }
+            fn now(&self) -> String { self.0.now() }
+            fn windows(&self) -> Vec<Win> { self.0.windows() }
+            fn active(&self) -> Option<Win> { self.0.active() }
+            fn win_op(&self, h: i64, o: &str, a: &str, n: [i64; 4]) -> bool { self.0.win_op(h, o, a, n) }
+            fn cpu(&self) -> f64 { 91.0 }
+            fn ram(&self) -> f64 { 62.0 }
+            fn battery(&self) -> i64 { 82 }
+            fn gpu(&self) -> i64 { 78 }
+            fn vram(&self) -> i64 { 44 }
+            fn net_down(&self) -> i64 { 15_000_000 }
+            fn net_up(&self) -> i64 { 2_500_000 }
+            fn charging(&self) -> bool { true }
+            fn ram_used_mb(&self) -> i64 { 7578 }
+            fn ram_total_mb(&self) -> i64 { 12288 }
+            fn vram_used_mb(&self) -> i64 { 3584 }
+            fn vram_total_mb(&self) -> i64 { 8192 }
+            fn gpu_name(&self) -> String { "Test GPU RTX".into() }
+            fn net_total_rx(&self) -> i64 { 125_829_120 }
+            fn net_total_tx(&self) -> i64 { 14_680_064 }
+            fn uptime_secs(&self) -> i64 { 95_040 }
+            fn theme_dark(&self) -> bool { true }
+            fn disk_busy(&self) -> i64 { 18 }
+            fn cpu_temp(&self) -> i64 { 58 }
+            fn cpu_power_mw(&self) -> i64 { 24_500 }
+            fn gpu_temp(&self) -> i64 { 62 }
+            fn gpu_power_mw(&self) -> i64 { 95_000 }
+            fn mobo_temp(&self) -> i64 { 41 }
+            fn mobo_power_mw(&self) -> i64 { 3_200 }
+            fn sys_temp(&self) -> i64 { 62 }
+            fn sys_power_mw(&self) -> i64 { 122_700 }
+            fn battery_eta_mins(&self) -> i64 { 200 }
+            fn net_adapter(&self) -> String { "Wi-Fi".into() }
+            fn net_link_speed_mbps(&self) -> i64 { 866 }
+            fn media(&self, op: &str) { self.0.media(op) }
+            fn keys(&self, c: &str) -> bool { self.0.keys(c) }
+            fn type_text(&self, t: &str) { self.0.type_text(t) }
+            fn fetch(&self, u: &str) -> Option<String> { self.0.fetch(u) }
+        }
+        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../mods/byteon-stats.rhai");
+        let src = std::fs::read_to_string(&p).unwrap();
+        let host = Arc::new(RichHost(Rec::default()));
+        let d = dir().join("byteon_v2_test");
+        let _ = std::fs::remove_dir_all(&d);
+        let sc = load(&src, host.clone(), Ctx { name: "byteon-stats".into(), dir: d }).unwrap();
+        assert_eq!(sc.widgets.len(), 8);
+        assert_eq!(sc.commands.len(), 5);
+        assert_eq!(sc.search.len(), 1);
+        assert_eq!(sc.on.len(), 1);
+        // Every widget executes cleanly and emits coloured styled parts.
+        let mut lines = Vec::new();
+        for (name, _, f) in &sc.widgets {
+            let v = sc.call(f, ()).unwrap_or_else(|e| panic!("widget {name} failed: {e}"));
+            let line = widget_line(v);
+            let decoded = winrust_common::mods::parts::decode_styled(&line).unwrap_or_else(|| panic!("widget {name} not drawn: {line:?}"));
+            assert!(decoded.iter().all(|p| p.color.is_some()), "widget {name} missing dynamic colour: {decoded:?}");
+            lines.push((name.clone(), decoded));
+        }
+        // Traffic palette with smooth RGB gradient: CPU 91% -> #FF453A, RAM 62% -> #FFBC0A, GPU 78% -> #FF8418, VRAM 44% -> #E6D514
+        assert_eq!(lines[0].1[0].color, Some(0xFF453A));
+        assert_eq!(lines[1].1[0].color, Some(0xFFBC0A));
+        assert_eq!(lines[2].1[0].color, Some(0xFF8418));
+        assert_eq!(lines[3].1[0].color, Some(0xE6D514));
+        // Command and search run cleanly with v3 RAM/VRAM GB, GPU name, temp/power, mobo/sys, disk, adapter, uptime & session RX/TX totals.
+        let _ = sc.call(&sc.commands[0].1, ()).unwrap();
+        assert!(host.0.log().iter().any(|l| {
+            l.contains("58°C 24.5W")
+                && l.contains("GPU 78% 62°C 95.0W [Test GPU RTX]")
+                && l.contains("Mobo 41°C 3.2W | System 62°C 123W")
+                && l.contains("3.5/8.0 GB")
+                && l.contains("7.4/12.0 GB")
+                && l.contains("[Wi-Fi 866 Mb/s]")
+                && l.contains("Disk 18%")
+                && l.contains("Uptime 1d 2h 24m")
+        }));
+        let rows = Script::rows(sc.call(&sc.search[0], ("byteon".to_string(),)).unwrap());
+        assert_eq!(rows.len(), 4);
+        // Event block runs cleanly.
+        let _ = sc.call(&sc.on[0].1, (10i64,)).unwrap();
+    }
+
+    #[test]
+    fn byteon_stats_polls_zero_sensors_when_all_widgets_hidden() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        struct CountingHost(AtomicUsize);
+        impl Host for CountingHost {
+            fn open(&self, _: &str) {}
+            fn say(&self, _: &str, _: &str) {}
+            fn copy(&self, _: &str) {}
+            fn paste(&self) -> String { String::new() }
+            fn now(&self) -> String { "2026-01-01 00:00:00".into() }
+            fn windows(&self) -> Vec<Win> { vec![] }
+            fn active(&self) -> Option<Win> { None }
+            fn win_op(&self, _: i64, _: &str, _: &str, _: [i64; 4]) -> bool { false }
+            fn cpu(&self) -> f64 { self.0.fetch_add(1, Ordering::Relaxed); 10.0 }
+            fn ram(&self) -> f64 { self.0.fetch_add(1, Ordering::Relaxed); 10.0 }
+            fn battery(&self) -> i64 { self.0.fetch_add(1, Ordering::Relaxed); 50 }
+            fn gpu(&self) -> i64 { self.0.fetch_add(1, Ordering::Relaxed); 10 }
+            fn vram(&self) -> i64 { self.0.fetch_add(1, Ordering::Relaxed); 10 }
+            fn net_down(&self) -> i64 { self.0.fetch_add(1, Ordering::Relaxed); 0 }
+            fn net_up(&self) -> i64 { self.0.fetch_add(1, Ordering::Relaxed); 0 }
+            fn cpu_temp(&self) -> i64 { self.0.fetch_add(1, Ordering::Relaxed); 50 }
+            fn cpu_power_mw(&self) -> i64 { self.0.fetch_add(1, Ordering::Relaxed); 10_000 }
+            fn gpu_temp(&self) -> i64 { self.0.fetch_add(1, Ordering::Relaxed); 50 }
+            fn gpu_power_mw(&self) -> i64 { self.0.fetch_add(1, Ordering::Relaxed); 10_000 }
+            fn mobo_temp(&self) -> i64 { self.0.fetch_add(1, Ordering::Relaxed); 40 }
+            fn mobo_power_mw(&self) -> i64 { self.0.fetch_add(1, Ordering::Relaxed); 2_000 }
+            fn sys_temp(&self) -> i64 { self.0.fetch_add(1, Ordering::Relaxed); 50 }
+            fn sys_power_mw(&self) -> i64 { self.0.fetch_add(1, Ordering::Relaxed); 25_000 }
+            fn media(&self, _: &str) {}
+            fn keys(&self, _: &str) -> bool { false }
+            fn type_text(&self, _: &str) {}
+            fn fetch(&self, _: &str) -> Option<String> { None }
+        }
+        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../mods/byteon-stats.rhai");
+        let src = std::fs::read_to_string(&p).unwrap();
+        let d = dir().join("byteon_zero_poll_test");
+        let _ = std::fs::remove_dir_all(&d);
+        let settings_dir = d.join("settings");
+        std::fs::create_dir_all(&settings_dir).unwrap();
+        std::fs::write(
+            settings_dir.join("byteon-stats.ini"),
+            "show_cpu = false\nshow_ram = false\nshow_gpu = false\nshow_vram = false\nshow_mobo = false\nshow_sys = false\nshow_net = false\nshow_battery = false\n",
+        )
+        .unwrap();
+        let host = Arc::new(CountingHost(AtomicUsize::new(0)));
+        let sc = load(&src, host.clone(), Ctx { name: "byteon-stats".into(), dir: d }).unwrap();
+        for (name, _, f) in &sc.widgets {
+            let v = sc.call(f, ()).unwrap_or_else(|e| panic!("widget {name} failed: {e}"));
+            assert_eq!(widget_line(v), "", "hidden widget {name} must emit empty string");
+        }
+        assert_eq!(host.0.load(Ordering::Relaxed), 0, "hidden widgets must perform zero sensor polls");
+    }
 }

@@ -228,18 +228,85 @@ pub mod parts;
 pub const WM_MODS_CHANGED: u32 = 0x8000 + 22;
 
 pub const WIDGETS_FILE: &str = "widgets.txt";
-pub const MAX_WIDGETS: usize = 6;
+pub const ISLAND_ALERT_FILE: &str = "island-alert.txt";
+pub const MAX_WIDGETS: usize = 10;
 pub const MAX_WIDGET_CHARS: usize = 40;
+pub const MAX_ISLAND_ALERT_CHARS: usize = 80;
 
 /// %LOCALAPPDATA%\WinRust\widgets.txt, shared between rs-launcher (writer) and topbar (reader).
 pub fn widgets_file() -> Option<PathBuf> {
     std::env::var_os("LOCALAPPDATA").map(|a| PathBuf::from(a).join("WinRust").join(WIDGETS_FILE))
 }
 
+/// %LOCALAPPDATA%\WinRust\island-alert.txt, shared between rs-launcher (writer) and topbar's Dynamic Island (reader).
+pub fn island_alert_file() -> Option<PathBuf> {
+    std::env::var_os("LOCALAPPDATA").map(|a| PathBuf::from(a).join("WinRust").join(ISLAND_ALERT_FILE))
+}
+
+/// A short animated Dynamic Island HUD alert written by a mod (e.g. battery, CPU, GPU, charger, network).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IslandAlert {
+    /// Monotonic epoch-millis stamp so identical consecutive alerts still fire.
+    pub seq: u64,
+    /// Semantic icon tag: "charging", "battery", "battery_low", "battery_crit", "cpu", "gpu", "net", "bell".
+    pub icon: String,
+    /// Optional 0xRRGGBB accent color (0 = use icon default).
+    pub accent_rgb: u32,
+    /// Optional 0..=100 progress bar level, or -1 for text-only.
+    pub level: i32,
+    /// Display duration in milliseconds (clamped to 1200..=8000).
+    pub ms: u64,
+    /// Single-line alert message.
+    pub text: String,
+}
+
+pub fn format_island_alert(a: &IslandAlert) -> String {
+    let icon: String = a.icon.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-').take(24).collect();
+    let icon = if icon.is_empty() { "bell".to_string() } else { icon };
+    let level = if a.level < 0 { -1 } else { a.level.min(100) };
+    let ms = a.ms.clamp(1200, 8000);
+    let clean: String = a
+        .text
+        .chars()
+        .map(|c| if c == '\t' || c == '\r' || c == '\n' { ' ' } else { c })
+        .collect::<String>()
+        .trim()
+        .chars()
+        .take(MAX_ISLAND_ALERT_CHARS)
+        .collect();
+    format!("{}\t{}\t{:06X}\t{}\t{}\t{}\n", a.seq, icon, a.accent_rgb & 0xFF_FFFF, level, ms, clean)
+}
+
+pub fn parse_island_alert(raw: &str) -> Option<IslandAlert> {
+    let line = raw.lines().find(|l| !l.trim().is_empty())?;
+    let mut parts = line.splitn(6, '\t');
+    let seq = parts.next()?.trim().parse::<u64>().ok()?;
+    let icon = parts.next()?.trim().to_string();
+    let accent_rgb = u32::from_str_radix(parts.next()?.trim(), 16).ok()? & 0xFF_FFFF;
+    let level = parts.next()?.trim().parse::<i32>().ok()?;
+    let level = if level < 0 { -1 } else { level.min(100) };
+    let ms = parts.next()?.trim().parse::<u64>().ok()?.clamp(1200, 8000);
+    let text: String = parts.next()?.trim().chars().take(MAX_ISLAND_ALERT_CHARS).collect();
+    if text.is_empty() {
+        return None;
+    }
+    Some(IslandAlert { seq, icon, accent_rgb, level, ms, text })
+}
+
+pub fn write_island_alert_in(dir: &std::path::Path, alert: &IslandAlert) -> std::io::Result<()> {
+    crate::style::write_atomic(dir, ISLAND_ALERT_FILE, &format_island_alert(alert))
+}
+
+pub fn write_island_alert(alert: &IslandAlert) -> std::io::Result<()> {
+    let f = island_alert_file().ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "LOCALAPPDATA"))?;
+    let dir = f.parent().ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, ISLAND_ALERT_FILE))?;
+    write_island_alert_in(dir, alert)
+}
+
 /// One widget's line kept to the limits: a text cut to `MAX_WIDGET_CHARS` characters, a drawn one (`parts`) to its own limits.
 fn capped(line: &str) -> String {
-    match parts::decode(line) {
-        Some(p) => parts::encode(&p, MAX_WIDGET_CHARS),
+    match parts::decode_styled(line) {
+        Some(p) => parts::encode_styled_placed(&p, MAX_WIDGET_CHARS, parts::decode_placement(line)),
         None => line.chars().take(MAX_WIDGET_CHARS).collect(),
     }
 }
@@ -348,13 +415,16 @@ mod tests {
 
     #[test]
     fn widgets_format_and_parse_enforce_caps_and_skip_blanks() {
-        let items = ["", "   ", "\n  first  \nsecond", "  CPU 5%  ", "line1\nline2", "3", "4", "5", "6", "7"];
+        let items = ["", "   ", "\n  first  \nsecond", "  CPU 5%  ", "line1\nline2", "3", "4", "5", "6", "7", "8", "9", "10"];
         let formatted = format_widgets(items);
         let parsed = parse_widgets(&formatted);
-        assert_eq!(parsed, vec!["first", "CPU 5%", "line1", "3", "4", "5"]);
+        assert_eq!(parsed, vec!["first", "CPU 5%", "line1", "3", "4", "5", "6", "7", "8", "9"]);
         let long = "é".repeat(MAX_WIDGET_CHARS + 10);
         let capped = format_widgets([long.as_str()]);
         assert_eq!(parse_widgets(&capped)[0].chars().count(), MAX_WIDGET_CHARS);
+        let placed = parts::encode_styled_placed(&[parts::Styled::colored(parts::Part::Text("MB 42°".into()), Some(0x30D158))], MAX_WIDGET_CHARS, parts::Placement::BarMini);
+        let rt = parse_widgets(&format_widgets([placed.as_str()]));
+        assert_eq!(parts::decode_placement(&rt[0]), parts::Placement::BarMini);
     }
 
     #[test]
@@ -409,5 +479,26 @@ mod tests {
         assert_eq!(combo("win+space"), Some((8, 0x20)));
         assert_eq!(combo("Win+A+B"), None);
         assert_eq!(combo("Q"), None);
+    }
+
+    #[test]
+    fn island_alert_round_trips_and_sanitizes() {
+        let a = IslandAlert {
+            seq: 1700000001234,
+            icon: "charging".into(),
+            accent_rgb: 0x34C759,
+            level: 85,
+            ms: 3200,
+            text: "Charging 85%\t· 1h 12m".into(),
+        };
+        let encoded = format_island_alert(&a);
+        let decoded = parse_island_alert(&encoded).unwrap();
+        assert_eq!(decoded.seq, a.seq);
+        assert_eq!(decoded.icon, "charging");
+        assert_eq!(decoded.accent_rgb, 0x34C759);
+        assert_eq!(decoded.level, 85);
+        assert_eq!(decoded.ms, 3200);
+        assert_eq!(decoded.text, "Charging 85% · 1h 12m");
+        assert!(parse_island_alert("bad\tdata").is_none());
     }
 }

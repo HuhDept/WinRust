@@ -47,6 +47,32 @@ pub(crate) fn composite_island_pixel(bg: u32, fg: u32, bg_alpha: u8, mask: u8, a
     (a << 24) | (r << 16) | (g << 8) | b
 }
 
+/// The mods' pills side by side in `row`; the ones that do not fit are counted in a last "+2". `colors`: the badge, the text
+/// and the count. `px`: padding of a pill, room kept for the count, the count's width, the corner radius, the gap.
+unsafe fn mod_pills(dc: HDC, fonts: &Fonts, lines: &[String], row: RECT, colors: (u32, u32, u32), px: [i32; 5]) {
+    let (badge, ink, dim) = colors;
+    let [pad, keep, count_w, radius, gap] = px;
+    let mut x = row.left;
+    for (i, line) in lines.iter().enumerate() {
+        let left = lines.len() - i;
+        let need = crate::widgets::island_line_width(dc, fonts.small, line) + pad;
+        if i > 0 && x + need > row.right - if left > 1 { keep } else { 0 } {
+            let r = RECT { left: x, right: (x + count_w).min(row.right), ..row };
+            if r.right - r.left >= count_w * 2 / 3 {
+                round_fill(dc, r, badge, radius as f32);
+                SelectObject(dc, fonts.small);
+                text(dc, &format!("+{left}"), r, dim, DT_CENTER);
+            }
+            break;
+        }
+        let r = RECT { left: x, right: (x + need).min(row.right), ..row };
+        if r.right - r.left < count_w { break; }
+        round_fill(dc, r, badge, radius as f32);
+        crate::widgets::island_paint(dc, fonts.small, line, RECT { left: r.left + pad / 2, right: r.right - pad / 2, ..row }, badge, ink);
+        x = r.right + gap;
+    }
+}
+
 /// Draws the island into a 32-bit top-down DIB and hands it to the layered windows: `resting` is the picture of the
 /// monitors whose island stays shut while another one is open.
 pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: bool, resting: bool) {
@@ -58,7 +84,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
     let zoom = if alert { alert_scale() } else if dash { 1.0 } else { island_scale() };
     let scaled = |px: i32| isc(px, zoom);
     let drag = ST.with_borrow(|s| s.seek_drag);
-    let hud = ST.with_borrow(|s| s.hud.as_ref().filter(|_| !resting).map(|h| (h.glyph, h.text.clone(), h.level)));
+    let hud = ST.with_borrow(|s| s.hud.as_ref().filter(|_| !resting).map(|h| (h.glyph, h.text.clone(), h.level, h.accent)));
     let (w, h) = (sc(lw.round() as i32).max(2), sc(lh.round() as i32).max(2));
     let gap = top_y() - crate::barmon::top();
 
@@ -122,7 +148,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
             super::dashboard::draw(dc, w, m, hot, &fonts);
         } else {
         let y = |v: i32| top_pad + scaled(v);
-        let mod_lines = crate::widgets::mod_lines();
+        let mod_lines = if mod_expanded() { crate::widgets::mod_lines_open() } else { Vec::new() };
         let btns = buttons(w, h, m.is_some(), timer, DATE_W.get(), m.is_none() && !mod_lines.is_empty(), zoom);
         let muted = VOL.get().1;
         // what the button under the pointer does, in the place of the second line
@@ -186,15 +212,7 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
                     }
                 }
                 if !mod_lines.is_empty() && has_controls(h, zoom) {
-                    let (row, badge) = (mod_row(w, h, zoom), wash(0.1));
-                    let mut x = row.left;
-                    for line in &mod_lines {
-                        let r = RECT { left: x, right: (x + crate::widgets::island_line_width(dc, fonts.small, line) + scaled(16)).min(row.right), ..row };
-                        if r.right - r.left < scaled(30) { break; }
-                        round_fill(dc, r, badge, scaled(9) as f32);
-                        crate::widgets::island_paint(dc, fonts.small, line, RECT { left: r.left + scaled(8), right: r.right - scaled(8), ..row }, badge, white);
-                        x = r.right + scaled(5);
-                    }
+                    mod_pills(dc, &fonts, &mod_lines, mod_row(w, h, zoom), (wash(0.1), white, dim), [16, 28, 26, 9, 5].map(scaled));
                 }
             }
         }
@@ -250,18 +268,33 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
             text(dc, &time, RECT { left, top: top_pad, right: w, bottom: h }, white, DT_LEFT);
             before
         };
-        if let Some((glyph, line1, level)) = hud {
+        if let Some((glyph, line1, level, hud_accent)) = hud {
+            let icon_c = hud_accent.unwrap_or(white);
+            let bar_c = icon_c;
             SelectObject(dc, fonts.glyph);
-            text(dc, glyph, RECT { left: scaled(9), top: top_pad, right: scaled(33), bottom: h }, white, DT_CENTER);
-            if level >= 0 {
+            text(dc, glyph, RECT { left: scaled(9), top: top_pad, right: scaled(33), bottom: h }, icon_c, DT_CENTER);
+            if level >= 0 && line1.is_empty() {
                 let (x0, x1, th) = (scaled(38), w - scaled(48), scaled(4).max(2));
                 let bar = RECT { left: x0, top: mid - th / 2, right: x1, bottom: mid - th / 2 + th };
                 round_fill(dc, bar, wash(0.2), th as f32);
                 if level > 0 {
-                    round_fill(dc, RECT { right: (x0 + (x1 - x0) * level.min(100) / 100).max(x0 + th), ..bar }, white, th as f32);
+                    round_fill(dc, RECT { right: (x0 + (x1 - x0) * level.min(100) / 100).max(x0 + th), ..bar }, bar_c, th as f32);
                 }
                 SelectObject(dc, fonts.small);
                 text(dc, &format!("{level}%"), RECT { left: w - scaled(46), top: top_pad, right: w - scaled(12), bottom: h }, dim, DT_RIGHT);
+            } else if level >= 0 {
+                // MacBook-style animated alert pill: colored icon + crisp text + capsule level bar on the right
+                let bar_w = scaled(54).max(24);
+                let th = scaled(5).max(3);
+                let bx1 = w - scaled(14);
+                let bx0 = (bx1 - bar_w).max(scaled(40));
+                SelectObject(dc, fonts.semi);
+                text(dc, &line1, RECT { left: scaled(36), top: top_pad, right: bx0 - scaled(8), bottom: h }, white, DT_LEFT);
+                let bar = RECT { left: bx0, top: mid - th / 2, right: bx1, bottom: mid - th / 2 + th };
+                round_fill(dc, bar, wash(0.22), th as f32);
+                if level > 0 {
+                    round_fill(dc, RECT { right: (bx0 + (bx1 - bx0) * level.min(100) / 100).max(bx0 + th), ..bar }, bar_c, th as f32);
+                }
             } else {
                 SelectObject(dc, fonts.semi);
                 text(dc, &line1, RECT { left: scaled(38), top: top_pad, right: w - scaled(14), bottom: h }, white, DT_LEFT);
@@ -283,6 +316,12 @@ pub(super) unsafe fn render(hwnd: HWND, m: Option<&crate::quick::Media>, alert: 
             let right = clock_right();
             SelectObject(dc, fonts.small);
             text(dc, &m.title, RECT { left: scaled(38), top: top_pad, right, bottom: h }, white, DT_LEFT);
+        } else if mod_compact() && lw > (COMPACT.0 + 60.0) * zoom {
+            // minimized island with selected mod widgets (coloured shapes & labels) right beside the clock
+            SelectObject(dc, fonts.semi);
+            text(dc, &time, RECT { left: scaled(12), top: top_pad, right: scaled(62), bottom: h }, white, DT_LEFT);
+            let row = RECT { left: scaled(66), top: top_pad + scaled(4), right: w - scaled(10), bottom: h - scaled(4) };
+            mod_pills(dc, &fonts, &crate::widgets::mod_lines_mini(), row, (wash(0.11), white, dim), [12, 26, 24, 8, 4].map(scaled));
         } else if stats() && lw > (COMPACT.0 + COMPACT_STATS.0) * zoom / 2.0 {
             // the clock, then the processor, the memory and the network
             SelectObject(dc, fonts.semi);

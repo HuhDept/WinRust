@@ -12,7 +12,7 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
     let mut nav_icons = app_icons.clone();
     nav_icons[0].1 = tr!("topbar.use_icons").to_string();
     let nav = crate::opt(Opt::NavigationIconPx);
-    let texts: Vec<_> = [85u32, 100, 110, 125].into_iter().map(|v| (v, pct(v))).collect();
+    let texts: Vec<_> = [75u32, 85, 100, 110, 125, 140, 150].into_iter().map(|v| (v, pct(v))).collect();
     // room around the app icons (SPACING_AIR), narrowest first
     let spacings: Vec<(u32, String)> = [
         (1, tr!("topbar.tight")),
@@ -62,7 +62,7 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
         choice(tr!("topbar.bar_size"), &sizes, st::bar_size(), |n| { st::set_bar_size(n); relook(true); }),
         toggle(tr!("topbar.shrink_bar_to_fit_icons"), crate::opt(Opt::FitContent) != 0, || { flip(Opt::FitContent); relook(true); }),
         choice(tr!("topbar.space_between_icons"), &spacings, crate::opt(Opt::Spacing), |v| { crate::set_opt(Opt::Spacing, v); second::invalidate(); relook(true); }),
-        choice(tr!("topbar.bar_text_size"), &texts, match crate::opt(Opt::FontPct) { 0 => 100, p => p }, |v| { crate::set_opt(Opt::FontPct, if v == 100 { 0 } else { v }); relook(false); }),
+        choice(tr!("topbar.bar_text_size"), &texts, match crate::opt(Opt::FontPct) { 0 => 100, p => p }, |v| { crate::set_opt(Opt::FontPct, if v == 100 { 0 } else { v }); crate::widgets::clear_slots(); relook(false); }),
         head(tr!("topbar.icons_indicators")),
         choice(tr!("topbar.icons_2"), &icons, st::icon_size(), |v| {
             st::set_icon_size(v);

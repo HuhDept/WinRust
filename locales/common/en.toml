@@ -5,6 +5,7 @@
 "common_lib.task_manager" = "Task Manager"
 "common_lib.lock_the_taskbar" = "Lock the taskbar"
 "common_lib.bar_settings" = "Bar settings"
+"common_lib.mod_settings" = "Mod settings"
 "common_lib.quick_settings" = "Quick settings"
 "common_lib.windows_settings" = "Windows Settings"
 "common_lib.personalization" = "Personalization"

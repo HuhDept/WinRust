@@ -99,6 +99,17 @@ pub(crate) unsafe fn show_launcher(h: HWND, mode: usize) {
     PostMessageW(h, WM_HOTKEY, mode, 0);
 }
 
+pub(crate) fn mod_store_exe() -> Option<PathBuf> {
+    Some(PathBuf::from(winrust_common::launch::program_files_dir()).join(r"mod-store\mod-store.exe")).filter(|p| p.is_file())
+}
+
+/// Opens the mods' settings: a window of the mod store's own program.
+pub(crate) fn open_mod_settings() {
+    if let Some(exe) = mod_store_exe() {
+        let _ = winrust_common::launch::executable_args(&exe, &["--settings"]);
+    }
+}
+
 /// Right-click menu of the Start button (Win+X): opens at screen x `cx`.
 pub(super) unsafe fn start_menu(cx: i32) {
     let (mut items, mut targets, mut letters) = (Vec::new(), Vec::new(), Vec::new());

@@ -16,19 +16,29 @@ mod parts;
 use gpu::{gpu_load, vram_load};
 pub(crate) use net::island_stats;
 
-/// Whether the mods have widget lines to show (the Dynamic Island's row only draws while they do).
-pub(crate) fn has_mod_lines() -> bool {
-    !TEXTS.lock().unwrap().is_empty()
+/// Whether any mod widgets are targeted at the minimized Dynamic Island.
+pub(crate) fn has_mod_lines_mini() -> bool {
+    TEXTS.lock().unwrap().iter().any(|l| winrust_common::mods::parts::decode_placement(l).on_mini())
 }
 
-/// The mods' widget lines (`widgets.txt`), as the open Dynamic Island shows them; the bar's built-in pills stay on the bar.
-pub(crate) fn mod_lines() -> Vec<String> {
-    TEXTS.lock().unwrap().clone()
+/// Whether any mod widgets are targeted at the expanded Dynamic Island.
+pub(crate) fn has_mod_lines_open() -> bool {
+    TEXTS.lock().unwrap().iter().any(|l| winrust_common::mods::parts::decode_placement(l).on_open())
+}
+
+/// Mod widget lines filtered for the minimized Dynamic Island.
+pub(crate) fn mod_lines_mini() -> Vec<String> {
+    TEXTS.lock().unwrap().iter().filter(|l| winrust_common::mods::parts::decode_placement(l).on_mini()).cloned().collect()
+}
+
+/// Mod widget lines filtered for the expanded Dynamic Island.
+pub(crate) fn mod_lines_open() -> Vec<String> {
+    TEXTS.lock().unwrap().iter().filter(|l| winrust_common::mods::parts::decode_placement(l).on_open()).cloned().collect()
 }
 
 /// The width one mod widget line takes in the island: its parts' content or its text, in px.
 pub(crate) unsafe fn island_line_width(dc: HDC, f: HFONT, line: &str) -> i32 {
-    match winrust_common::mods::parts::decode(line) {
+    match winrust_common::mods::parts::decode_styled(line) {
         Some(p) => draw::content_width(dc, f, &p),
         None => text_size(dc, f, line).0,
     }
@@ -37,16 +47,55 @@ pub(crate) unsafe fn island_line_width(dc: HDC, f: HFONT, line: &str) -> i32 {
 /// Paints one mod widget line in the island's colours (`pill`: the badge under it, `ink`: its texts and shapes).
 pub(crate) unsafe fn island_paint(dc: HDC, f: HFONT, line: &str, r: RECT, pill: u32, ink: u32) {
     SelectObject(dc, f);
-    match winrust_common::mods::parts::decode(line) {
+    match winrust_common::mods::parts::decode_styled(line) {
         Some(p) => draw::pill_colors(dc, f, &p, r, pill, ink),
         None => text(dc, line, r, ink, DT_LEFT),
     }
+}
+
+/// Logical width (at 1.0 zoom) needed by the clock plus every mod widget pill in the minimized Dynamic Island.
+/// Cached by `(MOD_GEN, scale, font_face, island_font_pct)` so animation frames avoid creating a GDI DC.
+pub(crate) fn island_compact_logical_width() -> f32 {
+    static CACHE: Mutex<Option<(u64, f32)>> = Mutex::new(None);
+    let lines = mod_lines_mini();
+    if lines.is_empty() {
+        return 0.0;
+    }
+    let scale = display_scale().max(0.5);
+    let max_w = match crate::opt(Opt::IslandModMaxWidth) {
+        0 => 680.0,
+        v => v.clamp(360, 1400) as f32,
+    };
+    let rev = MOD_GEN.load(std::sync::atomic::Ordering::Relaxed);
+    let key = key_of((rev, scale.to_bits(), winrust_common::style::sans_face(), crate::island::island_font_pct(), max_w.to_bits()));
+    if let Some((k, w)) = *CACHE.lock().unwrap()
+        && k == key
+    {
+        return w;
+    }
+    let measured = unsafe {
+        let f_small = crate::island::mod_font(1.0);
+        let dc = CreateCompatibleDC(null_mut());
+        let mut w_px = 0i32;
+        for (i, line) in lines.iter().enumerate() {
+            if i > 0 {
+                w_px += sc(4);
+            }
+            w_px += island_line_width(dc, f_small, line) + sc(12);
+        }
+        DeleteDC(dc);
+        // 68 logical px for clock + left/right padding + measured mod pills
+        (68.0 + w_px as f32 / scale + 14.0).clamp(220.0, max_w)
+    };
+    *CACHE.lock().unwrap() = Some((key, measured));
+    measured
 }
 use net::{NetUnit, Rates, format_rate, net_octets, rates};
 use parts::sample;
 
 static TEXTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static STAMP: Mutex<Option<std::time::SystemTime>> = Mutex::new(None);
+static MOD_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 fn file() -> Option<PathBuf> {
     winrust_common::mods::widgets_file()
@@ -164,13 +213,20 @@ fn own() -> (Vec<String>, bool) {
     (v, changed)
 }
 
+/// Clears latched pill widths so toggling compact mode or hiding mod widgets resizes the bar cleanly.
+pub(crate) fn clear_slots() {
+    SLOTS.lock().unwrap().clear();
+}
+
 /// What the bar being drawn or measured shows: nothing on another monitor's dock whose widgets are hidden.
 fn texts() -> Vec<String> {
     if second::hides().widgets {
         return Vec::new();
     }
     let mut v = OWN.lock().unwrap().clone();
-    v.extend(TEXTS.lock().unwrap().iter().cloned());
+    if crate::opt(Opt::NoBarModWidgets) == 0 {
+        v.extend(TEXTS.lock().unwrap().iter().filter(|l| winrust_common::mods::parts::decode_placement(l).on_bar()).cloned());
+    }
     v
 }
 
@@ -192,6 +248,12 @@ fn poll_mods() -> bool {
     let new = parse(&std::fs::read_to_string(&f).unwrap_or_default());
     let mut t = TEXTS.lock().unwrap();
     let changed = *t != new;
+    if t.len() != new.len() {
+        SLOTS.lock().unwrap().clear(); // re-measure when a mod adds/removes pills
+    }
+    if changed {
+        MOD_GEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
     *t = new;
     changed
 }
@@ -201,7 +263,8 @@ fn parse(s: &str) -> Vec<String> {
     winrust_common::mods::parse_widgets(s)
 }
 
-const PAD: i32 = 10; // inside a pill, each side
+const PAD: i32 = 10; // inside a plain text pill, each side
+const DRAW_PAD: i32 = 6; // tighter padding inside drawn mod pills so compact icon/stat rows save space
 const GAP: i32 = 4;
 
 type Latched = std::collections::BTreeMap<i32, Vec<i32>>;
@@ -225,8 +288,8 @@ fn slots(dc: HDC, f: HFONT, t: &[String]) -> Vec<i32> {
     let widths = latched(&mut all, cell, t.len());
     for (i, s) in t.iter().enumerate() {
         let sam = sample(s);
-        let want = if let Some(p) = winrust_common::mods::parts::decode(s) {
-            (unsafe { draw::content_width(dc, f, &p) }) + 2 * sc(PAD)
+        let want = if let Some(p) = winrust_common::mods::parts::decode_styled(s) {
+            (unsafe { draw::content_width(dc, f, &p) }) + 2 * sc(DRAW_PAD)
         } else if sam.contains('\n') {
             sam.lines().map(|l| unsafe { text_size(dc, f, l).0 }).max().unwrap_or(0) + 2 * sc(PAD)
         } else {
@@ -272,8 +335,8 @@ pub(crate) unsafe fn paint_for(dc: HDC, x0: i32, top: i32, bot: i32, glass: bool
         let pill = mix(pal().bg, pal().hover, 0.8);
         if glass { crate::mac::wash(dc, r, 0.1, sc(8)); } else if alpha == 255 { fill(dc, r, pill, sc(8)); }
         SelectObject(dc, f_small);
-        if let Some(p) = winrust_common::mods::parts::decode(s) {
-            draw::pill(dc, f_small, &p, RECT { left: x + sc(PAD), top: pt, right: x + w - sc(PAD), bottom: pb }, pill);
+        if let Some(p) = winrust_common::mods::parts::decode_styled(s) {
+            draw::pill(dc, f_small, &p, RECT { left: x + sc(DRAW_PAD), top: pt, right: x + w - sc(DRAW_PAD), bottom: pb }, pill);
         } else if s.contains('\n') {
             // the compact pill: one line per reading, each centred in its own half, never overlapping
             let slot = (pb - pt) / s.lines().count() as i32;
@@ -321,8 +384,8 @@ mod tests {
 
     #[test]
     fn caps() {
-        let many = (0..9).map(|i| format!("w{i}")).collect::<Vec<_>>().join("\n");
-        assert_eq!(super::parse(&many).len(), 6);
+        let many = (0..13).map(|i| format!("w{i}")).collect::<Vec<_>>().join("\n");
+        assert_eq!(super::parse(&many).len(), 10);
         assert_eq!(super::parse(&"x".repeat(80))[0].chars().count(), 40);
         assert_eq!(super::parse("\n  \nCPU 5%\n"), vec!["CPU 5%"]);
     }

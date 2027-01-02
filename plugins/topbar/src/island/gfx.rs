@@ -179,12 +179,27 @@ pub(super) struct Fonts {
 }
 
 thread_local! {
-    pub(super) static FONTS: RefCell<Option<(Fonts, u32)>> = const { RefCell::new(None) };
+    pub(super) static FONTS: RefCell<Option<(Fonts, u64)>> = const { RefCell::new(None) };
 }
 
-/// The island's fonts, made again when the scale changes.
+pub(crate) fn island_font_pct() -> u32 {
+    match crate::opt(Opt::IslandFontPct) {
+        0 => 100,
+        p => p.clamp(60, 200),
+    }
+}
+
+/// Small text font used by Dynamic Island mod pills (scaled by `Opt::IslandFontPct` and the active global font).
+pub(crate) unsafe fn mod_font(zoom: f32) -> HFONT {
+    island_fonts(zoom).small
+}
+
+/// The island's fonts, rebuilt whenever scale, zoom, global font face, or `Opt::IslandFontPct` changes.
 pub(super) unsafe fn island_fonts(zoom: f32) -> Fonts {
-    let key = (SCALE.get() * zoom).to_bits();
+    let face_name = winrust_common::style::sans_face();
+    let gface_name = winrust_common::style::icon_face();
+    let pct = island_font_pct();
+    let key = key_of((SCALE.get().to_bits(), zoom.to_bits(), face_name, gface_name, pct));
     FONTS.with_borrow_mut(|f| {
         if f.as_ref().is_none_or(|(_, k)| *k != key) {
             if let Some((old, _)) = f.take() {
@@ -192,10 +207,21 @@ pub(super) unsafe fn island_fonts(zoom: f32) -> Fonts {
                     DeleteObject(h);
                 }
             }
-            // always the system sans (Segoe UI Variable / Segoe UI): the island looks modern in every style, colours still follow it
-            let (face, gface) = (wide(winrust_common::style::sans_face()), wide(winrust_common::style::icon_face()));
-            let font = |f: &[u16], px: i32, wt: i32| CreateFontW(-(px as f32 * SCALE.get() * zoom).round() as i32, 0, 0, 0, wt, 0, 0, 0, 1, 0, 0, 5, 0, f.as_ptr());
-            *f = Some((Fonts { big: font(&face, 24, 600), semi: font(&face, 12, 600), title: font(&face, 13, 600), small: font(&face, 11, 400), glyph: font(&gface, 13, 400), art: font(&gface, 17, 400) }, key));
+            let (face, gface) = (wide(face_name), wide(gface_name));
+            let fk = pct as f32 / 100.0;
+            let text_font = |px: f32, wt: i32| CreateFontW(-((px * fk * SCALE.get() * zoom).round() as i32).max(1), 0, 0, 0, wt, 0, 0, 0, 1, 0, 0, 5, 0, face.as_ptr());
+            let glyph_font = |px: f32, wt: i32| CreateFontW(-((px * SCALE.get() * zoom).round() as i32).max(1), 0, 0, 0, wt, 0, 0, 0, 1, 0, 0, 5, 0, gface.as_ptr());
+            *f = Some((
+                Fonts {
+                    big: text_font(24.0, 600),
+                    semi: text_font(12.0, 600),
+                    title: text_font(13.0, 600),
+                    small: text_font(11.0, 400),
+                    glyph: glyph_font(13.0, 400),
+                    art: glyph_font(17.0, 400),
+                },
+                key,
+            ));
         }
         let (x, _) = f.as_ref().unwrap();
         Fonts { big: x.big, semi: x.semi, title: x.title, small: x.small, glyph: x.glyph, art: x.art }

@@ -189,6 +189,7 @@ pub(crate) fn available(i: crate::barmenu::Item) -> bool {
         // Oxid's own settings (a program next to the bar), an item of the same menu on the macOS style
         B::Oxid => std::env::current_exe().ok().map(|p| p.with_file_name("oxid-settings.exe")).is_some_and(|p| p.exists()) && crate::mac(),
         B::Purge => crate::purge_installed(),
+        B::ModSettings => crate::launch::mod_store_exe().is_some(),
         B::Opacity => !crate::mac(),
         B::QuickSettings => crate::opt(Opt::NoNet) != 0 && crate::opt(Opt::NoSound) != 0,
         _ => true,
@@ -265,6 +266,7 @@ pub fn context_menu(x: i32) {
             Some(B::TaskMgr) => open_taskmgr(),
             Some(B::Lock) => crate::arrange::set_locked(!crate::arrange::locked()),
             Some(B::BarSettings) => crate::open_bar_settings(),
+            Some(B::ModSettings) => crate::launch::open_mod_settings(),
             Some(B::QuickSettings) => crate::fly::toggle(crate::fly::Kind::Quick),
             Some(B::WinSettings) => crate::activate::open_settings_shortcut("ms-settings:"),
             Some(B::Personalization) => open(&wide("ms-settings:personalization")),

@@ -44,6 +44,16 @@ pub unsafe fn open() {
     load(hw);
 }
 
+/// The store at its "Installed" tab, where each mod has a button for its settings.
+pub unsafe fn open_installed() {
+    open();
+    ss(|s| s.tab = 2);
+}
+
+pub fn is_open() -> bool {
+    ss(|s| s.hwnd != 0)
+}
+
 /// Called after a mod was installed or removed: the cards show the new state.
 pub unsafe fn refresh() {
     ss(|s| s.busy = None);
@@ -212,7 +222,9 @@ unsafe fn click(h: HWND, hit: Option<Hit>) {
             }
         }
         Some(Hit::Settings(k)) => {
-            if let Some(c) = shown().get(k).copied().and_then(tools_of) {
+            if let Some(c) = shown().get(k).copied().and_then(tools_of)
+                && !crate::mod_settings::open(&c)
+            {
                 edit(&c.settings_file(), "");
             }
         }

@@ -23,6 +23,7 @@ pub enum Item {
     TaskMgr,
     Lock,
     BarSettings,
+    ModSettings,
     QuickSettings,
     WinSettings,
     Personalization,
@@ -44,8 +45,8 @@ pub enum Entry {
 use Item::*;
 
 /// All available items in canonical catalog order.
-pub const CATALOG: [Item; 16] = [
-    Cascade, Stacked, SideBySide, ShowDesktop, TaskMgr, Lock, BarSettings, QuickSettings,
+pub const CATALOG: [Item; 17] = [
+    Cascade, Stacked, SideBySide, ShowDesktop, TaskMgr, Lock, BarSettings, ModSettings, QuickSettings,
     WinSettings, Personalization, DiskCleaner, Hardware, Opacity, Oxid, Purge, CloseBar,
 ];
 
@@ -65,6 +66,7 @@ pub fn key(i: Item) -> &'static str {
         TaskMgr => "taskmgr",
         Lock => "lock",
         BarSettings => "bars",
+        ModSettings => "modsettings",
         QuickSettings => "quicksettings",
         WinSettings => "winset",
         Personalization => "person",
@@ -91,6 +93,7 @@ pub fn label(i: Item, op: u8) -> String {
         TaskMgr => tr!("common_lib.task_manager").to_string(),
         Lock => tr!("common_lib.lock_the_taskbar").to_string(),
         BarSettings => tr!("common_lib.bar_settings").to_string(),
+        ModSettings => tr!("common_lib.mod_settings").to_string(),
         QuickSettings => tr!("common_lib.quick_settings").to_string(),
         WinSettings => tr!("common_lib.windows_settings").to_string(),
         Personalization => tr!("common_lib.personalization").to_string(),
