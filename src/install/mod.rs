@@ -9,6 +9,7 @@ mod put;
 mod search;
 mod session;
 mod shell;
+mod shortcut;
 mod sid;
 mod stage;
 mod stage_dir;
@@ -77,7 +78,7 @@ pub(crate) fn start_lnk(name: &str) -> PathBuf {
 }
 
 pub(crate) fn shortcut(lnk: &Path, target: &Path, args: &str) -> Result<(), String> {
-    run("powershell", &["-NoProfile", "-Command", &format!("$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{}'); $s.TargetPath='{}'; $s.Arguments='{args}'; $s.Save()", lnk.display(), target.display())])
+    shortcut::create(lnk, target, args, None)
 }
 
 pub(crate) fn log(s: &str) {

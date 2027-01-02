@@ -4,7 +4,19 @@ fn main() {
     println!("cargo:rerun-if-changed=app.rc");
     println!("cargo:rerun-if-changed=app.ico");
     println!("cargo:rerun-if-changed=app.manifest");
+    println!("cargo:rerun-if-changed=winrust_version.h");
     println!("cargo:rerun-if-changed=payload.txt");
+    let pkg_ver = env!("CARGO_PKG_VERSION");
+    let expected_csv = format!("{},0", pkg_ver.replace('.', ","));
+    let expected_str = format!("\"{pkg_ver}.0\"");
+    let ver_header = fs::read_to_string("winrust_version.h").expect("winrust_version.h");
+    let csv_line = format!("#define WINRUST_VER_CSV {expected_csv}");
+    let str_line = format!("#define WINRUST_VER_STR {expected_str}");
+    assert!(
+        ver_header.lines().any(|l| l.trim() == csv_line)
+            && ver_header.lines().any(|l| l.trim() == str_line),
+        "winrust_version.h does not match Cargo.toml version {pkg_ver}"
+    );
     for var in ["WINRUST_DEV_BUILD", "WINRUST_DEV_SHA", "WINRUST_DEV_RUN_ID", "WINRUST_DEV_RUN_NUMBER", "CARGO_CFG_TARGET_ARCH"] {
         println!("cargo:rerun-if-env-changed={var}");
     }

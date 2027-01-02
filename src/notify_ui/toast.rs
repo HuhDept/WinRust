@@ -65,27 +65,27 @@ fn toast_command() -> String {
 
 fn register_toast() {
     let cmd = toast_command();
-    let _ = run("reg", &["add", AUMID_KEY, "/v", "DisplayName", "/t", "REG_SZ", "/d", "WinRust Updater", "/f"]);
-    let _ = run("reg", &["add", AUMID_KEY, "/v", "ShowInSettings", "/t", "REG_DWORD", "/d", "1", "/f"]);
-    let _ = run("reg", &["add", PROTO_KEY, "/ve", "/t", "REG_SZ", "/d", "URL:WinRust Update", "/f"]);
-    let _ = run("reg", &["add", PROTO_KEY, "/v", "URL Protocol", "/t", "REG_SZ", "/d", "", "/f"]);
-    let _ = run("reg", &["add", &format!(r"{PROTO_KEY}\shell\open\command"), "/ve", "/t", "REG_SZ", "/d", &cmd, "/f"]);
+    let _ = reg_add_str(AUMID_KEY, "DisplayName", "WinRust Updater");
+    let _ = reg_add_dword(AUMID_KEY, "ShowInSettings", 1);
+    let _ = reg_add_str(PROTO_KEY, "", "URL:WinRust Update");
+    let _ = reg_add_str(PROTO_KEY, "URL Protocol", "");
+    let _ = reg_add_str(&format!(r"{PROTO_KEY}\shell\open\command"), "", &cmd);
 }
 
 /// Keeps an existing `winrust-update://` protocol registration pointing at `rust-settings.exe` when Settings is
 /// installed, or at `WinRust Updater.exe` when Settings is removed.
 pub(crate) fn refresh_toast_if_registered() {
-    if out("reg", &["query", PROTO_KEY]).is_ok() {
+    if i18n::reg::exists(PROTO_KEY, None) {
         register_toast();
     }
 }
 
 pub(crate) fn unregister_toast() {
-    let _ = run("reg", &["delete", AUMID_KEY, "/f"]);
-    let _ = run("reg", &["delete", PROTO_KEY, "/f"]);
+    let _ = reg_del_tree(AUMID_KEY);
+    let _ = reg_del_tree(PROTO_KEY);
     if let Ok(session) = init() {
-        let _ = run("reg", &["delete", &i18n::reg::for_user(AUMID_KEY, &session.sid), "/f"]);
-        let _ = run("reg", &["delete", &i18n::reg::for_user(PROTO_KEY, &session.sid), "/f"]);
+        let _ = reg_del_tree(&i18n::reg::for_user(AUMID_KEY, &session.sid));
+        let _ = reg_del_tree(&i18n::reg::for_user(PROTO_KEY, &session.sid));
     }
 }
 

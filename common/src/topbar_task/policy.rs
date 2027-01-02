@@ -3,6 +3,7 @@
 pub const TOPBAR_PAUSE_KEY: &str = r"HKLM\SOFTWARE\plugin-launcher\topbar-paused";
 const ERROR_FILE_NOT_FOUND_HR: u32 = 0x8007_0002;
 const ERROR_PATH_NOT_FOUND_HR: u32 = 0x8007_0003;
+pub const SCHED_E_ALREADY_RUNNING: u32 = 0x8004_131F;
 pub const SCHED_E_TASK_DISABLED: u32 = 0x8004_1326;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,6 +47,11 @@ pub fn launch_action(paused: bool, task: TopbarTaskState) -> LaunchAction {
 }
 
 pub fn run_error_action(hresult: u32) -> LaunchAction {
+    // Task Scheduler returns S_OK with a null IRunningTask* (Err(Error::empty()) in windows-rs)
+    // or SCHED_E_ALREADY_RUNNING when an IgnoreNew task is already running.
+    if (hresult as i32) >= 0 || hresult == SCHED_E_ALREADY_RUNNING {
+        return LaunchAction::RunTask;
+    }
     if hresult == SCHED_E_TASK_DISABLED {
         return LaunchAction::Skip(SkipReason::Disabled);
     }

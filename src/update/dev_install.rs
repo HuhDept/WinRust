@@ -28,7 +28,7 @@ pub(crate) fn sync_watch_task() -> Result<(), String> {
 }
 
 pub(crate) fn set_dev_autoupdate(on: bool) -> Result<String, String> {
-    run("reg", &["add", ARP, "/v", DEV_AUTO_UPDATE_VALUE, "/t", "REG_DWORD", "/d", if on { "1" } else { "0" }, "/f"])?;
+    reg_add_dword(ARP, DEV_AUTO_UPDATE_VALUE, u32::from(on))?;
     sync_watch_task()?;
     let msg = if on {
         tr!("installer.developer_auto_update_enabled")
@@ -40,7 +40,7 @@ pub(crate) fn set_dev_autoupdate(on: bool) -> Result<String, String> {
 
 pub(crate) fn set_dev_notify_only(on: bool) -> Result<String, String> {
     if !on && !dev_signing_configured() { return Err(DevError::SigningKeyMissing.message()); }
-    run("reg", &["add", ARP, "/v", DEV_NOTIFY_ONLY_VALUE, "/t", "REG_DWORD", "/d", if on { "1" } else { "0" }, "/f"])?;
+    reg_add_dword(ARP, DEV_NOTIFY_ONLY_VALUE, u32::from(on))?;
     let msg = if on {
         tr!("installer.developer_notify_before_install_enabled")
     } else {

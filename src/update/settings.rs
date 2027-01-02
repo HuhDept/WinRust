@@ -101,7 +101,7 @@ pub(crate) fn updater_sync() {
 
 /// Switches between silent auto-install (default) and notify-only (popup with Not now / Update now).
 pub(crate) fn set_notify_only(on: bool) -> Result<String, String> {
-    run("reg", &["add", ARP, "/v", "AutoUpdateNotifyOnly", "/t", "REG_DWORD", "/d", if on { "1" } else { "0" }, "/f"])?;
+    reg_add_dword(ARP, "AutoUpdateNotifyOnly", u32::from(on))?;
     let msg = if on {
         tr!("installer.notify_before_installing_enabled").to_string()
     } else {
@@ -116,7 +116,7 @@ pub(crate) fn set_autoupdate(on: bool) -> Result<String, String> {
     if on && !i18n::install::RELEASES_FIT_CPU {
         return Err(i18n::install::no_release_for_cpu());
     }
-    run("reg", &["add", ARP, "/v", "AutoUpdate", "/t", "REG_DWORD", "/d", if on { "1" } else { "0" }, "/f"])?;
+    reg_add_dword(ARP, "AutoUpdate", u32::from(on))?;
     if on {
         enable()?;
         let msg = tr!("installer.automatic_updates_enabled").to_string();
@@ -221,9 +221,11 @@ pub(super) fn enable() -> Result<(), String> {
     }
     let exe = self_exe().display().to_string();
     let uninstall = format!("\"{exe}\" rollback --yes --ask");
-    let vals = [("DisplayName", "REG_SZ", "WinRust"), ("DisplayVersion", "REG_SZ", env!("CARGO_PKG_VERSION")), ("Publisher", "REG_SZ", "Lemxy"), ("DisplayIcon", "REG_SZ", &exe), ("UninstallString", "REG_SZ", &uninstall), ("NoModify", "REG_DWORD", "1"), ("NoRepair", "REG_DWORD", "1")];
-    for (name, kind, data) in vals {
-        soft(tr!("installer.no_entry_in_installed_apps"), run("reg", &["add", ARP, "/v", name, "/t", kind, "/d", data, "/f"]));
+    for (name, data) in [("DisplayName", "WinRust"), ("DisplayVersion", env!("CARGO_PKG_VERSION")), ("Publisher", "Lemxy"), ("DisplayIcon", &exe), ("UninstallString", &uninstall)] {
+        soft(tr!("installer.no_entry_in_installed_apps"), reg_add_str(ARP, name, data));
+    }
+    for name in ["NoModify", "NoRepair"] {
+        soft(tr!("installer.no_entry_in_installed_apps"), reg_add_dword(ARP, name, 1));
     }
     if let Some(v) = &newer {
         sync_arp_version(v); // the loop above wrote this older copy's version

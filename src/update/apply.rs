@@ -21,7 +21,7 @@ pub(super) fn sweep() {
 pub(super) fn sync_arp_version(version: &str) {
     let v = version.trim().trim_start_matches('v');
     if !v.is_empty() {
-        let _ = run("reg", &["add", ARP, "/v", "DisplayVersion", "/t", "REG_SZ", "/d", v, "/f"]);
+        let _ = reg_add_str(ARP, "DisplayVersion", v);
     }
 }
 

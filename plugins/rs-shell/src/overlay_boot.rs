@@ -1,6 +1,6 @@
 //! Shell and overlay share a single watchdog and the same topbar startup path.
 
-use crate::shell::{bar_up, find_exe, log, wide};
+use crate::shell::{bar_running, bar_up, find_exe, log, wide};
 use crate::quiet;
 use winrust_common::topbar_task::{LaunchAction, SkipReason, is_paused, precheck_blocks_direct_shell, probe_topbar_policy, try_start_topbar_task};
 use windows_sys::Win32::{
@@ -110,21 +110,21 @@ pub(crate) fn start_topbar_fast() -> TopbarStart {
     if bar_up() { return TopbarStart::StartedOrRunning; }
     let paused = is_paused();
     let out = try_start_topbar_task(paused);
-    log(&format!("topbar policy -> paused={paused} task={:?} hr={:?} run_hr={:?} action={:?}", out.task_state, out.query_hr, out.run_hr, out.action));
+    log(&format!("topbar policy -> paused={paused} task={:?} hr={:#x?} run_hr={:#x?} action={:?}", out.task_state, out.query_hr, out.run_hr, out.action));
     match out.action {
         LaunchAction::Skip(reason) => TopbarStart::Skipped(reason),
         LaunchAction::DirectSpawn => {
-            if bar_up() {
+            if bar_up() || bar_running() {
                 return TopbarStart::StartedOrRunning;
             }
             let label = if out.run_hr.is_some() { "topbar spawn" } else { "topbar spawn (no task)" };
             let r = quiet(find_exe("topbar.exe")).spawn().map(|_| ());
             let ok = r.is_ok();
             log(&format!("{label} -> {r:?}"));
-            spawn_outcome(bar_up(), ok)
+            spawn_outcome(bar_up() || bar_running(), ok)
         }
         LaunchAction::RunTask => {
-            log("topbar scheduled task run -> true");
+            log("topbar scheduled task run -> ok");
             TopbarStart::StartedOrRunning
         }
     }

@@ -83,6 +83,8 @@ pub mod storage;
 pub mod store;
 pub mod style;
 pub mod tables;
+#[cfg(any(feature = "apps", feature = "task-scheduler"))]
+pub mod task;
 pub mod terminal;
 pub mod text_field;
 #[cfg(feature = "task-scheduler")]
