@@ -60,8 +60,12 @@ pub(super) fn snapshot_before_update(to_version: &str) -> Result<(), String> {
         }
         snapshot::PreUpdateSnapshotPlan::Capture => {}
     }
-    let has_shell = bar_dir().join("topbar.exe").is_file();
-    let initial = if has_shell { BackupHealth::Pending } else { BackupHealth::Verified };
+    let bar = bar_dir().join("topbar.exe");
+    let has_shell = bar.is_file();
+    let paused = i18n::topbar_task::is_paused();
+    let can_restart = has_shell && !paused && crate::task::launches_enabled("topbar", &bar);
+    let topbar_running = has_shell && !paused && !can_restart && any_topbar_running();
+    let initial = health::initial_backup_health(has_shell, paused, can_restart, topbar_running);
     let info = snapshot::capture_snapshot_in(
         &home(),
         &program_files(),
@@ -111,10 +115,17 @@ fn aged_fresh_topbar_pids() -> Vec<u32> {
     )
 }
 
-/// Marks a pending post-update snapshot as verified once Stage 2 plugin refresh is complete and a fresh
-/// non-stale `topbar.exe` has been continuously alive for at least 5 seconds (zero sleep cost).
+fn any_topbar_running() -> bool {
+    let target = bar_dir().join("topbar.exe").to_string_lossy().to_lowercase();
+    i18n::install::running_exe_snapshot()
+        .into_iter()
+        .any(|(_, p, _)| i18n::install::matches_exe_or_old(&p, &target))
+}
+
+/// Marks a pending post-update snapshot as verified once Stage 2 plugin refresh is complete, `topbar` is not
+/// recovery-paused, and a fresh non-stale `topbar.exe` has been continuously alive for at least 5 seconds.
 pub(super) fn check_pending_health_on_watch() {
-    if i18n::install::plugins_refresh_pending() {
+    if i18n::install::plugins_refresh_pending() || i18n::topbar_task::is_paused() {
         return;
     }
     let Some(info) = i18n::install::previous_backup_info() else { return };
@@ -122,7 +133,7 @@ pub(super) fn check_pending_health_on_watch() {
         return;
     }
     let aged = aged_fresh_topbar_pids();
-    if health::can_mark_passive_verified(false, &aged) {
+    if health::can_mark_passive_verified(false, false, &aged) {
         let _ = snapshot::set_snapshot_health_in(&home(), BackupHealth::Verified);
         let _ = i18n::install::clear_blocked_version_in(&home());
         log(&format!("autoupdate: marked {} shell health verified", info.to_version));
@@ -140,7 +151,11 @@ fn acquire_lock_retry() -> Option<UpdateLock> {
 }
 
 pub(super) fn has_topbar_scheduled_task() -> bool {
-    crate::task::launches_enabled("topbar", &bar_dir().join("topbar.exe"))
+    if i18n::topbar_task::is_paused() {
+        return false;
+    }
+    let (state, cmd_ok) = crate::task::inspect_task_for_exe("topbar", &bar_dir().join("topbar.exe"));
+    health::can_restart_topbar_task(false, state, cmd_ok)
 }
 
 fn restart_topbar_after_restore() {
@@ -182,12 +197,15 @@ pub(super) fn verify_post_update_shell_or_restore(
     let Some(info) = i18n::install::previous_backup_info_raw_in(&home()) else {
         return Ok(());
     };
-    if info.health != BackupHealth::Pending || i18n::install::installed_dev_build_in(&home()).is_some() {
+    if info.health != BackupHealth::Pending
+        || i18n::install::installed_dev_build_in(&home()).is_some()
+        || i18n::topbar_task::is_paused()
+    {
         return Ok(());
     }
     let Some(task_started) = topbar_restarted else {
         let pending_refresh = i18n::install::plugins_refresh_pending();
-        if !pending_refresh && health::can_mark_passive_verified(false, &aged_fresh_topbar_pids()) {
+        if !pending_refresh && health::can_mark_passive_verified(false, false, &aged_fresh_topbar_pids()) {
             let _ = snapshot::set_snapshot_health_in(&home(), BackupHealth::Verified);
             let _ = i18n::install::clear_blocked_version_in(&home());
         }

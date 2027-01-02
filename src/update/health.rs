@@ -1,4 +1,6 @@
-//! Pure post-update shell health-check state machine (`[[test]]` target, std only).
+//! Pure post-update shell health-check state machine (`[[test]]` target, no `crate::` imports).
+use winrust_common::install::BackupHealth;
+use winrust_common::topbar_task::{LaunchAction, TopbarTaskState, launch_action};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct HealthConfig {
@@ -85,10 +87,46 @@ pub(crate) fn fresh_target_pids_aged(
         .collect()
 }
 
-/// Watch-time / passive health verification requires no pending Stage 2 plugin refresh and at least one
-/// aged fresh target PID so a pending backup is never marked Verified before Stage 2 updates `topbar.exe`.
-pub(crate) fn can_mark_passive_verified(plugins_refresh_pending: bool, aged_fresh_pids: &[u32]) -> bool {
-    !plugins_refresh_pending && !aged_fresh_pids.is_empty()
+/// Whether the updater may stop and restart `topbar` through its scheduled task.
+/// Shares `winrust_common::topbar_task::launch_action` so recovery-paused (`Paused=1`), user-disabled
+/// (`Disabled`), inaccessible (`Inaccessible`), and Run-key fallback (`Missing`) setups are never killed or
+/// restarted by the SYSTEM updater, and requires the task's `<Command>` to point to `topbar.exe`.
+pub(crate) fn can_restart_topbar_task(
+    paused: bool,
+    task_state: TopbarTaskState,
+    command_matches: bool,
+) -> bool {
+    launch_action(paused, task_state) == LaunchAction::RunTask && command_matches
+}
+
+/// Chooses the initial health state of a pre-update `previous/` snapshot.
+/// Starts `Verified` when `topbar.exe` is absent, recovery-paused (`#5155`), or neither restartable via an
+/// enabled task nor currently running (e.g. user-disabled topbar task), so snapshots never stick in `Pending`.
+pub(crate) fn initial_backup_health(
+    topbar_installed: bool,
+    topbar_paused: bool,
+    can_restart_topbar: bool,
+    topbar_running: bool,
+) -> BackupHealth {
+    if !topbar_installed || topbar_paused {
+        return BackupHealth::Verified;
+    }
+    if can_restart_topbar || topbar_running {
+        BackupHealth::Pending
+    } else {
+        BackupHealth::Verified
+    }
+}
+
+/// Watch-time / passive health verification requires no pending Stage 2 plugin refresh, `topbar` not
+/// recovery-paused, and at least one aged fresh target PID so a pending backup is never marked Verified
+/// before Stage 2 updates `topbar.exe` or while Explorer fallback holds `topbar` paused.
+pub(crate) fn can_mark_passive_verified(
+    plugins_refresh_pending: bool,
+    topbar_paused: bool,
+    aged_fresh_pids: &[u32],
+) -> bool {
+    !plugins_refresh_pending && !topbar_paused && !aged_fresh_pids.is_empty()
 }
 
 /// Observes a freshly restarted shell process across `cfg` polls.
@@ -253,8 +291,44 @@ mod tests {
             p == t && c.zip(m).is_some_and(|(c, m)| c + 10_000_000 < m)
         });
         assert_eq!(aged, vec![2]);
-        assert!(!can_mark_passive_verified(true, &aged), "pending Stage 2 refresh must block passive verification");
-        assert!(!can_mark_passive_verified(false, &[]));
-        assert!(can_mark_passive_verified(false, &aged));
+        assert!(!can_mark_passive_verified(true, false, &aged), "pending Stage 2 refresh must block passive verification");
+        assert!(!can_mark_passive_verified(false, true, &aged), "recovery-paused topbar must block passive verification");
+        assert!(!can_mark_passive_verified(false, false, &[]));
+        assert!(can_mark_passive_verified(false, false, &aged));
+    }
+
+    #[test]
+    fn recovery_paused_and_disabled_task_states_block_topbar_restart() {
+        // Recovery-paused (Paused=1) blocks restart regardless of task state or command match.
+        for state in [
+            TopbarTaskState::Enabled,
+            TopbarTaskState::Disabled,
+            TopbarTaskState::Missing,
+            TopbarTaskState::Inaccessible,
+        ] {
+            assert!(!can_restart_topbar_task(true, state, true), "paused must block {state:?}");
+        }
+        // Unpaused only permits restarting an enabled task whose structured <Command> matches topbar.exe.
+        assert!(can_restart_topbar_task(false, TopbarTaskState::Enabled, true));
+        assert!(!can_restart_topbar_task(false, TopbarTaskState::Enabled, false));
+        assert!(!can_restart_topbar_task(false, TopbarTaskState::Disabled, true));
+        assert!(!can_restart_topbar_task(false, TopbarTaskState::Missing, true));
+        assert!(!can_restart_topbar_task(false, TopbarTaskState::Inaccessible, true));
+    }
+
+    #[test]
+    fn initial_backup_health_marks_paused_uninstalled_and_stopped_disabled_verified() {
+        // Not installed -> always Verified.
+        assert_eq!(initial_backup_health(false, false, true, true), BackupHealth::Verified);
+        // Recovery-paused (#5155) -> always Verified so snapshots never stick in Pending.
+        assert_eq!(initial_backup_health(true, true, true, true), BackupHealth::Verified);
+        assert_eq!(initial_backup_health(true, true, false, false), BackupHealth::Verified);
+        // User-disabled (cannot restart) and not running -> Verified.
+        assert_eq!(initial_backup_health(true, false, false, false), BackupHealth::Verified);
+        // Unpaused with enabled scheduled task -> Pending (will verify on restart or next logon).
+        assert_eq!(initial_backup_health(true, false, true, false), BackupHealth::Pending);
+        assert_eq!(initial_backup_health(true, false, true, true), BackupHealth::Pending);
+        // Unpaused Run-key fallback with topbar currently running -> Pending (verifies passively after restart/logon).
+        assert_eq!(initial_backup_health(true, false, false, true), BackupHealth::Pending);
     }
 }

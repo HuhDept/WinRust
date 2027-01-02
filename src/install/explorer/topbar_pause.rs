@@ -9,7 +9,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 /// Sibling of `RX_STATE` so `rollback_fresh` removing `RX_STATE` does not erase paused `topbar` metadata.
-pub(crate) const TOPBAR_PAUSE_KEY: &str = r"HKLM\SOFTWARE\plugin-launcher\topbar-paused";
+pub(crate) use winrust_common::topbar_task::TOPBAR_PAUSE_KEY;
 const PAUSED_VAL: Dword<'static> = (TOPBAR_PAUSE_KEY, "Paused");
 const TASK_DISABLED_VAL: Dword<'static> = (TOPBAR_PAUSE_KEY, "TaskDisabled");
 const SHELL_MASK_VAL: Dword<'static> = (TOPBAR_PAUSE_KEY, "UnblockedShellMask");

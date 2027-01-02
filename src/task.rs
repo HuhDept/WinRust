@@ -112,16 +112,41 @@ pub fn launches(name: &str, exe: &Path) -> bool {
     xml.is_ok_and(|s| s.to_string().to_lowercase().contains(&command.to_lowercase()))
 }
 
-/// Like [`launches`], and also checks that the task is currently enabled so callers never kill a running
-/// process expecting a disabled scheduled task to restart it.
+/// Pure evaluation backing [`inspect_task_for_exe`] and [`launches_enabled`]:
+/// evaluates both COM `Enabled` and task-level `<Task><Settings><Enabled>` via `winrust_common::topbar_task`,
+/// and matches `<Task><Actions><Exec><Command>` structurally against `exe`.
+pub(crate) fn inspect_task_parts_for_exe(
+    com_enabled: Option<bool>,
+    xml: Option<&str>,
+    exe: &Path,
+) -> (winrust_common::topbar_task::TopbarTaskState, bool) {
+    let state = winrust_common::topbar_task::classify_task_state(com_enabled, xml);
+    let cmd_ok = xml.is_some_and(|s| task_xml::exec_command_matches(s, exe));
+    (state, cmd_ok)
+}
+
+/// Queries a registered task's [`winrust_common::topbar_task::TopbarTaskState`] (combining COM `Enabled`,
+/// task-level XML `<Settings><Enabled>`, and not-found vs inaccessible HRESULTs) together with whether its
+/// structured `<Actions><Exec><Command>` points to `exe`.
+pub fn inspect_task_for_exe(name: &str, exe: &Path) -> (winrust_common::topbar_task::TopbarTaskState, bool) {
+    use winrust_common::topbar_task::{TopbarTaskState, classify_task_hresult};
+    let Ok(folder) = root() else { return (TopbarTaskState::Inaccessible, false) };
+    let task = match unsafe { folder.GetTask(&BSTR::from(name)) } {
+        Ok(t) => t,
+        Err(e) => return (classify_task_hresult(e.code().0 as u32), false),
+    };
+    let com_enabled = unsafe { task.Enabled() }.ok().map(|v| v == VARIANT_TRUE);
+    let xml = unsafe { task.Xml() }.ok().map(|s| s.to_string());
+    inspect_task_parts_for_exe(com_enabled, xml.as_deref(), exe)
+}
+
+/// Like [`launches`], and also checks both COM `Enabled` and task-level XML `<Settings><Enabled>` via
+/// `winrust_common::topbar_task::classify_task_state` plus structured `<Task><Actions><Exec><Command>` matching,
+/// so callers never kill a running process expecting a disabled, malformed, or unrelated task to restart it.
 pub fn launches_enabled(name: &str, exe: &Path) -> bool {
-    let Ok(folder) = root() else { return false };
-    let Ok(task) = (unsafe { folder.GetTask(&BSTR::from(name)) }) else { return false };
-    if unsafe { task.Enabled() }.ok() != Some(VARIANT_TRUE) {
-        return false;
-    }
-    let command = format!("<Command>{}</Command>", esc(&exe.to_string_lossy()));
-    unsafe { task.Xml() }.is_ok_and(|s| s.to_string().to_lowercase().contains(&command.to_lowercase()))
+    let (state, cmd_ok) = inspect_task_for_exe(name, exe);
+    winrust_common::topbar_task::launch_action(false, state) == winrust_common::topbar_task::LaunchAction::RunTask
+        && cmd_ok
 }
 
 /// Verifies a registered logon task's COM enabled flag and XML contract.
@@ -327,6 +352,62 @@ mod tests {
         assert!(verify_logon_task_xml_with(&xml, true, exe, "--overlay", SID, match_sid));
         assert_eq!(task_xml::unesc("&amp;lt;"), "&lt;");
         assert!(verify_logon_task_xml_with(&xml.replace(r"C:\A &amp; B\rs-shell.exe", r"&quot;C:\A &amp; B\rs-shell.exe&quot;"), true, exe, "--overlay", SID, match_sid));
+    }
+
+    #[test]
+    fn launches_enabled_checks_com_and_xml_task_level_enabled_matching_topbar_task() {
+        use winrust_common::topbar_task::TopbarTaskState;
+        let exe = Path::new(r"C:\Program Files\topbar\topbar.exe");
+        let generated = Task { name: "topbar", exe, args: "", user: Some(SID), highest: false, when: When::Logon }.xml();
+        // Enabled via both COM and omitted task-level <Settings><Enabled>.
+        assert_eq!(inspect_task_parts_for_exe(Some(true), Some(&generated), exe), (TopbarTaskState::Enabled, true));
+        // Trigger-level disabled must NOT disable the task (matches common::topbar_task).
+        let trig_disabled = generated.replace("<LogonTrigger>", "<LogonTrigger><Enabled>false</Enabled>");
+        assert_eq!(inspect_task_parts_for_exe(Some(true), Some(&trig_disabled), exe), (TopbarTaskState::Enabled, true));
+        // User-disabled via COM returns Disabled even if XML looks enabled.
+        assert_eq!(inspect_task_parts_for_exe(Some(false), Some(&generated), exe), (TopbarTaskState::Disabled, true));
+        // User-disabled via task-level <Settings><Enabled>false</Enabled> returns Disabled even if COM says true.
+        let xml_disabled = generated.replace("<Priority>4</Priority>", "<Enabled>false</Enabled><Priority>4</Priority>");
+        assert_eq!(inspect_task_parts_for_exe(Some(true), Some(&xml_disabled), exe), (TopbarTaskState::Disabled, true));
+        let xml_zero = generated.replace("<Priority>4</Priority>", "<Enabled>0</Enabled><Priority>4</Priority>");
+        assert_eq!(inspect_task_parts_for_exe(Some(true), Some(&xml_zero), exe), (TopbarTaskState::Disabled, true));
+        // Inaccessible COM read or malformed XML never classifies as Enabled.
+        assert_eq!(inspect_task_parts_for_exe(None, Some(&generated), exe), (TopbarTaskState::Inaccessible, true));
+        assert_eq!(inspect_task_parts_for_exe(Some(true), None, exe), (TopbarTaskState::Inaccessible, false));
+        assert_eq!(
+            inspect_task_parts_for_exe(Some(true), Some("<Task><Settings><Enabled>false"), exe),
+            (TopbarTaskState::Inaccessible, false)
+        );
+    }
+
+    #[test]
+    fn structured_command_matching_rejects_substrings_comments_and_non_exec_tags() {
+        use winrust_common::topbar_task::TopbarTaskState;
+        let exe = Path::new(r"C:\Program Files\topbar\topbar.exe");
+        let base = Task { name: "topbar", exe, args: "", user: Some(SID), highest: false, when: When::Logon }.xml();
+
+        // Case-insensitive, quoted, XML-entity-encoded, BOM-prefixed, and namespaced commands match.
+        let quoted = base.replace(r"C:\Program Files\topbar\topbar.exe", r#"&quot;c:\program files\topbar\TOPBAR.EXE&quot;"#);
+        assert_eq!(inspect_task_parts_for_exe(Some(true), Some(&quoted), exe), (TopbarTaskState::Enabled, true));
+        let namespaced = "\u{feff}<t:Task xmlns:t=\"http://example\" note=\"a>b\"><t:Settings><t:Enabled>true</t:Enabled></t:Settings><t:Actions><t:Exec><t:Command>\"C:\\Program Files\\topbar\\topbar.exe\"</t:Command></t:Exec></t:Actions></t:Task>";
+        assert_eq!(inspect_task_parts_for_exe(Some(true), Some(namespaced), exe), (TopbarTaskState::Enabled, true));
+        let amp_exe = Path::new(r"C:\A & B\topbar.exe");
+        let amp_xml = Task { name: "topbar", exe: amp_exe, args: "", user: Some(SID), highest: false, when: When::Logon }.xml();
+        assert_eq!(inspect_task_parts_for_exe(Some(true), Some(&amp_xml), amp_exe), (TopbarTaskState::Enabled, true));
+
+        // Partial path/suffix/prefix substrings, inline args, XML comments, and non-Exec tags are rejected.
+        for bad in [
+            base.replace(r"topbar.exe", r"topbar.exe.bak"),
+            base.replace(r"topbar.exe", r"topbar.exe --flag"),
+            base.replace(r"C:\Program Files\topbar\topbar.exe", r"C:\Evil\Program Files\topbar\topbar.exe"),
+            base.replace(
+                r"<Command>C:\Program Files\topbar\topbar.exe</Command>",
+                r"<!-- <Command>C:\Program Files\topbar\topbar.exe</Command> --><Command>C:\Other\x.exe</Command>",
+            ),
+            r#"<Task><RegistrationInfo><Description><Command>C:\Program Files\topbar\topbar.exe</Command></Description></RegistrationInfo><Settings/><Actions><ComHandler><ClassId>{1}</ClassId></ComHandler></Actions></Task>"#.to_string(),
+        ] {
+            assert!(!task_xml::exec_command_matches(&bad, exe), "unexpected match for: {bad}");
+        }
     }
 }
 
