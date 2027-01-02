@@ -1,17 +1,15 @@
 //! The app-icon size rule, kept free of Windows calls so it can be tested on any host.
 //!
 //! Two settings decide it: the bar size (small / normal / large / very small) and the app-icon size
-//! (Auto, or 16 / 20 / 24 / 28 / 32 px). Auto follows Explorer: 16 / 24 / 32 px with the
-//! bar size. The general "Icons" percentage scales the bar's other symbols (Start, tray,
-//! clock and so on), not the app icons: applying it on top of Auto made the default 48 px
-//! bar draw 14 px app icons (#490). "Use Icons" for the glyph buttons scales the Icons
-//! percentage of the app icon size, with a floor at the smallest offered size (#3763).
+//! (Auto, or 16 / 20 / 24 / 28 / 32 px). Auto starts from Explorer's sizes 16 / 24 / 32 px with the
+//! bar size and grows them on higher-resolution screens (see `icon_auto`). The general "Icons"
+//! percentage scales the bar's other symbols (Start, tray, clock and so on), not the app icons:
+//! applying it on top of Auto made the default 48 px bar draw 14 px app icons (#490). "Use Icons"
+//! for the glyph buttons scales the Icons percentage of the app icon size, with a floor at the
+//! smallest offered size (#3763).
 
 /// The app-icon sizes the settings offer, logical px; anything else in the file reads as the nearest one.
 pub const APP_ICON_SIZES: [u32; 5] = [16, 20, 24, 28, 32];
-
-/// What Auto draws: Explorer's icon for each bar size (small / normal / large / very small).
-const AUTO: [i32; 4] = [16, 24, 32, 16];
 
 /// The nearest offered size to `v` (a tie keeps the smaller one: 30 -> 28).
 pub fn nearest(v: u32) -> i32 {
@@ -22,13 +20,13 @@ pub fn nearest(v: u32) -> i32 {
         .unwrap_or(24) as i32
 }
 
-/// The app icon's size in logical px, before the display scale: follows the bar size when
+/// The app icon's size in logical px, before the display scale: grows from the bar size and monitor resolution when
 /// `setting` is 0 (Auto), else the chosen size rounded to the nearest one offered.
 /// `icons_pct` is the general "Icons" percentage; see the module comment for why Auto ignores it.
-pub fn logical(bar_size: u8, icons_pct: u8, setting: u32) -> i32 {
+pub fn logical(bar_size: u8, icons_pct: u8, setting: u32, screen_w: i32, screen_h: i32, scale: f32) -> i32 {
     let _ = icons_pct; // the general "Icons" percentage is for the bar's other symbols, not the app icon
     match setting {
-        0 => AUTO[bar_size as usize % AUTO.len()],
+        0 => crate::icon_auto::app_px(bar_size, screen_w, screen_h, scale),
         px => nearest(px),
     }
 }
@@ -133,22 +131,32 @@ mod tests {
     }
 
     #[test]
-    fn auto_follows_the_bar_size_not_the_icon_percentage() {
-        // a normal bar draws Explorer's 24 px icon whatever the "Icons" percentage says
-        assert_eq!(logical(1, 60, 0), 24);
-        assert_eq!(logical(1, 100, 0), 24);
-        assert_eq!(logical(0, 60, 0), 16);
-        assert_eq!(logical(2, 60, 0), 32);
-        assert_eq!(logical(3, 60, 0), 16); // very small: the small bar's icon
+    fn auto_follows_the_bar_size_and_screen_resolution() {
+        // A 1080p logical desktop keeps Explorer's sizes whatever the "Icons" percentage says.
+        assert_eq!(logical(1, 60, 0, 1920, 1080, 1.0), 24);
+        assert_eq!(logical(1, 100, 0, 1920, 1080, 1.0), 24);
+        assert_eq!(logical(0, 60, 0, 1920, 1080, 1.0), 16);
+        assert_eq!(logical(2, 60, 0, 1920, 1080, 1.0), 32);
+        assert_eq!(logical(3, 60, 0, 1920, 1080, 1.0), 16); // very small: the small bar's icon
+        // Bigger screens grow the same sizes, including 8K; the display scale is taken out first.
+        assert_eq!(logical(1, 60, 0, 2560, 1440, 1.0), 28);
+        assert_eq!(logical(1, 60, 0, 3840, 2160, 1.0), 32);
+        assert_eq!(logical(1, 60, 0, 3840, 2160, 1.5), 28);
+        assert_eq!(logical(1, 60, 0, 3840, 2160, 2.0), 24);
+        assert_eq!(logical(1, 60, 0, 7680, 4320, 3.0), 28);
+        assert_eq!(logical(0, 60, 0, 3840, 2160, 1.0), 24);
     }
 
     #[test]
     fn a_chosen_size_is_used_as_offered() {
-        assert_eq!(logical(1, 60, 16), 16);
-        assert_eq!(logical(1, 60, 24), 24);
-        assert_eq!(logical(1, 60, 32), 32);
-        assert_eq!(logical(1, 60, 21), 20); // nearest
-        assert_eq!(logical(1, 60, 30), 28); // a tie keeps the first
-        assert_eq!(logical(1, 60, 99), 32);
+        assert_eq!(logical(1, 60, 16, 1920, 1080, 1.0), 16);
+        assert_eq!(logical(1, 60, 24, 1920, 1080, 1.0), 24);
+        assert_eq!(logical(1, 60, 32, 1920, 1080, 1.0), 32);
+        assert_eq!(logical(1, 60, 21, 1920, 1080, 1.0), 20); // nearest
+        assert_eq!(logical(1, 60, 30, 1920, 1080, 1.0), 28); // a tie keeps the first
+        assert_eq!(logical(1, 60, 99, 1920, 1080, 1.0), 32);
+        // A fixed choice stays fixed on a bigger screen too.
+        assert_eq!(logical(1, 60, 24, 3840, 2160, 1.0), 24);
+        assert_eq!(logical(1, 60, 24, 3840, 2160, 2.0), 24);
     }
 }

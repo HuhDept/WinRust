@@ -92,7 +92,7 @@ mod tests {
             };
             let power_22_auto = draw_power(22, 0);
             let power_22_nav = draw_power(22, 32);
-            let power_16 = draw_power(0, 32);
+            let power_16 = draw_power(16, 32);
             let power_22 = draw_power(22, 0);
             SelectObject(dc, prev);
             SelectObject(dc, old);
@@ -111,8 +111,9 @@ mod tests {
             assert!(power_22 >= power_16);
 
             // Network, volume and battery stand next to the tray icons and have their size, whatever "Icons" says.
+            set(Opt::TrayIconPx, 22);
             assert_eq!(tray_grid::glyph_px_for_dpi(display_scale(), tray_grid::metrics().icon), 22);
-            set(Opt::TrayIconPx, 0);
+            set(Opt::TrayIconPx, 16);
             assert_eq!(tray_grid::glyph_px_for_dpi(display_scale(), tray_grid::metrics().icon), 16);
             set(Opt::TrayIconPx, 22);
 
