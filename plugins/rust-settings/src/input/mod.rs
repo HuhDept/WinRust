@@ -246,7 +246,7 @@ pub(super) fn note(s: String) {
 mod commands;
 mod nav;
 
-pub(super) use commands::{pick_ui_font, run_cmd, sync_ui_font_row};
+pub(super) use commands::{copy_text, once_more, pick_ui_font, run_cmd, sync_ui_font_row};
 pub(super) use nav::{
     clamp_scroll, close_subview, go_home, goes_back, fill, goto, net_arrived, poll_page, refresh_page, start_drag, view_max,
 };

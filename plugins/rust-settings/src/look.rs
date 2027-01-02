@@ -15,7 +15,7 @@ pub(super) const GALLERY_COLS: usize = 4;
 pub(super) const GALLERY_SLOTS: u8 = (ALL.len().div_ceil(GALLERY_COLS) * 2) as u8;
 pub(super) const SWATCHES: usize = 8;
 /// The looks offered for wintools: the bar's, or light / dark with Windows' apps.
-const TOOLS_STYLES: [st::OwnStyle; 2] = [st::OwnStyle::Bar, st::OwnStyle::Windows];
+pub(crate) const TOOLS_STYLES: [st::OwnStyle; 2] = [st::OwnStyle::Bar, st::OwnStyle::Windows];
 
 pub(crate) fn write_denied_note() {
     note(tr!("rust_settings.this_setting_cannot_be_written_yet_updat").to_string());
@@ -274,12 +274,11 @@ pub(super) unsafe fn card(dc: HDC, ink: &mut Ink, r: RECT, i: usize, t: &Theme, 
     }
 }
 
-/// The colour circles, a ring around the user's own ones.
-pub(super) unsafe fn swatches(dc: HDC, ink: &mut Ink, r: RECT, t: &Theme, dpi: i32) {
+/// Paints `SWATCHES` colour circles with an accent ring around customized slots (`mine[i] != u32::MAX`).
+pub(crate) unsafe fn paint_swatches(dc: HDC, ink: &mut Ink, r: RECT, t: &Theme, dpi: i32, colors: [u32; SWATCHES], mine: [u32; SWATCHES]) {
     let p = |v: i32| (v as f64 * (dpi as f64 / 96.0)) as i32;
-    let mine = st::custom_colors().filter(|_| st::atmos::current().is_none()).unwrap_or([u32::MAX; SWATCHES]);
     let step = (r.right - r.left) / SWATCHES as i32;
-    for (i, c) in shown().into_iter().enumerate() {
+    for (i, c) in colors.into_iter().enumerate() {
         let cx = r.left + step * i as i32 + step / 2;
         let dot = |d: i32| RECT { left: cx - p(d), top: r.top + p(36 - d), right: cx + p(d), bottom: r.top + p(36 + d) };
         unsafe {
@@ -289,6 +288,12 @@ pub(super) unsafe fn swatches(dc: HDC, ink: &mut Ink, r: RECT, t: &Theme, dpi: i
             ink.body(12.0, color_name(i), RECT { left: cx - step / 2, top: r.top + p(64), right: cx + step / 2, bottom: r.top + p(90) }, t.dim, DT_CENTER);
         }
     }
+}
+
+/// The colour circles, a ring around the user's own ones.
+pub(super) unsafe fn swatches(dc: HDC, ink: &mut Ink, r: RECT, t: &Theme, dpi: i32) {
+    let mine = st::custom_colors().filter(|_| st::atmos::current().is_none()).unwrap_or([u32::MAX; SWATCHES]);
+    unsafe { paint_swatches(dc, ink, r, t, dpi, shown(), mine); }
 }
 
 #[cfg(test)]

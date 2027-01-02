@@ -18,11 +18,12 @@ pub(crate) struct ThemeDraft {
     pub(crate) original: st::Theme,
     pub(crate) draft: st::Theme,
     pub(crate) applied: bool,
+    pub(crate) imported_layout: bool,
 }
 
 impl ThemeDraft {
     pub(crate) fn new(original: st::Theme) -> Self {
-        Self { draft: original.clone(), original, applied: false }
+        Self { draft: original.clone(), original, applied: false, imported_layout: false }
     }
 
     pub(crate) fn from_current() -> Self {
@@ -59,13 +60,31 @@ impl ThemeDraft {
         let was_applied = self.applied;
         self.draft = self.original.clone();
         self.applied = false;
+        self.imported_layout = false;
         was_applied
+    }
+
+    /// True when applying `self.draft` would change taskbar layout or Explorer icon settings relative to `original`,
+    /// or when an imported/saved theme explicitly carried layout fields.
+    pub(crate) fn needs_layout_confirm(&self) -> bool {
+        let a = &self.draft.extra;
+        let b = &self.original.extra;
+        self.imported_layout
+            || a.side != b.side
+            || a.bar_size != b.bar_size
+            || a.icon_size != b.icon_size
+            || a.align_left != b.align_left
+            || a.start_left != b.start_left
+            || a.floating != b.floating
+            || a.flat_bar != b.flat_bar
+            || a.explorer_look != b.explorer_look
     }
 
     /// Loads an untrusted imported or saved `Theme` into `draft` only (never applies to the system).
     /// Drops `extra.font` to `None` ("unchanged") if `font_ok` reports the family is not installed; returns `true` when dropped.
     /// Fills any unspecified (`None`) non-font `extra` fields from `self.original.extra` so rows and preview match what `Apply` keeps.
     pub(crate) fn load_imported(&mut self, mut t: st::Theme, font_ok: impl Fn(&str) -> bool) -> bool {
+        let had_layout = t.extra.has_layout_changes();
         let mut dropped_font = false;
         if let Some(f) = t.extra.font.as_deref()
             && !f.is_empty()
@@ -88,6 +107,7 @@ impl ThemeDraft {
         t.extra.floating = t.extra.floating.or(base.floating);
         t.extra.flat_bar = t.extra.flat_bar.or(base.flat_bar);
         self.draft = t;
+        self.imported_layout = had_layout;
         dropped_font
     }
 
@@ -128,34 +148,67 @@ pub(crate) fn with_draft_mut<R>(f: impl FnOnce(&mut ThemeDraft) -> R) -> Option<
     STATE.with_borrow_mut(|s| s.as_mut().map(f))
 }
 
+/// Effective bar edge shown in the live preview when `extra.side` is `None` (no explicit edge).
+pub(super) fn preview_side(style: st::Style, explicit: Option<st::Side>) -> st::Side {
+    explicit.unwrap_or(match style {
+        st::Style::Tiling => st::Side::Top,
+        st::Style::Caelestia => st::Side::Left,
+        _ => st::Side::Bottom,
+    })
+}
+
 /// Computes `(box_r, inner, card, pill, bar)` rectangles for the live preview card so every element stays strictly
 /// contained inside `inner` and `pill` stays vertically centered inside `card` at every DPI.
-pub(super) fn preview_rects(r: RECT, dpi: i32, floating: bool) -> (RECT, RECT, RECT, RECT, RECT) {
+pub(super) fn preview_rects(r: RECT, dpi: i32, floating: bool, side: st::Side) -> (RECT, RECT, RECT, RECT, RECT) {
     let p = |v: i32| (v as f64 * (dpi as f64 / 96.0)) as i32;
     let box_r = RECT { left: r.left + p(16), top: r.top + p(8), right: r.right - p(16), bottom: r.bottom - p(8) };
     let inner = draw::inset(box_r, 1);
-    let card = RECT { left: inner.left + p(14), top: inner.top + p(10), right: inner.right - p(14), bottom: inner.bottom - p(28) };
+    let (card, bar) = match side {
+        st::Side::Bottom => {
+            let card = RECT { left: inner.left + p(14), top: inner.top + p(10), right: inner.right - p(14), bottom: inner.bottom - p(28) };
+            let bar_pad = if floating { p(28) } else { p(8) };
+            let bar = RECT { left: inner.left + bar_pad, top: inner.bottom - p(22), right: inner.right - bar_pad, bottom: inner.bottom - p(6) };
+            (card, bar)
+        }
+        st::Side::Top => {
+            let bar_pad = if floating { p(28) } else { p(8) };
+            let bar = RECT { left: inner.left + bar_pad, top: inner.top + p(6), right: inner.right - bar_pad, bottom: inner.top + p(22) };
+            let card = RECT { left: inner.left + p(14), top: inner.top + p(28), right: inner.right - p(14), bottom: inner.bottom - p(10) };
+            (card, bar)
+        }
+        st::Side::Left => {
+            let bar_pad = if floating { p(12) } else { p(6) };
+            let bar = RECT { left: inner.left + p(6), top: inner.top + bar_pad, right: inner.left + p(22), bottom: inner.bottom - bar_pad };
+            let card = RECT { left: inner.left + p(28), top: inner.top + p(12), right: inner.right - p(14), bottom: inner.bottom - p(12) };
+            (card, bar)
+        }
+        st::Side::Right => {
+            let bar_pad = if floating { p(12) } else { p(6) };
+            let bar = RECT { left: inner.right - p(22), top: inner.top + bar_pad, right: inner.right - p(6), bottom: inner.bottom - bar_pad };
+            let card = RECT { left: inner.left + p(14), top: inner.top + p(12), right: inner.right - p(28), bottom: inner.bottom - p(12) };
+            (card, bar)
+        }
+    };
     let pill_h = p(24).min((card.bottom - card.top - p(8)).max(1));
     let pill_top = (card.top + card.bottom - pill_h) / 2;
     let pill = RECT { left: (card.right - p(76)).max(card.left + p(8)), top: pill_top, right: card.right - p(10), bottom: pill_top + pill_h };
-    let bar_pad = if floating { p(28) } else { p(8) };
-    let bar = RECT { left: inner.left + bar_pad, top: inner.bottom - p(22), right: inner.right - bar_pad, bottom: inner.bottom - p(6) };
     (box_r, inner, card, pill, bar)
 }
 
 /// Draws the 2-row live preview card inside `r` purely from the in-memory `ThemeDraft`.
 pub(crate) unsafe fn paint_preview(dc: HDC, ink: &mut Ink, r: RECT, outer_t: &Theme, dpi: i32) {
-    let Some((pt, style_title, opacity, font_name, aurora_on, floating, align_left, flat_bar)) = with_draft(|d| {
+    let Some((pt, style_title, opacity, font_name, aurora_on, floating, align_left, flat_bar, side)) = with_draft(|d| {
         let font = d.draft.extra.font.clone().unwrap_or_default();
         (
             d.preview_theme(), d.draft.style.title().to_string(), d.draft.opacity, font,
             d.draft.extra.aurora.unwrap_or(true), d.draft.extra.floating.unwrap_or(false),
             d.draft.extra.align_left.unwrap_or(false), d.draft.extra.flat_bar.unwrap_or(false),
+            preview_side(d.draft.style, d.draft.extra.side),
         )
     }) else { return };
     let p = |v: i32| (v as f64 * (dpi as f64 / 96.0)) as i32;
     let rd = |v: i32| if pt.square { 0 } else { p(v) * 2 };
-    let (box_r, inner, card, pill, bar) = preview_rects(r, dpi, floating);
+    let (box_r, inner, card, pill, bar) = preview_rects(r, dpi, floating, side);
     unsafe {
         draw::shape(dc, box_r, outer_t.sep, rd(10));
         let sv = SaveDC(dc);
@@ -175,10 +228,19 @@ pub(crate) unsafe fn paint_preview(dc: HDC, ink: &mut Ink, r: RECT, outer_t: &Th
         ink.body(12.0, tr!("rust_settings.tb_live_preview"), RECT { left: card.left + p(12), top: card.top + p(23), right: pill.left - p(10), bottom: card.bottom - p(4) }, pt.dim, DT_LEFT);
         ink.body(12.0, tr!("rust_settings.tb_accent"), pill, pt.on_accent, DT_CENTER);
         draw::shape(dc, bar, if flat_bar { pt.card } else { pt.hover }, rd(5));
-        let start_x = if align_left { bar.left + p(8) } else { (bar.left + bar.right) / 2 - p(28) };
-        for (k, c) in [pt.accent, pt.fg, pt.dim, pt.sep].into_iter().enumerate() {
-            let x = start_x + p(16) * k as i32;
-            draw::shape(dc, RECT { left: x, top: bar.top + p(3), right: x + p(9), bottom: bar.bottom - p(3) }, c, rd(3));
+        let vertical = matches!(side, st::Side::Left | st::Side::Right);
+        if vertical {
+            let start_y = if align_left { bar.top + p(6) } else { (bar.top + bar.bottom) / 2 - p(24) };
+            for (k, c) in [pt.accent, pt.fg, pt.dim, pt.sep].into_iter().enumerate() {
+                let y = start_y + p(13) * k as i32;
+                draw::shape(dc, RECT { left: bar.left + p(3), top: y, right: bar.right - p(3), bottom: y + p(8) }, c, rd(3));
+            }
+        } else {
+            let start_x = if align_left { bar.left + p(8) } else { (bar.left + bar.right) / 2 - p(28) };
+            for (k, c) in [pt.accent, pt.fg, pt.dim, pt.sep].into_iter().enumerate() {
+                let x = start_x + p(16) * k as i32;
+                draw::shape(dc, RECT { left: x, top: bar.top + p(3), right: x + p(9), bottom: bar.bottom - p(3) }, c, rd(3));
+            }
         }
         RestoreDC(dc, sv);
     }
@@ -187,18 +249,7 @@ pub(crate) unsafe fn paint_preview(dc: HDC, ink: &mut Ink, r: RECT, outer_t: &Th
 /// Draws the 8 draft colour circles inside `r`, highlighting customized slots with an accent ring.
 pub(crate) unsafe fn swatches(dc: HDC, ink: &mut Ink, r: RECT, t: &Theme, dpi: i32) {
     let Some((shown, mine)) = with_draft(|d| (d.shown_colors(), d.draft.colors)) else { return };
-    let p = |v: i32| (v as f64 * (dpi as f64 / 96.0)) as i32;
-    let step = (r.right - r.left) / look::SWATCHES as i32;
-    for (i, c) in shown.into_iter().enumerate() {
-        let cx = r.left + step * i as i32 + step / 2;
-        let dot = |d: i32| RECT { left: cx - p(d), top: r.top + p(36 - d), right: cx + p(d), bottom: r.top + p(36 + d) };
-        unsafe {
-            draw::shape(dc, dot(21), if mine[i] != u32::MAX { t.accent } else { t.sep }, p(42));
-            draw::shape(dc, dot(19), t.card, p(38));
-            draw::shape(dc, dot(16), c, p(32));
-            ink.body(12.0, look::color_name(i), RECT { left: cx - step / 2, top: r.top + p(64), right: cx + step / 2, bottom: r.top + p(90) }, t.dim, DT_CENTER);
-        }
-    }
+    unsafe { look::paint_swatches(dc, ink, r, t, dpi, shown, mine); }
 }
 
 #[cfg(test)]
@@ -272,16 +323,23 @@ mod tests {
     #[test]
     fn preview_rects_keep_card_pill_and_bar_strictly_inside_inner() {
         let inside = |a: RECT, b: RECT| a.left >= b.left && a.top >= b.top && a.right <= b.right && a.bottom <= b.bottom;
+        let disjoint = |a: RECT, b: RECT| a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
         for dpi in [96, 120, 144, 192] {
             let r = RECT { left: 0, top: 0, right: 640 * dpi / 96, bottom: ROW_H * 2 * dpi / 96 };
             for floating in [false, true] {
-                let (box_r, inner, card, pill, bar) = preview_rects(r, dpi, floating);
-                assert!(inside(inner, box_r));
-                assert!(inside(card, inner));
-                assert!(inside(pill, card), "accent pill must stay strictly inside card at dpi={dpi}");
-                assert!(inside(bar, inner));
-                assert!(bar.top >= card.bottom, "bar must not overlap card");
+                for side in st::SIDES {
+                    let (box_r, inner, card, pill, bar) = preview_rects(r, dpi, floating, side);
+                    assert!(inside(inner, box_r));
+                    assert!(inside(card, inner));
+                    assert!(inside(pill, card), "accent pill must stay strictly inside card at dpi={dpi}, side={side:?}");
+                    assert!(inside(bar, inner));
+                    assert!(disjoint(card, bar), "bar must not overlap card at dpi={dpi}, side={side:?}");
+                }
             }
         }
+        assert_eq!(preview_side(Style::Tiling, None), st::Side::Top);
+        assert_eq!(preview_side(Style::Caelestia, None), st::Side::Left);
+        assert_eq!(preview_side(Style::Normal, None), st::Side::Bottom);
+        assert_eq!(preview_side(Style::Tiling, Some(st::Side::Right)), st::Side::Right);
     }
 }

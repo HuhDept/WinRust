@@ -58,6 +58,18 @@ impl ThemeExtra {
             && self.flat_bar.is_none()
     }
 
+    /// Returns `true` when any taskbar-layout or Explorer-icon field is set in this extra payload.
+    pub fn has_layout_changes(&self) -> bool {
+        self.explorer_look.is_some()
+            || self.side.is_some()
+            || self.bar_size.is_some()
+            || self.icon_size.is_some()
+            || self.align_left.is_some()
+            || self.start_left.is_some()
+            || self.floating.is_some()
+            || self.flat_bar.is_some()
+    }
+
     pub(super) fn format(&self) -> String {
         let mut parts = Vec::new();
         let flag = |parts: &mut Vec<String>, k: &str, v: Option<bool>| {
@@ -67,8 +79,8 @@ impl ThemeExtra {
             let name = match c { Corners::Style => "style", Corners::Round => "round", Corners::Square => "square" };
             parts.push(format!("corners={name}"));
         }
-        if let Some(f) = self.font.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-            parts.push(format!("font={}", pct_encode(f)));
+        if let Some(f) = self.font.as_deref() {
+            parts.push(format!("font={}", pct_encode(f.trim())));
         }
         flag(&mut parts, "aurora", self.aurora);
         if let Some(v) = self.icon_var { parts.push(format!("icon_var={}", v.min(2))); }
@@ -99,7 +111,7 @@ impl ThemeExtra {
                 },
                 "font" => if let Some(dec) = pct_decode(v) {
                     let clean = dec.trim();
-                    if !clean.is_empty() && !clean.chars().any(|c| c.is_control()) {
+                    if !clean.chars().any(|c| c.is_control()) {
                         out.font = Some(clean.to_string());
                     }
                 },
@@ -224,5 +236,46 @@ mod tests {
         assert_eq!(parsed.floating, Some(false));
         assert_eq!(parsed.flat_bar, Some(true));
         assert_eq!(ThemeExtra::parse(";;;===;%"), ThemeExtra::default());
+    }
+
+    #[test]
+    fn three_state_font_round_trips_on_the_wire() {
+        // None = unchanged (omitted on the wire)
+        let unchanged = ThemeExtra::default();
+        assert_eq!(unchanged.format(), "");
+        assert_eq!(ThemeExtra::parse(&unchanged.format()).font, None);
+
+        // Some("") = explicit reset to default UI font (serialized as `font=`)
+        let cleared = ThemeExtra { font: Some(String::new()), ..Default::default() };
+        assert!(!cleared.is_empty());
+        assert_eq!(cleared.format(), "font=");
+        assert_eq!(ThemeExtra::parse("font=").font, Some(String::new()));
+        assert_eq!(ThemeExtra::parse("corners=round;font=;aurora=1").font, Some(String::new()));
+
+        // Some("Segoe UI") = explicit font family
+        let named = ThemeExtra { font: Some("Segoe UI".into()), ..Default::default() };
+        assert_eq!(named.format(), "font=Segoe UI");
+        assert_eq!(ThemeExtra::parse(&named.format()).font.as_deref(), Some("Segoe UI"));
+    }
+
+    #[test]
+    fn has_layout_changes_distinguishes_appearance_from_taskbar_layout() {
+        let appearance_only = ThemeExtra {
+            corners: Some(Corners::Square),
+            font: Some(String::new()),
+            aurora: Some(false),
+            icon_var: Some(1),
+            tools: Some(OwnStyle::Windows),
+            ..Default::default()
+        };
+        assert!(!appearance_only.has_layout_changes());
+        assert!(ThemeExtra { side: Some(Side::Top), ..Default::default() }.has_layout_changes());
+        assert!(ThemeExtra { bar_size: Some(2), ..Default::default() }.has_layout_changes());
+        assert!(ThemeExtra { icon_size: Some(80), ..Default::default() }.has_layout_changes());
+        assert!(ThemeExtra { align_left: Some(true), ..Default::default() }.has_layout_changes());
+        assert!(ThemeExtra { start_left: Some(true), ..Default::default() }.has_layout_changes());
+        assert!(ThemeExtra { floating: Some(true), ..Default::default() }.has_layout_changes());
+        assert!(ThemeExtra { flat_bar: Some(true), ..Default::default() }.has_layout_changes());
+        assert!(ThemeExtra { explorer_look: Some(1), ..Default::default() }.has_layout_changes());
     }
 }

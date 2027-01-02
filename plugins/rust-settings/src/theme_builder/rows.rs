@@ -2,9 +2,7 @@
 
 use super::{Action, Field, with_draft, with_draft_mut};
 use crate::*;
-use winrust_common::style::{self as st, ALL, BAR_SIZES, CORNERS, ICON_SIZES, OPACITIES, OwnStyle, SIDES};
-
-const TOOLS_STYLES: [OwnStyle; 2] = [OwnStyle::Bar, OwnStyle::Windows];
+use winrust_common::style::{self as st, ALL, BAR_SIZES, CORNERS, ICON_SIZES, OPACITIES, SIDES};
 
 /// Entry row placed on the Personalization page right under *Your colors*.
 pub(crate) fn entry_row() -> Row {
@@ -146,12 +144,15 @@ pub(crate) fn choices(f: Field) -> Option<(Vec<String>, Option<usize>)> {
         }
         Field::Tools => {
             let (labels, _) = look::choices(9);
-            let cur = with_draft(|d| d.draft.extra.tools.and_then(|t| TOOLS_STYLES.iter().position(|&v| v == t))).flatten().or(Some(0));
+            let cur = with_draft(|d| d.draft.extra.tools.and_then(|t| look::TOOLS_STYLES.iter().position(|&v| v == t))).flatten().or(Some(0));
             (labels, cur)
         }
         Field::Side => {
-            let (labels, _) = look::choices(0);
-            let cur = with_draft(|d| d.draft.extra.side.and_then(|s| SIDES.iter().position(|&v| v == s))).flatten().or(Some(0));
+            let (edges, _) = look::choices(0);
+            let mut labels = Vec::with_capacity(edges.len() + 1);
+            labels.push(tr!("rust_settings.as_in_the_style").into());
+            labels.extend(edges);
+            let cur = with_draft(|d| d.draft.extra.side.and_then(|s| SIDES.iter().position(|&v| v == s)).map(|i| i + 1)).flatten().or(Some(0));
             (labels, cur)
         }
         Field::BarSize => {
@@ -193,8 +194,12 @@ pub(crate) fn choose(f: Field, i: usize) {
         }
         Field::IconVar => if i <= 2 { with_draft_mut(|d| d.draft.extra.icon_var = Some(i as u8)); },
         Field::ExplorerLook => if i <= 2 { with_draft_mut(|d| d.draft.extra.explorer_look = Some(i as u8)); },
-        Field::Tools => if let Some(&t) = TOOLS_STYLES.get(i) { with_draft_mut(|d| d.draft.extra.tools = Some(t)); },
-        Field::Side => if let Some(&s) = SIDES.get(i) { with_draft_mut(|d| d.draft.extra.side = Some(s)); },
+        Field::Tools => if let Some(&t) = look::TOOLS_STYLES.get(i) { with_draft_mut(|d| d.draft.extra.tools = Some(t)); },
+        Field::Side => if i == 0 {
+            with_draft_mut(|d| d.draft.extra.side = None);
+        } else if let Some(&s) = SIDES.get(i - 1) {
+            with_draft_mut(|d| d.draft.extra.side = Some(s));
+        },
         Field::BarSize => if let Some(&v) = BAR_SIZES.get(i) { with_draft_mut(|d| d.draft.extra.bar_size = Some(v)); },
         Field::IconSize => if let Some(&v) = ICON_SIZES.get(i) { with_draft_mut(|d| d.draft.extra.icon_size = Some(v)); },
         Field::Aurora | Field::AlignLeft | Field::StartLeft | Field::Floating | Field::FlatBar => {}

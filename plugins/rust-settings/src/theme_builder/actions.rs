@@ -116,13 +116,20 @@ pub(crate) unsafe fn run(hwnd: HWND, action: Action) {
             replace_personal_rows(rows::rows());
         }
         Action::Apply => {
-            if let Some(t) = with_draft(|d| d.draft.clone()) {
-                match unsafe { apply_theme(hwnd, &t) } {
-                    Ok(()) => {
-                        with_draft_mut(|d| d.applied = true);
-                        note(tr!("rust_settings.tb_applied").into());
+            if let Some((t, warn_layout)) = with_draft(|d| (d.draft.clone(), d.needs_layout_confirm())) {
+                if warn_layout && !input::once_more("tb_apply_layout") {
+                    note(tr!("rust_settings.tb_apply_layout_warn").into());
+                } else {
+                    match unsafe { apply_theme(hwnd, &t) } {
+                        Ok(()) => {
+                            with_draft_mut(|d| {
+                                d.applied = true;
+                                d.imported_layout = false;
+                            });
+                            note(tr!("rust_settings.tb_applied").into());
+                        }
+                        Err(e) => note_write_err(e),
                     }
-                    Err(e) => note_write_err(e),
                 }
             }
         }
@@ -138,7 +145,7 @@ pub(crate) unsafe fn run(hwnd: HWND, action: Action) {
                 }
                 t.share_code()
             }) {
-                let ok = unsafe { copy_text(hwnd, &code) };
+                let ok = input::copy_text(hwnd, &code);
                 note(if ok {
                     tr!("rust_settings.tb_code_copied")
                 } else {
@@ -165,25 +172,30 @@ pub(crate) unsafe fn run(hwnd: HWND, action: Action) {
     unsafe { InvalidateRect(hwnd, null(), 0) };
 }
 
+/// Picks the first free theme name matching `topbar`'s `unique_look_name` rule (case-insensitive):
+/// `"Name"` if unused, otherwise `"Name (2)"`, `"Name (3)"`, ...
+pub(crate) fn unique_theme_name(list: &[st::Theme], base: &str) -> String {
+    let taken = |n: &str| list.iter().any(|t| t.name.to_lowercase() == n.to_lowercase());
+    if !taken(base) {
+        return base.to_string();
+    }
+    (2..).map(|i| format!("{base} ({i})")).find(|n| !taken(n)).unwrap_or_else(|| base.to_string())
+}
+
 pub(crate) fn submit_save(raw: &str) -> Result<String, String> {
     let name: String = raw.replace(['\t', '\r', '\n'], " ").trim().to_string();
     if name.is_empty() {
         return Err(tr!("rust_settings.tb_enter_name").into());
     }
+    let mut list = st::themes();
+    let final_name = unique_theme_name(&list, &name);
     let Some(t) = with_draft_mut(|d| {
-        d.draft.name = name.clone();
+        d.draft.name = final_name.clone();
         d.draft.clone()
     }) else {
         return Err(tr!("rust_settings.tb_closed").into());
     };
-    let mut list = st::themes();
-    let replaced = if let Some(existing) = list.iter_mut().find(|item| item.name.eq_ignore_ascii_case(&name)) {
-        *existing = t;
-        true
-    } else {
-        list.push(t);
-        false
-    };
+    list.push(t);
     st::try_save_themes(&list).map_err(|e| {
         if e.kind() == std::io::ErrorKind::PermissionDenied {
             tr!("rust_settings.tb_write_denied").into()
@@ -191,67 +203,36 @@ pub(crate) fn submit_save(raw: &str) -> Result<String, String> {
             e.to_string()
         }
     })?;
-    Ok(if replaced {
-        trf!("rust_settings.tb_updated", name)
-    } else {
-        trf!("rust_settings.tb_saved", name)
-    })
+    Ok(trf!("rust_settings.tb_saved", final_name))
 }
 
 pub(crate) fn submit_import(code: &str) -> Result<String, String> {
     let Some(parsed) = st::Theme::from_share_code(code) else {
         return Err(tr!("rust_settings.tb_invalid_code").into());
     };
+    let has_layout = parsed.extra.has_layout_changes();
     let Some(dropped_font) = with_draft_mut(|d| d.load_imported(parsed, st::font_family_installed)) else {
         return Err(tr!("rust_settings.tb_closed").into());
     };
     stale();
-    Ok(if dropped_font {
-        tr!("rust_settings.tb_loaded_no_font")
-    } else {
-        tr!("rust_settings.tb_loaded")
+    Ok(match (dropped_font, has_layout) {
+        (true, true) => tr!("rust_settings.tb_loaded_no_font_layout"),
+        (true, false) => tr!("rust_settings.tb_loaded_no_font"),
+        (false, true) => tr!("rust_settings.tb_loaded_layout"),
+        (false, false) => tr!("rust_settings.tb_loaded"),
     }.into())
 }
 
-unsafe fn copy_text(owner: HWND, text: &str) -> bool {
-    use windows_sys::Win32::{
-        Foundation::GlobalFree,
-        System::{
-            DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData},
-            Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock},
-        },
-    };
-    const CF_UNICODETEXT: u32 = 13;
-    let wide_text: Vec<u16> = text.encode_utf16().chain([0]).collect();
-    unsafe {
-        if OpenClipboard(owner) == 0 {
-            return false;
-        }
-        let ok = if EmptyClipboard() != 0 {
-            let bytes = wide_text.len() * size_of::<u16>();
-            let h = GlobalAlloc(GMEM_MOVEABLE, bytes);
-            if !h.is_null() {
-                let ptr = GlobalLock(h) as *mut u16;
-                if !ptr.is_null() {
-                    std::ptr::copy_nonoverlapping(wide_text.as_ptr(), ptr, wide_text.len());
-                    GlobalUnlock(h);
-                    if !SetClipboardData(CF_UNICODETEXT, h).is_null() {
-                        true
-                    } else {
-                        GlobalFree(h);
-                        false
-                    }
-                } else {
-                    GlobalFree(h);
-                    false
-                }
-            } else {
-                false
-            }
-        } else {
-            false
-        };
-        CloseClipboard();
-        ok
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unique_theme_name_preserves_existing_looks_case_insensitively() {
+        let mk = |name: &str| st::Theme { name: name.into(), ..st::Theme::default() };
+        let list = vec![mk("Night"), mk("night (2)")];
+        assert_eq!(unique_theme_name(&list, "Day"), "Day");
+        assert_eq!(unique_theme_name(&list, "NIGHT"), "NIGHT (3)");
+        assert_eq!(unique_theme_name(&[mk("Night")], "night"), "night (2)");
     }
 }
