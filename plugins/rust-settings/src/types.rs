@@ -48,6 +48,8 @@ pub(crate) enum Row {
     BarPreview(u8, u8), BarPosition(u8), PowerOrder, BarMenuItem(u8, bool, bool), CtxMenuItem(usize, bool, bool, String, bool),
     /// Divider row in the context-menu editor: entries below it live in the More actions submenu.
     CtxMenuMore,
+    /// Theme Builder live preview card (2 rows tall).
+    ThemePreview(u8),
 }
 /// What a slider sets.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -133,6 +135,7 @@ pub(crate) enum Op {
     TransparencyToggle(winrust_common::style::transparency::Part),
     TransparencyOpacity(winrust_common::style::transparency::Part),
     CaelestiaMode, // light, dark or auto, only under the Caelestia style
+    Builder(crate::theme_builder::Field),
     Gallery, // show or hide the standard WinRust styles below this row
     BarOpt(u8), // a %APPDATA% choice of topbar, see topbar_opts
     BarFlag(u8), StartList, StartGroups, // topbar flag; Start list and letter groups
@@ -204,6 +207,8 @@ pub(crate) enum Prompt {
     Ipv4(String),
     /// Custom Explorer context menu entry: "Label | Executable | [Args] | [all/file/dir]".
     CtxCustom,
+    /// Theme Builder save name (prefill) or `WINRUST-LOOK-1:` import code.
+    ThemeName(String), ThemeImport,
 }
 
 /// Desktop pixels <-> device pixels of the arrangement picture.

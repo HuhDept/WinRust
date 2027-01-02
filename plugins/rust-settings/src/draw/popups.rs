@@ -33,6 +33,8 @@ pub(super) unsafe fn paint_bar(mem: HDC, a: &App, t: &Theme, cw: i32, ch: i32) {
                 Prompt::EapPass(n, _) => trf!("rust_settings.password_for", n.ssid),
                 Prompt::Key(n, true) => trf!("rust_settings.password_for_empty_open", n.ssid),
                 Prompt::Key(n, false) => trf!("rust_settings.password_for", n.ssid),
+                Prompt::ThemeName(_) => tr!("rust_settings.tb_prompt_save").into(),
+                Prompt::ThemeImport => tr!("rust_settings.tb_prompt_import").into(),
             };
             let mut label = RECT { left: r.left + p(18), right: e.left - p(14), ..r };
             if matches!(pr, Prompt::Ipv4(_) | Prompt::CtxCustom) || matches!((pr, &a.msg), (Prompt::Dns(_), Some(_))) {

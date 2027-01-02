@@ -14,7 +14,7 @@ pub(crate) fn once_more(label: &str) -> bool {
 }
 
 /// Transfers a Unicode text block to the clipboard only after preparing it successfully.
-fn copy_text(hwnd: HWND, text: &str) -> bool {
+pub(crate) fn copy_text(hwnd: HWND, text: &str) -> bool {
     use windows_sys::Win32::{Foundation::GlobalFree, System::{DataExchange::*, Memory::*}};
     const CF_UNICODETEXT: u32 = 13;
     let text = wide(text);
@@ -117,6 +117,7 @@ pub(crate) unsafe fn run_cmd(hwnd: HWND, label: &str, cmd: Cmd) {
             look::reset_colors();
             InvalidateRect(hwnd, null(), 0);
         }
+        Cmd::ThemeBuilder(action) => { theme_builder::actions::run(hwnd, action); return; }
         Cmd::OpenPage(p) => {
             goto(hwnd, p);
             return;
@@ -326,7 +327,7 @@ pub(crate) unsafe fn sync_ui_font_row(hwnd: HWND) {
 }
 
 /// Opens Windows' native font picker pre-seeded with `current` and returns the selected family name.
-unsafe fn pick_ui_font(hwnd: HWND, current: &str) -> Option<String> {
+pub(crate) unsafe fn pick_ui_font(hwnd: HWND, current: &str) -> Option<String> {
     use windows_sys::Win32::{
         Graphics::Gdi::LOGFONTW,
         UI::Controls::Dialogs::{CF_INITTOLOGFONTSTRUCT, CF_SCREENFONTS, CHOOSEFONTW, ChooseFontW},

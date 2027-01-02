@@ -73,7 +73,7 @@ pub(super) fn click(x: i32, y: i32, cw: i32, ch: i32) -> Option<Act> {
                 Some(Act::Cmd(if bin { Cmd::RemoveVideo(v.path.clone()) } else { Cmd::Video(v.clone()) }))
             }
             Row::Swatches(_) => Some(Act::Swatch(x)),
-            Row::Preview(_) | Row::BarPreview(..) => None,
+            Row::Preview(_) | Row::ThemePreview(_) | Row::BarPreview(..) => None,
             Row::BarPosition(_) => Some(Act::BarPos(x)),
             Row::PowerOrder => Some(Act::PowerPill(x)),
             Row::BarMenuItem(ci, _, first) => Some(Act::BarMenuChip(*ci, *first, x)),
@@ -121,6 +121,7 @@ pub(super) unsafe fn display_or_mute(_hwnd: HWND, op: Op) {
         Op::Appearance(look::Appearance::Theme) => look::gallery(Some(true)),
         Op::Appearance(setting) => setting.apply(None),
         Op::TransparencyToggle(part) => unsafe { look::transparency::toggle(_hwnd, part) },
+        Op::Builder(f) if f.is_switch() => theme_builder::actions::toggle(f),
         Op::Mute => audio::set_mute(false, !audio::muted(false).unwrap_or(false)),
         Op::MicMute => audio::set_mute(true, !audio::muted(true).unwrap_or(false)),
         Op::Primary => drop(display::make_primary()),
@@ -245,7 +246,7 @@ pub(super) fn note(s: String) {
 mod commands;
 mod nav;
 
-pub(super) use commands::{run_cmd, sync_ui_font_row};
+pub(super) use commands::{copy_text, once_more, pick_ui_font, run_cmd, sync_ui_font_row};
 pub(super) use nav::{
     clamp_scroll, close_subview, go_home, goes_back, fill, goto, net_arrived, poll_page, refresh_page, start_drag, view_max,
 };
