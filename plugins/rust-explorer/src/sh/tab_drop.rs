@@ -80,6 +80,8 @@ impl TabDrop {
         let link = DROPEFFECT(crate::drop_effect::shortcut(k.0, allowed.0));
         let eff = if self.virtual_files.get() {
             virtual_drop_effect(allowed)
+        } else if self.dragged.borrow().is_empty() {
+            DROPEFFECT_NONE
         } else if link != DROPEFFECT_NONE {
             link
         } else {
@@ -139,6 +141,7 @@ impl IDropTarget_Impl for TabDrop_Impl {
         unsafe { *e = DROPEFFECT_NONE };
         let Some(dest) = self.target(pt) else { return Ok(()); };
         let to = dest.dir().clone();
+        if self.dragged.borrow().is_empty() && !self.virtual_files.get() { return Ok(()); }
         if self.right.get() {
             preview.finish(DROPEFFECT_COPY);
             unsafe { *e = ask(self.main, o.ok()?, &self.dragged.borrow(), pt, allowed, &to)? };

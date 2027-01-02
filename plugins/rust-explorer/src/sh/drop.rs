@@ -36,8 +36,11 @@ impl<'a> DropPreview<'a> {
         if let Some(helper) = self.helper.take() {
             unsafe {
                 match self.data {
-                    Some(data) => { let _ = helper.Drop(data, &self.point, eff); }
-                    None => { let _ = helper.DragLeave(); }
+                    Some(data) if eff != DROPEFFECT_NONE => {
+                        // A helper may fail before hiding its layered drag image.
+                        if helper.Drop(data, &self.point, eff).is_err() { let _ = helper.DragLeave(); }
+                    }
+                    _ => { let _ = helper.DragLeave(); }
                 }
             }
         }
@@ -156,6 +159,7 @@ impl DropT {
                 Some(DropAt::Folder(to)) => {
                     let link = DROPEFFECT(crate::drop_effect::shortcut(k.0, (*e).0));
                     if self.virtual_files.get() { virtual_drop_effect(*e) }
+                    else if self.dragged.borrow().is_empty() { DROPEFFECT_NONE }
                     else if link != DROPEFFECT_NONE { link }
                     else { transfer(k, *e, &self.dragged.borrow(), &to) }
                 }
@@ -243,6 +247,8 @@ impl IDropTarget_Impl for DropT_Impl {
             unsafe { *e = DROPEFFECT_NONE };
             return Ok(());
         };
+        // Images/text without file formats are not file drags; reject rather than requesting CF_HDROP.
+        if dragged.is_empty() && !self.virtual_files.get() { return Ok(()); }
         if self.right.get()
             && let Some(res) = handle_right_drop(self.main, o.ok()?, &dragged, pt, allowed, &to, |eff| preview.finish(eff))
         {
@@ -346,9 +352,25 @@ pub fn register_drop(list: *mut c_void, main: isize) -> Result<()> {
 
 #[cfg(test)]
 mod drop_helper_tests {
-    use super::{DropT, POINTL, should_use_drop_helper};
+    use super::{DropT, POINTL, PathBuf, should_use_drop_helper};
     use crate::sh::tab_drop::drop_tests::assert_failed_virtual_drop;
 
+    #[test]
+    fn folder_image_only_drop_cancels_without_leaving_preview() {
+        let dest = std::env::temp_dir().join(format!("rx-image-only-drop-{}", std::process::id()));
+        struct TempDir(PathBuf);
+        impl Drop for TempDir { fn drop(&mut self) { let _ = std::fs::remove_dir(&self.0); } }
+        std::fs::create_dir_all(&dest).unwrap();
+        let _dest = TempDir(dest.clone());
+        crate::ST.with_borrow_mut(|st| st.dir = dest.clone());
+        crate::sh::tab_drop::drop_tests::rejected_images::assert_rejected_image_drop(&dest, POINTL::default(), |helper| {
+            DropT { main: 0, own: 1, dragged: Default::default(), pin: Default::default(), pin_ok: Default::default(),
+                lit: std::cell::Cell::new(-1), right: Default::default(), helper: Some(helper), helper_active: Default::default(),
+                virtual_files: Default::default(), data: Default::default(), orig_desc: Default::default(),
+                desc_set: Default::default() }.into()
+        });
+
+    }
     #[test]
     fn desktop_drag_skips_drop_helper_only_on_desktop_list() {
         assert!(!should_use_drop_helper(true, true));
