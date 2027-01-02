@@ -217,6 +217,8 @@ pub(super) unsafe fn centred(owner: HWND, w: i32, h: i32) -> (i32, i32) {
 
 /// "Choose another app on this PC…": the window; what is picked in it runs after it closes. Modal: `h` is disabled meanwhile.
 pub(super) unsafe fn choose(h: HWND, file: &Path) {
+    // A second queued opening while this modal loop is active must not replace its thread-local state.
+    if CH.with_borrow(|c| c.is_some()) { return; }
     let first: Vec<App> = merge(vec![enum_handlers(file, ASSOC_FILTER_RECOMMENDED).into_iter().map(|(a, _)| a).collect()]);
     let inbox = Arc::new(Mutex::new(None));
     let (inst, class) = (GetModuleHandleW(ptr::null()), w("RxChooseApp"));

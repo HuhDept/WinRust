@@ -74,6 +74,36 @@ pub(crate) fn plan_shell_verb(is_lnk: bool, run_as_admin: bool) -> ShellVerbPlan
     if is_lnk && run_as_admin { ShellVerbPlan::LinkRunAs } else { ShellVerbPlan::OpenThenDefault }
 }
 
+/// Windows reports ERROR_NO_ASSOCIATION for unregistered extensions when the
+/// generic Unknown ProgID is excluded. Do not guess from the list of suggested
+/// handlers: they are available even if no default app is registered.
+fn no_registered_default(path: &Path) -> bool {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::UI::Shell::{AssocQueryStringW, ASSOCF_INIT_IGNOREUNKNOWN, ASSOCSTR_PROGID};
+    let ext: Vec<u16> = std::iter::once(b'.' as u16)
+        .chain(path.extension().into_iter().flat_map(|e| e.encode_wide()))
+        .chain(Some(0)).collect();
+    let mut len = 0;
+    let hr = unsafe {
+        AssocQueryStringW(ASSOCF_INIT_IGNOREUNKNOWN, ASSOCSTR_PROGID, ext.as_ptr(),
+            ptr::null(), ptr::null_mut(), &mut len)
+    };
+    hr == (0x8007_0000u32 | windows_sys::Win32::Foundation::ERROR_NO_ASSOCIATION) as i32
+}
+
+fn route_to_chooser(explorer_ready: bool, is_link: bool, existing_file: bool, missing_default: bool) -> bool {
+    !explorer_ready && !is_link && existing_file && missing_default
+}
+
+/// Before ShellExecute can start the native, empty picker (which is unusable
+/// when Explorer isn't the shell), route a genuinely unassociated file to our
+/// own chooser. Shortcuts and associated files retain normal shell semantics.
+pub(crate) fn needs_local_chooser(path: &Path, is_link: bool) -> bool {
+    let explorer_ready = winrust_common::settings::explorer_ready();
+    if explorer_ready || is_link || !path.is_file() { return false; }
+    route_to_chooser(explorer_ready, is_link, true, no_registered_default(path))
+}
+
 /// Flags for probing `"open"` before falling back to the default verb on a short-lived worker thread:
 /// `SEE_MASK_NOASYNC` waits for launch completion before the thread exits, and `SEE_MASK_FLAG_NO_UI`
 /// suppresses premature error or OpenWith UI when the file type only defines a default verb.
@@ -223,6 +253,26 @@ mod tests {
             link.cast::<IPersistFile>().unwrap().Save(PCWSTR(out.as_ptr()), true).unwrap();
         }
     }
+
+    #[test]
+    fn local_chooser_only_for_unassociated_regular_files_without_explorer() {
+        assert!(route_to_chooser(false, false, true, true));
+        assert!(!route_to_chooser(true, false, true, true));
+        assert!(!route_to_chooser(false, true, true, true));
+        assert!(!route_to_chooser(false, false, false, true));
+        assert!(!route_to_chooser(false, false, true, false));
+    }
+
+    #[test]
+    fn association_probe_does_not_confuse_suggested_handlers_with_default() {
+        let d = test_dir("assoc");
+        let file = d.join(format!("unknown.rrrxunknown{}", std::process::id()));
+        fs::write(&file, "").unwrap();
+        assert!(no_registered_default(&file));
+        assert!(!no_registered_default(Path::new("program.exe")));
+        fs::remove_dir_all(d).unwrap();
+    }
+
 
     #[test]
     fn a_declined_uac_prompt_is_not_asked_again() {
