@@ -293,7 +293,7 @@
 "rust_settings.display_system" = "Layar & Sistem"
 "rust_settings.system_controls" = "Kontrol sistem"
 "rust_settings.network_devices" = "Jaringan & perangkat"
-"rust_settings.auto_connect" = "auto connect"
+"rust_settings.auto_connect" = "Connect automatically"
 "rust_settings.recommended" = " (Direkomendasikan)"
 "rust_settings.not_connected_3" = "Tidak terhubung"
 "rust_settings.no_adapter" = "tidak ada adapter"
