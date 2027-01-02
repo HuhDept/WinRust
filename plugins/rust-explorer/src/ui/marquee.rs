@@ -79,9 +79,9 @@ pub(crate) unsafe fn grid_view(h: HWND) -> bool {
     ST.with(|c| c.try_borrow().ok().is_some_and(|s| !s.grouped_icons && s.thumbs && s.main_list == h))
 }
 
-/// The visible card of a detail row; the space around it is a margin.
+/// The visible card of a detail row; `0..CARD_LEFT` on the left is a marquee drag gutter.
 pub(crate) fn card_rect(item: RECT, right: i32) -> RECT {
-    rc(sc(CARD_X), item.top + sc(compact::cur().card_top), right - sc(CARD_X), item.bottom - sc(compact::cur().card_bottom))
+    rc(sc(CARD_LEFT), item.top + sc(compact::cur().card_top), right - sc(CARD_X), item.bottom - sc(compact::cur().card_bottom))
 }
 
 /// The visible card of a thumbnail grid item; the space around it is a margin.
@@ -101,7 +101,9 @@ pub(crate) unsafe fn point_on_row(h: HWND, cr: RECT, pt: POINT) -> bool {
     let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
     if SendMessageW(h, LVM_GETITEMRECT, i, &mut r as *mut _ as isize) == 0 { return false; }
     let card = card_rect(r, fitted::rows_right(h, cr.right));
-    pt.x >= card.left && pt.x < card.right && pt.y >= card.top && pt.y < card.bottom
+    // Cover the full vertical row pitch (`r.top..r.bottom`) inside the card's horizontal bounds so
+    // right-clicking the thin visual seam between adjacent rows never leaks through to the folder background menu.
+    pt.x >= card.left && pt.x < card.right && pt.y >= r.top && pt.y < r.bottom
 }
 
 /// True when the client point is on a thumbnail grid item card; the gaps between the cards are margins.
@@ -202,7 +204,7 @@ pub(crate) unsafe fn move_margin_drag(h: HWND, pt: POINT) {
             }
         }
     } else if n > 0 {
-        let (left, right) = (sc(CARD_X), fitted::rows_right(h, cr.right) - sc(CARD_X));
+        let (left, right) = (sc(CARD_LEFT), fitted::rows_right(h, cr.right) - sc(CARD_X));
         let x_hit = new_r.left < right && new_r.right > left;
         if x_hit {
             let row_h = sc(compact::cur().details_row_h).max(1);
@@ -327,6 +329,43 @@ mod tests {
             move_margin_drag(list, POINT { x: 0, y: top.top + sc(DETAILS_ROW_H) });
             assert_eq!(selected(), [7]);
             MARQUEE.with_borrow_mut(|m| *m = None);
+        }
+    }
+
+    #[test]
+    fn details_row_hit_keeps_left_marquee_gutter_and_covers_vertical_row_seam() {
+        let _spacing = compact::TESTING.lock().unwrap_or_else(|e| e.into_inner());
+        unsafe {
+            init_scale();
+            InitCommonControlsEx(&INITCOMMONCONTROLSEX { dwSize: size_of::<INITCOMMONCONTROLSEX>() as u32, dwICC: ICC_LISTVIEW_CLASSES });
+            let inst = windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(ptr::null());
+            let host = CreateWindowExW(0, w("STATIC").as_ptr(), ptr::null(), WS_POPUP, 0, 0, 400, 300, ptr::null_mut(), ptr::null_mut(), inst, ptr::null());
+            assert!(!host.is_null());
+            struct Window(HWND);
+            impl Drop for Window { fn drop(&mut self) { unsafe { DestroyWindow(self.0); } } }
+            let _host = Window(host);
+            let list = CreateWindowExW(0, w("SysListView32").as_ptr(), ptr::null(), WS_CHILD | LVS_REPORT | LVS_OWNERDATA, 0, 0, 380, 280, host, ptr::null_mut(), inst, ptr::null());
+            put(list, LVM_SETEXTENDEDLISTVIEWSTYLE, 0, LVS_EX_FULLROWSELECT as isize);
+            col(list, 0, "Name", 340);
+            row_height(list, true);
+            put(list, LVM_SETITEMCOUNT, 3, 0);
+            ST.with_borrow_mut(|s| {
+                s.main_list = list;
+                s.list = list;
+                s.thumbs = false;
+                s.rows = (0..3).map(|i| row(format!("file_{i}.mp4"), None)).collect();
+            });
+            let mut cr: RECT = std::mem::zeroed();
+            GetClientRect(list, &mut cr);
+            let mut r0 = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
+            assert_ne!(put(list, LVM_GETITEMRECT, 0, &mut r0 as *mut _ as isize), 0);
+            // Left gutter (0..CARD_LEFT) stays empty for effortless marquee drag.
+            assert!(!point_on_row(list, cr, POINT { x: sc(CARD_LEFT) / 2, y: (r0.top + r0.bottom) / 2 }));
+            // Inside the card hits the row, including the top/bottom visual card seam so right-clicks never leak to bg_menu.
+            assert!(point_on_row(list, cr, POINT { x: sc(CARD_LEFT) + 4, y: r0.top }));
+            assert!(point_on_row(list, cr, POINT { x: sc(CARD_LEFT) + 4, y: (r0.top + r0.bottom) / 2 }));
+            assert!(point_on_row(list, cr, POINT { x: sc(CARD_LEFT) + 4, y: r0.bottom - 1 }));
+            ST.with_borrow_mut(|s| { s.main_list = ptr::null_mut(); s.list = ptr::null_mut(); s.rows.clear(); });
         }
     }
 }

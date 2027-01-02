@@ -324,10 +324,11 @@ mod heading_tests {
             let at = |i: usize, dx: i32| {
                 let mut r = RECT { left: LVIR_BOUNDS as i32, ..std::mem::zeroed() };
                 SendMessageW(list, LVM_GETITEMRECT, i, &mut r as *mut _ as isize);
-                POINT { x: r.left + sc(22) + dx, y: (r.top + r.bottom) / 2 }
+                POINT { x: r.left + sc(CARD_LEFT + 16) + dx, y: (r.top + r.bottom) / 2 }
             };
             assert!(!checks::press(list, at(0, 0)), "switched off");
             checks::set(true);
+            assert!(!checks::press(list, at(0, -sc(28))), "inside the left marquee gutter");
             assert!(checks::press(list, at(0, 0)) && checks::press(list, at(1, 0)));
             assert_eq!(selected(), [true, true, false]);
             assert!(!checks::press(list, at(0, sc(60))) && !checks::press(list, at(2, 0)), "beside a box, and a group heading");
@@ -337,7 +338,7 @@ mod heading_tests {
             let hdr = SendMessageW(list, LVM_GETHEADER, 0, 0) as HWND;
             let mut r: RECT = std::mem::zeroed();
             SendMessageW(hdr, HDM_GETITEMRECT, 0, &mut r as *mut _ as isize);
-            let over = |dx: i32| POINT { x: r.left + sc(22) + dx, y: (r.top + r.bottom) / 2 };
+            let over = |dx: i32| POINT { x: r.left + sc(CARD_LEFT + 16) + dx, y: (r.top + r.bottom) / 2 };
             assert!(!checks::press_all(list, hdr, over(sc(60))) && !checks::all_marked(list), "beside the box");
             assert!(checks::press_all(list, hdr, over(0)) && checks::all_marked(list));
             assert_eq!(selected()[..2], [true, true]);

@@ -282,7 +282,7 @@ pub(crate) unsafe extern "system" fn list_sub(h: HWND, m: u32, wp: WPARAM, lp: L
                     SetBkMode(dc, TRANSPARENT as i32);
                     let all = if i == 0 { checks::all_box(r) } else { None };
                     if let Some(b) = all { checks::draw(dc, b, checks::all_marked(h)); }
-                    let left = all.map_or(r.left + sc(CELL_LEFT), |b| b.right + sc(8));
+                    let left = all.map_or(r.left + sc(if i == 0 { CARD_LEFT } else { CELL_LEFT }), |b| b.right + sc(8));
                     text(dc, &format!("{}{arrow}", wstr(buf.as_ptr())), rc(left, r.top, r.right - if i == 3 { size_inset() } else { sc(HEADER_RIGHT) }, r.bottom), if sorted { pal().text } else { pal().dim }, if i == 3 { DT_RIGHT } else { DT_LEFT });
                     SelectObject(dc, of);
                     CDRF_SKIPDEFAULT as isize

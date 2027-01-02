@@ -57,7 +57,7 @@ const PX: i32 = 16;
 
 /// The box of a details row that starts at `left`, on its card `pill`.
 pub(crate) fn row_box(left: i32, pill: RECT) -> RECT {
-    let (x, y) = (left + sc(14), (pill.top + pill.bottom - sc(PX)) / 2);
+    let (x, y) = (left + sc(CARD_LEFT + 8), (pill.top + pill.bottom - sc(PX)) / 2);
     rc(x, y, x + sc(PX), y + sc(PX))
 }
 

@@ -182,8 +182,8 @@ pub(super) unsafe fn picture(list: HWND, i: usize, cr: RECT, icon_size: Option<(
     icon_square(r, icon_size).filter(|&sq| rects_intersect(sq, cr))
 }
 
-/// Where a details row's icon starts, from the row's left edge: after its check box, if there are any.
-pub(crate) fn icon_x() -> i32 { sc(if checks::on() { 38 } else { 16 }) }
+/// Where a details row's icon starts, from the row's left edge: after the left marquee gutter (and check box if shown).
+pub(crate) fn icon_x() -> i32 { sc(if checks::on() { CARD_LEFT + 32 } else { CARD_LEFT + 10 }) }
 
 /// Draws the shortcut arrow over painted .lnk/.url rows and registered shell icon overlays over other rows.
 pub(crate) unsafe fn draw_link_arrows_for(list: HWND, dc: HDC, cr: RECT, clip: RECT, details: bool, items: &[usize]) {

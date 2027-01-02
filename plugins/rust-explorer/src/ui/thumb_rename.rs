@@ -4,7 +4,8 @@ use std::cell::{Cell};
 
 pub const ROW_H: i32 = 36;
 pub const DETAILS_ROW_H: i32 = 40; // details row pitch: the row card plus its top and bottom margins
-pub(crate) const CARD_X: i32 = 6; // margin on both sides of a details row card
+pub(crate) const CARD_X: i32 = 6; // right inset of a details row card from the last column
+pub(crate) const CARD_LEFT: i32 = 22; // left gutter of a details row card for effortless marquee drag
 pub(crate) const CARD_TOP: i32 = 6; // margin above each details row card, also under the header
 pub(crate) const CARD_BOTTOM: i32 = 2; // margin below each details row card (8 px between two cards)
 pub(crate) const GRID_GAP_X: i32 = 12; // extra margin between thumbnail grid cells
