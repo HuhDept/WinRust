@@ -10,7 +10,7 @@ use windows::{
 use super::{
     fileop::item,
     menu::{MenuTarget, show_target},
-    menu_util::{MenuChoice, MenuHandler, MenuMessages, command_verb_offset, hide_shell_open_location, hide_shell_pins, hide_shell_start_pins, insert_extra_items, insert_selection_extras, is_plain_command, query_shell_menu_range},
+    menu_util::{MenuChoice, MenuHandler, MenuMessages, command_verb_offset, find_verb_pos, hide_shell_open_location, hide_shell_pins, hide_shell_start_pins, insert_folder_bg_extras, insert_selection_extras, is_plain_command, query_shell_menu_range},
 };
 
 pub(super) mod new_menu_client;
@@ -99,7 +99,8 @@ impl ContextMenus {
         self.hide_pins(menu, extra.iter().any(|(id, _)| *id == crate::MENU_PIN));
         unsafe {
             if at_bottom {
-                insert_extra_items(menu, extra, true);
+                let has_shell_paste = find_verb_pos(&self.primary, menu, "paste").is_some();
+                insert_folder_bg_extras(menu, extra, has_shell_paste, crate::sh::can_paste(), crate::sh::can_paste_link() && !crate::in_zip());
             } else {
                 insert_selection_extras(&self.primary, menu, extra);
             }
@@ -538,6 +539,63 @@ mod tests {
         assert!(count > 0, "expected Windows folder background menu items, got {count}");
         assert_eq!(after_extra, count + 2, "expected separator + extra item appended at bottom");
         assert_eq!(last_id, crate::MENU_BG_FULL);
+    }
+
+    #[test]
+    fn folder_bg_paste_is_placed_at_top_when_shell_omits_it() {
+        use windows::Win32::UI::WindowsAndMessaging::{GetMenuState, MF_BYPOSITION, MF_GRAYED};
+        unsafe {
+            let menu = CreatePopupMenu().unwrap();
+            let existing = crate::w("Properties");
+            let _ = windows::Win32::UI::WindowsAndMessaging::AppendMenuW(
+                menu,
+                windows::Win32::UI::WindowsAndMessaging::MF_STRING,
+                1,
+                PCWSTR(existing.as_ptr()),
+            );
+            super::super::menu_util::insert_folder_bg_extras(
+                menu,
+                &[
+                    (crate::MENU_BG_PASTE, "Paste"),
+                    (crate::MENU_BG_PASTE_SHORTCUT, "Paste shortcut"),
+                    (crate::MENU_BG_FULL, "Full"),
+                ],
+                false,
+                true,
+                false,
+            );
+            // Paste (enabled), Paste shortcut (greyed), sep, Properties, sep, Full
+            assert_eq!(GetMenuItemCount(Some(menu)), 6);
+            assert_eq!(GetMenuItemID(menu, 0), crate::MENU_BG_PASTE);
+            assert_eq!(GetMenuState(menu, 0, MF_BYPOSITION) & MF_GRAYED.0, 0, "Paste must be enabled when clipboard has files");
+            assert_eq!(GetMenuItemID(menu, 1), crate::MENU_BG_PASTE_SHORTCUT);
+            assert_ne!(GetMenuState(menu, 1, MF_BYPOSITION) & MF_GRAYED.0, 0, "Paste shortcut must be greyed when unavailable");
+            assert_eq!(GetMenuItemID(menu, 5), crate::MENU_BG_FULL);
+            DestroyMenu(menu).unwrap();
+
+            // When Shell already provides a native Paste verb, custom Paste rows are omitted (no duplicate).
+            let menu2 = CreatePopupMenu().unwrap();
+            let _ = windows::Win32::UI::WindowsAndMessaging::AppendMenuW(
+                menu2,
+                windows::Win32::UI::WindowsAndMessaging::MF_STRING,
+                1,
+                PCWSTR(existing.as_ptr()),
+            );
+            super::super::menu_util::insert_folder_bg_extras(
+                menu2,
+                &[
+                    (crate::MENU_BG_PASTE, "Paste"),
+                    (crate::MENU_BG_PASTE_SHORTCUT, "Paste shortcut"),
+                    (crate::MENU_BG_FULL, "Full"),
+                ],
+                true,
+                true,
+                true,
+            );
+            assert_eq!(GetMenuItemCount(Some(menu2)), 3, "Properties + sep + Full");
+            assert_eq!(GetMenuItemID(menu2, 2), crate::MENU_BG_FULL);
+            DestroyMenu(menu2).unwrap();
+        }
     }
 
     #[test]

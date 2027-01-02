@@ -109,6 +109,11 @@ pub(crate) unsafe fn handle_list_key(h: HWND, vk: u32, mods: u32) -> bool {
         nav(h, true); // Esc closes the search, as in Explorer
         return true;
     }
+    if vk == 0x1B && mods == 0 && clipcue::has_cut() {
+        sh::clip_clear();
+        clipcue::clear();
+        return true; // Esc cancels a pending cut, restoring dimmed items like Explorer
+    }
     let (list, dir, paths) = selected();
     // Enter / Space / Left / Right on a date heading folds or unfolds its group
     let focus_hdr = ST.with_borrow(|st| {

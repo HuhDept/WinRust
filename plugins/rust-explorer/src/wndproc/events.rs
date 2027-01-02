@@ -158,6 +158,7 @@ pub(super) unsafe fn on_gesture(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRES
 
 pub(super) unsafe fn on_timer(h: HWND, wp: WPARAM) -> Option<LRESULT> {
     if wp == CLOSE_TIMER { finish_close(h); return Some(0); }
+    if wp == clipcue::RETRY_TIMER { clipcue::on_retry_timer(h); return Some(0); }
     if !desk() {
         match wp {
             9 => {

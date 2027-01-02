@@ -180,7 +180,7 @@ pub(super) fn shell_verb_is_read_only(verb: &str) -> bool {
         "open" | "openas" | "openwith" | "opennew" | "opencontaining" | "explore" | "find" |
         "properties" | "copy" | "cut" | "copyaspath" | "print" | "printto" | "preview" | "share" |
         "pintohome" | "unpinfromhome" | "pintostart" | "unpinfromstart" | "pin" | "unpin" |
-        "link" | "edit" | "play" | "browse" | "select" | "view" | "refresh" | "customize" | "tiles" | "window" |
+        "edit" | "play" | "browse" | "select" | "view" | "customize" | "tiles" | "window" |
         "display" | "personalize" | "nextdesktopbackground"
     )
 }
@@ -206,7 +206,7 @@ pub(super) unsafe extern "system" fn menu_host_proc(h: windows_sys::Win32::Found
 }
 
 /// Finds the menu position of a plain shell command matching `verb` (e.g. `"open"`, `"delete"`, `"properties"`).
-unsafe fn find_verb_pos(cm: &IContextMenu, menu: HMENU, target_verb: &str) -> Option<u32> {
+pub(super) unsafe fn find_verb_pos(cm: &IContextMenu, menu: HMENU, target_verb: &str) -> Option<u32> {
     unsafe {
         let count = GetMenuItemCount(Some(menu)).max(0) as u32;
         for pos in 0..count {
@@ -257,6 +257,39 @@ pub(super) unsafe fn insert_selection_extras<T: AsRef<str>>(cm: &IContextMenu, m
     }
 }
 
+/// Inserts custom folder-background extras: prepends `MENU_BG_PASTE` / `MENU_BG_PASTE_SHORTCUT` at the top
+/// (matching classic Windows Explorer, since `IShellFolder::CreateViewObject` omits view-owned Paste commands
+/// unless hosted by `CDefView`), and appends remaining items at the bottom.
+pub(super) unsafe fn insert_folder_bg_extras<T: AsRef<str>>(
+    menu: HMENU,
+    extra: &[(u32, T)],
+    has_shell_paste: bool,
+    can_paste: bool,
+    can_paste_link: bool,
+) {
+    if extra.is_empty() { return; }
+    let mut paste_items: Vec<(u32, &str, bool)> = Vec::new();
+    let mut bottom: Vec<(u32, &str)> = Vec::new();
+    for (id, text) in extra {
+        match *id {
+            crate::MENU_BG_PASTE if !has_shell_paste => paste_items.push((*id, text.as_ref(), can_paste)),
+            crate::MENU_BG_PASTE_SHORTCUT if !has_shell_paste => paste_items.push((*id, text.as_ref(), can_paste_link)),
+            crate::MENU_BG_PASTE | crate::MENU_BG_PASTE_SHORTCUT => {}
+            _ => bottom.push((*id, text.as_ref())),
+        }
+    }
+    unsafe {
+        if !paste_items.is_empty() {
+            let _ = InsertMenuW(menu, 0, MF_BYPOSITION | MF_SEPARATOR, 0, PCWSTR::null());
+            for (id, text, enabled) in paste_items.into_iter().rev() {
+                let t: Vec<u16> = text.encode_utf16().chain([0]).collect();
+                let flags = MF_BYPOSITION | MF_STRING | if enabled { MENU_ITEM_FLAGS(0) } else { MF_GRAYED };
+                let _ = InsertMenuW(menu, 0, flags, id as usize, PCWSTR(t.as_ptr()));
+            }
+        }
+        if !bottom.is_empty() { insert_extra_items(menu, &bottom, true); }
+    }
+}
 /// Adds custom WinRust entries to a Shell menu, either prepended at the top or appended at the bottom.
 pub(super) unsafe fn insert_extra_items<T: AsRef<str>>(menu: HMENU, extra: &[(u32, T)], at_bottom: bool) {
     if extra.is_empty() { return; }

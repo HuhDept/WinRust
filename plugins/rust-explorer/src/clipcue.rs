@@ -16,8 +16,13 @@ pub const CUT_INK: f32 = CUT_ALPHA as f32 / 255.0;
 /// Opacity of washing a native label toward its own painted background to leave `CUT_INK` of its text.
 pub const CUT_WASH_ALPHA: u8 = 255 - CUT_ALPHA;
 
+/// Timer ID used to re-read the clipboard when a clipboard manager transiently holds it open (`CLIPBRD_E_CANT_OPEN`).
+pub const RETRY_TIMER: usize = 25;
+const MAX_BUSY_RETRIES: u8 = 15;
+
 thread_local! {
     static CLIP: RefCell<(HashSet<String>, bool)> = RefCell::new((HashSet::new(), false)); // normalised paths, cut?
+    static BUSY_RETRIES: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
 }
 
 /// A path as it is compared: lower case, one kind of slash, no `\\?\` prefix and no trailing slash.
@@ -33,6 +38,8 @@ pub fn state(p: &Path) -> u8 {
 }
 
 pub fn any() -> bool { CLIP.with_borrow(|(set, _)| !set.is_empty()) }
+
+pub fn has_cut() -> bool { CLIP.with_borrow(|(set, cut)| *cut && !set.is_empty()) }
 
 /// Text colour for a row or label: a cut item fades into its own background, other items keep their colour.
 pub fn ink(fg: u32, bg: u32, clip: u8) -> u32 {
@@ -53,28 +60,95 @@ pub fn background_mode(samples: &[u32]) -> Option<u32> {
     (count * 2 > samples.len()).then_some(color)
 }
 
+unsafe fn repaint_list() {
+    let list = ST.with_borrow(|st| st.list);
+    if list.is_null() { return; }
+    if desk() { desk_alpha::request_render(list); } else { InvalidateRect(list, ptr::null(), 0); }
+}
+
+/// Applies a clipboard snapshot to `cur`. Returns `(visual_changed, should_retry)`:
+/// a transient `Busy` error keeps the existing cut/copy cue intact instead of wiping it.
+fn apply_clip_read(cur: &mut (HashSet<String>, bool), read: sh::ClipRead) -> (bool, bool) {
+    match read {
+        sh::ClipRead::Busy => (false, true),
+        sh::ClipRead::Empty => {
+            let changed = !cur.0.is_empty() || cur.1;
+            if changed { cur.0.clear(); cur.1 = false; }
+            (changed, false)
+        }
+        sh::ClipRead::Files(paths, cut) => {
+            let set: HashSet<String> = paths.iter().map(|p| key(p)).collect();
+            let changed = cur.0 != set || cur.1 != cut;
+            if changed { *cur = (set, cut); }
+            (changed, false)
+        }
+    }
+}
+
 /// Starts listening to the clipboard for this window.
 pub unsafe fn listen(h: HWND) {
     windows_sys::Win32::System::DataExchange::AddClipboardFormatListener(h);
-    refresh();
+    refresh(h);
 }
 
 /// The window closes and the program ends. Files it has put on the clipboard stay there, as in Explorer: until now the
 /// clipboard only had a pointer to them in this program.
 pub unsafe fn leave(h: HWND) {
+    KillTimer(h, RETRY_TIMER);
     windows_sys::Win32::System::DataExchange::RemoveClipboardFormatListener(h);
     let _ = sh::when_free(|| windows::Win32::System::Ole::OleFlushClipboard()); // does nothing if they are someone else's
 }
 
+/// Immediately mirrors a copy/cut initiated by this window so cut dimming appears even while a
+/// clipboard manager briefly locks the clipboard during `WM_CLIPBOARDUPDATE`.
+pub unsafe fn set_local(paths: &[PathBuf], cut: bool) {
+    BUSY_RETRIES.set(0);
+    let set: HashSet<String> = paths.iter().map(|p| key(p)).collect();
+    let changed = CLIP.with_borrow_mut(|c| {
+        if c.0 != set || c.1 != cut { *c = (set, cut); true } else { false }
+    });
+    if changed { repaint_list(); }
+}
+
+/// Clears the visual cue immediately (e.g. after pressing Esc to cancel a pending cut).
+pub unsafe fn clear() {
+    BUSY_RETRIES.set(0);
+    let changed = CLIP.with_borrow_mut(|c| {
+        let was = !c.0.is_empty() || c.1;
+        c.0.clear();
+        c.1 = false;
+        was
+    });
+    if changed { repaint_list(); }
+}
+
 /// Takes the files on the clipboard and repaints the list when the cue changed.
-pub unsafe fn refresh() {
-    let now = if windows_sys::Win32::System::DataExchange::IsClipboardFormatAvailable(15 /* CF_HDROP */) != 0 { sh::clip_get() } else { None };
-    let (set, cut) = now.map_or((HashSet::new(), false), |(paths, cut)| (paths.iter().map(|p| key(p)).collect(), cut));
-    let changed = CLIP.with_borrow_mut(|c| if *c != (set.clone(), cut) { *c = (set, cut); true } else { false });
-    if !changed { return; }
-    let list = ST.with_borrow(|st| st.list);
-    if list.is_null() { return; }
-    if desk() { desk_alpha::request_render(list); } else { InvalidateRect(list, ptr::null(), 0); }
+/// If another process (such as a clipboard history manager) holds the clipboard open, preserves the
+/// current cue and schedules a short retry timer instead of clearing the cut state.
+pub unsafe fn refresh(h: HWND) {
+    BUSY_RETRIES.set(0);
+    refresh_inner(h);
+}
+
+pub unsafe fn on_retry_timer(h: HWND) {
+    KillTimer(h, RETRY_TIMER);
+    refresh_inner(h);
+}
+
+unsafe fn refresh_inner(h: HWND) {
+    let read = sh::clip_read(3, 15);
+    let (changed, retry) = CLIP.with_borrow_mut(|c| apply_clip_read(c, read));
+    if retry {
+        let tries = BUSY_RETRIES.get();
+        if !h.is_null() && tries < MAX_BUSY_RETRIES {
+            BUSY_RETRIES.set(tries + 1);
+            SetTimer(h, RETRY_TIMER, 120, None);
+        }
+        return;
+    }
+    BUSY_RETRIES.set(0);
+    if !h.is_null() { KillTimer(h, RETRY_TIMER); }
+    if changed { repaint_list(); }
 }
 
 #[cfg(test)]
@@ -123,6 +197,26 @@ mod tests {
         assert_eq!(crate::ui::mix(sel_text, sel_bg, wash), ink(sel_text, sel_bg, CUT));
         assert_eq!(crate::ui::mix(sel_bg, sel_bg, wash), sel_bg);
         assert_eq!(CUT_ALPHA + CUT_WASH_ALPHA, 255);
+    }
+
+    #[test]
+    fn busy_clipboard_preserves_existing_cut_cue_and_requests_retry() {
+        let mut cur = (HashSet::new(), false);
+        let a = PathBuf::from(r"C:\clip\video.mp4");
+        assert_eq!(apply_clip_read(&mut cur, sh::ClipRead::Files(vec![a.clone()], true)), (true, false));
+        assert!(cur.1 && cur.0.contains(&key(&a)));
+
+        // Transient clipboard lock (e.g. Ditto reading on WM_CLIPBOARDUPDATE) must NOT wipe the cut cue.
+        assert_eq!(apply_clip_read(&mut cur, sh::ClipRead::Busy), (false, true));
+        assert!(cur.1 && cur.0.contains(&key(&a)), "cut cue must remain intact while clipboard is busy");
+
+        // Same files arriving later produces no redundant repaint.
+        assert_eq!(apply_clip_read(&mut cur, sh::ClipRead::Files(vec![a.clone()], true)), (false, false));
+
+        // Genuine empty/non-file clipboard clears the cue cleanly.
+        assert_eq!(apply_clip_read(&mut cur, sh::ClipRead::Empty), (true, false));
+        assert!(!cur.1 && cur.0.is_empty());
+        assert_eq!(apply_clip_read(&mut cur, sh::ClipRead::Empty), (false, false));
     }
 
     #[test]

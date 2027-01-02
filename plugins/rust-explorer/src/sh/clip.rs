@@ -90,17 +90,24 @@ pub fn clip_set(h: *mut c_void, paths: &[PathBuf], cut: bool) -> Result<()> {
     }
 }
 
-/// Runs `set` again for up to 0.2 s while another program has the clipboard open (a clipboard history reads every change):
-/// without that a copy was lost (#2816).
-pub fn when_free(mut set: impl FnMut() -> Result<()>) -> Result<()> {
+/// Retries `op` while another program (such as a clipboard manager) holds the clipboard open (`CLIPBRD_E_CANT_OPEN`).
+pub(super) fn when_free_with<T>(max_tries: u32, delay_ms: u64, mut op: impl FnMut() -> Result<T>) -> Result<T> {
     let mut tries = 0;
     loop {
-        match set() {
-            Err(e) if e.code() == CLIPBRD_E_CANT_OPEN && tries < 10 => tries += 1,
+        match op() {
+            Err(e) if e.code() == CLIPBRD_E_CANT_OPEN && tries < max_tries => tries += 1,
             r => return r,
         }
-        std::thread::sleep(std::time::Duration::from_millis(20));
+        if delay_ms > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(delay_ms));
+        }
     }
+}
+
+/// Runs `set` again for up to 0.5 s while another program has the clipboard open (a clipboard history reads every change):
+/// without that a copy/cut or flush was lost (#2816).
+pub fn when_free(set: impl FnMut() -> Result<()>) -> Result<()> {
+    when_free_with(25, 20, set)
 }
 
 pub(super) fn set_preference(data: &IDataObject, effect: u32) -> Result<()> {
@@ -157,16 +164,45 @@ pub fn can_paste_link() -> bool {
     unsafe { IsClipboardFormatAvailable(CF_HDROP.0 as u32).is_ok() }
 }
 
-pub fn clip_get() -> Option<(Vec<PathBuf>, bool)> {
+/// Result of inspecting the system clipboard for files (`CF_HDROP`).
+/// `Busy` distinguishes a transient `CLIPBRD_E_CANT_OPEN` lock (e.g. a clipboard history manager reading
+/// right after `WM_CLIPBOARDUPDATE`) from an actually empty or non-file clipboard.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ClipRead {
+    Files(Vec<PathBuf>, bool),
+    Empty,
+    Busy,
+}
+
+pub fn clip_read(max_tries: u32, delay_ms: u64) -> ClipRead {
     unsafe {
-        let o = OleGetClipboard().ok()?;
-        let paths = hdrop_paths(&o).ok().filter(|p| !p.is_empty())?;
-        let cut = preferred_drop_effect(&o).is_some_and(|v| v & DROPEFFECT_MOVE.0 != 0);
-        Some((paths, cut))
+        if IsClipboardFormatAvailable(CF_HDROP.0 as u32).is_err() {
+            return ClipRead::Empty;
+        }
+        let o = match when_free_with(max_tries, delay_ms, || OleGetClipboard()) {
+            Ok(o) => o,
+            Err(e) if e.code() == CLIPBRD_E_CANT_OPEN => return ClipRead::Busy,
+            Err(_) => return ClipRead::Empty,
+        };
+        match hdrop_paths(&o) {
+            Ok(paths) if !paths.is_empty() => {
+                let cut = preferred_drop_effect(&o).is_some_and(|v| v & DROPEFFECT_MOVE.0 != 0);
+                ClipRead::Files(paths, cut)
+            }
+            Err(e) if e.code() == CLIPBRD_E_CANT_OPEN => ClipRead::Busy,
+            _ => ClipRead::Empty,
+        }
     }
 }
 
-pub fn clip_clear() { unsafe { let _ = OleSetClipboard(None); } }
+pub fn clip_get() -> Option<(Vec<PathBuf>, bool)> {
+    match clip_read(20, 20) {
+        ClipRead::Files(paths, cut) => Some((paths, cut)),
+        ClipRead::Empty | ClipRead::Busy => None,
+    }
+}
+
+pub fn clip_clear() { unsafe { let _ = when_free(|| OleSetClipboard(None)); } }
 
 /// Plain text on the clipboard ("Copy as path").
 pub fn clip_text(h: *mut c_void, text: &str) -> Result<()> {
@@ -344,7 +380,7 @@ mod tests {
     fn a_busy_clipboard_is_tried_again_and_other_errors_are_not() {
         let run = |busy: u32, last: Result<()>| {
             let mut calls = 0;
-            let r = when_free(|| { calls += 1; if calls <= busy { Err(CLIPBRD_E_CANT_OPEN.into()) } else { last.clone() } });
+            let r = when_free_with(10, 0, || { calls += 1; if calls <= busy { Err(CLIPBRD_E_CANT_OPEN.into()) } else { last.clone() } });
             (calls, r.map_err(|e| e.code()))
         };
         assert_eq!(run(2, Ok(())), (3, Ok(())));

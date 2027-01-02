@@ -59,8 +59,12 @@ pub(crate) fn drag_taken_by_job(h: HWND, paths: &[PathBuf]) -> bool {
 /// Copy / Cut of `paths`, things in an archive too.
 pub(crate) fn copy_paths(h: HWND, paths: &[PathBuf], cut: bool) {
     if taken_by_job(h, paths, false) { return; }
+    let do_cut = cut && !in_zip();
     match real_paths(paths) {
-        Ok(p) => if let Err(e) = sh::clip_set(h, &p, cut && !in_zip()) { warn(h, &e.message()) },
+        Ok(p) => match sh::clip_set(h, &p, do_cut) {
+            Ok(()) => unsafe { clipcue::set_local(&p, do_cut); },
+            Err(e) => warn(h, &e.message()),
+        },
         Err(e) => warn(h, &e),
     }
 }
@@ -90,5 +94,10 @@ pub(crate) fn real_paths(paths: &[PathBuf]) -> Result<Vec<PathBuf>, String> {
 
 /// Such a job is done: the file opens, or the files are on the clipboard.
 pub(crate) fn taken(h: HWND, mut files: Vec<PathBuf>, open: bool) {
-    if open { unsafe { activate(h, files.remove(0), false) } } else if let Err(e) = sh::clip_set(h, &files, false) { warn(h, &e.message()) }
+    if open { unsafe { activate(h, files.remove(0), false) } } else {
+        match sh::clip_set(h, &files, false) {
+            Ok(()) => unsafe { clipcue::set_local(&files, false); },
+            Err(e) => warn(h, &e.message()),
+        }
+    }
 }
