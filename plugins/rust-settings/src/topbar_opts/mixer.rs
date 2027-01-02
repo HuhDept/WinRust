@@ -3,7 +3,7 @@
 use super::{appdata_dir, reload_topbar, sections::{ch_h, sw_h}};
 use crate::*;
 use std::path::Path;
-use winrust_common::audio::{Endpoint, EndpointState, endpoints, hidden, name};
+use winrust_common::audio::{Endpoint, EndpointState, endpoints, hidden, name, parts::{self, Part}};
 
 /// 0 = the row that leads to the Output tab, 1 = the outputs, 2 = the inputs too.
 pub(super) const FIRST_PAGE_FILE: &str = "topbar-mixer-outputs.txt";
@@ -64,6 +64,8 @@ pub(super) fn rows() -> Vec<Row> {
     let [outputs, inputs] = [false, true].map(|mic| offered(endpoints(mic).unwrap_or_default()));
     let mut rows = vec![
         ch_h::<44>(tr!("rust_settings.mixer_first_page"), tr!("rust_settings.mixer_first_page_hint")),
+        ch_h::<45>(tr!("rust_settings.mixer_order"), tr!("rust_settings.mixer_order_hint")),
+        sw_h::<129>(tr!("rust_settings.mixer_short_names"), tr!("rust_settings.mixer_short_names_hint")),
         sw_h::<128>(tr!("rust_settings.mixer_show_hidden"), tr!("rust_settings.mixer_show_hidden_hint")),
     ];
     device_rows(tr!("rust_settings.mixer_output_devices"), &outputs, &mut rows);
@@ -83,6 +85,27 @@ pub(crate) fn sound_rows(bar: bool) -> Vec<Row> {
 pub(super) fn first_page_names() -> Vec<String> {
     vec![tr!("rust_settings.mixer_compact").into(), tr!("rust_settings.mixer_outputs").into(), tr!("rust_settings.mixer_outputs_and_inputs").into()]
 }
+
+/// The orders of the first page's parts that `first_page` has a use for, as they are written to the file, and the place of `n`.
+fn orders(first_page: u32, n: u32) -> (Vec<(u32, String)>, usize) {
+    let (list, at) = parts::offered(first_page >= 2, n);
+    let name = |p: &Part| match p {
+        Part::Outputs => tr!("rust_settings.mixer_outputs"),
+        Part::Inputs => tr!("rust_settings.mixer_inputs"),
+        Part::Apps => tr!("rust_settings.mixer_apps"),
+    };
+    (list.iter().map(|(n, parts)| (*n, parts.iter().map(name).collect::<Vec<_>>().join(" → "))).collect(), at)
+}
+
+fn orders_now() -> (Vec<(u32, String)>, usize) { orders(super::read_opt(FIRST_PAGE_FILE), super::read_opt(parts::FILE)) }
+
+pub(super) fn order_names() -> (Vec<String>, Option<usize>) {
+    let (list, at) = orders_now();
+    (list.into_iter().map(|o| o.1).collect(), Some(at))
+}
+
+/// The number for the file of the order at place `i` of the list.
+pub(super) fn order_value(i: usize) -> u32 { orders_now().0.get(i).map_or(0, |o| o.0) }
 
 /// The list of a device's row: shown, hidden, and the way to another name.
 pub(crate) fn choices(k: u64) -> Option<(Vec<String>, Option<usize>)> {
@@ -160,6 +183,15 @@ mod tests {
         assert!(matches!(&sound[0], Row::Header(h) if h == tr!("rust_settings.mixer")));
         let labels = |l: &[Row]| l.iter().map(|r| find::label(r).unwrap().to_string()).collect::<Vec<_>>();
         assert_eq!(labels(&sound[1..]), labels(&card));
+    }
+
+    #[test]
+    fn the_orders_follow_what_the_first_page_lists() {
+        let names = |page, n| { let (list, at) = orders(page, n); (list.len(), list[at].1.clone(), list[at].0) };
+        let [outputs, inputs, apps] = [tr!("rust_settings.mixer_outputs"), tr!("rust_settings.mixer_inputs"), tr!("rust_settings.mixer_apps")];
+        assert_eq!(names(0, 0), (2, format!("{outputs} → {apps}"), 0));
+        assert_eq!(names(1, 5), (2, format!("{apps} → {outputs}"), 3));
+        assert_eq!(names(2, 5), (6, format!("{apps} → {inputs} → {outputs}"), 5));
     }
 
     #[test]

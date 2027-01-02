@@ -89,6 +89,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     (125, "topbar-show-desktop-button.txt", false), // show-desktop strip on styles without Win7's own
     (126, "topbar-start-win7.txt", false), // 1: Start uses the two-column Windows 7 layout in any style (#5349)
     (128, "topbar-mixer-show-hidden.txt", false), // 1: the volume mixer lists the devices hidden from it, gray
+    (129, "topbar-mixer-short-names.txt", false), // 1: and names devices without their hardware: "Headphones", not "Headphones (A20 X)"
 ];
 fn appdata_dir() -> Option<PathBuf> { std::env::var_os("APPDATA").map(PathBuf::from) }
 fn read_opt_in(dir: &std::path::Path, name: &str) -> Option<u32> {

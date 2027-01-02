@@ -9,6 +9,8 @@ const PROPERTIES: u8 = CTX_SOUND + 1;
 const HIDE: u8 = CTX_SOUND + 2;
 const SHOW: u8 = CTX_SOUND + 3;
 const REVEAL: u8 = CTX_SOUND + 4;
+const OUTPUTS: u8 = CTX_SOUND + 5;
+const INPUTS: u8 = CTX_SOUND + 6;
 
 fn at_row(x: i32, y: i32) -> Option<Endpoint> {
     if !matches!(PAGE.get(), Page::Output | Page::Input) { return None; }
@@ -22,7 +24,7 @@ fn at_row(x: i32, y: i32) -> Option<Endpoint> {
     }))
 }
 
-/// The device under the pointer: a row of the page, or one of the devices listed above the tabs.
+/// The device under the pointer: a row of the page, or one of the devices the first page lists.
 fn at(x: i32, y: i32) -> Option<Endpoint> {
     at_row(x, y).or_else(|| {
         let key = mixer_rects().into_iter().find_map(|(rc, a)| match a {
@@ -40,6 +42,8 @@ pub(in crate::fly) fn glyph(item: u8) -> Option<&'static str> {
         PROPERTIES => "\u{E946}",
         HIDE => "\u{ED1A}",
         SHOW => "\u{E7B3}",
+        OUTPUTS => "\u{E7F5}",
+        INPUTS => "\u{E720}",
         REVEAL => if hidden::revealed() { "\u{ED1A}" } else { "\u{E7B3}" },
         _ => return None,
     })
@@ -66,11 +70,17 @@ fn hidden_here() -> usize {
 /// The menu for the device with this ID, or for the panel beside the devices ("").
 pub(in crate::fly) fn items(id: &str) -> Vec<(String, u8)> {
     let mut v: Vec<(String, u8)> = Vec::new();
-    if let Some(d) = device(id) {
+    let dev = device(id);
+    if let Some(d) = &dev {
         v.push((labels::rename().into(), RENAME));
-        if hidden::is(&d) { v.push((labels::show().into(), SHOW)); }
+        if hidden::is(d) { v.push((labels::show().into(), SHOW)); }
         else if !d.default { v.push((labels::hide().into(), HIDE)); } // the device in use is always listed
         v.push((labels::properties().into(), PROPERTIES));
+    }
+    // devices without a tab: the whole list, where they are switched off and on
+    let input = dev.map(|d| LAST.with_borrow(|l| l[1].iter().any(|o| o.id == d.id)));
+    for (page, is_input, label, item) in [(Page::Output, false, labels::all_outputs(), OUTPUTS), (Page::Input, true, labels::all_inputs(), INPUTS)] {
+        if input.is_none_or(|i| i == is_input) && PAGE.get() != page && parts::untabbed(page) { v.push((label.into(), item)); }
     }
     let n = hidden_here();
     if n > 0 { v.push((if hidden::revealed() { labels::leave_hidden_out().into() } else { labels::show_hidden(n) }, REVEAL)); }
@@ -111,6 +121,7 @@ pub(super) unsafe fn run(item: u8) {
     let Some((id, _, x, y, _)) = CTX.take() else { return };
     let Some(what) = items(&id).get(item as usize).map(|i| i.1) else { return };
     OVER.set(None);
+    if matches!(what, OUTPUTS | INPUTS) { return devices::switch(if what == INPUTS { Page::Input } else { Page::Output }); }
     if matches!(what, HIDE | SHOW | REVEAL) {
         if what == REVEAL { hidden::reveal(); } else { hidden::set(&id, what == HIDE); }
         return devices::relist();

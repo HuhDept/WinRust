@@ -3,6 +3,7 @@
 pub mod app_out;
 pub mod hidden;
 pub mod name;
+pub mod parts;
 use std::ffi::c_void;
 use windows::{
     Win32::{

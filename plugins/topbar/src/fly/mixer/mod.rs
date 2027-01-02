@@ -10,14 +10,17 @@ pub(in crate::fly) mod first;
 pub(in crate::fly) mod labels;
 mod layout;
 mod meta;
+pub(in crate::fly) mod names;
+pub(in crate::fly) mod parts;
 mod writer;
 
 pub(in crate::fly) use audio::MixerApp;
 pub(in crate::fly) use layout::{
-    APPS_LABEL_TOP, MASTER_CARD_H, MASTER_OUT_H, MASTER_TOP,
-    app_row_y, apps_card_top, app_slide_rect, clamp_scroll, current_metrics, mixer_rects, mixer_size,
+    MASTER_CARD_H, MASTER_OUT_H,
+    app_row_y, app_slide_rect, clamp_scroll, current_metrics, mixer_rects, mixer_size,
     scrollbar_thumb,
 };
+pub(in crate::fly) use parts::apps_card_top;
 pub(crate) use ahead::prefetch;
 pub(in crate::fly) use meta::{sound_settings_label, title};
 

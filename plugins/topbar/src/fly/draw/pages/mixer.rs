@@ -2,8 +2,8 @@
 
 use super::*;
 use crate::fly::mixer::{
-    devices::{self, Change, Page}, hidden, labels,
-    APPS_LABEL_TOP, MASTER_CARD_H, MASTER_OUT_H, MASTER_TOP,
+    devices::{self, Change, Page}, hidden, labels, names, parts,
+    MASTER_CARD_H, MASTER_OUT_H,
     MIXER_APPS, MIXER_BACK, MIXER_READY, MIXER_SCROLL, app_row_y, apps_card_top, clamp_scroll, current_metrics, first,
     icon_for, scrollbar_thumb, sound_settings_label, title,
 };
@@ -57,7 +57,10 @@ pub(in crate::fly::draw) unsafe fn paint_mixer(
             let name = apps.iter().find(|a| a.id == id).map_or("", |a| a.name.as_str());
             text(dc, &format!("{} · {name}", labels::output()), heading, pal().text, DT_LEFT | DT_END_ELLIPSIS);
         });
-    } else { text(dc, title(), heading, pal().text, DT_LEFT | DT_END_ELLIPSIS); }
+    } else {
+        let name = if !parts::untabbed(page) { title() } else if page == Page::Input { labels::input() } else { labels::output() };
+        text(dc, name, heading, pal().text, DT_LEFT | DT_END_ELLIPSIS);
+    }
     if has_back {
         let back_rc = r(w - 46, 13, w - 14, 45);
         g(Act::MixerBack, back_rc, pal().bg, mix(pal().bg, pal().text, 0.08), sc(32));
@@ -66,11 +69,11 @@ pub(in crate::fly::draw) unsafe fn paint_mixer(
     }
 
     // Master output card: active output device selector + master volume slider.
-    let lists = first::listed();
-    let (extra, above) = first::heights(&lists);
-    draw_card(r(16, MASTER_TOP, w - 16, MASTER_TOP + MASTER_CARD_H + extra), sc(20));
-    if above > extra { draw_card(r(16, APPS_LABEL_TOP + extra, w - 16, APPS_LABEL_TOP + above - first::GAP), sc(20)); }
-    for (dev, icon) in lists[0].iter().map(|d| (d, "\u{E7F5}")).chain(lists[1].iter().map(|d| (d, "\u{E720}"))) {
+    let at = parts::now();
+    let (extra, inputs_h) = (first::extra(&at.lists[0]), first::inputs_h(&at.lists[1]));
+    draw_card(r(16, at.outputs, w - 16, at.outputs + MASTER_CARD_H + extra), sc(20));
+    if inputs_h > 0 { draw_card(r(16, at.inputs, w - 16, at.inputs + inputs_h), sc(20)); }
+    for (dev, list, icon) in at.lists.iter().zip(["\u{E7F5}", "\u{E720}"]).flat_map(|(l, icon)| l.iter().map(move |d| (d, l, icon))) {
         let action = Act::MixerDevice(devices::key(dev));
         let Some(&(row, _)) = rs.iter().find(|(_, a)| *a == action) else { continue };
         g(action, row, card, mix(card, pal().text, 0.08), sc(12));
@@ -79,7 +82,7 @@ pub(in crate::fly::draw) unsafe fn paint_mixer(
         crate::status::themes::control(dc, symbol, RECT { right: row.left + sc(30), ..row }, ink, DT_CENTER);
         SelectObject(dc, if dev.default { f_semi } else { f_txt });
         let ink = if hidden::is(dev) { pal().dim } else { pal().text };
-        text(dc, &dev.name, RECT { left: row.left + sc(32), right: row.right - sc(8), ..row }, ink, DT_LEFT | DT_END_ELLIPSIS);
+        text(dc, names::in_list(dev, list), RECT { left: row.left + sc(32), right: row.right - sc(8), ..row }, ink, DT_LEFT | DT_END_ELLIPSIS);
     }
     if let Some(&(row, _)) = rs.iter().find(|(_, a)| *a == Act::MixerOutputs) {
         g(Act::MixerOutputs, row, card, mix(card, pal().text, 0.08), sc(12));
@@ -87,13 +90,13 @@ pub(in crate::fly::draw) unsafe fn paint_mixer(
         crate::status::themes::control(dc, "\u{E7F5}", RECT { right: row.left + sc(30), ..row }, icon_dim, DT_CENTER);
         SelectObject(dc, f_txt);
         OUTPUT_NAME.with_borrow(|name| {
-            let label = if name.is_empty() { output_title() } else { name.as_str() };
+            let label = if name.is_empty() { output_title() } else { names::alone(name) };
             text(dc, label, RECT { left: row.left + sc(32), right: row.right - sc(30), ..row }, pal().text, DT_LEFT | DT_END_ELLIPSIS);
         });
         SelectObject(dc, f_gs);
         crate::status::themes::control(dc, "\u{E76C}", RECT { left: row.right - sc(30), ..row }, pal().dim, DT_CENTER);
     }
-    let sep_y = MASTER_TOP + 4 + extra + MASTER_OUT_H + 1;
+    let sep_y = at.outputs + 4 + extra + MASTER_OUT_H + 1;
     fill(dc, r(26, sep_y, w - 26, sep_y + 1), line_col, 0);
 
     let (vol, muted) = VOL.get();
@@ -115,14 +118,16 @@ pub(in crate::fly::draw) unsafe fn paint_mixer(
     let m = current_metrics();
     let scroll = clamp_scroll(MIXER_SCROLL.get(), m.max_scroll);
     if m.apps_h > 0 {
-        for (tab, label) in [(Page::Apps, labels::apps()), (Page::Output, labels::output()), (Page::Input, labels::input())] {
+        for &tab in &at.tabs {
+            let label = match tab { Page::Output => labels::output(), Page::Input => labels::input(), _ => labels::apps() };
             let action = Act::MixerPage(tab);
             let Some(&(rc, _)) = rs.iter().find(|(_, a)| *a == action) else { continue };
             let selected = tab == page || (page.route() && tab == Page::Apps);
             if selected {
                 if glass { crate::mac::wash(dc, rc, 0.16, sc(8)); }
                 else { fill(dc, rc, mix(pal().bg, pal().accent, 0.14), sc(14)); }
-                fill(dc, RECT { left: rc.left + sc(42), right: rc.right - sc(42), top: rc.bottom - sc(3), bottom: rc.bottom }, pal().accent, sc(3));
+                let middle = (rc.left + rc.right) / 2;
+                fill(dc, RECT { left: middle - sc(12), right: middle + sc(12), top: rc.bottom - sc(3), bottom: rc.bottom }, pal().accent, sc(3));
             } else {
                 g(action, rc, pal().bg, mix(pal().bg, pal().text, 0.07), sc(14));
             }
@@ -269,7 +274,7 @@ unsafe fn paint_devices(dc: HDC, page: Page, right: i32, scroll: i32, bottom: i3
             };
             SelectObject(dc, name);
             let label = if status.is_empty() { r(54, t, end - 4, b) } else { r(54, t + 8, end - 4, t + 30) };
-            text(dc, &dev.name, label, if active { pal().text } else { pal().dim }, DT_LEFT | DT_END_ELLIPSIS);
+            text(dc, names::in_list(dev, &s.rows), label, if active { pal().text } else { pal().dim }, DT_LEFT | DT_END_ELLIPSIS);
             SelectObject(dc, small);
             text(dc, status, r(54, t + 30, end - 4, b - 8), if active { pal().accent } else { pal().dim }, DT_LEFT | DT_END_ELLIPSIS);
             if let Some(change) = button {

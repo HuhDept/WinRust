@@ -1,16 +1,14 @@
-//! What the first page lists above the apps (topbar-mixer-outputs.txt): devices to switch to with one click. The outputs
-//! take the place of the row that leads to their tab, on the card with the main volume; the inputs have a card under it.
+//! What the first page lists beside the apps (topbar-mixer-outputs.txt): devices to switch to with one click. The outputs
+//! take the place of the row that leads to their tab, on the card with the main volume; the inputs have a card of their own.
 use super::*;
 use devices::{LAST, Page};
 use winrust_common::audio::{Endpoint, EndpointState};
 
-/// More than these are on their tab; the device in use is always the first.
+/// More than these are on their page; the device in use is always the first.
 const MOST: usize = 6;
 /// Above and below the inputs on their card.
-pub(in crate::fly) const INPUTS_PAD: i32 = 4;
-/// Between their card and the tabs.
-pub(in crate::fly) const GAP: i32 = 10;
-const INPUTS_FRAME: i32 = INPUTS_PAD * 2 + GAP;
+pub(super) const INPUTS_PAD: i32 = 4;
+const INPUTS_FRAME: i32 = INPUTS_PAD * 2 + parts::GAP;
 
 /// Whether the outputs and the inputs are listed.
 pub(super) fn lists() -> [bool; 2] {
@@ -41,7 +39,7 @@ fn fitting(known: &[Vec<Endpoint>; 2], [outputs, inputs]: [bool; 2], room: i32) 
 }
 
 /// How much taller the first card is than with the single row.
-fn extra(outputs: &[Endpoint]) -> i32 {
+pub(in crate::fly) fn extra(outputs: &[Endpoint]) -> i32 {
     (outputs.len() as i32 - 1).max(0) * MASTER_OUT_H
 }
 
@@ -50,14 +48,9 @@ pub(in crate::fly) fn listed() -> [Vec<Endpoint>; 2] {
     LAST.with_borrow(|l| fitting(l, lists(), layout::available_logical_h()))
 }
 
-/// The heights the lists add: to the first card, and with the inputs' card to everything above the apps.
-pub(in crate::fly) fn heights([outputs, inputs]: &[Vec<Endpoint>; 2]) -> (i32, i32) {
-    let card = if inputs.is_empty() { 0 } else { INPUTS_FRAME + inputs.len() as i32 * MASTER_OUT_H };
-    (extra(outputs), extra(outputs) + card)
-}
-
-pub(super) fn above_h() -> i32 {
-    heights(&listed()).1
+/// The height of the inputs' card, 0 without one.
+pub(in crate::fly) fn inputs_h(inputs: &[Endpoint]) -> i32 {
+    if inputs.is_empty() { 0 } else { INPUTS_PAD * 2 + inputs.len() as i32 * MASTER_OUT_H }
 }
 
 pub(super) fn choose(id: u64) {
@@ -108,28 +101,51 @@ mod tests {
             return;
         }
         let set = |mode| crate::options::opt_vals()[Opt::MixerOutputs as usize].store(mode, Relaxed);
+        let order = |n| crate::options::opt_vals()[Opt::MixerOrder as usize].store(n, Relaxed);
+        let tabs = || mixer_rects().into_iter().filter_map(|(_, a)| match a { Act::MixerPage(p) if !p.route() => Some(p), _ => None }).collect::<Vec<_>>();
         let size = || (mixer_size().1, app_row_y(0, 0).0);
         let compact = size();
         let taller = |by: i32| (compact.0 + by, compact.1 + by);
         LAST.with_borrow_mut(|l| *l = known(4)); // three that can be chosen
         assert_eq!(size(), compact); // off by default
         assert!(mixer_rects().iter().any(|(_, a)| *a == Act::MixerOutputs));
+        assert_eq!(tabs(), [Page::Apps, Page::Output, Page::Input]);
         set(1);
         assert_eq!(size(), taller(2 * MASTER_OUT_H));
+        assert_eq!(tabs(), [Page::Apps, Page::Input]); // the listed ones need no tab
+        assert_eq!(context::items("").len(), 1); // their whole list is in the right-click menu
         set(2);
-        assert_eq!(size(), taller(5 * MASTER_OUT_H + INPUTS_FRAME));
+        assert!(tabs().is_empty());
+        assert_eq!(context::items("").len(), 2);
+        assert_eq!(size(), taller(5 * MASTER_OUT_H + INPUTS_FRAME - parts::TABS_H));
         let rs = mixer_rects();
         assert!(!rs.iter().any(|(_, a)| *a == Act::MixerOutputs));
         let at = |want: Act| rs.iter().find(|(_, a)| *a == want).unwrap().0;
         let row = |name, i| at(Act::MixerDevice(devices::key(&dev(name, i, Active))));
-        // from the top: the outputs, the volume, the inputs, the tabs
-        let order = [row("out", 0), row("out", 2), row("out", 3), at(Act::VolSlide), row("in", 0), row("in", 2), row("in", 3),
-            at(Act::MixerPage(Page::Apps))];
-        assert!(order.windows(2).all(|w| w[0].bottom <= w[1].top));
+        // from the top: the outputs, the volume, the inputs
+        let rows = [row("out", 0), row("out", 2), row("out", 3), at(Act::VolSlide), row("in", 0), row("in", 2), row("in", 3)];
+        assert!(rows.windows(2).all(|w| w[0].bottom <= w[1].top));
+        assert!(rows[6].bottom <= sc(apps_card_top()));
+        for n in 0..6 { // every order: the same size, and the parts stand one under another
+            order(n);
+            assert_eq!(size().0, compact.0 + 5 * MASTER_OUT_H + INPUTS_FRAME - parts::TABS_H);
+            let (at, apps_h) = (parts::now(), current_metrics().apps_h);
+            let mut cards = [(at.outputs, MASTER_CARD_H + extra(&at.lists[0])), (at.inputs, inputs_h(&at.lists[1])), (at.tabs_top, apps_h)];
+            cards.sort();
+            assert_eq!(cards[0].0, layout::MASTER_TOP);
+            assert!(cards.windows(2).all(|w| w[0].0 + w[0].1 + parts::GAP == w[1].0), "{n}: {cards:?}");
+            assert_eq!(cards[2].0 + cards[2].1 + layout::FOOT_GAP + layout::FOOT_H, size().0);
+        }
+        order(3); // the apps on top, and the tabs with them
+        set(1);
+        let (rs, tab) = (mixer_rects(), |rs: &[(RECT, Act)]| rs.iter().find(|(_, a)| *a == Act::MixerPage(Page::Apps)).unwrap().0);
+        assert!(tab(&rs).top == sc(layout::MASTER_TOP) && rs.iter().find(|(_, a)| *a == Act::VolSlide).unwrap().0.top > sc(apps_card_top()));
+        order(0);
+        set(2);
         LAST.with_borrow_mut(|l| l[1].clear()); // no microphone: no card
-        assert_eq!(size(), taller(2 * MASTER_OUT_H));
+        assert_eq!(size(), taller(2 * MASTER_OUT_H - parts::TABS_H));
         LAST.with_borrow_mut(|l| l[0].clear()); // not read yet: the single row
         assert!(mixer_rects().iter().any(|(_, a)| *a == Act::MixerOutputs));
-        assert_eq!(size(), compact);
+        assert_eq!(size(), taller(-parts::TABS_H));
     }
 }

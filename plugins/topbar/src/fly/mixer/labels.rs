@@ -76,6 +76,14 @@ pub(super) fn leave_hidden_out() -> &'static str {
     tr!("topbar.mixer_leave_hidden_devices_out")
 }
 
+pub(super) fn all_outputs() -> &'static str {
+    tr!("topbar.mixer_all_outputs")
+}
+
+pub(super) fn all_inputs() -> &'static str {
+    tr!("topbar.mixer_all_inputs")
+}
+
 pub(super) fn rename() -> &'static str {
     tr!("topbar.rename")
 }
