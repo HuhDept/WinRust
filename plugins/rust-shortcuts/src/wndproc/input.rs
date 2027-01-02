@@ -1,15 +1,15 @@
 use super::actions::{
-    apply_shortcut, pick_list, picked_row, record_key, reset_caret_blink, set_search_focus,
+    apply_shortcut, pick_list, picked_row, record_key,
     show_row_menu, start_recording, stop_recording,
 };
-use crate::APP;
+use super::search::{self, set_search_focus};
+use crate::{APP, ROW_H, FORM_PAD, ui};
 use crate::rows::*;
 use crate::state::*;
 use std::{mem::zeroed, ptr::null};
 use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM},
     Graphics::Gdi::InvalidateRect,
-    System::{DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard}, Memory::{GlobalLock, GlobalSize, GlobalUnlock}},
     UI::{Input::KeyboardAndMouse::*, WindowsAndMessaging::*},
 };
 use winrust_common::shortcuts as sc;
@@ -20,10 +20,28 @@ pub(super) unsafe fn on_lbutton_up(hwnd: HWND, lp: LPARAM) -> LRESULT {
             GetClientRect(hwnd, &mut rc);
             let h = APP.with_borrow_mut(|a| {
                 a.row = None;
+                a.focus = None;
                 let s = a.dpi as f64 / 96.0;
                 hit_test(a, (rc.right as f64 / s).round() as i32, (rc.bottom as f64 / s).round() as i32, (x as f64 / s).round() as i32, (y as f64 / s).round() as i32)
             });
+            activate(hwnd, h);
+            0
+}
+
+unsafe fn activate(hwnd: HWND, h: Option<Hit>) {
+            if !matches!(h,Some(Hit::ResetScope)) {
+                APP.with_borrow_mut(|a| { a.armed_reset = false; a.status = None; });
+            }
             match h {
+                Some(Hit::Clear) => {
+                    stop_recording();
+                    APP.with_borrow_mut(|a| { a.query.clear(); a.scroll = 0; });
+                    set_search_focus(hwnd,true);
+                }
+                Some(Hit::CancelReset) => {
+                    APP.with_borrow_mut(|a| a.focus = None);
+                    InvalidateRect(hwnd,null(),0);
+                }
                 Some(Hit::Search) => {
                     stop_recording();
                     APP.with_borrow_mut(|a| a.armed_reset = false);
@@ -77,14 +95,13 @@ pub(super) unsafe fn on_lbutton_up(hwnd: HWND, lp: LPARAM) -> LRESULT {
                     let armed = APP.with_borrow_mut(|a| {
                         let was = a.armed_reset;
                         a.armed_reset = !was;
+                        a.focus = if was { None } else { Some(Hit::CancelReset) };
                         was
                     });
                     if armed {
-                        let nav = APP.with_borrow(|a| a.nav);
-                        let res = match nav {
-                            Some(tl) => sc::reset_tool(tl),
-                            None => sc::reset_all(),
-                        };
+                        let (actions,expected) = APP.with_borrow(|a| (changed(a,&visible_items(a)),a.table));
+                        let res = sc::reset_selected(&actions,&expected);
+                        if res.is_ok() { SetTimer(hwnd,super::actions::STATUS_TIMER,3500,None); }
                         let t = sc::snapshot();
                         APP.with_borrow_mut(|a| {
                             a.table = t;
@@ -103,7 +120,6 @@ pub(super) unsafe fn on_lbutton_up(hwnd: HWND, lp: LPARAM) -> LRESULT {
                     InvalidateRect(hwnd, null(), 0);
                 }
             }
-            0
 }
 
 /// Opens the page `to` picks from the sidebar, given the open one and how many there are.
@@ -111,6 +127,10 @@ unsafe fn open_page(hwnd: HWND, to: impl FnOnce(usize, usize) -> usize) {
             APP.with_borrow_mut(|a| {
                 let tools = sidebar_tools(&a.installed, a.show_all);
                 let now = a.nav.and_then(|t| tools.iter().position(|&x| x == t)).map_or(0, |i| i + 1);
+                a.row = None;
+                a.focus = None;
+                a.hover = None;
+                a.status = None;
                 a.nav = to(now, tools.len() + 1).checked_sub(1).and_then(|i| tools.get(i).copied());
                 a.scroll = 0;
                 a.armed_reset = false;
@@ -121,6 +141,7 @@ unsafe fn open_page(hwnd: HWND, to: impl FnOnce(usize, usize) -> usize) {
 pub(super) unsafe fn on_rbutton_up(hwnd: HWND, lp: LPARAM) -> LRESULT {
             set_search_focus(hwnd, false);
             stop_recording();
+            APP.with_borrow_mut(|a| { a.armed_reset = false; a.focus = None; });
             let (x, y) = ((lp & 0xFFFF) as i16 as i32, ((lp >> 16) & 0xFFFF) as i16 as i32);
             let mut rc: RECT = zeroed();
             GetClientRect(hwnd, &mut rc);
@@ -138,43 +159,14 @@ pub(super) unsafe fn on_rbutton_up(hwnd: HWND, lp: LPARAM) -> LRESULT {
 pub(super) unsafe fn on_menu_key(hwnd: HWND) -> LRESULT {
             if let Some(act) = picked_row() {
                 pick_list(hwnd, |_| 0); // the wheel may have taken it out of view
-                let at = APP.with_borrow(|a| row_top(a, act).map(|top| [SIDE_W + 38, top + 27].map(|v| v * a.dpi / 96)));
+                let mut rc = RECT::default();
+                GetClientRect(hwnd,&mut rc);
+                let at = APP.with_borrow(|a| row_top(a, act).map(|top| [column(rc.right*96/a.dpi).0 + FORM_PAD, top + ROW_H/2].map(|v| v * a.dpi / 96)));
                 if let Some([x, y]) = at {
                     show_row_menu(hwnd, act, x, y);
                 }
             }
             0
-}
-
-pub(super) unsafe fn on_char(hwnd: HWND, wp: WPARAM) -> LRESULT {
-            let changed = char::from_u32(wp as u32).is_some_and(|c| APP.with_borrow_mut(|a| type_char(a, c)));
-            if changed {
-                if !APP.with_borrow(|a| a.search_focused) {
-                    APP.with_borrow_mut(|a| a.armed_reset = false); // as with a click on the field
-                    set_search_focus(hwnd, true);
-                }
-                reset_caret_blink(hwnd);
-                InvalidateRect(hwnd, null(), 0);
-            }
-            0
-}
-
-/// The line on the clipboard to search for; empty when there is no text.
-unsafe fn clipboard_text(hwnd: HWND) -> String {
-            const CF_UNICODETEXT: u32 = 13;
-            if OpenClipboard(hwnd) == 0 {
-                return String::new();
-            }
-            let mem = GetClipboardData(CF_UNICODETEXT);
-            let at = GlobalLock(mem) as *const u16;
-            let s = if at.is_null() {
-                String::new()
-            } else {
-                first_line(std::slice::from_raw_parts(at, GlobalSize(mem) / 2))
-            };
-            GlobalUnlock(mem);
-            CloseClipboard();
-            s
 }
 
 pub(super) unsafe fn on_keydown(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -187,7 +179,7 @@ pub(super) unsafe fn on_keydown(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
             if msg == WM_SYSKEYDOWN {
                 return DefWindowProcW(hwnd, msg, wp, lp);
             }
-            if wp as u32 == b'F' as u32 && sc::current_mods() == sc::MOD_CONTROL {
+            if matches!(wp as u16, VK_K | VK_F) && sc::current_mods() == sc::MOD_CONTROL {
                 set_search_focus(hwnd, true);
                 return 0;
             }
@@ -198,29 +190,15 @@ pub(super) unsafe fn on_keydown(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
                     0
                 }
                 VK_ESCAPE => {
-                    let (focused, had_query) = APP.with_borrow_mut(|a| {
-                        let focused = a.search_focused;
-                        let had = !a.query.is_empty();
-                        if had {
-                            a.query.clear();
-                            a.scroll = 0;
-                        }
-                        (focused, had)
-                    });
-                    if focused {
-                        if had_query {
-                            reset_caret_blink(hwnd);
-                            InvalidateRect(hwnd, null(), 0);
-                        } else {
-                            set_search_focus(hwnd, false);
-                        }
-                    } else if had_query {
-                        InvalidateRect(hwnd, null(), 0);
-                    } else {
-                        DestroyWindow(hwnd);
-                    }
+                    if APP.with_borrow_mut(|a| std::mem::take(&mut a.armed_reset)) {
+                        APP.with_borrow_mut(|a| a.focus = None);
+                    } else if APP.with_borrow(|a| !a.query.is_empty()) {
+                        APP.with_borrow_mut(|a| { a.query.clear(); a.scroll = 0; a.row = None; });
+                    } else { DestroyWindow(hwnd); return 0; }
+                    InvalidateRect(hwnd,null(),0);
                     0
                 }
+                VK_TAB => { tab(hwnd, GetKeyState(VK_SHIFT as _) < 0); 0 }
                 VK_NEXT | VK_PRIOR | VK_UP | VK_DOWN | VK_HOME | VK_END => {
                     pick_list(hwnd, |page| match wp as u16 {
                         VK_UP => -1,
@@ -233,12 +211,17 @@ pub(super) unsafe fn on_keydown(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) ->
                     0
                 }
                 VK_V if sc::current_mods() == sc::MOD_CONTROL => {
-                    clipboard_text(hwnd).chars().for_each(|c| _ = on_char(hwnd, c as usize));
+                    set_search_focus(hwnd,true);
+                    SendMessageW(ui::edit_field(hwnd,search::FIELD),WM_PASTE,0,0);
                     0
                 }
-                VK_RETURN => {
-                    if let Some(act) = picked_row() {
-                        start_recording(hwnd, act);
+                VK_RETURN | VK_SPACE => {
+                    if lp & (1 << 30) == 0 {
+                        if let Some(hit) = APP.with_borrow(|a| a.focus) {
+                            activate(hwnd,Some(hit));
+                        } else if let Some(act) = picked_row() {
+                            start_recording(hwnd,act);
+                        }
                     }
                     0
                 }
@@ -260,15 +243,33 @@ pub(super) unsafe fn on_keyup(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> L
             DefWindowProcW(hwnd, msg, wp, lp)
 }
 
-/// The first line with something in it of a text from the clipboard, which ends at its zero.
-fn first_line(text: &[u16]) -> String {
-    let end = text.iter().position(|&c| c == 0).unwrap_or(text.len());
-    String::from_utf16_lossy(&text[..end]).lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or_default().to_string()
+
+pub(super) unsafe fn on_char(hwnd: HWND, wp: WPARAM) -> LRESULT {
+    if wp > 32 && wp != 127 && !APP.with_borrow(|a| a.recording.is_some()) {
+        if !APP.with_borrow(|a| a.search_focused) { set_search_focus(hwnd,true); }
+        SendMessageW(ui::edit_field(hwnd,search::FIELD),WM_CHAR,wp,0);
+    }
+    0
 }
 
-#[test]
-fn a_pasted_text_gives_its_first_line() {
-    let line = |s: &str| first_line(&s.encode_utf16().collect::<Vec<_>>());
-    assert_eq!(line("\r\n  Close tab \r\nNew tab\0rest"), "Close tab");
-    assert_eq!((line("Поиск"), line("\0Close"), line(" \r\n")), ("Поиск".into(), String::new(), String::new()));
+unsafe fn tab(hwnd: HWND, back: bool) {
+    let to = APP.with_borrow_mut(|a| {
+        let mut stops = vec![Hit::Search,Hit::ShowAll];
+        let items = visible_items(a);
+        if !changed(a,&items).is_empty() { stops.push(Hit::ResetScope); }
+        if a.armed_reset { stops.push(Hit::CancelReset); }
+        if let Some(first) = items.iter().find_map(|i| match i { Item::Action(x) => Some(*x), _ => None }) {
+            stops.push(Hit::Row(first));
+        }
+        let i = stops.iter().position(|h| Some(*h)==a.focus || matches!(h,Hit::Row(_)) && a.row.is_some()).unwrap_or(0);
+        let hit = stops[next_page(i,stops.len(),back)];
+        a.focus = Some(hit);
+        a.row = None;
+        hit
+    });
+    match to {
+        Hit::Search => set_search_focus(hwnd,true),
+        Hit::Row(_) => pick_list(hwnd, |_| 1),
+        _ => { InvalidateRect(hwnd,null(),0); }
+    }
 }
