@@ -62,6 +62,7 @@ pub(crate) const WM_PORTABLE_DEVICES: u32 = WM_APP + 60; // background portable 
 pub(crate) const WM_NAV_TREE: u32 = WM_APP + 61; // background nav-tree child scan -> UI: wp = Box<(u32, String, Vec<PathBuf>)>
 pub(crate) const WM_BIN_ICON: u32 = WM_APP + 62; // bin worker -> desktop: full/empty icon changed
 pub(crate) const WM_DRIVES: u32 = WM_APP + 63; // background drive + OneDrive scan -> UI: wp = Box<(u32, Vec<ui::Drive>, Vec<PathBuf>)>
+pub(crate) const WM_ROTATE: u32 = WM_APP + 64; // image rotate worker -> UI: wp = Box<Vec<(PathBuf, reason)>> failures
 
 /// Typed handle for a `WM_APP` message whose `WPARAM` carries an owned `Box<T>`.
 pub(crate) struct Msg<T> {
@@ -125,6 +126,7 @@ pub(crate) const DROP_TRANSFER: Msg<crate::actions::DropTransfer> = Msg::new(WM_
 pub(crate) const PORTABLE_DEVICES: Msg<(u32, Option<crate::sh::PortableScan>)> = Msg::new(WM_PORTABLE_DEVICES);
 pub(crate) const NAV_TREE: Msg<(u32, String, Vec<PathBuf>)> = Msg::new(WM_NAV_TREE);
 pub(crate) const DRIVES: Msg<(u32, Vec<crate::ui::Drive>, Vec<PathBuf>)> = Msg::new(WM_DRIVES);
+pub(crate) const ROTATE: Msg<Vec<(PathBuf, String)>> = Msg::new(WM_ROTATE);
 
 /// Wrapping generation counter shared between UI state and background workers.
 pub(crate) struct Epoch(AtomicU32);
@@ -335,6 +337,7 @@ mod tests {
             ("WM_PORTABLE_DEVICES", WM_PORTABLE_DEVICES),
             ("WM_NAV_TREE", WM_NAV_TREE),
             ("WM_DRIVES", WM_DRIVES),
+            ("WM_ROTATE", WM_ROTATE),
         ];
         let mut seen = HashSet::new();
         for &(name, id) in ids {
