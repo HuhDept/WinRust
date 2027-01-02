@@ -8,9 +8,9 @@ mod tests;
 pub use preview::{end_drag, lock as try_edit, set_level, shutdown};
 pub use strength::fraction;
 #[cfg(not(test))]
-use crate::{install::settings_installed, reg, settings::explorer_shell, windows_build};
+use crate::{install::settings_installed, reg, settings::settings_shell, windows_build};
 #[cfg(test)]
-use tests::{explorer_shell, reg, settings_installed, windows_build};
+use tests::{reg, settings_installed, settings_shell, windows_build};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use windows_sys::Win32::System::Registry::REG_BINARY;
 
@@ -40,7 +40,7 @@ pub fn native() -> bool {
     if windows_on() != Some(false) || record(SETTINGS).as_deref().and_then(strength::previewing) != Some(false) {
         return true;
     }
-    filter() == 0 && (forced || (supported() && (explorer_shell() || !settings_installed())))
+    filter() == 0 && (forced || (supported() && (settings_shell() || !settings_installed())))
 }
 
 /// Do not revive hours suspended by the old Windows option, or compete

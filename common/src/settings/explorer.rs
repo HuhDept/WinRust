@@ -31,18 +31,28 @@ pub(super) fn shell_pid() -> Option<u32> {
 }
 
 pub fn explorer_shell() -> bool {
-    shell_is("explorer.exe")
+    shell_is(|exe| exe.eq_ignore_ascii_case("explorer.exe"))
 }
 
-fn shell_is(exe: &str) -> bool {
-    shell_pid().is_some_and(|p| proc::list().iter().any(|(i, n)| *i == p && n.eq_ignore_ascii_case(exe)))
+fn shell_is(wanted: fn(&str) -> bool) -> bool {
+    shell_pid().is_some_and(|p| proc::list().iter().any(|(i, n)| *i == p && wanted(n)))
 }
 
 /// A shell that can show Settings: Explorer, or ShellAppRuntime (since the Windows update of December 2026 it hosts the
 /// immersive shell without Explorer; rs-shell starts it once Explorer is gone, #242). With it, Settings opens straight away:
-/// lending the shell to Explorer only took our desktop away until Settings was closed.
-pub(super) fn settings_shell() -> bool {
-    explorer_shell() || shell_is("ShellAppRuntime.exe")
+/// lending the shell to Explorer only took our desktop away until Settings was closed. Windows' night light runs in it too.
+pub fn settings_shell() -> bool {
+    shell_is(hosts_settings)
+}
+
+fn hosts_settings(exe: &str) -> bool {
+    ["explorer.exe", "ShellAppRuntime.exe"].iter().any(|e| exe.eq_ignore_ascii_case(e))
+}
+
+#[test]
+fn explorer_and_the_runtime_shell_host_settings() {
+    assert!(hosts_settings("Explorer.EXE") && hosts_settings("ShellAppRuntime.exe"));
+    assert!(!hosts_settings("rust-explorer.exe") && !hosts_settings("rs-shell.exe"));
 }
 
 /// The shell's own taskbar (the topbar has a Shell_TrayWnd of its own, so only one owned by the real explorer.exe counts).

@@ -11,14 +11,14 @@ pub const AUTOSTART_SUPPRESSED: &str = "WinRustSuppressed";
 
 pub use explorer::{
     ensure_explorer_shell, explorer_comes, explorer_lent, explorer_ready, explorer_shell,
-    mark_autostart_done, suppress_runtime_run, wait_for_explorer,
+    mark_autostart_done, settings_shell, suppress_runtime_run, wait_for_explorer,
 };
 pub use tray::{ShellTray, find_shell_tray_wnd, find_shell_tray_wnd_excluding, find_shell_tray_wnds_excluding};
 
 use crate::proc;
 use explorer::{
     ENROLL, LENT, SETTINGS, any_hung, explorer_tray, has_desktop, kill_hung, kill_stale, raise,
-    settings_shell, showing, w, wait,
+    showing, w, wait,
 };
 use std::{
     process::{Command, Stdio},

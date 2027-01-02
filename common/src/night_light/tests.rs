@@ -3,10 +3,10 @@ use super::*;
 
 use std::cell::Cell;
 thread_local! {
-    static EXPLORER: Cell<bool> = const { Cell::new(true) };
+    static SHELL: Cell<bool> = const { Cell::new(true) };
     static INSTALLED: Cell<bool> = const { Cell::new(true) };
 }
-pub(super) fn explorer_shell() -> bool { EXPLORER.get() }
+pub(super) fn settings_shell() -> bool { SHELL.get() }
 pub(super) fn settings_installed() -> bool { INSTALLED.get() }
 pub(super) fn windows_build() -> u32 { 26200 }
 
@@ -49,8 +49,8 @@ pub(super) mod reg {
 }
 
 #[test]
-fn windows_schedule_takes_priority_even_without_explorer() {
-    EXPLORER.set(false);
+fn windows_schedule_takes_priority_even_without_a_shell() {
+    SHELL.set(false);
     assert!(!native());
     assert!(winrust_schedule());
     let mut d = strength::MAX.to_vec();
@@ -81,13 +81,13 @@ fn preview_lifecycle() {
     let pump = || pump_until(&|| !preview());
     reg::FILTER.set(2500);
     assert_eq!(temperature(), Some(2500));
-    EXPLORER.set(false);
+    SHELL.set(false);
     let external = record(SETTINGS);
     assert!(toggle(|_| panic!()));
     assert_eq!(temperature(), Some(2500));
     assert_eq!(record(SETTINGS), external);
     assert!(toggle(|k| k == 2500));
-    EXPLORER.set(true);
+    SHELL.set(true);
     reg::FILTER.set(2500);
     assert!(set_level(50, true));
     assert_eq!(reg::FILTER.get(), 3850);
@@ -96,10 +96,10 @@ fn preview_lifecycle() {
     assert!(set_level(25, true));
     assert!(!preview());
     assert_eq!(on(), Some(false));
-    EXPLORER.set(false);
+    SHELL.set(false);
     assert_eq!(temperature(), Some(5175));
     assert!(toggle(|k| k == 5175));
-    EXPLORER.set(true);
+    SHELL.set(true);
     assert!(toggle(|_| panic!()));
     assert_eq!(temperature(), Some(5175));
     let start = Instant::now();
@@ -125,7 +125,7 @@ fn preview_lifecycle() {
     assert!(state::modified(&record(SETTINGS).unwrap()) > high);
     shutdown();
     assert!(!preview());
-    EXPLORER.set(false);
+    SHELL.set(false);
     assert!(set_native(false));
     assert_eq!(temperature(), Some(1200));
     assert!(toggle(|k| k == 1200));
@@ -144,7 +144,7 @@ fn preview_lifecycle() {
     reg::MISSING.set(false);
     reg::set_value(SETTINGS, "Data", REG_BINARY, strength::MAX).unwrap();
     INSTALLED.set(true);
-    EXPLORER.set(true);
+    SHELL.set(true);
 
     assert!(set_native(true));
     assert!(set_level(75, true));
