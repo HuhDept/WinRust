@@ -122,6 +122,8 @@
 "purge.skip_edge_not_present" = "skip     Edge: not present"
 "purge.this_cannot_be_undone_a" = "\nThis cannot be undone. A log of what was removed: {}"
 "purge.item_s_failed_run_as" = "{} item(s) failed (run as administrator)"
+"purge.item_s_failed" = "{} item(s) failed"
+"purge.cannot_list_apps" = "Cannot list apps"
 "purge.this_removes_the_apps_above" = "\nThis REMOVES the apps above FOR GOOD, there is no undo. Type YES to continue: "
 "purge.nothing_removed" = "Nothing removed."
 "purge.press_enter_to_close" = "\nPress Enter to close."

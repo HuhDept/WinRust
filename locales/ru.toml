@@ -101,6 +101,8 @@
 "purge.skip_edge_not_present" = "пропуск  Edge: не найден"
 "purge.this_cannot_be_undone_a" = "\nОтменить это нельзя. Журнал удалённого: {}"
 "purge.item_s_failed_run_as" = "не удалось выполнить: {} (нужны права администратора)"
+"purge.item_s_failed" = "не удалось выполнить: {}"
+"purge.cannot_list_apps" = "не удалось получить список приложений"
 "purge.this_removes_the_apps_above" = "\nЭто УДАЛИТ эти приложения НАВСЕГДА, отмены нет. Введите YES, чтобы продолжить: "
 "purge.nothing_removed" = "Ничего не удалено."
 "purge.press_enter_to_close" = "\nНажмите Enter, чтобы закрыть."

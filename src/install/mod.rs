@@ -40,7 +40,7 @@ pub(crate) fn out(prog: &str, args: &[&str]) -> Result<String, String> {
     if o.status.success() {
         Ok(winrust_common::oem_to_utf8(&o.stdout))
     } else {
-        let detail = debloat_undo_error(prog, args, &o.stdout, &o.stderr).unwrap_or_else(|| {
+        let detail = debloat_undo_error(prog, args, &o.stdout, &o.stderr).or_else(|| purge_apply_error(prog, args, &o.stdout, &o.stderr)).unwrap_or_else(|| {
             // Windows console tools write the OEM code page to a pipe (#1285).
             format!("{}{}", winrust_common::oem_to_utf8(&o.stdout).trim(), winrust_common::oem_to_utf8(&o.stderr).trim())
         });

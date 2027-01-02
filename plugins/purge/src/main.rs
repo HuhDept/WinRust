@@ -79,14 +79,18 @@ fn resolve_program(prog: &str) -> String {
     winrust_common::launch::system_program(prog)
 }
 
-fn run(prog: &str, args: &[&str]) -> (bool, String) {
+fn decode_output(bytes: &[u8]) -> String {
+    std::str::from_utf8(bytes).map(str::to_owned).unwrap_or_else(|_| winrust_common::oem_to_utf8(bytes))
+}
+
+fn run(prog: &str, args: &[&str]) -> (bool, String, String) {
     match Command::new(resolve_program(prog)).args(args).env("PSModulePath", winrust_common::launch::system_modules()).output() {
-        Ok(o) => (o.status.success(), String::from_utf8_lossy(&o.stdout).into_owned()),
-        Err(e) => (false, e.to_string()),
+        Ok(o) => (o.status.success(), decode_output(&o.stdout), decode_output(&o.stderr)),
+        Err(e) => (false, String::new(), e.to_string()),
     }
 }
 
-fn ps(script: &str) -> (bool, String) {
+fn ps(script: &str) -> (bool, String, String) {
     run("powershell", &["-NoProfile", "-NonInteractive", "-Command", script])
 }
 
@@ -109,9 +113,9 @@ fn parse(out: &str) -> Vec<Item> {
 }
 
 fn found() -> Result<Vec<Item>, String> {
-    let (ok, out) = ps(r#"Get-AppxPackage -AllUsers | ForEach-Object { "appx|$($_.PackageFullName)|$($_.Name)|$($_.NonRemovable)" }; Get-AppxProvisionedPackage -Online | ForEach-Object { "prov|$($_.PackageName)|$($_.DisplayName)" }"#);
+    let (ok, out, err) = ps(r#"Get-AppxPackage -AllUsers | ForEach-Object { "appx|$($_.PackageFullName)|$($_.Name)|$($_.NonRemovable)" }; Get-AppxProvisionedPackage -Online | ForEach-Object { "prov|$($_.PackageName)|$($_.DisplayName)" }"#);
     if !ok && out.trim().is_empty() {
-        return Err(tr!("purge.cannot_list_apps_run_as").into());
+        return Err(if err.trim().is_empty() { tr!("purge.cannot_list_apps").into() } else { err.trim().into() });
     }
     Ok(parse(&out))
 }
@@ -199,27 +203,28 @@ fn apply(od: bool, edge: bool, all: bool) -> Result<(), String> {
     fs::create_dir_all(&dir).map_err(|e| trf!("purge.run_as_admin", dir.display(), e))?;
     let mut log = fs::OpenOptions::new().create(true).append(true).open(dir.join("removed.txt")).map_err(|e| e.to_string())?;
     let mut failed = 0;
-    let mut did = |what: String, ok: bool| {
+    let mut did = |what: String, (ok, stdout, stderr): (bool, String, String)| {
         println!("{}  {what}", if ok { tr!("purge.removed") } else { tr!("purge.failed") });
         if ok {
             let _ = writeln!(log, "{what}");
         } else {
             failed += 1;
+            if let Some(detail) = failure_detail(&stdout, &stderr) { eprintln!("{what}: {detail}"); }
         }
     };
     for i in split(found()?, all).0 {
         match i {
-            Item::Appx { full, name } => did(trf!("purge.app", name = name), ps(&format!("Remove-AppxPackage -Package '{full}' -AllUsers -ErrorAction Stop")).0),
-            Item::Prov { pkg, name } => did(trf!("purge.provisioned", name = name), ps(&format!("Remove-AppxProvisionedPackage -Online -PackageName '{pkg}' -ErrorAction Stop")).0),
+            Item::Appx { full, name } => did(trf!("purge.app", name = name), ps(&format!("Remove-AppxPackage -Package '{full}' -AllUsers -ErrorAction Stop"))),
+            Item::Prov { pkg, name } => did(trf!("purge.provisioned", name = name), ps(&format!("Remove-AppxProvisionedPackage -Online -PackageName '{pkg}' -ErrorAction Stop"))),
         }
     }
     for t in TELEMETRY_TASKS.iter().filter(|t| task_exists(t)) {
-        did(trf!("purge.task_2", t = t), run("schtasks.exe", &["/Delete", "/TN", t, "/F"]).0);
+        did(trf!("purge.task_2", t = t), run("schtasks.exe", &["/Delete", "/TN", t, "/F"]));
     }
     if od {
         let _ = run("taskkill", &["/f", "/im", "OneDrive.exe"]);
         match onedrive_setup() {
-            Some(p) => did("OneDrive".into(), run(&p.display().to_string(), &["/uninstall"]).0),
+            Some(p) => did("OneDrive".into(), run(&p.display().to_string(), &["/uninstall"])),
             None => println!("{}", tr!("purge.skip_onedrive_not_present")),
         }
     }
@@ -228,13 +233,17 @@ fn apply(od: bool, edge: bool, all: bool) -> Result<(), String> {
             // Windows only lets Edge go outside the EU when this value exists
             Some(p) => {
                 let _ = run("reg", &["add", r"HKLM\SOFTWARE\Microsoft\EdgeUpdateDev", "/v", "AllowUninstall", "/t", "REG_SZ", "/d", "", "/f"]);
-                did(tr!("purge.edge_best_effort_windows_may").into(), run(&p.display().to_string(), &["--uninstall", "--system-level", "--verbose-logging", "--force-uninstall"]).0)
+                did(tr!("purge.edge_best_effort_windows_may").into(), run(&p.display().to_string(), &["--uninstall", "--system-level", "--verbose-logging", "--force-uninstall"]))
             }
             None => println!("{}", tr!("purge.skip_edge_not_present")),
         }
     }
     println!("{}", trf!("purge.this_cannot_be_undone_a", dir.join("removed.txt").display()));
-    if failed > 0 { Err(trf!("purge.item_s_failed_run_as", failed)) } else { Ok(()) }
+    if failed > 0 { Err(trf!("purge.item_s_failed", failed)) } else { Ok(()) }
+}
+
+fn failure_detail<'a>(stdout: &'a str, stderr: &'a str) -> Option<&'a str> {
+    [stderr.trim(), stdout.trim()].into_iter().find(|s| !s.is_empty())
 }
 
 fn main() {
@@ -267,6 +276,14 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failure_diagnostics_prefer_stderr_and_do_not_invent_a_reason() {
+        assert_eq!(failure_detail("output", "access denied"), Some("access denied"));
+        assert_eq!(failure_detail("failed", "  "), Some("failed"));
+        assert_eq!(failure_detail("", ""), None);
+        assert_eq!(decode_output("Ошибка".as_bytes()), "Ошибка");
+    }
 
     #[test]
     fn junk_goes_and_the_system_stays() {
