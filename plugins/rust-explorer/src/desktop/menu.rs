@@ -37,6 +37,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         match menu::track(h, menu) as usize {
             0 => {}
             1 => { ui::nav_refresh(); reload_kept(h); }
+            id if ui::handle_nav_vis(h, id) => {}
             id if (ownstyle::FIRST..=ownstyle::LAST).contains(&id) => ownstyle::pick(h, id),
             id if (start_dir::FIRST..=start_dir::LAST).contains(&id) => start_dir::pick(h, id, &dir),
             id => viewmode::pick(h, id),
@@ -103,6 +104,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         viewmode::append(views);
         menu::submenu(m, "\u{E890}", viewmode::title(), views);
         menu::submenu(m, "\u{E8CB}", tr!("rust_explorer.sort_by"), sort);
+        ui::append_nav_pane_menu(m);
         selmenu::append(m);
         menu::item(m, 4, "\u{E72C}", tr!("rust_explorer.refresh"), false);
         menu::sep(m);
@@ -233,6 +235,7 @@ pub(crate) unsafe fn bg_menu(h: HWND, at: Option<POINT>) {
         68 => toggle_sysicons(), // the reload below adds or removes the system rows
 56 => { fences::create(h, Some(at)); return; } // a new fence next to the pointer
         _ if (viewmode::FIRST..=date_format::LAST).contains(&(id as usize)) => return viewmode::pick(h, id as usize),
+        _ if (ui::NAV_VIS_FIRST..=ui::NAV_VIS_LAST).contains(&(id as usize)) => { ui::handle_nav_vis(h, id as usize); return; }
         _ if (selmenu::ALL..=selmenu::INVERT).contains(&(id as usize)) && !desk() => return selmenu::pick(id as usize),
         _ if (ownstyle::FIRST..=ownstyle::LAST).contains(&(id as usize)) => return ownstyle::pick(h, id as usize),
         _ if (start_dir::FIRST..=start_dir::LAST).contains(&(id as usize)) => return start_dir::pick(h, id as usize, &dir),
@@ -349,6 +352,7 @@ mod tests {
             ("desktop apps", super::super::app_menu::IDS),
             ("smart folders", 601..=607),
             ("start folder", start_dir::FIRST..=start_dir::LAST),
+            ("nav vis", ui::NAV_VIS_FIRST..=ui::NAV_VIS_LAST),
         ];
         let mut used = std::collections::BTreeMap::new();
         for &id in bg_ids {

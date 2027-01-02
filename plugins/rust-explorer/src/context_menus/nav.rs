@@ -31,17 +31,19 @@ fn pins_saved(h: HWND, saved: std::io::Result<()>, unfold: bool) {
 
 /// The short menu for a row of the left pane: WinRust's own, so it shows at once; the Shell's long menu is one click away.
 /// Returns the picked id (0: none).
-fn quick_nav_menu(h: HWND, path: &Path, pinned: bool, onedrive: Option<(u32, &str)>, custom_terms: &[terminals::Entry], at: POINT) -> u32 {
+fn quick_nav_menu(h: HWND, path: &Path, pinned: bool, hide_opt: Option<ui::NavOption>, custom_terms: &[terminals::Entry], at: POINT) -> u32 {
     let real = path.is_absolute(); // no This PC / Recycle Bin: those have no folder of their own
     let portable = sh::is_portable(&path.to_path_buf());
     unsafe {
         let m = CreatePopupMenu();
         let add = |id: u32, glyph: &'static str, label: &str| menu::item(m, id as usize, glyph, label, false);
         add(MENU_OPEN, "\u{E8E5}", open_label());
-        if (real || portable || is_home(path)) && !desk() { add(MENU_OPEN_TAB, "\u{E8A9}", open_tab_label()); }
+        if (real || portable || is_home(path) || this_pc(path)) && !desk() { add(MENU_OPEN_TAB, "\u{E8A9}", open_tab_label()); }
         if real && super::eject::can_eject(path) { add(MENU_EJECT, "\u{E898}", super::eject::label()); }
         if pinned { add(MENU_PIN, "\u{E718}", pins::Action::Unpin.label()); }
-        if let Some((id, label)) = onedrive { add(id, "\u{E753}", label); }
+        if let Some(opt) = hide_opt {
+            add(ui::nav_vis_id(opt) as u32, ui::nav_option_glyph(opt), ui::nav_option_hide_label(opt));
+        }
         let _spots = real.then(|| labels::append(m, path));
         menu::sep(m);
         if real {
@@ -50,14 +52,36 @@ fn quick_nav_menu(h: HWND, path: &Path, pinned: bool, onedrive: Option<(u32, &st
             if wt().is_some() { add(MENU_TERM, "\u{E756}", term_label()); } else { add(MENU_CMD, "\u{E756}", cmd_label()); }
             for e in custom_terms { add(e.id, "\u{E756}", &e.terminal.label); }
             add(MENU_PROPERTIES, "\u{E946}", properties_label());
+            menu::sep(m);
         } else if portable {
             add(MENU_PROPERTIES, "\u{E946}", properties_label());
+            menu::sep(m);
         }
+        ui::append_nav_pane_menu(m);
         if real {
             menu::sep(m);
             add(MENU_MORE, "\u{E712}", more_label());
         }
         menu::track_at(h, m, Some(at)) as u32
+    }
+}
+
+/// Context menu for empty navigation pane space, section headings, Network, or Recent rows:
+/// lets the user show/hide optional sidebar items (Home, OneDrive, Recent, Recycle Bin, This PC, Network).
+pub(crate) fn nav_pane_menu(h: HWND, quick_hide: Option<ui::NavOption>, at: POINT) {
+    let id = unsafe {
+        let m = CreatePopupMenu();
+        if let Some(opt) = quick_hide.filter(|&o| !ui::nav_option_hidden(o)) {
+            menu::item(m, 1, ui::nav_option_glyph(opt), ui::nav_option_hide_label(opt), false);
+            menu::sep(m);
+        }
+        ui::append_nav_vis_items(m);
+        menu::track_at(h, m, Some(at)) as usize
+    };
+    if id == 1 {
+        if let Some(opt) = quick_hide { ui::toggle_nav_option(h, opt); }
+    } else {
+        ui::handle_nav_vis(h, id);
     }
 }
 
@@ -83,21 +107,34 @@ fn open_nav(h: HWND, path: &Path) {
 
 pub(crate) fn nav_menu(h: HWND, path: PathBuf, pinned_row: bool, row: usize, at: POINT) {
     if is_network(&path) { return; }
-    // The existing marker hides all automatic OneDrive rows; Home's menu brings them back.
-    let onedrive = if !pinned_row && !ui::onedrive_hidden() && ui::is_automatic_onedrive_row(row) {
-        Some((MENU_HIDE_ONEDRIVE, tr!("rust_explorer.hide_onedrive_from_quick_access")))
-    } else if row == ui::HOME_ROW && ui::onedrive_hidden() && !ui::onedrive_roots().is_empty() {
+    let hide_opt = if is_home(&path) {
+        Some(ui::NavOption::Home)
+    } else if this_pc(&path) {
+        Some(ui::NavOption::ThisPc)
+    } else if is_bin(&path) {
+        Some(ui::NavOption::RecycleBin)
+    } else if !pinned_row && !ui::onedrive_hidden() && ui::is_automatic_onedrive_row(row) {
+        Some(ui::NavOption::OneDrive)
+    } else {
+        None
+    };
+    let onedrive = if hide_opt == Some(ui::NavOption::OneDrive) {
+        Some((MENU_HIDE_ONEDRIVE, ui::nav_option_hide_label(ui::NavOption::OneDrive)))
+    } else if is_home(&path) && ui::onedrive_hidden() && !ui::onedrive_roots().is_empty() {
         Some((MENU_SHOW_ONEDRIVE, tr!("rust_explorer.show_onedrive_in_quick_access")))
-    } else { None };
+    } else {
+        None
+    };
     // Windows' menu waits for every extension it has. Ours shows at once; Shift asks the Shell for its extended verbs.
     // The full menu at once (#1425) is for real folders: the Shell may have none for the other rows.
     let custom_terms = if path.is_absolute() { terminals::load_entries() } else { Vec::new() };
-    let picked = if unsafe { GetKeyState(0x10) } < 0 || (path.is_absolute() && full_menu_marker().exists()) {
+    let picked = if (unsafe { GetKeyState(0x10) } < 0 && path.is_absolute()) || (path.is_absolute() && full_menu_marker().exists()) {
         shell_nav_menu(h, &path, pinned_row, onedrive, &custom_terms, at)
     } else {
-        match quick_nav_menu(h, &path, pinned_row, onedrive, &custom_terms, at) {
+        match quick_nav_menu(h, &path, pinned_row, hide_opt, &custom_terms, at) {
             0 => return,
             MENU_MORE => shell_nav_menu(h, &path, pinned_row, onedrive, &custom_terms, at),
+            id if ui::handle_nav_vis(h, id as usize) => return,
             id => Ok(sh::MenuChoice::Custom(id)),
         }
     };

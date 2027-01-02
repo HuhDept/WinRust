@@ -92,6 +92,7 @@ pub(super) unsafe fn append(m: HMENU) {
         if !desk() { menu::item(m, SIZE_KB, "\u{E90C}", tr!("rust_explorer.size_in_kb"), size_format::on()); }
         menu::item(m, SMOOTH_SCROLL, "\u{E962}", ui::smooth_scroll::label(), ui::smooth_scroll::on());
         menu::item(m, NAV_ICONS, "\u{E790}", ui::nav_icons::label(), ui::nav_icons::on());
+        ui::append_nav_pane_menu(m);
         menu::item(m, TYPE_BADGES, "\u{EB9F}", ui::type_badges::label(), ui::type_badges::on());
         menu::item(m, ICONS_ONLY, "\u{E8A5}", icons_only::label(), icons_only::on());
         menu::item(m, SHORTCUT_ARROWS, "\u{E8A7}", desk_arrow::label(), desk_arrow::shown());
@@ -143,6 +144,7 @@ pub(super) fn drop_down(h: HWND) {
         append(m);
         menu::track_at(h, m, ui::view_menu_anchor())
     };
+    if ui::handle_nav_vis(h, id as usize) { return; }
     if id as usize >= ownstyle::FIRST { ownstyle::pick(h, id as usize) } else if id > 0 { pick(h, id as usize); }
 }
 

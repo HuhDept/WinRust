@@ -7,7 +7,10 @@ use std::cell::Cell;
 use std::path::PathBuf;
 
 mod save;
+mod vis;
 pub(crate) use save::*;
+pub use vis::{NAV_VIS_FIRST, NAV_VIS_LAST, NavOption, append_nav_pane_menu, append_nav_vis_items, handle_nav_vis, nav_option_glyph, nav_option_hidden, nav_option_hide_label, nav_vis_id, toggle_nav_option};
+pub(crate) use vis::{NAV_VIS_MASK, nav_rclick, nav_vis_mask};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Section { Quick, Drives, Devices, Network }
@@ -102,21 +105,31 @@ fn build_nav(h: HWND, drives: Vec<Drive>, devices: Vec<crate::sh::PortableDevice
     NAVWND.set(h as isize);
     NAVPINHOT.set(false);
     let mut v = vec![head(Section::Quick, pins::heading())];
-    let mut pin_count = 0;
+    let mut pin_start = 1usize;
+    let mut pin_count = 0usize;
     if !section_folded(Section::Quick) {
-        v.push(NavItem { title: crate::home_label().into(), path: PathBuf::from(crate::HOME), glyph: "\u{E80F}", cap: None, sec: None, depth: 0 });
+        if !nav_option_hidden(NavOption::Home) {
+            v.push(NavItem { title: crate::home_label().into(), path: PathBuf::from(crate::HOME), glyph: "\u{E80F}", cap: None, sec: None, depth: 0 });
+        }
+        pin_start = v.len();
         let (rows, count) = quick_rows();
         pin_count = count;
         v.extend(rows);
-        if recent_allowed() { v.push(NavItem { title: recent_label().into(), path: RECENT.into(), glyph: "\u{E823}", cap: None, sec: None, depth: 0 }); }
+        if recent_allowed() && !nav_option_hidden(NavOption::Recent) {
+            v.push(NavItem { title: recent_label().into(), path: RECENT.into(), glyph: "\u{E823}", cap: None, sec: None, depth: 0 });
+        }
         let favorites = labels::folders();
         if !favorites.is_empty() {
             let folded = labels::folded();
             v.push(NavItem { title: labels::favorites_label().into(), path: FAVORITES.into(), glyph: if folded { "\u{E76C}" } else { "\u{E70D}" }, cap: None, sec: None, depth: 0 });
             if !folded { v.extend(favorites.into_iter().map(|p| NavItem { title: label(&p), path: p, glyph: FAVORITE_GLYPH, cap: None, sec: None, depth: 0 })); }
         }
-        v.push(NavItem { title: tr!("rust_explorer.recycle_bin").into(), path: PathBuf::from(crate::BIN), glyph: "\u{E74D}", cap: None, sec: None, depth: 0 });
-        v.push(NavItem { title: pc_label().into(), path: THIS_PC.into(), glyph: "\u{E7F4}", cap: None, sec: None, depth: 0 });
+        if !nav_option_hidden(NavOption::RecycleBin) {
+            v.push(NavItem { title: tr!("rust_explorer.recycle_bin").into(), path: PathBuf::from(crate::BIN), glyph: "\u{E74D}", cap: None, sec: None, depth: 0 });
+        }
+        if !nav_option_hidden(NavOption::ThisPc) {
+            v.push(NavItem { title: pc_label().into(), path: THIS_PC.into(), glyph: "\u{E7F4}", cap: None, sec: None, depth: 0 });
+        }
     }
     v.push(head(Section::Drives, drives_label()));
     if !section_folded(Section::Drives) {
@@ -135,27 +148,32 @@ fn build_nav(h: HWND, drives: Vec<Drive>, devices: Vec<crate::sh::PortableDevice
             }
         }
     }
-    v.push(head(Section::Network, network_label()));
-    if !section_folded(Section::Network) {
-        v.push(NavItem { title: tr!("rust_explorer.network_computers").into(), path: crate::NETWORK.into(), glyph: "\u{E968}", cap: None, sec: None, depth: 0 });
-        for d in drives.iter().filter(|d| d.icon == SIID_DRIVENET) {
-            let item = drive_item(d);
-            let root = item.path.clone();
-            v.push(item);
-            nav_tree::append_children(&root, 1, &mut v);
+    let show_net = !nav_option_hidden(NavOption::Network);
+    if show_net {
+        v.push(head(Section::Network, network_label()));
+        if !section_folded(Section::Network) {
+            v.push(NavItem { title: tr!("rust_explorer.network_computers").into(), path: crate::NETWORK.into(), glyph: "\u{E968}", cap: None, sec: None, depth: 0 });
+            for d in drives.iter().filter(|d| d.icon == SIID_DRIVENET) {
+                let item = drive_item(d);
+                let root = item.path.clone();
+                v.push(item);
+                nav_tree::append_children(&root, 1, &mut v);
+            }
+            for d in wsl_distros() {
+                let root = PathBuf::from(format!(r"\\wsl.localhost\{d}\"));
+                v.push(NavItem { path: root.clone(), title: d, glyph: "\u{E756}", cap: None, sec: None, depth: 0 });
+                nav_tree::append_children(&root, 1, &mut v);
+            }
+            v.push(NavItem { title: tr!("rust_explorer.map_network_drive").into(), path: PathBuf::from(MAPDRIVE), glyph: "\u{E710}", cap: None, sec: None, depth: 0 });
         }
-        for d in wsl_distros() {
-            let root = PathBuf::from(format!(r"\\wsl.localhost\{d}\"));
-            v.push(NavItem { path: root.clone(), title: d, glyph: "\u{E756}", cap: None, sec: None, depth: 0 });
-            nav_tree::append_children(&root, 1, &mut v);
-        }
-        v.push(NavItem { title: tr!("rust_explorer.map_network_drive").into(), path: PathBuf::from(MAPDRIVE), glyph: "\u{E710}", cap: None, sec: None, depth: 0 });
     }
-    set_save_row(&mut v, place_to_save().is_some());
+    set_save_row(&mut v, show_net && place_to_save().is_some());
     DRIVES.set(drives);
     DEVICES.set(devices);
     nav_icons::ask_again();
+    PIN_START.set(pin_start);
     PIN_COUNT.set(pin_count);
+    NAV_VIS_MASK.set(nav_vis_mask());
     NAV.with_borrow_mut(|n| *n = v);
 }
 

@@ -55,6 +55,7 @@ thread_local! {
     pub(crate) static NAVSCROLL: Cell<i32> = const { Cell::new(0) }; // px the pane is scrolled down (many drives, #326)
     pub(crate) static KNOWN_FOLDERS: std::cell::OnceCell<Vec<pins::KnownFolder>> = const { std::cell::OnceCell::new() };
     pub(crate) static ONEDRIVE_ROOTS: RefCell<Vec<PathBuf>> = const { RefCell::new(Vec::new()) };
+    pub(crate) static PIN_START: Cell<usize> = const { Cell::new(2) };
     pub(crate) static PIN_COUNT: Cell<usize> = const { Cell::new(0) };
     pub(crate) static NAVDRAG: Cell<Option<(usize, i32, bool)>> = const { Cell::new(None) }; // a pin pressed: (its row, y at the press, being dragged)
     pub(crate) static NAVGAP: Cell<Option<usize>> = const { Cell::new(None) }; // the gap between pins a dragged one would land in
@@ -101,14 +102,14 @@ pub(crate) unsafe fn nav_on_grip(h: HWND, x: i32) -> bool {
     cr.right > 0 && x >= cr.right - sc(NAV_GRIP)
 }
 
-/// The Home row: its menu offers "Show OneDrive in Quick access" while that row is hidden.
-pub const HOME_ROW: usize = 1;
-pub(crate) const FIRST_PIN: usize = HOME_ROW + 1; // after the Quick access heading and Home
 /// A synced OneDrive root, whether it is pinned or automatically shown.
 pub(crate) const ONEDRIVE_GLYPH: &str = "\u{E753}";
 
+pub(crate) fn first_pin() -> usize { PIN_START.get() }
+
 pub(crate) fn is_pin(i: usize) -> bool {
-    (FIRST_PIN..FIRST_PIN + PIN_COUNT.get()).contains(&i)
+    let start = first_pin();
+    (start..start + PIN_COUNT.get()).contains(&i)
 }
 
 /// The contiguous range of visible "Favorites" rows in `NAV`, if any.
@@ -122,7 +123,10 @@ pub(crate) fn fav_range() -> Option<std::ops::Range<usize>> {
 
 /// The reorderable section (Quick access pins or Favorites) that row `i` belongs to when it has at least two items.
 pub(crate) fn drag_range(i: usize) -> Option<std::ops::Range<usize>> {
-    if is_pin(i) && PIN_COUNT.get() > 1 { return Some(FIRST_PIN..FIRST_PIN + PIN_COUNT.get()); }
+    if is_pin(i) && PIN_COUNT.get() > 1 {
+        let start = first_pin();
+        return Some(start..start + PIN_COUNT.get());
+    }
     fav_range().filter(|r| r.len() > 1 && r.contains(&i))
 }
 
@@ -151,13 +155,11 @@ pub(crate) unsafe fn finish_nav_drag(h: HWND, x: i32, y: i32, i: usize, moving: 
     }
 }
 
-/// Ignore pin or favorite reordering over a docked drive. The covered rows are not drop targets.
+/// Pointer is inside the navigation pane client area (valid drop zone for reordering pins/favorites).
 pub(crate) unsafe fn in_pane(h: HWND, x: i32, y: i32) -> bool {
     let mut cr: RECT = std::mem::zeroed();
     GetClientRect(h, &mut cr);
-    x >= 0 && x < cr.right && NAV.with_borrow(|rows| {
-        docked_drives(rows, cr.bottom, NAVSCROLL.get()).is_none_or(|(_, top)| y < top)
-    })
+    x >= 0 && x < cr.right && y >= 0 && y < cr.bottom
 }
 
 /// The gap inside `range` nearest to height `y`: 0 above its first row, `range.len()` below its last.
@@ -256,16 +258,16 @@ pub fn nav_refresh_pins() {
         if !tabs.is_null() { unsafe { InvalidateRect(tabs, ptr::null(), 0); } }
         return;
     }
+    // Another window hid or showed an optional navigation pane item/section, or Windows toggled recent items.
+    if NAV_VIS_MASK.get() != nav_vis_mask() { nav_refresh(); return; }
     if section_folded(Section::Quick) { return; } // the Quick access rows are hidden: nothing in them shows, hides or moves
-    // The recent row changes independently. Rebuild that separately; refresh pins and automatic OneDrive rows together.
-    let files = NAV.with_borrow(|nav| nav.iter().any(|x| x.path.as_os_str() == RECENT));
-    if files != recent_allowed() { nav_refresh(); return; }
     let (rows, pin_count) = quick_rows();
     let changed = NAV.with_borrow_mut(|nav| {
-        let pin_end = FIRST_PIN + PIN_COUNT.get();
+        let start = first_pin();
+        let pin_end = start + PIN_COUNT.get();
         let Some(tail) = nav.get(pin_end..) else { return false; };
         let end = pin_end + tail.iter().take_while(|it| it.glyph == ONEDRIVE_GLYPH).count();
-        let range = FIRST_PIN..end;
+        let range = start..end;
         let Some(old) = nav.get(range.clone()) else { return false; };
         if old == rows && PIN_COUNT.get() == pin_count { return false; }
         PIN_COUNT.set(pin_count);
@@ -284,7 +286,12 @@ pub fn nav_refresh_pins() {
 /// Reads the drives again: one was plugged in or removed (#186).
 pub fn nav_refresh() {
     let h = NAVWND.get() as HWND;
-    if !h.is_null() { cancel_nav_drag(); nav_init(h); nav_dirty(); }
+    if !h.is_null() {
+        cancel_nav_drag();
+        nav_init(h);
+        unsafe { nav_scroll(h, 0); }
+        nav_dirty();
+    }
 }
 
 pub fn nav_window() -> isize { NAVWND.get() }
