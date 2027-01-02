@@ -220,6 +220,16 @@ pub(super) fn fit_optical_rect(
     Some(RECT { left, top, right: left + rw, bottom: top + rh })
 }
 
+/// Draws glyph `s` fitted into an explicit `w` x `h` box inside `cell` along its optical em-square axis, using the
+/// same anti-aliased GDI mask pipeline as the status icons. Returns the drawn size, or `None` when no mask exists.
+pub(crate) unsafe fn ink_glyph_sized(dc: HDC, s: &str, cell: RECT, w: i32, h: i32, color: u32) -> Option<(i32, i32)> {
+    let ch = s.chars().next().unwrap_or('\0');
+    let face = winrust_common::style::icon_face_for(ch);
+    let mask = measure_mask(face, ch)?;
+    let dst = fit_optical_rect(cell, mask.w, mask.h, mask.em_center_y, w.max(1), h.max(1))?;
+    draw_tinted_mask(dc, &mask, dst, color).then_some((dst.right - dst.left, dst.bottom - dst.top))
+}
+
 /// Draws a system status glyph fitted into the shared DPI-only grid box along its optical em-square axis.
 pub(crate) unsafe fn ink_glyph(dc: HDC, s: &str, cell: RECT, color: u32) -> (i32, i32) {
     let (bw, bh) = metrics().glyph_box();
@@ -228,14 +238,11 @@ pub(crate) unsafe fn ink_glyph(dc: HDC, s: &str, cell: RECT, color: u32) -> (i32
     let cell_h = (cell.bottom - cell.top).max(1);
     let target_w = glyph_px_for_dpi(scale, bw).min(cell_w);
     let target_h = glyph_px_for_dpi(scale, bh).min(cell_h);
+    if let Some(dims) = ink_glyph_sized(dc, s, cell, target_w, target_h, color) {
+        return dims;
+    }
     let ch = s.chars().next().unwrap_or('\0');
     let face = winrust_common::style::icon_face_for(ch);
-    if let Some(mask) = measure_mask(face, ch)
-        && let Some(dst) = fit_optical_rect(cell, mask.w, mask.h, mask.em_center_y, target_w, target_h)
-        && draw_tinted_mask(dc, &mask, dst, color)
-    {
-        return (dst.right - dst.left, dst.bottom - dst.top);
-    }
     let fallback = fallback_glyph_font(face, glyph_px_for_dpi(scale, metrics().icon));
     let old = SelectObject(dc, fallback);
     text(dc, s, cell, color, DT_CENTER);

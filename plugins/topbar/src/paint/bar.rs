@@ -213,7 +213,7 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
         let open_tf = IsWindowVisible(TRAYFLY.get()) != 0;
         let turn = hv(TF_KEY, open_tf); // the chevron turns over as the flyout opens, and back
         let cc = cell(l.apps.0, sc(24));
-        let chev_s = tray_grid::glyph_px_for_dpi(display_scale(), (tray_grid::metrics().glyph_box().1 / 2).max(5));
+        let chev_s = tray_grid::glyph_px_for_dpi(display_scale(), tray_grid::metrics().chevron_half());
         chevron(dc, (cc.left + cc.right) / 2, mid, chev_s, if at_top() { 180.0 } else { 0.0 } + 180.0 * turn, mix(icon_ink(), pal().accent, turn));
     }
     SelectObject(dc, f_txt);
