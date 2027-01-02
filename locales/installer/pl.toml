@@ -396,3 +396,5 @@
 "installer.upgrade_start_delayed_pending" = "Zapisano pliki i rejestracje aktualizacji, ale uruchomienia nakładki nie udało się jeszcze potwierdzić. Poprzednie kopie zapasowe zachowano do ponownej próby i sprawdzono tryb awaryjny Eksploratora Windows."
 "installer.install_start_delayed_pending" = "Zapisano pliki i rejestracje powłoki, ale uruchomienia nakładki nie udało się jeszcze potwierdzić. Stan oczekiwania zachowano do ponownej próby i sprawdzono tryb awaryjny Eksploratora Windows."
 "installer.upgrade_backup_retire_failed" = "Nowa powłoka uruchomiła się, ale nie udało się wycofać poprzedniej kopii zapasowej aktualizacji ({error}). Usuń %ProgramFiles%\\rust-explorer\\upgrade-prev przed kolejną aktualizacją."
+"installer.topbar_task_disabled_by_user" = "Zaplanowane zadanie topbar zostało wyłączone przez użytkownika; Eksplorator pozostał aktywny."
+"installer.topbar_task_disabled_by_user_retry" = "Zaplanowane zadanie topbar zostało wyłączone przez użytkownika; Eksplorator pozostał aktywny (włącz ponownie zadanie topbar i spróbuj ponownie)."

@@ -396,3 +396,5 @@
 "installer.upgrade_start_delayed_pending" = "De upgradebestanden en -registraties zijn geschreven, maar het opstarten van de overlay kon nog niet worden bevestigd. Vorige back-ups zijn bewaard voor een nieuwe poging en de terugval naar Windows Verkenner is gecontroleerd."
 "installer.install_start_delayed_pending" = "De shellbestanden en -registraties zijn geschreven, maar het opstarten van de overlay kon nog niet worden bevestigd. De openstaande status is bewaard voor een nieuwe poging en de terugval naar Windows Verkenner is gecontroleerd."
 "installer.upgrade_backup_retire_failed" = "De nieuwe shell is gestart, maar de vorige upgradeback-up kon niet worden afgesloten ({error}). Verwijder %ProgramFiles%\\rust-explorer\\upgrade-prev voordat je opnieuw upgradet."
+"installer.topbar_task_disabled_by_user" = "De geplande taak topbar is door de gebruiker uitgeschakeld; Verkenner is actief gebleven."
+"installer.topbar_task_disabled_by_user_retry" = "De geplande taak topbar is door de gebruiker uitgeschakeld; Verkenner is actief gebleven (schakel de taak topbar opnieuw in en probeer het opnieuw)."

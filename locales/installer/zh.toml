@@ -396,3 +396,5 @@
 "installer.upgrade_start_delayed_pending" = "已写入升级文件和注册项，但尚未能确认叠加层启动。已保留之前的备份以便重试，并已检查 Windows 资源管理器回退。"
 "installer.install_start_delayed_pending" = "已写入外壳文件和注册项，但尚未能确认叠加层启动。已保留待定状态以便重试，并已检查 Windows 资源管理器回退。"
 "installer.upgrade_backup_retire_failed" = "新外壳已启动，但无法将之前的升级备份标记为过期 ({error})。再次升级前请删除 %ProgramFiles%\\rust-explorer\\upgrade-prev。"
+"installer.topbar_task_disabled_by_user" = "topbar 计划任务已被用户禁用；已保持资源管理器处于活动状态。"
+"installer.topbar_task_disabled_by_user_retry" = "topbar 计划任务已被用户禁用；已保持资源管理器处于活动状态（请重新启用 topbar 任务后重试）。"

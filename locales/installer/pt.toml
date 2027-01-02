@@ -396,3 +396,5 @@
 "installer.upgrade_start_delayed_pending" = "Os arquivos e registros da atualização foram gravados, mas a inicialização da sobreposição ainda não pôde ser confirmada. Os backups anteriores foram mantidos para nova tentativa e o fallback do Explorador do Windows foi verificado."
 "installer.install_start_delayed_pending" = "Os arquivos e registros do shell foram gravados, mas a inicialização da sobreposição ainda não pôde ser confirmada. O estado pendente foi mantido para nova tentativa e o fallback do Explorador do Windows foi verificado."
 "installer.upgrade_backup_retire_failed" = "O novo shell iniciou, mas não foi possível desativar o backup anterior da atualização ({error}). Remova %ProgramFiles%\\rust-explorer\\upgrade-prev antes de atualizar novamente."
+"installer.topbar_task_disabled_by_user" = "A tarefa agendada topbar está desativada pelo usuário; o Explorador foi mantido ativo."
+"installer.topbar_task_disabled_by_user_retry" = "A tarefa agendada topbar está desativada pelo usuário; o Explorador foi mantido ativo (reative a tarefa topbar e tente novamente)."

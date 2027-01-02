@@ -396,3 +396,5 @@
 "installer.upgrade_start_delayed_pending" = "The upgrade files and registrations were written, but overlay startup could not be confirmed yet. Previous backups were kept for retry and Windows Explorer fallback was checked."
 "installer.install_start_delayed_pending" = "The shell files and registrations were written, but overlay startup could not be confirmed yet. Pending state was kept for retry and Windows Explorer fallback was checked."
 "installer.upgrade_backup_retire_failed" = "The new shell started, but the previous upgrade backup could not be retired ({error}). Remove %ProgramFiles%\\rust-explorer\\upgrade-prev before upgrading again."
+"installer.topbar_task_disabled_by_user" = "The topbar scheduled task is disabled by user; Explorer was kept active."
+"installer.topbar_task_disabled_by_user_retry" = "The topbar scheduled task is disabled by user; Explorer was kept active (re-enable the topbar task and retry)."

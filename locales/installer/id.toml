@@ -396,3 +396,5 @@
 "installer.upgrade_start_delayed_pending" = "Berkas dan pendaftaran pembaruan telah ditulis, tetapi startup overlay belum dapat dikonfirmasi. Cadangan sebelumnya disimpan untuk dicoba lagi dan fallback Windows Explorer telah diperiksa."
 "installer.install_start_delayed_pending" = "Berkas dan pendaftaran shell telah ditulis, tetapi startup overlay belum dapat dikonfirmasi. Status tertunda disimpan untuk dicoba lagi dan fallback Windows Explorer telah diperiksa."
 "installer.upgrade_backup_retire_failed" = "Shell baru telah dimulai, tetapi cadangan pembaruan sebelumnya tidak dapat dipensiunkan ({error}). Hapus %ProgramFiles%\\rust-explorer\\upgrade-prev sebelum memperbarui lagi."
+"installer.topbar_task_disabled_by_user" = "Tugas terjadwal topbar dinonaktifkan oleh pengguna; Explorer tetap aktif."
+"installer.topbar_task_disabled_by_user_retry" = "Tugas terjadwal topbar dinonaktifkan oleh pengguna; Explorer tetap aktif (aktifkan kembali tugas topbar lalu coba lagi)."

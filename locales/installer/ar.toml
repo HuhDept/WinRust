@@ -396,3 +396,5 @@
 "installer.upgrade_start_delayed_pending" = "تمت كتابة ملفات وإعدادات الترقية، لكن تعذر تأكيد بدء تشغيل الواجهة المتراكبة بعد. تم الاحتفاظ بالنسخ الاحتياطية السابقة لإعادة المحاولة والتحقق من تشغيل Windows Explorer كبديل."
 "installer.install_start_delayed_pending" = "تمت كتابة ملفات وإعدادات الغلاف، لكن تعذر تأكيد بدء تشغيل الواجهة المتراكبة بعد. تم الاحتفاظ بالحالة المعلقة لإعادة المحاولة والتحقق من تشغيل Windows Explorer كبديل."
 "installer.upgrade_backup_retire_failed" = "بدأ الغلاف الجديد، لكن تعذر إيقاف صلاحية النسخة الاحتياطية السابقة للترقية ({error}). احذف %ProgramFiles%\\rust-explorer\\upgrade-prev قبل الترقية مرة أخرى."
+"installer.topbar_task_disabled_by_user" = "تم تعطيل مهمة topbar المجدولة من قِبل المستخدم؛ أُبقي على مستكشف Windows نشطاً."
+"installer.topbar_task_disabled_by_user_retry" = "تم تعطيل مهمة topbar المجدولة من قِبل المستخدم؛ أُبقي على مستكشف Windows نشطاً (أعد تمكين مهمة topbar وأعد المحاولة)."

@@ -396,3 +396,5 @@
 "installer.upgrade_start_delayed_pending" = "I file e le registrazioni dell'aggiornamento sono stati scritti, ma l'avvio dell'overlay non è ancora confermato. I backup precedenti sono stati conservati per riprovare e il ripiego su Esplora risorse è stato verificato."
 "installer.install_start_delayed_pending" = "I file e le registrazioni della shell sono stati scritti, ma l'avvio dell'overlay non è ancora confermato. Lo stato in sospeso è stato conservato per riprovare e il ripiego su Esplora risorse è stato verificato."
 "installer.upgrade_backup_retire_failed" = "La nuova shell si è avviata, ma non è stato possibile ritirare il backup precedente dell'aggiornamento ({error}). Rimuovi %ProgramFiles%\\rust-explorer\\upgrade-prev prima di aggiornare di nuovo."
+"installer.topbar_task_disabled_by_user" = "L'attività pianificata topbar è stata disabilitata dall'utente; Esplora risorse è rimasto attivo."
+"installer.topbar_task_disabled_by_user_retry" = "L'attività pianificata topbar è stata disabilitata dall'utente; Esplora risorse è rimasto attivo (riabilita l'attività topbar e riprova)."

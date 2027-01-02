@@ -24,10 +24,35 @@ pub(crate) fn rx_install() -> Result<(), String> {
         .ok_or_else(mismatched_exports_msg)?;
     let sid = sid.as_str();
     ensure_user_hive_loaded(sid)?;
+    // Fail fast BEFORE staging binaries, touching pending markers, or stopping existing processes
+    // when Explorer replacement is requested while the user explicitly disabled the `topbar` task.
+    let want_shell = replace_shell && want_explorer_replacement(sid);
+    if want_shell {
+        match is_topbar_user_disabled(sid) {
+            Ok(true) => {
+                RX_SELF_HANDLED.store(true, Relaxed);
+                // Fresh install: write nothing at all (no binaries, pending markers, or Winlogon\Shell).
+                // Existing install / pending recovery: keep binaries untouched and restore usable Explorer fallback
+                // (clears Winlogon\Shell, unblocks Start menu, writes Paused=1 without setting TaskDisabled).
+                if kind == InstallKind::Upgrade || has_snapshot || setup_pending || upgrade_pending {
+                    let _ = clear_user_our_winlogon_shell(sid);
+                    ensure_explorer_fallback(sid, true);
+                }
+                return Err(tr!("installer.topbar_task_disabled_by_user_retry").into());
+            }
+            Ok(false) => {}
+            Err(e) => {
+                RX_SELF_HANDLED.store(true, Relaxed);
+                return Err(format!("topbar resume: {e}"));
+            }
+        }
+    }
     let need: &[&str] = if replace_shell { &["rust-explorer.exe", "rs-shell.exe"] } else { &["rust-explorer.exe"] };
     let prior = if replace_shell { Some(PriorShell::capture_or_reuse(sid, kind, upgrade_pending_state)?) } else { None };
     let mut stopped = false;
     let (mut touched_shell, mut auto_restart_written, mut service_trimmed) = (false, false, false);
+    let mut topbar_prep = TopbarPrepOutcome::NotPaused;
+    let mut topbar_prep_err: Option<String> = None;
     let r = with_payload(need, |d| {
         // an antivirus may delete a freshly unpacked exe: find out before the running copies are stopped
         for &n in need {
@@ -75,6 +100,19 @@ pub(crate) fn rx_install() -> Result<(), String> {
         if !replace_shell {
             return Ok(None);
         }
+        // Phase 1: if topbar was paused by fallback, bring its process and window up BEFORE rs-shell --overlay
+        // so bar_up() succeeds while TOPBAR_PAUSE_KEY (Paused=1, backups, IFEO mask) stays intact until both are healthy.
+        match prepare_topbar_for_overlay(sid) {
+            Ok(prep) => topbar_prep = prep,
+            Err(e) => {
+                topbar_prep_err = Some(e);
+                return Ok(None);
+            }
+        }
+        if user_disabled_blocks_shell_replace(matches!(topbar_prep, TopbarPrepOutcome::RespectUserDisabled), want_explorer_replacement(sid)) {
+            topbar_prep_err = Some(tr!("installer.topbar_task_disabled_by_user_retry").into());
+            return Ok(None);
+        }
         let mode = prepare_shell_launch(sid, &sh, first_shell_setup)?;
         if mode != LaunchMode::DirectShell {
             verify_active_shell(sid, &sh, mode)?;
@@ -103,44 +141,38 @@ pub(crate) fn rx_install() -> Result<(), String> {
         }
         Ok(Some(startup))
     });
+    if let Some(e) = topbar_prep_err {
+        RX_SELF_HANDLED.store(true, Relaxed);
+        let fb = fallback_after_topbar_resume_failure(sid, first_shell_setup, auto_restart_written, service_trimmed, has_snapshot);
+        let tail = match fb {
+            Ok(()) => tr!("installer.shell_config_restored").to_string(),
+            Err(fe) => trf!("installer.shell_config_restore_failed", error = fe),
+        };
+        return Err(format!("topbar resume: {e} {tail}"));
+    }
     match r {
         Ok(None) => Ok(()),
         Ok(Some(StartupOutcome::Running)) => {
             let prior = prior.expect("prior captured when replace_shell is true");
-            match prior.clear_retry_state() {
-                Ok(RetryCleanup::Cleared) => match resume_topbar_after_recovery(sid) {
-                    Ok(()) => Ok(()),
-                    Err(e) => {
-                        RX_SELF_HANDLED.store(true, Relaxed);
-                        let fb = fallback_after_topbar_resume_failure(sid, first_shell_setup, auto_restart_written, service_trimmed, has_snapshot);
-                        let tail = match fb {
-                            Ok(()) => tr!("installer.shell_config_restored").to_string(),
-                            Err(re) => trf!("installer.shell_config_restore_failed", error = re),
-                        };
-                        Err(format!("topbar resume: {e} {tail}"))
-                    }
-                },
-                Ok(RetryCleanup::RetiredPendingSweep(e)) => {
-                    soft("upgrade backup", Err(e));
-                    match resume_topbar_after_recovery(sid) {
-                        Ok(()) => Ok(()),
-                        Err(re) => {
-                            RX_SELF_HANDLED.store(true, Relaxed);
-                            let fb = fallback_after_topbar_resume_failure(sid, first_shell_setup, auto_restart_written, service_trimmed, has_snapshot);
-                            let tail = match fb {
-                                Ok(()) => tr!("installer.shell_config_restored").to_string(),
-                                Err(fe) => trf!("installer.shell_config_restore_failed", error = fe),
-                            };
-                            Err(format!("topbar resume: {re} {tail}"))
-                        }
-                    }
-                }
-                Err(e) => {
-                    // Backup could not be durably retired: do not return clean success or trigger outer uninstall of confirmed v2.
-                    RX_SELF_HANDLED.store(true, Relaxed);
-                    Err(trf!("installer.upgrade_backup_retire_failed", error = e))
-                }
+            let retire = prior.clear_retry_state();
+            if let Err(e) = &retire {
+                // Backup could not be durably retired: preserve TOPBAR_PAUSE_KEY and avoid outer uninstall of confirmed v2.
+                RX_SELF_HANDLED.store(true, Relaxed);
+                return Err(trf!("installer.upgrade_backup_retire_failed", error = e));
             }
+            if let Ok(RetryCleanup::RetiredPendingSweep(e)) = retire {
+                soft("upgrade backup", Err(e));
+            }
+            if let Err(e) = finalize_topbar_resume(sid, topbar_prep) {
+                RX_SELF_HANDLED.store(true, Relaxed);
+                let fb = fallback_after_topbar_resume_failure(sid, first_shell_setup, auto_restart_written, service_trimmed, has_snapshot);
+                let tail = match fb {
+                    Ok(()) => tr!("installer.shell_config_restored").to_string(),
+                    Err(fe) => trf!("installer.shell_config_restore_failed", error = fe),
+                };
+                return Err(format!("topbar resume: {e} {tail}"));
+            }
+            Ok(())
         }
         Ok(Some(StartupOutcome::DelayedPending)) => {
             // Preserve pending markers, files, and upgrade backups; prevent outer install_plugin() from uninstalling.
@@ -156,9 +188,10 @@ pub(crate) fn rx_install() -> Result<(), String> {
             let prior = prior.expect("prior captured when replace_shell is true");
             RX_SELF_HANDLED.store(true, Relaxed);
             let plan = recovery_plan(kind, prior.has_prior_shell());
+            let mut restore_prep = TopbarPrepOutcome::NotPaused;
             let rb = run_recovery(
                 plan,
-                || prior.restore(auto_restart_written),
+                || prior.restore(auto_restart_written, &mut restore_prep),
                 || rollback_fresh(sid, first_shell_setup, auto_restart_written, service_trimmed, has_snapshot),
             );
             finalize_recovery(
@@ -170,7 +203,7 @@ pub(crate) fn rx_install() -> Result<(), String> {
                 || ensure_explorer_fallback(sid, true),
             );
             if matches!(rb, Ok(RecoveryOutcome::PreviousShellRestored))
-                && let Err(e) = resume_topbar_after_recovery(sid)
+                && let Err(e) = finalize_topbar_resume(sid, restore_prep)
             {
                 let fb = fallback_after_topbar_resume_failure(sid, first_shell_setup, auto_restart_written, service_trimmed, has_snapshot);
                 let tail = match fb {
@@ -188,6 +221,9 @@ pub(crate) fn rx_install() -> Result<(), String> {
             }
         }
         Err(err) => {
+            if matches!(topbar_prep, TopbarPrepOutcome::Ready(_)) {
+                ensure_explorer_fallback(sid, true);
+            }
             if let Some(prior) = prior && should_cleanup_on_unrecovered_error(prior.is_reused()) {
                 match prior.clear_retry_state() {
                     Ok(RetryCleanup::Cleared) => {}
@@ -197,6 +233,14 @@ pub(crate) fn rx_install() -> Result<(), String> {
             Err(err)
         }
     }
+}
+
+fn want_explorer_replacement(sid: &str) -> bool {
+    let gpo_managed = winrust_common::policy::shell_is_gpo_managed(&winrust_common::policy::read_shell_policy());
+    let switch_key = i18n::reg::for_user(RX_SWITCH, sid);
+    !gpo_managed
+        && winrust_common::reg::get_dword(&switch_key, "ReplaceExplorer").unwrap_or(1) == 1
+        && winrust_common::reg::get_dword(&switch_key, "NativeDesktop") != Some(1)
 }
 
 fn backup_folder_bindings(sid: &str) -> Result<(), String> {

@@ -4,8 +4,8 @@ use super::*;
 use std::time::Duration;
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    FindWindowExW, FindWindowW, HWND_BROADCAST, IsWindowVisible, RegisterWindowMessageW,
-    SMTO_ABORTIFHUNG, SW_SHOWNA, SendMessageTimeoutW, ShowWindow,
+    FindWindowExW, FindWindowW, GetWindowThreadProcessId, HWND_BROADCAST, IsWindowVisible,
+    RegisterWindowMessageW, SMTO_ABORTIFHUNG, SW_SHOWNA, SendMessageTimeoutW, ShowWindow,
 };
 
 /// Sibling of `RX_STATE` so `rollback_fresh` removing `RX_STATE` does not erase paused `topbar` metadata.
@@ -16,6 +16,12 @@ const SHELL_MASK_VAL: Dword<'static> = (TOPBAR_PAUSE_KEY, "UnblockedShellMask");
 const PAUSE_SID_VAL: &str = "UserSid";
 const RUN_TYPE_VAL: &str = "RunType";
 const RUN_DATA_VAL: &str = "RunData";
+
+pub(super) enum TopbarPrepOutcome {
+    NotPaused,
+    Ready(TopbarResumePlan),
+    RespectUserDisabled,
+}
 
 pub(crate) fn clear_topbar_pause_state() {
     let _ = reg_del_tree(TOPBAR_PAUSE_KEY);
@@ -144,7 +150,15 @@ fn restore_auto_restart_preserving_backup() {
 /// broadcasts `TaskbarCreated` for system tray icons, and logs full desktop readiness diagnostics.
 pub(super) fn pause_topbar_and_restore_explorer(sid: &str, restore_auto_restart: bool) {
     let bar = bar_dir().join("topbar.exe");
-    let has_task = crate::task::task_xml("topbar").ok().flatten().is_some();
+    let task_state = crate::task::enabled_state("topbar");
+    let has_task = match &task_state {
+        Ok(Some(_)) => true,
+        Ok(None) => false,
+        Err(e) => {
+            log(&format!("rust-explorer: could not query topbar task during fallback: {e}"));
+            false
+        }
+    };
     let run_key = i18n::reg::for_user(RUN_KEY, sid);
     let run_val = reg_get(&run_key, "topbar").ok().flatten();
     if should_pause_topbar(bar.is_file(), has_task, run_val.is_some()) {
@@ -155,8 +169,7 @@ pub(super) fn pause_topbar_and_restore_explorer(sid: &str, restore_auto_restart:
             log(&format!("rust-explorer: could not mark topbar paused: {e}"));
         }
         let _ = winrust_common::reg::set_text(TOPBAR_PAUSE_KEY, PAUSE_SID_VAL, sid);
-        let was_task_enabled = has_task && crate::task::is_enabled("topbar").unwrap_or(true);
-        if was_task_enabled {
+        if matches!(task_state, Ok(Some(true))) {
             if let Err(e) = crate::task::set_enabled("topbar", false) {
                 log(&format!("rust-explorer: could not disable topbar task: {e}"));
             } else {
@@ -224,6 +237,28 @@ fn topbar_process_healthy(sid: &str, bar: &Path) -> bool {
     })
 }
 
+fn topbar_window_ready(sid: &str, bar: &Path) -> bool {
+    let hwnd = unsafe { FindWindowW(wide_nul("topbar").as_ptr(), std::ptr::null()) };
+    if hwnd.is_null() {
+        return false;
+    }
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(hwnd, &mut pid) };
+    pid != 0
+        && matches_topbar_process(
+            winrust_common::proc::exe_path(pid).as_deref(),
+            process_session_id(pid),
+            process_sid(pid).as_deref(),
+            bar,
+            current_session_id(),
+            sid,
+        )
+}
+
+fn topbar_ready(sid: &str, bar: &Path) -> bool {
+    topbar_process_healthy(sid, bar) && topbar_window_ready(sid, bar)
+}
+
 fn keep_native_desktop_usable_after_resume_failure(sid: &str, bar: &Path, plan: TopbarResumePlan) {
     if plan == TopbarResumePlan::DisabledTask {
         if let Err(e) = crate::task::set_enabled("topbar", false) {
@@ -245,39 +280,75 @@ fn keep_native_desktop_usable_after_resume_failure(sid: &str, bar: &Path, plan: 
     }
 }
 
-/// Resumes `topbar` and any WinRust-unblocked Start menu preferences after a later `rust-explorer` install succeeds.
-/// Confirms `topbar.exe` actually starts and stays alive in the target interactive session/SID before restoring IFEO
-/// preferences or clearing `TOPBAR_PAUSE_KEY`; on failure keeps `topbar` paused and the native desktop usable.
-pub(super) fn resume_topbar_after_recovery(sid: &str) -> Result<(), String> {
-    if trim_read(PAUSED_VAL)? != Some(1) {
-        return Ok(());
-    }
+/// Read-only pre-write check: returns `Ok(true)` when an installed `topbar.exe` has an explicitly
+/// user-disabled scheduled task (whether or not `Paused=1` is set), `Ok(false)` for portable/Run-key/
+/// fallback-paused/enabled setups, and `Err` on Task Scheduler query failures.
+pub(super) fn is_topbar_user_disabled(_sid: &str) -> Result<bool, String> {
     let bar = bar_dir().join("topbar.exe");
     if !bar.is_file() {
-        clear_topbar_pause_state();
-        return Ok(());
+        return Ok(false);
+    }
+    if trim_read(PAUSED_VAL)? != Some(1) {
+        let task_state = crate::task::enabled_state("topbar");
+        return unpaused_topbar_is_user_disabled(
+            true,
+            task_state.as_ref().map(|v| *v).map_err(String::as_str),
+        );
+    }
+    let task_disabled = trim_read(TASK_DISABLED_VAL)? == Some(1);
+    let has_run_backup = winrust_common::reg::get_text(TOPBAR_PAUSE_KEY, RUN_TYPE_VAL).is_some()
+        && winrust_common::reg::get_text(TOPBAR_PAUSE_KEY, RUN_DATA_VAL).is_some();
+    let task_state = crate::task::enabled_state("topbar");
+    let plan = topbar_task_query_plan(
+        task_disabled,
+        has_run_backup,
+        task_state.as_ref().map(|v| *v).map_err(String::as_str),
+    )?;
+    Ok(plan == TopbarResumePlan::RespectUserDisabled)
+}
+
+/// Phase 1 of resuming a paused `topbar` BEFORE launching `rs-shell.exe --overlay`:
+/// brings `topbar.exe` and its `topbar` window up in the target session/SID so `rs-shell`'s `bar_up()` succeeds,
+/// while keeping `TOPBAR_PAUSE_KEY` (`Paused=1`, backups, `UnblockedShellMask`) intact until `rs-shell` is also healthy.
+pub(super) fn prepare_topbar_for_overlay(sid: &str) -> Result<TopbarPrepOutcome, String> {
+    let bar = bar_dir().join("topbar.exe");
+    if trim_read(PAUSED_VAL)? != Some(1) {
+        let task_state = if bar.is_file() { crate::task::enabled_state("topbar") } else { Ok(None) };
+        return if unpaused_topbar_is_user_disabled(
+            bar.is_file(),
+            task_state.as_ref().map(|v| *v).map_err(String::as_str),
+        )? {
+            Ok(TopbarPrepOutcome::RespectUserDisabled)
+        } else {
+            Ok(TopbarPrepOutcome::NotPaused)
+        };
+    }
+    if !bar.is_file() {
+        return Ok(TopbarPrepOutcome::RespectUserDisabled);
     }
     let target_sid = winrust_common::reg::get_text(TOPBAR_PAUSE_KEY, PAUSE_SID_VAL).unwrap_or_else(|| sid.to_string());
     let task_disabled = trim_read(TASK_DISABLED_VAL)? == Some(1);
     let run_type = winrust_common::reg::get_text(TOPBAR_PAUSE_KEY, RUN_TYPE_VAL);
     let run_data = winrust_common::reg::get_text(TOPBAR_PAUSE_KEY, RUN_DATA_VAL);
     let has_run_backup = run_type.is_some() && run_data.is_some();
-    let has_task = crate::task::task_xml("topbar").ok().flatten().is_some();
-    let task_enabled = if has_task { crate::task::is_enabled("topbar").ok() } else { None };
-    let plan = topbar_resume_plan(task_disabled, has_run_backup, has_task, task_enabled)
-        .map_err(str::to_string)?;
+    let task_state = crate::task::enabled_state("topbar");
+    let plan = topbar_task_query_plan(
+        task_disabled,
+        has_run_backup,
+        task_state.as_ref().map(|v| *v).map_err(String::as_str),
+    )?;
     if plan == TopbarResumePlan::RespectUserDisabled {
-        // User originally had the `topbar` task disabled before fallback: keep it disabled and keep Start unblocked.
-        clear_topbar_pause_state();
-        return Ok(());
+        return Ok(TopbarPrepOutcome::RespectUserDisabled);
     }
     let mut errs = Vec::new();
-    let mut dispatched = false;
+    let mut dispatched = topbar_ready(&target_sid, &bar);
     match plan {
         TopbarResumePlan::DisabledTask => match crate::task::set_enabled("topbar", true) {
-            Ok(()) => match crate::task::run("topbar") {
-                Ok(()) => dispatched = true,
-                Err(e) => errs.push(e),
+            Ok(()) => if !dispatched {
+                match crate::task::run("topbar") {
+                    Ok(()) => dispatched = true,
+                    Err(e) => errs.push(e),
+                }
             },
             Err(e) => errs.push(e),
         },
@@ -285,34 +356,60 @@ pub(super) fn resume_topbar_after_recovery(sid: &str) -> Result<(), String> {
             if let (Some(ty), Some(data)) = (run_type, run_data) {
                 let run_key = i18n::reg::for_user(RUN_KEY, &target_sid);
                 match reg_add_typed(&run_key, "topbar", &ty, &data) {
-                    Ok(()) => dispatched = winrust_common::launch::program(&bar.to_string_lossy()),
+                    Ok(()) => if !dispatched {
+                        dispatched = winrust_common::launch::program(&bar.to_string_lossy());
+                    },
                     Err(e) => errs.push(e),
                 }
             }
         }
-        TopbarResumePlan::EnabledTask => match crate::task::run("topbar") {
-            Ok(()) => dispatched = true,
-            Err(e) => errs.push(e),
+        TopbarResumePlan::EnabledTask => if !dispatched {
+            match crate::task::run("topbar") {
+                Ok(()) => dispatched = true,
+                Err(e) => errs.push(e),
+            }
         },
-        TopbarResumePlan::DirectLaunch => {
+        TopbarResumePlan::DirectLaunch => if !dispatched {
             dispatched = winrust_common::launch::program(&bar.to_string_lossy());
-        }
+        },
         TopbarResumePlan::RespectUserDisabled => unreachable!(),
+    }
+    if !errs.is_empty() {
+        keep_native_desktop_usable_after_resume_failure(&target_sid, &bar, plan);
+        return join_errors(errs).map(|()| TopbarPrepOutcome::Ready(plan));
     }
     let healthy = wait_for_topbar_healthy(
         dispatched,
-        25,
+        40,
         3,
-        || topbar_process_healthy(&target_sid, &bar),
+        || topbar_ready(&target_sid, &bar),
         || std::thread::sleep(Duration::from_millis(200)),
     );
     if !healthy {
         keep_native_desktop_usable_after_resume_failure(&target_sid, &bar, plan);
-        if errs.is_empty() {
-            errs.push("topbar did not stay running in the target session after recovery; native desktop kept active".into());
-        }
-        return join_errors(errs);
+        return Err("topbar did not stay running in the target session after recovery; native desktop kept active".into());
     }
+    Ok(TopbarPrepOutcome::Ready(plan))
+}
+
+/// Phase 2 of resuming a paused `topbar` AFTER both `topbar` and `rs-shell.exe --overlay` are confirmed healthy:
+/// re-checks `topbar`, restores saved IFEO preferences (unless another debugger is set), and clears `TOPBAR_PAUSE_KEY`.
+pub(super) fn finalize_topbar_resume(sid: &str, prep: TopbarPrepOutcome) -> Result<(), String> {
+    let plan = match prep {
+        TopbarPrepOutcome::NotPaused => return Ok(()),
+        TopbarPrepOutcome::RespectUserDisabled => {
+            clear_topbar_pause_state();
+            return Ok(());
+        }
+        TopbarPrepOutcome::Ready(plan) => plan,
+    };
+    let bar = bar_dir().join("topbar.exe");
+    let target_sid = winrust_common::reg::get_text(TOPBAR_PAUSE_KEY, PAUSE_SID_VAL).unwrap_or_else(|| sid.to_string());
+    if !bar.is_file() || !topbar_ready(&target_sid, &bar) {
+        keep_native_desktop_usable_after_resume_failure(&target_sid, &bar, plan);
+        return Err("topbar exited before recovery completed; native desktop kept active".into());
+    }
+    let mut errs = Vec::new();
     let saved_mask = trim_read(SHELL_MASK_VAL)?.unwrap_or(0) as u8;
     let noop = i18n::shell_block::noop_debugger();
     for (i, exe) in i18n::shell_block::SHELL_EXES.iter().enumerate() {

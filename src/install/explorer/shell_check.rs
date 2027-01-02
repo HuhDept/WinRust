@@ -79,7 +79,7 @@ pub(super) fn confirm_overlay_started(
     let outcome = wait_for_overlay_start(
         launch_dispatched,
         max_polls,
-        2,
+        6,
         || overlay_process_running(sid, sh),
         || if binding_written {
             verify_active_shell_kind(sid, sh, mode)

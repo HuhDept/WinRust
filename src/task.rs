@@ -179,11 +179,16 @@ pub fn delete_if_present(name: &str) -> Result<(), String> {
     }
 }
 
-/// Returns whether a registered task is currently enabled.
-pub fn is_enabled(name: &str) -> Result<bool, String> {
-    unsafe { root()?.GetTask(&BSTR::from(name)).and_then(|t| t.Enabled()) }
-        .map(|v| v == VARIANT_TRUE)
-        .map_err(|e| format!("task {name}: {e}"))
+/// Queries a task's enabled state in one Task Scheduler call:
+/// `Ok(None)` means genuinely missing; `Err` preserves query failures (access denied, RPC, etc.).
+pub fn enabled_state(name: &str) -> Result<Option<bool>, String> {
+    match unsafe { root()?.GetTask(&BSTR::from(name)) } {
+        Ok(t) => unsafe { t.Enabled() }
+            .map(|v| Some(v == VARIANT_TRUE))
+            .map_err(|e| format!("task {name}: {e}")),
+        Err(e) if is_missing_task(e.code().0 as u32) => Ok(None),
+        Err(e) => Err(format!("task {name}: {e}")),
+    }
 }
 
 /// Enables or disables a task without changing its definition.

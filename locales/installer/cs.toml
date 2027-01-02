@@ -396,3 +396,5 @@
 "installer.upgrade_start_delayed_pending" = "Soubory a registrace aktualizace byly zapsány, ale spuštění překrytí se zatím nepodařilo potvrdit. Předchozí zálohy byly ponechány pro opakování a byl zkontrolován záložní Průzkumník Windows."
 "installer.install_start_delayed_pending" = "Soubory a registrace prostředí byly zapsány, ale spuštění překrytí se zatím nepodařilo potvrdit. Čekající stav byl ponechán pro opakování a byl zkontrolován záložní Průzkumník Windows."
 "installer.upgrade_backup_retire_failed" = "Nové prostředí se spustilo, ale předchozí zálohu aktualizace se nepodařilo vyřadit ({error}). Před další aktualizací odstraňte %ProgramFiles%\\rust-explorer\\upgrade-prev."
+"installer.topbar_task_disabled_by_user" = "Naplánovaná úloha topbar je zakázána uživatelem; Průzkumník byl ponechán aktivní."
+"installer.topbar_task_disabled_by_user_retry" = "Naplánovaná úloha topbar je zakázána uživatelem; Průzkumník byl ponechán aktivní (znovu povolte úlohu topbar a zkuste to znovu)."

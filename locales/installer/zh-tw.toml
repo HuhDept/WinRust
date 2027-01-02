@@ -396,3 +396,5 @@
 "installer.upgrade_start_delayed_pending" = "已寫入升級檔案與註冊項目，但尚未能確認疊加層啟動。已保留先前的備份以便重試，並已檢查 Windows 檔案總管備援。"
 "installer.install_start_delayed_pending" = "已寫入外殼檔案與註冊項目，但尚未能確認疊加層啟動。已保留待定狀態以便重試，並已檢查 Windows 檔案總管備援。"
 "installer.upgrade_backup_retire_failed" = "新外殼已啟動，但無法將先前的升級備份標記為過期 ({error})。再次升級前請刪除 %ProgramFiles%\\rust-explorer\\upgrade-prev。"
+"installer.topbar_task_disabled_by_user" = "topbar 排程工作已被使用者停用；已保持檔案總管處於使用中狀態。"
+"installer.topbar_task_disabled_by_user_retry" = "topbar 排程工作已被使用者停用；已保持檔案總管處於使用中狀態（請重新啟用 topbar 工作後重試）。"

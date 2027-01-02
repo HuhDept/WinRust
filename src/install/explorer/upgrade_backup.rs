@@ -113,7 +113,7 @@ impl PriorShell {
     }
 
     /// Restores the captured prior executables and registrations without deleting existing working shell state.
-    pub(super) fn restore(&self, auto_restart_written: bool) -> Result<StartupOutcome, String> {
+    pub(super) fn restore(&self, auto_restart_written: bool, topbar_prep: &mut TopbarPrepOutcome) -> Result<StartupOutcome, String> {
         let mut errs = Vec::new();
         for n in ["rs-shell.exe", "rust-explorer.exe"] {
             if let Err(e) = kill_and_confirm(&rx_dir().join(n)) {
@@ -155,6 +155,11 @@ impl PriorShell {
         join_errors(errs)?;
         let mode = self.state.mode.ok_or_else(|| "no prior working WinRust shell registration to restore".to_string())?;
         let sh = rx_dir().join("rs-shell.exe");
+        // Bring paused topbar (and its window) up BEFORE starting rs-shell --overlay, keeping Paused=1 intact.
+        *topbar_prep = prepare_topbar_for_overlay(sid).map_err(|e| format!("topbar resume: {e}"))?;
+        if user_disabled_blocks_shell_replace(matches!(*topbar_prep, TopbarPrepOutcome::RespectUserDisabled), mode == LaunchMode::DirectShell) {
+            return Err(format!("topbar resume: {}", tr!("installer.topbar_task_disabled_by_user")));
+        }
         if mode == LaunchMode::DirectShell {
             // `rs-shell.exe --overlay` exits immediately if HKCU\...\Winlogon\Shell already names rs-shell.exe.
             clear_user_our_winlogon_shell(sid)?;
@@ -177,23 +182,28 @@ impl PriorShell {
     /// Returns `Err` only if neither retirement marker could be persisted (so callers never report clean success
     /// while leaving an active stale backup behind).
     pub(super) fn clear_retry_state(&self) -> Result<RetryCleanup, String> {
-        let rx = rx_dir();
-        let bdir = upgrade_backup_dir(&rx);
-        let has_backup = bdir.exists();
-        let retired_file = bdir.join(UPGRADE_RETIRED_FILE);
-        let retired_file_exists = retired_file.is_file();
-        let pending = PendingState::from_dword(trim_read(RX_UPGRADE_PENDING)?);
-        clear_retry_state_with(
-            has_backup,
-            pending,
-            retired_file_exists,
-            || {
-                reg_create_key(RX_STATE)?;
-                trim_write(RX_UPGRADE_PENDING, UPGRADE_PENDING_RETIRED)
-            },
-            || fs::write(&retired_file, b"1").map_err(|e| format!("{}: {e}", retired_file.display())),
-            || remove_upgrade_backup(&rx),
-            || remove_dword(RX_UPGRADE_PENDING),
-        )
+        retire_upgrade_backup()
     }
+}
+
+/// Shared durable retirement for `upgrade-prev` used after installs, recovery, and overlay teardown.
+pub(super) fn retire_upgrade_backup() -> Result<RetryCleanup, String> {
+    let rx = rx_dir();
+    let bdir = upgrade_backup_dir(&rx);
+    let has_backup = bdir.exists();
+    let retired_file = bdir.join(UPGRADE_RETIRED_FILE);
+    let retired_file_exists = retired_file.is_file();
+    let pending = PendingState::from_dword(trim_read(RX_UPGRADE_PENDING)?);
+    clear_retry_state_with(
+        has_backup,
+        pending,
+        retired_file_exists,
+        || {
+            reg_create_key(RX_STATE)?;
+            trim_write(RX_UPGRADE_PENDING, UPGRADE_PENDING_RETIRED)
+        },
+        || fs::write(&retired_file, b"1").map_err(|e| format!("{}: {e}", retired_file.display())),
+        || remove_upgrade_backup(&rx),
+        || remove_dword(RX_UPGRADE_PENDING),
+    )
 }

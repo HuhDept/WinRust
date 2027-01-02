@@ -81,6 +81,46 @@ pub(crate) fn topbar_resume_plan(
     }
 }
 
+/// With Explorer replacement active (`ReplaceExplorer=1`, `NativeDesktop!=1`), a user-disabled `topbar`
+/// task cannot be overridden and `rs-shell --overlay` will exit immediately — fail cleanly before committing shell state.
+pub(crate) fn user_disabled_blocks_shell_replace(respect_user_disabled: bool, want_shell: bool) -> bool {
+    respect_user_disabled && want_shell
+}
+
+/// When `Paused != 1`, checks an installed `topbar.exe`'s task state so a user-disabled task
+/// with no recovery pause marker still triggers `user_disabled_blocks_shell_replace()`.
+/// Portable / Run-key setups (`Ok(None)`), standalone Explorer (`!bar_exists`), and enabled tasks return `Ok(false)`.
+pub(crate) fn unpaused_topbar_is_user_disabled(
+    bar_exists: bool,
+    task_state: Result<Option<bool>, &str>,
+) -> Result<bool, String> {
+    if !bar_exists {
+        return Ok(false);
+    }
+    match task_state {
+        Ok(Some(false)) => Ok(true),
+        Ok(Some(true)) | Ok(None) => Ok(false),
+        Err(e) => Err(format!("could not query topbar task: {e}")),
+    }
+}
+
+/// Maps a single Task Scheduler query result (`Ok(None)` = missing, `Err` = query failure)
+/// into a resume plan without ever treating a query failure as a missing task.
+pub(crate) fn topbar_task_query_plan(
+    task_disabled_by_us: bool,
+    has_run_backup: bool,
+    task_state: Result<Option<bool>, &str>,
+) -> Result<TopbarResumePlan, String> {
+    match task_state {
+        Err(e) => Err(format!("could not query topbar task: {e}")),
+        Ok(Some(enabled)) => topbar_resume_plan(task_disabled_by_us, has_run_backup, true, Some(enabled))
+            .map_err(str::to_string),
+        // Genuinely missing task: never fail permanently on a stale `TaskDisabled` flag.
+        Ok(None) => topbar_resume_plan(false, has_run_backup, false, None)
+            .map_err(str::to_string),
+    }
+}
+
 /// Confirms a running `topbar.exe` belongs to the target interactive session and user SID.
 /// Rejects session 0 and any inaccessible process metadata (`None`).
 pub(crate) fn matches_topbar_process(
@@ -193,8 +233,29 @@ mod tests {
         assert_eq!(topbar_resume_plan(false, true, false, None), Ok(TopbarResumePlan::RunKey));
         assert_eq!(topbar_resume_plan(false, false, true, Some(true)), Ok(TopbarResumePlan::EnabledTask));
         assert_eq!(topbar_resume_plan(false, false, true, Some(false)), Ok(TopbarResumePlan::RespectUserDisabled));
-        assert!(topbar_resume_plan(false, false, true, None).is_err());
+        assert_eq!(topbar_resume_plan(false, false, true, None), Err("could not query topbar task enabled state"));
         assert_eq!(topbar_resume_plan(false, false, false, None), Ok(TopbarResumePlan::DirectLaunch));
+
+        // Task Scheduler query failures must never be treated as missing tasks.
+        assert!(topbar_task_query_plan(false, false, Err("access denied")).is_err());
+        assert!(topbar_task_query_plan(true, false, Err("rpc unavailable")).is_err());
+        assert!(topbar_task_query_plan(false, true, Err("access denied")).is_err());
+        assert_eq!(topbar_task_query_plan(true, false, Ok(Some(false))), Ok(TopbarResumePlan::DisabledTask));
+        assert_eq!(topbar_task_query_plan(false, false, Ok(Some(false))), Ok(TopbarResumePlan::RespectUserDisabled));
+        assert_eq!(topbar_task_query_plan(false, false, Ok(Some(true))), Ok(TopbarResumePlan::EnabledTask));
+        assert_eq!(topbar_task_query_plan(true, false, Ok(None)), Ok(TopbarResumePlan::DirectLaunch));
+        assert_eq!(topbar_task_query_plan(false, true, Ok(None)), Ok(TopbarResumePlan::RunKey));
+        assert!(user_disabled_blocks_shell_replace(true, true));
+        assert!(!user_disabled_blocks_shell_replace(true, false));
+        assert!(!user_disabled_blocks_shell_replace(false, true));
+        // Unpaused path: user-disabled task with no Paused=1 marker must still be respected;
+        // portable (Ok(None)), standalone (!bar_exists), and enabled (Ok(Some(true))) stay unblocked.
+        assert_eq!(unpaused_topbar_is_user_disabled(true, Ok(Some(false))), Ok(true));
+        assert_eq!(unpaused_topbar_is_user_disabled(true, Ok(Some(true))), Ok(false));
+        assert_eq!(unpaused_topbar_is_user_disabled(true, Ok(None)), Ok(false));
+        assert_eq!(unpaused_topbar_is_user_disabled(false, Ok(Some(false))), Ok(false));
+        assert_eq!(unpaused_topbar_is_user_disabled(false, Err("ignored")), Ok(false));
+        assert!(unpaused_topbar_is_user_disabled(true, Err("access denied")).is_err());
 
         let exe = Path::new(r"C:\Program Files\topbar\topbar.exe");
         assert!(matches_topbar_process(Some(r"c:\program files\topbar\topbar.exe"), Some(1), Some("S-1-5-21-1"), exe, Some(1), "s-1-5-21-1"));

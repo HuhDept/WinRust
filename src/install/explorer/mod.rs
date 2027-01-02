@@ -62,11 +62,11 @@ pub(crate) use folder_bindings::rx_folders_bak;
 pub(crate) use lifecycle::{rx_install, rx_uninstall};
 pub(crate) use shell_overlay::{rx_disable_shell_overlay, rx_folder_only_warn, rx_shell_replaced, rx_will_replace_shell};
 pub(crate) use topbar_pause::clear_topbar_pause_state;
-use topbar_pause::{pause_topbar_and_restore_explorer, resume_topbar_after_recovery};
+use topbar_pause::{TopbarPrepOutcome, finalize_topbar_resume, is_topbar_user_disabled, pause_topbar_and_restore_explorer, prepare_topbar_for_overlay};
 use shell_verify::fallback_state::{
     FallbackReadiness, TopbarResumePlan, matches_topbar_process, merged_shell_mask,
-    should_pause_topbar, should_restore_ifeo_bit, should_save_run_backup, topbar_resume_plan,
-    wait_for_topbar_healthy,
+    should_pause_topbar, should_restore_ifeo_bit, should_save_run_backup, topbar_task_query_plan,
+    unpaused_topbar_is_user_disabled, user_disabled_blocks_shell_replace, wait_for_topbar_healthy,
 };
 use shell_check::{
     confirm_overlay_started, dispatch_overlay, ensure_explorer_fallback,
@@ -89,7 +89,7 @@ use shell_verify::{
     recovery_plan, run_recovery, should_commit_direct_shell, should_recover,
     verify_shell_install, wait_for_overlay_start,
 };
-use upgrade_backup::PriorShell;
+use upgrade_backup::{PriorShell, retire_upgrade_backup};
 use shell_verify::upgrade_state::{
     BackupAction, PendingState, PersistedUpgrade, RetryCleanup, UPGRADE_PENDING_ACTIVE,
     UPGRADE_PENDING_RETIRED, UPGRADE_RETIRED_FILE, UPGRADE_STATE_FILE, backup_action,

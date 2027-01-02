@@ -396,3 +396,5 @@
 "installer.upgrade_start_delayed_pending" = "Yükseltme dosyaları ve kayıtları yazıldı ancak kaplama başlatması henüz doğrulanamadı. Yeniden deneme için önceki yedekler korundu ve Windows Gezgini yedeği kontrol edildi."
 "installer.install_start_delayed_pending" = "Kabuk dosyaları ve kayıtları yazıldı ancak kaplama başlatması henüz doğrulanamadı. Yeniden deneme için bekleyen durum korundu ve Windows Gezgini yedeği kontrol edildi."
 "installer.upgrade_backup_retire_failed" = "Yeni kabuk başladı ancak önceki yükseltme yedeği kullanımdan kaldırılamadı ({error}). Tekrar yükseltmeden önce %ProgramFiles%\\rust-explorer\\upgrade-prev klasörünü silin."
+"installer.topbar_task_disabled_by_user" = "topbar zamanlanmış görevi kullanıcı tarafından devre dışı bırakılmış; Gezgin etkin bırakıldı."
+"installer.topbar_task_disabled_by_user_retry" = "topbar zamanlanmış görevi kullanıcı tarafından devre dışı bırakılmış; Gezgin etkin bırakıldı (topbar görevini yeniden etkinleştirip tekrar deneyin)."
