@@ -102,7 +102,7 @@ pub(super) unsafe fn windows_rows() -> Vec<Row> {
     v.extend([
     head(tr!("topbar.clicks_mouse")),
     toggle(tr!("topbar.clicking_a_button_with_several_windows_s"), crate::opt(Opt::MenuClick) == 0, || flip(Opt::MenuClick)).hint(if crate::opt(Opt::GroupClick) != 0 { tr!("topbar.default_mode_only") } else { "" }),
-    choice(tr!("topbar.delay_before_previews_and_tips"), &[short, normal, long], crate::opt(Opt::PreviewDelay), |v| crate::set_opt(Opt::PreviewDelay, v)),
+    choice(tr!("topbar.delay_before_previews_and_tips"), &[(3u32, tr!("topbar.immediately_2").to_string()), short, normal, long], crate::opt(Opt::PreviewDelay), |v| crate::set_opt(Opt::PreviewDelay, v)),
     preferences::switch("DragPreviews", tr!("topbar.drag_to_reorder_window_previews"), false),
     choice(tr!("topbar.grouped_icon_click"), &group_clicks, crate::opt(Opt::GroupClick), |v| crate::set_opt(Opt::GroupClick, v)),
     choice(tr!("topbar.middle_click_on_a_button"), &[

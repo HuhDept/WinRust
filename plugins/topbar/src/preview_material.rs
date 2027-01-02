@@ -48,29 +48,63 @@ impl Drop for Buffer {
     }
 }
 
+const RETAIN_MAX_PLANE_BYTES: usize = 4 * 1024 * 1024; // 4 MiB per plane: keeps hover popups warm, frees huge Alt+Tab surfaces
+
 struct CachedBuffers {
     color: Buffer,
     coverage: Option<Buffer>,
-    w: i32,
-    h: i32,
+    cap_w: i32,
+    cap_h: i32,
+    last_w: i32,
+    last_h: i32,
     color_dib: bool,
+}
+
+fn retainable_size(w: i32, h: i32) -> bool {
+    w > 0 && h > 0 && (w as usize).saturating_mul(h as usize).saturating_mul(4) <= RETAIN_MAX_PLANE_BYTES
+}
+
+/// Grows cached surface capacity monotonically when the bounding box stays within the retention cap,
+/// avoiding reallocations when alternating between wide-short and narrow-tall preview popups.
+fn alloc_capacity(prev: Option<(i32, i32)>, w: i32, h: i32) -> (i32, i32) {
+    if let Some((pw, ph)) = prev {
+        let (mw, mh) = (pw.max(w), ph.max(h));
+        if retainable_size(mw, mh) { return (mw, mh); }
+    }
+    (w, h)
 }
 
 thread_local! {
     static FRAME_CACHE: RefCell<HashMap<usize, CachedBuffers>> = RefCell::new(HashMap::new());
 }
 
-/// Drops cached offscreen buffers for `host` when the popup hides.
+#[cfg(test)]
+pub(crate) fn cached_capacity(host: HWND) -> Option<(i32, i32)> {
+    FRAME_CACHE.with_borrow(|c| c.get(&(host as usize)).map(|b| (b.cap_w, b.cap_h)))
+}
+
+/// Drops oversized offscreen buffers for `host` when the popup hides, retaining typical preview buffers for instant reuse.
 pub(super) fn release(host: HWND) {
     if !host.is_null() {
-        FRAME_CACHE.with_borrow_mut(|cache| { cache.remove(&(host as usize)); });
+        FRAME_CACHE.with_borrow_mut(|cache| {
+            if cache.get(&(host as usize)).is_some_and(|c| !retainable_size(c.cap_w, c.cap_h)) {
+                cache.remove(&(host as usize));
+            }
+        });
     }
+}
+
+/// Releases every cached offscreen buffer (for DPI or theme changes).
+pub(super) fn clear_all() {
+    FRAME_CACHE.with_borrow_mut(|cache| {
+        cache.clear();
+        cache.shrink_to_fit();
+    });
 }
 
 pub(super) struct Frame {
     host: usize,
     buffers: Option<CachedBuffers>,
-    bounds: RECT,
     paint: RECT,
     alpha: bool,
 }
@@ -87,15 +121,17 @@ impl Frame {
         }
         let need_dib = glass || old;
         let cached = if host.is_null() { None } else { FRAME_CACHE.with_borrow_mut(|c| c.remove(&(host as usize))) };
-        let (color, mut coverage) = match cached {
-            Some(c) if c.w == w && c.h == h && c.color_dib == need_dib => {
-                let cov = if glass { c.coverage.or_else(|| Buffer::new(dc, w, h, true)) } else { None };
-                (c.color, cov)
+        let (color, mut coverage, cap_w, cap_h, resized) = match cached {
+            Some(c) if c.cap_w >= w && c.cap_h >= h && c.color_dib == need_dib => {
+                let cov = if glass { c.coverage.or_else(|| Buffer::new(dc, c.cap_w, c.cap_h, true)) } else { None };
+                (c.color, cov, c.cap_w, c.cap_h, c.last_w != w || c.last_h != h)
             }
-            _ => {
-                let color = Buffer::new(dc, w, h, need_dib)?;
-                let cov = if glass { Buffer::new(dc, w, h, true) } else { None };
-                (color, cov)
+            other => {
+                let prev = other.as_ref().map(|c| (c.cap_w, c.cap_h));
+                let (alloc_w, alloc_h) = alloc_capacity(prev, w, h);
+                let color = Buffer::new(dc, alloc_w, alloc_h, need_dib)?;
+                let cov = if glass { Buffer::new(dc, alloc_w, alloc_h, true) } else { None };
+                (color, cov, alloc_w, alloc_h, true)
             }
         };
         let want = coverage.is_some();
@@ -109,7 +145,7 @@ impl Frame {
             }
         }
         if !alpha { coverage = None; }
-        let paint = if !host.is_null() && alpha != old { full } else { thumbs::clamp_paint_rect(rc_paint, full)? };
+        let paint = if (!host.is_null() && alpha != old) || resized { full } else { thumbs::clamp_paint_rect(rc_paint, full)? };
         SelectClipRgn(color.dc, null_mut());
         IntersectClipRect(color.dc, paint.left, paint.top, paint.right, paint.bottom);
         PatBlt(color.dc, paint.left, paint.top, paint.right - paint.left, paint.bottom - paint.top, BLACKNESS);
@@ -127,8 +163,7 @@ impl Frame {
         }
         Some(Self {
             host: host as usize,
-            buffers: Some(CachedBuffers { color, coverage, w, h, color_dib: need_dib }),
-            bounds: full,
+            buffers: Some(CachedBuffers { color, coverage, cap_w, cap_h, last_w: w, last_h: h, color_dib: need_dib }),
             paint,
             alpha,
         })
@@ -146,17 +181,17 @@ impl Frame {
 
     pub(super) unsafe fn present(&self, dc: HDC) {
         let buf = self.buffers.as_ref().unwrap();
-        let (w, h) = (self.bounds.right, self.bounds.bottom);
         let p = self.paint;
         if self.alpha {
             GdiFlush();
-            let len = w as usize * h as usize * 4;
+            let (stride_w, stride_h) = (buf.cap_w as usize, buf.cap_h as usize);
+            let len = stride_w * stride_h * 4;
             let pixels = std::slice::from_raw_parts_mut(buf.color.bits, len);
             if let Some(mask) = &buf.coverage {
-                premultiply_rect(pixels, std::slice::from_raw_parts(mask.bits, len), w as usize, h as usize, p);
+                premultiply_rect(pixels, std::slice::from_raw_parts(mask.bits, len), stride_w, stride_h, p);
             } else {
                 // If DWM refused to disable alpha, a fully opaque alpha channel still draws solid.
-                opaque_alpha_rect(pixels, w as usize, h as usize, p);
+                opaque_alpha_rect(pixels, stride_w, stride_h, p);
             }
         }
         BitBlt(dc, p.left, p.top, p.right - p.left, p.bottom - p.top, buf.color.dc, p.left, p.top, SRCCOPY);
@@ -211,8 +246,32 @@ fn opaque_alpha_rect(pixels: &mut [u8], w: usize, h: usize, rect: RECT) {
 
 #[cfg(test)]
 mod tests {
-    use super::{opaque_alpha_rect, premultiply, premultiply_rect};
+    use super::{alloc_capacity, opaque_alpha_rect, premultiply, premultiply_rect, retainable_size};
     use windows_sys::Win32::Foundation::RECT;
+
+    #[test]
+    fn sub_capacity_stride_and_retention_cap() {
+        // Smaller active popup (3x2) inside a larger cached top-down DIB (6x4) uses cap_w as stride.
+        let (cap_w, cap_h) = (6usize, 4usize);
+        let mut pixels = vec![200u8; cap_w * cap_h * 4];
+        let mask = vec![128u8; cap_w * cap_h * 4];
+        premultiply_rect(&mut pixels, &mask, cap_w, cap_h, RECT { left: 0, top: 0, right: 3, bottom: 2 });
+        for y in 0..cap_h {
+            for x in 0..cap_w {
+                let i = (y * cap_w + x) * 4;
+                let expected = if x < 3 && y < 2 { [100, 100, 100, 128] } else { [200, 200, 200, 200] };
+                assert_eq!(&pixels[i..i + 4], &expected, "sub-capacity pixel ({x}, {y})");
+            }
+        }
+        assert!(retainable_size(960, 220));
+        assert!(retainable_size(1024, 1024));
+        assert!(!retainable_size(1920, 1080));
+        assert!(!retainable_size(0, 100));
+        // Alternating wide-short and narrow-tall popups grow once to their retainable bounding box.
+        assert_eq!(alloc_capacity(Some((900, 180)), 240, 214), (900, 214));
+        // Oversized bounding boxes fall back to the exact active size instead of pinning huge planes.
+        assert_eq!(alloc_capacity(Some((1600, 600)), 900, 900), (900, 900));
+    }
 
     #[test]
     fn popup_alpha_only_blends_the_background() {

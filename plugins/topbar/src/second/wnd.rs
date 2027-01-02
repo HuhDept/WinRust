@@ -7,50 +7,10 @@ use super::draw::paint;
 use super::layout::*;
 use super::layout::clock_w;
 use super::layout::hit;
+#[path = "preview.rs"]
+mod preview;
 
 pub(super) const PREVIEW_TIMER: usize = 0x2550; // the pointer has rested on a button
-
-fn preview_target(hwnd: HWND, (on, hit): (HWND, i32)) -> Option<i32> {
-    (on == hwnd && hit > 0).then_some(hit) // Start is 0 and tray and status items are negative
-}
-
-/// The previews of the windows behind the button the pointer rests on (#2550), or its name: an app with no window here,
-/// Start, Search.
-unsafe fn preview(hwnd: HWND) {
-    if HOT.get() == (hwnd, SEARCH) && !floats(hwnd) && !fly::any_open() {
-        return search::tip(hwnd);
-    }
-    let (on, h) = HOT.get();
-    if on != hwnd || h < 0 || fly::any_open() {
-        return; // the tray and the status items say their name at once (WM_MOUSEMOVE)
-    }
-    let cx = at_monitor(hwnd, || if floats(hwnd) { dock::button_cx(hwnd, h) } else { button_cx(hwnd, h) });
-    if preview_target(hwnd, (on, h)).is_some() && cx.is_some_and(|cx| crate::thumbs::show_preview_on(hwnd, h, cx, wins_here(hwnd, h))) {
-        return;
-    }
-    crate::thumbs::hide_preview(); // another button's
-    let (mut c, mut b): (RECT, RECT) = (zeroed(), zeroed());
-    if let Some(cx) = cx && GetClientRect(hwnd, &mut c) != 0 && GetWindowRect(hwnd, &mut b) != 0 {
-        tray::hover::start(hwnd, None, h, tip_line(edge_of(hwnd).is_vert(), cx, b, c));
-    }
-}
-
-/// The line across the bar at `cx` (screen x, or screen y on a side edge) in its client area `c`: what the tip is
-/// centred on. `b`: the bar's window.
-fn tip_line(vert: bool, cx: i32, b: RECT, c: RECT) -> RECT {
-    if vert { RECT { top: cx - b.top, bottom: cx - b.top, ..c } } else { RECT { left: cx - b.left, right: cx - b.left, ..c } }
-}
-
-#[cfg(test)]
-#[test]
-fn a_tip_is_centred_on_its_button_on_every_edge() {
-    let side = RECT { left: 0, top: -1440, right: 60, bottom: 0 }; // on a monitor above the main one
-    let r = tip_line(true, -1000, side, RECT { left: 0, top: 0, right: 60, bottom: 1440 });
-    assert_eq!((r.left, r.top, r.right, r.bottom), (0, 440, 60, 440));
-    let flat = RECT { left: -1920, top: 1020, right: 0, bottom: 1080 };
-    let r = tip_line(false, -1000, flat, RECT { left: 0, top: 0, right: 1920, bottom: 60 });
-    assert_eq!((r.left, r.top, r.right, r.bottom), (920, 0, 920, 60));
-}
 
 /// Start and the calendar open next to this bar instead of the primary one.
 pub(super) unsafe fn panel(hwnd: HWND, kind: fly::Kind) {
@@ -62,7 +22,8 @@ pub(super) unsafe fn panel(hwnd: HWND, kind: fly::Kind) {
 pub(super) unsafe fn wins_here(hwnd: HWND, i: i32) -> Vec<HWND> {
     let mut wins = BTNS.with_borrow(|b| b.get(i as usize).map(|b| b.wins.clone())).unwrap_or_default();
     if crate::opt(crate::Opt::OwnMonitor) != 0 {
-        wins.retain(|&w| MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST) == MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST));
+        let mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        wins.retain(|&w| MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST) == mon);
     }
     wins
 }
@@ -158,6 +119,7 @@ unsafe fn right_click(hwnd: HWND, x: i32, y: i32) {
 pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let (x, y) = ((lp & 0xffff) as i16 as i32, ((lp >> 16) & 0xffff) as i16 as i32);
     if matches!(msg, WM_MOUSELEAVE | WM_LBUTTONDOWN | WM_MBUTTONDOWN | WM_RBUTTONDOWN | WM_DESTROY) {
+        preview::clear_scrub(hwnd);
         tray::hover::leave(hwnd);
         KillTimer(hwnd, PREVIEW_TIMER);
     }
@@ -191,15 +153,9 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             }
         }
         WM_ERASEBKGND => return 1,
-        WM_TIMER if wp == PREVIEW_TIMER => {
-            KillTimer(hwnd, wp);
-            preview(hwnd);
-        }
+        WM_TIMER if wp == PREVIEW_TIMER => { KillTimer(hwnd, wp); preview::show(hwnd); }
         WM_TIMER if wp == dock::FOLLOW_TIMER => dock::follow(hwnd),
-        WM_TIMER if wp == dock::FRAME_TIMER => {
-            KillTimer(hwnd, wp);
-            InvalidateRect(hwnd, null(), 0);
-        }
+        WM_TIMER if wp == dock::FRAME_TIMER => { KillTimer(hwnd, wp); InvalidateRect(hwnd, null(), 0); }
         WM_TIMER if wp == dock::EDGE_TIMER => update(BAR.load(Relaxed) as HWND),
         WM_TIMER if wp == dock::WALL_TIMER => dock::refresh(hwnd),
         WM_TIMER if wp == dock_anim::ANIM_TIMER => dock_anim::step(hwnd),
@@ -219,7 +175,8 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             let now = (hwnd, over());
             if HOT.replace(now) != now {
                 tray::hover::leave(hwnd);
-                SetTimer(hwnd, PREVIEW_TIMER, crate::bar::input::hover_ms(crate::opt(crate::Opt::PreviewDelay), false).0, None);
+                KillTimer(hwnd, PREVIEW_TIMER);
+                preview::on_hover_change(hwnd, now.1);
                 // measured at this monitor's scale, as the bar is painted: the tip appears over the cell
                 if floats(hwnd) && (TAPP..TAPP + 64).contains(&now.1) {
                     // the dock's own slots: the chevron first, then the main bar's icons
@@ -320,17 +277,5 @@ pub(super) unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
         _ => return DefWindowProcW(hwnd, msg, wp, lp),
     }
     0
-}
-
-#[cfg(test)]
-#[test]
-fn secondary_preview_targets_an_app_on_the_hovered_bar() {
-    let bar = std::ptr::without_provenance_mut(1);
-    let other = std::ptr::without_provenance_mut(2);
-    assert_eq!(preview_target(bar, (bar, 1)), Some(1));
-    assert_eq!(preview_target(bar, (other, 1)), None);
-    for hit in [NONE, 0, CLOCK, CHEV, TAPP, TAPP + 1] {
-        assert_eq!(preview_target(bar, (bar, hit)), None);
-    }
 }
 

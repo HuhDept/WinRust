@@ -61,6 +61,33 @@ pub(super) unsafe fn text_clipped(mem: HDC, s: &str, r: RECT, paint: RECT, color
     }
 }
 
+thread_local! {
+    static CARD_FONTS: RefCell<HashMap<(i32, &'static str), HFONT>> = RefCell::new(HashMap::new());
+}
+
+/// Returns a cached GDI font for preview and Alt+Tab cards, never evicting mid-paint; freed by `clear_fonts()`.
+pub(super) unsafe fn cached_font(px: i32, face: &'static str) -> HFONT {
+    CARD_FONTS.with_borrow_mut(|fonts| {
+        if let Some(&f) = fonts.get(&(px, face)) {
+            return f;
+        }
+        let f = CreateFontW(-px, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(face).as_ptr());
+        if !f.is_null() {
+            fonts.insert((px, face), f);
+        }
+        f
+    })
+}
+
+pub(crate) unsafe fn clear_fonts() {
+    CARD_FONTS.with_borrow_mut(|fonts| {
+        for (_, f) in fonts.drain() {
+            DeleteObject(f);
+        }
+        fonts.shrink_to_fit();
+    });
+}
+
 /// The × of a card's close box. It is drawn from the icon font (Segoe Fluent Icons / MDL2), like every other close
 /// button in the bar: the UI font does not carry the glyph on every system and then shows a hollow box (#1314).
 /// The caller's font is restored before returning.
@@ -68,11 +95,10 @@ unsafe fn close_glyph(mem: HDC, x: RECT, paint: RECT, color: u32) {
     if !rects_intersect(x, paint) {
         return;
     }
-    let f = CreateFontW(-sc(12), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(winrust_common::style::icon_face()).as_ptr());
-    let old = SelectObject(mem, f);
+    let f = cached_font(sc(12), winrust_common::style::icon_face());
+    let old = if f.is_null() { null_mut() } else { SelectObject(mem, f) };
     text_clipped(mem, CLOSE_GLYPH, x, paint, color, DT_CENTER);
-    SelectObject(mem, old);
-    DeleteObject(f);
+    if !old.is_null() { SelectObject(mem, old); }
 }
 
 /// The pointer is on the close box of card `c`.
@@ -142,7 +168,8 @@ pub(crate) use dirty::{card_paint_pad, clamp_paint_rect, inflate_rect, invalidat
 pub(crate) use dirty::dirty_cards_rect;
 pub(crate) use icons::{Thumbnail, clear_exe_cards, next_card, take_exe_icons, unregister};
 pub(crate) use preview_state::{PVWND, mouse_down};
-pub(crate) use preview_wnd::{hide_preview, preview_of, preview_open_on_bar, preview_open_on_primary, pv_hot_on, pv_proc, show_preview, show_preview_on, show_preview_pinned};
+pub(crate) use preview_wnd::{hide_preview, preview_of, preview_open_on_bar, preview_open_on_primary, pv_hot_on, pv_proc};
+pub(crate) use siblings::{select_open_button, show_preview, show_preview_on, show_preview_pinned};
 
 #[cfg(test)]
 #[path = "thumbs_tests.rs"]

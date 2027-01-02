@@ -45,8 +45,8 @@ pub(super) unsafe fn paint_cards_region(
     let inner = RECT { left: 1, top: 1, right: r.right - 1, bottom: r.bottom - 1 };
     fill(mem, inner, pal().bg, sc(18));
     crate::paint::atmosphere::paper(mem, inner, sc(18));
-    let f = CreateFontW(-sc(12), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(ui_face()).as_ptr());
-    let of = SelectObject(mem, f);
+    let f = cached_font(sc(12), ui_face());
+    let of = if f.is_null() { null_mut() } else { SelectObject(mem, f) };
     SetBkMode(mem, TRANSPARENT as i32);
     for (k, (&w, c)) in wins.iter().zip(rects).enumerate() {
         if !rects_intersect(inflate_rect(*c, pad), paint) {
@@ -91,8 +91,8 @@ pub(super) unsafe fn paint_cards_region(
             let playing = crate::quick::MEDIA.lock().unwrap().as_ref().is_some_and(|m| m.playing);
             let sep_y = c.bottom - sc(MEDIA_H);
             fill(mem, RECT { left: c.left + sc(8), top: sep_y, right: c.right - sc(8), bottom: sep_y + 1 }, pal().line, 0);
-            let fg = CreateFontW(-sc(13), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(winrust_common::style::icon_face()).as_ptr());
-            SelectObject(mem, fg);
+            let fg = cached_font(sc(13), winrust_common::style::icon_face());
+            if !fg.is_null() { SelectObject(mem, fg); }
             for (j, br) in media_rects(c).into_iter().enumerate() {
                 let hot_btn = media_hot == Some((k, j as u8));
                 let bg = if hot_btn && j == 1 {
@@ -111,12 +111,10 @@ pub(super) unsafe fn paint_cards_region(
                 let ink = if hot_btn && j == 1 { on_accent() } else { pal().text };
                 text_clipped(mem, glyph, br, paint, ink, DT_CENTER);
             }
-            SelectObject(mem, f);
-            DeleteObject(fg);
+            if !f.is_null() { SelectObject(mem, f); }
         }
     }
-    SelectObject(mem, of);
-    DeleteObject(f);
+    if !of.is_null() { SelectObject(mem, of); }
     frame.present(dc);
 }
 

@@ -5,86 +5,43 @@ use super::preview_draw::{paint_pv, register_pv_cards, release_pv};
 use super::preview_state::{DRAG_CARD, HoldInput, HoldStep, PV, PV_AWAY, PV_BAR, PV_BTN, PV_GEN, PV_HOLD, PVWND, PreviewCard, PreviewHold, PvState, layout_pv_rects, pv_room, step_hold, strip_flags};
 use super::thumbbar::{self, TbButton};
 use super::preview_click::release;
-use super::siblings::{holds_hot, initial_preview_sel, pair_with_button, prepare_preview_pairs, sibling_group, single_button_pairs};
+use super::siblings::{holds_hot, initial_preview_sel};
 
 thread_local! {
     // the app button of the preview card under the pointer: the bar animates it while the previews are open
     static PV_HOT: Cell<i32> = const { Cell::new(NONE) };
+    // whether the pointer was inside the active card's close button on the last popup hover event
+    static PV_ON_X: Cell<bool> = const { Cell::new(false) };
+    // last (hwnd, w, h, radius) applied to PVWND via SetWindowRgn so same-size switches skip region churn
+    static PV_RGN: Cell<(usize, i32, i32, i32)> = const { Cell::new((0, 0, 0, 0)) };
+}
+
+pub(super) fn reset_pv_rgn() { PV_RGN.set((0, 0, 0, 0)); }
+pub(super) fn take_pv_on_x() -> bool { PV_ON_X.replace(false) }
+
+pub(super) unsafe fn clear_pv_hot() {
+    if PV_HOT.replace(NONE) != NONE {
+        let bar = if PV_BAR.get().is_null() { BAR.load(Relaxed) as HWND } else { PV_BAR.get() };
+        if !bar.is_null() { InvalidateRect(bar, null(), 0); }
+    }
+}
+
+unsafe fn reset_pv_hover(hwnd: HWND) {
+    let had_x = PV_ON_X.replace(false);
+    let (old_sel, new_sel, old_mh) = PV.with_borrow_mut(|p| {
+        let (old_sel, old_mh) = (p.sel, p.media_hot.take());
+        p.sel = initial_preview_sel(&p.btns, PV_BTN.get());
+        (old_sel, p.sel, old_mh)
+    });
+    if had_x || old_sel != new_sel || old_mh.is_some() {
+        PV.with_borrow(|p| invalidate_cards(hwnd, &p.rects, &[old_sel, new_sel, old_mh.map(|m| m.0)]));
+    }
+    clear_pv_hot();
 }
 
 /// The app button a hovered preview card stands for, while previews are open over `bar`: the bar draws its
 /// hover animation for it, and NONE clears it again.
-pub(crate) fn pv_hot_on(bar: HWND) -> i32 {
-    if PV_BAR.get() == bar { PV_HOT.get() } else { NONE }
-}
-/// Shows the windows (and any snap groups containing them) of app button `btn` as live previews above it.
-/// In the split modes the previews cover the run of adjacent same-program buttons, each card mapped to its
-/// button. False when it has no windows (the caller shows the tip).
-pub(crate) unsafe fn show_preview(btn: i32, cx: i32) -> bool {
-    let pairs = if uncombine() { sibling_group(btn, None) } else { single_button_pairs(btn) };
-    show_preview_inner(null_mut(), btn, cx, false, pairs)
-}
-
-/// `show_preview` over the bar `bar` of another monitor, of the windows that button stands for there (#2550).
-pub(crate) unsafe fn show_preview_on(bar: HWND, btn: i32, cx: i32, wins: Vec<HWND>) -> bool {
-    let pairs = if uncombine() { sibling_group(btn, Some(bar)) } else { pair_with_button(wins, btn) };
-    show_preview_inner(bar, btn, cx, false, pairs)
-}
-
-/// Same as `show_preview`, but waits for the pointer to reach it (instead of hiding after 300 ms) so triggering from a tall menu header works (#713).
-pub(crate) unsafe fn show_preview_pinned(btn: i32, cx: i32) -> bool {
-    let pairs = if uncombine() { sibling_group(btn, None) } else { single_button_pairs(btn) };
-    show_preview_inner(null_mut(), btn, cx, true, pairs)
-}
-
-unsafe fn show_preview_inner(bar: HWND, btn: i32, cx: i32, pinned: bool, pairs: Vec<(HWND, i32)>) -> bool {
-    // every card must stay mapped to its own button while dead windows drop and the seen order re-sorts them
-    let pairs = prepare_preview_pairs(pairs, |w| IsWindow(w) != 0);
-    let pv = PVWND.get();
-    if pairs.is_empty() || pv.is_null() || btn <= 0 {
-        return false;
-    }
-    let wins: Vec<HWND> = pairs.iter().map(|&(w, _)| w).collect();
-    let win_btn: HashMap<isize, i32> = pairs.iter().map(|&(w, b)| (w as isize, b)).collect();
-    let groups = snap_group::groups_for_windows(&wins);
-    let mut cards: Vec<PreviewCard> = Vec::with_capacity(groups.len() + wins.len());
-    let mut card_btns: Vec<i32> = Vec::with_capacity(cards.capacity());
-    for g in groups {
-        let Some(first) = g.members.first().map(|m| m.hwnd) else { continue; };
-        let focus = g.members.iter().map(|m| m.hwnd).find(|w| wins.contains(w)).unwrap_or(first);
-        let members = g.members.into_iter().map(|m| (m.hwnd, m.rect)).collect();
-        cards.push(PreviewCard::Group { members, work: g.work, focus });
-        card_btns.push(win_btn.get(&(focus as isize)).copied().unwrap_or(btn));
-    }
-    for (w, b) in pairs {
-        cards.push(PreviewCard::Window(w));
-        card_btns.push(b);
-    }
-    // the cards line up left to right like the buttons they stand for (a stable sort keeps the classic
-    // preview's seen order, all of whose cards share the one button)
-    let mut laid: Vec<(PreviewCard, i32)> = cards.into_iter().zip(card_btns).collect();
-    laid.sort_by_key(|(_, b)| *b);
-    let (cards, card_btns): (Vec<PreviewCard>, Vec<i32>) = laid.into_iter().unzip();
-    let hold = if pinned {
-        if mouse_down() { PreviewHold::WaitingRelease } else { PreviewHold::Pinned(GetForegroundWindow() as isize) }
-    } else {
-        PreviewHold::Hover
-    };
-    PV_BAR.set(bar);
-    PV_BTN.set(btn);
-    PV_AWAY.set(0);
-    PV_HOLD.set(hold);
-    if bar.is_null() { crate::fullscreen::keep_bar_awake(); } else { crate::second::keep_bar_awake(bar); }
-    layout_cards(pv, cards, cx, card_btns);
-    SetTimer(pv, 1, if pinned { 50 } else { 150 }, None); // hides it once the pointer has left (or the user clicks away when pinned)
-    // Refresh SMTC in the background so media controls work even when Dynamic Island / Quick Settings haven't polled yet.
-    let pv_raw = pv as usize;
-    crate::shared::spawn(move || {
-        crate::quick::read_media();
-        unsafe { PostMessageW(pv_raw as HWND, PV_MEDIA_REFRESH, 0, 0); }
-    });
-    true
-}
+pub(crate) fn pv_hot_on(bar: HWND) -> i32 { if PV_BAR.get() == bar { PV_HOT.get() } else { NONE } }
 
 pub(super) unsafe fn layout_cards(pv: HWND, cards: Vec<PreviewCard>, cx: i32, btns: Vec<i32>) {
     let tb = thumbbar::for_cards(&cards);
@@ -122,16 +79,26 @@ unsafe fn layout_with_media_inner(pv: HWND, cards: Vec<PreviewCard>, cx: i32, me
     let epoch = PV_GEN.get().wrapping_add(1);
     PV_GEN.set(epoch);
     release_pv(&mut old);
-    SetWindowRgn(pv, CreateRoundRectRgn(0, 0, w + 1, h + 1, rr(18), rr(18)), 1);
+    let rad = rr(18);
+    let mut cr: RECT = zeroed();
+    let same_size = GetClientRect(pv, &mut cr) != 0 && cr.right == w && cr.bottom == h;
+    let key = (pv as usize, w, h, rad);
+    if !same_size || PV_RGN.get() != key {
+        let rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, rad, rad);
+        if !rgn.is_null() {
+            if SetWindowRgn(pv, rgn, i32::from(same_size && IsWindowVisible(pv) != 0)) != 0 { PV_RGN.set(key); } else { DeleteObject(rgn); }
+        }
+    }
+    let flags = SWP_NOACTIVATE | SWP_SHOWWINDOW | if same_size { SWP_NOSIZE } else { 0 };
     if let Some((bar, _)) = other {
         let (x, y) = crate::second::preview_pos([ml, mt, ml + scw, mt + sch], [bar.left, bar.top, bar.right, bar.bottom], w, h, cx, sc(6), sc(4), crate::second::edge_of(PV_BAR.get()));
-        SetWindowPos(pv, HWND_TOPMOST, x, y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        SetWindowPos(pv, HWND_TOPMOST, x, y, w, h, flags);
     } else if vert() {
         let y = (cx - h / 2).min(mt + sch - h - sc(4)).max(mt + sc(4));
-        SetWindowPos(pv, HWND_TOPMOST, side_x(w), y, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        SetWindowPos(pv, HWND_TOPMOST, side_x(w), y, w, h, flags);
     } else {
         let x = (cx - w / 2).min(ml + scw - w - sc(4)).max(ml + sc(4));
-        SetWindowPos(pv, HWND_TOPMOST, x, if at_top() { mt + bar_h() - bar_off() + sc(6) } else { bar_top() + bar_off() - h - sc(6) }, w, h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        SetWindowPos(pv, HWND_TOPMOST, x, if at_top() { mt + bar_h() - bar_off() + sc(6) } else { bar_top() + bar_off() - h - sc(6) }, w, h, flags);
     }
     let (thumbs, icons) = register_pv_cards(pv, &cards, &rects, &media);
     if PV_GEN.get() == epoch {
@@ -145,9 +112,7 @@ unsafe fn layout_with_media_inner(pv: HWND, cards: Vec<PreviewCard>, cx: i32, me
 }
 
 /// The app button whose previews are open (NONE: none are).
-pub(crate) fn preview_of() -> i32 {
-    PV_BTN.get()
-}
+pub(crate) fn preview_of() -> i32 { PV_BTN.get() }
 
 /// True while taskbar window previews are open over the primary bar.
 pub(crate) unsafe fn preview_open_on_primary() -> bool {
@@ -177,6 +142,7 @@ pub(crate) unsafe fn hide_preview() {
     PV_BTN.set(NONE);
     PV_BAR.set(null_mut());
     PV_AWAY.set(0);
+    PV_ON_X.set(false);
     PV_HOLD.set(PreviewHold::Hover);
     if was_open {
         if prev_bar.is_null() { crate::fullscreen::keep_bar_awake(); } else { crate::second::keep_bar_awake(prev_bar); }
@@ -205,7 +171,7 @@ pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
         WM_MOUSEACTIVATE => return MA_NOACTIVATE as isize,
         CARD_ICON_READY => take_exe_icons(),
         PV_MEDIA_REFRESH => {
-            if IsWindowVisible(hwnd) == 0 { return 0; }
+            if PV_BTN.get() == NONE || IsWindowVisible(hwnd) == 0 { return 0; }
             let (cards, had_media, cx, btns) = PV.with_borrow(|p| (p.cards.clone(), p.media.clone(), p.cx, p.btns.clone()));
             if cards.is_empty() { return 0; }
             let tb = thumbbar::for_cards(&cards);
@@ -229,8 +195,17 @@ pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
         WM_CAPTURECHANGED | WM_CANCELMODE => {
             DRAG_CARD.set(None);
             if msg == WM_CANCELMODE && GetCapture() == hwnd { ReleaseCapture(); }
+            let mut pt = POINT { x: 0, y: 0 };
+            let mut wr: RECT = zeroed();
+            if GetCursorPos(&mut pt) != 0 && GetWindowRect(hwnd, &mut wr) != 0
+                && !(pt.x >= wr.left && pt.x < wr.right && pt.y >= wr.top && pt.y < wr.bottom)
+            {
+                reset_pv_hover(hwnd);
+            }
         }
         WM_MOUSEMOVE => {
+            let mut tme = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: hwnd, dwHoverTime: 0 };
+            TrackMouseEvent(&mut tme);
             let (old_sel, new_sel, old_mh, new_mh) = PV.with_borrow_mut(|p| {
                 let (old_sel, old_mh) = (p.sel, p.media_hot);
                 let k = card_at(&p.rects, x, y);
@@ -243,9 +218,8 @@ pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
                 p.media_hot = mh;
                 (old_sel, k, old_mh, mh)
             });
-            thread_local!(static ON_X: Cell<bool> = const { Cell::new(false) });
             let on_x = PV.with_borrow(|p| new_sel.is_some_and(|k| close_hot(hwnd, &p.rects[k])));
-            if ON_X.replace(on_x) != on_x || old_sel != new_sel || old_mh != new_mh {
+            if PV_ON_X.replace(on_x) != on_x || old_sel != new_sel || old_mh != new_mh {
                 PV.with_borrow(|p| invalidate_cards(hwnd, &p.rects, &[old_sel, new_sel, old_mh.map(|m| m.0), new_mh.map(|m| m.0)]));
             }
             // the bar animates the button of the card under the pointer
@@ -254,6 +228,10 @@ pub(crate) unsafe extern "system" fn pv_proc(hwnd: HWND, msg: u32, wp: WPARAM, l
                 let bar = if PV_BAR.get().is_null() { BAR.load(Relaxed) as HWND } else { PV_BAR.get() };
                 if !bar.is_null() { InvalidateRect(bar, null(), 0); }
             }
+        }
+        WM_MOUSELEAVE => {
+            if GetCapture() == hwnd || DRAG_CARD.get().is_some() { return 0; }
+            reset_pv_hover(hwnd);
         }
         WM_LBUTTONUP | WM_MBUTTONUP => release(hwnd, msg, x, y),
         WM_TIMER if wp == 1 => {

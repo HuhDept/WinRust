@@ -135,8 +135,8 @@ pub(super) unsafe fn paint_pv(host: HWND, p: &PvState) {
     fill(mem, inner, pal().bg, sc(18));
     crate::paint::atmosphere::paper(mem, inner, sc(18));
     let attn = card_attention(&p.cards);
-    let f = CreateFontW(-sc(12), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(ui_face()).as_ptr());
-    let of = SelectObject(mem, f);
+    let f = cached_font(sc(12), ui_face());
+    let of = if f.is_null() { null_mut() } else { SelectObject(mem, f) };
     SetBkMode(mem, TRANSPARENT as i32);
     if let Some(sy) = p.sep_y {
         let sep = RECT { left: sc(GAP) + sc(6), top: sy, right: r.right - sc(GAP) - sc(6), bottom: sy + 1 };
@@ -191,8 +191,8 @@ pub(super) unsafe fn paint_pv(host: HWND, p: &PvState) {
                     let tb = p.tb.get(k).map_or(&[][..], Vec::as_slice);
                     if tb.is_empty() {
                         let playing = crate::quick::MEDIA.lock().unwrap().as_ref().is_some_and(|m| m.playing);
-                        let fg = CreateFontW(-sc(13), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide(winrust_common::style::icon_face()).as_ptr());
-                        SelectObject(mem, fg);
+                        let fg = cached_font(sc(13), winrust_common::style::icon_face());
+                        if !fg.is_null() { SelectObject(mem, fg); }
                         for (j, br) in media_rects(c).into_iter().enumerate() {
                             let hot_btn = p.media_hot == Some((k, j as u8));
                             let bg = if hot_btn && j == 1 {
@@ -211,8 +211,7 @@ pub(super) unsafe fn paint_pv(host: HWND, p: &PvState) {
                             let ink = if hot_btn && j == 1 { on_accent() } else { pal().text };
                             text_clipped(mem, glyph, br, paint, ink, DT_CENTER);
                         }
-                        SelectObject(mem, f);
-                        DeleteObject(fg);
+                        if !f.is_null() { SelectObject(mem, f); }
                     } else {
                         // the app's own thumbnail-toolbar buttons (#1813): its icons, as on the Windows taskbar
                         for (j, br) in tb_rects(c, tb.len()).into_iter().enumerate() {
@@ -268,8 +267,7 @@ pub(super) unsafe fn paint_pv(host: HWND, p: &PvState) {
             }
         }
     }
-    SelectObject(mem, of);
-    DeleteObject(f);
+    if !of.is_null() { SelectObject(mem, of); }
     frame.present(dc);
     EndPaint(host, &ps);
 }
