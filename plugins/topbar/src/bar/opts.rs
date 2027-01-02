@@ -27,7 +27,7 @@ pub(crate) const OPTS: [(Opt, &str); 140] = [
     (Opt::SkipEndConfirm, i18n::barmenu::SKIP_END_CONFIRM_FILE),
     (Opt::NeverCombine, "topbar-never-combine.txt"), // the app buttons: 0 one icon-only button per app, 1 never combine with titles (the old toggle), 2 never combine, icons only
     (Opt::PreviewGlass, "topbar-preview-glass.txt"),
-    (Opt::AppIconPx, "topbar-app-icon-px.txt"), // 0: follow the Icons size; else the app icons' size in logical px
+    (Opt::AppIconPx, "topbar-app-icon-px.txt"), // 0: Auto (bar size and screen resolution); else the app icons' size in logical px
     (Opt::Island, "topbar-island.txt"), // the Dynamic Island at the top of the screen
     (Opt::IslandNotch, "topbar-island-notch.txt"), // 1: hangs from the top edge like a notch instead of floating
     (Opt::IslandSlim, "topbar-island-slim.txt"), // 1: folds into a thin line when nothing is going on
@@ -50,7 +50,7 @@ pub(crate) const OPTS: [(Opt, &str); 140] = [
     (Opt::ShotKey, "topbar-shot-key.txt"),
     (Opt::GroupClick, "topbar-group-click.txt"), // grouped button left-click: 0 default, 1 last active (minimize), 2 last active (cycle)
     (Opt::NoDragSnap, "topbar-no-drag-snap.txt"), // 1: dropping a window on a screen edge leaves it as it is (#936)
-    (Opt::TrayIconPx, "topbar-tray-icon-px.txt"), // tray icon size, 0 = 16 (#615)
+    (Opt::TrayIconPx, "topbar-tray-icon-px.txt"), // tray icon size, 0 = Auto (by monitor resolution), else fixed px (#615)
     (Opt::GpuWidget, "topbar-widget-gpu.txt"), // (#853)
     (Opt::RecycleBin, "topbar-recycle-bin.txt"), // 1: a Recycle Bin button by Task View (#956)
     (Opt::NoLang, "topbar-no-lang.txt"), // 1: no input-language label (DEU, ENG...) in the system group; the layouts and their hotkeys stay

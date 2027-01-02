@@ -154,6 +154,15 @@ fn navigation_icons_have_a_separate_size_picker() {
 }
 
 #[test]
+fn tray_icons_have_auto_and_fixed_size_choices() {
+    let page = unsafe { rows(2) };
+    let row = page.iter().find(|r| r.label == tr!("topbar.tray_icons")).expect("tray icon size picker");
+    let Kind::Choice(values, selected) = &row.kind else { panic!("expected size choices") };
+    assert_eq!(values, &vec![tr!("topbar.auto").to_string(), "16 px".to_string(), "18 px".to_string(), "20 px".to_string(), "22 px".to_string()]);
+    assert_eq!(*selected, Some(0));
+}
+
+#[test]
 fn oxid_uses_its_official_name_in_the_theme_picker() {
     assert_eq!(style_name(i18n::style::Style::Mac), "Oxid");
 }

@@ -79,7 +79,9 @@ pub(super) unsafe fn position_rows() -> Vec<Row> {
                 relook(false);
             }),
         start_logo_row(),
-        choice(tr!("topbar.tray_icons"), &[(0u32, "16 px".to_string()), (18, "18 px".to_string()), (20, "20 px".to_string()), (22, "22 px".to_string())], crate::opt(Opt::TrayIconPx), |v| {
+        choice(tr!("topbar.tray_icons"), &[
+            (0u32, tr!("topbar.auto").to_string()), (16, "16 px".to_string()), (18, "18 px".to_string()), (20, "20 px".to_string()), (22, "22 px".to_string()),
+        ], crate::opt(Opt::TrayIconPx), |v| {
             crate::set_opt(Opt::TrayIconPx, v);
             second::invalidate();
             let popup = TRAYFLY.get();

@@ -238,7 +238,7 @@ pub(crate) unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, l
             barmon::apply(); // the chosen monitor may have come, gone or moved
             island::update();
             if !apply_main_scale(main_bar_scale()) {
-                second::clear_icons();
+                reload_icons(); // the resolution changed at the same scale: auto icon sizes may have moved
             }
             hide_taskbar_if_shown();
             place(hwnd); fs_update(hwnd); // display mode changes can turn exclusive fullscreen on/off in place (Alt+Enter)

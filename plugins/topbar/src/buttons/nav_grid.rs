@@ -274,7 +274,8 @@ pub(crate) fn live_nav_px() -> i32 {
     if APP_ICON_SIZES.contains(&nav_opt) {
         sc(nav_opt as i32)
     } else {
-        let app = app_icon::logical(i18n::style::bar_size(), i18n::style::icon_size(), opt(Opt::AppIconPx));
+        let (w, h) = crate::barmon::screen_px();
+        let app = app_icon::logical(i18n::style::bar_size(), i18n::style::icon_size(), opt(Opt::AppIconPx), w, h, display_scale());
         sc(app_icon::auto_navigation_px(app, i18n::style::icon_size()).max(21))
     }
 }
