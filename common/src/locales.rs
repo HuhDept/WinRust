@@ -27,6 +27,7 @@ mod tests {
         assert_eq!(lookup(Lang::Id, Key::CommonCancel), "Batal");
         assert_eq!(lookup(Lang::Nl, Key::CommonCancel), "Annuleren");
         assert_eq!(lookup(Lang::It, Key::CommonCancel), "Annulla");
+        assert_eq!(lookup(Lang::Ca, Key::CommonCancel), "Cancel·la");
     }
 
     #[test]

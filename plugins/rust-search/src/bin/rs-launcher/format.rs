@@ -50,6 +50,16 @@ pub(crate) fn count_text(n: usize, ru: (&str, &str, &str), en: &str, ja: &str, z
                 _ => forms.2,
             })
         }
+        winrust_common::Lang::Ca => format!("{n} {}", match (en, n == 1) {
+            ("file", true) => "fitxer",
+            ("file", false) => "fitxers",
+            ("item", true) => "element",
+            ("item", false) => "elements",
+            ("registry entry", true) => "entrada del registre",
+            ("registry entry", false) => "entrades del registre",
+            (_, true) => "resultat",
+            _ => "resultats",
+        }),
         winrust_common::Lang::Es => format!("{n} {}", match (en, n == 1) {
             ("file", true) => "archivo",
             ("file", false) => "archivos",

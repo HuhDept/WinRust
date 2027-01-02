@@ -1,4 +1,4 @@
-//! Factual micro-subtitles and "What / Touches / Undo" details for every plugin on `origin/main` (all 15 languages).
+//! Factual micro-subtitles and "What / Touches / Undo" details for every plugin on `origin/main` (all 16 languages).
 
 #[derive(Clone, Copy)]
 pub(crate) struct PluginInfo {

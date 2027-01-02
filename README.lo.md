@@ -29,7 +29,7 @@
   <a href="CODE_SIGNING.md">ນະໂຍບາຍ Code Signing</a>
 </p>
 
-<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.de.md">Deutsch</a> · <b>ພາສາລາວ</b> · <a href="README.ar.md">العربية</a></p>
+<p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <a href="README.uk.md">Українська</a> · <a href="README.ja.md">日本語</a> · <a href="README.pt-BR.md">Português (Brasil)</a> · <a href="README.zh.md">简体中文</a> · <a href="README.zh-TW.md">繁體中文（台灣）</a> · <a href="README.ko.md">한국어</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.tr.md">Türkçe</a> · <a href="README.de.md">Deutsch</a> · <b>ພາສາລາວ</b> · <a href="README.ar.md">العربية</a> · <a href="README.ca.md">Català</a></p>
 
 <p align="center"><img src="docs/screenshots/taskbar.webp" alt="ໜ້າຈໍ WinRust ໃນທີມປົກກະຕິ (Normal): ແຖບສີເຂັ້ມພ້ອມໄອຄອນແອັບ, ວິດເຈັດ CPU ແລະ ໜ່ວຍຄວາມຈຳ ເທິງພາບພື້ນຫຼັງ Windows 11 ທີ່ສະອາດ" width="100%"></p>
 
@@ -63,7 +63,7 @@
 <a id="why-winrust"></a>
 ## ເປັນຫຍັງຕ້ອງ WinRust
 
-<p align="center">ຄົ້ນຫາໄວຂຶ້ນ <b>185×</b> · ໜ່ວຍຄວາມຈຳ shell <b>46 MB</b> · <b>9</b> ຮູບແບບ · <b>14</b> ພາສາ</p>
+<p align="center">ຄົ້ນຫາໄວຂຶ້ນ <b>185×</b> · ໜ່ວຍຄວາມຈຳ shell <b>46 MB</b> · <b>9</b> ຮູບແບບ · <b>20</b> ພາສา</p>
 
 <table>
 <tr>
@@ -73,7 +73,7 @@
 </tr>
 <tr>
 <td width="33%" valign="top"><b>ກູ້ຄືນໄດ້</b><br>ທຸກຄ່າຖືກບັນທຶກໄວ້ກ່ອນປ່ຽນແປງ ແລະ ກູ້ຄືນເມື່ອຖອນການຕິດຕັ້ງ. ປຸ່ມດຽວລຶບອອກທັງໝົດ.</td>
-<td width="33%" valign="top"><b>ປັບແຕ່ງໄດ້ຕາມໃຈ</b><br>ເກົ້າຮູບແບບພ້ອມຮູບແບບທີ່ບັນທຶກໄວ້, ລວມທັງ Liquid Glass Oxid dock (BETA), ສີໃດກໍໄດ້, ວາງແຖບຂອບໃດກໍໄດ້, 14 ພາສາ (ລວມພາສາລາວ!).</td>
+<td width="33%" valign="top"><b>ປັບແຕ່ງໄດ້ຕາມໃຈ</b><br>ເກົ້າຮູບແບບພ້ອມຮູບແບບທີ່ບັນທຶກໄວ້, ລວມທັງ Liquid Glass Oxid dock (BETA), ສີໃດກໍໄດ້, ວາງແຖບຂອບໃດກໍໄດ້, 20 ພາສา (ລວມພາສາລາວ!).</td>
 <td width="33%" valign="top"><b>ຮ່ວມກັນ</b><br>ຂໍຄວາມຊ່ວຍເຫຼືອ, ແລກປ່ຽນແນວຄວາມຄິດ ແລະ ຮູບແບບການຕັ້ງຄ່າເປັນພາສາອັງກິດ ແລະ ລັດເຊຍໄດ້ໃນ <a href="https://discord.gg/5H4r7kBsxP">Discord</a>.</td>
 </tr>
 </table>
@@ -115,7 +115,7 @@ Windows Search ເປັນທາງເລືອກ: ໃນ Windows ທີ່ຕ
 
 **ອັບເດດດ້ວຍມື:** ດາວໂຫຼດ `WinRust.exe` ໃໝ່, ລັນໃນສິດຜູ້ດູແລລະບົບ ແລ້ວກົດ **Update…** ໃນໜ້າທຳອິດ. ການຕັ້ງຄ່າ ແລະ ຄ່າ Windows ເດີມທີ່ບັນທຶກໄວ້ຈະຍັງຢູ່ຄືເກົ່າ.
 
-**ພາສາ:** ຢູ່ມຸມລຸ່ມຂອງຕົວຕິດຕັ້ງມີລາຍການເລືອກພາສາ — English, Русский, 日本語, Português (Brasil), 简体中文, Čeština, Español, Deutsch, Français, Türkçe, 繁體中文（台灣）, 한국어, Українська, **ພາສາລາວ** (ຂໍ້ຄວາມໃດຍັງບໍ່ມີຄຳແປຈະສະແດງເປັນພາສາອັງກິດ). ທ່ານຍັງປ່ຽນໄດ້ຢູ່ **ຕັ້ງຄ່າແຖບ → Language** ແລະ **WinRust Settings → ປັບແຕ່ງສ່ວນຕົວ → ພາສາໜ້າຕ່າງໂປຣແກຣມ**. ຄ່າທີ່ເລືອກຖືກເກັບໄວ້ໃນ `%ProgramData%\WinRust\lang.txt` (`en`, `ru`, `ja`, `pt`, `zh`, `cs`, `es`, `de`, `fr`, `tr`, `zh-TW`, `ko`, `uk`, `lo`). ທຸກໂປຣແກຣມ WinRust ທີ່ເປີດຢູ່ຈະປ່ຽນພາສາພາຍໃນ 1 ວິນາທີໂດຍບໍ່ຕ້ອງຣີສະຕາດ.
+**ພາສາ:** ຢູ່ມຸມລຸ່ມຂອງຕົວຕິດຕັ້ງມີລາຍການເລືອກພາສາ — English, Русский, 日本語, Português (Brasil), 简体中文, Čeština, Español, Deutsch, Français, Türkçe, 繁體中文（台灣）, 한국어, Українська, **ພາສາລາວ** (ຂໍ້ຄວາມໃດຍັງບໍ່ມີຄຳແປຈະສະແດງເປັນພາສາອັງກິດ). ທ່ານຍັງປ່ຽນໄດ້ຢູ່ **ຕັ້ງຄ່າແຖບ → Language** ແລະ **WinRust Settings → ປັບແຕ່ງສ່ວນຕົວ → ພາສາໜ້າຕ່າງໂປຣແກຣມ**. ຄ່າທີ່ເລືອກຖືກເກັບໄວ້ໃນ `%ProgramData%\WinRust\lang.txt` (`en`, `ru`, `ja`, `pt`, `zh`, `cs`, `es`, `de`, `fr`, `tr`, `zh-TW`, `ko`, `uk`, `lo`, `ca`). ທຸກໂປຣແກຣມ WinRust ທີ່ເປີດຢູ່ຈະປ່ຽນພາສາພາຍໃນ 1 ວິນາທີໂດຍບໍ່ຕ້ອງຣີສະຕາດ.
 
 </details>
 
@@ -282,7 +282,7 @@ src/            ຕົວຕິດຕັ້ງ (plugin-launcher.exe)
   main.rs         ຕາຕະລາງ PLUGINS: ຊື່, ຂໍ້ຄວາມ, ຟັງຊັນຕິດຕັ້ງ/ຖອນ, ໄອຄອນ
   install/        ສິ່ງທີ່ແຕ່ລະປລັກອິນປ່ຽນແປງ ແລະ ວິທີກູ້ຄືນ
   cli.rs, ui.rs   CLI ແລະ ໜ້າຕ່າງ UI
-common/         winrust-common: ສະຫຼັບພາສາ (t!/tf!: 14 ພາສາ ລວມ lo), ທີມ, reg parser, MFT reader
+common/         winrust-common: ສະຫຼັບພາສາ (t!/tf!: 20 ພາສา ລວມ lo), ທີມ, reg parser, MFT reader
 plugins/        ຊອສໂຄ້ດຂອງແຕ່ລະປລັກອິນ
 ReShell/        reshell (ປຸ່ມລັດເດັສທັອບ ແລະ ຕົວປ້ອງກັນ topbar)
 payload.txt     ລາຍຊື່ exe ທີ່ຝັງໃນຕົວຕິດຕັ້ງ

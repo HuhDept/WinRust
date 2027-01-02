@@ -27,6 +27,7 @@ const LANGS: &[(&str, &str)] = &[
     ("nl.toml", "Nl"),
     ("it.toml", "It"),
     ("lo.toml", "Lo"),
+    ("ca.toml", "Ca"),
 ];
 
 fn main() {
@@ -114,6 +115,7 @@ fn pascal_ident(key: &str) -> String {
 }
 
 fn emit_rust(en: &BTreeMap<String, String>, catalogs: &[(&str, BTreeMap<String, String>)]) -> String {
+    let lang_count = LANGS.len();
     let mut variants: Vec<(&str, String)> = Vec::with_capacity(en.len());
     let mut seen = BTreeSet::new();
     for k in en.keys() {
@@ -142,7 +144,7 @@ fn emit_rust(en: &BTreeMap<String, String>, catalogs: &[(&str, BTreeMap<String, 
     for (idx, &(_, variant)) in LANGS.iter().enumerate() {
         let _ = writeln!(out, "    assert!(crate::Lang::{variant} as usize == {idx});");
     }
-    let _ = writeln!(out, "}};\n\nstatic TEXTS: &[[&str; {}]] = &[", LANGS.len());
+    let _ = write!(out, "}};\n\nstatic TEXTS: &[[&str; {lang_count}]] = &[\n");
     for (k, _) in &variants {
         let en_val = &en[*k];
         let _ = write!(out, "    [{en_val:?}");
@@ -173,14 +175,14 @@ fn emit_rust(en: &BTreeMap<String, String>, catalogs: &[(&str, BTreeMap<String, 
     out.push_str("        if c == 0 {\n            return Key::ALL[mid];\n        } else if c < 0 {\n            hi = mid;\n        } else {\n            lo = mid + 1;\n        }\n    }\n");
     out.push_str("    panic!(\"unknown locale key (not found in locales/en.toml)\");\n}\n\n");
 
-    let mut table_rows: BTreeMap<&str, [Option<&str>; LANGS.len()]> = BTreeMap::new();
+    let mut table_rows: BTreeMap<&str, Vec<Option<&str>>> = BTreeMap::new();
     for (ci, (_, map)) in catalogs.iter().enumerate() {
         let lang_idx = ci + 1;
         for (k, v) in map {
             if k.starts_with("tables.")
                 && let Some(en_val) = en.get(k)
             {
-                let row = table_rows.entry(en_val.as_str()).or_insert([None; LANGS.len()]);
+                let row = table_rows.entry(en_val.as_str()).or_insert_with(|| vec![None; lang_count]);
                 if row[lang_idx].is_none() {
                     row[lang_idx] = Some(v.as_str());
                 }
@@ -191,7 +193,7 @@ fn emit_rust(en: &BTreeMap<String, String>, catalogs: &[(&str, BTreeMap<String, 
     for en_val in table_rows.keys() {
         let _ = writeln!(out, "    {en_val:?},");
     }
-    let _ = writeln!(out, "];\n\nstatic TABLE_TEXTS: &[[Option<&str>; {}]] = &[", LANGS.len());
+    let _ = write!(out, "];\n\nstatic TABLE_TEXTS: &[[Option<&str>; {lang_count}]] = &[\n");
     for row in table_rows.values() {
         out.push_str("    [");
         for (i, cell) in row.iter().enumerate() {

@@ -101,7 +101,10 @@ impl WtTool {
 }
 
 fn strip_brand(name: &str) -> &str {
-    name.strip_prefix("WinRust ").or_else(|| name.strip_suffix(" WinRust")).unwrap_or(name)
+    name.strip_prefix("WinRust ")
+        .or_else(|| name.strip_suffix(" de WinRust"))
+        .or_else(|| name.strip_suffix(" WinRust"))
+        .unwrap_or(name)
 }
 
 /// Bitmask of enabled apps inside `wintools`. Default is all 8 enabled.
@@ -377,6 +380,7 @@ mod tests {
                 let label = tool.label_in(lang);
                 assert!(!label.is_empty(), "{tool:?} empty in {lang:?}");
                 assert!(!label.contains("WinRust"), "{tool:?} still has brand in {lang:?}: {label}");
+                assert!(!label.ends_with(" de"), "{tool:?} ends with a preposition in {lang:?}: {label}");
             }
             lang = lang.next();
             if lang == Lang::En { break; }
