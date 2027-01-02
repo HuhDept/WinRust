@@ -77,6 +77,7 @@ pub mod search;
 pub mod settings;
 pub mod shell_block;
 pub mod shortcuts;
+pub mod start_program;
 pub mod startmenu;
 pub mod startup;
 pub mod storage;
