@@ -9,7 +9,7 @@ use std::{
 };
 use windows::{
     Win32::{
-        Storage::FileSystem::{MOVE_FILE_FLAGS, MoveFileExW},
+        Storage::FileSystem::{GetLongPathNameW, MOVE_FILE_FLAGS, MoveFileExW},
         System::Com::{
             CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
             CoUninitialize, IPersistFile, STGM_READ,
@@ -39,6 +39,51 @@ fn with_com<T>(f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
 fn utf16_z(buf: &[u16]) -> String {
     let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
     String::from_utf16_lossy(&buf[..len])
+}
+
+fn expand_long_path(path: &Path) -> Option<PathBuf> {
+    let wide = HSTRING::from(path.as_os_str());
+    let needed = unsafe { GetLongPathNameW(&wide, None) };
+    if needed == 0 {
+        return None;
+    }
+    let mut buf = vec![0u16; needed as usize + 1];
+    let len = unsafe { GetLongPathNameW(&wide, Some(&mut buf)) };
+    if len == 0 || (len as usize) >= buf.len() {
+        return None;
+    }
+    Some(PathBuf::from(String::from_utf16_lossy(&buf[..len as usize])))
+}
+
+/// Expands Windows 8.3 short path components (e.g. `RUNNER~1` -> `runneradmin`) even when the leaf
+/// file has already been deleted, matching what `IShellLinkW::GetPath` returns.
+fn normalize_target(path: &Path) -> String {
+    if let Some(long) = expand_long_path(path) {
+        return long.to_string_lossy().into_owned();
+    }
+    let mut tail = Vec::new();
+    let mut cur = path;
+    while let Some(name) = cur.file_name() {
+        tail.push(name.to_os_string());
+        let Some(parent) = cur.parent() else {
+            break;
+        };
+        if parent.as_os_str().is_empty() {
+            break;
+        }
+        if let Some(mut long) = expand_long_path(parent) {
+            for part in tail.into_iter().rev() {
+                long.push(part);
+            }
+            return long.to_string_lossy().into_owned();
+        }
+        cur = parent;
+    }
+    path.to_string_lossy().into_owned()
+}
+
+fn paths_match(actual: &str, expected: &Path) -> bool {
+    normalize_target(Path::new(actual)).eq_ignore_ascii_case(&normalize_target(expected))
 }
 
 /// Creates or overwrites a Windows shortcut (`.lnk`) through `IShellLinkW` + `IPersistFile`.
@@ -96,8 +141,7 @@ pub(crate) fn target_matches(lnk: &Path, expected: &Path) -> bool {
     if is_reparse_or_missing(lnk) {
         return false;
     }
-    let want = expected.to_string_lossy();
-    read(lnk).is_ok_and(|(target, _)| target.eq_ignore_ascii_case(&want))
+    read(lnk).is_ok_and(|(target, _)| paths_match(&target, expected))
 }
 
 fn is_reparse_or_missing(path: &Path) -> bool {
@@ -117,7 +161,7 @@ pub(crate) fn sync_wintools_link(
     candidates: &[PathBuf],
     remove: bool,
 ) -> Result<(), String> {
-    let want_exe = exe.to_string_lossy();
+    let want_exe = normalize_target(exe);
     let mut seen = Vec::new();
     for path in candidates {
         if seen.iter().any(|p: &PathBuf| p.as_os_str().eq_ignore_ascii_case(path.as_os_str())) {
@@ -130,7 +174,7 @@ pub(crate) fn sync_wintools_link(
         let Ok((target, args)) = read(path) else {
             continue;
         };
-        if !target.eq_ignore_ascii_case(&want_exe) || args != tool {
+        if !normalize_target(Path::new(&target)).eq_ignore_ascii_case(&want_exe) || args != tool {
             continue;
         }
         if !remove {
@@ -203,7 +247,7 @@ mod tests {
             let lnk = tmp.0.join(name);
             create(&lnk, &exe, "--mode 'fast'", Some((&exe, 2))).unwrap();
             let (target, args) = read(&lnk).unwrap();
-            assert!(target.eq_ignore_ascii_case(&exe.to_string_lossy()), "{name}: {target}");
+            assert!(paths_match(&target, &exe), "{name}: {target}");
             assert_eq!(args, "--mode 'fast'");
             assert!(target_matches(&lnk, &exe));
             assert!(!target_matches(&lnk, &tmp.0.join("other.exe")));
@@ -239,7 +283,7 @@ mod tests {
         for path in &names {
             sync_wintools_link(&exe, "notepad", 0, path, &names, false).unwrap();
             let (target, args) = read(path).unwrap();
-            assert!(target.eq_ignore_ascii_case(&exe.to_string_lossy()));
+            assert!(paths_match(&target, &exe));
             assert_eq!(args, "notepad");
             let bytes = fs::read(path).unwrap();
             for other in &names {
@@ -283,7 +327,7 @@ mod tests {
             let init = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
             create(&lnk_t, &exe_t, "--mta", Some((&exe_t, 1))).unwrap();
             let (target, args) = read(&lnk_t).unwrap();
-            assert!(target.eq_ignore_ascii_case(&exe_t.to_string_lossy()));
+            assert!(paths_match(&target, &exe_t));
             assert_eq!(args, "--mta");
             assert!(target_matches(&lnk_t, &exe_t));
             if init.is_ok() {
@@ -304,10 +348,42 @@ mod tests {
         fs::remove_file(&exe).unwrap();
         assert!(!exe.exists());
         let (target, args) = read(&lnk).unwrap();
-        assert!(target.eq_ignore_ascii_case(&exe.to_string_lossy()), "got {target}");
+        assert!(paths_match(&target, &exe), "got {target}");
         assert_eq!(args, "notepad");
         assert!(target_matches(&lnk, &exe));
         sync_wintools_link(&exe, "notepad", 0, &lnk, std::slice::from_ref(&lnk), true).unwrap();
+        assert!(!lnk.exists());
+    }
+
+    #[test]
+    fn matches_short_8_3_paths_before_and_after_target_deletion() {
+        use windows::Win32::Storage::FileSystem::GetShortPathNameW;
+        let tmp = temp_dir("short-path-long-name");
+        let dir = tmp.0.join("Long Directory Name");
+        fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("wintools.exe");
+        fs::write(&exe, b"stub").unwrap();
+        let wide = HSTRING::from(exe.as_os_str());
+        let needed = unsafe { GetShortPathNameW(&wide, None) };
+        let short_exe = if needed > 0 {
+            let mut buf = vec![0u16; needed as usize + 1];
+            let len = unsafe { GetShortPathNameW(&wide, Some(&mut buf)) };
+            if len > 0 && (len as usize) < buf.len() {
+                PathBuf::from(String::from_utf16_lossy(&buf[..len as usize]))
+            } else {
+                exe.clone()
+            }
+        } else {
+            exe.clone()
+        };
+        let lnk = tmp.0.join("WinRust Notepad.lnk");
+        create(&lnk, &short_exe, "notepad", None).unwrap();
+        assert!(target_matches(&lnk, &short_exe));
+        assert!(target_matches(&lnk, &exe));
+        fs::remove_file(&exe).unwrap();
+        assert!(target_matches(&lnk, &short_exe));
+        assert!(target_matches(&lnk, &exe));
+        sync_wintools_link(&short_exe, "notepad", 0, &lnk, std::slice::from_ref(&lnk), true).unwrap();
         assert!(!lnk.exists());
     }
 }
