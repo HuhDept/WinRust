@@ -141,11 +141,121 @@ impl<'a> Query<'a> {
     }
 }
 
+/// Single-pass subsequence check on already-lowercase strings, anchored to the start of the name or any word
+/// so short queries like "msg" find "Messages" and "slk" finds "Slack" without matching random mid-word noise.
+pub fn is_subseq_ci(lower: &str, q: &str) -> bool {
+    let mut qi = q.chars();
+    let Some(first) = qi.next() else {
+        return false;
+    };
+    let mut need = Some(first);
+    let mut started = false;
+    let mut prev_alnum = false;
+    for c in lower.chars() {
+        let alnum = c.is_alphanumeric();
+        if !started {
+            if !prev_alnum && c == first {
+                started = true;
+                need = qi.next();
+                if need.is_none() {
+                    return true;
+                }
+            }
+        } else if need == Some(c) {
+            need = qi.next();
+            if need.is_none() {
+                return true;
+            }
+        }
+        prev_alnum = alnum;
+    }
+    false
+}
+
+/// True when `a` and `b` (already lowercase) differ by at most 1 edit: substitution, insertion, deletion, or adjacent swap.
+pub fn is_typo1_ci(a: &str, b: &str) -> bool {
+    if a.is_ascii() && b.is_ascii() {
+        return is_typo1_slice(a.as_bytes(), b.as_bytes());
+    }
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    is_typo1_slice(&a, &b)
+}
+
+fn is_typo1_slice<T: PartialEq>(a: &[T], b: &[T]) -> bool {
+    let (la, lb) = (a.len(), b.len());
+    if la.abs_diff(lb) > 1 {
+        return false;
+    }
+    let mut i = 0;
+    let limit = la.min(lb);
+    while i < limit && a[i] == b[i] {
+        i += 1;
+    }
+    if i == limit {
+        return true;
+    }
+    if la == lb {
+        let sub = a[i + 1..] == b[i + 1..];
+        let swap = i + 1 < la && a[i] == b[i + 1] && a[i + 1] == b[i] && a[i + 2..] == b[i + 2..];
+        sub || swap
+    } else if la > lb {
+        a[i + 1..] == b[i..]
+    } else {
+        a[i..] == b[i + 1..]
+    }
+}
+
+/// Light fuzzy match score (`8`, strictly below exact `0..=3` and layout-flipped `4..=7`):
+/// anchored subsequence for 3+ chars, or 1-typo word/prefix match for 4+ chars.
+pub fn score_fuzzy(lower: &str, q: &str, q_chars: usize) -> Option<u8> {
+    if q_chars < 3 {
+        return None;
+    }
+    if is_subseq_ci(lower, q) {
+        return Some(8);
+    }
+    if q_chars >= 4 {
+        let hit = lower
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .any(|w| {
+                is_typo1_ci(w, q)
+                    || w.char_indices()
+                        .nth(q_chars)
+                        .is_some_and(|(end, _)| is_typo1_ci(&w[..end], q))
+                    || (q_chars > 1
+                        && w.char_indices()
+                            .nth(q_chars - 1)
+                            .is_some_and(|(end, _)| is_typo1_ci(&w[..end], q)))
+            })
+            || (lower.chars().count() >= q_chars
+                && lower
+                    .char_indices()
+                    .nth(q_chars)
+                    .is_some_and(|(end, _)| is_typo1_ci(&lower[..end], q)));
+        if hit {
+            return Some(8);
+        }
+    }
+    None
+}
+
 /// [`score_pre`] for the whole query; a query of several words that does not match as a whole still matches (as 3) when
-/// every word does on its own ("code visual").
+/// every word does on its own ("code visual"). Falls back to [`score_fuzzy`] (as 8) when exact matching misses.
 pub fn score_query(lower: &str, initials: &str, q: &Query) -> Option<u8> {
     score_pre(lower, initials, &q.whole, q.whole_chars)
         .or_else(|| (q.terms.len() > 1 && q.terms.iter().all(|&(t, n)| score_pre(lower, initials, t, n).is_some())).then_some(3))
+        .or_else(|| {
+            if q.terms.len() == 1 {
+                score_fuzzy(lower, &q.whole, q.whole_chars)
+            } else {
+                q.terms
+                    .iter()
+                    .all(|&(t, n)| score_pre(lower, initials, t, n).is_some() || score_fuzzy(lower, t, n).is_some())
+                    .then_some(8)
+            }
+        })
 }
 
 /// The most Apps folder rows one query adds: one typed letter must not push every file off the card.
@@ -178,17 +288,22 @@ pub fn join(shortcuts: impl IntoIterator<Item = String>, folder: impl IntoIterat
 /// all-users and the user's Start Menu can both have one). Shortcuts in other accounts' Start Menus stay in `found` as
 /// plain files. Order: match quality, then shorter names.
 pub fn app_rows(found: &mut Vec<String>, apps: &[App], q: &str) -> Vec<String> {
-    app_rows_in(found, apps, q, &own_start_menus(), |_| 0)
+    app_rows_in(found, apps, q, &own_start_menus(), |_| 0, MAX_APP_ROWS)
 }
 
 /// [`app_rows`] with the apps launched more often first among equally good matches ([`rank_level`]), as Start orders
 /// them: `uses` gives the launches of an app by its lower-case name (`usage::count`). A weaker match still comes after:
 /// an app found only by its initials or by letters inside a word stays below any whose word starts with the query.
 pub fn app_rows_by(found: &mut Vec<String>, apps: &[App], q: &str, uses: impl Fn(&str) -> u32) -> Vec<String> {
-    app_rows_in(found, apps, q, &own_start_menus(), uses)
+    app_rows_in(found, apps, q, &own_start_menus(), uses, MAX_APP_ROWS)
 }
 
-fn app_rows_in(found: &mut Vec<String>, apps: &[App], q: &str, menus: &[String], uses: impl Fn(&str) -> u32) -> Vec<String> {
+/// Same as [`app_rows_by`] without the [`MAX_APP_ROWS`] cap, for the dedicated Apps tab.
+pub fn app_rows_all_by(found: &mut Vec<String>, apps: &[App], q: &str, uses: impl Fn(&str) -> u32) -> Vec<String> {
+    app_rows_in(found, apps, q, &own_start_menus(), uses, usize::MAX)
+}
+
+fn app_rows_in(found: &mut Vec<String>, apps: &[App], q: &str, menus: &[String], uses: impl Fn(&str) -> u32, max_extra: usize) -> Vec<String> {
     use std::cmp::Reverse;
     let lower_q = q.to_lowercase();
     let flipped_q = crate::search::flip_layout(&lower_q);
@@ -228,7 +343,7 @@ fn app_rows_in(found: &mut Vec<String>, apps: &[App], q: &str, menus: &[String],
         .collect();
     extra.sort();
     extra.dedup_by(|a, b| a.4 == b.4); // one row per name: the Apps folder can list a name twice
-    extra.truncate(MAX_APP_ROWS);
+    extra.truncate(max_extra);
     rows.extend(extra);
     rows.sort();
     rows.dedup_by(|a, b| a.4 == b.4); // same name: same score and launches, so next to each other after the sort
@@ -308,7 +423,7 @@ mod tests {
             r"C:\Users\Alice\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Visual Studio Code\Visual Studio Code.lnk".to_string(),
             r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Startup\Code Helper.lnk".to_string(),
         ];
-        let rows = app_rows_in(&mut found, &store_apps(), "code", &alice(), |_| 0);
+        let rows = app_rows_in(&mut found, &store_apps(), "code", &alice(), |_| 0, MAX_APP_ROWS);
         // the shortcut wins over the Apps folder entry of the same name, and a Startup entry is no app
         assert_eq!(rows, vec![r"C:\Users\Alice\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Visual Studio Code\Visual Studio Code.lnk".to_string()]);
         assert_eq!(found, vec![r"D:\Tools\code.exe".to_string(), r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Startup\Code Helper.lnk".to_string()]);
@@ -348,7 +463,7 @@ mod tests {
         let apps = join([lnk.to_string()], []);
         assert_eq!(app_rows(&mut vec![], &apps, "vs code"), vec![lnk.to_string()]);
         // and when the search did return it, it is one row, not two
-        assert_eq!(app_rows_in(&mut vec![lnk.to_string()], &apps, "code", &alice(), |_| 0), vec![lnk.to_string()]);
+        assert_eq!(app_rows_in(&mut vec![lnk.to_string()], &apps, "code", &alice(), |_| 0, MAX_APP_ROWS), vec![lnk.to_string()]);
     }
 
     #[test]
@@ -358,11 +473,11 @@ mod tests {
         let bob = r"C:\Users\Bob\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\System Tools\Control Panel.lnk";
         let service = r"C:\Windows\ServiceProfiles\LocalService\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\System Tools\Control Panel.lnk";
         let mut found = vec![bob.to_string(), mine.to_string(), service.to_string(), all.to_string()];
-        let rows = app_rows_in(&mut found, &[], "control", &alice(), |_| 0);
+        let rows = app_rows_in(&mut found, &[], "control", &alice(), |_| 0, MAX_APP_ROWS);
         assert_eq!(rows, vec![all.to_string()], "one Control Panel, from this account's Start");
         assert_eq!(found, vec![bob.to_string(), service.to_string()], "the others stay plain file results");
         // no Start Menu known: every one counts, still once
-        assert_eq!(app_rows_in(&mut vec![bob.to_string(), service.to_string()], &[], "control", &[], |_| 0).len(), 1);
+        assert_eq!(app_rows_in(&mut vec![bob.to_string(), service.to_string()], &[], "control", &[], |_| 0, MAX_APP_ROWS).len(), 1);
     }
 
     #[test]
@@ -498,5 +613,28 @@ mod tests {
         ]);
         // Works in the opposite direction too (EN keys -> RU name: "ntktu" -> "телег").
         assert_eq!(app_rows(&mut vec![], &apps, "ntktu"), vec![r"shell:AppsFolder\Telegram!App".to_string()]);
+    }
+
+    #[test]
+    fn fuzzy_matches_typos_and_short_subsequences_below_exact() {
+        let apps = vec![
+            App::new("Discord", "Discord!App"),
+            App::new("Messages", "Messages!App"),
+            App::new("Slack", "Slack!App"),
+            App::new("Visual Studio Code", "VSCode!App"),
+            App::new("Disc", "Disc!App"),
+        ];
+        // Direct match ("Disc") stays above fuzzy 1-typo ("Discord")
+        let disc = app_rows(&mut vec![], &apps, "disc");
+        assert_eq!(disc[0], r"shell:AppsFolder\Disc!App");
+        // Typo and swap matches
+        assert_eq!(app_rows(&mut vec![], &apps, "discrod"), vec![r"shell:AppsFolder\Discord!App"]);
+        assert_eq!(app_rows(&mut vec![], &apps, "vscde"), vec![r"shell:AppsFolder\Visual Studio Code!App"]);
+        // Anchored short subsequences
+        assert_eq!(app_rows(&mut vec![], &apps, "msg"), vec![r"shell:AppsFolder\Messages!App"]);
+        assert_eq!(app_rows(&mut vec![], &apps, "slk"), vec![r"shell:AppsFolder\Slack!App"]);
+        // Dedicated Apps tab removes MAX_APP_ROWS cap
+        let many: Vec<App> = (0..12).map(|i| App::new(format!("App {i}"), format!("Pkg{i}!App"))).collect();
+        assert_eq!(app_rows_all_by(&mut vec![], &many, "a", |_| 0).len(), 12);
     }
 }

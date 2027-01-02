@@ -247,8 +247,12 @@ pub(crate) unsafe fn refresh(h: HWND) {
     }
     std::thread::spawn(move || {
         // Pinned matches precede calculator, commands and mods so Enter opens them.
-        let mut found = ask_with_layout(&q);
         let need_apps = matches!(active_filter, filter::Filter::All | filter::Filter::Apps);
+        let mut found = if active_filter == filter::Filter::Apps {
+            Vec::new()
+        } else {
+            ask_with_layout(&q)
+        };
         if need_apps {
             winrust_common::apps::include_system_links(&mut found, &q);
         }
@@ -262,7 +266,14 @@ pub(crate) unsafe fn refresh(h: HWND) {
         if need_apps {
             let catalog = winrust_common::apps::catalog(); // read before the counts are held: the first read takes a second
             winrust_common::apps::drop_gone(&mut found);
-            let apps = winrust_common::usage::with(|used| winrust_common::apps::app_rows_by(&mut found, &catalog, &q, |n| used.get(n).copied().unwrap_or(0)));
+            let apps = winrust_common::usage::with(|used| {
+                let count = |n: &str| used.get(n).copied().unwrap_or(0);
+                if active_filter == filter::Filter::Apps {
+                    winrust_common::apps::app_rows_all_by(&mut found, &catalog, &q, count)
+                } else {
+                    winrust_common::apps::app_rows_by(&mut found, &catalog, &q, count)
+                }
+            });
             let (pinned_apps, apps): (Vec<String>, Vec<String>) = apps.into_iter().partition(|p| winrust_common::search::is_pinned(&pins, p));
             apps_rows.extend(pinned_apps);
             apps_rows.extend(apps);
