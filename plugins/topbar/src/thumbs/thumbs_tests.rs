@@ -347,6 +347,16 @@ fn initial_preview_sel_only_highlights_multi_button_split_runs() {
 }
 
 #[test]
+fn card_icon_exe_skips_exe_override_for_hosts_and_cross_package_windows() {
+    use super::icons::card_icon_exe;
+    let host_exe = r"c:\program files\windowsapps\microsoft.yourphone_1.0.0.0_x64__8wekyb3d8bbwe\yourphoneappproxyhost.exe";
+    assert_eq!(card_icon_exe(host_exe, false, false), host_exe);
+    assert_eq!(card_icon_exe(host_exe, true, false), "");
+    assert_eq!(card_icon_exe(host_exe, false, true), "");
+    assert_eq!(card_icon_exe(host_exe, true, true), "");
+}
+
+#[test]
 fn holds_hot_tracks_preview_button_and_split_siblings() {
     use super::siblings::holds_hot;
 

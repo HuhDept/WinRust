@@ -41,7 +41,7 @@ pub(crate) use bar::{paint, row as bar_row};
 pub(crate) use vertical::side_button_bg;
 pub(crate) use battery::{CHARGING, SAVER, battery_color, battery_icon, battery_moves, bolt, inner_bolt_rect};
 pub(crate) use icons::{
-    app_mark, app_pill, clear_exe_icons, fill, icon_of, mark_colors, set_mark_color, task_icon, text, tray_attention,
+    app_mark, app_pill, clear_exe_icons, fill, icon_of, mark_colors, set_mark_color, task_icon, text, tray_attention, wm_get_icon,
 };
 pub(crate) use logo::{StartLogoStyle, glyph_px, start_logo};
 pub(crate) use scaled::text_scaled;

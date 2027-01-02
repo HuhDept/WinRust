@@ -74,7 +74,8 @@ pub(crate) unsafe fn text(dc: HDC, s: &str, r: RECT, c: u32, flags: u32) {
     winrust_common::dwrite::draw_text(dc, s, r, c, flags | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
 }
 
-unsafe fn window_icon(h: HWND) -> HICON {
+/// Explicit per-window icon (`WM_GETICON`: `ICON_BIG`, `ICON_SMALL2`, `ICON_SMALL`), guarded against hung windows.
+pub(crate) unsafe fn wm_get_icon(h: HWND) -> HICON {
     for which in [1usize, 2, 0] {
         // ICON_BIG, ICON_SMALL2, ICON_SMALL
         let mut r = 0usize;
@@ -85,6 +86,14 @@ unsafe fn window_icon(h: HWND) -> HICON {
         if r != 0 {
             return r as HICON;
         }
+    }
+    null_mut()
+}
+
+unsafe fn window_icon(h: HWND) -> HICON {
+    let ic = wm_get_icon(h);
+    if !ic.is_null() {
+        return ic;
     }
     let c = GetClassLongPtrW(h, GCLP_HICON);
     let c = if c != 0 { c } else { GetClassLongPtrW(h, GCLP_HICONSM) };

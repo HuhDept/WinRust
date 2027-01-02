@@ -7,6 +7,71 @@ pub(super) fn own_app_id(win_aumid: &str, proc_aumid: &str) -> bool {
     !win_aumid.is_empty() && !win_aumid.eq_ignore_ascii_case(proc_aumid)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum MissingAumidIconFallback {
+    WindowIconFirst,
+    Default,
+}
+
+fn is_crockford_base32(b: u8) -> bool {
+    matches!(b.to_ascii_lowercase(), b'0'..=b'9' | b'a'..=b'h' | b'j'..=b'k' | b'm'..=b'n' | b'p'..=b't' | b'v'..=b'z')
+}
+
+/// Package family name (`<name>_<publisherId>`) of an MSIX AppUserModelID (`<family>!<app>`).
+/// Follows the Windows PFN format (`name`: 3..=50 `[A-Za-z0-9.-]`, no leading/trailing `.` or `..`;
+/// `publisherId`: 13 Crockford Base32 chars). Returns None for empty strings and non-MSIX desktop IDs.
+pub(super) fn aumid_package_family(aumid: &str) -> Option<&str> {
+    let (family, app) = aumid.trim().split_once('!')?;
+    if app.trim().is_empty() || app.contains(['\\', '/', '\0']) {
+        return None;
+    }
+    let (name, publisher) = family.split_once('_')?;
+    let valid_name = (3..=50).contains(&name.len())
+        && !name.starts_with('.')
+        && !name.ends_with('.')
+        && !name.contains("..")
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-');
+    let valid_publisher = publisher.len() == 13 && publisher.bytes().all(is_crockford_base32);
+    (valid_name && valid_publisher).then_some(family)
+}
+
+/// Whether two AppUserModelIDs belong to different MSIX package families (ASCII case-insensitive).
+pub(crate) fn different_package_family(win_aumid: &str, proc_aumid: &str) -> bool {
+    matches!(
+        (aumid_package_family(win_aumid), aumid_package_family(proc_aumid)),
+        (Some(win_fam), Some(proc_fam)) if !win_fam.eq_ignore_ascii_case(proc_fam)
+    )
+}
+
+/// Fallback order when `win_aumid` differs from `proc_aumid` and has no `shell:AppsFolder` icon.
+pub(super) fn missing_aumid_icon_fallback(win_aumid: &str, proc_aumid: &str) -> MissingAumidIconFallback {
+    if own_app_id(win_aumid, proc_aumid) && different_package_family(win_aumid, proc_aumid) {
+        MissingAumidIconFallback::WindowIconFirst
+    } else {
+        MissingAumidIconFallback::Default
+    }
+}
+
+/// Resolves the icon when a window names an app id distinct from its process: `AppsFolder` wins, and when a
+/// cross-package hosted window has no `AppsFolder` icon, try explicit `WM_GETICON` before falling back to the host.
+pub(super) fn own_app_icon<T: Copy>(
+    win_aumid: &str,
+    proc_aumid: &str,
+    apps_folder: impl FnOnce() -> Option<T>,
+    window_wm_icon: impl FnOnce() -> Option<T>,
+) -> Option<T> {
+    if !own_app_id(win_aumid, proc_aumid) {
+        return None;
+    }
+    if let Some(ic) = apps_folder() {
+        return Some(ic);
+    }
+    if missing_aumid_icon_fallback(win_aumid, proc_aumid) == MissingAumidIconFallback::WindowIconFirst {
+        return window_wm_icon();
+    }
+    None
+}
+
 /// Whether `exe` is Windows' UWP frame host (`ApplicationFrameHost.exe`).
 pub(crate) fn is_app_frame(exe: &str) -> bool {
     exe.ends_with(r"\applicationframehost.exe")
@@ -41,15 +106,20 @@ pub(crate) unsafe fn win_icon(w: HWND, aumid: &str) -> HICON {
     }
     // A window that names an app of its own (an installed web app runs in its browser's exe, #684) is drawn by that
     // app's Start menu entry, as Explorer's taskbar does: the window's own icon is often just the browser's.
+    // A cross-package hosted window without an AppsFolder entry (e.g. streamed Android apps, #5105) falls back to its
+    // explicit WM_GETICON before the host package logo or exe icon.
     if !aumid.is_empty() {
         let mut pid = 0u32;
         GetWindowThreadProcessId(w, &mut pid);
-        if own_app_id(aumid, &proc_aumid(pid)) {
-            // no Start menu entry: the exe's icon as before (the window's own is small and, for a web app, the browser's)
-            let ic = app_aumid_icon(aumid);
-            if !ic.is_null() {
-                return ic;
-            }
+        let proc_id = proc_aumid(pid);
+        let ic = own_app_icon(
+            aumid,
+            &proc_id,
+            || { let i = app_aumid_icon(aumid); (!i.is_null()).then_some(i) },
+            || { let i = paint::wm_get_icon(w); (!i.is_null()).then_some(i) },
+        );
+        if let Some(ic) = ic {
+            return ic;
         }
     }
     // A packaged app whose exe carries no icon of its own (WinUI apps: WhatsApp) would get the shell's blank
