@@ -8,6 +8,7 @@ mod desktops;
 mod hook;
 mod hook_match;
 mod hook_shortcuts;
+mod lang_chord;
 mod remote;
 pub(crate) mod start_key;
 mod synth;
@@ -41,6 +42,7 @@ pub(crate) use desktops::run_box;
 pub(crate) use synth::{allow_fg, init_synth, is_stock_start, launcher_hwnd, suppressing_stock_start, update_remote_fg};
 pub(crate) use desktops::{default_desktop_name, desktops_menu, index_in, step_desktops};
 pub(crate) use hook::kb_hook;
+pub(crate) use lang_chord::sync_lang_toggle;
 
 // Windhawk f1-blocker 0.0.3 (d0gkiller87). Foreground exe checked off the keyboard thread.
 static HELP_ENABLED: AtomicBool = AtomicBool::new(false);

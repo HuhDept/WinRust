@@ -8,6 +8,7 @@ use super::hook_match::{
     step_injected_gesture, volume_key,
 };
 use super::hook_shortcuts::handle_shortcuts;
+use super::lang_chord::{observe_flyout_lang_chord, reset_flyout_lang_chord};
 use super::remote::{AltTabAction, alt_tab_action};
 use super::synth::{
     dispatch_touchpad_gesture, mask_injected_win_release, note_suppress, queue_alt_up, queue_enter_switch, queue_mask,
@@ -114,6 +115,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
             // Let remote desktop / VM clients handle Win, Win+<key>, and Alt+Tab themselves (#771). A lone Win the client does
             // not take opens our Start instead of Windows' own.
             if REMOTE_FG.load(Relaxed) && !SWITCHING.load(Relaxed) {
+                reset_flyout_lang_chord();
                 // A press swallowed locally can end here. Leaving its bit set would swallow later keys, even Scroll Lock.
                 if !down0 && win_bit != 0 {
                     SWALLOWED_WIN.fetch_and(!win_bit, Relaxed);
@@ -162,6 +164,7 @@ pub(crate) unsafe extern "system" fn kb_hook(n: i32, w: WPARAM, l: LPARAM) -> LR
                     }
                 }
             }
+            observe_flyout_lang_chord(k, down0);
             if handle_shortcuts(k, down0, is_lower_il_injected(k.flags, k.dwExtraInfo)) {
                 return 1;
             }

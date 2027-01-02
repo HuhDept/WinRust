@@ -11,9 +11,9 @@ mod worker;
 pub(crate) use layouts::{layouts, layout_names, CAN_SWITCH, OWN_SWITCH, LANG_TRY, takes_win_space};
 #[cfg(test)]
 use layouts::{KlidHint, keyboard_tag, klid_hint, layout_short, splits_services};
-pub(crate) use menu::{lang_menu, own_foreground, next_lang, on_flyout_lang_change, preview_picker};
+pub(crate) use menu::{cancel_flyout_chord, flyout_chord_fallback, lang_menu, own_foreground, next_lang, on_flyout_lang_change, preview_picker};
 #[cfg(test)]
-use menu::{row_to_mark, switch_label};
+use menu::{row_to_mark, should_run_flyout_chord_fallback, switch_label};
 pub(crate) use worker::{lang_target, LangRetry, lang_retry, set_lang, sync_flyout_open, init, stop, refresh_lang, lang_ready, sync_poll_rate, fast_poll_active, LANG_LABEL, SIG};
 #[cfg(test)]
 use worker::LANG_FAST_MS;
@@ -194,4 +194,14 @@ fn the_open_picker_marks_the_input_method_switched_to() {
     assert_eq!(row_to_mark(&rows, &"us", &"pinyin"), Some(0));
     assert_eq!(row_to_mark(&rows, &"us", &"us"), None, "nothing was switched: the mark stays");
     assert_eq!(row_to_mark(&rows, &"us", &"french"), None, "added after the menu opened: it has no row");
+}
+
+#[test]
+fn flyout_chord_fallback_runs_only_when_same_flyout_stays_on_unchanged_layout() {
+    assert!(should_run_flyout_chord_fallback(100, 100, 0x0409, 0x0409, true));
+    assert!(!should_run_flyout_chord_fallback(100, 100, 0x0409, 0x0419, true), "Windows already switched: avoid double-switch");
+    assert!(!should_run_flyout_chord_fallback(100, 0, 0x0409, 0x0409, true), "flyout closed before timer fired");
+    assert!(!should_run_flyout_chord_fallback(100, 200, 0x0409, 0x0409, true), "another flyout replaced it");
+    assert!(!should_run_flyout_chord_fallback(100, 100, 0, 0, true), "missing baseline HKL");
+    assert!(!should_run_flyout_chord_fallback(100, 100, 0x0409, 0x0409, false), "only one input method installed");
 }

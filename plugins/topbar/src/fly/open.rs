@@ -250,6 +250,7 @@ fn show_panel(k: Kind, catalog: Option<std::thread::JoinHandle<()>>, activate: b
         drop(_old);
         if FH.get() != hw || IsWindow(hw) == 0 { return; }
         if activate && !quiet {
+            crate::run::sync_lang_toggle();
             crate::lang::sync_flyout_open();
             if GetForegroundWindow() != hw {
                 unfocused_watch();

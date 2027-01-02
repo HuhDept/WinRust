@@ -119,6 +119,7 @@ unsafe fn proc_at(hw: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 _ => {}
             }
             unfocused_unwatch();
+            crate::lang::cancel_flyout_chord(BAR.load(Relaxed) as HWND);
             crate::lang::refresh_lang();
         } else if FH.get().is_null() {
             unfocused_unwatch();
