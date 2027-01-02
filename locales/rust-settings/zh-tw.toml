@@ -178,6 +178,7 @@
 "rust_settings.removes_the_thin_line_between_the_app_bu" = "移除應用程式按鈕與系統匣圖示之間的細線"
 "rust_settings.app_buttons" = "應用程式按鈕"
 "rust_settings.start_button" = "「開始」按鈕"
+"rust_settings.the_win_key_still_opens_start" = "Win 鍵和工作列的右鍵選單仍可使用"
 "rust_settings.off_2" = "關閉"
 "rust_settings.always" = "一律"
 "rust_settings.bottom" = "底部"

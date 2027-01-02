@@ -614,6 +614,7 @@
 "topbar.where_they_sit" = "Gdzie się znajdują"
 "topbar.app_buttons" = "Przyciski aplikacji"
 "topbar.start_button" = "Przycisk Start"
+"topbar.the_win_key_still_opens_start" = "Klawisz Win i menu paska pod prawym przyciskiem nadal działają"
 "topbar.start_before_search_and_task_view" = "Start przed Szukaj i Widokiem zadań"
 "topbar.other_copies_of_a_pinned_program_join_it" = "Inne kopie przypiętego programu dołączają do jego ikony"
 "topbar.for_example_the_installed_program_and_a" = "Na przykład program zainstalowany i jego wersja przenośna: ta sama nazwa pliku i ta sama nazwa we właściwościach pliku"

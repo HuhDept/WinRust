@@ -96,7 +96,7 @@ pub(super) unsafe fn fit_content_w() -> Option<i32> {
         return None;
     }
     let (_, icon_slot, label_max) = bar_button_limits();
-    let start_left = i18n::style::start_left();
+    let (corner, off_row) = (start_in_corner(), start_off_row());
     let gap = bar_gap();
     let (compact_n, labeled_n) = if show_labels() {
         let n = primary_n();
@@ -104,10 +104,10 @@ pub(super) unsafe fn fit_content_w() -> Option<i32> {
             let labeled: Vec<bool> = buttons.iter().take(n).enumerate().map(|(i, b)| i > 0 && !b.wins.is_empty()).collect();
             let labeled_n = labeled.iter().filter(|&&on| on).count() as i32;
             let idle_pins = labeled.iter().skip(1).filter(|&&on| !on).count() as i32;
-            (lead_keys().len() as i32 + i32::from(!start_left) + idle_pins, labeled_n)
+            (lead_keys().len() as i32 + i32::from(!off_row) + idle_pins, labeled_n)
         })
     } else {
-        ((primary_n() as i32 + lead_keys().len() as i32 - i32::from(start_left)).max(0), 0)
+        ((primary_n() as i32 + lead_keys().len() as i32 - i32::from(off_row)).max(0), 0)
     };
     // What one icon-only button takes depends on the row: a row with labels draws them at the bar-size icon slot,
     // a row without them at `icon_px() + 2 * sc(8)` (`layout()`'s pitch), which the icon size setting moves.
@@ -115,7 +115,7 @@ pub(super) unsafe fn fit_content_w() -> Option<i32> {
     // chevron and the widget pills (#540, #1915). Labeled buttons are accounted for separately below.
     let compact_w = fit::compact_reserve(show_labels(), icon_slot, fit::compact_width(icon_px(), icon_air()));
     let left = sc(GEAR_X.0)
-        + if start_left { compact_w + gap } else { 0 }
+        + if corner { compact_w + gap } else { 0 }
         + if gear_on_bar() { sc(GEAR_X.1 + 6) } else { 0 };
     let right = sc(6) + clock_w() + sc(4) + sc(32) * power_keys().len() as i32
         + sc(4) + sys_w() + widgets::width() + argus::width_with_tray(sc(24) * tray_count() as i32) + sc(16)

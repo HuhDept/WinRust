@@ -206,6 +206,7 @@ pub(super) unsafe fn buttons_rows() -> Vec<Row> {
     rows.extend(start_power_rows());
     rows.extend([
         head(tr!("topbar.taskbar_buttons")),
+        toggle(tr!("topbar.start_button"), crate::opt(Opt::NoStart) == 0, tb(|| flip(Opt::NoStart))).hint(tr!("topbar.the_win_key_still_opens_start")),
         toggle(tr!("topbar.search_4"), crate::search_state().0, tb(|| flip(Opt::NoSearch))),
     ]);
     if crate::search_state().0 {

@@ -600,6 +600,7 @@
 "topbar.where_they_sit" = "Leur position"
 "topbar.app_buttons" = "Boutons des applications"
 "topbar.start_button" = "Bouton Démarrer"
+"topbar.the_win_key_still_opens_start" = "La touche Win et le menu contextuel de la barre fonctionnent toujours"
 "topbar.start_before_search_and_task_view" = "Démarrer avant Recherche et Affichage des tâches"
 "topbar.other_copies_of_a_pinned_program_join_it" = "Les autres copies d’un programme épinglé rejoignent son icône"
 "topbar.for_example_the_installed_program_and_a" = "Par exemple le programme installé et une copie portable : même nom de fichier et même nom dans ses propriétés"

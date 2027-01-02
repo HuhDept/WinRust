@@ -353,6 +353,7 @@
 "topbar.where_they_sit" = "배치"
 "topbar.app_buttons" = "앱 버튼"
 "topbar.start_button" = "시작 버튼"
+"topbar.the_win_key_still_opens_start" = "Win 키와 표시줄의 오른쪽 클릭 메뉴는 계속 작동합니다"
 "topbar.start_before_search_and_task_view" = "시작 버튼을 검색 및 작업 보기 앞에 배치"
 "topbar.other_copies_of_a_pinned_program_join_it" = "고정된 프로그램의 다른 복사본을 같은 아이콘에 표시"
 "topbar.for_example_the_installed_program_and_a" = "예: 설치된 프로그램과 휴대용 복사본. 파일 이름과 속성의 이름이 같은 경우"

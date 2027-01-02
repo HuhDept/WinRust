@@ -178,6 +178,7 @@
 "rust_settings.removes_the_thin_line_between_the_app_bu" = "Verwijdert de dunne lijn tussen de app-knoppen en de pictogrammen in het systeemvak"
 "rust_settings.app_buttons" = "App-knoppen"
 "rust_settings.start_button" = "Startknop"
+"rust_settings.the_win_key_still_opens_start" = "De Win-toets en het rechtsklikmenu van de balk blijven werken"
 "rust_settings.off_2" = "Uit"
 "rust_settings.always" = "Altijd"
 "rust_settings.bottom" = "Onder"

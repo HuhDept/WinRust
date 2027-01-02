@@ -118,7 +118,7 @@ pub(crate) unsafe fn row(dc: HDC, cr: RECT, fonts: [HFONT; 4], alpha: u8) {
             glide_frame(); (0..n).map(|i| if i == 0 { None } else { key_for_button(&btns[i]) }).collect()
         };
         let last = dragging.as_ref().and_then(|(d, _)| keys.iter().position(|k| k.as_ref() == Some(d)));
-        for i in (0..n).filter(|&i| Some(i) != last).chain(last) {
+        for i in (usize::from(!start_shown())..n).filter(|&i| Some(i) != last).chain(last) {
             let b = &btns[i];
             let lifted = dragging.as_ref().is_some_and(|(d, _)| keys[i].as_ref() == Some(d));
             if lifted { winrust_common::dwrite::flush_text_frame(); }

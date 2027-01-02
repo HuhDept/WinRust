@@ -614,6 +614,7 @@
 "topbar.where_they_sit" = "Waar ze staan"
 "topbar.app_buttons" = "App-knoppen"
 "topbar.start_button" = "Startknop"
+"topbar.the_win_key_still_opens_start" = "De Win-toets en het rechtsklikmenu van de balk blijven werken"
 "topbar.start_before_search_and_task_view" = "Start vóór Zoeken en Taakweergave"
 "topbar.other_copies_of_a_pinned_program_join_it" = "Andere kopieën van een vastgemaakt programma bij dezelfde knop voegen"
 "topbar.for_example_the_installed_program_and_a" = "Bijv. een geïnstalleerde en een draagbare kopie: dezelfde bestandsnaam en dezelfde naam in de bestandseigenschappen"

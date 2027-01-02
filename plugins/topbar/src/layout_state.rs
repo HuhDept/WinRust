@@ -32,7 +32,7 @@ pub(crate) const META_TTL: u64 = 4000;
 
 pub(crate) struct Layout {
     pub(crate) gear_x: i32,  // Style/Bar settings gear: far left normally, or right of Start when start_left is on
-    pub(crate) start_x: i32, // Start (Windows) button: far left corner when start_left is on, or in the main group
+    pub(crate) start_x: i32, // Start (Windows) button: far left corner when start_left is on, or in the main group; the group's start when hidden
     pub(crate) x0: i32,      // first slot of the main group: Search, Task View, then Start (unless start_left) and apps
     pub(crate) bw: i32,
     pub(crate) gap: i32,
@@ -55,7 +55,7 @@ impl Layout {
         } else if let Some(&x) = self.btn_x.get(i as usize) {
             x
         } else {
-            self.x0 + (i + self.lead - i32::from(i18n::style::start_left())) * (self.bw + self.gap)
+            self.x0 + (i + self.lead - i32::from(start_off_row())) * (self.bw + self.gap)
         }
     }
 
@@ -65,7 +65,7 @@ impl Layout {
 
     /// Where a lead button (search, Task View) starts; None when it is hidden.
     pub(crate) fn lead_pos(&self, key: i32) -> Option<i32> {
-        let first = opt(Opt::StartFirst) != 0 && !i18n::style::start_left();
+        let first = opt(Opt::StartFirst) != 0 && !start_off_row();
         lead_keys().iter().position(|&k| k == key).map(|i| self.x0 + (i as i32 + first as i32) * (self.bw + self.gap))
     }
 }

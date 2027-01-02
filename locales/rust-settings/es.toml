@@ -178,6 +178,7 @@
 "rust_settings.removes_the_thin_line_between_the_app_bu" = "Quita la línea fina entre los botones de las apps y los iconos de la bandeja"
 "rust_settings.app_buttons" = "Botones de las apps"
 "rust_settings.start_button" = "Botón Inicio"
+"rust_settings.the_win_key_still_opens_start" = "La tecla Win y el menú contextual de la barra siguen funcionando"
 "rust_settings.off_2" = "No"
 "rust_settings.always" = "Siempre"
 "rust_settings.bottom" = "Abajo"

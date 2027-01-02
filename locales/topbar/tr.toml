@@ -595,6 +595,7 @@
 "topbar.where_they_sit" = "Nerede dursunlar?"
 "topbar.app_buttons" = "Uygulama düğmeleri"
 "topbar.start_button" = "Başlat düğmesi"
+"topbar.the_win_key_still_opens_start" = "Win tuşu ve çubuğun sağ tık menüsü çalışmaya devam eder"
 "topbar.start_before_search_and_task_view" = "Başlat, Arama ve Görev Görünümü'nden önce"
 "topbar.other_copies_of_a_pinned_program_join_it" = "Sabitlenmiş programın diğer kopyaları simgesinde toplanır"
 "topbar.for_example_the_installed_program_and_a" = "Örneğin yüklü program ve taşınabilir kopyası: aynı dosya adı ve özelliklerde aynı ad"

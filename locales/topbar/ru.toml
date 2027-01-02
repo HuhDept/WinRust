@@ -614,6 +614,7 @@
 "topbar.where_they_sit" = "Где стоят"
 "topbar.app_buttons" = "Кнопки программ"
 "topbar.start_button" = "Кнопка Пуск"
+"topbar.the_win_key_still_opens_start" = "Клавиша Win и меню панели по правому клику продолжают работать"
 "topbar.start_before_search_and_task_view" = "Пуск перед поиском и задачами"
 "topbar.other_copies_of_a_pinned_program_join_it" = "Другие копии закреплённой программы — на её значке"
 "topbar.for_example_the_installed_program_and_a" = "Например, установленная программа и её переносная копия; одинаковое имя файла и название в его свойствах"

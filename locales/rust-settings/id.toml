@@ -178,6 +178,7 @@
 "rust_settings.removes_the_thin_line_between_the_app_bu" = "Menghapus garis tipis antara tombol aplikasi dan ikon tray"
 "rust_settings.app_buttons" = "Tombol aplikasi"
 "rust_settings.start_button" = "Tombol Mulai"
+"rust_settings.the_win_key_still_opens_start" = "Tombol Win dan menu klik kanan bilah tetap berfungsi"
 "rust_settings.off_2" = "Nonaktif"
 "rust_settings.always" = "Selalu"
 "rust_settings.bottom" = "Bawah"

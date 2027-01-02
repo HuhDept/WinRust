@@ -614,6 +614,7 @@
 "topbar.where_they_sit" = "Di mana letaknya"
 "topbar.app_buttons" = "Tombol aplikasi"
 "topbar.start_button" = "Tombol Mulai"
+"topbar.the_win_key_still_opens_start" = "Tombol Win dan menu klik kanan bilah tetap berfungsi"
 "topbar.start_before_search_and_task_view" = "Mulai sebelum Cari dan Tampilan Tugas"
 "topbar.other_copies_of_a_pinned_program_join_it" = "Salinan lain program yang disematkan bergabung dengan sematannya"
 "topbar.for_example_the_installed_program_and_a" = "Misalnya program terpasang dan salinan portabelnya: nama file sama, dan nama di properti file juga sama"

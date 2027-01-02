@@ -26,6 +26,7 @@ const FLAGS: &[(usize, &str, bool)] = &[
     // 11 was the never-combine toggle, now the three-way choice 35 below: topbar-never-combine.txt keeps 0/1/2.
     (12, "topbar-no-start-search.txt", false),
     (13, "topbar-no-start-pins.txt", true),
+    (127, "topbar-no-start.txt", true),
     (14, "topbar-no-search.txt", true),
     (15, "topbar-search-pill.txt", false),
     (16, "topbar-no-taskview.txt", true),

@@ -614,6 +614,7 @@
 "topbar.where_they_sit" = "Position"
 "topbar.app_buttons" = "App-Schaltflächen"
 "topbar.start_button" = "Start-Schaltfläche"
+"topbar.the_win_key_still_opens_start" = "Die Win-Taste und das Rechtsklickmenü der Leiste funktionieren weiterhin"
 "topbar.start_before_search_and_task_view" = "Start vor Suche und Aufgabenansicht"
 "topbar.other_copies_of_a_pinned_program_join_it" = "Weitere Kopien angehefteter Programme am Symbol gruppieren"
 "topbar.for_example_the_installed_program_and_a" = "Zum Beispiel das installierte Programm und eine portable Kopie: gleicher Dateiname und gleicher Name in den Dateieigenschaften"
